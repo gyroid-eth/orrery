@@ -77,13 +77,14 @@
       return URL.createObjectURL(new Blob([bytes],{type:'image/png'}));
     }
     function showRemoteImages(doc){
-      for(const link of doc.querySelectorAll('a[data-markdown-remote-image]')){
-        const caption=link.textContent, image=create('img','conversation-markdown-image conversation-markdown-remote-image');
-        image.alt=link.dataset.markdownRemoteImage;image.referrerPolicy='no-referrer';
+      for(const node of doc.querySelectorAll('[data-markdown-remote-src]')){
+        const caption=node.textContent,src=node.dataset.markdownRemoteSrc;
+        const image=create('img','conversation-markdown-image conversation-markdown-remote-image');
+        image.alt=node.dataset.markdownRemoteImage;image.referrerPolicy='no-referrer';
         image.loading='lazy';image.decoding='async';
-        image.addEventListener('error',()=>link.replaceChildren(document.createTextNode(caption)),{once:true});
-        delete link.dataset.markdownRemoteImage;
-        link.replaceChildren(image);image.src=link.href;
+        image.addEventListener('error',()=>node.replaceChildren(document.createTextNode(caption)),{once:true});
+        delete node.dataset.markdownRemoteSrc;delete node.dataset.markdownRemoteImage;
+        node.replaceChildren(image);image.src=src;
       }
     }
     function syncInputMarkers(record){

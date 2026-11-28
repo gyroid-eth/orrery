@@ -113,9 +113,9 @@ def test_closing_reader_aborts_a_pending_markdown_image(cockpit, tmp_path):
     assert js('createdImages') == 0
 
 
-def test_https_image_loads_in_the_open_markdown_document(cockpit, tmp_path):
+def test_extensionless_http_image_loads_in_the_open_markdown_document(cockpit, tmp_path):
     report = str(tmp_path / 'report.md')
-    remote = 'https://fixture.invalid/document.png'
+    remote = 'http://fixture.invalid/document?format=png'
     image = f'![Chart]({remote})'
     previews = {report: {'ok': True, 'kind': 'text', 'text': '# Report\n\n'+image}}
     js, wait, _ = prepare(cockpit, f'{image}\n\n[Report]({report})', previews, report=report)
