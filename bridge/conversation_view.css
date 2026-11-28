@@ -389,6 +389,26 @@ html[data-color-theme="light"] .conversation-diff-remove{color:#9b2d2d}
 .conversation-preview-markdown .markdown-task{list-style:none;margin-left:-16px}
 .conversation-preview-markdown .markdown-task-box{color:var(--ink-dim)}
 .conversation-preview-markdown blockquote{padding:2px 0 2px 12px;border-left:2px solid var(--hair-2);color:var(--ink-dim)}
+.conversation-preview-markdown .markdown-callout{
+  --callout-color:var(--eng-google);
+  margin:0 0 12px;padding:8px 12px;border-radius:5px;border-inline-start:3px solid var(--callout-color);
+  background:color-mix(in srgb,var(--callout-color) 10%,var(--panel));
+}
+.markdown-callout[data-tone="info"]{--callout-color:var(--theme-status-question,#68c4ca)}
+.markdown-callout[data-tone="tip"]{--callout-color:color-mix(in oklab,var(--theme-status-question,#5fb3a3) 82%,var(--amber))}
+.markdown-callout[data-tone="success"]{--callout-color:color-mix(in oklab,var(--theme-status-question,#68c4ca) 62%,var(--amber))}
+.markdown-callout[data-tone="warning"]{--callout-color:var(--amber)}
+.markdown-callout[data-tone="danger"]{--callout-color:var(--theme-status-alert,#d2685e)}
+.markdown-callout[data-tone="quote"]{--callout-color:var(--ink-dim)}
+.markdown-callout-title{font-weight:600}
+summary.markdown-callout-title{list-style-position:inside;cursor:pointer}
+summary.markdown-callout-title::marker{color:var(--callout-color)}
+.markdown-callout-title:focus-visible{outline:1px solid var(--theme-focus-ring,var(--amber));outline-offset:3px}
+.markdown-callout-label{display:inline-flex;align-items:center;gap:6px;vertical-align:middle}
+.markdown-callout-label svg{width:16px;height:16px;flex:none;color:var(--callout-color)}
+.markdown-callout-body{margin-top:6px}
+.markdown-callout-body>:last-child{margin-bottom:0}
+.conversation-preview-markdown .markdown-highlight{color:inherit;background:color-mix(in srgb,var(--amber) 34%,transparent);border-radius:2px}
 .conversation-preview-markdown code{padding:1px 4px;border-radius:3px;background:var(--panel);font:inherit}
 .conversation-preview-markdown :is(code,pre){font-family:var(--mono)}
 .conversation-preview-markdown pre{padding:10px 12px;overflow-x:auto;border:1px solid var(--hair);border-radius:4px;background:var(--panel);white-space:pre;tab-size:2}
