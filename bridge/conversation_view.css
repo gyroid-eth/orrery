@@ -409,6 +409,7 @@ html[data-color-theme="light"] .conversation-diff-remove{color:#9b2d2d}
   width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:var(--bg);color:var(--ink)}
 .conversation-pdf-fullscreen .conversation-markdown-pdf{flex:1;min-height:0}
 .conversation-preview-source[aria-pressed="true"]{border-color:var(--amber);color:var(--amber)}
+.conversation-markdown-remote-image{cursor:pointer}
 .conversation-selection-reply{position:absolute;z-index:12;padding:8px 12px;border-radius:7px;
   color:var(--bg);border-color:var(--amber);background:var(--amber);box-shadow:0 4px 18px rgb(0 0 0 / .25);font:calc(var(--conversation-text-size) * 11 / 13)/1.5 var(--mono)}
 .conversation-process{display:flex;align-items:center;gap:8px;flex:none;padding:11px 14px;

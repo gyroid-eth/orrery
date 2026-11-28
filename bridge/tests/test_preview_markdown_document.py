@@ -149,12 +149,37 @@ def test_safe_links_open_in_a_new_tab_without_referrer():
     assert '<a href="mailto:a@example.com"' in out
 
 
-def test_remote_images_are_links_and_relative_images_stay_text():
-    out = html('![chart](https://example.com/x.png) ![](local.png)')
-    assert out == ('<p><a class="markdown-image" href="https://example.com/x.png" target="_blank" rel="noopener noreferrer" '
-                   'title="https://example.com/x.png">chart · https://example.com/x.png</a>'
-                   ' <span class="markdown-image" title="local.png">[image]</span></p>')
-    assert '<img' not in out
+@pytest.mark.parametrize('target', [
+    'https://example.com/x.png?cache=42',
+    'https://example.com/drawing.SVG',
+    'http://example.com/resize?format=jpg',
+    'https://example.com/image',
+    'https://i.ytimg.com/vi/fixture/hqdefault.jpg',
+    'https://www.youtube.com/s/desktop/logo.png',
+])
+def test_markdown_projection_keeps_remote_images_as_inert_links(target):
+    result = json.loads(run("""
+        const [message,documentHost]=['render','renderDocument'].map(method=>{
+          const host=new Element('div');md[method]('![chart]('+process.argv[2]+')',host);return host;
+        });
+        const link=documentHost.children[0].children[0];
+        console.log(JSON.stringify({
+          message:message.html(),
+          document:documentHost.html(),
+          link:link.href,
+          remoteImageAlt:link.dataset.markdownRemoteImage
+        }));
+    """, target))
+    assert '<img' not in result['message'] and '<img' not in result['document']
+    assert result['link'] == target
+    assert result['remoteImageAlt'] == 'chart'
+
+
+def test_youtube_video_pages_stay_links():
+    for target in ('https://www.youtube.com/watch?v=1', 'https://m.youtube.com/shorts/1', 'http://youtu.be/1'):
+        out = html(f'![chart]({target})')
+        assert f'href="{target}"' in out and 'data-markdownRemoteImage' not in out
+    assert html('![](local.png)') == '<p><span class="markdown-image" title="local.png">[image]</span></p>'
 
 
 @pytest.mark.parametrize('target', ['/fixture/plot.png', '~/fixture/Plot (draft).JPEG', '/fixture/plot.gif', '/fixture/plot.webp'])
@@ -344,9 +369,10 @@ def test_one_long_line_renders_in_linear_time(name):
 
 
 def test_a_badge_is_a_link_labelled_with_its_image():
-    out = html('[![CI](https://img.example/x.svg)](https://example.com/repo) after')
+    out = html('[![CI](https://img.example/status) passing](https://example.com/repo) after')
     assert out == ('<p><a href="https://example.com/repo" target="_blank" rel="noopener noreferrer" title="https://example.com/repo">'
-                   '<span class="markdown-image" title="https://img.example/x.svg">[image: CI]</span></a> after</p>')
+                   '<span class="markdown-image" title="https://img.example/status" data-markdownRemoteImage="CI" '
+                   'data-markdownRemoteSrc="https://img.example/status">[image: CI]</span> passing</a> after</p>')
 
 
 def test_a_link_inside_a_link_label_stays_text():

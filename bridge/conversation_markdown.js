@@ -226,14 +226,24 @@
   const STRIKE=/~~(?=\S)([\s\S]{0,2000}?\S)~~/y;
   const EMPHASIS=/([*_])(?=\S)([\s\S]{0,2000}?\S)\1/y;
   function at(pattern,text,i){pattern.lastIndex=i;return pattern.exec(text);}
+  function markRemoteImage(node,href,alt){
+    const url=new URL(href),host=url.hostname.replace(/\.$/,'');
+    const youtube=/(?:^|\.)youtu\.be$/.test(host)||(/(?:^|\.)youtube\.com$/.test(host)&&
+      /^\/(?:watch|watch_popup|shorts|live|embed|v|clip|playlist)(?:\/|$)/i.test(url.pathname));
+    if(youtube)return;
+    node.dataset.markdownRemoteImage=alt;node.dataset.markdownRemoteSrc=href;
+  }
   function imageLink(alt,target,linked){
     const local=/^(?:\/(?!\/)|~\/)/.test(target);
     const caption=alt?alt+' · '+target:target;
     const maskPath=local&&root.OrreryDemo?.on&&root.OrreryDemo.storedLocations?.();
+    const href=safeUrl(target),remote=href&&/^https?:/i.test(href);
     if(!linked){
-      const href=safeUrl(target);
-      if(href&&/^https?:/i.test(href)){
-        const node=anchor(href);node.className='markdown-image';node.textContent=caption;return node;
+      if(remote){
+        const node=anchor(href);
+        node.className='markdown-image';node.textContent=caption;
+        markRemoteImage(node,href,alt);
+        return node;
       }
       if(local&&!/[\x00-\x1f\x7f]/.test(target)&&/\.(?:png|jpe?g|gif|webp)$/i.test(target)){
         const node=el('a','markdown-image');node.href='#';node.dataset.localPath=target;node.dataset.markdownImage=alt;
@@ -244,6 +254,7 @@
       }
     }
     const label=el('span','markdown-image');label.textContent='[image'+(alt?': '+alt:'')+']';label.title=target;
+    if(linked&&remote)markRemoteImage(label,href,alt);
     if(maskPath)label.dataset.demoPathValue=target;
     return label;
   }
@@ -321,10 +332,20 @@
         }
       }
       if(ch==='['&&!inLink){
-        // A badge: [![alt](image)](link) is a link whose label is the image's.
+        // A linked image can have text after the image in the link label.
         if(text[i+1]==='!'&&text[i+2]==='['){
-          const inner=bracket(i+3,500,true),outer=inner&&text[inner.end]===']'?at(TARGET,text,inner.end):null;
-          if(outer){link(outer[1]??outer[2],node=>node.appendChild(imageLink(inner.label,inner.target,true)));i=inner.end+outer[0].length;continue;}
+          const inner=bracket(i+3,500,true);
+          const tail=inner?text.slice(inner.end,inner.end+1001):'';
+          const suffix=/^[^\[\]\n]*\]/.exec(tail)?.[0].slice(0,-1);
+          const end=inner&&suffix!==undefined?inner.end+suffix.length:-1;
+          const outer=end>=0?at(TARGET,text,end):null;
+          if(outer){
+            link(outer[1]??outer[2],node=>{
+              node.appendChild(imageLink(inner.label,inner.target,true));
+              if(suffix)label(suffix)(node);
+            });
+            i=end+outer[0].length;continue;
+          }
         }
         if((m=bracket(i+1,1000,false))){link(m.target,label(m.label));i=m.end;continue;}
       }
