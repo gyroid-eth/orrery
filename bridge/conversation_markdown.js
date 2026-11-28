@@ -220,6 +220,7 @@
   // The part after a link's or an image's label: ](target "title")
   const TARGET=/\]\((?:<([^<>\r\n]{0,2000})>|([^()\s]{0,2000}))(?:[ \t]+"[^"\n]{0,500}")?\)/y;
   const WIKI_EMBED=/!\[\[([^\]\n]{1,2000})\]\]/y;
+  const WIKI_LINK=/\[\[([^\]\n]{1,2000})\]\]/y;
   const ATTACHMENT_EXT=/\.(png|jpe?g|gif|webp|mp4|mov|webm|pdf)$/i;
   const AUTOLINK=/<((?:https?:\/\/|mailto:)[^\s<>]{1,2000})>/iy;
   const STRONG=/(\*\*|__)(?=\S)([\s\S]{0,2000}?\S)\1/y;
@@ -272,7 +273,8 @@
     return render({alt:alt||(!size&&dimensions)||name.split('/').pop(),target,wiki,kind,
       width:Number(size?.[1])||null,height:Number(size?.[2])||null,page:/^[1-9]\d{0,8}$/.test(page)?page:null});
   }
-  function inline(text,host,depth=0,inLink=false,media=null){
+  function inline(text,host,depth=0,inLink=false,options={}){
+    const {media,wikiLink}=options;
     let plain='';
     // Next `]`, next newline, the `]` whose target already failed, and the
     // next closing run per backtick count: each found once per position.
@@ -288,14 +290,14 @@
       return {label:text.slice(from,close),target:target[1]??target[2],end:close+target[0].length};
     }
     const flush=()=>{if(plain){host.appendChild(document.createTextNode(plain));plain='';}};
-    const wrap=(tag,inner,cls)=>{flush();const node=el(tag,cls);if(depth<MAX_DEPTH)inline(inner,node,depth+1,inLink||tag==='a',media);else node.textContent=inner;host.appendChild(node);return node;};
+    const wrap=(tag,inner,cls)=>{flush();const node=el(tag,cls);if(depth<MAX_DEPTH)inline(inner,node,depth+1,inLink||tag==='a',options);else node.textContent=inner;host.appendChild(node);return node;};
     function link(target,fill){
       flush();const href=safeUrl(target),path=!href&&barePath(target,0),node=path?.path&&path.last===target.length?pathNode(target,''):el(href?'a':'span',href?'':'markdown-link-text');
       if(href){node.href=href;node.target='_blank';node.rel='noopener noreferrer';node.referrerPolicy='no-referrer';node.title=href;}
       else if(target){node.title=target;if(path?.path)node.dataset.demoPathValue=target;}
       fill(node);host.appendChild(node);
     }
-    const label=text=>node=>{if(depth<MAX_DEPTH)inline(text,node,depth+1,true,media);else node.textContent=text;};
+    const label=text=>node=>{if(depth<MAX_DEPTH)inline(text,node,depth+1,true,options);else node.textContent=text;};
     for(let i=0;i<text.length;){
       const ch=text[i];let m;
       // A URL is one token before Markdown can consume its underscores or
@@ -319,6 +321,15 @@
           flush();const code=el('code'),value=text.slice(i+run,end).replace(/^ ([\s\S]*\S[\s\S]*) $/,'$1');if(inLink)code.textContent=value;else renderText(value,code);host.appendChild(code);i=end+run;continue;
         }
         plain+='`'.repeat(run);i+=run;continue;
+      }
+      if(wikiLink&&!inLink&&ch==='['&&text[i-1]!=='!'&&text[i+1]==='['&&(m=at(WIKI_LINK,text,i))){
+        const [destination,alias]=m[1].split('|',2),hash=destination.indexOf('#');
+        const target=(hash<0?destination:destination.slice(0,hash)).trim();
+        const heading=hash<0?'':destination.slice(hash+1).trim();
+        if(target||heading){
+          flush();host.appendChild(wikiLink({target,heading,label:alias?.trim()||destination.trim()}));
+          i+=m[0].length;continue;
+        }
       }
       if(ch==='!'&&text[i+1]==='['){
         if(media&&!inLink&&text[i+2]==='['&&(m=at(WIKI_EMBED,text,i))){
@@ -458,7 +469,7 @@
   }
   // `tight`: a list item without blank lines; its text needs no paragraph.
   function blocks(lines,host,depth,tight=false,options={}){
-    const drawInline=(text,node)=>inline(text,node,depth,false,options.media);
+    const drawInline=(text,node)=>inline(text,node,depth,false,options);
     for(let i=0;i<lines.length;){
       const line=lines[i];let m;
       if(!line.trim()){i++;continue;}

@@ -116,6 +116,12 @@
       if(metadata)return {url,mime:response.headers.get('Content-Type')};
       return response.json();
     }
+    documentLinks(document,links,options){
+      return this.pathRequest('/telemetry/conversation/markdown-note',{document,links},{...options,background:true});
+    }
+    documentNote({document,target},options){
+      return this.pathRequest('/telemetry/conversation/markdown-note',{document,target},options);
+    }
     revealPath(path,options){return this.pathRequest('/telemetry/reveal-path',{path,literal:true},options);}
   }
   root.OrreryConversationSource=Object.freeze({Source,MESSAGES,REASONS,bindingMessage,bindingIdentity});

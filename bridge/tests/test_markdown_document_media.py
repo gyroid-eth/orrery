@@ -60,7 +60,7 @@ def test_configured_and_default_attachment_folders_need_no_index(vault, setting)
     document=clicked_path(str(note),store)['document']
     assert store.document_media_path(document,'chart.png',wiki=True)==file
     assert store.document_media_path(document,'fallback.png',wiki=True)==fallback
-    assert not store.vault_media
+    assert not store.vault_files
 
 
 def test_vault_index_is_shared_and_rebuilt_on_misses_after_an_interval(vault, monkeypatch):
