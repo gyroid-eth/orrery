@@ -176,20 +176,22 @@ def test_standard_async_status_is_queried_by_child_name(tour_browser,verdict):
         spawnOverlay.classList.add('on');spawnTask.value='Initial task';spawnDirPath='/source';
         const completion=submitSpawn(new Event('submit',{cancelable:true}));
         await new Promise(r=>setTimeout(r,50));
-        const busy=spawnSubmit.disabled&&spawnForm.getAttribute('aria-busy')==='true'&&started===0;
+        const accepted=!spawnOverlay.classList.contains('on')&&!spawnForm.hasAttribute('aria-busy')&&started===0;
+        const pending=pendingSpawnRows.querySelector('[data-spawn-name=StandardChild]')?.textContent;
         releaseStatus();
         await completion;
-        return {posts,queries,deadline,busy,started,open:spawnOverlay.classList.contains('on'),
-          error:spawnStatus.textContent,task:spawnTask.value};
+        return {posts,queries,deadline,accepted,pending,started,open:spawnOverlay.classList.contains('on'),
+          remaining:pendingSpawnRows.children.length,toast:toastEl.textContent};
       }finally{window.fetch=original;watchSpawnLaunch=originalWatch;}
     })()'''.replace('CATALOG',json.dumps(catalog())).replace('VERDICT',json.dumps(verdict)))
     assert result['posts']==1 and result['queries']==['/telemetry/spawn-status?name=StandardChild']
     assert result['deadline']==170
-    assert result['busy'] and result['task']=='Initial task'
+    assert result['accepted'] and 'Starting…' in result['pending']
+    assert not result['open'] and result['remaining']==0
     if verdict=='ready':
-        assert result['started']==1 and not result['open'] and result['error']==''
+        assert result['started']==1 and result['toast']=='StandardChild is ready'
     else:
-        assert result['started']==0 and result['open'] and 'Fixture failed' in result['error']
+        assert result['started']==0 and 'Fixture failed' in result['toast']
 
 
 @pytest.mark.parametrize('deadline,ready_at,expected_ms',[(170,160000,160000),(170,None,170000),(None,None,140000)])
