@@ -218,7 +218,19 @@
   }
   const ESCAPE=/[\\`*_{}[\]()#+\-.!|~<>]/;
   // The part after a link's or an image's label: ](target "title")
-  const TARGET=/\]\((?:<([^<>\r\n]{0,2000})>|([^()\s]{0,2000}))(?:[ \t]+"[^"\n]{0,500}")?\)/y;
+  const LINK_CHAR=String.raw`(?:[^()\\\s]|\\[()\\]|\\(?![()\\]))`;
+  const LINK_PARENS=String.raw`\((?:${LINK_CHAR}|\(${LINK_CHAR}*\))*\)`;
+  const LINK_TARGET=new RegExp(String.raw`^\]\((?:<([^<>\r\n]{0,2000})>|((?:${LINK_CHAR}|${LINK_PARENS})*))(?:[ \t]+"[^"\n]{0,500}")?\)`);
+  const TARGET={
+    lastIndex:0,
+    exec(text){
+      // Bound the work even when a destination has no closing delimiter.
+      const match=LINK_TARGET.exec(text.slice(this.lastIndex,this.lastIndex+2510));
+      if(!match||(match[2]?.length??0)>2000)return null;
+      if(match[2])match[2]=match[2].replace(/\\([()\\])/g,'$1');
+      return match;
+    },
+  };
   const WIKI_EMBED=/!\[\[([^\]\n]{1,2000})\]\]/y;
   const WIKI_LINK=/\[\[([^\]\n]{1,2000})\]\]/y;
   const ATTACHMENT_EXT=/\.(png|jpe?g|gif|webp|mp4|mov|webm|pdf)$/i;

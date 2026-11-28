@@ -183,8 +183,12 @@ def test_an_unsafe_or_relative_link_is_not_a_link(target):
     assert out == f'<p><span class="markdown-link-text" title="{target}">label</span></p>'
 
 
-def test_a_target_with_parentheses_stays_text():
-    assert html('[label](javascript:alert(1))') == '<p>[label](javascript:alert(1))</p>'
+def test_link_destinations_with_balanced_and_escaped_parentheses():
+    out=html(r'[Wiki](https://example.com/Article_(a(b))) [Escaped](https://example.com/Article_\(a\) "Title")')
+    assert 'href="https://example.com/Article_(a(b))"' in out and '>Wiki</a>' in out
+    assert 'href="https://example.com/Article_(a)"' in out and '>Escaped</a>' in out
+    assert '>Broken</a>' not in html('[Broken](https://example.com/Article_(a)')
+    assert '<a ' not in html('[label](javascript:alert(1))')
 
 
 def test_safe_links_open_in_a_new_tab_without_referrer():
