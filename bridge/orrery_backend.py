@@ -2976,7 +2976,9 @@ async def preview_clicked_path(request: web.Request) -> web.Response:
         payload=await request.json()
         if request.query or not isinstance(payload,dict) or set(payload)!={'path'}:
             raise PreviewUnavailable('invalid_query')
-        result=await asyncio.to_thread(clicked_path,payload['path'],request.app.get(CONVERSATION_REFERENCES_KEY))
+        store=request.app.get(CONVERSATION_REFERENCES_KEY)
+        options={'store':store} if store is not None else {}
+        result=await asyncio.to_thread(clicked_path,payload['path'],**options)
         return web.json_response(dict(result,ok=True),headers=headers)
     except PreviewUnavailable as exc:
         return web.json_response({'ok':False,'error':str(exc)},status=400,headers=headers)
