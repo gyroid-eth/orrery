@@ -118,7 +118,7 @@ def test_launch_shows_the_worktree_reason_from_the_server(tour_browser):
       window.fixtureWorktreeNotice='Delegated Antigravity agents use a worktree to store their managed .agents settings.';
       await submitSpawn({preventDefault(){}});
       return toastEl.textContent;
-    })()""") == "Delegated Antigravity agents use a worktree to store their managed .agents settings."
+    })()""") == "QuietCurie is ready · Delegated Antigravity agents use a worktree to store their managed .agents settings."
 
 
 def test_discard_button_clears_saved_draft_and_resets_form(tour_browser):
@@ -240,22 +240,24 @@ def test_restored_task_stays_masked_in_demo_mode(tour_browser):
     assert "Review on" in result["visible"] and "FixtureHost" not in result["visible"]
 
 
-def test_only_successfully_ready_launch_clears_draft(tour_browser):
-    _, evaluate = tour_browser
+def test_failed_background_launch_restores_draft_after_reload(tour_browser):
+    client, evaluate = tour_browser
     evaluate(BOOTSTRAP)
     original = evaluate(FILL)
     failure = evaluate("""(async()=>{
       await submitSpawn(new Event('submit'));
-      return {status:spawnStatus.textContent,stored:localStorage.getItem(SPAWN_DRAFT_KEY)};
+      return {toast:toastEl.textContent,open:spawnOverlay.classList.contains('on')};
     })()""")
-    assert "Fixture failure" in failure["status"] and failure["stored"]
-    assert evaluate("spawnPayloadFromForm()") == original
+    assert "Fixture failure" in failure["toast"] and not failure["open"]
+    reload_with_fixture(client, evaluate)
+    assert evaluate(REOPEN) == original
     evaluate("""(async()=>{
       fixtureLaunchState='ready';
       await submitSpawn(new Event('submit'));
     })()""")
     assert evaluate("localStorage.getItem(SPAWN_DRAFT_KEY)") is None
     assert not evaluate("spawnOverlay.classList.contains('on')")
+    assert evaluate("(openSpawnModal(),spawnTask.value)") == ""
 
 
 def test_codex_browser_preflight_reason_is_visible_from_the_first_spawn_status(tour_browser):
@@ -269,23 +271,21 @@ def test_codex_browser_preflight_reason_is_visible_from_the_first_spawn_status(t
         queries.push(input);
         return Promise.resolve(Response.json({ok:true,state:'failed',error:'The selected tools could not be applied.',
           detail:"child_resume: tools.browser for a Codex child needs the user's chrome-devtools MCP server in config.toml\\n"
-            +"unrelated diagnostic must stay out of the modal"}));
+            +"unrelated diagnostic must stay out of the toast"}));
       };
       spawnBrowserUse.click();
       const notice=spawnStatus.textContent;
       await submitSpawn(new Event('submit'));
-      return {queries,notice,status:spawnStatus.textContent,open:spawnOverlay.classList.contains('on'),
-        draft:localStorage.getItem(SPAWN_DRAFT_KEY)};
+      return {queries,notice,toast:toastEl.textContent,open:spawnOverlay.classList.contains('on')};
     })()""")
     assert result["queries"] == ["/telemetry/spawn-status?name=QuietCurie"]
-    assert result["status"] == result["notice"]
-    assert "chrome-devtools" in result["status"] and "config.toml" in result["status"]
-    assert result["open"] and result["draft"]
+    assert result["toast"] == f'Launch failed (QuietCurie) · {result["notice"]}'
+    assert "chrome-devtools" in result["toast"] and "config.toml" in result["toast"]
+    assert not result["open"] and evaluate(REOPEN)["task"] == "Review the plan"
 
 
-@pytest.mark.parametrize(("verdict", "reopen"), [("timeout", True), ("ready", True), ("timeout", False)],
-                         ids=["reopen-timeout", "reopen-ready", "tools-changed"])
-def test_previous_launch_does_not_interrupt_the_next_draft(tour_browser, verdict, reopen):
+@pytest.mark.parametrize("verdict", ["timeout", "ready"])
+def test_previous_launch_does_not_interrupt_the_next_draft(tour_browser, verdict):
     client, evaluate = tour_browser
     client.call("Emulation.setEmulatedMedia", features=[dict(name="prefers-reduced-motion", value="reduce")])
     evaluate(BOOTSTRAP)
@@ -308,10 +308,10 @@ def test_previous_launch_does_not_interrupt_the_next_draft(tour_browser, verdict
       try{
         const completion=submitSpawn(new Event('submit'));
         await requestStarted;
-        if(REOPEN_MODAL){closeSpawnModal();openSpawnModal();await loadSpawnCatalog();}
-        else spawnBrowserUse.click();
+        const closed=!spawnOverlay.classList.contains('on');
+        openSpawnModal();await loadSpawnCatalog();
         await new Promise(r=>setTimeout(r,160));
-        const editable=!spawnTask.readOnly&&spawnSubmit.disabled;
+        const editable=!spawnTask.readOnly&&spawnTask.value==='';
         spawnTask.value='A different draft';
         spawnTask.dispatchEvent(new Event('input',{bubbles:true}));
         spawnNameButton.focus();
@@ -319,25 +319,71 @@ def test_previous_launch_does_not_interrupt_the_next_draft(tour_browser, verdict
         offset=170001;
         replyStatus(Response.json({ok:true,state:VERDICT==='ready'?'ready':'launching'}));
         await completion;
-        return {editable,before,after:box(),status:spawnStatus.textContent,toast:toastEl.textContent,
+        return {closed,editable,before,after:box(),status:spawnStatus.textContent,toast:toastEl.textContent,
           open:spawnOverlay.classList.contains('on'),focusBefore,focusAfter:document.activeElement.id,
           preserved:localStorage.getItem(SPAWN_DRAFT_KEY)===draft,canSubmit:!spawnSubmit.disabled};
       }finally{window.fetch=originalFetch;Date.now=originalNow;}
-    })()""".replace("VERDICT", json.dumps(verdict)).replace("REOPEN_MODAL", json.dumps(reopen)))
-    assert result["editable"] and result["open"]
+    })()""".replace("VERDICT", json.dumps(verdict)))
+    assert result["closed"] and result["editable"] and result["open"]
     assert result["focusBefore"] == result["focusAfter"] == "spawnNameButton", result
     assert result["preserved"] and result["canSubmit"]
     assert result["before"] == result["after"]
     assert "No launch result" not in result["status"]
     if verdict == "timeout":
-        assert "Previous launch (QuietCurie)" in result["toast"]
+        assert "Launch failed (QuietCurie)" in result["toast"]
         assert "No launch result after 170s" in result["toast"]
     else:
-        assert result["toast"] == ""
+        assert result["toast"] == "QuietCurie is ready"
+
+
+def test_two_launches_can_be_pending_and_recover_their_own_drafts(tour_browser):
+    _, evaluate = tour_browser
+    evaluate(BOOTSTRAP)
+    evaluate(FILL)
+    result = evaluate("""(async()=>{
+      const originalFetch=window.fetch, replies=new Map();
+      let statusRequested;
+      window.fetch=(input,options)=>{
+        if(input==='/telemetry/spawn'){
+          const {name}=JSON.parse(options.body);
+          return Promise.resolve(Response.json({ok:true,pending:true,child_name:name}));
+        }
+        if(input.startsWith('/telemetry/spawn-status?')){
+          const name=new URL(input,location.href).searchParams.get('name');
+          return new Promise(resolve=>{replies.set(name,resolve);statusRequested();});
+        }
+        return originalFetch(input,options);
+      };
+      const start=async()=>{
+        const requested=new Promise(resolve=>{statusRequested=resolve;});
+        const completion=submitSpawn(new Event('submit'));
+        await Promise.race([requested,completion]);
+        return {completion,closed:!spawnOverlay.classList.contains('on')};
+      };
+      const first=await start();
+      await FILL_FORM;
+      spawnTask.value='Check the tests';
+      spawnAdjective.value='Bold';spawnAdjective.dispatchEvent(new Event('input'));
+      const second=await start();
+      const pending=[...pendingSpawnRows.children].map(row=>[row.dataset.spawnName,row.querySelector('.roster-runtime').textContent]);
+      if(!replies.has('BoldCurie'))throw new Error(JSON.stringify({pending,problem:spawnStatus.textContent}));
+      replies.get('BoldCurie')(Response.json({ok:true,state:'failed',error:'Second failed'}));
+      await second.completion;
+      replies.get('QuietCurie')(Response.json({ok:true,state:'failed',error:'First failed'}));
+      await first.completion;
+      openSpawnModal();await loadSpawnCatalog();
+      const secondTask=spawnTask.value;
+      spawnDiscardDraft.click();closeSpawnModal();openSpawnModal();await loadSpawnCatalog();
+      return {closed:first.closed&&second.closed,pending,remaining:pendingSpawnRows.children.length,
+        secondTask,firstTask:spawnTask.value};
+    })()""".replace("FILL_FORM", FILL))
+    assert result == {"closed": True, "pending": [["QuietCurie", "Starting…"],
+                                                   ["BoldCurie", "Starting…"]], "remaining": 0,
+                      "secondTask": "Check the tests", "firstTask": "Review the plan"}
 
 
 @pytest.mark.parametrize("width", [1600, 390])
-def test_current_launch_error_wraps_below_the_button(tour_browser, width):
+def test_rejected_launch_error_wraps_below_the_button(tour_browser, width):
     client, evaluate = tour_browser
     client.call("Emulation.setDeviceMetricsOverride", width=width, height=844, deviceScaleFactor=1, mobile=False)
     client.call("Emulation.setEmulatedMedia", features=[dict(name="prefers-reduced-motion", value="reduce")])
@@ -345,8 +391,8 @@ def test_current_launch_error_wraps_below_the_button(tour_browser, width):
     evaluate(FILL)
     result = evaluate("""(async()=>{
       const originalFetch=window.fetch;
-      window.fetch=(input,options)=>input.startsWith('/telemetry/spawn-status?')
-        ?Promise.resolve(Response.json({ok:true,state:'failed',error:'The launcher reported a configuration problem. '.repeat(5)}))
+      window.fetch=(input,options)=>input==='/telemetry/spawn'
+        ?Promise.resolve(Response.json({ok:false,error:'The launcher reported a configuration problem. '.repeat(5)}, {status:400}))
         :originalFetch(input,options);
       const box=()=>{const {x,y,bottom}=spawnSubmit.getBoundingClientRect();return {x,y,bottom};};
       const before=box();

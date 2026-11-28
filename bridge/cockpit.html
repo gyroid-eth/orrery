@@ -321,6 +321,9 @@
   }
   .agent:hover{background:rgb(var(--theme-ink-rgb) / .05)}
   .agent:is(.filtered-out,.folded-out){display:none}
+  #pendingSpawnRows:empty{display:none}
+  .agent.spawn-pending{cursor:default;background:none}
+  .agent.spawn-pending[hidden]{display:none}
   .agent.sel{background:var(--rail-selection)}
   .agent.sel > .medal .ring{border-color:var(--amber)}
   .agent[data-roster-child]::before{
@@ -1498,7 +1501,7 @@
           </button>
         </span>
       </div>
-      <div class="scroll" id="roster"></div>
+      <div class="scroll" id="roster"><div id="pendingSpawnRows" aria-live="polite"></div></div>
     </div>
 
     <!-- ─── TERMINAL (live tmux via control-mode bridge) ─── -->
@@ -6548,6 +6551,8 @@ function svgEl(tag,attrs){const e=document.createElementNS("http://www.w3.org/20
 
 /* ── roster (reconciled in place — no flicker, no animation replay) ── */
 const rosterEl=document.getElementById('roster');
+const pendingSpawnRows=document.getElementById('pendingSpawnRows');
+const pendingSpawnStatus=new Map();
 const rosterTag=document.getElementById('rosterTag');
 const agentDot=document.getElementById('agentDot');
 const rosterFilter=document.getElementById('rosterFilter');
@@ -7679,15 +7684,16 @@ function tileFor(a){
 
 function paintTile(el,a){
   const action=pendingAgentAction(a.name);
+  const starting=pendingSpawnStatus.get(a.name);
   el.toggleAttribute('data-exiting',action==='Exiting');
   el.classList.toggle('working',a.running&&a.act_state==='work');
   el.classList.toggle('ask',a.running&&a.act_state==='ask');
   el.classList.toggle('question',a.running&&a.act_state==='question');
   el.classList.toggle('sel',a.name===selectedAgent);
   const label=action?`${action} ${OrreryDemo.mask(a.name)}…`:'';
-  const status=label||(!a.running?'Offline':agentNeedsYou(a)?'Needs your input':a.act_state==='work'?'Working':'Waiting');
+  const status=label||starting||(!a.running?'Offline':agentNeedsYou(a)?'Needs your input':a.act_state==='work'?'Working':'Waiting');
   const dot=el.querySelector('.agent-status');
-  dot.toggleAttribute('data-pending-action',Boolean(action));
+  dot.toggleAttribute('data-pending-action',Boolean(action||starting));
   setAttr(dot,'aria-label',status);
   setTitle(dot,status);
   paintAgentPortrait(el.querySelector('.face'),a.name);
@@ -7700,19 +7706,20 @@ function paintTile(el,a){
   setHidden(role,!value);
   setText(role,value);
   setTitle(role,value);
-  paintRosterRuntime(el,a);
+  paintRosterRuntime(el,a,starting);
   paintPinnedTileState(el,a.name);
   paintBulkTileState(el,a);
 }
-function paintRosterRuntime(el,agent){
+function paintRosterRuntime(el,agent,starting){
   const runtime=el.querySelector('.roster-runtime'),model=runtime.firstElementChild,context=runtime.lastElementChild;
   const heading=paneHeadingModel(agent);
-  const name=heading.text||[agent.model_id,agent.model_raw].find(value=>typeof value==='string'&&value.trim())||'';
+  const name=starting||heading.text||
+    [agent.model_id,agent.model_raw].find(value=>typeof value==='string'&&value.trim())||'';
   const used=agentContextUsed(agent);
   setHidden(runtime,!name&&used===null);
   setHidden(model,!name);
   setText(model,name);
-  setTitle(model,heading.title||name);
+  setTitle(model,starting||heading.title||name);
   setHidden(context,used===null);
   if(used===null)return;
   setAttr(context,'aria-valuenow',used);
@@ -8060,6 +8067,7 @@ function renderRoster(){
   const displayedNames=new Set(displayed.map(agent=>agent.name));
   displayed.forEach(tileFor);
   tiles.forEach((el,name)=>{if(!displayedNames.has(name)){hideAgentDetail(el);el.remove();tiles.delete(name);}});
+  for(const row of pendingSpawnRows.children)row.hidden=tiles.has(row.dataset.spawnName);
   reconcileBulkSelection(agents);
   noteActivity(liveRosterAgents);
   renderCrewCounts(liveRosterAgents);
@@ -8395,9 +8403,11 @@ const SPAWN_RECENT_STORAGE_KEY='orrery.spawn-local-recent.v1';
 const SPAWN_SEARCH_STORAGE_KEY='orrery.spawn-local-search.v1';
 const SPAWN_NAME_RECENT_KEY='orrery.spawn-scientist-recent.v1';
 const SPAWN_DRAFT_KEY='orrery.spawn-draft.v1';
+const SPAWN_FAILED_DRAFTS_KEY='orrery.spawn-failed-drafts.v1';
 const SPAWN_SCIENTIST_COLUMNS=5;
 let spawnViewerStorage=null;try{spawnViewerStorage=window.localStorage;}catch(_){/* viewer history is optional */}
-let spawnDraftFallback,spawnShownDraft=null,spawnPendingSelection=null;
+const spawnDraftFallback=new Map();
+let spawnShownDraft=null,spawnPendingSelection=null;
 const dirCrumbs=document.getElementById('dirCrumbs');
 const spawnDirSheet=document.getElementById('spawnDirSheet');
 const spawnDirButton=document.getElementById('spawnDirButton');
@@ -9368,18 +9378,39 @@ document.getElementById('adjDice').addEventListener('click',()=>{
   spawnProblem='';refreshSpawnAdjectives(true);
 });
 
-function readSpawnDraft(){
-  if(spawnDraftFallback!==undefined)return spawnDraftFallback;
-  try{return spawnViewerStorage?.getItem(SPAWN_DRAFT_KEY)??null;}catch(_){return null;}
+function readSpawnDraft(key=SPAWN_DRAFT_KEY){
+  if(spawnDraftFallback.has(key))return spawnDraftFallback.get(key);
+  try{return spawnViewerStorage?.getItem(key)??null;}catch(_){return null;}
 }
-function writeSpawnDraft(raw){
-  spawnDraftFallback=raw;
+function writeSpawnDraft(raw,key=SPAWN_DRAFT_KEY){
+  spawnDraftFallback.set(key,raw);
   if(!spawnViewerStorage)return;
   try{
-    if(raw===null)spawnViewerStorage.removeItem(SPAWN_DRAFT_KEY);
-    else spawnViewerStorage.setItem(SPAWN_DRAFT_KEY,raw);
-    spawnDraftFallback=undefined;
+    if(raw===null)spawnViewerStorage.removeItem(key);
+    else spawnViewerStorage.setItem(key,raw);
+    spawnDraftFallback.delete(key);
   }catch(_){/* keep the draft in the current window when storage is denied */}
+}
+function failedSpawnDrafts(){
+  try{
+    const drafts=JSON.parse(readSpawnDraft(SPAWN_FAILED_DRAFTS_KEY));
+    if(Array.isArray(drafts))return drafts.filter(draft=>typeof draft==='string');
+  }catch(_){/* ignore a corrupt recovery queue */}
+  return [];
+}
+function recoverSpawnDraft(){
+  const current=readSpawnDraft();
+  if(current!==null)return current;
+  const drafts=failedSpawnDrafts(),draft=drafts.shift();
+  if(draft===undefined)return null;
+  writeSpawnDraft(draft);
+  writeSpawnDraft(drafts.length?JSON.stringify(drafts):null,SPAWN_FAILED_DRAFTS_KEY);
+  return draft;
+}
+function retainFailedSpawnDraft(draft){
+  if(draft===null||draft===readSpawnDraft())return;
+  const drafts=failedSpawnDrafts();
+  if(!drafts.includes(draft))writeSpawnDraft(JSON.stringify([...drafts,draft]),SPAWN_FAILED_DRAFTS_KEY);
 }
 function saveSpawnDraft(){
   if(!spawnOverlay.classList.contains('on')||spawnFormIsBusy())return;
@@ -9473,7 +9504,7 @@ function openSpawnModal({from=document.getElementById('newAgentBtn').getBounding
     spawnSheetAnimations.delete(sheet);sheet.hidden=true;
   }
   spawnLastFocus=restoreFocus;
-  prepareSpawnForm(readSpawnDraft(),task);
+  prepareSpawnForm(recoverSpawnDraft(),task);
   updateSpawnAvailability();
   const origin=spawnAnchor(from);
   spawnLauncher.style.setProperty('--spawn-origin-x',(origin.x-spawnLauncher.offsetLeft)+'px');
@@ -9532,8 +9563,7 @@ function spawnFailureReason(status,fallback){
     line.startsWith('child_resume: tools.browser for a Codex child needs ')))return CODEX_BROWSER_REQUIREMENT;
   return status?.error||status?.result?.error||fallback;
 }
-// Poll until the registered child is ready, keeping the task available on failure.
-async function watchSpawnLaunch(name,deadlineSeconds,worktreeNotice=''){
+async function watchSpawnLaunch(name,deadlineSeconds,onPhase){
   const waitSeconds=Number.isFinite(deadlineSeconds)&&deadlineSeconds>0?deadlineSeconds:140;
   const started=Date.now();
   let phase=null;
@@ -9542,12 +9572,11 @@ async function watchSpawnLaunch(name,deadlineSeconds,worktreeNotice=''){
     try{
       const r=await fetch('/telemetry/spawn-status?name='+encodeURIComponent(name),{cache:'no-store'});
       status=await r.json();
-    }catch(_){continue;}
+    }catch(_){/* retry at the normal poll cadence */}
     if(status?.ok&&status.state==='ready')return;
     if(status?.state==='launching'&&status.phase&&status.phase!==phase){
       phase=status.phase;
-      if(phase==='checkout')showToast([`Checking out worktree for ${name}…`,worktreeNotice].filter(Boolean).join(' '),false,8000);
-      else if(phase==='startup')showToast(`Starting ${name}…`);
+      onPhase?.(phase);
     }
     if(status?.state==='failed'||(status?.ok&&status.state&&status.state!=='launching')){
       throw new Error(spawnFailureReason(status,'The launcher failed'));
@@ -9615,6 +9644,32 @@ function fillSpawnButton(event){
   fill.getAnimations().forEach(animation=>animation.cancel());
   fill.animate([{transform:'scale(0)',opacity:1},{transform:'scale(30)',opacity:0}],{duration:520,easing:'ease-out'});
 }
+function pendingSpawnRow(name){
+  const row=document.createElement('div');
+  row.className='agent working spawn-pending';
+  row.dataset.spawnName=name;
+  row.hidden=tiles.has(name);
+  row.innerHTML=`<div class="medal" aria-hidden="true"><div class="ring"></div></div>
+    <div class="cbody"><div class="cname"></div><span class="roster-runtime">Starting…</span></div>`;
+  row.querySelector('.cname').textContent=name;
+  pendingSpawnRows.append(row);
+  return row;
+}
+function setPendingSpawnStatus(name,status){
+  if(status)pendingSpawnStatus.set(name,status);
+  else pendingSpawnStatus.delete(name);
+  const tile=tiles.get(name);
+  if(tile)paintTile(tile,currentAgentNamed(name));
+}
+function spawnErrorMessage(error){
+  const reason=String(error?.message||'Could not launch').replace(/\s+/g,' ').trim();
+  return /[.!?]$/.test(reason)?reason:`${reason}. Check launch settings and retry.`;
+}
+function notifySpawnFailure(name,error,draft){
+  retainFailedSpawnDraft(draft);
+  showToast(`Launch failed${name?` (${name})`:''} · ${spawnErrorMessage(error)}`,true,8000);
+  toastEl.classList.add('multiline');
+}
 async function submitSpawn(event){
   event.preventDefault();if(spawnAttempt||!spawnTask.value.trim()||spawnBrowserBlocked()||(selScientist&&!spawnAdjective.value.trim()))return;
   const p=providerById(selProvider),model=selectedSpawnModel();
@@ -9627,46 +9682,65 @@ async function submitSpawn(event){
     updateSpawnAvailability();spawnTask.focus();return;
   }
   const origin=spawnOverlay.classList.contains('on')?spawnAnchor(spawnSubmit.getBoundingClientRect()):null;
+  saveSpawnDraft();
   const attempt={revision:spawnFormRevision,draft:spawnShownDraft,scientist:selScientist};
-  let childName=payload.name;
+  let result;
   dismissSpawnSheet();
   spawnAttempt=attempt;spawnProblem='';updateSpawnAvailability();
   try{
     const response=await fetch('/telemetry/spawn',{
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,async:true}),
     });
-    let result={};
+    result={};
     try{result=await response.json();}catch(_){/* HTTP status is still useful */}
     if(!response.ok||!result.ok)throw new Error(spawnFailureReason(result,`HTTP ${response.status}`));
-    if(SpawnPicker.locality(p,model)==='local')SpawnPicker.remember(spawnViewerStorage,SPAWN_RECENT_STORAGE_KEY,
-      JSON.stringify([p.id,model.id,...(Number.isInteger(model.url_index)?[model.url_index]:[]),...(model.url_key?[model.url_key]:[])]));
-    childName=result.child_name||result.tmux_session;
-    const worktreeNotice=typeof result.worktree_notice==='string'?result.worktree_notice:'';
-    if(worktreeNotice)showToast(worktreeNotice,false,8000);
-    if(result.pending)await watchSpawnLaunch(childName,result.verdict_deadline_seconds,worktreeNotice);
-    const normalizedName=String(childName||'').toLowerCase();
-    const scientist=attempt.scientist||(spawnCatalog?.naming?.scientists||[])
-      .find(name=>normalizedName.endsWith(name.toLowerCase()));
-    if(scientist)SpawnPicker.remember(spawnViewerStorage,SPAWN_NAME_RECENT_KEY,scientist);
-    clearSpawnDraft(attempt.draft);
-    if(attempt.revision===spawnFormRevision){
-      spawnShownDraft=null;closeSpawnModal();
-      if(childName)flySpawnPortrait(childName,origin);
-    }
-    document.dispatchEvent(new CustomEvent('oc:tour-action',{detail:{id:'start'}}));
   }catch(error){
-    const reason=String(error?.message||'Could not launch').replace(/\s+/g,' ').trim();
-    const message=/[.!?]$/.test(reason)?reason:`${reason}. Check launch settings and retry.`;
     if(attempt.revision===spawnFormRevision){
-      spawnProblem=message;
+      spawnProblem=spawnErrorMessage(error);
       if(spawnOverlay.classList.contains('on'))spawnTask.focus({preventScroll:true});
     }else{
-      showToast(`Previous launch${childName?` (${childName})`:''} · ${message}`,true);
+      notifySpawnFailure(payload.name,error,attempt.draft);
     }
+    return;
   }finally{
     spawnAttempt=null;
     updateSpawnAvailability();
   }
+  if(SpawnPicker.locality(p,model)==='local')SpawnPicker.remember(spawnViewerStorage,SPAWN_RECENT_STORAGE_KEY,
+    JSON.stringify([p.id,model.id,...(Number.isInteger(model.url_index)?[model.url_index]:[]),...(model.url_key?[model.url_key]:[])]));
+  const childName=result.child_name||result.tmux_session||payload.name;
+  const scientist=attempt.scientist||(spawnCatalog?.naming?.scientists||[])
+    .find(name=>childName?.toLowerCase().endsWith(name.toLowerCase()));
+  const currentForm=attempt.revision===spawnFormRevision;
+  clearSpawnDraft(attempt.draft);
+  if(currentForm){spawnShownDraft=null;closeSpawnModal();}
+  const worktreeNotice=typeof result.worktree_notice==='string'?result.worktree_notice:'';
+  if(worktreeNotice&&!toastEl.matches('.on.error'))showToast(worktreeNotice,false,8000);
+  if(result.pending){
+    const row=pendingSpawnRow(childName);
+    const status=row.querySelector('.roster-runtime');
+    setPendingSpawnStatus(childName,status.textContent);
+    try{
+      await watchSpawnLaunch(childName,result.verdict_deadline_seconds,phase=>{
+        status.textContent=phase==='checkout'?'Checking out worktree…':'Starting…';
+        setPendingSpawnStatus(childName,status.textContent);
+      });
+    }catch(error){
+      notifySpawnFailure(childName,error,attempt.draft);
+      return;
+    }finally{
+      row.remove();
+      setPendingSpawnStatus(childName,null);
+    }
+  }
+  if(scientist)SpawnPicker.remember(spawnViewerStorage,SPAWN_NAME_RECENT_KEY,scientist);
+  if(childName){
+    if(!toastEl.matches('.on.error')){
+      showToast([`${childName} is ready`,worktreeNotice].filter(Boolean).join(' · '),false,worktreeNotice?8000:4200);
+    }
+    if(currentForm&&spawnFormRevision===attempt.revision+1&&!spawnOverlay.classList.contains('on'))flySpawnPortrait(childName,origin);
+  }
+  document.dispatchEvent(new CustomEvent('oc:tour-action',{detail:{id:'start'}}));
 }
 /* ── NETWORK view: full telemetry dashboard embedded same-origin ──
    /network/?embed=1 is the :8770 UI relayed through this backend, so replay,
