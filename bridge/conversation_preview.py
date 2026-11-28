@@ -23,6 +23,7 @@ from pathlib import Path
 
 from PIL import Image
 from conversation_artifacts import extract_artifacts
+from conversation_document_media import MARKDOWN_EXT, MEDIA_EXT, target_path, vault_for, wiki_candidates
 from conversation_history import codex_event, codex_user_content, open_bound_transcript, assert_transcript_identity, HistoryUnavailable, open_reader
 from conversation_history import conversation_binding as binding
 from conversation_images import input_images, saved_path, dsh_image_path
@@ -38,7 +39,7 @@ MAX_IMAGE=8*1024*1024
 # The phone relay independently checks these bounds on the PNG it publishes.
 MOBILE_IMAGE_BYTES=4*1024*1024
 MOBILE_IMAGE_PIXELS=8_000_000
-TEXT_EXT={'.txt','.md','.py','.js','.mjs','.cjs','.ts','.tsx','.jsx','.css','.scss','.json','.jsonl',
+TEXT_EXT=MARKDOWN_EXT | {'.txt','.py','.js','.mjs','.cjs','.ts','.tsx','.jsx','.css','.scss','.json','.jsonl',
           '.yaml','.yml','.toml','.ini','.cfg','.csv','.tsv','.xml','.html','.svg','.sh','.bash','.zsh',
           '.rs','.go','.c','.h','.cpp','.hpp','.java','.kt','.sql','.diff','.patch','.log','.rst'}
 RASTER_FORMATS=('PNG','JPEG','GIF','WEBP')
@@ -61,14 +62,14 @@ def resolve_clicked_path(value):
         raise PreviewUnavailable('preview_unavailable') from None
 
 
-def clicked_path(value):
+def clicked_path(value, store=None):
     """Explicit local path click, independent of record grants."""
     original,path=resolve_clicked_path(value)
     try:
-        result=ReferenceStore().read_file(path)
+        result=(store or ReferenceStore()).read_file(path)
         if original.resolve(strict=True)!=path:raise PreviewUnavailable('preview_changed')
         result.pop('notice',None)
-        return result
+        return store.document_preview(path,result) if store else result
     except (OSError,ValueError,RuntimeError) as exc:
         if isinstance(exc,PreviewUnavailable):raise
         raise PreviewUnavailable('preview_unavailable') from None
@@ -223,12 +224,14 @@ def resize_to_pixels(image, limit):
 
 
 class ReferenceStore:
-    def __init__(self,*,image_roots=(),workspace_roots=(),ttl=900,max_refs=4096,clock=time.monotonic,max_pixels=16_000_000):
+    def __init__(self,*,image_roots=(),workspace_roots=(),document_root=None,ttl=900,max_refs=4096,clock=time.monotonic,max_pixels=16_000_000):
         self.image_roots=tuple(root for value in image_roots if (root:=root_path(value)))
         self.workspace_roots=tuple(root for value in workspace_roots if (root:=root_path(value)))
         self.ttl,self.max_refs,self.clock,self.max_pixels=ttl,max_refs,clock,max_pixels
         self.refs=OrderedDict();self.by_key={};self.lock=threading.RLock()
         self.uploads=OrderedDict()
+        self.document_root=root_path(document_root)
+        self.documents=OrderedDict()
 
     def remember_upload(self,name,relative,path):
         """A verified composer upload also covers providers with no native cwd."""
@@ -246,7 +249,7 @@ class ReferenceStore:
         if len(self.by_key)>len(self.refs):
             self.by_key={value['key']:ref for ref,value in self.refs.items()}
 
-    def policy(self,value,cwd,*,shown=False,show_files=False):
+    def policy(self,value,cwd,*,shown=False,show_files=False,document_media=False):
         if (not isinstance(value,str) or re.search(r'[\x00-\x1f\x7f]|://|^~',value)
                 or '..' in Path(value).parts):raise PreviewUnavailable('preview_path_denied')
         if not os.path.isabs(value):
@@ -272,9 +275,53 @@ class ReferenceStore:
         # delivery calls grant their raster images, as before.
         if not allowed and is_image:allowed=shown or any(path.is_relative_to(root) for root in self.image_roots)
         if not allowed:raise PreviewUnavailable('preview_path_denied')
-        if not is_image and path.suffix.lower() not in TEXT_EXT and path.name not in {'Makefile','Dockerfile','LICENSE'}:
+        allowed_types=TEXT_EXT | MEDIA_EXT if document_media else TEXT_EXT
+        if not is_image and path.suffix.lower() not in allowed_types and path.name not in {'Makefile','Dockerfile','LICENSE'}:
             raise PreviewUnavailable('preview_type_denied')
         return path
+
+    def document_preview(self,path,result,cwd=None):
+        if path.suffix.lower() not in MARKDOWN_EXT or result['kind']!='text':
+            return result
+        roots=(*self.workspace_roots,*(root for root in (self.document_root,cwd) if root))
+        containing=[root for root in roots if path.is_relative_to(root)]
+        if not containing:
+            return result
+        # An absolute click or show_files call grants only the named file.
+        # Embeds use the same workspace/image roots as other scoped previews.
+        root=min(containing,key=lambda value:len(value.parts))
+        vault=vault_for(path,roots)
+        token=secrets.token_urlsafe(24)
+        with self.lock:
+            while self.documents and (len(self.documents)>=256 or next(iter(self.documents.values()))[0]<=self.clock()):
+                self.documents.popitem(last=False)
+            self.documents[token]=(self.clock()+self.ttl,path,root,vault)
+        return dict(result,document=token)
+
+    def document_media_path(self,token,target,*,wiki):
+        with self.lock:
+            context=self.documents.get(token)
+        if context is None or context[0]<=self.clock():
+            raise PreviewUnavailable('reference_expired')
+        _,document,root,vault=context
+        value=target_path(target,wiki=wiki)
+        if value is None:
+            raise PreviewUnavailable('preview_path_denied')
+        if value.suffix.lower() not in MEDIA_EXT:
+            raise PreviewUnavailable('preview_type_denied')
+        candidates=(wiki_candidates(value,document,vault) if wiki else (document.parent/value,))
+        for candidate in candidates:
+            # Resolve ".." lexically before policy checks the resulting path and
+            # open_file rejects symlinks component by component.
+            path=self.policy(os.path.normpath(candidate),root,document_media=True)
+            try:
+                info=path.lstat()
+            except FileNotFoundError:
+                continue
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink!=1:
+                raise PreviewUnavailable('preview_type_denied')
+            return path
+        raise PreviewUnavailable('preview_not_found')
 
     def decorate_all(self,row,stream,events):
         """decorate() for one page: the workspace root is resolved once."""
@@ -527,6 +574,7 @@ class ReferenceStore:
                 if digest!=entry['digest']:raise PreviewUnavailable('reference_expired')
                 markdown=entry.get('markdown_image')
                 attachment=entry.get('attachment')
+                document_cwd=None
                 if markdown:
                     if reveal:raise PreviewUnavailable('preview_unavailable')
                     original,path=resolve_clicked_path(markdown)
@@ -556,7 +604,8 @@ class ReferenceStore:
                         value=paths[entry['index']]
                         options=dict(shown=value in projection['shown_paths'],
                                      show_files=value in projection.get('show_files_paths',()))
-                    path=self.policy(value,workspace(stream),**options)
+                    document_cwd=workspace(stream)
+                    path=self.policy(value,document_cwd,**options)
                     if str(path)!=entry['key'][-1]:raise PreviewUnavailable('reference_expired')
                     result=self.read_file(path,thumbnail=thumbnail,mobile=mobile)
                 # Revalidate both the source record and file descriptor identity
@@ -568,7 +617,10 @@ class ReferenceStore:
                     if stored_attachment(path,cwd)!=attachment:raise PreviewUnavailable('reference_expired')
                 elif not entry.get('input_image') and self.policy(value,workspace(stream),**options)!=path:raise PreviewUnavailable('reference_expired')
                 stream.assert_identity()
-            return path if reveal else result
+            if reveal:return path
+            if not mobile and not thumbnail and not entry.get('input_image'):
+                return self.document_preview(path,result,document_cwd)
+            return result
         except (HistoryUnavailable,OSError,ValueError,KeyError,TypeError) as exc:
             if isinstance(exc,PreviewUnavailable):raise
             raise PreviewUnavailable('reference_expired') from None

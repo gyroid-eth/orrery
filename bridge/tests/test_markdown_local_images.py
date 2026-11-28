@@ -17,12 +17,20 @@ def reply(path):
         return {'ok': False, 'error': str(error)}
 
 
-def prepare(cockpit, text, previews, *, delayed=False, report=None):
+def prepare(cockpit, text, previews, *, delayed=False, report=None, document_media=None):
     js, wait, client, _, enable = cockpit
     stable_roster(js)
-    js('window.fixtures='+json.dumps(previews)+';window.reportPath='+json.dumps(report)+';window.delayImage='+json.dumps(delayed)+''';
-      window.previewPosts=[];window.originalFixtureFetch=window.fetch;
+    js('window.fixtures='+json.dumps(previews)+';window.reportPath='+json.dumps(report)+';window.delayImage='+json.dumps(delayed)+
+       ';window.documentFixtures='+json.dumps(document_media or {})+''';
+      window.previewPosts=[];window.documentFetches=[];window.originalFixtureFetch=window.fetch;
       window.fetch=(url,options)=>{
+        if(typeof url==='string'&&url.startsWith('/telemetry/conversation/markdown-media?')){
+          const params=Object.fromEntries(new URL(url,location.href).searchParams);
+          documentFetches.push(params);
+          const fixture=documentFixtures[params.target];
+          if(!fixture)return Promise.resolve(new Response(null,{status:400,headers:{'X-Orrery-Preview-Error':'preview_not_found'}}));
+          return Promise.resolve(new Response(JSON.stringify(fixture)));
+        }
         if(url==='/telemetry/conversation/path-image'){
           const payload=JSON.parse(options.body);
           const {method,signal,backgroundPreview}=options;
@@ -91,14 +99,25 @@ def test_local_images_in_markdown_file_preview_share_the_same_action(cockpit, tm
     path = str(tmp_path / 'chart.png')
     report = str(tmp_path / 'report.md')
     Image.new('RGB', (640, 400), '#61c1ab').save(path)
-    previews = {path: reply(path), report: {'ok': True, 'kind': 'text', 'text': f'# Report\n\n![Chart]({path})'}}
-    js, wait, _ = prepare(cockpit, f'[Report]({report})', previews, report=report)
+    document = 'a' * 32
+    previews = {report: {'ok': True, 'kind': 'text', 'document': document,
+                         'text': '# Report\n\n![[chart.png|300x200]]\n\n![[missing.png]]\n\n'
+                                 '![Remote](https://fixture.invalid/never.png)'}}
+    js, wait, _ = prepare(cockpit, f'[Report]({report})', previews, report=report, document_media={'chart.png': reply(path)})
     wait("Boolean(document.querySelector('.conversation-text [data-local-path]'))")
     js("document.querySelector('.conversation-text [data-local-path]').click()")
-    wait("document.querySelector('.conversation-preview-markdown [data-markdown-image] img')?.naturalWidth===640")
-    js("document.querySelector('.conversation-preview-markdown [data-markdown-image]').click()")
+    wait("document.querySelector('.conversation-preview-markdown [data-document-embed] img')?.naturalWidth===640")
+    wait("document.querySelector('[data-document-embed][title=\"missing.png\"]').textContent.includes('Not found')")
+    assert js("""(()=>{const r=document.querySelector('[data-document-embed] img').getBoundingClientRect();
+      return [r.width,r.height];})()""") == [300, 200]
+    assert js("performance.getEntriesByType('resource').every(entry=>!entry.name.startsWith('https://fixture.invalid/'))")
+    js("document.querySelector('.conversation-preview-markdown [data-document-embed] img').click()")
     wait("document.querySelector('.conversation-preview-image')?.naturalWidth===640")
-    assert js('previewPosts.map(call=>call.payload.path)') == [report, path, path]
+    assert js('previewPosts.map(call=>call.payload.path)') == [report]
+    assert js('documentFetches.filter(call=>call.target==="chart.png")') == [
+        {'document': document, 'target': 'chart.png', 'wiki': '1'},
+        {'document': document, 'target': 'chart.png', 'wiki': '1'},
+    ]
 
 
 def test_closing_reader_aborts_a_pending_markdown_image(cockpit, tmp_path):

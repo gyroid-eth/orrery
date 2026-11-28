@@ -50,6 +50,33 @@ def html(text):
     return json.loads(run('console.log(JSON.stringify(show(process.argv[2])));', text))
 
 
+def test_local_document_embeds_capture_dimensions_and_pdf_page():
+    source = '\n'.join([
+        '![[file.png|300]]', '![[figure.jpg|300x200]]', '![Alt](<../chart one.png>)',
+        '![[a clip.mov]]', '![[paper.pdf#page=5&rect=1,2,3,4|Paper, p. 5]]', '![](paper.pdf)', '![[another note]]',
+        '![remote](https://example.invalid/image.png)', '`![[quoted.png]]`', '\\![[escaped.png]]',
+        '```md', '![[fenced.png]]', '```',
+    ])
+    entries = json.loads(run("""
+        const embeds=[];
+        md.renderDocument(process.argv[2],new Element('div'),{media:embed=>{
+          embeds.push(embed);return new Element('span');
+        }});
+        console.log(JSON.stringify(embeds));
+    """, source))
+    assert [(x['target'], x['kind'], x['width'], x['height'], x['page']) for x in entries] == [
+        ('file.png', 'image', 300, None, None),
+        ('figure.jpg', 'image', 300, 200, None),
+        ('../chart one.png', 'image', None, None, None),
+        ('a clip.mov', 'video', None, None, None),
+        ('paper.pdf', 'pdf', None, None, '5'),
+        ('paper.pdf', 'pdf', None, None, None),
+        ('another note', None, None, None, None),
+    ]
+    assert entries[4]['alt'] == 'Paper, p. 5'
+    assert [x['wiki'] for x in entries] == [True, True, False, True, True, False, True]
+
+
 def test_blocks_are_drawn():
     out = html('# Title\n\nA paragraph\nnext line.\n\n## Section ##\n\n- one\n- two\n  - nested\n\n3. three\n4. four\n\n'
                '> quoted **bold**\n\n---\n\n```py\nx = 1 < 2\n```\n\n    indented code\n\n- [ ] todo\n- [x] done\n')

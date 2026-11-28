@@ -1,5 +1,5 @@
-/* Small inert Markdown projection. Never parse HTML or fetch image URLs.
-   The Reader can resolve local image links through its preview service. */
+/* Small Markdown projection. HTML stays text. Document attachments go
+   through the Reader's local preview service. */
 (function(root){
   'use strict';
   function cells(line){
@@ -219,6 +219,8 @@
   const ESCAPE=/[\\`*_{}[\]()#+\-.!|~<>]/;
   // The part after a link's or an image's label: ](target "title")
   const TARGET=/\]\((?:<([^<>\r\n]{0,2000})>|([^()\s]{0,2000}))(?:[ \t]+"[^"\n]{0,500}")?\)/y;
+  const WIKI_EMBED=/!\[\[([^\]\n]{1,2000})\]\]/y;
+  const ATTACHMENT_EXT=/\.(png|jpe?g|gif|webp|mp4|mov|webm|pdf)$/i;
   const AUTOLINK=/<((?:https?:\/\/|mailto:)[^\s<>]{1,2000})>/iy;
   const STRONG=/(\*\*|__)(?=\S)([\s\S]{0,2000}?\S)\1/y;
   const STRIKE=/~~(?=\S)([\s\S]{0,2000}?\S)~~/y;
@@ -245,7 +247,21 @@
     if(maskPath)label.dataset.demoPathValue=target;
     return label;
   }
-  function inline(text,host,depth=0,inLink=false){
+  function documentEmbed(render,alt,target,wiki,dimensions=''){
+    if(!target||/^(?:[a-z][\w+.-]*:|\/\/)/i.test(target))return null;
+    const pdf=/^(.*\.pdf)#(.+)$/i.exec(target);
+    const page=pdf?new URLSearchParams(pdf[2]).get('page'):null;
+    if(pdf)target=pdf[1];
+    let name=target;
+    if(!wiki){try{name=decodeURIComponent(target);}catch(_){}}
+    const extension=ATTACHMENT_EXT.exec(name)?.[1].toLowerCase();
+    if(!extension&&!wiki)return null;
+    const kind=/^(mp4|mov|webm)$/.test(extension)?'video':extension==='pdf'?'pdf':extension?'image':null;
+    const size=/^([1-9]\d{0,3})(?:x([1-9]\d{0,3}))?$/i.exec(dimensions);
+    return render({alt:alt||(!size&&dimensions)||name.split('/').pop(),target,wiki,kind,
+      width:Number(size?.[1])||null,height:Number(size?.[2])||null,page:/^[1-9]\d{0,8}$/.test(page)?page:null});
+  }
+  function inline(text,host,depth=0,inLink=false,media=null){
     let plain='';
     // Next `]`, next newline, the `]` whose target already failed, and the
     // next closing run per backtick count: each found once per position.
@@ -261,14 +277,14 @@
       return {label:text.slice(from,close),target:target[1]??target[2],end:close+target[0].length};
     }
     const flush=()=>{if(plain){host.appendChild(document.createTextNode(plain));plain='';}};
-    const wrap=(tag,inner,cls)=>{flush();const node=el(tag,cls);if(depth<MAX_DEPTH)inline(inner,node,depth+1,inLink||tag==='a');else node.textContent=inner;host.appendChild(node);return node;};
+    const wrap=(tag,inner,cls)=>{flush();const node=el(tag,cls);if(depth<MAX_DEPTH)inline(inner,node,depth+1,inLink||tag==='a',media);else node.textContent=inner;host.appendChild(node);return node;};
     function link(target,fill){
       flush();const href=safeUrl(target),path=!href&&barePath(target,0),node=path?.path&&path.last===target.length?pathNode(target,''):el(href?'a':'span',href?'':'markdown-link-text');
       if(href){node.href=href;node.target='_blank';node.rel='noopener noreferrer';node.referrerPolicy='no-referrer';node.title=href;}
       else if(target){node.title=target;if(path?.path)node.dataset.demoPathValue=target;}
       fill(node);host.appendChild(node);
     }
-    const label=text=>node=>{if(depth<MAX_DEPTH)inline(text,node,depth+1,true);else node.textContent=text;};
+    const label=text=>node=>{if(depth<MAX_DEPTH)inline(text,node,depth+1,true,media);else node.textContent=text;};
     for(let i=0;i<text.length;){
       const ch=text[i];let m;
       // A URL is one token before Markdown can consume its underscores or
@@ -293,7 +309,17 @@
         }
         plain+='`'.repeat(run);i+=run;continue;
       }
-      if(ch==='!'&&text[i+1]==='['&&(m=bracket(i+2,500,true))){flush();host.appendChild(imageLink(m.label,m.target,inLink));i=m.end;continue;}
+      if(ch==='!'&&text[i+1]==='['){
+        if(media&&!inLink&&text[i+2]==='['&&(m=at(WIKI_EMBED,text,i))){
+          const [target,dimensions]=m[1].split('|',2);
+          const node=documentEmbed(media,'',target.trim(),true,dimensions?.trim());
+          if(node){flush();host.appendChild(node);i+=m[0].length;continue;}
+        }
+        if((m=bracket(i+2,500,true))){
+          const node=media&&!inLink&&documentEmbed(media,m.label,m.target,false);
+          flush();host.appendChild(node||imageLink(m.label,m.target,inLink));i=m.end;continue;
+        }
+      }
       if(ch==='['&&!inLink){
         // A badge: [![alt](image)](link) is a link whose label is the image's.
         if(text[i+1]==='!'&&text[i+2]==='['){
@@ -411,6 +437,7 @@
   }
   // `tight`: a list item without blank lines; its text needs no paragraph.
   function blocks(lines,host,depth,tight=false,options={}){
+    const drawInline=(text,node)=>inline(text,node,depth,false,options.media);
     for(let i=0;i<lines.length;){
       const line=lines[i];let m;
       if(!line.trim()){i++;continue;}
@@ -426,7 +453,7 @@
         const value=body.join('\n'),copyValue=value+(closed&&body.length?'\n':'');
         const pre=codeBlock(options.codeControls?copyValue:value,'markdown-code',options.codeControls,m.language.slice(0,40),copyValue);if(m.language)pre.dataset.language=m.language.slice(0,40);host.appendChild(pre);continue;
       }
-      if(!long&&(m=headingOf(line))){const heading=el('h'+m.level,'markdown-heading');inline(m.text,heading,depth);host.appendChild(heading);i++;continue;}
+      if(!long&&(m=headingOf(line))){const heading=el('h'+m.level,'markdown-heading');drawInline(m.text,heading);host.appendChild(heading);i++;continue;}
       if(!long&&RULE.test(line)){host.appendChild(el('hr'));i++;continue;}
       if(!long&&QUOTE.test(line)){
         const inner=[];
@@ -458,7 +485,7 @@
             const box=el('span','markdown-task-box');box.textContent=task[1]===' '?'☐ ':'☑ ';li.appendChild(box);
           }
           const loose=item.some((text,n)=>!text.trim()&&n<item.length-1);
-          if(!loose&&!item.slice(1).some(text=>interrupts(text)||ITEM.test(text)||/^( {4}|\t)/.test(text)))inline(item.join('\n'),li,depth);
+          if(!loose&&!item.slice(1).some(text=>interrupts(text)||ITEM.test(text)||/^( {4}|\t)/.test(text)))drawInline(item.join('\n'),li);
           else blocks(item,li,depth+1,!loose,options);
           list.appendChild(li);
           // Blank lines between items keep one list.
@@ -474,7 +501,7 @@
           const row=cells(lines[i]);if(!row)break;
           rows.push(header.map((_,n)=>row[n]??''));i++;
         }
-        host.appendChild(tableNode({header,rows,align,raw:lines.slice(start,i).join('\n')+'\n'},(cell,value)=>inline(value,cell,depth)));continue;
+        host.appendChild(tableNode({header,rows,align,raw:lines.slice(start,i).join('\n')+'\n'},(cell,value)=>drawInline(value,cell)));continue;
       }
       if(!long&&/^( {4}|\t)/.test(line)){
         const body=[];
@@ -484,8 +511,8 @@
       }
       const paragraph=[line.trim()];i++;
       while(i<lines.length&&lines[i].trim()&&!interrupts(lines[i],lines[i+1]))paragraph.push(lines[i++].trim());
-      if(tight)inline(paragraph.join('\n'),host,depth);
-      else{const p=el('p');inline(paragraph.join('\n'),p,depth);host.appendChild(p);}
+      if(tight)drawInline(paragraph.join('\n'),host);
+      else{const p=el('p');drawInline(paragraph.join('\n'),p);host.appendChild(p);}
     }
   }
   function renderDocument(text,host,options={}){

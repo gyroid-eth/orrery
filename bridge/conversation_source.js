@@ -24,6 +24,7 @@
     preview_text_too_large:'This file exceeds the 131,072-character preview limit.',
     preview_not_text:'This file is binary or is not UTF-8 text.',
     preview_changed:'The file changed during this read. Select it again.',
+    preview_not_found:'Not found',
     preview_unavailable:'This file could not be opened.',
   };
   const REASONS=Object.create(null);
@@ -104,6 +105,17 @@
     }
     async probePaths(texts,options){return (await this.pathRequest('/telemetry/conversation/path-probe',{texts},options)).paths;}
     pathPreview(path,options){return this.pathRequest('/telemetry/conversation/path-image',{path},options);}
+    async documentMedia({document,target,wiki},{signal,metadata=false,background=false}={}){
+      const url='/telemetry/conversation/markdown-media?'+new URLSearchParams({document,target,wiki:wiki?'1':'0'});
+      const response=await this.fetcher(url,{cache:'no-store',signal,method:metadata?'HEAD':'GET',
+        ...(background&&{backgroundPreview:true})});
+      if(!response.ok){
+        const code=response.headers.get('X-Orrery-Preview-Error');
+        throw new Error(MESSAGES[code]||'Preview unavailable');
+      }
+      if(metadata)return {url,mime:response.headers.get('Content-Type')};
+      return response.json();
+    }
     revealPath(path,options){return this.pathRequest('/telemetry/reveal-path',{path,literal:true},options);}
   }
   root.OrreryConversationSource=Object.freeze({Source,MESSAGES,REASONS,bindingMessage,bindingIdentity});
