@@ -6,12 +6,15 @@
   function mount({host,source,onActivate=()=>{},onBeforeOpen=()=>{},onClose=()=>{},onReference=null,mutate=fn=>fn()}){
     // sourceView: this reader's last Markdown/Source choice for .md previews.
     let request=null,generation=0,objectUrl=null,selected=null,sourceView=false,pdfDialog=null;
+    let linkRequest=null;
+    const noteHistory=[];
     const create=(tag,cls,text)=>{const el=document.createElement(tag);el.className=cls;if(text!==undefined)el.textContent=text;return el;};
     const fileLabel=(tag,cls,text)=>{const el=create(tag,cls,text);el.dataset.demoPath='';return el;};
     const button=(cls,text,action)=>{const el=create('button','cockpit-control conversation-action '+cls,text);el.type='button';el.addEventListener('click',action);return el;};
     // Heading buttons are icons only; the name lives in aria-label and title.
     const ICONS={
       reply:'<path d="M6.5 3.5 2.5 7.5l4 4"/><path d="M2.5 7.5h6a5 5 0 0 1 5 5v0"/>',
+      back:'<path d="m7 3-5 5 5 5M2 8h12"/>',
       source:'<path d="m5.5 4.5-3.5 3.5 3.5 3.5"/><path d="m10.5 4.5 3.5 3.5-3.5 3.5"/>',
       fullscreen:'<path d="M2.5 6V2.5H6"/><path d="M10 2.5h3.5V6"/><path d="M13.5 10v3.5H10"/><path d="M6 13.5H2.5V10"/>',
       reveal:'<path d="M1.8 4.2c0-.7.5-1.2 1.2-1.2h3l1.4 1.6H13c.7 0 1.2.5 1.2 1.2v6.2c0 .7-.5 1.2-1.2 1.2H3c-.7 0-1.2-.5-1.2-1.2z"/>',
@@ -177,6 +180,45 @@
       container.documentMedia={...embed,document:documentId};
       return container;
     }
+    function wikiLink(link){
+      const node=create('a','markdown-wikilink',link.label);
+      node.setAttribute('aria-disabled','true');node.title='Note not found';
+      node.wikiLink=link;
+      return node;
+    }
+    function findHeading(doc,name){
+      const wanted=name.normalize('NFC').toLowerCase();
+      return [...doc.querySelectorAll('.markdown-heading')]
+        .find(heading=>heading.textContent.trim().normalize('NFC').toLowerCase()===wanted);
+    }
+    async function resolveWikiLinks(doc,documentId,follow){
+      const byTarget=new Map();
+      const enable=node=>{
+        node.href='#';node.title='Open '+node.wikiLink.label;node.removeAttribute('aria-disabled');
+        node.addEventListener('click',event=>{
+          event.preventDefault();event.stopPropagation();follow(node.wikiLink);
+        });
+      };
+      for(const node of doc.querySelectorAll('.markdown-wikilink')){
+        const {target,heading}=node.wikiLink;
+        if(!target){if(findHeading(doc,heading))enable(node);continue;}
+        if(!documentId)continue;
+        if(!byTarget.has(target))byTarget.set(target,[]);
+        byTarget.get(target).push(node);
+      }
+      if(!byTarget.size)return;
+      const controller=new AbortController();linkRequest=controller;
+      try{
+        const targets=[...byTarget.keys()];
+        for(let offset=0;offset<targets.length;offset+=128){
+          const links=targets.slice(offset,offset+128);
+          const result=await source.documentLinks(documentId,links,{signal:controller.signal});
+          if(linkRequest!==controller)return;
+          links.forEach((link,index)=>{if(result.available?.[index]===true)byTarget.get(link).forEach(enable);});
+        }
+      }catch(_){/* The link labels are still readable when resolution fails. */}
+      finally{if(linkRequest===controller)linkRequest=null;}
+    }
     function attachDocumentMedia(node,embed,status){
       const ref={document:embed.document,target:embed.target,wiki:embed.wiki,label:embed.alt};
       const entry={ref,embed,button:node,status,observer:previewObserver,url:null,request:null,failed:false,alive:true};
@@ -280,7 +322,11 @@
       for(const [id,row] of inlineRows)if(!keep.has(id)){forget(row);inlineRows.delete(id);}
       markSelected();schedule();
     }
-    function cancel(){generation++;closePdfFullscreen();if(request)request.abort();request=null;if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=null;}
+    function cancel(){
+      generation++;closePdfFullscreen();request?.abort();request=null;
+      linkRequest?.abort();linkRequest=null;
+      if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=null;
+    }
     function markSelected(){host.closest('.conversation-panel').querySelectorAll('.conversation-file').forEach(chip=>chip.setAttribute('aria-pressed',String(chip.dataset.refId===selected?.id)));}
     // ---- Lightbox: the open image on a dark layer over the whole window. It
     // draws the bytes the preview already holds; Left/Right ask open() for the
@@ -442,24 +488,33 @@
       }
     }
     function close(){
+      noteHistory.length=0;
       closeLightbox(false);current=null;cancel();selected=null;markSelected();host.hidden=true;host.replaceChildren();
       host.classList.remove('conversation-preview-document');
       host.parentElement.classList.remove('conversation-has-preview');onClose();
     }
-    async function open(ref){
+    async function open(ref,{follow=false,saved=null,heading=''}={}){
+      if(!follow&&!saved)noteHistory.length=0;
       onBeforeOpen();cancel();current=null;selected=ref;markSelected();const token=generation;
-      const isMarkdown=!ref.media&&/\.(?:md|markdown)$/i.test(ref.label);
+      const isMarkdown=Boolean(ref.note)||(!ref.media&&/\.(?:md|markdown)$/i.test(ref.label));
       host.classList.toggle('conversation-preview-document',isMarkdown);
       host.hidden=false;host.parentElement.classList.add('conversation-has-preview');onActivate(ref);
       const head=create('div','conversation-preview-head'),title=fileLabel('h3','conversation-preview-title',ref.label);
       const closeButton=iconButton('conversation-preview-close','close','Close preview',()=>{close();host.closest('.conversation-panel').querySelector('.conversation-scroll')?.focus();});
       head.append(title,closeButton);
+      if(noteHistory.length){
+        const back=iconButton('conversation-preview-back','back','Back to previous note',()=>{
+          const entry=noteHistory.pop();if(!entry)return;
+          sourceView=false;open(entry.ref,{saved:entry});
+        });
+        head.prepend(back);
+      }
       if(onReference&&(ref.path?ref.origin:ref.id)){
         const reply=iconButton('conversation-preview-reply','reply','Reply with reference',()=>onReference(ref));
         reply.addEventListener('pointerdown',event=>event.preventDefault());
         head.insertBefore(reply,closeButton);
       }
-      const notice=create('div','conversation-preview-notice',ref.path||ref.media?'':ref.input_image?'Recorded input image':'Current file · may differ from the recorded edit');
+      const notice=create('div','conversation-preview-notice',ref.path||ref.media||ref.note?'':ref.input_image?'Recorded input image':'Current file · may differ from the recorded edit');
       const body=create('div','conversation-preview-content','Loading preview…');body.tabIndex=0;
       host.replaceChildren(head,notice,body);closeButton.focus();
       function addReveal(){
@@ -474,9 +529,11 @@
       if(ref.path)addReveal();
       request=new AbortController();
       try{
-        const data=await (ref.media?source.documentMedia(ref.media,{signal:request.signal}):
+        const data=saved?.data||await (ref.note?source.documentNote(ref.note,{signal:request.signal}):
+          ref.media?source.documentMedia(ref.media,{signal:request.signal}):
           ref.path?source.pathPreview(ref.path,{signal:request.signal}):source.reference(ref.id,{signal:request.signal}));
         if(token!==generation)return;
+        if(ref.note&&data.label)title.textContent=data.label;
         body.replaceChildren();
         if(data.kind==='text'&&typeof data.text==='string'&&data.text.length<=MAX_TEXT*2&&
            (data.text.length<=MAX_TEXT||[...data.text].length<=MAX_TEXT)){
@@ -486,13 +543,27 @@
             // Drawn as a document by default; Source shows the file's own text.
             // Attachments resolve only through the open document's scope.
             let doc=null;
+            const followLink=link=>{
+              if(token!==generation)return;
+              const old={ref,data,scrollTop:body.scrollTop,
+                heights:[...doc.querySelectorAll('[data-document-embed]')].map(node=>node.offsetHeight)};
+              noteHistory.push(old);if(noteHistory.length>32)noteHistory.shift();
+              const options={follow:true,heading:link.heading};
+              if(link.target)open({label:link.target,note:{document:data.document,target:link.target}},options);
+              else open(ref,{...options,saved:{data}});
+            };
             const toggle=iconButton('conversation-preview-source','source','Source',()=>{sourceView=!sourceView;show();});
             const show=()=>{
               if(!sourceView&&!doc){
                 // A drawing failure shows the file's own text, never an error in its place.
                 try{doc=markdown.renderDocument(data.text,create('div','conversation-preview-markdown'),{
-                  media:embed=>documentEmbed(data.document,embed)
-                });}
+                  media:embed=>documentEmbed(data.document,embed),wikiLink
+                });
+                  if(saved?.heights)[...doc.querySelectorAll('[data-document-embed]')].forEach((node,index)=>{
+                    if(saved.heights[index])node.style.minHeight=saved.heights[index]+'px';
+                  });
+                  resolveWikiLinks(doc,data.document,followLink);
+                }
                 catch(_){doc=raw;toggle.disabled=true;toggle.title='Markdown view unavailable for this file';}
               }
               body.replaceChildren(sourceView?raw:doc);body.scrollTop=0;
@@ -502,6 +573,12 @@
               toggle.title=sourceView?'Show as Markdown':'Show the original text';
             };
             show();head.insertBefore(toggle,closeButton);
+            if(saved?.scrollTop)body.scrollTop=saved.scrollTop;
+            if(heading&&doc&&doc!==raw){
+              const destination=findHeading(doc,heading);
+              if(destination)body.scrollTop+=destination.getBoundingClientRect().top-body.getBoundingClientRect().top;
+              else notice.textContent='Heading not found';
+            }
           }else body.appendChild(raw);
         }else if(data.kind==='image'&&data.mime==='image/png'&&typeof data.data==='string'&&data.data.length<12*1024*1024){
           objectUrl=pngUrl(data.data);

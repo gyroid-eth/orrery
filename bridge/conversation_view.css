@@ -397,6 +397,7 @@ html[data-color-theme="light"] .conversation-diff-remove{color:#9b2d2d}
 .conversation-preview-markdown hr{margin:16px 0;border:0;border-top:1px solid var(--hair)}
 .conversation-panel a{color:var(--amber);text-decoration:underline;text-underline-offset:2px}
 .conversation-preview-markdown :is(.markdown-link-text,.markdown-image:not(a)){color:var(--ink-dim);text-decoration:underline dotted;text-underline-offset:2px}
+.conversation-preview-markdown .markdown-wikilink[aria-disabled="true"]{color:var(--ink-dim);text-decoration:underline dotted;cursor:default}
 .conversation-panel [data-markdown-image]{display:inline-block;max-width:100%;vertical-align:top;overflow-wrap:anywhere}
 .conversation-markdown-image{display:block;width:auto;height:auto;max-width:100%;max-height:320px;border-radius:4px;cursor:zoom-in}
 .conversation-markdown-embed{display:inline-block;max-width:100%;vertical-align:top;overflow-wrap:anywhere}

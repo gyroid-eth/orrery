@@ -1,4 +1,4 @@
-"""Filesystem resolution for attachments in an open Markdown document."""
+"""Filesystem resolution for local links and attachments in Markdown documents."""
 import os
 import re
 import threading
@@ -64,23 +64,24 @@ def attachment_directory(vault, document, setting):
         return None
 
 
-def wiki_candidates(target, document, vault, attachment=None):
-    if target.is_absolute():
-        yield target
+def wiki_candidates(targets, document, vault, attachment_dirs=()):
+    if targets[0].is_absolute():
+        yield from targets
         return
     directories = [document.parent, vault]
-    if vault is not None and len(target.parts) == 1:
-        directories.extend((attachment, vault / 'attachments'))
+    if vault is not None and len(targets[0].parts) == 1:
+        directories.extend(attachment_dirs)
     for directory in dict.fromkeys(directories):
         if directory is None:
             continue
-        try:
-            yield nfc_path(directory, target.parts)
-        except OSError:
-            continue
+        for target in targets:
+            try:
+                yield nfc_path(directory, target.parts)
+            except OSError:
+                continue
 
 
-class VaultMediaIndex:
+class VaultFileIndex:
     """Share one deterministic basename index across previews in a vault."""
     def __init__(self, vault, clock):
         self.vault, self.clock = vault, clock
@@ -88,18 +89,19 @@ class VaultMediaIndex:
         self.indexed_at = None
         self.paths = {}
 
-    def lookup(self, name, *, refresh=False):
+    def lookup(self, names, *, refresh=False):
         with self.lock:
             if self.indexed_at is None or (refresh and self.clock()-self.indexed_at >= INDEX_REFRESH_SECONDS):
                 paths = defaultdict(list)
-                for base, dirs, names in os.walk(self.vault):
+                extensions = MEDIA_EXT | MARKDOWN_EXT
+                for base, dirs, filenames in os.walk(self.vault):
                     dirs[:] = sorted(name for name in dirs if not name.startswith('.'))
-                    for filename in sorted(names):
-                        if os.path.splitext(filename)[1].lower() in MEDIA_EXT:
+                    for filename in sorted(filenames):
+                        if os.path.splitext(filename)[1].lower() in extensions:
                             paths[normalized_name(filename)].append(Path(base) / filename)
                 self.paths = paths
                 self.indexed_at = self.clock()
-            return self.paths.get(normalized_name(name), ())
+            return tuple(path for name in names for path in self.paths.get(normalized_name(name), ()))
 
 
 def media_header_matches(suffix, header):

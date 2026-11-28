@@ -3045,6 +3045,31 @@ async def preview_markdown_media(request: web.Request) -> web.StreamResponse:
                                  headers=dict(headers,**{'X-Orrery-Preview-Error':error}))
 
 
+async def preview_markdown_note(request: web.Request) -> web.Response:
+    headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}
+    try:
+        payload=await request.json()
+        if request.query or not isinstance(payload,dict):
+            raise PreviewUnavailable('invalid_query')
+        document=payload.get('document')
+        if not isinstance(document,str) or not re.fullmatch(r'[A-Za-z0-9_-]{32}',document):
+            raise PreviewUnavailable('invalid_query')
+        store=request.app[CONVERSATION_REFERENCES_KEY]
+        if set(payload)=={'document','target'} and isinstance(payload['target'],str):
+            result=await asyncio.to_thread(store.read_document_link,document,payload['target'])
+        elif set(payload)=={'document','links'}:
+            links=payload['links']
+            if not isinstance(links,list) or not 1<=len(links)<=128 or any(not isinstance(link,str) or len(link)>2000 for link in links):
+                raise PreviewUnavailable('invalid_query')
+            result=dict(available=await asyncio.to_thread(store.document_links,document,links))
+        else:
+            raise PreviewUnavailable('invalid_query')
+        return web.json_response(dict(result,ok=True),headers=headers)
+    except (OSError,ValueError,RuntimeError) as exc:
+        error=str(exc) if isinstance(exc,PreviewUnavailable) else 'preview_unavailable'
+        return web.json_response({'ok':False,'error':error},status=400,headers=headers)
+
+
 def probe_reader_path(text):
     """Bounded literal existence checks; no reads or ellipsis directory walks."""
     if (not isinstance(text,str) or not text.startswith(('/', '~/')) or len(text)>2000
@@ -5713,6 +5738,7 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app.router.add_get('/telemetry/conversation/detail', serve_conversation_detail)
     app.router.add_post('/telemetry/conversation/path-image', preview_clicked_path)
     app.router.add_get('/telemetry/conversation/markdown-media', preview_markdown_media)
+    app.router.add_post('/telemetry/conversation/markdown-note', preview_markdown_note)
     app.router.add_post('/telemetry/conversation/path-probe', probe_conversation_paths)
     app.router.add_post('/telemetry/conversation/reveal', reveal_conversation_reference)
     app.router.add_get("/telemetry/messages", proxy_dashboard)

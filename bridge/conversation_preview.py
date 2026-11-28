@@ -24,7 +24,7 @@ from pathlib import Path
 from PIL import Image
 from conversation_artifacts import extract_artifacts
 from conversation_document_media import (
-    MARKDOWN_EXT, MEDIA_EXT, VaultMediaIndex, attachment_directory, target_path, vault_for, wiki_candidates,
+    MARKDOWN_EXT, MEDIA_EXT, VaultFileIndex, attachment_directory, target_path, vault_for, wiki_candidates,
 )
 from conversation_history import codex_event, codex_user_content, open_bound_transcript, assert_transcript_identity, HistoryUnavailable, open_reader
 from conversation_history import conversation_binding as binding
@@ -234,7 +234,7 @@ class ReferenceStore:
         self.uploads=OrderedDict()
         self.document_root=root_path(document_root)
         self.documents=OrderedDict()
-        self.vault_media=OrderedDict()
+        self.vault_files=OrderedDict()
 
     def remember_upload(self,name,relative,path):
         """A verified composer upload also covers providers with no native cwd."""
@@ -332,15 +332,15 @@ class ReferenceStore:
             self.documents.move_to_end(token)
             return context[1:]
 
-    def vault_media_index(self,vault):
+    def vault_file_index(self,vault):
         with self.lock:
-            index=self.vault_media.get(vault)
+            index=self.vault_files.get(vault)
             if index is None:
-                index=VaultMediaIndex(vault,self.clock)
-                self.vault_media[vault]=index
-            self.vault_media.move_to_end(vault)
-            while len(self.vault_media)>8:
-                self.vault_media.popitem(last=False)
+                index=VaultFileIndex(vault,self.clock)
+                self.vault_files[vault]=index
+            self.vault_files.move_to_end(vault)
+            while len(self.vault_files)>8:
+                self.vault_files.popitem(last=False)
             return index
 
     def first_document_file(self,candidates,root,*,media=False):
@@ -357,22 +357,52 @@ class ReferenceStore:
             return path
         return None
 
+    def first_wiki_file(self,targets,context,*,media=False):
+        document,root,vault,attachment=context
+        attachment_dirs=(attachment,vault/'attachments') if media and vault is not None else ()
+        candidates=wiki_candidates(targets,document,vault,attachment_dirs)
+        if path:=self.first_document_file(candidates,root,media=media):
+            return path
+        if vault is not None and len(targets[0].parts)==1:
+            index=self.vault_file_index(vault)
+            names=tuple(target.name for target in targets)
+            for refresh in (False,True):
+                if path:=self.first_document_file(index.lookup(names,refresh=refresh),root,media=media):
+                    return path
+        return None
+
     def document_media_path(self,token,target,*,wiki):
-        document,root,vault,attachment=self.document_context(token)
+        context=self.document_context(token)
+        document,root,_,_=context
         value=target_path(target,wiki=wiki)
         if value is None:
             raise PreviewUnavailable('preview_path_denied')
         if value.suffix.lower() not in MEDIA_EXT:
             raise PreviewUnavailable('preview_type_denied')
-        candidates=(wiki_candidates(value,document,vault,attachment) if wiki else (document.parent/value,))
-        if path:=self.first_document_file(candidates,root,media=True):
-            return path
-        if wiki and vault is not None and len(value.parts)==1:
-            index=self.vault_media_index(vault)
-            for refresh in (False,True):
-                if path:=self.first_document_file(index.lookup(value.name,refresh=refresh),root,media=True):
-                    return path
+        path=(self.first_wiki_file((value,),context,media=True) if wiki else
+              self.first_document_file((document.parent/value,),root,media=True))
+        if path is not None:return path
         raise PreviewUnavailable('preview_not_found')
+
+    def wiki_note_path(self,context,target):
+        try:
+            value=target_path(target,wiki=True)
+            if value is None or not value.name:return None
+            targets=(value,) if value.suffix.lower() in MARKDOWN_EXT else (
+                value.with_name(value.name+'.md'),value.with_name(value.name+'.markdown'))
+            return self.first_wiki_file(targets,context)
+        except (OSError,ValueError,RuntimeError):
+            return None
+
+    def document_links(self,token,targets):
+        context=self.document_context(token)
+        return [self.wiki_note_path(context,target) is not None for target in targets]
+
+    def read_document_link(self,token,target):
+        context=self.document_context(token)
+        path=self.wiki_note_path(context,target)
+        if path is None:raise PreviewUnavailable('preview_not_found')
+        return self.document_preview(path,self.read_file(path),context[1])
 
     def decorate_all(self,row,stream,events):
         """decorate() for one page: the workspace root is resolved once."""
