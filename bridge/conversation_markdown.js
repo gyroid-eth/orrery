@@ -218,7 +218,19 @@
   }
   const ESCAPE=/[\\`*_{}[\]()#+\-.!|~<>]/;
   // The part after a link's or an image's label: ](target "title")
-  const TARGET=/\]\((?:<([^<>\r\n]{0,2000})>|([^()\s]{0,2000}))(?:[ \t]+"[^"\n]{0,500}")?\)/y;
+  const LINK_CHAR=String.raw`(?:[^()\\\s]|\\[()\\]|\\(?![()\\]))`;
+  const LINK_PARENS=String.raw`\((?:${LINK_CHAR}|\(${LINK_CHAR}*\))*\)`;
+  const LINK_TARGET=new RegExp(String.raw`^\]\((?:<([^<>\r\n]{0,2000})>|((?:${LINK_CHAR}|${LINK_PARENS})*))(?:[ \t]+"[^"\n]{0,500}")?\)`);
+  const TARGET={
+    lastIndex:0,
+    exec(text){
+      // Bound the work even when a destination has no closing delimiter.
+      const match=LINK_TARGET.exec(text.slice(this.lastIndex,this.lastIndex+2510));
+      if(!match||(match[2]?.length??0)>2000)return null;
+      if(match[2])match[2]=match[2].replace(/\\([()\\])/g,'$1');
+      return match;
+    },
+  };
   const WIKI_EMBED=/!\[\[([^\]\n]{1,2000})\]\]/y;
   const WIKI_LINK=/\[\[([^\]\n]{1,2000})\]\]/y;
   const ATTACHMENT_EXT=/\.(png|jpe?g|gif|webp|mp4|mov|webm|pdf)$/i;
@@ -226,6 +238,7 @@
   const STRONG=/(\*\*|__)(?=\S)([\s\S]{0,2000}?\S)\1/y;
   const STRIKE=/~~(?=\S)([\s\S]{0,2000}?\S)~~/y;
   const EMPHASIS=/([*_])(?=\S)([\s\S]{0,2000}?\S)\1/y;
+  const HIGHLIGHT=/==(?=[^=\s])([\s\S]{0,2000}?\S)==(?!=)/y;
   function at(pattern,text,i){pattern.lastIndex=i;return pattern.exec(text);}
   function markRemoteImage(node,href,alt){
     const url=new URL(href),host=url.hostname.replace(/\.$/,'');
@@ -312,7 +325,9 @@
         else{flush();host.appendChild(pathNode(m.path));plain=text.slice(m.last,m.end);}
         i=m.end;continue;
       }
-      if(ch==='\\'&&ESCAPE.test(text[i+1]||'')){plain+=text[i+1];i+=2;continue;}
+      if(ch==='\\'&&(ESCAPE.test(text[i+1]||'')||(options.obsidian&&/[=%]/.test(text[i+1]||'')))){
+        plain+=text[i+1];i+=2;continue;
+      }
       if(ch==='`'){
         let run=1;while(text[i+run]==='`')run++;
         let end=runs.get(run);
@@ -363,6 +378,9 @@
       if(ch==='<'&&!inLink&&(m=at(AUTOLINK,text,i))){link(m[1],label(m[1]));i+=m[0].length;continue;}
       if((ch==='*'||ch==='_')&&(m=at(STRONG,text,i))&&!(ch==='_'&&/\w/.test(text[i-1]||''))){wrap('strong',m[2]);i+=m[0].length;continue;}
       if(ch==='~'&&(m=at(STRIKE,text,i))){wrap('del',m[1]);i+=m[0].length;continue;}
+      if(options.obsidian&&ch==='='&&text[i-1]!=='='&&(m=at(HIGHLIGHT,text,i))){
+        wrap('mark',m[1],'markdown-highlight');i+=m[0].length;continue;
+      }
       if((ch==='*'||ch==='_')&&(m=at(EMPHASIS,text,i))&&!(ch==='_'&&(/\w/.test(text[i-1]||'')||/\w/.test(text[i+m[0].length]||'')))){wrap('em',m[2]);i+=m[0].length;continue;}
       plain+=ch;i++;
     }
@@ -377,6 +395,44 @@
     const info=m[2].trim();
     if(m[1][0]==='`'&&info.includes('`'))return null;
     return {mark:m[1],info,language:info.split(/[ \t]/)[0]};
+  }
+  function stripObsidianComments(lines){
+    if(!lines.some(line=>line.includes('%%')))return lines;
+    const token=/\\[\\%`]|(`+)|%%/g;
+    let fence=null,comment=null;
+    const visible=lines.map((line,row)=>{
+      const prefix=/^(?: {0,3}> ?)*/.exec(line)[0],body=line.slice(prefix.length);
+      if(!comment){
+        const marker=fenceOf(body);
+        if(fence){
+          if(marker&&marker.mark[0]===fence[0]&&marker.mark.length>=fence.length&&!marker.info)fence=null;
+          return line;
+        }
+        if(marker){fence=marker.mark;return line;}
+        if(/^( {4}|\t)/.test(body))return line;
+      }
+      const continued=Boolean(comment);
+      let cooked='',offset=continued?line.length:0,m;
+      token.lastIndex=0;
+      while((m=token.exec(line))){
+        if(m[0]==='%%'){
+          if(comment){comment=null;offset=token.lastIndex;}
+          else{
+            cooked+=line.slice(offset,m.index);offset=line.length;
+            comment={row,column:m.index,before:(continued?prefix:'')+cooked};
+          }
+        }else if(!comment&&m[1]){
+          const end=line.indexOf(m[1],token.lastIndex);
+          if(end>=0&&end-m.index<=SPAN&&line[end+m[1].length]!=='`')token.lastIndex=end+m[1].length;
+        }
+      }
+      return (continued?prefix:'')+cooked+(comment?'':line.slice(offset));
+    });
+    if(comment){
+      visible[comment.row]=comment.before+lines[comment.row].slice(comment.column);
+      for(let row=comment.row+1;row<lines.length;row++)visible[row]=lines[row];
+    }
+    return visible;
   }
   function headingOf(line){
     const m=HEADING.exec(line);if(!m)return null;
@@ -467,6 +523,49 @@
     }
     return true;
   }
+  const CALLOUT=/^\[!([\w-]{1,64})\]([+-])?(?:[ \t]+(.*))?$/i;
+  const CALLOUT_ALIASES=new Map(Object.entries({
+    summary:'abstract',tldr:'abstract',hint:'tip',important:'tip',check:'success',done:'success',
+    help:'question',faq:'question',caution:'warning',attention:'warning',fail:'failure',missing:'failure',
+    error:'danger',cite:'quote'
+  }));
+  const CALLOUT_STYLES=new Map(Object.entries({
+    note:['note','document'],abstract:['info','copy'],info:['info','document'],todo:['note','check'],
+    tip:['tip','effort'],success:['success','check'],question:['info','help'],warning:['warning','alert'],
+    failure:['danger','close'],danger:['danger','alert'],bug:['danger','close'],
+    example:['note','copy'],quote:['quote','reply']
+  }));
+  // The Reader document, table actions, effort, help and step glyphs.
+  const CALLOUT_GLYPHS={
+    document:[24,'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h6"/>'],
+    copy:[16,'<path d="M6 6h7v7H6z M10 6V3H3v7h3"/>'],
+    effort:[24,'<path d="m13 2-8 12h7l-1 8 8-12h-7l1-8Z"/>'],
+    help:[24,'<use href="#spawn-icon-help"/>'],
+    check:[16,'<path d="M3.5 8.5 6.5 11.5 12.5 4.5"/>'],
+    alert:[16,'<path d="M8 3v6 M8 12v.01"/>'],
+    close:[16,'<path d="M4.5 4.5 11.5 11.5M11.5 4.5 4.5 11.5"/>'],
+    reply:[16,'<path d="M6.5 3.5 2.5 7.5l4 4M2.5 7.5h6a5 5 0 0 1 5 5v0"/>'],
+  };
+  function callout(match,lines,depth,options){
+    const name=match[1].toLowerCase(),type=CALLOUT_ALIASES.get(name)||name,fold=match[2];
+    const [tone,glyph]=CALLOUT_STYLES.get(type)||CALLOUT_STYLES.get('note');
+    const box=el(fold?'details':'div','markdown-callout');
+    box.dataset.callout=type;box.dataset.tone=tone;
+    if(fold)box.open=fold==='+';
+    const heading=el(fold?'summary':'div','markdown-callout-title'),label=el('span','markdown-callout-label');
+    const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    const [viewBox,markup]=CALLOUT_GLYPHS[glyph];
+    for(const [key,value] of Object.entries({viewBox:'0 0 '+viewBox+' '+viewBox,fill:'none',stroke:'currentColor',
+        'stroke-width':'1.5','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))icon.setAttribute(key,value);
+    icon.innerHTML=markup;
+    const title=el('span');
+    inline(match[3]?.trim()||name[0].toUpperCase()+name.slice(1),title,depth,false,options);
+    label.append(icon,title);heading.appendChild(label);box.appendChild(heading);
+    const body=el('div','markdown-callout-body');
+    blocks(lines,body,depth+1,false,options);
+    if(body.childElementCount)box.appendChild(body);
+    return box;
+  }
   // `tight`: a list item without blank lines; its text needs no paragraph.
   function blocks(lines,host,depth,tight=false,options={}){
     const drawInline=(text,node)=>inline(text,node,depth,false,options);
@@ -490,7 +589,10 @@
       if(!long&&QUOTE.test(line)){
         const inner=[];
         while(i<lines.length&&lines[i].trim()&&(QUOTE.test(lines[i])||inner.length&&!interrupts(lines[i],lines[i+1])))inner.push(lines[i++].replace(QUOTE,''));
-        const quote=el('blockquote');blocks(inner,quote,depth+1,false,options);host.appendChild(quote);continue;
+        const match=options.obsidian&&CALLOUT.exec(inner[0].trimEnd());
+        if(match)host.appendChild(callout(match,inner.slice(1),depth,options));
+        else{const quote=el('blockquote');blocks(inner,quote,depth+1,false,options);host.appendChild(quote);}
+        continue;
       }
       if(!long&&(m=ITEM.exec(line))){
         const ordered=/\d/.test(m[2]),list=el(ordered?'ol':'ul'),base=m[1].length,kind=ordered?m[2].slice(-1):m[2];
@@ -554,7 +656,8 @@
       const close=lines.indexOf('---',1);
       if(close>0&&close<=200){host.appendChild(codeBlock(lines.slice(0,close+1).join('\n'),'markdown-code markdown-front-matter',options.codeControls));start=close+1;}
     }
-    blocks(lines.slice(start),host,0,false,options);
+    const body=lines.slice(start);
+    blocks(options.obsidian?stripObsidianComments(body):body,host,0,false,options);
     return host;
   }
   root.OrreryConversationMarkdown=Object.freeze({parse,render,renderDocument,renderText,observePaths,renderCommand,submissionText,commandRecord});

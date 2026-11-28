@@ -546,7 +546,8 @@
             const followLink=link=>{
               if(token!==generation)return;
               const old={ref,data,scrollTop:body.scrollTop,
-                heights:[...doc.querySelectorAll('[data-document-embed]')].map(node=>node.offsetHeight)};
+                heights:[...doc.querySelectorAll('[data-document-embed]')].map(node=>node.offsetHeight),
+                callouts:[...doc.querySelectorAll('details.markdown-callout')].map(node=>node.open)};
               noteHistory.push(old);if(noteHistory.length>32)noteHistory.shift();
               const options={follow:true,heading:link.heading};
               if(link.target)open({label:link.target,note:{document:data.document,target:link.target}},options);
@@ -557,8 +558,11 @@
               if(!sourceView&&!doc){
                 // A drawing failure shows the file's own text, never an error in its place.
                 try{doc=markdown.renderDocument(data.text,create('div','conversation-preview-markdown'),{
-                  media:embed=>documentEmbed(data.document,embed),wikiLink
+                  media:embed=>documentEmbed(data.document,embed),wikiLink,obsidian:true
                 });
+                  if(saved?.callouts)doc.querySelectorAll('details.markdown-callout').forEach((node,index)=>{
+                    if(saved.callouts[index]!==undefined)node.open=saved.callouts[index];
+                  });
                   if(saved?.heights)[...doc.querySelectorAll('[data-document-embed]')].forEach((node,index)=>{
                     if(saved.heights[index])node.style.minHeight=saved.heights[index]+'px';
                   });
