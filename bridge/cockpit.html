@@ -2652,6 +2652,8 @@ const splitRatiosByPreset=new Map();
 const splitMultiRatiosByLayout=new Map();
 const splitDividers=[];
 let activeId=null,pendingJump=null,pendingJumpSince=0,pendingJumpReader=false;
+// A selected session may have no pane while it connects, restarts or exits.
+let pendingStageSession=null;
 let splitVisible=false,focusedSplitSession=null;
 let socket=null,resizeTimer=null,stageFitFrame=null;
 let splitLabelDrag=null;
@@ -3435,6 +3437,7 @@ function focusAttachedSessionNumber(number){
 }
 
 function resetHead(){
+  pendingStageSession=null;
   scrName.textContent='—';scrName.title='';scrPath.textContent='';
   scrBadge.textContent='offline';scrBadge.className='badge off';
   scrBadge.title=scrBadge.ariaLabel='offline';
@@ -3444,7 +3447,7 @@ function resetHead(){
 }
 function refreshHeaderStats(){
   if(paneCountEl)paneCountEl.textContent=panes.size;
-  stageEmpty.style.display=(paneWindowSelection||(!terminalLessAgent&&(panes.size||(splitVisible&&splitSessions.length))))?'none':'grid';
+  stageEmpty.style.display=(paneWindowSelection||pendingStageSession||(!terminalLessAgent&&(panes.size||(splitVisible&&splitSessions.length))))?'none':'grid';
   tabsEmpty.style.display=sessionGroups.size?'none':'block';
   if(sessChip&&!activeId)sessChip.textContent=`${attachedSessions.size}/${availableSessions.size}`;
   splitChip.hidden=!splitSessions.length;
@@ -3467,8 +3470,10 @@ function refreshHeaderStats(){
   queueTabOverflow();
 }
 function refreshSplitDecorations(){
+  const selected=activeSession()||pendingStageSession;
   sessionGroups.forEach((group,session)=>{
     const member=splitSessions.includes(session);
+    group.label.classList.toggle('active-session',session===selected);
     group.label.classList.toggle('split-member',member);
     group.el.classList.toggle('split-member',member);
   });
@@ -4379,12 +4384,14 @@ function renderStage({fit=true}={}){
 }
 function paintPendingSession(session){
   terminalLessAgent=null;paneWindowSelection=null;
+  pendingStageSession=session;
   scrName.textContent=session;scrName.title=session;scrPath.textContent='';
   scrBadge.textContent='connecting';scrBadge.className='badge off';
   scrBadge.title=scrBadge.ariaLabel='connecting';
   paintPaneHeading(scrName.closest('.pane-heading'),session,'connecting');
   paintClaimToggle();paintGhosttyAction();
   if(sessChip)sessChip.textContent=session;
+  promptTarget.textContent='—';promptAva.hidden=true;refreshComposerVocabulary();
   paintTerminalActions();
 }
 function blurTerminalFocus(){
@@ -4820,6 +4827,7 @@ function setActive(paneId,mode='auto',{forceFocus=false}={}){
   const p=panes.get(paneId);if(!p)return false;
   terminalLessAgent=null;
   paneWindowSelection=null;
+  pendingStageSession=null;
   const scrollState=captureHostScrollState(p.host);
   const alreadyVisibleInSplit=splitVisible&&splitSessions.includes(p.session)&&
     p.host.classList.contains('on')&&splitCells.get(p.session)?.contains(p.host);
@@ -4840,7 +4848,6 @@ function setActive(paneId,mode='auto',{forceFocus=false}={}){
   promptAva.src='/telemetry/portrait?v=3&name='+encodeURIComponent(p.session);
   promptAva.hidden=false;
   refreshComposerVocabulary();
-  sessionGroups.forEach((g,s)=>g.label.classList.toggle('active-session',s===p.session));
   document.dispatchEvent(new CustomEvent('oc:focus-agent',{detail:{name:p.session}}));
   return true;
 }
@@ -4853,6 +4860,8 @@ function focusSession(session,{forceFocus=false}={}){
   }
   if(splitSessions.includes(session)){
     focusSplitSession(session,null,{forceFocus});
+  }else if(pendingAgentAction(session)&&sessionGroups.has(session)){
+    activeId=null;splitVisible=false;blurTerminalFocus();paintPendingSession(session);renderStage();
   }
   if(attachedSessions.has(session))send({type:"refresh",session});
   else if(availableSessions.has(session))requestAttach(session,true);
@@ -4889,24 +4898,24 @@ function closeSessionPanes(session,deferFocus=false){
   if(lostActive&&!deferFocus)focusStageFallback();else renderStage();
   return lostActive;
 }
-function forgetSession(session,{removeGroup=true,preserveRestart=false}={}){
-  const restart=preserveRestart&&permissionRestarts.get(session);
+function forgetSession(session,{removeGroup=true,preserveAction=false}={}){
+  const restart=preserveAction&&permissionRestarts.get(session);
+  const exiting=preserveAction&&pendingAgentExits.has(session);
   attachedSessions.delete(session);requestedSessions.delete(session);
-  if(restart?.keepTab){
-    restart.waiting=true;
+  if(restart?.keepTab||exiting){
+    if(restart?.keepTab)restart.waiting=true;
     if(closeSessionPanes(session,true)){
-      restart.focus=true;
       paintPendingSession(session);
-      promptTarget.textContent='—';promptAva.hidden=true;refreshComposerVocabulary();
+      renderStage();
     }
-    setGroupState(session,'connecting');
+    setGroupState(session,exiting?'closed':'connecting');
     return;
   }
   removeSplitSessionState(session);
   closeSessionPanes(session);
   if(removeGroup)removeSessionGroup(session);else setGroupState(session,'closed');
   if(pendingJump===session)pendingJump=null;
-  renderStage();
+  if(pendingStageSession===session)focusStageFallback();else renderStage();
 }
 function freshOutputIncomplete(msg){
   if(msg.code!=='FRESH_OUTPUT_INCOMPLETE'||!msg.session)return false;
@@ -4921,22 +4930,22 @@ function freshOutputIncomplete(msg){
   refreshHeaderStats();
   return true;
 }
-function detachSession(session,remember=false,{keepTab=false,preserveRestart=false}={}){
+function detachSession(session,remember=false,{keepTab=false,preserveAction=false}={}){
   if(attachedSessions.has(session)||requestedSessions.has(session)){
     releaseSessionClaim(session,{resize:false});
     send({type:"detach",session});
   }
   const restart=remember&&permissionRestarts.get(session);
-  const lostRestartFocus=restart?.focus&&!activeId&&scrName.title===session;
   if(remember){
     manualDetached.add(session);
-    if(restart){restart.keepTab=false;restart.focus=false;if(restart.accepted)finishPermissionRestart(session);}
+    if(restart)restart.keepTab=false;
   }
-  forgetSession(session,{removeGroup:!keepTab,preserveRestart});
-  if(lostRestartFocus)focusStageFallback();
+  forgetSession(session,{removeGroup:!keepTab,preserveAction});
+  if(restart?.accepted)finishPermissionRestart(session);
 }
 function requestAttach(session,priority=false,reference={}){
   if(!paneSessionAllowed(session))return false;
+  if(pendingAgentExits.has(session))return false;
   const restart=permissionRestarts.get(session);
   if(restart?.keepTab&&restart.waiting&&!restart.accepted)return false;
   if(!availableSessions.has(session)||attachedSessions.has(session)||requestedSessions.has(session))return false;
@@ -4988,7 +4997,8 @@ function resetSession(msg){
   }
   else if(restart?.attached)renderStage();
   else if(wasSplitFocus)focusSplitSession(session);
-  else if(!splitVisible&&(wasActive||(activeId===null&&!paneWindowSelection)))focusSession(session);
+  else if(!splitVisible&&(wasActive||pendingStageSession===session||
+    (activeId===null&&!paneWindowSelection&&!pendingStageSession)))focusSession(session);
   else renderStage();
   document.dispatchEvent(new CustomEvent('oc:terminal-ready',{detail:session}));
 }
@@ -5008,9 +5018,9 @@ function handleSessions(items){
       noteBackendClosed(session);
     }
   });
-  pruneSplitSessions([...names,...restartingTabs]);
+  pruneSplitSessions([...names,...restartingTabs,...pendingAgentExits.keys()]);
   const plan=attachmentPlan(names,[...occupiedSessions()],[...manualDetached],MAX_ATTACHED_SESSIONS);
-  plan.detach.forEach(session=>detachSession(session,false,{keepTab:true,preserveRestart:true}));
+  plan.detach.forEach(session=>detachSession(session,false,{keepTab:true,preserveAction:true}));
   // After those leave: a slot the same list frees is there for a return.
   restoreClosedSessions(names);
   // Lazy attach (2026-07-30 product decision): the cockpit opens with NO tabs — a
@@ -5093,7 +5103,7 @@ function agentHasNoTerminal(name){
 function jumpToSessionTarget(name,{forceFocus=false,reader=false}={}){
   if(paneWindows.has(name)){
     pendingJump=null;pendingJumpReader=false;terminalLessAgent=null;paneWindowSelection=name;
-    activeId=null;splitVisible=false;blurTerminalFocus();
+    activeId=null;pendingStageSession=null;splitVisible=false;blurTerminalFocus();
     renderStage({fit:false});resetHead();
     scrName.textContent=name;scrPath.textContent='';scrBadge.textContent='';
     scrBadge.title=scrBadge.ariaLabel='';
@@ -5119,6 +5129,7 @@ function jumpToSessionTarget(name,{forceFocus=false,reader=false}={}){
     // pane so renderStage paints nothing, and take focus off the terminal.
     pendingJump=null;
     terminalLessAgent=name;
+    pendingStageSession=null;
     if(document.activeElement&&typeof document.activeElement.blur==='function'){
       document.activeElement.blur();
     }
@@ -6016,8 +6027,8 @@ function handle(msg){
     case "close":{
       const p=panes.get(msg.paneId);
       if(p&&p.session===msg.session){
-        if(permissionRestarts.get(p.session)?.keepTab&&panesInSession(p.session).length===1){
-          detachSession(p.session,false,{keepTab:true,preserveRestart:true});
+        if((permissionRestarts.get(p.session)?.keepTab||pendingAgentExits.has(p.session))&&panesInSession(p.session).length===1){
+          detachSession(p.session,false,{keepTab:true,preserveAction:true});
         }else closePane(msg.paneId);
       }
       break;
@@ -6044,7 +6055,7 @@ function handle(msg){
         const sessionGone=msg.sessionGone===true;
         const exiting=pendingAgentExits.has(msg.session);
         if(!sessionGone&&!restart?.keepTab&&!exiting)noteBackendClosed(msg.session);
-        forgetSession(msg.session,{removeGroup:sessionGone&&!exiting,preserveRestart:true});
+        forgetSession(msg.session,{removeGroup:sessionGone&&!exiting,preserveAction:true});
       }
       break;
     case "error":
@@ -7485,8 +7496,7 @@ function paintTerminalAction(host,session){
   paintActionText(notice.firstElementChild,text,true);
 }
 function paintTerminalActions(){
-  const held=permissionRestarts.get(scrName.title)?.focus?scrName.title:null;
-  paintTerminalAction(stageEl,splitVisible?null:activeSession()||held);
+  paintTerminalAction(stageEl,splitVisible?null:activeSession()||pendingStageSession);
   splitCells.forEach((cell,session)=>paintTerminalAction(cell,splitVisible?session:null));
 }
 function refreshAgentActionDisplay(name){
@@ -7502,7 +7512,7 @@ function refreshAgentActionDisplay(name){
 function finishPermissionRestart(session,{failed=false}={}){
   const restart=permissionRestarts.get(session);
   if(!restart)return;
-  const restoreFocus=restart.focus&&!activeId&&!pendingJump&&!paneWindowSelection&&!terminalLessAgent
+  const restoreFocus=pendingStageSession===session&&!activeId&&!pendingJump&&!paneWindowSelection&&!terminalLessAgent
     &&(!splitVisible||focusedSplitSession===session);
   permissionRestarts.delete(session);
   clearTimeout(restart.timer);
@@ -7522,7 +7532,7 @@ function reconnectPermissionRestartTab(session,restart){
   if(!restart.keepTab){finishPermissionRestart(session);return;}
   // The HTTP confirmation can beat either the old closed frame or the first
   // pane list. Release the old subscription and accept only a fresh reset.
-  detachSession(session,false,{keepTab:true,preserveRestart:true});
+  detachSession(session,false,{keepTab:true,preserveAction:true});
   const deadline=performance.now()+30000;
   const retry=()=>{
     if(performance.now()>=deadline){
@@ -10371,8 +10381,7 @@ const promptCard=OrreryPromptComposer.mount({
     const pane=panes.get(activeId);
     const agent=pane&&currentAgentNamed(pane.session);
     const names=promptRecipients.names;
-    const held=permissionRestarts.get(scrName.title)?.focus?scrName.title:null;
-    const changing=names.length?names.every(name=>pendingAgentAction(name)):Boolean(pendingAgentAction(pane?.session||held));
+    const changing=names.length?names.every(name=>pendingAgentAction(name)):Boolean(pendingAgentAction(pane?.session||pendingStageSession));
     return {label:names.length>1?`${names.length} agents`:names[0]||pane?.session,
       count:names.length,explicit:names.length>0,pending:promptBusy||promptFiles.pending||changing,
       hasFiles:promptFiles.entries.length>0,
