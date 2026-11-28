@@ -1571,6 +1571,7 @@
       <div class="colhead mail-head">
         <span>ORRERY Mail</span>
         <span class="tag" id="mailTag" role="status" hidden></span>
+        <span class="tag" id="mailStuckTag" role="status" hidden></span>
         <button class="rail-icon" id="mailViewBtn" type="button" aria-label="Group by recipient" title="Group by recipient"></button>
         <button class="rail-icon" id="mailGraphBtn" type="button" aria-label="Show mini graph" title="Show mini graph" aria-expanded="false" aria-controls="orrery">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 11 8-5m-8 8 8 4"/><circle cx="6" cy="12" r="2"/><circle cx="18" cy="5" r="2"/><circle cx="18" cy="19" r="2"/></svg>
@@ -8197,6 +8198,25 @@ async function pollMail(){
   }catch(e){return false;/* keep last render */}
 }
 
+let mailStuckRecipients=new Set();
+async function pollMailStalls(){
+  try{
+    const response=await fetch('/api/mail-watcher-health',{cache:'no-store'});
+    if(!response.ok)return false;
+    const health=await response.json();
+    const stuck=new Set((Array.isArray(health.stuck_recipients)?health.stuck_recipients:[])
+      .filter(name=>typeof name==='string'));
+    const tag=document.getElementById('mailStuckTag');
+    const label=stuck.size?('Mail stuck · '+stuck.size):'';
+    if(tag.textContent!==label)tag.textContent=label;
+    setTitle(tag,stuck.size?'Notification still in terminal input for '+[...stuck].join(', '):'');
+    tag.hidden=!stuck.size;
+    const fresh=[...stuck].filter(name=>!mailStuckRecipients.has(name));
+    if(fresh.length)showToast('MAIL STUCK · '+fresh.join(', '),true);
+    mailStuckRecipients=stuck;
+  }catch(_){return false;/* keep last render */}
+}
+
 /* ── spawn lineage — parent/child map from /api/graph spawn edges ──
    Only the parent map is built here; hues are assigned in pollAgents across the
    roots of the *visible* agents, so the small palette never collides on screen. */
@@ -10676,6 +10696,7 @@ const agentsPoll=startPoll(pollAgents,3000,{whileHidden:true,hiddenMs:HIDDEN_AGE
 // it shows when brought forward has the right colours from the start
 const graphPoll=soloSession?null:startPoll(pollGraph,6000,{whileHidden:()=>!lineageParent.size,hiddenMs:HIDDEN_GRAPH_MS});
 const mailPoll=soloSession?null:startPoll(pollMail,4000,{whileHidden:true});
+if(!soloSession)startPoll(pollMailStalls,10000);
 const backendUpdatePoll=!soloSession&&typeof appInvoke==='function'&&appInvoke()
   ?startPoll(checkBackendUpdate,15000,{whileHidden:true,hiddenMs:60000}):null;
 function kickPolls(){

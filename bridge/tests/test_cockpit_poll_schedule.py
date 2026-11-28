@@ -71,6 +71,7 @@ let lineageParent=new Map(),lineageAnswer=[['Kid','Mom']];
 const graphStand=stand('graph');
 const pollGraph=()=>graphStand().then(ok=>{if(ok!==false)lineageParent=new Map(lineageAnswer);return ok;});
 const pollAgents=stand('agents'),pollMail=stand('mail');
+const pollMailStalls=()=>{};
 async function answer(kind){waiting[kind].splice(0).forEach(res=>res());await flush();}
 const count=kind=>calls.filter(c=>c[0]===kind).length;
 """
@@ -93,6 +94,39 @@ def run(steps: str, *, setup: str = "", solo: bool = False):
 
 
 # ---------------------------------------------------------------- positive
+
+def test_stuck_mail_marks_the_rail_and_alerts_once_per_recipient():
+    html = COCKPIT.read_text(encoding="utf-8")
+    source = html.split("let mailStuckRecipients=", 1)[1].split("/* ── spawn lineage", 1)[0]
+    script = """
+      const tag={hidden:true,textContent:'',title:''};
+      const messages=[];
+      let response;
+      const document={getElementById:()=>tag};
+      const fetch=async url=>{
+        if(url!=='/api/mail-watcher-health')throw Error(url);
+        return {ok:response!==null,json:async()=>response};
+      };
+      const setTitle=(node,title)=>{node.title=title;};
+      const showToast=(text)=>messages.push(text);
+    """ + "let mailStuckRecipients=" + source + """
+      (async()=>{
+        const snapshots=[];
+        for(response of [{}, {stuck_recipients:['Fixture']}, {stuck_recipients:['Fixture']},
+                          null, {stuck_recipients:[]}, {stuck_recipients:['Fixture']}]){
+          await pollMailStalls();
+          snapshots.push([tag.hidden,tag.textContent,tag.title]);
+        }
+        console.log(JSON.stringify({snapshots,messages}));
+      })();
+    """
+    done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, check=True, timeout=20)
+    result = json.loads(done.stdout)
+    clear = [True, "", ""]
+    stuck = [False, "Mail stuck · 1", "Notification still in terminal input for Fixture"]
+    assert result == dict(snapshots=[clear, stuck, stuck, stuck, clear, stuck],
+                         messages=["MAIL STUCK · Fixture", "MAIL STUCK · Fixture"])
+
 
 def test_the_first_round_asks_for_the_lineage_before_the_roster():
     r = run("""
