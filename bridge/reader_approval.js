@@ -54,17 +54,18 @@
     function active(){return getPane();}
     function record(p){
       let row=rows.get(p);
-      if(!row){row={pane:p,state:'none',open:false,seen:'',pending:null,dirty:false,data:{},timer:null,closeTimer:null};rows.set(p,row);}
+      if(!row){row={pane:p,state:'none',open:false,seen:'',candidate:false,pending:null,dirty:false,data:{},timer:null,closeTimer:null};rows.set(p,row);}
       return row;
     }
     function clearCloseTimer(row){
       if(row.closeTimer){clearTimeout(row.closeTimer);row.closeTimer=null;}
     }
-    function dismissClosed(row){
+    function dismiss(row){
       clearCloseTimer(row);
-      if(row.state!=='closed')return;
       row.state='none';row.open=false;row.data={};row.selection=new Set();
-      paint();
+    }
+    function dismissUnavailable(row){
+      if(row.state==='unavailable'&&!row.candidate)dismiss(row);
     }
     function visible(p){
       if(!p)return false;
@@ -145,19 +146,16 @@
     };
     function transmit(row,payload,resolve){
       const id='approval-'+(++sequence);row.pending={id,type:payload.type,resolve};paint();
-      if(!send({...payload,paneId:row.pane.meta.paneId,session:row.pane.session,requestId:id})){
+      const failed=()=>{
         clearCloseTimer(row);
         row.pending=null;row.state=payload.type==='approval-answer'?'unknown':'unavailable';
         row.data={...row.data,message:payload.type==='approval-answer'?'Outcome unknown — check terminal':'Pane unavailable'};
-        resolve?.('unknown');paint();return;
-      }
+        dismissUnavailable(row);
+        resolve?.('unknown');paint();
+      };
+      if(!send({...payload,paneId:row.pane.meta.paneId,session:row.pane.session,requestId:id})){failed();return;}
       clearTimeout(row.timer);
-      row.timer=setTimeout(()=>{
-        if(row.pending?.id!==id)return;
-        clearCloseTimer(row);
-        row.pending=null;row.state=payload.type==='approval-answer'?'unknown':'unavailable';
-        row.data={...row.data,message:payload.type==='approval-answer'?'Outcome unknown — check terminal':'Pane unavailable'};resolve?.('unknown');paint();
-      },6000);
+      row.timer=setTimeout(()=>{if(row.pending?.id===id)failed();},6000);
     }
     function answer(row,choice,text,resolve){
       if(row.state!=='ready'||row.pending||active()!==row.pane){resolve?.('refused');return;}
@@ -184,16 +182,18 @@
       if(!p||!p.term||!p.host?.isConnected)return;
       const row=record(p);
       if(p.host.dataset.snapshot==='pending')return;
-      if(row.pending){row.dirty=true;return;}
       const buffer=p.term.buffer.active,lines=[];
       for(let i=buffer.baseY;i<Math.min(buffer.length,buffer.baseY+p.term.rows);i++)lines.push(buffer.getLine(i)?.translateToString(true)||'');
       const text=lines.join('\n');
       if(row.seen===text&&!force)return;
       row.seen=text;
-      const candidate=/Allow the |Would you like to run|Read outside|Allow this read outside|Do you want to proceed\?|Allow for this session|Yes, proceed|Yes, but ask again|keep allowing any reads| needs your input|to submit answer|tab to add notes \| enter to|tab or esc to clear notes \| enter to|📋 Question |Navigate · enter Select · esc Skip|space Toggle · enter Submit · esc Skip|enter Submit · esc Back/.test(text)||
+      row.candidate=/Allow the |Would you like to run|Read outside|Allow this read outside|Do you want to proceed\?|Allow for this session|Yes, proceed|Yes, but ask again|keep allowing any reads| needs your input|to submit answer|tab to add notes \| enter to|tab or esc to clear notes \| enter to|📋 Question |Navigate · enter Select · esc Skip|space Toggle · enter Submit · esc Skip|enter Submit · esc Back/.test(text)||
         LOCALIZED_QUESTION_HINTS.some(hint=>text.includes(hint));
-      if(!candidate){
-        if(!['none','closed','unavailable'].includes(row.state))transmit(row,{type:'approval-inspect'});
+      // A failed inspection must use the latest screen, including redraws while it was pending.
+      if(row.pending){row.dirty=true;return;}
+      if(!row.candidate){
+        dismissUnavailable(row);
+        if(!['none','closed'].includes(row.state))transmit(row,{type:'approval-inspect'});
         paint();return;
       }
       transmit(row,{type:'approval-inspect'});
@@ -219,6 +219,7 @@
       if((row.state==='sent'||row.state==='closed')&&previous!==row.state)row.open=false;
       if(message.state==='changed'){row.open=false;row.seen='';}
       if(message.state==='refused'&&message.retryable)row.open=false;
+      dismissUnavailable(row);
       paint();
       if(row.state==='sent'){
         row.timer=setTimeout(()=>{
@@ -226,7 +227,7 @@
           row.data={...row.data,message:'Response sent — check terminal'};paint();
         },5000);
       }else if(row.state==='closed'&&!row.closeTimer){
-        row.closeTimer=setTimeout(()=>dismissClosed(row),closeDelayMs);
+        row.closeTimer=setTimeout(()=>{if(row.state==='closed'){dismiss(row);paint();}},closeDelayMs);
       }
       // Output may have arrived before the answer's ACK/response frame.
       if(row.dirty||message.state==='changed'){row.dirty=false;row.seen='';observe(p);}
@@ -241,6 +242,7 @@
         if(row.state==='none'||row.state==='closed'){row.state='none';row.open=false;row.data={};row.selection=new Set();continue;}
         row.state=row.state==='sending'?'unknown':'unavailable';
         row.data={...row.data,message:row.state==='unknown'?'Outcome unknown — check terminal':'Pane unavailable'};
+        dismissUnavailable(row);
       }
       paint();
     }
