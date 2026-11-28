@@ -6813,7 +6813,12 @@ function waitForAgentToLeaveRoster(name,action){
   if(pendingAgentExits.get(name)!==action)return;
   action.accepted=true;
   if(action.departed){finishAgentExits([[name,action]]);return;}
-  action.timer=setTimeout(()=>exitError(name,action,'The roster has not confirmed that the agent stopped'),30000);
+  action.timer=setTimeout(()=>{
+    // Release the action while normal roster polling continues.
+    if(clearAgentExit(name,action)){
+      showToast(`Exit accepted for ${OrreryDemo.mask(name)} · Still waiting for roster confirmation`,false,9000);
+    }
+  },30000);
   agentsPoll();
 }
 function finishAgentExits(exits){
@@ -6883,13 +6888,13 @@ async function runBulkExit(){
   }
   const exits=names.map(name=>[name,beginAgentExit(name)]);
   void Promise.all(exits.map(([,action])=>action?.settled)).finally(release);
-  let succeeded=0,failed=0;
+  let accepted=0,failed=0;
   const failures=[];
   for(const [name,action] of exits){
     try{
       await postBulkAgentAction('exit',{session:name});
       waitForAgentToLeaveRoster(name,action);
-      succeeded+=1;
+      accepted+=1;
     }catch(error){
       clearAgentExit(name,action);
       failed+=1;failures.push(`${name}: ${String(error&&error.message||error)}`);
@@ -6897,7 +6902,7 @@ async function runBulkExit(){
   }
   if(failures.length)console.warn('bulk exit failures',failures);
   bulkActionBusy=null;setRosterSelectMode(false);
-  showToast(`BULK EXIT · ${succeeded} succeeded${failed?` · ${failed} failed — ${failures.join(' · ')}`:''}`,failed>0,failed?9000:4200);
+  showToast(`BULK EXIT · ${accepted} accepted${failed?` · ${failed} failed — ${failures.join(' · ')}`:''}`,failed>0,failed?9000:4200);
   if(failures.length)toastEl.classList.add('multiline');
 }
 async function waitForBulkRebootExit(name,timeoutMs=30000,pollMs=1500,confirmStopped=null){

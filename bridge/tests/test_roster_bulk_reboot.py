@@ -710,6 +710,36 @@ def test_confirmed_bulk_exit_marks_each_agent_until_disappearance_or_failure(ros
     assert js("pendingAgentExits.size===0&&!stageEl.querySelector('.terminal-action-notice')")
 
 
+def test_accepted_bulk_exit_waiting_for_a_slow_roster_does_not_show_failure(roster):
+    js, wait, state = roster
+    js("""
+      const schedule = window.setTimeout;
+      window.setTimeout = (callback, delay, ...args) => {
+        if (delay === 30000 && pendingAgentExits.get('CopperFixture')?.accepted) {
+          window.expireExitConfirmation = callback;
+          window.setTimeout = schedule;
+        }
+        return schedule(callback, delay, ...args);
+      };
+      tiles.get('CopperFixture').click();rosterBulkExit.click();rosterBulkExit.click();
+    """)
+    wait("!rosterSelectMode&&typeof expireExitConfirmation==='function'")
+    summary = js('toastEl.textContent')
+
+    state['checks'] = [(502, [])]
+    assert js('window.fetch=fixtureFetch;pollAgents()') is False
+    assert js("rosterTag.textContent==='dashboard slow'&&tiles.has('CopperFixture')")
+
+    js('expireExitConfirmation()')
+    assert js('toastEl.textContent') == 'Exit accepted for CopperFixture · Still waiting for roster confirmation'
+    assert js("!toastEl.classList.contains('error')&&!pendingAgentExits.has('CopperFixture')")
+    assert summary == 'BULK EXIT · 1 accepted'
+
+    state['checks'] = [(200, [TOP])]
+    js('pollAgents()')
+    assert js("!tiles.has('CopperFixture')&&!toastEl.classList.contains('error')")
+
+
 def test_bulk_exit_keeps_both_dust_sources_until_the_finished_shell_disappears(roster):
     js, wait, state = roster
     js.client.call('Emulation.setEmulatedMedia', features=[
