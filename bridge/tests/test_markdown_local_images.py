@@ -111,3 +111,27 @@ def test_closing_reader_aborts_a_pending_markdown_image(cockpit, tmp_path):
       conversationView.close();finishImage();""")
     assert js('previewPosts[0].signal.aborted')
     assert js('createdImages') == 0
+
+
+def test_https_image_loads_in_the_open_markdown_document(cockpit, tmp_path):
+    report = str(tmp_path / 'report.md')
+    remote = 'https://fixture.invalid/document.png'
+    image = f'![Chart]({remote})'
+    previews = {report: {'ok': True, 'kind': 'text', 'text': '# Report\n\n'+image}}
+    js, wait, _ = prepare(cockpit, f'{image}\n\n[Report]({report})', previews, report=report)
+    assert js("!document.querySelector('.conversation-text img')&&performance.getEntriesByName("+json.dumps(remote)+").length===0")
+    js("""(() => {
+      window.remoteImageRequests=[];
+      const original=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,'src');
+      Object.defineProperty(HTMLImageElement.prototype,'src',{...original,set(src){
+        if(src===remoteTarget){
+          remoteImageRequests.push({src,policy:this.referrerPolicy,loading:this.loading});
+          return original.set.call(this,'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7');
+        }
+        return original.set.call(this,src);
+      }});
+    })()""".replace('remoteTarget', json.dumps(remote)))
+    wait("Boolean(document.querySelector('.conversation-text [data-local-path]'))")
+    js("document.querySelector('.conversation-text [data-local-path]').click()")
+    wait("document.querySelector('.conversation-preview-markdown img')?.naturalWidth===1")
+    assert js('remoteImageRequests') == [{'src':remote, 'policy':'no-referrer', 'loading':'lazy'}]

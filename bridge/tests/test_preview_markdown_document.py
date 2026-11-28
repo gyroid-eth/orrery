@@ -122,12 +122,30 @@ def test_safe_links_open_in_a_new_tab_without_referrer():
     assert '<a href="mailto:a@example.com"' in out
 
 
-def test_remote_images_are_links_and_relative_images_stay_text():
-    out = html('![chart](https://example.com/x.png) ![](local.png)')
-    assert out == ('<p><a class="markdown-image" href="https://example.com/x.png" target="_blank" rel="noopener noreferrer" '
-                   'title="https://example.com/x.png">chart · https://example.com/x.png</a>'
-                   ' <span class="markdown-image" title="local.png">[image]</span></p>')
-    assert '<img' not in out
+@pytest.mark.parametrize('target', ['https://example.com/x.png?cache=42', 'https://example.com/drawing.SVG'])
+def test_markdown_projection_keeps_https_images_as_inert_links(target):
+    result = json.loads(run("""
+        const [message,documentHost]=['render','renderDocument'].map(method=>{
+          const host=new Element('div');md[method]('![chart]('+process.argv[2]+')',host);return host;
+        });
+        const link=documentHost.children[0].children[0];
+        console.log(JSON.stringify({
+          message:message.html(),
+          document:documentHost.html(),
+          link:link.href,
+          remoteImageAlt:link.dataset.markdownRemoteImage
+        }));
+    """, target))
+    assert '<img' not in result['message'] and '<img' not in result['document']
+    assert result['link'] == target
+    assert result['remoteImageAlt'] == 'chart'
+
+
+def test_http_images_and_remote_video_stay_links():
+    for target in ('http://example.com/x.png', 'https://www.youtube.com/watch?v=1', 'https://example.com/x.webm'):
+        out = html(f'![chart]({target})')
+        assert f'href="{target}"' in out and 'data-markdownRemoteImage' not in out
+    assert html('![](local.png)') == '<p><span class="markdown-image" title="local.png">[image]</span></p>'
 
 
 @pytest.mark.parametrize('target', ['/fixture/plot.png', '~/fixture/Plot (draft).JPEG', '/fixture/plot.gif', '/fixture/plot.webp'])

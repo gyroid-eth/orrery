@@ -76,6 +76,16 @@
       const bytes=Uint8Array.from(atob(data),char=>char.charCodeAt(0));
       return URL.createObjectURL(new Blob([bytes],{type:'image/png'}));
     }
+    function showRemoteImages(doc){
+      for(const link of doc.querySelectorAll('a[data-markdown-remote-image]')){
+        const caption=link.textContent, image=create('img','conversation-markdown-image conversation-markdown-remote-image');
+        image.alt=link.dataset.markdownRemoteImage;image.referrerPolicy='no-referrer';
+        image.loading='lazy';image.decoding='async';
+        image.addEventListener('error',()=>link.replaceChildren(document.createTextNode(caption)),{once:true});
+        delete link.dataset.markdownRemoteImage;
+        link.replaceChildren(image);image.src=link.href;
+      }
+    }
     function syncInputMarkers(record){
       if(!record.input||!record.row.isConnected)return;
       const ready=new Set(record.entries.filter(entry=>entry.confirmed).map(entry=>entry.ref.input_image_slot).filter(Number.isInteger));
@@ -395,6 +405,7 @@
                 catch(_){doc=raw;toggle.disabled=true;toggle.title='Markdown view unavailable for this file';}
               }
               body.replaceChildren(sourceView?raw:doc);body.scrollTop=0;
+              if(!sourceView&&doc!==raw)showRemoteImages(doc);
               if(toggle.disabled)return;
               toggle.setAttribute('aria-pressed',String(sourceView));
               toggle.title=sourceView?'Show as Markdown':'Show the original text';

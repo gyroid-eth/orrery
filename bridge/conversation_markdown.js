@@ -231,7 +231,12 @@
     if(!linked){
       const href=safeUrl(target);
       if(href&&/^https?:/i.test(href)){
-        const node=anchor(href);node.className='markdown-image';node.textContent=caption;return node;
+        const node=anchor(href),url=new URL(href);
+        node.className='markdown-image';node.textContent=caption;
+        if(url.protocol==='https:'&&!url.username&&!url.password&&
+           /\.(?:png|jpe?g|gif|webp|svg|avif|apng|bmp|ico|jxl|tiff?)$/i.test(url.pathname))
+          node.dataset.markdownRemoteImage=alt;
+        return node;
       }
       if(local&&!/[\x00-\x1f\x7f]/.test(target)&&/\.(?:png|jpe?g|gif|webp)$/i.test(target)){
         const node=el('a','markdown-image');node.href='#';node.dataset.localPath=target;node.dataset.markdownImage=alt;
