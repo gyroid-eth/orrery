@@ -117,3 +117,56 @@ def test_speaker_button_focuses_its_already_attached_reader_in_split(cockpit):
     activate(js, client, speaker, 'enter')
     wait("activeSession()==='ReviewFixture'")
     assert js("document.querySelector('.split-cell[data-session=ReviewFixture] .conversation-panel:not([hidden])')!==null")
+
+
+@pytest.mark.parametrize('action', ['Restarting', 'Exiting'])
+@pytest.mark.parametrize('frame', [
+    "{type:'status',state:'closed',session:'ReviewFixture',sessionGone:true}",
+    "{type:'close',session:'ReviewFixture',paneId:'%903'}",
+    "{type:'sessions',sessions:['BuildFixture','AuditFixture']}",
+], ids=['status', 'pane', 'sessions'])
+def test_pending_tab_never_displays_another_agents_pane_or_reader(cockpit, action, frame):
+    js, wait = open_agents_fixture(cockpit, PROGRAMS)
+    js("""window.visibleReaders=()=>[...document.querySelectorAll('.conversation-panel:not([hidden])')];
+      window.visibleTerminals=()=>[...stageEl.querySelectorAll('.termhost.on')];""")
+    for number, name in enumerate(('BuildFixture', 'AuditFixture', 'ReviewFixture'), 901):
+        agent = json.dumps(name)
+        js(f"openFixtureAgent({agent});finishAgentAttach({agent},{number});conversationView.open({agent});")
+        wait(f"visibleReaders().some(panel=>panel.textContent.includes('Generated Reader for '+{agent}))")
+    assert js('sessionGroups.size') == 3
+
+    if action == 'Restarting':
+        js("permissionRestarts.set('ReviewFixture',{keepTab:true,original:currentAgentNamed('ReviewFixture')});"
+           "refreshAgentActionDisplay('ReviewFixture')")
+    else:
+        js("beginAgentExit('ReviewFixture')")
+    js(f'handle({frame})')
+
+    def assert_pending():
+        assert js('visibleReaders().map(panel=>panel.getAttribute("aria-label"))') == []
+        assert js('visibleTerminals().map(host=>host.dataset.session)') == []
+        assert js('scrName.textContent') == 'ReviewFixture'
+        assert js("document.querySelector('.session-label.active-session .session-name')?.textContent") == 'ReviewFixture'
+        assert js("sessionGroups.get('ReviewFixture').state.textContent") == action
+        assert js("stageEl.querySelector('.terminal-action-notice')?.ariaLabel") == f'{action} ReviewFixture…'
+
+    assert_pending()
+    # An unrelated reset and tab close both run the stage reconciliation.
+    js("finishAgentAttach('AuditFixture',904);sessionGroups.get('BuildFixture').detach.click()")
+    assert_pending()
+
+    js("sessionGroups.get('AuditFixture').label.click();conversationView.open('AuditFixture')")
+    wait("visibleReaders().some(panel=>panel.textContent.includes('Generated Reader for AuditFixture'))")
+    js("sessionGroups.get('ReviewFixture').label.click()")
+    assert_pending()
+
+    if action == 'Restarting':
+        js("permissionRestarts.get('ReviewFixture').accepted=true;"
+           "finishAgentAttach('ReviewFixture',905);"
+           "handle({type:'output',session:'ReviewFixture',paneId:'%905',snapshot:true,data:'Fixture ready'});")
+        wait("activeSession()==='ReviewFixture'&&!permissionRestarts.has('ReviewFixture')")
+        js("conversationView.open('ReviewFixture')")
+        wait("visibleReaders()[0]?.getAttribute('aria-label')==='Reader for ReviewFixture'")
+    else:
+        js("finishAgentExits([['ReviewFixture',pendingAgentExits.get('ReviewFixture')]])")
+        assert js("!sessionGroups.has('ReviewFixture')&&activeSession()==='AuditFixture'")
