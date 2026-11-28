@@ -4944,7 +4944,8 @@ function detachSession(session,remember=false,{keepTab=false,preserveAction=fals
   if(restart?.accepted)finishPermissionRestart(session);
 }
 function requestAttach(session,priority=false,reference={}){
-  if(!paneSessionAllowed(session)||pendingAgentExits.has(session))return false;
+  if(!paneSessionAllowed(session))return false;
+  if(pendingAgentExits.has(session))return false;
   const restart=permissionRestarts.get(session);
   if(restart?.keepTab&&restart.waiting&&!restart.accepted)return false;
   if(!availableSessions.has(session)||attachedSessions.has(session)||requestedSessions.has(session))return false;

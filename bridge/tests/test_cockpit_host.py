@@ -328,10 +328,10 @@ def test_fresh_output_gap_uses_actual_caller_to_stop_only_affected_session_and_r
         match = re.search(r'function '+name+r'\([^\n]*\)\{.*?\n\}', html, re.DOTALL)
         assert match, name
         functions.append(match.group(0))
-    # The extracted WS functions share these optional modules with the page.
-    for module in ('readerApproval', 'readerActivity'):
-        declaration = re.search(r'^let '+module+r'=null;$', html, re.MULTILINE)
-        assert declaration, module
+    # Use the page's initial state for the extracted WebSocket functions.
+    for name in ('pendingStageSession', 'readerApproval', 'readerActivity'):
+        declaration = re.search(r'^let '+name+r'=null;$', html, re.MULTILINE)
+        assert declaration, name
         functions.append(declaration.group(0))
     script = r'''
 const groups=new Map(),sessionGroups=groups,panes=new Map(),sent=[],toasts=[],links=[];

@@ -341,7 +341,7 @@ def test_selecting_an_outside_session_clears_the_previous_central_terminal(reade
     body = _function_body("jumpToSessionTarget")
     script = r"""
 let activeId='main-pane',pendingJump='old-jump',pendingJumpReader=false,splitVisible=true;
-let terminalLessAgent=null,paneWindowSelection=null;
+let terminalLessAgent=null,paneWindowSelection=null,pendingStageSession=null;
 const paneWindows=new Map([['WindowAgent',{kind:'window'}]]);
 const scrName={closest(){return null;}},scrPath={},scrBadge={},promptTarget={textContent:'MainAgent'},promptAva={hidden:false};
 const stageEmpty={style:{display:'none'}};
@@ -376,7 +376,7 @@ def test_another_sessions_reset_does_not_fill_a_selected_outside_sessions_stage(
     body = _function_body("resetSession")
     script = r"""
 let activeId=null,pendingJump=null,splitVisible=false,focusedSplitSession=null;
-let paneWindowSelection='WindowAgent';
+let paneWindowSelection='WindowAgent',pendingStageSession=null;
 const requestedSessions=new Set(),attachedSessions=new Set(),closedByBackend=new Set();
 const composerAttaching=new Map(),permissionRestarts=new Map();
 const document={dispatchEvent(){}};
@@ -422,7 +422,7 @@ def _check_external_window_close(closed_session, expected):
     )
     script = r"""
 let activeId=null,pendingJump=null,splitVisible=false,focusedSplitSession=null;
-let paneWindowSelection='WindowAgent';
+let paneWindowSelection='WindowAgent',pendingStageSession=null;
 const paneWindows=new Map([['WindowAgent',{}],['OtherWindow',{}]]);
 const availableSessions=new Set(['MainAgent']),manualDetached=new Set();
 const requestedSessions=new Set(),attachedSessions=new Set(),closedByBackend=new Set();
