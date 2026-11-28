@@ -4070,7 +4070,7 @@ function endPaneSnapshot(pane,token=null){
   landPaneOnBottom(pane);
   const restart=permissionRestarts.get(pane.session);
   if(restart?.attached&&panes.get(paneIdForSession(pane.session))===pane){
-    finishPermissionRestart(pane.session);
+    maybeFinishPermissionRestart(pane.session,restart);
   }
 }
 /* Landing a pane the terminal's way. jumpPaneToBottom (the ↓ BOTTOM button,
@@ -4941,7 +4941,7 @@ function detachSession(session,remember=false,{keepTab=false,preserveAction=fals
     if(restart)restart.keepTab=false;
   }
   forgetSession(session,{removeGroup:!keepTab,preserveAction});
-  if(restart?.accepted)finishPermissionRestart(session);
+  if(restart)maybeFinishPermissionRestart(session,restart);
 }
 function requestAttach(session,priority=false,reference={}){
   if(!paneSessionAllowed(session))return false;
@@ -7528,20 +7528,34 @@ function finishPermissionRestart(session,{failed=false}={}){
   if(!liveRosterAgents.some(agent=>agent.name===session))renderRoster();
   refreshAgentActionDisplay(session);
 }
+function permissionRestartPaneReady(session,restart){
+  const pane=restart.attached&&panes.get(paneIdForSession(session));
+  return Boolean(pane&&!hostSnapshotPending(pane.host));
+}
+function maybeFinishPermissionRestart(session,restart){
+  // The roster and the first output on the new pane arrive independently.
+  if(restart.rosterReady&&(!restart.keepTab||permissionRestartPaneReady(session,restart))){
+    finishPermissionRestart(session);
+  }
+}
 function reconnectPermissionRestartTab(session,restart){
-  if(!restart.keepTab){finishPermissionRestart(session);return;}
   // The HTTP confirmation can beat either the old closed frame or the first
   // pane list. Release the old subscription and accept only a fresh reset.
-  detachSession(session,false,{keepTab:true,preserveAction:true});
+  if(restart.keepTab)detachSession(session,false,{keepTab:true,preserveAction:true});
+  agentsPoll.kick();
   const deadline=performance.now()+30000;
   const retry=()=>{
     if(performance.now()>=deadline){
-      finishPermissionRestart(session,{failed:true});
-      const reason=OrreryDemo.mask(restart.attachError||'No new pane became available');
-      showToast(`Could not reconnect the terminal for ${OrreryDemo.mask(session)} · ${reason}`,true,9000);
+      const paneMissing=restart.keepTab&&!permissionRestartPaneReady(session,restart);
+      finishPermissionRestart(session,{failed:paneMissing});
+      const label=OrreryDemo.mask(session);
+      if(paneMissing){
+        const reason=OrreryDemo.mask(restart.attachError||'No new pane became available');
+        showToast(`Could not reconnect the terminal for ${label} · ${reason}`,true,9000);
+      }else showToast(`Still waiting for ${label} to appear in Agents`,false,9000);
       return;
     }
-    requestAttach(session);
+    if(restart.keepTab)requestAttach(session);
     restart.timer=setTimeout(retry,1200);
   };
   retry();
@@ -7716,7 +7730,7 @@ function paintTile(el,a){
   setHidden(role,!value);
   setText(role,value);
   setTitle(role,value);
-  paintRosterRuntime(el,a,starting);
+  paintRosterRuntime(el,a,action==='Restarting'?`${action}…`:starting);
   paintPinnedTileState(el,a.name);
   paintBulkTileState(el,a);
 }
@@ -8107,6 +8121,8 @@ async function loadFinishedSelectAgents(){
 }
 async function pollAgents(){
   const annotationEpoch=rosterAnnotationEpoch;
+  // A poll already in flight when Resume returned can still describe the old launch.
+  const acceptedRestarts=[...permissionRestarts].filter(([,restart])=>restart.accepted);
   const finishedExits=new Set();
   pendingAgentExits.forEach(action=>{
     if(action.original.category==='finished')finishedExits.add(action);
@@ -8152,6 +8168,11 @@ async function pollAgents(){
       }else action.departed=false;
     });
     if(completed.length)finishAgentExits(completed);else renderRoster();
+    for(const [name,restart] of acceptedRestarts){
+      if(permissionRestarts.get(name)!==restart)continue;
+      restart.rosterReady=liveByName.get(name)?.running===true;
+      maybeFinishPermissionRestart(name,restart);
+    }
     rosterTag.hidden=true;rosterTag.textContent='';agentDot.className='dot open';
   }catch(e){rosterTag.hidden=false;rosterTag.textContent='dashboard offline';agentDot.className='dot error';return false;}
 }
