@@ -24,7 +24,7 @@ from pathlib import Path
 from PIL import Image
 from conversation_artifacts import extract_artifacts
 from conversation_document_media import (
-    MARKDOWN_EXT, MEDIA_EXT, VaultFileIndex, attachment_directory, target_path, vault_for, wiki_candidates,
+    MARKDOWN_EXT, MEDIA_EXT, MEDIA_MIME, VaultFileIndex, attachment_directory, target_path, vault_for, wiki_candidates,
 )
 from conversation_history import codex_event, codex_user_content, open_bound_transcript, assert_transcript_identity, HistoryUnavailable, open_reader
 from conversation_history import conversation_binding as binding
@@ -336,7 +336,7 @@ class ReferenceStore:
         with self.lock:
             index=self.vault_files.get(vault)
             if index is None:
-                index=VaultFileIndex(vault,self.clock)
+                index=VaultFileIndex(vault,self.clock,TEXT_EXT | MEDIA_EXT)
                 self.vault_files[vault]=index
             self.vault_files.move_to_end(vault)
             while len(self.vault_files)>8:
@@ -384,24 +384,30 @@ class ReferenceStore:
         if path is not None:return path
         raise PreviewUnavailable('preview_not_found')
 
-    def wiki_note_path(self,context,target):
+    def wiki_link_path(self,context,target):
         try:
             value=target_path(target,wiki=True)
             if value is None or not value.name:return None
-            targets=(value,) if value.suffix.lower() in MARKDOWN_EXT else (
-                value.with_name(value.name+'.md'),value.with_name(value.name+'.markdown'))
-            return self.first_wiki_file(targets,context)
+            suffix=value.suffix.lower()
+            if suffix in TEXT_EXT | MEDIA_EXT:
+                path=self.first_wiki_file((value,),context,media=suffix in MEDIA_EXT)
+                if path is not None or suffix in MARKDOWN_EXT:return path
+            return self.first_wiki_file(
+                (value.with_name(value.name+'.md'),value.with_name(value.name+'.markdown')),context)
         except (OSError,ValueError,RuntimeError):
             return None
 
     def document_links(self,token,targets):
         context=self.document_context(token)
-        return [self.wiki_note_path(context,target) is not None for target in targets]
+        return [self.wiki_link_path(context,target) is not None for target in targets]
 
     def read_document_link(self,token,target):
         context=self.document_context(token)
-        path=self.wiki_note_path(context,target)
+        path=self.wiki_link_path(context,target)
         if path is None:raise PreviewUnavailable('preview_not_found')
+        suffix=path.suffix.lower()
+        if suffix in MEDIA_MIME:
+            return dict(kind='pdf' if suffix=='.pdf' else 'video',mime=MEDIA_MIME[suffix],label=path.name[:160])
         return self.document_preview(path,self.read_file(path),context[1])
 
     def decorate_all(self,row,stream,events):

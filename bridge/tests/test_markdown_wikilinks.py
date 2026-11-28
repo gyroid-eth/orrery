@@ -5,6 +5,7 @@ import unicodedata
 
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
+from PIL import Image
 
 import orrery_backend as backend
 from conversation_preview import ReferenceStore, clicked_path
@@ -67,6 +68,36 @@ def test_wikilink_route_searches_the_vault_and_keeps_the_document_scope(vault,tm
                     assert response.status==400 and (await response.json())['error']=='preview_not_found'
 
     asyncio.run(check())
+
+
+def test_attachment_wikilinks_share_the_embed_search_and_scope(vault,tmp_path):
+    root,note=vault
+    neighbor=note.parent/'assets'
+    neighbor.mkdir()
+    (root/'.obsidian'/'app.json').write_text('{"attachmentFolderPath":"./assets"}')
+    png=neighbor/'ガイド.png'
+    Image.new('RGB',(4,2)).save(png)
+    pdf=root/'attachments'/'paper.pdf'
+    pdf.write_bytes(b'%PDF-1.4\n')
+    outside=tmp_path/'outside.pdf'
+    outside.write_bytes(pdf.read_bytes())
+    note.with_name('release.json.md').write_text('Dotted note')
+    (neighbor/'hidden.pdf').symlink_to(outside)
+    store=ReferenceStore(workspace_roots=[root])
+    token=clicked_path(str(note),store)['document']
+    name=unicodedata.normalize('NFC',png.name)
+
+    assert store.document_links(token,[name,'paper.pdf','release.json','hidden.pdf','../../outside.pdf'])==[
+        True,True,True,False,False,
+    ]
+    assert store.document_media_path(token,name,wiki=True).samefile(png)
+    assert store.document_media_path(token,'paper.pdf',wiki=True)==pdf
+    image=store.read_document_link(token,name)
+    assert image['kind']=='image' and image['width']==4 and image['height']==2
+    assert store.read_document_link(token,'paper.pdf')=={
+        'kind':'pdf','mime':'application/pdf','label':'paper.pdf',
+    }
+    assert store.read_document_link(token,'release.json')['text']=='Dotted note'
 
 
 def test_reader_follows_a_heading_and_returns_to_the_same_scroll_position(cockpit,tmp_path):

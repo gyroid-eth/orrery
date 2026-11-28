@@ -158,6 +158,54 @@ def test_front_matter_stays_text():
     assert '<h1 class="markdown-heading">Body</h1>' in out
 
 
+def test_obsidian_properties_render_flat_values_lists_and_wikilinks():
+    source = """---
+up: "[[Guide#Start|Read this]]"
+date: 2026-09-10
+count: 4.5
+reviewed: true
+tags:
+  - optics
+  - image/test
+aliases: ["one, two", 'reader''s note', 7] # comment
+example: '<img src="https://example.test/never">'
+---
+# Body"""
+    output = run("""
+        const doc=md.renderDocument(process.argv[2],new Element('div'),{obsidian:true,wikiLink:link=>{
+          const node=new Element('a');
+          node.dataset.target=link.target;node.dataset.heading=link.heading;node.textContent=link.label;
+          return node;
+        }});
+        console.log(doc.html());
+    """, source)
+    assert '<section class="markdown-properties">' in output
+    assert '<a data-target="Guide" data-heading="Start">Read this</a>' in output
+    assert '<dt>date</dt><dd><span>2026-09-10</span>' in output
+    assert '<dt>count</dt><dd><span>4.5</span>' in output
+    assert '<dt>reviewed</dt><dd><span>true</span>' in output
+    assert '<span class="markdown-property-tag">optics</span>' in output
+    assert '<span class="markdown-property-tag">image/test</span>' in output
+    assert '>one, two</span>' in output and ">reader's note</span>" in output
+    assert '<img ' not in output and '&lt;img ' in output
+    assert '<h1 class="markdown-heading">Body</h1>' in output
+    assert 'markdown-front-matter' not in output
+
+
+@pytest.mark.parametrize('unsupported', [
+    'value: "unclosed', 'value: [a, [b, c]]', 'value: [a, b', 'value: |\n  line',
+    'value:\n  nested: map', 'value: &anchor text', 'value: a\nvalue: b', 'value: a: b',
+])
+def test_unsupported_obsidian_properties_keep_the_entire_source(unsupported):
+    front_matter = f'---\nvalid: other\n{unsupported}\n---'
+    output = run("""
+        const doc=md.renderDocument(process.argv[2],new Element('div'),{obsidian:true});
+        console.log(doc.children[0].className);
+        console.log(doc.children[0].textContent);
+    """, front_matter + '\n# Body')
+    assert output.rstrip() == f'markdown-code markdown-front-matter\n{front_matter}'
+
+
 @pytest.mark.parametrize('source', [
     '<script>alert(1)</script>',
     '<img src=x onerror=alert(1)>',
