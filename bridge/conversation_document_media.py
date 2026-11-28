@@ -1,7 +1,9 @@
 """Filesystem resolution for attachments in an open Markdown document."""
 import os
 import re
+import threading
 import unicodedata
+from collections import defaultdict
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -11,6 +13,7 @@ MARKDOWN_EXT = {'.md', '.markdown'}
 MEDIA_MIME = {'.mp4': 'video/mp4', '.mov': 'video/quicktime',
               '.webm': 'video/webm', '.pdf': 'application/pdf'}
 MEDIA_EXT = IMAGE_EXT | MEDIA_MIME.keys()
+INDEX_REFRESH_SECONDS = 60
 
 
 def normalized_name(name):
@@ -46,25 +49,57 @@ def nfc_path(directory, parts):
     return directory
 
 
-def wiki_candidates(target, document, vault):
+def attachment_directory(vault, document, setting):
+    if not isinstance(setting, str) or '\x00' in setting:
+        return None
+    if setting in {'', '/'}:
+        return vault
+    base, name = (document.parent, setting[2:]) if setting.startswith('./') else (vault, setting)
+    path = Path(name)
+    if path.is_absolute() or '..' in path.parts:
+        return None
+    try:
+        return nfc_path(base, path.parts)
+    except OSError:
+        return None
+
+
+def wiki_candidates(target, document, vault, attachment=None):
     if target.is_absolute():
         yield target
         return
-    for directory in dict.fromkeys((document.parent, vault)):
+    directories = [document.parent, vault]
+    if vault is not None and len(target.parts) == 1:
+        directories.extend((attachment, vault / 'attachments'))
+    for directory in dict.fromkeys(directories):
         if directory is None:
             continue
         try:
             yield nfc_path(directory, target.parts)
         except OSError:
             continue
-    if vault is None or len(target.parts) != 1:
-        return
-    wanted = normalized_name(target.name)
-    for base, dirs, names in os.walk(vault):
-        dirs[:] = sorted(name for name in dirs if not name.startswith('.'))
-        for name in sorted(names):
-            if normalized_name(name) == wanted:
-                yield Path(base) / name
+
+
+class VaultMediaIndex:
+    """Share one deterministic basename index across previews in a vault."""
+    def __init__(self, vault, clock):
+        self.vault, self.clock = vault, clock
+        self.lock = threading.Lock()
+        self.indexed_at = None
+        self.paths = {}
+
+    def lookup(self, name, *, refresh=False):
+        with self.lock:
+            if self.indexed_at is None or (refresh and self.clock()-self.indexed_at >= INDEX_REFRESH_SECONDS):
+                paths = defaultdict(list)
+                for base, dirs, names in os.walk(self.vault):
+                    dirs[:] = sorted(name for name in dirs if not name.startswith('.'))
+                    for filename in sorted(names):
+                        if os.path.splitext(filename)[1].lower() in MEDIA_EXT:
+                            paths[normalized_name(filename)].append(Path(base) / filename)
+                self.paths = paths
+                self.indexed_at = self.clock()
+            return self.paths.get(normalized_name(name), ())
 
 
 def media_header_matches(suffix, header):
