@@ -214,6 +214,43 @@ def test_detached_pane_reports_unavailable_without_sending(approval_browser):
     assert js("!document.querySelector('.reader-approval-terminal').hidden")
 
 
+@pytest.mark.parametrize('failure',['unavailable','timeout'])
+def test_unavailable_inspection_clears_when_terminal_prompt_closes(approval_browser,failure):
+    js,wait,_,pane,_=approval_browser
+    js("""window.heldApproval=null;window.receiveApproval=handle;
+        handle=msg=>{
+          if(msg.type==='approval'&&msg.state==='ready'){heldApproval=msg;return;}
+          receiveApproval(msg);
+        }""")
+    pane.change(MCP.replace('message_id: 9','message_id: 10'))
+    wait('heldApproval!==null')
+    if failure=='unavailable':
+        js("""handle=receiveApproval;
+            const {type,paneId,session,requestId}=heldApproval;
+            handle({type,paneId,session,requestId,state:'unavailable',message:'Pane unavailable'});""")
+        wait("document.querySelector('.reader-approval-main-title').textContent==='Pane unavailable'")
+        assert js("!document.querySelector('.reader-approval-terminal').hidden")
+
+    pane.change('Response received\nWaiting.')
+    wait("document.querySelector('.reader-approval').hidden")
+
+    js('handle=receiveApproval')
+    pane.change(MCP)
+    wait("!document.querySelector('.reader-approval').hidden&&document.querySelector('.reader-approval-main-title').textContent==='Approval needed'")
+    assert not pane.keys.exists()
+
+
+def test_unavailable_reply_to_close_inspection_dismisses_card(approval_browser):
+    js,wait,_,pane,_=approval_browser
+    js("""window.receiveApproval=handle;
+        handle=msg=>receiveApproval(msg.type==='approval'&&msg.state==='none'
+          ? {...msg,state:'unavailable',message:'Pane unavailable'} : msg);""")
+    pane.change('Response received\nWaiting.')
+    wait("approvalTrace.some(frame=>frame.state==='unavailable')")
+    wait("document.querySelector('.reader-approval').hidden")
+    assert not pane.keys.exists()
+
+
 @pytest.mark.parametrize('theme',['dark','light'])
 @pytest.mark.parametrize('text,title,kind,keys',[
     (READ,'Read outside the working directories','Claude · Read',['1','2','3','4']),
