@@ -63,8 +63,9 @@ from usage_probe import (
 )
 from conversation_history import (HistoryUnavailable, UnchangedPolls, bound_agent, bound_signature, conversation_binding, open_reader)
 from conversation_mail import received as recorded_mail
-from conversation_preview import ReferenceStore, PreviewUnavailable, clicked_path
-from conversation_markdown_images import may_have_image_targets
+from conversation_preview import ReferenceStore, PreviewUnavailable, clicked_path, open_file
+from conversation_document_media import MEDIA_MIME, media_header_matches
+from conversation_markdown_images import IMAGE_EXT, may_have_image_targets
 from conversation_step_diff import encode as encode_step_diff
 
 DEFAULT_HOST = "127.0.0.1"
@@ -2975,12 +2976,73 @@ async def preview_clicked_path(request: web.Request) -> web.Response:
         payload=await request.json()
         if request.query or not isinstance(payload,dict) or set(payload)!={'path'}:
             raise PreviewUnavailable('invalid_query')
-        result=await asyncio.to_thread(clicked_path,payload['path'])
+        store=request.app.get(CONVERSATION_REFERENCES_KEY)
+        options={'store':store} if store is not None else {}
+        result=await asyncio.to_thread(clicked_path,payload['path'],**options)
         return web.json_response(dict(result,ok=True),headers=headers)
     except PreviewUnavailable as exc:
         return web.json_response({'ok':False,'error':str(exc)},status=400,headers=headers)
     except (ValueError,TypeError):
         return web.json_response({'ok':False,'error':'invalid_query'},status=400,headers=headers)
+
+
+async def stream_markdown_media(request, path, headers):
+    suffix=path.suffix.lower()
+    with open_file(path) as (fd,info):
+        if not media_header_matches(suffix,os.pread(fd,64,0)):
+            raise PreviewUnavailable('preview_type_denied')
+        size=info.st_size
+        start,end,status=0,size,200
+        headers=dict(headers, **{'Accept-Ranges':'bytes'})
+        if 'Range' in request.headers:
+            try:
+                bounds=request.http_range
+                start=bounds.start if bounds.start>=0 else max(size+bounds.start,0)
+                end=min(bounds.stop,size) if bounds.stop is not None else size
+                if start>=end:
+                    raise ValueError
+            except (ValueError,TypeError):
+                headers['Content-Range']=f'bytes */{size}'
+                return web.Response(status=416,headers=headers)
+            headers['Content-Range']=f'bytes {start}-{end-1}/{size}'
+            status=206
+        response=web.StreamResponse(status=status,headers=headers)
+        response.content_type=MEDIA_MIME[suffix]
+        response.content_length=end-start
+        await response.prepare(request)
+        if request.method!='HEAD':
+            try:
+                while start<end:
+                    chunk=os.pread(fd,min(256*1024,end-start),start)
+                    if not chunk:
+                        response.force_close()
+                        break
+                    await response.write(chunk)
+                    start+=len(chunk)
+            except ConnectionResetError:
+                return response
+        return response
+
+
+async def preview_markdown_media(request: web.Request) -> web.StreamResponse:
+    headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
+             'Referrer-Policy':'no-referrer',
+             'Content-Security-Policy':"default-src 'none'; frame-ancestors 'self'"}
+    try:
+        query=request.query
+        if (set(query)!={'document','target','wiki'} or any(len(query.getall(key))!=1 for key in query)
+                or not re.fullmatch(r'[A-Za-z0-9_-]{32}',query['document']) or query['wiki'] not in {'0','1'}):
+            raise PreviewUnavailable('invalid_query')
+        store=request.app[CONVERSATION_REFERENCES_KEY]
+        path=await asyncio.to_thread(store.document_media_path,query['document'],query['target'],wiki=query['wiki']=='1')
+        if path.suffix.lower() in IMAGE_EXT:
+            result=await asyncio.to_thread(store.read_file,path)
+            return web.json_response(dict(result,ok=True),headers=headers)
+        return await stream_markdown_media(request,path,headers)
+    except (OSError,ValueError,RuntimeError) as exc:
+        error=str(exc) if isinstance(exc,PreviewUnavailable) else 'preview_unavailable'
+        return web.json_response({'ok':False,'error':error},status=400,
+                                 headers=dict(headers,**{'X-Orrery-Preview-Error':error}))
 
 
 def probe_reader_path(text):
@@ -5600,7 +5662,8 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app[CODEX_SKILLS_LIMIT] = asyncio.Semaphore(2)
     app[CONVERSATION_UNCHANGED_KEY] = UnchangedPolls()
     app[CONVERSATION_REFERENCES_KEY] = ReferenceStore(image_roots=conversation_image_roots,
-                                                    workspace_roots=conversation_workspace_roots)
+                                                    workspace_roots=conversation_workspace_roots,
+                                                    document_root=MAIL_PROJECT_KEY)
     app.cleanup_ctx.append(app_resources)
     from mobile_input import InputCoordinator, PaneResolver, install_routes
     async def mobile_bridge(name,ref=None):
@@ -5649,6 +5712,7 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app.router.add_get('/telemetry/conversation/diff', serve_conversation_diff)
     app.router.add_get('/telemetry/conversation/detail', serve_conversation_detail)
     app.router.add_post('/telemetry/conversation/path-image', preview_clicked_path)
+    app.router.add_get('/telemetry/conversation/markdown-media', preview_markdown_media)
     app.router.add_post('/telemetry/conversation/path-probe', probe_conversation_paths)
     app.router.add_post('/telemetry/conversation/reveal', reveal_conversation_reference)
     app.router.add_get("/telemetry/messages", proxy_dashboard)

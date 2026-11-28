@@ -5,7 +5,7 @@
   const MAX_TEXT=131072,INLINE_MARGIN=200;
   function mount({host,source,onActivate=()=>{},onBeforeOpen=()=>{},onClose=()=>{},onReference=null,mutate=fn=>fn()}){
     // sourceView: this reader's last Markdown/Source choice for .md previews.
-    let request=null,generation=0,objectUrl=null,selected=null,sourceView=false;
+    let request=null,generation=0,objectUrl=null,selected=null,sourceView=false,pdfDialog=null;
     const create=(tag,cls,text)=>{const el=document.createElement(tag);el.className=cls;if(text!==undefined)el.textContent=text;return el;};
     const fileLabel=(tag,cls,text)=>{const el=create(tag,cls,text);el.dataset.demoPath='';return el;};
     const button=(cls,text,action)=>{const el=create('button','cockpit-control conversation-action '+cls,text);el.type='button';el.addEventListener('click',action);return el;};
@@ -41,17 +41,25 @@
     function release(entry){
       entry.request?.abort();entry.request=null;
       if(entry.url)URL.revokeObjectURL(entry.url);entry.url=null;
-      entry.image.removeAttribute('src');entry.image.hidden=true;entry.status.hidden=false;
+      if(entry.image.hasAttribute('src')){
+        if(entry.embed&&!entry.failed&&entry.button.isConnected)
+          entry.button.style.minHeight=entry.button.offsetHeight+'px';
+        entry.image.removeAttribute('src');
+        if(entry.embed?.kind==='video')entry.image.load();
+      }
+      entry.image.hidden=true;entry.status.hidden=false;
+      if(entry.expand)entry.expand.hidden=true;
     }
     function forgetEntry(entry){
       entry.alive=false;entry.observer.unobserve(entry.button);near.delete(entry);release(entry);
       delete entry.button.inlineEntry;
     }
     function forget(row){for(const entry of row.entries)forgetEntry(entry);row.node.remove();}
+    function forgetMarkdown(entry){forgetEntry(entry);entry.image.remove();entry.expand?.remove();}
     function* inlineEntries(){for(const row of inlineRows.values())yield* row.entries;yield* markdownImages.values();}
     function observeEntry(entry){
       entry.observer.observe(entry.button);
-      if(!entry.ref.path)return;
+      if(!entry.ref.path&&!entry.embed)return;
       // On insertion the DOM already has bounds. Start nearby Markdown
       // images while waiting for the observer's first rendered frame.
       const viewport=(entry.observer===previewObserver?host:scroll).getBoundingClientRect();
@@ -62,14 +70,15 @@
     function resetInline(){
       observer.disconnect();previewObserver.disconnect();near.clear();
       for(const row of inlineRows.values())forget(row);inlineRows.clear();
-      for(const entry of markdownImages.values()){forgetEntry(entry);entry.image.remove();}markdownImages.clear();
+      for(const entry of markdownImages.values())forgetMarkdown(entry);markdownImages.clear();
       clearTimeout(inlineTimer);inlineTimer=0;
     }
     function setVisible(value){
       if(visible===value)return;visible=value;observer.disconnect();previewObserver.disconnect();near.clear();
       for(const entry of inlineEntries()){
-        if(value)observeEntry(entry);else if(entry.request)release(entry);
+        if(value)observeEntry(entry);else if(entry.request||entry.embed)release(entry);
       }
+      if(!value)closePdfFullscreen();
       schedule();
     }
     function pngUrl(data){
@@ -88,21 +97,33 @@
     async function loadInline(entry){
       const request=new AbortController();entry.request=request;loading++;
       try{
-        const data=await (entry.ref.path?source.pathPreview(entry.ref.path,{signal:request.signal,background:true}):
+        const metadata=entry.embed&&entry.embed.kind!=='image';
+        const data=await (entry.embed?source.documentMedia(entry.ref,{signal:request.signal,metadata,background:true}):
+          entry.ref.path?source.pathPreview(entry.ref.path,{signal:request.signal,background:true}):
           source.reference(entry.ref.id,{signal:request.signal,thumbnail:true}));
         if(entry.request!==request||!visible||!entry.button.isConnected)return;
-        if(data.kind!=='image'||data.mime!=='image/png'||typeof data.data!=='string'||data.data.length>=12*1024*1024)throw new Error('Preview unavailable');
-        entry.url=pngUrl(data.data);
-        entry.image.src=entry.url;
+        if(metadata){
+          const pdf=entry.embed.kind==='pdf',page=entry.embed.page;
+          if(pdf?data.mime!=='application/pdf':!/^video\/(mp4|quicktime|webm)$/.test(data.mime))throw new Error('Preview unavailable');
+          entry.image.src=data.url+(pdf&&page?'#page='+page:'');
+          if(entry.expand)entry.expand.hidden=false;
+        }else{
+          if(data.kind!=='image'||data.mime!=='image/png'||typeof data.data!=='string'||data.data.length>=12*1024*1024)throw new Error('Preview unavailable');
+          entry.url=pngUrl(data.data);
+          entry.image.src=entry.url;
+        }
         if(entry.record?.input){
           await entry.image.decode();
           if(entry.request!==request||!visible||!entry.button.isConnected)return;
           entry.confirmed=true;
         }
+        if(entry.embed)entry.button.style.minHeight='';
         entry.image.hidden=false;entry.status.hidden=true;
         if(entry.record)syncInputMarkers(entry.record);
       }catch(error){if(entry.request===request&&error.name!=='AbortError'){
-        entry.failed=true;if(!entry.ref.path)entry.status.textContent='Preview unavailable · click to retry';
+        entry.failed=true;
+        if(entry.embed)entry.status.textContent=entry.embed.alt+' · '+error.message;
+        else if(!entry.ref.path)entry.status.textContent='Preview unavailable · click to retry';
         if(entry.record?.input){release(entry);entry.confirmed=false;syncInputMarkers(entry.record);}
       }}
       finally{loading--;if(entry.request===request)entry.request=null;schedule();}
@@ -110,21 +131,87 @@
     function pump(){
       if(!visible)return;
       // 近い画像を優先する。同時取得と Blob の保持を各 Reader で制限する。
-      const top=scroll.getBoundingClientRect().top;
+      const top=scroll.getBoundingClientRect().top,previewTop=host.getBoundingClientRect().top;
+      const distance=entry=>Math.abs(entry.button.getBoundingClientRect().top-(entry.observer===previewObserver?previewTop:top));
       const wanted=new Set([...near].filter(entry=>entry.button.isConnected).sort((a,b)=>
-        Math.abs(a.button.getBoundingClientRect().top-top)-Math.abs(b.button.getBoundingClientRect().top-top)).slice(0,8));
+        distance(a)-distance(b)).slice(0,8));
       for(const entry of inlineEntries())if(!wanted.has(entry))release(entry);
-      for(const entry of wanted)if(loading<2&&!entry.url&&!entry.request&&!entry.failed)loadInline(entry);
+      for(const entry of wanted)if(loading<2&&!entry.image.hasAttribute('src')&&!entry.request&&!entry.failed)loadInline(entry);
     }
-    const markdownSelector='a[data-markdown-image]';
+    function pdfFrame(name){
+      const frame=create('iframe','conversation-markdown-pdf');frame.title=name;frame.referrerPolicy='no-referrer';
+      return frame;
+    }
+    function closePdfFullscreen(){
+      if(pdfDialog){pdfDialog.close();pdfDialog.remove();pdfDialog=null;}
+    }
+    function openPdfFullscreen(entry){
+      if(pdfDialog||!entry.image.hasAttribute('src'))return;
+      const dialog=create('dialog','conversation-pdf-fullscreen');
+      dialog.setAttribute('aria-label',entry.embed.alt);
+      const head=create('div','conversation-preview-head');
+      head.append(fileLabel('h3','conversation-preview-title',entry.embed.alt),
+        iconButton('conversation-preview-close','close','Close full screen',closePdfFullscreen));
+      const frame=pdfFrame(entry.embed.alt);frame.src=entry.image.src;
+      dialog.append(head,frame);document.body.append(dialog);pdfDialog=dialog;
+      dialog.addEventListener('close',()=>{dialog.remove();if(pdfDialog===dialog)pdfDialog=null;},{once:true});
+      dialog.showModal();
+    }
+    function documentEmbed(documentId,embed){
+      const container=create('span','conversation-markdown-embed');
+      container.dataset.documentEmbed='';container.title=embed.target;
+      const label=create('span','markdown-image markdown-image-label',embed.alt);
+      container.append(label);
+      if(!embed.kind||!documentId){label.textContent+=' · '+(embed.kind?'Outside permitted folders':'Preview unavailable');return container;}
+      container.documentMedia={...embed,document:documentId};
+      return container;
+    }
+    function attachDocumentMedia(node,embed,status){
+      const ref={document:embed.document,target:embed.target,wiki:embed.wiki,label:embed.alt};
+      const entry={ref,embed,button:node,status,observer:previewObserver,url:null,request:null,failed:false,alive:true};
+      if(embed.kind==='pdf'){
+        node.classList.add('conversation-markdown-embed-pdf');
+        entry.image=pdfFrame(embed.alt);
+        entry.expand=iconButton('conversation-markdown-expand','fullscreen','Full screen PDF',()=>openPdfFullscreen(entry));
+        entry.expand.hidden=true;node.append(entry.expand);
+      }else if(embed.kind==='video'){
+        const video=create('video','conversation-markdown-video');
+        video.controls=true;video.defaultMuted=true;video.muted=true;video.playsInline=true;video.preload='metadata';
+        video.setAttribute('aria-label',embed.alt);entry.image=video;
+      }else{
+        const image=create('img','conversation-markdown-image');image.alt=embed.alt;image.draggable=false;
+        image.tabIndex=0;image.setAttribute('role','button');image.title='Open image preview';
+        const activate=()=>open({label:embed.alt,media:ref});
+        image.addEventListener('click',activate);
+        image.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();activate();}});
+        entry.image=image;
+      }
+      const media=entry.image;media.hidden=true;
+      if(embed.width)media.style.width=embed.width+'px';
+      if(embed.height)media.style.aspectRatio=embed.width+' / '+embed.height;
+      media.addEventListener('error',()=>{
+        if(!media.hasAttribute('src'))return;
+        entry.failed=true;release(entry);
+        status.textContent=embed.alt+' · '+(embed.kind==='video'?'Video playback unavailable':'Preview unavailable');
+      });
+      node.append(media);
+      return entry;
+    }
+    const markdownSelector='a[data-markdown-image], [data-document-embed]';
     function syncMarkdown(){
       const added=[];
       for(const [link,entry] of markdownImages)if(!panel.contains(link)){
-        forgetEntry(entry);entry.image.remove();markdownImages.delete(link);
+        forgetMarkdown(entry);markdownImages.delete(link);
       }
       for(const link of panel.querySelectorAll(markdownSelector)){
         if(markdownImages.has(link))continue;
         const path=link.dataset.localPath,status=link.querySelector('.markdown-image-label');
+        if(link.dataset.documentEmbed!==undefined){
+          if(!link.documentMedia)continue;
+          const entry=attachDocumentMedia(link,link.documentMedia,status);
+          link.inlineEntry=entry;markdownImages.set(link,entry);added.push(entry);
+          continue;
+        }
         const alt=link.dataset.markdownImage;
         const image=alt?create('img','conversation-markdown-image'):fileLabel('img','conversation-markdown-image');
         image.alt=alt||path.split('/').pop();
@@ -182,7 +269,7 @@
       for(const [id,row] of inlineRows)if(!keep.has(id)){forget(row);inlineRows.delete(id);}
       markSelected();schedule();
     }
-    function cancel(){generation++;if(request)request.abort();request=null;if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=null;}
+    function cancel(){generation++;closePdfFullscreen();if(request)request.abort();request=null;if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=null;}
     function markSelected(){host.closest('.conversation-panel').querySelectorAll('.conversation-file').forEach(chip=>chip.setAttribute('aria-pressed',String(chip.dataset.refId===selected?.id)));}
     // ---- Lightbox: the open image on a dark layer over the whole window. It
     // draws the bytes the preview already holds; Left/Right ask open() for the
@@ -350,7 +437,7 @@
     }
     async function open(ref){
       onBeforeOpen();cancel();current=null;selected=ref;markSelected();const token=generation;
-      const isMarkdown=/\.(?:md|markdown)$/i.test(ref.label);
+      const isMarkdown=!ref.media&&/\.(?:md|markdown)$/i.test(ref.label);
       host.classList.toggle('conversation-preview-document',isMarkdown);
       host.hidden=false;host.parentElement.classList.add('conversation-has-preview');onActivate(ref);
       const head=create('div','conversation-preview-head'),title=fileLabel('h3','conversation-preview-title',ref.label);
@@ -361,7 +448,7 @@
         reply.addEventListener('pointerdown',event=>event.preventDefault());
         head.insertBefore(reply,closeButton);
       }
-      const notice=create('div','conversation-preview-notice',ref.path?'':ref.input_image?'Recorded input image':'Current file · may differ from the recorded edit');
+      const notice=create('div','conversation-preview-notice',ref.path||ref.media?'':ref.input_image?'Recorded input image':'Current file · may differ from the recorded edit');
       const body=create('div','conversation-preview-content','Loading preview…');body.tabIndex=0;
       host.replaceChildren(head,notice,body);closeButton.focus();
       function addReveal(){
@@ -376,7 +463,8 @@
       if(ref.path)addReveal();
       request=new AbortController();
       try{
-        const data=await (ref.path?source.pathPreview(ref.path,{signal:request.signal}):source.reference(ref.id,{signal:request.signal}));
+        const data=await (ref.media?source.documentMedia(ref.media,{signal:request.signal}):
+          ref.path?source.pathPreview(ref.path,{signal:request.signal}):source.reference(ref.id,{signal:request.signal}));
         if(token!==generation)return;
         body.replaceChildren();
         if(data.kind==='text'&&typeof data.text==='string'&&data.text.length<=MAX_TEXT*2&&
@@ -385,13 +473,15 @@
           if(markdown){raw.textContent='';markdown.renderText(data.text,raw);}
           if(isMarkdown&&typeof markdown?.renderDocument==='function'){
             // Drawn as a document by default; Source shows the file's own text.
-            // Both views are inert (text nodes only); see conversation_markdown.js.
+            // Attachments resolve only through the open document's scope.
             let doc=null;
             const toggle=iconButton('conversation-preview-source','source','Source',()=>{sourceView=!sourceView;show();});
             const show=()=>{
               if(!sourceView&&!doc){
                 // A drawing failure shows the file's own text, never an error in its place.
-                try{doc=markdown.renderDocument(data.text,create('div','conversation-preview-markdown'));}
+                try{doc=markdown.renderDocument(data.text,create('div','conversation-preview-markdown'),{
+                  media:embed=>documentEmbed(data.document,embed)
+                });}
                 catch(_){doc=raw;toggle.disabled=true;toggle.title='Markdown view unavailable for this file';}
               }
               body.replaceChildren(sourceView?raw:doc);body.scrollTop=0;
@@ -404,7 +494,7 @@
         }else if(data.kind==='image'&&data.mime==='image/png'&&typeof data.data==='string'&&data.data.length<12*1024*1024){
           objectUrl=pngUrl(data.data);
           const image=fileLabel('img','conversation-preview-image');image.alt=ref.label;image.src=objectUrl;image.draggable=false;
-          body.appendChild(image);notice.textContent+=(ref.path?'':' · ')+data.width+' × '+data.height;
+          body.appendChild(image);notice.textContent+=(notice.textContent?' · ':'')+data.width+' × '+data.height;
           current={ref,url:objectUrl,width:data.width,height:data.height};
           // Same two doors as the Full screen button: the picture itself (also from the keyboard).
           image.tabIndex=0;image.setAttribute('role','button');image.setAttribute('aria-label','Full screen');image.title='Full screen';
@@ -413,7 +503,7 @@
           head.insertBefore(iconButton('conversation-preview-fullscreen','fullscreen','Full screen',()=>openLightbox('button')),closeButton);
           if(lightbox)setImage(current);
         }else throw new Error('Unsupported preview response.');
-        if(!ref.path&&!ref.input_image)addReveal();
+        if(ref.id&&!ref.input_image)addReveal();
       }catch(error){
         if(token!==generation||error.name==='AbortError')return;
         if(ref.path){
