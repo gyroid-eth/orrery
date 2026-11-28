@@ -414,6 +414,15 @@ summary.markdown-callout-title::marker{color:var(--callout-color)}
 .conversation-preview-markdown pre{padding:10px 12px;overflow-x:auto;border:1px solid var(--hair);border-radius:4px;background:var(--panel);white-space:pre;tab-size:2}
 .conversation-preview-markdown pre code{padding:0;background:none}
 .conversation-preview-markdown .markdown-front-matter{color:var(--ink-dim)}
+.markdown-properties{margin:0 0 16px;border:1px solid var(--hair);border-radius:5px;background:var(--panel)}
+.markdown-properties-title{padding:8px 12px;border-bottom:1px solid var(--hair);font-weight:600}
+.markdown-properties dl{margin:0;padding:3px 12px}
+.markdown-property{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:10px;padding:5px 0}
+.markdown-property+.markdown-property{border-top:1px solid var(--hair)}
+.markdown-property dt{color:var(--ink-dim);overflow-wrap:anywhere}
+.markdown-property dd{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.markdown-property-item+.markdown-property-item{border-inline-start:1px solid var(--hair-2);padding-inline-start:8px}
+.markdown-property-tag{padding:0 6px;border-radius:999px;color:var(--ink);background:color-mix(in srgb,var(--amber) 15%,var(--panel))}
 .conversation-preview-markdown hr{margin:16px 0;border:0;border-top:1px solid var(--hair)}
 .conversation-panel a{color:var(--amber);text-decoration:underline;text-underline-offset:2px}
 .conversation-preview-markdown :is(.markdown-link-text,.markdown-image:not(a)){color:var(--ink-dim);text-decoration:underline dotted;text-underline-offset:2px}

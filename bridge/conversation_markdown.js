@@ -238,6 +238,12 @@
   const STRONG=/(\*\*|__)(?=\S)([\s\S]{0,2000}?\S)\1/y;
   const STRIKE=/~~(?=\S)([\s\S]{0,2000}?\S)~~/y;
   const EMPHASIS=/([*_])(?=\S)([\s\S]{0,2000}?\S)\1/y;
+  function wikiLinkData(contents){
+    const [destination,alias]=contents.split('|',2),hash=destination.indexOf('#');
+    const target=(hash<0?destination:destination.slice(0,hash)).trim();
+    const heading=hash<0?'':destination.slice(hash+1).trim();
+    return target||heading?{target,heading,label:alias?.trim()||destination.trim()}:null;
+  }
   const HIGHLIGHT=/==(?=[^=\s])([\s\S]{0,2000}?\S)==(?!=)/y;
   function at(pattern,text,i){pattern.lastIndex=i;return pattern.exec(text);}
   function markRemoteImage(node,href,alt){
@@ -338,11 +344,9 @@
         plain+='`'.repeat(run);i+=run;continue;
       }
       if(wikiLink&&!inLink&&ch==='['&&text[i-1]!=='!'&&text[i+1]==='['&&(m=at(WIKI_LINK,text,i))){
-        const [destination,alias]=m[1].split('|',2),hash=destination.indexOf('#');
-        const target=(hash<0?destination:destination.slice(0,hash)).trim();
-        const heading=hash<0?'':destination.slice(hash+1).trim();
-        if(target||heading){
-          flush();host.appendChild(wikiLink({target,heading,label:alias?.trim()||destination.trim()}));
+        const link=wikiLinkData(m[1]);
+        if(link){
+          flush();host.appendChild(wikiLink(link));
           i+=m[0].length;continue;
         }
       }
@@ -649,12 +653,94 @@
       else{const p=el('p');drawInline(paragraph.join('\n'),p);host.appendChild(p);}
     }
   }
+  const PROPERTY_QUOTED=/^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')/;
+  const PROPERTY_COMMENT=/^(?:[ \t]+#.*|[ \t]*)$/;
+  function propertyScalar(raw,{flow=false}={}){
+    const text=raw.trimStart();
+    if(text[0]==='"'||text[0]==="'"){
+      const quoted=PROPERTY_QUOTED.exec(text)?.[0];
+      if(!quoted||!PROPERTY_COMMENT.test(text.slice(quoted.length)))return null;
+      if(quoted[0]==="'")return quoted.slice(1,-1).replace(/''/g,"'");
+      try{return JSON.parse(quoted);}catch(_){return null;}
+    }
+    if(flow&&/(^|[ \t])#/.test(text))return null;
+    const value=text.replace(/(^|[ \t]+)#.*$/,'').trimEnd();
+    // Container syntax, tags, anchors, directives and multiline values
+    // belong in the source block. Plain values keep their original spelling.
+    return /^(?:[!&*|>%@\x60\[\]{}]|[-?:](?:\s|$))|:(?:\s|$)/.test(value)?null:value;
+  }
+  function propertyFlowList(text){
+    const values=[];
+    let rest=text.slice(1).trimStart();
+    while(!rest.startsWith(']')){
+      const item=(rest[0]==='"'||rest[0]==="'")
+        ? PROPERTY_QUOTED.exec(rest)?.[0]
+        : /^[^,\[\]{}]+/.exec(rest)?.[0];
+      if(!item||!item.trim())return null;
+      const value=propertyScalar(item,{flow:true});
+      if(value===null)return null;
+      values.push(value);
+      rest=rest.slice(item.length).trimStart();
+      if(rest.startsWith(']'))break;
+      if(!rest.startsWith(','))return null;
+      rest=rest.slice(1).trimStart();
+    }
+    return PROPERTY_COMMENT.test(rest.slice(1))?values:null;
+  }
+  function documentProperties(lines){
+    const properties=new Map();let list=null;
+    for(const line of lines){
+      if(!line.trim()||/^ *#/.test(line))continue;
+      if(/[\x00-\x08\x0b-\x1f\x7f]/.test(line))return null;
+      const item=/^( *)-[ \t]+(.+)$/.exec(line);
+      if(item&&list){
+        const value=propertyScalar(item[2]);
+        if(value===null||/^\s*(?:#|$)/.test(item[2]))return null;
+        if(list.indent!==null&&list.indent!==item[1].length)return null;
+        list.indent=item[1].length;list.values.push(value);continue;
+      }
+      const field=/^([^\s"'!?&*%>|@\x60:\[\]{},-][^:\t]*):(?:[ \t]+(.*)|$)/.exec(line);
+      if(!field||field[0].length!==line.length)return null;
+      const key=field[1].trimEnd(),raw=field[2]?.trimStart()||'';
+      if(properties.has(key)||/\s#/.test(key))return null;
+      const values=raw.startsWith('[')?propertyFlowList(raw):null;
+      if(raw.startsWith('[')&&values===null)return null;
+      const value=values===null?propertyScalar(raw):'';
+      if(value===null)return null;
+      const found=values??(raw&&!raw.startsWith('#')?[value]:[]);
+      properties.set(key,found);
+      list=!raw||raw.startsWith('#')?{indent:null,values:found}:null;
+    }
+    return properties.size?properties:null;
+  }
+  function propertiesPanel(properties,{wikiLink}){
+    const panel=el('section','markdown-properties'),title=el('div','markdown-properties-title'),rows=el('dl');
+    title.textContent='Properties';panel.append(title,rows);
+    for(const [key,values] of properties){
+      const row=el('div','markdown-property'),name=el('dt'),content=el('dd');
+      const tags=key.toLowerCase()==='tags';
+      name.textContent=key;row.append(name,content);rows.appendChild(row);
+      for(const value of values){
+        const match=wikiLink&&!tags&&at(WIKI_LINK,value,0);
+        const link=match&&match[0]===value&&wikiLinkData(match[1]);
+        const item=el('span',tags?'markdown-property-tag':values.length>1?'markdown-property-item':'');
+        if(link)item.appendChild(wikiLink(link));
+        else item.textContent=value;
+        content.appendChild(item);
+      }
+    }
+    return panel;
+  }
   function renderDocument(text,host,options={}){
     const lines=String(text).replace(/\r\n?/g,'\n').split('\n');let start=0;
-    // YAML front matter (Obsidian notes) stays as text at the top.
     if(lines[0]==='---'){
       const close=lines.indexOf('---',1);
-      if(close>0&&close<=200){host.appendChild(codeBlock(lines.slice(0,close+1).join('\n'),'markdown-code markdown-front-matter',options.codeControls));start=close+1;}
+      if(close>0&&close<=200){
+        const properties=options.obsidian&&documentProperties(lines.slice(1,close));
+        const node=properties?propertiesPanel(properties,options):
+          codeBlock(lines.slice(0,close+1).join('\n'),'markdown-code markdown-front-matter',options.codeControls);
+        host.appendChild(node);start=close+1;
+      }
     }
     const body=lines.slice(start);
     blocks(options.obsidian?stripObsidianComments(body):body,host,0,false,options);

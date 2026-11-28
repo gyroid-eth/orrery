@@ -6,7 +6,7 @@
   function mount({host,source,onActivate=()=>{},onBeforeOpen=()=>{},onClose=()=>{},onReference=null,mutate=fn=>fn()}){
     // sourceView: this reader's last Markdown/Source choice for .md previews.
     let request=null,generation=0,objectUrl=null,selected=null,sourceView=false,pdfDialog=null;
-    let linkRequest=null;
+    let linkRequest=null,nativePreview=null;
     const noteHistory=[];
     const create=(tag,cls,text)=>{const el=document.createElement(tag);el.className=cls;if(text!==undefined)el.textContent=text;return el;};
     const fileLabel=(tag,cls,text)=>{const el=create(tag,cls,text);el.dataset.demoPath='';return el;};
@@ -156,17 +156,22 @@
       const frame=create('iframe','conversation-markdown-pdf');frame.title=name;frame.referrerPolicy='no-referrer';
       return frame;
     }
+    function videoFrame(name){
+      const video=create('video','conversation-markdown-video');
+      video.controls=true;video.defaultMuted=true;video.muted=true;video.playsInline=true;video.preload='metadata';
+      video.setAttribute('aria-label',name);return video;
+    }
     function closePdfFullscreen(){
       if(pdfDialog){pdfDialog.close();pdfDialog.remove();pdfDialog=null;}
     }
-    function openPdfFullscreen(entry){
-      if(pdfDialog||!entry.image.hasAttribute('src'))return;
+    function openPdfFullscreen(sourceFrame,name){
+      if(pdfDialog||!sourceFrame.hasAttribute('src'))return;
       const dialog=create('dialog','conversation-pdf-fullscreen');
-      dialog.setAttribute('aria-label',entry.embed.alt);
+      dialog.setAttribute('aria-label',name);
       const head=create('div','conversation-preview-head');
-      head.append(fileLabel('h3','conversation-preview-title',entry.embed.alt),
+      head.append(fileLabel('h3','conversation-preview-title',name),
         iconButton('conversation-preview-close','close','Close full screen',closePdfFullscreen));
-      const frame=pdfFrame(entry.embed.alt);frame.src=entry.image.src;
+      const frame=pdfFrame(name);frame.src=sourceFrame.src;
       dialog.append(head,frame);document.body.append(dialog);pdfDialog=dialog;
       dialog.addEventListener('close',()=>{dialog.remove();if(pdfDialog===dialog)pdfDialog=null;},{once:true});
       dialog.showModal();
@@ -225,12 +230,10 @@
       if(embed.kind==='pdf'){
         node.classList.add('conversation-markdown-embed-pdf');
         entry.image=pdfFrame(embed.alt);
-        entry.expand=iconButton('conversation-markdown-expand','fullscreen','Full screen PDF',()=>openPdfFullscreen(entry));
+        entry.expand=iconButton('conversation-markdown-expand','fullscreen','Full screen PDF',()=>openPdfFullscreen(entry.image,embed.alt));
         entry.expand.hidden=true;node.append(entry.expand);
       }else if(embed.kind==='video'){
-        const video=create('video','conversation-markdown-video');
-        video.controls=true;video.defaultMuted=true;video.muted=true;video.playsInline=true;video.preload='metadata';
-        video.setAttribute('aria-label',embed.alt);entry.image=video;
+        entry.image=videoFrame(embed.alt);
       }else{
         const image=create('img','conversation-markdown-image');image.alt=embed.alt;image.draggable=false;
         image.tabIndex=0;image.setAttribute('role','button');image.title='Open image preview';
@@ -325,6 +328,11 @@
     function cancel(){
       generation++;closePdfFullscreen();request?.abort();request=null;
       linkRequest?.abort();linkRequest=null;
+      if(nativePreview){
+        nativePreview.removeAttribute('src');
+        if(nativePreview.tagName==='VIDEO')nativePreview.load();
+        nativePreview=null;
+      }
       if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=null;
     }
     function markSelected(){host.closest('.conversation-panel').querySelectorAll('.conversation-file').forEach(chip=>chip.setAttribute('aria-pressed',String(chip.dataset.refId===selected?.id)));}
@@ -496,7 +504,7 @@
     async function open(ref,{follow=false,saved=null,heading=''}={}){
       if(!follow&&!saved)noteHistory.length=0;
       onBeforeOpen();cancel();current=null;selected=ref;markSelected();const token=generation;
-      const isMarkdown=Boolean(ref.note)||(!ref.media&&/\.(?:md|markdown)$/i.test(ref.label));
+      let isMarkdown=Boolean(ref.note)||(!ref.media&&/\.(?:md|markdown)$/i.test(ref.label));
       host.classList.toggle('conversation-preview-document',isMarkdown);
       host.hidden=false;host.parentElement.classList.add('conversation-has-preview');onActivate(ref);
       const head=create('div','conversation-preview-head'),title=fileLabel('h3','conversation-preview-title',ref.label);
@@ -533,7 +541,11 @@
           ref.media?source.documentMedia(ref.media,{signal:request.signal}):
           ref.path?source.pathPreview(ref.path,{signal:request.signal}):source.reference(ref.id,{signal:request.signal}));
         if(token!==generation)return;
-        if(ref.note&&data.label)title.textContent=data.label;
+        if(ref.note){
+          if(data.label)title.textContent=data.label;
+          isMarkdown=data.kind==='text'&&Boolean(data.document);
+          host.classList.toggle('conversation-preview-document',isMarkdown||data.kind==='pdf');
+        }
         body.replaceChildren();
         if(data.kind==='text'&&typeof data.text==='string'&&data.text.length<=MAX_TEXT*2&&
            (data.text.length<=MAX_TEXT||[...data.text].length<=MAX_TEXT)){
@@ -595,6 +607,19 @@
           image.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();openLightbox('image');}});
           head.insertBefore(iconButton('conversation-preview-fullscreen','fullscreen','Full screen',()=>openLightbox('button')),closeButton);
           if(lightbox)setImage(current);
+        }else if(ref.note&&['pdf','video'].includes(data.kind)){
+          const media=await source.documentMedia({...ref.note,wiki:true},{signal:request.signal,metadata:true});
+          if(token!==generation)return;
+          if(media.mime!==data.mime)throw new Error('Unsupported preview response.');
+          const pdf=data.kind==='pdf',name=data.label||ref.label;
+          const viewer=pdf?pdfFrame(name):videoFrame(name);
+          const page=pdf&&/^page=[1-9]\d{0,8}$/.test(heading)?'#'+heading:'';
+          viewer.addEventListener('error',()=>{
+            if(token===generation)body.textContent='Media playback unavailable.';
+          });
+          nativePreview=viewer;viewer.src=media.url+page;body.appendChild(viewer);
+          if(pdf)head.insertBefore(iconButton('conversation-preview-fullscreen','fullscreen','Full screen PDF',
+            ()=>openPdfFullscreen(viewer,name)),closeButton);
         }else throw new Error('Unsupported preview response.');
         if(ref.id&&!ref.input_image)addReveal();
       }catch(error){

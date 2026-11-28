@@ -83,8 +83,8 @@ def wiki_candidates(targets, document, vault, attachment_dirs=()):
 
 class VaultFileIndex:
     """Share one deterministic basename index across previews in a vault."""
-    def __init__(self, vault, clock):
-        self.vault, self.clock = vault, clock
+    def __init__(self, vault, clock, extensions):
+        self.vault, self.clock, self.extensions = vault, clock, extensions
         self.lock = threading.Lock()
         self.indexed_at = None
         self.paths = {}
@@ -93,11 +93,10 @@ class VaultFileIndex:
         with self.lock:
             if self.indexed_at is None or (refresh and self.clock()-self.indexed_at >= INDEX_REFRESH_SECONDS):
                 paths = defaultdict(list)
-                extensions = MEDIA_EXT | MARKDOWN_EXT
                 for base, dirs, filenames in os.walk(self.vault):
                     dirs[:] = sorted(name for name in dirs if not name.startswith('.'))
                     for filename in sorted(filenames):
-                        if os.path.splitext(filename)[1].lower() in extensions:
+                        if os.path.splitext(filename)[1].lower() in self.extensions:
                             paths[normalized_name(filename)].append(Path(base) / filename)
                 self.paths = paths
                 self.indexed_at = self.clock()
