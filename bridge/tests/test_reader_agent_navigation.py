@@ -164,6 +164,7 @@ def test_pending_tab_never_displays_another_agents_pane_or_reader(cockpit, actio
         js("permissionRestarts.get('ReviewFixture').accepted=true;"
            "finishAgentAttach('ReviewFixture',905);"
            "handle({type:'output',session:'ReviewFixture',paneId:'%905',snapshot:true,data:'Fixture ready'});")
+        js('pollAgents()')
         wait("activeSession()==='ReviewFixture'&&!permissionRestarts.has('ReviewFixture')")
         js("conversationView.open('ReviewFixture')")
         wait("visibleReaders()[0]?.getAttribute('aria-label')==='Reader for ReviewFixture'")

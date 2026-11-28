@@ -294,7 +294,7 @@ const rosterTag={hidden:true,textContent:''},agentDot={className:'dot open'},rem
 const tiles=new Map([['Kid',{remove(){removed.push('Kid');}}]]);
 let reply;const json=(status,body)=>({ok:status>=200&&status<300,status,headers:{get:()=>null},
   json:()=>Promise.resolve(body)});
-const known={rosterTag,agentDot,tiles,fetch:()=>Promise.resolve(reply)};
+const known={rosterTag,agentDot,tiles,permissionRestarts:new Map(),fetch:()=>Promise.resolve(reply)};
 // everything else pollAgents touches is a do-nothing stand-in
 const nothing=new Proxy(function(){},{get:()=>nothing,apply:()=>nothing});
 const env=new Proxy(known,{has:(t,k)=>k in t||!(k in globalThis),

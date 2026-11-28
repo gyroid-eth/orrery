@@ -599,8 +599,13 @@ def test_permission_restart_reattaches_the_open_tab_to_the_new_pane(roster, clos
         {paneId:'%142',width:80,height:24,currentCommand:'zsh',active:true}]});
       setActive('%141');
       window.originalGroup=sessionGroups.get('CopperFixture').el;
+      window.originalTile=tiles.get('CopperFixture');
+      window.displayRestartRoster=rows=>{window.restartRosterRows=rows;return pollAgents();};
       const beforeRestartFetch=window.fetch;
       window.fetch=async (url,opts)=>{
+        if(url==='/telemetry/agents?scope=live'&&!opts?.signal&&window.restartRosterRows){
+          return new Response(JSON.stringify({agents:restartRosterRows}));
+        }
         const reply=await beforeRestartFetch(url,opts);
         if(url==='/api/jump'&&!JSON.parse(opts.body).check_only){
           await new Promise(resolve=>{window.allowRestartJump=resolve;});
@@ -627,9 +632,12 @@ def test_permission_restart_reattaches_the_open_tab_to_the_new_pane(roster, clos
         js("handle({type:'close',session:'CopperFixture',paneId:'%141'})")
     js("handle({type:'status',state:'closed',session:'CopperFixture',sessionGone:true,incarnation:'old'})")
     assert js("sessionGroups.get('CopperFixture').el===originalGroup && activeId===null && !panes.has('%141')")
-    js("window.restartLiveFixture=liveRosterAgents;liveRosterAgents=liveRosterAgents.filter(a=>a.name!=='CopperFixture');"
-       "renderRoster();showAgentDetail(tiles.get('CopperFixture'))")
-    assert js("tiles.get('CopperFixture').querySelector('.cname').textContent==='CopperFixture'")
+    assert js("stageEl.querySelector('.terminal-action-notice')?.ariaLabel==='Restarting CopperFixture…'")
+    js("window.restartLiveFixture=liveRosterAgents;"
+       "displayRestartRoster(liveRosterAgents.filter(a=>a.name!=='CopperFixture'))")
+    js("showAgentDetail(tiles.get('CopperFixture'))")
+    assert js("tiles.get('CopperFixture')===originalTile && originalTile.isConnected")
+    assert js("originalTile.querySelector('.roster-model').textContent==='Restarting…'")
     assert js("agentDetail.querySelector('.agent-detail-pending-action').textContent==='Restarting'")
     assert js("graphAction().textContent==='Restarting…'")
     if not stay:
@@ -645,6 +653,9 @@ def test_permission_restart_reattaches_the_open_tab_to_the_new_pane(roster, clos
     if close_order == 'manual':
         assert js("!sessionGroups.has('CopperFixture') && activeId==='%142'")
         assert js("!sentFrames.some(frame=>frame.type==='attach'&&frame.session==='CopperFixture')")
+        assert js("tiles.get('CopperFixture')===originalTile&&pendingAgentAction('CopperFixture')==='Restarting'")
+        js("displayRestartRoster(restartLiveFixture)")
+        assert js("tiles.get('CopperFixture')===originalTile&&!pendingAgentAction('CopperFixture')")
         return
     wait("sentFrames.some(frame=>frame.type==='attach'&&frame.session==='CopperFixture')")
     js("""
@@ -654,15 +665,24 @@ def test_permission_restart_reattaches_the_open_tab_to_the_new_pane(roster, clos
     """)
     assert js("!panes.has('%141') && sessionGroups.get('CopperFixture').el===originalGroup")
     wait("requestedSessions.has('CopperFixture')")
+    if not stay:
+        js.client.call('Emulation.setEmulatedMedia', features=[{'name': 'prefers-reduced-motion', 'value': 'reduce'}])
+        js("displayRestartRoster(restartLiveFixture)")
+        assert js("sessionGroups.get('CopperFixture').state.textContent==='Restarting'")
     js("""
-      liveRosterAgents=restartLiveFixture;renderRoster();
       handle({type:'reset',session:'CopperFixture',incarnation:'new',panes:[
         {paneId:'%143',width:80,height:24,currentCommand:'codex',active:true}]});
       handle({type:'output',session:'CopperFixture',paneId:'%143',snapshot:true,data:'› '});
       handle({type:'status',state:'closed',session:'CopperFixture',sessionGone:true,incarnation:'old'});
     """)
+    if stay:
+        wait("!hostSnapshotPending(panes.get('%143').host)")
+        assert js("tiles.get('CopperFixture')===originalTile && originalTile.isConnected")
+        assert js("sessionGroups.get('CopperFixture').el===originalGroup && pendingAgentAction('CopperFixture')==='Restarting'")
+        assert js("stageEl.querySelector('.terminal-action-notice')?.ariaLabel==='Restarting CopperFixture…'")
+        js("displayRestartRoster(restartLiveFixture)")
     wait("!permissionRestarts.has('CopperFixture')")
-    assert js("sessionGroups.get('CopperFixture').el===originalGroup && panes.has('%143')")
+    assert js("tiles.get('CopperFixture')===originalTile && sessionGroups.get('CopperFixture').el===originalGroup && panes.has('%143')")
     assert js('activeId') == ('%143' if stay else '%142')
     assert js("!stageEl.querySelector('.terminal-action-notice')&&!tiles.get('CopperFixture').querySelector('.terminal-action-wave')")
     if mini_mode == 'network' and not stay:
