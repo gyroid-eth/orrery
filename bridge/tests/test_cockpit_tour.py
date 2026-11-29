@@ -218,6 +218,22 @@ def test_pending_spawn_wait_resolves_for_ready_and_rejects_for_failure():
         assert actual == ('ready' if verdict == 'ready' else 'The launcher failed')
 
 
+@pytest.mark.parametrize(('retention_flag', 'warning'), [
+    ('registration_retained', 'Its registration remains; check the agent list before retrying.'),
+    ('cleanup_incomplete', 'Cleanup did not finish; check the agent list before retrying.'),
+])
+def test_spawn_failure_prefers_the_display_record_and_shows_retention(retention_flag, warning):
+    source = (BRIDGE / 'cockpit.html').read_text()
+    formatter = re.search(r'function spawnFailureReason\([^)]*\)\{.*?(?=\nasync function watchSpawnLaunch)',
+                          source, re.S).group()
+    result = {'error': '/fixture/private/error', 'failure': {
+        'stage': 'workspace', 'code': 'workspace', 'text': 'The working folder check failed.',
+        retention_flag: True,
+    }}
+    assert node(formatter + f"console.log(JSON.stringify(spawnFailureReason({json.dumps(result)})));") == (
+        f'Working folder: The working folder check failed. {warning}')
+
+
 @pytest.fixture
 def tour_browser(request):
     """Connect to an existing CDP browser; serve only this isolated checkout."""
