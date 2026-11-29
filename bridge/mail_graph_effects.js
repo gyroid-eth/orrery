@@ -81,7 +81,7 @@ function playRipple({target,node:findNode,scale,visible,reduced,onEnd}){
   requestAnimationFrame(animateRipple);
   return ring;
 }
-function animateComet({target,node,fromName,toName,message,large=false,path,visible,reduced,onFrame,onArrival}){
+function animateComet({target,node,fromName,toName,message,large=false,path,visible,reduced,onArrival}){
   const important=/^(high|urgent)$/i.test(message.importance||'');
   const flight=svgEl('g',{
     class:'orrery-comet-flight'+(important?' important':''),
@@ -134,7 +134,6 @@ function animateComet({target,node,fromName,toName,message,large=false,path,visi
       flight.style.opacity=String(envelope.opacity);
       tail.setAttribute('transform',`rotate(${angle})`);
       tail.style.opacity=String(envelope.tailOpacity);
-      onFrame?.(point);
       if(progress<1)requestAnimationFrame(animateFlight);
       else{
         if(!large)onArrival?.();
