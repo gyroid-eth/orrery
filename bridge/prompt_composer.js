@@ -8,15 +8,15 @@
     const arrow=button.querySelector('.prompt-arrow');
     const square=button.querySelector('.prompt-square');
     const reduced=root.matchMedia('(prefers-reduced-motion: reduce)');
-    const field={value:32,target:32,maximum:88,velocity:0,stiffness:420,damping:34};
+    const field={value:32,target:32,velocity:0,stiffness:420,damping:34};
     const glyph={value:0,target:0,velocity:0,stiffness:520,damping:30};
     const springs=[field,glyph];
     let frame=0,last=0,stopping=false,width=0,resizing=false;
     const moving=()=>!document.hidden&&!reduced.matches;
     const unsettled=state=>Math.abs(state.value-state.target)>.04||Math.abs(state.velocity)>.06;
     function paint(){
-      input.style.height=Math.min(field.maximum,Math.max(32,field.value))+'px';
-      input.style.overflowY=field.target===field.maximum?'auto':'hidden';
+      input.style.height=Math.min(88,Math.max(32,field.value))+'px';
+      input.style.overflowY=field.target===88?'auto':'hidden';
       const progress=Math.max(0,Math.min(1.15,glyph.value));
       arrow.style.transform=`rotate(${progress*90}deg) scale(${Math.max(0,1-progress)})`;
       square.style.transform=`scale(${progress})`;
@@ -62,8 +62,7 @@
       glyph.target=stopping?1:0;
       const scroll=input.scrollTop;
       input.style.height='0px';
-      field.maximum=parseFloat(getComputedStyle(input).maxHeight)||88;
-      field.target=Math.min(field.maximum,Math.max(32,input.scrollHeight));
+      field.target=Math.min(88,Math.max(32,input.scrollHeight));
       paint();
       input.scrollTop=scroll;
       animate();

@@ -841,7 +841,6 @@
   #promptInput{display:block;resize:none;width:100%;height:32px;max-height:88px;overflow:auto;
     border:0;border-radius:4px;background:transparent;color:var(--ink);padding:0 1px;
     font:15px/28px var(--rail-sans);outline:none}
-  .has-document-quote #promptInput{max-height:min(184px,38vh)}
   #promptInput::placeholder{color:var(--ink-dim);opacity:1}
   .prompt-card:has(#promptInput:focus-visible){background:color-mix(in srgb,var(--ink) 2%,var(--prompt-fill))}
   #promptSend{display:grid;place-items:center;flex:none;width:34px;height:34px;margin-left:auto;
@@ -929,6 +928,8 @@
   .sendguard[hidden]{display:none}
   .sendguard .sg-msg{flex:1;font-size:11.5px;color:var(--ink);line-height:1.45}
   .sendguard .sg-msg code{font-family:var(--mono);color:#ffd0c8}
+  .sendguard:has(.sg-preview:not([hidden])){flex-wrap:wrap}
+  .sg-preview{order:1;flex-basis:100%;margin:0;max-height:30vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 var(--mono)}
   /* ── NETWORK view: the telemetry dashboard embedded same-origin ── */
   /* the network view is a workspace, not a dialog — fill the window
      (its overlay drops the generic 11vh top padding) */
@@ -1559,6 +1560,7 @@
             <button class="modal-btn primary" id="sendGuardFix" type="button"></button>
             <button class="modal-btn" id="sendGuardRaw" type="button">send as typed</button>
             <button class="modal-btn" id="sendGuardCancel" type="button">cancel</button>
+            <pre class="sg-preview" id="sendGuardPreview" hidden></pre>
           </div>
         </div>
       </div>
@@ -10001,8 +10003,7 @@ try{
 function saveDraft(){
   promptCard.refresh();
   try{
-    const draft=readerReply?.draftForStorage()??promptInput.value;
-    if(draft)localStorage.setItem(PROMPT_DRAFT_KEY,draft);
+    if(promptInput.value)localStorage.setItem(PROMPT_DRAFT_KEY,promptInput.value);
     else localStorage.removeItem(PROMPT_DRAFT_KEY);
     if(promptRecipientPins.size)localStorage.setItem(PROMPT_RECIPIENTS_KEY,JSON.stringify([...promptRecipientPins.values()]));
     else localStorage.removeItem(PROMPT_RECIPIENTS_KEY);
@@ -10076,13 +10077,26 @@ function inspectPrompt(text,context=composerVocabulary()){
   return null;
 }
 let guardArmed=null;
-function hideSendGuard(){sendGuard.hidden=true;guardArmed=null;}
+function hideSendGuard(approved=false){
+  const confirm=guardArmed?.confirm;
+  sendGuard.hidden=true;guardArmed=null;document.getElementById('sendGuardPreview').textContent='';
+  confirm?.(approved);
+}
 function showSendGuard(verdict){
   guardArmed=verdict;
   sendGuardMsg.innerHTML=verdict.reason;
+  const preview=document.getElementById('sendGuardPreview');
+  preview.textContent=verdict.preview||'';preview.hidden=!verdict.preview;
+  sendGuardRaw.textContent=verdict.confirm?'Send':'send as typed';
   sendGuardFix.hidden=!verdict.fix;
   if(verdict.fix)sendGuardFix.textContent=verdict.fixLabel;
   sendGuard.hidden=false;
+}
+function confirmDocumentSend(text){
+  return new Promise(confirm=>{
+    showSendGuard({reason:'Send this document quote?',preview:text,confirm});
+    sendGuardRaw.focus({preventScroll:true});
+  });
 }
 function captureComposerTarget(paneId=activeId){
   const pane=panes.get(paneId);
@@ -10220,7 +10234,7 @@ function clearSentDraft(text){
   pushPromptHistory(text);
   promptInput.value='';readerReply?.clear();promptFiles.clear();saveDraft();closeSlashMenu();promptRecipients.close();
 }
-async function sendPreparedPrompt(records,draft,compose,stillValid,entries,explicit){
+async function sendPreparedPrompt(records,draft,compose,stillValid,entries,explicit,documentQuote){
   const clip=document.getElementById('promptClip');
   const connection=socket;
   promptBusy=true;promptInput.readOnly=true;clip.disabled=true;promptCard.refresh();promptRecipients.close();closeSlashMenu();
@@ -10245,6 +10259,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
           continue;
         }
         if(readerApproval?.question(target)){
+          if(documentQuote){problem='Remove the document quote before answering this question';continue;}
           if(records.length===1&&!entries.length)status=await readerApproval.answerDraft(target,record.draft);
           else{
             logUnroutedPrompt(record.name,'question-with-other-recipients');
@@ -10276,8 +10291,16 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         const body=[record.draft,references].filter(Boolean).join('\n\n');
         // The chooser leaves a space for arguments. A bare command should reach
         // the terminal without it so the terminal can show its matching picker.
-        const text=compose(body,record).replace(/^(\/[\p{L}\p{N}_.:-]+)[ \t]+$/u,'$1');
-        receipt=trackPrompt(target,text,compose(record.draft,record),entries);
+        const formatted=documentQuote?OrreryConversationDocument.formatQuote(documentQuote,body):null;
+        if(documentQuote&&!formatted){problem='The quote and input do not fit';continue;}
+        const text=formatted?formatted.prefix+body:compose(body,record).replace(/^(\/[\p{L}\p{N}_.:-]+)[ \t]+$/u,'$1');
+        if(formatted){
+          release();release=null;
+          if(!await confirmDocumentSend(text))return;
+          release=await beginBackendOperation('send');
+          if(!valid()){problem='Terminal or reference changed';continue;}
+        }
+        receipt=trackPrompt(target,text,formatted?formatted.prefix+record.draft:compose(record.draft,record),entries);
         status=await requestComposerInput(target,{type:'submit-prompt',data:text});
         if(status==='completion-mismatch'){
           status='refused';problem='Terminal selected a different slash command';
@@ -10359,11 +10382,12 @@ function sendPrompt(opts={}){
   return deliver();
   function deliver(){
     hideSendGuard();
+    const documentQuote=readerReply?.document;
     const plain=readerReply?.compose('')||'';
     const mode=promptRecipients.visibility;
     const recipients=mode==='visible'&&names.length>1?records.filter(record=>sameRecipient(record)).map(record=>record.name):[];
     const compose=(value,record)=>plain+OrreryPromptRecipients.recipientPrefix(mode,recipients,record.name,draft)+value;
-    return sendPreparedPrompt(records,draft,compose,()=>!referenceGuard||referenceGuard(target),entries,Boolean(names.length));
+    return sendPreparedPrompt(records,draft,compose,()=>!referenceGuard||referenceGuard(target),entries,Boolean(names.length),documentQuote);
   }
 }
 async function sendInterrupt(){
@@ -10434,7 +10458,10 @@ sendGuardFix.addEventListener('click',()=>{
   promptInput.value=guardArmed.fix;saveDraft();
   hideSendGuard();sendPrompt({bypassGuard:true});
 });
-sendGuardRaw.addEventListener('click',()=>{hideSendGuard();sendPrompt({bypassGuard:true});});
+sendGuardRaw.addEventListener('click',()=>{
+  if(guardArmed?.confirm){hideSendGuard(true);return;}
+  hideSendGuard();sendPrompt({bypassGuard:true});
+});
 sendGuardCancel.addEventListener('click',()=>{hideSendGuard();promptInput.focus();});
 
 /* A paste stages browser files first. On Mac, Finder can expose only file

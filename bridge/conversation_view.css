@@ -458,6 +458,9 @@ summary.markdown-callout-title::marker{color:var(--callout-color)}
 .conversation-reply-quote{margin:0;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere;font:calc(var(--conversation-text-size) * 12 / 13)/1.5 var(--mono);
   display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 .conversation-reply-quote[hidden]{display:none}
+.conversation-reply-edit{display:block;width:100%;resize:vertical;max-height:25vh;border:1px solid var(--hair);
+  border-radius:4px;background:transparent;color:var(--ink);padding:4px 6px;font:12px/1.5 var(--mono)}
+.conversation-reply-edit[hidden]{display:none}
 .conversation-reply-remove{position:absolute;right:3px;top:3px;width:28px;height:28px;border:0;background:transparent;color:var(--ink-dim);font:18px var(--mono);cursor:pointer}
 .conversation-reply-remove:focus-visible{outline:2px solid var(--amber);outline-offset:-2px}
 .promptbar.has-conversation-reference{padding-top:calc(8px + var(--conversation-reply-space,0px))}

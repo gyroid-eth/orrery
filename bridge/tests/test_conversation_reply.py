@@ -12,6 +12,7 @@ from test_conversation_inline_images import message, prepare, shown
 from test_markdown_local_images import prepare as prepare_document
 
 PASSAGE='Keep the original image pixels unchanged.'
+DOCUMENT_REPLY='Please verify | Reply: literally.'
 
 
 @pytest.mark.parametrize('program',['claude','codex','dsh','hermes','antigravity'])
@@ -22,11 +23,16 @@ def test_document_selection_uses_the_existing_composer_and_target(cockpit,progra
     js,wait,client=prepare_document(cockpit,f'[Rollout]({path})',{path:result},report=path)
     js('currentAgents[0].program='+json.dumps(program)+';conversationView.close();conversationView.open()')
     wait("Boolean(document.querySelector('.conversation-text a[data-local-path]'))")
-    js("promptInput.value='Please verify.';document.querySelector('.conversation-text a[data-local-path]').click()")
-    wait("Boolean(document.querySelector('.conversation-preview-markdown p'))")
-    js("""(()=>{const line=document.querySelector('.conversation-preview-markdown p');const range=document.createRange();
-      range.selectNodeContents(line);getSelection().removeAllRanges();getSelection().addRange(range);})()""")
-    wait("Boolean(document.querySelector('.document-quote-button:not([hidden])'))")
+    js('promptInput.value='+json.dumps(DOCUMENT_REPLY))
+
+    def select_document():
+        js("document.querySelector('.conversation-text a[data-local-path]').click()")
+        wait("Boolean(document.querySelector('.conversation-preview-markdown p'))")
+        js("""(()=>{const line=document.querySelector('.conversation-preview-markdown p');const range=document.createRange();
+          range.selectNodeContents(line);getSelection().removeAllRanges();getSelection().addRange(range);})()""")
+        wait("Boolean(document.querySelector('.document-quote-button:not([hidden])'))")
+
+    select_document()
     assert js("document.querySelector('.document-quote-button').textContent") == ''
     assert js("document.querySelector('.document-quote-button').title") == 'Reply with quote'
     capture=os.environ.get('ORRERY_REPLY_SCREENSHOTS') if program=='codex' else None
@@ -36,16 +42,41 @@ def test_document_selection_uses_the_existing_composer_and_target(cockpit,progra
     js("document.querySelector('.document-quote-button').click()")
     wait("document.activeElement===promptInput && document.querySelector('[aria-label=\"Selected file preview\"]').hidden")
     assert not js("packets.some(p=>p.type==='submit-prompt')")
-    expected=f'Reference: ReviewFixture · document | File: "{path}" | Heading: "Before switching" | Quote: "{PASSAGE}" | Reply: Please verify.'
-    assert js('promptInput.value')==expected
-    assert js('localStorage.getItem(PROMPT_DRAFT_KEY)')=='Please verify.'
+    expected=f'Reference: ReviewFixture · document | File: "{path}" | Heading: "Before switching" | Quote: "{PASSAGE}" | Reply: {DOCUMENT_REPLY}'
+    assert js('promptInput.value')==DOCUMENT_REPLY
+    assert path in js("document.querySelector('.conversation-reply-label').textContent")
+    assert js("document.querySelector('.conversation-reply-edit').value")==PASSAGE
+    js("saveDraft()")
+    assert js('localStorage.getItem(PROMPT_DRAFT_KEY)')==DOCUMENT_REPLY
     if capture:
         (folder/'document-desktop-draft.png').write_bytes(base64.b64decode(client.call('Page.captureScreenshot',format='png')['data']))
-    js("promptInput.value=promptInput.value.replace('pixels unchanged','pixels intact');sendPrompt()")
+    if program=='codex':
+        js("document.querySelector('.conversation-reply-edit').value='Changed | Reply: quote';document.querySelector('.conversation-reply-edit').dispatchEvent(new Event('input'));document.querySelector('.conversation-reply-remove').click()")
+        assert js('promptInput.value')==DOCUMENT_REPLY
+        assert js("document.querySelector('.conversation-reply-reference').hidden && !document.querySelector('.conversation-reply-edit').value")
+        select_document()
+        js("document.querySelector('.document-quote-button').click()")
+    edited=expected.replace('pixels unchanged','pixels intact')
+    js("const edit=document.querySelector('.conversation-reply-edit');edit.value=edit.value.replace('pixels unchanged','pixels intact');edit.dispatchEvent(new Event('input'));void sendPrompt()")
+    wait("!sendGuard.hidden&&document.getElementById('sendGuardPreview').textContent==="+json.dumps(edited))
+    assert not js("packets.some(p=>p.type==='submit-prompt')")
+    js('sendGuardRaw.click()')
     wait("packets.filter(p=>p.type==='submit-prompt').length===1")
     packet=js("packets.find(p=>p.type==='submit-prompt')")
     assert packet['paneId']=='%901'
-    assert packet['data']==expected.replace('pixels unchanged','pixels intact')
+    assert packet['data']==edited
+    wait("!promptBusy&&document.querySelector('.conversation-reply-reference').hidden")
+    assert js('JSON.parse(localStorage.getItem(PROMPT_HISTORY_KEY)).at(-1)')==DOCUMENT_REPLY
+    assert not js('Object.values(localStorage).some(value=>value.includes('+json.dumps(path)+'))')
+    if program=='codex':
+        js("createPane('OtherFixture',{paneId:'%902',windowId:'@902',width:80,height:20});setActive('%902');promptInput.focus()")
+        client.call('Input.dispatchKeyEvent',type='keyDown',key='ArrowUp',code='ArrowUp',windowsVirtualKeyCode=38)
+        client.call('Input.dispatchKeyEvent',type='keyUp',key='ArrowUp',code='ArrowUp',windowsVirtualKeyCode=38)
+        assert js('promptInput.value')==DOCUMENT_REPLY
+        js('sendPrompt()')
+        wait("packets.filter(p=>p.type==='submit-prompt').length===2")
+        packet=js("packets.filter(p=>p.type==='submit-prompt').at(-1)")
+        assert packet['paneId']=='%902' and packet['data']==DOCUMENT_REPLY
 
 
 def test_document_quote_escapes_controls_and_shortens_to_the_shared_input_budget():
@@ -54,14 +85,16 @@ def test_document_quote_escapes_controls_and_shortens_to_the_shared_input_budget
       require(process.argv[1]);
       const doc=OrreryConversationDocument;
       const heading='Review | Reply: title';
-      const quote=doc.quoteDraft({agent:'Fixture',path:'/repo/File.md',heading,
-        text:'First line.\n'+'👋\u2028'.repeat(4000)},'Preserve | Reply: the draft');
-      console.log(JSON.stringify({quote,reply:doc.draftReply(quote.draft)}));
+      const reply='Preserve | Reply: the draft [file: "/repo/attached.png"]';
+      const value={agent:'Fixture',path:'/repo/File.md',heading,text:'First line.\n'+'👋\u2028'.repeat(4000)};
+      const quote=doc.formatQuote(value,reply);
+      const oversize=doc.formatQuote({...value,path:'/'+ 'x'.repeat(4050)},reply);
+      console.log(JSON.stringify({quote,reply,draft:quote.prefix+reply,oversize}));
     ''',str(helper)],text=True))
-    draft=result['quote']['draft']
+    draft=result['draft']
     assert result['quote']['shortened'] is True and len(draft.encode())<=4096
     assert all(char not in draft for char in ['\r','\n','\u2028'])
-    assert result['reply']=='Preserve | Reply: the draft'
+    assert result['oversize'] is None and draft.endswith(result['reply'])
     encoded=draft.split(' | Quote: ',1)[1]
     quoted,end=json.JSONDecoder().raw_decode(encoded)
     assert quoted.startswith('First line.\n👋') and encoded[end:].startswith(' (shortened) | Reply: ')
