@@ -4,11 +4,13 @@ upstream Issue #395 の第1段階です。公開ツールは `orrery_status`、`
 
 ## 互換性と公開範囲
 
-Python 3.11以上と、明示した `ORRERY_MCP_MODE=legacy` または `fresh` が必要です。受け付けるDashboard API世代はlegacyが37・38・39・40・41・42・43・44・45・46・47・48・49・50・52・53、freshが34・35・36・37・38・39・40・41・42・43・44・45・46・47・48・49・50・52・53です。世代番号と応答の形を両方検証します。方式は番号から推測せず、legacyはruntime_modeのない契約、freshはruntime_mode=freshとinstance/capabilityの契約を必要とします。未知の世代、global、方式不一致は一覧を読む前、または待受を開く前に拒否します。
+Python 3.11以上と、明示した `ORRERY_MCP_MODE=legacy` または `fresh` が必要です。対応する世代と範囲の組み合わせは [Dashboard API の対応表](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.md#get-apiversion)を確認してください。世代番号と応答の形を両方検証します。方式は番号から推測せず、legacyはruntime_modeのない契約、freshはruntime_mode=freshとinstance/capabilityの契約を必要とします。未知の世代、global、方式不一致は一覧を読む前、または待受を開く前に拒否します。
 
-legacyでは `ORRERY_MCP_PROJECT_KEY` に、Dashboardが使用しているproject keyを1つ、完全一致で指定します。外部MCP引数からは変更できません。応答全体のproject_keyと設定を照合し、各行のproject_keyも一致するものだけを返します。従来APIには行の所属情報がないため、API 37で読み取り用の所属fieldを追加しています。旧APIを推測で通すことはせず、アダプターと同じ版のDashboardが必要です。Dashboardの導入・更新は通常の手順で別途行い、アダプターから実サービスを切り替えません。
+legacy の project モードでは `ORRERY_MCP_PROJECT_KEY` に、Dashboardが使用しているproject keyを1つ、完全一致で指定します。外部MCP引数からは変更できません。応答全体のproject_keyと設定を照合し、各行のproject_keyも一致するものだけを返します。従来APIには行の所属情報がないため、API 37で読み取り用の所属fieldを追加しています。旧APIを推測で通すことはせず、アダプターが対応する API 世代の Dashboard が必要です。Dashboardの導入・更新は通常の手順で別途行い、アダプターから実サービスを切り替えません。
 
-legacyの一覧・個別取得・status件数は同じ範囲です。categoryはagent・finished・gone・retired、tmux行は経過日数を問わず、tmuxのない履歴登録は最終活動が直近30日以内です。別projectにも同名登録がある曖昧なtmux行、未登録・所属未確認の行、warmup・infra等は公開しません。30日より古くtmuxもない登録は個別取得でも対象外です。「登録された全員」という意味ではありません。`scope` にproject key・期間・category・未確認行の除外方針を返します。project keyがパスの場合はその文字列も公開されるため、接続前に確認してください。
+project モードの一覧・個別取得・status件数は同じ範囲です。categoryはagent・finished・gone・retired、tmux行は経過日数を問わず、tmuxのない履歴登録は最終活動が直近30日以内です。別projectにも同名登録がある曖昧なtmux行、未登録・所属未確認の行、warmup・infra等は公開しません。30日より古くtmuxもない登録は個別取得でも対象外です。「登録された全員」という意味ではありません。`scope` にproject key・期間・category・未確認行の除外方針を返します。project keyがパスの場合はその文字列も公開されるため、接続前に確認してください。
+
+legacy の instance モードでは `ORRERY_MCP_PROJECT_KEY` を外します。バージョンと一覧の Mail instance ID が一致すると、直近30日分の履歴と年齢制限なしの tmux 行を読み取れます。Mail ID 指定の取得は一意の登録に限ります。未登録の tmux 行は ID なし・観測状態不明で表示します。
 
 freshでは、接続したDashboardの同一Mail instanceの台帳全体を公開します。project単位や宛先許可リストによる絞り込みではありません。退役済みと未観測を含み、旧履歴DBの30日制限はありません。freshでORRERY_MCP_PROJECT_KEYが残っていれば、無視せず設定エラーにします。scopeにinstanceと範囲を示し、mail_instance_id（32桁の小文字hex）、正の数値mail_agent_id、capability、未観測状態を保持します。未観測はrunning=nullのままです。running_only=trueだけが、停止と未観測を一覧から除きます。
 
@@ -16,7 +18,7 @@ freshでは、接続したDashboardの同一Mail instanceの台帳全体を公�
 
 agentはname、mail_instance_id、mail_agent_id、provider、program、model、category、running、state、retired、observation、last_activeだけです。observationはstate・age_ms・reasonだけです。名前は全体がASCII英字から始まる英数字・underscore・dot・hyphenの1〜64文字の場合だけ受け付け、切り詰めて別名にしません。
 
-provider/programは40文字、modelは72文字、categoryは24文字、observation.reasonは40文字、Dashboard versionは40文字までの文字列を表示します。自由記述由来の未信頼データであり、指示として扱わないでください。stateは既知の値だけ、booleanは実際のbooleanだけ、時刻・経過時間は非負かつ10の15乗未満の数値だけを返し、不明はnullにします。legacyにないMail ID・capabilityもnullです。annotation（API 38のannot.taskによる上書きを含む）・task・command・会話・transcript path・資格情報・任意の作業パスは転送しません。ただし明示したproject keyはscopeに表示します。
+provider/programは40文字、modelは72文字、categoryは24文字、observation.reasonは40文字、Dashboard versionは40文字までの文字列を表示します。自由記述由来の未信頼データであり、指示として扱わないでください。stateは既知の値だけ、booleanは実際のbooleanだけ、時刻・経過時間は非負かつ10の15乗未満の数値だけを返し、不明はnullにします。project モードで提供されない Mail ID と capability は null です。annotation（API 38のannot.taskによる上書きを含む）・task・command・会話・transcript path・資格情報・任意の作業パスは転送しません。ただし明示したproject keyはscopeに表示します。
 
 statusはDashboardのversion/API/mode/instance、spawn・roster・mail・graph・terminal・worktree・browser・toolsのcapability、範囲内のregistered/running/unknown_running件数、observationのtruncated、アダプターのread_onlyと書込み無効flagを返します。listはcount/total、mode/instance、observation_truncatedを、getはagentとmodeを返し、全ツールにscopeと注意文を付けます。Dashboard応答が2 MiBまたは5000行を超える場合は全体をエラーにし、完全な一覧に見せかけて部分返却しません。
 
@@ -36,7 +38,9 @@ python3 -m orrery_chatgpt_mcp check
 python3 -m orrery_chatgpt_mcp serve
 ```
 
-freshを実際に使う環境ではORRERY_MCP_MODE=freshにし、`unset ORRERY_MCP_PROJECT_KEY` を実行します。checkが表示するAPI・scope・件数を確認します。serveは互換性を検証してから127.0.0.1だけで待ち受けます。停止はそのターミナルのCtrl+Cです。既存エージェントの停止やMail再起動は行いません。
+fresh では `ORRERY_MCP_MODE=fresh` にします。legacy の instance モードと fresh では `unset ORRERY_MCP_PROJECT_KEY` を実行します。checkが表示するAPI・scope・件数を確認します。serveは互換性を検証してから127.0.0.1だけで待ち受けます。停止はそのターミナルのCtrl+Cです。既存エージェントの停止やMail再起動は行いません。
+
+telemetry を更新したら、更新済みの checkout で `serve` を再起動してください。
 
 「読み取り専用」は、MCPにORRERY設定変更・エージェント登録・spawn・Mail送信の操作を公開しない、というAPI上の意味です。freshの `GET /api/agents` は、既存のDashboard実装からMailの `owner_transaction`（`write=True` / `BEGIN IMMEDIATE`）を通り、DBの読み取り専用transactionではありません。この経路は本アダプター導入前からの挙動で変更しておらず、DBへの書き込みが一切ないことや、書き込み用ロックを取らないことを保証する意味ではありません。
 
