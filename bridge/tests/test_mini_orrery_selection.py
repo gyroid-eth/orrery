@@ -393,6 +393,45 @@ def test_working_arcs_keep_turning_through_roster_redraws(mini_browser, mode):
     assert [(item['name'], item['opacity']) for item in result['stopped']] == [('none', '0')] * 2
 
 
+def test_attention_glyph_phase_survives_redraw_and_restarts_for_new_attention(mini_browser):
+    client, evaluate = mini_browser
+    client.call('Emulation.setEmulatedMedia', features=[
+        {'name': 'prefers-reduced-motion', 'value': 'no-preference'},
+    ])
+    result = evaluate("""(()=>{
+      syncPageHidden();
+      currentAgents[0].act_state='ask';
+      currentAgents[1].act_state='question';
+      const redraw=()=>document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
+      const sample=name=>{
+        const text=document.querySelector('#orrery [data-agent="'+name+'"] .orrery-state-glyph text');
+        if(!text)return null;
+        const timing=text.getAnimations()[0].effect.getTiming();
+        return [text.textContent,timing.delay,timing.duration];
+      };
+      let time=1000;
+      Object.defineProperty(performance,'now',{value:()=>time,configurable:true});
+      try{
+        redraw();
+        const first=['Pilot','Helper'].map(sample);
+        time+=530;redraw();
+        const refreshed=['Pilot','Helper'].map(sample);
+        time+=200;
+        currentAgents[0].act_state='question';currentAgents[1].act_state='wait';
+        redraw();
+        const changed=['Pilot','Helper'].map(sample);
+        time+=200;currentAgents[1].act_state='question';redraw();
+        return {first,refreshed,changed,renewed:['Pilot','Helper'].map(sample)};
+      }finally{delete performance.now;}
+    })()""")
+    assert result == {
+        'first': [['!', 0, 1250], ['?', 0, 1600]],
+        'refreshed': [['!', -530, 1250], ['?', -530, 1600]],
+        'changed': [['?', 0, 1600], None],
+        'renewed': [['?', -200, 1600], ['?', 0, 1600]],
+    }
+
+
 @pytest.mark.parametrize('shape', ['chain', 'fan-left', 'fan-right'])
 @pytest.mark.parametrize('theme', ['dark', 'light'])
 def test_deep_and_wide_layouts_keep_the_whole_selected_ring_visible(mini_browser, shape, theme):
