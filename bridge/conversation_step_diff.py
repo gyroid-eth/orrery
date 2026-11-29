@@ -5,6 +5,7 @@ import json
 import re
 
 from conversation_steps import filename
+from terminal_display import terminal_display
 
 
 CLAUDE_EDIT_TOOLS = frozenset({'Edit', 'MultiEdit', 'Write'})
@@ -174,6 +175,25 @@ def codex_diff(item):
     return files
 
 
+def dsh_diff(step):
+    edits = step.metadata.get('diffs')
+    if not isinstance(edits, list):
+        return []
+    files = []
+    for edit in edits:
+        if not isinstance(edit, dict):
+            return []
+        path = filename(edit.get('path'))
+        old, new = edit.get('oldText'), edit.get('newText')
+        if (not path or 'oldText' not in edit or not isinstance(new, str)
+                or old is not None and not isinstance(old, str)):
+            return []
+        hunks = [_hunk([], _lines(new))] if old is None else _replacement(old, new)
+        if hunks:
+            files.append(FileDiff(path, old is None, hunks))
+    return files
+
+
 def stat(files):
     if not files:
         return None
@@ -192,7 +212,7 @@ def stat(files):
 def detail(files):
     separate = len(files) > 1
     hunks = []
-    result = dict(ok=True, path=f'{len(files)} files' if separate else files[0].path,
+    result = dict(ok=True, path=f'{len(files)} files' if separate else terminal_display(files[0].path),
                   new_file=all(file.new_file for file in files), hunks=hunks, truncated=False)
     # Measure the actual compact JSON response, including JSON escaping.
     size = len(encode(result))
@@ -200,10 +220,10 @@ def detail(files):
     for file in files:
         for hunk in file.hunks:
             header = f'{hunk.header} {file.path}' if separate else hunk.header
-            value = dict(header=header, lines=[])
+            value = dict(header=terminal_display(header), lines=[])
             overhead = len(encode(value)) + bool(hunks)
             for line in hunk.lines:
-                value_line = dict(op=line[0], text=line[1:])
+                value_line = dict(op=line[0], text=terminal_display(line[1:]))
                 increment = len(encode(value_line)) + bool(value['lines'])
                 if lines >= MAX_LINES or size + overhead + increment > MAX_BYTES:
                     result['truncated'] = True

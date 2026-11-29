@@ -2936,9 +2936,14 @@ async def conversation_step_reference(request: web.Request, *, command: bool = F
              'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"}
     query=request.query
     refs=query.getall('ref',[])
-    if set(query)!={'ref'} or len(refs)!=1 or not re.fullmatch(r'[A-Za-z0-9_-]{32}',refs[0]):
+    mobile=query.getall('mobile',[])
+    if (set(query)-{'ref','mobile'} or len(refs)!=1 or mobile not in ([],['1'])
+            or not re.fullmatch(r'[A-Za-z0-9_-]{32}',refs[0])):
         return web.json_response({'ok':False,'error':'invalid_query'},status=400,headers=headers)
     try:
+        from mobile_access import INPUT_KEY
+        if mobile and not getattr(request.app.get(INPUT_KEY), 'enabled', False):
+            raise PreviewUnavailable('reference_expired')
         if isinstance(request.app[TMUX_BIN_KEY],FreshTargetBoundary):
             raise PreviewUnavailable('reference_expired')
         store=request.app[CONVERSATION_REFERENCES_KEY]
@@ -2947,7 +2952,8 @@ async def conversation_step_reference(request: web.Request, *, command: bool = F
         read=store.read_step_command if command else store.read_step_diff
         result=await asyncio.to_thread(read,refs[0],row)
         current=await conversation_bound_row(request,name)
-        if conversation_binding(row)!=conversation_binding(current):
+        if (conversation_binding(row)!=conversation_binding(current)
+                or mobile and not getattr(request.app.get(INPUT_KEY), 'enabled', False)):
             raise PreviewUnavailable('reference_expired')
         return web.json_response(result,headers=headers,dumps=encode_step_diff)
     except (PreviewUnavailable,HistoryUnavailable):

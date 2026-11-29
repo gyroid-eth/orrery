@@ -31,8 +31,8 @@ from conversation_history import conversation_binding as binding
 from conversation_images import input_images, saved_path, dsh_image_path
 from conversation_markdown_images import IMAGE_EXT, local_image_target, markdown_image_targets
 from conversation_steps import step_image_path
-import conversation_step_command as step_command
-import conversation_step_diff as step_diff
+import conversation_step_detail as step_detail
+from terminal_display import terminal_display
 from mobile_attachment_store import ATTACHMENT_NAME, DIRECTORIES, FILE_SUFFIX, attachment_label, valid_extension
 
 MAX_RECORD=1024*1024
@@ -121,6 +121,15 @@ def _step_inputs(stream, event_id, call_id, records=None):
         call,_,call_digest=stream.claude_step_at(call_id,records)
         result,metadata,digest=stream.claude_step_at(event_id,records)
         return (call,result,metadata), (digest,call_digest)
+    if stream.provider in {'dsh','antigravity'} and call_id is None:
+        call,index,digest=stream.native_step_at(event_id,records)
+        step=step_detail.native_step(stream.provider,call,index,None)
+        if step is not None:return (step,), (digest,)
+    if stream.provider in {'dsh','hermes'} and call_id is not None:
+        call,index,call_digest=stream.native_step_at(call_id,records)
+        result,_,digest=stream.native_step_at(event_id,records)
+        step=step_detail.native_step(stream.provider,call,index,result)
+        if step is not None:return (step,), (digest,call_digest)
     raise PreviewUnavailable('reference_expired')
 
 
@@ -422,55 +431,44 @@ class ReferenceStore:
 
     def decorate_step_details(self,row,stream,events,records):
         provider=getattr(stream,'provider',None)
+        supported=lambda tool:step_detail.supported_tool(provider,tool)
         calls={}
-        if provider=='claude':
-            tools=step_diff.CLAUDE_EDIT_TOOLS | step_command.CLAUDE_COMMAND_TOOLS
+        paired=provider in {'claude','dsh','hermes'}
+        if paired:
             seen={step['id']:event for event in events if (step:=event.get('step',{})).get('phase')=='call'}
-            calls={key:(event['id'],event['step']['tool']) for key,event in seen.items() if event['step'].get('tool') in tools}
-            missing={step['id']:int(event['id'].split(':',1)[0]) for event in events
-                     if (step:=event.get('step',{})).get('phase')=='result'
-                     and step['id'] not in seen}
-            calls.update(stream.claude_step_calls_before(missing,tools))
-        elif provider!='codex':
-            return
+            calls={key:(event['id'],event['step']['tool']) for key,event in seen.items() if supported(event['step'].get('tool'))}
+            missing=[event for event in events if (step:=event.get('step',{})).get('phase')=='result'
+                     and step['id'] not in seen]
+            if provider=='claude':
+                positions={event['step']['id']:int(event['id'].split(':',1)[0]) for event in missing}
+                calls.update(stream.claude_step_calls_before(positions,step_detail.claude_tools()))
+            else:
+                calls.update(stream.native_step_calls_before(missing))
         owner,inode=binding(row),identity(stream)
         grants=[]
         for event in events:
             step=event.get('step',{})
+            phase,tool=step.get('phase'),step.get('tool')
             call=None
-            if provider=='claude':
+            if paired and phase=='result':
                 match=calls.get(step.get('id'))
-                if step.get('phase')!='result' or match is None:continue
+                if match is None:continue
                 call,tool=match
-                is_command=tool in step_command.CLAUDE_COMMAND_TOOLS
-            else:
-                tool=step.get('tool')
-                if tool not in {'apply_patch','Shell'}:continue
-                is_command=tool=='Shell'
-            if not is_command and step.get('status')!='done':continue
+            elif not (paired and provider=='dsh' and phase=='call' or not paired and phase=='complete'):
+                continue
+            if not supported(tool):continue
             try:
                 inputs,digests=_step_inputs(stream,event['id'],call,records)
-                fields={}
-                if is_command:
-                    build=step_command.claude_command if provider=='claude' else step_command.codex_command
-                    command=build(*inputs)
-                    if command is None:continue
-                    if command.exit_code is not None:fields['exit_code']=command.exit_code
-                    if command.interrupted or command.exit_code not in (None,0):fields['status']='failed'
-                else:
-                    build=step_diff.claude_diff if provider=='claude' else step_diff.codex_diff
-                    changes=step_diff.stat(build(*inputs))
-                    if changes is None:continue
-                    fields['diff_stat']=changes
-            except (OSError,ValueError,UnicodeError,RecursionError):
+                detail=step_detail.recorded_detail(provider,inputs)
+                if detail is None:continue
+            except (OSError,ValueError,TypeError,KeyError,RecursionError):
                 continue
-            grants.append((event,call,digests,is_command,fields))
+            grants.append((event,call,digests,detail.reference_kind,detail.fields))
         if not grants:return
         with self.lock:
             self.prune()
-            for event,call,digests,is_command,fields in grants:
+            for event,call,digests,kind,fields in grants:
                 event_id=event['id']
-                kind='step_command' if is_command else 'step_diff'
                 key=(owner,inode,kind,event_id,call,digests)
                 ref=self.by_key.get(key)
                 if ref not in self.refs or self.refs[ref]['key']!=key:ref=secrets.token_urlsafe(24)
@@ -478,7 +476,7 @@ class ReferenceStore:
                 self.refs[ref]=dict(key=key,row=owner,inode=inode,step=(kind,event_id,call,digests),
                                     expires=self.clock()+self.ttl)
                 self.refs.move_to_end(ref)
-                fields['detail_ref' if is_command else 'diff_ref']=ref
+                fields['diff_ref' if kind=='step_diff' else 'detail_ref']=ref
                 event['step']=dict(event['step'],**fields)
             self.prune()
 
@@ -499,7 +497,7 @@ class ReferenceStore:
             self.decorate_input(row,stream,event,item,digest,exclude=attachments)
             return
         if projection['diff']:
-            event['diff']=projection['diff'];event['diff_status']=projection['diff_status']
+            event['diff']=terminal_display(projection['diff']);event['diff_status']=projection['diff_status']
         step=event.get('step',{})
         image=step_image_path(item) if step.get('phase') in {'call','complete'} and step.get('status')!='failed' else None
         paths=[(value,False) for value in projection['paths']]
@@ -713,20 +711,12 @@ class ReferenceStore:
             raise PreviewUnavailable('reference_expired') from None
 
     def read_step_diff(self,ref,row):
-        def render(provider,inputs):
-            build=step_diff.claude_diff if provider=='claude' else step_diff.codex_diff
-            files=build(*inputs)
-            return step_diff.detail(files) if step_diff.stat(files) is not None else None
-        return self.read_step(ref,row,'step_diff',render)
+        return self.read_step(ref,row,'step_diff')
 
     def read_step_command(self,ref,row):
-        def render(provider,inputs):
-            build=step_command.claude_command if provider=='claude' else step_command.codex_command
-            command=build(*inputs)
-            return step_command.detail(command) if command is not None else None
-        return self.read_step(ref,row,'step_command',render)
+        return self.read_step(ref,row,'step_command')
 
-    def read_step(self,ref,row,kind,render):
+    def read_step(self,ref,row,kind):
         with self.lock:
             self.prune()
             entry=self.refs.get(ref)
@@ -738,8 +728,11 @@ class ReferenceStore:
             with open_reader(row,expect_inode=entry['inode']) as stream:
                 inputs,digests=_step_inputs(stream,event_id,call_id)
                 if digests!=expected:raise PreviewUnavailable('reference_expired')
-                result=render(stream.provider,inputs)
-                if result is None or _step_inputs(stream,event_id,call_id)[1]!=expected:
+                detail=step_detail.recorded_detail(stream.provider,inputs)
+                if detail is None or detail.reference_kind!=kind:
+                    raise PreviewUnavailable('reference_expired')
+                result=detail.response()
+                if _step_inputs(stream,event_id,call_id)[1]!=expected:
                     raise PreviewUnavailable('reference_expired')
                 stream.assert_identity()
                 return result

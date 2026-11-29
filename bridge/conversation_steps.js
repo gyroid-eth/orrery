@@ -211,6 +211,14 @@ SOFTWARE.
       record.diffButton.setAttribute('aria-expanded','false');
       record.diffButton.title='Show '+record.detailLabel;
     }
+    function expandDetailLines(button,code,paint){
+      button.addEventListener('click',()=>mutate(()=>{
+        paint(true);
+        code.tabIndex=-1;
+        code.focus({preventScroll:true});
+        button.remove();
+      }));
+    }
     function renderDiff(record,payload){
       const hunks=Array.isArray(payload.hunks)?payload.hunks:[];
       const total=hunks.reduce((count,hunk)=>count+hunk.lines.length,0);
@@ -220,7 +228,8 @@ SOFTWARE.
       const showHead=payload.new_file||showHunks||payload.path!==record.detail.textContent;
       const code=make('div','conversation-step-diff-code');
       const limit=8;
-      const fold=make('button','conversation-step-diff-fold');fold.type='button';
+      const fold=make('button','conversation-step-diff-fold','Show '+(total-limit)+' more lines');fold.type='button';
+      fold.setAttribute('aria-expanded','false');
       const paintLines=expanded=>{
         const fragment=root.document.createDocumentFragment();
         let remaining=expanded?total:limit;
@@ -239,43 +248,45 @@ SOFTWARE.
           }
         }
         code.replaceChildren(fragment);
-        fold.textContent=expanded?'Show fewer lines':'Show '+(total-limit)+' more lines';
-        fold.setAttribute('aria-expanded',String(expanded));
       };
-      fold.addEventListener('click',()=>mutate(()=>paintLines(fold.getAttribute('aria-expanded')!=='true')));
       code.id=record.diff.id+'-lines';fold.setAttribute('aria-controls',code.id);
       paintLines(false);
       record.diff.replaceChildren();
       if(showHead)record.diff.append(head);
       if(total)record.diff.append(code);
       if(payload.truncated)record.diff.append(make('div','conversation-step-diff-note','Too long to show here'));
-      else if(total>limit)record.diff.append(fold);
+      else if(total>limit){
+        expandDetailLines(fold,code,paintLines);
+        record.diff.append(fold);
+      }
     }
     function renderCommand(record,payload){
-      if(payload.kind!=='command'||typeof payload.command!=='string'||typeof payload.output!=='string'){
+      const tool=payload.kind==='tool';
+      const input=tool?payload.input:payload.command;
+      if(!['command','tool'].includes(payload.kind)||typeof input!=='string'||
+         (typeof payload.output!=='string'&&!(tool&&payload.output===null))){
         throw new Error('Invalid command detail.');
       }
-      const command=make('pre','conversation-step-command','$ '+payload.command);
+      const command=make('pre','conversation-step-command',tool?'Input\n'+input:'$ '+input);
       record.diff.replaceChildren(command);
       if(payload.output){
         const code=make('pre','conversation-step-diff-code conversation-step-output');
         code.id=record.diff.id+'-lines';
         const lines=payload.output.replace(/\n$/,'').split('\n'),limit=8;
-        const fold=make('button','conversation-step-diff-fold');fold.type='button';
-        fold.setAttribute('aria-controls',code.id);
+        const fold=make('button','conversation-step-diff-fold','Show '+(lines.length-limit)+' more lines');fold.type='button';
+        fold.setAttribute('aria-controls',code.id);fold.setAttribute('aria-expanded','false');
         const paintOutput=expanded=>{
-          code.textContent=(expanded?lines:lines.slice(0,limit)).join('\n');
+          code.textContent=(tool?'Output\n':'')+(expanded?lines:lines.slice(0,limit)).join('\n');
           root.OrreryDemo?.maskContent?.(code);
-          fold.textContent=expanded?'Show fewer lines':'Show '+(lines.length-limit)+' more lines';
-          fold.setAttribute('aria-expanded',String(expanded));
         };
         record.diff.append(code);
         paintOutput(false);
         if(lines.length>limit){
-          fold.addEventListener('click',()=>mutate(()=>paintOutput(fold.getAttribute('aria-expanded')!=='true')));
+          expandDetailLines(fold,code,paintOutput);
           record.diff.append(fold);
         }
-      }else record.diff.append(make('div','conversation-step-diff-note','No output'));
+      }else if(!payload.truncated)record.diff.append(make('div','conversation-step-diff-note',
+        payload.output===null||payload.output_recorded===false?'Output not recorded':'No output'));
       if(payload.truncated)record.diff.append(make('div','conversation-step-diff-note','Too long to show here'));
       root.OrreryDemo?.maskContent?.(command);
     }
@@ -284,14 +295,15 @@ SOFTWARE.
         const wasOpen=activeDetail===record;
         if(activeDetail)closeDetail(activeDetail);
         if(wasOpen)return;
-        const command=record.detailKind==='command';
+        const command=record.detailKind!=='diff';
+        const tool=record.detailKind==='tool';
         const read=command?readCommand:readDiff;
         const controller=new AbortController();
         activeDetail=record;record.request=controller;
         record.diff.hidden=false;
         record.diffButton.title='Hide '+record.detailLabel;
         record.diffButton.setAttribute('aria-expanded','true');
-        const status=make('div','conversation-step-diff-note',command?'Loading command…':'Loading diff…');
+        const status=make('div','conversation-step-diff-note','Loading details…');
         status.setAttribute('role','status');record.diff.append(status);
         read(record.detailRef,{signal:controller.signal}).then(payload=>{
           if(activeDetail!==record||record.request!==controller)return;
@@ -299,7 +311,7 @@ SOFTWARE.
         }).catch(()=>{
           if(activeDetail!==record||record.request!==controller)return;
           mutate(()=>{record.diff.replaceChildren(status);
-            status.textContent=command?'Command details are unavailable.':'Diff is unavailable.';});
+            status.textContent=tool?'Details are unavailable.':command?'Command details are unavailable.':'Diff is unavailable.';});
         });
       });
     }
@@ -366,7 +378,9 @@ SOFTWARE.
       const record={node,tool,outcome,clock,detail,diffButton,diffTool,plus,minus,diff,detailRef:null,detailKind:null,
         imageButton,image:null,request:null,icon:null,status:'',fingerprint:''};
       diffButton.addEventListener('click',()=>toggleDetail(record));
-      detail.addEventListener('click',()=>{if(record.detailRef)toggleDetail(record);});
+      node.addEventListener('click',event=>{
+        if(record.detailRef&&!event.target.closest('button,a,.conversation-step-diff'))toggleDetail(record);
+      });
       imageButton.addEventListener('click',()=>{if(record.image)previewImage(record.image);});
       return record;
     }
@@ -397,15 +411,15 @@ SOFTWARE.
         &&stat&&Number.isSafeInteger(stat.added)&&stat.added>=0&&Number.isSafeInteger(stat.removed)&&stat.removed>=0
         &&typeof stat.new_file==='boolean'?step.diff_ref:null;
       const commandRef=readCommand&&reference(step.detail_ref)?step.detail_ref:null;
-      const ref=diffRef||commandRef,kind=diffRef?'diff':commandRef?'command':null;
+      const ref=diffRef||commandRef,kind=diffRef?'diff':commandRef?(step.detail_kind==='tool'?'tool':'command'):null;
       if(record.detailRef!==ref||record.detailKind!==kind)closeDetail(record);
       record.detailRef=ref;record.detailKind=kind;
-      record.detailLabel=kind==='command'?'command details':'edit diff';
+      record.detailLabel=kind==='tool'?'tool details':kind==='command'?'command details':'edit diff';
       record.tool.hidden=Boolean(ref);record.diffButton.hidden=!ref;
       record.node.classList.toggle('has-step-diff',Boolean(ref));
       if(ref){
         if(record.diff.hidden)record.diffButton.title='Show '+record.detailLabel;
-        record.diff.setAttribute('aria-label',kind==='command'?'Recorded command':'Recorded diff');
+        record.diff.setAttribute('aria-label',kind==='tool'?'Recorded tool details':kind==='command'?'Recorded command':'Recorded diff');
         changed(record.diffTool,name);
         record.plus.hidden=!diffRef;
         record.minus.hidden=!diffRef||stat.new_file;

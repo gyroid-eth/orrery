@@ -48,9 +48,11 @@ def test_command_is_fetched_on_click_and_renders_plain_text(cockpit, tmp_path, p
     assert js("document.querySelector('.conversation-step-output').textContent.startsWith('<img id=fixture-output>')")
     assert js("!document.getElementById('fixture-output')&&!document.getElementById('fixture-command')")
     assert js("document.querySelector('.conversation-step-diff-fold').textContent") == 'Show 4 more lines'
-    js("document.querySelector('.conversation-step-diff-fold').click()")
+    js("const fold=document.querySelector('.conversation-step-diff-fold');fold.focus();fold.click()")
     assert js("document.querySelector('.conversation-step-output').textContent.split('\\n').length") == 12
-    js("document.querySelector('.conversation-step-diff-fold').focus();commandToggle.click()")
+    assert js("!document.querySelector('.conversation-step-diff-fold')")
+    assert js("document.activeElement===document.querySelector('.conversation-step-output')")
+    js('commandToggle.click()')
     assert js("document.activeElement===commandToggle&&commandToggle.getAttribute('aria-expanded')==='false'")
 
 

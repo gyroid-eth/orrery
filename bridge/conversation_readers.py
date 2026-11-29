@@ -917,14 +917,71 @@ class Reader:
             if len(found)==len(positions):break
         return found
 
+    def native_step_at(self,event_id,cache=None):
+        item,raw,index,event=self._located_record(event_id,cache)
+        if event.get('step',{}).get('phase') not in {'call','result','complete'}:
+            raise HistoryUnavailable('reference_expired')
+        return item,index,hashlib.sha256(raw).digest()
+
+    def native_step_calls_before(self,events):
+        """Find earlier calls for results that were delivered by a later poll."""
+        if not events:return {}
+        positions={event['step']['id']:tuple(map(int,event['id'].split(':'))) for event in events}
+        found={}
+        end=max(positions.values())
+        if self.provider=='hermes':
+            self.db.row_factory=sqlite3.Row
+            rows=self.db.execute("""SELECT id,role,substr(tool_calls,1,1048576) AS tool_calls
+                FROM messages WHERE session_id=? AND id<? AND active=1 AND role='assistant'
+                AND tool_calls IS NOT NULL AND COALESCE(display_kind,'')!='hidden'
+                AND COALESCE(_compressed_summary,0)=0
+                AND CASE WHEN display_metadata IS NULL THEN 1 WHEN json_valid(display_metadata)
+                    THEN COALESCE(json_extract(display_metadata,'$.model_only'),0)=0 ELSE 0 END
+                ORDER BY id DESC LIMIT 256""",(self.sid,end[0]))
+            budget=0
+            for row in rows:
+                item=dict(row);budget+=len(item['tool_calls'].encode('utf-8'))
+                if budget>MAX_SCAN:break
+                self._collect_native_calls(item,item['id'],0,positions,found)
+                if len(found)==len(positions):break
+        elif self.provider=='dsh':
+            try:
+                if self.path.endswith('.zstd'):
+                    limit=self.frame(end[0],decode=False)
+                    if limit is None:return {}
+                    records=self.zstd_backward(max(0,limit-MAX_SCAN),limit,{})
+                else:
+                    limit=end[0]
+                    records=reversed(self.json_records(max(0,limit-MAX_SCAN),limit)[0])
+                for pos,line,raw,_ in records:
+                    if b'"tool/call"' in raw:
+                        self._collect_native_calls(parse(raw),pos,line,positions,found)
+                    if len(found)==len(positions):break
+            except (OSError,ValueError):
+                pass
+        return found
+
+    def _collect_native_calls(self,item,pos,line,positions,found):
+        for index,event in normalize(item,self.provider,self.sid):
+            step=event.get('step',{})
+            key=step.get('id')
+            if (step.get('phase')=='call' and key in positions and key not in found
+                    and (pos,line,index)<positions[key]):
+                found[key]=(f'{pos}:{line}:{index}',step['tool'])
+
     def record(self,location,*,include_events=False):
         pos,line=location
         if self.provider=='hermes':
             self.db.row_factory=sqlite3.Row
             found=self.db.execute('''SELECT id,role,
-                CASE WHEN substr(CAST(content AS BLOB),1,6)=X'006a736f6e3a'
+                CASE WHEN role='tool' AND length(CAST(content AS BLOB))>262144 THEN NULL
+                    WHEN role='tool' THEN content
+                    WHEN substr(CAST(content AS BLOB),1,6)=X'006a736f6e3a'
                     THEN CAST(substr(CAST(content AS BLOB),1,65537) AS TEXT)
                     ELSE substr(content,1,65537) END AS content,
+                role='tool' AND length(CAST(content AS BLOB))>262144 AS content_truncated,
+                CASE WHEN role='tool' AND length(CAST(content AS BLOB)) BETWEEN 262145 AND 4194304
+                    AND json_valid(content) THEN json_extract(content,'$.exit_code') END AS result_exit_code,
                 substr(tool_calls,1,1048576) AS tool_calls,tool_call_id,tool_name,timestamp,display_kind,display_metadata
                 FROM messages WHERE session_id=? AND id=? AND active=1 AND role IN ('user','assistant','tool')
                 AND COALESCE(display_kind,'')!='hidden' AND COALESCE(_compressed_summary,0)=0
@@ -932,8 +989,9 @@ class Reader:
                     THEN COALESCE(json_extract(display_metadata,'$.model_only'),0)=0 ELSE 0 END''',(self.sid,pos)).fetchone()
             if not found:raise HistoryUnavailable('reference_expired')
             item=dict(found)
+            item['content_truncated']=item['content_truncated']==1
             if parse(item.get('display_metadata') or '{}').get('model_only'):raise HistoryUnavailable('reference_expired')
-            raw=json.dumps(item,sort_keys=True).encode()
+            raw=json.dumps(item,sort_keys=True,ensure_ascii=False).encode()
         elif self.provider=='dsh' and self.path.endswith('.zstd'):
             frame=self.frames.get(pos) or self.frame(pos)
             if frame is None:raise HistoryUnavailable('reference_expired')
