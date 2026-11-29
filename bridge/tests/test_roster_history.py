@@ -117,6 +117,27 @@ def test_the_working_folder_is_shortened_for_the_row_but_keeps_its_end():
     assert call("shortenCwd", "", "/home/fixture") == ""
 
 
+def test_the_model_and_harness_use_parentheses_instead_of_a_middle_dot():
+    assert call("modelLabel", {"model_id": "gpt-fixture"}, "Codex CLI") == "gpt-fixture (Codex CLI)"
+    assert call("modelLabel", {"model": "claude-fixture"}, "") == "claude-fixture"
+    assert call("modelLabel", {"program": "codex"}, "") == "codex"
+    assert call("modelLabel", {}, "") == "Model not recorded"
+
+
+def test_reviewed_labels_are_not_forced_to_uppercase():
+    for selector in (".roster-past-head", ".past-resume", ".bulk-count", ".bulk-exit"):
+        block = re.search(re.escape(selector) + r"\{(.*?)\}", COCKPIT, re.DOTALL).group(1)
+        assert "uppercase" not in block, selector
+
+
+def test_an_open_header_is_one_rounded_panel_and_hides_the_plus():
+    panel = re.search(r"\.roster-head\.is-open\{(.*?)\}", COCKPIT, re.DOTALL).group(1)
+    assert "border-radius:11px" in panel
+    assert "background:var(--panel-2)" in panel
+    assert "setHidden(newAgentBtn,rosterLayer!=='normal')" in COCKPIT
+    assert "setText(rosterTitle,search?'Find':select?'Select':'Agents')" in COCKPIT
+
+
 def test_resume_posts_only_the_session_and_open_false():
     assert call("jumpBody", "QuietKepler") == {"session": "QuietKepler", "open": False}
 

@@ -91,6 +91,15 @@
     return text(row && row.task);
   }
 
+  // The confirm card names the model and harness without a middle dot:
+  // "gpt-fixture (Codex CLI)".
+  function modelLabel(row, harness) {
+    const model = text(row && (row.model_id || row.model));
+    const name = text(harness) || text(row && row.program);
+    if (model && name) return model + ' (' + name + ')';
+    return model || name || 'Model not recorded';
+  }
+
   function shortenCwd(value, home) {
     const path = text(value);
     if (!path) return '';
@@ -142,6 +151,7 @@
     activitySeconds,
     resumeInfo,
     rowRole,
+    modelLabel,
     shortenCwd,
     searchText,
     rows,

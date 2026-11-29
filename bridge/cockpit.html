@@ -255,13 +255,21 @@
   .colhead .actions{display:flex;align-items:center;gap:8px}
   .roster-head{display:flex;flex-direction:column;height:auto;min-height:var(--head-h);padding:0 11px 0 16px}
   .roster-bar{display:flex;align-items:center;justify-content:space-between;flex:none;min-height:var(--head-h)}
-  .roster-head.is-open{border-bottom:1px solid var(--hair-2)}
+  .roster-head.is-open{
+    margin:6px 8px 4px;min-height:0;padding:0;overflow:hidden;border-radius:11px;
+    background:var(--panel-2);border:1px solid rgb(var(--theme-accent-rgb) / .28);
+    box-shadow:0 8px 24px rgb(0 0 0 / .32);
+  }
+  .roster-head.is-open .roster-bar{height:39px;min-height:39px;padding:0 7px 0 11px;border-bottom:1px solid var(--hair-2)}
+  .roster-head.is-open .colhead-title{font-size:14px}
   .roster-layer{display:flex;flex-direction:column;gap:7px;padding:0 0 9px}
+  .roster-head.is-open .roster-layer{padding:8px}
   .roster-layer[hidden]{display:none}
   .roster-search-field{
     display:flex;align-items:center;gap:7px;height:31px;padding:0 9px;
     border:1px solid var(--hair);border-radius:7px;background:var(--panel);
   }
+  .roster-head.is-open .roster-search-field{height:30px;background:var(--bg)}
   .roster-search-field:focus-within{border-color:rgb(var(--theme-accent-rgb) / .4);box-shadow:0 0 0 2px rgb(var(--theme-accent-rgb) / .06)}
   .roster-search-icon{flex:none;width:14px;height:14px;fill:none;stroke:var(--amber);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
   .roster-search-field input{
@@ -279,7 +287,10 @@
     color:var(--amber);background:var(--rail-selection);
     box-shadow:inset 0 0 0 1px rgb(var(--theme-accent-rgb) / .28);
   }
-  .roster-select-layer .roster-bulkbar{margin:0}
+  .roster-head.is-open .roster-bulkbar{
+    margin:0;padding:0;border:0;border-radius:0;background:none;
+    -webkit-backdrop-filter:none;backdrop-filter:none;
+  }
   .roster-select-hint{padding:0 2px;color:var(--ink-dim);font-size:calc(var(--left-text-size,13px) * 10 / 13)}
   .roster-select-hint[hidden]{display:none}
   .roster-past{display:flex;flex-direction:column;gap:2px;flex:none}
@@ -287,7 +298,7 @@
   .roster-past-head{
     display:flex;align-items:center;justify-content:space-between;margin:8px 4px 2px;padding-top:8px;
     border-top:1px solid var(--hair);color:var(--ink-faint);
-    font:500 9.5px var(--rail-sans);letter-spacing:.14em;text-transform:uppercase;
+    font:500 10px var(--rail-sans);letter-spacing:.03em;text-transform:none;
   }
   .roster-past-head span:last-child{font-variant-numeric:tabular-nums}
   .roster-past-state{padding:5px 6px;color:var(--ink-dim);font-size:calc(var(--left-text-size,13px) * 10 / 13)}
@@ -316,23 +327,24 @@
     color:var(--ink-dim);font:10px var(--mono);overflow-wrap:anywhere;
   }
   .past-confirm-note{color:var(--ink-faint);font-size:calc(var(--left-text-size,13px) * 9.5 / 13)}
-  .past-confirm-actions{display:flex;align-items:center;gap:5px;min-width:0}
+  .past-confirm-actions{display:flex;align-items:center;gap:4px;min-width:0}
   .past-confirm-runtime{
     flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-    color:var(--ink-faint);font-size:calc(var(--left-text-size,13px) * 9.5 / 13);
+    color:var(--ink-faint);font-size:calc(var(--left-text-size,13px) * 9 / 13);letter-spacing:0;
   }
   .past-cancel{
-    display:inline-grid;place-items:center;flex:none;width:26px;height:26px;padding:0;
+    display:inline-grid;place-items:center;flex:none;width:24px;height:24px;padding:0;
     border:0;border-radius:6px;background:transparent;color:var(--ink-dim);cursor:pointer;
   }
   .past-cancel svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
   .past-cancel:hover,.past-cancel:focus-visible{color:var(--ink);background:rgb(var(--theme-ink-rgb) / .07);outline:none}
   .past-resume{
-    flex:none;border:1px solid rgb(var(--theme-accent-rgb) / .5);border-radius:6px;padding:5px 9px;
-    background:transparent;color:var(--amber);font-size:9px;letter-spacing:.1em;text-transform:uppercase;cursor:pointer;
+    flex:none;border:1px solid var(--amber);border-radius:6px;padding:5px 8px;
+    background:var(--amber);color:#1b1308;font-size:10px;font-weight:600;letter-spacing:.01em;
+    text-transform:none;cursor:pointer;
   }
-  .past-resume:hover,.past-resume:focus-visible{border-color:var(--amber);background:var(--amber-glow);outline:none}
-  .past-resume:disabled{opacity:.55;cursor:wait}
+  .past-resume:hover,.past-resume:focus-visible{filter:brightness(1.05);outline:1px solid var(--ink);outline-offset:2px}
+  .past-resume:disabled{opacity:.6;cursor:wait}
   .roster .roster-head{font-size:calc(var(--left-text-size,13px) * 15 / 13)}
   .roster-head,.mail-head{font:500 15px var(--rail-sans);letter-spacing:0;text-transform:none;color:var(--ink);border-bottom:0}
   .rail-icon{
@@ -537,14 +549,14 @@
     -webkit-backdrop-filter:blur(18px) saturate(1.08);backdrop-filter:blur(18px) saturate(1.08);
   }
   .roster-bulkbar[hidden]{display:none}
-  .bulk-count{font-size:calc(var(--left-text-size,13px) * 9.5 / 13);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-dim)}
+  .bulk-count{font-size:calc(var(--left-text-size,13px) * 10 / 13);letter-spacing:.02em;color:var(--ink-dim)}
   .bulk-exit{
     border:1px solid rgb(var(--theme-accent-rgb) / .5);border-radius:5px;padding:5px 8px;
-    background:transparent;color:var(--amber);font-size:9px;letter-spacing:.12em;
-    text-transform:uppercase;cursor:pointer;transition:border-color .18s,background .18s,color .18s;
+    background:transparent;color:var(--amber);font-size:10px;letter-spacing:.01em;
+    cursor:pointer;transition:border-color .18s,background .18s,color .18s;
   }
   .bulk-exit:hover,.bulk-exit:focus-visible{border-color:var(--amber);background:var(--amber-glow);outline:none}
-  .bulk-exit.arm{background:var(--amber);color:var(--bg);animation:bulkarm .72s ease-in-out infinite}
+  .bulk-exit.arm{background:var(--amber);color:#1b1308;animation:bulkarm .72s ease-in-out infinite}
   .bulk-exit:disabled{opacity:.5;cursor:wait;animation:none}
   .bulk-actions{display:flex;align-items:center;gap:6px}
   .bulk-reboot{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:29px;white-space:nowrap}
@@ -2741,7 +2753,6 @@ tabsEmpty.className='empty';tabsEmpty.textContent='waiting for sessions…';tabs
 const panes=new Map();          // paneId -> {session, meta, term, fit, host, tab}
 const sessionGroups=new Map();  // session -> DOM group
 const availableSessions=new Map();
-let haveSessionList=false;
 const attachedSessions=new Set();
 const requestedSessions=new Set();
 const manualDetached=new Set();
@@ -5151,14 +5162,6 @@ function handleSessions(items){
   if(!restartingTabs.length)sortSessionGroups(names);
   renderStage();
   applyAutoClaims();
-  if(Array.isArray(items)){
-    haveSessionList=true;
-    const remaining=finishedSelectAgents.filter(agent=>availableSessions.has(agent.name));
-    if(remaining.length!==finishedSelectAgents.length){
-      finishedSelectAgents=remaining;
-      renderRoster();
-    }
-  }
   if(paletteOverlay.classList.contains('on'))renderPalette();
 }
 
@@ -6694,6 +6697,8 @@ const rosterBulkMessage=document.getElementById('rosterBulkMessage');
 const rosterBulkReboot=document.getElementById('rosterBulkReboot');
 const rosterBulkRebootLabel=document.getElementById('rosterBulkRebootLabel');
 const rosterHead=document.getElementById('rosterHead');
+const rosterTitle=document.getElementById('rosterTitle');
+const newAgentBtn=document.getElementById('newAgentBtn');
 const rosterSelectLayer=document.getElementById('rosterSelectLayer');
 const rosterSelectHint=document.getElementById('rosterSelectHint');
 const rosterCloseBtn=document.getElementById('rosterCloseBtn');
@@ -6725,18 +6730,19 @@ const rosterEditor=OrreryRosterEdit.mount({container:rosterEl,getAgent:currentAg
 const bulkSelectedAgents=new Set();
 const BULK_ACTION_ARM_MS=3000;
 let rosterSelectMode=false,bulkActionArmed=null,bulkActionBusy=null,bulkActionArmTimer=null;
-let liveRosterAgents=[],finishedSelectAgents=[],finishedSelectRequest=null;
+let liveRosterAgents=[];
 /* The Morph Header's one open layer and the past roster it fetches on demand.
    `rosterLayer` is 'normal' | 'search' | 'select'; the 3 s poll never reads it. */
 let rosterLayer='normal',pastPeriod='live',pastAgents=[],pastRequest=null;
 let pastConfirmName=null,pastResumeBusy=null,pastStatus='',pastRenderKey='';
-let liveRetiredNames=new Set();
 
 function isBulkSelectableAgent(agent){
-  return Boolean(agent&&agent.name&&agent.lifecycle!=='persistent'&&agent.category!=='warmup'&&
+  // Selection acts on live agents only (review #323): a stopped row from the
+  // full roster must not be checkable or counted by the bulk actions.
+  return Boolean(agent&&agent.name&&isBulkAgentRunning(agent)&&agent.lifecycle!=='persistent'&&agent.category!=='warmup'&&
     agent.category!=='gone'&&agent.category!=='retired'&&
     ![agent.surface,agent.program,agent.cmd].some(value=>/^codex-app/.test(value||''))&&
-    (agent.category==='agent'||isBulkExitEligibleAgent(agent)));
+    agent.category==='agent');
 }
 function isBulkAgentRunning(agent){
   if(!agent)return false;
@@ -6849,13 +6855,8 @@ function setRosterSelectMode(on){
   rosterCol.classList.toggle('select-mode',rosterSelectMode);
   rosterSelectBtn.classList.toggle('on',rosterSelectMode);
   rosterSelectBtn.setAttribute('aria-pressed',String(rosterSelectMode));
-  if(!rosterSelectMode){
-    finishedSelectRequest?.abort();finishedSelectRequest=null;
-    finishedSelectAgents=[];
-  }
   setRosterLayer(rosterSelectMode?'select':'normal');
   renderRoster();
-  if(rosterSelectMode)loadFinishedSelectAgents();
 }
 function toggleBulkAgent(name){
   const agent=currentAgentNamed(name);
@@ -6946,7 +6947,6 @@ function finishAgentExits(exits){
   ]);
   const dust=window.OrreryExitDust;
   const departed=new Set(exits.map(([name])=>name));
-  finishedSelectAgents=finishedSelectAgents.filter(agent=>!departed.has(agent.name));
   for(const [name,action] of exits){
     const group=sessionGroups.get(name);
     dust?.play(tiles.get(name),rosterEl);
@@ -7086,6 +7086,8 @@ function setRosterLayer(next){
   setHidden(rosterSelectLayer,!select);
   setAttr(rosterSearchBtn,'aria-expanded',String(search));
   setHidden(rosterCloseBtn,rosterLayer==='normal');
+  setHidden(newAgentBtn,rosterLayer!=='normal');
+  setText(rosterTitle,search?'Find':select?'Select':'Agents');
   rosterHead.classList.toggle('is-open',rosterLayer!=='normal');
   if(rosterLayer!=='normal'&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
     (search?rosterSearch:rosterSelectLayer).animate(
@@ -8197,8 +8199,7 @@ function renderRoster(){
     if(!seen.has(name)){restarting.push(original);seen.add(name);}
   });
   // The live poll may retire a row while Select still has an older session snapshot.
-  const agents=liveRosterAgents.concat(restarting,finishedSelectAgents.filter(agent=>
-    !seen.has(agent.name)&&!liveRetiredNames.has(agent.name)));
+  const agents=liveRosterAgents.concat(restarting);
   descriptorStore.retain(agents.map(agent=>agent.name));
   agents.forEach(agent=>{agent.descriptor=descriptorStore.get(agent,agents);});
   currentAgents=agents;
@@ -8222,20 +8223,6 @@ function renderRoster(){
   if(detailAnchor)showAgentDetail(detailAnchor);
   document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:liveRosterAgents}}));
   if(paletteOverlay.classList.contains('on'))renderPalette();
-}
-async function loadFinishedSelectAgents(){
-  // A finished agent is selectable while its tmux shell still exists.
-  const controller=new AbortController();finishedSelectRequest=controller;
-  try{
-    const response=await fetch('/telemetry/agents',{cache:'no-store',signal:controller.signal});
-    const agents=response.ok?(await response.json()).agents:null;
-    if(controller.signal.aborted||!Array.isArray(agents))return;
-    finishedSelectAgents=agents.filter(agent=>agent?.category==='finished'&&!isRetiredRosterAgent(agent)&&
-      isBulkSelectableAgent(agent)&&(!haveSessionList||availableSessions.has(agent.name)))
-      .map(prepareRosterRow);
-    if(finishedSelectAgents.length)renderRoster();
-  }catch(_){/* The next Select entry can retry. */}
-  finally{if(finishedSelectRequest===controller)finishedSelectRequest=null;}
 }
 /* ── past agents in the Morph Header ──
    The 3 s poll is still `?scope=live`; a period pill asks for the dashboard's
@@ -8341,7 +8328,7 @@ function pastRowElement(agent){
   row.className='agent past'+(info.resumable?'':' unavailable');
   row.dataset.pastName=agent.name;
   const role=RosterHistory.rowRole(agent);
-  row.setAttribute('aria-label',[agent.name,role,info.resumable?'Resume':info.reason].filter(Boolean).join(' · '));
+  row.setAttribute('aria-label',[agent.name,role,info.resumable?'Resume':info.reason].filter(Boolean).join(', '));
   row.title=info.resumable?`Resume ${agent.name}`:info.reason;
   if(!info.resumable){row.setAttribute('aria-disabled','true');row.tabIndex=-1;}
   row.append(pastRowMedal(agent),pastRowBody(agent));
@@ -8377,8 +8364,7 @@ function pastConfirmElement(agent){
     card.append(note);
   }
   const actions=document.createElement('div');actions.className='past-confirm-actions';
-  const model=[agent.model_id||agent.model,AGENT_DETAIL_HARNESSES.get(agent.harness_kind)||agent.program]
-    .filter(Boolean).join(' · ')||'Model not recorded';
+  const model=RosterHistory.modelLabel(agent,AGENT_DETAIL_HARNESSES.get(agent.harness_kind));
   const runtime=document.createElement('span');runtime.className='past-confirm-runtime';
   runtime.textContent=model;runtime.title=model;
   const cancel=document.createElement('button');cancel.type='button';cancel.className='past-cancel';
@@ -8541,7 +8527,7 @@ async function pollAgents(){
     }
     const d=await response.json();
     if(annotationEpoch!==rosterAnnotationEpoch||!Array.isArray(d?.agents))return false;
-    liveRetiredNames=pruneRetiredPins(d);
+    pruneRetiredPins(d);
     // warmup(warm-*/pending-*) はプール予熱でありエージェントではない。
     // 従来は名前順で最下部に沈んで見えなかったが、recency ソート導入で
     // 浮上するようになったため明示除外（claim され改名された時点で現れる）。
