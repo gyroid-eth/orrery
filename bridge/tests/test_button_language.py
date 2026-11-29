@@ -82,6 +82,15 @@ def test_reader_header_is_the_shared_component_without_text_glyphs():
         assert {h.split('-')[1] for h in hrefs} == {'a', 'b', 'c'}
 
 
+def test_latest_is_the_same_component_as_the_other_reader_keys():
+    view = (BRIDGE / 'conversation_view.js').read_text()
+    assert 'oc-btn oc-btn--standard oc-btn--m conversation-latest' in view
+    assert "root.OrreryIcons?.markup('latest')" in view
+    # The old pane-control box must not come back on this key.
+    assert 'cockpit-control pane-icon conversation-latest' not in view
+    assert '\n.conversation-bottom .conversation-latest{background' not in (BRIDGE / 'conversation_view.css').read_text()
+
+
 def test_preview_actions_use_the_bundle_and_a_tray():
     preview = (BRIDGE / 'conversation_preview.js').read_text()
     assert "const ICON_NAMES={reply:'reply',back:'back',source:'code',fullscreen:'fullscreen',reveal:'folder',close:'close'}" in preview

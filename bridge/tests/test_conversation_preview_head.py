@@ -49,7 +49,7 @@ def open_ref(js, wait, index):
     time.sleep(.2)
 
 
-HEAD = """(()=>[...document.querySelectorAll('.conversation-preview-head > button')].map(b=>{
+HEAD = """(()=>[...document.querySelectorAll('.conversation-preview-head .oc-tray > button')].map(b=>{
   const r=b.getBoundingClientRect();return {cls:b.className.split(' ').pop(),text:b.textContent.trim(),label:b.getAttribute('aria-label'),title:b.title,
     top:Math.round(r.top),w:Math.round(r.width),h:Math.round(r.height),svg:b.querySelectorAll('svg').length,pressed:b.getAttribute('aria-pressed')}}))()"""
 

@@ -99,7 +99,7 @@
 .conversation-tool-times{flex:0 1 auto;min-width:0;max-width:35%;overflow:hidden;text-overflow:ellipsis;margin-left:auto;color:var(--ink-faint);font-size:calc(var(--conversation-text-size) * 9 / 13);white-space:nowrap;font-variant-numeric:tabular-nums}
 .conversation-truncated{font:calc(var(--conversation-text-size) * 10 / 13) var(--mono);color:var(--ink-faint);padding-top:8px}
 .conversation-bottom{position:absolute;right:18px;bottom:14px;z-index:2;padding:0}
-.conversation-bottom .conversation-latest{background:var(--panel)}
+:root[data-button-style] .conversation-bottom .conversation-latest{background:var(--panel)}
 .conversation-panel [hidden]{display:none}
 .screen.conversation-open.conversation-full{--conversation-width:100%}
 .screen.conversation-open.conversation-full .termstage>.termhost:not(.follow){right:0}
@@ -112,7 +112,7 @@
 .conversation-full .conversation-scroll{padding-left:24px;padding-right:24px}
 .conversation-full .conversation-events{max-width:960px;margin:0 auto}
 .conversation-files{display:flex;flex-wrap:wrap;gap:6px;padding-top:10px}
-.conversation-panel :is(.conversation-file,.conversation-older,.conversation-latest){font-size:calc(var(--conversation-text-size) * 9 / 13)}
+.conversation-panel :is(.conversation-file,.conversation-older){font-size:calc(var(--conversation-text-size) * 9 / 13)}
 .conversation-file{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;text-transform:none}
 .conversation-diff{margin-top:10px;border:1px solid var(--hair);border-radius:6px;overflow:hidden}
 .conversation-diff-summary{padding:9px;cursor:pointer;font:calc(var(--conversation-text-size) * 10 / 13)/1.6 var(--mono);color:var(--ink-dim)}
