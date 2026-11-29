@@ -117,13 +117,17 @@ function stateGlyph(agent){
   if(state==='ask'||agent&&agent.annot&&agent.annot.attention)return '!';
   return '';
 }
-function drawStateGlyph(target,agent,x,y,large){
-  const glyph=stateGlyph(agent);if(!glyph)return;
+function drawStateGlyph(target,{glyph,glyphStartedAt,x,y},large){
+  if(!glyph)return;
   const radius=large?36:14,offset=large?31:13;
   const group=svgEl('g',{class:'orrery-state-glyph '+(glyph==='?'?'question':'attention')});
   group.appendChild(svgEl('circle',{class:'orrery-state-orbit',cx:x,cy:y,r:radius,pathLength:'100'}));
-  const text=svgEl('text',{x:x+offset,y:y-offset+1,'text-anchor':'middle'});
-  text.textContent=glyph;group.appendChild(text);target.appendChild(group);
+  // Give WebKit a local origin for scaling SVG text, separate from its position by the node.
+  const anchor=svgEl('g',{transform:`translate(${x+offset} ${y-offset+1})`});
+  const text=svgEl('text',{x:0,y:0,'text-anchor':'middle'});
+  text.style.animationDelay=`${glyphStartedAt-performance.now()}ms`;
+  text.textContent=glyph;
+  anchor.appendChild(text);group.appendChild(anchor);target.appendChild(group);
 }
 function initials(name){
   const capitals=String(name).match(/[A-Z](?=[a-z]|$)/g);
@@ -562,6 +566,7 @@ function newNodeStart(name,target,dimensions){
 }
 function prepareMotion(surface,layout,viewportChanged=false){
   const instant=viewportChanged||!surface.initialized||motionIsReduced();
+  const now=performance.now();
   surface.layoutDimensions={
     ...surface.dimensions,width:layout.width,height:layout.height,
   };
@@ -583,6 +588,12 @@ function prepareMotion(surface,layout,viewportChanged=false){
     state.baseX=target.x;state.baseY=target.y;
     state.agent=target.agent;state.hue=target.hue;
     state.working=target.working;
+    const glyph=stateGlyph(target.agent);
+    if(glyph!==state.glyph){
+      // SVG nodes are rebuilt on refresh. Keep the current attention's start time.
+      state.glyph=glyph;
+      state.glyphStartedAt=now;
+    }
     state.promoted=Boolean(target.promoted);
     state.promotionPartner=target.promotionPartner||null;
     state.targetOpacity=1;state.removing=false;
@@ -922,7 +933,7 @@ function drawMiniAgent(target,defs,position,index,dimensions){
   // DOM order. Drawn before the <image>, "someone is waiting on you" was
   // silently painted over by the face (2026-08-06).
   const providerLabel=drawProviderBadge(face,agent,x,y,portraitRadius);
-  drawStateGlyph(face,agent,x,y,false);
+  drawStateGlyph(face,position,false);
   drawAgentCaption(group,position,dimensions,providerLabel,!OC.bindMiniAgentDetail,action);
   const arrival=miniArrivalSubjects.get(agent.name);
   if(arrival)paintMiniArrivalCaption(group,agent,arrival);
@@ -976,7 +987,7 @@ function drawPlanetAgent(target,defs,position,index){
   // After the motion ring, not before: the rotating arc was painting over the
   // state orbit that sits just outside it.
   const providerLabel=drawProviderBadge(group,agent,x,y,portraitRadius,26);
-  drawStateGlyph(group,agent,x,y,true);
+  drawStateGlyph(group,position,true);
   drawAgentCaption(group,position,PLANET,providerLabel);
   target.appendChild(group);
   return group;
