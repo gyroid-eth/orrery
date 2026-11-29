@@ -373,7 +373,7 @@ The composer pastes into the target pane and checks that the input is ready befo
 
 There is a guard that prevents accidental sending on Enter during IME composition. The send history is also stored in `localStorage`.
 
-The send button works like `Enter`. Once acceptance is confirmed, you see `Sent to <agent>`. You can send plain text from the composer while Hermes is working. Hermes handles it according to its busy-input setting, which defaults to interrupting the current turn. Automatic ORRERY Mail notifications wait while Hermes is busy.
+The send button works like `Enter`. Once acceptance is confirmed, you see `Sent to <agent>`. The terminal does not always answer; then the text stays in the composer with a warning icon and `Not confirmed`, with the sentence on hover. The prompt may already be there, so use the arrow button (send again), or the × button (dismiss) if it did not arrive. Sending the identical text by reflex is blocked. A late acceptance from the terminal clears the composer automatically. You can send plain text from the composer while Hermes is working. Hermes handles it according to its busy-input setting, which defaults to interrupting the current turn. Automatic ORRERY Mail notifications wait while Hermes is busy.
 
 When the selected agent is working and the composer has no draft, attachment, or explicit recipient, the send button becomes the stop button (■). When a suggestion menu is open, `Esc` closes it first.
 

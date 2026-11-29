@@ -315,6 +315,62 @@ async def test_receipt_is_bound_to_pane_session_and_bridge_incarnation(tmp_path,
 
 
 
+@pytest.mark.asyncio
+async def test_refusal_reason_travels_with_the_receipt(tmp_path):
+    """The cockpit cannot name a refusal the backend does not send."""
+    replies = []
+
+    async def reply(value):
+        replies.append(value)
+
+    async def refuse(pane, text, *, diagnostics=None):
+        diagnostics['reason'] = 'input-not-found'
+        return 'refused'
+
+    async def accept(pane, text, *, diagnostics=None):
+        return 'accepted'
+
+    manager = backend.SessionBridgeManager('tmux', history_dir=tmp_path)
+    peer = SimpleNamespace(send_json=reply)
+    packet = dict(type='submit-prompt', session='Fixture', paneId='%1',
+                  incarnation='a' * 32, inputAck='1:5', data='fixture text')
+    for write in (refuse, accept):
+        manager.states['Fixture'] = SimpleNamespace(bridge=SimpleNamespace(
+            panes={'%1': object()}, submit_prompt=write, _incarnation='a' * 32,
+            config=SimpleNamespace(session='Fixture', tmux_bin='tmux')))
+        await manager.handle_message(peer, {'Fixture'}, packet)
+    assert replies == [
+        dict(type='input-ack', id='1:5', paneId='%1', status='refused', reason='input-not-found'),
+        dict(type='input-ack', id='1:5', paneId='%1', status='accepted'),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_routing_report_separates_unconfirmed_delivery_from_refusal(capsys):
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+
+    app = web.Application()
+    app.router.add_post('/telemetry/prompt-routing-failure', backend.log_unrouted_prompt)
+    async with TestClient(TestServer(app)) as client:
+        for reason in ('delivery-unconfirmed', 'delivered-not-cleared', 'dispatch-failed'):
+            reply = await client.post('/telemetry/prompt-routing-failure',
+                                      json={'recipient': 'Fixture', 'reason': reason})
+            assert reply.status == 204
+        reply = await client.post('/telemetry/prompt-routing-failure',
+                                  json={'recipient': 'Fixture', 'reason': 'invented'})
+        assert reply.status == 400
+    log = capsys.readouterr().err.splitlines()
+    assert [json.loads(line.removeprefix('[orrery action] ')) for line in log] == [
+        dict(operation='submit-prompt', recipient='Fixture', status='unknown',
+             confirmed=False, reason='delivery-unconfirmed'),
+        dict(operation='submit-prompt', recipient='Fixture', status='unknown',
+             confirmed=False, reason='delivered-not-cleared'),
+        dict(operation='submit-prompt', recipient='Fixture', status='refused',
+             confirmed=False, reason='dispatch-failed'),
+    ]
+
+
 def test_input_readiness_uses_the_editor_and_rejects_selected_completions():
     def observe(lines, cursor, column):
         return submission.frame(f'/tmp/fixture.sock\t100\t%1\t200\t{cursor}\t0\t{column}\t1\tclaude',

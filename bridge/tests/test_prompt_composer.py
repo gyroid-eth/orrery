@@ -3,6 +3,7 @@
 import base64
 import json
 import os
+import time
 from pathlib import Path
 
 import pytest
@@ -42,6 +43,138 @@ def test_slash_submission_keeps_an_unconfirmed_draft_and_explains_why(cockpit, s
     assert js('promptInput.value') == ('' if status == 'accepted' else '/status')
     if reason:
         assert reason in js('toastEl.textContent')
+
+
+UNCONFIRMED_DIAGNOSTICS = """window.diag=[];const baseFetch=fetch;
+      window.fetch=(url,options)=>url==='/telemetry/prompt-routing-failure'
+        ? (diag.push(JSON.parse(options.body)),Promise.resolve(new Response(null,{status:204})))
+        : baseFetch(url,options);"""
+
+
+def test_an_unconfirmed_send_is_marked_and_cannot_go_out_twice(cockpit):
+    """A timeout after the paste can still have left the prompt in the agent."""
+    js, wait, _ = terminal(cockpit)
+    js(UNCONFIRMED_DIAGNOSTICS + """
+      window.attempts=0;
+      window.send=packet=>{
+        packets.push(packet);
+        if(packet.type==='submit-prompt'){
+          const second=++attempts>1;
+          queueMicrotask(()=>handle({type:'input-ack',paneId:packet.paneId,
+            id:packet.inputAck,status:second?'accepted':'unknown'}));
+        }
+        return true;
+      };
+      promptInput.value='Generated unconfirmed prompt';sendPrompt();""")
+    wait('!promptBusy')
+    assert js('promptInput.value') == 'Generated unconfirmed prompt'
+    assert not js('promptUnconfirmed.hidden')
+    # One short word inline; the recipient and the sentence are on hover, and
+    # the inline text stays clear of joiners like '→' and '·'.
+    assert js('promptUnconfirmedMsg.textContent') == 'Not confirmed'
+    assert js("promptUnconfirmed.textContent.includes('→')") is False
+    assert js("promptUnconfirmed.textContent.includes('·')") is False
+    assert js("promptUnconfirmed.title.includes('ReviewFixture')")
+    assert js("promptUnconfirmed.getAttribute('aria-label')===promptUnconfirmed.title")
+    assert js("promptUnconfirmedAgain.textContent.trim()") == ''
+    assert js('promptUnconfirmedAgain.title') == 'Send the same prompt again'
+    assert js("promptUnconfirmedDismiss.getAttribute('aria-label')") == 'Dismiss: the prompt did not arrive'
+    assert js('diag') == [{'recipient': 'ReviewFixture', 'reason': 'delivery-unconfirmed'}]
+    js('packets.length=0;sendPrompt()')
+    time.sleep(.3)
+    assert js("packets.filter(packet=>packet.type==='submit-prompt')") == []
+    assert js("toastEl.textContent.includes('Delivery unconfirmed')")
+    js('promptUnconfirmedAgain.click()')
+    wait("!promptBusy&&packets.filter(packet=>packet.type==='submit-prompt').length===1")
+    assert js('promptInput.value') == ''
+    assert js('promptUnconfirmed.hidden')
+
+
+def test_a_slow_ack_still_clears_the_draft_it_proved_was_delivered(cockpit):
+    """A backend answer that lands after the cockpit's own receipt deadline."""
+    js, wait, _ = terminal(cockpit)
+    js(UNCONFIRMED_DIAGNOSTICS + """
+      window.slowTimers=[];const liveTimeout=window.setTimeout;
+      window.setTimeout=(callback,delay,...rest)=>{
+        if(delay===6500){slowTimers.push(callback);return -1;}
+        return liveTimeout(callback,delay,...rest);
+      };
+      window.send=packet=>{
+        packets.push(packet);
+        if(packet.type==='submit-prompt')window.finishSlowAck=()=>handle({type:'input-ack',paneId:packet.paneId,
+          id:packet.inputAck,status:'accepted'});
+        return true;
+      };
+      promptInput.value='Delivered after the receipt deadline';void sendPrompt();""")
+    wait("typeof finishSlowAck==='function'&&slowTimers.length===1")
+    js('slowTimers.forEach(callback=>callback())')
+    wait('!promptBusy')
+    assert js('promptInput.value') == 'Delivered after the receipt deadline'
+    assert not js('promptUnconfirmed.hidden')
+    js('finishSlowAck()')
+    wait("promptInput.value===''")
+    assert js('promptUnconfirmed.hidden')
+    assert js('promptUnconfirmed.title') == ''
+    assert js('diag') == [{'recipient': 'ReviewFixture', 'reason': 'delivery-unconfirmed'},
+                          {'recipient': 'ReviewFixture', 'reason': 'delivered-not-cleared'}]
+
+
+def test_a_refused_send_keeps_the_plain_draft_without_a_mark(cockpit):
+    js, wait, _ = terminal(cockpit)
+    js(UNCONFIRMED_DIAGNOSTICS + """
+      window.send=packet=>{
+        packets.push(packet);
+        if(packet.type==='submit-prompt')queueMicrotask(()=>handle({type:'input-ack',paneId:packet.paneId,
+          id:packet.inputAck,status:'refused'}));
+        return true;
+      };
+      promptInput.value='Never pasted';sendPrompt();""")
+    wait('!promptBusy')
+    assert js('promptInput.value') == 'Never pasted'
+    assert js('promptUnconfirmed.hidden')
+    assert js('diag') == []
+
+
+def test_a_refusal_shows_why_beside_the_composer(cockpit):
+    """The terminal's reason reaches the operator, not only the log."""
+    js, wait, _ = terminal(cockpit)
+    js("""window.attempts=0;
+      window.send=packet=>{
+        packets.push(packet);
+        if(packet.type==='submit-prompt'){
+          const second=++attempts>1;
+          queueMicrotask(()=>handle({type:'input-ack',paneId:packet.paneId,id:packet.inputAck,
+            status:second?'accepted':'refused',reason:second?undefined:'input-not-found'}));
+        }
+        return true;
+      };
+      promptInput.value='Generated prompt for a dialog-stuck terminal';sendPrompt();""")
+    wait('!promptBusy')
+    assert js('promptInput.value') == 'Generated prompt for a dialog-stuck terminal'
+    assert js("toastEl.textContent.includes('Not sent to ReviewFixture (no input box)')")
+    assert not js('promptRefusal.hidden')
+    assert js('promptRefusalText.textContent') == 'no input box'
+    detail = js('promptRefusal.title')
+    assert 'ReviewFixture' in detail and 'message box' in detail and 'selection dialog' in detail
+    assert js("promptRefusal.getAttribute('aria-label')") == detail
+    js('promptInput.dispatchEvent(new Event("input"));packets.length=0;sendPrompt()')
+    wait("!promptBusy&&packets.some(packet=>packet.type==='submit-prompt')")
+    assert js('promptRefusal.hidden')
+
+
+def test_an_unknown_refusal_reason_is_named_in_the_operators_words(cockpit):
+    js, wait, _ = terminal(cockpit)
+    js("""window.send=packet=>{
+        packets.push(packet);
+        if(packet.type==='submit-prompt')queueMicrotask(()=>handle({type:'input-ack',paneId:packet.paneId,
+          id:packet.inputAck,status:'refused',reason:'unmapped-code'}));
+        return true;
+      };
+      promptInput.value='Generated prompt with an unmapped refusal';sendPrompt();""")
+    wait('!promptBusy')
+    assert js('promptRefusalText.textContent') == 'not accepted'
+    assert 'unmapped-code' in js('promptRefusal.title')
+    assert js("toastEl.textContent.includes('Not sent to ReviewFixture (not accepted)')")
 
 
 def test_multiline_paste_refusal_explains_why_and_keeps_draft(cockpit):

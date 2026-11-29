@@ -276,7 +276,17 @@ protocol の pane `split` / `close` は `orrery-` prefix の管理 session だ�
 
 ## prompt が送信されない
 
-composer は端末の入力を確かめてから Enter を送ります。`Not sent to` に slash command の理由が出たら、端末で入力と候補を確認してください。`Delivery unconfirmed for` が出たら、再送する前に端末に届いたかを確認します。
+composer は端末の入力を確かめてから Enter を送ります。送れなかったときは `Not sent to <名前>` と一緒に、端末が断った理由を短く出します（例: `no input box`）。文での説明は、送信欄の左に出るその表示に mouse を乗せると読めます。`Not sent to` に slash command の理由が出たら、端末で入力と候補を確認してください。
+
+理由の名前（`input-not-found` など）は cockpit backend の log に残ります。log の場所は起動のしかたで変わります。
+
+| 起動のしかた | log |
+| --- | --- |
+| macOS の ORRERY.app | `~/Library/Logs/ORRERY/backend.log` |
+| Windows 11 + WSL2 の ORRERY.app | WSL2 側の `~/.local/state/orrery/windows-cockpit-8791.log`（`XDG_STATE_HOME` を設定していれば `$XDG_STATE_HOME/orrery/`。8791 は使っている port） |
+| `scripts/start-cockpit.sh` を端末で実行 | その端末の表示 |
+
+`[orrery action]` で始まる行を探します。送信の失敗は `{"operation": "submit-prompt", ..., "reason": "input-not-found"}` の形です。`Delivery unconfirmed for` が出たら、送信欄にその文が残り、`Not confirmed` と表示されます（説明はその表示に hover）。端末に届いている可能性があるので、矢印のボタン（send again）で再送するか、× のボタン（dismiss）で表示だけ消してください。同じ文をそのまま送信し直す操作は止められます。遅れて端末から受理が返れば送信欄は自動で空になります。
 
 - active pane が正しいか
 - IME composition 中ではないか
