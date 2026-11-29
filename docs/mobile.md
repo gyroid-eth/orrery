@@ -354,6 +354,8 @@ Terminalだけを戻す場合は共有設定を`false`にするか項目を除�
 
 Reader の権限アイコンを押すと、会話を残したまま **Session controls** が開きます。**Send from phone** が有効なときに操作でき、Computer use と Browser use の現在値、デスクトップと同じ選択肢、**Unknown** の理由が表示されます。権限変更は確認後に同じ会話を再開し、**Restarting…** と結果を表示します。**Exit agent** も確認後に実行し、停止を確認できたか表示します。
 
+両方を変更できる場合は、同じ画面で Computer use と Browser use を選び、**Restart** を1回押して反映します。片方だけを選んでも同じ手順です。停止済みのエージェントには **Resume** が表示されます。
+
 権限変更は legacy の対応するエージェントで使えます。fresh では起動中の対象を確認できた場合に **Exit agent** を使えます。権限の項目には fresh で変更できない理由を表示します。権限変更のための Exit が済んでから **Send from phone** をオフにした場合は、停止したことと再開を見送ったことを表示します。
 
 起動の識別子は Telemetry API 60 で追加されました。Cockpit は `session_action_revision` capability を確認してから識別子を要求します。

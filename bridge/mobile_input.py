@@ -337,7 +337,7 @@ class InputCoordinator:
                                       max(.001,deadline-time.monotonic()))
 
     async def request(self,operation,payload, *, expanded_preview=False, attachment_label=None,
-                      session_capability=False, managed_send=False):
+                      session_capability=False, managed_send=False, permission_batch=False):
         fields={'capability':set(),'targets':{'name'},'preview':{'choice'},'prepare':{'choice','revision','text'},
                 'commit':{'intent','confirmation'},'cancel':{'intent'},'status':{'intent'},
                 'image':{'choice','revision','image'},'file':{'choice','revision','file'}}
@@ -366,7 +366,8 @@ class InputCoordinator:
         if payload['epoch']!=self.epoch:raise InputRefused('input_epoch_changed')
         if operation=='session':
             if self.session_controls is None:raise InputRefused('input_unavailable')
-            return self._reply(**await self.session_controls.request(session_request,scope,managed_send=managed_send))
+            return self._reply(**await self.session_controls.request(session_request,scope,managed_send=managed_send,
+                                                                    permission_batch=permission_batch))
         if operation in {'targets','preview','prepare','image','file'} and not self.enabled:raise InputRefused('input_disabled')
         if operation in {'image','file'}:
             import mobile_image
@@ -622,6 +623,9 @@ def install_routes(app,coordinator):
         session_capability=request.headers.getall('X-ORRERY-Mobile-Session-Controls',[])
         if session_capability and (operation!='capability' or session_capability!=['1']):
             return reply({'error':'input_request_denied'},403)
+        permission_batch=request.headers.getall('X-ORRERY-Mobile-Permission-Batch',[])
+        if permission_batch and (operation!='session' or permission_batch!=['1']):
+            return reply({'error':'input_request_denied'},403)
         managed_send=request.headers.getall('X-ORRERY-Mobile-Managed-Send',[])
         if managed_send and (operation!='session' or managed_send!=['1']):
             return reply({'error':'input_request_denied'},403)
@@ -629,6 +633,7 @@ def install_routes(app,coordinator):
             options={'expanded_preview':True} if limits else {}
             if labels:options['attachment_label']=unquote(labels[0],errors='strict')[:256]
             if session_capability:options['session_capability']=True
+            if permission_batch:options['permission_batch']=True
             if managed_send:options['managed_send']=True
             return reply(await coordinator.request(operation,payload,**options))
         except InputRefused as error:

@@ -42,9 +42,12 @@ def test_desktop_roster_controls_supply_choices_and_observation(harness, options
     async def run():
         async def dashboard(path, *, timeout):
             assert path == "/api/agents"
-            return {"agents":[roster_row(harness, options=options)]}
+            return {"agents":[{**roster_row(harness, options=options), "permission_batch":True}]}
         controls = MobileSessions(SessionActions(dashboard), lambda: True)
-        result = await controls.request(dict(action="view", name=NAME), SCOPE)
+        view = dict(action="view", name=NAME)
+        assert "permission_batch" not in await controls.request(view, SCOPE)
+        result = await controls.request(view, SCOPE, permission_batch=True)
+        assert result["permission_batch"] is True
         assert result["can_exit"] and result["ticket"]
         assert result["controls"]["computer_use"]["options"] == ["off", "view", "control"]
         assert result["controls"]["computer_use"]["value"] is None
@@ -56,13 +59,19 @@ def test_desktop_roster_controls_supply_choices_and_observation(harness, options
 
 
 @pytest.mark.parametrize("case", ["success", "invalidated", "different_scope", "preflight_refused",
-                                   "changed_after_stop", "resume_refused", "disabled_after_check"])
-def test_restart_sequence_and_failure_boundaries(case):
+                                   "changed_after_stop", "resume_refused", "disabled_after_check",
+                                   "unsupported_setting", "unavailable_after_stop"])
+@pytest.mark.parametrize("combined", [False, True])
+def test_restart_sequence_and_failure_boundaries(case, combined):
     async def run():
         calls = []
         enabled = True
-        original = roster_row()
-        stopped = roster_row(running=False)
+        limited = ("off", "temporary")
+        full = ("off", "temporary", "personal")
+        original = roster_row(options=limited if case == "unsupported_setting" else full)
+        stopped = roster_row(running=False, options=limited if case == "unavailable_after_stop" else full)
+        if combined:
+            original["permission_batch"] = stopped["permission_batch"] = True
         if case == "changed_after_stop":
             stopped["history_session_id"] = "another-history"
         async def dashboard(path, payload=None, *, timeout):
@@ -86,20 +95,24 @@ def test_restart_sequence_and_failure_boundaries(case):
                 return {"ok":False, "error":"Resume refused"}
             return {"ok":True, "action":"resumed", "tools_changed":True}
         controls = MobileSessions(SessionActions(dashboard), lambda: enabled)
-        view = await controls.request(dict(action="view", name=NAME), SCOPE)
-        action = dict(action="browser_mode", value="personal", ticket=view["ticket"])
+        view = await controls.request(dict(action="view", name=NAME), SCOPE, permission_batch=combined)
+        assert view.get("permission_batch", False) is combined
+        changes = {"browser_mode":"personal", **({"computer_use":"control"} if combined else {})}
+        action = dict(action="permissions" if combined else "browser_mode",
+                      value=changes if combined else "personal", ticket=view["ticket"])
         scope = ("other@example.test", SCOPE[1]) if case == "different_scope" else SCOPE
         result = await controls.request(action, scope)
         assert result["ok"] is (case == "success")
         request = dict(session=NAME, open=False, open_terminal=False,
-                       permission={"history_session_id":"fixture-history", "browser_mode":"personal"})
+                       permission={"history_session_id":"fixture-history", **changes})
         stages = {
             "different_scope": [], "invalidated": [("/api/agents", None)],
+            "unsupported_setting": [("/api/agents", None)],
             "preflight_refused": [("/api/agents", None), ("/api/jump", {**request, "check_only":True, "expected_start":LAUNCH})],
         }
         checked = stages["preflight_refused"]
         exited = [*checked, ("/api/exit", {"session":NAME,"history_session_id":"fixture-history","expected_start":LAUNCH}), ("/api/agents", None)]
-        stages.update(disabled_after_check=checked, changed_after_stop=exited,
+        stages.update(disabled_after_check=checked, changed_after_stop=exited, unavailable_after_stop=exited,
                       success=[*exited, ("/api/jump", {**request,"expected_start":"stopped"})], resume_refused=[*exited, ("/api/jump", {**request,"expected_start":"stopped"})])
         assert calls[1:] == stages[case]
         if case == "resume_refused":

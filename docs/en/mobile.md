@@ -352,6 +352,8 @@ To disable only Terminal, set the shared field to `false` or remove it, also rem
 
 With **Send from phone** enabled, tap the permission icons to open **Session controls** over the conversation. The sheet shows the same Computer use and Browser use choices as the desktop, along with the reason when a setting is **Unknown**. Confirm a change to see **Restarting…** and the result as the same conversation resumes. **Exit agent** also asks for confirmation and reports whether the session stopped.
 
+When both settings are available, choose one or both in the same sheet and tap **Restart** once to apply them. For a stopped agent, the button reads **Resume**.
+
 Permission changes are available for eligible agents in legacy mode. In fresh mode, **Exit agent** is available when Cockpit can verify the running launch. The permission rows explain why changes are disabled in fresh mode. If you turn off **Send from phone** after the session exits during a permission change, Reader reports that the session stopped and that it skipped resume.
 
 Telemetry API 60 introduces launch identifiers. Cockpit requires an identifier when Telemetry advertises the `session_action_revision` capability.

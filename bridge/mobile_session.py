@@ -21,7 +21,7 @@ def valid(payload):
                 and (not fields or fields == REF and isinstance(payload["mail_instance_id"], str)
                      and INSTANCE.fullmatch(payload["mail_instance_id"]) is not None
                      and type(payload["mail_agent_id"]) is int and payload["mail_agent_id"] > 0))
-    if action not in ("exit", "computer_use", "browser_mode") or not valid_action(action, payload.get("value")):
+    if action not in ("exit", "computer_use", "browser_mode", "permissions") or not valid_action(action, payload.get("value")):
         return False
     fields = {"action", "ticket"} | ({"value"} if action != "exit" else set())
     return set(payload) == fields and isinstance(payload["ticket"], str) and INSTANCE.fullmatch(payload["ticket"]) is not None
@@ -39,7 +39,7 @@ class MobileSessions:
         self.generation += 1
         self.tickets.clear()
 
-    async def request(self, payload, scope, *, managed_send=False):
+    async def request(self, payload, scope, *, managed_send=False, permission_batch=False):
         generation = self.generation
         owner, _reader = scope
         saved = self.saved_generation(owner) if managed_send and self.saved_generation else None
@@ -94,5 +94,8 @@ class MobileSessions:
                 del self.tickets[next(iter(self.tickets))]
             ticket = secrets.token_hex(16)
             self.tickets[ticket] = (now + TICKET_SECONDS, scope, row, ref, managed_send, saved)
-        return dict(ok=True, controls=controls, can_exit=can_exit, ticket=ticket,
-                    managed_launch=row.get("permission_managed_launch") is True)
+        reply = dict(ok=True, controls=controls, can_exit=can_exit, ticket=ticket,
+                     managed_launch=row.get("permission_managed_launch") is True)
+        if permission_batch and row.get("permission_batch") is True and all(control["action"] for control in controls.values()):
+            reply["permission_batch"] = True
+        return reply

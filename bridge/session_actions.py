@@ -17,7 +17,7 @@ REF = {"mail_instance_id", "mail_agent_id"}
 CONVERSATION = ("history_session_id", "harness_kind", "parent_state", "project_key",
                 "permission_managed_launch", "mail_instance_id", "mail_agent_id")
 TARGET = (*CONVERSATION, "created", "running", "category", "program", "session_action_revision",
-          "computer_use", "browser_use", "browser_mode")
+          "computer_use", "browser_use", "browser_mode", "permission_batch")
 FRESH_PERMISSION_REASON = "Permission changes are unavailable in fresh mode"
 WAIT_SECONDS = 30
 WAIT_STEP = 1.5
@@ -49,6 +49,9 @@ def valid_action(action, value):
         return value in COMPUTER
     if action == "browser_mode":
         return value in BROWSER
+    if action == "permissions":
+        return (isinstance(value, dict) and set(value) == {"computer_use", "browser_mode"}
+                and value["computer_use"] in COMPUTER and value["browser_mode"] in BROWSER)
     return action == "browser_use" and type(value) is bool
 
 
@@ -208,19 +211,22 @@ class SessionActions:
         version = await self.dashboard("/api/version", timeout=5)
         return version.get("api", 0) >= LAUNCH_PROOF_API and version.get("session_action_revision") is True
 
-    async def _change(self, row, ref, authorized, action, value, api):
-        key = permission_key(action)
-        current = setting(row, key, fresh=self.fresh, legacy_api=api)
-        effect = current["effect"]
-        invalid = (action == "browser_mode" and value not in current["options"]
-                   or action == "browser_use" and api >= 54
-                   or value == (current["raw"] if action == "browser_use" else current["value"]))
-        if current["reason"] or invalid:
-            raise Refused(current["reason"] or "This setting is no longer available")
+    async def _change(self, row, ref, authorized, changes, api):
+        effect = "restart" if row.get("running") is True else "resume"
+        for action, value in changes.items():
+            current = setting(row, permission_key(action), fresh=self.fresh, legacy_api=api)
+            invalid = (action == "browser_mode" and value not in current["options"]
+                       or action == "browser_use" and api >= 54
+                       or value == (current["raw"] if action == "browser_use" else current["value"]))
+            if current["reason"] or invalid:
+                raise Refused(current["reason"] or "This setting is no longer available")
+        combined = len(changes) > 1
+        if combined and row.get("permission_batch") is not True:
+            raise Refused("Telemetry does not support changing both permissions together")
         history = row.get("history_session_id")
         if not history or row.get("history_binding") != "bound":
             raise Refused("No verified conversation")
-        permission = {"history_session_id": history, action: value}
+        permission = {"history_session_id": history, **changes}
         if row.get("permission_managed_launch") is True:
             permission["adopt"] = True
         jump = {"session": row["name"], "open": False, "open_terminal": False, "permission": permission}
@@ -228,7 +234,7 @@ class SessionActions:
         initial_start = start(row) if row["category"] != "gone" and row["category"] != "retired" else "stopped"
         if proof_required and initial_start is None:
             raise Refused("This launch could not be verified")
-        checked_restart = api >= 46 or proof_required
+        checked_restart = api >= 46 or proof_required or combined
         if effect == "restart" and checked_restart:
             checked = await self._write(authorized, "/api/jump",
                                         {**jump, "check_only": True, **_write_fields(initial_start)},
@@ -246,11 +252,15 @@ class SessionActions:
             if not authorized():
                 raise Refused("Resume skipped because Send from phone was turned off",
                               stage="resume", stopped=True)
-            stopped_setting = setting(stopped, key, legacy_api=api)
-            if stopped_setting["effect"] != "resume" or (
-                action == "browser_mode" and value not in stopped_setting["options"]
-            ):
-                raise Refused(stopped_setting["reason"] or "This setting is no longer available",
+            for action, value in changes.items():
+                stopped_setting = setting(stopped, permission_key(action), legacy_api=api)
+                if stopped_setting["effect"] != "resume" or (
+                    action == "browser_mode" and value not in stopped_setting["options"]
+                ):
+                    raise Refused(stopped_setting["reason"] or "This setting is no longer available",
+                                  stage="resume", stopped=True)
+            if combined and stopped.get("permission_batch") is not True:
+                raise Refused("Telemetry no longer supports changing both permissions together",
                               stage="resume", stopped=True)
             initial_start = start(stopped) if stopped["category"] == "finished" else "stopped"
         if proof_required and initial_start is None:
@@ -298,11 +308,13 @@ class SessionActions:
                 await self._stop(row, ref, authorized, history=history)
                 result = dict(ok=True, result="exited", stopped=True)
             else:
-                if original is not None:
-                    key = permission_key(action)
-                    if setting(original, key, fresh=self.fresh) != setting(row, key, fresh=self.fresh):
-                        raise Refused("The permission changed. Refresh to continue")
-                result = await self._change(row, ref or {}, authorized, action, value, api)
+                changes = value if action == "permissions" else {action: value}
+                if original is not None and any(
+                    setting(original, key, fresh=self.fresh) != setting(row, key, fresh=self.fresh)
+                    for key in map(permission_key, changes)
+                ):
+                    raise Refused("The permission changed. Refresh to continue")
+                result = await self._change(row, ref or {}, authorized, changes, api)
             return result
         except Refused as error:
             result = dict(ok=False, error=str(error), stage=error.stage, stopped=error.stopped,
