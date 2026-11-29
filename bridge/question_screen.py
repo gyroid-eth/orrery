@@ -35,6 +35,22 @@ OTHER = ('Other (type your answer)', 'その他 (回答を入力)')
 OTHER_FREE = ('Other (type below)', 'その他 (下に入力)')
 PLACEHOLDER = ('type your answer here and press Enter', 'ここに回答を入力して Enter を押してください')
 COUNTDOWN = re.compile(r'^(?:\s+\(\d{0,6}(?:s\)?)?)?$')
+# A harness that stops on a plain numbered menu: one focused row and a prompt
+# that ends in a question. The existing panels above are more specific, so this
+# shape is only used when none of them matched.
+NUMBERED_ROW = re.compile(r'^ {0,6}([›❯>])? ?([1-9])\. (\S.*)$')
+NUMBERED_HINT = re.compile(
+    r'^ {0,6}(?:.{0,140}?)(?:Esc to cancel|esc to cancel|esc to interrupt'
+    r'|↑/↓[^│]*|[Ee]nter[^│]*(?:select|confirm)|[Tt]ab[^│]*)$')
+PANEL_CUES = (' needs your input', ' が入力を求めています',
+              'to submit answer', 'tab to add notes | enter to',
+              'tab or esc to clear notes | enter to',
+              '📋 Question ', '📋 提问 · 第 ',
+              'Navigate · enter Select · esc Skip', 'space Toggle · enter Submit · esc Skip',
+              'enter Submit · esc Back')
+KNOWN_MENU = re.compile(r'Would you like to run the following command\?'
+                        r'|Allow this read outside the working directories\?'
+                        r'|Allow the [\w.-]+ MCP server to run tool "')
 
 
 def _panel_body(rows):
@@ -381,14 +397,103 @@ def parse_agy_question(text):
                 selected=selected, position=int(position) - 1, count=int(count), multiple=multiple,
                 draft=draft, control=control)
 
+def parse_numbered_choice(text, harness):
+    """Read a numbered menu that ends the screen, including plain harnesses.
+
+    The shape is intentionally narrow: one focused row among consecutive
+    numbered rows, a prompt that ends in a question, and at most a short
+    keyboard hint below. Nothing is inferred about a screen that does not
+    show all of those at its bottom edge.
+    """
+    if harness not in ('hermes', 'codex', 'dsh', 'agy', 'claude'):
+        return None
+    if not isinstance(text, str) or len(text.encode('utf-8')) > 65536:
+        return None
+    plain = SGR.sub('', text)
+    if any(cue in plain for cue in PANEL_CUES) or KNOWN_MENU.search(plain):
+        return None
+    if any(c in plain for c in ('…', '\ufffd', '\x00')):
+        return None
+    rows = [line.rstrip() for line in plain.splitlines()[-96:]]
+    while rows and not rows[-1].strip():
+        rows.pop()
+    if not rows:
+        return None
+    end = len(rows)
+    hints = []
+    for _ in range(2):
+        if end and NUMBERED_HINT.fullmatch(rows[end - 1]):
+            hints.insert(0, rows[end - 1].strip())
+            end -= 1
+    options = []
+    index = end - 1
+    while index >= 0 and (match := NUMBERED_ROW.fullmatch(rows[index])):
+        options.insert(0, match)
+        index -= 1
+    if not 2 <= len(options) <= 9:
+        return None
+    if [int(match[2]) for match in options] != list(range(1, len(options) + 1)):
+        return None
+    widths = set()
+    for match in options:
+        row = match.string
+        widths.add(len(row) - len(row.lstrip(' ')) + (2 if match[1] else 0))
+    if len(widths) != 1:
+        return None
+    prefix = widths.pop()
+    selected = [int(match[2]) for match in options if match[1]]
+    if len(selected) != 1:
+        return None
+    labels = [match[3].strip() for match in options]
+    if any(not label or len(label) > 200 or '…' in label or '│' in label for label in labels):
+        return None
+    # The prompt sits above the rows, past the dialog's indented detail lines
+    # and any blank or rule line. Look only a few rows up; a longer gap is not
+    # a dialog shape.
+    prompt_index = index
+    details = []
+    blanks = 0
+    while prompt_index >= 0 and len(details) < 4:
+        row = rows[prompt_index]
+        line = row.strip()
+        if not line or RULE.fullmatch(row):
+            blanks += 1
+            if blanks > 2:
+                return None
+            prompt_index -= 1
+            continue
+        blanks = 0
+        if line.endswith(('?', '？')) and len(line) >= 8 and '│' not in line:
+            break
+        if (len(row) - len(row.lstrip(' ')) < prefix or NUMBERED_ROW.fullmatch(row)
+                or '│' in line or len(line) > 300):
+            return None
+        details.insert(0, line)
+        prompt_index -= 1
+    else:
+        return None
+    if prompt_index < 0:
+        return None
+    prompt = rows[prompt_index].strip()
+    if len(prompt) > 1000 or any(len(detail) > 300 for detail in details):
+        return None
+    return dict(kind='question', harness=harness, mode='choice', body=prompt,
+                context='\n'.join(details) or None,
+                choices=[dict(id=i + 1, label=label) for i, label in enumerate(labels)],
+                selected=selected[0], position=0, count=1, multiple=False,
+                draft='', control=' '.join(hints))
+
+
+def panel_candidate(text):
+    """A harness question panel, whose rows need style to read completely."""
+    text = SGR.sub('', text)
+    return any(cue in text for cue in PANEL_CUES)
+
+
 def question_candidate(text):
     text = SGR.sub('', text)
-    return (' needs your input' in text or ' が入力を求めています' in text
-            or 'to submit answer' in text or 'tab to add notes | enter to' in text
-            or 'tab or esc to clear notes | enter to' in text
-            or '📋 Question ' in text or '📋 提问 · 第 ' in text
-            or 'Navigate · enter Select · esc Skip' in text or 'space Toggle · enter Submit · esc Skip' in text
-            or 'enter Submit · esc Back' in text)
+    return (any(cue in text for cue in PANEL_CUES)
+            or bool(re.search(r'(?m)^ {0,6}[›❯>] ?[1-9]\. \S', text)))
 
 
 def parse_question(text, harness):

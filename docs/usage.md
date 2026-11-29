@@ -239,7 +239,7 @@ legacy では Codex と、Telemetry API 35 以降で紐付けを確認した Cla
 
 PC の Reader では、承認待ちになると入力欄のすぐ上に `Approval needed` の帯が出ます。クリックまたは Enter で全文と選択肢を開くと、「今回だけ許可」に focus が移り、もう一度 Enter で送れます。継続的に許可する選択肢は既定になりません。
 
-対応するのは Codex の MCP tool の4択、sandbox 外のコマンドの3択、Claude の作業外 Read の4択です。全文を読めない画面や別の形では、`Open terminal to review` から同じ pane を開いて確認します。押す直前に画面が変わっていればキーを送らず、確認し直す帯に更新します。
+対応するのは Codex の MCP tool の4択、sandbox 外のコマンドの3択、Claude の作業外 Read の4択です。加えて、プロンプトのすぐ下に番号つきの選択肢（`1. …` `2. …`）が並び、選択中の行が1つ示されている画面は、harness を問わず同じ帯で選択肢をボタンとして出します。Claude の artifact 読み取りの2択もこの形です。全文を読めない画面や別の形では、`Open terminal to review` から同じ pane を開いて確認します。押す直前に画面が変わっていればキーを送らず、確認し直す帯に更新します。スマホのReaderでも同じ選択肢をボタンで答えます。
 
 `Response sent` はキーが届いたことを表し、処理の成功を保証しません。画面が解消するまでは再送できません。`Outcome unknown` が出た場合は自動再送せず、Terminal で確認してください。
 

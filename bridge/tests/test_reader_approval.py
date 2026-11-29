@@ -32,6 +32,23 @@ Allow this read outside the working directories?
   3. No, and ask again next time
   4. Yes, but ask again next time
 Esc to cancel · Tab to amend'''
+CHOICE2 = '''"Fixture artifact" was made by someone else. Let Claude read it for the rest of this conversation?
+  This artifact was created outside your organization.
+  https://example.invalid/artifact
+  (shared with anyone with the link)
+❯ 1. Yes
+  2. No'''
+CHOICE3 = '''Do you want to proceed?
+❯ 1. Yes
+  2. Yes, and don't ask again for npm commands in ./project
+  3. No, and tell Claude what to do differently (esc)
+Esc to cancel · Tab to amend'''
+CHOICE4 = '''Allow this tool to run?
+  1. Allow once
+  2. Allow for this session
+❯ 3. Always allow
+  4. No
+Esc to cancel'''
 
 
 @pytest.mark.parametrize('text,command,kind,default',[(MCP,'codex','mcp',1),(COMMAND,'codex','command',1),(READ,'claude','read',4)])
@@ -39,6 +56,63 @@ def test_complete_prompts(text,command,kind,default):
     value=parse_screen(text,command)
     assert value['kind']==kind and value['default']==default
     assert value['text']==text and value['selected']==1
+
+
+@pytest.mark.parametrize('text,selected,labels',[
+    (CHOICE2,1,['Yes','No']),
+    (CHOICE3,1,['Yes',"Yes, and don't ask again for npm commands in ./project",
+                'No, and tell Claude what to do differently (esc)']),
+    (CHOICE4,3,['Allow once','Allow for this session','Always allow','No']),
+])
+def test_numbered_choice_menu_shows_every_option(text,selected,labels):
+    from question_screen import question_candidate
+    value=parse_screen(text,'node','claude')
+    assert value['kind']=='question' and value['mode']=='choice'
+    assert value['harness']=='claude' and value['multiple'] is False
+    assert [choice['id'] for choice in value['choices']]==list(range(1,len(labels)+1))
+    assert [choice['label'] for choice in value['choices']]==labels
+    assert value['selected']==selected and value['default']==selected
+    assert value['body'].endswith('?')
+    assert question_candidate(text),'the Reader and phone must inspect this screen'
+
+
+def test_numbered_choice_keeps_the_dialog_detail_lines():
+    value=parse_screen(CHOICE2,'node','claude')
+    assert value['body']=='"Fixture artifact" was made by someone else. Let Claude read it for the rest of this conversation?'
+    assert value['context'].splitlines()==['This artifact was created outside your organization.',
+        'https://example.invalid/artifact','(shared with anyone with the link)']
+
+
+@pytest.mark.parametrize('harness',['claude','codex','hermes','dsh','agy'])
+def test_numbered_choice_is_read_for_each_known_harness(harness):
+    value=parse_screen(CHOICE3,'node',harness)
+    assert value['harness']==harness and value['mode']=='choice'
+
+
+@pytest.mark.parametrize('harness',[None,'unknown','zsh'])
+def test_numbered_choice_needs_a_known_harness(harness):
+    assert parse_screen(CHOICE3,'node',harness) is None
+
+
+@pytest.mark.parametrize('text',[
+    CHOICE3.replace('❯ ','  '),                      # no focused row
+    CHOICE3.replace('❯ 1.','› 1.').replace('  2.','❯ 2.'),
+    CHOICE3.replace('Do you want to proceed?','Choose an action'),
+    CHOICE3+'\nnext line of output',
+    CHOICE3.replace('  3. No','  4. No'),
+    '❯ 1. Yes\n   2. No\nDo you want to proceed?',
+    'Here is a numbered list from the conversation:\n1. Yes\n2. No',
+    CHOICE4.replace('Allow once','Allow on…'),
+])
+def test_incomplete_or_ambiguous_numbered_menu_has_no_choices(text):
+    assert parse_screen(text,'node','claude') is None
+
+
+def test_numbered_choice_keeps_the_existing_known_menu_path():
+    # The complete menus above stay on their own kinds and keys.
+    assert parse_screen(READ,'claude','claude')['kind']=='read'
+    assert parse_screen(MCP,'codex','codex')['kind']=='mcp'
+    assert parse_screen('Example of a previous screen:\n'+MCP,'codex','codex') is None
 
 
 @pytest.mark.parametrize('text,command',[
@@ -334,3 +408,42 @@ def test_native_question_options_require_current_controls(harness,screen,labels,
     assert not parse_screen(screen, 'zsh', 'unknown')
     if multiple:
         assert [item['id'] for item in result['choices'] if item['checked']]==[2]
+
+
+def _choice_coordinator(b):
+    async def harness(pane):return 'claude'
+    return ApprovalCoordinator(b,harness_resolver=harness)
+
+
+def test_numbered_choice_answer_sends_the_pressed_row(tmp_path):
+    async def run():
+        b=Bridge(tmp_path);b.screen=CHOICE2;b.command='claude'
+        coordinator=_choice_coordinator(b)
+        view=await coordinator.inspect('%1','peer')
+        assert view['state']=='ready' and view['kind']=='question' and view['mode']=='choice'
+        assert view['body'].startswith('"Fixture artifact"')
+        assert view['context'].startswith('This artifact was created outside your organization.')
+        assert [choice['label'] for choice in view['choices']]==['Yes','No']
+        result=await coordinator.answer('%1','peer',view['token'],2,'choose-two')
+        assert result['state']=='sent',result
+        assert b.writes==[['Down','Enter']]
+    asyncio.run(run())
+
+
+def test_numbered_choice_survives_redraw_but_not_a_changed_dialog(tmp_path):
+    async def run():
+        b=Bridge(tmp_path);b.screen=CHOICE2;b.command='claude'
+        coordinator=_choice_coordinator(b)
+        view=await coordinator.inspect('%1','peer')
+        # Unrelated output above the dialog does not invalidate the token.
+        b.screen='previous output\n'+CHOICE2
+        result=await coordinator.answer('%1','peer',view['token'],1,'redraw')
+        assert result['state']=='sent' and b.writes==[['Enter']]
+        # A different dialog on the same pane cannot use the old token.
+        b.screen=CHOICE2.replace('Fixture artifact','Another artifact')
+        other=await coordinator.inspect('%1','peer')
+        assert other['state']=='ready' and other['token']!=view['token']
+        b.screen=CHOICE3
+        refused=await coordinator.answer('%1','peer',other['token'],2,'changed')
+        assert refused['state'] in ('changed','refused') and b.writes==[['Enter']]
+    asyncio.run(run())

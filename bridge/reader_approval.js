@@ -34,7 +34,7 @@
     function requestCopy(data){
       const lines=(data.body||'').split('\n');
       if(data.kind==='question')return {kind:({hermes:'Hermes',codex:'Codex',dsh:'dsh',agy:'Antigravity',claude:'Claude'}[data.harness]||'')+' · Question',title:data.body,
-        summary:data.body,after:data.mode==='other'?'Write your answer in the message field.':''};
+        summary:data.body,lead:data.context||'',after:data.mode==='other'?'Write your answer in the message field.':''};
       if(data.kind==='read')return {kind:'Claude · Read',title:lines[0],target:lines[1],after:lines[2],
         summary:'Read · '+(lines[1]||'').slice(5,-1).split(/[\\/]/).pop()};
       if(data.kind==='mcp')return {kind:'Codex · MCP tool',title:lines[0]?.startsWith('Allow the orrery-mail ')?'Allow a Mail tool?':'Allow a tool?',
@@ -188,6 +188,7 @@
       if(row.seen===text&&!force)return;
       row.seen=text;
       row.candidate=/Allow the |Would you like to run|Read outside|Allow this read outside|Do you want to proceed\?|Allow for this session|Yes, proceed|Yes, but ask again|keep allowing any reads| needs your input|to submit answer|tab to add notes \| enter to|tab or esc to clear notes \| enter to|📋 Question |Navigate · enter Select · esc Skip|space Toggle · enter Submit · esc Skip|enter Submit · esc Back/.test(text)||
+        /(?:^|\n) {0,6}[›❯>] ?[1-9]\. \S/.test(text)||
         LOCALIZED_QUESTION_HINTS.some(hint=>text.includes(hint));
       // A failed inspection must use the latest screen, including redraws while it was pending.
       if(row.pending){row.dirty=true;return;}
