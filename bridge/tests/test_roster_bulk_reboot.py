@@ -134,6 +134,8 @@ def roster(request, monkeypatch):
 
             async def dashboard(path, payload=None, *, timeout):
                 nonlocal exited
+                if path == '/api/version':
+                    return {'api': state['api']}
                 if path == '/api/agents':
                     if not body['expected']['running'] and not exited:
                         overrides = state.get('history_view_overrides', {})
@@ -563,6 +565,38 @@ def test_api46_validates_restart_and_sends_the_same_conversation_to_exit(roster,
         (path, jump | {'check_only': True}),
         ('/api/exit', {'session': name, 'history_session_id': sid}),
         ('roster', 200, []), ('history', 'gone'), (path, jump),
+    ]
+
+
+@pytest.mark.parametrize('roster', [63], indirect=True)
+@pytest.mark.parametrize('both', [False, True])
+def test_desktop_permission_dialog_applies_the_selected_changes_in_one_restart(roster, both):
+    js, wait, state = roster
+    options = {
+        'computer_use': {'value': 'off', 'can_change': True},
+        'browser_use': {'value': False, 'mode': 'off', 'options': ['off', 'temporary'], 'can_change': True},
+    }
+    active = ACTIVE | {'permission_batch': True, 'session_action_revision': 'b'*64,
+                       'permission_controls': {key: setting | {'action': 'restart'} for key, setting in options.items()}}
+    stopped = EXITED | {'permission_batch': True,
+                        'permission_controls': {key: setting | {'action': 'resume'} for key, setting in options.items()}}
+    js(f"Object.assign(currentAgentNamed('CopperFixture'),{json.dumps(active)})")
+    state['checks'] = [(200, [active]), (200, [])]
+    state['stop_checks'] = [stopped]
+    open_permissions(js, 'CopperFixture', '[data-computer="view"]')
+    assert js("permissionConfirm.open && permissionComputer.value==='view' && permissionBrowser.value==='off'")
+    assert js("!permissionBrowser.querySelector('option[value=personal]')")
+    if both:
+        js("permissionBrowser.value='temporary';permissionBrowser.dispatchEvent(new Event('change',{bubbles:true}))")
+    assert state['trace'] == []
+    js("permissionApply.click()")
+    wait("toastEl.textContent.startsWith('Resume accepted')")
+    changes = {'computer_use': 'view', **({'browser_mode': 'temporary'} if both else {})}
+    path, jump = permission_jump('CopperFixture', ACTIVE_SID, **changes)
+    assert [item for item in state['trace'] if item[0] in {'/api/jump', '/api/exit'}] == [
+        (path, jump | {'check_only': True, 'expected_start': 'b'*64}),
+        ('/api/exit', {'session': 'CopperFixture', 'history_session_id': ACTIVE_SID, 'expected_start': 'b'*64}),
+        (path, jump | {'expected_start': 'stopped'}),
     ]
 
 

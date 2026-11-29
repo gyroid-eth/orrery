@@ -661,9 +661,12 @@
     color:var(--ink);background:var(--panel-2);font:inherit;
   }
   .agent-permission-confirm :is(button,select):focus-visible{outline:1px solid var(--amber);outline-offset:1px}
+  .agent-permission-confirm label{display:inline-block;min-width:100px;padding-right:8px}
+  .agent-permission-confirm label[hidden]{display:none}
   .agent-permission-actions{display:flex;justify-content:flex-end;gap:6px}
   .agent-permission-actions button{cursor:pointer}
   .agent-permission-actions button[value="apply"]{color:var(--amber);border-color:rgb(var(--theme-accent-rgb) / .42)}
+  .agent-permission-actions button:disabled{opacity:.5;cursor:default}
   .agent-detail-context{display:flex;flex:1;align-items:center;gap:7px;min-width:0}
   .agent-detail-context strong{font-weight:600;white-space:nowrap}
   .agent-detail-meter{flex:1;height:4px;border-radius:3px;overflow:hidden;background:rgb(var(--theme-accent-rgb) / .18)}
@@ -7357,13 +7360,15 @@ permissionConfirm.innerHTML=`<form method="dialog">
   <p id="permissionMessage"></p>
   <div class="agent-detail-permissions" role="group" aria-label="Permissions">
     <div class="agent-detail-item">${agentDetailIcon('computer')}
-      <select name="computer" title="Computer use" aria-label="Computer use" required>
+      <label for="permissionComputer" hidden>Computer use</label>
+      <select id="permissionComputer" name="computer" title="Computer use" aria-label="Computer use" required>
         <option value="">Choose a level</option>
         ${[...AGENT_DETAIL_COMPUTER].map(([value,label])=>`<option value="${value}">${label}</option>`).join('')}
       </select>
     </div>
     <div class="agent-detail-item">${agentDetailIcon('browser')}
-      <select name="browser" title="Browser use" aria-label="Browser use" required>
+      <label for="permissionBrowser" hidden>Browser use</label>
+      <select id="permissionBrowser" name="browser" title="Browser use" aria-label="Browser use" required>
         <option value="">Choose a setting</option>
       </select>
     </div>
@@ -7378,6 +7383,17 @@ const permissionComputer=permissionConfirm.querySelector('[name="computer"]');
 const permissionBrowser=permissionConfirm.querySelector('[name="browser"]');
 const permissionApply=permissionConfirm.querySelector('[value="apply"]');
 let pendingPermissionChange=null;
+function selectedPermissionChanges(change){
+  const changes={};
+  if(permissionComputer.value&&permissionComputer.value!==change.currentComputer)changes.computer_use=permissionComputer.value;
+  if(permissionBrowser.value&&permissionBrowser.value!==change.currentBrowser)changes.browser_mode=permissionBrowser.value;
+  return changes;
+}
+function syncPermissionSubmit(){
+  const change=pendingPermissionChange;
+  permissionApply.disabled=Boolean(change?.combined&&!Object.keys(selectedPermissionChanges(change)).length);
+}
+permissionConfirm.addEventListener('change',syncPermissionSubmit);
 permissionConfirm.addEventListener('keydown',event=>event.stopPropagation());
 agentDetail.addEventListener('click',event=>{
   const button=event.target.closest('[data-computer],[data-browser]');
@@ -7389,23 +7405,35 @@ agentDetail.addEventListener('click',event=>{
   const setting=agentPermissionSetting(a,key,permissionApi);
   if(!setting.action||computer&&computer===setting.value
     ||browserMode&&(browserMode===setting.mode||!setting.options.includes(browserMode)))return;
-  permissionComputer.parentElement.hidden=permissionComputer.disabled=!computer;
-  permissionBrowser.parentElement.hidden=permissionBrowser.disabled=Boolean(computer);
-  permissionComputer.value=computer||'';
-  const modes=key==='browser_use'&&setting.options.length>0;
-  if(!computer){
-    const options=modes?setting.options.filter(mode=>mode!==setting.mode).map(mode=>[mode,AGENT_DETAIL_BROWSER.get(mode)]):
+  const computerSetting=agentPermissionSetting(a,'computer_use',permissionApi);
+  const browserSetting=agentPermissionSetting(a,'browser_use',permissionApi);
+  const combined=a.permission_batch===true&&Boolean(computerSetting.action&&browserSetting.action&&browserSetting.options.length);
+  permissionComputer.parentElement.hidden=permissionComputer.disabled=!combined&&!computer;
+  permissionBrowser.parentElement.hidden=permissionBrowser.disabled=!combined&&Boolean(computer);
+  permissionComputer.required=!combined;
+  permissionBrowser.required=!combined;
+  for(const field of [permissionComputer,permissionBrowser])field.parentElement.querySelector('label').hidden=!combined;
+  permissionComputer.options[0].textContent=combined?'No change':'Choose a level';
+  permissionComputer.value=computer||(combined?computerSetting.value||'':'');
+  const modes=(combined||key==='browser_use')&&browserSetting.options.length>0;
+  if(!permissionBrowser.disabled){
+    const browserModes=combined?[...AGENT_DETAIL_BROWSER.keys()].filter(mode=>browserSetting.options.includes(mode)||mode===browserSetting.mode):
+      browserSetting.options.filter(mode=>mode!==browserSetting.mode);
+    const options=modes?browserModes.map(mode=>[mode,AGENT_DETAIL_BROWSER.get(mode)]):
       [['off','Off'],['on','On']];
-    permissionBrowser.replaceChildren(new Option('Choose a setting',''),
+    permissionBrowser.replaceChildren(new Option(combined?'No change':'Choose a setting',''),
       ...options.map(([value,label])=>new Option(label,value)));
-    permissionBrowser.value=modes?(browserMode||''):typeof setting.value==='boolean'?(setting.value?'off':'on'):'';
+    permissionBrowser.value=modes?(browserMode||(combined?browserSetting.mode||'':'')):
+      typeof setting.value==='boolean'?(setting.value?'off':'on'):'';
   }
-  pendingPermissionChange={agent:a,key,modes};
+  pendingPermissionChange={agent:a,key,modes,combined,currentComputer:computerSetting.value,currentBrowser:browserSetting.mode};
+  syncPermissionSubmit();
   const name=OrreryDemo.mask(a.name);
   setText(permissionApply,a.running?'Restart':'Resume');
+  const permissions=combined?'the selected permissions':'this permission change';
   const description=a.running?
-    `Restart ${name} in the same conversation with this permission change? Any work in progress will be interrupted.`:
-    `Resume ${name} in the same conversation with this permission change?`;
+    `Restart ${name} in the same conversation with ${permissions}? Any work in progress will be interrupted.`:
+    `Resume ${name} in the same conversation with ${permissions}?`;
   const managed=a.permission_managed_launch===true?' ORRERY will use a managed launch to apply the permission.':'';
   setText(permissionConfirm.querySelector('p'),description+managed);
   permissionConfirm.showModal();
@@ -7417,7 +7445,17 @@ permissionConfirm.addEventListener('submit',event=>{
   pendingPermissionChange=null;
   permissionConfirm.close();
   if(change&&event.submitter===permissionApply){
-    const {agent,key,modes}=change;
+    const {agent,key,modes,combined}=change;
+    if(combined){
+      const changes=selectedPermissionChanges(change);
+      const entries=Object.entries(changes);
+      if(entries.length===2)changeAgentPermission(agent,'permissions',changes);
+      else if(entries.length===1){
+        const [action,value]=entries[0];
+        changeAgentPermission(agent,action==='browser_mode'?'browser_use':action,value);
+      }
+      return;
+    }
     const value=key==='computer_use'?permissionComputer.value:modes?permissionBrowser.value:permissionBrowser.value==='on';
     changeAgentPermission(agent,key,value);
   }
@@ -7527,9 +7565,11 @@ function reconnectPermissionRestartTab(session,restart){
 async function changeAgentPermission(original,key,value){
   const {name}=original;
   const browserMode=key==='browser_use'&&typeof value==='string';
-  const originalSetting=agentPermissionSetting(original,key,permissionApi);
-  if(permissionChangeBusy||bulkActionBusy||pendingAgentAction(name)
-    ||value===(browserMode?originalSetting.mode:originalSetting.value))return;
+  if(permissionChangeBusy||bulkActionBusy||pendingAgentAction(name))return;
+  if(key!=='permissions'){
+    const setting=agentPermissionSetting(original,key,permissionApi);
+    if(value===(browserMode?setting.mode:setting.value))return;
+  }
   permissionChangeBusy=true;updateRosterBulkUI();
   const label=OrreryDemo.mask(name),restart=original.running===true;
   const tab=restart?{original,keepTab:sessionGroups.has(name),incarnation:sessionGroups.get(name)?.incarnation}:null;
@@ -7548,7 +7588,7 @@ async function changeAgentPermission(original,key,value){
       throw new Error('The agent changed. Choose permissions again');
     }
     const fields=['history_session_id','harness_kind','parent_state','project_key','permission_managed_launch',
-      'created','running','category','program','session_action_revision','computer_use','browser_use','browser_mode'];
+      'created','running','category','program','session_action_revision','computer_use','browser_use','browser_mode','permission_batch'];
     const expected=Object.fromEntries(fields.filter(field=>original[field]!==undefined).map(field=>[field,original[field]]));
     const result=await postBulkAgentAction('session-action',{
       session:name,action:browserMode?'browser_mode':key,value,api,expected,
