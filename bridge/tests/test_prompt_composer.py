@@ -125,6 +125,48 @@ def test_a_refused_send_keeps_the_plain_draft_without_a_mark(cockpit):
     assert js('diag') == []
 
 
+def test_a_refusal_shows_why_beside_the_composer(cockpit):
+    """The terminal's reason reaches the operator, not only the log."""
+    js, wait, _ = terminal(cockpit)
+    js("""window.attempts=0;
+      window.send=packet=>{
+        packets.push(packet);
+        if(packet.type==='submit-prompt'){
+          const second=++attempts>1;
+          queueMicrotask(()=>handle({type:'input-ack',paneId:packet.paneId,id:packet.inputAck,
+            status:second?'accepted':'refused',reason:second?undefined:'input-not-found'}));
+        }
+        return true;
+      };
+      promptInput.value='Generated prompt for a dialog-stuck terminal';sendPrompt();""")
+    wait('!promptBusy')
+    assert js('promptInput.value') == 'Generated prompt for a dialog-stuck terminal'
+    assert js("toastEl.textContent.includes('Not sent to ReviewFixture (no input box)')")
+    assert not js('promptRefusal.hidden')
+    assert js('promptRefusalText.textContent') == 'no input box'
+    detail = js('promptRefusal.title')
+    assert 'ReviewFixture' in detail and 'message box' in detail and 'selection dialog' in detail
+    assert js("promptRefusal.getAttribute('aria-label')") == detail
+    js('promptInput.dispatchEvent(new Event("input"));packets.length=0;sendPrompt()')
+    wait("!promptBusy&&packets.some(packet=>packet.type==='submit-prompt')")
+    assert js('promptRefusal.hidden')
+
+
+def test_an_unknown_refusal_reason_is_named_in_the_operators_words(cockpit):
+    js, wait, _ = terminal(cockpit)
+    js("""window.send=packet=>{
+        packets.push(packet);
+        if(packet.type==='submit-prompt')queueMicrotask(()=>handle({type:'input-ack',paneId:packet.paneId,
+          id:packet.inputAck,status:'refused',reason:'unmapped-code'}));
+        return true;
+      };
+      promptInput.value='Generated prompt with an unmapped refusal';sendPrompt();""")
+    wait('!promptBusy')
+    assert js('promptRefusalText.textContent') == 'not accepted'
+    assert 'unmapped-code' in js('promptRefusal.title')
+    assert js("toastEl.textContent.includes('Not sent to ReviewFixture (not accepted)')")
+
+
 def test_multiline_paste_refusal_explains_why_and_keeps_draft(cockpit):
     js, wait, _ = terminal(cockpit)
     js(r"""window.send=packet=>{

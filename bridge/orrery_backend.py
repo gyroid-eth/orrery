@@ -1869,10 +1869,16 @@ class SessionBridgeManager:
                 except (TargetRefused, OSError, RuntimeError):
                     status = 'refused'
                     diagnostics['reason'] = 'target-unavailable'
+            reason = None
             if submit:
-                log_agent_action('submit-prompt', session, status,
-                                 None if status == 'accepted' else diagnostics.get('reason') or status)
-            await peer.send_json(dict(type='input-ack', id=ack, paneId=pane_id, status=status))
+                reason = None if status == 'accepted' else diagnostics.get('reason') or status
+                log_agent_action('submit-prompt', session, status, reason)
+            ack_payload = dict(type='input-ack', id=ack, paneId=pane_id, status=status)
+            # A refusal without its reason reads as silence in the cockpit; the
+            # operator needs the same reason the log keeps.
+            if reason and isinstance(reason, str):
+                ack_payload['reason'] = reason[:64]
+            await peer.send_json(ack_payload)
             return
         if isinstance(state.bridge.config.tmux_bin,FreshPaneBoundary):
             target=state.bridge.config.tmux_bin

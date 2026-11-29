@@ -838,6 +838,14 @@
     padding:3px 8px 3px 4px;border-radius:7px;background:var(--prompt-soft)}
   .prompt-target{font:500 12px var(--rail-sans);color:var(--ink);
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  /* Why the last send did not happen: a short label, the sentence on hover. */
+  .prompt-refusal{display:flex;align-items:center;gap:5px;min-width:0;max-width:52%;flex:0 1 auto;
+    padding:3px 8px;border:1px solid rgb(var(--theme-accent-rgb) / .5);border-radius:7px;
+    color:var(--amber);font:500 11px var(--rail-sans);white-space:nowrap}
+  .prompt-refusal[hidden]{display:none}
+  .prompt-refusal-icon{width:13px;height:13px;flex:none;fill:none;stroke:currentColor;
+    stroke-width:1.7;stroke-linecap:round}
+  .prompt-refusal>#promptRefusalText{overflow:hidden;text-overflow:ellipsis}
   .prompt-ava{width:21px;height:21px;border-radius:50%;flex:none}
   #promptInput{display:block;resize:none;width:100%;height:32px;max-height:88px;overflow:auto;
     border:0;border-radius:4px;background:transparent;color:var(--ink);padding:0 1px;
@@ -1550,6 +1558,10 @@
             <ul class="prompt-attachments" id="promptFiles" aria-label="Attachments" hidden></ul>
             <div class="prompt-footer">
               <span class="prompt-meta"><img class="prompt-ava" id="promptAva" alt="" hidden><span class="prompt-target" id="promptTarget">—</span></span>
+              <span class="prompt-refusal" id="promptRefusal" hidden role="status">
+                <svg class="prompt-refusal-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5"/><path d="M12 16.5v.01"/></svg>
+                <span id="promptRefusalText"></span>
+              </span>
               <input id="promptFilePicker" type="file" multiple hidden>
               <button class="prompt-clip" id="promptClip" type="button" title="Attach files" aria-label="Attach files">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 14 6-6a2 2 0 0 1 3 3l-7 7a4 4 0 0 1-6-6l8-8a6 6 0 0 1 8 8l-8 8"/></svg>
@@ -4864,6 +4876,7 @@ function setActive(paneId,mode='auto',{forceFocus=false}={}){
   if(!alreadyVisibleInSplit)queueStageFit();
   focusTerminalPreservingScroll(p,scrollState,{forceFocus});
   promptTarget.textContent=p.session;
+  hideRefusalNotice();
   promptAva.src='/telemetry/portrait?v=3&name='+encodeURIComponent(p.session);
   promptAva.hidden=false;
   refreshComposerVocabulary();
@@ -9988,6 +10001,8 @@ const promptUnconfirmed=document.getElementById('promptUnconfirmed');
 const promptUnconfirmedMsg=document.getElementById('promptUnconfirmedMsg');
 const promptUnconfirmedAgain=document.getElementById('promptUnconfirmedAgain');
 const promptUnconfirmedDismiss=document.getElementById('promptUnconfirmedDismiss');
+const promptRefusal=document.getElementById('promptRefusal');
+const promptRefusalText=document.getElementById('promptRefusalText');
 
 /* sent-prompt history: the composer-native equivalent of the TUI's esc-esc
    prompt editing — ↑ recalls a past prompt into the box for editing/resend. */
@@ -10123,9 +10138,9 @@ let unconfirmedSend=null;
 
 function receiveComposerAck(message){
   const pending=composerAcks.get(message.id);
-  if(pending?.paneId===message.paneId){pending.done(message.status);return;}
+  if(pending?.paneId===message.paneId){pending.done(message.status,message.reason);return;}
   const late=lateAcks.get(message.id);
-  if(late?.paneId===message.paneId)late.done(message.status);
+  if(late?.paneId===message.paneId)late.done(message.status,message.reason);
 }
 function cancelComposerAcks(){
   for(const pending of [...composerAcks.values()])pending.done('unknown');
@@ -10162,15 +10177,57 @@ function clearDeliveredDraft(name,text){
   promptInput.value='';readerReply?.clear();promptFiles.clear();saveDraft();
   return true;
 }
+/* Why the terminal refused a prompt, in the operator's words: one short label
+   beside the composer, the sentence behind it on hover and in the log. */
+const REFUSAL_WORDING={
+  'input-not-found':['no input box','The terminal is not showing a message box. A selection dialog, a prompt, or a shell may be in front of the agent.'],
+  'editor-not-ready':['input not ready','The message box is there but not ready for text yet; send again in a moment.'],
+  'editor-not-empty':['draft in terminal','The terminal message box already has text. Clear it there, then send again.'],
+  'editor-changed':['terminal changed','The terminal changed while the prompt was being prepared; send again.'],
+  'pane-changed':['terminal changed','The terminal or its session changed while the prompt was being prepared; send again.'],
+  'pane-locked':['terminal busy','Another send or read is using this terminal; send again in a moment.'],
+  'paste-unavailable':['no multiline paste','This terminal cannot take a multiline paste. Send it as one line.'],
+  'terminal-unavailable':['terminal unreachable','The terminal stopped answering. Check the pane, then send again.'],
+  'antigravity-mcp-preparing':['still starting','Antigravity is still preparing its MCP servers; send again when it is ready.'],
+  'load-buffer-failed':['terminal busy','The prompt could not be loaded into the terminal; send again.'],
+  'invalid-pane':['terminal unavailable','The pane is gone or was replaced.'],
+  'target-unavailable':['terminal unavailable','The terminal is no longer there.'],
+  'target-or-prompt-invalid':['terminal unavailable','The terminal target or the prompt is no longer valid.'],
+};
+function refusalWording(code){
+  const known=REFUSAL_WORDING[code];
+  if(known)return {label:known[0],detail:known[1]};
+  return {label:'not accepted',detail:code?
+    `The terminal did not accept the prompt (${code}).`:'The terminal did not accept the prompt.'};
+}
+function refusalLabel(code){
+  return refusalWording(code).label;
+}
+function showRefusalNotice(records){
+  const rows=records.map(record=>({name:record.name,...refusalWording(record.reason)}));
+  const labels=[...new Set(rows.map(row=>row.label))];
+  promptRefusalText.textContent=labels.length===1?labels[0]:labels.length===2?labels.join(', '):'not sent';
+  const detail=rows.map(row=>`${row.name}: ${row.detail}`).join('\n');
+  promptRefusal.title=detail;
+  promptRefusal.setAttribute('aria-label',detail);
+  promptRefusal.hidden=false;
+}
+function hideRefusalNotice(){
+  if(promptRefusal.hidden)return;
+  promptRefusal.hidden=true;promptRefusal.title='';promptRefusal.removeAttribute('aria-label');
+}
 function requestComposerInput(target,message,onLate=null){
   return new Promise(resolve=>{
     const id=Date.now()+':'+(++promptAckSequence);
     let timer=0,expiry=0;
     const report=status=>['accepted','sent','refused','completion-mismatch','completion-unverified','paste-unavailable'].includes(status)?status:'unknown';
-    const done=status=>{
+    // The terminal's own reason code travels with the status so the operator
+    // can be told why a send did not happen without reading a log.
+    const answer=(status,reason)=>({status:report(status),reason:typeof reason==='string'&&reason?reason:null});
+    const done=(status,reason)=>{
       clearTimeout(timer);clearTimeout(expiry);
       composerAcks.delete(id);lateAcks.delete(id);
-      resolve(report(status));
+      resolve(answer(status,reason));
     };
     const timeout=message.type==='submit-prompt'&&targetProgram(target.session)==='agy'?32000:6500;
     timer=setTimeout(()=>{
@@ -10178,13 +10235,13 @@ function requestComposerInput(target,message,onLate=null){
       // Stop waiting, but keep the receipt: a submit that already reached the
       // terminal can still answer late, and that answer is what proves it.
       if(message.type==='submit-prompt'&&onLate){
-        const entry={paneId:target.paneId,expiry:0,done:status=>{
-          clearTimeout(entry.expiry);lateAcks.delete(id);onLate(report(status));
+        const entry={paneId:target.paneId,expiry:0,done:(status,reason)=>{
+          clearTimeout(entry.expiry);lateAcks.delete(id);onLate(answer(status,reason));
         }};
         lateAcks.set(id,entry);
         entry.expiry=expiry=setTimeout(()=>lateAcks.delete(id),COMPOSER_ACK_GRACE);
       }
-      resolve('unknown');
+      resolve(answer('unknown'));
     },timeout);
     composerAcks.set(id,{done,paneId:target.paneId});
     const payload={...message,paneId:target.paneId,session:target.session,incarnation:target.incarnation,inputAck:id};
@@ -10291,12 +10348,13 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
   const clip=document.getElementById('promptClip');
   const connection=socket;
   promptBusy=true;promptInput.readOnly=true;clip.disabled=true;promptCard.refresh();promptRecipients.close();closeSlashMenu();
+  hideRefusalNotice();
   const results=[];
   let release;
   try{
     release=await beginBackendOperation(records.length>1?'batch send':'send');
     for(const record of records){
-      let status='refused',receipt=null,problem='',originalPath=false;
+      let status='refused',reason=null,receipt=null,problem='',originalPath=false;
       try{
         const target=await resolveComposerTarget(record,connection);
         const valid=()=>socket===connection&&sameRecipient(record,target)&&composerTargetPresent(target)&&stillValid();
@@ -10349,17 +10407,20 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         const text=formatted?formatted.prefix+body:compose(body,record).replace(/^(\/[\p{L}\p{N}_.:-]+)[ \t]+$/u,'$1');
         if(formatted&&inspectPrompt(text,record.vocabulary)){problem='Invalid document reply';continue;}
         receipt=trackPrompt(target,text,formatted?formatted.prefix+record.draft:compose(record.draft,record),entries);
-        status=await requestComposerInput(target,{type:'submit-prompt',data:text},late=>{
+        const reply=await requestComposerInput(target,{type:'submit-prompt',data:text},late=>{
           // The terminal answered after the cockpit stopped waiting: the prompt
           // is where the user thought it was, so the held text must go.
-          if(late==='accepted'||late==='sent')clearDeliveredDraft(record.name,draft);
+          if(late.status==='accepted'||late.status==='sent')clearDeliveredDraft(record.name,draft);
         });
+        status=reply.status;reason=reply.reason;
         if(status==='completion-mismatch'){
           status='refused';problem='Terminal selected a different slash command';
         }else if(status==='completion-unverified'){
           status='refused';problem='Could not confirm the slash command in the terminal';
         }else if(status==='paste-unavailable'){
           status='refused';problem='Could not verify multiline paste support in this terminal';
+        }else if(status==='refused'&&!problem){
+          problem=refusalLabel(reason);
         }
       }catch(error){
         if(error instanceof ComposerAttachError){
@@ -10371,7 +10432,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         }
       }finally{
         if(status!=='accepted')receipt?.cancel();
-        results.push({...record,status,receipt,problem,originalPath});
+        results.push({...record,status,reason,receipt,problem,originalPath});
         releaseComposerTarget(record.name);
       }
     }
@@ -10394,8 +10455,9 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
       // Delivery is not "nothing happened": keep the text, but mark it and keep
       // the same text from going out again by reflex.
       if(unknown.length)markUnconfirmedSend(draft,unknown);
+      if(refused.length)showRefusalNotice(refused);
     }else{
-      hideUnconfirmedSend();promptRecipients.set([]);clearSentDraft(draft);
+      hideUnconfirmedSend();hideRefusalNotice();promptRecipients.set([]);clearSentDraft(draft);
     }
   }catch(error){
     showToast(String(error?.message||error),true);
@@ -10458,7 +10520,7 @@ function sendPrompt(opts={}){
 async function sendInterrupt(){
   const target=captureComposerTarget();
   if(!target){showToast('Select an agent first.',true);return;}
-  const status=await requestComposerInput(target,{type:'interrupt'});
+  const {status}=await requestComposerInput(target,{type:'interrupt'});
   if(status==='accepted')showToast(`Interrupted → ${target.session}`);
   else if(status==='sent')showToast(`⎋ Esc → ${target.session}`);
   else if(status==='refused')showToast(`Interrupt not sent → ${target.session}`,true);

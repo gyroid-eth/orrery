@@ -316,6 +316,36 @@ async def test_receipt_is_bound_to_pane_session_and_bridge_incarnation(tmp_path,
 
 
 @pytest.mark.asyncio
+async def test_refusal_reason_travels_with_the_receipt(tmp_path):
+    """The cockpit cannot name a refusal the backend does not send."""
+    replies = []
+
+    async def reply(value):
+        replies.append(value)
+
+    async def refuse(pane, text, *, diagnostics=None):
+        diagnostics['reason'] = 'input-not-found'
+        return 'refused'
+
+    async def accept(pane, text, *, diagnostics=None):
+        return 'accepted'
+
+    manager = backend.SessionBridgeManager('tmux', history_dir=tmp_path)
+    peer = SimpleNamespace(send_json=reply)
+    packet = dict(type='submit-prompt', session='Fixture', paneId='%1',
+                  incarnation='a' * 32, inputAck='1:5', data='fixture text')
+    for write in (refuse, accept):
+        manager.states['Fixture'] = SimpleNamespace(bridge=SimpleNamespace(
+            panes={'%1': object()}, submit_prompt=write, _incarnation='a' * 32,
+            config=SimpleNamespace(session='Fixture', tmux_bin='tmux')))
+        await manager.handle_message(peer, {'Fixture'}, packet)
+    assert replies == [
+        dict(type='input-ack', id='1:5', paneId='%1', status='refused', reason='input-not-found'),
+        dict(type='input-ack', id='1:5', paneId='%1', status='accepted'),
+    ]
+
+
+@pytest.mark.asyncio
 async def test_routing_report_separates_unconfirmed_delivery_from_refusal(capsys):
     from aiohttp import web
     from aiohttp.test_utils import TestClient, TestServer
