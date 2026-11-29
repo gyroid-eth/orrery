@@ -10,10 +10,10 @@ Telemetry 単体で始めるには、共通 installer で導入し、使う prov
 
 ## 誰のためのものか
 
-- **対象は coding agent を使う人**。Claude Code・Codex・Gemini・DeepSeek・Local LLM で、コードを書き、ファイルを変え、コマンドを実行する agent を使いたい人向けです。これから最初の agent を準備する人も使えます。
+- **対象は coding agent を使う人**。Claude Code・Codex・Gemini・OpenCode Go・DeepSeek・Local LLM で、コードを書き、ファイルを変え、コマンドを実行する agent を使いたい人向けです。これから最初の agent を準備する人も使えます。
 - **向いている人**: agent を複数動かしていて、その連携を人間が仲介している人。Codex の出力を Claude Code に貼り直す、アプリやタブを行き来して各 agent の様子を確かめる、といった手作業をなくし、全体を一枚の画面で俯瞰したい人
 - **向いていない人**: agent は 1 体で足りている人。このツールの価値は複数 agent の協調と、その観測にあります
-- **対応する agent**。Claude Code と Codex は各 CLI、Gemini は Google Antigravity CLI（`agy`）、DeepSeek と Local LLM は dsh または Hermes で動きます。
+- **対応する agent**。Claude Code と Codex は各 CLI、Gemini は Google Antigravity CLI（`agy`）、OpenCode Go・DeepSeek・Local LLM は dsh または Hermes で動きます。
 - **Codex Desktop の task と subagent** は optional provider として同じ dashboard に載せられます。
 
 ## 目的から選ぶ
@@ -24,6 +24,7 @@ Telemetry 単体で始めるには、共通 installer で導入し、使う prov
 | --- | --- |
 | Claude Code / Codex | 使うCLIを入れてログインし、下の[最初のagentを起動する手順](#3-最初の-agent-を起動しdashboard-で見る)へ |
 | Gemini（Antigravity） | 共通導入に連携ファイルが含まれます。Antigravity CLI を導入してサインインし、NEW AGENT から起動します。[Gemini の導入ガイド](antigravity.md) |
+| OpenCode Go | [APIの初期設定ガイド](native-setup.md#opencode-goを使う場合)で鍵・接続先・`allowed_workspaces`を準備し、NEW AGENTから起動。Claude/Codexのログインは不要 |
 | DeepSeek / Local LLM | [APIの初期設定ガイド](native-setup.md)でdsh/Hermes・キー・接続設定を準備し、NEW AGENTから起動。Claude/Codexのログインは不要 |
 
 準備済みのagentを観測するときはDECK / NETWORKを開きます。agent同士を連携させるなら、[Mailの通し確認](#5-しりとりで通しの確認をする)へ進みます。APIの[対応組合せと制限](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/managed-catalog.md)も確認してください。
@@ -33,9 +34,9 @@ Telemetry 単体で始めるには、共通 installer で導入し、使う prov
 
 | 選ぶもの | 意味と現在の例 |
 | --- | --- |
-| provider / backend | 接続先と資格の設定。`claude` / `codex` / `gemini` は各 CLI のログイン、`deepseek` と `strata`（画面では Local）は設定済みの API 接続を使います |
+| provider / backend | 接続先と資格の設定。`claude` / `codex` / `gemini` は各 CLI のログイン、`opencode-go`（画面では OpenCode Go）は OpenCode の中継、`deepseek` と `strata`（画面では Local）は設定済みの API 接続を使います |
 | model | 接続先で使う正式な model ID。同じ backend の設定済み候補から選びます |
-| harness | 会話と tool の実行を担う CLI。DeepSeek / Local の API 接続では `dsh` または `hermes` を明示します。Claude Code、Codex CLI、Antigravity CLI はそれぞれ自身の harness を使います |
+| harness | 会話と tool の実行を担う CLI。OpenCode Go・DeepSeek・Local の API 接続では `dsh` または `hermes` を明示します。Claude Code、Codex CLI、Antigravity CLI はそれぞれ自身の harness を使います |
 
 model の作り手と API の接続先は同じとは限りません。Local に置いた DeepSeek model でも接続先は Local です。agent の名前（identity）、親子関係、作業 project、Mail の宛先は、この3つとは別です。model や harness を選んだだけでは親や連絡先は決まりません。
 
@@ -60,7 +61,7 @@ API 起動は legacy mode です。macOS の Keychain と Linux の明示した 
 
 Python 3.11 以上と `git`・`tmux`・`uv` が必要です。[OS ごとの前提](install.md#動作環境)で `curl`・`lsof`・`xz` も確認します。macOS では `brew install uv` で uv を追加できます。公式スクリプトで入れた場合は `export PATH="$HOME/.local/bin:$PATH"` を同じシェルで実行して、`uv --version` で確認します。
 
-**Windows の人へ**。WSL2 の Ubuntu を開きます。以下のコマンドは Ubuntu で実行し、dashboard は Windows のブラウザで開きます。[WSL2 の準備](telemetry-install.md#windowswsl2で入れる)のあと、使う系統に合わせて Claude／Codex の CLI へのログイン、[Gemini の導入](antigravity.md)、または DeepSeek／Local の [API の初期設定](native-setup.md)へ進みます。
+**Windows の人へ**。WSL2 の Ubuntu を開きます。以下のコマンドは Ubuntu で実行し、dashboard は Windows のブラウザで開きます。[WSL2 の準備](telemetry-install.md#windowswsl2で入れる)のあと、使う系統に合わせて Claude／Codex の CLI へのログイン、[Gemini の導入](antigravity.md)、または OpenCode Go／DeepSeek／Local の [API の初期設定](native-setup.md)へ進みます。
 
 ### 1. 入れる
 
@@ -91,6 +92,8 @@ agentstack-selftest
 **Gemini の場合**は、上の `install.sh` で連携ファイルが入ります。[Gemini の導入ガイド](antigravity.md)に沿って Antigravity CLI を導入し、サインインします。NEW AGENT で **Antigravity** と model を選んで起動し、DECK にカードが現れることを確認します。
 
 **DeepSeek / Local LLMの場合**: [APIの初期設定ガイド](native-setup.md)を終え、`http://127.0.0.1:8770/`のNEW AGENTで準備したModelとHarnessを選んで起動します。DECKに科学者名付きのカードが現れたら、ガイドの短い会話確認と下の[Mail確認](#5-しりとりで通しの確認をする)へ進みます。
+
+**OpenCode Goの場合**: [APIの初期設定ガイドのOpenCode Go](native-setup.md#opencode-goを使う場合)に沿って鍵と接続先を用意し、NEW AGENTで provider「OpenCode Go」、model、dsh または Hermes を選んで起動します。
 
 **Claude Code / Codexの場合**: 同じOS環境で使うCLIにログインしてから、次を実行します。
 
@@ -134,7 +137,7 @@ Claude CodeとCodexを両方使う環境では、次の例でしりとりをさ�
 
 Codex から始めるなら child は Claude Code にします。どちらから始めても、2 社の agent の間でしりとりが回ることを確かめるのが目的です。
 
-DeepSeek・Local の子でも、同じしりとりで通しの確認ができます。この確認は、設定済みの provider と harness を持つ cockpit を追加した環境向けです。cockpit の New Agent で[設定済みの provider](telemetry-install.md)（DeepSeek または Local）と Harness（dsh または Hermes）を選び、Lineage で相手にする Claude Code または Codex の agent を親に選んで子を立て、3往復します。
+OpenCode Go・DeepSeek・Local の子でも、同じしりとりで通しの確認ができます。この確認は、設定済みの provider と harness を持つ cockpit を追加した環境向けです。cockpit の New Agent で[設定済みの provider](telemetry-install.md)（OpenCode Go・DeepSeek または Local）と Harness（dsh または Hermes）を選び、Lineage で相手にする Claude Code または Codex の agent を親に選んで子を立て、3往復します。
 
 Telemetry 単独で入れた場合も、同梱 dashboard の NEW AGENT で catalog が available と示す provider・model と Harness（dsh または Hermes）を選べます。画面を使わずに立てる場合は [API reference](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.md) の `POST /api/spawn` を、親（parent または standalone）と認証を含む契約どおりに使い、`harness` を必ず指定します。
 

@@ -512,14 +512,15 @@ They are distributed under the same terms as the repository (see `LICENSE`).
 ## Provider logos
 
 The usage pill names Claude and Codex (OpenAI) by their logos, taken from Iconify.
-The same files ship in orrery-telemetry as `dashboard/assets/`.
+It names OpenCode Go by the official mark. The same files ship in orrery-telemetry as `dashboard/assets/`.
 
 | File | Mark | Source | License |
 | --- | --- | --- | --- |
 | `bridge/assets/anthropic.svg` | Claude | Simple Icons (Iconify `simple-icons:claude`) | CC0 1.0 |
 | `bridge/assets/openai.svg` | OpenAI | SVG Logos by Gil Barbara (Iconify `logos:openai-icon`) | CC0 1.0 |
+| `bridge/assets/opencode-go-dark.svg`, `bridge/assets/opencode-go-light.svg` | OpenCode Go | [OpenCode official brand assets](https://opencode.ai/brand) | The two official marks are reused unchanged. Brand and trademark rights remain with the owner; no trademark license is claimed. |
 
-Changes: fill colour set to `#ece2cc`.
+Changes: fill colour set to `#ece2cc` for the Claude and OpenAI marks. The OpenCode Go files are used as published.
 Each logo is a trademark of its company and is used only to identify the provider.
 
 ## Harness logos

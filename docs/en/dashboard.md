@@ -116,6 +116,7 @@ Acquisition differs per provider (the acquisition layer was contributed by [kame
 | Claude Code | The account's own usage, read with the credentials Claude Code already stored on this machine — the same ones the CLI uses. The per-model weekly windows (Fable and friends) come from here, alongside 5h and 7d | None. It appears once `claude` is signed in. Turn it off with `AGENTSTACK_CLAUDE_ACCOUNT_QUOTA=off` |
 | Claude Code (local observation) | Reads the rate limits Claude Code passes to its statusLine, refreshing 5h and 7d between account requests. Newer Claude Code versions can also pass `model_scoped`; the route retains model windows seen by those sessions until the 30-minute/reset deadline above (keeping the window name even after the observer file itself becomes stale), but unlike the account route it cannot be assumed to have every model window | Set `statusLine.command` in `~/.claude/settings.json` to `python3 ~/.agentstack/dashboard/claude_quota_observe.py`. An existing statusLine is never overwritten; if you have your own, wrap it as `python3 ~/.agentstack/dashboard/claude_quota_observe.py --exec <your command>`, which observes only and passes the payload and the output through |
 | Gemini (Antigravity) | Read-only usage | Set up Gemini and opt in to quota collection. [Antigravity guide](antigravity.md) |
+| OpenCode Go | Reads Go's 5-hour, weekly, and monthly windows; the pill shows the one with the least remaining, and expanding it shows all three | Set up the OpenCode Go connection. [Initial setup](native-setup.md) |
 
 The API is `GET /api/quotas`. The Claude route checks the local status-line observation through a 30 s cache, while its outbound account reader has a separate budget and never fetches sooner than 600 s plus positive jitter after a success (Codex uses 120 s, Antigravity 180 s, and 60 s is the default for a provider that names no TTL). Claude windows carry their own source, observation time, and `current` / `previous` / `unknown` state. API `status` (freshness) is independent of `degraded` / `partial` (acquisition path and completeness), so both axes can be true at once. Caches and backoff are process-local, so running several dashboard processes on one machine multiplies the requests.
 
@@ -289,11 +290,12 @@ Scientist-rail `available` means that at least one pairing with the 134 adjectiv
 
 ### Engine
 
-- provider tabs built from the server catalog; configured environments also list DeepSeek / Local
+- provider tabs built from the server catalog; configured environments also list OpenCode Go / DeepSeek / Local
 - model cards and usage guidance per provider
 - Claude: Sonnet, Opus, Haiku, and Fable when offered by the catalog
 - Codex defaults to `gpt-6.1-sol` when the selected CLI is 0.159.0 or later (fresh catalog evidence is used if its version is unknown), otherwise `gpt-6-sol`; prior generations remain available through formal IDs such as `gpt-6-sol`
 - Codex effort choices follow `model_efforts` / `model_effort_defaults`; Codex CLI makes the final decision for an explicit effort
+- OpenCode Go picks a model from the list Go returns. The default is DeepSeek V4.1 Flash; launches require a paid chat model, so free models and models not meant for chat cannot be selected and show the reason. Its harness is dsh or Hermes. A launch is refused outside the connection's `allowed_workspaces`, and on a connection through the relay, Computer use and Browser default to Off
 - DeepSeek / Local show Model and Harness (dsh / Hermes) choices from the configured catalog. Select a model, then an available harness; unavailable choices are disabled and labeled “Coming soon”. Helper and Effort follow that model and harness's capabilities. See the [setup guide](telemetry-install.md) and [API reference](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.en.md).
 
 The server uses the provider / model / effort allowlist for both catalog and validation.

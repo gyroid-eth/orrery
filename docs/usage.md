@@ -161,11 +161,12 @@ header の Settings の左にある `LEFT  CLAUDE 41%  CODEX 47%` の pill は�
 
 pill をクリックすると `Usage left` が開き、provider が返した window を円弧の dial で、reset までの時間つきで並べます。
 
-Settings の `Usage` で、Claude・Codex・Antigravity（Gemini を含む）・DeepSeekなどのproviderごとに表示を切り替えられます。`LEFT` pillと`Usage left`の両方に反映され、非表示の選択はこのbrowserに保存されます。後から追加されたproviderは既定で表示されます。DeepSeekの残高が$5未満の場合は、pillと残高行を低残量と同じ赤で表示します。$5以上や残高不明時の色は変えません。
+Settings の `Usage` で、Claude・Codex・Antigravity（Gemini を含む）・OpenCode Go・DeepSeekなどのproviderごとに表示を切り替えられます。`LEFT` pillと`Usage left`の両方に反映され、非表示の選択はこのbrowserに保存されます。後から追加されたproviderは既定で表示されます。DeepSeekの残高が$5未満の場合は、pillと残高行を低残量と同じ赤で表示します。$5以上や残高不明時の色は変えません。
 
 - **Claude**: `5h`（5 時間の枠）、`7d`（週の枠）、モデル別の週の枠（`FABLE` など。サーバーが返したときだけ）
 - **Codex**: `5h`、`7d`。Spark などの名前付きの追加枠は `ADDITIONAL LIMIT` の下に分けて出し、pill の値には使いません。追加枠を全く使っていないときは `untouched · 5h / 7d at 100% left` の 1 行にまとめます
 - **Antigravity（Gemini）**: Telemetry が提供するときだけ表示します。`Gemini Models` の `5H` / `7D` とモデル固有の `ARGON` など、Gemini の枠をほかの provider と同じ円弧 dial で並べます。`Claude and GPT models` は Antigravity の表示から除外します（Telemetry の取得結果は変更しません）。pill は表示対象の Gemini 枠の中で最も残量が少ない割合です。適用される枠は使うモデルにより異なります
+- **OpenCode Go**: `5h`・週・月の3枠を読み、pill には残りが最も少ない枠の % を出します。pill または `Usage left` を開くと3枠とも表示します
 - 数字と輪の色: 50% より上は緑、50% 以下で黄、20% 以下で赤
 - 各 dial の下は reset までの時間（`in 2h 59m`、`in 3d`）。見出しの右は、いちばん早い reset の時刻
 
@@ -436,7 +437,7 @@ Gemini を使うには Antigravity CLI（`agy`）を入れてサインインし�
 
 操作するのは cockpit 本体の form です。Telemetry 単体の NEW AGENT とは別の画面です。
 
-DeepSeek・dsh / Hermesを初めて使う場合は、ガイドと同じ次の順で準備します。通常の更新だけではこの準備は完了せず、この画面にもAPIキーの入力欄はありません。
+DeepSeek・dsh / Hermesを初めて使う場合は、ガイドと同じ次の順で準備します。通常の更新だけではこの準備は完了せず、この画面にもAPIキーの入力欄はありません。OpenCode Go も同じ画面で使え、準備は[初期設定](native-setup.md#opencode-goを使う場合)の3手順（鍵を入れる→接続先を足す→New agentで選ぶ）です。
 
 1. Telemetryの[初期設定ガイド](native-setup.md)を開き、TelemetryのソースフォルダーでdshかHermes（必要なら両方）を追加します。
 2. DeepSeekの場合はAPIキーを取得するか既存のキーを使い、このコンピューターに未保存ならOS別の手順で保存します。Localの場合は、サーバーの接続情報と、必要ならそのサーバー用のキーを用意します。
@@ -446,9 +447,9 @@ DeepSeek・dsh / Hermesを初めて使う場合は、ガイドと同じ次の順
 **準備が済んだら、次の画面操作に進みます。**
 
 1. `Choose a scientist` の肖像を選ぶか、`AUTO` のままにします。
-2. `Model` で利用できる系統を選び、中央で model を選びます。Claude・Codex・DeepSeek・Local models に加え、導入済みなら Antigravity も選べます。Local models は検索できます。
-3. 右の `Harness` を選びます。DeepSeek・Local では、カタログにある dsh / Hermes から選びます。利用できない候補は選択できません。アプリやキー保存先の準備不足、OS・Mail方式の非対応などの案内と、設定ガイドへのリンクが表示されます。
-4. 表示される場合は `Helper model` と `Effort` を確認し、その下で起動先と task を指定します。詳しくは[DeepSeek・Local の標準 New Agent](configuration.md#deepseeklocal-の標準-new-agent)を参照してください。
+2. `Model` で利用できる系統を選び、中央で model を選びます。Claude・Codex・Gemini（Antigravity）・OpenCode Go・DeepSeek・Local models から選べます。Local models は検索できます。OpenCode Go の model 一覧は Go から取得し、起動には有料の会話 model が必要です。無料の model と会話用でない model は理由つきで選べません。
+3. 右の `Harness` を選びます。OpenCode Go・DeepSeek・Local では、カタログにある dsh / Hermes から選びます。利用できない候補は選択できません。アプリやキー保存先の準備不足、OS・Mail方式の非対応などの案内と、設定ガイドへのリンクが表示されます。
+4. 表示される場合は `Helper model` と `Effort` を確認し、その下で起動先と task を指定します。詳しくは[OpenCode Go の標準 New Agent](configuration.md#opencode-go-の標準-new-agent)と[DeepSeek・Local の標準 New Agent](configuration.md#deepseeklocal-の標準-new-agent)を参照してください。
 
 5. macOS の legacy 接続で Telemetry API 53 以降のカタログに `computer_modes` がある場合、**Computer use** で **Off**（画面の道具なし）、**View**（確認）、**Control**（確認と操作）を選べます。Claude Code、Codex CLI、dsh、Hermes、Antigravity CLI が対象です。旧カタログではスイッチを表示する場合があり、互換の Cua Driver 指定を使います。**Browser** は利用可能な Off・Temporary Chrome・My Chrome から選びます。古いカタログでは単一のスイッチになる場合があります。fresh ではこの道具欄を表示しません。スマホは専用の [New agent の案内](mobile.md) を参照してください。
 

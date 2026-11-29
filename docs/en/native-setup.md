@@ -1,14 +1,14 @@
-# Set up DeepSeek or Local LLMs
+# Set up OpenCode Go, DeepSeek, or Local LLMs
 
 ![Select a DeepSeek or local model and its harness in NEW AGENT](../images/telemetry/img/native-harness-selection.gif)
 
-Install dsh or Hermes and set up the connection and credentials. Choose the model and harness in NEW AGENT and verify the launch.
+Set up the connection and credentials for OpenCode Go, DeepSeek, or a Local LLM, then install dsh or Hermes. Choose the model and harness in NEW AGENT and verify the launch.
 
 <a id="add-deepseek-or-local-models-to-an-existing-orrery-installation"></a>
 
 > 日本語: [native-setup.md](../native-setup.md)
 
-Use this guide after installing ORRERY's shared components to prepare DeepSeek or Local LLMs. You do not need to install or sign in to Claude Code or Codex first. **An ordinary install or update does not install dsh/Hermes or save a new API key on this computer.** If ORRERY is not installed, first [install it with the cockpit](install.md) or [install Telemetry on its own](getting-started.md#standalone-installation-and-verification), then return here. The preparation below is shared by both interfaces.
+Use this guide after installing ORRERY's shared components to prepare OpenCode Go, DeepSeek, or Local LLMs. You do not need to install or sign in to Claude Code, Codex, or Gemini first. **An ordinary install or update does not install dsh/Hermes or save a new API key on this computer.** If ORRERY is not installed, first [install it with the cockpit](install.md) or [install Telemetry on its own](getting-started.md#standalone-installation-and-verification), then return here. The preparation below is shared by both interfaces.
 
 The cockpit is the interface for working with terminals. Telemetry tracks agents and handles their launch requests. Prepare the API connection on the Telemetry side; then either NEW AGENT screen can use it. There is currently no API-key field or complete connection-setup wizard in NEW AGENT.
 
@@ -33,12 +33,13 @@ The product reads the existing protected credential reference for model listing 
 
 | Choice | What it does | What you need |
 | --- | --- | --- |
+| OpenCode Go | Uses Go models through OpenCode's relay | An OpenCode Go account and key. Check pricing and terms on the [official page](https://opencode.ai/) |
 | DeepSeek | Calls DeepSeek's hosted API | A DeepSeek API key and API balance |
 | Local models, such as Strata | Connects to a compatible server you or an administrator runs | A compatible API URL, model ID and its own access key. The current path requires a credential reference |
 | dsh | Runs the conversation and tools; short for DeepSeek Harness | Install it through ORRERY; it needs Node.js 24.2 or newer |
 | Hermes | An alternative application for running the conversation and tools | Install it through ORRERY |
 
-Pick one provider and one harness, such as DeepSeek + dsh. You can install both harnesses without creating two API keys for the same provider. You do not need a DeepSeek account to use a Local server.
+Pick one provider and one harness, such as OpenCode Go + dsh. You can install both harnesses without creating two API keys for the same provider. You do not need a DeepSeek account to use a Local server.
 
 **Check the Local server's protocol before setting it up.** dsh uses the fixed DeepSeek adapter and accepts HTTP/HTTPS URLs for compatible APIs. Hermes requires HTTPS and either `chat_completions` or `anthropic_messages`; you cannot give it an HTTP-only endpoint directly. The legacy Local example uses the connection ID `strata`, but this is not a Strata hostname restriction. Nor does it guarantee that every server advertised as OpenAI-compatible will work.
 
@@ -102,6 +103,16 @@ The bundled DeepSeek settings already contain `https://api.deepseek.com/anthropi
 ### Local / Strata
 
 Ask the server administrator for its URL, exact model ID, API format and server-specific access key. Its key is separate from a DeepSeek API key. Do not guess that the keys match or that the URL needs a `/v1` suffix. Check the harness-specific requirements above, then use the [Local configuration field table](https://github.com/gyroid-eth/orrery-telemetry/blob/master/examples/native-harnesses/README.en.md#switching-to-local--strata).
+
+### OpenCode Go
+
+OpenCode Go is a connection that uses Go models through OpenCode's relay. There are three steps.
+
+1. Get a Go key from OpenCode and save it in the OS secret store. The manifest's `credential_ref` holds only a reference to that stored entry: keychain on macOS, a Secret Service reference on Linux.
+2. Add OpenCode Go as a connection in Telemetry. Set `allowed_workspaces` on the connection to physical absolute paths; a Git repository root also admits registered worktrees with the same Git common directory, and an empty list rejects all launches. Allowing only the folders you use for public repositories is recommended. On a connection through the relay, Computer use and Browser default to Off. See the [Telemetry description](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/managed-catalog.en.md) for the manifest fields.
+3. In NEW AGENT, choose the provider “OpenCode Go”, then a model. The picker gets the model list from Go: it uses the workspace list when the key is available and can preview the public list while the key is missing. The default is DeepSeek V4.1 Flash. Launches require a paid chat model, so free models and models not meant for chat cannot be selected and show the reason; on dsh, models the server marks as not supporting tool calls cannot be selected either. Choose dsh or Hermes as the harness.
+
+Check pricing and terms on the [official OpenCode page](https://opencode.ai/).
 
 ## 4. Save the key in this machine's secret store
 
@@ -177,7 +188,7 @@ After the runtime paths and credential references have been checked and validati
 ## 6. Try one agent from NEW AGENT
 
 1. Open [NEW AGENT in cockpit](usage.md#new-agent), or [NEW AGENT in standalone Telemetry](dashboard.md#native-models-and-harnesses).
-2. Choose a scientist, DeepSeek or Local models, your configured model, and dsh or Hermes.
+2. Choose a scientist, a provider (OpenCode Go, DeepSeek, or Local models), your configured model, and dsh or Hermes.
    To keep several Local servers, [configure separate connection IDs and server names](telemetry-configuration.md#native-connections), then choose the row for workstation, EPYC, or your intended server. Equal model IDs still select different connections.
 3. Use a new work folder and send one short task. Once you have a model response, continue with the [Mail end-to-end check](getting-started.md#5-play-shiritori-as-an-end-to-end-check).
 

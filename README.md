@@ -6,7 +6,7 @@
 
 ORRERY は、AI agent どうしを直接話させ、チームで仕事を進めるための cockpit です。
 
-オーケストレータの agent に頼むと、オーケストレータが子の agent に仕事を分け、agent どうしが ORRERY Mail で依頼と報告をやり取りします。あなたが agent の間で伝言を運ぶ必要はなく、その様子は一つの画面でそのまま見えます。Claude Code・Codex・Gemini・DeepSeek・Local LLM を、同じ画面と同じ操作で混ぜて使えます。
+オーケストレータの agent に頼むと、オーケストレータが子の agent に仕事を分け、agent どうしが ORRERY Mail で依頼と報告をやり取りします。あなたが agent の間で伝言を運ぶ必要はなく、その様子は一つの画面でそのまま見えます。Claude Code・Codex・Gemini・OpenCode Go・DeepSeek・Local LLM を、同じ画面と同じ操作で混ぜて使えます。
 
 ![Claude のオーケストレータが Codex・Gemini・DeepSeek・Local LLM の子に仕事を分け、子からの報告が Mail で届き、オーケストレータがまとめる](docs/images/guides/team-hero.gif)
 
@@ -74,7 +74,7 @@ curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/ge
 
 installer は、何を入れるかの計画を表示します。確かめて `yes` と入力すると導入が進み、最後に cockpit の URL（既定は `http://127.0.0.1:8791/cockpit.html`）が表示されます。ブラウザで開くと最初のガイド（Your first flight）が始まり、agent の起動から Mail を読むところまでを、画面の上で順に案内します。
 
-Claude Code と Codex は、それぞれの CLI にログインしておけば、そのまま使えます。Gemini・DeepSeek・Local LLM、スマホからの閲覧、Obsidian との連携などの準備は、[導入ガイド](docs/install.md)にまとめています。使っている agent に導入を手伝ってもらうこともできます（[手順](docs/install-with-agent.md)）。
+Claude Code と Codex は、それぞれの CLI にログインしておけば、そのまま使えます。Gemini・OpenCode Go・DeepSeek・Local LLM、スマホからの閲覧、Obsidian との連携などの準備は、[導入ガイド](docs/install.md)にまとめています。使っている agent に導入を手伝ってもらうこともできます（[手順](docs/install-with-agent.md)）。
 
 ## 仕組み
 
