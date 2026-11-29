@@ -134,6 +134,10 @@
 :root[data-button-style="a"] .oc-tray{gap:4px;padding:0;border-color:transparent}
 :root[data-button-style="a"] .oc-tray > .oc-btn--standard{background:transparent;border-color:transparent}
 :root[data-button-style="a"] .oc-tray > .oc-btn--standard:hover{background:var(--oc-hover)}
+:root[data-button-style="a"] .oc-tray > .oc-btn[aria-pressed="true"]{
+  background:var(--oc-selected);border-color:transparent;color:var(--amber);
+}
+:root[data-button-style="a"] .oc-tray > .oc-btn[aria-pressed="true"]:hover{background:rgb(var(--theme-accent-rgb) / .20)}
 
 /* ── B · Tactile Instrument ────────────────────────────────────────────── */
 :root[data-button-style="b"]{
@@ -189,7 +193,7 @@
   border-color:rgb(var(--theme-ink-rgb) / .12);
   box-shadow:inset 0 1px 0 rgb(255 255 255 / .04);
 }
-:root[data-button-style="b"] .oc-tray__marker{
+:root[data-button-style="b"] .oc-tray[data-tray-select="single"] > .oc-tray__marker{
   display:block;
   background:rgb(var(--theme-accent-rgb) / .16);
   box-shadow:inset 0 0 0 1px rgb(var(--theme-accent-rgb) / .26);
@@ -239,9 +243,6 @@ html[data-color-theme="light"] .oc-btn:hover{color:var(--ink)}
 :root[data-color-theme="light"][data-button-style="b"] .oc-tray__marker{
   background:rgb(var(--theme-accent-rgb) / .13);
   box-shadow:inset 0 0 0 1px rgb(var(--theme-accent-rgb) / .30);
-}
-:root[data-color-theme="light"][data-button-style="a"] .oc-btn--standard{
-  background:rgb(var(--theme-ink-rgb) / .035);
 }
 
 /* ── reduced motion: switch at once, no slide, no press travel ──────────── */

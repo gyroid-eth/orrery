@@ -65,6 +65,8 @@ def buttons(markup):
 
 def test_reader_header_is_the_shared_component_without_text_glyphs():
     region = reader_region()
+    assert 'data-tray-select="independent"' in region
+    assert 'data-tray-select="single"' not in region
     rows = buttons(region)
     assert {attrs.get('id') for attrs, _ in rows} == {'conversationToggle', 'panePopout', 'paneReturn'}
     found = set(symbols())
@@ -99,15 +101,24 @@ def test_three_styles_and_reduced_motion_are_css_only():
     assert 'aria-pressed="true"' in BUTTON_CSS
     assert '--oc-r-s:999px' in BUTTON_CSS  # C is the full-circle family
     assert 'stroke-width:1.65' in BUTTON_CSS  # A is the Lucide outline family
+    # The sliding marker is opt-in for single-choice trays, not every tray.
+    assert '.oc-tray[data-tray-select="single"] > .oc-tray__marker' in BUTTON_CSS
+    # A keeps its quiet tray flat in light mode, and its selected key washed.
+    assert ':root[data-color-theme="light"][data-button-style="a"] .oc-btn--standard' not in BUTTON_CSS
+    assert ':root[data-button-style="a"] .oc-tray > .oc-btn[aria-pressed="true"]' in BUTTON_CSS
 
 
 def test_settings_offer_three_styles_and_default_to_b():
     match = re.search(r'<select[^>]*id="buttonStylePreference"[^>]*>(.*?)</select>', COCKPIT, re.S)
     assert match
-    options = re.findall(r'<option value="([abc])"([^>]*)>', match.group(1))
-    assert [value for value, _ in options] == ['a', 'b', 'c']
+    options = re.findall(r'<option value="([abc])"([^>]*)>([^<]+)</option>', match.group(1))
+    assert [value for value, _, _ in options] == ['a', 'b', 'c']
     assert 'selected' in options[1][1]
+    assert [text.strip() for _, _, text in options] == [
+        'Quiet Precision (A)', 'Tactile Instrument (B)', 'Soft Editorial (C)']
     assert 'id="buttonStyleStatus"' in COCKPIT
+    assert '·' not in match.group(1)
+    assert '·' not in re.search(r'<span class="settings-help" id="buttonStyleStatus">([^<]*)</span>', COCKPIT).group(1)
     # A page with no stored choice is B before any script runs.
     assert '<html lang="en" data-button-style="b">' in COCKPIT
 

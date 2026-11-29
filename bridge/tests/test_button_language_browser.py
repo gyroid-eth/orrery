@@ -154,6 +154,9 @@ def test_pressed_state_recesses_and_lights_the_selected_key(page):
 def test_marker_slides_between_selected_keys(page):
     client, evaluate = page
     result = evaluate("""(async()=>{
+      const tray=document.getElementById('readerHeaderTray');
+      tray.setAttribute('data-tray-select','single');
+      OrreryButtonLanguage.mountTray(tray);
       OrreryButtonLanguage.setStyle('b');
       const one=document.getElementById('conversationToggle'),two=document.getElementById('panePopout');
       one.setAttribute('aria-pressed','true');two.setAttribute('aria-pressed','false');
@@ -172,6 +175,9 @@ def test_reduced_motion_switches_without_transition_or_travel(page):
     client, evaluate = page
     client.call('Emulation.setEmulatedMedia', features=[{'name': 'prefers-reduced-motion', 'value': 'reduce'}])
     state = evaluate("""(async()=>{
+      const tray=document.getElementById('readerHeaderTray');
+      tray.setAttribute('data-tray-select','single');
+      OrreryButtonLanguage.mountTray(tray);
       OrreryButtonLanguage.setStyle('b');
       const button=document.getElementById('conversationToggle');
       button.setAttribute('aria-pressed','true');
@@ -200,7 +206,7 @@ def test_choice_is_saved_and_restored_by_a_reload(page):
         status:document.getElementById('buttonStyleStatus').textContent,
         select:select.value};
     })()""")
-    assert saved == {'stored': 'c', 'attr': 'c', 'status': 'C · Soft Editorial', 'select': 'c'}
+    assert saved == {'stored': 'c', 'attr': 'c', 'status': 'Soft Editorial (C)', 'select': 'c'}
     client.call('Page.reload')
     restored = None
     for _ in range(60):
@@ -214,3 +220,70 @@ def test_choice_is_saved_and_restored_by_a_reload(page):
             break
         time.sleep(.1)
     assert restored == {'attr': 'c', 'select': 'c', 'stored': 'c'}
+
+
+def test_a_quiet_keys_stay_flat_and_selected_keys_get_the_amber_wash_in_both_themes(page):
+    _, evaluate = page
+    state = evaluate("""(async()=>{
+      const quiet=document.createElement('style');
+      quiet.textContent='.oc-btn,.oc-btn .oc-icon,.oc-tray__marker{transition:none!important}';
+      document.head.append(quiet);
+      OrreryButtonLanguage.setStyle('a');
+      const selected=document.getElementById('conversationToggle');
+      const resting=document.getElementById('panePopout');
+      selected.setAttribute('aria-pressed','true');
+      resting.setAttribute('aria-pressed','false');
+      const read=button=>{
+        const s=getComputedStyle(button);
+        return {background:s.backgroundColor,border:s.borderTopColor,color:s.color};
+      };
+      const dark={selected:read(selected),resting:read(resting)};
+      const root=document.documentElement;
+      const light={
+        '--bg':'#f4f0e7','--panel':'#fbf8f2','--panel-2':'#efeae0','--elev':'#e5dfd2',
+        '--ink':'#1e1b16','--ink-dim':'#615a4f','--ink-faint':'#8c8477','--amber':'#b46c0c',
+        '--hair':'rgba(34,29,22,.10)','--theme-ink-rgb':'34 29 22','--theme-accent-rgb':'180 108 12',
+        '--theme-focus-ring':'#b46c0c',
+      };
+      Object.entries(light).forEach(([key,value])=>root.style.setProperty(key,value));
+      root.dataset.colorTheme='light';
+      const lit={selected:read(selected),resting:read(resting)};
+      return {dark,light:lit};
+    })()""")
+    transparent = 'rgba(0, 0, 0, 0)'
+    for theme in ('dark', 'light'):
+        assert state[theme]['resting']['background'] == transparent, (theme, state[theme]['resting'])
+        assert state[theme]['resting']['border'] == transparent, (theme, state[theme]['resting'])
+        selected = state[theme]['selected']
+        assert selected['background'] != transparent, (theme, selected)
+        assert selected['border'] == transparent, (theme, selected)
+        numbers = [int(value) for value in re.findall(r'\d+', selected['background'])[:3]]
+        assert numbers[0] > numbers[1] > numbers[2], (theme, selected)  # warm amber, not grey
+
+
+def test_independent_toggles_share_the_selected_look_without_one_marker(page):
+    _, evaluate = page
+    state = evaluate("""(async()=>{
+      const quiet=document.createElement('style');
+      quiet.textContent='.oc-btn,.oc-btn .oc-icon,.oc-tray__marker{transition:none!important}';
+      document.head.append(quiet);
+      OrreryButtonLanguage.setStyle('b');
+      const tray=document.getElementById('readerHeaderTray');
+      const one=document.getElementById('conversationToggle');
+      const two=document.getElementById('panePopout');
+      one.setAttribute('aria-pressed','true');
+      two.setAttribute('aria-pressed','true');
+      await new Promise(r=>requestAnimationFrame(r));
+      const read=button=>{
+        const s=getComputedStyle(button),a=getComputedStyle(button,'::after');
+        return {shadow:s.boxShadow,bar:a.backgroundColor,color:s.color,
+          shown:[...button.querySelectorAll('use')].filter(use=>getComputedStyle(use).display!=='none')
+            .map(use=>use.dataset.family+':'+use.dataset.weight)};
+      };
+      return {marker:Boolean(tray.querySelector('.oc-tray__marker')),one:read(one),two:read(two)};
+    })()""")
+    assert state['marker'] is False
+    assert state['one'] == state['two']
+    assert state['one']['shadow'] not in ('none', '')
+    assert state['one']['bar'] not in ('rgba(0, 0, 0, 0)', 'transparent')
+    assert state['one']['shown'] == ['b:duotone']

@@ -10,7 +10,7 @@
   var STORAGE_KEY='oc-button-style';
   var DEFAULT='b';
   var STYLES=Object.freeze(['a','b','c']);
-  var LABELS=Object.freeze({a:'A · Quiet Precision',b:'B · Tactile Instrument',c:'C · Soft Editorial'});
+  var LABELS=Object.freeze({a:'Quiet Precision (A)',b:'Tactile Instrument (B)',c:'Soft Editorial (C)'});
   var root=document.documentElement;
 
   function read(){
@@ -41,6 +41,9 @@
      A and C keep the same tray markup but hide the marker in CSS. */
   var trays=[];
   function mountTray(tray){
+    // A sliding marker says "exactly one of these is chosen". Independent
+    // toggles (Reader + Expand) paint their own selected key instead.
+    if(!tray||tray.getAttribute('data-tray-select')!=='single')return;
     if(tray._ocTray)return;
     var marker=document.createElement('span');
     marker.className='oc-tray__marker';

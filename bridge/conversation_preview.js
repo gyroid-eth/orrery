@@ -469,7 +469,7 @@
       host.classList.toggle('conversation-preview-document',isMarkdown);
       host.hidden=false;host.parentElement.classList.add('conversation-has-preview');onActivate(ref);
       const head=create('div','conversation-preview-head'),title=fileLabel('h3','conversation-preview-title',ref.label);
-      const actions=create('div','oc-tray oc-tray--m');
+      const actions=create('div','oc-tray oc-tray--m');actions.dataset.traySelect='independent';
       const closeButton=iconButton('conversation-preview-close','close','Close preview',dismiss);
       head.append(title,actions);actions.append(closeButton);
       root.OrreryButtonLanguage?.mountTray?.(actions);
