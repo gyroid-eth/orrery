@@ -274,10 +274,11 @@ class PaneResolver:
 class InputCoordinator:
     """One reader/owner scoped, bounded, memory-only pane/confirmation authority."""
     def __init__(self,resolver,get_bridge,*,enabled=False,clock=time.monotonic,image_workspace=None,
-                 approval_for=None):
+                 approval_for=None, session_controls=None):
         self.resolver=resolver;self.get_bridge=get_bridge;self.enabled=enabled;self.clock=clock
         self.image_workspace=image_workspace
         self.approval_for=approval_for
+        self.session_controls=session_controls
         self.fresh=getattr(resolver,'fresh',False)
         self.epoch=secrets.token_hex(16);self.choices={};self.intents={};self.busy=set();self.rates={};self.previews=set()
 
@@ -300,6 +301,7 @@ class InputCoordinator:
 
     def close(self):
         self.enabled=False;self.choices.clear()
+        if self.session_controls is not None:self.session_controls.clear()
         for row in self.intents.values():
             row['cancelled']=True
             if row['state']=='prepared':self._finish(row,'cancelled')
@@ -338,6 +340,11 @@ class InputCoordinator:
         fields={'capability':set(),'targets':{'name'},'preview':{'choice'},'prepare':{'choice','revision','text'},
                 'commit':{'intent','confirmation'},'cancel':{'intent'},'status':{'intent'},
                 'image':{'choice','revision','image'},'file':{'choice','revision','file'}}
+        if operation=='session' and isinstance(payload,dict):
+            from mobile_session import valid
+            session_request={key:value for key,value in payload.items()
+                             if key not in {'contract','owner','reader_epoch','epoch'}}
+            if valid(session_request):fields['session']=set(session_request)
         if operation=='prepare' and isinstance(payload,dict) and 'question' in payload:
             fields['prepare'].add('question')
         if self.fresh and operation=='targets' and isinstance(payload,dict) and ('mail_instance_id' in payload or 'mail_agent_id' in payload):
@@ -354,6 +361,9 @@ class InputCoordinator:
         if operation=='capability':return self._reply(api=34 if self.fresh else 31,enabled=self.enabled,
             supported='fresh-managed-pane' if self.fresh else 'legacy-managed-pane',ack='tmux-command-accepted')
         if payload['epoch']!=self.epoch:raise InputRefused('input_epoch_changed')
+        if operation=='session':
+            if self.session_controls is None:raise InputRefused('input_unavailable')
+            return self._reply(**await self.session_controls.request(session_request,scope))
         if operation in {'targets','preview','prepare','image','file'} and not self.enabled:raise InputRefused('input_disabled')
         if operation in {'image','file'}:
             import mobile_image
@@ -563,7 +573,7 @@ class InputCoordinator:
 def install_routes(app,coordinator):
     """Install only the finite loopback protocol, with its own request boundary."""
     from aiohttp import web
-    operations={'capability','targets','preview','prepare','commit','cancel','status','image','file'}
+    operations={'capability','targets','preview','prepare','commit','cancel','status','image','file','session'}
     from mobile_image import MAX_IMAGE_JSON
     from mobile_file import MAX_FILE_JSON
     attachment_limits={'image':MAX_IMAGE_JSON,'file':MAX_FILE_JSON}

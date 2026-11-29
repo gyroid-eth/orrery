@@ -5697,6 +5697,7 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
                                                     document_root=MAIL_PROJECT_KEY)
     app.cleanup_ctx.append(app_resources)
     from mobile_input import InputCoordinator, PaneResolver, install_routes
+    from mobile_session import SessionControls, dashboard_request
     async def mobile_bridge(name,ref=None):
         # Only a bridge already managed by the PC. No agent/session creation,
         # active-pane/name fallback or second transport for mobile operations.
@@ -5731,9 +5732,15 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
                 return root
         except (HistoryUnavailable,PreviewUnavailable,OSError,ValueError,RuntimeError,ClientError,asyncio.TimeoutError):return None
     from types import SimpleNamespace
+    async def session_dashboard(path, payload=None, *, timeout):
+        return await dashboard_request(app[HTTP_SESSION_KEY], DASHBOARD_URL, log_agent_action,
+                                       path, payload, timeout=timeout)
+    session_controls = SessionControls(session_dashboard, lambda: coordinator.enabled,
+                                       fresh=isinstance(app[TMUX_BIN_KEY], FreshTargetBoundary))
     coordinator = install_routes(app, InputCoordinator(PaneResolver(app[TMUX_BIN_KEY]), mobile_bridge,
         enabled=mobile_input_enabled,image_workspace=mobile_image_workspace,
-        approval_for=lambda bridge: approval_coordinator(SimpleNamespace(app=app),bridge)))
+        approval_for=lambda bridge: approval_coordinator(SimpleNamespace(app=app),bridge),
+        session_controls=session_controls))
     import mobile_access
     mobile_access.install(app, coordinator, config_path=CONFIG_PATH)
     app.router.add_get("/telemetry/agents", proxy_dashboard)
