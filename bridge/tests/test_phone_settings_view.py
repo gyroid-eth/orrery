@@ -2,7 +2,7 @@
 DOM and a fake /telemetry/mobile, plus the desktop history default as the
 page actually runs it.
 
-- A reader started by hand holds the port: the panel says so (MANUAL) instead
+- A reader started by hand holds the port: the panel says so (Manual) instead
   of "OFF · Reader off", and offers no switch that would claim to stop it.
 - Demo mode: the owner login, the phone address and the Serve URL are not put
   on the page at all (demo_mask hides only the user and host names).
@@ -113,7 +113,7 @@ def draw(value, *, demo=False, steps=(), demo_reload=False, host=None):
 
 def test_hand_started_reader_is_shown_as_manual_not_off():
     view = draw(state(settings={"access": False}, relay={"job": "absent", "listening": True, "manual": True}))
-    assert view["badge"] == "MANUAL"
+    assert view["badge"] == "Manual"
     assert "Reader off" not in view["text"]
     assert "not started from Settings" in view["text"] and "127.0.0.1:8781" in view["text"]
     assert view["inputs"]["phoneAccess"]["disabled"] is True
@@ -121,7 +121,7 @@ def test_hand_started_reader_is_shown_as_manual_not_off():
 
 def test_settings_reader_is_not_mistaken_for_a_manual_one():
     view = draw(state())
-    assert view["badge"] == "ON" and "not started from Settings" not in view["text"]
+    assert view["badge"] == "On" and "not started from Settings" not in view["text"]
     assert view["inputs"]["phoneAccess"]["disabled"] is False
 
 
@@ -134,7 +134,7 @@ def test_wsl_serve_setup_uses_telemetry_and_check_again_reads_the_result():
     value = state(tailscale={"serve": "missing"}, settings={"policy_reviewed_at": None})
     view = draw(value, host="wsl")
     assert "Network → Settings → Phone access → Review Serve" in view["text"]
-    assert "you · Telemetry" in view["text"]
+    assert "You, on Telemetry" in view["text"]
     assert "Run this once in a terminal" not in view["text"]
     assert "tailscale serve --https" not in view["text"] and "Copy" not in view["text"]
     checked = draw(value, host="wsl", steps=("!tailscale.serve='ok'", "Check again"))
@@ -198,7 +198,7 @@ def test_demo_mode_first_press_says_to_turn_off_demo_mode_right_under_the_switch
     assert "Turn off demo mode to set up phone access (once)" in view["note"]
     assert "switch it on and off in demo mode" in view["note"]
     assert under_the_switch(view)
-    assert view["puts"] == [] and view["badge"] == "OFF" and view["inputs"]["phoneAccess"]["checked"] is False
+    assert view["puts"] == [] and view["badge"] == "Off" and view["inputs"]["phoneAccess"]["checked"] is False
     pressed = draw(state(settings=FIRST), demo=True, steps=("#phoneAccess", "Turn off demo mode"), demo_reload=True)
     assert pressed["reloads"] == [False] and pressed["missing"] == []
 
@@ -283,7 +283,7 @@ def test_after_confirm_the_first_press_note_gives_way_to_what_is_still_off():
 
 def test_on_before_the_policy_review_says_conversation_and_send_are_off():
     view = draw(state(settings={"policy_reviewed_at": None}))
-    assert view["badge"] == "SETUP"
+    assert view["badge"] == "Setup"
     assert "Reader and Send from phone stay off until step 4 below" in view["note"]
     assert under_the_switch(view)
 

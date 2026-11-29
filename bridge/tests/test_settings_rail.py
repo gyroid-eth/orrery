@@ -177,6 +177,31 @@ def test_every_row_is_still_on_the_settings_stage():
     assert counts == {"text-size": 4, "appearance": 6, "phone": 0, "usage": 0, "terminal": 2, "orrery": 3}
 
 
+def sheet_css() -> str:
+    html = COCKPIT.read_text(encoding="utf-8")
+    start = html.index('/* ── settings sheet:')
+    end = html.index('.toast{', start)
+    return html[start:end]
+
+
+def test_no_shouting_labels_or_middle_dots_in_the_sheet():
+    # The sheet speaks in sentence case with no "A · B" separators; mono is
+    # left to numbers and commands, so the popover defaults to the sans face.
+    css = sheet_css()
+    assert 'text-transform:uppercase' not in css
+    assert 'font-family:var(--rail-sans)' in css
+    assert '.settings-value{' in css and 'font-family:var(--mono)' in css
+    assert '·' not in settings_markup()
+    phone = PHONE.read_text(encoding="utf-8")
+    assert '·' not in phone
+    for label in ("'Setup'", "'On'", "'Off'", "'Starting'", "'Stopped'", "'Manual'"):
+        assert label in phone, label
+    for who in ("'Checked'", "'You, once'", "'You, in a terminal'", "'You, in the admin console'"):
+        assert who in phone, who
+    theme = (BRIDGE / "theme_controller.js").read_text(encoding="utf-8")
+    assert '· warm paper' not in theme
+
+
 # ── the sheet in a browser (the fixture skips when no CDP browser is set) ───
 
 def test_the_rail_lists_seven_blocks_and_switches_the_stage(cockpit):
@@ -284,3 +309,49 @@ def test_every_static_control_is_untouched(cockpit):
               % json.dumps(ids)) == []
     assert js("[...document.querySelectorAll('.flight-settings-actions .modal-btn')].map(b=>b.textContent)") == [
         "Your first flight", "Show help map", "Full tour"]
+
+
+def test_the_sheet_speaks_sans_and_keeps_mono_for_numbers(cockpit):
+    js, wait, client, requests, enable = cockpit
+    wait("document.querySelectorAll('.settings-rail-item').length===7")
+    js("document.getElementById('settingsPopover').showPopover()")
+    # Computed style is read from a live recalculation: let a frame pass first.
+    js("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
+    faces = js("""(() => {
+      const face=selector=>{const el=document.querySelector(selector);
+        return el?getComputedStyle(el).fontFamily:null;};
+      return {rail:face('.settings-rail-item'),name:face('.settings-row-name'),
+        help:face('[data-settings-block="appearance"] .settings-help'),
+        value:face('.settings-value'),code:face('.settings-body code'),
+        transform:getComputedStyle(document.querySelector('.settings-row-name')).textTransform};
+    })()""")
+    for key in ("rail", "name", "help"):
+        assert "IBM Plex Sans" in faces[key], (key, faces[key])
+    for key in ("value", "code"):
+        assert "IBM Plex Mono" in faces[key], (key, faces[key])
+    assert faces["transform"] == "none"
+
+
+def test_the_narrow_strip_marks_selection_by_fill_not_a_side_bar(cockpit):
+    js, wait, client, requests, enable = cockpit
+    wait("document.querySelectorAll('.settings-rail-item').length===7")
+    client.call("Emulation.setDeviceMetricsOverride", width=390, height=844,
+                deviceScaleFactor=1, mobile=False)
+    try:
+        js("document.getElementById('settingsPopover').showPopover();")
+        js("document.querySelector('.settings-rail-item[data-block=\"phone\"]').click();")
+        js("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
+        strip = js("""(() => {
+          const rail=document.getElementById('settingsRail');
+          const chip=rail.querySelector('.settings-rail-item[aria-current="true"]');
+          const style=getComputedStyle(chip);
+          return {direction:getComputedStyle(rail).flexDirection,shadow:style.boxShadow,
+                  background:style.backgroundColor,width:Math.round(chip.getBoundingClientRect().width)};
+        })()""")
+        assert strip["direction"] == "row"
+        assert strip["shadow"] == "none"
+        assert strip["background"] != "rgba(0, 0, 0, 0)"
+        assert strip["width"] < 200
+    finally:
+        client.call("Emulation.setDeviceMetricsOverride", width=1600, height=1000,
+                    deviceScaleFactor=1, mobile=False)

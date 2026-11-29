@@ -102,14 +102,15 @@
       row.append(el('span','phone-num',done?'✓':String(n)),main);return row;
     }
     var signed=ts.found&&ts.signed_in;
-    list.append(step(signed,!signed,1,'Tailscale signed in','checked',[el('div','settings-help',signed?(demo()?'Signed in (account '+HIDDEN+')':ts.dns_name+' · '+ts.login):ts.found?'Tailscale is installed but not signed in.':'Tailscale was not found on this computer.')]));
+    list.append(step(signed,!signed,1,'Tailscale signed in','Checked',[el('div','settings-help',signed?(demo()?'Signed in (account '+HIDDEN+')':ts.login+' on '+ts.dns_name):ts.found?'Tailscale is installed but not signed in.':'Tailscale was not found on this computer.')]));
     var named=!!(set.owner_login&&set.public_origin);
     var fields=null,body=[];
     if((!named||editing)&&demo())body.push(el('div','settings-help','Owner and address are '+HIDDEN+'. Open the cockpit without demo mode to set them.'));
     else if(!named||editing){fields=identityFields(s);body.push(el('div','settings-help','Filled in from Tailscale. Only this login is let in.'+(set.policy_reviewed_at?' Changing them asks you to confirm step 4 again.':'')),fields.box);
       var act=el('div','phone-actions');act.append(button(set.access||!named?'Confirm and turn on':'Confirm',function(){var v=fields.value();v.access=true;change(v);},true));body.push(act);}
-    else body.push(el('div','settings-help',demo()?'Set ('+HIDDEN+')':set.owner_login+' · '+set.public_origin));
-    var two=step(named&&!editing,signed&&(!named||editing),2,'Owner and address','you · once',body);two.id='phoneStepOwner';
+    else if(demo())body.push(el('div','settings-help','Set ('+HIDDEN+')'));
+    else body.push(el('div','settings-help','Owner: '+set.owner_login),el('div','settings-help','Address: '+set.public_origin));
+    var two=step(named&&!editing,signed&&(!named||editing),2,'Owner and address','You, once',body);two.id='phoneStepOwner';
     list.append(two);
     var served=ts.serve==='ok';
     var wsl=typeof hostPlatform!=='undefined'&&hostPlatform.host==='wsl';
@@ -126,11 +127,11 @@
       }
       a2.append(button('Check again',refresh));serveBody.push(a2);
     }
-    list.append(step(served,named&&!served,3,'Serve 9443 → reader',wsl?'you · Telemetry':'you · terminal',serveBody));
+    list.append(step(served,named&&!served,3,'Serve 9443 → reader',wsl?'You, on Telemetry':'You, in a terminal',serveBody));
     var reviewed=!!set.policy_reviewed_at;
     var policyBody=[el('div','settings-help',reviewed?'You reviewed it on '+date(set.policy_reviewed_at)+'. ORRERY cannot check the policy.':'Limit tcp:9443 to your own phones and tablets in the Tailscale admin console, then confirm here. ORRERY cannot check it. Reader and Send stay off until you do.')];
     if(!reviewed){var a3=el('div','phone-actions');a3.append(button('I reviewed the policy',function(){change({policy_reviewed:true});},true));policyBody.push(a3);}
-    list.append(step(reviewed,named&&served&&!reviewed,4,'Who can reach it','you · admin console',policyBody));
+    list.append(step(reviewed,named&&served&&!reviewed,4,'Who can reach it','You, in the admin console',policyBody));
     return list;
   }
 
@@ -175,9 +176,9 @@
     var missing=!(ts.found&&ts.signed_in)||!named||ts.serve!=='ok'||!reviewed;
     badge.hidden=false;
     badge.className='phone-badge'+(running?(missing||ts.funnel?' warn':' on'):'');
-    badge.textContent=!set.access?'OFF':running?(missing?'SETUP':'ON'):'STARTING';
-    if(set.access&&!s.relay.listening&&s.relay.job!=='loaded')badge.textContent='STOPPED';
-    if(manual){badge.className='phone-badge warn';badge.textContent='MANUAL';}
+    badge.textContent=!set.access?'Off':running?(missing?'Setup':'On'):'Starting';
+    if(set.access&&!s.relay.listening&&s.relay.job!=='loaded')badge.textContent='Stopped';
+    if(manual){badge.className='phone-badge warn';badge.textContent='Manual';}
 
     var main=el('div','settings-row');
     main.append(toggle('phoneAccess','Phone access','Read the cockpit from your phone over Tailscale: agents, Graph, Mail, Reader, files and images.',
@@ -229,7 +230,8 @@
       if(!stepsShown)lines.append(reviewed?line('ok','Policy reviewed by you on '+date(set.policy_reviewed_at)):line('warn','Policy not reviewed yet'));
       status.append(lines);
       if(named&&!editing&&!missing){
-        status.append(el('div','settings-help',demo()?'Owner and address set ('+HIDDEN+')':set.owner_login+' · '+set.public_origin));
+        if(demo())status.append(el('div','settings-help','Owner and address set ('+HIDDEN+')'));
+        else status.append(el('div','settings-help','Owner: '+set.owner_login),el('div','settings-help','Address: '+set.public_origin));
         var act=el('div','phone-actions');if(!demo())act.append(button('Change owner or address',function(){editing=true;setupOpen=true;render();}));act.append(button('Check again',refresh));status.append(act);
       }
       root.append(status);
