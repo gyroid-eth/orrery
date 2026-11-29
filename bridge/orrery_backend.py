@@ -985,7 +985,7 @@ async def _usage_from_dashboard(request: web.Request, cache: UsageCache) -> list
     }
 
     if isinstance(entries, list):
-        reported = [p for p in ("antigravity", "dsh") if p in by_provider]
+        reported = [p for p in ("antigravity", "dsh", "opencode-go") if p in by_provider]
         omitted = "dsh" in cache.reported_providers and "dsh" not in by_provider
         if omitted:
             USAGE_LOG.warning("Telemetry /api/quotas omitted DeepSeek")
@@ -5723,7 +5723,8 @@ PUBLIC_FILES = {"/" + name: name for name in (
     "vendor/addon-web-links-0.11.0/addon-web-links.js",
 )}
 PUBLIC_FILES.update({"/cockpit-assets/" + name: "assets/" + name for name in (
-    "anthropic.svg", "openai.svg", "google.svg", "dsh.svg", "hermes.png", *LOCAL_MAKER_ASSETS,
+    "anthropic.svg", "openai.svg", "google.svg", "dsh.svg", "hermes.png",
+    "opencode-go-dark.svg", "opencode-go-light.svg", *LOCAL_MAKER_ASSETS,
 )})
 
 

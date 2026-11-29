@@ -182,6 +182,7 @@
   .brand-orbit-light{display:none}
   html[data-color-theme="light"] .brand-orbit-dark{display:none}
   html[data-color-theme="light"] .brand-orbit-light{display:block}
+  html[data-color-theme="light"] img.opencode-brand:not([hidden]){content:url("cockpit-assets/opencode-go-light.svg")}
   .brand .mark{
     font-family:var(--serif);font-weight:600;font-size:22px;letter-spacing:.14em;
     color:var(--ink);
@@ -6206,8 +6207,9 @@ function usageBalanceStaleness(prov){
   const day=new Date(prov.observed_at*1000).toLocaleDateString('en',{dateStyle:'medium'});
   return `stale · observed ${day} ${usageClock(prov.observed_at)}`;
 }
-function usageProviderName(p){return p==='claude'?'Claude':p==='codex'?'Codex':p==='antigravity'?'Antigravity (Gemini)':p==='dsh'?'DeepSeek':p;}
-const USAGE_LOGO={claude:'assets/anthropic.svg',codex:'assets/openai.svg',antigravity:'cockpit-assets/google.svg',dsh:'cockpit-assets/deepseek.svg'};
+function usageProviderName(p){return p==='claude'?'Claude':p==='codex'?'Codex':p==='antigravity'?'Antigravity (Gemini)':p==='dsh'?'DeepSeek':p==='opencode-go'?'OpenCode Go':p;}
+const OPENCODE_LOGO='cockpit-assets/opencode-go-dark.svg';
+const USAGE_LOGO={claude:'assets/anthropic.svg',codex:'assets/openai.svg',antigravity:'cockpit-assets/google.svg',dsh:'cockpit-assets/deepseek.svg','opencode-go':OPENCODE_LOGO};
 function usageVisibleWindows(prov){
   return prov.provider==='antigravity'
     ?prov.windows.filter(w=>w.limit!=='Claude and GPT models')
@@ -6224,6 +6226,7 @@ function usageHeaderSlot(provider){
   const mark=document.createElement('span');mark.className='up-mark';
   if(provider!=='dsh')mark.innerHTML='<svg class="up-meter" viewBox="0 0 28 28" aria-hidden="true"><circle class="up-meter-track" cx="14" cy="14" r="11.5"/><circle class="up-meter-fill" cx="14" cy="14" r="11.5" pathLength="100" transform="rotate(-90 14 14)"/></svg>';
   const logo=document.createElement('img');logo.className='up-logo';logo.src=USAGE_LOGO[provider];logo.alt=usageProviderName(provider);
+  logo.classList.toggle('opencode-brand',provider==='opencode-go');
   mark.appendChild(logo);slot.append(mark,document.createElement('b'));return slot;
 }
 function renderUsagePill(){
@@ -6260,6 +6263,11 @@ function renderUsagePill(){
     setBox(slot,'--usage-left',bind?Math.max(0,Math.min(100,bind.remaining_percent)):0);
     slot.title=bind?`${usageProviderName(prov.provider)} ${bind.limit?bind.limit+' · ':''}${bind.label}: ${Math.round(bind.remaining_percent)}% left`
       +(bind.resets_at?`, resets in ${usageUntil(bind.resets_at)}`:''):(prov?USAGE_REASON[prov.reason]||'unavailable':'waiting for update');
+    if(prov?.provider==='opencode-go'&&prov.windows.length){
+      const terms={rolling:'5h',weekly:'7d',monthly:'mo'};
+      b.textContent=prov.windows.map(w=>`${terms[w.id]||w.label} ${Math.round(w.remaining_percent)}%`).join(' · ');
+      slot.title=name+': '+prov.windows.map(usageWindowTitle).join(' · ');
+    }
     if(!slot.hidden)values.push(name+' '+b.textContent);
   }
   setAttr(pill,'aria-label',values.length?'Usage left. '+values.join(', '):'Usage left');
@@ -6302,6 +6310,7 @@ function renderUsagePopover(){
     if(stale)name.title+=' · '+(prov.measurement_kind==='balance'?usageBalanceStaleness(prov):
       prov.observed_at?`stale · observed ${usageClock(prov.observed_at)}`:'stale');
     if(logo){const img=document.createElement('img');img.className='up-logo';img.src=logo;img.alt='';
+      img.classList.toggle('opencode-brand',prov.provider==='opencode-go');
       name.prepend(img);}
     if(prov.measurement_kind==='balance'){
       head.querySelector('.up-reset').textContent=prov.observed_at?'observed '+usageClock(prov.observed_at):'not observed';
@@ -6398,6 +6407,7 @@ const ROSTER_PROVIDER={
   anthropic:{asset:'anthropic',label:'Claude'},
   openai:{asset:'openai',label:'Codex (OpenAI)'},
   google:{asset:'google',label:'Gemini'},
+  'opencode-go':{asset:'opencode-go',label:'OpenCode Go'},
   ...Object.fromEntries(Object.entries(window.OrreryLocalModelMakers).map(
     ([asset,{label}])=>[asset,{asset,label}])),
 };
@@ -6408,7 +6418,7 @@ function rosterIsLocal(agent){
 function rosterProviderKey(agent){
   const alias={anthropic:'anthropic',claude:'anthropic','claude-code':'anthropic',
     openai:'openai',codex:'openai',google:'google',gemini:'google',antigravity:'google',
-    deepseek:'deepseek',dsh:'deepseek','dsh-tui':'deepseek',alibaba:'qwen',zai:'glm'};
+    deepseek:'deepseek',dsh:'deepseek','dsh-tui':'deepseek',alibaba:'qwen',zai:'glm','opencode-go':'opencode-go'};
   const provider=String(agent.provider||'').trim().toLowerCase();
   // Backend identity or explicit locality selects the local presentation.
   // Use the resolved model ID, never the adapter/program or profile nickname.
@@ -6452,9 +6462,10 @@ function paintProviderLogo(logo,agent){
     logo.appendChild(rim);
     if(provider){
       const image=document.createElement('img');image.className='provider-logo';image.alt='';
+      image.classList.toggle('opencode-brand',provider.asset==='opencode-go');
       image.onload=()=>{image.hidden=false;rim.style.display='none';};
       image.onerror=()=>{image.hidden=true;rim.style.display='';};
-      image.src='cockpit-assets/'+provider.asset+'.svg';logo.appendChild(image);
+      image.src=provider.asset==='opencode-go'?OPENCODE_LOGO:'cockpit-assets/'+provider.asset+'.svg';logo.appendChild(image);
       rim.style.display='none';
     }
   }
@@ -6516,6 +6527,7 @@ function paintRosterProvider(el,agent){
   const {provider,text,cls,local}=providerPresentation(agent);
   const pill=el.querySelector('.pill.eng'),badge=el.querySelector('.provider-badge');
   const image=badge.querySelector('.provider-logo');
+  image.classList.toggle('opencode-brand',provider?.asset==='opencode-go');
   badge.classList.toggle('local-provider-badge',!!local);
   let rim=badge.querySelector('.local-provider-rim');
   if(local&&!rim){
@@ -6538,7 +6550,7 @@ function paintRosterProvider(el,agent){
   setHidden(badge,!provider);setHidden(pill,!!provider);
   if(!provider){image.onload=null;image.onerror=null;image.removeAttribute('src');image.alt='';image.removeAttribute('title');badge.removeAttribute('title');return;}
   setTitle(badge,provider.label);if(image.alt!==provider.label)image.alt=provider.label;setTitle(image,provider.label);
-  const src='cockpit-assets/'+provider.asset+'.svg';
+  const src=provider.asset==='opencode-go'?OPENCODE_LOGO:'cockpit-assets/'+provider.asset+'.svg';
   image.onload=()=>{badge.hidden=false;pill.hidden=true;};
   image.onerror=()=>{badge.hidden=true;pill.hidden=false;};
   if(image.getAttribute('src')!==src)image.src=src;
@@ -8665,7 +8677,8 @@ function loadSpawnCatalog(){
 function providerById(id){return (spawnCatalog&&spawnCatalog.providers||[]).find(p=>p.id===id)||null;}
 const spawnFamilies=[{id:'claude',asset:'anthropic.svg',label:'Claude'},
   {id:'codex',asset:'openai.svg',label:'Codex'},{id:'gemini',asset:'google.svg',label:'Antigravity',catalogOnly:true},
-  {id:'deepseek',asset:'deepseek.svg',label:'DeepSeek'},{id:'local',label:'Local models'}];
+  {id:'deepseek',asset:'deepseek.svg',label:'DeepSeek'},
+  {id:'opencode-go',asset:'opencode-go-dark.svg',label:'OpenCode Go',catalogOnly:true},{id:'local',label:'Local models'}];
 const spawnModelMark=document.getElementById('spawnModelMark');
 const spawnModelLabel=document.getElementById('spawnModelLabel');
 const spawnPips=document.getElementById('spawnPips');
@@ -8678,6 +8691,7 @@ const spawnSearchThreshold=8;
 function spawnBrand(asset){
   const img=document.createElement('img');
   img.className='spawn-brand'+(['anthropic.svg','openai.svg','deepseek.svg','google.svg'].includes(asset)?' mono':'');
+  img.classList.toggle('opencode-brand',asset==='opencode-go-dark.svg');
   img.src='cockpit-assets/'+asset;img.alt='';return img;
 }
 function moveSpawnMarker(group,marker){
@@ -9020,7 +9034,8 @@ function updateSpawnAvailability(){
   const issue=spawnCatalog?.unavailable?'Model catalog unavailable. Open the model sheet to retry.':
     localNotice?`${localNotice}. Open model settings for setup.`:
     spawnChooseAgain?'Selected model or harness is no longer available. Choose again.':
-    provider?.model_error&&!model?`${provider.model_error}. Check model settings.`:
+    provider?.model_error&&!model?(provider.id==='opencode-go'?'OpenCode Go models are unavailable.':
+      `${provider.model_error}. Check model settings.`):
     model&&!harness?(unavailable?`${SpawnPicker.unavailableReason(unavailable)}.${SpawnPicker.setupGuide(unavailable)?' Open model settings for setup.':''}`:'No available harness. Choose another model.'):
     !model&&Number.isInteger(selUrlIndex)?'Model unavailable. Choose another model.':
     missingEffort?'Choose an effort in the model sheet.':'';
@@ -9029,7 +9044,8 @@ function updateSpawnAvailability(){
     SpawnPicker.harnessKey(selHarness)==='codex'&&spawnBrowserUse.getAttribute('aria-checked')==='true'?CODEX_BROWSER_REQUIREMENT:'';
   const computerReason=!spawnTools.hidden&&!spawnComputerUse.hidden&&spawnComputerReason();
   const computerNotice=computerReason?'Computer use: '+computerReason:'';
-  const message=spawnProblem||issue||[computerNotice,browserNotice].filter(Boolean).join(' ');
+  const workspaceNotice=provider?.workspace_restricted?'This connection requires an allowed workspace.':'';
+  const message=spawnProblem||issue||[workspaceNotice,computerNotice,browserNotice].filter(Boolean).join(' ');
   const busy=spawnFormIsBusy();
   if(busy)spawnForm.setAttribute('aria-busy','true');
   else spawnForm.removeAttribute('aria-busy');
@@ -9112,8 +9128,9 @@ function renderModels(){
   }
   modelChoices.replaceChildren();
   const query=spawnModelSearch.hidden?'':spawnModelSearch.value.trim().toLowerCase();
+  const go=provider.id==='opencode-go';
   const rows=SpawnPicker.displayModels(provider,models,selModel);
-  const {current,older}=splitOverflowModels({...provider,models:rows});
+  const {current,older}=go?{current:rows,older:[]}:splitOverflowModels({...provider,models:rows});
   const addModel=(parent,model)=>{
     const label=document.createElement('label');label.className='model-choice';
     const input=document.createElement('input');
@@ -9122,13 +9139,20 @@ function renderModels(){
       selModel=model.id;selHarness=null;spawnProblem='';spawnChooseAgain=false;renderHarnesses();
       saveSpawnDraft();
     });
-    const name=document.createElement('span');name.className='model-choice-name';name.textContent=model.pickerLabel||model.id;
+    const name=document.createElement('span');name.className='model-choice-name';name.textContent=model.pickerLabel||(go&&model.display_name)||model.id;
     label.append(input,name);
-    label.title=[name.textContent,model.badge].filter(Boolean).join(' · ');
+    const harnesses=go?SpawnPicker.harnesses(provider,model):[];
+    input.disabled=go&&!harnesses.some(h=>h.available);
+    if(input.disabled){
+      label.classList.add('unavailable');
+      const reason=document.createElement('span');reason.className='model-choice-note';
+      reason.textContent=SpawnPicker.unavailableReason(harnesses[0]);label.append(reason);
+    }
+    label.title=[name.textContent,go&&model.id!==name.textContent?model.id:'',model.badge].filter(Boolean).join(' · ');
     parent.appendChild(label);
   };
   if(query){
-    const matches=[...current,...older].filter(model=>(model.variantIds||[model.id]).some(id=>id.toLowerCase().includes(query)));
+    const matches=[...current,...older].filter(model=>(model.variantIds||[model.id,...(go&&model.display_name?[model.display_name]:[])]).some(id=>id.toLowerCase().includes(query)));
     matches.forEach(model=>addModel(modelChoices,model));
     if(!matches.length){
       const empty=document.createElement('p');empty.className='spawn-empty';empty.textContent='No models found. Try another name.';
@@ -9144,6 +9168,11 @@ function renderModels(){
       fold.append(summary,list);modelChoices.appendChild(fold);
       older.forEach(model=>addModel(list,model));
     }
+  }
+  if(go&&!models.length&&provider.model_error&&provider.model_error!=='discovery_required'){
+    const status=document.createElement('p');status.className='spawn-empty';
+    status.textContent='OpenCode Go models are unavailable.';
+    modelChoices.append(status);
   }
   if(!models.length&&spawnCatalog.unavailable){
     const retry=document.createElement('button');retry.type='button';retry.className='spawn-sheet-action';retry.textContent='Retry catalog';
@@ -10382,7 +10411,7 @@ const promptRecipients=OrreryPromptRecipients.mount({
   getRefusal:recipientRefusal,
   getProvider:agent=>{
     const {provider}=providerPresentation(agent);
-    return provider?{src:'cockpit-assets/'+provider.asset+'.svg',label:provider.label}:null;
+    return provider?{src:provider.asset==='opencode-go'?OPENCODE_LOGO:'cockpit-assets/'+provider.asset+'.svg',label:provider.label}:null;
   },
   onChange:()=>{
     promptRecipientPins=new Map(promptRecipients.names.map(name=>{
