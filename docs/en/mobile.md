@@ -354,6 +354,8 @@ With **Send from phone** enabled, tap the permission icons to open **Session con
 
 Permission changes are available for eligible agents in legacy mode. In fresh mode, **Exit agent** is available when Cockpit can verify the running launch. The permission rows explain why changes are disabled in fresh mode. If you turn off **Send from phone** after the session exits during a permission change, Reader reports that the session stopped and that it skipped resume.
 
+Telemetry API 60 introduces launch identifiers. Cockpit requires an identifier when Telemetry advertises the `session_action_revision` capability.
+
 Desktop and phone share a lock for standard Exit and permission changes. Bulk Reboot resumes sessions separately after stopping them.
 
 For managed Phone access, session controls check the saved Send grant before each write, including changes made with the CLI.

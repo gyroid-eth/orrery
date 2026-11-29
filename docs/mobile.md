@@ -356,6 +356,8 @@ Reader の権限アイコンを押すと、会話を残したまま **Session co
 
 権限変更は legacy の対応するエージェントで使えます。fresh では起動中の対象を確認できた場合に **Exit agent** を使えます。権限の項目には fresh で変更できない理由を表示します。権限変更のための Exit が済んでから **Send from phone** をオフにした場合は、停止したことと再開を見送ったことを表示します。
 
+起動の識別子は Telemetry API 60 で追加されました。Cockpit は `session_action_revision` capability を確認してから識別子を要求します。
+
 デスクトップとスマホの共通の排他は通常の Exit と権限の切り替えに適用されます。Bulk Reboot は停止後の再開を個別に行います。
 
 設定で管理する Phone access のセッション操作は、CLI で保存した Send の許可も書き込み直前に確かめます。

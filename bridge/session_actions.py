@@ -21,6 +21,7 @@ TARGET = (*CONVERSATION, "created", "running", "category", "program", "session_a
 FRESH_PERMISSION_REASON = "Permission changes are unavailable in fresh mode"
 WAIT_SECONDS = 30
 WAIT_STEP = 1.5
+LAUNCH_PROOF_API = 60
 
 
 class Refused(ValueError):
@@ -203,6 +204,10 @@ class SessionActions:
         await self._write(authorized, "/api/exit", payload, stage="exit")
         return await self._wait_stopped(original, ref, permission)
 
+    async def _requires_launch_proof(self):
+        version = await self.dashboard("/api/version", timeout=5)
+        return version.get("api", 0) >= LAUNCH_PROOF_API and version.get("session_action_revision") is True
+
     async def _change(self, row, ref, authorized, action, value, api):
         key = permission_key(action)
         current = setting(row, key, fresh=self.fresh, legacy_api=api)
@@ -219,7 +224,7 @@ class SessionActions:
         if row.get("permission_managed_launch") is True:
             permission["adopt"] = True
         jump = {"session": row["name"], "open": False, "open_terminal": False, "permission": permission}
-        proof_required = api >= 59 or start(row) is not None
+        proof_required = start(row) is not None or await self._requires_launch_proof()
         initial_start = start(row) if row["category"] != "gone" and row["category"] != "retired" else "stopped"
         if proof_required and initial_start is None:
             raise Refused("This launch could not be verified")
@@ -268,7 +273,7 @@ class SessionActions:
         return dict(ok=True, result="restarted" if effect == "restart" else "resumed", warning=message(result.get("warning")))
 
     async def run(self, name, action, value=None, *, ref=None, original=None, desktop_expected=None,
-                  authorized=lambda:True, api=59, history=None):
+                  authorized=lambda:True, api=LAUNCH_PROOF_API, history=None):
         if name in self.active:
             return dict(ok=False, error="A session action is already running", stage="check")
         self.active[name] = "checking"
@@ -286,9 +291,8 @@ class SessionActions:
             if action == "exit":
                 if not exitable(row, self.fresh):
                     raise Refused("Exit is unavailable for this session")
-                if not start(row):
-                    if self.fresh or api >= 59 or (await self.dashboard("/api/version", timeout=5)).get("api", 0) >= 59:
-                        raise Refused("This launch could not be verified")
+                if not start(row) and await self._requires_launch_proof():
+                    raise Refused("This launch could not be verified")
                 ref = {key:row[key] for key in REF} if self.fresh else {}
                 self.active[name] = "exiting"
                 await self._stop(row, ref, authorized, history=history)
@@ -381,8 +385,6 @@ async def desktop_action(request):
                 or type(api) is not int or api < 45
                 or not isinstance(expected, dict) or set(expected) - set(TARGET)):
             raise ValueError("Invalid session action request")
-        if api >= 59 and expected.get("running") is True and not start(expected):
-            raise ValueError("This launch could not be verified")
     except (ValueError, TypeError) as error:
         return _http_result(dict(ok=False, error=message(str(error))))
     return _http_result(await request.app[ACTIONS_KEY].run(name, action, value,

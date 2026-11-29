@@ -7,6 +7,42 @@ from mobile_session import MobileSessions
 from session_actions import SessionActions
 
 
+@pytest.mark.parametrize("advertised", [False, True])
+@pytest.mark.parametrize("action", ["exit", "computer_use"])
+def test_api_61_requires_launch_proof_only_with_the_session_capability(advertised, action):
+    async def run():
+        writes = []
+
+        async def dashboard(path, payload=None, *, timeout):
+            if path == "/api/version":
+                return {"api": 61, **(
+                    {"session_action_revision": True} if advertised else {}
+                )}
+            if path == "/api/agents":
+                row = roster_row(running=not any(path == "/api/exit" for path, _ in writes))
+                row.pop("session_action_revision", None)
+                return {"agents": [row]}
+            writes.append((path, payload))
+            if path == "/api/exit":
+                return {"ok": True}
+            if payload.get("check_only"):
+                return {"ok": True, "action": "validated"}
+            return {"ok": True, "action": "resumed", "tools_changed": True}
+
+        actions = SessionActions(dashboard)
+        value = None if action == "exit" else "control"
+        result = await actions.run(NAME, action, value, api=61, desktop_expected={"running": True})
+        if advertised:
+            assert not result["ok"] and writes == []
+        else:
+            assert result["ok"]
+            paths = ["/api/exit"] if action == "exit" else ["/api/jump", "/api/exit", "/api/jump"]
+            assert [path for path, _ in writes] == paths
+            assert all("expected_start" not in payload for _, payload in writes)
+
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("first", ["desktop", "phone"])
 def test_desktop_and_phone_share_exclusion_and_progress(first):
     async def run():
