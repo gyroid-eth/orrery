@@ -284,6 +284,57 @@ def test_codex_browser_preflight_reason_is_visible_from_the_first_spawn_status(t
     assert not result["open"] and evaluate(REOPEN)["task"] == "Review the plan"
 
 
+GIT_TEXT = "Git could not read the working folder's repository. Check the Git installation on the computer."
+
+
+@pytest.mark.parametrize("failure, shown", [
+    ({"stage": "workspace", "code": "git_metadata", "text": GIT_TEXT, "registration_retained": False},
+     f"Working folder: {GIT_TEXT}"),
+    ({"stage": "workspace", "code": "git_metadata", "text": GIT_TEXT, "registration_retained": True},
+     f"Working folder: {GIT_TEXT} Its registration remains; check the agent list before retrying."),
+    ({"stage": "launcher", "code": "launcher_exit", "registration_retained": True, "cleanup_incomplete": True,
+      "text": "The launcher stopped (exit status 1). Details are in dashboard/logs/spawn.log on the computer."},
+     "Launcher: The launcher stopped (exit status 1). Details are in dashboard/logs/spawn.log on the computer. "
+     "Cleanup did not finish; check the agent list before retrying."),
+    ({"stage": "workspace", "reason": "private launcher output", "log": "/fixture/private/workspace.log"},
+     "Working folder: No cause was recorded. See dashboard/logs/spawn.log on the computer."),
+])
+def test_telemetry_failure_stage_and_cause_replace_the_exit_status(tour_browser, failure, shown):
+    _, evaluate = tour_browser
+    evaluate(BOOTSTRAP)
+    evaluate(FILL)
+    result = evaluate("""(async failure=>{
+      const route=window.fetch;
+      window.fetch=(input,options)=>{
+        if(!input.startsWith('/telemetry/spawn-status?'))return route(input,options);
+        return Promise.resolve(Response.json({ok:true,state:'failed',failure,
+          error:"spawn launcher exited with status 1; child registration 'QuietCurie' remains",
+          detail:'private launcher output must stay out of the toast'}));
+      };
+      await submitSpawn(new Event('submit'));
+      return toastEl.textContent;
+    })(""" + json.dumps(failure) + ")")
+    assert result == f"Launch failed (QuietCurie) · {shown}"
+
+
+def test_immediate_refusal_shows_the_public_reason_not_the_launcher_error(tour_browser):
+    _, evaluate = tour_browser
+    evaluate(BOOTSTRAP)
+    evaluate(FILL)
+    toast = evaluate("""(async()=>{
+      const route=window.fetch;
+      window.fetch=(input,options)=>input==='/telemetry/spawn'
+        ?Promise.resolve(Response.json({ok:false,error:'dir does not exist: /fixture/home/private-folder',
+            failure:{stage:'settings',code:'launch_folder',registration_retained:false,
+                     text:'The launch folder cannot be used. Choose another folder.'}},{status:400}))
+        :route(input,options);
+      await submitSpawn(new Event('submit'));
+      return spawnProblem;
+    })()""")
+    # An immediate refusal is shown on the form, not as a toast.
+    assert toast == "Launch settings: The launch folder cannot be used. Choose another folder."
+
+
 @pytest.mark.parametrize("verdict", ["timeout", "ready"])
 def test_previous_launch_does_not_interrupt_the_next_draft(tour_browser, verdict):
     client, evaluate = tour_browser
