@@ -115,6 +115,9 @@ def resume_control(row, fresh):
         return False, ""
     if fresh or row.get("resume_capability") not in {"ready", "verification_required"}:
         return False, "Resume is unavailable for this conversation"
+    history = row.get("history_session_id")
+    if row.get("history_binding") != "bound" or not isinstance(history, str) or not history.strip():
+        return False, "The conversation could not be verified"
     if category == "finished":
         if str(row.get("program") or "").startswith("antigravity"):
             return False, "Exit the remaining Antigravity terminal before resuming"
@@ -325,8 +328,14 @@ class SessionActions:
                 can_resume, reason = resume_control(row, self.fresh)
                 if not can_resume:
                     raise Refused(reason or "This session is no longer stopped")
+                version = await self.dashboard("/api/version", timeout=5)
+                if version.get("resume_target_proof") is not True:
+                    raise Refused("Update Telemetry to resume from the phone")
+                proof = {key:row[key] for key in ("program", "category", "history_session_id")}
+                proof["session_action_revision"] = start(row)
                 self.active[name] = "resuming"
-                resumed = await self._write(authorized, "/api/jump", {"session": name, "open": False}, stage="resume")
+                resumed = await self._write(authorized, "/api/jump",
+                                            {"session": name, "open": False, "resume_expected": proof}, stage="resume")
                 if resumed.get("action") != "resumed":
                     raise Refused("Telemetry did not confirm a resume", stage="resume")
                 result = dict(ok=True, result="resumed", warning=message(resumed.get("warning")))

@@ -65,40 +65,50 @@ def test_desktop_roster_controls_supply_choices_and_observation(harness, options
 def test_plain_resume_uses_the_desktop_jump_and_preserves_saved_permissions(harness, category, capability):
     async def run():
         row = dict(roster_row(harness, running=False), category=category, resume_capability=capability,
-                   permission_resume_supported=False, permission_controls={})
+                   permission_batch=True, permission_resume_supported=True)
         if category == 'finished':
             row['session_action_revision'] = LAUNCH
         calls = []
         async def dashboard(path, payload=None, *, timeout):
             if path == '/api/agents':
                 return {'agents':[row]}
+            if path == '/api/version':
+                return {'resume_target_proof':True}
             calls.append((path, payload))
             return {'ok':True, 'action':'resumed'}
         mobile = MobileSessions(SessionActions(dashboard), lambda:True)
-        view = await mobile.request(dict(action='view', name=NAME, resume=True), SCOPE)
-        assert view['can_resume'] and view['ticket'] and not calls
+        view = await mobile.request(dict(action='view', name=NAME, resume=True), SCOPE, permission_batch=True)
+        assert view['can_resume'] and view['permission_batch'] and view['ticket'] and not calls
         resume = dict(action='resume', ticket=view['ticket'])
         assert not (await mobile.request(resume, ('different@example.test', SCOPE[1])))['ok']
         assert not (await mobile.request(resume, (SCOPE[0], 'c'*32)))['ok']
         assert (await mobile.request(resume, SCOPE)) == {'ok':True, 'result':'resumed', 'warning':''}
         assert not (await mobile.request(resume, SCOPE))['ok']
-        assert calls == [('/api/jump', {'session':NAME, 'open':False})]
+        assert calls == [('/api/jump', dict(session=NAME, open=False, resume_expected=dict(
+            program=harness, category=category, history_session_id='fixture-history',
+            session_action_revision=LAUNCH if category == 'finished' else None)))]
     asyncio.run(run())
 
 
-@pytest.mark.parametrize('case', ['changed_identity','running','husk','no_history','legacy_view','disabled','already_running'])
+@pytest.mark.parametrize('case', [
+    'changed_identity','running','husk','no_history','unbound','legacy_view','disabled','old_telemetry','already_running',
+])
 def test_plain_resume_refuses_stale_or_unsupported_review(case):
     async def run():
         enabled = True
         row = dict(roster_row('codex', running=False), resume_capability='ready')
         if case == 'no_history':
             row['resume_capability'] = 'no_history'
+        if case == 'unbound':
+            row['history_session_id'] = None
         if case == 'husk':
             row.update(program='antigravity', category='finished', session_action_revision=LAUNCH)
         writes = []
         async def dashboard(path, payload=None, *, timeout):
             if path == '/api/agents':
                 return {'agents':[dict(row)]}
+            if path == '/api/version':
+                return {'resume_target_proof':case != 'old_telemetry'}
             writes.append(path)
             return {'ok':True, 'action':'already_running'}
         mobile = MobileSessions(SessionActions(dashboard), lambda:enabled)
@@ -106,7 +116,7 @@ def test_plain_resume_refuses_stale_or_unsupported_review(case):
         view = await mobile.request(dict(action='view', name=NAME, **fields), SCOPE)
         if case == 'legacy_view':
             assert 'can_resume' not in view
-        if case in {'no_history','husk'}:
+        if case in {'no_history','husk','unbound'}:
             assert not view['can_resume'] and view['resume_reason']
         if case == 'changed_identity':
             row['history_session_id'] = 'replacement'
