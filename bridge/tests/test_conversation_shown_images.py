@@ -288,8 +288,27 @@ def test_only_known_successful_mcp_call_grants_paths(change, tmp_path):
         events = reader.read_page()['events']
         assert len(events) == int(projected is not None)
         store.decorate_all(bound, reader, events)
-    assert not store.refs, 'neither workspace nor external preview grants may be issued'
-    assert all(not e.get('references') and not e.get('diff') for e in events)
+    assert all('step' in grant for grant in store.refs.values()), (
+        'neither workspace nor external file preview grants may be issued')
+    assert all(not e.get('references') and not e.get('diff') and not e.get('step', {}).get('image')
+               for e in events)
+
+
+def test_mcp_detail_reference_cannot_open_an_image_preview(tmp_path):
+    image = tmp_path / 'unshown.png'
+    Image.new('RGB', (8, 6), 'teal').save(image)
+    transcript = tmp_path / 'record.jsonl'
+    transcript.write_bytes(line(dict(type='session_meta', payload=dict(cwd=str(tmp_path)))) +
+                           line(completed_call([str(image)], server='other')))
+    bound = dict(row(transcript, 'codex'), native_session_id='fixture-session')
+    store = ReferenceStore()
+    with history.open_reader(bound) as reader:
+        events = reader.read_page()['events']
+        store.decorate_all(bound, reader, events)
+    detail_ref = events[0]['step']['detail_ref']
+    assert store.read_step_command(detail_ref, bound)['kind'] == 'tool'
+    with pytest.raises(PreviewUnavailable, match='^reference_expired$'):
+        store.read(detail_ref, bound)
 
 
 @pytest.mark.parametrize('server', ['orrery-mail', 'agentstack'])
