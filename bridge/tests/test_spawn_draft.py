@@ -284,6 +284,32 @@ def test_codex_browser_preflight_reason_is_visible_from_the_first_spawn_status(t
     assert not result["open"] and evaluate(REOPEN)["task"] == "Review the plan"
 
 
+@pytest.mark.parametrize("failure, shown", [
+    ({"stage": "workspace", "reason": "agentstack: cannot resolve repository metadata for invocation target",
+      "log": "dashboard/logs/spawn.log"},
+     "Working folder: agentstack: cannot resolve repository metadata for invocation target. "
+     "Check launch settings and retry."),
+    ({"stage": "launcher", "reason": "", "log": "dashboard/logs/spawn.log"},
+     "Launcher: no cause was recorded. See dashboard/logs/spawn.log. Check launch settings and retry."),
+])
+def test_telemetry_failure_stage_and_cause_replace_the_exit_status(tour_browser, failure, shown):
+    _, evaluate = tour_browser
+    evaluate(BOOTSTRAP)
+    evaluate(FILL)
+    result = evaluate("""(async failure=>{
+      const route=window.fetch;
+      window.fetch=(input,options)=>{
+        if(!input.startsWith('/telemetry/spawn-status?'))return route(input,options);
+        return Promise.resolve(Response.json({ok:true,state:'failed',failure,
+          error:"spawn launcher exited with status 1; child registration 'QuietCurie' remains",
+          detail:'private launcher output must stay out of the toast'}));
+      };
+      await submitSpawn(new Event('submit'));
+      return toastEl.textContent;
+    })(""" + json.dumps(failure) + ")")
+    assert result == f"Launch failed (QuietCurie) · {shown}"
+
+
 @pytest.mark.parametrize("verdict", ["timeout", "ready"])
 def test_previous_launch_does_not_interrupt_the_next_draft(tour_browser, verdict):
     client, evaluate = tour_browser

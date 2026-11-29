@@ -9589,11 +9589,18 @@ function spawnPayloadFromForm(){
     dir,
   });
 }
+const SPAWN_FAILURE_STAGES={settings:'Launch settings',registration:'Registration',checkout:'Worktree checkout',
+  workspace:'Working folder',startup:'Agent start',launcher:'Launcher'};
 function spawnFailureReason(status,fallback){
   const detail=status?.detail??status?.result?.detail;
   // Legacy Telemetry supplies this launcher diagnostic in detail rather than error.
   if(typeof detail==='string'&&detail.split('\n').some(line=>
     line.startsWith('child_resume: tools.browser for a Codex child needs ')))return CODEX_BROWSER_REQUIREMENT;
+  // Telemetry names the stage and one cleaned cause; without a cause it names the log.
+  const failure=status?.failure??status?.result?.failure;
+  const stage=SPAWN_FAILURE_STAGES[failure?.stage];
+  if(stage&&typeof failure.reason==='string'&&failure.reason)return `${stage}: ${failure.reason}`;
+  if(stage)return `${stage}: no cause was recorded. See ${failure.log||'dashboard/logs/spawn.log'}`;
   return status?.error||status?.result?.error||fallback;
 }
 async function watchSpawnLaunch(name,deadlineSeconds,onPhase){
