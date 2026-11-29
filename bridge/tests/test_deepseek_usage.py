@@ -132,9 +132,13 @@ def test_go_usage_reaches_the_header_beside_deepseek_balance(tour_browser):
     assert [provider['provider'] for provider in providers][-2:] == ['dsh', 'opencode-go']
     _, evaluate = tour_browser
     dom = usage_dom(evaluate, dict(ts=1792370000, providers=providers))
-    assert '5h 70% · 7d 50% · mo 25%' in dom['pill']
+    assert evaluate("""(()=>{
+      const go=document.querySelector('#usageBtn [data-provider="opencode-go"]');
+      return [go.querySelector('b').textContent,go.querySelector('.up-meter')!==null,go.title];
+    })()""") == ['25%', True, 'OpenCode Go Monthly: 25% left']
     assert dom['pill'].index('data-provider="dsh"') < dom['pill'].index('data-provider="opencode-go"')
     assert 'OpenCode Go' in dom['body']
+    assert '5H' in dom['body'] and 'WEEKLY' in dom['body'] and 'MONTHLY' in dom['body']
 
 
 def test_optional_balance_survives_one_omission_and_disappears_after_confirmed_opt_out(caplog):
