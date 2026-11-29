@@ -841,6 +841,7 @@
   #promptInput{display:block;resize:none;width:100%;height:32px;max-height:88px;overflow:auto;
     border:0;border-radius:4px;background:transparent;color:var(--ink);padding:0 1px;
     font:15px/28px var(--rail-sans);outline:none}
+  .has-document-quote #promptInput{max-height:min(184px,38vh)}
   #promptInput::placeholder{color:var(--ink-dim);opacity:1}
   .prompt-card:has(#promptInput:focus-visible){background:color-mix(in srgb,var(--ink) 2%,var(--prompt-fill))}
   #promptSend{display:grid;place-items:center;flex:none;width:34px;height:34px;margin-left:auto;
@@ -10000,7 +10001,8 @@ try{
 function saveDraft(){
   promptCard.refresh();
   try{
-    if(promptInput.value)localStorage.setItem(PROMPT_DRAFT_KEY,promptInput.value);
+    const draft=readerReply?.draftForStorage()??promptInput.value;
+    if(draft)localStorage.setItem(PROMPT_DRAFT_KEY,draft);
     else localStorage.removeItem(PROMPT_DRAFT_KEY);
     if(promptRecipientPins.size)localStorage.setItem(PROMPT_RECIPIENTS_KEY,JSON.stringify([...promptRecipientPins.values()]));
     else localStorage.removeItem(PROMPT_RECIPIENTS_KEY);
@@ -10339,7 +10341,7 @@ function sendPrompt(opts={}){
   const action=!names.length&&pendingAgentAction(target?.session);
   if(action){showToast(`${action} ${OrreryDemo.mask(target.session)}…`);return;}
   if(!target&&!names.length){showToast('Select an agent first.',true);return;}
-  const referenceGuard=readerReply?.guard();
+  const referenceGuard=readerReply?.guard(names);
   if(referenceGuard&&!referenceGuard(target))return;
   const records=(names.length?names:[target.session]).map(name=>({
     ...promptRecipientPins.get(name),name,target:names.length?namedComposerTarget(name):target,singlePane:!names.length,vocabulary:composerVocabulary(name),draft,

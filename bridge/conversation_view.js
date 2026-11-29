@@ -587,6 +587,12 @@
       paintActivity();
     }
     const preview=root.OrreryConversationPreview?.mount({host:el('.conversation-preview'),source,onBeforeOpen:layoutChanged,onClose:layoutChanged,onActivate:()=>expand(true),mutate:changeTail,
+      onDocumentReference:onReference?(value,clearSelection)=>{
+        const owner=agent,key=contextKey;
+        return onReference({...value,agent:owner,kind:'document',isCurrent:()=>fingerprint(getContext()||{})===key},()=>{
+          clearSelection();onActivate();preview.close();
+        });
+      }:null,
       onReference:onReference?ref=>{
         const event=ref.path?ref.origin:[...events.values()].find(event=>
           event.step?.image?.id===ref.id||event.references?.some(value=>value.id===ref.id));

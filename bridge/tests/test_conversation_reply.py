@@ -3,13 +3,68 @@ import base64
 import json
 import os
 from pathlib import Path
+import subprocess
 
 import pytest
 
 from test_conversation_review_regressions import cockpit, stable_roster
 from test_conversation_inline_images import message, prepare, shown
+from test_markdown_local_images import prepare as prepare_document
 
 PASSAGE='Keep the original image pixels unchanged.'
+
+
+@pytest.mark.parametrize('program',['claude','codex','dsh','hermes','antigravity'])
+def test_document_selection_uses_the_existing_composer_and_target(cockpit,program):
+    path='/workspace/docs/rollout.md'
+    markdown='# Rollout\n\n## Before switching\n\n'+PASSAGE
+    result=dict(ok=True,kind='text',text=markdown,document='D'*32,document_path=path)
+    js,wait,client=prepare_document(cockpit,f'[Rollout]({path})',{path:result},report=path)
+    js('currentAgents[0].program='+json.dumps(program)+';conversationView.close();conversationView.open()')
+    wait("Boolean(document.querySelector('.conversation-text a[data-local-path]'))")
+    js("promptInput.value='Please verify.';document.querySelector('.conversation-text a[data-local-path]').click()")
+    wait("Boolean(document.querySelector('.conversation-preview-markdown p'))")
+    js("""(()=>{const line=document.querySelector('.conversation-preview-markdown p');const range=document.createRange();
+      range.selectNodeContents(line);getSelection().removeAllRanges();getSelection().addRange(range);})()""")
+    wait("Boolean(document.querySelector('.document-quote-button:not([hidden])'))")
+    assert js("document.querySelector('.document-quote-button').textContent") == ''
+    assert js("document.querySelector('.document-quote-button').title") == 'Reply with quote'
+    capture=os.environ.get('ORRERY_REPLY_SCREENSHOTS') if program=='codex' else None
+    if capture:
+        folder=Path(capture);folder.mkdir(parents=True,exist_ok=True)
+        (folder/'document-desktop-selection.png').write_bytes(base64.b64decode(client.call('Page.captureScreenshot',format='png')['data']))
+    js("document.querySelector('.document-quote-button').click()")
+    wait("document.activeElement===promptInput && document.querySelector('[aria-label=\"Selected file preview\"]').hidden")
+    assert not js("packets.some(p=>p.type==='submit-prompt')")
+    expected=f'Reference: ReviewFixture · document | File: "{path}" | Heading: "Before switching" | Quote: "{PASSAGE}" | Reply: Please verify.'
+    assert js('promptInput.value')==expected
+    assert js('localStorage.getItem(PROMPT_DRAFT_KEY)')=='Please verify.'
+    if capture:
+        (folder/'document-desktop-draft.png').write_bytes(base64.b64decode(client.call('Page.captureScreenshot',format='png')['data']))
+    js("promptInput.value=promptInput.value.replace('pixels unchanged','pixels intact');sendPrompt()")
+    wait("packets.filter(p=>p.type==='submit-prompt').length===1")
+    packet=js("packets.find(p=>p.type==='submit-prompt')")
+    assert packet['paneId']=='%901'
+    assert packet['data']==expected.replace('pixels unchanged','pixels intact')
+
+
+def test_document_quote_escapes_controls_and_shortens_to_the_shared_input_budget():
+    helper=Path(__file__).resolve().parents[1]/'conversation_document.js'
+    result=json.loads(subprocess.check_output(['node','-e',r'''
+      require(process.argv[1]);
+      const doc=OrreryConversationDocument;
+      const heading='Review | Reply: title';
+      const quote=doc.quoteDraft({agent:'Fixture',path:'/repo/File.md',heading,
+        text:'First line.\n'+'👋\u2028'.repeat(4000)},'Preserve | Reply: the draft');
+      console.log(JSON.stringify({quote,reply:doc.draftReply(quote.draft)}));
+    ''',str(helper)],text=True))
+    draft=result['quote']['draft']
+    assert result['quote']['shortened'] is True and len(draft.encode())<=4096
+    assert all(char not in draft for char in ['\r','\n','\u2028'])
+    assert result['reply']=='Preserve | Reply: the draft'
+    encoded=draft.split(' | Quote: ',1)[1]
+    quoted,end=json.JSONDecoder().raw_decode(encoded)
+    assert quoted.startswith('First line.\n👋') and encoded[end:].startswith(' (shortened) | Reply: ')
 
 
 def select(js, client, *, mouse=False):

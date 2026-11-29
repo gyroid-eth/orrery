@@ -41,23 +41,40 @@
     const observer=new ResizeObserver(size);observer.observe(card);
     function clear(){
       reference=target=null;card.hidden=true;label.textContent=quote.textContent='';
-      host.classList.remove('has-conversation-reference');size();
+      host.classList.remove('has-conversation-reference','has-document-quote');size();
     }
-    remove.onclick=()=>{clear();input.focus({preventScroll:true});};
+    const documents=()=>root.OrreryConversationDocument;
+    function setDraft(value){
+      input.value=value;
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+    }
+    remove.onclick=()=>{
+      const draft=reference?.kind==='document'?(documents().draftReply(input.value)??input.value):null;
+      clear();if(draft!==null)setDraft(draft);input.focus({preventScroll:true});
+    };
+    const emptyDraft=()=>{if(reference?.kind==='document'&&!input.value.trim())clear();};
+    input.addEventListener('input',emptyDraft);
     function add(value,beforeFocus){
       const selected=getTarget(value.agent);
       if(!selected||selected.session!==value.agent||!value.isCurrent()){
         onError('Reference unavailable — select its agent and try again.');return false;
       }
-      if(typeof value.text!=='string'||!value.text.trim()||value.text.length>8192){
+      if(typeof value.text!=='string'||!value.text.trim()||value.kind!=='document'&&value.text.length>8192){
         onError('Select up to 8,192 characters to reference.');return false;
       }
+      const previousDocument=reference?.kind==='document';
+      const reply=previousDocument?(documents().draftReply(input.value)??input.value):input.value;
+      const quoted=value.kind==='document'?documents().quoteDraft(value,reply):null;
+      if(value.kind==='document'&&!quoted){onError('Shorten the input to make room for the quote.');return false;}
       beforeFocus?.();
       reference=value;target=selected;
       const at=new Date(value.ts),time=Number.isFinite(at.getTime())?at.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'';
-      label.textContent=[value.agent,value.kind==='file'?'File reference':'Message reference',time].filter(Boolean).join(' · ');
-      quote.textContent=value.text;quote.title=value.text;card.hidden=false;
-      host.classList.add('has-conversation-reference');size();input.focus({preventScroll:true});
+      label.textContent=[value.agent,quoted?(quoted.shortened?'Document quote shortened':'Document quote'):
+        value.kind==='file'?'File reference':'Message reference',time].filter(Boolean).join(' · ');
+      quote.hidden=Boolean(quoted);quote.textContent=quoted?'':value.text;quote.title=quote.textContent;card.hidden=false;
+      host.classList.add('has-conversation-reference');host.classList.toggle('has-document-quote',Boolean(quoted));
+      if(quoted||previousDocument)setDraft(quoted?.draft??reply);
+      size();input.focus({preventScroll:true});
       input.setSelectionRange(input.value.length,input.value.length);
       return true;
     }
@@ -68,16 +85,25 @@
       if(!same)onError('Reference belongs to '+value.agent+' — select its original conversation or remove the reference.');
       return Boolean(same);
     }
-    function guard(){const value=reference,pinned=target;return selected=>check(value,pinned,selected);}
+    function guard(recipients=[]){
+      const value=reference,pinned=target;
+      return selected=>{
+        if(value?.kind==='document'&&recipients.length&&(recipients.length!==1||recipients[0]!==value.agent)){
+          onError('Send the document quote to '+value.agent+' or remove the reference.');return false;
+        }
+        return check(value,pinned,selected);
+      };
+    }
     function compose(text){
-      if(!reference)return text;
+      if(!reference||reference.kind==='document')return text;
       const title='Reference: '+reference.agent+' · '+reference.role+(reference.ts?' · '+reference.ts:'');
       const provenance='Recorded message: '+reference.eventId;
       const quoted=reference.text.replace(/\r\n?/g,'\n').split('\n').map(line=>'> '+line).join('\n');
       return title+'\n'+provenance+'\n'+quoted+'\n\n'+text;
     }
-    return Object.freeze({add,guard,compose,clear,get hasReference(){return Boolean(reference);},
-      dispose(){observer.disconnect();clear();card.remove();}});
+    const draftForStorage=()=>reference?.kind==='document'?(documents().draftReply(input.value)??''):input.value;
+    return Object.freeze({add,guard,compose,clear,draftForStorage,get hasReference(){return Boolean(reference);},
+      dispose(){input.removeEventListener('input',emptyDraft);observer.disconnect();clear();card.remove();}});
   }
   root.OrreryConversationReply=Object.freeze({mount,parse});
 })(window);

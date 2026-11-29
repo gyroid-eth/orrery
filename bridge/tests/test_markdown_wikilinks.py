@@ -145,7 +145,9 @@ def test_both_readers_resolve_relative_and_wiki_links_from_the_initial_scope(tmp
     ref=event['references'][0]['id']
     for mobile in (False,True):
         args={'mobile':mobile,'row':row}
-        token=store.read(ref,row,mobile=mobile)['document']
+        opened=store.read(ref,row,mobile=mobile)
+        assert opened['document_path']==str(origin)
+        token=opened['document']
         assert store.document_context(token,**args).root==scope
         relative=os.path.relpath(detail,origin.parent).replace(' ','%20')
         escape=os.path.relpath(outside,origin.parent)
@@ -153,7 +155,9 @@ def test_both_readers_resolve_relative_and_wiki_links_from_the_initial_scope(tmp
             {'target':'outside-link.md'},{'target':'secrets.env'},'source.txt'],**args)==[
                 True,marker=='vault',True,False,False,False,False,
             ]
-        child=store.read_document_link(token,relative,wiki=False,**args)['document']
+        linked=store.read_document_link(token,relative,wiki=False,**args)
+        assert linked['document_path']==str(detail)
+        child=linked['document']
         assert store.document_context(child,**args).root==scope
         assert store.read_document_link(child,os.path.relpath(origin,nested),wiki=False,**args)['text']=='# Guide'
         if mobile:

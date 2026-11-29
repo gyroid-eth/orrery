@@ -442,6 +442,11 @@ summary.markdown-callout-title::marker{color:var(--callout-color)}
 .conversation-markdown-remote-image{cursor:pointer}
 .conversation-selection-reply{position:absolute;z-index:12;padding:8px 12px;border-radius:7px;
   color:var(--bg);border-color:var(--amber);background:var(--amber);box-shadow:0 4px 18px rgb(0 0 0 / .25);font:calc(var(--conversation-text-size) * 11 / 13)/1.5 var(--mono)}
+.conversation-preview-content.has-document-quote{padding-inline-end:max(46px,3vw)}
+.document-quote-button{position:fixed;z-index:12;display:grid;place-items:center;width:30px;height:30px;
+  padding:0;border:1px solid var(--amber);border-radius:7px;background:var(--amber);color:#1b1308;cursor:pointer}
+.document-quote-button[hidden]{display:none}
+.document-quote-button svg{width:16px;height:16px}
 .conversation-process{display:flex;align-items:center;gap:8px;flex:none;padding:11px 14px;
   border-bottom:1px solid var(--hair);background:rgb(var(--theme-accent-rgb) / .08);color:var(--amber);font:calc(var(--conversation-text-size) * 11 / 13)/1.5 var(--mono)}
 .conversation-process-dot{width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
@@ -452,6 +457,7 @@ summary.markdown-callout-title::marker{color:var(--callout-color)}
 .conversation-reply-label{margin-bottom:4px;color:var(--ink-dim);font:calc(var(--conversation-text-size) * 10 / 13)/1.5 var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .conversation-reply-quote{margin:0;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere;font:calc(var(--conversation-text-size) * 12 / 13)/1.5 var(--mono);
   display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.conversation-reply-quote[hidden]{display:none}
 .conversation-reply-remove{position:absolute;right:3px;top:3px;width:28px;height:28px;border:0;background:transparent;color:var(--ink-dim);font:18px var(--mono);cursor:pointer}
 .conversation-reply-remove:focus-visible{outline:2px solid var(--amber);outline-offset:-2px}
 .promptbar.has-conversation-reference{padding-top:calc(8px + var(--conversation-reply-space,0px))}
