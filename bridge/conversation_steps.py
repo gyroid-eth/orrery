@@ -8,9 +8,10 @@ import json
 import math
 from pathlib import PurePosixPath
 import re
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 from conversation_markdown_images import IMAGE_EXT
 
+IMAGE_ACTIONS = frozenset({'read_image', 'view_image', 'vision_analyze'})
 IMAGE_READ_TOOLS = frozenset({'Read', 'read', 'read_file', 'read_image', 'view_image', 'view_file'})
 
 
@@ -74,13 +75,31 @@ def image_read_path(name, args):
     return None
 
 
+def codex_image_path(value):
+    if isinstance(value, str) and value[:5].lower() == 'file:':
+        if len(value) >= 4096 or re.search(r'[\x00-\x1f\x7f]', value):
+            return None
+        try:
+            uri = urlsplit(value)
+            if uri.netloc.lower() not in ('', 'localhost') or uri.query or uri.fragment:
+                return None
+            if re.search(r'%(?![a-fA-F0-9]{2})', uri.path):
+                return None
+            value = unquote(uri.path, errors='strict')
+            if not value.startswith('/') or value.startswith('//'):
+                return None
+        except (ValueError, UnicodeError):
+            return None
+    return local_step_image(value)
+
+
 def step_image_path(record):
     """Recognize only native image reads and structured file-tool input."""
     if not isinstance(record, dict):
         return None
     if (item := codex_completed_item(record)) is not None:
         if item.get('type') == 'ImageView':
-            return local_step_image(item.get('path'))
+            return codex_image_path(item.get('path'))
         if item.get('type') == 'McpToolCall':
             return image_read_path(item.get('tool'), item.get('arguments'))
         return None
@@ -193,7 +212,8 @@ def codex_completed(raw):
         changes = item.get('changes')
         detail = filenames(list(changes)[:3]) if isinstance(changes, dict) else ''
     elif kind == 'ImageView':
-        name, detail = 'view_image', filenames([item.get('path')])
+        value = item.get('path')
+        name, detail = 'view_image', filename(codex_image_path(value) or value)
     elif kind in {'WebSearch', 'Extension'} and (kind == 'WebSearch' or item.get('kind') == 'web.search'):
         name = 'web_search'
     elif kind == 'Extension' and item.get('kind') == 'clock.sleep':

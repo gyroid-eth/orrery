@@ -395,7 +395,8 @@ SOFTWARE.
       changed(record.tool,name);
       const hasExit=Number.isSafeInteger(step.exit_code)&&step.exit_code!==0;
       changed(record.outcome,hasExit?'exit '+step.exit_code:
-        status==='failed'?'Failed':status==='running'?'Running…':status==='observed'?'Observed':'');
+        status==='failed'?'Failed':step.image_unavailable===true?'Image unavailable':
+        status==='running'?'Running…':status==='observed'?'Observed':'');
       record.outcome.classList.toggle('has-exit-code',hasExit);
       const start=time(step.started),end=time(step.ended);
       changed(record.clock,Number.isFinite(start)&&Number.isFinite(end)&&end>=start?duration((end-start)/1000):'');

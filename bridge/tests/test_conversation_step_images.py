@@ -85,6 +85,27 @@ def test_preview_grants_only_local_supported_regular_image_paths(tmp_path, value
     assert 'image' not in events[0]['step']
 
 
+def test_codex_file_uri_opens_through_the_same_image_reference(tmp_path):
+    image=tmp_path/'résumé chart #1.png'
+    Image.new('RGB',(32,18),'teal').save(image)
+    bound=recorded_image(tmp_path,'codex',image.as_uri())
+    store,events=decorate(bound)
+    step=events[0]['step']
+    assert step['detail']==image.name and 'image_unavailable' not in step
+    assert store.read(step['image']['id'],bound,mobile=True)['width']==32
+
+
+@pytest.mark.parametrize('uri',[
+    'file://other.example.invalid/example.png', 'file:///missing%20image.png',
+    'file:///invalid%00name.png', 'file:///example.png?path=/other.png',
+])
+def test_codex_image_states_unavailable_without_issuing_a_reference(tmp_path,uri):
+    bound=recorded_image(tmp_path,'codex',uri)
+    _,events=decorate(bound)
+    step=events[0]['step']
+    assert step['image_unavailable'] is True and 'image' not in step
+
+
 def test_failed_codex_image_has_no_preview_and_editing_the_record_expires_the_reference(tmp_path):
     bound = recorded_image(tmp_path, 'codex', './diagram.png', failed=True)
     _, events = decorate(bound)
@@ -96,3 +117,24 @@ def test_failed_codex_image_has_no_preview_and_editing_the_record_expires_the_re
     recorded_image(tmp_path, 'codex', './another.png')
     with pytest.raises(PreviewUnavailable, match='reference_expired'):
         store.read(ref, bound)
+
+
+@pytest.mark.parametrize('provider', ['codex', 'claude-code', 'dsh', 'hermes', 'antigravity'])
+def test_missing_native_step_image_uses_one_status_and_refreshes_after_a_short_cache(tmp_path, provider):
+    bound = recorded_image(tmp_path, provider, './missing.png')
+    now = 0
+    store = ReferenceStore(clock=lambda: now)
+
+    def step():
+        with history.open_reader(bound) as reader:
+            events = reader.read_page()['events']
+            store.decorate_all(bound, reader, events)
+        return next(event['step'] for event in events if event['kind'] == 'tool')
+
+    assert step()['image_unavailable'] is True
+    Image.new('RGB', (12, 8), 'teal').save(tmp_path / 'workspace' / 'missing.png')
+    assert step()['image_unavailable'] is True
+    now += 11
+    result = step()
+    assert 'image_unavailable' not in result
+    assert store.read(result['image']['id'],bound)['width'] == 12

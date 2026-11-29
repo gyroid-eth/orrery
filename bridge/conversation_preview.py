@@ -30,7 +30,7 @@ from conversation_history import codex_event, codex_user_content, open_bound_tra
 from conversation_history import conversation_binding as binding
 from conversation_images import input_images, saved_path, dsh_image_path
 from conversation_markdown_images import IMAGE_EXT, local_image_target, markdown_image_targets
-from conversation_steps import step_image_path
+from conversation_steps import IMAGE_ACTIONS, step_image_path
 import conversation_step_detail as step_detail
 from terminal_display import terminal_display
 from mobile_attachment_store import ATTACHMENT_NAME, DIRECTORIES, FILE_SUFFIX, attachment_label, valid_extension
@@ -246,6 +246,7 @@ class ReferenceStore:
         self.ttl,self.max_refs,self.clock,self.max_pixels=ttl,max_refs,clock,max_pixels
         self.refs=OrderedDict();self.by_key={};self.lock=threading.RLock()
         self.uploads=OrderedDict()
+        self.step_images=OrderedDict()
         self.document_root=root_path(document_root)
         self.documents=OrderedDict()
         self.vault_files=OrderedDict()
@@ -506,16 +507,21 @@ class ReferenceStore:
         if projection['diff']:
             event['diff']=terminal_display(projection['diff']);event['diff_status']=projection['diff_status']
         step=event.get('step',{})
-        image=step_image_path(item) if step.get('phase') in {'call','complete'} and step.get('status')!='failed' else None
+        show_image=step.get('phase') in {'call','complete'} and step.get('status')!='failed'
+        image=step_image_path(item) if show_image else None
+        image_requested=show_image and (image is not None or step.get('tool') in IMAGE_ACTIONS)
         paths=[(value,False) for value in projection['paths']]
         if image is not None:paths.append((image,True))
         refs=[]
         with self.lock:
             self.prune()
             for index,(value,step_image) in enumerate(paths):
-                try:path=self.policy(value,cwd,shown=step_image or value in projection['shown_paths'],
-                                     show_files=step_image or value in projection.get('show_files_paths',()))
-                except (PreviewUnavailable,OSError,ValueError):continue
+                try:
+                    path=(self.available_step_image(value,cwd) if step_image else
+                          self.policy(value,cwd,shown=value in projection['shown_paths'],
+                                      show_files=value in projection.get('show_files_paths',())))
+                    if path is None:continue
+                except (OSError,ValueError):continue
                 key=(binding(row),identity(stream),event['id'],digest,index,step_image,str(path))
                 ref=self.by_key.get(key)
                 if ref not in self.refs or self.refs[ref]['key']!=key:ref=secrets.token_urlsafe(24)
@@ -527,7 +533,25 @@ class ReferenceStore:
                 if step_image:event['step']=dict(step,image=reference)
                 else:refs.append(reference)
             self.prune()
+        if image_requested and 'image' not in event['step']:
+            event['step']=dict(step,image_unavailable=True)
         if refs:event['references']=refs
+
+    def available_step_image(self,value,cwd):
+        # Caller holds the store lock. Preview clicks still revalidate live.
+        key=(cwd,value)
+        now=self.clock()
+        checked=self.step_images.get(key)
+        if checked is None or checked[0]<=now:
+            try:
+                path=self.policy(value,cwd,shown=True,show_files=True)
+                if not path.is_file():path=None
+            except (OSError,ValueError,RuntimeError):
+                path=None
+            checked=self.step_images[key]=(now+10,path)
+        self.step_images.move_to_end(key)
+        while len(self.step_images)>1024:self.step_images.popitem(last=False)
+        return checked[1]
 
     def markdown_image_path(self,target):
         """Check a pinned local raster header before offering a reference."""
