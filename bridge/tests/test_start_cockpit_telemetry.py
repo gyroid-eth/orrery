@@ -427,3 +427,107 @@ def test_shell_backend_reuse_requires_same_fresh_context_and_epoch(tmp_path):
     for key in ('mail_instance_id','context_digest','host_epoch'):
         assert check(identity|{key:'other'})==2
     assert check({'runtime_mode':'legacy'})==2
+
+
+def test_work_roots_from_telemetry_env_reach_the_backend(tmp_path):
+    """The installer persists the work roots in env.sh; the backend must see them.
+
+    Runs the real script in a stub checkout: a fake venv python passes the
+    prerequisite probes, and a stub backend records its environment and answers
+    /telemetry/health. Nothing outside tmp_path is touched or reached.
+    """
+    checkout = tmp_path / "repo"
+    (checkout / "scripts").mkdir(parents=True)
+    shutil.copy2(SCRIPT, checkout / "scripts" / "start-cockpit.sh")
+    source_bridge = SCRIPT.parents[1] / "bridge"
+    bridge = checkout / "bridge"
+    bridge.mkdir()
+    for name in ("requirements.txt", "runtime_target.py"):
+        shutil.copy2(source_bridge / name, bridge / name)
+    venv = bridge / ".venv"
+    (venv / "bin").mkdir(parents=True)
+    stub_python = venv / "bin" / "python"
+    stub_python.write_text(
+        "#!/bin/sh\n"
+        'for arg in "$@"; do\n'
+        '  case "$arg" in *sys.version_info*|*"import aiohttp"*) exit 0 ;; esac\n'
+        "done\n"
+        f'exec {shlex.quote(sys.executable)} "$@"\n')
+    stub_python.chmod(0o755)
+    shutil.copy2(bridge / "requirements.txt", venv / ".orrery-requirements")
+
+    recorded = tmp_path / "backend-env.json"
+    (bridge / "orrery_backend.py").write_text(f'''
+import json, os
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+json.dump(dict(os.environ), open({str(recorded)!r}, "w"))
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = b'{{"backend": "ok", "boot": "test"}}'
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+ThreadingHTTPServer(("127.0.0.1", int(os.environ["PORT"])), Handler).serve_forever()
+'''.lstrip())
+
+    home = tmp_path / "home"
+    agentstack = home / ".agentstack"
+    agentstack.mkdir(parents=True)
+    work_root = tmp_path / "work"
+    work_root.mkdir()
+    preset = tmp_path / "preset"
+    preset.mkdir()
+    (agentstack / "env.sh").write_text(
+        f"export AGENTSTACK_PROJECT_KEY='{tmp_path}'\n"
+        f"export AGENTSTACK_SPAWN_ROOTS='{work_root}'\n"
+        f"export AGENTSTACK_SPAWN_DIRS='{preset}'\n")
+
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    for name, body in (("tmux", "#!/bin/sh\necho 'tmux 3.4'\n"), ("claude", "#!/bin/sh\nexit 0\n")):
+        (tools / name).write_text(body)
+        (tools / name).chmod(0o755)
+
+    server, dash_url, _ = dashboard(version(CURRENT))
+    script = checkout / "scripts" / "start-cockpit.sh"
+    env = {
+        "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
+        "HOME": str(home),
+        "AGENTSTACK_HOME": str(agentstack),
+        "ORRERY_DASHBOARD_URL": dash_url,
+        "ORRERY_NO_UPDATE_CHECK": "1",
+        "ORRERY_PYTHON": sys.executable,
+        "ORRERY_VENV": str(venv),
+        "PORT": str(free_port()),
+        "TMUX_BIN": str(tools / "tmux"),
+    }
+    # The shell does not carry the work roots: only env.sh has them.
+    assert not any(key.startswith("AGENTSTACK_SPAWN_") for key in env)
+    process = subprocess.Popen([BASH, str(script)], env=env, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, text=True, start_new_session=True)
+    try:
+        deadline = time.time() + 30
+        while not recorded.exists() and time.time() < deadline and process.poll() is None:
+            time.sleep(0.05)
+        assert recorded.exists(), (process.stdout.read() if process.stdout else "")
+    finally:
+        process.terminate()
+        try:
+            process.wait(10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(5)
+        server.shutdown()
+        server.server_close()
+
+    backend_env = json.loads(recorded.read_text())
+    assert backend_env["AGENTSTACK_SPAWN_ROOTS"] == str(work_root)
+    assert backend_env["AGENTSTACK_SPAWN_DIRS"] == str(preset)
+

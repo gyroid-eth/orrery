@@ -269,6 +269,20 @@ else
   ok "fresh host preparation verified"
 fi
 
+# Work roots: the installer persists them in orrery-telemetry's env.sh, and the
+# backend searches inside them recursively (elsewhere it matches one level).
+# An explicit shell value wins, as for the project key.
+spawn_roots="${AGENTSTACK_SPAWN_ROOTS:-}"
+[ -n "$spawn_roots" ] || spawn_roots="$(telemetry_value AGENTSTACK_SPAWN_ROOTS)"
+spawn_dirs="${AGENTSTACK_SPAWN_DIRS:-}"
+[ -n "$spawn_dirs" ] || spawn_dirs="$(telemetry_value AGENTSTACK_SPAWN_DIRS)"
+if [ -n "$spawn_roots" ]; then
+  ok "work roots: ${spawn_roots}"
+fi
+if [ -n "$spawn_dirs" ]; then
+  ok "spawn folders: ${spawn_dirs}"
+fi
+
 # Dashboard: explicit ORRERY_DASHBOARD_URL > port from env.sh > 8770.
 dashboard_port="$(telemetry_value AGENTSTACK_PORT)"
 dashboard_url="${ORRERY_DASHBOARD_URL:-http://127.0.0.1:${dashboard_port:-8770}}"
@@ -623,6 +637,10 @@ export PORT
 export ORRERY_DASHBOARD_URL="$dashboard_url"
 [ -n "$project_key" ] && export ORRERY_PROJECT_KEY="$project_key"
 [ -n "$mail_db" ] && export ORRERY_MAIL_DB="$mail_db"
+# The start block is also run on its own by the launcher tests, where these may
+# be unset: read them defensively under `set -u`.
+if [ -n "${spawn_roots:-}" ]; then export AGENTSTACK_SPAWN_ROOTS="$spawn_roots"; fi
+if [ -n "${spawn_dirs:-}" ]; then export AGENTSTACK_SPAWN_DIRS="$spawn_dirs"; fi
 
 say ""
 say "Starting the ORRERY cockpit backend on port ${PORT} ..."

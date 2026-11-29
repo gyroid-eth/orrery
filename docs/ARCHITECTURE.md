@@ -51,6 +51,7 @@ browser が session を選ぶまで pane attach は遅延します。recorder co
 | `GET /telemetry/sessions` | tmux inventory と interactive client flag |
 | `GET /telemetry/skills` | harness 別の組み込み候補と skill。Codex は検証した pane の native catalog を使う。[候補の説明](usage.md#skill-と-command-の候補) |
 | `GET /telemetry/fs/dirs?path=` | hidden を除く directory browser。最大200、root allowlist なし |
+| `GET /telemetry/fs/dir-search?q=&under=` | backend が返す folder 名検索。同じボリューム上の作業ルートの中だけ4階層を再帰し、外・別ボリューム・クラウド領域・パッケージ（祖先含む）は表示中の階層だけ。どちらも時間・件数で打ち切る |
 | `* /network` | ORRERY Telemetry dashboard root embed |
 | `* /network/<tail>` | ORRERY Telemetry dashboard root 配下の passthrough |
 | `* /api/<tail>` | ORRERY Telemetry API passthrough |

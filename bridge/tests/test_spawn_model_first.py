@@ -768,29 +768,31 @@ def test_directory_sheet_scopes_search_to_current_breadcrumb_and_lists_children(
     assert result['requests']==[dict(q='plotter',under=vault),dict(q='later',under=projects),dict(q='plotter',under=projects)]
 
 
-def test_directory_search_proxy_preserves_scope_and_empty_or_repeated_parameters(monkeypatch):
+def test_directory_search_keeps_its_scope_and_answers_malformed_queries(monkeypatch):
+    """The picker's search is answered by the backend, not proxied to the dashboard."""
+    import orrery_backend as ob
     from aiohttp import ClientSession, web
     from aiohttp.test_utils import TestClient, TestServer
 
     async def run():
-        async def echo(request):
-            return web.json_response(list(request.query.items()))
+        async def unreachable(request):
+            raise AssertionError('folder search must not reach the dashboard')
 
         upstream=web.Application()
-        upstream.router.add_get('/api/fs/dir-search', echo)
+        upstream.router.add_get('/api/fs/dir-search', unreachable)
         async with TestServer(upstream) as source, ClientSession() as session:
             monkeypatch.setattr(ob,'DASHBOARD_URL',str(source.make_url('')).rstrip('/'))
             app=web.Application()
             app[ob.HTTP_SESSION_KEY]=session
             app[ob.TMUX_BIN_KEY]='unused'
-            app.router.add_get('/telemetry/fs/dir-search',ob.proxy_dashboard)
+            app.router.add_get('/telemetry/fs/dir-search',ob.serve_fs_dir_search)
             async with TestClient(TestServer(app)) as client:
                 params=[('q',''),('under','/Work/Code Projects'),('under','')]
                 async with client.get('/telemetry/fs/dir-search',params=params) as response:
-                    assert response.status==200
+                    assert response.status==400
                     return await response.json()
 
-    assert asyncio.run(run())==[['q',''],['under','/Work/Code Projects'],['under','']]
+    assert asyncio.run(run())=={'error':'QUERY_INVALID'}
 
 
 @pytest.mark.parametrize('provider,levels', [
