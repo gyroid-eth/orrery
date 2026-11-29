@@ -11,7 +11,7 @@ import pytest
 from aiohttp import web, ClientSession
 
 from approval_fixture import fake_pane
-from test_reader_approval import MCP, READ, COMMAND
+from test_reader_approval import MCP, READ, COMMAND, CHOICE2
 from test_conversation_review_regressions import CDP, wait_reading_layout
 from tools.theme_axis_browser_test import _WebSocket
 import orrery_backend as backend
@@ -102,6 +102,25 @@ def approval_browser(fake_pane,tmp_path,monkeypatch):
 def enter(client):
     client.call('Input.dispatchKeyEvent',type='keyDown',key='Enter',code='Enter',windowsVirtualKeyCode=13,text='\r')
     client.call('Input.dispatchKeyEvent',type='keyUp',key='Enter',code='Enter',windowsVirtualKeyCode=13)
+
+
+def test_numbered_choice_dialog_opens_with_buttons_and_answers(approval_browser):
+    """A 2-choice artifact dialog is one click away from the waiting pane."""
+    js,wait,client,pane,_=approval_browser
+    pane.change(CHOICE2)
+    wait("document.querySelector('.reader-approval-title').textContent.includes('Fixture artifact')")
+    # Opening the agent is enough: the bar is already expanded with the rows.
+    wait("document.querySelectorAll('.reader-approval-choice').length===2")
+    assert js("document.querySelector('.reader-approval-toggle').getAttribute('aria-expanded')")=='true'
+    assert js("document.querySelector('.reader-approval-main-title').textContent")=='Waiting for your answer'
+    assert js("[...document.querySelectorAll('.reader-approval-choice-copy')].map(e=>e.textContent)")==['Yes','No']
+    assert js("[...document.querySelectorAll('.reader-approval-choice kbd')].map(e=>e.textContent)")==['1','2']
+    assert js("document.querySelector('.reader-approval-lead').textContent").startswith('This artifact was created outside your organization.')
+    js("document.querySelectorAll('.reader-approval-choice')[1].click()")
+    wait("document.querySelector('.reader-approval').textContent.includes('Response sent')")
+    deadline=time.monotonic()+5
+    while time.monotonic()<deadline and not pane.result.exists():time.sleep(.025)
+    assert json.loads(pane.result.read_text())==dict(selected=2,key='\r')
 
 
 def test_two_enters_allow_once_and_keep_focus(approval_browser):

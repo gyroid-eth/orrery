@@ -9,7 +9,8 @@ import secrets
 import time
 from pathlib import Path
 
-from question_screen import parse_question, question_candidate, same_question, valid_choice
+from question_screen import (panel_candidate, parse_numbered_choice, parse_question,
+                             question_candidate, same_question, valid_choice)
 
 MAX_BYTES = 65536
 HEADINGS = ('Allow the ', 'Would you like to run the following command?', 'Read outside the working directories')
@@ -27,12 +28,19 @@ class ApprovalNotSent(RuntimeError):
 
 def parse_screen(text, command, harness=None):
     """Return only complete known menus. Never fill missing text from a template."""
+    harness = harness or (command if command in ('codex', 'claude') else None)
     question = parse_question(text, harness)
     if question:
         question.update(default=question['selected'], summary=question['body'])
         return question
     if not isinstance(text, str) or len(text.encode('utf-8')) > MAX_BYTES:
         return None
+    # A plain numbered menu is a complete request only when its prompt and one
+    # focused row are both visible. The known menus below stay stricter.
+    numbered = parse_numbered_choice(text, harness)
+    if numbered:
+        numbered.update(default=numbered['selected'], summary=numbered['body'])
+        return numbered
     lines = [line.rstrip() for line in text.splitlines()]
     if len(lines) > 256 or any(c in text for c in ('…', '...', '\ufffd', '\x00')):
         return None
@@ -46,7 +54,6 @@ def parse_screen(text, command, harness=None):
     if not lines:
         return None
     footer = lines.pop().strip()
-    harness = harness or (command if command in ('codex', 'claude') else None)
     if harness not in ('codex', 'claude') or command not in (harness, 'node'):
         return None
     options = [(i, OPTION.fullmatch(line)) for i, line in enumerate(lines)]
@@ -128,7 +135,7 @@ class ApprovalCoordinator:
             snapshot = await self.bridge.approval_capture_locked(pane, styled=True)
         else:
             snapshot = await self.bridge.approval_capture_locked(pane)
-            if harness in ('codex', 'dsh', 'agy', 'claude') and question_candidate(snapshot['text']):
+            if harness in ('codex', 'dsh', 'agy', 'claude') and panel_candidate(snapshot['text']):
                 snapshot = await self.bridge.approval_capture_locked(pane, styled=True)
         return dict(snapshot, harness=harness)
 
