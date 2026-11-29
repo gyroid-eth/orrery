@@ -202,14 +202,16 @@ function mountChecklist(definition){
     '<div class="flight-panel"><div class="flight-head"><h2></h2><span class="flight-controls">'+
     '<button type="button" class="flight-popout" aria-label="Open in its own window" title="Open in its own window">↗</button>'+
     '<button type="button" class="flight-fold">Fold</button>'+
-    '<button type="button" class="flight-close">×</button></span></div>'+
+    '<button type="button" class="flight-close" title="Close">×</button></span></div>'+
     '<div class="flight-meta"><span></span><span class="flight-count"></span></div>'+
     '<div class="flight-status" aria-live="polite"></div><ol class="flight-steps"></ol>'+
     '<div class="flight-footer"><span></span><button type="button" class="flight-restart">Restart</button></div></div>';
   el.querySelector('h2').textContent=title;
   el.querySelector('.flight-meta span').textContent=meta;
   el.querySelector('.flight-footer span').textContent=footer;
-  el.querySelector('.flight-close').setAttribute('aria-label',solo?'Close this window':'Close '+title);
+  const closeLabel=solo?'Close this window':'Close '+title;
+  el.querySelector('.flight-close').setAttribute('aria-label',closeLabel);
+  el.querySelector('.flight-close').setAttribute('title',closeLabel);
   el.querySelector('.flight-fold').hidden=solo;
   el.classList.toggle('solo',solo);
   const band=el.querySelector('.flight-band'),head=el.querySelector('.flight-head');
