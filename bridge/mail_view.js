@@ -18,7 +18,7 @@ const peerAvatars=new Map();
 const motion=matchMedia('(prefers-reduced-motion: reduce)');
 let activeFilter='',activePair=null,waitingOnly=false,filterRequest=0,clearedAgent='';
 let drawer=null,drawerMotion=null,drawerMotionTimer=0,replyRequest=0;
-let paintedBody=null,observingPaths=false;
+let paintedBody=null,observingPaths=false,pathPreview=null;
 let hoveredRoute=null,focusedRoute=null;
 const GRAPH_KEY='oc-mini-mail-graph';
 let manualGraphOpen=readGraphPreference();
@@ -687,12 +687,14 @@ function mailRowAction(label=''){
   return '<button class="mail-row-open" type="button" aria-haspopup="dialog" aria-label="'+E(label)+'"></button>';
 }
 function detailHtml(message){
-  return routeHtml(message)+'<h2>'+E(titleFor(message))+'</h2><div class="mail-md conversation-text"></div>';
+  return routeHtml(message)+'<h2>'+E(titleFor(message))+'</h2><div class="mail-md conversation-text"></div>'+
+    '<p class="mail-path-status" role="status" hidden></p>';
 }
 function renderDrawerBody(message){
   const host=drawerBody.querySelector('.mail-md'),body=message.body_md??message.excerpt;
-  if(paintedBody?.host===host&&paintedBody.body===body)return;
-  const item={host,body};paintedBody=item;
+  if(paintedBody?.host===host&&paintedBody.body===body&&paintedBody.key===message.key)return;
+  cancelPathPreview();
+  const item={host,body,key:message.key};paintedBody=item;
   host.textContent=body||'No message text';
   host.classList.toggle('md-empty',!body);
   host.classList.remove('conversation-markdown');
@@ -814,6 +816,7 @@ async function messageBody(message){
   return normalized?mergeMessage(normalized):null;
 }
 async function openThread(assignment,anchor,selectedMessage=null){
+  cancelPathPreview();
   setFilterOpen(false);
   const entries=threadEntries(assignment);
   const state={assignment,anchor,request:assignment.request,entries,message:null,failed:false};
@@ -883,6 +886,7 @@ async function openReply(item){
 }
 function closeDrawer(restoreFocus=true){
   if(!drawer)return;
+  cancelPathPreview();
   const {anchor}=drawer;
   ++replyRequest;
   drawer=null;
@@ -906,13 +910,42 @@ drawerEl.addEventListener('click',event=>{
     if(reply)openReply(drawer.entries.find(item=>item.key===reply.dataset.reply));
   }
 });
+function pathPreviewStatus(message){
+  const status=drawerBody.querySelector('.mail-path-status');
+  if(status){status.textContent=message;status.hidden=!message;}
+}
+function cancelPathPreview(){
+  pathPreview?.abort();pathPreview=null;pathPreviewStatus('');
+}
+async function previewPath(link){
+  cancelPathPreview();
+  const state=drawer,content=paintedBody,request=new AbortController(),path=link.dataset.localPath;
+  pathPreview=request;
+  const opener=()=>drawer===state&&paintedBody===content&&link.isConnected&&!drawerEl.inert?link:null;
+  const isCurrent=()=>pathPreview===request&&!request.signal.aborted&&Boolean(opener());
+  pathPreviewStatus('Opening preview…');
+  try{
+    await openMailFilePreview(path,{signal:request.signal,isCurrent,opener});
+    if(isCurrent())pathPreviewStatus('');
+  }catch(error){
+    if(!isCurrent())return;
+    if(error.code==='preview_outside_roots'||error.code==='preview_type_denied'){
+      const reason=error.code==='preview_outside_roots'?'Outside the configured Reader folders.':'This file type has no preview.';
+      pathPreviewStatus(reason);
+      await revealLocalPath(path,{literal:true});
+    }else{
+      pathPreviewStatus(error.code==='preview_path_denied'?'Reader did not permit this path.':
+        error.code?error.message:'Could not load the Reader preview. Try again.');
+    }
+  }finally{if(pathPreview===request)pathPreview=null;}
+}
 function activateMailLink(event){
   if(!drawer||event.type==='auxclick'&&event.button!==1)return;
   const link=event.target.closest('.mail-md a');
   if(!link)return;
   if(event.detail>1||!window.getSelection()?.isCollapsed){event.preventDefault();return;}
   if(link.dataset.localPath){
-    event.preventDefault();openMailFilePreview(link.dataset.localPath,link);
+    event.preventDefault();previewPath(link);
   }else if(/^https?:$/i.test(link.protocol)){
     event.preventDefault();openExternalUrl(link.href);
   }
@@ -921,7 +954,8 @@ drawerBody.addEventListener('click',activateMailLink);
 drawerBody.addEventListener('auxclick',activateMailLink);
 
 document.addEventListener('keydown',event=>{
-  if(event.key!=='Escape'||document.querySelector('.overlay.on')||event.target.closest?.('.mail-file-panel'))return;
+  if(event.key!=='Escape'||event.defaultPrevented||document.querySelector('.overlay.on,.conversation-pdf-fullscreen[open]')||
+     event.target.closest?.('.mail-file-panel'))return;
   if(drawer){event.preventDefault();event.stopPropagation();closeDrawer();}
   else if(!filterEl.hidden){event.preventDefault();event.stopPropagation();setFilterOpen(false,true);}
 },true);

@@ -80,6 +80,8 @@ def test_mail_body_renders_safe_markdown_and_scrolls_wide_tables(cockpit, view):
         assert '/conversation_view.js' not in requests
         assert not any(path.startswith('/telemetry/conversation?') for path in requests)
         js("""window.mailOpened=null;revealLocalPath=(path,options)=>mailOpened={path,...options};
+          const fetchBeforeClick=window.fetch;window.fetch=(url,options)=>url==='/telemetry/conversation/mail-path'
+            ?Promise.resolve(Response.json({ok:false,error:'preview_type_denied'},{status:400})):fetchBeforeClick(url,options);
           mailBody.querySelector('a[data-local-path]').click()""")
         wait('mailOpened!==null')
         assert js('mailOpened') == {'path': PATH, 'literal': True}
@@ -88,38 +90,106 @@ def test_mail_body_renders_safe_markdown_and_scrolls_wide_tables(cockpit, view):
         assert requests.count('/conversation_view.css') == 1
 
 
+def open_mail_paths(js,wait,paths):
+    body=' '.join(f'[{label}](<{path}>)' for label,path in paths.items())
+    js("""document.dispatchEvent(new CustomEvent('oc:mail',{detail:{messages:[{id:318,sender:'FixturePeer',
+      recipients:['ReviewFixture'],subject:'Published files',ts:2000000001,body_md:"""+json.dumps(body)+"""}]}}));""")
+    wait("Boolean(document.querySelector('.mail-request'))")
+    js("document.querySelector('.mail-request').click()")
+    wait(f"document.querySelectorAll('.mail-md [data-local-path]').length==={len(paths)}")
+
+
+def click_mail_path(js,label):
+    js("[...document.querySelectorAll('.mail-md [data-local-path]')].find(x=>x.textContent==="+json.dumps(label)+").click()")
+
+
 @pytest.mark.parametrize('cockpit',['disabled'],indirect=True)
 def test_mail_links_use_the_central_preview_without_starting_a_reader(cockpit):
-    js,wait,_,requests,_=cockpit
+    js,wait,client,requests,_=cockpit
     png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+WQ2kAAAAASUVORK5CYII='
     js("""window.revealed=[];revealLocalPath=(path)=>revealed.push(path);
       const original=window.fetch;
       window.fetch=(url,options)=>{
         if(url==='/telemetry/conversation/path-probe')return Promise.resolve(Response.json({ok:true,
           paths:JSON.parse(options.body).texts.map(text=>({shown:text,path:text}))}));
+        if(String(url).startsWith('/telemetry/conversation/markdown-media?')&&options?.method==='HEAD')
+          return Promise.resolve(new Response(null,{headers:{'Content-Type':'application/pdf'}}));
         if(url==='/telemetry/conversation/mail-path'){
           const path=JSON.parse(options.body).path;
           if(path==='/fixture/report.md')return Promise.resolve(Response.json({ok:true,kind:'text',label:'report.md',text:'# Shared report'}));
           if(path==='/fixture/chart.png')return Promise.resolve(Response.json({ok:true,kind:'image',mime:'image/png',label:'chart.png',width:1,height:1,data:"""+json.dumps(png)+"""}));
-          return Promise.resolve(Response.json({ok:false,error:'preview_type_denied'},{status:400}));
+          if(path==='/fixture/report.pdf')return Promise.resolve(Response.json({ok:true,kind:'pdf',label:'report.pdf',mime:'application/pdf',media:'M'.repeat(32)}));
+          if(path==='/fixture/offline.md')return Promise.reject(new TypeError('Network error'));
+          const error=path==='/fixture/denied.md'?'preview_permission_denied':
+            path==='/other/report.md'?'preview_outside_roots':'preview_type_denied';
+          return Promise.resolve(Response.json({ok:false,error},{status:400}));
         }
         return original(url,options);
-      };
-      document.dispatchEvent(new CustomEvent('oc:mail',{detail:{messages:[{id:318,sender:'FixturePeer',
-        recipients:['ReviewFixture'],subject:'Published files',body_md:'[Report](/fixture/report.md) [Chart](/fixture/chart.png) [Folder](/fixture/folder)',ts:2000000001}]}}));""")
-    wait("Boolean(document.querySelector('.mail-request'))")
-    js("document.querySelector('.mail-request').click()")
-    wait("document.querySelectorAll('.mail-md [data-local-path]').length===3")
-    def click(kind):
-        js("[...document.querySelectorAll('.mail-md [data-local-path]')].find(x=>x.textContent==="+json.dumps(kind)+").click()")
-    click('Report')
+      };""")
+    open_mail_paths(js,wait,{'Report':'/fixture/report.md','Chart':'/fixture/chart.png','PDF':'/fixture/report.pdf',
+                             'Folder':'/fixture/folder','Outside':'/other/report.md',
+                             'Denied':'/fixture/denied.md','Offline':'/fixture/offline.md'})
+    click_mail_path(js,'Report')
     wait("document.querySelector('.mail-file-panel h1')?.textContent==='Shared report'")
     assert js("document.querySelector('.mail-file-panel .conversation-reveal').title")=='Reveal in file manager'
-    click('Chart')
+    click_mail_path(js,'Chart')
     wait("Boolean(document.querySelector('.mail-file-panel .conversation-preview-image'))")
     js("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))")
     assert js("document.querySelector('.mail-file-panel').hidden && document.activeElement.textContent==='Chart'")
-    click('Folder')
+    click_mail_path(js,'PDF')
+    wait("Boolean(document.querySelector('.mail-file-panel .conversation-preview-fullscreen'))")
+    js("window.pdfButton=document.querySelector('.mail-file-panel .conversation-preview-fullscreen');pdfButton.focus();pdfButton.click()")
+    wait("Boolean(document.querySelector('.conversation-pdf-fullscreen[open]'))")
+    client.call('Input.dispatchKeyEvent',type='keyDown',key='Escape',code='Escape',windowsVirtualKeyCode=27)
+    client.call('Input.dispatchKeyEvent',type='keyUp',key='Escape',code='Escape',windowsVirtualKeyCode=27)
+    wait("!document.querySelector('.conversation-pdf-fullscreen')")
+    assert js("!document.querySelector('.maildrawer').inert && !document.querySelector('.mail-file-panel').hidden && document.activeElement===pdfButton")
+    js("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))")
+    assert js("document.querySelector('.mail-file-panel').hidden && document.activeElement.textContent==='PDF'")
+    click_mail_path(js,'Folder')
     wait("revealed[0]==='/fixture/folder'")
+    assert 'no preview' in js("document.querySelector('.mail-path-status').textContent")
+    click_mail_path(js,'Outside')
+    wait("revealed[1]==='/other/report.md'")
+    assert 'Outside the configured Reader folders.' in js("document.querySelector('.mail-path-status').textContent")
+    click_mail_path(js,'Denied')
+    wait("document.querySelector('.mail-path-status').textContent.includes('OS permissions')")
+    click_mail_path(js,'Offline')
+    wait("document.querySelector('.mail-path-status').textContent.includes('Could not load')")
+    assert js('revealed.length')==2
     assert js("!conversationEnabled.checked&&document.querySelector('.mail-md').isConnected")
     assert '/conversation_view.js' not in requests
+
+
+@pytest.mark.parametrize('cockpit',['disabled'],indirect=True)
+@pytest.mark.parametrize('action',['close','replace'])
+def test_mail_discards_a_stale_file_response(cockpit,action):
+    js,wait,_,_,_=cockpit
+    js("""const original=window.fetch;
+      window.fetch=(url,options)=>{
+        if(url==='/telemetry/conversation/path-probe')return Promise.resolve(Response.json({ok:true,
+          paths:JSON.parse(options.body).texts.map(text=>({shown:text,path:text}))}));
+        if(url!=='/telemetry/conversation/mail-path')return original(url,options);
+        const path=JSON.parse(options.body).path;
+        const reply=text=>Response.json({ok:true,kind:'text',label:path.split('/').pop(),text});
+        if(path.endsWith('/slow.md')){
+          window.slowSignal=options.signal;
+          // Simulate a reply already on its way through a transport that ignores abort.
+          return new Promise(resolve=>{window.finishSlow=()=>resolve(reply('# Stale document'));});
+        }
+        return Promise.resolve(reply('# Current document'));
+      };""")
+    open_mail_paths(js,wait,{'Slow':'/fixture/slow.md','Current':'/fixture/current.md'})
+    click_mail_path(js,'Slow')
+    wait('typeof finishSlow==="function"')
+    if action=='close':
+        js("document.querySelector('.maildrawer [data-action=close]').click();window.afterClose=document.activeElement")
+    else:
+        click_mail_path(js,'Current')
+        wait("document.querySelector('.mail-file-panel h1')?.textContent==='Current document'")
+    assert js('slowSignal.aborted')
+    js('finishSlow();new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
+    if action=='close':
+        assert js("!document.querySelector('.mail-file-panel:not([hidden])') && document.activeElement===afterClose")
+    else:
+        assert js("document.querySelector('.mail-file-panel h1')?.textContent==='Current document'")

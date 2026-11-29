@@ -299,10 +299,9 @@ def media_signature(info):
 
 
 class ReferenceStore:
-    def __init__(self,*,image_roots=(),workspace_roots=(),mail_runtime=None,ttl=900,max_refs=4096,clock=time.monotonic,max_pixels=16_000_000):
+    def __init__(self,*,image_roots=(),workspace_roots=(),ttl=900,max_refs=4096,clock=time.monotonic,max_pixels=16_000_000):
         self.image_roots=tuple(root for value in image_roots if (root:=root_path(value)))
         self.workspace_roots=tuple(root for value in workspace_roots if (root:=root_path(value)))
-        self.mail_runtime=root_path(mail_runtime)
         self.ttl,self.max_refs,self.clock,self.max_pixels=ttl,max_refs,clock,max_pixels
         self.refs=OrderedDict();self.by_key={};self.lock=threading.RLock()
         self.uploads=OrderedDict()
@@ -327,7 +326,7 @@ class ReferenceStore:
         if len(self.by_key)>len(self.refs):
             self.by_key={value['key']:ref for ref,value in self.refs.items()}
 
-    def policy(self,value,cwd,*,shown=False,show_files=False,document_media=False):
+    def policy(self,value,cwd,*,shown=False,show_files=False,document_media=False,configured_only=False):
         if (not isinstance(value,str) or re.search(r'[\x00-\x1f\x7f]|://|^~',value)
                 or '..' in Path(value).parts):raise PreviewUnavailable('preview_path_denied')
         if not os.path.isabs(value):
@@ -346,9 +345,11 @@ class ReferenceStore:
         # Reject any symlink rather than using its target as a grant. A late
         # replacement is also rejected by the descriptor walk in read_file.
         if canonical!=path:raise PreviewUnavailable('preview_path_denied')
-        roots=((*self.workspace_roots,cwd) if cwd else self.workspace_roots)
+        roots=(*self.workspace_roots,cwd) if cwd is not None and not configured_only else self.workspace_roots
         is_image=path.suffix.lower() in IMAGE_EXT
-        allowed=(show_files and os.path.isabs(value)) or any(path.is_relative_to(root) for root in roots)
+        within_root=any(path.is_relative_to(root) for root in roots)
+        if configured_only and not within_root:raise PreviewUnavailable('preview_outside_roots')
+        allowed=within_root or show_files and os.path.isabs(value)
         # A recorded show_files call grants its absolute paths. Other explicit
         # delivery calls grant their raster images, as before.
         if not allowed and is_image:allowed=shown or any(path.is_relative_to(root) for root in self.image_roots)
@@ -363,9 +364,7 @@ class ReferenceStore:
             return result
         result=dict(result,document_path=str(path))
         if parent is None:
-            root,vault=document_scope(path)
-            if boundary is not None and not root.is_relative_to(boundary):
-                root,vault=boundary,None
+            root,vault=document_scope(path,boundary=boundary)
             if root_path(root)!=root:return result
         else:
             # A linked note retains the initial document's authorization scope.
@@ -389,26 +388,15 @@ class ReferenceStore:
                 self.documents.popitem(last=False)
         return dict(result,document=token)
 
-    def read_mail_path(self,value,cwd=None):
-        """Mail text supplies a name, never a workspace or a recorded grant."""
+    def read_mail_path(self,value):
+        """A Mail path can use the Reader's explicitly configured workspace roots."""
         if not isinstance(value,str) or len(value)>2000 or not value.startswith(('/','~/')):
             raise PreviewUnavailable('preview_path_denied')
         value=str(Path(value).expanduser())
-        try:
-            path=self.policy(value,cwd,document_media=True)
-            roots=(*self.workspace_roots,cwd)
-            boundary=min((root for root in roots if root and path.is_relative_to(root)),
-                         key=lambda root:len(root.parts),default=None)
-        except PreviewUnavailable as error:
-            runtime=self.mail_runtime
-            if (str(error)!='preview_path_denied' or runtime is None
-                    or Path(value).suffix.lower() not in MARKDOWN_EXT | MEDIA_EXT):
-                raise
-            path=self.policy(value,runtime,document_media=True)
-            if not path.is_relative_to(runtime):raise PreviewUnavailable('preview_path_denied')
-            boundary=path.parent
+        path=self.policy(value,None,document_media=True,configured_only=True)
         if path.suffix.lower() in MEDIA_MIME:
             return self.grant_media(path)
+        boundary=min((root for root in self.workspace_roots if path.is_relative_to(root)),key=lambda root:len(root.parts))
         return self.document_preview(path,self.read_file(path),boundary=boundary)
 
     def _fixed_grant(self,table,token):

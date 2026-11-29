@@ -18,6 +18,7 @@
     dashboard_unavailable:'The telemetry dashboard could not answer. Retry in a moment.',
     reference_expired:'This reference expired or its conversation changed. Reload Reader and select it again.',
     preview_path_denied:'This file is outside the permitted preview folders.',
+    preview_outside_roots:'This file is outside the configured Reader folders.',
     preview_permission_denied:'OS permissions do not allow reading this file.',
     preview_type_denied:'This file type cannot be previewed safely.',
     preview_too_large:'This file exceeds the preview size or pixel limit.',
@@ -105,7 +106,7 @@
     }
     async probePaths(texts,options){return (await this.pathRequest('/telemetry/conversation/path-probe',{texts},options)).paths;}
     pathPreview(path,options){return this.pathRequest('/telemetry/conversation/path-image',{path},options);}
-    mailPathPreview(path,agent,options){return this.pathRequest('/telemetry/conversation/mail-path',agent?{path,agent}:{path},options);}
+    mailPathPreview(path,options){return this.pathRequest('/telemetry/conversation/mail-path',{path},options);}
     async documentMedia({document,target,wiki,media},{signal,metadata=false,background=false}={}){
       const url='/telemetry/conversation/markdown-media?'+new URLSearchParams(media?{media}:{document,target,wiki:wiki?'1':'0'});
       const response=await this.fetcher(url,{cache:'no-store',signal,method:metadata?'HEAD':'GET',

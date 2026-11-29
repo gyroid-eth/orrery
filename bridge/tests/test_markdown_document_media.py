@@ -180,16 +180,19 @@ def test_mail_previews_reuse_scoped_markdown_raster_and_pinned_media(tmp_path):
     runtime=tmp_path/'runtime';runtime.mkdir()
     (runtime/'.git').mkdir();(runtime/'.git'/'HEAD').write_text('ref: refs/heads/main\n')
     task=runtime/'task';task.mkdir()
-    note=task/'report.md';note.write_text('# Report\n\n![Chart](chart.png)')
-    image=task/'chart.png';Image.new('RGB',(7,4)).save(image)
+    notes=task/'notes';notes.mkdir()
+    note=notes/'report.md';note.write_text('# Report\n\n![Chart](chart.png)')
+    image=notes/'chart.png';Image.new('RGB',(7,4)).save(image)
     pdf=task/'paper.pdf';pdf.write_bytes(b'%PDF-1.4\nfixture')
     video=task/'record.mp4';video.write_bytes(b'0000ftypisom')
-    secret=task/'state.json';secret.write_text('{}')
+    secret=task/'.env';secret.write_text('IGNORED=fixture')
+    plain=task/'readme.txt';plain.write_text('Plain text')
     outside=tmp_path/'outside.md';outside.write_text('# Outside')
     (runtime/'other.md').write_text('# Outside the task folder')
+    (task/'sibling.md').write_text('# Outside the note folder')
     (task/'escape.md').symlink_to(outside)
     now=[0]
-    store=ReferenceStore(mail_runtime=runtime,ttl=60,clock=lambda:now[0])
+    store=ReferenceStore(workspace_roots=[task],ttl=60,clock=lambda:now[0])
 
     async def check():
         app=web.Application(middlewares=[backend.own_page_only,backend.json_writes_only])
@@ -204,10 +207,13 @@ def test_mail_previews_reuse_scoped_markdown_raster_and_pinned_media(tmp_path):
             assert status==200 and answer['text'].startswith('# Report')
             document=answer['document']
             assert store.document_media_path(document,'chart.png',wiki=False)==image
-            assert store.document_links(document,[{'target':'../other.md'}])==[False]
+            assert store.document_links(document,[{'target':'../sibling.md'},{'target':'../../other.md'}])==[False,False]
             assert (await preview(image))[1]['width']==7
-            for unavailable in (outside,task/'escape.md',task,secret):
-                assert (await preview(unavailable))[0]==400
+            assert (await preview(plain))[1]['text']=='Plain text'
+            for unavailable,error in ((outside,'preview_outside_roots'),(runtime/'other.md','preview_outside_roots'),
+                                      (task/'escape.md','preview_path_denied'),(task,'preview_type_denied'),
+                                      (secret,'preview_type_denied')):
+                assert (await preview(unavailable))==(400,{'ok':False,'error':error})
             assert (await preview(video))[1]['mime']=='video/mp4'
             status,answer=await preview(pdf)
             assert status==200 and answer['mime']=='application/pdf'
@@ -225,34 +231,26 @@ def test_mail_previews_reuse_scoped_markdown_raster_and_pinned_media(tmp_path):
     asyncio.run(check())
 
 
-def test_mail_preview_can_use_only_the_current_bound_workspace(tmp_path, monkeypatch):
-    workspace=tmp_path/'project';workspace.mkdir()
-    note=workspace/'readme.md';note.write_text('# Bound project')
-    _,row,_=setup(workspace,call('read_file',{'path':str(note)}))
-    calls=[]
-    change_binding=False
-
-    async def bound(request,name):
-        assert name==row['name']
-        calls.append(name)
-        return dict(row,native_session_id='replaced') if change_binding and len(calls)==2 else row
-
-    monkeypatch.setattr(backend,'conversation_bound_row',bound)
+def test_mail_path_cannot_use_the_runtime_or_a_conversation_workspace(tmp_path, monkeypatch):
+    runtime=tmp_path/'runtime';runtime.mkdir()
+    note=runtime/'readme.md';note.write_text('# Runtime')
+    image=runtime/'image.png';Image.new('RGB',(4,4)).save(image)
+    monkeypatch.setenv('AGENTSTACK_RUNTIME_DIR',str(runtime))
+    async def unexpected(*_):
+        pytest.fail('Mail paths must not look up an agent or workspace')
+    monkeypatch.setattr(backend,'conversation_bound_row',unexpected)
 
     async def check():
-        nonlocal change_binding
         app=web.Application()
-        app[backend.CONVERSATION_REFERENCES_KEY]=ReferenceStore()
+        cockpit=backend.create_app(conversation_image_roots=[runtime])
+        app[backend.CONVERSATION_REFERENCES_KEY]=cockpit[backend.CONVERSATION_REFERENCES_KEY]
         app.router.add_post('/mail',backend.preview_mail_path)
         async with TestClient(TestServer(app)) as client:
-            async with client.post('/mail',json={'path':str(note)}) as response:
-                assert response.status==400
-            data={'path':str(note),'agent':row['name']}
-            async with client.post('/mail',json=data) as response:
-                assert response.status==200 and (await response.json())['text']=='# Bound project'
-            calls.clear();change_binding=True
-            async with client.post('/mail',json=data) as response:
-                assert response.status==400 and await response.json()=={'ok':False,'error':'preview_path_denied'}
+            for path in (note,image):
+                async with client.post('/mail',json={'path':str(path)}) as response:
+                    assert response.status==400 and (await response.json())['error']=='preview_outside_roots'
+            async with client.post('/mail',json={'path':str(note),'agent':'FixtureAgent'}) as response:
+                assert response.status==400 and (await response.json())['error']=='invalid_query'
 
     asyncio.run(check())
 

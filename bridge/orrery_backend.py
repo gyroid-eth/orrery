@@ -63,7 +63,7 @@ from usage_probe import (
 )
 from conversation_history import (HistoryUnavailable, UnchangedPolls, bound_agent, bound_signature, conversation_binding, open_reader)
 from conversation_mail import received as recorded_mail
-from conversation_preview import ReferenceStore, PreviewUnavailable, clicked_path, media_signature, open_file, workspace
+from conversation_preview import ReferenceStore, PreviewUnavailable, clicked_path, media_signature, open_file
 from conversation_document_media import MEDIA_MIME, media_header_matches
 from conversation_markdown_images import IMAGE_EXT, may_have_image_targets
 from conversation_step_diff import encode as encode_step_diff
@@ -3016,35 +3016,15 @@ async def preview_mail_path(request: web.Request) -> web.Response:
              'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"}
     try:
         payload=await request.json()
-        if request.query or not isinstance(payload,dict) or set(payload) not in ({'path'},{'path','agent'}):
+        if request.query or not isinstance(payload,dict) or set(payload)!={'path'}:
             raise PreviewUnavailable('invalid_query')
-        cwd=None
-        if 'agent' in payload:
-            agent=payload['agent']
-            if not isinstance(agent,str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,95}',agent):
-                raise PreviewUnavailable('invalid_query')
-            try:
-                row=await conversation_bound_row(request,agent)
-                def bound_workspace():
-                    with open_reader(row) as reader:
-                        root=workspace(reader)
-                        reader.assert_identity()
-                        return root
-                cwd=await asyncio.to_thread(bound_workspace)
-            except (HistoryUnavailable,ClientError,asyncio.TimeoutError,OSError,ValueError):
-                cwd=None
         store=request.app[CONVERSATION_REFERENCES_KEY]
-        result=await asyncio.to_thread(store.read_mail_path,payload['path'],cwd)
-        if cwd is not None:
-            try:
-                current=await conversation_bound_row(request,agent)
-                if conversation_binding(current)!=conversation_binding(row):
-                    raise HistoryUnavailable('history_changed')
-            except (HistoryUnavailable,ClientError,asyncio.TimeoutError):
-                raise PreviewUnavailable('preview_path_denied') from None
+        result=await asyncio.to_thread(store.read_mail_path,payload['path'])
         return web.json_response(dict(result,ok=True),headers=headers)
     except PreviewUnavailable as exc:
         return web.json_response({'ok':False,'error':str(exc)},status=400,headers=headers)
+    except PermissionError:
+        return web.json_response({'ok':False,'error':'preview_permission_denied'},status=400,headers=headers)
     except (ValueError,TypeError,OSError,RuntimeError):
         return web.json_response({'ok':False,'error':'preview_unavailable'},status=400,headers=headers)
 
@@ -5787,10 +5767,8 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app[CODEX_SKILLS_KEY] = {}
     app[CODEX_SKILLS_LIMIT] = asyncio.Semaphore(2)
     app[CONVERSATION_UNCHANGED_KEY] = UnchangedPolls()
-    runtime=os.environ.get('AGENTSTACK_RUNTIME_DIR') or str(Path(os.environ.get('AGENTSTACK_HOME') or '~/.agentstack').expanduser()/'runtime')
     app[CONVERSATION_REFERENCES_KEY] = ReferenceStore(image_roots=conversation_image_roots,
-                                                    workspace_roots=conversation_workspace_roots,
-                                                    mail_runtime=Path(runtime).expanduser())
+                                                    workspace_roots=conversation_workspace_roots)
     app.cleanup_ctx.append(app_resources)
     from mobile_input import InputCoordinator, PaneResolver, install_routes
     from mobile_session import MobileSessions

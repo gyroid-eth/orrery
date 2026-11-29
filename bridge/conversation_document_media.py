@@ -91,11 +91,13 @@ def git_marker_valid(parent):
         return False
 
 
-def document_scope(path):
+def document_scope(path, *, boundary=None):
     """Prefer the closest vault, then the closest repository, then the note folder."""
     repository = None
     git_marker = None
     for parent in path.parents:
+        if boundary is not None and not parent.is_relative_to(boundary):
+            break
         try:
             if stat.S_ISDIR((parent / '.obsidian').lstat().st_mode):
                 return parent, parent
