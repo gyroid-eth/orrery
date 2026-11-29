@@ -332,7 +332,7 @@ Local Qwen は六角形の中に Qwen のロゴを表示し、DeepSeek は接続
 
 typeahead は `AGENTSTACK_SPAWN_ROOTS` の外へ出ず、hidden directory、`..`、root 外への symlink を候補にしません。
 
-ORRERY のフォルダ選択画面では、パンくずで検索の起点を選べます。検索欄が空の間はその場所の子フォルダが並び、入力すると配下の一致を現在の場所からの相対パスで表示します。上下キーで移動し、Enter で子フォルダを開くか検索結果を選択します。検索は一覧と同じく backend が答えます。作業ルート（`AGENTSTACK_SPAWN_ROOTS` と `AGENTSTACK_SPAWN_DIRS` の preset）のうち、ホームと同じボリュームにあるものの中では起点から 4 階層まで再帰し、それ以外（ホームなど作業ルートの外、別ボリューム、iCloud などのクラウド領域、`.photoslibrary` などのパッケージ）では表示中の階層の名前だけを照合します。隠しフォルダと `Library`、`node_modules`、`__pycache__`、`venv`、`vendor`、読めないフォルダ、シンボリックリンクは飛ばします。候補は最大 30 件で、上限に達したときは `truncated` を返します。
+ORRERY のフォルダ選択画面では、パンくずで検索の起点を選べます。検索欄が空の間はその場所の子フォルダが並び、入力すると配下の一致を現在の場所からの相対パスで表示します。上下キーで移動し、Enter で子フォルダを開くか検索結果を選択します。検索は一覧と同じく backend が答えます。作業ルート（`AGENTSTACK_SPAWN_ROOTS` と `AGENTSTACK_SPAWN_DIRS` の preset）のうち、ホームと同じボリュームにあるものの中では起点から 4 階層まで再帰し、それ以外（ホームなど作業ルートの外、別ボリューム、iCloud などのクラウド領域、`.photoslibrary` などのパッケージとその中）では表示中の階層の名前だけを照合します。どちらの場合も時間と件数の上限で打ち切り、途中なら `truncated` を返します。隠しフォルダと `Library`、`node_modules`、`__pycache__`、`venv`、`vendor`、読めないフォルダ、シンボリックリンクは飛ばします。候補は最大 30 件です。
 
 ### Task と ADVANCED
 

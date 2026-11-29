@@ -3569,6 +3569,11 @@ def _dir_search_package(name: str) -> bool:
     return name.casefold().endswith(DIR_SEARCH_PACKAGE_SUFFIXES)
 
 
+def _dir_search_package_path(path: str) -> bool:
+    """Whether the folder or any ancestor is a Finder package."""
+    return any(_dir_search_package(part) for part in path.split(os.sep))
+
+
 def _dir_search_cloud(path: str) -> bool:
     return any(marker in path for marker in DIR_SEARCH_CLOUD_MARKERS)
 
@@ -3597,12 +3602,23 @@ def _dir_search_root(under: str) -> str | None:
     return max(roots, key=len) if roots else None
 
 
-def _dir_search_level(root: str) -> list[str]:
-    """The folders the picker shows for `root`: one listing, nothing entered."""
+def _dir_search_level(root: str) -> tuple[list[str], bool]:
+    """The folders the picker shows for `root`: one listing, nothing entered.
+
+    The recursive walk's time and entry budget applies here too: a folder with
+    a hundred thousand entries must not hold the answer for everyone.
+    """
     found: list[str] = []
+    examined = 0
+    deadline = _dir_search_clock() + DIR_SEARCH_SECONDS
     try:
         with os.scandir(root) as entries:
             for entry in entries:
+                if _dir_search_clock() >= deadline:
+                    return found, True
+                examined += 1
+                if examined > DIR_SEARCH_ENTRY_CAP:
+                    return found, True
                 if not _dir_search_visible(entry.name):
                     continue
                 try:
@@ -3612,18 +3628,19 @@ def _dir_search_level(root: str) -> list[str]:
                     continue
     except OSError:
         pass
-    return found
+    return found, False
 
 
 def _dir_search_recursive(root: str) -> bool:
     """Whether `root` may be walked: a work root on the home volume, nothing else.
 
-    Starting at a mount point, a network share or a cloud provider folder is
-    answered one level at a time, like any other folder the user just opened.
+    Starting at a mount point, a network share, a cloud provider folder or
+    anywhere inside a package is answered one level at a time, like any other
+    folder the user just opened.
     """
     if _dir_search_root(root) is None:
         return False
-    if _dir_search_package(os.path.basename(root)) or _dir_search_cloud(root):
+    if _dir_search_package_path(root) or _dir_search_cloud(root):
         return False
     home = _dir_search_device(os.path.realpath(os.path.expanduser("~")))
     return home is not None and _dir_search_device(root) == home
@@ -3708,19 +3725,22 @@ def _dir_search_paths(root: str) -> tuple[list[str], bool]:
     return paths, truncated
 
 
-def search_fs_dirs(query: str, under: str | None) -> dict[str, Any]:
-    """Match folder names below `under`, the folder the picker is browsing."""
-    needle = unicodedata.normalize("NFC", query.strip()).casefold()
-    if not needle:
-        return {"dirs": [], "truncated": False}
+_dir_search_requests: dict[str, asyncio.Task] = {}
+
+
+def _dir_search_needle(query: str) -> str:
+    return unicodedata.normalize("NFC", query.strip()).casefold()
+
+
+def _dir_search_folder(under: str | None) -> tuple[str, bool] | None:
+    """The folder to search and whether it may be walked, or None if missing."""
     root = os.path.realpath(os.path.expanduser((under or "").strip() or "~"))
     if not os.path.isdir(root):
-        return {"dirs": [], "truncated": False}
-    recursive = _dir_search_recursive(root)
-    if recursive:
-        paths, truncated = _dir_search_paths(root)
-    else:
-        paths, truncated = _dir_search_level(root), False
+        return None
+    return root, _dir_search_recursive(root)
+
+
+def _dir_search_answer(needle: str, paths: list[str], truncated: bool) -> dict[str, Any]:
     matches = []
     for path in paths:
         name = os.path.basename(path) or path
@@ -3732,6 +3752,54 @@ def search_fs_dirs(query: str, under: str | None) -> dict[str, Any]:
         "dirs": [{"name": name, "path": path} for _, _, path, name in matches[:DIR_SEARCH_RESULT_CAP]],
         "truncated": truncated or len(matches) > DIR_SEARCH_RESULT_CAP,
     }
+
+
+def search_fs_dirs(query: str, under: str | None) -> dict[str, Any]:
+    """Match folder names below `under`, the folder the picker is browsing."""
+    needle = _dir_search_needle(query)
+    if not needle:
+        return {"dirs": [], "truncated": False}
+    folder = _dir_search_folder(under)
+    if folder is None:
+        return {"dirs": [], "truncated": False}
+    root, recursive = folder
+    paths, truncated = _dir_search_paths(root) if recursive else _dir_search_level(root)
+    return _dir_search_answer(needle, paths, truncated)
+
+
+async def _dir_search_paths_shared(root: str) -> tuple[list[str], bool]:
+    """One walk per folder: concurrent requests await the same worker thread.
+
+    Joining the task here keeps the waiters on the event loop instead of each
+    spending a thread in the executor while a slow folder is being read.
+    """
+    task = _dir_search_requests.get(root)
+    if task is None or task.done():
+        task = asyncio.create_task(asyncio.to_thread(_dir_search_paths, root))
+        _dir_search_requests[root] = task
+
+        def forget(finished: asyncio.Task, key: str = root) -> None:
+            if _dir_search_requests.get(key) is finished:
+                _dir_search_requests.pop(key, None)
+
+        task.add_done_callback(forget)
+    return await asyncio.shield(task)
+
+
+async def search_fs_dirs_async(query: str, under: str | None) -> dict[str, Any]:
+    """`search_fs_dirs` for a request: one shared scan per folder."""
+    needle = _dir_search_needle(query)
+    if not needle:
+        return {"dirs": [], "truncated": False}
+    folder = _dir_search_folder(under)
+    if folder is None:
+        return {"dirs": [], "truncated": False}
+    root, recursive = folder
+    if recursive:
+        paths, truncated = await _dir_search_paths_shared(root)
+    else:
+        paths, truncated = await asyncio.to_thread(_dir_search_level, root)
+    return _dir_search_answer(needle, paths, truncated)
 
 
 async def serve_fs_dir_search(request: web.Request) -> web.Response:
@@ -3752,7 +3820,7 @@ async def serve_fs_dir_search(request: web.Request) -> web.Response:
     term, under = query["q"], query.get("under")
     if len(term) > 255 or (under is not None and len(under) > 4096):
         return web.json_response({"error": "QUERY_INVALID"}, status=400)
-    return web.json_response(await asyncio.to_thread(search_fs_dirs, term, under))
+    return web.json_response(await search_fs_dirs_async(term, under))
 
 
 def _collect_skills(root: str) -> list[dict[str, str]]:

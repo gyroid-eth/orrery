@@ -179,6 +179,61 @@ def test_search_is_depth_bounded_and_answers_not_found_instead_of_failing(tmp_pa
     assert ob.search_fs_dirs("   ", str(home / "Work")) == {"dirs": [], "truncated": False}
 
 
+def test_the_single_level_search_also_stops_at_the_time_limit(tmp_path, monkeypatch):
+    import orrery_backend as ob
+
+    home = build_tree(tmp_path)
+    outside = home / "Shared"
+    for index in range(8):
+        (outside / f"shared-{index:02d}").mkdir(parents=True)
+    use_roots(monkeypatch, home / "Work")
+
+    ticks = iter(range(0, 100_000))
+
+    def clock():
+        return next(ticks) * 0.6
+
+    monkeypatch.setattr(ob, "_dir_search_clock", clock, raising=False)
+    monkeypatch.setattr(ob, "DIR_SEARCH_SECONDS", 2.0)
+
+    paths, truncated = ob._dir_search_level(str(outside))
+
+    assert truncated is True
+    assert 0 < len(paths) < 8
+
+
+def test_the_single_level_search_also_stops_at_the_entry_cap(tmp_path, monkeypatch):
+    import orrery_backend as ob
+
+    home = build_tree(tmp_path)
+    outside = home / "Shared"
+    for index in range(5):
+        (outside / f"shared-{index:02d}").mkdir(parents=True)
+    use_roots(monkeypatch, home / "Work")
+    monkeypatch.setattr(ob, "DIR_SEARCH_ENTRY_CAP", 2)
+
+    result = ob.search_fs_dirs("shared-", str(outside))
+
+    assert result["truncated"] is True
+    assert len(result["dirs"]) <= 2
+
+
+def test_a_folder_inside_a_package_is_matched_one_level_only(tmp_path, monkeypatch):
+    import orrery_backend as ob
+
+    home = build_tree(tmp_path)
+    work = home / "Work"
+    use_roots(monkeypatch, work)
+    album = work / "media.photoslibrary" / "album"
+    (album / "nested" / "deeper").mkdir(parents=True)
+
+    # The package is still listed by name, but a search started inside it does
+    # not recurse: the ancestors mark it as a package.
+    assert "media.photoslibrary" in names(ob.search_fs_dirs("photoslibrary", str(work)))
+    assert names(ob.search_fs_dirs("nested", str(album))) == ["nested"]
+    assert names(ob.search_fs_dirs("deeper", str(album))) == []
+
+
 def test_search_does_not_cross_a_volume_boundary(tmp_path, monkeypatch):
     import orrery_backend as ob
 
@@ -314,6 +369,40 @@ def test_searches_of_the_same_folder_share_one_scan(tmp_path, monkeypatch):
 
     assert calls == [str(work)]
     assert len(answers) == 4
+    assert all(set(names(answer)) == {"orrery-telemetry", "orrery-tools"} for answer in answers)
+
+
+def test_concurrent_requests_join_one_scan_before_a_thread_is_spent(tmp_path, monkeypatch):
+    import orrery_backend as ob
+
+    home = build_tree(tmp_path)
+    work = home / "Work"
+    use_roots(monkeypatch, work)
+
+    calls = []
+    real = ob._dir_search_paths
+    started, release = threading.Event(), threading.Event()
+
+    def slow(root):
+        calls.append(root)
+        started.set()
+        release.wait(5)
+        return real(root)
+
+    monkeypatch.setattr(ob, "_dir_search_paths", slow)
+
+    async def run():
+        tasks = [asyncio.create_task(ob.search_fs_dirs_async("orrery", str(work)))
+                 for _ in range(4)]
+        while not started.is_set():
+            await asyncio.sleep(0.01)
+        await asyncio.sleep(0.1)
+        release.set()
+        return await asyncio.gather(*tasks)
+
+    answers = asyncio.run(run())
+
+    assert calls == [str(work)]
     assert all(set(names(answer)) == {"orrery-telemetry", "orrery-tools"} for answer in answers)
 
 
