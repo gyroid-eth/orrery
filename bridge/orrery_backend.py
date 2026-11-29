@@ -291,9 +291,13 @@ BODY_HEAD_STRIP_RE = re.compile(r"^[#>*\-\s`]+")
 
 SPAWN_CATALOG_ROUTE = "/telemetry/spawn-catalog"
 
+# The dashboard's history windows. /api/agents?days= also accepts an integer,
+# but the cockpit only offers these three; everything else is a client bug.
+ROSTER_DAYS = ("7", "30", "all")
+
 # telemetry path -> (dashboard path, allowed query keys)
 PROXY_ROUTES = {
-    "/telemetry/agents": ("/api/agents", ("scope",)),
+    "/telemetry/agents": ("/api/agents", ("scope", "days")),
     "/telemetry/messages": ("/api/messages-since", ("since", "limit")),
     "/telemetry/graph": ("/api/graph", ("all", "days", "spawn_only")),
     SPAWN_CATALOG_ROUTE: ("/api/spawn-names", ()),
@@ -2297,6 +2301,13 @@ def hide_selftest_nodes(body: bytes) -> bytes:
 
 async def proxy_dashboard(request: web.Request) -> web.Response:
     dash_path, allowed = PROXY_ROUTES[request.path]
+    if request.path == "/telemetry/agents" and "days" in request.query:
+        days = request.query.getall("days")
+        if len(days) != 1 or days[0] not in ROSTER_DAYS:
+            return web.json_response(
+                {"ok": False, "error": "days must be 7, 30 or all"},
+                status=400,
+            )
     kept = {
         key: request.query[key]
         for key in allowed
@@ -6037,7 +6048,7 @@ PUBLIC_FILES = {"/" + name: name for name in (
     "orrery_view.css", "mail_graph_effects.css", "mail_view.css", "spawn_picker.css", "theme_light.css",
     "cockpit_tour.css", "telemetry_light.css",
     "spawn_picker.js", "effort_slider.js", "spawn_catalog_loader.js", "prefs_sync.js", "phone_settings.js",
-    "theme_core.js", "theme_controller.js", "local_model_makers.js", "roster_descriptor.js", "roster_edit.js", "demo_mask.js",
+    "theme_core.js", "theme_controller.js", "local_model_makers.js", "roster_descriptor.js", "roster_history.js", "roster_edit.js", "demo_mask.js",
     "demo_mode.js", "orrery_view.js", "mail_graph_effects.js", "mail_view.js", "cockpit_tour.js",
     "cockpit_full_tour.js", "telemetry_light.js", "prompt_spring.js", "exit_dust.js", "prompt_composer.js", "prompt_recipients.js", "prompt_attachments.js",
     "conversation_source.js", "conversation_view.js", "conversation_view.css", "conversation_preview.js", "conversation_reply.js",

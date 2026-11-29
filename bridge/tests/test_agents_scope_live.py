@@ -103,5 +103,5 @@ def test_the_backend_forwards_scope_and_keeps_the_full_roster_without_it():
     assert asked == ["/api/agents", "/api/agents?scope=live"]
 
 
-def test_scope_is_the_only_new_query_passed_through():
-    assert ob.PROXY_ROUTES["/telemetry/agents"] == ("/api/agents", ("scope",))
+def test_scope_and_the_history_window_are_the_queries_passed_through():
+    assert ob.PROXY_ROUTES["/telemetry/agents"] == ("/api/agents", ("scope", "days"))

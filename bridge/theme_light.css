@@ -90,12 +90,11 @@ html[data-color-theme="light"] .agent-detail{
 html[data-color-theme="light"] .settings-popover,
 html[data-color-theme="light"] .toast{background:color-mix(in srgb,var(--panel) 94%,transparent)}
 html[data-color-theme="light"] #newAgentBtn{
-  border-color:var(--theme-accent-edge);color:var(--amber);
-  background:color-mix(in srgb,var(--theme-accent-fill) 24%,var(--panel));
+  border-color:transparent;color:var(--amber);background:transparent;
 }
 html[data-color-theme="light"] #newAgentBtn:hover,
 html[data-color-theme="light"] #newAgentBtn:focus-visible{
-  border-color:var(--amber);background:color-mix(in srgb,var(--theme-accent-fill) 33%,var(--panel));
+  border-color:transparent;color:var(--amber);background:var(--rail-selection);
 }
 html[data-color-theme="light"] #newAgentBtn:focus-visible{outline:1px solid var(--theme-focus-ring);outline-offset:2px}
 html[data-color-theme="light"] .header-utility,
