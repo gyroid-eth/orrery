@@ -3,7 +3,7 @@ from dataclasses import dataclass
 import json
 import re
 
-from conversation_steps import codex_completed_item, image_read_path
+from conversation_steps import IMAGE_ACTIONS, codex_completed_item, image_read_path
 from terminal_display import SECRET_KEYS
 
 import conversation_step_command as command
@@ -30,7 +30,6 @@ WEB_TOOLS = frozenset({
     'WebSearch', 'WebFetch', 'web_search', 'web_fetch', 'web_extract',
     'search_web', 'read_url_content', 'web.run', 'web.search', 'browser_subagent',
 })
-IMAGE_TOOLS = frozenset({'read_image', 'view_image', 'vision_analyze'})
 READ_INPUT = frozenset({
     'path', 'file_path', 'Path', 'AbsolutePath', 'offset', 'limit',
     'start_line', 'end_line', 'StartLine', 'EndLine', 'LineOffset', 'LineLimit',
@@ -215,7 +214,7 @@ def generic_tool(tool):
 
 
 def _is_image_read(tool, arguments):
-    if tool in IMAGE_TOOLS:
+    if tool in IMAGE_ACTIONS:
         return True
     if tool not in READ_TOOLS:
         return False
