@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="mail_graph_effects.css">
 <link rel="stylesheet" href="mail_view.css">
 <link rel="stylesheet" href="spawn_picker.css">
+<link rel="stylesheet" href="tooltip.css">
 <script src="spawn_picker.js"></script>
 <script src="effort_slider.js"></script>
 <script src="spawn_catalog_loader.js"></script>
@@ -1448,7 +1449,7 @@
     </div>
     <button class="header-utility usage-pill" id="usageBtn" type="button"
             popovertarget="usagePopover" aria-haspopup="dialog"
-            aria-label="Usage left" title="Usage left">
+            aria-label="Usage left" title="Usage left" data-tip="Usage left">
       <svg class="header-icon usage-fallback" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.2 14.4a7 7 0 1 1 11.6 0M10 10l2.6-2.8"/><circle cx="10" cy="10" r="1"/></svg>
     </button>
     <div class="header-actions" role="group" aria-label="Cockpit views and settings">
@@ -1528,9 +1529,9 @@
           <button class="cockpit-control pane-icon conversation-toggle" id="conversationToggle" type="button" hidden
                   aria-expanded="false" aria-pressed="false" aria-controls="conversationPanel" title="Reader" aria-label="Reader"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h6"/></svg></button>
           <button class="cockpit-control pane-icon pane-popout" id="panePopout" type="button" hidden
-                  title="Open this pane in its own window (or drag its tab out of the cockpit)" aria-label="Open this pane in its own window"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3h7v7M21 3 11 13M10 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg></button>
+                  title="Open this pane in its own window (or drag its tab out of the cockpit)" aria-label="Open this pane in its own window" data-tip="Open in a new window"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3h7v7M21 3 11 13M10 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg></button>
           <button class="cockpit-control pane-icon pane-return" id="paneReturn" type="button" hidden
-                  title="Close this window and put the pane back in the cockpit" aria-label="Return this window to the cockpit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M21 3 10 14M10 8v6h6"/></svg></button>
+                  title="Close this window and put the pane back in the cockpit" aria-label="Return this window to the cockpit" data-tip="Return to cockpit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M21 3 10 14M10 8v6h6"/></svg></button>
         </div>
         <div class="termstage" id="termstage">
           <div class="stage-empty" id="stageEmpty">waiting for ORRERY backend…<br>start <b>orrery_backend.py</b> on :8791</div>
@@ -1606,7 +1607,7 @@
       <div class="settings-kicker">cockpit preferences</div>
     </div>
     <button class="modal-close" type="button" popovertarget="settingsPopover"
-            popovertargetaction="hide" aria-label="Close settings">×</button>
+            popovertargetaction="hide" aria-label="Close settings" title="Close settings">×</button>
   </div>
   <div class="settings-body">
     <section aria-labelledby="textSizeTitle">
@@ -1785,7 +1786,7 @@
       <div class="settings-kicker" id="usageKicker">account windows</div>
     </div>
     <button class="modal-close" type="button" popovertarget="usagePopover"
-            popovertargetaction="hide" aria-label="Close usage">×</button>
+            popovertargetaction="hide" aria-label="Close usage" title="Close usage">×</button>
   </div>
   <div class="up-body" id="usageDials"></div>
 </section>
@@ -1809,7 +1810,7 @@
     <header class="network-head">
       <div class="network-title" id="networkTitle">Telemetry</div>
       <div class="network-note">TELEMETRY · REPLAY · RESUME · EXIT — full dashboard, embedded</div>
-      <button class="modal-close" id="networkClose" type="button" aria-label="Close telemetry view">×</button>
+      <button class="modal-close" id="networkClose" type="button" aria-label="Close telemetry view" title="Close telemetry view">×</button>
     </header>
     <iframe id="networkFrame" title="AgentStack telemetry dashboard"></iframe>
   </section>
@@ -7601,7 +7602,7 @@ function tileFor(a){
         <div class="face"><span class="ini"></span><img alt="" referrerpolicy="no-referrer"></div><span class="provider-badge" hidden><img class="provider-logo" alt=""></span></div>
       <span class="pill eng" hidden></span>
       <div class="cbody">
-        <div class="crow1"><span class="cname"></span><button class="roster-fold" type="button" hidden>
+        <div class="crow1"><span class="cname"></span><button class="roster-fold" type="button" aria-label="Expand agent" hidden>
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg>
           <span aria-hidden="true"></span>
         </button><button class="name-copy" type="button">
@@ -10768,6 +10769,7 @@ const openMailFilePreview=(()=>{
 <script src="cockpit_tour.js"></script>
 <script src="cockpit_full_tour.js"></script>
 <script src="phone_settings.js"></script>
+<script src="tooltip.js"></script>
 <script>
 /* The Reader loads its view and starts history reads only when enabled. */
 const conversationView=(()=>{

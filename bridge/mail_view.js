@@ -301,7 +301,7 @@ function setFilterOpen(open,restoreFocus=false){
 const filterSummary=document.createElement('div');
 filterSummary.className='mail-filter-summary';
 filterSummary.hidden=true;
-filterSummary.innerHTML='<button type="button" class="mail-clear-filter"><span></span>'+icon('close')+'</button>';
+filterSummary.innerHTML='<button type="button" class="mail-clear-filter" aria-label="Clear filter" title="Clear filter"><span></span>'+icon('close')+'</button>';
 const clearFilter=filterSummary.querySelector('button');
 const filterLabel=clearFilter.querySelector('span');
 mailEl.before(filterSummary);
