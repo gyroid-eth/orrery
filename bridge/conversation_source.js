@@ -105,8 +105,9 @@
     }
     async probePaths(texts,options){return (await this.pathRequest('/telemetry/conversation/path-probe',{texts},options)).paths;}
     pathPreview(path,options){return this.pathRequest('/telemetry/conversation/path-image',{path},options);}
-    async documentMedia({document,target,wiki},{signal,metadata=false,background=false}={}){
-      const url='/telemetry/conversation/markdown-media?'+new URLSearchParams({document,target,wiki:wiki?'1':'0'});
+    mailPathPreview(path,agent,options){return this.pathRequest('/telemetry/conversation/mail-path',agent?{path,agent}:{path},options);}
+    async documentMedia({document,target,wiki,media},{signal,metadata=false,background=false}={}){
+      const url='/telemetry/conversation/markdown-media?'+new URLSearchParams(media?{media}:{document,target,wiki:wiki?'1':'0'});
       const response=await this.fetcher(url,{cache:'no-store',signal,method:metadata?'HEAD':'GET',
         ...(background&&{backgroundPreview:true})});
       if(!response.ok){

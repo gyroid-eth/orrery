@@ -23,7 +23,10 @@ BODY = '\n'.join([
 
 @pytest.mark.parametrize('cockpit,view', [(False, 'reader'), ('disabled', 'drawer')], indirect=['cockpit'])
 def test_mail_body_renders_safe_markdown_and_scrolls_wide_tables(cockpit, view):
-    js, wait, _, requests, enable = cockpit
+    js, wait, client, requests, enable = cockpit
+    # At the default 1,600px the Reader table fits without a scrollbar.
+    if view == 'reader':
+        client.call('Emulation.setDeviceMetricsOverride',width=1080,height=1000,deviceScaleFactor=1,mobile=False)
     stable_roster(js)
     js("""document.querySelector('.grid').style.gridTemplateColumns='250px minmax(0,1fr) 300px';
       window.mailPathHits=[];window.originalMailFetch=window.fetch;
@@ -78,7 +81,45 @@ def test_mail_body_renders_safe_markdown_and_scrolls_wide_tables(cockpit, view):
         assert not any(path.startswith('/telemetry/conversation?') for path in requests)
         js("""window.mailOpened=null;revealLocalPath=(path,options)=>mailOpened={path,...options};
           mailBody.querySelector('a[data-local-path]').click()""")
+        wait('mailOpened!==null')
         assert js('mailOpened') == {'path': PATH, 'literal': True}
         enable(count=1)
         assert requests.count('/conversation_markdown.js') == 1
         assert requests.count('/conversation_view.css') == 1
+
+
+@pytest.mark.parametrize('cockpit',['disabled'],indirect=True)
+def test_mail_links_use_the_central_preview_without_starting_a_reader(cockpit):
+    js,wait,_,requests,_=cockpit
+    png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+WQ2kAAAAASUVORK5CYII='
+    js("""window.revealed=[];revealLocalPath=(path)=>revealed.push(path);
+      const original=window.fetch;
+      window.fetch=(url,options)=>{
+        if(url==='/telemetry/conversation/path-probe')return Promise.resolve(Response.json({ok:true,
+          paths:JSON.parse(options.body).texts.map(text=>({shown:text,path:text}))}));
+        if(url==='/telemetry/conversation/mail-path'){
+          const path=JSON.parse(options.body).path;
+          if(path==='/fixture/report.md')return Promise.resolve(Response.json({ok:true,kind:'text',label:'report.md',text:'# Shared report'}));
+          if(path==='/fixture/chart.png')return Promise.resolve(Response.json({ok:true,kind:'image',mime:'image/png',label:'chart.png',width:1,height:1,data:"""+json.dumps(png)+"""}));
+          return Promise.resolve(Response.json({ok:false,error:'preview_type_denied'},{status:400}));
+        }
+        return original(url,options);
+      };
+      document.dispatchEvent(new CustomEvent('oc:mail',{detail:{messages:[{id:318,sender:'FixturePeer',
+        recipients:['ReviewFixture'],subject:'Published files',body_md:'[Report](/fixture/report.md) [Chart](/fixture/chart.png) [Folder](/fixture/folder)',ts:2000000001}]}}));""")
+    wait("Boolean(document.querySelector('.mail-request'))")
+    js("document.querySelector('.mail-request').click()")
+    wait("document.querySelectorAll('.mail-md [data-local-path]').length===3")
+    def click(kind):
+        js("[...document.querySelectorAll('.mail-md [data-local-path]')].find(x=>x.textContent==="+json.dumps(kind)+").click()")
+    click('Report')
+    wait("document.querySelector('.mail-file-panel h1')?.textContent==='Shared report'")
+    assert js("document.querySelector('.mail-file-panel .conversation-reveal').title")=='Reveal in file manager'
+    click('Chart')
+    wait("Boolean(document.querySelector('.mail-file-panel .conversation-preview-image'))")
+    js("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))")
+    assert js("document.querySelector('.mail-file-panel').hidden && document.activeElement.textContent==='Chart'")
+    click('Folder')
+    wait("revealed[0]==='/fixture/folder'")
+    assert js("!conversationEnabled.checked&&document.querySelector('.mail-md').isConnected")
+    assert '/conversation_view.js' not in requests

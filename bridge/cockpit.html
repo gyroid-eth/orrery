@@ -10721,6 +10721,45 @@ function loadCockpitMarkdown(){
     loadCockpitAsset('script','src','conversation_markdown.js'),
     loadCockpitAsset('script','src','conversation_document.js')]);
 }
+const openMailFilePreview=(()=>{
+  let viewer=null,panel=null,opener=null,pending=null;
+  return async (path,link)=>{
+    pending?.abort();const request=new AbortController();pending=request;
+    try{
+      await loadCockpitMarkdown();
+      if(request.signal.aborted)return;
+      const source=new OrreryConversationSource.Source();
+      const data=await source.mailPathPreview(path,activeSession(),{signal:request.signal});
+      await loadCockpitAsset('script','src','conversation_preview.js');
+      if(request.signal.aborted)return;
+      if(!viewer){
+        panel=document.createElement('section');panel.className='conversation-panel mail-file-panel';
+        panel.setAttribute('aria-label','Mail file preview');
+        const body=document.createElement('div');body.className='conversation-body';
+        const scroll=document.createElement('div');scroll.className='conversation-scroll';scroll.hidden=true;
+        const host=document.createElement('aside');host.className='conversation-preview';host.hidden=true;
+        body.append(scroll,host);panel.append(body);
+        document.querySelector('.screen').append(panel);
+        viewer=OrreryConversationPreview.mount({host,source,onClose:()=>{
+          panel.hidden=true;opener?.focus({preventScroll:true});
+        }});
+        panel.addEventListener('keydown',event=>{
+          if(event.key==='Escape'){event.preventDefault();event.stopPropagation();viewer.close();}
+        });
+        panel.addEventListener('click',event=>{
+          const url=event.target.closest('a');
+          if(url&&/^https?:$/i.test(url.protocol)&&!event.defaultPrevented){
+            event.preventDefault();openExternalUrl(url.href);
+          }
+        });
+      }
+      if(viewer.selected)viewer.close();
+      opener=link;panel.hidden=false;viewer.setVisible(true);
+      await viewer.open({path,label:data.label||path.split('/').pop()},{saved:{data}});
+    }catch(_){if(!request.signal.aborted)revealLocalPath(path,{literal:true});}
+    finally{if(pending===request)pending=null;}
+  };
+})();
 </script>
 <script src="mail_graph_effects.js"></script>
 <script src="orrery_view.js"></script>

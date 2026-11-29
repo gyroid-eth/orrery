@@ -63,7 +63,7 @@ from usage_probe import (
 )
 from conversation_history import (HistoryUnavailable, UnchangedPolls, bound_agent, bound_signature, conversation_binding, open_reader)
 from conversation_mail import received as recorded_mail
-from conversation_preview import ReferenceStore, PreviewUnavailable, clicked_path, media_signature, open_file
+from conversation_preview import ReferenceStore, PreviewUnavailable, clicked_path, media_signature, open_file, workspace
 from conversation_document_media import MEDIA_MIME, media_header_matches
 from conversation_markdown_images import IMAGE_EXT, may_have_image_targets
 from conversation_step_diff import encode as encode_step_diff
@@ -3011,6 +3011,44 @@ async def preview_clicked_path(request: web.Request) -> web.Response:
         return web.json_response({'ok':False,'error':'invalid_query'},status=400,headers=headers)
 
 
+async def preview_mail_path(request: web.Request) -> web.Response:
+    headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
+             'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"}
+    try:
+        payload=await request.json()
+        if request.query or not isinstance(payload,dict) or set(payload) not in ({'path'},{'path','agent'}):
+            raise PreviewUnavailable('invalid_query')
+        cwd=None
+        if 'agent' in payload:
+            agent=payload['agent']
+            if not isinstance(agent,str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,95}',agent):
+                raise PreviewUnavailable('invalid_query')
+            try:
+                row=await conversation_bound_row(request,agent)
+                def bound_workspace():
+                    with open_reader(row) as reader:
+                        root=workspace(reader)
+                        reader.assert_identity()
+                        return root
+                cwd=await asyncio.to_thread(bound_workspace)
+            except (HistoryUnavailable,ClientError,asyncio.TimeoutError,OSError,ValueError):
+                cwd=None
+        store=request.app[CONVERSATION_REFERENCES_KEY]
+        result=await asyncio.to_thread(store.read_mail_path,payload['path'],cwd)
+        if cwd is not None:
+            try:
+                current=await conversation_bound_row(request,agent)
+                if conversation_binding(current)!=conversation_binding(row):
+                    raise HistoryUnavailable('history_changed')
+            except (HistoryUnavailable,ClientError,asyncio.TimeoutError):
+                raise PreviewUnavailable('preview_path_denied') from None
+        return web.json_response(dict(result,ok=True),headers=headers)
+    except PreviewUnavailable as exc:
+        return web.json_response({'ok':False,'error':str(exc)},status=400,headers=headers)
+    except (ValueError,TypeError,OSError,RuntimeError):
+        return web.json_response({'ok':False,'error':'preview_unavailable'},status=400,headers=headers)
+
+
 async def stream_markdown_media(request, path, headers, *, signature=None):
     suffix=path.suffix.lower()
     with open_file(path) as (fd,info):
@@ -3051,8 +3089,7 @@ async def stream_markdown_media(request, path, headers, *, signature=None):
         return response
 
 
-async def phone_document_row(request,store,token,*,media=False):
-    name=store.phone_document_owner(token,media=media)
+async def phone_document_row(request,name):
     try:
         return await conversation_bound_row(request,name)
     except HistoryUnavailable:
@@ -3069,8 +3106,10 @@ async def preview_markdown_media(request: web.Request) -> web.StreamResponse:
         if (set(query)=={'media'} and len(query.getall('media'))==1
                 and re.fullmatch(r'[A-Za-z0-9_-]{32}',query['media'])):
             token=query['media']
-            row=await phone_document_row(request,store,token,media=True)
-            grant=await asyncio.to_thread(store.open_phone_media,token,row)
+            grant=store.media_context(token)
+            if grant.origin is not None:
+                row=await phone_document_row(request,grant.origin.owner[0])
+                grant=await asyncio.to_thread(store.open_phone_media,token,row)
             return await stream_markdown_media(request,grant.path,headers,signature=grant.signature)
         if (set(query)!={'document','target','wiki'} or any(len(query.getall(key))!=1 for key in query)
                 or not re.fullmatch(r'[A-Za-z0-9_-]{32}',query['document']) or query['wiki'] not in {'0','1'}):
@@ -3097,7 +3136,7 @@ async def preview_markdown_note(request: web.Request) -> web.Response:
         if not isinstance(document,str) or not re.fullmatch(r'[A-Za-z0-9_-]{32}',document):
             raise PreviewUnavailable('invalid_query')
         store=request.app[CONVERSATION_REFERENCES_KEY]
-        row=await phone_document_row(request,store,document) if mobile else None
+        row=await phone_document_row(request,store.phone_document_owner(document)) if mobile else None
         if (set(payload)=={'document','target'} or (set(payload)=={'document','target','wiki'} and payload['wiki'] is False)):
             target=payload['target']
             if not isinstance(target,str) or not 0<len(target)<=2000:
@@ -5748,8 +5787,10 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app[CODEX_SKILLS_KEY] = {}
     app[CODEX_SKILLS_LIMIT] = asyncio.Semaphore(2)
     app[CONVERSATION_UNCHANGED_KEY] = UnchangedPolls()
+    runtime=os.environ.get('AGENTSTACK_RUNTIME_DIR') or str(Path(os.environ.get('AGENTSTACK_HOME') or '~/.agentstack').expanduser()/'runtime')
     app[CONVERSATION_REFERENCES_KEY] = ReferenceStore(image_roots=conversation_image_roots,
-                                                    workspace_roots=conversation_workspace_roots)
+                                                    workspace_roots=conversation_workspace_roots,
+                                                    mail_runtime=Path(runtime).expanduser())
     app.cleanup_ctx.append(app_resources)
     from mobile_input import InputCoordinator, PaneResolver, install_routes
     from mobile_session import MobileSessions
@@ -5810,6 +5851,7 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app.router.add_get('/telemetry/conversation/diff', serve_conversation_diff)
     app.router.add_get('/telemetry/conversation/detail', serve_conversation_detail)
     app.router.add_post('/telemetry/conversation/path-image', preview_clicked_path)
+    app.router.add_post('/telemetry/conversation/mail-path', preview_mail_path)
     app.router.add_get('/telemetry/conversation/markdown-media', preview_markdown_media)
     app.router.add_post('/telemetry/conversation/markdown-note', preview_markdown_note)
     app.router.add_post('/telemetry/conversation/path-probe', probe_conversation_paths)

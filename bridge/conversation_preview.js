@@ -542,8 +542,9 @@
           image.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();openLightbox('image');}});
           head.insertBefore(iconButton('conversation-preview-fullscreen','fullscreen','Full screen',()=>openLightbox('button')),closeButton);
           if(lightbox)setImage(current);
-        }else if(ref.note&&['pdf','video'].includes(data.kind)){
-          const media=await source.documentMedia({...ref.note,wiki:ref.note.wiki!==false},{signal:request.signal,metadata:true});
+        }else if((ref.note||data.media)&&['pdf','video'].includes(data.kind)){
+          const mediaRef=data.media?{media:data.media}:{...ref.note,wiki:ref.note.wiki!==false};
+          const media=await source.documentMedia(mediaRef,{signal:request.signal,metadata:true});
           if(token!==generation)return;
           if(media.mime!==data.mime)throw new Error('Unsupported preview response.');
           const pdf=data.kind==='pdf',name=data.label||ref.label;

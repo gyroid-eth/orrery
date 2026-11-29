@@ -912,7 +912,7 @@ function activateMailLink(event){
   if(!link)return;
   if(event.detail>1||!window.getSelection()?.isCollapsed){event.preventDefault();return;}
   if(link.dataset.localPath){
-    event.preventDefault();revealLocalPath(link.dataset.localPath,{literal:true});
+    event.preventDefault();openMailFilePreview(link.dataset.localPath,link);
   }else if(/^https?:$/i.test(link.protocol)){
     event.preventDefault();openExternalUrl(link.href);
   }
@@ -921,7 +921,7 @@ drawerBody.addEventListener('click',activateMailLink);
 drawerBody.addEventListener('auxclick',activateMailLink);
 
 document.addEventListener('keydown',event=>{
-  if(event.key!=='Escape'||document.querySelector('.overlay.on'))return;
+  if(event.key!=='Escape'||document.querySelector('.overlay.on')||event.target.closest?.('.mail-file-panel'))return;
   if(drawer){event.preventDefault();event.stopPropagation();closeDrawer();}
   else if(!filterEl.hidden){event.preventDefault();event.stopPropagation();setFilterOpen(false,true);}
 },true);

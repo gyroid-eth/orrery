@@ -176,6 +176,87 @@ def test_recorded_document_uses_the_bound_workspace(vault):
     assert store.document_media_path(answer['document'], 'map.png', wiki=True) == image
 
 
+def test_mail_previews_reuse_scoped_markdown_raster_and_pinned_media(tmp_path):
+    runtime=tmp_path/'runtime';runtime.mkdir()
+    (runtime/'.git').mkdir();(runtime/'.git'/'HEAD').write_text('ref: refs/heads/main\n')
+    task=runtime/'task';task.mkdir()
+    note=task/'report.md';note.write_text('# Report\n\n![Chart](chart.png)')
+    image=task/'chart.png';Image.new('RGB',(7,4)).save(image)
+    pdf=task/'paper.pdf';pdf.write_bytes(b'%PDF-1.4\nfixture')
+    video=task/'record.mp4';video.write_bytes(b'0000ftypisom')
+    secret=task/'state.json';secret.write_text('{}')
+    outside=tmp_path/'outside.md';outside.write_text('# Outside')
+    (runtime/'other.md').write_text('# Outside the task folder')
+    (task/'escape.md').symlink_to(outside)
+    now=[0]
+    store=ReferenceStore(mail_runtime=runtime,ttl=60,clock=lambda:now[0])
+
+    async def check():
+        app=web.Application(middlewares=[backend.own_page_only,backend.json_writes_only])
+        app[backend.CONVERSATION_REFERENCES_KEY]=store
+        app.router.add_post('/mail',backend.preview_mail_path)
+        app.router.add_get('/media',backend.preview_markdown_media)
+        async with TestClient(TestServer(app)) as client:
+            async def preview(path):
+                async with client.post('/mail',json={'path':str(path)}) as response:
+                    return response.status,await response.json()
+            status,answer=await preview(note)
+            assert status==200 and answer['text'].startswith('# Report')
+            document=answer['document']
+            assert store.document_media_path(document,'chart.png',wiki=False)==image
+            assert store.document_links(document,[{'target':'../other.md'}])==[False]
+            assert (await preview(image))[1]['width']==7
+            for unavailable in (outside,task/'escape.md',task,secret):
+                assert (await preview(unavailable))[0]==400
+            assert (await preview(video))[1]['mime']=='video/mp4'
+            status,answer=await preview(pdf)
+            assert status==200 and answer['mime']=='application/pdf'
+            params={'media':answer['media']}
+            async with client.get('/media',params=params,headers={'Range':'bytes=0-3'}) as response:
+                assert response.status==206 and await response.read()==b'%PDF'
+            pdf.write_bytes(b'%PDF-1.4\nreplacement')
+            async with client.get('/media',params=params) as response:
+                assert response.status==400 and (await response.json())['error']=='preview_changed'
+            params={'media':(await preview(pdf))[1]['media']}
+            now[0]=61
+            async with client.head('/media',params=params) as response:
+                assert response.headers['X-Orrery-Preview-Error']=='reference_expired'
+
+    asyncio.run(check())
+
+
+def test_mail_preview_can_use_only_the_current_bound_workspace(tmp_path, monkeypatch):
+    workspace=tmp_path/'project';workspace.mkdir()
+    note=workspace/'readme.md';note.write_text('# Bound project')
+    _,row,_=setup(workspace,call('read_file',{'path':str(note)}))
+    calls=[]
+    change_binding=False
+
+    async def bound(request,name):
+        assert name==row['name']
+        calls.append(name)
+        return dict(row,native_session_id='replaced') if change_binding and len(calls)==2 else row
+
+    monkeypatch.setattr(backend,'conversation_bound_row',bound)
+
+    async def check():
+        nonlocal change_binding
+        app=web.Application()
+        app[backend.CONVERSATION_REFERENCES_KEY]=ReferenceStore()
+        app.router.add_post('/mail',backend.preview_mail_path)
+        async with TestClient(TestServer(app)) as client:
+            async with client.post('/mail',json={'path':str(note)}) as response:
+                assert response.status==400
+            data={'path':str(note),'agent':row['name']}
+            async with client.post('/mail',json=data) as response:
+                assert response.status==200 and (await response.json())['text']=='# Bound project'
+            calls.clear();change_binding=True
+            async with client.post('/mail',json=data) as response:
+                assert response.status==400 and await response.json()=={'ok':False,'error':'preview_path_denied'}
+
+    asyncio.run(check())
+
+
 def test_both_readers_keep_vault_links_inside_the_vault(vault, tmp_path):
     root, note = vault
     outside = tmp_path / 'other'
