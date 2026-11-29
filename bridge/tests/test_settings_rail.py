@@ -112,6 +112,27 @@ def test_search_matches_any_case_and_every_word():
       rail.matches('Demo mode masks names','demo panel')]))""") == [True, True, True, False]
 
 
+def test_a_drop_lands_where_the_line_was():
+    # gap = the row the amber line sits before, counted among the rows left
+    # after the dragged one is lifted out (len = after the last row).
+    assert rail("""console.log(JSON.stringify([
+      rail.applyDrop(['a','b','c','d'],0,1),
+      rail.applyDrop(['a','b','c','d'],0,3),
+      rail.applyDrop(['a','b','c','d'],3,0),
+      rail.applyDrop(['a','b','c','d'],2,1),
+      rail.applyDrop(['a','b','c','d'],1,1),
+      rail.applyDrop(['a','b','c','d'],2,null),
+      rail.applyDrop(['a','b','c','d'],0,4)]))""") == [
+        ["b", "a", "c", "d"],   # one place down
+        ["b", "c", "d", "a"],   # all the way down
+        ["d", "a", "b", "c"],   # to the top
+        ["a", "c", "b", "d"],   # one place up
+        ["a", "b", "c", "d"],   # dropped where it already was
+        ["a", "b", "c", "d"],   # no line drawn: nothing moves
+        ["b", "c", "d", "a"],   # after the last row
+    ]
+
+
 def test_the_order_key_is_a_shared_preference():
     assert rail("console.log(JSON.stringify(rail.ORDER_KEY))") == "oc-settings-order"
     content = json.dumps(["appearance", "text-size", "getting-started", "phone",
@@ -243,10 +264,37 @@ def test_alt_arrow_reorders_saves_focuses_and_survives_a_reload(cockpit):
         "getting-started", "text-size"]
 
 
+def drag(js, src_block, dst_block, where):
+    """Drag one rail item onto the top (`before`) or bottom (`after`) edge of
+    another and return the resulting order. `after` is what a downward one-step
+    drag does."""
+    y = "d.top+2" if where == "before" else "d.bottom-2"
+    return js(f"""(() => {{
+      const rail=document.getElementById('settingsRail');
+      const src=rail.querySelector('[data-block="{src_block}"]');
+      const dst=rail.querySelector('[data-block="{dst_block}"]');
+      const s=src.getBoundingClientRect(), d=dst.getBoundingClientRect();
+      const ev=(type,yy)=>new PointerEvent(type,{{bubbles:true,cancelable:true,pointerId:5,
+        isPrimary:true,button:0,buttons:type==='pointerup'?0:1,clientX:s.left+30,clientY:yy}});
+      const target={y};
+      src.dispatchEvent(ev('pointerdown',s.top+6));
+      src.dispatchEvent(ev('pointermove',s.top+18));
+      src.dispatchEvent(ev('pointermove',target));
+      src.dispatchEvent(ev('pointerup',target));
+      return [...rail.querySelectorAll('.settings-rail-item')].map(b=>b.dataset.block);
+    }})()""")
+
+
+def order_now(js):
+    return js("[...document.querySelectorAll('.settings-rail-item')].map(b=>b.dataset.block)")
+
+
 def test_a_drag_shows_the_drop_line_and_moves_the_block(cockpit):
     js, wait, client, requests, enable = cockpit
     wait("document.querySelectorAll('.settings-rail-item').length===7")
     js("document.getElementById('settingsPopover').showPopover()")
+    before = order_now(js)
+    # Orrery (last) onto the top edge of Usage: anywhere above, one place up.
     mid = js("""(() => {
       const rail=document.getElementById('settingsRail');
       const src=rail.querySelector('[data-block="orrery"]');
@@ -263,10 +311,38 @@ def test_a_drag_shows_the_drop_line_and_moves_the_block(cockpit):
               dragging:src.classList.contains('dragging')};
     })()""")
     assert mid == {"line": True, "height": 2, "dragging": True}
-    order = js("window.__releaseDrag();"
-               "[...document.querySelectorAll('.settings-rail-item')].map(b=>b.dataset.block)")
-    assert order.index("orrery") < order.index("usage")
-    assert json.loads(js("localStorage.getItem('oc-settings-order')")) == order
+    js("window.__releaseDrag();")
+    expected = before[:]
+    expected.remove("orrery")
+    expected.insert(before.index("usage"), "orrery")
+    assert order_now(js) == expected
+    assert json.loads(js("localStorage.getItem('oc-settings-order')")) == expected
+
+
+def test_a_drag_down_one_place_swaps_with_the_next_block(cockpit):
+    js, wait, client, requests, enable = cockpit
+    wait("document.querySelectorAll('.settings-rail-item').length===7")
+    js("document.getElementById('settingsPopover').showPopover()")
+    before = order_now(js)
+    after = drag(js, before[0], before[1], "after")
+    expected = before[:]
+    expected[0], expected[1] = expected[1], expected[0]
+    assert after == expected
+    assert json.loads(js("localStorage.getItem('oc-settings-order')")) == expected
+
+
+@pytest.mark.parametrize("target", [2, 3, 6])
+def test_a_drag_down_many_places_lands_just_before_the_target(cockpit, target):
+    js, wait, client, requests, enable = cockpit
+    wait("document.querySelectorAll('.settings-rail-item').length===7")
+    js("document.getElementById('settingsPopover').showPopover()")
+    before = order_now(js)
+    after = drag(js, before[0], before[target], "after")
+    expected = before[:]
+    expected.remove(before[0])
+    expected.insert(target, before[0])
+    assert after == expected
+    assert json.loads(js("localStorage.getItem('oc-settings-order')")) == expected
 
 
 def test_search_keeps_matching_rows_across_blocks(cockpit):

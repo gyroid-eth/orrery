@@ -68,6 +68,17 @@ function matches(text,query){
   return q.split(/\s+/).every(function(word){return hay.indexOf(word)>=0;});
 }
 
+/* Where a dropped row lands. `gap` is the index — in the order as the rows sit
+   after the dragged one is lifted out — of the row the amber line sits before
+   (the row count means "after the last one"). moveItem() inserts at an index of
+   that same lifted order, so the gap is the index it takes; any other
+   conversion moves the row one place off, which is exactly the downward drag
+   bug this used to have. */
+function applyDrop(order,from,gap){
+  if(gap==null)return (order||[]).slice();
+  return moveItem(order,from,gap);
+}
+
 function mount(){
   var doc=root.document;
   var popover=doc.getElementById('settingsPopover');
@@ -331,9 +342,8 @@ function mount(){
     suppressClick=true;
     root.setTimeout(function(){suppressClick=false;},0);
     var order=currentOrder(),from=order.indexOf(id);
-    var to=target==null?from:(target>from?target-1:target);
-    if(to!==from){
-      var next=moveItem(order,from,to);
+    var next=applyDrop(order,from,target);
+    if(next.join('\u0000')!==order.join('\u0000')){
       blurFocused();
       persist(next);applyOrder(next);
     }
@@ -396,7 +406,7 @@ function mount(){
 }
 
 var API={ORDER_KEY:ORDER_KEY,BLOCKS:BLOCKS,LABELS:LABELS,
-  normalizeOrder:normalizeOrder,moveItem:moveItem,matches:matches,mount:mount};
+  normalizeOrder:normalizeOrder,moveItem:moveItem,applyDrop:applyDrop,matches:matches,mount:mount};
 if(typeof module!=='undefined'&&module.exports)module.exports=API;
 root.OrrerySettingsRail=API;
 
