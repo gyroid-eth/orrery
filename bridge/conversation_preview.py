@@ -25,7 +25,7 @@ from pathlib import Path
 from PIL import Image
 from conversation_artifacts import extract_artifacts
 from conversation_document_media import (
-    MARKDOWN_EXT, MEDIA_EXT, MEDIA_MIME, VaultFileIndex, attachment_directory, target_path, vault_for, wiki_candidates,
+    MARKDOWN_EXT, MEDIA_EXT, MEDIA_MIME, VaultFileIndex, attachment_directory, media_header_matches, target_path, vault_for, wiki_candidates,
 )
 from conversation_history import codex_event, codex_user_content, open_bound_transcript, assert_transcript_identity, HistoryUnavailable, open_reader
 from conversation_history import conversation_binding as binding
@@ -241,12 +241,42 @@ def resize_to_pixels(image, limit):
 
 
 @dataclass(frozen=True)
+class PhoneDocumentOrigin:
+    owner: tuple
+    inode: tuple
+    offset: int | str
+    digest: bytes
+
+    def verify(self,row):
+        if row is None or binding(row)!=self.owner:
+            raise PreviewUnavailable('reference_expired')
+        try:
+            with open_reader(row,expect_inode=self.inode) as stream:
+                if record_at(stream,self.offset)[1]!=self.digest:
+                    raise PreviewUnavailable('reference_expired')
+                stream.assert_identity()
+        except (OSError,ValueError):
+            raise PreviewUnavailable('reference_expired') from None
+
+
+@dataclass(frozen=True)
 class OpenDocument:
     path: Path
     root: Path
     vault: Path | None
     attachment: Path | None
-    mobile: bool
+    origin: PhoneDocumentOrigin | None
+
+
+@dataclass(frozen=True)
+class DocumentMedia:
+    path: Path
+    signature: tuple
+    origin: PhoneDocumentOrigin
+
+
+def media_signature(info):
+    return info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns,info.st_ctime_ns
 
 
 class ReferenceStore:
@@ -259,6 +289,7 @@ class ReferenceStore:
         self.step_images=OrderedDict()
         self.document_root=root_path(document_root)
         self.documents=OrderedDict()
+        self.document_media=OrderedDict()
         self.vault_files=OrderedDict()
 
     def remember_upload(self,name,relative,path):
@@ -308,10 +339,10 @@ class ReferenceStore:
             raise PreviewUnavailable('preview_type_denied')
         return path
 
-    def document_preview(self,path,result,cwd=None,*,mobile=False):
+    def document_preview(self,path,result,cwd=None,*,origin=None):
         if path.suffix.lower() not in MARKDOWN_EXT or result['kind']!='text':
             return result
-        if mobile:
+        if origin is not None:
             # An individual recorded file grant only permits that file. The
             # Phone Reader can navigate from it inside the configured vault.
             vault=self.document_root
@@ -339,20 +370,43 @@ class ReferenceStore:
                 pass
         token=secrets.token_urlsafe(24)
         with self.lock:
-            self.documents[token]=(self.clock()+self.ttl,OpenDocument(path,root,vault,attachment,mobile))
+            self.documents[token]=(self.clock()+self.ttl,OpenDocument(path,root,vault,attachment,origin))
             while len(self.documents)>256:
                 self.documents.popitem(last=False)
         return dict(result,document=token)
 
-    def document_context(self,token,*,mobile=False):
+    def _phone_grant(self,table,token):
+        with self.lock:
+            entry=table.get(token)
+            if entry is None or getattr(entry[1],'origin',None) is None:
+                raise PreviewUnavailable('reference_expired')
+            if entry[0]<=self.clock():
+                del table[token]
+                raise PreviewUnavailable('reference_expired')
+            return entry[1]
+
+    def phone_document_owner(self,token,*,media=False):
+        table=self.document_media if media else self.documents
+        return self._phone_grant(table,token).origin.owner[0]
+
+    def open_phone_media(self,token,row):
+        grant=self._phone_grant(self.document_media,token)
+        grant.origin.verify(row)
+        return grant
+
+    def document_context(self,token,*,mobile=False,row=None):
+        if mobile:
+            context=self._phone_grant(self.documents,token)
+            context.origin.verify(row)
+            return context
         with self.lock:
             entry=self.documents.get(token)
-            if entry is None or entry[1].mobile!=mobile:
+            if entry is None or entry[1].origin is not None:
                 raise PreviewUnavailable('reference_expired')
             expiry,context=entry
             if expiry<=self.clock():
-                # A quiet preview can remain open past the active window.
-                # Revalidate its original note before renewing the grant.
+                # A quiet desktop preview can remain open past the active
+                # window. Revalidate its original note before renewing.
                 try:
                     path=self.policy(str(context.path),context.root)
                     with open_file(path):
@@ -379,7 +433,7 @@ class ReferenceStore:
             # Resolve ".." lexically before policy checks the resulting path and
             # open_file rejects symlinks component by component.
             candidate=Path(os.path.normpath(candidate))
-            if context.mobile and not candidate.is_relative_to(context.root):
+            if context.origin is not None and not candidate.is_relative_to(context.root):
                 raise PreviewUnavailable('preview_path_denied')
             path=self.policy(str(candidate),context.root,document_media=media)
             try:
@@ -405,8 +459,10 @@ class ReferenceStore:
                     return path
         return None
 
-    def document_media_path(self,token,target,*,wiki,mobile=False):
-        context=self.document_context(token,mobile=mobile)
+    def document_media_path(self,token,target,*,wiki):
+        return self.resolve_document_attachment(self.document_context(token),target,wiki=wiki)
+
+    def resolve_document_attachment(self,context,target,*,wiki):
         value=target_path(target,wiki=wiki)
         if value is None:
             raise PreviewUnavailable('preview_path_denied')
@@ -416,6 +472,29 @@ class ReferenceStore:
               self.first_document_file((context.path.parent/value,),context,media=True))
         if path is not None:return path
         raise PreviewUnavailable('preview_not_found')
+
+    def read_phone_attachment(self,token,target,*,wiki,kind,row):
+        context=self.document_context(token,mobile=True,row=row)
+        path=self.resolve_document_attachment(context,target,wiki=wiki)
+        if kind=='image' and path.suffix.lower() in IMAGE_EXT:
+            return self.read_file(path,mobile=True)
+        suffix=path.suffix.lower()
+        if suffix not in MEDIA_MIME or kind!=('pdf' if suffix=='.pdf' else 'video'):
+            raise PreviewUnavailable('preview_type_denied')
+        return self.grant_phone_media(path,context)
+
+    def grant_phone_media(self,path,context):
+        suffix=path.suffix.lower()
+        with open_file(path) as (fd,info):
+            if not media_header_matches(suffix,os.pread(fd,64,0)):
+                raise PreviewUnavailable('preview_type_denied')
+            grant=DocumentMedia(path,media_signature(info),context.origin)
+        token=secrets.token_urlsafe(24)
+        with self.lock:
+            self.document_media[token]=(self.clock()+self.ttl,grant)
+            while len(self.document_media)>256:self.document_media.popitem(last=False)
+        return dict(kind='pdf' if suffix=='.pdf' else 'video',mime=MEDIA_MIME[suffix],
+                    label=path.name[:160],media=token)
 
     def wiki_link_path(self,context,target):
         try:
@@ -430,18 +509,19 @@ class ReferenceStore:
         except (OSError,ValueError,RuntimeError):
             return None
 
-    def document_links(self,token,targets,*,mobile=False):
-        context=self.document_context(token,mobile=mobile)
+    def document_links(self,token,targets,*,mobile=False,row=None):
+        context=self.document_context(token,mobile=mobile,row=row)
         return [self.wiki_link_path(context,target) is not None for target in targets]
 
-    def read_document_link(self,token,target,*,mobile=False):
-        context=self.document_context(token,mobile=mobile)
+    def read_document_link(self,token,target,*,mobile=False,row=None):
+        context=self.document_context(token,mobile=mobile,row=row)
         path=self.wiki_link_path(context,target)
         if path is None:raise PreviewUnavailable('preview_not_found')
         suffix=path.suffix.lower()
         if suffix in MEDIA_MIME:
+            if mobile:return self.grant_phone_media(path,context)
             return dict(kind='pdf' if suffix=='.pdf' else 'video',mime=MEDIA_MIME[suffix],label=path.name[:160])
-        return self.document_preview(path,self.read_file(path,mobile=mobile),context.root,mobile=mobile)
+        return self.document_preview(path,self.read_file(path,mobile=mobile),context.root,origin=context.origin)
 
     def decorate_all(self,row,stream,events):
         """decorate() for one page: the workspace root is resolved once."""
@@ -753,7 +833,9 @@ class ReferenceStore:
                 stream.assert_identity()
             if reveal:return path
             if not thumbnail and not entry.get('input_image'):
-                return self.document_preview(path,result,document_cwd,mobile=mobile)
+                origin=(PhoneDocumentOrigin(entry['row'],entry['inode'],entry['offset'],entry['digest'])
+                        if mobile and result['kind']=='text' and path.suffix.lower() in MARKDOWN_EXT else None)
+                return self.document_preview(path,result,document_cwd,origin=origin)
             return result
         except (HistoryUnavailable,OSError,ValueError,KeyError,TypeError) as exc:
             if isinstance(exc,PreviewUnavailable):raise

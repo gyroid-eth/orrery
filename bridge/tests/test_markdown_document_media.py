@@ -170,18 +170,78 @@ def test_phone_document_navigation_is_limited_to_the_configured_vault(vault, tmp
     desktop = store.read(ref, row)['document']
     phone = store.read(ref, row, mobile=True)['document']
     assert store.document_links(desktop, [str(foreign_note)]) == [True]
-    assert store.document_links(phone, ['next', str(foreign_note), 'linked'], mobile=True) == [True, False, False]
-    assert store.read_document_link(phone, 'next', mobile=True)['document']
-    assert store.document_media_path(phone, 'map.png', wiki=True, mobile=True) == inside_image
+    assert store.document_links(phone, ['next', str(foreign_note), 'linked'], mobile=True, row=row) == [True, False, False]
+    assert store.read_document_link(phone, 'next', mobile=True, row=row)['document']
+    assert store.read_phone_attachment(phone, 'map.png', wiki=True, kind='image', row=row)['width'] == 12
     with pytest.raises(PreviewUnavailable, match='preview_path_denied'):
-        store.document_media_path(phone, str(foreign_image), wiki=False, mobile=True)
+        store.read_phone_attachment(phone, str(foreign_image), wiki=False, kind='image', row=row)
     with pytest.raises(PreviewUnavailable, match='reference_expired'):
-        store.document_links(desktop, ['next'], mobile=True)
+        store.document_links(desktop, ['next'], mobile=True, row=row)
+    with pytest.raises(PreviewUnavailable, match='reference_expired'):
+        store.document_links(phone, ['next'], mobile=True, row=dict(row, name='OtherAgent'))
     with pytest.raises(PreviewUnavailable, match='reference_expired'):
         store.document_links(phone, ['next'])
 
     store, row, event = setup(outside, call('read_file', {'path': str(foreign_note)}), document_root=root)
-    assert 'document' not in store.read(event['references'][0]['id'], row, mobile=True)
+    single = store.read(event['references'][0]['id'], row, mobile=True)
+    assert single['text'] == 'Outside the shared vault'
+    assert 'document' not in single
+
+
+def test_phone_media_pins_the_file_and_both_grants_follow_conversation_binding(vault, monkeypatch):
+    root, note = vault
+    initial = root / 'attachments' / 'map.pdf'
+    initial.write_bytes(b'%PDF-1.4\noriginal attachment')
+    now = [0]
+    store, row, event = setup(root, call('read_file', {'path': str(note)}),
+                              document_root=root, ttl=60, clock=lambda: now[0])
+    document = store.read(event['references'][0]['id'], row, mobile=True)['document']
+    active = row
+
+    async def roster(_request, name):
+        assert name == row['name']
+        return active
+
+    monkeypatch.setattr(backend, 'conversation_bound_row', roster)
+
+    async def check():
+        nonlocal active
+        app=web.Application()
+        app[backend.CONVERSATION_REFERENCES_KEY]=store
+        app.router.add_get('/media',backend.preview_markdown_media)
+        app.router.add_post('/note',backend.preview_markdown_note)
+        async with TestClient(TestServer(app)) as client:
+            request=dict(document=document, target='map.pdf', wiki=True, media='pdf')
+            async with client.post('/note?mobile=1',json=request) as response:
+                assert response.status==200
+                media=(await response.json())['media']
+            # A same-folder file outranks the original attachment for new requests.
+            note.with_name('map.pdf').write_bytes(b'%PDF-1.4\npreferred new attachment')
+            async with client.get('/media',params={'media':media},headers={'Range':'bytes=9-'}) as response:
+                assert response.status==206 and await response.read()==b'original attachment'
+            async with client.get('/media',params={'media':document}) as response:
+                assert (await response.json())['error']=='reference_expired'
+
+            active=dict(row,native_session_id='another-session')
+            async with client.post('/note?mobile=1',json=dict(document=document,target='note')) as response:
+                assert (await response.json())['error']=='reference_expired'
+            async with client.get('/media',params={'media':media}) as response:
+                assert (await response.json())['error']=='reference_expired'
+            active=row
+
+            replacement=initial.with_name('replacement.pdf')
+            replacement.write_bytes(b'%PDF-1.4\nreplaced original attachment')
+            replacement.replace(initial)
+            async with client.get('/media',params={'media':media}) as response:
+                assert (await response.json())['error']=='preview_changed'
+
+            now[0] += 61
+            async with client.post('/note?mobile=1',json=request) as response:
+                assert (await response.json())['error']=='reference_expired'
+            async with client.get('/media',params={'media':media}) as response:
+                assert (await response.json())['error']=='reference_expired'
+
+    asyncio.run(check())
 
 
 @pytest.mark.parametrize(('extension', 'mime', 'header'), [

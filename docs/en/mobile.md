@@ -411,4 +411,4 @@ Codex Read details cover completed native MCP Read records. Ordinary `function_c
 
 ### Read vault Markdown
 
-With Phone access History enabled, open a conversation file chip to view Markdown from the Obsidian vault configured as the cockpit project key. Properties, callouts, attachments and internal links are available. Back returns to the previous reading position. Notes and attachments resolve inside that vault. PDFs and videos use the device’s built-in viewers. The device loads external images in Markdown files without a referrer.
+With Phone access History enabled, open a conversation file chip to view Markdown from the Obsidian vault configured as the cockpit project key. Properties, callouts, attachments and internal links are available. Back returns to the previous reading position. From a document opened in a conversation, you can open notes and attachments in the same vault. A file chip opens the individual file recorded in the conversation. If a document reference expires, reopen it from its conversation file chip. PDFs and videos use the device’s built-in viewers. The device loads external images in Markdown files without a referrer.

@@ -63,7 +63,7 @@ from usage_probe import (
 )
 from conversation_history import (HistoryUnavailable, UnchangedPolls, bound_agent, bound_signature, conversation_binding, open_reader)
 from conversation_mail import received as recorded_mail
-from conversation_preview import ReferenceStore, PreviewUnavailable, clicked_path, open_file
+from conversation_preview import ReferenceStore, PreviewUnavailable, clicked_path, media_signature, open_file
 from conversation_document_media import MEDIA_MIME, media_header_matches
 from conversation_markdown_images import IMAGE_EXT, may_have_image_targets
 from conversation_step_diff import encode as encode_step_diff
@@ -2992,9 +2992,11 @@ async def preview_clicked_path(request: web.Request) -> web.Response:
         return web.json_response({'ok':False,'error':'invalid_query'},status=400,headers=headers)
 
 
-async def stream_markdown_media(request, path, headers):
+async def stream_markdown_media(request, path, headers, *, signature=None):
     suffix=path.suffix.lower()
     with open_file(path) as (fd,info):
+        if signature is not None and media_signature(info)!=signature:
+            raise PreviewUnavailable('preview_changed')
         if not media_header_matches(suffix,os.pread(fd,64,0)):
             raise PreviewUnavailable('preview_type_denied')
         size=info.st_size
@@ -3030,25 +3032,36 @@ async def stream_markdown_media(request, path, headers):
         return response
 
 
+async def phone_document_row(request,store,token,*,media=False):
+    name=store.phone_document_owner(token,media=media)
+    try:
+        return await conversation_bound_row(request,name)
+    except HistoryUnavailable:
+        raise PreviewUnavailable('reference_expired') from None
+
+
 async def preview_markdown_media(request: web.Request) -> web.StreamResponse:
     headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
              'Referrer-Policy':'no-referrer',
              'Content-Security-Policy':"default-src 'none'; frame-ancestors 'self'"}
     try:
         query=request.query
-        if (set(query)-{'document','target','wiki','mobile'} or not {'document','target','wiki'}<=set(query) or any(len(query.getall(key))!=1 for key in query)
-                or not re.fullmatch(r'[A-Za-z0-9_-]{32}',query['document']) or query['wiki'] not in {'0','1'}
-                or query.get('mobile','1')!='1'):
-            raise PreviewUnavailable('invalid_query')
         store=request.app[CONVERSATION_REFERENCES_KEY]
-        mobile=query.get('mobile')=='1'
-        path=await asyncio.to_thread(store.document_media_path,query['document'],query['target'],
-                                     wiki=query['wiki']=='1',mobile=mobile)
+        if (set(query)=={'media'} and len(query.getall('media'))==1
+                and re.fullmatch(r'[A-Za-z0-9_-]{32}',query['media'])):
+            token=query['media']
+            row=await phone_document_row(request,store,token,media=True)
+            grant=await asyncio.to_thread(store.open_phone_media,token,row)
+            return await stream_markdown_media(request,grant.path,headers,signature=grant.signature)
+        if (set(query)!={'document','target','wiki'} or any(len(query.getall(key))!=1 for key in query)
+                or not re.fullmatch(r'[A-Za-z0-9_-]{32}',query['document']) or query['wiki'] not in {'0','1'}):
+            raise PreviewUnavailable('invalid_query')
+        path=await asyncio.to_thread(store.document_media_path,query['document'],query['target'],wiki=query['wiki']=='1')
         if path.suffix.lower() in IMAGE_EXT:
-            result=await asyncio.to_thread(store.read_file,path,mobile=mobile)
+            result=await asyncio.to_thread(store.read_file,path)
             return web.json_response(dict(result,ok=True),headers=headers)
         return await stream_markdown_media(request,path,headers)
-    except (OSError,ValueError,RuntimeError) as exc:
+    except (OSError,ValueError,RuntimeError,ClientError) as exc:
         error=str(exc) if isinstance(exc,PreviewUnavailable) else 'preview_unavailable'
         return web.json_response({'ok':False,'error':error},status=400,
                                  headers=dict(headers,**{'X-Orrery-Preview-Error':error}))
@@ -3065,17 +3078,23 @@ async def preview_markdown_note(request: web.Request) -> web.Response:
         if not isinstance(document,str) or not re.fullmatch(r'[A-Za-z0-9_-]{32}',document):
             raise PreviewUnavailable('invalid_query')
         store=request.app[CONVERSATION_REFERENCES_KEY]
+        row=await phone_document_row(request,store,document) if mobile else None
         if set(payload)=={'document','target'} and isinstance(payload['target'],str):
-            result=await asyncio.to_thread(store.read_document_link,document,payload['target'],mobile=bool(mobile))
+            result=await asyncio.to_thread(store.read_document_link,document,payload['target'],mobile=bool(mobile),row=row)
         elif set(payload)=={'document','links'}:
             links=payload['links']
             if not isinstance(links,list) or not 1<=len(links)<=128 or any(not isinstance(link,str) or len(link)>2000 for link in links):
                 raise PreviewUnavailable('invalid_query')
-            result=dict(available=await asyncio.to_thread(store.document_links,document,links,mobile=bool(mobile)))
+            result=dict(available=await asyncio.to_thread(store.document_links,document,links,mobile=bool(mobile),row=row))
+        elif (mobile and set(payload)=={'document','target','wiki','media'}
+              and isinstance(payload['target'],str) and type(payload['wiki']) is bool
+              and payload['media'] in ('image','pdf','video')):
+            result=await asyncio.to_thread(store.read_phone_attachment,document,payload['target'],
+                                           wiki=payload['wiki'],kind=payload['media'],row=row)
         else:
             raise PreviewUnavailable('invalid_query')
         return web.json_response(dict(result,ok=True),headers=headers)
-    except (OSError,ValueError,RuntimeError) as exc:
+    except (OSError,ValueError,RuntimeError,ClientError) as exc:
         error=str(exc) if isinstance(exc,PreviewUnavailable) else 'preview_unavailable'
         return web.json_response({'ok':False,'error':error},status=400,headers=headers)
 
@@ -5665,7 +5684,7 @@ PUBLIC_FILES = {"/" + name: name for name in (
     "conversation_source.js", "conversation_view.js", "conversation_view.css", "conversation_preview.js", "conversation_reply.js",
     "conversation_motion.js",
     "conversation_steps.js", "conversation_steps.css",
-    "conversation_mail.js", "conversation_speaker.js", "conversation_terminal.js", "conversation_markdown.js",
+    "conversation_mail.js", "conversation_speaker.js", "conversation_terminal.js", "conversation_markdown.js", "conversation_document.js",
     "reader_approval.js", "reader_approval.css", "reader_activity.js",
     "vendor/xterm-5.5.0/xterm.js", "vendor/xterm-5.5.0/xterm.css",
     "vendor/addon-fit-0.10.0/addon-fit.js",
