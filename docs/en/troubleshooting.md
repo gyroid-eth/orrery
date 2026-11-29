@@ -276,7 +276,7 @@ There is no override for a binary at another path. If an interactive client is a
 
 ## The prompt is not sent
 
-The composer checks the terminal input before sending Enter. If `Not sent to` gives a slash command reason, check the input and suggestions in the terminal. If you see `Delivery unconfirmed for`, check whether the input reached the terminal before retrying.
+The composer checks the terminal input before sending Enter. If `Not sent to` gives a slash command reason, check the input and suggestions in the terminal. If `Delivery unconfirmed for` appears, the text stays in the composer with a notice that the terminal may already have it: check the terminal, then use `send again` or `dismiss`. Sending the identical text again by reflex is blocked, and a late acknowledgement from the terminal clears the composer automatically.
 
 - The active pane is the right one
 - You are not in the middle of IME composition

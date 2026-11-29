@@ -3,6 +3,7 @@
 import base64
 import json
 import os
+import time
 from pathlib import Path
 
 import pytest
@@ -42,6 +43,86 @@ def test_slash_submission_keeps_an_unconfirmed_draft_and_explains_why(cockpit, s
     assert js('promptInput.value') == ('' if status == 'accepted' else '/status')
     if reason:
         assert reason in js('toastEl.textContent')
+
+
+UNCONFIRMED_DIAGNOSTICS = """window.diag=[];const baseFetch=fetch;
+      window.fetch=(url,options)=>url==='/telemetry/prompt-routing-failure'
+        ? (diag.push(JSON.parse(options.body)),Promise.resolve(new Response(null,{status:204})))
+        : baseFetch(url,options);"""
+
+
+def test_an_unconfirmed_send_is_marked_and_cannot_go_out_twice(cockpit):
+    """A timeout after the paste can still have left the prompt in the agent."""
+    js, wait, _ = terminal(cockpit)
+    js(UNCONFIRMED_DIAGNOSTICS + """
+      window.attempts=0;
+      window.send=packet=>{
+        packets.push(packet);
+        if(packet.type==='submit-prompt'){
+          const second=++attempts>1;
+          queueMicrotask(()=>handle({type:'input-ack',paneId:packet.paneId,
+            id:packet.inputAck,status:second?'accepted':'unknown'}));
+        }
+        return true;
+      };
+      promptInput.value='Generated unconfirmed prompt';sendPrompt();""")
+    wait('!promptBusy')
+    assert js('promptInput.value') == 'Generated unconfirmed prompt'
+    assert not js('promptUnconfirmed.hidden')
+    assert js("promptUnconfirmed.textContent.includes('ReviewFixture')")
+    assert js('diag') == [{'recipient': 'ReviewFixture', 'reason': 'delivery-unconfirmed'}]
+    js('packets.length=0;sendPrompt()')
+    time.sleep(.3)
+    assert js("packets.filter(packet=>packet.type==='submit-prompt')") == []
+    assert js("toastEl.textContent.includes('Delivery unconfirmed')")
+    js('promptUnconfirmedAgain.click()')
+    wait("!promptBusy&&packets.filter(packet=>packet.type==='submit-prompt').length===1")
+    assert js('promptInput.value') == ''
+    assert js('promptUnconfirmed.hidden')
+
+
+def test_a_slow_ack_still_clears_the_draft_it_proved_was_delivered(cockpit):
+    """A backend answer that lands after the cockpit's own receipt deadline."""
+    js, wait, _ = terminal(cockpit)
+    js(UNCONFIRMED_DIAGNOSTICS + """
+      window.slowTimers=[];const liveTimeout=window.setTimeout;
+      window.setTimeout=(callback,delay,...rest)=>{
+        if(delay===6500){slowTimers.push(callback);return -1;}
+        return liveTimeout(callback,delay,...rest);
+      };
+      window.send=packet=>{
+        packets.push(packet);
+        if(packet.type==='submit-prompt')window.finishSlowAck=()=>handle({type:'input-ack',paneId:packet.paneId,
+          id:packet.inputAck,status:'accepted'});
+        return true;
+      };
+      promptInput.value='Delivered after the receipt deadline';void sendPrompt();""")
+    wait("typeof finishSlowAck==='function'&&slowTimers.length===1")
+    js('slowTimers.forEach(callback=>callback())')
+    wait('!promptBusy')
+    assert js('promptInput.value') == 'Delivered after the receipt deadline'
+    assert not js('promptUnconfirmed.hidden')
+    js('finishSlowAck()')
+    wait("promptInput.value===''")
+    assert js('promptUnconfirmed.hidden')
+    assert js('diag') == [{'recipient': 'ReviewFixture', 'reason': 'delivery-unconfirmed'},
+                          {'recipient': 'ReviewFixture', 'reason': 'delivered-not-cleared'}]
+
+
+def test_a_refused_send_keeps_the_plain_draft_without_a_mark(cockpit):
+    js, wait, _ = terminal(cockpit)
+    js(UNCONFIRMED_DIAGNOSTICS + """
+      window.send=packet=>{
+        packets.push(packet);
+        if(packet.type==='submit-prompt')queueMicrotask(()=>handle({type:'input-ack',paneId:packet.paneId,
+          id:packet.inputAck,status:'refused'}));
+        return true;
+      };
+      promptInput.value='Never pasted';sendPrompt();""")
+    wait('!promptBusy')
+    assert js('promptInput.value') == 'Never pasted'
+    assert js('promptUnconfirmed.hidden')
+    assert js('diag') == []
 
 
 def test_multiline_paste_refusal_explains_why_and_keeps_draft(cockpit):

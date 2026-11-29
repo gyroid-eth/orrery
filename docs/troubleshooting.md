@@ -276,7 +276,7 @@ protocol の pane `split` / `close` は `orrery-` prefix の管理 session だ�
 
 ## prompt が送信されない
 
-composer は端末の入力を確かめてから Enter を送ります。`Not sent to` に slash command の理由が出たら、端末で入力と候補を確認してください。`Delivery unconfirmed for` が出たら、再送する前に端末に届いたかを確認します。
+composer は端末の入力を確かめてから Enter を送ります。`Not sent to` に slash command の理由が出たら、端末で入力と候補を確認してください。`Delivery unconfirmed for` が出たら、送信欄にその文が残り、「届いていないかもしれない」と表示されます。端末に届いていればそのまま送信を取り消さず、`send again` で再送するか `dismiss` で表示だけ消してください。同じ文をそのまま送信し直す操作は止められます。遅れて端末から受理が返れば送信欄は自動で空になります。
 
 - active pane が正しいか
 - IME composition 中ではないか

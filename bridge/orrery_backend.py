@@ -3291,9 +3291,13 @@ async def log_unrouted_prompt(request: web.Request) -> web.Response:
     reason = data.get('reason')
     if reason not in ('target-unavailable', 'target-changed', 'attachment-failed',
                       'terminal-attach-refused', 'terminal-attach-timeout', 'terminal-attach-limit',
-                      'question-with-other-recipients', 'dispatch-failed', 'preparation-failed'):
+                      'question-with-other-recipients', 'dispatch-failed', 'preparation-failed',
+                      'delivery-unconfirmed', 'delivered-not-cleared'):
         return web.json_response({'error': 'invalid prompt routing result'}, status=400)
-    log_agent_action('submit-prompt', data.get('recipient'), 'refused', reason)
+    # The sender may already have the prompt: an acknowledgment that never came
+    # back is not the same outcome as a paste that was refused.
+    status = 'unknown' if reason in ('delivery-unconfirmed', 'delivered-not-cleared') else 'refused'
+    log_agent_action('submit-prompt', data.get('recipient'), status, reason)
     return web.Response(status=204)
 
 

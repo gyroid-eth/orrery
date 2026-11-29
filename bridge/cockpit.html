@@ -929,6 +929,15 @@
   .sendguard[hidden]{display:none}
   .sendguard .sg-msg{flex:1;font-size:11.5px;color:var(--ink);line-height:1.45}
   .sendguard .sg-msg code{font-family:var(--mono);color:#ffd0c8}
+  /* ── an unacknowledged send: it may already be in the terminal, so the
+     identical text cannot leave again without saying so first ── */
+  .unconfirmed{position:absolute;left:18px;right:18px;bottom:calc(100% + 4px);z-index:6;
+    display:flex;align-items:center;gap:9px;padding:9px 12px;
+    background:linear-gradient(180deg,rgba(122,86,10,.72),rgba(66,48,8,.58));
+    border:1px solid var(--amber);border-radius:8px;
+    box-shadow:0 0 0 1px rgb(var(--theme-accent-rgb) / .3),0 -6px 24px rgba(0,0,0,.4)}
+  .unconfirmed[hidden]{display:none}
+  .unconfirmed .sg-msg{flex:1;font-size:11.5px;color:var(--ink);line-height:1.45}
   /* ── NETWORK view: the telemetry dashboard embedded same-origin ── */
   /* the network view is a workspace, not a dialog — fill the window
      (its overlay drops the generic 11vh top padding) */
@@ -1559,6 +1568,14 @@
             <button class="modal-btn primary" id="sendGuardFix" type="button"></button>
             <button class="modal-btn" id="sendGuardRaw" type="button">send as typed</button>
             <button class="modal-btn" id="sendGuardCancel" type="button">cancel</button>
+          </div>
+          <!-- The terminal never acknowledged this send, though the paste may
+               already be there. Say so instead of leaving the text as if it had
+               never left, and never let the same text out twice by accident. -->
+          <div class="unconfirmed" id="promptUnconfirmed" hidden>
+            <span class="sg-msg" id="promptUnconfirmedMsg" role="status"></span>
+            <button class="modal-btn primary" id="promptUnconfirmedAgain" type="button">send again</button>
+            <button class="modal-btn" id="promptUnconfirmedDismiss" type="button">dismiss</button>
           </div>
         </div>
       </div>
@@ -9967,6 +9984,10 @@ const sendGuardMsg=document.getElementById('sendGuardMsg');
 const sendGuardFix=document.getElementById('sendGuardFix');
 const sendGuardRaw=document.getElementById('sendGuardRaw');
 const sendGuardCancel=document.getElementById('sendGuardCancel');
+const promptUnconfirmed=document.getElementById('promptUnconfirmed');
+const promptUnconfirmedMsg=document.getElementById('promptUnconfirmedMsg');
+const promptUnconfirmedAgain=document.getElementById('promptUnconfirmedAgain');
+const promptUnconfirmedDismiss=document.getElementById('promptUnconfirmedDismiss');
 
 /* sent-prompt history: the composer-native equivalent of the TUI's esc-esc
    prompt editing — ↑ recalls a past prompt into the box for editing/resend. */
@@ -10092,30 +10113,79 @@ function composerTargetPresent(target){
 }
 let promptSubmissionSequence=0,promptAttemptSequence=0,promptAckSequence=0;
 let readerReply=null,promptBusy=false;
-const composerAcks=new Map(),composerAttaching=new Map();
+const composerAcks=new Map(),composerAttaching=new Map(),lateAcks=new Map();
+/* An answer the cockpit has stopped waiting for is still proof of delivery. */
+const COMPOSER_ACK_GRACE=60000;
+/* A submit the terminal never acknowledged may already be sitting in its
+   editor. The text stays (nothing is lost), but it says so, and the identical
+   text cannot leave a second time without an explicit decision. */
+let unconfirmedSend=null;
 
 function receiveComposerAck(message){
   const pending=composerAcks.get(message.id);
-  if(pending?.paneId===message.paneId)pending.done(message.status);
+  if(pending?.paneId===message.paneId){pending.done(message.status);return;}
+  const late=lateAcks.get(message.id);
+  if(late?.paneId===message.paneId)late.done(message.status);
 }
 function cancelComposerAcks(){
-  for(const pending of composerAcks.values())pending.done('unknown');
+  for(const pending of [...composerAcks.values()])pending.done('unknown');
+  for(const late of [...lateAcks.values()])clearTimeout(late.expiry);
+  lateAcks.clear();
 }
-function logUnroutedPrompt(recipient,reason){
+function reportPromptOutcome(recipient,reason){
   void fetch('/telemetry/prompt-routing-failure',{
     method:'POST',headers:{'Content-Type':'application/json'},keepalive:true,
     body:JSON.stringify({recipient,reason}),
   }).catch(()=>{});
 }
-function requestComposerInput(target,message){
+function logUnroutedPrompt(recipient,reason){
+  reportPromptOutcome(recipient,reason);
+}
+function hideUnconfirmedSend(){
+  unconfirmedSend=null;promptUnconfirmed.hidden=true;
+}
+function markUnconfirmedSend(text,records){
+  for(const record of records)reportPromptOutcome(record.name,'delivery-unconfirmed');
+  // A late answer may already have proven delivery and emptied the composer.
+  if(text.trim()&&promptInput.value.trim()!==text.trim())return;
+  unconfirmedSend={text,names:records.map(record=>record.name)};
+  promptUnconfirmedMsg.textContent=`Delivery unconfirmed → ${unconfirmedSend.names.join(', ')} · `+
+    'the prompt may already be there, so check the terminal before sending it again.';
+  promptUnconfirmed.hidden=false;
+}
+function clearDeliveredDraft(name,text){
+  const held=promptInput.value.trim();
+  if(held!==text.trim()||!held&&!promptFiles.entries.length)return false;
+  reportPromptOutcome(name,'delivered-not-cleared');
+  hideUnconfirmedSend();
+  pushPromptHistory(promptInput.value);
+  promptInput.value='';readerReply?.clear();promptFiles.clear();saveDraft();
+  return true;
+}
+function requestComposerInput(target,message,onLate=null){
   return new Promise(resolve=>{
     const id=Date.now()+':'+(++promptAckSequence);
+    let timer=0,expiry=0;
+    const report=status=>['accepted','sent','refused','completion-mismatch','completion-unverified','paste-unavailable'].includes(status)?status:'unknown';
     const done=status=>{
-      clearTimeout(timer);composerAcks.delete(id);
-      resolve(['accepted','sent','refused','completion-mismatch','completion-unverified','paste-unavailable'].includes(status)?status:'unknown');
+      clearTimeout(timer);clearTimeout(expiry);
+      composerAcks.delete(id);lateAcks.delete(id);
+      resolve(report(status));
     };
     const timeout=message.type==='submit-prompt'&&targetProgram(target.session)==='agy'?32000:6500;
-    const timer=setTimeout(()=>done('unknown'),timeout);
+    timer=setTimeout(()=>{
+      composerAcks.delete(id);
+      // Stop waiting, but keep the receipt: a submit that already reached the
+      // terminal can still answer late, and that answer is what proves it.
+      if(message.type==='submit-prompt'&&onLate){
+        const entry={paneId:target.paneId,expiry:0,done:status=>{
+          clearTimeout(entry.expiry);lateAcks.delete(id);onLate(report(status));
+        }};
+        lateAcks.set(id,entry);
+        entry.expiry=expiry=setTimeout(()=>lateAcks.delete(id),COMPOSER_ACK_GRACE);
+      }
+      resolve('unknown');
+    },timeout);
     composerAcks.set(id,{done,paneId:target.paneId});
     const payload={...message,paneId:target.paneId,session:target.session,incarnation:target.incarnation,inputAck:id};
     for(const key of ['mail_instance_id','mail_agent_id']){
@@ -10279,7 +10349,11 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         const text=formatted?formatted.prefix+body:compose(body,record).replace(/^(\/[\p{L}\p{N}_.:-]+)[ \t]+$/u,'$1');
         if(formatted&&inspectPrompt(text,record.vocabulary)){problem='Invalid document reply';continue;}
         receipt=trackPrompt(target,text,formatted?formatted.prefix+record.draft:compose(record.draft,record),entries);
-        status=await requestComposerInput(target,{type:'submit-prompt',data:text});
+        status=await requestComposerInput(target,{type:'submit-prompt',data:text},late=>{
+          // The terminal answered after the cockpit stopped waiting: the prompt
+          // is where the user thought it was, so the held text must go.
+          if(late==='accepted'||late==='sent')clearDeliveredDraft(record.name,draft);
+        });
         if(status==='completion-mismatch'){
           status='refused';problem='Terminal selected a different slash command';
         }else if(status==='completion-unverified'){
@@ -10317,8 +10391,11 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
     if(refused.length||unknown.length){
       if(explicit)promptRecipients.set(results.filter(record=>record.status!=='accepted').map(record=>record.name));
       if(sent.length)pushPromptHistory(draft);
+      // Delivery is not "nothing happened": keep the text, but mark it and keep
+      // the same text from going out again by reflex.
+      if(unknown.length)markUnconfirmedSend(draft,unknown);
     }else{
-      promptRecipients.set([]);clearSentDraft(draft);
+      hideUnconfirmedSend();promptRecipients.set([]);clearSentDraft(draft);
     }
   }catch(error){
     showToast(String(error?.message||error),true);
@@ -10337,6 +10414,13 @@ function sendPrompt(opts={}){
   const draft=promptInput.value;
   const entries=promptFiles.entries;
   if(!draft.trim()&&!entries.length)return;
+  if(unconfirmedSend&&draft.trim()&&draft.trim()===unconfirmedSend.text.trim()){
+    // The last submit may already be in the terminal. Repeating it by reflex
+    // would deliver the same text twice; make that a deliberate choice.
+    promptUnconfirmed.hidden=false;
+    showToast(`Delivery unconfirmed for ${unconfirmedSend.names.join(', ')} — check the terminal before sending it again`,true);
+    return;
+  }
   const target=captureComposerTarget();
   const names=promptRecipients.names;
   const action=!names.length&&pendingAgentAction(target?.session);
@@ -10441,6 +10525,17 @@ sendGuardFix.addEventListener('click',()=>{
 });
 sendGuardRaw.addEventListener('click',()=>{hideSendGuard();sendPrompt({bypassGuard:true});});
 sendGuardCancel.addEventListener('click',()=>{hideSendGuard();promptInput.focus();});
+promptUnconfirmedAgain.addEventListener('click',()=>{
+  const text=unconfirmedSend?.text;
+  hideUnconfirmedSend();
+  if(text&&!promptInput.value.trim())promptInput.value=text;
+  saveDraft();
+  sendPrompt();
+});
+promptUnconfirmedDismiss.addEventListener('click',()=>{
+  hideUnconfirmedSend();
+  promptInput.focus();
+});
 
 /* A paste stages browser files first. On Mac, Finder can expose only file
    URLs to the page, so use the local clipboard reader for that fallback. */
