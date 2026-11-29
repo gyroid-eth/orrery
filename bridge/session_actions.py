@@ -43,7 +43,7 @@ def message(value):
 
 
 def valid_action(action, value):
-    if action == "exit":
+    if action in {"exit", "resume"}:
         return value is None
     if action == "computer_use":
         return value in COMPUTER
@@ -107,6 +107,20 @@ def exitable(row, fresh):
     if fresh:
         return row.get("running") is True and row.get("retired") is not True
     return row.get("category") in {"agent", "finished"}
+
+
+def resume_control(row, fresh):
+    category = row.get("category")
+    if row.get("running") is not False or category not in {"gone", "retired", "finished"}:
+        return False, ""
+    if fresh or row.get("resume_capability") not in {"ready", "verification_required"}:
+        return False, "Resume is unavailable for this conversation"
+    if category == "finished":
+        if str(row.get("program") or "").startswith("antigravity"):
+            return False, "Exit the remaining Antigravity terminal before resuming"
+        if not start(row):
+            return False, "The stopped terminal could not be verified"
+    return True, ""
 
 
 def _write_fields(revision):
@@ -307,6 +321,15 @@ class SessionActions:
                 self.active[name] = "exiting"
                 await self._stop(row, ref, authorized, history=history)
                 result = dict(ok=True, result="exited", stopped=True)
+            elif action == "resume":
+                can_resume, reason = resume_control(row, self.fresh)
+                if not can_resume:
+                    raise Refused(reason or "This session is no longer stopped")
+                self.active[name] = "resuming"
+                resumed = await self._write(authorized, "/api/jump", {"session": name, "open": False}, stage="resume")
+                if resumed.get("action") != "resumed":
+                    raise Refused("Telemetry did not confirm a resume", stage="resume")
+                result = dict(ok=True, result="resumed", warning=message(resumed.get("warning")))
             else:
                 changes = value if action == "permissions" else {action: value}
                 if original is not None and any(
@@ -393,7 +416,7 @@ async def desktop_action(request):
         expected = body.get("expected")
         if (set(body) != {"session", "action", "value", "api", "expected"}
                 or not isinstance(name, str) or NAME.fullmatch(name) is None
-                or action == "exit" or not valid_action(action, value)
+                or action in {"exit", "resume"} or not valid_action(action, value)
                 or type(api) is not int or api < 45
                 or not isinstance(expected, dict) or set(expected) - set(TARGET)):
             raise ValueError("Invalid session action request")

@@ -58,6 +58,67 @@ def test_desktop_roster_controls_supply_choices_and_observation(harness, options
     asyncio.run(run())
 
 
+@pytest.mark.parametrize('harness,category,capability', [
+    ('claude','retired','verification_required'), ('codex','finished','ready'),
+    ('dsh','gone','ready'), ('hermes','gone','ready'), ('antigravity','gone','ready'),
+])
+def test_plain_resume_uses_the_desktop_jump_and_preserves_saved_permissions(harness, category, capability):
+    async def run():
+        row = dict(roster_row(harness, running=False), category=category, resume_capability=capability,
+                   permission_resume_supported=False, permission_controls={})
+        if category == 'finished':
+            row['session_action_revision'] = LAUNCH
+        calls = []
+        async def dashboard(path, payload=None, *, timeout):
+            if path == '/api/agents':
+                return {'agents':[row]}
+            calls.append((path, payload))
+            return {'ok':True, 'action':'resumed'}
+        mobile = MobileSessions(SessionActions(dashboard), lambda:True)
+        view = await mobile.request(dict(action='view', name=NAME, resume=True), SCOPE)
+        assert view['can_resume'] and view['ticket'] and not calls
+        resume = dict(action='resume', ticket=view['ticket'])
+        assert not (await mobile.request(resume, ('different@example.test', SCOPE[1])))['ok']
+        assert not (await mobile.request(resume, (SCOPE[0], 'c'*32)))['ok']
+        assert (await mobile.request(resume, SCOPE)) == {'ok':True, 'result':'resumed', 'warning':''}
+        assert not (await mobile.request(resume, SCOPE))['ok']
+        assert calls == [('/api/jump', {'session':NAME, 'open':False})]
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('case', ['changed_identity','running','husk','no_history','legacy_view','disabled','already_running'])
+def test_plain_resume_refuses_stale_or_unsupported_review(case):
+    async def run():
+        enabled = True
+        row = dict(roster_row('codex', running=False), resume_capability='ready')
+        if case == 'no_history':
+            row['resume_capability'] = 'no_history'
+        if case == 'husk':
+            row.update(program='antigravity', category='finished', session_action_revision=LAUNCH)
+        writes = []
+        async def dashboard(path, payload=None, *, timeout):
+            if path == '/api/agents':
+                return {'agents':[dict(row)]}
+            writes.append(path)
+            return {'ok':True, 'action':'already_running'}
+        mobile = MobileSessions(SessionActions(dashboard), lambda:enabled)
+        fields = {} if case == 'legacy_view' else {'resume':True}
+        view = await mobile.request(dict(action='view', name=NAME, **fields), SCOPE)
+        if case == 'legacy_view':
+            assert 'can_resume' not in view
+        if case in {'no_history','husk'}:
+            assert not view['can_resume'] and view['resume_reason']
+        if case == 'changed_identity':
+            row['history_session_id'] = 'replacement'
+        if case == 'running':
+            row['running'] = True
+        if case == 'disabled':
+            enabled = False
+        assert not (await mobile.request(dict(action='resume', ticket=view['ticket']), SCOPE))['ok']
+        assert writes == (['/api/jump'] if case == 'already_running' else [])
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("case", ["success", "invalidated", "different_scope", "preflight_refused",
                                    "changed_after_stop", "resume_refused", "disabled_after_check",
                                    "unsupported_setting", "unavailable_after_stop"])
@@ -230,7 +291,10 @@ def test_session_flag_is_opt_in_to_preserve_old_terminal_clients():
         coordinator = InputCoordinator(SimpleNamespace(), None, enabled=True, session_controls=SimpleNamespace())
         base = dict(contract=CONTRACT, owner=SCOPE[0], reader_epoch=SCOPE[1])
         assert "session_controls" not in await coordinator.request("capability", base)
-        assert (await coordinator.request("capability", base, session_capability=True))["session_controls"] is True
+        legacy = await coordinator.request("capability", base, session_capability=True)
+        assert legacy["session_controls"] is True and "session_resume" not in legacy
+        current = await coordinator.request("capability", base, session_capability=True, session_resume_capability=True)
+        assert current["session_controls"] is True and current["session_resume"] is True
     asyncio.run(run())
 
 
