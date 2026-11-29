@@ -31,7 +31,8 @@ mailEl.innerHTML='<div class="mailview-list"><div class="mailcards"></div></div>
   '<div class="mailfilters" id="mailFilters" role="group" aria-label="Filter agent mail" hidden></div>'+
   '<aside class="maildrawer" role="dialog" aria-label="Mail thread" hidden>'+
   '<div class="drawer-head"></div><div class="drawer-scroll">'+
-  '<div class="drawer-body"></div><div class="thread-chain" hidden></div></div></aside>';
+  '<div class="drawer-body"></div><p class="mail-path-status" role="status" hidden></p>'+
+  '<div class="thread-chain" hidden></div></div></aside>';
 const listEl=mailEl.querySelector('.mailview-list');
 const filterEl=mailEl.querySelector('.mailfilters');
 filterButton.parentElement.appendChild(filterEl);
@@ -40,6 +41,7 @@ const drawerEl=mailEl.querySelector('.maildrawer');
 const drawerHead=drawerEl.querySelector('.drawer-head');
 const drawerScroll=drawerEl.querySelector('.drawer-scroll');
 const drawerBody=drawerEl.querySelector('.drawer-body');
+const drawerPathStatus=drawerEl.querySelector('.mail-path-status');
 const drawerChain=drawerEl.querySelector('.thread-chain');
 
 const icons={
@@ -687,13 +689,11 @@ function mailRowAction(label=''){
   return '<button class="mail-row-open" type="button" aria-haspopup="dialog" aria-label="'+E(label)+'"></button>';
 }
 function detailHtml(message){
-  return routeHtml(message)+'<h2>'+E(titleFor(message))+'</h2><div class="mail-md conversation-text"></div>'+
-    '<p class="mail-path-status" role="status" hidden></p>';
+  return routeHtml(message)+'<h2>'+E(titleFor(message))+'</h2><div class="mail-md conversation-text"></div>';
 }
 function renderDrawerBody(message){
   const host=drawerBody.querySelector('.mail-md'),body=message.body_md??message.excerpt;
   if(paintedBody?.host===host&&paintedBody.body===body&&paintedBody.key===message.key)return;
-  cancelPathPreview();
   const item={host,body,key:message.key};paintedBody=item;
   host.textContent=body||'No message text';
   host.classList.toggle('md-empty',!body);
@@ -751,8 +751,10 @@ function renderDrawer({initial=false}={}){
   const shown=message||state.request||assignment.request;
   const body=detailHtml(shown)+
     (state.failed?'<p class="drawer-empty" role="status">Could not load the full message. Reopen it to retry.</p>':'');
+  const previousBody=paintedBody;
   paintPeerMarkup(drawerBody,body);
   renderDrawerBody(shown);
+  if(previousBody!==paintedBody)cancelPathPreview();
   drawerChain.hidden=Boolean(message||!entries.length);
   const inferred=new Set(assignment.inferred);
   const chain=entries.map(item=>replyHtml(item,inferred.has(item))).join('');
@@ -911,8 +913,7 @@ drawerEl.addEventListener('click',event=>{
   }
 });
 function pathPreviewStatus(message){
-  const status=drawerBody.querySelector('.mail-path-status');
-  if(status){status.textContent=message;status.hidden=!message;}
+  drawerPathStatus.textContent=message;drawerPathStatus.hidden=!message;
 }
 function cancelPathPreview(){
   pathPreview?.abort();pathPreview=null;pathPreviewStatus('');
