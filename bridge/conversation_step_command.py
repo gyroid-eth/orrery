@@ -5,17 +5,12 @@ import re
 import shlex
 
 from conversation_steps import codex_completed_item
+from terminal_display import terminal_display
 
 CLAUDE_COMMAND_TOOLS = frozenset({'Bash'})
 MAX_LINES = 400
 MAX_OUTPUT_BYTES = 64 * 1024
 MAX_COMMAND_BYTES = 8 * 1024
-ANSI = re.compile(
-    r'(?:\x1b\]|\x9d)[^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c|$)'
-    r'|(?:\x1b[P^_X]|[\x90\x98\x9e\x9f])[^\x1b\x9c]*(?:\x1b\\|\x9c|$)'
-    r'|(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]'
-    r'|\x1b[ -/]*[0-~]|[\x00-\x08\x0b-\x1f\x7f-\x9f]'
-)
 CLAUDE_EXIT = re.compile(r'\AExit code (-?\d{1,10})(?:\r?\n|\Z)')
 CLAUDE_INTERRUPTED = '[Request interrupted by user for tool use]'
 
@@ -95,8 +90,8 @@ def native_command(provider, step):
         exit_code = _exit_code(step.output.get('exit_code'))
     else:
         output, exit_code = step.output, _exit_code(step.metadata.get('exit_code'))
-    return Command(command, output if isinstance(output, str) else '', exit_code,
-                   output_recorded=isinstance(output, str))
+    return Command(command, output if isinstance(output, str) else '', exit_code, truncated=step.truncated,
+                   output_recorded=isinstance(output, str) or step.truncated)
 
 
 def _shell_text(command):
@@ -109,7 +104,7 @@ def _shell_text(command):
 
 
 def _clean(text):
-    return ANSI.sub('', text.replace('\r\n', '\n').replace('\r', '\n'))
+    return terminal_display(text.replace('\r\n', '\n').replace('\r', '\n'))
 
 
 def _cap_bytes(text, limit):

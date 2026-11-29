@@ -31,9 +31,8 @@ from conversation_history import conversation_binding as binding
 from conversation_images import input_images, saved_path, dsh_image_path
 from conversation_markdown_images import IMAGE_EXT, local_image_target, markdown_image_targets
 from conversation_steps import step_image_path
-import conversation_step_command as step_command
 import conversation_step_detail as step_detail
-import conversation_step_diff as step_diff
+from terminal_display import terminal_display
 from mobile_attachment_store import ATTACHMENT_NAME, DIRECTORIES, FILE_SUFFIX, attachment_label, valid_extension
 
 MAX_RECORD=1024*1024
@@ -122,7 +121,7 @@ def _step_inputs(stream, event_id, call_id, records=None):
         call,_,call_digest=stream.claude_step_at(call_id,records)
         result,metadata,digest=stream.claude_step_at(event_id,records)
         return (call,result,metadata), (digest,call_digest)
-    if stream.provider=='antigravity' and call_id is None:
+    if stream.provider in {'dsh','antigravity'} and call_id is None:
         call,index,digest=stream.native_step_at(event_id,records)
         step=step_detail.native_step(stream.provider,call,index,None)
         if step is not None:return (step,), (digest,)
@@ -432,69 +431,39 @@ class ReferenceStore:
 
     def decorate_step_details(self,row,stream,events,records):
         provider=getattr(stream,'provider',None)
+        supported=lambda tool:step_detail.supported_tool(provider,tool)
         calls={}
-        command_tools=step_detail.SHELL_TOOLS.get(provider,())
-        edit_tools=step_detail.EDIT_TOOLS.get(provider,())
-        if provider=='claude':
-            command_tools,edit_tools=step_command.CLAUDE_COMMAND_TOOLS,step_diff.CLAUDE_EDIT_TOOLS
-        elif provider=='codex':
-            command_tools,edit_tools={'Shell'},{'apply_patch'}
-        tools=set(command_tools)|set(edit_tools)
-        if not tools:return
         paired=provider in {'claude','dsh','hermes'}
         if paired:
             seen={step['id']:event for event in events if (step:=event.get('step',{})).get('phase')=='call'}
-            calls={key:(event['id'],event['step']['tool']) for key,event in seen.items() if event['step'].get('tool') in tools}
+            calls={key:(event['id'],event['step']['tool']) for key,event in seen.items() if supported(event['step'].get('tool'))}
             missing=[event for event in events if (step:=event.get('step',{})).get('phase')=='result'
                      and step['id'] not in seen]
             if provider=='claude':
                 positions={event['step']['id']:int(event['id'].split(':',1)[0]) for event in missing}
-                calls.update(stream.claude_step_calls_before(positions,tools))
+                calls.update(stream.claude_step_calls_before(positions,step_detail.claude_tools()))
             else:
                 calls.update(stream.native_step_calls_before(missing))
         owner,inode=binding(row),identity(stream)
         grants=[]
         for event in events:
             step=event.get('step',{})
+            phase,tool=step.get('phase'),step.get('tool')
             call=None
-            if paired:
+            if paired and phase=='result':
                 match=calls.get(step.get('id'))
-                if step.get('phase')!='result' or match is None:continue
+                if match is None:continue
                 call,tool=match
-            else:
-                if step.get('phase')!='complete':continue
-                tool=step.get('tool')
-            if tool not in tools:continue
-            is_command=tool in command_tools
-            if provider in {'claude','codex'} and not is_command and step.get('status')!='done':continue
+            elif not (paired and provider=='dsh' and phase=='call' or not paired and phase=='complete'):
+                continue
+            if not supported(tool):continue
             try:
                 inputs,digests=_step_inputs(stream,event['id'],call,records)
-                fields={}
-                kind='step_command'
-                if is_command:
-                    if provider in {'claude','codex'}:
-                        build=step_command.claude_command if provider=='claude' else step_command.codex_command
-                        command=build(*inputs)
-                    else:
-                        command=step_command.native_command(provider,inputs[0])
-                        fields['detail_kind']='command'
-                    if command is None:continue
-                    if command.exit_code is not None:fields['exit_code']=command.exit_code
-                    if command.interrupted or command.exit_code not in (None,0):fields['status']='failed'
-                else:
-                    build={'claude':step_diff.claude_diff,'codex':step_diff.codex_diff,
-                           'dsh':step_diff.dsh_diff}.get(provider)
-                    changes=step_diff.stat(build(*inputs)) if build and step.get('status')=='done' else None
-                    if changes is not None:
-                        fields['diff_stat']=changes
-                        kind='step_diff'
-                    elif provider in step_detail.EDIT_TOOLS:
-                        fields['detail_kind']='tool'
-                    else:
-                        continue
+                detail=step_detail.recorded_detail(provider,inputs)
+                if detail is None:continue
             except (OSError,ValueError,TypeError,KeyError,RecursionError):
                 continue
-            grants.append((event,call,digests,kind,fields))
+            grants.append((event,call,digests,detail.reference_kind,detail.fields))
         if not grants:return
         with self.lock:
             self.prune()
@@ -528,7 +497,7 @@ class ReferenceStore:
             self.decorate_input(row,stream,event,item,digest,exclude=attachments)
             return
         if projection['diff']:
-            event['diff']=projection['diff'];event['diff_status']=projection['diff_status']
+            event['diff']=terminal_display(projection['diff']);event['diff_status']=projection['diff_status']
         step=event.get('step',{})
         image=step_image_path(item) if step.get('phase') in {'call','complete'} and step.get('status')!='failed' else None
         paths=[(value,False) for value in projection['paths']]
@@ -742,28 +711,12 @@ class ReferenceStore:
             raise PreviewUnavailable('reference_expired') from None
 
     def read_step_diff(self,ref,row):
-        def render(provider,inputs):
-            build={'claude':step_diff.claude_diff,'codex':step_diff.codex_diff,
-                   'dsh':step_diff.dsh_diff}[provider]
-            files=build(*inputs)
-            return step_diff.detail(files) if step_diff.stat(files) is not None else None
-        return self.read_step(ref,row,'step_diff',render)
+        return self.read_step(ref,row,'step_diff')
 
     def read_step_command(self,ref,row):
-        def render(provider,inputs):
-            if provider in {'claude','codex'}:
-                build=step_command.claude_command if provider=='claude' else step_command.codex_command
-                command=build(*inputs)
-            else:
-                step=inputs[0]
-                if step.tool in step_detail.EDIT_TOOLS.get(provider,()):
-                    return step_detail.tool_detail(step.arguments,step.output)
-                if step.tool not in step_detail.SHELL_TOOLS.get(provider,()):return None
-                command=step_command.native_command(provider,step)
-            return step_command.detail(command) if command is not None else None
-        return self.read_step(ref,row,'step_command',render)
+        return self.read_step(ref,row,'step_command')
 
-    def read_step(self,ref,row,kind,render):
+    def read_step(self,ref,row,kind):
         with self.lock:
             self.prune()
             entry=self.refs.get(ref)
@@ -775,8 +728,11 @@ class ReferenceStore:
             with open_reader(row,expect_inode=entry['inode']) as stream:
                 inputs,digests=_step_inputs(stream,event_id,call_id)
                 if digests!=expected:raise PreviewUnavailable('reference_expired')
-                result=render(stream.provider,inputs)
-                if result is None or _step_inputs(stream,event_id,call_id)[1]!=expected:
+                detail=step_detail.recorded_detail(stream.provider,inputs)
+                if detail is None or detail.reference_kind!=kind:
+                    raise PreviewUnavailable('reference_expired')
+                result=detail.response()
+                if _step_inputs(stream,event_id,call_id)[1]!=expected:
                     raise PreviewUnavailable('reference_expired')
                 stream.assert_identity()
                 return result

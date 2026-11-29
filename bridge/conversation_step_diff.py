@@ -5,6 +5,7 @@ import json
 import re
 
 from conversation_steps import filename
+from terminal_display import terminal_display
 
 
 CLAUDE_EDIT_TOOLS = frozenset({'Edit', 'MultiEdit', 'Write'})
@@ -211,7 +212,7 @@ def stat(files):
 def detail(files):
     separate = len(files) > 1
     hunks = []
-    result = dict(ok=True, path=f'{len(files)} files' if separate else files[0].path,
+    result = dict(ok=True, path=f'{len(files)} files' if separate else terminal_display(files[0].path),
                   new_file=all(file.new_file for file in files), hunks=hunks, truncated=False)
     # Measure the actual compact JSON response, including JSON escaping.
     size = len(encode(result))
@@ -219,10 +220,10 @@ def detail(files):
     for file in files:
         for hunk in file.hunks:
             header = f'{hunk.header} {file.path}' if separate else hunk.header
-            value = dict(header=header, lines=[])
+            value = dict(header=terminal_display(header), lines=[])
             overhead = len(encode(value)) + bool(hunks)
             for line in hunk.lines:
-                value_line = dict(op=line[0], text=line[1:])
+                value_line = dict(op=line[0], text=terminal_display(line[1:]))
                 increment = len(encode(value_line)) + bool(value['lines'])
                 if lines >= MAX_LINES or size + overhead + increment > MAX_BYTES:
                     result['truncated'] = True

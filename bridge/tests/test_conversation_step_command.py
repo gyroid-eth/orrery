@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 
 from aiohttp import ClientSession, web
+from types import SimpleNamespace
 import pytest
 
 from test_conversation_history import start
@@ -139,6 +140,8 @@ def test_reference_is_tied_to_its_agent_and_the_two_claude_records(tmp_path, cha
 
 
 def test_detail_endpoint_returns_only_the_requested_command_and_checks_reference_type(tmp_path, monkeypatch):
+    from mobile_access import INPUT_KEY
+
     row = bound(tmp_path, 'codex', [
         codex_record(1, 'SHELL_OUTPUT'),
         codex_record(0, 'OTHER_OUTPUT', ident='shell-two'),
@@ -156,6 +159,7 @@ def test_detail_endpoint_returns_only_the_requested_command_and_checks_reference
         app[backend.HTTP_SESSION_KEY] = object()
         app[backend.TMUX_BIN_KEY] = object()
         app[backend.CONVERSATION_REFERENCES_KEY] = ReferenceStore()
+        access = app[INPUT_KEY] = SimpleNamespace(enabled=False)
         app.router.add_get('/telemetry/conversation', backend.serve_conversation)
         app.router.add_get('/telemetry/conversation/detail', backend.serve_conversation_detail)
         app.router.add_get('/telemetry/conversation/diff', backend.serve_conversation_diff)
@@ -175,6 +179,11 @@ def test_detail_endpoint_returns_only_the_requested_command_and_checks_reference
                     assert response.status == 200 and response.headers['Cache-Control'] == 'no-store'
                     assert await response.json() == dict(ok=True, kind='command', command='printf SHELL_INPUT',
                                                         output='SHELL_OUTPUT', exit_code=1, truncated=False)
+                async with browser.get(base + 'detail', params={'ref': ref, 'mobile': '1'}) as response:
+                    assert response.status == 400 and (await response.json())['error'] == 'reference_expired'
+                access.enabled = True
+                async with browser.get(base + 'detail', params={'ref': ref, 'mobile': '1'}) as response:
+                    assert response.status == 200 and (await response.json())['output'] == 'SHELL_OUTPUT'
                 for path, bad_ref in [('preview', ref), ('diff', ref), ('detail', edit['diff_ref']), ('detail', 'z' * 32)]:
                     async with browser.get(base + path, params={'ref': bad_ref}) as response:
                         assert response.status == 400 and (await response.json())['error'] == 'reference_expired'

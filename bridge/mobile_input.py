@@ -20,6 +20,7 @@ import unicodedata
 from urllib.parse import unquote
 
 from question_screen import question_candidate, valid_choice
+from terminal_display import clean_terminal_text, mask_terminal_text
 
 CONTRACT='orrery-mobile-pane-v1'
 MAX_TEXT_BYTES=4096
@@ -47,14 +48,10 @@ def revision(value):return hashlib.sha256(encode_json(value)).hexdigest()
 def terminal_text(lines, *, max_lines=40, max_bytes=6144):
     if not isinstance(lines,list) or not all(isinstance(x,str) for x in lines):raise InputRefused('preview_unavailable')
     text='\n'.join(lines[-max_lines:]);original=text
-    # Remove complete and unterminated OSC/DCS/CSI sequences. Never interpret
-    # output as HTML, URLs, input, or instructions for the reader itself.
-    text=re.sub(r'(?:\x1b\]|\x9d).*?(?:\x07|\x1b\\|\x9c|$)','',text,flags=re.S)
-    text=re.sub(r'(?:\x1b[P^_]|[\x90\x98\x9e\x9f]).*?(?:\x1b\\|\x9c|$)','',text,flags=re.S)
-    text=re.sub(r'(?:\x1b\[|\x9b)[0-?]*[ -/]*(?:[@-~]|$)','',text)
-    text=re.sub(r'\x1b[ -/]*[0-~]?','',text)
-    text=''.join(c for c in text if c=='\n' or unicodedata.category(c) not in {'Cc','Cf','Cs','Zl','Zp'})
-    removed=text!=original;raw=text.encode('utf-8');shortened=len(lines)>max_lines or len(raw)>max_bytes
+    text=clean_terminal_text(text).replace('\t','')
+    removed=text!=original
+    text=mask_terminal_text(text)
+    raw=text.encode('utf-8');shortened=len(lines)>max_lines or len(raw)>max_bytes
     if len(raw)>max_bytes:text=raw[-max_bytes:].decode('utf-8','ignore')
     return text,shortened,removed
 

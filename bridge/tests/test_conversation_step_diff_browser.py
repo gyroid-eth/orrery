@@ -47,9 +47,11 @@ def test_diff_only_fetches_on_click_and_renders_text(cockpit, tmp_path, provider
     assert js("document.querySelector('.conversation-step-diff-text').textContent") == INERT
     assert js("document.getElementById('fixture-inert')===null")
     assert js("document.querySelector('.conversation-step-diff-fold').textContent") == 'Show 4 more lines'
-    js("document.querySelector('.conversation-step-diff-fold').click()")
+    js("const fold=document.querySelector('.conversation-step-diff-fold');fold.focus();fold.click()")
     assert js("document.querySelectorAll('.conversation-step-diff-line').length") == 12
-    js("document.querySelector('.conversation-step-diff-fold').focus();diffToggle.click()")
+    assert js("!document.querySelector('.conversation-step-diff-fold')")
+    assert js("document.activeElement===document.querySelector('.conversation-step-diff-code')")
+    js('diffToggle.click()')
     assert js("document.activeElement===diffToggle&&diffToggle.getAttribute('aria-expanded')==='false'")
     assert js('diffReads.length') == 1
 
