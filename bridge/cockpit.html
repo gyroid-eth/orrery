@@ -6004,6 +6004,12 @@ function handle(msg){
   switch(msg.type){
     case 'input-ack':receiveComposerAck(msg);break;
     case 'approval':readerApproval?.receive(msg);break;
+    case 'session-action-restart':{
+      if(typeof msg.session!=='string'||typeof msg.operation!=='string')break;
+      if(msg.state==='starting')beginSharedPermissionRestart(msg.session,msg.operation);
+      else if(msg.state==='finished')finishSharedPermissionRestart(msg.session,msg.operation,msg.result);
+      break;
+    }
     case "sessions":{
       const notice=document.getElementById('tmuxRestartNotice');
       const text=msg.tmuxRestarted===true
@@ -8047,28 +8053,50 @@ async function loadFinishedSelectAgents(){
   }catch(_){/* The next Select entry can retry. */}
   finally{if(finishedSelectRequest===controller)finishedSelectRequest=null;}
 }
+function beginSharedPermissionRestart(name,operation=null){
+  const existing=permissionRestarts.get(name);
+  if(existing){
+    if(!existing.shared||!operation||existing.operation===operation)return;
+    if(!existing.operation){
+      existing.operation=operation;existing.startedAt=performance.now();
+      return;
+    }
+    clearTimeout(existing.timer);
+  }
+  if(pendingAgentExits.has(name))return;
+  const group=sessionGroups.get(name);
+  const original=currentAgentNamed(name)||existing?.original||(group&&{name,category:'agent',running:true});
+  if(!original)return;
+  permissionRestarts.set(name,{original,keepTab:!!group,incarnation:group?.incarnation,
+    shared:true,operation,startedAt:performance.now()});
+  refreshAgentActionDisplay(name);
+}
+function finishSharedPermissionRestart(name,operation,result){
+  const restart=permissionRestarts.get(name);
+  if(!restart?.shared||restart.accepted||restart.operation&&restart.operation!==operation)return;
+  if(result==='restarted'){
+    restart.accepted=true;
+    reconnectPermissionRestartTab(name,restart);
+  }else finishPermissionRestart(name,{failed:true});
+}
 function observeSharedSessionActions(progress){
   const active=progress?.active||{},outcomes=progress?.outcomes||{};
   for(const [name,phase] of Object.entries(active)){
+    if(phase==='restarting'){beginSharedPermissionRestart(name);continue;}
     if(pendingAgentAction(name))continue;
-    const original=currentAgentNamed(name);
-    if(!original)continue;
     if(phase==='exiting'){
       const exit=beginAgentExit(name);
       if(exit)exit.shared=true;
-    }else if(phase==='restarting'){
-      permissionRestarts.set(name,{
-        original,keepTab:sessionGroups.has(name),incarnation:sessionGroups.get(name)?.incarnation,shared:true,
-      });
-      refreshAgentActionDisplay(name);
     }
   }
   for(const [name,restart] of permissionRestarts){
     if(!restart.shared||restart.accepted||active[name]==='restarting')continue;
-    if(outcomes[name]?.result==='restarted'){
-      restart.accepted=true;
-      reconnectPermissionRestartTab(name,restart);
-    }else finishPermissionRestart(name,{failed:true});
+    const outcome=outcomes[name];
+    if(!restart.operation||outcome?.operation===restart.operation){
+      finishSharedPermissionRestart(name,outcome?.operation,outcome?.result);
+    }else if(performance.now()-restart.startedAt>240000){
+      finishPermissionRestart(name,{failed:true});
+    }
   }
   for(const [name,action] of pendingAgentExits){
     if(!action.shared||action.accepted||active[name]==='exiting')continue;

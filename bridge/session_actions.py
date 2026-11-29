@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import secrets
 import time
 
 from aiohttp import ClientError, ClientTimeout, web
@@ -109,16 +110,23 @@ def _write_fields(revision):
 
 
 class SessionActions:
-    def __init__(self, dashboard, *, fresh=False):
+    def __init__(self, dashboard, *, fresh=False, announce_restart=None):
         self.dashboard = dashboard
         self.fresh = fresh
+        self.announce_restart = announce_restart
         self.active = {}
+        self.restart_ids = {}
         self.recent = {}
 
     def progress(self):
         now = time.monotonic()
         self.recent = {name:item for name,item in self.recent.items() if item[0] > now}
         return dict(active=dict(self.active), outcomes={name:item[1] for name,item in self.recent.items()})
+
+    async def _announce(self, name, operation, state, result=None):
+        if self.announce_restart is not None:
+            await self.announce_restart(dict(type="session-action-restart", session=name,
+                                             operation=operation, state=state, result=result))
 
     async def row(self, name, ref=None):
         answer = await self.dashboard("/api/agents", timeout=12)
@@ -223,7 +231,12 @@ class SessionActions:
             if checked.get("action") != "validated":
                 raise Refused("Telemetry did not validate the permission change")
         if effect == "restart":
-            self.active[row["name"]] = "restarting"
+            name = row["name"]
+            self.active[name] = "restarting"
+            operation = self.restart_ids[name] = secrets.token_hex(12)
+            # Queue the announcement on the desktop socket before Exit can
+            # trigger any pane/session close frames on that same socket.
+            await self._announce(name, operation, "starting")
             stopped = await self._stop(row, ref, authorized, history=history if checked_restart else None, permission=True)
             if not authorized():
                 raise Refused("Resume skipped because Send from phone was turned off",
@@ -294,10 +307,19 @@ class SessionActions:
         except (OSError, ClientError, TimeoutError, KeyError, TypeError, ValueError):
             return dict(ok=False, error="Could not verify the session in Telemetry", stage="check")
         finally:
-            phase = self.active.pop(name)
-            if phase in ("exiting", "restarting"):
-                self.progress()
-                self.recent[name] = (time.monotonic()+30, dict(phase=phase, result=(result or {}).get("result")))
+            phase = self.active[name]
+            operation = self.restart_ids.pop(name, None)
+            try:
+                if phase in ("exiting", "restarting"):
+                    self.progress()
+                    outcome = dict(phase=phase, result=(result or {}).get("result"))
+                    if operation is not None:
+                        outcome["operation"] = operation
+                    self.recent[name] = (time.monotonic()+30, outcome)
+                    if operation is not None:
+                        await self._announce(name, operation, "finished", outcome["result"])
+            finally:
+                del self.active[name]
 
 
 async def dashboard_request(session, origin, audit, path, payload=None, *, timeout):

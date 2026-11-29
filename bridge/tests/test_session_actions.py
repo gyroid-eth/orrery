@@ -46,3 +46,38 @@ def test_desktop_and_phone_share_exclusion_and_progress(first):
         assert (await task)["ok"]
         assert actions.progress() == {"active":{}, "outcomes":{NAME:{"phase":"exiting","result":"exited"}}}
     asyncio.run(run())
+
+
+def test_desktop_restart_announcement_is_queued_before_phone_can_stop_the_pane():
+    async def run():
+        announced = asyncio.Event()
+        allow_announcement = asyncio.Event()
+        events, writes = [], []
+        async def publish(event):
+            events.append(event)
+            if event["state"] == "starting":
+                announced.set()
+                await allow_announcement.wait()
+
+        async def dashboard(path, payload=None, *, timeout):
+            if path == "/api/agents":
+                return {"agents":[roster_row(running="/api/exit" not in writes)]}
+            writes.append(path)
+            if path == "/api/exit":
+                return {"ok":True}
+            if payload.get("check_only"):
+                return {"ok":True,"action":"validated"}
+            return {"ok":True,"action":"resumed","tools_changed":True}
+
+        mobile = MobileSessions(SessionActions(dashboard, announce_restart=publish), lambda: True)
+        view = await mobile.request(dict(action="view", name=NAME), SCOPE)
+        task = asyncio.create_task(mobile.request(dict(action="computer_use", value="control", ticket=view["ticket"]), SCOPE))
+        await asyncio.wait_for(announced.wait(), 2)
+        assert writes == ["/api/jump"]
+        allow_announcement.set()
+        assert (await task)["result"] == "restarted"
+        assert writes == ["/api/jump", "/api/exit", "/api/jump"]
+        assert [event["state"] for event in events] == ["starting", "finished"]
+        assert events[0]["operation"] == events[1]["operation"]
+        assert events[1]["result"] == "restarted"
+    asyncio.run(run())

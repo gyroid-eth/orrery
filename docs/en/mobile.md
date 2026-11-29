@@ -354,6 +354,10 @@ With **Send from phone** enabled, tap the permission icons to open **Session con
 
 Permission changes are available for eligible agents in legacy mode. In fresh mode, **Exit agent** is available when Cockpit can verify the running launch. The permission rows explain why changes are disabled in fresh mode. If you turn off **Send from phone** after the session exits during a permission change, Reader reports that the session stopped and that it skipped resume.
 
+Desktop and phone share a lock for standard Exit and permission changes. Bulk Reboot resumes sessions separately after stopping them.
+
+For managed Phone access, session controls check the saved Send grant before each write, including changes made with the CLI.
+
 Open **Conversation** to follow the agent’s work. Reader organizes messages, tool activity, and results such as tables into a view you can follow on a phone. Tool operations appear in collapsible groups, and file chips open previews. Use **Show older** to look back when needed.
 
 Speaker headings show a portrait (initials when unavailable), a small provider logo, the agent name and the time. Mail uses the same portraits and logos, preserving the sender's name first. Multiple recipients show all portraits and names when they fit, switching to overlapping portraits and a remaining-recipient count `+N` when space is short. All recipient names remain in the title and accessible label. A peer outside the roster gets only a name, or counts toward `+N` in the portrait-only row. Decorative portraits and initials stay out of selections across messages. High and urgent use a small dot before the subject. Compaction summaries remain short activity lines, separate from human messages.

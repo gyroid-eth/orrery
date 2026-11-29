@@ -975,31 +975,58 @@ def test_api46_pending_codex_resume_displays_the_api_instructions(historical_per
     assert state['trace'][-1] == permission_jump(name, sid, browser_use=True)
 
 
-def test_phone_restart_progress_keeps_the_desktop_row_and_tab_while_the_roster_is_empty(roster):
+@pytest.mark.parametrize("order", ["close-before-roster", "roster-before-close"])
+def test_phone_restart_progress_keeps_the_desktop_row_and_tab_while_the_roster_is_empty(roster, order):
     js, wait, _state = roster
     js("""
       socket=null;clearTimeout(reconnectTimer);
-      send=()=>true;
+      window.sentFrames=[];send=frame=>{sentFrames.push(frame);return true;};
       handle({type:'sessions',sessions:['CopperFixture']});
       handle({type:'reset',session:'CopperFixture',incarnation:'old',panes:[
         {paneId:'%141',width:80,height:24,currentCommand:'codex',active:true}]});
       setActive('%141');
       window.originalGroup=sessionGroups.get('CopperFixture').el;
       window.originalTile=tiles.get('CopperFixture');
-      window.currentSessionFixture={agents:[],session_actions:{active:{CopperFixture:'restarting'},outcomes:{}}};
+      window.originalAgent=currentAgentNamed('CopperFixture');
+      window.currentSessionFixture={agents:[]};
       const oldFetch=window.fetch;
       window.fetch=(url,opts)=>url==='/telemetry/agents?scope=live'
         ?Promise.resolve(new Response(JSON.stringify(currentSessionFixture)))
         :oldFetch(url,opts);
-      pollAgents();
+      handle({type:'session-action-restart',state:'starting',session:'CopperFixture',operation:'phone-restart'});
     """)
     assert js("pendingAgentAction('CopperFixture')==='Restarting'")
-    js("handle({type:'status',state:'closed',session:'CopperFixture',sessionGone:true,incarnation:'old'})")
+    close = "handle({type:'status',state:'closed',session:'CopperFixture',sessionGone:true,incarnation:'old'})"
+    roster_progress = """
+      currentSessionFixture.session_actions={active:{CopperFixture:'restarting'},outcomes:{}};
+      pollAgents();
+    """
+    if order == "close-before-roster":
+        js(close)
+        js("pollAgents()")  # Older HTTP response with no progress cannot drop the socket announcement.
+        js(roster_progress)
+    else:
+        js(roster_progress)
+        js(close)
     assert js("tiles.get('CopperFixture')===originalTile && sessionGroups.get('CopperFixture').el===originalGroup")
+    if order == "close-before-roster":
+        js("""handle({type:'session-action-restart',state:'finished',session:'CopperFixture',
+                       operation:'phone-restart',result:'restarted'})""")
+    else:
+        js("""
+          currentSessionFixture.session_actions={
+            active:{},outcomes:{CopperFixture:{phase:'restarting',operation:'phone-restart',result:'restarted'}}};
+          pollAgents();
+        """)
+    wait("permissionRestarts.get('CopperFixture')?.accepted===true")
+    wait("sentFrames.some(frame=>frame.type==='attach'&&frame.session==='CopperFixture')")
     js("""
-      currentSessionFixture.session_actions={
-        active:{},outcomes:{CopperFixture:{phase:'restarting',result:'restarted'}}};
+      handle({type:'reset',session:'CopperFixture',incarnation:'new',panes:[
+        {paneId:'%143',width:80,height:24,currentCommand:'codex',active:true}]});
+      handle({type:'output',session:'CopperFixture',paneId:'%143',snapshot:true,data:'› '});
+      currentSessionFixture.agents=[originalAgent];
+      currentSessionFixture.session_actions={active:{},outcomes:{}};
       pollAgents();
     """)
-    wait("permissionRestarts.get('CopperFixture')?.accepted===true")
+    wait("!permissionRestarts.has('CopperFixture')&&activeId==='%143'")
     assert js("tiles.get('CopperFixture')===originalTile && sessionGroups.get('CopperFixture').el===originalGroup")

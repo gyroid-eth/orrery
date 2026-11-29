@@ -19,6 +19,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import tempfile
 
 from aiohttp import web
@@ -33,6 +34,40 @@ INPUT_KEY = web.AppKey('mobile_access_input', object)
 CONFIG_KEY = web.AppKey('mobile_access_config', Path)
 SEND_OWNER_KEY = web.AppKey('mobile_access_send_owner', dict)
 HEADERS = {'Cache-Control': 'no-store'}
+SETTINGS_LIMIT = 4096
+
+
+def saved_send_generation(owner: str, path: Path | None = None):
+    """Read the current private, atomically replaced Send grant."""
+    if path is None:
+        home = Path(os.environ.get('AGENTSTACK_HOME') or Path.home() / '.agentstack')
+        path = home / 'mobile.json'
+
+    def identity(info):
+        return (info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns)
+
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, 'rb') as handle:
+            info = os.fstat(handle.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                    or info.st_mode & 0o077 or info.st_size > SETTINGS_LIMIT):
+                return None
+            data = handle.read(SETTINGS_LIMIT + 1)
+            if len(data) > SETTINGS_LIMIT:
+                return None
+            settings = json.loads(data)
+            generation = identity(info)
+            if generation != identity(path.lstat()):
+                return None
+    except (OSError, ValueError):
+        return None
+    reviewed = settings.get('policy_reviewed_at') if isinstance(settings, dict) else None
+    if (not isinstance(reviewed, str) or not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z', reviewed)
+            or settings.get('owner_login') != owner or settings.get('access') is not True
+            or settings.get('send') is not True):
+        return None
+    return generation
 
 
 def helper_path() -> Path:

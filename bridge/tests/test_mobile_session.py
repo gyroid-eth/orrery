@@ -219,3 +219,58 @@ def test_session_flag_is_opt_in_to_preserve_old_terminal_clients():
         assert "session_controls" not in await coordinator.request("capability", base)
         assert (await coordinator.request("capability", base, session_capability=True))["session_controls"] is True
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("reenable", [False, True])
+def test_saved_send_revocation_reaches_an_already_accepted_request(tmp_path, reenable):
+    import json
+    import os
+    from mobile_access import saved_send_generation
+
+    path = tmp_path / "mobile.json"
+
+    def save(send):
+        staged = path.with_suffix(".new")
+        staged.write_text(json.dumps(dict(access=True, send=send, owner_login=SCOPE[0],
+                                          policy_reviewed_at="2026-01-01T00:00:00Z")))
+        staged.chmod(0o600)
+        os.replace(staged, path)
+
+    async def run():
+        save(True)
+        admitted = asyncio.Event()
+        proceed = asyncio.Event()
+        writes = []
+        async def dashboard(route, payload=None, *, timeout):
+            if payload is not None:
+                writes.append(route)
+            if route == "/api/agents":
+                if "/api/exit" in writes:
+                    admitted.set()
+                    await proceed.wait()
+                    return {"agents":[roster_row(running=False)]}
+                return {"agents":[roster_row()]}
+            if route == "/api/exit":
+                return {"ok":True}
+            if payload.get("check_only"):
+                return {"ok":True, "action":"validated"}
+            raise AssertionError("Resume crossed a revoked Send grant")
+
+        mobile = MobileSessions(SessionActions(dashboard), lambda: True,
+                                saved_generation=lambda owner: saved_send_generation(owner, path))
+        view = await mobile.request(dict(action="view", name=NAME), SCOPE, managed_send=True)
+        task = asyncio.create_task(mobile.request(dict(action="computer_use", value="control", ticket=view["ticket"]),
+                                                  SCOPE, managed_send=True))
+        await asyncio.wait_for(admitted.wait(), 2)
+        accepted = saved_send_generation(SCOPE[0], path)
+        save(False)
+        assert saved_send_generation(SCOPE[0], path) is None
+        if reenable:
+            save(True)
+            assert saved_send_generation(SCOPE[0], path) != accepted
+        proceed.set()
+        result = await task
+        assert mobile.generation == 0  # Settings was never opened.
+        assert result == dict(ok=False, stopped=True, error="Resume skipped because Send from phone was turned off")
+        assert writes == ["/api/jump", "/api/exit"]
+    asyncio.run(run())

@@ -1208,6 +1208,17 @@ class WebSocketPeer:
         await self.send(json.dumps(payload, ensure_ascii=False))
 
 
+SESSION_ACTION_PEERS_KEY = web.AppKey("session_action_peers", set)
+
+
+async def announce_session_restart(app, event):
+    async def send(peer):
+        with contextlib.suppress(OSError, RuntimeError, asyncio.TimeoutError):
+            await asyncio.wait_for(peer.send_json(event), 2)
+
+    await asyncio.gather(*(send(peer) for peer in tuple(app[SESSION_ACTION_PEERS_KEY])))
+
+
 @dataclass(frozen=True)
 class WindowSizeSnapshot:
     """tmux window state captured immediately before ORRERY first claims it."""
@@ -5497,6 +5508,9 @@ async def websocket_handler(request: web.Request) -> web.WebSocketResponse:
     tmux_bin = request.app[TMUX_BIN_KEY]
     activity = request.app.get(BACKEND_ACTIVITY_KEY) or BackendActivity()
     activity.websockets.add(response)
+    action_peers = request.app.get(SESSION_ACTION_PEERS_KEY)
+    if action_peers is not None:
+        action_peers.add(peer)
     legacy = isinstance(manager, SessionBridgeManager) and isinstance(tmux_bin, LegacyTargetBoundary)
     refresher: asyncio.Task[None] | None = None
 
@@ -5559,6 +5573,8 @@ async def websocket_handler(request: web.Request) -> web.WebSocketResponse:
             }:
                 break
     finally:
+        if action_peers is not None:
+            action_peers.discard(peer)
         if refresher is not None:
             refresher.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -5688,6 +5704,7 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
                conversation_image_roots=(), conversation_workspace_roots=()) -> web.Application:
     app = web.Application(middlewares=[own_page_only, json_writes_only, revalidate_static, track_backend_writes])
     app[BACKEND_ACTIVITY_KEY] = BackendActivity()
+    app[SESSION_ACTION_PEERS_KEY] = set()
     app.on_shutdown.append(close_backend_websockets)
     app[TMUX_BIN_KEY] = (tmux_bin if isinstance(tmux_bin,(LegacyTargetBoundary,FreshTargetBoundary)) else
         FreshTargetBoundary(tmux_bin) if os.environ.get('AGENTSTACK_RUNTIME_MODE')=='fresh' else LegacyTargetBoundary(tmux_bin))
@@ -5706,6 +5723,7 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app.cleanup_ctx.append(app_resources)
     from mobile_input import InputCoordinator, PaneResolver, install_routes
     from mobile_session import MobileSessions
+    import mobile_access
     from session_actions import ACTIONS_KEY, SessionActions, dashboard_request, desktop_action, desktop_exit
     async def mobile_bridge(name,ref=None):
         # Only a bridge already managed by the PC. No agent/session creation,
@@ -5744,14 +5762,15 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     async def session_dashboard(path, payload=None, *, timeout):
         return await dashboard_request(app[HTTP_SESSION_KEY], DASHBOARD_URL, log_agent_action,
                                        path, payload, timeout=timeout)
-    actions = SessionActions(session_dashboard, fresh=isinstance(app[TMUX_BIN_KEY], FreshTargetBoundary))
+    actions = SessionActions(session_dashboard, fresh=isinstance(app[TMUX_BIN_KEY], FreshTargetBoundary),
+                             announce_restart=lambda event: announce_session_restart(app, event))
     app[ACTIONS_KEY] = actions
-    session_controls = MobileSessions(actions, lambda: coordinator.enabled)
+    session_controls = MobileSessions(actions, lambda: coordinator.enabled,
+                                     saved_generation=mobile_access.saved_send_generation)
     coordinator = install_routes(app, InputCoordinator(PaneResolver(app[TMUX_BIN_KEY]), mobile_bridge,
         enabled=mobile_input_enabled,image_workspace=mobile_image_workspace,
         approval_for=lambda bridge: approval_coordinator(SimpleNamespace(app=app),bridge),
         session_controls=session_controls))
-    import mobile_access
     mobile_access.install(app, coordinator, config_path=CONFIG_PATH)
     app.router.add_get("/telemetry/agents", proxy_dashboard)
     app.router.add_post("/telemetry/session-action", desktop_action)

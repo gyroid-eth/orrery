@@ -28,9 +28,10 @@ def valid(payload):
 
 
 class MobileSessions:
-    def __init__(self, actions, enabled):
+    def __init__(self, actions, enabled, *, saved_generation=None):
         self.actions = actions
         self.enabled = enabled
+        self.saved_generation = saved_generation
         self.generation = 0
         self.tickets = {}
 
@@ -38,11 +39,14 @@ class MobileSessions:
         self.generation += 1
         self.tickets.clear()
 
-    async def request(self, payload, scope):
+    async def request(self, payload, scope, *, managed_send=False):
         generation = self.generation
+        owner, _reader = scope
+        saved = self.saved_generation(owner) if managed_send and self.saved_generation else None
 
         def authorized():
-            return self.enabled() and self.generation == generation
+            return (self.enabled() and self.generation == generation
+                    and (not managed_send or saved is not None and self.saved_generation(owner) == saved))
 
         if not authorized():
             return dict(ok=False, error="Send from phone is off")
@@ -51,8 +55,8 @@ class MobileSessions:
             ticket = self.tickets.get(payload["ticket"])
             if ticket is None or ticket[1] != scope:
                 return dict(ok=False, error="These controls expired. Refresh to continue")
-            expiry, _, row, ref = self.tickets.pop(payload["ticket"])
-            if time.monotonic() >= expiry:
+            expiry, _, row, ref, managed_at_review, saved_at_review = self.tickets.pop(payload["ticket"])
+            if time.monotonic() >= expiry or (managed_at_review, saved_at_review) != (managed_send, saved):
                 return dict(ok=False, error="These controls expired. Refresh to continue")
             outcome = await self.actions.run(row["name"], action, payload.get("value"),
                                              ref=ref, original=row, authorized=authorized)
@@ -89,6 +93,6 @@ class MobileSessions:
             if len(self.tickets) >= 64:
                 del self.tickets[next(iter(self.tickets))]
             ticket = secrets.token_hex(16)
-            self.tickets[ticket] = (now + TICKET_SECONDS, scope, row, ref)
+            self.tickets[ticket] = (now + TICKET_SECONDS, scope, row, ref, managed_send, saved)
         return dict(ok=True, controls=controls, can_exit=can_exit, ticket=ticket,
                     managed_launch=row.get("permission_managed_launch") is True)
