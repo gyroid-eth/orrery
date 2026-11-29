@@ -760,7 +760,8 @@ async def track_backend_writes(request: web.Request, handler):
         return await handler(request)
     if activity.draining:
         return web.json_response({"ok": False, "error": "Backend is updating. Try again shortly."}, status=503)
-    operation = {"/api/exit": "exit", "/api/jump": "restart"}.get(request.path, "cockpit write")
+    operation = {"/api/exit": "exit", "/api/jump": "restart",
+                 "/telemetry/session-action": "permission restart"}.get(request.path, "cockpit write")
     with activity.track(operation):
         return await handler(request)
 
@@ -2314,6 +2315,13 @@ async def proxy_dashboard(request: web.Request) -> web.Response:
             body, status, content_type = await fetch_proxied(http_session, request.path, url, request.app[TMUX_BIN_KEY])
         if status == 200 and request.path == "/telemetry/graph":
             body = hide_selftest_nodes(body)
+        if status == 200 and request.path == "/telemetry/agents":
+            from session_actions import ACTIONS_KEY
+            actions = request.app.get(ACTIONS_KEY)
+            if actions is not None and (actions.active or actions.recent):
+                roster = _action_object(body)
+                roster["session_actions"] = actions.progress()
+                body = json.dumps(roster).encode()
         return web.Response(
             body=body,
             status=status,
@@ -5697,7 +5705,8 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
                                                     document_root=MAIL_PROJECT_KEY)
     app.cleanup_ctx.append(app_resources)
     from mobile_input import InputCoordinator, PaneResolver, install_routes
-    from mobile_session import SessionControls, dashboard_request
+    from mobile_session import MobileSessions
+    from session_actions import ACTIONS_KEY, SessionActions, dashboard_request, desktop_action, desktop_exit
     async def mobile_bridge(name,ref=None):
         # Only a bridge already managed by the PC. No agent/session creation,
         # active-pane/name fallback or second transport for mobile operations.
@@ -5735,8 +5744,9 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     async def session_dashboard(path, payload=None, *, timeout):
         return await dashboard_request(app[HTTP_SESSION_KEY], DASHBOARD_URL, log_agent_action,
                                        path, payload, timeout=timeout)
-    session_controls = SessionControls(session_dashboard, lambda: coordinator.enabled,
-                                       fresh=isinstance(app[TMUX_BIN_KEY], FreshTargetBoundary))
+    actions = SessionActions(session_dashboard, fresh=isinstance(app[TMUX_BIN_KEY], FreshTargetBoundary))
+    app[ACTIONS_KEY] = actions
+    session_controls = MobileSessions(actions, lambda: coordinator.enabled)
     coordinator = install_routes(app, InputCoordinator(PaneResolver(app[TMUX_BIN_KEY]), mobile_bridge,
         enabled=mobile_input_enabled,image_workspace=mobile_image_workspace,
         approval_for=lambda bridge: approval_coordinator(SimpleNamespace(app=app),bridge),
@@ -5744,6 +5754,7 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     import mobile_access
     mobile_access.install(app, coordinator, config_path=CONFIG_PATH)
     app.router.add_get("/telemetry/agents", proxy_dashboard)
+    app.router.add_post("/telemetry/session-action", desktop_action)
     app.router.add_get("/telemetry/conversation", serve_conversation)
     app.router.add_get("/telemetry/conversation/stats", serve_conversation_stats)
     app.router.add_get('/telemetry/conversation/preview', serve_conversation_preview)
@@ -5787,6 +5798,7 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app.router.add_get("/telemetry/fs/dir-search", proxy_dashboard)
     app.router.add_route("*", "/network", proxy_dashboard_passthrough)
     app.router.add_route("*", "/network/{tail:.*}", proxy_dashboard_passthrough)
+    app.router.add_post("/api/exit", desktop_exit)
     app.router.add_route("*", "/api/{tail:.*}", proxy_dashboard_passthrough)
     app.router.add_route("*", "/assets/{tail:.*}", proxy_dashboard_passthrough)
     app.router.add_get("/portrait", proxy_dashboard_passthrough)

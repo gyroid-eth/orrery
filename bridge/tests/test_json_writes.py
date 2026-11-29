@@ -16,11 +16,14 @@ def test_write_routes_require_json(monkeypatch, tmp_path):
         for handler in ('proxy_spawn', 'open_ghostty', 'open_url', 'reveal_path',
                         'path_probe', 'update_prefs', 'proxy_dashboard_passthrough'):
             monkeypatch.setattr(ob, handler, accepted)
+        import session_actions
+        for handler in ('desktop_exit', 'desktop_action'):
+            monkeypatch.setattr(session_actions, handler, accepted)
 
     async def scenario():
         async with private_app(monkeypatch, tmp_path, configure) as (_, client, base):
             routes = [('POST', '/telemetry/' + route) for route in
-                      ('spawn', 'open-ghostty', 'open-url', 'reveal-path', 'path-probe')]
+                      ('spawn', 'open-ghostty', 'open-url', 'reveal-path', 'path-probe', 'session-action')]
             routes += [('PUT', '/telemetry/prefs'), ('POST', '/api/exit'),
                        ('PATCH', '/api/future'), ('DELETE', '/api/future')]
             for method, path in routes:

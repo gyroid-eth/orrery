@@ -6756,50 +6756,26 @@ function reconcileBulkSelection(agents){
   refreshBulkTileStates();updateRosterBulkUI();
 }
 async function postBulkAgentAction(action,body){
-  const response=await fetch(`/api/${action}`,{
+  const response=await fetch(action==='session-action'?'/telemetry/session-action':`/api/${action}`,{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
   });
   const result=await response.json().catch(()=>null);
   if(!response.ok||!result?.ok){
     const error=new Error(result?.error||`HTTP ${response.status}`);
     error.resumeConfirmationPending=result?.resume_confirmation_pending===true;
+    error.stage=result?.stage;
     throw error;
   }
   return result;
 }
-const LIVE_AGENT_ROSTER='/telemetry/agents?scope=live';
-async function agentActionRoster(path,signal,{diagnose=false}={}){
-  const started=performance.now();
-  const timedOut=()=>signal?.reason?.name==='TimeoutError';
-  const failure=message=>{
-    if(diagnose)throw new Error(`${message} after ${((performance.now()-started)/1000).toFixed(1)}s`);
-    return null;
-  };
-  const options={cache:'no-store',signal};
-  if(diagnose)options.headers={'X-Orrery-Action-Check':'1'};
-  const response=await fetch(path,options).catch(()=>null);
-  if(!response)return failure(timedOut()?'Live roster request timed out':'Live roster request failed');
-  if(!response.ok&&!diagnose)return null;
-  const roster=await response.json().catch(()=>null);
-  if(!response.ok){
-    const upstream=roster?.error==='dashboard slow'?' (dashboard timed out)':'';
-    return failure(`Live roster HTTP ${response.status}${upstream}`);
+function sessionExitBody(name,agent){
+  const body={session:name};
+  if(agent?.session_action_revision)body.expected_start=agent.session_action_revision;
+  if(agent?.mail_instance_id&&agent?.mail_agent_id){
+    body.mail_instance_id=agent.mail_instance_id;
+    body.mail_agent_id=agent.mail_agent_id;
   }
-  if(Array.isArray(roster?.agents))return roster.agents;
-  return failure(`Live roster HTTP ${response.status} ${timedOut()?'response timed out':'returned an invalid list'}`);
-}
-async function permissionRestartAgent(name){
-  for(const retry of [false,true]){
-    try{
-      const rows=await agentActionRoster(LIVE_AGENT_ROSTER,AbortSignal.timeout(15000),{diagnose:true});
-      const agent=rows.find(row=>row?.name===name);
-      if(agent)return agent;
-      throw new Error(`No live roster row for ${name} (${rows.length} rows)`);
-    }catch(error){
-      if(retry)throw error;
-      await new Promise(resolve=>setTimeout(resolve,300));
-    }
-  }
+  return body;
 }
 function beginAgentExit(name){
   const agent=currentAgentNamed(name);
@@ -6873,6 +6849,8 @@ function observeNetworkExits(view,fetchInFrame){
     const action=typeof name==='string'&&beginAgentExit(name);
     if(!action)return fetchInFrame(input,options);
     unresolved.set(action,name);
+    const body=JSON.parse(options.body);
+    options={...options,body:JSON.stringify({...sessionExitBody(name,action.original),...body})};
     try{
       const release=await beginBackendOperation('exit');
       void action.settled.finally(release);
@@ -6908,7 +6886,7 @@ async function runBulkExit(){
   const failures=[];
   for(const [name,action] of exits){
     try{
-      await postBulkAgentAction('exit',{session:name});
+      await postBulkAgentAction('exit',sessionExitBody(name,action?.original));
       waitForAgentToLeaveRoster(name,action);
       accepted+=1;
     }catch(error){
@@ -6920,28 +6898,6 @@ async function runBulkExit(){
   bulkActionBusy=null;setRosterSelectMode(false);
   showToast(`BULK EXIT · ${accepted} accepted${failed?` · ${failed} failed — ${failures.join(' · ')}`:''}`,failed>0,failed?9000:4200);
   if(failures.length)toastEl.classList.add('multiline');
-}
-async function waitForBulkRebootExit(name,timeoutMs=30000,pollMs=1500,confirmStopped=null){
-  const controller=new AbortController();
-  const deadline=performance.now()+timeoutMs;
-  const timer=setTimeout(()=>controller.abort(),timeoutMs);
-  try{
-    while(!controller.signal.aborted){
-      const rows=await agentActionRoster(LIVE_AGENT_ROSTER,controller.signal);
-      if(rows&&!controller.signal.aborted){
-        const agent=rows.find(row=>row?.name===name);
-        // The live scope omits stopped rows. Older dashboards return them.
-        const state=normalizeSearchText(agent?.category||agent?.state);
-        if(!agent||(!isBulkAgentRunning(agent)&&['finished','gone','retired'].includes(state))){
-          if((!confirmStopped||await confirmStopped(controller.signal))&&!controller.signal.aborted)return;
-        }
-      }
-      const remaining=deadline-performance.now();
-      if(controller.signal.aborted||remaining<=0)break;
-      await new Promise(resolve=>setTimeout(resolve,Math.min(pollMs,remaining)));
-    }
-    throw new Error('timed out waiting for exit');
-  }finally{clearTimeout(timer);}
 }
 async function runBulkReboot(){
   if(bulkActionBusy||permissionChangeBusy)return;
@@ -6959,8 +6915,8 @@ async function runBulkReboot(){
       const agent=currentAgentNamed(name);
       if(agent&&!isBulkSelectableAgent(agent))throw new Error('agent is protected');
       if(isBulkAgentRunning(agent)){
-        await postBulkAgentAction('exit',{session:name});
-        await waitForBulkRebootExit(name);
+        const exited=await postBulkAgentAction('exit',sessionExitBody(name,agent));
+        if(exited.stopped!==true)throw new Error('The roster did not confirm that the session stopped');
       }
       // Current dashboards read `open`; keep the explicit terminal preference for both API forms.
       const result=await postBulkAgentAction('jump',{session:name,open_terminal:false,open:false});
@@ -7560,18 +7516,6 @@ function reconnectPermissionRestartTab(session,restart){
   };
   retry();
 }
-async function confirmPermissionStop(original,key,api,signal){
-  // The live roster also omits finished tmux panes. Permission resumes need
-  // the retained conversation and a gone/retired row before trying jump.
-  const rows=await agentActionRoster('/telemetry/agents',signal);
-  const stopped=rows?.find(row=>row?.name===original.name);
-  if(!stopped||stopped.running!==false||(!['gone','retired'].includes(stopped.category)&&
-      !(original.permission_managed_launch===true&&stopped.permission_managed_launch===true&&stopped.category==='finished')))return false;
-  if(!samePermissionConversation(stopped,original))throw new Error('The stopped conversation changed');
-  const reason=agentPermissionSetting(stopped,key,api).reason;
-  if(reason)throw new Error(reason);
-  return true;
-}
 async function changeAgentPermission(original,key,value){
   const {name}=original;
   const browserMode=key==='browser_use'&&typeof value==='string';
@@ -7591,41 +7535,23 @@ async function changeAgentPermission(original,key,value){
     const api=await loadPermissionApi(true);
     if(api===null)throw new Error('Could not check the Telemetry API');
     if(!(api>=45))throw new Error('Requires Telemetry API 45');
-    const agent=restart?await permissionRestartAgent(name):currentAgentNamed(name);
-    if(!agent)throw new Error('Could not verify the agent in the roster');
-    const current=agentPermissionSetting(agent,key,api);
-    if(current.reason)throw new Error(current.reason);
-    if(!samePermissionConversation(agent,original)||['created','category','running'].some(
-      key=>agent[key]!==original[key])||current.value!==originalSetting.value||current.mode!==originalSetting.mode){
+    const displayed=currentAgentNamed(name);
+    if(!displayed||!samePermissionConversation(displayed,original)||displayed.running!==original.running){
       throw new Error('The agent changed. Choose permissions again');
     }
-    if(browserMode&&!current.options.includes(value))throw new Error('The Browser mode is no longer available');
-    const permission={history_session_id:agent.history_session_id,[browserMode?'browser_mode':key]:value};
-    if(agent.permission_managed_launch===true)permission.adopt=true;
-    const jump={session:name,open_terminal:false,open:false,permission};
-    if(restart){
-      const exit={session:name};
-      if(api>=STANDALONE_PERMISSION_API){
-        const checked=await postBulkAgentAction('jump',{...jump,check_only:true});
-        if(checked.action!=='validated')throw new Error('Telemetry did not confirm this restart is available');
-        exit.history_session_id=permission.history_session_id;
-      }
-      stage='exit';showToast(`Stopping ${label}…`,false,65000);
-      await postBulkAgentAction('exit',exit);
-      stage='wait';showToast(`Waiting for ${label} to stop…`,false,30000);
-      await waitForBulkRebootExit(name,30000,1500,signal=>confirmPermissionStop(agent,key,api,signal));
-    }
-    stage='resume';showToast(`Resuming ${label}…`,false,65000);
-    const result=await postBulkAgentAction('jump',jump);
-    if(result.action!=='resumed'||result.tools_changed!==true){
-      throw new Error('Telemetry did not confirm the new permissions');
-    }
+    const fields=['history_session_id','harness_kind','parent_state','project_key','permission_managed_launch',
+      'created','running','category','program','session_action_revision','computer_use','browser_use','browser_mode'];
+    const expected=Object.fromEntries(fields.filter(field=>original[field]!==undefined).map(field=>[field,original[field]]));
+    const result=await postBulkAgentAction('session-action',{
+      session:name,action:browserMode?'browser_mode':key,value,api,expected,
+    });
     if(tab){tab.accepted=true;reconnectPermissionRestartTab(name,tab);}
     const warning=typeof result.warning==='string'?OrreryDemo.mask(result.warning):'';
     showToast(`Resume accepted for ${label} with updated permissions.${warning?' · '+warning:''}`,false,warning?12000:undefined);
     if(warning)toastEl.classList.add('multiline');
   }catch(error){
     if(tab)finishPermissionRestart(name,{failed:true});
+    stage=error?.stage||stage;
     const reason=OrreryDemo.mask(String(error?.message||error).replace(/\s+/g,' ').trim());
     const confirmationPending=stage==='resume'&&error?.resumeConfirmationPending;
     const message=confirmationPending?label:{
@@ -8111,13 +8037,44 @@ async function loadFinishedSelectAgents(){
   // A finished agent is selectable while its tmux shell still exists.
   const controller=new AbortController();finishedSelectRequest=controller;
   try{
-    const agents=await agentActionRoster('/telemetry/agents',controller.signal);
-    if(controller.signal.aborted||!agents)return;
+    const response=await fetch('/telemetry/agents',{cache:'no-store',signal:controller.signal});
+    const agents=response.ok?(await response.json()).agents:null;
+    if(controller.signal.aborted||!Array.isArray(agents))return;
     finishedSelectAgents=agents.filter(agent=>agent?.category==='finished'&&!isRetiredRosterAgent(agent)&&
       isBulkSelectableAgent(agent)&&(!haveSessionList||availableSessions.has(agent.name)))
       .map(prepareRosterRow);
     if(finishedSelectAgents.length)renderRoster();
-  }finally{if(finishedSelectRequest===controller)finishedSelectRequest=null;}
+  }catch(_){/* The next Select entry can retry. */}
+  finally{if(finishedSelectRequest===controller)finishedSelectRequest=null;}
+}
+function observeSharedSessionActions(progress){
+  const active=progress?.active||{},outcomes=progress?.outcomes||{};
+  for(const [name,phase] of Object.entries(active)){
+    if(pendingAgentAction(name))continue;
+    const original=currentAgentNamed(name);
+    if(!original)continue;
+    if(phase==='exiting'){
+      const exit=beginAgentExit(name);
+      if(exit)exit.shared=true;
+    }else if(phase==='restarting'){
+      permissionRestarts.set(name,{
+        original,keepTab:sessionGroups.has(name),incarnation:sessionGroups.get(name)?.incarnation,shared:true,
+      });
+      refreshAgentActionDisplay(name);
+    }
+  }
+  for(const [name,restart] of permissionRestarts){
+    if(!restart.shared||restart.accepted||active[name]==='restarting')continue;
+    if(outcomes[name]?.result==='restarted'){
+      restart.accepted=true;
+      reconnectPermissionRestartTab(name,restart);
+    }else finishPermissionRestart(name,{failed:true});
+  }
+  for(const [name,action] of pendingAgentExits){
+    if(!action.shared||action.accepted||active[name]==='exiting')continue;
+    if(outcomes[name]?.result==='exited')waitForAgentToLeaveRoster(name,action);
+    else clearAgentExit(name,action,{repaint:false});
+  }
 }
 async function pollAgents(){
   const annotationEpoch=rosterAnnotationEpoch;
@@ -8151,6 +8108,7 @@ async function pollAgents(){
     // 浮上するようになったため明示除外（claim され改名された時点で現れる）。
     liveRosterAgents=d.agents.filter(a=>
       (a.running||a.category==='agent')&&a.category!=='warmup').map(prepareRosterRow);
+    observeSharedSessionActions(d.session_actions);
     const liveByName=new Map(liveRosterAgents.map(agent=>[agent.name,agent]));
     const finishedNames=new Set(finishedExits.size
       ?d.agents.filter(agent=>agent.category==='finished').map(agent=>agent.name):[]);

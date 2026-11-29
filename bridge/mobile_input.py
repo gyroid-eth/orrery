@@ -336,7 +336,7 @@ class InputCoordinator:
         return await asyncio.wait_for(asyncio.to_thread(self.resolver.read,row['bridge'],row['pane_id'],deadline),
                                       max(.001,deadline-time.monotonic()))
 
-    async def request(self,operation,payload, *, expanded_preview=False, attachment_label=None):
+    async def request(self,operation,payload, *, expanded_preview=False, attachment_label=None, session_capability=False):
         fields={'capability':set(),'targets':{'name'},'preview':{'choice'},'prepare':{'choice','revision','text'},
                 'commit':{'intent','confirmation'},'cancel':{'intent'},'status':{'intent'},
                 'image':{'choice','revision','image'},'file':{'choice','revision','file'}}
@@ -358,8 +358,10 @@ class InputCoordinator:
         if (not isinstance(owner,str) or not 1<=len(owner)<=254 or not owner.isascii()
                 or any(ord(c)<=32 or ord(c)>=127 for c in owner)):raise InputRefused('input_request_invalid')
         self._prune();scope=(owner,payload['reader_epoch'])
-        if operation=='capability':return self._reply(api=34 if self.fresh else 31,enabled=self.enabled,
-            supported='fresh-managed-pane' if self.fresh else 'legacy-managed-pane',ack='tmux-command-accepted')
+        if operation=='capability':
+            features={'session_controls':True} if session_capability and self.session_controls is not None else {}
+            return self._reply(api=34 if self.fresh else 31,enabled=self.enabled,
+                supported='fresh-managed-pane' if self.fresh else 'legacy-managed-pane',ack='tmux-command-accepted',**features)
         if payload['epoch']!=self.epoch:raise InputRefused('input_epoch_changed')
         if operation=='session':
             if self.session_controls is None:raise InputRefused('input_unavailable')
@@ -616,9 +618,13 @@ def install_routes(app,coordinator):
         if labels and (operation not in attachment_limits or payload.get(operation) is None or len(labels)!=1
                        or not re.fullmatch(r'(?:[A-Za-z0-9._~-]|%[A-Fa-f0-9]{2}){1,3072}',labels[0])):
             return reply({'error':'input_request_denied'},403)
+        session_capability=request.headers.getall('X-ORRERY-Mobile-Session-Controls',[])
+        if session_capability and (operation!='capability' or session_capability!=['1']):
+            return reply({'error':'input_request_denied'},403)
         try:
             options={'expanded_preview':True} if limits else {}
             if labels:options['attachment_label']=unquote(labels[0],errors='strict')[:256]
+            if session_capability:options['session_capability']=True
             return reply(await coordinator.request(operation,payload,**options))
         except InputRefused as error:
             reason=str(error) if operation in attachment_limits and str(error).startswith(operation+'_') else 'input_unavailable'
