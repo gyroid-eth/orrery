@@ -254,7 +254,98 @@
   }
   .colhead .tag{color:var(--ink-dim);letter-spacing:.04em;text-transform:none;font-size:11px}
   .colhead .actions{display:flex;align-items:center;gap:8px}
-  .roster-head{padding:0 11px 0 16px}
+  .roster-head{display:flex;flex-direction:column;height:auto;min-height:var(--head-h);padding:0 11px 0 16px}
+  .roster-bar{display:flex;align-items:center;justify-content:space-between;flex:none;min-height:var(--head-h)}
+  .roster-head.is-open{
+    margin:6px 8px 4px;min-height:0;padding:0;overflow:hidden;border-radius:11px;
+    background:var(--panel-2);border:1px solid rgb(var(--theme-accent-rgb) / .28);
+    box-shadow:0 8px 24px rgb(0 0 0 / .32);
+  }
+  .roster-head.is-open .roster-bar{height:39px;min-height:39px;padding:0 7px 0 11px;border-bottom:1px solid var(--hair-2)}
+  .roster-head.is-open .colhead-title{font-size:14px}
+  .roster-layer{display:flex;flex-direction:column;gap:7px;padding:0 0 9px}
+  .roster-head.is-open .roster-layer{padding:8px}
+  .roster-layer[hidden]{display:none}
+  .roster-search-field{
+    display:flex;align-items:center;gap:7px;height:31px;padding:0 9px;
+    border:1px solid var(--hair);border-radius:7px;background:var(--panel);
+  }
+  .roster-head.is-open .roster-search-field{height:30px;background:var(--bg)}
+  .roster-search-field:focus-within{border-color:rgb(var(--theme-accent-rgb) / .4);box-shadow:0 0 0 2px rgb(var(--theme-accent-rgb) / .06)}
+  .roster-search-icon{flex:none;width:14px;height:14px;fill:none;stroke:var(--amber);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+  .roster-search-field input{
+    flex:1;min-width:0;width:auto;height:29px;padding:0;border:0;background:transparent;outline:none;
+    color:var(--ink);font-size:calc(var(--left-text-size,13px) * 10.5 / 13);letter-spacing:.03em;
+  }
+  .roster-search-field input::placeholder{color:var(--ink-faint)}
+  .roster-periods{display:flex;align-items:center;gap:2px;padding:1px;border:1px solid var(--hair);border-radius:7px;background:rgb(var(--theme-ink-rgb) / .03)}
+  .roster-periods button{
+    flex:1;min-width:0;height:24px;padding:0;border:0;border-radius:5px;background:transparent;
+    color:var(--ink-dim);font:500 10px var(--rail-sans);letter-spacing:.05em;cursor:pointer;
+  }
+  .roster-periods button:hover,.roster-periods button:focus-visible{color:var(--ink);outline:none;background:rgb(var(--theme-ink-rgb) / .05)}
+  .roster-periods button[aria-selected="true"]{
+    color:var(--amber);background:var(--rail-selection);
+    box-shadow:inset 0 0 0 1px rgb(var(--theme-accent-rgb) / .28);
+  }
+  .roster-head.is-open .roster-bulkbar{
+    margin:0;padding:0;border:0;border-radius:0;background:none;
+    -webkit-backdrop-filter:none;backdrop-filter:none;
+  }
+  .roster-select-hint{padding:0 2px;color:var(--ink-dim);font-size:calc(var(--left-text-size,13px) * 10 / 13)}
+  .roster-select-hint[hidden]{display:none}
+  .roster-past{display:flex;flex-direction:column;gap:2px;flex:none}
+  .roster-past[hidden]{display:none}
+  .roster-past-head{
+    display:flex;align-items:center;justify-content:space-between;margin:8px 4px 2px;padding-top:8px;
+    border-top:1px solid var(--hair);color:var(--ink-faint);
+    font:500 10px var(--rail-sans);letter-spacing:.03em;text-transform:none;
+  }
+  .roster-past-head span:last-child{font-variant-numeric:tabular-nums}
+  .roster-past-state{padding:5px 6px;color:var(--ink-dim);font-size:calc(var(--left-text-size,13px) * 10 / 13)}
+  .roster-past-state button{border:0;padding:0;background:transparent;color:var(--amber);cursor:pointer;font:inherit}
+  .agent.past{width:100%;border:0;background:transparent;color:inherit;font:inherit;text-align:left;min-height:52px}
+  .agent.past:hover{background:rgb(var(--theme-ink-rgb) / .05)}
+  .agent.past.unavailable{opacity:.48;cursor:not-allowed}
+  .agent.past.unavailable:hover{background:transparent}
+  .agent.past .crow1{gap:6px;min-width:0}
+  .agent.past .ctime{flex:none;margin-left:auto;color:var(--ink-faint);font:10px var(--mono);font-variant-numeric:tabular-nums}
+  .agent.past .roster-cwd{
+    min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+    color:var(--ink-dim);font:10px var(--mono);
+  }
+  .agent.past .past-reason{color:var(--ink-dim);font-size:calc(var(--left-text-size,13px) * 9.5 / 13)}
+  .past-confirm{
+    display:flex;flex-direction:column;gap:7px;flex:none;margin:4px 0 2px;padding:9px 10px;
+    border:1px solid rgb(var(--theme-accent-rgb) / .38);border-radius:9px;background:var(--panel-2);
+    box-shadow:0 8px 24px rgb(0 0 0 / .22);
+  }
+  .past-confirm-top{display:grid;grid-template-columns:34px minmax(0,1fr);align-items:center;gap:10px;min-width:0}
+  .past-confirm-top .medal{width:34px;height:34px}
+  .past-confirm-top .medal .ring{inset:-2px;border-color:rgb(var(--theme-accent-rgb) / .55)}
+  .past-confirm .cname{font-size:calc(var(--left-text-size,13px) * 15.5 / 13)}
+  .past-confirm-cwd{
+    color:var(--ink-dim);font:10px var(--mono);overflow-wrap:anywhere;
+  }
+  .past-confirm-note{color:var(--ink-faint);font-size:calc(var(--left-text-size,13px) * 9.5 / 13)}
+  .past-confirm-actions{display:flex;align-items:center;gap:4px;min-width:0}
+  .past-confirm-runtime{
+    flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+    color:var(--ink-faint);font-size:calc(var(--left-text-size,13px) * 9 / 13);letter-spacing:0;
+  }
+  .past-cancel{
+    display:inline-grid;place-items:center;flex:none;width:24px;height:24px;padding:0;
+    border:0;border-radius:6px;background:transparent;color:var(--ink-dim);cursor:pointer;
+  }
+  .past-cancel svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+  .past-cancel:hover,.past-cancel:focus-visible{color:var(--ink);background:rgb(var(--theme-ink-rgb) / .07);outline:none}
+  .past-resume{
+    flex:none;border:1px solid var(--amber);border-radius:6px;padding:5px 8px;
+    background:var(--amber);color:#1b1308;font-size:10px;font-weight:600;letter-spacing:.01em;
+    text-transform:none;cursor:pointer;
+  }
+  .past-resume:hover,.past-resume:focus-visible{filter:brightness(1.05);outline:1px solid var(--ink);outline-offset:2px}
+  .past-resume:disabled{opacity:.6;cursor:wait}
   .roster .roster-head{font-size:calc(var(--left-text-size,13px) * 15 / 13)}
   .roster-head,.mail-head{font:500 15px var(--rail-sans);letter-spacing:0;text-transform:none;color:var(--ink);border-bottom:0}
   .rail-icon{
@@ -266,8 +357,9 @@
   .rail-icon:focus-visible{outline:1px solid var(--amber);outline-offset:2px}
   .rail-icon:active svg{scale:.92}
   .roster-select.rail-icon{width:32px;padding:0;border:0;background:transparent}
-  .roster-head #newAgentBtn{font:500 calc(var(--left-text-size,13px) * 12 / 13) var(--rail-sans);letter-spacing:0;text-transform:none}
+  .roster-head #newAgentBtn{letter-spacing:0;text-transform:none}
   .roster-head .actions{gap:6px}
+  .roster-head .rail-icon[hidden]{display:none}
   .roster-status{max-width:92px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .roster-status[hidden]{display:none}
   button,input,select,textarea{font:inherit}
@@ -293,13 +385,14 @@
   .header-action:active .header-icon{scale:.92}
   .roster-select:disabled{opacity:.45;cursor:wait}
   .roster-head .new-agent{
-    height:32px;padding:0 9px;border-radius:8px;white-space:nowrap;flex:none;
+    height:32px;width:32px;padding:0;border:0;border-radius:8px;background:transparent;
+    display:inline-grid;place-items:center;flex:none;color:var(--amber);
   }
+  .roster-head .new-agent svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
   .roster-head .colhead-title{white-space:nowrap;margin-right:6px}
   .roster-head .actions{min-width:0}
   .roster-head .roster-status{flex:0 1 auto;min-width:0}
-  .roster-head .new-agent{background:rgb(var(--theme-accent-rgb) / .08);border-color:rgb(var(--theme-accent-rgb) / .38)}
-  .roster-head .new-agent:hover,.roster-head .new-agent:focus-visible{background:var(--amber-glow)}
+  .roster-head .new-agent:hover,.roster-head .new-agent:focus-visible{background:var(--rail-selection)}
 
   /* ── agent tiles ────────────────────────── */
   .roster-filter{padding:0 12px 6px;font-family:var(--rail-sans)}
@@ -457,14 +550,14 @@
     -webkit-backdrop-filter:blur(18px) saturate(1.08);backdrop-filter:blur(18px) saturate(1.08);
   }
   .roster-bulkbar[hidden]{display:none}
-  .bulk-count{font-size:calc(var(--left-text-size,13px) * 9.5 / 13);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-dim)}
+  .bulk-count{font-size:calc(var(--left-text-size,13px) * 10 / 13);letter-spacing:.02em;color:var(--ink-dim)}
   .bulk-exit{
     border:1px solid rgb(var(--theme-accent-rgb) / .5);border-radius:5px;padding:5px 8px;
-    background:transparent;color:var(--amber);font-size:9px;letter-spacing:.12em;
-    text-transform:uppercase;cursor:pointer;transition:border-color .18s,background .18s,color .18s;
+    background:transparent;color:var(--amber);font-size:10px;letter-spacing:.01em;
+    cursor:pointer;transition:border-color .18s,background .18s,color .18s;
   }
   .bulk-exit:hover,.bulk-exit:focus-visible{border-color:var(--amber);background:var(--amber-glow);outline:none}
-  .bulk-exit.arm{background:var(--amber);color:var(--bg);animation:bulkarm .72s ease-in-out infinite}
+  .bulk-exit.arm{background:var(--amber);color:#1b1308;animation:bulkarm .72s ease-in-out infinite}
   .bulk-exit:disabled{opacity:.5;cursor:wait;animation:none}
   .bulk-actions{display:flex;align-items:center;gap:6px}
   .bulk-reboot{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:29px;white-space:nowrap}
@@ -1500,33 +1593,57 @@
   <div class="grid">
     <!-- ─── ROSTER (telemetry — demo data this slice) ─── -->
     <div class="col roster">
-      <div class="colhead roster-head"><span class="colhead-title">Agents</span><span class="actions">
-        <span class="tag roster-status" id="rosterTag" role="status" hidden></span>
-        <button class="rail-icon" id="rosterSearchBtn" type="button" aria-label="Find agents" title="Find agents" aria-expanded="false" aria-controls="rosterSearch">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg>
-        </button>
-        <button class="roster-select rail-icon" id="rosterSelectBtn" type="button" aria-label="Select agents" title="Select agents" aria-pressed="false">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 2.5 2.5L16 9"/></svg>
-        </button>
-        <button class="new-agent" id="newAgentBtn" type="button" aria-haspopup="dialog">New agent</button></span></div>
-      <div class="roster-filter" id="rosterSearch" hidden><input id="rosterFilter" type="search" autocomplete="off"
-        aria-label="Find agents" placeholder="Find an agent">
-        <div class="roster-filter-status" id="rosterFilterStatus" role="status" hidden>
-          <span>No matching agents</span>
-          <button id="rosterFilterClear" type="button">Clear</button>
-        </div></div>
-      <div class="roster-bulkbar" id="rosterBulkBar" hidden>
-        <span class="bulk-count" id="rosterBulkCount" aria-live="polite">0 selected</span>
-        <span class="bulk-actions">
-          <button class="bulk-exit" id="rosterBulkMessage" type="button" disabled>Message</button>
-          <button class="bulk-exit" id="rosterBulkExit" type="button">Exit</button>
-          <button class="bulk-exit bulk-reboot" id="rosterBulkReboot" type="button" title="Reboot" aria-label="Reboot">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v5h5M3 9a9 9 0 1 1 0 6"/></svg>
-            <span id="rosterBulkRebootLabel" hidden></span>
-          </button>
-        </span>
+      <div class="colhead roster-head" id="rosterHead">
+        <div class="roster-bar">
+          <span class="colhead-title" id="rosterTitle">Agents</span>
+          <span class="actions">
+            <span class="tag roster-status" id="rosterTag" role="status" hidden></span>
+            <button class="rail-icon" id="rosterSearchBtn" type="button" aria-label="Find agents" title="Find agents" aria-expanded="false" aria-controls="rosterSearch">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg>
+            </button>
+            <button class="roster-select rail-icon" id="rosterSelectBtn" type="button" aria-label="Select agents" title="Select agents" aria-pressed="false" aria-controls="rosterSelectLayer">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 2.5 2.5L16 9"/></svg>
+            </button>
+            <button class="new-agent rail-icon" id="newAgentBtn" type="button" aria-haspopup="dialog" aria-label="New agent" title="New agent">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+            <button class="rail-icon roster-layer-close" id="rosterCloseBtn" type="button" aria-label="Close" title="Close" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            </button>
+          </span>
+        </div>
+        <div class="roster-layer roster-search-layer" id="rosterSearch" hidden>
+          <div class="roster-search-field">
+            <svg class="roster-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg>
+            <input id="rosterFilter" type="search" autocomplete="off" aria-label="Find agents" placeholder="Find an agent">
+          </div>
+          <div class="roster-periods" id="rosterPeriods" role="tablist" aria-label="Roster period">
+            <button type="button" role="tab" data-period="live" aria-selected="true">Live</button>
+            <button type="button" role="tab" data-period="7d" aria-selected="false" tabindex="-1">7d</button>
+            <button type="button" role="tab" data-period="30d" aria-selected="false" tabindex="-1">30d</button>
+            <button type="button" role="tab" data-period="all" aria-selected="false" tabindex="-1">All</button>
+          </div>
+          <div class="roster-filter-status" id="rosterFilterStatus" role="status" hidden>
+            <span>No matching agents</span>
+            <button id="rosterFilterClear" type="button">Clear</button>
+          </div>
+        </div>
+        <div class="roster-layer roster-select-layer" id="rosterSelectLayer" hidden>
+          <div class="roster-select-hint" id="rosterSelectHint">Select agents in the list to act on them</div>
+          <div class="roster-bulkbar" id="rosterBulkBar" hidden>
+            <span class="bulk-count" id="rosterBulkCount" aria-live="polite">0 selected</span>
+            <span class="bulk-actions">
+              <button class="bulk-exit" id="rosterBulkMessage" type="button" disabled>Message</button>
+              <button class="bulk-exit" id="rosterBulkExit" type="button">Exit</button>
+              <button class="bulk-exit bulk-reboot" id="rosterBulkReboot" type="button" title="Reboot" aria-label="Reboot">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v5h5M3 9a9 9 0 1 1 0 6"/></svg>
+                <span id="rosterBulkRebootLabel" hidden></span>
+              </button>
+            </span>
+          </div>
+        </div>
       </div>
-      <div class="scroll" id="roster"><div id="pendingSpawnRows" aria-live="polite"></div></div>
+      <div class="scroll" id="roster"><div id="pendingSpawnRows" aria-live="polite"></div><div class="roster-past" id="rosterPast" hidden></div></div>
     </div>
 
     <!-- ─── TERMINAL (live tmux via control-mode bridge) ─── -->
@@ -1952,6 +2069,7 @@
 <script src="vendor/addon-web-links-0.11.0/addon-web-links.js"></script>
 <script src="local_model_makers.js"></script>
 <script src="roster_descriptor.js"></script>
+<script src="roster_history.js"></script>
 <script src="roster_edit.js"></script>
 <script src="demo_mask.js"></script>
 <script src="demo_mode.js"></script>
@@ -6641,6 +6759,14 @@ const rosterBulkExit=document.getElementById('rosterBulkExit');
 const rosterBulkMessage=document.getElementById('rosterBulkMessage');
 const rosterBulkReboot=document.getElementById('rosterBulkReboot');
 const rosterBulkRebootLabel=document.getElementById('rosterBulkRebootLabel');
+const rosterHead=document.getElementById('rosterHead');
+const rosterTitle=document.getElementById('rosterTitle');
+const newAgentBtn=document.getElementById('newAgentBtn');
+const rosterSelectLayer=document.getElementById('rosterSelectLayer');
+const rosterSelectHint=document.getElementById('rosterSelectHint');
+const rosterCloseBtn=document.getElementById('rosterCloseBtn');
+const rosterPast=document.getElementById('rosterPast');
+const rosterPeriods=[...document.querySelectorAll('#rosterPeriods [data-period]')];
 const tiles=new Map();   // name -> tile element
 const PINNED_AGENT_KEY='oc-pinned-agents',ROSTER_FOLD_KEY='oc-roster-folds';
 function storedRosterNames(key){
@@ -6669,6 +6795,10 @@ const BULK_ACTION_ARM_MS=3000;
 let rosterSelectMode=false,bulkActionArmed=null,bulkActionBusy=null,bulkActionArmTimer=null;
 let liveRosterAgents=[],finishedSelectAgents=[],finishedSelectRequest=null;
 let liveRetiredNames=new Set();
+/* The Morph Header's one open layer and the past roster it fetches on demand.
+   `rosterLayer` is 'normal' | 'search' | 'select'; the 3 s poll never reads it. */
+let rosterLayer='normal',pastPeriod='live',pastAgents=[],pastRequest=null;
+let pastConfirmName=null,pastResumeBusy=null,pastStatus='',pastRenderKey='';
 
 function isBulkSelectableAgent(agent){
   return Boolean(agent&&agent.name&&agent.lifecycle!=='persistent'&&agent.category!=='warmup'&&
@@ -6756,6 +6886,7 @@ function updateRosterBulkUI(){
   }).length;
   const busy=Boolean(bulkActionBusy||permissionChangeBusy);
   setHidden(rosterBulkBar,count===0);
+  setHidden(rosterSelectHint,count!==0);
   setText(rosterBulkCount,`${count} selected`);
   setText(rosterBulkExit,bulkActionBusy==='exit'?'Exiting…':
     bulkActionArmed==='exit'?`Confirm Exit (${exitCount})`:'Exit');
@@ -6790,6 +6921,7 @@ function setRosterSelectMode(on){
     finishedSelectRequest?.abort();finishedSelectRequest=null;
     finishedSelectAgents=[];
   }
+  setRosterLayer(rosterSelectMode?'select':'normal');
   renderRoster();
   if(rosterSelectMode)loadFinishedSelectAgents();
 }
@@ -7012,6 +7144,41 @@ function renderCrewCounts(live){
   setHidden(chip,need===0);
   if(!need&&needOnly){needOnly=false;chip.setAttribute('aria-pressed','false');}
 }
+/* The header itself is the layer: search and selection replace the 49 px
+   strip instead of adding a second box above the roster. */
+function setRosterLayer(next){
+  const search=next==='search';
+  const select=next==='select'&&rosterSelectMode;
+  rosterLayer=search?'search':select?'select':'normal';
+  setHidden(rosterSearch,!search);
+  setHidden(rosterSelectLayer,!select);
+  setAttr(rosterSearchBtn,'aria-expanded',String(search));
+  setHidden(rosterCloseBtn,rosterLayer==='normal');
+  setHidden(newAgentBtn,rosterLayer!=='normal');
+  setText(rosterTitle,search?'Find':select?'Select':'Agents');
+  rosterHead.classList.toggle('is-open',rosterLayer!=='normal');
+  if(rosterLayer!=='normal'&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+    (search?rosterSearch:rosterSelectLayer).animate(
+      [{opacity:.4,transform:'translateY(-3px)'},{opacity:1,transform:'none'}],
+      {duration:130,easing:'ease-out'});
+  }
+  if(search){
+    rosterFilter.focus({preventScroll:true});
+    if(pastPeriod!=='live')loadPastAgents(pastPeriod);
+  }else{
+    if(select){
+      // An invisible query must not keep filtering the live roster after the
+      // search layer became the selection layer.
+      rosterFilter.value='';
+      pastPeriod='live';
+      pastAgents=[];pastConfirmName=null;
+      updateRosterPeriodPills();
+    }
+    if(pastRequest){pastRequest.abort();pastRequest=null;}
+    pastStatus='';pastRenderKey='';renderPastRoster();
+  }
+  updateRosterBulkUI();
+}
 function applyRosterFilter(animate=false,positions=null){
   if(animate)positions??=railPositions(tiles.values(),rosterEl);
   const query=rosterFilter.value;
@@ -7023,25 +7190,56 @@ function applyRosterFilter(animate=false,positions=null){
     el.classList.toggle('filtered-out',!visible);
     if(visible)shown+=1;
   });
+  const pastShown=renderPastRoster();
   const filtering=Boolean(normalizeSearchText(query));
   if(filtering)rosterTag.textContent=`${shown}/${tiles.size}`;
-  rosterFilterStatus.hidden=!filtering||shown!==0;
+  rosterFilterStatus.hidden=!filtering||shown+pastShown!==0;
   reorderRoster(currentAgents,positions);
 }
 function toggleRosterSearch(on){
-  setHidden(rosterSearch,!on);
-  setAttr(rosterSearchBtn,'aria-expanded',on);
-  if(on)rosterFilter.focus();
-  else{
-    rosterFilter.value='';
-    applyRosterFilter(true);
-    rosterSearchBtn.focus({preventScroll:true});
+  on=Boolean(on);
+  if(on){
+    if(rosterSelectMode)setRosterSelectMode(false);
+    setRosterLayer('search');
+    return;
   }
+  if(rosterSelectMode)setRosterSelectMode(false);
+  rosterFilter.value='';
+  pastPeriod='live';
+  updateRosterPeriodPills();
+  setRosterLayer('normal');
+  applyRosterFilter(true);
+  rosterSearchBtn.focus({preventScroll:true});
 }
-rosterSearchBtn.addEventListener('click',()=>toggleRosterSearch(rosterSearch.hidden));
+rosterSearchBtn.addEventListener('click',()=>toggleRosterSearch(rosterLayer!=='search'));
+rosterCloseBtn.addEventListener('click',()=>{
+  if(rosterSelectMode){setRosterSelectMode(false);rosterSelectBtn.focus({preventScroll:true});}
+  else toggleRosterSearch(false);
+});
+rosterPeriods.forEach((button,index)=>{
+  button.addEventListener('click',()=>setPastPeriod(button.dataset.period));
+  button.addEventListener('keydown',event=>{
+    if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
+    event.preventDefault();
+    const next=event.key==='Home'?0:event.key==='End'?rosterPeriods.length-1:
+      (index+(event.key==='ArrowRight'?1:-1)+rosterPeriods.length)%rosterPeriods.length;
+    const target=rosterPeriods[next];
+    setPastPeriod(target.dataset.period);
+    target.focus({preventScroll:true});
+  });
+});
 rosterFilter.addEventListener('input',()=>applyRosterFilter(true));
 rosterFilter.addEventListener('keydown',event=>{
-  if(event.key==='Escape'&&!event.isComposing){event.stopPropagation();toggleRosterSearch(false);}
+  if(event.isComposing)return;
+  if(event.key==='Escape'){event.stopPropagation();toggleRosterSearch(false);return;}
+  if(event.key==='Enter'){
+    event.preventDefault();
+    if(pastConfirmName){resumePastAgent(pastConfirmName);return;}
+    const past=rosterPast.hidden?[]:[...rosterPast.querySelectorAll('.agent.past:not(.unavailable)')];
+    if(past.length){past[0].click();return;}
+    const live=[...tiles].find(([,el])=>!el.classList.contains('filtered-out')&&!el.classList.contains('folded-out'));
+    if(live)jumpToAgent(live[0]);
+  }
 });
 document.getElementById('needChip').addEventListener('click',()=>{
   needOnly=!needOnly;
@@ -7725,7 +7923,7 @@ function tileFor(a){
     copyButton.onclick=event=>handleNameCopy(a.name,event);
     rosterEditor.bindTile(el,a.name);
     bindAgentDetail(el);
-    rosterEl.appendChild(el);
+    rosterEl.insertBefore(el,rosterPast);
     tiles.set(a.name,el);
   }
   paintTile(el,a);
@@ -8063,7 +8261,7 @@ function reorderRoster(live,positions=null){
     el.toggleAttribute('data-pinned-branch',isPinned);
     paintRosterFold(el,row,reveal);
     if(orderChanged){
-      while(next&&!next.classList.contains('agent'))next=next.nextElementSibling;
+      while(next&&next!==rosterPast&&!next.classList.contains('agent'))next=next.nextElementSibling;
       setAttr(el,'data-roster-depth',depth);
       el.toggleAttribute('data-roster-child',depth>0);
       setBox(el,'--roster-indent',Math.min(depth,4)*15+'px');
@@ -8145,6 +8343,232 @@ async function loadFinishedSelectAgents(){
     if(finishedSelectAgents.length)renderRoster();
   }catch(_){/* The next Select entry can retry. */}
   finally{if(finishedSelectRequest===controller)finishedSelectRequest=null;}
+}
+/* ── past agents in the Morph Header ──
+   The 3 s poll is still `?scope=live`; a period pill asks for the dashboard's
+   history once and aborts the previous answer so a slow 30d list cannot paint
+   over a newer 7d one. Rows are buttons; a click turns the row itself into a
+   confirm card with the working folder and model, and Resume is one request. */
+function updateRosterPeriodPills(){
+  rosterPeriods.forEach(button=>{
+    const on=button.dataset.period===pastPeriod;
+    button.classList.toggle('on',on);
+    button.setAttribute('aria-selected',String(on));
+    button.tabIndex=on?0:-1;
+  });
+}
+function pastPeriodLabel(period){
+  return period==='7d'?'the last 7 days':period==='30d'?'the last 30 days':'all history';
+}
+function setPastPeriod(value){
+  pastPeriod=RosterHistory.period(value);
+  pastConfirmName=null;
+  updateRosterPeriodPills();
+  if(pastPeriod==='live'){
+    if(pastRequest){pastRequest.abort();pastRequest=null;}
+    pastAgents=[];pastStatus='';pastRenderKey='';
+    renderPastRoster();
+    applyRosterFilter(false);
+    return;
+  }
+  loadPastAgents(pastPeriod);
+  applyRosterFilter(false);
+}
+async function loadPastAgents(period){
+  const url=RosterHistory.query(period);
+  if(pastRequest){pastRequest.abort();pastRequest=null;}
+  pastAgents=[];pastConfirmName=null;pastStatus='loading';pastRenderKey='';
+  if(!url){pastStatus='';renderPastRoster();return;}
+  const controller=new AbortController();pastRequest=controller;
+  renderPastRoster();
+  try{
+    const response=await fetch(url,{cache:'no-store',signal:controller.signal});
+    if(controller.signal.aborted)return;
+    if(!response.ok)throw new Error(`HTTP ${response.status}`);
+    const data=await response.json();
+    if(controller.signal.aborted)return;
+    if(!Array.isArray(data?.agents))throw new Error('Unexpected roster answer');
+    pastAgents=data.agents.map(prepareRosterRow);
+    pastStatus='';
+  }catch(error){
+    if(controller.signal.aborted)return;
+    pastAgents=[];pastStatus='error';
+  }finally{
+    if(pastRequest===controller){
+      pastRequest=null;
+      if(!controller.signal.aborted){pastRenderKey='';applyRosterFilter(false);}
+    }
+  }
+}
+function pastRowMedal(agent){
+  const medal=document.createElement('span');
+  medal.className='medal';medal.setAttribute('aria-hidden','true');
+  medal.innerHTML='<span class="ring"></span><span class="face"><span class="ini"></span><img alt="" referrerpolicy="no-referrer"></span><span class="provider-badge" hidden><img class="provider-logo" alt=""></span><span class="pill eng" hidden></span>';
+  paintAgentPortrait(medal.querySelector('.face'),agent.name);
+  paintRosterProvider(medal,agent);
+  return medal;
+}
+function pastRowBody(agent,{time=true,cwd=true}={}){
+  const info=RosterHistory.resumeInfo(agent);
+  const body=document.createElement('span');body.className='cbody';
+  const crow=document.createElement('span');crow.className='crow1';
+  const name=document.createElement('span');name.className='cname';name.textContent=agent.name;name.title=agent.name;
+  crow.append(name);
+  if(time){
+    const seconds=RosterHistory.activitySeconds(agent);
+    const when=document.createElement('span');when.className='ctime';
+    when.textContent=seconds?relTime(seconds):'—';
+    when.title=seconds?new Date(seconds*1000).toLocaleString():'No recorded activity';
+    crow.append(when);
+  }
+  body.append(crow);
+  const roleText=RosterHistory.rowRole(agent);
+  if(roleText){
+    const role=document.createElement('span');role.className='roster-role';role.textContent=roleText;role.title=roleText;
+    body.append(role);
+  }
+  if(!info.resumable){
+    const reason=document.createElement('span');reason.className='past-reason';reason.textContent=info.reason;reason.title=info.reason;
+    body.append(reason);
+  }
+  if(cwd){
+    const short=RosterHistory.shortenCwd(agent.cwd,hostPlatform.home_dir);
+    if(short){
+      const folder=document.createElement('span');folder.className='roster-cwd';folder.textContent=short;
+      folder.title=agent.cwd||short;folder.setAttribute('data-demo-path','');
+      body.append(folder);
+    }
+  }
+  return body;
+}
+function pastRowElement(agent){
+  const info=RosterHistory.resumeInfo(agent);
+  const row=document.createElement('button');
+  row.type='button';
+  row.className='agent past'+(info.resumable?'':' unavailable');
+  row.dataset.pastName=agent.name;
+  const role=RosterHistory.rowRole(agent);
+  row.setAttribute('aria-label',[agent.name,role,info.resumable?'Resume':info.reason].filter(Boolean).join(', '));
+  row.title=info.resumable?`Resume ${agent.name}`:info.reason;
+  if(!info.resumable){row.setAttribute('aria-disabled','true');row.tabIndex=-1;}
+  row.append(pastRowMedal(agent),pastRowBody(agent));
+  row.addEventListener('click',event=>{
+    event.stopPropagation();
+    if(!info.resumable)return;
+    pastConfirmName=agent.name;pastRenderKey='';renderPastRoster();
+    requestAnimationFrame(()=>{
+      const resume=rosterPast.querySelector('.past-confirm .past-resume');
+      if(resume)resume.focus({preventScroll:true});
+    });
+  });
+  return row;
+}
+function pastConfirmElement(agent){
+  const info=RosterHistory.resumeInfo(agent);
+  const card=document.createElement('div');
+  card.className='past-confirm';
+  card.setAttribute('role','group');
+  card.setAttribute('aria-label',`Resume ${agent.name}`);
+  const top=document.createElement('div');top.className='past-confirm-top';
+  top.append(pastRowMedal(agent),pastRowBody(agent,{cwd:false}));
+  card.append(top);
+  const short=RosterHistory.shortenCwd(agent.cwd,hostPlatform.home_dir);
+  const folder=document.createElement('div');folder.className='past-confirm-cwd';
+  folder.textContent=short||'No working folder recorded';folder.title=agent.cwd||folder.textContent;
+  folder.setAttribute('data-demo-path','');
+  card.append(folder);
+  const noteText=agent.resume_capability==='verification_required'
+    ?'Checks the saved conversation before resuming':info.note;
+  if(noteText){
+    const note=document.createElement('div');note.className='past-confirm-note';note.textContent=noteText;
+    card.append(note);
+  }
+  const actions=document.createElement('div');actions.className='past-confirm-actions';
+  const model=RosterHistory.modelLabel(agent,AGENT_DETAIL_HARNESSES.get(agent.harness_kind));
+  const runtime=document.createElement('span');runtime.className='past-confirm-runtime';
+  runtime.textContent=model;runtime.title=model;
+  const cancel=document.createElement('button');cancel.type='button';cancel.className='past-cancel';
+  cancel.setAttribute('aria-label','Cancel');cancel.title='Cancel';
+  cancel.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+  const resume=document.createElement('button');resume.type='button';resume.className='past-resume';
+  resume.disabled=pastResumeBusy===agent.name;
+  resume.textContent=pastResumeBusy===agent.name?'Resuming…':info.label;
+  cancel.addEventListener('click',()=>{
+    pastConfirmName=null;pastRenderKey='';renderPastRoster();
+    requestAnimationFrame(()=>{
+      const row=rosterPast.querySelector(`.agent.past[data-past-name="${CSS.escape(agent.name)}"]`);
+      if(row)row.focus({preventScroll:true});
+    });
+  });
+  resume.addEventListener('click',()=>resumePastAgent(agent.name));
+  actions.append(runtime,cancel,resume);
+  card.append(actions);
+  return card;
+}
+function renderPastRoster(){
+  if(rosterLayer!=='search'||pastPeriod==='live'){
+    if(!rosterPast.hidden){rosterPast.hidden=true;rosterPast.replaceChildren();}
+    pastRenderKey='';
+    return 0;
+  }
+  const rows=RosterHistory.rows(pastAgents,{liveNames:liveRosterAgents.map(agent=>agent.name),query:rosterFilter.value});
+  const key=JSON.stringify([pastPeriod,rosterFilter.value,pastStatus,pastConfirmName,pastResumeBusy,
+    rows.map(row=>row.name)]);
+  if(key===pastRenderKey)return rows.length;
+  pastRenderKey=key;
+  rosterPast.hidden=false;
+  const head=document.createElement('div');head.className='roster-past-head';
+  const label=document.createElement('span');label.textContent='Past';
+  const count=document.createElement('span');count.textContent=String(rows.length);
+  head.append(label,count);
+  rosterPast.replaceChildren(head);
+  if(pastStatus==='loading'){
+    const state=document.createElement('div');state.className='roster-past-state';state.setAttribute('role','status');
+    state.textContent=`Searching ${pastPeriodLabel(pastPeriod)}…`;
+    rosterPast.append(state);
+    return 0;
+  }
+  if(pastStatus==='error'){
+    const state=document.createElement('div');state.className='roster-past-state';state.setAttribute('role','status');
+    state.append(document.createTextNode('The dashboard did not answer. '));
+    const retry=document.createElement('button');retry.type='button';retry.textContent='Retry';
+    retry.addEventListener('click',()=>loadPastAgents(pastPeriod));
+    state.append(retry);rosterPast.append(state);return 0;
+  }
+  if(!rows.length){
+    const state=document.createElement('div');state.className='roster-past-state';
+    state.textContent=normalizeSearchText(rosterFilter.value)?'No past agents match':'No past agents';
+    rosterPast.append(state);return 0;
+  }
+  for(const agent of rows){
+    rosterPast.append(agent.name===pastConfirmName?pastConfirmElement(agent):pastRowElement(agent));
+  }
+  return rows.length;
+}
+async function resumePastAgent(name){
+  const agent=pastAgents.find(row=>row.name===name);
+  if(!agent||pastResumeBusy)return;
+  if(!RosterHistory.resumeInfo(agent).resumable)return;
+  pastResumeBusy=name;pastRenderKey='';renderPastRoster();
+  try{
+    const response=await fetch('/api/jump',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(RosterHistory.jumpBody(name))});
+    const result=await response.json().catch(()=>null);
+    if(!response.ok||result?.ok!==true){
+      const raw=result&&typeof result.error==='string'?result.error.trim():'';
+      const mapped=raw?RosterHistory.resumeInfo({resume_capability:raw}).reason:'';
+      throw new Error(mapped&&mapped!=='Cannot resume this conversation'?mapped:(raw||`HTTP ${response.status}`));
+    }
+    pastConfirmName=null;
+    toggleRosterSearch(false);
+    showToast(`Resuming ${name}…`);
+    jumpToAgent(name);
+  }catch(error){
+    showToast(String(error?.message||error).replace(/\s+/g,' ').trim(),true,9000);
+  }finally{
+    pastResumeBusy=null;pastRenderKey='';
+    renderPastRoster();
+  }
 }
 function beginSharedPermissionRestart(name,operation=null){
   const existing=permissionRestarts.get(name);
@@ -10086,8 +10510,19 @@ window.addEventListener('keydown',event=>{
   }
   if(event.key==='Escape'){
     if(networkOverlay.classList.contains('on')){event.preventDefault();closeNetwork();return;}
-    if(rosterSelectMode&&!event.defaultPrevented){
-      event.preventDefault();setRosterSelectMode(false);return;
+    if(rosterLayer!=='normal'&&!event.defaultPrevented){
+      event.preventDefault();
+      if(rosterSelectMode)setRosterSelectMode(false);
+      else toggleRosterSearch(false);
+      return;
+    }
+  }
+  if(event.key==='/'&&!event.metaKey&&!event.ctrlKey&&!event.altKey&&!event.defaultPrevented){
+    const target=event.target;
+    const typing=target instanceof Element&&target.closest('input,textarea,select,[contenteditable="true"]');
+    if(!typing&&!spawnOverlay.classList.contains('on')&&!paletteOverlay.classList.contains('on')&&
+       !networkOverlay.classList.contains('on')){
+      event.preventDefault();toggleRosterSearch(true);return;
     }
   }
   if(paletteOverlay.classList.contains('on')){

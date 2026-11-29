@@ -246,6 +246,27 @@ def test_select_shows_only_agents_with_bulk_checkboxes(roster):
     assert js("getComputedStyle(tiles.get('QuartzFixture').querySelector('.bulk-check')).opacity==='1'")
 
 
+def test_history_read_from_search_cannot_join_selection_without_a_session(roster):
+    """A past row from 7d may be read, but selection keeps only live shells.
+
+    The fixture starts in selection mode. Tell the page that only
+    CopperFixture has a tmux session, read the 7d history (where the stopped
+    QuartzFixture appears), then open selection again: the history row must not
+    become a checkable bulk target.
+    """
+    js, wait, _ = roster
+    js("setRosterSelectMode(false); handleSessions(['CopperFixture'])")
+    js("toggleRosterSearch(true)")
+    js("document.querySelector('#rosterPeriods [data-period=\"7d\"]').click()")
+    wait("document.querySelectorAll('#rosterPast .agent.past').length>=1")
+    assert js("Boolean(document.querySelector('#rosterPast .agent.past[data-past-name=\"QuartzFixture\"]'))")
+
+    js("rosterSelectBtn.click()")
+    wait("rosterSelectMode&&tiles.has('CopperFixture')")
+    assert not js("tiles.has('QuartzFixture')")
+    assert not js("bulkSelectedAgents.has('QuartzFixture')")
+
+
 def test_finished_shell_is_removed_from_selection_when_its_session_closes(roster):
     js, _, _ = roster
     js("""handleSessions(['CopperFixture','QuartzFixture']);
