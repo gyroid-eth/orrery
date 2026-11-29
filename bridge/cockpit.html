@@ -2753,6 +2753,7 @@ tabsEmpty.className='empty';tabsEmpty.textContent='waiting for sessions…';tabs
 const panes=new Map();          // paneId -> {session, meta, term, fit, host, tab}
 const sessionGroups=new Map();  // session -> DOM group
 const availableSessions=new Map();
+let haveSessionList=false;
 const attachedSessions=new Set();
 const requestedSessions=new Set();
 const manualDetached=new Set();
@@ -5162,6 +5163,14 @@ function handleSessions(items){
   if(!restartingTabs.length)sortSessionGroups(names);
   renderStage();
   applyAutoClaims();
+  if(Array.isArray(items)){
+    haveSessionList=true;
+    const remaining=finishedSelectAgents.filter(agent=>availableSessions.has(agent.name));
+    if(remaining.length!==finishedSelectAgents.length){
+      finishedSelectAgents=remaining;
+      renderRoster();
+    }
+  }
   if(paletteOverlay.classList.contains('on'))renderPalette();
 }
 
@@ -6730,19 +6739,18 @@ const rosterEditor=OrreryRosterEdit.mount({container:rosterEl,getAgent:currentAg
 const bulkSelectedAgents=new Set();
 const BULK_ACTION_ARM_MS=3000;
 let rosterSelectMode=false,bulkActionArmed=null,bulkActionBusy=null,bulkActionArmTimer=null;
-let liveRosterAgents=[];
+let liveRosterAgents=[],finishedSelectAgents=[],finishedSelectRequest=null;
+let liveRetiredNames=new Set();
 /* The Morph Header's one open layer and the past roster it fetches on demand.
    `rosterLayer` is 'normal' | 'search' | 'select'; the 3 s poll never reads it. */
 let rosterLayer='normal',pastPeriod='live',pastAgents=[],pastRequest=null;
 let pastConfirmName=null,pastResumeBusy=null,pastStatus='',pastRenderKey='';
 
 function isBulkSelectableAgent(agent){
-  // Selection acts on live agents only (review #323): a stopped row from the
-  // full roster must not be checkable or counted by the bulk actions.
-  return Boolean(agent&&agent.name&&isBulkAgentRunning(agent)&&agent.lifecycle!=='persistent'&&agent.category!=='warmup'&&
+  return Boolean(agent&&agent.name&&agent.lifecycle!=='persistent'&&agent.category!=='warmup'&&
     agent.category!=='gone'&&agent.category!=='retired'&&
     ![agent.surface,agent.program,agent.cmd].some(value=>/^codex-app/.test(value||''))&&
-    agent.category==='agent');
+    (agent.category==='agent'||isBulkExitEligibleAgent(agent)));
 }
 function isBulkAgentRunning(agent){
   if(!agent)return false;
@@ -6855,8 +6863,13 @@ function setRosterSelectMode(on){
   rosterCol.classList.toggle('select-mode',rosterSelectMode);
   rosterSelectBtn.classList.toggle('on',rosterSelectMode);
   rosterSelectBtn.setAttribute('aria-pressed',String(rosterSelectMode));
+  if(!rosterSelectMode){
+    finishedSelectRequest?.abort();finishedSelectRequest=null;
+    finishedSelectAgents=[];
+  }
   setRosterLayer(rosterSelectMode?'select':'normal');
   renderRoster();
+  if(rosterSelectMode)loadFinishedSelectAgents();
 }
 function toggleBulkAgent(name){
   const agent=currentAgentNamed(name);
@@ -6947,6 +6960,7 @@ function finishAgentExits(exits){
   ]);
   const dust=window.OrreryExitDust;
   const departed=new Set(exits.map(([name])=>name));
+  finishedSelectAgents=finishedSelectAgents.filter(agent=>!departed.has(agent.name));
   for(const [name,action] of exits){
     const group=sessionGroups.get(name);
     dust?.play(tiles.get(name),rosterEl);
@@ -8199,7 +8213,8 @@ function renderRoster(){
     if(!seen.has(name)){restarting.push(original);seen.add(name);}
   });
   // The live poll may retire a row while Select still has an older session snapshot.
-  const agents=liveRosterAgents.concat(restarting);
+  const agents=liveRosterAgents.concat(restarting,finishedSelectAgents.filter(agent=>
+    !seen.has(agent.name)&&!liveRetiredNames.has(agent.name)));
   descriptorStore.retain(agents.map(agent=>agent.name));
   agents.forEach(agent=>{agent.descriptor=descriptorStore.get(agent,agents);});
   currentAgents=agents;
@@ -8223,6 +8238,20 @@ function renderRoster(){
   if(detailAnchor)showAgentDetail(detailAnchor);
   document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:liveRosterAgents}}));
   if(paletteOverlay.classList.contains('on'))renderPalette();
+}
+async function loadFinishedSelectAgents(){
+  // A finished agent is selectable while its tmux shell still exists.
+  const controller=new AbortController();finishedSelectRequest=controller;
+  try{
+    const response=await fetch('/telemetry/agents',{cache:'no-store',signal:controller.signal});
+    const agents=response.ok?(await response.json()).agents:null;
+    if(controller.signal.aborted||!Array.isArray(agents))return;
+    finishedSelectAgents=agents.filter(agent=>agent?.category==='finished'&&!isRetiredRosterAgent(agent)&&
+      isBulkSelectableAgent(agent)&&(!haveSessionList||availableSessions.has(agent.name)))
+      .map(prepareRosterRow);
+    if(finishedSelectAgents.length)renderRoster();
+  }catch(_){/* The next Select entry can retry. */}
+  finally{if(finishedSelectRequest===controller)finishedSelectRequest=null;}
 }
 /* ── past agents in the Morph Header ──
    The 3 s poll is still `?scope=live`; a period pill asks for the dashboard's
@@ -8527,7 +8556,7 @@ async function pollAgents(){
     }
     const d=await response.json();
     if(annotationEpoch!==rosterAnnotationEpoch||!Array.isArray(d?.agents))return false;
-    pruneRetiredPins(d);
+    liveRetiredNames=pruneRetiredPins(d);
     // warmup(warm-*/pending-*) はプール予熱でありエージェントではない。
     // 従来は名前順で最下部に沈んで見えなかったが、recency ソート導入で
     // 浮上するようになったため明示除外（claim され改名された時点で現れる）。

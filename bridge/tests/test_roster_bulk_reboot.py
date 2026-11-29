@@ -200,7 +200,7 @@ def roster(request, monkeypatch):
                 return fixtureFetch(url,options);
             };
             rosterSelectBtn.click();""")
-        wait("rosterSelectMode&&tiles.has('CopperFixture')&&!tiles.has('QuartzFixture')")
+        wait("tiles.has('QuartzFixture')")
         js('loadPermissionApi()')
         state['trace'].clear()
         yield js, wait, state
@@ -226,97 +226,105 @@ def historical_permission_roster(roster):
 
 
 @pytest.mark.parametrize('roster', [55], indirect=True)
-def test_select_shows_only_running_agents_with_bulk_checkboxes(roster):
+def test_select_shows_only_agents_with_bulk_checkboxes(roster):
     js, wait, _ = roster
-    stopped = json.dumps([row['name'] for row in (
-        STOPPED, RESUMABLE, TOP_RESUMABLE, RETIRED_CHILD, RETIRED_BY_CATEGORY, RETIRED_BY_FLAG, FINISHED_APP,
+    history = json.dumps([row['name'] for row in (
+        RESUMABLE, TOP_RESUMABLE, RETIRED_CHILD, RETIRED_BY_CATEGORY, RETIRED_BY_FLAG, FINISHED_APP,
     )])
-    no_stopped = f"{stopped}.every(name=>!tiles.has(name))"
+    no_history = f"{history}.every(name=>!tiles.has(name))"
 
     js('rosterSelectBtn.click()')
-    assert js(f"!rosterSelectMode&&tiles.has('CopperFixture')&&tiles.has('BeaconFixture')&&{no_stopped}")
+    assert js(f"!rosterSelectMode&&tiles.has('CopperFixture')&&tiles.has('BeaconFixture')&&{no_history}")
     js('rosterSelectBtn.click()')
-    wait("rosterSelectMode&&tiles.has('CopperFixture')&&tiles.has('IndigoFixture')")
-    assert js(no_stopped)
+    wait("rosterSelectMode&&tiles.has('QuartzFixture')")
+    assert not js("tiles.has('SlateFixture')")
+    assert js(no_history)
     assert not js("tiles.has('BeaconFixture')")
     assert js("[...tiles.values()].every(tile=>tile.getAttribute('aria-disabled')==='false')")
-    wait("getComputedStyle(tiles.get('CopperFixture').querySelector('.bulk-check')).opacity==='1'")
+    assert js("getComputedStyle(tiles.get('QuartzFixture').querySelector('.bulk-check')).opacity==='1'")
 
 
-def test_select_offers_only_agents_that_are_running(roster):
-    """Review #323: a stopped row must not be checkable or counted (2026-11-30)."""
+def test_history_read_from_search_cannot_join_selection_without_a_session(roster):
+    """A past row from 7d may be read, but selection keeps only live shells.
+
+    The fixture starts in selection mode. Tell the page that only
+    CopperFixture has a tmux session, read the 7d history (where the stopped
+    QuartzFixture appears), then open selection again: the history row must not
+    become a checkable bulk target.
+    """
     js, wait, _ = roster
-    # The fixture already entered selection mode before yielding.
+    js("setRosterSelectMode(false); handleSessions(['CopperFixture'])")
+    js("toggleRosterSearch(true)")
+    js("document.querySelector('#rosterPeriods [data-period=\"7d\"]').click()")
+    wait("document.querySelectorAll('#rosterPast .agent.past').length>=1")
+    assert js("Boolean(document.querySelector('#rosterPast .agent.past[data-past-name=\"QuartzFixture\"]'))")
+
+    js("rosterSelectBtn.click()")
     wait("rosterSelectMode&&tiles.has('CopperFixture')")
     assert not js("tiles.has('QuartzFixture')")
-    assert not js("tiles.has('SlateFixture')")
-    assert js("currentAgents.filter(isBulkSelectableAgent).every(agent=>agent.running===true)")
-    assert js("!bulkSelectedAgents.has('QuartzFixture')")
-
-
-def test_a_stopped_shell_is_never_checkable_even_when_its_session_exists(roster):
-    """Review #323: selection is live agents only; a stopped shell is not one."""
-    js, _, _ = roster
-    js("handleSessions(['CopperFixture','QuartzFixture'])")
-    assert not js("tiles.has('QuartzFixture')")
     assert not js("bulkSelectedAgents.has('QuartzFixture')")
-    assert js("isBulkSelectableAgent(currentAgentNamed('QuartzFixture'))===false")
 
 
-def test_select_removes_an_agent_that_leaves_the_live_roster(roster):
+def test_finished_shell_is_removed_from_selection_when_its_session_closes(roster):
+    js, _, _ = roster
+    js("""handleSessions(['CopperFixture','QuartzFixture']);
+          tiles.get('QuartzFixture').click()""")
+    assert js("bulkSelectedAgents.has('QuartzFixture')")
+    js("handleSessions(['CopperFixture'])")
+    assert js("rosterSelectMode&&!tiles.has('QuartzFixture')&&!bulkSelectedAgents.has('QuartzFixture')")
+
+
+def test_select_removes_a_finished_agent_retired_during_selection(roster):
     js, _, state = roster
-    js("tiles.get('CopperFixture').click()")
-    assert js("bulkSelectedAgents.has('CopperFixture')")
-    state['checks'] = [(200, [])]
+    state['retired'] = ['QuartzFixture']
     js('window.fetch=fixtureFetch;pollAgents()')
-    assert js("rosterSelectMode&&!tiles.has('CopperFixture')&&!bulkSelectedAgents.has('CopperFixture')")
+    assert js("rosterSelectMode&&tiles.has('CopperFixture')&&!tiles.has('QuartzFixture')")
 
 
 def test_confirmed_reboot_checks_exit_then_resumes_each_agent_in_order(roster):
     js, wait, state = roster
     state['bulk_confirmed'] = True
-    js("tiles.get('CopperFixture').click();tiles.get('IndigoFixture').click();rosterBulkReboot.click()")
+    js("tiles.get('CopperFixture').click();tiles.get('QuartzFixture').click();rosterBulkReboot.click()")
     assert js("rosterBulkReboot.getAttribute('aria-label')") == 'Confirm Reboot (2)'
     assert state['trace'] == []
 
     js("rosterBulkReboot.click()")
     wait("!rosterSelectMode")
     assert state['trace'] == [
-        ('/api/exit', {'session': 'CopperFixture'}), jump('CopperFixture'),
-        ('/api/exit', {'session': 'IndigoFixture'}), jump('IndigoFixture'),
+        ('/api/exit', {'session': 'CopperFixture'}),
+        jump('CopperFixture'), jump('QuartzFixture'),
     ]
     assert js("toastEl.textContent") == 'Reboot · 2 succeeded'
+    assert not js("tiles.has('QuartzFixture')")
 
 
 def test_protection_and_action_specific_confirmation(roster):
     js, wait, state = roster
-    state['bulk_confirmed'] = True
     js("toggleBulkAgent('BeaconFixture')")
     assert not js("tiles.has('BeaconFixture')||bulkSelectedAgents.has('BeaconFixture')")
     assert js("rosterBulkBar.hidden")
 
-    js("tiles.get('IndigoFixture').click();rosterBulkExit.click();rosterBulkReboot.click()")
+    js("tiles.get('QuartzFixture').click();rosterBulkExit.click();rosterBulkReboot.click()")
     assert js("rosterBulkReboot.getAttribute('aria-label')") == 'Confirm Reboot (1)'
     assert state['trace'] == []
     js("rosterBulkReboot.click()")
     wait("!rosterSelectMode")
-    assert state['trace'] == [('/api/exit', {'session': 'IndigoFixture'}), jump('IndigoFixture')]
+    assert state['trace'] == [jump('QuartzFixture')]
 
 
-def test_a_resume_failure_gets_a_line_and_does_not_stop_the_queue(roster):
+def test_a_timeout_and_resume_failure_each_get_a_line_and_do_not_stop_the_queue(roster):
     js, wait, state = roster
-    state['bulk_confirmed'] = True
-    state['failures'][('/api/jump', 'IndigoFixture')] = 'Resume unavailable\nCheck session history'
-    js("tiles.get('CopperFixture').click();tiles.get('IndigoFixture').click();"
+    state['failures'][('/api/jump', 'QuartzFixture')] = 'Resume unavailable\nCheck session history'
+    js("tiles.get('CopperFixture').click();tiles.get('QuartzFixture').click();"
        "rosterBulkReboot.click();rosterBulkReboot.click()")
     wait("!rosterSelectMode")
-    assert state['trace'] == [
-        ('/api/exit', {'session': 'CopperFixture'}), jump('CopperFixture'),
-        ('/api/exit', {'session': 'IndigoFixture'}), jump('IndigoFixture'),
-    ]
+    assert state['trace'][0] == ('/api/exit', {'session': 'CopperFixture'})
+    assert state['trace'][-1] == jump('QuartzFixture')
+    assert state['trace'][1:] == [jump('QuartzFixture')]
     assert js("toastEl.textContent").splitlines() == [
-        'Reboot · 1 succeeded · 1 failed',
-        'IndigoFixture: Resume unavailable Check session history',
+        'Reboot · 0 succeeded · 2 failed',
+        'CopperFixture: The roster did not confirm that the session stopped',
+        'QuartzFixture: Resume unavailable Check session history',
     ]
 
 
@@ -801,6 +809,32 @@ def test_accepted_bulk_exit_waiting_for_a_slow_roster_does_not_show_failure(rost
     state['checks'] = [(200, [TOP])]
     js('pollAgents()')
     assert js("!tiles.has('CopperFixture')&&!toastEl.classList.contains('error')")
+
+
+def test_bulk_exit_keeps_both_dust_sources_until_the_finished_shell_disappears(roster):
+    js, wait, state = roster
+    js.client.call('Emulation.setEmulatedMedia', features=[
+        {'name': 'prefers-reduced-motion', 'value': 'no-preference'},
+    ])
+    js("""
+      Object.defineProperty(document,'hidden',{value:false});
+      if(document.getElementById('orrery').hasAttribute('hidden'))document.getElementById('mailGraphBtn').click();
+      setMiniViewMode('orrery');
+      const nextFrame=window.requestAnimationFrame;
+      window.requestAnimationFrame=callback=>callback.name==='animateDust'?0:nextFrame(callback);
+      tiles.get('QuartzFixture').click();rosterBulkExit.click();rosterBulkExit.click();
+    """)
+    wait("!rosterSelectMode&&pendingAgentExits.get('QuartzFixture')?.accepted")
+    js('pollAgents()')
+    assert js("""pendingAgentAction('QuartzFixture')==='Exiting'&&tiles.has('QuartzFixture')&&
+      !!document.querySelector('#orrery [data-agent=QuartzFixture]')&&!document.querySelector('canvas.exit-dust')""")
+
+    state['finished_shell_present'] = False
+    js('pollAgents()')
+    assert js("""!pendingAgentExits.has('QuartzFixture')&&!tiles.has('QuartzFixture')&&
+      !document.querySelector('#orrery [data-agent=QuartzFixture]')""")
+    assert js("""[...document.querySelectorAll('canvas.exit-dust')].map(
+      canvas=>canvas.getBoundingClientRect().right<innerWidth/2)""") == [True, False]
 
 
 @pytest.mark.parametrize("response", ['refused', 'cancelled', 'accepted'])
