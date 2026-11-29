@@ -69,7 +69,16 @@ def test_an_unconfirmed_send_is_marked_and_cannot_go_out_twice(cockpit):
     wait('!promptBusy')
     assert js('promptInput.value') == 'Generated unconfirmed prompt'
     assert not js('promptUnconfirmed.hidden')
-    assert js("promptUnconfirmed.textContent.includes('ReviewFixture')")
+    # One short word inline; the recipient and the sentence are on hover, and
+    # the inline text stays clear of joiners like '→' and '·'.
+    assert js('promptUnconfirmedMsg.textContent') == 'Not confirmed'
+    assert js("promptUnconfirmed.textContent.includes('→')") is False
+    assert js("promptUnconfirmed.textContent.includes('·')") is False
+    assert js("promptUnconfirmed.title.includes('ReviewFixture')")
+    assert js("promptUnconfirmed.getAttribute('aria-label')===promptUnconfirmed.title")
+    assert js("promptUnconfirmedAgain.textContent.trim()") == ''
+    assert js('promptUnconfirmedAgain.title') == 'Send the same prompt again'
+    assert js("promptUnconfirmedDismiss.getAttribute('aria-label')") == 'Dismiss: the prompt did not arrive'
     assert js('diag') == [{'recipient': 'ReviewFixture', 'reason': 'delivery-unconfirmed'}]
     js('packets.length=0;sendPrompt()')
     time.sleep(.3)
@@ -105,6 +114,7 @@ def test_a_slow_ack_still_clears_the_draft_it_proved_was_delivered(cockpit):
     js('finishSlowAck()')
     wait("promptInput.value===''")
     assert js('promptUnconfirmed.hidden')
+    assert js('promptUnconfirmed.title') == ''
     assert js('diag') == [{'recipient': 'ReviewFixture', 'reason': 'delivery-unconfirmed'},
                           {'recipient': 'ReviewFixture', 'reason': 'delivered-not-cleared'}]
 

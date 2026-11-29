@@ -286,7 +286,7 @@ composer は端末の入力を確かめてから Enter を送ります。送れ�
 | Windows 11 + WSL2 の ORRERY.app | WSL2 側の `~/.local/state/orrery/windows-cockpit-8791.log`（`XDG_STATE_HOME` を設定していれば `$XDG_STATE_HOME/orrery/`。8791 は使っている port） |
 | `scripts/start-cockpit.sh` を端末で実行 | その端末の表示 |
 
-`[orrery action]` で始まる行を探します。送信の失敗は `{"operation": "submit-prompt", ..., "reason": "input-not-found"}` の形です。`Delivery unconfirmed for` が出たら、送信欄にその文が残り、「届いていないかもしれない」と表示されます。端末に届いていればそのまま送信を取り消さず、`send again` で再送するか `dismiss` で表示だけ消してください。同じ文をそのまま送信し直す操作は止められます。遅れて端末から受理が返れば送信欄は自動で空になります。
+`[orrery action]` で始まる行を探します。送信の失敗は `{"operation": "submit-prompt", ..., "reason": "input-not-found"}` の形です。`Delivery unconfirmed for` が出たら、送信欄にその文が残り、`Not confirmed` と表示されます（説明はその表示に hover）。端末に届いている可能性があるので、矢印のボタン（send again）で再送するか、× のボタン（dismiss）で表示だけ消してください。同じ文をそのまま送信し直す操作は止められます。遅れて端末から受理が返れば送信欄は自動で空になります。
 
 - active pane が正しいか
 - IME composition 中ではないか

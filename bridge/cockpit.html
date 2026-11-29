@@ -843,7 +843,7 @@
     padding:3px 8px;border:1px solid rgb(var(--theme-accent-rgb) / .5);border-radius:7px;
     color:var(--amber);font:500 11px var(--rail-sans);white-space:nowrap}
   .prompt-refusal[hidden]{display:none}
-  .prompt-refusal-icon{width:13px;height:13px;flex:none;fill:none;stroke:currentColor;
+  .notice-icon{width:13px;height:13px;flex:none;fill:none;stroke:currentColor;
     stroke-width:1.7;stroke-linecap:round}
   .prompt-refusal>#promptRefusalText{overflow:hidden;text-overflow:ellipsis}
   .prompt-ava{width:21px;height:21px;border-radius:50%;flex:none}
@@ -946,6 +946,9 @@
     box-shadow:0 0 0 1px rgb(var(--theme-accent-rgb) / .3),0 -6px 24px rgba(0,0,0,.4)}
   .unconfirmed[hidden]{display:none}
   .unconfirmed .sg-msg{flex:1;font-size:11.5px;color:var(--ink);line-height:1.45}
+  .unconfirmed .modal-btn{display:grid;place-items:center;padding:6px 8px}
+  .unconfirmed .modal-btn svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;
+    stroke-linecap:round;stroke-linejoin:round}
   /* ── NETWORK view: the telemetry dashboard embedded same-origin ── */
   /* the network view is a workspace, not a dialog — fill the window
      (its overlay drops the generic 11vh top padding) */
@@ -1559,7 +1562,7 @@
             <div class="prompt-footer">
               <span class="prompt-meta"><img class="prompt-ava" id="promptAva" alt="" hidden><span class="prompt-target" id="promptTarget">—</span></span>
               <span class="prompt-refusal" id="promptRefusal" hidden role="status">
-                <svg class="prompt-refusal-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5"/><path d="M12 16.5v.01"/></svg>
+                <svg class="notice-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5"/><path d="M12 16.5v.01"/></svg>
                 <span id="promptRefusalText"></span>
               </span>
               <input id="promptFilePicker" type="file" multiple hidden>
@@ -1585,9 +1588,12 @@
                already be there. Say so instead of leaving the text as if it had
                never left, and never let the same text out twice by accident. -->
           <div class="unconfirmed" id="promptUnconfirmed" hidden>
+            <svg class="notice-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5"/><path d="M12 16.5v.01"/></svg>
             <span class="sg-msg" id="promptUnconfirmedMsg" role="status"></span>
-            <button class="modal-btn primary" id="promptUnconfirmedAgain" type="button">send again</button>
-            <button class="modal-btn" id="promptUnconfirmedDismiss" type="button">dismiss</button>
+            <button class="modal-btn primary" id="promptUnconfirmedAgain" type="button"
+                    title="Send the same prompt again" aria-label="Send the same prompt again"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v4h-4"/></svg></button>
+            <button class="modal-btn" id="promptUnconfirmedDismiss" type="button"
+                    title="Dismiss: the prompt did not arrive" aria-label="Dismiss: the prompt did not arrive"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6 6 18"/></svg></button>
           </div>
         </div>
       </div>
@@ -10158,14 +10164,20 @@ function logUnroutedPrompt(recipient,reason){
 }
 function hideUnconfirmedSend(){
   unconfirmedSend=null;promptUnconfirmed.hidden=true;
+  promptUnconfirmed.title='';promptUnconfirmed.removeAttribute('aria-label');
 }
 function markUnconfirmedSend(text,records){
   for(const record of records)reportPromptOutcome(record.name,'delivery-unconfirmed');
   // A late answer may already have proven delivery and emptied the composer.
   if(text.trim()&&promptInput.value.trim()!==text.trim())return;
   unconfirmedSend={text,names:records.map(record=>record.name)};
-  promptUnconfirmedMsg.textContent=`Delivery unconfirmed → ${unconfirmedSend.names.join(', ')} · `+
-    'the prompt may already be there, so check the terminal before sending it again.';
+  // The toast already names the recipient; the composer keeps one word and
+  // puts the sentence behind hover, like the refusal label next to it.
+  const detail=`The prompt may already be in the terminal of ${unconfirmedSend.names.join(', ')}. `+
+    'Check it, then send again or dismiss.';
+  promptUnconfirmedMsg.textContent='Not confirmed';
+  promptUnconfirmed.title=detail;
+  promptUnconfirmed.setAttribute('aria-label',detail);
   promptUnconfirmed.hidden=false;
 }
 function clearDeliveredDraft(name,text){
