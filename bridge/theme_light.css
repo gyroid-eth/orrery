@@ -93,6 +93,10 @@ html[data-color-theme="light"] .agent-detail{
 }
 html[data-color-theme="light"] .settings-popover,
 html[data-color-theme="light"] .toast{background:color-mix(in srgb,var(--panel) 94%,transparent)}
+/* The rail is a shade deeper than the sheet in both themes; on warm paper the
+   panel and the page background are too close to read as two columns. */
+html[data-color-theme="light"] .settings-rail{background:color-mix(in srgb,var(--panel) 93%,rgb(var(--theme-ink-rgb)) 7%)}
+html[data-color-theme="light"] .settings-rail-item:hover{background:color-mix(in srgb,var(--panel) 86%,rgb(var(--theme-ink-rgb)) 14%)}
 html[data-color-theme="light"] #newAgentBtn{
   border-color:transparent;color:var(--amber);background:transparent;
 }

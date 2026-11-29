@@ -806,7 +806,7 @@ BACKEND_COMMIT = _checkout_commit()
 # app window and browser tabs. Drafts, histories and caches stay per window.
 # Mirrors SYNC_RE in bridge/prefs_sync.js.
 PREFS_KEY_RE = re.compile(
-    r"^(oc-(term-|mini-|split-|pinned-)|oc-mail-(view|layout-v1)$|orrery\.(color-theme|spawn-advanced)"
+    r"^(oc-(term-|mini-|split-|pinned-|settings-)|oc-mail-(view|layout-v1)$|orrery\.(color-theme|spawn-advanced)"
     r"|orrery\.demo\.shared\.v1$|agentstack\.theme-profile\.v1\.state$|agentdash\.(netparams|netctl|holdMs))"
 )
 PREFS_MAX_VALUE = 16 * 1024
@@ -6059,7 +6059,7 @@ PUBLIC_FILES = {"/" + name: name for name in (
     "orrery_view.css", "mail_graph_effects.css", "mail_view.css", "spawn_picker.css", "theme_light.css",
     "tooltip.css",
     "cockpit_tour.css", "telemetry_light.css",
-    "spawn_picker.js", "effort_slider.js", "spawn_catalog_loader.js", "prefs_sync.js", "phone_settings.js",
+    "spawn_picker.js", "effort_slider.js", "spawn_catalog_loader.js", "prefs_sync.js", "phone_settings.js", "settings_rail.js",
     "theme_core.js", "theme_controller.js", "local_model_makers.js", "roster_descriptor.js", "roster_history.js", "roster_edit.js", "demo_mask.js",
     "demo_mode.js", "orrery_view.js", "mail_graph_effects.js", "mail_view.js", "cockpit_tour.js",
     "cockpit_full_tour.js", "telemetry_light.js", "prompt_spring.js", "exit_dust.js", "prompt_composer.js", "prompt_recipients.js", "prompt_attachments.js",

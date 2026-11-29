@@ -16,7 +16,10 @@
     bgColor: pick('body', 'background-color'),
     smallFontSize: pick('.settings-help', 'font-size'),
     smallFontWeight: pick('.settings-help', 'font-weight'),
-    trackingSpacing: pick('.settings-section-title', 'letter-spacing'),
+    // The tracking axis only touches elements wider than its 0.08em cap; the
+    // settings headings are now set at a normal tracking, so the first-flight
+    // "HERE" pill (0.14em) is the widest-tracked text on a fresh cockpit.
+    trackingSpacing: pick('.flight-here', 'letter-spacing'),
     glowShadow: pick('.layout-picker', 'box-shadow'),
     amberGlow: getComputedStyle(root).getPropertyValue('--amber-glow').trim(),
   });

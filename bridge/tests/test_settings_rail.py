@@ -1,0 +1,286 @@
+"""Settings sheet as a rail studio: order, keyboard, search, and every row.
+
+What this pins:
+- the order is normalised against the blocks the sheet actually has (unknown
+  ids dropped, missing blocks appended, no duplicates, no reordering of the
+  array passed in);
+- Alt+↑ / Alt+↓ swaps one rail item, the new order lands in
+  ``oc-settings-order``, the item keeps focus, and a reload reads it back;
+- a pointer drag shows the drop line and moves the block;
+- the search field keeps only matching rows, across every block, and says so
+  when nothing matches;
+- the sheet still holds the same 23 settings items in the same seven blocks.
+
+Node cases need no browser. The DOM cases use the ``cockpit`` fixture from
+test_conversation_review_regressions: they connect to an existing CDP browser
+when ORRERY_CDP_URL is set, never launch Chrome and never touch a backend.
+"""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+BRIDGE = Path(__file__).resolve().parents[1]
+COCKPIT = BRIDGE / "cockpit.html"
+RAIL = BRIDGE / "settings_rail.js"
+TOUR = BRIDGE / "cockpit_tour.js"
+FULL_TOUR = BRIDGE / "cockpit_full_tour.js"
+PHONE = BRIDGE / "phone_settings.js"
+NODE = shutil.which("node")
+
+sys.path.insert(0, str(BRIDGE))
+import orrery_backend as ob  # noqa: E402
+
+from test_conversation_review_regressions import cockpit  # noqa: E402,F401  (fixture)
+
+# Every settings item the sheet had before this change: 7 blocks, 23 items.
+# Phone's four-step setup and its status lines count as one item each; Usage
+# draws one row per provider the header can show.
+INVENTORY = {
+    "text-size": ["Agents text size", "Reader text size", "Terminal font size", "Right pane text size"],
+    "getting-started": ["Your first flight", "Show help map", "Full tour"],
+    "appearance": ["Reader", "Open agents in", "Color theme", "Demo mode",
+                   "Hide URLs and file paths", "Also mask these words"],
+    "phone": ["Phone access", "Send from phone", "Setup", "Status"],
+    "usage": ["Usage providers"],
+    "terminal": ["Selected pane actions", "Auto shrink in split"],
+    "orrery": ["Mini view", "Network depth", "Mail links"],
+}
+
+
+def node(script: str):
+    if not NODE:
+        pytest.skip("node not installed")
+    result = subprocess.run([str(NODE), "-e", script], text=True, capture_output=True, timeout=20)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def rail(script: str):
+    return node("const rail=require(" + json.dumps(str(RAIL)) + ");" + script)
+
+
+def settings_markup() -> str:
+    sheet = COCKPIT.read_text(encoding="utf-8")
+    start = sheet.index('<section class="settings-popover"')
+    end = sheet.index('<section class="usage-popover"')
+    return sheet[start:end]
+
+
+def static_blocks() -> dict[str, str]:
+    parts = re.split(r'(?=<section data-settings-block=")', settings_markup())
+    blocks = {}
+    for part in parts[1:]:
+        found = re.match(r'<section data-settings-block="([a-z-]+)" data-settings-label="([^"]+)"', part)
+        assert found, part[:120]
+        blocks[found.group(1)] = part
+    return blocks
+
+
+# ── pure order/search helpers (node, no DOM) ────────────────────────────────
+
+def test_saved_order_wins_and_missing_or_unknown_blocks_fall_back():
+    assert rail("""console.log(JSON.stringify(rail.normalizeOrder(
+      '["orrery","usage","orrery","nope",7]',
+      ["text-size","appearance","phone","usage","orrery"])))""") == [
+        "orrery", "usage", "text-size", "appearance", "phone"]
+    ids = ["text-size", "getting-started", "appearance"]
+    assert rail("console.log(JSON.stringify(rail.normalizeOrder(null,%s)))" % json.dumps(ids)) == ids
+    assert rail("console.log(JSON.stringify(rail.normalizeOrder('{bad',%s)))" % json.dumps(ids)) == ids
+    assert rail("console.log(JSON.stringify(rail.normalizeOrder('[]',%s)))" % json.dumps(ids)) == ids
+
+
+def test_a_move_is_one_step_clamped_and_never_mutates_its_input():
+    assert rail("""const order=['a','b','c'];const moved=rail.moveItem(order,0,2);
+      console.log(JSON.stringify({moved,order}))""") == {"moved": ["b", "c", "a"], "order": ["a", "b", "c"]}
+    assert rail("console.log(JSON.stringify(rail.moveItem(['a','b','c'],0,-4)))") == ["a", "b", "c"]
+    assert rail("console.log(JSON.stringify(rail.moveItem(['a','b','c'],2,9)))") == ["a", "b", "c"]
+    assert rail("console.log(JSON.stringify(rail.moveItem(['a','b','c'],7,1)))") == ["a", "b", "c"]
+
+
+def test_search_matches_any_case_and_every_word():
+    assert rail("""console.log(JSON.stringify([
+      rail.matches('Demo mode masks names','demo'),
+      rail.matches('Demo mode masks names','MASK  names'),
+      rail.matches('Demo mode masks names',''),
+      rail.matches('Demo mode masks names','demo panel')]))""") == [True, True, True, False]
+
+
+def test_the_order_key_is_a_shared_preference():
+    assert rail("console.log(JSON.stringify(rail.ORDER_KEY))") == "oc-settings-order"
+    content = json.dumps(["appearance", "text-size", "getting-started", "phone",
+                          "usage", "terminal", "orrery"])
+    assert ob.prefs_key_ok("oc-settings-order")
+    merged = ob.merge_prefs({"oc-mini-view": "network"}, {"set": {"oc-settings-order": content}})
+    assert merged["oc-settings-order"] == content
+    assert not ob.prefs_key_ok("oc-settings-order-history")
+    # The browser side mirrors the same whitelist, or the PUT never leaves.
+    prefs_sync = (BRIDGE / "prefs_sync.js").read_text(encoding="utf-8")
+    found = re.search(r"var SYNC_RE=(/.*?/);", prefs_sync)
+    assert found, "SYNC_RE not found in prefs_sync.js"
+    assert "settings-" in found.group(1)
+
+
+# ── the sheet itself: blocks, rows, and the 23 items ────────────────────────
+
+def test_the_sheet_has_the_seven_blocks_in_a_rail_and_a_stage():
+    markup = settings_markup()
+    assert 'class="settings-rail" id="settingsRail"' in markup
+    assert 'id="settingsFind"' in markup
+    assert 'class="settings-body" id="settingsBody"' in markup
+    assert 'class="settings-stage"' in markup
+    assert 'id="settingsFindEmpty"' in markup
+    assert "<script src=\"settings_rail.js\"></script>" in COCKPIT.read_text(encoding="utf-8")
+    assert list(static_blocks()) == ["text-size", "appearance", "phone", "usage", "terminal", "orrery"]
+    # Getting started is mounted by the tour script, into the same body.
+    tour = TOUR.read_text(encoding="utf-8")
+    assert "section.dataset.settingsBlock='getting-started'" in tour
+    assert "section.dataset.settingsLabel='Getting started'" in tour
+
+
+def test_the_twenty_three_settings_items_are_all_still_here():
+    blocks = static_blocks()
+    sheet = settings_markup()
+    cockpit_js = COCKPIT.read_text(encoding="utf-8")
+    for block, items in INVENTORY.items():
+        if block == "getting-started":
+            source = TOUR.read_text(encoding="utf-8") + FULL_TOUR.read_text(encoding="utf-8")
+        elif block == "phone":
+            source = PHONE.read_text(encoding="utf-8")
+            assert "toggle('phoneAccess','Phone access'" in source
+            assert "toggle('phoneSend','Send from phone'" in source
+            for step in ("Tailscale signed in", "Owner and address", "Serve 9443 → reader", "Who can reach it"):
+                assert step in source, step
+            assert "'Status'" in source
+            continue
+        elif block == "usage":
+            assert 'id="usageProviderRows"' in sheet
+            assert "const box=document.getElementById('usageProviderRows')" in cockpit_js
+            assert "row.className='settings-row'" in cockpit_js
+            continue
+        else:
+            source = blocks[block]
+        for item in items:
+            assert item in source, (block, item)
+    assert sum(len(items) for items in INVENTORY.values()) == 23
+
+
+def test_every_row_is_still_on_the_settings_stage():
+    counts = {block: len(re.findall(r'class="settings-row"', part))
+              for block, part in static_blocks().items()}
+    assert counts == {"text-size": 4, "appearance": 6, "phone": 0, "usage": 0, "terminal": 2, "orrery": 3}
+
+
+# ── the sheet in a browser (the fixture skips when no CDP browser is set) ───
+
+def test_the_rail_lists_seven_blocks_and_switches_the_stage(cockpit):
+    js, wait, client, requests, enable = cockpit
+    wait("document.querySelectorAll('.settings-rail-item').length===7")
+    js("document.getElementById('settingsPopover').showPopover()")
+    assert js("[...document.querySelectorAll('.settings-rail-item')].map(b=>b.textContent.trim())") == [
+        "Text size", "Getting started", "Appearance", "Phone", "Usage", "Terminal", "Orrery"]
+    js("document.querySelector('.settings-rail-item[data-block=\"phone\"]').click()")
+    assert js("[...document.querySelectorAll('#settingsBody > section')]"
+              ".filter(s=>s.dataset.active==='true').map(s=>s.dataset.settingsBlock)") == ["phone"]
+    assert js("OrreryPrefs.synced('oc-settings-order')") is True
+
+
+def test_alt_arrow_reorders_saves_focuses_and_survives_a_reload(cockpit):
+    js, wait, client, requests, enable = cockpit
+    wait("document.querySelectorAll('.settings-rail-item').length===7")
+    js("document.getElementById('settingsPopover').showPopover()")
+    js("""localStorage.removeItem('oc-settings-order');
+      const b=document.querySelector('.settings-rail-item[data-block="text-size"]');
+      b.focus();b.dispatchEvent(new KeyboardEvent('keydown',
+        {key:'ArrowDown',altKey:true,bubbles:true,cancelable:true}));""")
+    order = js("[...document.querySelectorAll('.settings-rail-item')].map(b=>b.dataset.block)")
+    assert order[:2] == ["getting-started", "text-size"]
+    saved = json.loads(js("localStorage.getItem('oc-settings-order')"))
+    assert saved[:2] == ["getting-started", "text-size"]
+    wait("document.activeElement.dataset.block==='text-size'")
+    assert js("document.querySelector('.settings-rail-item[data-block=\"text-size\"]')"
+              ".getAttribute('aria-current')") == "true"
+
+    address = js("location.href")
+    # The fixture's bootstrap clears storage on every new document; drop it so
+    # the reload reads what the cockpit saved.
+    client.call('Page.removeScriptToEvaluateOnNewDocument', identifier=js.storage_bootstrap)
+    js("window.beforeReload=true")
+    client.call("Page.navigate", url=address)
+    wait("!window.beforeReload&&document.querySelectorAll('.settings-rail-item').length===7")
+    assert js("[...document.querySelectorAll('.settings-rail-item')].map(b=>b.dataset.block)")[:2] == [
+        "getting-started", "text-size"]
+
+
+def test_a_drag_shows_the_drop_line_and_moves_the_block(cockpit):
+    js, wait, client, requests, enable = cockpit
+    wait("document.querySelectorAll('.settings-rail-item').length===7")
+    js("document.getElementById('settingsPopover').showPopover()")
+    mid = js("""(() => {
+      const rail=document.getElementById('settingsRail');
+      const src=rail.querySelector('[data-block="orrery"]');
+      const dst=rail.querySelector('[data-block="usage"]');
+      const s=src.getBoundingClientRect(), d=dst.getBoundingClientRect();
+      const ev=(type,y)=>new PointerEvent(type,{bubbles:true,cancelable:true,pointerId:3,
+        isPrimary:true,button:0,buttons:type==='pointerup'?0:1,clientX:s.left+30,clientY:y});
+      window.__releaseDrag=()=>src.dispatchEvent(ev('pointerup',d.top+3));
+      src.dispatchEvent(ev('pointerdown',s.top+6));
+      src.dispatchEvent(ev('pointermove',s.top+18));
+      src.dispatchEvent(ev('pointermove',d.top+3));
+      const line=rail.querySelector('.settings-rail-line');
+      return {line:!line.hidden,height:line.getBoundingClientRect().height,
+              dragging:src.classList.contains('dragging')};
+    })()""")
+    assert mid == {"line": True, "height": 2, "dragging": True}
+    order = js("window.__releaseDrag();"
+               "[...document.querySelectorAll('.settings-rail-item')].map(b=>b.dataset.block)")
+    assert order.index("orrery") < order.index("usage")
+    assert json.loads(js("localStorage.getItem('oc-settings-order')")) == order
+
+
+def test_search_keeps_matching_rows_across_blocks(cockpit):
+    js, wait, client, requests, enable = cockpit
+    wait("document.querySelectorAll('.settings-rail-item').length===7")
+    js("document.getElementById('settingsPopover').showPopover()")
+    js("""(() => {const f=document.getElementById('settingsFind');
+      f.value='terminal';f.dispatchEvent(new Event('input',{bubbles:true}));})()""")
+    assert js("[...document.querySelectorAll('#settingsBody > section')]"
+              ".filter(s=>s.getBoundingClientRect().height>0).map(s=>s.dataset.settingsBlock)") == [
+        "text-size", "appearance", "terminal"]
+    assert js("""[...document.querySelectorAll('#settingsBody > section[data-match="true"] .settings-row')]
+      .filter(row=>!row.dataset.searchHidden)
+      .map(row=>row.querySelector('.settings-row-name').textContent)""") == [
+        "Terminal font size", "Open agents in", "Selected pane actions", "Auto shrink in split"]
+    assert js("document.querySelectorAll('.settings-rail-item.searching').length") == 4
+
+    js("""(() => {const f=document.getElementById('settingsFind');
+      f.value='zzzz';f.dispatchEvent(new Event('input',{bubbles:true}));})()""")
+    assert js("[...document.querySelectorAll('#settingsBody > section')]"
+              ".filter(s=>s.getBoundingClientRect().height>0).length") == 0
+    assert js("document.getElementById('settingsFindEmpty').hidden") is False
+
+    js("""(() => {const f=document.getElementById('settingsFind');
+      f.value='';f.dispatchEvent(new Event('input',{bubbles:true}));})()""")
+    assert js("document.getElementById('settingsFindEmpty').hidden") is True
+    assert js("document.querySelectorAll('#settingsBody > section[data-active=\"true\"]').length") == 1
+
+
+def test_every_static_control_is_untouched(cockpit):
+    js, wait, client, requests, enable = cockpit
+    wait("document.querySelectorAll('.settings-rail-item').length===7")
+    ids = ["leftTextSize", "readerTextSize", "terminalFontSize", "rightTextSize",
+           "conversationEnabled", "agentDefaultView", "colorThemePreference",
+           "demoModeToggle", "demoMaskLocations", "demoMaskWords",
+           "claimToggle", "ghosttyAction", "terminalAutoShrink", "terminalSettingsReset",
+           "miniViewOrrery", "miniViewNetwork", "miniNetworkDepth", "miniMailLinks",
+           "usageProviderRows", "phoneSettings", "phoneBadge"]
+    assert js("(() => {const ids=%s;return ids.filter(id=>!document.getElementById(id));})()"
+              % json.dumps(ids)) == []
+    assert js("[...document.querySelectorAll('.flight-settings-actions .modal-btn')].map(b=>b.textContent)") == [
+        "Your first flight", "Show help map", "Full tour"]
