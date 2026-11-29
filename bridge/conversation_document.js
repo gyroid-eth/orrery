@@ -139,7 +139,91 @@
     });
   }
 
+  const replyMarker=' | Reply: ';
+  const quoteField=text=>JSON.stringify(text).replace(/[|\p{Cc}\p{Cs}\u2028\u2029\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu,
+    character=>'\\u'+character.charCodeAt(0).toString(16).padStart(4,'0'));
+
+  function formatQuote({agent,path,heading,text,shortened=false},reply){
+    if(!text.trim())return null;
+    const encoder=new TextEncoder(),size=value=>encoder.encode(value).length;
+    const title='Reference: '+agent+' · document | File: '+quoteField(path)+
+      (heading?' | Heading: '+quoteField(heading):'')+' | Quote: ';
+    const limit=4096-size(reply);
+    const complete=title+quoteField(text)+(shortened?' (shortened)':'')+replyMarker;
+    if(size(complete)<=limit)return {prefix:complete,text,shortened};
+    const characters=[...text];
+    let left=1,right=Math.min(characters.length,4096),result=null;
+    while(left<=right){
+      const length=Math.floor((left+right)/2);
+      const clipped=characters.slice(0,length).join('');
+      const candidate=title+quoteField(clipped)+' (shortened)'+replyMarker;
+      if(size(candidate)>limit)right=length-1;
+      else{result={prefix:candidate,text:clipped,shortened:true};left=length+1;}
+    }
+    return result;
+  }
+
+  function quoteSelection({doc,view,host,path,canReply,reply,signal}){
+    const button=create('button','document-quote-button');
+    button.type='button';button.title='Reply with quote';button.setAttribute('aria-label',button.title);
+    const ns='http://www.w3.org/2000/svg',icon=root.document.createElementNS(ns,'svg'),arrow=root.document.createElementNS(ns,'path');
+    for(const [key,value] of Object.entries({viewBox:'0 0 16 16',fill:'none',stroke:'currentColor',
+      'stroke-width':'1.5','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))icon.setAttribute(key,value);
+    arrow.setAttribute('d','M6.5 3.5l-4 4 4 4M2.5 7.5h6a5 5 0 0 1 5 5');icon.append(arrow);button.append(icon);
+    host.append(button);button.hidden=true;view.classList.add('has-document-quote');
+    let selected=null,frame=0;
+    function hide(){selected=null;button.hidden=true;}
+    function inspect(){
+      frame=0;
+      const selection=root.getSelection();
+      if(!doc.isConnected||!canReply()||!selection||selection.isCollapsed||selection.rangeCount!==1)return hide();
+      const range=selection.getRangeAt(0);
+      if(!doc.contains(range.startContainer)||!doc.contains(range.endContainer))return hide();
+      const text=selection.toString().trim(),bounds=range.getBoundingClientRect(),area=view.getBoundingClientRect();
+      if(!text||bounds.bottom<=area.top||bounds.top>=area.bottom)return hide();
+      let heading='';
+      for(const item of doc.querySelectorAll('.markdown-heading')){
+        if(!item.contains(range.startContainer)&&!(item.compareDocumentPosition(range.startContainer)&Node.DOCUMENT_POSITION_FOLLOWING))break;
+        heading=item.textContent.trim();
+      }
+      selected={path,heading,text};button.hidden=false;
+      const line=[...range.getClientRects()].find(rect=>rect.height&&rect.bottom>area.top)||bounds;
+      const top=Math.max(area.top,Math.min(line.top-4,area.bottom-button.offsetHeight));
+      const gutter=area.right-button.offsetWidth-5;
+      const start=range.startContainer,element=start.nodeType===1?start:start.parentElement;
+      const block=element?.closest('p,li,td,th,pre,.markdown-heading');
+      let nextTo=line.right+8;
+      if(block&&doc.contains(block)){
+        const occupied=root.document.createRange(),bottom=top+button.offsetHeight;
+        for(const neighbor of [block.previousElementSibling,block,block.nextElementSibling]){
+          if(!neighbor)continue;
+          occupied.selectNodeContents(neighbor);
+          for(const rect of occupied.getClientRects()){
+            if(rect.top<bottom&&rect.bottom>top)nextTo=Math.max(nextTo,rect.right+8);
+          }
+        }
+      }else nextTo=gutter;
+      // Keep the control alongside the selected line. The reserved gutter
+      // keeps it clear when the line has no room after the text.
+      button.style.left=Math.round(Math.min(gutter,nextTo))+'px';button.style.top=Math.round(top)+'px';
+    }
+    const plan=()=>{if(!frame)frame=root.requestAnimationFrame(inspect);};
+    for(const type of ['pointerdown','mousedown'])button.addEventListener(type,event=>event.preventDefault(),{signal});
+    button.addEventListener('click',event=>{
+      event.stopPropagation();
+      if(selected&&canReply())reply(selected,()=>{root.getSelection()?.removeAllRanges();hide();});
+    },{signal});
+    root.document.addEventListener('selectionchange',plan,{signal});
+    view.addEventListener('scroll',plan,{signal,passive:true});
+    root.addEventListener('resize',plan,{signal});
+    root.visualViewport?.addEventListener('resize',plan,{signal});
+    signal.addEventListener('abort',()=>{
+      root.cancelAnimationFrame(frame);button.remove();view.classList.remove('has-document-quote');
+    },{once:true});
+  }
+
   root.OrreryConversationDocument=Object.freeze({
     embed,wikiLink,relativeLink,jump,resolveLinks,mediaElement,sizeMedia,showRemoteImages,captureLayout,restoreLayout,
+    formatQuote,quoteSelection,
   });
 })(typeof window==='undefined'?globalThis:window);

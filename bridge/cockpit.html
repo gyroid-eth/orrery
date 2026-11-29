@@ -10205,7 +10205,7 @@ function clearSentDraft(text){
   pushPromptHistory(text);
   promptInput.value='';readerReply?.clear();promptFiles.clear();saveDraft();closeSlashMenu();promptRecipients.close();
 }
-async function sendPreparedPrompt(records,draft,compose,stillValid,entries,explicit){
+async function sendPreparedPrompt(records,draft,compose,stillValid,entries,explicit,documentQuote){
   const clip=document.getElementById('promptClip');
   const connection=socket;
   promptBusy=true;promptInput.readOnly=true;clip.disabled=true;promptCard.refresh();promptRecipients.close();closeSlashMenu();
@@ -10230,6 +10230,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
           continue;
         }
         if(readerApproval?.question(target)){
+          if(documentQuote){problem='Remove the document quote before answering this question';continue;}
           if(records.length===1&&!entries.length)status=await readerApproval.answerDraft(target,record.draft);
           else{
             logUnroutedPrompt(record.name,'question-with-other-recipients');
@@ -10261,8 +10262,11 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         const body=[record.draft,references].filter(Boolean).join('\n\n');
         // The chooser leaves a space for arguments. A bare command should reach
         // the terminal without it so the terminal can show its matching picker.
-        const text=compose(body,record).replace(/^(\/[\p{L}\p{N}_.:-]+)[ \t]+$/u,'$1');
-        receipt=trackPrompt(target,text,compose(record.draft,record),entries);
+        const formatted=documentQuote?OrreryConversationDocument.formatQuote(documentQuote,body):null;
+        if(documentQuote&&!formatted){problem='The quote and input do not fit';continue;}
+        const text=formatted?formatted.prefix+body:compose(body,record).replace(/^(\/[\p{L}\p{N}_.:-]+)[ \t]+$/u,'$1');
+        if(formatted&&inspectPrompt(text,record.vocabulary)){problem='Invalid document reply';continue;}
+        receipt=trackPrompt(target,text,formatted?formatted.prefix+record.draft:compose(record.draft,record),entries);
         status=await requestComposerInput(target,{type:'submit-prompt',data:text});
         if(status==='completion-mismatch'){
           status='refused';problem='Terminal selected a different slash command';
@@ -10326,12 +10330,16 @@ function sendPrompt(opts={}){
   const action=!names.length&&pendingAgentAction(target?.session);
   if(action){showToast(`${action} ${OrreryDemo.mask(target.session)}…`);return;}
   if(!target&&!names.length){showToast('Select an agent first.',true);return;}
-  const referenceGuard=readerReply?.guard();
+  const referenceGuard=readerReply?.guard(names);
   if(referenceGuard&&!referenceGuard(target))return;
+  const documentQuote=readerReply?.document;
+  if(documentQuote&&!OrreryConversationDocument.formatQuote(documentQuote,draft)){
+    showToast('The quote and input do not fit',true);return;
+  }
   const records=(names.length?names:[target.session]).map(name=>({
     ...promptRecipientPins.get(name),name,target:names.length?namedComposerTarget(name):target,singlePane:!names.length,vocabulary:composerVocabulary(name),draft,
   }));
-  const verdicts=records.map(record=>opts.bypassGuard?null:inspectPrompt(draft,record.vocabulary));
+  const verdicts=opts.bypassGuard||documentQuote?[]:records.map(record=>inspectPrompt(draft,record.vocabulary));
   const problem=verdicts.find(Boolean);
   if(problem){
     if(!names.length){showSendGuard(problem);return;}
@@ -10348,7 +10356,7 @@ function sendPrompt(opts={}){
     const mode=promptRecipients.visibility;
     const recipients=mode==='visible'&&names.length>1?records.filter(record=>sameRecipient(record)).map(record=>record.name):[];
     const compose=(value,record)=>plain+OrreryPromptRecipients.recipientPrefix(mode,recipients,record.name,draft)+value;
-    return sendPreparedPrompt(records,draft,compose,()=>!referenceGuard||referenceGuard(target),entries,Boolean(names.length));
+    return sendPreparedPrompt(records,draft,compose,()=>!referenceGuard||referenceGuard(target),entries,Boolean(names.length),documentQuote);
   }
 }
 async function sendInterrupt(){
@@ -10525,6 +10533,7 @@ function refreshComposerVocabulary(){
   updateSlashMenu(false);
 }
 function slashQuery(){
+  if(readerReply?.document)return null;
   const start=promptInput.selectionStart,end=promptInput.selectionEnd;
   if(start===null||start!==end)return null;
   const match=/^(\s*)([/$])([A-Za-z0-9_:-]*)$/.exec(promptInput.value.slice(0,start));
@@ -10588,7 +10597,7 @@ promptInput.addEventListener('keydown',e=>{
   const imeActive=e.isComposing||e.keyCode===229||promptComposing||Date.now()-promptComposedAt<75;
   if(promptBusy){if(e.key==='Enter'&&!e.shiftKey)e.preventDefault();return;}
   if(!imeActive&&promptRecipients.handleKey(e))return;
-  const menuOpen=!slashMenu.hidden&&slashItems.length>0;
+  const menuOpen=!readerReply?.document&&!slashMenu.hidden&&slashItems.length>0;
   if(e.key==='Escape'){
     if(imeActive)return;                 // let the IME cancel its own composition
     e.preventDefault();

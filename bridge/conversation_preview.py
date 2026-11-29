@@ -360,6 +360,7 @@ class ReferenceStore:
     def document_preview(self,path,result,*,origin=None,parent=None):
         if path.suffix.lower() not in MARKDOWN_EXT or result['kind']!='text':
             return result
+        result=dict(result,document_path=str(path))
         if parent is None:
             root,vault=document_scope(path)
             if root_path(root)!=root:return result

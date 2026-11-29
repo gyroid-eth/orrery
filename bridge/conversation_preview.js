@@ -3,10 +3,10 @@
 (function(root){
   'use strict';
   const MAX_TEXT=131072,INLINE_MARGIN=200;
-  function mount({host,source,onActivate=()=>{},onBeforeOpen=()=>{},onClose=()=>{},onReference=null,mutate=fn=>fn()}){
+  function mount({host,source,onActivate=()=>{},onBeforeOpen=()=>{},onClose=()=>{},onReference=null,onDocumentReference=null,mutate=fn=>fn()}){
     // sourceView: this reader's last Markdown/Source choice for .md previews.
     let request=null,generation=0,objectUrl=null,selected=null,sourceView=false,pdfDialog=null;
-    let linkRequest=null,nativePreview=null;
+    let linkRequest=null,nativePreview=null,quoteRequest=null;
     const noteHistory=[],documentView=root.OrreryConversationDocument;
     const create=(tag,cls,text)=>{const el=document.createElement(tag);el.className=cls;if(text!==undefined)el.textContent=text;return el;};
     const fileLabel=(tag,cls,text)=>{const el=create(tag,cls,text);el.dataset.demoPath='';return el;};
@@ -261,6 +261,7 @@
     function cancel(){
       generation++;closePdfFullscreen();request?.abort();request=null;
       linkRequest?.abort();linkRequest=null;
+      quoteRequest?.abort();quoteRequest=null;
       if(nativePreview){
         nativePreview.removeAttribute('src');
         if(nativePreview.tagName==='VIDEO')nativePreview.load();
@@ -511,7 +512,15 @@
                 catch(_){doc=raw;toggle.disabled=true;toggle.title='Markdown view unavailable for this file';}
               }
               body.replaceChildren(sourceView?raw:doc);body.scrollTop=0;
-              if(!sourceView&&doc!==raw)documentView.showRemoteImages(doc);
+              quoteRequest?.abort();quoteRequest=null;
+              if(!sourceView&&doc!==raw){
+                documentView.showRemoteImages(doc);
+                if(onDocumentReference&&typeof data.document_path==='string'){
+                  quoteRequest=new AbortController();
+                  documentView.quoteSelection({doc,view:body,host,path:data.document_path,signal:quoteRequest.signal,
+                    canReply:()=>token===generation,reply:onDocumentReference});
+                }
+              }
               if(toggle.disabled)return;
               toggle.setAttribute('aria-pressed',String(sourceView));
               toggle.title=sourceView?'Show as Markdown':'Show the original text';
