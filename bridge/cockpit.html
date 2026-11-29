@@ -8198,22 +8198,17 @@ async function pollMail(){
   }catch(e){return false;/* keep last render */}
 }
 
-let mailStuckRecipients=new Set();
 async function pollMailStalls(){
   try{
     const response=await fetch('/api/mail-watcher-health',{cache:'no-store'});
     if(!response.ok)return false;
     const health=await response.json();
-    const stuck=new Set((Array.isArray(health.stuck_recipients)?health.stuck_recipients:[])
-      .filter(name=>typeof name==='string'));
+    const stuck=Array.isArray(health.stuck_recipients)?health.stuck_recipients:[];
     const tag=document.getElementById('mailStuckTag');
-    const label=stuck.size?('Mail stuck · '+stuck.size):'';
+    const label=stuck.length?('Mail stuck · '+stuck.length):'';
     if(tag.textContent!==label)tag.textContent=label;
-    setTitle(tag,stuck.size?'Notification still in terminal input for '+[...stuck].join(', '):'');
-    tag.hidden=!stuck.size;
-    const fresh=[...stuck].filter(name=>!mailStuckRecipients.has(name));
-    if(fresh.length)showToast('MAIL STUCK · '+fresh.join(', '),true);
-    mailStuckRecipients=stuck;
+    setTitle(tag,stuck.length?'Notification still in terminal input for '+stuck.join(', '):'');
+    tag.hidden=!stuck.length;
   }catch(_){return false;/* keep last render */}
 }
 
@@ -10696,12 +10691,13 @@ const agentsPoll=startPoll(pollAgents,3000,{whileHidden:true,hiddenMs:HIDDEN_AGE
 // it shows when brought forward has the right colours from the start
 const graphPoll=soloSession?null:startPoll(pollGraph,6000,{whileHidden:()=>!lineageParent.size,hiddenMs:HIDDEN_GRAPH_MS});
 const mailPoll=soloSession?null:startPoll(pollMail,4000,{whileHidden:true});
-if(!soloSession)startPoll(pollMailStalls,10000);
+const mailStallPoll=soloSession?null:startPoll(pollMailStalls,10000);
 const backendUpdatePoll=!soloSession&&typeof appInvoke==='function'&&appInvoke()
   ?startPoll(checkBackendUpdate,15000,{whileHidden:true,hiddenMs:60000}):null;
 function kickPolls(){
   if(soloSession){agentsPoll.kick();return;}
-  graphPoll.kick().then(agentsPoll.kick);mailPoll.kick();backendUpdatePoll?.kick();   // lineage ready before first roster paint
+  graphPoll.kick().then(agentsPoll.kick); // lineage ready before first roster paint
+  mailPoll.kick();mailStallPoll.kick();backendUpdatePoll?.kick();
 }
 /* A hidden tab paints nothing, but its infinite animations still cost style
    work on every frame in some engines: `page-hidden` (see the stylesheet)
