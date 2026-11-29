@@ -207,6 +207,8 @@ def codex_completed(raw):
     status = ('failed' if failed else 'observed' if kind in {'ImageView', 'WebSearch', 'Extension'} else
               'done' if item.get('status') == 'completed' else 'observed')
     step = dict(id=key, phase='complete', tool=name, detail=detail, status=status)
+    if kind == 'McpToolCall':
+        step['native_mcp'] = True
     for source, target in [('started_at_ms', 'started'), ('completed_at_ms', 'ended')]:
         value = millis(p.get(source))
         if value is not None:

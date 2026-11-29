@@ -88,6 +88,7 @@ def record_at(stream,offset,cache=None,*,normalized=False):
     if hasattr(stream,'provider'):
         if stream.provider!='codex':return stream.record_at(str(offset),cache,normalized=normalized)
         stream=stream.stream
+    if cache is not None and not normalized and offset in cache:return cache[offset]
     if offset<0:raise PreviewUnavailable('reference_expired')
     if offset and os.pread(stream.fileno(),1,offset-1)!=b'\n':raise PreviewUnavailable('reference_expired')
     data=os.pread(stream.fileno(),MAX_RECORD+1,offset)
@@ -98,7 +99,9 @@ def record_at(stream,offset,cache=None,*,normalized=False):
         payload=projection.get('payload') if isinstance(projection,dict) else None
         if isinstance(payload,dict) and payload.get('type')=='message' and payload.get('role')=='user':
             payload['content'],_=codex_user_content(payload.get('content'),payload)
-        return projection,hashlib.sha256(raw).digest()
+        result=projection,hashlib.sha256(raw).digest()
+        if cache is not None and not normalized:cache[offset]=result
+        return result
     except (ValueError,UnicodeError,RecursionError):raise PreviewUnavailable('reference_expired') from None
 
 
@@ -115,8 +118,10 @@ def workspace(stream):
 
 def _step_inputs(stream, event_id, call_id, records=None):
     if stream.provider=='codex' and call_id is None:
-        item,digest=record_at(stream,int(event_id))
+        item,digest=record_at(stream,int(event_id),records)
         return (item,), (digest,)
+    if call_id is not None and tuple(map(int,call_id.split(':')))>=tuple(map(int,event_id.split(':'))):
+        raise PreviewUnavailable('reference_expired')
     if stream.provider=='claude' and call_id is not None:
         call,_,call_digest=stream.claude_step_at(call_id,records)
         result,metadata,digest=stream.claude_step_at(event_id,records)
@@ -433,6 +438,7 @@ class ReferenceStore:
         provider=getattr(stream,'provider',None)
         supported=lambda tool:step_detail.supported_tool(provider,tool)
         calls={}
+        results={step['id'] for event in events if (step:=event.get('step',{})).get('phase')=='result'} if provider=='dsh' else set()
         paired=provider in {'claude','dsh','hermes'}
         if paired:
             seen={step['id']:event for event in events if (step:=event.get('step',{})).get('phase')=='call'}
@@ -441,7 +447,7 @@ class ReferenceStore:
                      and step['id'] not in seen]
             if provider=='claude':
                 positions={event['step']['id']:int(event['id'].split(':',1)[0]) for event in missing}
-                calls.update(stream.claude_step_calls_before(positions,step_detail.claude_tools()))
+                calls.update(stream.claude_step_calls_before(positions,supported))
             else:
                 calls.update(stream.native_step_calls_before(missing))
         owner,inode=binding(row),identity(stream)
@@ -449,14 +455,15 @@ class ReferenceStore:
         for event in events:
             step=event.get('step',{})
             phase,tool=step.get('phase'),step.get('tool')
+            native_mcp=step.pop('native_mcp',False)
             call=None
             if paired and phase=='result':
                 match=calls.get(step.get('id'))
                 if match is None:continue
                 call,tool=match
-            elif not (paired and provider=='dsh' and phase=='call' or not paired and phase=='complete'):
+            elif not (provider=='dsh' and phase=='call' and step['id'] not in results or not paired and phase=='complete'):
                 continue
-            if not supported(tool):continue
+            if not native_mcp and not supported(tool):continue
             try:
                 inputs,digests=_step_inputs(stream,event['id'],call,records)
                 detail=step_detail.recorded_detail(provider,inputs)

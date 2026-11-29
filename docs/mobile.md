@@ -410,3 +410,5 @@ freshでは選択したI/Aから現在のnative/socket/paneへ解決し、PC man
 ### Agent step の詳細
 
 Phone access の本人認証と Terminal の有効化がそろった場合、Reader の操作行から記録された入出力を開けます。共有相手は Terminal を閲覧できる同じ利用者です。cockpit が会話の紐付けと参照元を照合し、操作ごとに公開フィールドを選び、Terminal と同じ制御文字除去と認識可能な認証情報の伏せ字を適用します。Shell はコマンド・出力・終了コード、Edit は差分または記録された編集引数・結果、Read・MCP・Web は記録された入力と表示用のテキスト結果が対象です。長い結果は上限で省略されます。
+
+Codex の Read 詳細は native MCP の Read 完了記録が対象です。通常の `function_call` は今回の対象外です。
