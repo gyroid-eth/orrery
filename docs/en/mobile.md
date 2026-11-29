@@ -408,3 +408,7 @@ Fresh resolves the selected I/A to its current native/socket/pane and uses only 
 Phone access requires the authenticated owner and an enabled Terminal to open recorded step details. The same owner can see both views. Cockpit checks the conversation binding and source record, selects the published fields, and applies the Terminal display rules for control characters and recognizable credentials. Shell publishes command, output and exit code. Edit publishes the diff or recorded edit arguments and result. Read, MCP and Web publish recorded inputs and displayable text results. Long results are truncated.
 
 Codex Read details cover completed native MCP Read records. Ordinary `function_call` records are outside this scope.
+
+### Read vault Markdown
+
+With Phone access History enabled, open a conversation file chip to view Markdown from the Obsidian vault configured as the cockpit project key. Properties, callouts, attachments and internal links are available. Back returns to the previous reading position. Notes and attachments resolve inside that vault. PDFs and videos use the device’s built-in viewers. The device loads external images in Markdown files without a referrer.

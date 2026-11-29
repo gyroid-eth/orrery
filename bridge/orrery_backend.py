@@ -3036,13 +3036,16 @@ async def preview_markdown_media(request: web.Request) -> web.StreamResponse:
              'Content-Security-Policy':"default-src 'none'; frame-ancestors 'self'"}
     try:
         query=request.query
-        if (set(query)!={'document','target','wiki'} or any(len(query.getall(key))!=1 for key in query)
-                or not re.fullmatch(r'[A-Za-z0-9_-]{32}',query['document']) or query['wiki'] not in {'0','1'}):
+        if (set(query)-{'document','target','wiki','mobile'} or not {'document','target','wiki'}<=set(query) or any(len(query.getall(key))!=1 for key in query)
+                or not re.fullmatch(r'[A-Za-z0-9_-]{32}',query['document']) or query['wiki'] not in {'0','1'}
+                or query.get('mobile','1')!='1'):
             raise PreviewUnavailable('invalid_query')
         store=request.app[CONVERSATION_REFERENCES_KEY]
-        path=await asyncio.to_thread(store.document_media_path,query['document'],query['target'],wiki=query['wiki']=='1')
+        mobile=query.get('mobile')=='1'
+        path=await asyncio.to_thread(store.document_media_path,query['document'],query['target'],
+                                     wiki=query['wiki']=='1',mobile=mobile)
         if path.suffix.lower() in IMAGE_EXT:
-            result=await asyncio.to_thread(store.read_file,path)
+            result=await asyncio.to_thread(store.read_file,path,mobile=mobile)
             return web.json_response(dict(result,ok=True),headers=headers)
         return await stream_markdown_media(request,path,headers)
     except (OSError,ValueError,RuntimeError) as exc:
@@ -3055,19 +3058,20 @@ async def preview_markdown_note(request: web.Request) -> web.Response:
     headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}
     try:
         payload=await request.json()
-        if request.query or not isinstance(payload,dict):
+        mobile=request.query.getall('mobile',[])
+        if set(request.query)-{'mobile'} or mobile not in ([],['1']) or not isinstance(payload,dict):
             raise PreviewUnavailable('invalid_query')
         document=payload.get('document')
         if not isinstance(document,str) or not re.fullmatch(r'[A-Za-z0-9_-]{32}',document):
             raise PreviewUnavailable('invalid_query')
         store=request.app[CONVERSATION_REFERENCES_KEY]
         if set(payload)=={'document','target'} and isinstance(payload['target'],str):
-            result=await asyncio.to_thread(store.read_document_link,document,payload['target'])
+            result=await asyncio.to_thread(store.read_document_link,document,payload['target'],mobile=bool(mobile))
         elif set(payload)=={'document','links'}:
             links=payload['links']
             if not isinstance(links,list) or not 1<=len(links)<=128 or any(not isinstance(link,str) or len(link)>2000 for link in links):
                 raise PreviewUnavailable('invalid_query')
-            result=dict(available=await asyncio.to_thread(store.document_links,document,links))
+            result=dict(available=await asyncio.to_thread(store.document_links,document,links,mobile=bool(mobile)))
         else:
             raise PreviewUnavailable('invalid_query')
         return web.json_response(dict(result,ok=True),headers=headers)

@@ -149,6 +149,41 @@ def test_recorded_document_uses_the_bound_workspace(vault):
     assert store.document_media_path(answer['document'], 'map.png', wiki=True) == image
 
 
+def test_phone_document_navigation_is_limited_to_the_configured_vault(vault, tmp_path):
+    root, note = vault
+    outside = tmp_path / 'other'
+    outside.mkdir()
+    foreign_note = outside / 'foreign.md'
+    foreign_note.write_text('Outside the shared vault')
+    foreign_image = outside / 'foreign.png'
+    Image.new('RGB', (12, 8)).save(foreign_image)
+    inside_image = note.with_name('map.png')
+    Image.new('RGB', (12, 8)).save(inside_image)
+    linked = note.with_name('linked.md')
+    linked.symlink_to(foreign_note)
+    next_note = note.with_name('next.md')
+    next_note.write_text('# Next heading')
+
+    store, row, event = setup(root, call('read_file', {'path': str(note)}),
+                              document_root=root, workspace_roots=[outside])
+    ref = event['references'][0]['id']
+    desktop = store.read(ref, row)['document']
+    phone = store.read(ref, row, mobile=True)['document']
+    assert store.document_links(desktop, [str(foreign_note)]) == [True]
+    assert store.document_links(phone, ['next', str(foreign_note), 'linked'], mobile=True) == [True, False, False]
+    assert store.read_document_link(phone, 'next', mobile=True)['document']
+    assert store.document_media_path(phone, 'map.png', wiki=True, mobile=True) == inside_image
+    with pytest.raises(PreviewUnavailable, match='preview_path_denied'):
+        store.document_media_path(phone, str(foreign_image), wiki=False, mobile=True)
+    with pytest.raises(PreviewUnavailable, match='reference_expired'):
+        store.document_links(desktop, ['next'], mobile=True)
+    with pytest.raises(PreviewUnavailable, match='reference_expired'):
+        store.document_links(phone, ['next'])
+
+    store, row, event = setup(outside, call('read_file', {'path': str(foreign_note)}), document_root=root)
+    assert 'document' not in store.read(event['references'][0]['id'], row, mobile=True)
+
+
 @pytest.mark.parametrize(('extension', 'mime', 'header'), [
     ('mp4', 'video/mp4', b'\x00\x00\x00\x18ftypisom'),
     ('mov', 'video/quicktime', b'\x00\x00\x00\x18ftypqt  '),

@@ -412,3 +412,7 @@ freshでは選択したI/Aから現在のnative/socket/paneへ解決し、PC man
 Phone access の本人認証と Terminal の有効化がそろった場合、Reader の操作行から記録された入出力を開けます。共有相手は Terminal を閲覧できる同じ利用者です。cockpit が会話の紐付けと参照元を照合し、操作ごとに公開フィールドを選び、Terminal と同じ制御文字除去と認識可能な認証情報の伏せ字を適用します。Shell はコマンド・出力・終了コード、Edit は差分または記録された編集引数・結果、Read・MCP・Web は記録された入力と表示用のテキスト結果が対象です。長い結果は上限で省略されます。
 
 Codex の Read 詳細は native MCP の Read 完了記録が対象です。通常の `function_call` は今回の対象外です。
+
+### vault の Markdown を読む
+
+Phone access の History で会話のファイルを開くと、cockpit で project key に指定された Obsidian vault の Markdown は Properties、callout、添付、内部リンクを表示します。リンクを開いて「Back」で元の位置へ戻れます。ノートと添付の解決範囲はこの vault 内です。PDF と動画は端末の組み込み表示を使います。Markdown ファイル内の外部画像は端末から参照元を送らずに読み込みます。
