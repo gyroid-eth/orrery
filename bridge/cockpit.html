@@ -617,7 +617,10 @@
   .usage-popover:not(:popover-open){display:none}
   .usage-popover:popover-open{display:flex}
   .usage-popover::backdrop{background:transparent}
-  .usage-popover .up-body{padding:8px 16px 12px;overflow-y:auto}
+  /* The sheet is read as prose, not code: its small labels take the body sans
+     and tabular digits, while the two big readings keep the serif. */
+  .usage-popover .up-body{padding:8px 16px 12px;overflow-y:auto;
+    font-family:var(--rail-sans);font-variant-numeric:tabular-nums}
   /* One row per provider: the window closest to running out owns the dial, the
      rest of the account's windows are thin bars under it. Nothing in the row is
      a heading in small caps — the dial carries the number, the row carries the
@@ -667,8 +670,8 @@
   .usage-popover .up-empty{font-size:10.5px;color:var(--ink-faint);line-height:1.45;padding-top:4px}
   .usage-popover .up-missing .up-track{stroke-dasharray:3 3}
   .usage-popover .up-missing .up-num{color:var(--ink-dim)}
-  .usage-popover .up-when-read{font-size:10.5px;color:var(--ink-faint);margin-top:3px;
-    font-variant-numeric:tabular-nums}
+  .usage-popover .up-when-read{font-family:var(--rail-sans);font-size:10.5px;color:var(--ink-faint);
+    margin-top:3px;font-variant-numeric:tabular-nums}
   .usage-popover .up-foot{font-size:10px;color:var(--ink-faint);line-height:1.5;margin-top:10px;
     padding-top:9px;border-top:1px solid var(--hair)}
   @media (prefers-reduced-motion:reduce){

@@ -164,3 +164,26 @@ def test_the_ledger_uses_no_shouted_labels_and_no_middot_sentences(tour_browser)
         && (getComputedStyle(e).letterSpacing==='normal'
             || parseFloat(getComputedStyle(e).letterSpacing)<=0.6))
       && [...document.querySelectorAll('#usageDials .up-num')].every(e=>getComputedStyle(e).textTransform==='none')""")
+
+def test_small_labels_take_the_body_sans_and_tabular_digits(tour_browser):
+    """The sheet reads as prose: only the two big readings keep the serif."""
+    _, evaluate = tour_browser
+    usage_dom(evaluate, payload(CLAUDE, CODEX))
+    got = evaluate("""(()=>{
+      const pick=s=>{const e=document.querySelector(s);if(!e)return null;
+        const c=getComputedStyle(e);return {family:c.fontFamily,nums:c.fontVariantNumeric};};
+      return {bind:pick('#usageDials .up-bind'),when:pick('#usageDials .up-when'),
+        barName:pick('#usageDials .up-bar-name'),barWhen:pick('#usageDials .up-bar-when'),
+        barPct:pick('#usageDials .up-bar-pct'),kicker:pick('#usageKicker'),
+        foot:pick('#usageDials .up-foot'),name:pick('#usageDials .up-name'),
+        num:pick('#usageDials .up-num')};
+    })()""")
+    labels = ('bind', 'when', 'barName', 'barWhen', 'barPct', 'kicker', 'foot')
+    for key in labels:
+        family = got[key]['family']
+        assert 'IBM Plex Sans' in family, (key, family)
+        assert 'Mono' not in family, (key, family)
+    for key in ('when', 'barWhen', 'barPct', 'kicker', 'foot'):
+        assert got[key]['nums'] == 'tabular-nums', (key, got[key]['nums'])
+    # The provider name and the dial reading stay in the serif.
+    assert 'Fraunces' in got['name']['family'] and 'Fraunces' in got['num']['family']
