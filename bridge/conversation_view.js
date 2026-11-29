@@ -74,7 +74,7 @@
   // nobody asked for those. From the NETWORK frame: the dashboard's actions.
   const USER_POSTS=new Set(['/telemetry/open-url','/telemetry/reveal-path','/telemetry/open-ghostty',
     '/telemetry/spawn','/api/exit','/telemetry/session-action','/telemetry/conversation/reveal','/telemetry/conversation/path-image','/telemetry/conversation/markdown-note',
-    '/telemetry/clipboard/attachments']);
+    '/telemetry/conversation/mail-path','/telemetry/clipboard/attachments']);
   const FRAME_POSTS=new Set(['/api/jump','/api/kill','/api/exit','/api/annotate','/api/spawn','/api/reactivate']);
   const USER_GETS=new Set(['/telemetry/clipboard/files','/telemetry/conversation/preview','/telemetry/conversation/markdown-media']);
   function userRequest(input,init,{frame=false,origin=root.location?.origin}={}){
@@ -1453,7 +1453,7 @@
     for(const button of [noticeToggle,modeInfo])listen(button,'click',event=>{event.stopPropagation();openNotice(button);});
     listen(menuRetry,'click',retryRead);
     listen(panel,'mousedown',event=>event.stopPropagation());
-    listen(panel,'keydown',event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();if(preview?.selected){preview.close();scroll.focus();}else close();}});
+    listen(panel,'keydown',event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();if(preview?.selected)preview.dismiss();else close();}});
     // Arrow/Page keys and wheels belong only to the browser scroll container;
     // there is no path from this module to xterm or tmux input.
     listen(earlier,'click',()=>{scroll.focus({preventScroll:true});loadEarlier();});

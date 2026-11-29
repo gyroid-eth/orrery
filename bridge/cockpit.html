@@ -10721,6 +10721,34 @@ function loadCockpitMarkdown(){
     loadCockpitAsset('script','src','conversation_markdown.js'),
     loadCockpitAsset('script','src','conversation_document.js')]);
 }
+const openMailFilePreview=(()=>{
+  let viewer=null,panel=null,returnFocus=null;
+  return async (path,{signal,isCurrent,opener})=>{
+    await loadCockpitMarkdown();
+    if(!isCurrent())return;
+    const source=new OrreryConversationSource.Source();
+    const data=await source.mailPathPreview(path,{signal});
+    await loadCockpitAsset('script','src','conversation_preview.js');
+    if(!isCurrent())return;
+    if(!viewer){
+      panel=document.createElement('section');panel.className='conversation-panel mail-file-panel';
+      panel.setAttribute('aria-label','Mail file preview');
+      const body=document.createElement('div');body.className='conversation-body';
+      const scroll=document.createElement('div');scroll.className='conversation-scroll';scroll.hidden=true;
+      const host=document.createElement('aside');host.className='conversation-preview';host.hidden=true;
+      body.append(scroll,host);panel.append(body);
+      document.querySelector('.screen').append(panel);
+      viewer=OrreryConversationPreview.mount({host,source,openExternalUrl,
+        onClose:()=>{panel.hidden=true;},returnFocus:()=>returnFocus?.()||promptInput});
+    }
+    if(viewer.selected)viewer.close();
+    returnFocus=opener;panel.hidden=false;viewer.setVisible(true);
+    const abort=()=>viewer.close();
+    signal.addEventListener('abort',abort,{once:true});
+    try{await viewer.open({path,label:data.label||path.split('/').pop()},{saved:{data}});}
+    finally{signal.removeEventListener('abort',abort);}
+  };
+})();
 </script>
 <script src="mail_graph_effects.js"></script>
 <script src="orrery_view.js"></script>

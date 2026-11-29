@@ -124,6 +124,8 @@
 html[data-color-theme="light"] .conversation-diff-add{color:#17633b}
 html[data-color-theme="light"] .conversation-diff-remove{color:#9b2d2d}
 .conversation-preview{display:flex;flex-direction:column;min-width:0;width:48%;border-left:1px solid var(--hair);background:var(--panel-2)}
+.conversation-panel.mail-file-panel{position:absolute;inset:40px 0 0;width:auto;height:auto;z-index:8;border:0}
+.mail-file-panel .conversation-preview{width:100%;border:0}
 /* Keep the thread's layout and scroll position behind the document preview. */
 .conversation-body:has(>.conversation-preview-document){position:relative}
 .conversation-body:has(>.conversation-preview-document)>.conversation-thread{display:flex;visibility:hidden}

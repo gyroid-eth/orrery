@@ -13,7 +13,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import orrery_backend as backend
 import conversation_document_media as document_media
-from conversation_preview import PreviewUnavailable, ReferenceStore, clicked_path
+from conversation_preview import MAX_TEXT, PreviewUnavailable, ReferenceStore, clicked_path
 from test_conversation_preview import call, preview, setup
 
 
@@ -174,6 +174,92 @@ def test_recorded_document_uses_the_bound_workspace(vault):
     store, row, event = setup(root, call('read_file', {'path': str(note)}))
     answer = preview(store, row, event)
     assert store.document_media_path(answer['document'], 'map.png', wiki=True) == image
+
+
+def test_mail_previews_reuse_scoped_markdown_raster_and_pinned_media(tmp_path, monkeypatch):
+    home=tmp_path/'home';home.mkdir()
+    monkeypatch.setattr(Path,'home',classmethod(lambda _:home))
+    runtime=home/'.agentstack'/'runtime';runtime.mkdir(parents=True)
+    (tmp_path/'.git').mkdir();(tmp_path/'.git'/'HEAD').write_text('ref: refs/heads/main\n')
+    task=runtime/'task';task.mkdir()
+    notes=task/'notes';notes.mkdir()
+    note=notes/'report.md';note.write_text('# Report\n\n![Chart](chart.png)')
+    image=notes/'chart.png';Image.new('RGB',(7,4)).save(image)
+    pdf=task/'paper.pdf';pdf.write_bytes(b'%PDF-1.4\nfixture')
+    video=task/'record.mp4';video.write_bytes(b'0000ftypisom')
+    secret=task/'.env';secret.write_text('IGNORED=fixture')
+    plain=task/'readme.txt';plain.write_text('Plain text')
+    large=task/'large.md';large.write_text('a'*(MAX_TEXT+1))
+    outside=tmp_path/'outside.md';outside.write_text('# Outside')
+    (runtime/'other.md').write_text('# Outside the task folder')
+    (task/'sibling.md').write_text('# Outside the note folder')
+    (task/'escape.md').symlink_to(outside)
+    (task/'folder-link.md').symlink_to(notes, target_is_directory=True)
+    now=[0]
+    store=ReferenceStore(workspace_roots=[tmp_path],ttl=60,clock=lambda:now[0])
+
+    async def check():
+        app=web.Application(middlewares=[backend.own_page_only,backend.json_writes_only])
+        app[backend.CONVERSATION_REFERENCES_KEY]=store
+        app.router.add_post('/mail',backend.preview_mail_path)
+        app.router.add_get('/media',backend.preview_markdown_media)
+        async with TestClient(TestServer(app)) as client:
+            async def preview(path):
+                async with client.post('/mail',json={'path':str(path)}) as response:
+                    return response.status,await response.json()
+            status,answer=await preview(note)
+            assert status==200 and answer['text'].startswith('# Report')
+            document=answer['document']
+            assert store.document_media_path(document,'chart.png',wiki=False)==image
+            assert store.document_links(document,[{'target':'../sibling.md'},{'target':'../../other.md'}])==[False,False]
+            assert (await preview(image))[1]['width']==7
+            for unavailable,error in ((outside,'preview_outside_home'),(task/'folder-link.md','preview_path_denied'),
+                                      (task/'escape.md','preview_path_denied'),(task,'preview_type_denied'),
+                                      (secret,'preview_type_denied'),(plain,'preview_type_denied'),
+                                      (large,'preview_text_too_large')):
+                assert (await preview(unavailable))==(400,{'ok':False,'error':error})
+            assert (await preview(video))[1]['mime']=='video/mp4'
+            status,answer=await preview(pdf)
+            assert status==200 and answer['mime']=='application/pdf'
+            params={'media':answer['media']}
+            async with client.get('/media',params=params,headers={'Range':'bytes=0-3'}) as response:
+                assert response.status==206 and await response.read()==b'%PDF'
+            pdf.write_bytes(b'%PDF-1.4\nreplacement')
+            async with client.get('/media',params=params) as response:
+                assert response.status==400 and (await response.json())['error']=='preview_changed'
+            params={'media':(await preview(pdf))[1]['media']}
+            now[0]=61
+            async with client.head('/media',params=params) as response:
+                assert response.headers['X-Orrery-Preview-Error']=='reference_expired'
+
+    asyncio.run(check())
+
+
+def test_mail_path_previews_home_runtime_without_workspace_configuration(tmp_path, monkeypatch):
+    home=tmp_path/'home';home.mkdir();monkeypatch.setattr(Path,'home',classmethod(lambda _:home))
+    runtime=home/'.agentstack'/'runtime';runtime.mkdir(parents=True)
+    note=runtime/'readme.md';note.write_text('# Runtime')
+    outside=tmp_path/'home-extra';outside.mkdir()
+    image=outside/'image.png';Image.new('RGB',(4,4)).save(image)
+    async def unexpected(*_):
+        pytest.fail('Mail paths must not look up an agent or workspace')
+    monkeypatch.setattr(backend,'conversation_bound_row',unexpected)
+
+    async def check():
+        app=web.Application()
+        cockpit=backend.create_app(conversation_image_roots=[outside])
+        app[backend.CONVERSATION_REFERENCES_KEY]=cockpit[backend.CONVERSATION_REFERENCES_KEY]
+        app.router.add_post('/mail',backend.preview_mail_path)
+        async with TestClient(TestServer(app)) as client:
+            for path in (note,'~/.agentstack/runtime/readme.md'):
+                async with client.post('/mail',json={'path':str(path)}) as response:
+                    assert response.status==200 and (await response.json())['text']=='# Runtime'
+            async with client.post('/mail',json={'path':str(image)}) as response:
+                assert response.status==400 and (await response.json())['error']=='preview_outside_home'
+            async with client.post('/mail',json={'path':str(note),'agent':'FixtureAgent'}) as response:
+                assert response.status==400 and (await response.json())['error']=='invalid_query'
+
+    asyncio.run(check())
 
 
 def test_both_readers_keep_vault_links_inside_the_vault(vault, tmp_path):

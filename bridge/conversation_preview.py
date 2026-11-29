@@ -291,7 +291,7 @@ class OpenDocument:
 class DocumentMedia:
     path: Path
     signature: tuple
-    origin: PhoneDocumentOrigin
+    origin: PhoneDocumentOrigin | None
 
 
 def media_signature(info):
@@ -345,7 +345,7 @@ class ReferenceStore:
         # Reject any symlink rather than using its target as a grant. A late
         # replacement is also rejected by the descriptor walk in read_file.
         if canonical!=path:raise PreviewUnavailable('preview_path_denied')
-        roots=((*self.workspace_roots,cwd) if cwd else self.workspace_roots)
+        roots=(*self.workspace_roots,cwd) if cwd is not None else self.workspace_roots
         is_image=path.suffix.lower() in IMAGE_EXT
         allowed=(show_files and os.path.isabs(value)) or any(path.is_relative_to(root) for root in roots)
         # A recorded show_files call grants its absolute paths. Other explicit
@@ -357,12 +357,12 @@ class ReferenceStore:
             raise PreviewUnavailable('preview_type_denied')
         return path
 
-    def document_preview(self,path,result,*,origin=None,parent=None):
+    def document_preview(self,path,result,*,origin=None,parent=None,boundary=None):
         if path.suffix.lower() not in MARKDOWN_EXT or result['kind']!='text':
             return result
         result=dict(result,document_path=str(path))
         if parent is None:
-            root,vault=document_scope(path)
+            root,vault=document_scope(path,boundary=boundary)
             if root_path(root)!=root:return result
         else:
             # A linked note retains the initial document's authorization scope.
@@ -386,28 +386,49 @@ class ReferenceStore:
                 self.documents.popitem(last=False)
         return dict(result,document=token)
 
-    def _phone_grant(self,table,token):
+    def read_mail_path(self,value):
+        """An explicit Mail click can preview a supported file under the local home."""
+        if not isinstance(value,str) or len(value)>2000 or not value.startswith(('/','~/')):
+            raise PreviewUnavailable('preview_path_denied')
+        home=Path.home().resolve(strict=True)
+        path=home/value[2:] if value.startswith('~/') else Path(value)
+        if not path.is_relative_to(home):raise PreviewUnavailable('preview_outside_home')
+        if path.suffix.lower() not in MARKDOWN_EXT | MEDIA_EXT:raise PreviewUnavailable('preview_type_denied')
+        path=self.policy(str(path),home,document_media=True)
+        if path.suffix.lower() in MEDIA_MIME:
+            return self.grant_media(path)
+        return self.document_preview(path,self.read_file(path),boundary=home)
+
+    def _fixed_grant(self,table,token):
         with self.lock:
             entry=table.get(token)
-            if entry is None or getattr(entry[1],'origin',None) is None:
+            if entry is None:
                 raise PreviewUnavailable('reference_expired')
             if entry[0]<=self.clock():
                 del table[token]
                 raise PreviewUnavailable('reference_expired')
             return entry[1]
 
-    def phone_document_owner(self,token,*,media=False):
-        table=self.document_media if media else self.documents
-        return self._phone_grant(table,token).origin.owner[0]
+    def _phone_grant(self,token):
+        grant=self._fixed_grant(self.documents,token)
+        if grant.origin is None:raise PreviewUnavailable('reference_expired')
+        return grant
+
+    def phone_document_owner(self,token):
+        return self._phone_grant(token).origin.owner[0]
+
+    def media_context(self,token):
+        return self._fixed_grant(self.document_media,token)
 
     def open_phone_media(self,token,row):
-        grant=self._phone_grant(self.document_media,token)
+        grant=self.media_context(token)
+        if grant.origin is None:raise PreviewUnavailable('reference_expired')
         grant.origin.verify(row)
         return grant
 
     def document_context(self,token,*,mobile=False,row=None):
         if mobile:
-            context=self._phone_grant(self.documents,token)
+            context=self._phone_grant(token)
             context.origin.verify(row)
             return context
         with self.lock:
@@ -492,14 +513,14 @@ class ReferenceStore:
         suffix=path.suffix.lower()
         if suffix not in MEDIA_MIME or kind!=('pdf' if suffix=='.pdf' else 'video'):
             raise PreviewUnavailable('preview_type_denied')
-        return self.grant_phone_media(path,context)
+        return self.grant_media(path,origin=context.origin)
 
-    def grant_phone_media(self,path,context):
+    def grant_media(self,path,*,origin=None):
         suffix=path.suffix.lower()
         with open_file(path) as (fd,info):
             if not media_header_matches(suffix,os.pread(fd,64,0)):
                 raise PreviewUnavailable('preview_type_denied')
-            grant=DocumentMedia(path,media_signature(info),context.origin)
+            grant=DocumentMedia(path,media_signature(info),origin)
         token=secrets.token_urlsafe(24)
         with self.lock:
             self.document_media[token]=(self.clock()+self.ttl,grant)
@@ -534,7 +555,7 @@ class ReferenceStore:
         if path is None:raise PreviewUnavailable('preview_not_found')
         suffix=path.suffix.lower()
         if suffix in MEDIA_MIME:
-            if mobile:return self.grant_phone_media(path,context)
+            if mobile:return self.grant_media(path,origin=context.origin)
             return dict(kind='pdf' if suffix=='.pdf' else 'video',mime=MEDIA_MIME[suffix],label=path.name[:160])
         return self.document_preview(path,self.read_file(path,mobile=mobile),parent=context)
 

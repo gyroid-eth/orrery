@@ -18,7 +18,7 @@ const peerAvatars=new Map();
 const motion=matchMedia('(prefers-reduced-motion: reduce)');
 let activeFilter='',activePair=null,waitingOnly=false,filterRequest=0,clearedAgent='';
 let drawer=null,drawerMotion=null,drawerMotionTimer=0,replyRequest=0;
-let paintedBody=null,observingPaths=false;
+let paintedBody=null,observingPaths=false,pathPreview=null;
 let hoveredRoute=null,focusedRoute=null;
 const GRAPH_KEY='oc-mini-mail-graph';
 let manualGraphOpen=readGraphPreference();
@@ -31,7 +31,8 @@ mailEl.innerHTML='<div class="mailview-list"><div class="mailcards"></div></div>
   '<div class="mailfilters" id="mailFilters" role="group" aria-label="Filter agent mail" hidden></div>'+
   '<aside class="maildrawer" role="dialog" aria-label="Mail thread" hidden>'+
   '<div class="drawer-head"></div><div class="drawer-scroll">'+
-  '<div class="drawer-body"></div><div class="thread-chain" hidden></div></div></aside>';
+  '<div class="drawer-body"></div><p class="mail-path-status" role="status" hidden></p>'+
+  '<div class="thread-chain" hidden></div></div></aside>';
 const listEl=mailEl.querySelector('.mailview-list');
 const filterEl=mailEl.querySelector('.mailfilters');
 filterButton.parentElement.appendChild(filterEl);
@@ -40,6 +41,7 @@ const drawerEl=mailEl.querySelector('.maildrawer');
 const drawerHead=drawerEl.querySelector('.drawer-head');
 const drawerScroll=drawerEl.querySelector('.drawer-scroll');
 const drawerBody=drawerEl.querySelector('.drawer-body');
+const drawerPathStatus=drawerEl.querySelector('.mail-path-status');
 const drawerChain=drawerEl.querySelector('.thread-chain');
 
 const icons={
@@ -691,8 +693,8 @@ function detailHtml(message){
 }
 function renderDrawerBody(message){
   const host=drawerBody.querySelector('.mail-md'),body=message.body_md??message.excerpt;
-  if(paintedBody?.host===host&&paintedBody.body===body)return;
-  const item={host,body};paintedBody=item;
+  if(paintedBody?.host===host&&paintedBody.body===body&&paintedBody.key===message.key)return;
+  const item={host,body,key:message.key};paintedBody=item;
   host.textContent=body||'No message text';
   host.classList.toggle('md-empty',!body);
   host.classList.remove('conversation-markdown');
@@ -749,8 +751,10 @@ function renderDrawer({initial=false}={}){
   const shown=message||state.request||assignment.request;
   const body=detailHtml(shown)+
     (state.failed?'<p class="drawer-empty" role="status">Could not load the full message. Reopen it to retry.</p>':'');
+  const previousBody=paintedBody;
   paintPeerMarkup(drawerBody,body);
   renderDrawerBody(shown);
+  if(previousBody!==paintedBody)cancelPathPreview();
   drawerChain.hidden=Boolean(message||!entries.length);
   const inferred=new Set(assignment.inferred);
   const chain=entries.map(item=>replyHtml(item,inferred.has(item))).join('');
@@ -814,6 +818,7 @@ async function messageBody(message){
   return normalized?mergeMessage(normalized):null;
 }
 async function openThread(assignment,anchor,selectedMessage=null){
+  cancelPathPreview();
   setFilterOpen(false);
   const entries=threadEntries(assignment);
   const state={assignment,anchor,request:assignment.request,entries,message:null,failed:false};
@@ -883,6 +888,7 @@ async function openReply(item){
 }
 function closeDrawer(restoreFocus=true){
   if(!drawer)return;
+  cancelPathPreview();
   const {anchor}=drawer;
   ++replyRequest;
   drawer=null;
@@ -906,13 +912,39 @@ drawerEl.addEventListener('click',event=>{
     if(reply)openReply(drawer.entries.find(item=>item.key===reply.dataset.reply));
   }
 });
+function pathPreviewStatus(message){
+  drawerPathStatus.textContent=message;drawerPathStatus.hidden=!message;
+}
+function cancelPathPreview(){
+  pathPreview?.abort();pathPreview=null;pathPreviewStatus('');
+}
+async function previewPath(link){
+  cancelPathPreview();
+  const state=drawer,content=paintedBody,request=new AbortController(),path=link.dataset.localPath;
+  pathPreview=request;
+  const opener=()=>drawer===state&&paintedBody===content&&link.isConnected&&!drawerEl.inert?link:null;
+  const isCurrent=()=>pathPreview===request&&!request.signal.aborted&&Boolean(opener());
+  pathPreviewStatus('Opening preview…');
+  try{
+    await openMailFilePreview(path,{signal:request.signal,isCurrent,opener});
+    if(isCurrent())pathPreviewStatus('');
+  }catch(error){
+    if(!isCurrent())return;
+    if(typeof error.code==='string'&&error.code.startsWith('preview_')){
+      pathPreviewStatus(error.code==='preview_path_denied'?'Reader could not preview this path safely.':error.message);
+      await revealLocalPath(path,{literal:true});
+    }else{
+      pathPreviewStatus(error.code?error.message:'Could not load the Reader preview. Try again.');
+    }
+  }finally{if(pathPreview===request)pathPreview=null;}
+}
 function activateMailLink(event){
   if(!drawer||event.type==='auxclick'&&event.button!==1)return;
   const link=event.target.closest('.mail-md a');
   if(!link)return;
   if(event.detail>1||!window.getSelection()?.isCollapsed){event.preventDefault();return;}
   if(link.dataset.localPath){
-    event.preventDefault();revealLocalPath(link.dataset.localPath,{literal:true});
+    event.preventDefault();previewPath(link);
   }else if(/^https?:$/i.test(link.protocol)){
     event.preventDefault();openExternalUrl(link.href);
   }
@@ -921,7 +953,8 @@ drawerBody.addEventListener('click',activateMailLink);
 drawerBody.addEventListener('auxclick',activateMailLink);
 
 document.addEventListener('keydown',event=>{
-  if(event.key!=='Escape'||document.querySelector('.overlay.on'))return;
+  if(event.key!=='Escape'||event.defaultPrevented||document.querySelector('.overlay.on,.conversation-pdf-fullscreen[open]')||
+     event.target.closest?.('.mail-file-panel'))return;
   if(drawer){event.preventDefault();event.stopPropagation();closeDrawer();}
   else if(!filterEl.hidden){event.preventDefault();event.stopPropagation();setFilterOpen(false,true);}
 },true);

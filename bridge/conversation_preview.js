@@ -3,7 +3,8 @@
 (function(root){
   'use strict';
   const MAX_TEXT=131072,INLINE_MARGIN=200;
-  function mount({host,source,onActivate=()=>{},onBeforeOpen=()=>{},onClose=()=>{},onReference=null,onDocumentReference=null,mutate=fn=>fn()}){
+  function mount({host,source,onActivate=()=>{},onBeforeOpen=()=>{},onClose=()=>{},onReference=null,
+    onDocumentReference=null,returnFocus=null,openExternalUrl=null,mutate=fn=>fn()}){
     // sourceView: this reader's last Markdown/Source choice for .md previews.
     let request=null,generation=0,objectUrl=null,selected=null,sourceView=false,pdfDialog=null;
     let linkRequest=null,nativePreview=null,quoteRequest=null;
@@ -33,6 +34,20 @@
       el.appendChild(svgIcon(icon));el.setAttribute('aria-label',name);el.title=name;return el;
     };
     const panel=host.closest('.conversation-panel'),scroll=panel.querySelector('.conversation-scroll');
+    host.addEventListener('keydown',event=>{
+      if(event.key!=='Escape'||event.defaultPrevented||!selected)return;
+      event.preventDefault();event.stopPropagation();dismiss();
+    });
+    if(openExternalUrl){
+      const activate=event=>{
+        if(event.defaultPrevented||event.type==='auxclick'&&event.button!==1)return;
+        const link=event.target.closest('a[href]');
+        if(!link||!/^https?:$/i.test(link.protocol))return;
+        event.preventDefault();
+        if(event.detail<=1&&root.getSelection()?.isCollapsed)openExternalUrl(link.href);
+      };
+      host.addEventListener('click',activate);host.addEventListener('auxclick',activate);
+    }
     const inlineRows=new Map(),markdownImages=new Map(),near=new Set();let visible=false,loading=0,inlineTimer=0;
     function onIntersection(changes){
       for(const change of changes){const entry=change.target.inlineEntry;if(entry?.alive&&change.isIntersecting)near.add(entry);else near.delete(entry);}
@@ -142,7 +157,8 @@
       for(const entry of wanted)if(loading<2&&!entry.image.hasAttribute('src')&&!entry.request&&!entry.failed)loadInline(entry);
     }
     function closePdfFullscreen(){
-      if(pdfDialog){pdfDialog.close();pdfDialog.remove();pdfDialog=null;}
+      const dialog=pdfDialog;
+      if(dialog){pdfDialog=null;dialog.close();dialog.remove();}
     }
     function openPdfFullscreen(sourceFrame,name){
       if(pdfDialog||!sourceFrame.hasAttribute('src'))return;
@@ -153,6 +169,7 @@
         iconButton('conversation-preview-close','close','Close full screen',closePdfFullscreen));
       const frame=documentView.mediaElement('pdf',name);frame.src=sourceFrame.src;
       dialog.append(head,frame);document.body.append(dialog);pdfDialog=dialog;
+      dialog.addEventListener('cancel',event=>{event.preventDefault();closePdfFullscreen();});
       dialog.addEventListener('close',()=>{dialog.remove();if(pdfDialog===dialog)pdfDialog=null;},{once:true});
       dialog.showModal();
     }
@@ -435,6 +452,9 @@
       host.classList.remove('conversation-preview-document');
       host.parentElement.classList.remove('conversation-has-preview');onClose();
     }
+    function dismiss(){
+      close();(returnFocus?.()||scroll)?.focus({preventScroll:true});
+    }
     async function open(ref,{follow=false,saved=null,heading='',wiki=true}={}){
       if(!follow&&!saved)noteHistory.length=0;
       onBeforeOpen();cancel();current=null;selected=ref;markSelected();const token=generation;
@@ -442,7 +462,7 @@
       host.classList.toggle('conversation-preview-document',isMarkdown);
       host.hidden=false;host.parentElement.classList.add('conversation-has-preview');onActivate(ref);
       const head=create('div','conversation-preview-head'),title=fileLabel('h3','conversation-preview-title',ref.label);
-      const closeButton=iconButton('conversation-preview-close','close','Close preview',()=>{close();host.closest('.conversation-panel').querySelector('.conversation-scroll')?.focus();});
+      const closeButton=iconButton('conversation-preview-close','close','Close preview',dismiss);
       head.append(title,closeButton);
       if(noteHistory.length){
         const back=iconButton('conversation-preview-back','back','Back to previous note',()=>{
@@ -542,8 +562,9 @@
           image.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();openLightbox('image');}});
           head.insertBefore(iconButton('conversation-preview-fullscreen','fullscreen','Full screen',()=>openLightbox('button')),closeButton);
           if(lightbox)setImage(current);
-        }else if(ref.note&&['pdf','video'].includes(data.kind)){
-          const media=await source.documentMedia({...ref.note,wiki:ref.note.wiki!==false},{signal:request.signal,metadata:true});
+        }else if((ref.note||data.media)&&['pdf','video'].includes(data.kind)){
+          const mediaRef=data.media?{media:data.media}:{...ref.note,wiki:ref.note.wiki!==false};
+          const media=await source.documentMedia(mediaRef,{signal:request.signal,metadata:true});
           if(token!==generation)return;
           if(media.mime!==data.mime)throw new Error('Unsupported preview response.');
           const pdf=data.kind==='pdf',name=data.label||ref.label;
@@ -598,7 +619,7 @@
       }
       return article;
     }
-    return Object.freeze({render,open,close,syncInline,setVisible,resetInline,
+    return Object.freeze({render,open,close,dismiss,syncInline,setVisible,resetInline,
       dispose(){markdownObserver.disconnect();resetInline();scroll.removeEventListener('scroll',schedule);close();},get selected(){return selected;}});
   }
   root.OrreryConversationPreview=Object.freeze({mount});
