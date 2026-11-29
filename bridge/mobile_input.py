@@ -337,7 +337,7 @@ class InputCoordinator:
                                       max(.001,deadline-time.monotonic()))
 
     async def request(self,operation,payload, *, expanded_preview=False, attachment_label=None,
-                      session_capability=False, managed_send=False, permission_batch=False):
+                      session_capability=False, session_resume_capability=False, managed_send=False, permission_batch=False):
         fields={'capability':set(),'targets':{'name'},'preview':{'choice'},'prepare':{'choice','revision','text'},
                 'commit':{'intent','confirmation'},'cancel':{'intent'},'status':{'intent'},
                 'image':{'choice','revision','image'},'file':{'choice','revision','file'}}
@@ -361,6 +361,7 @@ class InputCoordinator:
         self._prune();scope=(owner,payload['reader_epoch'])
         if operation=='capability':
             features={'session_controls':True} if session_capability and self.session_controls is not None else {}
+            if features and session_resume_capability:features['session_resume']=True
             return self._reply(api=34 if self.fresh else 31,enabled=self.enabled,
                 supported='fresh-managed-pane' if self.fresh else 'legacy-managed-pane',ack='tmux-command-accepted',**features)
         if payload['epoch']!=self.epoch:raise InputRefused('input_epoch_changed')
@@ -626,6 +627,9 @@ def install_routes(app,coordinator):
         permission_batch=request.headers.getall('X-ORRERY-Mobile-Permission-Batch',[])
         if permission_batch and (operation!='session' or permission_batch!=['1']):
             return reply({'error':'input_request_denied'},403)
+        session_resume=request.headers.getall('X-ORRERY-Mobile-Session-Resume',[])
+        if session_resume and (not session_capability or session_resume!=['1']):
+            return reply({'error':'input_request_denied'},403)
         managed_send=request.headers.getall('X-ORRERY-Mobile-Managed-Send',[])
         if managed_send and (operation!='session' or managed_send!=['1']):
             return reply({'error':'input_request_denied'},403)
@@ -634,6 +638,7 @@ def install_routes(app,coordinator):
             if labels:options['attachment_label']=unquote(labels[0],errors='strict')[:256]
             if session_capability:options['session_capability']=True
             if permission_batch:options['permission_batch']=True
+            if session_resume:options['session_resume_capability']=True
             if managed_send:options['managed_send']=True
             return reply(await coordinator.request(operation,payload,**options))
         except InputRefused as error:
