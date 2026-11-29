@@ -929,13 +929,11 @@ async function previewPath(link){
     if(isCurrent())pathPreviewStatus('');
   }catch(error){
     if(!isCurrent())return;
-    if(error.code==='preview_outside_roots'||error.code==='preview_type_denied'){
-      const reason=error.code==='preview_outside_roots'?'Outside the configured Reader folders.':'This file type has no preview.';
-      pathPreviewStatus(reason);
+    if(typeof error.code==='string'&&error.code.startsWith('preview_')){
+      pathPreviewStatus(error.code==='preview_path_denied'?'Reader could not preview this path safely.':error.message);
       await revealLocalPath(path,{literal:true});
     }else{
-      pathPreviewStatus(error.code==='preview_path_denied'?'Reader did not permit this path.':
-        error.code?error.message:'Could not load the Reader preview. Try again.');
+      pathPreviewStatus(error.code?error.message:'Could not load the Reader preview. Try again.');
     }
   }finally{if(pathPreview===request)pathPreview=null;}
 }

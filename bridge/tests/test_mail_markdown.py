@@ -121,13 +121,16 @@ def test_mail_links_use_the_central_preview_without_starting_a_reader(cockpit):
           if(path==='/fixture/report.pdf')return Promise.resolve(Response.json({ok:true,kind:'pdf',label:'report.pdf',mime:'application/pdf',media:'M'.repeat(32)}));
           if(path==='/fixture/offline.md')return Promise.reject(new TypeError('Network error'));
           const error=path==='/fixture/denied.md'?'preview_permission_denied':
-            path==='/other/report.md'?'preview_outside_roots':'preview_type_denied';
+            path==='/other/report.md'?'preview_outside_home':
+            path==='/fixture/folder-link'?'preview_path_denied':
+            path==='/fixture/large.md'?'preview_text_too_large':'preview_type_denied';
           return Promise.resolve(Response.json({ok:false,error},{status:400}));
         }
         return original(url,options);
       };""")
     open_mail_paths(js,wait,{'Report':'/fixture/report.md','Chart':'/fixture/chart.png','PDF':'/fixture/report.pdf',
                              'Folder':'/fixture/folder','Outside':'/other/report.md',
+                             'Folder link':'/fixture/folder-link','Large note':'/fixture/large.md',
                              'Denied':'/fixture/denied.md','Offline':'/fixture/offline.md'})
     click_mail_path(js,'Report')
     wait("document.querySelector('.mail-file-panel h1')?.textContent==='Shared report'")
@@ -148,15 +151,22 @@ def test_mail_links_use_the_central_preview_without_starting_a_reader(cockpit):
     assert js("document.querySelector('.mail-file-panel').hidden && document.activeElement.textContent==='PDF'")
     click_mail_path(js,'Folder')
     wait("revealed[0]==='/fixture/folder'")
-    assert 'no preview' in js("document.querySelector('.mail-path-status').textContent")
+    assert 'cannot be previewed' in js("document.querySelector('.mail-path-status').textContent")
     click_mail_path(js,'Outside')
     wait("revealed[1]==='/other/report.md'")
-    assert 'Outside the configured Reader folders.' in js("document.querySelector('.mail-path-status').textContent")
+    assert 'outside your home folder' in js("document.querySelector('.mail-path-status').textContent")
+    click_mail_path(js,'Folder link')
+    wait("revealed[2]==='/fixture/folder-link'")
+    assert 'could not preview' in js("document.querySelector('.mail-path-status').textContent")
+    click_mail_path(js,'Large note')
+    wait("revealed[3]==='/fixture/large.md'")
+    assert 'preview limit' in js("document.querySelector('.mail-path-status').textContent")
     click_mail_path(js,'Denied')
     wait("document.querySelector('.mail-path-status').textContent.includes('OS permissions')")
     click_mail_path(js,'Offline')
     wait("document.querySelector('.mail-path-status').textContent.includes('Could not load')")
-    assert js('revealed.length')==2
+    assert js('revealed[4]')=='/fixture/denied.md'
+    assert js('revealed.length')==5
     assert js("!conversationEnabled.checked&&document.querySelector('.mail-md').isConnected")
     assert '/conversation_view.js' not in requests
 

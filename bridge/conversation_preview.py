@@ -326,7 +326,7 @@ class ReferenceStore:
         if len(self.by_key)>len(self.refs):
             self.by_key={value['key']:ref for ref,value in self.refs.items()}
 
-    def policy(self,value,cwd,*,shown=False,show_files=False,document_media=False,configured_only=False):
+    def policy(self,value,cwd,*,shown=False,show_files=False,document_media=False):
         if (not isinstance(value,str) or re.search(r'[\x00-\x1f\x7f]|://|^~',value)
                 or '..' in Path(value).parts):raise PreviewUnavailable('preview_path_denied')
         if not os.path.isabs(value):
@@ -345,11 +345,9 @@ class ReferenceStore:
         # Reject any symlink rather than using its target as a grant. A late
         # replacement is also rejected by the descriptor walk in read_file.
         if canonical!=path:raise PreviewUnavailable('preview_path_denied')
-        roots=(*self.workspace_roots,cwd) if cwd is not None and not configured_only else self.workspace_roots
+        roots=(*self.workspace_roots,cwd) if cwd is not None else self.workspace_roots
         is_image=path.suffix.lower() in IMAGE_EXT
-        within_root=any(path.is_relative_to(root) for root in roots)
-        if configured_only and not within_root:raise PreviewUnavailable('preview_outside_roots')
-        allowed=within_root or show_files and os.path.isabs(value)
+        allowed=(show_files and os.path.isabs(value)) or any(path.is_relative_to(root) for root in roots)
         # A recorded show_files call grants its absolute paths. Other explicit
         # delivery calls grant their raster images, as before.
         if not allowed and is_image:allowed=shown or any(path.is_relative_to(root) for root in self.image_roots)
@@ -389,15 +387,17 @@ class ReferenceStore:
         return dict(result,document=token)
 
     def read_mail_path(self,value):
-        """A Mail path can use the Reader's explicitly configured workspace roots."""
+        """An explicit Mail click can preview a supported file under the local home."""
         if not isinstance(value,str) or len(value)>2000 or not value.startswith(('/','~/')):
             raise PreviewUnavailable('preview_path_denied')
-        value=str(Path(value).expanduser())
-        path=self.policy(value,None,document_media=True,configured_only=True)
+        home=Path.home().resolve(strict=True)
+        path=home/value[2:] if value.startswith('~/') else Path(value)
+        if not path.is_relative_to(home):raise PreviewUnavailable('preview_outside_home')
+        if path.suffix.lower() not in MARKDOWN_EXT | MEDIA_EXT:raise PreviewUnavailable('preview_type_denied')
+        path=self.policy(str(path),home,document_media=True)
         if path.suffix.lower() in MEDIA_MIME:
             return self.grant_media(path)
-        boundary=min((root for root in self.workspace_roots if path.is_relative_to(root)),key=lambda root:len(root.parts))
-        return self.document_preview(path,self.read_file(path),boundary=boundary)
+        return self.document_preview(path,self.read_file(path),boundary=home)
 
     def _fixed_grant(self,table,token):
         with self.lock:
