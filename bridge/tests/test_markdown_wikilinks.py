@@ -11,7 +11,7 @@ from PIL import Image
 import pytest
 
 import orrery_backend as backend
-from conversation_preview import ReferenceStore, clicked_path
+from conversation_preview import ReferenceStore, clicked_path, root_path
 from test_conversation_review_regressions import cockpit
 from test_conversation_preview import call, setup
 from test_markdown_document_media import vault
@@ -106,15 +106,20 @@ def test_attachment_wikilinks_share_the_embed_search_and_scope(vault,tmp_path):
     assert store.read_document_link(token,'release.json')['text']=='Dotted note'
 
 
-@pytest.mark.parametrize('marker',['directory','worktree','vault','folder','empty-git','bad-gitfile','missing-gitdir'])
+@pytest.mark.parametrize('marker',[
+    'directory','worktree','vault','folder','detached','detached-sha256',
+    'empty-git','empty-head','bad-head','bad-gitfile','missing-gitdir',
+])
 def test_both_readers_resolve_relative_and_wiki_links_from_the_initial_scope(tmp_path,marker):
     workspace=tmp_path/'workspace';workspace.mkdir()
     origin=workspace/'repo'/'docs'/'guide.md';origin.parent.mkdir(parents=True)
     origin.write_text('# Guide')
     repo=origin.parent.parent
-    if marker in ('directory','vault','empty-git'):
+    heads={'directory':'ref: refs/heads/main\n','vault':'ref: refs/heads/main\n',
+           'detached':'a'*40+'\n','detached-sha256':'b'*64+'\n','empty-head':'','bad-head':'not a ref\n'}
+    if marker in heads or marker=='empty-git':
         (repo/'.git').mkdir()
-        if marker!='empty-git':(repo/'.git'/'HEAD').write_text('ref: refs/heads/main\n')
+        if marker in heads:(repo/'.git'/'HEAD').write_text(heads[marker])
         else:
             (workspace/'.git').mkdir()
             (workspace/'.git'/'HEAD').write_text('ref: refs/heads/outer\n')
@@ -126,7 +131,8 @@ def test_both_readers_resolve_relative_and_wiki_links_from_the_initial_scope(tmp
     if marker=='missing-gitdir':(repo/'.git').write_text('gitdir: ../missing\n')
     if marker=='vault':
         (workspace/'.obsidian').mkdir()
-    scope={'directory':repo,'worktree':repo,'vault':workspace}.get(marker,origin.parent)
+    scope={'directory':repo,'worktree':repo,'vault':workspace,
+           'detached':repo,'detached-sha256':repo}.get(marker,origin.parent)
     nested=scope/'nested';nested.mkdir();(nested/'.obsidian').mkdir()
     detail=nested/'Detail page.md';detail.write_text('# Detail')
     image=nested/'plot.png';Image.new('RGB',(4,2)).save(image)
@@ -173,6 +179,15 @@ def test_home_directory_never_becomes_a_document_scope(tmp_path,monkeypatch,case
     store=ReferenceStore()
     assert 'document' not in clicked_path(str(spelling/'start.md'),store)
     assert 'document' in clicked_path(str(spelling/'checkout'/'start.md'),store)
+
+
+@pytest.mark.parametrize('spelling',['/System/Volumes/Data','/System/Volumes/dATA'])
+def test_macos_data_volume_never_becomes_a_document_scope(spelling):
+    path=Path(spelling)
+    if not path.is_dir():
+        pytest.skip('macOS Data volume spelling required')
+    assert path.samefile('/System/Volumes/Data')
+    assert root_path(path) is None
 
 
 @pytest.mark.parametrize('link,wiki',[('[[child#Destination|Jump to section]]',True),

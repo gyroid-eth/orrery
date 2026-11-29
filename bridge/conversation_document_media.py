@@ -48,6 +48,18 @@ def open_directory(path):
         os.close(fd)
 
 
+def read_git_metadata(directory, name):
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > 4096:
+            return b''
+        data = os.read(fd, 4097)
+        return data if len(data) <= 4096 else b''
+    finally:
+        os.close(fd)
+
+
 def git_marker_valid(parent):
     """Return None for an absent marker and False for a broken one."""
     marker = parent / '.git'
@@ -62,15 +74,9 @@ def git_marker_valid(parent):
             gitdir = marker
         elif stat.S_ISREG(info.st_mode) and info.st_size <= 4096:
             with open_directory(parent) as directory:
-                fd = os.open('.git', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
-                try:
-                    if not stat.S_ISREG(os.fstat(fd).st_mode):
-                        return False
-                    raw = os.read(fd, 4097)
-                finally:
-                    os.close(fd)
+                raw = read_git_metadata(directory, '.git')
             prefix = b'gitdir: '
-            if len(raw) > 4096 or not raw.startswith(prefix):
+            if not raw.startswith(prefix):
                 return False
             value = raw[len(prefix):].rstrip(b'\r\n')
             if not value or b'\n' in value or b'\r' in value:
@@ -79,7 +85,8 @@ def git_marker_valid(parent):
         else:
             return False
         with open_directory(gitdir) as directory:
-            return stat.S_ISREG(os.stat('HEAD', dir_fd=directory, follow_symlinks=False).st_mode)
+            head = read_git_metadata(directory, 'HEAD').rstrip(b'\r\n')
+        return re.fullmatch(rb'(?:ref: [^\x00-\x20\x7f]+|[0-9a-fA-F]{40}|[0-9a-fA-F]{64})', head) is not None
     except (OSError, ValueError, RuntimeError):
         return False
 

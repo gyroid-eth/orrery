@@ -149,7 +149,7 @@ def _step_inputs(stream, event_id, call_id, records=None):
 
 BROAD_ROOTS=tuple(map(Path,(
     '/', '/Users', '/Users/Shared', '/home', '/Volumes', '/mnt', '/media', '/private',
-    '/tmp', '/var/tmp', '/var/folders', '/System', '/Library', '/Applications', '/Network',
+    '/tmp', '/var/tmp', '/var/folders', '/System', '/System/Volumes/Data', '/Library', '/Applications', '/Network',
     '/usr', '/usr/local', '/etc', '/var', '/var/log', '/var/lib', '/dev', '/proc', '/sys',
 )))
 
