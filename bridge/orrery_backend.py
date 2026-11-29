@@ -2297,14 +2297,11 @@ def hide_selftest_nodes(body: bytes) -> bytes:
 
 async def proxy_dashboard(request: web.Request) -> web.Response:
     dash_path, allowed = PROXY_ROUTES[request.path]
-    if request.path == "/telemetry/fs/dir-search":
-        kept = [(key, value) for key, value in request.query.items() if key in allowed]
-    else:
-        kept = {
-            key: request.query[key]
-            for key in allowed
-            if key in request.query and request.query[key]
-        }
+    kept = {
+        key: request.query[key]
+        for key in allowed
+        if key in request.query and request.query[key]
+    }
     url = DASHBOARD_URL + dash_path
     if kept:
         url += "?" + urlencode(kept)
@@ -3532,15 +3529,104 @@ DIR_SEARCH_ENTRY_CAP = 200_000
 DIR_SEARCH_RESULT_CAP = 30
 DIR_SEARCH_SECONDS = 2.0
 DIR_SEARCH_TTL_SECONDS = 20.0
-# Folders the picker browses but a spawn folder search never needs: a home-scale
-# walk stays fast and the field answers "not found" instead of timing out.
+DIR_SEARCH_CACHED_ROOTS = 8
+# Entries the picker lists but a spawn folder search never needs to walk: the
+# field stays responsive on a home-scale tree.
 DIR_SEARCH_SKIP = frozenset({"library", "node_modules", "__pycache__", "venv", "vendor"})
-_dir_search_cache: tuple[str, float, list[str], bool] | None = None
+# Finder packages (photo libraries, app bundles) are shown by name, never opened.
+DIR_SEARCH_PACKAGE_SUFFIXES = (
+    ".app", ".bundle", ".framework", ".kext", ".mpkg", ".pkg", ".plugin", ".scptd",
+    ".rtfd", ".sparsebundle", ".fcpbundle", ".logicx", ".photoslibrary",
+    ".photolibrary", ".tvlibrary", ".imovielibrary", ".musiclibrary", ".aplibrary",
+    ".lrlibrary",
+)
+# File-provider trees (iCloud Drive, OneDrive, shared volumes) are not walked:
+# they are remote, can stall a scan and ask the user for permission.
+DIR_SEARCH_CLOUD_MARKERS = ("/Library/Mobile Documents/", "/Library/CloudStorage/")
+_dir_search_cache: dict[str, tuple[float, list[str], bool]] = {}
+_dir_search_scans: dict[str, threading.Event] = {}
 _dir_search_lock = threading.Lock()
+
+
+def _dir_search_clock() -> float:
+    """The budget clock, kept separate so the deadline itself can be tested."""
+    return time.monotonic()
+
+
+def _dir_search_device(path: str) -> int | None:
+    """The volume a folder lives on; None when it cannot be inspected."""
+    try:
+        return os.stat(path).st_dev
+    except OSError:
+        return None
 
 
 def _dir_search_visible(name: str) -> bool:
     return not name.startswith(".") and name.casefold() not in DIR_SEARCH_SKIP
+
+
+def _dir_search_package(name: str) -> bool:
+    return name.casefold().endswith(DIR_SEARCH_PACKAGE_SUFFIXES)
+
+
+def _dir_search_cloud(path: str) -> bool:
+    return any(marker in path for marker in DIR_SEARCH_CLOUD_MARKERS)
+
+
+def spawn_work_roots() -> list[str]:
+    """Folders the operator named as work roots: spawn roots and picker presets.
+
+    Recursion is limited to these. A search from a breadcrumb outside them
+    (home, usually) reads one directory listing and nothing deeper.
+    """
+    roots: list[str] = []
+    for name in ("AGENTSTACK_SPAWN_ROOTS", "AGENTSTACK_SPAWN_DIRS"):
+        for value in os.environ.get(name, "").split(os.pathsep):
+            if not value.strip():
+                continue
+            path = os.path.realpath(os.path.expanduser(value.strip()))
+            if os.path.isdir(path) and path not in roots:
+                roots.append(path)
+    return roots
+
+
+def _dir_search_root(under: str) -> str | None:
+    """The most specific work root that contains `under`, if any."""
+    roots = [root for root in spawn_work_roots()
+             if under == root or under.startswith(root.rstrip("/") + "/")]
+    return max(roots, key=len) if roots else None
+
+
+def _dir_search_level(root: str) -> list[str]:
+    """The folders the picker shows for `root`: one listing, nothing entered."""
+    found: list[str] = []
+    try:
+        with os.scandir(root) as entries:
+            for entry in entries:
+                if not _dir_search_visible(entry.name):
+                    continue
+                try:
+                    if entry.is_dir(follow_symlinks=True):
+                        found.append(entry.path)
+                except OSError:
+                    continue
+    except OSError:
+        pass
+    return found
+
+
+def _dir_search_recursive(root: str) -> bool:
+    """Whether `root` may be walked: a work root on the home volume, nothing else.
+
+    Starting at a mount point, a network share or a cloud provider folder is
+    answered one level at a time, like any other folder the user just opened.
+    """
+    if _dir_search_root(root) is None:
+        return False
+    if _dir_search_package(os.path.basename(root)) or _dir_search_cloud(root):
+        return False
+    home = _dir_search_device(os.path.realpath(os.path.expanduser("~")))
+    return home is not None and _dir_search_device(root) == home
 
 
 def _index_dir_search(root: str) -> tuple[list[str], bool]:
@@ -3549,14 +3635,22 @@ def _index_dir_search(root: str) -> tuple[list[str], bool]:
     seen: set[str] = set()
     pending = collections.deque([(root, 0)])
     examined = 0
-    deadline = time.monotonic() + DIR_SEARCH_SECONDS
+    deadline = _dir_search_clock() + DIR_SEARCH_SECONDS
+    device = _dir_search_device(root)
     while pending:
         path, depth = pending.popleft()
-        if time.monotonic() >= deadline:
+        if _dir_search_clock() >= deadline:
             return found, True
+        if _dir_search_cloud(path):
+            continue
+        current = _dir_search_device(path)
+        if device is not None and current is not None and current != device:
+            continue  # another volume, cloud share or network mount
         try:
             with os.scandir(path) as entries:
                 for entry in entries:
+                    if _dir_search_clock() >= deadline:
+                        return found, True
                     examined += 1
                     if examined > DIR_SEARCH_ENTRY_CAP:
                         return found, True
@@ -3571,7 +3665,7 @@ def _index_dir_search(root: str) -> tuple[list[str], bool]:
                         continue
                     seen.add(entry.path)
                     found.append(entry.path)
-                    if depth + 1 < DIR_SEARCH_DEPTH:
+                    if depth + 1 < DIR_SEARCH_DEPTH and not _dir_search_package(entry.name):
                         pending.append((entry.path, depth + 1))
         except OSError:
             # An unreadable or vanished folder is skipped, never fatal.
@@ -3580,15 +3674,38 @@ def _index_dir_search(root: str) -> tuple[list[str], bool]:
 
 
 def _dir_search_paths(root: str) -> tuple[list[str], bool]:
-    global _dir_search_cache
-    with _dir_search_lock:
-        now = time.monotonic()
-        cached = _dir_search_cache
-        if cached is not None and cached[0] == root and now < cached[1]:
-            return cached[2], cached[3]
+    """The cached index for one root, sharing a scan between concurrent asks."""
+    while True:
+        with _dir_search_lock:
+            cached = _dir_search_cache.get(root)
+            if cached is not None and _dir_search_clock() < cached[0]:
+                return cached[1], cached[2]
+            running = _dir_search_scans.get(root)
+            if running is None:
+                running = threading.Event()
+                _dir_search_scans[root] = running
+                break
+        # Another request is indexing this folder: take that answer instead of
+        # walking the same tree twice. The lock is not held while it scans.
+        running.wait(DIR_SEARCH_SECONDS * 2)
+    done = running
+    try:
         paths, truncated = _index_dir_search(root)
-        _dir_search_cache = (root, now + DIR_SEARCH_TTL_SECONDS, paths, truncated)
-        return paths, truncated
+    except BaseException:
+        with _dir_search_lock:
+            _dir_search_scans.pop(root, None)
+        done.set()
+        raise
+    with _dir_search_lock:
+        now = _dir_search_clock()
+        _dir_search_cache[root] = (now + DIR_SEARCH_TTL_SECONDS, paths, truncated)
+        for key in [key for key, value in _dir_search_cache.items() if now >= value[0]]:
+            _dir_search_cache.pop(key, None)
+        while len(_dir_search_cache) > DIR_SEARCH_CACHED_ROOTS:
+            _dir_search_cache.pop(next(iter(_dir_search_cache)))
+        _dir_search_scans.pop(root, None)
+    done.set()
+    return paths, truncated
 
 
 def search_fs_dirs(query: str, under: str | None) -> dict[str, Any]:
@@ -3599,7 +3716,11 @@ def search_fs_dirs(query: str, under: str | None) -> dict[str, Any]:
     root = os.path.realpath(os.path.expanduser((under or "").strip() or "~"))
     if not os.path.isdir(root):
         return {"dirs": [], "truncated": False}
-    paths, truncated = _dir_search_paths(root)
+    recursive = _dir_search_recursive(root)
+    if recursive:
+        paths, truncated = _dir_search_paths(root)
+    else:
+        paths, truncated = _dir_search_level(root), False
     matches = []
     for path in paths:
         name = os.path.basename(path) or path
@@ -3619,8 +3740,10 @@ async def serve_fs_dir_search(request: web.Request) -> web.Response:
     The dashboard's /api/fs/dir-search only accepts paths under its configured
     spawn roots, while /telemetry/fs/dirs lists any local folder. Searching from
     a breadcrumb outside those roots (home, for one) answered 400 and the picker
-    showed "Folder search failed"; the backend answers it here on the same
-    localhost-only boundary as the browser instead.
+    showed "Folder search failed"; the backend answers it here instead, on the
+    same localhost-only boundary as the browser. Only the operator's work roots
+    are searched recursively; anywhere else the displayed level is matched by
+    name, so the picker never opens folders the user has not opened.
     """
     query = request.query
     if ("q" not in query or set(query) - {"q", "under"}
@@ -5785,7 +5908,7 @@ def _local_port(request: web.Request) -> int | None:
     return None
 
 
-def request_from_own_page(request: web.Request) -> bool:
+def request_from_own_page(request: web.Request, *, allow_navigation: bool = True) -> bool:
     """Accept only requests addressed to this loopback port by its own pages.
 
     The backend listens on 127.0.0.1 without credentials, so a web page from
@@ -5795,6 +5918,10 @@ def request_from_own_page(request: web.Request) -> bool:
     and a browser-supplied Origin must be this same loopback origin
     (cross-site WebSocket and fetch fail). Local processes that send no
     Origin keep working, as the loopback trust model already allows them.
+
+    A top-level navigation from another site is how a link opens cockpit.html,
+    so that case is allowed for pages. Filesystem reads pass
+    `allow_navigation=False`: no link needs to open /telemetry/fs/dirs itself.
     """
     port = _local_port(request)
     hosts = request.headers.getall("Host", [])
@@ -5804,19 +5931,26 @@ def request_from_own_page(request: web.Request) -> bool:
     if hosts[0].lower() not in allowed:
         return False
     # An <img>/<script> tag on another site sends no Origin but does send
-    # Sec-Fetch-Site; only a top-level navigation may come from elsewhere.
+    # Sec-Fetch-Site.
     site = request.headers.get("Sec-Fetch-Site", "").lower()
-    if site == "cross-site" and request.headers.get("Sec-Fetch-Mode", "").lower() != "navigate":
-        return False
+    if site == "cross-site":
+        mode = request.headers.get("Sec-Fetch-Mode", "").lower()
+        if not allow_navigation or mode != "navigate":
+            return False
     origins = request.headers.getall("Origin", [])
     if not origins:
         return True
     return len(origins) == 1 and origins[0].lower() in {f"http://{host}" for host in allowed}
 
 
+# Reads that walk the user's disk: never opened by a link from another site.
+FILESYSTEM_READ_PREFIXES = ("/telemetry/fs/", "/telemetry/clipboard/")
+
+
 @web.middleware
 async def own_page_only(request: web.Request, handler):
-    if not request_from_own_page(request):
+    allow_navigation = not request.path.startswith(FILESYSTEM_READ_PREFIXES)
+    if not request_from_own_page(request, allow_navigation=allow_navigation):
         return web.json_response({"ok": False, "error": "request_denied"}, status=403)
     return await handler(request)
 

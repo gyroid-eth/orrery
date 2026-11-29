@@ -90,6 +90,18 @@ def test_foreign_pages_cannot_read_local_files(tmp_path, monkeypatch, path):
     assert statuses == [403, 403, 403, 200]
 
 
+@pytest.mark.parametrize("path", ["/telemetry/fs/dirs?path=/", "/telemetry/fs/dir-search?q=x&under=/",
+                                  "/telemetry/clipboard/files"])
+def test_cross_site_navigation_cannot_read_local_files(tmp_path, monkeypatch, path):
+    """A top-level navigation opens cockpit.html, not a filesystem read."""
+    statuses = run_cases(tmp_path, monkeypatch, lambda port: [
+        (path, {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate"}),
+        (path, {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate",
+                "Origin": f"http://127.0.0.1:{port}"}),
+    ])
+    assert statuses == [403, 403]
+
+
 def test_a_link_from_elsewhere_still_opens_the_cockpit(tmp_path, monkeypatch):
     statuses = run_cases(tmp_path, monkeypatch, lambda port: [
         ("/cockpit.html", {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate"}),
