@@ -113,6 +113,12 @@ def browser_client():
     chrome_log = open(Path(profile) / "chrome.log", "w+")
     process = subprocess.Popen(
         [CHROME, "--headless=new", "--use-mock-keychain", "--password-store=basic", "--no-sandbox", "--disable-gpu", f"--remote-debugging-port={port}",
+         # cockpit.html loads its web fonts from a CDN, and that style sheet
+         # blocks the scripts below it — so a slow or hanging font host leaves
+         # the page on readyState "loading" with demo mode never switched on.
+         # Fonts play no part in masking, so fail that host at once and let the
+         # page use its fallback faces.
+         "--host-resolver-rules=MAP fonts.googleapis.com 127.0.0.1:9, MAP fonts.gstatic.com 127.0.0.1:9",
          "--window-size=1400,900", f"--user-data-dir={profile}", "about:blank"],
         stdout=chrome_log, stderr=subprocess.STDOUT)
     try:
@@ -241,7 +247,11 @@ DEMO_READY = "document.readyState!=='loading' && document.documentElement.datase
 
 def open_demo(go, js, query="demo=1"):
     go(query)
-    assert wait(js, DEMO_READY)
+    ready = wait(js, DEMO_READY)
+    assert ready, js("""({ready:document.readyState,
+      demo:document.documentElement.dataset.demo,
+      demoApi:typeof OrreryDemo, rail:typeof OrrerySettingsRail,
+      href:location.href.split('/').slice(-1)[0]})""")
 
 
 def test_terminal_names_are_masked_where_drawn_split_slow_coloured_or_prompted():
