@@ -1,5 +1,6 @@
 """Exercise roster restarts in the browser against a disposable HTTP API."""
 
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -14,6 +15,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "bridge"))
+from session_actions import SessionActions
 from tools.theme_axis_browser_test import _WebSocket
 
 
@@ -52,10 +55,12 @@ TOP_DIRECT = TOP | {'name': 'OpalFixture', 'permission_resume_supported': False,
 
 
 @pytest.fixture
-def roster(request):
+def roster(request, monkeypatch):
     cdp = os.environ.get('ORRERY_CDP_URL')
     if not cdp:
         pytest.skip('set ORRERY_CDP_URL to an existing test browser')
+    monkeypatch.setattr('session_actions.WAIT_SECONDS', 1.2)
+    monkeypatch.setattr('session_actions.WAIT_STEP', 0.035)
     live = [ACTIVE, PERSISTENT, CONVERSATION, TOP, TOP_DIRECT]
     state = {'trace': [], 'checks': [], 'stop_checks': [], 'failures': {}, 'retired': [],
              'finished_shell_present': True,
@@ -102,21 +107,54 @@ def roster(request):
             else:
                 super().do_GET()
 
-        def do_POST(self):
-            body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
-            state['trace'].append((self.path, body))
-            action = '/api/jump:check' if body.get('check_only') else self.path
+        def dashboard_write(self, path, body):
+            state['trace'].append((path, body))
+            action = '/api/jump:check' if body.get('check_only') else path
             error = state['failures'].get((action, body['session']))
             if error:
                 details = error if isinstance(error, dict) else {'error': error}
-                self.answer({'ok': False, **details}, 400)
-            elif body.get('check_only'):
-                self.answer({'ok': True, 'action': 'validated'})
-            elif self.path == '/api/jump' and 'permission' in body:
-                self.answer({'ok': True, 'action': 'resumed', 'tools_changed': True,
-                             'warning': state.get('permission_warning')})
-            else:
-                self.answer({'ok': True})
+                return {'ok': False, **details}
+            if body.get('check_only'):
+                return {'ok': True, 'action': 'validated'}
+            if path == '/api/jump' and 'permission' in body:
+                return {'ok': True, 'action': 'resumed', 'tools_changed': True,
+                        'warning': state.get('permission_warning')}
+            return {'ok': True}
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+            if self.path != '/telemetry/session-action':
+                answer = self.dashboard_write(self.path, body)
+                if self.path == '/api/exit' and state.get('bulk_confirmed'):
+                    answer['stopped'] = True
+                self.answer(answer, 200 if answer['ok'] else 409)
+                return
+
+            exited = False
+
+            async def dashboard(path, payload=None, *, timeout):
+                nonlocal exited
+                if path == '/api/agents':
+                    if not body['expected']['running'] and not exited:
+                        overrides = state.get('history_view_overrides', {})
+                        return {'agents': live + [{**row, **overrides.get(row['name'], {})} for row in history]}
+                    status, rows = state['checks'].pop(0) if state['checks'] else (200, live)
+                    state['trace'].append(('roster', status, [row['category'] for row in rows]))
+                    if status != 200:
+                        raise TimeoutError
+                    if exited and not any(row['name'] == body['session'] for row in rows):
+                        stopped = state['stop_checks'].pop(0) if state['stop_checks'] else EXITED
+                        state['trace'].append(('history', stopped['category']))
+                        rows = [stopped, *history]
+                    return {'agents': rows}
+                answer = self.dashboard_write(path, payload)
+                if path == '/api/exit' and answer['ok']:
+                    exited = True
+                return answer
+
+            result = asyncio.run(SessionActions(dashboard).run(body['session'], body['action'], body['value'],
+                                 api=body['api'], desktop_expected=body['expected']))
+            self.answer(result, 200 if result['ok'] else 409)
 
     server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -161,8 +199,6 @@ def roster(request):
                 }
                 return fixtureFetch(url,options);
             };
-            const waitForExit=waitForBulkRebootExit;
-            waitForBulkRebootExit=(name,timeout,poll,confirm)=>waitForExit(name,1200,35,confirm);
             rosterSelectBtn.click();""")
         wait("tiles.has('QuartzFixture')")
         js('loadPermissionApi()')
@@ -224,11 +260,9 @@ def test_select_removes_a_finished_agent_retired_during_selection(roster):
     assert js("rosterSelectMode&&tiles.has('CopperFixture')&&!tiles.has('QuartzFixture')")
 
 
-@pytest.mark.parametrize('stopped_row', [[], [agent('CopperFixture', 'finished')]],
-                         ids=['live scope omits stopped rows', 'full roster reports finished'])
-def test_confirmed_reboot_checks_exit_then_resumes_each_agent_in_order(roster, stopped_row):
+def test_confirmed_reboot_checks_exit_then_resumes_each_agent_in_order(roster):
     js, wait, state = roster
-    state['checks'] = [(503, []), (200, [ACTIVE]), (200, stopped_row)]
+    state['bulk_confirmed'] = True
     js("tiles.get('CopperFixture').click();tiles.get('QuartzFixture').click();rosterBulkReboot.click()")
     assert js("rosterBulkReboot.getAttribute('aria-label')") == 'Confirm Reboot (2)'
     assert state['trace'] == []
@@ -237,8 +271,6 @@ def test_confirmed_reboot_checks_exit_then_resumes_each_agent_in_order(roster, s
     wait("!rosterSelectMode")
     assert state['trace'] == [
         ('/api/exit', {'session': 'CopperFixture'}),
-        ('roster', 503, []), ('roster', 200, ['agent']),
-        ('roster', 200, [row['category'] for row in stopped_row]),
         jump('CopperFixture'), jump('QuartzFixture'),
     ]
     assert js("toastEl.textContent") == 'Reboot · 2 succeeded'
@@ -267,11 +299,10 @@ def test_a_timeout_and_resume_failure_each_get_a_line_and_do_not_stop_the_queue(
     wait("!rosterSelectMode")
     assert state['trace'][0] == ('/api/exit', {'session': 'CopperFixture'})
     assert state['trace'][-1] == jump('QuartzFixture')
-    assert all(entry[0] == 'roster' for entry in state['trace'][1:-1])
-    assert len(state['trace']) > 2
+    assert state['trace'][1:] == [jump('QuartzFixture')]
     assert js("toastEl.textContent").splitlines() == [
         'Reboot · 0 succeeded · 2 failed',
-        'CopperFixture: timed out waiting for exit',
+        'CopperFixture: The roster did not confirm that the session stopped',
         'QuartzFixture: Resume unavailable Check session history',
     ]
 
@@ -358,6 +389,7 @@ def test_older_telemetry_does_not_offer_historical_permission_targets(roster):
 
 def test_unknown_browser_requires_an_explicit_choice(historical_permission_roster):
     js, wait, state = historical_permission_roster
+    state['history_view_overrides'] = {'SlateFixture':{'browser_use':None}}
     js("currentAgentNamed('SlateFixture').browser_use=null")
     open_permissions(js, 'SlateFixture', '[data-browser]')
     js('permissionApply.click()')
@@ -416,8 +448,8 @@ def test_permission_restart_checks_current_conversation_before_exit(roster):
 
 
 @pytest.mark.parametrize(('status','rows','expected'), [
-    (502, [], 'Live roster HTTP 502 (dashboard timed out) after '),
-    (200, [TOP, TOP_DIRECT], 'No live roster row for CopperFixture (2 rows)'),
+    (502, [], 'Could not verify the session in Telemetry'),
+    (200, [TOP, TOP_DIRECT], 'The session could not be found in Telemetry'),
 ])
 def test_permission_restart_distinguishes_http_failure_from_missing_agent(roster, status, rows, expected):
     js, wait, state = roster
@@ -426,8 +458,6 @@ def test_permission_restart_distinguishes_http_failure_from_missing_agent(roster
     js('permissionApply.click()')
     wait(f"toastEl.textContent.includes({json.dumps(expected)})")
     assert state['trace'] == [('roster', status, [row['category'] for row in rows])] * 2
-    if status == 502:
-        assert js(r'/HTTP 502 .* after \d+\.\ds/.test(toastEl.textContent)')
 
 
 def test_permission_restart_retries_a_timed_out_roster_before_sending_exit(roster):
@@ -462,9 +492,9 @@ def test_permission_exit_timeout_displays_progress_and_never_resumes(roster):
     js, wait, state = roster
     open_permissions(js, 'CopperFixture', '[data-browser]')
     js('permissionApply.click()')
-    wait("permissionChangeBusy&&toastEl.textContent.startsWith('Waiting for')")
+    wait("permissionChangeBusy&&pendingAgentAction('CopperFixture')==='Restarting'")
     assert js('rosterBulkReboot.disabled')
-    wait("toastEl.textContent.includes('timed out waiting for exit')")
+    wait("toastEl.textContent.includes('the roster did not confirm')")
     assert not js('permissionChangeBusy')
     assert all(entry[0] == 'roster' for entry in state['trace'][2:])
 
@@ -489,7 +519,7 @@ def test_permission_restart_does_not_resume_a_replacement_conversation(roster):
     state['stop_checks'] = [EXITED | {'history_session_id': SID}]
     open_permissions(js, 'CopperFixture', '[data-browser]')
     js('permissionApply.click()')
-    wait("toastEl.textContent.includes('The stopped conversation changed')")
+    wait("toastEl.textContent.includes('The session changed while waiting for Exit')")
     assert state['trace'][-1] == ('history', 'gone')
     assert not any(path == '/api/jump' for path, *_ in state['trace'])
 
@@ -607,7 +637,7 @@ def test_permission_restart_reattaches_the_open_tab_to_the_new_pane(roster, clos
           return new Response(JSON.stringify({agents:restartRosterRows}));
         }
         const reply=await beforeRestartFetch(url,opts);
-        if(url==='/api/jump'&&!JSON.parse(opts.body).check_only){
+        if(url==='/telemetry/session-action'){
           await new Promise(resolve=>{window.allowRestartJump=resolve;});
         }
         return reply;
@@ -797,6 +827,7 @@ def test_embedded_exit_updates_the_parent_without_consuming_its_response(roster,
       true;
     """)
     assert js("pendingAgentAction('CopperFixture')") == 'Exiting'
+    wait("typeof resolveFrameExit==='function'")
     if response == 'cancelled':
         js("exitFrame.dispatchEvent(new Event('pagehide'))")
         assert js("toastEl.textContent.includes('The request was cancelled')")
@@ -942,3 +973,60 @@ def test_api46_pending_codex_resume_displays_the_api_instructions(historical_per
     wait("!permissionChangeBusy&&toastEl.textContent.includes('check its session')")
     assert js('toastEl.textContent') == f'{name} · {error}'
     assert state['trace'][-1] == permission_jump(name, sid, browser_use=True)
+
+
+@pytest.mark.parametrize("order", ["close-before-roster", "roster-before-close"])
+def test_phone_restart_progress_keeps_the_desktop_row_and_tab_while_the_roster_is_empty(roster, order):
+    js, wait, _state = roster
+    js("""
+      socket=null;clearTimeout(reconnectTimer);
+      window.sentFrames=[];send=frame=>{sentFrames.push(frame);return true;};
+      handle({type:'sessions',sessions:['CopperFixture']});
+      handle({type:'reset',session:'CopperFixture',incarnation:'old',panes:[
+        {paneId:'%141',width:80,height:24,currentCommand:'codex',active:true}]});
+      setActive('%141');
+      window.originalGroup=sessionGroups.get('CopperFixture').el;
+      window.originalTile=tiles.get('CopperFixture');
+      window.originalAgent=currentAgentNamed('CopperFixture');
+      window.currentSessionFixture={agents:[]};
+      const oldFetch=window.fetch;
+      window.fetch=(url,opts)=>url==='/telemetry/agents?scope=live'
+        ?Promise.resolve(new Response(JSON.stringify(currentSessionFixture)))
+        :oldFetch(url,opts);
+      handle({type:'session-action-restart',state:'starting',session:'CopperFixture',operation:'phone-restart'});
+    """)
+    assert js("pendingAgentAction('CopperFixture')==='Restarting'")
+    close = "handle({type:'status',state:'closed',session:'CopperFixture',sessionGone:true,incarnation:'old'})"
+    roster_progress = """
+      currentSessionFixture.session_actions={active:{CopperFixture:'restarting'},outcomes:{}};
+      pollAgents();
+    """
+    if order == "close-before-roster":
+        js(close)
+        js("pollAgents()")  # Older HTTP response with no progress cannot drop the socket announcement.
+        js(roster_progress)
+    else:
+        js(roster_progress)
+        js(close)
+    assert js("tiles.get('CopperFixture')===originalTile && sessionGroups.get('CopperFixture').el===originalGroup")
+    if order == "close-before-roster":
+        js("""handle({type:'session-action-restart',state:'finished',session:'CopperFixture',
+                       operation:'phone-restart',result:'restarted'})""")
+    else:
+        js("""
+          currentSessionFixture.session_actions={
+            active:{},outcomes:{CopperFixture:{phase:'restarting',operation:'phone-restart',result:'restarted'}}};
+          pollAgents();
+        """)
+    wait("permissionRestarts.get('CopperFixture')?.accepted===true")
+    wait("sentFrames.some(frame=>frame.type==='attach'&&frame.session==='CopperFixture')")
+    js("""
+      handle({type:'reset',session:'CopperFixture',incarnation:'new',panes:[
+        {paneId:'%143',width:80,height:24,currentCommand:'codex',active:true}]});
+      handle({type:'output',session:'CopperFixture',paneId:'%143',snapshot:true,data:'› '});
+      currentSessionFixture.agents=[originalAgent];
+      currentSessionFixture.session_actions={active:{},outcomes:{}};
+      pollAgents();
+    """)
+    wait("!permissionRestarts.has('CopperFixture')&&activeId==='%143'")
+    assert js("tiles.get('CopperFixture')===originalTile && sessionGroups.get('CopperFixture').el===originalGroup")

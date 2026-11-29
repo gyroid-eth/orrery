@@ -19,6 +19,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import tempfile
 
 from aiohttp import web
@@ -31,7 +32,42 @@ CHANGE_KEYS = {'access', 'send', 'owner_login', 'public_origin', 'policy_reviewe
 LOCK_KEY = web.AppKey('mobile_access_lock', asyncio.Lock)
 INPUT_KEY = web.AppKey('mobile_access_input', object)
 CONFIG_KEY = web.AppKey('mobile_access_config', Path)
+SEND_OWNER_KEY = web.AppKey('mobile_access_send_owner', dict)
 HEADERS = {'Cache-Control': 'no-store'}
+SETTINGS_LIMIT = 4096
+
+
+def saved_send_generation(owner: str, path: Path | None = None):
+    """Read the current private, atomically replaced Send grant."""
+    if path is None:
+        home = Path(os.environ.get('AGENTSTACK_HOME') or Path.home() / '.agentstack')
+        path = home / 'mobile.json'
+
+    def identity(info):
+        return (info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns)
+
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, 'rb') as handle:
+            info = os.fstat(handle.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                    or info.st_mode & 0o077 or info.st_size > SETTINGS_LIMIT):
+                return None
+            data = handle.read(SETTINGS_LIMIT + 1)
+            if len(data) > SETTINGS_LIMIT:
+                return None
+            settings = json.loads(data)
+            generation = identity(info)
+            if generation != identity(path.lstat()):
+                return None
+    except (OSError, ValueError):
+        return None
+    reviewed = settings.get('policy_reviewed_at') if isinstance(settings, dict) else None
+    if (not isinstance(reviewed, str) or not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z', reviewed)
+            or settings.get('owner_login') != owner or settings.get('access') is not True
+            or settings.get('send') is not True):
+        return None
+    return generation
 
 
 def helper_path() -> Path:
@@ -123,7 +159,9 @@ def owns_send(value: dict) -> bool:
 
 async def follow_send(app: web.Application, value: dict) -> str | None:
     """Make the cockpit adapter match the reader's effective send switch."""
-    if not owns_send(value):
+    owned = owns_send(value)
+    app[SEND_OWNER_KEY]['managed'] = owned
+    if not owned:
         return None
     effective = value.get('effective')
     wanted = isinstance(effective, dict) and effective.get('send') is True
@@ -160,10 +198,23 @@ async def put_mobile(request: web.Request) -> web.Response:
     if not isinstance(change, dict) or not change or set(change) - CHANGE_KEYS:
         return failure('change_invalid', 400)
     async with request.app[LOCK_KEY]:
+        revoking = change == {'send': False} and request.app[SEND_OWNER_KEY].get('managed') is True
+        coordinator = request.app[INPUT_KEY]
+        was_enabled = coordinator.enabled
+        if revoking:
+            coordinator.set_enabled(False)
         value = await run_helper('apply', json.dumps(change).encode())
         if value.get('ok') is not True:
+            if revoking:
+                current = await run_helper('status')
+                if current.get('ok') is True:
+                    await follow_send(request.app, current)
+                    if not owns_send(current):
+                        coordinator.set_enabled(was_enabled)
             return failure(value.get('error'))
         problem = await follow_send(request.app, value)
+        if revoking and not owns_send(value):
+            coordinator.set_enabled(was_enabled)
     result = with_cockpit(request.app, value)
     if problem:
         result['warning'] = problem
@@ -174,5 +225,6 @@ def install(app: web.Application, coordinator, *, config_path: Path) -> None:
     app[LOCK_KEY] = asyncio.Lock()
     app[INPUT_KEY] = coordinator
     app[CONFIG_KEY] = config_path
+    app[SEND_OWNER_KEY] = {}
     app.router.add_get('/telemetry/mobile', get_mobile)
     app.router.add_put('/telemetry/mobile', put_mobile)

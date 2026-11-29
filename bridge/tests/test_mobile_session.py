@@ -1,0 +1,276 @@
+"""Session controls reuse desktop Telemetry actions with scoped, one-use reviews."""
+import asyncio
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from mobile_session import MobileSessions
+from session_actions import SessionActions
+from mobile_input import CONTRACT, InputCoordinator, InputRefused
+
+NAME = "FixtureTuring"
+LAUNCH = "b" * 64
+SCOPE = ("owner@example.test", "a" * 32)
+
+
+def roster_row(harness="codex", *, running=True, options=("off", "temporary", "personal")):
+    action = "restart" if running else "resume"
+    return dict(name=NAME, category="agent" if running else "gone", running=running, created=100,
+                program=harness, harness_kind=harness, parent_state="child", project_key="/workspace",
+                session_action_revision=LAUNCH if running else None,
+                history_session_id="fixture-history", history_binding="bound",
+                permission_controls={
+                    "computer_use": dict(value=None, observation_reason="Screen relay mode could not be verified",
+                                         can_change=True, action=action),
+                    "browser_use": dict(value=False, mode="off", options=list(options),
+                                        unavailable={"personal":{"reason":"This harness cannot use My Chrome"}} if "personal" not in options else {},
+                                        can_change=True, action=action),
+                })
+
+
+@pytest.mark.parametrize("harness,options", [
+    ("claude", ("off", "personal")),
+    ("codex", ("off", "temporary", "personal")),
+    ("dsh", ("off", "temporary")),
+    ("hermes", ("off", "temporary")),
+    ("antigravity", ("off", "personal")),
+])
+def test_desktop_roster_controls_supply_choices_and_observation(harness, options):
+    async def run():
+        async def dashboard(path, *, timeout):
+            assert path == "/api/agents"
+            return {"agents":[roster_row(harness, options=options)]}
+        controls = MobileSessions(SessionActions(dashboard), lambda: True)
+        result = await controls.request(dict(action="view", name=NAME), SCOPE)
+        assert result["can_exit"] and result["ticket"]
+        assert result["controls"]["computer_use"]["options"] == ["off", "view", "control"]
+        assert result["controls"]["computer_use"]["value"] is None
+        assert result["controls"]["computer_use"]["observation"] == "Screen relay mode could not be verified"
+        assert result["controls"]["browser_use"]["options"] == list(options)
+        if "personal" not in options:
+            assert result["controls"]["browser_use"]["unavailable"]["personal"] == "This harness cannot use My Chrome"
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("case", ["success", "invalidated", "different_scope", "preflight_refused",
+                                   "changed_after_stop", "resume_refused", "disabled_after_check"])
+def test_restart_sequence_and_failure_boundaries(case):
+    async def run():
+        calls = []
+        enabled = True
+        original = roster_row()
+        stopped = roster_row(running=False)
+        if case == "changed_after_stop":
+            stopped["history_session_id"] = "another-history"
+        async def dashboard(path, payload=None, *, timeout):
+            nonlocal enabled
+            calls.append((path, payload))
+            if path == "/api/agents":
+                if any(route == "/api/exit" for route, _ in calls):
+                    return {"agents":[stopped]}
+                if case == "invalidated" and len(calls) > 1:
+                    return {"agents":[{**original, "created":200}]}
+                return {"agents":[original]}
+            if path == "/api/exit":
+                return {"ok":True}
+            if payload.get("check_only"):
+                if case == "disabled_after_check":
+                    enabled = False
+                if case == "preflight_refused":
+                    return {"ok":False, "error":"The screen relay is unavailable"}
+                return {"ok":True, "action":"validated"}
+            if case == "resume_refused":
+                return {"ok":False, "error":"Resume refused"}
+            return {"ok":True, "action":"resumed", "tools_changed":True}
+        controls = MobileSessions(SessionActions(dashboard), lambda: enabled)
+        view = await controls.request(dict(action="view", name=NAME), SCOPE)
+        action = dict(action="browser_mode", value="personal", ticket=view["ticket"])
+        scope = ("other@example.test", SCOPE[1]) if case == "different_scope" else SCOPE
+        result = await controls.request(action, scope)
+        assert result["ok"] is (case == "success")
+        request = dict(session=NAME, open=False, open_terminal=False,
+                       permission={"history_session_id":"fixture-history", "browser_mode":"personal"})
+        stages = {
+            "different_scope": [], "invalidated": [("/api/agents", None)],
+            "preflight_refused": [("/api/agents", None), ("/api/jump", {**request, "check_only":True, "expected_start":LAUNCH})],
+        }
+        checked = stages["preflight_refused"]
+        exited = [*checked, ("/api/exit", {"session":NAME,"history_session_id":"fixture-history","expected_start":LAUNCH}), ("/api/agents", None)]
+        stages.update(disabled_after_check=checked, changed_after_stop=exited,
+                      success=[*exited, ("/api/jump", {**request,"expected_start":"stopped"})], resume_refused=[*exited, ("/api/jump", {**request,"expected_start":"stopped"})])
+        assert calls[1:] == stages[case]
+        if case == "resume_refused":
+            assert result["error"] == "Resume refused" and result["stopped"] is True
+        if case != "different_scope":
+            assert not (await controls.request(action, SCOPE))["ok"]
+            assert calls[1:] == stages[case]
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("fresh", [False, True])
+def test_exit_waits_for_the_roster_and_preserves_fresh_identity(monkeypatch, fresh):
+    monkeypatch.setattr("session_actions.WAIT_STEP", 0)
+    async def run():
+        ref = dict(mail_instance_id="a"*32, mail_agent_id=9) if fresh else {}
+        row = {**roster_row(), **ref}
+        calls = []
+        async def dashboard(path, payload=None, *, timeout):
+            calls.append((path, payload))
+            if path == "/api/exit":
+                return {"ok":True}
+            return {"agents":[row] if len(calls) <= 4 else []}
+        controls = MobileSessions(SessionActions(dashboard, fresh=fresh), lambda: True)
+        if fresh:
+            assert not (await controls.request(dict(action="view", name=NAME), SCOPE))["ok"]
+        view = await controls.request(dict(action="view", name=NAME, **ref), SCOPE)
+        result = await controls.request(dict(action="exit", ticket=view["ticket"]), SCOPE)
+        assert result == {"ok":True,"result":"exited","stopped":True}
+        assert calls == [("/api/agents", None), ("/api/agents", None), ("/api/exit", dict(session=NAME, expected_start=LAUNCH, **ref)),
+                         ("/api/agents", None), ("/api/agents", None)]
+    asyncio.run(run())
+
+
+def test_mobile_bridge_checks_gate_epoch_and_discards_review_when_disabled():
+    async def run():
+        writes = []
+        async def dashboard(path, payload=None, *, timeout):
+            if payload is not None:
+                writes.append(payload)
+            return {"agents":[roster_row()]}
+        service = MobileSessions(SessionActions(dashboard), lambda: coordinator.enabled)
+        coordinator = InputCoordinator(SimpleNamespace(), None, enabled=True, session_controls=service)
+        base = dict(contract=CONTRACT, owner=SCOPE[0], reader_epoch=SCOPE[1], epoch=coordinator.epoch)
+        view = await coordinator.request("session", dict(base, action="view", name=NAME))
+        with pytest.raises(InputRefused, match="input_epoch_changed"):
+            await coordinator.request("session", dict(base, epoch="b"*32, action="exit", ticket=view["ticket"]))
+        coordinator.set_enabled(False)
+        disabled = await coordinator.request("session", dict(base, action="exit", ticket=view["ticket"]))
+        assert disabled["error"] == "Send from phone is off"
+        coordinator.set_enabled(True)
+        expired = await coordinator.request("session", dict(base, action="exit", ticket=view["ticket"]))
+        assert "expired" in expired["error"] and not writes
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("point", ["preflight", "stop_confirmation"])
+def test_revocation_generation_survives_turning_send_back_on(point):
+    async def run():
+        enabled = True
+        entered = asyncio.Event()
+        continue_request = asyncio.Event()
+        trace = []
+        writes = []
+
+        async def dashboard(path, payload=None, *, timeout):
+            trace.append(path)
+            if payload is not None:
+                writes.append(path)
+            if path == "/api/jump" and payload.get("check_only"):
+                if point == "preflight":
+                    entered.set()
+                    await continue_request.wait()
+                return {"ok":True, "action":"validated"}
+            if path == "/api/exit":
+                return {"ok":True}
+            if path == "/api/agents":
+                if "/api/exit" in trace:
+                    if point == "stop_confirmation":
+                        entered.set()
+                        await continue_request.wait()
+                    return {"agents":[roster_row(running=False)]}
+                return {"agents":[roster_row()]}
+            raise AssertionError("A revoked action must never resume")
+
+        mobile = MobileSessions(SessionActions(dashboard), lambda: enabled)
+        view = await mobile.request(dict(action="view", name=NAME), SCOPE)
+        task = asyncio.create_task(mobile.request(dict(action="computer_use", value="control", ticket=view["ticket"]), SCOPE))
+        await asyncio.wait_for(entered.wait(), 2)
+        enabled = False
+        mobile.clear()
+        enabled = True
+        continue_request.set()
+        result = await task
+        assert not result["ok"] and "Send from phone" in result["error"]
+        assert result["stopped"] is (point == "stop_confirmation")
+        assert writes == (["/api/jump", "/api/exit"] if point == "stop_confirmation" else ["/api/jump"])
+    asyncio.run(run())
+
+
+def test_fresh_reader_shows_only_exit_and_explains_unavailable_permissions():
+    async def run():
+        ref = dict(mail_instance_id="a"*32, mail_agent_id=9)
+        async def dashboard(path, *, timeout):
+            return {"agents":[{**roster_row(), **ref}]}
+        mobile = MobileSessions(SessionActions(dashboard, fresh=True), lambda: True)
+        view = await mobile.request(dict(action="view", name=NAME, **ref), SCOPE)
+        assert view["can_exit"] is True
+        assert all(control["options"] == [] and control["action"] is None and "fresh mode" in control["reason"]
+                   for control in view["controls"].values())
+    asyncio.run(run())
+
+
+def test_session_flag_is_opt_in_to_preserve_old_terminal_clients():
+    async def run():
+        coordinator = InputCoordinator(SimpleNamespace(), None, enabled=True, session_controls=SimpleNamespace())
+        base = dict(contract=CONTRACT, owner=SCOPE[0], reader_epoch=SCOPE[1])
+        assert "session_controls" not in await coordinator.request("capability", base)
+        assert (await coordinator.request("capability", base, session_capability=True))["session_controls"] is True
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("reenable", [False, True])
+def test_saved_send_revocation_reaches_an_already_accepted_request(tmp_path, reenable):
+    import json
+    import os
+    from mobile_access import saved_send_generation
+
+    path = tmp_path / "mobile.json"
+
+    def save(send):
+        staged = path.with_suffix(".new")
+        staged.write_text(json.dumps(dict(access=True, send=send, owner_login=SCOPE[0],
+                                          policy_reviewed_at="2026-01-01T00:00:00Z")))
+        staged.chmod(0o600)
+        os.replace(staged, path)
+
+    async def run():
+        save(True)
+        admitted = asyncio.Event()
+        proceed = asyncio.Event()
+        writes = []
+        async def dashboard(route, payload=None, *, timeout):
+            if payload is not None:
+                writes.append(route)
+            if route == "/api/agents":
+                if "/api/exit" in writes:
+                    admitted.set()
+                    await proceed.wait()
+                    return {"agents":[roster_row(running=False)]}
+                return {"agents":[roster_row()]}
+            if route == "/api/exit":
+                return {"ok":True}
+            if payload.get("check_only"):
+                return {"ok":True, "action":"validated"}
+            raise AssertionError("Resume crossed a revoked Send grant")
+
+        mobile = MobileSessions(SessionActions(dashboard), lambda: True,
+                                saved_generation=lambda owner: saved_send_generation(owner, path))
+        view = await mobile.request(dict(action="view", name=NAME), SCOPE, managed_send=True)
+        task = asyncio.create_task(mobile.request(dict(action="computer_use", value="control", ticket=view["ticket"]),
+                                                  SCOPE, managed_send=True))
+        await asyncio.wait_for(admitted.wait(), 2)
+        accepted = saved_send_generation(SCOPE[0], path)
+        save(False)
+        assert saved_send_generation(SCOPE[0], path) is None
+        if reenable:
+            save(True)
+            assert saved_send_generation(SCOPE[0], path) != accepted
+        proceed.set()
+        result = await task
+        assert mobile.generation == 0  # Settings was never opened.
+        assert result == dict(ok=False, stopped=True, error="Resume skipped because Send from phone was turned off")
+        assert writes == ["/api/jump", "/api/exit"]
+    asyncio.run(run())

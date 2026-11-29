@@ -1,0 +1,98 @@
+"""Scoped, one-use Reader reviews for the shared session action coordinator."""
+from __future__ import annotations
+
+import re
+import secrets
+import time
+
+from aiohttp import ClientError
+
+from session_actions import INSTANCE, REF, Refused, exitable, setting, start, valid_action
+
+NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,95}\Z")
+TICKET_SECONDS = 120
+
+
+def valid(payload):
+    action = payload.get("action")
+    if action == "view":
+        fields = set(payload) - {"action", "name"}
+        return (isinstance(payload.get("name"), str) and NAME.fullmatch(payload["name"]) is not None
+                and (not fields or fields == REF and isinstance(payload["mail_instance_id"], str)
+                     and INSTANCE.fullmatch(payload["mail_instance_id"]) is not None
+                     and type(payload["mail_agent_id"]) is int and payload["mail_agent_id"] > 0))
+    if action not in ("exit", "computer_use", "browser_mode") or not valid_action(action, payload.get("value")):
+        return False
+    fields = {"action", "ticket"} | ({"value"} if action != "exit" else set())
+    return set(payload) == fields and isinstance(payload["ticket"], str) and INSTANCE.fullmatch(payload["ticket"]) is not None
+
+
+class MobileSessions:
+    def __init__(self, actions, enabled, *, saved_generation=None):
+        self.actions = actions
+        self.enabled = enabled
+        self.saved_generation = saved_generation
+        self.generation = 0
+        self.tickets = {}
+
+    def clear(self):
+        self.generation += 1
+        self.tickets.clear()
+
+    async def request(self, payload, scope, *, managed_send=False):
+        generation = self.generation
+        owner, _reader = scope
+        saved = self.saved_generation(owner) if managed_send and self.saved_generation else None
+
+        def authorized():
+            return (self.enabled() and self.generation == generation
+                    and (not managed_send or saved is not None and self.saved_generation(owner) == saved))
+
+        if not authorized():
+            return dict(ok=False, error="Send from phone is off")
+        action = payload["action"]
+        if action != "view":
+            ticket = self.tickets.get(payload["ticket"])
+            if ticket is None or ticket[1] != scope:
+                return dict(ok=False, error="These controls expired. Refresh to continue")
+            expiry, _, row, ref, managed_at_review, saved_at_review = self.tickets.pop(payload["ticket"])
+            if time.monotonic() >= expiry or (managed_at_review, saved_at_review) != (managed_send, saved):
+                return dict(ok=False, error="These controls expired. Refresh to continue")
+            outcome = await self.actions.run(row["name"], action, payload.get("value"),
+                                             ref=ref, original=row, authorized=authorized)
+            return {key:value for key,value in outcome.items() if key in {"ok", "result", "error", "warning", "stopped"}}
+
+        ref = {key:payload[key] for key in REF if key in payload}
+        if self.actions.fresh and not ref:
+            return dict(ok=False, error="This session does not have a verified Mail identity")
+        try:
+            row = await self.actions.row(payload["name"], ref)
+        except (Refused, OSError, ClientError, TimeoutError, KeyError, TypeError, ValueError):
+            return dict(ok=False, error="Could not verify the session in Telemetry")
+        if not row or not authorized():
+            return dict(ok=False, error="This session could not be verified")
+        progress = {"exiting":"Exiting…", "restarting":"Restarting…", "resuming":"Resuming…"}
+        if (status := progress.get(self.actions.active.get(row["name"]))) is not None:
+            return dict(ok=False, error=status)
+
+        has_launch = start(row) is not None
+        stopped = row.get("running") is False and row.get("category") in {"retired", "gone"}
+        controls = {}
+        for key in ("computer_use", "browser_use"):
+            current = setting(row, key, fresh=self.actions.fresh)
+            display = {field:current[field] for field in ("value", "reason", "observation", "options", "unavailable")}
+            display["action"] = current["effect"]
+            if current["effect"] and not (has_launch or stopped):
+                display.update(action=None, options=[], reason="This launch could not be verified")
+            controls[key] = display
+        can_exit = has_launch and exitable(row, self.actions.fresh)
+        ticket = None
+        if can_exit or any(control["action"] for control in controls.values()):
+            now = time.monotonic()
+            self.tickets = {key:value for key,value in self.tickets.items() if value[0] > now}
+            if len(self.tickets) >= 64:
+                del self.tickets[next(iter(self.tickets))]
+            ticket = secrets.token_hex(16)
+            self.tickets[ticket] = (now + TICKET_SECONDS, scope, row, ref, managed_send, saved)
+        return dict(ok=True, controls=controls, can_exit=can_exit, ticket=ticket,
+                    managed_launch=row.get("permission_managed_launch") is True)

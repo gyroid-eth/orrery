@@ -1,0 +1,421 @@
+"""One Cockpit coordinator for desktop and authenticated phone session actions."""
+from __future__ import annotations
+
+import asyncio
+import re
+import secrets
+import time
+
+from aiohttp import ClientError, ClientTimeout, web
+
+COMPUTER = ("off", "view", "control")
+BROWSER = ("off", "temporary", "personal")
+NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}\Z")
+REVISION = re.compile(r"[0-9a-f]{64}\Z")
+INSTANCE = re.compile(r"[0-9a-f]{32}\Z")
+REF = {"mail_instance_id", "mail_agent_id"}
+CONVERSATION = ("history_session_id", "harness_kind", "parent_state", "project_key",
+                "permission_managed_launch", "mail_instance_id", "mail_agent_id")
+TARGET = (*CONVERSATION, "created", "running", "category", "program", "session_action_revision",
+          "computer_use", "browser_use", "browser_mode")
+FRESH_PERMISSION_REASON = "Permission changes are unavailable in fresh mode"
+WAIT_SECONDS = 30
+WAIT_STEP = 1.5
+LAUNCH_PROOF_API = 60
+
+
+class Refused(ValueError):
+    def __init__(self, message, *, stage="check", stopped=False, pending=False):
+        super().__init__(message)
+        self.stage, self.stopped, self.pending = stage, stopped, pending
+
+
+class Revoked(Refused):
+    pass
+
+
+def same(first, second, fields):
+    return all(first.get(key) == second.get(key) for key in fields)
+
+
+def message(value):
+    return " ".join(value.split())[:500] if isinstance(value, str) else ""
+
+
+def valid_action(action, value):
+    if action == "exit":
+        return value is None
+    if action == "computer_use":
+        return value in COMPUTER
+    if action == "browser_mode":
+        return value in BROWSER
+    return action == "browser_use" and type(value) is bool
+
+
+def permission_key(action):
+    return "browser_use" if action.startswith("browser_") else action
+
+
+def setting(row, key, *, fresh=False, legacy_api=0):
+    control = (row.get("permission_controls") or {}).get(key) or {}
+    effect = "restart" if row.get("running") is True else "resume"
+    raw = control.get("value", row.get(key))
+    if key == "computer_use":
+        value = raw if raw in COMPUTER else None
+        options = COMPUTER
+    else:
+        value = control.get("mode")
+        value = value if value in BROWSER else "off" if raw is False else "on" if raw is True else None
+        options = tuple(mode for mode in BROWSER if mode in (control.get("options") or ()))
+    reason = ""
+    if fresh:
+        reason = FRESH_PERMISSION_REASON
+    elif control:
+        if control.get("can_change") is not True or control.get("action") != effect or not options:
+            reason = control.get("change_reason") or "Permission information unavailable"
+    elif legacy_api >= 45 and legacy_api < 54:
+        # Older Telemetry exposes capability on the row rather than as structured choices.
+        if legacy_api >= 46 and row.get("permission_resume_supported") is False:
+            reason = row.get("permission_resume_reason") or "Permission changes are unavailable"
+        elif row.get("history_binding") != "bound":
+            reason = "No verified conversation"
+        elif (effect == "restart" and row.get("category") != "agent"
+              or effect == "resume" and (row.get("category") not in {"gone", "retired"}
+                                         or row.get("resume_capability") not in {"ready", "verification_required"})):
+            reason = "Conversation cannot be resumed"
+    else:
+        reason = "Permission information unavailable"
+    unavailable = (control.get("unavailable") or {}) if key == "browser_use" else {}
+    return dict(value=value, raw=raw, effect=None if reason else effect, reason=message(reason),
+                observation=message(control.get("observation_reason") or row.get(key + "_reason")),
+                options=list(options) if not reason else [],
+                unavailable={mode: message(detail.get("reason") if isinstance(detail, dict) else detail)
+                             for mode, detail in unavailable.items() if mode in BROWSER})
+
+
+def start(row):
+    revision = row.get("session_action_revision")
+    return revision if isinstance(revision, str) and REVISION.fullmatch(revision) else None
+
+
+def exitable(row, fresh):
+    if row["name"].startswith(("warm-", "pending-")) or row.get("surface") == "codex-app":
+        return False
+    if fresh:
+        return row.get("running") is True and row.get("retired") is not True
+    return row.get("category") in {"agent", "finished"}
+
+
+def _write_fields(revision):
+    return {"expected_start": revision} if revision is not None else {}
+
+
+class SessionActions:
+    def __init__(self, dashboard, *, fresh=False, announce_restart=None):
+        self.dashboard = dashboard
+        self.fresh = fresh
+        self.announce_restart = announce_restart
+        self.active = {}
+        self.restart_ids = {}
+        self.recent = {}
+
+    def progress(self):
+        now = time.monotonic()
+        self.recent = {name:item for name,item in self.recent.items() if item[0] > now}
+        return dict(active=dict(self.active), outcomes={name:item[1] for name,item in self.recent.items()})
+
+    async def _announce(self, name, operation, state, result=None):
+        if self.announce_restart is not None:
+            await self.announce_restart(dict(type="session-action-restart", session=name,
+                                             operation=operation, state=state, result=result))
+
+    async def row(self, name, ref=None):
+        answer = await self.dashboard("/api/agents", timeout=12)
+        candidates = [row for row in answer["agents"] if row.get("name") == name
+                      and (not self.fresh or all(row.get(k) == v for k, v in (ref or {}).items()))]
+        if len(candidates) > 1:
+            raise Refused("This session could not be uniquely verified")
+        row = candidates[0] if candidates else None
+        return row if row and all(row.get(k) == v for k, v in (ref or {}).items()) else None
+
+    async def _require_row(self, name, ref):
+        for retry in (False, True):
+            try:
+                row = await self.row(name, ref)
+                if row:
+                    return row
+                problem = "The session could not be found in Telemetry"
+            except Refused:
+                raise
+            except (OSError, ClientError, TimeoutError, KeyError, ValueError):
+                problem = "Could not verify the session in Telemetry"
+            if not retry:
+                await asyncio.sleep(0.3)
+        raise Refused(problem)
+
+    async def _write(self, authorized, path, payload, *, stage, timeout=60):
+        if not authorized():
+            raise Revoked("Send from phone was turned off", stage=stage)
+        try:
+            result = await self.dashboard(path, payload, timeout=timeout)
+        except (OSError, ClientError, TimeoutError, KeyError, ValueError):
+            raise Refused("Telemetry did not return a result. Check the session before trying again",
+                          stage=stage) from None
+        if result.get("ok") is not True:
+            raise Refused(message(result.get("error")) or "Telemetry refused the action", stage=stage,
+                          pending=result.get("resume_confirmation_pending") is True)
+        return result
+
+    async def _wait_stopped(self, original, ref, permission):
+        deadline = time.monotonic() + WAIT_SECONDS
+        while (remaining := deadline - time.monotonic()) > 0:
+            try:
+                row = await asyncio.wait_for(self.row(original["name"], ref), remaining)
+            except Refused:
+                raise
+            except (OSError, ClientError, TimeoutError, KeyError, ValueError):
+                await asyncio.sleep(min(WAIT_STEP, max(0, deadline - time.monotonic())))
+                continue
+            if row and ((permission and not same(original, row, CONVERSATION))
+                        or (row.get("running") is True and start(row) and start(row) != start(original))):
+                raise Refused("The session changed while waiting for Exit", stage="wait")
+            if permission:
+                if row and row.get("running") is False and (
+                    row.get("category") in {"gone", "retired"}
+                    or row.get("category") == "finished" and original.get("permission_managed_launch") is True
+                ):
+                    if row.get("category") == "finished" and start(original) and (
+                        not original.get("session_action_pane")
+                        or original["session_action_pane"] != row.get("session_action_pane")
+                    ):
+                        raise Refused("The stopped terminal changed", stage="wait")
+                    return row
+            elif row is None or row.get("running") is False and (
+                self.fresh or row.get("category") != "finished"
+            ):
+                return row
+            await asyncio.sleep(min(WAIT_STEP, max(0, deadline - time.monotonic())))
+        raise Refused("Exit was requested; the roster did not confirm that the session stopped", stage="wait")
+
+    async def _stop(self, original, ref, authorized, *, history=None, permission=False):
+        payload = {"session": original["name"], **(ref if self.fresh else {}), **_write_fields(start(original))}
+        if history is not None:
+            payload["history_session_id"] = history
+        await self._write(authorized, "/api/exit", payload, stage="exit")
+        return await self._wait_stopped(original, ref, permission)
+
+    async def _requires_launch_proof(self):
+        version = await self.dashboard("/api/version", timeout=5)
+        return version.get("api", 0) >= LAUNCH_PROOF_API and version.get("session_action_revision") is True
+
+    async def _change(self, row, ref, authorized, action, value, api):
+        key = permission_key(action)
+        current = setting(row, key, fresh=self.fresh, legacy_api=api)
+        effect = current["effect"]
+        invalid = (action == "browser_mode" and value not in current["options"]
+                   or action == "browser_use" and api >= 54
+                   or value == (current["raw"] if action == "browser_use" else current["value"]))
+        if current["reason"] or invalid:
+            raise Refused(current["reason"] or "This setting is no longer available")
+        history = row.get("history_session_id")
+        if not history or row.get("history_binding") != "bound":
+            raise Refused("No verified conversation")
+        permission = {"history_session_id": history, action: value}
+        if row.get("permission_managed_launch") is True:
+            permission["adopt"] = True
+        jump = {"session": row["name"], "open": False, "open_terminal": False, "permission": permission}
+        proof_required = start(row) is not None or await self._requires_launch_proof()
+        initial_start = start(row) if row["category"] != "gone" and row["category"] != "retired" else "stopped"
+        if proof_required and initial_start is None:
+            raise Refused("This launch could not be verified")
+        checked_restart = api >= 46 or proof_required
+        if effect == "restart" and checked_restart:
+            checked = await self._write(authorized, "/api/jump",
+                                        {**jump, "check_only": True, **_write_fields(initial_start)},
+                                        stage="check")
+            if checked.get("action") != "validated":
+                raise Refused("Telemetry did not validate the permission change")
+        if effect == "restart":
+            name = row["name"]
+            self.active[name] = "restarting"
+            operation = self.restart_ids[name] = secrets.token_hex(12)
+            # Queue the announcement on the desktop socket before Exit can
+            # trigger any pane/session close frames on that same socket.
+            await self._announce(name, operation, "starting")
+            stopped = await self._stop(row, ref, authorized, history=history if checked_restart else None, permission=True)
+            if not authorized():
+                raise Refused("Resume skipped because Send from phone was turned off",
+                              stage="resume", stopped=True)
+            stopped_setting = setting(stopped, key, legacy_api=api)
+            if stopped_setting["effect"] != "resume" or (
+                action == "browser_mode" and value not in stopped_setting["options"]
+            ):
+                raise Refused(stopped_setting["reason"] or "This setting is no longer available",
+                              stage="resume", stopped=True)
+            initial_start = start(stopped) if stopped["category"] == "finished" else "stopped"
+        if proof_required and initial_start is None:
+            raise Refused("The stopped launch could not be verified", stage="resume", stopped=effect == "restart")
+        self.active[row["name"]] = "restarting" if effect == "restart" else "resuming"
+        try:
+            result = await self._write(authorized, "/api/jump", {**jump, **_write_fields(initial_start)}
+                                       if proof_required else jump, stage="resume")
+        except Revoked:
+            if effect == "restart":
+                raise Refused("Resume skipped because Send from phone was turned off",
+                              stage="resume", stopped=True) from None
+            raise
+        except Refused as error:
+            error.stopped = effect == "restart"
+            raise
+        if result.get("action") != "resumed" or result.get("tools_changed") is not True:
+            raise Refused("Telemetry did not confirm the new permissions", stage="resume",
+                          stopped=effect == "restart")
+        return dict(ok=True, result="restarted" if effect == "restart" else "resumed", warning=message(result.get("warning")))
+
+    async def run(self, name, action, value=None, *, ref=None, original=None, desktop_expected=None,
+                  authorized=lambda:True, api=LAUNCH_PROOF_API, history=None):
+        if name in self.active:
+            return dict(ok=False, error="A session action is already running", stage="check")
+        self.active[name] = "checking"
+        self.recent.pop(name, None)
+        result = None
+        try:
+            row = await self._require_row(name, ref)
+            if original is not None and not same(original, row, TARGET):
+                raise Refused("The session changed. Refresh to continue")
+            if desktop_expected and any(row.get(key) != value for key, value in desktop_expected.items()):
+                raise Refused("The agent changed. Choose the action again")
+            if (action != "exit" and desktop_expected is not None and start(row)
+                    and start(desktop_expected) != start(row)):
+                raise Refused("This launch could not be verified")
+            if action == "exit":
+                if not exitable(row, self.fresh):
+                    raise Refused("Exit is unavailable for this session")
+                if not start(row) and await self._requires_launch_proof():
+                    raise Refused("This launch could not be verified")
+                ref = {key:row[key] for key in REF} if self.fresh else {}
+                self.active[name] = "exiting"
+                await self._stop(row, ref, authorized, history=history)
+                result = dict(ok=True, result="exited", stopped=True)
+            else:
+                if original is not None:
+                    key = permission_key(action)
+                    if setting(original, key, fresh=self.fresh) != setting(row, key, fresh=self.fresh):
+                        raise Refused("The permission changed. Refresh to continue")
+                result = await self._change(row, ref or {}, authorized, action, value, api)
+            return result
+        except Refused as error:
+            result = dict(ok=False, error=str(error), stage=error.stage, stopped=error.stopped,
+                          resume_confirmation_pending=error.pending)
+            return result
+        except (OSError, ClientError, TimeoutError, KeyError, TypeError, ValueError):
+            return dict(ok=False, error="Could not verify the session in Telemetry", stage="check")
+        finally:
+            phase = self.active[name]
+            operation = self.restart_ids.pop(name, None)
+            try:
+                if phase in ("exiting", "restarting"):
+                    self.progress()
+                    outcome = dict(phase=phase, result=(result or {}).get("result"))
+                    if operation is not None:
+                        outcome["operation"] = operation
+                    self.recent[name] = (time.monotonic()+30, outcome)
+                    if operation is not None:
+                        await self._announce(name, operation, "finished", outcome["result"])
+            finally:
+                del self.active[name]
+
+
+async def dashboard_request(session, origin, audit, path, payload=None, *, timeout):
+    exit_request = path == "/api/exit"
+    recipient = payload.get("session") if exit_request else None
+    options = dict(timeout=ClientTimeout(total=timeout), allow_redirects=False)
+    if payload is not None:
+        options["json"] = payload
+    try:
+        async with session.request("GET" if payload is None else "POST", origin + path, **options) as response:
+            value = await response.json()
+            if (not isinstance(value, dict) or 300 <= response.status < 400
+                    or not response.ok and (payload is None or value.get("ok") is True)):
+                raise ValueError("Invalid Telemetry response")
+            if exit_request:
+                accepted = response.ok and value.get("ok") is True
+                audit("exit", recipient, "accepted" if accepted else "refused", None if accepted else message(value.get("error")))
+            return value
+    except (OSError, ClientError, TimeoutError, ValueError):
+        if exit_request:
+            audit("exit", recipient, "unknown", "dashboard-response-unavailable")
+        raise
+
+
+ACTIONS_KEY = web.AppKey("session_actions", SessionActions)
+
+
+def _desktop_ref(body):
+    ref = {key:body[key] for key in REF if key in body}
+    if ref and (set(ref) != REF or not isinstance(ref["mail_instance_id"], str)
+                or INSTANCE.fullmatch(ref["mail_instance_id"]) is None
+                or type(ref["mail_agent_id"]) is not int or ref["mail_agent_id"] < 1):
+        raise ValueError("Invalid Mail identity")
+    return ref
+
+
+async def _body(request):
+    if request.content_length is None or not 0 < request.content_length <= 4096:
+        raise ValueError("Invalid session action request")
+    value = await request.json()
+    if not isinstance(value, dict):
+        raise ValueError("Invalid session action request")
+    return value
+
+
+def _http_result(result):
+    return web.json_response(result, status=200 if result.get("ok") else 409,
+                             headers={"Cache-Control":"no-store"})
+
+
+async def desktop_action(request):
+    try:
+        body = await _body(request)
+        name, action, value, api = (body.get(key) for key in ("session", "action", "value", "api"))
+        expected = body.get("expected")
+        if (set(body) != {"session", "action", "value", "api", "expected"}
+                or not isinstance(name, str) or NAME.fullmatch(name) is None
+                or action == "exit" or not valid_action(action, value)
+                or type(api) is not int or api < 45
+                or not isinstance(expected, dict) or set(expected) - set(TARGET)):
+            raise ValueError("Invalid session action request")
+    except (ValueError, TypeError) as error:
+        return _http_result(dict(ok=False, error=message(str(error))))
+    return _http_result(await request.app[ACTIONS_KEY].run(name, action, value,
+                                                         desktop_expected=expected, api=api))
+
+
+async def desktop_exit(request):
+    service = request.app[ACTIONS_KEY]
+    try:
+        body = await _body(request)
+        name = body.get("session")
+        ref = _desktop_ref(body)
+        expected = body.get("expected_start")
+        history = body.get("history_session_id")
+        if set(body) - (REF | {"session", "expected_start", "history_session_id", "runtime_mode"}):
+            raise ValueError("Invalid Exit request")
+        if history is not None and (not isinstance(history, str) or body.get("runtime_mode") not in (None, "legacy")):
+            raise ValueError("Invalid Exit history")
+        if "expected_start" in body and not (isinstance(expected, str) and REVISION.fullmatch(expected)):
+            raise ValueError("Invalid launch proof")
+        if name is None and service.fresh and ref:
+            answer = await service.dashboard("/api/agents", timeout=12)
+            matches = [row["name"] for row in answer["agents"] if all(row.get(k) == v for k, v in ref.items())]
+            name = matches[0] if len(matches) == 1 else None
+        if not isinstance(name, str) or NAME.fullmatch(name) is None:
+            raise ValueError("Invalid session name")
+    except (ValueError, TypeError, ClientError, OSError, TimeoutError, KeyError) as error:
+        return _http_result(dict(ok=False, error=message(str(error)) or "Could not verify the session"))
+    result = await service.run(name, "exit", ref=ref, api=0, history=history,
+                               desktop_expected={"session_action_revision":expected} if expected else None)
+    # The desktop already keeps the row/tab while waiting and reports a slow roster.
+    if result.get("stage") == "wait" and result["error"].startswith("Exit was requested;"):
+        return _http_result(dict(ok=True, session=name, stopped=False))
+    return _http_result({**result, "session":name})

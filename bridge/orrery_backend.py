@@ -760,7 +760,8 @@ async def track_backend_writes(request: web.Request, handler):
         return await handler(request)
     if activity.draining:
         return web.json_response({"ok": False, "error": "Backend is updating. Try again shortly."}, status=503)
-    operation = {"/api/exit": "exit", "/api/jump": "restart"}.get(request.path, "cockpit write")
+    operation = {"/api/exit": "exit", "/api/jump": "restart",
+                 "/telemetry/session-action": "permission restart"}.get(request.path, "cockpit write")
     with activity.track(operation):
         return await handler(request)
 
@@ -1205,6 +1206,17 @@ class WebSocketPeer:
 
     async def send_json(self, payload: dict[str, Any]) -> None:
         await self.send(json.dumps(payload, ensure_ascii=False))
+
+
+SESSION_ACTION_PEERS_KEY = web.AppKey("session_action_peers", set)
+
+
+async def announce_session_restart(app, event):
+    async def send(peer):
+        with contextlib.suppress(OSError, RuntimeError, asyncio.TimeoutError):
+            await asyncio.wait_for(peer.send_json(event), 2)
+
+    await asyncio.gather(*(send(peer) for peer in tuple(app[SESSION_ACTION_PEERS_KEY])))
 
 
 @dataclass(frozen=True)
@@ -2314,6 +2326,13 @@ async def proxy_dashboard(request: web.Request) -> web.Response:
             body, status, content_type = await fetch_proxied(http_session, request.path, url, request.app[TMUX_BIN_KEY])
         if status == 200 and request.path == "/telemetry/graph":
             body = hide_selftest_nodes(body)
+        if status == 200 and request.path == "/telemetry/agents":
+            from session_actions import ACTIONS_KEY
+            actions = request.app.get(ACTIONS_KEY)
+            if actions is not None and (actions.active or actions.recent):
+                roster = _action_object(body)
+                roster["session_actions"] = actions.progress()
+                body = json.dumps(roster).encode()
         return web.Response(
             body=body,
             status=status,
@@ -5520,6 +5539,9 @@ async def websocket_handler(request: web.Request) -> web.WebSocketResponse:
     tmux_bin = request.app[TMUX_BIN_KEY]
     activity = request.app.get(BACKEND_ACTIVITY_KEY) or BackendActivity()
     activity.websockets.add(response)
+    action_peers = request.app.get(SESSION_ACTION_PEERS_KEY)
+    if action_peers is not None:
+        action_peers.add(peer)
     legacy = isinstance(manager, SessionBridgeManager) and isinstance(tmux_bin, LegacyTargetBoundary)
     refresher: asyncio.Task[None] | None = None
 
@@ -5582,6 +5604,8 @@ async def websocket_handler(request: web.Request) -> web.WebSocketResponse:
             }:
                 break
     finally:
+        if action_peers is not None:
+            action_peers.discard(peer)
         if refresher is not None:
             refresher.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -5711,6 +5735,7 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
                conversation_image_roots=(), conversation_workspace_roots=()) -> web.Application:
     app = web.Application(middlewares=[own_page_only, json_writes_only, revalidate_static, track_backend_writes])
     app[BACKEND_ACTIVITY_KEY] = BackendActivity()
+    app[SESSION_ACTION_PEERS_KEY] = set()
     app.on_shutdown.append(close_backend_websockets)
     app[TMUX_BIN_KEY] = (tmux_bin if isinstance(tmux_bin,(LegacyTargetBoundary,FreshTargetBoundary)) else
         FreshTargetBoundary(tmux_bin) if os.environ.get('AGENTSTACK_RUNTIME_MODE')=='fresh' else LegacyTargetBoundary(tmux_bin))
@@ -5727,6 +5752,9 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
                                                     workspace_roots=conversation_workspace_roots)
     app.cleanup_ctx.append(app_resources)
     from mobile_input import InputCoordinator, PaneResolver, install_routes
+    from mobile_session import MobileSessions
+    import mobile_access
+    from session_actions import ACTIONS_KEY, SessionActions, dashboard_request, desktop_action, desktop_exit
     async def mobile_bridge(name,ref=None):
         # Only a bridge already managed by the PC. No agent/session creation,
         # active-pane/name fallback or second transport for mobile operations.
@@ -5761,12 +5789,21 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
                 return root
         except (HistoryUnavailable,PreviewUnavailable,OSError,ValueError,RuntimeError,ClientError,asyncio.TimeoutError):return None
     from types import SimpleNamespace
+    async def session_dashboard(path, payload=None, *, timeout):
+        return await dashboard_request(app[HTTP_SESSION_KEY], DASHBOARD_URL, log_agent_action,
+                                       path, payload, timeout=timeout)
+    actions = SessionActions(session_dashboard, fresh=isinstance(app[TMUX_BIN_KEY], FreshTargetBoundary),
+                             announce_restart=lambda event: announce_session_restart(app, event))
+    app[ACTIONS_KEY] = actions
+    session_controls = MobileSessions(actions, lambda: coordinator.enabled,
+                                     saved_generation=mobile_access.saved_send_generation)
     coordinator = install_routes(app, InputCoordinator(PaneResolver(app[TMUX_BIN_KEY]), mobile_bridge,
         enabled=mobile_input_enabled,image_workspace=mobile_image_workspace,
-        approval_for=lambda bridge: approval_coordinator(SimpleNamespace(app=app),bridge)))
-    import mobile_access
+        approval_for=lambda bridge: approval_coordinator(SimpleNamespace(app=app),bridge),
+        session_controls=session_controls))
     mobile_access.install(app, coordinator, config_path=CONFIG_PATH)
     app.router.add_get("/telemetry/agents", proxy_dashboard)
+    app.router.add_post("/telemetry/session-action", desktop_action)
     app.router.add_get("/telemetry/conversation", serve_conversation)
     app.router.add_get("/telemetry/conversation/stats", serve_conversation_stats)
     app.router.add_get('/telemetry/conversation/preview', serve_conversation_preview)
@@ -5810,6 +5847,7 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app.router.add_get("/telemetry/fs/dir-search", proxy_dashboard)
     app.router.add_route("*", "/network", proxy_dashboard_passthrough)
     app.router.add_route("*", "/network/{tail:.*}", proxy_dashboard_passthrough)
+    app.router.add_post("/api/exit", desktop_exit)
     app.router.add_route("*", "/api/{tail:.*}", proxy_dashboard_passthrough)
     app.router.add_route("*", "/assets/{tail:.*}", proxy_dashboard_passthrough)
     app.router.add_get("/portrait", proxy_dashboard_passthrough)

@@ -274,10 +274,11 @@ class PaneResolver:
 class InputCoordinator:
     """One reader/owner scoped, bounded, memory-only pane/confirmation authority."""
     def __init__(self,resolver,get_bridge,*,enabled=False,clock=time.monotonic,image_workspace=None,
-                 approval_for=None):
+                 approval_for=None, session_controls=None):
         self.resolver=resolver;self.get_bridge=get_bridge;self.enabled=enabled;self.clock=clock
         self.image_workspace=image_workspace
         self.approval_for=approval_for
+        self.session_controls=session_controls
         self.fresh=getattr(resolver,'fresh',False)
         self.epoch=secrets.token_hex(16);self.choices={};self.intents={};self.busy=set();self.rates={};self.previews=set()
 
@@ -300,6 +301,7 @@ class InputCoordinator:
 
     def close(self):
         self.enabled=False;self.choices.clear()
+        if self.session_controls is not None:self.session_controls.clear()
         for row in self.intents.values():
             row['cancelled']=True
             if row['state']=='prepared':self._finish(row,'cancelled')
@@ -334,10 +336,16 @@ class InputCoordinator:
         return await asyncio.wait_for(asyncio.to_thread(self.resolver.read,row['bridge'],row['pane_id'],deadline),
                                       max(.001,deadline-time.monotonic()))
 
-    async def request(self,operation,payload, *, expanded_preview=False, attachment_label=None):
+    async def request(self,operation,payload, *, expanded_preview=False, attachment_label=None,
+                      session_capability=False, managed_send=False):
         fields={'capability':set(),'targets':{'name'},'preview':{'choice'},'prepare':{'choice','revision','text'},
                 'commit':{'intent','confirmation'},'cancel':{'intent'},'status':{'intent'},
                 'image':{'choice','revision','image'},'file':{'choice','revision','file'}}
+        if operation=='session' and isinstance(payload,dict):
+            from mobile_session import valid
+            session_request={key:value for key,value in payload.items()
+                             if key not in {'contract','owner','reader_epoch','epoch'}}
+            if valid(session_request):fields['session']=set(session_request)
         if operation=='prepare' and isinstance(payload,dict) and 'question' in payload:
             fields['prepare'].add('question')
         if self.fresh and operation=='targets' and isinstance(payload,dict) and ('mail_instance_id' in payload or 'mail_agent_id' in payload):
@@ -351,9 +359,14 @@ class InputCoordinator:
         if (not isinstance(owner,str) or not 1<=len(owner)<=254 or not owner.isascii()
                 or any(ord(c)<=32 or ord(c)>=127 for c in owner)):raise InputRefused('input_request_invalid')
         self._prune();scope=(owner,payload['reader_epoch'])
-        if operation=='capability':return self._reply(api=34 if self.fresh else 31,enabled=self.enabled,
-            supported='fresh-managed-pane' if self.fresh else 'legacy-managed-pane',ack='tmux-command-accepted')
+        if operation=='capability':
+            features={'session_controls':True} if session_capability and self.session_controls is not None else {}
+            return self._reply(api=34 if self.fresh else 31,enabled=self.enabled,
+                supported='fresh-managed-pane' if self.fresh else 'legacy-managed-pane',ack='tmux-command-accepted',**features)
         if payload['epoch']!=self.epoch:raise InputRefused('input_epoch_changed')
+        if operation=='session':
+            if self.session_controls is None:raise InputRefused('input_unavailable')
+            return self._reply(**await self.session_controls.request(session_request,scope,managed_send=managed_send))
         if operation in {'targets','preview','prepare','image','file'} and not self.enabled:raise InputRefused('input_disabled')
         if operation in {'image','file'}:
             import mobile_image
@@ -563,7 +576,7 @@ class InputCoordinator:
 def install_routes(app,coordinator):
     """Install only the finite loopback protocol, with its own request boundary."""
     from aiohttp import web
-    operations={'capability','targets','preview','prepare','commit','cancel','status','image','file'}
+    operations={'capability','targets','preview','prepare','commit','cancel','status','image','file','session'}
     from mobile_image import MAX_IMAGE_JSON
     from mobile_file import MAX_FILE_JSON
     attachment_limits={'image':MAX_IMAGE_JSON,'file':MAX_FILE_JSON}
@@ -606,9 +619,17 @@ def install_routes(app,coordinator):
         if labels and (operation not in attachment_limits or payload.get(operation) is None or len(labels)!=1
                        or not re.fullmatch(r'(?:[A-Za-z0-9._~-]|%[A-Fa-f0-9]{2}){1,3072}',labels[0])):
             return reply({'error':'input_request_denied'},403)
+        session_capability=request.headers.getall('X-ORRERY-Mobile-Session-Controls',[])
+        if session_capability and (operation!='capability' or session_capability!=['1']):
+            return reply({'error':'input_request_denied'},403)
+        managed_send=request.headers.getall('X-ORRERY-Mobile-Managed-Send',[])
+        if managed_send and (operation!='session' or managed_send!=['1']):
+            return reply({'error':'input_request_denied'},403)
         try:
             options={'expanded_preview':True} if limits else {}
             if labels:options['attachment_label']=unquote(labels[0],errors='strict')[:256]
+            if session_capability:options['session_capability']=True
+            if managed_send:options['managed_send']=True
             return reply(await coordinator.request(operation,payload,**options))
         except InputRefused as error:
             reason=str(error) if operation in attachment_limits and str(error).startswith(operation+'_') else 'input_unavailable'

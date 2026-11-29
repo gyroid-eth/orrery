@@ -88,6 +88,32 @@ def test_status_is_the_helpers_answer_plus_the_cockpit_send_state(monkeypatch, t
     run(monkeypatch, tmp_path, scenario)
 
 
+def test_send_is_revoked_before_the_settings_helper_finishes(monkeypatch, tmp_path):
+    async def scenario(client, base, fake):
+        import mobile_access
+        async with client.get(base + '/telemetry/mobile') as response:
+            assert response.status == 200
+        entered = asyncio.Event()
+        release = asyncio.Event()
+
+        async def delayed(*args):
+            assert args[0] == 'apply'
+            entered.set()
+            await release.wait()
+            return status(send=False)
+
+        generation = fake.coordinator.session_controls.generation
+        monkeypatch.setattr(mobile_access, 'run_helper', delayed)
+        request = asyncio.create_task(client.put(base + '/telemetry/mobile', json={'send': False}))
+        await asyncio.wait_for(entered.wait(), 2)
+        assert fake.coordinator.enabled is False
+        assert fake.coordinator.session_controls.generation > generation
+        release.set()
+        async with await request as response:
+            assert response.status == 200
+    run(monkeypatch, tmp_path, scenario, enabled=True)
+
+
 def test_change_goes_to_the_helper_and_send_follows_without_a_restart(monkeypatch, tmp_path):
     async def scenario(client, base, fake):
         fake.config.parent.mkdir(parents=True)
