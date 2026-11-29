@@ -174,6 +174,25 @@ def codex_diff(item):
     return files
 
 
+def dsh_diff(step):
+    edits = step.metadata.get('diffs')
+    if not isinstance(edits, list):
+        return []
+    files = []
+    for edit in edits:
+        if not isinstance(edit, dict):
+            return []
+        path = filename(edit.get('path'))
+        old, new = edit.get('oldText'), edit.get('newText')
+        if (not path or 'oldText' not in edit or not isinstance(new, str)
+                or old is not None and not isinstance(old, str)):
+            return []
+        hunks = [_hunk([], _lines(new))] if old is None else _replacement(old, new)
+        if hunks:
+            files.append(FileDiff(path, old is None, hunks))
+    return files
+
+
 def stat(files):
     if not files:
         return None

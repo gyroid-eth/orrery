@@ -917,6 +917,32 @@ class Reader:
             if len(found)==len(positions):break
         return found
 
+    def native_step_at(self,event_id,cache=None):
+        item,raw,index,event=self._located_record(event_id,cache)
+        if event.get('step',{}).get('phase') not in {'call','result','complete'}:
+            raise HistoryUnavailable('reference_expired')
+        return item,index,hashlib.sha256(raw).digest()
+
+    def native_step_calls_before(self,events):
+        """Find earlier calls for results that were delivered by a later poll."""
+        if not events:return {}
+        positions={event['step']['id']:tuple(map(int,event['id'].split(':'))) for event in events}
+        fingerprint=self.last_fingerprint
+        try:
+            page=self.read_page(before=self.cursor(max(positions.values())),limit=200)
+        except (OSError,ValueError):
+            return {}
+        finally:
+            self.last_fingerprint=fingerprint
+        calls={}
+        for event in page['events']:
+            step=event.get('step',{})
+            key=step.get('id')
+            if (step.get('phase')=='call' and key in positions
+                    and tuple(map(int,event['id'].split(':')))<positions[key]):
+                calls[key]=(event['id'],step['tool'])
+        return calls
+
     def record(self,location,*,include_events=False):
         pos,line=location
         if self.provider=='hermes':
