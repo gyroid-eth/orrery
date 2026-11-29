@@ -71,6 +71,7 @@ let lineageParent=new Map(),lineageAnswer=[['Kid','Mom']];
 const graphStand=stand('graph');
 const pollGraph=()=>graphStand().then(ok=>{if(ok!==false)lineageParent=new Map(lineageAnswer);return ok;});
 const pollAgents=stand('agents'),pollMail=stand('mail');
+let pollMailStalls=()=>{};
 async function answer(kind){waiting[kind].splice(0).forEach(res=>res());await flush();}
 const count=kind=>calls.filter(c=>c[0]===kind).length;
 """
@@ -93,6 +94,42 @@ def run(steps: str, *, setup: str = "", solo: bool = False):
 
 
 # ---------------------------------------------------------------- positive
+
+def test_startup_poll_updates_the_stuck_mail_indicator_and_restores_it_after_a_hidden_tab():
+    html = COCKPIT.read_text(encoding="utf-8")
+    source = "async function pollMailStalls" + html.split("async function pollMailStalls", 1)[1].split(
+        "/* ── spawn lineage", 1)[0]
+    setup = """
+      const tag={hidden:true,textContent:'',title:''};
+      const requests=[];
+      let response={stuck_recipients:['Fixture']};
+      document.getElementById=()=>tag;
+      const fetch=async url=>{
+        if(url!=='/api/mail-watcher-health')throw Error(url);
+        requests.push(now);
+        return {ok:response!==null,json:async()=>response};
+      };
+      const setTitle=(node,title)=>{node.title=title;};
+      const view=()=>[tag.hidden,tag.textContent,tag.title];
+      pollMailStalls=
+    """ + source + ";"
+    result = run("""
+      const loaded=view();
+      response=null;
+      await advance(10000);
+      const offline=view();
+      await setHidden(true);
+      response={stuck_recipients:[]};
+      await advance(25000);
+      const hidden=view();
+      await setHidden(false);
+      return {loaded,offline,hidden,visible:view(),requests};
+    """, setup=setup)
+    clear = [True, "", ""]
+    stuck = [False, "Mail stuck · 1", "Notification still in terminal input for Fixture"]
+    assert result == dict(loaded=stuck, offline=stuck, hidden=stuck, visible=clear,
+                          requests=[0, 10000, 35000])
+
 
 def test_the_first_round_asks_for_the_lineage_before_the_roster():
     r = run("""
