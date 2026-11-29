@@ -1,15 +1,18 @@
 """Scoped document navigation and Reader scroll restoration."""
 import asyncio
 import json
+import os
 import unicodedata
 
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 from PIL import Image
+import pytest
 
 import orrery_backend as backend
 from conversation_preview import ReferenceStore, clicked_path
 from test_conversation_review_regressions import cockpit
+from test_conversation_preview import call, setup
 from test_markdown_document_media import vault
 from test_markdown_local_images import prepare
 from test_preview_markdown_document import run
@@ -55,10 +58,12 @@ def test_wikilink_route_searches_the_vault_and_keeps_the_document_scope(vault,tm
         app[backend.CONVERSATION_REFERENCES_KEY]=store
         app.router.add_post('/note',backend.preview_markdown_note)
         async with TestClient(TestServer(app)) as client:
-            links=['same',normalized,'folder/same','missing',str(outsider),'../../outside','symlink']
+            links=['same',normalized,'folder/same','missing',str(outsider),'../../outside','symlink',{'target':'../folder/same.md'}]
             async with client.post('/note',json={'document':token,'links':links}) as response:
                 body=await response.json()
-                assert body['available']==[True,True,True,False,False,False,False]
+                assert body['available']==[True,True,True,False,False,False,False,True]
+            async with client.post('/note',json={'document':token,'target':'../folder/same.md','wiki':False}) as response:
+                assert response.status==200 and (await response.json())['text']=='Vault duplicate'
             for target,expected in [('same','Closest note'),('folder/same','Vault duplicate'),(normalized,'# Guide')]:
                 async with client.post('/note',json={'document':token,'target':target}) as response:
                     data=await response.json()
@@ -100,15 +105,57 @@ def test_attachment_wikilinks_share_the_embed_search_and_scope(vault,tmp_path):
     assert store.read_document_link(token,'release.json')['text']=='Dotted note'
 
 
-def test_reader_follows_a_heading_and_returns_to_the_same_scroll_position(cockpit,tmp_path):
+@pytest.mark.parametrize('marker',['directory','worktree','vault','folder'])
+def test_both_readers_resolve_relative_and_wiki_links_from_the_initial_scope(tmp_path,marker):
+    workspace=tmp_path/'workspace';workspace.mkdir()
+    origin=workspace/'repo'/'docs'/'guide.md';origin.parent.mkdir(parents=True)
+    origin.write_text('# Guide')
+    repo=origin.parent.parent
+    if marker=='directory':(repo/'.git').mkdir()
+    if marker=='worktree':(repo/'.git').write_text('gitdir: ../unused')
+    if marker=='vault':
+        (workspace/'.obsidian').mkdir()
+        (repo/'.git').mkdir()  # A containing vault takes precedence.
+    scope={'directory':repo,'worktree':repo,'vault':workspace,'folder':origin.parent}[marker]
+    nested=scope/'nested';nested.mkdir();(nested/'.obsidian').mkdir()
+    detail=nested/'Detail page.md';detail.write_text('# Detail')
+    image=nested/'plot.png';Image.new('RGB',(4,2)).save(image)
+    outside=scope.parent/'outside.md';outside.write_text('# Outside')
+    (origin.parent/'outside-link.md').symlink_to(outside)
+    (origin.parent/'secrets.env').write_text('private')
+    (origin.parent/'source.txt').write_text('source')
+
+    store,row,event=setup(origin.parent,call('read_file',{'path':str(origin)}),workspace_roots=[tmp_path])
+    ref=event['references'][0]['id']
+    for mobile in (False,True):
+        args={'mobile':mobile,'row':row}
+        token=store.read(ref,row,mobile=mobile)['document']
+        assert store.document_context(token,**args).root==scope
+        relative=os.path.relpath(detail,origin.parent).replace(' ','%20')
+        escape=os.path.relpath(outside,origin.parent)
+        assert store.document_links(token,[{'target':relative},'Detail page',{'target':escape},
+            {'target':'outside-link.md'},{'target':'secrets.env'},'source.txt'],**args)==[True,True,False,False,False,False]
+        child=store.read_document_link(token,relative,wiki=False,**args)['document']
+        assert store.document_context(child,**args).root==scope
+        assert store.read_document_link(child,os.path.relpath(origin,nested),wiki=False,**args)['text']=='# Guide'
+        if mobile:
+            assert store.read_phone_attachment(child,'plot.png',wiki=True,kind='image',row=row)['width']==4
+        else:
+            assert store.document_media_path(child,'plot.png',wiki=True)==image
+
+
+@pytest.mark.parametrize('link,wiki',[('[[child#Destination|Jump to section]]',True),
+    ('[**Jump to section**](../docs/child.md#section-destination)',False)])
+def test_reader_follows_a_heading_and_returns_to_the_same_scroll_position(cockpit,tmp_path,link,wiki):
     parent=str(tmp_path/'parent.md')
     paragraphs='\n\n'.join(f'Paragraph {i} before the link.' for i in range(85))
-    child='# Child\n\n'+paragraphs+'\n\n## Destination\n\n'+paragraphs
+    destination='Destination' if wiki else 'Section: Destination'
+    child='# Child\n\n'+paragraphs+'\n\n## '+destination+'\n\n'+paragraphs
     previews={parent:{'ok':True,'kind':'text','document':'A'*32,'text':
-                      '# Parent\n\n'+paragraphs+'\n\n[[child#Destination|Jump to section]] [[missing]]\n\n'+paragraphs}}
+                      '# Parent\n\n'+paragraphs+'\n\n'+link+' [[missing]]\n\n'+paragraphs}}
     js,wait,_=prepare(cockpit,f'[Parent]({parent})',previews,report=parent)
     js("""OrreryConversationSource.Source.prototype.documentLinks=async(document,links)=>({
-      available:links.map(link=>link==='child')
+      available:links.map(link=>link==='child'||link.target==='../docs/child.md')
     });
     OrreryConversationSource.Source.prototype.documentNote=async()=>({
       kind:'text',document:'B'.repeat(32),label:'child.md',text:"""+json.dumps(child)+"""
@@ -126,7 +173,7 @@ def test_reader_follows_a_heading_and_returns_to_the_same_scroll_position(cockpi
     wait("document.querySelector('.conversation-preview-title')?.textContent==='child.md'&&Boolean(document.querySelector('.conversation-preview-markdown h2'))")
     assert js("""(()=>{
       const heading=document.querySelector('.conversation-preview-markdown h2'),body=heading.closest('.conversation-preview-content');
-      return heading.textContent==='Destination'&&Math.abs(heading.getBoundingClientRect().top-body.getBoundingClientRect().top)<2;
+      return heading.textContent==="""+json.dumps(destination)+"""&&Math.abs(heading.getBoundingClientRect().top-body.getBoundingClientRect().top)<2;
     })()""")
     js("document.querySelector('.conversation-preview-back').click()")
     wait("document.querySelector('.conversation-preview-title')?.textContent==='parent.md'&&Boolean(document.querySelector('.markdown-wikilink[href]'))")

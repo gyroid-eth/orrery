@@ -20,18 +20,35 @@
 
   function wikiLink(link){
     const node=create('a','markdown-wikilink',link.label);
-    node.setAttribute('aria-disabled','true');node.title='Note not found';node.wikiLink=link;
+    node.setAttribute('aria-disabled','true');node.title='File not found';node.documentLink=link;
     return node;
   }
 
-  function findHeading(doc,name){
-    const normalized=text=>text.trim().normalize('NFC').toLowerCase();
-    return [...doc.querySelectorAll('.markdown-heading')]
-      .find(node=>normalized(node.textContent)===normalized(name));
+  function relativeLink(link){
+    let heading=link.heading;
+    try{heading=decodeURIComponent(heading);}catch(_){/* Keep the literal fragment. */}
+    return wikiLink({...link,heading,wiki:false});
   }
 
-  function jump(doc,heading,scroll){
-    const target=findHeading(doc,heading);
+  function findHeading(doc,name,wiki){
+    const normalized=text=>text.trim().normalize('NFC').toLowerCase();
+    const headings=[...doc.querySelectorAll('.markdown-heading')],target=normalized(name);
+    if(!wiki){
+      const used=new Set(),counts=new Map();
+      for(const node of headings){
+        const base=normalized(node.textContent).replace(/[^\p{L}\p{N}\p{M}_\-\s]/gu,'').replace(/\s/g,'-');
+        let count=counts.get(base)||1,slug=base;
+        while(used.has(slug))slug=base+'-'+count++;
+        if(slug===target)return node;
+        counts.set(base,count);
+        used.add(slug);
+      }
+    }
+    return headings.find(node=>normalized(node.textContent)===target);
+  }
+
+  function jump(doc,heading,scroll,wiki=true){
+    const target=findHeading(doc,heading,wiki);
     if(!target)return false;
     scroll.scrollTop+=target.getBoundingClientRect().top-scroll.getBoundingClientRect().top;
     return true;
@@ -40,31 +57,33 @@
   async function resolveLinks(doc,documentId,read,follow,signal){
     const byTarget=new Map(),encoder=new TextEncoder();
     const enable=node=>{
-      node.href='#';node.title='Open '+node.wikiLink.label;node.removeAttribute('aria-disabled');
+      const link={...node.documentLink,label:node.documentLink.label||node.textContent};
+      node.href='#';node.title='Open '+link.label;node.removeAttribute('aria-disabled');
       node.addEventListener('click',event=>{
-        event.preventDefault();event.stopPropagation();follow(node.wikiLink);
+        event.preventDefault();event.stopPropagation();follow(link);
       });
     };
     for(const node of doc.querySelectorAll('.markdown-wikilink')){
-      const {target,heading}=node.wikiLink;
-      if(!target){if(findHeading(doc,heading))enable(node);continue;}
+      const {target,heading,wiki}=node.documentLink;
+      if(!target){if(heading&&findHeading(doc,heading,wiki!==false))enable(node);continue;}
       if(!documentId)continue;
-      if(!byTarget.has(target))byTarget.set(target,[]);
-      byTarget.get(target).push(node);
+      const request=wiki===false?{target}:target,key=JSON.stringify(request);
+      if(!byTarget.has(key))byTarget.set(key,{request,nodes:[]});
+      byTarget.get(key).nodes.push(node);
     }
-    const batches=[];let links=[],bytes=0;
-    for(const target of byTarget.keys()){
-      const size=encoder.encode(JSON.stringify(target)).length+1;
-      if(links.length===128||bytes+size>15*1024){batches.push(links);links=[];bytes=0;}
-      links.push(target);bytes+=size;
+    const batches=[];let items=[],bytes=0;
+    for(const [key,item] of byTarget){
+      const size=encoder.encode(key).length+1;
+      if(items.length===128||bytes+size>15*1024){batches.push(items);items=[];bytes=0;}
+      items.push(item);bytes+=size;
     }
-    if(links.length)batches.push(links);
+    if(items.length)batches.push(items);
     try{
-      for(const targets of batches){
-        const result=await read(documentId,targets,signal);
+      for(const batch of batches){
+        const result=await read(documentId,batch.map(item=>item.request),signal);
         if(signal.aborted)return;
-        targets.forEach((target,index)=>{
-          if(result.available?.[index]===true)byTarget.get(target).forEach(enable);
+        batch.forEach(({nodes},index)=>{
+          if(result.available?.[index]===true)nodes.forEach(enable);
         });
       }
     }catch(_){/* Unresolved labels stay readable. */}
@@ -121,6 +140,6 @@
   }
 
   root.OrreryConversationDocument=Object.freeze({
-    embed,wikiLink,jump,resolveLinks,mediaElement,sizeMedia,showRemoteImages,captureLayout,restoreLayout,
+    embed,wikiLink,relativeLink,jump,resolveLinks,mediaElement,sizeMedia,showRemoteImages,captureLayout,restoreLayout,
   });
 })(typeof window==='undefined'?globalThis:window);

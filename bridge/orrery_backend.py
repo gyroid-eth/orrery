@@ -3079,12 +3079,20 @@ async def preview_markdown_note(request: web.Request) -> web.Response:
             raise PreviewUnavailable('invalid_query')
         store=request.app[CONVERSATION_REFERENCES_KEY]
         row=await phone_document_row(request,store,document) if mobile else None
-        if set(payload)=={'document','target'} and isinstance(payload['target'],str):
-            result=await asyncio.to_thread(store.read_document_link,document,payload['target'],mobile=bool(mobile),row=row)
+        if (set(payload)=={'document','target'} or (set(payload)=={'document','target','wiki'} and payload['wiki'] is False)):
+            target=payload['target']
+            if not isinstance(target,str) or not 0<len(target)<=2000:
+                raise PreviewUnavailable('invalid_query')
+            result=await asyncio.to_thread(store.read_document_link,document,target,
+                                           wiki=payload.get('wiki',True),mobile=bool(mobile),row=row)
         elif set(payload)=={'document','links'}:
             links=payload['links']
-            if not isinstance(links,list) or not 1<=len(links)<=128 or any(not isinstance(link,str) or len(link)>2000 for link in links):
+            if not isinstance(links,list) or not 1<=len(links)<=128:
                 raise PreviewUnavailable('invalid_query')
+            for link in links:
+                target=link['target'] if isinstance(link,dict) and set(link)=={'target'} else link
+                if not isinstance(target,str) or not 0<len(target)<=2000:
+                    raise PreviewUnavailable('invalid_query')
             result=dict(available=await asyncio.to_thread(store.document_links,document,links,mobile=bool(mobile),row=row))
         elif (mobile and set(payload)=={'document','target','wiki','media'}
               and isinstance(payload['target'],str) and type(payload['wiki']) is bool
@@ -5716,8 +5724,7 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app[CODEX_SKILLS_LIMIT] = asyncio.Semaphore(2)
     app[CONVERSATION_UNCHANGED_KEY] = UnchangedPolls()
     app[CONVERSATION_REFERENCES_KEY] = ReferenceStore(image_roots=conversation_image_roots,
-                                                    workspace_roots=conversation_workspace_roots,
-                                                    document_root=MAIL_PROJECT_KEY)
+                                                    workspace_roots=conversation_workspace_roots)
     app.cleanup_ctx.append(app_resources)
     from mobile_input import InputCoordinator, PaneResolver, install_routes
     async def mobile_bridge(name,ref=None):

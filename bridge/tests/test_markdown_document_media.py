@@ -127,12 +127,11 @@ def test_document_scope_handles_paths_without_extending_the_original_grants(vaul
     (note.parent / 'linked.png').symlink_to(outside)
     stranger = tmp_path / 'outside.md'
     stranger.write_text('Hello', encoding='utf-8')
-    store = ReferenceStore(document_root=root, image_roots=[images])
+    store = ReferenceStore(image_roots=[images])
     token = clicked_path(str(note), store)['document']
-    assert 'document' not in clicked_path(str(stranger), store)
+    assert store.document_context(clicked_path(str(stranger), store)['document']).root == tmp_path
     assert store.document_media_path(token, '../attachments/chart%20one.png', wiki=False) == local
-    assert store.document_media_path(token, str(external_image), wiki=False) == external_image
-    for target in (str(outside), '../../outside.png', 'linked.png', '//example.com/remote.png',
+    for target in (str(external_image), str(outside), '../../outside.png', 'linked.png', '//example.com/remote.png',
                    'https://example.com/remote.png', 'https%3A%2F%2Fexample.com/remote.png'):
         with pytest.raises(PreviewUnavailable, match='preview_path_denied'):
             store.document_media_path(token, target, wiki=False)
@@ -149,7 +148,7 @@ def test_recorded_document_uses_the_bound_workspace(vault):
     assert store.document_media_path(answer['document'], 'map.png', wiki=True) == image
 
 
-def test_phone_document_navigation_is_limited_to_the_configured_vault(vault, tmp_path):
+def test_both_readers_keep_vault_links_inside_the_vault(vault, tmp_path):
     root, note = vault
     outside = tmp_path / 'other'
     outside.mkdir()
@@ -164,13 +163,13 @@ def test_phone_document_navigation_is_limited_to_the_configured_vault(vault, tmp
     next_note = note.with_name('next.md')
     next_note.write_text('# Next heading')
 
-    store, row, event = setup(root, call('read_file', {'path': str(note)}),
-                              document_root=root, workspace_roots=[outside])
+    store, row, event = setup(root, call('read_file', {'path': str(note)}), workspace_roots=[outside])
     ref = event['references'][0]['id']
     desktop = store.read(ref, row)['document']
     phone = store.read(ref, row, mobile=True)['document']
-    assert store.document_links(desktop, [str(foreign_note)]) == [True]
-    assert store.document_links(phone, ['next', str(foreign_note), 'linked'], mobile=True, row=row) == [True, False, False]
+    targets = ['next', str(foreign_note), 'linked', {'target': '../../other/foreign.md'}]
+    assert store.document_links(desktop, targets) == [True, False, False, False]
+    assert store.document_links(phone, targets, mobile=True, row=row) == [True, False, False, False]
     assert store.read_document_link(phone, 'next', mobile=True, row=row)['document']
     assert store.read_phone_attachment(phone, 'map.png', wiki=True, kind='image', row=row)['width'] == 12
     with pytest.raises(PreviewUnavailable, match='preview_path_denied'):
@@ -182,10 +181,7 @@ def test_phone_document_navigation_is_limited_to_the_configured_vault(vault, tmp
     with pytest.raises(PreviewUnavailable, match='reference_expired'):
         store.document_links(phone, ['next'])
 
-    store, row, event = setup(outside, call('read_file', {'path': str(foreign_note)}), document_root=root)
-    single = store.read(event['references'][0]['id'], row, mobile=True)
-    assert single['text'] == 'Outside the shared vault'
-    assert 'document' not in single
+    assert 'document' not in clicked_path(str(linked), store)
 
 
 def test_phone_media_pins_the_file_and_both_grants_follow_conversation_binding(vault, monkeypatch):
@@ -193,8 +189,7 @@ def test_phone_media_pins_the_file_and_both_grants_follow_conversation_binding(v
     initial = root / 'attachments' / 'map.pdf'
     initial.write_bytes(b'%PDF-1.4\noriginal attachment')
     now = [0]
-    store, row, event = setup(root, call('read_file', {'path': str(note)}),
-                              document_root=root, ttl=60, clock=lambda: now[0])
+    store, row, event = setup(root, call('read_file', {'path': str(note)}), ttl=60, clock=lambda: now[0])
     document = store.read(event['references'][0]['id'], row, mobile=True)['document']
     active = row
 

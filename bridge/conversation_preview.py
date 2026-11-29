@@ -25,7 +25,7 @@ from pathlib import Path
 from PIL import Image
 from conversation_artifacts import extract_artifacts
 from conversation_document_media import (
-    MARKDOWN_EXT, MEDIA_EXT, MEDIA_MIME, VaultFileIndex, attachment_directory, media_header_matches, target_path, vault_for, wiki_candidates,
+    MARKDOWN_EXT, MEDIA_EXT, MEDIA_MIME, VaultFileIndex, attachment_directory, document_scope, media_header_matches, target_path, wiki_candidates,
 )
 from conversation_history import codex_event, codex_user_content, open_bound_transcript, assert_transcript_identity, HistoryUnavailable, open_reader
 from conversation_history import conversation_binding as binding
@@ -72,7 +72,15 @@ def clicked_path(value, store=None):
         result=(store or ReferenceStore()).read_file(path)
         if original.resolve(strict=True)!=path:raise PreviewUnavailable('preview_changed')
         result.pop('notice',None)
-        return store.document_preview(path,result) if store else result
+        if store and path.suffix.lower() in MARKDOWN_EXT:
+            try:
+                # An explicit file preview may follow a symlink. Derive a
+                # document scope only from the file itself, never its alias.
+                if store.policy(str(original),None,show_files=True)==path:
+                    return store.document_preview(path,result)
+            except PreviewUnavailable:
+                pass
+        return result
     except (OSError,ValueError,RuntimeError) as exc:
         if isinstance(exc,PreviewUnavailable):raise
         raise PreviewUnavailable('preview_unavailable') from None
@@ -280,14 +288,13 @@ def media_signature(info):
 
 
 class ReferenceStore:
-    def __init__(self,*,image_roots=(),workspace_roots=(),document_root=None,ttl=900,max_refs=4096,clock=time.monotonic,max_pixels=16_000_000):
+    def __init__(self,*,image_roots=(),workspace_roots=(),ttl=900,max_refs=4096,clock=time.monotonic,max_pixels=16_000_000):
         self.image_roots=tuple(root for value in image_roots if (root:=root_path(value)))
         self.workspace_roots=tuple(root for value in workspace_roots if (root:=root_path(value)))
         self.ttl,self.max_refs,self.clock,self.max_pixels=ttl,max_refs,clock,max_pixels
         self.refs=OrderedDict();self.by_key={};self.lock=threading.RLock()
         self.uploads=OrderedDict()
         self.step_images=OrderedDict()
-        self.document_root=root_path(document_root)
         self.documents=OrderedDict()
         self.document_media=OrderedDict()
         self.vault_files=OrderedDict()
@@ -339,23 +346,15 @@ class ReferenceStore:
             raise PreviewUnavailable('preview_type_denied')
         return path
 
-    def document_preview(self,path,result,cwd=None,*,origin=None):
+    def document_preview(self,path,result,*,origin=None,parent=None):
         if path.suffix.lower() not in MARKDOWN_EXT or result['kind']!='text':
             return result
-        if origin is not None:
-            # An individual recorded file grant only permits that file. The
-            # Phone Reader can navigate from it inside the configured vault.
-            vault=self.document_root
-            if vault is None or not path.is_relative_to(vault) or not (vault/'.obsidian').is_dir():
-                return result
-            root=vault
+        if parent is None:
+            root,vault=document_scope(path)
+            if root_path(root)!=root:return result
         else:
-            roots=(*self.workspace_roots,*(root for root in (self.document_root,cwd) if root))
-            containing=[root for root in roots if path.is_relative_to(root)]
-            if not containing:
-                return result
-            root=min(containing,key=lambda value:len(value.parts))
-            vault=vault_for(path,roots)
+            # A linked note retains the initial document's authorization scope.
+            root,vault,origin=parent.root,parent.vault,parent.origin
         attachment=None
         if vault is not None:
             # Obsidian's setting is a lookup hint within the already admitted
@@ -421,7 +420,7 @@ class ReferenceStore:
         with self.lock:
             index=self.vault_files.get(vault)
             if index is None:
-                index=VaultFileIndex(vault,self.clock,TEXT_EXT | MEDIA_EXT)
+                index=VaultFileIndex(vault,self.clock,MARKDOWN_EXT | MEDIA_EXT)
                 self.vault_files[vault]=index
             self.vault_files.move_to_end(vault)
             while len(self.vault_files)>8:
@@ -433,7 +432,7 @@ class ReferenceStore:
             # Resolve ".." lexically before policy checks the resulting path and
             # open_file rejects symlinks component by component.
             candidate=Path(os.path.normpath(candidate))
-            if context.origin is not None and not candidate.is_relative_to(context.root):
+            if not candidate.is_relative_to(context.root):
                 raise PreviewUnavailable('preview_path_denied')
             path=self.policy(str(candidate),context.root,document_media=media)
             try:
@@ -448,11 +447,11 @@ class ReferenceStore:
     def first_wiki_file(self,targets,context,*,media=False):
         vault=context.vault
         attachment_dirs=(context.attachment,vault/'attachments') if media and vault is not None else ()
-        candidates=wiki_candidates(targets,context.path,vault,attachment_dirs)
+        candidates=wiki_candidates(targets,context.path,context.root,attachment_dirs)
         if path:=self.first_document_file(candidates,context,media=media):
             return path
-        if vault is not None and len(targets[0].parts)==1:
-            index=self.vault_file_index(vault)
+        if len(targets[0].parts)==1:
+            index=self.vault_file_index(context.root)
             names=tuple(target.name for target in targets)
             for refresh in (False,True):
                 if path:=self.first_document_file(index.lookup(names,refresh=refresh),context,media=media):
@@ -496,12 +495,15 @@ class ReferenceStore:
         return dict(kind='pdf' if suffix=='.pdf' else 'video',mime=MEDIA_MIME[suffix],
                     label=path.name[:160],media=token)
 
-    def wiki_link_path(self,context,target):
+    def document_link_path(self,context,target,*,wiki):
         try:
-            value=target_path(target,wiki=True)
+            value=target_path(target,wiki=wiki)
             if value is None or not value.name:return None
             suffix=value.suffix.lower()
-            if suffix in TEXT_EXT | MEDIA_EXT:
+            if not wiki:
+                if value.is_absolute() or suffix not in MARKDOWN_EXT | MEDIA_EXT:return None
+                return self.first_document_file((context.path.parent/value,),context,media=suffix in MEDIA_EXT)
+            if suffix in MARKDOWN_EXT | MEDIA_EXT:
                 path=self.first_wiki_file((value,),context,media=suffix in MEDIA_EXT)
                 if path is not None or suffix in MARKDOWN_EXT:return path
             return self.first_wiki_file(
@@ -511,17 +513,18 @@ class ReferenceStore:
 
     def document_links(self,token,targets,*,mobile=False,row=None):
         context=self.document_context(token,mobile=mobile,row=row)
-        return [self.wiki_link_path(context,target) is not None for target in targets]
+        return [self.document_link_path(context,target if isinstance(target,str) else target['target'],
+                                        wiki=isinstance(target,str)) is not None for target in targets]
 
-    def read_document_link(self,token,target,*,mobile=False,row=None):
+    def read_document_link(self,token,target,*,wiki=True,mobile=False,row=None):
         context=self.document_context(token,mobile=mobile,row=row)
-        path=self.wiki_link_path(context,target)
+        path=self.document_link_path(context,target,wiki=wiki)
         if path is None:raise PreviewUnavailable('preview_not_found')
         suffix=path.suffix.lower()
         if suffix in MEDIA_MIME:
             if mobile:return self.grant_phone_media(path,context)
             return dict(kind='pdf' if suffix=='.pdf' else 'video',mime=MEDIA_MIME[suffix],label=path.name[:160])
-        return self.document_preview(path,self.read_file(path,mobile=mobile),context.root,origin=context.origin)
+        return self.document_preview(path,self.read_file(path,mobile=mobile),parent=context)
 
     def decorate_all(self,row,stream,events):
         """decorate() for one page: the workspace root is resolved once."""
@@ -788,7 +791,6 @@ class ReferenceStore:
                 if digest!=entry['digest']:raise PreviewUnavailable('reference_expired')
                 markdown=entry.get('markdown_image')
                 attachment=entry.get('attachment')
-                document_cwd=None
                 if markdown:
                     if reveal:raise PreviewUnavailable('preview_unavailable')
                     original,path=resolve_clicked_path(markdown)
@@ -835,7 +837,7 @@ class ReferenceStore:
             if not thumbnail and not entry.get('input_image'):
                 origin=(PhoneDocumentOrigin(entry['row'],entry['inode'],entry['offset'],entry['digest'])
                         if mobile and result['kind']=='text' and path.suffix.lower() in MARKDOWN_EXT else None)
-                return self.document_preview(path,result,document_cwd,origin=origin)
+                return self.document_preview(path,result,origin=origin)
             return result
         except (HistoryUnavailable,OSError,ValueError,KeyError,TypeError) as exc:
             if isinstance(exc,PreviewUnavailable):raise

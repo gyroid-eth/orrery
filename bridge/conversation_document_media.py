@@ -1,6 +1,7 @@
 """Filesystem resolution for local links and attachments in Markdown documents."""
 import os
 import re
+import stat
 import threading
 import unicodedata
 from collections import defaultdict
@@ -31,11 +32,23 @@ def target_path(target, *, wiki):
     return Path(target).expanduser() if target.startswith('~/') else Path(target)
 
 
-def vault_for(path, roots):
+def document_scope(path):
+    """Prefer the closest vault, then the closest repository, then the note folder."""
+    repository = None
     for parent in path.parents:
-        if any(parent.is_relative_to(root) for root in roots) and (parent / '.obsidian').is_dir():
-            return parent
-    return None
+        try:
+            if stat.S_ISDIR((parent / '.obsidian').lstat().st_mode):
+                return parent, parent
+        except OSError:
+            pass
+        if repository is None:
+            try:
+                marker = (parent / '.git').lstat().st_mode
+                if stat.S_ISDIR(marker) or stat.S_ISREG(marker):
+                    repository = parent
+            except OSError:
+                pass
+    return repository or path.parent, None
 
 
 def nfc_path(directory, parts):
@@ -64,19 +77,22 @@ def attachment_directory(vault, document, setting):
         return None
 
 
-def wiki_candidates(targets, document, vault, attachment_dirs=()):
+def wiki_candidates(targets, document, root, attachment_dirs=()):
     if targets[0].is_absolute():
         yield from targets
         return
-    directories = [document.parent, vault]
-    if vault is not None and len(targets[0].parts) == 1:
+    directories = [document.parent, root]
+    if len(targets[0].parts) == 1:
         directories.extend(attachment_dirs)
     for directory in dict.fromkeys(directories):
         if directory is None:
             continue
         for target in targets:
+            candidate = Path(os.path.normpath(directory / target))
+            if not candidate.is_relative_to(root):
+                continue
             try:
-                yield nfc_path(directory, target.parts)
+                yield nfc_path(root, candidate.relative_to(root).parts)
             except OSError:
                 continue
 

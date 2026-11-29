@@ -415,4 +415,4 @@ Codex の Read 詳細は native MCP の Read 完了記録が対象です。通�
 
 ### vault の Markdown を読む
 
-Phone access の History で会話のファイルを開くと、cockpit で project key に指定された Obsidian vault の Markdown は Properties、callout、添付、内部リンクを表示します。リンクを開いて「Back」で元の位置へ戻れます。会話から開いた文書から、同じ vault の中のノートと添付を開けます。単独のファイルチップは会話で指定されたファイルを開きます。文書の参照が失効したときは会話のファイルチップから開き直せます。PDF と動画は端末の組み込み表示を使います。Markdown ファイル内の外部画像は端末から参照元を送らずに読み込みます。
+Phone access の History で会話のファイルチップを押すと、会話で指定された Markdown を表示します。Properties、callout、添付、Wiki 形式のリンク、Markdown の相対リンクを使えます。会話から開いた文書から、同じ vault の中のノートと添付を開けます。vault 外の Markdown では、そのファイルを含む Git リポジトリ、リポジトリが無ければファイルのあるフォルダを閲覧範囲とします。リンクを開いて「Back」で元の位置へ戻れます。文書の参照が失効したときは会話のファイルチップから開き直せます。PDF と動画は端末の組み込み表示を使います。Markdown ファイル内の外部画像は端末から参照元を送らずに読み込みます。
