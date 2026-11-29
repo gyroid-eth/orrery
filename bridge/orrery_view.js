@@ -57,11 +57,7 @@ const PLANET={
 const MAIL_EDGE_LIFETIME=90000;
 const MAIL_HISTORY_REFRESH=30000;
 const COMM_PROMOTION_HYSTERESIS=4000;
-const MAX_COMETS=6;
 const MAX_QUEUED_COMETS=40;
-const MINI_COMET_TRAVEL_MS=1700;
-const MINI_RIPPLE_MS=550;
-const MINI_ARRIVAL_SUBJECT_MS=2000;
 const MOTION_STIFFNESS=150;
 const MOTION_DAMPING=22;
 const MOTION_SETTLE_DISTANCE=.1;
@@ -76,10 +72,11 @@ let planetarium=null;
 let planetSvg=null;
 let planetLastFocus=null;
 let activeComets=0;
-let cometId=0;
 const queuedComets=[];
 const miniRipples=new Map();
-const miniArrivalSubjects=new Map();
+const mailEffects=window.OrreryMailGraphEffects;
+const miniArrivalSubjects=mailEffects.createArrivals((name,arrival)=>
+  paintMiniArrivalCaption(miniMotion.nodes.get(name),miniPositions.get(name)?.agent,arrival));
 const latestEdgeSubjects=new Map(),edgeSubjectFetches=new Map();
 let activeMailRoute=null;
 const commPairs=new Map();
@@ -1945,12 +1942,6 @@ async function seedRecentMail(){
   }catch(error){/* live oc:mail still keeps the graph current */}
 }
 
-function subjectLabel(subject){
-  const characters=[...String(subject||'')];
-  return characters.length<=40
-    ?characters.join('')
-    :characters.slice(0,39).join('')+'…';
-}
 function paintMiniArrivalCaption(group,agent,arrival){
   const textBlock=group?.querySelector('.orrery-caption');
   if(!textBlock||!miniAppearance.showRoles)return;
@@ -1969,133 +1960,37 @@ function paintMiniArrivalCaption(group,agent,arrival){
     else caption.remove();
     return;
   }
-  const text=document.createElement('span');
-  text.className='orrery-arrival-subject';
-  text.textContent=arrival.subject;
-  caption.replaceChildren(text);
-  if(arrival.count>1){
-    const count=document.createElement('span');
-    count.className='orrery-arrival-count';
-    count.textContent='+'+(arrival.count-1);
-    caption.appendChild(count);
-  }
-  const delay=`${arrival.started-performance.now()}ms`;
-  for(const part of caption.children)part.style.animationDelay=delay;
+  mailEffects.paintCaption(caption,arrival);
 }
 function showMiniArrivalSubject(recipient,message){
-  const previous=miniArrivalSubjects.get(recipient);
-  clearTimeout(previous?.timeout);
-  const arrival={
-    subject:String(message.subject||'').trim()||'(No subject)',
-    count:(previous?.count||0)+1,
-    started:performance.now(),
-  };
-  const paint=value=>paintMiniArrivalCaption(miniMotion.nodes.get(recipient),miniPositions.get(recipient)?.agent,value);
-  miniArrivalSubjects.set(recipient,arrival);
-  paint(arrival);
-  arrival.timeout=setTimeout(()=>{
-    miniArrivalSubjects.delete(recipient);
-    paint(null);
-  },MINI_ARRIVAL_SUBJECT_MS);
-}
-function playMiniArrivalRipple(recipient){
-  miniRipples.get(recipient)?.remove();
-  const ring=svgEl('circle',{class:'orrery-comet-ripple','aria-hidden':'true',opacity:0});
-  miniRipples.set(recipient,ring);
-  miniSvg.appendChild(ring);
-  let started=null;
-  function animateRipple(now){
-    const node=miniPositions.get(recipient);
-    if(started===null)started=now;
-    const elapsed=now-started;
-    if(!ring.isConnected||!node||node.removing||elapsed>=MINI_RIPPLE_MS||
-       miniSvg.hasAttribute('hidden')||document.hidden||motionIsReduced()){
-      ring.remove();
-      if(miniRipples.get(recipient)===ring)miniRipples.delete(recipient);
-      return;
-    }
-    const progress=elapsed/MINI_RIPPLE_MS;
-    ring.setAttribute('cx',node.x);
-    ring.setAttribute('cy',node.y);
-    ring.setAttribute('r',(13+13*progress)*miniAppearance.nodeSize/100);
-    ring.style.opacity=String(.85*(1-progress));
-    requestAnimationFrame(animateRipple);
-  }
-  requestAnimationFrame(animateRipple);
+  miniArrivalSubjects.show(recipient,message.subject);
 }
 function animateComet(target,positions,fromName,toName,message,large){
-  const important=/^(high|urgent)$/i.test(message.importance||'');
-  const flight=svgEl('g',{
-    class:'orrery-comet-flight'+(important?' important':''),
-  });
-  const tail=svgEl('ellipse',{class:'orrery-comet-tail',cx:large?-16:-7,cy:0,
-    rx:large?20:9,ry:large?3.2:1.45});
-  const halo=svgEl('circle',{class:'orrery-comet-halo',cx:0,cy:0,r:large?10:4.8});
-  const head=svgEl('circle',{class:'orrery-comet',cx:0,cy:0,r:large?(important?6:4.5):(important?2.9:2.1)});
-  if(!large){
-    const id='mini-comet-tail-'+(++cometId);
-    const gradient=svgEl('linearGradient',{id});
-    gradient.append(
-      svgEl('stop',{offset:0,'stop-color':'var(--amber)','stop-opacity':0}),
-      svgEl('stop',{offset:1,'stop-color':'var(--amber)'}),
-    );
-    const defs=svgEl('defs');
-    defs.appendChild(gradient);
-    flight.appendChild(defs);
-    tail.style.fill=`url(#${id})`;
-  }
-  flight.append(tail,halo,head);
-  if(large){
-    const label=svgEl('text',{
-      class:'orrery-comet-label',x:10,y:-8,
-    });
-    /* textContent is the escape boundary for untrusted mail subjects. */
-    label.textContent=subjectLabel(message.subject);
-    flight.appendChild(label);
-  }
-  target.appendChild(flight);
-  const duration=large?700:MINI_COMET_TRAVEL_MS;
-  return new Promise(resolve=>{
-    let started=null;
-    function finish(){flight.remove();resolve();}
-    function animateFlight(now){
-      const from=positions.get(fromName),to=positions.get(toName);
-      if(!target.isConnected||target.hasAttribute('hidden')||document.hidden||motionIsReduced()||
-         !from||from.removing||!to||to.removing){finish();return;}
-      if(started===null)started=now;
-      const progress=Math.min(1,(now-started)/duration);
-      const eased=progress<.5
-        ?4*progress*progress*progress
-        :1-Math.pow(-2*progress+2,3)/2;
+  return mailEffects.animateComet({
+    target,fromName,toName,message,large,
+    node:name=>positions.get(name),
+    path:(from,to)=>{
       const dimensions=large?planetMotion.layoutDimensions||PLANET:miniMotion.layoutDimensions||MINI;
       const offset=large?undefined:miniMotion.edgeOffsets?.get(pairKey(fromName,toName));
-      const curve=commPathBetween(from,to,positions,dimensions,offset);
-      const point=curve.point(eased);
-      const envelope=cometEnvelope(progress);
-      const ahead=curve.point(Math.min(1,eased+.01)),behind=curve.point(Math.max(0,eased-.01));
-      const angle=Math.atan2(ahead.y-behind.y,ahead.x-behind.x)*180/Math.PI;
-      flight.setAttribute('transform',`translate(${point.x} ${point.y}) scale(${envelope.scale})`);
-      flight.style.opacity=String(envelope.opacity);
-      tail.setAttribute('transform',`rotate(${angle})`);
-      tail.style.opacity=String(envelope.tailOpacity);
-      if(progress<1)requestAnimationFrame(animateFlight);
-      else{
-        if(!large){
-          playMiniArrivalRipple(toName);
-          showMiniArrivalSubject(toName,message);
-        }
-        finish();
-      }
-    }
-    requestAnimationFrame(animateFlight);
+      return commPathBetween(from,to,positions,dimensions,offset);
+    },
+    visible:()=>!target.hasAttribute('hidden')&&!document.hidden,
+    reduced:motionIsReduced,
+    onArrival:()=>{
+      miniRipples.get(toName)?.remove();
+      const ring=mailEffects.playRipple({
+        target:miniSvg,node:()=>miniPositions.get(toName),
+        scale:()=>miniAppearance.nodeSize/100,
+        visible:()=>!miniSvg.hasAttribute('hidden')&&!document.hidden,
+        reduced:motionIsReduced,
+        onEnd:()=>{
+          if(miniRipples.get(toName)===ring)miniRipples.delete(toName);
+        },
+      });
+      miniRipples.set(toName,ring);
+      showMiniArrivalSubject(toName,message);
+    },
   });
-}
-function cometEnvelope(t){
-  t=Math.max(0,Math.min(1,t));
-  const smooth=x=>x*x*(3-2*x);
-  const opacity=smooth(Math.min(1,t/.15))*(1-smooth(Math.max(0,(t-.82)/.18)));
-  return {opacity,scale:t<=.5?1+.6*smooth(t/.5):1.6-.8*smooth((t-.5)/.5),
-    tailOpacity:opacity*(.2+.8*Math.sin(Math.PI*t))};
 }
 function launchComet(message,toName){
   const fromName=senderName(message);
@@ -2118,7 +2013,7 @@ function launchComet(message,toName){
 }
 function drainComets(){
   if(document.hidden||motionIsReduced()){queuedComets.length=0;return;}
-  while(queuedComets.length&&activeComets<MAX_COMETS){
+  while(queuedComets.length&&activeComets<mailEffects.MAX_COMETS){
     const [message,recipient]=queuedComets.shift();
     launchComet(message,recipient);
   }
