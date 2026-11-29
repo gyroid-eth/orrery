@@ -825,10 +825,10 @@ function drawProviderBadge(group,agent,x,y,portraitRadius,size=14){
   };
   if(provider){
     const h=size*.58;
-    const aspect={anthropic:1,openai:256/260,google:1,deepseek:71.69/52.76};
+    const aspect={anthropic:1,openai:256/260,google:1,deepseek:71.69/52.76,'opencode-go':4/5};
     const w=h*(aspect[provider.asset]||1);
     const mark=svgEl('image',{class:'mini-provider-logo',x:-w/2,y:-h/2,width:w,height:h,
-      href:'cockpit-assets/'+provider.asset+'.svg','aria-label':label,
+      href:OC.providerLogoSrc(provider.asset),'aria-label':label,
       preserveAspectRatio:'xMidYMid meet'});
     mark.addEventListener('error',()=>{mark.remove();fallback();},{once:true});
     seat.appendChild(mark);

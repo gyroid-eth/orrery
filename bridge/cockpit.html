@@ -6209,7 +6209,11 @@ function usageBalanceStaleness(prov){
 }
 function usageProviderName(p){return p==='claude'?'Claude':p==='codex'?'Codex':p==='antigravity'?'Antigravity (Gemini)':p==='dsh'?'DeepSeek':p==='opencode-go'?'OpenCode Go':p;}
 const OPENCODE_LOGO='cockpit-assets/opencode-go-dark.svg';
-const USAGE_LOGO={claude:'assets/anthropic.svg',codex:'assets/openai.svg',antigravity:'cockpit-assets/google.svg',dsh:'cockpit-assets/deepseek.svg','opencode-go':OPENCODE_LOGO};
+function providerLogoSrc(asset){
+  return asset==='opencode-go'?OPENCODE_LOGO:'cockpit-assets/'+asset+'.svg';
+}
+const USAGE_LOGO={claude:'assets/anthropic.svg',codex:'assets/openai.svg',antigravity:'cockpit-assets/google.svg',
+  'opencode-go':OPENCODE_LOGO,dsh:'cockpit-assets/deepseek.svg'};
 function usageVisibleWindows(prov){
   return prov.provider==='antigravity'
     ?prov.windows.filter(w=>w.limit!=='Claude and GPT models')
@@ -6232,11 +6236,15 @@ function usageHeaderSlot(provider){
 function renderUsagePill(){
   const pill=document.getElementById('usageBtn');
   pill.classList.toggle('stale',!!usageData&&usageData.providers.filter(usageShown).some(p=>p.status==='stale'));
-  for(const provider of Object.keys(USAGE_LOGO)){
+  const orderedProviders=Object.keys(USAGE_LOGO);
+  for(const [index,provider] of orderedProviders.entries()){
     const shownByDefault=provider==='claude'||provider==='codex';
     const reported=shownByDefault||usageData?.providers.some(p=>p.provider===provider&&(provider!=='dsh'||p.measurement_kind==='balance'));
     const slot=pill.querySelector(`[data-provider="${provider}"]`);
-    if(reported&&!slot)pill.appendChild(usageHeaderSlot(provider));
+    if(reported&&!slot){
+      const following=orderedProviders.slice(index+1).map(key=>`[data-provider="${key}"]`).join(',');
+      pill.insertBefore(usageHeaderSlot(provider),following?pill.querySelector(following):null);
+    }
     else if(!reported&&slot)slot.remove();
   }
   const values=[];
@@ -6460,7 +6468,7 @@ function paintProviderLogo(logo,agent){
       image.classList.toggle('opencode-brand',provider.asset==='opencode-go');
       image.onload=()=>{image.hidden=false;rim.style.display='none';};
       image.onerror=()=>{image.hidden=true;rim.style.display='';};
-      image.src=provider.asset==='opencode-go'?OPENCODE_LOGO:'cockpit-assets/'+provider.asset+'.svg';logo.appendChild(image);
+      image.src=providerLogoSrc(provider.asset);logo.appendChild(image);
       rim.style.display='none';
     }
   }
@@ -6537,7 +6545,7 @@ function paintRosterProvider(el,agent){
     if(image.alt!==text)image.alt=text;setTitle(image,text);
     image.onload=()=>{image.hidden=false;};
     image.onerror=()=>{image.hidden=true;};
-    const src='cockpit-assets/'+provider.asset+'.svg';
+    const src=providerLogoSrc(provider.asset);
     if(image.getAttribute('src')!==src)image.src=src;
     else if(image.complete&&!image.naturalWidth)image.hidden=true;
     return;
@@ -6545,7 +6553,7 @@ function paintRosterProvider(el,agent){
   setHidden(badge,!provider);setHidden(pill,!!provider);
   if(!provider){image.onload=null;image.onerror=null;image.removeAttribute('src');image.alt='';image.removeAttribute('title');badge.removeAttribute('title');return;}
   setTitle(badge,provider.label);if(image.alt!==provider.label)image.alt=provider.label;setTitle(image,provider.label);
-  const src=provider.asset==='opencode-go'?OPENCODE_LOGO:'cockpit-assets/'+provider.asset+'.svg';
+  const src=providerLogoSrc(provider.asset);
   image.onload=()=>{badge.hidden=false;pill.hidden=true;};
   image.onerror=()=>{badge.hidden=true;pill.hidden=false;};
   if(image.getAttribute('src')!==src)image.src=src;
@@ -8241,7 +8249,7 @@ function assignLineageHues(live){
    this script and read the live cockpit state through this frozen surface.
    They subscribe to 'oc:agents' / 'oc:mail' document events for updates. */
 window.OC=Object.freeze({
-  esc,relTime,jumpToAgent,rootOf,providerPresentation,
+  esc,relTime,jumpToAgent,rootOf,providerPresentation,providerLogoSrc,
   pendingAgentAction,paintActionText,
   graphPendingAgents:()=>[...permissionRestarts.values(),...pendingAgentExits.values()].map(action=>action.original),
   bindMiniAgentDetail:node=>bindAgentDetail(node,true),syncMiniAgentDetail,
@@ -8675,8 +8683,8 @@ function loadSpawnCatalog(){
 function providerById(id){return (spawnCatalog&&spawnCatalog.providers||[]).find(p=>p.id===id)||null;}
 const spawnFamilies=[{id:'claude',asset:'anthropic.svg',label:'Claude'},
   {id:'codex',asset:'openai.svg',label:'Codex'},{id:'gemini',asset:'google.svg',label:'Antigravity',catalogOnly:true},
-  {id:'deepseek',asset:'deepseek.svg',label:'DeepSeek'},
-  {id:'opencode-go',asset:'opencode-go-dark.svg',label:'OpenCode Go',catalogOnly:true},{id:'local',label:'Local models'}];
+  {id:'opencode-go',asset:'opencode-go-dark.svg',label:'OpenCode Go',catalogOnly:true},
+  {id:'deepseek',asset:'deepseek.svg',label:'DeepSeek'},{id:'local',label:'Local models'}];
 const spawnModelMark=document.getElementById('spawnModelMark');
 const spawnModelLabel=document.getElementById('spawnModelLabel');
 const spawnPips=document.getElementById('spawnPips');
@@ -8713,6 +8721,8 @@ function renderProviderTabs(keepChoice=false){
   for(const entry of entries)if(!families.some(f=>f.id===entry.family)){
     families.push({id:entry.family,label:entry.provider.label||entry.family});
   }
+  const localIndex=families.findIndex(f=>f.id==='local');
+  families.push(...families.splice(localIndex,1));
   if(!selFamily||!hasFamily(selFamily))selFamily=(families.find(f=>hasFamily(f.id))||families[0]).id;
   providerTabs.replaceChildren(spawnProviderMarker);
   families.forEach(f=>{
@@ -10446,7 +10456,7 @@ const promptRecipients=OrreryPromptRecipients.mount({
   getRefusal:recipientRefusal,
   getProvider:agent=>{
     const {provider}=providerPresentation(agent);
-    return provider?{src:provider.asset==='opencode-go'?OPENCODE_LOGO:'cockpit-assets/'+provider.asset+'.svg',label:provider.label}:null;
+    return provider?{src:providerLogoSrc(provider.asset),label:provider.label}:null;
   },
   onChange:()=>{
     promptRecipientPins=new Map(promptRecipients.names.map(name=>{

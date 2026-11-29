@@ -75,7 +75,7 @@ def test_go_model_picker_disables_non_chat_models_and_switches_logo_with_theme(t
       document.documentElement.dataset.colorTheme='light';
       const light=getComputedStyle(mark).content.includes('opencode-go-light.svg');
       document.documentElement.dataset.colorTheme='dark';
-      return {provider:rosterProviderKey({provider:'opencode-go',model:'gpt-6-luna'}),
+      const go={provider:rosterProviderKey({provider:'opencode-go',model:'gpt-6-luna'}),
         label:tab.getAttribute('aria-label'),model:selModel,light,
         dark:mark.getAttribute('src').endsWith('opencode-go-dark.svg'),
         blocked:modelChoices.querySelector('[value="fixture-embed"]').disabled,
@@ -84,12 +84,17 @@ def test_go_model_picker_disables_non_chat_models_and_switches_logo_with_theme(t
         freeReason:modelChoices.querySelector('[value="fixture-free"]').parentElement.querySelector('.model-choice-note').textContent,
         workspace:spawnStatus.textContent, folderAccepted:!spawnSubmit.disabled, blockedFolder,rejected,
         toolModes:[spawnComputerMode,spawnBrowserMode],tools:spawnToolOptions().tools};
+      spawnCatalog.providers.push(...['deepseek','gemini','codex','claude','another-cloud'].map(id=>
+        ({id,models:[{id:id+'-fixture'}]})));
+      renderProviderTabs(true);
+      return {...go,order:[...providerTabs.querySelectorAll('button')].map(b=>b.dataset.family)};
     })()""") == {'provider': 'opencode-go', 'label': 'OpenCode Go', 'model': 'deepseek-v4.1-flash',
                  'light': True, 'dark': True, 'blocked': True, 'reason': 'This model does not support chat',
                  'freeBlocked': True, 'freeReason': 'Free chat models require the OpenCode app',
                  'workspace': '', 'folderAccepted':True,'blockedFolder':True,
                  'rejected':'This connection cannot launch in that folder. Choose an allowed workspace.',
-                 'toolModes':['off','off'],'tools':{'screen_off':True,'browser_off':True}}
+                 'toolModes':['off','off'],'tools':{'screen_off':True,'browser_off':True},
+                 'order':['claude','codex','gemini','opencode-go','deepseek','another-cloud','local']}
 
 
 def test_proxied_catalog_mode_comes_from_the_runtime_boundary():

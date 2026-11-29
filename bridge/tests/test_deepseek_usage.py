@@ -129,14 +129,15 @@ def test_go_usage_reaches_the_header_beside_deepseek_balance(tour_browser):
     ])
     dashboard = Dashboard(dict(providers=QUOTAS + [balance_entry(), go]))
     providers = get_usage(request_for(dashboard))
-    assert [provider['provider'] for provider in providers][-2:] == ['dsh', 'opencode-go']
+    assert [provider['provider'] for provider in providers][-2:] == ['opencode-go', 'dsh']
     _, evaluate = tour_browser
+    usage_dom(evaluate, dict(ts=1792370000, providers=[p for p in providers if p['provider'] != 'opencode-go']))
     dom = usage_dom(evaluate, dict(ts=1792370000, providers=providers))
     assert evaluate("""(()=>{
       const go=document.querySelector('#usageBtn [data-provider="opencode-go"]');
       return [go.querySelector('b').textContent,go.querySelector('.up-meter')!==null,go.title];
     })()""") == ['25%', True, 'OpenCode Go Monthly: 25% left']
-    assert dom['pill'].index('data-provider="dsh"') < dom['pill'].index('data-provider="opencode-go"')
+    assert dom['pill'].index('data-provider="opencode-go"') < dom['pill'].index('data-provider="dsh"')
     assert 'OpenCode Go' in dom['body']
     assert '5H' in dom['body'] and 'WEEKLY' in dom['body'] and 'MONTHLY' in dom['body']
 
