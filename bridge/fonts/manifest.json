@@ -1,0 +1,1623 @@
+{
+  "source": "Google Fonts CSS API (https://fonts.googleapis.com/css2)",
+  "fetched": "2026-11-30",
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+  "families": [
+    {
+      "family": "Fraunces",
+      "slug": "fraunces",
+      "css_url": "https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400&display=swap",
+      "version": "v38",
+      "files": [
+        {
+          "path": "fonts/fraunces/italic-400-latin-ext.woff2",
+          "source": "https://fonts.gstatic.com/s/fraunces/v38/6NUs8FyLNQOQZAnv9ZwNjucMHVn85Ni7emAe9lKqZTnbB-gzTK0K1ChJdt9hFwpX9W37ll9_mvMiQublWIIkfg.woff2",
+          "bytes": 37616,
+          "sha256": "3023e0582658b92a9a0ab21792fb00dc628301c60d307a599fb5ffd599d84e06"
+        },
+        {
+          "path": "fonts/fraunces/italic-400-latin.woff2",
+          "source": "https://fonts.gstatic.com/s/fraunces/v38/6NUs8FyLNQOQZAnv9ZwNjucMHVn85Ni7emAe9lKqZTnbB-gzTK0K1ChJdt9hFwpX9W37ll9_mv0iQublWII.woff2",
+          "bytes": 42144,
+          "sha256": "f0c442fc4162c260ac42d234ec0f715e38977ca9e7da6a9703bbe003875c9692"
+        },
+        {
+          "path": "fonts/fraunces/normal-400-latin-ext.woff2",
+          "source": "https://fonts.gstatic.com/s/fraunces/v38/6NU78FyLNQOQZAnv9bYEvDiIdE9Ea92uemAk_WBq8U_9v0c2Wa0KxCFTeP2Xz5fU8w.woff2",
+          "bytes": 59540,
+          "sha256": "f120089b9440f3e35a980a2137347b1851ad46ee4b8ad5c63b6c07e053fa40e2"
+        },
+        {
+          "path": "fonts/fraunces/normal-400-latin.woff2",
+          "source": "https://fonts.gstatic.com/s/fraunces/v38/6NU78FyLNQOQZAnv9bYEvDiIdE9Ea92uemAk_WBq8U_9v0c2Wa0KxC9TeP2Xz5c.woff2",
+          "bytes": 67388,
+          "sha256": "48282a415ec22e31beaf0a0666e6fae0c8cbddcd0b1f6e729f27c3ade8a64e43"
+        },
+        {
+          "path": "fonts/fraunces/normal-500-latin-ext.woff2",
+          "source": "https://fonts.gstatic.com/s/fraunces/v38/6NU78FyLNQOQZAnv9bYEvDiIdE9Ea92uemAk_WBq8U_9v0c2Wa0KxCFTeP2Xz5fU8w.woff2",
+          "bytes": 59540,
+          "sha256": "f120089b9440f3e35a980a2137347b1851ad46ee4b8ad5c63b6c07e053fa40e2"
+        },
+        {
+          "path": "fonts/fraunces/normal-500-latin.woff2",
+          "source": "https://fonts.gstatic.com/s/fraunces/v38/6NU78FyLNQOQZAnv9bYEvDiIdE9Ea92uemAk_WBq8U_9v0c2Wa0KxC9TeP2Xz5c.woff2",
+          "bytes": 67388,
+          "sha256": "48282a415ec22e31beaf0a0666e6fae0c8cbddcd0b1f6e729f27c3ade8a64e43"
+        },
+        {
+          "path": "fonts/fraunces/normal-600-latin-ext.woff2",
+          "source": "https://fonts.gstatic.com/s/fraunces/v38/6NU78FyLNQOQZAnv9bYEvDiIdE9Ea92uemAk_WBq8U_9v0c2Wa0KxCFTeP2Xz5fU8w.woff2",
+          "bytes": 59540,
+          "sha256": "f120089b9440f3e35a980a2137347b1851ad46ee4b8ad5c63b6c07e053fa40e2"
+        },
+        {
+          "path": "fonts/fraunces/normal-600-latin.woff2",
+          "source": "https://fonts.gstatic.com/s/fraunces/v38/6NU78FyLNQOQZAnv9bYEvDiIdE9Ea92uemAk_WBq8U_9v0c2Wa0KxC9TeP2Xz5c.woff2",
+          "bytes": 67388,
+          "sha256": "48282a415ec22e31beaf0a0666e6fae0c8cbddcd0b1f6e729f27c3ade8a64e43"
+        }
+      ]
+    },
+    {
+      "family": "IBM Plex Mono",
+      "slug": "plex-mono",
+      "css_url": "https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&display=swap",
+      "version": "v23",
+      "files": [
+        {
+          "path": "fonts/plex-mono/normal-400-latin-ext.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexmono/v23/-F63fjptAgt5VM-kVkqdyU8n1iEq131nj-otFQ.woff2",
+          "bytes": 8780,
+          "sha256": "e2318e4993a9cd4a2aad0eb1798c41d8bddec6ee7850f627e44653c15712a2b6"
+        },
+        {
+          "path": "fonts/plex-mono/normal-400-latin.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexmono/v23/-F63fjptAgt5VM-kVkqdyU8n1i8q131nj-o.woff2",
+          "bytes": 10016,
+          "sha256": "52de70091213c9eab340e2a7ac59e7b6b2b94e089bf69ef38479b22cfde4274c"
+        },
+        {
+          "path": "fonts/plex-mono/normal-500-latin-ext.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexmono/v23/-F6qfjptAgt5VM-kVkqdyU8n3twJwl5FgsAXHNlYzg.woff2",
+          "bytes": 8872,
+          "sha256": "ded8ac6ac2369f6cdc3b8f55b172e02bfcd3ab6b92744e40b477e2a978db03c2"
+        },
+        {
+          "path": "fonts/plex-mono/normal-500-latin.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexmono/v23/-F6qfjptAgt5VM-kVkqdyU8n3twJwlBFgsAXHNk.woff2",
+          "bytes": 10056,
+          "sha256": "f17f51948d10b67d907393ccbac551912f2c2bd2c5af19be3aabe2f456f8fe54"
+        },
+        {
+          "path": "fonts/plex-mono/normal-600-latin-ext.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexmono/v23/-F6qfjptAgt5VM-kVkqdyU8n3vAOwl5FgsAXHNlYzg.woff2",
+          "bytes": 8968,
+          "sha256": "382bddd14c18b4909e61044933271060a09d536f1800c74c2005cf1d4b0d7b61"
+        },
+        {
+          "path": "fonts/plex-mono/normal-600-latin.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexmono/v23/-F6qfjptAgt5VM-kVkqdyU8n3vAOwlBFgsAXHNk.woff2",
+          "bytes": 10108,
+          "sha256": "5b7716398b823c97f0553b4d0d45bdba9b8a6efe73c429d3fc1cbceadd64adb0"
+        }
+      ]
+    },
+    {
+      "family": "IBM Plex Sans",
+      "slug": "plex-sans",
+      "css_url": "https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap",
+      "version": "v23",
+      "files": [
+        {
+          "path": "fonts/plex-sans/normal-400-latin-ext.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsans/v23/zYXzKVElMYYaJe8bpLHnCwDKr932-G7dytD-Dmu1syxQKYbSB4ZhRNU.woff2",
+          "bytes": 25868,
+          "sha256": "ae1d854fefa1167a79071f1afe01d4d51b60c5840c1be36dd74bd5fe7375b405"
+        },
+        {
+          "path": "fonts/plex-sans/normal-400-latin.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsans/v23/zYXzKVElMYYaJe8bpLHnCwDKr932-G7dytD-Dmu1syxeKYbSB4Zh.woff2",
+          "bytes": 40240,
+          "sha256": "056e4e2459f57a0033c8c9c844ff19d6e42ac8602027803d4345823bcc939818"
+        },
+        {
+          "path": "fonts/plex-sans/normal-500-latin-ext.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsans/v23/zYXzKVElMYYaJe8bpLHnCwDKr932-G7dytD-Dmu1syxQKYbSB4ZhRNU.woff2",
+          "bytes": 25868,
+          "sha256": "ae1d854fefa1167a79071f1afe01d4d51b60c5840c1be36dd74bd5fe7375b405"
+        },
+        {
+          "path": "fonts/plex-sans/normal-500-latin.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsans/v23/zYXzKVElMYYaJe8bpLHnCwDKr932-G7dytD-Dmu1syxeKYbSB4Zh.woff2",
+          "bytes": 40240,
+          "sha256": "056e4e2459f57a0033c8c9c844ff19d6e42ac8602027803d4345823bcc939818"
+        },
+        {
+          "path": "fonts/plex-sans/normal-600-latin-ext.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsans/v23/zYXzKVElMYYaJe8bpLHnCwDKr932-G7dytD-Dmu1syxQKYbSB4ZhRNU.woff2",
+          "bytes": 25868,
+          "sha256": "ae1d854fefa1167a79071f1afe01d4d51b60c5840c1be36dd74bd5fe7375b405"
+        },
+        {
+          "path": "fonts/plex-sans/normal-600-latin.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsans/v23/zYXzKVElMYYaJe8bpLHnCwDKr932-G7dytD-Dmu1syxeKYbSB4Zh.woff2",
+          "bytes": 40240,
+          "sha256": "056e4e2459f57a0033c8c9c844ff19d6e42ac8602027803d4345823bcc939818"
+        }
+      ]
+    },
+    {
+      "family": "IBM Plex Sans JP",
+      "slug": "plex-sans-jp",
+      "css_url": "https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500&display=swap",
+      "version": "v8",
+      "files": [
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-000.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.0.woff2",
+          "bytes": 2828,
+          "sha256": "a758beda6c60a2837d4d2b6139d508dfc3eddba57179299a6b9845bd104e03ea"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-001.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.1.woff2",
+          "bytes": 1628,
+          "sha256": "5484b624a99b7a7362195b169f0fd96162081394e2efc8da915897cc84018b3d"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-002.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.2.woff2",
+          "bytes": 1312,
+          "sha256": "34ea388367f08ba12015c405534f5dad547b550b2a8793fb6b6305e94797720d"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-003.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.3.woff2",
+          "bytes": 14768,
+          "sha256": "0d86868a6844be33ecd01f3c5533e1309552c76fca83beebfc126999d40b9ab1"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-004.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.4.woff2",
+          "bytes": 3116,
+          "sha256": "d83ccfbafc1fc2b31561b28344ae932bd0f24734cd618141e3e58d95e80e927e"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-005.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.5.woff2",
+          "bytes": 15532,
+          "sha256": "05368406d2048d47c5f92b70c5312d2cfd9e37c1107e0af6b766e21691c3e342"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-006.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.6.woff2",
+          "bytes": 17344,
+          "sha256": "21d01e66ff526f013aa886eeac97c4eaafa5b285058735d4a7c83fced0635395"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-007.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.7.woff2",
+          "bytes": 18356,
+          "sha256": "e56fb767e56d40800f5a4098f460fcedc3b81c6a63ca8cd59119482b63f5f52f"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-008.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.8.woff2",
+          "bytes": 18332,
+          "sha256": "76a5f0aa3e5382f52f0bae6d0c284dcebc030334e336cddbbb26dd991d132244"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-009.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.9.woff2",
+          "bytes": 16768,
+          "sha256": "cef317696b3b855b74169d1f992dbaf50bdf57742156b1fcb5039e45ff87d633"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-010.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.10.woff2",
+          "bytes": 17724,
+          "sha256": "6f2c27ff84a17c4fe200928245cb75ff1bde0293c1216c1e4a6e77157052c217"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-011.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.11.woff2",
+          "bytes": 18180,
+          "sha256": "2291c211e8ad2ce233c8ce73588a392bd8682a738714c776e4a638c5ba4502c7"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-012.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.12.woff2",
+          "bytes": 15940,
+          "sha256": "f3e22b6bcf683bac5fbd49905ca39499ada361d7690224991058d5d1c3a4e551"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-013.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.13.woff2",
+          "bytes": 13700,
+          "sha256": "1be19c9ce5cd41662d18be54d237d05903ba35de76b61e8d1825952731ce6347"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-014.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.14.woff2",
+          "bytes": 15920,
+          "sha256": "678a9a16caca15de28f55d5c136fff647eb970b71a57d739ed4df344a292071a"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-015.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.15.woff2",
+          "bytes": 17888,
+          "sha256": "e055d35ac04382321d6086ce4489bef34bfa753fce2a243fe8fd697e1fea580f"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-016.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.16.woff2",
+          "bytes": 15120,
+          "sha256": "6ae8b36e6b69ca4bc9965f6d235e79c0e1a4a5eb19520a09b3216e381e569608"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-017.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.17.woff2",
+          "bytes": 17116,
+          "sha256": "d468672a260e7bd0aba011ecad0248245c7fedc00afbaececc5e8d743c9b932f"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-018.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.18.woff2",
+          "bytes": 14728,
+          "sha256": "7b7b7465ae0d77e29af4af232daf21e89127ec5f421faaf3c4b260dfc21b1865"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-019.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.19.woff2",
+          "bytes": 16996,
+          "sha256": "42030cc947f32599b8f573493a85fd087030ed410cba4f89dcd1be67d9f32d65"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-020.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.20.woff2",
+          "bytes": 13272,
+          "sha256": "2da9c7eec755dabc7fd9cc350a252b8aaed2757f2f9117800bd0ac27d29ad481"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-021.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.21.woff2",
+          "bytes": 15860,
+          "sha256": "49314e3c909ce8c8346ed9d59afc7cf9b041a5cff00e927e9f21404dfb1f061f"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-022.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.22.woff2",
+          "bytes": 15488,
+          "sha256": "9ed87168f4a631e100c6afe102398c55aa658ad5e7ef31400f97c4042123e5e2"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-023.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.23.woff2",
+          "bytes": 22368,
+          "sha256": "7f71446213b4f7c692ce9ff77029341c08da20487884eb4e5633ce9dd43c7cac"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-024.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.24.woff2",
+          "bytes": 18020,
+          "sha256": "d77cc16550a8902f503df78ce81e62d98ecefd972e3fc19b1040b1dd18a9dc85"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-025.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.25.woff2",
+          "bytes": 16972,
+          "sha256": "ec7339b6de590a0c8f3edb0a734603dd34be0f41d88a84ec6da64ab1b6c62e47"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-026.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.26.woff2",
+          "bytes": 13560,
+          "sha256": "4880e310868d9ade8d541fd90ecae27a626f945e00a39d6fef3a3cc663b9d56d"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-027.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.27.woff2",
+          "bytes": 12912,
+          "sha256": "f96a948894d38c9b423ee818c478e3a6a0fc50e9ec49d979cbe739542c86d928"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-028.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.28.woff2",
+          "bytes": 16420,
+          "sha256": "1c030faa66ec393f4e6ee00adcf80f34aaa504bc82a4bf109c3578d9caaebb6c"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-029.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.29.woff2",
+          "bytes": 13076,
+          "sha256": "85436f3d29e94b3fd96da8c93a1273681e072ab1894cb4e0bb4e89575e069fab"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-030.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.30.woff2",
+          "bytes": 17076,
+          "sha256": "9ff103c8c7ee8ec7365627fe13981198830cec557540256e0aea8e37fc6a8bee"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-031.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.31.woff2",
+          "bytes": 18240,
+          "sha256": "7c7dc1a5202a64a3d91308430c94a0af940a1357cc6b0f9cd10ac9361b2d10a6"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-032.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.32.woff2",
+          "bytes": 17060,
+          "sha256": "84735107200a3f84409061fe7bfb380a13c12c43f211e17bfae00874c9fef1e6"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-033.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.33.woff2",
+          "bytes": 12704,
+          "sha256": "b9072728ecbbc77e02a15fa47cc7d1b5a37880447cc2057b98a267818f1f4897"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-034.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.34.woff2",
+          "bytes": 18388,
+          "sha256": "f6c7319ed0ab15e41eab37d23f4c20d700fba4ca136d63c28a55ce21825b8e45"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-035.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.35.woff2",
+          "bytes": 16096,
+          "sha256": "fdb0bc5ac7c79092aecad04935baea0dbc719881475a0dd22a99085a3de2a39c"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-036.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.36.woff2",
+          "bytes": 13972,
+          "sha256": "304125e47b860ec13044a6db7eb1a782033af510c87c1aefa1495edb42daa4ef"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-037.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.37.woff2",
+          "bytes": 16260,
+          "sha256": "2f456bf836732498f32bca328a40667d28bbe0b434622e82c19e12f2b38ca3c6"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-038.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.38.woff2",
+          "bytes": 13588,
+          "sha256": "524fab3992eac4b032268f9df9c34c06552fc029ee013bd7fbf9f37963d1cfa9"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-039.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.39.woff2",
+          "bytes": 18260,
+          "sha256": "2428aa35bec1904828e5e80e28e4470c0474525095b4252608c27b11aa66132b"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-040.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.40.woff2",
+          "bytes": 14860,
+          "sha256": "31e4e79ce27de3b24af2cd9afbe48498b69afa38a4984ef805e53f42962f53d0"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-041.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.41.woff2",
+          "bytes": 16908,
+          "sha256": "f2ca23e115456a214c9935692119611bfaab117a046a9b52e22cf205c460a4ef"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-042.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.42.woff2",
+          "bytes": 14104,
+          "sha256": "4c2485bdc5872a73bd6aa6fd577f07f2375973c07aa440eb9a7d609e2c6e7154"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-043.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.43.woff2",
+          "bytes": 13404,
+          "sha256": "e6b01cc124bad814012195f78865b254a820ee6f494824bc708636bde2023042"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-044.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.44.woff2",
+          "bytes": 14452,
+          "sha256": "fb38e4bf76bdd228dad75f198f1a0f9c1bc8e16c3193c9adea28f01622c49ab1"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-045.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.45.woff2",
+          "bytes": 12188,
+          "sha256": "a8ad31fac56740add68d460222e8a8c71462b2f7f5c445f4c6cfdf6158429478"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-046.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.46.woff2",
+          "bytes": 11068,
+          "sha256": "f20cd7807a3d86b956c88e8023574f92638152eb38425efb9dccfda800ec747d"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-047.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.47.woff2",
+          "bytes": 13224,
+          "sha256": "6b757d1d7d01d3a13c571944cbaeb8f407ab0bbbbcfc773895bf0dda08944c33"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-048.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.48.woff2",
+          "bytes": 13792,
+          "sha256": "9a1bb4c7948e5d4f1c8ba118ee5b5319a999720bbebd035cf698d7b26fbb626c"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-049.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.49.woff2",
+          "bytes": 12996,
+          "sha256": "ebede678a462ec8ec6f37b95556d83d19b33d940c84a6a87ce57d3c94d51b45d"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-050.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.50.woff2",
+          "bytes": 6072,
+          "sha256": "3385504d5e55756246365dece03340d68324ba5025c8cd71a5b4979f39de8b98"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-051.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.51.woff2",
+          "bytes": 2908,
+          "sha256": "f69fabf3a2c9564bfeeec0801d16e1e927cabf239c37ee2ae76358b4956d3c2d"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-052.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.52.woff2",
+          "bytes": 10876,
+          "sha256": "544c48cc5653db7eea469a87b27740d24f8f0322876cf4e4fdb462af66dba41e"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-053.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.53.woff2",
+          "bytes": 6356,
+          "sha256": "bf6880af4c53484b44faa1b30415153ddb262e74064aa31992c01983df10a778"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-054.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.54.woff2",
+          "bytes": 2028,
+          "sha256": "f417bfe930f55d06e453538676692311d600ebe6664c302a4c63f86c8e770e18"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-055.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.55.woff2",
+          "bytes": 18168,
+          "sha256": "10d9c095fd72cfcd868780c9d16f4d4ee63d12af3cf4746b7bc68a71ab3deeca"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-056.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.56.woff2",
+          "bytes": 7280,
+          "sha256": "41d24420b8e141b8987f0c5a7ee32bed2b53a4c0e6f42a4c6ab793ac360aff3f"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-057.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.57.woff2",
+          "bytes": 2544,
+          "sha256": "9496bbbc39fc20c9e1dfb29b7adb3bf8e66aeb6b0bdfc5b481df7c44b2b81a0b"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-058.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.58.woff2",
+          "bytes": 6744,
+          "sha256": "66269da37adaf024bd6f5715fdf5b392f0a940e76600e878cbdc6d9092397171"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-059.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.59.woff2",
+          "bytes": 8068,
+          "sha256": "cfa1864a4e1ac2214eee71ab80622edba03074c5e374afaaf4db38d092557857"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-060.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.60.woff2",
+          "bytes": 9608,
+          "sha256": "0917ce861b26f5ebbfcb77cdd68507d3c9a78c5eeb9672889bcd129bffedf527"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-061.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.61.woff2",
+          "bytes": 9376,
+          "sha256": "2826bd1d3c9047eb723f468ac4d11bf7d498dbe57416bc316817bf78d959f642"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-062.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.62.woff2",
+          "bytes": 8704,
+          "sha256": "803592f82a57d674285b527c960f62f39eadd6c506c1d84eaa9655f9f4f48bac"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-063.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.63.woff2",
+          "bytes": 7884,
+          "sha256": "2c7e5d8565d9e537e21fbc29babfb60bd8b35659ad512b148828e29eea3ccf69"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-064.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.64.woff2",
+          "bytes": 9896,
+          "sha256": "7fb489bae70bdca10220c83b2162b8df198ccd14e65be192d89c1be3e8158cec"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-065.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.65.woff2",
+          "bytes": 9432,
+          "sha256": "c2a0242f3c0413c283f572b9c40f2b3751abb0c2f3396863e48c6a2a8da951ef"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-066.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.66.woff2",
+          "bytes": 8280,
+          "sha256": "544f6891c7508484294a24756bc81beafb31157f1f94e893a0b14d04852ea69a"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-067.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.67.woff2",
+          "bytes": 8256,
+          "sha256": "805a1d007a37e733e2f294d317bb8da11eae21e46d57f217b1ca8779748794d9"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-068.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.68.woff2",
+          "bytes": 9212,
+          "sha256": "a6153fc9b22c85480f2b7573ce6f18c658dd19245bb8e2dfd3122a681bfe3b87"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-069.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.69.woff2",
+          "bytes": 8672,
+          "sha256": "b19d60fc53318941b1ebf070d5e73e3371c24336392e7b69816c305cdccc794e"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-070.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.70.woff2",
+          "bytes": 8720,
+          "sha256": "0c1621c2b48c65ed3de982004c89367f9e335e0daaebcaa765242cee9224c919"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-071.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.71.woff2",
+          "bytes": 8428,
+          "sha256": "be3213f789f1316898910422109ed302f321e2d7cdeed62f7a3210c074c990e2"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-072.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.72.woff2",
+          "bytes": 9432,
+          "sha256": "b399bc059cfdd1722926d2693bd71825f3a717005369d134dc605f4a70fbe776"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-073.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.73.woff2",
+          "bytes": 8852,
+          "sha256": "b0b92d3a88fe818cb0a62d0f854117ad667dc9768c3b4c290ecdb4f1bf2c7503"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-074.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.74.woff2",
+          "bytes": 8188,
+          "sha256": "3dfe2255e391d724e2174f947f6f413b7c4600cd7b8b3ac2e62ee59d8e83d482"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-075.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.75.woff2",
+          "bytes": 8400,
+          "sha256": "9bc9c98213a7a72b4860e557719aed9fa04404e79e85e2a34b9b7ddf0074105a"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-076.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.76.woff2",
+          "bytes": 8044,
+          "sha256": "5b0a1838f652d51e6492ac451f599d2fcbc3ea8cede8a684d09cb37b5cfef366"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-077.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.77.woff2",
+          "bytes": 8820,
+          "sha256": "83d066dd164473ddb65bce0b568c37563b26cf487206e38f3baf89ada55b9600"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-078.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.78.woff2",
+          "bytes": 9172,
+          "sha256": "b86aa62c4813167d4c2872288644ed37e84b729fb41f15dfa368dae79d2707fa"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-079.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.79.woff2",
+          "bytes": 8712,
+          "sha256": "402e79420c1c42e0cb382bb33dfdd153cf15ce7c0525d2c424be625e2734fbbb"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-080.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.80.woff2",
+          "bytes": 8368,
+          "sha256": "332c42005708e79a3643f66d9a7376aa15ac94a7302c62d21432c34b907359d9"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-081.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.81.woff2",
+          "bytes": 8120,
+          "sha256": "c79a41e6f1f2ff37f6b7786364fb45c6c6f1d0bd6abca761171584d4e7578533"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-082.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.82.woff2",
+          "bytes": 8556,
+          "sha256": "9d0a28c39f6b6133ba96858c7c6f3d407a6f4a1ca401463a39c0ce58d2a77d05"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-083.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.83.woff2",
+          "bytes": 8656,
+          "sha256": "01def7cb685de02baa85afa6ba030db61434d2c495726bc6b893df0e9cade057"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-084.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.84.woff2",
+          "bytes": 8268,
+          "sha256": "b8dabf3acaf86857e5fe94423b3748dfb63cc3b41c6e4e97495efe07bc743a04"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-085.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.85.woff2",
+          "bytes": 7860,
+          "sha256": "a6b97a49e9c94ee80bc5af3b82d51fc04e4fbb9c62113649c915872ff028894d"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-086.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.86.woff2",
+          "bytes": 8024,
+          "sha256": "44cb199be94dcb736d85be209269ac06ab69c3a70920edc78dfb8181b0066561"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-087.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.87.woff2",
+          "bytes": 8752,
+          "sha256": "822694170c5c91ec426abf61271cc7c4b5a38e57465dafa4dcddfe3f441b65bb"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-088.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.88.woff2",
+          "bytes": 7984,
+          "sha256": "d9bfe930e19c11ee75a9271fa810ef4c98bd257316fe85a6650872a1b2539c4d"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-089.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.89.woff2",
+          "bytes": 8284,
+          "sha256": "49aaab556acd998f2c132fbb02a369d44a9b402309d9c5e4892cceb0ac962867"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-090.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.90.woff2",
+          "bytes": 8672,
+          "sha256": "e7c8b3538266ea6a10d4297daec2f39496d60341bd5c5b416d40f93eae1d2e11"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-091.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.91.woff2",
+          "bytes": 8464,
+          "sha256": "38bdf61c8dcc55b2356ad480b5ddcb3de7b22180ee3f3d866bb6748e8c7cf8e3"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-092.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.92.woff2",
+          "bytes": 8056,
+          "sha256": "fae4f55725c6a5bea59798c75d9c755934f9ce96d4e0ceb4e31eff7cbde1efa7"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-093.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.93.woff2",
+          "bytes": 8104,
+          "sha256": "976028db3420bbc20c63911289379aeded70276a1e5321c782ae60e58d010e43"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-094.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.94.woff2",
+          "bytes": 8572,
+          "sha256": "36fc6723bab94a0ba09629629ffffddd805f3ac3569ec597f74eb4ff4d3cb36b"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-095.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.95.woff2",
+          "bytes": 7900,
+          "sha256": "936558fd333bc72d81b2c4b639b8ae6ebbd9a6300ca07c38f6927919d60d1be7"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-096.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.96.woff2",
+          "bytes": 8084,
+          "sha256": "479a5c3420a3a680bd017af71f4c732e8f3fec84977425e7de35db18258a616d"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-097.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.97.woff2",
+          "bytes": 7836,
+          "sha256": "f9e513286f1e78ed9651938a6c0a833690f53cfd1bceff60c92e9b6a28bfbce1"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-098.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.98.woff2",
+          "bytes": 8132,
+          "sha256": "74397e2bd2d4114fa2987b9d3aaa71331b4a6749971f895d8c8a3c38b94a4cf3"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-099.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.99.woff2",
+          "bytes": 8728,
+          "sha256": "a8222fe3e5ee3cd907a6fd9c944172c487fb0f1fc8937d6650bcfd871f273402"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-100.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.100.woff2",
+          "bytes": 8504,
+          "sha256": "9b62411958466ed54dcf1cc36bd36f841f64c7faa49dc8e79f4caeab61f77307"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-101.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.101.woff2",
+          "bytes": 7228,
+          "sha256": "087b079e6b6b1aecf76b8e02c979ef2820d6768286ed13d3704fa950e969f488"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-102.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.102.woff2",
+          "bytes": 7852,
+          "sha256": "76479324a16dd76d777eb1f6a6a6452ce393b2d768e12531787ae5d6076719ec"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-103.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.103.woff2",
+          "bytes": 8128,
+          "sha256": "a99b129e111d63df0769794512381428c258e20c14ea6b74dbd15ebe21f41729"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-104.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.104.woff2",
+          "bytes": 7820,
+          "sha256": "6873871e6d02013d64a80eefc9f76d663d45cc433b1b842fadf8ed1121f3d1a8"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-105.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.105.woff2",
+          "bytes": 8128,
+          "sha256": "8d40cb60ac126c5f9a14456da70a204d9ebacecec3d53c3a3c4eccc6f46f340b"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-106.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.106.woff2",
+          "bytes": 8740,
+          "sha256": "44cee61bf9dc29c15abe23770cdb7027f5a4cadbe308ebc553092885f66f3a9f"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-107.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.107.woff2",
+          "bytes": 7872,
+          "sha256": "f9adfa377d6a70573f4ec8782d8f39551b53bd4303c0914c701d3922b0f796dc"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-108.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.108.woff2",
+          "bytes": 8464,
+          "sha256": "622577aaaabcc300eee64b50be1f08c747ce8b574083637420864c9bdf8e5f8b"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-109.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.109.woff2",
+          "bytes": 7188,
+          "sha256": "5bde1a2aa62397ca9142ea35488bebd2fabe47720481ead0f635a7cb72d27cd3"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-110.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.110.woff2",
+          "bytes": 7400,
+          "sha256": "222c101f16e0ac5f18f9c420f8a51d77ae9605a79a4e4422b44cd87078757286"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-111.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.111.woff2",
+          "bytes": 7920,
+          "sha256": "bc71294da6b37eac47af17dcd330e05626c083e8517ee95c8c8b3a0dfe2ea706"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-112.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.112.woff2",
+          "bytes": 7312,
+          "sha256": "4551b56ec3b66f284dffda63564cb30835ee1ebe2d745cbe6c6079084a89b058"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-113.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.113.woff2",
+          "bytes": 6980,
+          "sha256": "237da57e8a20cb3d67f2adca2245b62daee4b21f1e0a949e3dd5fa73058a9ee4"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-114.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.114.woff2",
+          "bytes": 6768,
+          "sha256": "18fe04b667412f9a3d6327d2da009b0bdfd456ba671f34f79d9621539be9cb88"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-115.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.115.woff2",
+          "bytes": 7272,
+          "sha256": "9bd1d7f4e39dd32a0f7371155c6af16230dc6886dd09dfca97d2545abdcbb0e2"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-116.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.116.woff2",
+          "bytes": 7564,
+          "sha256": "0a2b9cd71133437e045d857ed0920fe6e51d09e9507f38c50d0f7c5ff845b694"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-117.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.117.woff2",
+          "bytes": 5692,
+          "sha256": "92f0aec5075ae752a62dbac679a4edf02047e578e886715ec454e22ea332c3ed"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-118.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.118.woff2",
+          "bytes": 12796,
+          "sha256": "efa065ddb0c601c353a66c8cb1c9c9153e2003eb5a9c35969287fbc541a4c34f"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-japanese-119.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT1C_4jtJ__RJ0DGhjgjA2nWOKrMaPU-Ti328q0A.119.woff2",
+          "bytes": 16340,
+          "sha256": "54d634634812a2b94d010577cac1b532b686cc06ade4d7f431dda4de611e75e1"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-latin-ext.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT5CPyifB9twZGHQ.woff2",
+          "bytes": 2600,
+          "sha256": "5bf4b8ab428ce39952c45efc2d91e21827242455443070674b6d0b558c7bf657"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-400-latin.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XNDn9KbTDf6_f7dISNqYf_tvPT5C3yifB9twY.woff2",
+          "bytes": 19648,
+          "sha256": "8581d9c1f939a9d1c540fc1795bc39b6a834f82f7932e49eb456437674cbaac9"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-000.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.0.woff2",
+          "bytes": 2896,
+          "sha256": "95bf83fa8432d988bfa1400c6e29a1528454fc6676601e2c400ae17844a83ef2"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-001.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.1.woff2",
+          "bytes": 1656,
+          "sha256": "e6a2795024def9beaeca809d099980b529b499c3a0f854e94ea73458da684617"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-002.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.2.woff2",
+          "bytes": 1320,
+          "sha256": "09e5c530bf43f9bfaa713b203a5d9b254fc5384bff67dc076ae60b86b35d6c75"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-003.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.3.woff2",
+          "bytes": 15124,
+          "sha256": "4cb40e4c3a36285d2d17d65fd32fc186b80348bed23275b0075a5c3ea3733e9f"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-004.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.4.woff2",
+          "bytes": 3160,
+          "sha256": "46d415291655da4fc95a173e792fd6d10a1da7facb19c9449f5b38e6bf6aa46a"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-005.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.5.woff2",
+          "bytes": 16140,
+          "sha256": "d03b09926721314f7fb4d43694c57b3da356a908a2396e0505e68852384c4dde"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-006.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.6.woff2",
+          "bytes": 18308,
+          "sha256": "0682bef3a7b3b1ceb48105f9dc31838982b00abe1b5999e198410d6b196ad117"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-007.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.7.woff2",
+          "bytes": 19000,
+          "sha256": "e75cef73451eee545598cec9d02f5c25444e1396096cb31ff19312823359a57d"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-008.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.8.woff2",
+          "bytes": 18668,
+          "sha256": "7e88ec80e68560bd8733ba49eea740a01f538a6e907febbdae06da0fe77a5bca"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-009.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.9.woff2",
+          "bytes": 17004,
+          "sha256": "32a66443d554e5b29b864d3f82ffdbbb40acf3ca345234178037ddbb2c083e0a"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-010.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.10.woff2",
+          "bytes": 18260,
+          "sha256": "7ba113689d391b5a088613f4eb2dc9f370395932ffa04654a88c770d48fcd70e"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-011.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.11.woff2",
+          "bytes": 19132,
+          "sha256": "4d700bdb14d7e16427fcdc9e3a7d6575459dda465a4d6e03b68cbd22fc6b6825"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-012.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.12.woff2",
+          "bytes": 16608,
+          "sha256": "01bd43127a444d63941289518113d6c22db52f0bd175ce1ae780ce67d94c9559"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-013.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.13.woff2",
+          "bytes": 14280,
+          "sha256": "fed7df11303892c5c5e0510df5d009e79195d699565c89fa0e5b6234c26729e1"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-014.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.14.woff2",
+          "bytes": 15980,
+          "sha256": "e6f29e6c70d8866a8f984224d3c5f1dda492709e50b8e6897cf2df7614df8715"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-015.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.15.woff2",
+          "bytes": 18344,
+          "sha256": "371e29a8d87d45bd823adb1742e87ec07279f87c056cabda779fb9612e92d352"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-016.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.16.woff2",
+          "bytes": 15168,
+          "sha256": "dc1a71c13eb67c22f0c18969b69e9a3d4d3ec5bd2794925aab29e20f90b337e5"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-017.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.17.woff2",
+          "bytes": 17392,
+          "sha256": "06819678c7cb60704984aae9fdcee161e4e65b4c649efb5ad6d331a7c3775332"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-018.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.18.woff2",
+          "bytes": 14964,
+          "sha256": "f98bf59f8e2e6772e101fc98204708893ece722c9cea3dfdf64824b3fdfef9b8"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-019.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.19.woff2",
+          "bytes": 17528,
+          "sha256": "b8d3dedf32e34bf3ad9bd90e32a81af83a4d9f4e18eee34dfef28d4d72c2af33"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-020.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.20.woff2",
+          "bytes": 13720,
+          "sha256": "9dad0b4b9369392635db3b379b66eacff6f72209b0012fb7f1ad9dabae53e1d7"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-021.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.21.woff2",
+          "bytes": 16020,
+          "sha256": "30dd63919d31ec8647a037fd17b10bb19ab09e0ed8be8d52e016ee30ad60033a"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-022.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.22.woff2",
+          "bytes": 15736,
+          "sha256": "c36d0f79c6d6f33cd64e092f331a75318dcb5a3e058451189aad2f10ef5d19ef"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-023.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.23.woff2",
+          "bytes": 23088,
+          "sha256": "50742366823815619cdc9af33c62a72fc94acd724f626b4d9a001391345bc107"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-024.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.24.woff2",
+          "bytes": 18716,
+          "sha256": "4c4ff6b10e9b81bd4f4300a3eeb3f4d170b3663021f63c1fcdc1c2c0226aff46"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-025.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.25.woff2",
+          "bytes": 17708,
+          "sha256": "c54ea90b34a46c2647de36065c8c45a72e5f86c01577864c985bcdbd0c21027f"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-026.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.26.woff2",
+          "bytes": 13716,
+          "sha256": "6e12e248f0dbdb9697df9cdb16663dbf5200148f270b13c6bc14f0c736cb2f7b"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-027.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.27.woff2",
+          "bytes": 13100,
+          "sha256": "07868eb00c6aa70012046527bb84174c70cbe4d41bf065cecae9cebafd4372c5"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-028.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.28.woff2",
+          "bytes": 16548,
+          "sha256": "df2802185caa07bfca1470d7addad97596cb5ab87fd98215fe8b07e3575d7025"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-029.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.29.woff2",
+          "bytes": 13352,
+          "sha256": "95dfceb711cece8eecd1d5e0d4f749bcb073154fef7eb2aa2e35e472ef606f09"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-030.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.30.woff2",
+          "bytes": 17448,
+          "sha256": "09a31f457be45930ddeb8eaf76b1c301d492f16993033ca58192b246ad584fd6"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-031.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.31.woff2",
+          "bytes": 18760,
+          "sha256": "1339247bc3bc8d5abaf18f65a57820a9a3985bfb6693571262c72fb97578c148"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-032.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.32.woff2",
+          "bytes": 17316,
+          "sha256": "c52c25a3bf60082e748e221c4c86e77c62057f3f37bf2e67c2d4d17bb66a31cd"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-033.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.33.woff2",
+          "bytes": 12924,
+          "sha256": "1b26af02392e6e76af635c9fd21dede599cb940fd84e80cbc69823aef9d18014"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-034.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.34.woff2",
+          "bytes": 18688,
+          "sha256": "1ee5a969fc61d1f5ed01a868ebdae399bb3e7c1baf72ea672746e513293925ba"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-035.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.35.woff2",
+          "bytes": 16356,
+          "sha256": "4c716ffd14f5e6e8a750d5dab52028f29db07223f7a82f16506f3849795e69e0"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-036.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.36.woff2",
+          "bytes": 14176,
+          "sha256": "f61bad567b2d8d8f1050fdc3467c6ab4b377e2913bf592d451497a84e4b37733"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-037.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.37.woff2",
+          "bytes": 16504,
+          "sha256": "ed4d7b9673ad67ab0b76cf61c6f19df8aebbca0bb86466e877281191509b81b0"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-038.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.38.woff2",
+          "bytes": 13624,
+          "sha256": "6738fcd0040612fd49c793e68b5b8aa96eea4f07fc7229dcbda62bc4e1fc3216"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-039.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.39.woff2",
+          "bytes": 18700,
+          "sha256": "d5b12fda32d52ebc9e138ff9e9e52c345c487f83f618cf7be6eb37c185a34980"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-040.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.40.woff2",
+          "bytes": 15144,
+          "sha256": "367e1dcf7d361b167ba25bb29562d693b2fc9d24fd0bce8e39522c132ee3722f"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-041.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.41.woff2",
+          "bytes": 17112,
+          "sha256": "012151390361aaa28c7ce374fabe28245c7ce2198132f9f845f936869c034f1c"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-042.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.42.woff2",
+          "bytes": 14244,
+          "sha256": "aa6c4d1ea8b64f7c506853d482e39eecdded60fccec128a5656b2c3e2a6186d3"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-043.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.43.woff2",
+          "bytes": 13604,
+          "sha256": "663163b055c4ce8624770e8a55414b0e76bc3f33a9e009549a558aee7d079ec0"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-044.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.44.woff2",
+          "bytes": 14624,
+          "sha256": "be1e31cf3911b6e5b9d4708f91267bb14387e06cbcf6d09d6ecb815f4e8df9bf"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-045.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.45.woff2",
+          "bytes": 12332,
+          "sha256": "b2e16371f5201d0c53b421ecd3f721dd109648ccd9290cfd30e914537a888b60"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-046.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.46.woff2",
+          "bytes": 11136,
+          "sha256": "c184181ec657c1d17d1eaac5dfab0efb9e3c2bdc58e01bb1ba66b775796324b0"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-047.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.47.woff2",
+          "bytes": 13360,
+          "sha256": "cf250d7d5bf7c1c91f4c89726b4c15fec3bec786df3cb8638d4285313ff08187"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-048.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.48.woff2",
+          "bytes": 14028,
+          "sha256": "774fe983a4fd020c74c32189c97e0b9c58565a08a815470c2b0b136aa21a6702"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-049.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.49.woff2",
+          "bytes": 13220,
+          "sha256": "a00db95117cb3706add73a8ca79fa98008e7a5579ab7c8a9cfa3b0e816121193"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-050.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.50.woff2",
+          "bytes": 6156,
+          "sha256": "95c31fc7484f0e88705af8b259a6231905a46a87ca90d654d60b6be404baeeb8"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-051.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.51.woff2",
+          "bytes": 3016,
+          "sha256": "a1708c996276e1ddf1790a121e06752e52438f6caeea5a52450fd6c86c5b0f42"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-052.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.52.woff2",
+          "bytes": 11072,
+          "sha256": "4585b90c3c45b1aa6277520c2fdcf05778057822ea89cf4b2c5a907b41fb1793"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-053.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.53.woff2",
+          "bytes": 6324,
+          "sha256": "b8937338e7604cbae506ea6ba00281d8b2e1b2dd2f4ef05fee82e3a3147dc59a"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-054.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.54.woff2",
+          "bytes": 2156,
+          "sha256": "900d74b9d4841598ba60f4c0423038cafc43ba3c96567e8a488683da3a9da387"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-055.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.55.woff2",
+          "bytes": 18236,
+          "sha256": "bbf7604d3691903cf7cf7a3450a3ab771df13b730be57b850cbe4f91c496c99b"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-056.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.56.woff2",
+          "bytes": 7188,
+          "sha256": "e390fe4ea69235b6eb93dfb18a04dc760cb83d6c6af3801b304304fd81ec0136"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-057.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.57.woff2",
+          "bytes": 2568,
+          "sha256": "1e05e6988c0b549b828b280ec854a1500fde495bf7c7cf3e093661e87557652a"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-058.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.58.woff2",
+          "bytes": 6908,
+          "sha256": "055197452e5022db8cc70fe0a3a523b9f7120805cfdc9b31822dcef93cba0426"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-059.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.59.woff2",
+          "bytes": 8584,
+          "sha256": "b84ef3b0f02097e636e460fee4b8eb58c57ee7c5d6701443280e19704463fa3e"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-060.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.60.woff2",
+          "bytes": 9752,
+          "sha256": "641c8154ad0abf54034d5634c6d5cde32a334db9569ef82c563991e4bccac2a4"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-061.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.61.woff2",
+          "bytes": 9532,
+          "sha256": "4c6e2f7eef418f3a96e70023157487bc5d825c2c43ecfa752c5305b31ae0527a"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-062.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.62.woff2",
+          "bytes": 8796,
+          "sha256": "fc06c82477b15b5cc86e4ef47ff83385398b35a8465a99a8840d65002f1bef74"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-063.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.63.woff2",
+          "bytes": 7980,
+          "sha256": "5600bfc967b880f2ca7553b1f4c0d34bec06c3384b47beedf8d191649f2c4795"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-064.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.64.woff2",
+          "bytes": 10076,
+          "sha256": "4dee13077567b550166f468bfd0f8203b53b6b9bf1f446a7720a9417f4bea00b"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-065.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.65.woff2",
+          "bytes": 9516,
+          "sha256": "b4da9cea2d34f9281281254be8d750f6673b3259c46215b670cc964b6c73a351"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-066.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.66.woff2",
+          "bytes": 8340,
+          "sha256": "dd0d86a44ab37ab1135aaee06c6fa116381f7ce3e3e88fbb5109b6e0b9ab96f8"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-067.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.67.woff2",
+          "bytes": 8324,
+          "sha256": "7d41b25cc019a3b24405c863b0dfc555567856304a7ff712d6c7df54737eb722"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-068.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.68.woff2",
+          "bytes": 9336,
+          "sha256": "be65e2a259736f2fce09a8c15f6459f3311ee52be224e6f77592e54f8b6c5027"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-069.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.69.woff2",
+          "bytes": 8776,
+          "sha256": "7a8adc05ade7e4a2f4d36df507715ad01aa42d76276e617ab193e532a6b1648d"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-070.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.70.woff2",
+          "bytes": 8784,
+          "sha256": "4d27eb90f21a3609921238f0fa4d6b23caee6db0be6565f29e3e899cc28ce87a"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-071.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.71.woff2",
+          "bytes": 8468,
+          "sha256": "5433d717857727865c97b3162d4299f2115959008b461d57f2731d645f42a062"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-072.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.72.woff2",
+          "bytes": 9560,
+          "sha256": "52b552c599745f352e0028dc1ecdaf1397272b8cb0b6b2f9cdc3f8121d5e3695"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-073.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.73.woff2",
+          "bytes": 8984,
+          "sha256": "54e173aa629b5999fe7e541f34ec0928aa9e42c2b30e3ef8332b539c8e55a74d"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-074.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.74.woff2",
+          "bytes": 8220,
+          "sha256": "a50508981b664b08559ea85124943e06e02c2326eb318513d7bb4ee316c2e5be"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-075.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.75.woff2",
+          "bytes": 8496,
+          "sha256": "9315fe693737ae398d1245df7cd39d1b4d9429683f55a2995a319f94f1e558f0"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-076.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.76.woff2",
+          "bytes": 8236,
+          "sha256": "a9b7985443a74bc4b0e355720afc44011a58a5d29ae863a74b296bf7d0426110"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-077.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.77.woff2",
+          "bytes": 8912,
+          "sha256": "bb415cdd8f561fa7bf7776efd173585711c3867d82018c6deb0d880fc5315edd"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-078.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.78.woff2",
+          "bytes": 9200,
+          "sha256": "8d042c2650498e1872a2f6bfa90f8076b583d69a8bc1d73d45afb3ec09218685"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-079.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.79.woff2",
+          "bytes": 8760,
+          "sha256": "949f5199f1269b3ad058a709929370b7d77a8b51e488aaeb936c86102efb690b"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-080.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.80.woff2",
+          "bytes": 8324,
+          "sha256": "1b060c9887d0e4b241576a4189a2e47c57a7a868c00ee183b35d0880a3c16771"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-081.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.81.woff2",
+          "bytes": 8116,
+          "sha256": "45574c636110fe09565850650f0c8394517fee3309a993b2daff85d3803f54b8"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-082.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.82.woff2",
+          "bytes": 8608,
+          "sha256": "d8592ab1a0f09833c3f3d567b4de5f69f03672b8d2032c4e1c33e5485ffdee69"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-083.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.83.woff2",
+          "bytes": 8768,
+          "sha256": "2e0966253bcfa90d4e593c4e6eecdb58c019ce4604b3b83b9047142b34925f7e"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-084.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.84.woff2",
+          "bytes": 8280,
+          "sha256": "a59977fc2652d95aecd31e0e45931242a05bc5326871016ce9dda58f5a8314f9"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-085.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.85.woff2",
+          "bytes": 7916,
+          "sha256": "fc2504c6cd2897899a32eefad907830bcf699271622b4640c921faee7a2e8961"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-086.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.86.woff2",
+          "bytes": 8028,
+          "sha256": "1281f14b555b34dd1f4b11c6c51833d1fe78db4eaf2dab4cb00178a05e4f250f"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-087.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.87.woff2",
+          "bytes": 8852,
+          "sha256": "bf78ea8550d54b2dceb43fab82ae26c4d52c39dc5f40329a5955517f6972f6fc"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-088.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.88.woff2",
+          "bytes": 7972,
+          "sha256": "ebfcea148cd43753cf6a38dba73b22befe1f41cf9091f25a3b255d735fcb166d"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-089.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.89.woff2",
+          "bytes": 8396,
+          "sha256": "19e7eaabc08bb6f700a45e66677a609d4667d68b8345fdd2f72b72777175c693"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-090.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.90.woff2",
+          "bytes": 8672,
+          "sha256": "e922f80ffbe367e241b1a999946755b9069a7cf93a706fedc4c2b14e136ae33b"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-091.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.91.woff2",
+          "bytes": 8528,
+          "sha256": "0ad4894dc779f16559dfabffa3a0b445233efde31d8b4cb6fd3507653de1759a"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-092.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.92.woff2",
+          "bytes": 8168,
+          "sha256": "a29439e2be330c4bdcb13be9c1080d975292d8e6b66a93e91dab311a12571bd7"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-093.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.93.woff2",
+          "bytes": 8180,
+          "sha256": "368a01fff301e2fe31d7d6fedae53cc455e3d191627fe08b31fd681b87cd6e2e"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-094.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.94.woff2",
+          "bytes": 8660,
+          "sha256": "6152adb072c50a4638bd022e39b928b40cc70771faa7c8c32f3fc1656acf67ae"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-095.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.95.woff2",
+          "bytes": 7984,
+          "sha256": "441ec7a62ae526c9a1d0c6c6a2a9d5c7dc7b4d8bc1591c798399af06a4c92341"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-096.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.96.woff2",
+          "bytes": 8120,
+          "sha256": "4fba24c31d3e9894844477239a26c9d637331ed6bb15083ca2acc1ad82285d99"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-097.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.97.woff2",
+          "bytes": 7852,
+          "sha256": "9afe09e19d28d4f6897db8013db8db7d09a10f9bb0a53d7e2cc029298ca01f66"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-098.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.98.woff2",
+          "bytes": 8260,
+          "sha256": "b9dc0696248b1f058a03fc09c82d502d6aad688cd57ca2db0396fcd0a3bcf434"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-099.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.99.woff2",
+          "bytes": 8836,
+          "sha256": "285f4c778e3d044ad3240ff478b2af74ff4dbc11e5b9891e342971aee0122f56"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-100.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.100.woff2",
+          "bytes": 8592,
+          "sha256": "7a67a6f007c9595d9b27397b914f682dbfda638f8acfd536dd7568aa1fbdd175"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-101.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.101.woff2",
+          "bytes": 7304,
+          "sha256": "689d7bb2bafb748043324fa0f662daa5af2b57476f5435d2cabd8b21e448f2b9"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-102.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.102.woff2",
+          "bytes": 7936,
+          "sha256": "7d9e50cc6130f146388758683931440bd6664df6b096c4b401d72b6bf2d49afc"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-103.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.103.woff2",
+          "bytes": 8236,
+          "sha256": "98f5d82869b4652d3b7044b2ab1fe33ea8c75599360b83fdf00f24a98696699c"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-104.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.104.woff2",
+          "bytes": 7840,
+          "sha256": "f9b650cf5f34824a02d5ce46807312e8a5334fbea57b7b34c578004a5b93aa3a"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-105.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.105.woff2",
+          "bytes": 8164,
+          "sha256": "5889e401b7e885c521194e56b60999150eec07dbde6496a595b280b052d2f8cf"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-106.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.106.woff2",
+          "bytes": 8856,
+          "sha256": "c4d29d807e8a27b01b849b552a176e89990b898541b9500c3f22efd3ab77cd0a"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-107.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.107.woff2",
+          "bytes": 7912,
+          "sha256": "a61ad37e461082444dba804ced80af6c3afec606c246cbd1921cc8dc68c1ebe3"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-108.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.108.woff2",
+          "bytes": 8572,
+          "sha256": "28907b9c22ddcd18f0c94dc1b7e66653d6e2d0d3a095257cceb922c65056318b"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-109.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.109.woff2",
+          "bytes": 7172,
+          "sha256": "616243829e8d4ff788c450551c7ddc3c9d9b0e09b22eb9584a1151b13fc850ad"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-110.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.110.woff2",
+          "bytes": 7492,
+          "sha256": "bd1bbd4a644f328f50abb8b99fb3ad923d949c8ebff7de6f28ecfb778da0db6f"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-111.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.111.woff2",
+          "bytes": 7940,
+          "sha256": "2c5e6484104ab2b0e20939839a02282ebd067e96d3fb71497f3e33ba9cc682e6"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-112.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.112.woff2",
+          "bytes": 7292,
+          "sha256": "7a0ce6eac09dade061b9ca24fbdd7ec86b23d969f779101f82e96ca72b492a6c"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-113.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.113.woff2",
+          "bytes": 7032,
+          "sha256": "39e55134ede66270b3e0b9e7cf1ad04211178d6c053c7c293cf88d17837399c8"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-114.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.114.woff2",
+          "bytes": 6812,
+          "sha256": "31392d8ff78ca42adea6c91f1f2b07e9c81863f67a0d5cc906819557776b9e7e"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-115.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.115.woff2",
+          "bytes": 7336,
+          "sha256": "5f95fae4d9126ef2d754505c4d87cd5675d9e41b246e154be9faac335381cfbd"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-116.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.116.woff2",
+          "bytes": 7652,
+          "sha256": "fd2794460df9e6d2a23a5a3e3d6b31396b69b314a684383dcc4c014986c5e8b7"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-117.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.117.woff2",
+          "bytes": 5772,
+          "sha256": "687e47503e91cc1a2942a2676d101e73bcc371c57084b98b53b2eee2088958fe"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-118.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.118.woff2",
+          "bytes": 13600,
+          "sha256": "400397b3cc5573c354c8b87ae3e01357fcdb2c0833a1982c2b2cf50617e9e4db"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-japanese-119.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RrN9VvQ5-XhYI4js5iHGBltGPauHy1XpPvPqx0w.119.woff2",
+          "bytes": 17640,
+          "sha256": "db139ecd453a6ce65b622a3ce4532feabc9fa8af66620d906dcb04d4c1bdb165"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-latin-ext.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RnNNfuix8FAI68w.woff2",
+          "bytes": 2720,
+          "sha256": "87390b8c05041852c6a98b5b2fff41ea03c5b68960fd2ba49a228e2de4bd5c85"
+        },
+        {
+          "path": "fonts/plex-sans-jp/normal-500-latin.woff2",
+          "source": "https://fonts.gstatic.com/s/ibmplexsansjp/v8/Z9XKDn9KbTDf6_f7dISNqYf_tvPT7N7RnN1fuix8FAI.woff2",
+          "bytes": 21284,
+          "sha256": "7c8211cc34320b6c0de2ee489cb8ded302eafbeb7f481e575dc1cc2fd28391ed"
+        }
+      ]
+    }
+  ]
+}

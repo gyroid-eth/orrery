@@ -63,15 +63,54 @@ class LocalAssets(HTMLParser):
             self.urls.append(url)
 
 
-def test_both_pages_load_the_bundled_sheet_and_no_font_host():
-    for page in ("cockpit.html", "tour.html"):
-        text = (BRIDGE / page).read_text(encoding="utf-8")
-        assert 'href="fonts.css"' in text, page
-        for host in ("fonts.googleapis.com", "fonts.gstatic.com", "use.typekit", "cdn.jsdelivr"):
-            assert host not in text, (page, host)
+REPO = BRIDGE.parent
+FONT_HOSTS = ("fonts.googleapis.com", "fonts.gstatic.com", "fonts.bunny.net",
+              "use.typekit", "cdn.jsdelivr.net", "fonts.cdnfonts.com")
+
+
+def shipped_pages() -> list[Path]:
+    """Every .html this repo ships: the backend's pages, the Tauri frontend and
+    the checkout's own landing page. A page nobody links to still ships."""
+    pages = [p for p in (BRIDGE.rglob("*.html")) if "vendor" not in p.parts]
+    pages += [p for p in (REPO / "app").rglob("*.html") if "node_modules" not in p.parts]
+    pages += list(REPO.glob("*.html"))
+    return sorted(set(pages), key=str)
+
+
+def test_no_shipped_page_reads_an_external_font_host():
+    pages = shipped_pages()
+    assert (BRIDGE / "cockpit.html") in pages and (BRIDGE / "tour.html") in pages
+    assert (REPO / "app" / "src" / "index.html") in pages
+    assert (REPO / "index.html") in pages
+    for page in pages:
+        text = page.read_text(encoding="utf-8")
+        for host in FONT_HOSTS:
+            assert host not in text, (page.relative_to(REPO), host)
         parsed = LocalAssets()
         parsed.feed(text)
         assert [url for url in parsed.urls if url.startswith(("http://", "https://", "//"))] == [], page
+
+
+def test_every_local_style_sheet_a_page_links_exists():
+    for page in shipped_pages():
+        text = page.read_text(encoding="utf-8")
+        for href in re.findall(r'<link[^>]+rel="stylesheet"[^>]+href="([^"]+)"', text):
+            assert not href.startswith(("http://", "https://", "//")), (page, href)
+            target = (page.parent / href).resolve()
+            assert target.is_file(), (page.relative_to(REPO), href)
+
+
+def test_the_pages_that_can_reach_the_bundle_link_it():
+    # The backend's pages and the checkout's landing page sit beside bridge/, so
+    # they take the bundled sheet; the Tauri splash is bundled from app/src and
+    # cannot see bridge/, so it keeps the OS faces (and must not name a font CDN).
+    for name in ("cockpit.html", "tour.html"):
+        assert 'href="fonts.css"' in (BRIDGE / name).read_text(encoding="utf-8"), name
+    assert 'href="bridge/fonts.css"' in (REPO / "index.html").read_text(encoding="utf-8")
+    splash = (REPO / "app" / "src" / "index.html").read_text(encoding="utf-8")
+    assert "fonts.css" not in splash
+    styles = (REPO / "app" / "src" / "styles.css").read_text(encoding="utf-8")
+    assert "SFMono-Regular" in styles and "Georgia" in styles
 
 
 def test_the_sheet_names_no_external_url():
@@ -122,6 +161,33 @@ def test_every_face_is_served_by_the_private_app(monkeypatch, tmp_path):
                     assert len(body) > 0
 
     asyncio.run(scenario())
+
+
+def test_the_manifest_records_every_file_and_its_source():
+    import hashlib
+    import json
+
+    manifest = json.loads((FONT_DIR / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["source"].startswith("Google Fonts CSS API")
+    recorded = {}
+    for family in manifest["families"]:
+        assert re.fullmatch(r"v\d+", family["version"]), family
+        assert family["css_url"].startswith("https://fonts.googleapis.com/css2?")
+        for entry in family["files"]:
+            recorded[entry["path"]] = entry
+    bundled = {p.relative_to(BRIDGE).as_posix(): p for p in FONT_DIR.rglob("*.woff2")}
+    assert set(recorded) == set(bundled)
+    for rel, entry in recorded.items():
+        assert f"/{family_version(entry['source'])}/" in entry["source"], entry
+        data = (BRIDGE / rel).read_bytes()
+        assert hashlib.sha256(data).hexdigest() == entry["sha256"], rel
+        assert len(data) == entry["bytes"], rel
+
+
+def family_version(url: str) -> str:
+    found = re.search(r"/v(\d+)/", url)
+    assert found, url
+    return found.group(0).strip("/")
 
 
 def test_licences_and_provenance_travel_with_the_files():

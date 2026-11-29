@@ -50,6 +50,13 @@ The fonts are redistributed unmodified apart from Google's own subsetting; the
 OFL permits this as long as the licence and copyright notice travel with them
 and the fonts are not sold on their own.
 
+## What was fetched
+
+`manifest.json` is the record of the download: each family's CSS URL and
+gstatic version, and for every file its versioned source URL, byte count and
+SHA-256. It is written by the same script that writes `fonts.css`, so a review
+can compare a re-fetch against it line by line.
+
 ## Regenerating
 
 ```sh

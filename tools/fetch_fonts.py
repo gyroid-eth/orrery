@@ -13,9 +13,12 @@ in bridge/fonts/README.md.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import subprocess
 import sys
+from datetime import date
 from pathlib import Path
 
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
@@ -43,6 +46,7 @@ def main() -> None:
     root = Path(sys.argv[1]).resolve()
     fonts_dir = root / "bridge" / "fonts"
     rules: list[str] = []
+    manifest: list[dict[str, object]] = []
     total = 0
     for slug, query, keep in FAMILIES:
         css = curl(f"https://fonts.googleapis.com/css2?{query}&display=swap").decode()
@@ -51,12 +55,16 @@ def main() -> None:
         subset = ""
         kept = 0
         family_bytes = 0
+        family_name = ""
+        version = ""
+        files: list[dict[str, object]] = []
         for match in TOKEN.finditer(css):
             if match.group(1):
                 subset = match.group(1)
                 continue
             block = match.group(2)
             family = re.search(r"font-family:\s*'([^']+)'", block).group(1)
+            family_name = family
             weight = re.search(r"font-weight:\s*(\d+)", block).group(1)
             style = "italic" if "italic" in block else "normal"
             ranges = re.search(r"unicode-range:([^;]+);", block).group(1).strip()
@@ -73,6 +81,11 @@ def main() -> None:
             name += ".woff2"
             data = curl(url)
             (out_dir / name).write_bytes(data)
+            found_version = re.search(r"/v(\d+)/", url)
+            if found_version and not version:
+                version = "v" + found_version.group(1)
+            files.append({"path": f"fonts/{slug}/{name}", "source": url,
+                          "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()})
             family_bytes += len(data)
             kept += 1
             total += len(data)
@@ -85,6 +98,9 @@ def main() -> None:
                 f"  src: url('fonts/{slug}/{name}') format('woff2');\n"
                 f"  unicode-range: {ranges};\n"
                 "}")
+        manifest.append({"family": family_name, "slug": slug,
+                         "css_url": f"https://fonts.googleapis.com/css2?{query}&display=swap",
+                         "version": version, "files": files})
         print(f"{slug}: {kept} files, {family_bytes / 1024 / 1024:.2f} MB")
 
     header = """/* The cockpit's type, served from this checkout instead of a font CDN.
@@ -97,7 +113,16 @@ def main() -> None:
  */
 """
     (root / "bridge" / "fonts.css").write_text(header + "\n".join(rules) + "\n")
+    # The gstatic URLs carry the font version, so the manifest is the record of
+    # exactly what was taken and when; README.md points at it.
+    (fonts_dir / "manifest.json").write_text(json.dumps({
+        "source": "Google Fonts CSS API (https://fonts.googleapis.com/css2)",
+        "fetched": date.today().isoformat(),
+        "user_agent": UA,
+        "families": manifest,
+    }, indent=2, ensure_ascii=False) + "\n")
     print(f"total {total / 1024 / 1024:.2f} MB, {len(rules)} @font-face rules")
+    print(f"manifest: {sum(len(f['files']) for f in manifest)} files recorded")
 
 
 if __name__ == "__main__":
