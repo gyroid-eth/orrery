@@ -159,6 +159,7 @@ function settingsSection(){
   let section=settings&&settings.querySelector('.flight-settings');
   if(settings&&!section){
     section=doc.createElement('section');section.className='flight-settings';
+    section.dataset.settingsBlock='getting-started';section.dataset.settingsLabel='Getting started';
     section.innerHTML='<div class="settings-section-title">Getting started</div><div class="flight-settings-actions"></div>';
     settings.querySelector('section[aria-labelledby="textSizeTitle"]').after(section);
   }

@@ -62,7 +62,7 @@
     const control=document.getElementById('colorThemePreference');
     if(control&&control.value!==preference)control.value=preference;
     const status=document.getElementById('colorThemeStatus');
-    if(status)status.textContent=preference==='system'?`currently ${mode}`:`${mode} · warm paper`;
+    if(status)status.textContent=preference==='system'?`Currently ${mode}`:(mode==='dark'?'Dark':'Light');
     const detail=Object.freeze({preference,resolved:mode,theme:mode==='light'?theme:null});
     notifyNativeShell(mode);
     notifyTelemetry(mode);
