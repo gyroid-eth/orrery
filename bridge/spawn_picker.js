@@ -52,6 +52,7 @@
       harness_not_enabled:'Enable the connection settings',
       model_mismatch:'Check the configured model',
       chat_model_required:'This model does not support chat',
+      opencode_app_required:'Free chat models require the OpenCode app',
       model_tools_unsupported:'This model does not support tool calls',
       model_metadata_unavailable:'Model capabilities are not available yet',
     };

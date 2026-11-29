@@ -33,8 +33,9 @@ def test_go_retains_its_own_picker_tab_and_route():
       const provider={id:'opencode-go',kind:'deepseek',workspace_restricted:true,
         models:[{id:'deepseek-v4.1-flash'}]};
       const [entry]=picker.entries({providers:[provider]});
-      console.log(JSON.stringify({family:entry.family, route:JSON.parse(entry.key)[0]}));
-    ''') == {'family': 'opencode-go', 'route': 'opencode-go'}
+      const unavailable=picker.unavailableReason({id:'dsh',reason:'opencode_app_required'});
+      console.log(JSON.stringify({family:entry.family, route:JSON.parse(entry.key)[0],unavailable}));
+    ''') == {'family': 'opencode-go', 'route': 'opencode-go', 'unavailable': 'Free chat models require the OpenCode app'}
 
 
 def test_go_model_picker_disables_non_chat_models_and_switches_logo_with_theme(tour_browser):
@@ -47,8 +48,11 @@ def test_go_model_picker_disables_non_chat_models_and_switches_logo_with_theme(t
       const embedding={id:'fixture-embed',display_name:'Embedding model',
         harnesses:[{id:'dsh',available:false,reason:'chat_model_required'},
           {id:'hermes',available:false,reason:'chat_model_required'}]};
+      const free={id:'fixture-free',display_name:'Free chat model',
+        harnesses:[{id:'dsh',available:false,reason:'opencode_app_required'},
+          {id:'hermes',available:false,reason:'opencode_app_required'}]};
       spawnCatalog={providers:[{id:'opencode-go',label:'OpenCode Go',workspace_restricted:true,
-        dynamic_models:true,models:[openModel,embedding]}],dirs:[]};
+        dynamic_models:true,models:[openModel,embedding,free]}],dirs:[]};
       renderProviderTabs();
       const tab=providerTabs.querySelector('[data-family="opencode-go"]');
       const mark=tab.querySelector('img');
@@ -60,9 +64,12 @@ def test_go_model_picker_disables_non_chat_models_and_switches_logo_with_theme(t
         dark:mark.getAttribute('src').endsWith('opencode-go-dark.svg'),
         blocked:modelChoices.querySelector('[value="fixture-embed"]').disabled,
         reason:modelChoices.querySelector('.unavailable .model-choice-note').textContent,
+        freeBlocked:modelChoices.querySelector('[value="fixture-free"]').disabled,
+        freeReason:modelChoices.querySelector('[value="fixture-free"]').parentElement.querySelector('.model-choice-note').textContent,
         workspace:spawnStatus.textContent};
     })()""") == {'provider': 'opencode-go', 'label': 'OpenCode Go', 'model': 'deepseek-v4.1-flash',
                  'light': True, 'dark': True, 'blocked': True, 'reason': 'This model does not support chat',
+                 'freeBlocked': True, 'freeReason': 'Free chat models require the OpenCode app',
                  'workspace': 'This connection requires an allowed workspace.'}
 
 
