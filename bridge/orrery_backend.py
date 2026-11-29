@@ -23,6 +23,8 @@ import stat
 import pathlib
 import subprocess
 import tempfile
+import threading
+import unicodedata
 import urllib.parse
 import sys
 import time
@@ -296,7 +298,6 @@ PROXY_ROUTES = {
     "/telemetry/graph": ("/api/graph", ("all", "days", "spawn_only")),
     SPAWN_CATALOG_ROUTE: ("/api/spawn-names", ()),
     "/telemetry/suggest-name": ("/api/suggest-name", ("scientist", "choices")),
-    "/telemetry/fs/dir-search": ("/api/fs/dir-search", ("q", "under")),
     "/telemetry/spawn-status": ("/api/spawn-status", ("name", "attempt_id", "mail_instance_id", "mail_agent_id")),
 }
 
@@ -3526,6 +3527,111 @@ async def serve_fs_dirs(request: web.Request) -> web.Response:
     })
 
 
+DIR_SEARCH_DEPTH = 4
+DIR_SEARCH_ENTRY_CAP = 200_000
+DIR_SEARCH_RESULT_CAP = 30
+DIR_SEARCH_SECONDS = 2.0
+DIR_SEARCH_TTL_SECONDS = 20.0
+# Folders the picker browses but a spawn folder search never needs: a home-scale
+# walk stays fast and the field answers "not found" instead of timing out.
+DIR_SEARCH_SKIP = frozenset({"library", "node_modules", "__pycache__", "venv", "vendor"})
+_dir_search_cache: tuple[str, float, list[str], bool] | None = None
+_dir_search_lock = threading.Lock()
+
+
+def _dir_search_visible(name: str) -> bool:
+    return not name.startswith(".") and name.casefold() not in DIR_SEARCH_SKIP
+
+
+def _index_dir_search(root: str) -> tuple[list[str], bool]:
+    """Directories below root, breadth first, inside the depth/entry/time budget."""
+    found: list[str] = []
+    seen: set[str] = set()
+    pending = collections.deque([(root, 0)])
+    examined = 0
+    deadline = time.monotonic() + DIR_SEARCH_SECONDS
+    while pending:
+        path, depth = pending.popleft()
+        if time.monotonic() >= deadline:
+            return found, True
+        try:
+            with os.scandir(path) as entries:
+                for entry in entries:
+                    examined += 1
+                    if examined > DIR_SEARCH_ENTRY_CAP:
+                        return found, True
+                    if not _dir_search_visible(entry.name) or entry.path in seen:
+                        continue
+                    try:
+                        # Symlinks are neither listed nor walked: they loop and
+                        # lead out of the folder the picker is browsing.
+                        if not entry.is_dir(follow_symlinks=False):
+                            continue
+                    except OSError:
+                        continue
+                    seen.add(entry.path)
+                    found.append(entry.path)
+                    if depth + 1 < DIR_SEARCH_DEPTH:
+                        pending.append((entry.path, depth + 1))
+        except OSError:
+            # An unreadable or vanished folder is skipped, never fatal.
+            continue
+    return found, False
+
+
+def _dir_search_paths(root: str) -> tuple[list[str], bool]:
+    global _dir_search_cache
+    with _dir_search_lock:
+        now = time.monotonic()
+        cached = _dir_search_cache
+        if cached is not None and cached[0] == root and now < cached[1]:
+            return cached[2], cached[3]
+        paths, truncated = _index_dir_search(root)
+        _dir_search_cache = (root, now + DIR_SEARCH_TTL_SECONDS, paths, truncated)
+        return paths, truncated
+
+
+def search_fs_dirs(query: str, under: str | None) -> dict[str, Any]:
+    """Match folder names below `under`, the folder the picker is browsing."""
+    needle = unicodedata.normalize("NFC", query.strip()).casefold()
+    if not needle:
+        return {"dirs": [], "truncated": False}
+    root = os.path.realpath(os.path.expanduser((under or "").strip() or "~"))
+    if not os.path.isdir(root):
+        return {"dirs": [], "truncated": False}
+    paths, truncated = _dir_search_paths(root)
+    matches = []
+    for path in paths:
+        name = os.path.basename(path) or path
+        folded = unicodedata.normalize("NFC", name).casefold()
+        if needle in folded:
+            matches.append((not folded.startswith(needle), folded, path, name))
+    matches.sort()
+    return {
+        "dirs": [{"name": name, "path": path} for _, _, path, name in matches[:DIR_SEARCH_RESULT_CAP]],
+        "truncated": truncated or len(matches) > DIR_SEARCH_RESULT_CAP,
+    }
+
+
+async def serve_fs_dir_search(request: web.Request) -> web.Response:
+    """Folder-name search for the spawn modal, in the browser's own scope.
+
+    The dashboard's /api/fs/dir-search only accepts paths under its configured
+    spawn roots, while /telemetry/fs/dirs lists any local folder. Searching from
+    a breadcrumb outside those roots (home, for one) answered 400 and the picker
+    showed "Folder search failed"; the backend answers it here on the same
+    localhost-only boundary as the browser instead.
+    """
+    query = request.query
+    if ("q" not in query or set(query) - {"q", "under"}
+            or any(len(query.getall(key)) != 1 for key in query)):
+        return web.json_response({"error": "QUERY_INVALID"}, status=400)
+    term, under = query["q"], query.get("under")
+    if len(term) > 255 or (under is not None and len(under) > 4096):
+        return web.json_response({"error": "QUERY_INVALID"}, status=400)
+    return web.json_response(await asyncio.to_thread(search_fs_dirs, term, under))
+
+
 def _collect_skills(root: str) -> list[dict[str, str]]:
     """`<root>/<name>/SKILL.md` entries, plus Codex's bundled `.system/<name>`."""
     found: list[dict[str, str]] = []
@@ -5864,7 +5970,7 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app.router.add_get("/telemetry/clipboard/files", serve_clipboard_files)
     app.router.add_post("/telemetry/clipboard/attachments", serve_clipboard_attachments)
     app.router.add_get("/telemetry/fs/dirs", serve_fs_dirs)
-    app.router.add_get("/telemetry/fs/dir-search", proxy_dashboard)
+    app.router.add_get("/telemetry/fs/dir-search", serve_fs_dir_search)
     app.router.add_route("*", "/network", proxy_dashboard_passthrough)
     app.router.add_route("*", "/network/{tail:.*}", proxy_dashboard_passthrough)
     app.router.add_post("/api/exit", desktop_exit)

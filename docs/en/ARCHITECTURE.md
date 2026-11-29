@@ -51,6 +51,7 @@ Pane attach is deferred until the browser selects a session. A recorder connecti
 | `GET /telemetry/sessions` | tmux inventory and the interactive client flag |
 | `GET /telemetry/skills` | Harness-specific built-ins and skills. Codex uses the verified pane's native catalog. [Skill and command suggestions](usage.md#skill-and-command-suggestions) |
 | `GET /telemetry/fs/dirs?path=` | Directory browser excluding hidden entries. Up to 200, no root allowlist |
+| `GET /telemetry/fs/dir-search?q=&under=` | Folder name search answered by the backend. Same scope as the browser, four levels, up to 30 matches, unreadable folders skipped |
 | `* /network` | Embed of the ORRERY Telemetry dashboard root |
 | `* /network/<tail>` | Passthrough under the ORRERY Telemetry dashboard root |
 | `* /api/<tail>` | ORRERY Telemetry API passthrough |

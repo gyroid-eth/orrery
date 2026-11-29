@@ -35,6 +35,7 @@ def run_cases(tmp_path, monkeypatch, cases):
         return web.json_response({"ok": True})
     monkeypatch.setattr(ob, "websocket_handler", ok)
     monkeypatch.setattr(ob, "serve_fs_dirs", ok)
+    monkeypatch.setattr(ob, "serve_fs_dir_search", ok)
     monkeypatch.setattr(ob, "serve_clipboard_files", ok)
 
     async def scenario():
@@ -77,7 +78,8 @@ def test_own_page_and_local_processes_keep_the_pane_socket(tmp_path, monkeypatch
     assert statuses == [200, 200, 200]
 
 
-@pytest.mark.parametrize("path", ["/telemetry/fs/dirs?path=/", "/telemetry/clipboard/files"])
+@pytest.mark.parametrize("path", ["/telemetry/fs/dirs?path=/", "/telemetry/fs/dir-search?q=x&under=/",
+                                  "/telemetry/clipboard/files"])
 def test_foreign_pages_cannot_read_local_files(tmp_path, monkeypatch, path):
     statuses = run_cases(tmp_path, monkeypatch, lambda port: [
         (path, {"Origin": "https://evil.example"}),

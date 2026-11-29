@@ -314,7 +314,7 @@ Displays `AGENTSTACK_SPAWN_DIRS` preset chips and an exact-path input. Persist p
 
 Typeahead does not leave `AGENTSTACK_SPAWN_ROOTS` or suggest hidden directories, `..`, or symlinks outside a root.
 
-In the ORRERY folder picker, the breadcrumbs set the scope for a name search. With an empty query, the picker shows the current folder’s children. As you type, it shows matches below the current folder by relative path. Use the arrow keys to move and Enter to open a child folder or select a search result. The [folder search API](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.en.md#get-apifsdir-search) describes the scope and limits.
+In the ORRERY folder picker, the breadcrumbs set the scope for a name search. With an empty query, the picker shows the current folder’s children. As you type, it shows matches below the current folder by relative path. Use the arrow keys to move and Enter to open a child folder or select a search result. The backend answers the search over the same folders the browser lists, so it also works outside `AGENTSTACK_SPAWN_ROOTS` (home, for one). It looks up to four levels below the scope, skips hidden folders, `Library`, `node_modules`, `__pycache__`, `venv`, `vendor`, unreadable folders and symlinks, and returns up to 30 matches with `truncated` when a limit omitted some.
 
 ### Task and ADVANCED
 
