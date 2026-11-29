@@ -51,6 +51,18 @@ def use_roots(monkeypatch, *roots):
 
     monkeypatch.setenv("AGENTSTACK_SPAWN_ROOTS", os.pathsep.join(map(str, roots)))
     monkeypatch.delenv("AGENTSTACK_SPAWN_DIRS", raising=False)
+    # A CI temporary folder may live on another filesystem than the real home
+    # (tmpfs); the tree under test is one volume as far as the search is
+    # concerned, so the per-test device checks stay about the tree itself.
+    base = os.path.commonpath([str(root) for root in roots])
+    home = os.path.realpath(os.path.expanduser("~"))
+    real = ob._dir_search_device
+
+    def devices(path):
+        text = str(path)
+        return 1 if text.startswith(base) or text == home else real(path)
+
+    monkeypatch.setattr(ob, "_dir_search_device", devices)
     ob._dir_search_cache.clear()
 
 

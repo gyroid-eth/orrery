@@ -637,8 +637,10 @@ export PORT
 export ORRERY_DASHBOARD_URL="$dashboard_url"
 [ -n "$project_key" ] && export ORRERY_PROJECT_KEY="$project_key"
 [ -n "$mail_db" ] && export ORRERY_MAIL_DB="$mail_db"
-if [ -n "$spawn_roots" ]; then export AGENTSTACK_SPAWN_ROOTS="$spawn_roots"; fi
-if [ -n "$spawn_dirs" ]; then export AGENTSTACK_SPAWN_DIRS="$spawn_dirs"; fi
+# The start block is also run on its own by the launcher tests, where these may
+# be unset: read them defensively under `set -u`.
+if [ -n "${spawn_roots:-}" ]; then export AGENTSTACK_SPAWN_ROOTS="$spawn_roots"; fi
+if [ -n "${spawn_dirs:-}" ]; then export AGENTSTACK_SPAWN_DIRS="$spawn_dirs"; fi
 
 say ""
 say "Starting the ORRERY cockpit backend on port ${PORT} ..."
