@@ -806,7 +806,7 @@ BACKEND_COMMIT = _checkout_commit()
 # app window and browser tabs. Drafts, histories and caches stay per window.
 # Mirrors SYNC_RE in bridge/prefs_sync.js.
 PREFS_KEY_RE = re.compile(
-    r"^(oc-(term-|mini-|split-|pinned-|settings-)|oc-mail-(view|layout-v1)$|orrery\.(color-theme|spawn-advanced)"
+    r"^(oc-(term-|mini-|split-|pinned-|settings-|button-)|oc-mail-(view|layout-v1)$|orrery\.(color-theme|spawn-advanced)"
     r"|orrery\.demo\.shared\.v1$|agentstack\.theme-profile\.v1\.state$|agentdash\.(netparams|netctl|holdMs))"
 )
 PREFS_MAX_VALUE = 16 * 1024

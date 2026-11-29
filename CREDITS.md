@@ -536,6 +536,17 @@ Claude Code and Codex reuse the provider marks credited above. Marks identify
 software and do not imply endorsement.
 
 
+## 同梱するアイコン
+
+`bridge/icons.js` の `<symbol>` 束は、以下の固定版 npm 配布物から取り出した正規のパスです。実行時に外部 CDN から取得しません。取得元の tarball・integrity・SHA-256 と、各パッケージのライセンス全文は [`bridge/vendor/icons/manifest.json`](bridge/vendor/icons/manifest.json) と `bridge/vendor/icons/` に記録しています。
+
+| パッケージ / 版 | ライセンス | 出典 | 使う場所 |
+| --- | --- | --- | --- |
+| `@phosphor-icons/core@2.1.1` | MIT | [Phosphor Icons](https://github.com/phosphor-icons/core) | ボタン様式 B（`regular` / `duotone`）と C（`light` / `regular`） |
+| `lucide-static@1.84.0` | ISC | [Lucide](https://github.com/lucide-icons/lucide) | ボタン様式 A（24×24、stroke 1.65、round） |
+
+ORRERY 固有の Planetarium・Mini graph・Timeline の 3 種は、上の 2 族それぞれの格子・線幅に合わせて本リポジトリで描いたものです。ほかのパスは各パッケージの形を変えずに収録しています。
+
 ## 同梱する端末ライブラリ
 
 xterm と addon は、以下の固定版の npm 配布物をそのまま同梱しています。外部 CDN からの実行時の取得は不要です。各パッケージの MIT ライセンス全文を同じディレクトリの `LICENSE` に保持しています。

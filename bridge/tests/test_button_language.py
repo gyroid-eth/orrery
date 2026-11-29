@@ -1,0 +1,121 @@
+"""The shared button/icon language and the two Reader rows that use it.
+
+The icon bundle is generated from pinned packages; these checks keep every
+logical name in all three families, and keep the Reader region on the shared
+component instead of drifting back to one-off boxes and text glyphs.
+"""
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+BRIDGE = Path(__file__).resolve().parents[1]
+ICONS = (BRIDGE / 'icons.js').read_text()
+COCKPIT = (BRIDGE / 'cockpit.html').read_text()
+BUTTON_CSS = (BRIDGE / 'button_language.css').read_text()
+
+
+def logical_names():
+    match = re.search(r'var NAMES=(\[[^\]]*\])', ICONS)
+    assert match, 'icons.js must declare its logical names'
+    return json.loads(match.group(1))
+
+
+def symbols():
+    return dict(re.findall(r'<symbol id="([^"]+)" viewBox="([^"]+)">', ICONS))
+
+
+def test_icon_bundle_has_every_viewbox_and_every_family():
+    found = symbols()
+    assert len(found) == len(re.findall(r'<symbol ', ICONS)), 'every symbol needs an id and a viewBox'
+    assert len(found) == len(set(found)), 'symbol ids must be unique'
+    for name, viewbox in found.items():
+        assert name.startswith(('ico-a-', 'ico-b-', 'ico-c-')), name
+        assert viewbox in ('0 0 24 24', '0 0 256 256'), (name, viewbox)
+    for name in logical_names():
+        assert f'ico-a-{name}' in found
+        assert f'ico-b-{name}' in found
+        assert f'ico-b-{name}-duotone' in found
+        assert f'ico-c-{name}' in found
+        assert f'ico-c-{name}-regular' in found
+
+
+def test_custom_orrery_glyphs_have_both_families():
+    assert {'planetarium', 'network', 'timeline'} <= set(logical_names())
+    found = symbols()
+    for name in ('planetarium', 'network', 'timeline'):
+        assert found[f'ico-a-{name}'] == '0 0 24 24'
+        assert found[f'ico-b-{name}'] == '0 0 256 256'
+
+
+def reader_region():
+    start = COCKPIT.index('<span class="oc-tray oc-tray--m" id="readerHeaderTray"')
+    end = COCKPIT.index('</span>', start)
+    return COCKPIT[start:end + len('</span>')]
+
+
+def buttons(markup):
+    result = []
+    for match in re.finditer(r'<button\b([^>]*)>(.*?)</button>', markup, re.S):
+        attrs, inner = match.groups()
+        result.append((dict(re.findall(r'([a-z-]+)="([^"]*)"', attrs)), inner))
+    return result
+
+
+def test_reader_header_is_the_shared_component_without_text_glyphs():
+    region = reader_region()
+    rows = buttons(region)
+    assert {attrs.get('id') for attrs, _ in rows} == {'conversationToggle', 'panePopout', 'paneReturn'}
+    found = set(symbols())
+    for attrs, inner in rows:
+        classes = set(attrs.get('class', '').split())
+        assert {'oc-btn', 'oc-btn--standard', 'oc-btn--m'} <= classes, attrs
+        assert attrs.get('title') and attrs.get('aria-label'), attrs
+        assert not re.sub(r'<[^>]+>', '', inner).strip(), 'icon-only keys must not carry text'
+        assert not re.search(r'[−+×↗]', attrs.get('title', '') + attrs.get('aria-label', ''))
+        hrefs = re.findall(r'<use\b[^>]*href="#([^"]+)"', inner)
+        assert len(hrefs) == 5, (attrs.get('id'), hrefs)
+        assert set(hrefs) <= found
+        assert {h.split('-')[1] for h in hrefs} == {'a', 'b', 'c'}
+
+
+def test_preview_actions_use_the_bundle_and_a_tray():
+    preview = (BRIDGE / 'conversation_preview.js').read_text()
+    assert "const ICON_NAMES={reply:'reply',back:'back',source:'code',fullscreen:'fullscreen',reveal:'folder',close:'close'}" in preview
+    assert "oc-btn oc-btn--standard oc-btn--m conversation-preview-icon" in preview
+    assert "const actions=create('div','oc-tray oc-tray--m')" in preview
+    assert "root.OrreryButtonLanguage?.mountTray?.(actions)" in preview
+    # No component button keeps the old hand-drawn 16px glyph sizing.
+    view_css = (BRIDGE / 'conversation_view.css').read_text()
+    assert '.conversation-preview-head .conversation-preview-icon{flex:none;width:30px' not in view_css
+
+
+def test_three_styles_and_reduced_motion_are_css_only():
+    for style in 'abc':
+        assert f':root[data-button-style="{style}"]' in BUTTON_CSS
+    assert '@media (prefers-reduced-motion: reduce)' in BUTTON_CSS
+    assert 'transition:none!important' in BUTTON_CSS
+    assert 'aria-pressed="true"' in BUTTON_CSS
+    assert '--oc-r-s:999px' in BUTTON_CSS  # C is the full-circle family
+    assert 'stroke-width:1.65' in BUTTON_CSS  # A is the Lucide outline family
+
+
+def test_settings_offer_three_styles_and_default_to_b():
+    match = re.search(r'<select[^>]*id="buttonStylePreference"[^>]*>(.*?)</select>', COCKPIT, re.S)
+    assert match
+    options = re.findall(r'<option value="([abc])"([^>]*)>', match.group(1))
+    assert [value for value, _ in options] == ['a', 'b', 'c']
+    assert 'selected' in options[1][1]
+    assert 'id="buttonStyleStatus"' in COCKPIT
+    # A page with no stored choice is B before any script runs.
+    assert '<html lang="en" data-button-style="b">' in COCKPIT
+
+
+def test_style_choice_is_saved_through_the_existing_preferences():
+    script = (BRIDGE / 'button_language.js').read_text()
+    assert "STORAGE_KEY='oc-button-style'" in script
+    assert 'localStorage.setItem(STORAGE_KEY,style)' in script
+    assert "if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bindControl" in script
+    assert 'button-' in (BRIDGE / 'prefs_sync.js').read_text()
+    assert 'button-' in (BRIDGE / 'orrery_backend.py').read_text()

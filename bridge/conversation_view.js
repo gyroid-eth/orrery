@@ -145,8 +145,8 @@
     let noticeControl=toggle,noticeTimer=0,noticeTemporary=false,menuAnchor=null;
     let noticeState={text:'',label:''},noticeOverlay=null;
     const expandButton=expandControl||document.createElement('button');
-    expandButton.type='button';expandButton.className='cockpit-control pane-icon conversation-expand';expandButton.hidden=true;
-    expandButton.innerHTML=expandIcon;expandButton.setAttribute('aria-controls',panelId);
+    expandButton.type='button';expandButton.className='oc-btn oc-btn--standard oc-btn--m conversation-expand';expandButton.hidden=true;
+    expandButton.innerHTML=root.OrreryIcons?.markup('expand')||expandIcon;expandButton.setAttribute('aria-controls',panelId);
     if(!expandControl)toggle.after(expandButton);
     const el=selector=>panel.querySelector(selector);
     const scroll=el('.conversation-scroll'),eventsEl=el('.conversation-events');
