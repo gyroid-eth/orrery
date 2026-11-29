@@ -297,6 +297,7 @@ PROXY_ROUTES = {
     "/telemetry/messages": ("/api/messages-since", ("since", "limit")),
     "/telemetry/graph": ("/api/graph", ("all", "days", "spawn_only")),
     SPAWN_CATALOG_ROUTE: ("/api/spawn-names", ()),
+    "/telemetry/spawn-workspace": ("/api/spawn-workspace", ("provider", "dir")),
     "/telemetry/suggest-name": ("/api/suggest-name", ("scientist", "choices")),
     "/telemetry/spawn-status": ("/api/spawn-status", ("name", "attempt_id", "mail_instance_id", "mail_agent_id")),
 }
@@ -986,7 +987,7 @@ async def _usage_from_dashboard(request: web.Request, cache: UsageCache) -> list
     }
 
     if isinstance(entries, list):
-        reported = [p for p in ("antigravity", "dsh") if p in by_provider]
+        reported = [p for p in ("antigravity", "opencode-go", "dsh") if p in by_provider]
         omitted = "dsh" in cache.reported_providers and "dsh" not in by_provider
         if omitted:
             USAGE_LOG.warning("Telemetry /api/quotas omitted DeepSeek")
@@ -6050,7 +6051,8 @@ PUBLIC_FILES = {"/" + name: name for name in (
     "vendor/addon-web-links-0.11.0/addon-web-links.js",
 )}
 PUBLIC_FILES.update({"/cockpit-assets/" + name: "assets/" + name for name in (
-    "anthropic.svg", "openai.svg", "google.svg", "dsh.svg", "hermes.png", *LOCAL_MAKER_ASSETS,
+    "anthropic.svg", "openai.svg", "google.svg", "dsh.svg", "hermes.png",
+    "opencode-go-dark.svg", "opencode-go-light.svg", *LOCAL_MAKER_ASSETS,
 )})
 
 
@@ -6164,6 +6166,7 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app.router.add_get("/telemetry/portrait", serve_portrait)
     app.router.add_get("/telemetry/sessions", serve_sessions)
     app.router.add_get(SPAWN_CATALOG_ROUTE, proxy_dashboard)
+    app.router.add_get("/telemetry/spawn-workspace", proxy_dashboard)
     app.router.add_get("/telemetry/suggest-name", proxy_dashboard)
     app.router.add_get("/telemetry/spawn-status", proxy_dashboard)
     app.router.add_get("/telemetry/skills", serve_skills)

@@ -121,6 +121,27 @@ def test_existing_backend_endpoint_is_unchanged_without_opt_in_and_uses_one_cach
     assert len(dashboard.urls) == 1 and dashboard.urls[0].endswith('/api/quotas')
 
 
+def test_go_usage_reaches_the_header_beside_deepseek_balance(tour_browser):
+    go = dict(provider='opencode-go', status='ok', observed_at=1792370000, buckets=[
+        dict(id='rolling', label='5h', remaining_percent=70),
+        dict(id='weekly', label='Weekly', remaining_percent=50),
+        dict(id='monthly', label='Monthly', remaining_percent=25),
+    ])
+    dashboard = Dashboard(dict(providers=QUOTAS + [balance_entry(), go]))
+    providers = get_usage(request_for(dashboard))
+    assert [provider['provider'] for provider in providers][-2:] == ['opencode-go', 'dsh']
+    _, evaluate = tour_browser
+    usage_dom(evaluate, dict(ts=1792370000, providers=[p for p in providers if p['provider'] != 'opencode-go']))
+    dom = usage_dom(evaluate, dict(ts=1792370000, providers=providers))
+    assert evaluate("""(()=>{
+      const go=document.querySelector('#usageBtn [data-provider="opencode-go"]');
+      return [go.querySelector('b').textContent,go.querySelector('.up-meter')!==null,go.title];
+    })()""") == ['25%', True, 'OpenCode Go Monthly: 25% left']
+    assert dom['pill'].index('data-provider="opencode-go"') < dom['pill'].index('data-provider="dsh"')
+    assert 'OpenCode Go' in dom['body']
+    assert '5H' in dom['body'] and 'WEEKLY' in dom['body'] and 'MONTHLY' in dom['body']
+
+
 def test_optional_balance_survives_one_omission_and_disappears_after_confirmed_opt_out(caplog):
     dashboard = Dashboard(dict(providers=QUOTAS + [balance_entry()]))
     request = request_for(dashboard)

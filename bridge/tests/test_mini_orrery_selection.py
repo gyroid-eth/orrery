@@ -4,6 +4,7 @@ DOM regressions use the shared CDP browser and an isolated static server;
 no production backend, tmux, or real agent is involved.
 """
 import json
+from http.server import SimpleHTTPRequestHandler
 from pathlib import Path
 import time
 
@@ -132,6 +133,34 @@ def test_network_and_planetarium_do_not_get_the_selection_ring(mini_browser):
       return {network,planet,planetNodes,orrery:SELECTED};
     })()""".replace('SELECTED', SELECTED)) == {
         'network': [], 'planet': 0, 'planetNodes': 3, 'orrery': ['Pilot']}
+
+
+@pytest.fixture
+def serve_cockpit_assets(monkeypatch):
+    original = SimpleHTTPRequestHandler.translate_path
+    def translate(handler, path):
+        return original(handler, path.replace('/cockpit-assets/', '/assets/', 1))
+    monkeypatch.setattr(SimpleHTTPRequestHandler, 'translate_path', translate)
+
+
+def test_open_code_go_badge_wins_over_native_harness_in_graphs_and_lists(serve_cockpit_assets, mini_browser):
+    _, evaluate = mini_browser
+    result = evaluate("""(async()=>{
+      const names=['Pilot','Helper'];
+      liveRosterAgents=currentAgents.map((agent,index)=>index<2?{...agent,provider:'opencode-go',
+        program:index?'hermes':'dsh',model:index?'gpt-6-luna':'deepseek-v4.1-flash'}:agent);
+      renderRoster();
+      document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
+      OrreryRail.openPlanetarium();
+      await new Promise(resolve=>setTimeout(resolve,120));
+      const href=(base,name)=>document.querySelector(base+' [data-agent="'+name+'"] .mini-provider-logo')?.getAttribute('href');
+      return names.map(name=>[
+        href('#orrery',name),href('.planetarium-svg',name),
+        tiles.get(name).querySelector('.provider-badge img').getAttribute('src'),
+        conversationAvatar(name).querySelector('img.opencode-brand').getAttribute('src'),
+      ]);
+    })()""")
+    assert result == [['cockpit-assets/opencode-go-dark.svg'] * 4] * 2
 
 
 def test_mini_node_hover_reuses_the_roster_card_permissions_and_portrait(mini_browser):

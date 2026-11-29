@@ -28,6 +28,75 @@ def test_legacy_catalog_gets_its_existing_launch_path_without_model_changes():
     assert provider['models'][0] == dict(id='claude-sonnet-5', label='claude-sonnet-5')
 
 
+def test_go_retains_its_own_picker_tab_and_route():
+    assert node('''
+      const provider={id:'opencode-go',kind:'deepseek',workspace_restricted:true,
+        models:[{id:'deepseek-v4.1-flash'}]};
+      const [entry]=picker.entries({providers:[provider]});
+      const unavailable=picker.unavailableReason({id:'dsh',reason:'opencode_app_required'});
+      console.log(JSON.stringify({family:entry.family, route:JSON.parse(entry.key)[0],unavailable}));
+    ''') == {'family': 'opencode-go', 'route': 'opencode-go', 'unavailable': 'Free chat models require the OpenCode app'}
+
+
+def test_go_model_picker_disables_non_chat_models_and_switches_logo_with_theme(tour_browser):
+    assert all(ob.PUBLIC_FILES[f'/cockpit-assets/opencode-go-{variant}.svg'] ==
+               f'assets/opencode-go-{variant}.svg' for variant in ('light', 'dark'))
+    _, evaluate = tour_browser
+    assert evaluate("""(async()=>{
+      const openModel={id:'deepseek-v4.1-flash',display_name:'DeepSeek V4.1 Flash',default:true,
+        harnesses:[{id:'dsh',available:true},{id:'hermes',available:true}]};
+      const embedding={id:'fixture-embed',display_name:'Embedding model',
+        harnesses:[{id:'dsh',available:false,reason:'chat_model_required'},
+          {id:'hermes',available:false,reason:'chat_model_required'}]};
+      const free={id:'fixture-free',display_name:'Free chat model',
+        harnesses:[{id:'dsh',available:false,reason:'opencode_app_required'},
+          {id:'hermes',available:false,reason:'opencode_app_required'}]};
+      const original=fetch;
+      window.fetch=(input,options)=>{
+        const url=new URL(input,location.href);
+        if(url.pathname==='/telemetry/spawn-workspace'){
+          return Promise.resolve({ok:true,json:async()=>({allowed:url.searchParams.get('dir')==='/fixture/repo'})});
+        }
+        return original(input,options);
+      };
+      spawnOverlay.classList.add('on');
+      spawnTask.value='Fixture task';
+      spawnDirPath='/fixture/vault';
+      spawnCatalog={providers:[{id:'opencode-go',label:'OpenCode Go',workspace_restricted:true,relayed:true,
+        dynamic_models:true,models:[openModel,embedding,free]}],dirs:[],supports_browser_off:true};
+      renderProviderTabs();
+      await new Promise(resolve=>setTimeout(resolve,0));
+      const blockedFolder=spawnSubmit.disabled;
+      const rejected=spawnStatus.textContent;
+      chooseSpawnDir('/fixture/repo');
+      await new Promise(resolve=>setTimeout(resolve,0));
+      const tab=providerTabs.querySelector('[data-family="opencode-go"]');
+      const mark=tab.querySelector('img');
+      document.documentElement.dataset.colorTheme='light';
+      const light=getComputedStyle(mark).content.includes('opencode-go-light.svg');
+      document.documentElement.dataset.colorTheme='dark';
+      const go={provider:rosterProviderKey({provider:'opencode-go',model:'gpt-6-luna'}),
+        label:tab.getAttribute('aria-label'),model:selModel,light,
+        dark:mark.getAttribute('src').endsWith('opencode-go-dark.svg'),
+        blocked:modelChoices.querySelector('[value="fixture-embed"]').disabled,
+        reason:modelChoices.querySelector('.unavailable .model-choice-note').textContent,
+        freeBlocked:modelChoices.querySelector('[value="fixture-free"]').disabled,
+        freeReason:modelChoices.querySelector('[value="fixture-free"]').parentElement.querySelector('.model-choice-note').textContent,
+        workspace:spawnStatus.textContent, folderAccepted:!spawnSubmit.disabled, blockedFolder,rejected,
+        toolModes:[spawnComputerMode,spawnBrowserMode],tools:spawnToolOptions().tools};
+      spawnCatalog.providers.push(...['deepseek','gemini','codex','claude','another-cloud'].map(id=>
+        ({id,models:[{id:id+'-fixture'}]})));
+      renderProviderTabs(true);
+      return {...go,order:[...providerTabs.querySelectorAll('button')].map(b=>b.dataset.family)};
+    })()""") == {'provider': 'opencode-go', 'label': 'OpenCode Go', 'model': 'deepseek-v4.1-flash',
+                 'light': True, 'dark': True, 'blocked': True, 'reason': 'This model does not support chat',
+                 'freeBlocked': True, 'freeReason': 'Free chat models require the OpenCode app',
+                 'workspace': '', 'folderAccepted':True,'blockedFolder':True,
+                 'rejected':'This connection cannot launch in that folder. Choose an allowed workspace.',
+                 'toolModes':['off','off'],'tools':{'screen_off':True,'browser_off':True},
+                 'order':['claude','codex','gemini','opencode-go','deepseek','another-cloud','local']}
+
+
 def test_proxied_catalog_mode_comes_from_the_runtime_boundary():
     class Response:
         status = 200
