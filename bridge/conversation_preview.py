@@ -25,7 +25,7 @@ from pathlib import Path
 from PIL import Image
 from conversation_artifacts import extract_artifacts
 from conversation_document_media import (
-    MARKDOWN_EXT, MEDIA_EXT, MEDIA_MIME, VaultFileIndex, attachment_directory, document_scope, media_header_matches, target_path, wiki_candidates,
+    MARKDOWN_EXT, MEDIA_EXT, MEDIA_MIME, VaultFileIndex, attachment_directory, document_scope, media_header_matches, open_directory, target_path, wiki_candidates,
 )
 from conversation_history import codex_event, codex_user_content, open_bound_transcript, assert_transcript_identity, HistoryUnavailable, open_reader
 from conversation_history import conversation_binding as binding
@@ -147,25 +147,37 @@ def _step_inputs(stream, event_id, call_id, records=None):
     raise PreviewUnavailable('reference_expired')
 
 
+BROAD_ROOTS=tuple(map(Path,(
+    '/', '/Users', '/Users/Shared', '/home', '/Volumes', '/mnt', '/media', '/private',
+    '/tmp', '/var/tmp', '/var/folders', '/System', '/Library', '/Applications', '/Network',
+    '/usr', '/usr/local', '/etc', '/var', '/var/log', '/var/lib', '/dev', '/proc', '/sys',
+)))
+
+
 def root_path(value):
     if not value or not os.path.isabs(value):return None
-    try:root=Path(value).resolve()
-    except (OSError,ValueError):return None
-    # Broad machine grants cannot be enabled accidentally, even via startup.
-    if root in {Path('/'),Path.home(),Path('/Users'),Path('/private'),Path('/private/tmp'),Path('/tmp')} or len(root.parts)<3:return None
-    return root if root.is_dir() else None
+    try:
+        root=Path(value).resolve(strict=True)
+        info=root.stat()
+        if len(root.parts)<3 or not stat.S_ISDIR(info.st_mode):return None
+        # Aliases and case variants can name the same protected directory.
+        for denied in (Path.home(),*BROAD_ROOTS):
+            try:
+                if os.path.samestat(info,denied.stat()):return None
+            except OSError:
+                continue
+        return root
+    except (OSError,ValueError,RuntimeError):
+        return None
 
 
 @contextmanager
 def open_file(path):
     """No-follow descriptor walk, including parent directories and the final file."""
-    parent=fd=None
+    fd=None
     try:
-        parent=os.open('/',os.O_RDONLY|os.O_DIRECTORY)
-        for part in path.parts[1:-1]:
-            child=os.open(part,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=parent)
-            os.close(parent);parent=child
-        fd=os.open(path.name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=parent)
+        with open_directory(path.parent) as parent:
+            fd=os.open(path.name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=parent)
         info=os.fstat(fd)
         if not stat.S_ISREG(info.st_mode) or info.st_nlink!=1:raise PreviewUnavailable('preview_type_denied')
         yield fd,info
@@ -173,7 +185,6 @@ def open_file(path):
     except OSError:raise PreviewUnavailable('preview_unavailable') from None
     finally:
         if fd is not None:os.close(fd)
-        if parent is not None:os.close(parent)
 
 
 def private_attachment(info):
@@ -450,8 +461,8 @@ class ReferenceStore:
         candidates=wiki_candidates(targets,context.path,context.root,attachment_dirs)
         if path:=self.first_document_file(candidates,context,media=media):
             return path
-        if len(targets[0].parts)==1:
-            index=self.vault_file_index(context.root)
+        if vault is not None and len(targets[0].parts)==1:
+            index=self.vault_file_index(vault)
             names=tuple(target.name for target in targets)
             for refresh in (False,True):
                 if path:=self.first_document_file(index.lookup(names,refresh=refresh),context,media=media):

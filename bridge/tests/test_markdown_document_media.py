@@ -1,5 +1,6 @@
 """Scoped Markdown attachments, filesystem policy and native media responses."""
 import asyncio
+import os
 from pathlib import Path
 import sys
 import unicodedata
@@ -69,12 +70,13 @@ def test_vault_index_is_shared_and_rebuilt_on_misses_after_an_interval(vault, mo
     folder.mkdir()
     old=folder/'old.png'
     old.touch()
-    walk=document_media.os.walk
+    walk=document_media.os.fwalk
     walks=[]
-    def record(path):
-        walks.append(path)
-        return walk(path)
-    monkeypatch.setattr(document_media.os,'walk',record)
+    def record(path, **options):
+        walks.append(os.fstat(options['dir_fd']).st_ino)
+        return walk(path, **options)
+    monkeypatch.setattr(document_media.os,'fwalk',record)
+    inode=root.stat().st_ino
     now=[0]
     store=ReferenceStore(workspace_roots=[root],clock=lambda:now[0])
     first=clicked_path(str(note),store)['document']
@@ -82,14 +84,40 @@ def test_vault_index_is_shared_and_rebuilt_on_misses_after_an_interval(vault, mo
     assert store.document_media_path(first,'old.png',wiki=True)==old
     now[0]=document_media.INDEX_REFRESH_SECONDS+1
     assert store.document_media_path(second,'old.png',wiki=True)==old
-    assert walks==[root]
+    assert walks==[inode]
     updated=folder/'updated.png'
     updated.touch()
     assert store.document_media_path(second,'updated.png',wiki=True)==updated
     for _ in range(2):
         with pytest.raises(PreviewUnavailable,match='preview_not_found'):
             store.document_media_path(second,'missing.png',wiki=True)
-    assert walks==[root,root]
+    assert walks==[inode,inode]
+
+
+def test_wiki_resolution_does_not_list_directories_through_symlinks(vault,tmp_path,monkeypatch):
+    root,note=vault
+    outside=tmp_path/'outside';outside.mkdir()
+    (outside/'undisclosed.md').write_text('# Outside')
+    for folder in (note.parent,root):
+        (folder/'shortcut').symlink_to(outside,target_is_directory=True)
+    (root/'.obsidian'/'app.json').write_text('{"attachmentFolderPath":"./shortcut"}')
+    outside_identity=outside.stat()
+    listdir,scandir=os.listdir,os.scandir
+
+    def guarded(read):
+        def entries(path='.'):
+            info=os.fstat(path) if isinstance(path,int) else os.stat(path)
+            assert not os.path.samestat(info,outside_identity)
+            return read(path)
+        return entries
+
+    monkeypatch.setattr(os,'listdir',guarded(listdir))
+    monkeypatch.setattr(os,'scandir',guarded(scandir))
+    store=ReferenceStore()
+    token=clicked_path(str(note),store)['document']
+    assert store.document_links(token,['shortcut/missing','undisclosed'])==[False,False]
+    with pytest.raises(PreviewUnavailable,match='preview_not_found'):
+        store.document_media_path(token,'absent.png',wiki=True)
 
 
 def test_open_document_renews_after_quiet_reading(vault, tmp_path):

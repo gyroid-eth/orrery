@@ -2,6 +2,7 @@
 import asyncio
 import json
 import os
+from pathlib import Path
 import unicodedata
 
 from aiohttp import web
@@ -105,18 +106,27 @@ def test_attachment_wikilinks_share_the_embed_search_and_scope(vault,tmp_path):
     assert store.read_document_link(token,'release.json')['text']=='Dotted note'
 
 
-@pytest.mark.parametrize('marker',['directory','worktree','vault','folder'])
+@pytest.mark.parametrize('marker',['directory','worktree','vault','folder','empty-git','bad-gitfile','missing-gitdir'])
 def test_both_readers_resolve_relative_and_wiki_links_from_the_initial_scope(tmp_path,marker):
     workspace=tmp_path/'workspace';workspace.mkdir()
     origin=workspace/'repo'/'docs'/'guide.md';origin.parent.mkdir(parents=True)
     origin.write_text('# Guide')
     repo=origin.parent.parent
-    if marker=='directory':(repo/'.git').mkdir()
-    if marker=='worktree':(repo/'.git').write_text('gitdir: ../unused')
+    if marker in ('directory','vault','empty-git'):
+        (repo/'.git').mkdir()
+        if marker!='empty-git':(repo/'.git'/'HEAD').write_text('ref: refs/heads/main\n')
+        else:
+            (workspace/'.git').mkdir()
+            (workspace/'.git'/'HEAD').write_text('ref: refs/heads/outer\n')
+    if marker=='worktree':
+        metadata=workspace/'main'/'worktrees'/'repo';metadata.mkdir(parents=True)
+        (metadata/'HEAD').write_text('ref: refs/heads/topic\n')
+        (repo/'.git').write_text('gitdir: ../main/worktrees/repo\n')
+    if marker=='bad-gitfile':(repo/'.git').write_text('other metadata\n')
+    if marker=='missing-gitdir':(repo/'.git').write_text('gitdir: ../missing\n')
     if marker=='vault':
         (workspace/'.obsidian').mkdir()
-        (repo/'.git').mkdir()  # A containing vault takes precedence.
-    scope={'directory':repo,'worktree':repo,'vault':workspace,'folder':origin.parent}[marker]
+    scope={'directory':repo,'worktree':repo,'vault':workspace}.get(marker,origin.parent)
     nested=scope/'nested';nested.mkdir();(nested/'.obsidian').mkdir()
     detail=nested/'Detail page.md';detail.write_text('# Detail')
     image=nested/'plot.png';Image.new('RGB',(4,2)).save(image)
@@ -133,8 +143,10 @@ def test_both_readers_resolve_relative_and_wiki_links_from_the_initial_scope(tmp
         assert store.document_context(token,**args).root==scope
         relative=os.path.relpath(detail,origin.parent).replace(' ','%20')
         escape=os.path.relpath(outside,origin.parent)
-        assert store.document_links(token,[{'target':relative},'Detail page',{'target':escape},
-            {'target':'outside-link.md'},{'target':'secrets.env'},'source.txt'],**args)==[True,True,False,False,False,False]
+        assert store.document_links(token,[{'target':relative},'Detail page','nested/Detail page',{'target':escape},
+            {'target':'outside-link.md'},{'target':'secrets.env'},'source.txt'],**args)==[
+                True,marker=='vault',True,False,False,False,False,
+            ]
         child=store.read_document_link(token,relative,wiki=False,**args)['document']
         assert store.document_context(child,**args).root==scope
         assert store.read_document_link(child,os.path.relpath(origin,nested),wiki=False,**args)['text']=='# Guide'
@@ -142,6 +154,25 @@ def test_both_readers_resolve_relative_and_wiki_links_from_the_initial_scope(tmp
             assert store.read_phone_attachment(child,'plot.png',wiki=True,kind='image',row=row)['width']==4
         else:
             assert store.document_media_path(child,'plot.png',wiki=True)==image
+    assert bool(store.vault_files)==(marker=='vault')
+
+
+@pytest.mark.parametrize('case_alias',[False,True])
+def test_home_directory_never_becomes_a_document_scope(tmp_path,monkeypatch,case_alias):
+    home=tmp_path/'FixtureHome';home.mkdir()
+    (home/'start.md').write_text('# Home')
+    checkout=home/'checkout';checkout.mkdir()
+    (checkout/'.git').mkdir()
+    (checkout/'.git'/'HEAD').write_text('ref: refs/heads/main\n')
+    (checkout/'start.md').write_text('# Checkout')
+    monkeypatch.setattr(Path,'home',lambda:home)
+    spelling=home.with_name('fIXTUREhOME') if case_alias else home
+    if case_alias and not spelling.exists():
+        pytest.skip('case-insensitive filesystem required for the alternate spelling')
+    assert spelling.samefile(home)
+    store=ReferenceStore()
+    assert 'document' not in clicked_path(str(spelling/'start.md'),store)
+    assert 'document' in clicked_path(str(spelling/'checkout'/'start.md'),store)
 
 
 @pytest.mark.parametrize('link,wiki',[('[[child#Destination|Jump to section]]',True),
