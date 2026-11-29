@@ -434,7 +434,7 @@
       host.classList.remove('conversation-preview-document');
       host.parentElement.classList.remove('conversation-has-preview');onClose();
     }
-    async function open(ref,{follow=false,saved=null,heading=''}={}){
+    async function open(ref,{follow=false,saved=null,heading='',wiki=true}={}){
       if(!follow&&!saved)noteHistory.length=0;
       onBeforeOpen();cancel();current=null;selected=ref;markSelected();const token=generation;
       let isMarkdown=Boolean(ref.note)||(!ref.media&&/\.(?:md|markdown)$/i.test(ref.label));
@@ -479,6 +479,7 @@
           isMarkdown=data.kind==='text'&&Boolean(data.document);
           host.classList.toggle('conversation-preview-document',isMarkdown||data.kind==='pdf');
         }
+        body.toggleAttribute('data-scoped-document',isMarkdown);
         body.replaceChildren();
         if(data.kind==='text'&&typeof data.text==='string'&&data.text.length<=MAX_TEXT*2&&
            (data.text.length<=MAX_TEXT||[...data.text].length<=MAX_TEXT)){
@@ -492,8 +493,8 @@
               if(token!==generation)return;
               const old={ref,data,...documentView.captureLayout(doc,body)};
               noteHistory.push(old);if(noteHistory.length>32)noteHistory.shift();
-              const options={follow:true,heading:link.heading};
-              if(link.target)open({label:link.target,note:{document:data.document,target:link.target}},options);
+              const options={follow:true,heading:link.heading,wiki:link.wiki};
+              if(link.target)open({label:link.target,note:{document:data.document,target:link.target,wiki:link.wiki}},options);
               else open(ref,{...options,saved:{data}});
             };
             const toggle=iconButton('conversation-preview-source','source','Source',()=>{sourceView=!sourceView;show();});
@@ -501,7 +502,8 @@
               if(!sourceView&&!doc){
                 // A drawing failure shows the file's own text, never an error in its place.
                 try{doc=markdown.renderDocument(data.text,create('div','conversation-preview-markdown'),{
-                  media:spec=>documentView.embed(data.document,spec),wikiLink:documentView.wikiLink,obsidian:true
+                  media:spec=>documentView.embed(data.document,spec),wikiLink:documentView.wikiLink,
+                  relativeLink:documentView.relativeLink,obsidian:true
                 });
                   documentView.restoreLayout(doc,saved);
                   resolveWikiLinks(doc,data.document,followLink);
@@ -517,7 +519,7 @@
             show();head.insertBefore(toggle,closeButton);
             if(saved?.scrollTop)body.scrollTop=saved.scrollTop;
             if(heading&&doc&&doc!==raw){
-              if(!documentView.jump(doc,heading,body))notice.textContent='Heading not found';
+              if(!documentView.jump(doc,heading,body,wiki))notice.textContent='Heading not found';
             }
           }else body.appendChild(raw);
         }else if(data.kind==='image'&&data.mime==='image/png'&&typeof data.data==='string'&&data.data.length<12*1024*1024){
@@ -532,7 +534,7 @@
           head.insertBefore(iconButton('conversation-preview-fullscreen','fullscreen','Full screen',()=>openLightbox('button')),closeButton);
           if(lightbox)setImage(current);
         }else if(ref.note&&['pdf','video'].includes(data.kind)){
-          const media=await source.documentMedia({...ref.note,wiki:true},{signal:request.signal,metadata:true});
+          const media=await source.documentMedia({...ref.note,wiki:ref.note.wiki!==false},{signal:request.signal,metadata:true});
           if(token!==generation)return;
           if(media.mime!==data.mime)throw new Error('Unsupported preview response.');
           const pdf=data.kind==='pdf',name=data.label||ref.label;

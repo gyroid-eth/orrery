@@ -85,10 +85,9 @@
   }
 
   /* A document view for a file preview: headings, paragraphs, lists, tables,
-     code, quotes, rules and inline marks. Raw HTML stays visible text. An
-     image is a text label and is never fetched. HTTP(S) and mailto targets
-     are links (a new tab, no referrer); local paths wait for an existence
-     probe and explicit activation. All other targets remain plain text.
+     code, quotes, rules and inline marks. Raw HTML stays visible text.
+     HTTP(S) and mailto links open in a new tab with no referrer. The caller
+     supplies scope-aware handlers for relative links, wiki links and embeds.
      Every pattern runs in time linear in its line: a file of 128 KiB in one
      line must not hold the page (review r1 measured 35 s for a backtracking
      heading pattern). Lines longer than LONG_LINE are paragraphs. */
@@ -206,8 +205,9 @@
     }
     function collect(node){
       if(node.nodeType!==1)return;
-      if(node.dataset?.pathCandidate)pending.add(node);
-      node.querySelectorAll('[data-path-candidate]').forEach(item=>pending.add(item));
+      const add=item=>{if(!item.closest('[data-scoped-document]'))pending.add(item);};
+      if(node.dataset?.pathCandidate)add(node);
+      node.querySelectorAll('[data-path-candidate]').forEach(add);
     }
     const observer=new root.MutationObserver(records=>{
       for(const record of records)for(const node of record.addedNodes)collect(node);
@@ -293,7 +293,7 @@
       width:Number(size?.[1])||null,height:Number(size?.[2])||null,page:/^[1-9]\d{0,8}$/.test(page)?page:null});
   }
   function inline(text,host,depth=0,inLink=false,options={}){
-    const {media,wikiLink}=options;
+    const {media,wikiLink,relativeLink}=options;
     let plain='';
     // Next `]`, next newline, the `]` whose target already failed, and the
     // next closing run per backtick count: each found once per position.
@@ -311,7 +311,13 @@
     const flush=()=>{if(plain){host.appendChild(document.createTextNode(plain));plain='';}};
     const wrap=(tag,inner,cls)=>{flush();const node=el(tag,cls);if(depth<MAX_DEPTH)inline(inner,node,depth+1,inLink||tag==='a',options);else node.textContent=inner;host.appendChild(node);return node;};
     function link(target,fill){
-      flush();const href=safeUrl(target),path=!href&&barePath(target,0),node=path?.path&&path.last===target.length?pathNode(target,''):el(href?'a':'span',href?'':'markdown-link-text');
+      flush();const href=safeUrl(target);
+      if(relativeLink&&!href&&target&&!/^(?:[a-z][\w+.-]*:|\/\/)/i.test(target)){
+        const hash=target.indexOf('#'),path=hash<0?target:target.slice(0,hash);
+        const node=relativeLink({target:path,heading:hash<0?'':target.slice(hash+1)});
+        fill(node);host.appendChild(node);return;
+      }
+      const path=!href&&barePath(target,0),node=path?.path&&path.last===target.length?pathNode(target,''):el(href?'a':'span',href?'':'markdown-link-text');
       if(href){node.href=href;node.target='_blank';node.rel='noopener noreferrer';node.referrerPolicy='no-referrer';node.title=href;}
       else if(target){node.title=target;if(path?.path)node.dataset.demoPathValue=target;}
       fill(node);host.appendChild(node);

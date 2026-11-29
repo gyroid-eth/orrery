@@ -1,9 +1,11 @@
 """Filesystem resolution for local links and attachments in Markdown documents."""
 import os
 import re
+import stat
 import threading
 import unicodedata
 from collections import defaultdict
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -31,22 +33,106 @@ def target_path(target, *, wiki):
     return Path(target).expanduser() if target.startswith('~/') else Path(target)
 
 
-def vault_for(path, roots):
+@contextmanager
+def open_directory(path):
+    """Anchor lookups at a directory reached without following symlinks."""
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open('/', flags)
+    try:
+        for part in path.parts[1:]:
+            child = os.open(part, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def read_git_metadata(directory, name):
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > 4096:
+            return b''
+        data = os.read(fd, 4097)
+        return data if len(data) <= 4096 else b''
+    finally:
+        os.close(fd)
+
+
+def git_marker_valid(parent):
+    """Return None for an absent marker and False for a broken one."""
+    marker = parent / '.git'
+    try:
+        info = marker.lstat()
+    except FileNotFoundError:
+        return None
+    except OSError:
+        return False
+    try:
+        if stat.S_ISDIR(info.st_mode):
+            gitdir = marker
+        elif stat.S_ISREG(info.st_mode) and info.st_size <= 4096:
+            with open_directory(parent) as directory:
+                raw = read_git_metadata(directory, '.git')
+            prefix = b'gitdir: '
+            if not raw.startswith(prefix):
+                return False
+            value = raw[len(prefix):].rstrip(b'\r\n')
+            if not value or b'\n' in value or b'\r' in value:
+                return False
+            gitdir = (parent / os.fsdecode(value)).resolve(strict=True)
+        else:
+            return False
+        with open_directory(gitdir) as directory:
+            head = read_git_metadata(directory, 'HEAD').rstrip(b'\r\n')
+        return re.fullmatch(rb'(?:ref: [^\x00-\x20\x7f]+|[0-9a-fA-F]{40}|[0-9a-fA-F]{64})', head) is not None
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
+def document_scope(path):
+    """Prefer the closest vault, then the closest repository, then the note folder."""
+    repository = None
+    git_marker = None
     for parent in path.parents:
-        if any(parent.is_relative_to(root) for root in roots) and (parent / '.obsidian').is_dir():
-            return parent
-    return None
+        try:
+            if stat.S_ISDIR((parent / '.obsidian').lstat().st_mode):
+                return parent, parent
+        except OSError:
+            pass
+        if git_marker is None:
+            git_marker = git_marker_valid(parent)
+            if git_marker:
+                repository = parent
+    return repository or path.parent, None
 
 
 def nfc_path(directory, parts):
-    """Use the physical spelling of each component on normalization-sensitive filesystems."""
-    for part in parts:
-        child = directory / part
-        if not child.exists() and not child.is_symlink():
-            names = sorted(directory.iterdir(), key=lambda entry: entry.name)
-            child = next((entry for entry in names if normalized_name(entry.name) == normalized_name(part)), child)
-        directory = child
-    return directory
+    """Match each component by NFC without listing through a symlink."""
+    with open_directory(directory) as root:
+        fd = os.dup(root)
+        try:
+            for index, part in enumerate(parts):
+                try:
+                    info = os.stat(part, dir_fd=fd, follow_symlinks=False)
+                except FileNotFoundError:
+                    name = normalized_name(part)
+                    match = next((item for item in sorted(os.listdir(fd)) if normalized_name(item) == name), None)
+                    if match is None:
+                        return directory.joinpath(*parts[index:])
+                    part = match
+                    info = os.stat(part, dir_fd=fd, follow_symlinks=False)
+                if stat.S_ISLNK(info.st_mode):
+                    raise OSError('symlink in document path')
+                directory /= part
+                if index + 1 < len(parts):
+                    child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+                    os.close(fd)
+                    fd = child
+            return directory
+        finally:
+            os.close(fd)
 
 
 def attachment_directory(vault, document, setting):
@@ -64,19 +150,22 @@ def attachment_directory(vault, document, setting):
         return None
 
 
-def wiki_candidates(targets, document, vault, attachment_dirs=()):
+def wiki_candidates(targets, document, root, attachment_dirs=()):
     if targets[0].is_absolute():
         yield from targets
         return
-    directories = [document.parent, vault]
-    if vault is not None and len(targets[0].parts) == 1:
+    directories = [document.parent, root]
+    if len(targets[0].parts) == 1:
         directories.extend(attachment_dirs)
     for directory in dict.fromkeys(directories):
         if directory is None:
             continue
         for target in targets:
+            candidate = Path(os.path.normpath(directory / target))
+            if not candidate.is_relative_to(root):
+                continue
             try:
-                yield nfc_path(directory, target.parts)
+                yield nfc_path(root, candidate.relative_to(root).parts)
             except OSError:
                 continue
 
@@ -93,11 +182,12 @@ class VaultFileIndex:
         with self.lock:
             if self.indexed_at is None or (refresh and self.clock()-self.indexed_at >= INDEX_REFRESH_SECONDS):
                 paths = defaultdict(list)
-                for base, dirs, filenames in os.walk(self.vault):
-                    dirs[:] = sorted(name for name in dirs if not name.startswith('.'))
-                    for filename in sorted(filenames):
-                        if os.path.splitext(filename)[1].lower() in self.extensions:
-                            paths[normalized_name(filename)].append(Path(base) / filename)
+                with open_directory(self.vault) as root:
+                    for base, dirs, filenames, _ in os.fwalk('.', dir_fd=root, follow_symlinks=False):
+                        dirs[:] = sorted(name for name in dirs if not name.startswith('.'))
+                        for filename in sorted(filenames):
+                            if os.path.splitext(filename)[1].lower() in self.extensions:
+                                paths[normalized_name(filename)].append(self.vault / base / filename)
                 self.paths = paths
                 self.indexed_at = self.clock()
             return tuple(path for name in names for path in self.paths.get(normalized_name(name), ()))

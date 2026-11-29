@@ -119,8 +119,8 @@
     documentLinks(document,links,options){
       return this.pathRequest('/telemetry/conversation/markdown-note',{document,links},{...options,background:true});
     }
-    documentNote({document,target},options){
-      return this.pathRequest('/telemetry/conversation/markdown-note',{document,target},options);
+    documentNote({document,target,wiki},options){
+      return this.pathRequest('/telemetry/conversation/markdown-note',wiki===false?{document,target,wiki}:{document,target},options);
     }
     revealPath(path,options){return this.pathRequest('/telemetry/reveal-path',{path,literal:true},options);}
   }
