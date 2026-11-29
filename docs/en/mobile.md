@@ -406,3 +406,5 @@ Fresh resolves the selected I/A to its current native/socket/pane and uses only 
 ### Agent step details
 
 Phone access requires the authenticated owner and an enabled Terminal to open recorded step details. The same owner can see both views. Cockpit checks the conversation binding and source record, selects the published fields, and applies the Terminal display rules for control characters and recognizable credentials. Shell publishes command, output and exit code. Edit publishes the diff or recorded edit arguments and result. Read, MCP and Web publish recorded inputs and displayable text results. Long results are truncated.
+
+Codex Read details cover completed native MCP Read records. Ordinary `function_call` records are outside this scope.

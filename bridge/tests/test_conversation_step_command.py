@@ -67,8 +67,8 @@ def test_claude_native_result_even_when_call_is_on_an_older_page(
         ok=True, kind='command', command='printf SHELL_INPUT', output=output, exit_code=code, truncated=False)
 
 
-@pytest.mark.parametrize('tool', ['BashOutput', 'KillShell', 'Read'])
-def test_other_claude_tools_have_no_command_reference(tmp_path, tool):
+@pytest.mark.parametrize('tool', ['BashOutput', 'KillShell'])
+def test_legacy_shell_management_has_no_command_reference(tmp_path, tool):
     _, _, events = projection(tmp_path, 'claude', claude_records('example', tool=tool))
     assert all('detail_ref' not in event.get('step', {}) for event in events)
 

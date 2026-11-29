@@ -898,21 +898,20 @@ class Reader:
             metadata=item.get('toolUseResult')
         return block,metadata,hashlib.sha256(raw).digest()
 
-    def claude_step_calls_before(self,positions,tools):
+    def claude_step_calls_before(self,positions,supported):
         """One bounded lookup for results arriving on a later page or poll."""
         if self.provider!='claude' or not positions:return {}
         end=max(positions.values())
         records,_,_=self.json_records(max(0,end-MAX_SCAN),end)
         found={}
-        names=tuple(f'"{name}"'.encode() for name in tools)
         for pos,_,raw,_ in reversed(records):
-            if b'"tool_use"' not in raw or not any(name in raw for name in names):
+            if b'"tool_use"' not in raw:
                 continue
             for index,event in normalize(parse(raw),'claude',self.sid):
                 step=event.get('step',{})
                 key=step.get('id')
-                if (step.get('phase')=='call' and step.get('tool') in tools
-                        and key in positions and key not in found and pos<positions[key]):
+                if (step.get('phase')=='call' and key in positions and key not in found
+                        and pos<positions[key] and supported(step.get('tool'))):
                     found[key]=(f'{pos}:0:{index}',step['tool'])
             if len(found)==len(positions):break
         return found
