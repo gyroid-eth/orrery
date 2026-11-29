@@ -22,11 +22,13 @@ QUOTAS = [
 
 
 def usage_dom(evaluate, payload):
-    return evaluate("""(()=>{
+    """Render both views and read them once the arc sweep and the counting stop."""
+    return evaluate("""(async()=>{
       // Fix local clock formatting, so the byte comparison is portable.
       usageClock=()=> '12:00';
       usageData=PAYLOAD;
       renderUsagePill();renderUsagePopover();
+      await new Promise(r=>setTimeout(r,700));
       return {pill:document.getElementById('usageBtn').outerHTML,
         kicker:document.getElementById('usageKicker').textContent,
         body:document.getElementById('usageDials').innerHTML};
@@ -139,7 +141,9 @@ def test_go_usage_reaches_the_header_beside_deepseek_balance(tour_browser):
     })()""") == ['25%', True, 'OpenCode Go Monthly: 25% left']
     assert dom['pill'].index('data-provider="opencode-go"') < dom['pill'].index('data-provider="dsh"')
     assert 'OpenCode Go' in dom['body']
-    assert '5H' in dom['body'] and 'WEEKLY' in dom['body'] and 'MONTHLY' in dom['body']
+    # The closest window owns the dial; the others keep a bar each, in words.
+    assert 'Monthly' in dom['body'] and '5h' in dom['body'] and 'Weekly' in dom['body']
+    assert 'up-num\">25<i>%</i>' in dom['body']
 
 
 def test_optional_balance_survives_one_omission_and_disappears_after_confirmed_opt_out(caplog):
@@ -228,11 +232,12 @@ def test_balance_dom_uses_currency_not_percentage_and_renders_unknown(tour_brows
     ]:
         result = usage_dom(evaluate, dict(providers=old + [up.provider_from_quota_payload(entry).to_json()]))
         last = evaluate("""(()=>{const s=document.querySelector('#usageDials .up-prov:last-of-type');return {
-          text:s.textContent,dials:s.querySelectorAll('.dial').length,
+          text:s.textContent,dials:s.querySelectorAll('.up-dial').length,
+          glyph:s.querySelector('.up-num').textContent,
           warning:!!s.querySelector('.up-balance-warning'),
           pill:document.querySelector('#usageBtn [data-provider="dsh"]').textContent};})()""")
         assert amount in last['text'] and note in last['text']
-        assert last['dials'] == 0 and '%' not in last['text']
+        assert last['dials'] == 1 and last['glyph'] == '$' and '%' not in last['text']
         assert last['warning'] == (entry.get('balance') is not None and not entry['balance']['is_available'])
         assert 'cockpit-assets/deepseek.svg' in result['body']
     # Removing the optional API row also removes the dynamic pill slot.
@@ -258,8 +263,8 @@ def test_failed_cockpit_poll_shows_balance_with_original_observation_as_stale(to
       return {text:row.textContent,mark:!!row.querySelector('.up-name.stale'),name:row.ariaLabel,
         pill:slot.querySelector('b').textContent,title:slot.title,description:pill.ariaLabel};
     })()""")
-    assert '$12.34' in result['text'] and 'observed 12:00' in result['text']
-    assert result['mark'] and result['name'] == 'DeepSeek, stale'
+    assert '$12.34' in result['text'] and 'Last read at 12:00' in result['text']
+    assert result['mark'] and result['name'] == 'DeepSeek, balance $12.34'
     assert result['pill'] == '$12'
     assert '$12.34' in result['title'] and 'stale · observed ' in result['title'] and '12:00' in result['title']
     assert 'DeepSeek $12 (stale · observed ' in result['description']
@@ -275,7 +280,7 @@ def test_usd_display_truncates_header_to_dollars_and_ledger_to_cents(tour_browse
         usage_dom(evaluate, dict(providers=[wire]))
         result = evaluate("""(()=>({
           header:document.querySelector('#usageBtn [data-provider="dsh"] b').textContent,
-          amount:document.querySelector('#usageDials .up-prov > .up-name').textContent,
+          amount:document.querySelector('#usageDials .up-amount').textContent,
           raw:usageData.providers[0].balance.total_balance
         }))()""")
         assert result == dict(header='$'+whole, amount='$'+cents, raw=raw)
@@ -351,7 +356,7 @@ def test_usage_settings_can_restore_all_hidden_providers(tour_browser):
       return {empty,hidden,stillAvailable,restored:document.getElementById('usageDials').textContent};
     })()""")
     assert result['hidden'] and result['stillAvailable'] == 3
-    assert 'All providers hidden' in result['empty']
+    assert 'All providers are hidden' in result['empty']
     assert 'DeepSeek' in result['restored']
 
 

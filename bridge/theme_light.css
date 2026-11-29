@@ -149,7 +149,7 @@ html[data-color-theme="light"] .tab.active-pane .led,
 html[data-color-theme="light"] .tab.on .led{box-shadow:none}
 /* usage dials: the three tiers (emerald / amber / alert) are tokens that
    already resolve in light; only the track needs a paper-friendly tint. */
-html[data-color-theme="light"] .usage-popover .dial .t{stroke:rgb(var(--theme-ink-rgb)/.14)}
+html[data-color-theme="light"] .usage-popover .up-track{stroke:rgb(var(--theme-ink-rgb)/.14)}
 html[data-color-theme="light"] ::-webkit-scrollbar-thumb{
   background:rgb(var(--theme-ink-rgb)/.34);border:2px solid transparent;background-clip:padding-box;
 }

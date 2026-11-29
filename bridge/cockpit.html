@@ -617,33 +617,64 @@
   .usage-popover:not(:popover-open){display:none}
   .usage-popover:popover-open{display:flex}
   .usage-popover::backdrop{background:transparent}
-  .usage-popover .up-body{padding:12px 17px 15px;overflow-y:auto}
-  .usage-popover .up-prov{padding:10px 0 4px}
-  .usage-popover .up-prov+.up-prov{border-top:1px solid var(--hair)}
-  .usage-popover .up-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px}
-  .usage-popover .up-name{font-family:var(--serif);font-size:15px;letter-spacing:.02em;color:var(--ink)}
-  .usage-popover .up-reset{font-size:10px;color:var(--ink-dim);letter-spacing:.04em;font-variant-numeric:tabular-nums}
-  .usage-popover .up-dials{display:flex;flex-wrap:wrap;gap:12px 14px}
-  .usage-popover .dial{display:flex;flex-direction:column;align-items:center;gap:3px;width:84px}
-  .usage-popover .dial svg{width:62px;height:62px;overflow:visible}
-  .usage-popover .dial .t{fill:none;stroke:rgb(var(--theme-ink-rgb) / .14);stroke-width:5}
-  .usage-popover .dial .f{fill:none;stroke:var(--ln-local);stroke-width:5;stroke-linecap:round}
-  .usage-popover .dial.warn .f{stroke:var(--amber)}
-  /* Fraunces defaults to old-style figures (3 and 4 sit low, 6 and 8 rise), so
-     33 and 84 read as different sizes. Lining figures keep every digit on one line. */
-  .usage-popover .dial .n{fill:var(--ink);font-family:var(--serif);font-size:18px;font-variant-numeric:lining-nums tabular-nums;font-feature-settings:"lnum","tnum"}
-  .usage-popover .dial .u{fill:var(--ink-dim);font-family:var(--serif);font-size:9px}
-  .usage-popover .dial.low .f{stroke:var(--theme-status-alert,#d2685e);stroke-width:7}
-  .usage-popover .dial.low .n{fill:var(--theme-status-alert,#d2685e)}
-  .usage-popover .dial .lab{font-size:10px;letter-spacing:.18em;color:var(--ink);text-align:center;max-width:84px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .usage-popover .dial .rs{font-size:10px;color:var(--ink-dim);font-variant-numeric:tabular-nums}
-  .usage-popover .up-sub{display:flex;justify-content:space-between;align-items:baseline;margin:12px 0 6px;font-size:9px;letter-spacing:.18em;color:var(--ink-dim)}
-  .usage-popover .up-sub .up-subname{letter-spacing:.06em;color:var(--ink)}
-  .usage-popover .up-dials.extra .dial svg{width:46px;height:46px}
-  .usage-popover .up-dials.extra .dial .n{font-size:14px}
-  .usage-popover .up-untouched{font-size:10px;color:var(--ink-dim);margin:2px 0 4px}
-  .usage-popover .up-empty{font-size:10px;color:var(--ink-faint);padding:4px 0 8px}
-  .usage-popover .up-foot{font-size:9px;color:var(--ink-faint);letter-spacing:.04em;line-height:1.5;margin-top:8px}
+  .usage-popover .up-body{padding:8px 16px 12px;overflow-y:auto}
+  /* One row per provider: the window closest to running out owns the dial, the
+     rest of the account's windows are thin bars under it. Nothing in the row is
+     a heading in small caps — the dial carries the number, the row carries the
+     name, and every countdown is a word. */
+  .usage-popover .up-prov{display:grid;grid-template-columns:56px minmax(0,1fr);column-gap:12px;
+    align-items:center;padding:10px 0 11px;border-top:1px solid var(--hair)}
+  .usage-popover .up-prov:first-child{border-top:0}
+  .usage-popover .up-prov.tier-low{margin-inline:-8px;padding-inline:8px;border-radius:6px;
+    background:linear-gradient(90deg,color-mix(in srgb,var(--theme-status-alert,#d2685e) 9%,transparent),transparent 78%)}
+  .usage-popover .up-dial{position:relative;display:grid;place-items:center;width:56px;height:56px}
+  .usage-popover .up-ring{position:absolute;inset:0;width:56px;height:56px;transform:rotate(-90deg)}
+  .usage-popover .up-track{fill:none;stroke:rgb(var(--theme-ink-rgb) / .13);stroke-width:4.5}
+  .usage-popover .up-arc{fill:none;stroke:var(--ln-local);stroke-width:4.5;stroke-linecap:round;
+    stroke-dasharray:var(--arc,0) 100;transition:stroke-dasharray .55s cubic-bezier(.2,.9,.2,1)}
+  .usage-popover .tier-warn .up-arc{stroke:var(--amber)}
+  .usage-popover .tier-low .up-arc{stroke:var(--theme-status-alert,#d2685e)}
+  .usage-popover .up-num{position:relative;font-family:var(--serif);font-size:15px;color:var(--ink);
+    font-variant-numeric:lining-nums tabular-nums;font-feature-settings:"lnum","tnum"}
+  .usage-popover .up-num i{font-style:normal;font-size:9px;color:var(--ink-dim);margin-left:1px}
+  .usage-popover .tier-low .up-num{color:var(--theme-status-alert,#d2685e)}
+  .usage-popover .up-num.up-glyph{font-size:16px;color:var(--ink-dim)}
+  .usage-popover .up-body-of{min-width:0}
+  .usage-popover .up-head{display:flex;align-items:baseline;gap:8px;min-width:0}
+  .usage-popover .up-name{flex:0 0 auto;font-family:var(--serif);font-size:15px;letter-spacing:.01em;
+    color:var(--ink);white-space:nowrap}
+  /* The provider's name never truncates; the window label gives way first. */
+  .usage-popover .up-bind{flex:1 1 auto;min-width:0;margin-left:auto;text-align:right;font-size:10.5px;
+    color:var(--ink-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .usage-popover .up-when{flex:0 0 auto;font-size:10.5px;color:var(--ink-dim);white-space:nowrap;
+    font-variant-numeric:tabular-nums}
+  .usage-popover .up-amount{margin-left:auto;font-family:var(--serif);font-size:17px;color:var(--ink);
+    font-variant-numeric:lining-nums tabular-nums}
+  .usage-popover .up-amount.up-balance-warning{color:var(--amber)}
+  .usage-popover .up-amount.up-balance-low{color:var(--theme-status-alert,#d2685e)}
+  .usage-popover .up-bars{display:grid;gap:5px;margin-top:6px}
+  .usage-popover .up-bar{display:grid;grid-template-columns:minmax(0,1fr) 56px 48px 32px;column-gap:8px;
+    align-items:center;font-size:10.5px;color:var(--ink-dim);min-height:14px}
+  .usage-popover .up-bar-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .usage-popover .up-bar-when{text-align:right;font-variant-numeric:tabular-nums;color:var(--ink-faint)}
+  .usage-popover .up-bar-meter{position:relative;height:3px;border-radius:2px;
+    background:rgb(var(--theme-ink-rgb) / .1);overflow:hidden}
+  .usage-popover .up-bar-meter b{position:absolute;inset:0 auto 0 0;width:calc(var(--v,0) * 1%);
+    border-radius:2px;background:var(--ln-local);transition:width .5s cubic-bezier(.2,.9,.2,1)}
+  .usage-popover .up-bar.tier-warn .up-bar-meter b{background:var(--amber)}
+  .usage-popover .up-bar.tier-low .up-bar-meter b{background:var(--theme-status-alert,#d2685e)}
+  .usage-popover .up-bar-pct{text-align:right;color:var(--ink);font-variant-numeric:tabular-nums}
+  .usage-popover .up-empty{font-size:10.5px;color:var(--ink-faint);line-height:1.45;padding-top:4px}
+  .usage-popover .up-missing .up-track{stroke-dasharray:3 3}
+  .usage-popover .up-missing .up-num{color:var(--ink-dim)}
+  .usage-popover .up-when-read{font-size:10.5px;color:var(--ink-faint);margin-top:3px;
+    font-variant-numeric:tabular-nums}
+  .usage-popover .up-foot{font-size:10px;color:var(--ink-faint);line-height:1.5;margin-top:10px;
+    padding-top:9px;border-top:1px solid var(--hair)}
+  @media (prefers-reduced-motion:reduce){
+    .usage-popover .up-arc{transition:none}
+    .usage-popover .up-bar-meter b{transition:none}
+  }
   .agent:focus-visible{outline:1px solid var(--amber);outline-offset:2px}
   .agent-detail{
     position:fixed;z-index:70;width:min(390px,calc(100vw - 24px));max-height:calc(100vh - 24px);
@@ -2049,7 +2080,7 @@
   <div class="settings-head">
     <div>
       <div class="settings-title" id="usageTitle">Usage left</div>
-      <div class="settings-kicker" id="usageKicker">account windows</div>
+      <div class="up-when-read" id="usageKicker">account windows</div>
     </div>
     <button class="modal-close" type="button" popovertarget="usagePopover"
             popovertargetaction="hide" aria-label="Close usage" title="Close usage">×</button>
@@ -6456,7 +6487,9 @@ function usageUntil(ts){          /* "6m" / "3d 11h" until a unix reset, '' when
 function usageClock(ts){if(!ts)return'';const d=new Date(ts*1000);
   return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');}
 const USAGE_REASON={sign_in_required:'sign in to Claude Code',codex_not_found:'codex not on PATH',
-  probe_failed:'not reachable',rate_limited:'rate limited · retrying later',no_windows_returned:'no windows returned'};
+  probe_failed:'not reachable',rate_limited:'rate limited, retrying later',no_windows_returned:'no windows returned',
+  telemetry_unavailable:'telemetry is not answering',provider_not_reported:'not reported by telemetry',
+  balance_key_unavailable:'no balance key is configured',balance_invalid_response:'the balance reply was unreadable'};
 // Slice the decimal text: binary floats can lose cents or round balances up.
 // The always-visible pill uses whole dollars; the open ledger uses cents.
 function usageUsd(value,digits=2){
@@ -6547,90 +6580,173 @@ function usageWindowLabel(w){return w.limit?`${w.limit} · ${w.label}`:w.label;}
 function usageWindowTitle(w){
   return `${usageWindowLabel(w)}: ${Math.round(w.remaining_percent)}% left`+(w.resets_at?`, resets ${usageClock(w.resets_at)}`:'');
 }
-function usageDial(w){
-  const R=25,C=2*Math.PI*R,tier=usageTier(w.remaining_percent);
-  const el=document.createElement('div');el.className='dial'+(tier==='ok'?'':' '+tier);
-  /* the ring is rotated so the arc starts at 12 o'clock; the number stays
-     upright and is centred with text-anchor / dominant-baseline, not margins */
-  el.innerHTML=`<svg viewBox="0 0 62 62" aria-hidden="true">
-    <g transform="rotate(-90 31 31)"><circle class="t" cx="31" cy="31" r="${R}"/>
-    <circle class="f" cx="31" cy="31" r="${R}" stroke-dasharray="${(C*w.remaining_percent/100).toFixed(2)} ${C.toFixed(2)}"/></g>
-    <text class="n" x="31" y="31" text-anchor="middle" dominant-baseline="central">${Math.round(w.remaining_percent)}<tspan class="u" dy="-.35em">%</tspan></text>
-  </svg><span class="lab"></span><span class="rs"></span>`;
-  el.querySelector('.lab').textContent=w.label.toUpperCase();el.querySelector('.lab').title=usageWindowLabel(w);
-  el.querySelector('.rs').textContent=w.resets_at?'in '+usageUntil(w.resets_at):'reset unknown';
-  el.title=usageWindowTitle(w);
-  return el;}
-function renderUsagePopover(){
+function usageWindowName(w){return w.limit?`${w.limit} ${w.label}`:w.label;}
+/* Arcs and numbers move from what was last drawn: from zero when the popover
+   opens, from the previous reading when a poll lands, and not at all when the
+   person asked the system for less motion. */
+const usageDrawn=new Map();
+function usageMotionOn(){return !window.matchMedia('(prefers-reduced-motion: reduce)').matches;}
+function usageFrom(key,to){
+  const from=usageDrawn.has(key)?usageDrawn.get(key):0;
+  usageDrawn.set(key,to);
+  return from;}
+function usageSweep(arc,from,to){
+  arc.style.setProperty('--arc',String(from));
+  if(!usageMotionOn()){arc.style.setProperty('--arc',String(to));return;}
+  requestAnimationFrame(()=>requestAnimationFrame(()=>arc.style.setProperty('--arc',String(to))));}
+function usageGrow(fill,from,to){
+  fill.style.setProperty('--v',String(from));
+  if(!usageMotionOn()){fill.style.setProperty('--v',String(to));return;}
+  requestAnimationFrame(()=>requestAnimationFrame(()=>fill.style.setProperty('--v',String(to))));}
+function usageCount(num,from,to){
+  const paint=v=>{num.innerHTML=Math.round(v)+'<i>%</i>';};
+  if(!usageMotionOn()||from===to){paint(to);return;}
+  paint(from);
+  const started=performance.now();
+  const step=now=>{
+    const t=Math.min(1,(now-started)/480),ease=1-Math.pow(1-t,3);
+    paint(from+(to-from)*ease);
+    if(t<1)requestAnimationFrame(step);};
+  requestAnimationFrame(step);}
+/* 54px dial: one ring, one number. The track alone when there is no reading. */
+function usageDialEl(glyph,title){
+  const dial=document.createElement('div');dial.className='up-dial';
+  if(title)dial.title=title;
+  dial.innerHTML=`<svg class="up-ring" viewBox="0 0 54 54" aria-hidden="true">
+    <circle class="up-track" cx="27" cy="27" r="22"/>
+    <circle class="up-arc" cx="27" cy="27" r="22" pathLength="100"/></svg><span class="up-num"></span>`;
+  const num=dial.querySelector('.up-num'),arc=dial.querySelector('.up-arc');
+  if(glyph){num.textContent=glyph;num.classList.add('up-glyph');arc.remove();return{dial,num,arc:null};}
+  return{dial,num,arc};}
+/* One thin bar for a window that is not the row's dial. The countdown is a
+   column of its own so the bars line up down the ledger. */
+function usageBarRow(key,label,w){
+  const left=Math.max(0,Math.min(100,w.remaining_percent)),pct=Math.round(left);
+  const row=document.createElement('div');row.className='up-bar tier-'+usageTier(left);
+  row.title=`${label}: ${pct}% left`+(w.resets_at?`, resets in ${usageUntil(w.resets_at)}`:', no reset time');
+  row.innerHTML=`<span class="up-bar-name"></span><span class="up-bar-when"></span>`
+    +`<span class="up-bar-meter"><b></b></span><span class="up-bar-pct"></span>`;
+  row.querySelector('.up-bar-name').textContent=label;
+  row.querySelector('.up-bar-when').textContent=w.resets_at?usageUntil(w.resets_at):'';
+  row.querySelector('.up-bar-pct').textContent=pct+'%';
+  usageGrow(row.querySelector('b'),usageFrom('bar:'+key,left),left);
+  return row;}
+function usageProviderRow(prov){
+  const sec=document.createElement('section');sec.className='up-prov';
+  const providerName=usageProviderName(prov.provider);
+  const shown=prov.provider==='antigravity'?'Antigravity':providerName;
+  const stale=prov.status==='stale';
+  const name=document.createElement('span');name.className='up-name';name.textContent=shown;
+  name.classList.toggle('stale',stale);
+  name.title=providerName+(stale?' · stale'+(prov.observed_at?' · observed '+usageClock(prov.observed_at):''):'');
+  const logo=USAGE_LOGO[prov.provider];
+  if(logo){const img=document.createElement('img');img.className='up-logo';img.src=logo;img.alt='';
+    img.classList.toggle('opencode-brand',prov.provider==='opencode-go');name.prepend(img);}
+  const head=document.createElement('div');head.className='up-head';
+  const body=document.createElement('div');body.className='up-body-of';
+  body.appendChild(head);
+
+  if(prov.measurement_kind==='balance'){
+    const balance=usageBalance(prov);
+    const amountText=balance?(balance.total_balance===null?'No USD balance':'$'+usageUsd(balance.total_balance)):'$?';
+    const low=usageBalanceLow(prov),warn=!!balance&&!balance.is_available;
+    sec.classList.add('tier-'+(warn?'warn':low?'low':'ok'));
+    const {dial}=usageDialEl('$',`${providerName}: ${amountText}`);
+    const amount=document.createElement('span');
+    amount.className='up-amount'+(warn?' up-balance-warning':'')+(low?' up-balance-low':'');
+    amount.textContent=amountText;
+    head.append(name,amount);
+    const note=document.createElement('div');note.className='up-empty';
+    note.textContent=(balance?(balance.is_available?'Account available':'Account unavailable'):'Balance unavailable')
+      +'.'+(stale?(prov.observed_at?' Last read at '+usageClock(prov.observed_at)+'.':''):'');
+    body.appendChild(note);
+    sec.append(dial,body);
+    sec.setAttribute('aria-label',`${shown}, balance ${amountText}${warn?', account unavailable':''}`);
+    return sec;}
+
+  const main=usageMainWindows(prov),visible=usageVisibleWindows(prov);
+  const windows=(main.length?main:visible).slice()
+    .sort((a,b)=>(a.window_seconds||Infinity)-(b.window_seconds||Infinity));
+  if(!windows.length){
+    sec.classList.add('up-missing');
+    const reason=USAGE_REASON[prov.reason]||'Not available';
+    const {dial}=usageDialEl('?',`${providerName}: ${reason}`);
+    const bind=document.createElement('span');bind.className='up-bind';bind.textContent='Not reported';
+    head.append(name,bind);
+    const note=document.createElement('div');note.className='up-empty';
+    note.textContent=reason+'.'+(prov.observed_at?' Last read at '+usageClock(prov.observed_at)+'.':'');
+    body.appendChild(note);
+    sec.append(dial,body);
+    sec.setAttribute('aria-label',`${shown}, not reported. ${reason}.`);
+    return sec;}
+
+  const bind=windows.slice().sort((a,b)=>a.remaining_percent-b.remaining_percent)[0];
+  const tier=usageTier(bind.remaining_percent);
+  const {dial,num,arc}=usageDialEl(null,usageWindowTitle(bind));
+  const bindEl=document.createElement('span');bindEl.className='up-bind';bindEl.textContent=usageWindowName(bind);
+  head.append(name,bindEl);
+  if(bind.resets_at){
+    const when=document.createElement('span');when.className='up-when';
+    when.textContent='in '+usageUntil(bind.resets_at);
+    when.title='resets at '+usageClock(bind.resets_at);
+    head.appendChild(when);}
+  sec.classList.add('tier-'+tier);
+  sec.setAttribute('aria-label',`${shown}, ${usageWindowName(bind)} at ${Math.round(bind.remaining_percent)} percent left`
+    +(bind.resets_at?', resets in '+usageUntil(bind.resets_at):'')
+    +(stale?', last read '+usageClock(prov.observed_at):''));
+  usageSweep(arc,usageFrom('arc:'+prov.provider+':'+bind.id,bind.remaining_percent),bind.remaining_percent);
+  usageCount(num,usageFrom('num:'+prov.provider+':'+bind.id,Math.round(bind.remaining_percent)),
+    Math.round(bind.remaining_percent));
+
+  const bars=document.createElement('div');bars.className='up-bars';
+  /* A bar inside the same pool needs only its window ("5h"); a bar from another
+     pool keeps the pool's name ("Spark Weekly"). */
+  for(const w of windows.filter(w=>w!==bind))
+    bars.appendChild(usageBarRow(prov.provider+':'+w.id,
+      bind.limit&&w.limit===bind.limit?w.label:usageWindowName(w),w));
+  /* Named additional limits (Codex Spark …) are a separate pool: they sit in
+     the same bar column, under their own name, and say "untouched" in words
+     when nothing has drawn on them. */
+  const groups=new Map();
+  for(const w of prov.windows){
+    if(prov.provider==='antigravity'||!w.extra||windows.includes(w))continue;
+    const label=w.limit||w.label;
+    if(!groups.has(label))groups.set(label,[]);
+    groups.get(label).push(w);}
+  for(const [label,ws] of groups){
+    if(ws.every(w=>w.remaining_percent>=100)){
+      const row=document.createElement('div');row.className='up-bar tier-ok up-bar-extra';
+      row.title=`${label}: untouched, ${ws.map(w=>w.label+' at 100% left').join(', ')}`;
+      row.innerHTML=`<span class="up-bar-name"></span><span class="up-bar-when"></span>`
+        +`<span class="up-bar-meter"><b style="--v:100"></b></span><span class="up-bar-pct"></span>`;
+      row.querySelector('.up-bar-name').textContent=label;
+      row.querySelector('.up-bar-when').textContent='untouched';
+      row.querySelector('.up-bar-pct').textContent='100%';
+      bars.appendChild(row);continue;}
+    for(const w of ws)bars.appendChild(usageBarRow(prov.provider+':'+w.id,`${label} ${w.label}`,w));}
+  if(bars.childElementCount)body.appendChild(bars);
+  if(prov.provider==='antigravity')
+    for(const w of visible)if(!windows.includes(w))name.title+='\n'+usageWindowTitle(w);
+  sec.append(dial,body);
+  return sec;}
+function renderUsagePopover(opening=false){
+  if(opening)usageDrawn.clear();
   const body=document.getElementById('usageDials'),kicker=document.getElementById('usageKicker');
-  if(!usageData){body.textContent='';kicker.textContent='waiting for update';return;}
+  if(!usageData){body.textContent='';kicker.textContent='waiting for the first read';return;}
   const providers=usageData.providers.filter(usageShown);
-  if(!providers.length){body.textContent='All providers hidden · choose providers in Settings';kicker.textContent='no providers shown';return;}
+  if(!providers.length){body.textContent='All providers are hidden. Choose them in Settings.';
+    kicker.textContent='no providers shown';return;}
   const observed=Math.max(0,...providers.map(p=>p.observed_at||0));
-  kicker.textContent=(observed?'observed '+usageClock(observed):'not observed')+' · numbers are % left'+(providers.some(p=>p.measurement_kind==='balance')?'; balances in dollars':'');
-  body.replaceChildren(...providers.map(prov=>{
-    const sec=document.createElement('section');sec.className='up-prov';
-    const head=document.createElement('div');head.className='up-head';
-    head.innerHTML=`<span class="up-name"></span><span class="up-reset"></span>`;
-    const logo=USAGE_LOGO[prov.provider],name=head.querySelector('.up-name');
-    const providerName=usageProviderName(prov.provider),stale=prov.status==='stale';
-    const antigravity=prov.provider==='antigravity';
-    name.textContent=antigravity?'Antigravity':providerName;name.classList.toggle('stale',stale);
-    name.title=providerName;
-    sec.setAttribute('aria-label',providerName+(stale?', stale':''));
-    if(stale)name.title+=' · '+(prov.measurement_kind==='balance'?usageBalanceStaleness(prov):
-      prov.observed_at?`stale · observed ${usageClock(prov.observed_at)}`:'stale');
-    if(logo){const img=document.createElement('img');img.className='up-logo';img.src=logo;img.alt='';
-      img.classList.toggle('opencode-brand',prov.provider==='opencode-go');
-      name.prepend(img);}
-    if(prov.measurement_kind==='balance'){
-      head.querySelector('.up-reset').textContent=prov.observed_at?'observed '+usageClock(prov.observed_at):'not observed';
-      sec.appendChild(head);
-      const balance=usageBalance(prov);
-      const amount=document.createElement('div');amount.className='up-name'+(balance&&!balance.is_available?' up-balance-warning':'')+(usageBalanceLow(prov)?' up-balance-low':'');
-      amount.textContent=balance?(balance.total_balance===null?'No USD balance':'$'+usageUsd(balance.total_balance)):'$?';
-      const note=document.createElement('div');note.className='up-empty';
-      note.textContent=balance?(stale?'Last reported ':'Account ')+(balance.is_available?'available':'unavailable'):'Balance unavailable';
-      sec.append(amount,note);return sec;
-    }
-    const windows=usageVisibleWindows(prov);
-    const main=usageMainWindows(prov);
-    const soon=(main.some(w=>w.resets_at)?main:windows).filter(w=>w.resets_at).sort((a,b)=>a.resets_at-b.resets_at)[0];
-    head.querySelector('.up-reset').textContent=prov.status==='unavailable'?(USAGE_REASON[prov.reason]||'unavailable')
-      :soon?`next reset ${soon.label} · ${usageClock(soon.resets_at)}`:'';
-    sec.appendChild(head);
-    if(!windows.length){const e=document.createElement('div');e.className='up-empty';
-      e.textContent='no windows';sec.appendChild(e);return sec;}
-    const dials=document.createElement('div');dials.className='up-dials';
-    const primary=antigravity
-      ?(main.length?main:windows).slice().sort((a,b)=>(a.window_seconds||Infinity)-(b.window_seconds||Infinity))
-      :main;
-    primary.forEach(w=>dials.appendChild(usageDial(w)));sec.appendChild(dials);
-    if(antigravity){
-      for(const w of windows)if(!primary.includes(w))name.title+='\n'+usageWindowTitle(w);
-      return sec;
-    }
-    /* named additional limits (Codex Spark …) are a separate pool: show them
-       under their own name, and as one line when nothing has drawn on them */
-    const groups=new Map();
-    for(const w of prov.windows)if(w.extra){if(!groups.has(w.limit))groups.set(w.limit,[]);groups.get(w.limit).push(w);}
-    for(const [name,ws] of groups){
-      const sub=document.createElement('div');sub.className='up-sub';
-      sub.innerHTML=`<span>ADDITIONAL LIMIT</span><span class="up-subname"></span>`;
-      sub.querySelector('.up-subname').textContent=name;sec.appendChild(sub);
-      if(ws.every(w=>w.remaining_percent>=100)){
-        const u=document.createElement('div');u.className='up-untouched';
-        u.textContent='untouched · '+ws.map(w=>w.label).join(' / ')+' at 100% left';sec.appendChild(u);continue;}
-      const d=document.createElement('div');d.className='up-dials extra';
-      ws.forEach(w=>d.appendChild(usageDial(w)));sec.appendChild(d);}
-    return sec;}));
+  kicker.textContent=(observed?'Read at '+usageClock(observed):'Not read yet')+'.'
+    +(providers.some(p=>p.measurement_kind==='balance')?' Balances are in dollars.':'');
+  const rows=providers.map(prov=>usageProviderRow(prov));
   const foot=document.createElement('div');foot.className='up-foot';
-  foot.textContent='Read-only · refreshed every minute';
+  foot.textContent='Read-only, refreshed every minute.';
   foot.title='Claude: OAuth usage endpoint. Codex: app server.'
     +(providers.some(p=>p.provider==='antigravity')?' Antigravity quotas from ORRERY Telemetry.':'')
-    +(providers.some(p=>p.measurement_kind==='balance')?' DeepSeek account balance from ORRERY Telemetry.':'');
-  body.appendChild(foot);
-}
+    +(providers.some(p=>p.measurement_kind==='balance')?' Account balances from ORRERY Telemetry.':'');
+  body.replaceChildren(...rows,foot);}
+
 async function pollUsage(force){
   const previous=usageData;
   try{
@@ -6653,7 +6769,7 @@ document.getElementById('settingsPopover').addEventListener('toggle',e=>{
 });
 document.getElementById('usagePopover').addEventListener('toggle',e=>{
   // Read what is left checks off once the numbers were open and are closed again.
-  if(e.newState==='open'){renderUsagePopover();pollUsage(false);}
+  if(e.newState==='open'){renderUsagePopover(true);pollUsage(false);}
   else if(e.newState==='closed')emitFullTourAction('full-usage');});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollUsage(false);});
 /* a pane window shows one terminal: no usage, lineage or mail polling there */
