@@ -12,27 +12,34 @@ from test_conversation_inline_images import message, prepare, shown
 from test_markdown_local_images import prepare as prepare_document
 
 PASSAGE='Keep the original image pixels unchanged.'
+DOCUMENT_PATH='/workspace/docs/rollout.md'
 DOCUMENT_REPLY='Please verify | Reply: literally.'
 
 
-@pytest.mark.parametrize('program',['claude','codex','dsh','hermes','antigravity'])
-def test_document_selection_uses_the_existing_composer_and_target(cockpit,program):
-    path='/workspace/docs/rollout.md'
+def ready_document(cockpit,program='codex'):
+    path=DOCUMENT_PATH
     markdown='# Rollout\n\n## Before switching\n\n'+PASSAGE
     result=dict(ok=True,kind='text',text=markdown,document='D'*32,document_path=path)
     js,wait,client=prepare_document(cockpit,f'[Rollout]({path})',{path:result},report=path)
     js('currentAgents[0].program='+json.dumps(program)+';conversationView.close();conversationView.open()')
     wait("Boolean(document.querySelector('.conversation-text a[data-local-path]'))")
+    return js,wait,client
+
+
+def select_document(js,wait):
+    js("document.querySelector('.conversation-text a[data-local-path]').click()")
+    wait("Boolean(document.querySelector('.conversation-preview-markdown p'))")
+    js("""(()=>{const line=document.querySelector('.conversation-preview-markdown p');const range=document.createRange();
+      range.selectNodeContents(line);getSelection().removeAllRanges();getSelection().addRange(range);})()""")
+    wait("Boolean(document.querySelector('.document-quote-button:not([hidden])'))")
+
+
+@pytest.mark.parametrize('program',['claude','codex','dsh','hermes','antigravity'])
+def test_document_selection_uses_the_existing_composer_and_target(cockpit,program):
+    path=DOCUMENT_PATH
+    js,wait,client=ready_document(cockpit,program)
     js('promptInput.value='+json.dumps(DOCUMENT_REPLY))
-
-    def select_document():
-        js("document.querySelector('.conversation-text a[data-local-path]').click()")
-        wait("Boolean(document.querySelector('.conversation-preview-markdown p'))")
-        js("""(()=>{const line=document.querySelector('.conversation-preview-markdown p');const range=document.createRange();
-          range.selectNodeContents(line);getSelection().removeAllRanges();getSelection().addRange(range);})()""")
-        wait("Boolean(document.querySelector('.document-quote-button:not([hidden])'))")
-
-    select_document()
+    select_document(js,wait)
     assert js("document.querySelector('.document-quote-button').textContent") == ''
     assert js("document.querySelector('.document-quote-button').title") == 'Reply with quote'
     capture=os.environ.get('ORRERY_REPLY_SCREENSHOTS') if program=='codex' else None
@@ -54,13 +61,10 @@ def test_document_selection_uses_the_existing_composer_and_target(cockpit,progra
         js("document.querySelector('.conversation-reply-edit').value='Changed | Reply: quote';document.querySelector('.conversation-reply-edit').dispatchEvent(new Event('input'));document.querySelector('.conversation-reply-remove').click()")
         assert js('promptInput.value')==DOCUMENT_REPLY
         assert js("document.querySelector('.conversation-reply-reference').hidden && !document.querySelector('.conversation-reply-edit').value")
-        select_document()
+        select_document(js,wait)
         js("document.querySelector('.document-quote-button').click()")
     edited=expected.replace('pixels unchanged','pixels intact')
-    js("const edit=document.querySelector('.conversation-reply-edit');edit.value=edit.value.replace('pixels unchanged','pixels intact');edit.dispatchEvent(new Event('input'));void sendPrompt()")
-    wait("!sendGuard.hidden&&document.getElementById('sendGuardPreview').textContent==="+json.dumps(edited))
-    assert not js("packets.some(p=>p.type==='submit-prompt')")
-    js('sendGuardRaw.click()')
+    js("const edit=document.querySelector('.conversation-reply-edit');edit.value=edit.value.replace('pixels unchanged','pixels intact');edit.dispatchEvent(new Event('input'));sendPrompt()")
     wait("packets.filter(p=>p.type==='submit-prompt').length===1")
     packet=js("packets.find(p=>p.type==='submit-prompt')")
     assert packet['paneId']=='%901'
@@ -77,6 +81,34 @@ def test_document_selection_uses_the_existing_composer_and_target(cockpit,progra
         wait("packets.filter(p=>p.type==='submit-prompt').length===2")
         packet=js("packets.filter(p=>p.type==='submit-prompt').at(-1)")
         assert packet['paneId']=='%902' and packet['data']==DOCUMENT_REPLY
+
+
+def test_document_reply_uses_one_send_and_checks_commands_after_formatting(cockpit):
+    js,wait,client=ready_document(cockpit)
+    select_document(js,wait)
+    js("document.querySelector('.document-quote-button').click()")
+    js("""window.documentUploads=[];const normalFetch=window.fetch;
+      window.fetch=(url,options)=>{
+        if(url!=='/telemetry/prompt-attachment')return normalFetch(url,options);
+        documentUploads.push(JSON.parse(options.body));
+        return Promise.resolve(Response.json({path:'./.orrery-input-files/'+'a'.repeat(32)+'.txt'}));
+      };
+      promptFiles.addPaths(['/fixture/notes.txt']);promptInput.value='x'.repeat(4096);sendPrompt()""")
+    assert js("documentUploads.length===0 && !packets.some(p=>p.type==='submit-prompt')")
+    assert 'do not fit' in js('toastEl.textContent')
+    js("promptInput.value='/fixture-verify';promptInput.focus();const end=promptInput.value.length;promptInput.setSelectionRange(end,end);promptInput.dispatchEvent(new Event('input'))")
+    assert js('slashQuery()===null')
+    for kind,repeat in [('keyDown',False),('keyDown',True),('keyUp',False)]:
+        client.call('Input.dispatchKeyEvent',type=kind,key='Enter',code='Enter',windowsVirtualKeyCode=13,autoRepeat=repeat)
+    wait("!promptBusy && packets.filter(p=>p.type==='submit-prompt').length===1")
+    assert js('sendGuard.hidden && documentUploads.length===1')
+    assert js("packets.find(p=>p.type==='submit-prompt').data") == (
+        f'Reference: ReviewFixture · document | File: "{DOCUMENT_PATH}" | Heading: "Before switching"'
+        f' | Quote: "{PASSAGE}" | Reply: /fixture-verify\n\n./.orrery-input-files/'+'a'*32+'.txt'
+    )
+    js("promptInput.value='/fixture-verify';sendPrompt()")
+    assert js("!sendGuard.hidden && sendGuardMsg.textContent.includes('No matching Codex command')")
+    assert js("packets.filter(p=>p.type==='submit-prompt').length===1")
 
 
 def test_document_quote_escapes_controls_and_shortens_to_the_shared_input_budget():
