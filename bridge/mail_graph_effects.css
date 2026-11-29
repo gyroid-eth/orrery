@@ -1,0 +1,25 @@
+.orrery-caption-arrival{
+  display:flex;align-items:baseline;justify-content:center;gap:2px;
+  color:var(--amber);font-weight:600;
+}
+.orrery-caption-arrival>span{animation:orrery-arrival-subject 2s linear both}
+.orrery-arrival-subject{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.orrery-arrival-count{flex:none;font-size:.87em;font-variant-numeric:tabular-nums}
+@keyframes orrery-arrival-subject{
+  0%{opacity:.35}
+  8.5%,90%{opacity:1}
+  100%{opacity:0}
+}
+@media(prefers-reduced-motion:reduce){.orrery-caption-arrival>span{animation:none}}
+.orrery-comet-flight{fill:var(--ink);pointer-events:none}
+.orrery-comet-flight.important{fill:var(--amber)}
+.orrery-comet-tail{fill:var(--amber);opacity:.45}
+.orrery-comet-halo{fill:var(--ink);opacity:.24}
+.orrery-comet-ripple{
+  fill:none;stroke:var(--amber);stroke-width:1.2;vector-effect:non-scaling-stroke;pointer-events:none;
+}
+.orrery-comet-label{
+  fill:var(--ink);stroke:var(--bg);stroke-width:4px;paint-order:stroke;
+  font-family:var(--mono);font-size:10px;letter-spacing:.02em;
+}
+.orrery-comet-flight.important .orrery-comet-label{fill:var(--amber)}
