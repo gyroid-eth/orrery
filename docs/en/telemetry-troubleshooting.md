@@ -286,6 +286,30 @@ The dashboard waits up to 120 seconds for the launcher's own readiness / early-d
 
 For Codex, also check `AGENTSTACK_CODEX_MODELS` against the requested model and the effort allowlist.
 
+## New agent shows `Launch failed` (`cannot resolve repository metadata`)
+
+On an Apple silicon Mac, New agent in the cockpit or on the phone shows `Launch failed`, and the end of `dashboard/logs/spawn.log` has this line:
+
+```text
+agentstack: cannot resolve repository metadata for invocation target
+```
+
+Before launching, the launcher calls `git` from bash to check the working folder. On a Mac migrated from an Intel Mac, `/usr/local/bin/git` can remain an Intel-only (x86_64) binary. Without Rosetta 2 it cannot run. Both the dashboard's `PATH` and the child's login-shell `PATH` (`/etc/paths`) put `/usr/local/bin` before `/usr/bin`, so the check fails. It happens when the working folder is a Git repository (including a `.git` file that points elsewhere). zsh skips a command it cannot run and tries the next one, so everyday terminals rarely show the problem.
+
+**How to check**
+
+```sh
+/usr/local/bin/git --version    # "Bad CPU type in executable" means this case
+file /usr/local/bin/git         # Mach-O 64-bit executable x86_64
+```
+
+**How to fix** (either one)
+
+- **Install git with the arm64 Homebrew**: `/opt/homebrew/bin/brew install git`. `/opt/homebrew/bin` comes before `/usr/local/bin` in both the dashboard's `PATH` and the login shell (`brew shellenv`). It is fixed when `zsh -lc 'command -v git'` prints `/opt/homebrew/bin/git`.
+- **Install Rosetta 2**: `softwareupdate --install-rosetta --agree-to-license` (needs administrator approval). Every Intel-only tool left in `/usr/local` then runs.
+
+Then launch New agent again. The dashboard does not need a restart.
+
 ## A Claude child stops during startup (readiness)
 
 A Claude child gets its task only once its screen accepts input. On any other screen the launcher stops without entering the task. It records the reason and the screen (up to 40 non-blank lines) on stderr and in `AGENTSTACK_RUNTIME_DIR/spawn_incidents.log`. While it waits, it reports progress on stderr every 10 seconds.

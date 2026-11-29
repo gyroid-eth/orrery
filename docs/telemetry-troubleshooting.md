@@ -301,6 +301,30 @@ dashboard は launcher 自身の readiness / early-death verdict を最大120秒
 
 Codex の場合は `AGENTSTACK_CODEX_MODELS` と request model、effort allow-list も確認してください。
 
+## New agent が `Launch failed` になる（`cannot resolve repository metadata`）
+
+Apple シリコンの Mac で、cockpit やスマホの New agent が `Launch failed` になり、`dashboard/logs/spawn.log` の末尾に次の行が出ます。
+
+```text
+agentstack: cannot resolve repository metadata for invocation target
+```
+
+起動の前に、launcher は bash から `git` を呼んで作業フォルダーを確かめます。Intel の Mac から移行した環境では、`/usr/local/bin/git` が Intel 専用（x86_64）のまま残っていることがあります。Rosetta 2 が入っていないと、この git は実行できません。dashboard の `PATH` でも、子の login shell の `PATH`（`/etc/paths`）でも、`/usr/local/bin` は `/usr/bin` より前に来るので、確かめが失敗します。作業フォルダーが Git の repository（`.git` が別の場所を指す file の場合を含む）のときに起きます。zsh は実行できない候補を飛ばして次を試すので、ふだんの端末では気づきにくい症状です。
+
+**確かめ方**
+
+```sh
+/usr/local/bin/git --version    # Bad CPU type in executable と出れば該当
+file /usr/local/bin/git         # Mach-O 64-bit executable x86_64
+```
+
+**直し方**（どちらか一方）
+
+- **arm64 の Homebrew で git を入れる**: `/opt/homebrew/bin/brew install git`。`/opt/homebrew/bin` は、dashboard の `PATH` でも login shell（`brew shellenv`）でも `/usr/local/bin` より前に来ます。`zsh -lc 'command -v git'` が `/opt/homebrew/bin/git` を返せば直っています。
+- **Rosetta 2 を入れる**: `softwareupdate --install-rosetta --agree-to-license`（管理者の承認が要ります）。`/usr/local` に残っている Intel 専用の道具が、すべて動くようになります。
+
+直したら、New agent をもう一度起動します。dashboard の再起動は要りません。
+
 ## Claude の子が起動の途中で止まる（readiness）
 
 Claude の子は、入力を受け付ける画面になってから task を渡します。それ以外の画面では、launcher は task を入れずに止まります。そのとき、理由と画面（空行を除いた最大 40 行）を stderr と `AGENTSTACK_RUNTIME_DIR/spawn_incidents.log` に残します。待っている間は、10 秒ごとに経過を stderr に出します。
