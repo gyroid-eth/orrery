@@ -112,17 +112,16 @@ def test_stalled_activity_titles_the_recorded_reason(cockpit,theme):
 @pytest.mark.parametrize('theme',['dark','light'])
 def test_roster_marks_a_running_stalled_child_only(cockpit,theme):
     js,wait,client=opened(cockpit,theme)
-    js('Object.assign(currentAgents.find(a=>a.name==="ReviewFixture"),'
-       '{running:true,act_state:"work"});renderRoster()')
+    js('window.setStalledTestRow=(values)=>{for(const list of [currentAgents,liveRosterAgents]){'
+       'const a=list.find(a=>a.name==="ReviewFixture");if(a)Object.assign(a,values);}renderRoster();};'
+       'setStalledTestRow({running:true,act_state:"work"})')
     before=js("Number(document.getElementById('crewWait').textContent)")
-    js('Object.assign(currentAgents.find(a=>a.name==="ReviewFixture"),'
-       '{running:true,act_state:"stalled",stall_reason:"the last turn hit the output limit"});renderRoster()')
+    js('setStalledTestRow({running:true,act_state:"stalled",stall_reason:"the last turn hit the output limit"})')
     wait("Number(document.getElementById('crewWait').textContent)==="+str(before+1))
     wait("document.querySelector('.agent[data-name=ReviewFixture] .roster-stall:not([hidden])')")
     assert js("document.querySelector('.agent[data-name=ReviewFixture] .roster-stall').textContent") == 'STALLED'
     assert js("document.querySelector('.agent[data-name=ReviewFixture]').classList.contains('stalled')")
     assert js("document.querySelector('.agent[data-name=ReviewFixture] .agent-status').getAttribute('aria-label')") == 'Stalled · the last turn hit the output limit'
-    js('Object.assign(currentAgents.find(a=>a.name==="ReviewFixture"),'
-       '{running:false,act_state:"stalled"});renderRoster()')
+    js('setStalledTestRow({running:false,act_state:"stalled"})')
     wait("document.querySelector('.agent[data-name=ReviewFixture] .roster-stall').hidden")
     assert not js("document.querySelector('.agent[data-name=ReviewFixture]').classList.contains('stalled')")
