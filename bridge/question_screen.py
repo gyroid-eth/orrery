@@ -44,6 +44,8 @@ NUMBERED_HINT = re.compile(
     r'|↑/↓[^│]*|[Ee]nter[^│]*(?:select|confirm)|[Tt]ab[^│]*)$')
 NUMBERED_RULE = re.compile(r'^ {0,6}[─╌]{8,}$')
 CHECKBOX = re.compile(r'^ ?[☐☑■□] \S')
+CANCEL_HINT = re.compile(
+    r'(?i)(?:esc|escape)\s*(?:to|で|:)?\s*(?:cancel|close|skip|取消|キャンセル|閉じる|スキップ)')
 PANEL_CUES = (' needs your input', ' が入力を求めています',
               'to submit answer', 'tab to add notes | enter to',
               'tab or esc to clear notes | enter to',
@@ -480,13 +482,23 @@ def parse_numbered_choice(text, harness):
     choices = []
     for block in blocks:
         extras = block['extras']
-        wraps, description = extras[:-1], extras[-1] if extras else None
-        if len(extras) == 1:
-            # A wrapped label ends at the same column as a description. Prefer
-            # the description only when the option row did not reach the edge.
-            near = rule_width is not None and len(block['row'].rstrip()) >= rule_width - 8
-            if near and len(extras[0]) < 40 and not re.search(r'[.!?。！？]$', extras[0]):
-                wraps, description = extras, None
+        wraps, description = [], None
+        if extras:
+            # Only an option row that reached the wrap point can have a label
+            # continuation. Otherwise every indented row is description text;
+            # a short label followed by two or three description lines must not
+            # absorb the first one. When the split is still ambiguous, keep the
+            # rows as a description rather than mixing them into the label.
+            near = rule_width is not None and len(block['row'].rstrip()) >= rule_width - 10
+            cut = 0
+            if near and len(extras) > 1 and extras[0][:1].islower() and extras[-1][:1].isupper():
+                for index, extra in enumerate(extras[:-1]):
+                    if extra[:1].islower() and not re.search(r'[.!?。！？]$', extra):
+                        cut = index + 1
+                        continue
+                    break
+            wraps = extras[:cut]
+            description = ' '.join(extras[cut:]) if len(extras) > cut else None
         label = ' '.join([block['match'][3].strip(), *wraps])
         if not label or len(label) > 200 or '…' in label or '│' in label:
             return None
@@ -534,13 +546,16 @@ def parse_numbered_choice(text, harness):
                 draft='', control=' '.join(hints))
 
 
-def parse_cancel_only(text, harness):
+def parse_cancel_only(text, harness, command=None):
     """Offer only Escape for a numbered menu whose choices are unreadable.
 
-    One focused numbered row, a visible prompt and an Escape hint must all be
-    present at the bottom edge. No other key can be derived from this view.
+    One focused numbered row, a visible prompt and a cancel hint must all be
+    present at the bottom edge. Like the known menus, the pane command must
+    still belong to this harness. No other key can be derived from this view.
     """
     if harness not in ('hermes', 'codex', 'dsh', 'agy', 'claude'):
+        return None
+    if command not in (harness, 'node'):
         return None
     if not isinstance(text, str) or len(text.encode('utf-8')) > 65536:
         return None
@@ -564,7 +579,7 @@ def parse_cancel_only(text, harness):
         if end and NUMBERED_HINT.fullmatch(rows[end - 1]):
             hints.insert(0, rows[end - 1].strip())
             end -= 1
-    if not any(re.search(r'[Ee]sc', hint) for hint in hints):
+    if not any(CANCEL_HINT.search(hint) for hint in hints):
         return None
     numbered = [(i, match) for i in range(end)
                 if (match := NUMBERED_ROW.fullmatch(rows[i]))]

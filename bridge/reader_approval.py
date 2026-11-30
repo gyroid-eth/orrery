@@ -69,8 +69,8 @@ class ApprovalNotSent(RuntimeError):
     """Admission failed before the first possible key byte."""
 
 
-def _cancel_only(text, harness):
-    value = parse_cancel_only(text, harness)
+def _cancel_only(text, harness, command):
+    value = parse_cancel_only(text, harness, command)
     if value:
         value['default'] = 0
     return value
@@ -96,7 +96,7 @@ def parse_screen(text, command, harness=None):
         return None
     starts = [i for i, line in enumerate(lines) if len(line)-len(line.lstrip(' '))<=2 and line.lstrip(' ').startswith(HEADINGS)]
     if len(starts) != 1:
-        return _cancel_only(text, harness)
+        return _cancel_only(text, harness, command)
     prefix = [line.strip() for line in lines[:starts[0]] if line.strip()]
     lines = lines[starts[0]:]
     while lines and not lines[-1]:
@@ -114,20 +114,20 @@ def parse_screen(text, command, harness=None):
     options = [(i, OPTION.fullmatch(line)) for i, line in enumerate(lines)]
     options = [(i, m) for i, m in options if m]
     if len(options) not in (3, 4):
-        return _cancel_only(text, harness)
+        return _cancel_only(text, harness, command)
     if [int(m[2]) for _, m in options] != list(range(1, len(options) + 1)):
-        return _cancel_only(text, harness)
+        return _cancel_only(text, harness, command)
     # Unknown text between or after options may be a hidden item or a new prompt.
     allowed = {i for i, _ in options}
     if any(line and i not in allowed for i, line in enumerate(lines) if i >= options[0][0]):
-        return _cancel_only(text, harness)
+        return _cancel_only(text, harness, command)
     selected = [int(m[2]) for _, m in options if m[1]]
     if len(selected) != 1:
-        return _cancel_only(text, harness)
+        return _cancel_only(text, harness, command)
     labels = [m[3] for _, m in options]
     body = [line.lstrip(' ') for line in lines[:options[0][0]] if line]
     if not body:
-        return _cancel_only(text, harness)
+        return _cancel_only(text, harness, command)
     kind = None
     if (harness == 'codex' and prefix == ['Field 1/1'] and footer == 'enter to submit | esc to cancel'
             and re.fullmatch(r'Allow the [\w.-]+ MCP server to run tool "[\w.-]+"\?', body[0])):
@@ -155,7 +155,7 @@ def parse_screen(text, command, harness=None):
                 and body[2] == 'Allow this read outside the working directories?' and labels == READ_CHOICES):
             kind = 'read'
     if kind is None:
-        return _cancel_only(text, harness)
+        return _cancel_only(text, harness, command)
     return dict(kind=kind, text=text.strip(), body='\n'.join(body), selected=selected[0], default=4 if kind == 'read' else 1,
                 summary=body[1] if kind == 'read' else body[3][2:] if kind == 'command' else re.search(r'tool "([^"]+)"', body[0])[1]+'('+', '.join(body[1:])+')',
                 choices=[dict(id=i + 1, label=label) for i, label in enumerate(labels)])

@@ -62,6 +62,42 @@ def test_choice_menu_accepts_a_prompt_without_a_question_mark():
     assert value['body'] == 'Choose the fixture report for this run'
 
 
+def _description_screen(width, lines):
+    body = [' ☐ Fixture', '', 'Which fixture should we use?', '', '❯ 1. Rewrite']
+    body += ['     ' + line for line in lines]
+    body += ['  2. Keep', '     Keep it.', '  3. Type something.', '─' * width,
+             '  4. Chat about this', '', 'Enter to select · ↑/↓ to navigate · Esc to cancel']
+    return '\n'.join(body) + '\n'
+
+
+@pytest.mark.parametrize('width', [60, 80])
+@pytest.mark.parametrize('count', [1, 2, 3])
+def test_short_label_keeps_every_description_line(width, count):
+    lines = ['Replace the module with a new one and delete the old',
+             'code after the tests pass', 'and keep the fixtures unchanged'][:count]
+    value = parse_screen(_description_screen(width, lines), 'node', 'claude')
+    assert value['choices'][0]['label'] == 'Rewrite'
+    assert value['choices'][0]['description'] == ' '.join(lines)
+
+
+@pytest.mark.parametrize('command', ['node', 'claude'])
+def test_cancel_only_uses_the_known_command_check(command):
+    text = fixture('reader_choice_60.txt').replace('  3. Type something.', '  5. Type something.')
+    assert parse_screen(text, command, 'claude')['kind'] == 'cancel'
+
+
+@pytest.mark.parametrize('command', ['bash', '2.1.332'])
+def test_cancel_only_is_not_offered_for_an_unknown_command(command):
+    text = fixture('reader_choice_60.txt').replace('  3. Type something.', '  5. Type something.')
+    assert parse_screen(text, command, 'claude') is None
+
+
+def test_interrupt_footer_is_not_a_cancel_hint():
+    text = ('Which fixture should we use?\n❯ 1. Keep the first report\n'
+            '  3. Keep the third report\n  4. Keep the fourth report\n\nesc to interrupt\n')
+    assert parse_screen(text, 'claude', 'claude') is None
+
+
 @pytest.mark.parametrize('text', [
     fixture('reader_read_60.txt').replace('3. No, and ask again next time',
                                           '3. No, and ask again sometimes'),
@@ -102,4 +138,18 @@ def test_type_something_is_never_pressed(tmp_path):
         assert view['choices'][2]['input'] is True
         result = await coordinator.answer('%1', 'peer', view['token'], 3, 'text-row')
         assert result['state'] == 'refused' and not b.writes
+    asyncio.run(run())
+
+
+def test_choice_below_the_separator_survives_the_input_row(tmp_path):
+    async def run():
+        b = Bridge(tmp_path)
+        b.screen = fixture('reader_choice_60.txt')
+        b.command = 'claude'
+        coordinator = _choice_coordinator(b)
+        view = await coordinator.inspect('%1', 'peer')
+        assert view['choices'][3]['label'] == 'Chat about this'
+        result = await coordinator.answer('%1', 'peer', view['token'], 4, 'chat-row')
+        assert result['state'] == 'sent', result
+        assert b.writes == [['Down', 'Down', 'Down', 'Enter']]
     asyncio.run(run())
