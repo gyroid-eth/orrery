@@ -422,6 +422,101 @@ def test_named_claude_editor_distinguishes_queue_hint_from_an_unsent_draft():
     assert submission.ready(observe(f'❯ {hint}'), hint)
 
 
+CLAUDE_BASH_RULE = '─' * 40
+
+
+def claude_bash_screen(draft='echo test', *, framed=True, command='2.1.332'):
+    prompt = '\x1b[38;5;203m!\x1b[39m ' + draft
+    return submission.frame(
+        f'/tmp/fixture.sock\t100\t%1\t200\t3\t0\t{2 + len(draft)}\t1\t{command}',
+        ['', '\x1b[38;5;244m  ⏵⏵ auto mode on\x1b[39m',
+         CLAUDE_BASH_RULE if framed else '', prompt,
+         CLAUDE_BASH_RULE if framed else '', '  ? for shortcuts', ''], '%1')
+
+
+def test_claude_shell_mode_marker_is_not_part_of_the_editor_draft():
+    observed = claude_bash_screen()
+    assert observed.editor == 'claude'
+    assert observed.bash_mode
+    assert observed.draft == 'echo test'
+    assert submission.ready(observed, '! echo test')
+    assert not submission.ready(observed, '! echo other')
+    assert not submission.ready(observed, 'echo test')
+    assert not submission.ready(observed, '!')
+
+
+def test_claude_shell_mode_accepts_a_named_upper_border():
+    name = '──────────────────────── Fixture Agent ─'
+    observed = submission.frame(
+        '/tmp/fixture.sock\t100\t%1\t200\t2\t0\t11\t1\tclaude',
+        ['', name, '! echo test', CLAUDE_BASH_RULE, '  ? for shortcuts'], '%1')
+    assert observed.editor == 'claude'
+    assert observed.bash_mode
+    assert observed.draft == 'echo test'
+    assert submission.ready(observed, '! echo test')
+
+
+def test_claude_shell_mode_is_not_inferred_from_an_unframed_line_or_a_plain_prompt():
+    unframed = claude_bash_screen(framed=False, command='claude')
+    assert not unframed.bash_mode
+    assert not submission.ready(unframed, '! echo test')
+
+    normal = submission.frame(
+        '/tmp/fixture.sock\t100\t%1\t200\t1\t0\t11\t1\tclaude',
+        [CLAUDE_BASH_RULE, '❯ echo test', CLAUDE_BASH_RULE], '%1')
+    assert normal.editor == 'claude'
+    assert not normal.bash_mode
+    assert not submission.ready(normal, '! echo test')
+    assert submission.ready(normal, 'echo test')
+
+
+@pytest.mark.parametrize('draft,text,enters', [
+    ('echo test', '! echo test', True),
+    ('echo other', '! echo test', False),
+    ('echo test', 'echo test', False),
+])
+def test_watcher_enters_only_a_verified_claude_shell_command(monkeypatch, tmp_path, draft, text, enters):
+    empty = {'meta': ['1', '0', '2', '1', '2.1.332'],
+             'lines': [CLAUDE_BASH_RULE, '❯ ', CLAUDE_BASH_RULE, '  ? for shortcuts']}
+    shell = {'meta': ['3', '0', str(2 + len(draft)), '1', '2.1.332'],
+             'lines': ['', '\x1b[38;5;244m  ⏵⏵ auto mode on\x1b[39m', CLAUDE_BASH_RULE,
+                       '\x1b[38;5;203m!\x1b[39m ' + draft, CLAUDE_BASH_RULE,
+                       '  ? for shortcuts']}
+    stage = empty
+    entered = []
+    elapsed = 0.0
+
+    def tmux(*args, input=None):
+        nonlocal stage
+        if args[0] == 'display-message':
+            output = '\n'.join(['/tmp/fixture.sock\t100\t%1\t200\t' + '\t'.join(stage['meta']),
+                                *stage['lines'], ''])
+        elif args[0] == 'load-buffer':
+            assert input == text
+            output = ''
+        elif args[0] == 'paste-buffer':
+            stage = shell
+            output = ''
+        elif args[0] == 'send-keys':
+            entered.append(args[-1])
+            stage = empty
+            output = ''
+        else:
+            assert args[0] == 'delete-buffer'
+            output = ''
+        return subprocess.CompletedProcess(args, 0, output, '')
+
+    def tick(seconds):
+        nonlocal elapsed
+        elapsed += seconds
+
+    monkeypatch.setattr(submission, 'time', SimpleNamespace(monotonic=lambda: elapsed, sleep=tick))
+    monkeypatch.setattr(submission, 'try_lock',
+                        lambda _: os.open(tmp_path / 'pane.lock', os.O_CREAT | os.O_RDWR, 0o600))
+    assert submission.submit(tmux, lambda: True, '%1', text) == ('accepted' if enters else 'unknown')
+    assert entered == (['C-m'] if enters else [])
+
+
 @pytest.mark.parametrize('flag,command,text,allowed', [
     ('', 'claude', 'first\nsecond', True),
     ('', 'codex', 'first\nsecond', True),
