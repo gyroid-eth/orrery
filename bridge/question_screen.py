@@ -42,6 +42,60 @@ NUMBERED_ROW = re.compile(r'^ {0,6}([›❯>])? ?([1-9])\. (\S.*)$')
 NUMBERED_HINT = re.compile(
     r'^ {0,6}(?:.{0,140}?)(?:Esc to cancel|esc to cancel|esc to interrupt'
     r'|↑/↓[^│]*|[Ee]nter[^│]*(?:select|confirm)|[Tt]ab[^│]*)$')
+NUMBERED_RULE = re.compile(r'^ {0,6}[─╌]{8,}$')
+CHECKBOX = re.compile(r'^ ?[☐☑■□] \S')
+CANCEL_HINT = re.compile(
+    r'(?i)(?:esc|escape)\s*(?:to|で|:)?\s*(?:cancel|close|skip|取消|キャンセル|閉じる|スキップ)')
+VERSION_COMMAND = re.compile(r'^\d+\.\d+\.\d+$')
+
+
+def command_matches(command, harness):
+    """A pane command belongs to the harness, or is Claude's version binary."""
+    return (command == harness or command == 'node'
+            or (harness == 'claude' and isinstance(command, str)
+                and VERSION_COMMAND.fullmatch(command) is not None))
+
+
+def join_wrapped_hint(rows):
+    """Join a keyboard hint that wrapped below the dialog's choices."""
+    while (len(rows) > 1 and rows[-1].strip() and len(rows[-1].strip()) <= 30
+           and rows[-2].strip()
+           and re.search(r'(?:Esc|esc|Enter|enter|Tab|tab|↑/↓)\s+to$', rows[-2].rstrip())):
+        combined = rows[-2].rstrip() + ' ' + rows[-1].strip()
+        if not NUMBERED_HINT.fullmatch(combined):
+            break
+        rows[-2] = combined
+        rows.pop()
+    return rows
+
+
+def _join_prompt(parts):
+    """Join wrapped prompt rows without inserting a space inside Japanese."""
+    text = ''
+    for part in parts:
+        if not text:
+            text = part
+        elif re.search(r'[A-Za-z0-9]$', text) and re.match(r'[A-Za-z0-9]', part):
+            text += ' ' + part
+        else:
+            text += part
+    return text
+
+
+def _checkbox_before(rows, before):
+    for index in range(before - 1, max(-1, before - 9), -1):
+        if CHECKBOX.match(rows[index].strip()):
+            return index
+    return None
+
+
+def _checkbox_prompt(rows, before):
+    """The statement prompt between a checkbox title and the first option."""
+    index = _checkbox_before(rows, before)
+    if index is None:
+        return None
+    parts = [row.strip() for row in rows[index + 1:before] if row.strip()]
+    return _join_prompt(parts) or None
 PANEL_CUES = (' needs your input', ' が入力を求めています',
               'to submit answer', 'tab to add notes | enter to',
               'tab or esc to clear notes | enter to',
@@ -397,6 +451,170 @@ def parse_agy_question(text):
                 selected=selected, position=int(position) - 1, count=int(count), multiple=multiple,
                 draft=draft, control=control)
 
+def parse_ask_user_question(text, harness):
+    """Read only the framed Claude AskUserQuestion panel.
+
+    Entry is narrow: a frame rule immediately above a checkbox title, both
+    "Enter to select" and "Esc to cancel" in the footer, the write-in and
+    chat rows present, and no permission wording above the frame. Long labels
+    and their descriptions may wrap inside that frame.
+    """
+    if harness not in ('hermes', 'codex', 'dsh', 'agy', 'claude'):
+        return None
+    if not isinstance(text, str) or len(text.encode('utf-8')) > 65536:
+        return None
+    plain = SGR.sub('', text)
+    if any(cue in plain for cue in PANEL_CUES) or KNOWN_MENU.search(plain):
+        return None
+    if any(c in plain for c in ('\ufffd', '\x00')):
+        return None
+    rows = [line.rstrip() for line in plain.splitlines()[-96:]]
+    while rows and not rows[-1].strip():
+        rows.pop()
+    if not rows:
+        return None
+    join_wrapped_hint(rows)
+    end = len(rows)
+    hints = []
+    for _ in range(2):
+        if end and NUMBERED_HINT.fullmatch(rows[end - 1]):
+            hints.insert(0, rows[end - 1].strip())
+            end -= 1
+    frame = next((i for i in range(len(rows) - 1)
+                  if NUMBERED_RULE.fullmatch(rows[i])
+                  and CHECKBOX.match(rows[i + 1].strip())), None)
+    if frame is None or 'Chat about this' not in plain or 'Type something.' not in plain:
+        return None
+    footer = rows[-1].strip().lower()
+    if 'enter to select' not in footer or 'esc to cancel' not in footer:
+        return None
+    if re.search(r'(?i)do you want to|permission|allow the|approve|authorize',
+                 ' '.join(rows[:frame])):
+        return None
+    last = next((i for i in range(end - 1, -1, -1) if NUMBERED_ROW.fullmatch(rows[i])), None)
+    if last is None:
+        return None
+    count = int(NUMBERED_ROW.fullmatch(rows[last])[2])
+    if not 2 <= count <= 9:
+        return None
+    # Walk up over wrapped labels and descriptions to this menu's first row.
+    expected, first, index = count, None, last
+    while index >= 0:
+        if match := NUMBERED_ROW.fullmatch(rows[index]):
+            if int(match[2]) != expected:
+                return None
+            if expected == 1:
+                first = index
+                break
+            expected -= 1
+        index -= 1
+    if first is None:
+        return None
+    blocks = []
+    separator = 0
+    for index in range(first, end):
+        row = rows[index]
+        if match := NUMBERED_ROW.fullmatch(row):
+            if int(match[2]) != len(blocks) + 1:
+                return None
+            blocks.append(dict(row=row, match=match, extras=[]))
+        elif not row.strip():
+            continue
+        elif NUMBERED_RULE.fullmatch(row):
+            if not blocks or separator:
+                return None
+            separator = 1
+        elif not blocks or len(row) - len(row.lstrip(' ')) < blocks[-1]['match'].start(3):
+            return None
+        else:
+            blocks[-1]['extras'].append(row.strip())
+    if len(blocks) != count:
+        return None
+    widths = set()
+    for block in blocks:
+        row, match = block['row'], block['match']
+        widths.add(len(row) - len(row.lstrip(' ')) + (2 if match[1] else 0))
+    if len(widths) != 1:
+        return None
+    selected = [int(block['match'][2]) for block in blocks if block['match'][1]]
+    if len(selected) != 1:
+        return None
+    rule_width = max((len(row) for row in rows[first:end] if NUMBERED_RULE.fullmatch(row)),
+                     default=None)
+    choices = []
+    for block in blocks:
+        extras = block['extras']
+        wraps, description = [], None
+        if extras:
+            # Only an option row that reached the wrap point can have a label
+            # continuation. Otherwise every indented row is description text;
+            # a short label followed by two or three description lines must not
+            # absorb the first one. When the split is still ambiguous, keep the
+            # rows as a description rather than mixing them into the label.
+            near = rule_width is not None and len(block['row'].rstrip()) >= rule_width - 10
+            cut = 0
+            if (near and len(extras) > 1 and extras[0][:1].islower()
+                    and any(extra[:1].isupper() for extra in extras[1:])):
+                for index, extra in enumerate(extras[:-1]):
+                    if extra[:1].islower() and not re.search(r'[.!?。！？]$', extra):
+                        cut = index + 1
+                        continue
+                    break
+            wraps = extras[:cut]
+            description = ' '.join(extras[cut:]) if len(extras) > cut else None
+        label = ' '.join([block['match'][3].strip(), *wraps])
+        if not label or len(label) > 200 or '│' in label or any(c in label for c in ('…', '...')):
+            return None
+        item = dict(id=len(choices) + 1, label=label)
+        if description:
+            if (len(description) > 300 or '│' in description
+                    or any(c in description for c in ('…', '...'))):
+                return None
+            item['description'] = description
+        if label in ('Type something.', 'Type something'):
+            item['input'] = True
+        choices.append(item)
+    # The prompt sits above the rows, past the dialog's indented detail lines
+    # and any blank or rule line. A checkbox title can cover a statement prompt
+    # that wraps across several rows.
+    first_match = NUMBERED_ROW.fullmatch(rows[first])
+    prefix = (len(rows[first]) - len(rows[first].lstrip(' '))
+              + (2 if first_match[1] else 0))
+    prompt, details = _checkbox_prompt(rows, first), []
+    if prompt is None:
+        prompt_index, blanks = first - 1, 0
+        while prompt_index >= 0 and len(details) < 4:
+            row = rows[prompt_index]
+            line = row.strip()
+            if not line or RULE.fullmatch(row):
+                blanks += 1
+                if blanks > 2:
+                    return None
+                prompt_index -= 1
+                continue
+            blanks = 0
+            if line.endswith(('?', '？')) and len(line) >= 8 and '│' not in line:
+                break
+            if (prompt_index >= 2 and CHECKBOX.match(rows[prompt_index - 2].strip())
+                    and not rows[prompt_index - 1].strip()):
+                break
+            if (len(row) - len(row.lstrip(' ')) < prefix or NUMBERED_ROW.fullmatch(row)
+                    or '│' in line or len(line) > 300):
+                return None
+            details.insert(0, line)
+            prompt_index -= 1
+        if prompt_index < 0:
+            return None
+        prompt = rows[prompt_index].strip()
+    if (len(prompt) > 1000 or any(len(detail) > 300 for detail in details)
+            or any(c in prompt for c in ('…', '...'))):
+        return None
+    return dict(kind='question', harness=harness, mode='choice', body=prompt,
+                context='\n'.join(details) or None, choices=choices,
+                selected=selected[0], position=0, count=1, multiple=False,
+                draft='', control=' '.join(hints))
+
+
 def parse_numbered_choice(text, harness):
     """Read a numbered menu that ends the screen, including plain harnesses.
 
@@ -482,6 +700,85 @@ def parse_numbered_choice(text, harness):
                 choices=[dict(id=i + 1, label=label) for i, label in enumerate(labels)],
                 selected=selected[0], position=0, count=1, multiple=False,
                 draft='', control=' '.join(hints))
+
+
+def parse_cancel_only(text, harness, command=None):
+    """Offer only Escape for a numbered menu whose choices are unreadable.
+
+    One focused numbered row, a visible prompt and a cancel hint must all be
+    present at the bottom edge. Like the known menus, the pane command must
+    still belong to this harness. No other key can be derived from this view.
+    """
+    if harness not in ('hermes', 'codex', 'dsh', 'agy', 'claude'):
+        return None
+    if not command_matches(command, harness):
+        return None
+    if not isinstance(text, str) or len(text.encode('utf-8')) > 65536:
+        return None
+    plain = SGR.sub('', text)
+    if any(c in plain for c in ('\ufffd', '\x00', '│')):
+        return None
+    if any(cue in plain for cue in PANEL_CUES):
+        return None
+    if 'Read outside the working directories' in plain:
+        first_row = next((row for row in plain.splitlines() if row.strip()), '')
+        if harness != 'claude' or not NUMBERED_RULE.fullmatch(first_row):
+            return None
+    rows = [line.rstrip() for line in plain.splitlines()[-96:]]
+    while rows and not rows[-1].strip():
+        rows.pop()
+    if not rows:
+        return None
+    join_wrapped_hint(rows)
+    end = len(rows)
+    hints = []
+    for _ in range(2):
+        if end and NUMBERED_HINT.fullmatch(rows[end - 1]):
+            hints.insert(0, rows[end - 1].strip())
+            end -= 1
+    if not any(CANCEL_HINT.search(hint) for hint in hints):
+        return None
+    numbered = [(i, match) for i in range(end)
+                if (match := NUMBERED_ROW.fullmatch(rows[i]))]
+    if not 2 <= len(numbered) <= 9:
+        return None
+    if any(c in match[3] for _, match in numbered for c in ('…', '...')):
+        return None
+    last = numbered[-1][0]
+    if any(rows[i].strip() for i in range(last + 1, end)):
+        return None
+    focused = [match for _, match in numbered if match[1]]
+    if len(focused) != 1:
+        return None
+    numbers = [int(match[2]) for _, match in numbered]
+    if numbers[0] != 1 or len(set(numbers)) != len(numbers):
+        return None
+    widths = {len(rows[i]) - len(rows[i].lstrip(' ')) + (2 if match[1] else 0)
+              for i, match in numbered}
+    if len(widths) != 1:
+        return None
+    prompt = _checkbox_prompt(rows, numbered[0][0])
+    if prompt is None:
+        prompt_index, blanks = numbered[0][0] - 1, 0
+        while prompt_index >= 0 and not rows[prompt_index].strip():
+            blanks += 1
+            if blanks > 2:
+                return None
+            prompt_index -= 1
+        if prompt_index < 0:
+            return None
+        prompt = rows[prompt_index].strip()
+        checked = (prompt_index >= 2 and CHECKBOX.match(rows[prompt_index - 2].strip())
+                   and not rows[prompt_index - 1].strip())
+        if not (prompt.endswith(('?', '？')) and len(prompt) >= 8) and not checked:
+            return None
+    if len(prompt) > 1000 or any(c in prompt for c in ('…', '...')):
+        return None
+    return dict(kind='cancel', harness=harness, mode='choice', body=prompt,
+                context=None, choices=[dict(id=1, label='Cancel (Esc)',
+                                            description='Close this menu without choosing.')],
+                selected=int(focused[0][2]), position=0, count=1, multiple=False,
+                draft='', control=' '.join(hints), summary='Menu · cancel only')
 
 
 def panel_candidate(text):

@@ -12,6 +12,12 @@ from aiohttp import web, ClientSession
 
 from approval_fixture import fake_pane
 from test_reader_approval import MCP, READ, COMMAND, CHOICE2
+
+FIXTURES = Path(__file__).parent / 'fixtures'
+
+
+def fixture(name):
+    return (FIXTURES / name).read_text()
 from test_conversation_review_regressions import CDP, wait_reading_layout
 from tools.theme_axis_browser_test import _WebSocket
 import orrery_backend as backend
@@ -400,3 +406,49 @@ def test_answered_card_dismisses_and_does_not_cover_composer(approval_browser, k
       const input=document.getElementById('promptInput'), ir=input.getBoundingClientRect();
       return document.elementFromPoint(ir.x + ir.width/2, ir.y + ir.height/2) === input;
     })()""")
+
+
+def test_wrapped_choice_shows_descriptions_and_typed_row(approval_browser):
+    js, wait, _, pane, _ = approval_browser
+    text = fixture('reader_choice_60.txt').replace(
+        'Which fixture report should we use?', 'Let Claude use which fixture report?')
+    pane.change(text)
+    wait("document.querySelectorAll('.reader-approval-choice').length===3")
+    assert js("[...document.querySelectorAll('.reader-approval-choice .reader-approval-choice-copy')]"
+              ".map(e=>e.firstChild.textContent)") \
+        == ['Yes, and keep the generated report in the shared example folder',
+            'No, and leave the generated report out of the example folder', 'Chat about this']
+    assert js("[...document.querySelectorAll('.reader-approval-choice-description')].map(e=>e.textContent)") \
+        == ['Use the generated report.', 'Skip the generated report.']
+    assert js("document.querySelectorAll('.reader-approval-choice-input').length") == 1
+    assert js("document.querySelector('.reader-approval-choice-input').getAttribute('aria-disabled')") == 'true'
+    assert js("document.querySelector('.reader-approval-choice-input kbd').textContent") == '3'
+    assert js("document.querySelectorAll('.reader-approval-choice-input button').length") == 0
+
+
+def test_cancel_only_menu_sends_escape(approval_browser):
+    js, wait, _, pane, _ = approval_browser
+    pane.change(fixture('reader_choice_60.txt').replace(
+        '  3. Type something.', '  5. Type something.'))
+    wait("document.querySelector('.reader-approval-title').textContent==='This menu needs Terminal'")
+    js("document.querySelector('.reader-approval-toggle').click()")
+    wait("document.querySelectorAll('.reader-approval-choice').length===1")
+    assert js("document.querySelector('.reader-approval-choice-copy').firstChild.textContent") == 'Cancel (Esc)'
+    assert js("document.querySelector('.reader-approval-choice kbd').textContent") == 'Esc'
+    js("document.querySelector('.reader-approval-choice').click()")
+    wait("document.querySelector('.reader-approval').textContent.includes('Response sent')")
+    assert json.loads(pane.result.read_text())['key'] == '\x1b'
+
+
+def test_wrapped_read_menu_shows_its_explainer(approval_browser):
+    js, wait, _, pane, _ = approval_browser
+    pane.change(fixture('reader_read_60.txt'))
+    wait("document.querySelector('.reader-approval-summary').textContent.startsWith('Read ·')")
+    js("document.querySelector('.reader-approval-toggle').click()")
+    wait("document.querySelectorAll('.reader-approval-choice').length===4")
+    assert js("[...document.querySelectorAll('.reader-approval-choice-copy')].map(e=>e.firstChild.textContent)") \
+        == ['Yes, and keep allowing any reads outside the working directories',
+            'No, and block reads outside the working directories from now on',
+            'No, and ask again next time', 'Yes, but ask again next time']
+    assert js("document.querySelector('.reader-approval-lead').textContent").startswith(
+        'Sandboxed reads outside the working folder')

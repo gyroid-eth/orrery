@@ -9,8 +9,10 @@ import secrets
 import time
 from pathlib import Path
 
-from question_screen import (panel_candidate, parse_numbered_choice, parse_question,
-                             question_candidate, same_question, valid_choice)
+from question_screen import (command_matches, join_wrapped_hint, panel_candidate,
+                             parse_ask_user_question, parse_cancel_only,
+                             parse_numbered_choice, parse_question, question_candidate,
+                             same_question, valid_choice)
 
 MAX_BYTES = 65536
 HEADINGS = ('Allow the ', 'Would you like to run the following command?', 'Read outside the working directories')
@@ -20,10 +22,72 @@ READ_CHOICES = ['Yes, and keep allowing any reads outside the working directorie
                 'No, and ask again next time', 'Yes, but ask again next time']
 COMMAND_CHOICES = ['Yes, proceed (y)', None, 'No, and tell Codex what to do differently (esc)']
 OPTION = re.compile(r'^ {0,4}([›❯] )?([1-4])\. (.+)$')
+READ_RULE = re.compile(r'^[─╌]{3,}$')
+READ_LINE = re.compile(r'^Read\((?:~/|/)[^\r\n]+\)$')
+
+
+STARTUP_HEADER = re.compile(
+    r'^\s*(?:[▐▝▛▜]|Claude Code v\d|Codex(?: CLI)? v?\d|\S+ \d+(?:\.\d+)? · )'
+    r'|^[~/].*$')
+
+
+def _strip_startup_header(lines):
+    index = 0
+    while index < len(lines) and STARTUP_HEADER.match(lines[index]):
+        index += 1
+    return lines[index:]
+
+
+def _parse_read_menu(lines, text):
+    """The Claude read menu, including its ruled, explained and wrapped form."""
+    opt = next((i for i, line in enumerate(lines) if OPTION.fullmatch(line)), None)
+    if opt is None:
+        return None
+    blocks = []
+    for row in lines[opt:]:
+        if not row:
+            continue
+        if match := OPTION.fullmatch(row):
+            if int(match[2]) != len(blocks) + 1:
+                return None
+            blocks.append(dict(match=match, label=match[3].strip()))
+        elif blocks and len(row) - len(row.lstrip(' ')) >= blocks[-1]['match'].start(3):
+            blocks[-1]['label'] += ' ' + row.strip()
+        else:
+            return None
+    if not 3 <= len(blocks) <= 4:
+        return None
+    selected = [int(block['match'][2]) for block in blocks if block['match'][1]]
+    if len(selected) != 1:
+        return None
+    labels = [block['label'] for block in blocks]
+    if labels != READ_CHOICES:
+        return None
+    body = [line.strip() for line in lines[:opt] if line.strip()]
+    if not body or body[0] != HEADINGS[2]:
+        return None
+    reads = [line for line in body if READ_LINE.fullmatch(line)]
+    if len(reads) != 1 or body[-1] != 'Allow this read outside the working directories?':
+        return None
+    context = [line for line in body[1:-1] if line != reads[0] and not READ_RULE.fullmatch(line)]
+    if any(not line or '│' in line or len(line) > 500 for line in context):
+        return None
+    heading, read, question = HEADINGS[2], reads[0], body[-1]
+    return dict(kind='read', text=text.strip(), body='\n'.join([heading, read, question]),
+                selected=selected[0], default=4, summary=read,
+                context='\n'.join(context) or None,
+                choices=[dict(id=i + 1, label=label) for i, label in enumerate(labels)])
 
 
 class ApprovalNotSent(RuntimeError):
     """Admission failed before the first possible key byte."""
+
+
+def _cancel_only(text, harness, command):
+    value = parse_cancel_only(text, harness, command)
+    if value:
+        value['default'] = 0
+    return value
 
 
 def parse_screen(text, command, harness=None):
@@ -37,42 +101,60 @@ def parse_screen(text, command, harness=None):
         return None
     # A plain numbered menu is a complete request only when its prompt and one
     # focused row are both visible. The known menus below stay stricter.
-    numbered = parse_numbered_choice(text, harness)
-    if numbered:
-        numbered.update(default=numbered['selected'], summary=numbered['body'])
-        return numbered
+    for parser in (parse_ask_user_question, parse_numbered_choice):
+        numbered = parser(text, harness)
+        if numbered:
+            numbered.update(default=numbered['selected'], summary=numbered['body'])
+            return numbered
     lines = [line.rstrip() for line in text.splitlines()]
-    if len(lines) > 256 or any(c in text for c in ('…', '...', '\ufffd', '\x00')):
+    if len(lines) > 256 or any(c in text for c in ('\ufffd', '\x00')):
         return None
     starts = [i for i, line in enumerate(lines) if len(line)-len(line.lstrip(' '))<=2 and line.lstrip(' ').startswith(HEADINGS)]
     if len(starts) != 1:
-        return None
-    prefix = [line.strip() for line in lines[:starts[0]] if line.strip()]
+        return _cancel_only(text, harness, command)
+    prefix = _strip_startup_header([line.strip() for line in lines[:starts[0]] if line.strip()])
     lines = lines[starts[0]:]
     while lines and not lines[-1]:
         lines.pop()
     if not lines:
         return None
-    footer = lines.pop().strip()
-    if harness not in ('codex', 'claude') or command not in (harness, 'node'):
+    # The startup header above the heading may shorten a path with "...";
+    # anything cut inside the menu itself cannot be reviewed safely.
+    if any(c in line for line in lines for c in ('…', '...')):
         return None
+    join_wrapped_hint(lines)
+    footer = lines.pop().strip()
+    if harness not in ('codex', 'claude') or not command_matches(command, harness):
+        return None
+    rules = []
+    for line in reversed(prefix):
+        if not READ_RULE.fullmatch(line):
+            break
+        rules.append(line)
+    if (harness == 'claude' and rules
+            and footer == 'Esc to cancel · Tab to amend' and lines[0].strip() == HEADINGS[2]):
+        read = _parse_read_menu(lines, text)
+        if read:
+            return read
     options = [(i, OPTION.fullmatch(line)) for i, line in enumerate(lines)]
     options = [(i, m) for i, m in options if m]
     if len(options) not in (3, 4):
-        return None
+        return _cancel_only(text, harness, command)
     if [int(m[2]) for _, m in options] != list(range(1, len(options) + 1)):
-        return None
+        return _cancel_only(text, harness, command)
     # Unknown text between or after options may be a hidden item or a new prompt.
     allowed = {i for i, _ in options}
     if any(line and i not in allowed for i, line in enumerate(lines) if i >= options[0][0]):
-        return None
+        return _cancel_only(text, harness, command)
     selected = [int(m[2]) for _, m in options if m[1]]
     if len(selected) != 1:
-        return None
+        return _cancel_only(text, harness, command)
     labels = [m[3] for _, m in options]
+    if any(c in label for label in labels for c in ('…', '...')):
+        return None
     body = [line.lstrip(' ') for line in lines[:options[0][0]] if line]
     if not body:
-        return None
+        return _cancel_only(text, harness, command)
     kind = None
     if (harness == 'codex' and prefix == ['Field 1/1'] and footer == 'enter to submit | esc to cancel'
             and re.fullmatch(r'Allow the [\w.-]+ MCP server to run tool "[\w.-]+"\?', body[0])):
@@ -100,7 +182,7 @@ def parse_screen(text, command, harness=None):
                 and body[2] == 'Allow this read outside the working directories?' and labels == READ_CHOICES):
             kind = 'read'
     if kind is None:
-        return None
+        return _cancel_only(text, harness, command)
     return dict(kind=kind, text=text.strip(), body='\n'.join(body), selected=selected[0], default=4 if kind == 'read' else 1,
                 summary=body[1] if kind == 'read' else body[3][2:] if kind == 'command' else re.search(r'tool "([^"]+)"', body[0])[1]+'('+', '.join(body[1:])+')',
                 choices=[dict(id=i + 1, label=label) for i, label in enumerate(labels)])
@@ -347,6 +429,8 @@ class ApprovalCoordinator:
                     if (multiple != isinstance(choice, list) or
                             (choice != 0 if freeform else len(options) != len(requested))):
                         return dict(state='refused', message='Response not sent — invalid choice')
+                    if any(option.get('input') for option in options):
+                        return dict(state='refused', message='This choice needs text — answer in Terminal')
                     raw = None
                     if is_question:
                         if parsed['draft']:
@@ -364,6 +448,8 @@ class ApprovalCoordinator:
                         return dict(state='refused', message='This approval only accepts a choice')
                     elif parsed['kind'] == 'command':
                         keys = [['y'], ['p'], ['Escape']][choice - 1]
+                    elif parsed['kind'] == 'cancel':
+                        keys = ['Escape']
                     else:
                         keys = self._move(parsed['selected'], choice) + ['Enter']
                     # Consume across tabs before the first possible key write.

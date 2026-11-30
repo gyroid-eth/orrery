@@ -99,13 +99,18 @@ def test_numbered_choice_needs_a_known_harness(harness):
     CHOICE3.replace('❯ 1.','› 1.').replace('  2.','❯ 2.'),
     CHOICE3.replace('Do you want to proceed?','Choose an action'),
     CHOICE3+'\nnext line of output',
-    CHOICE3.replace('  3. No','  4. No'),
     '❯ 1. Yes\n   2. No\nDo you want to proceed?',
     'Here is a numbered list from the conversation:\n1. Yes\n2. No',
     CHOICE4.replace('Allow once','Allow on…'),
 ])
 def test_incomplete_or_ambiguous_numbered_menu_has_no_choices(text):
     assert parse_screen(text,'node','claude') is None
+
+
+def test_numbered_choice_with_a_gap_offers_only_cancel():
+    value=parse_screen(CHOICE3.replace('  3. No','  4. No'),'node','claude')
+    assert value['kind']=='cancel' and value['selected']==1
+    assert [choice['label'] for choice in value['choices']]==['Cancel (Esc)']
 
 
 def test_numbered_choice_keeps_the_existing_known_menu_path():
