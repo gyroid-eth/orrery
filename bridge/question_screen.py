@@ -44,6 +44,9 @@ NUMBERED_HINT = re.compile(
     r'|↑/↓[^│]*|[Ee]nter[^│]*(?:select|confirm)|[Tt]ab[^│]*)$')
 NUMBERED_RULE = re.compile(r'^ {0,6}[─╌]{8,}$')
 CHECKBOX = re.compile(r'^ ?[☐☑■□] \S')
+PERMISSION_HEADING = re.compile(
+    r'^\s*(?:Bash command|Bash|Edit file|Edit|Write file|Write|Read file|Read'
+    r'|MCP tool|WebFetch|Fetch)\s*$')
 CANCEL_HINT = re.compile(
     r'(?i)(?:esc|escape)\s*(?:to|で|:)?\s*(?:cancel|close|skip|取消|キャンセル|閉じる|スキップ)')
 VERSION_COMMAND = re.compile(r'^\d+\.\d+\.\d+$')
@@ -82,13 +85,20 @@ def _join_prompt(parts):
     return text
 
 
+def _checkbox_before(rows, before):
+    for index in range(before - 1, max(-1, before - 9), -1):
+        if CHECKBOX.match(rows[index].strip()):
+            return index
+    return None
+
+
 def _checkbox_prompt(rows, before):
     """The statement prompt between a checkbox title and the first option."""
-    for index in range(before - 1, max(-1, before - 7), -1):
-        if CHECKBOX.match(rows[index].strip()):
-            parts = [row.strip() for row in rows[index + 1:before] if row.strip()]
-            return _join_prompt(parts) or None
-    return None
+    index = _checkbox_before(rows, before)
+    if index is None:
+        return None
+    parts = [row.strip() for row in rows[index + 1:before] if row.strip()]
+    return _join_prompt(parts) or None
 PANEL_CUES = (' needs your input', ' が入力を求めています',
               'to submit answer', 'tab to add notes | enter to',
               'tab or esc to clear notes | enter to',
@@ -492,6 +502,13 @@ def parse_numbered_choice(text, harness):
         index -= 1
     if first is None:
         return None
+    has_checkbox = _checkbox_before(rows, first) is not None
+    if not has_checkbox:
+        above = rows[:first]
+        if any(NUMBERED_RULE.fullmatch(row) for row in above):
+            return None
+        if any(PERMISSION_HEADING.match(row.strip()) for row in above):
+            return None
     blocks = []
     separator = 0
     for index in range(first, end):
@@ -503,7 +520,7 @@ def parse_numbered_choice(text, harness):
         elif not row.strip():
             continue
         elif NUMBERED_RULE.fullmatch(row):
-            if not blocks or separator:
+            if not has_checkbox or not blocks or separator:
                 return None
             separator = 1
         elif not blocks or len(row) - len(row.lstrip(' ')) < blocks[-1]['match'].start(3):
@@ -559,7 +576,9 @@ def parse_numbered_choice(text, harness):
     # The prompt sits above the rows, past the dialog's indented detail lines
     # and any blank or rule line. A checkbox title can cover a statement prompt
     # that wraps across several rows.
-    prefix = len(rows[first]) - len(rows[first].lstrip(' '))
+    first_match = NUMBERED_ROW.fullmatch(rows[first])
+    prefix = (len(rows[first]) - len(rows[first].lstrip(' '))
+              + (2 if first_match[1] else 0))
     prompt, details = _checkbox_prompt(rows, first), []
     if prompt is None:
         prompt_index, blanks = first - 1, 0

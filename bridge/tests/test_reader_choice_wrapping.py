@@ -50,6 +50,25 @@ def test_real_mac_askuserquestion_widths(width, prompt):
     assert value['control'] == 'Enter to select · ↑/↓ to navigate · Esc to cancel'
 
 
+@pytest.mark.parametrize('name', [
+    'reader_permission_bash.txt',
+    'reader_permission_edit.txt',
+    'reader_real_wsl_read_w100.txt',
+    'reader_real_wsl_read_w60.txt',
+])
+def test_permission_dialog_never_becomes_a_question(name):
+    value = parse_screen(fixture(name), '2.1.332', 'claude')
+    assert value is None or value['kind'] == 'cancel'
+    if value is not None:
+        assert [choice['label'] for choice in value['choices']] == ['Cancel (Esc)']
+
+
+def test_permission_heading_without_rules_is_not_a_question():
+    text = fixture('reader_permission_bash.txt').replace('╌' * 60 + '\n', '')
+    value = parse_screen(text, '2.1.332', 'claude')
+    assert value is None or value['kind'] == 'cancel'
+
+
 def test_ellipsis_in_choice_or_question_is_not_read():
     text = fixture('reader_real_w100.txt')
     for changed in (text.replace('❯ 1. はい', '❯ 1. はい…'),
