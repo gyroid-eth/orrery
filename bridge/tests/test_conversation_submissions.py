@@ -30,7 +30,7 @@ def prepare(cockpit,provider='codex',split=False):
     return js,wait,client
 
 
-@pytest.mark.parametrize('provider',['codex','claude','dsh','hermes'])
+@pytest.mark.parametrize('provider',['codex','claude','dsh','hermes','antigravity'])
 def test_queued_turn_keeps_receipt_until_exact_new_user_record(cockpit,provider):
     js,wait,client=prepare(cockpit,provider)
     js("promptInput.value=sentText;sendPrompt()")

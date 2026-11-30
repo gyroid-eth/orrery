@@ -530,6 +530,14 @@
         let candidates=event.kind==='text'?eligible.filter(item=>item.matchable&&!event.truncated&&item.text===text):[];
         // Prefer a literal exact match before trying a known attachment wrapper.
         if(!candidates.length&&event.kind==='text'&&imageText!==text)candidates=eligible.filter(item=>item.matchable&&!event.truncated&&item.text===imageText);
+        // A quoted send is compared as a reference: the header timestamp is
+        // not part of the send's identity (Antigravity rewrites it).  Only a
+        // complete record can use this structural comparison; a truncated
+        // reply keeps the existing length and ambiguity guards below.
+        if(!candidates.length&&event.kind==='text'&&!event.truncated){
+          candidates=eligible.filter(item=>item.matchable&&item.raw&&
+            root.OrreryConversationReply?.matches?.(item.raw,event.text));
+        }
         if(!candidates.length&&event.truncated&&text.length>=256){
           candidates=eligible.filter(item=>item.text.startsWith(text));
           // A shared prefix cannot distinguish two different pending prompts.

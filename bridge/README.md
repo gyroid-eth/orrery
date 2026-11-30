@@ -231,7 +231,11 @@ a matching new user record arrives; after 60 seconds its label becomes **Not rec
 It is not provider acknowledgement.
 With a provider that records whole seconds, a record written in the same second as the send may show as not matched. Repeated prompts match one record each;
 old loaded records and older pages cannot consume a new receipt. Whitespace is
-normalized; a sufficiently long truncated prefix can match an unambiguous send. Closing and
+normalized; a sufficiently long truncated prefix can match an unambiguous send.
+A quoted send matches when the quoted message id, sender, role, quote and body
+agree; the reference line's timestamp is not part of that identity, because
+Antigravity writes the turn time there while the composer kept the quoted
+message's time. Closing and
 reopening Reader retains receipts; changing binding, closing the pane or
 turning Reader off discards them. If a new user record cannot be associated confidently, the receipt says
 **Record not matched** rather than claiming the record is still absent. The receipt displays at most 1,000 characters; exact
