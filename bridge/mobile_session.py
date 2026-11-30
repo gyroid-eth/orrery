@@ -7,7 +7,7 @@ import time
 
 from aiohttp import ClientError
 
-from session_actions import INSTANCE, REF, Refused, exitable, setting, start, valid_action
+from session_actions import INSTANCE, REF, Refused, exitable, resume_control, setting, start, valid_action
 
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,95}\Z")
 TICKET_SECONDS = 120
@@ -17,13 +17,17 @@ def valid(payload):
     action = payload.get("action")
     if action == "view":
         fields = set(payload) - {"action", "name"}
+        if "resume" in fields:
+            if payload["resume"] is not True:
+                return False
+            fields.remove("resume")
         return (isinstance(payload.get("name"), str) and NAME.fullmatch(payload["name"]) is not None
                 and (not fields or fields == REF and isinstance(payload["mail_instance_id"], str)
                      and INSTANCE.fullmatch(payload["mail_instance_id"]) is not None
                      and type(payload["mail_agent_id"]) is int and payload["mail_agent_id"] > 0))
-    if action not in ("exit", "computer_use", "browser_mode", "permissions") or not valid_action(action, payload.get("value")):
+    if action not in ("exit", "resume", "computer_use", "browser_mode", "permissions") or not valid_action(action, payload.get("value")):
         return False
-    fields = {"action", "ticket"} | ({"value"} if action != "exit" else set())
+    fields = {"action", "ticket"} | ({"value"} if action not in {"exit", "resume"} else set())
     return set(payload) == fields and isinstance(payload["ticket"], str) and INSTANCE.fullmatch(payload["ticket"]) is not None
 
 
@@ -55,9 +59,11 @@ class MobileSessions:
             ticket = self.tickets.get(payload["ticket"])
             if ticket is None or ticket[1] != scope:
                 return dict(ok=False, error="These controls expired. Refresh to continue")
-            expiry, _, row, ref, managed_at_review, saved_at_review = self.tickets.pop(payload["ticket"])
+            expiry, _, row, ref, managed_at_review, saved_at_review, can_resume = self.tickets.pop(payload["ticket"])
             if time.monotonic() >= expiry or (managed_at_review, saved_at_review) != (managed_send, saved):
                 return dict(ok=False, error="These controls expired. Refresh to continue")
+            if action == "resume" and not can_resume:
+                return dict(ok=False, error="Resume was not available when the controls were opened")
             outcome = await self.actions.run(row["name"], action, payload.get("value"),
                                              ref=ref, original=row, authorized=authorized)
             return {key:value for key,value in outcome.items() if key in {"ok", "result", "error", "warning", "stopped"}}
@@ -86,16 +92,21 @@ class MobileSessions:
                 display.update(action=None, options=[], reason="This launch could not be verified")
             controls[key] = display
         can_exit = has_launch and exitable(row, self.actions.fresh)
+        resume = {}
+        can_resume = False
+        if payload.get("resume") is True:
+            can_resume, reason = resume_control(row, self.actions.fresh)
+            resume = dict(can_resume=can_resume, resume_reason=reason)
         ticket = None
-        if can_exit or any(control["action"] for control in controls.values()):
+        if can_exit or can_resume or any(control["action"] for control in controls.values()):
             now = time.monotonic()
             self.tickets = {key:value for key,value in self.tickets.items() if value[0] > now}
             if len(self.tickets) >= 64:
                 del self.tickets[next(iter(self.tickets))]
             ticket = secrets.token_hex(16)
-            self.tickets[ticket] = (now + TICKET_SECONDS, scope, row, ref, managed_send, saved)
+            self.tickets[ticket] = (now + TICKET_SECONDS, scope, row, ref, managed_send, saved, can_resume)
         reply = dict(ok=True, controls=controls, can_exit=can_exit, ticket=ticket,
-                     managed_launch=row.get("permission_managed_launch") is True)
+                     managed_launch=row.get("permission_managed_launch") is True, **resume)
         if permission_batch and row.get("permission_batch") is True and all(control["action"] for control in controls.values()):
             reply["permission_batch"] = True
         return reply
