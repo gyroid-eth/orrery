@@ -58,9 +58,9 @@ const ACTIONS=[
   {id:'graph',icon:'monitor'},
 ];
 const HOME={
-  planetarium:[180,100],view:[122,100],expand:[180,116],order:[122,121],
-  filter:[180,132],'zoom-out':[122,148],appearance:[180,148],'zoom-in':[122,160],
-  graph:[180,164],
+  planetarium:[10,119],view:[8,46],expand:[-29,121],order:[-12,84],
+  filter:[-53,88],'zoom-out':[-92,83],appearance:[-31,47],'zoom-in':[-108,61],
+  graph:[-69,47],
 };
 const OX=380,OY=17,BS=38,MS=34;
 
@@ -110,13 +110,7 @@ function appearanceChanged(){return Boolean(rail().miniAppearanceChanged?.());}
 function panelOpen(){return Boolean(rail().miniAppearanceOpen?.());}
 
 function measureHomes(){
-  const pane=document.getElementById('mailPane')||document.getElementById('mailRail');
-  const b=pane.getBoundingClientRect();
-  const f=Math.max(.72,Math.min(1,(b.width-52)/205,(b.height-90)/230));
-  for(const [id,[r,a]] of Object.entries(HOME)){
-    const rad=a*Math.PI/180;
-    homes[id]={x:Math.cos(rad)*r*f,y:Math.sin(rad)*r*f+20};
-  }
+  for(const [id,[x,y]] of Object.entries(HOME))homes[id]={x,y};
 }
 measureHomes();
 
@@ -232,7 +226,7 @@ function render(){
       (sc*stretch)+','+(sc/stretch)+')';
     b.btn.style.transform='translate('+x+'px,'+y+'px) scale('+sc+')';
     const dim=b.btn.getAttribute('aria-disabled')==='true'?.34:1;
-    b.btn.style.opacity=clamp((Math.hypot(b.x.x,b.y.x)-18)/40,0,1)*dim;
+    b.btn.style.opacity=clamp((Math.hypot(b.x.x,b.y.x)-8)/24,0,1)*dim;
     b.btn.style.pointerEvents=open?'auto':'none';
   }
 }

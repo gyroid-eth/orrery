@@ -452,3 +452,15 @@ def test_disabled_opacity_updates_while_the_menu_stays_open(tour_browser):
     assert wait(evaluate, "(()=>{const b=[...document.querySelectorAll('.goo-bubble')]"
                           ".find(x=>x.getAttribute('aria-label').startsWith('Expand graph'));"
                           "return parseFloat(getComputedStyle(b).opacity)>.95;})()")
+
+
+def test_fan_stays_within_130px_of_the_origin(tour_browser):
+    _, evaluate = tour_browser
+    open_goo(evaluate)
+    distances = evaluate("""(()=>{const a=document.getElementById('gooAnchor')
+      .getBoundingClientRect(),ox=(a.left+a.right)/2,oy=(a.top+a.bottom)/2;
+      return [...document.querySelectorAll('.goo-bubble')].map(b=>{
+        const r=b.getBoundingClientRect();
+        return Math.hypot((r.left+r.right)/2-ox,(r.top+r.bottom)/2-oy);
+      });})()""")
+    assert distances and max(distances) <= 130, distances
