@@ -113,17 +113,16 @@ def test_stalled_activity_titles_the_recorded_reason(cockpit,theme):
 def test_roster_marks_a_running_stalled_child_only(cockpit,theme):
     js,wait,client=opened(cockpit,theme)
     js('Object.assign(currentAgents.find(a=>a.name==="ReviewFixture"),'
-       '{running:true,act_state:"work"});document.dispatchEvent(new Event("oc:agents"))')
+       '{running:true,act_state:"work"});renderRoster()')
     before=js("Number(document.getElementById('crewWait').textContent)")
     js('Object.assign(currentAgents.find(a=>a.name==="ReviewFixture"),'
-       '{running:true,act_state:"stalled",stall_reason:"the last turn hit the output limit"});'
-       'document.dispatchEvent(new Event("oc:agents"))')
+       '{running:true,act_state:"stalled",stall_reason:"the last turn hit the output limit"});renderRoster()')
     wait("Number(document.getElementById('crewWait').textContent)==="+str(before+1))
     wait("document.querySelector('.agent[data-name=ReviewFixture] .roster-stall:not([hidden])')")
     assert js("document.querySelector('.agent[data-name=ReviewFixture] .roster-stall').textContent") == 'STALLED'
     assert js("document.querySelector('.agent[data-name=ReviewFixture]').classList.contains('stalled')")
     assert js("document.querySelector('.agent[data-name=ReviewFixture] .agent-status').getAttribute('aria-label')") == 'Stalled · the last turn hit the output limit'
     js('Object.assign(currentAgents.find(a=>a.name==="ReviewFixture"),'
-       '{running:false,act_state:"stalled"});document.dispatchEvent(new Event("oc:agents"))')
+       '{running:false,act_state:"stalled"});renderRoster()')
     wait("document.querySelector('.agent[data-name=ReviewFixture] .roster-stall').hidden")
     assert not js("document.querySelector('.agent[data-name=ReviewFixture]').classList.contains('stalled')")
