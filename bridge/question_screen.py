@@ -594,7 +594,8 @@ def parse_cancel_only(text, harness):
     prompt = rows[prompt_index].strip()
     if len(prompt) > 1000:
         return None
-    checked = (0 < prompt_index and CHECKBOX.match(rows[prompt_index - 1].strip()))
+    checked = (prompt_index >= 2 and CHECKBOX.match(rows[prompt_index - 2].strip())
+               and not rows[prompt_index - 1].strip())
     if not (prompt.endswith(('?', '？')) and len(prompt) >= 8) and not checked:
         return None
     return dict(kind='cancel', harness=harness, mode='choice', body=prompt,

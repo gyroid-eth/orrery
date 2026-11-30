@@ -58,6 +58,9 @@ def test_choice_menu_accepts_a_prompt_without_a_question_mark():
     fixture('reader_read_60.txt').replace('3. No, and ask again next time',
                                           '3. No, and ask again sometimes'),
     fixture('reader_choice_60.txt').replace('  3. Type something.', '  5. Type something.'),
+    fixture('reader_choice_60.txt').replace(
+        'Which fixture report should we use?', 'Choose the fixture report for this run').replace(
+        '  3. Type something.', '  5. Type something.'),
 ])
 def test_unknown_numbered_menu_is_not_answered_with_a_choice(text):
     value = parse_screen(text, 'node', 'claude')
