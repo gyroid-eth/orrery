@@ -27,6 +27,7 @@ import http.server
 import json
 import os
 import socket
+import socketserver
 import sys
 
 args = sys.argv[1:]
@@ -42,6 +43,13 @@ os.symlink("%s-%d" % (socket.gethostname(), os.getpid()), lock)
 port = int(next(arg.split("=", 1)[1] for arg in args
                if arg.startswith("--remote-debugging-port=")))
 
+class FakeHTTPServer(http.server.ThreadingHTTPServer):
+    def server_bind(self):
+        # HTTPServer's reverse DNS lookup runs between bind() and listen(),
+        # and a runner with a stalled resolver never starts listening.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         body = json.dumps({"Browser": "FakeChrome/1.0"}).encode()
@@ -54,7 +62,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *_args):
         pass
 
-http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
+FakeHTTPServer(("127.0.0.1", port), Handler).serve_forever()
 '''
 
 # A browser that is still starting: it never writes SingletonLock and never
@@ -191,6 +199,27 @@ def test_start_uses_mock_keychain_a_free_port_and_a_temporary_profile(tool):
     # url reuses the live browser instead of starting a second one.
     again = _run(tool, "url")
     assert _url(again) == port
+
+
+def test_start_does_not_need_reverse_dns(tool):
+    # HTTPServer's getfqdn() runs between bind() and listen(), and a runner
+    # with a stalled resolver would never expose CDP. Refuse the lookup.
+    dns = tool["tmp"] / "dns"
+    dns.mkdir()
+    (dns / "sitecustomize.py").write_text(
+        "import socket\n"
+        "def _blocked(*_args, **_kwargs):\n"
+        "    raise SystemExit('the fake browser used reverse DNS')\n"
+        "socket.getfqdn = _blocked\n", encoding="utf-8")
+    existing = tool["env"].get("PYTHONPATH", "")
+    tool["env"]["PYTHONPATH"] = str(dns) + (
+        os.pathsep + existing if existing else "")
+    started = _run(tool, "start")
+    assert started.returncode == 0, started.stderr
+    port = _url(started)
+    with urllib.request.urlopen(
+            f"http://127.0.0.1:{port}/json/version", timeout=2) as response:
+        assert json.load(response)["Browser"] == "FakeChrome/1.0"
 
 
 def test_start_does_not_select_an_occupied_port(tool):
