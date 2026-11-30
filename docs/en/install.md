@@ -500,7 +500,7 @@ When it is done, press `Ctrl-C` in the window running the cockpit, and run `./sc
 - At the end, it shows the orrery-telemetry version and the cockpit commit.
 - It stops with the reason, changing nothing, in any of these cases: uncommitted changes, untracked files the update would overwrite, a branch that cannot be fast-forwarded, or a remote it cannot reach.
 - If orrery-telemetry's `install.sh` fails, the cockpit is not updated.
-- `./scripts/update.sh --dry-run` only shows what it would do and changes nothing.
+- `./scripts/update.sh --dry-run` only shows what it would do and changes nothing. It also prints Telemetry's `agentstack-scope-migrate plan` preflight for the project → instance migration (read-only; no switch is performed).
 - If `bridge/requirements.txt` has changed, `start-cockpit.sh` installs the packages again the next time you start it.
 - If the dashboard does not answer, check it with `~/.agentstack/bin/agentstack-doctor` and start it with `~/.agentstack/dashboard/agentctl.sh start`.
 - To update by hand, run `git pull` and `./scripts/install.sh` in orrery-telemetry, then `git pull` in the cockpit. The Codex plugin refresh is in orrery-telemetry's [docs/codex-app.en.md](codex-app.md).
