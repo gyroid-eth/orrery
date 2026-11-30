@@ -52,16 +52,15 @@ def test_header_controls_open_their_existing_surfaces(tour_browser):
     show_usage(evaluate)
     state = evaluate("""(()=>{
       const byId=id=>document.getElementById(id);
-      const ids=['settingsBtn','planetariumBtn','networkBtn'];
+      const ids=['settingsBtn','networkBtn'];
       const labels=ids.map(id=>{const control=byId(id);return [control.title,control.getAttribute('aria-label'),
         !!control.querySelector('svg[aria-hidden="true"]'),control.textContent.trim()];});
       const shown=id=>[...byId(id).querySelectorAll('use')].filter(use=>getComputedStyle(use).display!=='none').map(use=>use.getAttribute('href'));
-      const symbols={network:shown('networkBtn'),planetarium:shown('planetariumBtn'),
-        networkCircles:document.querySelector('#ico-b-network').querySelectorAll('circle').length,
-        planetariumEllipse:!!document.querySelector('#ico-b-planetarium').querySelector('ellipse')};
+      const symbols={network:shown('networkBtn'),
+        networkCircles:document.querySelector('#ico-b-network').querySelectorAll('circle').length};
       byId('settingsBtn').click();const settings=byId('settingsPopover').matches(':popover-open');
       byId('settingsPopover').hidePopover();
-      byId('planetariumBtn').click();const planetarium=!!document.querySelector('#planetariumOverlay.on');
+      OrreryRail.openPlanetarium();const planetarium=!!document.querySelector('#planetariumOverlay.on');
       OrreryRail.closePlanetarium();
       byId('networkBtn').click();const telemetry=byId('networkOverlay').classList.contains('on');
       byId('networkClose').click();
@@ -72,11 +71,8 @@ def test_header_controls_open_their_existing_surfaces(tour_browser):
     })()""")
     assert state['labels'] == [
         ['Settings', 'Open cockpit settings', True, ''],
-        ['Planetarium', 'Open the planetarium', True, ''],
         ['Telemetry', 'Open telemetry dashboard', True, '']]
-    assert state['symbols'] == {
-        'network': ['#ico-b-network'], 'planetarium': ['#ico-b-planetarium'],
-        'networkCircles': 5, 'planetariumEllipse': True}
+    assert state['symbols'] == {'network': ['#ico-b-network'], 'networkCircles': 5}
     assert all(state[name] for name in ('settings', 'planetarium', 'telemetry', 'usage', 'fallback')), state
     assert re.fullmatch(r'\d{2}:\d{2}:\d{2}', state['clock'])
 

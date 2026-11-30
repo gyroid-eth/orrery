@@ -103,7 +103,7 @@ def test_mail_links_default_to_keep_when_upgrading_saved_preferences(tour_browse
     _, evaluate = tour_browser
     assert evaluate("OC.miniView()") == {'mode': 'network', 'depth': 3, 'mailLinks': 'keep'}
     assert evaluate("document.getElementById('miniMailLinks').value") == 'keep'
-    assert evaluate("document.getElementById('mailGraphBtn').getAttribute('aria-expanded')") == 'true'
+    assert evaluate("!document.getElementById('orrery').hasAttribute('hidden')") is True
     assert evaluate("localStorage.getItem('oc-mini-mail-links')") is None
 
 

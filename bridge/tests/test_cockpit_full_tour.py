@@ -458,7 +458,7 @@ def test_dom_planetarium_and_usage_check_off_when_closed_not_when_opened(tour_br
     result = evaluate("""(async()=>{
       const full=OrreryFullTour.checklist;document.getElementById('fullTourBtn').click();
       full.state.reset();full.show();full.state.goTo('full-planetarium');full.show();
-      document.getElementById('planetariumBtn').click();
+      OrreryRail.openPlanetarium();
       await new Promise(r=>setTimeout(r,200));
       const planetOpen=full.state.current.id;
       window.OrreryRail.closePlanetarium?window.OrreryRail.closePlanetarium():document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));

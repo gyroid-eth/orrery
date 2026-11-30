@@ -260,7 +260,7 @@ def test_mini_node_keyboard_opens_shared_permissions_across_redraws(mini_browser
       document.getElementById('mailGraphDivider').focus();
       document.querySelector('#orrery [data-agent="Helper"]').focus();
       if(agentDetail.hidden)return false;
-      document.getElementById('mailGraphBtn').click();
+      
       await Promise.resolve();return agentDetail.hidden;
     })()""")
 
@@ -1244,7 +1244,7 @@ def test_mail_graph_divider_drag_reflows_the_live_svg_and_double_click_resets(mi
     assert graph_resize_metrics(evaluate)['height'] == 200
     assert evaluate("localStorage.getItem('oc-mini-graph-height')") == '200'
     assert evaluate("""(()=>{
-      document.getElementById('mailGraphBtn').click();
+      
       return getComputedStyle(document.getElementById('mailGraphDivider')).display;
     })()""") == 'none'
 

@@ -428,7 +428,6 @@ def test_dom_map_never_draws_crossing_leaders_while_the_window_changes(tour_brow
     """
     client, evaluate = tour_browser
     seen, bad = set(), []
-    evaluate("if(!document.getElementById('orrery').hasAttribute('hidden'))document.getElementById('mailGraphBtn').click()")
 
     def check(width, height):
         client.call('Emulation.setDeviceMetricsOverride', width=width, height=height, deviceScaleFactor=1, mobile=False)
@@ -446,7 +445,7 @@ def test_dom_map_never_draws_crossing_leaders_while_the_window_changes(tour_brow
     # The taller composer reaches the smallest labelled scale below the sweep.
     check(1200, 640)
     # Also exercise the map after expanding the mini graph.
-    evaluate("document.getElementById('helpMapBtn').click();document.getElementById('mailGraphBtn').click()")
+    evaluate("document.getElementById('helpMapBtn').click()")
     check(1200, 600)
     assert bad == []
     assert seen >= {'scale0', 'scale1', 'scale2', 'scale3', 'legend'}, seen
@@ -664,7 +663,7 @@ def test_dom_the_here_tag_covers_no_control_brand_clock_or_terminal(tour_browser
     assert covered == []
 
 
-@pytest.mark.parametrize('step,target', [('full-planetarium', 'planetariumBtn'), ('full-telemetry', 'networkBtn')])
+@pytest.mark.parametrize('step,target', [('full-planetarium', 'gooAnchor'), ('full-telemetry', 'networkBtn')])
 def test_dom_a_small_header_button_still_gets_its_tag(tour_browser, step, target):
     # Its neighbours are buttons and the clock, and below it is the panel:
     # the tag goes in the panel's empty top strip, clear of its words.

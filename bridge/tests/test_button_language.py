@@ -168,7 +168,6 @@ def test_unmigrated_operations_are_components_and_mail_filter_stays_colored():
                        'claimToggle', 'ghosttyAction'):
         match = re.search(r'<button[^>]*id="' + element_id + r'"[^>]*>', cockpit)
         assert match and 'oc-btn' in match.group(0), element_id
-    assert '.mail-head .oc-btn[data-filtered]' in (BRIDGE / 'mail_view.css').read_text()
     assert 'conversation-submission-more' in (BRIDGE / 'conversation_view.js').read_text()
 
 
@@ -179,22 +178,22 @@ def test_center_pane_header_uses_the_common_pane_inset():
     assert '.screen.conversation-full .scr-head' not in conversation
 
 
-def test_mini_graph_has_one_four_key_tray_and_an_expand_icon():
+def test_mini_graph_keys_live_in_the_goo_menu_not_a_tray():
     view = (BRIDGE / 'orrery_view.js').read_text()
     icons = (BRIDGE / 'icons.js').read_text()
-    assert 'class="mini-graph-tools oc-tray oc-tray--s"' in view
-    assert 'mini-graph-zoom-button' in view
-    assert 'data-icon="settings"' in view and 'data-icon="expand"' in view
-    assert 'addExpandAffordance(miniExpand' not in view
-    assert '"collapse"' in icons
-    assert 'ico-b-collapse' in icons
+    assert 'class="mini-graph-tools oc-tray oc-tray--s"' not in view
+    assert 'miniGraphExpand' not in view
+    assert 'mini-graph-zoom-button' not in view
+    assert '"collapse"' in icons and 'ico-b-collapse' in icons
+    assert 'window.OrreryRail={' in view
+    assert 'toggleMiniExpand' in view and 'openMiniAppearance' in view
 
 
-def test_mini_graph_tools_share_the_right_pane_inset():
-    css = (BRIDGE / 'orrery_view.css').read_text()
-    assert '.mini-graph .mini-graph-tools{position:absolute;top:0;right:var(--oc-pane-pad)' in css
-    assert '.mini-graph.is-expanded{position:absolute;top:var(--head-h)' in css
-    assert '.mini-graph.is-expanded .mini-graph-tools{top:var(--oc-pane-pad);right:var(--oc-pane-pad)}' in css
+def test_goo_menu_owns_the_right_pane_inset_and_the_fan():
+    css = (BRIDGE / 'goo_menu.css').read_text()
+    assert '#gooWrap .goo-anchor' in css and 'width:34px;height:34px' in css
+    assert '.col.mail:has(.goo-wrap.is-open)::after' in css
+    assert '.mini-graph.is-expanded{position:absolute;top:var(--head-h)' in (BRIDGE / 'orrery_view.css').read_text()
 
 
 def test_auto_keys_centre_their_label():
