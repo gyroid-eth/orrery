@@ -39,13 +39,13 @@ import orrery_backend as ob  # noqa: E402
 
 from test_conversation_review_regressions import cockpit  # noqa: E402,F401  (fixture)
 
-# Every settings item the sheet had before this change: 7 blocks, 23 items.
+# Every settings item the sheet has: 7 blocks, 24 items (Button style joined Appearance).
 # Phone's four-step setup and its status lines count as one item each; Usage
 # draws one row per provider the header can show.
 INVENTORY = {
     "text-size": ["Agents text size", "Reader text size", "Terminal font size", "Right pane text size"],
     "getting-started": ["Your first flight", "Show help map", "Full tour"],
-    "appearance": ["Reader", "Open agents in", "Color theme", "Demo mode",
+    "appearance": ["Reader", "Open agents in", "Color theme", "Button style", "Demo mode",
                    "Hide URLs and file paths", "Also mask these words"],
     "phone": ["Phone access", "Send from phone", "Setup", "Status"],
     "usage": ["Usage providers"],
@@ -148,7 +148,7 @@ def test_the_order_key_is_a_shared_preference():
     assert "settings-" in found.group(1)
 
 
-# ── the sheet itself: blocks, rows, and the 23 items ────────────────────────
+# ── the sheet itself: blocks, rows, and the 24 items ────────────────────────
 
 def test_the_sheet_has_the_seven_blocks_in_a_rail_and_a_stage():
     markup = settings_markup()
@@ -165,7 +165,7 @@ def test_the_sheet_has_the_seven_blocks_in_a_rail_and_a_stage():
     assert "section.dataset.settingsLabel='Getting started'" in tour
 
 
-def test_the_twenty_three_settings_items_are_all_still_here():
+def test_every_settings_item_is_still_here():
     blocks = static_blocks()
     sheet = settings_markup()
     cockpit_js = COCKPIT.read_text(encoding="utf-8")
@@ -189,13 +189,13 @@ def test_the_twenty_three_settings_items_are_all_still_here():
             source = blocks[block]
         for item in items:
             assert item in source, (block, item)
-    assert sum(len(items) for items in INVENTORY.values()) == 23
+    assert sum(len(items) for items in INVENTORY.values()) == 24
 
 
 def test_every_row_is_still_on_the_settings_stage():
     counts = {block: len(re.findall(r'class="settings-row"', part))
               for block, part in static_blocks().items()}
-    assert counts == {"text-size": 4, "appearance": 6, "phone": 0, "usage": 0, "terminal": 2, "orrery": 3}
+    assert counts == {"text-size": 4, "appearance": 7, "phone": 0, "usage": 0, "terminal": 2, "orrery": 3}
 
 
 def sheet_css() -> str:
