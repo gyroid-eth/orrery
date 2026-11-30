@@ -38,6 +38,24 @@ def _strip_startup_header(lines):
     return lines[index:]
 
 
+PERMISSION_HEADING = re.compile(
+    r'(?i)^\s*(?:Bash command|Bash|Edit file|Edit|Write file|Write|Read file|Read'
+    r'|Create file|Create|MCP tool|MCP|WebFetch|Fetch|Network request.*'
+    r'|Plan approval|Plan|Do you trust the files in this folder\?)\s*$')
+
+
+def _tool_permission(text):
+    """A permission dialog has a heading or a rule above its choices."""
+    return any(READ_RULE.fullmatch(line.strip()) or PERMISSION_HEADING.match(line)
+               for line in text.splitlines())
+
+
+def _cut_text(value):
+    parts = [value.get('body', '') or '', value.get('context') or '']
+    parts += [str(choice.get('label', '')) for choice in value.get('choices', [])]
+    return any('…' in part or '...' in part for part in parts)
+
+
 def _parse_read_menu(lines, text):
     """The Claude read menu, including its ruled, explained and wrapped form."""
     opt = next((i for i, line in enumerate(lines) if OPTION.fullmatch(line)), None)
@@ -101,11 +119,16 @@ def parse_screen(text, command, harness=None):
         return None
     # A plain numbered menu is a complete request only when its prompt and one
     # focused row are both visible. The known menus below stay stricter.
-    for parser in (parse_ask_user_question, parse_numbered_choice):
-        numbered = parser(text, harness)
-        if numbered:
-            numbered.update(default=numbered['selected'], summary=numbered['body'])
-            return numbered
+    numbered = parse_ask_user_question(text, harness)
+    if numbered:
+        numbered.update(default=numbered['selected'], summary=numbered['body'])
+        return numbered
+    numbered = parse_numbered_choice(text, harness)
+    if numbered:
+        if _tool_permission(text) or _cut_text(numbered):
+            return _cancel_only(text, harness, command)
+        numbered.update(default=numbered['selected'], summary=numbered['body'])
+        return numbered
     lines = [line.rstrip() for line in text.splitlines()]
     if len(lines) > 256 or any(c in text for c in ('\ufffd', '\x00')):
         return None
