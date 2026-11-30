@@ -29,9 +29,16 @@
       svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.5');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');
       svg.setAttribute('aria-hidden','true');svg.innerHTML=ICONS[icon];return svg;
     };
+    // The preview's heading buttons are the shared instrument keys. Icons in
+    // the bundle switch family with the button style; fit/actual are local
+    // lightbox glyphs that have no cross-family twin.
+    const ICON_NAMES={reply:'reply',back:'back',source:'code',fullscreen:'fullscreen',reveal:'folder',close:'close'};
     const iconButton=(cls,icon,name,action)=>{
-      const el=button('conversation-preview-icon '+cls,'',action);
-      el.appendChild(svgIcon(icon));el.setAttribute('aria-label',name);el.title=name;return el;
+      const el=create('button','oc-btn oc-btn--standard oc-btn--m conversation-preview-icon '+cls,'');
+      el.type='button';el.addEventListener('click',action);
+      const bundled=ICON_NAMES[icon]&&root.OrreryIcons?.markup(ICON_NAMES[icon]);
+      if(bundled)el.innerHTML=bundled;else el.appendChild(svgIcon(icon));
+      el.setAttribute('aria-label',name);el.title=name;return el;
     };
     const panel=host.closest('.conversation-panel'),scroll=panel.querySelector('.conversation-scroll');
     host.addEventListener('keydown',event=>{
@@ -462,19 +469,21 @@
       host.classList.toggle('conversation-preview-document',isMarkdown);
       host.hidden=false;host.parentElement.classList.add('conversation-has-preview');onActivate(ref);
       const head=create('div','conversation-preview-head'),title=fileLabel('h3','conversation-preview-title',ref.label);
+      const actions=create('div','oc-tray oc-tray--m');actions.dataset.traySelect='independent';
       const closeButton=iconButton('conversation-preview-close','close','Close preview',dismiss);
-      head.append(title,closeButton);
+      head.append(title,actions);actions.append(closeButton);
+      root.OrreryButtonLanguage?.mountTray?.(actions);
       if(noteHistory.length){
         const back=iconButton('conversation-preview-back','back','Back to previous note',()=>{
           const entry=noteHistory.pop();if(!entry)return;
           sourceView=false;open(entry.ref,{saved:entry});
         });
-        head.prepend(back);
+        actions.prepend(back);
       }
       if(onReference&&(ref.path?ref.origin:ref.id)){
         const reply=iconButton('conversation-preview-reply','reply','Reply with reference',()=>onReference(ref));
         reply.addEventListener('pointerdown',event=>event.preventDefault());
-        head.insertBefore(reply,closeButton);
+        actions.insertBefore(reply,closeButton);
       }
       const notice=create('div','conversation-preview-notice',ref.path||ref.media||ref.note?'':ref.input_image?'Recorded input image':'Current file · may differ from the recorded edit');
       const body=create('div','conversation-preview-content','Loading preview…');body.tabIndex=0;
@@ -486,7 +495,7 @@
           catch(error){if(token===generation)notice.textContent=error.message;}
           finally{reveal.disabled=false;}
         });
-        head.insertBefore(reveal,closeButton);
+        actions.insertBefore(reveal,closeButton);
       }
       if(ref.path)addReveal();
       request=new AbortController();
@@ -545,7 +554,7 @@
               toggle.setAttribute('aria-pressed',String(sourceView));
               toggle.title=sourceView?'Show as Markdown':'Show the original text';
             };
-            show();head.insertBefore(toggle,closeButton);
+            show();actions.insertBefore(toggle,closeButton);
             if(saved?.scrollTop)body.scrollTop=saved.scrollTop;
             if(heading&&doc&&doc!==raw){
               if(!documentView.jump(doc,heading,body,wiki))notice.textContent='Heading not found';
@@ -560,7 +569,7 @@
           image.tabIndex=0;image.setAttribute('role','button');image.setAttribute('aria-label','Full screen');image.title='Full screen';
           image.addEventListener('click',()=>openLightbox('image'));
           image.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();openLightbox('image');}});
-          head.insertBefore(iconButton('conversation-preview-fullscreen','fullscreen','Full screen',()=>openLightbox('button')),closeButton);
+          actions.insertBefore(iconButton('conversation-preview-fullscreen','fullscreen','Full screen',()=>openLightbox('button')),closeButton);
           if(lightbox)setImage(current);
         }else if((ref.note||data.media)&&['pdf','video'].includes(data.kind)){
           const mediaRef=data.media?{media:data.media}:{...ref.note,wiki:ref.note.wiki!==false};
@@ -574,7 +583,7 @@
             if(token===generation)body.textContent='Media playback unavailable.';
           });
           nativePreview=viewer;viewer.src=media.url+page;body.appendChild(viewer);
-          if(pdf)head.insertBefore(iconButton('conversation-preview-fullscreen','fullscreen','Full screen PDF',
+          if(pdf)actions.insertBefore(iconButton('conversation-preview-fullscreen','fullscreen','Full screen PDF',
             ()=>openPdfFullscreen(viewer,name)),closeButton);
         }else throw new Error('Unsupported preview response.');
         if(ref.id&&!ref.input_image)addReveal();

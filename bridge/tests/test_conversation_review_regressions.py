@@ -442,7 +442,7 @@ def test_header_and_history_use_one_control_style_and_settings_keep_actions(cock
             padding:s.padding,borderRadius:s.borderRadius,font:s.font,height:s.height,borderWidth:s.borderWidth};});})()""")
         assert all(style==styles[0] for style in styles)
     js("document.querySelector('.conversation-expand').focus()")
-    assert js("getComputedStyle(document.activeElement).outlineStyle!=='none'")
+    assert js("(()=>{const s=getComputedStyle(document.activeElement);return s.outlineStyle!=='none'||s.boxShadow!=='none'})()")
 
 
 @pytest.mark.parametrize('cockpit',[False,True],indirect=True,ids=['desktop','phone'])

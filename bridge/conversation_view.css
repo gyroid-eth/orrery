@@ -99,7 +99,7 @@
 .conversation-tool-times{flex:0 1 auto;min-width:0;max-width:35%;overflow:hidden;text-overflow:ellipsis;margin-left:auto;color:var(--ink-faint);font-size:calc(var(--conversation-text-size) * 9 / 13);white-space:nowrap;font-variant-numeric:tabular-nums}
 .conversation-truncated{font:calc(var(--conversation-text-size) * 10 / 13) var(--mono);color:var(--ink-faint);padding-top:8px}
 .conversation-bottom{position:absolute;right:18px;bottom:14px;z-index:2;padding:0}
-.conversation-bottom .conversation-latest{background:var(--panel)}
+:root[data-button-style] .conversation-bottom .conversation-latest{background:var(--panel)}
 .conversation-panel [hidden]{display:none}
 .screen.conversation-open.conversation-full{--conversation-width:100%}
 .screen.conversation-open.conversation-full .termstage>.termhost:not(.follow){right:0}
@@ -112,7 +112,7 @@
 .conversation-full .conversation-scroll{padding-left:24px;padding-right:24px}
 .conversation-full .conversation-events{max-width:960px;margin:0 auto}
 .conversation-files{display:flex;flex-wrap:wrap;gap:6px;padding-top:10px}
-.conversation-panel :is(.conversation-file,.conversation-older,.conversation-latest){font-size:calc(var(--conversation-text-size) * 9 / 13)}
+.conversation-panel :is(.conversation-file,.conversation-older){font-size:calc(var(--conversation-text-size) * 9 / 13)}
 .conversation-file{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;text-transform:none}
 .conversation-diff{margin-top:10px;border:1px solid var(--hair);border-radius:6px;overflow:hidden}
 .conversation-diff-summary{padding:9px;cursor:pointer;font:calc(var(--conversation-text-size) * 10 / 13)/1.6 var(--mono);color:var(--ink-dim)}
@@ -130,11 +130,10 @@ html[data-color-theme="light"] .conversation-diff-remove{color:#9b2d2d}
 .conversation-body:has(>.conversation-preview-document){position:relative}
 .conversation-body:has(>.conversation-preview-document)>.conversation-thread{display:flex;visibility:hidden}
 .conversation-preview.conversation-preview-document{position:absolute;inset:0;width:auto;border:0}
-.conversation-preview-head{display:flex;flex-wrap:nowrap;align-items:flex-start;gap:6px;padding:12px;border-bottom:1px solid var(--hair)}
+.conversation-preview-head{display:flex;flex-wrap:nowrap;align-items:center;gap:8px;padding:12px;border-bottom:1px solid var(--hair)}
 .conversation-preview-title{font:calc(var(--conversation-text-size) * 12 / 13)/1.5 var(--mono);margin:0;padding:6px 0;flex:1 1 0;min-width:0;overflow-wrap:anywhere}
-/* Heading buttons: icon only, square, always one row (the name wraps, the buttons do not). */
-.conversation-preview-head .conversation-preview-icon{flex:none;width:30px;height:30px;min-height:30px;padding:0;border-radius:10px}
-.conversation-preview-head .conversation-preview-icon svg{display:block;flex:none}
+/* Heading buttons: icon only, one tray, always one row (the name wraps). */
+.conversation-preview-head .oc-tray{flex:none}
 .conversation-preview-notice{font:calc(var(--conversation-text-size) * 10 / 13)/1.6 var(--mono);padding:10px 12px;color:var(--ink-dim)}
 .conversation-preview-content{flex:1;min-height:0;overflow:auto;padding:12px;font:calc(var(--conversation-text-size) * 12 / 13)/1.7 var(--mono);overflow-wrap:anywhere;overscroll-behavior:contain}
 .conversation-preview-text{margin:0;white-space:pre-wrap;font:inherit;tab-size:2}
@@ -206,6 +205,8 @@ html[data-color-theme="light"] .conversation-diff-remove{color:#9b2d2d}
   .split-pane-headers .split-cell-label{gap:2px}
   .pane-heading{gap:4px;min-width:36px}
   .split-cell-actions{gap:2px}
+  .split-cell-actions .oc-tray{padding:1px;gap:1px}
+  .split-cell-actions .oc-btn{--oc-size:22px;--oc-icon:13px;--oc-radius:6px}
   .split-cell-head:has(.conversation-notices:not([hidden])) .pane-icon{width:22px;min-width:22px;height:24px;min-height:24px;padding:2px}
   .conversation-notices,.conversation-toolbar{gap:2px}
   .conversation-mode{width:16px;height:16px}
@@ -222,13 +223,16 @@ html[data-color-theme="light"] .conversation-diff-remove{color:#9b2d2d}
   .pane-provider{flex-basis:14px;width:14px}
   .pane-provider .provider-logo,.pane-provider svg{width:14px;height:14px}
   .split-cell-actions{gap:1px}
+  .split-cell-actions .oc-tray{padding:0;gap:1px;border:0;background:transparent;box-shadow:none}
+  .split-cell-actions .oc-btn{--oc-size:20px;--oc-icon:12px;--oc-radius:5px}
   .split-cell-head .split-cell-actions .pane-icon,.split-cell-head:has(.conversation-notices:not([hidden])) .pane-icon,.split-cell-actions .conversation-notice-toggle{width:16px;min-width:16px;height:24px;min-height:24px;padding:1px}
   .split-cell-actions .pane-icon svg{width:14px;height:14px}
   .conversation-mode{width:16px;height:18px}
   .split-cell-status.live{font-size:0}
 }
-/* Keep the pressed fill visible through hover and keyboard focus. */
-.cockpit-control:is(.conversation-toggle,.split-history-toggle,.conversation-expand)[aria-pressed="true"]{
+/* The split-cell history toggle still uses the older pane control; the
+   Reader's own keys take their pressed state from the button language. */
+.cockpit-control.split-history-toggle[aria-pressed="true"]{
   color:var(--ink);border-color:var(--hair);background:rgb(var(--theme-accent-rgb) / .12)}
 .screen:not(.split-pane-headers) .split-count-1 .conversation-cell>.conversation-panel{top:0}
 .conversation-expand[hidden]{display:none}

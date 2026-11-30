@@ -21,7 +21,7 @@
   'use strict';
   var ENDPOINT='/telemetry/prefs';
   var POLL_MS=4000;
-  var SYNC_RE=/^(oc-(term-|mini-|split-|pinned-|settings-)|oc-mail-(view|layout-v1)$|orrery\.(color-theme|spawn-advanced)|orrery\.demo\.shared\.v1$|agentstack\.theme-profile\.v1\.state$|agentdash\.(netparams|netctl|holdMs))/;
+  var SYNC_RE=/^(oc-(term-|mini-|split-|pinned-|settings-|button-)|oc-mail-(view|layout-v1)$|orrery\.(color-theme|spawn-advanced)|orrery\.demo\.shared\.v1$|agentstack\.theme-profile\.v1\.state$|agentdash\.(netparams|netctl|holdMs))/;
   var HISTORY_RE=/history/i;
   function synced(key){return typeof key==='string'&&SYNC_RE.test(key)&&!HISTORY_RE.test(key);}
 

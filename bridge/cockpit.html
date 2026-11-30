@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-button-style="b">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -19,6 +19,8 @@
 <script src="prefs_sync.js"></script>
 <script src="theme_core.js"></script>
 <script src="theme_controller.js"></script>
+<script src="icons.js"></script>
+<script src="button_language.js"></script>
 <script>
 /* pane window (?solo=1&session=NAME): hide the cockpit chrome before first paint */
 (function(){var q=new URLSearchParams(location.search);if(q.get('solo')!=='1'||!q.get('session'))return;
@@ -1665,6 +1667,7 @@
   }
 </style>
 <link rel="stylesheet" href="theme_light.css">
+<link rel="stylesheet" href="button_language.css">
 <link rel="stylesheet" href="cockpit_tour.css">
 </head>
 <body>
@@ -1799,12 +1802,14 @@
           <span class="pane-heading"><span class="pane-provider" role="img" aria-label="Agent · offline" title="Agent · offline"><svg viewBox="0 0 100 100" aria-hidden="true"><polygon points="50,4 90,27 90,73 50,96 10,73 10,27"/></svg></span><span class="pane-heading-copy"><span class="name" id="scrName">—</span><span class="pane-model" hidden></span></span></span>
           <span class="badge off" id="scrBadge" role="status" aria-live="polite" aria-atomic="true">offline</span>
           <span class="path" id="scrPath"></span>
-          <button class="cockpit-control pane-icon conversation-toggle" id="conversationToggle" type="button" hidden
-                  aria-expanded="false" aria-pressed="false" aria-controls="conversationPanel" title="Reader" aria-label="Reader"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h6"/></svg></button>
-          <button class="cockpit-control pane-icon pane-popout" id="panePopout" type="button" hidden
-                  title="Open this pane in its own window (or drag its tab out of the cockpit)" aria-label="Open this pane in its own window" data-tip="Open in a new window"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3h7v7M21 3 11 13M10 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg></button>
-          <button class="cockpit-control pane-icon pane-return" id="paneReturn" type="button" hidden
-                  title="Close this window and put the pane back in the cockpit" aria-label="Return this window to the cockpit" data-tip="Return to cockpit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M21 3 10 14M10 8v6h6"/></svg></button>
+          <span class="oc-tray oc-tray--m" id="readerHeaderTray" data-tray-select="independent" role="group" aria-label="Pane controls">
+            <button class="oc-btn oc-btn--standard oc-btn--m conversation-toggle" id="conversationToggle" type="button" hidden
+                    aria-expanded="false" aria-pressed="false" aria-controls="conversationPanel" title="Reader" aria-label="Reader"><svg class="oc-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use class="oc-icon__layer" data-family="a" href="#ico-a-reader"></use><use class="oc-icon__layer" data-family="b" data-weight="regular" href="#ico-b-reader"></use><use class="oc-icon__layer" data-family="b" data-weight="duotone" href="#ico-b-reader-duotone"></use><use class="oc-icon__layer" data-family="c" data-weight="light" href="#ico-c-reader"></use><use class="oc-icon__layer" data-family="c" data-weight="regular" href="#ico-c-reader-regular"></use></svg></button>
+            <button class="oc-btn oc-btn--standard oc-btn--m pane-popout" id="panePopout" type="button" hidden
+                    title="Open this pane in its own window (or drag its tab out of the cockpit)" aria-label="Open this pane in its own window" data-tip="Open in a new window"><svg class="oc-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use class="oc-icon__layer" data-family="a" href="#ico-a-popout"></use><use class="oc-icon__layer" data-family="b" data-weight="regular" href="#ico-b-popout"></use><use class="oc-icon__layer" data-family="b" data-weight="duotone" href="#ico-b-popout-duotone"></use><use class="oc-icon__layer" data-family="c" data-weight="light" href="#ico-c-popout"></use><use class="oc-icon__layer" data-family="c" data-weight="regular" href="#ico-c-popout-regular"></use></svg></button>
+            <button class="oc-btn oc-btn--standard oc-btn--m pane-return" id="paneReturn" type="button" hidden
+                    title="Close this window and put the pane back in the cockpit" aria-label="Return this window to the cockpit" data-tip="Return to cockpit"><svg class="oc-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use class="oc-icon__layer" data-family="a" href="#ico-a-back"></use><use class="oc-icon__layer" data-family="b" data-weight="regular" href="#ico-b-back"></use><use class="oc-icon__layer" data-family="b" data-weight="duotone" href="#ico-b-back-duotone"></use><use class="oc-icon__layer" data-family="c" data-weight="light" href="#ico-c-back"></use><use class="oc-icon__layer" data-family="c" data-weight="regular" href="#ico-c-back-regular"></use></svg></button>
+          </span>
         </div>
         <div class="termstage" id="termstage">
           <div class="stage-empty" id="stageEmpty">waiting for ORRERY backend…<br>start <b>orrery_backend.py</b> on :8791</div>
@@ -1974,6 +1979,19 @@
           </select>
         </label>
         <div class="settings-help">Light uses the warm-paper palette. System follows the OS appearance without changing the dark default.</div>
+      </div>
+      <div class="settings-row">
+        <label class="settings-toggle-row" for="buttonStylePreference">
+          <span class="settings-toggle-copy">
+            <span class="settings-row-name">Button style</span>
+            <span class="settings-help" id="buttonStyleStatus">Tactile Instrument (B)</span>
+          </span>
+          <select class="settings-select" id="buttonStylePreference" aria-label="Button style">
+            <option value="a">Quiet Precision (A)</option>
+            <option value="b" selected>Tactile Instrument (B)</option>
+            <option value="c">Soft Editorial (C)</option>
+          </select>
+        </label>
       </div>
       <div class="settings-row">
         <label class="settings-toggle-row" for="demoModeToggle">
