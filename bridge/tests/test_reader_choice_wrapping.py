@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 
 from reader_approval import READ_CHOICES, parse_screen
-from test_reader_approval import Bridge, COMMAND, MCP, READ, _choice_coordinator
+from test_reader_approval import (Bridge, CHOICE2, CHOICE3, CHOICE4, COMMAND, MCP,
+                                  READ, _choice_coordinator)
 
 
 FIXTURES = Path(__file__).parent / 'fixtures'
@@ -132,6 +133,14 @@ def test_ascii_ellipsis_in_a_plain_numbered_question_is_not_approved():
             '  2. src/other.py\nEsc to cancel\n')
     value = parse_screen(text, 'node', 'claude')
     assert value is None or value['kind'] == 'cancel'
+
+
+@pytest.mark.parametrize('text', [CHOICE2, CHOICE3, CHOICE4])
+@pytest.mark.parametrize('harness', ['claude', 'codex', 'hermes', 'dsh', 'agy'])
+def test_rule_above_a_plain_question_keeps_the_question(text, harness):
+    prefixed = 'earlier output\n' + '─' * 60 + '\n done\n' + text
+    value = parse_screen(prefixed, 'node', harness)
+    assert value['kind'] == 'question'
 
 
 def test_known_approvals_still_read_after_the_guard():

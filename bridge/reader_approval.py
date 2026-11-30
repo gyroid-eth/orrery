@@ -9,7 +9,7 @@ import secrets
 import time
 from pathlib import Path
 
-from question_screen import (command_matches, join_wrapped_hint, panel_candidate,
+from question_screen import (SGR, command_matches, join_wrapped_hint, panel_candidate,
                              parse_ask_user_question, parse_cancel_only,
                              parse_numbered_choice, parse_question, question_candidate,
                              same_question, valid_choice)
@@ -44,10 +44,19 @@ PERMISSION_HEADING = re.compile(
     r'|Plan approval|Plan|Do you trust the files in this folder\?)\s*$')
 
 
-def _tool_permission(text):
-    """A permission dialog has a heading or a rule above its choices."""
-    return any(READ_RULE.fullmatch(line.strip()) or PERMISSION_HEADING.match(line)
-               for line in text.splitlines())
+OPTION_START = re.compile(r'^\s*(?:[›❯>] )?[1-9]\. \S')
+
+
+def _tool_permission(text, harness):
+    """A Claude permission heading sits just above the first numbered row."""
+    if harness != 'claude':
+        return False
+    lines = SGR.sub('', text).splitlines()
+    first = next((i for i, line in enumerate(lines) if OPTION_START.match(line)), None)
+    if first is None:
+        return False
+    window = [line.strip() for line in lines[max(0, first - 12):first] if line.strip()]
+    return any(PERMISSION_HEADING.match(line) for line in window)
 
 
 def _cut_text(value):
@@ -125,7 +134,7 @@ def parse_screen(text, command, harness=None):
         return numbered
     numbered = parse_numbered_choice(text, harness)
     if numbered:
-        if _tool_permission(text) or _cut_text(numbered):
+        if _tool_permission(text, harness) or _cut_text(numbered):
             return _cancel_only(text, harness, command)
         numbered.update(default=numbered['selected'], summary=numbered['body'])
         return numbered
