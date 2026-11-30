@@ -33,6 +33,51 @@ def test_read_menu_reads_wrapped_labels_and_explainer(width):
     assert '╌' not in value['context']
 
 
+@pytest.mark.parametrize('width,prompt', [
+    (100, 'テストです。はい／いいえ どちらか選んでください'),
+    (60, 'テストです。はい／いいえ どちらか選んでください'),
+    (44, 'テストです。はい／いいえどちらか選んでください'),
+])
+def test_real_mac_askuserquestion_widths(width, prompt):
+    value = parse_screen(fixture(f'reader_real_w{width}.txt'), '2.1.332', 'claude')
+    assert value['kind'] == 'question' and value['body'] == prompt
+    assert [choice['label'] for choice in value['choices']] == \
+        ['はい', 'いいえ', 'Type something.', 'Chat about this']
+    assert [choice.get('description') for choice in value['choices']] == \
+        ['「はい」を選択します', '「いいえ」を選択します', None, None]
+    assert value['choices'][2]['input'] is True
+    assert value['selected'] == 1
+    assert value['control'] == 'Enter to select · ↑/↓ to navigate · Esc to cancel'
+
+
+def test_ellipsis_in_choice_or_question_is_not_read():
+    text = fixture('reader_real_w100.txt')
+    for changed in (text.replace('❯ 1. はい', '❯ 1. はい…'),
+                    text.replace('テストです。はい／いいえ どちらか選んでください',
+                                 'テストです。はい／いいえ どちらか…')):
+        value = parse_screen(changed, 'node', 'claude')
+        assert value is None or value['kind'] != 'question'
+
+
+def test_read_menu_ignores_header_ellipsis_and_joins_footer():
+    text = fixture('reader_read_60.txt')
+    text = (' ▐▛███▛█   Claude Code v2.1.332\n'
+            '▝▜██████▀  Fixture Model · Fixture Plan\n'
+            ' ▝▝   ▝▝   ~/…/project\n\n'
+            + text.replace('Esc to cancel · Tab to amend', 'Esc to cancel · Tab to\namend'))
+    value = parse_screen(text, '2.1.332', 'claude')
+    assert value['kind'] == 'read'
+    assert [choice['label'] for choice in value['choices']] == READ_CHOICES
+
+
+def test_cancel_only_reads_wrapped_prompt_and_footer():
+    text = fixture('reader_real_w44.txt').replace('  3. Type something.', '  5. Type something.')
+    value = parse_screen(text, '2.1.332', 'claude')
+    assert value['kind'] == 'cancel'
+    assert value['body'] == 'テストです。はい／いいえどちらか選んでください'
+    assert value['control'] == 'Enter to select · ↑/↓ to navigate · Esc to cancel'
+
+
 def test_claude_version_command_reads_the_approval():
     value = parse_screen(fixture('reader_read_60.txt'), '2.1.332', 'claude')
     assert value['kind'] == 'read'

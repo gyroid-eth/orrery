@@ -9,9 +9,9 @@ import secrets
 import time
 from pathlib import Path
 
-from question_screen import (command_matches, panel_candidate, parse_cancel_only,
-                             parse_numbered_choice, parse_question, question_candidate,
-                             same_question, valid_choice)
+from question_screen import (command_matches, join_wrapped_hint, panel_candidate,
+                             parse_cancel_only, parse_numbered_choice, parse_question,
+                             question_candidate, same_question, valid_choice)
 
 MAX_BYTES = 65536
 HEADINGS = ('Allow the ', 'Would you like to run the following command?', 'Read outside the working directories')
@@ -93,7 +93,7 @@ def parse_screen(text, command, harness=None):
         numbered.update(default=numbered['selected'], summary=numbered['body'])
         return numbered
     lines = [line.rstrip() for line in text.splitlines()]
-    if len(lines) > 256 or any(c in text for c in ('…', '...', '\ufffd', '\x00')):
+    if len(lines) > 256 or any(c in text for c in ('\ufffd', '\x00')):
         return None
     starts = [i for i, line in enumerate(lines) if len(line)-len(line.lstrip(' '))<=2 and line.lstrip(' ').startswith(HEADINGS)]
     if len(starts) != 1:
@@ -104,10 +104,16 @@ def parse_screen(text, command, harness=None):
         lines.pop()
     if not lines:
         return None
+    join_wrapped_hint(lines)
     footer = lines.pop().strip()
     if harness not in ('codex', 'claude') or not command_matches(command, harness):
         return None
-    if (harness == 'claude' and prefix and all(READ_RULE.fullmatch(line) for line in prefix)
+    rules = []
+    for line in reversed(prefix):
+        if not READ_RULE.fullmatch(line):
+            break
+        rules.append(line)
+    if (harness == 'claude' and rules
             and footer == 'Esc to cancel · Tab to amend' and lines[0].strip() == HEADINGS[2]):
         read = _parse_read_menu(lines, text)
         if read:
@@ -126,6 +132,8 @@ def parse_screen(text, command, harness=None):
     if len(selected) != 1:
         return _cancel_only(text, harness, command)
     labels = [m[3] for _, m in options]
+    if any(c in label for label in labels for c in ('…', '...')):
+        return None
     body = [line.lstrip(' ') for line in lines[:options[0][0]] if line]
     if not body:
         return _cancel_only(text, harness, command)

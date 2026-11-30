@@ -54,6 +54,41 @@ def command_matches(command, harness):
     return (command == harness or command == 'node'
             or (harness == 'claude' and isinstance(command, str)
                 and VERSION_COMMAND.fullmatch(command) is not None))
+
+
+def join_wrapped_hint(rows):
+    """Join a keyboard hint that wrapped below the dialog's choices."""
+    while (len(rows) > 1 and rows[-1].strip() and len(rows[-1].strip()) <= 30
+           and rows[-2].strip()
+           and re.search(r'(?:Esc|esc|Enter|enter|Tab|tab|↑/↓)\s+to$', rows[-2].rstrip())):
+        combined = rows[-2].rstrip() + ' ' + rows[-1].strip()
+        if not NUMBERED_HINT.fullmatch(combined):
+            break
+        rows[-2] = combined
+        rows.pop()
+    return rows
+
+
+def _join_prompt(parts):
+    """Join wrapped prompt rows without inserting a space inside Japanese."""
+    text = ''
+    for part in parts:
+        if not text:
+            text = part
+        elif re.search(r'[A-Za-z0-9]$', text) and re.match(r'[A-Za-z0-9]', part):
+            text += ' ' + part
+        else:
+            text += part
+    return text
+
+
+def _checkbox_prompt(rows, before):
+    """The statement prompt between a checkbox title and the first option."""
+    for index in range(before - 1, max(-1, before - 7), -1):
+        if CHECKBOX.match(rows[index].strip()):
+            parts = [row.strip() for row in rows[index + 1:before] if row.strip()]
+            return _join_prompt(parts) or None
+    return None
 PANEL_CUES = (' needs your input', ' が入力を求めています',
               'to submit answer', 'tab to add notes | enter to',
               'tab or esc to clear notes | enter to',
@@ -424,13 +459,14 @@ def parse_numbered_choice(text, harness):
     plain = SGR.sub('', text)
     if any(cue in plain for cue in PANEL_CUES) or KNOWN_MENU.search(plain):
         return None
-    if any(c in plain for c in ('…', '\ufffd', '\x00')):
+    if any(c in plain for c in ('\ufffd', '\x00')):
         return None
     rows = [line.rstrip() for line in plain.splitlines()[-96:]]
     while rows and not rows[-1].strip():
         rows.pop()
     if not rows:
         return None
+    join_wrapped_hint(rows)
     end = len(rows)
     hints = []
     for _ in range(2):
@@ -509,45 +545,49 @@ def parse_numbered_choice(text, harness):
             wraps = extras[:cut]
             description = ' '.join(extras[cut:]) if len(extras) > cut else None
         label = ' '.join([block['match'][3].strip(), *wraps])
-        if not label or len(label) > 200 or '…' in label or '│' in label:
+        if not label or len(label) > 200 or '│' in label or any(c in label for c in ('…', '...')):
             return None
         item = dict(id=len(choices) + 1, label=label)
         if description:
-            if len(description) > 300 or '…' in description or '│' in description:
+            if (len(description) > 300 or '│' in description
+                    or any(c in description for c in ('…', '...'))):
                 return None
             item['description'] = description
         if label in ('Type something.', 'Type something'):
             item['input'] = True
         choices.append(item)
     # The prompt sits above the rows, past the dialog's indented detail lines
-    # and any blank or rule line. A statement prompt may instead use the
-    # panel's checkbox title two rows above it.
+    # and any blank or rule line. A checkbox title can cover a statement prompt
+    # that wraps across several rows.
     prefix = len(rows[first]) - len(rows[first].lstrip(' '))
-    prompt_index, details, blanks = first - 1, [], 0
-    while prompt_index >= 0 and len(details) < 4:
-        row = rows[prompt_index]
-        line = row.strip()
-        if not line or RULE.fullmatch(row):
-            blanks += 1
-            if blanks > 2:
+    prompt, details = _checkbox_prompt(rows, first), []
+    if prompt is None:
+        prompt_index, blanks = first - 1, 0
+        while prompt_index >= 0 and len(details) < 4:
+            row = rows[prompt_index]
+            line = row.strip()
+            if not line or RULE.fullmatch(row):
+                blanks += 1
+                if blanks > 2:
+                    return None
+                prompt_index -= 1
+                continue
+            blanks = 0
+            if line.endswith(('?', '？')) and len(line) >= 8 and '│' not in line:
+                break
+            if (prompt_index >= 2 and CHECKBOX.match(rows[prompt_index - 2].strip())
+                    and not rows[prompt_index - 1].strip()):
+                break
+            if (len(row) - len(row.lstrip(' ')) < prefix or NUMBERED_ROW.fullmatch(row)
+                    or '│' in line or len(line) > 300):
                 return None
+            details.insert(0, line)
             prompt_index -= 1
-            continue
-        blanks = 0
-        if line.endswith(('?', '？')) and len(line) >= 8 and '│' not in line:
-            break
-        if (prompt_index >= 2 and CHECKBOX.match(rows[prompt_index - 2].strip())
-                and not rows[prompt_index - 1].strip()):
-            break
-        if (len(row) - len(row.lstrip(' ')) < prefix or NUMBERED_ROW.fullmatch(row)
-                or '│' in line or len(line) > 300):
+        if prompt_index < 0:
             return None
-        details.insert(0, line)
-        prompt_index -= 1
-    if prompt_index < 0:
-        return None
-    prompt = rows[prompt_index].strip()
-    if len(prompt) > 1000 or any(len(detail) > 300 for detail in details):
+        prompt = rows[prompt_index].strip()
+    if (len(prompt) > 1000 or any(len(detail) > 300 for detail in details)
+            or any(c in prompt for c in ('…', '...'))):
         return None
     return dict(kind='question', harness=harness, mode='choice', body=prompt,
                 context='\n'.join(details) or None, choices=choices,
@@ -569,7 +609,7 @@ def parse_cancel_only(text, harness, command=None):
     if not isinstance(text, str) or len(text.encode('utf-8')) > 65536:
         return None
     plain = SGR.sub('', text)
-    if any(c in plain for c in ('…', '\ufffd', '\x00', '│')):
+    if any(c in plain for c in ('\ufffd', '\x00', '│')):
         return None
     if any(cue in plain for cue in PANEL_CUES):
         return None
@@ -582,6 +622,7 @@ def parse_cancel_only(text, harness, command=None):
         rows.pop()
     if not rows:
         return None
+    join_wrapped_hint(rows)
     end = len(rows)
     hints = []
     for _ in range(2):
@@ -593,6 +634,8 @@ def parse_cancel_only(text, harness, command=None):
     numbered = [(i, match) for i in range(end)
                 if (match := NUMBERED_ROW.fullmatch(rows[i]))]
     if not 2 <= len(numbered) <= 9:
+        return None
+    if any(c in match[3] for _, match in numbered for c in ('…', '...')):
         return None
     last = numbered[-1][0]
     if any(rows[i].strip() for i in range(last + 1, end)):
@@ -607,20 +650,22 @@ def parse_cancel_only(text, harness, command=None):
               for i, match in numbered}
     if len(widths) != 1:
         return None
-    prompt_index, blanks = numbered[0][0] - 1, 0
-    while prompt_index >= 0 and not rows[prompt_index].strip():
-        blanks += 1
-        if blanks > 2:
+    prompt = _checkbox_prompt(rows, numbered[0][0])
+    if prompt is None:
+        prompt_index, blanks = numbered[0][0] - 1, 0
+        while prompt_index >= 0 and not rows[prompt_index].strip():
+            blanks += 1
+            if blanks > 2:
+                return None
+            prompt_index -= 1
+        if prompt_index < 0:
             return None
-        prompt_index -= 1
-    if prompt_index < 0:
-        return None
-    prompt = rows[prompt_index].strip()
-    if len(prompt) > 1000:
-        return None
-    checked = (prompt_index >= 2 and CHECKBOX.match(rows[prompt_index - 2].strip())
-               and not rows[prompt_index - 1].strip())
-    if not (prompt.endswith(('?', '？')) and len(prompt) >= 8) and not checked:
+        prompt = rows[prompt_index].strip()
+        checked = (prompt_index >= 2 and CHECKBOX.match(rows[prompt_index - 2].strip())
+                   and not rows[prompt_index - 1].strip())
+        if not (prompt.endswith(('?', '？')) and len(prompt) >= 8) and not checked:
+            return None
+    if len(prompt) > 1000 or any(c in prompt for c in ('…', '...')):
         return None
     return dict(kind='cancel', harness=harness, mode='choice', body=prompt,
                 context=None, choices=[dict(id=1, label='Cancel (Esc)',
