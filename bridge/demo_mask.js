@@ -155,7 +155,10 @@
         if(kind==='path'&&prefix.length+start<end)end=pathWithSpacesEnd(text,end);
         while(end>LOCATION.lastIndex&&/[.,;!?]/.test(text[end-1]))end--;
       }
-      if(end===LOCATION.lastIndex&&prefix==='/')continue;
+      // One leading slash and no other separator is a slash command (/log,
+      // /review:fast) or a top-level name (/tmp). Neither tells where the
+      // user's files are, and hiding it hides the command the user typed.
+      if(prefix==='/'&&!/[\\/]/.test(text.slice(start+1,end)))continue;
       if(before==='<'&&/^\/[a-z][\w-]*$/i.test(text.slice(start,end))&&text[end]==='>')continue;
       found.push([start,end,kind]);
       LOCATION.lastIndex=end;
