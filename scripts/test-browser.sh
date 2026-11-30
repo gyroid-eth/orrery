@@ -21,6 +21,7 @@ PORT_FILE="$STATE/port"
 PROFILE_FILE="$STATE/profile"
 BIN_FILE="$STATE/bin"
 LOG_FILE="$STATE/chrome.log"
+START_FILE="$STATE/started"
 
 usage() {
     printf 'usage: %s start|url|stop\n' "$0" >&2
@@ -64,6 +65,67 @@ try:
 except Exception:
     raise SystemExit(1)
 PY
+}
+
+valid_pid() {
+    case "${1:-}" in
+        '' | *[!0-9]*) return 1 ;;
+    esac
+    [ "$1" -gt 1 ]
+}
+
+process_start_time() {
+    # Start timestamp as the local ps reports it; empty when it cannot tell.
+    ps -p "$1" -o lstart= 2>/dev/null \
+        | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' || :
+}
+
+owned_pid() {
+    # Success only when PID $1 is alive and is this state's browser: its
+    # command line must carry the exact --user-data-dir=<profile> argument and,
+    # when recorded, the same start time. A matching executable name or an
+    # unrelated argument that merely contains the path is not enough.
+    pid=$1
+    profile=$2
+    valid_pid "$pid" || return 1
+    [ -n "$profile" ] || return 1
+    kill -0 "$pid" 2>/dev/null || return 1
+    cmdline=$(ps -p "$pid" -ww -o command= 2>/dev/null || :)
+    [ -n "$cmdline" ] || return 1
+    expected="--user-data-dir=$profile"
+    found=no
+    set -f
+    # Split into arguments so the profile must match as a whole argument.
+    set -- $cmdline
+    set +f
+    for arg do
+        if [ "$arg" = "$expected" ]; then
+            found=yes
+        fi
+    done
+    [ "$found" = yes ] || return 1
+    if [ -s "$START_FILE" ]; then
+        recorded=$(cat "$START_FILE" 2>/dev/null || :)
+        if [ -n "$recorded" ]; then
+            [ "$(process_start_time "$pid")" = "$recorded" ] || return 1
+        fi
+    fi
+    return 0
+}
+
+dump_log() {
+    if [ -s "$LOG_FILE" ]; then
+        printf 'test-browser: browser log (last 20 lines):\n' >&2
+        lines=$(tail -n 20 "$LOG_FILE" 2>/dev/null || :)
+        [ -z "$lines" ] || printf '%s\n' "$lines" >&2
+    fi
+}
+
+interrupted() {
+    trap - INT TERM
+    printf 'test-browser: interrupted; removing the partial state\n' >&2
+    stop_browser
+    exit 1
 }
 
 find_browser() {
@@ -115,40 +177,23 @@ stop_browser() {
     if [ -f "$PROFILE_FILE" ]; then
         profile=$(cat "$PROFILE_FILE" 2>/dev/null || :)
     fi
-    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-        cmdline=$(ps -p "$pid" -ww -o command= 2>/dev/null || :)
-        bin=""
-        if [ -f "$BIN_FILE" ]; then
-            bin=$(cat "$BIN_FILE" 2>/dev/null || :)
-        fi
-        owns_browser=no
-        if [ -n "$bin" ]; then
-            case "$cmdline" in
-                *"$bin"*) owns_browser=yes ;;
-            esac
-        fi
-        if [ -n "$profile" ]; then
-            case "$cmdline" in
-                *"--user-data-dir=$profile"*) owns_browser=yes ;;
-            esac
-        fi
-        # Never kill a reused PID that is not this state's browser.
-        if [ "$owns_browser" = yes ]; then
-            kill "$pid" 2>/dev/null || :
-            count=0
-            while kill -0 "$pid" 2>/dev/null && [ "$count" -lt 50 ]; do
-                sleep 0.1
-                count=$((count + 1))
-            done
-            if kill -0 "$pid" 2>/dev/null; then
-                kill -9 "$pid" 2>/dev/null || :
-            fi
+    # Never kill a reused PID that is not this state's browser.
+    if owned_pid "$pid" "$profile"; then
+        kill "$pid" 2>/dev/null || :
+        count=0
+        while kill -0 "$pid" 2>/dev/null && [ "$count" -lt 50 ]; do
+            sleep 0.1
+            count=$((count + 1))
+        done
+        if kill -0 "$pid" 2>/dev/null; then
+            kill -9 "$pid" 2>/dev/null || :
         fi
     fi
     case "$profile" in
         "$STATE_ROOT"/profile.*) rm -rf "$profile" ;;
     esac
-    rm -f "$PID_FILE" "$PORT_FILE" "$PROFILE_FILE" "$BIN_FILE" "$LOG_FILE"
+    rm -f "$PID_FILE" "$PORT_FILE" "$PROFILE_FILE" "$BIN_FILE" "$LOG_FILE" \
+        "$START_FILE"
     rmdir "$STATE" 2>/dev/null || :
     rmdir "$STATE_ROOT" 2>/dev/null || :
 }
@@ -172,6 +217,10 @@ launch_browser() {
     nohup "$bin" "$@" >"$LOG_FILE" 2>&1 &
     BROWSER_PID=$!
     printf '%s\n' "$BROWSER_PID" > "$PID_FILE"
+    started=$(process_start_time "$BROWSER_PID")
+    if [ -n "$started" ]; then
+        printf '%s\n' "$started" > "$START_FILE"
+    fi
 }
 
 start_browser() {
@@ -183,38 +232,59 @@ start_browser() {
     if [ -f "$PID_FILE" ]; then
         pid=$(cat "$PID_FILE" 2>/dev/null || :)
         port=$(cat "$PORT_FILE" 2>/dev/null || :)
-        if [ -n "$pid" ] && [ -n "$port" ] && kill -0 "$pid" 2>/dev/null \
-                && cdp_ready "$port"; then
+        profile=""
+        if [ -f "$PROFILE_FILE" ]; then
+            profile=$(cat "$PROFILE_FILE" 2>/dev/null || :)
+        fi
+        if [ -n "$pid" ] && [ -n "$port" ] \
+                && owned_pid "$pid" "$profile" && cdp_ready "$port"; then
             printf 'ORRERY_TEST_CDP_URL=http://127.0.0.1:%s\n' "$port"
             return
         fi
+    fi
+    # A missing PID file is not the only leftover. An interrupted start can
+    # leave a profile (or a port/bin record) with no PID at all, and reusing
+    # the directory would strand that profile forever. Clear every leftover
+    # before creating a new one.
+    if [ -n "$(ls -A "$STATE" 2>/dev/null)" ]; then
         stop_browser
         if ! mkdir -p "$STATE"; then
             die "could not create the state directory: $STATE"
         fi
+        chmod 700 "$STATE_ROOT" "$STATE" 2>/dev/null || :
     fi
     port=$(free_port) || die "could not reserve a loopback port"
     bin=$(find_browser) || exit 1
     profile=$(mktemp -d "$STATE_ROOT/profile.XXXXXX") || die "could not create a temporary profile"
+    # Record the profile first: if this shell dies before launching, the next
+    # start (or a signal) can still remove it.
+    printf '%s\n' "$profile" > "$PROFILE_FILE"
     printf '%s\n' "$bin" > "$BIN_FILE"
     printf '%s\n' "$port" > "$PORT_FILE"
-    printf '%s\n' "$profile" > "$PROFILE_FILE"
+    trap interrupted INT TERM
     launch_browser "$bin" "$port" "$profile"
     count=0
     while [ "$count" -lt 100 ]; do
         if ! kill -0 "$BROWSER_PID" 2>/dev/null; then
+            trap - INT TERM
+            printf 'test-browser: browser exited before CDP was ready\n' >&2
+            dump_log
             stop_browser
-            die "browser exited before CDP was ready; see the temporary log"
+            exit 1
         fi
         if cdp_ready "$port"; then
+            trap - INT TERM
             printf 'ORRERY_TEST_CDP_URL=http://127.0.0.1:%s\n' "$port"
             return
         fi
         sleep 0.1
         count=$((count + 1))
     done
+    trap - INT TERM
+    printf 'test-browser: browser did not expose CDP at 127.0.0.1:%s\n' "$port" >&2
+    dump_log
     stop_browser
-    die "browser did not expose CDP at 127.0.0.1:$port"
+    exit 1
 }
 
 case "${1:-}" in

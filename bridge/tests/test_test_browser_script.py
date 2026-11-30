@@ -8,6 +8,7 @@ import re
 import shutil
 import socket
 import subprocess
+import sys
 import urllib.error
 import urllib.request
 
@@ -62,6 +63,34 @@ def _args(tool):
     return json.loads(Path(tool["env"]["FAKE_CHROME_ARGS"]).read_text())
 
 
+def _state_dir(tool):
+    """The per-repo state directory the script derives from its own path."""
+    root = os.path.realpath(tool["repo"])
+    key = subprocess.run(
+        ["cksum"], input=root.encode(), check=True,
+        capture_output=True).stdout.split()[0].decode()
+    return (Path(tool["env"]["TMPDIR"]) / f"orrery-test-browser-{os.getuid()}"
+            / key)
+
+
+def _record_state(tool, pid, profile, *, bin_path=None, started=None):
+    state = _state_dir(tool)
+    state.mkdir(parents=True, exist_ok=True)
+    (state / "pid").write_text(f"{pid}\n", encoding="utf-8")
+    (state / "profile").write_text(f"{profile}\n", encoding="utf-8")
+    if bin_path is not None:
+        (state / "bin").write_text(f"{bin_path}\n", encoding="utf-8")
+    if started is not None:
+        (state / "started").write_text(f"{started}\n", encoding="utf-8")
+    return state
+
+
+def _free_port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
 @pytest.fixture
 def tool(tmp_path):
     repo = tmp_path / "repo"
@@ -76,7 +105,7 @@ def tool(tmp_path):
     env = dict(os.environ, TMPDIR=str(tmp_path / "tmp"),
                ORRERY_TEST_BROWSER_BIN=str(fake),
                FAKE_CHROME_ARGS=str(tmp_path / "args.json"))
-    fixture = {"script": script, "env": env, "tmp": tmp_path}
+    fixture = {"script": script, "env": env, "tmp": tmp_path, "repo": repo}
     try:
         yield fixture
     finally:
@@ -137,3 +166,105 @@ def test_stop_removes_the_process_profile_and_state(tool):
 def test_stop_without_a_browser_is_success(tool):
     stopped = _run(tool, "stop")
     assert stopped.returncode == 0, stopped.stderr
+
+
+def test_stop_does_not_kill_the_same_browser_binary_with_another_profile(tool):
+    fake = tool["env"]["ORRERY_TEST_BROWSER_BIN"]
+    decoy_profile = tool["tmp"] / "decoy-profile"
+    decoy_profile.mkdir()
+    decoy = subprocess.Popen(
+        [fake, f"--remote-debugging-port={_free_port()}",
+         f"--user-data-dir={decoy_profile}"],
+        env=dict(tool["env"]), stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL)
+    try:
+        own_profile = tool["tmp"] / "own-profile"
+        own_profile.mkdir()
+        state = _record_state(tool, decoy.pid, own_profile, bin_path=fake)
+
+        stopped = _run(tool, "stop")
+        assert stopped.returncode == 0, stopped.stderr
+        assert decoy.poll() is None, "stop killed another profile's browser"
+        assert not state.exists()
+    finally:
+        decoy.terminate()
+        decoy.wait(timeout=10)
+
+
+def test_stop_does_not_kill_a_process_that_merely_mentions_the_binary(tool):
+    fake = tool["env"]["ORRERY_TEST_BROWSER_BIN"]
+    decoy_profile = tool["tmp"] / "decoy-profile"
+    decoy_profile.mkdir()
+    sleeper = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)", fake,
+         f"--user-data-dir={decoy_profile}"],
+        env=dict(tool["env"]))
+    try:
+        own_profile = tool["tmp"] / "own-profile"
+        own_profile.mkdir()
+        _record_state(tool, sleeper.pid, own_profile, bin_path=fake)
+
+        stopped = _run(tool, "stop")
+        assert stopped.returncode == 0, stopped.stderr
+        assert sleeper.poll() is None, "stop killed an unrelated process"
+    finally:
+        sleeper.terminate()
+        sleeper.wait(timeout=10)
+
+
+def test_stop_does_not_kill_a_reused_pid_with_another_start_time(tool):
+    own_profile = tool["tmp"] / "own-profile"
+    own_profile.mkdir()
+    sleeper = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)",
+         f"--user-data-dir={own_profile}"],
+        env=dict(tool["env"]))
+    try:
+        _record_state(tool, sleeper.pid, own_profile,
+                      started="Thu Jan  1 00:00:00 1970")
+
+        stopped = _run(tool, "stop")
+        assert stopped.returncode == 0, stopped.stderr
+        assert sleeper.poll() is None, "stop killed a reused PID"
+    finally:
+        sleeper.terminate()
+        sleeper.wait(timeout=10)
+
+
+def test_start_discards_a_profile_left_without_a_pid(tool):
+    state_root = (Path(tool["env"]["TMPDIR"])
+                  / f"orrery-test-browser-{os.getuid()}")
+    state = _state_dir(tool)
+    state.mkdir(parents=True)
+    old_profile = state_root / "profile.INTERRUPTED"
+    old_profile.mkdir()
+    (state / "profile").write_text(f"{old_profile}\n", encoding="utf-8")
+
+    started = _run(tool, "start")
+    assert started.returncode == 0, started.stderr
+    _url(started)
+    new_profile = Path(next(arg.split("=", 1)[1] for arg in _args(tool)
+                            if arg.startswith("--user-data-dir=")))
+    assert new_profile != old_profile
+    assert not old_profile.exists(), "the interrupted profile was left behind"
+
+    stopped = _run(tool, "stop")
+    assert stopped.returncode == 0, stopped.stderr
+    assert not new_profile.exists()
+    assert not list(state_root.glob("*"))
+
+
+def test_start_failure_keeps_the_browser_output(tool):
+    fake = Path(tool["env"]["ORRERY_TEST_BROWSER_BIN"])
+    fake.write_text(
+        "#!/bin/sh\n"
+        "echo 'boom: cannot start the test browser' >&2\n"
+        "exit 42\n", encoding="utf-8")
+    fake.chmod(0o755)
+
+    failed = _run(tool, "start")
+    assert failed.returncode == 1
+    assert "boom: cannot start the test browser" in failed.stderr
+    assert ("browser exited before CDP was ready" in failed.stderr
+            or "did not expose CDP" in failed.stderr)
+    assert not _state_dir(tool).exists()
