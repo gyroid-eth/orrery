@@ -46,6 +46,14 @@ NUMBERED_RULE = re.compile(r'^ {0,6}[─╌]{8,}$')
 CHECKBOX = re.compile(r'^ ?[☐☑■□] \S')
 CANCEL_HINT = re.compile(
     r'(?i)(?:esc|escape)\s*(?:to|で|:)?\s*(?:cancel|close|skip|取消|キャンセル|閉じる|スキップ)')
+VERSION_COMMAND = re.compile(r'^\d+\.\d+\.\d+$')
+
+
+def command_matches(command, harness):
+    """A pane command belongs to the harness, or is Claude's version binary."""
+    return (command == harness or command == 'node'
+            or (harness == 'claude' and isinstance(command, str)
+                and VERSION_COMMAND.fullmatch(command) is not None))
 PANEL_CUES = (' needs your input', ' が入力を求めています',
               'to submit answer', 'tab to add notes | enter to',
               'tab or esc to clear notes | enter to',
@@ -556,7 +564,7 @@ def parse_cancel_only(text, harness, command=None):
     """
     if harness not in ('hermes', 'codex', 'dsh', 'agy', 'claude'):
         return None
-    if command not in (harness, 'node'):
+    if not command_matches(command, harness):
         return None
     if not isinstance(text, str) or len(text.encode('utf-8')) > 65536:
         return None

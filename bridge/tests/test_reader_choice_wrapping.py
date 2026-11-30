@@ -33,6 +33,18 @@ def test_read_menu_reads_wrapped_labels_and_explainer(width):
     assert '╌' not in value['context']
 
 
+def test_claude_version_command_reads_the_approval():
+    value = parse_screen(fixture('reader_read_60.txt'), '2.1.332', 'claude')
+    assert value['kind'] == 'read'
+    assert [choice['label'] for choice in value['choices']] == READ_CHOICES
+
+
+def test_version_command_needs_the_claude_harness():
+    text = fixture('reader_read_60.txt')
+    assert parse_screen(text, '2.1.332', None) is None
+    assert parse_screen(text, '2.1.332', 'codex') is None
+
+
 def test_read_menu_allows_a_wrapped_top_rule():
     lines = fixture('reader_read_60.txt').splitlines()
     lines.insert(1, lines[0])
@@ -91,16 +103,16 @@ def test_wrapped_label_still_takes_a_multi_line_description():
         'Start the rollout immediately and keep watching the queue.'
 
 
-@pytest.mark.parametrize('command', ['node', 'claude'])
+@pytest.mark.parametrize('command', ['node', 'claude', '2.1.332'])
 def test_cancel_only_uses_the_known_command_check(command):
     text = fixture('reader_choice_60.txt').replace('  3. Type something.', '  5. Type something.')
     assert parse_screen(text, command, 'claude')['kind'] == 'cancel'
 
 
-@pytest.mark.parametrize('command', ['bash', '2.1.332'])
-def test_cancel_only_is_not_offered_for_an_unknown_command(command):
+def test_cancel_only_is_not_offered_for_an_unknown_command():
     text = fixture('reader_choice_60.txt').replace('  3. Type something.', '  5. Type something.')
-    assert parse_screen(text, command, 'claude') is None
+    assert parse_screen(text, 'bash', 'claude') is None
+    assert parse_screen(text, '2.1.332', 'codex') is None
 
 
 def test_interrupt_footer_is_not_a_cancel_hint():

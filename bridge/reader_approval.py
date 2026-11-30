@@ -9,8 +9,9 @@ import secrets
 import time
 from pathlib import Path
 
-from question_screen import (panel_candidate, parse_cancel_only, parse_numbered_choice,
-                             parse_question, question_candidate, same_question, valid_choice)
+from question_screen import (command_matches, panel_candidate, parse_cancel_only,
+                             parse_numbered_choice, parse_question, question_candidate,
+                             same_question, valid_choice)
 
 MAX_BYTES = 65536
 HEADINGS = ('Allow the ', 'Would you like to run the following command?', 'Read outside the working directories')
@@ -104,7 +105,7 @@ def parse_screen(text, command, harness=None):
     if not lines:
         return None
     footer = lines.pop().strip()
-    if harness not in ('codex', 'claude') or command not in (harness, 'node'):
+    if harness not in ('codex', 'claude') or not command_matches(command, harness):
         return None
     if (harness == 'claude' and prefix and all(READ_RULE.fullmatch(line) for line in prefix)
             and footer == 'Esc to cancel · Tab to amend' and lines[0].strip() == HEADINGS[2]):
