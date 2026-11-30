@@ -431,3 +431,16 @@ def test_the_narrow_strip_marks_selection_by_fill_not_a_side_bar(cockpit):
     finally:
         client.call("Emulation.setDeviceMetricsOverride", width=1600, height=1000,
                     deviceScaleFactor=1, mobile=False)
+
+
+def test_the_layout_takes_its_content_height_in_webkit():
+    # The sheet is a column flexbox with only a max-height. `flex:1` means a
+    # 0% basis: Chrome sizes the rail and stage from their content anyway, but
+    # WebKit (Safari and the macOS app's window) keeps them at 0px, so the
+    # sheet showed only its title and search field. An auto basis grows to the
+    # content and `min-height:0` still lets it shrink under the max-height.
+    css = COCKPIT.read_text(encoding="utf-8")
+    rule = re.search(r"\.settings-layout\{([^}]*)\}", css)
+    assert rule, ".settings-layout rule not found"
+    assert "flex:1 1 auto" in rule.group(1)
+    assert "min-height:0" in rule.group(1)
