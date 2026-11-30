@@ -9,7 +9,7 @@ import secrets
 import time
 from pathlib import Path
 
-from question_screen import (command_matches, join_wrapped_hint, panel_candidate,
+from question_screen import (SGR, command_matches, join_wrapped_hint, panel_candidate,
                              parse_ask_user_question, parse_cancel_only,
                              parse_numbered_choice, parse_question, question_candidate,
                              same_question, valid_choice)
@@ -36,6 +36,33 @@ def _strip_startup_header(lines):
     while index < len(lines) and STARTUP_HEADER.match(lines[index]):
         index += 1
     return lines[index:]
+
+
+PERMISSION_HEADING = re.compile(
+    r'(?i)^\s*(?:Bash command|Bash|Edit file|Edit|Write file|Write|Read file|Read'
+    r'|Create file|Create|MCP tool|MCP|WebFetch|Fetch|Network request.*'
+    r'|Plan approval|Plan|Do you trust the files in this folder\?)\s*$')
+
+
+OPTION_START = re.compile(r'^\s*(?:[›❯>] )?[1-9]\. \S')
+
+
+def _tool_permission(text, harness):
+    """A Claude permission heading sits just above the first numbered row."""
+    if harness != 'claude':
+        return False
+    lines = SGR.sub('', text).splitlines()
+    first = next((i for i, line in enumerate(lines) if OPTION_START.match(line)), None)
+    if first is None:
+        return False
+    window = [line.strip() for line in lines[max(0, first - 12):first] if line.strip()]
+    return any(PERMISSION_HEADING.match(line) for line in window)
+
+
+def _cut_text(value):
+    parts = [value.get('body', '') or '', value.get('context') or '']
+    parts += [str(choice.get('label', '')) for choice in value.get('choices', [])]
+    return any('…' in part or '...' in part for part in parts)
 
 
 def _parse_read_menu(lines, text):
@@ -101,11 +128,16 @@ def parse_screen(text, command, harness=None):
         return None
     # A plain numbered menu is a complete request only when its prompt and one
     # focused row are both visible. The known menus below stay stricter.
-    for parser in (parse_ask_user_question, parse_numbered_choice):
-        numbered = parser(text, harness)
-        if numbered:
-            numbered.update(default=numbered['selected'], summary=numbered['body'])
-            return numbered
+    numbered = parse_ask_user_question(text, harness)
+    if numbered:
+        numbered.update(default=numbered['selected'], summary=numbered['body'])
+        return numbered
+    numbered = parse_numbered_choice(text, harness)
+    if numbered:
+        if _tool_permission(text, harness) or _cut_text(numbered):
+            return _cancel_only(text, harness, command)
+        numbered.update(default=numbered['selected'], summary=numbered['body'])
+        return numbered
     lines = [line.rstrip() for line in text.splitlines()]
     if len(lines) > 256 or any(c in text for c in ('\ufffd', '\x00')):
         return None

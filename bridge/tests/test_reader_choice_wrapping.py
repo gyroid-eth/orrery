@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 
 from reader_approval import READ_CHOICES, parse_screen
-from test_reader_approval import Bridge, COMMAND, MCP, READ, _choice_coordinator
+from test_reader_approval import (Bridge, CHOICE2, CHOICE3, CHOICE4, COMMAND, MCP,
+                                  READ, _choice_coordinator)
 
 
 FIXTURES = Path(__file__).parent / 'fixtures'
@@ -104,6 +105,49 @@ def test_permission_screens_never_produce_approve_buttons(text):
     assert value is None or value['kind'] == 'cancel'
     if value is not None:
         assert [choice['label'] for choice in value['choices']] == ['Cancel (Esc)']
+
+
+A1_UNSPACED = '\n'.join([
+    ' Bash command', '╌' * 60, ' rm -rf ~/project/build /etc/important', '╌' * 60,
+    ' Do you want to proceed?', ' ❯ 1. Yes',
+    '   2. Yes, and don’t ask again for rm commands in ~/project',
+    '   3. No, and tell Claude what to do differently (esc)',
+    ' Esc to cancel · Tab to amend', ''])
+A2_UNSPACED = '\n'.join([
+    ' Edit file', '╌' * 60, ' src/app.py', '╌' * 60,
+    ' Do you want to make this edit to src/.../app.py?', ' ❯ 1. Yes',
+    '   2. Yes, and don’t ask again for edits to src/...', '   3. No',
+    ' Esc to cancel · Tab to amend', ''])
+
+
+@pytest.mark.parametrize('text', [A1_UNSPACED, A2_UNSPACED])
+def test_unspaced_permission_dialog_never_becomes_a_question(text):
+    value = parse_screen(text, '2.1.332', 'claude')
+    assert value is None or value['kind'] == 'cancel'
+    if value is not None:
+        assert [choice['label'] for choice in value['choices']] == ['Cancel (Esc)']
+
+
+def test_ascii_ellipsis_in_a_plain_numbered_question_is_not_approved():
+    text = ('Which file should we edit?\n❯ 1. src/.../app.py\n'
+            '  2. src/other.py\nEsc to cancel\n')
+    value = parse_screen(text, 'node', 'claude')
+    assert value is None or value['kind'] == 'cancel'
+
+
+@pytest.mark.parametrize('text', [CHOICE2, CHOICE3, CHOICE4])
+@pytest.mark.parametrize('harness', ['claude', 'codex', 'hermes', 'dsh', 'agy'])
+def test_rule_above_a_plain_question_keeps_the_question(text, harness):
+    prefixed = 'earlier output\n' + '─' * 60 + '\n done\n' + text
+    value = parse_screen(prefixed, 'node', harness)
+    assert value['kind'] == 'question'
+
+
+def test_known_approvals_still_read_after_the_guard():
+    assert parse_screen(READ, 'claude', 'claude')['kind'] == 'read'
+    assert parse_screen(COMMAND, 'codex', 'codex')['kind'] == 'command'
+    assert parse_screen(MCP, 'codex', 'codex')['kind'] == 'mcp'
+    assert parse_screen(fixture('reader_real_w44.txt'), '2.1.332', 'claude')['kind'] == 'question'
 
 
 def test_ellipsis_in_choice_or_question_is_not_read():
