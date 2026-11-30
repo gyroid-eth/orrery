@@ -22,6 +22,7 @@ PROFILE_FILE="$STATE/profile"
 BIN_FILE="$STATE/bin"
 LOG_FILE="$STATE/chrome.log"
 START_FILE="$STATE/started"
+LAUNCHED_PID=""
 
 usage() {
     printf 'usage: %s start|url|stop\n' "$0" >&2
@@ -80,36 +81,40 @@ process_start_time() {
         | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' || :
 }
 
+lock_owner_pid() {
+    # The PID that the profile's Chrome SingletonLock names, or nothing.
+    # Chrome makes "<profile>/SingletonLock" a symlink to "<host>-<pid>";
+    # it dangles by design, so -L and not -e is the test that it exists.
+    lock=$1/SingletonLock
+    [ -L "$lock" ] || return 0
+    target=$(readlink "$lock" 2>/dev/null || :)
+    case "$target" in
+        *-*) printf '%s\n' "${target##*-}" ;;
+    esac
+}
+
 owned_pid() {
-    # Success only when PID $1 is alive and is this state's browser: its
-    # command line must carry the exact --user-data-dir=<profile> argument and,
-    # when recorded, the same start time. A matching executable name or an
-    # unrelated argument that merely contains the path is not enough.
+    # Success only when PID $1 is alive, its start time equals the recorded
+    # one, and the profile's SingletonLock names it. The command line is
+    # deliberately not inspected: "ps -o command=" is one flattened string and
+    # its argument boundaries cannot be recovered, so a path that merely
+    # appears inside another argument must never count as ownership. With $3
+    # = "pending" (the browser was launched by this very shell and may not
+    # have written the lock yet) the start time alone decides.
     pid=$1
     profile=$2
+    pending=${3:-no}
     valid_pid "$pid" || return 1
     [ -n "$profile" ] || return 1
     kill -0 "$pid" 2>/dev/null || return 1
-    cmdline=$(ps -p "$pid" -ww -o command= 2>/dev/null || :)
-    [ -n "$cmdline" ] || return 1
-    expected="--user-data-dir=$profile"
-    found=no
-    set -f
-    # Split into arguments so the profile must match as a whole argument.
-    set -- $cmdline
-    set +f
-    for arg do
-        if [ "$arg" = "$expected" ]; then
-            found=yes
-        fi
-    done
-    [ "$found" = yes ] || return 1
-    if [ -s "$START_FILE" ]; then
-        recorded=$(cat "$START_FILE" 2>/dev/null || :)
-        if [ -n "$recorded" ]; then
-            [ "$(process_start_time "$pid")" = "$recorded" ] || return 1
-        fi
+    recorded=$(cat "$START_FILE" 2>/dev/null || :)
+    [ -n "$recorded" ] || return 1
+    [ "$(process_start_time "$pid")" = "$recorded" ] || return 1
+    if [ -L "$profile/SingletonLock" ]; then
+        [ "$(lock_owner_pid "$profile")" = "$pid" ] || return 1
+        return 0
     fi
+    [ "$pending" = yes ] || return 1
     return 0
 }
 
@@ -177,8 +182,14 @@ stop_browser() {
     if [ -f "$PROFILE_FILE" ]; then
         profile=$(cat "$PROFILE_FILE" 2>/dev/null || :)
     fi
-    # Never kill a reused PID that is not this state's browser.
-    if owned_pid "$pid" "$profile"; then
+    # Never kill a reused PID that is not this state's browser. The one
+    # exception is a browser this very shell launched and is stopping before
+    # Chrome wrote its SingletonLock.
+    pending=no
+    if [ -n "${LAUNCHED_PID:-}" ] && [ "$LAUNCHED_PID" = "$pid" ]; then
+        pending=yes
+    fi
+    if owned_pid "$pid" "$profile" "$pending"; then
         kill "$pid" 2>/dev/null || :
         count=0
         while kill -0 "$pid" 2>/dev/null && [ "$count" -lt 50 ]; do
@@ -215,7 +226,13 @@ launch_browser() {
         Linux) set -- "$@" --disable-dev-shm-usage ;;
     esac
     nohup "$bin" "$@" >"$LOG_FILE" 2>&1 &
+    # A plain "cmd &" runs cmd in the child, and nohup execs the browser, so $!
+    # is the browser's own PID. If a wrapper is ever put in front of the
+    # browser, $! becomes the wrapper; then take the PID from the browser's own
+    # SingletonLock once it exists (lock_owner_pid) instead of recording the
+    # wrapper, or stop would wait on and signal the wrong process.
     BROWSER_PID=$!
+    LAUNCHED_PID=$BROWSER_PID
     printf '%s\n' "$BROWSER_PID" > "$PID_FILE"
     started=$(process_start_time "$BROWSER_PID")
     if [ -n "$started" ]; then

@@ -5,10 +5,13 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
+import signal
 import socket
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -23,11 +26,19 @@ _FAKE_BROWSER = '''#!/usr/bin/env python3
 import http.server
 import json
 import os
+import socket
 import sys
 
 args = sys.argv[1:]
 with open(os.environ["FAKE_CHROME_ARGS"], "w", encoding="utf-8") as handle:
     json.dump(args, handle)
+profile = next(arg.split("=", 1)[1] for arg in args
+               if arg.startswith("--user-data-dir="))
+# Chrome marks the owner of a profile with a dangling SingletonLock symlink.
+lock = os.path.join(profile, "SingletonLock")
+if os.path.lexists(lock):
+    os.unlink(lock)
+os.symlink("%s-%d" % (socket.gethostname(), os.getpid()), lock)
 port = int(next(arg.split("=", 1)[1] for arg in args
                if arg.startswith("--remote-debugging-port=")))
 
@@ -44,6 +55,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
 
 http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
+'''
+
+# A browser that is still starting: it never writes SingletonLock and never
+# exposes CDP, so only the launcher knows that it owns the process.
+_SLOW_BROWSER = '''#!/usr/bin/env python3
+import json
+import os
+import sys
+import time
+
+with open(os.environ["FAKE_CHROME_ARGS"], "w", encoding="utf-8") as handle:
+    json.dump(sys.argv[1:], handle)
+time.sleep(60)
 '''
 
 
@@ -91,26 +115,57 @@ def _free_port():
         return sock.getsockname()[1]
 
 
-@pytest.fixture
-def tool(tmp_path):
-    repo = tmp_path / "repo"
+def _lstart(pid):
+    """The start time exactly as the script records it with ps -o lstart=."""
+    return subprocess.run(
+        ["ps", "-p", str(pid), "-o", "lstart="], check=True,
+        capture_output=True, text=True).stdout.strip()
+
+
+def _make_lock(profile, pid):
+    """Give a dummy process the SingletonLock Chrome would write."""
+    (profile / "SingletonLock").unlink(missing_ok=True)
+    os.symlink(f"{socket.gethostname()}-{pid}", profile / "SingletonLock")
+
+
+def _build_tool(base):
+    base.mkdir(parents=True, exist_ok=True)
+    repo = base / "repo"
     (repo / "scripts").mkdir(parents=True)
     script = repo / "scripts" / "test-browser.sh"
     shutil.copy2(TOOL, script)
     script.chmod(0o755)
-    fake = tmp_path / "fake-chrome"
+    fake = base / "fake-chrome"
     fake.write_text(_FAKE_BROWSER, encoding="utf-8")
     fake.chmod(0o755)
-    (tmp_path / "tmp").mkdir()
-    env = dict(os.environ, TMPDIR=str(tmp_path / "tmp"),
+    (base / "tmp").mkdir()
+    env = dict(os.environ, TMPDIR=str(base / "tmp"),
                ORRERY_TEST_BROWSER_BIN=str(fake),
-               FAKE_CHROME_ARGS=str(tmp_path / "args.json"))
-    fixture = {"script": script, "env": env, "tmp": tmp_path, "repo": repo}
+               FAKE_CHROME_ARGS=str(base / "args.json"))
+    return {"script": script, "env": env, "tmp": base, "repo": repo}
+
+
+def _stop_quietly(tool):
+    subprocess.run([str(tool["script"]), "stop"], env=tool["env"], text=True,
+                   capture_output=True, timeout=20)
+
+
+@pytest.fixture
+def tool(tmp_path):
+    fixture = _build_tool(tmp_path)
     try:
         yield fixture
     finally:
-        subprocess.run([str(script), "stop"], env=env, text=True,
-                       capture_output=True, timeout=20)
+        _stop_quietly(fixture)
+
+
+@pytest.fixture
+def spaced_tool(tmp_path):
+    fixture = _build_tool(tmp_path / "with space")
+    try:
+        yield fixture
+    finally:
+        _stop_quietly(fixture)
 
 
 def test_start_uses_mock_keychain_a_free_port_and_a_temporary_profile(tool):
@@ -180,7 +235,8 @@ def test_stop_does_not_kill_the_same_browser_binary_with_another_profile(tool):
     try:
         own_profile = tool["tmp"] / "own-profile"
         own_profile.mkdir()
-        state = _record_state(tool, decoy.pid, own_profile, bin_path=fake)
+        state = _record_state(tool, decoy.pid, own_profile, bin_path=fake,
+                              started=_lstart(decoy.pid))
 
         stopped = _run(tool, "stop")
         assert stopped.returncode == 0, stopped.stderr
@@ -202,7 +258,8 @@ def test_stop_does_not_kill_a_process_that_merely_mentions_the_binary(tool):
     try:
         own_profile = tool["tmp"] / "own-profile"
         own_profile.mkdir()
-        _record_state(tool, sleeper.pid, own_profile, bin_path=fake)
+        _record_state(tool, sleeper.pid, own_profile, bin_path=fake,
+                      started=_lstart(sleeper.pid))
 
         stopped = _run(tool, "stop")
         assert stopped.returncode == 0, stopped.stderr
@@ -268,3 +325,135 @@ def test_start_failure_keeps_the_browser_output(tool):
     assert ("browser exited before CDP was ready" in failed.stderr
             or "did not expose CDP" in failed.stderr)
     assert not _state_dir(tool).exists()
+
+
+def test_stop_does_not_kill_a_process_that_only_mentions_the_profile(tool):
+    # ps flattens argv into one string, so a single unrelated argument that
+    # contains "--user-data-dir=<profile>" must not look like ownership.
+    own_profile = tool["tmp"] / "own-profile"
+    own_profile.mkdir()
+    sleeper = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)",
+         f"configuration text --user-data-dir={own_profile} end of text"],
+        env=dict(tool["env"]))
+    try:
+        _record_state(tool, sleeper.pid, own_profile,
+                      started=_lstart(sleeper.pid))
+
+        stopped = _run(tool, "stop")
+        assert stopped.returncode == 0, stopped.stderr
+        assert sleeper.poll() is None, "stop killed an unrelated process"
+    finally:
+        sleeper.terminate()
+        sleeper.wait(timeout=10)
+
+
+def test_start_and_stop_handle_a_tmpdir_with_a_space(spaced_tool):
+    started = _run(spaced_tool, "start")
+    assert started.returncode == 0, started.stderr
+    port = _url(started)
+    profile = Path(next(arg.split("=", 1)[1] for arg in _args(spaced_tool)
+                        if arg.startswith("--user-data-dir=")))
+    assert " " in str(profile)
+    assert profile.is_dir()
+
+    stopped = _run(spaced_tool, "stop")
+    assert stopped.returncode == 0, stopped.stderr
+    assert not profile.exists()
+    with pytest.raises((urllib.error.URLError, ConnectionError)):
+        urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version",
+                               timeout=1)
+
+
+def test_stop_kills_the_browser_the_profile_lock_names(tool):
+    # Ownership now comes from the SingletonLock, not from the command line:
+    # this dummy process has no --user-data-dir argument at all. A short-lived
+    # shell is its parent so it is reaped as soon as stop signals it.
+    own_profile = tool["tmp"] / "own-profile"
+    own_profile.mkdir()
+    marker = tool["tmp"] / "sleeper.pid"
+    shell = subprocess.Popen(
+        ["/bin/sh", "-c",
+         f'{shlex.quote(sys.executable)} -c "import time; time.sleep(60)" '
+         f"& echo $! > {shlex.quote(str(marker))}; wait"],
+        env=dict(tool["env"]))
+    for _ in range(500):
+        if marker.exists() and marker.read_text().strip():
+            pid = int(marker.read_text())
+            break
+        time.sleep(0.01)
+    else:
+        shell.kill()
+        raise AssertionError("the dummy browser did not start")
+    try:
+        _make_lock(own_profile, pid)
+        _record_state(tool, pid, own_profile, started=_lstart(pid))
+
+        stopped = _run(tool, "stop")
+        assert stopped.returncode == 0, stopped.stderr
+        shell.wait(timeout=10)
+        with pytest.raises(ProcessLookupError):
+            os.kill(pid, 0)
+    finally:
+        if shell.poll() is None:
+            shell.kill()
+            shell.wait(timeout=10)
+
+
+def test_stop_does_not_kill_a_pid_the_profile_lock_does_not_name(tool):
+    own_profile = tool["tmp"] / "own-profile"
+    own_profile.mkdir()
+    sleeper = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        env=dict(tool["env"]))
+    try:
+        _make_lock(own_profile, os.getpid())
+        _record_state(tool, sleeper.pid, own_profile,
+                      started=_lstart(sleeper.pid))
+
+        stopped = _run(tool, "stop")
+        assert stopped.returncode == 0, stopped.stderr
+        assert sleeper.poll() is None, "stop killed a process the lock disowns"
+    finally:
+        sleeper.terminate()
+        sleeper.wait(timeout=10)
+
+
+def test_start_stops_a_browser_it_launched_before_the_lock_exists(tool):
+    # Right after launch Chrome has not written SingletonLock yet; only the
+    # launching shell may use the recorded start time on its own.
+    fake = tool["tmp"] / "slow-chrome"
+    fake.write_text(_SLOW_BROWSER, encoding="utf-8")
+    fake.chmod(0o755)
+    env = dict(tool["env"], ORRERY_TEST_BROWSER_BIN=str(fake))
+    args_file = Path(env["FAKE_CHROME_ARGS"]).with_name("args-slow.json")
+    env["FAKE_CHROME_ARGS"] = str(args_file)
+    args_file.unlink(missing_ok=True)
+    proc = subprocess.Popen([str(tool["script"]), "start"], env=env, text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    pid = None
+    try:
+        state = _state_dir(tool)
+        for _ in range(200):
+            if args_file.exists() and (state / "pid").exists():
+                pid = int((state / "pid").read_text())
+                break
+            time.sleep(0.05)
+        assert pid is not None, "the browser was never launched"
+        proc.send_signal(signal.SIGTERM)
+        _out, err = proc.communicate(timeout=20)
+        assert proc.returncode == 1, proc.returncode
+        assert "interrupted" in err
+        for _ in range(100):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.05)
+        else:
+            raise AssertionError("the launched browser was left running")
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        args_file.unlink(missing_ok=True)
+        _stop_quietly(tool)
