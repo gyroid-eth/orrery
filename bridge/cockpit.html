@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="orrery_view.css">
 <link rel="stylesheet" href="mail_graph_effects.css">
 <link rel="stylesheet" href="mail_view.css">
+<link rel="stylesheet" href="goo_menu.css">
 <link rel="stylesheet" href="spawn_picker.css">
 <link rel="stylesheet" href="tooltip.css">
 <script src="spawn_picker.js"></script>
@@ -1648,6 +1649,14 @@
 <link rel="stylesheet" href="cockpit_tour.css">
 </head>
 <body>
+<!-- The goo filter: one SVG filter shared by every droplet. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <filter id="goo-filter" x="-50%" y="-50%" width="200%" height="200%">
+    <feGaussianBlur id="gooBlur" in="SourceGraphic" stdDeviation="10" result="b"/>
+    <feColorMatrix in="b" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -10" result="g"/>
+    <feComposite in="SourceGraphic" in2="g" operator="atop"/>
+  </filter>
+</svg>
 <div class="app">
   <header class="cockpit-header">
     <div class="brand">
@@ -1687,8 +1696,6 @@
         <button class="oc-btn oc-btn--standard oc-btn--m" id="settingsBtn" type="button"
                 popovertarget="settingsPopover" aria-haspopup="dialog"
                 aria-label="Open cockpit settings" title="Settings" data-icon="settings"></button>
-        <button class="oc-btn oc-btn--standard oc-btn--m" id="planetariumBtn" type="button"
-                aria-label="Open the planetarium" title="Planetarium" data-icon="planetarium"></button>
         <button class="oc-btn oc-btn--standard oc-btn--m" id="networkBtn" type="button"
                 aria-label="Open telemetry dashboard" title="Telemetry" data-icon="network"></button>
       </span>
@@ -1830,11 +1837,18 @@
         <span>ORRERY Mail</span>
         <span class="tag" id="mailTag" role="status" hidden></span>
         <span class="tag" id="mailStuckTag" role="status" hidden></span>
-        <span class="oc-tray oc-tray--m" data-tray-select="independent">
-          <button class="oc-btn oc-btn--standard oc-btn--m" id="mailViewBtn" type="button" aria-label="Group by recipient" title="Group by recipient"></button>
-          <button class="oc-btn oc-btn--standard oc-btn--m" id="mailGraphBtn" type="button" aria-label="Show mini graph" title="Show mini graph" aria-expanded="false" aria-controls="orrery" data-icon="network"></button>
-          <button class="oc-btn oc-btn--standard oc-btn--m" id="mailFilterBtn" type="button" aria-label="Filter agent mail" title="Filter agent mail" aria-expanded="false" aria-controls="mailFilters" data-icon="filter"></button>
-        </span>
+        <div class="goo-wrap" id="gooWrap">
+          <div class="goo" id="gooMenu">
+            <div class="goo-layer" id="gooLayer" aria-hidden="true"></div>
+            <div class="goo-ui" id="gooUI" role="menu" aria-label="Graph and mail tools" aria-hidden="true" inert></div>
+          </div>
+          <button class="oc-btn oc-btn--standard goo-anchor" id="gooAnchor" type="button"
+                  aria-haspopup="menu" aria-expanded="false" aria-controls="gooUI"
+                  aria-label="Graph and mail tools" title="Graph and mail tools" data-icon="more">
+            <span class="goo-toast" aria-hidden="true"></span>
+          </button>
+          <span class="goo-count" id="gooCount" hidden aria-hidden="true"></span>
+        </div>
       </div>
       <div class="mini-graph" id="miniGraphViewport">
         <div class="mini-graph-scroll" role="region" aria-label="Mini graph">
@@ -8974,6 +8988,7 @@ window.OC=Object.freeze({
   agents:()=>currentAgents,
   activeAgent:()=>activeSession(),
   miniView:()=>({mode:miniViewMode,depth:miniNetworkDepth,mailLinks:miniMailLinks}),
+  setMiniView:mode=>setMiniViewMode(mode),
   mailBacklog:()=>mailBacklog.slice(),  // live-window messages seen so far (≤100)
 });
 
@@ -10634,10 +10649,6 @@ function closeNetwork(){
    here", and once panes are open that corner is the last place they look.
    Same view, said by name. orrery_view.js loads after this file, so resolve
    it at click time rather than at wire-up. */
-document.getElementById('planetariumBtn').addEventListener('click',()=>{
-  const rail=window.OrreryRail;
-  if(rail&&rail.openPlanetarium){rail.openPlanetarium();document.dispatchEvent(new CustomEvent('oc:tour-action',{detail:{id:'planetarium'}}));}
-});
 document.getElementById('networkBtn').addEventListener('click',openNetwork);
 document.addEventListener('oc:open-telemetry',event=>openNetwork(event.detail||{}));
 document.getElementById('networkClose').addEventListener('click',closeNetwork);
@@ -11697,6 +11708,7 @@ const openMailFilePreview=(()=>{
 <script src="mail_graph_effects.js"></script>
 <script src="orrery_view.js"></script>
 <script src="mail_view.js"></script>
+<script src="goo_menu.js"></script>
 <script src="cockpit_tour.js"></script>
 <script src="cockpit_full_tour.js"></script>
 <script src="phone_settings.js"></script>

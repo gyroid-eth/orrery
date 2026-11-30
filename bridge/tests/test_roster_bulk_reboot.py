@@ -671,7 +671,7 @@ def test_permission_restart_reattaches_the_open_tab_to_the_new_pane(roster, clos
     js(f"setMiniViewMode({json.dumps(mini_mode)})")
     js(f"currentAgentNamed('CopperFixture').permission_controls={json.dumps(controls)}")
     js("""currentAgentNamed('CopperFixture').annot={role:'Fixture reviewer'};
-      if(document.getElementById('orrery').hasAttribute('hidden'))document.getElementById('mailGraphBtn').click();
+
       window.graphAction=()=>document.querySelector('#orrery [data-agent=CopperFixture] .orrery-caption-role');
     """)
     js("""
@@ -852,7 +852,7 @@ def test_bulk_exit_keeps_both_dust_sources_until_the_finished_shell_disappears(r
     ])
     js("""
       Object.defineProperty(document,'hidden',{value:false});
-      if(document.getElementById('orrery').hasAttribute('hidden'))document.getElementById('mailGraphBtn').click();
+
       setMiniViewMode('orrery');
       const nextFrame=window.requestAnimationFrame;
       window.requestAnimationFrame=callback=>callback.name==='animateDust'?0:nextFrame(callback);
@@ -916,7 +916,7 @@ def test_exit_dust_waits_for_success_and_departure_and_releases_the_tab(
       setMailPaneWidth(380,mailPaneBounds());
       localStorage.setItem('oc-mini-graph-height','352');
       document.dispatchEvent(new CustomEvent('oc:prefs-changed',{detail:{keys:['oc-mini-graph-height']}}));
-      if(document.getElementById('orrery').hasAttribute('hidden'))document.getElementById('mailGraphBtn').click();
+
       socket=null;clearTimeout(reconnectTimer);send=()=>true;
       handle({type:'sessions',sessions:['CopperFixture','IndigoFixture']});
       handle({type:'reset',session:'CopperFixture',incarnation:'old',panes:[

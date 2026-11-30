@@ -175,7 +175,7 @@ def test_mini_node_hover_reuses_the_roster_card_permissions_and_portrait(mini_br
       permissionApi=55;permissionApiCheckedAt=performance.now();
       tileFor(agent);tiles.get('Pilot').dispatchEvent(new MouseEvent('mouseenter'));
       const graph=document.getElementById('miniGraphViewport');
-      graph.querySelector('.mini-graph-zoom button:last-child').click();
+      OrreryRail.zoomMiniIn();
       const node=graph.querySelector('[data-agent="Pilot"]');
       node.scrollIntoView({block:'nearest',inline:'nearest'});
       window.fixtureDetail=agentDetail;
@@ -256,13 +256,6 @@ def test_mini_node_keyboard_opens_shared_permissions_across_redraws(mini_browser
       const dismissed=agentDetail.hidden&&document.activeElement===node();
       return {restored,opened,retained,permission,dismissed,shown};
     })()""") == dict(restored=True, opened=True, retained=True, permission=True, dismissed=True, shown=True)
-    assert evaluate("""(async()=>{
-      document.getElementById('mailGraphDivider').focus();
-      document.querySelector('#orrery [data-agent="Helper"]').focus();
-      if(agentDetail.hidden)return false;
-      document.getElementById('mailGraphBtn').click();
-      await Promise.resolve();return agentDetail.hidden;
-    })()""")
 
 
 def test_mini_hover_card_follows_the_node_and_card_not_the_graph_background(mini_browser):
@@ -276,7 +269,7 @@ def test_mini_hover_card_follows_the_node_and_card_not_the_graph_background(mini
       for(let y=b.top+32;y<b.bottom-4;y+=12){
         for(let x=b.left+12;x<b.right-12;x+=12){
           const hit=document.elementFromPoint(x,y);
-          if(viewport.contains(hit)&&!hit.closest('.mini-agent,.orrery-mail-edge,.mini-graph-zoom,.orrery-expand')){
+          if(viewport.contains(hit)&&!hit.closest('.mini-agent,.orrery-mail-edge,.orrery-expand')){
             return {x,y};
           }
         }
@@ -870,7 +863,7 @@ def test_mini_appearance_panel_previews_and_persists_controls_outside_the_graph(
         const graph=document.getElementById('orrery'),panel=document.getElementById('miniGraphAppearance');
         const pilot=graph.querySelector('[data-agent=Pilot]'),edge=graph.querySelector('.orrery-mail-edge-core');
         const b=graph.parentElement.getBoundingClientRect(),p=panel.getBoundingClientRect();
-        return {open:panel.matches(':popover-open'),clear:p.top>=b.bottom||p.bottom<=b.top||p.right<=b.left,
+        return {open:panel.matches(':popover-open'),outside:!graph.contains(panel),
           core:getComputedStyle(edge).strokeWidth,
           portrait:pilot.querySelector('.mini-portrait-fallback').getBoundingClientRect().width,
           font:getComputedStyle(pilot.querySelector('.orrery-caption-name')).fontSize,
@@ -882,17 +875,17 @@ def test_mini_appearance_panel_previews_and_persists_controls_outside_the_graph(
         else input.value=value;
         input.dispatchEvent(new Event('input',{bubbles:true}));
       };
-      document.querySelector('.mini-graph-appearance-trigger').click();
+      OrreryRail.openMiniAppearance(document.getElementById('gooAnchor'));
     })()""")
     before = evaluate('graphAppearance()')
-    assert before['open'] and before['clear'] and before['role']
+    assert before['open'] and before['outside'] and before['role']
     assert before['core'] == '1px' and before['font'] == '9px'
     evaluate("""changedGraphAppearance('coreWidth',1.4);changedGraphAppearance('haloWidth',5);
       changedGraphAppearance('haloOpacity',22);changedGraphAppearance('opacityFloor',61);
       changedGraphAppearance('nodeSize',135);changedGraphAppearance('nameSize',11);
       changedGraphAppearance('ringGap',12);changedGraphAppearance('showRoles',false);""")
     after = evaluate('graphAppearance()')
-    assert after['open'] and after['clear'] and not after['role']
+    assert after['open'] and after['outside'] and not after['role']
     assert after['core'] == '1.4px' and after['font'] == '11px' and after['portrait'] > before['portrait']
     expected = {'coreWidth': 1.4, 'haloWidth': 5, 'haloOpacity': 22, 'opacityFloor': 61,
                 'nodeSize': 135, 'nameSize': 11, 'ringGap': 12, 'showRoles': False}
@@ -902,9 +895,9 @@ def test_mini_appearance_panel_previews_and_persists_controls_outside_the_graph(
     for kind in ('mousePressed', 'mouseReleased'):
         client.call('Input.dispatchMouseEvent', type=kind, x=510, y=72, button='left', clickCount=1)
     assert not evaluate('graphAppearance().open')
-    evaluate("document.querySelector('.mini-graph-appearance-trigger').click()")
+    evaluate("OrreryRail.openMiniAppearance(document.getElementById('gooAnchor'))")
     assert evaluate('graphAppearance().open')
-    evaluate("document.querySelector('.mini-graph-appearance-trigger').click()")
+    evaluate("OrreryRail.closeMiniAppearance()")
     assert not evaluate('graphAppearance().open')
 
     evaluate('window.beforeAppearanceReload=true')
@@ -921,7 +914,7 @@ def test_mini_appearance_panel_previews_and_persists_controls_outside_the_graph(
         pytest.fail('Mini Graph appearance panel did not mount again')
     assert evaluate("JSON.parse(localStorage.getItem('oc-mini-appearance-v1'))") == expected
     assert evaluate("document.querySelector('#miniGraphAppearance [data-appearance=showRoles]').checked") is False
-    evaluate("document.querySelector('.mini-graph-appearance-trigger').click()")
+    evaluate("OrreryRail.openMiniAppearance(document.getElementById('gooAnchor'))")
     evaluate("document.querySelector('.mini-appearance-reset').click()")
     assert evaluate("JSON.parse(localStorage.getItem('oc-mini-appearance-v1'))") == {
         'coreWidth': 1, 'haloWidth': 7, 'haloOpacity': 12, 'opacityFloor': 50,
@@ -957,7 +950,7 @@ def test_mini_graph_returns_to_fit_after_agent_selection_changes(mini_browser):
           visible:visible.length,name:textSize('.orrery-caption-name'),role:textSize('.orrery-caption-role'),
           scale:svg.clientWidth/scroll.clientWidth,pan:[scroll.scrollLeft,scroll.scrollTop]};
       };
-      window.zoomMini=()=>document.querySelector('.mini-graph-zoom button:last-child').click();
+      window.zoomMini=()=>OrreryRail.zoomMiniIn();
       zoomMini();zoomMini();scroll.scrollTop=24;
     })()""")
     zoomed = evaluate('miniFit()')
@@ -1026,17 +1019,17 @@ def test_mini_graph_fits_every_agent_then_zooms_and_fits_again_after_resize(mini
           scrollbar:getComputedStyle(scroll).scrollbarWidth,
           gutter:[scroll.offsetWidth-scroll.clientWidth,scroll.offsetHeight-scroll.clientHeight],
           overflow:[scroll.scrollWidth-scroll.clientWidth,scroll.scrollHeight-scroll.clientHeight],
-          expand:inside(scroll.parentElement.querySelector('.orrery-expand')),height:scroll.clientHeight};
+          height:scroll.clientHeight};
       };
       const b=scroll.getBoundingClientRect();
       return {x:Math.round(b.left+b.width/2),y:Math.round(b.top+b.height/2)};
     })()""".replace('MODE', json.dumps(mode)).replace('COUNT', str(count)))
     initial = evaluate('miniFitStats()')
-    assert initial['count'] == initial['roles'] == count and initial['expand'], initial
+    assert initial['count'] == initial['roles'] == count, initial
     assert initial['completeNames'] and initial['nameSize'] >= 9.85, initial
 
     def fit_all():
-        evaluate("document.querySelector('.mini-graph-zoom button:first-child').click()")
+        evaluate("OrreryRail.zoomMiniOut()")
         fitted = evaluate('miniFitStats()')
         assert fitted['zoom'] == 1 and fitted['all'] and fitted['overflow'] == [0, 0], fitted
 
@@ -1048,7 +1041,7 @@ def test_mini_graph_fits_every_agent_then_zooms_and_fits_again_after_resize(mini
 
     wheel(-160, 2)
     zoomed = evaluate('miniFitStats()')
-    assert zoomed['zoom'] > 1.2 and zoomed['expand'], zoomed
+    assert zoomed['zoom'] > 1.2, zoomed
     assert zoomed['scrollbar'] == 'none' and zoomed['gutter'] == [0, 0], zoomed
     assert min(zoomed['overflow']) > 0
     wheel(70)
@@ -1129,11 +1122,11 @@ def test_zoomed_mini_graph_drags_from_background_without_stealing_node_or_edge_c
         client.call('Input.dispatchMouseEvent', type='mouseReleased', **end, button='left', clickCount=1)
         return moving, evaluate('dragState()')
 
-    evaluate("document.querySelector('.mini-graph-zoom button:first-child').click()")
+    evaluate("OrreryRail.zoomMiniOut()")
     unzoomed, _ = drag()
     assert unzoomed['pan'] == [0, 0] and unzoomed['cursor'] != 'grabbing'
 
-    evaluate("document.querySelector('.mini-graph-zoom button:last-child').click()")
+    evaluate("OrreryRail.zoomMiniIn()")
     before = evaluate('dragState()')
     moving, released = drag()
     assert before['cursor'] == released['cursor'] == 'grab'
@@ -1186,9 +1179,9 @@ def test_dense_network_centers_focus_and_puts_frequent_mail_on_the_inner_ring(mi
       };
       for(let i=0;i<60&&radius('Peer14')>=radius('Peer10');i++)await new Promise(r=>setTimeout(r,20));
       const [x,y]=center('Pilot'),box=svg.viewBox.baseVal;
-      const [out,into]=document.querySelectorAll('.mini-graph-zoom button');
+      const out=()=>OrreryRail.zoomMiniOut(),into=()=>OrreryRail.zoomMiniIn();
       const scale=()=>hit('Pilot').getScreenCTM().a;
-      const normal=scale();into.click();const enlarged=scale();out.click();
+      const normal=scale();into();const enlarged=scale();out();
       return {centered:Math.abs(x-box.width/2)<.01&&Math.abs(y-box.height/2)<.01,
         normal,enlarged,restored:scale(),inner:radius('Peer14'),outer:radius('Peer10')};
     })()""")
@@ -1244,9 +1237,8 @@ def test_mail_graph_divider_drag_reflows_the_live_svg_and_double_click_resets(mi
     assert graph_resize_metrics(evaluate)['height'] == 200
     assert evaluate("localStorage.getItem('oc-mini-graph-height')") == '200'
     assert evaluate("""(()=>{
-      document.getElementById('mailGraphBtn').click();
       return getComputedStyle(document.getElementById('mailGraphDivider')).display;
-    })()""") == 'none'
+    })()""") != 'none'
 
 
 def test_mail_graph_keyboard_clamps_and_restores_height_after_reload(mini_browser):

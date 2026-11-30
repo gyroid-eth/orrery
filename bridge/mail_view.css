@@ -5,7 +5,7 @@
   font:var(--right-text-size,12px)/1.45 var(--rail-sans);font-variant-numeric:tabular-nums;
 }
 .mailview-host [hidden],.mailfilters[hidden],.mail .miniorrery[hidden],
-.mail-selected-route[hidden],#mailGraphBtn[hidden] {display:none!important}
+.mail-selected-route[hidden] {display:none!important}
 .mailview-list {height:100%;overflow-y:auto;padding:9px 16px 20px}
 .mail-head {position:relative;gap:8px}
 .mail .mail-head {font-size:calc(var(--right-text-size,12px) * 13 / 12)}

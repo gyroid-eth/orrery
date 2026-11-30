@@ -9,7 +9,7 @@ const STEPS=Object.freeze([
   {id:'talk',title:'Talk to it',label:'Terminal and input',target:'.promptbar',copy:'Read the agent’s work in the center. Type below and press Enter to talk to it.'},
   {id:'mail',title:'Read ORRERY Mail',label:'ORRERY Mail',target:'#mail',manual:'Mark as read',copy:'Follow messages exchanged between agents on the right.'},
   {id:'telemetry',title:'Open Telemetry',label:'Telemetry',target:'#networkBtn',copy:"Cockpit is for working with agents; Telemetry shows everyone's status and history, with RESUME / EXIT."},
-  {id:'planetarium',title:'Explore Planetarium',label:'Planetarium',target:'#planetariumBtn',copy:'See who spawned whom in the full agent family tree.'},
+  {id:'planetarium',title:'Explore Planetarium',label:'Planetarium',target:'#gooAnchor',map:'#miniGraphViewport',copy:'See who spawned whom in the full agent family tree.'},
   {id:'settings',title:'Make it comfortable',label:'Settings',target:'#settingsBtn',copy:'Adjust the theme, terminal text size, and mini view.'},
 ]);
 // Help-map notes for controls that are not first-flight steps. The steps supply
@@ -21,7 +21,11 @@ const MAP_EXTRA=Object.freeze([
   {id:'usage',label:'Usage left',target:'#usageBtn',copy:'The rings show how much of each account allowance remains. Open them to see each window and when it resets.'},
 ]);
 const MAP_ORDER=['start','select','choose','talk','mail','crew','usage','telemetry','planetarium','settings'];
-const MAP_NOTES=Object.freeze(MAP_ORDER.map(id=>STEPS.find(s=>s.id===id)||MAP_EXTRA.find(s=>s.id===id)));
+const MAP_NOTES=Object.freeze(MAP_ORDER.map(id=>{
+  const note=STEPS.find(s=>s.id===id)||MAP_EXTRA.find(s=>s.id===id);
+  // A step may live under a menu now; the map keeps a stable surface to frame.
+  return note.map?Object.freeze({...note,target:note.map}):note;
+}));
 // The help map's sizes, largest first: [data-scale, gap between notes, spacings
 // to try]. Scale 0 is the full size; 1-3 set the notes smaller in
 // cockpit_tour.css (the smallest: 12px headings, 9px text).
