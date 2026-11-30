@@ -7328,7 +7328,7 @@ function renderCrewCounts(live){
   const need=running.filter(agentNeedsYou).length;
   setText(document.getElementById('needCount'),need);
   setText(document.getElementById('crewWork'),running.filter(a=>a.act_state==='work').length);
-  setText(document.getElementById('crewWait'),running.filter(a=>a.act_state==='wait').length);
+  setText(document.getElementById('crewWait'),running.filter(a=>a.act_state==='wait'||a.act_state==='stalled').length);
   const chip=document.getElementById('needChip');
   setHidden(chip,need===0);
   if(!need&&needOnly){needOnly=false;chip.setAttribute('aria-pressed','false');}
@@ -8122,7 +8122,7 @@ function paintTile(el,a){
   el.classList.toggle('stalled',a.running&&a.act_state==='stalled');
   el.classList.toggle('sel',a.name===selectedAgent);
   const label=action?`${action} ${OrreryDemo.mask(a.name)}…`:'';
-  const status=label||starting||(!a.running?'Offline':agentNeedsYou(a)?'Needs your input':a.act_state==='work'?'Working':a.act_state==='stalled'?(a.stall_reason||'Stalled'):'Waiting');
+  const status=label||starting||(!a.running?'Offline':agentNeedsYou(a)?'Needs your input':a.act_state==='work'?'Working':a.act_state==='stalled'?('Stalled · '+(a.stall_reason||'the last turn did not finish')):'Waiting');
   const stall=el.querySelector('.roster-stall');
   setHidden(stall,!(a.running&&a.act_state==='stalled'));
   setTitle(stall,a.stall_reason||'Stalled');
