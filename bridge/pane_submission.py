@@ -168,8 +168,14 @@ class Frame:
 
 
 def needs_wrapped_editor(view, text):
-    return (text is not None and view is not None and view.bracketed is None
-            and view.foreground_command in SHELLS and view.editor in EDITOR_EXECUTABLES
+    if text is None or view is None:
+        return False
+    # The launcher wraps Claude in a non-interactive shell, and a wrapped
+    # shell-mode draft must be checked against the live foreground editor.
+    if view.bash_mode and view.foreground_command in SHELLS:
+        return True
+    return (view.bracketed is None and view.foreground_command in SHELLS
+            and view.editor in EDITOR_EXECUTABLES
             and CONTROL_BYTES.search(text) is not None and not MULTILINE_CONTROLS.search(text))
 
 
@@ -563,10 +569,13 @@ def _frame(fields, lines, pane):
         framed=upper and lower
         # Claude Code draws shell mode as a colored "!" prompt glyph and
         # stores only the command after it, so the draft lacks the marker.
-        # The launcher is either "claude" or its version-named binary; other
-        # harnesses can draw a similar line, so do not infer shell mode there.
+        # The launcher is either "claude", its version-named binary, or a
+        # shell when the launcher wraps it. Other harnesses can draw a similar
+        # line, so do not infer shell mode there; a shell-wrapped frame is
+        # confirmed against its foreground process before Enter.
         bash_mode = glyph == '!' and (
-            command == 'claude' or re.fullmatch(r'\d+\.\d+\.\d+', command) is not None)
+            command == 'claude' or command in SHELLS
+            or re.fullmatch(r'\d+\.\d+\.\d+', command) is not None)
         if glyph == '!' and not bash_mode:
             continue
         if bash_mode and not (framed and not left and not prefix):
@@ -838,6 +847,9 @@ def ready(observed, text, *, operator=False):
     if observed.bash_mode:
         # The shell-mode marker is not part of Claude's editor draft.
         if not text.startswith('!') or not text[1:].strip():
+            return False
+        if observed.foreground_command in SHELLS and not observed.wrapped_editor:
+            # A shell can show a framed "!" line without Claude in front.
             return False
         text = text[1:]
     shown = ''.join(observed.draft.split())

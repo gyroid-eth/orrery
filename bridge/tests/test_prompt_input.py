@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -629,6 +630,194 @@ async def test_cockpit_enters_a_verified_claude_shell_command(monkeypatch, tmp_p
     monkeypatch.setattr(bridge, '_write_master', write)
     assert await bridge.submit_prompt('%1', text) == result
     assert entered == (['C-m'] if enters else [])
+
+
+WRAPPED_SHELL_PID = 4100
+
+
+def wrapped_shell_meta(snapshot):
+    return '\t'.join(['/tmp/fixture.sock', '100', '%1', str(WRAPPED_SHELL_PID), *snapshot['meta']])
+
+
+def wrapped_shell_rule(width):
+    return '─' * width
+
+
+def wrapped_shell_screen(text, *, command='bash', width=44):
+    body = text[1:]
+    rows = ['! ' + body[:width - 2]]
+    rest = body[width - 2:]
+    while rest:
+        rows.append(rest[:width])
+        rest = rest[width:]
+    rule = wrapped_shell_rule(width)
+    return {'meta': [str(len(rows)), '0', str(len(rows[-1])), '1', command],
+            'lines': [rule, *rows, rule, '  ? for shortcuts']}
+
+
+def wrapped_empty_normal(command='bash', width=44):
+    rule = wrapped_shell_rule(width)
+    return {'meta': ['1', '0', '2', '1', command],
+            'lines': [rule, '❯ ', rule, '  ? for shortcuts']}
+
+
+def wrapped_empty_shell(command='bash', width=44):
+    rule = wrapped_shell_rule(width)
+    return {'meta': ['1', '0', '2', '1', command],
+            'lines': [rule, '! ', rule, '  ? for shortcuts']}
+
+
+def wrapped_process_table(comm, shell='bash'):
+    return (f'{WRAPPED_SHELL_PID} 1 {WRAPPED_SHELL_PID} {WRAPPED_SHELL_PID} pts/9 Ss {shell}\n'
+            f'{WRAPPED_SHELL_PID + 1} {WRAPPED_SHELL_PID} {WRAPPED_SHELL_PID} '
+            f'{WRAPPED_SHELL_PID} pts/9 S+ {comm}\n')
+
+
+def install_wrapped_process(monkeypatch, *, confirmed, shell='bash'):
+    table = wrapped_process_table('claude' if confirmed else 'sleep', shell)
+    monkeypatch.setattr(submission, '_process_columns', lambda *args: table)
+    monkeypatch.setattr(submission, '_editor_has_terminal_input', lambda pid, tty: True)
+
+
+def test_wrapped_shell_shell_mode_needs_a_confirmed_foreground_editor():
+    text = '! echo ' + 'x' * 100
+    screen = wrapped_shell_screen(text)
+    observed = submission.frame(wrapped_shell_meta(screen), screen['lines'], '%1')
+    assert observed.bash_mode and observed.editor == 'claude'
+    assert not observed.wrapped_editor
+    assert not submission.ready(observed, text)
+    assert submission.ready(replace(observed, wrapped_editor=True), text)
+    assert not submission.ready(replace(observed, wrapped_editor=True), '! echo other')
+
+
+def run_wrapped_watcher(monkeypatch, tmp_path, *, text, shell='bash', width=44,
+                        confirmed=True, initial=None):
+    stage = initial or wrapped_empty_normal(shell, width)
+    shell_screen = wrapped_shell_screen(text, command=shell, width=width)
+    entered, reasons, calls = [], [], []
+
+    def tmux(*args, input=None):
+        nonlocal stage
+        calls.append(args[0])
+        if args[0] == 'display-message':
+            output = '\n'.join([wrapped_shell_meta(stage), *stage['lines'], ''])
+        elif args[0] == 'load-buffer':
+            assert input == text
+            output = ''
+        elif args[0] == 'paste-buffer':
+            stage = shell_screen
+            output = ''
+        elif args[0] == 'send-keys':
+            entered.append(args[-1])
+            stage = wrapped_empty_normal(shell, width)
+            output = ''
+        else:
+            assert args[0] == 'delete-buffer'
+            output = ''
+        return subprocess.CompletedProcess(args, 0, output, '')
+
+    install_wrapped_process(monkeypatch, confirmed=confirmed, shell=shell)
+    monkeypatch.setattr(submission, 'try_lock', lambda _: os.open(os.devnull, os.O_RDONLY))
+    result = submission.submit(tmux, lambda: True, '%1', text, on_wait=reasons.append)
+    return result, entered, reasons, calls
+
+
+async def run_wrapped_cockpit(monkeypatch, tmp_path, *, text, shell='bash', width=44,
+                              confirmed=True, initial=None):
+    bridge = control.TmuxControlBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux',
+                                                            history_dir=tmp_path))
+    bridge.master_fd = 100
+    monkeypatch.setattr(control, 'admit_command', lambda *args, **kwargs: None)
+    monkeypatch.setattr(submission, 'try_lock', lambda _: os.open(os.devnull, os.O_RDONLY))
+    monkeypatch.setattr(submission, 'POLL', .001)
+    monkeypatch.setattr(submission, 'TIMEOUT', 1)
+    stage = initial or wrapped_empty_normal(shell, width)
+    shell_screen = wrapped_shell_screen(text, command=shell, width=width)
+    entered, calls = [], []
+
+    async def write(data):
+        nonlocal stage
+        args = shlex.split(data.decode())
+        calls.append(args[0])
+        rows = []
+        if args[0] == 'display-message':
+            rows = [wrapped_shell_meta(stage)]
+        elif args[0] == 'capture-pane':
+            rows = stage['lines']
+        elif args[0] == 'load-buffer':
+            assert Path(args[-1]).read_text() == text
+        elif args[0] == 'paste-buffer':
+            stage = shell_screen
+        elif args[0] == 'send-keys':
+            entered.append(args[-1])
+            stage = wrapped_empty_normal(shell, width)
+        else:
+            assert args[0] == 'delete-buffer'
+        pending = bridge._pending_blocks.popleft()
+        pending.set_result(control.CommandResult(ok=True, lines=rows))
+
+    install_wrapped_process(monkeypatch, confirmed=confirmed, shell=shell)
+    monkeypatch.setattr(bridge, '_write_master', write)
+    diagnostics = {}
+    result = await bridge.submit_prompt('%1', text, diagnostics=diagnostics)
+    return result, entered, calls, diagnostics
+
+
+@pytest.mark.parametrize('command', ['bash', 'zsh'])
+@pytest.mark.parametrize('width', [44, 100])
+def test_wrapped_shell_shell_mode_watcher_enters_once(monkeypatch, tmp_path, command, width):
+    text = '! echo ' + 'x' * 100
+    result, entered, _, _ = run_wrapped_watcher(
+        monkeypatch, tmp_path, text=text, shell=command, width=width, confirmed=True)
+    assert result == 'accepted'
+    assert entered == ['C-m']
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('command', ['bash', 'zsh'])
+@pytest.mark.parametrize('width', [44, 100])
+async def test_wrapped_shell_shell_mode_cockpit_enters_once(monkeypatch, tmp_path, command, width):
+    text = '! echo ' + 'x' * 100
+    result, entered, _, _ = await run_wrapped_cockpit(
+        monkeypatch, tmp_path, text=text, shell=command, width=width, confirmed=True)
+    assert result == 'accepted'
+    assert entered == ['C-m']
+
+
+def test_wrapped_shell_shell_mode_without_claude_sends_no_enter(monkeypatch, tmp_path):
+    text = '! echo ' + 'x' * 100
+    result, entered, _, _ = run_wrapped_watcher(
+        monkeypatch, tmp_path, text=text, confirmed=False)
+    assert result == 'unknown'
+    assert entered == []
+
+
+@pytest.mark.asyncio
+async def test_wrapped_shell_shell_mode_without_claude_cockpit_sends_no_enter(monkeypatch, tmp_path):
+    text = '! echo ' + 'x' * 100
+    result, entered, _, _ = await run_wrapped_cockpit(
+        monkeypatch, tmp_path, text=text, confirmed=False)
+    assert result == 'unknown'
+    assert entered == []
+
+
+def test_wrapped_shell_shell_mode_refuses_text_before_paste(monkeypatch, tmp_path):
+    result, _, reasons, calls = run_wrapped_watcher(
+        monkeypatch, tmp_path, text='echo test', confirmed=True,
+        initial=wrapped_empty_shell())
+    assert result == 'refused'
+    assert reasons == ['editor_shell_mode']
+    assert not {'load-buffer', 'paste-buffer', 'send-keys'} & set(calls)
+
+
+@pytest.mark.asyncio
+async def test_wrapped_shell_shell_mode_cockpit_refuses_text_before_paste(monkeypatch, tmp_path):
+    result, _, calls, diagnostics = await run_wrapped_cockpit(
+        monkeypatch, tmp_path, text='echo test', confirmed=True,
+        initial=wrapped_empty_shell())
+    assert result == 'refused'
+    assert diagnostics['reason'] == 'editor-shell-mode'
+    assert not {'load-buffer', 'paste-buffer', 'send-keys'} & set(calls)
 
 
 @pytest.mark.parametrize('flag,command,text,allowed', [
