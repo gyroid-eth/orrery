@@ -14,7 +14,7 @@ html[data-color-theme="light"] .goo-wrap{
   --goo-hair:rgb(37 35 31 / .10);
   --goo-shadow:rgb(37 35 31 / .20);
 }
-.col.mail{--goo-veil:rgb(5 7 10 / .28)}
+.col.mail{--goo-veil:rgb(5 7 10 / .38)}
 html[data-color-theme="light"] .col.mail{--goo-veil:rgb(37 35 31 / .08)}
 .col.mail::after{
   content:"";position:absolute;inset:var(--head-h) 0 0;z-index:20;

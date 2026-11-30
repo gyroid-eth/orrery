@@ -49,7 +49,7 @@ def test_one_origin_and_no_old_controls(tour_browser):
     assert result['header'] == ['settingsBtn', 'networkBtn']
     assert result['old'] == []
     assert result['tools'] == 0
-    assert result['bubbles'] == 8
+    assert result['bubbles'] == 9
     assert 33.5 <= result['anchor'] <= 34.5
     assert result['menuInert'] is True
     assert result['countHidden'] is True
@@ -73,8 +73,8 @@ def test_click_opens_a_fan_inside_the_mail_pane(tour_browser):
     })()""")
     assert state['expanded'] == 'true'
     assert state['inert'] is False and state['hidden'] == 'false'
-    assert len(state['items']) == 8
-    assert len({item['name'] for item in state['items']}) == 8
+    assert len(state['items']) == 9
+    assert len({item['name'] for item in state['items']}) == 9
     for item in state['items']:
         assert state['pane']['left'] - 1 <= item['left'] <= state['pane']['right'] + 1
         assert item['right'] <= state['pane']['right'] + 1
@@ -186,8 +186,8 @@ def test_gear_keyboard_focus_and_escape_return_to_the_origin(tour_browser):
 def test_gear_opens_when_a_selected_mail_route_hides_the_graph(tour_browser):
     _, evaluate = tour_browser
     open_goo(evaluate)
-    evaluate("document.getElementById('orrery').hidden=true")
-    assert evaluate("document.getElementById('orrery').hidden") is True
+    evaluate("document.getElementById('orrery').setAttribute('hidden','')")
+    assert evaluate("document.getElementById('orrery').hasAttribute('hidden')") is True
     assert click_bubble(evaluate, 'Graph settings')
     assert wait(evaluate, "document.getElementById('miniGraphAppearance').matches(':popover-open')")
     geometry = evaluate("""(()=>{const p=document.getElementById('miniGraphAppearance')
@@ -195,7 +195,7 @@ def test_gear_opens_when_a_selected_mail_route_hides_the_graph(tour_browser):
     assert geometry['w'] > 200 and geometry['h'] > 100
     assert geometry['left'] >= 0 and geometry['top'] >= 0
     evaluate("document.getElementById('miniGraphAppearance').hidePopover()")
-    evaluate("document.getElementById('orrery').hidden=false")
+    evaluate("document.getElementById('orrery').removeAttribute('hidden')")
 
 
 def test_planetarium_opens_from_goo_and_marks_the_tour_step(tour_browser):
@@ -291,7 +291,7 @@ def test_droplets_are_circles_without_the_button_frame(tour_browser):
     assert base['shadow'] == 'none'
     blobs = evaluate("""(()=>[...document.querySelectorAll('#gooLayer .goo-blob')]
       .map(b=>getComputedStyle(b).borderRadius))()""")
-    assert blobs.count('50%') == 8 and blobs.count('999px') == 1
+    assert blobs.count('50%') == 9 and blobs.count('999px') == 1
 
     client.call('DOM.enable')
     client.call('CSS.enable')
@@ -323,3 +323,89 @@ def test_droplets_are_circles_without_the_button_frame(tour_browser):
     assert checked['border'] == ['0px'] * 4
     assert checked['shadow'] == 'none'
 
+
+
+def test_saved_hidden_graph_starts_hidden_and_can_be_shown(tour_browser):
+    client, evaluate = tour_browser
+    client.call('Page.addScriptToEvaluateOnNewDocument',
+                source="localStorage.setItem('oc-mini-mail-graph','0')")
+    client.call('Page.reload', ignoreCache=True)
+    assert wait(evaluate, "Boolean(window.OrreryGoo&&window.OrreryMail)")
+    assert wait(evaluate, "document.getElementById('orrery').hasAttribute('hidden')")
+    open_goo(evaluate)
+    assert evaluate("""[...document.querySelectorAll('.goo-bubble')]
+      .find(b=>b.getAttribute('aria-label')==='Show mini graph')
+      .getAttribute('aria-disabled')""") == 'false'
+    assert click_bubble(evaluate, 'Show mini graph')
+    assert wait(evaluate, "!document.getElementById('orrery').hasAttribute('hidden')")
+    assert evaluate("localStorage.getItem('oc-mini-mail-graph')") == '1'
+    open_goo(evaluate)
+    assert click_bubble(evaluate, 'Hide mini graph')
+    assert wait(evaluate, "document.getElementById('orrery').hasAttribute('hidden')")
+    assert evaluate("localStorage.getItem('oc-mini-mail-graph')") == '0'
+
+
+def test_graph_preference_syncs_from_another_window(tour_browser):
+    _, evaluate = tour_browser
+    assert evaluate("document.getElementById('orrery').hasAttribute('hidden')") is False
+    evaluate("""localStorage.setItem('oc-mini-mail-graph','0');
+      window.dispatchEvent(new StorageEvent('storage',
+        {key:'oc-mini-mail-graph',newValue:'0'}))""")
+    assert wait(evaluate, "document.getElementById('orrery').hasAttribute('hidden')")
+    evaluate("""localStorage.setItem('oc-mini-mail-graph','1');
+      window.dispatchEvent(new StorageEvent('storage',
+        {key:'oc-mini-mail-graph',newValue:'1'}))""")
+    assert wait(evaluate, "!document.getElementById('orrery').hasAttribute('hidden')")
+
+
+def test_hidden_graph_disables_the_graph_keys_but_not_planetarium_or_filter(tour_browser):
+    _, evaluate = tour_browser
+    evaluate("""localStorage.setItem('oc-mini-mail-graph','0');
+      window.dispatchEvent(new StorageEvent('storage',
+        {key:'oc-mini-mail-graph',newValue:'0'}))""")
+    assert wait(evaluate, "document.getElementById('orrery').hasAttribute('hidden')")
+    open_goo(evaluate)
+    state = evaluate("""(()=>{const by=label=>[...document.querySelectorAll('.goo-bubble')]
+      .find(b=>b.getAttribute('aria-label').startsWith(label));
+      return ['Expand graph','Graph settings','Zoom out','Zoom in','Planetarium','Filter mail']
+        .map(label=>({label,disabled:by(label).getAttribute('aria-disabled')}));})()""")
+    assert {item['label']: item['disabled'] for item in state} == {
+        'Expand graph': 'true', 'Graph settings': 'true', 'Zoom out': 'true',
+        'Zoom in': 'true', 'Planetarium': 'false', 'Filter mail': 'false'}
+    assert click_bubble(evaluate, 'Expand graph')
+    time.sleep(.5)
+    assert evaluate("!document.getElementById('miniGraphViewport').classList.contains('is-expanded')")
+    assert evaluate("document.getElementById('gooCount').hidden") is True
+
+
+def test_nine_droplets_stay_inside_a_260px_short_pane(tour_browser):
+    client, evaluate = tour_browser
+    client.call('Emulation.setDeviceMetricsOverride', width=1200, height=520,
+                deviceScaleFactor=1, mobile=False)
+    time.sleep(.3)
+    evaluate("document.querySelector('.grid').style.setProperty('--mail-track','260px');"
+             "window.dispatchEvent(new Event('resize'));true")
+    time.sleep(.3)
+    open_goo(evaluate)
+    state = evaluate("""(()=>{
+      const pane=document.getElementById('mailRail').getBoundingClientRect();
+      const bubbles=[...document.querySelectorAll('.goo-bubble')];
+      const items=bubbles.map(b=>b.getBoundingClientRect());
+      const labels=bubbles.map(b=>b.getAttribute('aria-label')||'');
+      const pairs=[];
+      items.forEach((a,i)=>items.slice(i+1).forEach((b,j)=>{
+        const k=i+1+j;
+        if(labels[i].startsWith('Zoom')&&labels[k].startsWith('Zoom'))return;
+        const dx=(a.left+a.right-b.left-b.right)/2;
+        const dy=(a.top+a.bottom-b.top-b.bottom)/2;
+        if(Math.hypot(dx,dy)<(a.width+b.width)/2-1)pairs.push([i,k]);
+      }));
+      const overlap=pairs.length>0;
+      return {pane:{left:pane.left,right:pane.right,top:pane.top,bottom:pane.bottom},
+        count:items.length,overlap,pairs,
+        inside:items.every(r=>r.left>=pane.left-1&&r.right<=pane.right+1&&
+          r.top>=pane.top-1&&r.bottom<=pane.bottom+1)};
+    })()""")
+    assert state['count'] == 9
+    assert state['overlap'] is False, state
+    assert state['inside'] is True, state

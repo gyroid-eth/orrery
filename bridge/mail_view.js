@@ -19,6 +19,8 @@ let drawer=null,drawerMotion=null,drawerMotionTimer=0,replyRequest=0;
 let paintedBody=null,observingPaths=false,pathPreview=null;
 let hoveredRoute=null,focusedRoute=null;
 const VIEW_KEY='oc-mail-view';
+const GRAPH_KEY='oc-mini-mail-graph';
+let manualGraphOpen=readGraphPreference();
 let timeline=readTimelinePreference();
 let seeded=false;
 
@@ -403,7 +405,7 @@ for(const host of [mailEl,selectedGraph]){
 }
 function paintGraph(){
   const route=selectedRoute();
-  const showGraph=!route;
+  const showGraph=manualGraphOpen&&!route;
   graph.toggleAttribute('hidden',!showGraph);
   selectedGraph.hidden=!route;
   if(!route)return;
@@ -413,10 +415,27 @@ function paintGraph(){
   selectedGraph.setAttribute('aria-label',(route.sender||'Unknown sender')+' to '+
     (route.recipients.join(', ')||'no direct recipient'));
 }
+function readGraphPreference(){
+  try{return localStorage.getItem(GRAPH_KEY)!=='0';}catch(_){return true;}
+}
+function syncGraphPreference(){
+  manualGraphOpen=readGraphPreference();
+  paintGraph();
+}
+function toggleGraph(){
+  manualGraphOpen=!manualGraphOpen;
+  try{
+    localStorage.setItem(GRAPH_KEY,manualGraphOpen?'1':'0');
+    window.OrreryPrefs?.flush();
+  }catch(_){/* preference unavailable */}
+  paintGraph();
+}
 window.addEventListener('storage',event=>{
+  if(event.key===GRAPH_KEY)syncGraphPreference();
   if(event.key===VIEW_KEY)syncTimelinePreference();
 });
 document.addEventListener('oc:prefs-changed',event=>{
+  if(event.detail?.keys?.includes(GRAPH_KEY))syncGraphPreference();
   if(event.detail?.keys?.includes(VIEW_KEY))syncTimelinePreference();
 });
 
@@ -969,6 +988,8 @@ window.OrreryMail=Object.freeze({
   state:()=>({filterActive:!filterSummary.hidden,filterOpen:!filterEl.hidden,timeline,
     activeFilter,waitingOnly,activePair:Boolean(activePair)}),
   toggleOrder(){setTimeline(!timeline,{persist:true});},
+  graphOpen:()=>manualGraphOpen,
+  toggleGraph,
 });
 paintGraph();
 ingest(OC.mailBacklog());

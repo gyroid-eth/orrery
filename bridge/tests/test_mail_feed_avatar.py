@@ -198,7 +198,7 @@ def test_mini_comets_show_arrival_ripples_and_subjects_for_each_recipient(cockpi
       '#orrery [data-agent='+name+'] .orrery-caption-role').textContent==='Original role')""")
 
 
-def test_mini_graph_is_always_visible_and_ignores_the_old_preference(cockpit):
+def test_mini_graph_starts_hidden_when_the_saved_preference_is_off(cockpit):
     js, wait, client, _, _ = cockpit
     wait("Boolean(document.querySelector('#mail .mailcards'))")
     client.call('Page.removeScriptToEvaluateOnNewDocument', identifier=js.storage_bootstrap)
@@ -207,8 +207,9 @@ def test_mini_graph_is_always_visible_and_ignores_the_old_preference(cockpit):
     js('window.beforeGraphReload=true')
     client.call('Page.navigate', url=address)
     wait("!window.beforeGraphReload&&Boolean(document.querySelector('#mail .mailcards'))")
-    assert not js("document.getElementById('orrery').hasAttribute('hidden')")
+    assert js("document.getElementById('orrery').hasAttribute('hidden')")
     assert js("document.getElementById('mailGraphBtn')") is None
+    js("localStorage.setItem('oc-mini-mail-graph','1')")
 
 
 def test_old_mail_preferences_migrate_once_across_reloads(cockpit):

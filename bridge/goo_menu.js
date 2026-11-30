@@ -55,10 +55,12 @@ const ACTIONS=[
   {id:'zoom-out',icon:'minus',action:'zoomOut'},
   {id:'appearance',icon:'settings',kind:'panel'},
   {id:'zoom-in',icon:'plus',action:'zoomIn'},
+  {id:'graph',icon:'monitor'},
 ];
 const HOME={
-  planetarium:[180,104],view:[122,104],expand:[180,126],order:[122,126],
-  filter:[180,148],'zoom-out':[122,148],appearance:[180,170],'zoom-in':[122,166],
+  planetarium:[180,100],view:[122,100],expand:[180,116],order:[122,121],
+  filter:[180,132],'zoom-out':[122,148],appearance:[180,148],'zoom-in':[122,160],
+  graph:[180,164],
 };
 const OX=380,OY=17,BS=38,MS=34;
 
@@ -127,17 +129,22 @@ function setIcon(btn,name){
   window.OrreryButtonLanguage?.upgrade(btn.parentElement);
 }
 
+function graphOpen(){const m=mail();return m.graphOpen?Boolean(m.graphOpen()):true;}
+function graphDependent(id){return id==='expand'||id==='appearance'||id==='zoom-out'||id==='zoom-in';}
 function titleFor(id){
   const state=mailState();
-  if(id==='planetarium')return 'Planetarium';
-  if(id==='view')return 'Mini graph: '+(mode()==='orrery'?'Orrery':'Telemetry network');
-  if(id==='expand')return isExpanded()?'Collapse graph':'Expand graph';
-  if(id==='order')return state.timeline?'Mail order: timeline. Group by recipient':'Mail order: by recipient. Show timeline';
-  if(id==='filter')return state.filterActive?'Filter mail, on':'Filter mail';
-  if(id==='zoom-out')return 'Zoom out, '+Math.round(zoom()*100)+'%';
-  if(id==='appearance')return appearanceChanged()?'Graph settings, changed':'Graph settings';
-  if(id==='zoom-in')return 'Zoom in, '+Math.round(zoom()*100)+'%';
-  return '';
+  let title='';
+  if(id==='planetarium')title='Planetarium';
+  else if(id==='view')title='Mini graph: '+(mode()==='orrery'?'Orrery':'Telemetry network');
+  else if(id==='expand')title=isExpanded()?'Collapse graph':'Expand graph';
+  else if(id==='order')title=state.timeline?'Mail order: timeline. Group by recipient':'Mail order: by recipient. Show timeline';
+  else if(id==='filter')title=state.filterActive?'Filter mail, on':'Filter mail';
+  else if(id==='zoom-out')title='Zoom out, '+Math.round(zoom()*100)+'%';
+  else if(id==='appearance')title=appearanceChanged()?'Graph settings, changed':'Graph settings';
+  else if(id==='zoom-in')title='Zoom in, '+Math.round(zoom()*100)+'%';
+  else if(id==='graph')title=graphOpen()?'Hide mini graph':'Show mini graph';
+  if(graphDependent(id)&&!graphOpen())title+=' (show the mini graph first)';
+  return title;
 }
 function labelFor(id){
   // menuitemcheckbox names stay the option, never the next action.
@@ -161,6 +168,7 @@ function onFor(id){
   return false;
 }
 function disabledFor(id){
+  if(graphDependent(id)&&!graphOpen())return true;
   if(id==='zoom-out')return zoom()<=1.001;
   if(id==='zoom-in')return zoom()>=zoomMax()-.001;
   return false;
@@ -279,6 +287,7 @@ function toastLabel(id){
   if(id==='expand')return isExpanded()?'Expanded graph':'Collapsed graph';
   if(id==='view')return mode()==='orrery'?'Orrery view':'Network view';
   if(id==='order')return mailState().timeline?'Timeline':'By recipient';
+  if(id==='graph')return graphOpen()?'Mini graph shown':'Mini graph hidden';
   if(id==='zoom-out'||id==='zoom-in')return 'Zoom '+Math.round(zoom()*100)+'%';
   return '';
 }
@@ -325,6 +334,8 @@ function runAction(id){
     r.zoomMiniOut?.();
   }else if(id==='zoom-in'){
     r.zoomMiniIn?.();
+  }else if(id==='graph'){
+    m.toggleGraph?.();
   }
   paintState();
 }
