@@ -6516,7 +6516,8 @@ function usageClock(ts){if(!ts)return'';const d=new Date(ts*1000);
 const USAGE_REASON={sign_in_required:'sign in to Claude Code',codex_not_found:'codex not on PATH',
   probe_failed:'not reachable',rate_limited:'rate limited, retrying later',no_windows_returned:'no windows returned',
   telemetry_unavailable:'telemetry is not answering',provider_not_reported:'not reported by telemetry',
-  balance_key_unavailable:'no balance key is configured',balance_invalid_response:'the balance reply was unreadable'};
+  balance_key_unavailable:'no balance key is configured',balance_invalid_response:'the balance reply was unreadable',
+  consumer_quota_official_app_only:'shown only in the Antigravity app'};
 // Slice the decimal text: binary floats can lose cents or round balances up.
 // The always-visible pill uses whole dollars; the open ledger uses cents.
 function usageUsd(value,digits=2){
