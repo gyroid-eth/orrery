@@ -6056,7 +6056,7 @@ async def json_writes_only(request: web.Request, handler):
 
 PUBLIC_FILES = {"/" + name: name for name in (
     "cockpit.html", "tour.html", "orbit.svg", "orbit-light.svg",
-    "orrery_view.css", "mail_graph_effects.css", "mail_view.css", "spawn_picker.css", "theme_light.css",
+    "orrery_view.css", "mail_graph_effects.css", "mail_view.css", "spawn_picker.css", "theme_light.css", "fonts.css",
     "tooltip.css",
     "cockpit_tour.css", "telemetry_light.css",
     "spawn_picker.js", "effort_slider.js", "spawn_catalog_loader.js", "prefs_sync.js", "phone_settings.js", "settings_rail.js",
@@ -6077,6 +6077,12 @@ PUBLIC_FILES.update({"/cockpit-assets/" + name: "assets/" + name for name in (
     "anthropic.svg", "openai.svg", "google.svg", "dsh.svg", "hermes.png",
     "opencode-go-dark.svg", "opencode-go-light.svg", *LOCAL_MAKER_ASSETS,
 )})
+# The web fonts ship with the checkout (bridge/fonts/): a font host that hangs
+# blocks every script on the page, so the files are served like any other asset.
+PUBLIC_FILES.update({
+    "/" + path.relative_to(HERE).as_posix(): path.relative_to(HERE).as_posix()
+    for path in (HERE / "fonts").rglob("*.woff2")
+})
 
 
 async def serve_public_file(request: web.Request) -> web.FileResponse:

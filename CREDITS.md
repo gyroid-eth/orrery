@@ -553,3 +553,17 @@ xterm と addon は、以下の固定版の npm 配布物をそのまま同梱�
 npm tarball の出典と integrity、ファイルサイズも [`bridge/vendor/manifest.json`](bridge/vendor/manifest.json) に記録しています。
 
 - Agent steps の表示: [Kokonut UI AI Loading](https://kokonutui.com/docs/ai/ai-loading)（@kokonutui、MIT、[元のコード](https://github.com/kokonut-labs/kokonutui/blob/d8162dfe2c052a796a74d217b1f06511f213e4e0/components/kokonutui/ai-loading.tsx)）。元のヘッダと動きの時間を保ち、ORRERY の色・字を使う素の JavaScript/CSS へ作り直しています。
+
+## Typefaces
+
+`bridge/fonts/` carries the cockpit's web fonts so the page never waits on a font
+CDN. The files are Google Fonts' woff2 slices; `bridge/fonts/README.md` records
+the source and the font versions, and `bridge/fonts/licenses/` holds the full
+licence text for each family.
+
+| Family | Version | Source | License |
+| --- | --- | --- | --- |
+| Fraunces | v38 | Google Fonts, `ofl/fraunces` | SIL OFL 1.1 |
+| IBM Plex Mono | v23 | Google Fonts, `ofl/ibmplexmono` | SIL OFL 1.1 |
+| IBM Plex Sans | v23 | Google Fonts, `ofl/ibmplexsans` | SIL OFL 1.1 |
+| IBM Plex Sans JP | v8 | Google Fonts, `ofl/ibmplexsansjp` | SIL OFL 1.1 |

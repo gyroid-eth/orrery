@@ -150,6 +150,20 @@ def write_credits(manifest: dict[str, dict[str, object]]) -> None:
             "Changes: fill colour set to `#ece2cc`.",
             "Each logo is a trademark of its company and is used only to identify the provider.",
             "",
+            "## Typefaces",
+            "",
+            "`bridge/fonts/` carries the cockpit's web fonts so the page never waits on a font",
+            "CDN. The files are Google Fonts' woff2 slices; `bridge/fonts/README.md` records",
+            "the source and the font versions, and `bridge/fonts/licenses/` holds the full",
+            "licence text for each family.",
+            "",
+            "| Family | Version | Source | License |",
+            "| --- | --- | --- | --- |",
+            "| Fraunces | v38 | Google Fonts, `ofl/fraunces` | SIL OFL 1.1 |",
+            "| IBM Plex Mono | v23 | Google Fonts, `ofl/ibmplexmono` | SIL OFL 1.1 |",
+            "| IBM Plex Sans | v23 | Google Fonts, `ofl/ibmplexsans` | SIL OFL 1.1 |",
+            "| IBM Plex Sans JP | v8 | Google Fonts, `ofl/ibmplexsansjp` | SIL OFL 1.1 |",
+            "",
         ]
     )
     CREDITS_PATH.write_text("\n".join(lines), encoding="utf-8")
