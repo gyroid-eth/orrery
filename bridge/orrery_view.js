@@ -15,7 +15,7 @@ if(!miniSvg||!OC)return;
 const miniViewport=document.getElementById('miniGraphViewport');
 const miniScroll=miniSvg.parentElement;
 let miniExpanded=false,miniObserver=null;
-let miniAppearanceAnchor=null;
+let miniAppearanceAnchor=null,miniAppearanceHadFocus=false,miniAppearanceEscape=false;
 
 const SVG_NS='http://www.w3.org/2000/svg';
 const MINI={
@@ -1227,6 +1227,13 @@ function openMiniAppearance(anchor){
   if(!miniAppearancePanel)return false;
   if(!miniAppearancePanel.matches(':popover-open'))miniAppearancePanel.showPopover();
   else positionMiniAppearancePanel();
+  // A popover does not focus itself; the keyboard has to land on its first range.
+  const focusFirst=()=>{
+    const first=miniAppearancePanel.querySelector('input');
+    if(first&&document.activeElement!==first)first.focus({preventScroll:true});
+  };
+  focusFirst();
+  requestAnimationFrame(focusFirst);
   return true;
 }
 function closeMiniAppearance(){
@@ -1242,7 +1249,10 @@ function positionMiniAppearancePanel(){
   // when the gear has gone away (solo pane, tests, older callers).
   const anchor=miniAppearanceAnchor?.isConnected
     ?miniAppearanceAnchor.getBoundingClientRect():bounds;
-  const width=Math.min(320,innerWidth-2*gap,Math.max(230,Math.min(bounds.width||320,320)));
+  // The graph can be hidden by a selected Mail route; the pane still sets the
+  // widest sheet that fits.
+  const pane=(document.getElementById('mailRail')||miniViewport).getBoundingClientRect();
+  const width=Math.min(320,innerWidth-2*gap,Math.max(230,Math.min(pane.width||bounds.width||320,320)));
   const left=Math.min(innerWidth-width-gap,Math.max(gap,anchor.right-width));
   let top=anchor.bottom+gap;
   let maxHeight=innerHeight-top-gap;
@@ -1261,7 +1271,10 @@ function installMiniAppearance(){
       <input class="settings-range" id="miniAppearance-${field}" type="range" min="${min}" max="${max}"
         step="${step}" data-appearance="${field}"><output for="miniAppearance-${field}"></output>
     </div>`).join('');
-  miniViewport.insertAdjacentHTML('beforeend',`<section id="miniGraphAppearance" class="mini-graph-appearance"
+  // Keep the sheet out of the graph subtree: a selected Mail route hides
+  // #orrery and would take the popover with it.
+  const panelHost=document.getElementById('mailRail')||miniViewport;
+  panelHost.insertAdjacentHTML('beforeend',`<section id="miniGraphAppearance" class="mini-graph-appearance"
     popover="auto" role="dialog" aria-label="Mini graph settings">
     <h2>Mini graph</h2>${ranges}
     <label class="settings-toggle-row"><span>Show role</span><span class="settings-switch">
@@ -1269,10 +1282,20 @@ function installMiniAppearance(){
     <button type="button" class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text mini-appearance-reset">Reset to defaults</button>
   </section>`);
   miniAppearancePanel=document.getElementById('miniGraphAppearance');
+  miniAppearancePanel.addEventListener('focusin',()=>{miniAppearanceHadFocus=true;});
+  document.addEventListener('keydown',event=>{
+    if(event.key==='Escape'&&miniAppearancePanel?.matches(':popover-open'))miniAppearanceEscape=true;
+  },true);
   miniAppearancePanel.addEventListener('beforetoggle',event=>{
     if(event.newState==='open')positionMiniAppearancePanel();
   });
   miniAppearancePanel.addEventListener('toggle',event=>{
+    if(event.newState==='closed'){
+      const restore=miniAppearanceEscape&&miniAppearanceHadFocus;
+      miniAppearanceEscape=false;miniAppearanceHadFocus=false;
+      if(restore&&miniAppearanceAnchor?.isConnected)
+        miniAppearanceAnchor.focus({preventScroll:true});
+    }
     document.dispatchEvent(new CustomEvent('oc:mini-appearance-open',{detail:{open:event.newState==='open'}}));
   });
   miniAppearancePanel.addEventListener('input',event=>{

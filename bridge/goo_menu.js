@@ -60,7 +60,7 @@ const HOME={
   planetarium:[180,104],view:[122,104],expand:[180,126],order:[122,126],
   filter:[180,148],'zoom-out':[122,148],appearance:[180,170],'zoom-in':[122,166],
 };
-const OX=380,OY=17,BS=34,MS=34;
+const OX=380,OY=17,BS=38,MS=34;
 
 const mainBlob=document.createElement('div');
 mainBlob.className='goo-blob goo-blob-main';
@@ -139,6 +139,12 @@ function titleFor(id){
   if(id==='zoom-in')return 'Zoom in, '+Math.round(zoom()*100)+'%';
   return '';
 }
+function labelFor(id){
+  // menuitemcheckbox names stay the option, never the next action.
+  if(id==='expand')return 'Expand graph';
+  if(id==='order')return 'Group by recipient';
+  return titleFor(id);
+}
 function checkedFor(id){
   if(id==='view')return mode()==='orrery';
   if(id==='expand')return isExpanded();
@@ -164,8 +170,9 @@ function paintState(){
   let active=0;
   for(const b of bubbles){
     const action=ACTIONS.find(a=>a.id===b.id);
+    const label=labelFor(b.id);
     const title=titleFor(b.id);
-    b.btn.setAttribute('aria-label',title);
+    b.btn.setAttribute('aria-label',label);
     b.btn.title=title;
     if(action.kind==='check')b.btn.setAttribute('aria-checked',String(checkedFor(b.id)));
     b.btn.classList.toggle('is-on',onFor(b.id));
@@ -178,7 +185,7 @@ function paintState(){
     if(b.id==='order')setIcon(b.btn,mailState().timeline?'timeline':'users');
     if(b.id==='view')setIcon(b.btn,mode()==='orrery'?'planetarium':'network');
   }
-  for(const id of ['filter','expand','view','order','appearance','zoom-in']){
+  for(const id of ['filter','expand','view','order','appearance']){
     if(onFor(id))active++;
   }
   countEl.hidden=active===0;

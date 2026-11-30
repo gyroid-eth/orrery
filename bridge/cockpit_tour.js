@@ -9,7 +9,7 @@ const STEPS=Object.freeze([
   {id:'talk',title:'Talk to it',label:'Terminal and input',target:'.promptbar',copy:'Read the agent’s work in the center. Type below and press Enter to talk to it.'},
   {id:'mail',title:'Read ORRERY Mail',label:'ORRERY Mail',target:'#mail',manual:'Mark as read',copy:'Follow messages exchanged between agents on the right.'},
   {id:'telemetry',title:'Open Telemetry',label:'Telemetry',target:'#networkBtn',copy:"Cockpit is for working with agents; Telemetry shows everyone's status and history, with RESUME / EXIT."},
-  {id:'planetarium',title:'Explore Planetarium',label:'Planetarium',target:'#gooAnchor',map:'#miniGraphViewport',copy:'See who spawned whom in the full agent family tree.'},
+  {id:'planetarium',title:'Explore Planetarium',label:'Planetarium',target:'#gooAnchor',map:'#mailRail',copy:'Open Planetarium from the Goo menu in the Mail heading to see who spawned whom.'},
   {id:'settings',title:'Make it comfortable',label:'Settings',target:'#settingsBtn',copy:'Adjust the theme, terminal text size, and mini view.'},
 ]);
 // Help-map notes for controls that are not first-flight steps. The steps supply

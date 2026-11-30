@@ -107,10 +107,10 @@ def test_expand_and_view_are_real_states_on_the_closed_origin(tour_browser):
     assert evaluate("document.getElementById('gooCount').textContent") == '1'
     open_goo(evaluate)
     expanded = evaluate("""(()=>{const b=[...document.querySelectorAll('.goo-bubble')]
-      .find(x=>x.getAttribute('aria-label')==='Collapse graph');
-      return {checked:b.getAttribute('aria-checked'),icon:b.getAttribute('data-icon')};})()""")
-    assert expanded == {'checked': 'true', 'icon': 'collapse'}
-    click_bubble(evaluate, 'Collapse graph')
+      .find(x=>x.getAttribute('aria-label')==='Expand graph');
+      return {checked:b.getAttribute('aria-checked'),icon:b.getAttribute('data-icon'),title:b.title};})()""")
+    assert expanded == {'checked': 'true', 'icon': 'collapse', 'title': 'Collapse graph'}
+    click_bubble(evaluate, 'Expand graph')
     assert wait(evaluate, "!document.getElementById('miniGraphViewport').classList.contains('is-expanded')")
     assert evaluate("document.getElementById('gooCount').hidden") is True
 
@@ -155,6 +155,7 @@ def test_gear_opens_the_existing_mini_graph_settings_by_the_origin(tour_browser)
     assert abs(geometry['right'] - geometry['anchorRight']) <= 2
     assert geometry['top'] >= geometry['anchorBottom']
     assert geometry['label'] == 'Mini graph settings'
+    assert evaluate("document.activeElement.matches('#miniGraphAppearance input[type=range]')") is True
     evaluate("""(()=>{const input=document.querySelector(
       '#miniGraphAppearance input[data-appearance="haloWidth"]');
       input.value='10';input.dispatchEvent(new Event('input',{bubbles:true}));})()""")
@@ -167,24 +168,66 @@ def test_gear_opens_the_existing_mini_graph_settings_by_the_origin(tour_browser)
     assert wait(evaluate, "!document.getElementById('miniGraphAppearance').matches(':popover-open')")
 
 
+
+def test_gear_keyboard_focus_and_escape_return_to_the_origin(tour_browser):
+    client, evaluate = tour_browser
+    open_goo(evaluate)
+    evaluate("""(()=>{const b=[...document.querySelectorAll('.goo-bubble')]
+      .find(x=>x.getAttribute('aria-label')==='Graph settings');b.focus();b.click();})()""")
+    assert wait(evaluate, "document.getElementById('miniGraphAppearance').matches(':popover-open')")
+    assert wait(evaluate, "document.activeElement.matches('#miniGraphAppearance input[type=range]')")
+    for kind in ('keyDown', 'keyUp'):
+        client.call('Input.dispatchKeyEvent', type=kind, key='Escape', code='Escape',
+                    windowsVirtualKeyCode=27)
+    assert wait(evaluate, "!document.getElementById('miniGraphAppearance').matches(':popover-open')")
+    assert wait(evaluate, "document.activeElement.id==='gooAnchor'")
+
+
+def test_gear_opens_when_a_selected_mail_route_hides_the_graph(tour_browser):
+    _, evaluate = tour_browser
+    open_goo(evaluate)
+    evaluate("document.getElementById('orrery').hidden=true")
+    assert evaluate("document.getElementById('orrery').hidden") is True
+    assert click_bubble(evaluate, 'Graph settings')
+    assert wait(evaluate, "document.getElementById('miniGraphAppearance').matches(':popover-open')")
+    geometry = evaluate("""(()=>{const p=document.getElementById('miniGraphAppearance')
+      .getBoundingClientRect();return {w:p.width,h:p.height,left:p.left,top:p.top};})()""")
+    assert geometry['w'] > 200 and geometry['h'] > 100
+    assert geometry['left'] >= 0 and geometry['top'] >= 0
+    evaluate("document.getElementById('miniGraphAppearance').hidePopover()")
+    evaluate("document.getElementById('orrery').hidden=false")
+
+
+def test_planetarium_opens_from_goo_and_marks_the_tour_step(tour_browser):
+    _, evaluate = tour_browser
+    open_goo(evaluate)
+    evaluate("window.__gooTour=[];document.addEventListener('oc:tour-action',"
+             "e=>window.__gooTour.push(e.detail.id),{once:true})")
+    assert click_bubble(evaluate, 'Planetarium')
+    assert wait(evaluate, "document.querySelector('#planetariumOverlay.on')!==null", 8)
+    assert wait(evaluate, "window.__gooTour.includes('planetarium')", 8)
+    evaluate("window.OrreryRail.closePlanetarium()")
+
+
 def test_mail_order_and_zoom_are_folded_into_the_menu(tour_browser):
     _, evaluate = tour_browser
     open_goo(evaluate)
-    assert click_bubble(evaluate, 'Mail order:')
+    assert click_bubble(evaluate, 'Group by recipient')
     assert wait(evaluate, "OrreryMail.state().timeline===false")
     assert evaluate("document.getElementById('gooCount').textContent") == '1'
     open_goo(evaluate)
     order = evaluate("""(()=>{const b=[...document.querySelectorAll('.goo-bubble')]
-      .find(x=>x.getAttribute('aria-label').startsWith('Mail order:'));
-      return {checked:b.getAttribute('aria-checked'),icon:b.getAttribute('data-icon')};})()""")
-    assert order == {'checked': 'true', 'icon': 'users'}
+      .find(x=>x.getAttribute('aria-label')==='Group by recipient');
+      return {checked:b.getAttribute('aria-checked'),icon:b.getAttribute('data-icon'),label:b.getAttribute('aria-label')};})()""")
+    assert order == {'checked': 'true', 'icon': 'users', 'label': 'Group by recipient'}
     evaluate("OrreryMail.toggleOrder()")
     assert wait(evaluate, "document.getElementById('gooCount').hidden")
 
     open_goo(evaluate)
     click_bubble(evaluate, 'Zoom in')
     assert wait(evaluate, "OrreryRail.miniZoom()>1")
-    assert evaluate("document.getElementById('gooCount').textContent") == '1'
+    assert evaluate("document.getElementById('gooCount').hidden") is True
+    assert evaluate("OrreryGoo.state()['active']") == 0
     open_goo(evaluate)
     assert evaluate("""[...document.querySelectorAll('.goo-bubble')]
       .find(x=>x.getAttribute('aria-label').startsWith('Zoom in')).classList.contains('is-on')""") is True
@@ -241,6 +284,7 @@ def test_droplets_are_circles_without_the_button_frame(tour_browser):
     client, evaluate = tour_browser
     open_goo(evaluate)
     base = _shape(evaluate)
+    assert abs(base['w'] - 38) < .6 and abs(base['h'] - 38) < .6
     assert abs(base['w'] - base['h']) < .6
     assert base['radius'] in ('50%', f"{base['w'] / 2:.2f}px")
     assert base['border'] == ['0px'] * 4

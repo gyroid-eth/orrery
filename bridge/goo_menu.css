@@ -31,13 +31,13 @@ html[data-color-theme="light"] .col.mail{--goo-veil:rgb(37 35 31 / .08)}
 }
 .goo-ui{position:absolute;left:-380px;top:-17px;width:400px;height:300px;pointer-events:none}
 .goo-blob{
-  position:absolute;left:0;top:0;width:34px;height:34px;
+  position:absolute;left:0;top:0;width:38px;height:38px;
   border-radius:50%;background:var(--goo-object);will-change:transform;
 }
 .goo-blob-main{transform-origin:100% 50%;border-radius:999px}
 
 .goo-bubble{
-  position:absolute;left:0;top:0;width:34px;height:34px;
+  position:absolute;left:0;top:0;width:38px;height:38px;
   min-width:0;min-height:0;padding:0;border:0;border-radius:50%;
   background:transparent;color:var(--ink-dim);display:grid;place-items:center;
   cursor:pointer;outline:none;pointer-events:auto;touch-action:manipulation;
@@ -105,7 +105,7 @@ html[data-color-theme="light"] .col.mail{--goo-veil:rgb(37 35 31 / .08)}
 #gooWrap .goo-anchor:focus-visible{box-shadow:0 0 0 2px var(--theme-focus-ring,var(--amber))}
 #gooWrap .goo-anchor > .oc-icon{width:16px;height:16px;transition:none}
 #gooUI .goo-bubble{
-  position:absolute;left:0;top:0;width:34px;height:34px;
+  position:absolute;left:0;top:0;width:38px;height:38px;
   min-width:0;min-height:0;padding:0;border:0;
   border-radius:50%;background:transparent;color:var(--ink-dim);
   display:grid;place-items:center;box-shadow:none;
