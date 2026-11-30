@@ -22,6 +22,8 @@ PROFILE_FILE="$STATE/profile"
 BIN_FILE="$STATE/bin"
 LOG_FILE="$STATE/chrome.log"
 START_FILE="$STATE/started"
+WRAPPER_PID_FILE="$STATE/wrapper-pid"
+WRAPPER_START_FILE="$STATE/wrapper-started"
 LAUNCHED_PID=""
 
 usage() {
@@ -94,13 +96,12 @@ lock_owner_pid() {
 }
 
 owned_pid() {
-    # Success only when PID $1 is alive, its start time equals the recorded
-    # one, and the profile's SingletonLock names it. The command line is
+    # Success only when PID $1 is alive, the profile's SingletonLock names it
+    # (or this very shell just launched it: "pending"), and its start time
+    # equals the recorded one when one was written. The command line is
     # deliberately not inspected: "ps -o command=" is one flattened string and
     # its argument boundaries cannot be recovered, so a path that merely
-    # appears inside another argument must never count as ownership. With $3
-    # = "pending" (the browser was launched by this very shell and may not
-    # have written the lock yet) the start time alone decides.
+    # appears inside another argument must never count as ownership.
     pid=$1
     profile=$2
     pending=${3:-no}
@@ -108,14 +109,29 @@ owned_pid() {
     [ -n "$profile" ] || return 1
     kill -0 "$pid" 2>/dev/null || return 1
     recorded=$(cat "$START_FILE" 2>/dev/null || :)
-    [ -n "$recorded" ] || return 1
-    [ "$(process_start_time "$pid")" = "$recorded" ] || return 1
     if [ -L "$profile/SingletonLock" ]; then
         [ "$(lock_owner_pid "$profile")" = "$pid" ] || return 1
-        return 0
+    elif [ "$pending" != yes ]; then
+        return 1
     fi
-    [ "$pending" = yes ] || return 1
+    if [ -n "$recorded" ]; then
+        [ "$(process_start_time "$pid")" = "$recorded" ] || return 1
+    fi
     return 0
+}
+
+stop_pid() {
+    target=$1
+    valid_pid "$target" || return 0
+    kill "$target" 2>/dev/null || :
+    count=0
+    while kill -0 "$target" 2>/dev/null && [ "$count" -lt 50 ]; do
+        sleep 0.1
+        count=$((count + 1))
+    done
+    if kill -0 "$target" 2>/dev/null; then
+        kill -9 "$target" 2>/dev/null || :
+    fi
 }
 
 dump_log() {
@@ -182,6 +198,16 @@ stop_browser() {
     if [ -f "$PROFILE_FILE" ]; then
         profile=$(cat "$PROFILE_FILE" 2>/dev/null || :)
     fi
+    # With no usable PID or start time, the profile's lock still names the
+    # browser: an interrupted launch writes those files after the lock.
+    if [ -n "$profile" ]; then
+        if ! valid_pid "$pid" || [ ! -s "$START_FILE" ]; then
+            lock_pid=$(lock_owner_pid "$profile")
+            if valid_pid "$lock_pid"; then
+                pid=$lock_pid
+            fi
+        fi
+    fi
     # Never kill a reused PID that is not this state's browser. The one
     # exception is a browser this very shell launched and is stopping before
     # Chrome wrote its SingletonLock.
@@ -190,21 +216,23 @@ stop_browser() {
         pending=yes
     fi
     if owned_pid "$pid" "$profile" "$pending"; then
-        kill "$pid" 2>/dev/null || :
-        count=0
-        while kill -0 "$pid" 2>/dev/null && [ "$count" -lt 50 ]; do
-            sleep 0.1
-            count=$((count + 1))
-        done
-        if kill -0 "$pid" 2>/dev/null; then
-            kill -9 "$pid" 2>/dev/null || :
+        stop_pid "$pid"
+    fi
+    # A wrapper can outlive the browser; stop it too, but only with the start
+    # time recorded when it was launched.
+    if [ -f "$WRAPPER_PID_FILE" ]; then
+        wpid=$(cat "$WRAPPER_PID_FILE" 2>/dev/null || :)
+        wstarted=$(cat "$WRAPPER_START_FILE" 2>/dev/null || :)
+        if valid_pid "$wpid" && [ "$wpid" != "$pid" ] && [ -n "$wstarted" ] \
+                && [ "$(process_start_time "$wpid")" = "$wstarted" ]; then
+            stop_pid "$wpid"
         fi
     fi
     case "$profile" in
         "$STATE_ROOT"/profile.*) rm -rf "$profile" ;;
     esac
     rm -f "$PID_FILE" "$PORT_FILE" "$PROFILE_FILE" "$BIN_FILE" "$LOG_FILE" \
-        "$START_FILE"
+        "$START_FILE" "$WRAPPER_PID_FILE" "$WRAPPER_START_FILE"
     rmdir "$STATE" 2>/dev/null || :
     rmdir "$STATE_ROOT" 2>/dev/null || :
 }
@@ -226,14 +254,32 @@ launch_browser() {
         Linux) set -- "$@" --disable-dev-shm-usage ;;
     esac
     nohup "$bin" "$@" >"$LOG_FILE" 2>&1 &
-    # A plain "cmd &" runs cmd in the child, and nohup execs the browser, so $!
-    # is the browser's own PID. If a wrapper is ever put in front of the
-    # browser, $! becomes the wrapper; then take the PID from the browser's own
-    # SingletonLock once it exists (lock_owner_pid) instead of recording the
-    # wrapper, or stop would wait on and signal the wrong process.
-    BROWSER_PID=$!
-    LAUNCHED_PID=$BROWSER_PID
+    # $! is the wrapper when one is in front of the browser (WSL's
+    # ~/.local/bin/chromium, for instance). Chrome's own PID is the one its
+    # SingletonLock names, so wait a bound for the lock and record that PID.
+    launched=$!
+    LAUNCHED_PID=$launched
+    BROWSER_PID=$launched
     printf '%s\n' "$BROWSER_PID" > "$PID_FILE"
+    count=0
+    while [ "$count" -lt 30 ]; do
+        owner=$(lock_owner_pid "$profile")
+        if valid_pid "$owner"; then
+            BROWSER_PID=$owner
+            LAUNCHED_PID=$owner
+            printf '%s\n' "$BROWSER_PID" > "$PID_FILE"
+            break
+        fi
+        sleep 0.1
+        count=$((count + 1))
+    done
+    if [ "$BROWSER_PID" != "$launched" ]; then
+        printf '%s\n' "$launched" > "$WRAPPER_PID_FILE"
+        wrapper_started=$(process_start_time "$launched")
+        if [ -n "$wrapper_started" ]; then
+            printf '%s\n' "$wrapper_started" > "$WRAPPER_START_FILE"
+        fi
+    fi
     started=$(process_start_time "$BROWSER_PID")
     if [ -n "$started" ]; then
         printf '%s\n' "$started" > "$START_FILE"

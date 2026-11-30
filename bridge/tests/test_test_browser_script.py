@@ -457,3 +457,61 @@ def test_start_stops_a_browser_it_launched_before_the_lock_exists(tool):
             proc.kill()
         args_file.unlink(missing_ok=True)
         _stop_quietly(tool)
+
+
+def test_stop_follows_a_wrapper_to_the_browser_the_lock_names(tool):
+    # A wrapper that backgrounds the browser makes $! the wrapper, but the
+    # profile's SingletonLock names the browser. start must record the owner.
+    fake = Path(tool["env"]["ORRERY_TEST_BROWSER_BIN"])
+    wrapper = tool["tmp"] / "chromium-wrapper"
+    child_pid = tool["tmp"] / "child.pid"
+    wrapper.write_text(
+        '#!/bin/sh\n"$TB_FAKE_BROWSER" "$@" &\necho $! > "$TB_CHILD_PID"\n'
+        "wait\n", encoding="utf-8")
+    wrapper.chmod(0o755)
+    env = dict(tool["env"], ORRERY_TEST_BROWSER_BIN=str(wrapper),
+               TB_FAKE_BROWSER=str(fake), TB_CHILD_PID=str(child_pid))
+    started = subprocess.run([str(tool["script"]), "start"], env=env,
+                             text=True, capture_output=True, timeout=20)
+    assert started.returncode == 0, started.stderr
+    _url(started)
+    pid = int(child_pid.read_text())
+    try:
+        recorded = int((_state_dir(tool) / "pid").read_text())
+        assert recorded == pid, "PID_FILE names the wrapper, not the browser"
+        stopped = subprocess.run([str(tool["script"]), "stop"], env=env,
+                                 text=True, capture_output=True, timeout=20)
+        assert stopped.returncode == 0, stopped.stderr
+        for _ in range(100):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.05)
+        else:
+            raise AssertionError("stop left the browser behind the wrapper")
+    finally:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        _stop_quietly(tool)
+
+
+def test_stop_finds_the_owner_in_the_lock_when_the_pid_files_are_gone(tool):
+    _url(_run(tool, "start"))
+    state = _state_dir(tool)
+    pid = int((state / "pid").read_text())
+    (state / "pid").unlink()
+    (state / "started").unlink()
+
+    stopped = _run(tool, "stop")
+    assert stopped.returncode == 0, stopped.stderr
+    for _ in range(100):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.05)
+    else:
+        raise AssertionError("stop did not recover the browser PID from the lock")
