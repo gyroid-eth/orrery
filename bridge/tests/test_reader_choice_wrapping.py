@@ -69,6 +69,43 @@ def test_permission_heading_without_rules_is_not_a_question():
     assert value is None or value['kind'] == 'cancel'
 
 
+def _permission_screen(heading, detail, question, choices, rule=True):
+    lines = [f' {heading}'] if heading else []
+    if rule:
+        lines += ['╌' * 60, f' {detail}', '╌' * 60]
+    else:
+        lines += [f' {detail}']
+    lines += ['', f' {question}']
+    for index, choice in enumerate(choices, 1):
+        lines.append((' ❯ ' if index == 1 else '   ') + f'{index}. {choice}')
+    lines += ['', ' Esc to cancel · Tab to amend']
+    return '\n'.join(lines) + '\n'
+
+
+@pytest.mark.parametrize('text', [
+    _permission_screen('', 'rm -rf build/output', 'Do you want to proceed?',
+                       ['Yes', 'Yes, and don’t ask again', 'No'], rule=False),
+    _permission_screen('Network request outside sandbox', 'curl https://example.invalid/data',
+                       'Do you want to proceed?', ['Yes', 'No'], rule=False),
+    _permission_screen('Bash command', 'printf "   ☐ checklist\nDo you want to proceed?\n"',
+                       'Do you want to proceed?', ['Yes', 'Yes, and don’t ask again', 'No']),
+    _permission_screen('', 'Do you trust the files in this folder?',
+                       'Trust this folder?', ['Yes, proceed', 'No, exit'], rule=False),
+    _permission_screen('Create file', 'src/new.py', 'Do you want to create src/new.py?',
+                       ['Yes', 'Yes, and don’t ask again', 'No']),
+    _permission_screen('Plan approval', 'plan summary', 'Do you want to proceed?',
+                       ['Yes, and auto-accept edits', 'Yes, and manually approve edits',
+                        'No, keep planning']),
+    _permission_screen('MCP tool', 'mcp__orrery__send_message', 'Do you want to proceed?',
+                       ['Yes', 'No']),
+])
+def test_permission_screens_never_produce_approve_buttons(text):
+    value = parse_screen(text, '2.1.332', 'claude')
+    assert value is None or value['kind'] == 'cancel'
+    if value is not None:
+        assert [choice['label'] for choice in value['choices']] == ['Cancel (Esc)']
+
+
 def test_ellipsis_in_choice_or_question_is_not_read():
     text = fixture('reader_real_w100.txt')
     for changed in (text.replace('❯ 1. はい', '❯ 1. はい…'),
@@ -139,7 +176,7 @@ def test_choice_menu_accepts_a_prompt_without_a_question_mark():
 
 
 def _description_screen(width, lines):
-    body = [' ☐ Fixture', '', 'Which fixture should we use?', '', '❯ 1. Rewrite']
+    body = ['─' * width, ' ☐ Fixture', '', 'Which fixture should we use?', '', '❯ 1. Rewrite']
     body += ['     ' + line for line in lines]
     body += ['  2. Keep', '     Keep it.', '  3. Type something.', '─' * width,
              '  4. Chat about this', '', 'Enter to select · ↑/↓ to navigate · Esc to cancel']

@@ -10,8 +10,9 @@ import time
 from pathlib import Path
 
 from question_screen import (command_matches, join_wrapped_hint, panel_candidate,
-                             parse_cancel_only, parse_numbered_choice, parse_question,
-                             question_candidate, same_question, valid_choice)
+                             parse_ask_user_question, parse_cancel_only,
+                             parse_numbered_choice, parse_question, question_candidate,
+                             same_question, valid_choice)
 
 MAX_BYTES = 65536
 HEADINGS = ('Allow the ', 'Would you like to run the following command?', 'Read outside the working directories')
@@ -88,10 +89,11 @@ def parse_screen(text, command, harness=None):
         return None
     # A plain numbered menu is a complete request only when its prompt and one
     # focused row are both visible. The known menus below stay stricter.
-    numbered = parse_numbered_choice(text, harness)
-    if numbered:
-        numbered.update(default=numbered['selected'], summary=numbered['body'])
-        return numbered
+    for parser in (parse_ask_user_question, parse_numbered_choice):
+        numbered = parser(text, harness)
+        if numbered:
+            numbered.update(default=numbered['selected'], summary=numbered['body'])
+            return numbered
     lines = [line.rstrip() for line in text.splitlines()]
     if len(lines) > 256 or any(c in text for c in ('\ufffd', '\x00')):
         return None
