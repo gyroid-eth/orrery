@@ -126,3 +126,60 @@ def test_expanded_graph_settings_open_below_the_gear(tour_browser):
     assert opened['top'] >= opened['gearBottom']
     assert opened['bottom'] <= opened['viewport']
     assert opened['height'] >= 120
+
+
+def test_expanded_graph_shows_hover_and_f2_detail_above_it(tour_browser):
+    _, evaluate = tour_browser
+    evaluate("""(async()=>{
+      try{OrreryTour.firstFlight.close();}catch(_){}
+      const agents=[{name:'FixtureAgent',program:'codex',provider:'openai',running:true,act_state:'wait'}];
+      currentAgents=agents;liveRosterAgents=agents;
+      document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents}}));
+      document.getElementById('miniGraphViewport').hidden=false;
+      document.getElementById('orrery').hidden=false;
+      await new Promise(resolve=>setTimeout(resolve,30));
+      document.getElementById('miniGraphExpand').click();
+      return true;
+    })()""")
+    hover = evaluate("""(async()=>{
+      const node=document.querySelector('#orrery .orrery-agent');
+      node.dispatchEvent(new MouseEvent('mouseenter',{bubbles:false}));
+      await new Promise(resolve=>setTimeout(resolve,60));
+      const detail=document.getElementById('agentDetail'),r=detail.getBoundingClientRect();
+      const hit=document.elementFromPoint(r.left+r.width/2,r.top+20);
+      return {hidden:detail.hidden,position:getComputedStyle(detail).position,
+        z:Number(getComputedStyle(detail).zIndex),rect:r.toJSON(),
+        overGraph:hit&&hit.closest('#agentDetail')!==null};
+    })()""")
+    assert not hover['hidden']
+    assert hover['position'] == 'absolute'
+    assert hover['z'] >= 6
+    assert hover['rect']['height'] > 40
+    assert hover['overGraph']
+
+    f2 = evaluate("""(async()=>{
+      const node=document.querySelector('#orrery .orrery-agent');
+      node.dispatchEvent(new KeyboardEvent('keydown',{key:'F2',bubbles:true,cancelable:true}));
+      await new Promise(resolve=>setTimeout(resolve,30));
+      const detail=document.getElementById('agentDetail');
+      return {hidden:detail.hidden,focusInside:detail.contains(document.activeElement)};
+    })()""")
+    assert not f2['hidden']
+    assert f2['focusInside']
+
+
+def test_narrow_layout_closes_the_expanded_graph(tour_browser):
+    client, evaluate = tour_browser
+    evaluate("""(()=>{
+      document.getElementById('miniGraphViewport').hidden=false;
+      document.getElementById('orrery').hidden=false;
+      document.getElementById('miniGraphExpand').click();
+      return true;
+    })()""")
+    client.call('Emulation.setDeviceMetricsOverride', width=900, height=1000, deviceScaleFactor=1, mobile=False)
+    closed = evaluate("""(async()=>{
+      await new Promise(resolve=>setTimeout(resolve,80));
+      return document.getElementById('miniGraphViewport').classList.contains('is-expanded');
+    })()""")
+    assert closed is False
+    client.call('Emulation.setDeviceMetricsOverride', width=1600, height=1000, deviceScaleFactor=1, mobile=False)

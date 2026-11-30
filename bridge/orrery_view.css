@@ -22,6 +22,11 @@
 .mail:has(.mini-graph.is-expanded) .mail-graph-divider,
 .mail:has(.mini-graph.is-expanded) #mail{display:none}
 .mini-graph.is-expanded .mini-graph-tools{top:var(--oc-pane-pad);right:var(--oc-pane-pad)}
+#mailRail:has(.mini-graph.is-expanded) .agent-detail[data-mini-dock]{
+  position:absolute;left:0;right:0;bottom:0;z-index:6;margin:0 12px 10px;
+  max-height:min(45vh,380px);overflow:auto;border:1px solid var(--hair);border-radius:10px;
+  background:var(--panel);box-shadow:0 14px 34px rgb(0 0 0 / .38);
+}
 @keyframes mini-graph-in{from{opacity:0;scale:.97}to{opacity:1;scale:1}}
 @media(prefers-reduced-motion:reduce){.mini-graph.is-expanded{animation:none}}
 .mini-graph-appearance-trigger{flex:none}

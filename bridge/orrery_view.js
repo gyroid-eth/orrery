@@ -2192,6 +2192,7 @@ installMiniPan();
 installMiniGraphDivider();
 renderMini();
 new ResizeObserver(()=>{
+  closeExpandedIfHidden();
   const width=miniViewport.clientWidth,height=miniViewport.clientHeight;
   if(width&&height&&(width!==miniWidth||height!==miniHeight))renderMini();
   syncMailHistory();
