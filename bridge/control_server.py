@@ -1791,6 +1791,10 @@ class TmuxControlBridge:
                     return outcome('refused', 'pane-changed')
                 if before.mcp_preparing:
                     return outcome('refused', 'antigravity-mcp-preparing')
+                if text is not None and before.bash_mode:
+                    # A paste into an empty shell editor would run as a command
+                    # on the terminal's next Enter. Refuse before loading one.
+                    return outcome('refused', 'editor-shell-mode')
                 if text is None:
                     keys = escape
                     if before.hermes:

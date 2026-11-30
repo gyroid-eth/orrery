@@ -517,6 +517,72 @@ def test_watcher_enters_only_a_verified_claude_shell_command(monkeypatch, tmp_pa
     assert entered == (['C-m'] if enters else [])
 
 
+@pytest.mark.parametrize('command,lines', [
+    ('codex', ['', '› ', CLAUDE_BASH_RULE, '! echo test', CLAUDE_BASH_RULE, '  ? for shortcuts']),
+    ('node', ['  ╭' + '─' * 20 + '╮', '  │ ❯ ', '  ╰' + '─' * 20 + '╯',
+              CLAUDE_BASH_RULE, '! echo test', CLAUDE_BASH_RULE]),
+    ('python', ['', '❯ ', CLAUDE_BASH_RULE, '! echo test', CLAUDE_BASH_RULE]),
+    ('agy', ['', '> ', CLAUDE_BASH_RULE, '! echo test', CLAUDE_BASH_RULE]),
+])
+def test_shell_marker_is_only_read_in_a_confirmed_claude_editor(command, lines):
+    cursor = lines.index('! echo test')
+    observed = submission.frame(
+        f'/tmp/fixture.sock\t100\t%1\t200\t{cursor}\t0\t11\t1\t{command}', lines, '%1')
+    assert not observed.bash_mode
+    assert observed.draft != 'echo test'
+
+
+@pytest.mark.parametrize('text', [
+    'echo test',
+    '! echo test',
+    'ORRERY Mail notification: message from Fixture',
+])
+def test_watcher_refuses_a_shell_editor_before_loading_any_buffer(monkeypatch, text):
+    screen = '\n'.join(['/tmp/fixture.sock\t100\t%1\t200\t1\t0\t2\t1\tclaude',
+                        CLAUDE_BASH_RULE, '! ', CLAUDE_BASH_RULE, '  ? for shortcuts', ''])
+    calls = []
+    reasons = []
+
+    def tmux(*args, input=None):
+        calls.append(args[0])
+        return subprocess.CompletedProcess(args, 0, screen, '')
+
+    monkeypatch.setattr(submission, 'try_lock', lambda _: os.open(os.devnull, os.O_RDONLY))
+    assert submission.submit(tmux, lambda: True, '%1', text, on_wait=reasons.append) == 'refused'
+    assert reasons == ['editor_shell_mode']
+    assert [name for name in calls if name in ('load-buffer', 'paste-buffer', 'send-keys')] == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('text', [
+    'echo test',
+    '! echo test',
+    'ORRERY Mail notification: message from Fixture',
+])
+async def test_cockpit_refuses_a_shell_editor_before_loading_any_buffer(monkeypatch, tmp_path, text):
+    bridge = control.TmuxControlBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux',
+                                                            history_dir=tmp_path))
+    bridge.master_fd = 100
+    monkeypatch.setattr(control, 'admit_command', lambda *args, **kwargs: None)
+    monkeypatch.setattr(submission, 'try_lock', lambda _: os.open(os.devnull, os.O_RDONLY))
+    lines = [CLAUDE_BASH_RULE, '! ', CLAUDE_BASH_RULE, '  ? for shortcuts']
+    metadata = '/tmp/fixture.sock\t100\t%1\t200\t1\t0\t2\t1\tclaude'
+    calls = []
+
+    async def write(data):
+        args = shlex.split(data.decode())
+        calls.append(args[0])
+        rows = [metadata] if args[0] == 'display-message' else lines if args[0] == 'capture-pane' else []
+        pending = bridge._pending_blocks.popleft()
+        pending.set_result(control.CommandResult(ok=True, lines=rows))
+
+    monkeypatch.setattr(bridge, '_write_master', write)
+    diagnostics = {}
+    assert await bridge.submit_prompt('%1', text, diagnostics=diagnostics) == 'refused'
+    assert diagnostics['reason'] == 'editor-shell-mode'
+    assert [name for name in calls if name in ('load-buffer', 'paste-buffer', 'send-keys')] == []
+
+
 @pytest.mark.parametrize('flag,command,text,allowed', [
     ('', 'claude', 'first\nsecond', True),
     ('', 'codex', 'first\nsecond', True),

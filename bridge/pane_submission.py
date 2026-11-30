@@ -563,7 +563,12 @@ def _frame(fields, lines, pane):
         framed=upper and lower
         # Claude Code draws shell mode as a colored "!" prompt glyph and
         # stores only the command after it, so the draft lacks the marker.
-        bash_mode = glyph == '!'
+        # The launcher is either "claude" or its version-named binary; other
+        # harnesses can draw a similar line, so do not infer shell mode there.
+        bash_mode = glyph == '!' and (
+            command == 'claude' or re.fullmatch(r'\d+\.\d+\.\d+', command) is not None)
+        if glyph == '!' and not bash_mode:
+            continue
         if bash_mode and not (framed and not left and not prefix):
             continue
         # Narrow Hermes hides the lower rule. Its status bar still sits
@@ -1013,6 +1018,10 @@ def submit(command,admit,pane,text,*,deadline=None,on_wait=None,claim_handoff=No
             return defer('refused', 'input_not_found')
         if before.waiting:
             return defer('refused', 'editor_waiting')
+        if before.bash_mode:
+            # An empty shell editor accepts a paste, but the next terminal
+            # Enter would run it as a command. Refuse before loading a buffer.
+            return defer('refused', 'editor_shell_mode')
         resuming=not before.empty
         digest = _notice_paste_digest(before, text)
 
