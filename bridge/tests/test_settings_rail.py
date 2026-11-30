@@ -49,6 +49,7 @@ INVENTORY = {
                    "Hide URLs and file paths", "Also mask these words"],
     "phone": ["Phone access", "Send from phone", "Setup", "Status"],
     "usage": ["Usage providers"],
+    "protected-folders": ["Protected folders", "Folder path", "Check a folder", "Add a folder"],
     "terminal": ["Selected pane actions", "Auto shrink in split"],
     "orrery": ["Mini view", "Network depth", "Mail links"],
 }
@@ -150,7 +151,7 @@ def test_the_order_key_is_a_shared_preference():
 
 # ── the sheet itself: blocks, rows, and the 24 items ────────────────────────
 
-def test_the_sheet_has_the_seven_blocks_in_a_rail_and_a_stage():
+def test_the_sheet_has_the_eight_blocks_in_a_rail_and_a_stage():
     markup = settings_markup()
     assert 'class="settings-rail" id="settingsRail"' in markup
     assert 'id="settingsFind"' in markup
@@ -158,7 +159,8 @@ def test_the_sheet_has_the_seven_blocks_in_a_rail_and_a_stage():
     assert 'class="settings-stage"' in markup
     assert 'id="settingsFindEmpty"' in markup
     assert "<script src=\"settings_rail.js\"></script>" in COCKPIT.read_text(encoding="utf-8")
-    assert list(static_blocks()) == ["text-size", "appearance", "phone", "usage", "terminal", "orrery"]
+    assert list(static_blocks()) == ["text-size", "appearance", "phone", "usage",
+                                        "protected-folders", "terminal", "orrery"]
     # Getting started is mounted by the tour script, into the same body.
     tour = TOUR.read_text(encoding="utf-8")
     assert "section.dataset.settingsBlock='getting-started'" in tour
@@ -189,13 +191,14 @@ def test_every_settings_item_is_still_here():
             source = blocks[block]
         for item in items:
             assert item in source, (block, item)
-    assert sum(len(items) for items in INVENTORY.values()) == 24
+    assert sum(len(items) for items in INVENTORY.values()) == 28
 
 
 def test_every_row_is_still_on_the_settings_stage():
     counts = {block: len(re.findall(r'class="settings-row"', part))
               for block, part in static_blocks().items()}
-    assert counts == {"text-size": 4, "appearance": 7, "phone": 0, "usage": 0, "terminal": 2, "orrery": 3}
+    assert counts == {"text-size": 4, "appearance": 7, "phone": 0, "usage": 0,
+                      "protected-folders": 1, "terminal": 2, "orrery": 3}
 
 
 def sheet_css() -> str:
@@ -225,12 +228,13 @@ def test_no_shouting_labels_or_middle_dots_in_the_sheet():
 
 # ── the sheet in a browser (the fixture skips when no CDP browser is set) ───
 
-def test_the_rail_lists_seven_blocks_and_switches_the_stage(cockpit):
+def test_the_rail_lists_eight_blocks_and_switches_the_stage(cockpit):
     js, wait, client, requests, enable = cockpit
-    wait("document.querySelectorAll('.settings-rail-item').length===7")
+    wait("document.querySelectorAll('.settings-rail-item').length===8")
     js("document.getElementById('settingsPopover').showPopover()")
     assert js("[...document.querySelectorAll('.settings-rail-item')].map(b=>b.textContent.trim())") == [
-        "Text size", "Getting started", "Appearance", "Phone", "Usage", "Terminal", "Orrery"]
+        "Text size", "Getting started", "Appearance", "Phone", "Usage",
+        "Protected folders", "Terminal", "Orrery"]
     js("document.querySelector('.settings-rail-item[data-block=\"phone\"]').click()")
     assert js("[...document.querySelectorAll('#settingsBody > section')]"
               ".filter(s=>s.dataset.active==='true').map(s=>s.dataset.settingsBlock)") == ["phone"]
@@ -239,7 +243,7 @@ def test_the_rail_lists_seven_blocks_and_switches_the_stage(cockpit):
 
 def test_alt_arrow_reorders_saves_focuses_and_survives_a_reload(cockpit):
     js, wait, client, requests, enable = cockpit
-    wait("document.querySelectorAll('.settings-rail-item').length===7")
+    wait("document.querySelectorAll('.settings-rail-item').length===8")
     js("document.getElementById('settingsPopover').showPopover()")
     js("""localStorage.removeItem('oc-settings-order');
       const b=document.querySelector('.settings-rail-item[data-block="text-size"]');
@@ -259,7 +263,7 @@ def test_alt_arrow_reorders_saves_focuses_and_survives_a_reload(cockpit):
     client.call('Page.removeScriptToEvaluateOnNewDocument', identifier=js.storage_bootstrap)
     js("window.beforeReload=true")
     client.call("Page.navigate", url=address)
-    wait("!window.beforeReload&&document.querySelectorAll('.settings-rail-item').length===7")
+    wait("!window.beforeReload&&document.querySelectorAll('.settings-rail-item').length===8")
     assert js("[...document.querySelectorAll('.settings-rail-item')].map(b=>b.dataset.block)")[:2] == [
         "getting-started", "text-size"]
 
@@ -291,7 +295,7 @@ def order_now(js):
 
 def test_a_drag_shows_the_drop_line_and_moves_the_block(cockpit):
     js, wait, client, requests, enable = cockpit
-    wait("document.querySelectorAll('.settings-rail-item').length===7")
+    wait("document.querySelectorAll('.settings-rail-item').length===8")
     js("document.getElementById('settingsPopover').showPopover()")
     before = order_now(js)
     # Orrery (last) onto the top edge of Usage: anywhere above, one place up.
@@ -321,7 +325,7 @@ def test_a_drag_shows_the_drop_line_and_moves_the_block(cockpit):
 
 def test_a_drag_down_one_place_swaps_with_the_next_block(cockpit):
     js, wait, client, requests, enable = cockpit
-    wait("document.querySelectorAll('.settings-rail-item').length===7")
+    wait("document.querySelectorAll('.settings-rail-item').length===8")
     js("document.getElementById('settingsPopover').showPopover()")
     before = order_now(js)
     after = drag(js, before[0], before[1], "after")
@@ -334,7 +338,7 @@ def test_a_drag_down_one_place_swaps_with_the_next_block(cockpit):
 @pytest.mark.parametrize("target", [2, 3, 6])
 def test_a_drag_down_many_places_lands_just_before_the_target(cockpit, target):
     js, wait, client, requests, enable = cockpit
-    wait("document.querySelectorAll('.settings-rail-item').length===7")
+    wait("document.querySelectorAll('.settings-rail-item').length===8")
     js("document.getElementById('settingsPopover').showPopover()")
     before = order_now(js)
     after = drag(js, before[0], before[target], "after")
@@ -347,7 +351,7 @@ def test_a_drag_down_many_places_lands_just_before_the_target(cockpit, target):
 
 def test_search_keeps_matching_rows_across_blocks(cockpit):
     js, wait, client, requests, enable = cockpit
-    wait("document.querySelectorAll('.settings-rail-item').length===7")
+    wait("document.querySelectorAll('.settings-rail-item').length===8")
     js("document.getElementById('settingsPopover').showPopover()")
     js("""(() => {const f=document.getElementById('settingsFind');
       f.value='terminal';f.dispatchEvent(new Event('input',{bubbles:true}));})()""")
@@ -358,7 +362,7 @@ def test_search_keeps_matching_rows_across_blocks(cockpit):
       .filter(row=>!row.dataset.searchHidden)
       .map(row=>row.querySelector('.settings-row-name').textContent)""") == [
         "Terminal font size", "Open agents in", "Selected pane actions", "Auto shrink in split"]
-    assert js("document.querySelectorAll('.settings-rail-item.searching').length") == 4
+    assert js("document.querySelectorAll('.settings-rail-item.searching').length") == 5
 
     js("""(() => {const f=document.getElementById('settingsFind');
       f.value='zzzz';f.dispatchEvent(new Event('input',{bubbles:true}));})()""")
@@ -374,13 +378,16 @@ def test_search_keeps_matching_rows_across_blocks(cockpit):
 
 def test_every_static_control_is_untouched(cockpit):
     js, wait, client, requests, enable = cockpit
-    wait("document.querySelectorAll('.settings-rail-item').length===7")
+    wait("document.querySelectorAll('.settings-rail-item').length===8")
     ids = ["leftTextSize", "readerTextSize", "terminalFontSize", "rightTextSize",
            "conversationEnabled", "agentDefaultView", "colorThemePreference",
            "demoModeToggle", "demoMaskLocations", "demoMaskWords",
            "claimToggle", "ghosttyAction", "terminalAutoShrink", "terminalSettingsReset",
            "miniViewOrrery", "miniViewNetwork", "miniNetworkDepth", "miniMailLinks",
-           "usageProviderRows", "phoneSettings", "phoneBadge"]
+           "usageProviderRows", "phoneSettings", "phoneBadge",
+           "protectedFoldersPath", "protectedFoldersAdd", "protectedFoldersCheck",
+           "protectedFoldersRefresh", "protectedFoldersList", "protectedFoldersState",
+           "protectedFoldersNote", "protectedFoldersResult"]
     assert js("(() => {const ids=%s;return ids.filter(id=>!document.getElementById(id));})()"
               % json.dumps(ids)) == []
     assert js("[...document.querySelectorAll('.flight-settings-actions .modal-btn')].map(b=>b.textContent)") == [
@@ -389,7 +396,7 @@ def test_every_static_control_is_untouched(cockpit):
 
 def test_the_sheet_speaks_sans_and_keeps_mono_for_numbers(cockpit):
     js, wait, client, requests, enable = cockpit
-    wait("document.querySelectorAll('.settings-rail-item').length===7")
+    wait("document.querySelectorAll('.settings-rail-item').length===8")
     js("document.getElementById('settingsPopover').showPopover()")
     # Computed style is read from a live recalculation: let a frame pass first.
     js("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
@@ -410,7 +417,7 @@ def test_the_sheet_speaks_sans_and_keeps_mono_for_numbers(cockpit):
 
 def test_the_narrow_strip_marks_selection_by_fill_not_a_side_bar(cockpit):
     js, wait, client, requests, enable = cockpit
-    wait("document.querySelectorAll('.settings-rail-item').length===7")
+    wait("document.querySelectorAll('.settings-rail-item').length===8")
     client.call("Emulation.setDeviceMetricsOverride", width=390, height=844,
                 deviceScaleFactor=1, mobile=False)
     try:
