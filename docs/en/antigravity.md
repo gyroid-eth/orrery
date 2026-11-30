@@ -48,6 +48,7 @@ integration files recorded in the install manifest and keeps Antigravity CLI
 and user settings. To remove a manually configured Mail MCP entry, run
 `~/.agentstack/bin/agentstack-gemini-setup --uninstall` first.
 
+<a id="show-account-quota-in-usage-left"></a>
 ## Antigravity quota in Usage left
 
 ORRERY does not read Antigravity (Gemini) quota. On consumer plans, Google does

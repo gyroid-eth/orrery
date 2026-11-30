@@ -47,6 +47,7 @@ scripts/install-gemini-provider.sh --configure-mcp
 利用者の設定を保持します。手動で追加した Mail MCP を外す場合は、先に
 `~/.agentstack/bin/agentstack-gemini-setup --uninstall` を実行します。
 
+<a id="usage-left-に利用枠を表示"></a>
 ## Usage left の Antigravity の利用枠
 
 Antigravity（Gemini）の利用枠は取得しません。消費者のプランでは、`agy -p /usage` を
