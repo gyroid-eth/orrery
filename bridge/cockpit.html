@@ -623,12 +623,12 @@
      and tabular digits, while the two big readings keep the serif. */
   .usage-popover .up-body{padding:8px 16px 12px;overflow-y:auto;
     font-family:var(--rail-sans);font-variant-numeric:tabular-nums}
-  /* One row per provider: the window closest to running out owns the dial, the
-     rest of the account's windows are thin bars under it. Nothing in the row is
-     a heading in small caps — the dial carries the number, the row carries the
-     name, and every countdown is a word. */
+  /* One row per provider: the window closest to running out owns the dial, and
+     every window (that one included) is a fixed-column line under it — name,
+     bar, percent, countdown — so the bars and numbers line up down the sheet.
+     Nothing in the row is a heading in small caps. */
   .usage-popover .up-prov{display:grid;grid-template-columns:56px minmax(0,1fr);column-gap:12px;
-    align-items:center;padding:10px 0 11px;border-top:1px solid var(--hair)}
+    align-items:center;padding:11px 0 12px;border-top:1px solid var(--hair)}
   .usage-popover .up-prov:first-child{border-top:0}
   .usage-popover .up-prov.tier-low{margin-inline:-8px;padding-inline:8px;border-radius:6px;
     background:linear-gradient(90deg,color-mix(in srgb,var(--theme-status-alert,#d2685e) 9%,transparent),transparent 78%)}
@@ -644,24 +644,27 @@
   .usage-popover .up-num i{font-style:normal;font-size:9px;color:var(--ink-dim);margin-left:1px}
   .usage-popover .tier-low .up-num{color:var(--theme-status-alert,#d2685e)}
   .usage-popover .up-num.up-glyph{font-size:16px;color:var(--ink-dim)}
+  /* A balance has no denominator, so its dial slot carries only the mark. */
+  .usage-popover .up-dial-mark .up-logo{width:24px;height:24px;opacity:.85}
   .usage-popover .up-body-of{min-width:0}
-  .usage-popover .up-head{display:flex;align-items:baseline;gap:8px;min-width:0}
+  .usage-popover .up-head{display:flex;align-items:baseline;gap:8px;min-width:0;min-height:21px}
   .usage-popover .up-name{flex:0 0 auto;font-family:var(--serif);font-size:15px;letter-spacing:.01em;
     color:var(--ink);white-space:nowrap}
-  /* The provider's name never truncates; the window label gives way first. */
-  .usage-popover .up-bind{flex:1 1 auto;min-width:0;margin-left:auto;text-align:right;font-size:10.5px;
-    color:var(--ink-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .usage-popover .up-when{flex:0 0 auto;font-size:10.5px;color:var(--ink-dim);white-space:nowrap;
-    font-variant-numeric:tabular-nums}
+  /* Every window sits in the bar column, so the row head says only the provider
+     (and, when the reading is old, when it was last read). */
+  .usage-popover .up-asof{flex:0 0 auto;font-size:10px;color:var(--ink-faint);
+    white-space:nowrap;font-variant-numeric:tabular-nums}
   .usage-popover .up-amount{margin-left:auto;font-family:var(--serif);font-size:17px;color:var(--ink);
     font-variant-numeric:lining-nums tabular-nums}
   .usage-popover .up-amount.up-balance-warning{color:var(--amber)}
   .usage-popover .up-amount.up-balance-low{color:var(--theme-status-alert,#d2685e)}
-  .usage-popover .up-bars{display:grid;gap:5px;margin-top:6px}
-  .usage-popover .up-bar{display:grid;grid-template-columns:minmax(0,1fr) 56px 48px 32px;column-gap:8px;
-    align-items:center;font-size:10.5px;color:var(--ink-dim);min-height:14px}
+  .usage-popover .up-bars{display:grid;gap:6px;margin-top:7px}
+  /* Columns are fixed and shared by every row, so bars start and percents end on
+     the same two vertical lines in every provider. */
+  .usage-popover .up-bar{display:grid;grid-template-columns:56px minmax(0,1fr) 34px 60px;column-gap:10px;
+    align-items:center;font-size:10.5px;color:var(--ink-dim);min-height:16px}
   .usage-popover .up-bar-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .usage-popover .up-bar-when{text-align:right;font-variant-numeric:tabular-nums;color:var(--ink-faint)}
+  .usage-popover .up-bar-bind .up-bar-name{color:var(--ink);font-weight:600}
   .usage-popover .up-bar-meter{position:relative;height:3px;border-radius:2px;
     background:rgb(var(--theme-ink-rgb) / .1);overflow:hidden}
   .usage-popover .up-bar-meter b{position:absolute;inset:0 auto 0 0;width:calc(var(--v,0) * 1%);
@@ -669,13 +672,17 @@
   .usage-popover .up-bar.tier-warn .up-bar-meter b{background:var(--amber)}
   .usage-popover .up-bar.tier-low .up-bar-meter b{background:var(--theme-status-alert,#d2685e)}
   .usage-popover .up-bar-pct{text-align:right;color:var(--ink);font-variant-numeric:tabular-nums}
+  .usage-popover .up-bar-when{text-align:right;font-variant-numeric:tabular-nums;color:var(--ink-faint)}
   .usage-popover .up-empty{font-size:10.5px;color:var(--ink-faint);line-height:1.45;padding-top:4px}
   .usage-popover .up-missing .up-track{stroke-dasharray:3 3}
   .usage-popover .up-missing .up-num{color:var(--ink-dim)}
   .usage-popover .up-when-read{font-family:var(--rail-sans);font-size:10.5px;color:var(--ink-faint);
     margin-top:3px;font-variant-numeric:tabular-nums}
-  .usage-popover .up-foot{font-size:10px;color:var(--ink-faint);line-height:1.5;margin-top:10px;
-    padding-top:9px;border-top:1px solid var(--hair)}
+  /* On a phone the four columns still fit; the name and countdown give way so
+     the bar keeps its length. */
+  @media (max-width:560px){
+    .usage-popover .up-bar{grid-template-columns:56px minmax(0,1fr) 32px 56px;column-gap:8px}
+  }
   @media (prefers-reduced-motion:reduce){
     .usage-popover .up-arc{transition:none}
     .usage-popover .up-bar-meter b{transition:none}
@@ -1659,8 +1666,6 @@
   .local-provider-badge .provider-logo[hidden]{display:none}
   .usage-popover .up-balance-warning{color:var(--amber)}
   .usage-popover .up-balance-low{color:var(--theme-status-alert,#d2685e)}
-  .usage-popover .up-name.stale::after{content:"";display:inline-block;width:6px;height:6px;
-    margin-inline-start:6px;vertical-align:middle;border:1px solid currentColor;border-radius:50%;opacity:.55}
   .tmux-restart-notice:not(:empty){
     padding:8px 14px;border-bottom:1px solid var(--hair);
     background:var(--panel);color:var(--amber);font-size:12px;line-height:1.4;
@@ -6639,19 +6644,39 @@ function usageDialEl(glyph,title){
   const num=dial.querySelector('.up-num'),arc=dial.querySelector('.up-arc');
   if(glyph){num.textContent=glyph;num.classList.add('up-glyph');arc.remove();return{dial,num,arc:null};}
   return{dial,num,arc};}
-/* One thin bar for a window that is not the row's dial. The countdown is a
-   column of its own so the bars line up down the ledger. */
-function usageBarRow(key,label,w){
+/* The mark stands in the dial slot where a balance has no denominator. */
+function usageMarkEl(prov){
+  const slot=document.createElement('div');slot.className='up-dial up-dial-mark';
+  const logo=USAGE_LOGO[prov.provider];
+  if(logo){const img=document.createElement('img');img.className='up-logo';img.src=logo;img.alt='';
+    img.classList.toggle('opencode-brand',prov.provider==='opencode-go');slot.appendChild(img);}
+  return slot;}
+/* A window's own name when it shares the dial's pool; the pool's name only
+   when it is another limit. The pool stays in the row's title. */
+function usageBarLabel(w,bind){
+  return !w.limit||w.limit===bind.limit?w.label:`${w.limit} ${w.label}`;}
+/* One line per window, the one on the dial included: name, bar, percent, and
+   the countdown in one shared column. */
+function usageBarRow(key,label,w,bind){
   const left=Math.max(0,Math.min(100,w.remaining_percent)),pct=Math.round(left);
-  const row=document.createElement('div');row.className='up-bar tier-'+usageTier(left);
-  row.title=`${label}: ${pct}% left`+(w.resets_at?`, resets in ${usageUntil(w.resets_at)}`:', no reset time');
-  row.innerHTML=`<span class="up-bar-name"></span><span class="up-bar-when"></span>`
-    +`<span class="up-bar-meter"><b></b></span><span class="up-bar-pct"></span>`;
+  const row=document.createElement('div');
+  row.className='up-bar tier-'+usageTier(left)+(bind?' up-bar-bind':'');
+  row.title=`${usageWindowLabel(w)}: ${pct}% left`
+    +(w.resets_at?`, resets at ${usageClock(w.resets_at)} (in ${usageUntil(w.resets_at)})`:', no reset time');
+  row.innerHTML=`<span class="up-bar-name"></span><span class="up-bar-meter"><b></b></span>`
+    +`<span class="up-bar-pct"></span><span class="up-bar-when"></span>`;
   row.querySelector('.up-bar-name').textContent=label;
-  row.querySelector('.up-bar-when').textContent=w.resets_at?usageUntil(w.resets_at):'';
   row.querySelector('.up-bar-pct').textContent=pct+'%';
+  row.querySelector('.up-bar-when').textContent=w.resets_at?usageUntil(w.resets_at):'';
   usageGrow(row.querySelector('b'),usageFrom('bar:'+key,left),left);
   return row;}
+/* A stale reading names the minute it came from; a fresh one says nothing. */
+function usageAsOfEl(prov){
+  if(prov.status!=='stale'||!prov.observed_at)return null;
+  const el=document.createElement('span');el.className='up-asof';
+  el.textContent='as of '+usageClock(prov.observed_at);
+  el.title='last read at '+usageClock(prov.observed_at);
+  return el;}
 function usageProviderRow(prov){
   const sec=document.createElement('section');sec.className='up-prov';
   const providerName=usageProviderName(prov.provider);
@@ -6672,16 +6697,17 @@ function usageProviderRow(prov){
     const amountText=balance?(balance.total_balance===null?'No USD balance':'$'+usageUsd(balance.total_balance)):'$?';
     const low=usageBalanceLow(prov),warn=!!balance&&!balance.is_available;
     sec.classList.add('tier-'+(warn?'warn':low?'low':'ok'));
-    const {dial}=usageDialEl('$',`${providerName}: ${amountText}`);
+    const mark=usageMarkEl(prov);
     const amount=document.createElement('span');
     amount.className='up-amount'+(warn?' up-balance-warning':'')+(low?' up-balance-low':'');
     amount.textContent=amountText;
-    head.append(name,amount);
+    head.append(name);
+    const asof=usageAsOfEl(prov);if(asof)head.appendChild(asof);
+    head.append(amount);
     const note=document.createElement('div');note.className='up-empty';
-    note.textContent=(balance?(balance.is_available?'Account available':'Account unavailable'):'Balance unavailable')
-      +'.'+(stale?(prov.observed_at?' Last read at '+usageClock(prov.observed_at)+'.':''):'');
+    note.textContent=(balance?(balance.is_available?'Account available':'Account unavailable'):'Balance unavailable')+'.';
     body.appendChild(note);
-    sec.append(dial,body);
+    sec.append(mark,body);
     sec.setAttribute('aria-label',`${shown}, balance ${amountText}${warn?', account unavailable':''}`);
     return sec;}
 
@@ -6692,10 +6718,10 @@ function usageProviderRow(prov){
     sec.classList.add('up-missing');
     const reason=USAGE_REASON[prov.reason]||'Not available';
     const {dial}=usageDialEl('?',`${providerName}: ${reason}`);
-    const bind=document.createElement('span');bind.className='up-bind';bind.textContent='Not reported';
-    head.append(name,bind);
+    head.append(name);
+    const asof=usageAsOfEl(prov);if(asof)head.appendChild(asof);
     const note=document.createElement('div');note.className='up-empty';
-    note.textContent=reason+'.'+(prov.observed_at?' Last read at '+usageClock(prov.observed_at)+'.':'');
+    note.textContent=reason+'.'+(prov.observed_at&&!stale?' Last read at '+usageClock(prov.observed_at)+'.':'');
     body.appendChild(note);
     sec.append(dial,body);
     sec.setAttribute('aria-label',`${shown}, not reported. ${reason}.`);
@@ -6704,13 +6730,8 @@ function usageProviderRow(prov){
   const bind=windows.slice().sort((a,b)=>a.remaining_percent-b.remaining_percent)[0];
   const tier=usageTier(bind.remaining_percent);
   const {dial,num,arc}=usageDialEl(null,usageWindowTitle(bind));
-  const bindEl=document.createElement('span');bindEl.className='up-bind';bindEl.textContent=usageWindowName(bind);
-  head.append(name,bindEl);
-  if(bind.resets_at){
-    const when=document.createElement('span');when.className='up-when';
-    when.textContent='in '+usageUntil(bind.resets_at);
-    when.title='resets at '+usageClock(bind.resets_at);
-    head.appendChild(when);}
+  head.append(name);
+  const asof=usageAsOfEl(prov);if(asof)head.appendChild(asof);
   sec.classList.add('tier-'+tier);
   sec.setAttribute('aria-label',`${shown}, ${usageWindowName(bind)} at ${Math.round(bind.remaining_percent)} percent left`
     +(bind.resets_at?', resets in '+usageUntil(bind.resets_at):'')
@@ -6720,11 +6741,8 @@ function usageProviderRow(prov){
     Math.round(bind.remaining_percent));
 
   const bars=document.createElement('div');bars.className='up-bars';
-  /* A bar inside the same pool needs only its window ("5h"); a bar from another
-     pool keeps the pool's name ("Spark Weekly"). */
-  for(const w of windows.filter(w=>w!==bind))
-    bars.appendChild(usageBarRow(prov.provider+':'+w.id,
-      bind.limit&&w.limit===bind.limit?w.label:usageWindowName(w),w));
+  for(const w of windows)
+    bars.appendChild(usageBarRow(prov.provider+':'+w.id,usageBarLabel(w,bind),w,w===bind));
   /* Named additional limits (Codex Spark …) are a separate pool: they sit in
      the same bar column, under their own name, and say "untouched" in words
      when nothing has drawn on them. */
@@ -6738,13 +6756,13 @@ function usageProviderRow(prov){
     if(ws.every(w=>w.remaining_percent>=100)){
       const row=document.createElement('div');row.className='up-bar tier-ok up-bar-extra';
       row.title=`${label}: untouched, ${ws.map(w=>w.label+' at 100% left').join(', ')}`;
-      row.innerHTML=`<span class="up-bar-name"></span><span class="up-bar-when"></span>`
-        +`<span class="up-bar-meter"><b style="--v:100"></b></span><span class="up-bar-pct"></span>`;
+      row.innerHTML=`<span class="up-bar-name"></span><span class="up-bar-meter"><b style="--v:100"></b></span>`
+        +`<span class="up-bar-pct"></span><span class="up-bar-when"></span>`;
       row.querySelector('.up-bar-name').textContent=label;
-      row.querySelector('.up-bar-when').textContent='untouched';
       row.querySelector('.up-bar-pct').textContent='100%';
+      row.querySelector('.up-bar-when').textContent='untouched';
       bars.appendChild(row);continue;}
-    for(const w of ws)bars.appendChild(usageBarRow(prov.provider+':'+w.id,`${label} ${w.label}`,w));}
+    for(const w of ws)bars.appendChild(usageBarRow(prov.provider+':'+w.id,`${label} ${w.label}`,w,false));}
   if(bars.childElementCount)body.appendChild(bars);
   if(prov.provider==='antigravity')
     for(const w of visible)if(!windows.includes(w))name.title+='\n'+usageWindowTitle(w);
@@ -6753,20 +6771,18 @@ function usageProviderRow(prov){
 function renderUsagePopover(opening=false){
   if(opening)usageDrawn.clear();
   const body=document.getElementById('usageDials'),kicker=document.getElementById('usageKicker');
-  if(!usageData){body.textContent='';kicker.textContent='waiting for the first read';return;}
+  if(!usageData){body.textContent='';kicker.textContent='waiting for the first read';kicker.title='';return;}
   const providers=usageData.providers.filter(usageShown);
   if(!providers.length){body.textContent='All providers are hidden. Choose them in Settings.';
-    kicker.textContent='no providers shown';return;}
+    kicker.textContent='no providers shown';kicker.title='';return;}
   const observed=Math.max(0,...providers.map(p=>p.observed_at||0));
-  kicker.textContent=(observed?'Read at '+usageClock(observed):'Not read yet')+'.'
-    +(providers.some(p=>p.measurement_kind==='balance')?' Balances are in dollars.':'');
-  const rows=providers.map(prov=>usageProviderRow(prov));
-  const foot=document.createElement('div');foot.className='up-foot';
-  foot.textContent='Read-only, refreshed every minute.';
-  foot.title='Claude: OAuth usage endpoint. Codex: app server.'
+  kicker.textContent=observed?'Read at '+usageClock(observed)+'.':'Not read yet.';
+  /* The prose that used to sit under the rows is a tooltip now. */
+  kicker.title='Read-only, refreshed every minute. Claude: OAuth usage endpoint. Codex: app server.'
     +(providers.some(p=>p.provider==='antigravity')?' Antigravity quotas from ORRERY Telemetry.':'')
-    +(providers.some(p=>p.measurement_kind==='balance')?' Account balances from ORRERY Telemetry.':'');
-  body.replaceChildren(...rows,foot);}
+    +(providers.some(p=>p.measurement_kind==='balance')?' Account balances are in dollars, from ORRERY Telemetry.':'');
+  const rows=providers.map(prov=>usageProviderRow(prov));
+  body.replaceChildren(...rows);}
 
 async function pollUsage(force){
   const previous=usageData;

@@ -233,11 +233,14 @@ def test_balance_dom_uses_currency_not_percentage_and_renders_unknown(tour_brows
         result = usage_dom(evaluate, dict(providers=old + [up.provider_from_quota_payload(entry).to_json()]))
         last = evaluate("""(()=>{const s=document.querySelector('#usageDials .up-prov:last-of-type');return {
           text:s.textContent,dials:s.querySelectorAll('.up-dial').length,
-          glyph:s.querySelector('.up-num').textContent,
+          mark:!!s.querySelector('.up-dial-mark'),ring:!!s.querySelector('.up-ring'),
+          slug:s.querySelector('.up-dial-mark img')&&s.querySelector('.up-dial-mark img').src.split('/').pop(),
           warning:!!s.querySelector('.up-balance-warning'),
           pill:document.querySelector('#usageBtn [data-provider="dsh"]').textContent};})()""")
         assert amount in last['text'] and note in last['text']
-        assert last['dials'] == 1 and last['glyph'] == '$' and '%' not in last['text']
+        # A balance has no denominator, so no ring and no "$" glyph: just the mark.
+        assert last['dials'] == 1 and last['mark'] and not last['ring']
+        assert last['slug'] == 'deepseek.svg' and '%' not in last['text']
         assert last['warning'] == (entry.get('balance') is not None and not entry['balance']['is_available'])
         assert 'cockpit-assets/deepseek.svg' in result['body']
     # Removing the optional API row also removes the dynamic pill slot.
@@ -261,10 +264,13 @@ def test_failed_cockpit_poll_shows_balance_with_original_observation_as_stale(to
       const pill=document.getElementById('usageBtn');
       const slot=pill.querySelector('[data-provider="dsh"]');
       return {text:row.textContent,mark:!!row.querySelector('.up-name.stale'),name:row.ariaLabel,
+        asof:[...row.querySelectorAll('.up-asof')].map(e=>e.textContent),
         pill:slot.querySelector('b').textContent,title:slot.title,description:pill.ariaLabel};
     })()""")
-    assert '$12.34' in result['text'] and 'Last read at 12:00' in result['text']
+    assert '$12.34' in result['text'] and 'as of 12:00' in result['text']
+    assert 'Last read at' not in result['text']
     assert result['mark'] and result['name'] == 'DeepSeek, balance $12.34'
+    assert result['asof'] == ['as of 12:00']
     assert result['pill'] == '$12'
     assert '$12.34' in result['title'] and 'stale · observed ' in result['title'] and '12:00' in result['title']
     assert 'DeepSeek $12 (stale · observed ' in result['description']

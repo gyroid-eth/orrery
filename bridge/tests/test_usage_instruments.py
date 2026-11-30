@@ -2,8 +2,8 @@
 
 The header strip keeps its own contract (see test_antigravity_usage and
 test_deepseek_usage); this file only pins the open ledger: which window owns the
-dial, what a provider without a reading looks like, how a balance is drawn, and
-how the arc moves when the numbers change.
+dial, that every window also gets a bar, what a provider without a reading looks
+like, how a balance is drawn, and how the arc moves when the numbers change.
 """
 import json
 import time
@@ -35,12 +35,13 @@ def payload(*entries):
 def rows(evaluate):
     return evaluate("""[...document.querySelectorAll('#usageDials .up-prov')].map(s=>({
       name:s.querySelector('.up-name').textContent,
-      dial:s.querySelector('.up-num').textContent,
+      dial:s.querySelector('.up-num')?s.querySelector('.up-num').textContent:null,
+      mark:!!s.querySelector('.up-dial-mark'),
       arc:s.querySelector('.up-arc')&&s.querySelector('.up-arc').style.getPropertyValue('--arc'),
-      bind:s.querySelector('.up-bind')&&s.querySelector('.up-bind').textContent,
-      when:s.querySelector('.up-when')&&s.querySelector('.up-when').textContent,
+      asof:[...s.querySelectorAll('.up-asof')].map(e=>e.textContent),
       bars:[...s.querySelectorAll('.up-bar-name')].map(e=>e.textContent),
       pcts:[...s.querySelectorAll('.up-bar-pct')].map(e=>e.textContent),
+      whens:[...s.querySelectorAll('.up-bar-when')].map(e=>e.textContent),
       notes:[...s.querySelectorAll('.up-empty')].map(e=>e.textContent),
       missing:s.classList.contains('up-missing'),
       tier:[...s.classList].find(c=>c.startsWith('tier-')),
@@ -48,30 +49,55 @@ def rows(evaluate):
     }))""")
 
 
-def test_the_closest_window_owns_the_dial_and_the_rest_keep_a_bar(tour_browser):
+def test_the_closest_window_owns_the_dial_and_every_window_gets_a_bar(tour_browser):
     _, evaluate = tour_browser
     usage_dom(evaluate, payload(CLAUDE, CODEX))
     got = rows(evaluate)
     assert [r['name'] for r in got] == ['Claude', 'Codex']
-    assert (got[0]['name'], got[0]['dial'], got[0]['arc'], got[0]['bind']) == ('Claude', '12%', '12', '5h')
-    assert (got[0]['bars'], got[0]['pcts']) == (['Weekly'], ['63%'])
+    assert (got[0]['name'], got[0]['dial'], got[0]['arc']) == ('Claude', '12%', '12')
+    # The dial's own window is a bar too, in its place on the window axis.
+    assert (got[0]['bars'], got[0]['pcts']) == (['5h', 'Weekly'], ['12%', '63%'])
     assert got[0]['missing'] is False and got[0]['tier'] == 'tier-low'
-    assert got[0]['when'].startswith('in ')
     # Codex: the weekly window is closer than the five-hour one, so it leads.
-    assert got[1]['dial'] == '41%' and got[1]['bind'] == 'Weekly'
-    assert got[1]['bars'] == ['5h', 'Spark'] and got[1]['pcts'] == ['88%', '100%']
+    assert got[1]['dial'] == '41%'
+    assert got[1]['bars'] == ['5h', 'Weekly', 'Spark'] and got[1]['pcts'] == ['88%', '41%', '100%']
     assert got[1]['tier'] == 'tier-warn'
     # The row says which window it leads with, and nothing else.
     assert got[0]['label'].startswith('Claude, 5h at 12 percent left, resets in ')
     assert got[1]['label'].startswith('Codex, Weekly at 41 percent left, resets in ')
 
 
+def test_a_fresh_reading_does_not_say_when_it_was_read(tour_browser):
+    _, evaluate = tour_browser
+    usage_dom(evaluate, payload(CLAUDE, CODEX))
+    assert [r['asof'] for r in rows(evaluate)] == [[], []]
+
+
+def test_a_stale_reading_names_the_minute_in_words(tour_browser):
+    _, evaluate = tour_browser
+    usage_dom(evaluate, payload(dict(CLAUDE, status='stale'), CODEX))
+    got = rows(evaluate)
+    assert got[0]['asof'] == ['as of 12:00'] and got[1]['asof'] == []
+    assert evaluate("""(()=>{const n=document.querySelector('#usageDials .up-name');
+      return {text:n.textContent,mark:getComputedStyle(n,'::after').content};})()""") == {
+        'text': 'Claude', 'mark': 'none'}
+    assert got[0]['label'].endswith('last read 12:00')
+
+    # The cached balance keeps its observation; the ledger says the minute too.
+    usage_dom(evaluate, dict(providers=[dict(
+        provider='dsh', measurement_kind='balance', status='stale', observed_at=1792370000,
+        windows=[], reason='telemetry_unavailable',
+        balance=dict(currency='USD', total_balance='12.3400', is_available=True))]))
+    balance = rows(evaluate)[0]
+    assert balance['asof'] == ['as of 12:00'] and balance['notes'] == ['Account available.']
+
+
 def test_a_window_nothing_has_drawn_on_says_untouched(tour_browser):
     _, evaluate = tour_browser
     usage_dom(evaluate, payload(CODEX))
     got = rows(evaluate)
-    assert got[0]['bars'] == ['5h', 'Spark']
-    assert evaluate("""(()=>{const r=document.querySelectorAll('#usageDials .up-bar')[1];
+    assert got[0]['bars'] == ['5h', 'Weekly', 'Spark']
+    assert evaluate("""(()=>{const r=document.querySelectorAll('#usageDials .up-bar')[2];
       return {when:r.querySelector('.up-bar-when').textContent,
               pct:r.querySelector('.up-bar-pct').textContent,
               title:r.title};})()""") == {
@@ -91,13 +117,13 @@ def test_a_provider_without_a_reading_shows_a_question_and_a_reason(tour_browser
     usage_dom(evaluate, payload(entry))
     got = rows(evaluate)[0]
     assert got['missing'] is True and got['dial'] == '?' and got['arc'] is None
-    assert got['bind'] == 'Not reported' and got['bars'] == []
+    assert got['bars'] == [] and got['asof'] == []
     assert got['notes'] == [note]
     assert got['label'] == f'{got["name"]}, not reported. {reason}.'
     assert '%' not in evaluate("document.querySelector('#usageDials .up-prov').textContent")
 
 
-def test_a_balance_uses_a_dollar_dial_and_the_amount(tour_browser):
+def test_a_balance_uses_the_mark_and_the_amount_without_a_fake_ring(tour_browser):
     import usage_probe as up
     _, evaluate = tour_browser
     for balance, amount, note, low, warn in [
@@ -112,7 +138,11 @@ def test_a_balance_uses_a_dollar_dial_and_the_amount(tour_browser):
                      observed_at=1792370000, buckets=[], balance=balance)
         usage_dom(evaluate, dict(providers=[up.provider_from_quota_payload(entry).to_json()]))
         got = rows(evaluate)[0]
-        assert (got['name'], got['dial'], got['bind']) == ('DeepSeek', '$', None)
+        # A balance has no ring: the dial slot carries the mark instead.
+        assert (got['name'], got['dial'], got['arc'], got['mark']) == ('DeepSeek', None, None, True)
+        assert evaluate("""(()=>{const d=document.querySelector('#usageDials .up-prov .up-dial-mark');
+          return {ring:!!d.querySelector('.up-ring'), mark:d.querySelector('img').getAttribute('src')};})()""") == {
+            'ring': False, 'mark': 'cockpit-assets/deepseek.svg'}
         assert got['notes'] == [note] and got['bars'] == []
         assert got['label'] == (f'DeepSeek, balance {amount}, account unavailable' if warn
                                 else f'DeepSeek, balance {amount}')
@@ -120,34 +150,38 @@ def test_a_balance_uses_a_dollar_dial_and_the_amount(tour_browser):
           return [a.textContent,a.classList.contains('up-balance-low'),
                   a.classList.contains('up-balance-warning')];})()""")
         assert classes == [amount, low, warn]
+    assert 'Account balances are in dollars' in evaluate(
+        "document.getElementById('usageKicker').title")
 
 
 def test_arcs_sweep_on_open_and_move_on_change_unless_motion_is_reduced(tour_browser):
     client, evaluate = tour_browser
 
     def render(data, opening):
-        evaluate("""(()=>{usageClock=()=> '12:00';usageData=DATA;renderUsagePopover(OPENING);})()"""
-                 .replace('DATA', json.dumps(data)).replace('OPENING', 'true' if opening else 'false'))
+        # Read the arc in the same task as the render: the two rAF ticks that
+        # start the sweep must not race the next CDP round trip.
+        return evaluate("""(()=>{usageClock=()=> '12:00';usageData=DATA;renderUsagePopover(OPENING);
+          return document.querySelector('#usageDials .up-arc').style.getPropertyValue('--arc');})()"""
+                        .replace('DATA', json.dumps(data)).replace('OPENING', 'true' if opening else 'false'))
 
     arc = """(()=>{const a=document.querySelector('#usageDials .up-arc');
       return [a.style.getPropertyValue('--arc'),getComputedStyle(a).transitionDuration];})()"""
 
-    render(payload(CLAUDE), opening=True)
-    assert evaluate(arc) == ['0', '0.55s']      # opens empty, with the ring in motion
+    assert render(payload(CLAUDE), opening=True) == '0'   # opens empty
+    assert evaluate(arc) == ['0', '0.55s']                # with the ring in motion
     time.sleep(.2)
-    assert evaluate(arc)[0] == '12'             # and lands on the reading
+    assert evaluate(arc)[0] == '12'                       # and lands on the reading
 
     moved = dict(CLAUDE, buckets=[{**CLAUDE['buckets'][0], 'remaining_percent': 25},
                                   CLAUDE['buckets'][1]])
-    render(payload(moved), opening=False)
-    assert evaluate(arc)[0] == '12'             # a poll moves the ring from where it was
+    assert render(payload(moved), opening=False) == '12'  # a poll moves it from where it was
     time.sleep(.2)
     assert evaluate(arc)[0] == '25'
 
     client.call('Emulation.setEmulatedMedia',
                 features=[{'name': 'prefers-reduced-motion', 'value': 'reduce'}])
-    render(payload(CLAUDE), opening=True)
-    assert evaluate(arc) == ['12', '0s']        # reduced motion: straight to the reading
+    assert render(payload(CLAUDE), opening=True) == '12'  # reduced motion: straight there
+    assert evaluate(arc) == ['12', '0s']
     assert evaluate("document.querySelector('#usageDials .up-num').textContent") == '12%'
     client.call('Emulation.setEmulatedMedia', features=[])
 
@@ -159,11 +193,59 @@ def test_the_ledger_uses_no_shouted_labels_and_no_middot_sentences(tour_browser)
       + document.getElementById('usageKicker').textContent""")
     assert '·' not in text
     assert '→' not in text
-    assert evaluate("""[...document.querySelectorAll('#usageDials .up-name,#usageDials .up-bind,#usageDials .up-when,#usageDials .up-bar-name,#usageDials .up-bar-pct,#usageDials .up-empty,#usageKicker')]
+    assert evaluate("""[...document.querySelectorAll('#usageDials .up-name,#usageDials .up-asof,#usageDials .up-bar-name,#usageDials .up-bar-when,#usageDials .up-bar-pct,#usageDials .up-empty,#usageKicker')]
       .every(e=>getComputedStyle(e).textTransform==='none'
         && (getComputedStyle(e).letterSpacing==='normal'
             || parseFloat(getComputedStyle(e).letterSpacing)<=0.6))
       && [...document.querySelectorAll('#usageDials .up-num')].every(e=>getComputedStyle(e).textTransform==='none')""")
+
+def test_the_bar_row_is_one_fixed_line_across_providers(tour_browser):
+    _, evaluate = tour_browser
+    now = int(time.time())
+    left = dict(provider='claude', status='ok', observed_at=now, buckets=[
+        dict(id='five_hour', label='5h', remaining_percent=8, window_seconds=18000,
+             resets_at=now + 4 * 3600 + 49 * 60),
+        dict(id='weekly', label='Weekly', remaining_percent=42, window_seconds=604800,
+             resets_at=now + 3 * 86400 + 15 * 3600)])
+    right = dict(provider='codex', status='ok', observed_at=now, buckets=[
+        dict(id='weekly', label='Weekly', remaining_percent=63, window_seconds=604800,
+             resets_at=now + 6 * 86400 + 22 * 3600),
+        dict(id='five_hour', label='5h', remaining_percent=97, window_seconds=18000,
+             resets_at=now + 2 * 3600 + 28 * 60)])
+    usage_dom(evaluate, payload(left, right))
+    got = evaluate("""(()=>{
+      const pop=document.getElementById('usagePopover');pop.showPopover();
+      const box=e=>{const r=e.getBoundingClientRect();return {left:r.left,right:r.right,width:r.width};};
+      const rows=[...document.querySelectorAll('#usageDials .up-bar')].map(r=>({
+        name:r.querySelector('.up-bar-name').textContent,
+        pct:r.querySelector('.up-bar-pct').textContent,
+        when:r.querySelector('.up-bar-when').textContent,
+        meter:box(r.querySelector('.up-bar-meter')),pctBox:box(r.querySelector('.up-bar-pct')),
+        color:getComputedStyle(r.querySelector('.up-bar-meter b')).backgroundColor,
+        tier:[...r.classList].find(c=>c.startsWith('tier-'))}));
+      const result={rows,kicker:document.querySelector('#usageKicker').textContent,
+        title:document.querySelector('#usageKicker').title,
+        foot:document.querySelectorAll('#usageDials .up-foot').length,
+        digits:[...document.querySelectorAll('#usageDials .up-bar-pct')].map(e=>e.textContent),
+        width:document.querySelector('#usageDials .up-bar-meter').getBoundingClientRect().width};
+      pop.hidePopover();
+      return result;})()""")
+    rows = got['rows']
+    # name | bar | % | until, on one set of columns for every provider
+    assert len({round(r['meter']['left']) for r in rows}) == 1
+    assert len({round(r['pctBox']['right']) for r in rows}) == 1
+    assert all(r['meter']['width'] > 110 for r in rows)
+    # One countdown form everywhere: "4h 49m" / "3d 15h", never "in ..."
+    assert [r['when'][:3] for r in rows] == ['4h ', '3d ', '2h ', '6d ']
+    assert all(not r['when'].startswith('in ') for r in rows)
+    # Bars wear the dial's tiers, not one fixed colour.
+    assert [r['tier'] for r in rows] == ['tier-low', 'tier-warn', 'tier-ok', 'tier-ok']
+    assert len({r['color'] for r in rows}) == 3
+    # The prose that explained the sheet is gone; the kicker keeps the read time.
+    assert got['kicker'] == 'Read at 12:00.' and got['foot'] == 0
+    assert 'Read-only, refreshed every minute.' in got['title']
+    assert 'Claude: OAuth usage endpoint. Codex: app server.' in got['title']
+
 
 def test_small_labels_take_the_body_sans_and_tabular_digits(tour_browser):
     """The sheet reads as prose: only the two big readings keep the serif."""
@@ -172,18 +254,17 @@ def test_small_labels_take_the_body_sans_and_tabular_digits(tour_browser):
     got = evaluate("""(()=>{
       const pick=s=>{const e=document.querySelector(s);if(!e)return null;
         const c=getComputedStyle(e);return {family:c.fontFamily,nums:c.fontVariantNumeric};};
-      return {bind:pick('#usageDials .up-bind'),when:pick('#usageDials .up-when'),
+      return {asof:pick('#usageDials .up-asof'),
         barName:pick('#usageDials .up-bar-name'),barWhen:pick('#usageDials .up-bar-when'),
         barPct:pick('#usageDials .up-bar-pct'),kicker:pick('#usageKicker'),
-        foot:pick('#usageDials .up-foot'),name:pick('#usageDials .up-name'),
-        num:pick('#usageDials .up-num')};
+        name:pick('#usageDials .up-name'),num:pick('#usageDials .up-num')};
     })()""")
-    labels = ('bind', 'when', 'barName', 'barWhen', 'barPct', 'kicker', 'foot')
+    labels = ('barName', 'barWhen', 'barPct', 'kicker')
     for key in labels:
         family = got[key]['family']
         assert 'IBM Plex Sans' in family, (key, family)
         assert 'Mono' not in family, (key, family)
-    for key in ('when', 'barWhen', 'barPct', 'kicker', 'foot'):
+    for key in ('barWhen', 'barPct', 'kicker'):
         assert got[key]['nums'] == 'tabular-nums', (key, got[key]['nums'])
     # The provider name and the dial reading stay in the serif.
     assert 'Fraunces' in got['name']['family'] and 'Fraunces' in got['num']['family']
