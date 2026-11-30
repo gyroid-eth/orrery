@@ -7609,7 +7609,7 @@ function agentDetailPermissions(detail,mini=false){
       ${[...new Set([setting.observation,setting.reason])].filter(value=>!shared.includes(value)).map(note).join('')}</span>`,
     null,icon==='computer'?computerMark:browserMark);
   const choices=(field,label,modes,current,available=null,unavailable=null)=>`<span class="agent-detail-modes">${[...modes].map(([value,text])=>{
-    const disabled=available&&!available.includes(value);
+    const disabled=(available&&!available.includes(value))||Boolean(unavailable?.[value]);
     const title=esc(`${label}: ${text}${disabled?` (${unavailable?.[value]?.reason||'unavailable for this agent'})`:''}`);
     const compact=field==='browser'?(AGENT_DETAIL_BROWSER_SHORT.get(value)||text):text;
     return `<button type="button" data-${field}="${value}" aria-pressed="${value===current}"
@@ -7622,7 +7622,7 @@ function agentDetailPermissions(detail,mini=false){
   return `<div class="agent-detail-permissions${readOnly?' agent-detail-observed':''}" role="group"
     aria-label="${readOnly?'Read-only permissions':'Permissions'}">
     ${computer.action?agentDetailItem('computer',description('Computer use',computerValue,computer.observation),
-      choices('computer','Computer use',AGENT_DETAIL_COMPUTER,computer.value),null,computerMark):mark('computer','Computer use',computerValue,computer)}
+      choices('computer','Computer use',AGENT_DETAIL_COMPUTER,computer.value,null,computer.unavailable),null,computerMark):mark('computer','Computer use',computerValue,computer)}
     ${browser.action?(browser.options.length?agentDetailItem('browser',description('Browser use',browserValue,browser.observation),
       choices('browser','Browser use',AGENT_DETAIL_BROWSER,browser.mode,browser.options,browser.unavailable),null,browserMark):`<div class="agent-detail-item" title="${browserTitle}">
       ${browserMark}<button class="agent-detail-browser-toggle" type="button" data-browser
@@ -7630,6 +7630,7 @@ function agentDetailPermissions(detail,mini=false){
         aria-label="${browser.value===null||browser.observation?browserTitle:'Browser use'}" title="${browserTitle}">
         <span class="agent-detail-switch${switchState}" aria-hidden="true"></span></button></div>`):
       mark('browser','Browser use',browserValue,browser)}
+    ${(()=>{const entries=Object.entries(computer.unavailable||{}).filter(([,detail])=>detail?.reason||typeof detail==='string');if(!entries.length)return'';const reasons=[...new Set(entries.map(([,detail])=>detail?.reason||detail))];if(reasons.length===1)return `<small class="agent-detail-observed-reason">${entries.map(([mode])=>AGENT_DETAIL_COMPUTER.get(mode)||mode).join(' / ')}: ${esc(reasons[0])}</small>`;return entries.map(([mode,detail])=>`<small class="agent-detail-observed-reason">${esc(AGENT_DETAIL_COMPUTER.get(mode)||mode)}: ${esc(detail?.reason||detail)}</small>`).join('')})()}
     ${shared.map(value=>`<small class="agent-detail-observed-reason">${esc(value)}</small>`).join('')}
     ${temporary?.reason?`<small class="agent-detail-observed-reason">${esc(temporary.reason)}
       ${temporary.instruction?esc(temporary.instruction):''}
@@ -7856,7 +7857,8 @@ function selectedPermissionChanges(change){
 }
 function syncPermissionSubmit(){
   const change=pendingPermissionChange;
-  permissionApply.disabled=Boolean(change?.combined&&!Object.keys(selectedPermissionChanges(change)).length);
+  const restart=change?.agent?.running===true;
+  permissionApply.disabled=Boolean(change?.combined&&!Object.keys(selectedPermissionChanges(change)).length&&!restart);
 }
 permissionConfirm.addEventListener('change',syncPermissionSubmit);
 permissionConfirm.addEventListener('keydown',event=>event.stopPropagation());
@@ -7868,7 +7870,7 @@ agentDetail.addEventListener('click',event=>{
   const browserMode=button.dataset.browser;
   const key=computer?'computer_use':'browser_use';
   const setting=agentPermissionSetting(a,key,permissionApi);
-  if(!setting.action||computer&&computer===setting.value
+  if(!setting.action
     ||browserMode&&(browserMode===setting.mode||!setting.options.includes(browserMode)))return;
   const computerSetting=agentPermissionSetting(a,'computer_use',permissionApi);
   const browserSetting=agentPermissionSetting(a,'browser_use',permissionApi);
@@ -7895,9 +7897,11 @@ agentDetail.addEventListener('click',event=>{
   syncPermissionSubmit();
   const name=OrreryDemo.mask(a.name);
   setText(permissionApply,a.running?'Restart':'Resume');
+  const unchanged=!Object.keys(selectedPermissionChanges(pendingPermissionChange)).length;
   const permissions=combined?'the selected permissions':'this permission change';
   const description=a.running?
-    `Restart ${name} in the same conversation with ${permissions}? Any work in progress will be interrupted.`:
+    (unchanged?`Restart ${name} in the same conversation with its current permissions? Any work in progress will be interrupted.`
+      :`Restart ${name} in the same conversation with ${permissions}? Any work in progress will be interrupted.`):
     `Resume ${name} in the same conversation with ${permissions}?`;
   const managed=a.permission_managed_launch===true?' ORRERY will use a managed launch to apply the permission.':'';
   setText(permissionConfirm.querySelector('p'),description+managed);
@@ -7910,7 +7914,7 @@ permissionConfirm.addEventListener('submit',event=>{
   pendingPermissionChange=null;
   permissionConfirm.close();
   if(change&&event.submitter===permissionApply){
-    const {agent,key,modes,combined}=change;
+    const {agent,key,modes,combined,currentComputer,currentBrowser}=change;
     if(combined){
       const changes=selectedPermissionChanges(change);
       const entries=Object.entries(changes);
@@ -7918,11 +7922,15 @@ permissionConfirm.addEventListener('submit',event=>{
       else if(entries.length===1){
         const [action,value]=entries[0];
         changeAgentPermission(agent,action==='browser_mode'?'browser_use':action,value);
+      }else if(agent.running===true&&currentComputer){
+        changeAgentPermission(agent,'computer_use',currentComputer,true);
+      }else if(agent.running===true&&currentBrowser){
+        changeAgentPermission(agent,'browser_use',currentBrowser,true);
       }
       return;
     }
     const value=key==='computer_use'?permissionComputer.value:modes?permissionBrowser.value:permissionBrowser.value==='on';
-    changeAgentPermission(agent,key,value);
+    changeAgentPermission(agent,key,value,agent.running===true&&value===(key==='computer_use'?currentComputer:currentBrowser));
   }
 });
 function samePermissionConversation(a,b){
@@ -8027,11 +8035,11 @@ function reconnectPermissionRestartTab(session,restart){
   };
   retry();
 }
-async function changeAgentPermission(original,key,value){
+async function changeAgentPermission(original,key,value,sameValue=false){
   const {name}=original;
   const browserMode=key==='browser_use'&&typeof value==='string';
   if(permissionChangeBusy||bulkActionBusy||pendingAgentAction(name))return;
-  if(key!=='permissions'){
+  if(key!=='permissions'&&!sameValue){
     const setting=agentPermissionSetting(original,key,permissionApi);
     if(value===(browserMode?setting.mode:setting.value))return;
   }
@@ -8060,7 +8068,8 @@ async function changeAgentPermission(original,key,value){
     });
     if(tab){tab.accepted=true;reconnectPermissionRestartTab(name,tab);}
     const warning=typeof result.warning==='string'?OrreryDemo.mask(result.warning):'';
-    showToast(`Resume accepted for ${label} with updated permissions.${warning?' · '+warning:''}`,false,warning?12000:undefined);
+    showToast(sameValue?`Restart accepted for ${label} with its current permissions.${warning?' · '+warning:''}`
+      :`Resume accepted for ${label} with updated permissions.${warning?' · '+warning:''}`,false,warning?12000:undefined);
     if(warning)toastEl.classList.add('multiline');
   }catch(error){
     if(tab)finishPermissionRestart(name,{failed:true});
