@@ -50,12 +50,10 @@ scripts/install-gemini-provider.sh --configure-mcp
 <a id="usage-left-に利用枠を表示"></a>
 ## Usage left の Antigravity の利用枠
 
-Antigravity（Gemini）の利用枠は取得しません。消費者のプランでは、`agy -p /usage` を
+Antigravity（Gemini）の利用枠は取得せず、**Usage left** にも表示しません。消費者のプランでは、`agy -p /usage` を
 third-party のアプリから呼ぶ形が、読み取り専用でも Google にサポートされていないためです
 （[Forum の回答](https://discuss.ai.google.dev/t/tos-clarification-read-only-agy-p-usage-credits-from-acp-clients-or-native-quota-surface/203283)、2026-11-23）。
-`antigravity-quota.enabled` を置いても `agy` は起動せず、**Usage left** の
-**Antigravity (Gemini)** は理由つきの値なし（`consumer_quota_official_app_only`）になります。
-利用枠は公式の Antigravity の画面で確認してください。
+`antigravity-quota.enabled` は使いません。利用枠は公式の Antigravity の画面で確認してください。
 
 Gemini を他の agent に委任する場合も、消費者のサインインは使わず、`GEMINI_API_KEY`
 （Google AI Studio）か Gemini Enterprise を使ってください。詳しくは

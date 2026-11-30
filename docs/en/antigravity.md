@@ -51,13 +51,12 @@ and user settings. To remove a manually configured Mail MCP entry, run
 <a id="show-account-quota-in-usage-left"></a>
 ## Antigravity quota in Usage left
 
-ORRERY does not read Antigravity (Gemini) quota. On consumer plans, Google does
-not support calling `agy -p /usage` from a third-party application, even as a
-read-only command ([forum answer](https://discuss.ai.google.dev/t/tos-clarification-read-only-agy-p-usage-credits-from-acp-clients-or-native-quota-surface/203283), 2026-11-23).
-The `antigravity-quota.enabled` marker no longer starts `agy`; **Antigravity
-(Gemini)** under **Usage left** stays unavailable with a reason
-(`consumer_quota_official_app_only`). Read the number in the official
-Antigravity client.
+ORRERY does not read Antigravity (Gemini) quota and does not show it under
+**Usage left**. On consumer plans, Google does not support calling
+`agy -p /usage` from a third-party application, even as a read-only command
+([forum answer](https://discuss.ai.google.dev/t/tos-clarification-read-only-agy-p-usage-credits-from-acp-clients-or-native-quota-surface/203283), 2026-11-23).
+The `antigravity-quota.enabled` marker is not used. Read the number in the
+official Antigravity client.
 
 To delegate work to Gemini from another agent, do not use the consumer
 sign-in. Use a `GEMINI_API_KEY` (Google AI Studio) or Gemini Enterprise. See

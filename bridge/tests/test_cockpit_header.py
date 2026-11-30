@@ -12,8 +12,8 @@ def show_usage(evaluate):
         dict(provider='claude', status='ok', windows=[
             dict(label='5h', remaining_percent=9), dict(label='Weekly', remaining_percent=82)]),
         dict(provider='codex', status='ok', windows=[dict(label='Weekly', remaining_percent=100)]),
-        dict(provider='antigravity', status='ok', windows=[
-            dict(label='Daily', limit='Gemini Models', remaining_percent=45)]),
+        dict(provider='opencode-go', status='ok', windows=[
+            dict(label='Daily', limit='Models', remaining_percent=45)]),
         dict(provider='dsh', status='ok', measurement_kind='balance',
              balance=dict(total_balance='7.24', is_available=True), windows=[]),
     ]
@@ -38,13 +38,13 @@ def test_header_arcs_keep_binding_percent_balance_and_hover(tour_browser, theme)
         }), colors:[color('var(--theme-status-alert,#d2685e)'),color('var(--ln-local)'),color('var(--amber)')]};
     })()""")
     assert result['theme'] == theme
-    assert result['label'] == 'Usage left. Claude 9%, Codex 100%, Antigravity (Gemini) 45%, DeepSeek $7'
+    assert result['label'] == 'Usage left. Claude 9%, Codex 100%, OpenCode Go 45%, DeepSeek $7'
     assert [(p['name'], p['value'], p['amount']) for p in result['providers']] == [
-        ('claude', '9%', '9'), ('codex', '100%', '100'), ('antigravity', '45%', '45'), ('dsh', '$7', '')]
+        ('claude', '9%', '9'), ('codex', '100%', '100'), ('opencode-go', '45%', '45'), ('dsh', '$7', '')]
     assert [p['stroke'] for p in result['providers']] == [*result['colors'], None]
     assert [p['title'] for p in result['providers']] == [
         'Claude 5h: 9% left', 'Codex Weekly: 100% left',
-        'Antigravity (Gemini) Gemini Models · Daily: 45% left', 'DeepSeek: $7.24 · account available']
+        'OpenCode Go Models · Daily: 45% left', 'DeepSeek: $7.24 · account available']
 
 
 def test_header_controls_open_their_existing_surfaces(tour_browser):
@@ -62,7 +62,7 @@ def test_header_controls_open_their_existing_surfaces(tour_browser):
       OrreryRail.closePlanetarium();
       byId('networkBtn').click();const telemetry=byId('networkOverlay').classList.contains('on');
       byId('networkClose').click();
-      usageHidden=new Set(['claude','codex','antigravity','dsh']);renderUsagePill();renderUsagePopover();
+      usageHidden=new Set(['claude','codex','opencode-go','dsh']);renderUsagePill();renderUsagePopover();
       const fallback=byId('usageBtn').querySelector('.usage-fallback').getBoundingClientRect().width>0;
       byId('usageBtn').click();const usage=byId('usagePopover').matches(':popover-open');
       return {labels,symbols,settings,planetarium,telemetry,usage,fallback,clock:byId('clock').textContent};
