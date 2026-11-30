@@ -1,6 +1,6 @@
 """The usage popover as instruments: one row per provider, the closest window on the dial.
 
-The header strip keeps its own contract (see test_antigravity_usage and
+The header strip keeps its own contract (see test_reported_provider_usage and
 test_deepseek_usage); this file only pins the open ledger: which window owns the
 dial, that every window also gets a bar, what a provider without a reading looks
 like, how a balance is drawn, and how the arc moves when the numbers change.
