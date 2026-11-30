@@ -255,35 +255,43 @@ launch_browser() {
     esac
     nohup "$bin" "$@" >"$LOG_FILE" 2>&1 &
     # $! is the wrapper when one is in front of the browser (WSL's
-    # ~/.local/bin/chromium, for instance). Chrome's own PID is the one its
-    # SingletonLock names, so wait a bound for the lock and record that PID.
-    launched=$!
-    LAUNCHED_PID=$launched
-    BROWSER_PID=$launched
+    # ~/.local/bin/chromium, for instance). Take its start time now, before
+    # any wait, so a reused PID cannot supply a fresh timestamp later.
+    IMMEDIATE_PID=$!
+    LAUNCHED_PID=$IMMEDIATE_PID
+    BROWSER_PID=$IMMEDIATE_PID
     printf '%s\n' "$BROWSER_PID" > "$PID_FILE"
-    count=0
-    while [ "$count" -lt 30 ]; do
-        owner=$(lock_owner_pid "$profile")
-        if valid_pid "$owner"; then
-            BROWSER_PID=$owner
-            LAUNCHED_PID=$owner
-            printf '%s\n' "$BROWSER_PID" > "$PID_FILE"
-            break
-        fi
-        sleep 0.1
-        count=$((count + 1))
-    done
-    if [ "$BROWSER_PID" != "$launched" ]; then
-        printf '%s\n' "$launched" > "$WRAPPER_PID_FILE"
-        wrapper_started=$(process_start_time "$launched")
-        if [ -n "$wrapper_started" ]; then
-            printf '%s\n' "$wrapper_started" > "$WRAPPER_START_FILE"
-        fi
-    fi
     started=$(process_start_time "$BROWSER_PID")
     if [ -n "$started" ]; then
         printf '%s\n' "$started" > "$START_FILE"
     fi
+    # Only the lock can tell wrapper and browser apart; keep the immediate
+    # child as the wrapper candidate until adopt_owner looks at it.
+    printf '%s\n' "$IMMEDIATE_PID" > "$WRAPPER_PID_FILE"
+    if [ -n "$started" ]; then
+        printf '%s\n' "$started" > "$WRAPPER_START_FILE"
+    fi
+}
+
+adopt_owner() {
+    # Chrome writes SingletonLock before it opens DevTools, so a CDP-ready
+    # browser has one. Record the PID it names as the browser; without a lock
+    # there is no way to tell a wrapper from the browser it started.
+    owner=$(lock_owner_pid "$1")
+    if ! valid_pid "$owner"; then
+        return 1
+    fi
+    BROWSER_PID=$owner
+    LAUNCHED_PID=$owner
+    printf '%s\n' "$owner" > "$PID_FILE"
+    started=$(process_start_time "$owner")
+    if [ -n "$started" ]; then
+        printf '%s\n' "$started" > "$START_FILE"
+    fi
+    if [ "$owner" = "$IMMEDIATE_PID" ]; then
+        rm -f "$WRAPPER_PID_FILE" "$WRAPPER_START_FILE"
+    fi
+    return 0
 }
 
 start_browser() {
@@ -336,6 +344,13 @@ start_browser() {
             exit 1
         fi
         if cdp_ready "$port"; then
+            if ! adopt_owner "$profile"; then
+                trap - INT TERM
+                printf 'test-browser: browser did not write a SingletonLock\n' >&2
+                dump_log
+                stop_browser
+                exit 1
+            fi
             trap - INT TERM
             printf 'ORRERY_TEST_CDP_URL=http://127.0.0.1:%s\n' "$port"
             return

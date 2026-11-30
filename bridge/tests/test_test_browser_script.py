@@ -515,3 +515,48 @@ def test_stop_finds_the_owner_in_the_lock_when_the_pid_files_are_gone(tool):
         time.sleep(0.05)
     else:
         raise AssertionError("stop did not recover the browser PID from the lock")
+
+
+def test_stop_follows_a_slow_wrapper_that_locks_after_start(tool):
+    # The lock can appear later than any fixed grace period; it must still be
+    # the browser, not the wrapper, that stop records and signals.
+    fake = Path(tool["env"]["ORRERY_TEST_BROWSER_BIN"])
+    wrapper = tool["tmp"] / "slow-wrapper"
+    child_pid = tool["tmp"] / "slow-child.pid"
+    wrapper_pid = tool["tmp"] / "slow-wrapper.pid"
+    wrapper.write_text(
+        '#!/bin/sh\necho $$ > "$TB_WRAPPER_PID"\nsleep 8\n'
+        '"$TB_FAKE_BROWSER" "$@" &\necho $! > "$TB_CHILD_PID"\nwait\n',
+        encoding="utf-8")
+    wrapper.chmod(0o755)
+    env = dict(tool["env"], ORRERY_TEST_BROWSER_BIN=str(wrapper),
+               TB_FAKE_BROWSER=str(fake), TB_CHILD_PID=str(child_pid),
+               TB_WRAPPER_PID=str(wrapper_pid))
+    started = subprocess.run([str(tool["script"]), "start"], env=env,
+                             text=True, capture_output=True, timeout=30)
+    assert started.returncode == 0, started.stderr
+    _url(started)
+    pid = int(child_pid.read_text())
+    wpid = int(wrapper_pid.read_text())
+    try:
+        recorded = int((_state_dir(tool) / "pid").read_text())
+        assert recorded == pid, "PID_FILE names the wrapper, not the browser"
+        stopped = subprocess.run([str(tool["script"]), "stop"], env=env,
+                                 text=True, capture_output=True, timeout=20)
+        assert stopped.returncode == 0, stopped.stderr
+        for target in (pid, wpid):
+            for _ in range(100):
+                try:
+                    os.kill(target, 0)
+                except ProcessLookupError:
+                    break
+                time.sleep(0.05)
+            else:
+                raise AssertionError(f"stop left process {target} behind")
+    finally:
+        for target in (pid, wpid):
+            try:
+                os.kill(target, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        _stop_quietly(tool)
