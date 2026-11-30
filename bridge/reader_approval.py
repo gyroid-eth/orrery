@@ -72,7 +72,7 @@ class ApprovalNotSent(RuntimeError):
 def _cancel_only(text, harness):
     value = parse_cancel_only(text, harness)
     if value:
-        value['default'] = 1
+        value['default'] = 0
     return value
 
 
