@@ -70,6 +70,28 @@ the other restarts the isolated tmux server with the same session name and
 pane ID but a newer `#{session_created}`, and requires the stale marker to be
 absent.
 
+## Browser tests (CDP)
+
+`test_cockpit_tour.py`, `test_button_language_browser.py`, and
+`test_tooltip.py` connect to an existing CDP browser when
+`ORRERY_TEST_CDP_URL` is set; they never launch one. From `bridge/`, start the
+repository's throwaway browser instead of using your own Chrome:
+
+```sh
+export "$(../scripts/test-browser.sh start)"
+python -m pytest -q -n 1 tests/test_cockpit_tour.py \
+  tests/test_button_language_browser.py tests/test_tooltip.py
+../scripts/test-browser.sh stop
+```
+
+`start` prints `ORRERY_TEST_CDP_URL=http://127.0.0.1:<port>` and picks a free
+loopback port, a temporary profile under `$TMPDIR`, and Chrome for Testing,
+Chromium, or Google Chrome. `url` prints the same assignment and reuses a live
+browser. It always passes `--use-mock-keychain --password-store=basic`, so
+macOS does not ask for the Chrome Safe Storage keychain password. It never
+reads or writes the normal Chrome profile, and `stop` removes the temporary
+profile. Set `ORRERY_TEST_BROWSER_BIN` to choose a specific browser executable.
+
 ## Safety rules
 
 - Never point this suite at an existing agent or user tmux session.

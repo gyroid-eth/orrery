@@ -276,7 +276,8 @@ AGENTS = [{
 @pytest.fixture
 def cockpit():
     if not CDP:
-        pytest.skip("set ORRERY_TEST_CDP_URL to an existing test browser")
+        pytest.skip("set ORRERY_TEST_CDP_URL to an existing test browser "
+                    "(or run scripts/test-browser.sh start and export its output)")
     sys.path.insert(0, str(BRIDGE.parent))
     from tools.theme_axis_browser_test import _WebSocket
 
