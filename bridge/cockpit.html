@@ -1428,6 +1428,19 @@
     background:var(--panel-2);color:var(--ink);font:inherit;font-size:11.5px;letter-spacing:.01em;
   }
   .settings-select:focus-visible{border-color:rgb(var(--theme-accent-rgb) / .45);outline:none}
+  .settings-select:disabled{opacity:.45;cursor:not-allowed}
+  /* Settings → Protected folders: the Telemetry ledger, listed and edited.
+     A row enters like a tag (designbookmark.com/motion "Tag input"): a short
+     spring from 98.5% and 2px down, no bounce past 100%. */
+  .protected-folders{display:flex;flex-direction:column;gap:1px;margin:10px 0}
+  .protected-folder{display:flex;align-items:center;gap:8px;min-height:26px;
+    animation:protected-folder-in .18s cubic-bezier(.2,.9,.25,1.12)}
+  .protected-folder-path{flex:1 1 auto;min-width:0;direction:ltr;text-align:left;overflow-wrap:anywhere;
+    color:var(--ink-dim);font-family:var(--mono);font-size:10.5px;line-height:1.45}
+  .protected-folder .oc-btn{flex:0 0 auto}
+  .protected-folders-add{display:flex;align-items:center;gap:6px}
+  .protected-folders-add .settings-select{flex:1 1 auto;min-width:0;font-family:var(--mono);font-size:10.5px}
+  @keyframes protected-folder-in{from{opacity:0;transform:translateY(2px) scale(.985)}to{opacity:1;transform:none}}
   /* Below 640px the rail turns into a strip above the stage: one column. */
   @media(max-width:640px){
     .settings-popover{inset:auto 8px 8px 8px;width:auto;max-height:calc(100vh - 16px)}
@@ -1446,6 +1459,7 @@
   }
   @media(prefers-reduced-motion:reduce){
     .settings-rail-item,.settings-switch input,.settings-switch input::after{transition:none}
+    .protected-folder{animation:none}
   }
   /* ── Settings → Phone: the reader belongs to Telemetry; this only shows and switches it ── */
   .phone-badge{margin-left:8px;padding:1px 6px;border:1px solid var(--hair);border-radius:4px;font-size:9.5px;letter-spacing:.01em;color:var(--ink-faint)}
@@ -1964,6 +1978,27 @@
       <div class="settings-section-title" id="usageSettingsTitle">Usage</div>
       <div class="settings-help">Choose which providers appear in the header and its usage details.</div>
       <div id="usageProviderRows"></div>
+    </section>
+    <section data-settings-block="protected-folders" data-settings-label="Protected folders" aria-labelledby="protectedFoldersTitle">
+      <div class="settings-block-head">
+        <div class="settings-section-title" id="protectedFoldersTitle">Protected folders</div>
+        <button class="oc-btn oc-btn--quiet oc-btn--s settings-reset" id="protectedFoldersRefresh" type="button"
+                title="Check again" aria-label="Check again" data-icon="reboot"></button>
+      </div>
+      <div class="settings-help" id="protectedFoldersState" role="status">Checking…</div>
+      <div class="settings-help" id="protectedFoldersNote"></div>
+      <div class="protected-folders" id="protectedFoldersList"></div>
+      <div class="settings-row">
+        <div class="protected-folders-add">
+          <input class="settings-select" id="protectedFoldersPath" type="text" spellcheck="false" autocomplete="off"
+                 placeholder="/absolute/folder" aria-label="Folder path" aria-describedby="protectedFoldersResult">
+          <button class="oc-btn oc-btn--standard oc-btn--s" id="protectedFoldersCheck" type="button"
+                  title="Check a folder" aria-label="Check a folder" data-icon="search"></button>
+          <button class="oc-btn oc-btn--standard oc-btn--s" id="protectedFoldersAdd" type="button"
+                  title="Add a folder" aria-label="Add a folder" data-icon="plus"></button>
+        </div>
+        <div class="settings-help" id="protectedFoldersResult" role="status" hidden></div>
+      </div>
     </section>
     <section data-settings-block="terminal" data-settings-label="Terminal" aria-labelledby="terminalSettingsTitle">
       <div class="settings-block-head">
@@ -11664,6 +11699,7 @@ const openMailFilePreview=(()=>{
 <script src="cockpit_tour.js"></script>
 <script src="cockpit_full_tour.js"></script>
 <script src="phone_settings.js"></script>
+<script src="protected_folders.js"></script>
 <script src="tooltip.js"></script>
 <script src="settings_rail.js"></script>
 <script>
