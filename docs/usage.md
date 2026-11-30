@@ -174,7 +174,7 @@ Settings の `Usage` で、Claude・Codex・Antigravity（Gemini を含む）・
 
 - Claude: Claude Code が保持している OAuth token で、Anthropic の usage endpoint を読みます（token は読むだけで、更新や書き戻しはしない）
 - Codex: `codex app-server` の `account/rateLimits/read`
-- Antigravity: ORRERY Telemetry が読み取り専用の `agy -p /usage` で取得した枠を再利用します（cockpit 自身からの追加問い合わせなし）
+- Antigravity: 取得しません。消費者のプランでは third-party のアプリから `agy -p /usage` を呼ぶ形が Google にサポートされていないためです。利用枠は公式の Antigravity の画面で確認してください。
 - cockpit は 1 分ごと（tab が見えている間）、pill を開いたとき、tab に戻ったときに読み直します。ORRERY backend は同じ値を 60 秒 cache します。provider への問い合わせの頻度は ORRERY Telemetry が決めます（Claude は約 10 分に 1 回）
 
 **古くなったとき・取れないとき**: 取得に失敗した間は、前回の値を残したまま、pill の数字を薄くし、`Usage left` の見出しに `· stale` を付けます。取れない理由は見出しの右に出ます。

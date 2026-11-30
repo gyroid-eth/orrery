@@ -47,23 +47,19 @@ scripts/install-gemini-provider.sh --configure-mcp
 利用者の設定を保持します。手動で追加した Mail MCP を外す場合は、先に
 `~/.agentstack/bin/agentstack-gemini-setup --uninstall` を実行します。
 
-## Usage left に利用枠を表示
+<a id="usage-left-に利用枠を表示"></a>
+## Usage left の Antigravity の利用枠
 
-利用枠を表示する場合は、利用者の了承を得て Dashboard の runtime ディレクトリに
-`antigravity-quota.enabled` を作ります。標準の導入先なら次の手順です。
-`AGENTSTACK_RUNTIME_DIR` をカスタマイズした場合は、Dashboard サービスが使う設定値を指定します。
+Antigravity（Gemini）の利用枠は取得しません。消費者のプランでは、`agy -p /usage` を
+third-party のアプリから呼ぶ形が、読み取り専用でも Google にサポートされていないためです
+（[Forum の回答](https://discuss.ai.google.dev/t/tos-clarification-read-only-agy-p-usage-credits-from-acp-clients-or-native-quota-surface/203283)、2026-11-23）。
+`antigravity-quota.enabled` を置いても `agy` は起動せず、**Usage left** の
+**Antigravity (Gemini)** は理由つきの値なし（`consumer_quota_official_app_only`）になります。
+利用枠は公式の Antigravity の画面で確認してください。
 
-```sh
-quota_runtime="$HOME/.agentstack/runtime"
-test -d "$quota_runtime" && touch "$quota_runtime/antigravity-quota.enabled"
-```
-
-有効にすると Dashboard は `agy -p /usage --output-format json` でサインイン済みの
-アカウントの利用枠を読みます。CLI 1.1.24 以降が必要です。導入後は Cockpit の
-**Usage left** で **Antigravity (Gemini)** を確認します。初回の取得や、すでに表示されている
-`unavailable` の更新には、キャッシュ分の最大約3分かかることがあります。
-`unavailable / no windows` が続く場合は、marker の場所、CLI のバージョン、サインインを確認し、
-`agy -p /usage --output-format json` が利用枠を返すか確認します。利用枠の表示には Gemini API キーは不要です。
+Gemini を他の agent に委任する場合も、消費者のサインインは使わず、`GEMINI_API_KEY`
+（Google AI Studio）か Gemini Enterprise を使ってください。詳しくは
+[Antigravity の注意](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/antigravity.md#gemini-consumer-terms)を参照してください。
 
 ## Top-level launcher
 
