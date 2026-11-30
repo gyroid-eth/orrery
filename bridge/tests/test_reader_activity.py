@@ -22,7 +22,7 @@ def opened(cockpit, theme='dark', layout='desktop'):
 @pytest.mark.parametrize('state,elapsed,running,label',[
     ('work','2m05s',True,'Working'),('work',None,True,'Working'),
     ('wait','3m',True,'Waiting'),('ask','3m',True,'Waiting for you'),
-    ('question',None,True,'Waiting for you'),(None,'3m',True,None),
+    ('question',None,True,'Waiting for you'),('stalled','3m',True,'Stalled'),(None,'3m',True,None),
     ('unknown','3m',True,None),('work','3m',False,None),
 ])
 def test_activity_uses_the_agent_state_and_only_reported_elapsed(cockpit,theme,state,elapsed,running,label):
@@ -96,3 +96,14 @@ def test_question_uses_existing_alert_red_with_readable_contrast(cockpit,theme):
     ratio=(high+.05)/(low+.05)
     print('activity contrast',theme,colors,ratio)
     assert ratio>=4.5
+
+
+@pytest.mark.parametrize('theme',['dark','light'])
+def test_stalled_activity_titles_the_recorded_reason(cockpit,theme):
+    js,wait,client=opened(cockpit,theme)
+    js('Object.assign(currentAgents.find(a=>a.name==="ReviewFixture"),'
+       '{act_state:"stalled",running:true,stall_reason:"the last turn hit the output limit"});'
+       'document.dispatchEvent(new Event("oc:agents"))')
+    wait("document.querySelector('.conversation-activity:not([hidden]) .conversation-activity-label')")
+    assert js("document.querySelector('.conversation-activity-label').textContent") == 'Stalled'
+    assert js("document.querySelector('.conversation-activity').title") == 'the last turn hit the output limit'
