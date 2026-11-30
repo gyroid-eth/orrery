@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from reader_approval import READ_CHOICES, parse_screen
-from test_reader_approval import Bridge, _choice_coordinator
+from test_reader_approval import Bridge, COMMAND, MCP, READ, _choice_coordinator
 
 
 FIXTURES = Path(__file__).parent / 'fixtures'
@@ -113,6 +113,29 @@ def test_ellipsis_in_choice_or_question_is_not_read():
                                  'テストです。はい／いいえ どちらか…')):
         value = parse_screen(changed, 'node', 'claude')
         assert value is None or value['kind'] != 'question'
+
+
+@pytest.mark.parametrize('text,command', [
+    (COMMAND.replace('run.sh', 'run.sh --del…'), 'codex'),
+    (COMMAND.replace('run.sh', 'run.sh --del...'), 'codex'),
+    (READ.replace('~/fixture/PUBLIC.json', '~/…/notes.md'), 'claude'),
+    (READ.replace('Allow this read outside the working directories?',
+                  'Allow this read …?'), 'claude'),
+    (COMMAND.replace('Read a generated fixture outside the sandbox.',
+                     'Read a generated ….'), 'codex'),
+    (MCP.replace('message_id: 9', 'message_id: …'), 'codex'),
+    (fixture('reader_read_60.txt').replace('Sandboxed reads', 'Sandboxed …'), 'claude'),
+])
+def test_ellipsis_inside_a_known_menu_is_not_read(text, command):
+    assert parse_screen(text, command, command) is None
+
+
+def test_ellipsis_only_in_the_startup_header_is_read():
+    header = (' ▐▛███▛█   Codex v1.2.3\n'
+              '▝▜██████▀  Fixture Model · Fixture Plan\n'
+              ' ▝▝   ▝▝   ~/…/project\n\n')
+    assert parse_screen(header + COMMAND, 'codex', 'codex')['kind'] == 'command'
+    assert parse_screen(header + READ, 'claude', 'claude')['kind'] == 'read'
 
 
 def test_read_menu_ignores_header_ellipsis_and_joins_footer():

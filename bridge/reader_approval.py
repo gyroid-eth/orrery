@@ -26,6 +26,18 @@ READ_RULE = re.compile(r'^[─╌]{3,}$')
 READ_LINE = re.compile(r'^Read\((?:~/|/)[^\r\n]+\)$')
 
 
+STARTUP_HEADER = re.compile(
+    r'^\s*(?:[▐▝▛▜]|Claude Code v\d|Codex(?: CLI)? v?\d|\S+ \d+(?:\.\d+)? · )'
+    r'|^[~/].*$')
+
+
+def _strip_startup_header(lines):
+    index = 0
+    while index < len(lines) and STARTUP_HEADER.match(lines[index]):
+        index += 1
+    return lines[index:]
+
+
 def _parse_read_menu(lines, text):
     """The Claude read menu, including its ruled, explained and wrapped form."""
     opt = next((i for i, line in enumerate(lines) if OPTION.fullmatch(line)), None)
@@ -100,11 +112,15 @@ def parse_screen(text, command, harness=None):
     starts = [i for i, line in enumerate(lines) if len(line)-len(line.lstrip(' '))<=2 and line.lstrip(' ').startswith(HEADINGS)]
     if len(starts) != 1:
         return _cancel_only(text, harness, command)
-    prefix = [line.strip() for line in lines[:starts[0]] if line.strip()]
+    prefix = _strip_startup_header([line.strip() for line in lines[:starts[0]] if line.strip()])
     lines = lines[starts[0]:]
     while lines and not lines[-1]:
         lines.pop()
     if not lines:
+        return None
+    # The startup header above the heading may shorten a path with "...";
+    # anything cut inside the menu itself cannot be reviewed safely.
+    if any(c in line for line in lines for c in ('…', '...')):
         return None
     join_wrapped_hint(lines)
     footer = lines.pop().strip()
