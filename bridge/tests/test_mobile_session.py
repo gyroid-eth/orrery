@@ -361,3 +361,53 @@ def test_saved_send_revocation_reaches_an_already_accepted_request(tmp_path, ree
         assert result == dict(ok=False, stopped=True, error="Resume skipped because Send from phone was turned off")
         assert writes == ["/api/jump", "/api/exit"]
     asyncio.run(run())
+
+
+def test_off_restart_is_a_same_value_permission_change():
+    async def run():
+        original = roster_row()
+        original["permission_controls"]["computer_use"]["value"] = "off"
+        original["permission_batch"] = True
+        stopped = roster_row(running=False)
+        stopped["permission_controls"]["computer_use"]["value"] = "off"
+        stopped["permission_controls"]["computer_use"]["action"] = "resume"
+        stopped["permission_batch"] = True
+        stopped["session_action_revision"] = LAUNCH
+        calls = []
+        async def dashboard(path, payload=None, *, timeout):
+            calls.append((path, payload))
+            if path == "/api/agents":
+                return {"agents":[stopped if any(route == "/api/exit" for route, _ in calls) else original]}
+            if path == "/api/exit":
+                return {"ok": True}
+            if payload and payload.get("check_only"):
+                return {"ok": True, "action": "validated"}
+            return {"ok": True, "action": "resumed", "tools_changed": True}
+        controls = MobileSessions(SessionActions(dashboard), lambda: True)
+        view = await controls.request(dict(action="view", name=NAME), SCOPE, permission_batch=True)
+        result = await controls.request(dict(action="computer_use", value="off",
+                                             ticket=view["ticket"]), SCOPE)
+        assert result == {"ok": True, "result": "restarted", "warning": ""}
+        jump = [payload for path, payload in calls if path == "/api/jump" and payload.get("permission")]
+        assert jump and jump[-1]["permission"] == {
+            "history_session_id": "fixture-history", "computer_use": "off"}
+    asyncio.run(run())
+
+
+def test_computer_unavailable_reaches_the_reader_controls():
+    async def run():
+        row = roster_row("claude")
+        row["permission_controls"]["computer_use"]["unavailable"] = {
+            "view": {"reason": "cua-driver is not in ~/.claude.json"},
+            "control": {"reason": "cua-driver is not in ~/.claude.json"},
+        }
+        async def dashboard(path, *, timeout):
+            return {"agents": [row]}
+        controls = MobileSessions(SessionActions(dashboard), lambda: True)
+        result = await controls.request(dict(action="view", name=NAME), SCOPE, permission_batch=True)
+        assert result["controls"]["computer_use"]["unavailable"] == {
+            "view": "cua-driver is not in ~/.claude.json",
+            "control": "cua-driver is not in ~/.claude.json",
+        }
+        assert result["controls"]["computer_use"]["options"] == ["off", "view", "control"]
+    asyncio.run(run())

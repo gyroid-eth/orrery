@@ -1085,3 +1085,14 @@ def test_phone_restart_progress_keeps_the_desktop_row_and_tab_while_the_roster_i
     """)
     wait("!permissionRestarts.has('CopperFixture')&&activeId==='%143'")
     assert js("tiles.get('CopperFixture')===originalTile && sessionGroups.get('CopperFixture').el===originalGroup")
+
+
+@pytest.mark.parametrize('roster', [55], indirect=True)
+def test_off_choice_opens_an_enabled_restart_without_a_change(roster):
+    js, wait, state = roster
+    js("Object.assign(currentAgentNamed('CopperFixture'),{permission_controls:"
+       "{computer_use:{value:'off',can_change:true,action:'restart'}}});"
+       "showAgentDetail(tiles.get('CopperFixture'));"
+       "agentDetail.querySelector('[data-computer=off]').click()")
+    assert js("permissionConfirm.open && !permissionApply.disabled")
+    assert js("permissionConfirm.textContent").find('its current permissions') >= 0

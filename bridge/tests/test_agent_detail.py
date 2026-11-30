@@ -224,3 +224,19 @@ def test_known_context_fields_render_independently_and_home_matches_on_a_path_bo
     assert "<span>1M</span>" in capacity_only
     assert "agent-detail-meter" not in capacity_only
     assert 'class="agent-detail-value agent-detail-directory">~</span>' in capacity_only
+
+
+def test_missing_cua_driver_disables_view_and_control_with_the_reason():
+    reason = "MCP server 'cua-driver' is not in ~/.claude.json. Add it or choose Off."
+    markup = render({
+        "name": "FixtureAgent", "running": True, "harness_kind": "claude",
+        "computer_use": "off",
+        "permission_controls": {
+            "computer_use": {"value": "off", "can_change": True, "action": "restart",
+                             "unavailable": {"view": {"reason": reason}, "control": {"reason": reason}}},
+        },
+    }, api=54)
+    assert 'data-computer="off" aria-pressed="true"' in markup
+    assert 'data-computer="view" aria-pressed="false"' in markup and 'disabled' in markup
+    assert f'title="Computer use: View ({reason})" disabled' in markup
+    assert reason in markup
