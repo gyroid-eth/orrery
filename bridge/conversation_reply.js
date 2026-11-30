@@ -21,7 +21,19 @@
       quote=lines.slice(2,end).map(line=>line.slice(2)).join('\n');
       reply=lines.slice(end+1).join('\n');
     }
-    return quote.trim()&&reply.trim()?{agent,ts,id,quote,reply}:null;
+    return quote.trim()&&reply.trim()?{agent,role,ts,id,quote,reply}:null;
+  }
+  const normalize=value=>String(value||'').replace(/\s+/gu,' ').trim();
+  function matches(sentText,recordText,{truncated=false}={}){
+    const sent=parse(sentText),record=parse(recordText);
+    if(!sent||!record)return false;
+    // The reference header's timestamp is decorative: Antigravity writes the
+    // turn time there, while the composer kept the quoted message's time.
+    // The quoted message id, sender, role, quote and reply identify the send.
+    if(sent.agent!==record.agent||sent.id!==record.id||sent.role!==record.role)return false;
+    if(normalize(sent.quote)!==normalize(record.quote))return false;
+    const expected=normalize(sent.reply),actual=normalize(record.reply);
+    return truncated?expected.startsWith(actual):expected===actual;
   }
   function mount({host,input,getTarget,onError=()=>{}}){
     let reference=null,target=null;
@@ -99,5 +111,5 @@
     return Object.freeze({add,guard,compose,clear,get document(){return reference?.kind==='document'?reference:null;},
       get hasReference(){return Boolean(reference);},dispose(){observer.disconnect();clear();card.remove();}});
   }
-  root.OrreryConversationReply=Object.freeze({mount,parse});
+  root.OrreryConversationReply=Object.freeze({mount,parse,matches});
 })(window);
