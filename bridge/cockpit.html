@@ -419,6 +419,7 @@
   .agent.ask .agent-status,.agent.question .agent-status{
     background:var(--theme-status-alert,#ff6a5d);border-color:var(--theme-status-alert,#ff6a5d)
   }
+  .agent.stalled .agent-status{background:var(--amber);border-color:var(--amber)}
   .agent:not(.pinned):is(:hover,:focus-within) .agent-status,.agent.pinned .agent-status,
   .roster.select-mode .agent-status{opacity:0}
   .agent .crow1{align-items:center;gap:2px}
@@ -442,6 +443,9 @@
     min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
   }
   .roster-role[hidden]{display:none}
+  .roster-stall{font:calc(var(--left-text-size,13px) * 9.5 / 13)/1.3 var(--mono);
+    color:var(--amber);letter-spacing:.08em}
+  .roster-stall[hidden]{display:none}
   .roster-runtime{
     display:flex;align-items:center;gap:7px;min-width:0;
     font:calc(var(--left-text-size,13px) * 11 / 13)/1.3 var(--rail-sans);color:var(--ink-dim);
@@ -6883,7 +6887,7 @@ function paintPaneHeading(heading,session,status,active=false){
   const working=Boolean(active&&agent&&agent.running===true&&agent.act_state==='work');
   logo.classList.toggle('is-working',working);
   const state=agent&&agent.running===true?agent.act_state:null;
-  const activity=state==='work'?'Working':state==='ask'||state==='question'?'Waiting for you':state==='wait'?'Waiting':'';
+  const activity=state==='work'?'Working':state==='ask'||state==='question'?'Waiting for you':state==='wait'?'Waiting':state==='stalled'?(agent.stall_reason||'Stalled'):'';
   logo.title=logo.ariaLabel=[provider?provider.label:'Agent',local?'Local':'',activity,status].filter(Boolean).join(' · ');
   const label=paneHeadingModel(agent);model.hidden=!label.text;model.textContent=label.text;model.title=label.title;
 }
@@ -7351,7 +7355,7 @@ function renderCrewCounts(live){
   const need=running.filter(agentNeedsYou).length;
   setText(document.getElementById('needCount'),need);
   setText(document.getElementById('crewWork'),running.filter(a=>a.act_state==='work').length);
-  setText(document.getElementById('crewWait'),running.filter(a=>a.act_state==='wait').length);
+  setText(document.getElementById('crewWait'),running.filter(a=>a.act_state==='wait'||a.act_state==='stalled').length);
   const chip=document.getElementById('needChip');
   setHidden(chip,need===0);
   if(!need&&needOnly){needOnly=false;chip.setAttribute('aria-pressed','false');}
@@ -8104,6 +8108,7 @@ function tileFor(a){
       <div class="cbody">
         <div class="crow1"><span class="cname"></span><button class="oc-btn oc-btn--quiet oc-btn--s roster-fold" type="button" aria-label="Expand agent" title="Expand agent" hidden>${window.OrreryIcons?.markup('chevron-right')||''}<span class="roster-fold-count" aria-hidden="true"></span></button><button class="oc-btn oc-btn--quiet oc-btn--s name-copy" type="button" aria-label="Copy name" title="Copy name">${window.OrreryIcons?.markup('copy')||''}</button></div>
         <span class="roster-role" hidden></span>
+        <span class="roster-stall" hidden>STALLED</span>
         <span class="roster-runtime" hidden><span class="roster-model" hidden></span>
           <span class="roster-context" role="meter" aria-label="Context usage" aria-valuemin="0" aria-valuemax="100" hidden>
             <span class="agent-detail-meter" aria-hidden="true"><i></i></span><span aria-hidden="true"></span>
@@ -8141,9 +8146,13 @@ function paintTile(el,a){
   el.classList.toggle('working',a.running&&a.act_state==='work');
   el.classList.toggle('ask',a.running&&a.act_state==='ask');
   el.classList.toggle('question',a.running&&a.act_state==='question');
+  el.classList.toggle('stalled',a.running&&a.act_state==='stalled');
   el.classList.toggle('sel',a.name===selectedAgent);
   const label=action?`${action} ${OrreryDemo.mask(a.name)}…`:'';
-  const status=label||starting||(!a.running?'Offline':agentNeedsYou(a)?'Needs your input':a.act_state==='work'?'Working':'Waiting');
+  const status=label||starting||(!a.running?'Offline':agentNeedsYou(a)?'Needs your input':a.act_state==='work'?'Working':a.act_state==='stalled'?('Stalled · '+(a.stall_reason||'the last turn did not finish')):'Waiting');
+  const stall=el.querySelector('.roster-stall');
+  setHidden(stall,!(a.running&&a.act_state==='stalled'));
+  setTitle(stall,a.stall_reason||'Stalled');
   const dot=el.querySelector('.agent-status');
   dot.toggleAttribute('data-pending-action',Boolean(action||starting));
   setAttr(dot,'aria-label',status);

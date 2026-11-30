@@ -278,10 +278,12 @@ html[data-color-theme="light"] .conversation-diff-remove{color:#9b2d2d}
 .conversation-activity[data-state="work"] .conversation-activity-mark{display:none}
 .conversation-activity[data-state="wait"]{color:var(--ink-dim)}
 .conversation-activity[data-state="question"]{color:var(--theme-status-alert,#d2685e)}
+.conversation-activity[data-state="stalled"]{color:var(--amber)}
 .conversation-activity-mark{display:inline-flex;align-items:center;gap:4px;width:24px;flex:none}
 .conversation-activity-mark::before{font:12px/1 var(--mono)}
 .conversation-activity[data-state="question"] .conversation-activity-mark::before{content:'?';display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;border:1px solid currentColor;border-radius:3px;font-weight:600}
 .conversation-activity[data-state="wait"] .conversation-activity-mark::before{content:'—'}
+.conversation-activity[data-state="stalled"] .conversation-activity-mark::before{content:'!'}
 .conversation-activity-label{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .conversation-activity-time{flex:0 1 auto;min-width:0;max-width:35%;overflow:hidden;text-overflow:ellipsis;color:var(--ink-dim);font-size:calc(var(--conversation-text-size) * 10 / 13)}
 .conversation-activity-copy{min-width:0;overflow:hidden;text-overflow:ellipsis}

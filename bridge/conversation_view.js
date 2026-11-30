@@ -294,9 +294,9 @@
       if(process.hidden===compacting)process.hidden=!compacting;
       const phaseTime=compacting&&typeof current.reader_phase_elapsed==='string'?current.reader_phase_elapsed:'';
       if(processTime.textContent!==phaseTime)processTime.textContent=phaseTime;
-      const state=opened&&presented&&current.running===true&&['work','wait','ask','question'].includes(current.act_state)?
+      const state=opened&&presented&&current.running===true&&['work','wait','ask','question','stalled'].includes(current.act_state)?
         (current.act_state==='ask'?'question':current.act_state):'';
-      const label=state==='work'?'Working':state==='wait'?'Idle':state?'Waiting for you':'';
+      const label=state==='work'?'Working':state==='wait'?'Idle':state==='stalled'?'Stalled':state?'Waiting for you':'';
       const elapsed=state==='work'&&typeof current.work_disp==='string'?current.work_disp.trim():'';
       activityEl.classList.toggle('activity-paused',document.hidden||!presented||!opened);
       panel.classList.toggle('conversation-inactive',document.hidden||!presented||!opened);
@@ -309,7 +309,7 @@
       activityEl.hidden=hidden;activityEl.dataset.state=state;
       if(activityLabel.textContent!==label)activityLabel.textContent=label;
       activityTime.textContent=elapsed?'· '+elapsed:'';
-      activityEl.title=label+(elapsed?' · '+elapsed:'');
+      activityEl.title=(state==='stalled'?(current.stall_reason||'Stalled'):label)+(elapsed?' · '+elapsed:'');
       if(maintainPosition&&opened&&presented){
         if(atBottom)scroll.scrollTop=scroll.scrollHeight;
         position();if(atBottom)remember(true);
