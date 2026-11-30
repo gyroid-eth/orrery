@@ -89,7 +89,8 @@
 .conversation-tool-group{display:flex;align-items:center;gap:6px;width:100%;min-width:0;padding:12px 0;border:0;border-bottom:1px solid var(--hair-2);background:transparent;color:var(--ink-dim);font:calc(var(--conversation-text-size) * 10 / 13)/1.6 var(--mono);text-align:left;cursor:pointer}
 .conversation-tool-group:hover{color:var(--ink);background:rgb(var(--theme-ink-rgb) / .035)}
 .conversation-tool-group:focus-visible{outline:2px solid var(--amber);outline-offset:-2px}
-.conversation-tool-arrow{flex:none;color:var(--amber)}
+.conversation-tool-arrow{display:inline-flex;align-items:center;justify-content:center;flex:none;width:12px;height:12px;color:var(--amber)}
+.conversation-tool-arrow .oc-icon{display:block;width:12px;height:12px}
 .conversation-tool-group[aria-expanded="true"] .conversation-tool-arrow{transform:rotate(90deg)}
 .conversation-tool-count{flex:none;white-space:nowrap}
 .conversation-tool-names{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

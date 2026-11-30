@@ -44,7 +44,13 @@
       const name=button.getAttribute('data-icon');
       const markup=window.OrreryIcons?.markup(name);
       if(!markup)return;
-      button.innerHTML=markup;
+      // A key may own a live label (e.g. Reboot's Confirm/Rebooting… span).
+      // Put the icon before those children instead of replacing the button.
+      if(button.childElementCount){
+        const template=document.createElement('template');
+        template.innerHTML=markup;
+        button.insertBefore(template.content,button.firstChild);
+      }else button.innerHTML=markup;
       button.setAttribute('data-icon-ready','1');
     });
   }

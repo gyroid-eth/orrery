@@ -437,7 +437,7 @@
               changeTail(()=>{row.classList.add('submission-expanded');paintSubmissionExpansion();},false);
               event.target.scrollIntoView({block:'nearest'});remember(true);
             });
-            const more=document.createElement('button');more.type='button';more.className='oc-btn oc-btn--quiet oc-btn--s conversation-submission-more';more.hidden=true;more.innerHTML=root.OrreryIcons?.markup('chevron-down')||'';
+            const more=document.createElement('button');more.type='button';more.className='oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text conversation-submission-more';more.hidden=true;more.innerHTML=root.OrreryIcons?.markup('chevron-down')||'';
             more.addEventListener('click',()=>changeTail(()=>{row.classList.toggle('submission-expanded');paintSubmissionExpansion();},false));
             const label=document.createElement('div');label.className='conversation-byline';
             label.innerHTML='<span class="conversation-submission-mark" aria-hidden="true"></span><span class="conversation-submission-state"></span><span class="conversation-submission-recipient"></span>';

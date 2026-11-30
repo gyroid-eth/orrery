@@ -916,7 +916,7 @@ def test_dom_tour_window_runs_no_cockpit_behind_the_checklist(tour_browser):
         client.call('Input.dispatchKeyEvent', type='keyUp', key=key, modifiers=modifiers)
     result = evaluate("""JSON.stringify({
       cockpit:['jumpToAgent','sendPrompt','pollMail','startPoll'].filter(name=>name in window),
-      elements:[...document.body.children].filter(e=>e.tagName!=='SCRIPT').map(e=>e.className),
+      elements:[...document.body.children].filter(e=>e.tagName!=='SCRIPT'&&e.id!=='oc-icon-sprite').map(e=>e.className),
       palette:!!document.getElementById('paletteOverlay'),
       shown:!OrreryTour.firstFlight.el.hidden,solo:OrreryTour.firstFlight.solo})""")
     assert json.loads(result) == {'cockpit': [], 'elements': ['flight-guide solo'], 'palette': False,

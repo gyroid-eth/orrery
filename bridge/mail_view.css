@@ -24,7 +24,7 @@
 }
 .mailfilters .oc-btn{display:flex;width:100%;justify-content:flex-start;text-align:left;overflow-wrap:anywhere}
 .mailfilters .oc-btn[aria-pressed="true"]{color:var(--amber)}
-.mail-head .rail-icon[data-filtered] {background:var(--rail-selection);color:var(--amber)}
+.mail-head .oc-btn[data-filtered] {background:var(--rail-selection);color:var(--amber)}
 .mail-filter-summary {flex:none;padding:6px 16px 0}
 .mail-filter-summary[hidden] {display:none}
 .mail-clear-filter {

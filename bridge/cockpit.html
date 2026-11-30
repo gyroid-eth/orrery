@@ -518,7 +518,7 @@
   .roster.select-mode .agent.bulk-selected .bulk-check::after{opacity:1}
   .agent.offline-hint .agent-status{border-color:var(--theme-status-alert,#ff6a5d)}
   .roster-bulkbar{
-    margin:8px 10px 0;padding:8px 9px;display:flex;align-items:center;justify-content:space-between;gap:10px;
+    margin:8px 10px 0;padding:8px 9px;display:flex;align-items:center;justify-content:space-between;gap:6px 10px;flex-wrap:wrap;
     border:1px solid rgba(255,255,255,.09);border-top-color:rgb(var(--theme-accent-rgb) / .55);border-radius:7px;
     background:linear-gradient(180deg,rgba(255,255,255,.04),rgba(255,255,255,0)),rgba(17,19,25,.7);
     -webkit-backdrop-filter:blur(18px) saturate(1.08);backdrop-filter:blur(18px) saturate(1.08);
@@ -528,7 +528,7 @@
   .bulk-exit{letter-spacing:0;text-transform:none}
   .bulk-exit.arm{background:var(--amber);color:#1b1308;animation:bulkarm .72s ease-in-out infinite}
   .bulk-exit:disabled{cursor:wait;animation:none}
-  .bulk-actions{display:flex;align-items:center;gap:6px}
+  .bulk-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 
   /* portrait medallion */
   .medal{position:relative;width:46px;height:46px}
@@ -947,7 +947,8 @@
   #promptSend{display:inline-grid;place-items:center;flex:none;margin-left:auto}
   #promptSend:disabled{cursor:default}
   #promptSend>*{grid-area:1/1}
-  .prompt-send-icon{display:contents}
+  .prompt-send-icon{display:grid;place-items:center;grid-area:1/1;width:18px;height:18px}
+  .prompt-send-icon .oc-icon{display:block;width:17px;height:17px}
   .prompt-square{width:9px;height:9px;border-radius:2px;background:currentColor;transform:scale(0)}
   .prompt-meta[hidden],.prompt-chosen[hidden],.prompt-mentions[hidden]{display:none}
   .prompt-chosen{display:flex;align-items:center;gap:6px;min-width:0;max-width:80%;
@@ -1663,7 +1664,7 @@
                 aria-label="Open telemetry dashboard" title="Telemetry" data-icon="network"></button>
       </span>
     </div>
-    
+
   </header>
   <div class="backend-update" id="backendUpdate" hidden>
     <span role="status" aria-live="polite"></span>
@@ -1772,9 +1773,9 @@
                toast after the fact — by then the agent has already logged out. -->
           <div class="sendguard" id="sendGuard" hidden>
             <span class="sg-msg" id="sendGuardMsg"></span>
-            <button class="modal-btn primary" id="sendGuardFix" type="button"></button>
-            <button class="modal-btn" id="sendGuardRaw" type="button">send as typed</button>
-            <button class="modal-btn" id="sendGuardCancel" type="button">cancel</button>
+            <button class="oc-btn oc-btn--primary oc-btn--s oc-btn--auto oc-btn--text modal-btn primary" id="sendGuardFix" type="button"></button>
+            <button class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text modal-btn" id="sendGuardRaw" type="button">send as typed</button>
+            <button class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text modal-btn" id="sendGuardCancel" type="button">cancel</button>
           </div>
           <!-- The terminal never acknowledged this send, though the paste may
                already be there. Say so instead of leaving the text as if it had
@@ -1782,9 +1783,9 @@
           <div class="unconfirmed" id="promptUnconfirmed" hidden>
             <svg class="notice-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5"/><path d="M12 16.5v.01"/></svg>
             <span class="sg-msg" id="promptUnconfirmedMsg" role="status"></span>
-            <button class="modal-btn primary" id="promptUnconfirmedAgain" type="button"
+            <button class="oc-btn oc-btn--primary oc-btn--s oc-btn--auto oc-btn--text modal-btn primary" id="promptUnconfirmedAgain" type="button"
                     title="Send the same prompt again" aria-label="Send the same prompt again"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v4h-4"/></svg></button>
-            <button class="modal-btn" id="promptUnconfirmedDismiss" type="button"
+            <button class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text modal-btn" id="promptUnconfirmedDismiss" type="button"
                     title="Dismiss: the prompt did not arrive" aria-label="Dismiss: the prompt did not arrive"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6 6 18"/></svg></button>
           </div>
         </div>
@@ -1969,9 +1970,9 @@
       <div class="settings-row">
         <span class="settings-row-name">Selected pane actions</span>
         <span class="settings-help" id="paneSettingsTarget">Select a pane to use terminal actions.</span>
-        <button class="cockpit-control claim-toggle" id="claimToggle" type="button" aria-pressed="false" hidden>FOLLOW ⇄ CLAIMED</button>
+        <button class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text claim-toggle" id="claimToggle" type="button" aria-pressed="false" hidden>FOLLOW ⇄ CLAIMED</button>
         <span class="settings-help">Without an interactive terminal, ORRERY claims the grid automatically. An interactive terminal makes it follow; a manual choice takes priority.</span>
-        <button class="cockpit-control ghostty-action" id="ghosttyAction" type="button" hidden>GHOSTTY</button>
+        <button class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text ghostty-action" id="ghosttyAction" type="button" hidden>GHOSTTY</button>
       </div>
       <div class="settings-row">
         <label class="settings-toggle-row" for="terminalAutoShrink">
@@ -8065,7 +8066,7 @@ function tileFor(a){
         <div class="face"><span class="ini"></span><img alt="" referrerpolicy="no-referrer"></div><span class="provider-badge" hidden><img class="provider-logo" alt=""></span></div>
       <span class="pill eng" hidden></span>
       <div class="cbody">
-        <div class="crow1"><span class="cname"></span><button class="oc-btn oc-btn--quiet oc-btn--s roster-fold" type="button" aria-label="Expand agent" title="Expand agent" hidden>${window.OrreryIcons?.markup('chevron-right')||''}</button><button class="oc-btn oc-btn--quiet oc-btn--s name-copy" type="button" aria-label="Copy name" title="Copy name">${window.OrreryIcons?.markup('copy')||''}</button></div>
+        <div class="crow1"><span class="cname"></span><button class="oc-btn oc-btn--quiet oc-btn--s roster-fold" type="button" aria-label="Expand agent" title="Expand agent" hidden>${window.OrreryIcons?.markup('chevron-right')||''}<span class="roster-fold-count" aria-hidden="true"></span></button><button class="oc-btn oc-btn--quiet oc-btn--s name-copy" type="button" aria-label="Copy name" title="Copy name">${window.OrreryIcons?.markup('copy')||''}</button></div>
         <span class="roster-role" hidden></span>
         <span class="roster-runtime" hidden><span class="roster-model" hidden></span>
           <span class="roster-context" role="meter" aria-label="Context usage" aria-valuemin="0" aria-valuemax="100" hidden>
@@ -8408,7 +8409,7 @@ function paintRosterFold(el,row,reveal){
     setAttr(button,'aria-label',label);
     setTitle(button,label);
   }
-  setText(button.lastElementChild,row.folded?count:'');
+  setText(button.querySelector('.roster-fold-count'),row.folded?count:'');
 }
 function reorderRoster(live,positions=null){
   const reveal=rosterSelectMode||needOnly||Boolean(normalizeSearchText(rosterFilter.value));
