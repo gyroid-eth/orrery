@@ -1065,7 +1065,7 @@
   .split-cell{container:split-pane / inline-size}
   .split-cell-head{display:none}
   .split-pane-headers .split-cell-head{position:absolute;inset:0 0 auto;height:40px;z-index:5;
-    display:flex;align-items:center;gap:8px;padding:5px 10px;background:var(--panel);
+    display:flex;align-items:center;gap:8px;padding:5px var(--oc-pane-pad);background:var(--panel);
     border-bottom:1px solid var(--hair);min-width:0}
   .split-pane-headers .split-cell>.termhost{top:40px}
   .split-pane-headers .split-cell-label{position:static;flex:1;min-width:0;max-width:none;
@@ -2079,14 +2079,14 @@
       <textarea id="spawnTask" rows="2" maxlength="4000" required aria-label="Task" placeholder="What should it do?"></textarea>
       <button class="oc-btn oc-btn--quiet oc-btn--s spawn-icon-button" id="spawnDiscardDraft" type="button" title="Discard draft" aria-label="Discard draft" hidden data-icon="close"></button>
       <div class="spawn-row">
-        <button class="spawn-chip spawn-name-chip" id="spawnNameButton" type="button" aria-expanded="false" aria-controls="spawnNameSheet" title="Agent name" aria-label="Agent name">
+        <button class="oc-btn oc-btn--quiet oc-btn--m oc-btn--auto oc-btn--text spawn-chip spawn-name-chip" id="spawnNameButton" type="button" aria-expanded="false" aria-controls="spawnNameSheet" title="Agent name" aria-label="Agent name">
           <img id="ncPortrait" alt="" hidden><span id="ncDiceFace"><svg class="spawn-icon" aria-hidden="true"><use href="#spawn-icon-dice"/></svg></span>
           <span class="spawn-name-copy" id="spawnNameCopy" hidden><span id="ncName" hidden></span><span id="ncRole" hidden></span></span>
         </button>
-        <button class="spawn-chip" id="spawnModelButton" type="button" aria-expanded="false" aria-controls="spawnModelSheet" title="Model and effort" aria-label="Model and effort">
+        <button class="oc-btn oc-btn--quiet oc-btn--m oc-btn--auto oc-btn--text spawn-chip" id="spawnModelButton" type="button" aria-expanded="false" aria-controls="spawnModelSheet" title="Model and effort" aria-label="Model and effort">
           <span id="spawnModelMark"></span><span id="spawnModelLabel">Model</span><span class="spawn-pips" id="spawnPips" hidden aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
         </button>
-        <button class="spawn-chip" id="spawnDirButton" type="button" aria-expanded="false" aria-controls="spawnDirSheet" title="Folder" aria-label="Folder">
+        <button class="oc-btn oc-btn--quiet oc-btn--m oc-btn--auto oc-btn--text spawn-chip" id="spawnDirButton" type="button" aria-expanded="false" aria-controls="spawnDirSheet" title="Folder" aria-label="Folder">
           <svg class="spawn-icon" aria-hidden="true"><use href="#spawn-icon-folder"/></svg><span id="spawnDirSelected">Folder</span>
         </button>
         <div class="spawn-tools" id="spawnTools" role="group" aria-label="Agent tools" hidden>
@@ -2109,7 +2109,7 @@
         <div class="nc-adj" id="ncAdjWrap" hidden>
           <input id="spawnAdjective" type="text" maxlength="24" autocomplete="off" aria-label="Adjective" placeholder="Adjective" list="adjOptions">
           <datalist id="adjOptions"></datalist>
-          <button type="button" class="spawn-icon-button" id="adjDice" aria-label="Roll adjective" title="Roll adjective"><svg class="spawn-icon" aria-hidden="true"><use href="#spawn-icon-dice"/></svg></button>
+          <button type="button" class="oc-btn oc-btn--quiet oc-btn--m spawn-icon-button" id="adjDice" aria-label="Roll adjective" title="Roll adjective"><svg class="spawn-icon" aria-hidden="true"><use href="#spawn-icon-dice"/></svg></button>
         </div>
         <div class="agent-strip" id="agentStrip" role="listbox" aria-label="Scientists"></div>
         <p class="spawn-empty" id="spawnNameEmpty" role="status" hidden>No matching names.</p>

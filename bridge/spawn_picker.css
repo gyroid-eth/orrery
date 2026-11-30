@@ -65,16 +65,9 @@ html[data-color-theme="light"] #spawnOverlay {
 .spawn-launcher:has(#spawnDiscardDraft:not([hidden])) #spawnTask {padding-inline-end:54px}
 .spawn-status {overflow-wrap:anywhere;margin:0 22px 12px;color:var(--theme-status-alert,#e0655f);font-size:12px;line-height:1.5}
 .spawn-row {display:flex;align-items:center;gap:8px;padding:10px 12px 12px 16px}
-#spawnForm .spawn-chip,.spawn-tools button,#spawnForm .spawn-icon-button {
-  display:inline-flex;align-items:center;justify-content:center;gap:8px;height:34px;
-  border:1px solid var(--hair);border-radius:999px;background:var(--spawn-control-surface);color:var(--ink);
-  padding:0 12px 0 9px;min-width:0;white-space:nowrap;cursor:pointer;
-  transition:background .2s,border-color .2s,transform .4s var(--spawn-spring);
-}
-#spawnForm .spawn-chip:hover {border-color:color-mix(in srgb,var(--amber) 40%,var(--hair))}
-#spawnForm .spawn-chip:active {transform:scale(.95)}
-#spawnForm .spawn-chip[aria-expanded="true"] {border-color:var(--amber);background:color-mix(in srgb,var(--amber) 10%,var(--spawn-control-surface))}
-#spawnForm .spawn-name-chip {padding:0 8px;flex:none;max-width:145px}
+#spawnForm .spawn-chip,#spawnForm .spawn-icon-button {min-width:0;white-space:nowrap}
+#spawnForm .spawn-chip[aria-expanded="true"] {color:var(--amber)}
+#spawnForm .spawn-name-chip {flex:none;max-width:145px}
 #spawnForm .spawn-name-chip:has(.spawn-name-copy:not([hidden])) {padding-right:11px}
 #ncDiceFace,#spawnModelMark {display:flex;flex:none;color:var(--ink-dim)}
 #ncPortrait {width:22px;height:22px;border-radius:50%;object-fit:cover}
