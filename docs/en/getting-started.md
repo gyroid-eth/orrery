@@ -10,10 +10,10 @@ For the usual entry point, use the [ORRERY cockpit quick start](install.md#insta
 
 ## Who this is for
 
-- **People who want to use coding agents** can set up Claude Code, Codex, Gemini, DeepSeek, or Local LLM agents that write code, change files, and run commands. You can start here even if this is your first agent.
+- **People who want to use coding agents** can set up Claude Code, Codex, Gemini, OpenCode Go, DeepSeek, or Local LLM agents that write code, change files, and run commands. You can start here even if this is your first agent.
 - **A good fit**: you run several agents and find yourself acting as the go-between: pasting Codex output into Claude Code, or hopping between apps and tabs to check on each one. You want that manual relay gone and the whole picture on one screen.
 - **Not a fit**: one agent is enough for you. The value here is in coordinating several agents and watching them.
-- **Supported agents** include Claude Code and Codex through their own CLIs, Gemini through Google Antigravity CLI (`agy`), and DeepSeek and Local LLMs through dsh or Hermes.
+- **Supported agents** include Claude Code and Codex through their own CLIs, Gemini through Google Antigravity CLI (`agy`), and OpenCode Go, DeepSeek, and Local LLMs through dsh or Hermes.
 - **Codex Desktop tasks and subagents** can appear on the same dashboard through an optional provider.
 
 ## Choose by goal
@@ -24,6 +24,7 @@ First [install and verify the shared components](#standalone-installation-and-ve
 | --- | --- |
 | Claude Code / Codex | Install and sign in to the chosen CLI, then [start the first agent](#3-start-the-first-agent-and-watch-it-on-the-dashboard) |
 | Gemini (Antigravity) | The shared install includes the integration files. Install and sign in to Antigravity CLI, then launch from NEW AGENT. [Gemini setup guide](antigravity.md) |
+| OpenCode Go | Follow [API setup](native-setup.md#opencode-go) for the key, the connection and `allowed_workspaces`, then launch from NEW AGENT. Claude/Codex login is not required |
 | DeepSeek / Local LLMs | Follow [API setup](native-setup.md) for dsh/Hermes, key storage and connection settings, then launch from NEW AGENT. Claude/Codex login is not required |
 
 Open DECK / NETWORK to observe configured agents. To connect them, continue with the [Mail check](#5-play-shiritori-as-an-end-to-end-check). Check the [supported API combinations and limitations (Japanese)](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/managed-catalog.md) too.
@@ -33,9 +34,9 @@ Open DECK / NETWORK to observe configured agents. To connect them, continue with
 
 | Choice | Meaning and current examples |
 | --- | --- |
-| provider / backend | Connection and credential settings. `claude`, `codex`, and `gemini` use their CLI's sign-in. `deepseek` and `strata` (displayed as Local) use a configured API connection |
+| provider / backend | Connection and credential settings. `claude`, `codex`, and `gemini` use their CLI's sign-in. `opencode-go` (displayed as OpenCode Go) uses OpenCode's relay, and `deepseek` and `strata` (displayed as Local) use a configured API connection |
 | model | A formal model ID selected from the models configured for the same backend |
-| harness | The CLI that runs the conversation and tools. DeepSeek and Local API connections use `dsh` or `hermes`. Claude Code, Codex CLI, and Antigravity CLI each use their own harness |
+| harness | The CLI that runs the conversation and tools. OpenCode Go, DeepSeek, and Local API connections use `dsh` or `hermes`. Claude Code, Codex CLI, and Antigravity CLI each use their own harness |
 
 The model's maker need not be the API host: a DeepSeek model hosted locally still uses Local as its connection. Agent identity, parent, work project and Mail recipient are separate from these choices. Selecting a model or harness does not select a parent or recipient.
 
@@ -60,7 +61,7 @@ These six terms help you read this standalone procedure and the reference guides
 
 Use Python 3.11 or later, `git`, `tmux`, and `uv`. Check the [OS prerequisites](install.md#requirements) for `curl`, `lsof`, and `xz`. On macOS you can add uv with `brew install uv`. If you use uv's official installer, run `export PATH="$HOME/.local/bin:$PATH"` in the same shell and verify with `uv --version`.
 
-**On Windows**, run the commands below in WSL2 Ubuntu and open the dashboard in your Windows browser. After [preparing WSL2](telemetry-install.md#installing-on-windows-wsl2), follow the setup for your provider. Sign in to the CLI for Claude or Codex, follow the [Gemini setup guide](antigravity.md), or complete [API setup](native-setup.md) for DeepSeek or Local.
+**On Windows**, run the commands below in WSL2 Ubuntu and open the dashboard in your Windows browser. After [preparing WSL2](telemetry-install.md#installing-on-windows-wsl2), follow the setup for your provider. Sign in to the CLI for Claude or Codex, follow the [Gemini setup guide](antigravity.md), or complete [API setup](native-setup.md) for OpenCode Go, DeepSeek, or Local.
 
 ### 1. Install
 
@@ -91,6 +92,8 @@ agentstack-selftest
 **For Gemini**, the `install.sh` command above installs the integration files. Follow the [Gemini setup guide](antigravity.md) to install and sign in to Antigravity CLI. Choose **Antigravity** and a model in NEW AGENT, then launch and check for its card in DECK.
 
 **For DeepSeek / Local LLMs**: Complete [API setup](native-setup.md), then choose the configured Model and Harness in NEW AGENT at `http://127.0.0.1:8770/` and launch. When a card with the scientist's name appears in DECK, try the guide's short conversation check and the [Mail check below](#5-play-shiritori-as-an-end-to-end-check).
+
+**For OpenCode Go**: Prepare the key and connection as described in [OpenCode Go in the API setup guide](native-setup.md#opencode-go), then choose the provider “OpenCode Go”, a model, and dsh or Hermes in NEW AGENT and launch.
 
 **For Claude Code / Codex**: Sign in to your chosen CLI in the same OS environment, then run:
 
@@ -134,7 +137,7 @@ This standalone example uses ten round trips. [Workshop shiritori](https://githu
 
 If you start from Codex, make the child a Claude Code agent. Either way, the point is to see the game go round between agents from two vendors.
 
-The same shiritori check also works with DeepSeek or Local children in an environment with cockpit added and a configured provider and harness. In cockpit New Agent, select a [configured provider](telemetry-install.md) (DeepSeek or Local) and Harness (dsh or Hermes), select the Claude Code or Codex agent you will play with as the parent under Lineage, and create the child for three round trips.
+The same shiritori check also works with OpenCode Go, DeepSeek, or Local children in an environment with cockpit added and a configured provider and harness. In cockpit New Agent, select a [configured provider](telemetry-install.md) (OpenCode Go, DeepSeek, or Local) and Harness (dsh or Hermes), select the Claude Code or Codex agent you will play with as the parent under Lineage, and create the child for three round trips.
 
 With Telemetry alone, the bundled dashboard NEW AGENT also lets you select a provider, model and Harness (dsh or Hermes) marked available in the catalog. For a launch without the screen, use `POST /api/spawn` in the [API reference](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.en.md), including its authentication and parent (parent or standalone) contract, and always specify `harness`.
 

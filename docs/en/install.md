@@ -25,7 +25,7 @@ curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/ge
 - The cockpit runs in a tmux server of its own (`tmux -L orrery-cockpit`), apart from the agents' tmux, so it never shows up as an agent. Its output: `tmux -L orrery-cockpit attach` (Ctrl-b, d to leave). Stop it: `tmux -L orrery-cockpit kill-server`. Start it again: the same line. On an update, a cockpit this setup started is restarted on the new version (any other cockpit is left running, with a note)
 - The 2 test agents the selftest makes are not shown in the cockpit's roster and network (the dashboard still lists them)
 - The doctor's exit status decides (anything but 0 is shown and is not ready). A run whose update failed is never ready either, even if you start what you have
-- At the end it shows the results of the 4 settings changes, the Mail action, and doctor/selftest. When the shared checks pass, the final message starts with `ORRERY's base is ready`. It names a detected Claude/Codex CLI, but does not verify its sign-in or an API connection. DeepSeek/Local users continue with the initial setup and launch check below
+- At the end it shows the results of the 4 settings changes, the Mail action, and doctor/selftest. When the shared checks pass, the final message starts with `ORRERY's base is ready`. It names a detected Claude/Codex CLI, but does not verify its sign-in or an API connection. OpenCode Go, DeepSeek, and Local users continue with the initial setup and launch check below
 - If a cockpit of another version that this setup did not start is already running, it is not stopped; you are told to press Ctrl-C in its window and run the same line again
 - **When something fails**: a check that fails before you type yes means the setup changed nothing (what `get.sh` did before it stays, and the screen says so: a newly downloaded cockpit checkout, or git data fetched into an old one). After that, **nothing is rolled back**: you get a table of what changed since the first attempt and the line that carries on (the first attempt's record, in `~/.orrery-install/`, is kept until a run passes every check). There is no command to go back to the previous version
 - To uninstall a new install, use the printed `<orrery-telemetry checkout>/scripts/uninstall.sh` (the Mail database stays unless `--purge-data`; the 2 checkouts, uv and Python stay). To uninstall, see [Uninstall the shared install](#uninstall-the-shared-install). **Do not use it to undo an update**: it removes the whole install
@@ -44,8 +44,9 @@ Set up the features you want after the base install. Each guide covers the first
 | Feature | What to prepare and where to start |
 | --- | --- |
 | Claude Code / Codex CLI | Install and sign in to your chosen CLI. [Mac](#mac) / [WSL](#windows-11) |
-| DeepSeek / Local (dsh or Hermes) | Prepare the API connection, model, and required key and key store. dsh uses Node.js 24.2 or later. [API setup](native-setup.md) |
 | Gemini (Antigravity) | The shared install includes the integration files. Install and sign in to Antigravity CLI (`agy`), then choose **Antigravity** and a model in the cockpit’s NEW AGENT form on macOS or WSL. [Gemini setup guide](antigravity.md) |
+| OpenCode Go (dsh or Hermes) | Prepare the OpenCode Go key, connection, and allowed folders. dsh uses Node.js 24.2 or later. [API setup](native-setup.md#opencode-go) |
+| DeepSeek / Local (dsh or Hermes) | Prepare the API connection, model, and required key and key store. dsh uses Node.js 24.2 or later. [API setup](native-setup.md) |
 | Computer use | Install Cua Driver 0.55.0 separately from the publisher and grant OS screen recording and interaction permissions. [Install and verify the signature](computer-use.md#driver-setup) · [Disable telemetry and update checks](computer-use.md#driver-privacy) · [Troubleshoot availability](troubleshooting.md#computer-use-unavailable) |
 | Browser use | Set up Chrome and the connection for your harness. [Browser setup and approvals](delegation.md#browser-and-computer-use-what-is-reachable-and-what-a-person-does) |
 | Phone | Configure Tailscale and check which devices can reach the reader. [Phone access](mobile.md) |
@@ -55,7 +56,7 @@ Set up the features you want after the base install. Each guide covers the first
 
 ### First-time setup for DeepSeek, dsh, and Hermes
 
-The update above does not add missing API keys or connection settings. The cockpit has no API-key entry screen. Prepare the connection in ORRERY Telemetry, then select it in the cockpit.
+The update above does not add missing API keys or connection settings. The cockpit has no API-key entry screen. Prepare the connection in ORRERY Telemetry, then select it in the cockpit. OpenCode Go uses the same guide to prepare its key and connection.
 
 1. Open Telemetry's [initial setup guide](native-setup.md) and add dsh, Hermes, or both from your Telemetry source folder.
 2. For DeepSeek, create an API key or use an existing one. If it is not already saved on this computer, follow the OS-specific steps to save it. For Local, prepare a compatible server's connection details and its own access key. The current ORRERY path requires a key reference; Hermes also requires HTTPS. Check the compatibility requirements in the same setup guide.
@@ -100,16 +101,18 @@ The rest of this section installs step by step by hand.
 
 This section takes you from installing ORRERY on your Mac or Windows 11 PC to opening the cockpit in a browser. After the shared installation, follow only the preparation steps for your chosen provider. Each command is in its own code block. This procedure uses the browser, including on a Mac, rather than the desktop app (`ORRERY.app`). For building or keeping the app running, see "Requirements" and the sections after it.
 
-**Choose a provider first**: choose Claude Code, Codex CLI, DeepSeek, or Local models. Each has its own requirements.
+**Choose a provider first**: choose Claude Code, Codex CLI, Gemini, OpenCode Go, DeepSeek, or Local models. Each has its own requirements.
 
 | Provider family | What to prepare | Steps |
 | --- | --- | --- |
 | Claude Code | Claude Code CLI and sign-in | [Mac](#mac) / [WSL](#windows-11) |
 | Codex CLI | Codex CLI and sign-in | [Mac](#mac) / [WSL](#windows-11) |
+| Gemini | Antigravity CLI (`agy`) and sign-in | [Gemini setup guide](antigravity.md) |
+| OpenCode Go | An OpenCode Go key, connection, allowed folders, and dsh or Hermes | [API setup](native-setup.md#opencode-go) |
 | DeepSeek | An API key and API balance, dsh or Hermes, and connection settings | [API setup](native-setup.md) |
 | Local models | Compatible API URL, model ID, server-specific key, dsh or Hermes, and connection settings | [API setup](native-setup.md) |
 
-DeepSeek and Local do not require a Claude or ChatGPT login. Start with either dsh or Hermes. Node.js 24.2 or newer is needed for dsh; Hermes alone does not need `--dsh-node`. API launches currently support the DeepSeek/Local × dsh/Hermes combinations in Mail legacy mode, rather than arbitrary API and harness combinations.
+OpenCode Go, DeepSeek, and Local do not require a Claude or ChatGPT login. Start with either dsh or Hermes. Node.js 24.2 or newer is needed for dsh; Hermes alone does not need `--dsh-node`. API launches currently support the OpenCode Go and DeepSeek/Local × dsh/Hermes combinations in Mail legacy mode, rather than arbitrary API and harness combinations.
 
 **Accounts for Claude Code / Codex users**: prepare an account that can sign in to the CLI you choose. Claude Code needs a paid Claude plan (Pro, Max, Team, Enterprise) or a Console account, and **the free claude.ai plan does not include it** ([official setup page](https://code.claude.com/docs/en/setup)). Codex signs in with a ChatGPT account ([official README](https://github.com/openai/codex)). We have checked that even a free ChatGPT plan runs a full agent-to-agent word-chain game with the light model `gpt-6-luna` (its usage allowance is small). The agents' default model is chosen from the models that account can use. If you choose Claude Code or Codex, decide which CLI to use before continuing to sign-in.
 
@@ -192,7 +195,7 @@ Run the [shared installer](#install-or-update-with-one-line) and check the compl
 
 **3. If you use Claude Code / Codex: install and sign in to your CLI**
 
-If you only use DeepSeek or Local, skip these CLI steps and follow [API setup](#first-time-setup-for-deepseek-dsh-and-hermes). No Claude or ChatGPT login is needed. The instructions below are for Claude Code/Codex users; install only the one you use on your Mac.
+If you only use OpenCode Go, DeepSeek, or Local, skip these CLI steps and follow [API setup](#first-time-setup-for-deepseek-dsh-and-hermes). No Claude or ChatGPT login is needed. The instructions below are for Claude Code/Codex users; install only the one you use on your Mac.
 
 **Codex** (the commands are from Codex's official README)
 
@@ -282,7 +285,7 @@ Run the [shared installer](#install-or-update-with-one-line) from Ubuntu, then o
 
 **3. If you use Claude Code / Codex: install and sign in to your CLI**
 
-If you only use DeepSeek or Local, skip these CLI steps and follow [API setup](#first-time-setup-for-deepseek-dsh-and-hermes). No Claude or ChatGPT login is needed. The instructions below are for Claude Code/Codex users; install only the one you use **inside Ubuntu**. Do not use a Windows-side CLI.
+If you only use OpenCode Go, DeepSeek, or Local, skip these CLI steps and follow [API setup](#first-time-setup-for-deepseek-dsh-and-hermes). No Claude or ChatGPT login is needed. The instructions below are for Claude Code/Codex users; install only the one you use **inside Ubuntu**. Do not use a Windows-side CLI.
 
 **Codex** (the commands are from Codex's official README. A `codex` from Windows' npm (`/mnt/c/...`) does not work from WSL)
 
@@ -407,7 +410,7 @@ You are ready when all four of these are true:
 - `~/.agentstack/bin/agentstack-doctor` reports no problems
 - Opening `http://127.0.0.1:8770/` in a browser shows the orrery-telemetry dashboard
 - `curl -s http://127.0.0.1:8770/api/version` reports `"api": 2` or higher; 1 means any release from before this scheme (ideally with the same `version` as the [latest release](https://github.com/gyroid-eth/orrery-telemetry/releases/latest))
-- **Your chosen provider is prepared**: Claude Code/Codex users finish the CLI setup described below. DeepSeek/Local users follow [API setup](native-setup.md) to prepare dsh/Hermes, key storage, and connection settings, then verify a launch.
+- **Your chosen provider is prepared**: Claude Code/Codex users finish the CLI setup described below. OpenCode Go, DeepSeek, and Local users follow [API setup](native-setup.md) to prepare dsh/Hermes, key storage, and connection settings, then verify a launch.
 
 For Claude Code/Codex users: Claude Code's first-run setup is finished (start `claude` and go through text style, login, Security notes and trusting the folder until the normal input prompt appears, answer any other one-time question it asks, such as trying the fullscreen renderer, then `/exit`), or you are logged in to Codex CLI (`codex login`). If the setup was left halfway, a Claude agent from NEW AGENT stops on the setup screen and does not start. ORRERY never answers these questions for you. On Windows, log in to the copy **installed inside Ubuntu**. A copy installed on the Windows side is not used
 
@@ -475,9 +478,9 @@ If no agents appear in the list on the left, start one from the cockpit's NEW AG
 
 #### 5. Update
 
-Existing installs keep their settings and Mail database. Updates leave the running Mail service in place by default (`--mail keep`). New child agents normally open in the cockpit without a separate OS terminal. An explicit choice is preserved, and **Open tmux** opens a window as needed. Updating alone does not set up DeepSeek or local API connections. See the [Telemetry changelog](https://github.com/gyroid-eth/orrery-telemetry/blob/master/CHANGELOG.md) for changes on that side.
+Existing installs keep their settings and Mail database. Updates leave the running Mail service in place by default (`--mail keep`). New child agents normally open in the cockpit without a separate OS terminal. An explicit choice is preserved, and **Open tmux** opens a window as needed. Updating alone does not set up OpenCode Go, DeepSeek, or local API connections. See the [Telemetry changelog](https://github.com/gyroid-eth/orrery-telemetry/blob/master/CHANGELOG.md) for changes on that side.
 
-To add DeepSeek, dsh, or Hermes for the first time, also complete the [initial setup](#first-time-setup-for-deepseek-dsh-and-hermes) after updating. An update alone does not configure API keys or connections.
+To add OpenCode Go, DeepSeek, dsh, or Hermes for the first time, also complete the [initial setup](#first-time-setup-for-deepseek-dsh-and-hermes) after updating. An update alone does not configure API keys or connections.
 
 Run this in the cockpit folder. It brings orrery-telemetry and the cockpit up to date in one go.
 
@@ -518,7 +521,7 @@ The script checks the prerequisites all at once, shows what is missing on lines 
 | `cannot create a venv (ensurepip is missing)` | The Ubuntu Python lacks the venv components. Install `sudo apt install python3.X-venv` as shown (if `uv` is available the script uses it to create the environment, so this message does not appear) |
 | `Installing the Python packages failed` | Check your network and run it again |
 
-A `note` line alone does not mean setup has failed. `neither 'claude' nor 'codex' is on PATH` reports that the Claude Code/Codex CLIs were not found. Users of those two families install their CLI and sign in. DeepSeek/Local users continue with [API setup](native-setup.md) and a launch check. If doctor or the selftest reports a failure, address that failure as directed.
+A `note` line alone does not mean setup has failed. `neither 'claude' nor 'codex' is on PATH` reports that the Claude Code/Codex CLIs were not found. Users of those two families install their CLI and sign in. OpenCode Go, DeepSeek, and Local users continue with [API setup](native-setup.md) and a launch check. If doctor or the selftest reports a failure, address that failure as directed.
 
 If a cockpit is already running on the same port, the script does not start a second one; it only prints the URL to open and exits.
 

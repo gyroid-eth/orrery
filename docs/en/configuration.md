@@ -277,7 +277,7 @@ For your first DeepSeek, dsh, or Hermes setup, follow the guide in the order bel
 3. Review and enable the connection settings following the guide, then run the final install command yourself once to apply them to Telemetry.
 4. Return to the cockpit and select your configured `Model` and `Harness` in `+ NEW AGENT`.
 
-Telemetry API 23 offers `deepseek` / `strata` × `dsh` / `hermes` through the same
+Telemetry API 23 offers `deepseek` / `strata` × `dsh` / `hermes`, and OpenCode Go × `dsh` / `hermes`, through the same
 form as Claude and Codex: Model → Harness → Helper model → Effort.
 Local sends `strata` as the provider. Name, parent (or standalone), launch
 directory, worktree and terminal controls are shared. The form sends the standard
@@ -289,6 +289,16 @@ The control is hidden when the main model is the only choice. Untouched Effort a
 A null, unknown, or unsupported default is omitted to preserve harness settings; the first candidate is not guessed as a default. Unknown capabilities are not guessed:
 the control shows Uses harness default and the summary shows Effort: Default.
 Providers requiring an explicit Effort choice cannot launch while untouched or after Use default; select a supported value first.
+
+### Standard New Agent for OpenCode Go
+
+Once OpenCode Go is added as a connection in the Telemetry catalog, an “OpenCode Go” tab appears in the same form as Claude and Codex. For the first setup:
+
+1. Get a Go key from OpenCode and save it in the OS secret store. The manifest's `credential_ref` holds only a reference to that stored entry (keychain on macOS, Secret Service on Linux), never the key value.
+2. Add OpenCode Go as a connection in Telemetry. Set `allowed_workspaces` to physical absolute paths; a Git repository root also admits registered worktrees with the same Git common directory, and an empty list rejects all launches. Allowing only the folders you use for public repositories is recommended. On a connection through the relay, Computer use and Browser default to Off.
+3. In `+ NEW AGENT`, choose the provider “OpenCode Go”, a model, and `dsh` or `Hermes`. The picker gets the model list from Go: it uses the workspace list when the key is available and can preview the public list while the key is missing. The default is DeepSeek V4.1 Flash. Launches require a paid chat model, so free models and models not meant for chat cannot be selected and show the reason.
+
+Check pricing and terms on the [official OpenCode page](https://opencode.ai/).
 
 If an async response has `pending: true`, the browser uses the returned
 `child_name` to query `/telemetry/spawn-status?name=...`. It waits for the

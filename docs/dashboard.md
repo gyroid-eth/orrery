@@ -116,6 +116,7 @@ Codex が現在の `Working` 行と入力欄の間に追加指示のキュー（
 | Claude Code | Claude Code がこのマシンに保存している認証情報で、アカウントの usage を読みます（CLI が読むのと同じもの）。5h・7d に加えて、model 別の週次枠（Fable など）もここから来ます | なし。`claude` にログイン済みなら表示されます。止めたい場合は `AGENTSTACK_CLAUDE_ACCOUNT_QUOTA=off` |
 | Claude Code（ローカル観測） | statusLine に渡される rate limit を observer が保存したものを読み、account 取得の間も5h・7dを更新します。新しい Claude Code が `model_scoped` を渡した場合は、その session で観測できた model 枠も上記の30分/reset期限まで保持します（observer の保存ファイル自体が古くなった後も window 名は残ります）が、account 取得のように全 model 枠が常に揃うとは限りません | `~/.claude/settings.json` の `statusLine.command` に `python3 ~/.agentstack/dashboard/claude_quota_observe.py` を設定します。既存の statusLine を上書きはしません。自前の statusLine がある場合は `python3 ~/.agentstack/dashboard/claude_quota_observe.py --exec <既存のコマンド>` と包みます。`--exec` は観測だけを行い、payload をそのまま渡して出力を素通しします |
 | Gemini（Antigravity） | 利用枠を読み取ります | Gemini を設定し、利用枠の取得を有効にします。[Antigravity の手順](antigravity.md) |
+| OpenCode Go | Go の 5 時間・週・月の枠を読み、pill には残りが最も少ない 1 つを出します。展開すると 3 つとも表示します | OpenCode Go の接続を設定します。[初期設定](native-setup.md) |
 
 API は `GET /api/quotas` です。Claude route はローカルの statusLine を30秒 cache で確認しますが、外向きの account 取得はそれと分離され、成功時も600秒＋正方向 jitter より短い間隔では行いません（Codex は120秒、Antigravity は180秒、provider が指定しない場合は60秒）。Claude の window は取得元・観測時刻・`current` / `previous` / `unknown` を個別に返し、API の `status`（鮮度）と `degraded` / `partial`（取得経路・完全性）は同時に成立し得る別の軸です。cache と backoff は dashboard process 内だけの状態なので、同じマシンで dashboard を複数 process 動かすと、その数だけ問い合わせが増えます。
 
@@ -308,11 +309,12 @@ scientist rail の `available` は bare surname ではなく、134 adjective の
 
 ### Engine
 
-- provider tab（server の catalog から作られ、設定済みの環境では DeepSeek / Local も並びます）
+- provider tab（server の catalog から作られ、設定済みの環境では OpenCode Go / DeepSeek / Local も並びます）
 - provider ごとの model card と用途 guide
 - Claude はカタログに応じて Sonnet・Opus・Haiku・Fable を選べます
 - Codex の既定は起動対象 CLI が 0.159.0 以上なら `gpt-6.1-sol`、古い版なら `gpt-6-sol`（版不明なら新鮮な catalog で判定）。旧世代は `gpt-6-sol` など正式 ID で指定できます
 - Codex の effort 候補は model catalog の `model_efforts` / `model_effort_defaults` に従います。明示 effort の最終可否は Codex CLI が判定します
+- OpenCode Go は Go から model 一覧を取得して選びます。既定は DeepSeek V4.1 Flash で、起動には有料の会話 model が必要なため、無料の model と会話用でない model は理由つきで選べません。harness は dsh か Hermes です。接続先ごとの `allowed_workspaces` の外では起動できず、中継を通る接続では Computer use と Browser の既定が Off です
 - DeepSeek / Local は設定済み catalog の Model と Harness（dsh / Hermes）から選びます。model を選んで利用可能な harness を指定し、利用不可の項目は「Coming soon」と表示され、選択できません。Helper と Effort は選んだ model / harness の能力に従います。[設定手順](telemetry-install.md)と[API reference](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.md)も参照してください。
 
 server の provider / model / effort allow-list を catalog と validation の両方に使います。

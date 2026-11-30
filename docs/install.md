@@ -25,7 +25,7 @@ curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/ge
 - cockpit は専用の tmux server（`tmux -L orrery-cockpit`）で動きます。agent の tmux とは別なので、agent の一覧には出ません。出力を見る: `tmux -L orrery-cockpit attach`（Ctrl-b、d で戻る）。止める: `tmux -L orrery-cockpit kill-server`。もう一度起動する: 同じ 1 行。update のときは、自分が起動した cockpit なら新しい版で起動し直します（それ以外の cockpit は止めずに案内だけ）
 - 確認の selftest が作る試験用の agent 2 つは、cockpit の一覧と network には出しません（dashboard には残ります）
 - 確認は doctor の終了コードで判定します（0 以外なら、出力を画面に出して ready とは言いません）。更新が失敗して「今の版のまま起動」を選んだ run も ready とは言わず、最初の記録を残します
-- 最後に、4項目の適用結果、Mailの扱い、doctorとselftestの結果を出します。共通部分の確認が通ると`ORRERY's base is ready`で始まる案内が出ます。検出したClaude/Codex CLIの名前は表示しますが、ログインやAPI接続は検査していません。DeepSeek/Localを使う人は下の初回設定と実起動確認へ進みます
+- 最後に、4項目の適用結果、Mailの扱い、doctorとselftestの結果を出します。共通部分の確認が通ると`ORRERY's base is ready`で始まる案内が出ます。検出したClaude/Codex CLIの名前は表示しますが、ログインやAPI接続は検査していません。OpenCode Go・DeepSeek/Localを使う人は下の初回設定と実起動確認へ進みます
 - この setup が起動したのではない cockpit が別の版で動いているときは、止めずに「その窓で Ctrl-C して、同じ 1 行をもう一度」と案内します
 - **失敗したとき**: 承認の前の検査で止まったときは、setup は何も変えていません（ただし入口の `get.sh` がその前に行ったこと、つまり新しく取得した cockpit の checkout、または従来版の `.git` への取得は残り、画面にそう出ます）。承認の後に失敗したときは**巻き戻しません**。最初の試みの時点と今とで何が変わったかを表で出し、続きから進める 1 行を出します（その表の「最初」は、すべての確認が通るまで上書きされません。`~/.orrery-install/`）。前の版に戻すコマンドは用意していません
 - 新しく入れたものをアンインストールするときは、表示された `<orrery-telemetry の checkout>/scripts/uninstall.sh` を使います（Mail の DB は `--purge-data` を付けない限り残ります。2 つの checkout・uv・Python も残ります）。手順は[共通インストールのアンインストール](#共通インストールのアンインストール)を参照してください。**更新の取り消しには使わないでください**（既存の環境ごと取り除きます）
@@ -44,8 +44,9 @@ curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/ge
 | 使う機能 | 準備するものと手順 |
 | --- | --- |
 | Claude Code / Codex CLI | 使う CLI を入れてログイン。[Mac](#mac) / [WSL](#windows-11) |
-| DeepSeek / Local（dsh・Hermes） | API 接続、model、必要なキーと鍵束を準備。dsh は Node.js 24.2 以上を使用。[初期設定](native-setup.md) |
 | Gemini（Antigravity） | 共通導入に連携ファイルが含まれます。Antigravity CLI（`agy`）を入れてサインインし、macOS または WSL の cockpit の NEW AGENT で **Antigravity** と model を選びます。[Gemini の導入ガイド](antigravity.md) |
+| OpenCode Go（dsh・Hermes） | OpenCode Go のキーと接続先、許可するフォルダーを準備。dsh は Node.js 24.2 以上を使用。[初期設定](native-setup.md#opencode-goを使う場合) |
+| DeepSeek / Local（dsh・Hermes） | API 接続、model、必要なキーと鍵束を準備。dsh は Node.js 24.2 以上を使用。[初期設定](native-setup.md) |
 | 画面操作 | 配布元から Cua Driver 0.55.0 を別途入れ、OS の画面収録・操作を許可します。[導入と署名確認](computer-use.md#driver-setup) · [利用状況送信と更新確認の停止](computer-use.md#driver-privacy) · [選べないとき](troubleshooting.md#computer-use-unavailable) |
 | ブラウザー操作 | Chrome と利用する harness の接続設定。[ブラウザーの設定と許可](delegation.md#ブラウザと-computer-use-何が届くか人がやること) |
 | スマホ | Tailscale の設定と端末の到達範囲の確認。[スマホ閲覧](mobile.md) |
@@ -55,7 +56,7 @@ curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/ge
 
 ### DeepSeek・dsh / Hermes の初回設定
 
-上の1行で更新しても、未設定のAPIキーや接続先は追加されません。cockpitにはAPIキーを入力する画面はありません。ORRERY Telemetry側で準備してから、cockpitで選びます。
+上の1行で更新しても、未設定のAPIキーや接続先は追加されません。cockpitにはAPIキーを入力する画面はありません。ORRERY Telemetry側で準備してから、cockpitで選びます。OpenCode Goを使う場合も、同じガイドでキーと接続先を準備します。
 
 1. Telemetryの[初期設定ガイド](native-setup.md)を開き、TelemetryのソースフォルダーでdshかHermes（必要なら両方）を追加します。
 2. DeepSeekの場合はAPIキーを取得するか既存のキーを使い、このコンピューターに未保存ならOS別の手順で保存します。Localの場合は、対応するサーバーの接続情報と専用キーを用意します。現在のORRERY経路はキーの参照が必須で、HermesではHTTPSも必要です。詳しくは同じ初期設定ガイドの対応条件を確認してください。
@@ -100,16 +101,18 @@ cd ~/orrery-telemetry && AGENTSTACK_AUTO_OPEN_CHILD=1 ./scripts/install.sh
 
 この節で、自分のMacまたはWindows 11のPCにORRERYを入れ、ブラウザでcockpitを開きます。共通の導入を終えたら、選んだ接続先の準備だけを進めます。コマンドは1つずつコードブロックに分けています。デスクトップアプリ（`ORRERY.app`）は使いません。Macでもブラウザで開きます。アプリのbuildや常駐は、「動作環境」以降を参照してください。
 
-**先に選ぶもの**: Claude Code・Codex CLI・DeepSeek・Local modelsから使う系統を選びます。必要なものは系統ごとに異なります。
+**先に選ぶもの**: Claude Code・Codex CLI・Gemini・OpenCode Go・DeepSeek・Local modelsから使う系統を選びます。必要なものは系統ごとに異なります。
 
 | 使う系統 | 準備するもの | 手順 |
 | --- | --- | --- |
 | Claude Code | Claude CodeのCLIとログイン | [Mac](#mac) / [WSL](#windows-11) |
 | Codex CLI | Codex CLIとログイン | [Mac](#mac) / [WSL](#windows-11) |
+| Gemini | Antigravity CLI（`agy`）とサインイン | [Gemini の導入ガイド](antigravity.md) |
+| OpenCode Go | OpenCode Goのキー、接続先、許可するフォルダー、dshまたはHermes | [API初期設定](native-setup.md#opencode-goを使う場合) |
 | DeepSeek | APIキーとAPI利用残高、dshまたはHermes、接続設定 | [API初期設定](native-setup.md) |
 | Local models | 対応APIのURL・model ID・サーバー専用キー、dshまたはHermes、接続設定 | [API初期設定](native-setup.md) |
 
-DeepSeek/Localだけを使う場合、ClaudeやChatGPTへのログインは不要です。dsh/Hermesはどちらか1つから始められます。Node.js 24.2以上が必要なのはdshを選ぶ場合で、Hermesだけなら`--dsh-node`の指定は不要です。API起動は現在、Mailのlegacy modeでのDeepSeek/Local × dsh/Hermesの対応組合せが対象です。任意のAPIとharnessの組合せを保証するものではありません。
+OpenCode Go・DeepSeek/Localだけを使う場合、ClaudeやChatGPTへのログインは不要です。dsh/Hermesはどちらか1つから始められます。Node.js 24.2以上が必要なのはdshを選ぶ場合で、Hermesだけなら`--dsh-node`の指定は不要です。API起動は現在、Mailのlegacy modeでのOpenCode Go・DeepSeek/Local × dsh/Hermesの対応組合せが対象です。任意のAPIとharnessの組合せを保証するものではありません。
 
 **Claude Code / Codexを使う場合のアカウント**: そのCLIにログインできるアカウントを用意します。Claude Code は Claude の有料 plan（Pro・Max・Team・Enterprise）か Console のアカウントが必要で、**無料の claude.ai の plan では使えません**（[公式の説明](https://code.claude.com/docs/en/setup)）。Codex は ChatGPT のアカウントでログインします（[公式の README](https://github.com/openai/codex)）。無料の ChatGPT の plan でも、軽い model の `gpt-6-luna` で agent どうしのしりとりが最後まで通ることを確かめています（使える量は少なめです）。agent の既定の model は、そのアカウントで使えるものから選ばれます。Claude Code/Codexを選ぶ人は、どちらを使うか決めてからログインへ進んでください。
 
@@ -192,7 +195,7 @@ tmux -V
 
 **3. Claude Code / Codexを使う場合：CLIを入れてログインする**
 
-DeepSeek/Localだけを使う人は、このCLIの手順を飛ばして[API初期設定](#deepseekdsh--hermes-の初回設定)へ進みます。Claude/ChatGPTへのログインは不要です。以下はClaude CodeかCodexを使う人向けで、使う方だけをMacに入れます。
+DeepSeek/Localだけを使う人は、このCLIの手順を飛ばして[API初期設定](#deepseekdsh--hermes-の初回設定)へ進みます。OpenCode Goを使う人も同じくCLIのログインは不要です。Claude/ChatGPTへのログインは不要です。以下はClaude CodeかCodexを使う人向けで、使う方だけをMacに入れます。
 
 **Codex**（コマンドは Codex の公式の README のものです）
 
@@ -282,7 +285,7 @@ Ubuntu の中で[共通の1行](#1-行で入れる更新する)を実行し、�
 
 **3. Claude Code / Codexを使う場合：CLIを入れてログインする**
 
-DeepSeek/Localだけを使う人は、このCLIの手順を飛ばして[API初期設定](#deepseekdsh--hermes-の初回設定)へ進みます。Claude/ChatGPTへのログインは不要です。以下はClaude CodeかCodexを使う人向けで、使う方だけを**Ubuntuの中に**入れます。Windows側のCLIは使いません。
+DeepSeek/Localだけを使う人は、このCLIの手順を飛ばして[API初期設定](#deepseekdsh--hermes-の初回設定)へ進みます。OpenCode Goを使う人も同じくCLIのログインは不要です。Claude/ChatGPTへのログインは不要です。以下はClaude CodeかCodexを使う人向けで、使う方だけを**Ubuntuの中に**入れます。Windows側のCLIは使いません。
 
 **Codex**（コマンドは Codex の公式の README のものです。Windows 側の npm の `codex`（`/mnt/c/...`）は WSL では動きません）
 
@@ -407,7 +410,7 @@ cockpit は orrery-telemetry の最新の release に合わせて作っていま
 - `~/.agentstack/bin/agentstack-doctor` が問題を報告しない
 - ブラウザで `http://127.0.0.1:8770/` を開くと orrery-telemetry の dashboard が表示される
 - `curl -s http://127.0.0.1:8770/api/version` に `"api": 2` 以上がある。1 は、この仕組みより前のすべての版（`version` が [最新の release](https://github.com/gyroid-eth/orrery-telemetry/releases/latest) と同じならなおよい）
-- **選んだ接続先の準備**: Claude Code/Codexを使う場合は、以下のCLI初回設定を終えていること。DeepSeek/Localを使う場合は、[API初期設定ガイド](native-setup.md)に沿ってdsh/Hermes・キーの保存・接続設定を準備し、実起動を確認します。
+- **選んだ接続先の準備**: Claude Code/Codexを使う場合は、以下のCLI初回設定を終えていること。OpenCode Go・DeepSeek/Localを使う場合は、[API初期設定ガイド](native-setup.md)に沿ってdsh/Hermes・キーの保存・接続設定を準備し、実起動を確認します。
 
 Claude Code/Codexを使う場合の確認: Claude Code の初回設定が済んでいる（`claude` を起動し、text style・ログイン・Security notes・フォルダの信頼まで進めて、通常の入力欄が出たら `/exit`。fullscreen renderer を試すかなど、ほかに一度だけ出る質問にも自分で答えておく）。または Codex CLI にログイン済み（`codex login`）。初回設定の途中で閉じると、NEW AGENT の Claude は初回設定の画面で止まり、起動しません。ORRERY はこれらの質問に代わりに答えません。Windows では **Ubuntu の中に入れたもの**にログインします。Windows 側に入れたものは使われません
 
@@ -475,9 +478,9 @@ script は 1 回で次を行います。
 
 #### 5. 更新する
 
-以前の版から更新するときは既存の設定と Mail の DB を引き継ぎ、既定では動いている Mail を切り替えません（`--mail keep`）。子は既定で OS の端末窓を自動で開きません。明示した設定は引き継ぎ、必要な窓は **Open tmux** で開けます。通常更新だけでは DeepSeek や Local の API 接続先・キーは設定されません。Telemetry 側の変更は[変更履歴](https://github.com/gyroid-eth/orrery-telemetry/blob/master/CHANGELOG.md)で確認できます。
+以前の版から更新するときは既存の設定と Mail の DB を引き継ぎ、既定では動いている Mail を切り替えません（`--mail keep`）。子は既定で OS の端末窓を自動で開きません。明示した設定は引き継ぎ、必要な窓は **Open tmux** で開けます。通常更新だけでは OpenCode Go・DeepSeek・Local の接続先・キーは設定されません。Telemetry 側の変更は[変更履歴](https://github.com/gyroid-eth/orrery-telemetry/blob/master/CHANGELOG.md)で確認できます。
 
-DeepSeek・dsh / Hermesを初めて追加する場合は、通常の更新後に[初回設定](#deepseekdsh--hermes-の初回設定)も必要です。更新だけではAPIキーや接続先は設定されません。
+DeepSeek・dsh / Hermesを初めて追加する場合は、通常の更新後に[初回設定](#deepseekdsh--hermes-の初回設定)も必要です。OpenCode Goも同じ初回設定で接続先を用意します。更新だけではAPIキーや接続先は設定されません。
 
 cockpit の folder で次を実行します。orrery-telemetry と cockpit が 1 回で最新になります。
 
@@ -518,7 +521,7 @@ script は前提をまとめて確かめ、足りないものを `NG` の行で�
 | `cannot create a venv (ensurepip is missing)` | Ubuntu の Python に venv の部品が無い。表示どおり `sudo apt install python3.X-venv` を入れる（`uv` があれば script はそちらで作るので、この表示は出ません） |
 | `Installing the Python packages failed` | network を確かめて、もう一度実行する |
 
-`note`の行だけを理由に止まる必要はありません。`neither 'claude' nor 'codex' is on PATH`は、Claude Code/CodexのCLIを検出できなかった案内です。この2系統を使う人はCLIを導入してログインします。DeepSeek/Localを使う人は[API初期設定](native-setup.md)と実起動確認へ進みます。doctorやselftestの失敗が表示された場合は、その内容に従って対処してください。
+`note`の行だけを理由に止まる必要はありません。`neither 'claude' nor 'codex' is on PATH`は、Claude Code/CodexのCLIを検出できなかった案内です。この2系統を使う人はCLIを導入してログインします。OpenCode Go・DeepSeek/Localを使う人は[API初期設定](native-setup.md)と実起動確認へ進みます。doctorやselftestの失敗が表示された場合は、その内容に従って対処してください。
 
 すでに cockpit が同じ port で動いているときは、二重に起動せず、開く URL だけを表示して終わります。
 

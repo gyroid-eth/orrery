@@ -17,6 +17,13 @@ These marks identify model providers; they do not imply endorsement.
 
 For the pre-existing Claude and OpenAI marks, see the Provider logos section of the root `CREDITS.md`.
 
+## OpenCode Go (`opencode-go-dark.svg`, `opencode-go-light.svg`)
+
+- Official source: [OpenCode brand assets](https://opencode.ai/brand).
+- The two files are the official dark and light marks, reused unchanged for the light/dark theme switch.
+- The mark identifies the OpenCode Go provider connection. Brand and trademark rights remain with the owner; no trademark license is claimed.
+- 利用は運営者の判断（2026-11-29）。
+
 ## GLM (`glm.svg`)
 
 - Official source: the [Z.ai site](https://chat.z.ai/) and its [logo SVG](https://z-cdn.chatglm.cn/z-ai/static/logo.svg). The [official organization avatar](https://avatars.githubusercontent.com/u/223098841?v=4) has an opaque dark background, so the site's SVG is used instead.

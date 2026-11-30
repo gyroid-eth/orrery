@@ -275,7 +275,7 @@ local は default な Harness でも札を出します。
 3. ガイドに沿って接続設定を確認・有効化し、最後のinstallコマンドを自分で1回実行してTelemetryに反映します。
 4. cockpitに戻り、`+ NEW AGENT`で設定した`Model`と`Harness`を選びます。
 
-Telemetry API 23 の `deepseek` / `strata` × `dsh` / `hermes` は、Claude・Codex と
+Telemetry API 23 の `deepseek` / `strata` × `dsh` / `hermes` と、OpenCode Go × `dsh` / `hermes` は、Claude・Codex と
 同じ form から Model → Harness → Helper model → Effort の順に選びます。
 Local の送信 provider は `strata` です。名前・親（または standalone）・起動ディレクトリ・
 worktree・ターミナルの選択も共通で、`/telemetry/spawn` 経由で標準の `/api/spawn` に送ります。
@@ -285,6 +285,16 @@ Helper model は選択した model × harness の catalog にある候補だけ�
 候補が主の model だけなら欄を出しません。Effort は未操作・Use default へのリセット時にも、catalog が報告した有効な既定値があれば送ります。既定値が null・不明・候補外なら省略し、ハーネスの設定を使います。候補の先頭を既定値と推測しません。
 能力が不明な場合も値を推測せず、操作欄に Uses harness default、要約に Effort: Default と表示します。
 Effort の明示選択が必須の provider では、未操作・Use default では起動せず、候補内の値を選ぶ必要があります。
+
+### OpenCode Go の標準 New Agent
+
+OpenCode Go を Telemetry の catalog に接続先として足すと、Claude・Codex と同じ form に「OpenCode Go」の tab が並びます。初回は次の順です。
+
+1. OpenCodeでGoのキーを用意し、OSの鍵置き場へ保存します。manifestの `credential_ref` には鍵の値ではなく保存先への参照だけを書き（macOSはkeychain、LinuxはSecret Service）、キーの値は書きません。
+2. Telemetryの接続先にOpenCode Goを足します。接続先ごとの `allowed_workspaces` には物理絶対パスを書き、Gitリポジトリのルートなら同じ共通ディレクトリを使うworktreeも許可されます。空の配列は起動を拒否します。公開repoの作業フォルダーだけを許可する設定を勧めます。中継を通る接続では、Computer useとBrowserの既定はOffです。
+3. `+ NEW AGENT` で provider「OpenCode Go」、model、`dsh` か `Hermes` を選びます。model一覧はGoから取得し、鍵があるときは契約先で利用できる一覧、鍵がまだ無いときは公開一覧を表示します。既定はDeepSeek V4.1 Flashです。起動には有料の会話modelが必要で、無料のmodelと会話用でないmodelは理由つきで選べません。
+
+料金と契約条件は[OpenCode の公式ページ](https://opencode.ai/)を参照してください。
 
 async 起動の応答が `pending: true` なら、返された `child_name` を使い
 `/telemetry/spawn-status?name=...` で状態を確認します。待つ時間は dashboard の

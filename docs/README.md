@@ -65,7 +65,7 @@
 - [Telemetry 単体を導入・更新・削除する](telemetry-install.md)
 - [agent を起動・再開する](launchers.md)
 - [スマホで見る・指示を送る](mobile.md)
-- [DeepSeek・Local LLM を設定する](native-setup.md)
+- [OpenCode Go・DeepSeek・Local LLM を設定する](native-setup.md)
 - [Obsidian と一緒に使う](obsidian.md)
 - [常駐 agent を用意する](persistent-agents.md)
 - [Telemetry のトラブルを調べる](telemetry-troubleshooting.md)

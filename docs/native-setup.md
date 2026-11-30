@@ -1,14 +1,14 @@
-# DeepSeek・Local LLMの初期設定
+# OpenCode Go・DeepSeek・Local LLMの初期設定
 
 ![NEW AGENT で DeepSeek または Local のモデルと harness を選ぶ](images/telemetry/img/native-harness-selection.gif)
 
-dsh または Hermes を入れ、接続先と鍵を準備します。NEW AGENT でモデルと harness を選び、起動を確かめます。
+OpenCode Go・DeepSeek・Local LLM の接続先と鍵を準備し、dsh または Hermes を入れます。NEW AGENT でモデルと harness を選び、起動を確かめます。
 
 <a id="すでにorreryを使っている人がdeepseeklocalを追加する"></a>
 
 > English: [native-setup.en.md](en/native-setup.md)
 
-ORRERYの共通部分を入れたあと、DeepSeekまたはLocal LLMを使うための初期設定です。Claude CodeやCodexの導入・ログインは前提ではありません。**通常の導入・更新だけでは、dsh・Hermesの追加やAPIキーの登録は完了しません。** ORRERYがまだ入っていなければ、先に[cockpitと共通導入](install.md)か[Telemetry単独の導入](getting-started.md#telemetry-単独の導入と確認)を済ませてから戻ってください。ここからの準備は、どちらの画面を使う場合も共通です。
+ORRERYの共通部分を入れたあと、OpenCode Go・DeepSeek・Local LLMを使うための初期設定です。Claude Code、Codex、Geminiの導入・ログインは前提ではありません。**通常の導入・更新だけでは、dsh・Hermesの追加やAPIキーの登録は完了しません。** ORRERYがまだ入っていなければ、先に[cockpitと共通導入](install.md)か[Telemetry単独の導入](getting-started.md#telemetry-単独の導入と確認)を済ませてから戻ってください。ここからの準備は、どちらの画面を使う場合も共通です。
 
 cockpitはターミナルを並べて操作する画面、Telemetryはagentの状態を表示し、起動を受け付ける側です。API接続の準備はTelemetry側で行い、準備が終わればどちらのNEW AGENTからも選べます。現在、NEW AGENTにAPIキーを入力する欄や、接続設定を一括で済ませるウィザードはありません。
 
@@ -33,12 +33,13 @@ cockpitはターミナルを並べて操作する画面、Telemetryはagentの�
 
 | 選ぶもの | 意味 | 自分で用意するもの |
 | --- | --- | --- |
+| OpenCode Go | OpenCode の中継を通して Go の model を使う | OpenCode Go のアカウントとキー。料金と契約条件は[公式ページ](https://opencode.ai/)で確認 |
 | DeepSeek | DeepSeekが運営するAPIを使う | DeepSeekのAPIキーとAPI利用残高 |
 | Local models（Strataなど） | 自分や管理者が動かしている対応LLMサーバーを使う | 対応するAPIのURL・model ID・サーバー専用のキー。現在の経路は資格参照が必須 |
 | dsh | モデルとの会話や道具の実行を担当するアプリ。DeepSeek Harnessの略称 | ORRERYのinstallerから追加する。Node.js 24.2以上が必要 |
 | Hermes | dshとは別の、会話や道具を動かすアプリ | ORRERYのinstallerから追加する |
 
-「DeepSeek＋dsh」「DeepSeek＋Hermes」のように、接続先と動かすアプリを1つずつ選びます。dshとHermesを両方入れても、接続先が同じならAPIキーを2本発行する必要はありません。Localを使うためにDeepSeekのアカウントを作る必要もありません。
+「OpenCode Go＋dsh」「DeepSeek＋Hermes」のように、接続先と動かすアプリを1つずつ選びます。dshとHermesを両方入れても、接続先が同じならAPIキーを2本発行する必要はありません。Localを使うためにDeepSeekのアカウントを作る必要もありません。
 
 **Localは接続先の仕様を先に確認します。** dshは固定DeepSeek adapterと互換のAPIを使い、HTTP/HTTPSのURLを受け付けます。HermesはHTTPSが必須で、API形式は`chat_completions`か`anthropic_messages`です。HTTPだけのサーバーをHermesへそのまま指定できません。従来のLocal設定例の接続IDは`strata`ですが、Strataのホストに限定するものではありません。任意の「OpenAI互換」サーバーが動くという保証でもありません。
 
@@ -102,6 +103,16 @@ DeepSeekの同梱例には、dsh用の`https://api.deepseek.com/anthropic`とHer
 ### Local / Strataを使う場合
 
 サーバー管理者から、接続URL、正式なmodel ID、API形式、サーバー専用の接続キーを受け取ります。DeepSeekのAPIキーとは別物です。キーが同じか、URLに`/v1`などを付けるかを推測しないでください。上のharnessごとの対応条件を確認し、[設定例の変更表](https://github.com/gyroid-eth/orrery-telemetry/blob/master/examples/native-harnesses/README.md#local--strataへ変更する場合)を使います。
+
+### OpenCode Goを使う場合
+
+OpenCode Goは、OpenCodeの中継を通してGoのmodelを使う接続先です。準備は次の3つです。
+
+1. OpenCodeでGoのキーを用意し、OSの鍵置き場へ保存します。manifestの `credential_ref` には鍵の値ではなく保存先への参照だけを書き、macOSはkeychain、LinuxはSecret Serviceの参照にします。
+2. Telemetryの接続先にOpenCode Goを足します。接続先ごとの `allowed_workspaces` には物理絶対パスを書き、Gitリポジトリのルートなら同じ共通ディレクトリを使うworktreeも許可されます。空の配列は起動を拒否します。公開repoの作業フォルダーだけを許可する設定を勧めます。中継を通る接続では、Computer useとBrowserの既定はOffです。manifestの書き方は[Telemetryの説明](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/managed-catalog.md)を参照してください。
+3. NEW AGENTでprovider「OpenCode Go」を選び、modelを選びます。model一覧はGoから取得し、鍵があるときは契約先で利用できる一覧、鍵がまだ無いときは公開一覧を表示します。既定はDeepSeek V4.1 Flashです。起動には有料の会話modelが必要で、無料のmodelと会話用でないmodelは理由つきで選べません。dshではツール呼び出し非対応と明記されたmodelも選べません。harnessはdshかHermesを選びます。
+
+料金と契約条件は[OpenCodeの公式ページ](https://opencode.ai/)で確認してください。
 
 ## 4. APIキーをOSの安全な保存先へ登録する
 
@@ -177,7 +188,7 @@ agentが合わせるのは、manifestからdsh/Hermesの設定を指す2箇所�
 ## 6. NEW AGENTから1体だけ試す
 
 1. cockpitなら[画面内の＋NEW AGENT](usage.md#new-agent)、Telemetry単体なら[NEW AGENT](dashboard.md#native-models-and-harnesses)を開きます。
-2. 科学者、DeepSeekまたはLocal models、設定済みmodel、dshまたはHermesを選びます。
+2. 科学者、provider（OpenCode Go・DeepSeek・Local modelsのいずれか）と設定済みmodel、dshまたはHermesを選びます。
    Localを複数残す場合は、[複数接続の設定](telemetry-configuration.md#native-connections)で別IDとserver名を付け、workstation / EPYCなどの表示を見て選びます。同じmodel IDでも接続先は別です。
 3. 新しい作業フォルダーを指定し、まず短い依頼を1つ送ります。modelの応答を確認してから、[Mailの通し確認](getting-started.md#5-しりとりで通しの確認をする)へ進みます。
 

@@ -68,7 +68,8 @@ agent and optional opaque cursors (`before` or `after`), never a filesystem path
 In legacy mode only a dashboard `history_binding=bound` row can select a source.
 API 35 or later adds Claude Code JSONL, dsh V4 JSONL/concatenated Zstd frames and
 Hermes SQLite alongside Codex. An older dashboard retains Codex support and
-explicitly reports the other readers as unsupported. Stale bindings show
+explicitly reports the other readers as unsupported. OpenCode Go connections run
+through dsh or Hermes, so their conversations use those readers. Stale bindings show
 **Previous conversation**, with the reason and no body; unbound records also
 show a reason without reading a source. Native session ID and receipt timestamp
 participate in context resets, cursor fingerprints and binding rechecks.

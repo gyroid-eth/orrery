@@ -65,7 +65,7 @@ Japanese is the source of record. The English entry point is the [English README
 - [Install, update, or remove Telemetry on its own](telemetry-install.md)
 - [Start and resume agents](launchers.md)
 - [Read and send prompts from a phone](mobile.md)
-- [Set up DeepSeek and local LLMs](native-setup.md)
+- [Set up OpenCode Go, DeepSeek, and local LLMs](native-setup.md)
 - [Use ORRERY with Obsidian](obsidian.md)
 - [Set up persistent agents](persistent-agents.md)
 - [Troubleshoot Telemetry](telemetry-troubleshooting.md)

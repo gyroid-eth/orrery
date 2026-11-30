@@ -161,11 +161,12 @@ The `LEFT  CLAUDE 41%  CODEX 47%` pill to the left of Settings in the header sho
 
 Clicking the pill opens `Usage left`, which lays out the windows returned by the provider as arc dials, each with the time until reset.
 
-In Settings, `Usage` lets you show or hide each provider, including Claude, Codex, Antigravity (Gemini), and DeepSeek. The choice applies to both the `LEFT` pill and `Usage left` and is saved in this browser. Providers that appear later are shown by default. A DeepSeek balance below $5 uses the same alert red as a low quota in both the pill and balance row. At $5 or above, or when the balance is unknown, its color is unchanged.
+In Settings, `Usage` lets you show or hide each provider, including Claude, Codex, Antigravity (Gemini), OpenCode Go, and DeepSeek. The choice applies to both the `LEFT` pill and `Usage left` and is saved in this browser. Providers that appear later are shown by default. A DeepSeek balance below $5 uses the same alert red as a low quota in both the pill and balance row. At $5 or above, or when the balance is unknown, its color is unchanged.
 
 - **Claude**: `5h` (the 5-hour quota), `7d` (the weekly quota), and per-model weekly quotas (such as `FABLE`; only when the server returns them)
 - **Codex**: `5h` and `7d`. Named additional quotas such as Spark are shown separately under `ADDITIONAL LIMIT` and are not used for the pill's value. When an additional quota has not been used at all, it is collapsed into one line: `untouched · 5h / 7d at 100% left`
 - **Antigravity (Gemini)**: shown only when Telemetry reports it. `Gemini Models` (5H / 7D) and model-specific quotas such as `ARGON` appear as regular dials, matching the other providers. The `Claude and GPT models` group is omitted from the Antigravity display without changing the Telemetry response. The pill shows the lowest remaining percentage among the displayed Gemini quotas; the applicable quota depends on the model.
+- **OpenCode Go**: reads three windows (5-hour, weekly, and monthly). The pill shows the percentage left in the window with the least remaining, and opening the pill or `Usage left` shows all three.
 - Number and ring colors: green above 50%, yellow at 50% or below, red at 20% or below
 - Under each dial is the time until reset (`in 2h 59m`, `in 3d`). To the right of the heading is the time of the earliest reset
 
@@ -434,7 +435,7 @@ For Gemini, install and sign in to Antigravity CLI (`agy`), then complete the [T
 
 This is the cockpit's own form. Standalone Telemetry has a separate NEW AGENT screen.
 
-For your first DeepSeek, dsh, or Hermes setup, follow the guide in the order below. A normal update does not complete these steps, and this screen has no API-key field.
+For your first DeepSeek, dsh, or Hermes setup, follow the guide in the order below. A normal update does not complete these steps, and this screen has no API-key field. OpenCode Go uses the same screen; prepare it with the three steps in [initial setup](native-setup.md#opencode-go) (save the key → add the connection → choose it in New agent).
 
 1. Open Telemetry's [initial setup guide](native-setup.md) and add dsh, Hermes, or both from your Telemetry source folder.
 2. For DeepSeek, create an API key or use an existing one. If it is not already saved on this computer, follow the OS-specific steps to save it. For Local, prepare the server's connection details and its own API key if needed.
@@ -444,9 +445,9 @@ For your first DeepSeek, dsh, or Hermes setup, follow the guide in the order bel
 **Once setup is complete, use the form as follows.**
 
 1. Select a portrait under `Choose a scientist`, or leave `AUTO` selected.
-2. Under `Model`, choose from the available groups, then select a model in the middle column. The groups include Claude, Codex, DeepSeek, Local models, and Antigravity when installed. Local models can be searched.
-3. Choose a `Harness` on the right. DeepSeek and Local offer the dsh / Hermes entries in your catalog. Unavailable entries cannot be selected. They show a preparation or compatibility explanation, such as a missing runtime or key-store reader, with a setup-guide link.
-4. Check `Helper model` and `Effort` when shown, then set the launch directory and task below. See [Standard New Agent for DeepSeek and Local](configuration.md#standard-new-agent-for-deepseek-and-local) for details.
+2. Under `Model`, choose from the available groups, then select a model in the middle column. The groups are Claude, Codex, Gemini (Antigravity), OpenCode Go, DeepSeek, and Local models. Local models can be searched. OpenCode Go models come from the list Go returns, and launches require a paid chat model; free models and models not meant for chat cannot be selected and show the reason.
+3. Choose a `Harness` on the right. OpenCode Go, DeepSeek, and Local offer the dsh / Hermes entries in your catalog. Unavailable entries cannot be selected. They show a preparation or compatibility explanation, such as a missing runtime or key-store reader, with a setup-guide link.
+4. Check `Helper model` and `Effort` when shown, then set the launch directory and task below. See [Standard New Agent for OpenCode Go](configuration.md#standard-new-agent-for-opencode-go) and [for DeepSeek and Local](configuration.md#standard-new-agent-for-deepseek-and-local) for details.
 
 5. In macOS legacy mode, when the Telemetry API 53 or later catalog supplies `computer_modes`, choose **Off** (no screen tools), **View** (inspect), or **Control** (inspect and interact) under **Computer use** for Claude Code, Codex CLI, dsh, Hermes, or Antigravity CLI. Older catalogs can show a switch that uses the compatibility Cua Driver selection. **Browser** offers the available modes from Off, Temporary Chrome, and My Chrome. Older catalogs can show a single switch. Fresh mode hides these controls. See the [phone guide](mobile.md) for the separate mobile launch form.
 
