@@ -29,9 +29,9 @@
       svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.5');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');
       svg.setAttribute('aria-hidden','true');svg.innerHTML=ICONS[icon];return svg;
     };
-    // The preview's heading buttons are the shared instrument keys. Icons in
-    // the bundle switch family with the button style; fit/actual are local
-    // lightbox glyphs that have no cross-family twin.
+    // The preview's heading buttons are the shared instrument keys. Icons
+    // come from the bundle; fit/actual are local lightbox glyphs that have no
+    // bundle twin.
     const ICON_NAMES={reply:'reply',back:'back',source:'code',fullscreen:'fullscreen',reveal:'folder',close:'close'};
     const iconButton=(cls,icon,name,action)=>{
       const el=create('button','oc-btn oc-btn--standard oc-btn--m conversation-preview-icon '+cls,'');
@@ -475,7 +475,6 @@
       const actions=create('div','oc-tray oc-tray--m');actions.dataset.traySelect='independent';
       const closeButton=iconButton('conversation-preview-close','close','Close preview',dismiss);
       head.append(title,actions);actions.append(closeButton);
-      root.OrreryButtonLanguage?.mountTray?.(actions);
       if(noteHistory.length){
         const back=iconButton('conversation-preview-back','back','Back to previous note',()=>{
           const entry=noteHistory.pop();if(!entry)return;

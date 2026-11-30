@@ -39,13 +39,13 @@ import orrery_backend as ob  # noqa: E402
 
 from test_conversation_review_regressions import cockpit  # noqa: E402,F401  (fixture)
 
-# Every settings item the sheet has: 7 blocks, 24 items (Button style joined Appearance).
+# Every settings item the sheet has: 8 blocks, 27 items.
 # Phone's four-step setup and its status lines count as one item each; Usage
 # draws one row per provider the header can show.
 INVENTORY = {
     "text-size": ["Agents text size", "Reader text size", "Terminal font size", "Right pane text size"],
     "getting-started": ["Your first flight", "Show help map", "Full tour"],
-    "appearance": ["Reader", "Open agents in", "Color theme", "Button style", "Demo mode",
+    "appearance": ["Reader", "Open agents in", "Color theme", "Demo mode",
                    "Hide URLs and file paths", "Also mask these words"],
     "phone": ["Phone access", "Send from phone", "Setup", "Status"],
     "usage": ["Usage providers"],
@@ -191,13 +191,13 @@ def test_every_settings_item_is_still_here():
             source = blocks[block]
         for item in items:
             assert item in source, (block, item)
-    assert sum(len(items) for items in INVENTORY.values()) == 28
+    assert sum(len(items) for items in INVENTORY.values()) == 27
 
 
 def test_every_row_is_still_on_the_settings_stage():
     counts = {block: len(re.findall(r'class="settings-row"', part))
               for block, part in static_blocks().items()}
-    assert counts == {"text-size": 4, "appearance": 7, "phone": 0, "usage": 0,
+    assert counts == {"text-size": 4, "appearance": 6, "phone": 0, "usage": 0,
                       "protected-folders": 1, "terminal": 2, "orrery": 3}
 
 

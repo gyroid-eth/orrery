@@ -88,7 +88,10 @@ def test_latest_is_the_same_component_as_the_other_reader_keys():
     assert "root.OrreryIcons?.markup('latest')" in view
     # The old pane-control box must not come back on this key.
     assert 'cockpit-control pane-icon conversation-latest' not in view
-    assert '\n.conversation-bottom .conversation-latest{background' not in (BRIDGE / 'conversation_view.css').read_text()
+    # The floating key keeps the panel backdrop it has always had; this is a
+    # legibility surface, not a second button style.
+    assert ('\n.conversation-bottom .conversation-latest{background:var(--panel)}'
+            in (BRIDGE / 'conversation_view.css').read_text())
 
 
 def test_preview_actions_use_the_bundle_and_a_tray():
@@ -96,49 +99,40 @@ def test_preview_actions_use_the_bundle_and_a_tray():
     assert "const ICON_NAMES={reply:'reply',back:'back',source:'code',fullscreen:'fullscreen',reveal:'folder',close:'close'}" in preview
     assert "oc-btn oc-btn--standard oc-btn--m conversation-preview-icon" in preview
     assert "const actions=create('div','oc-tray oc-tray--m')" in preview
-    assert "root.OrreryButtonLanguage?.mountTray?.(actions)" in preview
+    assert 'mountTray' not in preview
     # No component button keeps the old hand-drawn 16px glyph sizing.
     view_css = (BRIDGE / 'conversation_view.css').read_text()
     assert '.conversation-preview-head .conversation-preview-icon{flex:none;width:30px' not in view_css
 
 
-def test_three_styles_and_reduced_motion_are_css_only():
-    for style in 'abc':
-        assert f':root[data-button-style="{style}"]' in BUTTON_CSS
+def test_the_one_shape_is_the_plain_css_and_needs_no_attribute():
+    assert '[data-button-style' not in BUTTON_CSS
+    assert 'data-button-style' not in COCKPIT
     assert '@media (prefers-reduced-motion: reduce)' in BUTTON_CSS
     assert 'transition:none!important' in BUTTON_CSS
     assert 'aria-pressed="true"' in BUTTON_CSS
-    assert '--oc-r-s:999px' in BUTTON_CSS  # C is the full-circle family
-    assert 'stroke-width:1.65' in BUTTON_CSS  # A is the Lucide outline family
-    # The sliding marker is opt-in for single-choice trays, not every tray.
-    assert '.oc-tray[data-tray-select="single"] > .oc-tray__marker' in BUTTON_CSS
-    # A keeps its quiet tray flat in light mode, and its selected key washed.
-    assert ':root[data-color-theme="light"][data-button-style="a"] .oc-btn--standard' not in BUTTON_CSS
-    assert ':root[data-button-style="a"] .oc-tray > .oc-btn[aria-pressed="true"]' in BUTTON_CSS
+    assert '--oc-r-m:8px' in BUTTON_CSS
+    assert 'stroke-width:1.65' in BUTTON_CSS  # the Lucide outline family
+    assert '--oc-r-s:999px' not in BUTTON_CSS
+    # No sliding tray marker: independent keys paint their own selected look.
+    assert '.oc-tray__marker' not in BUTTON_CSS
+    assert '.oc-tray > .oc-btn[aria-pressed="true"]' in BUTTON_CSS
 
 
-def test_settings_offer_three_styles_and_default_to_b():
-    match = re.search(r'<select[^>]*id="buttonStylePreference"[^>]*>(.*?)</select>', COCKPIT, re.S)
-    assert match
-    options = re.findall(r'<option value="([abc])"([^>]*)>([^<]+)</option>', match.group(1))
-    assert [value for value, _, _ in options] == ['a', 'b', 'c']
-    assert 'selected' in options[1][1]
-    assert [text.strip() for _, _, text in options] == [
-        'Quiet Precision (A)', 'Tactile Instrument (B)', 'Soft Editorial (C)']
-    assert 'id="buttonStyleStatus"' in COCKPIT
-    assert '·' not in match.group(1)
-    assert '·' not in re.search(r'<span class="settings-help" id="buttonStyleStatus">([^<]*)</span>', COCKPIT).group(1)
-    # A page with no stored choice is B before any script runs.
-    assert '<html lang="en" data-button-style="b">' in COCKPIT
+def test_settings_have_no_style_choice():
+    # One shape ships, so there is nothing to choose and no status to show.
+    assert 'buttonStylePreference' not in COCKPIT
+    assert 'buttonStyleStatus' not in COCKPIT
+    assert 'Button style' not in COCKPIT
+    assert '<html lang="en">' in COCKPIT
 
 
-def test_style_choice_is_saved_through_the_existing_preferences():
+def test_no_style_is_saved_or_synced():
     script = (BRIDGE / 'button_language.js').read_text()
-    assert "STORAGE_KEY='oc-button-style'" in script
-    assert 'localStorage.setItem(STORAGE_KEY,style)' in script
-    assert "if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bindControl" in script
-    assert 'button-' in (BRIDGE / 'prefs_sync.js').read_text()
-    assert 'button-' in (BRIDGE / 'orrery_backend.py').read_text()
+    assert 'oc-button-style' not in script
+    assert 'localStorage' not in script
+    assert 'button-' not in (BRIDGE / 'prefs_sync.js').read_text()
+    assert 'button-' not in (BRIDGE / 'orrery_backend.py').read_text()
 
 
 def test_reader_fold_rows_and_prompt_stop_keep_their_sizes():

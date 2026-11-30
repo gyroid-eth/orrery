@@ -26,7 +26,7 @@ def test_whitelist_keeps_preferences_and_drops_drafts_and_histories():
     assert ob.prefs_key_ok("oc-term-font")
     assert ob.prefs_key_ok("oc-term-conversation-enabled")
     assert ob.prefs_key_ok("oc-split-ratio-3-row")
-    assert ob.prefs_key_ok("oc-button-style")
+    assert not ob.prefs_key_ok("oc-button-style")  # retired with the style switch
     assert ob.prefs_key_ok("orrery.color-theme.v1")
     assert ob.prefs_key_ok("agentstack.theme-profile.v1.state")
     assert not ob.prefs_key_ok("agentstack.theme-profile.v1.history")
