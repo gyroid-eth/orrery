@@ -193,9 +193,19 @@ def test_mini_graph_has_one_four_key_tray_and_an_expand_icon():
 def test_mini_graph_tools_share_the_right_pane_inset():
     css = (BRIDGE / 'orrery_view.css').read_text()
     assert '.mini-graph .mini-graph-tools{position:absolute;top:0;right:var(--oc-pane-pad)' in css
-    assert '.mini-graph.is-expanded{position:fixed;inset:24px' in css
+    assert '.mini-graph.is-expanded{position:absolute;top:var(--head-h)' in css
     assert '.mini-graph.is-expanded .mini-graph-tools{top:var(--oc-pane-pad);right:var(--oc-pane-pad)}' in css
 
 
 def test_auto_keys_centre_their_label():
     assert '.oc-btn--auto{display:inline-flex;align-items:center;justify-content:center;' in BUTTON_CSS
+
+
+def test_expanded_mini_graph_is_in_pane_and_jump_closes_it():
+    view = (BRIDGE / 'orrery_view.js').read_text()
+    css = (BRIDGE / 'orrery_view.css').read_text()
+    assert 'document.body.append(miniViewport)' not in view
+    assert 'mini-graph-backdrop' not in view and 'mini-graph-backdrop' not in css
+    assert 'if(miniExpanded)setMiniExpanded(false,{focus:false});\n  OC.jumpToAgent' in view
+    assert '.mini-graph.is-expanded{position:absolute;top:var(--head-h)' in css
+    assert '.mail:has(.mini-graph.is-expanded) #mail{display:none}' in css

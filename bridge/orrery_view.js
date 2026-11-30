@@ -14,7 +14,7 @@ const miniSvg=document.getElementById('orrery');
 if(!miniSvg||!OC)return;
 const miniViewport=document.getElementById('miniGraphViewport');
 const miniScroll=miniSvg.parentElement;
-let miniExpand=null,miniExpanded=false,miniBackdrop=null,miniHome=null,miniHomeNext=null;
+let miniExpand=null,miniExpanded=false,miniObserver=null;
 
 const SVG_NS='http://www.w3.org/2000/svg';
 const MINI={
@@ -143,6 +143,7 @@ function activateAgent(agent){
   // The jump switches the stage BEHIND the overlay — close it so the
   // pane is actually revealed (2026-07-30 product decision).
   if(planetarium&&planetarium.classList.contains('on'))closePlanetarium();
+  if(miniExpanded)setMiniExpanded(false,{focus:false});
   OC.jumpToAgent(agent.name);
 }
 function makeInteractive(group,agent,status=stateOf(agent)){
@@ -1219,14 +1220,19 @@ function positionMiniAppearancePanel(){
     if(miniAppearancePanel.matches(':popover-open'))miniAppearancePanel.hidePopover();
     return;
   }
-  const width=Math.min(320,innerWidth-2*gap,Math.max(230,bounds.width));
-  const below=innerHeight-bounds.bottom-2*gap;
-  const beside=below<180&&bounds.left>=width+2*gap;
-  const above=!beside&&below<126&&bounds.top>=142;
-  const left=beside?bounds.left-gap-width:Math.min(innerWidth-width-gap,Math.max(gap,bounds.left));
-  const top=beside?Math.max(gap,Math.min(bounds.top,innerHeight-180)):
-    above?gap:bounds.bottom+gap;
-  const maxHeight=above?bounds.top-2*gap:innerHeight-top-gap;
+  // Anchor the sheet to the gear, not to the graph surface: an expanded graph
+  // fills the rail and has no usable "below the graph" space.
+  const button=miniViewport.querySelector('.mini-graph-appearance-trigger');
+  const anchor=button?button.getBoundingClientRect():bounds;
+  const width=Math.min(320,innerWidth-2*gap,Math.max(230,Math.min(bounds.width,320)));
+  const left=Math.min(innerWidth-width-gap,Math.max(gap,anchor.right-width));
+  let top=anchor.bottom+gap;
+  let maxHeight=innerHeight-top-gap;
+  if(maxHeight<200){
+    const wanted=Math.min(360,innerHeight-2*gap);
+    top=Math.max(gap,anchor.top-gap-wanted);
+    maxHeight=innerHeight-top-gap;
+  }
   Object.assign(miniAppearancePanel.style,{width:`${width}px`,left:`${left}px`,
     top:`${top}px`,maxHeight:`${maxHeight}px`});
 }
@@ -1275,48 +1281,40 @@ function setMiniExpanded(next,{focus=true}={}){
   if(!miniExpand||miniExpanded===Boolean(next))return;
   miniExpanded=Boolean(next);
   miniViewport.classList.toggle('is-expanded',miniExpanded);
-  document.body.classList.toggle('mini-graph-expanded',miniExpanded);
-  if(!miniBackdrop){
-    miniBackdrop=document.createElement('div');
-    miniBackdrop.className='mini-graph-backdrop';
-    miniBackdrop.hidden=true;
-    miniBackdrop.addEventListener('click',()=>setMiniExpanded(false));
-    document.body.append(miniBackdrop);
-  }
-  miniBackdrop.hidden=!miniExpanded;
   miniExpand.setAttribute('aria-expanded',String(miniExpanded));
   const label=miniExpanded?'Collapse graph':'Expand graph';
   miniExpand.title=label;
   miniExpand.setAttribute('aria-label',label);
   setMiniExpandIcon(miniExpanded?'collapse':'expand');
-  if(miniExpanded){
-    miniHome=miniViewport.parentElement;
-    miniHomeNext=miniViewport.nextSibling;
-    document.body.append(miniViewport);
-    miniViewport.setAttribute('role','dialog');
-    miniViewport.setAttribute('aria-label','Expanded graph');
-    requestAnimationFrame(()=>{
-      renderMini({recenter:true});
-      if(focus)miniExpand.focus({preventScroll:true});
-    });
-  }else{
-    if(miniHome){
-      if(miniHomeNext&&miniHomeNext.parentElement===miniHome)miniHome.insertBefore(miniViewport,miniHomeNext);
-      else miniHome.append(miniViewport);
-      miniHome=miniHomeNext=null;
-    }
-    miniViewport.removeAttribute('role');
-    miniViewport.removeAttribute('aria-label');
-    renderMini();
+  requestAnimationFrame(()=>{
+    renderMini({recenter:true});
     if(focus)miniExpand.focus({preventScroll:true});
-  }
+  });
+}
+function closeExpandedIfHidden(){
+  if(miniExpanded&&(miniViewport.hidden||miniViewport.offsetParent===null||miniSvg.hasAttribute('hidden')))
+    setMiniExpanded(false,{focus:false});
+}
+function watchMiniExpanded(){
+  if(!window.MutationObserver)return;
+  miniObserver=new MutationObserver(closeExpandedIfHidden);
+  miniObserver.observe(miniViewport,{attributes:true,attributeFilter:['hidden','class','style']});
+  miniObserver.observe(miniSvg,{attributes:true,attributeFilter:['hidden']});
+  const mail=document.getElementById('mailRail');
+  if(mail)miniObserver.observe(mail,{attributes:true,attributeFilter:['hidden','class','style']});
 }
 document.addEventListener('keydown',event=>{
   if(!miniExpanded||event.key!=='Escape')return;
+  if(document.querySelector(':popover-open'))return;
   event.preventDefault();
   event.stopImmediatePropagation();
   setMiniExpanded(false);
 },true);
+document.addEventListener('oc:stage-agent',()=>{if(miniExpanded)setMiniExpanded(false,{focus:false});});
+const settingsPopover=document.getElementById('settingsPopover');
+settingsPopover?.addEventListener('beforetoggle',event=>{
+  if(event.newState==='open'&&miniExpanded)setMiniExpanded(false,{focus:false});
+});
 function installMiniZoom(){
   miniViewport.insertAdjacentHTML('beforeend',
     '<div class="mini-graph-tools oc-tray oc-tray--s" role="group" aria-label="Mini graph controls">'+
@@ -2187,6 +2185,7 @@ miniSvg.addEventListener('focusout',event=>{
 });
 installMiniZoom();
 miniExpand.addEventListener('click',()=>setMiniExpanded(!miniExpanded));
+watchMiniExpanded();
 installMiniAppearance();
 installMiniEdgeSubject();
 installMiniPan();

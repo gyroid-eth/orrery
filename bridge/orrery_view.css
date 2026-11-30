@@ -16,14 +16,14 @@
 .mini-graph .mini-graph-tools{position:absolute;top:0;right:var(--oc-pane-pad);z-index:6}
 .mini-graph-zoom{display:flex;align-items:center;gap:2px}
 .mini-graph-expand{flex:none}
-.mini-graph-backdrop{position:fixed;inset:0;z-index:2080;background:rgb(0 0 0 / .46);backdrop-filter:blur(2px)}
-.mini-graph.is-expanded{position:fixed;inset:24px;z-index:2090;width:auto!important;height:auto!important;margin:0;overflow:hidden;
-  border:1px solid var(--hair);border-radius:14px;background:var(--panel);
-  box-shadow:0 30px 90px -24px #000;transform-origin:100% 0;animation:mini-graph-in 190ms var(--oc-ease)}
+.mini-graph.is-expanded{position:absolute;top:var(--head-h);left:0;right:0;bottom:0;z-index:5;
+  width:auto!important;height:auto!important;margin:0;overflow:hidden;background:var(--panel);
+  transform-origin:100% 0;animation:mini-graph-in 190ms var(--oc-ease)}
+.mail:has(.mini-graph.is-expanded) .mail-graph-divider,
+.mail:has(.mini-graph.is-expanded) #mail{display:none}
 .mini-graph.is-expanded .mini-graph-tools{top:var(--oc-pane-pad);right:var(--oc-pane-pad)}
-@keyframes mini-graph-in{from{opacity:0;scale:.94}to{opacity:1;scale:1}}
+@keyframes mini-graph-in{from{opacity:0;scale:.97}to{opacity:1;scale:1}}
 @media(prefers-reduced-motion:reduce){.mini-graph.is-expanded{animation:none}}
-@media(max-width:640px){.mini-graph.is-expanded{inset:8px}}
 .mini-graph-appearance-trigger{flex:none}
 .mini-graph-appearance{
   position:fixed;inset:auto;margin:0;overflow:auto;overscroll-behavior:contain;
