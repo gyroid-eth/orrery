@@ -94,3 +94,59 @@ def test_an_old_quote_record_cannot_consume_a_new_quoted_send(cockpit):
     time.sleep(.2)
     assert js("reader.querySelectorAll('.conversation-submission').length") == 1
     assert 'Record not matched' not in js("reader.querySelector('.conversation-submission').textContent")
+
+
+def _two_quoted_sends(js, wait, client, first, second):
+    js("window.reader=document.querySelector('.conversation-panel:not([hidden])');")
+    js("""window.clock=Date.now();window.realNow=Date.now;Date.now=()=>clock;
+      window.receipts=[];document.addEventListener('oc:prompt-submitted',e=>receipts.push(e.detail));
+      window.oldRecord={id:'old',kind:'text',role:'user',text:'Generated prior user',
+        ts:new Date(clock-10000).toISOString()};""")
+    stage(js, wait, client)
+    js("promptInput.value=" + json.dumps(first) + ";sendPrompt()")
+    wait("receipts.length===1")
+    stage(js, wait, client)
+    js("promptInput.value=" + json.dumps(second) + ";sendPrompt()")
+    wait("receipts.length===2")
+    assert js("reader.querySelectorAll('.conversation-submission').length") == 2
+    return js("packets.find(p=>p.type==='submit-prompt').data")
+
+
+def _publish_truncated_quote(js, wait, sent, reply, draft):
+    record_text = sent[:sent.rfind(draft)] + reply
+    record_ts = js("new Date(clock+30000).toISOString()")
+    js("window.quoteRecord={id:'truncated-quote',kind:'text',role:'user',text:"
+       + json.dumps(record_text) + ",truncated:true,ts:" + json.dumps(record_ts) + "};"
+       "OrreryConversationSource.Source.prototype.read=async(name)=>({agent:name,provider:'antigravity',mode:'cursor',"
+       "events:[oldRecord,quoteRecord],after:'truncated-tail'});conversationView.refresh()")
+    wait("reader.querySelector('[data-event-id=truncated-quote]')!==null")
+    time.sleep(.2)
+
+
+def test_a_truncated_quote_reply_cannot_choose_between_two_pending_sends(cockpit):
+    js, wait, client = ready(cockpit)
+    sent = _two_quoted_sends(js, wait, client, 'Approve release', 'Abort release')
+    _publish_truncated_quote(js, wait, sent, 'A', 'Approve release')
+    assert js("reader.querySelectorAll('.conversation-submission').length") == 2
+
+
+def test_a_single_pending_send_is_not_consumed_by_a_short_truncated_reply(cockpit):
+    js, wait, client = ready(cockpit)
+    js("window.reader=document.querySelector('.conversation-panel:not([hidden])');")
+    js("""window.clock=Date.now();window.realNow=Date.now;Date.now=()=>clock;
+      window.receipts=[];document.addEventListener('oc:prompt-submitted',e=>receipts.push(e.detail));
+      window.oldRecord={id:'old',kind:'text',role:'user',text:'Generated prior user',
+        ts:new Date(clock-10000).toISOString()};""")
+    stage(js, wait, client)
+    js("promptInput.value='Approve release';sendPrompt()")
+    wait("receipts.length===1")
+    sent = js("packets.find(p=>p.type==='submit-prompt').data")
+    _publish_truncated_quote(js, wait, sent, 'A', 'Approve release')
+    assert js("reader.querySelectorAll('.conversation-submission').length") == 1
+
+
+def test_two_pending_sends_with_a_shared_reply_prefix_are_not_consumed(cockpit):
+    js, wait, client = ready(cockpit)
+    sent = _two_quoted_sends(js, wait, client, 'Release alpha', 'Release beta')
+    _publish_truncated_quote(js, wait, sent, 'Release ', 'Release alpha')
+    assert js("reader.querySelectorAll('.conversation-submission').length") == 2

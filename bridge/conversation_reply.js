@@ -24,7 +24,7 @@
     return quote.trim()&&reply.trim()?{agent,role,ts,id,quote,reply}:null;
   }
   const normalize=value=>String(value||'').replace(/\s+/gu,' ').trim();
-  function matches(sentText,recordText,{truncated=false}={}){
+  function matches(sentText,recordText){
     const sent=parse(sentText),record=parse(recordText);
     if(!sent||!record)return false;
     // The reference header's timestamp is decorative: Antigravity writes the
@@ -32,8 +32,7 @@
     // The quoted message id, sender, role, quote and reply identify the send.
     if(sent.agent!==record.agent||sent.id!==record.id||sent.role!==record.role)return false;
     if(normalize(sent.quote)!==normalize(record.quote))return false;
-    const expected=normalize(sent.reply),actual=normalize(record.reply);
-    return truncated?expected.startsWith(actual):expected===actual;
+    return normalize(sent.reply)===normalize(record.reply);
   }
   function mount({host,input,getTarget,onError=()=>{}}){
     let reference=null,target=null;
