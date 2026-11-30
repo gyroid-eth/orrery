@@ -217,3 +217,21 @@ def test_terminal_renders_fixed_markers_in_original_columns():
       console.log(JSON.stringify([out, D.raw.length===out.length]));
     """, id=IDENTITY, raw=raw)
     assert result == ["Go <>" + " " * (len(url) - 2) + " then \x1b[31m[]        \u3000\u3000\u3000    \x1b[0m!", True]
+
+
+@pytest.mark.parametrize(("raw", "shown"), [
+    ("/log", "/log"),                                              # the composer while typing
+    ("$ /compact", "$ /compact"),                                  # a sent command
+    ("/frontend-design:frontend-design make it", "/frontend-design:frontend-design make it"),
+    ("Run /log, then /review.", "Run /log, then /review."),
+    ("/log /tmp/private/notes.md", "/log [path]"),                 # a real path after it is still hidden
+    ("/Red Room/private.png", "[path]"),                           # spaces up to a later separator
+    ("/var/lab", "[path]"),
+])
+def test_strict_location_mask_leaves_slash_commands(raw, shown):
+    """2026-11-30: with locations hidden, /log showed as [path] in the
+    composer, the skill list and the sent command."""
+    assert run("""
+      const strict=M.create({...D.id,hideLocations:true});
+      console.log(JSON.stringify(strict.mask(D.raw)));
+    """, id=IDENTITY, raw=raw) == shown
