@@ -170,3 +170,10 @@ def test_unmigrated_operations_are_components_and_mail_filter_stays_colored():
         assert match and 'oc-btn' in match.group(0), element_id
     assert '.mail-head .oc-btn[data-filtered]' in (BRIDGE / 'mail_view.css').read_text()
     assert 'conversation-submission-more' in (BRIDGE / 'conversation_view.js').read_text()
+
+
+def test_center_pane_header_uses_the_common_pane_inset():
+    cockpit = (BRIDGE / 'cockpit.html').read_text()
+    conversation = (BRIDGE / 'conversation_view.css').read_text()
+    assert '.scr-head{display:flex;align-items:center;gap:8px;height:40px;padding:5px var(--oc-pane-pad)' in cockpit
+    assert '.screen.conversation-full .scr-head' not in conversation
