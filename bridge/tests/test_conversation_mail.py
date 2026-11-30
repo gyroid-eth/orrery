@@ -116,3 +116,33 @@ def test_bound_proxy_aliases_inside_static_exec_preserve_tool_projection(tool):
     assert result['kind']=='tool' and result['text']=='functions.exec'
     assert result['mail'][0]['subject']==ARGS['subject']
     assert 'HIDDEN_' not in json.dumps(result)
+
+
+@pytest.mark.parametrize('raw_id,expected', [
+    ('1', 1),
+    ('44060', 44060),
+    ('9'*18, 999999999999999999),
+    ('9'*19, None),
+    ('0', None),
+    ('00044060', None),
+    ('9'*5000, None),
+])
+def test_message_ids_are_bounded_before_int_conversion(raw_id, expected):
+    from conversation_mail import received
+    text = ('ORRERY Mail notification: message #'+raw_id+' from ParentFixture [normal]: '
+            'Subject. Body preview: Short ... Fetch inbox to read the rest.')
+    result = received(dict(id='fixture', kind='text', role='user', text=text))
+    assert result['kind'] == 'mail'
+    assert result['mail'][0]['message_id'] == expected
+    assert result['mail'][0]['subject'] == 'Subject'
+
+
+def test_a_huge_id_does_not_break_the_native_codex_projection(tmp_path):
+    from conversation_history import codex_event
+    text = ('ORRERY Mail notification: message #'+'9'*5000+' from ParentFixture [normal]: '
+            'Subject. Body preview: Short ... Fetch inbox to read the rest.')
+    raw = line(dict(type='response_item', payload=dict(
+        type='message', role='user', content=[dict(type='input_text', text=text)])))
+    event = codex_event(raw, 0)
+    assert event['kind'] == 'mail'
+    assert event['mail'][0]['message_id'] is None

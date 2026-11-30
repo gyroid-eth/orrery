@@ -235,7 +235,7 @@ def test_preview_with_message_id_fetches_the_full_body_once(cockpit):
       window.fetch=(url,options)=>{
         if(String(url).startsWith('/telemetry/mail/message')){
           window.__mailFetches.push(String(url));
-          return Promise.resolve(new Response(JSON.stringify({ok:true,message:{body_md:'FULL_MAIL_BODY 本文の全部 https://example.com/full'}}),{status:200,headers:{'Content-Type':'application/json'}}));
+          return Promise.resolve(new Response(JSON.stringify({ok:true,message:{id:44060,sender:'KnownPeer',recipients:[{name:'ReviewFixture',kind:'to'}],subject:'Generated Mail subject',body_md:'FULL_MAIL_BODY 本文の全部 https://example.com/full'}}),{status:200,headers:{'Content-Type':'application/json'}}));
         }
         return original(url,options);
       };})()""")
@@ -255,3 +255,48 @@ def test_preview_with_message_id_fetches_the_full_body_once(cockpit):
     assert js("window.__mailFetches.length") == 1
     Path('/tmp/orrery-reader-mail-full.png').write_bytes(
         base64.b64decode(client.call('Page.captureScreenshot', format='png')['data']))
+
+
+def test_mismatched_mail_body_stays_a_preview(cockpit):
+    js, wait, client, requests = prepare(cockpit, coverage='preview', message_id=44060,
+                                        body='Preview excerpt only.', layout_timeout=4)
+    js("""(()=>{const original=window.fetch;
+      window.fetch=(url,options)=>{
+        if(String(url).startsWith('/telemetry/mail/message')){
+          return Promise.resolve(new Response(JSON.stringify({ok:true,message:{id:44060,sender:'KnownPeer',
+            recipients:[{name:'OtherRecipient',kind:'to'}],subject:'Generated Mail subject',
+            body_md:'OTHER_RECIPIENT_BODY'}}),{status:200,headers:{'Content-Type':'application/json'}}));
+        }
+        return original(url,options);
+      };})()""")
+    js("mailReader.querySelector('summary').click()")
+    wait("mailReader.querySelector('.conversation-mail').title.includes('does not match')")
+    assert not js("mailReader.querySelector('.conversation-mail-text').textContent.includes('OTHER_RECIPIENT_BODY')")
+    assert js("mailReader.querySelector('.conversation-mail-text').textContent.includes('Preview excerpt only.')")
+    assert js("mailReader.querySelector('.conversation-mail-notice').hidden") is False
+
+
+@pytest.mark.parametrize('body,truncated,expected', [
+    ('X' * 70000, None, 'X' * 65536),
+    ('SHORT_BODY', True, 'SHORT_BODY'),
+])
+def test_a_truncated_fetched_body_keeps_a_short_reminder(cockpit, body, truncated, expected):
+    js, wait, client, requests = prepare(cockpit, coverage='preview', message_id=44060,
+                                        body='Preview excerpt only.', layout_timeout=4)
+    payload = {'ok': True, 'message': {
+        'id': 44060, 'sender': 'KnownPeer',
+        'recipients': [{'name': 'ReviewFixture', 'kind': 'to'}],
+        'subject': 'Generated Mail subject', 'body_md': body}}
+    if truncated is not None:
+        payload['message']['body_truncated'] = truncated
+    js("""(()=>{const original=window.fetch;
+      window.fetch=(url,options)=>{
+        if(String(url).startsWith('/telemetry/mail/message')){
+          return Promise.resolve(new Response(JSON.stringify(""" + json.dumps(payload) + """),{status:200,headers:{'Content-Type':'application/json'}}));
+        }
+        return original(url,options);
+      };})()""")
+    js("mailReader.querySelector('summary').click()")
+    wait("mailReader.querySelector('.conversation-mail-notice').textContent.includes('Body shortened')")
+    assert js("mailReader.querySelector('.conversation-mail-notice').hidden") is False
+    assert js("mailReader.querySelector('.conversation-mail-text').textContent.length") == len(expected)

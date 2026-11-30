@@ -1,6 +1,7 @@
 /* Recorded Mail presentation only. No fetching, acknowledgement or active HTML. */
 (function(root){
   'use strict';
+  const MAX_BODY=65536;
   const create=(tag,cls,text)=>{const el=document.createElement(tag);el.className=cls;if(typeof text==='string')el.textContent=text;return el;};
   function layoutThread(details){
     const line=details.querySelector('.conversation-mail-thread'),avatar=details.querySelector('.conversation-mail-sender .conversation-avatar');
@@ -13,17 +14,41 @@
     line.style.left=(x-.5)+'px';line.style.top=(face.bottom-card.top+3)+'px';
     details.classList.add('is-threaded');line.hidden=false;
   }
-  function loadBody(details,text,notice,item){
+  function recipientNames(message){
+    return (Array.isArray(message&&message.recipients)?message.recipients:[])
+      .map(recipient=>typeof recipient==='string'?recipient:(recipient&&recipient.name))
+      .filter(Boolean);
+  }
+  function matchesCard(item,message,readerName){
+    if(!message||message.id!==item.message_id||message.sender!==item.sender)return false;
+    // The signal carries at most 80 subject characters; the Mail subject may
+    // be longer, so the recorded prefix must match the canonical start.
+    const subject=typeof message.subject==='string'?message.subject:'';
+    if(!item.subject||!subject.startsWith(item.subject))return false;
+    return item.direction==='received'&&!!readerName&&recipientNames(message).includes(readerName);
+  }
+  function loadBody(details,text,notice,item,readerName){
     if(!item.message_id||item.coverage==='complete'||details.dataset.mailBody)return;
     details.dataset.mailBody='1';
     fetch('/telemetry/mail/message?id='+encodeURIComponent(item.message_id),{credentials:'same-origin'})
       .then(response=>response.ok?response.json():null)
       .then(payload=>{
-        const value=payload&&payload.ok&&payload.message&&typeof payload.message.body_md==='string'?payload.message.body_md.slice(0,65536):'';
-        if(!value)return;
+        const message=payload&&payload.ok?payload.message:null;
+        if(!message||!matchesCard(item,message,readerName)){
+          if(message)details.title='Mail body does not match this notification';
+          return;
+        }
+        const full=typeof message.body_md==='string'?message.body_md:'';
+        if(!full)return;
+        const value=full.slice(0,MAX_BODY);
         text.textContent='';
         if(root.OrreryConversationMarkdown)root.OrreryConversationMarkdown.renderDocument(value,text,{codeControls:true});else text.textContent=value;
-        notice.hidden=true;
+        if(message.body_truncated===true||full.length>MAX_BODY){
+          notice.hidden=false;
+          notice.textContent='Body shortened · read the rest in Mail.';
+        }else{
+          notice.hidden=true;
+        }
         details.classList.add('mail-body-loaded');
       })
       .catch(()=>{});
@@ -130,7 +155,7 @@
       const line=create('span','conversation-mail-thread');line.hidden=true;line.setAttribute('aria-hidden','true');
       details.append(body,line);details.addEventListener('toggle',()=>{
         layoutThread(details);
-        if(details.open)loadBody(details,text,noticeLine,item);
+        if(details.open)loadBody(details,text,noticeLine,item,name);
       });article.appendChild(details);
     }
     refreshPeers(article,renderPeerAvatar,configureAgentButton);return article;
