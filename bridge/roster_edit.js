@@ -79,7 +79,7 @@
       form.innerHTML='<label>Role<input class="roster-edit-role" maxlength="40" placeholder="Unassigned" autocomplete="off"></label>'+
         '<label class="roster-edit-task-field">Task<textarea class="roster-edit-task" maxlength="200" rows="2" title="Shift+Enter for a new line"></textarea></label>'+
         '<div class="roster-edit-hint">Empty clears override · Enter saves · Esc cancels</div>'+
-        '<div class="roster-edit-actions"><button class="roster-edit-save" type="submit">Save</button><button class="roster-edit-cancel" type="button">Cancel</button></div>'+
+        '<div class="roster-edit-actions"><button class="oc-btn oc-btn--primary oc-btn--s oc-btn--auto oc-btn--text roster-edit-save" type="submit">Save</button><button class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text roster-edit-cancel" type="button">Cancel</button></div>'+
         '<div class="roster-edit-status" role="status"></div>';
       const role=form.querySelector('.roster-edit-role'),task=form.querySelector('.roster-edit-task');
       role.value=agent.annot?.role||'';task.value=agent.annot?.task||'';

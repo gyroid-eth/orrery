@@ -133,3 +133,10 @@ html.tour-window .flight-guide{inset:0;width:auto;max-height:none;border:0;backg
 .flight-guide .flight-line[role="button"][aria-disabled="false"]{cursor:pointer}
 .flight-guide .flight-line[role="button"][aria-disabled="false"]:hover .flight-item{text-decoration:underline;text-underline-offset:3px}
 .flight-guide .flight-line[role="button"]:focus-visible{outline:1px solid currentColor;outline-offset:2px}
+/* The cockpit header grows to two rows below 900px; keep the checklist clear. */
+@media(max-width:900px){
+  body:has(.cockpit-header) .flight-guide:not(.folded,.placed){top:84px}
+}
+@media(max-width:480px){
+  body:has(.cockpit-header) .flight-guide:not(.folded,.placed){top:112px}
+}

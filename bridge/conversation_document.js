@@ -164,12 +164,9 @@
   }
 
   function quoteSelection({doc,view,host,path,canReply,reply,signal}){
-    const button=create('button','document-quote-button');
+    const button=create('button','oc-btn oc-btn--primary oc-btn--s oc-btn--auto oc-btn--text document-quote-button');
     button.type='button';button.title='Reply with quote';button.setAttribute('aria-label',button.title);
-    const ns='http://www.w3.org/2000/svg',icon=root.document.createElementNS(ns,'svg'),arrow=root.document.createElementNS(ns,'path');
-    for(const [key,value] of Object.entries({viewBox:'0 0 16 16',fill:'none',stroke:'currentColor',
-      'stroke-width':'1.5','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))icon.setAttribute(key,value);
-    arrow.setAttribute('d','M6.5 3.5l-4 4 4 4M2.5 7.5h6a5 5 0 0 1 5 5');icon.append(arrow);button.append(icon);
+    button.innerHTML=(root.OrreryIcons?.markup('reply')||'')+'<span>Quote</span>';
     host.append(button);button.hidden=true;view.classList.add('has-document-quote');
     let selected=null,frame=0;
     function hide(){selected=null;button.hidden=true;}

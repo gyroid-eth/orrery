@@ -315,7 +315,10 @@
     }
     // Bar buttons are icons only, built like the heading's (#140); the name is aria-label and title.
     function lbIcon(icon,name,action){
-      const el=lbButton('',name,action);el.classList.add('conversation-lightbox-icon');el.appendChild(svgIcon(icon));el.setAttribute('aria-label',name);return el;
+      const el=lbButton('',name,action);el.classList.add('oc-btn','oc-btn--quiet','oc-btn--s','conversation-lightbox-icon');
+      const bundled=icon==='close'?root.OrreryIcons?.markup('close'):'';
+      if(bundled)el.innerHTML=bundled;else el.appendChild(svgIcon(icon));
+      el.setAttribute('aria-label',name);return el;
     }
     function openLightbox(returnTo){
       if(lightbox||!current)return;
@@ -331,7 +334,7 @@
       lb.img=create('img','conversation-lightbox-image');lb.img.alt='';lb.img.draggable=false;
       lb.status=create('div','conversation-lightbox-status');lb.status.hidden=true;lb.status.setAttribute('role','status');
       lb.stage.append(lb.img,lb.status);
-      lb.prev=lbButton('‹','Previous image (←)',()=>nav(-1));lb.next=lbButton('›','Next image (→)',()=>nav(1));
+      lb.prev=lbIcon('back','Previous image (←)',()=>nav(-1));lb.next=lbIcon('chevron-right','Next image (→)',()=>nav(1));
       lb.prev.classList.add('conversation-lightbox-nav','prev');lb.next.classList.add('conversation-lightbox-nav','next');
       lb.stage.title='Wheel zoom · drag pan · click fit ↔ 100% · ← → images · + − 0 1 · Esc close';
       rootEl.append(bar,lb.stage,lb.prev,lb.next);lb.root=rootEl;

@@ -1009,11 +1009,14 @@ function addExpandAffordance(target,dimensions,isOpen){
     x:x-(large?20:11),y:y-(large?20:10),
     width:large?40:22,height:large?40:20,rx:large?7:4,
   }));
-  const glyph=svgEl('text',{
-    x,y:y+(large?7:4),'text-anchor':'middle',
-  });
-  glyph.textContent='⤢';
-  group.appendChild(glyph);
+  const iconSize=large?20:16;
+  for(const family of ['a','b','c']){
+    group.appendChild(svgEl('use',{
+      class:'oc-svg-layer','data-family':family,
+      href:'#ico-'+family+'-expand',
+      x:x-iconSize/2,y:y-iconSize/2,width:iconSize,height:iconSize,
+    }));
+  }
   const activate=event=>{
     event.preventDefault();
     event.stopPropagation();
@@ -1229,8 +1232,6 @@ function positionMiniAppearancePanel(){
 }
 function installMiniAppearance(){
   const button=miniViewport.querySelector('.mini-graph-appearance-trigger');
-  const icon=document.querySelector('#settingsBtn svg').cloneNode(true);
-  icon.removeAttribute('class');button.appendChild(icon);
   const ranges=Object.entries(MINI_APPEARANCE_RANGES).map(([field,{label,min,max,step}])=>`
     <div class="mini-appearance-range">
       <label for="miniAppearance-${field}">${label}</label>
@@ -1242,7 +1243,7 @@ function installMiniAppearance(){
     <h2>Mini graph</h2>${ranges}
     <label class="settings-toggle-row"><span>Show role</span><span class="settings-switch">
       <input type="checkbox" data-appearance="showRoles"></span></label>
-    <button type="button" class="modal-btn mini-appearance-reset">Reset to defaults</button>
+    <button type="button" class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text mini-appearance-reset">Reset to defaults</button>
   </section>`);
   miniAppearancePanel=document.getElementById('miniGraphAppearance');
   miniAppearancePanel.addEventListener('beforetoggle',event=>{
@@ -1267,12 +1268,13 @@ function installMiniAppearance(){
 }
 function installMiniZoom(){
   miniViewport.insertAdjacentHTML('beforeend',
-    '<div class="mini-graph-tools"><div class="mini-graph-zoom" role="group" aria-label="Mini graph zoom">'+
-    '<button type="button" aria-label="Zoom out" title="Zoom out" disabled>−</button>'+
-    '<button type="button" aria-label="Zoom in" title="Zoom in">+</button></div>'+
-    '<button class="mini-graph-appearance-trigger" type="button" popovertarget="miniGraphAppearance"'+
+    '<div class="mini-graph-tools"><div class="mini-graph-zoom oc-tray oc-tray--s" role="group" aria-label="Mini graph zoom">'+
+    '<button class="oc-btn oc-btn--standard oc-btn--s" type="button" aria-label="Zoom out" title="Zoom out" disabled data-icon="minus"></button>'+
+    '<button class="oc-btn oc-btn--standard oc-btn--s" type="button" aria-label="Zoom in" title="Zoom in" data-icon="plus"></button></div>'+
+    '<button class="oc-btn oc-btn--standard oc-btn--s mini-graph-appearance-trigger" type="button" popovertarget="miniGraphAppearance"'+
     ' aria-controls="miniGraphAppearance" aria-haspopup="dialog" aria-expanded="false"'+
-    ' aria-label="Mini graph settings" title="Mini graph settings"></button></div>');
+    ' aria-label="Mini graph settings" title="Mini graph settings" data-icon="settings"></button></div>');
+  window.OrreryButtonLanguage?.upgrade(miniViewport);
   miniZoomControls=miniViewport.querySelectorAll('.mini-graph-zoom button');
   const [out,into]=miniZoomControls;
   out.addEventListener('click',()=>{
@@ -1486,8 +1488,8 @@ function ensurePlanetarium(){
   note.className='planetarium-note';
   note.textContent='SPAWN FOREST · LIVE MAIL (90 S)';
   const telemetry=document.createElement('button');
-  telemetry.className='planetarium-telemetry';telemetry.type='button';
-  telemetry.textContent='OPEN TELEMETRY ↗';
+  telemetry.className='oc-btn oc-btn--primary oc-btn--s oc-btn--auto oc-btn--text planetarium-telemetry';telemetry.type='button';
+  telemetry.innerHTML=(OrreryIcons.markup('network')||'')+'<span>Open telemetry</span>';
   telemetry.setAttribute('aria-label','Open the telemetry network dashboard');
   telemetry.addEventListener('click',()=>{
     // Keep the nested overlays ordered: reveal the telemetry workspace before

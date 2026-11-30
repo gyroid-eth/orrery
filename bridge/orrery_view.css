@@ -13,17 +13,11 @@
 .mini-graph-scroll.can-pan{cursor:grab;user-select:none}
 .mini-graph-scroll.is-panning,.mini-graph-scroll.is-panning :is(.orrery-agent,.orrery-mail-edge){cursor:grabbing}
 .mini-graph-scroll:focus-visible{outline:1px solid var(--ink-dim);outline-offset:-1px}
-.mini-graph-expand{position:absolute;top:0;right:0;width:28px;height:28px;pointer-events:none}
+.mini-graph-expand{position:absolute;top:0;right:var(--oc-pane-pad);width:30px;height:30px;pointer-events:none}
 .mini-graph-expand .orrery-expand{pointer-events:auto}
-.mini-graph-tools{position:absolute;top:4px;right:32px;display:flex;gap:3px}
-.mini-graph-zoom{display:flex;gap:3px}
-.mini-graph-tools button{
-  width:22px;height:20px;padding:0;border:1px solid var(--hair);border-radius:4px;
-  background:var(--panel-2);font:13px/1 var(--mono);color:var(--ink-dim);cursor:pointer;
-}
-.mini-graph-tools button:not(:disabled):is(:hover,:focus-visible,[aria-expanded=true]){color:var(--ink);border-color:var(--ink-dim)}
-.mini-graph-tools button:disabled{cursor:default;opacity:.45}
-.mini-graph-appearance-trigger svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.35;vertical-align:middle}
+.mini-graph-tools{position:absolute;top:0;right:calc(var(--oc-pane-pad) + 32px);display:flex;align-items:center;gap:4px}
+.mini-graph-zoom{display:flex;align-items:center;gap:2px;padding:2px}
+.mini-graph-appearance-trigger{flex:none}
 .mini-graph-appearance{
   position:fixed;inset:auto;margin:0;overflow:auto;overscroll-behavior:contain;
   padding:12px 14px;border:1px solid var(--hair);border-radius:10px;

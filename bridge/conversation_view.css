@@ -109,7 +109,8 @@
 .screen.conversation-open.conversation-full .promptbar{right:0;z-index:6}
 .conversation-body{display:flex;flex:1;min-height:0;min-width:0}
 .conversation-thread{position:relative;display:flex;flex-direction:column;flex:1;min-height:0;min-width:0}
-.conversation-full .conversation-scroll{padding-left:24px;padding-right:24px}
+.conversation-full .conversation-scroll{padding-left:var(--oc-pane-pad-wide);padding-right:var(--oc-pane-pad-wide)}
+.screen.conversation-full .scr-head{padding-inline:var(--oc-pane-pad-wide)}
 .conversation-full .conversation-events{max-width:960px;margin:0 auto}
 .conversation-files{display:flex;flex-wrap:wrap;gap:6px;padding-top:10px}
 .conversation-panel :is(.conversation-file,.conversation-older){font-size:calc(var(--conversation-text-size) * 9 / 13)}
@@ -130,7 +131,7 @@ html[data-color-theme="light"] .conversation-diff-remove{color:#9b2d2d}
 .conversation-body:has(>.conversation-preview-document){position:relative}
 .conversation-body:has(>.conversation-preview-document)>.conversation-thread{display:flex;visibility:hidden}
 .conversation-preview.conversation-preview-document{position:absolute;inset:0;width:auto;border:0}
-.conversation-preview-head{display:flex;flex-wrap:nowrap;align-items:center;gap:8px;padding:12px;border-bottom:1px solid var(--hair)}
+.conversation-preview-head{display:flex;flex-wrap:nowrap;align-items:center;gap:8px;padding:12px var(--oc-pane-pad);border-bottom:1px solid var(--hair)}
 .conversation-preview-title{font:calc(var(--conversation-text-size) * 12 / 13)/1.5 var(--mono);margin:0;padding:6px 0;flex:1 1 0;min-width:0;overflow-wrap:anywhere}
 /* Heading buttons: icon only, one tray, always one row (the name wraps). */
 .conversation-preview-head .oc-tray{flex:none}
@@ -154,6 +155,7 @@ html[data-color-theme="light"] .conversation-diff-remove{color:#9b2d2d}
      this reader attached to the actual viewport, not that wider grid. */
   .conversation-panel{position:fixed;left:0;right:0;top:calc(var(--conversation-viewport-top,0px) + 94px);bottom:auto;width:100vw;
     height:calc(var(--conversation-viewport-height,100dvh) - 94px - var(--prompt-height));z-index:1090}
+  .screen.conversation-full .scr-head{padding-inline:var(--oc-pane-pad-wide)}
   .screen.conversation-open .scr-head{position:fixed;left:0;right:auto;
     top:calc(var(--conversation-viewport-top,0px) + 54px);width:100vw;z-index:1092;background:var(--panel)}
   .screen.conversation-open .termstage{visibility:hidden}
@@ -478,13 +480,9 @@ summary.markdown-callout-title::marker{color:var(--callout-color)}
 .conversation-lightbox-bar{position:relative;z-index:2;flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:12px 16px}
 .conversation-lightbox-name{flex:1 1 120px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#eee}
 .conversation-lightbox-meta{flex:none;color:#9a9aa2;white-space:nowrap;font-variant-numeric:tabular-nums}
-.conversation-lightbox-btn{flex:none;border:1px solid #555;border-radius:10px;background:rgb(40 40 46 / .8);color:#eee;font:calc(var(--conversation-text-size) * 12 / 13) var(--mono, ui-monospace, monospace);padding:6px 12px;cursor:pointer}
-.conversation-lightbox-icon{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border-radius:10px}
-.conversation-lightbox-icon svg{display:block;flex:none}
-.conversation-lightbox-btn:hover:not(:disabled){border-color:#888;background:rgb(60 60 68 / .9)}
-.conversation-lightbox-btn:focus-visible{outline:2px solid #f2b65a;outline-offset:2px}
+.conversation-lightbox-btn{flex:none;cursor:pointer}
+.conversation-lightbox-icon{display:inline-flex;align-items:center;justify-content:center;padding:0}
 .conversation-lightbox-btn:disabled{opacity:.35;cursor:default}
-.conversation-lightbox-btn[aria-pressed="true"]{border-color:#f2b65a;color:#f2b65a}
 .conversation-lightbox-stage{position:relative;flex:1;min-height:0;overflow:hidden;touch-action:none;cursor:zoom-in;-webkit-user-select:none;user-select:none}
 .conversation-lightbox-stage.dragging{cursor:grabbing}
 .conversation-lightbox-image{position:absolute;left:0;top:0;max-width:none;max-height:none;transform-origin:0 0;box-shadow:0 10px 50px #000a;background:repeating-conic-gradient(#8882 0% 25%,transparent 0% 50%) 50% / 16px 16px}

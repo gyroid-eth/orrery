@@ -36,6 +36,19 @@
   }
   function setStyle(value){return apply(value,{persist:true});}
 
+  /* Static markup names its icon once; the bundle supplies the per-family
+     layers. Keeping this here means a new key is one data-icon away rather
+     than five <use> lines in cockpit.html. */
+  function upgrade(root){
+    (root||document).querySelectorAll('[data-icon]:not([data-icon-ready])').forEach(button=>{
+      const name=button.getAttribute('data-icon');
+      const markup=window.OrreryIcons?.markup(name);
+      if(!markup)return;
+      button.innerHTML=markup;
+      button.setAttribute('data-icon-ready','1');
+    });
+  }
+
   /* B groups its related keys in one tray. A marker sits behind the key that
      was chosen last and slides when another key in the tray becomes selected.
      A and C keep the same tray markup but hide the marker in CSS. */
@@ -98,6 +111,7 @@
     document.querySelectorAll('.oc-tray').forEach(mountTray);
   }
   function bindControl(){
+    upgrade();
     mountTrays();
     var select=document.getElementById('buttonStylePreference');
     if(select&&!select._ocBound){
@@ -122,6 +136,7 @@
     icon:function(name){return window.OrreryIcons?window.OrreryIcons.markup(name):'';},
     mountTray:function(tray){if(tray)mountTray(tray);},
     mountTrays:mountTrays,
+    upgrade:upgrade,
     refresh:paintTrays,
   });
 
