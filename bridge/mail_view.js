@@ -407,6 +407,7 @@ function paintGraph(){
   const route=selectedRoute();
   const showGraph=manualGraphOpen&&!route;
   graph.toggleAttribute('hidden',!showGraph);
+  document.dispatchEvent(new CustomEvent('oc:mail-state',{detail:{graphOpen:showGraph,route:Boolean(route)}}));
   selectedGraph.hidden=!route;
   if(!route)return;
   const markup=routePeople(route.sender,route.recipients.map(name=>({name,kind:'to'})));
@@ -989,6 +990,7 @@ window.OrreryMail=Object.freeze({
     activeFilter,waitingOnly,activePair:Boolean(activePair)}),
   toggleOrder(){setTimeline(!timeline,{persist:true});},
   graphOpen:()=>manualGraphOpen,
+  routeOpen:()=>Boolean(selectedRoute())||Boolean(manualGraphOpen&&graph.hasAttribute('hidden')),
   toggleGraph,
 });
 paintGraph();

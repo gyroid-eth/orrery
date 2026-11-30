@@ -19,7 +19,8 @@ def open_goo(evaluate):
     evaluate("document.getElementById('gooAnchor').click()")
     assert wait(evaluate,
                 "[...document.querySelectorAll('.goo-bubble')].every(b=>"
-                "parseFloat(getComputedStyle(b).opacity)>.95)")
+                "parseFloat(getComputedStyle(b).opacity)>"
+                "(b.getAttribute('aria-disabled')==='true'?.3:.95))")
     time.sleep(.6)  # let the out-spring settle (it overshoots on purpose)
 
 
@@ -187,7 +188,18 @@ def test_gear_opens_when_a_selected_mail_route_hides_the_graph(tour_browser):
     _, evaluate = tour_browser
     open_goo(evaluate)
     evaluate("document.getElementById('orrery').setAttribute('hidden','')")
+    evaluate("document.dispatchEvent(new CustomEvent('oc:mail-state'))")
     assert evaluate("document.getElementById('orrery').hasAttribute('hidden')") is True
+    route = evaluate("(()=>{const b=[...document.querySelectorAll('.goo-bubble')]"
+                     ".find(x=>x.getAttribute('aria-label').startsWith('Hide mini graph'));"
+                     "return {disabled:b.getAttribute('aria-disabled'),title:b.title,"
+                     "opacity:parseFloat(getComputedStyle(b).opacity)};})()")
+    assert route['disabled'] == 'true'
+    assert 'Mail route' in route['title']
+    assert route['opacity'] == pytest.approx(.34, abs=.03)
+    assert evaluate("[...document.querySelectorAll('.goo-bubble')]"
+                     ".find(x=>x.getAttribute('aria-label')==='Graph settings')"
+                     ".getAttribute('aria-disabled')") == 'false'
     assert click_bubble(evaluate, 'Graph settings')
     assert wait(evaluate, "document.getElementById('miniGraphAppearance').matches(':popover-open')")
     geometry = evaluate("""(()=>{const p=document.getElementById('miniGraphAppearance')
@@ -372,6 +384,14 @@ def test_hidden_graph_disables_the_graph_keys_but_not_planetarium_or_filter(tour
     assert {item['label']: item['disabled'] for item in state} == {
         'Expand graph': 'true', 'Graph settings': 'true', 'Zoom out': 'true',
         'Zoom in': 'true', 'Planetarium': 'false', 'Filter mail': 'false'}
+    opacity = evaluate("(()=>{const by=label=>[...document.querySelectorAll('.goo-bubble')]"
+                       ".find(b=>b.getAttribute('aria-label').startsWith(label));"
+                       "return ['Expand graph','Graph settings','Zoom out','Zoom in',"
+                       "'Planetarium','Filter mail'].map(label=>[label,"
+                       "parseFloat(getComputedStyle(by(label)).opacity)]);})()")
+    for label, value in opacity:
+        assert value == pytest.approx(
+            .34 if label not in ('Planetarium', 'Filter mail') else 1, abs=.03), (label, value)
     assert click_bubble(evaluate, 'Expand graph')
     time.sleep(.5)
     assert evaluate("!document.getElementById('miniGraphViewport').classList.contains('is-expanded')")
@@ -409,3 +429,26 @@ def test_nine_droplets_stay_inside_a_260px_short_pane(tour_browser):
     assert state['count'] == 9
     assert state['overlap'] is False, state
     assert state['inside'] is True, state
+
+
+def test_disabled_opacity_updates_while_the_menu_stays_open(tour_browser):
+    _, evaluate = tour_browser
+    open_goo(evaluate)
+
+    def opacity(label):
+        return evaluate("(()=>{const b=[...document.querySelectorAll('.goo-bubble')]"
+                        ".find(x=>x.getAttribute('aria-label').startsWith(%r));"
+                        "return parseFloat(getComputedStyle(b).opacity);})()" % label)
+
+    assert opacity('Expand graph') == pytest.approx(1, abs=.03)
+    assert opacity('Zoom out') == pytest.approx(.34, abs=.03)
+    evaluate("OrreryMail.toggleGraph()")
+    assert wait(evaluate, "document.getElementById('orrery').hasAttribute('hidden')")
+    assert wait(evaluate, "(()=>{const b=[...document.querySelectorAll('.goo-bubble')]"
+                          ".find(x=>x.getAttribute('aria-label').startsWith('Expand graph'));"
+                          "return parseFloat(getComputedStyle(b).opacity)<.4;})()")
+    evaluate("OrreryMail.toggleGraph()")
+    assert wait(evaluate, "!document.getElementById('orrery').hasAttribute('hidden')")
+    assert wait(evaluate, "(()=>{const b=[...document.querySelectorAll('.goo-bubble')]"
+                          ".find(x=>x.getAttribute('aria-label').startsWith('Expand graph'));"
+                          "return parseFloat(getComputedStyle(b).opacity)>.95;})()")

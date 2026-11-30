@@ -130,6 +130,7 @@ function setIcon(btn,name){
 }
 
 function graphOpen(){const m=mail();return m.graphOpen?Boolean(m.graphOpen()):true;}
+function routeOpen(){const m=mail();return m.routeOpen?Boolean(m.routeOpen()):false;}
 function graphDependent(id){return id==='expand'||id==='appearance'||id==='zoom-out'||id==='zoom-in';}
 function titleFor(id){
   const state=mailState();
@@ -144,12 +145,14 @@ function titleFor(id){
   else if(id==='zoom-in')title='Zoom in, '+Math.round(zoom()*100)+'%';
   else if(id==='graph')title=graphOpen()?'Hide mini graph':'Show mini graph';
   if(graphDependent(id)&&!graphOpen())title+=' (show the mini graph first)';
+  if(id==='graph'&&routeOpen())title+=' (close the open Mail route first)';
   return title;
 }
 function labelFor(id){
   // menuitemcheckbox names stay the option, never the next action.
   if(id==='expand')return 'Expand graph';
   if(id==='order')return 'Group by recipient';
+  if(id==='graph')return graphOpen()?'Hide mini graph':'Show mini graph';
   return titleFor(id);
 }
 function checkedFor(id){
@@ -168,6 +171,7 @@ function onFor(id){
   return false;
 }
 function disabledFor(id){
+  if(id==='graph'&&routeOpen())return true;
   if(graphDependent(id)&&!graphOpen())return true;
   if(id==='zoom-out')return zoom()<=1.001;
   if(id==='zoom-in')return zoom()>=zoomMax()-.001;
@@ -202,6 +206,7 @@ function paintState(){
   const label='Graph and mail tools'+(active?', '+active+' active':'');
   anchor.setAttribute('aria-label',label);
   anchor.title=label;
+  render();
 }
 
 function render(){
@@ -226,7 +231,8 @@ function render(){
     b.blob.style.transform='translate('+x+'px,'+y+'px) rotate('+angle+'rad) scale('+
       (sc*stretch)+','+(sc/stretch)+')';
     b.btn.style.transform='translate('+x+'px,'+y+'px) scale('+sc+')';
-    b.btn.style.opacity=clamp((Math.hypot(b.x.x,b.y.x)-18)/40,0,1);
+    const dim=b.btn.getAttribute('aria-disabled')==='true'?.34:1;
+    b.btn.style.opacity=clamp((Math.hypot(b.x.x,b.y.x)-18)/40,0,1)*dim;
     b.btn.style.pointerEvents=open?'auto':'none';
   }
 }
