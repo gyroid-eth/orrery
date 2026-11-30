@@ -443,6 +443,9 @@
     min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
   }
   .roster-role[hidden]{display:none}
+  .roster-stall{font:calc(var(--left-text-size,13px) * 9.5 / 13)/1.3 var(--mono);
+    color:var(--amber);letter-spacing:.08em}
+  .roster-stall[hidden]{display:none}
   .roster-runtime{
     display:flex;align-items:center;gap:7px;min-width:0;
     font:calc(var(--left-text-size,13px) * 11 / 13)/1.3 var(--rail-sans);color:var(--ink-dim);
@@ -8078,6 +8081,7 @@ function tileFor(a){
       <div class="cbody">
         <div class="crow1"><span class="cname"></span><button class="oc-btn oc-btn--quiet oc-btn--s roster-fold" type="button" aria-label="Expand agent" title="Expand agent" hidden>${window.OrreryIcons?.markup('chevron-right')||''}<span class="roster-fold-count" aria-hidden="true"></span></button><button class="oc-btn oc-btn--quiet oc-btn--s name-copy" type="button" aria-label="Copy name" title="Copy name">${window.OrreryIcons?.markup('copy')||''}</button></div>
         <span class="roster-role" hidden></span>
+        <span class="roster-stall" hidden>STALLED</span>
         <span class="roster-runtime" hidden><span class="roster-model" hidden></span>
           <span class="roster-context" role="meter" aria-label="Context usage" aria-valuemin="0" aria-valuemax="100" hidden>
             <span class="agent-detail-meter" aria-hidden="true"><i></i></span><span aria-hidden="true"></span>
@@ -8119,6 +8123,9 @@ function paintTile(el,a){
   el.classList.toggle('sel',a.name===selectedAgent);
   const label=action?`${action} ${OrreryDemo.mask(a.name)}…`:'';
   const status=label||starting||(!a.running?'Offline':agentNeedsYou(a)?'Needs your input':a.act_state==='work'?'Working':a.act_state==='stalled'?(a.stall_reason||'Stalled'):'Waiting');
+  const stall=el.querySelector('.roster-stall');
+  setHidden(stall,!(a.running&&a.act_state==='stalled'));
+  setTitle(stall,a.stall_reason||'Stalled');
   const dot=el.querySelector('.agent-status');
   dot.toggleAttribute('data-pending-action',Boolean(action||starting));
   setAttr(dot,'aria-label',status);
