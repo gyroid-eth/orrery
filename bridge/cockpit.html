@@ -1219,6 +1219,11 @@
     opacity:0;transform:translateY(4px);pointer-events:none;
   }
   .pane-bottom-jump.visible{opacity:1;transform:translateY(0);pointer-events:auto}
+  /* button_language.css loads after this sheet and gives every .oc-btn
+     position:relative. The jump is placed by the stage/cell, so keep it out
+     of normal flow: a relative jump becomes a grid item, adds an implicit
+     row, and pushes a split cell to the bottom of the stage. */
+  .termstage>.pane-bottom-jump,.split-cell>.pane-bottom-jump{position:absolute}
   .pane-bottom-jump:hover,.pane-bottom-jump:focus-visible{
     outline:none;color:var(--amber);border-color:rgb(var(--theme-accent-rgb) / .52);background:rgb(var(--theme-accent-rgb) / .09)}
   /* follow mode: the grid keeps the pane's real row count, which can exceed
