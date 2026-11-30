@@ -44,3 +44,8 @@
 .reader-approval-status{font:calc(var(--conversation-text-size) * 9 / 13)/1.6 var(--mono);color:var(--ink-dim);padding:0 23px 10px}
 .reader-approval-status:empty{display:none}
 .reader-approval button.reader-approval-terminal{margin:0 23px 14px;width:calc(100% - 46px)}
+@media(max-width:600px){
+  /* The phone Reader is a fixed panel above the composer. The expanded
+     approval band grows upward behind it unless it is lifted above it. */
+  .reader-approval{position:fixed;z-index:1093}
+}
