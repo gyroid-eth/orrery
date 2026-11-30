@@ -106,7 +106,7 @@ def parse_screen(text, command, harness=None):
     footer = lines.pop().strip()
     if harness not in ('codex', 'claude') or command not in (harness, 'node'):
         return None
-    if (harness == 'claude' and len(prefix) == 1 and READ_RULE.fullmatch(prefix[0])
+    if (harness == 'claude' and prefix and all(READ_RULE.fullmatch(line) for line in prefix)
             and footer == 'Esc to cancel · Tab to amend' and lines[0].strip() == HEADINGS[2]):
         read = _parse_read_menu(lines, text)
         if read:

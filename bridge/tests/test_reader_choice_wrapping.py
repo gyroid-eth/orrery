@@ -33,6 +33,14 @@ def test_read_menu_reads_wrapped_labels_and_explainer(width):
     assert '╌' not in value['context']
 
 
+def test_read_menu_allows_a_wrapped_top_rule():
+    lines = fixture('reader_read_60.txt').splitlines()
+    lines.insert(1, lines[0])
+    value = parse_screen('\n'.join(lines) + '\n', 'claude', 'claude')
+    assert value['kind'] == 'read'
+    assert [choice['label'] for choice in value['choices']] == READ_CHOICES
+
+
 @pytest.mark.parametrize('width', [60, 80, 120])
 def test_choice_menu_reads_descriptions_and_wrapped_labels(width):
     value = parse_screen(fixture(f'reader_choice_{width}.txt'), 'node', 'claude')
