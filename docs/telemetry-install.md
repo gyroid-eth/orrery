@@ -34,6 +34,45 @@ Ubuntu WSL の Secret Service、同じユーザー session の D-Bus、collectio
 runtime の Linux 依存と認証・Mail・終了/resume は受け入れ前です。Secret Service/D-Bus の構築を
 動作済みの手順として案内するものではありません。Windows bridge、公開 login CLI、設定の自動移行は含みません。
 
+### Secret Service の鍵が見つからないとき（WSL）
+
+`credential_unavailable` は、鍵を取得できないときの一般的な理由で、参照に一致する項目が無い場合も含みます。内部 reader は `/usr/bin/secret-tool lookup` の終了コードが 0 以外、または出力が空のときにこの理由を返します。
+
+`secret-tool store` で `--collection` を省略すると、Secret Service の default alias が使われます。default alias が `/` の環境では、保存先の永続 collection が無く、結果は service の実装に依存します（保存が失敗する、collection の作成を求められる、残らない場所に入るなど）。次のコマンドで確認できます。
+
+```bash
+busctl --user call org.freedesktop.secrets /org/freedesktop/secrets \
+  org.freedesktop.Secret.Service ReadAlias s default
+```
+
+`o "/"` が返る場合は、`secret-tool store` に collection の実 path を明示してください。表示名を `--collection` に渡すと alias として扱われます。保存後は、この後の `SearchItems` の件数で項目を確かめてください。
+
+```bash
+busctl --user get-property org.freedesktop.secrets /org/freedesktop/secrets \
+  org.freedesktop.Secret.Service Collections
+# 表示された /org/freedesktop/secrets/collection/<名前> をそのまま使う
+/usr/bin/secret-tool store \
+  --collection=/org/freedesktop/secrets/collection/<名前> \
+  --label='example label' \
+  service example-service account example-account
+```
+
+`session` collection はログイン session の終了時に消える、と Secret Service の仕様で説明されています。鍵が見つからない原因がこの collection かどうかは、ここでは判定しません。
+
+鍵の有無は、値を読まずに `SearchItems` の件数で確かめます。`secret-tool lookup` や `Show password` で値を表示する必要はありません。
+
+```bash
+busctl --user call org.freedesktop.secrets /org/freedesktop/secrets \
+  org.freedesktop.Secret.Service SearchItems 'a{ss}' 2 \
+  service example-service account example-account
+```
+
+出力は `aoao <unlocked の件数> [path…] <locked の件数> [path…]` の形です。各件数の後には、その側の項目 path が続きます。たとえば `aoao 1 "/org/freedesktop/secrets/collection/<名前>/1" 0` は unlocked 1 件、`aoao 0 0` は 0 件です。locked 側が 1 なら、項目はありますが閉じています。
+
+New agent のモデル一覧は、鍵が無くても公開の一覧を返すことがあります。一覧が出ることは鍵の確認になりません。鍵が使えるかは、使用量の表示（同じ参照で認証する usage を読む）か、子の起動で確かめます。使用量が `unavailable` でも、鍵の不在とは限らず、通信や認証の失敗でも同じ表示になります。
+
+詳しい保存手順は [Ubuntu WSL に DeepSeek の API キーを保存する](wsl-keyring.md) を参照してください。
+
 ### 既存の導入と設定
 
 Claude Code / Codex CLI を使う人は、下の共通導入と各 CLI のログインの手順から始めます。API の model を dsh / Hermes で使う人は、先に[対応組合せと制限](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/managed-catalog.md)を確認してください。実機で確認した経路は現在 macOS の legacy mode で、WSL2 / Linux の共通導入手順だけでは使えません。

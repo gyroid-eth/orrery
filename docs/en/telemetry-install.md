@@ -39,6 +39,45 @@ Checks use synthetic stores, generators and guards. Real WSL version/architectur
 authentication, Mail, exit and resume remain unaccepted. This is not a verified Secret Service/D-Bus setup guide.
 Windows bridging, a public login CLI and automatic configuration migration are outside this change.
 
+### When the Secret Service cannot find the key (WSL)
+
+`credential_unavailable` is the general reason a key cannot be retrieved, and it also covers a reference with no matching item. The internal reader returns this reason when `/usr/bin/secret-tool lookup` exits nonzero or produces empty output.
+
+`secret-tool store` without `--collection` uses the Secret Service default alias. If the default alias is `/`, the environment has no persistent default collection, and the result depends on the service implementation (for example, the save can fail, the service can ask to create a collection, or the item can go somewhere that does not persist). Check it with:
+
+```bash
+busctl --user call org.freedesktop.secrets /org/freedesktop/secrets \
+  org.freedesktop.Secret.Service ReadAlias s default
+```
+
+If this returns `o "/"`, pass the collection's actual path to `secret-tool store`. A display name passed to `--collection` is treated as an alias. After saving, verify the item with the `SearchItems` count below.
+
+```bash
+busctl --user get-property org.freedesktop.secrets /org/freedesktop/secrets \
+  org.freedesktop.Secret.Service Collections
+# Use the displayed /org/freedesktop/secrets/collection/<name> as-is
+/usr/bin/secret-tool store \
+  --collection=/org/freedesktop/secrets/collection/<name> \
+  --label='example label' \
+  service example-service account example-account
+```
+
+The Secret Service specification says the `session` collection is cleared when the login session ends. This procedure does not determine whether that collection is the cause.
+
+Check for the item by counting `SearchItems` results without reading the value. You do not need `secret-tool lookup` or `Show password` to display the key.
+
+```bash
+busctl --user call org.freedesktop.secrets /org/freedesktop/secrets \
+  org.freedesktop.Secret.Service SearchItems 'a{ss}' 2 \
+  service example-service account example-account
+```
+
+The output has the form `aoao <unlocked count> [path…] <locked count> [path…]`, where each count is followed by its item paths. For example, `aoao 1 "/org/freedesktop/secrets/collection/<name>/1" 0` is one unlocked item, and `aoao 0 0` is none. A locked count of 1 means the item exists but is locked.
+
+The New agent model list can return the public list without a key, so a populated list does not confirm the key. Check whether the key works through the usage display (it reads the usage endpoint with the same reference) or by launching a child. `unavailable` usage does not by itself mean the key is missing; a network or authentication failure produces the same status.
+
+For the full save procedure, see [Save a DeepSeek API key in Ubuntu WSL](wsl-keyring.md).
+
 ### Existing installation and configuration
 
 For Claude Code / Codex CLI, start with the common installation and each CLI's login below. For an API model through dsh / Hermes, first check the [supported combinations and limitations (Japanese)](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/managed-catalog.md). The real-machine checks currently cover macOS in legacy mode; the common WSL2 / Linux installation alone does not enable it.
