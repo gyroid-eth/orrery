@@ -233,14 +233,14 @@ def test_balance_dom_uses_currency_not_percentage_and_renders_unknown(tour_brows
         result = usage_dom(evaluate, dict(providers=old + [up.provider_from_quota_payload(entry).to_json()]))
         last = evaluate("""(()=>{const s=document.querySelector('#usageDials .up-prov:last-of-type');return {
           text:s.textContent,dials:s.querySelectorAll('.up-dial').length,
-          mark:!!s.querySelector('.up-dial-mark'),ring:!!s.querySelector('.up-ring'),
-          slug:s.querySelector('.up-dial-mark img')&&s.querySelector('.up-dial-mark img').src.split('/').pop(),
+          emptyDial:!!s.querySelector('.up-dial-empty'),ring:!!s.querySelector('.up-ring'),
+          dialLogo:!!s.querySelector('.up-dial img'),
           warning:!!s.querySelector('.up-balance-warning'),
           pill:document.querySelector('#usageBtn [data-provider="dsh"]').textContent};})()""")
         assert amount in last['text'] and note in last['text']
-        # A balance has no denominator, so no ring and no "$" glyph: just the mark.
-        assert last['dials'] == 1 and last['mark'] and not last['ring']
-        assert last['slug'] == 'deepseek.svg' and '%' not in last['text']
+        # A balance has no denominator: the dial slot is empty, not a mark.
+        assert last['dials'] == 1 and last['emptyDial'] and not last['ring']
+        assert not last['dialLogo'] and '%' not in last['text']
         assert last['warning'] == (entry.get('balance') is not None and not entry['balance']['is_available'])
         assert 'cockpit-assets/deepseek.svg' in result['body']
     # Removing the optional API row also removes the dynamic pill slot.

@@ -59,7 +59,7 @@ def test_antigravity_row_matches_other_providers_and_settings(tour_browser):
       bars:[...document.querySelectorAll('#usageDials .up-prov:last-of-type .up-bar-name')].map(e=>e.textContent),
       barCounts:[...document.querySelectorAll('#usageDials .up-prov:last-of-type .up-bar-pct')].map(e=>e.textContent),
       foreign:document.querySelector('#usageDials .up-prov:last-of-type').textContent.includes('Claude and GPT models'),
-      untouched:document.querySelector('#usageDials .up-prov:last-of-type').textContent.includes('untouched'),
+      untouched:!!document.querySelector('#usageDials .up-prov:last-of-type .up-bar-when[title="untouched"]'),
       kicker:document.querySelector('#usageKicker').textContent,
       source:document.querySelector('#usageKicker').title
     }))()""")

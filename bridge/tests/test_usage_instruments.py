@@ -36,7 +36,7 @@ def rows(evaluate):
     return evaluate("""[...document.querySelectorAll('#usageDials .up-prov')].map(s=>({
       name:s.querySelector('.up-name').textContent,
       dial:s.querySelector('.up-num')?s.querySelector('.up-num').textContent:null,
-      mark:!!s.querySelector('.up-dial-mark'),
+      emptyDial:!!s.querySelector('.up-dial-empty'),
       arc:s.querySelector('.up-arc')&&s.querySelector('.up-arc').style.getPropertyValue('--arc'),
       asof:[...s.querySelectorAll('.up-asof')].map(e=>e.textContent),
       bars:[...s.querySelectorAll('.up-bar-name')].map(e=>e.textContent),
@@ -98,10 +98,10 @@ def test_a_window_nothing_has_drawn_on_says_untouched(tour_browser):
     got = rows(evaluate)
     assert got[0]['bars'] == ['5h', 'Weekly', 'Spark']
     assert evaluate("""(()=>{const r=document.querySelectorAll('#usageDials .up-bar')[2];
-      return {when:r.querySelector('.up-bar-when').textContent,
-              pct:r.querySelector('.up-bar-pct').textContent,
+      const w=r.querySelector('.up-bar-when');
+      return {when:w.textContent,wtitle:w.title,pct:r.querySelector('.up-bar-pct').textContent,
               title:r.title};})()""") == {
-        'when': 'untouched', 'pct': '100%',
+        'when': '—', 'wtitle': 'untouched', 'pct': '100%',
         'title': 'Spark: untouched, Weekly at 100% left'}
 
 
@@ -123,7 +123,7 @@ def test_a_provider_without_a_reading_shows_a_question_and_a_reason(tour_browser
     assert '%' not in evaluate("document.querySelector('#usageDials .up-prov').textContent")
 
 
-def test_a_balance_uses_the_mark_and_the_amount_without_a_fake_ring(tour_browser):
+def test_a_balance_leaves_the_dial_slot_empty_and_shows_the_amount(tour_browser):
     import usage_probe as up
     _, evaluate = tour_browser
     for balance, amount, note, low, warn in [
@@ -138,11 +138,14 @@ def test_a_balance_uses_the_mark_and_the_amount_without_a_fake_ring(tour_browser
                      observed_at=1792370000, buckets=[], balance=balance)
         usage_dom(evaluate, dict(providers=[up.provider_from_quota_payload(entry).to_json()]))
         got = rows(evaluate)[0]
-        # A balance has no ring: the dial slot carries the mark instead.
-        assert (got['name'], got['dial'], got['arc'], got['mark']) == ('DeepSeek', None, None, True)
-        assert evaluate("""(()=>{const d=document.querySelector('#usageDials .up-prov .up-dial-mark');
-          return {ring:!!d.querySelector('.up-ring'), mark:d.querySelector('img').getAttribute('src')};})()""") == {
-            'ring': False, 'mark': 'cockpit-assets/deepseek.svg'}
+        # A balance has no denominator: the dial slot is empty, and the name's
+        # own mark is the only logo on the row.
+        assert (got['name'], got['dial'], got['arc'], got['emptyDial']) == ('DeepSeek', None, None, True)
+        assert evaluate("""(()=>{const d=document.querySelector('#usageDials .up-prov .up-dial');
+          return {empty:d.classList.contains('up-dial-empty'), ring:!!d.querySelector('.up-ring'),
+                  logo:!!d.querySelector('img'),
+                  logos:document.querySelectorAll('#usageDials .up-prov .up-logo').length};})()""") == {
+            'empty': True, 'ring': False, 'logo': False, 'logos': 1}
         assert got['notes'] == [note] and got['bars'] == []
         assert got['label'] == (f'DeepSeek, balance {amount}, account unavailable' if warn
                                 else f'DeepSeek, balance {amount}')

@@ -644,8 +644,9 @@
   .usage-popover .up-num i{font-style:normal;font-size:9px;color:var(--ink-dim);margin-left:1px}
   .usage-popover .tier-low .up-num{color:var(--theme-status-alert,#d2685e)}
   .usage-popover .up-num.up-glyph{font-size:16px;color:var(--ink-dim)}
-  /* A balance has no denominator, so its dial slot carries only the mark. */
-  .usage-popover .up-dial-mark .up-logo{width:24px;height:24px;opacity:.85}
+  /* A balance has no denominator; the dial column stays empty so its name still
+     lines up with every provider that has one. */
+  .usage-popover .up-dial-empty{visibility:hidden}
   .usage-popover .up-body-of{min-width:0}
   .usage-popover .up-head{display:flex;align-items:baseline;gap:8px;min-width:0;min-height:21px}
   .usage-popover .up-name{flex:0 0 auto;font-family:var(--serif);font-size:15px;letter-spacing:.01em;
@@ -6644,13 +6645,11 @@ function usageDialEl(glyph,title){
   const num=dial.querySelector('.up-num'),arc=dial.querySelector('.up-arc');
   if(glyph){num.textContent=glyph;num.classList.add('up-glyph');arc.remove();return{dial,num,arc:null};}
   return{dial,num,arc};}
-/* The mark stands in the dial slot where a balance has no denominator. */
-function usageMarkEl(prov){
-  const slot=document.createElement('div');slot.className='up-dial up-dial-mark';
-  const logo=USAGE_LOGO[prov.provider];
-  if(logo){const img=document.createElement('img');img.className='up-logo';img.src=logo;img.alt='';
-    img.classList.toggle('opencode-brand',prov.provider==='opencode-go');slot.appendChild(img);}
-  return slot;}
+/* A balance has no denominator: its dial slot stays empty so the name keeps the
+   same column as every other provider. */
+function usageEmptyDial(){
+  const slot=document.createElement('div');slot.className='up-dial up-dial-empty';
+  slot.setAttribute('aria-hidden','true');return slot;}
 /* A window's own name when it shares the dial's pool; the pool's name only
    when it is another limit. The pool stays in the row's title. */
 function usageBarLabel(w,bind){
@@ -6697,7 +6696,7 @@ function usageProviderRow(prov){
     const amountText=balance?(balance.total_balance===null?'No USD balance':'$'+usageUsd(balance.total_balance)):'$?';
     const low=usageBalanceLow(prov),warn=!!balance&&!balance.is_available;
     sec.classList.add('tier-'+(warn?'warn':low?'low':'ok'));
-    const mark=usageMarkEl(prov);
+    const mark=usageEmptyDial();
     const amount=document.createElement('span');
     amount.className='up-amount'+(warn?' up-balance-warning':'')+(low?' up-balance-low':'');
     amount.textContent=amountText;
@@ -6744,8 +6743,8 @@ function usageProviderRow(prov){
   for(const w of windows)
     bars.appendChild(usageBarRow(prov.provider+':'+w.id,usageBarLabel(w,bind),w,w===bind));
   /* Named additional limits (Codex Spark …) are a separate pool: they sit in
-     the same bar column, under their own name, and say "untouched" in words
-     when nothing has drawn on them. */
+     the same bar column, under their own name, and show a dash where the
+     countdown would be when nothing has drawn on them. */
   const groups=new Map();
   for(const w of prov.windows){
     if(prov.provider==='antigravity'||!w.extra||windows.includes(w))continue;
@@ -6760,7 +6759,8 @@ function usageProviderRow(prov){
         +`<span class="up-bar-pct"></span><span class="up-bar-when"></span>`;
       row.querySelector('.up-bar-name').textContent=label;
       row.querySelector('.up-bar-pct').textContent='100%';
-      row.querySelector('.up-bar-when').textContent='untouched';
+      row.querySelector('.up-bar-when').textContent='—';
+      row.querySelector('.up-bar-when').title='untouched';
       bars.appendChild(row);continue;}
     for(const w of ws)bars.appendChild(usageBarRow(prov.provider+':'+w.id,`${label} ${w.label}`,w,false));}
   if(bars.childElementCount)body.appendChild(bars);
