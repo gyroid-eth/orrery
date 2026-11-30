@@ -1,13 +1,9 @@
 /* ORRERY button and icon language.
  *
  * Three types (primary / standard / quiet) and three sizes (s / m / l) share
- * one component. The style-only differences live under
- * :root[data-button-style="a|b|c"]; switching the attribute changes shape,
- * motion and the icon family without touching the markup.
- *
- * A  Quiet Precision   Lucide outline, 1.65 stroke, flat quiet surfaces
- * B  Tactile Instrument  Phosphor regular/duotone, connected tray, keys
- * C  Soft Editorial    Phosphor light/regular, full circles, warm paper
+ * one component. One shape ships: Quiet Precision — Lucide outline icons at
+ * 1.65 stroke, flat quiet surfaces, a washed amber selected key. The rules are
+ * the plain component rules, so a page with no attribute already has it.
  */
 
 :root{
@@ -27,8 +23,8 @@
   --oc-selected:rgb(var(--theme-accent-rgb) / .14);
   --oc-selected-edge:rgb(var(--theme-accent-rgb) / .40);
   --oc-primary-ink:#14110c;
-  --oc-press-transform:scale(.95);
-  --oc-press-duration:120ms;
+  --oc-press-transform:scale(.94);
+  --oc-press-duration:110ms;
 }
 
 /* ── shared component ─────────────────────────────────────────────────── */
@@ -67,9 +63,17 @@
 .oc-btn--pill{border-radius:999px}
 .oc-btn--text{font-size:11px;letter-spacing:.02em;text-transform:none;white-space:nowrap}
 .usage-pill{min-height:var(--oc-btn-m);height:var(--oc-btn-m);padding:0 5px;gap:13px}
-.oc-btn:hover{color:var(--ink)}
+.oc-btn:hover{color:var(--ink);background:var(--oc-hover)}
 .oc-btn:focus-visible{outline:none;box-shadow:0 0 0 2px var(--theme-focus-ring,var(--amber))}
 .oc-btn:disabled{opacity:.42;cursor:default}
+.oc-btn:active{transform:var(--oc-press-transform)}
+.oc-btn[aria-pressed="true"]{background:var(--oc-selected);border-color:transparent;color:var(--amber)}
+.oc-btn[aria-pressed="true"]:hover{background:rgb(var(--theme-accent-rgb) / .20)}
+.oc-btn[aria-pressed="true"] .oc-icon{transform:scale(1.05)}
+.oc-btn--standard{background:rgb(var(--theme-ink-rgb) / .035);border-color:var(--hair)}
+.oc-btn--standard:hover{background:var(--oc-hover-strong);border-color:var(--hair)}
+.oc-btn--primary{background:var(--oc-selected);border-color:var(--oc-selected-edge);color:var(--amber)}
+.oc-btn--primary:hover{background:rgb(var(--theme-accent-rgb) / .20)}
 
 .oc-btn .oc-icon{
   display:block;
@@ -79,17 +83,17 @@
   overflow:visible;
   transition:transform 170ms var(--oc-spring);
 }
+.oc-icon{fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
 .oc-icon__layer,.oc-svg-layer{display:none}
-:root[data-button-style="a"] .oc-svg-layer[data-family="a"]{display:inline;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
-:root[data-button-style="b"] .oc-svg-layer[data-family="b"]{display:inline;fill:currentColor;stroke:none}
-:root[data-button-style="c"] .oc-svg-layer[data-family="c"]{display:inline;fill:currentColor;stroke:none}
+.oc-icon__layer[data-family="a"]{display:inline}
+.oc-svg-layer[data-family="a"]{display:inline;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
 
 .oc-tray{
   position:relative;
   display:inline-flex;
   align-items:center;
-  gap:2px;
-  padding:2px;
+  gap:4px;
+  padding:0;
   border:1px solid transparent;
   border-radius:calc(var(--oc-r-m) + 3px);
   background:transparent;
@@ -98,146 +102,19 @@
 .oc-tray--s{border-radius:calc(var(--oc-r-s) + 3px)}
 .oc-tray--l{border-radius:calc(var(--oc-r-l) + 3px)}
 .oc-tray:not(:has(> .oc-btn:not([hidden]))){display:none}
-.oc-tray__marker{
-  display:none;
-  position:absolute;
-  left:0;
-  top:0;
-  width:0;
-  height:0;
-  pointer-events:none;
-  border-radius:var(--oc-r-m);
-  z-index:0;
-  transition:left 200ms var(--oc-ease),top 200ms var(--oc-ease),
-    width 200ms var(--oc-ease),height 200ms var(--oc-ease),opacity 140ms linear;
-}
 .oc-tray > .oc-btn{position:relative;z-index:1}
+/* The old A scope carried an attribute on :root; the :root prefix here
+   keeps that specificity, so component overrides (the light theme's
+   .roster-select border, for one) still lose to the shared tray surface. */
+:root .oc-tray > .oc-btn--standard{background:transparent;border-color:transparent}
+:root .oc-tray > .oc-btn--standard:hover{background:var(--oc-hover)}
+:root .oc-tray > .oc-btn[aria-pressed="true"]{background:var(--oc-selected);border-color:transparent;color:var(--amber)}
+:root .oc-tray > .oc-btn[aria-pressed="true"]:hover{background:rgb(var(--theme-accent-rgb) / .20)}
 /* Row keys keep their own placement; the component only owns their surface. */
 .roster-fold.oc-btn{display:inline-flex;align-items:center;width:auto;min-width:var(--oc-btn-s);padding:0 4px;gap:2px}
 .roster-fold-count{font-size:calc(var(--left-text-size,13px) * 10 / 13);line-height:1;color:inherit}
 .bulk-reboot.oc-btn{display:inline-flex;align-items:center;width:auto;min-width:var(--oc-btn-s);padding:0 8px;gap:4px;white-space:nowrap}
 .agent .pin-toggle{position:absolute;right:0;top:50%;translate:0 -50%}
-
-/* ── A · Quiet Precision ──────────────────────────────────────────────── */
-:root[data-button-style="a"]{
-  --oc-btn-s:24px;--oc-btn-m:30px;--oc-btn-l:34px;
-  --oc-icon-s:14px;--oc-icon-m:16px;--oc-icon-l:18px;
-  --oc-r-s:6px;--oc-r-m:8px;--oc-r-l:9px;
-  --oc-press-transform:scale(.94);
-  --oc-press-duration:110ms;
-}
-:root[data-button-style="a"] .oc-icon{fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
-:root[data-button-style="a"] .oc-icon__layer[data-family="a"]{display:inline}
-:root[data-button-style="a"] .oc-btn:hover{background:var(--oc-hover)}
-:root[data-button-style="a"] .oc-btn:active{transform:var(--oc-press-transform)}
-:root[data-button-style="a"] .oc-btn[aria-pressed="true"]{
-  background:var(--oc-selected);border-color:transparent;color:var(--amber);
-}
-:root[data-button-style="a"] .oc-btn[aria-pressed="true"]:hover{background:rgb(var(--theme-accent-rgb) / .20)}
-:root[data-button-style="a"] .oc-btn[aria-pressed="true"] .oc-icon{transform:scale(1.05)}
-:root[data-button-style="a"] .oc-btn--standard{
-  background:rgb(var(--theme-ink-rgb) / .035);border-color:var(--hair);
-}
-:root[data-button-style="a"] .oc-btn--standard:hover{background:var(--oc-hover-strong);border-color:var(--hair)}
-:root[data-button-style="a"] .oc-btn--primary{
-  background:var(--oc-selected);border-color:var(--oc-selected-edge);color:var(--amber);
-}
-:root[data-button-style="a"] .oc-btn--primary:hover{background:rgb(var(--theme-accent-rgb) / .20)}
-:root[data-button-style="a"] .oc-tray{gap:4px;padding:0;border-color:transparent}
-:root[data-button-style="a"] .oc-tray > .oc-btn--standard{background:transparent;border-color:transparent}
-:root[data-button-style="a"] .oc-tray > .oc-btn--standard:hover{background:var(--oc-hover)}
-:root[data-button-style="a"] .oc-tray > .oc-btn[aria-pressed="true"]{
-  background:var(--oc-selected);border-color:transparent;color:var(--amber);
-}
-:root[data-button-style="a"] .oc-tray > .oc-btn[aria-pressed="true"]:hover{background:rgb(var(--theme-accent-rgb) / .20)}
-
-/* ── B · Tactile Instrument ────────────────────────────────────────────── */
-:root[data-button-style="b"]{
-  --oc-btn-s:24px;--oc-btn-m:30px;--oc-btn-l:34px;
-  --oc-icon-s:14px;--oc-icon-m:16px;--oc-icon-l:18px;
-  --oc-r-s:6px;--oc-r-m:7px;--oc-r-l:8px;
-  --oc-press-transform:translateY(1px) scale(.97);
-  --oc-press-duration:120ms;
-}
-:root[data-button-style="b"] .oc-icon{fill:currentColor;stroke:none}
-:root[data-button-style="b"] .oc-icon__layer[data-family="b"][data-weight="regular"]{display:inline}
-:root[data-button-style="b"] .oc-btn[aria-pressed="true"] .oc-icon__layer[data-family="b"][data-weight="regular"]{display:none}
-:root[data-button-style="b"] .oc-btn[aria-pressed="true"] .oc-icon__layer[data-family="b"][data-weight="duotone"]{display:inline}
-:root[data-button-style="b"] .oc-btn:hover{background:var(--oc-hover);color:var(--ink)}
-:root[data-button-style="b"] .oc-btn:active{transform:var(--oc-press-transform)}
-:root[data-button-style="b"] .oc-btn[aria-pressed="true"]{
-  background:transparent;
-  border-color:transparent;
-  color:var(--amber);
-  box-shadow:inset 0 1px 2px rgb(0 0 0 / .35);
-  transform:translateY(.5px);
-}
-:root[data-button-style="b"] .oc-btn[aria-pressed="true"]::after{
-  content:"";
-  position:absolute;
-  left:50%;
-  bottom:3px;
-  width:10px;
-  height:2px;
-  border-radius:99px;
-  background:var(--amber);
-  transform:translateX(-50%);
-}
-:root[data-button-style="b"] .oc-btn--standard{
-  background:var(--panel-2);border-color:var(--hair);
-  box-shadow:inset 0 1px 0 rgb(255 255 255 / .04);
-}
-:root[data-button-style="b"] .oc-btn--standard:hover{background:var(--elev);border-color:var(--hair)}
-/* Inside a tray the shared plate is the only box: keys carry no box of their own. */
-:root[data-button-style="b"] .oc-tray > .oc-btn--standard{
-  background:transparent;border-color:transparent;box-shadow:none;
-}
-:root[data-button-style="b"] .oc-tray > .oc-btn--standard:hover{background:var(--oc-hover)}
-:root[data-button-style="b"] .oc-tray > .oc-btn--standard[aria-pressed="true"]{
-  box-shadow:inset 0 1px 2px rgb(0 0 0 / .35);
-}
-:root[data-button-style="b"] .oc-btn--primary{
-  background:var(--theme-accent-fill,var(--amber));color:var(--oc-primary-ink);
-  border-color:transparent;box-shadow:inset 0 1px 0 rgb(255 255 255 / .28);
-}
-:root[data-button-style="b"] .oc-btn--primary:hover{filter:brightness(1.06)}
-:root[data-button-style="b"] .oc-tray{
-  background:var(--panel-2);
-  border-color:rgb(var(--theme-ink-rgb) / .12);
-  box-shadow:inset 0 1px 0 rgb(255 255 255 / .04);
-}
-:root[data-button-style="b"] .oc-tray[data-tray-select="single"] > .oc-tray__marker{
-  display:block;
-  background:rgb(var(--theme-accent-rgb) / .16);
-  box-shadow:inset 0 0 0 1px rgb(var(--theme-accent-rgb) / .26);
-}
-:root[data-button-style="b"] .oc-btn[aria-pressed="true"]:hover{background:transparent}
-:root[data-button-style="b"] .oc-btn[aria-pressed="true"]:active{transform:translateY(1px) scale(.97)}
-
-/* ── C · Soft Editorial ────────────────────────────────────────────────── */
-:root[data-button-style="c"]{
-  --oc-btn-s:26px;--oc-btn-m:32px;--oc-btn-l:36px;
-  --oc-icon-s:14px;--oc-icon-m:16px;--oc-icon-l:18px;
-  --oc-r-s:999px;--oc-r-m:999px;--oc-r-l:999px;
-  --oc-press-transform:scale(.93);
-  --oc-press-duration:120ms;
-}
-:root[data-button-style="c"] .oc-icon{fill:currentColor;stroke:none}
-:root[data-button-style="c"] .oc-icon__layer[data-family="c"][data-weight="light"]{display:inline}
-:root[data-button-style="c"] .oc-btn[aria-pressed="true"] .oc-icon__layer[data-family="c"][data-weight="light"]{display:none}
-:root[data-button-style="c"] .oc-btn[aria-pressed="true"] .oc-icon__layer[data-family="c"][data-weight="regular"]{display:inline}
-:root[data-button-style="c"] .oc-btn:hover{background:var(--oc-hover)}
-:root[data-button-style="c"] .oc-btn:active{transform:var(--oc-press-transform)}
-:root[data-button-style="c"] .oc-btn[aria-pressed="true"]{
-  background:var(--oc-selected);border-color:var(--oc-selected-edge);color:var(--amber);
-}
-:root[data-button-style="c"] .oc-btn--standard{background:var(--panel-2);border-color:var(--hair)}
-:root[data-button-style="c"] .oc-btn--standard:hover{background:var(--elev);border-color:var(--hair)}
-:root[data-button-style="c"] .oc-btn--primary{
-  background:var(--theme-accent-fill,var(--amber));color:var(--oc-primary-ink);border-color:transparent;
-}
-:root[data-button-style="c"] .oc-btn--primary:hover{filter:brightness(1.05)}
-:root[data-button-style="c"] .oc-tray{gap:6px;padding:0;border-color:transparent}
 
 /* Focus always outranks a tray's flat key surface. */
 .oc-tray > .oc-btn:focus-visible{box-shadow:0 0 0 2px var(--theme-focus-ring,var(--amber))!important}
@@ -247,24 +124,11 @@
 /* ── warm-paper light theme ────────────────────────────────────────────── */
 html[data-color-theme="light"] .oc-btn{color:var(--ink-dim)}
 html[data-color-theme="light"] .oc-btn:hover{color:var(--ink)}
-:root[data-color-theme="light"][data-button-style="b"] .oc-btn--standard,
-:root[data-color-theme="light"][data-button-style="b"] .oc-tray{
-  box-shadow:inset 0 1px 0 rgb(255 255 255 / .55);
-}
-:root[data-color-theme="light"][data-button-style="b"] .oc-tray > .oc-btn--standard{box-shadow:none}
-:root[data-color-theme="light"][data-button-style="b"] .oc-btn[aria-pressed="true"]{
-  box-shadow:inset 0 1px 2px rgb(34 29 22 / .14);
-}
-:root[data-color-theme="light"][data-button-style="b"] .oc-tray__marker{
-  background:rgb(var(--theme-accent-rgb) / .13);
-  box-shadow:inset 0 0 0 1px rgb(var(--theme-accent-rgb) / .30);
-}
 
-/* ── reduced motion: switch at once, no slide, no press travel ──────────── */
+/* ── reduced motion: switch at once, no press travel ───────────────────── */
 @media (prefers-reduced-motion: reduce){
   .oc-btn,
-  .oc-btn .oc-icon,
-  .oc-tray__marker{transition:none!important}
+  .oc-btn .oc-icon{transition:none!important}
   .oc-btn:active,
   .oc-btn[aria-pressed="true"]{transform:none!important}
   .oc-btn[aria-pressed="true"] .oc-icon{transform:none!important}
@@ -274,7 +138,7 @@ html[data-color-theme="light"] .oc-btn:hover{color:var(--ink)}
 .settings-rail-item.oc-btn{width:100%;height:auto;min-height:32px;justify-content:flex-start;padding:7px 9px;font-size:12.5px}
 
 /* The armed bulk action is a filled key, not the normal surface. */
-:root[data-button-style] .bulk-exit.arm{
+.bulk-exit.arm{
   background:var(--theme-accent-fill,var(--amber));color:var(--oc-primary-ink);
   border-color:transparent;box-shadow:inset 0 1px 0 rgb(255 255 255 / .24);
 }

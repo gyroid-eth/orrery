@@ -97,7 +97,7 @@
 .conversation-tool-times{flex:0 1 auto;min-width:0;max-width:35%;overflow:hidden;text-overflow:ellipsis;margin-left:auto;color:var(--ink-faint);font-size:calc(var(--conversation-text-size) * 9 / 13);white-space:nowrap;font-variant-numeric:tabular-nums}
 .conversation-truncated{font:calc(var(--conversation-text-size) * 10 / 13) var(--mono);color:var(--ink-faint);padding-top:8px}
 .conversation-bottom{position:absolute;right:18px;bottom:14px;z-index:2;padding:0}
-:root[data-button-style] .conversation-bottom .conversation-latest{background:var(--panel)}
+.conversation-bottom .conversation-latest{background:var(--panel)}
 .conversation-panel [hidden]{display:none}
 .screen.conversation-open.conversation-full{--conversation-width:100%}
 .screen.conversation-open.conversation-full .termstage>.termhost:not(.follow){right:0}
