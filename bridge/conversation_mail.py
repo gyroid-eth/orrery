@@ -12,7 +12,7 @@ MAX_ITEMS=8
 MAX_TOTAL=131072
 MAIL_TOOLS=frozenset({'mcp__orrery_mail__send_message','mcp__orrery-mail__send_message',
     'mcp_orrery_mail_send_message','mcp__agentstack__send_message','mcp_agentstack_send_message'})
-HEADER=re.compile(r'\AORRERY Mail notification: message from ([A-Za-z][A-Za-z0-9_-]{0,95}) \[(low|normal|high|urgent)\]: ')
+HEADER=re.compile(r'\AORRERY Mail notification: message (?:#(?P<id>[1-9][0-9]*) )?from ([A-Za-z][A-Za-z0-9_-]{0,95}) \[(low|normal|high|urgent)\]: ')
 QUEUED_HEADER=re.compile(HEADER.pattern.removeprefix(r'\A'))
 MARKERS=(('. Body (complete; no inbox fetch needed): ','complete'),('. Body preview: ','preview'),
          ('. Please call fetch_inbox to read it.','unavailable'))
@@ -45,8 +45,9 @@ def received(event):
     if coverage=='unavailable' and body.strip():return event
     if coverage=='preview':
         body=body.removesuffix(' ... Fetch inbox to read the rest.').removesuffix(' Fetch inbox to read the rest.')
-    mail=dict(direction='received',sender=match[1],recipients=[],subject=safe(subject,512),
-        importance=match[2],coverage=coverage,body=safe(body,MAX_BODY),
+    mail=dict(direction='received',sender=match[2],recipients=[],subject=safe(subject,512),
+        importance=match[3],coverage=coverage,body=safe(body,MAX_BODY),
+        message_id=int(match[1]) if match[1] else None,
         truncated=bool(event.get('truncated') or len(body)>MAX_BODY),source='recorded')
     return dict(event,kind='mail',text=mail['subject'],mail=[mail])
 

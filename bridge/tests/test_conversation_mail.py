@@ -8,6 +8,9 @@ from test_conversation_providers import claude,dsh,line,row,make_db
 
 NOTICE='ORRERY Mail notification: message from ParentFixture [high]: Review ready. Body (complete; no inbox fetch needed): Generated full message\nSecond line.'
 PREVIEW='ORRERY Mail notification: message from ParentFixture [normal]: Short preview. Body preview: Generated excerpt ... Fetch inbox to read the rest.'
+ID_NOTICE='ORRERY Mail notification: message #44060 from ParentFixture [high]: Review ready. Body (complete; no inbox fetch needed): Generated full message\nSecond line.'
+ID_PREVIEW='ORRERY Mail notification: message #44061 from ParentFixture [normal]: Short preview. Body preview: Generated excerpt ... Fetch inbox to read the rest.'
+ID_FETCH='ORRERY Mail notification: message #44062 from ParentFixture [normal]: No body. Please call fetch_inbox to read it.'
 ARGS=dict(to=['ParentFixture'],subject='Generated report',body_md='Generated outgoing body',importance='normal',registration_token='HIDDEN_TOKEN',auth=dict(token='HIDDEN_AUTH'))
 TOOL='mcp__orrery_mail__send_message'
 
@@ -28,13 +31,21 @@ def native(tmp_path,p,text=NOTICE,args=None,tool=TOOL):
     with history.open_reader(r) as reader:return reader.read_page()['events']
 
 @pytest.mark.parametrize('provider',['codex','claude','dsh','hermes'])
-@pytest.mark.parametrize('text,coverage',[(NOTICE,'complete'),(PREVIEW,'preview'),('ORRERY Mail notification: message from ParentFixture [normal]: No body. Please call fetch_inbox to read it.','unavailable')])
-def test_recorded_notification_is_mail_with_coverage(tmp_path,provider,text,coverage):
+@pytest.mark.parametrize('text,coverage,message_id',[
+    (NOTICE,'complete',None),
+    (PREVIEW,'preview',None),
+    (ID_NOTICE,'complete',44060),
+    (ID_PREVIEW,'preview',44061),
+    (ID_FETCH,'unavailable',44062),
+    ('ORRERY Mail notification: message from ParentFixture [normal]: No body. Please call fetch_inbox to read it.','unavailable',None),
+])
+def test_recorded_notification_is_mail_with_coverage(tmp_path,provider,text,coverage,message_id):
     event=native(tmp_path,provider,text)[0]
     assert event['kind']=='mail'
     assert event['mail'][0]['direction']=='received'
     assert event['mail'][0]['sender']=='ParentFixture'
     assert event['mail'][0]['coverage']==coverage
+    assert event['mail'][0]['message_id']==message_id
     assert 'fetch_inbox' not in event['mail'][0]['body']
 
 @pytest.mark.parametrize('provider',['codex','claude','dsh','hermes'])

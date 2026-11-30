@@ -1,17 +1,23 @@
 """Mail routes keep roster identity visible and native details accessible."""
+import base64
 import json
+from pathlib import Path
 
 import pytest
 
 from test_conversation_review_regressions import cockpit, stable_roster, wait_reading_layout
 
 
-def prepare(cockpit, *, direction='received', sender='KnownPeer', recipients=None, importance='high', width=1600, theme='dark'):
+def prepare(cockpit, *, direction='received', sender='KnownPeer', recipients=None, importance='high', width=1600, theme='dark',
+            coverage=None, message_id=None, body='Literal <script> text and https://example.com/source', layout_timeout=1):
     js, wait, client, requests, enable = cockpit
     client.call('Emulation.setDeviceMetricsOverride', width=width, height=1000, deviceScaleFactor=1, mobile=False)
     stable_roster(js);enable(count=1)
     item = dict(direction=direction, sender=sender, recipients=recipients or ['KnownPeer'], importance=importance,
-                subject='Generated Mail subject', body='Literal <script> text and https://example.com/source', coverage='request' if direction=='sent' else 'complete')
+                subject='Generated Mail subject', body=body,
+                coverage=coverage or ('request' if direction=='sent' else 'complete'))
+    if message_id is not None:
+        item['message_id'] = message_id
     js("""conversationView.close();
       Object.assign(currentAgents[0],{provider:'anthropic',program:'claude-code'});
       currentAgents.push({name:'KnownPeer',provider:'openai',program:'codex'},
@@ -24,7 +30,7 @@ def prepare(cockpit, *, direction='received', sender='KnownPeer', recipients=Non
       """)
     wait("document.querySelector('.conversation-panel:not([hidden]) .conversation-mail')!==null")
     js("window.mailReader=document.querySelector('.conversation-panel:not([hidden])')")
-    wait_reading_layout(js)
+    wait_reading_layout(js, timeout=layout_timeout)
     return js, wait, client, requests
 
 
@@ -220,3 +226,32 @@ def test_wrapped_mail_recipients_leave_the_sender_thread_column_clear(cockpit):
     wait("mailReader.querySelector('.conversation-mail-thread')?.getBoundingClientRect().height>0")
     value=js("""(()=>{const d=mailReader.querySelector('.conversation-mail'),a=d.querySelector('.conversation-mail-sender .conversation-avatar').getBoundingClientRect(),line=d.querySelector('.conversation-mail-thread').getBoundingClientRect(),wrapped=[...d.querySelectorAll('.conversation-mail-recipients .conversation-avatar')].map(e=>e.getBoundingClientRect()).filter(r=>r.top>a.bottom);return {wrapped:wrapped.length,clear:wrapped.every(r=>r.left>line.right)}})()""")
     assert value['wrapped']>0 and value['clear'],value
+
+
+def test_preview_with_message_id_fetches_the_full_body_once(cockpit):
+    js, wait, client, requests = prepare(cockpit, coverage='preview', message_id=44060,
+                                        body='Preview excerpt only.', layout_timeout=4)
+    js("""(()=>{const original=window.fetch;window.__mailFetches=[];
+      window.fetch=(url,options)=>{
+        if(String(url).startsWith('/telemetry/mail/message')){
+          window.__mailFetches.push(String(url));
+          return Promise.resolve(new Response(JSON.stringify({ok:true,message:{body_md:'FULL_MAIL_BODY 本文の全部 https://example.com/full'}}),{status:200,headers:{'Content-Type':'application/json'}}));
+        }
+        return original(url,options);
+      };})()""")
+    assert js("mailReader.querySelector('.conversation-mail-notice').hidden") is False
+    assert js("mailReader.querySelector('.conversation-mail-notice').textContent").startswith('Preview only')
+    js("mailReader.querySelector('summary').click()")
+    wait("mailReader.querySelector('.conversation-mail-text').textContent.includes('FULL_MAIL_BODY')")
+    assert js("mailReader.querySelector('.conversation-mail-notice').hidden")
+    assert js("window.__mailFetches") == ['/telemetry/mail/message?id=44060']
+    assert js("mailReader.querySelector('.conversation-mail-text').textContent.includes('本文の全部')")
+    assert js("mailReader.querySelector('.conversation-mail-text a')?.getAttribute('href')") == 'https://example.com/full'
+    # Closing and reopening the same card must not fetch again.
+    js("mailReader.querySelector('summary').click()")
+    wait("!mailReader.querySelector('details').open")
+    js("mailReader.querySelector('summary').click()")
+    wait("mailReader.querySelector('details').open")
+    assert js("window.__mailFetches.length") == 1
+    Path('/tmp/orrery-reader-mail-full.png').write_bytes(
+        base64.b64decode(client.call('Page.captureScreenshot', format='png')['data']))

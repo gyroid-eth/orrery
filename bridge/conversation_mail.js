@@ -13,6 +13,21 @@
     line.style.left=(x-.5)+'px';line.style.top=(face.bottom-card.top+3)+'px';
     details.classList.add('is-threaded');line.hidden=false;
   }
+  function loadBody(details,text,notice,item){
+    if(!item.message_id||item.coverage==='complete'||details.dataset.mailBody)return;
+    details.dataset.mailBody='1';
+    fetch('/telemetry/mail/message?id='+encodeURIComponent(item.message_id),{credentials:'same-origin'})
+      .then(response=>response.ok?response.json():null)
+      .then(payload=>{
+        const value=payload&&payload.ok&&payload.message&&typeof payload.message.body_md==='string'?payload.message.body_md.slice(0,65536):'';
+        if(!value)return;
+        text.textContent='';
+        if(root.OrreryConversationMarkdown)root.OrreryConversationMarkdown.renderDocument(value,text,{codeControls:true});else text.textContent=value;
+        notice.hidden=true;
+        details.classList.add('mail-body-loaded');
+      })
+      .catch(()=>{});
+  }
   function layout(container,force=false){
     const panel=container.matches('.conversation-panel')?container:container.closest('.conversation-panel');
     if(!panel||!panel.getClientRects().length)return;
@@ -107,12 +122,16 @@
         item.coverage==='preview'?'Preview only · read the rest in Mail.':
         item.coverage==='request'?'Recorded send request · delivery is not confirmed here.':
         'No body in this notification · read it in Mail.';
-      body.appendChild(create('p','conversation-mail-notice',notice+(item.truncated?' Recorded text shortened.':'')));
+      const noticeLine=create('p','conversation-mail-notice',notice+(item.truncated?' Recorded text shortened.':''));
+      body.appendChild(noticeLine);
       const text=create('div','conversation-mail-text conversation-markdown'),value=typeof item.body==='string'?item.body.slice(0,65536):'';
       if(root.OrreryConversationMarkdown)root.OrreryConversationMarkdown.renderDocument(value,text,{codeControls:true});else text.textContent=value;
       body.appendChild(text);
       const line=create('span','conversation-mail-thread');line.hidden=true;line.setAttribute('aria-hidden','true');
-      details.append(body,line);details.addEventListener('toggle',()=>layoutThread(details));article.appendChild(details);
+      details.append(body,line);details.addEventListener('toggle',()=>{
+        layoutThread(details);
+        if(details.open)loadBody(details,text,noticeLine,item);
+      });article.appendChild(details);
     }
     refreshPeers(article,renderPeerAvatar,configureAgentButton);return article;
   }
