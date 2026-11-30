@@ -8,6 +8,9 @@ from test_conversation_providers import claude,dsh,line,row,make_db
 
 NOTICE='ORRERY Mail notification: message from ParentFixture [high]: Review ready. Body (complete; no inbox fetch needed): Generated full message\nSecond line.'
 PREVIEW='ORRERY Mail notification: message from ParentFixture [normal]: Short preview. Body preview: Generated excerpt ... Fetch inbox to read the rest.'
+ID_NOTICE='ORRERY Mail notification: message #44060 from ParentFixture [high]: Review ready. Body (complete; no inbox fetch needed): Generated full message\nSecond line.'
+ID_PREVIEW='ORRERY Mail notification: message #44061 from ParentFixture [normal]: Short preview. Body preview: Generated excerpt ... Fetch inbox to read the rest.'
+ID_FETCH='ORRERY Mail notification: message #44062 from ParentFixture [normal]: No body. Please call fetch_inbox to read it.'
 ARGS=dict(to=['ParentFixture'],subject='Generated report',body_md='Generated outgoing body',importance='normal',registration_token='HIDDEN_TOKEN',auth=dict(token='HIDDEN_AUTH'))
 TOOL='mcp__orrery_mail__send_message'
 
@@ -28,13 +31,21 @@ def native(tmp_path,p,text=NOTICE,args=None,tool=TOOL):
     with history.open_reader(r) as reader:return reader.read_page()['events']
 
 @pytest.mark.parametrize('provider',['codex','claude','dsh','hermes'])
-@pytest.mark.parametrize('text,coverage',[(NOTICE,'complete'),(PREVIEW,'preview'),('ORRERY Mail notification: message from ParentFixture [normal]: No body. Please call fetch_inbox to read it.','unavailable')])
-def test_recorded_notification_is_mail_with_coverage(tmp_path,provider,text,coverage):
+@pytest.mark.parametrize('text,coverage,message_id',[
+    (NOTICE,'complete',None),
+    (PREVIEW,'preview',None),
+    (ID_NOTICE,'complete',44060),
+    (ID_PREVIEW,'preview',44061),
+    (ID_FETCH,'unavailable',44062),
+    ('ORRERY Mail notification: message from ParentFixture [normal]: No body. Please call fetch_inbox to read it.','unavailable',None),
+])
+def test_recorded_notification_is_mail_with_coverage(tmp_path,provider,text,coverage,message_id):
     event=native(tmp_path,provider,text)[0]
     assert event['kind']=='mail'
     assert event['mail'][0]['direction']=='received'
     assert event['mail'][0]['sender']=='ParentFixture'
     assert event['mail'][0]['coverage']==coverage
+    assert event['mail'][0]['message_id']==message_id
     assert 'fetch_inbox' not in event['mail'][0]['body']
 
 @pytest.mark.parametrize('provider',['codex','claude','dsh','hermes'])
@@ -105,3 +116,33 @@ def test_bound_proxy_aliases_inside_static_exec_preserve_tool_projection(tool):
     assert result['kind']=='tool' and result['text']=='functions.exec'
     assert result['mail'][0]['subject']==ARGS['subject']
     assert 'HIDDEN_' not in json.dumps(result)
+
+
+@pytest.mark.parametrize('raw_id,expected', [
+    ('1', 1),
+    ('44060', 44060),
+    ('9'*18, 999999999999999999),
+    ('9'*19, None),
+    ('0', None),
+    ('00044060', None),
+    ('9'*5000, None),
+])
+def test_message_ids_are_bounded_before_int_conversion(raw_id, expected):
+    from conversation_mail import received
+    text = ('ORRERY Mail notification: message #'+raw_id+' from ParentFixture [normal]: '
+            'Subject. Body preview: Short ... Fetch inbox to read the rest.')
+    result = received(dict(id='fixture', kind='text', role='user', text=text))
+    assert result['kind'] == 'mail'
+    assert result['mail'][0]['message_id'] == expected
+    assert result['mail'][0]['subject'] == 'Subject'
+
+
+def test_a_huge_id_does_not_break_the_native_codex_projection(tmp_path):
+    from conversation_history import codex_event
+    text = ('ORRERY Mail notification: message #'+'9'*5000+' from ParentFixture [normal]: '
+            'Subject. Body preview: Short ... Fetch inbox to read the rest.')
+    raw = line(dict(type='response_item', payload=dict(
+        type='message', role='user', content=[dict(type='input_text', text=text)])))
+    event = codex_event(raw, 0)
+    assert event['kind'] == 'mail'
+    assert event['mail'][0]['message_id'] is None
