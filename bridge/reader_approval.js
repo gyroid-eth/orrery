@@ -36,7 +36,9 @@
       if(data.kind==='question')return {kind:({hermes:'Hermes',codex:'Codex',dsh:'dsh',agy:'Antigravity',claude:'Claude'}[data.harness]||'')+' · Question',title:data.body,
         summary:data.body,lead:data.context||'',after:data.mode==='other'?'Write your answer in the message field.':''};
       if(data.kind==='read')return {kind:'Claude · Read',title:lines[0],target:lines[1],after:lines[2],
-        summary:'Read · '+(lines[1]||'').slice(5,-1).split(/[\\/]/).pop()};
+        lead:data.context||'',summary:'Read · '+(lines[1]||'').slice(5,-1).split(/[\\/]/).pop()};
+      if(data.kind==='cancel')return {kind:'Menu · terminal',title:'This menu needs Terminal',lead:data.body||'',
+        summary:'Menu · cancel only',after:'Only cancel is available here.'};
       if(data.kind==='mcp')return {kind:'Codex · MCP tool',title:lines[0]?.startsWith('Allow the orrery-mail ')?'Allow a Mail tool?':'Allow a tool?',
         lead:lines[0],label:'Arguments',target:lines.slice(1).join('\n'),summary:'MCP tool · '+(data.summary||'').split('(')[0]};
       if(data.kind==='command')return {kind:'Codex · Local environment',title:'Run outside the sandbox?',lead:lines[0],
@@ -104,12 +106,20 @@
       setText(foot,data.kind&&row.state!=='ready'?data.message:'');
       choices.replaceChildren();
       if(row.open&&row.state==='ready'&&data.mode!=='other')for(const choice of data.choices||[]){
-        const button=document.createElement('button');button.type='button';
         const key=document.createElement('kbd');key.setAttribute('aria-hidden','true');
-        key.textContent=data.kind==='command'?['Y','P','Esc'][choice.id-1]:String(choice.id);
+        key.textContent=data.kind==='command'?['Y','P','Esc'][choice.id-1]:data.kind==='cancel'?'Esc':String(choice.id);
         const choiceCopy=document.createElement('span');choiceCopy.className='reader-approval-choice-copy';
         choiceCopy.textContent=data.kind==='command'?choice.label.replace(/ \(y\)$| \(p\)$| \(esc\)$/,''):choice.label;
-        if(choice.description)choiceCopy.title=choice.description;
+        if(choice.description){
+          const description=document.createElement('span');description.className='reader-approval-choice-description';
+          description.textContent=choice.description;choiceCopy.append(description);
+        }
+        if(choice.input){
+          const typed=document.createElement('div');typed.className='reader-approval-choice-input';typed.setAttribute('aria-disabled','true');
+          const hint=document.createElement('span');hint.className='reader-approval-choice-hint';hint.textContent='Needs typed input';
+          typed.append(key,choiceCopy,hint);typed.title=choice.description||choice.label;choices.append(typed);continue;
+        }
+        const button=document.createElement('button');button.type='button';
         button.append(key,choiceCopy);button.title=choice.description||choice.label;
         button.className='oc-btn oc-btn--standard oc-btn--s oc-btn--auto oc-btn--text reader-approval-choice';button.dataset.choice=String(choice.id);
         if(choice.id===data.default){button.classList.add('is-once');if(data.kind!=='question')button.setAttribute('aria-label',choice.label+' · Allow once');}

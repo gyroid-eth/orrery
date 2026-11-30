@@ -1,0 +1,13 @@
+ ☐ Fixture
+
+Which fixture report should we use?
+
+❯ 1. Yes, and keep the generated report in the shared example folder
+     Use the generated report.
+  2. No, and leave the generated report out of the example folder
+     Skip the generated report.
+  3. Type something.
+────────────────────────────────────────────────────────────────────────────────
+  4. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel
