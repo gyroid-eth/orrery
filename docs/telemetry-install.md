@@ -67,7 +67,7 @@ busctl --user call org.freedesktop.secrets /org/freedesktop/secrets \
   service example-service account example-account
 ```
 
-`aoao` の後は `aoao <unlocked の件数> [path…] <locked の件数> [path…]` の形です。unlocked の件数の後には unlocked の項目 path、locked の件数の後には locked の項目 path が続きます。たとえば `aoao 1 "/org/freedesktop/secrets/collection/<名前>/1" 0` は unlocked 1 件、`aoao 0 0` は 0 件です。locked 側が 1 なら、項目はありますが閉じています。
+出力は `aoao <unlocked の件数> [path…] <locked の件数> [path…]` の形です。各件数の後には、その側の項目 path が続きます。たとえば `aoao 1 "/org/freedesktop/secrets/collection/<名前>/1" 0` は unlocked 1 件、`aoao 0 0` は 0 件です。locked 側が 1 なら、項目はありますが閉じています。
 
 New agent のモデル一覧は、鍵が無くても公開の一覧を返すことがあります。一覧が出ることは鍵の確認になりません。鍵が使えるかは、使用量の表示（同じ参照で認証する usage を読む）か、子の起動で確かめます。使用量が `unavailable` でも、鍵の不在とは限らず、通信や認証の失敗でも同じ表示になります。
 

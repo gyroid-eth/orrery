@@ -72,7 +72,7 @@ busctl --user call org.freedesktop.secrets /org/freedesktop/secrets \
   service example-service account example-account
 ```
 
-`aoao` is followed by `aoao <unlocked count> [path…] <locked count> [path…]`; the unlocked count is followed by its item paths, then the locked count and its item paths. For example, `aoao 1 "/org/freedesktop/secrets/collection/<name>/1" 0` is one unlocked item, and `aoao 0 0` is none. A locked count of 1 means the item exists but is locked.
+The output has the form `aoao <unlocked count> [path…] <locked count> [path…]`, where each count is followed by its item paths. For example, `aoao 1 "/org/freedesktop/secrets/collection/<name>/1" 0` is one unlocked item, and `aoao 0 0` is none. A locked count of 1 means the item exists but is locked.
 
 The New agent model list can return the public list without a key, so a populated list does not confirm the key. Check whether the key works through the usage display (it reads the usage endpoint with the same reference) or by launching a child. `unavailable` usage does not by itself mean the key is missing; a network or authentication failure produces the same status.
 
