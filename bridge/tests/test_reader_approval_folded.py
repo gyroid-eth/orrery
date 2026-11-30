@@ -1,0 +1,260 @@
+"""Folded Claude Bash dialogs are completed only from the real record."""
+import asyncio
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from reader_approval import ApprovalCoordinator, parse_permission_screen, permission_matches
+
+RULE = '-' * 64
+HEAD = ["cat > /tmp/work/apply.sh <<'EOF'", 'set -e', 'mkdir -p /tmp/work/out']
+HIDDEN = ['echo line%d' % number for number in range(1, 17)]
+TAIL = ['EOF', "timeout 40 ssh -o BatchMode=yes host 'bash -l -s' < /tmp/work/apply.sh 2>&1 | grep -v '^\\*\\*'", 'echo done']
+COMMAND = '\n'.join(HEAD + HIDDEN + TAIL)
+WRAPPED_TAIL = ['EOF', "timeout 40 ssh -o BatchMode=yes host 'bash -l -s' <", "/tmp/work/apply.sh 2>&1 | grep -v '^\\*\\*'", 'echo done']
+
+
+def screen(*, folded=True, hook=True, command=None):
+    command = command or (HEAD + ['...'] + TAIL)
+    rows = [' Bash command', RULE]
+    for line in command:
+        if line.startswith('timeout 40') and ' /tmp/work/apply.sh' in line:
+            head, rest = line.split(' /tmp/work/apply.sh', 1)
+            rows += [' | ' + head, ' | /tmp/work/apply.sh' + rest]
+        else:
+            rows.append(' | ' + line)
+    rows.append(RULE)
+    if hook:
+        rows += [' | Hook PreToolUse:Bash requires confirmation for this command:',
+                 ' | Update the generated fixture.……確認が要ります。',
+                 ' [settings] settings.json to update hooks']
+        rows.append('')
+    rows += [' Do you want to proceed?', ' ❯ 1. Yes', '   2. No']
+    if folded:
+        rows.append(' ↑ 16 more lines')
+    rows.append(' Esc to cancel · Tab to amend')
+    return '\n'.join(rows)
+
+
+FOLDED = screen()
+COMPLETE = screen(folded=False).replace(' | ...\n', '')
+
+
+class Bridge:
+    def __init__(self, text=FOLDED, record=None, history_dir=None):
+        self.config = SimpleNamespace(session='Fixture', session_created=1, history_dir=history_dir)
+        self._incarnation = 'bridge-one'
+        self._write_lock = asyncio.Lock()
+        self._closed = False
+        self.master_fd = 1
+        self.panes = {'%1': True}
+        self.screen = text
+        self.command = 'claude'
+        self.record = record
+        self.writes = []
+        self.calls = 0
+
+    async def approval_capture_locked(self, pane):
+        return {'text': self.screen, 'command': self.command,
+                'identity': ['$1', '%1', '123', '80', '24', '0', '1']}
+
+    async def approval_keys_locked(self, pane, keys, proof=None):
+        self.writes.append(keys)
+
+    async def resolver(self, pane, partial):
+        self.calls += 1
+        return self.record
+
+
+def ready_record(body=COMMAND):
+    return dict(state='ready', name='Bash', body=body, summary='Bash · cat >', digest='raw-digest')
+
+
+def inspect(record, text=FOLDED):
+    async def run():
+        bridge = Bridge(text=text, record=record)
+        return bridge, await ApprovalCoordinator(bridge, record_resolver=bridge.resolver).inspect('%1', 'peer')
+    return asyncio.run(run())
+
+
+def test_folded_shape_has_hidden_middle_hook_and_wrapped_tail():
+    value = parse_permission_screen(FOLDED, 'claude', 'claude')
+    assert value['folded'] is True and value['tool'] == 'Bash'
+    assert value['hook'].endswith('確認が要ります。')
+    assert value['visible'][:3] == HEAD and value['visible'][-4:] == [
+        'EOF', "timeout 40 ssh -o BatchMode=yes host 'bash -l -s' <",
+        "/tmp/work/apply.sh 2>&1 | grep -v '^\\*\\*'", 'echo done']
+    assert value['visible'][3] == 'EOF'  # the middle 16 lines and the '...' row are absent
+
+
+def test_matching_record_shows_full_command_and_hook_reason():
+    bridge, view = inspect(ready_record())
+    assert view['state'] == 'ready' and view['kind'] == 'permission'
+    assert view['body'] == COMMAND and view['reason'] == 'Update the generated fixture.……確認が要ります。'
+    assert [choice['label'] for choice in view['choices']] == ['Yes', 'No']
+    assert bridge.calls == 1
+
+
+@pytest.mark.parametrize('record,message', [
+    (None, 'unavailable'),
+    ({'state': 'multiple'}, 'more than one'),
+    ({'state': 'none'}, 'no pending'),
+    (ready_record('echo pre\n' + COMMAND), 'does not match'),
+    (ready_record(COMMAND + '\necho post'), 'does not match'),
+    (ready_record(COMMAND.replace('echo done', 'echo changed')), 'does not match'),
+])
+def test_uncertain_or_unpinned_record_keeps_buttons_disabled(record, message):
+    bridge, view = inspect(record)
+    assert view['state'] == 'terminal' and message in view['message']
+    assert not view.get('token') and not view.get('choices')
+
+
+def test_wrapped_tail_is_joined_before_anchoring():
+    value = parse_permission_screen(FOLDED, 'claude', 'claude')
+    assert permission_matches(value, ready_record())
+    assert not permission_matches(value, ready_record(COMMAND.replace("grep -v '^\\*\\*'", "grep -v '^#'")))
+
+
+def test_complete_dialog_does_not_read_the_record():
+    async def run():
+        bridge = Bridge(text=COMPLETE)
+        async def refuse(pane, partial):
+            raise AssertionError('a complete dialog must not read the record')
+        view = await ApprovalCoordinator(bridge, record_resolver=refuse).inspect('%1', 'peer')
+        assert view['state'] == 'ready' and view['body'] == '\n'.join(HEAD + WRAPPED_TAIL)
+        assert view['reason'] == 'Update the generated fixture.……確認が要ります。'
+    asyncio.run(run())
+
+
+def test_tag_like_and_hook_like_command_lines_are_kept():
+    command = ['[ -f /tmp/work/out ] && echo ready', 'echo done']
+    text = screen(folded=False, hook=False, command=command)
+    value = parse_permission_screen(text, 'claude', 'claude')
+    assert value['visible'] == command and value['hook'] is None
+
+
+def test_answer_sends_menu_keys_and_logs_only_the_digest(tmp_path):
+    async def run():
+        bridge = Bridge(record=ready_record(), history_dir=tmp_path)
+        coordinator = ApprovalCoordinator(bridge, record_resolver=bridge.resolver)
+        view = await coordinator.inspect('%1', 'peer')
+        result = await coordinator.answer('%1', 'peer', view['token'], 2, 'folded-answer')
+        assert result['state'] == 'sent' and bridge.writes == [['Down', 'Enter']]
+        row = json.loads((tmp_path / 'approval-actions.jsonl').read_text().splitlines()[-1])
+        assert row['record_digest'] == 'raw-digest' and 'echo line1' not in json.dumps(row)
+    asyncio.run(run())
+
+
+def test_changed_record_after_inspect_is_not_answered(tmp_path):
+    async def run():
+        bridge = Bridge(record=ready_record(), history_dir=tmp_path)
+        coordinator = ApprovalCoordinator(bridge, record_resolver=bridge.resolver)
+        view = await coordinator.inspect('%1', 'peer')
+        bridge.record = ready_record('echo different')
+        result = await coordinator.answer('%1', 'peer', view['token'], 1, 'changed-record')
+        assert result['state'] == 'changed' and not bridge.writes
+    asyncio.run(run())
+
+
+def write_reader(tmp_path, records):
+    path = tmp_path / 'fixture.jsonl'
+    path.write_text('\n'.join(json.dumps(record) for record in records) + '\n')
+    return dict(name='Fixture', program='claude-code', history_binding='bound',
+                transcript_path=str(path), native_session_id=None,
+                history_session_id='fixture-session', created=None,
+                mail_instance_id=None, mail_agent_id=None)
+
+
+def claude(role, content):
+    return dict(type=role, sessionId='fixture-session', timestamp='2026-11-04T07:00:00Z',
+                message=dict(role=role, content=content))
+
+
+def test_real_reader_supplies_the_pending_bash_call(tmp_path, monkeypatch):
+    import orrery_backend as backend
+    old = dict(type='assistant', id='old', name='Bash', input={'command': 'echo old'})
+    old_result = dict(type='tool_result', tool_use_id='old', content='ok')
+    pending = dict(type='tool_use', id='new', name='Bash', input={'command': COMMAND})
+    row = write_reader(tmp_path, [claude('user', 'run it'),
+                                  claude('assistant', [old]),
+                                  claude('user', [old_result]),
+                                  claude('assistant', [pending])])
+
+    async def bound(request, name):
+        return row
+
+    monkeypatch.setattr(backend, 'conversation_bound_row', bound)
+    bridge = SimpleNamespace(config=SimpleNamespace(session='Fixture'),
+                             panes={'%3': SimpleNamespace(pane_id='%3', window_index=0, pane_index=0)})
+    value = asyncio.run(backend.approval_record(object(), bridge, '%3'))
+    assert value['state'] == 'ready' and value['name'] == 'Bash'
+    assert value['body'] == COMMAND and len(value['digest']) == 64
+
+
+def test_record_resolver_rejects_a_non_primary_pane(tmp_path):
+    import orrery_backend as backend
+
+    async def bound(request, name):
+        raise AssertionError('a non-primary pane must not read the record')
+
+    bridge = SimpleNamespace(config=SimpleNamespace(session='Fixture'),
+                             panes={'%3': SimpleNamespace(pane_id='%3', window_index=0, pane_index=0),
+                                    '%4': SimpleNamespace(pane_id='%4', window_index=1, pane_index=0)})
+    assert asyncio.run(backend.approval_record(object(), bridge, '%4')) is None
+
+
+FIXTURES = __import__('pathlib').Path(__file__).parent / 'fixtures'
+REAL_TEXT = (FIXTURES / 'reader_folded_real.txt').read_text()
+REAL_COMMAND = '\n'.join(
+    ['echo "folded approval sample, line %02d"' % number for number in range(1, 25)]
+    + ['echo "this is only text and nothing is copied: cp ~/.claude/settings.json"'])
+
+
+@pytest.mark.parametrize('text', [REAL_TEXT, (FIXTURES / 'reader_folded_real.ansi').read_text()])
+def test_real_capture_is_a_headerless_suffix_with_a_wrapped_hook(text):
+    value = parse_permission_screen(text, 'claude', 'claude')
+    assert value['folded'] is True and value['header'] is False
+    assert value['visible'][0] == 'echo "folded approval sample, line 09"'
+    assert value['visible'][-1] == REAL_COMMAND.splitlines()[-1]
+    assert len(value['visible']) == 17
+    assert value['hook'].endswith('settings.json to update hooks')
+    assert 'Hook PreToolUse' not in value['hook']
+    assert [choice['label'] for choice in value['choices']] == ['Yes', 'No']
+
+
+def test_real_capture_matches_the_25_line_record():
+    bridge, view = inspect(ready_record(REAL_COMMAND), text=REAL_TEXT)
+    assert view['state'] == 'ready' and view['body'] == REAL_COMMAND
+    assert bridge.calls == 1
+
+
+def test_real_capture_record_one_line_off_or_missing_keeps_buttons_disabled():
+    changed = REAL_COMMAND.replace('line 09', 'line 99')
+    for record, message in [(ready_record(changed), 'does not match'), (None, 'unavailable')]:
+        bridge, view = inspect(record, text=REAL_TEXT)
+        assert view['state'] == 'terminal' and message in view['message']
+        assert view['reason'] and 'settings.json to update hooks' in view['reason']
+        assert not view.get('token') and not view.get('choices')
+
+
+def test_real_capture_with_the_real_reader_shows_yes_and_no(tmp_path, monkeypatch):
+    import orrery_backend as backend
+    pending = dict(type='tool_use', id='real-capture', name='Bash', input={'command': REAL_COMMAND})
+    row = write_reader(tmp_path, [claude('user', 'run it'), claude('assistant', [pending])])
+
+    async def bound(request, name):
+        return row
+
+    monkeypatch.setattr(backend, 'conversation_bound_row', bound)
+    bridge = Bridge(text=REAL_TEXT)
+    bridge.panes = {'%1': SimpleNamespace(pane_id='%1', window_index=0, pane_index=0)}
+
+    async def resolver(pane, partial):
+        return await backend.approval_record(object(), bridge, pane)
+
+    async def run():
+        view = await ApprovalCoordinator(bridge, record_resolver=resolver).inspect('%1', 'peer')
+        assert view['state'] == 'ready' and view['body'] == REAL_COMMAND
+        assert [choice['label'] for choice in view['choices']] == ['Yes', 'No']
+    asyncio.run(run())

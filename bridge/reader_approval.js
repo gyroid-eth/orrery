@@ -25,6 +25,7 @@
     const lead=document.createElement('p');lead.className='reader-approval-lead';
     const label=document.createElement('div');label.className='reader-approval-label';
     const reason=document.createElement('p');reason.className='reader-approval-reason';
+    const fullLabel=document.createElement('div');fullLabel.className='reader-approval-label';
     const full=document.createElement('pre');full.className='reader-approval-full';
     const after=document.createElement('p');after.className='reader-approval-question';
     const foot=document.createElement('p');foot.className='reader-approval-foot';
@@ -39,6 +40,11 @@
         lead:data.context||'',summary:'Read · '+(lines[1]||'').slice(5,-1).split(/[\\/]/).pop()};
       if(data.kind==='cancel')return {kind:'Menu · terminal',title:'This menu needs Terminal',lead:data.body||'',
         summary:'Menu · cancel only',after:'Only cancel is available here.'};
+      if(data.kind==='permission')return {kind:'Claude · '+(data.tool||'Permission'),
+        title:data.title||'Command',lead:'Claude Code needs approval for this request.',
+        label:data.reason?'Reason':'',reason:data.reason||'',fullLabel:data.body?'Command':'',target:data.body||'',
+        after:data.prompt||'Do you want to proceed?',
+        summary:data.summary||((data.tool||'Permission')+' · recorded request')};
       if(data.kind==='mcp')return {kind:'Codex · MCP tool',title:lines[0]?.startsWith('Allow the orrery-mail ')?'Allow a Mail tool?':'Allow a tool?',
         lead:lines[0],label:'Arguments',target:lines.slice(1).join('\n'),summary:'MCP tool · '+(data.summary||'').split('(')[0]};
       if(data.kind==='command')return {kind:'Codex · Local environment',title:'Run outside the sandbox?',lead:lines[0],
@@ -50,7 +56,7 @@
     const status=document.createElement('div');status.className='reader-approval-status';status.setAttribute('role','status');
     const terminal=document.createElement('button');terminal.type='button';terminal.className='oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text reader-approval-terminal';terminal.textContent='Open terminal to review';
     terminal.onclick=()=>openTerminal();
-    details.append(eyebrow,title,lead,label,reason,full,after,choices,foot);bar.append(details,toggle,status,terminal);screen.append(bar);
+    details.append(eyebrow,title,lead,label,reason,fullLabel,full,after,choices,foot);bar.append(details,toggle,status,terminal);screen.append(bar);
     // These controls own their keys and must never focus the terminal beneath.
     for(const kind of ['pointerdown','mousedown','keydown','keyup'])bar.addEventListener(kind,event=>event.stopPropagation());
     function active(){return getPane();}
@@ -102,7 +108,7 @@
       details.hidden=!row.open;
       setText(eyebrowLabel,row.state==='ready'?waiting:row.state==='sending'?'Response pending':row.state==='sent'||row.state==='closed'?'Response sent':'Terminal review');
       setText(kindLabel,copy.kind);setText(title,copy.title);setText(lead,copy.lead);
-      setText(label,copy.label);setText(reason,copy.reason);setText(full,copy.target);setText(after,copy.after);
+      setText(label,copy.label);setText(reason,copy.reason);setText(fullLabel,copy.fullLabel);setText(full,copy.target);setText(after,copy.after);
       setText(foot,data.kind&&row.state!=='ready'?data.message:'');
       choices.replaceChildren();
       if(row.open&&row.state==='ready'&&data.mode!=='other')for(const choice of data.choices||[]){
@@ -217,10 +223,11 @@
       clearTimeout(row.timer);const resolve=row.pending.resolve;row.pending=null;
       const previous=row.state;
       if(message.state==='ready'&&message.token!==row.data.token){
-        row.open=message.kind==='question';row.wantDefaultFocus=false;row.data={};
+        row.open=message.kind==='question'||message.kind==='permission';row.wantDefaultFocus=false;row.data={};
         row.selection=new Set((message.choices||[]).filter(choice=>choice.checked).map(choice=>choice.id));
       }
       row.state=message.state==='none'&&['sent','closed'].includes(previous)?'closed':message.state==='none'&&previous==='unknown'?'unknown':message.state;
+      if(row.state==='terminal'&&message.kind==='permission')row.open=true;
       if(row.state!=='closed')clearCloseTimer(row);
       if(['none','terminal','unavailable','changed'].includes(row.state))row.data={};
       row.data={...row.data,...message};

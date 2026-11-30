@@ -1,5 +1,6 @@
 """Real cockpit + WS + private tmux approval fixture, using an existing CDP."""
 import asyncio
+import base64
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ from aiohttp import web, ClientSession
 
 from approval_fixture import fake_pane
 from test_reader_approval import MCP, READ, COMMAND, CHOICE2
+from test_reader_approval_folded import FOLDED, COMMAND as FOLDED_COMMAND, REAL_TEXT, ready_record
 
 FIXTURES = Path(__file__).parent / 'fixtures'
 
@@ -452,3 +454,80 @@ def test_wrapped_read_menu_shows_its_explainer(approval_browser):
             'No, and ask again next time', 'Yes, but ask again next time']
     assert js("document.querySelector('.reader-approval-lead').textContent").startswith(
         'Sandboxed reads outside the working folder')
+
+
+def test_folded_bash_permission_shows_full_command_and_reason(approval_browser,monkeypatch):
+    js,wait,client,pane,state=approval_browser
+    async def record(request,bridge,pane):
+        return ready_record(FOLDED_COMMAND)
+    monkeypatch.setattr(backend,'approval_record',record)
+    pane.change(FOLDED)
+    wait("document.querySelector('.reader-approval-title').textContent==='Bash command'")
+    wait("document.querySelectorAll('.reader-approval-choice').length===2")
+    assert js("document.querySelector('.reader-approval-main-title').textContent")=='Approval needed'
+    assert js("document.querySelector('.reader-approval-full').textContent")==FOLDED_COMMAND
+    assert 'Update the generated fixture' in js("document.querySelector('.reader-approval-reason').textContent")
+    assert js("[...document.querySelectorAll('.reader-approval-choice-copy')].map(e=>e.textContent)")==['Yes','No']
+    js("document.querySelectorAll('.reader-approval-choice')[0].click()")
+    wait("document.querySelector('.reader-approval').textContent.includes('Response sent')")
+    deadline=time.monotonic()+5
+    while time.monotonic()<deadline and not pane.result.exists():time.sleep(.025)
+    assert json.loads(pane.result.read_text())==dict(selected=1,key='\r')
+
+
+def test_mobile_folded_permission_screenshot(approval_browser,monkeypatch):
+    directory=os.environ.get('ORRERY_SHOT_DIR')
+    if not directory:pytest.skip('set ORRERY_SHOT_DIR to capture the mobile frames')
+    js,wait,client,pane,state=approval_browser
+    async def record(request,bridge,pane):
+        return ready_record(FOLDED_COMMAND)
+    monkeypatch.setattr(backend,'approval_record',record)
+    client.call('Emulation.setDeviceMetricsOverride',width=390,height=844,deviceScaleFactor=2,mobile=True)
+    pane.change(FOLDED)
+    wait("document.querySelector('.reader-approval-title').textContent==='Bash command'")
+    wait("document.querySelectorAll('.reader-approval-choice').length===2")
+    Path(directory).mkdir(parents=True,exist_ok=True)
+    for name in ('before','after'):
+        if name=='before':
+            js("document.querySelector('.reader-approval-toggle').click()")
+            wait("document.querySelector('.reader-approval-details').hidden===true")
+        else:
+            js("document.querySelector('.reader-approval-toggle').click()")
+            wait("document.querySelector('.reader-approval-details').hidden===false")
+        image=client.call('Page.captureScreenshot',format='png',captureBeyondViewport=False)
+        (Path(directory)/('folded-approval-'+name+'.png')).write_bytes(base64.b64decode(image['data']))
+
+
+def test_folded_permission_without_record_shows_reason_and_terminal(approval_browser,monkeypatch):
+    js,wait,client,pane,state=approval_browser
+    async def record(request,bridge,pane):
+        return None
+    monkeypatch.setattr(backend,'approval_record',record)
+    pane.change(FOLDED)
+    wait("document.querySelector('.reader-approval:not([hidden])')!==null")
+    wait("document.querySelector('.reader-approval-main-title').textContent.includes('recorded command is unavailable')")
+    assert js("document.querySelector('.reader-approval-terminal').hidden") is False
+    assert 'Update the generated fixture' in js("document.querySelector('.reader-approval-reason').textContent")
+    assert js("document.querySelectorAll('.reader-approval-choice').length")==0
+    assert js("document.querySelector('.reader-approval-summary').textContent").startswith('Bash ·')
+
+
+def test_real_capture_without_record_on_phone_shows_reason_and_terminal(approval_browser,monkeypatch):
+    js,wait,client,pane,state=approval_browser
+    async def record(request,bridge,pane):
+        return None
+    monkeypatch.setattr(backend,'approval_record',record)
+    client.call('Emulation.setDeviceMetricsOverride',width=390,height=844,deviceScaleFactor=2,mobile=True)
+    pane.change(REAL_TEXT)
+    wait("document.querySelector('.reader-approval:not([hidden])')!==null")
+    wait("document.querySelector('.reader-approval-main-title').textContent.includes('recorded command is unavailable')")
+    assert js("document.querySelector('.reader-approval-terminal').hidden") is False
+    assert 'settings.json to update hooks' in js("document.querySelector('.reader-approval-reason').textContent")
+    assert js("document.querySelectorAll('.reader-approval-choice').length")==0
+    shot=os.environ.get('ORRERY_SHOT_DIR')
+    if shot:
+        import base64
+        Path(shot).mkdir(parents=True,exist_ok=True)
+        image=client.call('Page.captureScreenshot',format='png',captureBeyondViewport=False)
+        (Path(shot)/'real-capture-phone-reason.png').write_bytes(base64.b64decode(image['data']))
+

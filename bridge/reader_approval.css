@@ -19,7 +19,7 @@
 .reader-approval p{margin:0 0 12px;white-space:normal;overflow-wrap:anywhere}
 .reader-approval-label{font:calc(var(--conversation-text-size) * 9 / 13) var(--mono);letter-spacing:.08em;color:var(--ink-dim);text-transform:uppercase;margin-top:13px}
 .reader-approval-reason{font-size:calc(var(--conversation-text-size) * 11 / 13);line-height:1.8}
-.reader-approval-full{font:calc(var(--conversation-text-size) * 11 / 13)/1.7 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;
+.reader-approval-full{font:calc(var(--conversation-text-size) * 11 / 13)/1.7 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;max-height:min(30vh,320px);overflow:auto;
   padding:11px 13px;margin:10px 0 15px;border:1px solid var(--hair);border-radius:5px;background:rgb(var(--theme-ink-rgb) / .025)}
 .reader-approval-choices{display:grid;gap:6px;margin-top:11px}
 .reader-approval-choice.is-once{border-color:color-mix(in srgb,var(--amber) 50%,var(--hair));background:color-mix(in srgb,var(--amber) 9%,transparent)}

@@ -1,0 +1,32 @@
+ [2m│[0m echo "folded approval sample, line 09"
+ [2m│[0m echo "folded approval sample, line 10"
+ [2m│[0m echo "folded approval sample, line 11"
+ [2m│[0m echo "folded approval sample, line 12"
+ [2m│[0m echo "folded approval sample, line 13"
+ [2m│[0m echo "folded approval sample, line 14"
+ [2m│[0m echo "folded approval sample, line 15"
+ [2m│[0m echo "folded approval sample, line 16"
+ [2m│[0m echo "folded approval sample, line 17"
+ [2m│[0m echo "folded approval sample, line 18"
+ [2m│[0m echo "folded approval sample, line 19"
+ [2m│[0m echo "folded approval sample, line 20"
+ [2m│[0m echo "folded approval sample, line 21"
+ [2m│[0m echo "folded approval sample, line 22"
+ [2m│[0m echo "folded approval sample, line 23"
+ [2m│[0m echo "folded approval sample, line 24"
+ [2m│[0m echo "this is only text and nothing is copied: cp ~/.claude/settings.json"
+[38;5;239m╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+[39m [2m│[0m [38;5;220mHook [1mPreToolUse:Bash[0m[38;5;220m requires confirmation for this command:[39m
+ [2m│[0m [38;5;220m全体設定（~/.claude/settings.json）の書き換えです。Codex・Claude Code [39m
+ [2m│[0m [38;5;220mの全セッション（子・bot を含む）に効くので、the operator [39m
+ [2m│[0m [38;5;220mの確認が要ります。子が道具の承認で止まった（approval policy is never [39m
+ [2m│[0m [38;5;220mなど）のが理由なら、全体設定を変えずに、`/delegate ... --tools <spec>` [39m
+ [2m│[0m [38;5;220mで立て直すか、既存の子は `agentstack-resume <名前> --tools <spec>` [39m
+ [2m│[0m [38;5;220mを使ってください（browser・screen など）。 [2m[settings][0m
+ [38;5;246msettings.json to update hooks[39m
+
+ Do you want to proceed?
+ [38;5;153m❯[39m [38;5;246m1. [38;5;153mYes[39m
+   [38;5;246m2. [39mNo
+[38;5;220m ↑ 12 more lines [39m
+ [38;5;246mEsc to cancel · Tab to amend[39m
