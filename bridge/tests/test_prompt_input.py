@@ -583,6 +583,54 @@ async def test_cockpit_refuses_a_shell_editor_before_loading_any_buffer(monkeypa
     assert [name for name in calls if name in ('load-buffer', 'paste-buffer', 'send-keys')] == []
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize('draft,enters,result', [
+    ('echo test', True, 'accepted'),
+    ('echo other', False, 'unknown'),
+])
+async def test_cockpit_enters_a_verified_claude_shell_command(monkeypatch, tmp_path, draft, enters, result):
+    bridge = control.TmuxControlBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux',
+                                                            history_dir=tmp_path))
+    bridge.master_fd = 100
+    monkeypatch.setattr(control, 'admit_command', lambda *args, **kwargs: None)
+    monkeypatch.setattr(submission, 'try_lock', lambda _: os.open(os.devnull, os.O_RDONLY))
+    monkeypatch.setattr(submission, 'POLL', .001)
+    monkeypatch.setattr(submission, 'TIMEOUT', 1)
+    text = '! echo test'
+    empty = {'meta': ['1', '0', '2', '1', '2.1.332'],
+             'lines': [CLAUDE_BASH_RULE, '❯ ', CLAUDE_BASH_RULE, '  ? for shortcuts']}
+    shell = {'meta': ['3', '0', str(2 + len(draft)), '1', '2.1.332'],
+             'lines': ['', '\x1b[38;5;244m  ⏵⏵ auto mode on\x1b[39m', CLAUDE_BASH_RULE,
+                       '\x1b[38;5;203m!\x1b[39m ' + draft, CLAUDE_BASH_RULE,
+                       '  ? for shortcuts']}
+    stage = empty
+    entered = []
+
+    async def write(data):
+        nonlocal stage
+        args = shlex.split(data.decode())
+        rows = []
+        if args[0] == 'display-message':
+            rows = [native_meta(stage)]
+        elif args[0] == 'capture-pane':
+            rows = stage['lines']
+        elif args[0] == 'load-buffer':
+            assert Path(args[-1]).read_text() == text
+        elif args[0] == 'paste-buffer':
+            stage = shell
+        elif args[0] == 'send-keys':
+            entered.append(args[-1])
+            stage = empty
+        else:
+            assert args[0] == 'delete-buffer'
+        pending = bridge._pending_blocks.popleft()
+        pending.set_result(control.CommandResult(ok=True, lines=rows))
+
+    monkeypatch.setattr(bridge, '_write_master', write)
+    assert await bridge.submit_prompt('%1', text) == result
+    assert entered == (['C-m'] if enters else [])
+
+
 @pytest.mark.parametrize('flag,command,text,allowed', [
     ('', 'claude', 'first\nsecond', True),
     ('', 'codex', 'first\nsecond', True),
