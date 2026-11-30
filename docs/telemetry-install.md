@@ -38,14 +38,14 @@ runtime の Linux 依存と認証・Mail・終了/resume は受け入れ前で�
 
 `credential_unavailable` は、鍵を取得できないときの一般的な理由で、参照に一致する項目が無い場合も含みます。内部 reader は `/usr/bin/secret-tool lookup` の終了コードが 0 以外、または出力が空のときにこの理由を返します。
 
-`secret-tool store` で `--collection` を省略すると、Secret Service の default alias が使われます。default alias が `/` の環境では、保存先の永続 collection が決まっていません。次のコマンドで確認できます。
+`secret-tool store` で `--collection` を省略すると、Secret Service の default alias が使われます。default alias が `/` の環境では、保存先の永続 collection が無く、結果は service の実装に依存します（保存が失敗する、collection の作成を求められる、残らない場所に入るなど）。次のコマンドで確認できます。
 
 ```bash
 busctl --user call org.freedesktop.secrets /org/freedesktop/secrets \
   org.freedesktop.Secret.Service ReadAlias s default
 ```
 
-`o "/"` が返る場合は、`secret-tool store` に collection の実 path を明示してください。表示名を `--collection` に渡すと alias として扱われます。
+`o "/"` が返る場合は、`secret-tool store` に collection の実 path を明示してください。表示名を `--collection` に渡すと alias として扱われます。保存後は、この後の `SearchItems` の件数で項目を確かめてください。
 
 ```bash
 busctl --user get-property org.freedesktop.secrets /org/freedesktop/secrets \
@@ -57,7 +57,7 @@ busctl --user get-property org.freedesktop.secrets /org/freedesktop/secrets \
   service example-service account example-account
 ```
 
-collection を省略した保存は、意図した永続 collection に入らず、一時的な `session` collection に入ることがあります。`session` collection はログイン session の終了時に消えます。2026-11-30 の WSL では、この状態で保存した項目が後から参照できず、`--collection` で `ORRERY` の実 path を指定して保存し直すと 1 件見つかりました。この経路は再現していません（当時の default alias は `/`、collection は `ORRERY` と `session` だけで、項目は 0 件でした）。default alias が `/` のときの保存先は service の実装に依存するため、`--collection` で永続 collection を明示するのが確実です。
+`session` collection はログイン session の終了時に消える、と Secret Service の仕様で説明されています。鍵が見つからない原因がこの collection かどうかは、ここでは判定しません。
 
 鍵の有無は、値を読まずに `SearchItems` の件数で確かめます。`secret-tool lookup` や `Show password` で値を表示する必要はありません。
 
@@ -67,7 +67,7 @@ busctl --user call org.freedesktop.secrets /org/freedesktop/secrets \
   service example-service account example-account
 ```
 
-`aoao` の後の 2 つの数字が、unlocked（unlock 済み）と locked の件数です。両方 0 なら項目がありません。1 件なら見つかっています。
+`aoao` の後は `aoao <unlocked の件数> [path…] <locked の件数> [path…]` の形です。unlocked の件数の後には unlocked の項目 path、locked の件数の後には locked の項目 path が続きます。たとえば `aoao 1 "/org/freedesktop/secrets/collection/<名前>/1" 0` は unlocked 1 件、`aoao 0 0` は 0 件です。locked 側が 1 なら、項目はありますが閉じています。
 
 New agent のモデル一覧は、鍵が無くても公開の一覧を返すことがあります。一覧が出ることは鍵の確認になりません。鍵が使えるかは、使用量の表示（同じ参照で認証する usage を読む）か、子の起動で確かめます。使用量が `unavailable` でも、鍵の不在とは限らず、通信や認証の失敗でも同じ表示になります。
 

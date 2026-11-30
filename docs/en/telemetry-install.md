@@ -43,14 +43,14 @@ Windows bridging, a public login CLI and automatic configuration migration are o
 
 `credential_unavailable` is the general reason a key cannot be retrieved, and it also covers a reference with no matching item. The internal reader returns this reason when `/usr/bin/secret-tool lookup` exits nonzero or produces empty output.
 
-`secret-tool store` without `--collection` uses the Secret Service default alias. If the default alias is `/`, the environment has no persistent default collection. Check it with:
+`secret-tool store` without `--collection` uses the Secret Service default alias. If the default alias is `/`, the environment has no persistent default collection, and the result depends on the service implementation (for example, the save can fail, the service can ask to create a collection, or the item can go somewhere that does not persist). Check it with:
 
 ```bash
 busctl --user call org.freedesktop.secrets /org/freedesktop/secrets \
   org.freedesktop.Secret.Service ReadAlias s default
 ```
 
-If this returns `o "/"`, pass the collection's actual path to `secret-tool store`. A display name passed to `--collection` is treated as an alias.
+If this returns `o "/"`, pass the collection's actual path to `secret-tool store`. A display name passed to `--collection` is treated as an alias. After saving, verify the item with the `SearchItems` count below.
 
 ```bash
 busctl --user get-property org.freedesktop.secrets /org/freedesktop/secrets \
@@ -62,7 +62,7 @@ busctl --user get-property org.freedesktop.secrets /org/freedesktop/secrets \
   service example-service account example-account
 ```
 
-An item saved without a collection may not reach the intended persistent collection and may land in the temporary `session` collection. The `session` collection is cleared when the login session ends. On 2026-11-30 WSL, an item saved this way could not be found later; saving again with the actual `ORRERY` collection path via `--collection` produced one matching item. This path was not reproduced (the default alias was `/`, the collections were only `ORRERY` and `session`, and there were no items). The destination when the default alias is `/` depends on the service implementation, so specify a persistent collection with `--collection`.
+The Secret Service specification says the `session` collection is cleared when the login session ends. This procedure does not determine whether that collection is the cause.
 
 Check for the item by counting `SearchItems` results without reading the value. You do not need `secret-tool lookup` or `Show password` to display the key.
 
@@ -72,7 +72,7 @@ busctl --user call org.freedesktop.secrets /org/freedesktop/secrets \
   service example-service account example-account
 ```
 
-The two numbers after `aoao` are the unlocked and locked counts. If both are 0, no item exists; one means the item was found.
+`aoao` is followed by `aoao <unlocked count> [path…] <locked count> [path…]`; the unlocked count is followed by its item paths, then the locked count and its item paths. For example, `aoao 1 "/org/freedesktop/secrets/collection/<name>/1" 0` is one unlocked item, and `aoao 0 0` is none. A locked count of 1 means the item exists but is locked.
 
 The New agent model list can return the public list without a key, so a populated list does not confirm the key. Check whether the key works through the usage display (it reads the usage endpoint with the same reference) or by launching a child. `unavailable` usage does not by itself mean the key is missing; a network or authentication failure produces the same status.
 
