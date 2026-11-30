@@ -14,7 +14,7 @@ const miniSvg=document.getElementById('orrery');
 if(!miniSvg||!OC)return;
 const miniViewport=document.getElementById('miniGraphViewport');
 const miniScroll=miniSvg.parentElement;
-const miniExpand=miniViewport.querySelector('.mini-graph-expand');
+let miniExpand=null,miniExpanded=false,miniBackdrop=null,miniHome=null,miniHomeNext=null;
 
 const SVG_NS='http://www.w3.org/2000/svg';
 const MINI={
@@ -1266,16 +1266,70 @@ function installMiniAppearance(){
   });
   paintMiniAppearance();
 }
+function setMiniExpandIcon(name){
+  if(!miniExpand)return;
+  miniExpand.innerHTML=window.OrreryIcons?.markup(name)||'';
+  miniExpand.setAttribute('data-icon',name);
+}
+function setMiniExpanded(next,{focus=true}={}){
+  if(!miniExpand||miniExpanded===Boolean(next))return;
+  miniExpanded=Boolean(next);
+  miniViewport.classList.toggle('is-expanded',miniExpanded);
+  document.body.classList.toggle('mini-graph-expanded',miniExpanded);
+  if(!miniBackdrop){
+    miniBackdrop=document.createElement('div');
+    miniBackdrop.className='mini-graph-backdrop';
+    miniBackdrop.hidden=true;
+    miniBackdrop.addEventListener('click',()=>setMiniExpanded(false));
+    document.body.append(miniBackdrop);
+  }
+  miniBackdrop.hidden=!miniExpanded;
+  miniExpand.setAttribute('aria-expanded',String(miniExpanded));
+  const label=miniExpanded?'Collapse graph':'Expand graph';
+  miniExpand.title=label;
+  miniExpand.setAttribute('aria-label',label);
+  setMiniExpandIcon(miniExpanded?'collapse':'expand');
+  if(miniExpanded){
+    miniHome=miniViewport.parentElement;
+    miniHomeNext=miniViewport.nextSibling;
+    document.body.append(miniViewport);
+    miniViewport.setAttribute('role','dialog');
+    miniViewport.setAttribute('aria-label','Expanded graph');
+    requestAnimationFrame(()=>{
+      renderMini({recenter:true});
+      if(focus)miniExpand.focus({preventScroll:true});
+    });
+  }else{
+    if(miniHome){
+      if(miniHomeNext&&miniHomeNext.parentElement===miniHome)miniHome.insertBefore(miniViewport,miniHomeNext);
+      else miniHome.append(miniViewport);
+      miniHome=miniHomeNext=null;
+    }
+    miniViewport.removeAttribute('role');
+    miniViewport.removeAttribute('aria-label');
+    renderMini();
+    if(focus)miniExpand.focus({preventScroll:true});
+  }
+}
+document.addEventListener('keydown',event=>{
+  if(!miniExpanded||event.key!=='Escape')return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  setMiniExpanded(false);
+},true);
 function installMiniZoom(){
   miniViewport.insertAdjacentHTML('beforeend',
-    '<div class="mini-graph-tools"><div class="mini-graph-zoom oc-tray oc-tray--s" role="group" aria-label="Mini graph zoom">'+
-    '<button class="oc-btn oc-btn--standard oc-btn--s" type="button" aria-label="Zoom out" title="Zoom out" disabled data-icon="minus"></button>'+
-    '<button class="oc-btn oc-btn--standard oc-btn--s" type="button" aria-label="Zoom in" title="Zoom in" data-icon="plus"></button></div>'+
+    '<div class="mini-graph-tools oc-tray oc-tray--s" role="group" aria-label="Mini graph controls">'+
+    '<button class="oc-btn oc-btn--standard oc-btn--s mini-graph-zoom-button" type="button" aria-label="Zoom out" title="Zoom out" disabled data-icon="minus"></button>'+
+    '<button class="oc-btn oc-btn--standard oc-btn--s mini-graph-zoom-button" type="button" aria-label="Zoom in" title="Zoom in" data-icon="plus"></button>'+
     '<button class="oc-btn oc-btn--standard oc-btn--s mini-graph-appearance-trigger" type="button" popovertarget="miniGraphAppearance"'+
     ' aria-controls="miniGraphAppearance" aria-haspopup="dialog" aria-expanded="false"'+
-    ' aria-label="Mini graph settings" title="Mini graph settings" data-icon="settings"></button></div>');
+    ' aria-label="Mini graph settings" title="Mini graph settings" data-icon="settings"></button>'+
+    '<button class="oc-btn oc-btn--standard oc-btn--s mini-graph-expand" id="miniGraphExpand" type="button" aria-expanded="false"'+
+    ' aria-label="Expand graph" title="Expand graph" data-icon="expand"></button></div>');
   window.OrreryButtonLanguage?.upgrade(miniViewport);
-  miniZoomControls=miniViewport.querySelectorAll('.mini-graph-zoom button');
+  miniExpand=miniViewport.querySelector('.mini-graph-expand');
+  miniZoomControls=miniViewport.querySelectorAll('.mini-graph-zoom-button');
   const [out,into]=miniZoomControls;
   out.addEventListener('click',()=>{
     setMiniZoom(miniZoom<=miniDefaultZoom+.001?1:miniZoom/1.25);
@@ -2131,8 +2185,8 @@ miniSvg.addEventListener('focusout',event=>{
   miniFocusedAgent=miniKeyboardAgentName(event.relatedTarget);
   syncMiniEdgeHighlight();
 });
-addExpandAffordance(miniExpand,{...MINI,width:28,height:28},false);
 installMiniZoom();
+miniExpand.addEventListener('click',()=>setMiniExpanded(!miniExpanded));
 installMiniAppearance();
 installMiniEdgeSubject();
 installMiniPan();

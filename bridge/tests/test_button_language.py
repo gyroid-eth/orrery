@@ -177,3 +177,25 @@ def test_center_pane_header_uses_the_common_pane_inset():
     conversation = (BRIDGE / 'conversation_view.css').read_text()
     assert '.scr-head{display:flex;align-items:center;gap:8px;height:40px;padding:5px var(--oc-pane-pad)' in cockpit
     assert '.screen.conversation-full .scr-head' not in conversation
+
+
+def test_mini_graph_has_one_four_key_tray_and_an_expand_icon():
+    view = (BRIDGE / 'orrery_view.js').read_text()
+    icons = (BRIDGE / 'icons.js').read_text()
+    assert 'class="mini-graph-tools oc-tray oc-tray--s"' in view
+    assert 'mini-graph-zoom-button' in view
+    assert 'data-icon="settings"' in view and 'data-icon="expand"' in view
+    assert 'addExpandAffordance(miniExpand' not in view
+    assert '"collapse"' in icons
+    assert 'ico-b-collapse' in icons
+
+
+def test_mini_graph_tools_share_the_right_pane_inset():
+    css = (BRIDGE / 'orrery_view.css').read_text()
+    assert '.mini-graph .mini-graph-tools{position:absolute;top:0;right:var(--oc-pane-pad)' in css
+    assert '.mini-graph.is-expanded{position:fixed;inset:24px' in css
+    assert '.mini-graph.is-expanded .mini-graph-tools{top:var(--oc-pane-pad);right:var(--oc-pane-pad)}' in css
+
+
+def test_auto_keys_centre_their_label():
+    assert '.oc-btn--auto{display:inline-flex;align-items:center;justify-content:center;' in BUTTON_CSS
