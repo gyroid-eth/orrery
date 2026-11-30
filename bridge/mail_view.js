@@ -56,8 +56,10 @@ function icon(name){
   return '<svg class="mail-icon" viewBox="0 0 24 24" aria-hidden="true">'+icons[name]+'</svg>';
 }
 
+const CONTROL_ICON={arrow:'back',open:'chevron-right',close:'close',thread:'back',reverse:'reboot'};
 function control(action,label,symbol){
-  return '<button class="rail-icon" type="button" data-action="'+action+'" title="'+label+'" aria-label="'+label+'">'+icon(symbol)+'</button>';
+  return '<button class="oc-btn oc-btn--quiet oc-btn--s" type="button" data-action="'+action+'" title="'+label+'" aria-label="'+label+'">'+
+    (OrreryIcons.markup(CONTROL_ICON[symbol]||'more')||'')+'</button>';
 }
 function text(value){return value==null?'':String(value);}
 function E(value){return OC.esc(text(value));}
@@ -275,7 +277,8 @@ function assignmentsForView(source){
 
 function filterChoice(label,pressed,activate){
   const option=document.createElement('button');
-  option.type='button';option.textContent=label;option.setAttribute('aria-pressed',String(pressed));
+  option.type='button';option.className='oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text';
+  option.textContent=label;option.setAttribute('aria-pressed',String(pressed));
   option.addEventListener('click',activate);
   return option;
 }
@@ -301,7 +304,7 @@ function setFilterOpen(open,restoreFocus=false){
 const filterSummary=document.createElement('div');
 filterSummary.className='mail-filter-summary';
 filterSummary.hidden=true;
-filterSummary.innerHTML='<button type="button" class="mail-clear-filter" aria-label="Clear filter" title="Clear filter"><span></span>'+icon('close')+'</button>';
+filterSummary.innerHTML='<button type="button" class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text mail-clear-filter" aria-label="Clear filter" title="Clear filter"><span></span>'+OrreryIcons.markup('close')+'</button>';
 const clearFilter=filterSummary.querySelector('button');
 const filterLabel=clearFilter.querySelector('span');
 mailEl.before(filterSummary);
@@ -446,7 +449,7 @@ document.addEventListener('oc:prefs-changed',event=>{
 function paintView(){
   viewButton.title=timeline?'Group by recipient':'Show thread timeline';
   viewButton.setAttribute('aria-label',viewButton.title);
-  viewButton.innerHTML=icon(timeline?'group':'thread');
+  viewButton.innerHTML=OrreryIcons.markup(timeline?'timeline':'users');
 }
 function readTimelinePreference(){
   try{return localStorage.getItem(VIEW_KEY)!=='recipient';}catch(_){return true;}

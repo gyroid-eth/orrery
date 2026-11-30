@@ -46,7 +46,7 @@
     }
     const choices=document.createElement('div');choices.className='reader-approval-choices';
     const status=document.createElement('div');status.className='reader-approval-status';status.setAttribute('role','status');
-    const terminal=document.createElement('button');terminal.type='button';terminal.className='reader-approval-terminal';terminal.textContent='Open terminal to review';
+    const terminal=document.createElement('button');terminal.type='button';terminal.className='oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text reader-approval-terminal';terminal.textContent='Open terminal to review';
     terminal.onclick=()=>openTerminal();
     details.append(eyebrow,title,lead,label,reason,full,after,choices,foot);bar.append(details,toggle,status,terminal);screen.append(bar);
     // These controls own their keys and must never focus the terminal beneath.
@@ -111,7 +111,7 @@
         choiceCopy.textContent=data.kind==='command'?choice.label.replace(/ \(y\)$| \(p\)$| \(esc\)$/,''):choice.label;
         if(choice.description)choiceCopy.title=choice.description;
         button.append(key,choiceCopy);button.title=choice.description||choice.label;
-        button.className='reader-approval-choice';button.dataset.choice=String(choice.id);
+        button.className='oc-btn oc-btn--standard oc-btn--s oc-btn--auto oc-btn--text reader-approval-choice';button.dataset.choice=String(choice.id);
         if(choice.id===data.default){button.classList.add('is-once');if(data.kind!=='question')button.setAttribute('aria-label',choice.label+' · Allow once');}
         button.disabled=Boolean(row.pending);
         if(data.multiple){
@@ -125,7 +125,7 @@
         choices.append(button);
       }
       if(row.open&&row.state==='ready'&&data.multiple&&data.mode==='choice'){
-        const submit=document.createElement('button');submit.type='button';submit.className='reader-approval-choice';
+        const submit=document.createElement('button');submit.type='button';submit.className='oc-btn oc-btn--primary oc-btn--s oc-btn--auto oc-btn--text reader-approval-choice';
         const other=data.choices.find(choice=>choice.other);
         submit.textContent='Submit choices';submit.disabled=!row.selection.size||row.selection.has(other?.id);
         submit.onclick=()=>answer(row,selection(row));choices.append(submit);

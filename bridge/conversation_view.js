@@ -126,7 +126,7 @@
     panel.setAttribute('aria-label','Reader');
     panel.innerHTML='<div class="conversation-process" hidden><span class="conversation-process-dot" aria-hidden="true"></span><span class="conversation-process-label" role="status" aria-live="polite">Compacting context…</span><span class="conversation-process-time"></span></div><div class="conversation-body"><div class="conversation-thread">'+
       '<div class="conversation-scroll" tabindex="0" aria-label="Conversation messages">'+
-      '<button class="cockpit-control conversation-action conversation-older" type="button" aria-label="Load earlier" hidden>Load earlier</button>'+
+      '<button class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text conversation-action conversation-older" type="button" aria-label="Load earlier" hidden>'+(root.OrreryIcons?.markup('chevron-up')||'')+'<span>Load earlier</span></button>'+
       '<div class="conversation-events"></div><div class="conversation-pending" role="status" aria-live="polite"></div>'+
       '<div class="conversation-activity" hidden><span class="conversation-activity-mark" aria-hidden="true"></span><span class="conversation-activity-copy"><span class="conversation-activity-label" role="status" aria-live="polite"></span></span><span class="conversation-activity-time" aria-hidden="true"></span></div><div class="conversation-empty"></div></div>'+
       '<div class="conversation-bottom" hidden><button class="oc-btn oc-btn--standard oc-btn--m conversation-latest" type="button" title="Latest" aria-label="Latest">'+(root.OrreryIcons?.markup('latest')||latestIcon)+'</button></div></div>'+
@@ -135,12 +135,12 @@
     const notices=document.createElement('span');notices.className='conversation-notices';notices.hidden=true;
     notices.innerHTML='<span class="conversation-toolbar" hidden><span class="conversation-status" role="status"></span>'+
       '<span class="conversation-status-label" aria-hidden="true"></span><span class="conversation-warning" aria-hidden="true">'+warningIcon+'</span>'+
-      '<button class="cockpit-control conversation-action conversation-retry" type="button" title="Retry" aria-label="Retry" hidden><span>Retry</span>'+retryIcon+'</button>'+
-      '<button class="cockpit-control conversation-notice-toggle" type="button" aria-haspopup="dialog" aria-expanded="false">'+warningIcon+'</button></span>'+
-      '<button class="conversation-mode" type="button" hidden>i</button>';
+      '<button class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text conversation-action conversation-retry" type="button" title="Retry" aria-label="Retry" hidden><span>Retry</span>'+(root.OrreryIcons?.markup('reboot')||retryIcon)+'</button>'+
+      '<button class="oc-btn oc-btn--quiet oc-btn--s conversation-notice-toggle" type="button" aria-haspopup="dialog" aria-expanded="false">'+(root.OrreryIcons?.markup('warning')||warningIcon)+'</button></span>'+
+      '<button class="oc-btn oc-btn--quiet oc-btn--s conversation-mode" type="button" hidden>'+(root.OrreryIcons?.markup('more')||'i')+'</button>';
     const noticeMenu=document.createElement('div');noticeMenu.className='conversation-notice-menu';noticeMenu.id=panelId+'-status';noticeMenu.hidden=true;
     noticeMenu.setAttribute('role','dialog');noticeMenu.setAttribute('aria-label','Reader status');noticeMenu.tabIndex=-1;
-    noticeMenu.innerHTML='<div class="conversation-notice-copy"></div><button class="cockpit-control conversation-menu-retry" type="button">Retry</button>';
+    noticeMenu.innerHTML='<div class="conversation-notice-copy"></div><button class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text conversation-menu-retry" type="button">Retry</button>';
     document.body.appendChild(noticeMenu);
     let noticeControl=toggle,noticeTimer=0,noticeTemporary=false,menuAnchor=null;
     let noticeState={text:'',label:''},noticeOverlay=null;
@@ -162,8 +162,9 @@
         if(cue.bottom>viewport.bottom-22)scroll.scrollTop+=cue.bottom-viewport.bottom+22;
       },
     });
-    const replyButton=document.createElement('button');replyButton.type='button';replyButton.className='cockpit-control conversation-selection-reply';
-    replyButton.textContent='Reply with reference';replyButton.hidden=true;panel.append(replyButton);
+    const replyButton=document.createElement('button');replyButton.type='button';
+    replyButton.className='oc-btn oc-btn--primary oc-btn--s oc-btn--auto oc-btn--text conversation-selection-reply';
+    replyButton.innerHTML=(root.OrreryIcons?.markup('reply')||'')+'<span>Reply with reference</span>';replyButton.hidden=true;panel.append(replyButton);
     let selectedPassage=null,selectionFrame=0;
     function hideSelection(){replyButton.hidden=true;selectedPassage=null;}
     function reference(event,text,kind,beforeFocus){
@@ -436,7 +437,7 @@
               changeTail(()=>{row.classList.add('submission-expanded');paintSubmissionExpansion();},false);
               event.target.scrollIntoView({block:'nearest'});remember(true);
             });
-            const more=document.createElement('button');more.type='button';more.className='conversation-submission-more';more.hidden=true;
+            const more=document.createElement('button');more.type='button';more.className='oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text conversation-submission-more';more.hidden=true;more.innerHTML=root.OrreryIcons?.markup('chevron-down')||'';
             more.addEventListener('click',()=>changeTail(()=>{row.classList.toggle('submission-expanded');paintSubmissionExpansion();},false));
             const label=document.createElement('div');label.className='conversation-byline';
             label.innerHTML='<span class="conversation-submission-mark" aria-hidden="true"></span><span class="conversation-submission-state"></span><span class="conversation-submission-recipient"></span>';
@@ -455,7 +456,7 @@
           }
           let dismiss=label.querySelector('.conversation-submission-dismiss');
           if(item.unmatched&&!dismiss){
-            dismiss=document.createElement('button');dismiss.type='button';dismiss.className='cockpit-control conversation-submission-dismiss';dismiss.textContent='Dismiss';dismiss.setAttribute('aria-label','Dismiss unmatched send receipt');
+            dismiss=document.createElement('button');dismiss.type='button';dismiss.className='oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text conversation-submission-dismiss';dismiss.textContent='Dismiss';dismiss.setAttribute('aria-label','Dismiss unmatched send receipt');
             dismiss.addEventListener('click',()=>{keepReaderFocus(row);submissions=submissions.filter(entry=>entry.id!==item.id);renderSubmissions();});label.appendChild(dismiss);
           }else if(!item.unmatched&&dismiss){keepReaderFocus(dismiss);dismiss.remove();}
           const note=row.querySelector('.conversation-submission-note');note.hidden=!item.unmatched;
@@ -726,7 +727,7 @@
         if(!group){
           const button=document.createElement('button');button.type='button';button.className='conversation-tool-group';
           button.dataset.toolGroup=String(++toolSerial);
-          button.innerHTML='<span class="conversation-tool-arrow" aria-hidden="true">▸</span><span class="conversation-tool-count"></span><span class="conversation-tool-names"></span><span class="conversation-tool-times"></span>';
+          button.innerHTML='<span class="conversation-tool-arrow" aria-hidden="true">'+(root.OrreryIcons?.markup('chevron-right')||'▸')+'</span><span class="conversation-tool-count"></span><span class="conversation-tool-names"></span><span class="conversation-tool-times"></span>';
           group={button,open:false,rows:[]};
           button.addEventListener('click',()=>{clearTimeout(jumpTimer);setGroupOpen(group,!group.open);});
         }
@@ -998,7 +999,7 @@
       if(event.step_turn){article.hidden=true;return article;}
       if(event.kind==='system'){
         const toggle=document.createElement('button');toggle.type='button';toggle.className='conversation-system-toggle';toggle.setAttribute('aria-expanded','false');
-        const arrow=document.createElement('span');arrow.className='conversation-tool-arrow';arrow.textContent='▸';arrow.setAttribute('aria-hidden','true');
+        const arrow=document.createElement('span');arrow.className='conversation-tool-arrow';arrow.innerHTML=root.OrreryIcons?.markup('chevron-right')||'▸';arrow.setAttribute('aria-hidden','true');
         const label=document.createElement('span');label.textContent=event.text;toggle.append(arrow,label);
         const detail=document.createElement('div');detail.className='conversation-system-detail';detail.hidden=true;
         detail.id='conversation-system-'+(++toolSerial)+'-'+Math.random().toString(36).slice(2);toggle.setAttribute('aria-controls',detail.id);
@@ -1573,8 +1574,8 @@
     }
     function create(name,owner){
       const park=document.createElement('div'),control=document.createElement('button'),expandControl=document.createElement('button');
-      control.type='button';control.className='cockpit-control pane-icon split-history-toggle';
-      control.innerHTML=readerIcon;
+      control.type='button';control.className='oc-btn oc-btn--standard oc-btn--s split-history-toggle';
+      control.innerHTML=root.OrreryIcons?.markup('reader')||readerIcon;
       control.title='Reader';control.setAttribute('aria-label','Reader');control.setAttribute('aria-expanded','false');
       const id='conversationPanel-'+(++sequence);control.setAttribute('aria-controls',id);park.append(control,expandControl);
       control.addEventListener('mousedown',event=>event.stopPropagation());control.addEventListener('pointerdown',event=>event.stopPropagation());

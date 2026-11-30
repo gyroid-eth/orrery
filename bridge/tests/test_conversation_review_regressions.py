@@ -418,7 +418,8 @@ def test_header_and_history_use_one_control_style_and_settings_keep_actions(cock
     assert js("claimToggle.closest('#settingsPopover')!==null&&ghosttyAction.closest('#settingsPopover')!==null")
     assert not js("claimToggle.hidden||ghosttyAction.hidden")
     # Dialog remains a keyboard destination when a fit/poll occurs.
-    js("paintClaimToggle(panes.get('%901').meta);document.querySelector('#settingsPopover').showPopover();claimToggle.focus();packets.length=0")
+    js("paintClaimToggle(panes.get('%901').meta);document.querySelector('#settingsPopover').showPopover();"
+       "document.querySelector('.settings-rail-item[data-block=\"terminal\"]')?.click();claimToggle.focus();packets.length=0")
     assert js('document.activeElement===claimToggle')
     client.call('Input.dispatchKeyEvent',type='keyDown',key=' ',code='Space',text=' ',windowsVirtualKeyCode=32)
     client.call('Input.dispatchKeyEvent',type='keyUp',key=' ',code='Space',windowsVirtualKeyCode=32)

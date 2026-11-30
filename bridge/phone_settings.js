@@ -45,7 +45,7 @@
   function demo(){return !!(window.OrreryDemo&&window.OrreryDemo.on);}
   function text(code){return MESSAGES[code]||'Phone access is unavailable right now.';}
   function el(tag,cls,content){var e=document.createElement(tag);if(cls)e.className=cls;if(content!=null)e.textContent=content;return e;}
-  function button(label,onClick,primary){var b=el('button','cockpit-control',label);b.type='button';b.disabled=busy;b.addEventListener('click',onClick);if(primary)b.dataset.primary='1';return b;}
+  function button(label,onClick,primary){var b=el('button','oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text'+(primary?' oc-btn--primary':''),label);b.type='button';b.disabled=busy;b.addEventListener('click',onClick);if(primary)b.dataset.primary='1';return b;}
   function toggle(id,name,help,checked,disabled,onChange){
     var label=el('label','settings-toggle-row');label.htmlFor=id;
     var copy=el('span','settings-toggle-copy');copy.append(el('span','settings-row-name',name),el('span','settings-help',help));

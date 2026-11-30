@@ -168,7 +168,7 @@ function settingsSection(){
 function closeSettings(){const settings=doc.getElementById('settingsPopover');if(settings&&settings.matches(':popover-open'))settings.hidePopover();}
 function addSettingsEntry(label,handler,id){
   const section=settingsSection();if(!section)return null;
-  const button=doc.createElement('button');button.type='button';button.className='modal-btn';button.textContent=label;
+  const button=doc.createElement('button');button.type='button';button.className='oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text modal-btn';button.textContent=label;
   if(id)button.id=id;
   button.addEventListener('click',()=>{closeSettings();handler();});
   section.querySelector('.flight-settings-actions').append(button);
@@ -201,9 +201,9 @@ function mountChecklist(definition){
   el.className='flight-guide';el.dataset.tour=id;el.setAttribute('aria-label',title);
   el.innerHTML='<button type="button" class="flight-band"><span class="flight-item"></span><span class="flight-leader"></span><span class="flight-response"></span><span class="flight-count"></span></button>'+
     '<div class="flight-panel"><div class="flight-head"><h2></h2><span class="flight-controls">'+
-    '<button type="button" class="flight-popout" aria-label="Open in its own window" title="Open in its own window">↗</button>'+
-    '<button type="button" class="flight-fold">Fold</button>'+
-    '<button type="button" class="flight-close" title="Close">×</button></span></div>'+
+    '<button type="button" class="oc-btn oc-btn--quiet oc-btn--s flight-popout" aria-label="Open in its own window" title="Open in its own window">'+(root.OrreryIcons?.markup('popout')||'↗')+'</button>'+
+    '<button type="button" class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text flight-fold">Fold</button>'+
+    '<button type="button" class="oc-btn oc-btn--quiet oc-btn--s flight-close" title="Close" aria-label="Close">'+(root.OrreryIcons?.markup('close')||'×')+'</button></span></div>'+
     '<div class="flight-meta"><span></span><span class="flight-count"></span></div>'+
     '<div class="flight-status" aria-live="polite"></div><ol class="flight-steps"></ol>'+
     '<div class="flight-footer"><span></span><button type="button" class="flight-restart">Restart</button></div></div>';
@@ -232,7 +232,7 @@ function mountChecklist(definition){
     const copy=doc.createElement('p');copy.textContent=step.copy;
     row.append(line,copy);
     if(step.manual){
-      const button=doc.createElement('button');button.type='button';button.className='flight-read';button.textContent=step.manual;
+      const button=doc.createElement('button');button.type='button';button.className='oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text flight-read';button.textContent=step.manual;
       button.addEventListener('click',()=>{if(state.mark(step.id))changed();});row.append(button);
     }
     el.querySelector('.flight-steps').append(row);rows.set(step.id,row);

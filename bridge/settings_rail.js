@@ -168,7 +168,7 @@ function mount(){
     order.forEach(function(id){
       var label=map[id]||LABELS[id]||id;
       var button=doc.createElement('button');
-      button.type='button';button.className='settings-rail-item';button.dataset.block=id;
+      button.type='button';button.className='oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text settings-rail-item';button.dataset.block=id;
       button.innerHTML=GRIP+'<span class="settings-rail-name"></span>';
       button.querySelector('.settings-rail-name').textContent=label;
       button.addEventListener('click',function(){

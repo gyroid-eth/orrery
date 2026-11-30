@@ -139,3 +139,34 @@ def test_style_choice_is_saved_through_the_existing_preferences():
     assert "if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bindControl" in script
     assert 'button-' in (BRIDGE / 'prefs_sync.js').read_text()
     assert 'button-' in (BRIDGE / 'orrery_backend.py').read_text()
+
+
+def test_reader_fold_rows_and_prompt_stop_keep_their_sizes():
+    view = (BRIDGE / 'conversation_view.js').read_text()
+    css = (BRIDGE / 'conversation_view.css').read_text()
+    assert "conversation-tool-arrow" in view and "chevron-right" in view
+    assert ".conversation-tool-arrow .oc-icon{display:block;width:12px;height:12px}" in css
+    cockpit = (BRIDGE / 'cockpit.html').read_text()
+    assert '.prompt-send-icon{display:grid' in cockpit
+    assert '.prompt-send-icon .oc-icon{display:block;width:17px;height:17px}' in cockpit
+
+
+def test_fold_count_and_reboot_label_survive_the_component_pass():
+    cockpit = (BRIDGE / 'cockpit.html').read_text()
+    assert 'class="roster-fold-count"' in cockpit
+    assert "setText(button.querySelector('.roster-fold-count')" in cockpit
+    assert 'id="rosterBulkRebootLabel"' in cockpit
+    script = (BRIDGE / 'button_language.js').read_text()
+    assert 'button.childElementCount' in script
+    assert 'insertBefore(template.content,button.firstChild)' in script
+
+
+def test_unmigrated_operations_are_components_and_mail_filter_stays_colored():
+    cockpit = (BRIDGE / 'cockpit.html').read_text()
+    for element_id in ('sendGuardFix', 'sendGuardRaw', 'sendGuardCancel',
+                       'promptUnconfirmedAgain', 'promptUnconfirmedDismiss',
+                       'claimToggle', 'ghosttyAction'):
+        match = re.search(r'<button[^>]*id="' + element_id + r'"[^>]*>', cockpit)
+        assert match and 'oc-btn' in match.group(0), element_id
+    assert '.mail-head .oc-btn[data-filtered]' in (BRIDGE / 'mail_view.css').read_text()
+    assert 'conversation-submission-more' in (BRIDGE / 'conversation_view.js').read_text()

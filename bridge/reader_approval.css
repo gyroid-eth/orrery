@@ -5,8 +5,9 @@
 .reader-approval *{box-sizing:border-box}
 .reader-approval[hidden],.reader-approval [hidden]{display:none!important}
 .reader-approval button{display:flex;align-items:center;gap:10px;min-height:35px;width:100%;padding:7px 10px;
-  border:1px solid var(--hair);border-radius:5px;background:transparent;color:var(--ink);font:calc(var(--conversation-text-size) * 11 / 13)/1.55 var(--mono);
   text-align:left;white-space:normal;overflow-wrap:anywhere;cursor:pointer}
+.reader-approval .oc-btn{width:100%;height:auto;min-height:35px;justify-content:flex-start;padding:7px 10px;
+  white-space:normal;overflow-wrap:anywhere}
 .reader-approval button:focus-visible,.reader-approval:focus-visible{outline:2px solid var(--amber);outline-offset:-2px}
 .reader-approval button:disabled{cursor:default;opacity:.7}
 .reader-approval-details{padding:18px 23px 14px;border-bottom:1px solid var(--hair)}
@@ -21,7 +22,6 @@
 .reader-approval-full{font:calc(var(--conversation-text-size) * 11 / 13)/1.7 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;
   padding:11px 13px;margin:10px 0 15px;border:1px solid var(--hair);border-radius:5px;background:rgb(var(--theme-ink-rgb) / .025)}
 .reader-approval-choices{display:grid;gap:6px;margin-top:11px}
-.reader-approval-choice[aria-pressed=true]{border-color:var(--amber);color:var(--amber)}
 .reader-approval-choice.is-once{border-color:color-mix(in srgb,var(--amber) 50%,var(--hair));background:color-mix(in srgb,var(--amber) 9%,transparent)}
 .reader-approval-choice:not(:disabled):hover,.reader-approval-terminal:hover{background:rgb(var(--theme-ink-rgb) / .04)}
 .reader-approval kbd{display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:20px;height:21px;

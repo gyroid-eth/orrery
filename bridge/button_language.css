@@ -63,6 +63,10 @@
 .oc-btn--s{--oc-size:var(--oc-btn-s);--oc-radius:var(--oc-r-s);--oc-icon:var(--oc-icon-s)}
 .oc-btn--m{--oc-size:var(--oc-btn-m);--oc-radius:var(--oc-r-m);--oc-icon:var(--oc-icon-m)}
 .oc-btn--l{--oc-size:var(--oc-btn-l);--oc-radius:var(--oc-r-l);--oc-icon:var(--oc-icon-l)}
+.oc-btn--auto{display:inline-flex;width:auto;min-width:var(--oc-size);padding:0 9px;gap:6px}
+.oc-btn--pill{border-radius:999px}
+.oc-btn--text{font-size:11px;letter-spacing:.02em;text-transform:none;white-space:nowrap}
+.usage-pill{min-height:var(--oc-btn-m);height:var(--oc-btn-m);padding:0 5px;gap:13px}
 .oc-btn:hover{color:var(--ink)}
 .oc-btn:focus-visible{outline:none;box-shadow:0 0 0 2px var(--theme-focus-ring,var(--amber))}
 .oc-btn:disabled{opacity:.42;cursor:default}
@@ -75,7 +79,10 @@
   overflow:visible;
   transition:transform 170ms var(--oc-spring);
 }
-.oc-icon__layer{display:none}
+.oc-icon__layer,.oc-svg-layer{display:none}
+:root[data-button-style="a"] .oc-svg-layer[data-family="a"]{display:inline;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+:root[data-button-style="b"] .oc-svg-layer[data-family="b"]{display:inline;fill:currentColor;stroke:none}
+:root[data-button-style="c"] .oc-svg-layer[data-family="c"]{display:inline;fill:currentColor;stroke:none}
 
 .oc-tray{
   position:relative;
@@ -105,6 +112,11 @@
     width 200ms var(--oc-ease),height 200ms var(--oc-ease),opacity 140ms linear;
 }
 .oc-tray > .oc-btn{position:relative;z-index:1}
+/* Row keys keep their own placement; the component only owns their surface. */
+.roster-fold.oc-btn{display:inline-flex;align-items:center;width:auto;min-width:var(--oc-btn-s);padding:0 4px;gap:2px}
+.roster-fold-count{font-size:calc(var(--left-text-size,13px) * 10 / 13);line-height:1;color:inherit}
+.bulk-reboot.oc-btn{display:inline-flex;align-items:center;width:auto;min-width:var(--oc-btn-s);padding:0 8px;gap:4px;white-space:nowrap}
+.agent .pin-toggle{position:absolute;right:0;top:50%;translate:0 -50%}
 
 /* ── A · Quiet Precision ──────────────────────────────────────────────── */
 :root[data-button-style="a"]{
@@ -155,6 +167,7 @@
 :root[data-button-style="b"] .oc-btn:active{transform:var(--oc-press-transform)}
 :root[data-button-style="b"] .oc-btn[aria-pressed="true"]{
   background:transparent;
+  border-color:transparent;
   color:var(--amber);
   box-shadow:inset 0 1px 2px rgb(0 0 0 / .35);
   transform:translateY(.5px);
@@ -229,6 +242,8 @@
 /* Focus always outranks a tray's flat key surface. */
 .oc-tray > .oc-btn:focus-visible{box-shadow:0 0 0 2px var(--theme-focus-ring,var(--amber))!important}
 
+@media(max-width:900px){.usage-pill{height:auto;min-height:var(--oc-btn-m)}}
+
 /* ── warm-paper light theme ────────────────────────────────────────────── */
 html[data-color-theme="light"] .oc-btn{color:var(--ink-dim)}
 html[data-color-theme="light"] .oc-btn:hover{color:var(--ink)}
@@ -253,4 +268,13 @@ html[data-color-theme="light"] .oc-btn:hover{color:var(--ink)}
   .oc-btn:active,
   .oc-btn[aria-pressed="true"]{transform:none!important}
   .oc-btn[aria-pressed="true"] .oc-icon{transform:none!important}
+}
+
+/* Settings section rows are list keys, not square instrument keys. */
+.settings-rail-item.oc-btn{width:100%;height:auto;min-height:32px;justify-content:flex-start;padding:7px 9px;font-size:12.5px}
+
+/* The armed bulk action is a filled key, not the normal surface. */
+:root[data-button-style] .bulk-exit.arm{
+  background:var(--theme-accent-fill,var(--amber));color:var(--oc-primary-ink);
+  border-color:transparent;box-shadow:inset 0 1px 0 rgb(255 255 255 / .24);
 }

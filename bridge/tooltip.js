@@ -118,6 +118,7 @@
     const title = btn.getAttribute('title');
     if (title === null) return;
     parkedTitles.set(btn, title);
+    if(!btn.hasAttribute('data-tip'))btn.setAttribute('data-tip', title);
     btn.removeAttribute('title');
   }
 
