@@ -80,6 +80,17 @@ def test_short_label_keeps_every_description_line(width, count):
     assert value['choices'][0]['description'] == ' '.join(lines)
 
 
+def test_wrapped_label_still_takes_a_multi_line_description():
+    text = fixture('reader_choice_60.txt').replace(
+        '     Use the generated report.',
+        '     Start the rollout immediately and\n     keep watching the queue.')
+    value = parse_screen(text, 'node', 'claude')
+    assert value['choices'][0]['label'] == \
+        'Yes, and keep the generated report in the shared example folder'
+    assert value['choices'][0]['description'] == \
+        'Start the rollout immediately and keep watching the queue.'
+
+
 @pytest.mark.parametrize('command', ['node', 'claude'])
 def test_cancel_only_uses_the_known_command_check(command):
     text = fixture('reader_choice_60.txt').replace('  3. Type something.', '  5. Type something.')

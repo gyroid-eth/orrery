@@ -491,7 +491,8 @@ def parse_numbered_choice(text, harness):
             # rows as a description rather than mixing them into the label.
             near = rule_width is not None and len(block['row'].rstrip()) >= rule_width - 10
             cut = 0
-            if near and len(extras) > 1 and extras[0][:1].islower() and extras[-1][:1].isupper():
+            if (near and len(extras) > 1 and extras[0][:1].islower()
+                    and any(extra[:1].isupper() for extra in extras[1:])):
                 for index, extra in enumerate(extras[:-1]):
                     if extra[:1].islower() and not re.search(r'[.!?。！？]$', extra):
                         cut = index + 1
