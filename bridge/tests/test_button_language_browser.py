@@ -68,7 +68,8 @@ class Handler(SimpleHTTPRequestHandler):
 @pytest.fixture
 def page():
     if not CDP:
-        pytest.skip('set ORRERY_TEST_CDP_URL to an existing test browser')
+        pytest.skip('set ORRERY_TEST_CDP_URL to an existing test browser '
+                    '(or run scripts/test-browser.sh start and export its output)')
     from tools.theme_axis_browser_test import _WebSocket
     server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()

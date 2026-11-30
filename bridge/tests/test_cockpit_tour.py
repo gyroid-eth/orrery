@@ -250,7 +250,8 @@ def tour_browser(request):
     from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
     endpoint = os.environ.get('ORRERY_TEST_CDP_URL')
     if not endpoint:
-        pytest.skip('set ORRERY_TEST_CDP_URL to an existing CDP browser')
+        pytest.skip('set ORRERY_TEST_CDP_URL to an existing CDP browser '
+                    '(or run scripts/test-browser.sh start and export its output)')
     sys.path.insert(0, str(BRIDGE.parent))
     from tools.theme_axis_browser_test import _WebSocket
 
