@@ -411,3 +411,23 @@ def test_computer_unavailable_reaches_the_reader_controls():
         }
         assert result["controls"]["computer_use"]["options"] == ["off", "view", "control"]
     asyncio.run(run())
+
+
+def test_unavailable_computer_choice_is_refused_before_jump():
+    async def run():
+        row = roster_row()
+        row["permission_controls"]["computer_use"]["value"] = "off"
+        row["permission_controls"]["computer_use"]["unavailable"] = {
+            "view": {"reason": "cua-driver is not defined; add it to ~/.claude.json or choose Off (docs/computer-use.md)"},
+        }
+        calls = []
+        async def dashboard(path, payload=None, *, timeout):
+            calls.append(path)
+            return {"agents": [row]}
+        controls = MobileSessions(SessionActions(dashboard), lambda: True)
+        view = await controls.request(dict(action="view", name=NAME), SCOPE, permission_batch=True)
+        result = await controls.request(dict(action="computer_use", value="view", ticket=view["ticket"]), SCOPE)
+        assert result["ok"] is False
+        assert result["error"] == "cua-driver is not defined; add it to ~/.claude.json or choose Off (docs/computer-use.md)"
+        assert "/api/jump" not in calls
+    asyncio.run(run())

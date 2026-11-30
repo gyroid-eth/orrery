@@ -234,6 +234,8 @@ class SessionActions:
         # A same-value change is a restart with the current permissions, not an error.
         for action, value in changes.items():
             current = setting(row, permission_key(action), fresh=self.fresh, legacy_api=api)
+            if value in (current.get("unavailable") or {}):
+                raise Refused(current["unavailable"][value])
             invalid = (action == "browser_mode" and value not in current["options"]
                        or action == "browser_use" and api >= 54)
             if current["reason"] or invalid:
