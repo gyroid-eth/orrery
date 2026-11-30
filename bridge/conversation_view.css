@@ -108,7 +108,6 @@
 .conversation-body{display:flex;flex:1;min-height:0;min-width:0}
 .conversation-thread{position:relative;display:flex;flex-direction:column;flex:1;min-height:0;min-width:0}
 .conversation-full .conversation-scroll{padding-left:var(--oc-pane-pad-wide);padding-right:var(--oc-pane-pad-wide)}
-.screen.conversation-full .scr-head{padding-inline:var(--oc-pane-pad-wide)}
 .conversation-full .conversation-events{max-width:960px;margin:0 auto}
 .conversation-files{display:flex;flex-wrap:wrap;gap:6px;padding-top:10px}
 .conversation-panel .conversation-file{font-size:calc(var(--conversation-text-size) * 9 / 13)}
@@ -153,7 +152,6 @@ html[data-color-theme="light"] .conversation-diff-remove{color:#9b2d2d}
      this reader attached to the actual viewport, not that wider grid. */
   .conversation-panel{position:fixed;left:0;right:0;top:calc(var(--conversation-viewport-top,0px) + 94px);bottom:auto;width:100vw;
     height:calc(var(--conversation-viewport-height,100dvh) - 94px - var(--prompt-height));z-index:1090}
-  .screen.conversation-full .scr-head{padding-inline:var(--oc-pane-pad-wide)}
   .screen.conversation-open .scr-head{position:fixed;left:0;right:auto;
     top:calc(var(--conversation-viewport-top,0px) + 54px);width:100vw;z-index:1092;background:var(--panel)}
   .screen.conversation-open .termstage{visibility:hidden}
