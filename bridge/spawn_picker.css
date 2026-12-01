@@ -114,6 +114,21 @@ html[data-color-theme="light"] #spawnOverlay {
 .spawn-browser-menu button:is(:hover,:focus-visible,[aria-pressed=true]){background:var(--panel-2)}
 .spawn-browser-menu button[aria-pressed=true]::after{content:"✓";float:right;padding-left:12px;color:var(--amber)}
 .spawn-browser-menu button[hidden]{display:none}
+#spawnForm .spawn-tools button[data-browser-mode=ego]{color:var(--amber);background:var(--panel-2)}
+.spawn-ego-auth{margin-top:4px;padding:7px 4px 2px;border-top:1px solid var(--hair)}
+.spawn-ego-auth[hidden]{display:none!important}
+.spawn-ego-title{padding:0 6px 4px;font-size:8.5px;letter-spacing:.14em;color:var(--ink-faint)}
+.spawn-ego-auth button{display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:7px 9px}
+.spawn-ego-auth button b{font-size:10.5px;font-weight:500;letter-spacing:.02em}
+.spawn-ego-auth button small{font-size:9px;color:var(--ink-faint)}
+.spawn-ego-auth button[aria-pressed=true]::after{content:none!important}
+.spawn-ego-profile{display:flex;align-items:center;gap:6px;margin-top:5px;padding:6px 6px 2px;
+  border-top:1px solid var(--hair-2);font-size:9px;color:var(--ink-faint)}
+.spawn-ego-profile[hidden]{display:none!important}
+.spawn-ego-profile select{flex:1;min-width:0;border:1px solid var(--hair);border-radius:5px;
+  background:var(--spawn-control-surface);color:var(--ink);font:inherit;font-size:9px;padding:3px 4px}
+.spawn-browser-menu.ego-sheet{padding:10px;border-radius:16px;min-width:0}
+.spawn-ego-notice{color:var(--ink-dim);font-size:10px;line-height:1.4;margin:0 22px 10px}
 @keyframes spawn-pop {from {transform:scale(.6)}}
 #spawnForm #spawnSubmit {
   position:relative;isolation:isolate;overflow:hidden;flex:none;margin-left:auto;

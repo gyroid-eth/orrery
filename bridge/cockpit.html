@@ -2145,10 +2145,20 @@
           <button class="oc-btn oc-btn--standard oc-btn--s" type="button" role="switch" id="spawnBrowserUse" aria-label="Browser" title="Browser" aria-checked="false" data-icon="browser"></button>
         </div>
         <div id="spawnComputerMenu" class="spawn-browser-menu" popover aria-label="Computer use" role="group"></div>
-        <div id="spawnBrowserMenu" class="spawn-browser-menu" popover aria-label="Browser" role="group"></div>
+        <div id="spawnBrowserMenu" class="spawn-browser-menu" popover aria-label="Browser" role="group">
+          <div class="spawn-ego-auth" id="spawnEgoAuth" hidden>
+            <div class="spawn-ego-title">SIGN-IN</div>
+            <button type="button" data-ego-auth="public"><b>No sign-in</b><small>public profile · no logins</small></button>
+            <button type="button" data-ego-auth="login"><b>Sign in</b><small>login profile · acts as you</small></button>
+            <label class="spawn-ego-profile" id="spawnEgoProfileRow" hidden>Profile
+              <select id="spawnEgoProfile" aria-label="Login profile"></select>
+            </label>
+          </div>
+        </div>
         <button class="oc-btn oc-btn--primary oc-btn--l oc-btn--auto oc-btn--text spawn-submit" id="spawnSubmit" type="submit" title="Launch (⌘↵)" disabled>Launch<span id="spawnLaunchFill" aria-hidden="true"></span></button>
       </div>
       <div class="spawn-status" id="spawnStatus" role="alert" hidden></div>
+      <div class="spawn-status spawn-ego-notice" id="spawnEgoNotice" role="status" hidden></div>
     </div>
     <section class="spawn-sheet" id="spawnNameSheet" aria-label="Agent name" hidden>
       <div class="spawn-sheet-in">
@@ -9098,6 +9108,7 @@ const spawnDiscardDraft=document.getElementById('spawnDiscardDraft');
 const spawnRole=document.getElementById('spawnRole');
 const spawnSubmit=document.getElementById('spawnSubmit');
 const spawnStatus=document.getElementById('spawnStatus');
+const spawnEgoNotice=document.getElementById('spawnEgoNotice');
 const toastEl=document.getElementById('toast');
 const spawnLauncher=document.getElementById('spawnLauncher');
 const spawnNameButton=document.getElementById('spawnNameButton');
@@ -9326,11 +9337,13 @@ const spawnBrowserUse=document.getElementById('spawnBrowserUse');
 const spawnComputerMenu=document.getElementById('spawnComputerMenu');
 const spawnBrowserMenu=document.getElementById('spawnBrowserMenu');
 const spawnComputerLabels={off:'Off',view:'View',control:'Control'};
-const spawnBrowserLabels={off:'Off',temporary:'Temporary Chrome',personal:'My Chrome'};
+const spawnBrowserLabels={off:'Off',temporary:'Temporary Chrome',personal:'My Chrome',ego:'ego lite'};
 let spawnComputerMode='off';
 let spawnComputerChosen=false;
 let spawnBrowserMode='off';
 let spawnBrowserChosen=false;
+let spawnBrowserAuth='';
+let spawnBrowserProfile='';
 function spawnModeChoices(menu,control,labels,select){
   return Object.entries(labels).map(([mode,label])=>{
     const button=document.createElement('button');
@@ -9348,8 +9361,48 @@ function spawnModeChoices(menu,control,labels,select){
 const spawnComputerChoices=spawnModeChoices(spawnComputerMenu,spawnComputerUse,spawnComputerLabels,mode=>{
   spawnComputerMode=mode;spawnComputerChosen=true;paintSpawnComputer(spawnComputerModes());
 });
-const spawnBrowserChoices=spawnModeChoices(spawnBrowserMenu,spawnBrowserUse,spawnBrowserLabels,mode=>{
-  spawnBrowserMode=mode;spawnBrowserChosen=true;paintSpawnBrowser(spawnBrowserModes());
+const spawnBrowserChoices=Object.entries(spawnBrowserLabels).map(([mode,label])=>{
+  const button=document.createElement('button');
+  button.type='button';button.textContent=label;
+  button.onclick=()=>{
+    if(spawnFormIsBusy())++spawnFormRevision;
+    spawnBrowserMode=mode;spawnBrowserChosen=true;spawnProblem='';
+    if(mode==='ego'){
+      if(!spawnBrowserAuth&&selProvider==='opencode-go')spawnBrowserAuth='public';
+      spawnBrowserProfile='';
+      paintSpawnBrowser(spawnBrowserModes());
+      requestAnimationFrame(()=>{
+        placeSpawnBrowserMenu();
+        spawnEgoAuth.querySelector('[data-ego-auth][aria-pressed="true"]')?.focus({preventScroll:true});
+      });
+      updateSpawnAvailability();saveSpawnDraft();
+      return;
+    }
+    spawnBrowserAuth='';spawnBrowserProfile='';
+    spawnBrowserMenu.hidePopover();spawnBrowserUse.focus({preventScroll:true});
+    paintSpawnBrowser(spawnBrowserModes());
+    updateSpawnAvailability();saveSpawnDraft();
+  };
+  spawnBrowserMenu.append(button);
+  return [mode,button];
+});
+const spawnEgoAuth=document.getElementById('spawnEgoAuth');
+spawnBrowserMenu.append(spawnEgoAuth);
+const spawnEgoProfileRow=document.getElementById('spawnEgoProfileRow');
+const spawnEgoProfile=document.getElementById('spawnEgoProfile');
+for(const button of spawnEgoAuth.querySelectorAll('[data-ego-auth]')){
+  button.addEventListener('click',()=>{
+    if(spawnFormIsBusy())++spawnFormRevision;
+    spawnBrowserAuth=button.dataset.egoAuth;
+    spawnBrowserProfile='';
+    paintSpawnEgoAuth();
+    updateSpawnAvailability();saveSpawnDraft();
+    placeSpawnBrowserMenu();
+  });
+}
+spawnEgoProfile.addEventListener('change',()=>{
+  spawnBrowserProfile=spawnEgoProfile.value;
+  updateSpawnAvailability();saveSpawnDraft();
 });
 const spawnToolSwitches=[spawnComputerUse,spawnBrowserUse];
 const CODEX_BROWSER_REQUIREMENT='Codex Browser requires [mcp_servers.chrome-devtools] or a chrome-devtools-mcp server in config.toml.';
@@ -9633,7 +9686,63 @@ function paintSpawnBrowser(modes){
     button.setAttribute('aria-pressed',String(mode===spawnBrowserMode));
   }
   if(!modes.length&&spawnBrowserMenu.matches(':popover-open'))spawnBrowserMenu.hidePopover();
+  paintSpawnEgoAuth();
 }
+function spawnEgoCatalog(){
+  const browser=(spawnCatalog&&spawnCatalog.browser)||{};
+  return {...(browser.ego||{}),public_profile:browser.public_profile||null,
+    login_profiles:Array.isArray(browser.login_profiles)?browser.login_profiles:[]};
+}
+function spawnLoginProfiles(){
+  const list=spawnEgoCatalog().login_profiles;
+  return Array.isArray(list)?list.filter(entry=>entry&&entry.id):[];
+}
+function paintSpawnEgoAuth(){
+  const ego=spawnBrowserMode==='ego';
+  spawnEgoAuth.hidden=!ego;
+  for(const button of spawnEgoAuth.querySelectorAll('[data-ego-auth]')){
+    button.setAttribute('aria-pressed',String(button.dataset.egoAuth===spawnBrowserAuth));
+  }
+  const profiles=spawnLoginProfiles();
+  const show=ego&&spawnBrowserAuth==='login'&&profiles.length>=2;
+  spawnEgoProfileRow.hidden=!show;
+  if(!show)return;
+  const ids=profiles.map(entry=>entry.id).join('\u0000');
+  if(spawnEgoProfile.dataset.ids!==ids){
+    spawnEgoProfile.replaceChildren(...profiles.map(entry=>{
+      const option=document.createElement('option');option.value=entry.id;
+      option.textContent=entry.name||entry.id;return option;
+    }));
+    spawnEgoProfile.dataset.ids=ids;
+  }
+  if(!profiles.some(entry=>entry.id===spawnBrowserProfile))spawnBrowserProfile=profiles[0].id;
+  spawnEgoProfile.value=spawnBrowserProfile;
+}
+function placeSpawnBrowserMenu(){
+  if(!spawnBrowserMenu.matches(':popover-open'))return;
+  if(innerWidth<=620){
+    spawnBrowserMenu.classList.add('ego-sheet');
+    Object.assign(spawnBrowserMenu.style,{left:'8px',right:'8px',top:'auto',bottom:'8px',
+      width:'auto',minWidth:'0',maxHeight:'min(62vh,540px)',overflow:'auto'});
+    return;
+  }
+  spawnBrowserMenu.classList.remove('ego-sheet');
+  const anchor=spawnBrowserUse.getBoundingClientRect(),box=spawnBrowserMenu.getBoundingClientRect();
+  const submit=spawnSubmit.getBoundingClientRect();
+  let left=Math.max(12,Math.min(anchor.left,innerWidth-box.width-12));
+  let top=anchor.bottom+box.height+18<innerHeight?anchor.bottom+6:Math.max(12,anchor.top-box.height-6);
+  if(left+box.width>submit.left-8){
+    const shifted=submit.left-box.width-8;
+    if(shifted>=12)left=shifted;
+    else top=Math.max(12,anchor.top-box.height-6);
+  }
+  Object.assign(spawnBrowserMenu.style,{left:left+'px',top:top+'px',right:'auto',bottom:'auto',
+    width:'',minWidth:'',maxHeight:'',overflow:''});
+}
+spawnBrowserMenu.addEventListener('toggle',()=>{
+  if(spawnBrowserMenu.matches(':popover-open'))requestAnimationFrame(placeSpawnBrowserMenu);
+});
+window.addEventListener('resize',()=>{if(spawnBrowserMenu.matches(':popover-open'))placeSpawnBrowserMenu();});
 function renderSpawnTools(){
   const harness=SpawnPicker.harnessKey(selHarness);
   const modes=spawnBrowserModes(),computerModes=spawnComputerModes();
@@ -9653,6 +9762,7 @@ function renderSpawnTools(){
     spawnComputerMode=computerOn?'control':'off';
     spawnComputerChosen=false;
     spawnBrowserChosen=false;
+    spawnBrowserAuth='';spawnBrowserProfile='';
     spawnBrowserMode=route&&!modes&&harness!=='dsh'&&harness!=='codex'&&!relayed?'personal':'off';
   }
   spawnToolsRoute=route;
@@ -9686,7 +9796,10 @@ function spawnToolOptions(){
   const relayed=providerById(selProvider)?.relayed===true;
   if(relayed&&!computer&&!screen.screen)screen={screen_off:true};
   if(modes||selProvider==='gemini')return {tools:{...screen,...(computer&&!managedScreen?{mcp:['cua-driver']}:{}),
-    ...(modes?.includes(spawnBrowserMode)?{browser_mode:spawnBrowserMode}:relayed?{browser_off:true}:{})}};
+    ...(modes?.includes(spawnBrowserMode)?{browser_mode:spawnBrowserMode}:relayed?{browser_off:true}:{}),
+    ...(spawnBrowserMode==='ego'&&spawnBrowserAuth?{browser_auth:spawnBrowserAuth}:{}),
+    ...(spawnBrowserMode==='ego'&&spawnBrowserAuth==='login'&&spawnLoginProfiles().length>=2&&spawnBrowserProfile
+      ?{browser_profile:spawnBrowserProfile}:{})}};
   const browser=spawnBrowserUse.getAttribute('aria-checked')==='true';
   const supportsBrowserOff=spawnCatalog?.supports_browser_off===true;
   const mcp=[];
@@ -9824,14 +9937,24 @@ function updateSpawnAvailability(){
     SpawnPicker.harnessKey(selHarness)==='codex'&&spawnBrowserUse.getAttribute('aria-checked')==='true'?CODEX_BROWSER_REQUIREMENT:'';
   const computerReason=!spawnTools.hidden&&!spawnComputerUse.hidden&&spawnComputerReason();
   const computerNotice=computerReason?'Computer use: '+computerReason:'';
+  const egoCatalog=spawnEgoCatalog();
+  const ego=!spawnTools.hidden&&spawnBrowserMode==='ego';
+  const egoMissing=ego&&(!spawnBrowserAuth
+    ||(spawnBrowserAuth==='public'&&!egoCatalog.public_profile)
+    ||(spawnBrowserAuth==='login'&&!(egoCatalog.login_profiles||[]).length));
+  const egoNotice=egoMissing?(spawnBrowserAuth==='login'
+    ?'Set a login profile in Settings.':'Set the public profile in Settings, or choose Sign in.'):'';
   const workspaceDenied=spawnWorkspaceDenied(provider);
   const workspaceNotice=workspaceDenied?'This connection cannot launch in that folder. Choose an allowed workspace.':'';
-  const message=spawnProblem||issue||[workspaceNotice,computerNotice,browserNotice].filter(Boolean).join(' ');
+  const egoState=(spawnCatalog&&spawnCatalog.browser&&spawnCatalog.browser.ego)||{};
+  const egoBlocked=spawnEgoNotice;
+  egoBlocked.hidden=!egoState.reason;egoBlocked.textContent=egoState.reason||'';
+  const message=spawnProblem||issue||[workspaceNotice,computerNotice,browserNotice,egoNotice].filter(Boolean).join(' ');
   const busy=spawnFormIsBusy();
   if(busy)spawnForm.setAttribute('aria-busy','true');
   else spawnForm.removeAttribute('aria-busy');
   spawnTask.readOnly=busy;
-  spawnSubmit.disabled=Boolean(spawnAttempt)||!spawnTask.value.trim()||!harness||Boolean(missingEffort)||spawnBrowserBlocked()||workspaceDenied
+  spawnSubmit.disabled=Boolean(spawnAttempt)||!spawnTask.value.trim()||!harness||Boolean(missingEffort)||spawnBrowserBlocked()||workspaceDenied||egoMissing
     ||Boolean(selScientist&&!spawnAdjective.value.trim());
   spawnDiscardDraft.disabled=busy;spawnDiscardDraft.hidden=spawnShownDraft===null;
   spawnStatus.textContent=message;spawnStatus.title=message;spawnStatus.hidden=!message;
@@ -10266,6 +10389,8 @@ function saveSpawnDraft(){
     ...(providerById(selProvider)?.relayed&&spawnComputerChosen?{computerChosen:true}:{}),
     browserMode:spawnTools.hidden?null:spawnBrowserMode,
     browserChosen:!spawnTools.hidden&&spawnBrowserChosen,
+    browserAuth:spawnTools.hidden?null:spawnBrowserAuth,
+    browserProfile:spawnTools.hidden?null:spawnBrowserProfile,
     ...(spawnUsesManagedScreen()?{computerTransport:'orrery-screen'}:{}),
   };
   // Keep only editable draft fields in this viewer's storage.
@@ -10294,6 +10419,8 @@ function restoreSpawnSelection(){
     if(saved.browserChosen){
       spawnBrowserMode=saved.browserMode||(saved.tools[1]?'personal':'off');
       spawnBrowserChosen=true;
+      spawnBrowserAuth=saved.browserAuth||'';
+      spawnBrowserProfile=saved.browserProfile||'';
     }
     renderSpawnTools();
     updateSpawnAvailability();
@@ -10314,6 +10441,8 @@ function prepareSpawnForm(raw,task=''){
     computerChosen:saved.computerChosen===true,
     browserMode:Object.hasOwn(spawnBrowserLabels,saved.browserMode)?saved.browserMode:null,
     browserChosen:saved.browserChosen!==false,
+    browserAuth:saved.browserAuth==='public'||saved.browserAuth==='login'?saved.browserAuth:null,
+    browserProfile:opt(saved.browserProfile),
     computerTransport:saved.computerTransport==='orrery-screen'?'orrery-screen':null,
   }:null;
   spawnShownDraft=draft&&typeof draft==='object'&&!Array.isArray(draft)?raw:null;
@@ -10330,6 +10459,7 @@ function prepareSpawnForm(raw,task=''){
   spawnBrowserChosen=false;
   spawnComputerChosen=false;
   spawnBrowserMode='off';
+  spawnBrowserAuth='';spawnBrowserProfile='';
   spawnModelSearch.value='';
   renderSpawnTools();renderSpawnModelChip();updateNameCard();
 }
