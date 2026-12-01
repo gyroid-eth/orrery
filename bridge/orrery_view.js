@@ -489,31 +489,37 @@ function fitMiniTree(live,dimensions){
   }));
   return {...unpromoted,width:dimensions.width,height:dimensions.height};
 }
-function fitMiniHierarchy(live,dimensions){
-  const {byName,parentOf,children}=buildForest(live);
+function fitMiniHierarchy(live,dimensions,rowWidth){
+  const {byName,parentOf,children,trees,singletons}=buildForest(live);
   const {width,height,xPadding,topPadding,bottomPadding}=dimensions;
   const [pitchX,pitchY]=captionClearance(dimensions);
-  const columns=Math.max(1,1+Math.floor((width-2*xPadding)/pitchX));
+  // Keep wrapping to the pane width when the scrollable scene grows.
+  const columns=Math.max(1,1+Math.floor((rowWidth-2*xPadding)/pitchX));
   const rankGap=8;
-  let rank=[...children.keys()].filter(name=>!parentOf.has(name));
+  const blocks=trees.map(root=>[root]);
+  if(singletons.length)blocks.push(singletons);
   const positions=new Map();
   let y=topPadding;
-  while(rank.length){
-    const rowCount=Math.ceil(rank.length/columns);
-    const perRow=Math.ceil(rank.length/rowCount);
-    for(let start=0;start<rank.length;start+=perRow){
-      const row=rank.slice(start,start+perRow);
-      row.forEach((name,index)=>{
-        const agent=byName.get(name);
-        positions.set(name,{
-          x:width/2+(index-(row.length-1)/2)*pitchX,y,agent,
-          hue:OC.lineageHue.get(name)||'#7a8794',working:agent.act_state==='work',
+  for(const roots of blocks){
+    if(positions.size)y+=rankGap*2;
+    let rank=roots;
+    while(rank.length){
+      const rowCount=Math.ceil(rank.length/columns);
+      const perRow=Math.ceil(rank.length/rowCount);
+      for(let start=0;start<rank.length;start+=perRow){
+        const row=rank.slice(start,start+perRow);
+        row.forEach((name,index)=>{
+          const agent=byName.get(name);
+          positions.set(name,{
+            x:width/2+(index-(row.length-1)/2)*pitchX,y,agent,
+            hue:OC.lineageHue.get(name)||'#7a8794',working:agent.act_state==='work',
+          });
         });
-      });
-      y+=pitchY;
+        y+=pitchY;
+      }
+      rank=rank.flatMap(name=>children.get(name));
+      if(rank.length)y+=rankGap;
     }
-    rank=rank.flatMap(name=>children.get(name));
-    if(rank.length)y+=rankGap;
   }
   const slack=height-bottomPadding-Math.max(topPadding,y-pitchY);
   if(slack<0)return null;
@@ -564,7 +570,7 @@ function fitMiniScene(live,width,height,visibleActions){
     const dimensions={...MINI,captionWidth,captionWidths:subset||hierarchy?captions:null,captionTop,captionHeight,nodeAbove,nodeScale,nameSize,
       xPadding,topPadding,bottomPadding,showRoles:miniAppearance.showRoles,width:width/scale*zoom,height:height/scale*zoom};
     const layout=subset?telemetryMiniLayout(subset,miniFocusName,dimensions):
-      hierarchy?fitMiniHierarchy(live,dimensions):fitMiniTree(live,dimensions);
+      hierarchy?fitMiniHierarchy(live,dimensions,width/scale):fitMiniTree(live,dimensions);
     if(layout)return {layout,dimensions,zoom};
     if(scale>MINI_MIN_FIT_SCALE)scale=Math.max(MINI_MIN_FIT_SCALE,scale/1.12);
     else zoom*=1.12;

@@ -135,7 +135,7 @@ def test_network_and_planetarium_do_not_get_the_selection_ring(mini_browser):
         'network': [], 'planet': 0, 'planetNodes': 3, 'orrery': ['Pilot']}
 
 
-def test_opt_in_hierarchy_wraps_roots_and_keeps_mail_out_of_the_ranks(mini_browser):
+def test_opt_in_hierarchy_wraps_singletons_and_preserves_interaction(mini_browser):
     client, evaluate = mini_browser
     client.call('Emulation.setEmulatedMedia', features=[
         {'name': 'prefers-reduced-motion', 'value': 'reduce'}])
@@ -163,9 +163,11 @@ def test_opt_in_hierarchy_wraps_roots_and_keeps_mail_out_of_the_ranks(mini_brows
       const zooms=OrreryRail.miniZoom()>baseZoom;
       svg.querySelector('[data-agent=Helper]').dispatchEvent(new MouseEvent('click',{bubbles:true}));
       const active=OC.activeAgent();
-      const rootYs=roots.map(y), childY=y('Helper');
+      const singletonYs=roots.filter(name=>!['Pilot','Relay'].includes(name)).map(y);
       const hierarchy={
-        wraps:new Set(rootYs).size>1, ordered:Math.max(...rootYs)<childY&&childY===y('Scout')&&childY<y('Nova'),
+        wraps:new Set(singletonYs).size>1,
+        ordered:y('Pilot')<y('Helper')&&y('Helper')<y('Relay')&&y('Relay')<y('Scout')&&
+          y('Scout')<y('Nova')&&y('Nova')<Math.min(...singletonYs),
         stable:JSON.stringify(names.map(y))===JSON.stringify(before),
         dash:getComputedStyle(mail).strokeDasharray, solid:getComputedStyle(lineage).strokeDasharray,
         active,zooms,saved:localStorage.getItem('oc-mini-view'),
@@ -182,6 +184,84 @@ def test_opt_in_hierarchy_wraps_roots_and_keeps_mail_out_of_the_ranks(mini_brows
                       'solid': 'none', 'active': 'Helper', 'zooms': True, 'saved': 'hierarchy'},
         'network': True, 'restored': True,
     }
+
+
+HIERARCHY_SETUP = """(()=>{
+  const family=(root,count)=>[root,...Array.from({length:count},(_,i)=>root+(i+1))];
+  const first=family('Aster',8),second=family('Birch',9);
+  const names=[...first,...second,'Solo'];
+  currentAgents=names.map(name=>({name,category:'agent',running:true,provider:'openai',
+    project_key:'/fixture/shared',cwd:'/fixture/shared'}));
+  OC.lineageParent.clear();
+  for(const [root,...children] of [first,second]){
+    children.forEach(name=>OC.lineageParent.set(name,root));
+  }
+  document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
+  document.getElementById('miniViewHierarchy').click();
+  return {first,second};
+})()"""
+
+HIERARCHY_STATE = """(()=>{
+  const svg=document.getElementById('orrery');
+  const nodes=[...svg.querySelectorAll('.mini-agent')];
+  const positions=Object.fromEntries(nodes.map(node=>{
+    const hit=node.querySelector('.orrery-hit');
+    return [node.dataset.agent,[Number(hit.getAttribute('cx')),Number(hit.getAttribute('cy'))]];
+  }));
+  const rects=nodes.map(node=>node.getBoundingClientRect());
+  const overlaps=rects.some((a,i)=>rects.slice(i+1).some(b=>
+    Math.min(a.right,b.right)-Math.max(a.left,b.left)>0.5&&
+    Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>0.5));
+  const pairs=[...svg.querySelectorAll('.orrery-spawn-edge')].map(edge=>
+    [edge.dataset.parent,edge.dataset.child]);
+  return {positions,pairs,overlaps,width:document.getElementById('miniGraphViewport').clientWidth,
+    mail:Boolean(svg.querySelector('.orrery-comm-edge[data-a=Aster1][data-b=Birch1]'))};
+})()"""
+
+
+def test_hierarchy_separates_two_families_through_mail_and_resize(mini_browser):
+    client, evaluate = mini_browser
+    client.call('Emulation.setEmulatedMedia', features=[
+        {'name': 'prefers-reduced-motion', 'value': 'reduce'}])
+    evaluate("setMailPaneWidth(620,mailPaneBounds())")
+    groups = evaluate(HIERARCHY_SETUP)
+    first, second = groups['first'], groups['second']
+    wide = evaluate(HIERARCHY_STATE)
+    evaluate("""document.dispatchEvent(new CustomEvent('oc:mail',{detail:{messages:[
+      {sender:'Aster1',recipient:'Birch1',subject:'Fixture mail'},
+    ]}}))""")
+    mailed = evaluate(HIERARCHY_STATE)
+    assert mailed['mail']
+    assert mailed['positions'] == wide['positions']
+
+    evaluate("""(async()=>{
+      setMailPaneWidth(240,mailPaneBounds());
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+    })()""")
+    narrow = evaluate(HIERARCHY_STATE)
+    assert narrow['width'] < wide['width']
+    assert len({narrow['positions'][name][1] for name in first[1:]}) > 1
+
+    evaluate("""OC.lineageParent.set('Aster8','Aster1');
+      document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}))""")
+    deeper = evaluate(HIERARCHY_STATE)
+    pairs = {(group[0], child) for group in (first, second) for child in group[1:]}
+    for state in (wide, narrow, deeper):
+        positions = state['positions']
+        assert len(positions) == 20
+        assert not state['overlaps']
+        first_y = [positions[name][1] for name in first]
+        second_y = [positions[name][1] for name in second]
+        assert first_y[0] < min(first_y[1:])
+        assert second_y[0] < min(second_y[1:])
+        assert max(first_y) < min(second_y)
+        assert max(second_y) < positions['Solo'][1]
+        expected = pairs
+        if state is deeper:
+            expected = pairs - {('Aster', 'Aster8')} | {('Aster1', 'Aster8')}
+            assert positions['Aster8'][1] > max(positions[name][1] for name in first[1:-1])
+        assert {tuple(pair) for pair in state['pairs']} == expected
 
 
 @pytest.fixture
