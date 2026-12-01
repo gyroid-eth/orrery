@@ -58,8 +58,6 @@ async def test_native_error_can_retry_and_catalog_is_scoped_by_pane(monkeypatch,
             assert [item['name'] for item in (await reply.json())['skills'] if item['kind'] == 'skill'] == [expected]
     assert len(seen) == 3
 
-
-
 @pytest.mark.asyncio
 async def test_workspace_mismatch_still_returns_user_skill(monkeypatch, tmp_path):
     home = tmp_path / 'codex-home'
@@ -85,8 +83,7 @@ async def test_workspace_mismatch_still_returns_user_skill(monkeypatch, tmp_path
         reply = await client.get('/telemetry/skills', params=dict(
             program='codex', agent='FixtureOne', paneId='%9', incarnation='c' * 32))
         assert reply.status == 200
-        skills = (await reply.json())['skills']
-        assert dict(name='log', kind='skill', description='Write a work log.') in skills
+        assert dict(name='log', kind='skill', description='Write a work log.') in (await reply.json())['skills']
 
 
 @pytest.mark.asyncio
@@ -107,14 +104,14 @@ async def test_no_agent_context_lists_default_user_skill(monkeypatch, tmp_path):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('program,prefix', [('claude','/'), ('agy','/')])
+@pytest.mark.parametrize('program,prefix', [('claude','/'), ('agy','/'), ('dsh','/'), ('hermes','/')])
 async def test_user_skills_are_listed_for_cwd_independent_harnesses(monkeypatch, tmp_path, program, prefix):
     skills = tmp_path / 'skills'
     for name in ('log', 'delegate'):
         (skills / name).mkdir(parents=True)
         (skills / name / 'SKILL.md').write_text(
-            '---\\nname: %s\\ndescription: Fixture %s.\\n---\\n' % (name, name))
-    monkeypatch.setitem(backend.SKILL_SOURCES, program, {'dir': str(skills), 'prefix': prefix})
+            '---\nname: %s\ndescription: Fixture %s.\n---\n' % (name, name))
+    monkeypatch.setitem(backend.SKILL_SOURCES, program, {'dir': str(skills), 'prefix': prefix, 'extra': []})
     backend._skills_cache.clear()
     app = web.Application()
     app[backend.CODEX_SKILLS_KEY] = {}
@@ -129,7 +126,40 @@ async def test_user_skills_are_listed_for_cwd_independent_harnesses(monkeypatch,
 
 
 @pytest.mark.asyncio
-async def test_hermes_has_no_composer_skill_catalog():
+async def test_dsh_product_and_personal_skills_prefer_personal(monkeypatch, tmp_path):
+    product = tmp_path / 'product'
+    personal = tmp_path / 'personal'
+    for root, description in ((product, 'Product log.'), (personal, 'Personal log.')):
+        skill = root / 'log' / 'SKILL.md'
+        skill.parent.mkdir(parents=True)
+        skill.write_text('---\nname: log\ndescription: %s\n---\n' % description)
+    delegate = product / 'delegate' / 'SKILL.md'
+    delegate.parent.mkdir(parents=True)
+    delegate.write_text('---\nname: delegate\ndescription: Product delegate.\n---\n')
+    monkeypatch.setitem(backend.SKILL_SOURCES, 'dsh', {
+        'dir': str(product), 'extra': [str(personal)], 'prefix': '/'})
+    backend._skills_cache.clear()
+    app = web.Application()
+    app[backend.CODEX_SKILLS_KEY] = {}
+    app[backend.CODEX_SKILLS_LIMIT] = asyncio.Semaphore(2)
+    app.router.add_get('/telemetry/skills', backend.serve_skills)
+    async with TestClient(TestServer(app)) as client:
+        reply = await client.get('/telemetry/skills', params=dict(program='dsh'))
+        assert reply.status == 200
+        skills = {item['name']: item['description'] for item in (await reply.json())['skills']
+                  if item['kind'] == 'skill'}
+        assert skills == {'log': 'Personal log.', 'delegate': 'Product delegate.'}
+
+
+@pytest.mark.asyncio
+async def test_hermes_uses_the_product_skills(monkeypatch, tmp_path):
+    product = tmp_path / 'product'
+    for name in ('log', 'delegate'):
+        skill = product / name / 'SKILL.md'
+        skill.parent.mkdir(parents=True)
+        skill.write_text('---\nname: %s\ndescription: %s.\n---\n' % (name, name))
+    monkeypatch.setitem(backend.SKILL_SOURCES, 'hermes', {'dir': str(product), 'prefix': '/'})
+    backend._skills_cache.clear()
     app = web.Application()
     app[backend.CODEX_SKILLS_KEY] = {}
     app[backend.CODEX_SKILLS_LIMIT] = asyncio.Semaphore(2)
@@ -137,4 +167,4 @@ async def test_hermes_has_no_composer_skill_catalog():
     async with TestClient(TestServer(app)) as client:
         reply = await client.get('/telemetry/skills', params=dict(program='hermes'))
         assert reply.status == 200
-        assert (await reply.json())['skills'] == []
+        assert {item['name'] for item in (await reply.json())['skills']} >= {'log', 'delegate'}

@@ -276,7 +276,7 @@ def test_unknown_effort_tolerates_slider_mount_without_children(tour_browser):
     assert result==dict(children=0,hasEffort=False)
 
 
-@pytest.mark.parametrize('program',['dsh','hermes','dsh-tui','unknown'])
+@pytest.mark.parametrize('program',['unknown'])
 def test_unexposed_native_skills_never_borrow_claude_files(monkeypatch,program):
     monkeypatch.setattr(ob,'_collect_skills',lambda *_:pytest.fail('must not collect another harness skills'))
     response=asyncio.run(ob.serve_skills(SimpleNamespace(query={'program':program})))
