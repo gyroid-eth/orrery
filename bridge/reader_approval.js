@@ -137,7 +137,10 @@
             if(on)row.selection.delete(choice.id);else row.selection.add(choice.id);
             paint();if(choice.other&&!on)focusPrompt?.();
           };
-        }else button.onclick=()=>choice.other?focusPrompt?.():answer(row,choice.id);
+        }else button.onclick=()=>{
+          if(choice.other)focusPrompt?.();
+          else{row.focusAfterSend=Boolean(choice.tell);answer(row,choice.id);}
+        };
         choices.append(button);
       }
       if(row.open&&row.state==='ready'&&data.multiple&&data.mode==='choice'){
@@ -240,6 +243,7 @@
       dismissUnavailable(row);
       paint();
       if(row.state==='sent'){
+        if(row.focusAfterSend){row.focusAfterSend=false;focusPrompt?.();}
         row.timer=setTimeout(()=>{
           if(row.state!=='sent')return;
           row.data={...row.data,message:'Response sent — check terminal'};paint();

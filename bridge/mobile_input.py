@@ -589,7 +589,8 @@ class InputCoordinator:
                     if payload['text']!=' · '.join(option['label'] for option in options):
                         raise InputRefused('input_request_invalid')
                     text=None
-                answer=dict(choice,owner=row['question_owner'],text=text)
+                answer=dict(choice,owner=row['question_owner'],text=text,
+                            permission=question.get('kind')=='permission')
             if (row['proof'] is None or not _matches(REVISION,payload['revision'])
                     or payload['revision']!=target['revision']):raise InputRefused('input_target_changed')
             self._prune()
@@ -639,7 +640,7 @@ class InputCoordinator:
                 try:
                     answer=await self.approval_for(bridge).answer(descriptor['pane_id'],question['owner'],
                         question['token'],question['choice'],row['intent'],
-                        text=None if row.get('question',{}).get('kind')=='permission' else question['text'],
+                        text=None if question.get('permission') else question['text'],
                         check=check,claim=claim,valid=valid,**({'proof':proof} if proof else {}))
                 finally:
                     if proof is not None:proof.close()

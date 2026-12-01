@@ -309,3 +309,29 @@ def test_two_parallel_calls_without_results_are_multiple(tmp_path, monkeypatch):
     bridge = SimpleNamespace(config=SimpleNamespace(session='Fixture'),
                              panes={'%3': SimpleNamespace(pane_id='%3', window_index=0, pane_index=0)})
     assert asyncio.run(backend.approval_record(object(), bridge, '%3')) == {'state': 'multiple'}
+
+
+def test_replayed_and_second_call_tokens_do_not_send(tmp_path):
+    async def run():
+        bridge = Bridge(record=ready_record(), history_dir=tmp_path)
+        coordinator = ApprovalCoordinator(bridge, record_resolver=bridge.resolver)
+        first = await coordinator.inspect('%1', 'peer')
+        assert (await coordinator.answer('%1', 'peer', first['token'], 1, 'first'))['state'] == 'sent'
+        assert (await coordinator.answer('%1', 'peer', first['token'], 1, 'replay'))['state'] == 'refused'
+        bridge.record = dict(ready_record(), digest='second')
+        next_ = await coordinator.inspect('%1', 'peer')
+        assert next_['state'] == 'ready' and next_['token'] != first['token']
+        assert (await coordinator.answer('%1', 'peer', first['token'], 1, 'second-call'))['state'] == 'refused'
+        assert bridge.writes == [['Enter']]
+    asyncio.run(run())
+
+
+def test_screen_change_before_answer_sends_nothing(tmp_path):
+    async def run():
+        bridge = Bridge(record=ready_record(), history_dir=tmp_path)
+        coordinator = ApprovalCoordinator(bridge, record_resolver=bridge.resolver)
+        view = await coordinator.inspect('%1', 'peer')
+        bridge.screen = bridge.screen.replace('❯ 1. Yes', '  1. Yes').replace('   2. No', '❯ 2. No')
+        result = await coordinator.answer('%1', 'peer', view['token'], 1, 'changed-screen')
+        assert result['state'] in ('changed', 'refused') and not bridge.writes
+    asyncio.run(run())
