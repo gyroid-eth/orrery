@@ -8395,8 +8395,9 @@ async function commitEffort(name,value){
     syncEffortViews(name);
     const label=OrreryDemo.mask(name);
     const pending=result.pending===true?' (pending — applied from the next request)':'';
-    showToast(value===null?`${label} will use its launch effort from the next request.${pending}`
-      :`${label} will use ${value} from the next request.${pending}`,false);
+    const effective=result.value??null;
+    showToast(effective!==null?`${label} will use ${effective} from the next request.${pending}`
+      :`${label} will use the adapter default from the next request.${pending}`,false);
   }catch(error){
     state.value=previous;
     syncEffortViews(name);
