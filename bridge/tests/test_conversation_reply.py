@@ -333,3 +333,17 @@ def test_recorded_reference_uses_older_pages_in_same_conversation(cockpit, avail
         assert 'not in the loaded part of this conversation' in js(CARD + '.title')
         js(CARD + '.click()')
         assert js('quoteReads.filter(([,cursor])=>cursor).length') == 1
+
+
+def test_document_preview_reserves_the_quote_gutter_only_for_a_live_selection(cockpit):
+    js, wait, client = ready_document(cockpit)
+    js("document.querySelector('.conversation-text a[data-local-path]').click()")
+    wait("Boolean(document.querySelector('.conversation-preview-markdown p'))")
+    metrics = """(()=>{const c=document.querySelector('.conversation-preview-content'),s=getComputedStyle(c);
+      return {quote:c.classList.contains('has-document-quote'),left:parseFloat(s.paddingLeft),right:parseFloat(s.paddingRight)};})()"""
+    assert js(metrics) == {'quote': False, 'left': 36.0, 'right': 36.0}
+    select_document(js, wait)
+    assert js(metrics)['quote'] is True
+    js('getSelection().removeAllRanges()')
+    wait("!document.querySelector('.conversation-preview-content').classList.contains('has-document-quote')")
+    assert js(metrics) == {'quote': False, 'left': 36.0, 'right': 36.0}
