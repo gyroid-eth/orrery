@@ -78,6 +78,8 @@
   stroke-opacity:max(var(--mini-edge-opacity-floor),var(--mini-edge-core-opacity,.58));
 }
 .orrery-mail-edge > .orrery-mail-edge-core:is(.orrery-comm-edge,.orrery-history-edge){stroke:var(--amber)}
+.hierarchy-view .orrery-mail-edge:has(>.orrery-mail-edge-core:is(.orrery-comm-edge,.orrery-history-edge))
+  >:is(.orrery-mail-edge-core,.orrery-mail-edge-halo){stroke-dasharray:4 3}
 .orrery-mail-edge > .orrery-mail-edge-core.orrery-spawn-edge.mail-live{--mini-edge-core-opacity:.92}
 .orrery-mail-edge-hit{
   fill:none;stroke:transparent;stroke-width:14px;vector-effect:non-scaling-stroke;pointer-events:stroke;

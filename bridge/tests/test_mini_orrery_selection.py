@@ -135,6 +135,55 @@ def test_network_and_planetarium_do_not_get_the_selection_ring(mini_browser):
         'network': [], 'planet': 0, 'planetNodes': 3, 'orrery': ['Pilot']}
 
 
+def test_opt_in_hierarchy_wraps_roots_and_keeps_mail_out_of_the_ranks(mini_browser):
+    client, evaluate = mini_browser
+    client.call('Emulation.setEmulatedMedia', features=[
+        {'name': 'prefers-reduced-motion', 'value': 'reduce'}])
+    result = evaluate("""(()=>{
+      setMailPaneWidth(240,mailPaneBounds());
+      const roots=['Pilot','Relay','Zulu',...Array.from({length:10},(_,i)=>'Peer'+i)];
+      const names=[...roots,'Helper','Scout','Nova'];
+      currentAgents=names.map(name=>({name,category:'agent',running:true,provider:'openai'}));
+      OC.lineageParent.clear();
+      OC.lineageParent.set('Helper','Pilot');
+      OC.lineageParent.set('Scout','Relay');
+      OC.lineageParent.set('Nova','Scout');
+      document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
+      document.getElementById('miniViewHierarchy').click();
+      const svg=document.getElementById('orrery');
+      const y=name=>Number(svg.querySelector('[data-agent='+name+'] .orrery-hit').getAttribute('cy'));
+      const before=names.map(y);
+      document.dispatchEvent(new CustomEvent('oc:mail',{detail:{messages:[
+        {sender:'Nova',recipient:'Zulu'},{sender:'Pilot',recipient:'Helper'},
+      ]}}));
+      const mail=svg.querySelector('.orrery-comm-edge[data-a=Nova][data-b=Zulu]');
+      const lineage=svg.querySelector('.orrery-spawn-edge[data-child=Helper]');
+      const baseZoom=OrreryRail.miniZoom();
+      OrreryRail.zoomMiniIn();
+      const zooms=OrreryRail.miniZoom()>baseZoom;
+      svg.querySelector('[data-agent=Helper]').dispatchEvent(new MouseEvent('click',{bubbles:true}));
+      const active=OC.activeAgent();
+      const rootYs=roots.map(y), childY=y('Helper');
+      const hierarchy={
+        wraps:new Set(rootYs).size>1, ordered:Math.max(...rootYs)<childY&&childY===y('Scout')&&childY<y('Nova'),
+        stable:JSON.stringify(names.map(y))===JSON.stringify(before),
+        dash:getComputedStyle(mail).strokeDasharray, solid:getComputedStyle(lineage).strokeDasharray,
+        active,zooms,saved:localStorage.getItem('oc-mini-view'),
+      };
+      document.getElementById('miniViewNetwork').click();
+      const network=svg.classList.contains('telemetry-network')&&!svg.classList.contains('hierarchy-view');
+      localStorage.setItem('oc-mini-view','hierarchy');
+      document.dispatchEvent(new CustomEvent('oc:prefs-changed',{detail:{keys:['oc-mini-view']}}));
+      return {hierarchy,network,restored:svg.classList.contains('hierarchy-view')&&
+        document.getElementById('miniViewHierarchy').checked};
+    })()""")
+    assert result == {
+        'hierarchy': {'wraps': True, 'ordered': True, 'stable': True, 'dash': '4px, 3px',
+                      'solid': 'none', 'active': 'Helper', 'zooms': True, 'saved': 'hierarchy'},
+        'network': True, 'restored': True,
+    }
+
+
 @pytest.fixture
 def serve_cockpit_assets(monkeypatch):
     original = SimpleHTTPRequestHandler.translate_path

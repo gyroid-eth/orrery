@@ -2055,8 +2055,10 @@
         <div class="settings-choice-row" role="radiogroup" aria-label="Mini orrery view mode">
           <label class="settings-choice"><input id="miniViewOrrery" type="radio" name="miniView" value="orrery">Orrery</label>
           <label class="settings-choice"><input id="miniViewNetwork" type="radio" name="miniView" value="network">Telemetry network</label>
+          <label class="settings-choice"><input id="miniViewHierarchy" type="radio" name="miniView" value="hierarchy">Hierarchy</label>
         </div>
         <div class="settings-help">Telemetry network centers the active tab and follows lineage and Mail links.</div>
+        <div class="settings-help">Hierarchy groups agents by spawn depth and draws Mail-only links with dashes.</div>
       </div>
       <div class="settings-row">
         <label class="settings-toggle-row" for="miniNetworkDepth">
@@ -2075,7 +2077,7 @@
         <label class="settings-toggle-row" for="miniMailLinks">
           <span class="settings-toggle-copy">
             <span class="settings-row-name">Mail links</span>
-            <span class="settings-help">Recent Mail is highlighted for 90 seconds in both modes.</span>
+            <span class="settings-help">Recent Mail is highlighted for 90 seconds in all modes.</span>
           </span>
           <select class="settings-select" id="miniMailLinks">
             <option value="keep" selected>Keep visible</option>
@@ -2954,6 +2956,7 @@ const terminalAutoShrinkToggle=document.getElementById('terminalAutoShrink');
 const terminalSettingsReset=document.getElementById('terminalSettingsReset');
 const miniViewOrrery=document.getElementById('miniViewOrrery');
 const miniViewNetwork=document.getElementById('miniViewNetwork');
+const miniViewHierarchy=document.getElementById('miniViewHierarchy');
 const miniNetworkDepthSelect=document.getElementById('miniNetworkDepth');
 const miniMailLinksSelect=document.getElementById('miniMailLinks');
 const tabsEmpty=document.createElement('span');
@@ -3090,7 +3093,7 @@ try{
   if(storedAutoShrink==='true'||storedAutoShrink==='false'){
     terminalAutoShrink=storedAutoShrink==='true';
   }
-  if(localStorage.getItem(MINI_VIEW_STORAGE_KEY)==='orrery')miniViewMode='orrery';
+  miniViewMode=normalizeMiniViewMode(localStorage.getItem(MINI_VIEW_STORAGE_KEY));
   if(localStorage.getItem(MINI_MAIL_LINKS_STORAGE_KEY)==='recent')miniMailLinks='recent';
   const storedNetworkDepth=Number(localStorage.getItem(MINI_NETWORK_DEPTH_STORAGE_KEY));
   if([1,2,3].includes(storedNetworkDepth))miniNetworkDepth=storedNetworkDepth;
@@ -3586,9 +3589,13 @@ function persistTerminalSettings(){
     localStorage.setItem(TERM_FONT_AUTOSHRINK_STORAGE_KEY,String(terminalAutoShrink));
   }catch(_){/* keep the live setting even if persistence is unavailable */}
 }
+function normalizeMiniViewMode(mode){
+  return mode==='orrery'||mode==='hierarchy'?mode:'network';
+}
 function paintMiniViewSettings(){
   miniViewOrrery.checked=miniViewMode==='orrery';
   miniViewNetwork.checked=miniViewMode==='network';
+  miniViewHierarchy.checked=miniViewMode==='hierarchy';
   miniNetworkDepthSelect.value=String(miniNetworkDepth);
   miniMailLinksSelect.value=miniMailLinks;
 }
@@ -3599,7 +3606,7 @@ function announceMiniView(){
   }}));
 }
 function setMiniViewMode(mode){
-  miniViewMode=mode==='orrery'?'orrery':'network';
+  miniViewMode=normalizeMiniViewMode(mode);
   try{localStorage.setItem(MINI_VIEW_STORAGE_KEY,miniViewMode);}catch(_){/* live-only preference */}
   announceMiniView();
 }
@@ -3693,6 +3700,7 @@ terminalAutoShrinkToggle.addEventListener('change',()=>{
 });
 miniViewOrrery.addEventListener('change',()=>{if(miniViewOrrery.checked)setMiniViewMode('orrery');});
 miniViewNetwork.addEventListener('change',()=>{if(miniViewNetwork.checked)setMiniViewMode('network');});
+miniViewHierarchy.addEventListener('change',()=>{if(miniViewHierarchy.checked)setMiniViewMode('hierarchy');});
 miniNetworkDepthSelect.addEventListener('change',()=>setMiniNetworkDepth(miniNetworkDepthSelect.value));
 miniMailLinksSelect.addEventListener('change',()=>{
   miniMailLinks=miniMailLinksSelect.value==='recent'?'recent':'keep';
@@ -3714,7 +3722,7 @@ function noteBackendBoot(id){
 document.addEventListener('oc:prefs-changed',event=>{
   const keys=new Set(event.detail&&event.detail.keys||[]);
   if(keys.has(MINI_VIEW_STORAGE_KEY)||keys.has(MINI_NETWORK_DEPTH_STORAGE_KEY)||keys.has(MINI_MAIL_LINKS_STORAGE_KEY)){
-    const mode=localStorage.getItem(MINI_VIEW_STORAGE_KEY)==='orrery'?'orrery':'network';
+    const mode=normalizeMiniViewMode(localStorage.getItem(MINI_VIEW_STORAGE_KEY));
     const depth=Number(localStorage.getItem(MINI_NETWORK_DEPTH_STORAGE_KEY));
     miniViewMode=mode;miniNetworkDepth=[1,2,3].includes(depth)?depth:2;
     miniMailLinks=localStorage.getItem(MINI_MAIL_LINKS_STORAGE_KEY)==='recent'?'recent':'keep';

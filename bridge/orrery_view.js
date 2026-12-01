@@ -86,7 +86,7 @@ let keepMailLinks=OC.miniView?.().mailLinks!=='recent';
 let commRefreshTimer=null;
 let motionFrameId=null;
 let motionLastTime=null;
-let miniMode=OC.miniView?.().mode==='orrery'?'orrery':'network';
+let miniMode=OC.miniView?.().mode||'network';
 let miniNetworkDepth=Number(OC.miniView&&OC.miniView().depth)||2;
 let miniFocusName=OC.activeAgent&&OC.activeAgent()||'';
 let miniWidth=MINI.width,miniHeight=MINI.height;
@@ -489,6 +489,37 @@ function fitMiniTree(live,dimensions){
   }));
   return {...unpromoted,width:dimensions.width,height:dimensions.height};
 }
+function fitMiniHierarchy(live,dimensions){
+  const {byName,parentOf,children}=buildForest(live);
+  const {width,height,xPadding,topPadding,bottomPadding}=dimensions;
+  const [pitchX,pitchY]=captionClearance(dimensions);
+  const columns=Math.max(1,1+Math.floor((width-2*xPadding)/pitchX));
+  const rankGap=8;
+  let rank=[...children.keys()].filter(name=>!parentOf.has(name));
+  const positions=new Map();
+  let y=topPadding;
+  while(rank.length){
+    const rowCount=Math.ceil(rank.length/columns);
+    const perRow=Math.ceil(rank.length/rowCount);
+    for(let start=0;start<rank.length;start+=perRow){
+      const row=rank.slice(start,start+perRow);
+      row.forEach((name,index)=>{
+        const agent=byName.get(name);
+        positions.set(name,{
+          x:width/2+(index-(row.length-1)/2)*pitchX,y,agent,
+          hue:OC.lineageHue.get(name)||'#7a8794',working:agent.act_state==='work',
+        });
+      });
+      y+=pitchY;
+    }
+    rank=rank.flatMap(name=>children.get(name));
+    if(rank.length)y+=rankGap;
+  }
+  const slack=height-bottomPadding-Math.max(topPadding,y-pitchY);
+  if(slack<0)return null;
+  positions.forEach(position=>{position.y+=slack/2;});
+  return {width,height,positions,parentOf};
+}
 function measureMiniCaptions(agents,includeRoles,font,fontScale){
   const widths=new Map();
   if(!miniCaptionMeasure)return widths;
@@ -518,7 +549,8 @@ function fitMiniScene(live,width,height,visibleActions){
   const style=getComputedStyle(miniSvg);
   const font=style.getPropertyValue('--rail-sans').trim()||'sans-serif';
   const fontScale=(parseFloat(style.getPropertyValue('--right-text-size'))||12)/12;
-  const captions=measureMiniCaptions(agents,subset&&miniAppearance.showRoles,font,fontScale);
+  const hierarchy=miniMode==='hierarchy';
+  const captions=measureMiniCaptions(agents,(subset||hierarchy)&&miniAppearance.showRoles,font,fontScale);
   const captionWidth=Math.max(MINI.captionWidth,...captions.values()),xPadding=Math.max(MINI.xPadding,captionWidth/2+3);
   const nodeScale=miniAppearance.nodeSize/100,nameSize=miniAppearance.nameSize;
   const captionTop=Math.ceil(MINI.captionTop*nodeScale),nodeAbove=Math.ceil(MINI.nodeAbove*nodeScale);
@@ -529,9 +561,10 @@ function fitMiniScene(live,width,height,visibleActions){
   // Try the viewport at successively smaller readable scales. Only grow the
   // scrollable scene after the text reaches its fit floor.
   for(;;){
-    const dimensions={...MINI,captionWidth,captionWidths:subset?captions:null,captionTop,captionHeight,nodeAbove,nodeScale,nameSize,
+    const dimensions={...MINI,captionWidth,captionWidths:subset||hierarchy?captions:null,captionTop,captionHeight,nodeAbove,nodeScale,nameSize,
       xPadding,topPadding,bottomPadding,showRoles:miniAppearance.showRoles,width:width/scale*zoom,height:height/scale*zoom};
-    const layout=subset?telemetryMiniLayout(subset,miniFocusName,dimensions):fitMiniTree(live,dimensions);
+    const layout=subset?telemetryMiniLayout(subset,miniFocusName,dimensions):
+      hierarchy?fitMiniHierarchy(live,dimensions):fitMiniTree(live,dimensions);
     if(layout)return {layout,dimensions,zoom};
     if(scale>MINI_MIN_FIT_SCALE)scale=Math.max(MINI_MIN_FIT_SCALE,scale/1.12);
     else zoom*=1.12;
@@ -1453,9 +1486,10 @@ function renderMini({recenter=false}={}){
   miniSvg.setAttribute('viewBox',`0 0 ${layout.width} ${layout.height}`);
   paintMiniZoom();
   miniSvg.classList.toggle('telemetry-network',Boolean(layout.networkFocus));
+  miniSvg.classList.toggle('hierarchy-view',miniMode==='hierarchy');
   miniSvg.setAttribute('aria-label',layout.networkFocus
     ?`Telemetry network for ${layout.networkFocus}, ${miniNetworkDepth} hops`
-    :'Live agent spawn and communication graph');
+    :miniMode==='hierarchy'?'Live agent spawn hierarchy':'Live agent spawn and communication graph');
   const defs=svgEl('defs');
   miniSvg.appendChild(defs);
   miniSvg.appendChild(svgEl('g',{class:'orrery-history-layer'}));
@@ -2190,7 +2224,7 @@ document.addEventListener('oc:right-text-size',()=>renderMini());
 document.addEventListener('oc:mini-view',event=>{
   const detail=event.detail||{};
   const oldMode=miniMode;
-  miniMode=detail.mode==='orrery'?'orrery':'network';
+  miniMode=detail.mode||'network';
   miniNetworkDepth=[1,2,3].includes(Number(detail.depth))?Number(detail.depth):2;
   keepMailLinks=detail.mailLinks!=='recent';
   renderMini({recenter:miniMode!==oldMode});
