@@ -26,7 +26,7 @@ READ_RULE = re.compile(r'^[─╌]{3,}$')
 READ_LINE = re.compile(r'^Read\((?:~/|/)[^\r\n]+\)$')
 PERMISSION_HEADER = 'Bash command'
 PERMISSION_OPTION = re.compile(r'^( {0,6})([›❯])? ?([1-9])\. (\S.*)$')
-PERMISSION_FOLD = re.compile(r'^ {0,6}[↑↓] [0-9]+ more lines?$')
+PERMISSION_FOLD = re.compile(r'^ {0,6}[↑↓] ([0-9]+) more lines?$')
 PERMISSION_RULE = re.compile(r'^[─╌\-—_]{3,}$')
 PERMISSION_FOOTER = 'Esc to cancel · Tab to amend'
 HOOK_HEADER = re.compile(r'^\s*[|│]?\s*Hook PreToolUse:([\w.-]+) requires confirmation for this command:\s*$')
@@ -158,6 +158,8 @@ def parse_permission_screen(text, harness, command):
     if prompt < 0 or rows[prompt].strip() != 'Do you want to proceed?':
         return None
     header = next((row for row in range(prompt - 1, -1, -1) if rows[row].strip() == PERMISSION_HEADER), None)
+    if header is not None and header and rows[header - 1].strip() and not PERMISSION_RULE.fullmatch(rows[header - 1].strip()):
+        return None
     block = rows[(header + 1 if header is not None else 0):prompt]
     hook_at, hook_match, after_rule = None, None, False
     for index, row in enumerate(block):
@@ -177,10 +179,11 @@ def parse_permission_screen(text, harness, command):
     if not command or header is None and (hook_match is None or hook_match[1] != 'Bash'):
         return None
     labels = [match[4].strip() for match in options]
+    fold = next((int(match[1]) for row in rows if (match := PERMISSION_FOLD.fullmatch(row))), None)
     return dict(kind='permission', harness='claude', tool='Bash', title=PERMISSION_HEADER,
-                header=header is not None,
+                header=header is not None, fold=fold,
                 prompt='Do you want to proceed?', selected=selected[0], default=1,
-                folded=any(PERMISSION_FOLD.fullmatch(row) for row in rows),
+                folded=fold is not None,
                 hook=hook, visible=command, body='\n'.join(command),
                 summary='Bash · ' + command[0],
                 choices=[dict(id=index + 1, label=label) for index, label in enumerate(labels)])
@@ -217,7 +220,11 @@ def permission_matches(partial, record):
     if not recorded or not visible:
         return False
     if not partial.get('header'):
-        # The hidden rows are above the screen: visible is a suffix.
+        # The hidden rows are above the screen: visible is a suffix. The
+        # fold count also bounds the hidden command lines (header/rules = 4).
+        hidden = len(recorded) - len(visible)
+        if hidden != (partial.get('fold') or 0) - 4 or hidden < 0:
+            return False
         return any(_complete(recorded[start:], visible) for start in range(len(recorded)))
     ri = vi = 0
     while vi < len(visible) and ri < len(recorded):
@@ -399,7 +406,8 @@ class ApprovalCoordinator:
 
     @staticmethod
     def _content(parsed):
-        return (parsed['kind'], parsed['body'], tuple(c['label'] for c in parsed['choices']), parsed.get('position'))
+        return (parsed['kind'], parsed['body'], tuple(c['label'] for c in parsed['choices']),
+                parsed.get('position'), parsed.get('record_digest'))
 
     @staticmethod
     def _ready(token, parsed):

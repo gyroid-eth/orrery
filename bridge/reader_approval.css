@@ -48,5 +48,6 @@
 @media(max-width:600px){
   /* The phone Reader is a fixed panel above the composer. The expanded
      approval band grows upward behind it unless it is lifted above it. */
-  .reader-approval{position:fixed;z-index:1093}
+  .reader-approval{position:fixed;z-index:1093;bottom:calc(160px + env(safe-area-inset-bottom))}
+  .reader-approval-choices{position:sticky;bottom:0;z-index:2;background:var(--panel);padding:8px 0 4px}
 }

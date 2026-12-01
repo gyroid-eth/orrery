@@ -109,7 +109,7 @@
       setText(eyebrowLabel,row.state==='ready'?waiting:row.state==='sending'?'Response pending':row.state==='sent'||row.state==='closed'?'Response sent':'Terminal review');
       setText(kindLabel,copy.kind);setText(title,copy.title);setText(lead,copy.lead);
       setText(label,copy.label);setText(reason,copy.reason);setText(fullLabel,copy.fullLabel);setText(full,copy.target);setText(after,copy.after);
-      setText(foot,data.kind&&row.state!=='ready'?data.message:'');
+      setText(foot,data.kind&&data.kind!=='permission'&&row.state!=='ready'?data.message:'');
       choices.replaceChildren();
       if(row.open&&row.state==='ready'&&data.mode!=='other')for(const choice of data.choices||[]){
         const key=document.createElement('kbd');key.setAttribute('aria-hidden','true');

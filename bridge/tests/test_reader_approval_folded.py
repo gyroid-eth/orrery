@@ -116,6 +116,10 @@ def test_wrapped_tail_is_joined_before_anchoring():
     assert not permission_matches(value, ready_record(COMMAND.replace("grep -v '^\\*\\*'", "grep -v '^#'")))
 
 
+def test_quoted_complete_dialog_is_not_an_approval():
+    assert parse_permission_screen('Example of a previous approval screen:\n' + COMPLETE, 'claude', 'claude') is None
+
+
 def test_complete_dialog_does_not_read_the_record():
     async def run():
         bridge = Bridge(text=COMPLETE)
@@ -143,6 +147,18 @@ def test_answer_sends_menu_keys_and_logs_only_the_digest(tmp_path):
         assert result['state'] == 'sent' and bridge.writes == [['Down', 'Enter']]
         row = json.loads((tmp_path / 'approval-actions.jsonl').read_text().splitlines()[-1])
         assert row['record_digest'] == 'raw-digest' and 'echo line1' not in json.dumps(row)
+    asyncio.run(run())
+
+
+def test_same_command_with_a_new_record_is_a_new_approval(tmp_path):
+    async def run():
+        bridge = Bridge(record=ready_record(), history_dir=tmp_path)
+        coordinator = ApprovalCoordinator(bridge, record_resolver=bridge.resolver)
+        first = await coordinator.inspect('%1', 'peer')
+        assert (await coordinator.answer('%1', 'peer', first['token'], 1, 'first'))['state'] == 'sent'
+        bridge.record = dict(ready_record(), digest='second-digest')
+        next_ = await coordinator.inspect('%1', 'peer')
+        assert next_['state'] == 'ready' and next_['token'] != first['token']
     asyncio.run(run())
 
 
@@ -231,7 +247,9 @@ def test_real_capture_matches_the_25_line_record():
 
 def test_real_capture_record_one_line_off_or_missing_keeps_buttons_disabled():
     changed = REAL_COMMAND.replace('line 09', 'line 99')
-    for record, message in [(ready_record(changed), 'does not match'), (None, 'unavailable')]:
+    for record, message in [(ready_record(changed), 'does not match'),
+                            (ready_record('echo pre\n' + REAL_COMMAND), 'does not match'),
+                            (None, 'unavailable')]:
         bridge, view = inspect(record, text=REAL_TEXT)
         assert view['state'] == 'terminal' and message in view['message']
         assert view['reason'] and 'settings.json to update hooks' in view['reason']
@@ -258,3 +276,36 @@ def test_real_capture_with_the_real_reader_shows_yes_and_no(tmp_path, monkeypatc
         assert view['state'] == 'ready' and view['body'] == REAL_COMMAND
         assert [choice['label'] for choice in view['choices']] == ['Yes', 'No']
     asyncio.run(run())
+
+
+def test_parallel_calls_use_the_one_without_a_result(tmp_path, monkeypatch):
+    import orrery_backend as backend
+    calls = [dict(type='tool_use', id='done', name='Bash', input={'command': 'echo done'}),
+             dict(type='tool_use', id='waiting', name='Bash', input={'command': 'echo waiting'})]
+    result = dict(type='tool_result', tool_use_id='done', content='ok')
+    row = write_reader(tmp_path, [claude('user', 'run both'), claude('assistant', calls),
+                                  claude('user', [result])])
+
+    async def bound(request, name):
+        return row
+
+    monkeypatch.setattr(backend, 'conversation_bound_row', bound)
+    bridge = SimpleNamespace(config=SimpleNamespace(session='Fixture'),
+                             panes={'%3': SimpleNamespace(pane_id='%3', window_index=0, pane_index=0)})
+    value = asyncio.run(backend.approval_record(object(), bridge, '%3'))
+    assert value['state'] == 'ready' and value['body'] == 'echo waiting'
+
+
+def test_two_parallel_calls_without_results_are_multiple(tmp_path, monkeypatch):
+    import orrery_backend as backend
+    calls = [dict(type='tool_use', id='a', name='Bash', input={'command': 'echo a'}),
+             dict(type='tool_use', id='b', name='Bash', input={'command': 'echo b'})]
+    row = write_reader(tmp_path, [claude('user', 'run both'), claude('assistant', calls)])
+
+    async def bound(request, name):
+        return row
+
+    monkeypatch.setattr(backend, 'conversation_bound_row', bound)
+    bridge = SimpleNamespace(config=SimpleNamespace(session='Fixture'),
+                             panes={'%3': SimpleNamespace(pane_id='%3', window_index=0, pane_index=0)})
+    assert asyncio.run(backend.approval_record(object(), bridge, '%3')) == {'state': 'multiple'}

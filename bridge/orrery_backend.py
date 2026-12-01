@@ -2577,14 +2577,16 @@ async def approval_record(request, bridge, pane):
             reader = await asyncio.to_thread(manager.__enter__)
             try:
                 events = (await asyncio.to_thread(reader.read_page, limit=200)).get('events', [])
-                pending = []
+                pending, results = [], set()
                 for event in reversed(events):
                     step = event.get('step') if isinstance(event, dict) else None
                     if not isinstance(step, dict):
+                        if event.get('kind') == 'text' and event.get('role') in ('user', 'assistant'):
+                            break
                         continue
                     if step.get('phase') == 'result':
-                        break
-                    if step.get('phase') == 'call' and event.get('kind') == 'tool':
+                        results.add(step.get('id'))
+                    elif step.get('phase') == 'call' and event.get('kind') == 'tool' and step.get('id') not in results:
                         pending.append(event)
                 if len(pending) != 1:
                     return {'state': 'multiple' if pending else 'none'}

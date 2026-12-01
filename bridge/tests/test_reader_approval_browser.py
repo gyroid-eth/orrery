@@ -13,7 +13,7 @@ from aiohttp import web, ClientSession
 
 from approval_fixture import fake_pane
 from test_reader_approval import MCP, READ, COMMAND, CHOICE2
-from test_reader_approval_folded import FOLDED, COMMAND as FOLDED_COMMAND, REAL_TEXT, ready_record
+from test_reader_approval_folded import FOLDED, COMMAND as FOLDED_COMMAND, REAL_TEXT, REAL_COMMAND, claude, ready_record, write_reader
 
 FIXTURES = Path(__file__).parent / 'fixtures'
 
@@ -524,6 +524,7 @@ def test_real_capture_without_record_on_phone_shows_reason_and_terminal(approval
     assert js("document.querySelector('.reader-approval-terminal').hidden") is False
     assert 'settings.json to update hooks' in js("document.querySelector('.reader-approval-reason').textContent")
     assert js("document.querySelectorAll('.reader-approval-choice').length")==0
+    assert js("document.querySelector('.reader-approval-foot').hidden") is True
     shot=os.environ.get('ORRERY_SHOT_DIR')
     if shot:
         import base64
@@ -531,3 +532,25 @@ def test_real_capture_without_record_on_phone_shows_reason_and_terminal(approval
         image=client.call('Page.captureScreenshot',format='png',captureBeyondViewport=False)
         (Path(shot)/'real-capture-phone-reason.png').write_bytes(base64.b64decode(image['data']))
 
+
+
+def test_real_capture_on_phone_shows_yes_and_no(approval_browser,monkeypatch,tmp_path):
+    js,wait,client,pane,state=approval_browser
+    pending=dict(type='tool_use',id='real-capture',name='Bash',input={'command':REAL_COMMAND})
+    row=write_reader(tmp_path,[claude('user','run it'),claude('assistant',[pending])])
+    async def bound(request,name):
+        return row
+    monkeypatch.setattr(backend,'conversation_bound_row',bound)
+    client.call('Emulation.setDeviceMetricsOverride',width=390,height=844,deviceScaleFactor=2,mobile=True)
+    pane.change(REAL_TEXT)
+    wait("document.querySelector('.reader-approval-title').textContent==='Bash command'")
+    wait("document.querySelectorAll('.reader-approval-choice').length===2")
+    assert js("document.querySelector('.reader-approval-main-title').textContent")=='Approval needed'
+    assert js("[...document.querySelectorAll('.reader-approval-choice-copy')].map(e=>e.textContent)")==['Yes','No']
+    assert js("document.querySelector('.reader-approval-full').textContent")==REAL_COMMAND
+    shot=os.environ.get('ORRERY_SHOT_DIR')
+    if shot:
+        import base64
+        Path(shot).mkdir(parents=True,exist_ok=True)
+        image=client.call('Page.captureScreenshot',format='png',captureBeyondViewport=False)
+        (Path(shot)/'real-capture-phone-ready.png').write_bytes(base64.b64decode(image['data']))
