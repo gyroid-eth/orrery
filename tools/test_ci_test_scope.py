@@ -24,7 +24,8 @@ def record(path, change=MODIFIED):
     (record(b"changelog.d/000001-example.md", ADDED) + record(b"bridge/orrery_view.css"), "mini-graph"),
     (record(b"bridge/orrery_view.js") + record(b"bridge/cockpit.html"), "all"),
     (record(b"bridge/orrery_view.js") + record(b"docs/install.md"), "all"),
-    (record(b"bridge/mobile_file.py") + record(b"bridge/tests/test_mobile_file.py"), "backend"),
+    (record(b"bridge/tests/test_mobile_file.py"), "backend"),
+    (record(b"bridge/mobile_file.py") + record(b"bridge/tests/test_mobile_file.py"), "all"),
     (record(b"bridge/tests/test_control_client_lifecycle.py"), "transport"),
     (record(b"scripts/start-cockpit.sh", MODIFIED.replace(b"100644", b"100755")), "startup"),
     (record(b"scripts/start-cockpit.sh", MODIFIED.replace(b"100644", b"100755", 1)), "all"),
@@ -44,7 +45,7 @@ def test_classifies_raw_changes(diff, expected):
     b"app/package-lock.json", b".github/workflows/tests.yml", b"scripts/ci_test_scope.py",
     b"CREDITS.md", b"docs/en/install.md", b"unexpected\nname.md",
     b"bridge/control_server.py", b"bridge/mobile_attachment_store.py", b"bridge/backend_lifecycle.py",
-    b"bridge/mobile_image.py", b"bridge/control_client_guard.py",
+    b"bridge/mobile_file.py", b"bridge/mobile_image.py", b"bridge/control_client_guard.py",
     b"bridge/tests/test_fresh_targets.py", b"bridge/tests/test_mobile_input.py",
 ])
 def test_unknown_or_shared_path_runs_everything(path):
