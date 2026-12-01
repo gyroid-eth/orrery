@@ -44,18 +44,20 @@ jobs:
             *) scope=all ;;
           esac
           echo "scope=$scope" >> "$GITHUB_OUTPUT"
-          echo "Test scope: $scope ($GITHUB_EVENT_NAME)" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            echo "Shadow selection: $scope. The full suite will also run." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Full suite: $GITHUB_EVENT_NAME" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       # Shared target contract: deploy actual Telemetry payload in fixtures.
       - uses: actions/checkout@v4
-        if: steps.scope.outputs.scope == 'all'
         with:
           repository: gyroid-eth/orrery-telemetry
           ref: c4d1985c2a0c9587ce412da10f53d8085606912c
           fetch-depth: 0
           path: .telemetry-contract
       - name: Place contract fixtures outside the cockpit checkout
-        if: steps.scope.outputs.scope == 'all'
         run: |
           mv .telemetry-contract "$RUNNER_TEMP/telemetry-contract"
           echo "ORRERY_TEST_TELEMETRY_ROOT=$RUNNER_TEMP/telemetry-contract" >> "$GITHUB_ENV"
@@ -67,29 +69,24 @@ jobs:
           cache-dependency-path: bridge/requirements.txt
 
       - uses: actions/setup-node@v4
-        if: steps.scope.outputs.scope != 'docs'
         with:
           node-version: "22"
 
       # e2e_bridge.py drives its own tmux server (tmux -L orrery-e2e-*)
       - name: Install tmux
-        if: steps.scope.outputs.scope == 'all'
         run: sudo apt-get update && sudo apt-get install -y tmux
 
       - name: Install Python dependencies
-        if: steps.scope.outputs.scope == 'all'
         run: python -m pip install -r bridge/requirements.txt pytest pytest-asyncio -e "$ORRERY_TEST_TELEMETRY_ROOT/packages/agentstack_mail"
 
       - name: Check documentation and publication hygiene
         id: hygiene
-        if: steps.scope.outputs.scope != 'all'
-        run: |
-          python -m pip install pytest
-          python -m pytest -q -rs tools/test_ci_test_scope.py tools/test_docs_index.py tools/test_no_personal_identifiers.py
+        if: steps.scope.outputs.scope == 'docs' || steps.scope.outputs.scope == 'mini-graph'
+        run: python -m pytest -q -rs tools/test_ci_test_scope.py tools/test_docs_index.py tools/test_no_personal_identifiers.py
 
       - name: Mini Graph unit and browser regressions
         id: mini_graph
-        if: ${{ !cancelled() && (steps.scope.outputs.scope == 'mini-graph' || steps.scope.outputs.scope == 'all') }}
+        if: ${{ !cancelled() }}
         working-directory: bridge
         run: |
           trap '../scripts/test-browser.sh stop' EXIT
@@ -104,11 +101,13 @@ jobs:
             tests/test_cockpit_idle_dom.py::test_a_mail_event_draws_a_line_between_the_two_agents \
             tests/test_cockpit_header.py::test_header_controls_open_their_existing_surfaces \
             tests/test_goo_menu.py::test_expand_and_view_are_real_states_on_the_closed_origin \
-            tests/test_goo_menu.py::test_planetarium_opens_from_goo_and_marks_the_tour_step
+            tests/test_goo_menu.py::test_planetarium_opens_from_goo_and_marks_the_tour_step \
+            tests/test_mail_feed_avatar.py::test_mini_comets_show_arrival_ripples_and_subjects_for_each_recipient \
+            tests/test_cockpit_full_tour.py::test_dom_planetarium_and_usage_check_off_when_closed_not_when_opened
 
       - name: bridge tests
         id: bridge
-        if: ${{ !cancelled() && steps.scope.outputs.scope == 'all' }}
+        if: ${{ !cancelled() }}
         working-directory: bridge
         run: python -m pytest -q -rs tests
 
@@ -118,7 +117,7 @@ jobs:
       - name: bridge e2e (own tmux server)
         id: bridge_e2e
         # Run even when an earlier suite failed, so one failure hides nothing.
-        if: ${{ !cancelled() && steps.scope.outputs.scope == 'all' }}
+        if: ${{ !cancelled() }}
         working-directory: bridge
         env:
           ORRERY_E2E_V2: "1"
@@ -127,16 +126,16 @@ jobs:
       - name: tools tests
         id: tools
         # Run even when an earlier suite failed, so one failure hides nothing.
-        if: ${{ !cancelled() && steps.scope.outputs.scope == 'all' }}
+        if: ${{ !cancelled() }}
         run: python -m pytest -q -rs tools
 
       - name: descriptor quality (node)
         id: descriptor
         # Run even when an earlier suite failed, so one failure hides nothing.
-        if: ${{ !cancelled() && steps.scope.outputs.scope == 'all' }}
+        if: ${{ !cancelled() }}
         run: node tools/descriptor_quality_js_test.js
 
-      - name: Verify selected test suites
+      - name: Verify full test suites and shadow results
         if: ${{ !cancelled() }}
         shell: bash
         env:
@@ -153,26 +152,22 @@ jobs:
             exit 1
           fi
           case "$SCOPE" in
-            docs) selected='hygiene' ;;
-            mini-graph) selected='hygiene mini_graph' ;;
-            all) selected='mini_graph bridge bridge_e2e tools descriptor' ;;
+            docs|mini-graph) hygiene_expected=success ;;
+            all) hygiene_expected=skipped ;;
             *) echo "Missing or invalid test scope"; exit 1 ;;
           esac
 
           check() {
-            local name=$1 actual=$2 expected=skipped
-            if [[ " $selected " == *" $name "* ]]; then
-              expected=success
-            fi
+            local name=$1 actual=$2 expected=${3:-success}
             if [[ "$actual" != "$expected" ]]; then
               echo "$name: expected $expected, got ${actual:-missing}"
               return 1
             fi
           }
-          check hygiene "$HYGIENE"
+          check hygiene "$HYGIENE" "$hygiene_expected"
           check mini_graph "$MINI_GRAPH"
           check bridge "$BRIDGE"
           check bridge_e2e "$BRIDGE_E2E"
           check tools "$TOOLS"
           check descriptor "$DESCRIPTOR"
-          echo "Verified suites: $selected" >> "$GITHUB_STEP_SUMMARY"
+          echo "Verified full suite (shadow selection: $SCOPE)" >> "$GITHUB_STEP_SUMMARY"
