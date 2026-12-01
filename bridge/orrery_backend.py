@@ -3515,7 +3515,12 @@ SKILL_SOURCES = {
     # Gemini CLI keeps Agent Skills as ~/.gemini/skills/<name>/SKILL.md and
     # runs them with the same slash as Claude.
     "gemini": {"dir": os.path.expanduser("~/.gemini/skills"), "prefix": "/"},
-    "agy": {"dir": os.path.expanduser("~/.gemini/antigravity-cli/skills"), "prefix": "/"},
+    # https://antigravity.google/docs/skills/ and /docs/customization-discovery/
+    # App-wide config first; the two CLI-only roots win on a duplicate name.
+    "agy": {"dir": os.path.expanduser("~/.gemini/config/skills"),
+            "extra": [os.path.expanduser("~/.gemini/skills"),
+                      os.path.expanduser("~/.gemini/antigravity-cli/skills")],
+            "prefix": "/"},
 }
 SKILLS_DIR = SKILL_SOURCES["claude"]["dir"]  # kept: older callers import this
 # Composer autocomplete: REPL builtins each TUI understands besides skills.

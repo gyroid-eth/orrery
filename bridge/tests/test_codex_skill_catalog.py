@@ -168,3 +168,32 @@ async def test_hermes_uses_the_product_skills(monkeypatch, tmp_path):
         reply = await client.get('/telemetry/skills', params=dict(program='hermes'))
         assert reply.status == 200
         assert {item['name'] for item in (await reply.json())['skills']} >= {'log', 'delegate'}
+
+
+@pytest.mark.asyncio
+async def test_agy_reads_config_and_both_cli_skill_roots(monkeypatch, tmp_path):
+    config = tmp_path / 'config'
+    cli = tmp_path / 'cli'
+    app_cli = tmp_path / 'app-cli'
+    for root, name, description in (
+            (config, 'log', 'Config log.'),
+            (config, 'only-config', 'Only config.'),
+            (cli, 'delegate', 'CLI delegate.'),
+            (app_cli, 'log', 'CLI log wins.')):
+        skill = root / name / 'SKILL.md'
+        skill.parent.mkdir(parents=True)
+        skill.write_text('---\nname: %s\ndescription: %s\n---\n' % (name, description))
+    monkeypatch.setitem(backend.SKILL_SOURCES, 'agy', {
+        'dir': str(config), 'extra': [str(cli), str(app_cli)], 'prefix': '/'})
+    backend._skills_cache.clear()
+    app = web.Application()
+    app[backend.CODEX_SKILLS_KEY] = {}
+    app[backend.CODEX_SKILLS_LIMIT] = asyncio.Semaphore(2)
+    app.router.add_get('/telemetry/skills', backend.serve_skills)
+    async with TestClient(TestServer(app)) as client:
+        reply = await client.get('/telemetry/skills', params=dict(program='agy'))
+        assert reply.status == 200
+        skills = {item['name']: item['description'] for item in (await reply.json())['skills']
+                  if item['kind'] == 'skill'}
+        assert skills == {'log': 'CLI log wins.', 'only-config': 'Only config.',
+                          'delegate': 'CLI delegate.'}
