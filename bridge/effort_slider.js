@@ -1,7 +1,7 @@
 /* Keep the catalog default separate from an explicit detent, even when they
    share a position. That distinction is required by some launch routes. */
 window.EffortSlider={
-  mount(host,{levels,value,fallback,onChange}){
+  mount(host,{levels,value,fallback,onChange,onCommit,disabled=false,reason='',compact=false}){
     host.replaceChildren();
     const choices=[...new Set((levels||[]).filter(v=>typeof v==='string'&&v))];
     if(!choices.length)return;
@@ -13,7 +13,7 @@ window.EffortSlider={
     const position=index=>choices.length===1?50:index/(choices.length-1)*100;
     let selected=choices.includes(value)?value:null;
     const defaultIndex=choices.indexOf(fallback);
-    const control=element('div','effort-control'),track=element('div','effort-orbit');
+    const control=element('div','effort-control'+(compact?' effort-compact':'')),track=element('div','effort-orbit');
     const input=element('input','effort-range'),output=element('span','effort-value');
     input.type='range';input.name='spawnEffort';input.min=0;input.max=choices.length-1;input.step=1;
     input.setAttribute('aria-label','Effort');
@@ -28,16 +28,20 @@ window.EffortSlider={
     });
     const thumb=element('span','effort-thumb');
     track.append(element('span','effort-track'),element('span','effort-progress'),...ticks,thumb,output,input);
-    control.append(track,reset);host.append(control);
+    control.append(track,reset);
+    const compactWord=compact?element('span','effort-compact-word'):null;
+    if(compactWord){control.append(compactWord);}
+    host.append(control);
     function paint(){
       const index=selected===null?defaultIndex:choices.indexOf(selected);
       input.value=index<0?Math.floor(choices.length/2):index;
       input.setAttribute('aria-valuetext',selected===null?(fallback?'Default ('+fallback+')':'Default'):selected);
       output.textContent=input.getAttribute('aria-valuetext');
+      if(compactWord)compactWord.textContent=selected===null?(fallback?'default':'default'):selected;
       track.style.setProperty('--effort-pos',(index<0?50:position(index))+'%');
       track.style.setProperty('--effort-fill',(index<0?0:position(index))+'%');
       ticks.forEach((tick,i)=>tick.classList.toggle('on',i<=index));
-      reset.disabled=selected===null;
+      reset.disabled=selected===null||disabled;
     }
     function choose(){
       const next=choices[Number(input.value)];
@@ -50,6 +54,7 @@ window.EffortSlider={
       }
     }
     input.addEventListener('input',choose);
+    input.addEventListener('change',()=>{if(onCommit)onCommit(selected);});
     input.addEventListener('pointerup',()=>{if(selected===null)choose();});
     // With a single detent the native range has no value change to report.
     input.addEventListener('keydown',event=>{
@@ -57,7 +62,18 @@ window.EffortSlider={
         event.preventDefault();choose();
       }
     });
-    reset.addEventListener('click',()=>{selected=null;paint();onChange(null);input.focus({preventScroll:true});});
+    reset.addEventListener('click',()=>{
+      selected=null;paint();onChange(null);if(onCommit)onCommit(null);
+      input.focus({preventScroll:true});
+    });
+    function setValue(next){selected=choices.includes(next)?next:null;paint();}
+    function setDisabled(next,why){
+      disabled=next===true;reason=typeof why==='string'?why:'';
+      input.disabled=disabled;control.classList.toggle('is-disabled',disabled);
+      control.title=reason;reset.disabled=disabled||selected===null;paint();
+    }
+    if(disabled)setDisabled(true,reason);
     paint();
+    return {setValue,setDisabled,get value(){return selected;}};
   },
 };
