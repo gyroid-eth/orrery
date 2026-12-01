@@ -7,7 +7,9 @@
   --goo-object:var(--elev);
   --goo-hair:rgb(255 255 255 / .06);
   --goo-shadow:rgb(0 0 0 / .38);
-  position:relative;width:34px;height:34px;flex:none;margin-left:2px;z-index:40;
+  /* Reserve room for the rightmost droplet's intentional spring overshoot
+     without changing the two arcs, button size or motion timings. */
+  position:relative;width:34px;height:34px;flex:none;margin-left:2px;margin-right:8px;z-index:40;
 }
 html[data-color-theme="light"] .goo-wrap{
   --goo-object:var(--panel);
