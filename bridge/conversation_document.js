@@ -167,9 +167,9 @@
     const button=create('button','oc-btn oc-btn--primary oc-btn--s oc-btn--auto oc-btn--text document-quote-button');
     button.type='button';button.title='Reply with quote';button.setAttribute('aria-label',button.title);
     button.innerHTML=(root.OrreryIcons?.markup('reply')||'')+'<span>Quote</span>';
-    host.append(button);button.hidden=true;view.classList.add('has-document-quote');
+    host.append(button);button.hidden=true;
     let selected=null,frame=0;
-    function hide(){selected=null;button.hidden=true;}
+    function hide(){selected=null;button.hidden=true;view.classList.remove('has-document-quote');}
     function inspect(){
       frame=0;
       const selection=root.getSelection();
@@ -183,7 +183,7 @@
         if(!item.contains(range.startContainer)&&!(item.compareDocumentPosition(range.startContainer)&Node.DOCUMENT_POSITION_FOLLOWING))break;
         heading=item.textContent.trim();
       }
-      selected={path,heading,text};button.hidden=false;
+      selected={path,heading,text};button.hidden=false;view.classList.add('has-document-quote');
       const line=[...range.getClientRects()].find(rect=>rect.height&&rect.bottom>area.top)||bounds;
       const top=Math.max(area.top,Math.min(line.top-4,area.bottom-button.offsetHeight));
       const gutter=area.right-button.offsetWidth-5;
