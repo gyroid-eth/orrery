@@ -22,14 +22,17 @@ GRAPH_TESTS = {
 
 # Each group contains the ordinary source files and the bridge tests reached
 # by their known callers. Shared sources and test helpers fall back to all.
+# Mobile image storage reaches the composer and conversation reader.
+# The control client guard also affects recorder history across reconnects.
+# Keep changes to those sources on the full suite.
 FOCUSED = {
     "backend": (
-        {b"bridge/mobile_file.py", b"bridge/mobile_image.py"},
+        {b"bridge/mobile_file.py"},
         ("tests/test_mobile_file.py", "tests/test_mobile_image.py", "tests/test_mobile_image_review_extra.py",
          "tests/test_mobile_input.py::test_alternating_agent_catalogs_preserve_both_pane_inputs_and_images"),
     ),
     "transport": (
-        {b"bridge/control_client_guard.py"},
+        set(),
         ("tests/test_control_client_lifecycle.py",
          "tests/test_fresh_targets.py::test_ended_husk_normal_client_argv_and_owned_lifetime",
          "tests/e2e_bridge.py::V2UnifiedBackendContractTest::test_30_attach_receives_session_reset_with_panes",
