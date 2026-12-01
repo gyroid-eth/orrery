@@ -484,3 +484,54 @@ def test_arrow_keys_walk_the_two_arcs_in_order(tour_browser):
                  "new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}))")
         assert wait(evaluate, "document.activeElement.getAttribute('aria-label')"
                               ".startsWith(%r)" % label), label
+
+
+def test_zoom_keys_keep_the_menu_open_for_repeat_presses(tour_browser):
+    _, evaluate = tour_browser
+    open_goo(evaluate)
+    assert click_bubble(evaluate, 'Zoom in')
+    assert wait(evaluate, "OrreryRail.miniZoom()>1.2")
+    assert click_bubble(evaluate, 'Zoom in')
+    assert wait(evaluate, "OrreryRail.miniZoom()>1.5")
+    assert evaluate("OrreryGoo.isOpen()") is True
+    assert wait(evaluate, """(()=>{const a=document.getElementById('gooAnchor').getBoundingClientRect(),
+      ox=(a.left+a.right)/2,oy=(a.top+a.bottom)/2;
+      const r=document.querySelector('.goo-bubble[aria-label^="Zoom in"]').getBoundingClientRect();
+      return Math.hypot((r.left+r.right)/2-ox,(r.top+r.bottom)/2-oy)<47.5;})()""")
+    time.sleep(.8)
+    state = evaluate("""(()=>{const a=document.getElementById('gooAnchor').getBoundingClientRect(),
+      ox=(a.left+a.right)/2,oy=(a.top+a.bottom)/2;
+      const items=[...document.querySelectorAll('.goo-bubble')].map(b=>{
+        const r=b.getBoundingClientRect();
+        return {label:b.getAttribute('aria-label'),opacity:parseFloat(getComputedStyle(b).opacity),
+          distance:Math.hypot((r.left+r.right)/2-ox,(r.top+r.bottom)/2-oy)};
+      });
+      return {items,veil:getComputedStyle(document.getElementById('mailRail'),'::after').opacity,
+        toast:document.getElementById('gooAnchor').classList.contains('toasting'),
+        width:a.width,live:document.querySelector('.sr-only').textContent};})()""")
+    by = {item['label'].split(',')[0]: item for item in state['items']}
+    assert by['Zoom in']['distance'] == pytest.approx(46, abs=2)
+    assert by['Zoom out']['distance'] == pytest.approx(90, abs=2)
+    assert by['Planetarium']['opacity'] < .05
+    assert state['veil'] == '0'
+    assert state['toast'] is False and state['width'] < 40
+    assert 'Zoom' in state['live']
+
+    evaluate("document.getElementById('miniGraphViewport').dispatchEvent("
+             "new PointerEvent('pointerdown',{bubbles:true}))")
+    assert evaluate("OrreryGoo.isOpen()") is True
+    evaluate("document.querySelector('.goo-bubble[aria-label^=\"Zoom in\"]').focus()")
+    evaluate("document.activeElement.dispatchEvent("
+             "new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}))")
+    assert evaluate("document.activeElement.getAttribute('aria-label')"
+                     ".startsWith('Zoom out')") is True
+    evaluate("document.activeElement.dispatchEvent("
+             "new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}))")
+    assert evaluate("document.activeElement.getAttribute('aria-label')"
+                     ".startsWith('Zoom in')") is True
+    evaluate("document.dispatchEvent("
+             "new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))")
+    assert wait(evaluate, "!OrreryGoo.isOpen()")
+    evaluate("document.getElementById('gooAnchor').click()")
+    assert wait(evaluate, "OrreryGoo.isOpen()")
+    assert evaluate("document.querySelectorAll('.goo-bubble').length") == 9

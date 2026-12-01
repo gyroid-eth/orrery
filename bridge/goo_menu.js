@@ -62,6 +62,7 @@ const HOME={
   appearance:[-91,71],'zoom-in':[-110,38],'zoom-out':[-116,0],
   view:[0,55],order:[-39,39],filter:[-55,0],
 };
+const ZOOM_HOME={'zoom-in':[-46,0],'zoom-out':[-90,0]};
 const OX=380,OY=17,BS=38,MS=34;
 
 const mainBlob=document.createElement('div');
@@ -94,6 +95,8 @@ const homes={};
 
 let open=false;
 let openedByHover=false;
+let zoomMode=false;
+let suppressHover=false;
 let hoverTimer=0;
 let leaveTimer=0;
 let toastTimer=null;
@@ -227,14 +230,45 @@ function render(){
     b.btn.style.transform='translate('+x+'px,'+y+'px) scale('+sc+')';
     const dim=b.btn.getAttribute('aria-disabled')==='true'?.34:1;
     b.btn.style.opacity=clamp((Math.hypot(b.x.x,b.y.x)-8)/24,0,1)*dim;
-    b.btn.style.pointerEvents=open?'auto':'none';
+    b.btn.style.pointerEvents=open&&(!zoomMode||Boolean(ZOOM_HOME[b.id]))?'auto':'none';
   }
+}
+
+function focusableBubbles(){
+  return zoomMode?bubbles.filter(b=>Boolean(ZOOM_HOME[b.id])):bubbles;
+}
+function enterZoom(button){
+  zoomMode=true;
+  openedByHover=false;
+  suppressHover=true;
+  wrap.classList.add('is-zoom');
+  for(const b of bubbles){
+    b.pending=null;
+    b.btn.classList.remove('hover');
+    if(ZOOM_HOME[b.id]){
+      tune(b.x,SPRING.out[0],SPRING.out[1]);tune(b.y,SPRING.out[0],SPRING.out[1]);
+      b.x.t=ZOOM_HOME[b.id][0];b.y.t=ZOOM_HOME[b.id][1];b.s.t=1;
+      b.btn.tabIndex=0;b.btn.removeAttribute('aria-hidden');
+    }else{
+      tune(b.x,SPRING.in[0],SPRING.in[1]);tune(b.y,SPRING.in[0],SPRING.in[1]);
+      b.x.t=0;b.y.t=0;b.s.t=.5;
+      b.btn.tabIndex=-1;b.btn.setAttribute('aria-hidden','true');
+    }
+    if(reduce.matches){
+      b.x.x=b.x.t;b.y.x=b.y.t;b.s.x=ZOOM_HOME[b.id]?1:.5;
+    }
+  }
+  button.btn.focus({preventScroll:true});
+  paintState();
 }
 
 function setOpen(next,{focus=false,returnFocus=false}={}){
   if(next===open)return;
   const hadFocus=wrap.contains(document.activeElement);
   open=next;
+  zoomMode=false;
+  wrap.classList.remove('is-zoom');
+  if(next)suppressHover=false;
   if(!next)openedByHover=false;
   wrap.classList.toggle('is-open',next);
   anchor.setAttribute('aria-expanded',String(next));
@@ -250,6 +284,7 @@ function setOpen(next,{focus=false,returnFocus=false}={}){
   for(let i=0;i<bubbles.length;i++){
     const b=bubbles[i];
     b.btn.tabIndex=next?0:-1;
+    b.btn.removeAttribute('aria-hidden');
     const target=next?homes[b.id]:{x:0,y:0};
     if(next){
       b.pending=null;tune(b.x,SPRING.out[0],SPRING.out[1]);tune(b.y,SPRING.out[0],SPRING.out[1]);
@@ -273,14 +308,18 @@ function setOpen(next,{focus=false,returnFocus=false}={}){
 
 function setTabStop(index){
   navIndex=index;
-  bubbles.forEach((b,i)=>{b.btn.tabIndex=i===index?0:-1;});
+  const list=focusableBubbles();
+  bubbles.forEach(b=>{b.btn.tabIndex=-1;});
+  if(zoomMode)list.forEach(b=>{b.btn.tabIndex=0;});
+  else if(list[index])list[index].btn.tabIndex=0;
 }
 function moveFocus(delta,fromId){
-  const at=bubbles.findIndex(b=>b.id===fromId);
+  const list=focusableBubbles();
+  const at=list.findIndex(b=>b.id===fromId);
   if(at<0)return;
-  const next=(at+delta+bubbles.length)%bubbles.length;
+  const next=(at+delta+list.length)%list.length;
   setTabStop(next);
-  bubbles[next].btn.focus({preventScroll:true});
+  list[next].btn.focus({preventScroll:true});
 }
 
 function toastLabel(id){
@@ -343,6 +382,12 @@ function runAction(id){
 function choose(b,keyboard){
   if(disabledFor(b.id))return;
   b.s.t=1;b.s.v+=4;
+  if(ZOOM_HOME[b.id]){
+    enterZoom(b);
+    runAction(b.id);
+    live.textContent='Zoom '+Math.round(zoom()*100)+'%';
+    return;
+  }
   const panel=b.id==='filter'||b.id==='appearance';
   after(.08,()=>setOpen(false));
   after(.32,()=>{runAction(b.id);showToast(b.id);if(keyboard&&!panel)anchor.focus({preventScroll:true});});
@@ -368,8 +413,8 @@ bubbles.forEach(b=>{
   b.btn.addEventListener('keydown',event=>{
     if(event.key==='ArrowRight'||event.key==='ArrowDown'){event.preventDefault();moveFocus(1,b.id);}
     else if(event.key==='ArrowLeft'||event.key==='ArrowUp'){event.preventDefault();moveFocus(-1,b.id);}
-    else if(event.key==='Home'){event.preventDefault();setTabStop(0);bubbles[0].btn.focus({preventScroll:true});}
-    else if(event.key==='End'){event.preventDefault();const last=bubbles.length-1;setTabStop(last);bubbles[last].btn.focus({preventScroll:true});}
+    else if(event.key==='Home'){event.preventDefault();const list=focusableBubbles();setTabStop(0);list[0]?.btn.focus({preventScroll:true});}
+    else if(event.key==='End'){event.preventDefault();const list=focusableBubbles(),last=list.length-1;setTabStop(last);list[last]?.btn.focus({preventScroll:true});}
   });
 });
 
@@ -377,7 +422,7 @@ anchor.addEventListener('click',event=>{
   event.stopPropagation();
   if(toastTimer){cancel(toastTimer);endToast();}
   if(open){
-    if(openedByHover){openedByHover=false;return;}
+    if(openedByHover&&!zoomMode){openedByHover=false;return;}
     setOpen(false);
   }else{
     setOpen(true,{focus:event.detail===0});
@@ -396,7 +441,7 @@ anchor.addEventListener('keydown',event=>{
 });
 
 wrap.addEventListener('pointerenter',event=>{
-  if(event.pointerType!=='mouse')return;
+  if(event.pointerType!=='mouse'||suppressHover)return;
   clearTimeout(leaveTimer);
   clearTimeout(hoverTimer);
   hoverTimer=setTimeout(()=>{
@@ -407,6 +452,7 @@ wrap.addEventListener('pointerenter',event=>{
 });
 wrap.addEventListener('pointerleave',event=>{
   if(event.pointerType!=='mouse')return;
+  suppressHover=false;
   clearTimeout(hoverTimer);
   if(!open)return;
   leaveTimer=setTimeout(()=>{
@@ -424,7 +470,12 @@ wrap.addEventListener('focusout',event=>{
 });
 
 document.addEventListener('pointerdown',event=>{
-  if(open&&!wrap.contains(event.target))setOpen(false);
+  if(!open||wrap.contains(event.target))return;
+  if(zoomMode){
+    const graph=document.getElementById('miniGraphViewport');
+    if(graph&&graph.contains(event.target))return;
+  }
+  setOpen(false);
 },true);
 document.addEventListener('keydown',event=>{
   if(event.key!=='Escape'||!open)return;

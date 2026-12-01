@@ -22,6 +22,7 @@ html[data-color-theme="light"] .col.mail{--goo-veil:rgb(37 35 31 / .08)}
   transition:opacity .2s var(--oc-ease,cubic-bezier(.2,.7,.2,1));
 }
 .col.mail:has(.goo-wrap.is-open)::after{opacity:1}
+.col.mail:has(.goo-wrap.is-zoom)::after{opacity:0}
 
 .goo{position:absolute;right:17px;top:50%;width:0;height:0;z-index:2}
 .goo-layer{
