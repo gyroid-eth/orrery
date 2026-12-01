@@ -440,6 +440,39 @@ def test_the_narrow_strip_marks_selection_by_fill_not_a_side_bar(cockpit):
                     deviceScaleFactor=1, mobile=False)
 
 
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_tabbing_to_the_selected_narrow_chip_shows_a_focus_ring(cockpit, theme):
+    js, wait, client, _, _ = cockpit
+    wait("Boolean(document.querySelector('.settings-rail-item[data-block=phone]'))")
+    client.call("Emulation.setDeviceMetricsOverride", width=390, height=844,
+                deviceScaleFactor=1, mobile=False)
+    try:
+        js(f"OrreryColorTheme.setPreference({json.dumps(theme)})")
+        js("""document.getElementById('settingsPopover').showPopover();
+          document.querySelector('.settings-rail-item[data-block=phone]').click();
+          document.getElementById('settingsFind').focus();""")
+        # Tab from search through Close to the selected chip's roving tab stop.
+        for _ in range(2):
+            for event in ("keyDown", "keyUp"):
+                client.call("Input.dispatchKeyEvent", type=event, key="Tab", code="Tab",
+                            windowsVirtualKeyCode=9)
+        focus = js("""(async () => {
+          const chip=document.querySelector('.settings-rail-item[data-block=phone]');
+          await Promise.allSettled(chip.getAnimations().map(animation=>animation.finished));
+          const style=getComputedStyle(chip);
+          return {selected:chip.getAttribute('aria-current')==='true',
+                  visible:document.activeElement===chip && chip.matches(':focus-visible'),
+                  shadow:style.boxShadow, outline:style.outlineStyle};
+        })()""")
+        assert focus["selected"] and focus["visible"], focus
+        assert focus["outline"] != "none" or (
+            focus["shadow"] != "none" and "inset" not in focus["shadow"]
+        ), focus
+    finally:
+        client.call("Emulation.setDeviceMetricsOverride", width=1600, height=1000,
+                    deviceScaleFactor=1, mobile=False)
+
+
 def test_the_layout_takes_its_content_height_in_webkit():
     # The sheet is a column flexbox with only a max-height. `flex:1` means a
     # 0% basis: Chrome sizes the rail and stage from their content anyway, but

@@ -136,6 +136,18 @@ html[data-color-theme="light"] .oc-btn:hover{color:var(--ink)}
 
 /* Settings section rows are list keys, not square instrument keys. */
 .settings-rail-item.oc-btn{width:100%;height:auto;min-height:32px;justify-content:flex-start;padding:7px 9px;font-size:12.5px}
+/* Narrow settings uses compact horizontal chips with a filled selection. */
+@media(max-width:640px){
+  .settings-rail-item.oc-btn{
+    width:auto;padding:6px 10px;touch-action:pan-x;
+    transition:border-color 130ms var(--oc-ease),color 130ms var(--oc-ease),
+      box-shadow 130ms var(--oc-ease),transform var(--oc-press-duration) var(--oc-spring);
+  }
+  :root .settings-popover:not([data-find="true"]) .settings-rail-item.oc-btn[aria-current="true"]{
+    background:rgb(var(--theme-accent-rgb) / .16);
+  }
+}
+
 
 /* The armed bulk action is a filled key, not the normal surface. */
 .bulk-exit.arm{
