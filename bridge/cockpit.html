@@ -458,19 +458,6 @@
     font-variant-numeric:tabular-nums;white-space:nowrap;
   }
   .roster-context .agent-detail-meter{min-width:16px}
-  .roster-effort-row{margin-top:2px;min-width:0}
-  .roster-effort-row[hidden]{display:none}
-  .roster-effort-row .effort-control{padding:0;gap:6px;width:max-content;max-width:100%}
-  .roster-effort-row .effort-orbit{height:16px;margin-inline:4px;flex:0 0 84px}
-  .roster-effort-row .effort-track,.roster-effort-row .effort-progress{top:7px;height:2px}
-  .roster-effort-row .effort-stop{width:3px;height:3px}
-  .roster-effort-row .effort-thumb{width:10px;height:10px;background:var(--amber);box-shadow:0 1px 3px var(--bg)}
-  .roster-effort-row .effort-range{position:absolute;inset:0;width:100%;height:16px;margin:0;opacity:0;cursor:ew-resize}
-  .roster-effort-row .effort-value{display:none}
-  .roster-effort-row .effort-compact-word,.roster-effort-word{color:var(--ink-dim);
-    font:calc(var(--left-text-size,13px) * 10 / 13)/1.3 var(--rail-sans)}
-  .roster-effort-row .effort-compact-word{min-width:22px;text-align:right}
-  .roster-effort-row .effort-reset{display:none}
   .effort-control.is-disabled{opacity:.55;cursor:default}
   .agent-detail-effort .effort-orbit{height:20px;margin-inline:8px;min-width:96px}
   .agent-detail-effort .effort-range{position:absolute;inset:0;width:100%;height:20px;margin:0;opacity:0;cursor:ew-resize}
@@ -8266,7 +8253,6 @@ function tileFor(a){
             <span class="agent-detail-meter" aria-hidden="true"><i></i></span><span aria-hidden="true"></span>
           </span>
         </span>
-        <div class="roster-effort-row" hidden></div>
       </div>
       <span class="agent-status" role="img"></span>
       <button class="oc-btn oc-btn--quiet oc-btn--s pin-toggle" type="button" aria-pressed="false" aria-label="Pin agent" title="Pin agent">${window.OrreryIcons?.markup('pin')||''}</button>
@@ -8329,6 +8315,17 @@ function paintTile(el,a){
    both immediately; only the release (onCommit) sends one request. */
 const effortControllers=new Map();
 const effortBusy=new Set();
+let effortChangeSupported=null;
+async function effortChangeAvailable(){
+  if(effortChangeSupported!==null)return effortChangeSupported;
+  try{
+    const response=await fetch('/api/version',{cache:'no-store'});
+    const value=await response.json();
+    effortChangeSupported=response.ok&&value?.effort_change===true
+      &&value?.session_action_revision===true;
+  }catch(_){effortChangeSupported=false;}
+  return effortChangeSupported;
+}
 function effortInfoOf(agent){
   const levels=Array.isArray(agent?.efforts)&&agent.efforts.length?agent.efforts:null;
   return {levels,value:typeof agent?.effort==='string'?agent.effort:null,
@@ -8340,12 +8337,17 @@ function effortController(agent){
   let state=effortControllers.get(agent.name);
   if(!state){state={name:agent.name,views:new Set(),saved:info.value};effortControllers.set(agent.name,state);}
   state.levels=info.levels;state.fallback=info.fallback;state.live=info.live;state.source=info.source;
-  if(!effortBusy.has(agent.name)&&performance.now()>(state.editingUntil||0))state.value=info.value;
+  if(!effortBusy.has(agent.name)&&performance.now()>(state.editingUntil||0)){
+    state.value=info.value;
+    // A pending write is not a committed value yet; keep the last confirmed
+    // one so choosing it again still sends a request.
+    if(info.source!=='pending')state.saved=info.value;
+  }
   return state;
 }
 function effortReason(state){
   if(state.live)return '';
-  return 'This harness applies effort at launch. Restart the agent to change it.';
+  return 'This harness uses its launch effort only.';
 }
 function syncEffortViews(name){
   const state=effortControllers.get(name);if(!state)return;
@@ -8379,42 +8381,27 @@ async function commitEffort(name,value){
   effortBusy.add(name);
   try{
     const api=permissionApi??await loadPermissionApi(true);
-    if(!(api>=45))throw new Error('Requires Telemetry API 45');
+    if(!(api>=45)||!(await effortChangeAvailable()))
+      throw new Error('Update Telemetry to change effort from the card');
     const result=await postBulkAgentAction('session-action',{
       session:name,action:'effort',value,api,expected:effortExpected(agent)});
-    state.saved=result.value??value;
-    state.value=state.saved;
+    state.value=result.value??value;
+    if(result.pending===true){
+      // Keep the chosen value on the slider until the plugin acknowledges it.
+      state.source='pending';
+    }else{
+      state.saved=state.value;
+    }
     syncEffortViews(name);
     const label=OrreryDemo.mask(name);
-    showToast(value===null?`${label} will use its launch effort from the next request.`
-      :`${label} will use ${value} from the next request.`,false);
+    const pending=result.pending===true?' (pending — applied from the next request)':'';
+    showToast(value===null?`${label} will use its launch effort from the next request.${pending}`
+      :`${label} will use ${value} from the next request.${pending}`,false);
   }catch(error){
     state.value=previous;
     syncEffortViews(name);
     showToast(OrreryDemo.mask(String(error?.message||error).replace(/\s+/g,' ').trim()),true);
   }finally{effortBusy.delete(name);}
-}
-function paintRosterEffort(el,agent){
-  const row=el.querySelector('.roster-effort-row');if(!row)return;
-  const info=effortInfoOf(agent);
-  if(!info.levels){
-    // A harness whose level list the telemetry does not publish can still
-    // report the value it used. Show that value; a slider would guess.
-    const observed=typeof agent.effort==='string'?agent.effort.trim():'';
-    row.replaceChildren();delete row.dataset.effortKey;
-    if(!observed){row.hidden=true;return;}
-    row.hidden=false;
-    const word=document.createElement('span');word.className='roster-effort-word';
-    word.textContent=observed;
-    word.title='Effort: '+observed+(info.source!=='unknown'?' · '+info.source:'')
-      +' (level list unavailable)';
-    row.append(word);return;
-  }
-  row.hidden=false;
-  const key=info.levels.join(',')+'|'+String(info.live);
-  if(row.dataset.effortKey!==key){
-    row.dataset.effortKey=key;mountEffort(row,agent,true);
-  }else{effortController(agent);syncEffortViews(agent.name);}
 }
 function paintRosterRuntime(el,agent,starting){
   const runtime=el.querySelector('.roster-runtime'),model=runtime.firstElementChild,context=runtime.lastElementChild;
@@ -8427,7 +8414,6 @@ function paintRosterRuntime(el,agent,starting){
   setText(model,name);
   setTitle(model,starting||heading.title||name);
   setHidden(context,used===null);
-  paintRosterEffort(el,agent);
   if(used===null)return;
   setAttr(context,'aria-valuenow',used);
   setTitle(context,`Context window: ${used}% used`);

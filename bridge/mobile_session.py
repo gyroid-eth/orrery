@@ -67,7 +67,7 @@ class MobileSessions:
             outcome = await self.actions.run(row["name"], action, payload.get("value"),
                                              ref=ref, original=row, authorized=authorized)
             return {key:value for key,value in outcome.items()
-                    if key in {"ok", "result", "error", "warning", "stopped", "value", "applied"}}
+                    if key in {"ok", "result", "error", "warning", "stopped", "value", "pending"}}
 
         ref = {key:payload[key] for key in REF if key in payload}
         if self.actions.fresh and not ref:

@@ -335,12 +335,12 @@ class SessionActions:
             elif action == "effort":
                 # A per-request change: no stop, no restart, no resume.
                 if row.get("effort_live") is not True:
-                    raise Refused("This harness applies effort at launch. Restart it to change effort.")
+                    raise Refused("This harness uses its launch effort only.")
                 changed = await self._write(authorized, "/api/jump",
                     {"session": name, "effort": value, "expected_start": start(row)},
                     stage="effort", timeout=20)
                 result = dict(ok=True, result="effort", value=changed.get("value"),
-                              applied=changed.get("applied"))
+                              pending=changed.get("pending") is True)
             elif action == "resume":
                 can_resume, reason = resume_control(row, self.fresh)
                 if not can_resume:
