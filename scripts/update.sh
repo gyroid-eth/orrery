@@ -23,6 +23,7 @@ CODEX_INTEGRATION_DIR="${AGENTSTACK_DIR}/integrations/codex_app"
 dry_run=false
 # ORRERY Mail on this update; always passed to install.sh explicitly.
 mail_mode=keep
+mail_explicit=false
 
 usage() {
   cat <<'EOF'
@@ -54,8 +55,8 @@ while [ $# -gt 0 ]; do
     --dry-run) dry_run=true ;;
     --mail)
       [ $# -ge 2 ] || { printf 'Missing value for --mail (auto|update|keep)\n' >&2; exit 2; }
-      mail_mode="$2"; shift ;;
-    --mail=*) mail_mode="${1#*=}" ;;
+      mail_mode="$2"; mail_explicit=true; shift ;;
+    --mail=*) mail_mode="${1#*=}"; mail_explicit=true ;;
     -h | --help) usage; exit 0 ;;
     *)
       printf 'Unknown option: %s\n\n' "$1" >&2
@@ -69,6 +70,11 @@ done
 case "$mail_mode" in
   auto | update | keep) ;;
   *) printf 'Unknown --mail value: %s (auto|update|keep)\n' "$mail_mode" >&2; exit 2 ;;
+esac
+# An environment keep is a deliberate choice, not this script's default. Only
+# the dry-run preflight uses this distinction; the real run keeps its behavior.
+case "${AGENTSTACK_MAIL_UPDATE:-}" in
+  keep) mail_explicit=true ;;
 esac
 
 say() { printf '%s\n' "$*"; }
@@ -279,6 +285,32 @@ child_window_setting() (
 # <<< child-window-setting
 
 export AGENTSTACK_AUTO_OPEN_CHILD="$(child_window_setting "${AGENTSTACK_DIR}/env.sh")"
+
+# ---------------------------------------------------------------- preflight
+# PR5a: a dry run prints the same read-only plan the Telemetry entry point
+# reports. It changes nothing and does not gate this preview yet; PR5c wires
+# the enforcement.
+if [ "$dry_run" = true ]; then
+  scope_plan="${telemetry_root}/bin/agentstack-scope-migrate"
+  say ""
+  if [ -x "$scope_plan" ]; then
+    say "Scope migration preflight (read-only):"
+    scope_rc=0
+    scope_args=(plan --home "$AGENTSTACK_DIR" --mail-mode "$mail_mode")
+    if [ "$mail_explicit" = true ] && [ "$mail_mode" = keep ]; then
+      scope_args+=(--keep-explicit)
+    fi
+    if [ -n "${AGENTSTACK_MAIL_DB:-}" ]; then
+      scope_args+=(--mail-db "$AGENTSTACK_MAIL_DB")
+    fi
+    AGENTSTACK_HOME="$AGENTSTACK_DIR" "$scope_plan" "${scope_args[@]}" || scope_rc=$?
+    if [ "$scope_rc" -ne 0 ]; then
+      note "scope preflight exited $scope_rc; this dry run changed nothing."
+    fi
+  else
+    note "this orrery-telemetry checkout has no scope preflight; nothing was called."
+  fi
+fi
 
 # ---------------------------------------------------------------- orrery-telemetry
 say ""

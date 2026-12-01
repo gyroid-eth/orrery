@@ -500,7 +500,7 @@ cockpit の folder で次を実行します。orrery-telemetry と cockpit が 1
 - 最後に、orrery-telemetry の版と cockpit の commit を表示します。
 - 次のどれかにあたると、理由を表示して何も変えずに止まります。commit していない変更がある、更新で上書きされる未追跡のファイルがある、fast-forward できない、remote に届かない。
 - orrery-telemetry の `install.sh` が失敗したときは、cockpit は更新しません。
-- `./scripts/update.sh --dry-run` は、何をするかを表示するだけで、何も変えません。
+- `./scripts/update.sh --dry-run` は、何をするかを表示するだけで、何も変えません。Telemetry の `agentstack-scope-migrate plan` による project → instance の事前検査も表示します（読むだけで、切り替えはまだ行いません）。`AGENTSTACK_MAIL_DB` が shell にあれば `--mail-db` として渡します。
 - `bridge/requirements.txt` が変わっていれば、次に起動したときに `start-cockpit.sh` が package を入れ直します。
 - dashboard が応答しないときは、`~/.agentstack/bin/agentstack-doctor` で状態を見て、`~/.agentstack/dashboard/agentctl.sh start` で起動します。
 - 手で更新するときは、orrery-telemetry で `git pull` と `./scripts/install.sh` を実行してから、cockpit で `git pull` を実行します。Codex の plugin の更新は、orrery-telemetry の [docs/codex-app.md](codex-app.md) にあります。
