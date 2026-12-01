@@ -24,7 +24,7 @@ from terminal_display import clean_terminal_text, mask_terminal_text
 
 CONTRACT='orrery-mobile-pane-v1'
 MAX_TEXT_BYTES=4096
-KEYS={'up':'Up','down':'Down','left':'Left','right':'Right','enter':'Enter','esc':'Escape','tab':'Tab'}
+KEYS={'up':'Up','down':'Down','left':'Left','right':'Right','enter':'Enter','esc':'Escape'}
 MAX_JSON_BYTES=16384
 MAX_CAPTURE_BYTES=65536
 MAX_PREVIEW_BYTES=12288
