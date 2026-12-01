@@ -1796,19 +1796,32 @@ class TmuxControlBridge:
                     # on the terminal's next Enter. Refuse before loading one.
                     return outcome('refused', 'editor-shell-mode')
                 if text is None:
-                    keys = escape
-                    if before.hermes:
-                        # An idle Ctrl+C can exit Hermes. A second Ctrl+C within
-                        # two seconds can force an exit even during a running turn.
-                        now = time.monotonic()
-                        last = self._last_hermes_interrupt
-                        if (not before.running or not before.empty or
-                                (last is not None and last[0] == before.identity and now - last[1] < 2)):
-                            return 'refused'
-                        self._last_hermes_interrupt = before.identity, now
-                        keys = ['send-keys', '-t', pane_id, 'C-c']
-                    wrote = True
-                    result = await command(keys)
+                    # Phone stop is only for a verified running turn. Keep
+                    # target admission held through the key write, not its ACK.
+                    async with (authorized() if mobile_admission is not None
+                                else contextlib.nullcontext()):
+                        if mobile_admission is not None:
+                            current = await capture()
+                            if (not observed.running or not before.running or current is None
+                                    or current.identity != before.identity
+                                    or current.editor != before.editor or not current.running
+                                    or current.waiting or current.selected or current.mcp_preparing):
+                                return outcome('refused', 'turn-not-running')
+                            before = current
+                        keys = escape
+                        if before.hermes:
+                            # An idle Ctrl+C can exit Hermes. A second Ctrl+C within
+                            # two seconds can force an exit even during a running turn.
+                            now = time.monotonic()
+                            last = self._last_hermes_interrupt
+                            if (not before.running or not before.empty or
+                                    (last is not None and last[0] == before.identity and now - last[1] < 2)):
+                                return 'refused'
+                            self._last_hermes_interrupt = before.identity, now
+                            keys = ['send-keys', '-t', pane_id, 'C-c']
+                        wrote = True
+                        await begin_command(keys)
+                    result = await complete_command()
                     if not result.ok or result.overflow:
                         return 'unknown'
                     if not before.running:
