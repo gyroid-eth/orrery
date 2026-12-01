@@ -822,3 +822,18 @@ def test_dry_run_prints_the_scope_migration_preflight(stack):
     assert "scope-migration: blocked" in result.stdout
     assert "scope preflight exited 2" in result.stdout
     assert stack.calls() == []
+
+
+def test_dry_run_passes_the_environment_mail_database(stack):
+    script = stack.telemetry / "bin/agentstack-scope-migrate"
+    script.parent.mkdir(parents=True, exist_ok=True)
+    script.write_text(
+        "#!/bin/sh\n"
+        "printf '%s\\n' \"$*\" > \"$SCOPE_ARGS\"\n"
+        "printf 'scope-migration: ready\\n'\n")
+    script.chmod(0o755)
+    args_file = stack.tmp / "scope.args"
+    result = stack.update("--dry-run", AGENTSTACK_MAIL_DB="/tmp/other-mail.sqlite3",
+                          SCOPE_ARGS=str(args_file))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "--mail-db /tmp/other-mail.sqlite3" in args_file.read_text()

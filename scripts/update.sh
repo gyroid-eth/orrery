@@ -296,13 +296,14 @@ if [ "$dry_run" = true ]; then
   if [ -x "$scope_plan" ]; then
     say "Scope migration preflight (read-only):"
     scope_rc=0
+    scope_args=(plan --home "$AGENTSTACK_DIR" --mail-mode "$mail_mode")
     if [ "$mail_explicit" = true ] && [ "$mail_mode" = keep ]; then
-      AGENTSTACK_HOME="$AGENTSTACK_DIR" "$scope_plan" plan --home "$AGENTSTACK_DIR" \
-        --mail-mode "$mail_mode" --keep-explicit || scope_rc=$?
-    else
-      AGENTSTACK_HOME="$AGENTSTACK_DIR" "$scope_plan" plan --home "$AGENTSTACK_DIR" \
-        --mail-mode "$mail_mode" || scope_rc=$?
+      scope_args+=(--keep-explicit)
     fi
+    if [ -n "${AGENTSTACK_MAIL_DB:-}" ]; then
+      scope_args+=(--mail-db "$AGENTSTACK_MAIL_DB")
+    fi
+    AGENTSTACK_HOME="$AGENTSTACK_DIR" "$scope_plan" "${scope_args[@]}" || scope_rc=$?
     if [ "$scope_rc" -ne 0 ]; then
       note "scope preflight exited $scope_rc; this dry run changed nothing."
     fi
