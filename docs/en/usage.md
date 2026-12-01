@@ -173,7 +173,7 @@ In Settings, `Usage` lets you show or hide each provider, including Claude, Code
 
 - Claude: reads Anthropic's usage endpoint with the OAuth token that Claude Code holds (the token is only read; it is never refreshed or written back)
 - Codex: `account/rateLimits/read` of `codex app-server`
-- Antigravity: not collected. Google does not support calling `agy -p /usage` from a third-party application on consumer plans, and ORRERY has no other way to read it, so it is not shown in usage either. Read the number in the official Antigravity client.
+- Antigravity: reuses the quotas ORRERY Telemetry reads by calling the unmodified `agy` headlessly; the cockpit does not make an additional provider request and OAuth tokens are not read.
 - The cockpit re-reads every minute (while the tab is visible), when the pill is opened, and when you return to the tab. The ORRERY backend caches the same values for 60 seconds. ORRERY Telemetry decides how often the provider is queried (about once every 10 minutes for Claude)
 
 **When stale or unavailable**: while fetching fails, the previous values are kept, the pill's numbers are dimmed, and `· stale` is added to the `Usage left` heading. The reason it cannot be read is shown to the right of the heading. A provider with no way to read usage is not listed at all.

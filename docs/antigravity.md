@@ -47,17 +47,35 @@ scripts/install-gemini-provider.sh --configure-mcp
 利用者の設定を保持します。手動で追加した Mail MCP を外す場合は、先に
 `~/.agentstack/bin/agentstack-gemini-setup --uninstall` を実行します。
 
+<a id="gemini-consumer-terms"></a>
+## Antigravity の規約と使い方
+
+Antigravity の追加規約（第 6 条、2026-12-01 改訂）は、手を加えていない Antigravity の harness を
+別の harness から道具やサブエージェントとして呼ぶこと、headless の CLI、MCP・skills・rules・hooks・
+plugins などの決められた口を許しています。ORRERY はこの範囲だけを使い、OAuth トークンを読んだり
+runtime を改変・迂回したりしません。禁止のままなのは、資格を公式 runtime の外の第三者のソフトで
+直接使うこと、runtime の改変・迂回、harness をただのモデル中継に使うこと、1 人分の契約の共用です。
+詳しくは [Antigravity の注意](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/antigravity.md#gemini-consumer-terms)
+と [Additional Terms](https://antigravity.google/terms) を参照してください。
+
 <a id="usage-left-に利用枠を表示"></a>
-## Usage left の Antigravity の利用枠
+## Usage left に利用枠を表示
 
-Antigravity（Gemini）の利用枠は取得せず、**Usage left** にも表示しません。消費者のプランでは、`agy -p /usage` を
-third-party のアプリから呼ぶ形が、読み取り専用でも Google にサポートされていないためです
-（[Forum の回答](https://discuss.ai.google.dev/t/tos-clarification-read-only-agy-p-usage-credits-from-acp-clients-or-native-quota-surface/203283)、2026-11-23）。
-`antigravity-quota.enabled` は使いません。利用枠は公式の Antigravity の画面で確認してください。
+利用枠を表示する場合は、利用者の了承を得て Dashboard の runtime ディレクトリに
+`antigravity-quota.enabled` を作ります。標準の導入先なら次の手順です。
+`AGENTSTACK_RUNTIME_DIR` をカスタマイズした場合は、Dashboard サービスが使う設定値を指定します。
 
-Gemini を他の agent に委任する場合も、消費者のサインインは使わず、`GEMINI_API_KEY`
-（Google AI Studio）か Gemini Enterprise を使ってください。詳しくは
-[Antigravity の注意](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/antigravity.md#gemini-consumer-terms)を参照してください。
+```sh
+quota_runtime="$HOME/.agentstack/runtime"
+test -d "$quota_runtime" && touch "$quota_runtime/antigravity-quota.enabled"
+```
+
+有効にすると Dashboard は `agy -p /usage --output-format json` でサインイン済みの
+アカウントの利用枠を読みます。CLI 1.1.24 以降が必要です。導入後は Cockpit の
+**Usage left** で **Antigravity (Gemini)** を確認します。初回の取得や、すでに表示されている
+`unavailable` の更新には、キャッシュ分の最大約3分かかることがあります。
+`unavailable / no windows` が続く場合は、marker の場所、CLI のバージョン、サインインを確認し、
+`agy -p /usage --output-format json` が利用枠を返すか確認します。利用枠の表示には Gemini API キーは不要です。
 
 ## Top-level launcher
 
