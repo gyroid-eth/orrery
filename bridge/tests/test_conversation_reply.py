@@ -40,7 +40,7 @@ def test_document_selection_uses_the_existing_composer_and_target(cockpit,progra
     js,wait,client=ready_document(cockpit,program)
     js('promptInput.value='+json.dumps(DOCUMENT_REPLY))
     select_document(js,wait)
-    assert js("document.querySelector('.document-quote-button').textContent") == ''
+    assert js("document.querySelector('.document-quote-button').textContent") == 'Quote'
     assert js("document.querySelector('.document-quote-button').title") == 'Reply with quote'
     capture=os.environ.get('ORRERY_REPLY_SCREENSHOTS') if program=='codex' else None
     if capture:
