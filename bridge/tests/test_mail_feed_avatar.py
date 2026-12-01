@@ -146,15 +146,40 @@ def test_mini_comets_show_arrival_ripples_and_subjects_for_each_recipient(cockpi
       sendFixtureComet(142,'First delivery');
     })()""")
     wait('cometFlights().length===2')
-    assert js("""advanceFlights(10000);advanceFlights(10850);
-      const edges=[...document.querySelectorAll('#orrery .orrery-comm-edge')];
-      edges.length===2&&edges.every(edge=>{
-        const midpoint=edge.getPointAtLength(edge.getTotalLength()/2);
-        return cometFlights().some(flight=>{
-          const at=flight.transform.baseVal.getItem(0).matrix;
-          return flight.querySelector('linearGradient')&&Math.hypot(at.e-midpoint.x,at.f-midpoint.y)<1;
+    assert js("""(()=>{
+      const graph=document.getElementById('orrery');
+      const graphSpace=graph.getScreenCTM().inverse();
+      const center=name=>{
+        const hit=graph.querySelector('[data-agent='+name+'] .orrery-hit');
+        return new DOMPoint(hit.cx.baseVal.value,hit.cy.baseVal.value)
+          .matrixTransform(hit.getScreenCTM()).matrixTransform(graphSpace);
+      };
+      const position=flight=>{
+        const {e:x,f:y}=flight.transform.baseVal.getItem(0).matrix;
+        return {x,y};
+      };
+      advanceFlights(10000);
+      const flights=cometFlights(), starts=flights.map(position);
+      advanceFlights(10850);
+      const sender=center('Sender');
+      // Portrait gaps shorten the drawn path. The comet still travels the
+      // full sender-to-recipient segment in its lane.
+      const matches=[...graph.querySelectorAll('.orrery-comm-edge')].map(edge=>{
+        const {a,b}=edge.dataset;
+        if(a!=='Sender'&&b!=='Sender')return -1;
+        const recipient=center(a==='Sender'?b:a);
+        const first=edge.getPointAtLength(0), last=edge.getPointAtLength(edge.getTotalLength());
+        const dx=last.x-first.x, dy=last.y-first.y, span=Math.hypot(dx,dy);
+        return flights.findIndex((flight,index)=>{
+          const at=position(flight), start=starts[index];
+          const x=at.x-first.x, y=at.y-first.y;
+          return flight.querySelector('linearGradient')&&span>0&&Math.abs(x*dy-y*dx)/span<1&&
+            Math.hypot(at.x-start.x-(recipient.x-sender.x)/2,
+              at.y-start.y-(recipient.y-sender.y)/2)<1;
         });
-      })""")
+      });
+      return matches.length===2&&!matches.includes(-1)&&new Set(matches).size===2;
+    })()""")
     assert js('advanceFlights(11699);cometFlights().length') == 2
     assert js('arrivalRipples().length') == 0
     assert js('arrivalCaptions().length') == 0
