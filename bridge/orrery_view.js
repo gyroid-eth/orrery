@@ -539,7 +539,8 @@ function fitMiniScene(live,width,height,visibleActions){
 }
 
 function isExitedAgent(agent){
-  return Boolean(agent&&(agent.retired===true||(!agent.running&&(agent.state==='finished'||agent.state==='retired'))));
+  return Boolean(agent&&(agent.retired===true||['gone','unknown'].includes(agent.state)||
+    (!agent.running&&(agent.state==='finished'||agent.state==='retired'))));
 }
 function createMotionSurface(target,dimensions){
   return {
