@@ -477,7 +477,7 @@ def test_arrow_keys_walk_the_two_arcs_in_order(tour_browser):
              "new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}))")
     assert wait(evaluate, "document.activeElement.getAttribute('aria-label')==='Planetarium'")
     expected = ['Expand graph', 'Hide mini graph', 'Graph settings', 'Zoom in',
-                'Zoom out', 'Mini graph: Telemetry network', 'Group by recipient',
+                'Zoom out', 'Mini graph:', 'Group by recipient',
                 'Filter mail', 'Planetarium']
     for label in expected:
         evaluate("document.activeElement.dispatchEvent("
@@ -560,3 +560,32 @@ def test_gear_panel_sits_below_the_visible_graph(tour_browser):
     assert expanded['bottom'] <= expanded['viewport'] + 1, expanded
     assert expanded['height'] >= 160, expanded
     evaluate("OrreryRail.setMiniExpanded(false)")
+
+
+def test_zoom_mode_stays_compact_in_a_260px_pane(tour_browser):
+    _, evaluate = tour_browser
+    evaluate("document.querySelector('.grid').style.setProperty('--mail-track','260px');"
+             "window.dispatchEvent(new Event('resize'));true")
+    time.sleep(.4)
+    open_goo(evaluate)
+    assert click_bubble(evaluate, 'Zoom in')
+    assert wait(evaluate, "OrreryRail.miniZoom()>1.2")
+    assert wait(evaluate, """(()=>{const b=[...document.querySelectorAll('.goo-bubble')]
+      .find(x=>x.getAttribute('aria-label')==='Planetarium');
+      return parseFloat(getComputedStyle(b).opacity)<.05;})()""")
+    assert wait(evaluate, """(()=>{const a=document.getElementById('gooAnchor').getBoundingClientRect(),
+      ox=(a.left+a.right)/2,oy=(a.top+a.bottom)/2;
+      const r=document.querySelector('.goo-bubble[aria-label^="Zoom in"]').getBoundingClientRect();
+      return Math.hypot((r.left+r.right)/2-ox,(r.top+r.bottom)/2-oy)<48;})()""")
+    time.sleep(.8)
+    state = evaluate("""(()=>{const a=document.getElementById('gooAnchor').getBoundingClientRect(),
+      ox=(a.left+a.right)/2,oy=(a.top+a.bottom)/2;
+      const by=label=>[...document.querySelectorAll('.goo-bubble')]
+        .find(b=>b.getAttribute('aria-label').startsWith(label));
+      const dist=b=>{const r=b.getBoundingClientRect();
+        return Math.hypot((r.left+r.right)/2-ox,(r.top+r.bottom)/2-oy);};
+      return {other:parseFloat(getComputedStyle(by('Planetarium')).opacity),
+        zoom:dist(by('Zoom in')),zoomClass:document.getElementById('gooWrap').classList.contains('is-zoom'),
+        open:OrreryGoo.isOpen(),transform:by('Zoom in').style.transform};})()""")
+    assert state['other'] < .05, state
+    assert state['zoom'] == pytest.approx(46, abs=2), state

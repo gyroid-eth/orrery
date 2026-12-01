@@ -491,7 +491,7 @@ window.addEventListener('resize',()=>{
   measureHomes();
   if(!open)return;
   for(const b of bubbles){
-    const home=homes[b.id];
+    const home=zoomMode?(ZOOM_HOME[b.id]||{x:0,y:0}):homes[b.id];
     if(!home)continue;
     if(reduce.matches){b.x.x=home.x;b.y.x=home.y;}
     else{b.x.t=home.x;b.y.t=home.y;tune(b.x,SPRING.out[0],SPRING.out[1]);tune(b.y,SPRING.out[0],SPRING.out[1]);}
