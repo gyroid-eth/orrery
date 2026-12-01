@@ -29,6 +29,8 @@ PERMISSION_OPTION = re.compile(r'^( {0,6})([›❯])? ?([1-9])\. (\S.*)$')
 PERMISSION_FOLD = re.compile(r'^ {0,6}[↑↓] ([0-9]+) more lines?$')
 PERMISSION_RULE = re.compile(r'^[─╌\-—_]{3,}$')
 PERMISSION_FOOTER = 'Esc to cancel · Tab to amend'
+AUTO_MODE_RULE = re.compile(r'^Rule .+ overrides auto mode\.$')
+AUTO_MODE_HINT = '/permissions to let auto mode decide'
 HOOK_HEADER = re.compile(r'^\s*[|│]?\s*Hook PreToolUse:([\w.-]+) requires confirmation for this command:\s*$')
 HOOK_TAG = re.compile(r'^\s*\[[^\]]+\]')
 HOOK_TAG_END = re.compile(r'\s*\[[^\]]+\]\s*$')
@@ -124,6 +126,30 @@ def _visible(row):
     return '' if value in ('…', '...') else value
 
 
+def _without_auto_mode_notice(rows):
+    """Drop each two-line auto mode note that a rule introduces.
+
+    The note explains why auto mode asked; it belongs to neither the command
+    nor a hook reason, and it may sit before or after the hook block. Only
+    this exact shape is removed, so an unknown note keeps the fail-closed path.
+    """
+    result, after_rule, index = [], False, 0
+    while index < len(rows):
+        row = rows[index]
+        if not row.strip():
+            result.append(row)
+            index += 1
+            continue
+        if (after_rule and AUTO_MODE_RULE.fullmatch(row.strip())
+                and index + 1 < len(rows) and rows[index + 1].strip() == AUTO_MODE_HINT):
+            index += 2
+            continue
+        result.append(row)
+        after_rule = bool(PERMISSION_RULE.fullmatch(row.strip()))
+        index += 1
+    return result
+
+
 def parse_permission_screen(text, harness, command):
     """Read a Claude Bash dialog. Only a folded dialog needs the record.
 
@@ -161,6 +187,7 @@ def parse_permission_screen(text, harness, command):
     if header is not None and header and rows[header - 1].strip() and not PERMISSION_RULE.fullmatch(rows[header - 1].strip()):
         return None
     block = rows[(header + 1 if header is not None else 0):prompt]
+    block = _without_auto_mode_notice(block)
     hook_at, hook_match, after_rule = None, None, False
     for index, row in enumerate(block):
         if PERMISSION_RULE.fullmatch(row.strip()):
@@ -178,6 +205,18 @@ def parse_permission_screen(text, harness, command):
     command = [line for line in command if line]
     if not command or header is None and (hook_match is None or hook_match[1] != 'Bash'):
         return None
+    split = {}
+    if header is not None:
+        # A Bash dialog prints the description above the first rule and the
+        # command below it. Keep both halves only when each one is visible.
+        rule = next((index for index, row in enumerate(command_rows)
+                     if PERMISSION_RULE.fullmatch(row.strip())), None)
+        if rule is not None:
+            description_lines = [line for line in (_visible(row) for row in command_rows[:rule]) if line]
+            command_lines = [line for line in (_visible(row) for row in command_rows[rule + 1:]
+                                               if not PERMISSION_RULE.fullmatch(row.strip())) if line]
+            if description_lines and command_lines:
+                split = dict(description_lines=description_lines, command_lines=command_lines)
     labels = [match[4].strip() for match in options]
     fold = next((int(match[1]) for row in rows if (match := PERMISSION_FOLD.fullmatch(row))), None)
     return dict(kind='permission', harness='claude', tool='Bash', title=PERMISSION_HEADER,
@@ -188,7 +227,8 @@ def parse_permission_screen(text, harness, command):
                 summary='Bash · ' + command[0],
                 choices=[dict(id=index + 1, label=label,
                               **({'tell': True} if 'tell Claude' in label else {}))
-                         for index, label in enumerate(labels)])
+                         for index, label in enumerate(labels)],
+                **split)
 
 
 def _grow(record, lines, start, step):
@@ -210,15 +250,8 @@ def _complete(recorded, visible):
     return vi == len(visible) and ri == len(recorded)
 
 
-def permission_matches(partial, record):
-    """A visible dialog must pin the recorded command at a fixed end."""
-    if not isinstance(record, dict):
-        return False
-    body = record.get('body')
-    if record.get('name') != partial['tool'] or not isinstance(body, str):
-        return False
-    recorded = [line.strip() for line in body.splitlines() if line.strip()]
-    visible = [line.strip() for line in partial['visible'] if line.strip()]
+def _pinned(partial, recorded, visible):
+    """Compare the recorded lines with the visible ones at a fixed end."""
     if not recorded or not visible:
         return False
     if not partial.get('header'):
@@ -243,6 +276,31 @@ def permission_matches(partial, record):
             break
         vj -= count;rj -= 1
     return vj == vi and ri >= 1 and rj < len(recorded) - 1 and rj + 1 >= ri
+
+
+def permission_matches(partial, record):
+    """A visible dialog must pin the recorded command at a fixed end."""
+    if not isinstance(record, dict):
+        return False
+    body = record.get('body')
+    if record.get('name') != partial['tool'] or not isinstance(body, str):
+        return False
+    recorded = [line.strip() for line in body.splitlines() if line.strip()]
+    visible = [line.strip() for line in partial['visible'] if line.strip()]
+    if _pinned(partial, recorded, visible):
+        return True
+    # The screen prints the Bash description above the first rule while the
+    # record keeps it apart from the command. Split the frame only when the
+    # record carries a description, and pin both halves.
+    description = record.get('description')
+    description_lines = [line.strip() for line in partial.get('description_lines') or [] if line.strip()]
+    command_lines = [line.strip() for line in partial.get('command_lines') or [] if line.strip()]
+    if (not isinstance(description, str) or not description.strip()
+            or not description_lines or not command_lines):
+        return False
+    if not _complete([description.strip()], description_lines):
+        return False
+    return _pinned(partial, recorded, command_lines)
 
 
 class ApprovalNotSent(RuntimeError):
