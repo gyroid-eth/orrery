@@ -44,7 +44,7 @@ EDITOR_EXECUTABLES = {
     'dsh': {'dsh'},
     'hermes': {'hermes'},
 }
-PROMPT = re.compile(r'^(\s*(?:(?:[⌸│☤]|[\w.-]+)\s+)?)([❯›»>⌘☤])(?:[ \u00a0]+|$)(.*)')
+PROMPT = re.compile(r'^(\s*(?:(?:[⌸│☤]|[\w.-]+)\s+)?)([❯›»>⌘☤!])(?:[ \u00a0]+|$)(.*)')
 BORDER = re.compile(r'^[╭╰]?[─━]{8,}[╮╯]?$')
 CLAUDE_NAMED_BORDER = re.compile(r'^[─━]{8,}[ \t]+\S(?:.*\S)?[ \t]+[─━]+$')
 CLAUDE_SCROLLED_BORDER = re.compile(
@@ -141,6 +141,7 @@ class Frame:
     paste_lines: int | None = None
     command_ends_at_cursor: bool = False
     mcp_preparing: bool = False
+    bash_mode: bool = False
 
     @property
     def identity(self):
@@ -167,8 +168,14 @@ class Frame:
 
 
 def needs_wrapped_editor(view, text):
-    return (text is not None and view is not None and view.bracketed is None
-            and view.foreground_command in SHELLS and view.editor in EDITOR_EXECUTABLES
+    if text is None or view is None:
+        return False
+    # The launcher wraps Claude in a non-interactive shell, and a wrapped
+    # shell-mode draft must be checked against the live foreground editor.
+    if view.bash_mode and view.foreground_command in SHELLS:
+        return True
+    return (view.bracketed is None and view.foreground_command in SHELLS
+            and view.editor in EDITOR_EXECUTABLES
             and CONTROL_BYTES.search(text) is not None and not MULTILINE_CONTROLS.search(text))
 
 
@@ -556,10 +563,23 @@ def _frame(fields, lines, pane):
         left=prefix.strip()
         top=plain[start-1].strip() if start>0 else ''
         upper=bool(BORDER.fullmatch(top) or
-                   (glyph=='❯' and not left and CLAUDE_NAMED_BORDER.fullmatch(top)))
+                   (glyph in ('❯','!') and not left and CLAUDE_NAMED_BORDER.fullmatch(top)))
         tail=[row.strip() for row in plain[cursor+1:] if row.strip()]
         lower=bool(tail and BORDER.fullmatch(tail[0]))
         framed=upper and lower
+        # Claude Code draws shell mode as a colored "!" prompt glyph and
+        # stores only the command after it, so the draft lacks the marker.
+        # The launcher is either "claude", its version-named binary, or a
+        # shell when the launcher wraps it. Other harnesses can draw a similar
+        # line, so do not infer shell mode there; a shell-wrapped frame is
+        # confirmed against its foreground process before Enter.
+        bash_mode = glyph == '!' and (
+            command == 'claude' or command in SHELLS
+            or re.fullmatch(r'\d+\.\d+\.\d+', command) is not None)
+        if glyph == '!' and not bash_mode:
+            continue
+        if bash_mode and not (framed and not left and not prefix):
+            continue
         # Narrow Hermes hides the lower rule. Its status bar still sits
         # directly above the top rule, and its busy glyph stands alone.
         compact_hermes = (not lower and _hermes_framed_top(plain, start)
@@ -678,7 +698,7 @@ def _frame(fields, lines, pane):
         if dsh_paste:
             paste_lines, paste_chars = map(int, dsh_paste.groups())
         selected_command = None
-        if editor is not None and (draft.startswith('/') or hermes):
+        if editor is not None and not bash_mode and (draft.startswith('/') or hermes):
             near_menu, selected_command = SLASH_PICKERS[editor](lines, plain, start, cursor)
             menu = menu or near_menu
             footer = footer or (compact_hermes and near_menu)
@@ -708,7 +728,9 @@ def _frame(fields, lines, pane):
                      running=running, slash_view=slash_view, scrolled=scrolled,
                      draft_continues=more_below or bool(tail and not (lower or footer)),
                      paste_chars=paste_chars, codex_queue_hint=codex_queue_hint, paste_lines=paste_lines,
-                     command_ends_at_cursor=(cursor == start and SLASH_NAME.fullmatch(draft) is not None
+                     bash_mode=bash_mode,
+                     command_ends_at_cursor=(not bash_mode and cursor == start
+                                             and SLASH_NAME.fullmatch(draft) is not None
                                              and column == _row_width(line[:match.start(3)] + draft)))
     return replace(unavailable, slash_view=slash_view)
 
@@ -822,6 +844,14 @@ def ready(observed, text, *, operator=False):
     command = bare_slash(text)
     if command is not None or observed.selected:
         return command is not None and command!='/' and command==observed.draft==observed.selected_command
+    if observed.bash_mode:
+        # The shell-mode marker is not part of Claude's editor draft.
+        if not text.startswith('!') or not text[1:].strip():
+            return False
+        if observed.foreground_command in SHELLS and not observed.wrapped_editor:
+            # A shell can show a framed "!" line without Claude in front.
+            return False
+        text = text[1:]
     shown = ''.join(observed.draft.split())
     expected = ''.join(text.split())
     if observed.scrolled:
@@ -1000,6 +1030,10 @@ def submit(command,admit,pane,text,*,deadline=None,on_wait=None,claim_handoff=No
             return defer('refused', 'input_not_found')
         if before.waiting:
             return defer('refused', 'editor_waiting')
+        if before.bash_mode:
+            # An empty shell editor accepts a paste, but the next terminal
+            # Enter would run it as a command. Refuse before loading a buffer.
+            return defer('refused', 'editor_shell_mode')
         resuming=not before.empty
         digest = _notice_paste_digest(before, text)
 
