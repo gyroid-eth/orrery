@@ -1144,3 +1144,36 @@ def test_permission_preview_and_commit_use_the_question_answer_path(tmp_path):
         coordinator.close()
 
     asyncio.run(scenario())
+
+
+def test_overlong_permission_is_terminal_not_ready(tmp_path):
+    import mobile_input as mobile
+
+    async def scenario():
+        bridge = bridge_fixture(tmp_path)
+        class Resolver:
+            def read(self, b, p, deadline):
+                return {'session': 'FixtureCurie', 'pane_id': '%3',
+                        'incarnation': bridge._incarnation, 'height': 24}
+            @contextlib.contextmanager
+            def admission(self, row, deadline): yield row['proof']
+        class Permission:
+            async def inspect(self, *_):
+                return dict(state='ready', kind='permission', token='a' * 32, title='Bash command',
+                            body='x' * 8193, reason='hook', choices=[dict(id=1, label='Yes')],
+                            selected=1, default=1)
+            async def answer(self, *a, **kw): raise AssertionError('must not answer')
+        async def capture(*a, **kw): return SimpleNamespace(lines=['Do you want to proceed?', ' ❯ 1. Yes'])
+        async def get_bridge(name): return bridge if name == 'FixtureCurie' else None
+        bridge.capture_mobile_preview = capture
+        coordinator = mobile.InputCoordinator(Resolver(), get_bridge, enabled=True,
+                                              approval_for=lambda _: Permission())
+        scope = {'contract': mobile.CONTRACT, 'owner': 'fixture@example.invalid', 'reader_epoch': 'b' * 32}
+        scope['epoch'] = (await coordinator.request('capability', scope))['epoch']
+        target = (await coordinator.request('targets', dict(scope, name='FixtureCurie')))['targets'][0]
+        preview = await coordinator.request('preview', dict(scope, choice=target['choice']))
+        assert preview['approval']['state'] == 'terminal'
+        assert 'too long' in preview['approval']['message']
+        assert 'token' not in preview['approval'] and 'question' not in preview
+        coordinator.close()
+    asyncio.run(scenario())

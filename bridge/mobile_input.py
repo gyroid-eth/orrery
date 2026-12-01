@@ -535,17 +535,18 @@ class InputCoordinator:
                             value['question']={k:question[k] for k in
                                 ('token','kind','harness','mode','body','choices','draft_empty','multiple')}
                         elif question.get('kind')=='permission':
-                            if question.get('state')=='ready':
+                            if question.get('state')=='ready' and len(question.get('body','').encode('utf-8'))<=8192:
                                 row['question']=dict(question,mode='choice',multiple=False,draft_empty=True)
                                 value['approval']=dict(state='ready',token=question['token'],
-                                    title=question.get('title'),body=question['body'][:8192],
+                                    title=question.get('title'),body=question['body'],
                                     reason=(question.get('reason') or '')[:4096],
                                     choices=question['choices'],selected=question.get('selected'),
                                     default=question.get('default'))
-                            elif question.get('state')=='terminal':
+                            elif question.get('state')=='terminal' or question.get('state')=='ready':
                                 value['approval']=dict(state='terminal',title=question.get('title'),
                                     reason=(question.get('reason') or '')[:4096],
-                                    message=(question.get('message') or '')[:512],body='')
+                                    message=(question.get('message') or 'Approval needs terminal review — the command is too long to review here')[:512],
+                                    body='')
                     # Fit the complete serialized envelope, including escaped quotes.
                     budget=MAX_JSON_BYTES-len(encode_json(value))
                     size=lambda tail:len(json.dumps(tail,ensure_ascii=False).encode('utf-8'))-2
