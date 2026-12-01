@@ -25,7 +25,7 @@ def valid(payload):
                 and (not fields or fields == REF and isinstance(payload["mail_instance_id"], str)
                      and INSTANCE.fullmatch(payload["mail_instance_id"]) is not None
                      and type(payload["mail_agent_id"]) is int and payload["mail_agent_id"] > 0))
-    if action not in ("exit", "resume", "computer_use", "browser_mode", "permissions") or not valid_action(action, payload.get("value")):
+    if action not in ("exit", "resume", "computer_use", "browser_mode", "permissions", "effort") or not valid_action(action, payload.get("value")):
         return False
     fields = {"action", "ticket"} | ({"value"} if action not in {"exit", "resume"} else set())
     return set(payload) == fields and isinstance(payload["ticket"], str) and INSTANCE.fullmatch(payload["ticket"]) is not None
@@ -66,7 +66,8 @@ class MobileSessions:
                 return dict(ok=False, error="Resume was not available when the controls were opened")
             outcome = await self.actions.run(row["name"], action, payload.get("value"),
                                              ref=ref, original=row, authorized=authorized)
-            return {key:value for key,value in outcome.items() if key in {"ok", "result", "error", "warning", "stopped"}}
+            return {key:value for key,value in outcome.items()
+                    if key in {"ok", "result", "error", "warning", "stopped", "value", "pending"}}
 
         ref = {key:payload[key] for key in REF if key in payload}
         if self.actions.fresh and not ref:
@@ -98,7 +99,8 @@ class MobileSessions:
             can_resume, reason = resume_control(row, self.actions.fresh)
             resume = dict(can_resume=can_resume, resume_reason=reason)
         ticket = None
-        if can_exit or can_resume or any(control["action"] for control in controls.values()):
+        if (can_exit or can_resume or row.get("effort_live") is True
+                or any(control["action"] for control in controls.values())):
             now = time.monotonic()
             self.tickets = {key:value for key,value in self.tickets.items() if value[0] > now}
             if len(self.tickets) >= 64:

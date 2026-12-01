@@ -117,3 +117,31 @@ def test_desktop_restart_announcement_is_queued_before_phone_can_stop_the_pane()
         assert events[0]["operation"] == events[1]["operation"]
         assert events[1]["result"] == "restarted"
     asyncio.run(run())
+
+
+def test_effort_is_one_live_write_without_stopping_or_resuming():
+    async def run():
+        writes = []
+        row = dict(roster_row(running=True), effort_live=True)
+
+        async def dashboard(path, payload=None, *, timeout):
+            if path == "/api/agents":
+                return {"agents": [row]}
+            writes.append((path, payload))
+            return {"ok": True, "result": "effort", "value": payload["effort"],
+                    "applied": "next_request"}
+
+        actions = SessionActions(dashboard)
+        result = await actions.run(NAME, "effort", "high", api=67,
+                                   desktop_expected={"running": True,
+                                       "session_action_revision": row["session_action_revision"]})
+        assert result["ok"] and result["result"] == "effort"
+        assert [path for path, _ in writes] == ["/api/jump"]
+        assert writes[0][1] == {"session": NAME, "effort": "high",
+                                "expected_start": row["session_action_revision"]}
+
+        row["effort_live"] = False
+        refused = await actions.run(NAME, "effort", "high", api=67)
+        assert refused["ok"] is False and "launch" in refused["error"]
+
+    asyncio.run(run())

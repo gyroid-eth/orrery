@@ -301,6 +301,7 @@ PROXY_ROUTES = {
     "/telemetry/messages": ("/api/messages-since", ("since", "limit")),
     "/telemetry/graph": ("/api/graph", ("all", "days", "spawn_only")),
     SPAWN_CATALOG_ROUTE: ("/api/spawn-names", ()),
+    "/telemetry/connections": ("/api/connections", ()),
     "/telemetry/spawn-workspace": ("/api/spawn-workspace", ("provider", "dir")),
     "/telemetry/suggest-name": ("/api/suggest-name", ("scientist", "choices")),
     "/telemetry/spawn-status": ("/api/spawn-status", ("name", "attempt_id", "mail_instance_id", "mail_agent_id")),
@@ -2366,6 +2367,27 @@ async def proxy_dashboard(request: web.Request) -> web.Response:
             {"error": "dashboard offline"},
             status=502,
         )
+
+
+async def connection_efforts(request: web.Request) -> web.Response:
+    """Save only the declared effort keys of one connection."""
+    try:
+        if request.content_length is None or not 0 < request.content_length <= 65536:
+            raise ValueError
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError
+    except (ValueError, TypeError):
+        return web.json_response({"ok": False, "error": "Invalid connection settings"}, status=400)
+    http_session = request.app[HTTP_SESSION_KEY]
+    try:
+        async with http_session.post(DASHBOARD_URL + "/api/connection-efforts", json=body,
+                                     headers={"Cache-Control": "no-store"}) as response:
+            payload = await response.read()
+            return web.Response(body=payload, status=response.status,
+                                content_type="application/json")
+    except (ClientError, TimeoutError, OSError):
+        return web.json_response({"ok": False, "error": "dashboard offline"}, status=502)
 
 
 CONVERSATION_DASHBOARD_KEY = web.AppKey("conversation_dashboard", dict)
@@ -6437,6 +6459,8 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app.router.add_get("/telemetry/portrait", serve_portrait)
     app.router.add_get("/telemetry/sessions", serve_sessions)
     app.router.add_get(SPAWN_CATALOG_ROUTE, proxy_dashboard)
+    app.router.add_get("/telemetry/connections", proxy_dashboard)
+    app.router.add_post("/telemetry/connection-efforts", connection_efforts)
     app.router.add_get("/telemetry/spawn-workspace", proxy_dashboard)
     app.router.add_get("/telemetry/suggest-name", proxy_dashboard)
     app.router.add_get("/telemetry/spawn-status", proxy_dashboard)

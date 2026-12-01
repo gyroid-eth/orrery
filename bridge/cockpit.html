@@ -458,6 +458,12 @@
     font-variant-numeric:tabular-nums;white-space:nowrap;
   }
   .roster-context .agent-detail-meter{min-width:16px}
+  .effort-control.is-disabled{opacity:.55;cursor:default}
+  .agent-detail-effort .effort-orbit{height:20px;margin-inline:8px;min-width:96px}
+  .agent-detail-effort .effort-range{position:absolute;inset:0;width:100%;height:20px;margin:0;opacity:0;cursor:ew-resize}
+  .agent-detail-effort .effort-value{display:none}
+  .agent-detail-effort .effort-compact-word{color:var(--ink);font:12px var(--rail-sans);min-width:38px}
+  .agent-detail-effort .effort-reset{width:20px;height:20px}
   .pin-toggle{
     position:absolute;right:0;top:50%;translate:0 -50%;width:24px;height:24px;display:grid;place-items:center;
     padding:0;border:0;border-radius:5px;background:transparent;color:var(--ink-faint);
@@ -1383,6 +1389,14 @@
   .settings-reset svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
   .settings-reset:hover,.settings-reset:focus-visible{color:var(--amber);border-color:var(--hair);outline:none}
   .settings-empty{padding:18px 2px;color:var(--ink-faint);font-size:12px}
+  .connections-editor{display:grid;gap:14px;margin-top:8px}
+  .connections-row{display:grid;gap:6px;padding:10px;border:1px solid var(--hair);border-radius:8px;background:var(--panel-2)}
+  .connections-json{width:100%;min-height:118px;resize:vertical;padding:8px;border:1px solid var(--hair);border-radius:6px;
+    background:var(--panel);color:var(--ink);font:12px/1.5 var(--mono);tab-size:2}
+  .connections-json:focus-visible{outline:1px solid var(--amber)}
+  .connections-actions{display:flex;align-items:center;gap:10px}
+  .connections-status{font-size:11px;color:var(--ink-dim)}
+  .connections-status.bad{color:var(--theme-status-alert,#ff6a5d)}
   .settings-section-title{
     display:flex;align-items:center;margin-bottom:4px;color:var(--ink);
     font-family:var(--serif);font-size:16px;font-weight:500;letter-spacing:.005em;
@@ -2069,6 +2083,11 @@
           </select>
         </label>
       </div>
+    </section>
+    <section data-settings-block="connections" data-settings-label="Connections" aria-labelledby="connectionsTitle">
+      <div class="settings-section-title" id="connectionsTitle">Connections</div>
+      <div class="settings-help">Effort levels for local and OpenCode Go models. Edit the JSON and save; only these four keys of the connection change. Models that are not listed send no effort and show no slider.</div>
+      <div id="connectionsEditor" class="connections-editor"><div class="settings-help">Loading connections…</div></div>
     </section>
       </div>
       <div class="settings-empty" id="settingsFindEmpty" hidden>No setting matches that search.</div>
@@ -6787,6 +6806,79 @@ async function pollUsage(force){
 document.getElementById('settingsPopover').addEventListener('toggle',e=>{
   if(e.newState==='open')renderUsageSettings();
 });
+/* Connections: one JSON block per local / OpenCode Go connection. This is the
+   deliberately small editor; the picker still reads the same manifest. */
+const connectionsEditor=document.getElementById('connectionsEditor');
+let connectionsLoaded=false;
+function setConnectionStatus(row,text,bad=false){
+  const status=row.querySelector('.connections-status');
+  if(!status)return;
+  status.textContent=text;
+  status.classList.toggle('bad',Boolean(bad));
+}
+function renderConnections(rows){
+  connectionsEditor.replaceChildren();
+  if(!Array.isArray(rows)||!rows.length){
+    const empty=document.createElement('div');empty.className='settings-help';
+    empty.textContent='No local or OpenCode Go connection is configured.';
+    connectionsEditor.append(empty);return;
+  }
+  for(const entry of rows){
+    const block=document.createElement('div');block.className='connections-row';
+    const head=document.createElement('div');head.className='settings-row-name';
+    head.textContent=(entry.label||entry.id)+' · '+entry.id;
+    const models=document.createElement('div');models.className='settings-help';
+    models.textContent='models: '+((entry.models||[]).join(', ')||'discovered');
+    const area=document.createElement('textarea');area.className='connections-json';
+    area.spellcheck=false;area.setAttribute('aria-label','Effort levels for '+entry.id);
+    area.value=JSON.stringify({efforts:entry.efforts||[],default_effort:entry.default_effort??null,
+      model_efforts:entry.model_efforts||{},model_effort_defaults:entry.model_effort_defaults||{}},null,2);
+    const actions=document.createElement('div');actions.className='connections-actions';
+    const save=document.createElement('button');save.type='button';
+    save.className='oc-btn oc-btn--quiet oc-btn--s';save.textContent='Save';
+    const status=document.createElement('span');status.className='connections-status';
+    save.onclick=async()=>{
+      let value;
+      try{value=JSON.parse(area.value);}catch(_){setConnectionStatus(block,'Not valid JSON',true);return;}
+      if(!value||typeof value!=='object'||Array.isArray(value)){setConnectionStatus(block,'Expected a JSON object',true);return;}
+      save.disabled=true;setConnectionStatus(block,'Saving…');
+      try{
+        const response=await fetch('/telemetry/connection-efforts',{method:'POST',
+          headers:{'Content-Type':'application/json'},cache:'no-store',
+          body:JSON.stringify({connection:entry.id,efforts:value.efforts??[],
+            default_effort:value.default_effort??null,model_efforts:value.model_efforts??{},
+            model_effort_defaults:value.model_effort_defaults??{}})});
+        const result=await response.json().catch(()=>null);
+        if(!response.ok||!result?.ok)throw new Error(result?.error||('HTTP '+response.status));
+        Object.assign(entry,result.connection||{},value);
+        setConnectionStatus(block,'Saved · previous file kept as a backup');
+      }catch(error){
+        setConnectionStatus(block,String(error.message||error),true);
+      }finally{save.disabled=false;}
+    };
+    actions.append(save,status);
+    block.append(head,models,area,actions);
+    connectionsEditor.append(block);
+  }
+}
+async function loadConnections(force=false){
+  if(connectionsLoaded&&!force)return;
+  try{
+    const response=await fetch('/telemetry/connections',{cache:'no-store'});
+    const result=await response.json().catch(()=>null);
+    connectionsLoaded=response.ok;
+    renderConnections(result?.connections||[]);
+    if(!response.ok)connectionsEditor.firstChild?.append?.(' ('+(result?.error||response.status)+')');
+  }catch(_){
+    connectionsEditor.replaceChildren();
+    const failed=document.createElement('div');failed.className='settings-help';
+    failed.textContent='Telemetry is offline; connections cannot be read.';
+    connectionsEditor.append(failed);
+  }
+}
+document.getElementById('settingsPopover').addEventListener('toggle',e=>{
+  if(e.newState==='open')loadConnections();
+});
 document.getElementById('usagePopover').addEventListener('toggle',e=>{
   // Read what is left checks off once the numbers were open and are closed again.
   if(e.newState==='open'){renderUsagePopover(true);pollUsage(false);}
@@ -7604,6 +7696,9 @@ function agentDetailModel(a,homeDir,hiddenChildren=[],api=null,busy=false,pendin
     permissions:Boolean(a.harness_kind||a.lifecycle==='persistent'||a.surface==='codex-app'||permissionConversationOnly(a)||
       a.computer_use||typeof a.browser_use==='boolean'||a.permission_controls),
     model:text(a.model_id),harness:AGENT_DETAIL_HARNESSES.get(a.harness_kind)??null,effort:text(a.effort),
+    efforts:Array.isArray(a.efforts)&&a.efforts.length?a.efforts:null,
+    effort_default:text(a.effort_default),effort_live:a.effort_live===true,
+    effort_source:text(a.effort_source),
     tokens:Number.isSafeInteger(a.ctx_window_tokens)&&a.ctx_window_tokens>0?a.ctx_window_tokens:null,
     used:agentContextUsed(a),
     directory,cwd,hiddenChildren
@@ -7701,7 +7796,11 @@ function agentDetailHTML(detail,mini=false){
       ${detail.tokens===null?'':`<span>${AGENT_DETAIL_TOKENS.format(detail.tokens)}</span>`}
       ${detail.used===null?'':`<span class="agent-detail-meter${detail.used>CONTEXT_HOT_PERCENT?' hot':''}" aria-hidden="true"><i style="width:${detail.used}%"></i></span><strong>${detail.used}%</strong>`}
     </span>`):'';
-  const runtime=harness+text('effort','Effort',detail.effort);
+  const effortSource=detail.effort_source&&detail.effort_source!=='unknown'?' · '+detail.effort_source:'';
+  const effortRow=detail.efforts?`<div class="agent-detail-item agent-detail-effort" role="group"
+    title="${esc('Effort'+(detail.effort?': '+detail.effort:'')+effortSource)}">
+    ${agentDetailIcon('effort')}<span class="agent-detail-value"><span class="effort-detail-host"></span></span></div>`:'';
+  const runtime=harness+text('effort','Effort',detail.efforts?null:detail.effort)+effortRow;
   return `${name}${identity}${agentDetailPermissions(detail)}${group('meta',model+group('runtime',runtime)+contextRow+directory)}`;
 }
 function isMiniDetailAnchor(el){return el?.classList.contains('mini-agent');}
@@ -7736,14 +7835,17 @@ function showAgentDetail(el){
   detailAnchor=el;
   const row=rosterRowsByName.get(a.name);
   const hiddenChildren=row?.folded?rosterRows.slice(row.index+1,row.end).map(child=>child.name):[];
-  const html=agentDetailHTML(agentDetailModel(a,hostPlatform.home_dir,hiddenChildren,permissionApi,
-    bulkActionBusy||permissionChangeBusy,pendingAgentAction(a.name)),mini);
+  const detailModel=agentDetailModel(a,hostPlatform.home_dir,hiddenChildren,permissionApi,
+    bulkActionBusy||permissionChangeBusy,pendingAgentAction(a.name));
+  const html=agentDetailHTML(detailModel,mini);
   const focused=agentDetail.contains(document.activeElement)?document.activeElement:null;
   const mount=mini?detailGraphDivider:el;
   agentDetail.toggleAttribute('data-mini-dock',mini);
   if(mount.nextElementSibling!==agentDetail)mount.after(agentDetail);
   if(detailRendered!==html){
     agentDetail.innerHTML=html;detailRendered=html;
+    const effortHost=agentDetail.querySelector('.effort-detail-host');
+    if(effortHost)mountEffort(effortHost,detailModel,true);
     const replacement=focused?.matches('[data-browser]')?agentDetail.querySelector(`[data-browser="${focused.dataset.browser}"]`):
       focused?.matches('[data-computer]')?agentDetail.querySelector(`[data-computer="${focused.dataset.computer}"]`):null;
     if(focused&&focused!==agentDetail&&(!replacement||replacement.disabled))el.focus({preventScroll:true});
@@ -8214,6 +8316,102 @@ function paintTile(el,a){
   paintRosterRuntime(el,a,action==='Restarting'?`${action}…`:starting);
   paintPinnedTileState(el,a.name);
   paintBulkTileState(el,a);
+}
+/* ── per-agent effort: one value, two cards ───────────────────────────
+   The left card and the detail card mount the same control. A drag updates
+   both immediately; only the release (onCommit) sends one request. */
+const effortControllers=new Map();
+const effortBusy=new Set();
+let effortChangeSupported=null;
+async function effortChangeAvailable(){
+  if(effortChangeSupported!==null)return effortChangeSupported;
+  try{
+    const response=await fetch('/api/version',{cache:'no-store'});
+    const value=await response.json();
+    effortChangeSupported=response.ok&&value?.effort_change===true
+      &&value?.session_action_revision===true;
+  }catch(_){effortChangeSupported=false;}
+  return effortChangeSupported;
+}
+function effortInfoOf(agent){
+  const levels=Array.isArray(agent?.efforts)&&agent.efforts.length?agent.efforts:null;
+  return {levels,value:typeof agent?.effort==='string'?agent.effort:null,
+    fallback:typeof agent?.effort_default==='string'?agent.effort_default:null,
+    live:agent?.effort_live===true,source:typeof agent?.effort_source==='string'?agent.effort_source:'unknown'};
+}
+function effortController(agent){
+  const info=effortInfoOf(agent);
+  let state=effortControllers.get(agent.name);
+  if(!state){state={name:agent.name,views:new Set(),saved:info.value};effortControllers.set(agent.name,state);}
+  state.levels=info.levels;state.fallback=info.fallback;state.live=info.live;state.source=info.source;
+  if(!effortBusy.has(agent.name)&&performance.now()>(state.editingUntil||0)){
+    state.value=info.value;
+    // A pending write is not a committed value yet; keep the last confirmed
+    // one so choosing it again still sends a request.
+    if(info.source!=='pending')state.saved=info.value;
+  }
+  return state;
+}
+function effortReason(state){
+  if(state.live)return '';
+  return 'This harness uses its launch effort only.';
+}
+function syncEffortViews(name){
+  const state=effortControllers.get(name);if(!state)return;
+  for(const view of state.views){
+    if(!view.host.isConnected){state.views.delete(view);continue;}
+    view.setValue(state.value);
+    view.setDisabled(!state.live,effortReason(state));
+  }
+}
+function mountEffort(host,agent,compact){
+  const state=effortController(agent);
+  const view=EffortSlider.mount(host,{levels:state.levels,value:state.value,fallback:state.fallback,
+    compact,disabled:!state.live,reason:effortReason(state),
+    onChange:value=>{state.value=value;state.editingUntil=performance.now()+2500;syncEffortViews(state.name);},
+    onCommit:value=>commitEffort(state.name,value)});
+  if(!view)return null;
+  view.host=host;state.views.add(view);
+  return view;
+}
+function effortExpected(agent){
+  const fields=['history_session_id','harness_kind','parent_state','project_key','permission_managed_launch',
+    'created','running','category','program','session_action_revision'];
+  return Object.fromEntries(fields.filter(field=>agent[field]!==undefined).map(field=>[field,agent[field]]));
+}
+async function commitEffort(name,value){
+  const state=effortControllers.get(name);
+  const agent=currentAgentNamed(name);
+  if(!state||!agent||!state.live||effortBusy.has(name))return;
+  // Compare with what the slider currently shows: during pending, the confirmed
+  // value is older and choosing it again must send a real change.
+  if(value===state.value)return;
+  const previous=state.saved;
+  effortBusy.add(name);
+  try{
+    const api=permissionApi??await loadPermissionApi(true);
+    if(!(api>=45)||!(await effortChangeAvailable()))
+      throw new Error('Update Telemetry to change effort from the card');
+    const result=await postBulkAgentAction('session-action',{
+      session:name,action:'effort',value,api,expected:effortExpected(agent)});
+    state.value=result.value??value;
+    if(result.pending===true){
+      // Keep the chosen value on the slider until the plugin acknowledges it.
+      state.source='pending';
+    }else{
+      state.saved=state.value;
+    }
+    syncEffortViews(name);
+    const label=OrreryDemo.mask(name);
+    const pending=result.pending===true?' (pending — applied from the next request)':'';
+    const effective=result.value??null;
+    showToast(effective!==null?`${label} will use ${effective} from the next request.${pending}`
+      :`${label} will use the adapter default from the next request.${pending}`,false);
+  }catch(error){
+    state.value=previous;
+    syncEffortViews(name);
+    showToast(OrreryDemo.mask(String(error?.message||error).replace(/\s+/g,' ').trim()),true);
+  }finally{effortBusy.delete(name);}
 }
 function paintRosterRuntime(el,agent,starting){
   const runtime=el.querySelector('.roster-runtime'),model=runtime.firstElementChild,context=runtime.lastElementChild;
@@ -10096,9 +10294,14 @@ function renderModels(){
 function effortsForModel(provider,model){
   const selected=provider&&(provider.models||[]).find(m=>m.id===model&&(!Number.isInteger(m.url_index)||m.url_index===selUrlIndex)&&(!m.url_key||m.url_key===selUrlKey));
   const harness=provider&&selected&&SpawnPicker.harnesses(provider,selected).find(h=>h.id===selHarness);
-  if(harness&&Object.hasOwn(harness,'efforts'))return {
-    efforts:Array.isArray(harness.efforts)&&harness.efforts.length?harness.efforts:null,
-    fallback:harness.default_effort||null,source:harness.effort_source||'unknown'};
+  if(harness&&Object.hasOwn(harness,'efforts')){
+    if(harness.efforts!==null)return {
+      efforts:Array.isArray(harness.efforts)&&harness.efforts.length?harness.efforts:null,
+      fallback:harness.default_effort||null,source:harness.effort_source||'unknown'};
+    // An unreported harness falls to the model's declared list only; a model
+    // with no list must not inherit the provider-level guess.
+    if(!Object.hasOwn(selected,'efforts'))return {efforts:null,fallback:null,source:'unknown'};
+  }
   const levels=value=>Array.isArray(value)&&value.length?value:null;
   const providerDefault=provider&&provider.effort_default||null;
   const ownDefault=selected&&Object.hasOwn(selected,'effort_default');

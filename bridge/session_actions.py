@@ -42,9 +42,14 @@ def message(value):
     return " ".join(value.split())[:500] if isinstance(value, str) else ""
 
 
+EFFORT = re.compile(r"[a-z][a-z0-9_-]{0,31}\Z")
+
+
 def valid_action(action, value):
     if action in {"exit", "resume"}:
         return value is None
+    if action == "effort":
+        return value is None or (isinstance(value, str) and EFFORT.fullmatch(value) is not None)
     if action == "computer_use":
         return value in COMPUTER
     if action == "browser_mode":
@@ -327,6 +332,15 @@ class SessionActions:
                 self.active[name] = "exiting"
                 await self._stop(row, ref, authorized, history=history)
                 result = dict(ok=True, result="exited", stopped=True)
+            elif action == "effort":
+                # A per-request change: no stop, no restart, no resume.
+                if row.get("effort_live") is not True:
+                    raise Refused("This harness uses its launch effort only.")
+                changed = await self._write(authorized, "/api/jump",
+                    {"session": name, "effort": value, "expected_start": start(row)},
+                    stage="effort", timeout=20)
+                result = dict(ok=True, result="effort", value=changed.get("value"),
+                              pending=changed.get("pending") is True)
             elif action == "resume":
                 can_resume, reason = resume_control(row, self.fresh)
                 if not can_resume:
