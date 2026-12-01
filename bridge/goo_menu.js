@@ -237,6 +237,10 @@ function render(){
 function focusableBubbles(){
   return zoomMode?bubbles.filter(b=>Boolean(ZOOM_HOME[b.id])):bubbles;
 }
+function inGraph(node){
+  const viewport=document.getElementById('miniGraphViewport');
+  return Boolean(viewport&&node&&viewport.contains(node));
+}
 function enterZoom(button){
   zoomMode=true;
   openedByHover=false;
@@ -454,7 +458,7 @@ wrap.addEventListener('pointerleave',event=>{
   if(event.pointerType!=='mouse')return;
   suppressHover=false;
   clearTimeout(hoverTimer);
-  if(!open)return;
+  if(!open||zoomMode)return;
   leaveTimer=setTimeout(()=>{
     if(!wrap.contains(document.activeElement))setOpen(false);
   },550);
@@ -465,7 +469,9 @@ document.getElementById('gooMenu').addEventListener('pointerenter',()=>{
 });
 wrap.addEventListener('focusout',event=>{
   if(!open)return;
-  if(wrap.contains(event.relatedTarget))return;
+  const to=event.relatedTarget;
+  if(wrap.contains(to))return;
+  if(zoomMode&&(to===null||to===document.body||to===document.documentElement||inGraph(to)))return;
   setTimeout(()=>{if(open&&!wrap.contains(document.activeElement))setOpen(false);},0);
 });
 

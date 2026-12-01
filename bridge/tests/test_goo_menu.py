@@ -589,3 +589,66 @@ def test_zoom_mode_stays_compact_in_a_260px_pane(tour_browser):
         open:OrreryGoo.isOpen(),transform:by('Zoom in').style.transform};})()""")
     assert state['other'] < .05, state
     assert state['zoom'] == pytest.approx(46, abs=2), state
+
+
+def test_real_mouse_graph_input_does_not_close_the_zoom_row(tour_browser):
+    client, evaluate = tour_browser
+    open_goo(evaluate)
+    evaluate("document.querySelectorAll('.flight-guide,.flight-ring,.flight-here')"
+             ".forEach(e=>{e.hidden=true;})")
+    time.sleep(.2)
+    evaluate("document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:"
+             "[{name:'FixtureNode',provider:'openai',running:true,act_state:'work'}]}}))")
+    time.sleep(.2)
+
+    def point(selector, fx=.5, fy=.5):
+        return evaluate("(()=>{const r=document.querySelector(%r).getBoundingClientRect();"
+                        "return {x:r.left+r.width*%s,y:r.top+r.height*%s};})()"
+                        % (selector, fx, fy))
+
+    def press(point, kind='mousePressed'):
+        client.call('Input.dispatchMouseEvent', type=kind, x=point['x'], y=point['y'],
+                    button='left', buttons=1, clickCount=1)
+
+    def release(point):
+        client.call('Input.dispatchMouseEvent', type='mouseReleased', x=point['x'],
+                    y=point['y'], button='left', buttons=0, clickCount=1)
+
+    plus = point('.goo-bubble[aria-label^="Zoom in"]')
+    hit = evaluate("(()=>{const e=document.elementFromPoint(%s,%s);"
+                   "const b=e&&e.closest('.goo-bubble');return b?b.outerHTML:'';})()"
+                   % (plus['x'], plus['y']))
+    assert 'goo-bubble' in hit, hit
+    press(plus); release(plus)
+    assert wait(evaluate, "OrreryRail.miniZoom()>1.2")
+    first = evaluate("OrreryRail.miniZoom()")
+    graph = point('#miniGraphViewport', .2, .8)
+    press(graph)
+    client.call('Input.dispatchMouseEvent', type='mouseMoved', x=graph['x']+30,
+                y=graph['y']-20, button='left', buttons=1)
+    release({'x': graph['x']+30, 'y': graph['y']-20})
+    client.call('Input.dispatchMouseEvent', type='mouseMoved', x=700, y=420)
+    time.sleep(1.0)
+    assert evaluate("OrreryGoo.isOpen()") is True
+    assert evaluate("""(()=>{const p=[...document.querySelectorAll('.goo-bubble')]
+      .find(b=>b.getAttribute('aria-label')==='Planetarium');
+      return parseFloat(getComputedStyle(p).opacity)<.05;})()""") is True
+    plus = point('.goo-bubble[aria-label^="Zoom in"]')
+    press(plus); release(plus)
+    assert wait(evaluate, "OrreryRail.miniZoom()>1.2*%s" % first)
+
+    node = point('#orrery [data-agent=FixtureNode] .orrery-hit')
+    press(node); release(node)
+    assert evaluate("OrreryGoo.isOpen()") is True
+    outside = point('.screen')
+    press(outside); release(outside)
+    assert wait(evaluate, "!OrreryGoo.isOpen()")
+
+    open_goo(evaluate)
+    evaluate("document.querySelector('.goo-bubble[aria-label^=\"Zoom in\"]').focus()")
+    for _ in range(2):
+        client.call('Input.dispatchKeyEvent', type='keyDown', key='Tab', code='Tab',
+                    windowsVirtualKeyCode=9)
+        client.call('Input.dispatchKeyEvent', type='keyUp', key='Tab', code='Tab',
+                    windowsVirtualKeyCode=9)
+    assert wait(evaluate, "!OrreryGoo.isOpen()")
