@@ -1,0 +1,118 @@
+/* The right-pane Goo menu. One origin, eight droplets, cockpit atoms.
+   Shape and springs follow the Goo Menu reference; colour, type and radii
+   are the cockpit's (button_language.css / theme_core.js). */
+
+.mail-head{position:relative;z-index:30;overflow:visible}
+.goo-wrap{
+  --goo-object:var(--elev);
+  --goo-hair:rgb(255 255 255 / .06);
+  --goo-shadow:rgb(0 0 0 / .38);
+  position:relative;width:34px;height:34px;flex:none;margin-left:2px;z-index:40;
+}
+html[data-color-theme="light"] .goo-wrap{
+  --goo-object:var(--panel);
+  --goo-hair:rgb(37 35 31 / .10);
+  --goo-shadow:rgb(37 35 31 / .20);
+}
+.col.mail{--goo-veil:rgb(5 7 10 / .38)}
+html[data-color-theme="light"] .col.mail{--goo-veil:rgb(37 35 31 / .08)}
+.col.mail::after{
+  content:"";position:absolute;inset:var(--head-h) 0 0;z-index:20;
+  background:var(--goo-veil);opacity:0;pointer-events:none;
+  transition:opacity .2s var(--oc-ease,cubic-bezier(.2,.7,.2,1));
+}
+.col.mail:has(.goo-wrap.is-open)::after{opacity:1}
+
+.goo{position:absolute;right:17px;top:50%;width:0;height:0;z-index:2}
+.goo-layer{
+  position:absolute;left:-380px;top:-17px;width:400px;height:300px;
+  filter:url(#goo-filter) drop-shadow(0 8px 16px var(--goo-shadow));
+  pointer-events:none;
+}
+.goo-ui{position:absolute;left:-380px;top:-17px;width:400px;height:300px;pointer-events:none}
+.goo-blob{
+  position:absolute;left:0;top:0;width:38px;height:38px;
+  border-radius:50%;background:var(--goo-object);will-change:transform;
+}
+.goo-blob-main{transform-origin:100% 50%;border-radius:999px}
+
+.goo-bubble{
+  position:absolute;left:0;top:0;width:38px;height:38px;
+  min-width:0;min-height:0;padding:0;border:0;border-radius:50%;
+  background:transparent;color:var(--ink-dim);display:grid;place-items:center;
+  cursor:pointer;outline:none;pointer-events:auto;touch-action:manipulation;
+}
+.goo-bubble .oc-icon{display:block;width:16px;height:16px}
+.goo-bubble:hover,.goo-bubble:focus-visible{background:transparent;color:var(--ink)}
+.goo-bubble.is-on{color:var(--amber)}
+.goo-bubble[aria-disabled="true"]{opacity:.34;cursor:default}
+.goo-bubble.is-on::after{
+  content:"";position:absolute;right:5.5px;bottom:5.5px;width:5px;height:5px;
+  border-radius:50%;background:var(--amber);box-shadow:0 0 0 2px var(--goo-object);
+}
+
+.goo-anchor{
+  position:absolute;left:0;top:0;width:34px;height:34px;
+  min-width:0;min-height:0;--oc-size:34px;--oc-icon:16px;
+  border:1px solid transparent;border-radius:999px;
+  background:transparent;color:var(--ink-dim);overflow:hidden;z-index:3;
+  transform-origin:100% 50%;transition:none;
+  box-shadow:inset 0 0 0 1px var(--goo-hair);
+}
+.goo-anchor:hover{background:transparent;color:var(--ink)}
+.goo-anchor > .oc-icon{
+  width:16px;height:16px;transition:none;transform-origin:50% 50%;
+}
+.goo-anchor.toasting > .oc-icon{opacity:0}
+.goo-toast{
+  position:absolute;left:9px;top:50%;transform:translateY(-50%);
+  display:flex;align-items:center;gap:6px;white-space:nowrap;
+  font:500 11.5px/1 var(--rail-sans,'IBM Plex Sans',system-ui,sans-serif);
+  letter-spacing:.01em;color:var(--ink);
+  opacity:0;filter:blur(4px);transition:opacity .15s,filter .15s;pointer-events:none;
+}
+.goo-toast .oc-icon{width:14px;height:14px;flex:none;color:var(--amber)}
+.goo-anchor.toasting .goo-toast{opacity:1;filter:none;transition:opacity .32s .08s,filter .32s .08s}
+.goo-count{
+  position:absolute;top:-4px;right:-4px;z-index:4;
+  min-width:15px;height:15px;padding:0 4px;border-radius:999px;
+  background:var(--amber);color:var(--oc-primary-ink,#1b1308);
+  font:600 9px/15px var(--rail-sans,'IBM Plex Sans',system-ui,sans-serif);
+  text-align:center;box-shadow:0 0 0 2px var(--panel);
+  pointer-events:none;transition:opacity .18s,transform .18s;
+}
+.goo-count[hidden]{display:none}
+.goo-wrap.is-open .goo-count,
+.goo-wrap:has(.goo-anchor.toasting) .goo-count{opacity:0;transform:scale(.7)}
+
+.sr-only{
+  position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;
+  clip:rect(0 0 0 0);white-space:nowrap;border:0;
+}
+@media (prefers-reduced-motion:reduce){
+  .goo-anchor > .oc-icon,.goo-toast,.goo-count{transition:none}
+}
+
+/* The shared button styles load after this sheet; these IDs keep the goo's
+   geometry and transparent surface even when button_language.css wins the
+   equal-specificity cascade. */
+#gooWrap .goo-anchor{
+  --oc-size:34px;--oc-icon:16px;
+  width:34px;height:34px;min-width:0;min-height:0;
+  border-radius:999px;background:transparent;color:var(--ink-dim);
+}
+#gooWrap .goo-anchor:hover{background:transparent;color:var(--ink)}
+#gooWrap .goo-anchor:focus-visible{box-shadow:0 0 0 2px var(--theme-focus-ring,var(--amber))}
+#gooWrap .goo-anchor > .oc-icon{width:16px;height:16px;transition:none}
+#gooUI .goo-bubble{
+  position:absolute;left:0;top:0;width:38px;height:38px;
+  min-width:0;min-height:0;padding:0;border:0;
+  border-radius:50%;background:transparent;color:var(--ink-dim);
+  display:grid;place-items:center;box-shadow:none;
+}
+#gooUI .goo-bubble:hover,
+#gooUI .goo-bubble:focus-visible{background:transparent;color:var(--ink)}
+#gooUI .goo-bubble:focus-visible{box-shadow:0 0 0 2px var(--theme-focus-ring,var(--amber))}
+#gooUI .goo-bubble.is-on{color:var(--amber)}
+#gooUI .goo-bubble[aria-disabled="true"]{opacity:.34;cursor:default}
+#gooUI .goo-bubble .oc-icon{width:16px;height:16px}

@@ -8,7 +8,7 @@ const STEPS=Object.freeze([
   {id:'full-shiritori',title:'Delegate a game of shiritori',target:'#promptInput',copy:'Use the workshop prompt below and send it to your parent agent to create one child with the installed delegate skill and play over ORRERY Mail. This step checks off after a fresh parent–child Mail round trip; let all three rounds finish.'},
   {id:'full-split',title:'Work side by side',target:'.col.roster',copy:'Modifier-click your parent and child in the agent list to show both terminals together. Use ⌘click on macOS or Ctrl+click on WSL.'},
   {id:'full-drag',title:'Move a pane',target:'.tabstrip',copy:'Drag a pane tab or split label to move it, or move a floating pane by its header. You can arrange the workspace around your task.'},
-  {id:'full-planetarium',title:'Open Planetarium',target:'#planetariumBtn',copy:'Open Planetarium to see who spawned whom. Find the parent and child from your game, then close the view.'},
+  {id:'full-planetarium',title:'Open Planetarium',target:'#gooAnchor',copy:'Open Planetarium to see who spawned whom. Find the parent and child from your game, then close the view.'},
   {id:'full-usage',title:'Read what is left',target:'#usageBtn',copy:'Open Usage left to see the remaining account allowance and when its windows reset, then close it. Stale and unavailable readings are labelled.',manual:'I’ve seen it'},
   {id:'full-telemetry',title:'Open Telemetry',target:'#networkBtn',copy:'Open Telemetry for the crew’s status and history. Fold or move this checklist when it covers a control.'},
   {id:'full-exit',title:'Exit from Deck',target:'#networkOverlay',copy:'On Deck, use EXIT on the shiritori child after the game has finished, then confirm. EXIT asks it to finish gracefully; your parent stays available.'},

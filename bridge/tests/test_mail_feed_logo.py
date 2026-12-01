@@ -36,7 +36,9 @@ def prepare(cockpit, *, recipient=True):
       """)
     wait("Boolean(findRequest('Review the fixture change'))")
     if recipient:
-        js("document.getElementById('mailViewBtn').click()")
+        js("if(OrreryMail.state().timeline)OrreryMail.toggleOrder()")
+    else:
+        js("if(!OrreryMail.state().timeline)OrreryMail.toggleOrder()")
     return js, wait, client
 
 
@@ -57,26 +59,22 @@ def test_assignments_group_under_direct_recipients_and_only_show_reply_arrival(c
 
 def test_keyboard_route_and_filter_preserve_the_assignment(cockpit):
     js, wait, client = prepare(cockpit)
-    js("document.getElementById('mailGraphBtn').click()")
-    assert js("document.getElementById('orrery').hasAttribute('hidden')")
-    assert js("document.getElementById('mailSelectedRoute').hidden")
-    js("document.getElementById('mailGraphBtn').click()")
     assert not js("document.getElementById('orrery').hasAttribute('hidden')")
+    assert js("document.getElementById('mailSelectedRoute').hidden")
     js("""window.kept=requestAction('Review the fixture change');kept.focus();
       window.lastRoute=null;document.addEventListener('oc:mail-route',e=>{window.lastRoute=e.detail});
       kept.blur();kept.focus();""")
     assert js('lastRoute') == {'sender': 'LeadNode', 'recipients': ['BuildNode']}
     assert js("document.querySelectorAll('#orrery .orrery-mail-focus path').length") == 2
-    js("document.getElementById('mailGraphBtn').click()")
-    js("document.getElementById('mailFilterBtn').click()")
+    js("OrreryMail.openFilterPanel()")
     wait("document.activeElement.textContent==='Awaiting a reply'")
     js("document.activeElement.click()")
     assert not js("Boolean(findRequest('Review the fixture change'))")
     assert js("Boolean(findRequest('Check the generated logs'))")
     assert js("document.querySelectorAll('.mail-request').length") == 1
     assert js("document.querySelectorAll('.mail-assignee').length") == 1
-    assert js("document.activeElement.id") == 'mailFilterBtn'
-    js("""document.getElementById('mailFilterBtn').click();document.activeElement.click();
+    assert js("document.activeElement.id") == 'gooAnchor'
+    js("""OrreryMail.openFilterPanel();document.activeElement.click();
       requestAction('Review the fixture change').focus();""")
     client.call('Input.dispatchKeyEvent', type='keyDown', key='Enter', code='Enter', windowsVirtualKeyCode=13, text='\r')
     client.call('Input.dispatchKeyEvent', type='keyUp', key='Enter', code='Enter', windowsVirtualKeyCode=13)
@@ -129,7 +127,7 @@ def test_thread_load_keeps_scroll_and_focus_during_live_arrival(cockpit):
 
 def test_timeline_orders_requests_and_shares_both_kinds_of_reply_link(cockpit):
     js, wait, _ = prepare(cockpit, recipient=False)
-    assert js("document.getElementById('mailViewBtn').title") == 'Group by recipient'
+    assert js("OrreryMail.state().timeline") is False
     js("""emitFixtureMail([feedMessages[2],
       {id:120,sender:'LeadNode',recipients:['BuildNode','WatchNode'],subject:'Run both checks',ts:2000000006},
       {id:121,sender:'WatchNode',recipients:['LeadNode'],subject:'Watch report',ts:2000000007,body_md:'Report one'},
@@ -147,7 +145,7 @@ def test_timeline_orders_requests_and_shares_both_kinds_of_reply_link(cockpit):
     js("document.querySelector('.mail-timeline-replies [data-reply=\"121\"]').click()")
     wait("document.querySelector('.mail-md')?.textContent==='Report one'")
     assert js("document.getElementById('mailSelectedRoute').getAttribute('aria-label')") == 'WatchNode to LeadNode'
-    js("document.getElementById('mailViewBtn').click()")
+    js("OrreryMail.toggleOrder()")
     assert js("localStorage.getItem('oc-mail-view')") == 'recipient'
     assert js("document.querySelectorAll('.mail-assignee').length") == 3
     assert js("document.querySelectorAll('.mail-request').length") == 5
@@ -160,8 +158,8 @@ def test_saved_recipient_mode_is_respected_and_mail_uses_compact_type(cockpit):
     assert js("getComputedStyle(document.querySelector('.mail-head')).fontSize") == '13px'
     client.call('Page.addScriptToEvaluateOnNewDocument', source="localStorage.setItem('oc-mail-view','recipient');")
     client.call('Page.reload', ignoreCache=True)
-    wait("Boolean(document.getElementById('mailViewBtn')?.querySelector('svg'))")
-    assert js("document.getElementById('mailViewBtn').title") == 'Show thread timeline'
+    wait("Boolean(document.getElementById('gooAnchor')?.querySelector('svg'))")
+    assert js("OrreryMail.state().timeline") is False
 
 
 @pytest.mark.parametrize('original_id_thread', [False, True])
@@ -223,7 +221,7 @@ def test_ambiguous_reverse_reports_leave_requests_waiting(cockpit):
     assert js("findRequest('Check the older run').title") == 'Open request. Awaiting a reply'
     assert js("findRequest('Check the generated logs').title") == 'Open request. Awaiting a reply'
     assert js("Boolean(findRequest('Additional report'))")
-    js("""document.getElementById('mailFilterBtn').click();document.activeElement.click();""")
+    js("""OrreryMail.openFilterPanel();document.activeElement.click();""")
     assert not js("Boolean(findRequest('Release notice'))")
     assert js("Boolean(findRequest('Check the older run'))")
     assert js("Boolean(findRequest('Check the newer run'))")
@@ -246,7 +244,7 @@ def test_explicit_original_id_wins_and_other_deliveries_are_kept(cockpit, recipi
         'Open request: Explicit first report, DeskNode to AuditNode.')
     assert js("requestAction('Possible trace report').getAttribute('aria-label')").startswith(
         'Open request: Possible trace report, DeskNode to WatchNode.')
-    js("""document.getElementById('mailFilterBtn').click();document.activeElement.click();""")
+    js("""OrreryMail.openFilterPanel();document.activeElement.click();""")
     assert not js("Boolean(findRequest('First trace request'))")
     assert js("Boolean(findRequest('Second trace request'))")
     assert js("""Boolean(findRequest('Second trace request').closest('.mail-assignment')

@@ -429,7 +429,6 @@ def test_dom_map_never_draws_crossing_leaders_while_the_window_changes(tour_brow
     """
     client, evaluate = tour_browser
     seen, bad = set(), []
-    evaluate("if(!document.getElementById('orrery').hasAttribute('hidden'))document.getElementById('mailGraphBtn').click()")
 
     def check(width, height):
         client.call('Emulation.setDeviceMetricsOverride', width=width, height=height, deviceScaleFactor=1, mobile=False)
@@ -447,7 +446,7 @@ def test_dom_map_never_draws_crossing_leaders_while_the_window_changes(tour_brow
     # The taller composer reaches the smallest labelled scale below the sweep.
     check(1200, 640)
     # Also exercise the map after expanding the mini graph.
-    evaluate("document.getElementById('helpMapBtn').click();document.getElementById('mailGraphBtn').click()")
+    evaluate("document.getElementById('helpMapBtn').click()")
     check(1200, 600)
     assert bad == []
     assert seen >= {'scale0', 'scale1', 'scale2', 'scale3', 'legend'}, seen
@@ -665,13 +664,21 @@ def test_dom_the_here_tag_covers_no_control_brand_clock_or_terminal(tour_browser
     assert covered == []
 
 
-@pytest.mark.parametrize('step,target', [('full-planetarium', 'planetariumBtn'), ('full-telemetry', 'networkBtn')])
+@pytest.mark.parametrize('step,target', [('full-planetarium', 'gooAnchor'), ('full-telemetry', 'networkBtn')])
 def test_dom_a_small_header_button_still_gets_its_tag(tour_browser, step, target):
     # Its neighbours are buttons and the clock, and below it is the panel:
     # the tag goes in the panel's empty top strip, clear of its words.
+    import time
     _, evaluate = tour_browser
-    state = evaluate("""(()=>{OrreryTour.firstFlight.el.querySelector('.flight-close').click();
-      const t=OrreryFullTour.checklist;t.state.reset();t.show();t.state.goTo(%s);t.show();})();""" % json.dumps(step) + RING_STATE)
+    evaluate("""(()=>{OrreryTour.firstFlight.el.querySelector('.flight-close').click();
+      const t=OrreryFullTour.checklist;t.state.reset();t.show();t.state.goTo(%s);t.show();})();""" % json.dumps(step))
+    # The mail-pane origin sits under the checklist, so the panel folds once
+    # its 500ms check notices; wait for that before reading the tag.
+    for _ in range(30):
+        state = evaluate(RING_STATE)
+        if state.get('here'):
+            break
+        time.sleep(.1)
     assert (state['target'], state['here'], state['label'], state['hereClearOfPanel']) == (target, True, '▲ HERE', True)
 
 
@@ -765,7 +772,7 @@ def test_dom_a_band_held_mid_drag_stays_where_it_is_taken(tour_browser):
 def test_dom_the_panel_folds_for_a_marked_control_and_a_reported_drawer(tour_browser):
     _, evaluate = tour_browser
     evaluate("""(()=>{OrreryTour.firstFlight.el.querySelector('.flight-close').click();
-      const t=OrreryFullTour.checklist;t.state.reset();t.show();t.state.goTo('full-planetarium');t.show();
+      const t=OrreryFullTour.checklist;t.state.reset();t.show();t.state.goTo('full-start');t.show();
       const b=t.el.getBoundingClientRect(),d=document.createElement('button');d.id='qa-keep';d.dataset.tourKeepVisible='';
       Object.assign(d.style,{position:'fixed',left:(b.left+20)+'px',top:(b.top+20)+'px',width:'30px',height:'30px'});
       document.body.appendChild(d);})()""")

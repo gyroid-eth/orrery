@@ -14,7 +14,8 @@ const miniSvg=document.getElementById('orrery');
 if(!miniSvg||!OC)return;
 const miniViewport=document.getElementById('miniGraphViewport');
 const miniScroll=miniSvg.parentElement;
-let miniExpand=null,miniExpanded=false,miniObserver=null;
+let miniExpanded=false,miniObserver=null;
+let miniAppearanceAnchor=null,miniAppearanceHadFocus=false,miniAppearanceEscape=false;
 
 const SVG_NS='http://www.w3.org/2000/svg';
 const MINI={
@@ -1151,9 +1152,9 @@ function centerMiniViewport(){
 function paintMiniZoom(){
   miniSvg.style.width=miniWidth*miniZoom+'px';
   miniSvg.style.height=miniHeight*miniZoom+'px';
-  const [out,into]=miniZoomControls;
-  out.disabled=miniZoom===1;
-  into.disabled=miniZoom===miniMaxZoom;
+  const [out,into]=miniZoomControls||[];
+  if(out)out.disabled=miniZoom===1;
+  if(into)into.disabled=miniZoom===miniMaxZoom;
   miniOverflow=miniZoom>1;
   miniScroll.classList.toggle('can-pan',miniOverflow);
   if(miniOverflow)miniScroll.tabIndex=0;
@@ -1173,6 +1174,7 @@ function setMiniZoom(next,clientX,clientY){
   paintMiniZoom();
   miniScroll.scrollLeft=left;
   miniScroll.scrollTop=top;
+  document.dispatchEvent(new CustomEvent('oc:mini-zoom',{detail:{zoom:miniZoom}}));
 }
 function normalizeMiniAppearance(saved){
   const next={showRoles:typeof saved?.showRoles==='boolean'?saved.showRoles:true};
@@ -1183,6 +1185,7 @@ function normalizeMiniAppearance(saved){
   }
   return next;
 }
+const MINI_APPEARANCE_DEFAULTS=normalizeMiniAppearance(null);
 function readMiniAppearance(){
   try{return normalizeMiniAppearance(JSON.parse(localStorage.getItem(MINI_APPEARANCE_KEY)));}
   catch(_){return normalizeMiniAppearance(null);}
@@ -1202,6 +1205,9 @@ function paintMiniAppearance(){
     }
   }
 }
+function miniAppearanceChanged(){
+  return Object.keys(MINI_APPEARANCE_DEFAULTS).some(key=>miniAppearance[key]!==MINI_APPEARANCE_DEFAULTS[key]);
+}
 function applyMiniAppearance(next,save=false){
   const previous=miniAppearance;
   miniAppearance=normalizeMiniAppearance(next);
@@ -1213,18 +1219,40 @@ function applyMiniAppearance(next,save=false){
   if(['nodeSize','nameSize','showRoles','ringGap'].some(key=>previous[key]!==miniAppearance[key])){
     renderMini({recenter:true});
   }
+  document.dispatchEvent(new CustomEvent('oc:mini-appearance-changed',
+    {detail:{changed:miniAppearanceChanged()}}));
+}
+function openMiniAppearance(anchor){
+  miniAppearanceAnchor=anchor||null;
+  if(!miniAppearancePanel)return false;
+  if(!miniAppearancePanel.matches(':popover-open'))miniAppearancePanel.showPopover();
+  else positionMiniAppearancePanel();
+  // A popover does not focus itself; the keyboard has to land on its first range.
+  const focusFirst=()=>{
+    const first=miniAppearancePanel.querySelector('input');
+    if(first&&document.activeElement!==first)first.focus({preventScroll:true});
+  };
+  focusFirst();
+  requestAnimationFrame(focusFirst);
+  return true;
+}
+function closeMiniAppearance(){
+  if(miniAppearancePanel?.matches(':popover-open'))miniAppearancePanel.hidePopover();
 }
 function positionMiniAppearancePanel(){
   const bounds=miniViewport.getBoundingClientRect(),gap=8;
-  if(!bounds.width){
+  if(!bounds.width&&!miniAppearanceAnchor?.isConnected){
     if(miniAppearancePanel.matches(':popover-open'))miniAppearancePanel.hidePopover();
     return;
   }
-  // Anchor the sheet to the gear, not to the graph surface: an expanded graph
-  // fills the rail and has no usable "below the graph" space.
-  const button=miniViewport.querySelector('.mini-graph-appearance-trigger');
-  const anchor=button?button.getBoundingClientRect():bounds;
-  const width=Math.min(320,innerWidth-2*gap,Math.max(230,Math.min(bounds.width,320)));
+  // The sheet opens from the Goo gear now. Fall back to the graph surface
+  // when the gear has gone away (solo pane, tests, older callers).
+  const anchor=miniAppearanceAnchor?.isConnected
+    ?miniAppearanceAnchor.getBoundingClientRect():bounds;
+  // The graph can be hidden by a selected Mail route; the pane still sets the
+  // widest sheet that fits.
+  const pane=(document.getElementById('mailRail')||miniViewport).getBoundingClientRect();
+  const width=Math.min(320,innerWidth-2*gap,Math.max(230,Math.min(pane.width||bounds.width||320,320)));
   const left=Math.min(innerWidth-width-gap,Math.max(gap,anchor.right-width));
   let top=anchor.bottom+gap;
   let maxHeight=innerHeight-top-gap;
@@ -1237,14 +1265,16 @@ function positionMiniAppearancePanel(){
     top:`${top}px`,maxHeight:`${maxHeight}px`});
 }
 function installMiniAppearance(){
-  const button=miniViewport.querySelector('.mini-graph-appearance-trigger');
   const ranges=Object.entries(MINI_APPEARANCE_RANGES).map(([field,{label,min,max,step}])=>`
     <div class="mini-appearance-range">
       <label for="miniAppearance-${field}">${label}</label>
       <input class="settings-range" id="miniAppearance-${field}" type="range" min="${min}" max="${max}"
         step="${step}" data-appearance="${field}"><output for="miniAppearance-${field}"></output>
     </div>`).join('');
-  miniViewport.insertAdjacentHTML('beforeend',`<section id="miniGraphAppearance" class="mini-graph-appearance"
+  // Keep the sheet out of the graph subtree: a selected Mail route hides
+  // #orrery and would take the popover with it.
+  const panelHost=document.getElementById('mailRail')||miniViewport;
+  panelHost.insertAdjacentHTML('beforeend',`<section id="miniGraphAppearance" class="mini-graph-appearance"
     popover="auto" role="dialog" aria-label="Mini graph settings">
     <h2>Mini graph</h2>${ranges}
     <label class="settings-toggle-row"><span>Show role</span><span class="settings-switch">
@@ -1252,10 +1282,22 @@ function installMiniAppearance(){
     <button type="button" class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text mini-appearance-reset">Reset to defaults</button>
   </section>`);
   miniAppearancePanel=document.getElementById('miniGraphAppearance');
+  miniAppearancePanel.addEventListener('focusin',()=>{miniAppearanceHadFocus=true;});
+  document.addEventListener('keydown',event=>{
+    if(event.key==='Escape'&&miniAppearancePanel?.matches(':popover-open'))miniAppearanceEscape=true;
+  },true);
   miniAppearancePanel.addEventListener('beforetoggle',event=>{
     if(event.newState==='open')positionMiniAppearancePanel();
   });
-  miniAppearancePanel.addEventListener('toggle',event=>button.setAttribute('aria-expanded',String(event.newState==='open')));
+  miniAppearancePanel.addEventListener('toggle',event=>{
+    if(event.newState==='closed'){
+      const restore=miniAppearanceEscape&&miniAppearanceHadFocus;
+      miniAppearanceEscape=false;miniAppearanceHadFocus=false;
+      if(restore&&miniAppearanceAnchor?.isConnected)
+        miniAppearanceAnchor.focus({preventScroll:true});
+    }
+    document.dispatchEvent(new CustomEvent('oc:mini-appearance-open',{detail:{open:event.newState==='open'}}));
+  });
   miniAppearancePanel.addEventListener('input',event=>{
     const input=event.target,field=input.dataset.appearance;
     if(field)applyMiniAppearance({...miniAppearance,[field]:input.type==='checkbox'?input.checked:input.valueAsNumber},true);
@@ -1272,24 +1314,13 @@ function installMiniAppearance(){
   });
   paintMiniAppearance();
 }
-function setMiniExpandIcon(name){
-  if(!miniExpand)return;
-  miniExpand.innerHTML=window.OrreryIcons?.markup(name)||'';
-  miniExpand.setAttribute('data-icon',name);
-}
-function setMiniExpanded(next,{focus=true}={}){
-  if(!miniExpand||miniExpanded===Boolean(next))return;
+function setMiniExpanded(next){
+  if(miniExpanded===Boolean(next))return;
   miniExpanded=Boolean(next);
   miniViewport.classList.toggle('is-expanded',miniExpanded);
-  miniExpand.setAttribute('aria-expanded',String(miniExpanded));
-  const label=miniExpanded?'Collapse graph':'Expand graph';
-  miniExpand.title=label;
-  miniExpand.setAttribute('aria-label',label);
-  setMiniExpandIcon(miniExpanded?'collapse':'expand');
-  requestAnimationFrame(()=>{
-    renderMini({recenter:true});
-    if(focus)miniExpand.focus({preventScroll:true});
-  });
+  document.dispatchEvent(new CustomEvent('oc:mini-expanded',
+    {detail:{expanded:miniExpanded}}));
+  requestAnimationFrame(()=>renderMini({recenter:true}));
 }
 function closeExpandedIfHidden(){
   if(miniExpanded&&(miniViewport.hidden||miniViewport.offsetParent===null||miniSvg.hasAttribute('hidden')))
@@ -1306,6 +1337,7 @@ function watchMiniExpanded(){
 document.addEventListener('keydown',event=>{
   if(!miniExpanded||event.key!=='Escape')return;
   if(document.querySelector(':popover-open'))return;
+  if(document.getElementById('gooWrap')?.classList.contains('is-open'))return;
   event.preventDefault();
   event.stopImmediatePropagation();
   setMiniExpanded(false);
@@ -1316,27 +1348,9 @@ settingsPopover?.addEventListener('beforetoggle',event=>{
   if(event.newState==='open'&&miniExpanded)setMiniExpanded(false,{focus:false});
 });
 function installMiniZoom(){
-  miniViewport.insertAdjacentHTML('beforeend',
-    '<div class="mini-graph-tools oc-tray oc-tray--s" role="group" aria-label="Mini graph controls">'+
-    '<button class="oc-btn oc-btn--standard oc-btn--s mini-graph-zoom-button" type="button" aria-label="Zoom out" title="Zoom out" disabled data-icon="minus"></button>'+
-    '<button class="oc-btn oc-btn--standard oc-btn--s mini-graph-zoom-button" type="button" aria-label="Zoom in" title="Zoom in" data-icon="plus"></button>'+
-    '<button class="oc-btn oc-btn--standard oc-btn--s mini-graph-appearance-trigger" type="button" popovertarget="miniGraphAppearance"'+
-    ' aria-controls="miniGraphAppearance" aria-haspopup="dialog" aria-expanded="false"'+
-    ' aria-label="Mini graph settings" title="Mini graph settings" data-icon="settings"></button>'+
-    '<button class="oc-btn oc-btn--standard oc-btn--s mini-graph-expand" id="miniGraphExpand" type="button" aria-expanded="false"'+
-    ' aria-label="Expand graph" title="Expand graph" data-icon="expand"></button></div>');
-  window.OrreryButtonLanguage?.upgrade(miniViewport);
-  miniExpand=miniViewport.querySelector('.mini-graph-expand');
-  miniZoomControls=miniViewport.querySelectorAll('.mini-graph-zoom-button');
-  const [out,into]=miniZoomControls;
-  out.addEventListener('click',()=>{
-    setMiniZoom(miniZoom<=miniDefaultZoom+.001?1:miniZoom/1.25);
-    if(document.activeElement===out&&out.disabled)into.focus({preventScroll:true});
-  });
-  into.addEventListener('click',()=>{
-    setMiniZoom(miniZoom*1.25);
-    if(document.activeElement===into&&into.disabled)out.focus({preventScroll:true});
-  });
+  // The four keys moved into the Goo menu. The graph keeps pinch, wheel and
+  // pan; the menu calls setMiniZoom through the rail surface below.
+  miniZoomControls=null;
   let gestureZoom=null;
   miniViewport.addEventListener('wheel',event=>{
     if(miniAppearancePanel?.contains(event.target))return;
@@ -1589,7 +1603,7 @@ function closePlanetarium(){
   syncMotionLoop();
   const restoreTarget=planetLastFocus&&planetLastFocus.isConnected&&
     planetLastFocus!==document.body
-    ?planetLastFocus:miniExpand.querySelector('.orrery-expand');
+    ?planetLastFocus:(document.getElementById('gooAnchor')||null);
   if(restoreTarget)restoreTarget.focus();
   document.dispatchEvent(new CustomEvent('oc:planetarium-closed'));
 }
@@ -2162,7 +2176,18 @@ window.addEventListener('keydown',event=>{
    pane is open, and they could not find their way to it. Expose it so the
    header can offer it by name. */
 window.OrreryRail={openPlanetarium,closePlanetarium,
-  planetariumOpen:()=>Boolean(planetarium&&planetarium.classList.contains('on'))};
+  planetariumOpen:()=>Boolean(planetarium&&planetarium.classList.contains('on')),
+  setMiniExpanded,
+  toggleMiniExpand:()=>setMiniExpanded(!miniExpanded),
+  miniExpanded:()=>miniExpanded,
+  zoomMiniIn:()=>setMiniZoom(miniZoom*1.25),
+  zoomMiniOut:()=>setMiniZoom(miniZoom<=miniDefaultZoom+.001?1:miniZoom/1.25),
+  miniZoom:()=>miniZoom,
+  openMiniAppearance,closeMiniAppearance,
+  miniAppearanceOpen:()=>Boolean(miniAppearancePanel?.matches(':popover-open')),
+  miniAppearanceChanged,
+  miniZoomMax:()=>miniMaxZoom,
+};
 
 recordMessages(OC.mailBacklog&&OC.mailBacklog());
 miniSvg.addEventListener('pointerover',event=>{
@@ -2184,7 +2209,6 @@ miniSvg.addEventListener('focusout',event=>{
   syncMiniEdgeHighlight();
 });
 installMiniZoom();
-miniExpand.addEventListener('click',()=>setMiniExpanded(!miniExpanded));
 watchMiniExpanded();
 installMiniAppearance();
 installMiniEdgeSubject();

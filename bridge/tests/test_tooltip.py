@@ -396,7 +396,7 @@ INTERACTION = """(async()=>{
   const wait=ms=>new Promise(r=>setTimeout(r,ms));
   const tip=document.getElementById('orreryTip');
   const settings=document.getElementById('settingsBtn');
-  const planetarium=document.getElementById('planetariumBtn');
+  const second=document.getElementById('networkBtn');
   const fire=(el,type,extra)=>el.dispatchEvent(new PointerEvent(type,Object.assign(
     {bubbles:true,pointerType:'mouse',clientX:0,clientY:0},extra||{})));
   fire(settings,'pointerover');
@@ -407,14 +407,14 @@ INTERACTION = """(async()=>{
   const opened=OrreryTooltip.isOpen()&&tip.textContent==='Settings';
   const firstText=tip.textContent;
   const titleParked=!settings.hasAttribute('title');
-  fire(planetarium,'pointerover');
+  fire(second,'pointerover');
   const gliding=tip.classList.contains('orrery-tip-gliding');
   await wait(230);
   const secondText=tip.textContent;
-  fire(planetarium,'pointerout',{relatedTarget:null});
+  fire(second,'pointerout',{relatedTarget:null});
   await wait(300);
   const closed=!OrreryTooltip.isOpen();
-  const titleRestored=planetarium.getAttribute('title')==='Planetarium';
+  const titleRestored=second.getAttribute('title')==='Telemetry';
   return {early,opened,firstText,titleParked,gliding,secondText,closed,titleRestored};
 })()"""
 
@@ -427,7 +427,7 @@ def test_tooltip_hover_gap_and_glide(cockpit):
     assert result["firstText"] == "Settings", result
     assert result["titleParked"] is True, result
     assert result["gliding"] is True, json.dumps(result)
-    assert result["secondText"] == "Planetarium", result
+    assert result["secondText"] == "Telemetry", result
     assert result["closed"] is True, result
     assert result["titleRestored"] is True, result
 

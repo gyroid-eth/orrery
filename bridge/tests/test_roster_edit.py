@@ -222,7 +222,7 @@ def test_save_updates_split_role_and_planetarium_without_another_roster_poll(edi
       replaceSplitSessions(['BuilderFixture','ReviewFixture']);splitVisible=true;focusSplitSession('BuilderFixture');""")
     test_editor_saves_role_and_task_without_changing_other_annotations(editor)
     assert js("splitCells.get('BuilderFixture')._role.textContent") == 'reviewer'
-    js("document.getElementById('planetariumBtn').click()")
+    js("OrreryRail.openPlanetarium()")
     wait("[...document.querySelectorAll('.planet-agent-role')].some(el=>el.textContent==='reviewer')")
 
 

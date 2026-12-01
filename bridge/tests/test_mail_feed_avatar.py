@@ -10,7 +10,7 @@ def prepare(cockpit, width=320, theme='dark'):
     js, wait, _, _, _ = cockpit
     stable_roster(js)
     wait("document.querySelector('#mail .mailcards')!==null")
-    js("""document.getElementById('mailViewBtn').click();
+    js("""if(OrreryMail.state().timeline)OrreryMail.toggleOrder();
       rosterAnnotationEpoch++;
       currentAgents=['BuildNode','AuditNode'].map(name=>({name,provider:'openai',running:true}));
       window.mailGroupFixture={id:201,sender:'LaunchNode',subject:'Inspect <img src=x> and the generated trace',
@@ -109,7 +109,7 @@ def test_active_mail_filter_can_be_cleared_with_one_click(cockpit):
       document.querySelector('.mail-clear-filter').click();
       focusMailPane('BuildNode');""")
     assert js("document.querySelector('.mail-filter-summary').hidden")
-    assert js("document.activeElement.id") == 'mailFilterBtn'
+    assert js("document.activeElement.id") == 'gooAnchor'
     js("filterMail('BuildNode')")
     assert js("document.querySelector('.mail-clear-filter span').textContent") == 'BuildNode'
 
@@ -127,7 +127,6 @@ def test_mini_comets_show_arrival_ripples_and_subjects_for_each_recipient(cockpi
       currentAgents=names.map(name=>({name,provider:'openai',running:true,annot:{role:'Original role'}}));
       document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
       const graph=document.getElementById('orrery');
-      if(graph.hasAttribute('hidden'))document.getElementById('mailGraphBtn').click();
       const nextFrame=window.requestAnimationFrame;
       const callbacks=[],ripples=[];
       window.requestAnimationFrame=callback=>{
@@ -199,30 +198,21 @@ def test_mini_comets_show_arrival_ripples_and_subjects_for_each_recipient(cockpi
       '#orrery [data-agent='+name+'] .orrery-caption-role').textContent==='Original role')""")
 
 
-def test_mini_graph_remembers_both_states_across_loads(cockpit):
+def test_mini_graph_starts_hidden_when_the_saved_preference_is_off(cockpit):
     js, wait, client, _, _ = cockpit
     wait("Boolean(document.querySelector('#mail .mailcards'))")
     client.call('Page.removeScriptToEvaluateOnNewDocument', identifier=js.storage_bootstrap)
     address = js('location.href')
-    graph = "document.getElementById('orrery')"
-    toggle = "document.getElementById('mailGraphBtn')"
-    key = 'oc-mini-mail-graph'
-
+    js("localStorage.setItem('oc-mini-mail-graph','0')")
     js('window.beforeGraphReload=true')
     client.call('Page.navigate', url=address)
     wait("!window.beforeGraphReload&&Boolean(document.querySelector('#mail .mailcards'))")
-    assert not js(f"{graph}.hasAttribute('hidden')")
-    for value in ('0', '1'):
-        js(f"{toggle}.click()")
-        assert js(f"localStorage.getItem('{key}')") == value
-        js('window.beforeGraphReload=true')
-        client.call('Page.navigate', url=address)
-        wait("!window.beforeGraphReload&&Boolean(document.querySelector('#mail .mailcards'))")
-        assert js(f"{toggle}.getAttribute('aria-expanded')") == str(value == '1').lower()
-        assert js(f"{graph}.hasAttribute('hidden')") == (value == '0')
+    assert js("document.getElementById('orrery').hasAttribute('hidden')")
+    assert js("document.getElementById('mailGraphBtn')") is None
+    js("localStorage.setItem('oc-mini-mail-graph','1')")
 
 
-def test_old_local_mail_preferences_migrate_once_across_reloads(cockpit):
+def test_old_mail_preferences_migrate_once_across_reloads(cockpit):
     js, wait, client, _, _ = cockpit
     wait("Boolean(document.querySelector('#mail .mailcards'))")
     client.call('Page.removeScriptToEvaluateOnNewDocument', identifier=js.storage_bootstrap)
@@ -230,14 +220,13 @@ def test_old_local_mail_preferences_migrate_once_across_reloads(cockpit):
     js("""localStorage.removeItem('oc-mail-layout-v1');
       localStorage.setItem('oc-mail-view','recipient');localStorage.setItem('oc-mini-mail-graph','0');""")
     client.call('Page.navigate', url=address)
-    wait("document.getElementById('mailViewBtn')?.title==='Group by recipient'")
+    wait("OrreryMail.state().timeline===false")
     assert js("localStorage.getItem('oc-mail-layout-v1')") == '1'
-    assert js("document.getElementById('mailGraphBtn').getAttribute('aria-expanded')") == 'true'
-    js("document.getElementById('mailViewBtn').click();document.getElementById('mailGraphBtn').click();")
+    assert not js("document.getElementById('orrery').hasAttribute('hidden')")
+    js("OrreryMail.toggleOrder()")
     js('OrreryPrefs.flush()')
     client.call('Page.navigate', url=address)
-    wait("document.getElementById('mailViewBtn')?.title==='Show thread timeline'")
-    assert js("document.getElementById('mailGraphBtn').getAttribute('aria-expanded')") == 'false'
+    wait("OrreryMail.state().timeline===true")
 
 
 @pytest.mark.parametrize('cockpit',['disabled'],indirect=True)
@@ -265,7 +254,7 @@ def test_route_portraits_follow_the_roster_in_both_views_and_detail(cockpit):
     assert js("portraits('#mail .mail-reply:not([hidden])')") == reply
     assert js("groupFor('No direct recipient').querySelectorAll('.mail-route-recipients [data-mail-peer]').length") == 0
 
-    js("document.getElementById('mailViewBtn').click()")
+    js("if(!OrreryMail.state().timeline)OrreryMail.toggleOrder()")
     assert js("portraits('.mail-timeline-replies')") == reply
     assert js("""[...document.querySelectorAll('.mail-route')].every(
       route=>route.scrollWidth<=route.clientWidth+1)""")

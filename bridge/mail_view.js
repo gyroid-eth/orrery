@@ -5,12 +5,10 @@
 'use strict';
 const OC=window.OC;
 const mailEl=document.getElementById('mail');
-const filterButton=document.getElementById('mailFilterBtn');
-const viewButton=document.getElementById('mailViewBtn');
-const graphButton=document.getElementById('mailGraphBtn');
+let filterTrigger=document.querySelector('.goo-anchor');
 const graph=document.getElementById('orrery');
 const selectedGraph=document.getElementById('mailSelectedRoute');
-if(!mailEl||!OC||!filterButton)return;
+if(!mailEl||!OC)return;
 
 const byId=new Map(),groupsByName=new Map(),rowsByKey=new Map();
 const requestedAgents=new Map();
@@ -20,9 +18,9 @@ let activeFilter='',activePair=null,waitingOnly=false,filterRequest=0,clearedAge
 let drawer=null,drawerMotion=null,drawerMotionTimer=0,replyRequest=0;
 let paintedBody=null,observingPaths=false,pathPreview=null;
 let hoveredRoute=null,focusedRoute=null;
+const VIEW_KEY='oc-mail-view';
 const GRAPH_KEY='oc-mini-mail-graph';
 let manualGraphOpen=readGraphPreference();
-const VIEW_KEY='oc-mail-view';
 let timeline=readTimelinePreference();
 let seeded=false;
 
@@ -35,7 +33,7 @@ mailEl.innerHTML='<div class="mailview-list"><div class="mailcards"></div></div>
   '<div class="thread-chain" hidden></div></div></aside>';
 const listEl=mailEl.querySelector('.mailview-list');
 const filterEl=mailEl.querySelector('.mailfilters');
-filterButton.parentElement.appendChild(filterEl);
+document.querySelector('.mail-head')?.appendChild(filterEl);
 const cardsEl=mailEl.querySelector('.mailcards');
 const drawerEl=mailEl.querySelector('.maildrawer');
 const drawerHead=drawerEl.querySelector('.drawer-head');
@@ -284,7 +282,7 @@ function filterChoice(label,pressed,activate){
 }
 function setFilterOpen(open,restoreFocus=false){
   filterEl.hidden=!open;
-  filterButton.setAttribute('aria-expanded',String(open));
+  document.dispatchEvent(new CustomEvent('oc:mail-filter-open',{detail:{open}}));
   if(open){
     filterEl.replaceChildren(
       filterChoice('Awaiting a reply',waitingOnly,()=>{
@@ -298,7 +296,7 @@ function setFilterOpen(open,restoreFocus=false){
     if(!document.hidden)filterEl.animate(motion.matches?[{opacity:0},{opacity:1}]:[
       {opacity:.3,transform:'scale(.94)'},{opacity:1,transform:'none'}
     ],{duration:motion.matches?90:160,easing:'ease-out'});
-  }else if(restoreFocus)filterButton.focus({preventScroll:true});
+  }else if(restoreFocus)filterTrigger?.focus({preventScroll:true});
 }
 
 const filterSummary=document.createElement('div');
@@ -308,7 +306,6 @@ filterSummary.innerHTML='<button type="button" class="oc-btn oc-btn--quiet oc-bt
 const clearFilter=filterSummary.querySelector('button');
 const filterLabel=clearFilter.querySelector('span');
 mailEl.before(filterSummary);
-filterButton.addEventListener('click',()=>setFilterOpen(filterEl.hidden));
 clearFilter.addEventListener('click',()=>{
   ++filterRequest;
   clearedAgent=activeFilter;
@@ -319,7 +316,7 @@ clearFilter.addEventListener('click',()=>{
   renderMail({animate:true});
 });
 document.addEventListener('pointerdown',event=>{
-  if(!filterEl.hidden&&!filterEl.contains(event.target)&&!filterButton.contains(event.target))setFilterOpen(false);
+  if(!filterEl.hidden&&!filterEl.contains(event.target)&&!filterTrigger?.contains(event.target))setFilterOpen(false);
 });
 async function loadAgentMail(agent,limit=40){
   const key=JSON.stringify([agent,limit]);
@@ -410,10 +407,7 @@ function paintGraph(){
   const route=selectedRoute();
   const showGraph=manualGraphOpen&&!route;
   graph.toggleAttribute('hidden',!showGraph);
-  graphButton.hidden=Boolean(route);
-  graphButton.setAttribute('aria-expanded',String(showGraph));
-  graphButton.title=showGraph?'Hide mini graph':'Show mini graph';
-  graphButton.setAttribute('aria-label',graphButton.title);
+  document.dispatchEvent(new CustomEvent('oc:mail-state',{detail:{graphOpen:showGraph,route:Boolean(route)}}));
   selectedGraph.hidden=!route;
   if(!route)return;
   const markup=routePeople(route.sender,route.recipients.map(name=>({name,kind:'to'})));
@@ -429,14 +423,14 @@ function syncGraphPreference(){
   manualGraphOpen=readGraphPreference();
   paintGraph();
 }
-graphButton.addEventListener('click',()=>{
+function toggleGraph(){
   manualGraphOpen=!manualGraphOpen;
   try{
     localStorage.setItem(GRAPH_KEY,manualGraphOpen?'1':'0');
     window.OrreryPrefs?.flush();
   }catch(_){/* preference unavailable */}
   paintGraph();
-});
+}
 window.addEventListener('storage',event=>{
   if(event.key===GRAPH_KEY)syncGraphPreference();
   if(event.key===VIEW_KEY)syncTimelinePreference();
@@ -446,11 +440,6 @@ document.addEventListener('oc:prefs-changed',event=>{
   if(event.detail?.keys?.includes(VIEW_KEY))syncTimelinePreference();
 });
 
-function paintView(){
-  viewButton.title=timeline?'Group by recipient':'Show thread timeline';
-  viewButton.setAttribute('aria-label',viewButton.title);
-  viewButton.innerHTML=OrreryIcons.markup(timeline?'timeline':'users');
-}
 function readTimelinePreference(){
   try{return localStorage.getItem(VIEW_KEY)!=='recipient';}catch(_){return true;}
 }
@@ -459,20 +448,18 @@ function syncTimelinePreference(){
   if(next===timeline)return;
   setTimeline(next);
 }
-function setTimeline(next){
+function setTimeline(next,{persist=false}={}){
   if(drawer)closeDrawer(false);
   timeline=next;
-  paintView();
   renderMail();
   listEl.scrollTop=0;
+  if(persist){
+    try{
+      localStorage.setItem(VIEW_KEY,timeline?'timeline':'recipient');
+      window.OrreryPrefs?.flush();
+    }catch(_){/* preference unavailable */}
+  }
 }
-viewButton.addEventListener('click',()=>{
-  setTimeline(!timeline);
-  try{
-    localStorage.setItem(VIEW_KEY,timeline?'timeline':'recipient');
-    window.OrreryPrefs?.flush();
-  }catch(_){/* preference unavailable */}
-});
 
 function paintPortrait(group){
   const {name,heading,fallback}=group;
@@ -594,7 +581,6 @@ function reconcile(parent,want){
 function renderMail({animate=false,fresh=new Set()}={}){
   const filters=[activePair?activePair.join(' ↔ '):activeFilter,waitingOnly?'Awaiting a reply':''].filter(Boolean);
   const filtered=filters.length>0;
-  filterButton.toggleAttribute('data-filtered',filtered);
   filterSummary.hidden=!filtered;
   if(filtered){
     const label=filters.join(' · ');
@@ -657,6 +643,8 @@ function renderMail({animate=false,fresh=new Set()}={}){
     if(motion.matches)revealed.forEach(node=>node.classList.add('mail-arrival-still'));
     else OC.railRevealRows(revealed,listEl);
   }
+  document.dispatchEvent(new CustomEvent('oc:mail-state',{detail:{
+    filterActive:!filterSummary.hidden,filterOpen:!filterEl.hidden,timeline}}));
 }
 function ingest(list,{live=false}={}){
   const fresh=new Set();
@@ -901,7 +889,7 @@ function closeDrawer(restoreFocus=true){
   morphDrawer(anchor,false);
   listEl.inert=false;
   renderMail();
-  if(restoreFocus)(anchor?.isConnected?anchor:filterButton).focus({preventScroll:true});
+  if(restoreFocus)(anchor?.isConnected?anchor:filterTrigger)?.focus({preventScroll:true});
 }
 drawerEl.addEventListener('click',event=>{
   if(!drawer)return;
@@ -992,7 +980,19 @@ document.addEventListener('oc:focus-agent',event=>{
   clearedAgent='';
   selectMailFilter(name,{requireExisting:true});
 });
-paintView();
+window.OrreryMail=Object.freeze({
+  setTrigger(el){if(el)filterTrigger=el;},
+  openFilterPanel(){if(filterEl.hidden)setFilterOpen(true);},
+  closeFilterPanel(){if(!filterEl.hidden)setFilterOpen(false);},
+  toggleFilterPanel(){setFilterOpen(filterEl.hidden);},
+  filterOpen:()=>!filterEl.hidden,
+  state:()=>({filterActive:!filterSummary.hidden,filterOpen:!filterEl.hidden,timeline,
+    activeFilter,waitingOnly,activePair:Boolean(activePair)}),
+  toggleOrder(){setTimeline(!timeline,{persist:true});},
+  graphOpen:()=>manualGraphOpen,
+  routeOpen:()=>Boolean(selectedRoute())||Boolean(manualGraphOpen&&graph.hasAttribute('hidden')),
+  toggleGraph,
+});
 paintGraph();
 ingest(OC.mailBacklog());
 fetchJson('/telemetry/mail/recent?limit=40').then(data=>{
