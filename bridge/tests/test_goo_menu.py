@@ -535,3 +535,28 @@ def test_zoom_keys_keep_the_menu_open_for_repeat_presses(tour_browser):
     evaluate("document.getElementById('gooAnchor').click()")
     assert wait(evaluate, "OrreryGoo.isOpen()")
     assert evaluate("document.querySelectorAll('.goo-bubble').length") == 9
+
+
+def test_gear_panel_sits_below_the_visible_graph(tour_browser):
+    _, evaluate = tour_browser
+    open_goo(evaluate)
+    assert click_bubble(evaluate, 'Graph settings')
+    assert wait(evaluate, "document.getElementById('miniGraphAppearance').matches(':popover-open')")
+    normal = evaluate("""(()=>{const p=document.getElementById('miniGraphAppearance')
+      .getBoundingClientRect(),g=document.getElementById('miniGraphViewport')
+      .getBoundingClientRect();return {top:p.top,bottom:p.bottom,height:p.height,graphBottom:g.bottom,
+      viewport:innerHeight};})()""")
+    assert normal['top'] >= normal['graphBottom'] - 1, normal
+    assert normal['bottom'] <= normal['viewport'] + 1, normal
+    evaluate("document.getElementById('miniGraphAppearance').hidePopover()")
+    evaluate("OrreryRail.setMiniExpanded(true)")
+    time.sleep(.2)
+    open_goo(evaluate)
+    assert click_bubble(evaluate, 'Graph settings')
+    assert wait(evaluate, "document.getElementById('miniGraphAppearance').matches(':popover-open')")
+    expanded = evaluate("""(()=>{const p=document.getElementById('miniGraphAppearance')
+      .getBoundingClientRect();return {top:p.top,bottom:p.bottom,height:p.height,
+      viewport:innerHeight};})()""")
+    assert expanded['bottom'] <= expanded['viewport'] + 1, expanded
+    assert expanded['height'] >= 160, expanded
+    evaluate("OrreryRail.setMiniExpanded(false)")

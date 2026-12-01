@@ -1254,9 +1254,18 @@ function positionMiniAppearancePanel(){
   const pane=(document.getElementById('mailRail')||miniViewport).getBoundingClientRect();
   const width=Math.min(320,innerWidth-2*gap,Math.max(230,Math.min(pane.width||bounds.width||320,320)));
   const left=Math.min(innerWidth-width-gap,Math.max(gap,anchor.right-width));
+  const graphVisible=bounds.width>0&&bounds.height>0;
   let top=anchor.bottom+gap;
   let maxHeight=innerHeight-top-gap;
-  if(maxHeight<200){
+  if(graphVisible){
+    // Keep the graph itself visible above the sheet so slider changes show.
+    top=Math.max(top,bounds.bottom+gap);
+    maxHeight=innerHeight-top-gap;
+    if(maxHeight<160){
+      maxHeight=Math.min(360,innerHeight-2*gap);
+      top=Math.max(gap,innerHeight-gap-maxHeight);
+    }
+  }else if(maxHeight<200){
     const wanted=Math.min(360,innerHeight-2*gap);
     top=Math.max(gap,anchor.top-gap-wanted);
     maxHeight=innerHeight-top-gap;
