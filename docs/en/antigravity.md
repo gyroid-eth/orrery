@@ -48,19 +48,38 @@ integration files recorded in the install manifest and keeps Antigravity CLI
 and user settings. To remove a manually configured Mail MCP entry, run
 `~/.agentstack/bin/agentstack-gemini-setup --uninstall` first.
 
+<a id="gemini-consumer-terms"></a>
+## Antigravity terms and usage
+
+Antigravity's Additional Terms §6 (revised 2026-12-01) allow calling the
+unmodified Antigravity harness from another harness, headless CLI use, and the
+documented MCP, skills, rules, hooks and plugins surfaces. ORRERY stays inside
+that boundary: it does not read OAuth tokens or modify or bypass the runtime.
+Still prohibited are using credentials in third-party software outside the
+official runtime, modifying or bypassing the runtime, using the harness as a
+mere model relay, and sharing one subscription. See the
+[Antigravity notice](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/antigravity.en.md#gemini-consumer-terms)
+and the [Additional Terms](https://antigravity.google/terms).
+
 <a id="show-account-quota-in-usage-left"></a>
-## Antigravity quota in Usage left
+## Show account quota in Usage left
 
-ORRERY does not read Antigravity (Gemini) quota and does not show it under
-**Usage left**. On consumer plans, Google does not support calling
-`agy -p /usage` from a third-party application, even as a read-only command
-([forum answer](https://discuss.ai.google.dev/t/tos-clarification-read-only-agy-p-usage-credits-from-acp-clients-or-native-quota-surface/203283), 2026-11-23).
-The `antigravity-quota.enabled` marker is not used. Read the number in the
-official Antigravity client.
+With the user's approval, create the `antigravity-quota.enabled` marker in the
+Dashboard's runtime directory. For the standard installation:
 
-To delegate work to Gemini from another agent, do not use the consumer
-sign-in. Use a `GEMINI_API_KEY` (Google AI Studio) or Gemini Enterprise. See
-the [Antigravity notice](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/antigravity.en.md#gemini-consumer-terms).
+```sh
+quota_runtime="$HOME/.agentstack/runtime"
+test -d "$quota_runtime" && touch "$quota_runtime/antigravity-quota.enabled"
+```
+
+If the Dashboard uses a custom `AGENTSTACK_RUNTIME_DIR`, use the service's value.
+After opt-in, the Dashboard runs `agy -p /usage --output-format json` to read
+quota for the signed-in account. It requires CLI 1.1.24 or later. Look for
+**Antigravity (Gemini)** under **Usage left** in the cockpit. The initial read
+or an existing `unavailable` result may take about three minutes to refresh.
+If it still says `unavailable / no windows`, check the marker location, CLI
+version and sign-in, then check whether `agy -p /usage --output-format json`
+returns quota windows. A Gemini API key is unnecessary for this display.
 
 ## Top-level launcher
 
