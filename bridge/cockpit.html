@@ -1651,7 +1651,7 @@
 <body>
 <!-- The goo filter: one SVG filter shared by every droplet. -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <filter id="goo-filter" x="-50%" y="-50%" width="200%" height="200%">
+  <filter id="goo-filter" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB">
     <feGaussianBlur id="gooBlur" in="SourceGraphic" stdDeviation="10" result="b"/>
     <feColorMatrix in="b" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -10" result="g"/>
     <feComposite in="SourceGraphic" in2="g" operator="atop"/>

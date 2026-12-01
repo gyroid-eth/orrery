@@ -70,7 +70,7 @@ def test_click_opens_a_fan_inside_the_mail_pane(tour_browser):
       });
       return {expanded:anchor.getAttribute('aria-expanded'),inert:document.getElementById('gooUI').inert,
         hidden:document.getElementById('gooUI').getAttribute('aria-hidden'),
-        pane:{left:pane.left,right:pane.right,bottom:pane.bottom},headBottom:head.bottom,items};
+        pane:{left:pane.left,right:pane.right,top:pane.top,bottom:pane.bottom},items};
     })()""")
     assert state['expanded'] == 'true'
     assert state['inert'] is False and state['hidden'] == 'false'
@@ -79,7 +79,7 @@ def test_click_opens_a_fan_inside_the_mail_pane(tour_browser):
     for item in state['items']:
         assert state['pane']['left'] - 1 <= item['left'] <= state['pane']['right'] + 1
         assert item['right'] <= state['pane']['right'] + 1
-        assert item['top'] >= state['headBottom'] - 1
+        assert item['top'] >= state['pane']['top'] - 1
         assert item['bottom'] <= state['pane']['bottom']
 
 
@@ -92,7 +92,7 @@ def test_keyboard_opens_moves_and_returns_to_the_origin(tour_browser):
     assert evaluate("document.getElementById('gooAnchor').getAttribute('aria-expanded')") == 'true'
     evaluate("""document.activeElement.dispatchEvent(
       new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}))""")
-    assert evaluate("document.activeElement.getAttribute('aria-label')").startswith('Mini graph:')
+    assert evaluate("document.activeElement.getAttribute('aria-label')") == 'Expand graph'
     evaluate("""document.dispatchEvent(
       new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))""")
     assert wait(evaluate, "document.activeElement.id==='gooAnchor'")
@@ -464,3 +464,23 @@ def test_fan_stays_within_130px_of_the_origin(tour_browser):
         return Math.hypot((r.left+r.right)/2-ox,(r.top+r.bottom)/2-oy);
       });})()""")
     assert distances and max(distances) <= 130, distances
+    for distance in distances:
+        assert min(abs(distance - 55), abs(distance - 116)) <= 1, distances
+    assert evaluate("document.getElementById('goo-filter')"
+                     ".getAttribute('color-interpolation-filters')") == 'sRGB'
+
+
+def test_arrow_keys_walk_the_two_arcs_in_order(tour_browser):
+    _, evaluate = tour_browser
+    evaluate("document.getElementById('gooAnchor').focus()")
+    evaluate("document.getElementById('gooAnchor').dispatchEvent("
+             "new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}))")
+    assert wait(evaluate, "document.activeElement.getAttribute('aria-label')==='Planetarium'")
+    expected = ['Expand graph', 'Hide mini graph', 'Graph settings', 'Zoom in',
+                'Zoom out', 'Mini graph: Telemetry network', 'Group by recipient',
+                'Filter mail', 'Planetarium']
+    for label in expected:
+        evaluate("document.activeElement.dispatchEvent("
+                 "new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}))")
+        assert wait(evaluate, "document.activeElement.getAttribute('aria-label')"
+                              ".startsWith(%r)" % label), label

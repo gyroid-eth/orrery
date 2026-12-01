@@ -48,19 +48,19 @@ function frame(now){
 
 const ACTIONS=[
   {id:'planetarium',icon:'planetarium'},
-  {id:'view',icon:'network',kind:'check'},
   {id:'expand',icon:'expand',kind:'check'},
-  {id:'order',icon:'users',kind:'check'},
-  {id:'filter',icon:'filter',kind:'panel'},
-  {id:'zoom-out',icon:'minus',action:'zoomOut'},
+  {id:'graph',icon:'monitor'},
   {id:'appearance',icon:'settings',kind:'panel'},
   {id:'zoom-in',icon:'plus',action:'zoomIn'},
-  {id:'graph',icon:'monitor'},
+  {id:'zoom-out',icon:'minus',action:'zoomOut'},
+  {id:'view',icon:'network',kind:'check'},
+  {id:'order',icon:'users',kind:'check'},
+  {id:'filter',icon:'filter',kind:'panel'},
 ];
 const HOME={
-  planetarium:[10,119],view:[8,46],expand:[-29,121],order:[-12,84],
-  filter:[-53,88],'zoom-out':[-92,83],appearance:[-31,47],'zoom-in':[-108,61],
-  graph:[-69,47],
+  planetarium:[10,116],expand:[-28,113],graph:[-63,97],
+  appearance:[-91,71],'zoom-in':[-110,38],'zoom-out':[-116,0],
+  view:[0,55],order:[-39,39],filter:[-55,0],
 };
 const OX=380,OY=17,BS=38,MS=34;
 
