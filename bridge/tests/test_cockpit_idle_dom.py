@@ -67,7 +67,11 @@ def cockpit():
             else:
                 super().do_GET()
 
-    server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    class AssetServer(ThreadingHTTPServer):
+        # The cockpit opens concurrent connections for its static assets.
+        request_queue_size = 32
+
+    server = AssetServer(('127.0.0.1', 0), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     tab = json.load(urllib.request.urlopen(urllib.request.Request(CDP + '/json/new?about:blank', method='PUT')))
