@@ -79,10 +79,15 @@ jobs:
       - name: Install Python dependencies
         run: python -m pip install -r bridge/requirements.txt pytest pytest-asyncio -e "$ORRERY_TEST_TELEMETRY_ROOT/packages/agentstack_mail"
 
+      - name: Prepare test reports
+        run: mkdir -p "$RUNNER_TEMP/ci-test-reports"
+
       - name: Check documentation and publication hygiene
         id: hygiene
         if: steps.scope.outputs.scope == 'docs' || steps.scope.outputs.scope == 'mini-graph'
-        run: python -m pytest -q -rs tools/test_ci_test_scope.py tools/test_docs_index.py tools/test_no_personal_identifiers.py
+        run: >-
+          python -m pytest -q -rs --junitxml="$RUNNER_TEMP/ci-test-reports/hygiene.xml"
+          tools/test_ci_test_scope.py tools/test_docs_index.py tools/test_no_personal_identifiers.py
 
       - name: Mini Graph unit and browser regressions
         id: mini_graph
@@ -93,7 +98,7 @@ jobs:
           browser=$(../scripts/test-browser.sh start)
           export "$browser"
           export ORRERY_CDP_URL="$ORRERY_TEST_CDP_URL"
-          python -m pytest -q -rs \
+          python -m pytest -q -rs --junitxml="$RUNNER_TEMP/ci-test-reports/mini-graph.xml" \
             tests/test_mini_edge_geometry.py tests/test_mini_graph_expand.py \
             tests/test_mini_orrery_selection.py tests/test_local_provider_badge.py \
             tests/test_button_language.py tests/test_button_language_browser.py \
@@ -109,7 +114,7 @@ jobs:
         id: bridge
         if: ${{ !cancelled() }}
         working-directory: bridge
-        run: python -m pytest -q -rs tests
+        run: python -m pytest -q -rs --junitxml="$RUNNER_TEMP/ci-test-reports/bridge.xml" tests
 
       # Not named test_*, so the step above does not collect it. Its v2
       # contract suite needs ORRERY_E2E_V2=1; the two spawn cases stay off
@@ -121,19 +126,28 @@ jobs:
         working-directory: bridge
         env:
           ORRERY_E2E_V2: "1"
-        run: python -m pytest -q -rs tests/e2e_bridge.py
+        run: python -m pytest -q -rs --junitxml="$RUNNER_TEMP/ci-test-reports/bridge-e2e.xml" tests/e2e_bridge.py
 
       - name: tools tests
         id: tools
         # Run even when an earlier suite failed, so one failure hides nothing.
         if: ${{ !cancelled() }}
-        run: python -m pytest -q -rs tools
+        run: python -m pytest -q -rs --junitxml="$RUNNER_TEMP/ci-test-reports/tools.xml" tools
 
       - name: descriptor quality (node)
         id: descriptor
         # Run even when an earlier suite failed, so one failure hides nothing.
         if: ${{ !cancelled() }}
         run: node tools/descriptor_quality_js_test.js
+
+      - name: Compare shadow and full test outcomes
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          SCOPE: ${{ steps.scope.outputs.scope }}
+          DESCRIPTOR: ${{ steps.descriptor.outcome }}
+        run: |
+          python scripts/ci_shadow_report.py "$RUNNER_TEMP/ci-test-reports" "$SCOPE" \
+            "$DESCRIPTOR" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Verify full test suites and shadow results
         if: ${{ !cancelled() }}
