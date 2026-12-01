@@ -2552,8 +2552,66 @@ def approval_coordinator(request, bridge):
     if coordinator is None:
         async def harness(pane):
             return await approval_harness(request, bridge, pane)
-        coordinator = bridge._approval_coordinator = ApprovalCoordinator(bridge, harness_resolver=harness)
+        coordinator = bridge._approval_coordinator = ApprovalCoordinator(
+            bridge, harness_resolver=harness,
+            record_resolver=lambda pane, partial: approval_record(request, bridge, pane))
     return coordinator
+
+
+async def approval_record(request, bridge, pane):
+    """The sole pending tool call behind a folded Claude Bash dialog.
+
+    It reads the same bound transcript as the History reader. A non-primary
+    pane, a stale binding, a hidden argument or more than one pending call
+    yields no body, so the dialog stays on the terminal path.
+    """
+    if request is None or pane not in bridge.panes:
+        return None
+    primary = min(bridge.panes.values(), key=lambda item: (item.window_index, item.pane_index))
+    if pane != primary.pane_id:
+        return None
+    try:
+        async with asyncio.timeout(3):
+            row = await conversation_bound_row(request, bridge.config.session)
+            manager = await asyncio.to_thread(open_reader, row)
+            reader = await asyncio.to_thread(manager.__enter__)
+            try:
+                events = (await asyncio.to_thread(reader.read_page, limit=200)).get('events', [])
+                pending, results = [], set()
+                for event in reversed(events):
+                    step = event.get('step') if isinstance(event, dict) else None
+                    if not isinstance(step, dict):
+                        if event.get('kind') == 'text' and event.get('role') in ('user', 'assistant'):
+                            break
+                        continue
+                    if step.get('phase') == 'result':
+                        results.add(step.get('id'))
+                    elif step.get('phase') == 'call' and event.get('kind') == 'tool' and step.get('id') not in results:
+                        pending.append(event)
+                if len(pending) != 1:
+                    return {'state': 'multiple' if pending else 'none'}
+                artifact, raw_digest = await asyncio.to_thread(reader.record_at, pending[0]['id'])
+                payload = artifact.get('payload') if isinstance(artifact, dict) else None
+                if not isinstance(payload, dict) or payload.get('type') != 'function_call':
+                    return None
+                tool, arguments = payload.get('name'), payload.get('arguments')
+                if isinstance(arguments, str):
+                    arguments = json.loads(arguments)
+                command = arguments.get('command') if isinstance(arguments, dict) else None
+                if not isinstance(tool, str) or not isinstance(arguments, dict):
+                    return None
+                body = command if tool == 'Bash' and isinstance(command, str) and command.strip() else \
+                    json.dumps(arguments, ensure_ascii=False, indent=2)
+                if not body.strip() or len(body.encode('utf-8')) > 65536:
+                    return None
+                first = next((line.strip() for line in body.splitlines() if line.strip()), '')
+                return dict(state='ready', name=tool, body=body, digest=raw_digest.hex(),
+                            summary=tool + (' · ' + first[:120] if first else ''))
+            finally:
+                await asyncio.to_thread(manager.__exit__, None, None, None)
+    except (HistoryUnavailable, OSError, sqlite3.Error, ClientError, asyncio.TimeoutError,
+            ValueError, TypeError, KeyError):
+        return None
 
 
 async def conversation_bound_row(request: web.Request, name: str, not_before: float | None = None) -> dict:

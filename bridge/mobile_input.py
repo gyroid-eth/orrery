@@ -24,7 +24,7 @@ from terminal_display import clean_terminal_text, mask_terminal_text
 
 CONTRACT='orrery-mobile-pane-v1'
 MAX_TEXT_BYTES=4096
-KEYS={'up':'Up','down':'Down','left':'Left','right':'Right','enter':'Enter','esc':'Escape','tab':'Tab'}
+KEYS={'up':'Up','down':'Down','left':'Left','right':'Right','enter':'Enter','esc':'Escape'}
 MAX_JSON_BYTES=16384
 MAX_CAPTURE_BYTES=65536
 MAX_PREVIEW_BYTES=12288
@@ -534,6 +534,19 @@ class InputCoordinator:
                             row['question']=question
                             value['question']={k:question[k] for k in
                                 ('token','kind','harness','mode','body','choices','draft_empty','multiple')}
+                        elif question.get('kind')=='permission':
+                            if question.get('state')=='ready' and len(question.get('body','').encode('utf-8'))<=8192:
+                                row['question']=dict(question,mode='choice',multiple=False,draft_empty=True)
+                                value['approval']=dict(state='ready',token=question['token'],
+                                    title=question.get('title'),body=question['body'],
+                                    reason=(question.get('reason') or '')[:4096],
+                                    choices=question['choices'],selected=question.get('selected'),
+                                    default=question.get('default'))
+                            elif question.get('state')=='terminal' or question.get('state')=='ready':
+                                value['approval']=dict(state='terminal',title=question.get('title'),
+                                    reason=(question.get('reason') or '')[:4096],
+                                    message=(question.get('message') or 'Approval needs terminal review — the command is too long to review here')[:512],
+                                    body='')
                     # Fit the complete serialized envelope, including escaped quotes.
                     budget=MAX_JSON_BYTES-len(encode_json(value))
                     size=lambda tail:len(json.dumps(tail,ensure_ascii=False).encode('utf-8'))-2
@@ -576,7 +589,8 @@ class InputCoordinator:
                     if payload['text']!=' · '.join(option['label'] for option in options):
                         raise InputRefused('input_request_invalid')
                     text=None
-                answer=dict(choice,owner=row['question_owner'],text=text)
+                answer=dict(choice,owner=row['question_owner'],text=text,
+                            permission=question.get('kind')=='permission')
             if (row['proof'] is None or not _matches(REVISION,payload['revision'])
                     or payload['revision']!=target['revision']):raise InputRefused('input_target_changed')
             self._prune()
@@ -625,7 +639,8 @@ class InputCoordinator:
                     proof=FreshEffectProof(bridge.config.tmux_bin,'input')
                 try:
                     answer=await self.approval_for(bridge).answer(descriptor['pane_id'],question['owner'],
-                        question['token'],question['choice'],row['intent'],text=question['text'],
+                        question['token'],question['choice'],row['intent'],
+                        text=None if question.get('permission') else question['text'],
                         check=check,claim=claim,valid=valid,**({'proof':proof} if proof else {}))
                 finally:
                     if proof is not None:proof.close()

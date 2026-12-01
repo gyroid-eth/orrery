@@ -1,0 +1,32 @@
+ │ echo "folded approval sample, line 09"
+ │ echo "folded approval sample, line 10"
+ │ echo "folded approval sample, line 11"
+ │ echo "folded approval sample, line 12"
+ │ echo "folded approval sample, line 13"
+ │ echo "folded approval sample, line 14"
+ │ echo "folded approval sample, line 15"
+ │ echo "folded approval sample, line 16"
+ │ echo "folded approval sample, line 17"
+ │ echo "folded approval sample, line 18"
+ │ echo "folded approval sample, line 19"
+ │ echo "folded approval sample, line 20"
+ │ echo "folded approval sample, line 21"
+ │ echo "folded approval sample, line 22"
+ │ echo "folded approval sample, line 23"
+ │ echo "folded approval sample, line 24"
+ │ echo "this is only text and nothing is copied: cp ~/.claude/settings.json"
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ │ Hook PreToolUse:Bash requires confirmation for this command:
+ │ 全体設定（~/.claude/settings.json）の書き換えです。Codex・Claude Code
+ │ の全セッション（子・bot を含む）に効くので、the operator
+ │ の確認が要ります。子が道具の承認で止まった（approval policy is never
+ │ など）のが理由なら、全体設定を変えずに、`/delegate ... --tools <spec>`
+ │ で立て直すか、既存の子は `agentstack-resume <名前> --tools <spec>`
+ │ を使ってください（browser・screen など）。 [settings]
+ settings.json to update hooks
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. No
+ ↑ 12 more lines
+ Esc to cancel · Tab to amend
