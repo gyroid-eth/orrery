@@ -335,3 +335,19 @@ def test_screen_change_before_answer_sends_nothing(tmp_path):
         result = await coordinator.answer('%1', 'peer', view['token'], 1, 'changed-screen')
         assert result['state'] in ('changed', 'refused') and not bridge.writes
     asyncio.run(run())
+
+
+def test_real_permission_answer_sends_tell_choice_keys(tmp_path):
+    text = FOLDED.replace(' ❯ 1. Yes\n   2. No', ' ❯ 1. Yes\n   2. No\n   3. No, and tell Claude what to do differently')
+    async def run():
+        bridge = Bridge(text=text, record=ready_record(), history_dir=tmp_path)
+        coordinator = ApprovalCoordinator(bridge, record_resolver=bridge.resolver)
+        view = await coordinator.inspect('%1', 'peer')
+        assert view['state'] == 'ready' and len(view['choices']) == 3
+        assert (await coordinator.answer('%1', 'peer', view['token'], 3, 'with-text',
+                                         text='please change'))['state'] == 'refused'
+        assert not bridge.writes
+        result = await coordinator.answer('%1', 'peer', view['token'], 3, 'tell-claude')
+        assert result['state'] == 'sent'
+        assert bridge.writes == [['Down', 'Down', 'Enter']]
+    asyncio.run(run())
