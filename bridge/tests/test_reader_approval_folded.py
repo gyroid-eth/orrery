@@ -120,15 +120,20 @@ def test_quoted_complete_dialog_is_not_an_approval():
     assert parse_permission_screen('Example of a previous approval screen:\n' + COMPLETE, 'claude', 'claude') is None
 
 
-def test_complete_dialog_does_not_read_the_record():
-    async def run():
-        bridge = Bridge(text=COMPLETE)
-        async def refuse(pane, partial):
-            raise AssertionError('a complete dialog must not read the record')
-        view = await ApprovalCoordinator(bridge, record_resolver=refuse).inspect('%1', 'peer')
-        assert view['state'] == 'ready' and view['body'] == '\n'.join(HEAD + WRAPPED_TAIL)
-        assert view['reason'] == 'Update the generated fixture.……確認が要ります。'
-    asyncio.run(run())
+def test_complete_dialog_requires_a_matching_record():
+    bridge, view = inspect(None, text=COMPLETE)
+    assert view['state'] == 'terminal' and 'unavailable' in view['message']
+    bridge, view = inspect(ready_record(COMMAND), text=COMPLETE)
+    assert view['state'] == 'ready' and view['body'] == COMMAND
+    assert view['reason'] == 'Update the generated fixture.……確認が要ります。'
+
+
+@pytest.mark.parametrize('text', ['Example of a previous approval screen:\n\n' + COMPLETE, COMPLETE])
+def test_quoted_complete_frame_is_not_an_approval(text):
+    for record in (None, ready_record('echo different')):
+        bridge, view = inspect(record, text=text)
+        assert view['state'] == 'terminal' and not view.get('token') and not view.get('choices')
+        assert not bridge.writes
 
 
 def test_tag_like_and_hook_like_command_lines_are_kept():

@@ -401,10 +401,9 @@ class ApprovalCoordinator:
 
     @staticmethod
     def _parse(snapshot):
-        partial = parse_permission_screen(snapshot['text'], snapshot.get('harness'), snapshot['command'])
-        if partial is None:
-            return parse_screen(snapshot['text'], snapshot['command'], snapshot.get('harness'))
-        return None if partial['folded'] else dict(partial, reason=partial['hook'])
+        if parse_permission_screen(snapshot['text'], snapshot.get('harness'), snapshot['command']):
+            return None
+        return parse_screen(snapshot['text'], snapshot['command'], snapshot.get('harness'))
 
     @staticmethod
     def _content(parsed):
@@ -423,8 +422,6 @@ class ApprovalCoordinator:
         partial = parse_permission_screen(snapshot['text'], snapshot.get('harness'), snapshot.get('command'))
         if partial is None:
             return None, None
-        if not partial['folded']:
-            return dict(partial, reason=partial['hook']), None
         record = None
         if self.record_resolver is not None:
             try:
