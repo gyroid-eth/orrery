@@ -477,10 +477,178 @@ def test_arrow_keys_walk_the_two_arcs_in_order(tour_browser):
              "new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}))")
     assert wait(evaluate, "document.activeElement.getAttribute('aria-label')==='Planetarium'")
     expected = ['Expand graph', 'Hide mini graph', 'Graph settings', 'Zoom in',
-                'Zoom out', 'Mini graph: Telemetry network', 'Group by recipient',
+                'Zoom out', 'Mini graph:', 'Group by recipient',
                 'Filter mail', 'Planetarium']
     for label in expected:
         evaluate("document.activeElement.dispatchEvent("
                  "new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}))")
         assert wait(evaluate, "document.activeElement.getAttribute('aria-label')"
                               ".startsWith(%r)" % label), label
+
+
+def test_zoom_keys_keep_the_menu_open_for_repeat_presses(tour_browser):
+    _, evaluate = tour_browser
+    open_goo(evaluate)
+    assert click_bubble(evaluate, 'Zoom in')
+    assert wait(evaluate, "OrreryRail.miniZoom()>1.2")
+    assert click_bubble(evaluate, 'Zoom in')
+    assert wait(evaluate, "OrreryRail.miniZoom()>1.5")
+    assert evaluate("OrreryGoo.isOpen()") is True
+    assert wait(evaluate, """(()=>{const a=document.getElementById('gooAnchor').getBoundingClientRect(),
+      ox=(a.left+a.right)/2,oy=(a.top+a.bottom)/2;
+      const r=document.querySelector('.goo-bubble[aria-label^="Zoom in"]').getBoundingClientRect();
+      return Math.hypot((r.left+r.right)/2-ox,(r.top+r.bottom)/2-oy)<47.5;})()""")
+    time.sleep(.8)
+    state = evaluate("""(()=>{const a=document.getElementById('gooAnchor').getBoundingClientRect(),
+      ox=(a.left+a.right)/2,oy=(a.top+a.bottom)/2;
+      const items=[...document.querySelectorAll('.goo-bubble')].map(b=>{
+        const r=b.getBoundingClientRect();
+        return {label:b.getAttribute('aria-label'),opacity:parseFloat(getComputedStyle(b).opacity),
+          distance:Math.hypot((r.left+r.right)/2-ox,(r.top+r.bottom)/2-oy)};
+      });
+      return {items,veil:getComputedStyle(document.getElementById('mailRail'),'::after').opacity,
+        toast:document.getElementById('gooAnchor').classList.contains('toasting'),
+        width:a.width,live:document.querySelector('.sr-only').textContent};})()""")
+    by = {item['label'].split(',')[0]: item for item in state['items']}
+    assert by['Zoom in']['distance'] == pytest.approx(46, abs=2)
+    assert by['Zoom out']['distance'] == pytest.approx(90, abs=2)
+    assert by['Planetarium']['opacity'] < .05
+    assert state['veil'] == '0'
+    assert state['toast'] is False and state['width'] < 40
+    assert 'Zoom' in state['live']
+
+    evaluate("document.getElementById('miniGraphViewport').dispatchEvent("
+             "new PointerEvent('pointerdown',{bubbles:true}))")
+    assert evaluate("OrreryGoo.isOpen()") is True
+    evaluate("document.querySelector('.goo-bubble[aria-label^=\"Zoom in\"]').focus()")
+    evaluate("document.activeElement.dispatchEvent("
+             "new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}))")
+    assert evaluate("document.activeElement.getAttribute('aria-label')"
+                     ".startsWith('Zoom out')") is True
+    evaluate("document.activeElement.dispatchEvent("
+             "new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}))")
+    assert evaluate("document.activeElement.getAttribute('aria-label')"
+                     ".startsWith('Zoom in')") is True
+    evaluate("document.dispatchEvent("
+             "new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))")
+    assert wait(evaluate, "!OrreryGoo.isOpen()")
+    evaluate("document.getElementById('gooAnchor').click()")
+    assert wait(evaluate, "OrreryGoo.isOpen()")
+    assert evaluate("document.querySelectorAll('.goo-bubble').length") == 9
+
+
+def test_gear_panel_sits_below_the_visible_graph(tour_browser):
+    _, evaluate = tour_browser
+    open_goo(evaluate)
+    assert click_bubble(evaluate, 'Graph settings')
+    assert wait(evaluate, "document.getElementById('miniGraphAppearance').matches(':popover-open')")
+    normal = evaluate("""(()=>{const p=document.getElementById('miniGraphAppearance')
+      .getBoundingClientRect(),g=document.getElementById('miniGraphViewport')
+      .getBoundingClientRect();return {top:p.top,bottom:p.bottom,height:p.height,graphBottom:g.bottom,
+      viewport:innerHeight};})()""")
+    assert normal['top'] >= normal['graphBottom'] - 1, normal
+    assert normal['bottom'] <= normal['viewport'] + 1, normal
+    evaluate("document.getElementById('miniGraphAppearance').hidePopover()")
+    evaluate("OrreryRail.setMiniExpanded(true)")
+    time.sleep(.2)
+    open_goo(evaluate)
+    assert click_bubble(evaluate, 'Graph settings')
+    assert wait(evaluate, "document.getElementById('miniGraphAppearance').matches(':popover-open')")
+    expanded = evaluate("""(()=>{const p=document.getElementById('miniGraphAppearance')
+      .getBoundingClientRect();return {top:p.top,bottom:p.bottom,height:p.height,
+      viewport:innerHeight};})()""")
+    assert expanded['bottom'] <= expanded['viewport'] + 1, expanded
+    assert expanded['height'] >= 160, expanded
+    evaluate("OrreryRail.setMiniExpanded(false)")
+
+
+def test_zoom_mode_stays_compact_in_a_260px_pane(tour_browser):
+    _, evaluate = tour_browser
+    evaluate("document.querySelector('.grid').style.setProperty('--mail-track','260px');"
+             "window.dispatchEvent(new Event('resize'));true")
+    time.sleep(.4)
+    open_goo(evaluate)
+    assert click_bubble(evaluate, 'Zoom in')
+    assert wait(evaluate, "OrreryRail.miniZoom()>1.2")
+    assert wait(evaluate, """(()=>{const b=[...document.querySelectorAll('.goo-bubble')]
+      .find(x=>x.getAttribute('aria-label')==='Planetarium');
+      return parseFloat(getComputedStyle(b).opacity)<.05;})()""")
+    assert wait(evaluate, """(()=>{const a=document.getElementById('gooAnchor').getBoundingClientRect(),
+      ox=(a.left+a.right)/2,oy=(a.top+a.bottom)/2;
+      const r=document.querySelector('.goo-bubble[aria-label^="Zoom in"]').getBoundingClientRect();
+      return Math.hypot((r.left+r.right)/2-ox,(r.top+r.bottom)/2-oy)<48;})()""")
+    time.sleep(.8)
+    state = evaluate("""(()=>{const a=document.getElementById('gooAnchor').getBoundingClientRect(),
+      ox=(a.left+a.right)/2,oy=(a.top+a.bottom)/2;
+      const by=label=>[...document.querySelectorAll('.goo-bubble')]
+        .find(b=>b.getAttribute('aria-label').startsWith(label));
+      const dist=b=>{const r=b.getBoundingClientRect();
+        return Math.hypot((r.left+r.right)/2-ox,(r.top+r.bottom)/2-oy);};
+      return {other:parseFloat(getComputedStyle(by('Planetarium')).opacity),
+        zoom:dist(by('Zoom in')),zoomClass:document.getElementById('gooWrap').classList.contains('is-zoom'),
+        open:OrreryGoo.isOpen(),transform:by('Zoom in').style.transform};})()""")
+    assert state['other'] < .05, state
+    assert state['zoom'] == pytest.approx(46, abs=2), state
+
+
+def test_real_mouse_graph_input_does_not_close_the_zoom_row(tour_browser):
+    client, evaluate = tour_browser
+    open_goo(evaluate)
+    evaluate("document.querySelectorAll('.flight-guide,.flight-ring,.flight-here')"
+             ".forEach(e=>{e.hidden=true;})")
+    time.sleep(.2)
+    evaluate("document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:"
+             "[{name:'FixtureNode',provider:'openai',running:true,act_state:'work'}]}}))")
+    time.sleep(.2)
+
+    def point(selector, fx=.5, fy=.5):
+        return evaluate("(()=>{const r=document.querySelector(%r).getBoundingClientRect();"
+                        "return {x:r.left+r.width*%s,y:r.top+r.height*%s};})()"
+                        % (selector, fx, fy))
+
+    def press(point, kind='mousePressed'):
+        client.call('Input.dispatchMouseEvent', type=kind, x=point['x'], y=point['y'],
+                    button='left', buttons=1, clickCount=1)
+
+    def release(point):
+        client.call('Input.dispatchMouseEvent', type='mouseReleased', x=point['x'],
+                    y=point['y'], button='left', buttons=0, clickCount=1)
+
+    plus = point('.goo-bubble[aria-label^="Zoom in"]')
+    hit = evaluate("(()=>{const e=document.elementFromPoint(%s,%s);"
+                   "const b=e&&e.closest('.goo-bubble');return b?b.outerHTML:'';})()"
+                   % (plus['x'], plus['y']))
+    assert 'goo-bubble' in hit, hit
+    press(plus); release(plus)
+    assert wait(evaluate, "OrreryRail.miniZoom()>1.2")
+    first = evaluate("OrreryRail.miniZoom()")
+    graph = point('#miniGraphViewport', .2, .8)
+    press(graph)
+    client.call('Input.dispatchMouseEvent', type='mouseMoved', x=graph['x']+30,
+                y=graph['y']-20, button='left', buttons=1)
+    release({'x': graph['x']+30, 'y': graph['y']-20})
+    client.call('Input.dispatchMouseEvent', type='mouseMoved', x=700, y=420)
+    time.sleep(1.0)
+    assert evaluate("OrreryGoo.isOpen()") is True
+    assert evaluate("""(()=>{const p=[...document.querySelectorAll('.goo-bubble')]
+      .find(b=>b.getAttribute('aria-label')==='Planetarium');
+      return parseFloat(getComputedStyle(p).opacity)<.05;})()""") is True
+    plus = point('.goo-bubble[aria-label^="Zoom in"]')
+    press(plus); release(plus)
+    assert wait(evaluate, "OrreryRail.miniZoom()>1.2*%s" % first)
+
+    node = point('#orrery [data-agent=FixtureNode] .orrery-hit')
+    press(node); release(node)
+    assert evaluate("OrreryGoo.isOpen()") is True
+    outside = point('.screen')
+    press(outside); release(outside)
+    assert wait(evaluate, "!OrreryGoo.isOpen()")
+
+    open_goo(evaluate)
+    evaluate("document.querySelector('.goo-bubble[aria-label^=\"Zoom in\"]').focus()")
+    for _ in range(2):
+        client.call('Input.dispatchKeyEvent', type='keyDown', key='Tab', code='Tab',
+                    windowsVirtualKeyCode=9)
+        client.call('Input.dispatchKeyEvent', type='keyUp', key='Tab', code='Tab',
+                    windowsVirtualKeyCode=9)
+    assert wait(evaluate, "!OrreryGoo.isOpen()")

@@ -1290,3 +1290,32 @@ def test_mail_graph_keyboard_clamps_and_restores_height_after_reload(mini_browse
     key('Enter', 13)
     assert graph_resize_metrics(evaluate)['height'] == min(compact['max'], 200)
     assert evaluate("localStorage.getItem('oc-mini-graph-height')") == '200'
+
+
+def test_expanded_graph_hover_card_docks_inside_the_pane(mini_browser):
+    _, evaluate = mini_browser
+    state = evaluate("""(async()=>{
+      tileFor(currentAgentNamed('Pilot'));
+      const tile=tiles.get('Pilot');
+      tile.dispatchEvent(new MouseEvent('mouseenter',{bubbles:true}));
+      await new Promise(resolve=>setTimeout(resolve,180));
+      const roster={left:agentDetail.style.left,top:agentDetail.style.top,hidden:agentDetail.hidden};
+      OrreryRail.setMiniExpanded(true);
+      await new Promise(resolve=>setTimeout(resolve,220));
+      document.querySelector('#orrery [data-agent=Pilot]').dispatchEvent(
+        new MouseEvent('mouseenter',{bubbles:true}));
+      await new Promise(resolve=>setTimeout(resolve,180));
+      const card=agentDetail.getBoundingClientRect();
+      const pane=document.getElementById('mailRail').getBoundingClientRect();
+      return {roster,dock:agentDetail.hasAttribute('data-mini-dock'),
+        left:card.left,right:card.right,top:card.top,bottom:card.bottom,
+        pane:{left:pane.left,right:pane.right,bottom:pane.bottom}};
+    })()""")
+    assert state['roster']['left'], state
+    assert state['roster']['hidden'] is False, state
+    assert state['dock'] is True, state
+    assert state['left'] <= state['pane']['left'] + 20, state
+    assert state['right'] <= state['pane']['right'] - 10, state
+    assert state['bottom'] >= state['pane']['bottom'] - 24, state
+    assert state['bottom'] <= state['pane']['bottom'] - 8, state
+    evaluate("OrreryRail.setMiniExpanded(false)")

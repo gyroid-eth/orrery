@@ -7689,7 +7689,11 @@ function agentDetailHTML(detail,mini=false){
 }
 function isMiniDetailAnchor(el){return el?.classList.contains('mini-agent');}
 function positionAgentDetail(el){
-  if(isMiniDetailAnchor(el))return;
+  if(isMiniDetailAnchor(el)){
+    agentDetail.style.removeProperty('left');
+    agentDetail.style.removeProperty('top');
+    return;
+  }
   const gap=10,edge=12,anchor=el.getBoundingClientRect();
   const card=agentDetail.getBoundingClientRect();
   let left=anchor.right+gap,top=anchor.top;
