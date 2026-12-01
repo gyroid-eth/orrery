@@ -2627,8 +2627,15 @@ async def approval_record(request, bridge, pane):
                 if not body.strip() or len(body.encode('utf-8')) > 65536:
                     return None
                 first = next((line.strip() for line in body.splitlines() if line.strip()), '')
-                return dict(state='ready', name=tool, body=body, digest=raw_digest.hex(),
-                            summary=tool + (' · ' + first[:120] if first else ''))
+                record = dict(state='ready', name=tool, body=body, digest=raw_digest.hex(),
+                              summary=tool + (' · ' + first[:120] if first else ''))
+                description = arguments.get('description') if tool == 'Bash' else None
+                if isinstance(description, str) and description.strip():
+                    description = description.strip()
+                    if (len(description.encode('utf-8')) <= 4096
+                            and '\x00' not in description and '\ufffd' not in description):
+                        record['description'] = description
+                return record
             finally:
                 await asyncio.to_thread(manager.__exit__, None, None, None)
     except (HistoryUnavailable, OSError, sqlite3.Error, ClientError, asyncio.TimeoutError,

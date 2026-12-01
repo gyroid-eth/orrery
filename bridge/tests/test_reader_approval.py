@@ -1,11 +1,13 @@
 """Approval parsing and delivery: synthetic prompts, never a live agent."""
 import asyncio
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from reader_approval import ApprovalCoordinator, parse_screen
+from reader_approval import (ApprovalCoordinator, parse_permission_screen, parse_screen,
+                             permission_matches)
 
 MCP = '''Field 1/1
 Allow the orrery-mail MCP server to run tool "acknowledge_message"?
@@ -49,6 +51,22 @@ CHOICE4 = '''Allow this tool to run?
 ❯ 3. Always allow
   4. No
 Esc to cancel'''
+FIXTURES = Path(__file__).parent / 'fixtures'
+# Auto mode asks when a project rule overrides it, and posts this note between
+# the rule and the prompt. The fixture keeps only the dialog and that note.
+AUTO_MODE = (FIXTURES / 'reader_auto_mode_notice.txt').read_text()
+AUTO_MODE_DESCRIPTION = 'Create approval test file 1 in /tmp/fixture/work'
+AUTO_MODE_COMMAND = 'touch /tmp/fixture/work/approval-test-1'
+AUTO_NOTE = [' Rule Bash(touch:*) from project local settings overrides auto mode.',
+             ' /permissions to let auto mode decide']
+HOOK_LINE = ' Hook PreToolUse:Bash requires confirmation for this command:'
+DIALOG_RULE = '─' * 20
+AUTO_THEN_HOOK = '\n'.join([' Bash command', DIALOG_RULE, ' touch /tmp/fixture/work/approval-test-1',
+    DIALOG_RULE, *AUTO_NOTE, HOOK_LINE, ' Update the generated fixture.', '',
+    ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', '', ' Esc to cancel · Tab to amend'])
+HOOK_THEN_AUTO = '\n'.join([' Bash command', DIALOG_RULE, ' touch /tmp/fixture/work/approval-test-1',
+    DIALOG_RULE, HOOK_LINE, ' Update the generated fixture.', DIALOG_RULE, *AUTO_NOTE, '',
+    ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', '', ' Esc to cancel · Tab to amend'])
 
 
 @pytest.mark.parametrize('text,command,kind,default',[(MCP,'codex','mcp',1),(COMMAND,'codex','command',1),(READ,'claude','read',4)])
@@ -56,6 +74,148 @@ def test_complete_prompts(text,command,kind,default):
     value=parse_screen(text,command)
     assert value['kind']==kind and value['default']==default
     assert value['text']==text and value['selected']==1
+
+
+def test_auto_mode_notice_is_not_part_of_the_command():
+    value=parse_permission_screen(AUTO_MODE,'claude','claude')
+    assert value['visible']==[AUTO_MODE_DESCRIPTION,AUTO_MODE_COMMAND]
+    assert value['description_lines']==[AUTO_MODE_DESCRIPTION]
+    assert value['command_lines']==[AUTO_MODE_COMMAND]
+    assert value['hook'] is None
+
+
+def test_auto_mode_screen_matches_the_recorded_command():
+    value=parse_permission_screen(AUTO_MODE,'claude','claude')
+    record=dict(state='ready',name='Bash',body=AUTO_MODE_COMMAND,
+                description=AUTO_MODE_DESCRIPTION,digest='raw-digest')
+    assert permission_matches(value,record)
+
+
+def test_other_notices_below_the_rule_stay_part_of_the_command():
+    text=AUTO_MODE.replace('/permissions to let auto mode decide','/permissions opens the settings menu')
+    value=parse_permission_screen(text,'claude','claude')
+    assert value['visible'][-2:]==['Rule Bash(touch:*) from project local settings overrides auto mode.',
+                                  '/permissions opens the settings menu']
+
+
+@pytest.mark.parametrize('text',[AUTO_THEN_HOOK,HOOK_THEN_AUTO])
+def test_auto_mode_note_pairs_with_a_hook_note(text):
+    value=parse_permission_screen(text,'claude','claude')
+    assert value['visible']==['touch /tmp/fixture/work/approval-test-1']
+    assert value['hook']=='Update the generated fixture.'
+
+
+def test_a_different_note_keeps_the_hook_fail_closed():
+    text=AUTO_THEN_HOOK.replace('/permissions to let auto mode decide','/permissions opens the settings menu')
+    value=parse_permission_screen(text,'claude','claude')
+    assert value['hook'] is None
+    assert value['visible']==['touch /tmp/fixture/work/approval-test-1',
+                              'Rule Bash(touch:*) from project local settings overrides auto mode.',
+                              '/permissions opens the settings menu',
+                              'Hook PreToolUse:Bash requires confirmation for this command:',
+                              'Update the generated fixture.']
+
+
+def test_single_rule_dialog_drops_the_auto_mode_note():
+    text='\n'.join([' Bash command',' touch /tmp/fixture/work/approval-test-1',DIALOG_RULE,
+        *AUTO_NOTE,'',' Do you want to proceed?',' ❯ 1. Yes','   2. No','',' Esc to cancel · Tab to amend'])
+    value=parse_permission_screen(text,'claude','claude')
+    assert value['visible']==['touch /tmp/fixture/work/approval-test-1']
+    assert value['hook'] is None
+
+
+DESCRIBED_COMMAND = '\n'.join(['echo one','echo two','echo three','echo four'])
+
+
+def description_dialog(description, command, *, folded=False):
+    rows=[' Bash command',*(' '+line for line in description),DIALOG_RULE]
+    rows+=[' '+line for line in command]
+    rows+= [DIALOG_RULE,'',' Do you want to proceed?',' ❯ 1. Yes','   2. No']
+    if folded:
+        rows.append(' ↑ 1 more line')
+    rows+=['',' Esc to cancel · Tab to amend']
+    return '\n'.join(rows)
+
+
+@pytest.mark.parametrize('wrapped,folded',[(False,False),(True,False),(False,True),(True,True)])
+def test_description_matches_single_or_wrapped_lines(wrapped,folded):
+    description=([AUTO_MODE_DESCRIPTION] if not wrapped
+                 else ['Create approval test file 1','in /tmp/fixture/work'])
+    visible=(DESCRIBED_COMMAND.splitlines() if not folded
+             else ['echo one','echo two','echo four'])
+    value=parse_permission_screen(description_dialog(description,visible,folded=folded),'claude','claude')
+    record=dict(state='ready',name='Bash',body=DESCRIBED_COMMAND,description=AUTO_MODE_DESCRIPTION)
+    assert permission_matches(value,record)
+
+
+def test_description_mismatch_or_missing_is_refused():
+    command=DESCRIBED_COMMAND.splitlines()[0]
+    value=parse_permission_screen(description_dialog([AUTO_MODE_DESCRIPTION],[command]),'claude','claude')
+    for record in (dict(state='ready',name='Bash',body=command,description='A different description'),
+                   dict(state='ready',name='Bash',body=command)):
+        assert not permission_matches(value,record)
+
+
+def test_a_record_description_without_a_screen_description_still_matches():
+    text='\n'.join([' Bash command',DIALOG_RULE,' '+AUTO_MODE_COMMAND,DIALOG_RULE,'',
+        ' Do you want to proceed?',' ❯ 1. Yes','   2. No','',' Esc to cancel · Tab to amend'])
+    value=parse_permission_screen(text,'claude','claude')
+    assert value['visible']==[AUTO_MODE_COMMAND]
+    record=dict(state='ready',name='Bash',body=AUTO_MODE_COMMAND,
+                description=AUTO_MODE_DESCRIPTION)
+    assert permission_matches(value,record)
+
+
+def test_a_command_with_dashes_matches_without_a_description():
+    command='grep -- --- /tmp/fixture/work/file'
+    text='\n'.join([' Bash command',DIALOG_RULE,' '+command,DIALOG_RULE,'',
+        ' Do you want to proceed?',' ❯ 1. Yes','   2. No','',' Esc to cancel · Tab to amend'])
+    value=parse_permission_screen(text,'claude','claude')
+    assert value['visible']==[command]
+    assert 'description_lines' not in value
+    assert permission_matches(value,dict(state='ready',name='Bash',body=command))
+
+
+def approval_record_for(tmp_path,monkeypatch,pending):
+    import orrery_backend as backend
+    from test_reader_approval_folded import claude, write_reader
+    row=write_reader(tmp_path,[claude('user','run it'),claude('assistant',[pending])])
+    async def bound(request,name):return row
+    monkeypatch.setattr(backend,'conversation_bound_row',bound)
+    bridge=SimpleNamespace(config=SimpleNamespace(session='Fixture'),
+                           panes={'%3':SimpleNamespace(pane_id='%3',window_index=0,pane_index=0)})
+    return asyncio.run(backend.approval_record(object(),bridge,'%3'))
+
+
+def test_approval_record_carries_the_bash_description(tmp_path,monkeypatch):
+    pending=dict(type='tool_use',id='described',name='Bash',
+                 input={'command':'touch /tmp/fixture/work/approval-test-1',
+                        'description':'Create approval test file 1 in /tmp/fixture/work'})
+    value=approval_record_for(tmp_path,monkeypatch,pending)
+    assert value['state']=='ready' and value['body']=='touch /tmp/fixture/work/approval-test-1'
+    assert value['description']=='Create approval test file 1 in /tmp/fixture/work'
+
+
+def test_approval_record_omits_a_missing_description(tmp_path,monkeypatch):
+    pending=dict(type='tool_use',id='plain',name='Bash',input={'command':'echo hi'})
+    value=approval_record_for(tmp_path,monkeypatch,pending)
+    assert value['state']=='ready' and 'description' not in value
+
+
+@pytest.mark.parametrize('description',['x'*4097,'has\x00nul','has\ufffdreplacement'])
+def test_approval_record_omits_an_unsafe_description(tmp_path,monkeypatch,description):
+    pending=dict(type='tool_use',id='unsafe',name='Bash',
+                 input={'command':'echo hi','description':description})
+    value=approval_record_for(tmp_path,monkeypatch,pending)
+    assert value['state']=='ready' and 'description' not in value
+
+
+def test_approval_record_keeps_a_description_at_the_limit(tmp_path,monkeypatch):
+    description='x'*4096
+    pending=dict(type='tool_use',id='limit',name='Bash',
+                 input={'command':'echo hi','description':description})
+    value=approval_record_for(tmp_path,monkeypatch,pending)
+    assert value['description']==description
 
 
 @pytest.mark.parametrize('text,selected,labels',[
@@ -432,6 +592,21 @@ def test_numbered_choice_answer_sends_the_pressed_row(tmp_path):
         result=await coordinator.answer('%1','peer',view['token'],2,'choose-two')
         assert result['state']=='sent',result
         assert b.writes==[['Down','Enter']]
+    asyncio.run(run())
+
+
+def test_auto_mode_screen_offers_yes_and_no(tmp_path):
+    async def run():
+        b=Bridge(tmp_path);b.screen=AUTO_MODE;b.command='claude'
+        async def harness(pane):return 'claude'
+        async def record(pane,partial):
+            return dict(state='ready',name='Bash',body=AUTO_MODE_COMMAND,
+                        description=AUTO_MODE_DESCRIPTION,digest='raw-digest')
+        coordinator=ApprovalCoordinator(b,harness_resolver=harness,record_resolver=record)
+        view=await coordinator.inspect('%1','peer')
+        assert view['state']=='ready' and view['kind']=='permission'
+        assert view['body']==AUTO_MODE_COMMAND
+        assert [choice['label'] for choice in view['choices']]==['Yes','No']
     asyncio.run(run())
 
 
