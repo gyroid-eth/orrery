@@ -8376,7 +8376,9 @@ async function commitEffort(name,value){
   const state=effortControllers.get(name);
   const agent=currentAgentNamed(name);
   if(!state||!agent||!state.live||effortBusy.has(name))return;
-  if(value===state.saved)return;
+  // Compare with what the slider currently shows: during pending, the confirmed
+  // value is older and choosing it again must send a real change.
+  if(value===state.value)return;
   const previous=state.saved;
   effortBusy.add(name);
   try{
