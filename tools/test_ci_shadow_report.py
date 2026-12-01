@@ -7,10 +7,11 @@ from scripts.ci_shadow_report import FULL, report
 
 def results(directory, step, seconds, cases):
     suite = ElementTree.Element("testsuite", time=str(seconds))
-    for name, outcome in cases:
+    for name, *outcomes in cases:
         case = ElementTree.SubElement(suite, "testcase", classname="synthetic", name=name)
-        if outcome:
-            ElementTree.SubElement(case, outcome)
+        for outcome in outcomes:
+            if outcome:
+                ElementTree.SubElement(case, outcome)
     ElementTree.ElementTree(suite).write(directory / f"{step}.xml")
 
 
@@ -30,6 +31,31 @@ def test_shadow_report_detects_skipped_and_outside_failures(tmp_path):
     assert "cases with different outcomes: **1**" in summary
     assert "descriptor failures outside the candidate: **1**" in summary
     assert "Full minus candidate pytest step time: **14.00 s**" in summary
+
+
+def test_teardown_error_counts_even_when_the_test_was_skipped(tmp_path):
+    for step in FULL:
+        cases = [("skipped-then-errored", "skipped", "error")] if step == "bridge" else [(step, None)]
+        results(tmp_path, step, 1, cases)
+    results(tmp_path, "hygiene", 1, [("skipped-then-errored", "skipped")])
+
+    summary = report(tmp_path, "docs", "success", "a" * 40)
+    assert "| Candidate | 0 | 0 | 1.00 |" in summary
+    assert "| Full suite | 4 | 1 | 4.00 |" in summary
+    assert "pytest failures outside the candidate: **1**" in summary
+
+
+@pytest.mark.parametrize("failed_step", ["mini-graph", "bridge"])
+def test_shadow_report_compares_each_source_in_both_directions(tmp_path, failed_step):
+    for step in ("mini-graph", "bridge"):
+        results(tmp_path, step, 1, [("shared", "failure" if step == failed_step else None)])
+    for step in ("hygiene", "bridge-e2e", "tools"):
+        results(tmp_path, step, 1, [(step, None)])
+
+    summary = report(tmp_path, "mini-graph", "success", "a" * 40)
+    assert "cases with different outcomes: **1**" in summary
+    full = report(tmp_path, "all", "success", "a" * 40)
+    assert "cases with different outcomes: **0**" in full
 
 
 def test_full_candidate_reuses_full_results(tmp_path):
