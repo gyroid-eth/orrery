@@ -233,6 +233,10 @@ def test_action_switches_to_stop_only_for_an_empty_working_draft(cockpit, reduce
     assert js('promptSendBtn.disabled')
     js("currentAgents[0].act_state='work';document.dispatchEvent(new Event('oc:agents'));promptSendBtn.click()")
     assert js('promptSendBtn.title') == 'Stop agent (Esc)'
+    assert js("promptSendBtn.getAttribute('aria-label')") == 'Stop agent (Esc)'
+    # Icon only: the square carries the action; no word is painted beside it.
+    assert js('promptSendBtn.textContent.trim()') == ''
+    assert js("Boolean(promptSendBtn.querySelector('.prompt-arrow'))&&Boolean(promptSendBtn.querySelector('.prompt-square'))")
     assert js("packets.find(packet=>packet.type==='interrupt').paneId") == '%901'
     wait("toastEl.textContent.includes('Interrupted → ReviewFixture')")
     square = "document.querySelector('.prompt-square').style.transform==='scale(1)'"
@@ -252,6 +256,13 @@ def test_action_switches_to_stop_only_for_an_empty_working_draft(cockpit, reduce
     assert js("packets.filter(packet=>packet.type==='submit-prompt').map(packet=>packet.data)") == [
         'First line\nSecond line',
     ]
+    # The empty composer of the still-working turn is a stop again; when the
+    # turn ends the same button goes back to send and stays disabled.
+    wait("promptSendBtn.title==='Stop agent (Esc)'")
+    js("currentAgents[0].act_state='wait';document.dispatchEvent(new Event('oc:agents'))")
+    assert js('promptSendBtn.title') == 'Send message'
+    assert js('promptSendBtn.disabled')
+    wait("document.querySelector('.prompt-square').style.transform==='scale(0)'")
 
 
 def test_light_send_keeps_paper_fill_and_marks_only_a_sendable_draft(cockpit):
