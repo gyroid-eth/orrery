@@ -1085,3 +1085,62 @@ def test_http_preview_negotiates_capacity_and_stays_within_json_budget(tmp_path,
                 if expanded and kind=='quotes': assert value['truncated'] is True
         finally: await runner.cleanup()
     asyncio.run(scenario())
+
+
+def test_permission_preview_and_commit_use_the_question_answer_path(tmp_path):
+    import mobile_input as mobile
+
+    async def scenario():
+        bridge = bridge_fixture(tmp_path)
+        facts = {'version': 1}
+        sent = []
+
+        class Resolver:
+            def read(self, b, p, deadline):
+                return {'session': 'FixtureCurie', 'pane_id': '%3',
+                        'incarnation': bridge._incarnation, 'version': facts['version'], 'height': 24}
+
+            @contextlib.contextmanager
+            def admission(self, row, deadline):
+                yield row['proof']
+
+        class Permission:
+            state = 'ready'
+
+            async def inspect(self, *_):
+                return dict(state=self.state, kind='permission', token='a' * 32,
+                            title='Bash command', body='echo approved', reason='hook reason',
+                            choices=[dict(id=1, label='Yes'), dict(id=2, label='No')],
+                            selected=1, default=1, message='')
+
+            async def answer(self, pane, owner, token, choice, operation, *, text=None, **kwargs):
+                sent.append((choice, text))
+                return {'state': 'sent'}
+
+        async def capture(*a, **kw):
+            return SimpleNamespace(lines=['Do you want to proceed?', ' ❯ 1. Yes', '   2. No'])
+        async def get_bridge(name): return bridge if name == 'FixtureCurie' else None
+        bridge.capture_mobile_preview = capture
+        permission = Permission()
+        coordinator = mobile.InputCoordinator(Resolver(), get_bridge, enabled=True,
+                                              approval_for=lambda _: permission)
+        scope = {'contract': mobile.CONTRACT, 'owner': 'fixture@example.invalid', 'reader_epoch': 'b' * 32}
+        scope['epoch'] = (await coordinator.request('capability', scope))['epoch']
+        target = (await coordinator.request('targets', dict(scope, name='FixtureCurie')))['targets'][0]
+        preview = await coordinator.request('preview', dict(scope, choice=target['choice']))
+        assert preview['approval']['state'] == 'ready'
+        assert preview['approval']['body'] == 'echo approved' and preview['approval']['reason'] == 'hook reason'
+        assert 'question' not in preview
+        prepared = await coordinator.request('prepare', dict(
+            scope, choice=target['choice'], revision=preview['target']['revision'], text='Yes',
+            question={'token': 'a' * 32, 'choice': 1}))
+        commit = dict(scope, intent=prepared['intent'], confirmation=prepared['confirmation'])
+        assert (await coordinator.request('commit', commit))['state'] == 'accepted'
+        assert sent == [(1, None)]
+        permission.state = 'terminal'
+        preview = await coordinator.request('preview', dict(scope, choice=target['choice']))
+        assert preview['approval']['state'] == 'terminal' and preview['approval']['reason'] == 'hook reason'
+        assert 'token' not in preview['approval']
+        coordinator.close()
+
+    asyncio.run(scenario())

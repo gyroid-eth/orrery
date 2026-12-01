@@ -186,7 +186,9 @@ def parse_permission_screen(text, harness, command):
                 folded=fold is not None,
                 hook=hook, visible=command, body='\n'.join(command),
                 summary='Bash · ' + command[0],
-                choices=[dict(id=index + 1, label=label) for index, label in enumerate(labels)])
+                choices=[dict(id=index + 1, label=label,
+                              **({'other': True} if 'tell Claude' in label else {}))
+                         for index, label in enumerate(labels)])
 
 
 def _grow(record, lines, start, step):
