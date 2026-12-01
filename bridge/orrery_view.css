@@ -148,6 +148,7 @@
   line-height:calc(var(--right-text-size,12px) * 9 / 12);
 }
 .orrery-caption-action{color:var(--amber);font-weight:600}
+.planet-agent.is-exited{opacity:.42}
 .planet-agent .orrery-caption{font-size:15px;line-height:19px}
 .planet-agent .orrery-caption-role{font-size:11px;line-height:15px}
 .orrery-expand rect{

@@ -538,6 +538,9 @@ function fitMiniScene(live,width,height,visibleActions){
   }
 }
 
+function isExitedAgent(agent){
+  return Boolean(agent&&(agent.retired===true||(!agent.running&&(agent.state==='finished'||agent.state==='retired'))));
+}
 function createMotionSurface(target,dimensions){
   return {
     target,dimensions,states:new Map(),positions:new Map(),nodes:new Map(),
@@ -598,9 +601,9 @@ function prepareMotion(surface,layout,viewportChanged=false,dimensions=surface.d
     }
     state.promoted=Boolean(target.promoted);
     state.promotionPartner=target.promotionPartner||null;
-    state.targetOpacity=1;state.removing=false;
+    state.targetOpacity=isExitedAgent(target.agent)?0.42:1;state.removing=false;
     if(instant){
-      state.x=state.tx;state.y=state.ty;state.vx=0;state.vy=0;state.opacity=1;
+      state.x=state.tx;state.y=state.ty;state.vx=0;state.vy=0;state.opacity=state.targetOpacity;
     }
   });
   [...surface.states].forEach(([name,state])=>{
@@ -947,7 +950,7 @@ function drawPlanetAgent(target,defs,position,index){
   clip.appendChild(svgEl('circle',{cx:x,cy:y,r:portraitRadius}));
   defs.appendChild(clip);
   const group=svgEl('g',{
-    class:'orrery-agent planet-agent'+(working?' is-working':''),
+    class:'orrery-agent planet-agent'+(working?' is-working':'')+(isExitedAgent(agent)?' is-exited':''),
     'data-agent':agent.name,
   });
   makeInteractive(group,agent);
