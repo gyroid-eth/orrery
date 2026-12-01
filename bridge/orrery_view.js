@@ -644,12 +644,15 @@ function miniParallelOffsets(surface){
   return offsets;
 }
 function updateMiniEdgeGeometry(edge,d,opacity){
-  edge.setAttribute('d',d);
-  edge.previousElementSibling.setAttribute('d',d);
-  edge.nextElementSibling.setAttribute('d',d);
+  if(edge.getAttribute('d')!==d){
+    edge.setAttribute('d',d);
+    edge.previousElementSibling.setAttribute('d',d);
+    edge.nextElementSibling.setAttribute('d',d);
+  }
   edge.parentElement.style.opacity=String(opacity);
 }
 function updateSurfaceGeometry(surface){
+  const edgePath=makeEdgePathResolver(surface);
   surface.states.forEach((state,name)=>{
     const node=surface.nodes.get(name);
     if(node){
@@ -667,8 +670,7 @@ function updateSurfaceGeometry(surface){
     const opacity=Math.min(from.opacity,to.opacity);
     if(surface===miniMotion){
       const offset=surface.edgeOffsets.get(pairKey(from.name,to.name));
-      const curve=commPathBetween(from,to,surface.positions,surface.layoutDimensions,offset);
-      updateMiniEdgeGeometry(edge,miniVisibleEdgePath(curve,surface.positions,surface.layoutDimensions),opacity);
+      updateMiniEdgeGeometry(edge,edgePath(from,to,offset),opacity);
     }else edge.style.opacity=String(opacity);
     edge.setAttribute('x1',from.x);edge.setAttribute('y1',from.y);
     edge.setAttribute('x2',to.x);edge.setAttribute('y2',to.y);
@@ -678,14 +680,14 @@ function updateSurfaceGeometry(surface){
     const to=surface.states.get(edge.dataset.b);
     if(!from||!to)return;
     const offset=surface.edgeOffsets?.get(pairKey(from.name,to.name));
-    const curve=commPathBetween(from,to,surface.positions,surface.layoutDimensions||surface.dimensions,offset);
+    const d=edgePath(from,to,offset);
     const life=Number(edge.dataset.life||0);
     const opacity=Math.min(from.opacity,to.opacity);
     if(surface===miniMotion){
-      updateMiniEdgeGeometry(edge,miniVisibleEdgePath(curve,surface.positions,surface.layoutDimensions),opacity);
+      updateMiniEdgeGeometry(edge,d,opacity);
       edge.style.setProperty('--mini-edge-core-opacity',(.64+.28*life).toFixed(3));
     }else{
-      edge.setAttribute('d',curve.d);
+      if(edge.getAttribute('d')!==d)edge.setAttribute('d',d);
       edge.setAttribute('stroke-opacity',(.58*life*opacity).toFixed(3));
     }
   });
@@ -1819,13 +1821,59 @@ function segmentNearNode(from,to,node,radius){
 // Subtract the union of the circle/segment intersection intervals. All mini
 // paths (including parallel offsets) remain straight, without a shared SVG
 // mask that WebKit can fail to repaint. Planetarium curves are not clipped.
-function clipMiniSegment(from,to,positions,radius){
+function buildSpatialIndex(positions){
+  if(positions.size<24)return null;
+  const nodes=[...positions.values()];
+  if(nodes.some(node=>!Number.isFinite(node.x)||!Number.isFinite(node.y)))return null;
+  nodes.sort((a,b)=>a.x-b.x);
+  return (left,right,top,bottom)=>{
+    let low=0,high=nodes.length;
+    while(low<high){
+      const mid=(low+high)>>>1;
+      if(nodes[mid].x<left)low=mid+1;else high=mid;
+    }
+    const found=[];
+    for(let i=low;i<nodes.length&&nodes[i].x<=right;i++){
+      const node=nodes[i];
+      if(node.y>=top&&node.y<=bottom)found.push(node);
+    }
+    return found;
+  };
+}
+function makeEdgePathResolver(surface){
+  const dimensions=surface.layoutDimensions||surface.dimensions;
+  const positions=surface.positions;
+  // Other portraits can occlude the path even when both endpoints stand still.
+  const {width,height,large,nodeScale}=dimensions;
+  const signature=JSON.stringify([width,height,large,nodeScale,
+    [...positions].map(([name,node])=>[name,node.x,node.y])]);
+  const previous=surface.edgePathCache;
+  const unchanged=previous?.signature===signature;
+  const paths=new Map();
+  let spatial;
+  surface.edgePathCache={signature,paths};
+  return (from,to,offset={x:0,y:0})=>{
+    const lineage=large&&isLineagePair(from.name,to.name);
+    const key=JSON.stringify([from.name,to.name,offset.x,offset.y,lineage]);
+    if(paths.has(key))return paths.get(key);
+    let d;
+    if(unchanged&&previous.paths.has(key))d=previous.paths.get(key);
+    else{
+      if(spatial===undefined)spatial=buildSpatialIndex(positions);
+      const curve=commPathBetween(from,to,positions,dimensions,offset,spatial);
+      d=large?curve.d:miniVisibleEdgePath(curve,positions,dimensions,spatial);
+    }
+    paths.set(key,d);
+    return d;
+  };
+}
+function clipMiniSegment(from,to,positions,radius,spatial=null){
   const dx=to.x-from.x,dy=to.y-from.y,length=Math.hypot(dx,dy);
   if(length<1e-6)return '';
   const ux=dx/length,uy=dy/length,hidden=[];
   const left=Math.min(from.x,to.x)-radius,right=Math.max(from.x,to.x)+radius;
   const top=Math.min(from.y,to.y)-radius,bottom=Math.max(from.y,to.y)+radius;
-  for(const node of positions.values()){
+  for(const node of spatial?spatial(left,right,top,bottom):positions.values()){
     if(node.x<left||node.x>right||node.y<top||node.y>bottom)continue;
     const x=node.x-from.x,y=node.y-from.y;
     const perpendicular=x*uy-y*ux;
@@ -1848,10 +1896,10 @@ function clipMiniSegment(from,to,positions,radius){
 function miniEdgeRadius(dimensions){
   return MINI_PORTRAIT_CLEARANCE*dimensions.nodeScale;
 }
-function miniVisibleEdgePath(curve,positions,dimensions){
-  return clipMiniSegment(curve.point(0),curve.point(1),positions,miniEdgeRadius(dimensions));
+function miniVisibleEdgePath(curve,positions,dimensions,spatial=null){
+  return clipMiniSegment(curve.point(0),curve.point(1),positions,miniEdgeRadius(dimensions),spatial);
 }
-function commPathBetween(from,to,positions,dimensions,offset={x:0,y:0}){
+function commPathBetween(from,to,positions,dimensions,offset={x:0,y:0},spatial=null){
   const dx=to.x-from.x,dy=to.y-from.y;
   const straight={
     d:`M ${from.x+offset.x} ${from.y+offset.y} L ${to.x+offset.x} ${to.y+offset.y}`,
@@ -1861,8 +1909,15 @@ function commPathBetween(from,to,positions,dimensions,offset={x:0,y:0}){
   if(!dimensions.large||!distance||isLineagePair(from.name,to.name))return straight;
   // Clear the portrait's outer ring, with room for the edge stroke.
   const radius=32;
-  const nodes=[...positions.values()].filter(node=>node!==from&&node!==to);
-  if(!nodes.some(node=>segmentNearNode(from,to,node,radius)))return straight;
+  const nodes=spatial?null:[...positions.values()].filter(node=>node!==from&&node!==to);
+  // The expanded bounds contain every portrait that can hit a sampled chord.
+  const candidates=(points,clearance)=>{
+    if(!spatial)return nodes;
+    const xs=points.map(p=>p.x),ys=points.map(p=>p.y);
+    return spatial(Math.min(...xs)-clearance,Math.max(...xs)+clearance,
+      Math.min(...ys)-clearance,Math.max(...ys)+clearance).filter(node=>node!==from&&node!==to);
+  };
+  if(!candidates([from,to],radius).some(node=>segmentNearNode(from,to,node,radius)))return straight;
 
   // Start with a shallow detour on either side of the line. Use the same
   // side in both directions, so a highlighted reply retraces its Mail edge.
@@ -1886,7 +1941,7 @@ function commPathBetween(from,to,positions,dimensions,offset={x:0,y:0}){
       // extra unit of clearance cover the small gap between each chord and
       // the quadratic at these depths.
       const points=Array.from({length:13},(_,index)=>point(index/12));
-      const hits=nodes.filter(node=>points.some((end,index)=>index>0&&
+      const hits=candidates(points,radius+1).filter(node=>points.some((end,index)=>index>0&&
         segmentNearNode(points[index-1],end,node,radius+1))).length;
       if(!hits)return curve;
       if(hits<fewest){best=curve;fewest=hits;}
@@ -1962,6 +2017,7 @@ function renderCommLayer(target,positions,dimensions){
   const now=Date.now();
   const liveLineage=new Set();
   const mini=target===miniSvg;
+  const edgePath=mini?null:makeEdgePathResolver(planetMotion);
   const retained=new Map(mini?[...target.querySelectorAll('.orrery-history-edge')].map(edge=>
     [pairKey(edge.dataset.a,edge.dataset.b),edge]):[]);
   const lineage=mini?new Set(miniMotion.spawnEdges.map(edge=>pairKey(edge.dataset.parent,edge.dataset.child))):null;
@@ -1983,10 +2039,10 @@ function renderCommLayer(target,positions,dimensions){
       history.classList.add('mail-live');
       return;
     }
-    const curve=commPathBetween(from,to,positions,dimensions);
+    const d=mini?commPathBetween(from,to,positions,dimensions).d:edgePath(from,to);
     appendMailEdge(layer,svgEl('path',{
       class:'orrery-comm-edge',
-      d:curve.d,fill:'none',
+      d,fill:'none',
       'stroke-opacity':(.58*life).toFixed(3),
       'data-a':pair.a,'data-b':pair.b,'data-life':life.toFixed(5),
     }),pair.a,pair.b,mini);
