@@ -40,7 +40,7 @@ jobs:
             scope=$(python3 scripts/ci_test_scope.py "$PR_BASE" "$PR_HEAD") || scope=all
           fi
           case "$scope" in
-            docs|mini-graph|all) ;;
+            docs|mini-graph|backend|transport|startup|all) ;;
             *) scope=all ;;
           esac
           echo "scope=$scope" >> "$GITHUB_OUTPUT"
@@ -81,7 +81,7 @@ jobs:
 
       - name: Check documentation and publication hygiene
         id: hygiene
-        if: steps.scope.outputs.scope == 'docs' || steps.scope.outputs.scope == 'mini-graph'
+        if: steps.scope.outputs.scope != 'all'
         run: python -m pytest -q -rs tools/test_ci_test_scope.py tools/test_docs_index.py tools/test_no_personal_identifiers.py
 
       - name: Mini Graph unit and browser regressions
@@ -104,6 +104,21 @@ jobs:
             tests/test_goo_menu.py::test_planetarium_opens_from_goo_and_marks_the_tour_step \
             tests/test_mail_feed_avatar.py::test_mini_comets_show_arrival_ripples_and_subjects_for_each_recipient \
             tests/test_cockpit_full_tour.py::test_dom_planetarium_and_usage_check_off_when_closed_not_when_opened
+
+      - name: Focused bridge regressions (shadow)
+        id: focused
+        if: ${{ !cancelled() && contains(fromJSON('["backend","transport","startup"]'), steps.scope.outputs.scope) }}
+        working-directory: bridge
+        shell: bash
+        env:
+          SCOPE: ${{ steps.scope.outputs.scope }}
+          ORRERY_E2E_V2: "1"
+        run: |
+          paths=$(python ../scripts/ci_test_scope.py --tests "$SCOPE")
+          [[ -n "$paths" ]]
+          tests=()
+          while IFS= read -r path; do tests+=("$path"); done <<< "$paths"
+          python -m pytest -q -rs "${tests[@]}"
 
       - name: bridge tests
         id: bridge
@@ -142,6 +157,7 @@ jobs:
           SCOPE: ${{ steps.scope.outputs.scope }}
           HYGIENE: ${{ steps.hygiene.outcome }}
           MINI_GRAPH: ${{ steps.mini_graph.outcome }}
+          FOCUSED: ${{ steps.focused.outcome }}
           BRIDGE: ${{ steps.bridge.outcome }}
           BRIDGE_E2E: ${{ steps.bridge_e2e.outcome }}
           TOOLS: ${{ steps.tools.outcome }}
@@ -152,8 +168,9 @@ jobs:
             exit 1
           fi
           case "$SCOPE" in
-            docs|mini-graph) hygiene_expected=success ;;
-            all) hygiene_expected=skipped ;;
+            docs|mini-graph) hygiene_expected=success; focused_expected=skipped ;;
+            backend|transport|startup) hygiene_expected=success; focused_expected=success ;;
+            all) hygiene_expected=skipped; focused_expected=skipped ;;
             *) echo "Missing or invalid test scope"; exit 1 ;;
           esac
 
@@ -166,6 +183,7 @@ jobs:
           }
           check hygiene "$HYGIENE" "$hygiene_expected"
           check mini_graph "$MINI_GRAPH"
+          check focused "$FOCUSED" "$focused_expected"
           check bridge "$BRIDGE"
           check bridge_e2e "$BRIDGE_E2E"
           check tools "$TOOLS"

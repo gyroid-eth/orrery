@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.ci_test_scope import classify, pull_request_scope
+from scripts.ci_test_scope import FOCUSED, classify, pull_request_scope
 
 
 OLD = b"1" * 40
@@ -24,6 +24,11 @@ def record(path, change=MODIFIED):
     (record(b"changelog.d/000001-example.md", ADDED) + record(b"bridge/orrery_view.css"), "mini-graph"),
     (record(b"bridge/orrery_view.js") + record(b"bridge/cockpit.html"), "all"),
     (record(b"bridge/orrery_view.js") + record(b"docs/install.md"), "all"),
+    (record(b"bridge/mobile_file.py") + record(b"bridge/tests/test_mobile_file.py"), "backend"),
+    (record(b"bridge/control_client_guard.py"), "transport"),
+    (record(b"scripts/start-cockpit.sh", MODIFIED.replace(b"100644", b"100755")), "startup"),
+    (record(b"scripts/start-cockpit.sh", MODIFIED.replace(b"100644", b"100755", 1)), "all"),
+    (record(b"bridge/mobile_file.py") + record(b"bridge/control_client_guard.py"), "all"),
     (record(b"README.md", DELETED), "all"),
     (record(b"docs/old.md", DELETED) + record(b"docs/new.md", ADDED), "all"),
     (record(b"docs/new.md", ADDED.replace(b"100644", b"120000")), "all"),
@@ -38,9 +43,17 @@ def test_classifies_raw_changes(diff, expected):
     b"bridge/orrery_backend.py", b"bridge/requirements.txt", b"bridge/tests/fixtures/contract.json",
     b"app/package-lock.json", b".github/workflows/tests.yml", b"scripts/ci_test_scope.py",
     b"CREDITS.md", b"docs/en/install.md", b"unexpected\nname.md",
+    b"bridge/control_server.py", b"bridge/mobile_attachment_store.py", b"bridge/backend_lifecycle.py",
+    b"bridge/tests/test_fresh_targets.py", b"bridge/tests/test_mobile_input.py",
 ])
 def test_unknown_or_shared_path_runs_everything(path):
     assert classify(record(path))[0] == "all"
+
+
+@pytest.mark.parametrize("scope", FOCUSED)
+def test_mapped_tests_exist(scope):
+    bridge = Path(__file__).resolve().parents[1] / "bridge"
+    assert all((bridge / target.split("::", 1)[0]).is_file() for target in FOCUSED[scope][1])
 
 
 def test_uses_the_git_merge_base(tmp_path, monkeypatch):
