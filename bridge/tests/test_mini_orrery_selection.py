@@ -548,7 +548,7 @@ def test_graph_captions_fit_dense_layout_and_keep_the_full_name(mini_browser, mo
     assert result[1] == dict(expected, role='Fixture release review')
 
 
-def test_mini_mail_edges_stay_straight_and_portraits_mask_them(mini_browser):
+def test_mini_mail_edges_stay_straight_and_clear_portraits_without_masks(mini_browser):
     client, evaluate = mini_browser
     client.call('Emulation.setEmulatedMedia', features=[
         {'name': 'prefers-reduced-motion', 'value': 'reduce'}])
@@ -574,24 +574,65 @@ def test_mini_mail_edges_stay_straight_and_portraits_mask_them(mini_browser):
           const p=blocked.getPointAtLength(length*i/100);
           return Math.hypot(x-p.x,y-p.y);
         }));
-        const midpoint=path=>path.getPointAtLength(path.getTotalLength()/2);
+        const samples=path=>[.1,.3,.7,.9].map(t=>path.getPointAtLength(t*path.getTotalLength()));
         return {clear:clear.includes(' L '),bent:blocked.getAttribute('d').includes(' Q '),
-          masked:blocked.closest('.orrery-comm-layer').getAttribute('mask')==='url(#mini-edge-cutouts)',
+          maskFree:!blocked.closest('[mask]')&&!focus().closest('[mask]'),
           selectedMatches:focus().getAttribute('d')===blocked.getAttribute('d'),
-          clearance,midpoint:midpoint(blocked),focus,midpointOf:midpoint};
+          clearance,points:samples(blocked),focus,samplePath:samples};
       });
       route('Zulu');
-      return graphs.map(({focus,midpointOf,midpoint,...rest})=>{
-        const reverse=midpointOf(focus());
-        return {...rest,reverseMatches:Math.hypot(midpoint.x-reverse.x,midpoint.y-reverse.y)<.01};
+      return graphs.map(({focus,samplePath,points,...rest})=>{
+        const reverse=samplePath(focus()).reverse();
+        return {...rest,reverseMatches:points.every((p,i)=>Math.hypot(p.x-reverse[i].x,p.y-reverse[i].y)<.05)};
       });
     })()""")
     mini, planet = result
     for graph in result:
         assert graph['clear'], graph
         assert graph['selectedMatches'] and graph['reverseMatches'], graph
-    assert mini['masked'] and not mini['bent'] and 6 < mini['clearance'] < 10, mini
+    assert mini['maskFree'] and not mini['bent'] and mini['clearance'] >= 16.9, mini
     assert planet['bent'] and planet['clearance'] >= 32, planet
+
+
+@pytest.mark.parametrize('scale', [70, 100, 160])
+def test_mini_edge_clearance_tracks_node_size_and_preserves_node_clicks(mini_browser, scale):
+    client, evaluate = mini_browser
+    client.call('Emulation.setEmulatedMedia', features=[
+        {'name': 'prefers-reduced-motion', 'value': 'reduce'}])
+    result = evaluate("""(()=>{
+      setMailPaneWidth(380,mailPaneBounds());
+      localStorage.setItem('oc-mini-graph-height','352');
+      document.dispatchEvent(new CustomEvent('oc:prefs-changed',{detail:{keys:['oc-mini-graph-height']}}));
+      OC.lineageParent.clear();OC.lineageParent.set('Helper','Pilot');
+      currentAgents=['Pilot','Helper','Watcher'].map(name=>({name,provider:'openai'}));
+      document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
+      setMiniViewMode('orrery');
+      const input=document.querySelector('#miniGraphAppearance [data-appearance=nodeSize]');
+      input.value=SCALE;input.dispatchEvent(new Event('input',{bubbles:true}));
+      // Redraw repeatedly, and inspect the actual hit-test result, not just the DOM.
+      for(let i=0;i<3;i++)document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
+      const svg=document.getElementById('orrery'),edge=svg.querySelector('.orrery-spawn-edge');
+      const nodes=['Pilot','Helper'].map(name=>svg.querySelector('[data-agent='+name+'] .orrery-hit'));
+      const center=node=>({x:Number(node.getAttribute('cx')),y:Number(node.getAttribute('cy'))});
+      const a=edge.getPointAtLength(0),b=edge.getPointAtLength(edge.getTotalLength());
+      const [p,q]=nodes.map(center);
+      const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+      window.nodeClicks=[];window.edgeClicks=[];
+      document.addEventListener('oc:filter-agent',e=>nodeClicks.push(e.detail.agent));
+      document.addEventListener('oc:filter-mail-pair',e=>edgeClicks.push(e.detail));
+      const point=new DOMPoint(q.x,q.y).matrixTransform(nodes[1].getScreenCTM());
+      return {from:distance(p,a),to:distance(q,b),point:{x:point.x,y:point.y},
+        hit:document.elementFromPoint(point.x,point.y)?.closest('.mini-agent')?.dataset.agent,
+        samePaths:new Set([...edge.parentElement.querySelectorAll('path')].map(e=>e.getAttribute('d'))).size===1,
+        maskFree:!edge.closest('[mask]')&&!svg.querySelector('#mini-edge-cutouts')};
+    })()""".replace('SCALE',str(scale)))
+    assert result['from'] == pytest.approx(17*scale/100, abs=.02), result
+    assert result['to'] == pytest.approx(17*scale/100, abs=.02), result
+    assert result['samePaths'] and result['maskFree'] and result['hit'] == 'Helper', result
+    for kind in ('mousePressed', 'mouseReleased'):
+        client.call('Input.dispatchMouseEvent',type=kind,button='left',clickCount=1,**result['point'])
+    assert evaluate("nodeClicks.length>0&&nodeClicks.every(name=>name==='Helper')&&edgeClicks.length===0")
+    assert evaluate('OC.activeAgent()') == 'Helper'
 
 
 def test_selected_parent_child_mail_overlays_the_spawn_line(mini_browser):
@@ -755,6 +796,7 @@ def test_hover_shows_latest_pair_subject_without_filtering_mail(mini_browser):
     client, evaluate = mini_browser
     client.call('Emulation.setEmulatedMedia', features=[
         {'name': 'prefers-reduced-motion', 'value': 'reduce'}])
+    evaluate("document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}))")
     point = evaluate("""(()=>{
       const original=window.fetch;
       const ts=Date.now()/1000-600;
@@ -770,7 +812,7 @@ def test_hover_shows_latest_pair_subject_without_filtering_mail(mini_browser):
       };
       const edge=document.querySelector('#orrery .orrery-spawn-edge');
       const hit=edge.parentElement;
-      for(const ratio of [.5,.4,.6,.3,.7]){
+      for(const ratio of [.5,.4,.6,.3,.7,.8,.9,.95,.2,.1]){
         const point=edge.getPointAtLength(edge.getTotalLength()*ratio).matrixTransform(edge.getScreenCTM());
         if(document.elementFromPoint(point.x,point.y)?.closest('.orrery-mail-edge')===hit){
           return {x:point.x,y:point.y};
