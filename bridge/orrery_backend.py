@@ -3911,6 +3911,32 @@ CODEX_SKILLS_KEY = web.AppKey('codex_skill_catalog', dict)
 CODEX_SKILLS_LIMIT = web.AppKey('codex_skill_limit', asyncio.Semaphore)
 
 
+async def codex_user_skills(request, name):
+    """Read CODEX_HOME/skills without trusting a browser-supplied path.
+
+    The verified transcript supplies the home when it is available. An
+    unknown transcript falls back to the configured CODEX_HOME or ~/.codex.
+    Only user-level skills are returned; repo-level skills still need the
+    exact workspace match from the native catalog.
+    """
+    from codex_skill_catalog import codex_home
+    home = None
+    if name:
+        try:
+            row = await conversation_bound_row(request, name)
+            path = row.get('transcript_path')
+            if row.get('program') in {'codex', 'codex-cli'} and isinstance(path, str):
+                home = codex_home(path)
+        except (ClientError, HistoryUnavailable, OSError, KeyError, ValueError,
+                TypeError, asyncio.TimeoutError):
+            home = None
+    if home is None:
+        configured = os.environ.get('CODEX_HOME')
+        home = Path(configured).expanduser() if configured else Path.home() / '.codex'
+    found = _collect_skills(str(Path(home) / 'skills'))
+    return [dict(item, kind='skill') for item in found if item.get('kind') == 'skill']
+
+
 async def serve_skills(request: web.Request) -> web.Response:
     """A scoped native catalog for Codex. Other programs keep their own catalog."""
     from codex_skill_catalog import list_skills
@@ -3928,6 +3954,7 @@ async def serve_skills(request: web.Request) -> web.Response:
     if program == "codex":
         name, pane, instance = (request.query.get(key, '') for key in ('agent', 'paneId', 'incarnation'))
         if not name and not pane and not instance:
+            items.extend(await codex_user_skills(request, None))
             return web.json_response(dict(program=program, prefix='$', skills=items))
         if (not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,95}', name)
                 or not re.fullmatch(r'(?:%[0-9]+|fresh-[a-f0-9]{64}-[0-9]+)', pane)
@@ -3954,9 +3981,11 @@ async def serve_skills(request: web.Request) -> web.Response:
                         cache[key] = (time.monotonic(), context, skills)
                     items.extend(skills)
         except (ClientError, HistoryUnavailable, OSError, KeyError, ValueError, RuntimeError, asyncio.TimeoutError):
-            # Keep builtins available but allow the browser to retry the native
-            # catalog on the next request.
-            return web.json_response(dict(program=program, prefix='$', skills=items), status=503,
+            # The exact workspace match failed. User-level skills do not depend
+            # on cwd, so keep them available; repo-level skills still wait for
+            # the exact native catalog.
+            items.extend(await codex_user_skills(request, name))
+            return web.json_response(dict(program=program, prefix='$', skills=items),
                                      headers={'Cache-Control': 'no-store'})
     else:
         now = time.monotonic()
