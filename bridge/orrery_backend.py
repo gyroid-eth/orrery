@@ -3505,10 +3505,22 @@ def inject_telemetry_light(payload: bytes, content_type: str) -> bytes:
 SKILL_SOURCES = {
     "claude": {"dir": os.path.expanduser("~/.claude/skills"), "prefix": "/"},
     "codex": {"dir": os.path.expanduser("~/.codex/skills"), "prefix": "$"},
+    # dsh links the product skills and, when available, the Claude personal
+    # skills into its native profile. The personal name wins.
+    "dsh": {"dir": os.path.expanduser("~/.agentstack/skills"),
+            "extra": [os.path.expanduser(os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude") + "/skills"],
+            "prefix": "/"},
+    # Hermes projects only the product skills into its private profile.
+    "hermes": {"dir": os.path.expanduser("~/.agentstack/skills"), "prefix": "/"},
     # Gemini CLI keeps Agent Skills as ~/.gemini/skills/<name>/SKILL.md and
     # runs them with the same slash as Claude.
     "gemini": {"dir": os.path.expanduser("~/.gemini/skills"), "prefix": "/"},
-    "agy": {"dir": os.path.expanduser("~/.gemini/antigravity-cli/skills"), "prefix": "/"},
+    # https://antigravity.google/docs/skills/ and /docs/customization-discovery/
+    # App-wide config first; the two CLI-only roots win on a duplicate name.
+    "agy": {"dir": os.path.expanduser("~/.gemini/config/skills"),
+            "extra": [os.path.expanduser("~/.gemini/skills"),
+                      os.path.expanduser("~/.gemini/antigravity-cli/skills")],
+            "prefix": "/"},
 }
 SKILLS_DIR = SKILL_SOURCES["claude"]["dir"]  # kept: older callers import this
 # Composer autocomplete: REPL builtins each TUI understands besides skills.
@@ -3995,6 +4007,15 @@ async def codex_user_skills(request, name):
     return [dict(item, kind='skill') for item in found if item.get('kind') == 'skill']
 
 
+def _collect_skill_dirs(roots):
+    found = {}
+    for root in roots:
+        for item in _collect_skills(root):
+            if item.get('kind') == 'skill':
+                found[item['name']] = item
+    return list(found.values())
+
+
 async def serve_skills(request: web.Request) -> web.Response:
     """A scoped native catalog for Codex. Other programs keep their own catalog."""
     from codex_skill_catalog import list_skills
@@ -4008,7 +4029,7 @@ async def serve_skills(request: web.Request) -> web.Response:
     if source is None:
         return web.json_response({"program": program, "prefix": "/", "skills": []})
 
-    items = [dict(entry) for entry in _BUILTIN_SLASH[program]]
+    items = [dict(entry) for entry in _BUILTIN_SLASH.get(program, ())]
     if program == "codex":
         name, pane, instance = (request.query.get(key, '') for key in ('agent', 'paneId', 'incarnation'))
         if not name and not pane and not instance:
@@ -4051,7 +4072,7 @@ async def serve_skills(request: web.Request) -> web.Response:
         if cached and now - cached[0] < _SKILLS_CACHE_SECONDS:
             items = cached[1]
         else:
-            items.extend(await asyncio.to_thread(_collect_skills, source["dir"]))
+            items.extend(await asyncio.to_thread(_collect_skill_dirs, [source["dir"], *source.get("extra", [])]))
             _skills_cache[program] = (now, items)
     return web.json_response(dict(program=program, prefix=source["prefix"], skills=items),
                              headers={'Cache-Control': 'no-store'})
