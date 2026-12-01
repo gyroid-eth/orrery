@@ -8,6 +8,13 @@ on:
 permissions:
   contents: read
 
+# Only identical validation inputs share a slot. Keep completed and running
+# validation separate across commits, trigger kinds and history ranges.
+concurrency:
+  group: >-
+    ${{ github.workflow }}-ubuntu-latest-${{ github.event_name }}-${{ github.ref }}-${{ github.sha }}-${{ github.event.pull_request.base.sha || github.event.before || 'full-history' }}
+  cancel-in-progress: false
+
 jobs:
   tests:
     runs-on: ubuntu-latest
