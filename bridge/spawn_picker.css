@@ -128,6 +128,7 @@ html[data-color-theme="light"] #spawnOverlay {
 .spawn-ego-profile select{flex:1;min-width:0;border:1px solid var(--hair);border-radius:5px;
   background:var(--spawn-control-surface);color:var(--ink);font:inherit;font-size:9px;padding:3px 4px}
 .spawn-browser-menu.ego-sheet{padding:10px;border-radius:16px;min-width:0}
+.spawn-ego-notice{color:var(--ink-dim);font-size:10px;line-height:1.4;margin:0 22px 10px}
 @keyframes spawn-pop {from {transform:scale(.6)}}
 #spawnForm #spawnSubmit {
   position:relative;isolation:isolate;overflow:hidden;flex:none;margin-left:auto;

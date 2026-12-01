@@ -2158,6 +2158,7 @@
         <button class="oc-btn oc-btn--primary oc-btn--l oc-btn--auto oc-btn--text spawn-submit" id="spawnSubmit" type="submit" title="Launch (⌘↵)" disabled>Launch<span id="spawnLaunchFill" aria-hidden="true"></span></button>
       </div>
       <div class="spawn-status" id="spawnStatus" role="alert" hidden></div>
+      <div class="spawn-status spawn-ego-notice" id="spawnEgoNotice" role="status" hidden></div>
     </div>
     <section class="spawn-sheet" id="spawnNameSheet" aria-label="Agent name" hidden>
       <div class="spawn-sheet-in">
@@ -9107,6 +9108,7 @@ const spawnDiscardDraft=document.getElementById('spawnDiscardDraft');
 const spawnRole=document.getElementById('spawnRole');
 const spawnSubmit=document.getElementById('spawnSubmit');
 const spawnStatus=document.getElementById('spawnStatus');
+const spawnEgoNotice=document.getElementById('spawnEgoNotice');
 const toastEl=document.getElementById('toast');
 const spawnLauncher=document.getElementById('spawnLauncher');
 const spawnNameButton=document.getElementById('spawnNameButton');
@@ -9944,6 +9946,9 @@ function updateSpawnAvailability(){
     ?'Set a login profile in Settings.':'Set the public profile in Settings, or choose Sign in.'):'';
   const workspaceDenied=spawnWorkspaceDenied(provider);
   const workspaceNotice=workspaceDenied?'This connection cannot launch in that folder. Choose an allowed workspace.':'';
+  const egoState=(spawnCatalog&&spawnCatalog.browser&&spawnCatalog.browser.ego)||{};
+  const egoBlocked=spawnEgoNotice;
+  egoBlocked.hidden=!egoState.reason;egoBlocked.textContent=egoState.reason||'';
   const message=spawnProblem||issue||[workspaceNotice,computerNotice,browserNotice,egoNotice].filter(Boolean).join(' ');
   const busy=spawnFormIsBusy();
   if(busy)spawnForm.setAttribute('aria-busy','true');
