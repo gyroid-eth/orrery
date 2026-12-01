@@ -1995,6 +1995,52 @@ class TmuxControlBridge:
             return 'refused'
         return 'refused' if outcome == 'paste-unavailable' else outcome
 
+    async def send_confirmed_interrupt(self, pane_id: str, *, admission,
+                                       valid, claim, deadline=None) -> str:
+        """Interrupt a phone-selected turn through the shared pane composer.
+
+        The same held admission and revision proof that guard a reviewed phone
+        input guard this one Escape, and the composer decides whether the
+        editor is actually running before it writes a key.
+        """
+        from mobile_input import InputRefused, _deadline, _held_admission
+
+        now = time.monotonic()
+        deadline = now + 5 if deadline is None else deadline
+        incarnation = self._incarnation
+        claimed = False
+
+        def current():
+            return self._incarnation == incarnation and valid()
+
+        @contextlib.asynccontextmanager
+        async def authorize():
+            nonlocal claimed
+            try:
+                async with _held_admission(admission, deadline) as observed:
+                    if (not isinstance(observed, dict) or observed.get('session') != self.config.session
+                            or observed.get('pane_id') != pane_id or observed.get('incarnation') != incarnation):
+                        raise InputRefused('input_target_changed')
+                    # An interrupt has no paste to claim against, so the one
+                    # operator press takes its rate slot at the first proof.
+                    if not claimed:
+                        if not claim():
+                            raise InputRefused('input_busy')
+                        claimed = True
+                    yield
+            except InputRefused as exc:
+                raise TargetRefused('input_target_changed') from exc
+
+        try:
+            if not now < deadline <= now + 5.01 or not current():
+                return 'refused'
+            async with _deadline(deadline):
+                outcome = await self._composer_effect(pane_id, None, proof=None, deadline=deadline,
+                    mobile_admission=authorize, valid=current, claim=claim)
+        except (InputRefused, asyncio.CancelledError):
+            return 'refused'
+        return 'accepted' if outcome == 'sent' else outcome
+
     def _abort_mobile_stream(self) -> None:
         """Quarantine unknown ACK synchronization; no replay or agent exit."""
         fd, self.master_fd = self.master_fd, None

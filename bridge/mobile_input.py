@@ -375,7 +375,7 @@ class InputCoordinator:
         fields={'capability':set(),'targets':{'name'},'preview':{'choice'},'prepare':{'choice','revision','text'},
                 'commit':{'intent','confirmation'},'cancel':{'intent'},'status':{'intent'},
                 'image':{'choice','revision','image'},'file':{'choice','revision','file'},
-                'keys':{'choice','revision','key'}}
+                'keys':{'choice','revision','key'},'interrupt':{'choice','revision'}}
         if operation=='session' and isinstance(payload,dict):
             from mobile_session import valid
             session_request={key:value for key,value in payload.items()
@@ -404,7 +404,7 @@ class InputCoordinator:
             if self.session_controls is None:raise InputRefused('input_unavailable')
             return self._reply(**await self.session_controls.request(session_request,scope,managed_send=managed_send,
                                                                     permission_batch=permission_batch))
-        if operation in {'targets','preview','prepare','image','file','keys'} and not self.enabled:raise InputRefused('input_disabled')
+        if operation in {'targets','preview','prepare','image','file','keys','interrupt'} and not self.enabled:raise InputRefused('input_disabled')
         if operation in {'image','file'}:
             import mobile_image
             import mobile_file
@@ -500,6 +500,35 @@ class InputCoordinator:
                     deadline=time.monotonic()+min(5,max(0,row['expires']-self.clock())))
             finally:self.busy.discard(busy)
             return self._reply(target=target,state=outcome,key=key)
+        if operation=='interrupt':
+            row=await self._choice(payload['choice'],scope)
+            deadline=time.monotonic()+3
+            proof=await self._read(row,deadline)
+            if (not self.enabled or self.clock()>=row['expires'] or self.choices.get(payload['choice']) is not row
+                    or row['proof'] is None or payload['revision']!=revision(proof)):
+                raise InputRefused('input_target_changed')
+            target=dict(row['target'],revision=revision(proof))
+            busy=(id(row['bridge']),row['incarnation'],row['pane_id'])
+            if busy in self.busy:raise InputRefused('input_busy')
+            descriptor={k:row[k] for k in ('bridge','pane_id','name','incarnation','ref')}
+            descriptor['proof']=proof
+            self.busy.add(busy);claimed=False
+            def valid():return self.enabled and self.clock()<row['expires'] and self.choices.get(payload['choice']) is row
+            def claim():
+                nonlocal claimed
+                if claimed or not valid():return False
+                times=[t for t in self.rates.get(busy,[]) if self.clock()-t<60]
+                # A stop is a one-off operator intent; it never retries by itself.
+                if len(times)>=6:return False
+                claimed=True;self.rates[busy]=times+[self.clock()];return True
+            try:
+                outcome=await row['bridge'].send_confirmed_interrupt(row['pane_id'],
+                    admission=lambda deadline:self.resolver.admission(descriptor,deadline),
+                    valid=valid,claim=claim,
+                    deadline=time.monotonic()+min(5,max(0,row['expires']-self.clock())))
+            finally:self.busy.discard(busy)
+            return self._reply(target=target,
+                state={'accepted':'accepted','sent':'accepted','refused':'refused','unknown':'unknown'}.get(outcome,'unknown'))
         if operation in {'preview','prepare'}:
             key=payload['choice'];row=await self._choice(key,scope)
             preview_key=(id(row['bridge']),row['incarnation'],row['pane_id'])
@@ -657,7 +686,7 @@ class InputCoordinator:
 def install_routes(app,coordinator):
     """Install only the finite loopback protocol, with its own request boundary."""
     from aiohttp import web
-    operations={'capability','targets','preview','prepare','commit','cancel','status','image','file','session','keys'}
+    operations={'capability','targets','preview','prepare','commit','cancel','status','image','file','session','keys','interrupt'}
     from mobile_image import MAX_IMAGE_JSON
     from mobile_file import MAX_FILE_JSON
     attachment_limits={'image':MAX_IMAGE_JSON,'file':MAX_FILE_JSON}
