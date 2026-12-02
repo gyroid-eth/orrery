@@ -272,7 +272,7 @@ def test_alternating_agent_catalogs_preserve_both_pane_inputs_and_images(tmp_pat
 
 make_bridge=bridge_fixture
 
-def composer_replies(bridge, monkeypatch, *, pane='%3', preview=''):
+def composer_replies(bridge, monkeypatch, *, pane='%3', preview='', working=False):
     """Respond to control requests with an empty, pasted, or submitted editor."""
     import pane_submission as submission
     from control_server import CommandResult
@@ -282,20 +282,24 @@ def composer_replies(bridge, monkeypatch, *, pane='%3', preview=''):
     staged = ''
 
     def reply(data, *, ok=True):
-        nonlocal draft, staged
+        nonlocal draft, staged, working
         args = shlex.split(data.decode())
         verb = args[0]
         lines = []
         if ok and verb == 'display-message':
-            lines = [f'/private/fixture/tmux.sock\t42\t{pane}\t43\t0\t0\t{2 + len(draft)}\t1\tcodex']
+            lines = [f'/private/fixture/tmux.sock\t42\t{pane}\t43\t{2 if working else 0}\t0\t{2 + len(draft)}\t1\tcodex']
         elif ok and verb == 'capture-pane':
-            lines = [f'› {draft}', '', 'gpt-fixture default · Context 100% left'] if '-e' in args else [preview]
+            lines = ([*(['• Working (1s • esc to interrupt)', ''] if working else []),
+                      f'› {draft}', '', 'gpt-fixture default · Context 100% left']
+                     if '-e' in args else [preview])
         elif ok and verb == 'load-buffer':
             staged = Path(args[-1]).read_text()
         elif ok and verb == 'paste-buffer':
             draft = staged
         elif ok and verb == 'send-keys' and args[-1] == 'C-m':
             draft = ''
+        elif ok and verb == 'send-keys' and args[-1] == 'Escape':
+            working = False
         future = bridge._pending_blocks.popleft()
         if future is not None:
             bridge._bounded_blocks.pop(future, None)
