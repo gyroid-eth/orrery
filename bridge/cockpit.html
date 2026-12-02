@@ -1466,6 +1466,15 @@
   }
   .settings-select:focus-visible{border-color:rgb(var(--theme-accent-rgb) / .45);outline:none}
   .settings-select:disabled{opacity:.45;cursor:not-allowed}
+  #contextRotationThreshold{width:6em;min-width:0}
+  #contextRotationCandidates{display:flex;flex-wrap:wrap;gap:6px}
+  #contextRotationPacket{color:var(--ink);font-size:11.5px;overflow-wrap:anywhere}
+  #contextRotationPacket:not(:empty){margin-top:12px}
+  #contextRotationPacket dl{display:grid;grid-template-columns:minmax(6.5em,1fr) minmax(0,2fr);
+    gap:5px 12px;margin:8px 0 12px}
+  #contextRotationPacket dt{color:var(--ink-dim)}
+  #contextRotationPacket dd{margin:0}
+  #contextRotationPacket ul{padding-inline-start:16px}
   /* Settings → Protected folders: the Telemetry ledger, listed and edited.
      A row enters like a tag (designbookmark.com/motion "Tag input"): a short
      spring from 98.5% and 2px down, no bounce past 100%. */
@@ -2095,6 +2104,27 @@
             <option value="recent">Fade after 90 seconds</option>
           </select>
         </label>
+      </div>
+      <div class="settings-row">
+        <label class="settings-toggle-row" for="contextRotationEnabled">
+          <span class="settings-toggle-copy">
+            <span class="settings-row-name">Context rotation dry run</span>
+            <span class="settings-help">Preview a handoff for eligible managed child agents.</span>
+          </span>
+          <span class="settings-switch"><input id="contextRotationEnabled" type="checkbox"></span>
+        </label>
+      </div>
+      <div class="settings-row">
+        <label class="settings-toggle-row" for="contextRotationThreshold">
+          <span class="settings-row-name">Context rotation threshold (%)</span>
+          <input id="contextRotationThreshold" class="settings-select" type="number"
+                 min="70" max="95" step="1" value="80" required disabled>
+        </label>
+        <div id="contextRotationResults" hidden>
+          <div id="contextRotationStatus" class="settings-help" role="status"></div>
+          <div id="contextRotationCandidates"></div>
+          <div id="contextRotationPacket" aria-live="polite"></div>
+        </div>
       </div>
     </section>
     <section data-settings-block="connections" data-settings-label="Connections" aria-labelledby="connectionsTitle">
@@ -9195,6 +9225,7 @@ async function pollAgents(){
     // gave up after 6 s ("dashboard slow"), or the dashboard itself said it is
     // busy (503 {"error":"busy"}); either way the next tick asks again
     if(!response.ok){
+      document.dispatchEvent(new CustomEvent('oc:context-rotation',{detail:null}));
       const why=await response.json().catch(()=>({}));
       if(why&&(why.error==='dashboard slow'||why.error==='busy')){
         rosterTag.hidden=false;rosterTag.textContent='dashboard slow';return false;}
@@ -9202,6 +9233,7 @@ async function pollAgents(){
     }
     const d=await response.json();
     if(annotationEpoch!==rosterAnnotationEpoch||!Array.isArray(d?.agents))return false;
+    document.dispatchEvent(new CustomEvent('oc:context-rotation',{detail:d.context_rotation||null}));
     liveRetiredNames=pruneRetiredPins(d);
     // warmup(warm-*/pending-*) はプール予熱でありエージェントではない。
     // 従来は名前順で最下部に沈んで見えなかったが、recency ソート導入で
@@ -9232,7 +9264,10 @@ async function pollAgents(){
       maybeFinishPermissionRestart(name,restart);
     }
     rosterTag.hidden=true;rosterTag.textContent='';agentDot.className='dot open';
-  }catch(e){rosterTag.hidden=false;rosterTag.textContent='dashboard offline';agentDot.className='dot error';return false;}
+  }catch(e){
+    document.dispatchEvent(new CustomEvent('oc:context-rotation',{detail:null}));
+    rosterTag.hidden=false;rosterTag.textContent='dashboard offline';agentDot.className='dot error';return false;
+  }
 }
 
 /* ── live mail poller (thin) ──
@@ -12168,6 +12203,7 @@ const openMailFilePreview=(()=>{
 <script src="protected_folders.js"></script>
 <script src="tooltip.js"></script>
 <script src="settings_rail.js"></script>
+<script src="context_rotation.js"></script>
 <script>
 /* The Reader loads its view and starts history reads only when enabled. */
 const conversationView=(()=>{
