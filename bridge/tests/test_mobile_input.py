@@ -863,7 +863,11 @@ def test_fresh_r4_real_create_app_relay_choice_and_once_ack_keep_identity(tmp_pa
                     resolvers.append(self)
             monkeypatch.setattr(mobile,'PaneResolver',Resolver)
             reply=composer_replies(bridge,monkeypatch,pane='%2',preview='fresh selected output')
-            async def writer(raw):
+            async def writer(raw, *, before_first=None):
+                if raw.startswith(b'send-keys'):
+                    assert before_first is not None
+                if before_first is not None:
+                    before_first()
                 frames.append(raw)
                 if case=='partial' and raw.startswith(b'paste-buffer'):raise OSError('synthetic partial PTY')
                 reply(raw)
