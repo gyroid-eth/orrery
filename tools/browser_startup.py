@@ -21,27 +21,32 @@ MAX_BODY_BYTES = 65536
 MAX_RESPONSE_BYTES = MAX_BODY_BYTES + 16384
 MAX_LOG_SCAN_BYTES = 65536
 LOG_TAIL_BYTES = 4096
+CLI_SECRET_FLAG = (
+    r"""--(?:(?:proxy[-_])?auth(?:orization)?|(?:set[-_])?cookie|"""
+    r"""(?:(?:access|refresh|id)[_-]?)?token|password|passwd|api[_-]?key|(?:client[_-]?)?secret)""")
 SECRET_FIELD = re.compile(
-    r"""(?i)(\b(?:(?:proxy[-_])?authorization|(?:set[-_])?cookie|"""
+    # Consume already-masked options as a whole before matching field names.
+    # A suffix like "token" in "--access-token" is part of the option, too.
+    rf"""(?i)(?P<masked_cli>{CLI_SECRET_FLAG}(?:\\?["'])?=[ \t]*\[redacted\])"""
+    r"""|(?P<field>\b(?:(?:proxy[-_])?authorization|(?:set[-_])?cookie|"""
     r"""(?:(?:access|refresh|id)[_-]?)?token|password|api[_-]?key|client[_-]?secret)"""
     r"""(?:\\?["'])?\s*[:=][ \t]*)"""
     # Keep the key and discard its inline or next-line JSON value, then
     # consume indented continuations (such as folded HTTP headers).
     r"""(?:[^\n]+|\n(?:[ \t]*\n)*[ \t]*\\?["'][^\n]*)?(?:\n[ \t]+[^\n]*)*""")
-CLI_SECRET_FLAG = (
-    r"""--(?:(?:proxy[-_])?auth(?:orization)?|(?:set[-_])?cookie|"""
-    r"""(?:(?:access|refresh|id)[_-]?)?token|password|passwd|api[_-]?key|(?:client[_-]?)?secret)""")
-# Bash single quotes preserve literal backslashes. Double quotes can escape
-# their delimiter, including in trace-like diagnostics from other sources.
+# Plain single quotes preserve backslashes. ANSI-C single quotes and double
+# quotes can escape their delimiters.
 SINGLE_QUOTED_TAIL = r"[^']*(?:'|\Z)"
+ANSI_C_QUOTED_TAIL = r"(?:\\[\s\S]|[^'\\])*(?:'|\\?\Z)"
 DOUBLE_QUOTED_TAIL = r'(?:\\[\s\S]|[^"\\])*(?:"|\\?\Z)'
 CLI_QUOTED_ASSIGNMENT = (
-    rf"""(?:(?P<escaped>\\)(?P<assignment_quote>["'])|(?P<single>')|")[ \t]*(?P<assignment>{CLI_SECRET_FLAG}=)"""
+    r"""(?:(?P<escaped>\\)(?P<assignment_quote>["'])|(?P<ansi_c>\$')|(?P<single>')|")"""
+    rf"""[ \t]*(?P<assignment>{CLI_SECRET_FLAG}=)"""
     # The argument begins with a quote, so the value inherits that delimiter.
     r"""(?(escaped)"""
     r"""(?:\\\\\\(?P=assignment_quote)|\\(?!(?P=assignment_quote))[\s\S]|[^\\])*"""
     r"""(?:\\(?P=assignment_quote)|\\?\Z)"""
-    rf"""|(?(single){SINGLE_QUOTED_TAIL}|{DOUBLE_QUOTED_TAIL}))""")
+    rf"""|(?(single){SINGLE_QUOTED_TAIL}|(?(ansi_c){ANSI_C_QUOTED_TAIL}|{DOUBLE_QUOTED_TAIL})))""")
 CLI_SECRET_ARGS = re.compile(
     rf"""(?i)(?<![\w-])(?:{CLI_QUOTED_ASSIGNMENT}"""
     rf"""|(?P<flag>(?:\\?["'])?{CLI_SECRET_FLAG}(?:\\?["'])?(?:[ \t]+|=[ \t]*)))"""
@@ -49,7 +54,7 @@ CLI_SECRET_ARGS = re.compile(
     # between single-quoted segments as an escaped quote followed by a new quote.
     r"""(?:\\'(?=')|\\(?P<quote>["'])(?:\\\\\\(?P=quote)|\\(?!(?P=quote))[\s\S]|[^\\])*"""
     rf"""(?:\\(?P=quote)|\\?\Z)|"{DOUBLE_QUOTED_TAIL}"""
-    rf"""|'{SINGLE_QUOTED_TAIL}|\\(?:[^'"]|\Z)|[^\\'"\n])*""")
+    rf"""|\$'{ANSI_C_QUOTED_TAIL}|'{SINGLE_QUOTED_TAIL}|\\(?:[^'"]|\Z)|[^\\'"\n])*""")
 ABSOLUTE_PATH = re.compile(r"""(?<![\w/])(?:[a-zA-Z]:[/\\]|[/\\]{2}|/)(?=[^\s"'<>])""")
 URL = re.compile(r"""(?i)\b(?:https?|wss?)://[^\s"'<>]+""")
 
@@ -152,7 +157,9 @@ def log_tail(path, *, private_paths=()):
     text = CLI_SECRET_ARGS.sub(
         lambda match: (match["assignment"] or match["flag"]) + "[redacted]", text,
     )
-    text = SECRET_FIELD.sub(r"\1[redacted]", text)
+    text = SECRET_FIELD.sub(
+        lambda match: match["masked_cli"] or match["field"] + "[redacted]", text,
+    )
     safe_log = text.encode("utf-8")
     if len(safe_log) > LOG_TAIL_BYTES:
         safe_log = safe_log[-LOG_TAIL_BYTES - 1:].partition(b"\n")[2]

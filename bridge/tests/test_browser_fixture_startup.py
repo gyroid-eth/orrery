@@ -1,4 +1,5 @@
 """CDP cold-start and failure boundaries, without launching Chromium."""
+from importlib.util import module_from_spec, spec_from_file_location
 import os
 from pathlib import Path
 import subprocess
@@ -7,8 +8,9 @@ from types import SimpleNamespace
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from tools import browser_startup as browser  # noqa: E402
+spec = spec_from_file_location("browser_startup", Path(__file__).resolve().parents[2] / "tools/browser_startup.py")
+browser = module_from_spec(spec)
+spec.loader.exec_module(browser)
 
 
 @pytest.fixture
@@ -141,6 +143,23 @@ def test_log_tail_redacts_multiline_cli_assignments(tmp_path, assignment):
     assert browser.log_tail(log) == "+ browser --client-secret=[redacted]\nNo usable sandbox"
 
 
+@pytest.mark.parametrize(("argument", "flag"), [
+    ("--client-secret=hidden-value", "--client-secret"),
+    ("--access-token=hidden-value", "--access-token"),
+    (r"$'--proxy-authorization=hidden-first\nhidden-second'", "--proxy-authorization"),
+])
+def test_log_tail_preserves_indented_diagnostics_after_cli_assignment(tmp_path, argument, flag):
+    log = tmp_path / "chrome.log"
+    log.write_text(
+        f"+ browser {argument}\n  indented diagnostic\nNo usable sandbox\n"
+        "Authorization: [redacted]\n\thidden-folded-value\nNext diagnostic\n"
+    )
+    assert browser.log_tail(log) == (
+        f"+ browser {flag}=[redacted]\n  indented diagnostic\nNo usable sandbox\n"
+        "Authorization: [redacted]\nNext diagnostic"
+    )
+
+
 @pytest.mark.parametrize("assignment", [False, True], ids=["value", "assignment"])
 @pytest.mark.parametrize("secret", [
     'hidden-first "quoted"\nhidden-second',
@@ -162,6 +181,28 @@ def test_log_tail_redacts_bash_traces_and_preserves_later_diagnostics(tmp_path, 
     log = tmp_path / "chrome.log"
     log.write_text(trace.stderr + "No usable sandbox\n")
     assert browser.log_tail(log) == f"+ : {prefix}[redacted]\nNo usable sandbox"
+
+
+@pytest.mark.parametrize("assignment", [False, True], ids=["value", "assignment"])
+@pytest.mark.parametrize("quoted", [
+    r"$'hidden-first\nhidden-second'",
+    r"$'hidden-first\'\nhidden-second'",
+    r"$'hidden-first\\'",
+    r"$'hidden-first\\\'\nhidden-second'",
+    r"""$'hidden-first\n'"hidden-double"'hidden-single'""",
+    "$'hidden-first\nhidden-second'",
+], ids=["encoded-newline", "escaped-apostrophe", "escaped-backslash",
+        "backslash-apostrophe", "concatenated-quotes", "literal-newline"])
+def test_log_tail_redacts_bash_ansi_c_quotes(tmp_path, assignment, quoted):
+    if assignment:
+        argument = "$'--client-secret=" + quoted[2:]
+        flag = "--client-secret="
+    else:
+        argument = "--client-secret " + quoted
+        flag = "--client-secret "
+    log = tmp_path / "chrome.log"
+    log.write_text(f"+ : {argument}\nNo usable sandbox\n")
+    assert browser.log_tail(log) == f"+ : {flag}[redacted]\nNo usable sandbox"
 
 
 def test_log_tail_keeps_the_quotes_of_an_outer_secret(tmp_path):
