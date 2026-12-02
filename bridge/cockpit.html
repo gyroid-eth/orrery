@@ -6755,7 +6755,7 @@ function usageProviderRow(prov){
      countdown would be when nothing has drawn on them. */
   const groups=new Map();
   for(const w of prov.windows){
-    if(!w.extra||windows.includes(w))continue;
+    if(prov.provider==='antigravity'||!w.extra||windows.includes(w))continue;
     const label=w.limit||w.label;
     if(!groups.has(label))groups.set(label,[]);
     groups.get(label).push(w);}
