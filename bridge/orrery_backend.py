@@ -688,10 +688,23 @@ class BackendActivity:
         self.drain_token = None
         self.drain_until = 0.0
         self.websockets = weakref.WeakSet()
+        self.shutting_down = False
 
     @property
     def draining(self):
         return self.drain_token is not None and time.monotonic() < self.drain_until
+
+    async def prepare_websocket(self, request: web.Request, ws: web.WebSocketResponse) -> bool:
+        if self.shutting_down:
+            raise web.HTTPServiceUnavailable()
+        await ws.prepare(request)
+        if self.shutting_down:
+            # The upgrade may have yielded while shutdown took its socket snapshot.
+            with contextlib.suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(ws.close(code=1001), timeout=3)
+            return False
+        self.websockets.add(ws)
+        return True
 
     @contextlib.contextmanager
     def track(self, operation):
@@ -719,8 +732,8 @@ async def backend_operation(request: web.Request) -> web.WebSocketResponse:
     # abandoned window, releases the reservation.
     with activity.track(operation):
         ws = web.WebSocketResponse(heartbeat=15, max_msg_size=1024)
-        await ws.prepare(request)
-        activity.websockets.add(ws)
+        if not await activity.prepare_websocket(request, ws):
+            return ws
         await ws.send_str("ready")
         async for _ in ws:
             pass
@@ -728,7 +741,9 @@ async def backend_operation(request: web.Request) -> web.WebSocketResponse:
 
 
 async def close_backend_websockets(app: web.Application) -> None:
-    sockets = list(app[BACKEND_ACTIVITY_KEY].websockets)
+    activity = app[BACKEND_ACTIVITY_KEY]
+    activity.shutting_down = True
+    sockets = list(activity.websockets)
     await asyncio.gather(*(asyncio.wait_for(ws.close(code=1001), timeout=3) for ws in sockets),
                          return_exceptions=True)
 
@@ -1344,6 +1359,7 @@ class SessionBridgeManager:
         self._lock = asyncio.Lock()
         self._closed = False
         self._roster_task: asyncio.Task[None] | None = None
+        self._fresh_retirements: set[asyncio.Task[None]] = set()
         self._legacy_epoch = 0
         self._legacy_peers: dict[WebSocketPeer, int] = {}
         self._legacy_retiring: list[tuple[SessionState, subprocess.Popen | None]] | None = None
@@ -1552,6 +1568,19 @@ class SessionBridgeManager:
             state=SessionState(bridge=bridge);self.states[target.key]=state
             return state
 
+    async def _retire_fresh_bridges(self, states: list[SessionState]) -> None:
+        for state in states:
+            try:
+                await self._stop_bridge(state)
+                if not self._closed and state.bridge.clients:
+                    # A replacement route can reattach the affected tab.
+                    with contextlib.suppress(TimeoutError):
+                        await asyncio.wait_for(state.bridge._broadcast_closed(), timeout=2)
+            except Exception:
+                logging.getLogger(__name__).exception(
+                    "ORRERY stale recorder cleanup failed for %r", state.bridge.config.session,
+                )
+
     async def _reconcile_fresh(self):
         targets={}
         try:
@@ -1572,18 +1601,18 @@ class SessionBridgeManager:
                         targets[target.key]=target
                     except TargetRefused:pass
         except TargetRefused:pass
+        retirement = None
         async with self._lock:
             if self._closed:return
             stale=[self.states.pop(key) for key in list(self.states) if key not in targets]
-        if stale:
-            invalidate_shared_session_list(self.tmux_bin)
-        for state in stale:
-            await self._stop_bridge(state)
-            if state.bridge.clients:
-                # A new route may be published later. Keep the affected tab
-                # ready to reattach through the same trusted host.
-                with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(state.bridge._broadcast_closed(), timeout=2)
+            if stale:
+                invalidate_shared_session_list(self.tmux_bin)
+                # Transfer ownership before close() can snapshot the registry.
+                retirement = asyncio.create_task(self._retire_fresh_bridges(stale))
+                self._fresh_retirements.add(retirement)
+                retirement.add_done_callback(self._fresh_retirements.discard)
+        if retirement is not None:
+            await asyncio.shield(retirement)
         for target in targets.values():
             if getattr(target,'proof',{}).get('ended') is True:
                 # Finished recorders have no automatic lifetime after the
@@ -1753,10 +1782,17 @@ class SessionBridgeManager:
         self,
         peer: WebSocketPeer,
         attached: set[str],
+        *,
+        activity: BackendActivity | None = None,
     ) -> None:
-        for session in list(attached):
-            await self.detach(peer, attached, session)
-        self._legacy_peers.pop(peer, None)
+        try:
+            for session in list(attached):
+                # Shutdown restores remaining claims and stops recorders in parallel.
+                if activity is not None and activity.shutting_down:
+                    break
+                await self.detach(peer, attached, session)
+        finally:
+            self._legacy_peers.pop(peer, None)
 
     async def handle_message(
         self,
@@ -2035,16 +2071,18 @@ class SessionBridgeManager:
     @staticmethod
     async def _stop_bridge(state: SessionState) -> None:
         # Restore only ORRERY-owned windows while the control client is alive.
-        await SessionBridgeManager._restore_claimed_windows(state)
-        if state.claimed_windows:
-            remaining = ", ".join(sorted(state.claimed_windows))
-            print(
-                f"ORRERY window-size restore incomplete for "
-                f"{state.bridge.config.session!r}: {remaining}",
-                file=sys.stderr,
-                flush=True,
-            )
-        await state.bridge.stop()
+        try:
+            await SessionBridgeManager._restore_claimed_windows(state)
+            if state.claimed_windows:
+                remaining = ", ".join(sorted(state.claimed_windows))
+                print(
+                    f"ORRERY window-size restore incomplete for "
+                    f"{state.bridge.config.session!r}: {remaining}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+        finally:
+            await state.bridge.stop()
 
     async def close(self) -> None:
         async with self._lock:
@@ -2052,16 +2090,20 @@ class SessionBridgeManager:
             roster_task = self._roster_task
             self._roster_task = None
             states = list(self.states.values()) + [state for state, _ in (self._legacy_retiring or [])]
+            fresh_retirements = tuple(self._fresh_retirements)
             self.states.clear()
             self._legacy_peers.clear()
-        if roster_task is not None:
-            roster_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await roster_task
-        await asyncio.gather(
-            *(self._stop_bridge(state) for state in states),
-            return_exceptions=True,
-        )
+        try:
+            if roster_task is not None:
+                roster_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await roster_task
+        finally:
+            await asyncio.gather(
+                *(self._stop_bridge(state) for state in states),
+                *(asyncio.shield(retirement) for retirement in fresh_retirements),
+                return_exceptions=True,
+            )
 
 
 BRIDGE_MANAGER_KEY = web.AppKey("bridge_manager", SessionBridgeManager)
@@ -6158,13 +6200,13 @@ async def _session_list_refresher(
 
 async def websocket_handler(request: web.Request) -> web.WebSocketResponse:
     response = web.WebSocketResponse(heartbeat=30)
-    await response.prepare(request)
+    activity = request.app.get(BACKEND_ACTIVITY_KEY) or BackendActivity()
+    if not await activity.prepare_websocket(request, response):
+        return response
     peer = WebSocketPeer(response)
     attached: set[str] = set()
     manager = request.app[BRIDGE_MANAGER_KEY]
     tmux_bin = request.app[TMUX_BIN_KEY]
-    activity = request.app.get(BACKEND_ACTIVITY_KEY) or BackendActivity()
-    activity.websockets.add(response)
     action_peers = request.app.get(SESSION_ACTION_PEERS_KEY)
     if action_peers is not None:
         action_peers.add(peer)
@@ -6232,26 +6274,30 @@ async def websocket_handler(request: web.Request) -> web.WebSocketResponse:
     finally:
         if action_peers is not None:
             action_peers.discard(peer)
-        if refresher is not None:
-            refresher.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await refresher
-        await manager.disconnect(peer, attached)
+        try:
+            if refresher is not None:
+                refresher.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await refresher
+        finally:
+            await manager.disconnect(peer, attached, activity=activity)
     return response
 
 
 async def app_resources(app: web.Application):
     async with ClientSession(timeout=ClientTimeout(total=6)) as session:
         app[HTTP_SESSION_KEY] = session
-        app[BRIDGE_MANAGER_KEY] = SessionBridgeManager(app[TMUX_BIN_KEY])
-        await app[BRIDGE_MANAGER_KEY].start()
+        manager = app[BRIDGE_MANAGER_KEY] = SessionBridgeManager(app[TMUX_BIN_KEY])
         catalog = app[SPAWN_CATALOG_KEY] = SpawnCatalogCache(session, app[TMUX_BIN_KEY])
-        catalog.refresh()
         try:
+            await manager.start()
+            catalog.refresh()
             yield
         finally:
-            await catalog.close()
-            await app[BRIDGE_MANAGER_KEY].close()
+            try:
+                await catalog.close()
+            finally:
+                await manager.close()
 
 
 @web.middleware
