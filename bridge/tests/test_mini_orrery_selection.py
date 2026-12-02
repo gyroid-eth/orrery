@@ -1081,17 +1081,22 @@ def test_mini_graph_fits_every_agent_then_zooms_and_fits_again_after_resize(mini
         client.call('Input.dispatchMouseEvent', type='mouseWheel', deltaX=0, deltaY=delta,
                     modifiers=modifiers, **point)
 
+    def wait_for_stats(predicate):
+        # CDP can return before Chromium applies the input.
+        deadline = time.monotonic() + 2
+        while True:
+            stats = evaluate('miniFitStats()')
+            if predicate(stats) or time.monotonic() >= deadline:
+                return stats
+            time.sleep(.03)
+
     wheel(-160, 2)
-    zoomed = evaluate('miniFitStats()')
+    zoomed = wait_for_stats(lambda stats: stats['zoom'] > 1.2)
     assert zoomed['zoom'] > 1.2, zoomed
     assert zoomed['scrollbar'] == 'none' and zoomed['gutter'] == [0, 0], zoomed
     assert min(zoomed['overflow']) > 0
     wheel(70)
-    for _ in range(20):
-        panned = evaluate('miniFitStats()')
-        if panned['pan'][1] > zoomed['pan'][1]:
-            break
-        time.sleep(.03)
+    panned = wait_for_stats(lambda stats: stats['pan'][1] > zoomed['pan'][1])
     assert panned['pan'][1] > zoomed['pan'][1] and panned['zoom'] == zoomed['zoom'], panned
     evaluate('refreshMini()')
     assert evaluate('miniFitStats().pan') == panned['pan']
@@ -1103,17 +1108,14 @@ def test_mini_graph_fits_every_agent_then_zooms_and_fits_again_after_resize(mini
     for event_type in ('rawKeyDown', 'keyUp'):
         client.call('Input.dispatchKeyEvent', type=event_type, key='ArrowRight', code='ArrowRight',
                     windowsVirtualKeyCode=39)
-    right = panned
-    for _ in range(20):
-        right = evaluate('miniFitStats()')
-        if right['pan'][0] > panned['pan'][0]:
-            break
-        time.sleep(.03)
+    right = wait_for_stats(lambda stats: stats['pan'][0] > panned['pan'][0])
     assert right['pan'][0] > panned['pan'][0], right
     wheel(1000, 4)
-    assert evaluate('miniFitStats().all&&miniFitStats().zoom===1')
+    fitted = wait_for_stats(lambda stats: stats['zoom'] == 1)
+    assert fitted['all'] and fitted['zoom'] == 1, fitted
     wheel(-140, 4)
-    assert evaluate('miniFitStats().zoom') > 1.2
+    zoomed = wait_for_stats(lambda stats: stats['zoom'] > 1.2)
+    assert zoomed['zoom'] > 1.2, zoomed
     previous = evaluate("document.getElementById('orrery').getAttribute('viewBox')")
     evaluate('setGraphHeight(304)')
     for _ in range(20):

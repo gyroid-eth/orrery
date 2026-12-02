@@ -206,6 +206,54 @@ def test_app_uses_bound_transcript_workspace_not_phone_path(tmp_path,monkeypatch
     asyncio.run(scenario())
 
 
+def test_app_admits_a_home_workspace_for_mobile_uploads(tmp_path,monkeypatch):
+    """An agent bound to $HOME can stage phone uploads; the real home is never used."""
+    import json
+    from types import SimpleNamespace
+    import orrery_backend as backend
+    import mobile_access
+    from test_mobile_input import bridge_fixture
+    from mobile_input import CONTRACT
+    home=(tmp_path/'home');home.mkdir();home=home.resolve()
+    monkeypatch.setattr(Path,'home',lambda:home)
+    class Boundary:
+        shared=None;transport=None
+    Boundary.home=home
+    monkeypatch.setattr(backend,'LegacyTargetBoundary',Boundary)
+    path=tmp_path/'fixture.jsonl'
+    path.write_text(json.dumps(dict(type='session_meta',payload=dict(cwd=str(home))))+'\n')
+    row=dict(name='FixtureCurie',program='codex',history_binding='bound',transcript_path=str(path))
+
+    async def bound(request,name,not_before=None):
+        return row
+
+    monkeypatch.setattr(backend,'conversation_bound_row',bound)
+    async def scenario():
+        bridge=bridge_fixture(tmp_path)
+
+        async def command(args,**kwargs):
+            assert args==['display-message','-p','-t','%3','#{pane_current_path}']
+            return SimpleNamespace(ok=True,overflow=False,lines=[str(home)])
+
+        bridge.send_command=command
+        app=backend.create_app(Boundary(),mobile_input_enabled=True)
+        app[backend.BRIDGE_MANAGER_KEY]=SimpleNamespace(states={'FixtureCurie':SimpleNamespace(bridge=bridge)})
+        coordinator=app[mobile_access.INPUT_KEY]
+        class Resolver:
+            def read(self,b,p,deadline):return dict(incarnation=b._incarnation,pane_id=p,height=24)
+        coordinator.resolver=Resolver()
+        async def capture(*args,**kwargs):return SimpleNamespace(lines=['fixture'])
+        bridge.capture_mobile_preview=capture
+        scope=dict(contract=CONTRACT,owner='fixture@example.invalid',reader_epoch='a'*32,epoch=coordinator.epoch)
+        target=(await coordinator.request('targets',dict(scope,name='FixtureCurie')))['targets'][0]
+        preview=await coordinator.request('preview',dict(scope,choice=target['choice']))
+        value=await coordinator.request('image',dict(scope,choice=target['choice'],revision=preview['target']['revision'],image=None))
+        assert value['enabled'] is True
+        assert not (home/'.orrery-input-images').exists()
+        coordinator.close()
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize('case',['no_contract','other_origin','public_host','serve_header','no_choice'])
 def test_direct_bridge_image_request_cannot_bypass_internal_admission(tmp_path,case):
     from aiohttp import ClientSession,web

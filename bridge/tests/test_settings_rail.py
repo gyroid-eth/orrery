@@ -263,7 +263,7 @@ def test_alt_arrow_reorders_saves_focuses_and_survives_a_reload(cockpit):
     client.call('Page.removeScriptToEvaluateOnNewDocument', identifier=js.storage_bootstrap)
     js("window.beforeReload=true")
     client.call("Page.navigate", url=address)
-    wait("!window.beforeReload&&document.querySelectorAll('.settings-rail-item').length===8")
+    wait("!window.beforeReload&&document.querySelectorAll('.settings-rail-item').length===9")
     assert js("[...document.querySelectorAll('.settings-rail-item')].map(b=>b.dataset.block)")[:2] == [
         "getting-started", "text-size"]
 
@@ -362,7 +362,7 @@ def test_search_keeps_matching_rows_across_blocks(cockpit):
       .filter(row=>!row.dataset.searchHidden)
       .map(row=>row.querySelector('.settings-row-name').textContent)""") == [
         "Terminal font size", "Open agents in", "Selected pane actions", "Auto shrink in split"]
-    assert js("document.querySelectorAll('.settings-rail-item.searching').length") == 5
+    assert js("document.querySelectorAll('.settings-rail-item.searching').length") == 6
 
     js("""(() => {const f=document.getElementById('settingsFind');
       f.value='zzzz';f.dispatchEvent(new Event('input',{bubbles:true}));})()""")

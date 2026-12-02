@@ -181,7 +181,7 @@ def test_restarts_only_backend_after_a_finished_checkout(lifecycle_root, monkeyp
     script.write_text(SERVER.replace("import orrery_backend as backend",
                                    "sys.path.remove(str(Path(__file__).resolve().parent))\n"
                                    "import orrery_backend as backend"))
-    for name in ("backend_lifecycle.py", "mobile_input.py", "question_screen.py"):
+    for name in ("backend_lifecycle.py", "mobile_input.py", "question_screen.py", "question_choice.py"):
         shutil.copy(ROOT / "bridge" / name, bridge)
     (bridge / "runtime_target.py").write_text('print(\'{"env": {}, "identity": {"runtime_mode": "legacy"}}\')\n')
     subprocess.run(["git", "init", "-q", root], check=True)

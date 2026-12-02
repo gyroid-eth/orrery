@@ -2598,6 +2598,11 @@ async def approval_record(request, bridge, pane):
             manager = await asyncio.to_thread(open_reader, row)
             reader = await asyncio.to_thread(manager.__enter__)
             try:
+                def source_version(info):
+                    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+                observed = source_version(os.fstat(reader.fileno()))
+                path = reader.path
                 events = (await asyncio.to_thread(reader.read_page, limit=200)).get('events', [])
                 pending, results = [], set()
                 for event in reversed(events):
@@ -2612,7 +2617,11 @@ async def approval_record(request, bridge, pane):
                         pending.append(event)
                 if len(pending) != 1:
                     return {'state': 'multiple' if pending else 'none'}
-                artifact, raw_digest = await asyncio.to_thread(reader.record_at, pending[0]['id'])
+                event = pending[0]
+                call_id = event['step'].get('id')
+                if not isinstance(call_id, str) or not call_id:
+                    return None
+                artifact, raw_digest = await asyncio.to_thread(reader.record_at, event['id'])
                 payload = artifact.get('payload') if isinstance(artifact, dict) else None
                 if not isinstance(payload, dict) or payload.get('type') != 'function_call':
                     return None
@@ -2626,8 +2635,20 @@ async def approval_record(request, bridge, pane):
                     json.dumps(arguments, ensure_ascii=False, indent=2)
                 if not body.strip() or len(body.encode('utf-8')) > 65536:
                     return None
+                if source_version(os.fstat(reader.fileno())) != observed:
+                    return None
+
+                def still_current():
+                    try:
+                        current = os.stat(path, follow_symlinks=False)
+                        return stat.S_ISREG(current.st_mode) and source_version(current) == observed
+                    except OSError:
+                        return False
+
                 first = next((line.strip() for line in body.splitlines() if line.strip()), '')
-                record = dict(state='ready', name=tool, body=body, digest=raw_digest.hex(),
+                binding = (conversation_binding(row), observed[:2], event['id'], call_id, raw_digest.hex())
+                digest = hashlib.sha256(json.dumps(binding).encode()).hexdigest()
+                record = dict(state='ready', name=tool, body=body, digest=digest, still_current=still_current,
                               summary=tool + (' · ' + first[:120] if first else ''))
                 description = arguments.get('description') if tool == 'Bash' else None
                 if isinstance(description, str) and description.strip():
@@ -5238,7 +5259,7 @@ def stage_prompt_attachment_path(workspace, source, *, label=None):
 
 async def serve_prompt_attachment(request: web.Request) -> web.Response:
     """Place a selected attachment in the bound pane's workspace."""
-    from conversation_preview import root_path
+    from conversation_preview import attachment_root_path
     from mobile_file import MAX_FILE_BYTES, MAX_FILE_JSON, save_file
     from mobile_image import save_image
     from mobile_input import InputRefused, decode_json
@@ -5282,7 +5303,7 @@ async def serve_prompt_attachment(request: web.Request) -> web.Response:
         return reject('attachment_target_changed', 409)
     try:
         cwd = await pane_probe_cwd(request.app, name, pane)
-        workspace = root_path(str(cwd)) if cwd is not None else None
+        workspace = attachment_root_path(str(cwd)) if cwd is not None else None
         if workspace is None:
             return reject('attachment_workspace_unavailable', 409)
         if kind == 'path':
@@ -6336,6 +6357,7 @@ PUBLIC_FILES = {"/" + name: name for name in (
     "conversation_motion.js",
     "conversation_steps.js", "conversation_steps.css",
     "conversation_mail.js", "conversation_speaker.js", "conversation_terminal.js", "conversation_markdown.js", "conversation_document.js",
+    "conversation_document_quote.js",
     "reader_approval.js", "reader_approval.css", "reader_activity.js",
     "vendor/xterm-5.5.0/xterm.js", "vendor/xterm-5.5.0/xterm.css",
     "vendor/addon-fit-0.10.0/addon-fit.js",
@@ -6398,13 +6420,13 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
         # this exact pane's current directory against the bound workspace.
         bridge=choice['bridge']
         from types import SimpleNamespace
-        from conversation_preview import workspace, root_path
+        from conversation_preview import workspace, attachment_root_path
         request=SimpleNamespace(app=app)
         try:
             row=await asyncio.wait_for(conversation_bound_row(request,choice['name']),3)
             if choice['ref'] and any(row.get(k)!=v for k,v in choice['ref'].items()):return None
             with open_reader(row) as reader:
-                root=workspace(reader)
+                root=workspace(reader,allow_home=True)
                 if root is None:return None
                 # Do not adopt a transcript that changed bindings while opened.
                 current=await asyncio.wait_for(conversation_bound_row(request,choice['name'],asyncio.get_running_loop().time()),3)
@@ -6413,7 +6435,7 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
                 location=await bridge.send_command(['display-message','-p','-t',choice['pane_id'],
                                                    '#{pane_current_path}'],timeout=3)
                 if (location is None or not location.ok or location.overflow or len(location.lines)!=1
-                        or root_path(location.lines[0])!=root):return None
+                        or attachment_root_path(location.lines[0])!=root):return None
                 return root
         except (HistoryUnavailable,PreviewUnavailable,OSError,ValueError,RuntimeError,ClientError,asyncio.TimeoutError):return None
     from types import SimpleNamespace

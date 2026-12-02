@@ -16,7 +16,7 @@ make_bridge = bridge_fixture
 def test_confirmed_mobile_interrupt_writes_one_verified_escape(tmp_path, monkeypatch):
     async def scenario():
         bridge = make_bridge(tmp_path)
-        reply = composer_replies(bridge, monkeypatch)
+        reply = composer_replies(bridge, monkeypatch, working=True)
         writes = []
         held = threading.Event()
         claimed = []
@@ -35,6 +35,7 @@ def test_confirmed_mobile_interrupt_writes_one_verified_escape(tmp_path, monkeyp
             writes.append(payload)
             if b'Escape' in payload:
                 assert bridge._write_lock.locked(), 'the key shares the composer write lock'
+                assert held.is_set(), 'target admission must cover the key write'
                 escapes.set()
             reply(payload)
 
@@ -170,5 +171,43 @@ def test_interrupt_response_only_exposes_the_three_operator_states(tmp_path, out
             scope, choice=choice, revision=preview['target']['revision']))
         assert result['state'] == expected
         c.close()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('initially_running', [False, True])
+def test_interrupt_refuses_idle_or_finished_turn(tmp_path, monkeypatch, initially_running):
+    async def scenario():
+        import pane_submission as submission
+        from dataclasses import replace
+        bridge = make_bridge(tmp_path)
+        reply = composer_replies(bridge, monkeypatch)
+        writes = []
+        actual_frame = submission.frame
+        captures = 0
+
+        def frame(*args):
+            nonlocal captures
+            view = actual_frame(*args)
+            captures += 1
+            return replace(view, running=initially_running and captures == 1)
+
+        monkeypatch.setattr(submission, 'frame', frame)
+
+        @contextlib.contextmanager
+        def admission(deadline):
+            yield {'session': 'FixtureCurie', 'pane_id': '%3',
+                   'incarnation': bridge._incarnation}
+
+        async def writer(payload):
+            writes.append(payload)
+            reply(payload)
+
+        bridge._write_master = writer
+        result = await bridge.send_confirmed_interrupt(
+            '%3', admission=admission, valid=lambda: True, claim=lambda: True,
+            deadline=time.monotonic() + 2)
+        assert result == 'refused'
+        assert not any(b'Escape' in payload for payload in writes)
 
     asyncio.run(scenario())

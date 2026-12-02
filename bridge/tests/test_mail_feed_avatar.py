@@ -116,13 +116,15 @@ def test_active_mail_filter_can_be_cleared_with_one_click(cockpit):
 
 def test_mini_comets_show_arrival_ripples_and_subjects_for_each_recipient(cockpit):
     js, wait, client, _, _ = cockpit
+    # Settle the fixture's layout before driving the comet animation by hand.
     client.call('Emulation.setEmulatedMedia', features=[
-        {'name': 'prefers-reduced-motion', 'value': 'no-preference'},
+        {'name': 'prefers-reduced-motion', 'value': 'reduce'},
     ])
     wait("Boolean(window.OrreryRail&&document.querySelector('#mail .mailcards'))")
     stable_roster(js)
     js("""(()=>{
       Object.defineProperty(document,'hidden',{value:false});
+      rosterAnnotationEpoch++;
       const names=['Sender','FirstRecipient','SecondRecipient'];
       currentAgents=names.map(name=>({name,provider:'openai',running:true,annot:{role:'Original role'}}));
       document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
@@ -143,18 +145,43 @@ def test_mini_comets_show_arrival_ripples_and_subjects_for_each_recipient(cockpi
       window.cometFlights=()=>[...graph.querySelectorAll('.orrery-comet-flight')];
       window.arrivalRipples=()=>[...graph.querySelectorAll('.orrery-comet-ripple')];
       window.arrivalCaptions=()=>[...graph.querySelectorAll('.orrery-caption-arrival')];
-      sendFixtureComet(142,'First delivery');
     })()""")
+    client.call('Emulation.setEmulatedMedia', features=[
+        {'name': 'prefers-reduced-motion', 'value': 'no-preference'},
+    ])
+    js("sendFixtureComet(142,'First delivery')")
     wait('cometFlights().length===2')
-    assert js("""advanceFlights(10000);advanceFlights(10850);
-      const edges=[...document.querySelectorAll('#orrery .orrery-comm-edge')];
-      edges.length===2&&edges.every(edge=>{
-        const midpoint=edge.getPointAtLength(edge.getTotalLength()/2);
-        return cometFlights().some(flight=>{
+    assert js("""(()=>{
+      const graph=document.getElementById('orrery');
+      const graphSpace=graph.getScreenCTM().inverse();
+      const center=name=>{
+        const hit=graph.querySelector('[data-agent='+name+'] .orrery-hit');
+        return new DOMPoint(hit.cx.baseVal.value,hit.cy.baseVal.value)
+          .matrixTransform(hit.getScreenCTM()).matrixTransform(graphSpace);
+      };
+      advanceFlights(10000);
+      advanceFlights(10850);
+      const flights=cometFlights();
+      const sender=center('Sender');
+      // Project the agent midpoint onto the visible line's lane. Its SVG
+      // length omits portrait gaps, which do not shorten the flight.
+      const matches=[...graph.querySelectorAll('.orrery-comm-edge')].map(edge=>{
+        const {a,b}=edge.dataset;
+        if(a!=='Sender'&&b!=='Sender')return -1;
+        const recipient=center(a==='Sender'?b:a);
+        const first=edge.getPointAtLength(0), last=edge.getPointAtLength(edge.getTotalLength());
+        const dx=last.x-first.x, dy=last.y-first.y, spanSquared=dx*dx+dy*dy;
+        if(!spanSquared)return -1;
+        const x=(sender.x+recipient.x)/2-first.x, y=(sender.y+recipient.y)/2-first.y;
+        const along=(x*dx+y*dy)/spanSquared;
+        const expectedX=first.x+along*dx, expectedY=first.y+along*dy;
+        return flights.findIndex(flight=>{
           const at=flight.transform.baseVal.getItem(0).matrix;
-          return flight.querySelector('linearGradient')&&Math.hypot(at.e-midpoint.x,at.f-midpoint.y)<1;
+          return flight.querySelector('linearGradient')&&Math.hypot(at.e-expectedX,at.f-expectedY)<1;
         });
-      })""")
+      });
+      return matches.length===2&&!matches.includes(-1)&&new Set(matches).size===2;
+    })()""")
     assert js('advanceFlights(11699);cometFlights().length') == 2
     assert js('arrivalRipples().length') == 0
     assert js('arrivalCaptions().length') == 0
