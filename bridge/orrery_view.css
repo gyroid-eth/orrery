@@ -121,13 +121,24 @@
 }
 .orrery-motion-ring{
   /* same working indicator as the crew card medal: a spinning amber arc.
-     pathLength=100 on the circle lets one dasharray cover every radius. */
-  fill:none;stroke:var(--amber,#f2b65a);stroke-width:1.6;stroke-linecap:round;
+     pathLength=100 on the circle lets one dasharray cover every radius.
+     --decode-* is set only while decode_active; the fallbacks preserve the
+     idle ring exactly (1.6px stroke, 1.5s spin). */
+  fill:none;stroke:var(--amber,#f2b65a);
+  stroke-width:calc(var(--decode-ring-weight,1.6px) * var(--orrery-ring-weight-scale,1));
+  stroke-linecap:round;
   stroke-dasharray:30 70;opacity:0;
   transform-box:fill-box;transform-origin:center;
 }
 .orrery-agent.is-working .orrery-motion-ring{
-  opacity:.9;animation:orrery-spin 1.5s linear infinite;
+  opacity:.9;
+  animation-name:orrery-spin;
+  animation-duration:var(--decode-spin,1.5s);
+  animation-timing-function:linear;
+  animation-iteration-count:infinite;
+}
+.orrery-agent.is-working[data-decode-active] .orrery-motion-ring{
+  filter:drop-shadow(0 0 calc(var(--decode-glow,0) * 18px) rgb(var(--theme-accent-rgb) / var(--decode-glow,0)));
 }
 .mini-agent.is-working .mini-motion-ring{
   animation-delay:var(--mini-working-ring-delay,0s);
@@ -245,7 +256,7 @@
 .planet-agent:hover .planet-lineage-ring,
 .planet-agent:focus-visible .planet-lineage-ring{
   stroke:rgb(var(--theme-ink-rgb) / .55);stroke-width:2.4}
-.planet-motion-ring{stroke-width:2}
+.planet-motion-ring{--orrery-ring-weight-scale:1.25}
 
 @keyframes orrery-spin{to{transform:rotate(360deg)}}
 @media(max-width:760px){
@@ -254,7 +265,10 @@
   .planetarium-note{display:none}
 }
 @media(prefers-reduced-motion:reduce){
-  .orrery-agent.is-working .orrery-motion-ring{animation:none;stroke-dasharray:2 3}
+  .orrery-agent.is-working .orrery-motion-ring,
+  .orrery-agent.is-working[data-decode-active] .orrery-motion-ring{
+    animation:none;stroke-dasharray:2 3;filter:none;
+  }
 }
 
 /* Center-pane selection: a static hairline outside the working arc. */
