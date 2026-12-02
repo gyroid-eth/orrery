@@ -9,7 +9,7 @@ What this pins:
 - a pointer drag shows the drop line and moves the block;
 - the search field keeps only matching rows, across every block, and says so
   when nothing matches;
-- the sheet still holds the same 23 settings items in the same seven blocks.
+- the Settings stage presents every control from the recorded inventory.
 
 Node cases need no browser. The DOM cases use the ``cockpit`` fixture from
 test_conversation_review_regressions: they connect to an existing CDP browser
@@ -39,7 +39,7 @@ import orrery_backend as ob  # noqa: E402
 
 from test_conversation_review_regressions import cockpit  # noqa: E402,F401  (fixture)
 
-# Every settings item the sheet has: 8 blocks, 27 items.
+# Settings inventory, including controls mounted by scripts.
 # Phone's four-step setup and its status lines count as one item each; Usage
 # draws one row per provider the header can show.
 INVENTORY = {
@@ -51,7 +51,8 @@ INVENTORY = {
     "usage": ["Usage providers"],
     "protected-folders": ["Protected folders", "Folder path", "Check a folder", "Add a folder"],
     "terminal": ["Selected pane actions", "Auto shrink in split"],
-    "orrery": ["Mini view", "Network depth", "Mail links"],
+    "orrery": ["Mini view", "Network depth", "Mail links",
+               "Context rotation dry run", "Context rotation threshold (%)"],
 }
 
 
@@ -191,7 +192,7 @@ def test_every_settings_item_is_still_here():
             source = blocks[block]
         for item in items:
             assert item in source, (block, item)
-    assert sum(len(items) for items in INVENTORY.values()) == 27
+    assert sum(len(items) for items in INVENTORY.values()) == 29
 
 
 
@@ -249,7 +250,7 @@ def test_every_row_is_still_on_the_settings_stage():
     counts = {block: len(re.findall(r'class="settings-row"', part))
               for block, part in static_blocks().items()}
     assert counts == {"text-size": 4, "appearance": 6, "phone": 0, "usage": 0,
-                      "protected-folders": 1, "terminal": 2, "orrery": 3, "connections": 0}
+                      "protected-folders": 1, "terminal": 2, "orrery": 5, "connections": 0}
 
 
 def sheet_css() -> str:
