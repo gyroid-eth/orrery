@@ -14,7 +14,7 @@ from types import SimpleNamespace
 from urllib.parse import urlencode
 
 import pytest
-from aiohttp import ClientSession, web
+from aiohttp import ClientSession, WSMsgType, web
 
 import backend_lifecycle as lifecycle
 import orrery_backend as backend
@@ -76,6 +76,220 @@ def test_guard_blocks_restart_until_grouped_operation_and_http_write_finish():
         finally:
             finish.set()
             await runner.cleanup()
+
+    asyncio.run(run())
+
+
+def test_shutdown_restores_open_terminal_windows_in_parallel(monkeypatch):
+    async def run():
+        manager = backend.SessionBridgeManager("tmux")
+        windows = {"one": "@1", "two": "@2", "three": "@3"}
+        names = set(windows)
+        restoring = asyncio.Queue()
+        allow_restore = asyncio.Event()
+        restored = set()
+        stopped = set()
+        snapshot = backend.WindowSizeSnapshot(None, 80, 24)
+
+        def make_bridge(name):
+            async def restore(window, original):
+                assert (window, original) == (windows[name], snapshot)
+                restoring.put_nowait(name)
+                await allow_restore.wait()
+                restored.add(name)
+                return True
+
+            async def stop():
+                assert name in restored
+                stopped.add(name)
+
+            return SimpleNamespace(clients=set(), client_locks={}, _fresh_peer_proofs={},
+                                   config=SimpleNamespace(session=name), stop=stop,
+                                   restore_window_size=restore)
+
+        for name in names:
+            manager.states[name] = backend.SessionState(
+                bridge=make_bridge(name), claimed_windows={windows[name]: snapshot})
+
+        async def attach(peer, attached, payload):
+            name = payload["session"]
+            manager.states[name].bridge.clients.add(peer)
+            attached.add(name)
+            await peer.send_json({"attached": name})
+
+        async def session_list(_tmux):
+            return []
+
+        async def close_manager(_app):
+            await manager.close()
+
+        monkeypatch.setattr(manager, "handle_message", attach)
+        monkeypatch.setattr(backend, "shared_session_list", session_list)
+        app = web.Application()
+        app[backend.BACKEND_ACTIVITY_KEY] = backend.BackendActivity()
+        app[backend.BRIDGE_MANAGER_KEY] = manager
+        app[backend.TMUX_BIN_KEY] = "tmux"
+        app.router.add_get("/ws", backend.websocket_handler)
+        app.on_shutdown.append(backend.close_backend_websockets)
+        app.on_cleanup.append(close_manager)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = runner.addresses[0][1]
+        cleanup = None
+        try:
+            async with ClientSession() as http, http.ws_connect(f"http://127.0.0.1:{port}/ws") as peer:
+                assert await peer.receive_json(timeout=3) == {"type": "sessions", "sessions": []}
+                for name in names:
+                    await peer.send_json({"type": "attach", "session": name})
+                    assert await peer.receive_json(timeout=3) == {"attached": name}
+                cleanup = asyncio.create_task(runner.cleanup())
+                async with asyncio.timeout(3):
+                    close = await peer.receive()
+                    assert (close.type, close.data) == (WSMsgType.CLOSE, 1001)
+                    # Every restore must start while every other restore is blocked.
+                    assert {await restoring.get() for _ in names} == names
+        finally:
+            allow_restore.set()
+            if cleanup is None:
+                await runner.cleanup()
+            else:
+                await cleanup
+        assert restored == stopped == names
+
+    asyncio.run(run())
+
+
+def test_upgrade_in_progress_closes_during_shutdown():
+    async def run():
+        activity = backend.BackendActivity()
+        app = web.Application()
+        app[backend.BACKEND_ACTIVITY_KEY] = activity
+        preparing = asyncio.Event()
+        prepared = asyncio.Event()
+        close_codes = []
+
+        async def prepare(_request):
+            preparing.set()
+            await prepared.wait()
+
+        async def close(*, code):
+            close_codes.append(code)
+
+        ws = SimpleNamespace(prepare=prepare, close=close)
+        opening = asyncio.create_task(activity.prepare_websocket(None, ws))
+        try:
+            await asyncio.wait_for(preparing.wait(), 3)
+            await backend.close_backend_websockets(app)
+        finally:
+            prepared.set()
+            opened = await opening
+        assert not opened
+        assert close_codes == [1001]
+        with pytest.raises(web.HTTPServiceUnavailable):
+            await activity.prepare_websocket(None, ws)
+
+    asyncio.run(run())
+
+
+def test_disconnect_defers_remaining_sessions_when_shutdown_begins(monkeypatch):
+    async def run():
+        manager = backend.SessionBridgeManager("tmux")
+        activity = backend.BackendActivity()
+        app = web.Application()
+        app[backend.BACKEND_ACTIVITY_KEY] = activity
+        peer = object()
+        manager._legacy_peers[peer] = 0
+        attached = {"one", "two", "three"}
+        detached = []
+
+        async def detach(_peer, sessions, name):
+            await backend.close_backend_websockets(app)
+            sessions.remove(name)
+            detached.append(name)
+
+        monkeypatch.setattr(manager, "detach", detach)
+        await manager.disconnect(peer, attached, activity=activity)
+        assert len(detached) == 1
+        assert len(attached) == 2
+        assert peer not in manager._legacy_peers
+
+    asyncio.run(run())
+
+
+def test_shutdown_finishes_retiring_all_stale_fresh_recorders(monkeypatch):
+    async def run():
+        target = object.__new__(backend.FreshTargetBoundary)
+        target.catalog = lambda: []
+        target.truncated = False
+        manager = backend.SessionBridgeManager(target)
+        restoring = asyncio.Event()
+        allow_restore = asyncio.Event()
+        snapshot = backend.WindowSizeSnapshot(None, 80, 24)
+        calls = {"one": [], "two": []}
+
+        def make_state(name, window_id):
+            bridge = backend.SessionTmuxBridge(backend.ControlConfig("127.0.0.1", 0, name, "tmux"))
+            real_stop = bridge.stop
+
+            async def restore(window, original):
+                assert (window, original) == (window_id, snapshot)
+                restoring.set()
+                await allow_restore.wait()
+                calls[name].append("restore")
+                return True
+
+            async def stop():
+                calls[name].append("stop")
+                await real_stop()
+
+            async def flush():
+                calls[name].append("flush")
+
+            monkeypatch.setattr(bridge, "restore_window_size", restore)
+            monkeypatch.setattr(bridge, "stop", stop)
+            monkeypatch.setattr(bridge, "flush_history", flush)
+            return backend.SessionState(bridge=bridge, claimed_windows={window_id: snapshot})
+
+        states = {"one": make_state("one", "@1"), "two": make_state("two", "@2")}
+        manager.states.update(states)
+        roster = manager._roster_task = asyncio.create_task(manager._reconcile_sessions())
+        closing = None
+        try:
+            await asyncio.wait_for(restoring.wait(), 3)
+            assert not manager.states
+            closing = asyncio.create_task(manager.close())
+            await asyncio.wait_for(asyncio.gather(roster, return_exceptions=True), 3)
+            assert roster.cancelled()
+            assert not closing.done()
+        finally:
+            allow_restore.set()
+            await asyncio.wait_for(closing if closing is not None else manager.close(), 3)
+        assert calls == {name: ["restore", "stop", "flush"] for name in states}
+        assert all(state.bridge._closed and not state.claimed_windows for state in states.values())
+
+    asyncio.run(run())
+
+
+def test_bridge_stops_even_when_restoring_sizing_raises():
+    async def run():
+        stopped = False
+
+        async def restore(_window, _snapshot):
+            raise ValueError("invalid snapshot")
+
+        async def stop():
+            nonlocal stopped
+            stopped = True
+
+        state = backend.SessionState(
+            bridge=SimpleNamespace(restore_window_size=restore, stop=stop),
+            claimed_windows={"@1": backend.WindowSizeSnapshot(None, 80, 24)},
+        )
+        with pytest.raises(ValueError, match="invalid snapshot"):
+            await backend.SessionBridgeManager._stop_bridge(state)
+        assert stopped
 
     asyncio.run(run())
 
