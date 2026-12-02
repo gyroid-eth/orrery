@@ -264,8 +264,8 @@ Before cutover, finish work or release active reservations. Older relative reser
 | `AGENTSTACK_CLAUDE_MODEL` | `claude-code` | Claude registration model label. Children and dashboard-resumed sessions use their own model (`CLAUDE_CHILD_MODEL`) first. A new window in a child's tmux session inherits that value, so `unset CLAUDE_CHILD_MODEL` before opening another agent there with `AGENT_NAME=<name> claude --resume`; otherwise it registers with the child's model |
 | `AGENTSTACK_CODEX_BIN` | `codex` resolved in the operator's shell at install time that answers `--version` (under WSL, a Windows install under `/mnt/<drive>/` is skipped; `--codex-bin` to override) | Codex CLI. The dashboard runs under launchd / systemd with the minimal PATH, so a codex under nvm / nodebrew / `~/.npm-global` is reachable only through this value |
 | `AGENTSTACK_CODEX_MODEL` | launcher / bootstrap default | Codex registration model |
-| `AGENTSTACK_CODEX_SANDBOX` | `workspace-write` | Set to `danger-full-access` for Codex CLI Full Access in legacy mode. Applies to `agent-start-codex`, `/delegate`, standalone NEW AGENT, and dashboard resumes. Direct `agent-start-codex` also supports `read-only` |
-| `AGENTSTACK_CODEX_APPROVAL` | `on-request` | `--ask-for-approval` for `agent-start-codex`, the user's own interactive session. Spawned children use `AGENTSTACK_CODEX_CHILD_APPROVAL`; see Child spawn |
+| `AGENTSTACK_CODEX_SANDBOX` | `workspace-write` | Sandbox for `agent-start-codex` and standalone Codex. The legacy dashboard route selects between `workspace-write` and `danger-full-access`. The legacy `agent-start-codex` launcher also supports `read-only`. Parented children use `AGENTSTACK_CHILD_SANDBOX` |
+| `AGENTSTACK_CODEX_APPROVAL` | `on-request` | `--ask-for-approval` for `agent-start-codex` and Codex in explicit fresh mode. Legacy child launches and resumes use `AGENTSTACK_CODEX_CHILD_APPROVAL` |
 | `AGENTSTACK_VAULT` | unset | Additional writable `--add-dir` passed to Codex |
 | `AGENTSTACK_MCP_URL` | `http://127.0.0.1:18765/mcp` | Registration / hook endpoint |
 | `AGENTSTACK_CONTACT_POLICY` | `open` | Contact policy after registration. Set to `skip` for the server default |
@@ -275,12 +275,11 @@ Before cutover, finish work or release active reservations. Older relative reser
 | `AGENTSTACK_TCC_DIRS` | `$HOME/Desktop:$HOME/Downloads:$HOME/Documents` | `:`-separated TCC probe targets |
 | `AGENTSTACK_SCIENTISTS_JSON` | bundled JSON | Scientist vocabulary override |
 
-The launchers (`agent-start`, `agent-start-codex`, `agent-start-gemini`) load `env.sh` at startup but do not overwrite a value from `AGENTSTACK_INHERITED_SETTINGS` that was already set. For example `AGENTSTACK_PROJECT_KEY=/path/to/other ./agent-start` registers under `/path/to/other`; reservation protection still comes from the actual launch workspace plus explicit extras. Without an explicit project key, `env.sh` supplies the namespace. This separation does not change namespace selection or remove the installed project key.
+The legacy launchers (`agent-start`, `agent-start-codex`, `agent-start-gemini`) load `env.sh` at startup but do not overwrite a value from `AGENTSTACK_INHERITED_SETTINGS` that was already set. For example `AGENTSTACK_PROJECT_KEY=/path/to/other ./agent-start` registers under `/path/to/other`; reservation protection still comes from the actual launch workspace plus explicit extras. Without an explicit project key, `env.sh` supplies the namespace. This separation does not change namespace selection or remove the installed project key.
 
 The canonical `AGENTSTACK_TCC_DIRS` syntax is colon-separated so paths may contain spaces. Legacy whitespace-separated values without a colon are also interpreted for compatibility.
 
-To enable Full Access, set `export AGENTSTACK_CODEX_SANDBOX=danger-full-access` in `~/.agentstack/env.sh`. A normal reinstall preserves the setting.
-Full Access disables the Codex sandbox and command approvals. Codex can write and delete files anywhere the OS permits and run `git push` to authenticated remotes.
+To enable Full Access for legacy standalone Codex, set `export AGENTSTACK_CODEX_SANDBOX=danger-full-access` in the installed `~/.agentstack/env.sh`. A normal reinstall preserves the setting, and legacy standalone launches and resumes use `never` for approval in this mode. To enable Full Access for standalone Codex in explicit fresh mode, pass `AGENTSTACK_CODEX_SANDBOX=danger-full-access` in the launch process environment. Explicit fresh mode uses `AGENTSTACK_CODEX_APPROVAL`, which defaults to `on-request`. In Full Access mode, Codex can write and delete files wherever the OS permits and run `git push` to authenticated remotes.
 
 `AGENTSTACK_RESERVED_IDENTITY`, proxy-token paths, child tokens, and similar values are internal values set per session by the spawner. Do not set them manually for a top-level launcher.
 
@@ -294,9 +293,10 @@ These variables change `spawn_child.sh` and `agentstack-preregister-child` behav
 | `AGENTSTACK_FOCUS_CHILD` | unset | When automatic opening is enabled, `1` brings the window forward. It does not enable automatic opening on its own |
 | `AGENTSTACK_STRICT_AGENT_NAMES` | unset | Set to `1` to make an off-list child name an error instead of a warning |
 | `AGENTSTACK_MONITOR_DANGER_CHECK` | `0` | Set to `1` to enable dangerous-command detection in the monitor. Passive by default |
-| `AGENTSTACK_CODEX_CHILD_APPROVAL` | `never` | `--ask-for-approval` for parented Codex children under `workspace-write`, persisted by installer `--codex-approval`. Standalone NEW AGENT starts follow Codex configuration. Full Access always uses `never` |
+| `AGENTSTACK_CHILD_SANDBOX` | `off` | Execution sandbox for parented children. Save the value for legacy launches with installer option `--child-sandbox on` or `--child-sandbox off` |
+| `AGENTSTACK_CODEX_CHILD_APPROVAL` | `never` | `--ask-for-approval` for legacy Codex child launches and resumes. Save it with installer option `--codex-approval` |
 | `AGENTSTACK_CODEX_CHILD_CONFIG_OVERLAY` | unset | Absolute path to a TOML fragment overlaid on every macOS/Linux Codex child's `config.toml`, persisted by installer `--codex-child-overlay <path>` |
-| `AGENTSTACK_CODEX_NETWORK` | `on` | Codex child sandbox network (`-c sandbox_workspace_write.network_access=true`). Disable with `--codex-network off` |
+| `AGENTSTACK_CODEX_NETWORK` | `on` | Allows network access inside `workspace-write` via `-c sandbox_workspace_write.network_access=true`. With `--codex-network off`, Codex's own configuration applies |
 | `AGENTSTACK_CHILD_DEFAULT_TOOLS` | empty | Tools for new Claude, Codex, dsh and Hermes launches via CLI or standard `/api/spawn`. The common list can include provider overrides such as `;dsh=`. Explicit base/tools/MCP profiles take precedence. [Installer defaults](delegation.md#installer-defaults) |
 | `AGENTSTACK_CODEX_ADD_DIRS` | unset | Additional writable roots for Codex children (`:`-separated), persisted by `--codex-add-dirs` |
 | `AGENTSTACK_WORKTREE_ROOT` | `$AGENTSTACK_HOME/worktrees` | Persistent root for new isolated worktrees; override and persist it by setting the variable when running the installer |
@@ -305,7 +305,19 @@ These variables change `spawn_child.sh` and `agentstack-preregister-child` behav
 | `AGENTSTACK_CHILD_RESUME_RETENTION_DAYS` | `30` | Days to retain resume state / credentials for normally completed Claude / Codex children. Persist with installer `--child-resume-retention-days DAYS`; `0` restores full deletion during cleanup |
 | `AGENTSTACK_WSL_ANCHOR` | `1` | WSL with the legacy dashboard. Holds a hidden `wsl.exe` while an agent runs or starts, or while the dashboard is visible. Releases after 60 idle seconds. Windows configuration is read-only. Set to `0` to disable. Persist with installer `--no-wsl-anchor` / `--wsl-anchor` |
 
-The product assembles Codex child startup flags directly. For parented starts and dashboard resumes without a recorded standalone start, approval defaults to `never`. Network access defaults to on. Writable roots are the project, `AGENTSTACK_SPAWN_DIRS` / `AGENTSTACK_SPAWN_ROOTS`, install directory, `AGENTSTACK_WORKTREE_ROOT`, `~/.claude`, `~/.codex`, child-specific `CODEX_HOME`, and `AGENTSTACK_CODEX_ADD_DIRS`. Only existing directories are included. Set these dashboard service values through the installer. The config overlay applies through `spawn_child.sh` on macOS and Linux, including WSL2.
+The child sandbox setting applies when a new process starts, including on supported resumes. Legacy launches check `AGENTSTACK_CHILD_SANDBOX` in the environment first, then the saved value in the installed `env.sh`, then the default `off`. Parented Codex in explicit fresh mode reads `AGENTSTACK_CHILD_SANDBOX` from the launch process environment and defaults to `off`. With `off`, commands run with the OS user's permissions. Mail registration, file reservation checks, and provider approval rules still apply.
+
+| Provider | `off` (default) | `on` |
+| --- | --- | --- |
+| Claude Code | Disables the Bash sandbox | Enables the Claude Code sandbox |
+| Codex CLI | `danger-full-access` | `workspace-write` |
+| Antigravity CLI | `accept-edits`, terminal sandbox off, adds `command(*)` to the allow list | Requests `auto` and terminal sandboxing |
+| dsh | `danger-full-access` | `workspace-write` |
+| Hermes | Uses the local terminal backend | Uses the backend configured in Hermes. Isolation requires a backend such as Docker |
+
+Legacy parented Codex launches and resumes use `AGENTSTACK_CODEX_CHILD_APPROVAL` with either sandbox setting. Parented Codex in explicit fresh mode uses `AGENTSTACK_CODEX_APPROVAL` from the launch process environment. [Approval by launch and resume route](launchers.md#codex-specific-startup)
+
+With `workspace-write`, legacy Codex children receive additional writable roots that exist on disk, including the project, `AGENTSTACK_SPAWN_DIRS` / `AGENTSTACK_SPAWN_ROOTS`, install directory, `AGENTSTACK_WORKTREE_ROOT`, `~/.claude`, `~/.codex`, child-specific `CODEX_HOME`, and `AGENTSTACK_CODEX_ADD_DIRS`. Set these dashboard service values through the installer. The config overlay applies through `spawn_child.sh` on macOS and Linux, including WSL2.
 
 Every Codex the product launches (children, dashboard resume, `agent-start-codex`, the Windows launcher) gets `-c check_for_update_on_startup=false`. Codex's startup update screen defaults to `npm install -g @openai/codex`, and an unattended child has nobody to decline it; if the child is stopped mid-install, the machine's `codex` is left with neither the old nor the new version usable (#60). Update Codex yourself, for example with `npm install -g @openai/codex@latest`.
 

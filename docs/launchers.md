@@ -240,14 +240,22 @@ macOS の子は NEW AGENT の Computer use、または `--tools screen:read`（V
 
 ## Codex 固有の起動
 
-`agent-start-codex` は次を行います。
+従来の `agent-start-codex` はインストール済みの `env.sh` を読み込み、次を行います。
 
 - `agentstack-codex-bootstrap` を source して登録と rename
 - `codex -C <dir>` で working directory を固定
 - `--sandbox ${AGENTSTACK_CODEX_SANDBOX:-workspace-write}`
-- `--ask-for-approval ${AGENTSTACK_CODEX_APPROVAL:-on-request}`
+- `--ask-for-approval ${AGENTSTACK_CODEX_APPROVAL:-on-request}` を渡す。Full Access（`danger-full-access`）では `never` を渡す
 - `AGENTSTACK_VAULT` が存在するときだけ `--add-dir`
 - `OPENAI_API_KEY` を除去し、ChatGPT OAuth を優先
+
+従来の親付き Codex child の起動と再開は、環境の `AGENTSTACK_CHILD_SANDBOX` を優先し、未指定なら `env.sh` の保存値を参照します。既定の `off` では `danger-full-access`、`on` では `workspace-write` を使います。installer の `--child-sandbox on` で `on` を保存できます。どちらも `AGENTSTACK_CODEX_CHILD_APPROVAL`（既定 `never`）を使います。
+
+従来の dashboard 経路では、管理付きの親なしセッションを `workspace-write` で起動・再開するときに承認引数を省略し、Codex の承認設定に従います。直接起動した親なしセッションを dashboard が top-level の経路で `workspace-write` に再開するときは、`AGENTSTACK_CODEX_CHILD_APPROVAL` を渡します。親なしの Full Access では、どちらの dashboard 経路も `never` を渡します。
+
+明示 fresh 経路は起動プロセスの環境を読みます。親なしの sandbox は `AGENTSTACK_CODEX_SANDBOX`（既定 `workspace-write`）、親付きは `AGENTSTACK_CHILD_SANDBOX`（既定 `off`）で決まり、承認はどちらも `AGENTSTACK_CODEX_APPROVAL`（既定 `on-request`）で決まります。
+
+従来の経路で **Temporary Chrome** を選ぶと、ORRERY が認識する Chrome DevTools のツールが個別に承認されます。[子の sandbox と承認設定](telemetry-configuration.md#child-spawn)
 
 dashboard の Codex resume も installer が配る同じ `agentstack-codex-bootstrap` を必ず source し、reserved identity を再登録して fresh resume launch を作ってから `codex resume` を exec します。個人用 `~/.codex/bin` wrapper には依存せず、bootstrap / prepare が失敗すれば resume 自体を開始しません。
 

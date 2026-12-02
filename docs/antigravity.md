@@ -50,13 +50,11 @@ scripts/install-gemini-provider.sh --configure-mcp
 <a id="gemini-consumer-terms"></a>
 ## Antigravity の規約と使い方
 
-Antigravity の追加規約（第 6 条、2026-12-01 改訂）は、手を加えていない Antigravity の harness を
-別の harness から道具やサブエージェントとして呼ぶこと、headless の CLI、MCP・skills・rules・hooks・
-plugins などの決められた口を許しています。ORRERY はこの範囲だけを使い、OAuth トークンを読んだり
-runtime を改変・迂回したりしません。禁止のままなのは、資格を公式 runtime の外の第三者のソフトで
-直接使うこと、runtime の改変・迂回、harness をただのモデル中継に使うこと、1 人分の契約の共用です。
+Antigravity の追加規約（第 6 条、2026-12-01 改訂）は、改変していない harness を対応インターフェース経由で使うことを認めています。許可される使い方には、他の harness から道具やサブエージェントとして呼ぶこと、CLI の headless 実行、MCP・skills・rules・hooks・plugins による拡張が含まれます。ORRERY は公式の `agy` CLI と公開されている拡張機構を使い、OAuth の資格情報は Antigravity 自身が扱います。
+
+第 6 条は、公式 runtime の外で第三者のソフトウェアが Antigravity の資格情報や利用権を直接使うこと、runtime の改変や迂回、外部の agent loop や推論バックエンドにモデル呼び出しを中継する用途への転用、個人の利用権の共有・集約・再販売を禁止しています。
 詳しくは [Antigravity の注意](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/antigravity.md#gemini-consumer-terms)
-と [Additional Terms](https://antigravity.google/terms) を参照してください。
+と [Google の追加規約](https://antigravity.google/terms)、[Google の FAQ](https://antigravity.google/docs/faq) を参照してください。
 
 <a id="usage-left-に利用枠を表示"></a>
 ## Usage left に利用枠を表示
@@ -128,30 +126,28 @@ PARENT_AGENT=<parent-name> \
 launcher は子を事前登録し、既定では専用の worktree を作り、宣言したファイルを予約します。
 Mail はその子に紐付いた MCP wrapper を通ります。owner token は private な runtime に保持します。
 
-macOS と WSL で選択したフォルダを直接使う場合は `--no-worktree` を指定します。
+macOS と Linux（WSL を含む）で選択したフォルダを直接使う場合は `--no-worktree` を指定します。
 予約対象は選択したフォルダからの相対パスで指定します。MCP と hooks は子専用の
 起動フォルダから読み込まれ、選択したフォルダの `.agents` の設定は保持されます。
 
-macOS では `agy` の対話画面を開き、最初の仕事を `-i` で渡します。
+macOS と Linux（WSL を含む）では `agy` の対話画面を開き、最初の仕事を `-i` で渡します。
 子は Mail の `send_message` で報告したあとも待機し、追加 Mail は共通 watcher が入力欄へ届けます。
-サンドボックスを有効にし、その子の worktree だけを起動時の `trustedWorkspaces` に渡します。
-ネイティブ編集は共通の登録・予約確認を通ります。macOS の対話子には Antigravity Reader の payload が必要です。
+対話子は既定で `accept-edits` と terminal sandbox 無効で起動します。`--child-sandbox on` では `auto` と terminal sandbox を要求します。
+起動時の `trustedWorkspaces` には作業フォルダと、使用する場合は子専用の設定ディレクトリを渡します。
+対話子には Antigravity Reader の payload が必要で、ネイティブ編集は共通の登録・予約確認を通ります。
 
-Linux／WSL の既存経路は最初の task を stream-json の標準入力に流し、自動報告して終了します。
-
-A nominal Antigravity `SUCCESS` is not enough when required actions were denied
-or the textual response is empty. Those cases are reported to the parent as
-incomplete. A non-zero launcher/runtime status is likewise incomplete.
+stream-json 経路では、最初の task を標準入力から渡し、終了時に親へ自動報告します。
+必要な操作が拒否された場合、応答本文が空の場合、または launcher・runtime の終了ステータスが非ゼロの場合は、未完了として報告します。
 
 ## Dashboard NEW AGENT
 
 [Gemini の設定](#gemini-を使うための設定)を済ませ、**NEW AGENT** で Antigravity と model を選びます。
-macOS でカタログが親なし起動に対応している場合（API 50 以降）は、親を選ばず、
+macOS と Linux（WSL を含む）でカタログが親なし起動に対応している場合は、親を選ばず、
 指定したフォルダで対話型 agent を起動できます。Git を使っていないフォルダも選べます。
-最初の task は CLI に一度だけ渡り、Mail、Reader、履歴からの Resume を使えます。
+最初の task は CLI に一度だけ渡り、Mail と Reader を使えます。macOS と WSL では、確認できた履歴から管理付きの Resume を使えます。
 ORRERY の Mail と hook の設定は起動ごとの専用ディレクトリに置き、終了時に削除します。
 選んだフォルダと個人設定には起動用の設定を書き込みません。
-Linux／WSL や、カタログが親なし起動に対応していない場合は、親を選んで委任起動します。
+カタログが親なし起動に対応していない場合は、親を選んで委任起動します。
 
 API 53 では macOS の **Computer use** で Off／View／Control を選べます。
 **Browser** はカタログが示す利用可能なモードから選べます。
@@ -195,7 +191,7 @@ Effort の接尾辞がないモデル ID はそのまま渡します。モデル
   `effort required for provider gemini` で拒否します。CLI launcher の既定の `high` は
   Dashboard での起動には適用されません。
 - **Orchestrator モデルの Effort は固定です。** Effort を選ぶ欄は表示されず、モデル ID だけで起動します。
-- **Isolation** で worktree を選びます。macOS と WSL の親あり起動 API は、
+- **Isolation** で worktree を選びます。macOS と Linux（WSL を含む）の親あり起動 API は、
   `worktree: false` を指定すると選択したフォルダを直接使います。
 - **委任起動は予約対象（resources）が必要です。** 親なし起動では resources を空欄にします。
   委任時は作業フォルダからの相対パスを `src/**,tests/**` のようにカンマ区切りで指定します。
@@ -207,8 +203,8 @@ Effort の接尾辞がないモデル ID はそのまま渡します。モデル
   adapter は予約前に、子が実際に使う作業フォルダで検査を行います。
 
 専用 launcher が最初の task を Antigravity の CLI へ直接渡すため、Dashboard は別の
-task Mail を作りません。Linux／WSL の委任は終了時に自動で親へ報告します。
-macOS の対話型 agent は、起動後に Mail から追加の依頼を受け取れます。
+task Mail を作りません。stream-json 経路の子は終了時に親へ自動報告します。
+macOS と Linux（WSL を含む）の対話型 agent は、起動後に Mail から追加の依頼を受け取れます。
 `/api/spawn-status` と `dashboard/logs/spawn.log` は `provider=gemini` を記録します。
 
 Dashboard の起動画面は、provider が返す `capabilities` に従います。Gemini の連携は
@@ -222,8 +218,8 @@ Antigravity のカタログ項目と `/api/spawn` の起動処理を登録し、
 cockpit の左の一覧とスマホの一覧に context window のバーが出ます。
 Antigravity の statusLine が現在の使用率を返すと表示され、まだ観測値がない間は表示されません。
 
-macOS の対話子は `EXIT` で終了し、予約を解放して保持期間に入ります。
-`Resume` は確認できた同じ登録・作業フォルダ・会話 ID を使います。
+管理付きの対話子は `EXIT` で終了し、予約を解放して保持期間に入ります。
+macOS と WSL での管理付き `Resume` は、確認できた同じ登録・作業フォルダ・会話 ID を使います。
 再開後に編集するときは必要な予約を取り直します。履歴を照合できない場合は理由を返します。
 
 stream-json の子には、直前に確認した `agy` に `SIGINT` を送り、runner が報告・予約解放・退役を行います。
@@ -231,17 +227,11 @@ stream-json の子には、直前に確認した `agy` に `SIGINT` を送り、
 
 ## Headless permission caveat
 
-`agent-start-gemini` と stream-json の子は `--mode` を指定しません。
-CLI の `/config` にある実行モードと `toolPermission` が適用されます。1.5.7 以降、
-`agentMode` が未設定なら、利用可能な環境で Auto、それ以外は `default` になります。
-`accept-edits` は作業領域の編集を自動承認し、`plan` は調査と計画に使います。
-Auto が利用できるかはアカウントと端末の sandbox に依存し、MCP の呼び出しには別途確認が出ることがあります。
-[Google の CLI 権限ガイド](https://antigravity.google/docs/permissions?tab=cli)
+委任された Antigravity の子は、対話型でも stream-json でも、既定で `accept-edits` と terminal sandbox 無効で起動します。`accept-edits` は作業領域の編集を自動承認し、ORRERY はセッションの許可リストに `command(*)` を追加します。CLI の明示的な拒否・確認ルールが優先され、MCP にはツールごとの権限ルールが適用されます。stream-json では、対話での承認が必要な呼び出しは失敗します。
 
-Gemini child は headless で動き、対話で答える必要がある承認は失敗として返ります。
-[Claude／Codex の子の起動設定](delegation.md)とは別に扱われます。たとえば親付き Codex の
-`--ask-for-approval never` は Gemini に引き継がれません。ORRERY は Gemini に
-`--sandbox` や `--dangerously-skip-permissions` を追加せず、CLI の設定に従います。
+installer に `--child-sandbox on` を渡すと、子の起動時と対応する対話セッションの再開時に ORRERY が `--mode auto --sandbox` を指定します。Auto と terminal sandbox の利用可否はアカウントとホストの対応状況に依存します。[子の sandbox 設定](telemetry-configuration.md#child-spawn) · [Google の CLI 権限ガイド](https://antigravity.google/docs/permissions?tab=cli)
+
+`agent-start-gemini` から直接起動する場合は、CLI の `/config` の実行モードと `toolPermission` が適用されます。dashboard の管理付き **Standalone** 対話起動では、ORRERY が `--mode auto --sandbox` を指定します。
 
 In a measured macOS run using Antigravity CLI 1.1.27, headless `view_file`
 inside the delegated worktree was auto-denied until `read_file` was explicitly
