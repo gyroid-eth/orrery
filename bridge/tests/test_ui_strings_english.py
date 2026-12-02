@@ -147,7 +147,15 @@ ALLOWED = {
     "roster_descriptor.js": re.compile(r"^\d+: ('[^']*',)+$"),
     # Exact native Hermes and dsh terminal cues, never cockpit copy.
     "reader_approval.js": re.compile(
-        r"^\d+: const LOCALIZED_QUESTION_HINTS=\[' が入力を求めています','📋 提问 · 第 '\];$"
+        r"^\d+: (?:"
+        + "|".join(map(re.escape, (
+            "const LOCALIZED_QUESTION_HINTS=[' が入力を求めています','📋 提问 · 第 '];",
+            r"(/↑\/↓ (?:to select, Enter to confirm|で選択、Enter で確定)/.test(text)"
+            r"&&/(?:^|\n) *⚠\uFE0F? +❯(?:\n|$)/.test(text))||",
+            r"/─{3,} (?:Awaiting approval|⏳ 等待审批) · |Allow this operation\?"
+            r"|要允许这次操作吗？|Esc (?:reject|拒绝)/.test(text)||",
+        )))
+        + r")$"
     ),
 }
 
