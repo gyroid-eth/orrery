@@ -166,11 +166,11 @@ class OSObserver:
     """Only process metadata. No argv, environment, transcripts or credentials."""
     def parent_pid(self): return os.getppid()
 
-    def process(self,pid):
+    def process(self,pid, *, terminal=False):
         if not _integer(pid): return None
         try:
             if sys.platform == 'darwin':
-                return self._darwin(pid)
+                return self._darwin(pid, terminal=terminal)
             if sys.platform.startswith('linux'):
                 directory = Path('/proc') / str(pid)
                 before = directory.stat()
@@ -183,13 +183,17 @@ class OSObserver:
                 if int(text[:left].strip()) != pid or not fields[19].isdigit() or int(fields[19]) <= 0: return None
                 after = directory.stat()
                 if (before.st_dev,before.st_ino,before.st_uid) != (after.st_dev,after.st_ino,after.st_uid): return None
-                return dict(pid=int(text[:left].strip()),ppid=int(fields[1]),uid=after.st_uid,
-                            comm=text[left+1:right],birth='linux:'+boot+':'+fields[19]+':'+str(after.st_ino))
+                result = dict(pid=int(text[:left].strip()),ppid=int(fields[1]),uid=after.st_uid,
+                              comm=text[left+1:right],birth='linux:'+boot+':'+fields[19]+':'+str(after.st_ino))
+                if terminal:
+                    result.update(group=int(fields[2]), tty=int(fields[4]) & 0xffffffff,
+                                  foreground=int(fields[5]), executable=os.readlink(directory / 'exe'))
+                return result
         except (OSError,ValueError,IndexError,UnicodeError,AttributeError): pass
         return None
 
     @staticmethod
-    def _darwin(pid):
+    def _darwin(pid, *, terminal=False):
         # Public macOS SDK sys/proc_info.h proc_bsdinfo / PROC_PIDTBSDINFO=3;
         # use kernel timeval, not ps lstart's second-resolution display.
         import ctypes as c
@@ -214,8 +218,18 @@ class OSObserver:
         info = BSD()
         if fn(pid,3,0,c.byref(info),c.sizeof(info)) != c.sizeof(info) or info.status not in {2,3}: return None
         if info.pid != pid or info.ppid == 0 or info.sec == 0 or info.usec >= 1000000: return None
-        return dict(pid=info.pid,ppid=info.ppid,uid=info.uid,comm=bytes(info.comm).decode(),
-                    birth='darwin:'+boot_id+':'+str(info.sec)+':'+str(info.usec))
+        result = dict(pid=info.pid,ppid=info.ppid,uid=info.uid,comm=bytes(info.comm).decode(),
+                      birth='darwin:'+boot_id+':'+str(info.sec)+':'+str(info.usec))
+        if terminal:
+            path = c.create_string_buffer(4096)
+            proc_pidpath = library.proc_pidpath
+            proc_pidpath.argtypes = [c.c_int, c.c_void_p, c.c_uint32]
+            proc_pidpath.restype = c.c_int
+            if proc_pidpath(pid, path, c.sizeof(path)) <= 0:
+                return None
+            result.update(group=info.pgid, tty=info.tdev, foreground=info.tpgid,
+                          executable=os.fsdecode(path.value))
+        return result
 
 class PaneResolver:
     """Fresh shared-helper admission plus kernel birth; no pure-legacy fallback."""
@@ -558,7 +572,12 @@ class InputCoordinator:
                     row['question']=None
                     if self.approval_for and question_candidate(text):
                         owner=row.setdefault('question_owner',object())
-                        question=await self.approval_for(row['bridge']).inspect(row['pane_id'],owner)
+                        refreshed = row['question_refresh'] = asyncio.Event()
+                        try:
+                            question=await self.approval_for(row['bridge']).inspect(row['pane_id'],owner)
+                        finally:
+                            row.pop('question_refresh', None)
+                            refreshed.set()
                         if question.get('state')=='ready' and question.get('kind')=='question':
                             row['question']=question
                             value['question']={k:question[k] for k in
@@ -597,6 +616,17 @@ class InputCoordinator:
                 finally:self.previews.discard(preview_key)
             validate_text(payload['text'])
             answer=None
+            # The next poll may still be inspecting the card the reader tapped.
+            # Compare its token only after the replacement card has been published.
+            refresh = row.get('question_refresh')
+            if refresh is not None and 'question' in payload:
+                try:
+                    await asyncio.wait_for(refresh.wait(), max(0, deadline - time.monotonic()))
+                except TimeoutError:
+                    raise InputRefused('input_target_changed') from None
+                if (not self.enabled or self.choices.get(key) is not row or
+                        self.clock() >= row['expires'] or row['proof'] != proof):
+                    raise InputRefused('input_target_changed')
             if row.get('question') is not None or 'question' in payload:
                 question=row.get('question')
                 choice=payload.get('question')
