@@ -345,3 +345,51 @@ def test_confirmed_live_effort_update_rearms_the_old_detent():
     result = json.loads(out)
     assert result["baseline"] == "high"
     assert result["calls"] == ["medium"]
+
+
+def test_decode_row_shows_current_and_average_only_when_known():
+    import time as _time
+    base = {"name": "FixtureAgent", "model_id": "m", "harness_kind": "dsh",
+            "decode_tps": 112.4, "decode_at": _time.time(), "decode_active": True}
+    request = html.unescape(render(dict(
+        base, decode_avg_tps=98.2, decode_source="request", decode_active=False)))
+    assert "decode 112 tok/s · avg 98" in request
+    assert "average 98 over recent requests" in request
+    assert "(last," in request and "agent-detail-decode is-idle" in request
+    slow = html.unescape(render(dict(
+        base, decode_tps=0.2, decode_avg_tps=0.1, decode_source="request")))
+    assert "decode 0.2 tok/s · avg 0.1" in slow
+    assert "average 0.1 over recent requests" in slow
+    assert "one request" in request and "estimated" not in request
+    stream = html.unescape(render(dict(
+        base, decode_avg_tps=98.2, decode_source="stream", decode_estimated=True)))
+    assert "decode 112 tok/s · avg 98" in stream
+    assert "average 98 since launch" in stream
+    assert "stream" in stream and "estimated" in stream
+    assert "(live · estimated," in stream and "agent-detail-decode is-idle" not in stream
+    no_average = html.unescape(render(dict(
+        base, decode_avg_tps=None, decode_source="request")))
+    assert "decode 112 tok/s" in no_average and "avg" not in no_average
+    assert "decode " not in html.unescape(render({"name": "FixtureAgent", "model_id": "m"}))
+    assert "decode " not in html.unescape(render(dict(
+        base, decode_tps=0, decode_avg_tps=None, decode_source="stream",
+        decode_active=False)))
+
+
+def test_decode_ring_scale_clamps_and_rejects_invalid_rates():
+    scale = "function decodeRingValues(" + SOURCE.split("function decodeRingValues(", 1)[1].split(
+        "function paintDecode", 1)[0]
+    script = (
+        scale + "\nconst rates=[1,4,16,100,800,1024,2048,undefined,null,'4',0,-1,NaN,Infinity];"
+        "process.stdout.write(JSON.stringify(rates.map(decodeRingValues)));"
+    )
+    out = subprocess.run(["node", "-e", script], check=True, capture_output=True, text=True, timeout=10).stdout
+    assert json.loads(out) == [
+        {"spin": "5.00s", "glow": "0.040"},
+        {"spin": "5.00s", "glow": "0.040"},
+        {"spin": "3.86s", "glow": "0.115"},
+        {"spin": "2.36s", "glow": "0.214"},
+        {"spin": "0.65s", "glow": "0.327"},
+        {"spin": "0.45s", "glow": "0.340"},
+        {"spin": "0.45s", "glow": "0.340"},
+    ] + [None] * 7
