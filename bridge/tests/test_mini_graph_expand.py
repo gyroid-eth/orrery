@@ -43,6 +43,72 @@ def test_mini_graph_expands_in_the_mail_pane_and_returns(tour_browser):
     })()""") is False
 
 
+def test_expanded_network_keeps_nodes_and_names_separate_on_mail_arrival(tour_browser):
+    client, evaluate = tour_browser
+    client.call('Emulation.setDeviceMetricsOverride', width=1280, height=800, deviceScaleFactor=1, mobile=False)
+    client.call('Emulation.setEmulatedMedia', features=[
+        {'name': 'prefers-reduced-motion', 'value': 'no-preference'}])
+    result = evaluate("""(async()=>{
+      document.querySelectorAll('.flight-close').forEach(node=>node.click());
+      await document.fonts.ready;
+      const names=['Pilot','Atlas','Beacon','Scout','Vega','Nova','Relay','Zenith','Mosaic'];
+      const roles=['Lead','Implementation','Independent audit','Analysis and verification'];
+      currentAgents=names.map((name,i)=>({name,category:'agent',program:'codex',provider:'openai',
+        running:true,act_state:'work',annot:{role:roles[i%4]}}));
+      const parents={Atlas:'Pilot',Beacon:'Pilot',Scout:'Pilot',Vega:'Atlas',
+        Nova:'Beacon',Relay:'Scout',Mosaic:'Beacon'};
+      OC.lineageParent.clear();
+      Object.entries(parents).forEach(([child,parent])=>OC.lineageParent.set(child,parent));
+      setMailPaneWidth(250,mailPaneBounds());
+      setMiniViewMode('network');
+      document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
+      handleSessions([{session:'Pilot',windows:1}]);
+      resetSession({session:'Pilot',panes:[{paneId:'%1',windowId:'@1',sessionId:'$1',
+        windowIndex:'0',paneIndex:'0',width:100,height:30,active:true,windowName:'fixture',currentCommand:'codex'}]});
+      focusSession('Pilot');
+      OrreryRail.setMiniExpanded(true);
+      const frame=()=>new Promise(requestAnimationFrame);
+      await frame();await frame();
+      OrreryRail.zoomMiniIn();
+      const zoom=OrreryRail.miniZoom();
+      const svg=document.getElementById('orrery');
+      const nodes=()=>[...svg.querySelectorAll('.mini-agent')];
+      const overlaps=()=>{
+        const boxes=nodes().filter(node=>Number(node.style.opacity)>.15).flatMap(node=>
+          [...node.querySelectorAll('.orrery-hit,.orrery-caption-name,.orrery-caption-role')].map(part=>{
+            const rect=part.getBoundingClientRect();
+            if(part.classList.contains('orrery-hit'))return {name:node.dataset.agent,rect};
+            const range=document.createRange();
+            range.selectNodeContents(part);
+            const text=range.getBoundingClientRect();
+            return {name:node.dataset.agent,rect:{left:Math.max(rect.left,text.left),
+              right:Math.min(rect.right,text.right),top:text.top,bottom:text.bottom}};
+          }));
+        return boxes.flatMap(({name,rect},i)=>boxes.slice(i+1).filter(other=>other.name!==name&&
+          Math.min(rect.right,other.rect.right)-Math.max(rect.left,other.rect.left)>1&&
+          Math.min(rect.bottom,other.rect.bottom)-Math.max(rect.top,other.rect.top)>1
+        ).map(other=>[name,other.name]));
+      };
+      const before={count:nodes().length,overlaps:overlaps()};
+      document.dispatchEvent(new CustomEvent('oc:mail',{detail:{messages:names.slice(1).map((name,i)=>({
+        id:i+1,sender:i%3===2?'Atlas':'Pilot',recipient:name,subject:'Sync',
+      }))}}));
+      let collisions=[];
+      for(let i=0;i<30&&!collisions.length;i++){
+        await frame();
+        collisions=overlaps();
+      }
+      return {before,collisions,count:nodes().length,expanded:OrreryRail.miniExpanded(),
+        focus:OC.activeAgent(),network:svg.classList.contains('telemetry-network'),
+        zoomPreserved:zoom>1&&OrreryRail.miniZoom()===zoom,
+        lineage:svg.querySelectorAll('.orrery-spawn-edge').length,
+        mail:svg.querySelectorAll('.orrery-comm-edge').length};
+    })()""")
+    assert result == {'before': {'count': 8, 'overlaps': []}, 'collisions': [],
+                      'count': 9, 'expanded': True, 'focus': 'Pilot', 'network': True, 'zoomPreserved': True,
+                      'lineage': 7, 'mail': 6}
+
+
 def test_expanded_graph_closes_when_the_graph_or_pane_goes_away(tour_browser):
     _, evaluate = tour_browser
     evaluate("""(()=>{
