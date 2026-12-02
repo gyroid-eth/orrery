@@ -403,12 +403,17 @@
   }
   .agent > .medal{width:34px;height:34px}
   .agent > .medal .ring{inset:-2px}
-  .agent:is(.working,[data-folded-working]) > .medal .ring::after{
-    content:"";position:absolute;inset:-2px;border:1.5px solid transparent;border-radius:50%;
+  .roster-motion-ring{display:none}
+  .agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{
+    display:block;position:absolute;inset:-2px;border:1.5px solid transparent;border-radius:50%;
     border-top-color:var(--amber);border-right-color:var(--amber);pointer-events:none;
+    animation:spin var(--decode-spin,2.8s) linear infinite;
+    box-shadow:0 0 0 1px rgb(var(--theme-accent-rgb) / var(--decode-glow));
   }
-  @media (prefers-reduced-motion:no-preference){
-    .agent:is(.working,[data-folded-working]) > .medal .ring::after{animation:spin 2.8s linear infinite}
+  @media (prefers-reduced-motion:reduce){
+    .agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{
+      animation-play-state:paused;box-shadow:none;
+    }
   }
   .agent .pill.eng{display:none}
   .agent-status{
@@ -464,6 +469,8 @@
   .agent-detail-effort .effort-value{display:none}
   .agent-detail-effort .effort-compact-word{color:var(--ink);font:12px var(--rail-sans);min-width:38px}
   .agent-detail-effort .effort-reset{width:20px;height:20px}
+  .agent-detail-decode.is-idle{color:var(--ink-dim)}
+
   .pin-toggle{
     position:absolute;right:0;top:50%;translate:0 -50%;width:24px;height:24px;display:grid;place-items:center;
     padding:0;border:0;border-radius:5px;background:transparent;color:var(--ink-faint);
@@ -7623,6 +7630,7 @@ const AGENT_DETAIL_ICONS={
   browser:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M7 6.5h.01m3 0h.01"/>',
   model:'<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3"/><rect x="10" y="10" width="4" height="4" rx=".5"/>',
   effort:'<path d="m13 2-8 12h7l-1 8 8-12h-7l1-8Z"/>',
+  decode:'<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   harness:'<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="m7 9 3 3-3 3m6 0h4"/>',
   context:'<rect x="3" y="6" width="17" height="12" rx="2"/><path d="M22 10v4M7 10v4m4-4v4m4-4v4"/>',
   directory:'<path d="M2.5 17.5v-11a1 1 0 0 1 1-1h5l2 2h10a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-17a1 1 0 0 1-1-1Z"/>'
@@ -7705,6 +7713,10 @@ function agentDetailModel(a,homeDir,hiddenChildren=[],api=null,busy=false,pendin
     efforts:Array.isArray(a.efforts)&&a.efforts.length?a.efforts:null,
     effort_default:text(a.effort_default),effort_live:a.effort_live===true,
     effort_source:text(a.effort_source),
+    decode_tps:Number.isFinite(a.decode_tps)&&a.decode_tps>0?a.decode_tps:null,
+    decode_avg_tps:Number.isFinite(a.decode_avg_tps)?a.decode_avg_tps:null,
+    decode_source:text(a.decode_source),decode_at:Number.isFinite(a.decode_at)?a.decode_at:null,
+    decode_active:a.decode_active===true,decode_estimated:a.decode_estimated===true,
     tokens:Number.isSafeInteger(a.ctx_window_tokens)&&a.ctx_window_tokens>0?a.ctx_window_tokens:null,
     used:agentContextUsed(a),
     directory,cwd,hiddenChildren
@@ -7814,7 +7826,21 @@ function agentDetailHTML(detail,mini=false){
   const effortRow=detail.efforts?`<div class="agent-detail-item agent-detail-effort" role="group"
     title="${esc('Effort'+(detail.effort?': '+detail.effort:'')+effortSource)}">
     ${agentDetailIcon('effort')}<span class="agent-detail-value"><span class="effort-detail-host"></span></span></div>`:'';
-  const runtime=harness+text('effort','Effort',detail.efforts?null:detail.effort)+effortRow;
+  let decodeRow='';
+  if(Number.isFinite(detail.decode_tps)&&detail.decode_tps>0){
+    const formatRate=tps=>tps<1?tps.toFixed(1):String(Math.round(tps));
+    const value=formatRate(detail.decode_tps);
+    const avg=detail.decode_avg_tps!==null?formatRate(detail.decode_avg_tps):null;
+    const when=detail.decode_at?new Date(detail.decode_at*1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}):'';
+    const source=detail.decode_source==='request'?' · one request':detail.decode_source==='engine'?' · engine':' · stream';
+    const average=avg!==null?(detail.decode_source==='request'
+      ?', average '+avg+' over recent requests':', average '+avg+' since launch'):'';
+    const title='Decode: '+value+' tok/s ('+(detail.decode_active===true?'live':'last')
+      +(detail.decode_estimated===true?' · estimated':'')+average+')'+(when?' · '+when:'')+source;
+    decodeRow=agentDetailItem('decode',title,
+      `<span class="agent-detail-value agent-detail-decode${detail.decode_active===true?'':' is-idle'}">decode ${value} tok/s${avg!==null?` · avg ${avg}`:''}</span>`);
+  }
+  const runtime=harness+text('effort','Effort',detail.efforts?null:detail.effort)+effortRow+decodeRow;
   return `${name}${identity}${agentDetailPermissions(detail)}${group('meta',model+group('runtime',runtime)+contextRow+directory)}`;
 }
 function isMiniDetailAnchor(el){return el?.classList.contains('mini-agent');}
@@ -8291,7 +8317,7 @@ function tileFor(a){
     el=document.createElement('div');
     el.className='agent';el.dataset.name=a.name;
     el.innerHTML=`
-      <div class="medal"><div class="ring"></div>
+      <div class="medal"><div class="ring"><span class="roster-motion-ring" aria-hidden="true"></span></div>
         <div class="face"><span class="ini"></span><img alt="" referrerpolicy="no-referrer"></div><span class="provider-badge" hidden><img class="provider-logo" alt=""></span></div>
       <span class="pill eng" hidden></span>
       <div class="cbody">
@@ -8356,6 +8382,7 @@ function paintTile(el,a){
   setHidden(role,!value);
   setText(role,value);
   setTitle(role,value);
+  paintDecode(el,a);
   paintRosterRuntime(el,a,action==='Restarting'?`${action}…`:starting);
   paintPinnedTileState(el,a.name);
   paintBulkTileState(el,a);
@@ -8459,6 +8486,31 @@ async function commitEffort(name,value){
     syncEffortViews(name);
     showToast(OrreryDemo.mask(String(error?.message||error).replace(/\s+/g,' ').trim()),true);
   }finally{effortBusy.delete(name);}
+}
+function decodeRingValues(tps){
+  if(!Number.isFinite(tps)||tps<=0)return null;
+  const u=Math.min(1,Math.max(0,Math.log2(tps/4)/8));
+  return {spin:(5.0-4.55*u).toFixed(2)+'s',glow:(0.04+0.30*u).toFixed(3)};
+}
+function paintDecode(el,agent){
+  const working=el.classList.contains('working');
+  const decode=working?decodeRingValues(agent.decode_tps):null;
+  const spin=decode?.spin||'';
+  const previousSpin=el.style.getPropertyValue('--decode-spin');
+  const ringWorking=working||el.hasAttribute('data-folded-working');
+  const arc=ringWorking&&spin!==previousSpin?el.querySelector('.roster-motion-ring'):null;
+  // Keep the same fraction of a turn when CSS changes the duration. Query
+  // the real arc element so this also works in WebKit, including while paused.
+  const spinAnimation=()=>arc.getAnimations().find(animation=>animation.animationName==='spin');
+  const previous=arc&&spinAnimation();
+  const time=previous?.currentTime;
+  const duration=previous?.effect.getTiming().duration;
+  setBox(el,'--decode-spin',spin);
+  setBox(el,'--decode-glow',decode?.glow||'');
+  if(Number.isFinite(time)&&duration>0){
+    const animation=spinAnimation();
+    if(animation)animation.currentTime=time*animation.effect.getTiming().duration/duration;
+  }
 }
 function paintRosterRuntime(el,agent,starting){
   const runtime=el.querySelector('.roster-runtime'),model=runtime.firstElementChild,context=runtime.lastElementChild;
@@ -9253,7 +9305,7 @@ function assignLineageHues(live){
    They subscribe to 'oc:agents' / 'oc:mail' document events for updates. */
 window.OC=Object.freeze({
   esc,relTime,jumpToAgent,rootOf,providerPresentation,providerLogoSrc,
-  pendingAgentAction,paintActionText,
+  pendingAgentAction,paintActionText,decodeRingValues,
   graphPendingAgents:()=>[...permissionRestarts.values(),...pendingAgentExits.values()].map(action=>action.original),
   bindMiniAgentDetail:node=>bindAgentDetail(node,true),syncMiniAgentDetail,
   railPositions,railMoveRows,railArrive,railRevealRows,

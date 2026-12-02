@@ -1,4 +1,4 @@
-"""Decode throughput shapes the Mini Graph and Planetarium working rings."""
+"""Decode throughput drives working rings across the cockpit."""
 import json
 import time
 
@@ -7,29 +7,37 @@ import pytest
 from test_cockpit_tour import tour_browser
 
 AGENTS = [
-    {"name": "Fast", "category": "agent", "running": True, "act_state": "work",
-     "decode_active": True, "decode_tps": 60, "provider": "openai", "model": "sol"},
-    {"name": "Slow", "category": "agent", "running": True, "act_state": "work",
-     "decode_active": True, "decode_tps": 5, "provider": "openai", "model": "sol"},
+    {"name": "T16", "category": "agent", "running": True, "act_state": "work",
+     "decode_active": True, "decode_tps": 16, "provider": "openai", "model": "sol"},
+    {"name": "T100", "category": "agent", "running": True, "act_state": "work",
+     "decode_active": True, "decode_tps": 100, "provider": "openai", "model": "sol"},
+    {"name": "T800", "category": "agent", "running": True, "act_state": "work",
+     "decode_active": True, "decode_tps": 800, "provider": "openai", "model": "sol"},
+    {"name": "T4", "category": "agent", "running": True, "act_state": "work",
+     "decode_active": True, "decode_tps": 4, "provider": "openai", "model": "sol"},
+    {"name": "T1024", "category": "agent", "running": True, "act_state": "work",
+     "decode_active": True, "decode_tps": 1024, "provider": "openai", "model": "sol"},
     {"name": "Default", "category": "agent", "running": True, "act_state": "work",
      "provider": "openai", "model": "sol"},
-    {"name": "Inactive", "category": "agent", "running": True, "act_state": "work",
-     "decode_active": False, "decode_tps": 60, "provider": "openai", "model": "sol"},
+    {"name": "RequestCodex", "category": "agent", "running": True, "act_state": "work",
+     "decode_active": False, "decode_tps": 800, "decode_source": "request",
+     "harness_kind": "codex", "provider": "openai", "model": "sol"},
+    {"name": "RequestClaude", "category": "agent", "running": True, "act_state": "work",
+     "decode_active": False, "decode_tps": 100, "decode_source": "request",
+     "harness_kind": "claude", "provider": "anthropic", "model": "sonnet"},
     {"name": "Idle", "category": "agent", "running": True, "act_state": "wait",
-     "decode_active": True, "decode_tps": 60, "provider": "openai", "model": "sol"},
+     "decode_active": True, "decode_tps": 800, "provider": "openai", "model": "sol"},
 ]
 
-RING_STYLE = """
-const read=name=>{
-  const group=document.querySelector('#orrery [data-agent="'+name+'"]');
-  const ring=group&&group.querySelector('.mini-motion-ring');
-  if(!ring)return null;
+GRAPH_RING_STYLE = """
+const read=(name,surface='#orrery')=>{
+  const group=document.querySelector(surface+' [data-agent="'+name+'"]');
+  const ring=group.querySelector('.orrery-motion-ring');
   const cs=getComputedStyle(ring);
   return {className:group.getAttribute('class'),
-    decode:group.hasAttribute('data-decode-active'),
-    spin:group.style.getPropertyValue('--decode-spin').trim(),
-    weight:group.style.getPropertyValue('--decode-ring-weight').trim(),
-    glow:group.style.getPropertyValue('--decode-glow').trim(),
+    decode:group.hasAttribute('data-decode-rate'),
+    spin:group.style.getPropertyValue('--decode-spin'),
+    glow:group.style.getPropertyValue('--decode-glow'),
     duration:parseFloat(cs.animationDuration),
     stroke:parseFloat(cs.strokeWidth),
     animation:cs.animationName,
@@ -37,6 +45,20 @@ const read=name=>{
     opacity:parseFloat(cs.opacity)};
 };
 """
+
+ROSTER_RING = """
+const row=name=>document.querySelector('#roster .agent[data-name="'+name+'"]');
+const arc=name=>row(name).querySelector('.roster-motion-ring');
+const spin=name=>arc(name).getAnimations().find(animation=>animation.animationName==='spin');
+const angle=name=>{
+  const matrix=new DOMMatrix(getComputedStyle(arc(name)).transform);
+  return Math.atan2(matrix.b,matrix.a)*180/Math.PI;
+};
+"""
+
+
+def _angle_error(a, b):
+    return abs((a - b + 180) % 360 - 180)
 
 
 @pytest.fixture
@@ -56,10 +78,10 @@ def decode_browser(tour_browser):
       localStorage.setItem('oc-mini-mail-graph','1');
       document.dispatchEvent(new CustomEvent('oc:prefs-changed',{detail:{keys:['oc-mini-mail-graph']}}));
       setMiniViewMode('orrery');
-      currentAgents=%s.map(agent=>({...agent}));
+      liveRosterAgents=%s;
       OC.lineageParent.clear();
-      ['Slow','Default','Inactive','Idle'].forEach(name=>OC.lineageParent.set(name,'Fast'));
-      document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
+      liveRosterAgents.slice(1).forEach(agent=>OC.lineageParent.set(agent.name,'T16'));
+      renderRoster();
       return true;
     })()""" % json.dumps(AGENTS))
     yield client, evaluate
@@ -68,49 +90,54 @@ def decode_browser(tour_browser):
 def test_decode_throughput_shapes_the_mini_motion_ring(decode_browser):
     _, evaluate = decode_browser
     rings = evaluate("""(()=>{%s
-      return {Fast:read('Fast'),Slow:read('Slow'),Default:read('Default'),Inactive:read('Inactive')};
-    })()""" % RING_STYLE)
-    fast, slow, default, inactive = (rings[name] for name in ('Fast', 'Slow', 'Default', 'Inactive'))
+      return Object.fromEntries(liveRosterAgents.map(({name})=>[name,read(name)]));
+    })()""" % GRAPH_RING_STYLE)
+    t16, t100, t800 = (rings[name] for name in ('T16', 'T100', 'T800'))
 
-    assert fast['decode'] and fast['spin'] and fast['weight'] and fast['glow']
-    assert fast['filter'].startswith('drop-shadow')
-    assert fast['duration'] < slow['duration']
-    assert fast['stroke'] > slow['stroke']
-    assert abs(fast['stroke'] - 2.8) < .01
-    assert abs(slow['stroke'] - .9) < .01
+    for ring in (t16, t100, t800):
+        assert ring['decode'] and ring['spin'] and ring['glow']
+    assert t16['filter'].startswith('drop-shadow')
+    # All three rates are within the 4–1024 tok/s scale and should differ.
+    assert [round(ring['duration'], 2) for ring in (t16, t100, t800)] == [3.86, 2.36, 0.65]
+    assert [ring['glow'] for ring in (t16, t100, t800)] == ['0.115', '0.214', '0.327']
+    assert rings['T4']['duration'] == 5.0
+    assert rings['T1024']['duration'] == .45
+    assert rings['RequestCodex'] == t800
+    assert rings['RequestClaude'] == t100
+    assert all(ring['stroke'] == 1.6 for ring in rings.values())
 
-    for idle in (default, inactive):
-        assert not idle['decode']
-        assert idle['spin'] == idle['weight'] == idle['glow'] == ''
-        assert abs(idle['duration'] - 1.5) < .01
-        assert abs(idle['stroke'] - 1.6) < .01
+    fallback = rings['Default']
+    assert not fallback['decode']
+    assert fallback['spin'] == fallback['glow'] == ''
+    assert fallback['duration'] == 1.5
 
 
 def test_idle_agent_with_stale_decode_does_not_spin(decode_browser):
     _, evaluate = decode_browser
     ring = evaluate("""(()=>{%s
       return read('Idle');
-    })()""" % RING_STYLE)
+    })()""" % GRAPH_RING_STYLE)
 
     assert 'is-working' not in ring['className']
     assert ring['opacity'] == 0
     assert ring['animation'] == 'none'
+    assert not ring['decode'] and ring['spin'] == ring['glow'] == ''
 
 
 def test_rebuild_keeps_the_decode_ring_animating(decode_browser):
     _, evaluate = decode_browser
-    before = evaluate("""(()=>{%s
-      const ring=document.querySelector('#orrery [data-agent="Fast"] .mini-motion-ring');
+    before = evaluate("""(()=>{
+      const ring=document.querySelector('#orrery [data-agent="T16"] .mini-motion-ring');
       return {duration:parseFloat(getComputedStyle(ring).animationDuration)};
-    })()""" % RING_STYLE)
+    })()""")
     evaluate("""(()=>{
-      currentAgents=currentAgents.map(agent=>agent.name==='Fast'
+      currentAgents=currentAgents.map(agent=>agent.name==='T16'
         ?{...agent,decode_tps:20}:agent);
       document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
       return true;
     })()""")
     after = evaluate("""(async()=>{
-      const ring=document.querySelector('#orrery [data-agent="Fast"] .mini-motion-ring');
+      const ring=document.querySelector('#orrery [data-agent="T16"] .mini-motion-ring');
       const animation=ring.getAnimations()[0];
       const start=animation&&animation.currentTime;
       const now=performance.now();
@@ -137,45 +164,167 @@ def test_rebuild_keeps_the_decode_ring_animating(decode_browser):
     assert after['afterTransform'] != after['transform'], after
 
 
-def test_reduced_motion_stops_the_ring_but_keeps_its_weight(decode_browser):
+def test_reduced_motion_stops_and_clears_the_mini_ring_glow(decode_browser):
     client, evaluate = decode_browser
     client.call('Emulation.setEmulatedMedia', features=[
         {'name': 'prefers-reduced-motion', 'value': 'reduce'}])
     try:
         rings = evaluate("""(()=>{%s
-          return {Fast:read('Fast'),Default:read('Default')};
-        })()""" % RING_STYLE)
+          return {T800:read('T800'),Default:read('Default')};
+        })()""" % GRAPH_RING_STYLE)
     finally:
         client.call('Emulation.setEmulatedMedia', features=[
             {'name': 'prefers-reduced-motion', 'value': 'no-preference'}])
 
-    assert rings['Fast']['animation'] == 'none'
-    assert rings['Fast']['filter'] == 'none'
-    assert abs(rings['Fast']['stroke'] - 2.8) < .01
-    assert abs(rings['Default']['stroke'] - 1.6) < .01
+    assert rings['T800']['animation'] == 'none'
+    assert rings['T800']['filter'] == 'none'
+    assert rings['T800']['stroke'] == rings['Default']['stroke'] == 1.6
 
 
 def test_planetarium_ring_uses_the_same_decode_values(decode_browser):
     _, evaluate = decode_browser
     evaluate('OrreryRail.openPlanetarium()')
     try:
-        rings = evaluate("""(()=>{
-          const read=name=>{
-            const group=document.querySelector('.planetarium-svg [data-agent="'+name+'"]');
-            const ring=group&&group.querySelector('.planet-motion-ring');
-            if(!ring)return null;
-            const cs=getComputedStyle(ring);
-            return {duration:parseFloat(cs.animationDuration),
-              stroke:parseFloat(cs.strokeWidth),animation:cs.animationName};
-          };
-          return {Fast:read('Fast'),Slow:read('Slow'),Default:read('Default')};
-        })()""")
+        rings = evaluate("""(()=>{%s
+          return Object.fromEntries(liveRosterAgents.map(({name})=>[name,read(name,'.planetarium-svg')]));
+        })()""" % GRAPH_RING_STYLE)
     finally:
         evaluate('OrreryRail.closePlanetarium()')
 
-    assert rings['Fast']['duration'] < rings['Slow']['duration']
-    assert rings['Fast']['stroke'] > rings['Slow']['stroke']
-    assert abs(rings['Fast']['stroke'] - 3.5) < .01
-    assert abs(rings['Slow']['stroke'] - 1.125) < .01
-    assert abs(rings['Default']['stroke'] - 2.0) < .01
-    assert abs(rings['Default']['duration'] - 1.5) < .01
+    assert [rings[name]['duration'] for name in ('T4', 'T16', 'T100', 'T800', 'T1024')] == [
+        5.0, 3.86, 2.36, .65, .45]
+    assert all(ring['stroke'] == 2.0 for ring in rings.values())
+    assert rings['RequestCodex'] == rings['T800']
+    assert rings['RequestClaude'] == rings['T100']
+    assert rings['Default']['duration'] == 1.5
+    assert rings['Idle']['animation'] == 'none'
+    assert not rings['Idle']['decode']
+
+
+def test_left_pane_ring_uses_fresh_working_rates_and_static_width(decode_browser):
+    _, evaluate = decode_browser
+    rings = evaluate("""(()=>{%s
+      const read=name=>{
+        const style=getComputedStyle(arc(name));
+        return {width:parseFloat(style.borderTopWidth),duration:parseFloat(style.animationDuration),
+          animation:style.animationName,spin:row(name).style.getPropertyValue('--decode-spin'),
+          glow:row(name).style.getPropertyValue('--decode-glow')};
+      };
+      return Object.fromEntries(liveRosterAgents.map(({name})=>[name,read(name)]));
+    })()""" % ROSTER_RING)
+
+    assert [rings[name]['duration'] for name in ('T4', 'T16', 'T100', 'T800', 'T1024')] == [
+        5.0, 3.86, 2.36, .65, .45]
+    assert rings['RequestCodex'] == rings['T800']
+    assert rings['RequestClaude'] == rings['T100']
+    assert rings['Default']['duration'] == 2.8
+    assert rings['Idle']['animation'] == 'none'
+    for name in ('Default', 'Idle'):
+        assert rings[name]['spin'] == rings[name]['glow'] == ''
+    # Chromium snaps the computed border width to device pixels.
+    assert rings['Default']['width'] > 0
+    assert all(ring['width'] == rings['Default']['width']
+               for name, ring in rings.items() if name != 'Idle')
+
+
+def test_left_pane_ring_rate_change_keeps_angle_and_changes_velocity(decode_browser):
+    _, evaluate = decode_browser
+    result = evaluate("""(async()=>{%s
+      const name='T4';
+      const animation=spin(name);
+      await animation.ready;
+      const sample=()=>({angle:angle(name),time:document.timeline.currentTime});
+      const wait=()=>new Promise(resolve=>setTimeout(resolve,90));
+      const start=sample();
+      await wait();
+      const slow=sample();
+      animation.currentTime=1250;
+      const before=sample();
+      liveRosterAgents=liveRosterAgents.map(agent=>agent.name===name?{...agent,decode_tps:1024}:agent);
+      renderRoster();
+      const after=sample();
+      await wait();
+      return {start,slow,before,after,fast:sample(),sameAnimation:spin(name)===animation};
+    })()""" % ROSTER_RING)
+
+    assert result['sameAnimation']
+    assert _angle_error(result['before']['angle'], 90) < 1
+    assert _angle_error(result['after']['angle'], result['before']['angle']) < 1
+    for start, end, duration in [('start', 'slow', 5000), ('after', 'fast', 450)]:
+        initial, final = result[start], result[end]
+        elapsed = final['time'] - initial['time']
+        assert elapsed >= 30
+        expected = initial['angle'] + 360 * elapsed / duration
+        assert _angle_error(final['angle'], expected) < 2, result
+
+
+def test_folded_parent_ring_keeps_its_angle_when_own_work_ends(decode_browser):
+    _, evaluate = decode_browser
+    result = evaluate("""(async()=>{%s
+      const name='T16';
+      const patch=fields=>{
+        liveRosterAgents=liveRosterAgents.map(agent=>agent.name===name?{...agent,...fields}:agent);
+        renderRoster();
+      };
+      row(name).querySelector('.roster-fold').click();
+      patch({decode_tps:4});
+      const animation=spin(name);
+      await animation.ready;
+      animation.currentTime=1250;
+      const before=angle(name);
+      patch({act_state:'wait'});
+      const style=getComputedStyle(arc(name));
+      return {before,after:angle(name),duration:style.animationDuration,
+        sameAnimation:spin(name)===animation, working:row(name).classList.contains('working'),
+        foldedWorking:row(name).hasAttribute('data-folded-working'),shadow:style.boxShadow};
+    })()""" % ROSTER_RING)
+
+    assert result['foldedWorking'] and not result['working']
+    assert result['sameAnimation']
+    assert _angle_error(result['before'], 90) < 1
+    assert _angle_error(result['after'], result['before']) < 1
+    assert float(result['duration'].removesuffix('s')) == 2.8
+    assert result['shadow'] == 'none'
+
+
+def test_left_pane_ring_pauses_and_resumes_at_the_same_angle_with_css(decode_browser):
+    client, evaluate = decode_browser
+    state = """(()=>{%s
+      const name='T4';
+      const style=getComputedStyle(arc(name));
+      return {angle:angle(name),shadow:style.boxShadow,playState:style.animationPlayState,
+        time:spin(name).currentTime};
+    })()""" % ROSTER_RING
+    evaluate("""(async()=>{%s
+      await spin('T4').ready;
+      spin('T4').currentTime=1250;
+      return true;
+    })()""" % ROSTER_RING)
+    before = evaluate(state)
+    assert before['playState'] == 'running' and before['shadow'] != 'none'
+    client.call('Emulation.setEmulatedMedia', features=[
+        {'name': 'prefers-reduced-motion', 'value': 'reduce'}])
+    try:
+        immediate = evaluate(state)
+        # The CSS and glow change immediately. The Web Animations pause
+        # finishes when the compositor reaches its next frame.
+        evaluate("""(async()=>{%s
+          await spin('T4').ready;
+          return true;
+        })()""" % ROSTER_RING)
+        frozen = evaluate(state)
+        time.sleep(.1)
+        still_frozen = evaluate(state)
+    finally:
+        client.call('Emulation.setEmulatedMedia', features=[
+            {'name': 'prefers-reduced-motion', 'value': 'no-preference'}])
+    resumed = evaluate(state)
+    time.sleep(.1)
+    moving = evaluate(state)
+
+    assert immediate['playState'] == 'paused' and immediate['shadow'] == 'none'
+    assert frozen == still_frozen
+    assert resumed['playState'] == 'running'
+    assert resumed['shadow'] == before['shadow']
+    assert _angle_error(resumed['angle'], frozen['angle']) < 10
+    assert moving['time'] > resumed['time'] >= frozen['time']

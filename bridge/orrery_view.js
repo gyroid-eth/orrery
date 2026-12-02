@@ -889,22 +889,11 @@ function drawAgentCaption(group,{agent,x,y},dimensions,provider,showTitle=true,a
   caption.appendChild(text);
   group.appendChild(caption);
 }
-function paintDecodeRing(group,agent){
-  const tps=agent&&agent.decode_active===true&&Number.isFinite(agent.decode_tps)&&agent.decode_tps>0
-    ?agent.decode_tps:null;
-  if(tps===null){
-    group.removeAttribute('data-decode-active');
-    group.style.removeProperty('--decode-spin');
-    group.style.removeProperty('--decode-ring-weight');
-    group.style.removeProperty('--decode-glow');
-    return;
-  }
-  const clamp=(value,lo,hi)=>Math.min(hi,Math.max(lo,value));
-  const log2=Math.log2;
-  group.style.setProperty('--decode-spin',clamp(6.0-1.2*log2(tps/4),0.8,6.0).toFixed(2)+'s');
-  group.style.setProperty('--decode-ring-weight',clamp(1.0+1.4*log2(tps/10),0.9,2.8).toFixed(2)+'px');
-  group.style.setProperty('--decode-glow',clamp(0.06+0.10*log2(tps/10),0.04,0.30).toFixed(3));
-  group.setAttribute('data-decode-active','');
+function paintDecodeRing(group,agent,working){
+  const decode=working?OC.decodeRingValues(agent.decode_tps):null;
+  group.style.setProperty('--decode-spin',decode?.spin||'');
+  group.style.setProperty('--decode-glow',decode?.glow||'');
+  group.toggleAttribute('data-decode-rate',Boolean(decode));
 }
 function drawMiniAgent(target,defs,position,index,dimensions){
   const {agent,x,y,hue,working}=position;
@@ -921,7 +910,7 @@ function drawMiniAgent(target,defs,position,index,dimensions){
     'data-agent':agent.name,
   });
   makeInteractive(group,agent,action||stateOf(agent));
-  paintDecodeRing(group,agent);
+  paintDecodeRing(group,agent,isWorking);
   OC.bindMiniAgentDetail?.(group);
   const scale=dimensions.nodeScale;
   const face=scale===1?group:svgEl('g',{transform:`translate(${x} ${y}) scale(${scale}) translate(${-x} ${-y})`});
@@ -982,7 +971,7 @@ function drawPlanetAgent(target,defs,position,index){
     'data-agent':agent.name,
   });
   makeInteractive(group,agent);
-  paintDecodeRing(group,agent);
+  paintDecodeRing(group,agent,working);
   group.appendChild(svgEl('circle',{class:'orrery-hit',cx:x,cy:y,r:radius+8}));
   group.appendChild(svgEl('circle',{
     class:'planet-portrait-fallback',cx:x,cy:y,r:portraitRadius,

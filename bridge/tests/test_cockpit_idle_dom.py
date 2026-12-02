@@ -226,11 +226,12 @@ def test_roster_keeps_descendants_together_and_orders_siblings_by_activity(cockp
 
 def test_folded_descendants_are_counted_and_revealed_for_search_or_select(cockpit):
     js, _, state = cockpit
+    js.client.call('Emulation.setEmulatedMedia', features=[{'name': 'prefers-reduced-motion', 'value': 'no-preference'}])
     state['agents'][0]['act_state'] = 'wait'
     state['agents'][2].update(parent_state='child', parent_agent='AlphaNode', act_state='work')
     state['agents'][3].update(parent_state='child', parent_agent='GammaNode')
     js("""pollAgents()""")
-    js("""window.ringStyle=(name)=>getComputedStyle(tiles.get(name).querySelector('.medal .ring'),'::after');""")
+    js("""window.ringStyle=(name)=>getComputedStyle(tiles.get(name).querySelector('.roster-motion-ring'));""")
     assert js("ringStyle('GammaNode').animationName") == 'spin'
     js("""window.fold=tiles.get('AlphaNode').querySelector('.roster-fold');
       fold.focus();fold.click()""")
@@ -241,10 +242,12 @@ def test_folded_descendants_are_counted_and_revealed_for_search_or_select(cockpi
     assert js("tiles.get('DeltaNode').getClientRects().length") == 0
     assert js("tiles.get('AlphaNode').hasAttribute('data-folded-working')")
     assert js("ringStyle('AlphaNode').animationName") == 'spin'
+    assert js("ringStyle('AlphaNode').animationPlayState") == 'running'
     js.client.call('Emulation.setEmulatedMedia', features=[{'name': 'prefers-reduced-motion', 'value': 'reduce'}])
-    assert js("ringStyle('AlphaNode').animationName") == 'none'
+    assert js("ringStyle('AlphaNode').animationPlayState") == 'paused'
     assert js("ringStyle('AlphaNode').borderTopColor !== 'rgba(0, 0, 0, 0)'")
     js.client.call('Emulation.setEmulatedMedia', features=[{'name': 'prefers-reduced-motion', 'value': 'no-preference'}])
+    assert js("ringStyle('AlphaNode').animationPlayState") == 'running'
     js("showAgentDetail(tiles.get('AlphaNode'))")
     assert js("agentDetail.querySelector('.agent-detail-children').textContent") == 'GammaNode, DeltaNode'
     assert js(POLL)['roster'] == 0
