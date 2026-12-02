@@ -80,6 +80,7 @@
 - [legacy/fresh tmux対象の保護](runtime-target.md) — 固定接続先、freshの選択I/A・期限・gapと停止。
 - [デザイン言語](DESIGN.md) — 視覚・motion・色・typography の実装基準。
 - [Roster findability 設計メモ（discussion draft）](DESIGN_roster_findability.md) — 過去の計測と設計案。現行操作の手順書とは区別して読む。
+- [コンテキスト使用率に基づく自動交代（discussion draft）](DESIGN_context_rotation.md) — 安全な引継ぎと効率の検証に関する設計提案。
 - [開発への入口](../app/README.md) — desktop app の開発用起動と、hotkey の表示・非表示の確認。
 
 `docs/*.md` と `docs/en/*.md` は、同じファイル名で日英の対にします。画像/GIFは各文書に付随する資料です。索引の網羅性と日英の対応は `python3 scripts/check_docs_index.py`（repository の根から）で確認できます。

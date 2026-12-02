@@ -80,6 +80,7 @@ Japanese is the source of record. The English entry point is the [English README
 - [Legacy/fresh tmux target protection](runtime-target.md) — Pinned endpoints, fresh selected I/A, expiry, gaps and shutdown.
 - [Design language](DESIGN.md) — The implementation reference for visuals, motion, color, and typography.
 - [Roster findability design (discussion draft)](DESIGN_roster_findability.md) — Historical measurements and proposals, distinct from current operating instructions.
+- [Context-aware agent rotation (discussion draft)](DESIGN_context_rotation.md) — Proposal for safe handoff and efficiency evaluation.
 - [Development entry](../../app/README.md) — Start the desktop app in development mode and check its show/hide hotkey.
 
 Each `docs/*.md` file has an English counterpart with the same filename in `docs/en/*.md`. Images/GIFs accompany their articles. From the repository root, run `python3 scripts/check_docs_index.py` to check index coverage and Japanese/English pairs.
