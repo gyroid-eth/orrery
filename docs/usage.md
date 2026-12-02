@@ -485,7 +485,7 @@ mini-orrery は live agent の spawn forest と、直近90秒の mail edge / com
 - node hover で identity、role、model を表示
 - spawn edge で親子関係を表示
 - mail edge で最近の通信を表示
-- Settings で全体 Orrery と active agent 中心の Telemetry network を切り替え
+- Settings の **Mini view** で、親子関係を全体表示する **Hierarchy** と、active agent を中心にする **Telemetry network** を切り替えます。右ペインに拡大したグラフにも同じ選択が反映されます。
 - Telemetry network の深さは1〜3 hop
 
 色は lineage に使い、稼働状態は motion で表します。node の右上の `?` は質問への回答待ち、`!` は承認待ちです。重要度 high / urgent の Mail の comet は大きく描きます。
@@ -607,7 +607,7 @@ Settings の先頭にある **Text size** で、Agents、Reader、Terminal、右
 - **Terminal font size** はスライダーを離すと端末に反映します。
 - **Right pane text size** は右の Mail、ミニグラフ、ファイルのプレビューに反映します。
 - 5-way split 以上の auto-shrink: -1.5 px
-- mini-orrery mode
+- Mini view（Hierarchy / Telemetry network）
 - Telemetry network depth
 
 値は browser の `localStorage` に置き、backend の `~/.orrery/prefs.json` と約 4 秒ごとに同期します。Reset が戻すのは Terminal の文字の大きさと auto-shrink だけで、すべての cockpit state を消す操作ではありません。

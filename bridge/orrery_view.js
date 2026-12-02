@@ -92,6 +92,7 @@ let miniFocusName=OC.activeAgent&&OC.activeAgent()||'';
 let miniWidth=MINI.width,miniHeight=MINI.height;
 let miniOverflow=false;
 const MINI_MAX_ZOOM=2.5;
+const HIERARCHY_GRAPH_LABEL='Hierarchy of agent families and Mail links';
 let miniZoom=1,miniDefaultZoom=1,miniMaxZoom=MINI_MAX_ZOOM,miniZoomControls;
 let miniViewAdjusted=false;
 let miniHoveredAgent='',miniFocusedAgent='';
@@ -1476,7 +1477,7 @@ function renderMini({recenter=false}={}){
   miniSvg.classList.toggle('telemetry-network',Boolean(layout.networkFocus));
   miniSvg.setAttribute('aria-label',layout.networkFocus
     ?`Telemetry network for ${layout.networkFocus}, ${miniNetworkDepth} hops`
-    :'Live agent spawn and communication graph');
+    :HIERARCHY_GRAPH_LABEL);
   const defs=svgEl('defs');
   miniSvg.appendChild(defs);
   miniSvg.appendChild(svgEl('g',{class:'orrery-history-layer'}));
@@ -1585,7 +1586,7 @@ function ensurePlanetarium(){
     class:'planetarium-svg',
     viewBox:`0 0 ${PLANET.width} ${PLANET.height}`,
     role:'group',
-    'aria-label':'Live agent spawn and communication graph',
+    'aria-label':HIERARCHY_GRAPH_LABEL,
     tabindex:'-1',
   });
   planetMotion=createMotionSurface(planetSvg,PLANET);

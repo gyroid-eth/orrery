@@ -21,7 +21,7 @@ Japanese is the source of record. The English entry point is the [English README
 - [Check and select agents](manage-agents.md)
 - [Follow work and open files in Reader](read-a-file.md)
 - [Read incoming ORRERY Mail](read-mail.md)
-- [Inspect an agent or watch it restart in Mini Graph](inspect-mini-graph.md)
+- [Inspect an agent or watch it restart in Mini Graph](inspect-mini-graph.md) — Hierarchy and Telemetry network views.
 - [Check your usage allowance](check-usage.md)
 - [Check agent status and history in Telemetry](view-telemetry.md)
 - [Explore the agent family tree](trace-agent-family.md)

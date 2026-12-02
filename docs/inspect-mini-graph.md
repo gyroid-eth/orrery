@@ -4,6 +4,8 @@
 
 ノードにカーソルを置くか、キーボードでフォーカスします。グラフの直下に agent 名、役割、モデル、harness、作業場所、Computer と Browser の権限が出ます。ノードを押すと端末が開きます。
 
+**Hierarchy** はエージェントの親子関係を表示します。**Telemetry network** に切り替えると、開いているエージェントの周辺を確認できます。
+
 ## 起こし直し中の表示
 
 ![権限の変更を確認すると、同じノードに Restarting と表示され、再開すると役割名に戻る](images/guides/mini-graph-restart.gif)

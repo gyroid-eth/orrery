@@ -133,7 +133,7 @@ function titleFor(id){
   const state=mailState();
   let title='';
   if(id==='planetarium')title='Planetarium';
-  else if(id==='view')title='Mini graph: '+(mode()==='orrery'?'Orrery':'Telemetry network');
+  else if(id==='view')title='Mini graph: '+(mode()==='orrery'?'Hierarchy':'Telemetry network');
   else if(id==='expand')title=isExpanded()?'Collapse graph':'Expand graph';
   else if(id==='order')title=state.timeline?'Mail order: timeline. Group by recipient':'Mail order: by recipient. Show timeline';
   else if(id==='filter')title=state.filterActive?'Filter mail, on':'Filter mail';
@@ -328,7 +328,7 @@ function moveFocus(delta,fromId){
 
 function toastLabel(id){
   if(id==='expand')return isExpanded()?'Expanded graph':'Collapsed graph';
-  if(id==='view')return mode()==='orrery'?'Orrery view':'Network view';
+  if(id==='view')return mode()==='orrery'?'Hierarchy view':'Network view';
   if(id==='order')return mailState().timeline?'Timeline':'By recipient';
   if(id==='graph')return graphOpen()?'Mini graph shown':'Mini graph hidden';
   if(id==='zoom-out'||id==='zoom-in')return 'Zoom '+Math.round(zoom()*100)+'%';
