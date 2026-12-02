@@ -418,6 +418,7 @@ def composer_replies(bridge, monkeypatch, *, pane='%3', preview='', working=Fals
     from control_server import CommandResult
 
     monkeypatch.setattr(submission, 'try_lock', lambda view: os.open(os.devnull, os.O_RDONLY))
+    monkeypatch.setattr(bridge, '_read_ready', lambda: None)
     draft = ''
     staged = ''
 
@@ -461,7 +462,9 @@ def test_confirmed_mobile_submit_holds_admission_only_through_effect_write(tmp_p
             try:
                 yield {'session':'FixtureCurie','pane_id':'%3','incarnation':bridge._incarnation}
             finally:held.clear()
-        async def writer(payload):
+        async def writer(payload, *, before_first=None):
+            if before_first is not None:
+                before_first()
             writes.append(payload)
             verb=shlex.split(payload.decode())[0]
             if verb in {'paste-buffer','send-keys'}:
@@ -691,7 +694,9 @@ def test_pc_input_cannot_interleave_between_mobile_paste_and_enter(tmp_path,monk
             try:yield {'session':'FixtureCurie','pane_id':'%3','incarnation':bridge._incarnation}
             finally:held.clear()
         monkeypatch.setattr(control_server,'admit_command',lambda *args,**kwargs:None)
-        async def writer(data):
+        async def writer(data, *, before_first=None):
+            if before_first is not None:
+                before_first()
             if data.startswith(b'paste-buffer'):
                 assert held.is_set()
                 writes.append('paste')
@@ -998,7 +1003,11 @@ def test_fresh_r4_real_create_app_relay_choice_and_once_ack_keep_identity(tmp_pa
                     resolvers.append(self)
             monkeypatch.setattr(mobile,'PaneResolver',Resolver)
             reply=composer_replies(bridge,monkeypatch,pane='%2',preview='fresh selected output')
-            async def writer(raw):
+            async def writer(raw, *, before_first=None):
+                if raw.startswith(b'send-keys'):
+                    assert before_first is not None
+                if before_first is not None:
+                    before_first()
                 frames.append(raw)
                 if case=='partial' and raw.startswith(b'paste-buffer'):raise OSError('synthetic partial PTY')
                 reply(raw)
