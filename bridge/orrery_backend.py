@@ -5259,7 +5259,7 @@ def stage_prompt_attachment_path(workspace, source, *, label=None):
 
 async def serve_prompt_attachment(request: web.Request) -> web.Response:
     """Place a selected attachment in the bound pane's workspace."""
-    from conversation_preview import root_path
+    from conversation_preview import attachment_root_path
     from mobile_file import MAX_FILE_BYTES, MAX_FILE_JSON, save_file
     from mobile_image import save_image
     from mobile_input import InputRefused, decode_json
@@ -5303,7 +5303,7 @@ async def serve_prompt_attachment(request: web.Request) -> web.Response:
         return reject('attachment_target_changed', 409)
     try:
         cwd = await pane_probe_cwd(request.app, name, pane)
-        workspace = root_path(str(cwd)) if cwd is not None else None
+        workspace = attachment_root_path(str(cwd)) if cwd is not None else None
         if workspace is None:
             return reject('attachment_workspace_unavailable', 409)
         if kind == 'path':
@@ -6419,13 +6419,13 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
         # this exact pane's current directory against the bound workspace.
         bridge=choice['bridge']
         from types import SimpleNamespace
-        from conversation_preview import workspace, root_path
+        from conversation_preview import workspace, attachment_root_path
         request=SimpleNamespace(app=app)
         try:
             row=await asyncio.wait_for(conversation_bound_row(request,choice['name']),3)
             if choice['ref'] and any(row.get(k)!=v for k,v in choice['ref'].items()):return None
             with open_reader(row) as reader:
-                root=workspace(reader)
+                root=workspace(reader,allow_home=True)
                 if root is None:return None
                 # Do not adopt a transcript that changed bindings while opened.
                 current=await asyncio.wait_for(conversation_bound_row(request,choice['name'],asyncio.get_running_loop().time()),3)
@@ -6434,7 +6434,7 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
                 location=await bridge.send_command(['display-message','-p','-t',choice['pane_id'],
                                                    '#{pane_current_path}'],timeout=3)
                 if (location is None or not location.ok or location.overflow or len(location.lines)!=1
-                        or root_path(location.lines[0])!=root):return None
+                        or attachment_root_path(location.lines[0])!=root):return None
                 return root
         except (HistoryUnavailable,PreviewUnavailable,OSError,ValueError,RuntimeError,ClientError,asyncio.TimeoutError):return None
     from types import SimpleNamespace

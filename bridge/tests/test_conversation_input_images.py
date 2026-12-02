@@ -209,6 +209,44 @@ def test_replaced_saved_image_is_no_longer_an_input_reference(tmp_path):
     assert not decorate(r)[1][0].get('references')
 
 
+@pytest.mark.parametrize('program',['codex','claude-code'])
+def test_home_workspace_resolves_only_staged_attachments(tmp_path,monkeypatch,program):
+    from conversation_preview import attachment_root_path, attachment_trailer, root_path
+    from mobile_file import save_file
+    from mobile_image import save_image
+    home=(tmp_path/'home');home.mkdir();home=home.resolve()
+    monkeypatch.setattr(Path,'home',lambda:home)
+    assert root_path(str(home)) is None and attachment_root_path(str(home))==home
+    image_path=Path(save_image(home,base64.b64encode(png()).decode(),label='home.png'))
+    file_path=Path(save_file(home,{'format':'md','data':base64.b64encode(b'# Home').decode()},label='home.md'))
+    prefix='@' if program=='claude-code' else ''
+    sent='From home.\n\n'+'\n'.join(prefix+'./'+str(p.relative_to(home)) for p in (image_path,file_path))
+    path=tmp_path/'history.jsonl'
+    if program=='codex':
+        path.write_bytes(line(dict(type='session_meta',payload=dict(cwd=str(home))))+
+                         line(codex([dict(type='input_text',text=sent)])))
+    else:
+        path.write_bytes(line(claude('user',sent,cwd=str(home))))
+    binding=row(path,program)
+    # The upload cache is empty: only the bound transcript's $HOME workspace
+    # (resolved narrowly for attachments) can admit these trailers.
+    store,events=decorate(binding)
+    event,=events
+    assert event['text']==sent and event['input_display_text']=='From home.'
+    picture,document=event['references']
+    assert store.read(picture['id'],binding,thumbnail=True)['kind']=='image'
+    assert store.read(document['id'],binding)['text']=='# Home'
+    # Arbitrary files in $HOME stay outside general previews.
+    secret=home/'secret.txt';secret.write_text('private')
+    notes=home/'notes.md';notes.write_text('# Private note')
+    for value in (str(secret),str(notes)):
+        with pytest.raises(PreviewUnavailable) as denied:store.policy(value,None)
+        assert str(denied.value)=='preview_path_denied'
+    # A composer-shaped name outside .orrery-input-* is still not an attachment.
+    stray=home/('f'*32+'.png');stray.write_bytes(png())
+    assert attachment_trailer('./'+stray.name,home)==('./'+stray.name,[])
+
+
 def test_remote_urls_arbitrary_paths_and_oversized_embedded_images_are_not_loaded(tmp_path):
     arbitrary=tmp_path/'arbitrary.png';arbitrary.write_bytes(png())
     content=[dict(type='input_text',text=str(arbitrary)),
