@@ -14,8 +14,6 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-import shutil
-import subprocess
 import sys
 import tempfile
 import threading
@@ -30,7 +28,7 @@ import pytest
 HERE = Path(__file__).resolve().parent
 BRIDGE = HERE.parent
 sys.path.insert(0, str(BRIDGE.parent))
-from tools import theme_axis_browser_test as cdp  # noqa: E402
+from tools import browser_startup, theme_axis_browser_test as cdp  # noqa: E402
 
 SHARED_CDP = os.environ.get("ORRERY_CDP_URL")
 CHROME = None if SHARED_CDP else cdp.find_chrome()
@@ -40,9 +38,6 @@ IDENTITY = {"home": "/Users/mira", "users": ["mira", "anne"], "hosts": ["mira-st
 DRAFT = "Please read /Users/mira/private.txt on mira-studio"
 FRAME_HTML = (b"<!doctype html><html><body><p id=raw>/Users/mira/private.txt on mira-studio</p>"
               b"<img src='/slow.png'></body></html>")
-
-
-CHROME_START_SECONDS = 90
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -109,44 +104,16 @@ def browser_client():
         return
 
     port = cdp._free_port()
-    profile = tempfile.mkdtemp(prefix="orrery-demo-cdp-")
-    chrome_log = open(Path(profile) / "chrome.log", "w+")
-    process = subprocess.Popen(
-        [CHROME, "--headless=new", "--use-mock-keychain", "--password-store=basic", "--no-sandbox", "--disable-gpu", f"--remote-debugging-port={port}",
-         # cockpit.html loads its web fonts from a CDN, and that style sheet
-         # blocks the scripts below it — so a slow or hanging font host leaves
-         # the page on readyState "loading" with demo mode never switched on.
-         # Fonts play no part in masking, so fail that host at once and let the
-         # page use its fallback faces.
-         "--host-resolver-rules=MAP fonts.googleapis.com 127.0.0.1:9, MAP fonts.gstatic.com 127.0.0.1:9",
-         "--window-size=1400,900", f"--user-data-dir={profile}", "about:blank"],
-        stdout=chrome_log, stderr=subprocess.STDOUT)
-    try:
-        page = None
-        # Cold Chrome starts on fresh CI images can take most of this deadline.
-        started = time.monotonic()
-        while time.monotonic() - started < CHROME_START_SECONDS:
-            with contextlib.suppress(OSError, ValueError):
-                tabs = json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=2))
-                page = next((tab for tab in tabs if tab["type"] == "page"), None)
-                if page:
-                    break
-            if process.poll() is not None:
-                break
-            time.sleep(.1)
-        if page is None:
-            chrome_log.seek(0)
-            raise RuntimeError(f"Chromium gave no page over CDP after {time.monotonic() - started:.1f}s "
-                               f"(exit {process.poll()}):\n" + chrome_log.read()[-3000:])
-        yield cdp._WebSocket(page["webSocketDebuggerUrl"])
-    finally:
-        process.terminate()
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            process.wait(timeout=5)
-        if process.poll() is None:
-            process.kill()
-        chrome_log.close()
-        shutil.rmtree(profile, ignore_errors=True)
+    with tempfile.TemporaryDirectory(prefix="orrery-demo-cdp-") as profile:
+        command = [
+            CHROME, "--headless=new", "--use-mock-keychain", "--password-store=basic",
+            "--no-sandbox", "--disable-gpu", f"--remote-debugging-port={port}",
+            # Keep slow external font hosts from blocking the demo's scripts.
+            "--host-resolver-rules=MAP fonts.googleapis.com 127.0.0.1:9, MAP fonts.gstatic.com 127.0.0.1:9",
+            "--window-size=1400,900", f"--user-data-dir={profile}", "about:blank",
+        ]
+        with browser_startup.chrome_page(command, profile, port) as page:
+            yield cdp._WebSocket(page["webSocketDebuggerUrl"])
 
 
 @contextlib.contextmanager
