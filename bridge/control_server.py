@@ -1169,6 +1169,11 @@ class TmuxControlBridge:
                 continue
             if written <= 0:
                 raise OSError('tmux control stream made no write progress')
+            if before_first is not None and written != len(view):
+                # A guarded command's newline must never be retried after a
+                # partial write. tmux would execute it using the old screen.
+                self._abort_mobile_stream()
+                raise OSError('partial guarded tmux command')
             before_first = None
             view = view[written:]
 
@@ -1808,6 +1813,10 @@ class TmuxControlBridge:
         paste = ['paste-buffer', '-r', '-p', '-d', '-b', name, '-t', pane_id]
         escape = ['send-keys', '-t', pane_id, 'Escape']
         pending = None
+        conditional_result = None
+
+        class KeyNotSent(RuntimeError):
+            pass
 
         def check_stream():
             remaining = deadline - time.monotonic()
@@ -1816,17 +1825,44 @@ class TmuxControlBridge:
                 raise TargetRefused('tmux prompt unavailable')
             return remaining
 
-        async def begin_command(args, limit=4096):
-            nonlocal pending
+        async def begin_command(args, limit=4096, *, before_first=None, conditional=False):
+            nonlocal pending, conditional_result
             remaining = check_stream()
-            pending = asyncio.get_running_loop().create_future()
-            self._bounded_blocks[pending] = limit
-            self._pending_blocks.append(pending)
-            await asyncio.wait_for(self._write_master((make_tmux_command(args) + '\n').encode('utf-8')), remaining)
+            loop = asyncio.get_running_loop()
+            pending = loop.create_future()
+            # Format-mode if-shell emits a separate ACK for the chosen branch.
+            conditional_result = loop.create_future() if conditional else None
+            queued = (pending, conditional_result) if conditional else (pending,)
+            for reply in queued:
+                self._bounded_blocks[reply] = limit
+                self._pending_blocks.append(reply)
+            payload = (make_tmux_command(args) + '\n').encode('utf-8')
+            if before_first is None:
+                await asyncio.wait_for(self._write_master(payload), remaining)
+                return
+            try:
+                async with asyncio.timeout(remaining):
+                    await self._write_master(payload, before_first=before_first)
+            except (BlockingIOError, KeyNotSent) as exc:
+                # The guarded writer raises these before sending any byte.
+                for reply in queued:
+                    with contextlib.suppress(ValueError):
+                        self._pending_blocks.remove(reply)
+                    self._bounded_blocks.pop(reply, None)
+                    reply.cancel()
+                pending = conditional_result = None
+                if isinstance(exc, BlockingIOError):
+                    raise KeyNotSent('key-write-blocked') from None
+                raise
 
         async def complete_command():
-            nonlocal pending
+            nonlocal pending, conditional_result
             result = await asyncio.wait_for(pending, max(0, deadline - time.monotonic()))
+            if conditional_result is not None:
+                pending, conditional_result = conditional_result, None
+                if not result.ok or result.overflow:
+                    raise OSError('guarded tmux command acknowledgement failed')
+                result = await asyncio.wait_for(pending, max(0, deadline - time.monotonic()))
             pending = None
             return result
 
@@ -1845,6 +1881,26 @@ class TmuxControlBridge:
                     return await asyncio.to_thread(submission.confirm_wrapped_editor, view)
                 return view
             return None
+
+        async def begin_observed_key(view, key, observation):
+            args = submission.observed_key_command(pane_id, view, key)
+            if args is None:
+                raise KeyNotSent('completion-generation-unavailable')
+            fd, incarnation, generation = observation
+
+            def before_first():
+                self._read_ready()
+                if (self.master_fd != fd or self._incarnation != incarnation
+                        or (proof is not None and (proof.closed or proof.failed or proof.expires <= time.monotonic()))):
+                    raise KeyNotSent('pane-changed')
+                try:
+                    check_stream()
+                except TargetRefused:
+                    raise KeyNotSent('pane-changed') from None
+                if self._buffer or generation != self._approval_generation(pane_id):
+                    raise KeyNotSent('screen-changed-before-key')
+
+            await begin_command(args, before_first=before_first, conditional=args[0] == 'if-shell')
 
         @contextlib.asynccontextmanager
         async def authorized():
@@ -2003,9 +2059,14 @@ class TmuxControlBridge:
                 # Wait for the editor to render the same draft on consecutive
                 # observations. Some editors still treat a near-paste Enter as a newline.
                 previous = None
+                navigated = None
                 menu_wait = submission.SlashMenuWait(text, operator=True)
                 while time.monotonic() < deadline:
                     view = await capture()
+                    if navigated is not None and not submission.slash_navigation_matches(navigated, view):
+                        if view is not None and view.identity != before.identity:
+                            return outcome('unknown', 'pane-changed')
+                        return outcome('completion-mismatch', 'completion-mismatch')
                     choice = None
                     problem = submission.completion_problem(view, text, operator=True)
                     is_ready = menu_wait.ready(view)
@@ -2013,24 +2074,54 @@ class TmuxControlBridge:
                         if view.identity != before.identity:
                             return outcome('unknown', 'pane-changed')
                         if is_ready or problem == 'completion-mismatch':
-                            choice = (view.draft, view.selected_command)
+                            choice = (view.editor, view.draft, view.selected_command)
                         if choice is not None and choice == previous:
                             entered_from = None
+                            navigation_key = None
+                            prior_view = view
                             async with authorized():
+                                observation = (self.master_fd, self._incarnation, self._approval_generation(pane_id))
                                 view = await capture()
+                                if navigated is not None and not submission.slash_navigation_matches(navigated, view):
+                                    if view is not None and view.identity != before.identity:
+                                        return outcome('unknown', 'pane-changed')
+                                    return outcome('completion-mismatch', 'completion-mismatch')
                                 confirmed = menu_wait.ready(view)
                                 if (view is not None and view.identity == before.identity
-                                        and (view.draft, view.selected_command) == choice):
+                                        and (view.editor, view.draft, view.selected_command) == choice):
                                     if confirmed and time.monotonic() < deadline:
                                         problem = None
-                                        await begin_command(['send-keys', '-t', pane_id, 'C-m'])
+                                        await begin_observed_key(view, 'C-m', observation)
                                         entered_from = view
                                     elif submission.mismatched_command(view, text, operator=True):
-                                        return outcome('completion-mismatch', 'completion-mismatch')
+                                        navigation_key = submission.slash_navigation_key(view, text, operator=True)
+                                        if (navigation_key is None or view.editor != before.editor
+                                                or not submission.slash_navigation_matches(prior_view, view)):
+                                            return outcome('completion-mismatch', 'completion-mismatch')
+                                        await begin_observed_key(view, navigation_key, observation)
+                            if navigation_key is not None:
+                                result = await complete_command()
+                                if not result.ok or result.overflow:
+                                    return outcome('unknown', 'completion-navigation-unconfirmed')
+                                if result.lines == [submission.KEY_REFUSED]:
+                                    return outcome('unknown', 'screen-changed-before-key')
+                                await asyncio.sleep(submission.POLL)
+                                async with authorized():
+                                    navigated = await capture()
+                                if navigated is None or navigated.identity != before.identity:
+                                    return outcome('unknown', 'pane-changed')
+                                if not navigated.has_output_generation:
+                                    return outcome('unknown', 'completion-generation-unavailable')
+                                if not submission.slash_navigation_matches(view, navigated, navigation_key):
+                                    return outcome('completion-mismatch', 'completion-mismatch')
+                                previous = None
+                                continue
                             if entered_from is not None:
                                 result = await complete_command()
                                 if not result.ok or result.overflow:
                                     return outcome('unknown', 'enter-unconfirmed')
+                                if result.lines == [submission.KEY_REFUSED]:
+                                    return outcome('unknown', 'screen-changed-before-key')
                                 break
                     previous = choice
                     await asyncio.sleep(submission.POLL)
@@ -2051,8 +2142,10 @@ class TmuxControlBridge:
                             return 'accepted'
                     await asyncio.sleep(submission.POLL)
                 return outcome('unknown', 'enter-unconfirmed')
+            except KeyNotSent as exc:
+                return outcome('unknown', str(exc))
             except (OSError, RuntimeError, asyncio.TimeoutError, asyncio.CancelledError):
-                if pending is not None:
+                if pending is not None and self.master_fd is not None:
                     self._abort_mobile_stream()
                 if problem == 'completion-unverified':
                     return outcome(problem, problem)

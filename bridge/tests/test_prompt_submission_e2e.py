@@ -8,9 +8,11 @@ from pathlib import Path
 import select
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 from unicodedata import east_asian_width
 
 from aiohttp import ClientSession
@@ -98,8 +100,10 @@ def run_editor(harness, state, width, entered):
     tty.setraw(0)
     border = '─' * width
     busy = state in BUSY_STATES
+    agy_candidates = (('/log', '/logout', '/changelog') if state == 'slash-candidate-up'
+                      else ('/logout', '/log', '/changelog'))
 
-    def show(text=''):
+    def show(text='', *, agy_log_selected=False):
         selected = text if text in COMMANDS[harness] else None
         if harness == 'claude' and text == '/lo':
             selected = '/login'
@@ -150,7 +154,14 @@ def run_editor(harness, state, width, entered):
             before += [border]
             prompt = '> '
             after = [border]
-            if selected:
+            if state.startswith('slash-candidate') and text == '/log':
+                selected = '/log' if agy_log_selected or state == 'slash-candidate-selected' else '/logout'
+                after += [f'{">" if command == selected else " "} {command}  Fixture command'
+                          for command in agy_candidates]
+                after += ['↑/↓ Navigate · enter Select · tab Complete']
+            elif state == 'slash-literal' and text == '/fixture-unknown':
+                after += ['   No matches', '↑/↓ Navigate · enter Select · tab Complete']
+            elif selected:
                 after += [f'> {selected}  Fixture command', '↑/↓ Navigate · enter Select · tab Complete']
             after += ['esc to cancel  plan · Fixture' if busy else '  plan · Fixture']
         if state == 'narrow-mail':
@@ -167,6 +178,8 @@ def run_editor(harness, state, width, entered):
         cursor = f'\x1b[{len(before) + len(draft)};{column + 1}H'
         os.write(1, ('\x1b[2J\x1b[H' + '\r\n'.join(rows) + cursor).encode())
 
+    if state == 'slash-candidate':
+        signal.signal(signal.SIGUSR1, lambda *_: show('/log'))
     os.write(1, b'\x1b[?2004h')
     show()
     start, end = b'\x1b[200~', b'\x1b[201~'
@@ -196,6 +209,10 @@ def run_editor(harness, state, width, entered):
             if select.select([0], [], [], .15)[0]:
                 assert os.read(0, 1) == b'\r'
         show(draft)
+        if state in ('slash-candidate', 'slash-candidate-up') and draft == '/log':
+            arrow = b'\x1b[A' if state == 'slash-candidate-up' else b'\x1b[B'
+            assert b''.join(os.read(0, 1) for _ in range(3)) == arrow
+            show(draft, agy_log_selected=True)
         assert os.read(0, 1) == b'\r'
         with entered.open('a') as output:
             output.write(json.dumps(draft) + '\n')
@@ -273,8 +290,44 @@ async def test_antigravity_composer_waits_for_resumed_mcp_manager(monkeypatch):
     await check_routes(monkeypatch, 'agy', 'idle', 81, preparing=True)
 
 
+@pytest.mark.asyncio
+async def test_antigravity_selects_exact_slash_candidate_in_private_tmux(monkeypatch):
+    await check_routes(monkeypatch, 'agy', 'slash-candidate', 80)
+
+
+def hide_tmux_output_generation(monkeypatch):
+    for name in ('METADATA', 'KEY_STATE'):
+        monkeypatch.setattr(submission, name, getattr(submission, name).replace(
+            '#{pane_output_generation}', '#{orrery_test_unavailable_generation}'))
+
+
+@pytest.mark.asyncio
+async def test_antigravity_still_sends_literal_input_without_tmux_output_generation(monkeypatch):
+    hide_tmux_output_generation(monkeypatch)
+    await check_routes(monkeypatch, 'agy', 'slash-literal', 80)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('state', [
+    pytest.param('slash-candidate', id='Down'),
+    pytest.param('slash-candidate-up', id='Up'),
+    pytest.param('slash-candidate-selected', id='Enter'),
+])
+@pytest.mark.parametrize('route', ['cockpit', 'watcher'])
+async def test_antigravity_withholds_picker_keys_without_tmux_output_generation(monkeypatch, state, route):
+    hide_tmux_output_generation(monkeypatch)
+    await check_routes(monkeypatch, 'agy', state, 80, picker_without_generation=route)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('key', ['Down', 'C-m'])
+@pytest.mark.parametrize('route', ['cockpit', 'watcher'])
+async def test_antigravity_withholds_a_key_after_late_tmux_output(monkeypatch, key, route):
+    await check_routes(monkeypatch, 'agy', 'slash-candidate', 80, race=(route, key))
+
+
 async def check_routes(monkeypatch, harness, state, width, *, rejected=None, legacy=None, mobile=False,
-                       notices=(), preparing=False):
+                       notices=(), preparing=False, race=None, picker_without_generation=None):
     tmux = shutil.which('tmux')
     if tmux is None:
         pytest.skip('tmux unavailable')
@@ -350,8 +403,93 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
                     async def wait_for_editor():
                         while not ((view := await get_view()) and view.empty):
                             await asyncio.sleep(.025)
+                        return view
 
-                    await asyncio.wait_for(wait_for_editor(), timeout=5)
+                    view = await asyncio.wait_for(wait_for_editor(), timeout=5)
+                    generation = view.key_state.partition(':')[0] if view.key_state else ''
+                    if picker_without_generation is not None:
+                        assert view.key_state and not generation
+
+                        def assert_no_key(args):
+                            assert args[0] not in ('send-keys', 'if-shell'), args
+
+                        if picker_without_generation == 'cockpit':
+                            bridge = app[backend.BRIDGE_MANAGER_KEY].states['Fixture'].bridge
+                            original_write = bridge._write_master
+
+                            async def write(payload, *, before_first=None):
+                                assert_no_key(shlex.split(payload.decode()))
+                                await original_write(payload, before_first=before_first)
+
+                            monkeypatch.setattr(bridge, '_write_master', write)
+                            diagnostics = {}
+                            assert await bridge.submit_prompt(pane, '/log', diagnostics=diagnostics) == 'unknown'
+                            assert diagnostics == {'reason': 'completion-generation-unavailable'}
+                        else:
+                            def call_without_keys(*args, input=None):
+                                assert_no_key(args)
+                                return call(*args, input=input)
+
+                            reasons = []
+                            assert await asyncio.to_thread(submission.submit, call_without_keys, lambda: True,
+                                                           pane, '/log', on_wait=reasons.append) == 'unknown'
+                            assert reasons == ['completion_generation_unavailable']
+                        current = await get_view()
+                        assert not entered.exists() and current.draft == '/log'
+                        assert current.selected_command == ('/log' if state == 'slash-candidate-selected' else '/logout')
+                        return
+                    if race is not None:
+                        route, raced_key = race
+                        probe = ('display-message', '-p', '-t', pane, '#{pane_output_generation}')
+                        if not call(*probe).stdout.strip():
+                            pytest.skip('tmux pane output generation unavailable')
+
+                        def redraw():
+                            previous = call(*probe).stdout
+                            os.kill(view.process, signal.SIGUSR1)
+                            end = time.monotonic() + 1
+                            while call(*probe).stdout == previous:
+                                assert time.monotonic() < end, 'fixture did not redraw'
+                                time.sleep(.01)
+
+                        def is_raced_key(args):
+                            return args[0] == 'if-shell' and args[5] == f'send-keys -t {pane} {raced_key}'
+
+                        if route == 'cockpit':
+                            bridge = app[backend.BRIDGE_MANAGER_KEY].states['Fixture'].bridge
+                            original_write = bridge._write_master
+
+                            async def write(payload, *, before_first=None):
+                                if not is_raced_key(shlex.split(payload.decode())):
+                                    return await original_write(payload, before_first=before_first)
+                                assert before_first is not None
+
+                                def check_then_redraw():
+                                    before_first()
+                                    redraw()
+
+                                await original_write(payload, before_first=check_then_redraw)
+
+                            monkeypatch.setattr(bridge, '_write_master', write)
+                            diagnostics = {}
+                            assert await bridge.submit_prompt(pane, '/log', diagnostics=diagnostics) == 'unknown'
+                            assert diagnostics == {'reason': 'screen-changed-before-key'}
+                            reply = await bridge.send_command(['display-message', '-p', 'fixture-next-reply'])
+                            assert reply.ok and reply.lines == ['fixture-next-reply']
+                        else:
+                            def redraw_after_capture(*args, input=None):
+                                if is_raced_key(args):
+                                    redraw()
+                                return call(*args, input=input)
+
+                            reasons = []
+                            result = await asyncio.to_thread(submission.submit, redraw_after_capture, lambda: True,
+                                                             pane, '/log', on_wait=reasons.append)
+                            assert result == 'unknown' and reasons == ['screen_changed_before_key']
+                        assert not entered.exists() and (await get_view()).selected_command == '/logout'
+                        return
+                    if state == 'slash-candidate' and not generation:
+                        pytest.skip('native candidate navigation requires tmux pane output generation')
                     if preparing:
                         option = submission.MCP_PREPARING
                         assert call('set-option', '-p', '-t', pane, option, '1').returncode == 0
@@ -415,11 +553,18 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
                             texts = tuple(notice_text(size) for size in notices)
                         if state == 'wrong-modal':
                             texts = ('/help',)
+                        if state == 'slash-candidate':
+                            texts = ('/log',)
+                        if state == 'slash-literal':
+                            assert not generation
+                            texts = (PLAIN, '/fixture-unknown', '/fixture arg')
                         if state == 'links':
                             texts = ('Plain control message.', LINK, f'Open this test page.\n{LINK}')
                         if legacy:
                             texts = ('> Earlier message\n\nHere is my reply.',) if legacy == 'wrapper' else (
                                 f'printf touched > {entered}\n:',)
+                        if harness == 'agy' and not generation:
+                            texts = [text for text in texts if text not in COMMANDS['agy']]
                         for text in texts:
                             expected = 'accepted'
                             if rejected:
