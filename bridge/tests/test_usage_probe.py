@@ -137,6 +137,26 @@ def test_newer_stale_dashboard_observation_replaces_pre_reset_usage():
     assert retained.status == "stale" and retained.windows == after.windows
 
 
+def test_cache_hides_only_expired_current_values_when_backoff_prevents_a_read():
+    cache = up.UsageCache(ttl_seconds=60)
+    windows = (
+        up.UsageWindow("5h", "5h", 86, 18000, 200, value_status="current", observed_at=190),
+        up.UsageWindow("7d", "7d", 63, 604800, 200),
+        up.UsageWindow("extra", "Extra", 55, None, 150, value_status="previous", observed_at=140),
+        up.UsageWindow("future", "Future", 42, None, 250, value_status="current", observed_at=190),
+    )
+    snapshot = up.ProviderUsage("claude", "ok", 190, windows, retry_after_seconds=10)
+    cache.put(snapshot, now=199)
+    assert cache.get("claude", now=199) is snapshot
+
+    expired = cache.get("claude", now=200)
+    assert [(w.value_status, w.remaining_percent, w.observed_at) for w in expired.windows[:2]] == [
+        ("unknown", None, 190), ("unknown", None, 190),
+    ]
+    assert expired.windows[2:] == windows[2:]
+    assert cache.get("claude", now=209) is None
+
+
 # --- reading the dashboard instead of the provider endpoints ---------------
 
 def _quota_entry(provider, buckets, **kwargs):
@@ -163,7 +183,7 @@ def test_quota_buckets_become_windows_with_the_extra_grouping_intact():
 
 
 def test_a_window_whose_current_value_is_unknown_draws_no_ring():
-    """The dashboard keeps such a window by name; a ring would invent a number."""
+    """Legacy Telemetry does not label a missing number as an unknown window."""
     entry = _quota_entry("claude", [
         {"id": "five_hour", "label": "5h", "remaining_percent": 95.0,
          "window_seconds": 18000, "resets_at": 1200},
@@ -173,6 +193,30 @@ def test_a_window_whose_current_value_is_unknown_draws_no_ring():
     usage = up.provider_from_quota_payload(entry)
 
     assert [w.id for w in usage.windows] == ["five_hour"]
+
+
+def test_quota_windows_preserve_freshness_and_never_invent_unknown_values():
+    entry = _quota_entry("claude", [
+        dict(id="five_hour", label="5h", remaining_percent=86, value_status="current", observed_at=200),
+        dict(id="model-fable", label="Fable", remaining_percent=60, value_status="previous", observed_at=100),
+        dict(id="model-opus", label="Opus", value_status="unknown", observed_at=80),
+        dict(id="unknown-number", label="Other", remaining_percent=99, value_status="unknown"),
+        dict(id="unreadable", label="Unreadable", value_status="current", remaining_percent=float("nan")),
+        dict(id="legacy", label="7d", remaining_percent=75),
+        dict(id="legacy-dated", label="Dated", remaining_percent=90, observed_at=0),
+    ], observed_at=200)
+
+    wire = up.provider_from_quota_payload(entry).to_json()
+    assert wire["observed_at"] == 200 and wire["status"] == "ok"
+    assert [(w["id"], w.get("value_status"), w.get("observed_at"), w["remaining_percent"])
+            for w in wire["windows"]] == [
+        ("five_hour", "current", 200, 86), ("model-fable", "previous", 100, 60),
+        ("model-opus", "unknown", 80, None), ("unknown-number", "unknown", None, None),
+        ("unreadable", "unknown", None, None), ("legacy", None, None, 75),
+        ("legacy-dated", None, 0, 90),
+    ]
+    assert {"value_status", "observed_at"}.isdisjoint(wire["windows"][-2])
+    assert "value_status" not in wire["windows"][-1]
 
 
 def test_a_provider_with_nothing_to_show_keeps_its_reason():

@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from test_cockpit_tour import tour_browser
+from test_cockpit_tour import BRIDGE, node, tour_browser
 from test_deepseek_usage import usage_dom
 
 CLAUDE = dict(provider='claude', status='ok', observed_at=1792370000, buckets=[
@@ -49,8 +49,109 @@ def rows(evaluate):
     }))""")
 
 
+def usage_node(script):
+    html = (BRIDGE / 'cockpit.html').read_text(encoding='utf-8')
+    start = html.index('const USAGE_WARN=')
+    end = html.index("document.getElementById('settingsPopover').addEventListener", start)
+    return node("const window={addEventListener(){},matchMedia:()=>({matches:true})};\n" + html[start:end] + script)
+
+
+@pytest.mark.parametrize('older_stage', ['response', 'json', 'error'])
+def test_usage_poll_ignores_an_older_result_after_a_newer_poll_starts(older_stage):
+    result = usage_node('const olderStage=' + json.dumps(older_stage) + ';' + """
+      const pending=[], paints=[];
+      global.fetch=(url)=>new Promise((resolve,reject)=>pending.push({url,resolve,reject}));
+      const document={getElementById:()=>({matches:()=>true})};
+      renderUsageSettings=()=>{};
+      renderUsagePill=()=>paints.push(usageData.providers[0].windows[0].remaining_percent);
+      renderUsagePopover=()=>{};
+      const snapshot=(status,remaining)=>({providers:[{provider:'claude',observed_at:190,windows:[{
+        value_status:status,remaining_percent:remaining,observed_at:190,resets_at:200}]}]});
+      const reply=data=>({ok:true,json:async()=>data});
+      (async()=>{
+        const before=snapshot('current',86);
+        usageData=before;
+        const older=pollUsage(false);
+        let finishJson;
+        if(olderStage==='json'){
+          const body=new Promise(resolve=>{finishJson=resolve;});
+          pending[0].resolve({ok:true,json:()=>body});
+          await Promise.resolve();
+        }
+        const newer=pollUsage(true);
+        if(olderStage==='error'){
+          pending[0].reject(new Error('old request failed'));
+          await older;
+        }
+        pending[1].resolve(reply(snapshot('unknown',null)));
+        await newer;
+        if(olderStage==='response')pending[0].resolve(reply(before));
+        if(olderStage==='json')finishJson(before);
+        await older;
+        console.log(JSON.stringify({urls:pending.map(p=>p.url),paints,window:usageData.providers[0].windows[0]}));
+      })();
+    """)
+    assert result == {
+        'urls': ['/telemetry/usage', '/telemetry/usage?refresh=1'],
+        'paints': [None],
+        'window': {'value_status': 'unknown', 'remaining_percent': None, 'observed_at': 190, 'resets_at': 200},
+    }
+
+
+def test_stale_provider_marks_all_known_detail_rows_previous_without_countdowns():
+    result = usage_node("""
+      class Element {
+        constructor(){
+          this.children=[];this.parts=new Map();this.attrs={};this.childrenClasses=new Set();
+          this.classList={add:c=>this.childrenClasses.add(c),toggle:(c,on)=>{
+            if(on)this.childrenClasses.add(c);else this.childrenClasses.delete(c);
+          }};
+          this.style={setProperty(){}};
+        }
+        get childElementCount(){return this.children.length;}
+        appendChild(el){this.children.push(el);}
+        append(...els){this.children.push(...els);}
+        prepend(el){this.children.unshift(el);}
+        querySelector(name){
+          if(!this.parts.has(name))this.parts.set(name,new Element());
+          return this.parts.get(name);
+        }
+        setAttribute(name,value){this.attrs[name]=value;}
+      }
+      const document={createElement:()=>new Element()};
+      Date.now=()=>201000;
+      const current={id:'five_hour',label:'5h',remaining_percent:86,window_seconds:18000,
+        value_status:'current',observed_at:190,resets_at:200};
+      const future={id:'weekly',label:'7d',remaining_percent:63,window_seconds:604800,resets_at:240};
+      const unknown={id:'unknown',label:'Other',value_status:'unknown',resets_at:170};
+      const extra={id:'extra',label:'7d',extra:true,limit:'Other models',remaining_percent:100,resets_at:240};
+      function read(status){
+        const row=usageProviderRow({provider:'claude',status,observed_at:190,windows:[current,future,unknown,extra]});
+        const [dial,body]=row.children;
+        return {dial:dial.title,label:row.attrs['aria-label'],bars:body.children[1].children.map(bar=>({
+          value:bar.querySelector('.up-bar-pct').textContent,when:bar.querySelector('.up-bar-when').textContent,
+          title:bar.title,style:bar.className
+        }))};
+      }
+      console.log(JSON.stringify({fallback:read('stale'),live:read('ok'),atReset:usageUntil(201)}));
+    """)
+    fallback, live = result['fallback'], result['live']
+    assert [(r['value'], r['when']) for r in fallback['bars']] == [
+        ('86%', 'Previous'), ('63%', 'Previous'), ('—', 'Unknown'), ('100%', 'Previous'),
+    ]
+    assert all('up-previous' in r['style'] and 'previous value' in r['title']
+               for r in fallback['bars'] if r['when'] == 'Previous')
+    assert 'previous value' in fallback['dial'] and 'previous value' in fallback['label']
+    assert all('reset' not in part for part in [fallback['dial'], fallback['label'],
+                                                *(r['title'] for r in fallback['bars'])])
+    assert live['bars'][0]['when'] == '' and 'reset' not in live['bars'][0]['title']
+    assert live['bars'][1]['when'] == '1m' and 'resets in 1m' in live['label']
+    assert result['atReset'] == ''
+
+
 def test_the_closest_window_owns_the_dial_and_every_window_gets_a_bar(tour_browser):
     _, evaluate = tour_browser
+    evaluate(f"Date.now=()=>{CLAUDE['observed_at'] * 1000}")
     usage_dom(evaluate, payload(CLAUDE, CODEX))
     got = rows(evaluate)
     assert [r['name'] for r in got] == ['Claude', 'Codex']
@@ -73,11 +174,71 @@ def test_a_fresh_reading_does_not_say_when_it_was_read(tour_browser):
     assert [r['asof'] for r in rows(evaluate)] == [[], []]
 
 
+@pytest.mark.parametrize('theme,width', [('dark', 1280), ('light', 390)])
+def test_mixed_freshness_prefers_current_and_marks_historical_windows(tour_browser, theme, width):
+    client, evaluate = tour_browser
+    client.call('Emulation.setDeviceMetricsOverride', width=width, height=860, deviceScaleFactor=1, mobile=False)
+    evaluate(f"OrreryColorTheme.setPreference({json.dumps(theme)})")
+    usage_dom(evaluate, payload(dict(provider='claude', status='ok', observed_at=200, buckets=[
+        dict(id='five_hour', label='5h', remaining_percent=86, value_status='current', observed_at=200),
+        dict(id='model-fable', label='Fable', remaining_percent=60, value_status='previous', observed_at=100,
+             resets_at=150),
+        dict(id='model-opus', label='Opus', remaining_percent=0, value_status='unknown', observed_at=80),
+        dict(id='weekly', label='7d', remaining_percent=90),
+    ])))
+
+    got = evaluate("""(()=>{
+      const pop=document.getElementById('usagePopover');pop.showPopover();
+      usageClock=ts=>'time-'+ts;
+      renderUsagePill();renderUsagePopover();
+      const slot=document.querySelector('#usageBtn [data-provider="claude"]');
+      const bars=[...pop.querySelectorAll('.up-bar')];
+      const flags=bars.map(row=>row.querySelector('.up-bar-when'));
+      const reading={theme:OrreryColorTheme.resolved, pill:slot.textContent, pillTitle:slot.title,
+        dial:pop.querySelector('.up-num').textContent, dialTitle:pop.querySelector('.up-dial').title,
+        bars:bars.map(row=>[row.querySelector('.up-bar-name').textContent,
+          row.querySelector('.up-bar-pct').textContent, row.querySelector('.up-bar-when').textContent,
+          !!row.querySelector('.up-bar-meter b')]), previousTitle:bars[1].title, unknownTitle:bars[2].title,
+        fits:flags.every(flag=>flag.scrollWidth<=flag.clientWidth),
+        neutral:getComputedStyle(bars[1].querySelector('b')).backgroundColor!==
+          getComputedStyle(bars[0].querySelector('b')).backgroundColor};
+      pop.hidePopover();return reading;
+    })()""")
+    assert got['theme'] == theme and got['fits'] and got['neutral']
+    assert got['pill'] == got['dial'] == '86%'
+    assert got['bars'] == [['5h', '86%', '', True], ['Fable', '60%', 'Previous', True],
+                           ['Opus', '—', 'Unknown', False], ['7d', '90%', '', True]]
+    assert 'time-200' in got['dialTitle'] and 'previous value' not in got['dialTitle']
+    assert 'previous value' in got['previousTitle'] and 'time-100' in got['previousTitle']
+    assert 'reset' not in got['previousTitle'] and '0%' not in got['unknownTitle']
+    assert 'current value unknown' in got['unknownTitle'] and 'time-80' in got['unknownTitle']
+    assert got['previousTitle'] in got['pillTitle'] and got['unknownTitle'] in got['pillTitle']
+
+
+def test_only_previous_and_only_unknown_windows_are_distinct(tour_browser):
+    _, evaluate = tour_browser
+    usage_dom(evaluate, payload(
+        dict(provider='claude', status='ok', observed_at=200, buckets=[
+            dict(id='five_hour', label='5h', remaining_percent=10, value_status='previous', observed_at=100)]),
+        dict(provider='codex', status='stale', observed_at=80, buckets=[
+            dict(id='weekly', label='7d', value_status='unknown', observed_at=80)]),
+    ))
+    got = rows(evaluate)
+    assert (got[0]['dial'], got[0]['whens'], got[0]['arc']) == ('10%', ['Previous'], '10')
+    assert 'previous value' in got[0]['label']
+    assert (got[1]['dial'], got[1]['pcts'], got[1]['whens'], got[1]['arc']) == ('?', ['—'], ['Unknown'], None)
+    assert got[1]['label'] == 'Codex, current value unknown'
+    assert evaluate("""[...document.querySelectorAll('#usageBtn .up-p')].map(e=>e.textContent)""") == ['10%Prev', '—']
+    assert 'Claude 10%, previous value' in evaluate("document.querySelector('#usageBtn').ariaLabel")
+    assert 'Codex current value unknown' in evaluate("document.querySelector('#usageBtn').ariaLabel")
+
+
 def test_a_stale_reading_names_the_minute_in_words(tour_browser):
     _, evaluate = tour_browser
     usage_dom(evaluate, payload(dict(CLAUDE, status='stale'), CODEX))
     got = rows(evaluate)
     assert got[0]['asof'] == ['as of 12:00'] and got[1]['asof'] == []
+    assert got[0]['whens'] == ['Previous', 'Previous']
     assert evaluate("""(()=>{const n=document.querySelector('#usageDials .up-name');
       return {text:n.textContent,mark:getComputedStyle(n,'::after').content};})()""") == {
         'text': 'Claude', 'mark': 'none'}

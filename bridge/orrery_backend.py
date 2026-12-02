@@ -988,6 +988,7 @@ async def _usage_from_dashboard(request: web.Request, cache: UsageCache) -> list
     http_session = request.app[HTTP_SESSION_KEY]
     payload: Any = None
     received = False
+    requested_at = time.time()
     try:
         async with http_session.get(DASHBOARD_URL + "/api/quotas") as response:
             if response.status == 200:
@@ -1020,6 +1021,7 @@ async def _usage_from_dashboard(request: web.Request, cache: UsageCache) -> list
         USAGE_LOG.warning("Telemetry /api/quotas returned an invalid provider list")
 
     reason = "provider_not_reported" if isinstance(entries, list) else "telemetry_unavailable"
+    received_at = time.time()
     snapshots: list[ProviderUsage] = []
     for provider in USAGE_PROVIDERS + cache.reported_providers:
         entry = by_provider.get(provider)
@@ -1027,13 +1029,16 @@ async def _usage_from_dashboard(request: web.Request, cache: UsageCache) -> list
             snapshot = provider_from_quota_payload(entry)
             if provider == "dsh" and snapshot.balance is None:
                 USAGE_LOG.warning("Telemetry /api/quotas reported no DeepSeek balance")
-            snapshots.append(cache.put(snapshot, time.time()))
+            checked_at = entry.get("checked_at")
+            if type(checked_at) is not int or not 0 <= checked_at <= received_at:
+                checked_at = requested_at
+            snapshots.append(cache.put(snapshot, received_at, telemetry_checked_at=checked_at))
             continue
-        last = cache.last(provider, balance_reason=reason)
+        last = cache.last(provider, reason=reason)
         snapshot = last if last is not None else ProviderUsage(provider, "unavailable", None, reason=reason)
         # Replace old observations so an ordinary request cannot revive them
         # as current. With nothing observed yet, let the next request retry.
-        snapshots.append(cache.put(snapshot, time.time()) if last is not None else snapshot)
+        snapshots.append(cache.put(snapshot, received_at) if last is not None else snapshot)
     return snapshots
 
 
