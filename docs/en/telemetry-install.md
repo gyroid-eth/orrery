@@ -259,8 +259,9 @@ See the [consent contract](instruction-migration.md#consent) for confirmation co
 --reset-settings        do not inherit settings from the existing env.sh (see Upgrade)
 --spawn-dirs PATHS      NEW AGENT launch-directory presets (`:`-separated)
 --spawn-roots PATHS     roots the directory typeahead may browse (`:`-separated)
---codex-approval MODE   Codex child `--ask-for-approval` (never | on-request | on-failure | untrusted; default never)
---codex-network MODE    Codex child sandbox network (on | off; default on)
+--child-sandbox MODE    Sandbox for parented children (on | off, defaults to off without a saved value)
+--codex-approval MODE   Legacy Codex child `--ask-for-approval` (never | on-request | on-failure | untrusted, default never)
+--codex-network MODE    Codex workspace-write network override (on | off, default on)
 --child-default-tools SPEC  Default child tools (e.g. 'mcp:cua-driver;dsh=' clears defaults for dsh)
 --codex-add-dirs PATHS  extra writable roots for Codex children (`:`-separated)
 --retire-legacy-mail    see the appendix (retire a previous MCP Agent Mail)
@@ -474,6 +475,8 @@ An empty extras marker is persisted, so an old list cannot be imported again. Th
 
 ### What a re-install inherits
 
+The cockpit's `./scripts/update.sh` runs Telemetry's `./scripts/install.sh`. Normal reinstalls and updates inherit saved values for `AGENTSTACK_CHILD_SANDBOX` and for standalone Codex's `AGENTSTACK_CODEX_SANDBOX`. The child sandbox defaults to `off`. To enable it for legacy child launches and supported resumes, pass `--child-sandbox on` to the Telemetry installer. [Provider settings](telemetry-configuration.md#child-spawn)
+
 A re-install decides each setting in this order:
 
 1. an explicit value (an option, or an environment variable set when the installer runs)
@@ -486,14 +489,15 @@ A setting you changed from its default therefore survives `./scripts/install.sh`
 - To change a previous value, give that option or environment variable explicitly (for example `./scripts/install.sh --port 8771`).
 - **To put just one setting back to its default, give it explicitly empty** (for example `AGENTSTACK_VAULT= ./scripts/install.sh` or `./scripts/install.sh --codex-add-dirs ""`). Removing that setting's value line from `env.sh` also restores the default unless you pass a value for this run. Removing only its name from `AGENTSTACK_CHOSEN_SETTINGS` still preserves a saved nondefault value.
 - To put every chosen value back to its default, pass `--reset-settings` (or `AGENTSTACK_RESET_SETTINGS=1`). Where the data lives, and what the services running on it are called, are inherited even then: the project key, explicitly configured extra protected roots, the ORRERY Mail state root, service root and management socket, the label prefix, the ORRERY Mail launchd label and the MCP URL. Resetting those would leave the previous service registered while a second ORRERY Mail, under another name, started on the same database. Give them explicitly to change them (and stop the previous service yourself). Explicit extra protected roots stay protected after reset; pass `AGENTSTACK_EXTRA_PROTECTED_ROOTS=` to clear them deliberately.
-- An environment variable equal to the value `env.sh` recorded is taken to come from a shell that sourced `env.sh`, or from ORRERY cockpit's update script, not as a new choice: the inheritance rules above apply, and `--reset-settings` resets it. A value passed as an option is always explicit. Against an `env.sh` from an earlier release, which has no record of choices, an equal value is still explicit, so a value you have always passed is not reset.
+- **When running `./scripts/install.sh` directly**, a nonempty environment variable matching the saved value in `env.sh` counts as saved when the file records `AGENTSTACK_CHOSEN_SETTINGS`. With an older `env.sh` that lacks the record, a matching environment variable counts as explicit. An installer option always counts as explicit.
+- **When updating with the cockpit's `./scripts/update.sh`**, the update filters out a child sandbox export that matches the saved setting before calling the installer, including with older `env.sh` files. For example, suppose an older `env.sh` without a choice record saves `AGENTSTACK_CHILD_SANDBOX=on` and the environment exports the same value. A normal update inherits the saved `on`. With `AGENTSTACK_RESET_SETTINGS=1`, the update selects the default `off`, while running the installer directly in the same environment selects the explicit `on`.
 - If the Python recorded last time is gone or too old, the installer says so and searches again (an explicit `AGENTSTACK_PYTHON` that cannot be used still stops the install).
 - `AGENTSTACK_CLAUDE_JSON` is not inherited. It is an override for installing into a sandbox; the next ordinary install writes `~/.claude.json`.
 - The ORRERY Mail service env (`AGENTSTACK_MAIL_ENV`) and database path (`AGENTSTACK_MAIL_DB`) are not inherited settings; they are derived again from the state root and render each time (below).
 
 The start of a dry-run prints the resolved project key, port, label prefix, terminal and MCP URL. When `AGENTSTACK_AUTO_OPEN_CHILD` or `AGENTSTACK_PORTRAITS_DIR` actually changes, it also shows the old → new value, including resets (an empty value appears as `(empty)`).
 
-If your shell sources `env.sh` at startup, its `AGENTSTACK_*` values count as explicit. After re-installing from another shell, open a new shell or source `env.sh` again before using a launcher or the installer.
+After re-installing from another shell, open a new shell or source `env.sh` again before using a launcher or the installer.
 
 The running ORRERY Mail build stays in use; when it differs from this checkout's build, a `notice:` says so. To replace the build too, add `--update-mail`: the candidate is verified and the database backed up while Mail keeps serving, then the build is switched, and the previous build is put back if the new one does not answer. `AGENTSTACK_MAIL_UPDATE=auto` (opt-in) switches only when it safely can, and otherwise keeps the running build and lets the install succeed. The final `mail-result:` line reports the outcome ([agentstack-mail-update.en.md](agentstack-mail-update.md#replacing-the-build-with---update-mail)).
 

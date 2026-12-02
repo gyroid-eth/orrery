@@ -264,8 +264,9 @@ Windows では WSL2 の Ubuntu の中に入れます。Ubuntu の中は Linux �
 --reset-settings        前回の env.sh から設定を引き継がない（Upgrade 参照）
 --spawn-dirs PATHS      NEW AGENT の launch directory preset（`:` 区切り）
 --spawn-roots PATHS     directory typeahead が閲覧できる root（`:` 区切り）
---codex-approval MODE   Codex child の `--ask-for-approval`（never | on-request | on-failure | untrusted、既定 never）
---codex-network MODE    Codex child の sandbox network（on | off、既定 on）
+--child-sandbox MODE    親付きの子の sandbox（on | off、保存値がなければ off）
+--codex-approval MODE   従来の Codex child の `--ask-for-approval`（never | on-request | on-failure | untrusted、既定 never）
+--codex-network MODE    Codex の workspace-write での network 許可の指定（on | off、既定 on）
 --child-default-tools SPEC  子の既定の道具（例: 'mcp:cua-driver;dsh=' で dsh だけ既定なし）
 --codex-add-dirs PATHS  Codex child に追加で書込を許す root（`:` 区切り）
 --retire-legacy-mail    付録参照（以前の MCP Agent Mail を退役させる）
@@ -480,6 +481,8 @@ installer は payload と `VERSION` を更新し、service を再登録して、
 
 ### 前回の設定の引き継ぎ
 
+cockpit の `./scripts/update.sh` は Telemetry の `./scripts/install.sh` を実行します。通常の再インストールと更新は、子の `AGENTSTACK_CHILD_SANDBOX` と親なしの Codex 用の `AGENTSTACK_CODEX_SANDBOX` の保存値を引き継ぎます。子の sandbox の既定値は `off` です。従来の子の新規起動と対応する再開で sandbox を有効にするには、Telemetry の installer に `--child-sandbox on` を渡します。[provider ごとの設定](telemetry-configuration.md#child-spawn)
+
 入れ直しでは、各設定を次の順で決めます。
 
 1. 明示した値（option、または installer を起動したときの環境変数）
@@ -492,14 +495,15 @@ installer は payload と `VERSION` を更新し、service を再登録して、
 - 前回の値を変えるには、その option か環境変数を明示します（例: `./scripts/install.sh --port 8771`）。
 - **1 つだけ既定値に戻すには、空の値を明示します**（例: `AGENTSTACK_VAULT= ./scripts/install.sh`、`./scripts/install.sh --codex-add-dirs ""`）。`env.sh` からその設定の値の行を削除した場合も、今回明示した値がなければ既定値になります。`AGENTSTACK_CHOSEN_SETTINGS` から設定名だけを削除しても、保存済みの非既定値は引き継ぎます。
 - 選んだ値をまとめて既定値に戻すには `--reset-settings`（または `AGENTSTACK_RESET_SETTINGS=1`）を付けます。ただし、データの置き場所と、そこで動いている service の名前は reset でも引き継ぎます。project key、明示的な追加 protected roots、ORRERY Mail の state root・service root・management socket、label prefix、ORRERY Mail の launchd label、MCP URL です。これらを reset で既定値に戻すと、前の service が登録されたまま、同じ DB に別の名前の ORRERY Mail が立つためです。変えるときは明示してください（前の service は自分で止める必要があります）。 共有予約の保護を黙って外さないため、明示した追加 root は reset 後も引き継ぎます。解除する場合は `AGENTSTACK_EXTRA_PROTECTED_ROOTS=` を指定します。
-- 環境変数の値が `env.sh` に記録された値と同じ場合は、`env.sh` を読み込んだ shell や ORRERY cockpit の更新 script から来た値とみなし、新しく選んだ値としては扱いません（通常は上記の規則で引き継ぎ、`--reset-settings` では既定値に戻ります）。option で渡した値は常に明示です。選んだ設定の記録が無い以前の版の `env.sh` に対しては、同じ値でも明示として扱います（毎回明示してきた値を既定値に戻さないため）。
+- **`./scripts/install.sh` を直接実行する場合**、空でない環境変数が `env.sh` の保存値と一致し、ファイルに `AGENTSTACK_CHOSEN_SETTINGS` の記録があれば、保存値として扱います。記録のない旧 `env.sh` では、一致する環境変数も明示指定として扱います。option で渡した値は常に明示指定です。
+- **cockpit の `./scripts/update.sh` で更新する場合**、保存した子の sandbox 設定と同じ値を export していても、旧 `env.sh` を含め、更新スクリプトがその export を installer の明示指定から外します。たとえば設定の記録がない旧 `env.sh` に `AGENTSTACK_CHILD_SANDBOX=on` があり、環境にも同じ値を export している場合、通常更新は保存済みの `on` を引き継ぎます。`AGENTSTACK_RESET_SETTINGS=1` で更新すると既定の `off` に戻り、同じ環境で installer を直接実行すると明示指定の `on` になります。
 - 前回記録した Python が無くなっていた・古すぎる場合は、通知を出して探し直します（明示した `AGENTSTACK_PYTHON` が使えない場合は従来どおり停止します）。
 - `AGENTSTACK_CLAUDE_JSON` は引き継ぎません。試験用に別の場所へ入れるための差し替え口で、次の通常の install は `~/.claude.json` に書きます。
 - ORRERY Mail の service env（`AGENTSTACK_MAIL_ENV`）と DB path（`AGENTSTACK_MAIL_DB`）は引き継ぐ設定ではなく、state root と render から毎回決め直します（下記）。
 
 dry-run の冒頭に、決まった project key・port・label prefix・terminal・MCP URL が表示されます。`AGENTSTACK_AUTO_OPEN_CHILD` と `AGENTSTACK_PORTRAITS_DIR` に実際の変更がある場合は、reset も含めて旧値 → 新値を表示します（空の値は `(empty)`）。
 
-`env.sh` を shell の起動時に読み込んでいる場合、その shell の `AGENTSTACK_*` は「明示した値」として扱われます。別の shell で入れ直した後は、新しい shell を開くか `env.sh` を読み直してから launcher や installer を使ってください。
+別の shell で入れ直した後は、新しい shell を開くか `env.sh` を読み直してから launcher や installer を使ってください。
 
 稼働中の ORRERY Mail の build はそのまま使い続け、この checkout の build と違えば `notice:` で知らせます。build も差し替えるときは `--update-mail` を付けます。candidate の検証と database の backup を Mail を止めずに済ませてから切り替え、新しい build が応答しなければ前の build に戻します。`AGENTSTACK_MAIL_UPDATE=auto`（opt-in）は、安全に差し替えられるときだけ差し替え、だめなら今の build を残して install を成功させます。最後の `mail-result:` 行が結果を示します（[agentstack-mail-update.md](agentstack-mail-update.md#--update-mail-による差し替え)）。
 

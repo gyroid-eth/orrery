@@ -51,15 +51,12 @@ and user settings. To remove a manually configured Mail MCP entry, run
 <a id="gemini-consumer-terms"></a>
 ## Antigravity terms and usage
 
-Antigravity's Additional Terms §6 (revised 2026-12-01) allow calling the
-unmodified Antigravity harness from another harness, headless CLI use, and the
-documented MCP, skills, rules, hooks and plugins surfaces. ORRERY stays inside
-that boundary: it does not read OAuth tokens or modify or bypass the runtime.
-Still prohibited are using credentials in third-party software outside the
-official runtime, modifying or bypassing the runtime, using the harness as a
-mere model relay, and sharing one subscription. See the
+Antigravity's Additional Terms §6 (revised 2026-12-01) allow use of the unmodified harness through supported interfaces. This includes calling it as a tool or subagent from another harness, running the CLI headlessly, and extending it through MCP, skills, rules, hooks, or plugins. ORRERY uses the official `agy` CLI and its documented extension mechanisms. Antigravity handles its own OAuth credentials.
+
+Section 6 prohibits third-party software from using Antigravity credentials or entitlements directly outside the official runtime. It also prohibits modifying or bypassing the runtime, using the harness to relay raw model calls for an external agent loop or an inference backend, and sharing, pooling, or reselling individual entitlements.
+See the
 [Antigravity notice](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/antigravity.en.md#gemini-consumer-terms)
-and the [Additional Terms](https://antigravity.google/terms).
+for ORRERY Telemetry's usage details. Google explains its policy in the [Additional Terms](https://antigravity.google/terms) and [FAQ](https://antigravity.google/docs/faq).
 
 <a id="show-account-quota-in-usage-left"></a>
 ## Show account quota in Usage left
@@ -130,30 +127,38 @@ PARENT_AGENT=<parent-name> \
   /path/to/project
 ```
 
-The launcher pre-registers the child, creates an isolated git worktree by default, reserves
-declared resources, sends the task to Antigravity over stream-json stdin, and
-uses the session-bound MCP wrapper. Owner-token values are not placed in the
-task, argv, or Antigravity MCP configuration.
+The launcher pre-registers the child, creates an isolated Git worktree by default, reserves
+declared resources, and uses the session-bound MCP wrapper. Owner tokens are kept in private runtime state.
 
-On macOS and WSL, pass `--no-worktree` to use the selected folder directly.
+On macOS and Linux, including WSL, pass `--no-worktree` to use the selected folder directly.
 Declare resources relative to that folder. ORRERY loads managed MCP and hook
 files from a private launch directory and preserves the folder's `.agents` settings.
 
-A nominal Antigravity `SUCCESS` is not enough when required actions were denied
-or the textual response is empty. Those cases are reported to the parent as
-incomplete. A non-zero launcher/runtime status is likewise incomplete.
+On macOS and Linux, including WSL, the launcher opens interactive `agy` and passes
+the first task with `-i`. The child can report via Mail's `send_message` and stay
+available for follow-up tasks delivered by the shared watcher.
+Interactive children start in `accept-edits` with terminal sandboxing off by default.
+With `--child-sandbox on`, ORRERY requests `auto` and terminal sandboxing.
+ORRERY passes the working folder and any private launch configuration directory in
+`trustedWorkspaces`. Interactive children require the Antigravity Reader payload,
+and native edits use the shared registration and reservation checks.
+
+The stream-json route passes the first task over standard input and reports
+to the parent automatically on exit. Denial of a required action, an empty
+response, or a nonzero launcher or runtime exit status is reported as incomplete.
 
 ## Dashboard NEW AGENT
 
 [Set up Gemini](#set-up-gemini-in-orrery), then choose Antigravity and a model
-in **NEW AGENT**. On macOS, when the catalog advertises standalone
-support (API 50 or later), leave the parent blank to open an interactive agent in
+in **NEW AGENT**. On macOS and Linux, including WSL, when the catalog advertises
+standalone support, leave the parent blank to open an interactive agent in
 the selected folder, including a folder outside Git. The CLI receives the first
-task once. You can use Mail, Reader, and Resume from history.
+task once. Mail and Reader are available. On macOS and WSL, managed Resume is
+available from verified history.
 ORRERY loads its Mail and hook settings from a private directory for that
 launch and removes the directory when the agent exits. It leaves the selected folder and
-personal configuration untouched. On Linux/WSL, or when the catalog does not advertise
-standalone support, choose a parent to delegate the launch.
+personal configuration untouched. When the catalog does not advertise standalone
+support, choose a parent to delegate the launch.
 
 In API 53, macOS offers Off, View, and Control under **Computer use**.
 For **Browser**, choose from the modes the catalog offers.
@@ -205,7 +210,7 @@ Engine and isolation rules:
   CLI launchers' `high` fallback is not applied to Dashboard launches.
 - **Orchestrator models have fixed effort.** The picker hides the effort
   control and launches with just the model ID.
-- **Isolation** selects a worktree. On macOS and WSL, a delegated API launch
+- **Isolation** selects a worktree. On macOS and Linux, including WSL, a delegated API launch
   with `worktree: false` uses the selected folder directly.
 - **Delegated launches require resources.** Leave resources blank for a standalone launch.
   For delegation, enter comma-separated paths relative to the
@@ -220,9 +225,9 @@ Engine and isolation rules:
   is judged against `.git` or `src` in any letter case.
 
 The dedicated launcher passes the first task directly to the Antigravity CLI,
-so Dashboard creates no separate task Mail. Delegated launches on Linux/WSL
-automatically report to the parent when they exit. Interactive agents on macOS
-can receive follow-up requests through Mail. `/api/spawn-status` and
+so Dashboard creates no separate task Mail. Children on the stream-json route
+automatically report to the parent when they exit. Interactive agents on
+macOS and Linux, including WSL, can receive follow-up requests through Mail. `/api/spawn-status` and
 `dashboard/logs/spawn.log` record `provider=gemini`.
 
 The Dashboard launch form follows the provider's `capabilities` contract.
@@ -245,22 +250,15 @@ leaves the launcher-owned shell runner alive so report/release/retire/cleanup ca
 finish. For a top-level interactive Antigravity session, `EXIT` keeps the normal
 interactive `/exit` path.
 
-The macOS interactive route supports Reader and Resume when the dashboard can verify the saved registration and conversation. Resume reuses the working folder, or the worktree used at launch. A session without a verified history binding shows the reason. When an interactive Antigravity process has exited but a human shell remains, the terminal remains attachable as `finished`.
+On macOS and WSL, managed interactive Resume requires a verified registration and conversation. It reuses the original working folder or worktree. A session without a verified history binding shows the reason. Reacquire any required reservations before editing after Resume. When an interactive Antigravity process has exited but a human shell remains, the terminal remains attachable as `finished`.
 
 ## Headless permission caveat
 
-Gemini launchers use the CLI's execution mode and `toolPermission` as shown in
-`/config`. With CLI 1.5.7 or later and no `agentMode` set, Auto is the default
-where available, with `default` mode elsewhere. `accept-edits` approves
-workspace edits, and `plan` is for investigation and planning. Auto depends
-on account and terminal sandbox support. MCP calls may still require approval.
-[Google's CLI permissions guide](https://antigravity.google/docs/permissions?tab=cli)
+Delegated Antigravity children start in `accept-edits` mode with terminal sandboxing off by default, in both interactive and stream-json sessions. `accept-edits` approves workspace edits, and ORRERY adds `command(*)` to the session's allow list. Explicit CLI deny and ask rules take precedence. MCP tools follow per-tool permission rules. In stream-json sessions, calls that require interactive approval fail.
 
-Delegated Gemini runs headless, so a permission request that needs an interactive
-response fails. Its permissions are separate from the
-[Claude/Codex child launch policy](delegation.md). For example, the Codex
-child's `--ask-for-approval never` default does not apply to Gemini. ORRERY leaves
-`--mode`, `--sandbox` and `--dangerously-skip-permissions` unset for Gemini.
+With installer option `--child-sandbox on`, ORRERY passes `--mode auto --sandbox` at child launch and on supported interactive resumes. Auto and terminal sandbox availability depend on account and host support. [Child sandbox settings](telemetry-configuration.md#child-spawn) · [Google's CLI permissions guide](https://antigravity.google/docs/permissions?tab=cli)
+
+Direct launches with `agent-start-gemini` use the CLI's execution mode and `toolPermission` from `/config`. ORRERY passes `--mode auto --sandbox` for managed interactive **Standalone** launches from the dashboard.
 
 In a measured macOS run using Antigravity CLI 1.1.27, headless `view_file`
 inside the delegated worktree was auto-denied until `read_file` was explicitly

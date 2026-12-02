@@ -287,8 +287,8 @@ cutover 前に作業を完了するか active reservation を解放してくだ�
 | `AGENTSTACK_CLAUDE_MODEL` | `claude-code` | Claude 登録 model label。子と dashboard から resume した session は、その session の model（`CLAUDE_CHILD_MODEL`）を優先します。子の tmux session に開いた新しい window はこの値を継ぐので、そこで別の agent を `AGENT_NAME=<name> claude --resume` で開くときは、先に `unset CLAUDE_CHILD_MODEL` してください（しないと子の model で登録されます） |
 | `AGENTSTACK_CODEX_BIN` | install 時に operator の shell で解決した、`--version` に答える `codex`（WSL では `/mnt/<drive>/` 配下の Windows 版を除く。`--codex-bin` で明示可） | Codex CLI。dashboard は launchd / systemd の最小 PATH で動くので、nvm / nodebrew / `~/.npm-global` の codex はこの値で届く |
 | `AGENTSTACK_CODEX_MODEL` | launcher / bootstrap の既定 | Codex 登録 model |
-| `AGENTSTACK_CODEX_SANDBOX` | `workspace-write` | `danger-full-access` で legacy mode の Codex CLI を Full Access にする。対象は `agent-start-codex`、`/delegate`、親なしの NEW AGENT と dashboard からの再開。直接の `agent-start-codex` では `read-only` も指定可 |
-| `AGENTSTACK_CODEX_APPROVAL` | `on-request` | `agent-start-codex`（利用者自身の対話 session）の `--ask-for-approval`。spawn される child は `AGENTSTACK_CODEX_CHILD_APPROVAL`（Child spawn 参照） |
+| `AGENTSTACK_CODEX_SANDBOX` | `workspace-write` | `agent-start-codex` と親なしの Codex の sandbox。従来の dashboard 経路は `workspace-write` と `danger-full-access` を選べる。従来の `agent-start-codex` は `read-only` も指定可。親付きの子は `AGENTSTACK_CHILD_SANDBOX` を使う |
+| `AGENTSTACK_CODEX_APPROVAL` | `on-request` | `agent-start-codex` と明示 fresh 経路の Codex の `--ask-for-approval`。従来の子の起動と再開には `AGENTSTACK_CODEX_CHILD_APPROVAL` が適用される |
 | `AGENTSTACK_VAULT` | 未設定 | Codex へ追加する writable `--add-dir` |
 | `AGENTSTACK_MCP_URL` | `http://127.0.0.1:18765/mcp` | registration / hook endpoint |
 | `AGENTSTACK_CONTACT_POLICY` | `open` | 登録後の contact policy。`skip` で server default |
@@ -298,7 +298,7 @@ cutover 前に作業を完了するか active reservation を解放してくだ�
 | `AGENTSTACK_TCC_DIRS` | `$HOME/Desktop:$HOME/Downloads:$HOME/Documents` | `:` 区切りの TCC probe 対象 |
 | `AGENTSTACK_SCIENTISTS_JSON` | bundled JSON | scientist vocabulary override |
 
-launcher（`agent-start`・`agent-start-codex`・`agent-start-gemini`）は起動時に
+従来の launcher（`agent-start`・`agent-start-codex`・`agent-start-gemini`）は起動時に
 `env.sh` を読み込みますが、起動前に設定されていた `AGENTSTACK_INHERITED_SETTINGS` の
 値は上書きしません。たとえば `AGENTSTACK_PROJECT_KEY=/path/to/other ./agent-start` は
 install 時の project ではなく `/path/to/other` に登録しますが、保護範囲は実際の起動先
@@ -307,8 +307,7 @@ namespace を使います。この分離は namespace の選択を変えず、in
 
 `AGENTSTACK_TCC_DIRS` は空白を含む path も保持できる `:` 区切りが正本です。colon を含まない旧 whitespace 区切りも legacy compatibility として解釈します。
 
-Full Access を使うには、`~/.agentstack/env.sh` に `export AGENTSTACK_CODEX_SANDBOX=danger-full-access` を設定します。通常の再インストールでもこの値を引き継ぎます。
-Full Access では Codex の sandbox とコマンド承認が無効になり、OS が許す任意の場所への書き込みや削除、認証済みのリモートへの `git push` が可能になります。
+従来の親なし Codex で Full Access を使うには、`~/.agentstack/env.sh` に `export AGENTSTACK_CODEX_SANDBOX=danger-full-access` を設定します。通常の再インストールでもこの値を引き継ぎ、従来の親なし起動・再開では承認が `never` になります。明示 fresh 経路で親なし Codex を Full Access にするには、起動プロセスの環境に `AGENTSTACK_CODEX_SANDBOX=danger-full-access` を渡します。明示 fresh の承認は `AGENTSTACK_CODEX_APPROVAL`（既定 `on-request`）で決まります。Full Access では OS が許す場所への書き込みや削除、認証済みのリモートへの `git push` が可能になります。
 
 `AGENTSTACK_RESERVED_IDENTITY`、proxy token path、child token などは spawner が session ごとに設定する内部値です。top-level launcher へ手動で設定しないでください。
 
@@ -322,9 +321,10 @@ Full Access では Codex の sandbox とコマンド承認が無効になり、O
 | `AGENTSTACK_FOCUS_CHILD` | 未設定 | 自動表示が有効な場合、`1` で前面に出す。単独では自動表示を有効にしない |
 | `AGENTSTACK_STRICT_AGENT_NAMES` | 未設定 | `1` で off-list な child 名を警告ではなくエラーにする |
 | `AGENTSTACK_MONITOR_DANGER_CHECK` | `0` | `1` で monitor の危険コマンド検知を有効にする。既定は passive |
-| `AGENTSTACK_CODEX_CHILD_APPROVAL` | `never` | `workspace-write` で親付きの Codex child に渡す `--ask-for-approval`。installer の `--codex-approval` で永続化。親なしの NEW AGENT は Codex の設定に従う。Full Access は常に `never` |
+| `AGENTSTACK_CHILD_SANDBOX` | `off` | 親付きの子の実行 sandbox。従来の起動用の値は installer の `--child-sandbox on` または `--child-sandbox off` で保存 |
+| `AGENTSTACK_CODEX_CHILD_APPROVAL` | `never` | 従来の Codex child 起動・再開で使う `--ask-for-approval`。installer の `--codex-approval` で保存 |
 | `AGENTSTACK_CODEX_CHILD_CONFIG_OVERLAY` | 未設定 | macOS/Linux の全 Codex child の `config.toml` に重ねる TOML fragment の絶対 path。installer の `--codex-child-overlay <path>` で永続化 |
-| `AGENTSTACK_CODEX_NETWORK` | `on` | Codex child の sandbox network（`-c sandbox_workspace_write.network_access=true`）。`--codex-network off` で切る |
+| `AGENTSTACK_CODEX_NETWORK` | `on` | `workspace-write` 内での network を `-c sandbox_workspace_write.network_access=true` で許可する。`--codex-network off` では Codex 側の設定が適用される |
 | `AGENTSTACK_CHILD_DEFAULT_TOOLS` | 空 | Claude・Codex・dsh・Hermes の CLI／標準 `/api/spawn` の新規起動に使う道具。共通の一覧に `;dsh=` などの provider 別上書きを追加できる。明示の base/tools/MCP profile が優先する。[既定の道具](delegation.md#installer-の既定の道具) |
 | `AGENTSTACK_CODEX_ADD_DIRS` | 未設定 | Codex child に追加で書込を許す root（`:` 区切り）。`--codex-add-dirs` で永続化 |
 | `AGENTSTACK_WORKTREE_ROOT` | `$AGENTSTACK_HOME/worktrees` | 新規 isolated worktree の永続 root。installer 実行時の環境変数で上書き・永続化 |
@@ -333,7 +333,19 @@ Full Access では Codex の sandbox とコマンド承認が無効になり、O
 | `AGENTSTACK_CHILD_RESUME_RETENTION_DAYS` | `30` | 正常終了した Claude / Codex child の再開用 state / credential を保持する日数。installer の `--child-resume-retention-days DAYS` で永続化。`0` は従来どおり cleanup 時に全削除 |
 | `AGENTSTACK_WSL_ANCHOR` | `1` | WSL の従来モード用。agent の稼働・起動中や dashboard の表示中に隠れた `wsl.exe` で保持し、無活動が60秒続くと手放す。Windows の設定は読み取りのみ。 `0` で無効。installer の `--no-wsl-anchor` / `--wsl-anchor` で永続化 |
 
-Codex child の起動フラグは製品が直接組み立てます。親付きの起動と、親なし起動の記録がないセッションの dashboard からの再開では、承認方針の既定値は `never` です。ネットワークアクセスの既定値は on です。書込を許す root は project、`AGENTSTACK_SPAWN_DIRS` / `AGENTSTACK_SPAWN_ROOTS`、install dir、`AGENTSTACK_WORKTREE_ROOT`、`~/.claude`、`~/.codex`、child 専用 `CODEX_HOME`、`AGENTSTACK_CODEX_ADD_DIRS` のうち実在する directory です。dashboard service のこれらの値は installer に渡してください。config overlay は macOS と Linux（WSL2 を含む）で `spawn_child.sh` を経由して適用されます。
+子の sandbox 設定は、新規起動と対応する再開で新しいプロセスに適用されます。従来の起動は環境の `AGENTSTACK_CHILD_SANDBOX`、インストール済みの `env.sh` の保存値、既定の `off` の順で参照します。明示 fresh の親付き Codex は起動プロセスの環境から `AGENTSTACK_CHILD_SANDBOX` を読み、未設定なら `off` を使います。`off` ではコマンドは OS ユーザーの権限で実行されます。Mail の登録、ファイル予約の確認、provider の承認ルールは引き続き適用されます。
+
+| Provider | `off`（既定） | `on` |
+| --- | --- | --- |
+| Claude Code | Bash sandbox を無効にする | Claude Code の sandbox を有効にする |
+| Codex CLI | `danger-full-access` | `workspace-write` |
+| Antigravity CLI | `accept-edits`、terminal sandbox 無効、`command(*)` を許可リストに追加 | `auto` と terminal sandbox を要求する |
+| dsh | `danger-full-access` | `workspace-write` |
+| Hermes | local terminal backend を使う | Hermes 側の terminal backend に従う。隔離には Docker などの backend の設定が必要 |
+
+従来の親付き Codex の起動・再開では、どちらの sandbox 設定でも `AGENTSTACK_CODEX_CHILD_APPROVAL` を使います。明示 fresh の親付き Codex は起動プロセスの `AGENTSTACK_CODEX_APPROVAL` を使います。[起動・再開経路ごとの承認設定](launchers.md#codex-固有の起動)
+
+従来の Codex child が `workspace-write` を使うときは、project、`AGENTSTACK_SPAWN_DIRS` / `AGENTSTACK_SPAWN_ROOTS`、install dir、`AGENTSTACK_WORKTREE_ROOT`、`~/.claude`、`~/.codex`、child 専用 `CODEX_HOME`、`AGENTSTACK_CODEX_ADD_DIRS` など、実在するディレクトリを追加の書き込み先として渡します。dashboard service の設定値は installer に渡してください。config overlay は macOS と Linux（WSL2 を含む）で `spawn_child.sh` を経由して適用されます。
 
 製品が起動する Codex（child・dashboard の再開・`agent-start-codex`・Windows の launcher）には、`-c check_for_update_on_startup=false` を必ず付けます。Codex の起動時の更新案内は既定の選択が `npm install -g @openai/codex` で、無人の child では断る人がいません。更新の途中で child が止められると、機体の `codex` が旧版も新版も使えない状態で残ります（#60）。Codex の更新は `npm install -g @openai/codex@latest` などで利用者が行ってください。
 
