@@ -701,6 +701,17 @@
   .agent-detail-permissions .agent-detail-icon{margin-top:0}
   .agent-detail-permissions .agent-detail-item+.agent-detail-item{padding-left:10px;border-left:1px solid var(--hair)}
   .agent-detail-permissions:has([data-browser="temporary"]) > .agent-detail-item+.agent-detail-item{padding-left:0;border-left:0}
+  .agent-detail-notify{margin-top:9px;padding-top:8px;border-top:1px solid var(--hair)}
+  .agent-detail-notify-head,.agent-detail-notify-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .agent-detail-notify-head{flex-wrap:wrap;color:var(--ink);font:500 11px var(--mono)}
+  .agent-detail-notify-status{color:var(--ink-dim);font:10px var(--mono)}
+  .agent-detail-notify-help{display:block;margin-top:6px;color:var(--ink-dim);font:10px var(--mono)}
+  .agent-detail-notify-row{margin-top:6px;color:var(--ink);font:11px var(--mono)}
+  .agent-detail-notify-row button{flex:none;min-width:40px;padding:3px 7px;border:1px solid var(--hair);
+    border-radius:6px;color:var(--ink-dim);background:var(--panel);font:10px var(--mono);cursor:pointer}
+  .agent-detail-notify-row button[aria-pressed="true"]{color:var(--amber);border-color:var(--amber)}
+  .agent-detail-notify-row button[aria-disabled="true"]{opacity:.65;cursor:default}
+  .agent-detail-notify-row button:focus-visible{outline:1px solid var(--amber);outline-offset:2px}
   .agent-detail-observed{
     display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;
     border-color:var(--hair);background:var(--panel-2);
@@ -7705,6 +7716,7 @@ function agentDetailModel(a,homeDir,hiddenChildren=[],api=null,busy=false,pendin
   };
   return {
     name:a.name,role:text(a.annot?.role),pendingAction,
+    desktopNotify:a.running===true&&a.retired!==true&&a.category!=='retired',
     parent:a.parent_state==='child'?text(a.parent_agent):null,
     computer:setting('computer_use'),browser:setting('browser_use'),
     permissions:Boolean(a.harness_kind||a.lifecycle==='persistent'||a.surface==='codex-app'||permissionConversationOnly(a)||
@@ -7781,6 +7793,187 @@ function agentDetailPermissions(detail,mini=false){
       ${temporary.command?`<br><code>${esc(temporary.command)}</code>`:''}</small>`:''}
   </div>`;
 }
+const desktopNotifySettings=new Map();
+const desktopNotifyKinds=['reply','finished'];
+const desktopNotifyMinApi=68;
+let desktopNotifyCursor=null,desktopNotifyPolling=false,desktopNotifyId=null;
+let desktopNotifyGeneration=null,desktopNotifyMissingGeneration=null;
+function updateDesktopNotifyGeneration(value){
+  const generation=typeof value==='string'&&/^[a-f0-9]{32}$/.test(value)?value:null;
+  if(generation===desktopNotifyGeneration)return;
+  desktopNotifyGeneration=generation;
+  if(generation!==null&&generation!==desktopNotifyMissingGeneration)desktopNotifyMissingGeneration=null;
+  desktopNotifyCursor=null;
+  desktopNotifySettings.clear();
+}
+function desktopNotifySupported(){
+  return permissionApi>=desktopNotifyMinApi&&desktopNotifyGeneration!==null
+    &&desktopNotifyGeneration!==desktopNotifyMissingGeneration;
+}
+function desktopNotificationAPI(){
+  if(typeof window==='undefined')return null;
+  const app=window.__TAURI__;
+  const api=app?.notification;
+  if(typeof api?.sendNotification!=='function'||typeof api.isPermissionGranted!=='function')return null;
+  try{return app.window?.getCurrentWindow?.()?.label==='main'?api:null;}
+  catch(_){return null;}
+}
+function refreshDesktopNotifyCard(name){
+  if(detailAnchor?.dataset.agent===name&&detailAnchor.isConnected)showAgentDetail(detailAnchor);
+}
+async function desktopNotifyRequest(path='',options={}){
+  const generation=desktopNotifyGeneration;
+  if(!desktopNotifySupported())throw Error('unavailable');
+  const nativeTimeout=typeof AbortSignal!=='undefined'&&typeof AbortSignal.timeout==='function';
+  const controller=nativeTimeout?null:new AbortController();
+  const signal=controller?controller.signal:AbortSignal.timeout(5000);
+  const timer=controller?setTimeout(()=>controller.abort(),5000):null;
+  try{
+    const response=await fetch('/api/desktop-notify'+path,{cache:'no-store',signal,...options});
+    if(response.status===404&&generation===desktopNotifyGeneration){
+      desktopNotifyMissingGeneration=generation;
+      desktopNotifyCursor=null;
+      desktopNotifySettings.clear();
+      if(detailAnchor?.isConnected)showAgentDetail(detailAnchor);
+    }
+    if(!response.ok)throw Error('unavailable');
+    const value=await response.json();
+    if(value?.ok!==true||generation!==desktopNotifyGeneration||!desktopNotifySupported())throw Error('unavailable');
+    return value;
+  }finally{
+    if(timer!==null)clearTimeout(timer);
+  }
+}
+async function loadDesktopNotify(name){
+  if(!desktopNotificationAPI())return;
+  if(!desktopNotifySupported()){
+    if(permissionApi===null)void loadPermissionApi();
+    return;
+  }
+  const state=desktopNotifySettings.get(name);
+  if(state?.busy||state&&Date.now()-state.at<15000)return;
+  const pending={...state,busy:true};
+  desktopNotifySettings.set(name,pending);
+  try{
+    const value=await desktopNotifyRequest('?agent='+encodeURIComponent(name));
+    if(desktopNotifySettings.get(name)!==pending)return;
+    desktopNotifySettings.set(name,{at:Date.now(),ready:true,reply:value.reply===true,finished:value.finished===true});
+  }catch(_){
+    if(desktopNotifySettings.get(name)!==pending)return;
+    desktopNotifySettings.set(name,{at:Date.now(),error:'Unavailable'});
+  }
+  refreshDesktopNotifyCard(name);
+}
+function agentDetailNotify(detail){
+  if(!detail.desktopNotify||!desktopNotificationAPI())return '';
+  const state=desktopNotifySettings.get(detail.name);
+  const supported=desktopNotifySupported();
+  const status=supported?(state?.error||(state?.busy?'Loading…':''))
+    :permissionApi===null?'Checking Telemetry…':permissionApi===0?'Unavailable in this runtime mode'
+    :permissionApi>=desktopNotifyMinApi?'Update Telemetry to enable notifications'
+    :`Requires Telemetry API ${desktopNotifyMinApi}`;
+  const row=(key,label)=>`<div class="agent-detail-notify-row"><span>${label}</span><button type="button"
+    data-desktop-notify="${key}" aria-label="${label}" aria-pressed="${state?.[key]===true}"
+    aria-disabled="${!state?.ready||state.busy===true}">${state?.[key]?'On':'Off'}</button></div>`;
+  return `<div class="agent-detail-notify" role="group" aria-label="Desktop notifications">
+    <div class="agent-detail-notify-head">Desktop notifications<span class="agent-detail-notify-status" role="status">${status}</span></div>
+    ${supported?row('reply','Reply needed')+row('finished','Work finished')+
+      '<small class="agent-detail-notify-help">If alerts do not appear, check your OS notification settings.</small>':''}</div>`;
+}
+async function saveDesktopNotify(name,key){
+  const api=desktopNotificationAPI(),state=desktopNotifySettings.get(name);
+  if(!api||!desktopNotifySupported()||!state?.ready||state.busy||!desktopNotifyKinds.includes(key))return;
+  const next={reply:state.reply,finished:state.finished,[key]:!state[key]};
+  state.busy=true;state.error='';
+  refreshDesktopNotifyCard(name);
+  try{
+    if(next[key]&&!await api.isPermissionGranted()&&await api.requestPermission?.()!=='granted'){
+      state.error='OS notifications blocked';
+      return;
+    }
+    if(desktopNotifySettings.get(name)!==state||!desktopNotifySupported())return;
+    const value=await desktopNotifyRequest('',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({agent:name,...next})});
+    Object.assign(state,{reply:value.reply===true,finished:value.finished===true});
+  }catch(_){state.error='Could not save';}
+  finally{state.busy=false;state.at=Date.now();refreshDesktopNotifyCard(name);}
+}
+function nextDesktopNotifyId(){
+  // The signed 32-bit OS ID is independent of the relay cursor, which resets
+  // when the relay restarts. Only the main window allocates IDs.
+  if(desktopNotifyId===null){
+    let saved=null;
+    try{saved=window.localStorage.getItem('orrery.desktop-notification-id');}catch(_){}
+    const previous=Number(saved);
+    desktopNotifyId=saved!==null&&Number.isInteger(previous)&&previous>=0&&previous<=0x7fffffff
+      ?previous:crypto.getRandomValues(new Uint32Array(1))[0]%0x7fffffff;
+  }
+  if(desktopNotifyId>=0x7fffffff)desktopNotifyId=0;
+  const id=++desktopNotifyId;
+  try{window.localStorage.setItem('orrery.desktop-notification-id',String(id));}catch(_){}
+  return id;
+}
+function desktopNotifyCursorFrom(value){
+  return typeof value.epoch==='string'&&/^[a-f0-9]{32}$/.test(value.epoch)&&Number.isSafeInteger(value.after)&&value.after>=0
+    ? {epoch:value.epoch,after:value.after} : null;
+}
+async function pollDesktopNotify(){
+  const api=desktopNotificationAPI();
+  if(!api||desktopNotifyPolling)return;
+  desktopNotifyPolling=true;
+  try{
+    const version=await loadPermissionApi();
+    if(!desktopNotifySupported()){
+      if(version!==null)desktopNotifyCursor=null;
+      return;
+    }
+    if(!desktopNotifyCursor){
+      desktopNotifyCursor=desktopNotifyCursorFrom(await desktopNotifyRequest());
+      return;
+    }
+    const previous=desktopNotifyCursor;
+    const value=await desktopNotifyRequest('/events?'+new URLSearchParams(previous));
+    const cursor=desktopNotifyCursorFrom(value);
+    if(!cursor||!Array.isArray(value.events)||cursor.epoch===previous.epoch&&cursor.after<previous.after)return;
+    desktopNotifyCursor=cursor;
+    if(cursor.epoch!==previous.epoch||!value.events.length||!await api.isPermissionGranted()
+        ||desktopNotifyCursor!==cursor||!desktopNotifySupported())return;
+    let last=previous.after;
+    for(const event of value.events){
+      if(typeof event?.agent!=='string'||!/^[A-Za-z][A-Za-z0-9_-]{0,95}$/.test(event.agent)
+          ||!desktopNotifyKinds.includes(event.kind)||!Number.isSafeInteger(event.seq)
+          ||event.seq<=last||event.seq>cursor.after)continue;
+      last=event.seq;
+      const settings=desktopNotifySettings.get(event.agent);
+      // The observer has already applied the subscription. An older card
+      // setting can be refreshed, but cannot veto a server delivery.
+      if(settings?.ready&&!settings.busy&&settings[event.kind]!==true){
+        settings.at=-Infinity;
+        if(detailAnchor?.dataset.agent===event.agent&&detailAnchor.isConnected)
+          void loadDesktopNotify(event.agent);
+      }
+      const label=event.kind==='finished'?'Work finished':event.state==='ask'?'Approval requested':'Reply needed';
+      const name=window.OrreryDemo?.on?'An agent':event.agent;
+      api.sendNotification({id:nextDesktopNotifyId(),title:label,body:name,extra:{agent:event.agent}});
+    }
+  }catch(_){}
+  finally{desktopNotifyPolling=false;}
+}
+async function startDesktopNotify(){
+  const api=desktopNotificationAPI();
+  if(!api)return;
+  try{
+    await api.onAction?.(async event=>{
+      const name=event?.notification?.extra?.agent;
+      if(typeof name!=='string'||!currentAgentNamed(name))return;
+      const win=window.__TAURI__.window.getCurrentWindow();
+      try{await win.unminimize();await win.show();await win.setFocus();}catch(_){}
+      jumpToAgent(name);
+    });
+  }catch(_){}
+  void pollDesktopNotify();
+  setInterval(pollDesktopNotify,5000);
+}
 function agentDetailHTML(detail,mini=false){
   const group=(name,content)=>content?`<div class="agent-detail-${name}">${content}</div>`:'';
   const text=(icon,label,value,caption='')=>{
@@ -7812,7 +8005,7 @@ function agentDetailHTML(detail,mini=false){
       ${agentDetailIcon('effort')}<span class="agent-detail-value"><span class="effort-detail-host"></span></span></div>`
       :text('effort','Effort',detail.effort);
     return `<div class="agent-detail-dock-heading"><div class="agent-detail-dock-portrait"></div><div>${name}${identity}</div></div>
-      ${group('meta',model+harness+effort+directory)}${agentDetailPermissions(detail,true)}`;
+      ${group('meta',model+harness+effort+directory)}${agentDetailPermissions(detail,true)}${agentDetailNotify(detail)}`;
   }
   const context=[];
   if(detail.tokens!==null)context.push(detail.tokens.toLocaleString('en')+' tokens');
@@ -7841,7 +8034,7 @@ function agentDetailHTML(detail,mini=false){
       `<span class="agent-detail-value agent-detail-decode${detail.decode_active===true?'':' is-idle'}">decode ${value} tok/s${avg!==null?` · avg ${avg}`:''}</span>`);
   }
   const runtime=harness+text('effort','Effort',detail.efforts?null:detail.effort)+effortRow+decodeRow;
-  return `${name}${identity}${agentDetailPermissions(detail)}${group('meta',model+group('runtime',runtime)+contextRow+directory)}`;
+  return `${name}${identity}${agentDetailPermissions(detail)}${group('meta',model+group('runtime',runtime)+contextRow+directory)}${agentDetailNotify(detail)}`;
 }
 function isMiniDetailAnchor(el){return el?.classList.contains('mini-agent');}
 function positionAgentDetail(el){
@@ -7892,7 +8085,10 @@ function showAgentDetail(el){
     agentDetail.innerHTML=html;detailRendered=html;
     const effortHost=agentDetail.querySelector('.effort-detail-host');
     if(effortHost)mountEffort(effortHost,detailModel,true);
-    const replacement=focused?.matches('[data-browser]')?agentDetail.querySelector(`[data-browser="${focused.dataset.browser}"]`):
+    const notifyKey=focused?.dataset.desktopNotify;
+    const replacement=desktopNotifyKinds.includes(notifyKey)
+      ?agentDetail.querySelector('[data-desktop-notify="'+notifyKey+'"]'):
+      focused?.matches('[data-browser]')?agentDetail.querySelector(`[data-browser="${focused.dataset.browser}"]`):
       focused?.matches('[data-computer]')?agentDetail.querySelector(`[data-computer="${focused.dataset.computer}"]`):null;
     const effortTarget=effortFocus==='reset'?agentDetail.querySelector('.agent-detail-effort .effort-reset'):
       effortFocus==='range'?agentDetail.querySelector('.agent-detail-effort .effort-range'):null;
@@ -7907,6 +8103,7 @@ function showAgentDetail(el){
   }
   if(agentDetail.contains(focused)&&focused!==document.activeElement)focused.focus({preventScroll:true});
   setHidden(agentDetail,false);positionAgentDetail(el);
+  if(detailModel.desktopNotify)void loadDesktopNotify(a.name);
   if(a.permission_controls||permissionCli(a))loadPermissionApi();
 }
 function hideAgentDetail(el,force=false){
@@ -8015,8 +8212,10 @@ function loadPermissionApi(refresh=false){
   permissionApiRequest??=fetch('/api/version',{cache:'no-store'})
     .then(response=>response.ok?response.json():null)
     .then(version=>{
-      return Number.isInteger(version?.api)?
-        (version.runtime_mode&&version.runtime_mode!=='legacy'?0:version.api):null;
+      if(!Number.isInteger(version?.api))return null;
+      const api=version.runtime_mode&&version.runtime_mode!=='legacy'?0:version.api;
+      updateDesktopNotifyGeneration(api>=desktopNotifyMinApi?version.desktop_notify_generation:null);
+      return api;
     }).catch(()=>null).then(api=>{
       permissionApi=api;permissionApiCheckedAt=performance.now();
       if(detailAnchor)showAgentDetail(detailAnchor);
@@ -8069,6 +8268,12 @@ function syncPermissionSubmit(){
 permissionConfirm.addEventListener('change',syncPermissionSubmit);
 permissionConfirm.addEventListener('keydown',event=>event.stopPropagation());
 agentDetail.addEventListener('click',event=>{
+  const notify=event.target.closest('[data-desktop-notify]');
+  if(notify){
+    const name=detailAnchor?.dataset.agent;
+    if(name)void saveDesktopNotify(name,notify.dataset.desktopNotify);
+    return;
+  }
   const button=event.target.closest('[data-computer],[data-browser]');
   const a=currentAgentNamed(detailAnchor?.dataset.agent);
   if(!button||button.disabled||!a||permissionConfirm.open||bulkActionBusy||permissionChangeBusy)return;
@@ -12095,6 +12300,7 @@ const agentsPoll=startPoll(pollAgents,3000,{whileHidden:true,hiddenMs:HIDDEN_AGE
 const graphPoll=soloSession?null:startPoll(pollGraph,6000,{whileHidden:()=>!lineageParent.size,hiddenMs:HIDDEN_GRAPH_MS});
 const mailPoll=soloSession?null:startPoll(pollMail,4000,{whileHidden:true});
 const mailStallPoll=soloSession?null:startPoll(pollMailStalls,10000);
+if(!soloSession)void startDesktopNotify();
 const backendUpdatePoll=!soloSession&&typeof appInvoke==='function'&&appInvoke()
   ?startPoll(checkBackendUpdate,15000,{whileHidden:true,hiddenMs:60000}):null;
 function kickPolls(){
