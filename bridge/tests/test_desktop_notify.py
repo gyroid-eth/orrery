@@ -8,6 +8,8 @@ from aiohttp import ClientSession, web
 from aiohttp.test_utils import TestClient, TestServer
 import pytest
 
+from desktop_notify_preview import preview_html
+
 HTML = (Path(__file__).resolve().parents[1] / 'cockpit.html').read_text()
 CONTROLLER = ('const desktopNotifySettings=' +
               HTML.split('const desktopNotifySettings=', 1)[1].split('function agentDetailHTML(', 1)[0])
@@ -27,6 +29,10 @@ def run_js(body, fixture='', *, real_version_loader=False):
         updateDesktopNotifyGeneration('f'.repeat(32));
         """
     script = "const assert=require('node:assert/strict');\n" + fixture + CONTROLLER + setup + body
+    run_node(script)
+
+
+def run_node(script):
     result = subprocess.run(['node', '-e', script], capture_output=True, text=True, timeout=10)
     assert result.returncode == 0, result.stderr
 
@@ -377,6 +383,62 @@ def test_bridge_requires_same_origin_before_relaying_notification_requests(monke
             assert calls == []
 
     asyncio.run(main())
+
+
+@pytest.mark.parametrize(('light', 'blocked'), [(False, False), (True, False), (False, True)],
+                         ids=['dark', 'light', 'permission-denied'])
+def test_preview_renders_and_operates_notification_switches(light, blocked):
+    html = preview_html(light=light, blocked=blocked).decode()
+    script = html.split('<script>', 1)[1].split('</script>', 1)[0]
+    variant = json.dumps({'light': light, 'blocked': blocked})
+    run_node('const variant=' + variant + ';\nconst preview=' + json.dumps(script) + ';\n' + r"""
+    const assert=require('node:assert/strict'),vm=require('node:vm');
+    const card={dataset:{agent:'FixtureAgent'},isConnected:true,innerHTML:''};
+    const dock={innerHTML:''};
+    const styles=new Map();
+    const root={dataset:{},style:{setProperty:(key,value)=>styles.set(key,value)}};
+    let onClick;
+    const main={addEventListener(type,callback){assert.equal(type,'click');onClick=callback;}};
+    const elements={'#fixture':card,'#dock':dock,main};
+    const document={documentElement:root,querySelector:selector=>elements[selector]};
+    const sandbox={document,AbortSignal,AbortController,setTimeout,clearTimeout};
+    sandbox.window=sandbox;
+    vm.runInNewContext(preview,sandbox);
+
+    const settle=()=>new Promise(setImmediate);
+    function checkSwitch(layout,key,pressed){
+      const button=layout.innerHTML.match(new RegExp('<button[^>]*data-desktop-notify="'+key+'"[^>]*>'))?.[0];
+      assert.ok(button,'Expected the '+key+' switch in the preview');
+      assert.ok(button.includes('aria-pressed="'+pressed+'"'),button);
+      assert.match(button,/aria-disabled="false"/);
+    }
+    async function click(layout,key){
+      onClick({target:{closest(selector){
+        assert.equal(selector,'[data-desktop-notify]');
+        assert.ok(layout.innerHTML.includes('data-desktop-notify="'+key+'"'));
+        return {dataset:{desktopNotify:key}};
+      }}});
+      await settle();
+    }
+    (async()=>{
+      await settle();
+      assert.equal(root.dataset.colorTheme,variant.light?'light':undefined);
+      assert.equal(styles.size>0,variant.light);
+      for(const layout of [card,dock]){
+        assert.doesNotMatch(layout.innerHTML,/Update Telemetry/);
+        assert.match(layout.innerHTML,/check your OS notification settings/);
+        checkSwitch(layout,'reply',false);
+        checkSwitch(layout,'finished',true);
+        if(variant.blocked)assert.match(layout.innerHTML,/OS notifications blocked/);
+      }
+      await click(card,'reply');
+      await click(dock,'finished');
+      for(const layout of [card,dock]){
+        checkSwitch(layout,'reply',!variant.blocked);
+        checkSwitch(layout,'finished',false);
+      }
+    })().catch(error=>{console.error(error);process.exitCode=1});
+    """)
 
 
 def test_main_window_disables_background_throttling():

@@ -17,7 +17,7 @@ def preview_html(*, light=False, blocked=False):
     escape = re.search(r'^function esc\(s\).*', source, re.MULTILINE)[0]
     core = (BRIDGE / 'theme_core.js').read_text()
     theme = (BRIDGE / 'theme_light.css').read_text()
-    allowed = 'false' if blocked else 'true'
+    permission = '"denied"' if blocked else '"granted"'
     document = '''<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Desktop notification preview</title>
@@ -36,14 +36,16 @@ main>.agent-detail{position:relative}
 <section id="mailRail"><div class="agent-detail" data-mini-dock id="dock"></div></section></main>
 <script>''' + core + '\n' + escape + '\n' + renderer + '''
 const permissionApi=68,loadPermissionApi=async()=>permissionApi;
+updateDesktopNotifyGeneration('a'.repeat(32));
+const previewPermission=''' + permission + ''';
 const detailAnchor=document.querySelector('#fixture'),dock=document.querySelector('#dock');
 const agent={name:'FixtureAgent',harness_kind:'codex',model_id:'fixture-model',effort:'high',
   running:true,category:'agent',annot:{role:'Review'},ctx_used:29,ctx_window_tokens:128000,
   decode_tps:120,decode_avg_tps:95,decode_source:'request',cwd:'/workspace/review'};
 const state={ok:true,reply:false,finished:true};
 window.__TAURI__={window:{getCurrentWindow:()=>({label:'main'})},notification:{
-  isPermissionGranted:async()=>''' + allowed + ''',
-  requestPermission:async()=>''' + ('"denied"' if blocked else '"granted"') + ''',
+  isPermissionGranted:async()=>previewPermission==='granted',
+  requestPermission:async()=>previewPermission,
   sendNotification:()=>{},
 }};
 window.fetch=async(url,options)=>{
@@ -52,7 +54,7 @@ window.fetch=async(url,options)=>{
   return {ok:true,json:async()=>({...state})};
 };
 function showAgentDetail(){
-  const detail=agentDetailModel(agent,null,[],68);
+  const detail=agentDetailModel(agent,null,[],permissionApi);
   detailAnchor.innerHTML=agentDetailHTML(detail);
   dock.innerHTML=agentDetailHTML(detail,true);
 }
@@ -66,7 +68,9 @@ for(const [key,value] of Object.entries(OrreryThemeCore.deriveWarmPaperLightThem
   document.documentElement.style.setProperty(key,value);
 ''' if light else '') + '''
 showAgentDetail();
-void loadDesktopNotify(agent.name);
+void loadDesktopNotify(agent.name).then(()=>{
+  if(previewPermission==='denied')return saveDesktopNotify(agent.name,'reply');
+});
 </script></html>'''
     return document.encode('utf-8')
 
