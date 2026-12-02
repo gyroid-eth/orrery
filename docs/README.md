@@ -21,7 +21,7 @@
 - [agent の状態を見てまとめて選ぶ](manage-agents.md)
 - [Reader で作業と参照ファイルを見る](read-a-file.md)
 - [届いた ORRERY Mail を読む](read-mail.md)
-- [Mini Graph で agent の詳細と再起動を見る](inspect-mini-graph.md)
+- [Mini Graph で agent の詳細と再起動を見る](inspect-mini-graph.md) — Hierarchy と Telemetry network の表示。
 - [利用枠の残りとリセット時刻を見る](check-usage.md)
 - [Telemetry で状態と履歴を見る](view-telemetry.md)
 - [agent の親子関係をたどる](trace-agent-family.md)

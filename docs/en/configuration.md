@@ -206,7 +206,7 @@ The terminal recorder flushes pane JSON to `ORRERY_HISTORY_DIR` every 30 seconds
 - Normal history is kept for 7 days
 - Orphans with no corresponding session are kept for 24 hours
 
-The prompt composer saves a draft and up to 50 sent-history entries in browser `localStorage`. Font, split layout, the mini-orrery mode / depth are also saved in `localStorage`. `~/.orrery/config.json` is a user setting that remains even after the app is deleted.
+The prompt composer saves a draft and up to 50 sent-history entries in browser `localStorage`. Font, split layout, the Mini Graph view (Hierarchy or Telemetry network), and Telemetry network depth are also saved in `localStorage`. Hierarchy still uses the saved value `orrery`. `~/.orrery/config.json` is a user setting that remains even after the app is deleted.
 
 On a shared Mac, during screen sharing, or with confidential sessions, consider the following:
 

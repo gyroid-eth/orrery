@@ -483,7 +483,7 @@ The mini-orrery shows the spawn forest of live agents and the mail edges / comet
 - Hover a node to show identity, role, and model
 - Spawn edges show parent–child relationships
 - Mail edges show recent traffic
-- In Settings, switch between the whole Orrery and the Telemetry network centered on the active agent
+- Under **Mini view** in Settings, switch between **Hierarchy** for the full agent family tree and **Telemetry network** for the active agent’s neighborhood. The expanded graph uses the same selection.
 - The Telemetry network depth is 1–3 hops
 
 Color is used for lineage, and running state is expressed by motion. A `?` at the top right of a node means waiting for an answer to a question, and `!` means waiting for approval. Comets for Mail of importance high / urgent are drawn larger.
@@ -605,7 +605,7 @@ Use **Text size** at the top of Settings to adjust Agents, Reader, Terminal, and
 - **Terminal font size** updates the terminal when you release the slider.
 - **Right pane text size** adjusts Mail, the mini graph, and file previews.
 - Auto-shrink for 5-way split and above: -1.5 px
-- Mini-orrery mode
+- Mini view (Hierarchy / Telemetry network)
 - Telemetry network depth
 
 Values are kept in the browser's `localStorage` and synchronized with the backend's `~/.orrery/prefs.json` about every 4 seconds. Reset restores only the Terminal font and auto-shrink; it is not an operation that clears all cockpit state.

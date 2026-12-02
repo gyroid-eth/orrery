@@ -194,6 +194,57 @@ def test_every_settings_item_is_still_here():
     assert sum(len(items) for items in INVENTORY.values()) == 27
 
 
+
+def test_mini_graph_mode_labels_keep_the_saved_orrery_value():
+    block = static_blocks()["orrery"]
+    assert 'aria-label="Mini graph view mode"' in block
+    choices = re.findall(r'<input[^>]+name="miniView" value="([^"]+)">([^<]+)</label>', block)
+    assert choices == [("orrery", "Hierarchy"), ("network", "Telemetry network")]
+
+    html = COCKPIT.read_text(encoding="utf-8")
+    menu = (BRIDGE / "goo_menu.js").read_text(encoding="utf-8")
+    graph = (BRIDGE / "orrery_view.js").read_text(encoding="utf-8")
+    declarations = (
+        re.search(r"^const MINI_VIEW_STORAGE_KEY=.*$", html, re.M).group(),
+        re.search(r"^let miniViewMode=.*$", html, re.M).group(),
+        next(line for line in html.splitlines()
+             if line.lstrip().startswith("if(localStorage.getItem(MINI_VIEW_STORAGE_KEY)")),
+        html[html.index("function setMiniViewMode("):html.index("function setMiniNetworkDepth(")],
+        re.search(r"^function mode\(\).*?$", menu, re.M).group(),
+        menu[menu.index("function graphDependent("):menu.index("function checkedFor(")],
+        menu[menu.index("function toastLabel("):menu.index("function actionIcon(")],
+        re.search(r"^const HIERARCHY_GRAPH_LABEL=.*$", graph, re.M).group(),
+    )
+    graph_label = re.search(r"miniSvg\.setAttribute\('aria-label',layout\.networkFocus.*?\);",
+                            graph, re.S).group()
+    assert "'aria-label':HIERARCHY_GRAPH_LABEL" in graph
+    assert node("""
+        const storage=new Map([['oc-mini-view','orrery']]);
+        const localStorage={getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)};
+        const announceMiniView=()=>{};
+        const window={OC:{miniView:()=>({mode:miniViewMode})}};
+        const mailState=()=>({});
+    """ + "\n".join(declarations) + """
+        function svgLabel(layout){
+          const miniNetworkDepth=2;
+          let label;
+          const miniSvg={setAttribute:(name,value)=>{if(name==='aria-label')label=value;}};
+    """ + graph_label + """
+          return label;
+        }
+        const initial=[mode(),titleFor('view'),labelFor('view'),toastLabel('view'),svgLabel({})];
+        setMiniViewMode('network');
+        const network=[storage.get('oc-mini-view'),titleFor('view'),svgLabel({networkFocus:'Example'})];
+        setMiniViewMode('orrery');
+        console.log(JSON.stringify([initial,network,storage.get('oc-mini-view')]));
+    """) == [
+        ["orrery", "Mini graph: Hierarchy", "Mini graph: Hierarchy", "Hierarchy view",
+         "Hierarchy of agent families and Mail links"],
+        ["network", "Mini graph: Telemetry network", "Telemetry network for Example, 2 hops"],
+        "orrery",
+    ]
+
+
 def test_every_row_is_still_on_the_settings_stage():
     counts = {block: len(re.findall(r'class="settings-row"', part))
               for block, part in static_blocks().items()}
