@@ -241,8 +241,10 @@ launch_browser() {
     bin=$1
     port=$2
     profile=$3
+    # Keep compositor input within the native window at the desktop fixture size.
     set -- --headless=new --remote-debugging-address=127.0.0.1 \
         --remote-debugging-port="$port" --user-data-dir="$profile" \
+        --window-size=1600,1000 \
         --use-mock-keychain --password-store=basic \
         --no-first-run --no-default-browser-check --disable-sync \
         --disable-background-networking --disable-component-update \

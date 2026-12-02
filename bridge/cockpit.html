@@ -757,6 +757,12 @@
     margin-top:5px;padding:5px 0 0;border:0;border-radius:0;background:transparent;
   }
   .agent-detail[data-mini-dock] .agent-detail-meta + .agent-detail-permissions{border-top:1px solid var(--hair)}
+  /* The effort row has only an icon in the label column; give its control
+     the rest of the narrow dock so the compact slider cannot overflow. */
+  .agent-detail[data-mini-dock] :is(.agent-detail-meta,.agent-detail-permissions) > .agent-detail-effort{
+    grid-template-columns:auto minmax(0,1fr);
+  }
+  .agent-detail[data-mini-dock] :is(.agent-detail-meta,.agent-detail-permissions) > .agent-detail-effort .effort-orbit{min-width:0}
   .agent-detail[data-mini-dock] .agent-detail-browser-toggle{justify-self:start}
   .agent-detail[data-mini-dock] .agent-detail-permissions .agent-detail-modes{min-width:0}
   .agent-detail[data-mini-dock] .agent-detail-observed-reason{
@@ -7786,8 +7792,16 @@ function agentDetailHTML(detail,mini=false){
   const model=text('model','Model',detail.model,'Model');
   const harness=text('harness','Harness',detail.harness,'Harness');
   const directory=text('directory','Working directory',detail.directory,'Folder');
-  if(mini)return `<div class="agent-detail-dock-heading"><div class="agent-detail-dock-portrait"></div><div>${name}${identity}</div></div>
-    ${group('meta',model+harness+directory)}${agentDetailPermissions(detail,true)}`;
+  if(mini){
+    // The right dock reuses the left card's effort control: the same slider
+    // when the harness declares levels, otherwise the same text row.
+    const effort=detail.efforts?`<div class="agent-detail-item agent-detail-effort" role="group"
+      title="${esc('Effort'+(detail.effort?': '+detail.effort:'')+(detail.effort_source&&detail.effort_source!=='unknown'?' · '+detail.effort_source:''))}">
+      ${agentDetailIcon('effort')}<span class="agent-detail-value"><span class="effort-detail-host"></span></span></div>`
+      :text('effort','Effort',detail.effort);
+    return `<div class="agent-detail-dock-heading"><div class="agent-detail-dock-portrait"></div><div>${name}${identity}</div></div>
+      ${group('meta',model+harness+effort+directory)}${agentDetailPermissions(detail,true)}`;
+  }
   const context=[];
   if(detail.tokens!==null)context.push(detail.tokens.toLocaleString('en')+' tokens');
   if(detail.used!==null)context.push(detail.used+'% used');
@@ -7827,7 +7841,8 @@ function positionAgentDetail(el){
   setBox(agentDetail,'top',top+'px');
 }
 function showAgentDetail(el){
-  const a=currentAgentNamed(el&&el.dataset.agent);if(!a)return;
+  const a=currentAgentNamed(el&&el.dataset.agent);
+  if(!a){hideAgentDetail(el,true);return;}
   const mini=isMiniDetailAnchor(el);
   if(mini&&(!el.isConnected||detailGraph.hasAttribute('hidden')))return;
   if(rosterEditor.isEditing(a.name)||el.matches('.filtered-out,.folded-out')){hideAgentDetail(el);return;}
@@ -7839,16 +7854,24 @@ function showAgentDetail(el){
     bulkActionBusy||permissionChangeBusy,pendingAgentAction(a.name));
   const html=agentDetailHTML(detailModel,mini);
   const focused=agentDetail.contains(document.activeElement)?document.activeElement:null;
+  const effortFocus=focused?.closest('.agent-detail-effort')
+    ?(focused.matches('.effort-reset')?'reset':'range'):null;
   const mount=mini?detailGraphDivider:el;
   agentDetail.toggleAttribute('data-mini-dock',mini);
   if(mount.nextElementSibling!==agentDetail)mount.after(agentDetail);
-  if(detailRendered!==html){
+  // Move the anchor/card above, but keep the live range node when a pointer
+  // drag is in progress. Replacing it would emit a premature change.
+  const dragging=Boolean(agentDetail.querySelector('.effort-control[data-effort-dragging]'));
+  if(detailRendered!==html&&!dragging){
     agentDetail.innerHTML=html;detailRendered=html;
     const effortHost=agentDetail.querySelector('.effort-detail-host');
     if(effortHost)mountEffort(effortHost,detailModel,true);
     const replacement=focused?.matches('[data-browser]')?agentDetail.querySelector(`[data-browser="${focused.dataset.browser}"]`):
       focused?.matches('[data-computer]')?agentDetail.querySelector(`[data-computer="${focused.dataset.computer}"]`):null;
-    if(focused&&focused!==agentDetail&&(!replacement||replacement.disabled))el.focus({preventScroll:true});
+    const effortTarget=effortFocus==='reset'?agentDetail.querySelector('.agent-detail-effort .effort-reset'):
+      effortFocus==='range'?agentDetail.querySelector('.agent-detail-effort .effort-range'):null;
+    if(effortTarget)effortTarget.focus({preventScroll:true});
+    else if(focused&&focused!==agentDetail&&(!replacement||replacement.disabled))el.focus({preventScroll:true});
     else replacement?.focus({preventScroll:true});
   }
   const portrait=mini&&agentDetail.querySelector('.agent-detail-dock-portrait');
@@ -7860,9 +7883,27 @@ function showAgentDetail(el){
   setHidden(agentDetail,false);positionAgentDetail(el);
   if(a.permission_controls||permissionCli(a))loadPermissionApi();
 }
-function hideAgentDetail(el){
+function hideAgentDetail(el,force=false){
   if(detailAnchor!==el)return;
+  // A valid drag keeps the card open, but a target that disappeared must
+  // close even while the pointer is down.
+  if(!force&&agentDetail.querySelector('.effort-control[data-effort-dragging]'))return;
+  if(force){
+    // A removed target cancels the drag: no change from the blur may commit.
+    for(const control of agentDetail.querySelectorAll('.effort-control')){
+      if(control.hasAttribute('data-effort-dragging')){
+        control.removeAttribute('data-effort-dragging');
+        control.setAttribute('data-effort-cancelled','');
+      }
+    }
+    // The next open must mount a fresh control instead of reusing the
+    // cancelled range when the same agent comes back.
+    detailRendered='';
+    const name=el&&el.dataset.agent,state=name&&effortControllers.get(name);
+    if(state)state.editingUntil=0;
+  }
   clearTimeout(detailHideTimer);
+  if(agentDetail.contains(document.activeElement))document.activeElement.blur();
   detailAnchor=null;agentDetail.hidden=true;
 }
 function agentDetailHasFocus(el){
@@ -7873,6 +7914,8 @@ function agentDetailHasFocus(el){
 function scheduleAgentDetailHide(el){
   clearTimeout(detailHideTimer);
   detailHideTimer=setTimeout(()=>{
+    if(!currentAgentNamed(el&&el.dataset.agent)){hideAgentDetail(el,true);return;}
+    if(agentDetail.querySelector('.effort-control[data-effort-dragging]'))return;
     if(!agentDetailHasFocus(el)&&!el.matches(':hover')&&!agentDetail.matches(':hover'))hideAgentDetail(el);
   },160);
 }
@@ -7882,7 +7925,7 @@ function syncMiniAgentDetail(nodes,focusedName){
     const node=nodes.get(previous.dataset.agent);
     if(node)showAgentDetail(node);
     if(node&&detailAnchor===node)scheduleAgentDetailHide(node);
-    else hideAgentDetail(previous);
+    else hideAgentDetail(previous,true);
   }
   const focused=nodes.get(focusedName);
   if(focused){
@@ -8342,12 +8385,14 @@ function effortInfoOf(agent){
 function effortController(agent){
   const info=effortInfoOf(agent);
   let state=effortControllers.get(agent.name);
-  if(!state){state={name:agent.name,views:new Set(),saved:info.value};effortControllers.set(agent.name,state);}
+  if(!state){state={name:agent.name,views:new Set(),saved:info.value,
+    requested:info.value};effortControllers.set(agent.name,state);}
   state.levels=info.levels;state.fallback=info.fallback;state.live=info.live;state.source=info.source;
   if(!effortBusy.has(agent.name)&&performance.now()>(state.editingUntil||0)){
     state.value=info.value;
-    // A pending write is not a committed value yet; keep the last confirmed
-    // one so choosing it again still sends a request.
+    // Both a pending request and a confirmed external change become the new
+    // baseline for the dedupe, so a later revert to the old detent is sent.
+    state.requested=info.value;
     if(info.source!=='pending')state.saved=info.value;
   }
   return state;
@@ -8383,9 +8428,10 @@ async function commitEffort(name,value){
   const state=effortControllers.get(name);
   const agent=currentAgentNamed(name);
   if(!state||!agent||!state.live||effortBusy.has(name))return;
-  // Compare with what the slider currently shows: during pending, the confirmed
-  // value is older and choosing it again must send a real change.
-  if(value===state.value)return;
+  // The slider preview (state.value) has already changed in onChange. Send
+  // only when the release value differs from the last requested value, so a
+  // drag sends once and a pending value can be reverted.
+  if(value===state.requested)return;
   const previous=state.saved;
   effortBusy.add(name);
   try{
@@ -8395,6 +8441,7 @@ async function commitEffort(name,value){
     const result=await postBulkAgentAction('session-action',{
       session:name,action:'effort',value,api,expected:effortExpected(agent)});
     state.value=result.value??value;
+    state.requested=state.value;
     if(result.pending===true){
       // Keep the chosen value on the slider until the plugin acknowledges it.
       state.source='pending';
@@ -8769,7 +8816,7 @@ function renderRoster(){
   const displayed=agents.filter(visible);
   const displayedNames=new Set(displayed.map(agent=>agent.name));
   displayed.forEach(tileFor);
-  tiles.forEach((el,name)=>{if(!displayedNames.has(name)){hideAgentDetail(el);el.remove();tiles.delete(name);}});
+  tiles.forEach((el,name)=>{if(!displayedNames.has(name)){hideAgentDetail(el,true);el.remove();tiles.delete(name);}});
   for(const row of pendingSpawnRows.children)row.hidden=tiles.has(row.dataset.spawnName);
   reconcileBulkSelection(agents);
   noteActivity(liveRosterAgents);
@@ -12027,6 +12074,7 @@ function loadCockpitMarkdown(){
   return Promise.all([loadCockpitAsset('link','href','conversation_view.css'),
     loadCockpitAsset('script','src','conversation_source.js'),
     loadCockpitAsset('script','src','conversation_markdown.js'),
+    loadCockpitAsset('script','src','conversation_document_quote.js'),
     loadCockpitAsset('script','src','conversation_document.js')]);
 }
 const openMailFilePreview=(()=>{

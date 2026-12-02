@@ -271,7 +271,7 @@ def _editor_has_terminal_input(pid, terminal):
     return stat.S_ISCHR(stdin.st_mode) and stdin.st_rdev == tty.st_rdev
 
 
-def confirm_wrapped_editor(view):
+def _foreground_editors(pane_pid, editor, *, terminal=None):
     # WSL can report the shell as the foreground group leader even while its
     # agent is reading. Require that editor in this pane's live foreground group.
     processes = {}
@@ -287,25 +287,84 @@ def confirm_wrapped_editor(view):
         tty, state, command = parts[4:]
         processes[pid] = (group, foreground, tty, state, Path(command).name.lower())
         children.setdefault(parent, []).append(pid)
-    if view.process not in processes:
-        return view
-    _, foreground, tty, _, _ = processes[view.process]
-    if foreground <= 0 or tty == '?':
-        return view
-    pending = children.get(view.process, [])[:]
-    seen = {view.process}
+    if pane_pid not in processes:
+        return
+    _, foreground, tty, _, _ = processes[pane_pid]
+    if foreground <= 0 or tty == '?' or (terminal is not None and tty != terminal):
+        return
+    pending = children.get(pane_pid, [])[:]
+    seen = {pane_pid}
     while pending:
         pid = pending.pop()
         if pid in seen:
             continue
         seen.add(pid)
         pending.extend(children.get(pid, ()))
-        group, active, terminal, state, executable = processes[pid]
-        if (group == foreground == active and terminal == tty and state[0] not in 'TtXZ'
-                and _editor_process(view.editor, pid, executable)
+        group, active, child_tty, state, executable = processes[pid]
+        if (group == foreground == active and child_tty == tty and state[0] not in 'TtXZ'
+                and _editor_process(editor, pid, executable)
                 and _editor_has_terminal_input(pid, tty)):
-            return replace(view, wrapped_editor=True)
+            yield pid
+
+
+def confirm_wrapped_editor(view):
+    if next(_foreground_editors(view.process, view.editor), None) is not None:
+        return replace(view, wrapped_editor=True)
     return view
+
+
+def wrapped_claude_identity(pane_pid, pane_tty):
+    """Bind an unambiguous foreground Claude to the tmux pane and its shell."""
+    from mobile_input import OSObserver
+
+    if not pane_tty.startswith('/dev/') or len(pane_tty) <= len('/dev/'):
+        return None
+    observer = OSObserver()
+    shell = observer.process(pane_pid)
+    if not shell or shell['uid'] != os.getuid() or shell['comm'] not in SHELLS:
+        return None
+    matches = list(_foreground_editors(pane_pid, 'claude', terminal=pane_tty.removeprefix('/dev/')))
+    if len(matches) != 1:
+        return None
+    child = observer.process(matches[0])
+    if not child or child['uid'] != shell['uid']:
+        return None
+    return (pane_pid, pane_tty, shell['birth'], child['pid'], child['birth'])
+
+
+def wrapped_claude_foreground(identity):
+    """Recheck a previously identified editor without scanning the process table."""
+    from mobile_input import OSObserver
+
+    pane_pid, pane_tty, shell_birth, child_pid, child_birth = identity
+    observer = OSObserver()
+    shell = observer.process(pane_pid, terminal=True)
+    child = observer.process(child_pid, terminal=True)
+    if (not shell or not child or shell['birth'] != shell_birth or child['birth'] != child_birth
+            or shell['uid'] != os.getuid() or child['uid'] != shell['uid'] or shell['comm'] not in SHELLS
+            or not 0 < shell['foreground'] < 2**31
+            or shell['foreground'] != child['group'] or child['group'] != child['foreground']):
+        return None
+    try:
+        tty = os.stat(pane_tty)
+    except OSError:
+        return None
+    if (not stat.S_ISCHR(tty.st_mode) or shell['tty'] != child['tty']
+            or shell['tty'] != (tty.st_rdev & 0xffffffff)
+            or not _editor_has_terminal_input(child_pid, pane_tty.removeprefix('/dev/'))):
+        return None
+
+    parent = child['ppid']
+    ancestors = []
+    for _ in range(16):
+        if parent == pane_pid:
+            return shell, child, ancestors
+        ancestor = observer.process(parent)
+        if not ancestor or ancestor['uid'] != shell['uid'] or parent in (0, 1):
+            return None
+        ancestors.append((parent, ancestor['birth']))
+        parent = ancestor['ppid']
+    return None
 
 
 def _slash_selection(lines, plain, start, *, codex):
