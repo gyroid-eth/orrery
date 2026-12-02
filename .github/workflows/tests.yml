@@ -4,6 +4,9 @@ on:
   pull_request:
   push:
     branches: [master]
+  schedule:
+    - cron: '43 3 * * 1'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -20,8 +23,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      # Judge the commits this run adds (see tools/test_no_personal_identifiers.py).
-      ORRERY_HISTORY_RANGE: ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || format('{0}..{1}', github.event.before, github.sha) }}
+      # Inspect added commits for PRs and pushes, or the checked revision's history
+      # for runs without a before SHA (see tools/test_no_personal_identifiers.py).
+      ORRERY_HISTORY_RANGE: >-
+        ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha)
+          || github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000'
+            && format('{0}..{1}', github.event.before, github.sha) || github.sha }}
     steps:
       # Full history: the identifier test reads the commits this run adds.
       - uses: actions/checkout@v4
@@ -35,35 +42,29 @@ jobs:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          docs_only=false
-          # NUL-delimited raw records include file modes. With renames disabled,
-          # both the source and destination of a move are checked.
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] &&
-             git diff --raw --no-renames -z "$PR_BASE...$PR_HEAD" -- > "$RUNNER_TEMP/pr-changes"; then
-            while IFS= read -r -d '' change && IFS= read -r -d '' path; do
-              case "$change" in
-                ':000000 100644 '*|':100644 000000 '*|':100644 100644 '*) ;;
-                *) docs_only=false; break ;;
-              esac
-              case "$path" in
-                *.md|docs/*.png|docs/*.jpg|docs/*.jpeg|docs/*.gif|docs/*.webp|docs/*.svg|changelog.d/README.txt)
-                  docs_only=true ;;
-                *) docs_only=false; break ;;
-              esac
-            done < "$RUNNER_TEMP/pr-changes"
+          scope=all
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            scope=$(python3 scripts/ci_test_scope.py "$PR_BASE" "$PR_HEAD") || scope=all
           fi
-          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+          case "$scope" in
+            docs|mini-graph|backend|transport|startup|all) ;;
+            *) scope=all ;;
+          esac
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            echo "Shadow selection: $scope. The full suite will also run." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Full suite: $GITHUB_EVENT_NAME" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       # Shared target contract: deploy actual Telemetry payload in fixtures.
       - uses: actions/checkout@v4
-        if: steps.scope.outputs.docs_only != 'true'
         with:
           repository: gyroid-eth/orrery-telemetry
           ref: c4d1985c2a0c9587ce412da10f53d8085606912c
           fetch-depth: 0
           path: .telemetry-contract
       - name: Place contract fixtures outside the cockpit checkout
-        if: steps.scope.outputs.docs_only != 'true'
         run: |
           mv .telemetry-contract "$RUNNER_TEMP/telemetry-contract"
           echo "ORRERY_TEST_TELEMETRY_ROOT=$RUNNER_TEMP/telemetry-contract" >> "$GITHUB_ENV"
@@ -75,47 +76,137 @@ jobs:
           cache-dependency-path: bridge/requirements.txt
 
       - uses: actions/setup-node@v4
-        if: steps.scope.outputs.docs_only != 'true'
         with:
           node-version: "22"
 
       # e2e_bridge.py drives its own tmux server (tmux -L orrery-e2e-*)
       - name: Install tmux
-        if: steps.scope.outputs.docs_only != 'true'
         run: sudo apt-get update && sudo apt-get install -y tmux
 
       - name: Install Python dependencies
-        if: steps.scope.outputs.docs_only != 'true'
         run: python -m pip install -r bridge/requirements.txt pytest pytest-asyncio -e "$ORRERY_TEST_TELEMETRY_ROOT/packages/agentstack_mail"
 
+      - name: Prepare test reports
+        run: mkdir -p "$RUNNER_TEMP/ci-test-reports"
+
       - name: Check documentation and publication hygiene
-        if: steps.scope.outputs.docs_only == 'true'
+        id: hygiene
+        if: steps.scope.outputs.scope != 'all'
+        run: >-
+          python -m pytest -q -rs --junitxml="$RUNNER_TEMP/ci-test-reports/hygiene.xml"
+          tools/test_ci_test_scope.py tools/test_docs_index.py tools/test_no_personal_identifiers.py
+
+      - name: Mini Graph unit and browser regressions
+        id: mini_graph
+        if: ${{ !cancelled() }}
+        working-directory: bridge
         run: |
-          python -m pip install pytest
-          python -m pytest -q -rs tools/test_docs_index.py tools/test_no_personal_identifiers.py
+          trap '../scripts/test-browser.sh stop' EXIT
+          browser=$(../scripts/test-browser.sh start)
+          export "$browser"
+          export ORRERY_CDP_URL="$ORRERY_TEST_CDP_URL"
+          python -m pytest -q -rs --junitxml="$RUNNER_TEMP/ci-test-reports/mini-graph.xml" \
+            tests/test_mini_decode_ring.py tests/test_mini_edge_geometry.py tests/test_mini_graph_expand.py \
+            tests/test_mini_orrery_selection.py tests/test_local_provider_badge.py \
+            tests/test_button_language.py tests/test_button_language_browser.py \
+            tests/test_cockpit_idle_dom.py::test_an_unchanged_roster_writes_nothing_to_the_roster \
+            tests/test_cockpit_idle_dom.py::test_a_mail_event_draws_a_line_between_the_two_agents \
+            tests/test_cockpit_header.py::test_header_controls_open_their_existing_surfaces \
+            tests/test_goo_menu.py::test_expand_and_view_are_real_states_on_the_closed_origin \
+            tests/test_goo_menu.py::test_planetarium_opens_from_goo_and_marks_the_tour_step \
+            tests/test_mail_feed_avatar.py::test_mini_comets_show_arrival_ripples_and_subjects_for_each_recipient \
+            tests/test_cockpit_full_tour.py::test_dom_planetarium_and_usage_check_off_when_closed_not_when_opened
+
+      - name: Focused bridge regressions (shadow)
+        id: focused
+        if: ${{ !cancelled() && contains(fromJSON('["backend","transport","startup"]'), steps.scope.outputs.scope) }}
+        working-directory: bridge
+        shell: bash
+        env:
+          SCOPE: ${{ steps.scope.outputs.scope }}
+          ORRERY_E2E_V2: "1"
+        run: |
+          paths=$(python ../scripts/ci_test_scope.py --tests "$SCOPE")
+          [[ -n "$paths" ]]
+          tests=()
+          while IFS= read -r path; do tests+=("$path"); done <<< "$paths"
+          python -m pytest -q -rs --junitxml="$RUNNER_TEMP/ci-test-reports/focused.xml" "${tests[@]}"
 
       - name: bridge tests
-        if: steps.scope.outputs.docs_only != 'true'
+        id: bridge
+        if: ${{ !cancelled() }}
         working-directory: bridge
-        run: python -m pytest -q -rs tests
+        run: python -m pytest -q -rs --junitxml="$RUNNER_TEMP/ci-test-reports/bridge.xml" tests
 
       # Not named test_*, so the step above does not collect it. Its v2
       # contract suite needs ORRERY_E2E_V2=1; the two spawn cases stay off
       # (they would need a fake dashboard) and are reported as skipped.
       - name: bridge e2e (own tmux server)
+        id: bridge_e2e
         # Run even when an earlier suite failed, so one failure hides nothing.
-        if: ${{ !cancelled() && steps.scope.outputs.docs_only != 'true' }}
+        if: ${{ !cancelled() }}
         working-directory: bridge
         env:
           ORRERY_E2E_V2: "1"
-        run: python -m pytest -q -rs tests/e2e_bridge.py
+        run: python -m pytest -q -rs --junitxml="$RUNNER_TEMP/ci-test-reports/bridge-e2e.xml" tests/e2e_bridge.py
 
       - name: tools tests
+        id: tools
         # Run even when an earlier suite failed, so one failure hides nothing.
-        if: ${{ !cancelled() && steps.scope.outputs.docs_only != 'true' }}
-        run: python -m pytest -q -rs tools
+        if: ${{ !cancelled() }}
+        run: python -m pytest -q -rs --junitxml="$RUNNER_TEMP/ci-test-reports/tools.xml" tools
 
       - name: descriptor quality (node)
+        id: descriptor
         # Run even when an earlier suite failed, so one failure hides nothing.
-        if: ${{ !cancelled() && steps.scope.outputs.docs_only != 'true' }}
+        if: ${{ !cancelled() }}
         run: node tools/descriptor_quality_js_test.js
+
+      - name: Compare shadow and full test outcomes
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          SCOPE: ${{ steps.scope.outputs.scope }}
+          DESCRIPTOR: ${{ steps.descriptor.outcome }}
+        run: |
+          python scripts/ci_shadow_report.py "$RUNNER_TEMP/ci-test-reports" "$SCOPE" \
+            "$DESCRIPTOR" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify full test suites and shadow results
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          SCOPE: ${{ steps.scope.outputs.scope }}
+          HYGIENE: ${{ steps.hygiene.outcome }}
+          MINI_GRAPH: ${{ steps.mini_graph.outcome }}
+          FOCUSED: ${{ steps.focused.outcome }}
+          BRIDGE: ${{ steps.bridge.outcome }}
+          BRIDGE_E2E: ${{ steps.bridge_e2e.outcome }}
+          TOOLS: ${{ steps.tools.outcome }}
+          DESCRIPTOR: ${{ steps.descriptor.outcome }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" != pull_request && "$SCOPE" != all ]]; then
+            echo "A $GITHUB_EVENT_NAME run requires full coverage"
+            exit 1
+          fi
+          case "$SCOPE" in
+            docs|mini-graph) hygiene_expected=success; focused_expected=skipped ;;
+            backend|transport|startup) hygiene_expected=success; focused_expected=success ;;
+            all) hygiene_expected=skipped; focused_expected=skipped ;;
+            *) echo "Missing or invalid test scope"; exit 1 ;;
+          esac
+
+          check() {
+            local name=$1 actual=$2 expected=${3:-success}
+            if [[ "$actual" != "$expected" ]]; then
+              echo "$name: expected $expected, got ${actual:-missing}"
+              return 1
+            fi
+          }
+          check hygiene "$HYGIENE" "$hygiene_expected"
+          check mini_graph "$MINI_GRAPH"
+          check focused "$FOCUSED" "$focused_expected"
+          check bridge "$BRIDGE"
+          check bridge_e2e "$BRIDGE_E2E"
+          check tools "$TOOLS"
+          check descriptor "$DESCRIPTOR"
+          echo "Verified full suite (shadow selection: $SCOPE)" >> "$GITHUB_STEP_SUMMARY"
