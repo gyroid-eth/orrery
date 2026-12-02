@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from reader_approval import (ApprovalCoordinator, parse_permission_screen, parse_screen,
+from reader_approval import (ApprovalCoordinator, parse_hermes_approval, parse_permission_screen, parse_screen,
                              permission_matches)
 
 MCP = '''Field 1/1
@@ -297,9 +297,11 @@ class Bridge:
         self.config=SimpleNamespace(session='Fixture',session_created=1,history_dir=tmp_path)
         self._incarnation='bridge-one';self._write_lock=asyncio.Lock();self._closed=False;self.master_fd=1
         self.panes={'%1':True};self.screen=MCP;self.command='codex';self.writes=[];self.unknown=False
-    async def approval_capture_locked(self,pane):
+    async def approval_capture_locked(self,pane,*,styled=False):
         return {'text':self.screen,'command':self.command,'identity':['$1','%1','123','80','24','0','1']}
-    async def approval_keys_locked(self,pane,keys,proof=None):
+    async def approval_keys_locked(self,pane,keys,proof=None,*,authorize=None):
+        if authorize is not None:
+            assert authorize()
         self.writes.append(keys)
         if self.unknown:raise TimeoutError()
 
@@ -324,6 +326,299 @@ def test_shared_question_choice_preserves_validation_and_write_in_identity():
     assert not question_choice.same_question(choice, {**write_in, 'choices': [
         {**option, 'description': 'Detailed output'},
     ]})
+
+
+HERMES_COMMAND = 'printf hermes-fixture'
+HERMES_REASON = 'Review this synthetic command.'
+HERMES_MENU = ('Allow once', 'Allow for this session', 'Add to permanent allowlist', 'Deny')
+# Panel, hint and prompt from the Hermes classic renderer at d923a5eb487.
+HERMES_JA_APPROVAL = (Path(__file__).parent / 'fixtures' / 'hermes-classic-approval-ja.txt').read_text(encoding='utf-8')
+
+
+def hermes_approval(*, command=HERMES_COMMAND, reason=HERMES_REASON, labels=HERMES_MENU,
+                    selected=1, compact=False):
+    width = 56
+    gaps = [] if compact else ['']
+    options = [f"{'❯ ' if i == selected else '  '}{i}. {label}" for i, label in enumerate(labels, 1)]
+    content = ['⚠️  Dangerous Command', *gaps, *command.splitlines(), *gaps, *options, *gaps, reason]
+    rule = '─' * 80
+    return '\n'.join(['╭' + '─' * (width - 2) + '╮',
+        *('│ ' + row.ljust(width - 4) + ' │' for row in content),
+        '╰' + '─' * (width - 2) + '╯', '',
+        '  💻 printf hermes-fixture  (  0.4s · ↓ 2 tok)',
+        '  ↑/↓ to select, Enter to confirm  (298s)',
+        ' ☤ fixture-model │ Context 0%', rule, '⚠ ❯', rule])
+
+
+@pytest.mark.parametrize('labels', [HERMES_MENU, HERMES_MENU[:2] + HERMES_MENU[-1:],
+                                  HERMES_MENU[:1] + HERMES_MENU[-1:]])
+@pytest.mark.parametrize('compact', [False, True])
+def test_hermes_classic_approval_accepts_only_native_once_and_deny(labels, compact):
+    screen = hermes_approval(labels=labels, selected=len(labels), compact=compact)
+    parsed = parse_hermes_approval(screen, 'hermes', 'python3.12')
+    assert parsed['body'] == HERMES_COMMAND and parsed['reason'] == HERMES_REASON
+    assert parsed['selected'] == len(labels) and parsed['default'] == 1
+    assert parsed['choices'] == [{'id': 1, 'label': 'Allow once'}, {'id': len(labels), 'label': 'Deny'}]
+
+
+def test_hermes_classic_japanese_uses_native_selection_and_actions():
+    screen = HERMES_JA_APPROVAL.replace('│ ❯ 1.', '│   1.').replace('│   3.', '│ ❯ 3.')
+    parsed = parse_hermes_approval(screen, 'hermes', 'python3.12')
+    assert parsed['title'] == '危険なコマンド'
+    assert parsed['body'] == HERMES_COMMAND and parsed['reason'] == HERMES_REASON
+    assert parsed['selected'] == 3 and parsed['default'] == 1
+    assert parsed['choices'] == [{'id': 1, 'label': '今回のみ許可'}, {'id': 4, 'label': '拒否'}]
+
+
+@pytest.mark.parametrize('old,new', [
+    ('危険なコマンド', 'Dangerous Command'),
+    ('拒否', 'Deny'),
+    ('↑/↓ で選択、Enter で確定', '↑/↓ to select, Enter to confirm'),
+    (HERMES_REASON, '… (説明を切り詰めました)'),
+])
+def test_hermes_classic_japanese_requires_matching_locale_and_full_screen(old, new):
+    width = max(len(old), len(new))
+    screen = HERMES_JA_APPROVAL.replace(old if old.startswith('↑') else old.ljust(width), new.ljust(width))
+    assert screen != HERMES_JA_APPROVAL
+    assert parse_hermes_approval(screen, 'hermes', 'python3') is None
+
+
+@pytest.mark.parametrize('change', [
+    'top', 'bottom', 'wrapped', 'view', 'long-reason', 'missing-reason',
+    'two-selections', 'missing-selection', 'choice-gap', 'expired', 'ordinary-prompt',
+])
+def test_hermes_classic_incomplete_or_noncurrent_panel_does_not_offer_choices(change):
+    screen = hermes_approval()
+    if change == 'top':
+        screen = '\n'.join(screen.splitlines()[3:])
+    elif change == 'bottom':
+        screen = '\n'.join(row for row in screen.splitlines() if not row.startswith('╰'))
+    elif change == 'wrapped':
+        screen = hermes_approval(command='printf first\nprintf second')
+    elif change == 'view':
+        screen = hermes_approval(labels=HERMES_MENU + ('View full command',))
+    elif change == 'long-reason':
+        screen = hermes_approval(reason='Reason…')
+    elif change == 'missing-reason':
+        screen = hermes_approval(reason='')
+    elif change == 'two-selections':
+        screen = screen.replace('│   2.', '│ ❯ 2.')
+    elif change == 'missing-selection':
+        screen = screen.replace('│ ❯ 1.', '│   1.')
+    elif change == 'choice-gap':
+        screen = screen.replace('│   4.', '│   5.')
+    elif change == 'expired':
+        screen = screen.replace('(298s)', '(0s)')
+    else:
+        screen = screen + '\n☤ other output\n❯'
+    assert parse_hermes_approval(screen, 'hermes', 'hermes') is None
+
+
+def test_hermes_permission_needs_a_verified_hermes_harness_and_current_command():
+    screen = hermes_approval()
+    assert parse_screen(screen, 'hermes') is None
+    assert parse_screen(screen, 'hermes', 'dsh') is None
+    assert parse_hermes_approval(screen, 'hermes', 'zsh') is None
+
+
+def hermes_coordinator(bridge):
+    async def harness(_):
+        return 'hermes'
+    return ApprovalCoordinator(bridge, harness_resolver=harness)
+
+
+@pytest.mark.parametrize('kind', ['hermes', 'command', 'mcp'])
+@pytest.mark.parametrize('late_change,reason', [
+    ('redraw', 'screen_revision_changed'), ('authorization', 'admission_refused'),
+    ('pane-mode', 'admission_refused'),
+])
+def test_live_approval_rechecks_before_first_key_byte(tmp_path, monkeypatch, kind, late_change, reason):
+    import control_server
+    from test_mobile_input import bridge_fixture
+
+    async def run():
+        bridge = bridge_fixture(tmp_path)
+        pane = '%3'
+        text, command = {'hermes': (hermes_approval(), 'hermes'),
+                         'command': (COMMAND, 'codex'), 'mcp': (MCP, 'codex')}[kind]
+        coordinator = hermes_coordinator(bridge) if kind == 'hermes' else ApprovalCoordinator(bridge)
+        owner = object()
+        writes = []
+        live = True
+
+        async def capture_command(args, *, limit=65536):
+            if args[0] == 'display-message':
+                return [f'$2\t{bridge.config.session}\t{pane}\t123\t80\t24\t0\t0\t{command}']
+            assert args[0] == 'capture-pane'
+            return text.splitlines()
+
+        def read_ready():
+            if late_change == 'redraw':
+                bridge._approval_revisions[pane] = 1
+            elif late_change == 'pane-mode':
+                bridge._handle_line(f'%pane-mode-changed {pane}')
+
+        async def write(payload, *, before_first=None):
+            nonlocal live
+            if late_change == 'authorization':
+                live = False
+            if before_first is not None:
+                before_first()
+            writes.append(payload)
+            bridge._pending_blocks.popleft().set_result(control_server.CommandResult(True, []))
+
+        monkeypatch.setattr(control_server, 'admit_command', lambda *args, **kwargs: None)
+        monkeypatch.setattr(bridge, '_approval_command_locked', capture_command)
+        monkeypatch.setattr(bridge, '_read_ready', read_ready)
+        monkeypatch.setattr(bridge, '_write_master', write)
+        view = await coordinator.inspect(pane, owner)
+        assert view['state'] == 'ready'
+        result = await coordinator.answer(pane, owner, view['token'], 1, 'late-change', valid=lambda: live)
+        assert result['state'] == ('terminal' if kind == 'hermes' else 'refused')
+        assert not writes and not bridge._pending_blocks
+        log = (tmp_path / 'approval-actions.jsonl').read_text().splitlines()
+        assert json.loads(log[-1])['refusal_reason'] == reason
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('choice,expected_keys', [(1, ['Enter']), (4, ['Down'] * 3 + ['Enter'])])
+def test_hermes_permission_uses_original_menu_indices_and_sends_once(tmp_path, choice, expected_keys):
+    async def run():
+        bridge = Bridge(tmp_path)
+        bridge.command, bridge.screen = 'hermes', hermes_approval()
+        coordinator = hermes_coordinator(bridge)
+        owner, other = object(), object()
+        view = await coordinator.inspect('%1', owner)
+        other_view = await coordinator.inspect('%1', other)
+        assert view['state'] == other_view['state'] == 'ready'
+        assert view['token'] != other_view['token']
+        stale = await coordinator.answer('%1', other, view['token'], choice, 'wrong-owner')
+        remembered = await coordinator.answer('%1', owner, view['token'], 2, 'remembered')
+        assert stale['state'] == remembered['state'] == 'refused' and not bridge.writes
+        bridge.screen = bridge.screen.replace('(298s)', '(297s)')
+        receipt = await coordinator.answer('%1', owner, view['token'], choice, 'once')
+        assert receipt['state'] == 'sent'
+        assert await coordinator.answer('%1', owner, view['token'], choice, 'once') == receipt
+        assert (await coordinator.answer('%1', other, other_view['token'], choice, 'second'))['state'] == 'refused'
+        assert bridge.writes == [expected_keys]
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('change', ['command', 'reason', 'selection', 'cut', 'already-inspected'])
+def test_hermes_permission_change_requires_terminal_until_closed(tmp_path, change):
+    async def run():
+        bridge = Bridge(tmp_path)
+        bridge.command, bridge.screen = 'hermes', hermes_approval()
+        coordinator = hermes_coordinator(bridge)
+        view = await coordinator.inspect('%1', 'peer')
+        assert view['state'] == 'ready'
+        if change == 'reason':
+            bridge.screen = hermes_approval(reason='A different reason.')
+        elif change == 'selection':
+            bridge.screen = hermes_approval(selected=2)
+        elif change == 'cut':
+            bridge.screen = '\n'.join(bridge.screen.splitlines()[-5:])
+        else:
+            bridge.screen = hermes_approval(command='printf different')
+        if change == 'already-inspected':
+            assert (await coordinator.inspect('%1', 'other'))['state'] == 'ready'
+        stale = await coordinator.answer('%1', 'peer', view['token'], 1, 'stale')
+        assert stale['state'] == 'terminal' and 'token' not in stale and not bridge.writes
+        terminal = await coordinator.inspect('%1', 'peer')
+        assert terminal['state'] == 'terminal' and terminal['choices'] == []
+        bridge.screen = 'Terminal ready.\n❯'
+        assert (await coordinator.inspect('%1', 'peer'))['state'] == 'none'
+        bridge.screen = hermes_approval()
+        assert (await coordinator.inspect('%1', 'peer'))['state'] == 'ready'
+    asyncio.run(run())
+
+
+DSH_APPROVAL = """    ────────────── Awaiting approval · bash ──────────────
+
+      printf fixture
+    Allow this operation with danger-full-access permissions: Fixture reason
+    Allow this operation?
+
+    ❯1. Yes, allow once
+     2. No
+
+    ↑/↓ select · Enter confirm · Esc reject
+                                                      60/131k 0.0%
+   deepseek-v4.1-flash · high · cache 0.0% · work      ctx 0.0% (60/131k)
+   esc to interrupt"""
+
+
+@pytest.mark.parametrize('screen', [
+    DSH_APPROVAL,
+    DSH_APPROVAL.split('    Allow this operation with')[0] + '      printf …',
+    DSH_APPROVAL[DSH_APPROVAL.index('    Allow this operation with'):],
+    '    Allow this operation?\n    ❯ 1. Yes, allow once\n      2. No',
+    DSH_APPROVAL.split('    ↑/↓')[0].replace('Awaiting approval', '⏳ 等待审批')
+    .replace('Allow this operation?', '要允许这次操作吗？')
+    .replace('Yes, allow once', '允许（仅本次）').replace('2. No', '2. 拒绝'),
+], ids=['complete', 'clipped-controls', 'clipped-title', 'numbered-tail', 'chinese'])
+def test_dsh_approval_needs_terminal_and_never_sends_reader_keys(tmp_path, screen):
+    async def run():
+        b=Bridge(tmp_path);b.command='node';b.screen=CHOICE3
+
+        async def harness(pane):
+            return 'dsh'
+
+        owner=object()
+        coordinator=ApprovalCoordinator(b,harness_resolver=harness)
+        previous=await coordinator.inspect('%1',owner)
+        assert previous['state']=='ready' and previous['kind']=='question'
+        b.screen=screen
+        assert parse_screen(screen,'node','dsh') is None
+        stale=await coordinator.answer('%1',owner,previous['token'],1,'old-question')
+        assert stale['state']=='changed'
+        value=await coordinator.inspect('%1',owner)
+        assert (value['state'],value['kind'],value['harness'])==('terminal','permission','dsh')
+        assert value['body']=='' and value['choices']==[] and 'token' not in value
+        fabricated=await coordinator.answer('%1',owner,'fixture-key',1,'fabricated')
+        assert fabricated['state']=='refused'
+        assert b.writes==[]
+
+    asyncio.run(run())
+
+
+DSH_COMPOSERS = (
+    '  ╭──────────────────────────────╮\n  ⌸ ❯                           ⛶\n  ╰──────────────────────────────╯',
+    '  ╭──────────────────────────────╮\n  ⌸ ❯\n  ╰──────────────────────────────╯',
+    ('  ╭────────────────── Fixture ──╮\n  \x1b[1m⌸ ❯ INSERT\x1b[0m a draft'
+     '\n    ❯1. Draft continuation\n  ╰──────────────────────────────╯'),
+)
+
+
+@pytest.mark.parametrize('composer', DSH_COMPOSERS, ids=['expand-button', 'no-expand-button', 'draft'])
+def test_dsh_history_above_current_composer_is_not_a_prompt(tmp_path, composer):
+    from question_screen import dsh_approval_candidate
+
+    async def run():
+        b=Bridge(tmp_path);b.command='node';b.screen=DSH_APPROVAL
+        async def harness(_):
+            return 'dsh'
+
+        owner=object()
+        coordinator=ApprovalCoordinator(b,harness_resolver=harness)
+        assert (await coordinator.inspect('%1',owner))['kind']=='permission'
+
+        b.screen=DSH_APPROVAL+'\n'+composer+'\n   25/131k 0.0%'
+        assert not dsh_approval_candidate(b.screen)
+        assert parse_screen(b.screen,'node','dsh') is None
+        assert await coordinator.inspect('%1',owner)==dict(state='none',message='Prompt closed')
+        assert not coordinator.tokens and not b.writes
+
+        # A complete new panel below the composer is still current.
+        b.screen=composer+'\n'+DSH_APPROVAL
+        assert (await coordinator.inspect('%1',owner))['kind']=='permission'
+        b.screen=DSH_APPROVAL+'\n'+composer+'\n'+CHOICE3
+        ready=await coordinator.inspect('%1',owner)
+        assert ready['state']=='ready' and ready['kind']=='question'
+        assert len(ready['choices'])==3 and not b.writes
+
+    asyncio.run(run())
 
 
 def hermes_question(*, other=False, draft='', question='Which generated report should we use?'):
@@ -593,6 +888,9 @@ def test_native_question_options_require_current_controls(harness,screen,labels,
     assert result['choices'][-1]['other']
     assert not parse_screen(screen+'\n❯ Ordinary composer', 'zsh', harness)
     assert not parse_screen(screen, 'zsh', 'unknown')
+    if harness == 'dsh':
+        same_prompt = parse_screen(screen.replace('Which report?', 'Allow this operation?'), 'zsh', harness)
+        assert same_prompt['kind'] == 'question'
     if multiple:
         assert [item['id'] for item in result['choices'] if item['checked']]==[2]
 

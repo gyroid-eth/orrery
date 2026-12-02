@@ -1,0 +1,23 @@
+{
+ "source": "orrery-telemetry tests/fixtures/native_activity/approval-captures.json (agy cases)",
+ "cases": [
+  {
+   "id": "agy-command",
+   "program": "agy",
+   "version": "1.5.16",
+   "active": "\nRequesting permission for:\n   /usr/bin/printf ORRERY_FIXTURE\n\nRun this command?\n> 1. Yes, run command\n  2. Yes, and always allow in this conversation for commands that start with '/usr/bin/printf'\n  3. Yes, and always allow for commands that start with '/usr/bin/printf' (Persist to settings.json)\n  4. No, cancel\n\n  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command\nesc to cancel                                                                               auto · Gemini 4 Neon · low\n"
+  },
+  {
+   "id": "agy-narrow-command",
+   "program": "agy",
+   "version": "1.5.16",
+   "active": "\nRequesting permission for:\n   /usr/bin/printf ORRERY_FIXTURE\n\nRun this command?\n> 1. Yes, run command\n  2. Yes, and always allow in this conversation for commands that start\nwith '/usr/bin/printf'\n  3. Yes, and always allow for commands that start with '/usr/bin/printf'\n(Persist to settings.json)\n  4. No, cancel\n\n  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command\nesc to cancel                                   auto · Gemini 4 Neon · low\n"
+  },
+  {
+   "id": "agy-command-status-footer",
+   "program": "agy",
+   "version": "1.5.16",
+   "active": "\nRequesting permission for:\n   python3\nfixture/generated/long-example-directory-for-wrapped-command\n/scratch/show_example.py\n\nRun this command?\n> 1. Yes, run command\n  2. Yes, and always allow in this conversation for commands that start with 'python3\nfixture/generated/long-example-directory-for...'\n  3. Yes, and always allow for commands that start with 'python3\nfixture/generated/long-example-directory-for...' (Persist\nto settings.json)\n  4. No, cancel\n\n  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command\nauto · Gemini 4 Neon (High) · high\n"
+  }
+ ]
+}

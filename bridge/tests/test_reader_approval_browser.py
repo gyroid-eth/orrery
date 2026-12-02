@@ -12,7 +12,8 @@ import pytest
 from aiohttp import web, ClientSession
 
 from approval_fixture import fake_pane
-from test_reader_approval import MCP, READ, COMMAND, CHOICE2
+from test_reader_approval import (MCP, READ, COMMAND, CHOICE2, DSH_APPROVAL, HERMES_COMMAND, HERMES_JA_APPROVAL,
+                                  HERMES_REASON, hermes_approval)
 from test_reader_approval_folded import FOLDED, COMMAND as FOLDED_COMMAND, REAL_TEXT, REAL_COMMAND, claude, ready_record, write_reader
 
 FIXTURES = Path(__file__).parent / 'fixtures'
@@ -52,7 +53,8 @@ def approval_browser(fake_pane,tmp_path,monkeypatch):
         async def api(request):
             path=request.path
             harness=await fake_pane.harness(fake_pane.pane)
-            agent=dict(name='ApprovalFixture',program=harness,provider='anthropic' if harness=='claude' else 'openai',running=True,act_state='ask',history_binding='bound')
+            provider = {'claude': 'anthropic', 'agy': 'google'}.get(harness, 'openai')
+            agent=dict(name='ApprovalFixture',program=harness,provider=provider,running=True,act_state='ask',history_binding='bound')
             if path in ('/telemetry/agents','/api/agents'):return web.json_response(dict(agents=state.get('agents_override',[agent])))
             if path=='/telemetry/conversation':return web.json_response(dict(ok=True,agent='ApprovalFixture',provider='codex',mode='cursor',events=[dict(id=str(i),kind='text',role='assistant',text='A recorded explanation. '*20) for i in range(30)],after='tail'))
             if path=='/telemetry/host-platform':return web.json_response(dict(platform='macos'))
@@ -112,6 +114,22 @@ def enter(client):
     client.call('Input.dispatchKeyEvent',type='keyUp',key='Enter',code='Enter',windowsVirtualKeyCode=13)
 
 
+def test_antigravity_approval_opens_current_terminal_without_choices(approval_browser):
+    js, wait, _, pane, _ = approval_browser
+    captures = json.loads(fixture('agy_approval_captures.json'))['cases']
+    screen = next(case['active'] for case in captures if case['id'] == 'agy-command-status-footer')
+    pane.change(screen)
+    wait("document.querySelector('.reader-approval-kind').textContent==='Antigravity · Permission'")
+    assert js("document.querySelector('.reader-approval-main-title').textContent").startswith('Approval needs terminal review')
+    assert js("document.querySelectorAll('.reader-approval-choice').length") == 0
+    assert js("approvalTrace.at(-1).state==='terminal'&&!approvalTrace.at(-1).token")
+    assert js("approvalTrace.at(-1).paneId") == pane.pane
+    js("document.querySelector('.reader-approval-terminal').click()")
+    wait("document.querySelector('.reader-approval').hidden&&!document.querySelector('.conversation-panel:not([hidden])')")
+    assert 'Run this command?' in pane.capture()
+    assert not pane.keys.exists()
+
+
 def test_numbered_choice_dialog_opens_with_buttons_and_answers(approval_browser):
     """A 2-choice artifact dialog is one click away from the waiting pane."""
     js,wait,client,pane,_=approval_browser
@@ -129,6 +147,129 @@ def test_numbered_choice_dialog_opens_with_buttons_and_answers(approval_browser)
     deadline=time.monotonic()+5
     while time.monotonic()<deadline and not pane.result.exists():time.sleep(.025)
     assert json.loads(pane.result.read_text())==dict(selected=2,key='\r')
+
+
+@pytest.mark.parametrize('choice', [1, 4])
+@pytest.mark.parametrize('locale', ['en', 'ja'])
+def test_hermes_classic_shares_the_desktop_approval_band(approval_browser, choice, locale):
+    js, wait, client, pane, _ = approval_browser
+    screen, title, labels = ((HERMES_JA_APPROVAL, '危険なコマンド', ['今回のみ許可', '拒否']) if locale == 'ja'
+                             else (hermes_approval(), 'Dangerous Command', ['Allow once', 'Deny']))
+    pane.change(screen, stay=True)
+    wait("document.querySelector('.reader-approval-kind').textContent==='Hermes · Command'")
+    assert js("document.querySelector('.reader-approval-main-title').textContent") == 'Approval needed'
+    assert js("document.querySelector('.reader-approval-title').textContent") == title
+    assert js("document.querySelector('.reader-approval-full').textContent") == HERMES_COMMAND
+    assert js("document.querySelector('.reader-approval-reason').textContent") == HERMES_REASON
+    assert js("[...document.querySelectorAll('.reader-approval-choice-copy')].map(e=>e.textContent)") == labels
+    root = client.call('DOM.getDocument')['root']['nodeId']
+    for row_id, label in zip((1, 4), labels):
+        selector = f'.reader-approval-choice[data-choice="{row_id}"]'
+        node_id = client.call('DOM.querySelector', nodeId=root, selector=selector)['nodeId']
+        node, = client.call('Accessibility.getPartialAXTree', nodeId=node_id, fetchRelatives=False)['nodes']
+        assert node['role']['value'] == 'button' and node['name']['value'] == label
+    js(f"document.querySelector('.reader-approval-choice[data-choice=\"{choice}\"]').click()")
+    wait("document.querySelector('.reader-approval').textContent.includes('Response sent')")
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and not pane.result.exists():
+        time.sleep(.025)
+    assert json.loads(pane.result.read_text()) == {'selected': choice, 'key': '\r'}
+    assert js("document.querySelectorAll('.reader-approval-choice').length") == 0
+
+
+@pytest.mark.parametrize('screen', [hermes_approval(), HERMES_JA_APPROVAL], ids=['en', 'ja'])
+def test_hermes_classic_clipped_desktop_approval_points_to_terminal(approval_browser, screen):
+    js, wait, _, pane, _ = approval_browser
+    pane.change('\n'.join(screen.splitlines()[-5:]))
+    wait("document.querySelector('.reader-approval').textContent.includes('Approval needs terminal review')")
+    assert js("!document.querySelector('.reader-approval-terminal').hidden")
+    assert js("document.querySelectorAll('.reader-approval-choice').length") == 0
+    assert not pane.keys.exists()
+
+
+@pytest.mark.parametrize('screen', [DSH_APPROVAL, DSH_APPROVAL.splitlines()[0]], ids=['full', 'header-only'])
+def test_dsh_execution_approval_offers_only_the_attached_terminal(approval_browser, screen):
+    js, wait, _, pane, state = approval_browser
+    state['agents_override'] = [dict(name='ApprovalFixture', program='dsh', provider='deepseek',
+                                     running=True, act_state='ask', history_binding='bound')]
+    pane.change(screen, stay=True)
+    wait("document.querySelector('.reader-approval-kind').textContent==='dsh · Permission'")
+    wait("!document.querySelector('.reader-approval-terminal').hidden")
+    assert js("document.querySelectorAll('.reader-approval-choice').length") == 0
+    js("document.querySelector('.reader-approval-terminal').click()")
+    wait("!document.querySelector('.conversation-panel:not([hidden])')")
+    assert not pane.keys.exists()
+
+
+@pytest.mark.parametrize('harness,original', [
+    ('hermes', hermes_approval()), ('hermes', HERMES_JA_APPROVAL), ('codex', COMMAND),
+], ids=['hermes-en', 'hermes-ja', 'codex'])
+def test_stale_reader_command_cannot_confirm_the_replacement(approval_browser, harness, original):
+    js, wait, _, pane, _ = approval_browser
+    marker = 'printf replacement-fixture' if harness == 'hermes' else 'Read a different fixture'
+    changed = (original.replace(HERMES_COMMAND.ljust(len(marker)), marker, 1) if harness == 'hermes'
+               else COMMAND.replace('Read a generated fixture', marker))
+    pane.change(original)
+    expected = 'Hermes · Command' if harness == 'hermes' else 'Codex · Local environment'
+    wait(f"document.querySelector('.reader-approval-kind').textContent==={json.dumps(expected)}")
+    js("if(!document.querySelector('.reader-approval-choice'))document.querySelector('.reader-approval-toggle').click()")
+    wait("!!document.querySelector('.reader-approval-choice[data-choice=\"1\"]')")
+    js("window.heldApproval=[];window.realHandle=handle;"
+       "handle=msg=>msg.type==='output'||msg.type==='approval'&&msg.state==='ready'"
+       "?heldApproval.push(msg):realHandle(msg)")
+    pane.change(changed)
+    deadline = time.monotonic() + 5
+    while marker not in pane.capture():
+        assert time.monotonic() < deadline
+        time.sleep(.02)
+    js("document.querySelector('.reader-approval-choice[data-choice=\"1\"]').click()")
+    message = ('Approval needs terminal review' if harness == 'hermes' else 'Approval changed')
+    wait(f"document.querySelector('.reader-approval').textContent.includes({json.dumps(message)})")
+    assert not pane.keys.exists()
+    assert js("document.querySelectorAll('.reader-approval-choice').length") == 0
+
+
+@pytest.mark.parametrize('text,kind,choice,labels,receipt', [
+    (COMMAND, 'Codex · Local environment', 1, ['Yes, proceed (y)',
+        "Yes, and don't ask again for commands that start with `/bin/bash ~/fixture/run.sh` (p)",
+        'No, and tell Codex what to do differently (esc)'], {'selected': 1, 'key': 'y'}),
+    (COMMAND, 'Codex · Local environment', 2, None, {'selected': 1, 'key': 'p'}),
+    (COMMAND, 'Codex · Local environment', 3, None, {'selected': 1, 'key': '\x1b'}),
+    (MCP, 'Codex · MCP tool', 1, ['Allow', 'Allow for this session', 'Always allow', 'Cancel'],
+     {'selected': 1, 'key': '\r'}),
+    (MCP, 'Codex · MCP tool', 2, None, {'selected': 2, 'key': '\r'}),
+    (MCP, 'Codex · MCP tool', 3, None, {'selected': 3, 'key': '\r'}),
+    (MCP, 'Codex · MCP tool', 4, None, {'selected': 4, 'key': '\r'}),
+])
+def test_desktop_codex_approval_uses_exact_pane_choices(approval_browser, text, kind, choice, labels, receipt):
+    js, wait, _, pane, _ = approval_browser
+    # The browser fixture opens with MCP ready. Use a distinct argument and
+    # wait for it so a click never races the old card's first token.
+    if text == MCP:
+        pane.change(text.replace('message_id: 9', 'message_id: 17'), stay=True)
+        wait("document.querySelector('.reader-approval-full').textContent.includes('message_id: 17')")
+    else:
+        pane.change(text, stay=True)
+    wait(f"document.querySelector('.reader-approval-kind').textContent==={json.dumps(kind)}")
+    js("if(!document.querySelector('.reader-approval-choice'))document.querySelector('.reader-approval-toggle').click()")
+    wait(f"!!document.querySelector('.reader-approval-choice[data-choice=\"{choice}\"]')")
+    if labels is not None:
+        assert js("[...document.querySelectorAll('.reader-approval-choice')].map(e=>e.title)") == labels
+        keyboard = ['Y', 'P', 'Esc'] if text == COMMAND else ['1', '2', '3', '4']
+        assert js("[...document.querySelectorAll('.reader-approval-choice kbd')].map(e=>e.textContent)") == keyboard
+    js(f"document.querySelector('.reader-approval-choice[data-choice=\"{choice}\"]').click()")
+    wait("document.querySelector('.reader-approval').textContent.includes('Response sent')")
+    deadline = time.monotonic() + 5
+    while not pane.result.exists():
+        assert time.monotonic() < deadline
+        time.sleep(.02)
+    assert json.loads(pane.result.read_text()) == receipt
+    received = b''.join(bytes(json.loads(line)) for line in pane.keys.read_text().splitlines())
+    if text == COMMAND:
+        assert received == receipt['key'].encode()
+    else:
+        assert received.count(b'\r') == 1
+    assert js("document.querySelectorAll('.reader-approval-choice').length") == 0
 
 
 def test_two_enters_allow_once_and_keep_focus(approval_browser):

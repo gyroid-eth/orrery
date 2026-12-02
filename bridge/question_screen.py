@@ -27,13 +27,32 @@ DSH_EDITOR = re.compile(r'^    (❯| )✎ (Custom answer|自定义回答)[:：](
 DSH_SCROLL = re.compile(r'^    [↑↓][○◉●] ')
 DSH_CHOICE = ('↑/↓ select', '↑/↓ 选择')
 DSH_OTHER = ('Type answer', '输入回答')
+DSH_APPROVAL_HEADER = re.compile(r'^─{3,} (?:Awaiting approval|⏳ 等待审批) · .+')
+DSH_APPROVAL_HINT = re.compile(
+    r'^↑/↓(?:/Tab)? (?:select · Enter confirm · (?:on No, type a reason · )?Esc reject'
+    r'|选择 · Enter 确认 · (?:选中拒绝后可输入理由 · )?Esc 拒绝)$')
+DSH_APPROVAL_OPTIONS = {
+    'Allow this operation?': {'Yes, allow once', 'No'},
+    '要允许这次操作吗？': {'允许（仅本次）', '拒绝'},
+}
+DSH_COMPOSER_TOP = re.compile(r'^╭─{3,}(?: .+ ──)?╮$')
+DSH_COMPOSER_BOTTOM = re.compile(r'^╰─{3,}╯$')
+DSH_COMPOSER_ROW = re.compile(r'^⌸ +❯(?: +.*)?$')
+DSH_COMPOSER_EXPAND_ROW = re.compile(r'^⌸\s+❯.*\s+⛶$')
 AGY_HEADER = re.compile(r'^Question ([1-9][0-9]?)/([1-9][0-9]?): (.+)$')
 AGY_OPTION = re.compile(r'^(> |  )([1-9])\. (?:\[([ x])\] )?(.+)$')
 AGY_STATUS = re.compile(r'^esc to cancel(?: +(?:plan|auto|accept-edits) · [^·]+ · [a-z]+)?$')
 AGY_SINGLE = '↑/↓ Navigate · enter Select · esc Skip'
 AGY_MULTIPLE = '↑/↓ Navigate · space Toggle · enter Submit · esc Skip'
 AGY_EDITOR = 'enter Submit · esc Back'
+AGY_APPROVAL_PROMPT = 'Run this command?'
+AGY_APPROVAL_CONTROLS = '↑/↓ Navigate · tab Amend · ctrl+g edit/expand command'
+AGY_APPROVAL_STATUS = re.compile(r'^(?:plan|auto|accept-edits) · [^·]+ · [a-z]+$')
 STATUS = re.compile(r'^(?:[^│]+ │ )?☤ \S')
+HERMES_APPROVAL_HINT = re.compile(
+    r'(?:(?P<en>↑/↓ to select, Enter to confirm)|(?P<ja>↑/↓ で選択、Enter で確定))'
+    r'(?: +\(\d{1,6}s\))?')
+HERMES_APPROVAL_PROMPT = re.compile(r'⚠\ufe0f? +❯')
 SINGLE = ('↑/↓ to select, Enter to lock, Tab next question',
           '↑/↓ で選択、Enter で確定、Tab で次の質問')
 FREE = ('type your answer and press Enter', '回答を入力して Enter を押してください')
@@ -793,10 +812,100 @@ def panel_candidate(text):
     return any(cue in text for cue in PANEL_CUES)
 
 
+def dsh_current_screen(text):
+    """Keep rows below the newest native composer, outside its draft."""
+    if '⌸' not in text:
+        return text
+    rows = text.splitlines(keepends=True)
+    start = max(0, len(rows) - 96)
+    plain = [SGR.sub('', row).strip() for row in rows[start:]]
+    in_composer = False
+    end = 0
+    for i, row in enumerate(plain):
+        if DSH_COMPOSER_TOP.fullmatch(row):
+            in_composer = i + 1 < len(plain) and DSH_COMPOSER_ROW.fullmatch(plain[i + 1]) is not None
+            if in_composer:
+                # Without the bottom border, the remaining rows may be draft text.
+                end = len(plain)
+        elif DSH_COMPOSER_BOTTOM.fullmatch(row):
+            if in_composer:
+                end = i + 1
+            in_composer = False
+    return ''.join(rows[start + end:]) if end else text
+
+
+def dsh_approval_candidate(text):
+    """Recognize native approval chrome for a Terminal-only handoff."""
+    labels = set()
+    for row in reversed(SGR.sub('', dsh_current_screen(text)).splitlines()[-96:]):
+        row = row.strip()
+        if DSH_HEADER.fullmatch(row) or DSH_COMPOSER_EXPAND_ROW.fullmatch(row):
+            return False
+        if DSH_APPROVAL_HEADER.fullmatch(row) or DSH_APPROVAL_HINT.fullmatch(row):
+            return True
+        if row in DSH_APPROVAL_OPTIONS and DSH_APPROVAL_OPTIONS[row] <= labels:
+            return True
+        if option := NUMBERED_ROW.fullmatch(row):
+            labels.add(option[3])
+    return False
+
+
+def agy_approval_candidate(text):
+    """Recognize the active run-command menu for terminal review only."""
+    tail = [row.strip() for row in SGR.sub('', text).splitlines() if row.strip()][-40:]
+    if tail and (AGY_STATUS.fullmatch(tail[-1]) or AGY_APPROVAL_STATUS.fullmatch(tail[-1])):
+        tail.pop()
+    if len(tail) >= 2 and ' '.join(tail[-2:]) == AGY_APPROVAL_CONTROLS:
+        tail[-2:] = [AGY_APPROVAL_CONTROLS]
+    if tail and tail[-1] == AGY_APPROVAL_CONTROLS:
+        return True
+    if tail and tail[-1].startswith('↑/↓ Navigate') and AGY_APPROVAL_CONTROLS.startswith(tail[-1]):
+        tail.pop()
+    # A clipped capture can end on the choices. Accept wrapped lines only
+    # between consecutive choices where the preceding label can wrap.
+    next_number = None
+    wrapped = False
+    for row in reversed(tail):
+        option = NUMBERED_ROW.fullmatch(row)
+        if option is None:
+            if row == AGY_APPROVAL_PROMPT:
+                return not wrapped
+            if next_number is None or next_number == 1 or row.endswith(('?', '？')):
+                return False
+            wrapped = True
+            continue
+        number = int(option[2])
+        if next_number is not None and number + 1 != next_number:
+            return False
+        if option[3].startswith('Yes, and always allow '):
+            return True
+        if wrapped:
+            return False
+        if option[3] == 'Yes, run command':
+            return True
+        next_number = number
+    return False
+
+
 def question_candidate(text):
     text = SGR.sub('', text)
     return (any(cue in text for cue in PANEL_CUES)
-            or bool(re.search(r'(?m)^ {0,6}[›❯>] ?[1-9]\. \S', text)))
+            or bool(re.search(r'(?m)^ {0,6}[›❯>] ?[1-9]\. \S', text))
+            or agy_approval_candidate(text)
+            or hermes_approval_locale(text.splitlines()) is not None)
+
+
+def hermes_approval_locale(rows):
+    """Identify the classic approval locale from its footer, even if the box is cut."""
+    tail = [row.strip() for row in rows if row.strip()][-5:]
+    if len(tail) != 5:
+        return None
+    hint, status, top, prompt, bottom = tail
+    match = HERMES_APPROVAL_HINT.fullmatch(hint)
+    if (match and STATUS.match(status) and RULE.fullmatch(top) and top == bottom
+            and HERMES_APPROVAL_PROMPT.fullmatch(prompt)):
+        return match.lastgroup
+    return None
 
 
 def parse_question(text, harness):

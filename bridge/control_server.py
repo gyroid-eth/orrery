@@ -440,7 +440,7 @@ class TmuxControlBridge:
         self._incarnation = uuid.uuid4().hex
         self._approval_revisions: dict[str, int] = {}
         self._approval_layout_revision = 0
-        self._approval_captures: dict[str, tuple[int, tuple | None]] = {}
+        self._approval_captures: dict[str, tuple[tuple[int, int], tuple | None]] = {}
         self._approval_observations: dict[asyncio.Future, str] = {}
         self.master_fd: int | None = None
         self.process: subprocess.Popen[bytes] | None = None
@@ -1579,7 +1579,7 @@ class TmuxControlBridge:
         fields = self._WRAPPED_APPROVAL_FIELDS if wrapped_claude else self._APPROVAL_FIELDS
         args = ['display-message', '-p', '-t', pane_id, fields]
         for _ in range(3):
-            revision = self._approval_revisions.get(pane_id, 0)
+            revision = self._approval_generation(pane_id)
             before = await self._approval_command_locked(args, limit=4096)
             if len(before) != 1:
                 break
@@ -1605,9 +1605,9 @@ class TmuxControlBridge:
                     meta.append(foreground)
                 else:
                     foreground = None
-            # Output received during either capture or process observation
-            # invalidates the text and its authorization together.
-            if revision != self._approval_revisions.get(pane_id, 0):
+            # Output or a layout/mode change during capture invalidates the
+            # text and its authorization together.
+            if revision != self._approval_generation(pane_id):
                 continue
             self._approval_captures[pane_id] = (revision, foreground)
             return dict(text=text, command=command, identity=meta)
@@ -1655,8 +1655,9 @@ class TmuxControlBridge:
                 if (metadata != [expected]
                         or await asyncio.to_thread(wrapped_claude_identity, pid, tty) != foreground):
                     raise RuntimeError('approval foreground process changed before key write')
-            if redraw is None and revision != self._approval_revisions.get(pane_id, 0):
-                stage = 'screen_revision_changed'
+            if redraw is None and revision != self._approval_generation(pane_id):
+                stage = ('admission_refused' if revision is not None and revision[1] != self._approval_layout_revision
+                         else 'screen_revision_changed')
                 raise RuntimeError('approval screen changed before key write')
         except Exception:
             raise ApprovalNotSent(stage) from None
@@ -1673,10 +1674,9 @@ class TmuxControlBridge:
             self._read_ready()
             if self.master_fd is None or self._closed:
                 raise ApprovalNotSent('target_unavailable')
-            if redraw is not None and self._approval_layout_revision != layout:
+            generation = self._approval_generation(pane_id)
+            if generation[1] != revision[1]:
                 raise ApprovalNotSent('admission_refused')
-            generation = (self._approval_generation(pane_id) if redraw is not None else
-                          self._approval_revisions.get(pane_id, 0))
             if generation != revision:
                 raise ApprovalNotSent('screen_revision_changed')
 
