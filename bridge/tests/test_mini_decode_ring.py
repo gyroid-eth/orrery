@@ -56,6 +56,18 @@ const angle=name=>{
 };
 """
 
+ANIMATION_DEADLINE = """
+const withAnimationDeadline=async measure=>{
+  const limit=1500,deadline=performance.now()+limit;
+  let timer;
+  const timeout=new Promise((_,reject)=>{
+    timer=setTimeout(()=>reject(new Error('Animation did not advance before the test deadline')),limit);
+  });
+  try{return await Promise.race([measure(deadline),timeout]);}
+  finally{clearTimeout(timer);}
+};
+"""
+
 
 def _angle_error(a, b):
     return abs((a - b + 180) % 360 - 180)
@@ -136,20 +148,26 @@ def test_rebuild_keeps_the_decode_ring_animating(decode_browser):
       document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
       return true;
     })()""")
-    after = evaluate("""(async()=>{
+    after = evaluate("""(async()=>{%s
       const ring=document.querySelector('#orrery [data-agent="T16"] .mini-motion-ring');
       const animation=ring.getAnimations()[0];
-      const start=animation&&animation.currentTime;
       const now=performance.now();
       const cs=getComputedStyle(ring);
-      const beforeTransform=cs.transform;
-      const delay=parseFloat(cs.animationDelay)*1000;
-      await new Promise(resolve=>setTimeout(resolve,80));
-      return {duration:parseFloat(cs.animationDuration),start,now,delay,
-        end:animation&&animation.currentTime,transform:beforeTransform,
-        afterTransform:getComputedStyle(ring).transform,
-        spinning:Boolean(animation)&&animation.playState==='running'};
-    })()""")
+      const phase={duration:parseFloat(cs.animationDuration),now,delay:parseFloat(cs.animationDelay)*1000};
+      if(!animation)return {...phase,spinning:false};
+      const samples=await withAnimationDeadline(async deadline=>{
+        await animation.ready;
+        const start=animation.currentTime,transform=getComputedStyle(ring).transform;
+        let end,afterTransform;
+        do{
+          await new Promise(requestAnimationFrame);
+          end=animation.currentTime;
+          afterTransform=getComputedStyle(ring).transform;
+        }while((!(end>start)||afterTransform===transform)&&performance.now()<deadline);
+        return {start,end,transform,afterTransform,spinning:animation.playState==='running'};
+      });
+      return {...phase,...samples};
+    })()""" % ANIMATION_DEADLINE)
 
     assert after['duration'] != before['duration']
     assert after['spinning']
@@ -229,23 +247,26 @@ def test_left_pane_ring_uses_fresh_working_rates_and_static_width(decode_browser
 
 def test_left_pane_ring_rate_change_keeps_angle_and_changes_velocity(decode_browser):
     _, evaluate = decode_browser
-    result = evaluate("""(async()=>{%s
+    result = evaluate("""(async()=>{%s%s
       const name='T4';
       const animation=spin(name);
       await animation.ready;
       const sample=()=>({angle:angle(name),time:document.timeline.currentTime});
-      const wait=()=>new Promise(resolve=>setTimeout(resolve,90));
+      const wait=from=>withAnimationDeadline(async deadline=>{
+        while(document.timeline.currentTime-from.time<90&&performance.now()<deadline)
+          await new Promise(requestAnimationFrame);
+      });
       const start=sample();
-      await wait();
+      await wait(start);
       const slow=sample();
       animation.currentTime=1250;
       const before=sample();
       liveRosterAgents=liveRosterAgents.map(agent=>agent.name===name?{...agent,decode_tps:1024}:agent);
       renderRoster();
       const after=sample();
-      await wait();
+      await wait(after);
       return {start,slow,before,after,fast:sample(),sameAnimation:spin(name)===animation};
-    })()""" % ROSTER_RING)
+    })()""" % (ROSTER_RING, ANIMATION_DEADLINE))
 
     assert result['sameAnimation']
     assert _angle_error(result['before']['angle'], 90) < 1
