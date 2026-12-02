@@ -142,16 +142,13 @@ def test_rebuild_keeps_the_decode_ring_animating(decode_browser):
       const ring=document.querySelector('#orrery [data-agent="T16"] .mini-motion-ring');
       return {duration:parseFloat(getComputedStyle(ring).animationDuration)};
     })()""")
-    evaluate("""(()=>{
+    after = evaluate("""(async()=>{%s
       currentAgents=currentAgents.map(agent=>agent.name==='T16'
         ?{...agent,decode_tps:20}:agent);
       document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
-      return true;
-    })()""")
-    after = evaluate("""(async()=>{%s
+      const now=performance.now();
       const ring=document.querySelector('#orrery [data-agent="T16"] .mini-motion-ring');
       const animation=ring.getAnimations()[0];
-      const now=performance.now();
       const cs=getComputedStyle(ring);
       const phase={duration:parseFloat(cs.animationDuration),now,delay:parseFloat(cs.animationDelay)*1000};
       if(!animation)return {...phase,spinning:false};
@@ -252,19 +249,24 @@ def test_left_pane_ring_rate_change_keeps_angle_and_changes_velocity(decode_brow
       const animation=spin(name);
       await animation.ready;
       const sample=()=>({angle:angle(name),time:document.timeline.currentTime});
-      const wait=from=>withAnimationDeadline(async deadline=>{
-        while(document.timeline.currentTime-from.time<90&&performance.now()<deadline)
+      const wait=(from,period)=>withAnimationDeadline(async deadline=>{
+        let elapsed;
+        do{
           await new Promise(requestAnimationFrame);
+          elapsed=document.timeline.currentTime-from.time;
+          // A full turn can look identical to a stopped ring.
+        }while((elapsed<90||Math.abs(elapsed-Math.round(elapsed/period)*period)<30)
+          &&performance.now()<deadline);
       });
       const start=sample();
-      await wait(start);
+      await wait(start,5000);
       const slow=sample();
       animation.currentTime=1250;
       const before=sample();
       liveRosterAgents=liveRosterAgents.map(agent=>agent.name===name?{...agent,decode_tps:1024}:agent);
       renderRoster();
       const after=sample();
-      await wait(after);
+      await wait(after,450);
       return {start,slow,before,after,fast:sample(),sameAnimation:spin(name)===animation};
     })()""" % (ROSTER_RING, ANIMATION_DEADLINE))
 
@@ -275,6 +277,7 @@ def test_left_pane_ring_rate_change_keeps_angle_and_changes_velocity(decode_brow
         initial, final = result[start], result[end]
         elapsed = final['time'] - initial['time']
         assert elapsed >= 30
+        assert _angle_error(final['angle'], initial['angle']) > 2, result
         expected = initial['angle'] + 360 * elapsed / duration
         assert _angle_error(final['angle'], expected) < 2, result
 
