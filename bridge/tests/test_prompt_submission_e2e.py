@@ -488,8 +488,8 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
                             assert result == 'unknown' and reasons == ['screen_changed_before_key']
                         assert not entered.exists() and (await get_view()).selected_command == '/logout'
                         return
-                    if state == 'slash-candidate' and not generation:
-                        pytest.skip('native candidate navigation requires tmux pane output generation')
+                    if state in ('slash-candidate', 'wrong-modal') and not generation:
+                        pytest.skip('native candidate confirmation requires tmux pane output generation')
                     if preparing:
                         option = submission.MCP_PREPARING
                         assert call('set-option', '-p', '-t', pane, option, '1').returncode == 0
@@ -563,8 +563,10 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
                         if legacy:
                             texts = ('> Earlier message\n\nHere is my reply.',) if legacy == 'wrapper' else (
                                 f'printf touched > {entered}\n:',)
-                        if harness == 'agy' and not generation:
-                            texts = [text for text in texts if text not in COMMANDS['agy']]
+                        if not generation and not rejected:
+                            # A busy Claude composer can send /compact as text without a picker.
+                            literal = (('/compact',) if harness == 'claude' and state == 'busy' else ())
+                            texts = [text for text in texts if text not in COMMANDS[harness] or text in literal]
                         for text in texts:
                             expected = 'accepted'
                             if rejected:

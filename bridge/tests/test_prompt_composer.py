@@ -23,6 +23,56 @@ def terminal(cockpit):
     return js, wait, client
 
 
+@pytest.mark.parametrize('harness,program,prefix', [
+    ('claude-code', 'claude', '/'), ('codex-cli', 'codex', '$'),
+    ('dsh-tui', 'dsh', '/'), ('hermes', 'hermes', '/'), ('antigravity-cli', 'agy', '/'),
+])
+@pytest.mark.parametrize('name', ['log', 'delegate'])
+def test_composer_routes_a_selected_skill_and_guards_wrong_prefix(cockpit, harness, program, prefix, name):
+    js, wait, _ = terminal(cockpit)
+    fixture = json.dumps(dict(harness=harness, prefix=prefix, name=name))
+    result = js('''(({harness, prefix, name}) => {
+      currentAgents[0].program = harness;
+      const context = composerVocabulary();
+      skillCatalogs.set(context.key, {
+        items:[{name, kind:'skill', description:'Fixture skill.'}], prefix, expires:Infinity,
+      });
+      const token = prefix + name;
+      const wrong = (prefix === '$' ? '/' : '$') + name;
+      promptInput.value = wrong;
+      sendPrompt();
+      const guarded = !sendGuard.hidden && !packets.some(packet => packet.type === 'submit-prompt');
+      const fix = inspectPrompt(wrong, context)?.fix;
+      promptInput.focus();
+      promptInput.value = token;
+      promptInput.setSelectionRange(token.length, token.length);
+      updateSlashMenu(false);
+      const selected = !slashMenu.hidden && slashMenu.querySelector('.sm-it.sel .sm-name')?.textContent;
+      promptInput.dispatchEvent(new KeyboardEvent('keydown', {key:'Tab', bubbles:true, cancelable:true}));
+      const draft = promptInput.value;
+      void sendPrompt();
+      return {program:context.program, guarded, selected, draft, fix};
+    })(FIXTURE)'''.replace('FIXTURE', fixture))
+    token = prefix + name
+    assert result == dict(program=program, guarded=True, selected=token, draft=token + ' ', fix=token)
+    wait("!promptBusy && packets.some(packet => packet.type === 'submit-prompt')")
+    # A trailing space lets Codex submit the literal skill token directly.
+    expected = token + ' ' if prefix == '$' else token
+    assert js("packets.filter(packet => packet.type === 'submit-prompt').map(packet => packet.data)") == [expected]
+
+
+def test_session_and_account_commands_require_confirmation(cockpit):
+    js, _, _ = terminal(cockpit)
+    assert js("""['claude', 'codex', 'dsh', 'hermes', 'agy'].every(program => {
+      const context = {...composerVocabulary(), program};
+      return ['login', 'logout', 'clear', 'exit', 'quit'].every(name =>
+        [name, name.toUpperCase()].every(value =>
+          inspectPrompt('/' + value, context)?.reason?.includes('<code>/' + value + '</code>')));
+    })""")
+    js("currentAgents[0].program='antigravity-cli';promptInput.value='/logout';sendPrompt()")
+    assert js("!sendGuard.hidden && !packets.some(packet => packet.type === 'submit-prompt')")
+
+
 @pytest.mark.parametrize('status,reason', [
     ('accepted', None),
     ('completion-mismatch', 'Terminal selected a different slash command'),

@@ -11294,9 +11294,12 @@ function pushPromptHistory(text){
    done the moment the TUI reads them: `/log` at Codex completes to /logout
    and the session is gone before any toast could warn about it. */
 const DESTRUCTIVE_COMMANDS={
-  codex:['logout','quit','exit','new','clear'],
-  claude:['clear','logout','exit','quit'],
-  gemini:['clear','exit','quit'],agy:['clear','exit','quit'],
+  codex:['login','logout','quit','exit','new','clear'],
+  claude:['login','logout','clear','exit','quit'],
+  dsh:['login','logout','clear','exit','quit'],
+  hermes:['login','logout','clear','exit','quit'],
+  gemini:['login','logout','clear','exit','quit'],
+  agy:['login','logout','clear','exit','quit'],
 };
 const OFFLINE_CODEX_COMMANDS=new Set(['compact','model','approvals','permissions','status','skills','help','review','mcp','plan','diff','copy','resume']);
 function skillToken(text){
@@ -11306,14 +11309,17 @@ function skillToken(text){
 function inspectPrompt(text,context=composerVocabulary()){
   const {program}=context;
   const destructiveCommands=DESTRUCTIVE_COMMANDS[program]||[];
-  const destructiveReason=word=>`<code>${esc(word)}</code> can end or reset the ${esc(program)} session.`;
+  const destructiveReason=(word,name)=>['login','logout'].includes(name)
+    ?`<code>${esc(word)}</code> can change the ${esc(program)} account.`
+    :`<code>${esc(word)}</code> can end or reset the ${esc(program)} session.`;
   const token=skillToken(text);
   if(!token){
     // Keep confirmation for commands followed by punctuation. The strict
     // skill token parser must never rewrite a malformed command.
     const word=/^\s*(\/([A-Za-z0-9_]+)\b\S*)/.exec(text);
-    return word&&destructiveCommands.includes(word[2])?
-      {reason:destructiveReason(word[1]),fix:null,fixLabel:null}:null;
+    const name=word?.[2].toLowerCase();
+    return word&&destructiveCommands.includes(name)?
+      {reason:destructiveReason(word[1],name),fix:null,fixLabel:null}:null;
   }
   const items=catalogFor(context).items;
   const name=token.name;
@@ -11322,11 +11328,12 @@ function inspectPrompt(text,context=composerVocabulary()){
     program==='codex'&&OFFLINE_CODEX_COMMANDS.has(name);
   const right=skillPrefix(context);
   const command=token.prefix==='/';
+  const commandName=name.toLowerCase();
   const destructive=destructiveCommands.some(value=>
-    value===name||program==='codex'&&!builtin&&value.startsWith(name));
+    value===commandName||program==='codex'&&!builtin&&value.startsWith(commandName));
   const fix=skill&&token.prefix!==right?text.slice(0,token.start)+right+name+text.slice(token.end):null;
   if(command&&destructive)return {
-    reason:destructiveReason('/'+name),
+    reason:destructiveReason('/'+name,commandName),
     fix,fixLabel:fix?`Use ${right}${name}`:null,
   };
   if(command&&builtin)return null;

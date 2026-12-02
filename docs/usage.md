@@ -383,20 +383,24 @@ IME composition 中の Enter は誤送信を避ける guard があります。�
 
 ### skill と command の候補
 
-入力が `/` か `$` で始まると、送信先の CLI の候補が最大8件出ます。`↑` / `↓` で選び、`Tab` か `Enter` で入力欄に入れます。組み込みコマンドは `/` を付けます。skill は CLI に合わせ、Claude と Antigravity は `/`、Codex は `$` を付けます。
+入力が `/` か `$` で始まると、送信先の CLI の候補が最大8件出ます。`↑` / `↓` で選び、`Tab` か `Enter` で入力欄に入れます。組み込みコマンドは `/` を付けます。skill には、Codex では `$`、Claude・dsh・Hermes・Antigravity・Gemini では `/` を付けます。
 
 | 送信先 | skill を探す場所 | built-in |
 | --- | --- | --- |
 | Claude Code | `~/.claude/skills` | compact / clear / model / mcp / resume / help |
-| Codex CLI | 対象 pane の `CODEX_HOME` と作業フォルダーを使う native カタログ。対象を照合できないときは組み込み候補のみ | compact / new / model / approvals / status / help |
+| Codex CLI | 対象 pane の `CODEX_HOME` と作業フォルダーを使う native カタログ。作業フォルダーを照合できない場合は組み込みコマンドとユーザーの skill を表示 | compact / new / model / approvals / status / help |
+| dsh | `~/.agentstack/skills` と Claude の skill ディレクトリ。同名の場合は Claude 側を優先 | — |
+| Hermes | `~/.agentstack/skills` | — |
 | Antigravity CLI | `~/.gemini/antigravity-cli/skills` | compact / skills / help |
 | Gemini | `~/.gemini/skills` | compress / clear / model / mcp / stats / help |
 
-dsh と Hermes では端末側の slash 候補を検証します。composer 独自の skill 候補一覧はありません。
-
 ![Codex の入力欄で / を打つと、/approvals と $review-pr が候補に並ぶ](images/cockpit_skill_menu.png)
 
-単独の slash command は、候補から選んだときに付く末尾の空白を除いて送ります。引数付きなら入力した形で送ります。端末に候補が出ない場合（Antigravity の `No matches` を含む）は、端末の入力と command が一致すれば送ります。別の候補が選ばれている場合や、候補を確認できない場合は下書きを残し、送信を見送ります。
+単独の slash command は、候補から選んだときに付く末尾の空白を除いて送ります。引数付きなら入力した形で送ります。端末に候補が出ない場合（Antigravity の `No matches` を含む）は、端末の入力と command の一致を確認して送ります。
+
+Antigravity・dsh・Hermes では、入力と完全に一致する候補が端末に一つだけ見えている場合に、最大3回の移動で候補を選びます。移動のたびに選択が想定どおり変わったか確認します。Codex の `$` ピッカーでは、一致した skill を挿入し、ピッカーが閉じて同じ skill が入力欄に残っていることを確認してから送ります。
+
+候補の移動と確定には、tmux が画面の変化を判定できる出力世代情報が必要です。候補を確認できない場合や、出力世代を取得できない場合は下書きを残します。出力世代がない環境では、下記の確認対象に補完されうる単独の slash command も送信を見送ります。
 
 `/help` や `/model` など、CLI の画面を切り替える command では、送信した command に対応する画面が確認できれば受領になります。
 
@@ -404,7 +408,7 @@ dsh と Hermes では端末側の slash 候補を検証します。composer 独�
 
 送信する前に、1 行目が次のどちらかなら送らずに止め、composer の上に確認の帯を出します。
 
-- **session を終える・消す built-in**: Claude の `/clear` `/logout` `/exit` `/quit`、Codex の `/logout` `/quit` `/exit` `/new` `/clear`、Antigravity と Gemini の `/clear` `/exit` `/quit`
+- **アカウントや session を変更する built-in**。Claude・Codex・dsh・Hermes・Antigravity で共通の `/login`、`/logout`、`/clear`、`/exit`、`/quit` は、Gemini でも確認します。Codex では `/new` も確認します。
 - **skill の記号の取り違えと未確認の Codex コマンド**。例として Codex に `/review-pr` を送ろうとすると、同名の skill が見つかった場合は `$review-pr` に直して送るボタンが出る
 
 帯のボタンは、直して送る（例 `send as $review-pr`）・`send as typed`（そのまま送る）・`cancel` です。
