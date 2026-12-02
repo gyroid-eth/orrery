@@ -9,8 +9,10 @@ import secrets
 import time
 from pathlib import Path
 
-from pane_submission import SHELLS
-from question_screen import (SGR, command_matches, join_wrapped_hint, panel_candidate,
+from pane_submission import HERMES_TOOL_PROGRESS, SHELLS
+from question_screen import (AGY_APPROVAL_PROMPT, SGR, agy_approval_candidate, command_matches,
+                             dsh_approval_candidate, dsh_current_screen, hermes_approval_locale,
+                             join_wrapped_hint, panel_candidate,
                              parse_ask_user_question, parse_cancel_only,
                              parse_numbered_choice, parse_question, question_candidate,
                              same_question, valid_choice)
@@ -57,6 +59,15 @@ PERMISSION_HEADING = re.compile(
 
 
 OPTION_START = re.compile(r'^\s*(?:[›❯>] )?[1-9]\. \S')
+HERMES_APPROVAL_BOX = re.compile(r'^╭─{8,}╮$')
+HERMES_APPROVAL_HEADING = re.compile(r'^⚠\ufe0f? +(.+)$')
+HERMES_APPROVAL_ROW = re.compile(r'^(❯ |  )([1-4])\. (.+)$')
+# The title and native labels must agree with the locale of the footer.
+HERMES_APPROVAL_TEXT = {
+    'en': ('Dangerous Command', ('Allow once', 'Allow for this session', 'Add to permanent allowlist', 'Deny')),
+    'ja': ('危険なコマンド', ('今回のみ許可', 'このセッション中は許可', '永続的な許可リストに追加', '拒否')),
+}
+HERMES_PYTHON = re.compile(r'python(?:\d+(?:\.\d+)*)?')
 
 
 def _tool_permission(text, harness):
@@ -316,6 +327,57 @@ class ApprovalNotSent(RuntimeError):
         return None
 
 
+def parse_hermes_approval(text, harness, command):
+    """Return the complete classic box with the native once and deny row IDs."""
+    if (harness != 'hermes' or not isinstance(text, str) or len(text.encode('utf-8')) > MAX_BYTES
+            or not (command_matches(command, harness) or HERMES_PYTHON.fullmatch(command or ''))):
+        return None
+    rows = [row for row in _rows(text) if row.strip()]
+    locale = hermes_approval_locale(rows)
+    if locale is None or rows[-5].endswith('(0s)'):
+        return None
+    title, menu = HERMES_APPROVAL_TEXT[locale]
+    # The box immediately precedes the native footer, optionally with one
+    # running-tool status row between them.
+    bottom = len(rows) - 6
+    if bottom >= 0 and HERMES_TOOL_PROGRESS.fullmatch(rows[bottom]):
+        bottom -= 1
+    top = bottom - 1
+    while top >= 0 and rows[top].startswith('│'):
+        top -= 1
+    if (top < 0 or not HERMES_APPROVAL_BOX.fullmatch(rows[top])
+            or rows[bottom] != '╰' + rows[top][1:-1] + '╯'):
+        return None
+    box = rows[top + 1:bottom]
+    # Hermes classic pads panel lines with str.ljust, including wide characters.
+    if not all(row.startswith('│ ') and row.endswith(' │') and len(row) == len(rows[top]) for row in box):
+        return None
+    # Wrapped, omitted and folded content cannot establish the full command
+    # or reason. Read the full or compact layout without joining panel rows.
+    parts = [row[2:-2].rstrip(' ') for row in box]
+    if len(parts) >= 7 and parts[1] == parts[3] == parts[-2] == '':
+        parts = [parts[0], parts[2], *parts[4:-2], parts[-1]]
+    heading = HERMES_APPROVAL_HEADING.fullmatch(parts[0]) if parts else None
+    if len(parts) < 5 or not heading or heading[1] != title:
+        return None
+    body, reason = parts[1], parts[-1]
+    if (not body.strip() or not reason.strip() or body.endswith('\\')
+            or any(not value.isprintable() or '…' in value or '...' in value for value in (body, reason))):
+        return None
+    options = [HERMES_APPROVAL_ROW.fullmatch(row) for row in parts[2:-1]]
+    if not all(options) or [int(row[2]) for row in options] != list(range(1, len(options) + 1)):
+        return None
+    labels = tuple(row[3] for row in options)
+    selected = [int(row[2]) for row in options if row[1] == '❯ ']
+    if labels not in (menu, menu[:2] + menu[-1:], menu[:1] + menu[-1:]) or len(selected) != 1:
+        return None
+    digest = hashlib.sha256(json.dumps([body, reason, labels]).encode()).hexdigest()
+    return dict(kind='permission', harness='hermes', title=title, tool='Command',
+                body=body, reason=reason, summary=body, selected=selected[0], default=1,
+                record_digest=digest, choices=[dict(id=1, label=labels[0]),
+                                               dict(id=len(labels), label=labels[-1])])
+
+
 def _cancel_only(text, harness, command):
     value = parse_cancel_only(text, harness, command)
     if value:
@@ -326,6 +388,18 @@ def _cancel_only(text, harness, command):
 def parse_screen(text, command, harness=None):
     """Return only complete known menus. Never fill missing text from a template."""
     harness = harness or (command if command in ('codex', 'claude') else None)
+    # Antigravity's history records completed steps, not the pending
+    # execution request. Never interpret this screen as a numbered question.
+    if harness == 'agy' and isinstance(text, str) and agy_approval_candidate(text):
+        return None
+    if approval := parse_hermes_approval(text, harness, command):
+        return approval
+    # The dsh panel has a private active request and native decision key.
+    # Treating its numbered approval rows as an ordinary question could send keys.
+    if harness == 'dsh' and isinstance(text, str):
+        text = dsh_current_screen(text)
+        if dsh_approval_candidate(text):
+            return None
     question = parse_question(text, harness)
     if question:
         question.update(default=question['selected'], summary=question['body'])
@@ -436,6 +510,7 @@ class ApprovalCoordinator:
         self.tokens = {}
         self.receipts = {}
         self.answered = {}
+        self.hermes_terminal_review = set()
 
     def _valid(self, pane):
         b = self.bridge
@@ -490,6 +565,15 @@ class ApprovalCoordinator:
             result['draft_empty'] = not parsed['draft']
         return result
 
+    @staticmethod
+    def _hermes_terminal(message):
+        return dict(kind='permission', harness='hermes', state='terminal', title=HERMES_APPROVAL_TEXT['en'][0],
+                    body='', choices=[], message='Approval needs terminal review — ' + message)
+
+    def _hermes_changed(self, pane):
+        self.hermes_terminal_review.add(pane)
+        return self._hermes_terminal('the approval changed')
+
     async def _permission(self, pane, snapshot):
         """A complete dialog needs no record; a folded one needs its head/tail."""
         partial = parse_permission_screen(snapshot['text'], snapshot.get('harness'), snapshot.get('command'))
@@ -519,6 +603,12 @@ class ApprovalCoordinator:
         row = self.screens.get(pane)
         parsed = self._parse(snapshot)
         failed = None
+        hermes = (snapshot.get('harness') == 'hermes'
+                  and hermes_approval_locale(_rows(snapshot['text'])) is not None)
+        if not hermes:
+            self.hermes_terminal_review.discard(pane)
+        if hermes and pane in self.hermes_terminal_review:
+            return self._hermes_terminal('the approval changed')
         if parsed is None:
             parsed, failed = await self._permission(pane, snapshot)
         digest = self._digest(snapshot, parsed)
@@ -528,8 +618,19 @@ class ApprovalCoordinator:
         if parsed is None:
             if failed is not None:
                 return failed
-            candidate = re.search(r'Allow the |Would you like to run|Read outside|Allow this read outside|Do you want to proceed\?|Allow for this session|Yes, proceed|Yes, but ask again|keep allowing any reads', snapshot['text'])
-            candidate = candidate or question_candidate(snapshot['text'])
+            if snapshot.get('harness') == 'agy' and agy_approval_candidate(snapshot['text']):
+                return dict(kind='permission', harness='agy', state='terminal', title=AGY_APPROVAL_PROMPT,
+                            body='', choices=[], message='Approval needs terminal review — check the current Antigravity request')
+            if hermes:
+                return self._hermes_terminal('the full command and choices are unavailable')
+            text = snapshot['text']
+            if snapshot.get('harness') == 'dsh':
+                text = dsh_current_screen(text)
+                if dsh_approval_candidate(text):
+                    return dict(state='terminal', kind='permission', harness='dsh', title='dsh approval',
+                                body='', choices=[], message='Approval needs terminal review')
+            candidate = re.search(r'Allow the |Would you like to run|Read outside|Allow this read outside|Do you want to proceed\?|Allow for this session|Yes, proceed|Yes, but ask again|keep allowing any reads', text)
+            candidate = candidate or question_candidate(text)
             if not candidate:
                 self.answered.pop(pane, None)
             return dict(state='terminal' if candidate else 'none', message='Approval needs terminal review' if candidate else 'Prompt closed')
@@ -710,6 +811,7 @@ class ApprovalCoordinator:
         receipt_key = (owner, operation)
         started = False;row = None;keys = [];record_digest = None
         refusal_reason = None
+        hermes = False
         try:
             async with asyncio.timeout(5):
                 async with self.bridge._write_lock:
@@ -720,7 +822,13 @@ class ApprovalCoordinator:
                             or item['incarnation'] != self.bridge._incarnation):
                         return dict(state='refused', message='Response not sent — approval expired')
                     row = item['row']
-                    if row['used'] or self.screens.get(pane) is not row:
+                    original = row['parsed']
+                    hermes = original['kind'] == 'permission' and original.get('harness') == 'hermes'
+                    if row['used']:
+                        return dict(state='refused', message='Response not sent — already answered or changed')
+                    if self.screens.get(pane) is not row or (hermes and pane in self.hermes_terminal_review):
+                        if hermes:
+                            return self._hermes_changed(pane)
                         return dict(state='refused', message='Response not sent — already answered or changed')
                     if not self._valid(pane):
                         return dict(state='unavailable', message='Pane unavailable')
@@ -729,6 +837,8 @@ class ApprovalCoordinator:
                     if parsed is None:
                         parsed, _ = await self._permission(pane, snapshot)
                     if self._digest(snapshot, parsed) != row['digest']:
+                        if hermes:
+                            return self._hermes_changed(pane)
                         await self._view(pane, owner, snapshot)
                         return dict(state='changed', message='Approval changed — review again')
                     if not parsed:
@@ -767,6 +877,8 @@ class ApprovalCoordinator:
                         keys = self._move(parsed['selected'], choice) + ['Enter']
                     # Consume across tabs before the first possible key write.
                     if check is not None and not await check():
+                        if hermes:
+                            return self._hermes_changed(pane)
                         return dict(state='refused', message='Pane changed — review again')
                     if claim is not None and not claim():
                         return dict(state='refused', message='Response not sent — input expired')
@@ -783,12 +895,15 @@ class ApprovalCoordinator:
                                     and (valid is None or valid()))
 
                         record_current = parsed.get('_record_current')
-                        guard = ({'authorize': lambda: current() and record_current()}
-                                 if callable(record_current) else {})
+                        guard = {}
+                        if callable(record_current):
+                            guard['authorize'] = lambda: current() and record_current()
+                        elif hermes or parsed['kind'] in ('command', 'mcp'):
+                            guard['authorize'] = current
                         try:
                             await self.bridge.approval_keys_locked(pane, keys, proof=proof, **guard)
                         except ApprovalNotSent as exc:
-                            if (exc.reason != 'screen_revision_changed' or parsed['kind'] != 'permission'
+                            if (hermes or exc.reason != 'screen_revision_changed' or parsed['kind'] != 'permission'
                                     or not isinstance(snapshot['identity'][-1], tuple)):
                                 raise
 
@@ -801,7 +916,8 @@ class ApprovalCoordinator:
             if row is not None:
                 row['used'] = False
             refusal_reason = exc.reason
-            result = dict(state='refused', message='Response not sent — terminal changed or input refused', retryable=True)
+            result = (self._hermes_changed(pane) if hermes else
+                      dict(state='refused', message='Response not sent — terminal changed or input refused', retryable=True))
         except (Exception, asyncio.CancelledError):
             result = dict(state='unknown' if started else 'refused',
                           message='Outcome unknown — check terminal' if started else 'Response not sent', retryable=not started)

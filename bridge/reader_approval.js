@@ -40,10 +40,13 @@
         lead:data.context||'',summary:'Read · '+(lines[1]||'').slice(5,-1).split(/[\\/]/).pop()};
       if(data.kind==='cancel')return {kind:'Menu · terminal',title:'This menu needs Terminal',lead:data.body||'',
         summary:'Menu · cancel only',after:'Only cancel is available here.'};
-      if(data.kind==='permission')return {kind:'Claude · '+(data.tool||'Permission'),
-        title:data.title||'Command',lead:'Claude Code needs approval for this request.',
+      if(data.kind==='permission'&&data.harness==='dsh')return {kind:'dsh · Permission',title:data.title};
+      if(data.kind==='permission'&&data.harness==='agy')return {kind:'Antigravity · Permission',
+        title:data.title||'Run this command?',summary:'Antigravity · Command'};
+      if(data.kind==='permission')return {kind:(data.harness==='hermes'?'Hermes':'Claude')+' · '+(data.tool||'Permission'),
+        title:data.title||'Command',lead:(data.harness==='hermes'?'Hermes':'Claude Code')+' needs approval for this request.',
         label:data.reason?'Reason':'',reason:data.reason||'',fullLabel:data.body?'Command':'',target:data.body||'',
-        after:data.prompt||'Do you want to proceed?',
+        after:data.prompt||(data.harness==='hermes'?'':'Do you want to proceed?'),
         summary:data.summary||((data.tool||'Permission')+' · recorded request')};
       if(data.kind==='mcp')return {kind:'Codex · MCP tool',title:lines[0]?.startsWith('Allow the orrery-mail ')?'Allow a Mail tool?':'Allow a tool?',
         lead:lines[0],label:'Arguments',target:lines.slice(1).join('\n'),summary:'MCP tool · '+(data.summary||'').split('(')[0]};
@@ -104,7 +107,7 @@
       setText(mainTitle,row.state==='ready'?waiting:row.state==='sending'?'Sending response…':data.message||'Approval needs terminal review');
       setText(summary,copy.summary);
       setText(fold,row.open?'Hide details ▴':'Show details ▾');
-      toggle.title=mainTitle.textContent+' · '+(data.summary||copy.summary);toggle.setAttribute('aria-expanded',String(row.open));
+      toggle.title=[mainTitle.textContent,data.summary||copy.summary].filter(Boolean).join(' · ');toggle.setAttribute('aria-expanded',String(row.open));
       details.hidden=!row.open;
       setText(eyebrowLabel,row.state==='ready'?waiting:row.state==='sending'?'Response pending':row.state==='sent'||row.state==='closed'?'Response sent':'Terminal review');
       setText(kindLabel,copy.kind);setText(title,copy.title);setText(lead,copy.lead);
@@ -128,7 +131,10 @@
         const button=document.createElement('button');button.type='button';
         button.append(key,choiceCopy);button.title=choice.description||choice.label;
         button.className='oc-btn oc-btn--standard oc-btn--s oc-btn--auto oc-btn--text reader-approval-choice';button.dataset.choice=String(choice.id);
-        if(choice.id===data.default){button.classList.add('is-once');if(data.kind!=='question')button.setAttribute('aria-label',choice.label+' · Allow once');}
+        if(choice.id===data.default){
+          button.classList.add('is-once');
+          if(data.kind!=='question'&&data.harness!=='hermes')button.setAttribute('aria-label',choice.label+' · Allow once');
+        }
         button.disabled=Boolean(row.pending);
         if(data.multiple){
           const on=row.selection.has(choice.id);
@@ -208,6 +214,9 @@
       row.seen=text;
       row.candidate=/Allow the |Would you like to run|Read outside|Allow this read outside|Do you want to proceed\?|Allow for this session|Yes, proceed|Yes, but ask again|keep allowing any reads| needs your input|to submit answer|tab to add notes \| enter to|tab or esc to clear notes \| enter to|📋 Question |Navigate · enter Select · esc Skip|space Toggle · enter Submit · esc Skip|enter Submit · esc Back/.test(text)||
         /(?:^|\n) {0,6}[›❯>] ?[1-9]\. \S/.test(text)||
+        text.includes('Run this command?')||
+        (/↑\/↓ (?:to select, Enter to confirm|で選択、Enter で確定)/.test(text)&&/(?:^|\n) *⚠\uFE0F? +❯(?:\n|$)/.test(text))||
+        /─{3,} (?:Awaiting approval|⏳ 等待审批) · |Allow this operation\?|要允许这次操作吗？|Esc (?:reject|拒绝)/.test(text)||
         LOCALIZED_QUESTION_HINTS.some(hint=>text.includes(hint));
       // A failed inspection must use the latest screen, including redraws while it was pending.
       if(row.pending){row.dirty=true;return;}

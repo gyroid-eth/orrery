@@ -19,10 +19,11 @@ import time
 import unicodedata
 from urllib.parse import unquote
 
-from question_screen import question_candidate, valid_choice
-from terminal_display import clean_terminal_text, mask_terminal_text
+from question_screen import dsh_approval_candidate, question_candidate, valid_choice
+from terminal_display import clean_terminal_text, mask_terminal_text, terminal_display
 
 CONTRACT='orrery-mobile-pane-v1'
+APPROVAL_KINDS = ('permission', 'command', 'mcp')
 MAX_TEXT_BYTES=4096
 KEYS={'up':'Up','down':'Down','left':'Left','right':'Right','enter':'Enter','esc':'Escape'}
 MAX_JSON_BYTES=16384
@@ -43,6 +44,50 @@ def encode_json(value):
     except (TypeError,ValueError,UnicodeError):raise InputRefused('input_json_invalid') from None
     if len(data)>MAX_JSON_BYTES:raise InputRefused('input_json_too_large')
     return data
+
+def _approval_preview(approval, envelope):
+    title = approval.get('title')
+    full_reason = approval.get('reason') or ''
+    reason = full_reason[:4096]
+    legacy_permission = approval['kind'] == 'permission' and approval.get('harness') != 'hermes'
+    visible_reason = reason if legacy_permission else terminal_display(reason)
+    message = 'Approval needs terminal review — the command is too long to review here'
+    incomplete = 'Approval needs terminal review — the complete request cannot be shown here'
+    if approval['state'] == 'ready':
+        body = approval['body']
+        choices = approval['choices']
+        # These prompts may contain credentials in the request or an option.
+        # Require the same text the Reader can show before enabling a choice.
+        display = [body, *(choice['label'] for choice in choices)]
+        exact = legacy_permission or (
+            visible_reason == reason == full_reason and all(terminal_display(text) == text for text in display))
+        if not exact:
+            message = incomplete
+        elif len(body.encode('utf-8')) <= 8192 and all(len(choice['label']) <= 400 for choice in choices):
+            ready = dict(state='ready', title=title, body=body, reason=reason, token=approval['token'],
+                         choices=choices, selected=approval['selected'], default=approval['default'])
+            try:
+                encode_json(dict(envelope, approval=ready))
+            except InputRefused:
+                message = incomplete
+            else:
+                return ready
+
+    terminal = dict(state='terminal', title=title, body='', reason=visible_reason,
+                    message=(approval.get('message') or message)[:512])
+    try:
+        encode_json(dict(envelope, approval=terminal))
+    except InputRefused as exc:
+        if str(exc) != 'input_json_too_large':
+            raise
+        terminal['reason'] = ''
+        room = MAX_JSON_BYTES - len(encode_json(dict(envelope, approval=terminal)))
+        ellipsis = '…'
+        # A JSON character can take up to six bytes when it is escaped.
+        limit = (room - len(ellipsis.encode('utf-8'))) // 6
+        if limit > 0:
+            terminal['reason'] = visible_reason[:limit] + ellipsis
+    return terminal
 
 def revision(value):return hashlib.sha256(encode_json(value)).hexdigest()
 
@@ -570,7 +615,7 @@ class InputCoordinator:
                     value=self._reply(target=target,text='',truncated=truncated,controls_removed=controls,
                         observed_at=int(time.time()),max_lines=max_lines,max_bytes=max_bytes)
                     row['question']=None
-                    if self.approval_for and question_candidate(text):
+                    if self.approval_for and (question_candidate(text) or dsh_approval_candidate(text)):
                         owner=row.setdefault('question_owner',object())
                         refreshed = row['question_refresh'] = asyncio.Event()
                         try:
@@ -582,19 +627,10 @@ class InputCoordinator:
                             row['question']=question
                             value['question']={k:question[k] for k in
                                 ('token','kind','harness','mode','body','choices','draft_empty','multiple')}
-                        elif question.get('kind')=='permission':
-                            if question.get('state')=='ready' and len(question.get('body','').encode('utf-8'))<=8192:
+                        elif question.get('kind') in APPROVAL_KINDS and question.get('state') in ('ready','terminal'):
+                            value['approval']=_approval_preview(question,value)
+                            if value['approval']['state']=='ready':
                                 row['question']=dict(question,mode='choice',multiple=False,draft_empty=True)
-                                value['approval']=dict(state='ready',token=question['token'],
-                                    title=question.get('title'),body=question['body'],
-                                    reason=(question.get('reason') or '')[:4096],
-                                    choices=question['choices'],selected=question.get('selected'),
-                                    default=question.get('default'))
-                            elif question.get('state')=='terminal' or question.get('state')=='ready':
-                                value['approval']=dict(state='terminal',title=question.get('title'),
-                                    reason=(question.get('reason') or '')[:4096],
-                                    message=(question.get('message') or 'Approval needs terminal review — the command is too long to review here')[:512],
-                                    body='')
                     # Fit the complete serialized envelope, including escaped quotes.
                     budget=MAX_JSON_BYTES-len(encode_json(value))
                     size=lambda tail:len(json.dumps(tail,ensure_ascii=False).encode('utf-8'))-2
@@ -649,7 +685,7 @@ class InputCoordinator:
                         raise InputRefused('input_request_invalid')
                     text=None
                 answer=dict(choice,owner=row['question_owner'],text=text,
-                            permission=question.get('kind')=='permission')
+                            permission=question['kind'] in APPROVAL_KINDS)
             if (row['proof'] is None or not _matches(REVISION,payload['revision'])
                     or payload['revision']!=target['revision']):raise InputRefused('input_target_changed')
             self._prune()

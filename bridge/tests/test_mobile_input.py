@@ -179,6 +179,146 @@ def test_mobile_question_uses_verified_preview_and_confirmed_answer(tmp_path,oth
     asyncio.run(scenario())
 
 
+@contextlib.asynccontextmanager
+async def phone_approval_http(coordinator):
+    from aiohttp import ClientSession, web
+    from mobile_input import CONTRACT, install_routes
+    app = web.Application()
+    install_routes(app, coordinator)
+    runner = web.AppRunner(app, access_log=None)
+    await runner.setup()
+    site = web.TCPSite(runner, '127.0.0.1', 0)
+    await site.start()
+    origin = f'http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}'
+    headers = {'Origin': origin, 'Content-Type': 'application/json',
+               'X-ORRERY-Mobile-Contract': CONTRACT}
+    try:
+        async with ClientSession() as client:
+            async def request(operation, payload, *, status=200):
+                async with client.post(f'{origin}/_mobile/terminal/{operation}',
+                                       json=payload, headers=headers) as response:
+                    reply = await response.json()
+                    assert response.status == status, reply
+                    return reply
+            yield request
+    finally:
+        await runner.cleanup()
+
+
+@pytest.mark.parametrize('kind,selected,keys,case', [
+    ('command', 1, ['y'], 'confirmed'),
+    ('command', 2, ['p'], 'confirmed'),
+    ('command', 3, ['Escape'], 'confirmed'),
+    ('mcp', 1, ['Enter'], 'confirmed'),
+    ('mcp', 2, ['Down', 'Enter'], 'confirmed'),
+    ('mcp', 3, ['Down', 'Down', 'Enter'], 'confirmed'),
+    ('mcp', 4, ['Down', 'Down', 'Down', 'Enter'], 'confirmed'),
+    *((kind, 1, [], case) for kind in ('command', 'mcp')
+      for case in ('stale_card', 'changed_after_prepare', 'terminal_only')),
+])
+def test_mobile_codex_approval_reuses_the_desktop_coordinator(tmp_path, kind, selected, keys, case):
+    import mobile_input as mobile
+    from reader_approval import ApprovalCoordinator
+    from test_reader_approval import COMMAND, MCP
+
+    async def scenario():
+        bridge = bridge_fixture(tmp_path)
+        screen = COMMAND if kind == 'command' else MCP
+        changed = (screen.replace('Read a generated fixture', 'Read a different fixture')
+                   if kind == 'command' else screen.replace('message_id: 9', 'message_id: 10'))
+        if case == 'terminal_only':
+            screen = (screen.replace('/bin/bash ~/fixture/run.sh', '/bin/bash /fixture/' + 'a' * 401)
+                      if kind == 'command' else screen.replace('message_id: 9', 'token: "fixture-private-value"'))
+        pane = '%3'
+        proof = dict(session='FixtureCurie', pane_id=pane, incarnation=bridge._incarnation, height=24)
+        writes = []
+
+        class Resolver:
+            def read(self, candidate, pane_id, deadline):
+                assert candidate is bridge and pane_id == pane
+                return proof
+
+        async def capture(*args, **kwargs):
+            return SimpleNamespace(lines=screen.splitlines())
+
+        async def capture_approval(pane_id, *, styled=False):
+            assert pane_id == pane
+            return dict(text=screen, command='codex', identity=proof)
+
+        async def write_approval(pane_id, batch, *, proof=None, authorize=None):
+            assert pane_id == pane
+            if authorize is not None:
+                assert authorize()
+            writes.append(batch)
+
+        async def wrong_route(*args, **kwargs):
+            pytest.fail('approval reached the ordinary composer')
+
+        async def get_bridge(name):
+            return bridge if name == 'FixtureCurie' else None
+
+        bridge.capture_mobile_preview = capture
+        bridge.approval_capture_locked = capture_approval
+        bridge.approval_keys_locked = write_approval
+        bridge.send_confirmed_input = wrong_route
+        approval = ApprovalCoordinator(bridge)
+        coordinator = mobile.InputCoordinator(Resolver(), get_bridge, enabled=True, approval_for=lambda _: approval)
+        async with phone_approval_http(coordinator) as request:
+            scope = dict(contract=mobile.CONTRACT, owner='fixture@example.invalid', reader_epoch='b' * 32)
+            scope['epoch'] = (await request('capability', scope))['epoch']
+            target = (await request('targets', dict(scope, name='FixtureCurie')))['targets'][0]
+            preview_request = dict(scope, choice=target['choice'])
+            preview = await request('preview', preview_request)
+            card = preview['approval']
+            assert 'question' not in preview
+            if case == 'terminal_only':
+                assert card['state'] == 'terminal'
+                assert 'choices' not in card and 'token' not in card
+                assert 'fixture-private-value' not in json.dumps(preview)
+                assert not writes
+                return
+
+            assert card['state'] == 'ready' and card['default'] == 1
+            assert set(card) == {'state', 'title', 'body', 'reason', 'token', 'choices', 'selected', 'default'}
+            body_lines = screen.splitlines()[:4] if kind == 'command' else screen.splitlines()[1:3]
+            assert card['body'] == '\n'.join(body_lines)
+            from reader_approval import COMMAND_CHOICES, MCP_CHOICES
+            choice_labels = list(COMMAND_CHOICES if kind == 'command' else MCP_CHOICES)
+            if kind == 'command':
+                choice_labels[1] = screen.splitlines()[5].strip()[3:]
+            assert [choice['label'] for choice in card['choices']] == choice_labels
+            assert preview['target']['name'] == 'FixtureCurie'
+            assert preview['target']['pane_label'] == 'Window 0 · pane 0'
+            label = choice_labels[selected - 1]
+            review = dict(preview_request, revision=preview['target']['revision'], text=label)
+            assert await request('prepare', review, status=403) == {'error': 'input_unavailable'}
+            review['question'] = dict(token=card['token'], choice=selected)
+            assert not writes
+            if case == 'stale_card':
+                screen = changed
+                newer = await request('preview', preview_request)
+                assert newer['approval']['token'] != card['token']
+                assert await request('prepare', review, status=403) == {'error': 'input_unavailable'}
+                assert not writes
+                return
+
+            wrong_label = dict(review, text='a choice from another card')
+            assert await request('prepare', wrong_label, status=403) == {'error': 'input_unavailable'}
+            prepared = await request('prepare', review)
+            assert prepared['state'] == 'prepared' and prepared['text'] == label
+            assert not writes
+            confirm = dict(scope, intent=prepared['intent'], confirmation=prepared['confirmation'])
+            if case == 'changed_after_prepare':
+                screen = changed
+                outcome = 'refused'
+            else:
+                outcome = 'accepted'
+            assert (await request('commit', confirm))['state'] == outcome
+            assert (await request('commit', confirm))['state'] == outcome
+            assert writes == ([keys] if outcome == 'accepted' else [])
+    asyncio.run(scenario())
+
+
 def test_alternating_agent_catalogs_preserve_both_pane_inputs_and_images(tmp_path):
     pytest.importorskip('PIL')
     import mobile_input as mobile
@@ -1184,7 +1324,170 @@ def test_permission_preview_and_commit_use_the_question_answer_path(tmp_path, ch
     asyncio.run(scenario())
 
 
-def test_overlong_permission_is_terminal_not_ready(tmp_path):
+@pytest.mark.parametrize('case', ['allow', 'deny', 'clipped', 'changed', 'stale_card', 'masked'])
+@pytest.mark.parametrize('locale', ['en', 'ja'])
+def test_hermes_classic_permission_uses_phone_preview_and_confirmation(tmp_path, case, locale):
+    import mobile_input as mobile
+    from test_reader_approval import (HERMES_COMMAND, HERMES_JA_APPROVAL, HERMES_REASON,
+                                      hermes_approval, hermes_coordinator)
+
+    async def scenario():
+        bridge = bridge_fixture(tmp_path)
+        original = HERMES_JA_APPROVAL if locale == 'ja' else hermes_approval()
+        current = original
+        replacement_reason = 'A different synthetic reason.'
+        if case == 'clipped':
+            current = '\n'.join(current.splitlines()[-5:])
+        if case == 'masked':
+            masked_command = 'echo token: "fixture-private-value"'
+            current = original.replace(HERMES_COMMAND.ljust(len(masked_command)), masked_command, 1)
+        sent = []
+
+        class Resolver:
+            def read(self, bridge, pane, deadline):
+                return {'session': 'FixtureCurie', 'pane_id': pane,
+                        'incarnation': bridge._incarnation, 'height': 24}
+
+            @contextlib.contextmanager
+            def admission(self, row, deadline):
+                yield row['proof']
+
+        async def capture(*args, **kwargs):
+            return SimpleNamespace(lines=current.splitlines())
+
+        async def screen(pane, *, styled=False):
+            assert styled
+            return dict(text=current, command='python3', identity=['FixtureCurie', pane])
+
+        async def keys(pane, value, *, proof=None, authorize=None):
+            if authorize is not None:
+                assert authorize()
+            sent.append(value)
+
+        async def get_bridge(name):
+            return bridge if name == 'FixtureCurie' else None
+
+        bridge.capture_mobile_preview = capture
+        bridge.approval_capture_locked = screen
+        bridge.approval_keys_locked = keys
+        approval = hermes_coordinator(bridge)
+        coordinator = mobile.InputCoordinator(Resolver(), get_bridge, enabled=True, approval_for=lambda _: approval)
+        scope = {'contract': mobile.CONTRACT, 'owner': 'fixture@example.invalid', 'reader_epoch': 'b' * 32}
+        async with phone_approval_http(coordinator) as request:
+            scope['epoch'] = (await request('capability', scope))['epoch']
+            target = (await request('targets', dict(scope, name='FixtureCurie')))['targets'][0]
+            preview_query = dict(scope, choice=target['choice'])
+            preview = await request('preview', preview_query)
+            view = preview['approval']
+            assert 'question' not in preview and not sent
+            if case in {'clipped', 'masked'}:
+                assert view['state'] == 'terminal' and 'token' not in view
+                assert 'fixture-private-value' not in json.dumps(preview)
+                return
+            title, labels = (('危険なコマンド', ['今回のみ許可', '拒否']) if locale == 'ja'
+                             else ('Dangerous Command', ['Allow once', 'Deny']))
+            assert view['state'] == 'ready' and view['title'] == title
+            assert view['body'] == HERMES_COMMAND and view['reason'] == HERMES_REASON
+            assert [(row['id'], row['label']) for row in view['choices']] == list(zip((1, 4), labels))
+            choice = view['choices'][-1 if case == 'deny' else 0]
+            assert preview['target']['name'] == 'FixtureCurie'
+            review = dict(preview_query, revision=preview['target']['revision'], text=choice['label'],
+                          question={'token': view['token'], 'choice': choice['id']})
+            if case == 'stale_card':
+                current = original.replace(HERMES_REASON, replacement_reason.ljust(len(HERMES_REASON)), 1)
+                replacement = await request('preview', preview_query)
+                assert replacement['approval']['token'] != view['token']
+                assert await request('prepare', review, status=403) == {'error': 'input_unavailable'}
+                assert not sent
+                return
+            prepared = await request('prepare', review)
+            assert not sent
+            if case == 'changed':
+                current = original.replace(HERMES_REASON, replacement_reason.ljust(len(HERMES_REASON)), 1)
+            commit = dict(scope, intent=prepared['intent'], confirmation=prepared['confirmation'])
+            assert await request('commit', dict(commit, owner='different@example.invalid'), status=403) == {
+                'error': 'input_unavailable'}
+            first = await request('commit', commit)
+            again = await request('commit', commit)
+            assert first['state'] == again['state'] == ('refused' if case == 'changed' else 'accepted')
+            if case == 'changed':
+                assert not sent
+                preview = await request('preview', preview_query)
+                assert preview['approval']['state'] == 'terminal' and 'token' not in preview['approval']
+            else:
+                assert sent == [(['Down'] * 3 if case == 'deny' else []) + ['Enter']]
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('composer_index,clipped', [(0, False), (1, False), (1, True)],
+                         ids=['expand-button', 'no-expand-button', 'clipped-bottom'])
+def test_dsh_phone_preview_clears_after_native_approval_closes(tmp_path, composer_index, clipped):
+    import mobile_input as mobile
+    from reader_approval import ApprovalCoordinator
+    from test_reader_approval import DSH_APPROVAL, DSH_COMPOSERS
+
+    async def scenario():
+        bridge=bridge_fixture(tmp_path)
+        # The header survives the viewport, with the command and choices cut off.
+        screen=DSH_APPROVAL.split('    Allow this operation with')[0]+'      printf …'
+
+        class Resolver:
+            def read(self, b, p, deadline):
+                return {'session':'FixtureCurie','pane_id':p,'incarnation':b._incarnation,'height':24}
+
+        async def capture_preview(*args, **kwargs):
+            return SimpleNamespace(lines=screen.splitlines())
+
+        async def capture_approval(pane):
+            return dict(text=screen, command='node', identity=['$2', pane])
+
+        async def get_bridge(name):
+            return bridge if name=='FixtureCurie' else None
+
+        async def harness(pane):
+            return 'dsh'
+
+        bridge.capture_mobile_preview=capture_preview
+        bridge.approval_capture_locked=capture_approval
+        approval=ApprovalCoordinator(bridge,harness_resolver=harness)
+        coordinator=mobile.InputCoordinator(Resolver(),get_bridge,enabled=True,approval_for=lambda _:approval)
+        try:
+            scope={'contract':mobile.CONTRACT,'owner':'fixture@example.invalid','reader_epoch':'b'*32}
+            scope['epoch']=(await coordinator.request('capability',scope))['epoch']
+            target=(await coordinator.request('targets',dict(scope,name='FixtureCurie')))['targets'][0]
+            preview=await coordinator.request('preview',dict(scope,choice=target['choice']))
+            assert preview['approval']==dict(state='terminal',title='dsh approval',body='',reason='',
+                                              message='Approval needs terminal review')
+            assert 'question' not in preview
+            with pytest.raises(mobile.InputRefused,match='input_target_changed'):
+                await coordinator.request('prepare',dict(scope,choice=target['choice'],
+                    revision=preview['target']['revision'],text='Yes, allow once',
+                    question={'token':'a'*32,'choice':1}))
+            assert not coordinator.intents and not approval.tokens
+
+            # The update keeps the raw terminal preview and clears the card.
+            composer = DSH_COMPOSERS[composer_index]
+            if clipped:
+                composer = composer.rsplit('\n', 1)[0]
+            screen=DSH_APPROVAL+'\n'+composer
+            closed=await coordinator.request('preview',dict(scope,choice=target['choice']))
+            assert 'approval' not in closed and 'question' not in closed
+            assert '⌸ ❯' in closed['text']
+            assert not coordinator.intents and not approval.tokens
+        finally:
+            coordinator.close()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('harness,body,reason,state,message', [
+    ('claude', 'x' * 8193, 'hook', 'terminal', 'too long'),
+    ('hermes', 'printf fixture', 'x' * 4096, 'ready', ''),
+    ('hermes', 'printf fixture', 'x' * 4097, 'terminal', 'complete request'),
+    ('hermes', 'printf fixture', '🚀' * 4096, 'terminal', 'complete request'),
+    ('hermes', 'printf fixture', '🚀' * 4097, 'terminal', 'complete request'),
+], ids=['overlong-body', 'reason-fits', 'overlong-reason', 'four-byte-4096', 'four-byte-4097'])
+def test_mobile_approval_requires_complete_body_and_reason(tmp_path, harness, body, reason, state, message):
     import mobile_input as mobile
 
     async def scenario():
@@ -1197,8 +1500,8 @@ def test_overlong_permission_is_terminal_not_ready(tmp_path):
             def admission(self, row, deadline): yield row['proof']
         class Permission:
             async def inspect(self, *_):
-                return dict(state='ready', kind='permission', token='a' * 32, title='Bash command',
-                            body='x' * 8193, reason='hook', choices=[dict(id=1, label='Yes')],
+                return dict(state='ready', kind='permission', harness=harness, token='a' * 32, title='Fixture command',
+                            body=body, reason=reason, choices=[dict(id=1, label='Yes')],
                             selected=1, default=1)
             async def answer(self, *a, **kw): raise AssertionError('must not answer')
         async def capture(*a, **kw): return SimpleNamespace(lines=['Do you want to proceed?', ' ❯ 1. Yes'])
@@ -1209,9 +1512,25 @@ def test_overlong_permission_is_terminal_not_ready(tmp_path):
         scope = {'contract': mobile.CONTRACT, 'owner': 'fixture@example.invalid', 'reader_epoch': 'b' * 32}
         scope['epoch'] = (await coordinator.request('capability', scope))['epoch']
         target = (await coordinator.request('targets', dict(scope, name='FixtureCurie')))['targets'][0]
-        preview = await coordinator.request('preview', dict(scope, choice=target['choice']))
-        assert preview['approval']['state'] == 'terminal'
-        assert 'too long' in preview['approval']['message']
-        assert 'token' not in preview['approval'] and 'question' not in preview
+        query = dict(scope, choice=target['choice'])
+        preview = await coordinator.request('preview', query)
+        card = preview['approval']
+        assert card['state'] == state and 'question' not in preview
+        if len(reason.encode('utf-8')) >= mobile.MAX_JSON_BYTES:
+            clipped = card['reason'].removesuffix('…')
+            assert 0 < len(clipped) < 4096 and reason.startswith(clipped)
+            assert card['reason'] == clipped + '…'
+            assert len(mobile.encode_json(preview)) <= mobile.MAX_JSON_BYTES
+        else:
+            assert card['reason'] == reason[:4096]
+        if state == 'terminal':
+            assert message in card['message']
+            assert 'token' not in card and 'choices' not in card
+            with pytest.raises(mobile.InputRefused):
+                await coordinator.request('prepare', dict(query, revision=preview['target']['revision'],
+                    text='Yes', question={'token': 'a' * 32, 'choice': 1}))
+        else:
+            assert card['token'] == 'a' * 32
+            assert card['body'] == body
         coordinator.close()
     asyncio.run(scenario())

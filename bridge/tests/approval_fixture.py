@@ -63,6 +63,11 @@ class FakePane:
     async def harness(self, pane):
         if pane != self.pane:return None
         text=json.loads(self.screen.read_text())['text']
+        if '⚠ ❯' in text and any(hint in text for hint in (
+                '↑/↓ to select, Enter to confirm', '↑/↓ で選択、Enter で確定')):
+            return 'hermes'
+        if 'Run this command?' in text:
+            return 'agy'
         return 'claude' if ('Read outside the working directories' in text or 'Let Claude' in text or 'Bash command' in text or 'Hook PreToolUse:Bash' in text) else 'codex'
     def capture(self):
         return subprocess.check_output([*self.prefix,'capture-pane','-p','-J','-t',self.pane],text=True)
