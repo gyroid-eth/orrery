@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import contextlib
 import http.client
+import io
 import json
 import math
 import os
 from pathlib import Path
 import re
+import signal
 import socket
 import subprocess
 import sys
@@ -15,6 +17,41 @@ import time
 
 DEFAULT_TIMEOUT = 20
 TIMEOUT_ENV = "ORRERY_TEST_CDP_TIMEOUT"
+MAX_BODY_BYTES = 65536
+MAX_RESPONSE_BYTES = MAX_BODY_BYTES + 16384
+MAX_LOG_SCAN_BYTES = 65536
+LOG_TAIL_BYTES = 4096
+SECRET_FIELD = re.compile(
+    r"""(?i)(\b(?:(?:proxy[-_])?authorization|(?:set[-_])?cookie|"""
+    r"""(?:(?:access|refresh|id)[_-]?)?token|password|api[_-]?key|client[_-]?secret)"""
+    r"""(?:\\?["'])?\s*[:=][ \t]*)"""
+    # Keep the key and discard its inline or next-line JSON value, then
+    # consume indented continuations (such as folded HTTP headers).
+    r"""(?:[^\n]+|\n(?:[ \t]*\n)*[ \t]*\\?["'][^\n]*)?(?:\n[ \t]+[^\n]*)*""")
+CLI_SECRET_FLAG = (
+    r"""--(?:(?:proxy[-_])?auth(?:orization)?|(?:set[-_])?cookie|"""
+    r"""(?:(?:access|refresh|id)[_-]?)?token|password|passwd|api[_-]?key|(?:client[_-]?)?secret)""")
+# Bash single quotes preserve literal backslashes. Double quotes can escape
+# their delimiter, including in trace-like diagnostics from other sources.
+SINGLE_QUOTED_TAIL = r"[^']*(?:'|\Z)"
+DOUBLE_QUOTED_TAIL = r'(?:\\[\s\S]|[^"\\])*(?:"|\\?\Z)'
+CLI_QUOTED_ASSIGNMENT = (
+    rf"""(?:(?P<escaped>\\)(?P<assignment_quote>["'])|(?P<single>')|")[ \t]*(?P<assignment>{CLI_SECRET_FLAG}=)"""
+    # The argument begins with a quote, so the value inherits that delimiter.
+    r"""(?(escaped)"""
+    r"""(?:\\\\\\(?P=assignment_quote)|\\(?!(?P=assignment_quote))[\s\S]|[^\\])*"""
+    r"""(?:\\(?P=assignment_quote)|\\?\Z)"""
+    rf"""|(?(single){SINGLE_QUOTED_TAIL}|{DOUBLE_QUOTED_TAIL}))""")
+CLI_SECRET_ARGS = re.compile(
+    rf"""(?i)(?<![\w-])(?:{CLI_QUOTED_ASSIGNMENT}"""
+    rf"""|(?P<flag>(?:\\?["'])?{CLI_SECRET_FLAG}(?:\\?["'])?(?:[ \t]+|=[ \t]*)))"""
+    # Read through the first newline outside quotes. Bash traces an apostrophe
+    # between single-quoted segments as an escaped quote followed by a new quote.
+    r"""(?:\\'(?=')|\\(?P<quote>["'])(?:\\\\\\(?P=quote)|\\(?!(?P=quote))[\s\S]|[^\\])*"""
+    rf"""(?:\\(?P=quote)|\\?\Z)|"{DOUBLE_QUOTED_TAIL}"""
+    rf"""|'{SINGLE_QUOTED_TAIL}|\\(?:[^'"]|\Z)|[^\\'"\n])*""")
+ABSOLUTE_PATH = re.compile(r"""(?<![\w/])(?:[a-zA-Z]:[/\\]|[/\\]{2}|/)(?=[^\s"'<>])""")
+URL = re.compile(r"""(?i)\b(?:https?|wss?)://[^\s"'<>]+""")
 
 
 def startup_timeout():
@@ -27,25 +64,60 @@ def startup_timeout():
     return seconds
 
 
-def _probe(port, endpoint, timeout):
-    # Use the local endpoint directly, without HTTP proxy settings or redirects.
-    with contextlib.closing(http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)) as connection:
-        connection.request("GET", endpoint)
-        with connection.getresponse() as reply:
+def _set_deadline(sock, deadline):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("CDP probe deadline expired")
+    sock.settimeout(remaining)
+
+
+class _ResponseReader(io.RawIOBase):
+    """Give the HTTP parser one deadline and a capped socket stream."""
+
+    def __init__(self, sock, deadline):
+        self.sock = sock
+        self.deadline = deadline
+        self.remaining_bytes = MAX_RESPONSE_BYTES
+
+    def makefile(self, _mode):
+        return io.BufferedReader(self)
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        if not self.remaining_bytes:
+            raise ValueError("CDP response exceeded the wire size limit")
+        _set_deadline(self.sock, self.deadline)
+        count = self.sock.recv_into(memoryview(buffer)[:self.remaining_bytes])
+        self.remaining_bytes -= count
+        return count
+
+
+def _probe(port, endpoint, deadline):
+    # A socket read timeout alone resets as bytes arrive, so set the
+    # remaining time before each receive, including reads by the HTTP parser.
+    with socket.socket() as sock:
+        _set_deadline(sock, deadline)
+        sock.connect(("127.0.0.1", port))
+        _set_deadline(sock, deadline)
+        sock.sendall(f"GET {endpoint} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n".encode())
+        with http.client.HTTPResponse(_ResponseReader(sock, deadline)) as reply:
+            reply.begin()
             if reply.status == 200:
-                body = reply.read(65537)
-                if len(body) <= 65536:
+                body = reply.read(MAX_BODY_BYTES + 1)
+                if len(body) <= MAX_BODY_BYTES:
                     return json.loads(body)
     return None
 
 
-def _version(port, timeout):
-    result = _probe(port, "/json/version", timeout)
+def _version(port, deadline):
+    result = _probe(port, "/json/version", deadline)
     return isinstance(result, dict) and bool(result.get("Browser"))
 
 
-def _page(port, timeout):
-    tabs = _probe(port, "/json", timeout)
+def _page(port, deadline):
+    tabs = _probe(port, "/json", deadline)
     if isinstance(tabs, list):
         return next((tab for tab in tabs if isinstance(tab, dict) and tab.get("type") == "page"
                      and tab.get("webSocketDebuggerUrl")), None)
@@ -55,11 +127,11 @@ def _page(port, timeout):
 def _wait(probe, port, running, timeout):
     deadline = time.monotonic() + timeout
     while running():
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
+        now = time.monotonic()
+        if now >= deadline:
             break
         with contextlib.suppress(OSError, ValueError, http.client.HTTPException):
-            result = probe(port, min(1.0, remaining))
+            result = probe(port, min(deadline, now + 1))
             if result and time.monotonic() <= deadline and running():
                 return result
         time.sleep(max(0, min(.1, deadline - time.monotonic())))
@@ -69,27 +141,38 @@ def _wait(probe, port, running, timeout):
 def log_tail(path, *, private_paths=()):
     try:
         with Path(path).open("rb") as stream:
-            size = stream.seek(0, os.SEEK_END)
-            stream.seek(max(0, size - 4096))
-            lines = stream.read(4096).decode("utf-8", errors="replace").splitlines()[-20:]
+            contents = stream.read(MAX_LOG_SCAN_BYTES + 1)
     except OSError:
-        lines = []
-    text = "\n".join(lines)
+        return "(empty)"
+    if len(contents) > MAX_LOG_SCAN_BYTES:
+        return "(log exceeds the redaction scan limit)"
+    text = contents.decode("utf-8", errors="replace")
     text = re.sub(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]", "", text)
-    paths = {str(Path.home()), str(Path.cwd()), *map(str, private_paths)}
-    for item in sorted(paths, key=len, reverse=True):
-        if len(item) > 1:
-            text = text.replace(item, "[path]")
+    # Redact before clipping the tail so it cannot start inside a value.
+    text = CLI_SECRET_ARGS.sub(
+        lambda match: (match["assignment"] or match["flag"]) + "[redacted]", text,
+    )
+    text = SECRET_FIELD.sub(r"\1[redacted]", text)
+    safe_log = text.encode("utf-8")
+    if len(safe_log) > LOG_TAIL_BYTES:
+        safe_log = safe_log[-LOG_TAIL_BYTES - 1:].partition(b"\n")[2]
+    text = safe_log.decode("utf-8")
+    paths = sorted({str(Path.home()), str(Path.cwd()), *map(str, private_paths)}, key=len, reverse=True)
     host = socket.gethostname()
-    if host:
-        text = text.replace(host, "[host]")
-    text = re.sub(r"(?i)\b(?:https?|wss?)://[^\s\"'<>]+", "[URL]", text)
-    text = re.sub(r"(?i)/(?:users|home)/[^\s\"'<>]+", "[path]", text)
-    text = re.sub(
-        r"""(?i)\b(authorization|cookie|(?:access[_-]?)?token|password|api[_-]?key)(\s*[:=]\s*)"""
-        r"""(?:"[^"\n]*"|'[^'\n]*'|(?:(?:bearer|basic)\s+)?[^\s,;]+)""",
-        r"\1\2[redacted]", text)
-    return text or "(empty)"
+    lines = []
+    for line in text.rstrip("\n").split("\n")[-20:]:
+        for item in paths:
+            if len(item) > 1:
+                line = line.replace(item, "[path]")
+        if host:
+            line = line.replace(host, "[host]")
+        line = URL.sub("[URL]", line)
+        absolute_path = ABSOLUTE_PATH.search(line)
+        if absolute_path:
+            # Paths can contain spaces and need not be quoted by Chrome.
+            line = line[:absolute_path.start()] + "[path]"
+        lines.append(line)
+    return "\n".join(lines) or "(empty)"
 
 
 def wait_for_page(process, port, log_path, *, timeout=None):
@@ -105,25 +188,231 @@ def wait_for_page(process, port, log_path, *, timeout=None):
                        f"({status})\nchrome.log tail:\n{tail}")
 
 
+def _in_session(pid, sid):
+    if pid <= 1:
+        return False
+    try:
+        return os.getsid(pid) == sid
+    except (PermissionError, ProcessLookupError):
+        return False
+
+
+def _session_processes(sid, *, timeout=1):
+    try:
+        result = subprocess.run(["ps", "-A", "-o", "pid=", "-o", "stat="],
+                                capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode:
+        return None
+    members = []
+    for line in result.stdout.splitlines():
+        fields = line.split()
+        if len(fields) == 2 and fields[0].isdigit() and not fields[1].startswith("Z"):
+            pid = int(fields[0])
+            if _in_session(pid, sid):
+                members.append(pid)
+    return members
+
+
+class _CleanupUnverified(RuntimeError):
+    def __init__(self):
+        super().__init__("could not verify browser session cleanup")
+
+
+class _BrowserProcess:
+    def __init__(self, command, profile, **streams):
+        self.args = command
+        self._lock = Path(profile) / "SingletonLock"
+        self.process = subprocess.Popen(command, start_new_session=True, **streams)
+        self.pid = self.process.pid
+        self.launch_sid = self.pid
+        self._known_pids = {self.pid}
+        self._known_groups = {self.pid}
+
+    def poll(self):
+        # Popen.poll would reap the leader too early. Keep its PID reserved
+        # until session signaling is complete, even if it has already exited.
+        if self.process.returncode is not None or not _pid_running(self.pid):
+            return self.stop()
+        return None
+
+    def _group_in_session(self, pid):
+        try:
+            group = os.getpgid(pid)
+            if _in_session(pid, self.launch_sid):
+                return group
+        except (PermissionError, ProcessLookupError, OverflowError):
+            pass
+        return None
+
+    def _remember_members(self, members):
+        for pid in members:
+            group = self._group_in_session(pid)
+            if group is not None:
+                self._known_pids.add(pid)
+                self._known_groups.add(group)
+
+    def _remember_lock_owner(self):
+        with contextlib.suppress(OSError, ValueError):
+            _, separator, owner = os.readlink(self._lock).rpartition("-")
+            if separator and owner.isdecimal() and int(owner) > 1:
+                self._remember_members((int(owner),))
+
+    def _scan_session(self, *, timeout=1):
+        self._remember_lock_owner()
+        members = _session_processes(self.launch_sid, timeout=timeout)
+        if members is not None:
+            self._remember_members(members)
+        return members
+
+    def _signal_session(self, signum):
+        groups_signaled = set()
+        # A cached group number can be reused. Signal only groups with a
+        # witness that still belongs to the pinned launch session.
+        for pid in self._known_pids | self._known_groups:
+            group = self._group_in_session(pid)
+            if group is None or group in groups_signaled:
+                continue
+            self._known_groups.add(group)
+            try:
+                os.killpg(group, signum)
+            except (PermissionError, ProcessLookupError):
+                with contextlib.suppress(PermissionError, ProcessLookupError):
+                    if _in_session(pid, self.launch_sid):
+                        os.kill(pid, signum)
+            else:
+                groups_signaled.add(group)
+
+    def _wait_for_session(self, seconds, *, signum=None):
+        deadline = time.monotonic() + seconds
+        if signum is not None:
+            self._remember_lock_owner()
+            self._signal_session(signum)
+        while (remaining := deadline - time.monotonic()) > 0:
+            members = self._scan_session(timeout=min(1, remaining))
+            if members == []:
+                return True
+            if signum is not None:
+                self._signal_session(signum)
+            time.sleep(max(0, min(.05, deadline - time.monotonic())))
+        return False
+
+    def stop(self):
+        if self.process.returncode is not None:
+            return self.process.returncode
+        verified = False
+        try:
+            self._scan_session()
+            self._signal_session(signal.SIGTERM)
+            verified = self._wait_for_session(.8)
+            if not verified:
+                # Allow a full ps timeout and still have time for another scan.
+                verified = self._wait_for_session(2.25, signum=signal.SIGKILL)
+        finally:
+            try:
+                code = self.process.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                raise _CleanupUnverified() from None
+        if not verified:
+            raise _CleanupUnverified()
+        return code
+
+
 @contextlib.contextmanager
 def chrome_page(command, profile, port):
     timeout = startup_timeout()
     log_path = Path(profile) / "chrome.log"
     with log_path.open("wb") as log:
         try:
-            process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+            process = _BrowserProcess(command, profile, stdout=log, stderr=subprocess.STDOUT)
         except OSError as exc:
             raise RuntimeError(f"Could not launch Chromium (errno {exc.errno})") from None
         try:
             yield wait_for_page(process, port, log_path, timeout=timeout)
         finally:
-            if process.poll() is None:
-                process.terminate()
-                try:
-                    process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait(timeout=5)
+            process.stop()
+
+
+def _record_supervisor_start(path, deadline, cancelled):
+    # The supervisor verifies its own generation before it starts a browser.
+    # Its PID cannot be recycled while it is doing this.
+    deadline = min(deadline, time.monotonic() + 1)
+    while not cancelled() and (remaining := deadline - time.monotonic()) > 0:
+        try:
+            result = subprocess.run(["ps", "-p", str(os.getpid()), "-o", "lstart="],
+                                    capture_output=True, text=True, timeout=min(.25, remaining))
+            started = result.stdout.strip()
+            if result.returncode == 0 and started and time.monotonic() < deadline:
+                Path(path).write_text(started + "\n")
+                return True
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        time.sleep(max(0, min(.05, deadline - time.monotonic())))
+    return False
+
+
+def _supervise(session_file, start_file, profile, owner_file, deadline, command):
+    # The shell has a stable supervisor PID to signal even after a wrapper
+    # exits. Only this supervisor signals the session that it created.
+    stopping = False
+    stop_file = Path(f"{session_file}.stop")
+
+    def request_stop(_signum, _frame):
+        nonlocal stopping
+        stopping = True
+
+    def cancelled():
+        return stopping or stop_file.exists()
+
+    signal.signal(signal.SIGTERM, request_stop)
+    started = _record_supervisor_start(start_file, deadline, cancelled)
+    if cancelled():
+        return 0
+    if not started:
+        print("could not record browser supervisor start time with ps", file=sys.stderr)
+        return 1
+    signal.signal(signal.SIGCHLD, request_stop)
+    try:
+        browser = _BrowserProcess(command, profile)
+    except OSError as exc:
+        print(f"Could not launch Chromium (errno {exc.errno})", file=sys.stderr)
+        return 127 if isinstance(exc, FileNotFoundError) else 126
+    try:
+        try:
+            Path(session_file).write_text(f"{browser.launch_sid}\n")
+            while not cancelled():
+                time.sleep(.05)
+        finally:
+            # Keep the shell's adopted owner even if its lock has disappeared.
+            # The same SID check applies to this recorded PID.
+            with contextlib.suppress(OSError, ValueError):
+                browser._remember_members((int(Path(owner_file).read_text()),))
+            code = browser.stop()
+    except _CleanupUnverified:
+        Path(f"{session_file}.cleanup-failed").touch()
+        return 125
+    return code if code >= 0 else 128 - code
+
+
+def _read_session(path):
+    try:
+        sid = int(Path(path).read_text())
+        return sid if sid > 1 else None
+    except (OSError, ValueError):
+        return None
+
+
+def _session_owns(pid, path):
+    sid = _read_session(path)
+    return sid is not None and _in_session(pid, sid)
+
+
+def _pid_running(pid):
+    result = subprocess.run(["ps", "-p", str(pid), "-o", "stat="],
+                            capture_output=True, text=True)
+    state = result.stdout.strip()
+    return bool(state) and not state.startswith("Z")
 
 
 def main(command, *args):
@@ -137,6 +426,13 @@ def main(command, *args):
     if command == "tail":
         print(log_tail(args[0], private_paths=args[1:]))
         return 0
+    if command == "deadline":
+        print(time.monotonic() + float(args[0]))
+        return 0
+    if command == "launch":
+        return _supervise(*args[:4], float(args[4]), args[5:])
+    if command == "owns":
+        return 0 if _session_owns(int(args[0]), args[1]) else 1
     try:
         port = int(args[0])
     except ValueError:
@@ -145,19 +441,20 @@ def main(command, *args):
         return 1
     if command == "ready":
         try:
-            return 0 if _version(port, 1) else 1
+            return 0 if _version(port, time.monotonic() + 1) else 1
         except (OSError, ValueError, http.client.HTTPException):
             return 1
     if command == "wait":
-        pid, timeout = args[1:]
+        supervisor, session_file, deadline = args[1:]
 
         def running():
-            result = subprocess.run(["ps", "-p", pid, "-o", "stat="],
-                                    capture_output=True, text=True)
-            state = result.stdout.strip()
-            return bool(state) and not state.startswith("Z")
+            sid = _read_session(session_file)
+            return _pid_running(supervisor) and (sid is None or _pid_running(sid))
 
-        if _wait(_version, port, running, float(timeout)):
+        def ready(port, deadline):
+            return _read_session(session_file) is not None and _version(port, deadline)
+
+        if _wait(ready, port, running, float(deadline) - time.monotonic()):
             return 0
         return 1 if running() else 3
     raise ValueError("unknown CDP helper command")

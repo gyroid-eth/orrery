@@ -1,6 +1,7 @@
 """CDP cold-start and failure boundaries, without launching Chromium."""
 import os
 from pathlib import Path
+import subprocess
 import sys
 from types import SimpleNamespace
 
@@ -26,8 +27,9 @@ def process(code=None):
 def test_first_start_can_take_over_ten_seconds_before_a_page_is_ready(clock, monkeypatch, tmp_path):
     page = {"type": "page", "webSocketDebuggerUrl": "ws://fixture/page"}
 
-    def probe(port, endpoint, timeout):
-        assert port == 1234 and endpoint == "/json" and 0 < timeout <= 1
+    def probe(port, endpoint, deadline):
+        assert port == 1234 and endpoint == "/json"
+        assert clock[0] < deadline <= clock[0] + 1
         if clock[0] < 12:
             raise OSError("starting")
         if clock[0] < 13:
@@ -53,9 +55,9 @@ def test_running_chromium_without_a_debuggable_page_hits_the_deadline(clock, mon
         monkeypatch.setenv(browser.TIMEOUT_ENV, override)
     deadline = float(override) if override else 20
 
-    def slow_probe(port, endpoint, timeout):
-        assert 0 < timeout <= deadline - clock[0]
-        clock[0] += timeout
+    def slow_probe(port, endpoint, probe_deadline):
+        assert clock[0] < probe_deadline <= min(deadline, clock[0] + 1)
+        clock[0] = probe_deadline
         raise TimeoutError()
 
     monkeypatch.setattr(browser, "_probe", slow_probe)
@@ -81,3 +83,207 @@ def test_direct_fixture_reaps_the_failed_browser(monkeypatch, tmp_path):
             pytest.fail("browser should have timed out")
     with pytest.raises(ProcessLookupError):
         os.kill(int(pid_file.read_text()), 0)
+
+
+@pytest.mark.parametrize(("line", "secrets"), [
+    ('{"token": "hidden-json"}', ("hidden-json",)),
+    ('{"Authorization": "Bearer hidden-header"}', ("hidden-header",)),
+    ('Cookie: first=hidden-first; second=hidden-second',
+     ("hidden-first", "hidden-second")),
+    ('{"token":\n"hidden-multiline-token"}', ("hidden-multiline-token",)),
+    ('{"Authorization":\n\n  "Bearer hidden-multiline-auth"}', ("hidden-multiline-auth",)),
+    ("Cookie:\r\n  first=hidden-folded-cookie;\r\n\tsecond=hidden-folded-second",
+     ("hidden-folded-cookie", "hidden-folded-second")),
+    ("Authorization: Bearer hidden-header-value\n \thidden-folded-auth\n" + "fixture line\n" * 17,
+     ("hidden-header-value", "hidden-folded-auth")),
+    ("Cookie: " + "x" * 5000 + "\n  hidden-cut-cookie", ("hidden-cut-cookie", "xxxx")),
+    ('Could not open "/run/fixture folder/private" or D:\\fixture\\private',
+     ("fixture folder", "D:\\fixture")),
+    ("token=" + "x" * 5000 + "hidden-cut-value", ("hidden-cut-value", "xxxx")),
+    ('Failed argument "--password" "hidden-quoted password"', ("hidden-quoted password",)),
+    ('launch flags: --api-key hidden-cli-key --token hidden-cli-token', ("hidden-cli-key", "hidden-cli-token")),
+    ("Failed argument '--secret' hidden-cli-secret", ("hidden-cli-secret",)),
+    (r'Failed argument \"--cookie\" \"hidden-escaped cookie\"', ("hidden-escaped cookie",)),
+    ("launch flags: --auth\t'hidden-cli-authorization'", ("hidden-cli-authorization",)),
+    ("+ browser --client-secret 'hidden-single-first\nhidden-single-second'",
+     ("hidden-single-first", "hidden-single-second")),
+    ('+ browser --token "hidden-double-first \\"quoted\\"\nhidden-double-second"',
+     ("hidden-double-first", "hidden-double-second")),
+    (r'Failed argument \"--cookie\" \"hidden-escaped-first' + "\nhidden-escaped-second" + r'\"',
+     ("hidden-escaped-first", "hidden-escaped-second")),
+    ('+ browser --api-key hidden-cli-key --token "hidden-later-first\nhidden-later-second"',
+     ("hidden-cli-key", "hidden-later-first", "hidden-later-second")),
+    ("+ browser --client-secret '" + "x" * 5000 + "\nhidden-cut-cli'",
+     ("xxxx", "hidden-cut-cli")),
+], ids=["json-token", "json-authorization", "cookie", "multiline-token", "multiline-authorization",
+        "folded-cookie", "folded-authorization-line-limit", "cut-cookie", "absolute-path", "cut-line",
+        "cli-quoted", "cli-unquoted", "cli-quoted-flag", "cli-escaped-quotes", "cli-tab",
+        "cli-single-multiline", "cli-double-multiline", "cli-escaped-multiline",
+        "cli-later-multiline", "cli-cut-multiline"])
+def test_log_tail_does_not_leak_sensitive_values(tmp_path, line, secrets):
+    log = tmp_path / "chrome.log"
+    log.write_text(line + "\nNo usable sandbox\n")
+    tail = browser.log_tail(log)
+    assert "No usable sandbox" in tail
+    assert all(secret not in tail for secret in secrets)
+
+
+@pytest.mark.parametrize("assignment", [
+    "'--client-secret=hidden-equals-first\nhidden-equals-second'",
+    '"--client-secret=hidden-equals-first\nhidden-equals-second"',
+    "--client-secret='hidden-equals-first\nhidden-equals-second'",
+    '--client-secret="hidden-equals-first\nhidden-equals-second"',
+    '\\"--client-secret=hidden-equals-first\nhidden-equals-second\\"',
+], ids=["whole-single", "whole-double", "value-single", "value-double", "whole-escaped"])
+def test_log_tail_redacts_multiline_cli_assignments(tmp_path, assignment):
+    log = tmp_path / "chrome.log"
+    log.write_text(f"+ browser {assignment}\nNo usable sandbox\n")
+    assert browser.log_tail(log) == "+ browser --client-secret=[redacted]\nNo usable sandbox"
+
+
+@pytest.mark.parametrize("assignment", [False, True], ids=["value", "assignment"])
+@pytest.mark.parametrize("secret", [
+    'hidden-first "quoted"\nhidden-second',
+    'hidden-first \\"escaped\\"\nhidden-second',
+    "hidden-first\nhidden-second",
+    "hidden-first'\nhidden-second",
+    "hidden-first\\'\nhidden-second",
+    "hidden-first \\",
+    "hidden-first'",
+], ids=["double-quote", "escaped-quote", "multiline", "apostrophe",
+        "backslash-apostrophe", "trailing-backslash", "trailing-apostrophe"])
+def test_log_tail_redacts_bash_traces_and_preserves_later_diagnostics(tmp_path, assignment, secret):
+    prefix = "--client-secret=" if assignment else "--client-secret "
+    command = ': "--client-secret=$1"' if assignment else ': --client-secret "$1"'
+    trace = subprocess.run(
+        ["/bin/bash", "-xc", command, "fixture", secret],
+        capture_output=True, text=True, check=True,
+    )
+    log = tmp_path / "chrome.log"
+    log.write_text(trace.stderr + "No usable sandbox\n")
+    assert browser.log_tail(log) == f"+ : {prefix}[redacted]\nNo usable sandbox"
+
+
+def test_log_tail_keeps_the_quotes_of_an_outer_secret(tmp_path):
+    log = tmp_path / "chrome.log"
+    log.write_text('+ browser --token "prefix\\"--client-secret=hidden-inner-first\n'
+                   'hidden-inner-second"\nNo usable sandbox\n')
+    assert browser.log_tail(log) == "+ browser --token [redacted]\nNo usable sandbox"
+
+
+def test_log_tail_withholds_output_when_redaction_scan_would_be_truncated(tmp_path):
+    log = tmp_path / "chrome.log"
+    log.write_text("+ browser --client-secret '" + "x" * browser.MAX_LOG_SCAN_BYTES
+                   + "\nhidden-oversize-cli'")
+    assert browser.log_tail(log) == "(log exceeds the redaction scan limit)"
+
+
+def test_cdp_deadline_includes_a_trickling_response_body():
+    import contextlib
+    import socket
+    import threading
+    import time
+
+    body = b'{"Browser":"fake"}' + b" " * 100
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        listener.settimeout(2)
+
+        def serve():
+            with contextlib.suppress(OSError):
+                connection, _ = listener.accept()
+                with connection:
+                    connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                    connection.recv(4096)
+                    connection.sendall(
+                        f"HTTP/1.1 200 OK\r\nContent-Length: {len(body)}\r\n\r\n".encode())
+                    for byte in body:
+                        connection.sendall(bytes([byte]))
+                        time.sleep(.02)
+
+        worker = threading.Thread(target=serve)
+        worker.start()
+        try:
+            started = time.monotonic()
+            assert browser._wait(browser._version, listener.getsockname()[1], lambda: True, .25) is None
+            assert time.monotonic() - started < 1
+        finally:
+            worker.join(timeout=4)
+            assert not worker.is_alive()
+
+
+@pytest.mark.parametrize(("separate_group", "kill_ps_outage"), [
+    (False, None), (True, None), (True, "once"), (True, "always"),
+], ids=["launch-pgid", "other-pgid", "kill-ps-times-out", "kill-ps-unavailable"])
+def test_direct_fixture_cleans_up_after_launcher_exits(monkeypatch, tmp_path, separate_group,
+                                                       kill_ps_outage):
+    import contextlib
+    import signal
+    import subprocess
+    import time
+
+    monkeypatch.setenv(browser.TIMEOUT_ENV, "2")
+    monkeypatch.setattr(browser, "_probe", lambda *_: None)
+    kill_stage = False
+    kill_scans = 0
+    real_wait = browser._BrowserProcess._wait_for_session
+    real_run = subprocess.run
+
+    def wait(self, seconds, *, signum=None):
+        nonlocal kill_stage
+        kill_stage = signum == signal.SIGKILL
+        return real_wait(self, seconds, signum=signum)
+
+    def run(command, **kwargs):
+        nonlocal kill_scans
+        if kill_stage and command[:2] == ["ps", "-A"]:
+            kill_scans += 1
+            if kill_ps_outage == "always" or kill_scans == 1:
+                time.sleep(kwargs["timeout"])
+                raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+        return real_run(command, **kwargs)
+
+    if kill_ps_outage:
+        monkeypatch.setattr(browser._BrowserProcess, "_wait_for_session", wait)
+        monkeypatch.setattr(subprocess, "run", run)
+    child_file = tmp_path / "child"
+    command = [sys.executable, "-c", """
+import os
+from pathlib import Path
+import signal
+import sys
+import time
+
+if sys.argv[2] == "True":
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+child = os.fork()
+if not child:
+    time.sleep(10)
+    os._exit(0)
+if sys.argv[2] == "True":
+    os.setpgid(child, child)
+    assert os.getpgid(child) != os.getpgrp()
+sid = os.getsid(0)
+assert os.getsid(child) == sid
+Path(sys.argv[1]).write_text(f"{child} {sid}")
+os._exit(17)
+""", str(child_file), str(separate_group)]
+    try:
+        expected = ("could not verify browser session cleanup"
+                    if kill_ps_outage == "always" else "exit code 17")
+        with pytest.raises(RuntimeError, match=expected):
+            with browser.chrome_page(command, tmp_path, 1234):
+                pytest.fail("browser should have exited")
+        pid, _sid = map(int, child_file.read_text().split())
+        state = subprocess.run(["ps", "-p", str(pid), "-o", "stat="],
+                               capture_output=True, text=True).stdout.strip()
+        assert not state or state.startswith("Z")
+        if kill_ps_outage:
+            assert kill_scans >= 2
+    finally:
+        if child_file.exists():
+            with contextlib.suppress(ProcessLookupError):
+                pid, sid = map(int, child_file.read_text().split())
+                if os.getsid(pid) == sid:
+                    os.kill(pid, signal.SIGKILL)
