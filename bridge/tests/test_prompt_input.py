@@ -1,8 +1,11 @@
 import asyncio
 import json
 import os
+import re
+import select
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -1417,3 +1420,463 @@ def test_claude_scrolled_draft_with_a_named_border():
     assert view.scrolled and not view.empty
     assert submission.ready(view, 'ORRERY Mail notification: hidden start, then the middle of '
                             'a long notification that wraps and ends here. Fetch inbox to read the rest.')
+
+
+def steer_screen(editor, draft='', *, active=True, overlay=''):
+    boundary = '─' * 64
+    prompt = {'agy': '> ', 'codex': '› ', 'dsh': '  ⌸ ❯ ',
+              'hermes': '☤ ❯ ', 'claude': '❯ '}[editor]
+    if editor == 'codex':
+        rows = ['◦ Working (2s • esc to interrupt)' if active else '', overlay,
+                prompt + draft, 'Model high · Context 98% left']
+        cursor = 2
+    else:
+        status = {
+            'agy': 'esc to cancel  auto · Fixture · high' if active else 'auto · Fixture · high',
+            'claude': '  ⏵⏵ auto mode on' + (' · esc to interrupt' if active else ''),
+            'dsh': '  esc to interrupt' if active else '',
+            'hermes': '',
+        }[editor]
+        if editor == 'hermes':
+            if not active:
+                prompt = '❯ '
+            overlay = ' ☤ Fixture │ ctx -- │ 52s │ ⏲ 0s' if not overlay else overlay
+        rows = [overlay, boundary, prompt + draft, boundary, 'Model high', status]
+        cursor = 2
+    width = len(prompt + draft)
+    return {'meta': [str(cursor), '0', str(width), '1', editor, ''], 'lines': rows}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('editor,mode,key', [
+    ('agy', 'queue', 'M-m'), ('agy', 'send-immediately', 'C-m'),
+    ('codex', '', 'C-m'), ('dsh', '', 'C-m'),
+    ('hermes', '', 'C-m'), ('claude', '', 'C-m'),
+])
+async def test_host_steer_dispatches_one_non_interrupting_key(monkeypatch, tmp_path, editor, mode, key):
+    result, diagnostics, writes, pasted = await run_steer_fixture(monkeypatch, tmp_path, editor, mode)
+    assert result == 'accepted', diagnostics
+    assert writes == ['paste-buffer', key]
+    assert pasted == ('/steer ' if editor == 'hermes' else '') + 'Check timeout first'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('editor,mode,failure,pastes', [
+    ('agy', '', 'unknown-mode', False),
+    ('agy', 'queue', 'queued', False),
+    ('agy', 'queue', 'custom-binding', False),
+    ('agy', 'queue', 'stale-proof', False),
+    ('agy', 'queue', 'mode-reversed', True),
+    ('agy', 'queue', 'proof-expired-before-paste-byte', False),
+    ('agy', 'queue', 'proof-expired-before-key-byte', True),
+    ('agy', 'queue', 'proof-reversed-before-paste-byte', False),
+    ('agy', 'queue', 'proof-reversed-before-key-byte', True),
+    ('agy', 'queue', 'proof-reversed-during-paste-foreground', False),
+    ('agy', 'queue', 'proof-reversed-during-key-foreground', True),
+    ('agy', 'queue', 'proof-reversed-at-server-paste', False),
+    ('agy', 'queue', 'proof-reversed-at-server-key', True),
+    ('agy', 'queue', 'partial-output-before-paste-byte', False),
+    ('agy', 'queue', 'partial-output-before-key-byte', True),
+    ('codex', '', 'plan-mode', False),
+    ('codex', '', 'turn-ended-after-paste', True),
+    ('codex', '', 'turn-ended-before-key', True),
+    ('codex', '', 'process-replaced-before-paste-byte', False),
+    ('codex', '', 'process-replaced-before-key-byte', True),
+    ('codex', '', 'partial-write-at-paste', False),
+    ('codex', '', 'partial-write-at-key', True),
+    ('dsh', '', 'modal-at-key', True),
+    ('dsh', '', 'paste-summary', True),
+    ('hermes', '', 'completion', True),
+    ('hermes', '', 'question', False),
+    ('claude', '', 'draft-changed', True),
+    ('claude', '', 'pre-existing-spaces', False),
+    ('claude', '', 'process-replaced', True),
+    ('claude', '', 'incarnation-changed', True),
+    ('claude', '', 'output-race-at-key', True),
+    ('claude', '', 'output-race-before-first-byte', True),
+])
+async def test_host_steer_refuses_changed_or_unverified_state(monkeypatch, tmp_path, editor, mode, failure, pastes):
+    result, _, writes, _ = await run_steer_fixture(monkeypatch, tmp_path, editor, mode, failure)
+    assert result == 'refused'
+    assert writes == (['paste-buffer'] if pastes else [])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('editor,mode,key', [('codex', '', 'C-m'), ('agy', 'queue', 'M-m')])
+async def test_host_steer_waits_for_control_ack_and_does_not_emit_a_second_key(monkeypatch, tmp_path, editor, mode, key):
+    result, _, writes, _ = await run_steer_fixture(monkeypatch, tmp_path, editor, mode, 'delay-ack')
+    assert result == 'accepted'
+    assert writes == ['paste-buffer', key]
+
+
+@pytest.mark.parametrize('text', [
+    '/status', '!pwd', '$skill', '> quote', 'two\nlines', ' a', 'a ', 'a\x1bb', 'a\u202eb', '',
+])
+def test_steer_requires_single_line_plain_text(text):
+    assert not submission.plain_steer_text(text)
+
+
+@pytest.fixture
+def agy_steer_tmux():
+    tmux = shutil.which('tmux')
+    if tmux is None:
+        pytest.skip('tmux unavailable')
+
+    with tempfile.TemporaryDirectory(prefix='orrery-agy-', dir='/tmp') as directory:
+        socket_path = Path(directory).resolve() / 'fixture.sock'
+        env = {'PATH': os.defpath, 'SHELL': '/bin/sh', 'LC_CTYPE': 'C.UTF-8'}
+
+        argv = [tmux, '-S', str(socket_path), '-f', '/dev/null']
+
+        def command(*args, input=None):
+            return subprocess.run([*argv, *args],
+                                  timeout=3, input=input, capture_output=True, text=True, check=True, env=env)
+
+        with subprocess.Popen([*argv, '-D'], env=env, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL) as server:
+            try:
+                deadline = time.monotonic() + 3
+                while not socket_path.is_socket():
+                    assert server.poll() is None and time.monotonic() < deadline
+                    time.sleep(.01)
+                command('new-session', '-d', '-s', 'Fixture', 'sleep 15')
+                yield argv, env, command, server
+            finally:
+                try:
+                    command('kill-server')
+                    server.wait(timeout=3)
+                finally:
+                    if server.poll() is None:
+                        server.kill()
+
+
+def test_agy_steer_proof_is_pane_local_at_the_host_and_server(agy_steer_tmux):
+    argv, _, command, _ = agy_steer_tmux
+    tmux, _, socket_path, *_ = argv
+    pane = command('list-panes', '-t', '=Fixture', '-F', '#{pane_id}').stdout.strip()
+    view = submission.capture(command, pane)
+    assert view is not None and view.socket == Path(socket_path)
+    command('set-option', '-gw', submission.AGY_STEER_STATE, 'inherited')
+    assert submission.read_agy_steer_state(view, binary=tmux, timeout=1) is None
+    command('set-option', '-p', '-t', pane, submission.AGY_STEER_STATE, 'pane state')
+    assert submission.read_agy_steer_state(view, binary=tmux, timeout=1) == 'pane state'
+    assert submission.read_agy_steer_state(replace(view, process=view.process + 1),
+                                           binary=tmux, timeout=1) is None
+
+    expiry = time.time_ns() // 1_000_000 + 5000
+    proof = f'v1:{view.process}:queue:defaults:0:{expiry}'
+    buffer = 'steer-fixture'
+    guarded = control.guard_agy_steer_command(replace(view, agy_steer_state=proof),
+        ['paste-buffer', '-d', '-b', buffer, '-t', pane])
+
+    def dispatch(branch_response):
+        script = '\n'.join([control.make_tmux_command(guarded),
+                             'display-message -p receipt-aligned', 'detach-client', ''])
+        result = command('-C', 'attach', '-t', '=Fixture', input=script)
+        blocks = re.findall(r'^%begin ([^\n]+ 1)\n(.*?)^%end \1$', result.stdout, re.M | re.S)
+        assert [body.splitlines() for _, body in blocks[:3]] == [[], branch_response, ['receipt-aligned']]
+
+    command('set-buffer', '-b', buffer, 'fixture input')
+    command('set-option', '-p', '-t', pane, submission.AGY_STEER_STATE,
+            proof.replace(':queue:', ':send-immediately:'))
+    dispatch([control.AGY_STEER_REFUSED])
+    assert buffer in command('list-buffers', '-F', '#{buffer_name}').stdout.splitlines()
+
+    command('set-option', '-gw', submission.AGY_STEER_STATE, proof)
+    command('set-option', '-pu', '-t', pane, submission.AGY_STEER_STATE)
+    dispatch([control.AGY_STEER_REFUSED])
+    assert buffer in command('list-buffers', '-F', '#{buffer_name}').stdout.splitlines()
+
+    command('set-option', '-p', '-t', pane, submission.AGY_STEER_STATE, proof)
+    pane_options = command('display-message', '-p', '-t', pane, '#{O/p:#{option_name}}').stdout
+    if submission.AGY_STEER_STATE in pane_options:
+        dispatch([])
+        assert buffer not in command('list-buffers', '-F', '#{buffer_name}').stdout.splitlines()
+    else:
+        dispatch([control.AGY_STEER_REFUSED])
+        assert buffer in command('list-buffers', '-F', '#{buffer_name}').stdout.splitlines()
+
+    command('kill-session', '-t', '=Fixture')
+    assert submission.read_agy_steer_state(view, binary=tmux, timeout=1) is None
+
+
+def test_agy_steer_expiry_format_uses_the_server_clock_and_fails_closed(agy_steer_tmux):
+    _, _, command, _ = agy_steer_tmux
+
+    def evaluate(condition):
+        return command('if-shell', '-F', '-t', '=Fixture', condition,
+                       'display-message -p fresh', 'display-message -p refused').stdout.strip()
+
+    now = time.time_ns() // 1_000_000
+    fresh = control._agy_steer_expiry_format(now + 5000)
+    assert evaluate(fresh) == 'fresh'
+    assert evaluate(control._agy_steer_expiry_format(now - 2000)) == 'refused'
+    for invalid in ('', '0', '-1', 'unavailable'):
+        assert evaluate(fresh.replace('#{l;T:%s}', '#{l:' + invalid + '}')) == 'refused'
+
+
+def test_agy_steer_refuses_a_command_read_after_proof_expiry(agy_steer_tmux):
+    argv, env, command, server = agy_steer_tmux
+    pane = command('list-panes', '-t', '=Fixture', '-F', '#{pane_id}').stdout.strip()
+    process = int(command('display-message', '-p', '-t', pane, '#{pane_pid}').stdout)
+    buffer = 'steer-fixture'
+    command('set-buffer', '-b', buffer, 'fixture input')
+    with subprocess.Popen([*argv, '-C', 'attach-session', '-t', '=Fixture'], env=env,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as client:
+        try:
+            handshake = b''
+            deadline = time.monotonic() + 3
+            while b'%session-changed ' not in handshake:
+                assert select.select([client.stdout], [], [], max(0, deadline - time.monotonic()))[0]
+                chunk = os.read(client.stdout.fileno(), 4096)
+                assert chunk, handshake
+                handshake += chunk
+
+            expiry = time.time_ns() // 1_000_000 + 1600
+            proof = f'v1:{process}:queue:defaults:0:{expiry}'
+            command('set-option', '-p', '-t', pane, submission.AGY_STEER_STATE, proof)
+            guarded = control.guard_agy_steer_command(SimpleNamespace(agy_steer_state=proof,
+                pane=pane, process=process), ['paste-buffer', '-d', '-b', buffer, '-t', pane])
+            payload = f'{control.make_tmux_command(guarded)}\ndetach-client\n'.encode()
+            # The server reads the control stream directly, so pause that reader.
+            os.kill(server.pid, signal.SIGSTOP)
+            try:
+                assert os.WIFSTOPPED(os.waitpid(server.pid, os.WUNTRACED)[1])
+                assert os.write(client.stdin.fileno(), payload) == len(payload)
+                assert time.time_ns() // 1_000_000 < expiry // 1000 * 1000
+                time.sleep(max(0, expiry / 1000 - time.time()) + .05)
+                assert time.time_ns() // 1_000_000 >= expiry
+            finally:
+                os.kill(server.pid, signal.SIGCONT)
+            output, error = client.communicate(timeout=3)
+            assert client.returncode == 0, error
+            assert control.AGY_STEER_REFUSED.encode() in output.splitlines(), output
+            assert buffer in command('list-buffers', '-F', '#{buffer_name}').stdout.splitlines()
+        finally:
+            if client.poll() is None:
+                client.kill()
+
+
+async def run_steer_fixture(monkeypatch, tmp_path, editor, mode, failure=None):
+    bridge = control.TmuxControlBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux',
+                                                            history_dir=tmp_path))
+    bridge.master_fd = 100
+    real_writer = bridge._write_master
+    partial_command = []
+    partial_stream = failure in {'partial-write-at-paste', 'partial-write-at-key'}
+    if partial_stream:
+        read_fd, write_fd = os.pipe()
+        bridge.master_fd = write_fd
+        real_write = os.write
+
+        def short_write(fd, data):
+            if fd == write_fd:
+                partial_command.append(bytes(data))
+                if len(partial_command) == 1:
+                    return real_write(fd, data[:-1])
+            return real_write(fd, data)
+
+        monkeypatch.setattr(os, 'write', short_write)
+        monkeypatch.setattr(bridge, '_schedule_closed', lambda: None)
+    monkeypatch.setattr(control, 'admit_command', lambda *args, **kwargs: None)
+    monkeypatch.setattr(submission, 'try_lock', lambda _: os.open(os.devnull, os.O_RDONLY))
+    monkeypatch.setattr(submission, 'POLL', .001)
+    monkeypatch.setattr(submission, 'SUBMISSION_CLEAR_GRACE', .003)
+    monkeypatch.setattr(submission, 'TIMEOUT', .12 if failure == 'paste-summary' else 1)
+    stage = 'empty'
+    pasted_text = ''
+    writes = []
+    captures_after_paste = 0
+    diagnostics = {}
+    now_ms = 1_800_000_000_000
+    expiry = now_ms + (2000 if failure != 'stale-proof' else -1000)
+    foreground_replaced = False
+    proof_reversed = False
+    writer_boundary = None
+    monkeypatch.setattr(submission.time, 'time_ns', lambda: now_ms * 1_000_000)
+
+    def process(_):
+        nonlocal proof_reversed
+        if writer_boundary is not None and failure == f'proof-reversed-during-{writer_boundary}-foreground':
+            proof_reversed = True
+        if foreground_replaced:
+            return (203, 'new foreground', 'root', editor)
+        changed = failure == 'process-replaced' and stage == 'draft'
+        return (202, 'changed' if changed else 'fixture', 'root', editor)
+
+    monkeypatch.setattr(submission, 'steer_process', process)
+
+    def snapshot():
+        active = True
+        alternate = mode
+        proof = ''
+        overlay = {
+            'plan-mode': 'Plan mode', 'question': 'The agent needs your input',
+            'completion': 'Enter insert · Esc close', 'modal-at-key': 'Select model',
+        }.get(failure, '')
+        if failure in {'completion', 'modal-at-key'} and (stage != 'draft' or (
+                failure == 'modal-at-key' and captures_after_paste < 3)):
+            overlay = ''
+        if stage == 'draft':
+            active = not (failure == 'turn-ended-after-paste' or (
+                failure == 'turn-ended-before-key' and captures_after_paste >= 3))
+            if failure == 'mode-reversed':
+                alternate = 'send-immediately'
+        if alternate:
+            bindings = 'custom' if failure == 'custom-binding' else 'defaults'
+            queue = 1 if failure == 'queued' else 0
+            proof = f'v1:202:{alternate}:{bindings}:{queue}:{expiry}'
+        draft = pasted_text if stage == 'draft' else ''
+        if stage == 'empty' and failure == 'pre-existing-spaces':
+            draft = '   '
+        if draft and failure == 'draft-changed':
+            draft += ' changed'
+        if draft and failure == 'paste-summary':
+            draft = '▸ 1 line・19 chars・hover to peek'
+        screen = steer_screen(editor, draft, active=active, overlay=overlay)
+        cursor, in_mode, column, *_ = screen['meta']
+        screen['meta'].extend([f'0:100:%1:200:{cursor}:{column}:80:24:{in_mode}:0:0', proof])
+        return screen
+
+    current = snapshot()
+
+    def pane_proof():
+        proof = current['meta'][-1]
+        return proof.replace(':queue:', ':send-immediately:') if proof_reversed else proof
+
+    def live_proof(view, **kwargs):
+        assert view.pane == '%1'
+        return pane_proof()
+
+    monkeypatch.setattr(submission, 'read_agy_steer_state', live_proof, raising=False)
+
+    async def write(data, *, before_first=None):
+        nonlocal stage, pasted_text, captures_after_paste, current, now_ms, foreground_replaced
+        nonlocal proof_reversed, writer_boundary
+        args = shlex.split(data.decode())
+        conditional = args if args[0] == 'if-shell' else None
+        if conditional is not None:
+            args = shlex.split(conditional[5])
+        rows = []
+        if before_first is not None:
+            if failure == 'output-race-before-first-byte' and args[0] == 'send-keys':
+                bridge._approval_revisions['%1'] = 1
+            boundary = 'paste' if args[0] == 'paste-buffer' else 'key'
+            if failure == f'partial-write-at-{boundary}':
+                return await real_writer(data, before_first=before_first)
+            if failure == f'proof-expired-before-{boundary}-byte':
+                now_ms = expiry
+            if failure == f'process-replaced-before-{boundary}-byte':
+                foreground_replaced = True
+            if failure == f'proof-reversed-before-{boundary}-byte':
+                proof_reversed = True
+            if failure == f'partial-output-before-{boundary}-byte':
+                bridge._buffer = b'%output %1 unprocessed'
+            writer_boundary = boundary
+            try:
+                before_first()
+            finally:
+                writer_boundary = None
+            if conditional is not None:
+                if failure == f'proof-reversed-at-server-{boundary}':
+                    proof_reversed = True
+                wrapper_ack = bridge._pending_blocks.popleft()
+                bridge._bounded_blocks.pop(wrapper_ack)
+                wrapper_ack.set_result(control.CommandResult(ok=True, lines=[]))
+                expected = '#{==:#{option_value},' + pane_proof() + '}'
+                if expected not in conditional[4]:
+                    args = shlex.split(conditional[6])
+        if args[0] == 'display-message':
+            rows = [control.AGY_STEER_REFUSED if args[-1] == control.AGY_STEER_REFUSED else native_meta(current)]
+        elif args[0] == 'capture-pane':
+            if stage == 'draft':
+                captures_after_paste += 1
+                if captures_after_paste == 3 and failure == 'output-race-at-key':
+                    bridge._approval_revisions['%1'] = 1
+            current = snapshot()
+            rows = current['lines']
+        elif args[0] == 'load-buffer':
+            pasted_text = Path(args[-1]).read_text()
+            current = snapshot()
+        elif args[0] == 'delete-buffer':
+            assert bridge._pending_blocks.popleft() is None
+            return
+        elif args[0] == 'paste-buffer':
+            assert bridge._write_lock.locked()
+            writes.append('paste-buffer')
+            stage = 'draft'
+            current = snapshot()
+            if failure == 'incarnation-changed':
+                bridge._incarnation = 'changed'
+        else:
+            assert args[:3] == ['send-keys', '-t', '%1']
+            assert len(args) == 4 and bridge._write_lock.locked()
+            writes.append(args[-1])
+            stage = 'sent'
+            current = snapshot()
+        pending = bridge._pending_blocks.popleft()
+        bridge._bounded_blocks.pop(pending)
+        reply = control.CommandResult(ok=True, lines=rows)
+        if failure == 'delay-ack' and args[0] in {'paste-buffer', 'send-keys'}:
+            before_ack = writes.copy()
+            def acknowledge():
+                assert writes == before_ack
+                pending.set_result(reply)
+            asyncio.get_running_loop().call_later(.02, acknowledge)
+        else:
+            pending.set_result(reply)
+
+    monkeypatch.setattr(bridge, '_read_ready', lambda: None)
+    monkeypatch.setattr(bridge, '_write_master', write)
+    try:
+        result = await bridge.submit_prompt('%1', 'Check timeout first', mode='steer', diagnostics=diagnostics)
+        if partial_stream:
+            assert bridge.master_fd is None
+            assert len(partial_command) == 1 and partial_command[0].endswith(b'\n')
+            assert os.read(read_fd, 4096) == partial_command[0][:-1]
+    finally:
+        if partial_stream:
+            os.close(read_fd)
+            if bridge.master_fd is not None:
+                os.close(write_fd)
+    assert not bridge._pending_blocks and not bridge._bounded_blocks
+    return result, diagnostics, writes, pasted_text
+
+
+@pytest.mark.asyncio
+async def test_relay_steer_mode_is_plain_and_one_dispatch_per_receipt(tmp_path):
+    calls = []
+    allow_ack = asyncio.Event()
+    entered = asyncio.Event()
+    replies = []
+
+    async def send(pane, text, *, mode, valid, diagnostics):
+        assert valid()
+        calls.append((pane, text, mode))
+        entered.set()
+        await allow_ack.wait()
+        return 'accepted'
+
+    async def reply(value):
+        replies.append(value)
+
+    manager = backend.SessionBridgeManager('tmux', history_dir=tmp_path)
+    bridge = SimpleNamespace(panes={'%1': object()}, submit_prompt=send, _incarnation='a' * 32,
+                             config=SimpleNamespace(session='Fixture', tmux_bin='tmux'))
+    manager.states['Fixture'] = SimpleNamespace(bridge=bridge)
+    peer = SimpleNamespace(send_json=reply)
+    packet = dict(type='steer-prompt', session='Fixture', paneId='%1', incarnation='a' * 32,
+                  inputAck='1:8', data='Check timeout first')
+    await manager.handle_message(peer, {'Fixture'}, dict(packet, keys=['Escape']))
+    assert replies[-1]['status'] == 'refused'
+    task = asyncio.create_task(manager.handle_message(peer, {'Fixture'}, packet))
+    await entered.wait()
+    await manager.handle_message(peer, {'Fixture'}, packet)
+    assert replies[-1]['status'] == 'unknown'
+    allow_ack.set()
+    await task
+    await manager.handle_message(peer, {'Fixture'}, packet)
+    await manager.handle_message(peer, {'Fixture'}, dict(packet, data='different text'))
+    assert replies[-1]['reason'] == 'steer-receipt-reused'
+    assert [entry['status'] for entry in replies] == ['refused', 'unknown', 'accepted', 'accepted', 'refused']
+    assert calls == [('%1', 'Check timeout first', 'steer')]

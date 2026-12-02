@@ -41,6 +41,7 @@ HISTORY_FLUSH_SECONDS = 30
 HISTORY_RETENTION_SECONDS = 7 * 24 * 60 * 60
 ORPHAN_HISTORY_RETENTION_SECONDS = 24 * 60 * 60
 DEFAULT_HISTORY_DIR = "~/.orrery/history"
+AGY_STEER_REFUSED = 'orrery-steer-proof-changed'
 PANE_FORMAT = (
     "#{pane_id}\t#{window_id}\t#{session_id}\t#{window_index}\t"
     "#{pane_index}\t#{pane_width}\t#{pane_height}\t#{pane_active}\t"
@@ -84,6 +85,10 @@ def pane_mode_sequences(fields: list[str]) -> str:
         for sequence, value in zip(PANE_MODE_SEQUENCES.values(), fields[2:])
         if value == "1"
     )
+
+
+class GuardedControlShortWrite(OSError):
+    """The control client received a prefix without its command terminator."""
 
 
 @dataclass(frozen=True)
@@ -376,6 +381,35 @@ def quote_tmux_arg(value: str) -> str:
 
 def make_tmux_command(args: list[str]) -> str:
     return " ".join(quote_tmux_arg(arg) for arg in args)
+
+
+def _agy_steer_expiry_format(expiry_ms: int) -> str:
+    # l makes %s a literal and T expands it using tmux's current server time.
+    # Require the entire current second to precede the millisecond expiry.
+    now = '#{l;T:%s}'
+    valid_clock = '#{m/r:^[1-9][0-9]*$,' + now + '}'
+    before_expiry = '#{e|<:' + now + ',' + str(expiry_ms // 1000) + '}'
+    return '#{&&:' + valid_clock + ',' + before_expiry + '}'
+
+
+def guard_agy_steer_command(view, args):
+    from pane_submission import AGY_STEER_PROOF, AGY_STEER_STATE
+
+    proof = view.agy_steer_state
+    match = AGY_STEER_PROOF.fullmatch(proof)
+    if not match:
+        raise TargetRefused('steer state changed')
+    name_matches = '#{==:#{option_name},' + AGY_STEER_STATE + '}'
+    value_matches = '#{==:#{option_value},' + proof + '}'
+    # The pane option table excludes inherited values. Ordinary #{@option}
+    # expansion could match a wider setting after the pane option is unset.
+    local_match = '#{O/p:#{?#{&&:' + name_matches + ',' + value_matches + '},1,}}'
+    option_matches = '#{==:' + local_match + ',1}'
+    pane_matches = '#{==:#{pane_pid},' + str(view.process) + '}'
+    fresh = _agy_steer_expiry_format(int(match[3]))
+    condition = '#{&&:' + pane_matches + ',#{&&:' + option_matches + ',' + fresh + '}}'
+    refused = ['display-message', '-p', '-t', view.pane, AGY_STEER_REFUSED]
+    return ['if-shell', '-F', '-t', view.pane, condition, make_tmux_command(args), make_tmux_command(refused)]
 
 
 def unescape_tmux_output(value: str | bytes) -> bytes:
@@ -1153,28 +1187,30 @@ class TmuxControlBridge:
         pty input buffer. A bare os.write silently truncates the command
         stream there (keystrokes vanish mid-paste) or raises
         BlockingIOError — loop until every byte is delivered.
+        Guarded commands must reach the client in one write.
         """
         if self.master_fd is None:
             raise RuntimeError("tmux control bridge is not running")
+        if before_first is not None:
+            before_first()
+            written = os.write(self.master_fd, payload)
+            if 0 < written < len(payload):
+                # The remainder includes the newline that starts the command.
+                # Close this control client before tmux can receive it.
+                self._abort_mobile_stream()
+                raise GuardedControlShortWrite('guarded control command was partially written')
+            if written != len(payload):
+                raise BlockingIOError('guarded control command wrote no bytes')
+            return
         view = memoryview(payload)
         while view:
-            if before_first is not None:
-                before_first()
             try:
                 written = os.write(self.master_fd, view)
             except BlockingIOError:
-                if before_first is not None:
-                    raise
                 await asyncio.sleep(0.004)
                 continue
             if written <= 0:
                 raise OSError('tmux control stream made no write progress')
-            if before_first is not None and written != len(view):
-                # A guarded command's newline must never be retried after a
-                # partial write. tmux would execute it using the old screen.
-                self._abort_mobile_stream()
-                raise OSError('partial guarded tmux command')
-            before_first = None
             view = view[written:]
 
     def request_refresh(self) -> None:
@@ -1781,9 +1817,16 @@ class TmuxControlBridge:
                 self._abort_mobile_stream()
                 return 'unknown'
 
-    async def submit_prompt(self, pane_id: str, text: str, *, proof=None, diagnostics=None) -> str:
-        """Hold the host pane lock through visible paste, Enter, and confirmation."""
-        return await self._composer_effect(pane_id, text, proof=proof, diagnostics=diagnostics)
+    async def submit_prompt(self, pane_id: str, text: str, *, proof=None, diagnostics=None,
+                            mode=None, valid=None) -> str:
+        """Hold the host pane lock through visible paste, submit, and confirmation."""
+        incarnation = self._incarnation
+
+        def current():
+            return self._incarnation == incarnation and (valid is None or valid())
+
+        return await self._composer_effect(pane_id, text, proof=proof, diagnostics=diagnostics,
+                                           mode=mode, valid=current if mode == 'steer' else None)
 
     async def interrupt(self, pane_id: str, *, proof=None) -> str:
         """Interrupt the current turn and check that its editor returns."""
@@ -1791,7 +1834,7 @@ class TmuxControlBridge:
 
     async def _composer_effect(self, pane_id: str, text: str | None, *, proof,
                                deadline=None, mobile_admission=None, valid=None, claim=None,
-                               diagnostics=None) -> str:
+                               diagnostics=None, mode=None) -> str:
         import pane_submission as submission
 
         def outcome(status, reason):
@@ -1801,6 +1844,9 @@ class TmuxControlBridge:
 
         if not isinstance(pane_id, str) or not re.fullmatch(r'%[0-9]+', pane_id):
             return outcome('refused', 'invalid-pane')
+        steer = mode == 'steer'
+        if mode is not None and (not steer or not submission.plain_steer_text(text)):
+            return outcome('refused', 'invalid-steer-input')
         target = self.config.tmux_bin
         if isinstance(target, FreshPaneBoundary) and (
                 pane_id != target.pane_id or (mobile_admission is None and (
@@ -1821,7 +1867,7 @@ class TmuxControlBridge:
         def check_stream():
             remaining = deadline - time.monotonic()
             if (self.master_fd is None or self._closed or remaining <= 0
-                    or (valid is not None and not valid())):
+                    or (valid is not None and not valid()) or (steer and proof is not None and proof.closed)):
                 raise TargetRefused('tmux prompt unavailable')
             return remaining
 
@@ -1843,7 +1889,10 @@ class TmuxControlBridge:
             try:
                 async with asyncio.timeout(remaining):
                     await self._write_master(payload, before_first=before_first)
-            except (BlockingIOError, KeyNotSent) as exc:
+            except GuardedControlShortWrite:
+                pending = conditional_result = None  # The writer already quarantined the stream.
+                raise
+            except (BlockingIOError, KeyNotSent, TargetRefused) as exc:
                 # The guarded writer raises these before sending any byte.
                 for reply in queued:
                     with contextlib.suppress(ValueError):
@@ -1851,7 +1900,7 @@ class TmuxControlBridge:
                     self._bounded_blocks.pop(reply, None)
                     reply.cancel()
                 pending = conditional_result = None
-                if isinstance(exc, BlockingIOError):
+                if isinstance(exc, BlockingIOError) and not steer:
                     raise KeyNotSent('key-write-blocked') from None
                 raise
 
@@ -1860,23 +1909,55 @@ class TmuxControlBridge:
             result = await asyncio.wait_for(pending, max(0, deadline - time.monotonic()))
             if conditional_result is not None:
                 pending, conditional_result = conditional_result, None
-                if not result.ok or result.overflow:
+                if not result.ok or result.overflow or (steer and result.lines):
                     raise OSError('guarded tmux command acknowledgement failed')
                 result = await asyncio.wait_for(pending, max(0, deadline - time.monotonic()))
             pending = None
             return result
+
+        async def begin_steer_effect(args, generation, view, draft, *, confirm=False):
+            nonlocal steer_key_started
+            conditional = view.editor == 'agy'
+            if conditional:
+                args = guard_agy_steer_command(view, args)
+
+            def before_first():
+                nonlocal steer_key_started
+                current_process = submission.steer_process(view)
+                if conditional:
+                    # An option change need not produce any pane output.
+                    state = submission.read_agy_steer_state(
+                        view, binary=tmux_argv(target)[0], timeout=min(check_stream(), .25), **tmux_env(target))
+                    if state != view.agy_steer_state:
+                        raise TargetRefused('steer state changed')
+                self._read_ready()
+                check_stream()
+                if (self._buffer or self._discard_block_line or self._current_block is not None
+                        or generation != self._approval_generation(pane_id)
+                        or current_process != process
+                        or submission.steer_key(view, current_process, draft) != key
+                        or (proof is not None and (proof.failed or proof.expires <= time.monotonic()))):
+                    raise TargetRefused('steer state changed')
+                steer_key_started = confirm
+
+            try:
+                await begin_command(args, before_first=before_first, conditional=conditional)
+            except (BlockingIOError, GuardedControlShortWrite):
+                steer_key_started = False
+                raise
 
         async def command(args, limit=4096):
             await begin_command(args, limit)
             return await complete_command()
 
         async def capture():
-            meta = await command(submission.metadata_command(pane_id))
+            metadata = submission.metadata_command(pane_id, steer=steer)
+            meta = await command(metadata)
             screen = await command(submission.screen_command(pane_id), 262144)
-            current = await command(submission.metadata_command(pane_id))
+            current = await command(metadata)
             if (meta.ok and not meta.overflow and screen.ok and not screen.overflow and current.ok
                     and not current.overflow and len(meta.lines) == 1 and current.lines == meta.lines):
-                view = submission.frame(meta.lines[0], screen.lines, pane_id)
+                view = submission.frame(meta.lines[0], screen.lines, pane_id, steer=steer)
                 if submission.needs_wrapped_editor(view, text):
                     return await asyncio.to_thread(submission.confirm_wrapped_editor, view)
                 return view
@@ -1901,6 +1982,11 @@ class TmuxControlBridge:
                     raise KeyNotSent('screen-changed-before-key')
 
             await begin_command(args, before_first=before_first, conditional=args[0] == 'if-shell')
+
+        async def foreground(view):
+            if view is not None and view.editor and view.steer_editor and view.running:
+                return await asyncio.to_thread(submission.steer_process, view)
+            return None
 
         @contextlib.asynccontextmanager
         async def authorized():
@@ -1938,16 +2024,16 @@ class TmuxControlBridge:
 
         async with self._write_lock:
             lock = None
-            loaded = wrote = False
+            loaded = wrote = steer_key_started = False
             problem = None
             try:
                 async with authorized():
                     observed = await capture()
                 preparation_deadline = deadline
-                if observed is not None and observed.mcp_preparing and ordinary_deadline:
+                if not steer and observed is not None and observed.mcp_preparing and ordinary_deadline:
                     preparation_deadline = time.monotonic() + submission.MCP_PREPARATION_WAIT
                     deadline = preparation_deadline + submission.TIMEOUT
-                while (observed is not None and observed.mcp_preparing
+                while (not steer and observed is not None and observed.mcp_preparing
                        and time.monotonic() + submission.POLL < preparation_deadline):
                     await asyncio.sleep(submission.POLL)
                     async with authorized():
@@ -1969,7 +2055,7 @@ class TmuxControlBridge:
                 if lock is None:
                     return outcome('refused', 'pane-locked')
 
-                if text is None:
+                if text is None or steer:
                     async with authorized():
                         before = await capture()
                 else:
@@ -2025,6 +2111,15 @@ class TmuxControlBridge:
                         await asyncio.sleep(submission.POLL)
                     return 'unknown'
 
+                key = 'C-m'
+                process = None
+                if steer:
+                    process = await foreground(before)
+                    key = submission.steer_key(before, process, '')
+                    if key is None:
+                        return outcome('refused', 'steer-unavailable')
+                    if before.hermes:
+                        text = '/steer ' + text
                 multiline = '\n' in text or '\r' in text
                 if not before.allows_paste(text, operator=True):
                     return outcome('paste-unavailable' if multiline else 'refused', 'paste-unavailable')
@@ -2038,6 +2133,7 @@ class TmuxControlBridge:
                         return outcome('refused', 'load-buffer-failed')
                     loaded = True
                 async with authorized():
+                    generation = self._approval_generation(pane_id) if steer else None
                     current = await capture_draft(before.identity, admission_held=mobile_admission is not None)
                     if current is None or current.identity != before.identity:
                         return outcome('refused', 'pane-changed')
@@ -2045,15 +2141,25 @@ class TmuxControlBridge:
                         return outcome('refused', 'antigravity-mcp-preparing')
                     if not current.allows_paste(text, operator=True):
                         return outcome('paste-unavailable' if multiline else 'refused', 'paste-unavailable')
+                    if steer and (current.editor != before.editor or current.foreground_command != before.foreground_command
+                                  or await foreground(current) != process
+                                  or submission.steer_key(current, process, '') != key
+                                  or generation != self._approval_generation(pane_id)):
+                        return outcome('refused', 'steer-state-changed')
                     if not current.empty or (claim is not None and not claim()):
                         return outcome('refused', 'editor-changed')
                     wrote = True
-                    await begin_command(paste)
+                    if steer:
+                        await begin_steer_effect(paste, generation, current, '')
+                    else:
+                        await begin_command(paste)
                 # The target admission covers the write. Wait for its ACK
                 # after releasing admission, with the pane still serialized.
                 result = await complete_command()
                 if not result.ok or result.overflow:
                     return outcome('unknown', 'paste-unconfirmed')
+                if steer and before.editor == 'agy' and result.lines == [AGY_STEER_REFUSED]:
+                    return outcome('refused', 'steer-state-changed')
                 loaded = False
 
                 # Wait for the editor to render the same draft on consecutive
@@ -2068,6 +2174,37 @@ class TmuxControlBridge:
                             return outcome('unknown', 'pane-changed')
                         return outcome('completion-mismatch', 'completion-mismatch')
                     choice = None
+                    if steer:
+                        if (view is None or view.identity != before.identity or view.editor != before.editor
+                                or not view.steer_editor or not view.running or view.selected
+                                or view.draft not in ('', text)):
+                            return outcome('refused', 'steer-state-changed')
+                        if submission.steer_key(view, process, text) == key:
+                            if previous == text:
+                                async with authorized():
+                                    generation = self._approval_generation(pane_id)
+                                    current = await capture()
+                                    if (current is None or current.identity != before.identity
+                                            or current.editor != before.editor
+                                            or current.foreground_command != before.foreground_command
+                                            or await foreground(current) != process
+                                            or submission.steer_key(current, process, text) != key
+                                            or generation != self._approval_generation(pane_id)):
+                                        return outcome('refused', 'steer-state-changed')
+                                    await begin_steer_effect(['send-keys', '-t', pane_id, key], generation,
+                                                             current, text, confirm=True)
+                                result = await complete_command()
+                                if not result.ok or result.overflow:
+                                    return outcome('unknown', 'enter-unconfirmed')
+                                if current.editor == 'agy' and result.lines == [AGY_STEER_REFUSED]:
+                                    return outcome('refused', 'steer-state-changed')
+                                entered_from = current
+                                break
+                            previous = text
+                        else:
+                            previous = None
+                        await asyncio.sleep(submission.POLL)
+                        continue
                     problem = submission.completion_problem(view, text, operator=True)
                     is_ready = menu_wait.ready(view)
                     if view is not None:
@@ -2126,6 +2263,8 @@ class TmuxControlBridge:
                     previous = choice
                     await asyncio.sleep(submission.POLL)
                 else:
+                    if steer:
+                        return outcome('refused', 'steer-draft-unconfirmed')
                     if problem == 'completion-unverified':
                         return outcome(problem, problem)
                     return outcome('unknown', 'draft-unconfirmed')
@@ -2149,7 +2288,8 @@ class TmuxControlBridge:
                     self._abort_mobile_stream()
                 if problem == 'completion-unverified':
                     return outcome(problem, problem)
-                return outcome('unknown' if wrote else 'refused', 'terminal-unavailable')
+                effect_started = steer_key_started if steer else wrote
+                return outcome('unknown' if effect_started else 'refused', 'terminal-unavailable')
             finally:
                 try:
                     if loaded and self.master_fd is not None and not self._closed:
@@ -2199,7 +2339,7 @@ class TmuxControlBridge:
         return result
 
     async def send_confirmed_input(self, pane_id: str, text: str, *, admission,
-                                   valid, claim, deadline=None) -> str:
+                                   valid, claim, deadline=None, mode=None) -> str:
         """Submit a reviewed phone intent through the shared pane composer."""
         from mobile_input import InputRefused, _deadline, _held_admission, validate_text
 
@@ -2227,7 +2367,7 @@ class TmuxControlBridge:
                 return 'refused'
             async with _deadline(deadline):
                 outcome = await self._composer_effect(pane_id, text, proof=None, deadline=deadline,
-                    mobile_admission=authorize, valid=current, claim=claim)
+                    mobile_admission=authorize, valid=current, claim=claim, mode=mode)
         except (InputRefused, asyncio.CancelledError):
             return 'refused'
         return 'refused' if outcome == 'paste-unavailable' else outcome

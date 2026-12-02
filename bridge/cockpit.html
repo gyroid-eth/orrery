@@ -955,8 +955,8 @@
     --prompt-soft:color-mix(in srgb,var(--ink) 5%,var(--prompt-fill));
     --prompt-middle:color-mix(in srgb,var(--ink) 9%,var(--prompt-fill));
     --prompt-strong:color-mix(in srgb,var(--ink) 17%,var(--prompt-fill))}
-  .prompt-card{display:flex;flex-direction:column;gap:4px;min-width:0;
-    border-radius:16px;padding:14px 16px 12px;background:var(--prompt-fill)}
+  .prompt-card{--prompt-card-inset:16px;position:relative;display:flex;flex-direction:column;gap:4px;min-width:0;
+    border-radius:16px;padding:14px var(--prompt-card-inset) 12px;background:var(--prompt-fill)}
   .prompt-footer{display:flex;align-items:center;gap:6px;min-height:34px}
   .prompt-meta{display:flex;align-items:center;gap:6px;min-width:0;max-width:72%;min-height:27px;
     padding:3px 8px 3px 4px;border-radius:7px;background:var(--prompt-soft)}
@@ -976,7 +976,23 @@
     font:15px/28px var(--rail-sans);outline:none}
   #promptInput::placeholder{color:var(--ink-dim);opacity:1}
   .prompt-card:has(#promptInput:focus-visible){background:color-mix(in srgb,var(--ink) 2%,var(--prompt-fill))}
-  #promptSend{display:inline-grid;place-items:center;flex:none;margin-left:auto}
+  .prompt-send-actions{display:flex;align-items:center;gap:5px;flex:none;margin-left:auto}
+  #promptSend{display:inline-grid;place-items:center;flex:none}
+  #promptSendOptions[hidden],.prompt-send-menu[hidden]{display:none}
+  #promptSendOptions{color:var(--ink-dim)}
+  #promptSendOptions:is([aria-expanded="true"],[data-current-turn]){background:var(--prompt-middle);color:var(--ink)}
+  #promptSendOptions[data-current-turn] .oc-icon{transform:rotate(180deg)}
+  #promptSendOptions[data-pending]{opacity:.65}
+  .prompt-send-menu{position:absolute;right:var(--prompt-card-inset);bottom:calc(100% + 6px);z-index:4;
+    display:grid;gap:2px;min-width:154px;padding:5px;border:1px solid var(--prompt-strong);
+    border-radius:10px;background:var(--elev);color:var(--ink);transform-origin:bottom right;
+    box-shadow:0 8px 24px var(--theme-shadow-low,rgb(0 0 0 / .2))}
+  .prompt-send-menu button{justify-content:flex-start;text-align:left}
+  .prompt-send-menu button[aria-pressed="true"]{background:var(--prompt-middle)}
+  @media(prefers-reduced-motion:no-preference){
+    .prompt-send-menu:not([hidden]){animation:prompt-send-menu-open .23s cubic-bezier(.2,.85,.35,1.18) both}
+    @keyframes prompt-send-menu-open{from{opacity:0;transform:translateY(5px) scale(.94)}to{opacity:1;transform:none}}
+  }
   #promptSend:disabled{cursor:default}
   #promptSend>*{grid-area:1/1}
   .prompt-send-icon{display:grid;place-items:center;grid-area:1/1;width:18px;height:18px}
@@ -1634,7 +1650,7 @@
   @media(max-width:480px){
     .cockpit-header .header-actions{grid-column:1/-1;grid-row:3;justify-self:end}
     .promptbar:has(.prompt-visibility:not([hidden])){padding-inline:10px}
-    .prompt-card:has(.prompt-visibility:not([hidden])){padding-inline:12px}
+    .prompt-card:has(.prompt-visibility:not([hidden])){--prompt-card-inset:12px}
     .prompt-chosen:has(.prompt-visibility:not([hidden])){gap:4px}
     .prompt-chosen:has(.prompt-visibility:not([hidden])) .prompt-target{flex:none}
     .prompt-chosen:has(.prompt-visibility:not([hidden])) .prompt-ava{width:18px;height:18px}
@@ -1825,10 +1841,18 @@
               </span>
               <input id="promptFilePicker" type="file" multiple hidden>
               <button class="oc-btn oc-btn--quiet oc-btn--s prompt-clip" id="promptClip" type="button" title="Attach files" aria-label="Attach files" data-icon="paperclip"></button>
-              <button class="oc-btn oc-btn--primary oc-btn--l prompt-send" id="promptSend" type="button" title="Send message" aria-label="Send message" disabled>
-                <span class="prompt-send-icon prompt-arrow" data-icon="send"></span>
-                <span class="prompt-square" aria-hidden="true"></span>
-              </button>
+              <div class="prompt-send-actions">
+                <button class="oc-btn oc-btn--quiet oc-btn--s" id="promptSendOptions" type="button" data-icon="chevron-down"
+                        title="Send options" aria-label="Send options" aria-expanded="false" aria-controls="promptSendMenu" hidden></button>
+                <button class="oc-btn oc-btn--primary oc-btn--l prompt-send" id="promptSend" type="button" title="Send message" aria-label="Send message" disabled>
+                  <span class="prompt-send-icon prompt-arrow" data-icon="send"></span>
+                  <span class="prompt-square" aria-hidden="true"></span>
+                </button>
+              </div>
+            </div>
+            <div class="prompt-send-menu" id="promptSendMenu" role="group" aria-label="Send options" hidden>
+              <button class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text" id="promptSendQueue" type="button">Queue</button>
+              <button class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text" id="promptSendCurrent" type="button">Current turn</button>
             </div>
           </div>
           <div class="slashmenu" id="slashMenu" hidden></div>
@@ -2058,6 +2082,18 @@
             <span class="settings-help">Reduce by 1.5 px when five or more sessions share the stage.</span>
           </span>
           <span class="settings-switch"><input id="terminalAutoShrink" type="checkbox" checked></span>
+        </label>
+      </div>
+      <div class="settings-row">
+        <label class="settings-toggle-row" for="composerSendBehavior">
+          <span class="settings-toggle-copy">
+            <span class="settings-row-name">Composer send options</span>
+            <span class="settings-help">Send once, or keep the selected mode until the turn ends.</span>
+          </span>
+          <select class="settings-select" id="composerSendBehavior">
+            <option value="one-shot">One-shot</option>
+            <option value="mode-toggle">Mode toggle</option>
+          </select>
         </label>
       </div>
     </section>
@@ -3564,7 +3600,7 @@ let readerApproval=null;
 let readerActivity=null;
 function send(payload){
   if(!socket||socket.readyState!==WebSocket.OPEN)return false;
-  if(['input','submit-prompt','interrupt','codex-page'].includes(payload.type)
+  if(['input','submit-prompt','steer-prompt','interrupt','codex-page'].includes(payload.type)
     &&pendingAgentAction(panes.get(payload.paneId)?.session))return false;
   socket.send(JSON.stringify(payload));return true;
 }
@@ -5167,6 +5203,7 @@ function paintHead(meta){
 }
 function setActive(paneId,mode='auto',{forceFocus=false}={}){
   const p=panes.get(paneId);if(!p)return false;
+  if(activeId!==paneId)closePromptSendMenu();
   terminalLessAgent=null;
   paneWindowSelection=null;
   pendingStageSession=null;
@@ -6346,7 +6383,7 @@ function handle(msg){
      (msg.type==='reset'||msg.type==='add'||msg.type==='update'))return;
   switch(msg.type){
     case 'input-ack':receiveComposerAck(msg);break;
-    case 'approval':readerApproval?.receive(msg);break;
+    case 'approval':readerApproval?.receive(msg);promptCard.refresh();break;
     case 'session-action-restart':{
       if(typeof msg.session!=='string'||typeof msg.operation!=='string')break;
       if(msg.state==='starting')beginSharedPermissionRestart(msg.session,msg.operation);
@@ -6428,6 +6465,7 @@ function handle(msg){
 
 function connect(){
   setLink('connecting','connecting');
+  closePromptSendMenu();
   const nextSocket=new WebSocket(wsUrl);socket=nextSocket;
   nextSocket.addEventListener('open',()=>{if(socket===nextSocket){
     setLink('open','live');scheduleFit();document.dispatchEvent(new Event('oc:reader-connection'));
@@ -11223,6 +11261,15 @@ window.addEventListener('keydown',event=>{
 const promptTarget=document.getElementById('promptTarget');
 const promptInput=document.getElementById('promptInput');
 const promptSendBtn=document.getElementById('promptSend');
+const promptSendOptions=document.getElementById('promptSendOptions');
+const promptSendMenu=document.getElementById('promptSendMenu');
+const promptSendQueue=document.getElementById('promptSendQueue');
+const promptSendCurrent=document.getElementById('promptSendCurrent');
+const composerSendBehavior=document.getElementById('composerSendBehavior');
+const COMPOSER_SEND_BEHAVIOR_KEY='oc-settings-composer-send';
+const STEER_PROGRAMS=new Set(['agy','claude','codex','dsh','hermes']);
+let composerSendMode='one-shot',selectedSteerTarget=null,promptSteerPending=false;
+let promptSendMenuBinding=null;
 const slashMenu=document.getElementById('slashMenu');
 const sendGuard=document.getElementById('sendGuard');
 const sendGuardMsg=document.getElementById('sendGuardMsg');
@@ -11353,6 +11400,55 @@ function captureComposerTarget(paneId=activeId){
   const pane=panes.get(paneId);
   return pane?{paneId,pane,session:pane.session,socket,incarnation:sessionGroups.get(pane.session)?.incarnation}:null;
 }
+function sameSteerTarget(a,b){
+  return Boolean(a&&b&&a.pane===b.pane&&a.paneId===b.paneId&&a.session===b.session&&
+    a.incarnation===b.incarnation&&a.socket===b.socket);
+}
+function plainSteerDraft(text){
+  return Boolean(text&&text===text.trim()&&!/^[\x2f!$>]/u.test(text)&&
+    !/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(text)&&new TextEncoder().encode(text).length<=4096);
+}
+function availableSteerTarget(){
+  const names=promptRecipients.names;
+  if(names.length>1||promptFiles.entries.length||promptFiles.pending||readerReply?.hasReference||
+    (promptInput.value&&!plainSteerDraft(promptInput.value)))return null;
+  const target=names.length?namedComposerTarget(names[0]):captureComposerTarget();
+  if(!target?.incarnation||target.socket?.readyState!==WebSocket.OPEN)return null;
+  const agent=currentAgentNamed(target.session);
+  if(agent?.running!==true||agent.act_state!=='work'||!(agent.harness||agent.program||agent.cmd)||
+    !STEER_PROGRAMS.has(targetProgram(target.session))||pendingAgentAction(target.session)||
+    readerApproval?.question(target))return null;
+  return target;
+}
+function closePromptSendMenu(restoreFocus=false){
+  promptSendMenuBinding=null;
+  if(promptSendMenu.hidden)return;
+  promptSendMenu.hidden=true;promptSendOptions.setAttribute('aria-expanded','false');
+  if(restoreFocus)(promptSendOptions.hidden||promptSendOptions.disabled?promptInput:promptSendOptions).focus({preventScroll:true});
+}
+function promptSendMenuMatches(target){
+  return promptSendMenuBinding?.activeId===activeId&&sameSteerTarget(promptSendMenuBinding?.target,target);
+}
+function refreshPromptSendOptions(pending){
+  const target=availableSteerTarget();
+  const toggle=composerSendMode==='mode-toggle';
+  if(!toggle||!sameSteerTarget(selectedSteerTarget,target))selectedSteerTarget=null;
+  promptSendOptions.hidden=!target;
+  promptSendOptions.disabled=pending;
+  promptSendOptions.toggleAttribute('data-current-turn',Boolean(selectedSteerTarget));
+  promptSendOptions.toggleAttribute('data-pending',promptSteerPending);
+  const label=promptSteerPending?'Sending to current turn':toggle?
+    `Send options (${selectedSteerTarget?'Current turn':'Queue'})`:'Send options';
+  promptSendOptions.title=label;promptSendOptions.setAttribute('aria-label',label);
+  promptSendQueue.disabled=promptSendCurrent.disabled=pending||(!toggle&&!plainSteerDraft(promptInput.value));
+  for(const [button,selected] of [[promptSendQueue,!selectedSteerTarget],[promptSendCurrent,Boolean(selectedSteerTarget)]]){
+    if(toggle)button.setAttribute('aria-pressed',String(selected));else button.removeAttribute('aria-pressed');
+  }
+  if(!promptSendMenu.hidden&&(pending||!promptSendMenuMatches(target))){
+    closePromptSendMenu(promptSendMenu.contains(document.activeElement));
+  }
+  return promptSteerPending?'Sending to current turn':selectedSteerTarget?'Send to current turn':null;
+}
 function composerTargetPresent(target){
   if(panes.get(target.paneId)===target.pane&&target.pane.session===target.session&&socket===target.socket)return true;
   showToast(`send cancelled → ${target.session}: terminal changed; select the target and retry`,true);
@@ -11392,11 +11488,11 @@ function hideUnconfirmedSend(){
   unconfirmedSend=null;promptUnconfirmed.hidden=true;
   promptUnconfirmed.title='';promptUnconfirmed.removeAttribute('aria-label');
 }
-function markUnconfirmedSend(text,records){
+function markUnconfirmedSend(text,records,steerTarget){
   for(const record of records)reportPromptOutcome(record.name,'delivery-unconfirmed');
   // A late answer may already have proven delivery and emptied the composer.
   if(text.trim()&&promptInput.value.trim()!==text.trim())return;
-  unconfirmedSend={text,names:records.map(record=>record.name)};
+  unconfirmedSend={text,steerTarget,names:records.map(record=>record.name)};
   // The toast already names the recipient; the composer keeps one word and
   // puts the sentence behind hover, like the refusal label next to it.
   const detail=`The prompt may already be in the terminal of ${unconfirmedSend.names.join(', ')}. `+
@@ -11431,6 +11527,9 @@ const REFUSAL_WORDING={
   'invalid-pane':['terminal unavailable','The pane is gone or was replaced.'],
   'target-unavailable':['terminal unavailable','The terminal is no longer there.'],
   'target-or-prompt-invalid':['terminal unavailable','The terminal target or the prompt is no longer valid.'],
+  'steer-unavailable':['current turn unavailable','The terminal cannot accept a current-turn message right now.'],
+  'steer-state-changed':['current turn changed','The terminal state changed before the current-turn message was sent.'],
+  'steer-draft-unconfirmed':['draft not confirmed','The terminal did not show the complete current-turn draft.'],
 };
 function refusalWording(code){
   const known=REFUSAL_WORDING[code];
@@ -11456,6 +11555,7 @@ function hideRefusalNotice(){
 }
 function requestComposerInput(target,message,onLate=null){
   return new Promise(resolve=>{
+    const isPrompt=message.type==='submit-prompt'||message.type==='steer-prompt';
     const id=Date.now()+':'+(++promptAckSequence);
     let timer=0,expiry=0;
     const report=status=>['accepted','sent','refused','completion-mismatch','completion-unverified','paste-unavailable'].includes(status)?status:'unknown';
@@ -11472,7 +11572,7 @@ function requestComposerInput(target,message,onLate=null){
       composerAcks.delete(id);
       // Stop waiting, but keep the receipt: a submit that already reached the
       // terminal can still answer late, and that answer is what proves it.
-      if(message.type==='submit-prompt'&&onLate){
+      if(isPrompt&&onLate){
         const entry={paneId:target.paneId,expiry:0,done:(status,reason)=>{
           clearTimeout(entry.expiry);lateAcks.delete(id);onLate(answer(status,reason));
         }};
@@ -11487,7 +11587,7 @@ function requestComposerInput(target,message,onLate=null){
       if(target.pane.meta[key])payload[key]=target.pane.meta[key];
     }
     const dispatchFailed=status=>{
-      if(message.type==='submit-prompt')logUnroutedPrompt(target.session,'dispatch-failed');
+      if(isPrompt)logUnroutedPrompt(target.session,'dispatch-failed');
       done(status);
     };
     try{if(!send(payload))dispatchFailed('refused');}
@@ -11582,10 +11682,10 @@ function clearSentDraft(text){
   pushPromptHistory(text);
   promptInput.value='';readerReply?.clear();promptFiles.clear();saveDraft();closeSlashMenu();promptRecipients.close();
 }
-async function sendPreparedPrompt(records,draft,compose,stillValid,entries,explicit,documentQuote){
+async function sendPreparedPrompt(records,draft,compose,stillValid,entries,explicit,documentQuote,steerTarget){
   const clip=document.getElementById('promptClip');
   const connection=socket;
-  promptBusy=true;promptInput.readOnly=true;clip.disabled=true;promptCard.refresh();promptRecipients.close();closeSlashMenu();
+  promptBusy=true;promptSteerPending=Boolean(steerTarget);promptInput.readOnly=true;clip.disabled=true;promptCard.refresh();promptRecipients.close();closeSlashMenu();
   hideRefusalNotice();
   const results=[];
   let release;
@@ -11595,7 +11695,8 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
       let status='refused',reason=null,receipt=null,problem='',originalPath=false;
       try{
         const target=await resolveComposerTarget(record,connection);
-        const valid=()=>socket===connection&&sameRecipient(record,target)&&composerTargetPresent(target)&&stillValid();
+        const valid=()=>socket===connection&&sameRecipient(record,target)&&composerTargetPresent(target)&&stillValid()&&
+          (!steerTarget||sameSteerTarget(steerTarget,target)&&sameSteerTarget(steerTarget,availableSteerTarget()));
         if(!target){
           const changed=socket!==connection||!sameRecipient(record);
           logUnroutedPrompt(record.name,changed?'target-changed':'target-unavailable');
@@ -11604,7 +11705,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         }
         if(!valid()){
           logUnroutedPrompt(record.name,'target-changed');
-          problem='Terminal or recipient changed';
+          problem=steerTarget?'Current turn is no longer available':'Terminal or recipient changed';
           continue;
         }
         if(readerApproval?.question(target)){
@@ -11645,10 +11746,17 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         const text=formatted?formatted.prefix+body:compose(body,record).replace(/^(\/[\p{L}\p{N}_.:-]+)[ \t]+$/u,'$1');
         if(formatted&&inspectPrompt(text,record.vocabulary)){problem='Invalid document reply';continue;}
         receipt=trackPrompt(target,text,formatted?formatted.prefix+record.draft:compose(record.draft,record),entries);
-        const reply=await requestComposerInput(target,{type:'submit-prompt',data:text},late=>{
+        const reply=await requestComposerInput(target,{type:steerTarget?'steer-prompt':'submit-prompt',data:text},late=>{
           // The terminal answered after the cockpit stopped waiting: the prompt
           // is where the user thought it was, so the held text must go.
-          if(late.status==='accepted'||late.status==='sent')clearDeliveredDraft(record.name,draft);
+          if(late.status!=='accepted'&&late.status!=='sent')return;
+          if(steerTarget){
+            const names=promptRecipients.names;
+            const current=names.length===1?namedComposerTarget(names[0]):names.length?null:captureComposerTarget();
+            if(!sameSteerTarget(steerTarget,current)||promptInput.value!==draft||
+               readerReply?.hasReference||promptFiles.entries.length)return;
+          }
+          clearDeliveredDraft(record.name,draft);
         });
         status=reply.status;reason=reply.reason;
         if(status==='completion-mismatch'){
@@ -11680,7 +11788,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
     sent.forEach(({receipt})=>receipt?.publish(sent.length));
     const names=entries=>entries.map(record=>record.problem?record.name+' ('+record.problem+')':record.name).join(', ');
     const summary=[
-      sent.length?'Sent to '+names(sent):'',
+      sent.length?(steerTarget?'Terminal accepted for ':'Sent to ')+names(sent):'',
       sent.some(result=>result.originalPath)?'Original file path sent (over 50 MiB)':'',
       refused.length?'Not sent to '+names(refused):'',
       unknown.length?'Delivery unconfirmed for '+names(unknown):'',
@@ -11692,7 +11800,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
       if(sent.length)pushPromptHistory(draft);
       // Delivery is not "nothing happened": keep the text, but mark it and keep
       // the same text from going out again by reflex.
-      if(unknown.length)markUnconfirmedSend(draft,unknown);
+      if(unknown.length)markUnconfirmedSend(draft,unknown,steerTarget);
       if(refused.length)showRefusalNotice(refused);
     }else{
       hideUnconfirmedSend();hideRefusalNotice();promptRecipients.set([]);clearSentDraft(draft);
@@ -11701,7 +11809,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
     showToast(String(error?.message||error),true);
   }finally{
     release?.();
-    promptBusy=false;promptInput.readOnly=false;clip.disabled=false;promptCard.refresh();
+    promptBusy=false;promptSteerPending=false;promptInput.readOnly=false;clip.disabled=false;promptCard.refresh();
   }
 }
 function releaseComposerTarget(name){
@@ -11723,6 +11831,13 @@ function sendPrompt(opts={}){
   }
   const target=captureComposerTarget();
   const names=promptRecipients.names;
+  const requestedSteerTarget=opts.expectedSteerTarget||(!opts.delivery?selectedSteerTarget:null);
+  const wantsSteer=opts.delivery==='steer'||(!opts.delivery&&Boolean(selectedSteerTarget));
+  const steerTarget=wantsSteer?availableSteerTarget():null;
+  if(wantsSteer&&(!steerTarget||!plainSteerDraft(draft)||
+    (requestedSteerTarget&&!sameSteerTarget(requestedSteerTarget,steerTarget)))){
+    promptCard.refresh();showToast('Current turn is no longer available',true);return;
+  }
   const action=!names.length&&pendingAgentAction(target?.session);
   if(action){showToast(`${action} ${OrreryDemo.mask(target.session)}…`);return;}
   if(!target&&!names.length){showToast('Select an agent first.',true);return;}
@@ -11752,7 +11867,7 @@ function sendPrompt(opts={}){
     const mode=promptRecipients.visibility;
     const recipients=mode==='visible'&&names.length>1?records.filter(record=>sameRecipient(record)).map(record=>record.name):[];
     const compose=(value,record)=>plain+OrreryPromptRecipients.recipientPrefix(mode,recipients,record.name,draft)+value;
-    return sendPreparedPrompt(records,draft,compose,()=>!referenceGuard||referenceGuard(target),entries,Boolean(names.length),documentQuote);
+    return sendPreparedPrompt(records,draft,compose,()=>!referenceGuard||referenceGuard(target),entries,Boolean(names.length),documentQuote,steerTarget);
   }
 }
 async function sendInterrupt(){
@@ -11809,12 +11924,71 @@ const promptCard=OrreryPromptComposer.mount({
     const agent=pane&&currentAgentNamed(pane.session);
     const names=promptRecipients.names;
     const changing=names.length?names.every(name=>pendingAgentAction(name)):Boolean(pendingAgentAction(pane?.session||pendingStageSession));
+    const pending=promptBusy||promptFiles.pending||changing;
     return {label:names.length>1?`${names.length} agents`:names[0]||pane?.session,
-      count:names.length,explicit:names.length>0,pending:promptBusy||promptFiles.pending||changing,
+      count:names.length,explicit:names.length>0,pending,sendTitle:refreshPromptSendOptions(pending),
       hasFiles:promptFiles.entries.length>0,
       working:agent?.running===true&&agent.act_state==='work'};
   },
   submit:()=>sendPrompt(),interrupt:sendInterrupt,onHeightSettled:scheduleFit,
+});
+function applyComposerSendBehavior(value){
+  const mode=value==='mode-toggle'?'mode-toggle':'one-shot';
+  if(composerSendMode!==mode){selectedSteerTarget=null;closePromptSendMenu();}
+  composerSendMode=mode;composerSendBehavior.value=mode;promptCard.refresh();
+}
+function restoreComposerSendBehavior(){
+  try{applyComposerSendBehavior(localStorage.getItem(COMPOSER_SEND_BEHAVIOR_KEY));}catch(_){}
+}
+restoreComposerSendBehavior();
+composerSendBehavior.addEventListener('change',()=>{
+  applyComposerSendBehavior(composerSendBehavior.value);
+  try{localStorage.setItem(COMPOSER_SEND_BEHAVIOR_KEY,composerSendMode);}catch(_){}
+});
+document.addEventListener('oc:prefs-changed',event=>{
+  if(!event.detail?.keys||event.detail.keys.includes(COMPOSER_SEND_BEHAVIOR_KEY))restoreComposerSendBehavior();
+});
+window.addEventListener('storage',event=>{
+  if(event.key===COMPOSER_SEND_BEHAVIOR_KEY||event.key===null)restoreComposerSendBehavior();
+});
+document.addEventListener('oc:reader-connection',()=>{
+  closePromptSendMenu(promptSendMenu.contains(document.activeElement));promptCard.refresh();
+});
+new MutationObserver(()=>promptCard.refresh()).observe(promptInput.closest('.promptbar'),{attributes:true,attributeFilter:['class']});
+promptSendOptions.addEventListener('click',()=>{
+  if(!promptSendMenu.hidden){closePromptSendMenu();return;}
+  const target=availableSteerTarget();
+  if(!target)return;
+  closeSlashMenu();promptRecipients.close();
+  promptSendMenuBinding={activeId,target};
+  promptSendMenu.hidden=false;promptSendOptions.setAttribute('aria-expanded','true');
+  const choice=selectedSteerTarget?promptSendCurrent:promptSendQueue;
+  if(!choice.disabled)choice.focus({preventScroll:true});
+});
+function choosePromptDelivery(delivery){
+  const target=promptSendMenuBinding?.target;
+  const matches=promptSendMenuMatches(availableSteerTarget());
+  closePromptSendMenu();
+  if(!matches||promptBusy){promptCard.refresh();return;}
+  promptInput.focus({preventScroll:true});
+  if(composerSendMode==='one-shot')sendPrompt({delivery,expectedSteerTarget:target});
+  else{selectedSteerTarget=delivery==='steer'?target:null;promptCard.refresh();}
+}
+promptSendQueue.addEventListener('click',()=>choosePromptDelivery('queue'));
+promptSendCurrent.addEventListener('click',()=>choosePromptDelivery('steer'));
+document.addEventListener('pointerdown',event=>{
+  if(!promptSendMenu.contains(event.target)&&!promptSendOptions.contains(event.target))closePromptSendMenu();
+});
+promptSendMenu.addEventListener('keydown',event=>{
+  if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closePromptSendMenu(true);}
+  if(event.key==='ArrowUp'||event.key==='ArrowDown'){
+    event.preventDefault();
+    const choice=document.activeElement===promptSendQueue?promptSendCurrent:promptSendQueue;
+    if(!choice.disabled)choice.focus({preventScroll:true});
+  }
+});
+promptSendOptions.addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&!promptSendMenu.hidden){event.preventDefault();event.stopPropagation();closePromptSendMenu();}
 });
 document.addEventListener('oc:agents',()=>{promptCard.refresh();if(!promptBusy)promptRecipients.update();});
 sendGuardFix.addEventListener('click',()=>{
@@ -11826,11 +12000,11 @@ sendGuardFix.addEventListener('click',()=>{
 sendGuardRaw.addEventListener('click',()=>{hideSendGuard();sendPrompt({bypassGuard:true});});
 sendGuardCancel.addEventListener('click',()=>{hideSendGuard();promptInput.focus();});
 promptUnconfirmedAgain.addEventListener('click',()=>{
-  const text=unconfirmedSend?.text;
+  const text=unconfirmedSend?.text,expectedSteerTarget=unconfirmedSend?.steerTarget;
   hideUnconfirmedSend();
   if(text&&!promptInput.value.trim())promptInput.value=text;
   saveDraft();
-  sendPrompt();
+  sendPrompt({delivery:expectedSteerTarget?'steer':'queue',expectedSteerTarget});
 });
 promptUnconfirmedDismiss.addEventListener('click',()=>{
   hideUnconfirmedSend();
@@ -12008,6 +12182,7 @@ promptInput.addEventListener('keydown',e=>{
   if(e.key==='Escape'){
     if(imeActive)return;                 // let the IME cancel its own composition
     e.preventDefault();
+    if(!promptSendMenu.hidden){closePromptSendMenu();return;}
     if(menuOpen){closeSlashMenu();return;}
     sendInterrupt();return;
   }

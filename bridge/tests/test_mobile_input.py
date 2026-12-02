@@ -1543,3 +1543,93 @@ def test_mobile_approval_requires_complete_body_and_reason(tmp_path, harness, bo
             assert card['body'] == body
         coordinator.close()
     asyncio.run(scenario())
+
+
+def test_steer_mobile_http_capability_pins_review_mode_and_commits_once(tmp_path):
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+    import mobile_input as mobile
+
+    async def scenario():
+        agent = 'FixtureAgent'
+        bridge = bridge_fixture(tmp_path, name=agent)
+        proof = {'session': agent, 'pane_id': '%3', 'incarnation': bridge._incarnation, 'height': 24}
+        entered, acknowledge = asyncio.Event(), asyncio.Event()
+        calls = []
+
+        class Resolver:
+            def read(self, *_):
+                return proof
+
+            @contextlib.contextmanager
+            def admission(self, descriptor, deadline):
+                assert descriptor['proof'] == proof
+                yield proof
+
+        async def get_bridge(name):
+            return bridge if name == agent else None
+
+        async def capture(*args, **kwargs):
+            return SimpleNamespace(lines=['Fixture editor'])
+
+        async def send(pane, text, *, admission, valid, claim, deadline, mode):
+            assert valid() and claim()
+            with admission(deadline):
+                calls.append((pane, text, mode))
+            entered.set()
+            await acknowledge.wait()
+            return 'accepted'
+
+        bridge.capture_mobile_preview = capture
+        bridge.send_confirmed_input = send
+        coordinator = mobile.InputCoordinator(Resolver(), get_bridge, enabled=True)
+        app = web.Application()
+        mobile.install_routes(app, coordinator)
+        scope = dict(contract=mobile.CONTRACT, owner='fixture@example.invalid', reader_epoch='b' * 32)
+
+        async with TestClient(TestServer(app, host='127.0.0.1')) as client:
+            headers = {'Origin': f'http://127.0.0.1:{client.server.port}', 'Content-Type': 'application/json',
+                       'X-ORRERY-Mobile-Contract': mobile.CONTRACT}
+
+            async def request(operation, fields=None, *, feature=None, status=200):
+                extra = {'X-ORRERY-Mobile-Steer': feature} if feature is not None else {}
+                body = json.dumps(dict(scope, **(fields or {})))
+                async with client.post(f'/_mobile/terminal/{operation}', data=body, headers={**headers, **extra}) as response:
+                    assert response.status == status, await response.text()
+                    return await response.json()
+
+            legacy = await request('capability')
+            assert 'steer' not in legacy
+            await request('capability', feature='0', status=403)
+            feature = await request('capability', feature='1')
+            assert feature == {**legacy, 'steer': True}
+            scope['epoch'] = feature['epoch']
+            listed = await request('targets', {'name': agent})
+            choice = listed['targets'][0]['choice']
+            preview = await request('preview', {'choice': choice})
+            plain = dict(choice=choice, revision=preview['target']['revision'], text='Check timeout first')
+            old = await request('prepare', plain)
+            assert 'mode' not in old
+            await request('cancel', {'intent': old['intent']})
+
+            steer = {**plain, 'mode': 'steer'}
+            await request('prepare', steer, status=403)
+            await request('prepare', dict(steer, text='/steer already wrapped'), feature='1', status=403)
+            await request('prepare', dict(steer, question={}), feature='1', status=403)
+            await request('prepare', dict(steer, mode='sendNow'), feature='1', status=403)
+            prepared = await request('prepare', steer, feature='1')
+            assert prepared['mode'] == 'steer' and prepared['text'] == plain['text']
+            commit = {key: prepared[key] for key in ('intent', 'confirmation')}
+            await request('commit', commit, status=403)
+            await request('commit', dict(commit, mode='steer'), feature='1', status=403)
+            send_task = asyncio.create_task(request('commit', commit, feature='1'))
+            await asyncio.wait_for(entered.wait(), 1)
+            duplicate = await request('commit', commit, feature='1')
+            assert duplicate['state'] == 'pending' and duplicate['mode'] == 'steer'
+            acknowledge.set()
+            accepted = await send_task
+            assert accepted['state'] == 'accepted' and accepted['mode'] == 'steer'
+            assert await request('commit', commit, feature='1') == accepted
+            assert calls == [('%3', plain['text'], 'steer')]
+
+    asyncio.run(scenario())
