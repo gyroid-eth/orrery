@@ -21,7 +21,7 @@
 - [agent の状態を見てまとめて選ぶ](manage-agents.md)
 - [Reader で作業と参照ファイルを見る](read-a-file.md)
 - [届いた ORRERY Mail を読む](read-mail.md)
-- [Mini Graph で agent の詳細と再起動を見る](inspect-mini-graph.md)
+- [Mini Graph で agent の詳細と再起動を見る](inspect-mini-graph.md) — Hierarchy と Telemetry network の表示。
 - [利用枠の残りとリセット時刻を見る](check-usage.md)
 - [Telemetry で状態と履歴を見る](view-telemetry.md)
 - [agent の親子関係をたどる](trace-agent-family.md)
@@ -81,6 +81,7 @@
 - [legacy/fresh tmux対象の保護](runtime-target.md) — 固定接続先、freshの選択I/A・期限・gapと停止。
 - [デザイン言語](DESIGN.md) — 視覚・motion・色・typography の実装基準。
 - [Roster findability 設計メモ（discussion draft）](DESIGN_roster_findability.md) — 過去の計測と設計案。現行操作の手順書とは区別して読む。
+- [コンテキスト交代の dry run](DESIGN_context_rotation.md) — Cockpit の設定、候補の条件、引継ぎプレビュー、Telemetry の根拠データ契約。
 - [開発への入口](../app/README.md) — desktop app の開発用起動と、hotkey の表示・非表示の確認。
 
 `docs/*.md` と `docs/en/*.md` は、同じファイル名で日英の対にします。画像/GIFは各文書に付随する資料です。索引の網羅性と日英の対応は `python3 scripts/check_docs_index.py`（repository の根から）で確認できます。

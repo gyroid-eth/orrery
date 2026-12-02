@@ -21,7 +21,7 @@ Japanese is the source of record. The English entry point is the [English README
 - [Check and select agents](manage-agents.md)
 - [Follow work and open files in Reader](read-a-file.md)
 - [Read incoming ORRERY Mail](read-mail.md)
-- [Inspect an agent or watch it restart in Mini Graph](inspect-mini-graph.md)
+- [Inspect an agent or watch it restart in Mini Graph](inspect-mini-graph.md) — Hierarchy and Telemetry network views.
 - [Check your usage allowance](check-usage.md)
 - [Check agent status and history in Telemetry](view-telemetry.md)
 - [Explore the agent family tree](trace-agent-family.md)
@@ -81,6 +81,7 @@ Japanese is the source of record. The English entry point is the [English README
 - [Legacy/fresh tmux target protection](runtime-target.md) — Pinned endpoints, fresh selected I/A, expiry, gaps and shutdown.
 - [Design language](DESIGN.md) — The implementation reference for visuals, motion, color, and typography.
 - [Roster findability design (discussion draft)](DESIGN_roster_findability.md) — Historical measurements and proposals, distinct from current operating instructions.
+- [Context rotation dry run](DESIGN_context_rotation.md) — Cockpit settings, candidate admission, handoff previews, and the Telemetry evidence contract.
 - [Development entry](../../app/README.md) — Start the desktop app in development mode and check its show/hide hotkey.
 
 Each `docs/*.md` file has an English counterpart with the same filename in `docs/en/*.md`. Images/GIFs accompany their articles. From the repository root, run `python3 scripts/check_docs_index.py` to check index coverage and Japanese/English pairs.

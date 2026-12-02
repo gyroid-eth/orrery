@@ -9,7 +9,7 @@ What this pins:
 - a pointer drag shows the drop line and moves the block;
 - the search field keeps only matching rows, across every block, and says so
   when nothing matches;
-- the sheet still holds the same 23 settings items in the same seven blocks.
+- the Settings stage presents every control from the recorded inventory.
 
 Node cases need no browser. The DOM cases use the ``cockpit`` fixture from
 test_conversation_review_regressions: they connect to an existing CDP browser
@@ -39,7 +39,7 @@ import orrery_backend as ob  # noqa: E402
 
 from test_conversation_review_regressions import cockpit  # noqa: E402,F401  (fixture)
 
-# Every settings item the sheet has: 8 blocks, 27 items.
+# Settings inventory, including controls mounted by scripts.
 # Phone's four-step setup and its status lines count as one item each; Usage
 # draws one row per provider the header can show.
 INVENTORY = {
@@ -50,8 +50,9 @@ INVENTORY = {
     "phone": ["Phone access", "Send from phone", "Setup", "Status"],
     "usage": ["Usage providers"],
     "protected-folders": ["Protected folders", "Folder path", "Check a folder", "Add a folder"],
-    "terminal": ["Selected pane actions", "Auto shrink in split"],
-    "orrery": ["Mini view", "Network depth", "Mail links"],
+    "terminal": ["Selected pane actions", "Auto shrink in split", "Composer send options"],
+    "orrery": ["Mini view", "Network depth", "Mail links",
+               "Context rotation dry run", "Context rotation threshold (%)"],
 }
 
 
@@ -191,14 +192,65 @@ def test_every_settings_item_is_still_here():
             source = blocks[block]
         for item in items:
             assert item in source, (block, item)
-    assert sum(len(items) for items in INVENTORY.values()) == 27
+    assert sum(len(items) for items in INVENTORY.values()) == 30
+
+
+
+def test_mini_graph_mode_labels_keep_the_saved_orrery_value():
+    block = static_blocks()["orrery"]
+    assert 'aria-label="Mini graph view mode"' in block
+    choices = re.findall(r'<input[^>]+name="miniView" value="([^"]+)">([^<]+)</label>', block)
+    assert choices == [("orrery", "Hierarchy"), ("network", "Telemetry network")]
+
+    html = COCKPIT.read_text(encoding="utf-8")
+    menu = (BRIDGE / "goo_menu.js").read_text(encoding="utf-8")
+    graph = (BRIDGE / "orrery_view.js").read_text(encoding="utf-8")
+    declarations = (
+        re.search(r"^const MINI_VIEW_STORAGE_KEY=.*$", html, re.M).group(),
+        re.search(r"^let miniViewMode=.*$", html, re.M).group(),
+        next(line for line in html.splitlines()
+             if line.lstrip().startswith("if(localStorage.getItem(MINI_VIEW_STORAGE_KEY)")),
+        html[html.index("function setMiniViewMode("):html.index("function setMiniNetworkDepth(")],
+        re.search(r"^function mode\(\).*?$", menu, re.M).group(),
+        menu[menu.index("function graphDependent("):menu.index("function checkedFor(")],
+        menu[menu.index("function toastLabel("):menu.index("function actionIcon(")],
+        re.search(r"^const HIERARCHY_GRAPH_LABEL=.*$", graph, re.M).group(),
+    )
+    graph_label = re.search(r"miniSvg\.setAttribute\('aria-label',layout\.networkFocus.*?\);",
+                            graph, re.S).group()
+    assert "'aria-label':HIERARCHY_GRAPH_LABEL" in graph
+    assert node("""
+        const storage=new Map([['oc-mini-view','orrery']]);
+        const localStorage={getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)};
+        const announceMiniView=()=>{};
+        const window={OC:{miniView:()=>({mode:miniViewMode})}};
+        const mailState=()=>({});
+    """ + "\n".join(declarations) + """
+        function svgLabel(layout){
+          const miniNetworkDepth=2;
+          let label;
+          const miniSvg={setAttribute:(name,value)=>{if(name==='aria-label')label=value;}};
+    """ + graph_label + """
+          return label;
+        }
+        const initial=[mode(),titleFor('view'),labelFor('view'),toastLabel('view'),svgLabel({})];
+        setMiniViewMode('network');
+        const network=[storage.get('oc-mini-view'),titleFor('view'),svgLabel({networkFocus:'Example'})];
+        setMiniViewMode('orrery');
+        console.log(JSON.stringify([initial,network,storage.get('oc-mini-view')]));
+    """) == [
+        ["orrery", "Mini graph: Hierarchy", "Mini graph: Hierarchy", "Hierarchy view",
+         "Hierarchy of agent families and Mail links"],
+        ["network", "Mini graph: Telemetry network", "Telemetry network for Example, 2 hops"],
+        "orrery",
+    ]
 
 
 def test_every_row_is_still_on_the_settings_stage():
     counts = {block: len(re.findall(r'class="settings-row"', part))
               for block, part in static_blocks().items()}
     assert counts == {"text-size": 4, "appearance": 6, "phone": 0, "usage": 0,
-                      "protected-folders": 1, "terminal": 3, "orrery": 3, "connections": 0}
+                      "protected-folders": 1, "terminal": 3, "orrery": 5, "connections": 0}
 
 
 def sheet_css() -> str:

@@ -2170,10 +2170,13 @@ class TmuxControlBridge:
                 menu_wait = submission.SlashMenuWait(text, operator=True)
                 while time.monotonic() < deadline:
                     view = await capture()
-                    if navigated is not None and not submission.slash_navigation_matches(navigated, view):
-                        if view is not None and view.identity != before.identity:
+                    if navigated is not None:
+                        if view is None or view.identity != before.identity:
                             return outcome('unknown', 'pane-changed')
-                        return outcome('completion-mismatch', 'completion-mismatch')
+                        if not view.has_output_generation:
+                            return outcome('unknown', 'completion-generation-unavailable')
+                        if not submission.picker_effect_matches(navigated, view):
+                            return outcome('completion-mismatch', 'completion-mismatch')
                     choice = None
                     if steer:
                         if (view is None or view.identity != before.identity or view.editor != before.editor
@@ -2208,22 +2211,26 @@ class TmuxControlBridge:
                         continue
                     problem = submission.completion_problem(view, text, operator=True)
                     is_ready = menu_wait.ready(view)
+                    observed_key = submission.picker_key(view, text, operator=True, navigating=navigated is not None)
                     if view is not None:
                         if view.identity != before.identity:
                             return outcome('unknown', 'pane-changed')
-                        if is_ready or problem == 'completion-mismatch':
+                        if is_ready or problem == 'completion-mismatch' or observed_key:
                             choice = (view.editor, view.draft, view.selected_command)
                         if choice is not None and choice == previous:
                             entered_from = None
-                            navigation_key = None
+                            selection_key = None
                             prior_view = view
                             async with authorized():
                                 observation = (self.master_fd, self._incarnation, self._approval_generation(pane_id))
                                 view = await capture()
-                                if navigated is not None and not submission.slash_navigation_matches(navigated, view):
-                                    if view is not None and view.identity != before.identity:
+                                if navigated is not None:
+                                    if view is None or view.identity != before.identity:
                                         return outcome('unknown', 'pane-changed')
-                                    return outcome('completion-mismatch', 'completion-mismatch')
+                                    if not view.has_output_generation:
+                                        return outcome('unknown', 'completion-generation-unavailable')
+                                    if not submission.picker_effect_matches(navigated, view):
+                                        return outcome('completion-mismatch', 'completion-mismatch')
                                 confirmed = menu_wait.ready(view)
                                 if (view is not None and view.identity == before.identity
                                         and (view.editor, view.draft, view.selected_command) == choice):
@@ -2231,13 +2238,14 @@ class TmuxControlBridge:
                                         problem = None
                                         await begin_observed_key(view, 'C-m', observation)
                                         entered_from = view
-                                    elif submission.mismatched_command(view, text, operator=True):
-                                        navigation_key = submission.slash_navigation_key(view, text, operator=True)
-                                        if (navigation_key is None or view.editor != before.editor
-                                                or not submission.slash_navigation_matches(prior_view, view)):
+                                    elif observed_key or submission.mismatched_command(view, text, operator=True):
+                                        selection_key = submission.picker_key(
+                                            view, text, operator=True, navigating=navigated is not None)
+                                        if (selection_key is None or selection_key != observed_key or view.editor != before.editor
+                                                or selection_key != 'C-m' and not submission.slash_navigation_matches(prior_view, view)):
                                             return outcome('completion-mismatch', 'completion-mismatch')
-                                        await begin_observed_key(view, navigation_key, observation)
-                            if navigation_key is not None:
+                                        await begin_observed_key(view, selection_key, observation)
+                            if selection_key is not None:
                                 result = await complete_command()
                                 if not result.ok or result.overflow:
                                     return outcome('unknown', 'completion-navigation-unconfirmed')
@@ -2250,7 +2258,7 @@ class TmuxControlBridge:
                                     return outcome('unknown', 'pane-changed')
                                 if not navigated.has_output_generation:
                                     return outcome('unknown', 'completion-generation-unavailable')
-                                if not submission.slash_navigation_matches(view, navigated, navigation_key):
+                                if not submission.picker_effect_matches(view, navigated, selection_key):
                                     return outcome('completion-mismatch', 'completion-mismatch')
                                 previous = None
                                 continue

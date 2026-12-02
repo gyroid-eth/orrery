@@ -321,7 +321,8 @@ def tour_browser(request):
             return result.get('result', {}).get('value')
 
         for _ in range(100):
-            if evaluate('Boolean(window.OrreryTour && OrreryTour.state)'):
+            # The tour can mount before the cockpit's final inline script runs.
+            if evaluate("document.readyState !== 'loading' && Boolean(window.OrreryTour && OrreryTour.state)"):
                 break
             time.sleep(.1)
         else:

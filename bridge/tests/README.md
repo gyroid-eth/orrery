@@ -70,6 +70,35 @@ the other restarts the isolated tmux server with the same session name and
 pane ID but a newer `#{session_created}`, and requires the stale marker to be
 absent.
 
+## CI and release verification
+
+During the shadow rollout, the `tests` job runs the full suite for each pull
+request and logs the proposed selection. A push to `master`, a weekly run,
+or a manual dispatch also runs the full suite.
+
+Before publishing, dispatch `tests.yml` for the branch or tag containing the
+release candidate. Use the exact commit intended for publication. For example,
+from a checkout of that commit:
+
+```sh
+upstream_repo=OWNER/REPO  # Set this to the upstream GitHub repository.
+release_ref=master  # Set this to the candidate branch or tag on upstream.
+release_sha=$(git rev-parse HEAD)
+gh workflow run tests.yml -R "$upstream_repo" --ref "$release_ref"
+gh run list -R "$upstream_repo" --workflow tests.yml \
+  --event workflow_dispatch --commit "$release_sha"
+```
+
+Use the run ID from the matching dispatch with
+`gh run watch RUN_ID -R "$upstream_repo" --exit-status`. Publish only after the
+full run succeeds for that SHA. If the branch advances before dispatch,
+dispatch the correct ref and check the resulting run against the intended SHA
+again.
+
+**Proposed merge rule, pending maintainer confirmation.** Require the aggregate
+`tests` check from GitHub Actions on `master`. Require a successful check for
+the PR's current commit before merging.
+
 ## Browser tests (CDP)
 
 `test_cockpit_tour.py`, `test_button_language_browser.py`, and
@@ -91,6 +120,10 @@ browser. It always passes `--use-mock-keychain --password-store=basic`, so
 macOS does not ask for the Chrome Safe Storage keychain password. It never
 reads or writes the normal Chrome profile, and `stop` removes the temporary
 profile. Set `ORRERY_TEST_BROWSER_BIN` to choose a specific browser executable.
+The startup deadline is 20 seconds. Set `ORRERY_TEST_CDP_TIMEOUT` to a positive
+number of seconds to adjust it for slower machines. The direct-launch demo
+and pane-mode fixtures use the same deadline. Startup errors report the
+process status and a filtered tail of chrome.log.
 
 ## Safety rules
 
