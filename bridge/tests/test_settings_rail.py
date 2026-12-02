@@ -198,7 +198,7 @@ def test_every_row_is_still_on_the_settings_stage():
     counts = {block: len(re.findall(r'class="settings-row"', part))
               for block, part in static_blocks().items()}
     assert counts == {"text-size": 4, "appearance": 6, "phone": 0, "usage": 0,
-                      "protected-folders": 1, "terminal": 2, "orrery": 3, "connections": 0}
+                      "protected-folders": 1, "terminal": 3, "orrery": 3, "connections": 0}
 
 
 def sheet_css() -> str:

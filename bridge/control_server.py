@@ -1951,13 +1951,14 @@ class TmuxControlBridge:
             return await complete_command()
 
         async def capture():
-            metadata = submission.metadata_command(pane_id, steer=steer)
+            steer_options = {'steer': True} if steer else {}
+            metadata = submission.metadata_command(pane_id, **steer_options)
             meta = await command(metadata)
             screen = await command(submission.screen_command(pane_id), 262144)
             current = await command(metadata)
             if (meta.ok and not meta.overflow and screen.ok and not screen.overflow and current.ok
                     and not current.overflow and len(meta.lines) == 1 and current.lines == meta.lines):
-                view = submission.frame(meta.lines[0], screen.lines, pane_id, steer=steer)
+                view = submission.frame(meta.lines[0], screen.lines, pane_id, **steer_options)
                 if submission.needs_wrapped_editor(view, text):
                     return await asyncio.to_thread(submission.confirm_wrapped_editor, view)
                 return view
