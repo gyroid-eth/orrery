@@ -313,38 +313,51 @@ def test_folded_parent_ring_keeps_its_angle_when_own_work_ends(decode_browser):
 
 def test_left_pane_ring_pauses_and_resumes_at_the_same_angle_with_css(decode_browser):
     client, evaluate = decode_browser
-    state = """(()=>{%s
+    reader = ROSTER_RING + """
+    const sample=()=>{
       const name='T4';
       const style=getComputedStyle(arc(name));
       return {angle:angle(name),shadow:style.boxShadow,playState:style.animationPlayState,
         time:spin(name).currentTime};
-    })()""" % ROSTER_RING
+    };
+    """
     evaluate("""(async()=>{%s
       await spin('T4').ready;
       spin('T4').currentTime=1250;
       return true;
     })()""" % ROSTER_RING)
-    before = evaluate(state)
+    before = evaluate("""(()=>{%s return sample();})()""" % reader)
     assert before['playState'] == 'running' and before['shadow'] != 'none'
     client.call('Emulation.setEmulatedMedia', features=[
         {'name': 'prefers-reduced-motion', 'value': 'reduce'}])
     try:
-        immediate = evaluate(state)
         # The CSS and glow change immediately. The Web Animations pause
         # finishes when the compositor reaches its next frame.
-        evaluate("""(async()=>{%s
-          await spin('T4').ready;
-          return true;
-        })()""" % ROSTER_RING)
-        frozen = evaluate(state)
-        time.sleep(.1)
-        still_frozen = evaluate(state)
+        immediate, frozen, still_frozen = evaluate("""(async()=>{%s%s
+          const immediate=sample();
+          return await withAnimationDeadline(async()=>{
+            await spin('T4').ready;
+            const frozen=sample(), start=document.timeline.currentTime;
+            while(document.timeline.currentTime-start<100)
+              await new Promise(requestAnimationFrame);
+            return [immediate,frozen,sample()];
+          });
+        })()""" % (reader, ANIMATION_DEADLINE))
     finally:
         client.call('Emulation.setEmulatedMedia', features=[
             {'name': 'prefers-reduced-motion', 'value': 'no-preference'}])
-    resumed = evaluate(state)
-    time.sleep(.1)
-    moving = evaluate(state)
+    resumed, moving = evaluate("""(async()=>{%s%s
+      const resumed=sample();
+      return await withAnimationDeadline(async deadline=>{
+        await spin('T4').ready;
+        let moving;
+        do{
+          await new Promise(requestAnimationFrame);
+          moving=sample();
+        }while(!(moving.time>resumed.time)&&performance.now()<deadline);
+        return [resumed,moving];
+      });
+    })()""" % (reader, ANIMATION_DEADLINE))
 
     assert immediate['playState'] == 'paused' and immediate['shadow'] == 'none'
     assert frozen == still_frozen
