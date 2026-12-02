@@ -112,17 +112,21 @@ def test_document_reply_uses_one_send_and_checks_commands_after_formatting(cockp
 
 
 def test_document_quote_escapes_controls_and_shortens_to_the_shared_input_budget():
-    helper=Path(__file__).resolve().parents[1]/'conversation_document.js'
+    bridge=Path(__file__).resolve().parents[1]
     result=json.loads(subprocess.check_output(['node','-e',r'''
       require(process.argv[1]);
       const doc=OrreryConversationDocument;
+      require(process.argv[2]);
+      const assert=require('node:assert/strict');
       const heading='Review | Reply: title';
       const reply='Preserve | Reply: the draft [file: "/repo/attached.png"]';
       const value={agent:'Fixture',path:'/repo/File.md',heading,text:'First line.\n'+'👋\u2028'.repeat(4000)};
       const quote=doc.formatQuote(value,reply);
+      assert.deepEqual(quote,OrreryDocumentQuote.formatQuote(value,reply));
+      assert.equal(OrreryDocumentQuote.formatQuote({...value,text:' \t '},reply),null);
       const oversize=doc.formatQuote({...value,path:'/'+ 'x'.repeat(4050)},reply);
       console.log(JSON.stringify({quote,reply,draft:quote.prefix+reply,oversize}));
-    ''',str(helper)],text=True))
+    ''',str(bridge/'conversation_document.js'),str(bridge/'conversation_document_quote.js')],text=True))
     draft=result['draft']
     assert result['quote']['shortened'] is True and len(draft.encode())<=4096
     assert all(char not in draft for char in ['\r','\n','\u2028'])
