@@ -1,5 +1,6 @@
 """The right-pane graph grows in place; its key is now in the Goo menu."""
 from test_cockpit_tour import tour_browser
+from test_goo_menu import click_bubble, wait
 
 
 def test_mini_graph_expands_in_the_mail_pane_and_returns(tour_browser):
@@ -90,14 +91,12 @@ def test_expanded_graph_closes_when_the_graph_or_pane_goes_away(tour_browser):
 
 def test_goo_gear_opens_the_settings_by_the_origin(tour_browser):
     _, evaluate = tour_browser
-    opened = evaluate("""(async()=>{
-      await new Promise(resolve=>setTimeout(resolve,30));
-      OrreryGoo.open();
-      await new Promise(resolve=>setTimeout(resolve,250));
-      const gear=[...document.querySelectorAll('.goo-bubble')]
-        .find(b=>b.getAttribute('aria-label').startsWith('Graph settings'));
-      gear.click();
-      await new Promise(resolve=>setTimeout(resolve,500));
+    assert wait(evaluate, "Boolean(window.OrreryGoo && document.getElementById('miniGraphAppearance'))")
+    evaluate('OrreryGoo.open()')
+    assert click_bubble(evaluate, 'Graph settings')
+    # Goo dispatches the action on its frame-driven animation clock.
+    assert wait(evaluate, "document.getElementById('miniGraphAppearance').matches(':popover-open')")
+    opened = evaluate("""(()=>{
       const anchor=document.getElementById('gooAnchor').getBoundingClientRect();
       const panel=document.getElementById('miniGraphAppearance');
       const r=panel.getBoundingClientRect();

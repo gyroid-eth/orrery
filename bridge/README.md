@@ -229,7 +229,10 @@ An open reader also shows a separate, in-memory **Sent → target · Awaiting re
 receipt after the existing paste and Enter path succeeds. It stays visible until
 a matching new user record arrives; after 60 seconds its label becomes **Not recorded yet**.
 It is not provider acknowledgement.
-With a provider that records whole seconds, a record written in the same second as the send may show as not matched. Repeated prompts match one record each;
+With a provider that records whole seconds, a record written in the same second
+as the send may show as not matched when the provider repeats a snapshot window.
+On an append-only cursor page the same record replaces the receipt even if the
+poll that carries it began before Enter. Repeated prompts match one record each;
 old loaded records and older pages cannot consume a new receipt. Whitespace is
 normalized; a sufficiently long truncated prefix can match an unambiguous send.
 A quoted send matches when the quoted message id, sender, role, quote and body

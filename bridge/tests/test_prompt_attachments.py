@@ -2,6 +2,7 @@ import base64
 import errno
 import io
 import random
+from pathlib import Path
 from types import SimpleNamespace
 
 from aiohttp import web
@@ -10,6 +11,28 @@ from PIL import Image
 import pytest
 
 import orrery_backend as backend
+
+
+def home_workspace(monkeypatch, tmp_path):
+    """A fake $HOME well below ``/`` (>= 3 parts); the real home is untouched."""
+    home = tmp_path / 'home'
+    home.mkdir()
+    home = home.resolve()
+    monkeypatch.setattr(Path, 'home', lambda: home)
+    return home
+
+
+def attachment_app(references):
+    app = web.Application(middlewares=[backend.own_page_only, backend.json_writes_only])
+    app[backend.CONVERSATION_REFERENCES_KEY] = references
+    app.router.add_post('/telemetry/prompt-attachment', backend.serve_prompt_attachment)
+    return app
+
+
+def png_base64():
+    pixels = io.BytesIO()
+    Image.new('RGB', (2, 2), 'navy').save(pixels, format='PNG')
+    return base64.b64encode(pixels.getvalue()).decode()
 
 
 @pytest.mark.asyncio
@@ -164,3 +187,82 @@ async def test_clipboard_snapshot_is_loopback_scoped_and_cannot_accept_paths(mon
         assert result.headers['Cache-Control'] == 'no-store'
         assert (await result.json())['attachments'] == [{'name': 'file.md', 'data': 'IyBEcmFmdA=='}]
         assert calls == [True]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('kind', ['image', 'file', 'path'])
+async def test_attachment_stages_inside_a_home_workspace(monkeypatch, tmp_path, kind):
+    home = home_workspace(monkeypatch, tmp_path)
+    incarnation = 'a' * 32
+    state = SimpleNamespace(bridge=SimpleNamespace(_incarnation=incarnation))
+    monkeypatch.setattr(backend, 'composer_pane_state', lambda *args: state)
+
+    async def cwd(*args):
+        return home
+
+    monkeypatch.setattr(backend, 'pane_probe_cwd', cwd)
+    references = backend.ReferenceStore()
+    body = dict(session='Fixture', paneId='%40', incarnation=incarnation, kind=kind)
+    if kind == 'image':
+        body['data'] = png_base64()
+    elif kind == 'file':
+        body.update(format='txt', data=base64.b64encode(b'notes\n').decode())
+    else:
+        source = tmp_path / 'Screenshot.png'
+        source.write_bytes(base64.b64decode(png_base64()))
+        body.update(sourcePath=str(source))
+    async with TestClient(TestServer(attachment_app(references))) as client:
+        response = await client.post('/telemetry/prompt-attachment', json=body)
+        result = await response.json()
+        assert response.status == 200, result
+    folder = '.orrery-input-files' if kind == 'file' else '.orrery-input-images'
+    saved = home / result['path']
+    assert saved.parent == home / folder
+    assert saved.stat().st_mode & 0o777 == 0o600
+    assert (saved.parent / '.gitignore').read_text() == '*\n'
+    # Staging must never leave a marker (or anything else) directly in $HOME.
+    assert not (home / '.gitignore').exists()
+    assert list(home.iterdir()) == [home / folder]
+    assert references.uploads[('Fixture', result['path'].removeprefix('./'))] == saved
+    if kind == 'file':
+        assert saved.read_bytes() == b'notes\n'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('broad', ['/', '/tmp', '/Users', '/private', '/usr'])
+async def test_attachment_workspace_still_rejects_broad_roots(monkeypatch, tmp_path, broad):
+    home = home_workspace(monkeypatch, tmp_path)
+    state = SimpleNamespace(bridge=SimpleNamespace(_incarnation='a' * 32))
+    monkeypatch.setattr(backend, 'composer_pane_state', lambda *args: state)
+
+    async def cwd(*args):
+        return Path(broad)
+
+    monkeypatch.setattr(backend, 'pane_probe_cwd', cwd)
+    body = dict(session='Fixture', paneId='%40', incarnation='a' * 32, kind='image',
+                data=png_base64())
+    async with TestClient(TestServer(attachment_app(backend.ReferenceStore()))) as client:
+        response = await client.post('/telemetry/prompt-attachment', json=body)
+        assert response.status == 409
+        assert (await response.json())['error'] == 'attachment_workspace_unavailable'
+    assert not (home / '.orrery-input-images').exists()
+
+
+def test_attachment_root_admits_home_but_general_previews_keep_it_denied(monkeypatch, tmp_path):
+    from conversation_preview import BROAD_ROOTS, PreviewUnavailable, ReferenceStore, attachment_root_path, root_path
+
+    home = home_workspace(monkeypatch, tmp_path)
+    assert root_path(str(home)) is None
+    assert attachment_root_path(str(home)) == home
+    for broad in BROAD_ROOTS:
+        try:
+            exists = broad.is_dir()
+        except OSError:
+            exists = False
+        if exists:
+            assert attachment_root_path(str(broad)) is None
+    secret = home / 'secret.txt'
+    secret.write_text('private')
+    with pytest.raises(PreviewUnavailable) as denied:
+        ReferenceStore().policy(str(secret), None)
+    assert str(denied.value) == 'preview_path_denied'

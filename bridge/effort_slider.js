@@ -54,15 +54,39 @@ window.EffortSlider={
       }
     }
     input.addEventListener('input',choose);
-    input.addEventListener('change',()=>{if(onCommit)onCommit(selected);});
-    input.addEventListener('pointerup',()=>{if(selected===null)choose();});
-    // With a single detent the native range has no value change to report.
+    input.addEventListener('change',()=>{
+      if(control.hasAttribute('data-effort-cancelled'))return;
+      if(onCommit)onCommit(selected);
+    });
+    // A model update must not replace the range under a held pointer; the
+    // card keeps this marker until the native pointerup/cancel.
+    const dragging=value=>control.toggleAttribute('data-effort-dragging',value);
+    const release=()=>{
+      dragging(false);
+      document.removeEventListener('pointerup',release);
+      document.removeEventListener('pointercancel',release);
+    };
+    input.addEventListener('pointerdown',()=>{
+      dragging(true);
+      document.addEventListener('pointerup',release);
+      document.addEventListener('pointercancel',release);
+    });
+    input.addEventListener('pointerup',()=>{
+      release();
+      if(control.hasAttribute('data-effort-cancelled'))return;
+      if(selected===null){choose();if(onCommit)onCommit(selected);}
+    });
+    input.addEventListener('pointercancel',release);
+    // A click or Enter on the current default detent changes the UI to an
+    // explicit value without a native change event; commit that once.
     input.addEventListener('keydown',event=>{
+      if(control.hasAttribute('data-effort-cancelled'))return;
       if(selected===null&&['Enter',' '].includes(event.key)&&!event.metaKey&&!event.ctrlKey){
-        event.preventDefault();choose();
+        event.preventDefault();choose();if(onCommit)onCommit(selected);
       }
     });
     reset.addEventListener('click',()=>{
+      if(control.hasAttribute('data-effort-cancelled'))return;
       selected=null;paint();onChange(null);if(onCommit)onCommit(null);
       input.focus({preventScroll:true});
     });

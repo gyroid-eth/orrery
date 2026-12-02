@@ -304,6 +304,28 @@ class Bridge:
         if self.unknown:raise TimeoutError()
 
 
+def test_shared_question_choice_preserves_validation_and_write_in_identity():
+    import question_choice
+    import question_screen
+
+    assert question_screen.valid_choice is question_choice.valid_choice
+    assert question_screen.same_question is question_choice.same_question
+    assert all(question_choice.valid_choice(value) for value in (0, 9, [1, 9]))
+    assert not any(question_choice.valid_choice(value) for value in (
+        False, [True], [], [0], [9, 1], [1, 1], 10,
+    ))
+
+    option = {'id': 1, 'label': 'Summary', 'description': 'Brief output'}
+    choice = {'harness': 'dsh', 'body': 'Which report?', 'position': 0, 'count': 1,
+              'multiple': True, 'mode': 'choice', 'choices': [option]}
+    write_in = {**choice, 'multiple': False, 'mode': 'other',
+                'choices': [option, {'id': 2, 'label': 'Custom answer', 'other': True}]}
+    assert question_choice.same_question(choice, write_in)
+    assert not question_choice.same_question(choice, {**write_in, 'choices': [
+        {**option, 'description': 'Detailed output'},
+    ]})
+
+
 def hermes_question(*, other=False, draft='', question='Which generated report should we use?'):
     width=56
     title='╭─ Hermes Agent needs your input '

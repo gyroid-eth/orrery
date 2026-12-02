@@ -1,0 +1,221 @@
+"""Reader approvals require the shell's live foreground Claude."""
+import contextlib
+from dataclasses import replace
+import os
+from types import SimpleNamespace
+
+import pytest
+
+import control_server
+import mobile_input
+import orrery_backend as backend
+import pane_submission as submission
+from test_mobile_input import bridge_fixture
+from test_reader_approval_folded import ready_record, screen
+
+
+PANE = '%3'
+SHELL_PID = 5100
+EDITOR_PID = 5200
+TTY = 'pts/42'
+COMMAND = 'echo fixture'
+DIALOG = screen(folded=False, command=[COMMAND])
+
+
+@pytest.fixture
+def foreground(monkeypatch, tmp_path):
+    bridge = bridge_fixture(tmp_path)
+    state = SimpleNamespace(
+        pane_pid=SHELL_PID, editor_pid=EDITOR_PID, birth='editor-first',
+        parent=SHELL_PID, group=EDITOR_PID, tty=TTY, pane_tty=TTY, comm='9.8.7',
+        editor_state='S+', uid=os.getuid(), input=True, ambiguous=False,
+        replace_during_capture=False, replace_on_send=None, wrapped_capture=False,
+        sent=[],
+    )
+
+    def processes(*_):
+        shell = f'{SHELL_PID} 1 {SHELL_PID} {state.editor_pid} {TTY} Ss zsh'
+        editor = (f'{state.editor_pid} {state.parent} {state.group} {state.editor_pid} '
+                  f'{state.tty} {state.editor_state} {state.comm}')
+        if state.ambiguous:
+            editor += f'\n{EDITOR_PID + 1} {SHELL_PID} {state.group} {state.editor_pid} {TTY} S+ claude'
+        return shell + '\n' + editor
+
+    def process(_, pid):
+        if pid == SHELL_PID:
+            return dict(pid=pid, uid=os.getuid(), comm='zsh', birth='shell-first')
+        if pid == state.editor_pid and state.birth is not None:
+            return dict(pid=pid, uid=state.uid, comm=state.comm, birth=state.birth)
+        return None
+
+    monkeypatch.setattr(submission, 'sys', SimpleNamespace(platform='darwin'))
+    monkeypatch.setattr(submission, '_process_argv', lambda _: ['/fixture/claude/versions/9.8.7'])
+    monkeypatch.setattr(submission, '_process_columns', processes)
+    monkeypatch.setattr(submission, '_editor_has_terminal_input', lambda *_: state.input)
+    monkeypatch.setattr(mobile_input.OSObserver, 'process', process)
+
+    async def command(args, *, limit=65536):
+        if args[0] == 'capture-pane':
+            if state.wrapped_capture and state.replace_during_capture:
+                state.birth = 'editor-replaced'
+            return DIALOG.splitlines()
+        assert args[:3] == ['display-message', '-p', '-t']
+        pane, fields = args[3:]
+        state.wrapped_capture = '#{pane_tty}' in fields
+        metadata = {
+            'session_id': '$2', 'session_name': bridge.config.session,
+            'pane_id': pane, 'pane_pid': str(state.pane_pid), 'pane_tty': '/dev/' + state.pane_tty,
+            'pane_width': '80', 'pane_height': '24', 'pane_in_mode': '0',
+            'alternate_on': '0', 'pane_current_command': 'zsh', 'pane_dead': '0',
+        }
+        return ['\t'.join(metadata[name[2:-1]] for name in fields.split('\t'))]
+
+    def admit(_, args, **kwargs):
+        if args[0] == 'send-keys' and state.replace_on_send:
+            setattr(state, *state.replace_on_send)
+
+    async def write(payload):
+        state.sent.append(payload)
+        bridge._pending_blocks.popleft().set_result(control_server.CommandResult(True, []))
+
+    async def capture(*args, **kwargs):
+        return SimpleNamespace(lines=DIALOG.splitlines())
+
+    async def roster(_):
+        return {'agents': [dict(name=bridge.config.session, program='claude-code',
+                               provider='anthropic', running=True)]}
+
+    async def record(_, _bridge, pane):
+        assert pane == PANE
+        return ready_record(COMMAND)
+
+    bridge._approval_command_locked = command
+    bridge._write_master = write
+    bridge.capture_mobile_preview = capture
+    monkeypatch.setattr(control_server, 'admit_command', admit)
+    monkeypatch.setattr(backend, 'conversation_live_agents', roster)
+    monkeypatch.setattr(backend, 'approval_record', record)
+    return bridge, state
+
+
+class Desktop:
+    def __init__(self, bridge):
+        self.name = bridge.config.session
+        self.manager = backend.SessionBridgeManager('tmux')
+        self.manager.states[self.name] = SimpleNamespace(bridge=bridge)
+        self.messages = []
+        bridge.send_json = self.send_json
+
+    async def send_json(self, peer, value):
+        assert peer is self
+        self.messages.append(value)
+
+    async def request(self, kind, pane=PANE, **fields):
+        await self.manager.handle_message(
+            self, {self.name}, dict(type='approval-' + kind, paneId=pane, **fields),
+            approval_request=object(),
+        )
+        return self.messages[-1]
+
+    async def review(self):
+        return await self.request('inspect')
+
+    async def submit(self, view):
+        return (await self.request('answer', token=view['token'], choice=2, operation='fixture'))['state']
+
+
+class Phone:
+    def __init__(self, bridge):
+        self.name = bridge.config.session
+
+        class Resolver:
+            def read(self, target, pane, deadline):
+                return {'session': bridge.config.session, 'pane_id': pane,
+                        'incarnation': bridge._incarnation, 'height': 24}
+
+            @contextlib.contextmanager
+            def admission(self, row, deadline):
+                yield row['proof']
+
+        async def get_bridge(name):
+            return bridge if name == self.name else None
+
+        self.coordinator = mobile_input.InputCoordinator(
+            Resolver(), get_bridge, enabled=True,
+            approval_for=lambda target: backend.approval_coordinator(object(), target),
+        )
+        self.scope = dict(contract=mobile_input.CONTRACT, owner='fixture@example.invalid',
+                          reader_epoch='a' * 32, epoch=self.coordinator.epoch)
+
+    async def review(self):
+        targets = await self.coordinator.request('targets', dict(self.scope, name=self.name))
+        assert len(targets['targets']) == 1
+        self.choice = targets['targets'][0]['choice']
+        preview = await self.coordinator.request('preview', dict(self.scope, choice=self.choice))
+        self.revision = preview['target']['revision']
+        return preview.get('approval', {'state': 'terminal'})
+
+    async def submit(self, view):
+        prepared = await self.coordinator.request('prepare', dict(
+            self.scope, choice=self.choice, revision=self.revision, text='No',
+            question={'token': view['token'], 'choice': 2},
+        ))
+        receipt = await self.coordinator.request('commit', dict(
+            self.scope, intent=prepared['intent'], confirmation=prepared['confirmation'],
+        ))
+        return receipt['state']
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('surface', [Desktop, Phone], ids=['desktop', 'phone'])
+@pytest.mark.parametrize('change', ['none', 'pid-reused', 'foreground-replaced', 'before-keys', 'pane-replaced'])
+async def test_reader_binds_the_approval_to_the_live_editor(foreground, surface, change):
+    bridge, state = foreground
+    client = surface(bridge)
+    try:
+        view = await client.review()
+        assert view['state'] == 'ready' and view['body'] == COMMAND
+        if change == 'pid-reused':
+            state.birth = 'editor-replaced'
+        elif change == 'foreground-replaced':
+            state.editor_pid += 1
+            state.group = state.editor_pid
+        elif change == 'before-keys':
+            state.replace_on_send = ('birth', 'editor-replaced')
+        elif change == 'pane-replaced':
+            state.replace_on_send = ('pane_pid', SHELL_PID + 1)
+        result = await client.submit(view)
+        if change == 'none':
+            assert result == ('sent' if surface is Desktop else 'accepted')
+            assert len(state.sent) == 1 and state.sent[0].endswith(b'Down Enter\n')
+        else:
+            assert result in {'refused', 'changed'}
+            assert not state.sent
+    finally:
+        if surface is Phone:
+            client.coordinator.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('property,value', [
+    ('comm', 'sleep'), ('group', SHELL_PID), ('tty', 'pts/43'), ('pane_tty', 'pts/43'),
+    ('editor_state', 'T'), ('editor_state', 'Z'), ('parent', 1), ('input', False),
+    ('uid', -1), ('birth', None), ('ambiguous', True), ('replace_during_capture', True),
+])
+async def test_unproven_foreground_keeps_the_shell_on_terminal_review(foreground, property, value):
+    bridge, state = foreground
+    setattr(state, property, value)
+    view = await Desktop(bridge).review()
+    assert view['state'] == 'terminal' and 'token' not in view
+    assert not state.sent
+
+
+@pytest.mark.asyncio
+async def test_nonprimary_split_cannot_reuse_the_primary_foreground(foreground):
+    bridge, state = foreground
+    bridge.panes['%4'] = replace(bridge.panes[PANE], pane_id='%4', pane_index='1')
+    client = Desktop(bridge)
+    assert (await client.review())['state'] == 'ready'
+    view = await client.request('inspect', pane='%4')
+    assert view['state'] == 'terminal' and 'token' not in view
+    assert not state.sent
