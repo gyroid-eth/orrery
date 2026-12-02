@@ -104,15 +104,21 @@ async def test_no_agent_context_lists_default_user_skill(monkeypatch, tmp_path):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('program,prefix', [('claude','/'), ('agy','/'), ('dsh','/'), ('hermes','/')])
-async def test_user_skills_are_listed_for_cwd_independent_harnesses(monkeypatch, tmp_path, program, prefix):
+@pytest.mark.parametrize('program,prefix', [
+    ('claude', '/'), ('codex', '$'), ('dsh', '/'), ('hermes', '/'), ('agy', '/'),
+])
+async def test_log_and_delegate_in_user_skill_catalog(monkeypatch, tmp_path, program, prefix):
     skills = tmp_path / 'skills'
     for name in ('log', 'delegate'):
         (skills / name).mkdir(parents=True)
         (skills / name / 'SKILL.md').write_text(
             '---\nname: %s\ndescription: Fixture %s.\n---\n' % (name, name))
-    monkeypatch.setitem(backend.SKILL_SOURCES, program, {'dir': str(skills), 'prefix': prefix, 'extra': []})
-    backend._skills_cache.clear()
+    if program == 'codex':
+        monkeypatch.setenv('CODEX_HOME', str(tmp_path))
+    else:
+        source = backend.SKILL_SOURCES[program]
+        monkeypatch.setitem(backend.SKILL_SOURCES, program, {**source, 'dir': str(skills), 'extra': []})
+    monkeypatch.setattr(backend, '_skills_cache', {})
     app = web.Application()
     app[backend.CODEX_SKILLS_KEY] = {}
     app[backend.CODEX_SKILLS_LIMIT] = asyncio.Semaphore(2)
@@ -121,8 +127,9 @@ async def test_user_skills_are_listed_for_cwd_independent_harnesses(monkeypatch,
         reply = await client.get('/telemetry/skills', params=dict(program=program))
         assert reply.status == 200
         body = await reply.json()
+        assert body['program'] == program
         assert body['prefix'] == prefix
-        assert {item['name'] for item in body['skills']} >= {'log', 'delegate'}
+        assert {item['name'] for item in body['skills'] if item['kind'] == 'skill'} == {'log', 'delegate'}
 
 
 @pytest.mark.asyncio

@@ -81,15 +81,111 @@ async def test_real_url_drafts_survive_control_mode_capture(capture, harness):
 NATIVE_CASES = [pytest.param(harness, case, id=f'{harness}-{case["case"]}')
                 for harness, fixture in NATIVE_PROMPTS.items() for case in fixture['cases']]
 
+
+SKILL_PROMPTS = json.loads(
+    (Path(__file__).parent / 'fixtures/pane_skill_invocations.json').read_text(encoding='utf-8'))
+
+
+def skill_move(snapshot, harness, selected):
+    """Repaint the selected row of a measured menu for the synthetic key receiver."""
+    meta, rows = list(snapshot['meta']), list(snapshot['lines'])
+    caret = int(meta[0])
+    if harness == 'hermes':
+        for index in range(caret - 1):
+            row = rows[index].replace('\x1b[48;5;60m', '').replace('\x1b[49m', '')
+            if submission.SGR.sub('', row).lstrip().startswith('║  ' + selected + ' '):
+                row = row.replace(selected, '\x1b[48;5;60m' + selected, 1)
+            rows[index] = row
+        # Prompt Toolkit previews the completion. The exact skill adds a space.
+        preview = selected + (' ' if selected == '/log' else '')
+        rows[caret] = ' ❯ ' + preview
+        meta[2] = str(3 + len(preview))
+    else:
+        for index in range(caret - 2):
+            row = submission.SGR.sub('', rows[index])
+            if match := submission.DSH_COMMAND_ROW.match(row):
+                marker = '❯ ' if '/' + match[2] == selected else '  '
+                rows[index] = row[:match.start(2) - 2] + marker + row[match.start(2):]
+    return {'meta': meta, 'lines': rows}
+
+
+def skill_cases():
+    for harness, fixture in SKILL_PROMPTS.items():
+        by_name = {case['case']: case for case in fixture['cases']}
+        for name, original in by_name.items():
+            case = {**original, 'before': original.get('before', fixture['before'])}
+            if case.get('keys') == ['C-m']:
+                case['moves'] = [by_name[name + '-chooser']['view']]
+            elif case.get('keys'):
+                candidates = (('/debug', '/suggestions', '/log') if harness == 'hermes' else ('/logout', '/log'))
+                case['moves'] = [skill_move(case['view'], harness, candidate) for candidate in candidates]
+            yield pytest.param(harness, case, id=f'{harness}-skill-{name}')
+
+
+SKILL_CASES = list(skill_cases())
+
 HERMES_REDRAW = {
     'meta': ['0', '0', '2', '1', 'zsh'],
     'lines': ['\x1b[38;5;230m❯ \x1b[3m\x1b[38;5;136mWhat changed in this repo recently?\x1b[0m', ''],
 }
 HERMES_NOTICE = next(case for case in NATIVE_PROMPTS['hermes']['cases'] if case['case'] == 'notice-short')
 SUBMISSION_CASES = [
-    *NATIVE_CASES,
+    *NATIVE_CASES, *SKILL_CASES,
     pytest.param('hermes', dict(HERMES_NOTICE, redraw=HERMES_REDRAW), id='hermes-after-width-change'),
 ]
+SUBMISSION_CASES.extend(
+    pytest.param(harness, dict(case, before=case.get('before', SKILL_PROMPTS[harness]['before']),
+                              generation=generation, accepted=False,
+                              reason='completion-generation-unavailable'),
+                 id=f'{harness}-delegate-generation-{label}')
+    for harness in ('claude', 'dsh')
+    for case in SKILL_PROMPTS[harness]['cases'] if case['case'] == 'delegate'
+    for label, generation in (('empty', ''), ('missing', None))
+)
+
+
+def skill_failure_cases():
+    cropped_rows = {'codex': {'hint': 2}, 'dsh': {'header': 0, 'footer': 4}, 'hermes': {'footer': 10}}
+    for harness in ('hermes', 'dsh', 'codex'):
+        fixture = SKILL_PROMPTS[harness]
+        log = next(case for case in fixture['cases'] if case['case'] == 'log')
+        view = log['view']
+        case = {**log, 'before': fixture['before'], 'accepted': False, 'keys': []}
+        yield pytest.param(harness, {**case, 'generation': '', 'reason': 'completion-generation-unavailable'},
+                           id=f'{harness}-skill-without-generation')
+        for name, index in cropped_rows[harness].items():
+            meta, rows = list(view['meta']), list(view['lines'])
+            del rows[index]
+            meta[0] = str(int(meta[0]) - 1)
+            yield pytest.param(harness, {**case, 'view': {'meta': meta, 'lines': rows}, 'selected': None},
+                               id=f'{harness}-skill-missing-{name}')
+        if harness == 'codex':
+            other = dict(view, lines=[view['lines'][0].replace('› log ', '› login '), *view['lines'][1:]])
+            yield pytest.param(harness, {**case, 'view': other, 'selected': '$login'}, id='codex-skill-no-exact')
+            yield pytest.param(harness, {**case, 'keys': ['C-m'], 'moves': [view]}, id='codex-skill-insert-stalled')
+            continue
+        yield pytest.param(harness, {**case, 'keys': ['Down'], 'moves': [view]}, id=f'{harness}-skill-stalled')
+
+        rows, meta = [submission.SGR.sub('', row) for row in view['lines']], list(view['meta'])
+        exact_index = 6 if harness == 'hermes' else 3
+        no_exact = list(rows)
+        no_exact[exact_index] = no_exact[exact_index].replace('log ', 'log-extra ', 1)
+        # Hermes reads the background style of the selected /login row.
+        no_exact[1] = view['lines'][1]
+        yield pytest.param(harness, {**case, 'view': {'meta': list(meta), 'lines': no_exact}},
+                           id=f'{harness}-skill-no-exact')
+
+        if harness == 'hermes':
+            rows[1] = view['lines'][1]
+            rows[exact_index], rows[exact_index + 1] = rows[exact_index + 1], rows[exact_index]
+        else:
+            rows[0] = rows[0].replace('3 items', '5 items')
+            rows[exact_index:exact_index] = [rows[2].replace('logout', name, 1) for name in ('clear', 'quit')]
+            meta[0] = str(int(meta[0]) + 2)
+        yield pytest.param(harness, {**case, 'view': {'meta': meta, 'lines': rows}}, id=f'{harness}-skill-step-limit')
+
+
+SUBMISSION_CASES.extend(skill_failure_cases())
 
 
 def agy_navigation_snapshot(candidates, selected):
@@ -161,8 +257,8 @@ def test_agy_navigation_ignores_wrapped_descriptions_and_scroll_markers():
     snapshot['lines'].insert(-2, '  ↓ 2 more')
     view = native_frame(snapshot)
 
-    assert view.agy_slash_menu.candidates == ('/logout', '/changelog')
-    assert view.agy_slash_menu.selected_index == 0
+    assert view.command_menu.candidates == ('/logout', '/changelog')
+    assert view.command_menu.selected_index == 0
     assert submission.slash_navigation_key(view, '/log') is None
     assert submission.completion_problem(view, '/log') == 'completion-mismatch'
 
@@ -199,6 +295,10 @@ def assert_navigation_observations(events, *, stop_after_move=False):
     if 'C-m' in events and ('Up' in events or 'Down' in events):
         last_move = max(index for index, event in enumerate(events) if event in ('Up', 'Down'))
         assert events[last_move + 1:events.index('C-m')].count('capture') >= 2
+    if events.count('C-m') == 2:
+        first, last = (index for index, event in enumerate(events) if event == 'C-m')
+        assert events[first + 1:first + 3] == ['admit', 'capture']
+        assert events[first + 1:last].count('capture') >= 2
     if stop_after_move:
         assert events[-3:] == ['Down', 'admit', 'capture']
 
@@ -279,6 +379,27 @@ def test_native_prompt_fixture(harness, case):
         assert not submission.ready(observed, case['text'] + ' another sentence')
 
 
+@pytest.mark.parametrize('harness,case', SKILL_CASES)
+def test_native_skill_picker_frame(harness, case):
+    assert native_frame(case['before']).empty
+    view = native_frame(case['view'])
+    assert view.editor == harness == case['editor']
+    assert view.draft == case['text'].rstrip()
+    assert view.selected is case['picker'] and view.selected_command == case['selected']
+    assert submission.ready(view, case['text'], operator=True) is case['ready']
+    if case.get('keys'):
+        assert submission.picker_key(view, case['text'], operator=True) == case['keys'][0]
+
+
+def test_flat_hermes_busy_preserves_watcher_gate():
+    before = SKILL_PROMPTS['hermes']['before']
+    snapshot = dict(before, lines=[before['lines'][0].replace('ready', 'working'), *before['lines'][1:]])
+    view = native_frame(snapshot)
+    assert view.editor == 'hermes' and view.empty and view.running
+    assert not view.allows_paste('Fixture notice')
+    assert view.allows_paste('Fixture notice', operator=True)
+
+
 @pytest.mark.parametrize('harness,case', SUBMISSION_CASES)
 def test_watcher_enters_only_the_verified_native_draft(monkeypatch, tmp_path, harness, case):
     before = case.get('before', NATIVE_PROMPTS[harness]['before'])
@@ -287,7 +408,7 @@ def test_watcher_enters_only_the_verified_native_draft(monkeypatch, tmp_path, ha
     redraw = case.get('redraw')
     stage = redraw or before
     moves = iter(case.get('moves', []))
-    generation = case.get('generation', '10' if harness == 'agy' else None)
+    generation = case.get('generation', '10')
     keys = []
     events = []
     reasons = []
@@ -320,7 +441,7 @@ def test_watcher_enters_only_the_verified_native_draft(monkeypatch, tmp_path, ha
             key = fixture_key(args)
             keys.append(key)
             events.append(key)
-            stage = case.get('after', before) if key == 'C-m' else next(moves)
+            stage = next(moves, None) or case.get('after', before)
         else:
             assert args[0] == 'delete-buffer'
         return subprocess.CompletedProcess(args, 0, output, '')
@@ -361,7 +482,7 @@ async def test_cockpit_enters_only_the_verified_native_draft(monkeypatch, tmp_pa
     next_stage = None
     metadata_reads = 0
     moves = iter(case.get('moves', []))
-    generation = case.get('generation', '10' if harness == 'agy' else None)
+    generation = case.get('generation', '10')
     keys = []
 
     async def write(data, *, before_first=None):
@@ -390,7 +511,7 @@ async def test_cockpit_enters_only_the_verified_native_draft(monkeypatch, tmp_pa
             key = fixture_key(args)
             keys.append(key)
             events.append(key)
-            stage = case.get('after', before) if key == 'C-m' else next(moves)
+            stage = next(moves, None) or case.get('after', before)
         composer_reply(bridge, args, rows)
 
     monkeypatch.setattr(bridge, '_write_master', write)
@@ -494,7 +615,7 @@ def test_slash_grace_does_not_treat_an_unreadable_picker_as_absent(monkeypatch):
     monkeypatch.setattr(submission, 'time', SimpleNamespace(monotonic=lambda: now))
     wait = submission.SlashMenuWait('/log')
     border = '─' * 32
-    metadata = '/tmp/fixture.sock\t100\t%1\t200\t1\t0\t6\t1\tclaude'
+    metadata = native_meta({'meta': ['1', '0', '6', '1', 'claude']}, generation='10')
     literal = submission.frame(metadata, [border, '❯ /log', border], '%1')
     unreadable = submission.frame(metadata.replace('\t1\t0\t6', '\t2\t0\t6'),
                                   ['    /login  Switch accounts', border, '❯ /log', border], '%1')
@@ -505,6 +626,17 @@ def test_slash_grace_does_not_treat_an_unreadable_picker_as_absent(monkeypatch):
     assert not wait.ready(unreadable)
     now *= 3
     assert not wait.ready(literal)
+
+
+@pytest.mark.parametrize('harness', NATIVE_PROMPTS)
+@pytest.mark.parametrize('command', ['/login', '/logout', '/clear', '/exit', '/quit'])
+def test_a_sensitive_selection_cannot_complete_a_prefix(harness, command):
+    draft = command[:-1]
+    base = native_frame(NATIVE_PROMPTS[harness]['before'])
+    view = replace(base, draft=draft, selected=True, selected_command=command, command_ends_at_cursor=True)
+    assert submission.completion_problem(view, draft, operator=True) == 'completion-mismatch'
+    assert submission.picker_key(view, draft, operator=True) is None
+    assert not submission.ready(view, draft, operator=True)
 
 
 @pytest.mark.asyncio
@@ -1123,6 +1255,8 @@ def test_watcher_refuses_multiline_in_a_legacy_shell_before_loading_buffer(monke
     ('claude-wrapped', '/compact', '/compact-later', False),
     ('codex', '/compact', '/compact', True),
     ('codex', '/comp', '/compact', False),
+    ('codex-skill', '$log', '$log', True),
+    ('codex-skill', '$log', '$login', False),
 ])
 async def test_real_tmux_submission_observes_the_native_editor(
         tmp_path, monkeypatch, path, editor, draft, selected, accepted):
@@ -1138,7 +1272,7 @@ from pathlib import Path
 tty.setraw(0)
 editor, selected, record = sys.argv[1:]
 border = '─' * 24
-prompt = '›' if editor == 'codex' else '❯'
+prompt = '›' if editor.startswith('codex') else '❯'
 
 def show(draft='', menu=False, queued=False):
     if editor == 'claude-queue':
@@ -1158,7 +1292,12 @@ def show(draft='', menu=False, queued=False):
         rows += [border, f'{prompt} {draft}', border]
         caret = len(rows) - 1
     else:
-        rows = ([f'\x1b[1;7m› {selected}  description\x1b[0m', ''] if menu else [])
+        rows = []
+        if menu and editor == 'codex-skill':
+            rows = [f'\x1b[1;7m› {selected[1:]}  [Skill] fixture skill\x1b[0m', '',
+                    '  enter insert · esc close', '']
+        elif menu:
+            rows = [f'\x1b[1;7m› {selected}  description\x1b[0m', '']
         rows += [f'{prompt} {draft}', '', '  gpt-fixture default · Context 100% left']
         caret = len(rows) - 2
     column = 3 if queued else len(draft) + 3
@@ -1171,8 +1310,15 @@ raw = bytearray()
 while not raw.endswith(b'\x1b[201~'):
     raw.extend(os.read(0, 4096))
 assert raw.startswith(b'\x1b[200~')
-show(raw[6:-6].decode(), menu=True)
+draft = raw[6:-6].decode()
+show(draft, menu=True)
 assert os.read(0, 1) == b'\r'
+if editor == 'codex-skill':
+    if selected != draft:
+        Path(record).touch()
+        raise AssertionError('wrong skill received Enter')
+    show(draft + ' ')
+    assert os.read(0, 1) == b'\r'
 Path(record).touch()
 show(queued=editor == 'claude-queue')
 while os.read(0, 1):
@@ -1204,17 +1350,20 @@ while os.read(0, 1):
                 while True:
                     view = await asyncio.to_thread(submission.capture, call, pane)
                     if view and view.empty:
-                        return
+                        return view
                     await asyncio.sleep(.025)
 
-            await asyncio.wait_for(wait_for_editor(), timeout=6)
+            before = await asyncio.wait_for(wait_for_editor(), timeout=6)
             if path == 'cockpit':
                 result = await bridge.submit_prompt(pane, draft)
             else:
                 result = await asyncio.to_thread(submission.submit, call, lambda: True, pane, draft)
             rejected = 'completion-mismatch' if path == 'cockpit' else 'unknown'
-            assert result == ('accepted' if accepted else rejected)
-            assert entered.exists() == accepted
+            if accepted and selected and not before.has_output_generation:
+                assert result == 'unknown' and not entered.exists()
+            else:
+                assert result == ('accepted' if accepted else rejected)
+                assert entered.exists() == accepted
         finally:
             await bridge.stop()
             call('kill-server')
