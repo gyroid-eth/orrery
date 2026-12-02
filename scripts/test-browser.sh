@@ -10,9 +10,11 @@
 # Chrome Safe Storage keychain password. The user's Chrome profile is never
 # read or written. Ports 8765, 8770 and 8791 (the live services) are never
 # selected. Set ORRERY_TEST_BROWSER_BIN to use a specific browser executable.
+# ORRERY_TEST_CDP_TIMEOUT sets the startup deadline in seconds (default 20).
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+CDP_HELPER="$ROOT/tools/browser_startup.py"
 STATE_ROOT="${TMPDIR:-/tmp}/orrery-test-browser-$(id -u)"
 KEY=$(printf '%s' "$ROOT" | cksum | awk '{print $1}')
 STATE="$STATE_ROOT/$KEY"
@@ -24,7 +26,9 @@ LOG_FILE="$STATE/chrome.log"
 START_FILE="$STATE/started"
 WRAPPER_PID_FILE="$STATE/wrapper-pid"
 WRAPPER_START_FILE="$STATE/wrapper-started"
-LAUNCHED_PID=""
+IMMEDIATE_PID=""
+CDP_WAITER_PID=""
+IMMEDIATE_KILLED=no
 
 usage() {
     printf 'usage: %s start|url|stop\n' "$0" >&2
@@ -56,20 +60,6 @@ else:
 PY
 }
 
-cdp_ready() {
-    python3 - "$1" <<'PY' 2>/dev/null
-import json
-import sys
-import urllib.request
-try:
-    with urllib.request.urlopen(
-            "http://127.0.0.1:%s/json/version" % sys.argv[1], timeout=1) as response:
-        json.load(response)
-except Exception:
-    raise SystemExit(1)
-PY
-}
-
 valid_pid() {
     case "${1:-}" in
         '' | *[!0-9]*) return 1 ;;
@@ -81,6 +71,15 @@ process_start_time() {
     # Start timestamp as the local ps reports it; empty when it cannot tell.
     ps -p "$1" -o lstart= 2>/dev/null \
         | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' || :
+}
+
+process_running() {
+    valid_pid "$1" || return 1
+    state=$(ps -p "$1" -o stat= 2>/dev/null || :)
+    case "$state" in
+        '' | *Z*) return 1 ;;
+        *) return 0 ;;
+    esac
 }
 
 lock_owner_pid() {
@@ -107,7 +106,7 @@ owned_pid() {
     pending=${3:-no}
     valid_pid "$pid" || return 1
     [ -n "$profile" ] || return 1
-    kill -0 "$pid" 2>/dev/null || return 1
+    kill -0 "$pid" 2>/dev/null && process_running "$pid" || return 1
     recorded=$(cat "$START_FILE" 2>/dev/null || :)
     if [ -L "$profile/SingletonLock" ]; then
         [ "$(lock_owner_pid "$profile")" = "$pid" ] || return 1
@@ -122,30 +121,39 @@ owned_pid() {
 
 stop_pid() {
     target=$1
-    valid_pid "$target" || return 0
+    target_started=$(process_start_time "$target")
+    [ -n "$target_started" ] && process_running "$target" || return 0
     kill "$target" 2>/dev/null || :
     count=0
-    while kill -0 "$target" 2>/dev/null && [ "$count" -lt 50 ]; do
+    while process_running "$target" && [ "$count" -lt 50 ]; do
         sleep 0.1
         count=$((count + 1))
     done
-    if kill -0 "$target" 2>/dev/null; then
-        kill -9 "$target" 2>/dev/null || :
-    fi
-}
-
-dump_log() {
-    if [ -s "$LOG_FILE" ]; then
-        printf 'test-browser: browser log (last 20 lines):\n' >&2
-        lines=$(tail -n 20 "$LOG_FILE" 2>/dev/null || :)
-        [ -z "$lines" ] || printf '%s\n' "$lines" >&2
+    if process_running "$target" && [ "$(process_start_time "$target")" = "$target_started" ]; then
+        if kill -9 "$target" 2>/dev/null && [ "$target" = "$IMMEDIATE_PID" ]; then
+            IMMEDIATE_KILLED=yes
+        fi
     fi
 }
 
 interrupted() {
     trap - INT TERM
+    if [ -n "$CDP_WAITER_PID" ]; then
+        kill "$CDP_WAITER_PID" 2>/dev/null || :
+        wait "$CDP_WAITER_PID" 2>/dev/null || :
+    fi
     printf 'test-browser: interrupted; removing the partial state\n' >&2
     stop_browser
+    exit 1
+}
+
+start_failed() {
+    trap - INT TERM
+    printf 'test-browser: %s\n' "$1" >&2
+    if process_running "$IMMEDIATE_PID"; then
+        printf 'test-browser: browser launcher still running at failure\n' >&2
+    fi
+    stop_browser diagnose
     exit 1
 }
 
@@ -157,7 +165,7 @@ find_browser() {
                 printf '%s\n' "$override"
                 return
             fi
-            die "browser override is not executable: $override"
+            die "browser executable override is not executable"
         fi
     done
     for candidate in \
@@ -198,9 +206,14 @@ stop_browser() {
     if [ -f "$PROFILE_FILE" ]; then
         profile=$(cat "$PROFILE_FILE" 2>/dev/null || :)
     fi
+    # A wrapper may have handed off to Chrome before CDP becomes ready.
+    # Read the lock when cleaning up this shell's own partial launch as well.
+    if [ -n "$IMMEDIATE_PID" ] && [ -n "$profile" ] && adopt_owner "$profile" partial; then
+        pid=$BROWSER_PID
+    fi
     # With no usable PID or start time, the profile's lock still names the
     # browser: an interrupted launch writes those files after the lock.
-    if [ -n "$profile" ]; then
+    if [ -n "$profile" ] && [ -z "$IMMEDIATE_PID" ]; then
         if ! valid_pid "$pid" || [ ! -s "$START_FILE" ]; then
             lock_pid=$(lock_owner_pid "$profile")
             if valid_pid "$lock_pid"; then
@@ -212,11 +225,19 @@ stop_browser() {
     # exception is a browser this very shell launched and is stopping before
     # Chrome wrote its SingletonLock.
     pending=no
-    if [ -n "${LAUNCHED_PID:-}" ] && [ "$LAUNCHED_PID" = "$pid" ]; then
-        pending=yes
+    if [ -n "$IMMEDIATE_PID" ]; then
+        if ! valid_pid "$pid"; then
+            pid=$IMMEDIATE_PID
+        fi
+        if [ "$IMMEDIATE_PID" = "$pid" ]; then
+            pending=yes
+        fi
     fi
     if owned_pid "$pid" "$profile" "$pending"; then
         stop_pid "$pid"
+    elif [ "$pending" = yes ]; then
+        # Use only the independently recorded launcher identity below.
+        pid=""
     fi
     # A wrapper can outlive the browser; stop it too, but only with the start
     # time recorded when it was launched.
@@ -226,6 +247,22 @@ stop_browser() {
         if valid_pid "$wpid" && [ "$wpid" != "$pid" ] && [ -n "$wstarted" ] \
                 && [ "$(process_start_time "$wpid")" = "$wstarted" ]; then
             stop_pid "$wpid"
+        fi
+    fi
+    if [ -n "$IMMEDIATE_PID" ]; then
+        exit_code=unavailable
+        if [ "$IMMEDIATE_KILLED" = yes ] || ! process_running "$IMMEDIATE_PID"; then
+            if wait "$IMMEDIATE_PID" 2>/dev/null; then
+                exit_code=0
+            else
+                exit_code=$?
+            fi
+        fi
+        if [ "${1:-}" = diagnose ]; then
+            printf 'test-browser: browser launcher exit code: %s\n' "$exit_code" >&2
+            printf 'test-browser: chrome.log tail (last 20 lines):\n' >&2
+            python3 "$CDP_HELPER" tail "$LOG_FILE" "$STATE_ROOT" "$profile" "$ROOT" \
+                "$(cat "$BIN_FILE" 2>/dev/null || :)" >&2 || :
         fi
     fi
     case "$profile" in
@@ -260,7 +297,6 @@ launch_browser() {
     # ~/.local/bin/chromium, for instance). Take its start time now, before
     # any wait, so a reused PID cannot supply a fresh timestamp later.
     IMMEDIATE_PID=$!
-    LAUNCHED_PID=$IMMEDIATE_PID
     BROWSER_PID=$IMMEDIATE_PID
     printf '%s\n' "$BROWSER_PID" > "$PID_FILE"
     started=$(process_start_time "$BROWSER_PID")
@@ -275,21 +311,39 @@ launch_browser() {
     fi
 }
 
+launch_ancestor() {
+    descendant=$1
+    while valid_pid "$descendant"; do
+        if [ "$descendant" = "$IMMEDIATE_PID" ]; then
+            [ -s "$WRAPPER_START_FILE" ] &&
+                [ "$(process_start_time "$IMMEDIATE_PID")" = "$(cat "$WRAPPER_START_FILE")" ]
+            return
+        fi
+        descendant=$(ps -p "$descendant" -o ppid= 2>/dev/null | tr -d '[:space:]')
+    done
+    return 1
+}
+
 adopt_owner() {
     # Chrome writes SingletonLock before it opens DevTools, so a CDP-ready
     # browser has one. Record the PID it names as the browser; without a lock
     # there is no way to tell a wrapper from the browser it started.
     owner=$(lock_owner_pid "$1")
-    if ! valid_pid "$owner"; then
+    process_running "$owner" || return 1
+    # Before CDP has responded, only adopt a different PID when it is also
+    # descended from our recorded wrapper. A stray lock cannot select a PID.
+    if [ "$owner" != "$IMMEDIATE_PID" ] && [ "${2:-}" = partial ]; then
+        launch_ancestor "$owner" || return 1
+    fi
+    started=$(process_start_time "$owner")
+    [ -n "$started" ] && [ "$(lock_owner_pid "$1")" = "$owner" ] || return 1
+    if [ "$owner" = "$IMMEDIATE_PID" ] && [ -s "$WRAPPER_START_FILE" ] \
+            && [ "$(cat "$WRAPPER_START_FILE")" != "$started" ]; then
         return 1
     fi
     BROWSER_PID=$owner
-    LAUNCHED_PID=$owner
     printf '%s\n' "$owner" > "$PID_FILE"
-    started=$(process_start_time "$owner")
-    if [ -n "$started" ]; then
-        printf '%s\n' "$started" > "$START_FILE"
-    fi
+    printf '%s\n' "$started" > "$START_FILE"
     if [ "$owner" = "$IMMEDIATE_PID" ]; then
         rm -f "$WRAPPER_PID_FILE" "$WRAPPER_START_FILE"
     fi
@@ -298,6 +352,7 @@ adopt_owner() {
 
 start_browser() {
     command -v python3 >/dev/null 2>&1 || die "python3 is required"
+    timeout=$(python3 "$CDP_HELPER" timeout) || exit $?
     if ! mkdir -p "$STATE"; then
         die "could not create the state directory: $STATE"
     fi
@@ -310,7 +365,7 @@ start_browser() {
             profile=$(cat "$PROFILE_FILE" 2>/dev/null || :)
         fi
         if [ -n "$pid" ] && [ -n "$port" ] \
-                && owned_pid "$pid" "$profile" && cdp_ready "$port"; then
+                && owned_pid "$pid" "$profile" && python3 "$CDP_HELPER" ready "$port"; then
             printf 'ORRERY_TEST_CDP_URL=http://127.0.0.1:%s\n' "$port"
             return
         fi
@@ -336,35 +391,24 @@ start_browser() {
     printf '%s\n' "$port" > "$PORT_FILE"
     trap interrupted INT TERM
     launch_browser "$bin" "$port" "$profile"
-    count=0
-    while [ "$count" -lt 100 ]; do
-        if ! kill -0 "$BROWSER_PID" 2>/dev/null; then
-            trap - INT TERM
-            printf 'test-browser: browser exited before CDP was ready\n' >&2
-            dump_log
-            stop_browser
-            exit 1
-        fi
-        if cdp_ready "$port"; then
-            if ! adopt_owner "$profile"; then
-                trap - INT TERM
-                printf 'test-browser: browser did not write a SingletonLock\n' >&2
-                dump_log
-                stop_browser
-                exit 1
-            fi
+    python3 "$CDP_HELPER" wait "$port" "$IMMEDIATE_PID" "$timeout" &
+    CDP_WAITER_PID=$!
+    if wait "$CDP_WAITER_PID"; then
+        result=0
+    else
+        result=$?
+    fi
+    CDP_WAITER_PID=""
+    case "$result" in
+        0)
+            adopt_owner "$profile" || start_failed "browser did not write a SingletonLock for a live owner"
             trap - INT TERM
             printf 'ORRERY_TEST_CDP_URL=http://127.0.0.1:%s\n' "$port"
-            return
-        fi
-        sleep 0.1
-        count=$((count + 1))
-    done
-    trap - INT TERM
-    printf 'test-browser: browser did not expose CDP at 127.0.0.1:%s\n' "$port" >&2
-    dump_log
-    stop_browser
-    exit 1
+            ;;
+        3) start_failed "browser exited before CDP was ready" ;;
+        1) start_failed "timed out after ${timeout}s waiting for CDP on loopback port $port" ;;
+        *) start_failed "CDP readiness check failed (exit code $result)" ;;
+    esac
 }
 
 case "${1:-}" in

@@ -91,6 +91,10 @@ browser. It always passes `--use-mock-keychain --password-store=basic`, so
 macOS does not ask for the Chrome Safe Storage keychain password. It never
 reads or writes the normal Chrome profile, and `stop` removes the temporary
 profile. Set `ORRERY_TEST_BROWSER_BIN` to choose a specific browser executable.
+The startup deadline is 20 seconds. Set `ORRERY_TEST_CDP_TIMEOUT` to a positive
+number of seconds to adjust it for slower machines. The direct-launch demo
+and pane-mode fixtures use the same deadline. Startup errors report the
+process status and a filtered tail of chrome.log.
 
 ## Safety rules
 

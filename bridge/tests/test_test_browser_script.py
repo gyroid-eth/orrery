@@ -29,6 +29,7 @@ import os
 import socket
 import socketserver
 import sys
+import time
 
 args = sys.argv[1:]
 with open(os.environ["FAKE_CHROME_ARGS"], "w", encoding="utf-8") as handle:
@@ -39,7 +40,8 @@ profile = next(arg.split("=", 1)[1] for arg in args
 lock = os.path.join(profile, "SingletonLock")
 if os.path.lexists(lock):
     os.unlink(lock)
-os.symlink("%s-%d" % (socket.gethostname(), os.getpid()), lock)
+if not os.environ.get("FAKE_CHROME_NO_LOCK"):
+    os.symlink("%s-%d" % (socket.gethostname(), os.getpid()), lock)
 port = int(next(arg.split("=", 1)[1] for arg in args
                if arg.startswith("--remote-debugging-port=")))
 
@@ -52,6 +54,8 @@ class FakeHTTPServer(http.server.ThreadingHTTPServer):
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        if os.environ.get("FAKE_CHROME_STALL_HTTP"):
+            time.sleep(60)
         body = json.dumps({"Browser": "FakeChrome/1.0"}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -62,6 +66,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *_args):
         pass
 
+time.sleep(float(os.environ.get("FAKE_CHROME_DELAY", 0)))
 FakeHTTPServer(("127.0.0.1", port), Handler).serve_forever()
 '''
 
@@ -142,6 +147,8 @@ def _build_tool(base):
     (repo / "scripts").mkdir(parents=True)
     script = repo / "scripts" / "test-browser.sh"
     shutil.copy2(TOOL, script)
+    (repo / "tools").mkdir()
+    shutil.copy2(ROOT / "tools" / "browser_startup.py", repo / "tools")
     script.chmod(0o755)
     fake = base / "fake-chrome"
     fake.write_text(_FAKE_BROWSER, encoding="utf-8")
@@ -150,6 +157,7 @@ def _build_tool(base):
     env = dict(os.environ, TMPDIR=str(base / "tmp"),
                ORRERY_TEST_BROWSER_BIN=str(fake),
                FAKE_CHROME_ARGS=str(base / "args.json"))
+    env.pop("ORRERY_TEST_CDP_TIMEOUT", None)
     return {"script": script, "env": env, "tmp": base, "repo": repo}
 
 
@@ -184,6 +192,8 @@ def test_start_uses_mock_keychain_a_free_port_and_a_temporary_profile(tool):
 
     args = _args(tool)
     assert "--headless=new" in args
+    assert ("--no-sandbox" in args) == (os.getuid() == 0)
+    assert ("--disable-dev-shm-usage" in args) == sys.platform.startswith("linux")
     assert "--use-mock-keychain" in args
     assert "--password-store=basic" in args
     assert f"--remote-debugging-port={port}" in args
@@ -351,9 +361,111 @@ def test_start_failure_keeps_the_browser_output(tool):
     failed = _run(tool, "start")
     assert failed.returncode == 1
     assert "boom: cannot start the test browser" in failed.stderr
-    assert ("browser exited before CDP was ready" in failed.stderr
-            or "did not expose CDP" in failed.stderr)
+    assert "browser exited before CDP was ready" in failed.stderr
+    assert "browser launcher exit code: 42" in failed.stderr
     assert not _state_dir(tool).exists()
+
+
+def test_start_accepts_delayed_cdp_with_an_override(tool):
+    tool["env"].update(FAKE_CHROME_DELAY="0.3", ORRERY_TEST_CDP_TIMEOUT="2")
+    started = _run(tool, "start")
+    assert started.returncode == 0, started.stderr
+    _url(started)
+
+
+@pytest.mark.parametrize("timeout", ["", "0", "NaN", "inf", "no"])
+def test_start_rejects_an_invalid_timeout_before_launch(tool, timeout):
+    tool["env"]["ORRERY_TEST_CDP_TIMEOUT"] = timeout
+    failed = _run(tool, "start")
+    assert failed.returncode == 2
+    assert "ORRERY_TEST_CDP_TIMEOUT must be a positive number of seconds" in failed.stderr
+    assert not Path(tool["env"]["FAKE_CHROME_ARGS"]).exists()
+    assert not _state_dir(tool).exists()
+
+
+def test_timeout_bounds_a_stalled_cdp_probe(tool):
+    tool["env"].update(FAKE_CHROME_STALL_HTTP="1", ORRERY_TEST_CDP_TIMEOUT="0.9")
+    # Include process launch and cleanup time in the test's own budget.
+    # Ignoring the override would exceed this budget with the 20-second default.
+    failed = _run(tool, "start", timeout=10)
+    assert failed.returncode == 1 and not failed.stdout
+    assert "timed out after 0.9s waiting for CDP" in failed.stderr
+    assert "browser launcher still running at failure" in failed.stderr
+    assert re.search(r"browser launcher exit code: \d+", failed.stderr)
+    assert not _state_dir(tool).exists()
+
+
+def test_start_fails_and_cleans_up_when_cdp_has_no_lock(tool):
+    tool["env"]["FAKE_CHROME_NO_LOCK"] = "1"
+    failed = _run(tool, "start")
+    assert failed.returncode == 1 and not failed.stdout
+    assert "browser did not write a SingletonLock" in failed.stderr
+    assert not _state_dir(tool).exists()
+    profile = next(arg.split("=", 1)[1] for arg in _args(tool)
+                   if arg.startswith("--user-data-dir="))
+    assert not Path(profile).exists()
+
+
+def test_start_timeout_reaps_the_wrapper_and_its_lock_owner(tool):
+    fake = tool["env"]["ORRERY_TEST_BROWSER_BIN"]
+    wrapper = tool["tmp"] / "starting-wrapper"
+    pids = tool["tmp"] / "wrapper-owned-pids"
+    wrapper.write_text(
+        '#!/bin/sh\n"$TB_FAKE_BROWSER" "$@" &\n'
+        'printf "%s\\n" "$$" "$!" > "$TB_PIDS"\nwait "$!"\n',
+        encoding="utf-8")
+    wrapper.chmod(0o755)
+    tool["env"].update(ORRERY_TEST_BROWSER_BIN=str(wrapper), TB_FAKE_BROWSER=fake,
+                       TB_PIDS=str(pids), FAKE_CHROME_DELAY="60", ORRERY_TEST_CDP_TIMEOUT="1.2")
+    failed = _run(tool, "start", timeout=8)
+    assert failed.returncode == 1
+    assert "timed out after 1.2s" in failed.stderr
+    assert not _state_dir(tool).exists()
+    for pid in map(int, pids.read_text().splitlines()):
+        with pytest.raises(ProcessLookupError):
+            os.kill(pid, 0)
+
+
+def test_timeout_does_not_signal_an_unrelated_singleton_lock_pid(tool):
+    unrelated = subprocess.Popen(["sleep", "60"])
+    fake = Path(tool["env"]["ORRERY_TEST_BROWSER_BIN"])
+    launched = tool["tmp"] / "launched-pid"
+    fake.write_text(
+        '#!/bin/sh\n'
+        'for arg do case "$arg" in --user-data-dir=*) profile=${arg#*=};; esac; done\n'
+        'ln -s "fixture-$TB_FOREIGN_PID" "$profile/SingletonLock"\n'
+        'echo "$$" > "$TB_LAUNCHED_PID"\nexec sleep 60\n',
+        encoding="utf-8")
+    try:
+        tool["env"].update(TB_FOREIGN_PID=str(unrelated.pid), TB_LAUNCHED_PID=str(launched),
+                           ORRERY_TEST_CDP_TIMEOUT="1.2")
+        failed = _run(tool, "start", timeout=8)
+        assert failed.returncode == 1 and not _state_dir(tool).exists()
+        assert unrelated.poll() is None
+        with pytest.raises(ProcessLookupError):
+            os.kill(int(launched.read_text()), 0)
+    finally:
+        unrelated.terminate()
+        unrelated.wait(timeout=5)
+
+
+def test_start_failure_filters_private_details_from_log_tail(tool):
+    fake = Path(tool["env"]["ORRERY_TEST_BROWSER_BIN"])
+    fake.write_text(
+        "#!/bin/sh\n"
+        "i=0; while [ \"$i\" -lt 22 ]; do echo \"old line $i\"; i=$((i + 1)); done\n"
+        "printf '%s\\n' \"$0\" \"token=$TB_SECRET\" 'No usable sandbox' >&2\n"
+        "exit 17\n", encoding="utf-8")
+    tool["env"]["TB_SECRET"] = "synthetic-marker-credential"
+    failed = _run(tool, "start")
+    assert failed.returncode == 1
+    assert "browser launcher exit code: 17" in failed.stderr
+    assert "chrome.log tail" in failed.stderr
+    assert "No usable sandbox" in failed.stderr
+    assert "token=[redacted]" in failed.stderr
+    assert tool["env"]["TB_SECRET"] not in failed.stderr
+    assert str(fake) not in failed.stderr
+    assert "old line 0" not in failed.stderr
 
 
 def test_stop_does_not_kill_a_process_that_only_mentions_the_profile(tool):
