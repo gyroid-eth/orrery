@@ -92,7 +92,11 @@ def cockpit(request):
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             self.wfile.write(json.dumps(output).encode())
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    class AssetServer(ThreadingHTTPServer):
+        # The cockpit loads scripts, styles and fonts concurrently.
+        request_queue_size = 32
+
+    server = AssetServer(("127.0.0.1", 0), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     tab = json.load(urllib.request.urlopen(urllib.request.Request(CDP + "/json/new?about:blank", method="PUT")))
@@ -124,7 +128,7 @@ def cockpit(request):
     js.storage_bootstrap = storage_bootstrap["identifier"]
     try:
         client.call("Page.navigate", url=f"http://127.0.0.1:{server.server_port}/cockpit.html")
-        wait("typeof conversationView!=='undefined'&&typeof createPane==='function'")
+        wait("document.readyState!=='loading'&&typeof conversationView!=='undefined'&&typeof createPane==='function'")
         # HTTP-only fixture: keep a generated paste/Enter on the same socket.
         # Explicit connection-loss regressions still replace socket themselves.
         js("clearTimeout(reconnectTimer);scheduleReconnect=()=>{}")

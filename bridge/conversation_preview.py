@@ -114,14 +114,14 @@ def record_at(stream,offset,cache=None,*,normalized=False):
     except (ValueError,UnicodeError,RecursionError):raise PreviewUnavailable('reference_expired') from None
 
 
-def workspace(stream):
+def workspace(stream, *, allow_home=False):
     if hasattr(stream,'provider'):
-        if stream.provider!='codex':return root_path(stream.cwd) if isinstance(stream.cwd,str) else None
+        if stream.provider!='codex':return root_path(stream.cwd,allow_home=allow_home) if isinstance(stream.cwd,str) else None
         stream=stream.stream
     try:
         first=json.loads(os.pread(stream.fileno(),65536,0).split(b'\n',1)[0])
         cwd=first['payload']['cwd'] if first.get('type')=='session_meta' else None
-        return root_path(cwd) if isinstance(cwd,str) else None
+        return root_path(cwd,allow_home=allow_home) if isinstance(cwd,str) else None
     except (ValueError,KeyError,TypeError):return None
 
 
@@ -154,14 +154,21 @@ BROAD_ROOTS=tuple(map(Path,(
 )))
 
 
-def root_path(value):
+def root_path(value, *, allow_home=False):
+    """A bounded workspace root; ``Path.home()`` is denied unless asked for.
+
+    General Reader previews (files, markdown, wikilinks, documents) must never
+    treat the whole home directory as a browseable workspace, so they keep the
+    default. Only dedicated attachment staging uses ``allow_home=True``.
+    """
     if not value or not os.path.isabs(value):return None
     try:
         root=Path(value).resolve(strict=True)
         info=root.stat()
         if len(root.parts)<3 or not stat.S_ISDIR(info.st_mode):return None
         # Aliases and case variants can name the same protected directory.
-        for denied in (Path.home(),*BROAD_ROOTS):
+        deny=BROAD_ROOTS if allow_home else (Path.home(),*BROAD_ROOTS)
+        for denied in deny:
             try:
                 if os.path.samestat(info,denied.stat()):return None
             except OSError:
@@ -169,6 +176,16 @@ def root_path(value):
         return root
     except (OSError,ValueError,RuntimeError):
         return None
+
+
+def attachment_root_path(value):
+    """Staging root for composer/phone attachments, which may be ``$HOME``.
+
+    Uploads only ever land in the private ``.orrery-input-images/`` or
+    ``.orrery-input-files/`` folders, and Reader only reopens files that still
+    match that exact layout, so admitting home here does not widen previews.
+    """
+    return root_path(value, allow_home=True)
 
 
 @contextmanager
@@ -560,13 +577,20 @@ class ReferenceStore:
         return self.document_preview(path,self.read_file(path,mobile=mobile),parent=context)
 
     def decorate_all(self,row,stream,events):
-        """decorate() for one page: the workspace root is resolved once."""
-        missing=object();cwd=missing;records={};images={}
+        """decorate() for one page: the workspace roots are resolved once."""
+        missing=object();cwd=missing;attachment_cwd=missing;records={};images={}
         for event in events:
             if cwd is missing:
                 try:cwd=workspace(stream)
                 except (PreviewUnavailable,ValueError):cwd=None
-            self.decorate(row,stream,event,cwd=cwd,records=records,images=images)
+            if attachment_cwd is missing:
+                # Composer uploads are also valid for an agent rooted at $HOME.
+                # attachment_trailer still admits only the .orrery-input-* store.
+                attachment_cwd=cwd
+                if attachment_cwd is None:
+                    try:attachment_cwd=workspace(stream,allow_home=True)
+                    except (PreviewUnavailable,ValueError):attachment_cwd=None
+            self.decorate(row,stream,event,cwd=cwd,attachment_cwd=attachment_cwd,records=records,images=images)
         self.decorate_step_details(row,stream,events,records)
 
     def decorate_step_details(self,row,stream,events,records):
@@ -622,7 +646,7 @@ class ReferenceStore:
                 event['step']=dict(event['step'],**fields)
             self.prune()
 
-    def decorate(self,row,stream,event,*,cwd=False,records=None,images=None):
+    def decorate(self,row,stream,event,*,cwd=False,attachment_cwd=False,records=None,images=None):
         """Only called on selected events from an already pinned bound transcript."""
         try:
             offset=event['id'] if hasattr(stream,'provider') and stream.provider!='codex' else int(event['id'])
@@ -633,9 +657,10 @@ class ReferenceStore:
             item,digest=record_at(stream,offset,records)
             projection=extract_artifacts(item)
             if cwd is False:cwd=workspace(stream)
+            if attachment_cwd is False:attachment_cwd=cwd
         except ValueError:return
         if event.get('kind')=='text' and event.get('role')=='user':
-            attachments=self.decorate_attachments(row,stream,event,digest,cwd)
+            attachments=self.decorate_attachments(row,stream,event,digest,attachment_cwd)
             self.decorate_input(row,stream,event,item,digest,exclude=attachments)
             return
         if projection['diff']:
@@ -746,6 +771,11 @@ class ReferenceStore:
         text=event['text'];suffix=''
         if event.get('input_image_marker')=='suffix' and text.endswith('\n[image attachment]'):
             suffix='\n[image attachment]';text=text.removesuffix(suffix)
+        if cwd is None:
+            # Only the composer's private .orrery-input-* trailers may resolve
+            # inside $HOME; arbitrary home files stay outside root_path().
+            try:cwd=workspace(stream,allow_home=True)
+            except (OSError,ValueError,TypeError,KeyError):cwd=None
         # Most records use their bound native workspace, including after a
         # bridge restart. The small upload cache also covers agy and cd'd panes.
         uploads={}

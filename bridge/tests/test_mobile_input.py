@@ -272,7 +272,7 @@ def test_alternating_agent_catalogs_preserve_both_pane_inputs_and_images(tmp_pat
 
 make_bridge=bridge_fixture
 
-def composer_replies(bridge, monkeypatch, *, pane='%3', preview=''):
+def composer_replies(bridge, monkeypatch, *, pane='%3', preview='', working=False):
     """Respond to control requests with an empty, pasted, or submitted editor."""
     import pane_submission as submission
     from control_server import CommandResult
@@ -282,20 +282,24 @@ def composer_replies(bridge, monkeypatch, *, pane='%3', preview=''):
     staged = ''
 
     def reply(data, *, ok=True):
-        nonlocal draft, staged
+        nonlocal draft, staged, working
         args = shlex.split(data.decode())
         verb = args[0]
         lines = []
         if ok and verb == 'display-message':
-            lines = [f'/private/fixture/tmux.sock\t42\t{pane}\t43\t0\t0\t{2 + len(draft)}\t1\tcodex']
+            lines = [f'/private/fixture/tmux.sock\t42\t{pane}\t43\t{2 if working else 0}\t0\t{2 + len(draft)}\t1\tcodex']
         elif ok and verb == 'capture-pane':
-            lines = [f'› {draft}', '', 'gpt-fixture default · Context 100% left'] if '-e' in args else [preview]
+            lines = ([*(['• Working (1s • esc to interrupt)', ''] if working else []),
+                      f'› {draft}', '', 'gpt-fixture default · Context 100% left']
+                     if '-e' in args else [preview])
         elif ok and verb == 'load-buffer':
             staged = Path(args[-1]).read_text()
         elif ok and verb == 'paste-buffer':
             draft = staged
         elif ok and verb == 'send-keys' and args[-1] == 'C-m':
             draft = ''
+        elif ok and verb == 'send-keys' and args[-1] == 'Escape':
+            working = False
         future = bridge._pending_blocks.popleft()
         if future is not None:
             bridge._bounded_blocks.pop(future, None)
@@ -1087,13 +1091,16 @@ def test_http_preview_negotiates_capacity_and_stays_within_json_budget(tmp_path,
     asyncio.run(scenario())
 
 
-def test_permission_preview_and_commit_use_the_question_answer_path(tmp_path):
+@pytest.mark.parametrize('change_on_refresh', [False, True])
+def test_permission_preview_and_commit_use_the_question_answer_path(tmp_path, change_on_refresh):
     import mobile_input as mobile
 
     async def scenario():
         bridge = bridge_fixture(tmp_path)
         facts = {'version': 1}
         sent = []
+        inspecting = asyncio.Event()
+        resume_inspection = asyncio.Event()
 
         class Resolver:
             def read(self, b, p, deadline):
@@ -1106,9 +1113,14 @@ def test_permission_preview_and_commit_use_the_question_answer_path(tmp_path):
 
         class Permission:
             state = 'ready'
+            pause = False
+            token = 'a' * 32
 
             async def inspect(self, *_):
-                return dict(state=self.state, kind='permission', token='a' * 32,
+                if self.pause:
+                    inspecting.set()
+                    await resume_inspection.wait()
+                return dict(state=self.state, kind='permission', token=self.token,
                             title='Bash command', body='echo approved', reason='hook reason',
                             choices=[dict(id=1, label='Yes'), dict(id=2, label='No')],
                             selected=1, default=1, message='')
@@ -1131,9 +1143,35 @@ def test_permission_preview_and_commit_use_the_question_answer_path(tmp_path):
         assert preview['approval']['state'] == 'ready'
         assert preview['approval']['body'] == 'echo approved' and preview['approval']['reason'] == 'hook reason'
         assert 'question' not in preview
-        prepared = await coordinator.request('prepare', dict(
+        review = dict(
             scope, choice=target['choice'], revision=preview['target']['revision'], text='Yes',
-            question={'token': 'a' * 32, 'choice': 1}))
+            question={'token': preview['approval']['token'], 'choice': 1})
+        permission.pause = True
+        refresh = asyncio.create_task(coordinator.request('preview', dict(scope, choice=target['choice'])))
+        await asyncio.wait_for(inspecting.wait(), 1)
+        prepare_read = asyncio.Event()
+        read = coordinator._read
+
+        async def observe_read(*args):
+            proof = await read(*args)
+            prepare_read.set()
+            return proof
+
+        coordinator._read = observe_read
+        preparation = asyncio.create_task(coordinator.request('prepare', review))
+        await asyncio.wait_for(prepare_read.wait(), 1)
+        if change_on_refresh:
+            permission.token = 'b' * 32
+        resume_inspection.set()
+        refreshed = await refresh
+        if change_on_refresh:
+            with pytest.raises(mobile.InputRefused, match='input_target_changed'):
+                await preparation
+            review['question'] = {'token': refreshed['approval']['token'], 'choice': 1}
+            prepared = await coordinator.request('prepare', review)
+        else:
+            prepared = await preparation
+        assert sent == []
         commit = dict(scope, intent=prepared['intent'], confirmation=prepared['confirmation'])
         assert (await coordinator.request('commit', commit))['state'] == 'accepted'
         assert sent == [(1, None)]
