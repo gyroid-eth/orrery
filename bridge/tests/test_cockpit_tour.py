@@ -292,7 +292,11 @@ def tour_browser(request):
                 return
             super().do_GET()
 
-    server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    class AssetServer(ThreadingHTTPServer):
+        # Chrome loads many scripts, styles and fonts concurrently on this origin.
+        request_queue_size = 32
+
+    server = AssetServer(('127.0.0.1', 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     new_tab = urllib.request.Request(endpoint + '/json/new?about:blank', method='PUT')
     tab = json.load(urllib.request.urlopen(new_tab, timeout=5))
