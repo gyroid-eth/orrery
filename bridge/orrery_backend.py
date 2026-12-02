@@ -2598,6 +2598,11 @@ async def approval_record(request, bridge, pane):
             manager = await asyncio.to_thread(open_reader, row)
             reader = await asyncio.to_thread(manager.__enter__)
             try:
+                def source_version(info):
+                    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+                observed = source_version(os.fstat(reader.fileno()))
+                path = reader.path
                 events = (await asyncio.to_thread(reader.read_page, limit=200)).get('events', [])
                 pending, results = [], set()
                 for event in reversed(events):
@@ -2612,7 +2617,11 @@ async def approval_record(request, bridge, pane):
                         pending.append(event)
                 if len(pending) != 1:
                     return {'state': 'multiple' if pending else 'none'}
-                artifact, raw_digest = await asyncio.to_thread(reader.record_at, pending[0]['id'])
+                event = pending[0]
+                call_id = event['step'].get('id')
+                if not isinstance(call_id, str) or not call_id:
+                    return None
+                artifact, raw_digest = await asyncio.to_thread(reader.record_at, event['id'])
                 payload = artifact.get('payload') if isinstance(artifact, dict) else None
                 if not isinstance(payload, dict) or payload.get('type') != 'function_call':
                     return None
@@ -2626,8 +2635,20 @@ async def approval_record(request, bridge, pane):
                     json.dumps(arguments, ensure_ascii=False, indent=2)
                 if not body.strip() or len(body.encode('utf-8')) > 65536:
                     return None
+                if source_version(os.fstat(reader.fileno())) != observed:
+                    return None
+
+                def still_current():
+                    try:
+                        current = os.stat(path, follow_symlinks=False)
+                        return stat.S_ISREG(current.st_mode) and source_version(current) == observed
+                    except OSError:
+                        return False
+
                 first = next((line.strip() for line in body.splitlines() if line.strip()), '')
-                record = dict(state='ready', name=tool, body=body, digest=raw_digest.hex(),
+                binding = (conversation_binding(row), observed[:2], event['id'], call_id, raw_digest.hex())
+                digest = hashlib.sha256(json.dumps(binding).encode()).hexdigest()
+                record = dict(state='ready', name=tool, body=body, digest=digest, still_current=still_current,
                               summary=tool + (' · ' + first[:120] if first else ''))
                 description = arguments.get('description') if tool == 'Bash' else None
                 if isinstance(description, str) and description.strip():
