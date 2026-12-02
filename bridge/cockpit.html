@@ -594,7 +594,9 @@
   .usage-pill .up-p.low{--usage-accent:var(--theme-status-alert,#d2685e)}
   .usage-pill .up-p:is(.warn,.low) b{color:var(--usage-accent)}
   .usage-pill .up-p.none b{color:var(--ink-faint);font-weight:500}
-  .usage-pill.stale .up-p b{opacity:.55}
+  .usage-pill .up-p.stale,.usage-pill .up-p.previous{--usage-accent:var(--ink-dim)}
+  .usage-pill .up-p.stale b,.usage-pill .up-p.previous b{color:var(--ink-dim)}
+  .up-prev-label{font-size:10px;color:var(--ink-dim)}
   .usage-popover{position:fixed;inset:62px 18px auto auto;width:min(430px,calc(100vw - 28px));margin:0;
     color:var(--ink);border:1px solid rgba(255,255,255,.1);border-radius:13px;
     box-shadow:0 24px 70px rgba(0,0,0,.58);overflow:hidden;max-height:calc(100vh - 80px);flex-direction:column}
@@ -621,6 +623,7 @@
     stroke-dasharray:var(--arc,0) 100;transition:stroke-dasharray .55s cubic-bezier(.2,.9,.2,1)}
   .usage-popover .tier-warn .up-arc{stroke:var(--amber)}
   .usage-popover .tier-low .up-arc{stroke:var(--theme-status-alert,#d2685e)}
+  .usage-popover .up-dial.up-previous .up-arc{stroke:var(--ink-dim)}
   .usage-popover .up-num{position:relative;font-family:var(--serif);font-size:15px;color:var(--ink);
     font-variant-numeric:lining-nums tabular-nums;font-feature-settings:"lnum","tnum"}
   .usage-popover .up-num i{font-style:normal;font-size:9px;color:var(--ink-dim);margin-left:1px}
@@ -654,8 +657,10 @@
     border-radius:2px;background:var(--ln-local);transition:width .5s cubic-bezier(.2,.9,.2,1)}
   .usage-popover .up-bar.tier-warn .up-bar-meter b{background:var(--amber)}
   .usage-popover .up-bar.tier-low .up-bar-meter b{background:var(--theme-status-alert,#d2685e)}
+  .usage-popover .up-bar.up-previous .up-bar-meter b{background:var(--ink-dim)}
   .usage-popover .up-bar-pct{text-align:right;color:var(--ink);font-variant-numeric:tabular-nums}
   .usage-popover .up-bar-when{text-align:right;font-variant-numeric:tabular-nums;color:var(--ink-faint)}
+  .usage-popover .up-bar:is(.up-previous,.up-unknown) .up-bar-when{color:var(--ink-dim)}
   .usage-popover .up-empty{font-size:10.5px;color:var(--ink-faint);line-height:1.45;padding-top:4px}
   .usage-popover .up-missing .up-track{stroke-dasharray:3 3}
   .usage-popover .up-missing .up-num{color:var(--ink-dim)}
@@ -1477,6 +1482,15 @@
   }
   .settings-select:focus-visible{border-color:rgb(var(--theme-accent-rgb) / .45);outline:none}
   .settings-select:disabled{opacity:.45;cursor:not-allowed}
+  #contextRotationThreshold{width:6em;min-width:0}
+  #contextRotationCandidates{display:flex;flex-wrap:wrap;gap:6px}
+  #contextRotationPacket{color:var(--ink);font-size:11.5px;overflow-wrap:anywhere}
+  #contextRotationPacket:not(:empty){margin-top:12px}
+  #contextRotationPacket dl{display:grid;grid-template-columns:minmax(6.5em,1fr) minmax(0,2fr);
+    gap:5px 12px;margin:8px 0 12px}
+  #contextRotationPacket dt{color:var(--ink-dim)}
+  #contextRotationPacket dd{margin:0}
+  #contextRotationPacket ul{padding-inline-start:16px}
   /* Settings → Protected folders: the Telemetry ledger, listed and edited.
      A row enters like a tag (designbookmark.com/motion "Tag input"): a short
      spring from 98.5% and 2px down, no bounce past 100%. */
@@ -2076,11 +2090,11 @@
       <div class="settings-section-title" id="orrerySettingsTitle">Orrery</div>
       <div class="settings-row">
         <span class="settings-row-name">Mini view</span>
-        <div class="settings-choice-row" role="radiogroup" aria-label="Mini orrery view mode">
-          <label class="settings-choice"><input id="miniViewOrrery" type="radio" name="miniView" value="orrery">Orrery</label>
+        <div class="settings-choice-row" role="radiogroup" aria-label="Mini graph view mode">
+          <label class="settings-choice"><input id="miniViewOrrery" type="radio" name="miniView" value="orrery">Hierarchy</label>
           <label class="settings-choice"><input id="miniViewNetwork" type="radio" name="miniView" value="network">Telemetry network</label>
         </div>
-        <div class="settings-help">Telemetry network centers the active tab and follows lineage and Mail links.</div>
+        <div class="settings-help">Hierarchy shows agent families. Telemetry network centers the active tab and follows lineage and Mail links.</div>
       </div>
       <div class="settings-row">
         <label class="settings-toggle-row" for="miniNetworkDepth">
@@ -2106,6 +2120,27 @@
             <option value="recent">Fade after 90 seconds</option>
           </select>
         </label>
+      </div>
+      <div class="settings-row">
+        <label class="settings-toggle-row" for="contextRotationEnabled">
+          <span class="settings-toggle-copy">
+            <span class="settings-row-name">Context rotation dry run</span>
+            <span class="settings-help">Preview a handoff for eligible managed child agents.</span>
+          </span>
+          <span class="settings-switch"><input id="contextRotationEnabled" type="checkbox"></span>
+        </label>
+      </div>
+      <div class="settings-row">
+        <label class="settings-toggle-row" for="contextRotationThreshold">
+          <span class="settings-row-name">Context rotation threshold (%)</span>
+          <input id="contextRotationThreshold" class="settings-select" type="number"
+                 min="70" max="95" step="1" value="80" required disabled>
+        </label>
+        <div id="contextRotationResults" hidden>
+          <div id="contextRotationStatus" class="settings-help" role="status"></div>
+          <div id="contextRotationCandidates"></div>
+          <div id="contextRotationPacket" aria-live="polite"></div>
+        </div>
       </div>
     </section>
     <section data-settings-block="connections" data-settings-label="Connections" aria-labelledby="connectionsTitle">
@@ -6487,6 +6522,7 @@ const USAGE_WARN=50,USAGE_LOW=20; /* % left: > warn emerald, ≤ warn amber, ≤
 function usageTier(pct){return pct<=USAGE_LOW?'low':pct<=USAGE_WARN?'warn':'ok';}
 const USAGE_POLL_MS=60000;
 let usageData=null;
+let usagePollGeneration=0;
 // Store hidden providers so providers added later are shown by default.
 const USAGE_PREF_KEY='orrery.usageHidden';
 function usageReadHidden(){
@@ -6533,10 +6569,13 @@ window.addEventListener('storage',e=>{
 });
 
 function usageUntil(ts){          /* "6m" / "3d 11h" until a unix reset, '' when unknown */
-  if(!ts)return'';const s=Math.max(0,Math.floor(ts-Date.now()/1000));
+  if(!Number.isFinite(ts))return'';
+  const seconds=ts-Date.now()/1000;
+  if(seconds<=0)return'';
+  const s=Math.floor(seconds);
   const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);
   if(d)return h?`${d}d ${h}h`:`${d}d`;if(h)return m?`${h}h ${m}m`:`${h}h`;return `${Math.max(1,m)}m`;}
-function usageClock(ts){if(!ts)return'';const d=new Date(ts*1000);
+function usageClock(ts){if(ts==null)return'';const d=new Date(ts*1000);
   return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');}
 const USAGE_REASON={sign_in_required:'sign in to Claude Code',codex_not_found:'codex not on PATH',
   probe_failed:'not reachable',rate_limited:'rate limited, retrying later',no_windows_returned:'no windows returned',
@@ -6576,9 +6615,16 @@ function usageVisibleWindows(prov){
 function usageMainWindows(prov){
   return usageVisibleWindows(prov).filter(w=>!w.extra||(prov.provider==='antigravity'&&w.limit==='Gemini Models'));
 }
+function usageHasValue(w){return w.value_status!=='unknown'&&Number.isFinite(w.remaining_percent);}
+function usagePrevious(w,stale){return usageHasValue(w)&&(stale||w.value_status==='previous');}
+function usageBestWindow(windows){
+  return windows.filter(usageHasValue).sort((a,b)=>
+    Number(a.value_status==='previous')-Number(b.value_status==='previous')
+    ||a.remaining_percent-b.remaining_percent)[0]||null;
+}
 function usageBinding(prov){
   const windows=prov.provider==='antigravity'?usageVisibleWindows(prov):usageMainWindows(prov);
-  return windows.slice().sort((a,b)=>a.remaining_percent-b.remaining_percent)[0]||null;}
+  return usageBestWindow(windows);}
 function usageHeaderSlot(provider){
   const slot=document.createElement('span');slot.className='up-p none';slot.dataset.provider=provider;
   const mark=document.createElement('span');mark.className='up-mark';
@@ -6607,6 +6653,7 @@ function renderUsagePill(){
     slot.hidden=usageHidden.has(slot.dataset.provider);
     const b=slot.querySelector('b');
     const name=usageProviderName(slot.dataset.provider);
+    slot.classList.toggle('stale',prov?.status==='stale');
     if(prov&&prov.measurement_kind==='balance'){
       const balance=usageBalance(prov);
       const stale=prov.status==='stale'?usageBalanceStaleness(prov):'';
@@ -6619,19 +6666,50 @@ function renderUsagePill(){
       continue;
     }
     const bind=prov?usageBinding(prov):null;
+    const stale=prov?.status==='stale';
+    const previous=!!bind&&usagePrevious(bind,stale);
+    const countdown=bind?usageWindowCountdown(bind,stale):'';
+    const windows=prov?usageVisibleWindows(prov):[];
+    const unknown=windows.some(w=>!usageHasValue(w));
     slot.classList.toggle('none',!bind);
+    slot.classList.toggle('previous',previous);
+    const flag=slot.querySelector('.up-prev-label');
+    if(previous&&!flag){
+      const label=document.createElement('span');label.className='up-prev-label';
+      label.textContent='Prev';slot.appendChild(label);
+    }else if(!previous&&flag)flag.remove();
     for(const t of ['warn','low'])slot.classList.toggle(t,!!bind&&usageTier(bind.remaining_percent)===t);
     b.textContent=bind?Math.round(bind.remaining_percent)+'%':'—';
     setBox(slot,'--usage-left',bind?Math.max(0,Math.min(100,bind.remaining_percent)):0);
-    slot.title=bind?`${usageProviderName(prov.provider)} ${bind.limit?bind.limit+' · ':''}${bind.label}: ${Math.round(bind.remaining_percent)}% left`
-      +(bind.resets_at?`, resets in ${usageUntil(bind.resets_at)}`:''):(prov?USAGE_REASON[prov.reason]||'unavailable':'waiting for update');
-    if(!slot.hidden)values.push(name+' '+b.textContent);
+    slot.title=bind?`${name} ${usageWindowLabel(bind)}: ${usageWindowReading(bind,stale)}`
+      +(countdown?`, resets in ${countdown}`:'')
+      +(prov.status==='stale'&&bind.value_status!=='previous'?`, stale${prov.observed_at?', last read '+usageClock(prov.observed_at):''}`:'')
+      :(unknown?'current value unknown':prov?USAGE_REASON[prov.reason]||'unavailable':'waiting for update');
+    for(const w of windows){
+      if(w!==bind&&(usagePrevious(w,stale)||!usageHasValue(w)))slot.title+='\n'+usageWindowTitle(w,stale);
+    }
+    if(!slot.hidden)values.push(name+' '+(unknown&&!bind?'current value unknown':b.textContent)
+      +(previous?', previous value':''));
   }
   setAttr(pill,'aria-label',values.length?'Usage left. '+values.join(', '):'Usage left');
 }
 function usageWindowLabel(w){return w.limit?`${w.limit} · ${w.label}`:w.label;}
-function usageWindowTitle(w){
-  return `${usageWindowLabel(w)}: ${Math.round(w.remaining_percent)}% left`+(w.resets_at?`, resets ${usageClock(w.resets_at)}`:'');
+function usageWindowObserved(w){
+  if(!Number.isFinite(w.observed_at))return '';
+  const day=new Date(w.observed_at*1000).toLocaleDateString('en',{dateStyle:'medium'});
+  return `observed ${day} ${usageClock(w.observed_at)}`;
+}
+function usageWindowReading(w,stale){
+  const value=usageHasValue(w)?`${Math.round(w.remaining_percent)}% left`:'current value unknown';
+  const detail=[usagePrevious(w,stale)?'previous value':'',usageWindowObserved(w)].filter(Boolean);
+  return value+(detail.length?` (${detail.join(', ')})`:'');
+}
+function usageWindowCountdown(w,stale){
+  return usageHasValue(w)&&!usagePrevious(w,stale)?usageUntil(w.resets_at):'';
+}
+function usageWindowTitle(w,stale){
+  return `${usageWindowLabel(w)}: ${usageWindowReading(w,stale)}`
+    +(usageWindowCountdown(w,stale)?`, resets ${usageClock(w.resets_at)}`:'');
 }
 function usageWindowName(w){return w.limit?`${w.limit} ${w.label}`:w.label;}
 /* Arcs and numbers move from what was last drawn: from zero when the popover
@@ -6679,21 +6757,27 @@ function usageEmptyDial(){
 /* A window's own name when it shares the dial's pool; the pool's name only
    when it is another limit. The pool stays in the row's title. */
 function usageBarLabel(w,bind){
-  return !w.limit||w.limit===bind.limit?w.label:`${w.limit} ${w.label}`;}
+  return !w.limit||w.limit===bind?.limit?w.label:`${w.limit} ${w.label}`;}
 /* One line per window, the one on the dial included: name, bar, percent, and
    the countdown in one shared column. */
-function usageBarRow(key,label,w,bind){
-  const left=Math.max(0,Math.min(100,w.remaining_percent)),pct=Math.round(left);
+function usageBarRow(key,label,w,bind,stale){
+  const known=usageHasValue(w),previous=usagePrevious(w,stale);
+  const left=known?Math.max(0,Math.min(100,w.remaining_percent)):null,countdown=usageWindowCountdown(w,stale);
   const row=document.createElement('div');
-  row.className='up-bar tier-'+usageTier(left)+(bind?' up-bar-bind':'');
-  row.title=`${usageWindowLabel(w)}: ${pct}% left`
-    +(w.resets_at?`, resets at ${usageClock(w.resets_at)} (in ${usageUntil(w.resets_at)})`:', no reset time');
-  row.innerHTML=`<span class="up-bar-name"></span><span class="up-bar-meter"><b></b></span>`
+  row.className='up-bar'+(known?' tier-'+usageTier(left):'')+(bind?' up-bar-bind':'')
+    +(!known?' up-unknown':previous?' up-previous':'');
+  row.title=`${usageWindowLabel(w)}: ${usageWindowReading(w,stale)}`
+    +(countdown?`, resets at ${usageClock(w.resets_at)} (in ${countdown})`
+      :known&&!previous&&!Number.isFinite(w.resets_at)?', no reset time':'');
+  row.innerHTML=`<span class="up-bar-name"></span><span class="up-bar-meter"></span>`
     +`<span class="up-bar-pct"></span><span class="up-bar-when"></span>`;
   row.querySelector('.up-bar-name').textContent=label;
-  row.querySelector('.up-bar-pct').textContent=pct+'%';
-  row.querySelector('.up-bar-when').textContent=w.resets_at?usageUntil(w.resets_at):'';
-  usageGrow(row.querySelector('b'),usageFrom('bar:'+key,left),left);
+  row.querySelector('.up-bar-pct').textContent=known?Math.round(left)+'%':'—';
+  row.querySelector('.up-bar-when').textContent=!known?'Unknown':previous?'Previous':countdown;
+  if(known){
+    const fill=document.createElement('b');row.querySelector('.up-bar-meter').appendChild(fill);
+    usageGrow(fill,usageFrom('bar:'+key,left),left);
+  }
   return row;}
 /* A stale reading names the minute it came from; a fresh one says nothing. */
 function usageAsOfEl(prov){
@@ -6752,22 +6836,31 @@ function usageProviderRow(prov){
     sec.setAttribute('aria-label',`${shown}, not reported. ${reason}.`);
     return sec;}
 
-  const bind=windows.slice().sort((a,b)=>a.remaining_percent-b.remaining_percent)[0];
-  const tier=usageTier(bind.remaining_percent);
-  const {dial,num,arc}=usageDialEl(null,usageWindowTitle(bind));
+  const bind=usageBestWindow(windows);
+  const previous=!!bind&&usagePrevious(bind,stale);
+  const {dial,num,arc}=bind?usageDialEl(null,usageWindowTitle(bind,stale))
+    :usageDialEl('?',`${providerName}: current value unknown`);
   head.append(name);
   const asof=usageAsOfEl(prov);if(asof)head.appendChild(asof);
-  sec.classList.add('tier-'+tier);
-  sec.setAttribute('aria-label',`${shown}, ${usageWindowName(bind)} at ${Math.round(bind.remaining_percent)} percent left`
-    +(bind.resets_at?', resets in '+usageUntil(bind.resets_at):'')
-    +(stale?', last read '+usageClock(prov.observed_at):''));
-  usageSweep(arc,usageFrom('arc:'+prov.provider+':'+bind.id,bind.remaining_percent),bind.remaining_percent);
-  usageCount(num,usageFrom('num:'+prov.provider+':'+bind.id,Math.round(bind.remaining_percent)),
-    Math.round(bind.remaining_percent));
+  if(bind){
+    sec.classList.add('tier-'+(previous?'ok':usageTier(bind.remaining_percent)));
+    dial.classList.toggle('up-previous',previous);
+    const observed=usageWindowObserved(bind)||(stale&&prov.observed_at?'last read '+usageClock(prov.observed_at):'');
+    const countdown=usageWindowCountdown(bind,stale);
+    sec.setAttribute('aria-label',`${shown}, ${usageWindowName(bind)} at ${Math.round(bind.remaining_percent)} percent left`
+      +(countdown?', resets in '+countdown:'')
+      +(previous?', previous value'+(observed?', '+observed:''):''));
+    usageSweep(arc,usageFrom('arc:'+prov.provider+':'+bind.id,bind.remaining_percent),bind.remaining_percent);
+    usageCount(num,usageFrom('num:'+prov.provider+':'+bind.id,Math.round(bind.remaining_percent)),
+      Math.round(bind.remaining_percent));
+  }else{
+    sec.classList.add('up-missing');
+    sec.setAttribute('aria-label',`${shown}, current value unknown`);
+  }
 
   const bars=document.createElement('div');bars.className='up-bars';
   for(const w of windows)
-    bars.appendChild(usageBarRow(prov.provider+':'+w.id,usageBarLabel(w,bind),w,w===bind));
+    bars.appendChild(usageBarRow(prov.provider+':'+w.id,usageBarLabel(w,bind),w,w===bind,stale));
   /* Named additional limits (Codex Spark …) are a separate pool: they sit in
      the same bar column, under their own name, and show a dash where the
      countdown would be when nothing has drawn on them. */
@@ -6778,9 +6871,9 @@ function usageProviderRow(prov){
     if(!groups.has(label))groups.set(label,[]);
     groups.get(label).push(w);}
   for(const [label,ws] of groups){
-    if(ws.every(w=>w.remaining_percent>=100)){
+    if(!stale&&ws.every(w=>usageHasValue(w)&&w.value_status!=='previous'&&w.remaining_percent>=100)){
       const row=document.createElement('div');row.className='up-bar tier-ok up-bar-extra';
-      row.title=`${label}: untouched, ${ws.map(w=>w.label+' at 100% left').join(', ')}`;
+      row.title=`${label}: untouched, ${ws.map(w=>w.label+' at '+usageWindowReading(w)).join(', ')}`;
       row.innerHTML=`<span class="up-bar-name"></span><span class="up-bar-meter"><b style="--v:100"></b></span>`
         +`<span class="up-bar-pct"></span><span class="up-bar-when"></span>`;
       row.querySelector('.up-bar-name').textContent=label;
@@ -6788,10 +6881,10 @@ function usageProviderRow(prov){
       row.querySelector('.up-bar-when').textContent='—';
       row.querySelector('.up-bar-when').title='untouched';
       bars.appendChild(row);continue;}
-    for(const w of ws)bars.appendChild(usageBarRow(prov.provider+':'+w.id,`${label} ${w.label}`,w,false));}
+    for(const w of ws)bars.appendChild(usageBarRow(prov.provider+':'+w.id,`${label} ${w.label}`,w,false,stale));}
   if(bars.childElementCount)body.appendChild(bars);
   if(prov.provider==='antigravity')
-    for(const w of visible)if(!windows.includes(w))name.title+='\n'+usageWindowTitle(w);
+    for(const w of visible)if(!windows.includes(w))name.title+='\n'+usageWindowTitle(w,stale);
   sec.append(dial,body);
   return sec;}
 function renderUsagePopover(opening=false){
@@ -6811,14 +6904,17 @@ function renderUsagePopover(opening=false){
   body.replaceChildren(...rows);}
 
 async function pollUsage(force){
+  const generation=++usagePollGeneration;
   const previous=usageData;
   try{
     const r=await fetch('/telemetry/usage'+(force?'?refresh=1':''),{cache:'no-store'});
     if(!r.ok)throw new Error(String(r.status));
     const next=await r.json();
+    if(generation!==usagePollGeneration)return;
     if(!Array.isArray(next?.providers))throw new Error('Invalid provider list');
     usageData=next;
   }catch(e){
+    if(generation!==usagePollGeneration)return;
     if(usageData===previous&&previous){
       usageData={...previous,providers:previous.providers.map(p=>p.measurement_kind==='balance'&&p.status==='ok'&&p.balance
         ?{...p,status:'stale',reason:'telemetry_unavailable'}:p)};
@@ -9400,6 +9496,7 @@ async function pollAgents(){
     // gave up after 6 s ("dashboard slow"), or the dashboard itself said it is
     // busy (503 {"error":"busy"}); either way the next tick asks again
     if(!response.ok){
+      document.dispatchEvent(new CustomEvent('oc:context-rotation',{detail:null}));
       const why=await response.json().catch(()=>({}));
       if(why&&(why.error==='dashboard slow'||why.error==='busy')){
         rosterTag.hidden=false;rosterTag.textContent='dashboard slow';return false;}
@@ -9407,6 +9504,7 @@ async function pollAgents(){
     }
     const d=await response.json();
     if(annotationEpoch!==rosterAnnotationEpoch||!Array.isArray(d?.agents))return false;
+    document.dispatchEvent(new CustomEvent('oc:context-rotation',{detail:d.context_rotation||null}));
     liveRetiredNames=pruneRetiredPins(d);
     // warmup(warm-*/pending-*) はプール予熱でありエージェントではない。
     // 従来は名前順で最下部に沈んで見えなかったが、recency ソート導入で
@@ -9437,7 +9535,10 @@ async function pollAgents(){
       maybeFinishPermissionRestart(name,restart);
     }
     rosterTag.hidden=true;rosterTag.textContent='';agentDot.className='dot open';
-  }catch(e){rosterTag.hidden=false;rosterTag.textContent='dashboard offline';agentDot.className='dot error';return false;}
+  }catch(e){
+    document.dispatchEvent(new CustomEvent('oc:context-rotation',{detail:null}));
+    rosterTag.hidden=false;rosterTag.textContent='dashboard offline';agentDot.className='dot error';return false;
+  }
 }
 
 /* ── live mail poller (thin) ──
@@ -11499,9 +11600,12 @@ function pushPromptHistory(text){
    done the moment the TUI reads them: `/log` at Codex completes to /logout
    and the session is gone before any toast could warn about it. */
 const DESTRUCTIVE_COMMANDS={
-  codex:['logout','quit','exit','new','clear'],
-  claude:['clear','logout','exit','quit'],
-  gemini:['clear','exit','quit'],agy:['clear','exit','quit'],
+  codex:['login','logout','quit','exit','new','clear'],
+  claude:['login','logout','clear','exit','quit'],
+  dsh:['login','logout','clear','exit','quit'],
+  hermes:['login','logout','clear','exit','quit'],
+  gemini:['login','logout','clear','exit','quit'],
+  agy:['login','logout','clear','exit','quit'],
 };
 const OFFLINE_CODEX_COMMANDS=new Set(['compact','model','approvals','permissions','status','skills','help','review','mcp','plan','diff','copy','resume']);
 function skillToken(text){
@@ -11511,14 +11615,17 @@ function skillToken(text){
 function inspectPrompt(text,context=composerVocabulary()){
   const {program}=context;
   const destructiveCommands=DESTRUCTIVE_COMMANDS[program]||[];
-  const destructiveReason=word=>`<code>${esc(word)}</code> can end or reset the ${esc(program)} session.`;
+  const destructiveReason=(word,name)=>['login','logout'].includes(name)
+    ?`<code>${esc(word)}</code> can change the ${esc(program)} account.`
+    :`<code>${esc(word)}</code> can end or reset the ${esc(program)} session.`;
   const token=skillToken(text);
   if(!token){
     // Keep confirmation for commands followed by punctuation. The strict
     // skill token parser must never rewrite a malformed command.
     const word=/^\s*(\/([A-Za-z0-9_]+)\b\S*)/.exec(text);
-    return word&&destructiveCommands.includes(word[2])?
-      {reason:destructiveReason(word[1]),fix:null,fixLabel:null}:null;
+    const name=word?.[2].toLowerCase();
+    return word&&destructiveCommands.includes(name)?
+      {reason:destructiveReason(word[1],name),fix:null,fixLabel:null}:null;
   }
   const items=catalogFor(context).items;
   const name=token.name;
@@ -11527,11 +11634,12 @@ function inspectPrompt(text,context=composerVocabulary()){
     program==='codex'&&OFFLINE_CODEX_COMMANDS.has(name);
   const right=skillPrefix(context);
   const command=token.prefix==='/';
+  const commandName=name.toLowerCase();
   const destructive=destructiveCommands.some(value=>
-    value===name||program==='codex'&&!builtin&&value.startsWith(name));
+    value===commandName||program==='codex'&&!builtin&&value.startsWith(commandName));
   const fix=skill&&token.prefix!==right?text.slice(0,token.start)+right+name+text.slice(token.end):null;
   if(command&&destructive)return {
-    reason:destructiveReason('/'+name),
+    reason:destructiveReason('/'+name,commandName),
     fix,fixLabel:fix?`Use ${right}${name}`:null,
   };
   if(command&&builtin)return null;
@@ -12374,6 +12482,7 @@ const openMailFilePreview=(()=>{
 <script src="protected_folders.js"></script>
 <script src="tooltip.js"></script>
 <script src="settings_rail.js"></script>
+<script src="context_rotation.js"></script>
 <script>
 /* The Reader loads its view and starts history reads only when enabled. */
 const conversationView=(()=>{

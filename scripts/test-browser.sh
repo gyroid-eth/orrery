@@ -10,9 +10,11 @@
 # Chrome Safe Storage keychain password. The user's Chrome profile is never
 # read or written. Ports 8765, 8770 and 8791 (the live services) are never
 # selected. Set ORRERY_TEST_BROWSER_BIN to use a specific browser executable.
+# ORRERY_TEST_CDP_TIMEOUT sets the startup deadline in seconds (default 20).
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+CDP_HELPER="$ROOT/tools/browser_startup.py"
 STATE_ROOT="${TMPDIR:-/tmp}/orrery-test-browser-$(id -u)"
 KEY=$(printf '%s' "$ROOT" | cksum | awk '{print $1}')
 STATE="$STATE_ROOT/$KEY"
@@ -24,7 +26,14 @@ LOG_FILE="$STATE/chrome.log"
 START_FILE="$STATE/started"
 WRAPPER_PID_FILE="$STATE/wrapper-pid"
 WRAPPER_START_FILE="$STATE/wrapper-started"
-LAUNCHED_PID=""
+SUPERVISOR_PID_FILE="$STATE/supervisor-pid"
+SUPERVISOR_START_FILE="$STATE/supervisor-started"
+LAUNCH_SESSION_FILE="$STATE/launch-group"
+CLEANUP_ERROR_FILE="$LAUNCH_SESSION_FILE.cleanup-failed"
+LAUNCH_STOP_FILE="$LAUNCH_SESSION_FILE.stop"
+IMMEDIATE_PID=""
+CDP_WAITER_PID=""
+START_INTERRUPTED=no
 
 usage() {
     printf 'usage: %s start|url|stop\n' "$0" >&2
@@ -56,20 +65,6 @@ else:
 PY
 }
 
-cdp_ready() {
-    python3 - "$1" <<'PY' 2>/dev/null
-import json
-import sys
-import urllib.request
-try:
-    with urllib.request.urlopen(
-            "http://127.0.0.1:%s/json/version" % sys.argv[1], timeout=1) as response:
-        json.load(response)
-except Exception:
-    raise SystemExit(1)
-PY
-}
-
 valid_pid() {
     case "${1:-}" in
         '' | *[!0-9]*) return 1 ;;
@@ -78,9 +73,21 @@ valid_pid() {
 }
 
 process_start_time() {
-    # Start timestamp as the local ps reports it; empty when it cannot tell.
-    ps -p "$1" -o lstart= 2>/dev/null \
-        | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' || :
+    start_line=$(ps -p "$1" -o lstart= 2>/dev/null) || return 1
+    printf '%s\n' "$start_line" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'
+}
+
+process_running() {
+    # 1 means absent or exited. 2 means the PID exists but ps could not inspect it.
+    valid_pid "$1" || return 1
+    if state=$(ps -p "$1" -o stat= 2>/dev/null); then
+        case "$state" in
+            *Z*) return 1 ;;
+            *[![:space:]]*) return 0 ;;
+        esac
+    fi
+    if kill -0 "$1" 2>/dev/null; then return 2; fi
+    return 1
 }
 
 lock_owner_pid() {
@@ -95,57 +102,82 @@ lock_owner_pid() {
     esac
 }
 
-owned_pid() {
-    # Success only when PID $1 is alive, the profile's SingletonLock names it
-    # (or this very shell just launched it: "pending"), and its start time
-    # equals the recorded one when one was written. The command line is
-    # deliberately not inspected: "ps -o command=" is one flattened string and
-    # its argument boundaries cannot be recovered, so a path that merely
-    # appears inside another argument must never count as ownership.
-    pid=$1
-    profile=$2
-    pending=${3:-no}
-    valid_pid "$pid" || return 1
-    [ -n "$profile" ] || return 1
-    kill -0 "$pid" 2>/dev/null || return 1
-    recorded=$(cat "$START_FILE" 2>/dev/null || :)
-    if [ -L "$profile/SingletonLock" ]; then
-        [ "$(lock_owner_pid "$profile")" = "$pid" ] || return 1
-    elif [ "$pending" != yes ]; then
+same_process() {
+    # Use the supplied generation for every check, including just before TERM.
+    process_running "$1" || return "$?"
+    observed_start=$(process_start_time "$1") || observed_start=""
+    if [ -z "$2" ] || [ -z "$observed_start" ]; then
+        # The process may have exited between the state and start-time probes.
+        if kill -0 "$1" 2>/dev/null; then return 2; fi
         return 1
     fi
-    if [ -n "$recorded" ]; then
-        [ "$(process_start_time "$pid")" = "$recorded" ] || return 1
+    [ "$observed_start" = "$2" ]
+}
+
+supervisor_running() {
+    supervisor_pid=$(cat "$SUPERVISOR_PID_FILE" 2>/dev/null || :)
+    supervisor_started=$(cat "$SUPERVISOR_START_FILE" 2>/dev/null || :)
+    same_process "$supervisor_pid" "$supervisor_started"
+}
+
+owned_pid() {
+    # The isolated profile lock plus the originally recorded start time prove
+    # ownership. A process mentioning the path in its arguments does not.
+    [ -n "$2" ] && [ "$(lock_owner_pid "$2")" = "$1" ] || return 1
+    same_process "$1" "$3" || return "$?"
+    kill -0 "$1" 2>/dev/null || return 1
+    if [ -f "$SUPERVISOR_PID_FILE" ]; then
+        supervisor_running && python3 "$CDP_HELPER" owns "$1" "$LAUNCH_SESSION_FILE" || return 1
     fi
-    return 0
+}
+
+cannot_verify_process() {
+    printf '%s\n' 'test-browser: cannot verify the recorded process identity with ps. Browser state was preserved' >&2
 }
 
 stop_pid() {
     target=$1
-    valid_pid "$target" || return 0
-    kill "$target" 2>/dev/null || :
+    target_started=$2
+    stop_attempts=${3:-50}
+    stop_forced=no
     count=0
-    while kill -0 "$target" 2>/dev/null && [ "$count" -lt 50 ]; do
+    while :; do
+        probe_status=0
+        same_process "$target" "$target_started" || probe_status=$?
+        case "$probe_status" in
+            1) return 0 ;;
+            2) cannot_verify_process; return 1 ;;
+        esac
+        if [ "$count" -eq 0 ]; then
+            kill "$target" 2>/dev/null || :
+        elif [ "$count" -ge "$stop_attempts" ]; then
+            stop_forced=yes
+            kill -9 "$target" 2>/dev/null || :
+            return 0
+        fi
         sleep 0.1
         count=$((count + 1))
     done
-    if kill -0 "$target" 2>/dev/null; then
-        kill -9 "$target" 2>/dev/null || :
-    fi
-}
-
-dump_log() {
-    if [ -s "$LOG_FILE" ]; then
-        printf 'test-browser: browser log (last 20 lines):\n' >&2
-        lines=$(tail -n 20 "$LOG_FILE" 2>/dev/null || :)
-        [ -z "$lines" ] || printf '%s\n' "$lines" >&2
-    fi
 }
 
 interrupted() {
     trap - INT TERM
-    printf 'test-browser: interrupted; removing the partial state\n' >&2
+    if [ -n "$CDP_WAITER_PID" ]; then
+        kill "$CDP_WAITER_PID" 2>/dev/null || :
+        wait "$CDP_WAITER_PID" 2>/dev/null || :
+    fi
+    printf 'test-browser: interrupted during browser startup\n' >&2
     stop_browser
+    exit 1
+}
+
+start_failed() {
+    trap - INT TERM
+    printf 'test-browser: %s\n' "$1" >&2
+    if [ "${2:-}" != exited ] && process_running "$IMMEDIATE_PID"; then
+        printf 'test-browser: browser launcher still running at failure\n' >&2
+    fi
+    stop_browser diagnose
     exit 1
 }
 
@@ -157,7 +189,7 @@ find_browser() {
                 printf '%s\n' "$override"
                 return
             fi
-            die "browser override is not executable: $override"
+            die "browser executable override is not executable"
         fi
     done
     for candidate in \
@@ -190,57 +222,80 @@ stop_browser() {
     if [ ! -d "$STATE" ]; then
         return 0
     fi
-    pid=""
-    if [ -f "$PID_FILE" ]; then
+    cleanup_status=0
+    stop_unverified=no
+    stop_forced=no
+    profile=$(cat "$PROFILE_FILE" 2>/dev/null || :)
+    if [ -n "$IMMEDIATE_PID" ]; then
+        # Only the shell that launched the supervisor may request cleanup
+        # without a recorded generation. Use its control file and reap the
+        # actual child job, without signaling a numeric PID.
+        : > "$LAUNCH_STOP_FILE"
+        if wait "$IMMEDIATE_PID" 2>/dev/null; then
+            exit_code=0
+        else
+            exit_code=$?
+        fi
+    elif [ -f "$SUPERVISOR_PID_FILE" ]; then
+        # Only the verified supervisor can signal the session it created.
+        # This works even after the launcher exits or loses its profile lock.
+        supervisor_pid=$(cat "$SUPERVISOR_PID_FILE" 2>/dev/null || :)
+        supervisor_started=$(cat "$SUPERVISOR_START_FILE" 2>/dev/null || :)
+        stop_pid "$supervisor_pid" "$supervisor_started" 65 || stop_unverified=yes
+    else
+        # Recover a browser created before supervised launches were added.
         pid=$(cat "$PID_FILE" 2>/dev/null || :)
-    fi
-    profile=""
-    if [ -f "$PROFILE_FILE" ]; then
-        profile=$(cat "$PROFILE_FILE" 2>/dev/null || :)
-    fi
-    # With no usable PID or start time, the profile's lock still names the
-    # browser: an interrupted launch writes those files after the lock.
-    if [ -n "$profile" ]; then
-        if ! valid_pid "$pid" || [ ! -s "$START_FILE" ]; then
+        expected=$(cat "$START_FILE" 2>/dev/null || :)
+        if [ -n "$profile" ] && { ! valid_pid "$pid" || [ -z "$expected" ]; }; then
             lock_pid=$(lock_owner_pid "$profile")
             if valid_pid "$lock_pid"; then
-                pid=$lock_pid
+                # The lock alone cannot distinguish a recycled PID from
+                # the browser that created this profile.
+                printf '%s\n' "test-browser: cannot verify the profile lock owner's launch generation" >&2
+                return 1
             fi
         fi
-    fi
-    # Never kill a reused PID that is not this state's browser. The one
-    # exception is a browser this very shell launched and is stopping before
-    # Chrome wrote its SingletonLock.
-    pending=no
-    if [ -n "${LAUNCHED_PID:-}" ] && [ "$LAUNCHED_PID" = "$pid" ]; then
-        pending=yes
-    fi
-    if owned_pid "$pid" "$profile" "$pending"; then
-        stop_pid "$pid"
-    fi
-    # A wrapper can outlive the browser; stop it too, but only with the start
-    # time recorded when it was launched.
-    if [ -f "$WRAPPER_PID_FILE" ]; then
+        if owned_pid "$pid" "$profile" "$expected"; then
+            stop_pid "$pid" "$expected" || return 1
+        elif [ "$?" -eq 2 ]; then
+            cannot_verify_process
+            return 1
+        fi
         wpid=$(cat "$WRAPPER_PID_FILE" 2>/dev/null || :)
         wstarted=$(cat "$WRAPPER_START_FILE" 2>/dev/null || :)
-        if valid_pid "$wpid" && [ "$wpid" != "$pid" ] && [ -n "$wstarted" ] \
-                && [ "$(process_start_time "$wpid")" = "$wstarted" ]; then
-            stop_pid "$wpid"
+        if [ "$wpid" != "$pid" ]; then
+            stop_pid "$wpid" "$wstarted" || return 1
         fi
     fi
+    if [ -f "$SUPERVISOR_PID_FILE" ] && { [ "$stop_forced" = yes ] || [ -f "$CLEANUP_ERROR_FILE" ]; }; then
+        printf 'test-browser: could not verify browser session cleanup\n' >&2
+        cleanup_status=1
+    fi
+    if [ -n "$IMMEDIATE_PID" ]; then
+        if [ "${1:-}" = diagnose ]; then
+            printf 'test-browser: browser launcher exit code: %s\n' "$exit_code" >&2
+            printf 'test-browser: chrome.log tail (last 20 lines):\n' >&2
+            python3 "$CDP_HELPER" tail "$LOG_FILE" "$STATE_ROOT" "$profile" "$ROOT" \
+                "$(cat "$BIN_FILE" 2>/dev/null || :)" >&2 || :
+        fi
+    fi
+    [ "$stop_unverified" = no ] || return 1
     case "$profile" in
         "$STATE_ROOT"/profile.*) rm -rf "$profile" ;;
     esac
     rm -f "$PID_FILE" "$PORT_FILE" "$PROFILE_FILE" "$BIN_FILE" "$LOG_FILE" \
-        "$START_FILE" "$WRAPPER_PID_FILE" "$WRAPPER_START_FILE"
+        "$START_FILE" "$WRAPPER_PID_FILE" "$WRAPPER_START_FILE" "$SUPERVISOR_PID_FILE" \
+        "$SUPERVISOR_START_FILE" "$LAUNCH_SESSION_FILE" "$CLEANUP_ERROR_FILE" "$LAUNCH_STOP_FILE"
     rmdir "$STATE" 2>/dev/null || :
     rmdir "$STATE_ROOT" 2>/dev/null || :
+    return "$cleanup_status"
 }
 
 launch_browser() {
     bin=$1
     port=$2
     profile=$3
+    deadline=$4
     # Keep compositor input within the native window at the desktop fixture size.
     set -- --headless=new --remote-debugging-address=127.0.0.1 \
         --remote-debugging-port="$port" --user-data-dir="$profile" \
@@ -255,49 +310,29 @@ launch_browser() {
     case "$(uname -s)" in
         Linux) set -- "$@" --disable-dev-shm-usage ;;
     esac
-    nohup "$bin" "$@" >"$LOG_FILE" 2>&1 &
-    # $! is the wrapper when one is in front of the browser (WSL's
-    # ~/.local/bin/chromium, for instance). Take its start time now, before
-    # any wait, so a reused PID cannot supply a fresh timestamp later.
+    nohup python3 "$CDP_HELPER" launch "$LAUNCH_SESSION_FILE" "$SUPERVISOR_START_FILE" \
+        "$profile" "$PID_FILE" "$deadline" "$bin" "$@" \
+        >"$LOG_FILE" 2>&1 &
     IMMEDIATE_PID=$!
-    LAUNCHED_PID=$IMMEDIATE_PID
-    BROWSER_PID=$IMMEDIATE_PID
-    printf '%s\n' "$BROWSER_PID" > "$PID_FILE"
-    started=$(process_start_time "$BROWSER_PID")
-    if [ -n "$started" ]; then
-        printf '%s\n' "$started" > "$START_FILE"
-    fi
-    # Only the lock can tell wrapper and browser apart; keep the immediate
-    # child as the wrapper candidate until adopt_owner looks at it.
-    printf '%s\n' "$IMMEDIATE_PID" > "$WRAPPER_PID_FILE"
-    if [ -n "$started" ]; then
-        printf '%s\n' "$started" > "$WRAPPER_START_FILE"
-    fi
+    printf '%s\n' "$IMMEDIATE_PID" > "$SUPERVISOR_PID_FILE"
+    printf '%s\n' "$IMMEDIATE_PID" > "$PID_FILE"
 }
 
 adopt_owner() {
-    # Chrome writes SingletonLock before it opens DevTools, so a CDP-ready
-    # browser has one. Record the PID it names as the browser; without a lock
-    # there is no way to tell a wrapper from the browser it started.
+    # Accept a verified lock holder anywhere in the dedicated launch session.
     owner=$(lock_owner_pid "$1")
-    if ! valid_pid "$owner"; then
-        return 1
-    fi
-    BROWSER_PID=$owner
-    LAUNCHED_PID=$owner
+    process_running "$owner" || return 1
+    started=$(process_start_time "$owner") || return 1
+    supervisor_running && python3 "$CDP_HELPER" owns "$owner" "$LAUNCH_SESSION_FILE" || return 1
+    [ -n "$started" ] && [ "$(lock_owner_pid "$1")" = "$owner" ] || return 1
+    same_process "$owner" "$started" || return 1
     printf '%s\n' "$owner" > "$PID_FILE"
-    started=$(process_start_time "$owner")
-    if [ -n "$started" ]; then
-        printf '%s\n' "$started" > "$START_FILE"
-    fi
-    if [ "$owner" = "$IMMEDIATE_PID" ]; then
-        rm -f "$WRAPPER_PID_FILE" "$WRAPPER_START_FILE"
-    fi
-    return 0
+    printf '%s\n' "$started" > "$START_FILE"
 }
 
 start_browser() {
     command -v python3 >/dev/null 2>&1 || die "python3 is required"
+    timeout=$(python3 "$CDP_HELPER" timeout) || exit $?
     if ! mkdir -p "$STATE"; then
         die "could not create the state directory: $STATE"
     fi
@@ -310,7 +345,8 @@ start_browser() {
             profile=$(cat "$PROFILE_FILE" 2>/dev/null || :)
         fi
         if [ -n "$pid" ] && [ -n "$port" ] \
-                && owned_pid "$pid" "$profile" && cdp_ready "$port"; then
+                && owned_pid "$pid" "$profile" "$(cat "$START_FILE" 2>/dev/null || :)" \
+                && python3 "$CDP_HELPER" ready "$port"; then
             printf 'ORRERY_TEST_CDP_URL=http://127.0.0.1:%s\n' "$port"
             return
         fi
@@ -334,37 +370,29 @@ start_browser() {
     printf '%s\n' "$profile" > "$PROFILE_FILE"
     printf '%s\n' "$bin" > "$BIN_FILE"
     printf '%s\n' "$port" > "$PORT_FILE"
+    deadline=$(python3 "$CDP_HELPER" deadline "$timeout") || exit $?
+    trap 'START_INTERRUPTED=yes' INT TERM
+    launch_browser "$bin" "$port" "$profile" "$deadline"
     trap interrupted INT TERM
-    launch_browser "$bin" "$port" "$profile"
-    count=0
-    while [ "$count" -lt 100 ]; do
-        if ! kill -0 "$BROWSER_PID" 2>/dev/null; then
-            trap - INT TERM
-            printf 'test-browser: browser exited before CDP was ready\n' >&2
-            dump_log
-            stop_browser
-            exit 1
-        fi
-        if cdp_ready "$port"; then
-            if ! adopt_owner "$profile"; then
-                trap - INT TERM
-                printf 'test-browser: browser did not write a SingletonLock\n' >&2
-                dump_log
-                stop_browser
-                exit 1
-            fi
+    if [ "$START_INTERRUPTED" = yes ]; then interrupted; fi
+    python3 "$CDP_HELPER" wait "$port" "$IMMEDIATE_PID" "$LAUNCH_SESSION_FILE" "$deadline" &
+    CDP_WAITER_PID=$!
+    if wait "$CDP_WAITER_PID"; then
+        result=0
+    else
+        result=$?
+    fi
+    CDP_WAITER_PID=""
+    case "$result" in
+        0)
+            adopt_owner "$profile" || start_failed "browser did not write a SingletonLock for a live owner"
             trap - INT TERM
             printf 'ORRERY_TEST_CDP_URL=http://127.0.0.1:%s\n' "$port"
-            return
-        fi
-        sleep 0.1
-        count=$((count + 1))
-    done
-    trap - INT TERM
-    printf 'test-browser: browser did not expose CDP at 127.0.0.1:%s\n' "$port" >&2
-    dump_log
-    stop_browser
-    exit 1
+            ;;
+        3) start_failed "browser exited before CDP was ready" exited ;;
+        1) start_failed "timed out after ${timeout}s waiting for CDP on loopback port $port" ;;
+        *) start_failed "CDP readiness check failed (exit code $result)" ;;
+    esac
 }
 
 case "${1:-}" in

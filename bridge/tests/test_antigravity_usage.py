@@ -22,7 +22,10 @@ ANTIGRAVITY = {
 }
 
 
-def test_antigravity_catalog_is_forwarded_only_when_telemetry_reports_it():
+def test_antigravity_catalog_is_forwarded_only_when_telemetry_reports_it(monkeypatch):
+    import orrery_backend as ob
+
+    monkeypatch.setattr(ob.time, "time", lambda: ANTIGRAVITY["observed_at"])
     dashboard = Dashboard({"providers": QUOTAS + [ANTIGRAVITY]})
     request = request_for(dashboard)
     providers = get_usage(request)
@@ -69,9 +72,9 @@ def test_antigravity_row_matches_other_providers_and_settings(tour_browser):
     assert result["stale"] == ["Claude", "Antigravity"]
     # The row names the window that owns the dial, not the whole provider; the
     # stale reading says when it was read instead of drawing a bare mark.
-    assert result["accessibleName"].startswith("Antigravity, Gemini Models 7d at 82 percent left, resets in ")
-    assert result["accessibleName"].endswith("last read 12:00")
-    assert result["headingTitle"] == "Antigravity (Gemini) · stale · observed 12:00\nGemini 4 Argon · 7d: 70% left, resets 12:00"
+    assert result["accessibleName"] == "Antigravity, Gemini Models 7d at 82 percent left, previous value, last read 12:00"
+    assert result["headingTitle"] == ("Antigravity (Gemini) · stale · observed 12:00\n"
+                                      "Gemini 4 Argon · 7d: 70% left (previous value)")
     assert result["asof"] == ["as of 12:00"]
     assert result["dials"] == 1 and result["dialNumbers"] == ["82%"]
     # The dial's own 7d window is a bar too, beside the 5h one.
@@ -113,7 +116,10 @@ def test_antigravity_row_matches_other_providers_and_settings(tour_browser):
     assert evaluate("document.querySelector('#usageBtn [data-provider=\"antigravity\"]')===null")
 
 
-def test_antigravity_dashboard_failure_keeps_last_windows_as_stale():
+def test_antigravity_dashboard_failure_keeps_last_windows_as_stale(monkeypatch):
+    import orrery_backend as ob
+
+    monkeypatch.setattr(ob.time, "time", lambda: ANTIGRAVITY["observed_at"])
     dashboard = Dashboard({"providers": QUOTAS + [ANTIGRAVITY]})
     request = request_for(dashboard)
     good = get_usage(request)[-1]

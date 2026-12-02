@@ -206,7 +206,7 @@ terminal recorder は `ORRERY_HISTORY_DIR` に pane JSON を30秒間隔で flush
 - 通常履歴は7日保持
 - 対応 session がない orphan は24時間保持
 
-prompt composer は browser `localStorage` に draft と最大50件の送信履歴を保存します。font、split layout、mini-orrery mode / depthも `localStorage` に保存されます。`~/.orrery/config.json` は app 削除後も残る利用者設定です。
+prompt composer は browser `localStorage` に draft と最大50件の送信履歴を保存します。font、split layout、Mini Graph の表示モード（Hierarchy / Telemetry network）と Telemetry network の深さも `localStorage` に保存されます。Hierarchy を保存する値は引き続き `orrery` です。`~/.orrery/config.json` は app 削除後も残る利用者設定です。
 
 共有 Mac、画面共有、機密 session では次を検討してください。
 

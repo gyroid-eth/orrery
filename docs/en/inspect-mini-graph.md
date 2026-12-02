@@ -4,6 +4,8 @@
 
 Hover over a node or move keyboard focus to it. The rail shows the agent name, role, model, harness, working folder, and Computer and Browser permissions. Select the node to open the terminal.
 
+Use **Hierarchy** to see agent families or **Telemetry network** to focus on the active agent’s neighborhood.
+
 ## While an agent restarts
 
 ![After confirming a permission change, the same node shows Restarting until the agent resumes](../images/guides/mini-graph-restart.gif)

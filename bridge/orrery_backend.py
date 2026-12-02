@@ -70,6 +70,7 @@ from conversation_preview import ReferenceStore, PreviewUnavailable, clicked_pat
 from conversation_document_media import MEDIA_MIME, media_header_matches
 from conversation_markdown_images import IMAGE_EXT, may_have_image_targets
 from conversation_step_diff import encode as encode_step_diff
+from context_rotation import ContextRotation, EVIDENCE_HEADER, PREVIEW_PATH, ROTATION_KEY
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8791
@@ -917,6 +918,9 @@ async def serve_prefs(request: web.Request) -> web.Response:
                 await asyncio.to_thread(write_prefs, migrated)
             except OSError:
                 return web.json_response({"error": "write_failed"}, status=500)
+        rotation = request.app.get(ROTATION_KEY)
+        if rotation is not None:
+            rotation.configure(migrated)
     return prefs_response()
 
 
@@ -931,6 +935,9 @@ async def update_prefs(request: web.Request) -> web.Response:
             await asyncio.to_thread(write_prefs, merged)
         except OSError:
             return web.json_response({"error": "write_failed"}, status=500)
+        rotation = request.app.get(ROTATION_KEY)
+        if rotation is not None:
+            rotation.configure(merged)
     return prefs_response()
 USAGE_PROVIDERS = ("claude", "codex")
 
@@ -989,6 +996,7 @@ async def _usage_from_dashboard(request: web.Request, cache: UsageCache) -> list
     http_session = request.app[HTTP_SESSION_KEY]
     payload: Any = None
     received = False
+    requested_at = time.time()
     try:
         async with http_session.get(DASHBOARD_URL + "/api/quotas") as response:
             if response.status == 200:
@@ -1021,6 +1029,7 @@ async def _usage_from_dashboard(request: web.Request, cache: UsageCache) -> list
         USAGE_LOG.warning("Telemetry /api/quotas returned an invalid provider list")
 
     reason = "provider_not_reported" if isinstance(entries, list) else "telemetry_unavailable"
+    received_at = time.time()
     snapshots: list[ProviderUsage] = []
     for provider in USAGE_PROVIDERS + cache.reported_providers:
         entry = by_provider.get(provider)
@@ -1028,13 +1037,16 @@ async def _usage_from_dashboard(request: web.Request, cache: UsageCache) -> list
             snapshot = provider_from_quota_payload(entry)
             if provider == "dsh" and snapshot.balance is None:
                 USAGE_LOG.warning("Telemetry /api/quotas reported no DeepSeek balance")
-            snapshots.append(cache.put(snapshot, time.time()))
+            checked_at = entry.get("checked_at")
+            if type(checked_at) is not int or not 0 <= checked_at <= received_at:
+                checked_at = requested_at
+            snapshots.append(cache.put(snapshot, received_at, telemetry_checked_at=checked_at))
             continue
-        last = cache.last(provider, balance_reason=reason)
+        last = cache.last(provider, reason=reason)
         snapshot = last if last is not None else ProviderUsage(provider, "unavailable", None, reason=reason)
         # Replace old observations so an ordinary request cannot revive them
         # as current. With nothing observed yet, let the next request retry.
-        snapshots.append(cache.put(snapshot, time.time()) if last is not None else snapshot)
+        snapshots.append(cache.put(snapshot, received_at) if last is not None else snapshot)
     return snapshots
 
 
@@ -2132,7 +2144,7 @@ COALESCED_ROUTES = frozenset({"/telemetry/agents", "/telemetry/graph", "/telemet
 
 
 async def fetch_proxied(
-    http_session: ClientSession, path: str, url: str, tmux_bin="tmux", *, timeout=None,
+    http_session: ClientSession, path: str, url: str, tmux_bin="tmux", *, timeout=None, rotation_evidence=False,
 ) -> tuple[bytes, int, str]:
     """One upstream GET for proxy_dashboard: (body, status, content type).
     Raises ClientError / asyncio.TimeoutError when the dashboard does not answer."""
@@ -2140,6 +2152,8 @@ async def fetch_proxied(
     if path == SPAWN_CATALOG_ROUTE:
         timeout = CATALOG_PROXY_TIMEOUT
     options = {"timeout": ClientTimeout(total=timeout)} if timeout is not None else {}
+    if rotation_evidence:
+        options["headers"] = {EVIDENCE_HEADER: "1"}
     async with http_session.get(url, **options) as response:
         body = await response.read()
         status = response.status
@@ -2281,21 +2295,23 @@ SPAWN_CATALOG_KEY = web.AppKey("spawn_catalog", SpawnCatalogCache)
 
 
 def shared_fetch(
-    inflight: dict[tuple[str, float | None], "asyncio.Task[tuple[bytes, int, str]]"],
+    inflight: dict[tuple[str, float | None, tuple[int, int] | None], "asyncio.Task[tuple[bytes, int, str]]"],
     http_session: ClientSession,
     path: str,
     url: str,
     tmux_bin="tmux",
     *,
     timeout=None,
+    poll_generation=None,
 ) -> "asyncio.Task[tuple[bytes, int, str]]":
     """The fetch for `url` already on its way, or a new one. The task is not
     tied to the request that started it, so a tab that closes mid-request
     does not cancel the answer the others wait for."""
-    key = (url, timeout)
+    key = (url, timeout, poll_generation)
     task = inflight.get(key)
     if task is None:
-        task = asyncio.create_task(fetch_proxied(http_session, path, url, tmux_bin, timeout=timeout))
+        task = asyncio.create_task(fetch_proxied(http_session, path, url, tmux_bin,
+                                                timeout=timeout, rotation_evidence=poll_generation is not None))
         inflight[key] = task
 
         def done(finished: asyncio.Task) -> None:
@@ -2364,6 +2380,17 @@ async def proxy_dashboard(request: web.Request) -> web.Response:
         for key in allowed
         if key in request.query and request.query[key]
     }
+    action_check = (request.path == "/telemetry/agents" and kept.get("scope") == "live"
+                    and request.headers.get("X-Orrery-Action-Check") == "1")
+    rotation = None
+    poll_generation = None
+    if request.path == "/telemetry/agents" and kept.get("scope") == "live" and not action_check:
+        rotation = request.app.get(ROTATION_KEY)
+        if rotation is not None:
+            poll_generation = rotation.poll_generation
+    def current_rotation_poll():
+        return poll_generation is not None and rotation.poll_generation == poll_generation
+
     url = DASHBOARD_URL + dash_path
     if kept:
         url += "?" + urlencode(kept)
@@ -2376,11 +2403,10 @@ async def proxy_dashboard(request: web.Request) -> web.Response:
             if catalog_state:
                 headers["X-Orrery-Catalog-State"] = catalog_state
         elif request.path in COALESCED_ROUTES:
-            action_check = (request.path == "/telemetry/agents" and kept.get("scope") == "live"
-                            and request.headers.get("X-Orrery-Action-Check") == "1")
             task = shared_fetch(request.app[PROXY_INFLIGHT_KEY], http_session, request.path, url,
                                 request.app[TMUX_BIN_KEY],
-                                timeout=ACTION_ROSTER_PROXY_TIMEOUT if action_check else None)
+                                timeout=ACTION_ROSTER_PROXY_TIMEOUT if action_check else None,
+                                poll_generation=poll_generation)
             body, status, content_type = await asyncio.shield(task)
         else:
             body, status, content_type = await fetch_proxied(http_session, request.path, url, request.app[TMUX_BIN_KEY])
@@ -2389,16 +2415,32 @@ async def proxy_dashboard(request: web.Request) -> web.Response:
         if status == 200 and request.path == "/telemetry/agents":
             from session_actions import ACTIONS_KEY
             actions = request.app.get(ACTIONS_KEY)
-            if actions is not None and (actions.active or actions.recent):
+            action_progress = actions is not None and (actions.active or actions.recent)
+            if action_progress or poll_generation is not None:
                 roster = _action_object(body)
-                roster["session_actions"] = actions.progress()
+                if action_progress:
+                    roster["session_actions"] = actions.progress()
+                if poll_generation is not None:
+                    active = actions.changing_sessions() if actions is not None else ()
+                    if current_rotation_poll():
+                        rotation.observe(roster, active)
+                        roster["context_rotation"] = rotation.status(active)
+                    roster.pop("context_rotation_evidence_version", None)
+                    if isinstance(roster.get("agents"), list):
+                        for agent in roster["agents"]:
+                            if isinstance(agent, dict):
+                                agent.pop("context_rotation_evidence", None)
                 body = json.dumps(roster).encode()
+        elif current_rotation_poll():
+            rotation.invalidate()
         return web.Response(
             body=body,
             status=status,
             headers={**headers, "Content-Type": content_type},
         )
     except asyncio.TimeoutError:
+        if current_rotation_poll():
+            rotation.invalidate()
         # it is there but did not answer in time (a heavy graph, many tabs):
         # the cockpit says "slow" rather than sending people to restart it
         return web.json_response(
@@ -2406,10 +2448,26 @@ async def proxy_dashboard(request: web.Request) -> web.Response:
             status=502,
         )
     except ClientError:
+        if current_rotation_poll():
+            rotation.invalidate()
         return web.json_response(
             {"error": "dashboard offline"},
             status=502,
         )
+
+
+async def context_rotation_preview(request: web.Request) -> web.Response:
+    from session_actions import ACTIONS_KEY
+
+    rotation = request.app[ROTATION_KEY]
+    rotation.configure(read_prefs())
+    actions = request.app.get(ACTIONS_KEY)
+    active = actions.changing_sessions() if actions is not None else ()
+    packet = rotation.preview(request.query.get("candidate"), active)
+    headers = {"Cache-Control": "no-store"}
+    if packet is None:
+        return web.json_response({"error": "candidate_unavailable"}, status=404, headers=headers)
+    return web.json_response(packet, headers=headers)
 
 
 async def connection_efforts(request: web.Request) -> web.Response:
@@ -3500,16 +3558,41 @@ async def proxy_dashboard_passthrough(request: web.Request) -> web.Response:
     content_type = request.headers.get("Content-Type")
     if content_type:
         headers["Content-Type"] = content_type
+    change = contextlib.nullcontext()
+    if request.method == "POST" and target in {"/api/jump", "/api/kill", "/api/exit", "/api/reactivate"}:
+        from session_actions import ACTIONS_KEY
+
+        actions = request.app.get(ACTIONS_KEY)
+        data = _action_object(body)
+        name = data.get("session")
+        # A jump can focus or resume with the same payload. Fence it before
+        # forwarding, when only Telemetry can determine which action it takes.
+        check_only = target == "/api/jump" and data.get("check_only") is True
+        if actions is not None and isinstance(name, str) and name and not check_only:
+            change = actions.track_forwarded_change(name)
+    with change as mark_pending:
+        return await _forward_dashboard_request(request, upstream, body, headers,
+                                                target=target, mark_pending=mark_pending)
+
+
+async def _forward_dashboard_request(request, upstream, body, headers, *, target, mark_pending=None):
     http_session = request.app[HTTP_SESSION_KEY]
     action = request.method == "POST"
     exit_request = action and request.path == '/api/exit'
     recipient = _action_object(body).get('session') if exit_request else None
+    options = {"timeout": ClientTimeout(total=ACTION_PROXY_TIMEOUT)} if action else {}
+    if mark_pending is not None:
+        options["allow_redirects"] = False
     try:
         async with http_session.request(
-            request.method, upstream, data=body, headers=headers,
-            **({"timeout": ClientTimeout(total=ACTION_PROXY_TIMEOUT)} if action else {}),
+            request.method, upstream, data=body, headers=headers, **options,
         ) as response:
             payload = await response.read()
+            if mark_pending is not None:
+                from session_actions import action_outcome_pending
+
+                if action_outcome_pending(response.status, _action_object(payload), path=target):
+                    mark_pending()
             if exit_request:
                 result = _action_object(payload)
                 status = 'accepted' if response.ok and result.get('ok') is True else 'refused'
@@ -3531,6 +3614,8 @@ async def proxy_dashboard_passthrough(request: web.Request) -> web.Response:
             )
     except asyncio.TimeoutError:
         if action:
+            if mark_pending is not None:
+                mark_pending()
             if exit_request:
                 log_agent_action('exit', recipient, 'unknown', 'dashboard-timeout')
             return web.json_response(
@@ -3552,8 +3637,10 @@ async def proxy_dashboard_passthrough(request: web.Request) -> web.Response:
             {"ok": False, "error": "dashboard offline"} if action else {"error": "dashboard offline"},
             status=502,
         )
-    except ClientError:
+    except (ClientError, OSError):
         if action:
+            if mark_pending is not None:
+                mark_pending()
             if exit_request:
                 log_agent_action('exit', recipient, 'unknown', 'dashboard-answer-lost')
             # Connected and sent, then the answer was lost (closed, cut short):
@@ -6382,13 +6469,13 @@ def request_from_own_page(
     return len(origins) == 1 and origins[0].lower() in {f"http://{host}" for host in allowed}
 
 
-# Reads that walk the user's disk: never opened by a link from another site.
-FILESYSTEM_READ_PREFIXES = ("/telemetry/fs/", "/telemetry/clipboard/")
+# Local filesystem data and handoff packets are available to the cockpit page.
+PRIVATE_READ_PREFIXES = ("/telemetry/fs/", "/telemetry/clipboard/", PREVIEW_PATH)
 
 
 @web.middleware
 async def own_page_only(request: web.Request, handler):
-    allow_navigation = not request.path.startswith(FILESYSTEM_READ_PREFIXES)
+    allow_navigation = not request.path.startswith(PRIVATE_READ_PREFIXES)
     if not request_from_own_page(request, allow_navigation=allow_navigation):
         return web.json_response({"ok": False, "error": "request_denied"}, status=403)
     return await handler(request)
@@ -6410,7 +6497,7 @@ PUBLIC_FILES = {"/" + name: name for name in (
     "cockpit_tour.css", "telemetry_light.css", "button_language.css",
     "button_language.js", "icons.js",
     "spawn_picker.js", "effort_slider.js", "spawn_catalog_loader.js", "prefs_sync.js", "phone_settings.js", "settings_rail.js",
-    "protected_folders.js",
+    "protected_folders.js", "context_rotation.js",
     "theme_core.js", "theme_controller.js", "local_model_makers.js", "roster_descriptor.js", "roster_history.js", "roster_edit.js", "demo_mask.js",
     "demo_mode.js", "orrery_view.js", "mail_graph_effects.js", "mail_view.js", "goo_menu.js", "cockpit_tour.js",
     "cockpit_full_tour.js", "telemetry_light.js", "prompt_spring.js", "exit_dust.js", "prompt_composer.js", "prompt_recipients.js", "prompt_attachments.js",
@@ -6452,6 +6539,8 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app[USAGE_CACHE_KEY] = UsageCache()
     app[USAGE_LOCKS_KEY] = {}
     app[PREFS_LOCK_KEY] = asyncio.Lock()
+    rotation = app[ROTATION_KEY] = ContextRotation()
+    rotation.configure(read_prefs())
     app[PROXY_INFLIGHT_KEY] = {}
     app[CONVERSATION_DASHBOARD_KEY] = {}
     app[DASHBOARD_SCOPE_KEY] = {}
@@ -6505,7 +6594,8 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
         return await dashboard_request(app[HTTP_SESSION_KEY], DASHBOARD_URL, log_agent_action,
                                        path, payload, timeout=timeout)
     actions = SessionActions(session_dashboard, fresh=isinstance(app[TMUX_BIN_KEY], FreshTargetBoundary),
-                             announce_restart=lambda event: announce_session_restart(app, event))
+                             announce_restart=lambda event: announce_session_restart(app, event),
+                             on_session_change=rotation.session_changed)
     app[ACTIONS_KEY] = actions
     session_controls = MobileSessions(actions, lambda: coordinator.enabled,
                                      saved_generation=mobile_access.saved_send_generation)
@@ -6516,6 +6606,7 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     mobile_access.install(app, coordinator, config_path=CONFIG_PATH)
     protected_folders.install(app)
     app.router.add_get("/telemetry/agents", proxy_dashboard)
+    app.router.add_get(PREVIEW_PATH, context_rotation_preview)
     app.router.add_post("/telemetry/session-action", desktop_action)
     app.router.add_get("/telemetry/conversation", serve_conversation)
     app.router.add_get("/telemetry/conversation/stats", serve_conversation_stats)

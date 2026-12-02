@@ -25,7 +25,10 @@ EXTRA_WINDOWS = {
 }
 
 
-def test_a_reported_provider_is_forwarded_only_while_telemetry_reports_it():
+def test_a_reported_provider_is_forwarded_only_while_telemetry_reports_it(monkeypatch):
+    import orrery_backend as ob
+
+    monkeypatch.setattr(ob.time, "time", lambda: EXTRA_WINDOWS["observed_at"])
     dashboard = Dashboard({"providers": QUOTAS + [EXTRA_WINDOWS]})
     request = request_for(dashboard)
     providers = get_usage(request)
@@ -42,7 +45,10 @@ def test_a_reported_provider_is_forwarded_only_while_telemetry_reports_it():
     assert [p["provider"] for p in get_usage(request)] == ["claude", "codex"]
 
 
-def test_a_reported_provider_keeps_last_windows_as_stale_when_dashboard_fails():
+def test_a_reported_provider_keeps_last_windows_as_stale_when_dashboard_fails(monkeypatch):
+    import orrery_backend as ob
+
+    monkeypatch.setattr(ob.time, "time", lambda: EXTRA_WINDOWS["observed_at"])
     dashboard = Dashboard({"providers": QUOTAS + [EXTRA_WINDOWS]})
     request = request_for(dashboard)
     good = get_usage(request)[-1]
@@ -56,6 +62,254 @@ def test_a_reported_provider_keeps_last_windows_as_stale_when_dashboard_fails():
     assert failed["observed_at"] == good["observed_at"]
     assert len(dashboard.urls) == 2
     assert all(url.endswith("/api/quotas") for url in dashboard.urls)
+
+
+def test_usage_response_preserves_per_window_freshness_through_cache_and_reset(monkeypatch):
+    import orrery_backend as ob
+
+    clock = [250]
+    monkeypatch.setattr(ob.time, "time", lambda: clock[0])
+    current = dict(id="five_hour", label="5h", remaining_percent=86, value_status="current",
+                   observed_at=200, resets_at=300)
+    previous = dict(id="model-fable", label="Fable", remaining_percent=60, value_status="previous",
+                    observed_at=100)
+    unknown = dict(id="model-opus", label="Opus", value_status="unknown", observed_at=80)
+    legacy = dict(id="weekly", label="7d", remaining_percent=90)
+    claude = dict(provider="claude", status="ok", observed_at=200, buckets=[current, previous, unknown, legacy])
+    dashboard = Dashboard({"providers": [claude, QUOTAS[1]]})
+    request = request_for(dashboard)
+
+    good = get_usage(request)[0]
+    assert good["status"] == "ok" and good["observed_at"] == 200
+    assert [(w.get("value_status"), w.get("observed_at"), w["remaining_percent"]) for w in good["windows"]] == [
+        ("current", 200, 86), ("previous", 100, 60), ("unknown", 80, None), (None, None, 90),
+    ]
+    assert get_usage(request)[0] == good
+
+    request.query = {"refresh": "1"}
+    dashboard.payload = None
+    offline = get_usage(request)[0]
+    assert offline["status"] == "stale" and offline["windows"] == good["windows"]
+
+    # The retained reading expired at reset without another provider observation.
+    expired = dict(current, value_status="unknown")
+    del expired["remaining_percent"]
+    clock[0] = 301
+    dashboard.payload = {"providers": [dict(claude, status="stale", buckets=[expired, previous, unknown]), QUOTAS[1]]}
+    after_reset = get_usage(request)[0]
+    assert after_reset["observed_at"] == 200 and after_reset["status"] == "stale"
+    assert [(w["id"], w["value_status"], w["remaining_percent"]) for w in after_reset["windows"]] == [
+        ("five_hour", "unknown", None), ("model-fable", "previous", 60), ("model-opus", "unknown", None),
+    ]
+    dashboard.payload = None
+    assert get_usage(request)[0]["windows"] == after_reset["windows"]
+
+
+@pytest.mark.parametrize("after_reset", ["unknown", "outdated", "offline", "pending", "pending_older"])
+def test_normal_usage_request_rechecks_a_warm_cache_after_reset(monkeypatch, after_reset):
+    import orrery_backend as ob
+
+    clock = [199]
+    monkeypatch.setattr(ob.time, "time", lambda: clock[0])
+    current = dict(id="five_hour", label="5h", remaining_percent=86, value_status="current",
+                   observed_at=190, resets_at=200)
+    weekly = dict(current, id="weekly", label="7d", remaining_percent=63, resets_at=300)
+    claude = dict(provider="claude", status="ok", observed_at=190, buckets=[current, weekly])
+    dashboard = Dashboard({"providers": [claude, QUOTAS[1]]})
+    request = request_for(dashboard)
+
+    before = get_usage(request)[0]
+    assert before["windows"][0]["remaining_percent"] == 86
+    assert get_usage(request)[0] == before and len(dashboard.urls) == 1
+
+    clock[0] = 201
+    if after_reset == "unknown":
+        dashboard.payload = {"providers": [
+            dict(claude, buckets=[dict(current, remaining_percent=None, value_status="unknown"), weekly]),
+            QUOTAS[1],
+        ]}
+    elif after_reset == "offline":
+        dashboard.payload = None
+    elif after_reset in ("pending", "pending_older"):
+        dashboard.payload = {"providers": [dict(claude, status="stale", reason="window_reset_pending",
+            observed_at=189 if after_reset == "pending_older" else 190), QUOTAS[1]]}
+
+    updated = get_usage(request)[0]
+    assert len(dashboard.urls) == 2
+    assert updated["observed_at"] == 190 and updated["windows"][1] == before["windows"][1]
+    if after_reset == "offline":
+        assert updated["status"] == "stale" and updated["windows"][0] == before["windows"][0]
+    else:
+        assert updated["windows"][0] == dict(before["windows"][0], value_status="unknown", remaining_percent=None)
+    if after_reset.startswith("pending"):
+        assert updated["status"] == "stale" and updated["reason"] == "window_reset_pending"
+    assert get_usage(request)[0] == updated and len(dashboard.urls) == 2
+
+
+def test_a_normal_poll_rechecks_an_outage_fallback_at_its_reset(monkeypatch):
+    import orrery_backend as ob
+
+    clock = [198]
+    monkeypatch.setattr(ob.time, "time", lambda: clock[0])
+    current = dict(id="five_hour", label="5h", remaining_percent=86, value_status="current",
+                   observed_at=190, resets_at=200)
+    weekly = dict(current, id="weekly", label="7d", remaining_percent=63, resets_at=300)
+    claude = dict(provider="claude", status="ok", observed_at=190, buckets=[current, weekly])
+    dashboard = Dashboard({"providers": [claude, QUOTAS[1]]})
+    request = request_for(dashboard)
+    before = get_usage(request)[0]
+
+    clock[0] = 199
+    request.query = {"refresh": "1"}
+    dashboard.payload = None
+    offline = get_usage(request)[0]
+    assert offline["status"] == "stale" and offline["reason"] == "telemetry_unavailable"
+    assert offline["windows"] == before["windows"]
+    request.query = {}
+    assert get_usage(request)[0] == offline and len(dashboard.urls) == 2
+
+    clock[0] = 200
+    reset = dict(current, remaining_percent=100, observed_at=200, resets_at=400)
+    dashboard.payload = {"providers": [dict(claude, observed_at=200, buckets=[reset, weekly]), QUOTAS[1]]}
+    recovered = get_usage(request)[0]
+    assert recovered["status"] == "ok" and recovered["observed_at"] == 200
+    assert recovered["windows"][0] == dict(before["windows"][0], observed_at=200, resets_at=400, remaining_percent=100)
+    assert recovered["windows"][1] == before["windows"][1]
+    assert get_usage(request)[0] == recovered and len(dashboard.urls) == 3
+
+
+@pytest.mark.parametrize("status", ["stale", "ok"])
+@pytest.mark.parametrize("offline_at_reset", [False, True], ids=["online", "offline"])
+def test_previous_window_is_rechecked_at_reset_within_ttl(monkeypatch, status, offline_at_reset):
+    import orrery_backend as ob
+
+    clock = [199]
+    monkeypatch.setattr(ob.time, "time", lambda: clock[0])
+    previous = dict(id="five_hour", label="5h", remaining_percent=86, value_status="previous",
+                    observed_at=190, resets_at=200)
+    weekly = dict(id="weekly", label="7d", remaining_percent=63, value_status="current",
+                  observed_at=190, resets_at=400)
+    other_windows = [weekly] if status == "ok" else []
+    claude = dict(provider="claude", status=status, observed_at=190, buckets=[previous, *other_windows])
+    dashboard = Dashboard({"providers": [claude, QUOTAS[1]]})
+    request = request_for(dashboard)
+    before = get_usage(request)[0]
+    assert before["status"] == status
+    assert before["windows"][0]["value_status"] == "previous"
+    assert before["windows"][0]["remaining_percent"] == 86
+    assert get_usage(request)[0] == before and len(dashboard.urls) == 1
+
+    unknown = dict(previous, remaining_percent=None, value_status="unknown")
+    after_reset = {"providers": [dict(claude, buckets=[unknown, *other_windows]), QUOTAS[1]]}
+    clock[0] = 200
+    dashboard.payload = None if offline_at_reset else after_reset
+
+    updated = get_usage(request)[0]
+    assert len(dashboard.urls) == 2
+    assert updated["observed_at"] == before["observed_at"]
+    assert updated["windows"][1:] == before["windows"][1:]
+    expired = dict(before["windows"][0], value_status="unknown", remaining_percent=None)
+    if offline_at_reset:
+        assert updated["status"] == "stale" and updated["windows"] == before["windows"]
+    else:
+        assert updated["status"] == status and updated["windows"][0] == expired
+
+    dashboard.payload = after_reset
+    clock[0] = 201
+    assert get_usage(request)[0] == updated and len(dashboard.urls) == 2
+    clock[0] = 259
+    assert get_usage(request)[0] == updated and len(dashboard.urls) == 2
+    clock[0] = 260
+    recovered = get_usage(request)[0]
+    assert len(dashboard.urls) == 3
+    assert recovered["status"] == status and recovered["windows"][0] == expired
+    assert recovered["windows"][1:] == before["windows"][1:]
+
+
+@pytest.mark.parametrize("status", ["stale", "ok"])
+@pytest.mark.parametrize("delivery", ["in-flight", "upstream-cache"])
+def test_expired_previous_window_from_a_successful_read_is_hidden_and_rechecked(
+        monkeypatch, status, delivery):
+    import orrery_backend as ob
+
+    clock = [199]
+    monkeypatch.setattr(ob.time, "time", lambda: clock[0])
+    previous = dict(id="five_hour", label="5h", remaining_percent=86, value_status="previous",
+                    observed_at=190, resets_at=200)
+    weekly = dict(id="weekly", label="7d", remaining_percent=63, value_status="current",
+                  observed_at=199, resets_at=400)
+    other_windows = [weekly] if status == "ok" else []
+    claude = dict(provider="claude", status=status, observed_at=199, checked_at=199,
+                  buckets=[previous, *other_windows])
+    dashboard = Dashboard({"ts": 199, "providers": [claude, QUOTAS[1]]})
+    request = request_for(dashboard)
+    if delivery == "in-flight":
+        clock[0] = 199.99
+
+        async def receive(**_):
+            clock[0] = 200.01
+            return dashboard.payload
+
+        with monkeypatch.context() as delayed:
+            delayed.setattr(dashboard, "json", receive)
+            expired = get_usage(request)[0]
+        reads = 1
+    else:
+        assert get_usage(request)[0]["windows"][0]["remaining_percent"] == 86
+        # Telemetry serves its cached snapshot even though it has a new response timestamp.
+        clock[0] = 200
+        dashboard.payload["ts"] = 200
+        expired = get_usage(request)[0]
+        reads = 2
+
+    assert len(dashboard.urls) == reads
+    assert expired["status"] == status
+    first, *rest = expired["windows"]
+    assert (first["value_status"], first["remaining_percent"], first["observed_at"]) == ("unknown", None, 190)
+    assert [(w["value_status"], w["remaining_percent"]) for w in rest] == (
+        [("current", 63)] if status == "ok" else []
+    )
+    for at in (201, 217, 229):
+        clock[0] = at
+        assert get_usage(request)[0] == expired and len(dashboard.urls) == reads
+
+    clock[0] = 230
+    authoritative = dict(previous, value_status="unknown", remaining_percent=None, observed_at=230)
+    dashboard.payload = {"ts": 230, "providers": [
+        dict(claude, checked_at=230, observed_at=230, buckets=[authoritative, *other_windows]), QUOTAS[1],
+    ]}
+    refreshed = get_usage(request)[0]
+    assert len(dashboard.urls) == reads + 1
+    assert refreshed["windows"][0] == dict(first, observed_at=230)
+    assert refreshed["windows"][1:] == rest
+    assert get_usage(request)[0] == refreshed and len(dashboard.urls) == reads + 1
+
+
+def test_transport_error_after_reset_pending_preserves_the_other_window(monkeypatch):
+    import orrery_backend as ob
+
+    clock = [200]
+    monkeypatch.setattr(ob.time, "time", lambda: clock[0])
+    unknown = dict(id="five_hour", label="5h", remaining_percent=None, value_status="unknown",
+                   observed_at=190, resets_at=200)
+    weekly = dict(id="weekly", label="7d", remaining_percent=63, value_status="current",
+                  observed_at=190, resets_at=240)
+    pending = dict(provider="claude", status="stale", observed_at=190,
+                   reason="window_reset_pending", buckets=[unknown, weekly])
+    dashboard = Dashboard({"providers": [pending, QUOTAS[1]]})
+    request = request_for(dashboard)
+    before = get_usage(request)[0]
+    assert before["reason"] == "window_reset_pending"
+    assert before["windows"][1]["remaining_percent"] == 63
+
+    clock[0] = 240
+    dashboard.payload = None
+    fallback = get_usage(request)[0]
+    assert len(dashboard.urls) == 2
+    assert fallback["status"] == "stale" and fallback["reason"] == "telemetry_unavailable"
+    assert fallback["windows"] == before["windows"]
+    clock[0] = 241
+    assert get_usage(request)[0] == fallback and len(dashboard.urls) == 2
 
 
 @pytest.mark.parametrize("provider", ["claude", "codex", "opencode-go"])

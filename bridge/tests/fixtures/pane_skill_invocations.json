@@ -1,0 +1,479 @@
+{
+  "claude": {
+    "before": {
+      "meta": [
+        "1",
+        "0",
+        "2",
+        "1",
+        "2.1.334"
+      ],
+      "lines": [
+        "\u001b[38;5;244m───────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "\u001b[39m❯ \u001b[7m \u001b[0m",
+        "\u001b[38;5;244m───────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "\u001b[39m  \u001b[38;5;220m⏵⏵ auto mode on\u001b[38;5;246m (shift+tab to cycle) · ← for agents\u001b[39m"
+      ]
+    },
+    "cases": [
+      {
+        "case": "log",
+        "origin": "native-tmux",
+        "text": "/log",
+        "view": {
+          "meta": [
+            "6",
+            "0",
+            "6",
+            "1",
+            "2.1.334"
+          ],
+          "lines": [
+            "  \u001b[38;5;153m❯ /\u001b[1mlog\u001b[0m\u001b[38;5;153m                        QA fixture for \u001b[1mlog\u001b[0m\u001b[38;5;153m (user)",
+            "\u001b[39m  \u001b[38;5;246m  /\u001b[1m\u001b[39mlog\u001b[0m\u001b[38;5;246min                      Switch Anthropic accounts\u001b[39m",
+            "  \u001b[38;5;246m  /\u001b[1m\u001b[39mlog\u001b[0m\u001b[38;5;246mout                     Sign out from your Anthropic account\u001b[39m",
+            "  \u001b[38;5;246m  /design-\u001b[1m\u001b[39mlog\u001b[0m\u001b[38;5;246min               Authorize design-system access for /design-sync with your claude.ai account\u001b[39m",
+            "  \u001b[38;5;246m  /debug                      Turn on debug \u001b[1m\u001b[39mlog\u001b[0m\u001b[38;5;246mging and investigate problems\u001b[39m",
+            "\u001b[38;5;244m───────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "\u001b[39m❯ \u001b[38;5;153m/log\u001b[7m\u001b[39m \u001b[0m",
+            "\u001b[38;5;244m───────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "\u001b[39m  \u001b[38;5;220m⏵⏵ auto mode on\u001b[38;5;246m (shift+tab to cycle)\u001b[39m"
+          ]
+        },
+        "ready": true,
+        "selected": "/log",
+        "editor": "claude",
+        "picker": true
+      },
+      {
+        "case": "delegate",
+        "origin": "native-tmux",
+        "text": "/delegate",
+        "view": {
+          "meta": [
+            "2",
+            "0",
+            "11",
+            "1",
+            "2.1.334"
+          ],
+          "lines": [
+            "  \u001b[38;5;153m❯ /\u001b[1mdelegate\u001b[0m\u001b[38;5;153m                   QA fixture for \u001b[1mdelegate\u001b[0m\u001b[38;5;153m (user)\u001b[39m",
+            "\u001b[38;5;244m───────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "\u001b[39m❯ \u001b[38;5;153m/delegate\u001b[7m\u001b[39m \u001b[0m",
+            "\u001b[38;5;244m───────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "\u001b[39m  \u001b[38;5;220m⏵⏵ auto mode on\u001b[38;5;246m (shift+tab to cycle)\u001b[39m"
+          ]
+        },
+        "ready": true,
+        "selected": "/delegate",
+        "editor": "claude",
+        "picker": true
+      }
+    ]
+  },
+  "codex": {
+    "before": {
+      "meta": [
+        "1",
+        "0",
+        "2",
+        "1",
+        "codex"
+      ],
+      "lines": [
+        "",
+        "\u001b[1m›\u001b[0m \u001b[2mAsk Codex to do anything\u001b[0m",
+        "",
+        "  \u001b[1m?\u001b[0m for shortcuts"
+      ]
+    },
+    "cases": [
+      {
+        "case": "log",
+        "origin": "native-tmux",
+        "text": "$log",
+        "view": {
+          "meta": [
+            "4",
+            "0",
+            "6",
+            "1",
+            "codex"
+          ],
+          "lines": [
+            "\u001b[1;7m› log  \u001b[0;7m[Skill] QA fixture for log\u001b[1m",
+            "\u001b[0m",
+            "  \u001b[1menter\u001b[0;2m insert · \u001b[0;1mesc\u001b[0;2m close\u001b[0m",
+            "",
+            "\u001b[1m›\u001b[0m $log",
+            "",
+            "  \u001b[38;2;246;226;183mGPT-6.2-Sol default\u001b[39m · \u001b[38;2;171;223;167mfixture-workspace\u001b[39m"
+          ]
+        },
+        "ready": false,
+        "selected": "$log",
+        "editor": "codex",
+        "picker": true,
+        "accepted": true,
+        "keys": [
+          "C-m"
+        ]
+      },
+      {
+        "case": "delegate",
+        "origin": "native-tmux",
+        "text": "$delegate",
+        "view": {
+          "meta": [
+            "4",
+            "0",
+            "11",
+            "1",
+            "codex"
+          ],
+          "lines": [
+            "\u001b[1;7m› delegate  \u001b[0;7m[Skill] QA fixture for delegate\u001b[1m",
+            "\u001b[0m",
+            "  \u001b[1menter\u001b[0;2m insert · \u001b[0;1mesc\u001b[0;2m close\u001b[0m",
+            "",
+            "\u001b[1m›\u001b[0m $delegate",
+            "",
+            "  \u001b[38;2;246;226;183mGPT-6.2-Sol default\u001b[39m · \u001b[38;2;171;223;167mfixture-workspace\u001b[39m"
+          ]
+        },
+        "ready": false,
+        "selected": "$delegate",
+        "editor": "codex",
+        "picker": true,
+        "accepted": true,
+        "keys": [
+          "C-m"
+        ]
+      },
+      {
+        "case": "log-chooser",
+        "origin": "native-tmux",
+        "text": "$log ",
+        "view": {
+          "meta": [
+            "1",
+            "0",
+            "7",
+            "1",
+            "codex"
+          ],
+          "lines": [
+            "",
+            "\u001b[1m›\u001b[0m $log",
+            "",
+            "  \u001b[38;2;246;226;183mGPT-6.2-Sol default\u001b[39m · \u001b[38;2;171;223;167mfixture-workspace\u001b[39m",
+            "                                                                                          ⚠ \u001b[38;2;196;167;103m1 warning\u001b[39m · \u001b[1mf2\u001b[0m to view"
+          ]
+        },
+        "ready": true,
+        "selected": null,
+        "editor": "codex",
+        "picker": false
+      },
+      {
+        "case": "delegate-chooser",
+        "origin": "native-tmux",
+        "text": "$delegate ",
+        "view": {
+          "meta": [
+            "1",
+            "0",
+            "12",
+            "1",
+            "codex"
+          ],
+          "lines": [
+            "",
+            "\u001b[1m›\u001b[0m $delegate",
+            "",
+            "  \u001b[38;2;246;226;183mGPT-6.2-Sol default\u001b[39m · \u001b[38;2;171;223;167mfixture-workspace\u001b[39m",
+            "                                                                                          ⚠ \u001b[38;2;196;167;103m1 warning\u001b[39m · \u001b[1mf2\u001b[0m to view"
+          ]
+        },
+        "ready": true,
+        "selected": null,
+        "editor": "codex",
+        "picker": false
+      }
+    ]
+  },
+  "hermes": {
+    "before": {
+      "meta": [
+        "1",
+        "0",
+        "0",
+        "1",
+        "python3.14"
+      ],
+      "lines": [
+        "\u001b[39m \u001b[38;5;173m─ \u001b[38;5;72mready\u001b[38;5;178m │ glm 5.3 │ 2m 3s │ voice off\u001b[38;5;220m │ 1 session\u001b[39m                                 \u001b[38;5;173m ─ \u001b[38;5;179mfixture-workspace\u001b[39m",
+        " \u001b[1m\u001b[38;5;230m❯\u001b[0m \u001b[38;5;231m\u001b[48;5;178mT\u001b[38;5;178m\u001b[49mry \"how does the config loader work?\"\u001b[39m"
+      ]
+    },
+    "cases": [
+      {
+        "case": "log",
+        "origin": "native-tmux",
+        "text": "/log",
+        "view": {
+          "meta": [
+            "11",
+            "0",
+            "7",
+            "1",
+            "python3.14"
+          ],
+          "lines": [
+            "\u001b[39m \u001b[38;5;220m╔═══════════════════════════════════════════════════════════════════════════════════════════════════════════════╗┃",
+            "\u001b[39m \u001b[38;5;220m║\u001b[39m \u001b[1m\u001b[38;5;179m\u001b[48;5;60m /login\u001b[0m\u001b[48;5;60m           \u001b[38;5;230mSign in with a Nous account (keeps your connectors)\u001b[39m                                        \u001b[49m \u001b[38;5;220m║┃",
+            "\u001b[39m \u001b[38;5;220m║\u001b[39m \u001b[1m\u001b[38;5;179m /debug\u001b[0m           \u001b[38;5;250mUpload debug report (system info + logs) and get shareable links (usage: /debug \u001b[39m            \u001b[38;5;220m║┃",
+            "\u001b[39m \u001b[38;5;220m║\u001b[39m                   \u001b[38;5;250m[nous|local])\u001b[39m                                                                               \u001b[38;5;220m║┃",
+            "\u001b[39m \u001b[38;5;220m║\u001b[39m \u001b[1m\u001b[38;5;179m /suggestions\u001b[0m     \u001b[38;5;250mReview suggested automations (accept/dismiss) (usage: /suggestions [accept|dismiss N | \u001b[39m     \u001b[38;5;220m║┃",
+            "\u001b[39m \u001b[38;5;220m║\u001b[39m                   \u001b[38;5;250mcatalog])\u001b[39m                                                                                   \u001b[38;5;220m║┃",
+            "\u001b[39m \u001b[38;5;220m║\u001b[39m \u001b[1m\u001b[38;5;179m /log\u001b[0m             \u001b[38;5;250m⚡ QA fixture for log\u001b[39m                                                                       \u001b[38;5;220m║┃",
+            "\u001b[39m \u001b[38;5;220m║\u001b[39m \u001b[1m\u001b[38;5;179m /youtube-content\u001b[0m \u001b[38;5;250m⚡ YouTube transcripts to summaries, threads, blogs.\u001b[39m                                        \u001b[38;5;220m║┃",
+            "\u001b[39m \u001b[38;5;220m║\u001b[39m \u001b[1m\u001b[38;5;179m /logs\u001b[0m            \u001b[38;5;250mShow recent gateway log lines\u001b[39m                                                               \u001b[38;5;220m║\u001b[39m",
+            " \u001b[38;5;220m║\u001b[39m \u001b[1m\u001b[38;5;179m /dialog-test\u001b[0m     \u001b[38;5;250mopen a sample dialog overlay with a faked backdrop\u001b[39m                                          \u001b[38;5;220m║\u001b[39m",
+            " \u001b[38;5;220m╚═══════════════════════════════════════════════════════════════════════════════════════════════════════════════╝\u001b[39m",
+            " \u001b[1m\u001b[38;5;230m❯\u001b[0m \u001b[38;5;220m/log\u001b[39m"
+          ]
+        },
+        "ready": false,
+        "selected": "/login",
+        "editor": "hermes",
+        "picker": true,
+        "accepted": true,
+        "keys": [
+          "Down",
+          "Down",
+          "Down"
+        ]
+      },
+      {
+        "case": "delegate",
+        "origin": "native-tmux",
+        "text": "/delegate",
+        "view": {
+          "meta": [
+            "6",
+            "0",
+            "12",
+            "1",
+            "python3.14"
+          ],
+          "lines": [
+            "\u001b[39m \u001b[38;5;220m╔═══════════════════════════════════════════════════════════════════════════════════════════════════════════════╗┃",
+            "\u001b[39m \u001b[38;5;220m║\u001b[39m \u001b[1m\u001b[38;5;179m\u001b[48;5;60m /delegate\u001b[0m\u001b[48;5;60m    \u001b[38;5;230m⚡ QA fixture for delegate\u001b[39m                                                                     \u001b[49m \u001b[38;5;220m║┃",
+            "\u001b[39m \u001b[38;5;220m║\u001b[39m \u001b[1m\u001b[38;5;179m /claude-code\u001b[0m \u001b[38;5;250m⚡ Delegate coding to Claude Code CLI (features, PRs).\u001b[39m                                          \u001b[38;5;220m║┃",
+            "\u001b[39m \u001b[38;5;220m║\u001b[39m \u001b[1m\u001b[38;5;179m /codex\u001b[0m       \u001b[38;5;250m⚡ Delegate coding to OpenAI Codex CLI (features, PRs).\u001b[39m                                         \u001b[38;5;220m║\u001b[39m",
+            " \u001b[38;5;220m║\u001b[39m \u001b[1m\u001b[38;5;179m /opencode\u001b[0m    \u001b[38;5;250m⚡ Delegate coding to OpenCode CLI (features, PR review).\u001b[39m                                       \u001b[38;5;220m║\u001b[39m",
+            " \u001b[38;5;220m╚═══════════════════════════════════════════════════════════════════════════════════════════════════════════════╝\u001b[39m",
+            " \u001b[1m\u001b[38;5;230m❯\u001b[0m \u001b[38;5;220m/delegate\u001b[39m"
+          ]
+        },
+        "ready": true,
+        "selected": "/delegate",
+        "editor": "hermes",
+        "picker": true
+      }
+    ]
+  },
+  "dsh": {
+    "before": {
+      "meta": [
+        "1",
+        "0",
+        "6",
+        "1",
+        "zsh"
+      ],
+      "lines": [
+        "  \u001b[38;5;102m╭──────────────────────────────────────────────────────────────────────────────╮\u001b[39m",
+        "  \u001b[38;5;145m⌸ ❯ \u001b[39m                                                                           \u001b[38;5;145m⛶\u001b[39m",
+        "  \u001b[38;5;102m╰──────────────────────────────────────────────────────────────────────────────╯\u001b[39m",
+        "   \u001b[38;5;146mdeepseek-v4.1-flash\u001b[38;5;145m · \u001b[38;5;146mwork\u001b[39m",
+        "   \u001b[38;5;146mesc to interrupt\u001b[39m",
+        "",
+        ""
+      ]
+    },
+    "cases": [
+      {
+        "case": "log",
+        "origin": "archived-native-tmux",
+        "text": "/log",
+        "view": {
+          "meta": [
+            "6",
+            "0",
+            "32",
+            "1",
+            "zsh"
+          ],
+          "lines": [
+            "                        \u001b[38;5;102m╭─ commands · 3 items ─────────────────────────────────────────────────╮\u001b[39m",
+            "                        \u001b[38;5;102m│\u001b[39m \u001b[1m\u001b[38;5;153m❯ login      \u001b[0m\u001b[38;5;153mShow API credential status\u001b[39m                              \u001b[38;5;102m│\u001b[39m",
+            "                        \u001b[38;5;102m│\u001b[39m \u001b[38;5;145m  \u001b[39mlog\u001b[38;5;145mout     Clear the API credential\u001b[39m                                \u001b[38;5;102m│\u001b[39m",
+            "                        \u001b[38;5;102m│\u001b[39m \u001b[38;5;145m  \u001b[39mlog\u001b[38;5;145m        Create a structured session log, preferably in an Obs…\u001b[39m  \u001b[38;5;102m│\u001b[39m",
+            "                        \u001b[38;5;102m╰──────────────────────────────────────────────────────────────────────╯\u001b[39m",
+            "                        \u001b[38;5;153m╭──────────────────────────────────────────────────────────────────────╮\u001b[39m",
+            "                        \u001b[38;5;153m│\u001b[39m ⌘ /log                                                               \u001b[38;5;153m│\u001b[39m",
+            "                        \u001b[38;5;153m╰──────────────────────────────────────────────────────────────────────╯\u001b[39m",
+            "                          \u001b[1m\u001b[38;5;182mdeepseek-v4.1-flash\u001b[0m\u001b[38;5;145m  ·  standard  ·  Workspace read/write\u001b[39m"
+          ]
+        },
+        "selected": "/login",
+        "editor": "dsh",
+        "picker": true,
+        "ready": false,
+        "accepted": true,
+        "keys": [
+          "Down",
+          "Down"
+        ]
+      },
+      {
+        "case": "delegate",
+        "origin": "derived-exact-picker",
+        "text": "/delegate",
+        "view": {
+          "meta": [
+            "4",
+            "0",
+            "37",
+            "1",
+            "zsh"
+          ],
+          "lines": [
+            "                        \u001b[38;5;102m╭─ commands · 1 items ─────────────────────────────────────────────────╮\u001b[39m",
+            "                        \u001b[38;5;102m│\u001b[39m \u001b[1m\u001b[38;5;153m❯ delegate \u001b[0m\u001b[38;5;153mRun the fixture skill\u001b[39m                                     \u001b[38;5;102m│\u001b[39m",
+            "                        \u001b[38;5;102m╰──────────────────────────────────────────────────────────────────────╯\u001b[39m",
+            "                        \u001b[38;5;153m╭──────────────────────────────────────────────────────────────────────╮\u001b[39m",
+            "                        \u001b[38;5;153m│\u001b[39m ⌘ /delegate                                                              \u001b[38;5;153m│\u001b[39m",
+            "                        \u001b[38;5;153m╰──────────────────────────────────────────────────────────────────────╯\u001b[39m",
+            "                          \u001b[1m\u001b[38;5;182mdeepseek-v4.1-flash\u001b[0m\u001b[38;5;145m  ·  standard  ·  Workspace read/write\u001b[39m"
+          ]
+        },
+        "before": {
+          "meta": [
+            "1",
+            "0",
+            "6",
+            "1",
+            "zsh"
+          ],
+          "lines": [
+            "  \u001b[38;5;102m╭──────────────────────────────────────────────────────────────────────────────╮\u001b[39m",
+            "  \u001b[38;5;145m⌸ ❯ \u001b[39m                                                                           \u001b[38;5;145m⛶\u001b[39m",
+            "  \u001b[38;5;102m╰──────────────────────────────────────────────────────────────────────────────╯\u001b[39m",
+            "   \u001b[38;5;146mdeepseek-v4.1-flash\u001b[38;5;145m · \u001b[38;5;146mwork\u001b[39m",
+            "   \u001b[38;5;146mesc to interrupt\u001b[39m",
+            "",
+            ""
+          ]
+        },
+        "selected": "/delegate",
+        "editor": "dsh",
+        "picker": true,
+        "ready": true
+      }
+    ]
+  },
+  "agy": {
+    "before": {
+      "meta": [
+        "1",
+        "0",
+        "2",
+        "1",
+        "bash"
+      ],
+      "lines": [
+        "\u001b[90m────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "\u001b[94m>\u001b[39m \u001b[90mPlan mode: research & plan only (shift+tab to cycle)\u001b[39m",
+        "\u001b[90m────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "? for shortcuts\u001b[39m                                                                                             \u001b[94mplan"
+      ]
+    },
+    "cases": [
+      {
+        "case": "log",
+        "origin": "archived-native-tmux",
+        "text": "/log",
+        "view": {
+          "meta": [
+            "1",
+            "0",
+            "6",
+            "1",
+            "bash"
+          ],
+          "lines": [
+            "\u001b[90m────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "\u001b[94m>\u001b[39m /log",
+            "\u001b[90m────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "\u001b[94m> /logout\u001b[39m                     \u001b[2mLog out\u001b[0m",
+            "  /changelog                  \u001b[2mShow release notes and changes\u001b[0m",
+            "  /fixture-action  Leave the isolated configuration alone",
+            "",
+            "  \u001b[1m\u001b[94m↑/↓\u001b[0m\u001b[90m Navigate · \u001b[1m\u001b[94menter\u001b[0m\u001b[90m Select · \u001b[1m\u001b[94mtab\u001b[0m\u001b[90m Complete\u001b[39m",
+            "\u001b[90mesc to cancel\u001b[39m                                                                                               \u001b[94mplan"
+          ]
+        },
+        "selected": "/logout",
+        "editor": "agy",
+        "picker": true,
+        "ready": false
+      },
+      {
+        "case": "delegate",
+        "origin": "derived-exact-picker",
+        "text": "/delegate",
+        "view": {
+          "meta": [
+            "1",
+            "0",
+            "11",
+            "1",
+            "bash"
+          ],
+          "lines": [
+            "\u001b[90m────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "\u001b[94m>\u001b[39m \u001b[94m/delegate\u001b[39m",
+            "\u001b[90m────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "\u001b[94m> /delegate\u001b[39m  \u001b[2mShow available commands and keybindings\u001b[0m",
+            "",
+            "  \u001b[1m\u001b[94m↑/↓\u001b[0m\u001b[90m Navigate · \u001b[1m\u001b[94menter\u001b[0m\u001b[90m Select · \u001b[1m\u001b[94mtab\u001b[0m\u001b[90m Complete\u001b[39m",
+            "\u001b[90mesc to cancel\u001b[39m                                                                                               \u001b[94mplan"
+          ]
+        },
+        "before": {
+          "meta": [
+            "1",
+            "0",
+            "2",
+            "1",
+            "bash"
+          ],
+          "lines": [
+            "\u001b[90m────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "\u001b[94m>\u001b[39m \u001b[90mPlan mode: research & plan only (shift+tab to cycle)\u001b[39m",
+            "\u001b[90m────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "? for shortcuts\u001b[39m                                                                                             \u001b[94mplan"
+          ]
+        },
+        "selected": "/delegate",
+        "editor": "agy",
+        "picker": true,
+        "ready": true
+      }
+    ]
+  }
+}

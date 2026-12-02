@@ -29,6 +29,10 @@ import os
 import socket
 import socketserver
 import sys
+import time
+
+if os.environ.get("FAKE_CHROME_SEPARATE_GROUP"):
+    os.setpgid(0, 0)
 
 args = sys.argv[1:]
 with open(os.environ["FAKE_CHROME_ARGS"], "w", encoding="utf-8") as handle:
@@ -39,7 +43,13 @@ profile = next(arg.split("=", 1)[1] for arg in args
 lock = os.path.join(profile, "SingletonLock")
 if os.path.lexists(lock):
     os.unlink(lock)
-os.symlink("%s-%d" % (socket.gethostname(), os.getpid()), lock)
+if not os.environ.get("FAKE_CHROME_NO_LOCK"):
+    lock_pid = int(os.environ.get("FAKE_CHROME_LOCK_PID", os.getpid()))
+    os.symlink("%s-%d" % (socket.gethostname(), lock_pid), lock)
+pid_file = os.environ.get("FAKE_CHROME_PID_FILE")
+if pid_file:
+    with open(pid_file, "w", encoding="utf-8") as handle:
+        handle.write(str(os.getpid()))
 port = int(next(arg.split("=", 1)[1] for arg in args
                if arg.startswith("--remote-debugging-port=")))
 
@@ -52,6 +62,8 @@ class FakeHTTPServer(http.server.ThreadingHTTPServer):
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        if os.environ.get("FAKE_CHROME_STALL_HTTP"):
+            time.sleep(60)
         body = json.dumps({"Browser": "FakeChrome/1.0"}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -62,6 +74,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *_args):
         pass
 
+time.sleep(float(os.environ.get("FAKE_CHROME_DELAY", 0)))
 FakeHTTPServer(("127.0.0.1", port), Handler).serve_forever()
 '''
 
@@ -142,6 +155,8 @@ def _build_tool(base):
     (repo / "scripts").mkdir(parents=True)
     script = repo / "scripts" / "test-browser.sh"
     shutil.copy2(TOOL, script)
+    (repo / "tools").mkdir()
+    shutil.copy2(ROOT / "tools" / "browser_startup.py", repo / "tools")
     script.chmod(0o755)
     fake = base / "fake-chrome"
     fake.write_text(_FAKE_BROWSER, encoding="utf-8")
@@ -150,6 +165,7 @@ def _build_tool(base):
     env = dict(os.environ, TMPDIR=str(base / "tmp"),
                ORRERY_TEST_BROWSER_BIN=str(fake),
                FAKE_CHROME_ARGS=str(base / "args.json"))
+    env.pop("ORRERY_TEST_CDP_TIMEOUT", None)
     return {"script": script, "env": env, "tmp": base, "repo": repo}
 
 
@@ -184,6 +200,8 @@ def test_start_uses_mock_keychain_a_free_port_and_a_temporary_profile(tool):
 
     args = _args(tool)
     assert "--headless=new" in args
+    assert ("--no-sandbox" in args) == (os.getuid() == 0)
+    assert ("--disable-dev-shm-usage" in args) == sys.platform.startswith("linux")
     assert "--use-mock-keychain" in args
     assert "--password-store=basic" in args
     assert f"--remote-debugging-port={port}" in args
@@ -245,6 +263,53 @@ def test_stop_removes_the_process_profile_and_state(tool):
     assert not list(state_root.glob("*"))
     with pytest.raises((urllib.error.URLError, ConnectionError)):
         urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version", timeout=1)
+
+
+@pytest.mark.parametrize("failure", ["stat", "lstart", "empty-lstart"])
+def test_stop_preserves_state_when_ps_cannot_verify_the_supervisor(tool, failure):
+    port = _url(_run(tool, "start"))
+    state = _state_dir(tool)
+    profile = Path((state / "profile").read_text().strip())
+    records = {file.name: file.read_bytes() for file in state.iterdir()}
+    supervisor = int(records["supervisor-pid"])
+
+    stub = tool["tmp"] / "ps"
+    stub.write_text(
+        '#!/bin/sh\n'
+        'if [ "$1 $2 $3" = "-p $TB_SUPERVISOR -o" ]; then\n'
+        '    case "$TB_FAILURE:$4" in\n'
+        '        stat:stat=|lstart:lstart=) exit 23 ;;\n'
+        '        empty-lstart:lstart=) exit 0 ;;\n'
+        '    esac\n'
+        'fi\n'
+        'exec "$TB_REAL_PS" "$@"\n',
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
+    env = dict(tool["env"], PATH=f"{stub.parent}{os.pathsep}{tool['env']['PATH']}",
+               TB_FAILURE=failure, TB_REAL_PS=shutil.which("ps"), TB_SUPERVISOR=str(supervisor))
+    cdp = f"http://127.0.0.1:{port}/json/version"
+    try:
+        stopped = _run({**tool, "env": env}, "stop")
+        assert stopped.returncode != 0
+        assert "cannot verify" in stopped.stderr and "ps" in stopped.stderr
+        assert {file.name: file.read_bytes() for file in state.iterdir()} == records
+        assert (profile / "SingletonLock").is_symlink()
+        os.kill(supervisor, 0)
+        with urllib.request.urlopen(cdp, timeout=1) as response:
+            assert json.load(response)["Browser"] == "FakeChrome/1.0"
+    finally:
+        # If a regression removed the state, restore the original generation
+        # and session records so the normal stop can still reap the fake.
+        if not state.exists():
+            state.mkdir(parents=True)
+            for name, content in records.items():
+                (state / name).write_bytes(content)
+        recovered = _run(tool, "stop")
+        assert recovered.returncode == 0, recovered.stderr
+        assert not state.exists() and not profile.exists()
+        with pytest.raises((urllib.error.URLError, ConnectionError)):
+            urllib.request.urlopen(cdp, timeout=1)
 
 
 def test_stop_without_a_browser_is_success(tool):
@@ -317,6 +382,27 @@ def test_stop_does_not_kill_a_reused_pid_with_another_start_time(tool):
         sleeper.wait(timeout=10)
 
 
+@pytest.mark.parametrize("has_pid_file", [False, True])
+def test_stop_refuses_a_legacy_profile_lock_without_a_launch_generation(tool, has_pid_file):
+    profile = _state_dir(tool).parent / "profile.LEGACY"
+    profile.mkdir(parents=True)
+    unrelated = subprocess.Popen(["sleep", "60"])
+    try:
+        _make_lock(profile, unrelated.pid)
+        state = _record_state(tool, unrelated.pid, profile)
+        if not has_pid_file:
+            (state / "pid").unlink()
+
+        stopped = _run(tool, "stop")
+        assert unrelated.poll() is None, "stop signaled an unverified process"
+        assert stopped.returncode == 1 and not stopped.stdout
+        assert "cannot verify the profile lock owner's launch generation" in stopped.stderr
+        assert state.is_dir() and (profile / "SingletonLock").is_symlink()
+    finally:
+        unrelated.terminate()
+        unrelated.wait(timeout=5)
+
+
 def test_start_discards_a_profile_left_without_a_pid(tool):
     state_root = (Path(tool["env"]["TMPDIR"])
                   / f"orrery-test-browser-{os.getuid()}")
@@ -351,9 +437,171 @@ def test_start_failure_keeps_the_browser_output(tool):
     failed = _run(tool, "start")
     assert failed.returncode == 1
     assert "boom: cannot start the test browser" in failed.stderr
-    assert ("browser exited before CDP was ready" in failed.stderr
-            or "did not expose CDP" in failed.stderr)
+    assert "browser exited before CDP was ready" in failed.stderr
+    assert "browser launcher exit code: 42" in failed.stderr
     assert not _state_dir(tool).exists()
+
+
+def test_start_accepts_delayed_cdp_with_an_override(tool):
+    tool["env"].update(FAKE_CHROME_DELAY="0.3", ORRERY_TEST_CDP_TIMEOUT="2")
+    started = _run(tool, "start")
+    assert started.returncode == 0, started.stderr
+    _url(started)
+
+
+@pytest.mark.parametrize("permanent", [False, True], ids=["transient", "permanent"])
+def test_start_recovers_or_cleans_up_when_initial_supervisor_lstart_fails(tool, permanent):
+    stub = tool["tmp"] / "ps"
+    probes = tool["tmp"] / "lstart-probes"
+    stub.write_text(
+        '#!/bin/sh\n'
+        'if [ "$1" = -p ] && [ "$3" = -o ] && [ "$4" = lstart= ]; then\n'
+        '    first=yes\n'
+        '    if [ -f "$TB_LSTART_PROBES" ]; then first=no; fi\n'
+        '    printf "%s\\n" "$2" >> "$TB_LSTART_PROBES"\n'
+        '    if [ "$first" = yes ] || [ "$TB_PS_PERMANENT" = yes ]; then exit 23; fi\n'
+        'fi\n'
+        'exec "$TB_REAL_PS" "$@"\n',
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
+    env = dict(tool["env"], PATH=f"{stub.parent}{os.pathsep}{tool['env']['PATH']}",
+               TB_LSTART_PROBES=str(probes), TB_PS_PERMANENT="yes" if permanent else "no",
+               TB_REAL_PS=shutil.which("ps"), ORRERY_TEST_CDP_TIMEOUT="2")
+    state = _state_dir(tool)
+    try:
+        result = _run({**tool, "env": env}, "start", timeout=8)
+        attempts = list(map(int, probes.read_text().splitlines()))
+        if permanent:
+            assert result.returncode == 1 and not result.stdout
+            assert not state.exists() and not list(state.parent.glob("profile.*"))
+            assert "could not record browser supervisor start time with ps" in result.stderr
+            assert attempts.count(attempts[0]) >= 2
+            with pytest.raises(ProcessLookupError):
+                os.kill(attempts[0], 0)
+            assert not Path(env["FAKE_CHROME_ARGS"]).exists()
+        else:
+            assert result.returncode == 0, result.stderr
+            _url(result)
+            assert attempts.count(attempts[0]) >= 2
+            assert (state / "supervisor-started").read_text().strip() == _lstart(attempts[0])
+            stopped = _run(tool, "stop")
+            assert stopped.returncode == 0, stopped.stderr
+            assert not state.exists()
+    finally:
+        pid_file, start_file = state / "supervisor-pid", state / "supervisor-started"
+        if pid_file.is_file() and not start_file.is_file():
+            # Recover a failing fixture only if its disposable supervisor
+            # still owns the recorded PID.
+            pid = int(pid_file.read_text())
+            command = subprocess.run(["ps", "-p", str(pid), "-o", "command="],
+                                     capture_output=True, text=True).stdout
+            if str(tool["repo"] / "tools/browser_startup.py") in command:
+                start_file.write_text(_lstart(pid) + "\n")
+
+
+@pytest.mark.parametrize("timeout", ["", "0", "NaN", "inf", "no"])
+def test_start_rejects_an_invalid_timeout_before_launch(tool, timeout):
+    tool["env"]["ORRERY_TEST_CDP_TIMEOUT"] = timeout
+    failed = _run(tool, "start")
+    assert failed.returncode == 2
+    assert "ORRERY_TEST_CDP_TIMEOUT must be a positive number of seconds" in failed.stderr
+    assert not Path(tool["env"]["FAKE_CHROME_ARGS"]).exists()
+    assert not _state_dir(tool).exists()
+
+
+def test_timeout_bounds_a_stalled_cdp_probe(tool):
+    tool["env"].update(FAKE_CHROME_STALL_HTTP="1", ORRERY_TEST_CDP_TIMEOUT="0.9")
+    # Include process launch and cleanup time in the test's own budget.
+    # Ignoring the override would exceed this budget with the 20-second default.
+    failed = _run(tool, "start", timeout=10)
+    assert failed.returncode == 1 and not failed.stdout
+    assert "timed out after 0.9s waiting for CDP" in failed.stderr
+    assert "browser launcher still running at failure" in failed.stderr
+    assert re.search(r"browser launcher exit code: \d+", failed.stderr)
+    assert not _state_dir(tool).exists()
+
+
+def test_start_fails_and_cleans_up_when_cdp_has_no_lock(tool):
+    tool["env"]["FAKE_CHROME_NO_LOCK"] = "1"
+    failed = _run(tool, "start")
+    assert failed.returncode == 1 and not failed.stdout
+    assert "browser did not write a SingletonLock" in failed.stderr
+    assert not _state_dir(tool).exists()
+    profile = next(arg.split("=", 1)[1] for arg in _args(tool)
+                   if arg.startswith("--user-data-dir="))
+    assert not Path(profile).exists()
+
+
+def test_start_timeout_reaps_the_wrapper_and_its_lock_owner(tool):
+    fake = tool["env"]["ORRERY_TEST_BROWSER_BIN"]
+    wrapper = tool["tmp"] / "starting-wrapper"
+    pids = tool["tmp"] / "wrapper-owned-pids"
+    wrapper.write_text(
+        '#!/bin/sh\n"$TB_FAKE_BROWSER" "$@" &\n'
+        'printf "%s\\n" "$$" "$!" > "$TB_PIDS"\nwait "$!"\n',
+        encoding="utf-8")
+    wrapper.chmod(0o755)
+    tool["env"].update(ORRERY_TEST_BROWSER_BIN=str(wrapper), TB_FAKE_BROWSER=fake,
+                       TB_PIDS=str(pids), FAKE_CHROME_DELAY="60", ORRERY_TEST_CDP_TIMEOUT="1.2")
+    failed = _run(tool, "start", timeout=8)
+    assert failed.returncode == 1
+    assert "timed out after 1.2s" in failed.stderr
+    assert not _state_dir(tool).exists()
+    for pid in map(int, pids.read_text().splitlines()):
+        with pytest.raises(ProcessLookupError):
+            os.kill(pid, 0)
+
+
+def test_timeout_does_not_signal_an_unrelated_singleton_lock_pid(tool):
+    unrelated = subprocess.Popen(["sleep", "60"])
+    fake = Path(tool["env"]["ORRERY_TEST_BROWSER_BIN"])
+    launched = tool["tmp"] / "launched-pid"
+    fake.write_text(
+        '#!/bin/sh\n'
+        'for arg do case "$arg" in --user-data-dir=*) profile=${arg#*=};; esac; done\n'
+        'ln -s "fixture-$TB_FOREIGN_PID" "$profile/SingletonLock"\n'
+        'echo "$$" > "$TB_LAUNCHED_PID"\nexec sleep 60\n',
+        encoding="utf-8")
+    try:
+        tool["env"].update(TB_FOREIGN_PID=str(unrelated.pid), TB_LAUNCHED_PID=str(launched),
+                           ORRERY_TEST_CDP_TIMEOUT="1.2")
+        failed = _run(tool, "start", timeout=8)
+        assert failed.returncode == 1 and not _state_dir(tool).exists()
+        assert unrelated.poll() is None
+        with pytest.raises(ProcessLookupError):
+            os.kill(int(launched.read_text()), 0)
+    finally:
+        unrelated.terminate()
+        unrelated.wait(timeout=5)
+
+
+def test_start_failure_filters_private_details_from_log_tail(tool):
+    fake = Path(tool["env"]["ORRERY_TEST_BROWSER_BIN"])
+    fake.write_text(
+        "#!/bin/sh\n"
+        "i=0; while [ \"$i\" -lt 22 ]; do echo \"old line $i\"; i=$((i + 1)); done\n"
+        "printf '%s\\n' \"$0\" \"token=$TB_SECRET\" 'No usable sandbox' "
+        "'Failed argument \"--password\" \"dummy-argv-credential\"' "
+        "'launch flags: --api-key dummy-argv-key' "
+        "\"+ browser --client-secret 'dummy-argv-line-one\ndummy-argv-line-two'\" >&2\n"
+        "exit 17\n", encoding="utf-8")
+    tool["env"]["TB_SECRET"] = "synthetic-marker-credential"
+    failed = _run(tool, "start")
+    assert failed.returncode == 1
+    assert "browser launcher exit code: 17" in failed.stderr
+    assert "chrome.log tail" in failed.stderr
+    assert "No usable sandbox" in failed.stderr
+    assert "token=[redacted]" in failed.stderr
+    assert 'Failed argument "--password" [redacted]' in failed.stderr
+    assert "launch flags: --api-key [redacted]" in failed.stderr
+    assert "browser --client-secret [redacted]" in failed.stderr
+    assert "dummy-argv-credential" not in failed.stderr
+    assert "dummy-argv-key" not in failed.stderr
+    assert "dummy-argv-line-" not in failed.stderr
+    assert tool["env"]["TB_SECRET"] not in failed.stderr
+    assert str(fake) not in failed.stderr
+    assert "old line 0" not in failed.stderr
 
 
 def test_stop_does_not_kill_a_process_that_only_mentions_the_profile(tool):
@@ -488,24 +736,28 @@ def test_start_stops_a_browser_it_launched_before_the_lock_exists(tool):
         _stop_quietly(tool)
 
 
-def test_stop_follows_a_wrapper_to_the_browser_the_lock_names(tool):
+@pytest.mark.parametrize("separate_group", [False, True], ids=["launch-pgid", "other-pgid"])
+def test_stop_follows_a_wrapper_to_the_browser_the_lock_names(tool, separate_group):
     # A wrapper that backgrounds the browser makes $! the wrapper, but the
     # profile's SingletonLock names the browser. start must record the owner.
     fake = Path(tool["env"]["ORRERY_TEST_BROWSER_BIN"])
     wrapper = tool["tmp"] / "chromium-wrapper"
     child_pid = tool["tmp"] / "child.pid"
     wrapper.write_text(
-        '#!/bin/sh\n"$TB_FAKE_BROWSER" "$@" &\necho $! > "$TB_CHILD_PID"\n'
+        '#!/bin/sh\n"$TB_FAKE_BROWSER" "$@" &\nprintf "%s %s\\n" "$!" "$$" > "$TB_CHILD_PID"\n'
         "wait\n", encoding="utf-8")
     wrapper.chmod(0o755)
     env = dict(tool["env"], ORRERY_TEST_BROWSER_BIN=str(wrapper),
-               TB_FAKE_BROWSER=str(fake), TB_CHILD_PID=str(child_pid))
-    started = subprocess.run([str(tool["script"]), "start"], env=env,
-                             text=True, capture_output=True, timeout=20)
-    assert started.returncode == 0, started.stderr
-    _url(started)
-    pid = int(child_pid.read_text())
+               TB_FAKE_BROWSER=str(fake), TB_CHILD_PID=str(child_pid),
+               FAKE_CHROME_SEPARATE_GROUP="1" if separate_group else "")
     try:
+        started = subprocess.run([str(tool["script"]), "start"], env=env,
+                                 text=True, capture_output=True, timeout=20)
+        assert started.returncode == 0, started.stderr
+        _url(started)
+        pid, sid = map(int, child_pid.read_text().split())
+        assert os.getsid(pid) == sid
+        assert (os.getpgid(pid) != sid) is separate_group
         recorded = int((_state_dir(tool) / "pid").read_text())
         assert recorded == pid, "PID_FILE names the wrapper, not the browser"
         stopped = subprocess.run([str(tool["script"]), "stop"], env=env,
@@ -520,10 +772,13 @@ def test_stop_follows_a_wrapper_to_the_browser_the_lock_names(tool):
         else:
             raise AssertionError("stop left the browser behind the wrapper")
     finally:
-        try:
-            os.kill(pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        if child_pid.exists():
+            pid, sid = map(int, child_pid.read_text().split())
+            try:
+                if os.getsid(pid) == sid:
+                    os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
         _stop_quietly(tool)
 
 
@@ -589,3 +844,113 @@ def test_stop_follows_a_slow_wrapper_that_locks_after_start(tool):
             except ProcessLookupError:
                 pass
         _stop_quietly(tool)
+
+
+def test_cdp_ready_rejects_a_foreign_singleton_lock_owner(tool):
+    unrelated = subprocess.Popen(["sleep", "60"])
+    pid_file = tool["tmp"] / "real-fake-pid"
+    try:
+        tool["env"].update(FAKE_CHROME_LOCK_PID=str(unrelated.pid), FAKE_CHROME_PID_FILE=str(pid_file))
+        started = _run(tool, "start")
+        assert started.returncode == 1 and not started.stdout
+        assert "SingletonLock" in started.stderr
+        assert unrelated.poll() is None
+        with pytest.raises(ProcessLookupError):
+            os.kill(int(pid_file.read_text()), 0)
+    finally:
+        if pid_file.exists():
+            try:
+                os.kill(int(pid_file.read_text()), signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        unrelated.terminate()
+        unrelated.wait(timeout=5)
+
+
+def test_stop_never_resamples_a_reused_pid_as_the_expected_generation(tool):
+    replacement = subprocess.Popen(["sleep", "60"])
+    bin_dir = tool["tmp"] / "bin"
+    bin_dir.mkdir()
+    ps = bin_dir / "ps"
+    ps.write_text(
+        '#!/bin/sh\n'
+        'if [ "$1 $2 $3 $4" = "-p $TB_PID -o lstart=" ]; then\n'
+        '    if [ -e "$TB_SAMPLE" ]; then echo "$TB_REPLACEMENT";\n'
+        '    else : > "$TB_SAMPLE"; echo "$TB_EXPECTED"; fi\n'
+        'else exec "$TB_PS" "$@"; fi\n')
+    ps.chmod(0o755)
+    try:
+        profile = tool["tmp"] / "own-profile"
+        profile.mkdir()
+        _make_lock(profile, replacement.pid)
+        _record_state(tool, replacement.pid, profile, started="expected-generation")
+        tool["env"].update(PATH=str(bin_dir) + os.pathsep + tool["env"]["PATH"],
+                           TB_PS=shutil.which("ps"), TB_PID=str(replacement.pid),
+                           TB_EXPECTED="expected-generation", TB_REPLACEMENT="new-generation",
+                           TB_SAMPLE=str(bin_dir / "sample"))
+        assert _run(tool, "stop").returncode == 0
+        assert replacement.poll() is None
+    finally:
+        replacement.terminate()
+        replacement.wait(timeout=5)
+
+
+@pytest.mark.parametrize(("separate_group", "ps_unavailable"), [
+    (False, False), (True, False), (True, True),
+], ids=["launch-pgid", "other-pgid", "ps-unavailable"])
+def test_start_cleans_up_lock_owner_after_the_launcher_exits(tool, separate_group, ps_unavailable):
+    fake = Path(tool["env"]["ORRERY_TEST_BROWSER_BIN"])
+    child_file = tool["tmp"] / "orphan"
+    fake.write_text("""#!/usr/bin/env python3
+import os
+from pathlib import Path
+import signal
+import sys
+import time
+
+profile = Path(next(arg.split("=", 1)[1] for arg in sys.argv if arg.startswith("--user-data-dir=")))
+if os.environ.get("TB_PS"):
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+child = os.fork()
+if not child:
+    time.sleep(10)
+    os._exit(0)
+if os.environ["TB_SEPARATE_GROUP"] == "True":
+    os.setpgid(child, child)
+    assert os.getpgid(child) != os.getpgrp()
+sid = os.getsid(0)
+assert os.getsid(child) == sid
+(profile / "SingletonLock").symlink_to(f"fixture-{child}")
+Path(os.environ["TB_CHILD_PID"]).write_text(f"{child} {sid}")
+os._exit(17)
+""", encoding="utf-8")
+    if ps_unavailable:
+        bin_dir = tool["tmp"] / "bin"
+        bin_dir.mkdir()
+        ps = bin_dir / "ps"
+        ps.write_text('#!/bin/sh\n[ "$1" != -A ] || exit 1\nexec "$TB_PS" "$@"\n')
+        ps.chmod(0o755)
+        tool["env"].update(TB_PS=shutil.which("ps"),
+                           PATH=str(bin_dir) + os.pathsep + tool["env"]["PATH"])
+    try:
+        tool["env"].update(TB_CHILD_PID=str(child_file), TB_SEPARATE_GROUP=str(separate_group),
+                           ORRERY_TEST_CDP_TIMEOUT="2")
+        failed = _run(tool, "start", timeout=10)
+        assert failed.returncode == 1
+        if ps_unavailable:
+            assert "could not verify browser session cleanup" in failed.stderr
+        else:
+            assert "browser launcher exit code: 17" in failed.stderr
+        assert not _state_dir(tool).exists()
+        pid, _sid = map(int, child_file.read_text().split())
+        state = subprocess.run(["ps", "-p", str(pid), "-o", "stat="],
+                               capture_output=True, text=True).stdout.strip()
+        assert not state or state.startswith("Z")
+    finally:
+        if child_file.exists():
+            try:
+                pid, sid = map(int, child_file.read_text().split())
+                if os.getsid(pid) == sid:
+                    os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass

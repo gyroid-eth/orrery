@@ -381,20 +381,24 @@ When the selected agent is working and the composer has no draft, attachment, or
 
 ### Skill and command suggestions
 
-When the input starts with `/` or `$`, up to eight suggestions appear for the destination CLI. Choose with `↑` / `↓` and use `Tab` or `Enter` to insert the suggestion. Built-in commands use `/`. Skills use `/` for Claude and Antigravity and `$` for Codex.
+When the input starts with `/` or `$`, up to eight suggestions appear for the destination CLI. Choose with `↑` / `↓` and use `Tab` or `Enter` to insert the suggestion. Built-in commands use `/`. Skills use `$` for Codex and `/` for Claude, dsh, Hermes, Antigravity, and Gemini.
 
 | Destination | Where skills are looked up | Built-ins |
 | --- | --- | --- |
 | Claude Code | `~/.claude/skills` | compact / clear / model / mcp / resume / help |
-| Codex CLI | Native catalog using the verified pane's `CODEX_HOME` and working folder. Without a verified target, only built-ins are offered | compact / new / model / approvals / status / help |
+| Codex CLI | Native catalog using the verified pane's `CODEX_HOME` and working folder. If the working folder cannot be verified, the composer offers built-ins and user-level skills | compact / new / model / approvals / status / help |
+| dsh | `~/.agentstack/skills` and the Claude skills directory, with Claude skills taking precedence when names match | — |
+| Hermes | `~/.agentstack/skills` | — |
 | Antigravity CLI | `~/.gemini/antigravity-cli/skills` | compact / skills / help |
 | Gemini | `~/.gemini/skills` | compress / clear / model / mcp / stats / help |
 
-For dsh and Hermes the cockpit checks the terminal's own slash suggestions. Its composer has no separate skill catalog for these harnesses.
-
 ![Typing / in the Codex composer offers the /approvals command and the $review-pr skill](../images/cockpit_skill_menu.png)
 
-A bare slash command is sent with the trailing space left by the suggestion picker removed. Input with arguments is sent as entered. If the terminal shows no suggestions (including Antigravity’s `No matches`), the command is sent when the terminal input matches it. If the terminal selects a different suggestion or its selection cannot be verified, the composer keeps the draft and withholds submission.
+A bare slash command is sent with the trailing space left by the suggestion picker removed. Input with arguments is sent as entered. If the terminal shows no suggestions (including Antigravity's `No matches`), the composer checks that the terminal input matches before sending the command.
+
+In Antigravity, dsh, and Hermes, the composer moves up to three rows to select a single visible suggestion that exactly matches the input. It checks the selection after every move. In the Codex `$` picker, the composer inserts the matching skill and verifies that the picker closed and the same skill remains in the input before sending.
+
+Moving or confirming a terminal suggestion requires tmux output generation metadata, which lets tmux detect a screen change. The composer keeps the draft if it cannot verify the suggestion or obtain that metadata. Without output generation metadata, it also withholds bare slash commands that could expand to a command listed below.
 
 For a command that opens a different CLI screen, such as `/help` or `/model`, the cockpit confirms acceptance when it recognizes the screen for the submitted command.
 
@@ -402,7 +406,7 @@ For a command that opens a different CLI screen, such as `/help` or `/model`, th
 
 Before sending, if the first line is one of the following, it is not sent, and a confirmation bar appears above the composer.
 
-- **A built-in that ends or deletes the session**: Claude's `/clear` `/logout` `/exit` `/quit`, Codex's `/logout` `/quit` `/exit` `/new` `/clear`, and Antigravity and Gemini's `/clear` `/exit` `/quit`
+- **A built-in that changes the account or session.** The guard covers `/login`, `/logout`, `/clear`, `/exit`, and `/quit` in Claude, Codex, dsh, Hermes, Antigravity, and Gemini. It also covers `/new` in Codex.
 - **A mismatched skill prefix or an unrecognized Codex command**. For example, if you try to send `/review-pr` to Codex and a skill of that name exists, the guard offers to send `$review-pr`
 
 The buttons on the bar are: correct and send (for example `send as $review-pr`), `send as typed` (send it as is), and `cancel`.
@@ -483,7 +487,7 @@ The mini-orrery shows the spawn forest of live agents and the mail edges / comet
 - Hover a node to show identity, role, and model
 - Spawn edges show parent–child relationships
 - Mail edges show recent traffic
-- In Settings, switch between the whole Orrery and the Telemetry network centered on the active agent
+- Under **Mini view** in Settings, switch between **Hierarchy** for the full agent family tree and **Telemetry network** for the active agent’s neighborhood. The expanded graph uses the same selection.
 - The Telemetry network depth is 1–3 hops
 
 Color is used for lineage, and running state is expressed by motion. A `?` at the top right of a node means waiting for an answer to a question, and `!` means waiting for approval. Comets for Mail of importance high / urgent are drawn larger.
@@ -605,7 +609,7 @@ Use **Text size** at the top of Settings to adjust Agents, Reader, Terminal, and
 - **Terminal font size** updates the terminal when you release the slider.
 - **Right pane text size** adjusts Mail, the mini graph, and file previews.
 - Auto-shrink for 5-way split and above: -1.5 px
-- Mini-orrery mode
+- Mini view (Hierarchy / Telemetry network)
 - Telemetry network depth
 
 Values are kept in the browser's `localStorage` and synchronized with the backend's `~/.orrery/prefs.json` about every 4 seconds. Reset restores only the Terminal font and auto-shrink; it is not an operation that clears all cockpit state.
