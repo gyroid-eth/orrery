@@ -984,9 +984,15 @@
   .prompt-send-actions{display:flex;align-items:center;gap:5px;flex:none;margin-left:auto}
   #promptSend{display:inline-grid;place-items:center;flex:none}
   #promptSendOptions[hidden],.prompt-send-menu[hidden]{display:none}
-  #promptSendOptions{color:var(--ink-dim)}
-  #promptSendOptions:is([aria-expanded="true"],[data-current-turn]){background:var(--prompt-middle);color:var(--ink)}
-  #promptSendOptions[data-current-turn] .oc-icon{transform:rotate(180deg)}
+  #promptSendOptions{border:1px solid var(--theme-border-control,var(--prompt-strong));border-radius:50%;
+    background:transparent;color:var(--ink)}
+  #promptSendOptions:hover:not(:disabled){background:var(--prompt-middle)}
+  #promptSendOptions:is([aria-expanded="true"],[data-current-turn]){
+    background:var(--panel-2);border-color:var(--amber);color:var(--amber)}
+  .prompt-send-chevron{width:9px;height:9px;border:solid currentColor;border-width:0 2px 2px 0;
+    transform:translateY(-2px) rotate(45deg)}
+  #promptSendOptions:is([aria-expanded="true"],[data-current-turn]) .prompt-send-chevron{
+    transform:translateY(2px) rotate(-135deg)}
   #promptSendOptions[data-pending]{opacity:.65}
   .prompt-send-menu{position:absolute;right:var(--prompt-card-inset);bottom:calc(100% + 6px);z-index:4;
     display:grid;gap:2px;min-width:154px;padding:5px;border:1px solid var(--prompt-strong);
@@ -995,6 +1001,7 @@
   .prompt-send-menu button{justify-content:flex-start;text-align:left}
   .prompt-send-menu button[aria-pressed="true"]{background:var(--prompt-middle)}
   @media(prefers-reduced-motion:no-preference){
+    .prompt-send-chevron{transition:transform .18s ease}
     .prompt-send-menu:not([hidden]){animation:prompt-send-menu-open .23s cubic-bezier(.2,.85,.35,1.18) both}
     @keyframes prompt-send-menu-open{from{opacity:0;transform:translateY(5px) scale(.94)}to{opacity:1;transform:none}}
   }
@@ -1856,8 +1863,10 @@
               <input id="promptFilePicker" type="file" multiple hidden>
               <button class="oc-btn oc-btn--quiet oc-btn--s prompt-clip" id="promptClip" type="button" title="Attach files" aria-label="Attach files" data-icon="paperclip"></button>
               <div class="prompt-send-actions">
-                <button class="oc-btn oc-btn--quiet oc-btn--s" id="promptSendOptions" type="button" data-icon="chevron-down"
-                        title="Send options" aria-label="Send options" aria-expanded="false" aria-controls="promptSendMenu" hidden></button>
+                <button class="oc-btn oc-btn--l" id="promptSendOptions" type="button"
+                        title="Send options" aria-label="Send options" aria-expanded="false" aria-controls="promptSendMenu" hidden>
+                  <span class="prompt-send-chevron" aria-hidden="true"></span>
+                </button>
                 <button class="oc-btn oc-btn--primary oc-btn--l prompt-send" id="promptSend" type="button" title="Send message" aria-label="Send message" disabled>
                   <span class="prompt-send-icon prompt-arrow" data-icon="send"></span>
                   <span class="prompt-square" aria-hidden="true"></span>
