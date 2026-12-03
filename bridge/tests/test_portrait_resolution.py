@@ -74,4 +74,14 @@ def test_unknown_or_unavailable_portrait_keeps_64px_pixel_initials(tmp_path, mon
     results, _ = fetch_portraits(tmp_path, monkeypatch, remote=remote)
     for status, content_type, body in results[1:]:
         assert status == 200 and content_type == "image/svg+xml"
-        assert b'width="64"' in body and b">RE</text>" in body
+        assert b'width="64"' in body and b">RB</text>" in body
+
+
+def test_word_initials_fallback_is_valid_svg():
+    import xml.etree.ElementTree as ET
+    cases = [('DialogueOpus', 'DO'), ('DialogueAudit', 'DA'), ('DialogueFlow', 'DF'), ('DialogueInput', 'DI'), ('DialogueMemory', 'DM'), ('GPTAgent', 'GA'), ('dialogueInput', 'DI'), ('dialogue-flow', 'DF'), ('monolith', 'MO'), ('A', 'A'), ('', '??'), ('<&', '<&')]
+    for name, expected in cases:
+        for hi in (False, True):
+            svg = ET.fromstring(ob.portrait_fallback(name, hi))
+            assert svg.attrib["width"] == ("256" if hi else "64")
+            assert svg.find("{http://www.w3.org/2000/svg}text").text == expected
