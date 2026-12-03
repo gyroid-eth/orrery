@@ -6,7 +6,7 @@
 
 ORRERY は、AI agent どうしを直接話させ、チームで仕事を進めるための cockpit です。
 
-オーケストレータの agent に頼むと、オーケストレータが子の agent に仕事を分け、agent どうしが ORRERY Mail で依頼と報告をやり取りします。あなたが agent の間で伝言を運ぶ必要はなく、その様子は一つの画面でそのまま見えます。Claude Code・Codex・Gemini・OpenCode Go・DeepSeek・Local LLM を、同じ画面と同じ操作で混ぜて使えます。
+あなたが agent の間で伝言を運ぶ必要はなく、agentは自律的にコミニケーションを取り合って仕事を進めていきます。その様子は一つの画面でわかりやすく可視化され、簡単に一人一人のagentに介入し管理することができます。Claude Code・Codex・Gemini・OpenCode Go・DeepSeek・Local LLM などに対応し、異なるProviderやHarnessのagentを同じ画面と同じ操作で混ぜて使えます。
 
 ![Claude のオーケストレータが Codex・Gemini・DeepSeek・Local LLM の子に仕事を分け、子からの報告が Mail で届き、オーケストレータがまとめる](docs/images/guides/team-hero.gif)
 
