@@ -380,16 +380,15 @@ def test_decode_ring_scale_clamps_and_rejects_invalid_rates():
     scale = "function decodeRingValues(" + SOURCE.split("function decodeRingValues(", 1)[1].split(
         "function paintDecode", 1)[0]
     script = (
-        scale + "\nconst rates=[1,4,16,100,800,1024,2048,undefined,null,'4',0,-1,NaN,Infinity];"
+        scale + "\nconst rates=[1,4,10,16,25,50,100,200,256,800,1024,2048,undefined,null,'4',0,-1,NaN,Infinity];"
         "process.stdout.write(JSON.stringify(rates.map(decodeRingValues)));"
     )
     out = subprocess.run(["node", "-e", script], check=True, capture_output=True, text=True, timeout=10).stdout
     assert json.loads(out) == [
-        {"spin": "5.00s", "glow": "0.040"},
-        {"spin": "5.00s", "glow": "0.040"},
-        {"spin": "3.86s", "glow": "0.115"},
-        {"spin": "2.36s", "glow": "0.214"},
-        {"spin": "0.65s", "glow": "0.327"},
-        {"spin": "0.45s", "glow": "0.340"},
-        {"spin": "0.45s", "glow": "0.340"},
+        {"spin": spin, "glow": glow} for spin, glow in [
+            ("4.60s", "0.040"), ("4.60s", "0.040"), ("3.70s", "0.106"),
+            ("3.23s", "0.140"), ("2.79s", "0.172"), ("2.11s", "0.222"),
+            ("1.43s", "0.272"), ("0.74s", "0.322"), ("0.50s", "0.340"),
+            ("0.50s", "0.340"), ("0.50s", "0.340"), ("0.50s", "0.340"),
+        ]
     ] + [None] * 7

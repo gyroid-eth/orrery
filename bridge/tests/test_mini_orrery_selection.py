@@ -410,7 +410,7 @@ def test_working_arcs_keep_turning_through_roster_redraws(mini_browser, mode):
     for first, second in zip(result['first'], result['second']):
         assert first['name'] == second['name'] == 'orrery-spin'
         assert first['play'] == second['play'] == 'running'
-        assert (second['angle'] - first['angle']) % 360 == pytest.approx(108, abs=4)
+        assert (second['angle'] - first['angle']) % 360 == pytest.approx(450 / 2800 * 360, abs=4)
     assert result['paused'] == 'paused' and result['resumed'] == 'running'
     assert [(item['name'], item['opacity']) for item in result['stopped']] == [('none', '0')] * 2
 

@@ -8898,8 +8898,8 @@ async function commitEffort(name,value){
 }
 function decodeRingValues(tps){
   if(!Number.isFinite(tps)||tps<=0)return null;
-  const u=Math.min(1,Math.max(0,Math.log2(tps/4)/8));
-  return {spin:(5.0-4.55*u).toFixed(2)+'s',glow:(0.04+0.30*u).toFixed(3)};
+  const u=Math.min(1,Math.max(0,Math.log2(tps/4)/6));
+  return {spin:(4.60-4.10*u).toFixed(2)+'s',glow:(0.04+0.30*u).toFixed(3)};
 }
 function paintDecode(el,agent){
   const working=el.classList.contains('working');
