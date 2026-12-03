@@ -465,10 +465,9 @@
   .roster-context .agent-detail-meter{min-width:16px}
   .effort-control.is-disabled{opacity:.55;cursor:default}
   .agent-detail-effort .effort-orbit{height:20px;margin-inline:8px;min-width:96px}
-  .agent-detail-effort .effort-range{position:absolute;inset:0;width:100%;height:20px;margin:0;opacity:0;cursor:ew-resize}
+  .agent-detail-effort .effort-range{position:absolute;inset:0 -6px;width:calc(100% + 12px);height:20px;margin:0;opacity:0;cursor:ew-resize}
   .agent-detail-effort .effort-value{display:none}
   .agent-detail-effort .effort-compact-word{color:var(--ink);font:12px var(--rail-sans);min-width:38px}
-  .agent-detail-effort .effort-reset{width:20px;height:20px}
   .agent-detail-decode.is-idle{color:var(--ink-dim)}
 
   .pin-toggle{
@@ -694,6 +693,8 @@
   .agent-detail-meta{display:grid;gap:6px;margin-top:9px}
   .agent-detail-item{display:flex;align-items:flex-start;gap:6px;min-width:0;max-width:100%}
   .agent-detail-icon{flex:none;width:15px;height:15px;margin-top:1px;color:var(--ink-dim)}
+  .agent-detail-effort{align-items:center}
+  .agent-detail-effort > .agent-detail-icon{margin-top:0}
   .agent-detail-value{min-width:0;overflow-wrap:anywhere}
   .agent-detail-model{font-weight:500}
   .agent-detail-directory{color:var(--ink-dim)}
@@ -10637,7 +10638,7 @@ function updateSpawnAvailability(){
     model&&!harness?(unavailable?`${SpawnPicker.unavailableReason(unavailable)}.${SpawnPicker.setupGuide(unavailable)?' Open model settings for setup.':''}`:'No available harness. Choose another model.'):
     !model&&Number.isInteger(selUrlIndex)?'Model unavailable. Choose another model.':
     missingEffort?'Choose an effort in the model sheet.':'';
-  const personal=spawnBrowserModes()?.includes('personal')?spawnPersonalBrowserStatus():null;
+  const personal=spawnBrowserMode==='personal'&&spawnBrowserModes()?.includes('personal')?spawnPersonalBrowserStatus():null;
   const browserNotice=spawnTools.hidden?'':personal?.reason?('My Chrome: '+personal.reason):
     SpawnPicker.harnessKey(selHarness)==='codex'&&spawnBrowserUse.getAttribute('aria-checked')==='true'?CODEX_BROWSER_REQUIREMENT:'';
   const computerReason=!spawnTools.hidden&&!spawnComputerUse.hidden&&spawnComputerReason();
