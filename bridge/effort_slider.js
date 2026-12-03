@@ -18,7 +18,7 @@ window.EffortSlider={
     input.type='range';input.name='spawnEffort';input.min=0;input.max=choices.length-1;input.step=1;
     input.setAttribute('aria-label','Effort');
     output.setAttribute('aria-hidden','true');
-    const reset=element('button','spawn-icon-button effort-reset');reset.type='button';
+    const reset=element('button','effort-reset');reset.type='button';
     reset.title='Use default effort';reset.setAttribute('aria-label',reset.title);
     reset.innerHTML='<svg class="spawn-icon" aria-hidden="true"><use href="#spawn-icon-reset"/></svg>';
     const ticks=choices.map((_,index)=>{

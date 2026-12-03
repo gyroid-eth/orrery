@@ -63,6 +63,17 @@ Codex では `$delegate` でこの skill を呼びます（`/skills` でも選�
 
 導入直後は `agentstack-selftest` を実行してください。存在ではなく**機能**を確認します（登録の検証 → 実際の2体の spawn → 相互のメール到達まで）。
 
+## Claude Code の親が auto mode で委任する
+
+親の `~/.claude/settings.json` で `permissions.defaultMode` を `auto` にしていると、Claude Code の classifier が `/delegate` の Bash 呼び出しを拒否することがあります。子の起動には subprocess の起動や、一時 token file への書き込みと読み取りが含まれます。複数の子を 1 回の Bash 呼び出しで起動する `for` ループにまとめると、各子の操作や対象が分かりにくくなります。拒否が `/permissions` の Recently blocked に表示されたら、そこで理由を確認します。[Claude Code の auto mode](https://code.claude.com/docs/en/permission-modes#how-auto-mode-evaluates-actions)
+
+Claude Code の Bash ルールはコマンド文字列に照合するため、`*` は引数の境界をまたいで一致します。`agentstack-preregister-child` や `spawn_child.sh` に wildcard の許可を付けると、`--token-file-out` で helper が書き込める任意の path を指定したり、`--task-file` で読み取り可能な任意のファイルを子のタスクに取り込んだりできる場合があります。これらの helper への wildcard 許可、`Bash(*)`、任意のスクリプトを実行できる `Bash(bash *)` は `permissions.allow` に追加しないでください。[Claude Code の Bash ルール](https://code.claude.com/docs/en/permissions#bash)
+
+- **1 体ずつ起動し、必要な呼び出しを都度承認する。** `/delegate` は子ごとに実行し、複数の子の登録や起動を 1 回の Bash 呼び出しにまとめないでください。プロジェクトモードで Claude／Codex の子を起動するときは、skill の手順どおり `agentstack-preregister-child` と `spawn_child.sh --pre-registered` を使います。承認を求められたら、コマンドと引数を確認し、その呼び出しだけを承認します。`--token-file-out` と `--child-token-file` が同じ `0600` の一時 token file を指し、`--task-file` がその子用に用意したタスクファイルを指すことを確認してください。起動後は skill の手順で一時ファイルを削除し、token の中身は読み出したり表示・記録したりしないでください。`agentstack-await-reply` を使う場合も、送信元や待機時間を確認して都度承認します。
+- **無人運用で繰り返すなら、運用者がレビューしたラッパーだけを許可する。** `~/.claude/settings.json` の `permissions.allow` には、エージェントが変更できないラッパーの絶対 path と、レビュー済みの呼び出し全体に一致するルールを登録します。ラッパーは信頼できる絶対 path で helper を呼び、許可する引数と環境を固定または検証します。受け渡し先には、ラッパーが管理する非公開ディレクトリ内に起動ごとの `0700` ディレクトリを作成し、そこで `0600` のファイルを用意して処理後に削除します。呼び出し側が指定した任意のファイル path やシンボリックリンク経由の受け渡しは拒否してください。Dashboard API を使うラッパーは、送信先を設定済みの loopback endpoint に固定し、許可した作業ディレクトリやモデルなどから送信データを組み立てるか、送信する内容を検証します。
+- **skill が Dashboard API を指定する場合。** Claude Code の親から DeepSeek／Local や Antigravity の子を起動するときは、skill に従い、ローカル Dashboard の `POST http://127.0.0.1:8770/api/spawn`（ポートは設定に合わせる）を使います。API が登録と起動を行います。`curl` を都度承認する場合は、メソッドと送信先に加え、JSON リクエストの中身も確認してください。ファイルの path を固定しても、書き換え可能な中身は Bash のコマンドルールの対象外です。無人運用では送信データを制約するラッパーを使い、リクエストに token を含めないでください。明示的な global mode では、skill の global mode 用の手順に従います。[Dashboard API](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.md#post-apispawn)
+- **Bash の許可を追加せずに起動する。** 利用者が Dashboard の **[+ NEW AGENT](dashboard.md#new-agent)** を開き、タスクを入力して起動します。親をひも付ける場合は ADVANCED で選びます。親の `/delegate` が拒否された場合、親は拒否理由を報告して止まります。Dashboard からの起動は利用者が行います。
+
 ## Codex child と MCP 承認
 
 親付きの Codex child は無人実行のため既定で `--ask-for-approval never` です。`AGENTSTACK_CODEX_CHILD_APPROVAL` でこの値を変更できます。NEW AGENT の親なし起動と、その記録があるセッションの再開では承認引数を省略します。Codex は overlay を適用した `config.toml` の `approval_policy` に従い、未設定なら自身の既定値を使います。親なし起動の記録がない既存セッションの再開には、従来の子の承認設定を適用します。

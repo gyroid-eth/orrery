@@ -210,8 +210,16 @@ class SessionActions:
             await self.announce_restart(dict(type="session-action-restart", session=name,
                                              operation=operation, state=state, result=result))
 
-    async def row(self, name, ref=None):
-        answer = await self.dashboard("/api/agents", timeout=12)
+    async def row(self, name, ref=None, *, live=False):
+        if live:
+            try:
+                answer = await self.dashboard("/api/agents?scope=live", timeout=12)
+                if not isinstance(answer, dict) or not isinstance(answer.get("agents"), list):
+                    raise ValueError("Invalid roster")
+            except (ClientError, ValueError, TypeError, KeyError, AttributeError):
+                answer = await self.dashboard("/api/agents", timeout=12)
+        else:
+            answer = await self.dashboard("/api/agents", timeout=12)
         candidates = [row for row in answer["agents"] if row.get("name") == name
                       and (not self.fresh or all(row.get(k) == v for k, v in (ref or {}).items()))]
         if len(candidates) > 1:
@@ -219,10 +227,12 @@ class SessionActions:
         row = candidates[0] if candidates else None
         return row if row and all(row.get(k) == v for k, v in (ref or {}).items()) else None
 
-    async def _require_row(self, name, ref):
+    async def _require_row(self, name, ref, *, live=False):
         for retry in (False, True):
             try:
-                row = await self.row(name, ref)
+                row = await self.row(name, ref, live=live)
+                if row is None and live and not self.fresh:
+                    row = await self.row(name, ref)
                 if row:
                     return row
                 problem = "The session could not be found in Telemetry"
@@ -253,7 +263,12 @@ class SessionActions:
         deadline = time.monotonic() + WAIT_SECONDS
         while (remaining := deadline - time.monotonic()) > 0:
             try:
-                row = await asyncio.wait_for(self.row(original["name"], ref), remaining)
+                row = await asyncio.wait_for(self.row(original["name"], ref, live=not permission), remaining)
+                if row is None and not permission and not self.fresh:
+                    # Live scope omits legacy finished terminals. Confirm the
+                    # disappearance before treating an Exit as complete.
+                    row = await asyncio.wait_for(self.row(original["name"], ref),
+                                                 max(0, deadline - time.monotonic()))
             except Refused:
                 raise
             except (OSError, ClientError, TimeoutError, KeyError, ValueError):
@@ -375,7 +390,7 @@ class SessionActions:
         before = result = None
         try:
             before = self._notify_session_change(name)
-            row = await self._require_row(name, ref)
+            row = await self._require_row(name, ref, live=action in {"exit", "effort"})
             if original is not None and not same(original, row, TARGET):
                 raise Refused("The session changed. Refresh to continue")
             if desktop_expected and any(row.get(key) != value for key, value in desktop_expected.items()):
