@@ -335,7 +335,7 @@ async def test_successful_exit_retires_the_candidate_and_fences_inflight_evidenc
             exiting.set()
             await finish_exit.wait()
             return {"ok": True}
-        assert path == "/api/agents"
+        assert path in ("/api/agents", "/api/agents?scope=live")
         return {"agents": [agent(now[0], generation=launch) | (
             {"running": False, "category": "gone"} if finish_exit.is_set() else {})]}
 
