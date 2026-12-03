@@ -7,6 +7,52 @@ from mobile_session import MobileSessions
 from session_actions import SessionActions
 
 
+@pytest.mark.parametrize("fresh", [False, True])
+def test_live_lookup_and_unsupported_scope_fallback(fresh):
+    async def run():
+        calls = []
+        ref = {"mail_instance_id": "a" * 32, "mail_agent_id": 9} if fresh else {}
+        row = {**roster_row(running=True), **ref}
+        async def dashboard(path, payload=None, *, timeout):
+            calls.append(path)
+            if path.endswith("?scope=live"):
+                return {"scope": "live", "agents": [row]}
+            return {"agents": [row]}
+        actions = SessionActions(dashboard, fresh=fresh)
+        assert await actions.row(NAME, ref, live=True) == row
+        assert calls == ["/api/agents?scope=live"]
+
+        async def older(path, payload=None, *, timeout):
+            calls.append(path)
+            if path.endswith("?scope=live"):
+                raise ValueError("unsupported query")
+            return {"agents": [row]}
+        calls.clear()
+        actions.dashboard = older
+        assert await actions.row(NAME, ref, live=True) == row
+        assert calls == ["/api/agents?scope=live", "/api/agents"]
+    asyncio.run(run())
+
+
+def test_legacy_exit_polls_live_and_confirms_finished_in_full_roster(monkeypatch):
+    monkeypatch.setattr("session_actions.WAIT_STEP", 0)
+    async def run():
+        original = roster_row(running=True)
+        finished = {**original, "running": False, "category": "finished"}
+        gone = {**original, "running": False, "category": "gone"}
+        calls = []
+        async def dashboard(path, payload=None, *, timeout):
+            calls.append(path)
+            if path.endswith("?scope=live"):
+                return {"scope": "live", "agents": [original] if calls.count(path) <= 2 else []}
+            return {"agents": [finished if calls.count(path) == 1 else gone]}
+        result = await SessionActions(dashboard)._wait_stopped(original, {}, False)
+        assert result == gone
+        assert calls == ["/api/agents?scope=live"] * 3 + ["/api/agents"] + [
+            "/api/agents?scope=live", "/api/agents"]
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("advertised", [False, True])
 @pytest.mark.parametrize("action", ["exit", "computer_use"])
 def test_api_61_requires_launch_proof_only_with_the_session_capability(advertised, action):
@@ -18,7 +64,7 @@ def test_api_61_requires_launch_proof_only_with_the_session_capability(advertise
                 return {"api": 61, **(
                     {"session_action_revision": True} if advertised else {}
                 )}
-            if path == "/api/agents":
+            if path in ("/api/agents", "/api/agents?scope=live"):
                 row = roster_row(running=not any(path == "/api/exit" for path, _ in writes))
                 row.pop("session_action_revision", None)
                 return {"agents": [row]}
@@ -51,7 +97,7 @@ def test_desktop_and_phone_share_exclusion_and_progress(first):
         writes = []
 
         async def dashboard(path, payload=None, *, timeout):
-            if path == "/api/agents":
+            if path in ("/api/agents", "/api/agents?scope=live"):
                 return {"agents":[roster_row(running=not allow_exit.is_set())]}
             writes.append((path, payload))
             assert path == "/api/exit"
@@ -96,7 +142,7 @@ def test_desktop_restart_announcement_is_queued_before_phone_can_stop_the_pane()
                 await allow_announcement.wait()
 
         async def dashboard(path, payload=None, *, timeout):
-            if path == "/api/agents":
+            if path in ("/api/agents", "/api/agents?scope=live"):
                 return {"agents":[roster_row(running="/api/exit" not in writes)]}
             writes.append(path)
             if path == "/api/exit":
@@ -125,7 +171,7 @@ def test_effort_is_one_live_write_without_stopping_or_resuming():
         row = dict(roster_row(running=True), effort_live=True)
 
         async def dashboard(path, payload=None, *, timeout):
-            if path == "/api/agents":
+            if path in ("/api/agents", "/api/agents?scope=live"):
                 return {"agents": [row]}
             writes.append((path, payload))
             return {"ok": True, "result": "effort", "value": payload["effort"],

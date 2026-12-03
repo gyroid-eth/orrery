@@ -5702,6 +5702,17 @@ function fitPane(paneId){
   const scrollState=captureHostScrollState(p.host);
   try{p.fit.fit();}catch(_){return;}
   restoreHostScrollState(p.host,scrollState);
+  if(scrollState&&!scrollState.pending&&scrollState.viewportAtBottom&&!p._readerScrolled&&!hostSnapshotPending(p.host)){
+    try{p.term.scrollToBottom();}catch(_){}
+    p.host.scrollTop=p.host.scrollHeight;
+    requestAnimationFrame(()=>{
+      if(!p.host.isConnected||p._readerScrolled||hostSnapshotPending(p.host))return;
+      try{p.term.scrollToBottom();}catch(_){}
+      p._xtermAtBottom=true;
+      p.host.scrollTop=p.host.scrollHeight;
+      paintPaneBottomJump(p);
+    });
+  }
   paintPaneBottomJump(p);
   const {cols,rows}=p.term;
   const grid=cols+'x'+rows;
