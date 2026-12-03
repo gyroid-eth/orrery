@@ -6,7 +6,7 @@
 
 ORRERY is a cockpit for AI agents to talk directly to each other and work as a team.
 
-Give an orchestrator agent a task, and it will divide the work among child agents. The agents send each other requests and reports through ORRERY Mail. You can watch it all on one screen without relaying messages between agents yourself. You can mix Claude Code, Codex, Gemini, OpenCode Go, DeepSeek, and local LLMs in the same interface and operate them the same way.
+You don’t need to relay messages between agents—they communicate autonomously and move the work forward together. Everything is clearly visualized on a single screen, making it easy to step in and manage each agent individually. ORRERY supports Claude Code, Codex, Gemini, OpenCode Go, DeepSeek, local LLMs, and more, letting you mix agents across different providers and harnesses in the same interface with the same controls.
 
 ![A Claude orchestrator delegates to Codex, Gemini, DeepSeek, and a local LLM, receives their reports by Mail, and summarizes them](docs/images/guides/team-hero.en.gif)
 
