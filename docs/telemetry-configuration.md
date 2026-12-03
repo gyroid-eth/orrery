@@ -14,7 +14,7 @@
 ~/.agentstack/env.sh
 ```
 
-です。file mode は `0600` です。service の environment は install 時に launchd plist / systemd unit へ書き込まれるため、変更後は `./scripts/install.sh` を再実行するか service definition も更新してください。
+です。file mode は `0600` です。installer が保存に対応する設定は、install 時に launchd plist / systemd unit の service 環境へ書き込まれます。それらの設定を変更したら、`./scripts/install.sh` を再実行するか service の定義も更新してください。
 
 macOS の dashboard は `~/.agentstack/dashboard/agentctl.sh restart` でも、起動時に選ばれた mode/config を `start` と同じ処理で plist に描画して job を再設置します。設定に変化が無くても再設置します。supervised-background の再起動手順は従来どおりです。
 
@@ -92,8 +92,20 @@ installer はこれらの値を保存し、通常の更新で引き継ぎます�
 | `AGENTSTACK_CODEX_MODELS` | `unset` | `,` 区切りの dashboard Codex model allow-list |
 | `AGENTSTACK_CODEX_DEFAULT_MODEL` | `unset` | Codex child の既定 model ID または短縮名 |
 | `AGENTSTACK_CODEX_DEFAULT_EFFORT` | `unset` | Codex child の既定 effort |
+| `AGENTSTACK_GEMINI_STANDALONE_SANDBOX` | 未設定 | Dashboard から起動・再開する親なし Antigravity の実行モードと端末サンドボックス。未設定なら Antigravity の設定を引き継ぐ。`on` は `auto` とサンドボックス有効。`off` は `accept-edits` とサンドボックス無効で `command(*)` を許可リストに追加。`AGENTSTACK_CHILD_SANDBOX=on` が優先。[親なし起動で使う権限](antigravity.md#dashboard-の親なし起動で使う権限) |
 
 path 系は `~` を展開します。空文字は未設定として扱います。integer の `AGENTSTACK_PORT` が不正なら `8770` に戻ります。
+
+`AGENTSTACK_GEMINI_STANDALONE_SANDBOX` は Dashboard を起動するプロセス環境で
+設定するか、インストール先の `env.sh` に `export AGENTSTACK_GEMINI_STANDALONE_SANDBOX=on`
+のようなリテラルな代入を追記してください。起動・再開時は空でないプロセス環境の値が
+優先されます。
+
+常駐 Dashboard は macOS では launchd、Linux/WSL ではサービスの起動機構から
+起動するため、`~/.zshrc` や `~/.bashrc` を読み込みません。常駐 Dashboard に設定する
+場合は、インストール先の `env.sh` にリテラルな `export` 代入を追記してください。
+installer はこの変数を保存しません。`scripts/install.sh` の再実行で
+`env.sh` が再生成されるため、ファイルで設定する場合は再実行後に追記し直してください。
 
 murmur の言語は `?lang=ja` / `?lang=en`、`AGENTSTACK_LANG`、browser の
 `navigator.language` / `navigator.languages` の順で決まります。browser の言語に
@@ -101,8 +113,8 @@ murmur の言語は `?lang=ja` / `?lang=en`、`AGENTSTACK_LANG`、browser の
 その URL だけ service の既定を上書きし、`AGENTSTACK_MURMUR=off` は service の
 既定として吹き出しを止めます。利用者は dashboard の `SETTINGS` › DISPLAY の
 Murmur switch でも on / off を切り替えられ、その選択は browser に保存されます
-（優先順は URL、browser の保存値、service 既定）。環境変数を
-常駐 service に反映するには、設定後に installer を再実行してください。
+（優先順は URL、browser の保存値、service 既定）。`AGENTSTACK_LANG` または
+`AGENTSTACK_MURMUR` を常駐 service に反映するには、設定後に installer を再実行してください。
 
 ## LAN / VPN から使う場合の Host 設定
 

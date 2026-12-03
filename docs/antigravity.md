@@ -86,6 +86,8 @@ test -d "$quota_runtime" && touch "$quota_runtime/antigravity-quota.enabled"
 `orrery-mail` が接続済みであることを確認し、Mail にはその `send_message` を使います。
 プロジェクト専用の MCP 定義を使う場合も、接続の確認場所は `/mcp` です。
 名簿への登録は別の処理です。MCP が見つからない、または承認が必要なら利用者に伝えます。
+`agent-start-gemini` から直接起動する場合は、CLI の `/config` の実行モードと
+`toolPermission` が適用されます。
 この対話起動は legacy runtime 用です。global runtime の
 `GEMINI_INTERACTIVE_RUNTIME_UNSUPPORTED` が出る場合は、対応する委任経路を使います。
 
@@ -212,6 +214,29 @@ Antigravity のカタログ項目と `/api/spawn` の起動処理を登録し、
 共通の画面に capability のマーカーや Resources 欄がない場合は Antigravity のタブを
 表示せず、起動を拒否した理由を Dashboard のログに記録します。
 
+### Dashboard の親なし起動で使う権限
+
+Dashboard から親なしで起動・再開する **Standalone** セッションは、既定で
+`~/.gemini/antigravity-cli/settings.json` の実行モードと端末サンドボックス設定を
+引き継ぎます。`enableTerminalSandbox` が未設定なら Antigravity の既定値が適用されます。
+既定で ORRERY が追加する許可は、管理対象の ORRERY Mail・画面・ブラウザーのツールに
+限られます。利用者の `allow`・`deny`・`ask` ルールは保持されます。
+
+- `AGENTSTACK_GEMINI_STANDALONE_SANDBOX=on` は `--mode auto --sandbox` を指定します。
+- `AGENTSTACK_GEMINI_STANDALONE_SANDBOX=off` は `accept-edits` で起動し、端末サンドボックスを無効にして、許可リストに `command(*)` を追加します。
+
+`AGENTSTACK_CHILD_SANDBOX=on` が優先されます。親なし用の設定が `off` でも
+`--mode auto --sandbox` を指定します。起動・再開の両方で、各変数は Dashboard
+プロセスの環境を先に読み、空または未設定ならインストール先の `env.sh` の
+リテラルな `export` 代入を参照します。
+
+常駐 Dashboard は macOS では launchd、Linux/WSL ではサービスの起動機構から
+起動するため、`~/.zshrc` や `~/.bashrc` を読み込みません。常駐 Dashboard に設定する
+場合は、インストール先の `env.sh` にリテラルな `export` 代入を追記してください。
+installer は `AGENTSTACK_GEMINI_STANDALONE_SANDBOX` を保存しません。`env.sh` に
+この変数を設定する場合は、`scripts/install.sh` の再実行でファイルが再生成されたあとに
+`export` の行を追記し直してください。
+
 ## Dashboard controls
 
 管理された対話型 Antigravity では、親なしの **Standalone** と委任された子の両方で、
@@ -230,8 +255,6 @@ stream-json の子には、直前に確認した `agy` に `SIGINT` を送り、
 委任された Antigravity の子は、対話型でも stream-json でも、既定で `accept-edits` と terminal sandbox 無効で起動します。`accept-edits` は作業領域の編集を自動承認し、ORRERY はセッションの許可リストに `command(*)` を追加します。CLI の明示的な拒否・確認ルールが優先され、MCP にはツールごとの権限ルールが適用されます。stream-json では、対話での承認が必要な呼び出しは失敗します。
 
 installer に `--child-sandbox on` を渡すと、子の起動時と対応する対話セッションの再開時に ORRERY が `--mode auto --sandbox` を指定します。Auto と terminal sandbox の利用可否はアカウントとホストの対応状況に依存します。[子の sandbox 設定](telemetry-configuration.md#child-spawn) · [Google の CLI 権限ガイド](https://antigravity.google/docs/permissions?tab=cli)
-
-`agent-start-gemini` から直接起動する場合は、CLI の `/config` の実行モードと `toolPermission` が適用されます。dashboard の管理付き **Standalone** 対話起動では、ORRERY が `--mode auto --sandbox` を指定します。
 
 In a measured macOS run using Antigravity CLI 1.1.27, headless `view_file`
 inside the delegated worktree was auto-denied until `read_file` was explicitly
