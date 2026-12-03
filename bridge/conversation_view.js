@@ -237,10 +237,11 @@
     const tablePositions=new Map();
     let toolGroups=[],toolSerial=0;
     const toolGroupFor=new Map();
-    let submissions=[],submissionTimer=0,flashTimer=0,readSequence=0;
+    let submissions=[],submissionTimer=0,flashTimer=0,readSequence=0,coalescingRecord=null;
     const sending=new Map();
     const observedIds=new Set(),matchedSubmissions=new Set(),pendingEl=el('.conversation-pending');
     const normalizePrompt=text=>(root.OrreryConversationMarkdown?.submissionText(text)??text).replace(/\s+/gu,' ').trim();
+    const COALESCING_MS=5000;
     function splitImageMarkers(event,text=event.text){
       let body=text;
       const prefix=[],count=event.input_image_count;
@@ -454,11 +455,12 @@
           for(const [part,value] of Object.entries(copy)){
             const span=label.querySelector('.conversation-submission-'+part);if(span.textContent!==value)span.textContent=value;
           }
+          const dismissible=state==='late'||state==='unmatched';
           let dismiss=label.querySelector('.conversation-submission-dismiss');
-          if(item.unmatched&&!dismiss){
-            dismiss=document.createElement('button');dismiss.type='button';dismiss.className='oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text conversation-submission-dismiss';dismiss.textContent='Dismiss';dismiss.setAttribute('aria-label','Dismiss unmatched send receipt');
+          if(dismissible&&!dismiss){
+            dismiss=document.createElement('button');dismiss.type='button';dismiss.className='oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text conversation-submission-dismiss';dismiss.textContent='Dismiss';dismiss.setAttribute('aria-label','Dismiss send receipt');
             dismiss.addEventListener('click',()=>{keepReaderFocus(row);submissions=submissions.filter(entry=>entry.id!==item.id);renderSubmissions();});label.appendChild(dismiss);
-          }else if(!item.unmatched&&dismiss){keepReaderFocus(dismiss);dismiss.remove();}
+          }else if(!dismissible&&dismiss){keepReaderFocus(dismiss);dismiss.remove();}
           const note=row.querySelector('.conversation-submission-note');note.hidden=!item.unmatched;
           const noteText=item.unmatched?'Check the conversation above.':'';if(note.textContent!==noteText)note.textContent=noteText;
           note.title=item.unmatched?'A user record arrived after this send, but it cannot be matched to this text.':'';
@@ -476,7 +478,7 @@
       for(const [row,origin] of flights)motion?.flyPrompt(row,origin);
     }
     function clearSubmissions(){
-      submissions=[];sending.clear();observedIds.clear();matchedSubmissions.clear();broadcasted.clear();clearTimeout(submissionTimer);clearTimeout(flashTimer);
+      submissions=[];coalescingRecord=null;sending.clear();observedIds.clear();matchedSubmissions.clear();broadcasted.clear();clearTimeout(submissionTimer);clearTimeout(flashTimer);
       flashTimer=0;screen.classList.remove('conversation-just-submitted');renderSubmissions();
     }
     function recoverQueuedPrompt(event,eligible,ts){
@@ -502,39 +504,186 @@
       const [{receipt,text}]=matches;
       return {receipt,event:{...event,kind:'text',text,mail:[{...mail,body:body.slice(0,-text.length).trimEnd()}],queued_notice:undefined}};
     }
-    function reconcileSubmissions(incoming,direction,sequence){
+    const lineText=text=>text.replace(/\r\n?/g,'\n');
+    const distinctPlain=body=>body.replace(/\s/gu,'').length>=8;
+    function coalescingText(event){
+      if(event.role!=='user'||event.kind!=='text'||event.truncated||event.queued_notice||event.mail?.length
+          ||event.input_image_count||event.input_images||event.references?.length)return '';
+      return lineText(event.text);
+    }
+    function receiptBody(item){
+      return item.matchable&&item.raw&&!item.attachments?.length&&!(item.broadcastCount>1)?lineText(item.raw):'';
+    }
+    function sameReference(sent,record){
+      return sent&&record&&sent.agent===record.agent&&sent.id===record.id&&sent.role===record.role&&sent.quote===record.quote;
+    }
+    function matchingReceiptTail(index,remaining,accepts,{plain=false,previousAt=-Infinity}={}){
+      const group=[];
+      for(let next=index;next<submissions.length;next++){
+        const item=submissions[next],body=receiptBody(item);
+        if(!accepts(item)||item.at<=previousAt||!body.trim()||body.startsWith('Reference: ')
+            ||plain&&!distinctPlain(body))return [];
+        group.push(item);
+        if(remaining===body)return group;
+        if(!remaining.startsWith(body+'\n'))return [];
+        remaining=remaining.slice(body.length+1);
+        previousAt=item.at;
+      }
+      return [];
+    }
+    function coalescedSubmissions(body,eligible,isRecent,canJoin){
+      if(!body)return [];
+      const parse=root.OrreryConversationReply?.parse;
+      const record=parse?.(body);
+      if(!record&&providerLabel!=='Antigravity')return [];
+      // For a new record, require the entire input and a unique run of recent
+      // sends. A plain sequence of very short fragments is too ambiguous.
+      const plausible=new Set(eligible.filter(isRecent));
+      let match=[];
+      for(const [index,first] of submissions.entries()){
+        if(!plausible.has(first))continue;
+        const raw=receiptBody(first);
+        if(!raw||!record&&(raw.startsWith('Reference: ')||!distinctPlain(raw)))continue;
+        const sent=parse?.(raw);
+        if(record&&!sameReference(sent,record))continue;
+        const prefix=record?sent.reply:raw,text=record?record.reply:body;
+        if(!text.startsWith(prefix+'\n'))continue;
+        // A coalesced record can keep the first send's timestamp.
+        const tail=matchingReceiptTail(index+1,text.slice(prefix.length+1),
+          item=>canJoin(item)&&item.at-first.at<=COALESCING_MS,{plain:!record,previousAt:first.at});
+        if(!tail.length)continue;
+        if(match.length)return [];
+        match=[first,...tail];
+      }
+      return match;
+    }
+    function appendedText(previous,body,ts,direction){
+      if(providerLabel!=='Antigravity'||direction!=='newer'||ts!==previous.ts||!body.startsWith(previous.body+'\n'))return '';
+      return body.slice(previous.body.length+1);
+    }
+    function canAppend(item,previous,sequence,now){
+      return item.at>previous.at&&item.at<=now&&now-item.at<=COALESCING_MS
+        &&item.at-previous.at<=COALESCING_MS&&sequence>=item.nextRead;
+    }
+    function appendedSubmissions(previous,tail,sequence){
+      const start=submissions.findIndex(item=>item.at>previous.at),now=Date.now();
+      if(start<0)return [];
+      // The record retains the first send's timestamp. Require a later send
+      // and a read that started after it, rather than comparing it to that timestamp.
+      return matchingReceiptTail(start,tail,item=>canAppend(item,previous,sequence,now),{previousAt:previous.at});
+    }
+    function deferAppend(previous,tail,event,sequence){
+      if(submissions.some(item=>item.at>previous.at))return null;
+      const now=Date.now();
+      const pending=[...sending.values()].filter(item=>canAppend(item,previous,sequence,now));
+      if(pending.length!==1||receiptBody(pending[0])!==tail||tail.startsWith('Reference: '))return null;
+      return {...previous,deferred:{attemptId:pending[0].attemptId,event,sequence}};
+    }
+    function recordKey(event){
+      // Native Antigravity ids locate JSONL bytes. A step and its block
+      // stay the same when an earlier line changes length.
+      return Number.isSafeInteger(event.step_index)?'step:'+event.step_index+':'+event.id.split(':').at(-1):event.id;
+    }
+    function receiptHistory(attemptId){
+      const deferred=coalescingRecord?.deferred;
+      const history=[...events.values()];
+      if(!deferred||deferred.attemptId!==attemptId)return history;
+      return history.map(event=>recordKey(event)===coalescingRecord.key&&lineText(event.text)===coalescingRecord.body?
+        {...event,text:deferred.event.text}:event);
+    }
+    function rememberCoalescingRecord(event,body,ts,matched,appended,recent){
+      if(providerLabel!=='Antigravity'||!body||!Number.isFinite(ts))return;
+      if(!appended&&!recent)return;
+      const receipt=matched[0];
+      if(!appended&&matched.length===1&&body!==receiptBody(receipt)){
+        const parse=root.OrreryConversationReply?.parse;
+        const sent=parse?.(receiptBody(receipt)),record=parse?.(body);
+        if(!sameReference(sent,record)||sent.reply!==record.reply)return;
+      }
+      coalescingRecord={key:recordKey(event),body,ts,at:matched.at(-1).at};
+    }
+    function reconcileSubmissions(incoming,direction,sequence,replayed=null){
       const landings=[];
-      if(!submissions.length)return landings;
+      if(coalescingRecord&&Date.now()-coalescingRecord.at>COALESCING_MS)coalescingRecord=null;
+      if(!submissions.length&&!coalescingRecord)return landings;
       let repairedRows=false;
       // A cursor page is append-only: a record it returns at a cursor is new
       // to this reader even when the poll that carried it began before Enter.
       // A snapshot repeats its whole window, so the same whole-second
       // timestamp there may still name a record written before the send.
       const appendOnly=mode==='cursor';
-      for(let event of incoming){
-        if(event.role!=='user'||event.kind!=='text'&&!event.queued_notice||matchedSubmissions.has(event.id))continue;
-        const ts=Date.parse(event.ts),text=normalizePrompt(event.text),imageText=imagePromptText(event);
+      const order=new Map(incoming.map((event,index)=>[recordKey(event),index]));
+      const confirmedIndex=order.get(coalescingRecord?.key),confirmedAt=coalescingRecord?.at;
+      const canCompete=(key,index,candidateIndex)=>!replayed?.has(key)||(candidateIndex??Infinity)<index;
+      for(const [index,original] of incoming.entries()){
+        let event=original;
+        const key=recordKey(event),body=coalescingText(event),ts=Date.parse(event.ts);
+        const candidateIndex=coalescingRecord&&order.get(coalescingRecord.key);
+        // A recovery page can reveal a previously hidden user row before the
+        // candidate. Only an already seen row before it is safe to ignore.
+        if(coalescingRecord&&direction!=='older'&&event.role==='user'&&key!==coalescingRecord.key
+            &&canCompete(key,index,candidateIndex)
+            &&ts>=coalescingRecord.ts)coalescingRecord=null;
+        let appended=[];
+        if(coalescingRecord?.key===key&&direction!=='older'&&coalescingRecord.body!==body){
+          const previous=coalescingRecord;
+          // A revision seen before its send (or with a different body) must
+          // stay ineligible when history repeats it later.
+          coalescingRecord=null;
+          const tail=appendedText(previous,body,ts,direction);
+          const competing=incoming.some((other,otherIndex)=>{
+            if(other.role!=='user')return false;
+            const otherKey=recordKey(other);
+            return otherKey!==key&&canCompete(otherKey,otherIndex,index)&&Date.parse(other.ts)>=previous.ts;
+          });
+          if(tail&&!competing){
+            const deferred=previous.deferred;
+            if(deferred){
+              if(deferred.event.text===event.text){
+                if(sending.has(deferred.attemptId))coalescingRecord=previous;
+                else{
+                  appended=appendedSubmissions(previous,tail,deferred.sequence);
+                  if(appended.length!==1||appended[0].attemptId!==deferred.attemptId)appended=[];
+                }
+              }
+            }else{
+              appended=appendedSubmissions(previous,tail,sequence);
+              if(!appended.length)coalescingRecord=deferAppend(previous,tail,event,sequence);
+            }
+          }
+        }
+        if(event.role!=='user'||event.kind!=='text'&&!event.queued_notice
+            ||matchedSubmissions.has(key)&&!appended.length)continue;
+        const text=normalizePrompt(event.text),imageText=imagePromptText(event);
         const fraction=/\.(\d+)(?:Z|[+-]\d\d:\d\d)$/.exec(event.ts||'');
         const secondsOnly=!fraction||!/[1-9]/.test(fraction[1]);
+        const coarseSameSecond=item=>secondsOnly&&Number.isFinite(ts)&&ts===Math.floor(item.at/1000)*1000;
+        // Carry this exclusion into send confirmation if it is still pending.
+        // Becoming visible cannot make an earlier row evidence of a later send.
+        if(confirmedIndex!==undefined&&index<confirmedIndex){
+          for(const item of [...submissions,...sending.values()]){
+            if(item.at>confirmedAt&&coarseSameSecond(item))item.known.add(key);
+          }
+        }
         for(const item of submissions){
-          const coarseSameSecond=secondsOnly&&Number.isFinite(ts)&&ts===Math.floor(item.at/1000)*1000;
+          const sameSecond=coarseSameSecond(item);
           // A response begun before this send cannot later promote its old
           // user IDs just because Hermes repeats them in a newer snapshot.
-          if(direction==='older')item.known.add(event.id);
-          else if(sequence<item.nextRead&&!item.known.has(event.id)){
-            if(coarseSameSecond&&!appendOnly){
-              item.uncertain.add(event.id);
+          if(direction==='older')item.known.add(key);
+          else if(sequence<item.nextRead&&!item.known.has(key)){
+            if(sameSecond&&!appendOnly){
+              item.uncertain.add(key);
               if(item.text===text||item.text===imageText||event.truncated&&text.length>=256&&item.text.startsWith(text))item.unmatched=true;
-            }else if(!(Number.isFinite(ts)&&(ts>=item.at||appendOnly&&coarseSameSecond)))item.known.add(event.id);
+            }else if(!(Number.isFinite(ts)&&(ts>=item.at||appendOnly&&sameSecond)))item.known.add(key);
           }
         }
         if(direction==='older')continue;
+        const unseen=item=>!item.known.has(key)&&!item.uncertain.has(key);
         const eligible=submissions.filter(item=>{
-          if(item.known.has(event.id)||item.uncertain.has(event.id))return false;
+          if(!unseen(item))return false;
           if(!Number.isFinite(ts))return sequence>=item.nextRead&&direction==='newer';
           if(ts>=item.at)return true;
-          const coarseSameSecond=secondsOnly&&ts===Math.floor(item.at/1000)*1000;
-          return coarseSameSecond&&(appendOnly||sequence>=item.nextRead);
+          return coarseSameSecond(item)&&(appendOnly||sequence>=item.nextRead);
         });
         let candidates=event.kind==='text'?eligible.filter(item=>item.matchable&&!event.truncated&&item.text===text):[];
         // Prefer a literal exact match before trying a known attachment wrapper.
@@ -543,9 +692,9 @@
         // not part of the send's identity (Antigravity rewrites it).  Only a
         // complete record can use this structural comparison; a truncated
         // reply keeps the existing length and ambiguity guards below.
+        const referenceMatch=item=>item.raw&&root.OrreryConversationReply?.matches?.(item.raw,event.text);
         if(!candidates.length&&event.kind==='text'&&!event.truncated){
-          candidates=eligible.filter(item=>item.matchable&&item.raw&&
-            root.OrreryConversationReply?.matches?.(item.raw,event.text));
+          candidates=eligible.filter(item=>item.matchable&&referenceMatch(item));
         }
         if(!candidates.length&&event.truncated&&text.length>=256){
           candidates=eligible.filter(item=>item.text.startsWith(text));
@@ -562,21 +711,38 @@
             event=repaired;candidates=[recovery.receipt];
           }
         }
-        if(candidates.length){
-          const receipt=candidates[0];
-          const record=rawRows().find(row=>row.dataset.eventId===event.id);
+        const isRecent=item=>(ts>=item.at||coarseSameSecond(item))&&ts-item.at<=COALESCING_MS;
+        const matched=appended.length?appended:candidates.length?[candidates[0]]:
+          coalescedSubmissions(body,eligible,isRecent,item=>unseen(item)&&(ts>=item.at||sequence>=item.nextRead));
+        if(matched.length){
+          const receipt=matched[0];
+          let record=rawRows().find(row=>row.dataset.eventId===event.id);
+          if(appended.length&&events.has(event.id)&&events.get(event.id).text!==event.text){
+            retainedBytes+=byteSize(event)-byteSize(events.get(event.id));events.set(event.id,event);
+            if(record){keepReaderFocus(record);const updated=draw(event);record.replaceWith(updated);record=updated;repairedRows=true;}
+          }
+          rememberCoalescingRecord(event,body,ts,matched,appended.length,isRecent(receipt));
           const pending=[...pendingEl.children].find(row=>row.dataset.submissionId===receipt.id);
           const flight=pending&&motion?.promptPosition(pending);
           if(record&&flight)landings.push([record,flight]);
           if(receipt.broadcastCount>1){
-            broadcasted.set(event.id,receipt.broadcastCount);
+            broadcasted.set(key,receipt.broadcastCount);
             showRecordedBroadcast(record,receipt.broadcastCount);
           }
-          submissions.splice(submissions.indexOf(receipt),1);matchedSubmissions.add(event.id);
+          // A later complete record makes older, incompatible receipts
+          // dismissible. Keep them eligible for a delayed exact record.
+          if(!event.truncated&&Number.isFinite(ts)){
+            for(const item of eligible){
+              if(item.at<receipt.at&&item.at<ts
+                  &&!(item.matchable&&(item.text===text||item.text===imageText||referenceMatch(item))))item.unmatched=true;
+            }
+          }
+          const consumed=new Set(matched);
+          submissions=submissions.filter(item=>!consumed.has(item));matchedSubmissions.add(key);
         }else if(eligible.length&&event.kind==='text'){
           // A new user record exists, but we cannot assert which send it is.
           // Keep the receipt without claiming that no record has arrived.
-          eligible[0].unmatched=true;matchedSubmissions.add(event.id);
+          eligible[0].unmatched=true;matchedSubmissions.add(key);
         }
       }
       if(repairedRows)updateReferenceCards();
@@ -617,7 +783,7 @@
         if(event)reference(event,ref.path||ref.label,'file',()=>preview.close());
       }:null});
     const stopPathLinks=root.OrreryConversationMarkdown?.observePaths?.(panel,source);
-    let enabled=false,opened=false,automaticOpening=false,agent='',generation=0,controller=null,timer=0,busy=false,sessionReloadAttempted=false;
+    let enabled=false,opened=false,automaticOpening=false,agent='',generation=0,controller=null,timer=0,busy=false,sessionReloadAttempted=false,invalidCursor=null;
     let before=null,after=null,hasOlder=false,mode='',newCount=0,events=new Map();
     let presented=true,lastPosition=null,lastWidth=0,lastHeight=0,lastFocused=null;
     let layoutTimer=0,layoutFrame=0,layoutPending=false,restoring=false,userScrolling=false,layoutStarted=0;
@@ -695,7 +861,7 @@
     function modeMessage(text){if(!text&&document.activeElement===modeInfo&&opened)scroll.focus({preventScroll:true});modeInfo.title=text;modeInfo.setAttribute('aria-label',text);paintStatus();}
     function resetReplyMotion(){lastReplyPoll=null;motion?.stop();}
     function stop(keepFollow=false){resetReplyMotion();clearReferenceFlash();referenceJump=null;clearTimeout(timer);clearTimeout(jumpTimer);timer=jumpTimer=0;sessionReloadAttempted=false;endTemporary();if(controller)controller.abort();controller=null;generation++;busy=holding=false;cancelEarlier();if(!keepFollow)followPending=false;}
-    function clear({keepSubmissions=false}={}){hideSelection();closeNotice();noticeState={text:'',label:''};endTemporary();tablePositions.clear();toolGroups=[];toolGroupFor.clear();stepView?.reset();if(!keepSubmissions)clearSubmissions();lastPosition=null;clearTimeout(jumpTimer);jumpTimer=0;preview?.close();preview?.resetInline();events.clear();keepReaderFocus(eventsEl);eventsEl.replaceChildren();motion?.stopReply();liveRow=null;liveSample=null;seenLiveText=revealedLiveText='';before=after=null;hasOlder=false;newCount=0;mode='';modeMessage('');paused=false;followPending=false;retainedBytes=0;earlier.hidden=true;retry.hidden=true;empty.hidden=false;empty.textContent='Loading conversation…';position();}
+    function clear({keepSubmissions=false}={}){hideSelection();closeNotice();noticeState={text:'',label:''};endTemporary();tablePositions.clear();toolGroups=[];toolGroupFor.clear();stepView?.reset();if(!keepSubmissions)clearSubmissions();lastPosition=null;clearTimeout(jumpTimer);jumpTimer=0;preview?.close();preview?.resetInline();events.clear();keepReaderFocus(eventsEl);eventsEl.replaceChildren();motion?.stopReply();liveRow=null;liveSample=null;seenLiveText=revealedLiveText='';before=after=invalidCursor=null;hasOlder=false;newCount=0;mode='';modeMessage('');paused=false;followPending=false;retainedBytes=0;earlier.hidden=true;retry.hidden=true;empty.hidden=false;empty.textContent='Loading conversation…';position();}
     const tableKey=(article,index)=>JSON.stringify([article.dataset.eventId,index]);
     function saveTables(){
       if(tableMutating)return;
@@ -1095,7 +1261,7 @@
         content.appendChild(text);
       }
       if(live)return article;
-      if(human)showRecordedBroadcast(article,broadcasted.get(event.id)||0);
+      if(human)showRecordedBroadcast(article,broadcasted.get(recordKey(event))||0);
       if(event.truncated){const note=document.createElement('div');note.className='conversation-truncated';note.textContent='Long message shortened in this reader.';article.appendChild(note);}
       const target=article.querySelector('.conversation-text')||byline;
       if(jumpToEvent){
@@ -1204,9 +1370,58 @@
       return {...pages[pages.length-1],events,before:oldest.before,has_older:oldest.has_older,
         skipped_large_record:pages.some(page=>page.skipped_large_record===true)};
     }
+    function repeatsLoadedStep(incoming){
+      const keys=new Set(incoming.filter(event=>Number.isSafeInteger(event?.step_index)&&
+        typeof event.id==='string').map(recordKey));
+      return keys.size>0&&[...events.values()].some(event=>keys.has(recordKey(event)));
+    }
+    async function readConversationPage(name,options,direction,token){
+      let sequence=++readSequence;
+      if(direction==='older')return {page:await readOlder(name,options,token),sequence};
+      const canRecover=()=>direction==='newer'&&options.after&&providerLabel==='Antigravity'&&
+        token===generation&&!options.signal.aborted;
+      let page,retryLatest=false;
+      try{page=await source.read(name,options);}
+      catch(error){
+        if(error.code!=='invalid_cursor'||!canRecover())throw error;
+        retryLatest=true;
+      }
+      if(retryLatest||(canRecover()&&repeatsLoadedStep(page.events))){
+        // A rewrite can leave the old byte offset on a different valid line.
+        // Reread the latest page before publishing a repeated native step.
+        invalidCursor=options.after;after=null;
+        sequence=++readSequence;
+        page=await source.read(name,{signal:options.signal});
+      }
+      if(invalidCursor!==null){
+        // Native cursors carry the recording's identity before the offset.
+        // Dropping the offset must not carry receipts into another recording.
+        const nativeId=cursor=>/^([0-9a-f]{24}):\d+:\d+:\d+$/.exec(cursor)?.[1];
+        const prior=nativeId(invalidCursor);
+        if(prior&&nativeId(page.after)!==prior)throw Object.assign(new Error('New session'),{code:'history_changed'});
+      }
+      return {page,sequence};
+    }
+    function recoveryPrefix(previous,incoming){
+      const replayed=new Map(incoming.map(event=>[recordKey(event),event.id]));
+      // Keep the old pagination boundary only when the windows overlap at
+      // unchanged byte positions. A shift can leave the old cursor inside a line.
+      let overlap=false;
+      for(const event of previous){
+        const currentId=replayed.get(recordKey(event));
+        if(currentId===undefined)continue;
+        if(currentId!==event.id)return [];
+        overlap=true;
+      }
+      if(!overlap)return [];
+      const firstId=incoming[0].id,positions=new Intl.Collator(undefined,{numeric:true});
+      const start=previous.findIndex(event=>replayed.has(recordKey(event))||
+        positions.compare(event.id,firstId)>=0);
+      return previous.slice(0,start);
+    }
     async function load(direction='initial',op=null){
       if(!opened||!presented||!enabled||busy||!agent||paused&&direction==='newer'){endOp(op);return;}
-      const token=generation,name=agent,sequence=++readSequence,started=Date.now();
+      const token=generation,name=agent,started=Date.now();
       let pollAgain=true,reloadDelay=null;
       if(document.activeElement===retry)scroll.focus({preventScroll:true});
       controller=new AbortController();busy=true;retry.hidden=true;paintStatus();
@@ -1224,9 +1439,12 @@
         message('');
       }
       try{
-        const page=direction==='older'?await readOlder(name,options,token):await source.read(name,options);
+        const {page,sequence}=await readConversationPage(name,options,direction,token);
         waiting.delete(holder);
         if(token!==generation||!opened||!enabled)return;
+        const resynchronizing=invalidCursor!==null&&direction!=='older';
+        // A cursorless retry on a later poll still continues the loaded timeline.
+        if(resynchronizing)direction='newer';
         automaticOpening=false;
         holding=false;
         if(page.hold===true)last.hold=true;
@@ -1238,30 +1456,42 @@
         // catch-up pages before arming motion again.
         if(direction!=='older'&&presented&&!document.hidden&&(!page.has_newer||replySince!==null))lastReplyPoll=started;
         // The server saw no change since this cursor: keep every row as is.
-        if(page.unchanged===true&&direction==='newer'&&page.after===after){message('');return;}
+        if(!resynchronizing&&page.unchanged===true&&direction==='newer'&&page.after===after){message('');return;}
         const atBottom=nearBottom()||motion?.followingReply(),oldHeight=scroll.scrollHeight,oldTop=scroll.scrollTop,saved=anchor();
         const incoming=page.events.filter(event=>event&&typeof event.id==='string'&&typeof event.text==='string');
-        for(const event of incoming)observedIds.add(event.id);
+        const replayed=new Set();
+        for(const event of incoming){
+          const key=recordKey(event);
+          if(observedIds.has(key))replayed.add(key);
+          observedIds.add(key);
+        }
         const previousMode=mode;
         mode=page.mode||'cursor';
         providerLabel=({codex:'Codex',claude:'Claude',dsh:'dsh',hermes:'Hermes',antigravity:'Antigravity'})[page.provider]||providerLabel;
-        const fresh=['fresh_tail','snapshot'].includes(mode);
-        const additions=incoming.filter(event=>!events.has(event.id));
-        if(!fresh&&direction==='newer'&&!atBottom&&
-          (events.size+additions.length>MAX_EVENTS||retainedBytes+additions.reduce((n,event)=>n+byteSize(event),0)>MAX_BYTES)){
-          paused=true;paintLiveText();message('Updates paused at reader limit. Scroll to the bottom or select Latest to resume.','Updates paused');position();return;
+        const nativeSnapshot=['fresh_tail','snapshot'].includes(mode),fresh=nativeSnapshot||resynchronizing;
+        const previousRows=fresh?[...events.values()]:null;
+        const previousRecords=resynchronizing?new Map(previousRows.map(event=>[recordKey(event),event])):events;
+        const previousRecord=event=>previousRecords.get(resynchronizing?recordKey(event):event.id);
+        const additions=incoming.filter(event=>!previousRecord(event));
+        const prefix=resynchronizing?recoveryPrefix(previousRows,incoming):[];
+        const snapshot=resynchronizing?[...prefix,...incoming]:nativeSnapshot?incoming.slice(-200):null;
+        if(!nativeSnapshot&&direction==='newer'&&!atBottom){
+          const count=resynchronizing?snapshot.length:events.size+additions.length;
+          const bytes=(resynchronizing?snapshot:additions).reduce((n,event)=>n+byteSize(event),resynchronizing?0:retainedBytes);
+          if(count>MAX_EVENTS||bytes>MAX_BYTES){
+            paused=true;paintLiveText();message('Updates paused at reader limit. Scroll to the bottom or select Latest to resume.','Updates paused');position();return;
+          }
         }
-        // Native snapshots repeat their current window. Leave an identical
+        // Native snapshots and recovery reads repeat their window. Leave an identical
         // window attached so a poll neither clears a text selection nor lays
         // out every message again. Order and the complete event still matter.
-        const snapshot=fresh?incoming.slice(-200):null,previousRows=fresh?[...events.values()]:null;
         const unchangedSnapshot=fresh&&snapshot.length===previousRows.length&&snapshot.every((event,index)=>
-          event.id===previousRows[index].id&&JSON.stringify(event)===JSON.stringify(previousRows[index]));
+          event===previousRows[index]||event.id===previousRows[index].id&&JSON.stringify(event)===JSON.stringify(previousRows[index]));
         let replacement=null,reused,visiblePrefix='';
         const previewed=liveSample||(seenLiveText?{text:seenLiveText}:null);
         if(previewed&&direction!=='older'){
           const recorded=(fresh?snapshot:additions).filter(event=>assistantText(event)&&
-            (!events.has(event.id)||fresh&&events.get(event.id).text!==event.text));
+            (!previousRecord(event)||fresh&&previousRecord(event).text!==event.text));
           if(recorded.length){
             const matches=recorded.filter(event=>liveMatches(event,previewed));
             replacement=matches.length===1?matches[0]:null;
@@ -1278,7 +1508,7 @@
           }
         }
         const arrivingPrompts=[],arrivingReplies=[],arrivingMail=[];
-        const tail=fresh?snapshot.findLastIndex(event=>events.has(event.id)):-1;
+        const tail=fresh?snapshot.findLastIndex(event=>previousRecord(event)):-1;
         const selected=root.getSelection();
         const followReplies=replySince!==null&&direction==='newer'&&atBottom&&mode===previousMode&&
           (!fresh||tail>=0||!events.size)&&!(selected&&!selected.isCollapsed&&eventsEl.contains(selected.anchorNode));
@@ -1287,7 +1517,7 @@
         const arrivingIds=direction==='newer'&&atBottom?new Set(additions.map(event=>event.id)):null;
         const drawRecorded=event=>{
           const article=draw(event,event===replacement?reused:undefined);
-          if(arrivingIds?.has(event.id)&&article.classList.contains('conversation-human'))arrivingPrompts.push(article);
+          if(arrivingIds?.has(event.id)&&article.classList.contains('conversation-human'))arrivingPrompts.push([article,recordKey(event)]);
           if(arrivals?.has(event)){
             if(assistantText(event))arrivingReplies.push({article,prefix:event===replacement?visiblePrefix:''});
             if(event.mail?.length)arrivingMail.push(article);
@@ -1303,8 +1533,10 @@
           for(const event of snapshot){
             if(next.has(event.id))continue;
             next.set(event.id,event);bytes+=byteSize(event);
-            const same=JSON.stringify(previous.get(event.id))===JSON.stringify(event);
-            if(previous.has(event.id)){if(!same)changed=true;}else added++;
+            const prior=previous.get(event.id);
+            const same=prior===event||JSON.stringify(prior)===JSON.stringify(event);
+            if(prior&&!same)changed=true;
+            if(!previousRecord(event))added++;
             ordered.push(same&&existing.get(event.id)||drawRecorded(event));
           }
           if(changed||[...previous.keys()].some(id=>!next.has(id)))preview?.close();
@@ -1330,16 +1562,26 @@
           }
           retainedBytes+=additions.reduce((n,event)=>n+byteSize(event),0);
         }
-        if(direction!=='newer'){before=page.before;hasOlder=page.has_older===true;}
-        if(direction!=='older')after=page.after;
+        // The recovery page describes its own oldest row. Keep the pagination
+        // state if the loaded window still starts further back.
+        if(direction!=='newer'||(resynchronizing&&!prefix.length)){
+          before=page.before;hasOlder=page.has_older===true;
+        }
+        if(direction!=='older'){
+          after=page.after===invalidCursor?null:page.after;
+          if(resynchronizing){
+            if(after){invalidCursor=null;}
+            else{after=null;last.failed=true;}
+          }
+        }
         const trimmed=trim(direction!=='older');earlier.hidden=!hasOlder;
         if(!unchangedSnapshot)regroupTools(focusedGroup);
         paintActivity(getContext()||{},false);
         updateReferenceCards();
         for(const key of tablePositions.keys())if(!events.has(JSON.parse(key)[0]))tablePositions.delete(key);
         if(!unchangedSnapshot)restoreTables();
-        const landings=reconcileSubmissions(incoming,direction,sequence);
-        for(const article of arrivingPrompts)if(!matchedSubmissions.has(article.dataset.eventId))motion?.prompt(article);
+        const landings=reconcileSubmissions(incoming,direction,sequence,replayed);
+        for(const [article,key] of arrivingPrompts)if(!matchedSubmissions.has(key))motion?.prompt(article);
         for(const {article,prefix} of arrivingReplies)motion?.revealReply(article.querySelector('.conversation-text'),prefix);
         for(const article of arrivingMail)motion?.revealMail(article);
         empty.hidden=events.size>0||submissions.length>0||Boolean(liveRow);empty.textContent='No conversation messages in this portion yet.';
@@ -1350,12 +1592,12 @@
         else{restoreAnchor(saved,oldTop);newCount+=added;}
         for(const [row,flight] of landings)motion?.flyPrompt(row,flight,flight.remaining);
         modeMessage(mode==='snapshot'?page.notice||'Recent provider snapshot.':
-          fresh?(page.limited||trimmed?'Fresh · limited recent snapshot; earlier history and tools need telemetry support.':'Fresh · recent snapshot (up to 200 messages).'):
+          nativeSnapshot?(page.limited||trimmed?'Fresh · limited recent snapshot; earlier history and tools need telemetry support.':'Fresh · recent snapshot (up to 200 messages).'):
           page.notice||'');
         message(paused?'Reader window is bounded. Scroll to the bottom or select Latest to resume.':
-          trimmed&&!fresh?'Older loaded messages were released. Load earlier to read them again.':
+          trimmed&&!nativeSnapshot?'Older loaded messages were released. Load earlier to read them again.':
           page.skipped_large_record?'A large record was skipped. Load earlier to continue.':'',
-          paused?'Updates paused':trimmed&&!fresh?'Older released':page.skipped_large_record?'Record skipped':'');
+          paused?'Updates paused':trimmed&&!nativeSnapshot?'Older released':page.skipped_large_record?'Record skipped':'');
         position();if(direction==='initial'||direction==='newer'&&atBottom)remember(true);
         paintLiveText();
         if(direction!=='older')last.rows=added;
@@ -1498,12 +1740,20 @@
     listen(document,'oc:prompt-sending',event=>{
       const detail=event.detail;
       if(!opened||!enabled||detail?.name!==agent||typeof detail.attemptId!=='string'||typeof detail.text!=='string')return;
+      const matchable=detail.text.length<=65536;
       sending.set(detail.attemptId,{id:detail.attemptId,attemptId:detail.attemptId,name:agent,sending:true,
-        known:new Set(observedIds),nextRead:readSequence+1,at:Number.isFinite(detail.startedAt)?detail.startedAt:Date.now(),
+        raw:matchable?detail.text:null,matchable,known:new Set(observedIds),nextRead:readSequence+1,
+        at:Number.isFinite(detail.startedAt)?detail.startedAt:Date.now(),
         origin:detail.origin,attachments:detail.attachments,...submissionPreview(detail)});
       renderSubmissions();empty.hidden=true;
     });
-    listen(document,'oc:prompt-send-cancelled',event=>{if(sending.delete(event.detail?.attemptId))renderSubmissions();});
+    listen(document,'oc:prompt-send-cancelled',event=>{
+      const attempt=event.detail?.attemptId;
+      if(sending.delete(attempt)){
+        if(coalescingRecord?.deferred?.attemptId===attempt)coalescingRecord=null;
+        renderSubmissions();
+      }
+    });
     listen(document,'oc:prompt-submitted',event=>{
       const detail=event.detail,attempt=detail?.attemptId;
       const pending=attempt&&sending.get(attempt);if(pending)sending.delete(attempt);
@@ -1518,7 +1768,7 @@
           nextRead:pending?pending.nextRead:readSequence+1,broadcastCount:detail.broadcastCount});
         if(pending){
           let landings;
-          changeTail(()=>{landings=reconcileSubmissions([...events.values()],'newer',readSequence);});
+          changeTail(()=>{landings=reconcileSubmissions(receiptHistory(attempt),'newer',readSequence,observedIds);});
           for(const [row,flight] of landings)motion?.flyPrompt(row,flight,flight.remaining);
         }else renderSubmissions();
         empty.hidden=true;

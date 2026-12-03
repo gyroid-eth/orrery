@@ -295,7 +295,8 @@ def agy_first_task(records, end):
 def normalize(item,p,sid):
     """Return (block-index,event) pairs; hidden/reasoning/raw tool bodies excluded."""
     if p == 'antigravity':
-        return agy_normalize(item)
+        # The step index survives a preceding JSONL line changing length.
+        return [(slot, dict(event, step_index=item['step_index'])) for slot, event in agy_normalize(item)]
     out=[]
     def add(index,event):
         if event:out.append((index,mark_step_boundary(event) if p=='claude' else event))
