@@ -727,6 +727,54 @@ def test_composer_recovery_refuses_to_change_panes_or_reconnect_to_another_socke
 
 
 
+def test_fit_pane_reasserts_bottom_only_without_reader_scroll():
+    html = COCKPIT.read_text(encoding="utf-8")
+    start = html.index("function fitPane(")
+    end = html.index("function fitVisible(", start)
+    done = subprocess.run(["node", "-e", html[start:end] + """
+        const frames=[];
+        const requestAnimationFrame=fn=>frames.push(fn);
+        const claimedSessions=new Set(['Example']);
+        const sessionClaimed=(sessions,name)=>sessions.has(name);
+        let painted=0;
+        const paintPaneBottomJump=()=>painted++;
+        const captureHostScrollState=host=>host.state;
+        const restoreHostScrollState=(host,state)=>{host.scrollTop=state.oldTop};
+        const hostSnapshotPending=host=>Boolean(host.pending);
+        const send=()=>true;
+        let bottomCalls=0;
+        const pane={session:'Example',host:{state:{viewportAtBottom:true,oldTop:10},
+          scrollTop:0,scrollHeight:500,isConnected:true},
+          fit:{fit(){}},term:{cols:80,rows:24,scrollToBottom(){bottomCalls++}}};
+        const panes=new Map([['%4',pane]]);
+        fitPane('%4');
+        const immediate=[bottomCalls,pane.host.scrollTop,frames.length];
+        pane.host.scrollHeight=900; frames.shift()();
+        const afterFrame=[bottomCalls,pane.host.scrollTop,painted];
+        fitPane('%4'); pane._readerScrolled=true; frames.shift()();
+        const cancelled=bottomCalls;
+        pane.host.state.viewportAtBottom=false; fitPane('%4');
+        const scrolled=[bottomCalls,pane.host.scrollTop,frames.length];
+        pane._readerScrolled=false; pane.host.state.viewportAtBottom=true; fitPane('%4');
+        pane._xtermAtBottom=false; frames.shift()();
+        const reflow=[bottomCalls,pane._xtermAtBottom];
+        delete pane._xtermAtBottom; fitPane('%4'); pane.host.isConnected=false; frames.shift()();
+        const detached=bottomCalls;
+        pane.host.isConnected=true; pane.host.state.pending=true; fitPane('%4');
+        const pendingAtStart=[bottomCalls,frames.length];
+        pane.host.state.pending=false; fitPane('%4'); pane.host.pending=true; frames.shift()();
+        const pendingAtFrame=bottomCalls;
+        pane.host.pending=false; pane.fit.fit=()=>{pane.host.pending=true}; fitPane('%4');
+        const pendingDuringFit=[bottomCalls,frames.length];
+        console.log(JSON.stringify({immediate,afterFrame,cancelled,scrolled,reflow,detached,pendingAtStart,pendingAtFrame,pendingDuringFit}));
+    """], capture_output=True, text=True, check=True)
+    assert json.loads(done.stdout) == {
+        "immediate": [1, 500, 1], "afterFrame": [2, 900, 2],
+        "cancelled": 3, "scrolled": [3, 10, 0], "reflow": [5, True], "detached": 6,
+        "pendingAtStart": [6, 0], "pendingAtFrame": 7, "pendingDuringFit": [7, 0],
+    }
+
+
 def test_repeated_layout_at_the_same_grid_does_not_send_another_resize():
     html = COCKPIT.read_text(encoding="utf-8")
     start = html.index("function fitPane(")

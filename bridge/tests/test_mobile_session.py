@@ -212,8 +212,10 @@ def test_exit_waits_for_the_roster_and_preserves_fresh_identity(monkeypatch, fre
         view = await controls.request(dict(action="view", name=NAME, **ref), SCOPE)
         result = await controls.request(dict(action="exit", ticket=view["ticket"]), SCOPE)
         assert result == {"ok":True,"result":"exited","stopped":True}
-        assert calls == [("/api/agents", None), ("/api/agents", None), ("/api/exit", dict(session=NAME, expected_start=LAUNCH, **ref)),
-                         ("/api/agents", None), ("/api/agents", None)]
+        assert calls == [("/api/agents", None), ("/api/agents?scope=live", None),
+                         ("/api/exit", dict(session=NAME, expected_start=LAUNCH, **ref)),
+                         ("/api/agents?scope=live", None), ("/api/agents?scope=live", None)] + (
+                             [] if fresh else [("/api/agents", None)])
     asyncio.run(run())
 
 
