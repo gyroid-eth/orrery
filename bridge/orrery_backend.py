@@ -51,6 +51,7 @@ from aiohttp import (
 )
 from control_server import (
     ControlConfig,
+    SnapshotOutputOverflow,
     TmuxControlBridge,
     history_directory,
     prune_history_files,
@@ -1355,6 +1356,10 @@ class SessionState:
     bridge: SessionTmuxBridge
     claimed_windows: dict[str, WindowSizeSnapshot] = field(default_factory=dict)
     claim_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    # The terminal view can outlive a recorder stream. Track the owners of
+    # window claims separately from current WebSocket output subscriptions.
+    viewers: set[WebSocketPeer] = field(default_factory=set)
+    view_identity: tuple[str, int] | None = None
 
 
 class SessionBridgeManager:
@@ -1430,7 +1435,7 @@ class SessionBridgeManager:
                                                return_exceptions=True)
                 self._legacy_retiring = [
                     (state, process) for (state, process), result in zip(self._legacy_retiring, retired)
-                    if isinstance(result, BaseException) or (process is not None and process.poll() is None)
+                    if isinstance(result, BaseException) or state.bridge.process is not None
                 ]
                 if self._legacy_retiring:
                     raise TargetRefused("TMUX_CONTROL_RETIRE_FAILED")
@@ -1503,21 +1508,20 @@ class SessionBridgeManager:
         async with self._lock:
             if self._closed:
                 return
-            stale_states = [
-                self.states.pop(session)
-                for session, state in list(self.states.items())
+            stale_states = {
+                session: state for session, state in self.states.items()
                 if session not in live_sessions
-                or (state.bridge.config.session_created is not None
-                    and state.bridge.config.session_created != live_sessions[session])
-                or state.bridge.process is None
-                or state.bridge.process.poll() is not None
-            ]
+            }
 
         if stale_states:
             await asyncio.gather(
-                *(self._stop_bridge(state) for state in stale_states),
+                *(self._stop_bridge(state) for state in stale_states.values()),
                 return_exceptions=True,
             )
+            async with self._lock:
+                for session, state in stale_states.items():
+                    if self.states.get(session) is state and state.bridge.process is None:
+                        self.states.pop(session)
 
         for session, session_created in sorted(live_sessions.items()):
             try:
@@ -1541,7 +1545,15 @@ class SessionBridgeManager:
                 raise TargetRefused("TMUX_SOCKET_CHANGED")
             state = self.states.get(session)
             if state is not None:
-                return state
+                old = state.bridge
+                same_creation = (session_created is None or old._session_created is None
+                                 or session_created == old._session_created)
+                if (same_creation and not old._closed and old.master_fd is not None
+                        and old.process is not None and old.process.poll() is None):
+                    return state
+                await old.stop()
+                if old.process is not None:
+                    raise RuntimeError("previous tmux control guard is still running")
 
             target = self.tmux_bin
             if isinstance(target, LegacyTargetBoundary):
@@ -1561,27 +1573,69 @@ class SessionBridgeManager:
             try:
                 await bridge.start()
             except BaseException:
-                await bridge.stop()
+                try:
+                    await bridge.stop()
+                finally:
+                    if bridge.process is not None:
+                        # Keep the failed startup's guard available for the next
+                        # retirement attempt. The previous view owns any claims.
+                        retained = SessionState(bridge=bridge)
+                        if state is not None:
+                            retained.viewers = state.viewers
+                            retained.claimed_windows = state.claimed_windows
+                            retained.claim_lock = state.claim_lock
+                            retained.view_identity = state.view_identity
+                        self.states[session] = retained
                 raise
-            state = SessionState(bridge=bridge)
-            self.states[session] = state
-            return state
+            replacement = SessionState(bridge=bridge)
+            session_ids = {pane.session_id for pane in bridge.panes.values()}
+            if len(session_ids) == 1 and bridge._session_created is not None:
+                replacement.view_identity = (session_ids.pop(), bridge._session_created)
+            if (state is not None and replacement.view_identity is not None
+                    and replacement.view_identity == state.view_identity):
+                replacement.viewers.update(state.viewers)
+                window_ids = {pane.window_id for pane in bridge.panes.values()}
+                async with state.claim_lock:
+                    replacement.claimed_windows.update(
+                        (window, snapshot) for window, snapshot in state.claimed_windows.items()
+                        if window in window_ids
+                    )
+                if not replacement.viewers:
+                    await self._restore_claimed_windows(replacement)
+            self.states[session] = replacement
+            return replacement
 
     async def _ensure_fresh_bridge(self,target):
         async with self._lock:
             if self._closed:return None
             state=self.states.get(target.key)
-            if state is not None:return state
+            for other_key, other in self.states.items():
+                if other_key == target.key or other.bridge.process is None:
+                    continue
+                old_target = other.bridge.config.tmux_bin
+                if old_target.pane_id == target.pane_id and old_target.prefix == target.prefix:
+                    raise RuntimeError("previous tmux control guard still owns this pane")
+            if state is not None:
+                if not state.bridge._closed:return state
+                await state.bridge.stop()
+                if state.bridge.process is not None:
+                    raise RuntimeError("previous tmux control guard is still running")
             bridge=SessionTmuxBridge(ControlConfig(host=DEFAULT_HOST,port=0,session=target.name,
                 tmux_bin=target,history_dir=self.history_dir))
-            try:await bridge.start()
+            try:
+                await bridge.start()
             except BaseException:
-                await bridge.stop();raise
+                try:
+                    await bridge.stop()
+                finally:
+                    if bridge.process is not None:
+                        self.states[target.key]=SessionState(bridge=bridge)
+                raise
             state=SessionState(bridge=bridge);self.states[target.key]=state
             return state
 
-    async def _retire_fresh_bridges(self, states: list[SessionState]) -> None:
-        for state in states:
+    async def _retire_fresh_bridges(self, states: dict[str, SessionState]) -> None:
+        for key, state in states.items():
             try:
                 await self._stop_bridge(state)
                 if not self._closed and state.bridge.clients:
@@ -1592,6 +1646,9 @@ class SessionBridgeManager:
                 logging.getLogger(__name__).exception(
                     "ORRERY stale recorder cleanup failed for %r", state.bridge.config.session,
                 )
+            async with self._lock:
+                if self.states.get(key) is state and state.bridge.process is None:
+                    self.states.pop(key)
 
     async def _reconcile_fresh(self):
         targets={}
@@ -1616,7 +1673,7 @@ class SessionBridgeManager:
         retirement = None
         async with self._lock:
             if self._closed:return
-            stale=[self.states.pop(key) for key in list(self.states) if key not in targets]
+            stale={key:state for key,state in self.states.items() if key not in targets}
             if stale:
                 invalidate_shared_session_list(self.tmux_bin)
                 # Transfer ownership before close() can snapshot the registry.
@@ -1632,8 +1689,9 @@ class SessionBridgeManager:
                 async with self._lock:
                     state=self.states.get(target.key)
                     if state is not None and not state.bridge.clients:
-                        self.states.pop(target.key)
                         await self._stop_bridge(state)
+                        if state.bridge.process is None:
+                            self.states.pop(target.key)
                 continue
             try:await self._ensure_fresh_bridge(target)
             except (OSError,RuntimeError):continue
@@ -1697,53 +1755,66 @@ class SessionBridgeManager:
         # sees it disappear. The peer's set can still contain its old name.
         attached.intersection_update(
             name for name, state in self.states.items()
-            if not state.bridge._closed and peer in state.bridge.clients
+            if peer in state.viewers or (not state.bridge._closed and peer in state.bridge.clients)
         )
-        if session in attached:
-            state = self.states.get(session)
-            if state is not None and peer in state.bridge.clients:
-                await state.bridge.send_snapshot(peer)
+        for attempt in range(2):
+            if session not in attached:
+                if len(attached) >= MAX_CLIENT_SESSIONS:
+                    await refuse(f"maximum {MAX_CLIENT_SESSIONS} attached sessions per client")
+                    return
+                try:
+                    exists = await asyncio.to_thread(tmux_session_exists, self.tmux_bin, session)
+                except OSError:
+                    exists = False
+                if not exists:
+                    await refuse(f"tmux session not found: {session}")
+                    return
+
+            try:
+                state = await self._ensure_bridge(session, legacy_epoch=legacy_epoch)
+            except TargetRefused as exc:
+                await refuse(str(exc))
                 return
-            attached.discard(session)
-
-        if len(attached) >= MAX_CLIENT_SESSIONS:
-            await refuse(f"maximum {MAX_CLIENT_SESSIONS} attached sessions per client")
-            return
-
-        try:
-            exists = await asyncio.to_thread(
-                tmux_session_exists, self.tmux_bin, session
-            )
-        except OSError:
-            exists = False
-        if not exists:
-            await refuse(f"tmux session not found: {session}")
-            return
-
-        try:
-            state = await self._ensure_bridge(session, legacy_epoch=legacy_epoch)
-        except Exception as exc:
-            await refuse(str(exc) if isinstance(exc, TargetRefused)
-                         else f"failed to attach tmux session: {type(exc).__name__}")
-            return
-        if state is None:
-            await refuse("backend is shutting down")
-            return
-
-        async with self._lock:
-            if (self.states.get(session) is not state
-                    or (legacy_epoch is not None and not self._legacy_peer_current(peer))):
-                await refuse(f"tmux session not found: {session}")
+            except (OSError, RuntimeError, TimeoutError) as exc:
+                await refuse(f"failed to attach tmux session: {type(exc).__name__}")
                 return
-            state.bridge.clients.add(peer)
-            state.bridge.client_locks.setdefault(peer, asyncio.Lock())
-            attached.add(session)
+            if state is None:
+                await refuse("backend is shutting down")
+                return
 
-        try:
-            await state.bridge.send_snapshot(peer)
-        except Exception:
-            await self.detach(peer, attached, session)
-            raise
+            bridge = state.bridge
+            async with self._lock:
+                if (self.states.get(session) is not state
+                        or (legacy_epoch is not None and not self._legacy_peer_current(peer))):
+                    await refuse(f"tmux session not found: {session}")
+                    return
+                was_viewer = peer in state.viewers
+                was_subscribed = peer in bridge.clients
+                state.viewers.add(peer)
+                bridge.clients.add(peer)
+                bridge.client_locks.setdefault(peer, asyncio.Lock())
+                attached.add(session)
+
+            try:
+                await bridge.send_snapshot(peer)
+                return
+            except SnapshotOutputOverflow:
+                await self.detach(peer, attached, session)
+                raise
+            except Exception:
+                if not bridge._closed:
+                    if not was_viewer:
+                        await self.detach(peer, attached, session)
+                    elif not was_subscribed:
+                        bridge.clients.discard(peer)
+                        bridge.client_locks.pop(peer, None)
+                    raise
+                # Keep the view's ownership until the socket detaches. A new
+                # recorder has to present a fresh snapshot before it can send.
+                bridge.clients.discard(peer)
+                bridge.client_locks.pop(peer, None)
+                if attempt:
+                    await refuse("terminal-unavailable")
 
     async def detach(
         self,
@@ -1751,44 +1822,49 @@ class SessionBridgeManager:
         attached: set[str],
         session: str,
     ) -> None:
-        if isinstance(self.tmux_bin,FreshTargetBoundary):
-            key=self._fresh_attached_key(attached,session)
-            if key is None:return
-            session=key
-        # The recorder survives browser detach, so restore only windows that
-        # this ORRERY session actually claimed before removing its final peer.
-        async with self._lock:
-            state = self.states.get(session)
-        if (
-            state is not None
-            and peer in state.bridge.clients
-            and len(state.bridge.clients) == 1
-        ):
-            await self._restore_claimed_windows(state)
-
-        attached.discard(session)
-        if state is not None and isinstance(self.tmux_bin,FreshTargetBoundary):
-            await state.bridge.detach_fresh_peer(peer)
-            # Resolve outside the manager lock. Only a fresh host observation
-            # of the same ended run can end this manager-owned consumer.
-            old=state.bridge.config.tmux_bin
-            try:current=await asyncio.to_thread(self.tmux_bin.resolve,old.name,old.ref)
-            except (TargetRefused,OSError,RuntimeError):return
-            fields=('mail_instance_id','mail_agent_id','credential_generation','context_digest',
-                    'current','native_session_id','route')
-            if getattr(current,'proof',{}).get('ended') is not True or any(current.proof.get(k)!=old.proof.get(k) for k in fields):return
+        if not isinstance(self.tmux_bin, FreshTargetBoundary):
             async with self._lock:
-                if self.states.get(session) is state and not state.bridge.clients:
-                    self.states.pop(session)
-                    await self._stop_bridge(state)
-            return
-        async with self._lock:
-            if state is not None and self.states.get(session) is state:
-                proofs=state.bridge._fresh_peer_proofs.pop(peer,None)
-                if proofs is not None:
-                    for proof in proofs:proof.close()
+                state = self.states.get(session)
+                attached.discard(session)
+                if state is None:
+                    return
+                was_viewer = peer in state.viewers or peer in state.bridge.clients
+                state.viewers.discard(peer)
                 state.bridge.clients.discard(peer)
                 state.bridge.client_locks.pop(peer, None)
+                if was_viewer and not state.viewers and not state.bridge.clients:
+                    await self._restore_claimed_windows(state)
+            return
+
+        key = self._fresh_attached_key(attached, session)
+        if key is None:
+            return
+        async with self._lock:
+            state = self.states.get(key)
+        attached.discard(key)
+        if state is None:
+            return
+        if peer in state.bridge.clients and len(state.bridge.clients) == 1:
+            await self._restore_claimed_windows(state)
+        await state.bridge.detach_fresh_peer(peer)
+        # Resolve outside the manager lock. Only a fresh host observation of
+        # the same ended run can end this manager-owned consumer.
+        old = state.bridge.config.tmux_bin
+        try:
+            current = await asyncio.to_thread(self.tmux_bin.resolve, old.name, old.ref)
+        except (TargetRefused, OSError, RuntimeError):
+            return
+        fields = ('mail_instance_id', 'mail_agent_id', 'credential_generation', 'context_digest',
+                  'current', 'native_session_id', 'route')
+        if getattr(current, 'proof', {}).get('ended') is not True or any(
+            current.proof.get(field) != old.proof.get(field) for field in fields
+        ):
+            return
+        async with self._lock:
+            if self.states.get(key) is state and not state.bridge.clients:
+                await self._stop_bridge(state)
+                if state.bridge.process is None:
+                    self.states.pop(key)
 
     async def disconnect(
         self,
@@ -1865,11 +1941,13 @@ class SessionBridgeManager:
             await send_error(peer, None, "invalid input receipt request")
             return
         state = self._find_attached_pane(attached, pane_id)
-        if state is None:
+        if state is None or state.bridge._closed or (submit and peer not in state.bridge.clients):
             if ack is not None:
+                reply = dict(type='input-ack', id=ack, paneId=pane_id, status='refused')
                 if submit:
                     log_agent_action('submit-prompt', payload.get('session'), 'refused', 'pane-not-attached')
-                await peer.send_json(dict(type='input-ack', id=ack, paneId=pane_id, status='refused'))
+                    reply['reason'] = 'pane-not-attached'
+                await peer.send_json(reply)
                 return
             if message_type in {'approval-inspect', 'approval-answer'}:
                 await peer.send_json(dict(type='approval', paneId=pane_id, session=payload.get('session'),
@@ -2125,10 +2203,14 @@ async def send_error(
     peer: WebSocketPeer,
     session: str | None,
     message: str,
+    *,
+    code: str | None = None,
 ) -> None:
     payload: dict[str, Any] = {"type": "error", "message": message}
     if session is not None:
         payload["session"] = session
+    if code is not None:
+        payload["code"] = code
     await peer.send_json(payload)
 
 
@@ -6348,10 +6430,12 @@ async def websocket_handler(request: web.Request) -> web.WebSocketResponse:
                                 await manager.handle_message(peer, attached, payload)
                 except Exception as exc:
                     session = payload.get("session")
-                    reason = str(exc) if isinstance(exc, TargetRefused) else f"request failed: {type(exc).__name__}"
+                    overflow = isinstance(exc, SnapshotOutputOverflow)
+                    reason = str(exc) if overflow or isinstance(exc, TargetRefused) else f"request failed: {type(exc).__name__}"
                     if payload.get('type') == 'attach':
                         log_agent_action('attach', session, 'refused', reason)
-                    await send_error(peer, session if isinstance(session, str) else None, reason)
+                    await send_error(peer, session if isinstance(session, str) else None, reason,
+                                     **({"code": "TERMINAL_SNAPSHOT_OVERFLOW"} if overflow else {}))
             elif message.type in {
                 WSMsgType.CLOSE,
                 WSMsgType.CLOSED,
