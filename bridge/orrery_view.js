@@ -132,9 +132,11 @@ function drawStateGlyph(target,{glyph,glyphStartedAt,x,y},large){
   anchor.appendChild(text);group.appendChild(anchor);target.appendChild(group);
 }
 function initials(name){
-  const capitals=String(name).match(/[A-Z](?=[a-z]|$)/g);
-  if(capitals&&capitals.length)return capitals.slice(0,2).join('');
-  return String(name).trim().slice(0,2).toUpperCase()||'?';
+  name=String(name).trim();
+  const words=name.replace(/([A-Z])([A-Z][a-z])/g,'$1 $2')
+    .replace(/([a-z0-9])([A-Z])/g,'$1 $2').match(/[A-Za-z0-9]+/g)||[];
+  return words.length>=2?(words[0][0]+words[1][0]).toUpperCase()
+    :Array.from(name).slice(0,2).join('').toUpperCase()||'??';
 }
 function initialLetter(name){
   return String(name).trim().slice(0,1).toUpperCase()||'?';
