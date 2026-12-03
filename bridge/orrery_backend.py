@@ -49,6 +49,7 @@ from aiohttp import (
     WSMsgType,
     web,
 )
+from yarl import URL
 from control_server import (
     ControlConfig,
     TmuxControlBridge,
@@ -3588,6 +3589,12 @@ async def proxy_dashboard_passthrough(request: web.Request) -> web.Response:
     url = DASHBOARD_URL + target
     if request.query_string:
         url += "?" + request.query_string
+    upstream = URL(url)
+    # Apply the guard to the path that will be sent after rewriting and
+    # normalization. Browser provenance describes the Bridge connection, so
+    # the relay does not forward it to the upstream origin.
+    if upstream.path in DESKTOP_NOTIFY_PATHS and not request_from_own_page(request, strict_same_origin=True):
+        return web.json_response({"ok": False, "error": "request_denied"}, status=403)
     body = await request.read() if request.method == "POST" else None
     headers = {}
     content_type = request.headers.get("Content-Type")
@@ -3606,11 +3613,11 @@ async def proxy_dashboard_passthrough(request: web.Request) -> web.Response:
         if actions is not None and isinstance(name, str) and name and not check_only:
             change = actions.track_forwarded_change(name)
     with change as mark_pending:
-        return await _forward_dashboard_request(request, url, body, headers,
+        return await _forward_dashboard_request(request, upstream, body, headers,
                                                 target=target, mark_pending=mark_pending)
 
 
-async def _forward_dashboard_request(request, url, body, headers, *, target, mark_pending=None):
+async def _forward_dashboard_request(request, upstream, body, headers, *, target, mark_pending=None):
     http_session = request.app[HTTP_SESSION_KEY]
     action = request.method == "POST"
     exit_request = action and request.path == '/api/exit'
@@ -3620,7 +3627,7 @@ async def _forward_dashboard_request(request, url, body, headers, *, target, mar
         options["allow_redirects"] = False
     try:
         async with http_session.request(
-            request.method, url, data=body, headers=headers, **options,
+            request.method, upstream, data=body, headers=headers, **options,
         ) as response:
             payload = await response.read()
             if mark_pending is not None:
@@ -6452,6 +6459,7 @@ async def revalidate_static(request: web.Request, handler):
 
 
 LOOPBACK_NAMES = ("127.0.0.1", "localhost", "[::1]")
+DESKTOP_NOTIFY_PATHS = frozenset(("/api/desktop-notify", "/api/desktop-notify/events"))
 
 
 def _local_port(request: web.Request) -> int | None:
@@ -6461,7 +6469,9 @@ def _local_port(request: web.Request) -> int | None:
     return None
 
 
-def request_from_own_page(request: web.Request, *, allow_navigation: bool = True) -> bool:
+def request_from_own_page(
+    request: web.Request, *, allow_navigation: bool = True, strict_same_origin: bool = False,
+) -> bool:
     """Accept only requests addressed to this loopback port by its own pages.
 
     The backend listens on 127.0.0.1 without credentials, so a web page from
@@ -6483,6 +6493,12 @@ def request_from_own_page(request: web.Request, *, allow_navigation: bool = True
     allowed = {f"{name}:{port}" for name in LOOPBACK_NAMES}
     if hosts[0].lower() not in allowed:
         return False
+    origins = request.headers.getall("Origin", [])
+    if strict_same_origin:
+        sites = request.headers.getall("Sec-Fetch-Site", [])
+        return (not sites or [site.lower() for site in sites] == ["same-origin"]) and (
+            not origins or [origin.lower() for origin in origins] == [f"http://{hosts[0].lower()}"]
+        )
     # An <img>/<script> tag on another site sends no Origin but does send
     # Sec-Fetch-Site.
     site = request.headers.get("Sec-Fetch-Site", "").lower()
@@ -6490,7 +6506,6 @@ def request_from_own_page(request: web.Request, *, allow_navigation: bool = True
         mode = request.headers.get("Sec-Fetch-Mode", "").lower()
         if not allow_navigation or mode != "navigate":
             return False
-    origins = request.headers.getall("Origin", [])
     if not origins:
         return True
     return len(origins) == 1 and origins[0].lower() in {f"http://{host}" for host in allowed}

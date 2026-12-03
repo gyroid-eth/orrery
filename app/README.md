@@ -20,6 +20,35 @@ and a dev process can temporarily retain a binding that the built `.app` can
 claim once that process exits. Verify one hide/show cycle manually with the
 binding reported by the built app.
 
+## Desktop notifications
+
+With Telemetry API 68 in legacy mode, the main desktop window shows
+**Reply needed** and **Work finished** switches in each live agent's hover
+card. These switches save the app's subscriptions. The desktop notification
+plugin reports permission as granted without querying macOS or prompting
+itself. If alerts do not appear, check **System Settings → Notifications**
+for ORRERY on macOS, or the equivalent OS settings. If the notification API
+explicitly reports a denial, enabling a switch shows **OS notifications blocked**.
+When the OS reports a notification click, the app focuses the corresponding agent.
+
+Work finished requires a new assistant answer in available Claude Code
+or Codex CLI history. The OS notification contains the event label and
+agent name, or “An agent” in Demo mode. The main window disables WebView
+background throttling where Tauri supports it (macOS 14 and later).
+The Telemetry relay retains the most recent 64 events for up to 20 minutes
+to cover brief pauses such as sleep. A newly opened window starts at the latest
+cursor.
+
+For an isolated layout and permission preview, run the following from the
+repository root and open the URL the script prints in Safari or Chrome.
+The preview uses the current card, styles, and switch controller with
+fixture data and simulated OS permissions. Use its Dark, Light, and
+Permission denied links to inspect each state. Press Ctrl+C to stop it.
+
+```sh
+python3 bridge/tests/desktop_notify_preview.py
+```
+
 ## Windows build
 
 Prepare the Windows build environment once. Install Node.js with npm, the

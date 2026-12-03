@@ -26,6 +26,7 @@ from test_runtime_target import deploy, endpoint
 @pytest.mark.parametrize('change', [
     'none', 'quiet', 'quiet-old-record', 'command', 'selection', 'same-command-new-request', 'target',
     'late-screen', 'late-request', 'late-process', 'late-cancel', 'late-layout', 'before-first-byte',
+    'window-rename', 'pane-mode',
 ])
 async def test_private_reader_permission_rechecks_output_during_commit(endpoint, monkeypatch, change):
     node = shutil.which('node')
@@ -56,8 +57,9 @@ async def test_private_reader_permission_rechecks_output_during_commit(endpoint,
 
     shell = shutil.which('zsh') or '/bin/bash'
     launch = shlex.join([node, str(editor), str(dialog)]) + '; :'
-    tmux('respawn-pane', '-k', '-t', pane, shell, '-c', launch)
+    tmux('set-window-option', '-t', pane, 'automatic-rename', 'off')
     tmux('set-window-option', '-t', pane, 'window-size', 'manual')
+    tmux('respawn-pane', '-k', '-t', pane, shell, '-c', launch)
     deadline = time.monotonic() + 3
     while 'Esc to cancel · Tab to amend' not in tmux('capture-pane', '-p', '-J', '-t', pane):
         assert time.monotonic() < deadline
@@ -82,6 +84,8 @@ async def test_private_reader_permission_rechecks_output_during_commit(endpoint,
     original_keys = bridge.approval_keys_locked
     original_command = bridge._approval_command_locked
     original_write = bridge._write_master
+    original_handle_line = bridge._handle_line
+    renamed = asyncio.Event()
     observations = []
     screen_matches = None
 
@@ -114,6 +118,13 @@ async def test_private_reader_permission_rechecks_output_during_commit(endpoint,
         if change in {'quiet', 'quiet-old-record'}:
             if change == 'quiet-old-record':
                 transcript('fixture-call-two')
+            return await original_keys(*args, **kwargs)
+        if change == 'window-rename':
+            tmux('rename-window', '-t', pane, 'ReaderFixtureRenamed')
+            await asyncio.wait_for(renamed.wait(), timeout=1)
+            return await original_keys(*args, **kwargs)
+        if change == 'pane-mode':
+            bridge._handle_line('%pane-mode-changed ' + pane)
             return await original_keys(*args, **kwargs)
         revision = bridge._approval_revisions.get(pane, 0)
         if change == 'none':
@@ -160,10 +171,17 @@ async def test_private_reader_permission_rechecks_output_during_commit(endpoint,
             bridge._handle_line('%pane-mode-changed ' + pane)
         return await original_write(payload, **kwargs)
 
+    def observe_control_event(line):
+        original_handle_line(line)
+        raw = line if isinstance(line, bytes) else line.encode()
+        if raw.startswith(b'%window-renamed ') and raw.endswith(b' ReaderFixtureRenamed'):
+            renamed.set()
+
     monkeypatch.setattr(resolver, 'read', read)
     monkeypatch.setattr(bridge, 'approval_keys_locked', guarded_keys)
     monkeypatch.setattr(bridge, '_approval_command_locked', observed_command)
     monkeypatch.setattr(bridge, '_write_master', observed_write)
+    monkeypatch.setattr(bridge, '_handle_line', observe_control_event)
 
     async def get_bridge(_):
         return bridge
@@ -181,8 +199,11 @@ async def test_private_reader_permission_rechecks_output_during_commit(endpoint,
         pid, tty, current = tmux('display-message', '-p', '-t', pane,
                                 '#{pane_pid}\t#{pane_tty}\t#{pane_current_command}').rstrip().split('\t')
         assert current == Path(shell).name
-        foreground = wrapped_claude_identity(int(pid), tty)
-        assert foreground is not None
+        # The dialog can be drawn before the process table yields its
+        # foreground identity. Wait for that proof before exercising commit.
+        async with asyncio.timeout(3):
+            while (foreground := await asyncio.to_thread(wrapped_claude_identity, int(pid), tty)) is None:
+                await asyncio.sleep(.025)
         listed = await request('targets', name=session)
         choice = listed['targets'][0]['choice']
         async with asyncio.timeout(5):
@@ -218,8 +239,9 @@ async def test_private_reader_permission_rechecks_output_during_commit(endpoint,
         log = home / 'history' / 'approval-actions.jsonl'
         assert log.exists(), (result, proof_lock_states, observations)
         assert command not in log.read_text()
-        assert proof_lock_states.count(True) == (1 if change in {'quiet', 'quiet-old-record'} else 2)
-        if change not in {'none', 'quiet'}:
+        direct = {'quiet', 'quiet-old-record', 'window-rename', 'pane-mode'}
+        assert proof_lock_states.count(True) == (1 if change in direct else 2)
+        if change not in {'none', 'quiet', 'window-rename'}:
             assert result['state'] == 'refused'
             assert not keys.exists()
             assert (await request('commit', **commit))['state'] == 'refused'

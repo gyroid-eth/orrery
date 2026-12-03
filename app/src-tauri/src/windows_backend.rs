@@ -16,6 +16,7 @@ const DEFAULT_PORT: u16 = 8791;
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 const WSL_LAUNCHER: &str = include_str!("wsl-backend.sh");
 const COCKPIT_CAPABILITY: &str = include_str!("../capabilities/default.json");
+const DESKTOP_NOTIFY_CAPABILITY: &str = include_str!("../capabilities/desktop-notifications.json");
 
 fn configured_port() -> Result<u16, String> {
     match env::var("ORRERY_WSL_PORT") {
@@ -252,15 +253,20 @@ pub(super) async fn connect(window: WebviewWindow) -> Result<bool, String> {
 
     // Enable IPC only for the verified loopback origin. Keep the same command
     // grants as the macOS cockpit so pane windows work on both platforms.
-    let mut capability: Value =
-        serde_json::from_str(COCKPIT_CAPABILITY).map_err(|error| error.to_string())?;
-    capability["identifier"] = json!("windows-cockpit");
-    capability["local"] = json!(false);
-    capability["remote"]["urls"] = json!([format!("http://127.0.0.1:{port}/*")]);
-    window
-        .app_handle()
-        .add_capability(capability.to_string())
-        .map_err(|error| error.to_string())?;
+    for (template, identifier) in [
+        (COCKPIT_CAPABILITY, "windows-cockpit"),
+        (DESKTOP_NOTIFY_CAPABILITY, "windows-desktop-notifications"),
+    ] {
+        let mut capability: Value =
+            serde_json::from_str(template).map_err(|error| error.to_string())?;
+        capability["identifier"] = json!(identifier);
+        capability["local"] = json!(false);
+        capability["remote"]["urls"] = json!([format!("http://127.0.0.1:{port}/*")]);
+        window
+            .app_handle()
+            .add_capability(capability.to_string())
+            .map_err(|error| error.to_string())?;
+    }
 
     super::navigate(&window, &format!("http://127.0.0.1:{port}/cockpit.html"))?;
     Ok(true)
