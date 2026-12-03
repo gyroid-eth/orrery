@@ -99,7 +99,12 @@ path 系は `~` を展開します。空文字は未設定として扱います�
 `AGENTSTACK_GEMINI_STANDALONE_SANDBOX` は Dashboard を起動するプロセス環境で
 設定するか、インストール先の `env.sh` に `export AGENTSTACK_GEMINI_STANDALONE_SANDBOX=on`
 のようなリテラルな代入を追記してください。起動・再開時は空でないプロセス環境の値が
-優先されます。installer はこの変数を保存しません。`scripts/install.sh` の再実行で
+優先されます。
+
+常駐 Dashboard は macOS では launchd、Linux/WSL ではサービスの起動機構から
+起動するため、`~/.zshrc` や `~/.bashrc` を読み込みません。常駐 Dashboard に設定する
+場合は、インストール先の `env.sh` にリテラルな `export` 代入を追記してください。
+installer はこの変数を保存しません。`scripts/install.sh` の再実行で
 `env.sh` が再生成されるため、ファイルで設定する場合は再実行後に追記し直してください。
 
 murmur の言語は `?lang=ja` / `?lang=en`、`AGENTSTACK_LANG`、browser の

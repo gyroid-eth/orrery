@@ -253,6 +253,9 @@ even if the standalone setting is `off`. On both launch and resume, each variabl
 is read first from the Dashboard process environment. If it is empty or unset,
 ORRERY reads the literal `export` assignment in the installed `env.sh`.
 
+The Dashboard service starts through launchd on macOS and through the service
+launcher on Linux and WSL, so it does not read `~/.zshrc` or `~/.bashrc`. For the
+Dashboard service, add a literal `export` assignment to the installed `env.sh`.
 The installer does not save `AGENTSTACK_GEMINI_STANDALONE_SANDBOX`. If you set it
 in `env.sh`, add the `export` line again after `scripts/install.sh` regenerates
 the file.

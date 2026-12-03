@@ -230,6 +230,9 @@ Dashboard から親なしで起動・再開する **Standalone** セッション
 プロセスの環境を先に読み、空または未設定ならインストール先の `env.sh` の
 リテラルな `export` 代入を参照します。
 
+常駐 Dashboard は macOS では launchd、Linux/WSL ではサービスの起動機構から
+起動するため、`~/.zshrc` や `~/.bashrc` を読み込みません。常駐 Dashboard に設定する
+場合は、インストール先の `env.sh` にリテラルな `export` 代入を追記してください。
 installer は `AGENTSTACK_GEMINI_STANDALONE_SANDBOX` を保存しません。`env.sh` に
 この変数を設定する場合は、`scripts/install.sh` の再実行でファイルが再生成されたあとに
 `export` の行を追記し直してください。

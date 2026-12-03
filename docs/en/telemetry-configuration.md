@@ -99,8 +99,12 @@ Path values expand `~`. An empty string is treated as unset. An invalid integer 
 Set `AGENTSTACK_GEMINI_STANDALONE_SANDBOX` in the environment that starts the
 Dashboard process, or add a literal assignment such as
 `export AGENTSTACK_GEMINI_STANDALONE_SANDBOX=on` to the installed `env.sh`.
-A nonempty process value takes precedence on launch and resume. The installer
-does not save this variable. Rerunning `scripts/install.sh` regenerates `env.sh`,
+A nonempty process value takes precedence on launch and resume.
+
+The Dashboard service starts through launchd on macOS and through the service
+launcher on Linux and WSL, so it does not read `~/.zshrc` or `~/.bashrc`. For the
+Dashboard service, add a literal `export` assignment to the installed `env.sh`.
+The installer does not save this variable. Rerunning `scripts/install.sh` regenerates `env.sh`,
 so add the assignment again afterward if you use the file.
 
 The murmur language is selected in the order `?lang=ja` / `?lang=en`, `AGENTSTACK_LANG`, then browser `navigator.language` / `navigator.languages`. A Japanese `ja` locale selects Japanese; all others select English. `?murmur=on` / `?murmur=off` overrides the service default for that URL only, while `AGENTSTACK_MURMUR=off` disables bubbles as the service default. A viewer can also switch murmurs on or off from the dashboard's `SETTINGS` › DISPLAY; that choice is stored in the browser (precedence: URL, then the browser's stored choice, then the service default). To apply `AGENTSTACK_LANG` or `AGENTSTACK_MURMUR` to a resident service, rerun the installer after setting it.
