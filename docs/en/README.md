@@ -77,6 +77,7 @@ Japanese is the source of record. The English entry point is the [English README
 
 - [Architecture overview](ARCHITECTURE_OVERVIEW.md) — tmux, Codex App, network, history, and portrait boundaries.
 - [Implementation architecture](ARCHITECTURE.md) — Read backend HTTP/WebSocket, tmux control, and Mail integration.
+- [Composer Steer host protocol](composer-steer.md) — Desktop and Mobile request contracts, harness keys, and admission checks.
 - [Legacy/fresh tmux target protection](runtime-target.md) — Pinned endpoints, fresh selected I/A, expiry, gaps and shutdown.
 - [Design language](DESIGN.md) — The implementation reference for visuals, motion, color, and typography.
 - [Roster findability design (discussion draft)](DESIGN_roster_findability.md) — Historical measurements and proposals, distinct from current operating instructions.

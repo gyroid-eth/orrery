@@ -145,6 +145,25 @@ def test_reader_fold_rows_and_prompt_stop_keep_their_sizes():
     assert '.prompt-send-icon .oc-icon{display:block;width:17px;height:17px}' in cockpit
 
 
+def test_prompt_send_options_use_a_circular_chevron_for_both_active_states():
+    attrs, inner = next((attrs, inner) for attrs, inner in buttons(COCKPIT)
+                        if attrs.get('id') == 'promptSendOptions')
+    assert {'oc-btn', 'oc-btn--l'} <= set(attrs['class'].split())
+    assert attrs['aria-label'] == 'Send options'
+    assert attrs['aria-expanded'] == 'false'
+    assert attrs['aria-controls'] == 'promptSendMenu'
+    assert inner.strip() == '<span class="prompt-send-chevron" aria-hidden="true"></span>'
+
+    def declarations(selector):
+        return re.search(re.escape(selector) + r'\{([^}]*)\}', COCKPIT)[1]
+
+    assert 'border-radius:50%' in declarations('#promptSendOptions')
+    assert 'border-width:0 2px 2px 0' in declarations('.prompt-send-chevron')
+    active = '#promptSendOptions:is([aria-expanded="true"],[data-current-turn])'
+    assert 'border-color:var(--amber);color:var(--amber)' in declarations(active)
+    assert 'rotate(-135deg)' in declarations(active + ' .prompt-send-chevron')
+
+
 def test_fold_count_and_reboot_label_survive_the_component_pass():
     cockpit = (BRIDGE / 'cockpit.html').read_text()
     assert 'class="roster-fold-count"' in cockpit

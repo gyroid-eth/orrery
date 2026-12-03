@@ -97,7 +97,7 @@ def test_quote_follows_same_pane_after_reattach_but_not_another_binding():
 
 def test_explicit_quote_checks_the_recipient_instead_of_the_focused_pane():
     run_node(functions('sendPrompt') + r"""
-    const none=()=>{}, promptBusy=false,unconfirmedSend=null,promptInput={value:'Draft'};
+    const none=()=>{}, promptBusy=false,unconfirmedSend=null,selectedSteerTarget=null,promptInput={value:'Draft'};
     const promptFiles={pending:false,entries:[]};
     const promptRecipients={names:['Fixture'],visibility:'hidden'},promptRecipientPins=new Map();
     const focused={session:'Other'},recipient={session:'Fixture'};
@@ -146,16 +146,24 @@ def test_unconfirmed_receipt_keeps_recipient_edits_made_during_send(status, chan
     check_send_receipt(status, recipient_edits=changes)
 
 
-def check_send_receipt(status, *, late_reader_mount=False, recipient_edits=None):
+@pytest.mark.parametrize('steer', [False, True], ids=['queue', 'steer'])
+def test_attachment_loss_retries_queue_only(steer):
+    check_send_receipt('refused' if steer else 'accepted', attachment_loss=True, steer=steer)
+
+
+def check_send_receipt(status, *, late_reader_mount=False, recipient_edits=None, attachment_loss=False, steer=False):
     page = (BRIDGE / 'cockpit.html').read_text()
     recipients = re.search(r'^const promptRecipients=OrreryPromptRecipients.mount\(\{.*?^\}\);',
                            page, re.M | re.S).group()
-    scenario = json.dumps(dict(status=status, lateReaderMount=late_reader_mount, recipientEdits=recipient_edits))
-    run_node(functions('trackPrompt', 'clearSentDraft', 'sendPreparedPrompt')
-             + f"\nconst {{status,lateReaderMount,recipientEdits}}={scenario};\n" + r"""
-    const none=()=>{}, flags=new Set(), events=[], clip={}, target={session:'Fixture'};
+    scenario = json.dumps(dict(status=status, lateReaderMount=late_reader_mount, recipientEdits=recipient_edits,
+                               attachmentLoss=attachment_loss, steer=steer))
+    run_node(functions('trackPrompt', 'clearSentDraft', 'sameSteerTarget', 'sendPreparedPrompt')
+             + f"\nconst {{status,lateReaderMount,recipientEdits,attachmentLoss,steer}}={scenario};\n" + r"""
+    const none=()=>{}, flags=new Set(), events=[], clip={}, socket={};
+    const target={session:'Fixture',paneId:'%1',pane:{meta:{sessionId:'$1'}},tmuxSessionId:'$1',
+      incarnation:'old',socket};
     let promptAttemptSequence=0,promptSubmissionSequence=0,promptDraftRevision=0,promptBusy=false;
-    let promptRecipientRevision=0,promptRecipientPins=new Map();
+    let promptRecipientRevision=0,promptRecipientPins=new Map(),promptSteerPending=false;
     const bar={classList:{add:key=>flags.add(key),remove:key=>flags.delete(key)}};
     const promptInput={value:'Draft',closest:()=>bar,getBoundingClientRect:()=>({top:0,right:0,width:10})};
     function reply(version){return {version,clear(){if(this.version>0)this.version++;}};}
@@ -179,31 +187,44 @@ def check_send_receipt(status, *, late_reader_mount=False, recipient_edits=None)
       events.push(event.type);conversationEvents[event.type]?.(event.detail);
     }};
     class CustomEvent {constructor(type,{detail}){this.type=type;this.detail=detail;}}
-    const socket={};
     const beginBackendOperation=async()=>none,showToast=none,hideRefusalNotice=none,
       hideUnconfirmedSend=none,closeSlashMenu=none,pushPromptHistory=none,saveDraft=none,
       releaseComposerTarget=none,showRefusalNotice=none,logUnroutedPrompt=none,markUnconfirmedSend=none;
     const resolveComposerTarget=async()=>target,sameRecipient=()=>true,composerTargetPresent=()=>true;
+    const availableSteerTarget=()=>target;
+    const replacement={...target,pane:{meta:{sessionId:'$1'}},incarnation:'new'};
+    let recoveries=0;
+    const recoverComposerTarget=async()=>{recoveries++;return replacement;};
     const toastEl={classList:{add:none}};
     const activeSession=()=>target.session;
     const refusalLabel=()=> 'not sent';
     const readerApproval=null;
     class ComposerAttachError extends Error {}
     let finish;
-    const requestComposerInput=()=>new Promise(resolve=>{finish=resolve;});
+    const requests=[];
+    const requestComposerInput=(selected,message)=>new Promise(resolve=>{
+      requests.push([selected,message.type]);finish=resolve;
+    });
     """ + recipients + r"""
     (async()=>{
       const accepted=status==='accepted';
       if(recipientEdits)promptRecipients.set(['Fixture']);
       const done=sendPreparedPrompt([{name:'Fixture',vocabulary:{program:'agy'},draft:'Draft'}],
-        'Draft',text=>text,()=>true,[],Boolean(recipientEdits),null);
+        'Draft',text=>text,()=>true,[],Boolean(recipientEdits),null,steer?target:null);
       await new Promise(setImmediate);
       assert.equal(promptInput.value,'Draft');
       assert.ok(flags.has('reader-send-pending'));
       if(lateReaderMount)readerReply=reply(0);
       for(const names of recipientEdits??[])promptRecipients.set(names);
       const writesBeforeAck=recipientWrites.length;
-      finish({status,reason:null});
+      if(attachmentLoss){
+        finish({status:'refused',reason:'pane-not-attached'});
+        await new Promise(setImmediate);
+        assert.deepEqual(requests,steer?[[target,'steer-prompt']]:
+          [[target,'submit-prompt'],[replacement,'submit-prompt']]);
+        assert.equal(recoveries,steer?0:1);
+      }
+      if(!attachmentLoss||!steer)finish({status,reason:null});
       await done;
       assert.equal(flags.has('reader-send-pending'),false);
       assert.equal(promptInput.value,accepted?'':'Draft');

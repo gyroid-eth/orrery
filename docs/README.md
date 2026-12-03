@@ -77,6 +77,7 @@
 
 - [アーキテクチャ概要](ARCHITECTURE_OVERVIEW.md) — tmux、Codex App、network、履歴と肖像画像の境界。
 - [実装アーキテクチャ](ARCHITECTURE.md) — backend の HTTP/WebSocket、tmux 制御、Mail 連携を読む。
+- [Composer Steer のホスト側プロトコル](composer-steer.md) — Desktop と Mobile の送信契約、ハーネスごとのキーと安全条件。
 - [legacy/fresh tmux対象の保護](runtime-target.md) — 固定接続先、freshの選択I/A・期限・gapと停止。
 - [デザイン言語](DESIGN.md) — 視覚・motion・色・typography の実装基準。
 - [Roster findability 設計メモ（discussion draft）](DESIGN_roster_findability.md) — 過去の計測と設計案。現行操作の手順書とは区別して読む。

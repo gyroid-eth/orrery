@@ -360,9 +360,12 @@ function focusSession(){return true;} function focusSplitSession(){} function ap
 const MAX_ATTACHED_SESSIONS=12;
 const events={};let socket=null;const wsUrl='private';
 const composerAttaching=new Map();
+let promptRefreshes=0;
+const promptCard={refresh(){promptRefreshes++;}};
 const document={dispatchEvent(){}};
 class CustomEvent{constructor(type,options){this.type=type;this.detail=options.detail;}}
 function cancelComposerAcks(){}
+function closePromptSendMenu(){}
 class WebSocket{addEventListener(name,fn){events[name]=fn;}}
 function setLink(...args){links.push(args);} function scheduleFit(){} function scheduleReconnect(){}
 function reset(session,generation){handle({type:'reset',session,incarnation:'i',attachGeneration:generation,panes:[{paneId:session+'-pane'}]});}
@@ -392,6 +395,7 @@ const approvalEvents=[];
 readerApproval={receive:msg=>approvalEvents.push(msg.state),disconnected:()=>approvalEvents.push('disconnected')};
 handle({type:'approval',state:'ready'});connect();events.close({code:1006});
 if(JSON.stringify(approvalEvents)!==JSON.stringify(['ready','disconnected']))throw Error('approval lifecycle not forwarded');
+if(promptRefreshes!==2)throw Error('approval did not refresh the composer');
 console.log(JSON.stringify({gapVisible:true,reattach:true,oldErrorIgnored:true,otherSessionPreserved:true,transportFailureClosed:true,approvalLifecycle:true}));
 '''
     done = subprocess.run(['node', '-e', '\n'.join(functions)+'\n'+script],

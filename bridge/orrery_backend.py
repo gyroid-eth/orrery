@@ -84,6 +84,7 @@ GHOSTTY_BIN = "/Applications/Ghostty.app/Contents/MacOS/ghostty"
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parent
 MAX_CLIENT_SESSIONS = 12
+STEER_RECEIPT_LIMIT = 1024
 RECORDER_ROSTER_SECONDS = 5
 SESSION_FORMAT = (
     "#{session_name}\t#{session_attached}\t#{session_windows}\t#{session_created}\t#{pid}"
@@ -1385,6 +1386,7 @@ class SessionBridgeManager:
         self._legacy_retiring: list[tuple[SessionState, subprocess.Popen | None]] | None = None
         self._legacy_recovery_lock = asyncio.Lock()
         self._attach_errors: dict[tuple[str | None, str], float] = {}
+        self._steer_receipts: dict[int, dict[str, tuple[tuple, dict | None]]] = {}
 
     def _log_attach_error(self, session: str | None, exc: Exception) -> None:
         reason = str(exc) if isinstance(exc, TargetRefused) else type(exc).__name__
@@ -1902,6 +1904,7 @@ class SessionBridgeManager:
                 await self.detach(peer, attached, session)
         finally:
             self._legacy_peers.pop(peer, None)
+            self._steer_receipts.pop(id(peer), None)
 
     async def handle_message(
         self,
@@ -1946,7 +1949,7 @@ class SessionBridgeManager:
                 await state.bridge.refresh_panes(send_captures=True)
             return
 
-        if message_type not in {"input", "submit-prompt", "interrupt", "codex-page", "resize", "release", "split", "close", "approval-inspect", "approval-answer"}:
+        if message_type not in {"input", "submit-prompt", "steer-prompt", "interrupt", "codex-page", "resize", "release", "split", "close", "approval-inspect", "approval-answer"}:
             await send_error(peer, None, "unsupported message type")
             return
 
@@ -1955,8 +1958,12 @@ class SessionBridgeManager:
             await send_error(peer, None, "paneId must be a string")
             return
 
-        submit = message_type == 'submit-prompt'
+        steer = message_type == 'steer-prompt'
+        submit = steer or message_type == 'submit-prompt'
         interrupt = message_type == 'interrupt'
+        if message_type == 'submit-prompt' and 'mode' in payload:
+            await send_error(peer, None, 'unsupported input mode')
+            return
         ack = payload.get('inputAck') if submit or interrupt or message_type == 'input' else None
         if (submit or interrupt or ack is not None) and (not isinstance(ack, str) or not re.fullmatch(r'[0-9]{1,16}:[0-9]{1,12}', ack)):
             await send_error(peer, None, "invalid input receipt request")
@@ -1966,7 +1973,7 @@ class SessionBridgeManager:
             if ack is not None:
                 reply = dict(type='input-ack', id=ack, paneId=pane_id, status='refused')
                 if submit:
-                    log_agent_action('submit-prompt', payload.get('session'), 'refused', 'pane-not-attached')
+                    log_agent_action(message_type, payload.get('session'), 'refused', 'pane-not-attached')
                     reply['reason'] = 'pane-not-attached'
                 await peer.send_json(reply)
                 return
@@ -2004,6 +2011,37 @@ class SessionBridgeManager:
             data = payload.get('data')
             status = 'refused'
             diagnostics = {'reason': 'target-or-prompt-invalid'}
+            receipts = None
+            if steer:
+                from pane_submission import plain_steer_text
+
+                fields = {'type', 'paneId', 'session', 'incarnation', 'inputAck', 'data',
+                          'mail_instance_id', 'mail_agent_id'}
+                if (set(payload) - fields or payload.get('session') != session
+                        or payload.get('incarnation') != bridge._incarnation or not plain_steer_text(data)):
+                    await peer.send_json(dict(type='input-ack', id=ack, paneId=pane_id,
+                                              status='refused', reason='invalid-steer-input'))
+                    return
+                fingerprint = (session, pane_id, bridge._incarnation, hashlib.sha256(data.encode('utf-8')).digest())
+                receipts = self._steer_receipts.setdefault(id(peer), {})
+                if ack in receipts:
+                    original, receipt = receipts[ack]
+                    if original != fingerprint:
+                        receipt = dict(type='input-ack', id=ack, paneId=pane_id, status='refused',
+                                       reason='steer-receipt-reused')
+                    await peer.send_json(receipt or dict(type='input-ack', id=ack, paneId=pane_id, status='unknown'))
+                    return
+                if len(receipts) >= STEER_RECEIPT_LIMIT:
+                    await peer.send_json(dict(type='input-ack', id=ack, paneId=pane_id,
+                                              status='refused', reason='steer-receipt-capacity'))
+                    return
+                receipts[ack] = fingerprint, None
+
+            def current():
+                return (payload.get('incarnation') == bridge._incarnation
+                        and self._find_attached_pane(attached, pane_id) is state
+                        and (not isinstance(self.tmux_bin, LegacyTargetBoundary) or self._legacy_peer_current(peer)))
+
             if (payload.get('session') == session and payload.get('incarnation') == bridge._incarnation
                     and (interrupt or isinstance(data, str) and data
                          and len(data.encode('utf-8', errors='replace')) <= 262144)):
@@ -2012,6 +2050,8 @@ class SessionBridgeManager:
                 args = () if interrupt else (data,)
                 diagnostics.clear()
                 options = {'diagnostics': diagnostics} if submit else {} if interrupt else {'acknowledge': True}
+                if steer:
+                    options.update(mode='steer', valid=current)
                 try:
                     if isinstance(target, FreshPaneBoundary):
                         proofs = bridge._fresh_peer_proofs.get(peer)
@@ -2026,12 +2066,14 @@ class SessionBridgeManager:
             reason = None
             if submit:
                 reason = None if status == 'accepted' else diagnostics.get('reason') or status
-                log_agent_action('submit-prompt', session, status, reason)
+                log_agent_action(message_type, session, status, reason)
             ack_payload = dict(type='input-ack', id=ack, paneId=pane_id, status=status)
             # A refusal without its reason reads as silence in the cockpit; the
             # operator needs the same reason the log keeps.
             if reason and isinstance(reason, str):
                 ack_payload['reason'] = reason[:64]
+            if receipts is not None:
+                receipts[ack] = fingerprint, ack_payload
             await peer.send_json(ack_payload)
             return
         if isinstance(state.bridge.config.tmux_bin,FreshPaneBoundary):
@@ -6455,7 +6497,7 @@ async def websocket_handler(request: web.Request) -> web.WebSocketResponse:
                         elif kind != 'resize':
                             await send_error(peer, None, "Backend is updating. Try again shortly.")
                     else:
-                        operation = 'send' if kind == 'submit-prompt' else 'terminal action'
+                        operation = 'send' if kind in {'submit-prompt', 'steer-prompt'} else 'terminal action'
                         with activity.track(operation):
                             if kind == 'approval-answer':
                                 await manager.handle_message(peer, attached, payload, approval_request=request)

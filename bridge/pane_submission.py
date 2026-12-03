@@ -21,6 +21,7 @@ from unicodedata import category, east_asian_width
 
 
 MCP_PREPARING = '@orrery-agy-mcp-preparing'
+AGY_STEER_STATE = '@orrery-agy-steer-state'
 MCP_PREPARATION_WAIT = 24.0
 KEY_STATE = ('#{pane_output_generation}:#{pid}:#{pane_id}:#{pane_pid}:#{cursor_y}:#{cursor_x}'
              ':#{pane_width}:#{pane_height}:#{pane_in_mode}:#{pane_dead}:#{alternate_on}')
@@ -120,6 +121,12 @@ CODEX_WORKING = re.compile(r'^• (?:Working|Compacting context) \(.*\besc to in
 CODEX_PASTE = re.compile(r'\[PastedContent([1-9][0-9]{0,8})chars\]')
 CODEX_PASTE_STYLE = re.compile(r'\x1b\[(?:36|38;5;6)m(?=\[Pasted)')
 CODEX_QUEUE_HINT = 'tab to queue message'
+CODEX_STEER_WORKING = re.compile(r'^[•◦] Working \([^)]*\besc to interrupt\b[^)]*\)$')
+STEER_OVERLAY = re.compile(
+    r'\b(?:select (?:a )?model|enter (?:to )?(?:save|select|confirm)|esc (?:to )?close|'
+    r'esc to cancel · tab to amend|do you want to proceed|would you like to run|'
+    r'awaiting approval)\b|↑/↓ (?:navigate|select)', re.I)
+AGY_STEER_PROOF = re.compile(r'v1:(\d{1,10}):(queue|send-immediately):defaults:0:(\d{13})')
 CODEX_CONTEXT_FOOTER = re.compile(r'(?:Context (?:100|[1-9]?\d)% (?:left|used)|(?:100|[1-9]?\d)% context left)')
 CODEX_EFFORT_FOOTER = re.compile(
     r'[^·\n]+\s+(?:default|none|minimal|low|medium|high|xhigh|max|ultra)(?:\s+·(?:\s+.*)?)?', re.I)
@@ -177,6 +184,9 @@ class Frame:
     command_menu: SlashMenu | None = None
     key_state: str | None = None
     command_after_separator: bool = False
+    steer_editor: bool = False
+    steer_draft_visible: bool = False
+    agy_steer_state: str = ''
 
     @property
     def identity(self):
@@ -204,6 +214,73 @@ class Frame:
             self.foreground_command not in SHELLS
             or not CONTROL_BYTES.search(text)
             or self.wrapped_editor and not MULTILINE_CONTROLS.search(text))
+
+
+def plain_steer_text(text):
+    return (isinstance(text, str) and bool(text) and text == text.strip()
+            and not text.startswith(('/', '!', '$', '>'))
+            and not any(category(char) in {'Cc', 'Cf', 'Cs', 'Zl', 'Zp'} for char in text)
+            and len(text.encode('utf-8')) <= 4096)
+
+
+def steer_process(view):
+    """Resolve the foreground editor and its kernel birth in the pane's tty."""
+    from mobile_input import OSObserver
+
+    observer = OSObserver()
+    root = observer.process(view.process, terminal=True)
+    if not root or root['uid'] != os.getuid() or not root['tty'] or root['foreground'] <= 0:
+        return None
+    executable = Path(root['executable']).name.lower()
+    if root['group'] == root['foreground'] and _editor_process(view.editor, view.process, executable):
+        child = root
+    else:
+        pids = list(_foreground_editors(view.process, view.editor))
+        if len(pids) != 1:
+            return None
+        child = observer.process(pids[0], terminal=True)
+        if (not child or child['uid'] != root['uid'] or child['tty'] != root['tty']
+                or child['group'] != root['foreground'] or child['foreground'] != root['foreground']):
+            return None
+    if view.editor == 'agy' and Path(child['executable']).name.lower() not in {'agy', 'agy.exe'}:
+        return None
+    return child['pid'], child['birth'], root['birth'], child['executable']
+
+
+def read_agy_steer_state(view, *, binary, timeout, env=None):
+    """Read the option set on this pane, without inheriting a wider setting."""
+    fields = '#{socket_path}\t#{pid}\t#{pane_id}\t#{pane_pid}'
+    args = [binary, '-N', '-S', str(view.socket),
+            'display-message', '-p', '-t', view.pane, fields, ';',
+            'show-options', '-pqv', '-t', view.pane, AGY_STEER_STATE]
+    env = {k: v for k, v in (os.environ if env is None else env).items()
+           if k not in {'TMUX', 'TMUX_PANE', 'LC_ALL'}}
+    env['LC_CTYPE'] = 'C.UTF-8'
+    try:
+        result = subprocess.run(args, capture_output=True, text=True, errors='replace', timeout=timeout, env=env)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    lines = result.stdout.splitlines()
+    identity = '\t'.join(str(value) for value in view.identity)
+    if result.returncode or len(lines) != 2 or lines[0] != identity:
+        return None
+    return lines[1]
+
+
+def steer_key(view, process, draft):
+    """Choose a non-interrupting key only for a complete live editor."""
+    if (view is None or process is None or not view.running or not view.steer_editor
+            or view.waiting or view.selected or view.redrawing or view.scrolled
+            or view.draft_continues or view.dsh_clipped or view.paste_chars is not None
+            or view.bash_mode or view.mcp_preparing or view.bracketed is False
+            or view.draft != draft or not view.steer_draft_visible):
+        return None
+    if view.editor == 'agy':
+        proof = AGY_STEER_PROOF.fullmatch(view.agy_steer_state)
+        if not proof or int(proof[1]) != process[0] or not 0 < int(proof[3]) - time.time_ns() // 1_000_000 <= 5000:
+            return None
+        return 'M-m' if proof[2] == 'queue' else 'C-m'
+    return 'C-m' if view.editor in {'codex', 'dsh', 'hermes', 'claude'} else None
 
 
 def needs_wrapped_editor(view, text):
@@ -643,12 +720,13 @@ def _hermes_compact_hint(styled, draft):
     return bool(found and changes and changes[-1] == '3')
 
 
-def _hermes_running(lines, plain, start):
+def _hermes_running(lines, plain, start, *, steer=False):
     index = start - 2
     if index < 0:
         return False
     if HERMES_STATUS.match(plain[index].strip()):
-        if '│ ⏱ ' in plain[index] or '· ⏱ ' in plain[index]:
+        if (re.search(r'[│·] ⏱ ', plain[index])
+                or steer and re.search(r'[│·] ⏲ (?:\d+m)?\d+s(?:\s|$)', plain[index])):
             return True
         index -= 1
     # Hermes puts the live hint directly above its status bar and optional spacer.
@@ -684,19 +762,22 @@ def _hermes_scrolled_draft(lines, plain, cursor, column):
     return None
 
 
-def frame(metadata, lines, pane):
+def frame(metadata, lines, pane, *, steer=False):
     fields = metadata.split('\t')
+    if steer and len(fields) != 12:
+        return None
+    agy_steer_state = fields.pop() if steer else ''
     state = fields.pop() if len(fields) == 11 else None
     if state is not None and not KEY_STATE_VALUE.fullmatch(state):
         return None
     preparing = len(fields) == 10 and fields.pop() == '1'
-    view = _frame(fields, lines, pane)
+    view = _frame(fields, lines, pane, steer=steer)
     if view is None or not (preparing or state is not None):
         return view
-    return replace(view, mcp_preparing=preparing, key_state=state)
+    return replace(view, mcp_preparing=preparing, key_state=state, agy_steer_state=agy_steer_state)
 
 
-def _frame(fields, lines, pane):
+def _frame(fields, lines, pane, *, steer=False):
     if (len(fields)!=9 or fields[2]!=pane or not re.fullmatch(r'%[0-9]+',pane)
             or not all(fields[i].isdigit() for i in (1,3,4,5,6))
             or fields[7] not in ('', '0', '1')):
@@ -919,8 +1000,8 @@ def _frame(fields, lines, pane):
             (left=='│' and start==cursor and line.endswith('  │')) or
             (left=='⌸' and cursor-start==4))
         running = (
-            flat_busy
-            or (hermes_busy and _hermes_running(lines, plain, start))
+            (flat_busy and not steer)
+            or (hermes_busy and _hermes_running(lines, plain, start, steer=steer))
             or (editor == 'claude' and any(' · esc to interrupt' in row for row in tail[1:]))
             or (editor == 'codex' and any(CODEX_WORKING.match(row.strip()) for row in plain[max(0,start-16):start]))
             or (editor == 'dsh' and 'esc to interrupt' in tail[1:])
@@ -933,6 +1014,27 @@ def _frame(fields, lines, pane):
         if (not bash_mode and cursor == start
                 and (SLASH_NAME.fullmatch(draft) or editor == 'codex' and CODEX_SKILL_TOKEN.fullmatch(draft))):
             command_end = _row_width(line[:match.start(3)] + draft)
+        steer_editor = steer_draft_visible = False
+        if steer and editor:
+            from question_screen import KNOWN_MENU, question_candidate
+
+            chrome = '\n'.join([*above, *tail])
+            blocked = (question_candidate(chrome) or KNOWN_MENU.search(chrome) or STEER_OVERLAY.search(chrome)
+                       or (editor == 'dsh' and any(DSH_COMMAND_MENU.fullmatch(row) for row in above)))
+            if editor == 'codex':
+                codex_activity = [row.strip() for row in plain[max(0,start-16):start]]
+                running = any(CODEX_STEER_WORKING.fullmatch(row) for row in codex_activity)
+                blocked = blocked or any(re.search(r'\b(?:plan mode|plan generation|queued follow-up inputs)\b', row, re.I)
+                                         for row in [*codex_activity, *tail])
+            if editor == 'agy':
+                blocked = blocked or any(re.search(r'\bqueued\b', row, re.I) for row in [*above, *tail])
+            # Verify one complete rendered line ending at the live caret. The
+            # other composer routes can use paste summaries and clipped text.
+            shown = first.removesuffix('⛶').removesuffix('│').rstrip() if boxed else first
+            expected_caret = (_row_width(line[:match.start(3)] + draft) if draft
+                              else _row_width(prefix + glyph) + 1)
+            steer_draft_visible = cursor == start and column == expected_caret and (not draft or shown == draft)
+            steer_editor = not blocked and (framed or compact_hermes or (editor == 'codex' and footer))
         return Frame(*base, draft, waiting, menu or selected_command is not None,
                      bool(hermes), boxed, bracketed, command,
                      slash_picker=editor is not None, selected_command=selected_command,
@@ -941,6 +1043,7 @@ def _frame(fields, lines, pane):
                      draft_continues=more_below or bool(tail and not (lower or footer)),
                      paste_chars=paste_chars, codex_queue_hint=codex_queue_hint, paste_lines=paste_lines,
                      bash_mode=bash_mode, command_menu=command_menu,
+                     steer_editor=bool(steer_editor), steer_draft_visible=steer_draft_visible,
                      command_ends_at_cursor=column == command_end,
                      command_after_separator=command_end is not None and column == command_end + 1)
     return replace(unavailable, slash_view=slash_view)
@@ -1206,8 +1309,9 @@ def try_lock(observed):
         raise
 
 
-def metadata_command(pane):
-    return ['display-message','-p','-t',pane,METADATA]
+def metadata_command(pane, *, steer=False):
+    fields = METADATA + '\t#{' + AGY_STEER_STATE + '}' if steer else METADATA
+    return ['display-message','-p','-t',pane,fields]
 
 
 def screen_command(pane):

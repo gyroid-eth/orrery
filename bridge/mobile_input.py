@@ -408,8 +408,11 @@ class InputCoordinator:
 
     @staticmethod
     def _public(row):
-        return dict(contract=CONTRACT,epoch=row['epoch'],intent=row['intent'],target=dict(row['target']),
-                    state='pending' if row['state']=='dispatching' else row['state'])
+        value = dict(contract=CONTRACT,epoch=row['epoch'],intent=row['intent'],target=dict(row['target']),
+                     state='pending' if row['state']=='dispatching' else row['state'])
+        if row.get('mode') == 'steer':
+            value['mode'] = 'steer'
+        return value
 
     def _reply(self,**value):
         result=dict(contract=CONTRACT,epoch=self.epoch,**value);encode_json(result);return result
@@ -430,7 +433,8 @@ class InputCoordinator:
                                       max(.001,deadline-time.monotonic()))
 
     async def request(self,operation,payload, *, expanded_preview=False, attachment_label=None,
-                      session_capability=False, session_resume_capability=False, managed_send=False, permission_batch=False):
+                      session_capability=False, session_resume_capability=False, managed_send=False,
+                      permission_batch=False, steer_capability=False):
         fields={'capability':set(),'targets':{'name'},'preview':{'choice'},'prepare':{'choice','revision','text'},
                 'commit':{'intent','confirmation'},'cancel':{'intent'},'status':{'intent'},
                 'image':{'choice','revision','image'},'file':{'choice','revision','file'},
@@ -442,6 +446,14 @@ class InputCoordinator:
             if valid(session_request):fields['session']=set(session_request)
         if operation=='prepare' and isinstance(payload,dict) and 'question' in payload:
             fields['prepare'].add('question')
+        steer = operation == 'prepare' and isinstance(payload, dict) and 'mode' in payload
+        if steer:
+            from pane_submission import plain_steer_text
+
+            if (not steer_capability or payload['mode'] != 'steer' or 'question' in payload
+                    or not plain_steer_text(payload.get('text'))):
+                raise InputRefused('input_request_invalid')
+            fields['prepare'].add('mode')
         if self.fresh and operation=='targets' and isinstance(payload,dict) and ('mail_instance_id' in payload or 'mail_agent_id' in payload):
             fields['targets']|={'mail_instance_id','mail_agent_id'}
             if not _matches(EPOCH,payload.get('mail_instance_id')) or not _integer(payload.get('mail_agent_id')):
@@ -456,6 +468,7 @@ class InputCoordinator:
         if operation=='capability':
             features={'session_controls':True} if session_capability and self.session_controls is not None else {}
             if features and session_resume_capability:features['session_resume']=True
+            if steer_capability:features['steer']=True
             return self._reply(api=34 if self.fresh else 31,enabled=self.enabled,
                 supported='fresh-managed-pane' if self.fresh else 'legacy-managed-pane',ack='tmux-command-accepted',**features)
         if payload['epoch']!=self.epoch:raise InputRefused('input_epoch_changed')
@@ -652,6 +665,8 @@ class InputCoordinator:
                 finally:self.previews.discard(preview_key)
             validate_text(payload['text'])
             answer=None
+            if steer and (row.get('question') is not None or row.get('question_refresh') is not None):
+                raise InputRefused('input_target_changed')
             # The next poll may still be inspecting the card the reader tapped.
             # Compare its token only after the replacement card has been published.
             refresh = row.get('question_refresh')
@@ -694,6 +709,8 @@ class InputCoordinator:
             descriptor={k:row[k] for k in ('bridge','pane_id','proof','name','incarnation','ref')}
             pending=dict(intent=intent,confirmation=confirmation,epoch=self.epoch,scope=scope,target=target,
                 descriptor=descriptor,text=payload['text'],state='prepared',expires=now+30,cancelled=False,finished=now)
+            if steer:
+                pending['mode'] = 'steer'
             if answer is not None:
                 pending['question']=answer
             self.intents[intent]=pending
@@ -704,6 +721,8 @@ class InputCoordinator:
             return dict(self._public(pending),confirmation=confirmation,expires_in=30,text=payload['text'])
         intent=payload['intent'];row=self.intents.get(intent) if _matches(REVISION,intent) else None
         if row is None or row['scope']!=scope:raise InputRefused('input_intent_unavailable')
+        if row.get('mode') == 'steer' and not steer_capability:
+            raise InputRefused('input_intent_unavailable')
         if operation=='cancel':
             row['cancelled']=True
             if row['state']=='prepared':self._finish(row,'cancelled')
@@ -743,7 +762,8 @@ class InputCoordinator:
             else:
                 outcome=await bridge.send_confirmed_input(descriptor['pane_id'],row['text'],
                     admission=lambda deadline:self.resolver.admission(descriptor,deadline),valid=valid,claim=claim,
-                    deadline=time.monotonic()+min(5,max(0,row['expires']-self.clock())))
+                    deadline=time.monotonic()+min(5,max(0,row['expires']-self.clock())),
+                    **({'mode': 'steer'} if row.get('mode') == 'steer' else {}))
             self._finish(row,outcome if outcome in {'accepted','refused','unknown'} else 'unknown')
         except (Exception,asyncio.CancelledError):self._finish(row,'unknown' if claimed else 'refused')
         finally:row['text']=None;row['descriptor']=None;self.busy.discard(key)
@@ -807,6 +827,10 @@ def install_routes(app,coordinator):
         managed_send=request.headers.getall('X-ORRERY-Mobile-Managed-Send',[])
         if managed_send and (operation!='session' or managed_send!=['1']):
             return reply({'error':'input_request_denied'},403)
+        steer_capability = request.headers.getall('X-ORRERY-Mobile-Steer', [])
+        if steer_capability and (operation not in {'capability','prepare','commit','status','cancel'}
+                                 or steer_capability != ['1']):
+            return reply({'error':'input_request_denied'},403)
         try:
             options={'expanded_preview':True} if limits else {}
             if labels:options['attachment_label']=unquote(labels[0],errors='strict')[:256]
@@ -814,6 +838,7 @@ def install_routes(app,coordinator):
             if permission_batch:options['permission_batch']=True
             if session_resume:options['session_resume_capability']=True
             if managed_send:options['managed_send']=True
+            if steer_capability:options['steer_capability']=True
             return reply(await coordinator.request(operation,payload,**options))
         except InputRefused as error:
             reason=str(error) if operation in attachment_limits and str(error).startswith(operation+'_') else 'input_unavailable'
