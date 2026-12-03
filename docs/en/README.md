@@ -1,87 +1,88 @@
-# Documentation index
+# ORRERY Documentation Index
 
-[日本語](../README.md) · [README](../../README.en.md)
+[日本語](../README.md) · [README](../../README.en.md) · [Quick start](../../README.en.md#get-started) · [Cockpit map](cockpit-map.md) · [Troubleshooting](troubleshooting.md)
 
-Start with **Your first flight → help map → Full tour** on screen, from cockpit’s `Settings → Getting started`. This index is for install/update, troubleshooting, and detailed references when you need them.
+> **New to the cockpit?** The fastest way to learn the interface is the built-in **Your first flight → Help map → Full tour** sequence (open `Settings → Getting started` inside Cockpit at any time). Use this index for installation, detailed task guides, integrations, and troubleshooting.
 
-Japanese is the source of record. The English entry point is the [English README](../../README.en.md), and each guide below has a Japanese counterpart.
+Japanese is the source of record. The English entry point is [README.en.md](../../README.en.md), and every guide below has a matching Japanese counterpart in `docs/`.
 
-## Start here
+---
 
-- [Quick start](../../README.en.md#get-started) — Install the base and continue to the first-flight guide.
-- [Installation](install.md) — Check the one-line installer prerequisites, plan, and results, then open cockpit.
-- [Install with help from your agent](install-with-agent.md) — A starter prompt, plan review, and human approval.
-- [ChatGPT MCP](chatgpt-mcp.md) — The read-only adapter.
-- [Research set](research-set.md) — Add digest-paper and a public demo vault after the base installation.
+## Start here (Install & First Run)
+
+| Guide | Covers |
+| --- | --- |
+| [Quick start](../../README.en.md#get-started) | Install ORRERY with one command and launch **Your first flight** |
+| [Installation](install.md) | Prerequisites, install plan review, updates, uninstall, and macOS / Ubuntu / Windows (WSL2) details |
+| [Install with help from your agent](install-with-agent.md) | Starter prompt and operator approval flow for setting up with Claude Code or Codex CLI |
+| [Open Your first flight and Help map](first-flight.md) | How to open and replay the built-in interactive guides inside Cockpit |
+| [Get started with Telemetry on its own](getting-started.md) | Entry point for running ORRERY Telemetry without Cockpit |
+
+---
 
 ## Choose a task
 
-- [Open Your first flight and Help map](first-flight.md)
-- [Start an agent and send a task](start-an-agent.md)
-- [Check and select agents](manage-agents.md)
-- [Follow work and open files in Reader](read-a-file.md)
-- [Read incoming ORRERY Mail](read-mail.md)
-- [Inspect an agent or watch it restart in Mini Graph](inspect-mini-graph.md) — Hierarchy and Telemetry network views.
-- [Check your usage allowance](check-usage.md)
-- [Check agent status and history in Telemetry](view-telemetry.md)
-- [Explore the agent family tree](trace-agent-family.md)
-- [Adjust the cockpit appearance](adjust-cockpit.md)
-- [Cockpit map](cockpit-map.md)
+Short task-focused guides for daily work. Use the numbered [Cockpit map](cockpit-map.md) to see where each control lives on screen.
 
-## Use the screen
+| What you want to do | Guide |
+| --- | --- |
+| Launch a new agent and give it a task | [Start an agent and send a task](start-an-agent.md) · [Start and resume agents](launchers.md) |
+| Send one prompt to several agents or exit a batch | [Check and select agents](manage-agents.md) |
+| Delegate work to child agents as a team | [Delegate work to agents](delegation.md) |
+| Read clean turns, tables, and referenced files in Reader | [Follow work and open files in Reader](read-a-file.md) |
+| Open incoming ORRERY Mail and follow conversations | [Read incoming ORRERY Mail](read-mail.md) |
+| Switch permissions in Mini Graph and restart with history intact | [Inspect an agent or watch it restart in Mini Graph](inspect-mini-graph.md) |
+| Check remaining 5h / 7d usage allowance and reset times | [Check your usage allowance](check-usage.md) |
+| Inspect status, history, and agent family trees in Telemetry | [Check agent status and history in Telemetry](view-telemetry.md) · [Explore the agent family tree](trace-agent-family.md) · [Inspect status and history in Telemetry (guide)](dashboard.md) |
+| Customize color theme, terminal font size, and Mini view | [Adjust the cockpit appearance](adjust-cockpit.md) |
+| Browse the full interface map and detailed reference | [Cockpit map](cockpit-map.md) · [Usage](usage.md) · [Full tour](FULL_TOUR.md) |
 
-- [Usage](usage.md) — Start with in-app guides and help map; look up detailed controls as needed.
-- [Full tour](FULL_TOUR.md) — Sixteen real interactions, completion checks, the game, progress, and pop-out window.
+---
 
-## Candidate explicit fresh cutover
+## Integrations, Providers & Mobile
 
-- [Telemetry fresh migration, shutdown and recovery](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/fresh-global-update.en.md) — Separate fixture coverage from production acceptance. Private startup/shutdown from saved settings is covered. Real OS managers/Finder GUI, real providers/trust/installation, final CI and an attended cutover remain unaccepted. Reactivation and App foregrounding are outside this cutover scope.
+| Area | Guide | Covers |
+| --- | --- | --- |
+| **Phone & tablet** | [Read and send prompts from a phone](mobile.md) | Private Tailscale access to read work, receive reply-needed notifications, and send reviewed input |
+| **Permissions & desktop control** | [View and control the screen](computer-use.md) | Granting View / Control computer-use permissions safely |
+| **Gemini (Antigravity)** | [Use Gemini](antigravity.md) | Setting up and running the Gemini / Antigravity harness |
+| **OpenCode Go, DeepSeek & local LLMs** | [Set up OpenCode Go, DeepSeek, and local LLMs](native-setup.md) | No Claude Code, Codex, or Gemini login required; configure `dsh` / `Hermes` endpoints and stored credentials |
+| **Codex App** | [Connect Codex App](codex-app.md) | Integrating with the Codex desktop app |
+| **Obsidian & research** | [Use ORRERY with Obsidian](obsidian.md) · [Research set](research-set.md) | Vault integration, `digest-paper`, and the public demo vault |
+| **ChatGPT integration** | [ChatGPT MCP](chatgpt-mcp.md) | Read-only MCP adapter for inspecting ORRERY state from ChatGPT |
+| **Persistent agents** | [Set up persistent agents](persistent-agents.md) | Running long-lived watcher or standing agent sessions |
 
-## Install and update
+---
 
-- [Update](install.md#5-update) — Update while keeping existing settings.
-- [Configuration](configuration.md) — Look up connections, environment variables, storage, and privacy settings.
+## Configuration, Updates, Windows (WSL2) & Troubleshooting
 
-## Windows and WSL
+| Area | Guide | Covers |
+| --- | --- | --- |
+| **Updates & config** | [Update](install.md#5-update) · [Configuration](configuration.md) | Updating while preserving settings, environment variables, storage, and privacy |
+| **Telemetry maintenance** | [Telemetry settings](telemetry-configuration.md) · [Install, update, or remove Telemetry on its own](telemetry-install.md) · [Update and recover ORRERY Mail](agentstack-mail-update.md) · [Migrate ORRERY instructions](instruction-migration.md) | Telemetry-side configuration, standalone lifecycle, Mail recovery, and instruction migration |
+| **Windows & WSL2** | [WSL2 install (recommended)](install.md#for-first-time-installers-browser-mac--windows-wsl2) · [Store an API key in the WSL keyring](wsl-keyring.md) · [Windows UI differences](usage.md#differences-on-windows-wsl2) · [Try the native Windows development launcher](windows-local.md) | Standard Ubuntu-on-WSL2 setup, Secret Service keyring, and UI differences (`windows-local.md` is an experimental developer helper; for daily Windows use, see WSL2 or community [orrery-windows](https://github.com/KMYsqHRK/orrery-windows)) |
+| **Troubleshooting** | [Troubleshooting](troubleshooting.md) · [Troubleshoot Telemetry](telemetry-troubleshooting.md) | Isolating startup, connection, port, `tmux`, CDN, and Mail issues |
 
-- [WSL2](install.md#for-first-time-installers-browser-mac--windows-wsl2) — Install inside Ubuntu for the standard Windows route; open it in a Windows browser.
-- [Windows UI](usage.md#differences-on-windows-wsl2) — Shortcuts, Windows Terminal, and file/image handling.
+---
 
-## Troubleshoot
+## Design & Development
 
-- [Troubleshooting](troubleshooting.md) — Isolate startup, connection, port, tmux, and CDN problems.
+- [Architecture overview](ARCHITECTURE_OVERVIEW.md) — `tmux`, Codex App, networking, history, and portrait boundaries
+- [Implementation architecture](ARCHITECTURE.md) — Backend HTTP/WebSocket responsibilities, `tmux` control, and Mail integration
+- [Composer Steer host protocol](composer-steer.md) — Desktop and Mobile request contracts, harness keys, and admission checks
+- [Design language](DESIGN.md) — Implementation reference for visuals, motion, color, and typography
+- [Development entry](../../app/README.md) — Launching the desktop app in development mode and checking the show/hide hotkey
 
-## Telemetry guides and setup
+<details>
+<summary>Design notes & experimental cutover drafts (internal)</summary>
 
-- [Update and recover ORRERY Mail](agentstack-mail-update.md)
-- [Use Gemini](antigravity.md)
-- [Connect Codex App](codex-app.md)
-- [View and control the screen](computer-use.md)
-- [Telemetry settings](telemetry-configuration.md)
-- [Inspect status and history in Telemetry](dashboard.md)
-- [Delegate work to agents](delegation.md)
-- [Get started with Telemetry on its own](getting-started.md)
-- [Migrate ORRERY instructions](instruction-migration.md)
-- [Install, update, or remove Telemetry on its own](telemetry-install.md)
-- [Start and resume agents](launchers.md)
-- [Read and send prompts from a phone](mobile.md)
-- [Set up OpenCode Go, DeepSeek, and local LLMs](native-setup.md)
-- [Use ORRERY with Obsidian](obsidian.md)
-- [Set up persistent agents](persistent-agents.md)
-- [Troubleshoot Telemetry](telemetry-troubleshooting.md)
-- [Try the native Windows development launcher](windows-local.md)
-- [Store an API key in the WSL keyring](wsl-keyring.md)
-- [Read from ChatGPT](chatgpt-mcp.md)
+- [Legacy/fresh tmux target protection](runtime-target.md) — Pinned endpoints, fresh selected I/A, expiry, gaps, and shutdown
+- [Context rotation dry run](DESIGN_context_rotation.md) — Cockpit settings, candidate admission, handoff previews, and the Telemetry evidence contract
+- [Roster findability design (discussion draft)](DESIGN_roster_findability.md) — Historical measurements and proposals (distinct from current operating guides)
+- [Telemetry fresh migration, shutdown and recovery](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/fresh-global-update.en.md) — Fixture coverage vs production acceptance notes (experimental cutover candidate)
 
-## Design and development
+</details>
 
-- [Architecture overview](ARCHITECTURE_OVERVIEW.md) — tmux, Codex App, network, history, and portrait boundaries.
-- [Implementation architecture](ARCHITECTURE.md) — Read backend HTTP/WebSocket, tmux control, and Mail integration.
-- [Composer Steer host protocol](composer-steer.md) — Desktop and Mobile request contracts, harness keys, and admission checks.
-- [Legacy/fresh tmux target protection](runtime-target.md) — Pinned endpoints, fresh selected I/A, expiry, gaps and shutdown.
-- [Design language](DESIGN.md) — The implementation reference for visuals, motion, color, and typography.
-- [Roster findability design (discussion draft)](DESIGN_roster_findability.md) — Historical measurements and proposals, distinct from current operating instructions.
-- [Context rotation dry run](DESIGN_context_rotation.md) — Cockpit settings, candidate admission, handoff previews, and the Telemetry evidence contract.
-- [Development entry](../../app/README.md) — Start the desktop app in development mode and check its show/hide hotkey.
+---
 
-Each `docs/*.md` file has an English counterpart with the same filename in `docs/en/*.md`. Images/GIFs accompany their articles. From the repository root, run `python3 scripts/check_docs_index.py` to check index coverage and Japanese/English pairs.
+Each `docs/*.md` file has an English counterpart with the same filename in `docs/en/*.md`. From the repository root, run `python3 scripts/check_docs_index.py` to verify index coverage and Japanese/English pairs.
