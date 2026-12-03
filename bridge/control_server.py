@@ -22,7 +22,7 @@ import tty
 import uuid
 import weakref
 from collections import deque
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable
 
@@ -991,6 +991,10 @@ class TmuxControlBridge:
             self._approval_layout_revision += 1
             return
 
+        if line.startswith(("%window-renamed ", "%unlinked-window-renamed ")):
+            self.request_refresh()
+            return
+
         if line.startswith(
             (
                 "%layout-change",
@@ -1000,10 +1004,8 @@ class TmuxControlBridge:
                 "%window-add",
                 "%window-close",
                 "%window-pane-changed",
-                "%window-renamed",
                 "%unlinked-window-add",
                 "%unlinked-window-close",
-                "%unlinked-window-renamed",
             )
         ):
             self._approval_layout_revision += 1
@@ -1282,14 +1284,15 @@ class TmuxControlBridge:
         stream there (keystrokes vanish mid-paste) or raises
         BlockingIOError — loop until every byte is delivered.
         """
+        if before_first is not None and payload:
+            # The caller can classify a closed stream before any byte is written.
+            before_first()
         if self.master_fd is None:
             raise RuntimeError("tmux control bridge is not running")
         view = memoryview(payload)
         while view:
             if self.master_fd is None or self._closed:
                 raise RuntimeError("tmux control bridge is not running")
-            if before_first is not None:
-                before_first()
             try:
                 written = os.write(self.master_fd, view)
             except BlockingIOError:
@@ -1997,6 +2000,9 @@ class TmuxControlBridge:
         class KeyNotSent(RuntimeError):
             pass
 
+        class ScreenChangedBeforeKey(KeyNotSent):
+            pass
+
         def check_stream():
             remaining = deadline - time.monotonic()
             if (self.master_fd is None or self._closed or remaining <= 0
@@ -2049,7 +2055,7 @@ class TmuxControlBridge:
             await begin_command(args, limit)
             return await complete_command()
 
-        async def capture():
+        async def capture_with_metadata():
             meta = await command(submission.metadata_command(pane_id))
             screen = await command(submission.screen_command(pane_id), 262144)
             current = await command(submission.metadata_command(pane_id))
@@ -2057,8 +2063,26 @@ class TmuxControlBridge:
                     and not current.overflow and len(meta.lines) == 1 and current.lines == meta.lines):
                 view = submission.frame(meta.lines[0], screen.lines, pane_id)
                 if submission.needs_wrapped_editor(view, text):
-                    return await asyncio.to_thread(submission.confirm_wrapped_editor, view)
-                return view
+                    view = await asyncio.to_thread(submission.confirm_wrapped_editor, view)
+                return view, meta.lines[0]
+            return None, None
+
+        async def capture():
+            view, _ = await capture_with_metadata()
+            return view
+
+        async def capture_retry_screen(metadata, generation):
+            if generation != self._approval_generation(pane_id):
+                return None
+            # Keep this separate from the parser's row-aligned capture.
+            # tmux -J preserves trailing spaces and joins wrapped rows.
+            screen = await command(['capture-pane', '-e', '-J', '-p', '-t', pane_id], 262144)
+            if not screen.ok or screen.overflow or not screen.lines:
+                return None
+            current = await command(submission.metadata_command(pane_id))
+            if (current.ok and not current.overflow and current.lines == [metadata]
+                    and generation == self._approval_generation(pane_id)):
+                return screen.lines
             return None
 
         async def begin_observed_key(view, key, observation):
@@ -2077,9 +2101,33 @@ class TmuxControlBridge:
                 except TargetRefused:
                     raise KeyNotSent('pane-changed') from None
                 if self._buffer or generation != self._approval_generation(pane_id):
-                    raise KeyNotSent('screen-changed-before-key')
+                    raise ScreenChangedBeforeKey('screen-changed-before-key')
 
             await begin_command(args, before_first=before_first, conditional=args[0] == 'if-shell')
+
+        async def begin_submit_key(view, metadata, observation):
+            fd, incarnation, generation = observation
+            screen_lines = None
+            if view.editor == 'hermes':
+                screen_lines = await capture_retry_screen(metadata, generation)
+            try:
+                await begin_observed_key(view, 'C-m', observation)
+            except ScreenChangedBeforeKey:
+                # The local guard refused before any key bytes were written.
+                # Keep the existing admission and paste, and allow one fresh
+                # capture even if Hermes emitted another identical redraw.
+                retry_generation = self._approval_generation(pane_id)
+                if screen_lines is None or generation[1] != retry_generation[1]:
+                    raise
+                current, retry_metadata = await capture_with_metadata()
+                if (current is None or replace(current, key_state=view.key_state) != view
+                        or (current.key_state or '').partition(':')[2] != (view.key_state or '').partition(':')[2]):
+                    raise
+                if await capture_retry_screen(retry_metadata, retry_generation) != screen_lines:
+                    raise
+                await begin_observed_key(current, 'C-m', (fd, incarnation, retry_generation))
+                return current
+            return view
 
         @contextlib.asynccontextmanager
         async def authorized():
@@ -2264,7 +2312,7 @@ class TmuxControlBridge:
                             prior_view = view
                             async with authorized():
                                 observation = (self.master_fd, self._incarnation, self._approval_generation(pane_id))
-                                view = await capture()
+                                view, metadata = await capture_with_metadata()
                                 if navigated is not None:
                                     if view is None or view.identity != before.identity:
                                         return outcome('unknown', 'pane-changed')
@@ -2277,8 +2325,7 @@ class TmuxControlBridge:
                                         and (view.editor, view.draft, view.selected_command) == choice):
                                     if confirmed and time.monotonic() < deadline:
                                         problem = None
-                                        await begin_observed_key(view, 'C-m', observation)
-                                        entered_from = view
+                                        entered_from = await begin_submit_key(view, metadata, observation)
                                     elif observed_key or submission.mismatched_command(view, text, operator=True):
                                         selection_key = submission.picker_key(
                                             view, text, operator=True, navigating=navigated is not None)
