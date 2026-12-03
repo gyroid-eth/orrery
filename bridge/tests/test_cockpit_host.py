@@ -321,7 +321,7 @@ def test_the_shortcuts_are_wired_to_the_page_and_the_terminal():
 
 def test_fresh_output_gap_uses_actual_caller_to_stop_only_affected_session_and_reattach():
     html = COCKPIT.read_text(encoding="utf-8")
-    names = ('setGroupState', 'forgetSession', 'freshOutputIncomplete',
+    names = ('setGroupState', 'forgetSession', 'terminalSnapshotOverflow', 'freshOutputIncomplete',
              'requestAttach', 'resetSession', 'handle', 'connect')
     functions = []
     for name in names:
@@ -354,8 +354,9 @@ function renderStage(){} function refreshHeaderStats(){} function refreshSession
 function showToast(message,isError){toasts.push({message,isError});}
 function paneSessionAllowed(){return true;} function occupiedSessions(){return new Set([...attachedSessions,...requestedSessions]);}
 function activeSession(){return null;} function send(payload){sent.push(payload);return true;}
-function createPane(session,meta){panes.set(meta.paneId,{session});}
-function focusSession(){} function focusSplitSession(){} function applyAutoClaims(){}
+function panesInSession(session){return [...panes.values()].filter(pane=>pane.session===session);}
+function createPane(session,meta){panes.set(meta.paneId,{session,meta});}
+function focusSession(){return true;} function focusSplitSession(){} function applyAutoClaims(){}
 const MAX_ATTACHED_SESSIONS=12;
 const events={};let socket=null;const wsUrl='private';
 const composerAttaching=new Map();

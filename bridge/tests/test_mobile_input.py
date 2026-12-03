@@ -774,7 +774,9 @@ def test_bounded_parser_drops_one_overlong_line_before_newline_without_moving_ac
             raise BlockingIOError
         monkeypatch.setattr(os,'read',read)
         bridge._read_ready()
-        result=await future
+        assert not future.done()
+        bridge._read_ready()
+        result=await asyncio.wait_for(future, timeout=1)
         assert result.ok and result.overflow and result.lines==[]
         assert bridge._buffer==b'' and not bridge._pending_blocks and not bridge._bounded_blocks
     asyncio.run(scenario())
