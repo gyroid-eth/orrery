@@ -1,94 +1,200 @@
+<div align="center">
+
+<img src="app/icons-src/orrery-1024.png" alt="ORRERY" width="96">
+
 # ORRERY
 
-> 日本語 [README.md](README.md)
+**Stop acting as the messenger between AI terminal tabs.**
 
-<img src="app/icons-src/orrery-1024.png" alt="ORRERY icon" width="96">
+A local-first multi-agent cockpit where Claude Code, Codex, Gemini, DeepSeek, and local LLMs<br>
+coordinate autonomously as one team—while you steer and approve from a single screen.
 
-ORRERY is a cockpit for AI agents to talk directly to each other and work as a team.
+[日本語](README.md) · [90s Video (JA / visual walkthrough)](https://youtu.be/JXoa93TQolU) · [What you can do](#what-you-can-do) · [Agents & OS](#supported-agents--platforms) · [Get started](#get-started) · [Guides](docs/en/README.md#choose-a-task)
 
-You don’t need to relay messages between agents—they communicate autonomously and move the work forward together. Everything is clearly visualized on a single screen, making it easy to step in and manage each agent individually. ORRERY supports Claude Code, Codex, Gemini, OpenCode Go, DeepSeek, local LLMs, and more, letting you mix agents across different providers and harnesses in the same interface with the same controls.
+</div>
 
-![A Claude orchestrator delegates to Codex, Gemini, DeepSeek, and a local LLM, receives their reports by Mail, and summarizes them](docs/images/guides/team-hero.en.gif)
+<br>
+
+![ORRERY Cockpit showing mixed-vendor AI agents delegating and reporting autonomously, with only the pending decision surfaced for you](docs/images/guides/cockpit-hero.en.png)
+
+<p align="center">
+  <em>One request kicks off an autonomous cross-vendor team. Every message travels across the live graph, and only the decisions that need you surface for your call.</em>
+</p>
+
+---
+
+## Why ORRERY?
+
+The more AI coding agents you run in parallel, the more you end up copy-pasting plans, diffs, and review comments between terminal tabs. ORRERY turns isolated terminals into **one coordinated team and command center**.
+
+| Juggling terminal tabs | Running a team in ORRERY |
+| --- | --- |
+| You relay prompts and results between agents by hand | **Autonomous ORRERY Mail** — agents send requests, reviews, and reports directly to each other |
+| Hard to tell who’s blocked, waiting for approval, or done | **`need you` & live Mini Graph** — messages streak across the graph and pending decisions surface at the top |
+| Digging through thousands of lines of raw terminal scrollback | **Structured Reader** — turns, tool calls, tables, diffs, and file chips organized for fast human review |
+| Everything stalls the moment you step away from your desk | **`tmux`-backed & mobile-ready** — work keeps running when you close the browser, and you can steer from your phone |
+
+---
 
 ## What you can do
 
-### See agents talk to each other
+### 1. Mix different providers and harnesses in one team
 
-When one agent sends Mail to another, a light travels from sender to recipient in the Mini Graph on the right, and the subject appears below the recipient. Open the message from the list to read who asked whom to do what.
+Let **Claude Code** lead architecture and synthesis, **Codex** implement and test, **Gemini** inspect UI changes, and **DeepSeek** or a **local LLM** handle research and drafts—all inside the same interface with the same controls.
 
-![A light travels across the Mini Graph, and an incoming Mail message opens from the list](docs/images/guides/read-mail.gif)
-
-See [Read incoming ORRERY Mail](docs/en/read-mail.md) and [See agent details in the Mini Graph](docs/en/inspect-mini-graph.md).
-
-### Send one instruction to several agents
-
-Use **Select** and **Message** in the **Agents** list, or type `@` in the composer to find and add recipients by the start of a name or role, with reasons shown for unavailable suggestions. You can mix Claude Code, Codex, Gemini (Antigravity), dsh, and Hermes and send the same instruction to all of them with a single send. With **Visible recipients**, each agent sees the other recipients’ names and can coordinate with them through ORRERY Mail (choose **Hidden recipients** to keep those names private).
+Select multiple agents or tag them with `@` in the composer to broadcast one instruction across harnesses. Send with **Visible recipients** so agents know who else is on the thread and immediately coordinate over **ORRERY Mail** (or choose **Hidden recipients** to keep addresses private).
 
 ![Use the Agents list and @ in the composer to choose recipients, then send the same instruction to everyone](docs/images/guides/multi-send.gif)
 
-See [Send one instruction to several agents](docs/en/manage-agents.md#send-to-several-agents).
+<details>
+<summary>Watch a 5-agent mixed-vendor team delegate, report by Mail, and summarize a task end to end (GIF)</summary>
 
-### Follow an agent’s work in Reader
+![A Claude orchestrator delegates to Codex, Gemini, DeepSeek, and a local LLM, receives their reports by Mail, and summarizes them](docs/images/guides/team-hero.en.gif)
 
-In a terminal, agent messages, tool calls, and long outputs scroll past together. Reader separates messages, operations, and results and folds long output so you can follow the work. You can also view tables, diffs, and files the agent worked with right there.
+</details>
 
-![Read an agent’s reply in Reader and open a referenced file](docs/images/guides/read-a-file.en.gif)
+Learn more: [Send one instruction to several agents](docs/en/manage-agents.md#send-to-several-agents).
 
-See [Follow the work and open referenced files in Reader](docs/en/read-a-file.md).
+---
 
-### Switch computer and browser controls at any time
+### 2. See who’s talking—and who needs you—at a glance
 
-You can change each agent’s computer and browser permissions while it works. For computer use, choose Off, View, or Control. For browser use, let the agent work in your signed-in Chrome or choose a temporary browser that doesn’t inherit your cookies or sign-ins. When you switch, the agent restarts and the roster and Mini Graph show that it is restarting. Agents that support resuming a conversation return to work with their conversation intact.
+Whenever one agent sends Mail to another, a comet streaks across the **Mini Graph** so you can see who asked whom to do what and open the message right away. Live rings and status badges show who is thinking, how fast they are generating, and who is waiting for approval. Expand into full-screen **Planetarium** view to survey an entire multi-agent hierarchy.
 
-![Change computer and browser controls in the agent details, see the restart indicator, and return to work](docs/images/guides/permission-switch.gif)
+Agents waiting for your approval or reply roll up into the **need you** counter at the top—so you only step in when your judgment matters, and can retire finished agents in a batch.
 
-See [See agent details and restarts in the Mini Graph](docs/en/inspect-mini-graph.md).
+<table>
+  <tr>
+    <td width="42%">
+      <img src="docs/images/guides/read-mail.gif" alt="A light travels across the Mini Graph, and an incoming Mail message opens from the list">
+    </td>
+    <td width="58%">
+      <img src="docs/images/cockpit_planetarium.png" alt="Full-screen Planetarium view showing agent hierarchy and live states">
+    </td>
+  </tr>
+</table>
 
-### Work from a phone or tablet
-
-You can see the same agents in your phone or tablet browser while away from your computer. Select an agent, read its work, and type and send it an instruction. The connection goes through Tailscale, and access is limited to your Tailscale account.
-
-![Select an agent on a phone, read its work, and send an instruction](docs/images/guides/mobile.gif)
-
-See [Use ORRERY on a phone](docs/en/mobile.md).
-
-### See which agents need a decision from you
-
-Agents waiting for approval or an answer are marked, and **need you** at the top of the screen shows how many are waiting. You can also select several agents and exit them together.
+<details>
+<summary>See the need you counter and batch agent selection in action (GIF)</summary>
 
 ![Check the need you count and select several agents](docs/images/guides/select-agents.gif)
 
-See [Check agent status and select multiple agents](docs/en/manage-agents.md).
+</details>
 
-The numbered [cockpit map](docs/en/cockpit-map.md) shows where to find things. For other tasks, [choose a guide](docs/en/README.md#choose-a-task).
+Learn more: [Read incoming ORRERY Mail](docs/en/read-mail.md) · [See agent details in the Mini Graph](docs/en/inspect-mini-graph.md) · [Check agent status and select multiple agents](docs/en/manage-agents.md).
+
+---
+
+### 3. Read clean, structured work instead of raw terminal noise
+
+Live agent terminals flood with tool invocations and verbose logs. **Reader** distills that stream into clear turns, collapsible tool calls, formatted tables, and diffs—with clickable file chips that open Markdown and artifact previews right beside the conversation.
+
+![Read an agent’s reply in Reader and open a referenced file](docs/images/guides/read-a-file.en.gif)
+
+Learn more: [Follow the work and open referenced files in Reader](docs/en/read-a-file.md).
+
+---
+
+### 4. Switch computer and browser permissions mid-conversation
+
+Start an agent with zero extra permissions while it explores, then grant browser or desktop access only when needed—without throwing away the session.
+
+- **Computer use**: switch between **Off**, **View**, and **Control** per agent
+- **Browser access**: choose between your logged-in browser or an isolated temporary browser with no cookies or logins
+
+When you change permissions, ORRERY restarts the agent cleanly (showing live restart status in the list and graph) and preserves conversation history on harnesses that support resume.
+
+![Change computer and browser controls in the agent details, see the restart indicator, and return to work](docs/images/guides/permission-switch.gif)
+
+Learn more: [See agent details and restarts in the Mini Graph](docs/en/inspect-mini-graph.md).
+
+---
+
+### 5. Steer your team from your phone or tablet
+
+<table>
+  <tr>
+    <td valign="top">
+      <p>Keep tabs on your agents away from your desk using any mobile or tablet browser.</p>
+      <ul>
+        <li>Check the live graph and see at a glance who is working and who needs input</li>
+        <li>Read formatted turns, approve actions, or <strong>steer</strong> an active agent mid-turn without waiting for it to finish</li>
+        <li>Runs privately over <strong>Tailscale</strong>—accessible only from your own Tailscale account</li>
+      </ul>
+      <p>Learn more: <a href="docs/en/mobile.md">Use ORRERY on a phone</a>.</p>
+    </td>
+    <td width="300" align="center">
+      <img src="docs/images/guides/mobile.gif" alt="Select an agent on a phone, read its work, and send an instruction" width="280">
+    </td>
+  </tr>
+</table>
+
+**More built-in:**
+
+- **Mid-turn Steer** — redirect a working agent without waiting for its current turn to finish (Desktop & Mobile)
+- **File reservations** — prevent parallel agents from colliding on the same file edits
+- **Obsidian & research workflows** — pair with a vault and optional paper-digest skills ([Research set](docs/en/research-set.md))
+- **Local-first on `tmux`** — the desktop cockpit and ORRERY Mail run on local loopback only; closing your browser never stops your team
+
+---
+
+## Watch the 90-second overview
+
+See how workflows change when AI agents talk directly to each other (about 90 seconds, in Japanese with visual diagrams and live UI walkthrough).
+
+<div align="center">
+
+[![“Orrery” introductory video on YouTube](https://i.ytimg.com/vi/JXoa93TQolU/hqdefault.jpg)](https://youtu.be/JXoa93TQolU)
+
+</div>
+
+---
+
+## Supported agents & platforms
+
+| Category | Support |
+| --- | --- |
+| **CLIs & harnesses** | **Claude Code** · **Codex** · **Gemini (Antigravity)** · **dsh / Hermes** (OpenCode Go, DeepSeek, local LLMs) |
+| **Models & providers** | Claude · OpenAI Codex · Gemini · DeepSeek · OpenCode Go · Local LLMs (authenticated compatible APIs — see the [installation guide](docs/en/install.md)) |
+| **Official OS support** | **macOS** · **Ubuntu 24.04+** · **Windows (Ubuntu on WSL2)** |
+| **Community port** | Native Windows (no WSL2 required): [KMYsqHRK/orrery-windows](https://github.com/KMYsqHRK/orrery-windows) |
+
+No Claude or ChatGPT subscription is required—you can start with **OpenCode Go, DeepSeek, or a local LLM** alone.
+
+---
 
 ## Get started
 
-Run this line in a terminal on macOS or Ubuntu 24.04 or later. On Windows, use Ubuntu in WSL2.
+Run one command in a terminal on macOS or Ubuntu 24.04 or later (on Windows, use Ubuntu in WSL2):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/get.sh | bash
 ```
 
-Install Python 3.11 or later, git, tmux, and curl first. If anything is missing, the installer shows you how to install it and stops.
+**Settings and background services are never changed without your approval.** After fetching the repository, the installer prints its full plan and waits for you to type `yes` before configuring or starting anything.
 
-The installer shows a plan of what it will install. Review it and type `yes` to proceed. It displays the cockpit URL at the end (by default, `http://127.0.0.1:8791/cockpit.html`). Open it in your browser to start **Your first flight**, an on-screen guide from launching an agent to reading Mail.
+1. **Prerequisites**: Python 3.11+, `git`, `tmux`, and `curl` (if anything is missing, the installer explains how to install it and stops safely)
+2. **Review the plan & type `yes`**: inspect exactly what will be installed before confirming
+3. **Open the cockpit**: visit the URL printed at the end (default `http://127.0.0.1:8791/cockpit.html`) to launch **Your first flight**, an interactive walkthrough from spawning your first agent to reading Mail
 
-If you’re signed in to the Claude Code or Codex CLI, you can start using it immediately. The [installation guide](docs/en/install.md) covers Gemini, OpenCode Go, DeepSeek, local LLMs, phone access, and Obsidian integration. An agent you already use can also help with the installation ([instructions](docs/en/install-with-agent.md)).
+> **Prefer to let an AI agent install it for you?**
+> Hand your existing Claude Code or Codex agent the [agent-assisted installation instructions](docs/en/install-with-agent.md).
 
-If you prefer native Windows without WSL2, see the community-maintained [orrery-windows](https://github.com/KMYsqHRK/orrery-windows) port below.
+If you’re already signed in to the Claude Code or Codex CLI, you can start immediately. See the [installation guide](docs/en/install.md) for Gemini, OpenCode Go, DeepSeek, local LLMs, phone access, and Obsidian integration.
+
+---
 
 ## How it works
 
-ORRERY consists of two repositories. This repository provides the cockpit. [ORRERY Telemetry](https://github.com/gyroid-eth/orrery-telemetry) records agent status and provides ORRERY Mail and the installer. Agents run inside tmux, so they keep working when you close the browser.
+ORRERY spans two repositories. This repository provides the **cockpit** UI; [ORRERY Telemetry](https://github.com/gyroid-eth/orrery-telemetry) handles agent status observation, **ORRERY Mail**, and the installer. Because every agent runs inside `tmux`, closing your browser never interrupts their work.
 
 ![The cockpit and Telemetry are two views of the same agents](docs/images/cockpit_telemetry_relation.svg)
 
-The introductory video (about 90 seconds, in Japanese) illustrates what changes when agents talk directly to each other.
-
-[![“Orrery” introductory video on YouTube](https://i.ytimg.com/vi/JXoa93TQolU/hqdefault.jpg)](https://youtu.be/JXoa93TQolU)
+---
 
 ## Learn more
+
+Start with the numbered [cockpit map](docs/en/cockpit-map.md) to orient yourself, or jump straight to a guide:
 
 - [Choose a guide by task](docs/en/README.md#choose-a-task)
 - [Cockpit map](docs/en/cockpit-map.md)
@@ -99,7 +205,7 @@ The introductory video (about 90 seconds, in Japanese) illustrates what changes 
 
 ## Community projects
 
-- [KMYsqHRK/orrery-windows](https://github.com/KMYsqHRK/orrery-windows) — A native Windows implementation independently developed and maintained by `@KMYsqHRK` (official Windows support remains Ubuntu on WSL2).
+- [KMYsqHRK/orrery-windows](https://github.com/KMYsqHRK/orrery-windows) — A native Windows implementation independently developed and maintained by `@KMYsqHRK` (no WSL2 required; official Windows support remains Ubuntu on WSL2).
 
 ## Security and privacy
 
