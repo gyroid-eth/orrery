@@ -1,40 +1,24 @@
 # Read Telemetry on your phone
 
+[日本語](../mobile.md) · [README](../../README.en.md) · [Docs index](README.md) · [Installation](install.md) · [Standalone Telemetry install](telemetry-install.md) · [Configuration](configuration.md)
+
 ![Choose an agent on your phone, read its work, and send a prompt](../images/guides/mobile.gif)
 
-Pair your phone to read agent activity and Mail from the list in your browser.
+The mobile reader is an English, dark-first (light/dark toggleable) interface over Tailscale for checking agents needing attention, Graph, Mail, and conversation history from anywhere, plus sending reviewed single-line input. **Off by default** — ordinary installation and updates start neither a listener nor Tailscale Serve.
 
-> 日本語: [mobile.md](../mobile.md)
+---
 
-[README](../../README.en.md) · [Installation](telemetry-install.md)
+## Quick start in 3 steps (from Cockpit Settings)
 
-The mobile reader shows agents needing attention, a Mail timeline and NETWORK in English with a dark theme. **It is off by default.** Normal installation and updates start neither a listener nor Tailscale Serve. It reads legacy Telemetry on the same computer, using API 30 or later. Global mode is not supported.
+| Step | What to do |
+| --- | --- |
+| **1. Prerequisites (once)** | Sign in to Tailscale on both your phone and computer with the same account, and enable **MagicDNS** and **HTTPS Certificates** on the Tailscale admin DNS page ([details](#before-you-start-you-once)) |
+| **2. Turn it on in Cockpit** | Turn **Demo mode** off once for initial setup → open **Settings → Phone**, toggle **Phone access**, check owner & address, and press **Confirm and turn on** → run `tailscale serve --https=9443 http://127.0.0.1:8781` and press **Check again** (on WSL2, see [WSL2 steps](#use-phone-access-on-wsl2)) → review in the Tailscale admin console who and which devices can reach `tcp:9443`, then press **I reviewed the policy** ([full steps](#turn-it-on-from-cockpit-settings)) |
+| **3. Open on your phone** | Open `https://<this computer's Tailscale name>:9443/` in your phone browser. Optionally [install on the home screen](#install-on-the-home-screen) or add [Android Chrome notifications](#phone-notifications-optional-android-chrome) |
 
-With the ORRERY cockpit you can turn it on and off from **Settings → Phone** ([next section](#turn-it-on-from-cockpit-settings)). The table after it and [Enable manually](#enable-manually) are for setting it up by hand without the cockpit.
+> Connects to legacy Telemetry (API 30 or later) on the same computer (global mode is not supported). To set up without Cockpit, jump to [Ask your agent to set it up](#ask-your-agent-to-set-it-up) or [Enable manually](#enable-manually). On Windows with WSL2, follow [Use Phone access on WSL2](#use-phone-access-on-wsl2).
 
-For Windows with WSL2, follow [Use Phone access on WSL2](#use-phone-access-on-wsl2) for the Serve step and service checks.
-
-## Phone notifications (optional, Android Chrome)
-
-Notifications are off by default. Complete Phone access's owner and policy review, then prepare the optional dependencies through the regular installer. Review `bash scripts/install.sh --with-mobile-push --dry-run`, then use `--with-mobile-push` for the same installation with its normal approval steps. Ordinary installation does not install these dependencies. Do not pip-install into production Python by hand.
-
-For an existing phone job, reapply its settings with `printf '%s\n' '{"access":true}' | agentstack-mobile apply`. The job then selects the managed notification Python. Preparing dependencies creates no browser permission or subscription. A manually launched relay needs that optional Python, `--enable-push`, and reviewed history settings.
-
-Tap the **bell** in an agent's Reader, then **Enable on this phone** and allow Chrome's notification prompt. Only that explicit action requests permission. Settings belong to this phone:
-
-- **Reply needed** covers every agent's question or approval wait, using the Reader's existing ask/question observations.
-- **Work finished** covers this agent only: new work followed by waiting and a new recorded assistant reply marks the end of a turn. It does not establish completion of an entire task or process exit. Selected agents have a marked bell.
-- **Message previews** is one setting per phone, off by default. Off sends only the agent and event type. On can include up to 600 characters from a new question or last reply. Code, images, suspected secrets/tokens and text containing absolute paths are hidden. Without a verified new question or approval text, only its type is shown.
-
-Notifications continue in Demo, but message previews are hidden immediately before publication regardless of this phone’s setting. Names follow the phone display’s host-name and extra-word masking rules. The bell still allows enabling and changing alert types; **Message previews** is temporarily shown off and disabled. Its saved value is retained and restored when Demo is off. Switching Demo on or off does not reset baselines or pending alerts.
-
-**Disable on this phone** removes the server subscription before unsubscribing the browser. Use the bell to enable it again. After a denied permission, allow ORRERY notifications in Chrome's site settings. This version targets Android Chrome; iOS/Safari is outside its scope.
-
-The Mac publishes over outbound HTTPS to Google's Push service using standard Web Push payload encryption. Google still receives delivery metadata and the configured owner's login email as the VAPID contact (an email-form login is required). No Funnel or public inbound endpoint is added. Clicking a notification opens the same origin and waits for Reader startup and a fresh roster before opening that agent. Fresh also passes the roster’s Mail identity to the input target. Receipt does not fetch conversation history through Tailscale; reading still needs Tailscale and an awake Mac.
-
-Keys, subscriptions and sent markers live in `~/.agentstack/runtime/mobile-push/` with directory mode 0700 and file mode 0600. The VAPID key is created once on enable; endpoints and keys are not logged. Unknown or unsupported Demo status, disconnected and unknown agent states do not publish. Startup and recovery after a gap longer than 30 seconds only establish a baseline. An interruption longer than 30 seconds during a read or publication also discards that observation and its unsent notifications. No new notifications are sent while the Mac sleeps. History reads are limited to eight per pass. Work-start baselines, completion checks and question previews share one oldest-attempt-first order, updated even on failed reads. Uncollected baselines carry over while work continues. The relay observes every five seconds even with the page closed; short work between observations and turns without readable records may be missed.
-
-Two observations settle a reply-needed transition, and an unchanged state does not repeatedly alert. Limits are eight phones, 128 selected agents per phone, 64 pending items, four publications per pass, three attempts and a 120-second expiry. Turning alerts off cannot recall an already accepted notification. HTTP acceptance is not proof of phone display; OS power and notification settings can delay or omit delivery. Exactly-once delivery is not guaranteed.
+---
 
 ## Turn it on from cockpit Settings
 
@@ -107,6 +91,9 @@ Once it is set up, you can go back to demo mode and the switch keeps working. Th
 
 Behind it runs Telemetry's `~/.agentstack/bin/agentstack-mobile`. The cockpit only calls that command and never writes Telemetry's files itself.
 
+<details>
+<summary>Config files, launchd / systemd services, and manual-reader coexistence</summary>
+
 - Settings live in `~/.agentstack/mobile.json` (mode 0600): `access`, `send`, `owner_login`, `public_origin`, `policy_reviewed_at` and three ports. It holds no keys or tokens.
 - The reader runs `mobile_relay.py --config ~/.agentstack/mobile.json`. On macOS the launchd job is `org.agentstack.mobile-relay`, with logs in `~/.agentstack/logs/mobile-relay.log`. On WSL2 it is the user unit `org.agentstack.mobile-relay.service`, with logs in the journal. Settings changes reload the service. Turning Phone access off or uninstalling stops and removes the managed service. Installation only places the command.
 - While a reader you started by hand holds 8781, the badge says **MANUAL** and Status says **A reader not started from Settings is running on 127.0.0.1:8781**. The phone can still read that reader. Settings cannot control it, so its switches are disabled, and `agentstack-mobile apply` answers `port_in_use` and changes nothing. To move to Settings, stop that reader in the terminal that started it (Ctrl-C), then turn **Phone access** on. The hand flags map like this: `--enable-terminal` is **Send from phone**, `--phone-policy-reviewed` is **I reviewed the policy** in step 4, and History is part of **Phone access**.
@@ -118,6 +105,8 @@ Behind it runs Telemetry's `~/.agentstack/bin/agentstack-mobile`. The cockpit on
 - The Phone switches read Serve and Funnel status. The WSL2 Serve controls are separate. Access policy and Funnel settings are managed in Tailscale.
 
 Without the cockpit, use `agentstack-mobile status` to see the state, `echo '{"access": true, "owner_login": "owner@example.com", "public_origin": "https://computer.example.ts.net:9443", "policy_reviewed": true}' | agentstack-mobile apply` to turn it on, and `agentstack-mobile off` to turn it off.
+
+</details>
 
 ## Use Phone access on WSL2
 
@@ -161,6 +150,33 @@ Installation keeps the same owner admission and live connection requirements. It
 
 Regenerate the committed icons from `dashboard/assets/orbit.svg` with `python3 scripts/mobile_pwa_icons.py` (development tool: `rsvg-convert`).
 
+## Phone notifications (optional, Android Chrome)
+
+Notifications are off by default. Complete Phone access's owner and policy review, then prepare the optional dependencies through the regular installer. Review `bash scripts/install.sh --with-mobile-push --dry-run`, then use `--with-mobile-push` for the same installation with its normal approval steps. Ordinary installation does not install these dependencies. Do not pip-install into production Python by hand.
+
+For an existing phone job, reapply its settings with `printf '%s\n' '{"access":true}' | agentstack-mobile apply`. The job then selects the managed notification Python. Preparing dependencies creates no browser permission or subscription. A manually launched relay needs that optional Python, `--enable-push`, and reviewed history settings.
+
+Tap the **bell** in an agent's Reader, then **Enable on this phone** and allow Chrome's notification prompt. Only that explicit action requests permission. Settings belong to this phone:
+
+- **Reply needed** covers every agent's question or approval wait, using the Reader's existing ask/question observations.
+- **Work finished** covers this agent only: new work followed by waiting and a new recorded assistant reply marks the end of a turn. It does not establish completion of an entire task or process exit. Selected agents have a marked bell.
+- **Message previews** is one setting per phone, off by default. Off sends only the agent and event type. On can include up to 600 characters from a new question or last reply. Code, images, suspected secrets/tokens and text containing absolute paths are hidden. Without a verified new question or approval text, only its type is shown.
+
+<details>
+<summary>Demo mode, Web Push transport, storage, and delivery limits</summary>
+
+Notifications continue in Demo, but message previews are hidden immediately before publication regardless of this phone’s setting. Names follow the phone display’s host-name and extra-word masking rules. The bell still allows enabling and changing alert types; **Message previews** is temporarily shown off and disabled. Its saved value is retained and restored when Demo is off. Switching Demo on or off does not reset baselines or pending alerts.
+
+**Disable on this phone** removes the server subscription before unsubscribing the browser. Use the bell to enable it again. After a denied permission, allow ORRERY notifications in Chrome's site settings. This version targets Android Chrome; iOS/Safari is outside its scope.
+
+The Mac publishes over outbound HTTPS to Google's Push service using standard Web Push payload encryption. Google still receives delivery metadata and the configured owner's login email as the VAPID contact (an email-form login is required). No Funnel or public inbound endpoint is added. Clicking a notification opens the same origin and waits for Reader startup and a fresh roster before opening that agent. Fresh also passes the roster’s Mail identity to the input target. Receipt does not fetch conversation history through Tailscale; reading still needs Tailscale and an awake Mac.
+
+Keys, subscriptions and sent markers live in `~/.agentstack/runtime/mobile-push/` with directory mode 0700 and file mode 0600. The VAPID key is created once on enable; endpoints and keys are not logged. Unknown or unsupported Demo status, disconnected and unknown agent states do not publish. Startup and recovery after a gap longer than 30 seconds only establish a baseline. An interruption longer than 30 seconds during a read or publication also discards that observation and its unsent notifications. No new notifications are sent while the Mac sleeps. History reads are limited to eight per pass. Work-start baselines, completion checks and question previews share one oldest-attempt-first order, updated even on failed reads. Uncollected baselines carry over while work continues. The relay observes every five seconds even with the page closed; short work between observations and turns without readable records may be missed.
+
+Two observations settle a reply-needed transition, and an unchanged state does not repeatedly alert. Limits are eight phones, 128 selected agents per phone, 64 pending items, four publications per pass, three attempts and a 120-second expiry. Turning alerts off cannot recall an already accepted notification. HTTP acceptance is not proof of phone display; OS power and notification settings can delay or omit delivery. Exactly-once delivery is not guaranteed.
+
+</details>
+
 ## Reading the screen
 
 Graph shows working and waiting counts in its upper-left corner. Tap a count to see the matching agents and their portraits, then choose an agent to open Reading View. When agents need attention, the working icon shows a dot and its list starts with review requests (`!`) and questions (`?`). The information icon opens the observation time, range, and status. On a phone, agents needing attention sit below Graph. Tap the list icon in that panel to open Activity. On a wide screen such as an iPad, Graph and the attention and activity panel appear side by side. The Activity information icon also shows observation warnings.
@@ -192,9 +208,12 @@ Use **Expand** at the top right of Graph to fill the screen. If the browser's fu
 
 <img src="../images/telemetry/images/mobile-graph-to-terminal.gif" width="300" alt="On a phone, select an agent from All, switch to Focus, check Terminal and Conversation, and send an input line">
 
-Subjects are limited to 512 characters and bodies to 64 KiB of UTF-8, with explicit truncation notices. HTML and Markdown remain literal text; links, images and attachments do not execute. No read receipt, ACK or reply is sent. Closing, choosing another message, changing the period or view, and moving to the background clear the displayed content. Late responses cannot restore it. Unavailable, deleted, changed or expired events show an error, never the previous message's body.
-
 <img src="../images/telemetry/images/mobile-mail.png" width="300" alt="Open a Mail message on a phone to read its subject, sender, recipient, and body">
+
+<details>
+<summary>Polling, cache limits, time-range filter, and portrait resolution details</summary>
+
+Subjects are limited to 512 characters and bodies to 64 KiB of UTF-8, with explicit truncation notices. HTML and Markdown remain literal text; links, images and attachments do not execute. No read receipt, ACK or reply is sent. Closing, choosing another message, changing the period or view, and moving to the background clear the displayed content. Late responses cannot restore it. Unavailable, deleted, changed or expired events show an error, never the previous message's body.
 
 After an owner-authenticated snapshot request, the Mac reader prepares a fixed last 24 h in memory: up to 2000 distinct messages and 32 MiB of serialized content plus metadata. This is a logical JSON byte budget, not an RSS guarantee. Multiple To/Cc recipients share one body. Capacity, time or read failures are shown as **partial / unavailable**, rather than complete coverage. Every tap rechecks the current delivery and revision, including cache hits. Older displayed events remain readable one at a time and are not cached. Stopping the reader clears all caches. Subjects and bodies are never bulk-sent to the phone.
 
@@ -205,6 +224,8 @@ The small time control at the bottom of Graph, or in the phone Activity view, op
 Activity uses canonical last-active and Mail timestamps. Recently active retired agents remain included; merely running does not turn old activity into current activity. Agents with unknown activity times are excluded from finite periods with an explicit count, and included in All history. Observation and projection have limits; the host's large all-history reads are not guaranteed to finish within the deadline.
 
 Special agent icons use the PC's existing portrait configuration, with a scientific portrait and then initials as fallbacks. The private map and file paths are never sent to the phone. Portraits require the same owner authentication, accept bounded PNG images, and fall back to initials on fetch or decode failure.
+
+</details>
 
 ## Restrict the account and the phone separately
 
@@ -315,6 +336,9 @@ Do not treat `enabled:false` or an error as successful activation; check the ver
 
 Tap a Graph agent or a search result name to open the same sheet. The Reader icons on Status rows, attention rows, and Mail-detail From/To entries open the same sheet. There is no separate selected-agent card below Graph. Mail-detail actions remain. Choose a pane when several exist; an unknown mapping is never guessed from the label. In legacy, only panes already handled by the PC manager on the same transport and admitted by its protection are eligible. Agent type and the displayed time period are not authorization. No other socket or global target is used as a fallback. A pane's session may be outside the current metadata project. For fresh, use the explicit I/A procedure below.
 
+<details>
+<summary>Display limits, swipe & scrollback behavior, image/file attachments, and safety details</summary>
+
 The selected pane shows its last 120 lines, limited to 12 KiB of UTF-8. With Conversation enabled, Terminal fills the reading surface and aligns short output at the bottom. Long lines wrap and continuation lines retain their original indentation (limited to 40% of the screen width for deeply nested output). Divider-only lines stay on one line and are clipped to the width. The frame is removed. Limits, update timing and Shown time appear in one small row below the text. Truncation, removed control sequences and paused reading appear below only when needed. A small dot marks activity, while paused reading and failures stay visible. Only that open, foreground pane updates about every three seconds; failures back off to 6, 12 and at most 24 seconds. Removed control sequences and shortened text are marked. Images, HTML and links never execute. Full recorder/restored history is not forwarded; the separate [Conversation in Reader](#follow-an-agents-work-in-reader) shows only verified conversation records. **Terminal text can contain keys or private writing.** Check it before sharing the screen.
 
 Expanded terminal previews require `X-ORRERY-Mobile-Preview: 120/12288` on the loopback request. If either side is older, previews keep the 40-line/6-KiB limits; the newer reader validates text against the declared limits. Expanded responses still fit within 16 KiB of serialized JSON, shortening the tail further when quote escaping requires it. The relay sends UTF-8 without expanding non-ASCII characters into `\uXXXX`.
@@ -343,6 +367,8 @@ The dedicated folder contains a `.gitignore` with `*`. Saving another image remo
 This is a terminal operation you confirm by inspecting the pane. Changes of program or a return to a shell within the same pane are not guaranteed to be detected. Text may be interpreted by that shell, combined with existing input or another writer, or sent after the screen changes. The feature does not clear input buffers or interrupt the pane before sending.
 
 Close, pane changes and leaving the page stop polling and clear the display, draft and unsent confirmation. Late responses cannot restore them. Moving to the background only pauses requests: the view and draft stay in memory, and returning rechecks the pane before input is enabled. Confirmations still expire after 30 seconds. Reloading after Android discards the page restores the agent name and tab from sessionStorage, with a fresh record and empty draft. If Mail instance/agent IDs were saved, they must match the current roster regardless of whether phone sending is on, off or using a legacy pane; a missing or different identity leaves the agent list open for a new selection. A legacy selection without saved IDs still restores by name. Content is not placed in URLs, logs, browser storage or a server preview cache. This does not erase existing PC recorder output or OS recording/screenshots. Actual Android keyboard behavior, Serve/phone policy and real panes need separate acceptance; isolated HTTP/CDP checks do not establish them.
+
+</details>
 
 To disable only Terminal, set the shared field to `false` or remove it, also remove any explicit `--enable-mobile-terminal` from custom backend arguments, and remove those three reader flags. Restart both processes through their existing procedures; leaving them running does not disable the feature. Viewing settings and unrelated Serve entries can remain.
 
@@ -378,6 +404,9 @@ Speaker headings show a portrait (initials when unavailable), a small provider l
 When enabled, the header says **History enabled** (or **History · Terminal**) and the entry buttons become **History**. Opening an agent shows **Conversation full screen**, with a thin bar for portrait, name, state, Conversation/Terminal and **×**. Every bar button has a touch target at least 44 px square. When Terminal is enabled, the input stays at the bottom. Opening the view does not focus input or open the keyboard. This guide holds the explanations; unverified records, disconnections and send failures remain visible. Until a pane is verified, input and ↑ are disabled. Use **Refresh panes** to check again. **×** closes the view; Back/Escape first closes a preview, then leaves focused input, and otherwise closes the view. The persistent input alone does not trap Back. **Working** adds the recorded turn duration only when available, such as **Working · 2m05s**; otherwise it says only **Working**. A short red row marks a reply needed.
 
 
+<details>
+<summary>Conversation, file/image preview, Markdown, and reply-with-reference details</summary>
+
 - The phone sends only an agent name from the displayed roster and, for **Show older**, a page token the reader issued (valid for 10 minutes and renewed while the latest page is polled), and, to open a file, a reference ID the reader issued on the same terms. The phone sends no file path. Transcript cursors and cockpit reference IDs stay on the PC. The reader calls one fixed loopback cockpit route, `GET /telemetry/conversation`. Cockpit resolves the dashboard's bound record itself and rechecks it after reading. Content is not masked (see below).
 - Only a **bound** record is shown. Unbound, stale or unconfirmed agents show only a short explanation and a reason code such as `binding_missing`, with no record text.
 - One page holds at most 40 entries and 512 KiB. Each message is cut at 16 KiB, each Mail body at 16 KiB, and shortening is marked. When a page is full, the entries that did not fit come with the next **Show older** instead of being skipped. A single entry too large for a page is cut further and marked as shortened. If something still cannot be shown, **Some messages are omitted here** marks the place. Tool calls appear as one-line names; tool output is not sent. Files and images appear as name chips (preview below). Jumping from a message to the terminal line is not available on the phone.
@@ -392,6 +421,8 @@ When enabled, the header says **History enabled** (or **History · Terminal**) a
 - Markdown images in assistant messages and recorded Mail appear inline when cockpit issues a reference. Tap an image for the full preview. PNG, JPEG, GIF and WebP targets can use absolute or home-relative paths, including paths outside the working folder. Cockpit opens the resolved path without following symlinks at read time, enforces size and pixel limits, and redraws images as PNG. When a preview is unavailable, the Reader shows the description and path. HTTP(S) images are links that open only when tapped.
 - When an assistant puts an absolute PNG, JPEG, GIF or WebP path on a line by itself, cockpit can issue a reference under the same image rules. Tap the path to fetch and open the preview.
 - Close, switching agents and leaving the page stop updates and clear the record, page tokens, reference IDs, any open preview (including image data) and pending rows from the phone. Late responses cannot restore them. Backgrounding pauses requests while keeping the view and position in memory. A preview interrupted while loading is fetched again from the same reference on return; a completed preview stays open. Only the agent name, tab and available Mail identity IDs enter sessionStorage for reload; record text, drafts and previews do not enter URLs, logs or browser storage. Tokens the reader already issued stay in the reader until they expire; they carry no text and work only for the same agent.
+
+</details>
 
 **Nothing is masked.** Files are not hidden by name and content is not redacted: what is shown is the record and the file as they are, and the owner decides what may be shown. Keys, secrets pasted into a prompt and private writing in conversation text, Mail bodies, file text and images reach the phone as written. Files with secret-looking names (such as `credentials.yaml` or `api_key.md`) open too if they are inside the working folder and of a previewable type and size (files of types it does not preview, such as an extensionless `.env` or key files, still do not open). Tool output is not sent, but anything an agent repeated from it is. Turn History on only for agents and devices where that is acceptable.
 
