@@ -1502,6 +1502,7 @@
         known:new Set(observedIds),nextRead:readSequence+1,at:Number.isFinite(detail.startedAt)?detail.startedAt:Date.now(),
         origin:detail.origin,attachments:detail.attachments,...submissionPreview(detail)});
       renderSubmissions();empty.hidden=true;
+      if(presented&&nearBottom())detail.onPresented?.();
     });
     listen(document,'oc:prompt-send-cancelled',event=>{if(sending.delete(event.detail?.attemptId))renderSubmissions();});
     listen(document,'oc:prompt-submitted',event=>{

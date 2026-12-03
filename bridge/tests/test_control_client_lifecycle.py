@@ -456,6 +456,7 @@ def test_desktop_reattaches_a_large_history_pane_after_a_capture_timeout(isolate
             assert set(replacement.panes) == {pane} and attached == {'large'}
             assert peer.messages[-2]['type'] == 'reset'
             assert peer.messages[-2]['incarnation'] == replacement._incarnation
+            assert peer.messages[-2]['sessionCreated'] == original._session_created == replacement._session_created
             assert peer.messages[-1]['snapshot'] is True
             assert 'latest-fixture-screen' in peer.messages[-1]['data']
             assert len(peer.messages[-1]['data'].splitlines()) <= 32
@@ -485,6 +486,62 @@ def test_desktop_reattaches_a_large_history_pane_after_a_capture_timeout(isolate
 
     asyncio.run(scenario())
 
+
+
+def test_control_capture_preserves_marker_like_pane_text(isolated_tmux):
+    command, wrapper, tmp_path = isolated_tmux
+    rows = ['first row', '%end fixture text', '%begin 1 2 0', '%error fixture text', 'last row']
+    script = "printf '%s\\n' " + shlex.join(rows) + "; sleep 30"
+    subprocess.run(command + ['respawn-pane', '-k', '-t', 'probe:0.0', '/bin/sh', '-c', script], check=True)
+
+    def direct_capture():
+        return subprocess.check_output(command + ['capture-pane', '-p', '-t', 'probe:0.0'],
+                                       text=True).splitlines()
+
+    assert eventually(lambda: all(row in direct_capture() for row in rows))
+
+    async def scenario():
+        bridge = TmuxControlBridge(ControlConfig('127.0.0.1', 0, 'probe', str(wrapper),
+                                                history_dir=tmp_path / 'history'))
+        try:
+            await bridge.start()
+            pane, = bridge.panes
+            captured = await bridge.send_command(['capture-pane', '-p', '-t', pane], timeout=1)
+            following = await bridge.send_command(['display-message', '-p', 'following'], timeout=1)
+            assert captured.ok and all(row in captured.lines for row in rows)
+            assert following.ok and following.lines == ['following']
+        finally:
+            await bridge.stop()
+
+    asyncio.run(scenario())
+
+
+def test_control_overflow_keeps_a_split_ack_and_the_next_command_reply(monkeypatch, tmp_path):
+    async def scenario():
+        bridge = TmuxControlBridge(ControlConfig('127.0.0.1', 0, 'probe', 'unused',
+                                                history_dir=tmp_path))
+        bridge.master_fd = 99
+        loop = asyncio.get_running_loop()
+        capture, resize = (loop.create_future() for _ in range(2))
+        bridge._pending_blocks.extend((capture, resize))
+        bridge._bounded_blocks[capture] = 32
+        chunks = iter((b'%begin 1 2 0\n' + b'x' * 64 + b'\n', b'%e',
+                       b'nd 1 2 0\n%begin 1 3 0\n%end 1 3 0\n'))
+
+        def read(fd, size):
+            assert fd == 99
+            chunk = next(chunks, None)
+            if chunk is None:
+                raise BlockingIOError
+            return chunk
+
+        monkeypatch.setattr(os, 'read', read)
+        bridge._read_ready()
+        captured, resized = await asyncio.wait_for(asyncio.gather(capture, resize), .1)
+        assert captured.ok and captured.overflow
+        assert resized.ok and not resized.overflow and resized.lines == []
+
+    asyncio.run(scenario())
 
 
 def test_last_disconnecting_viewer_releases_claim_inherited_by_replacement(isolated_tmux):

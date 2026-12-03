@@ -901,8 +901,9 @@ class TmuxControlBridge:
                 self._handle_line(raw_line.rstrip(b"\r"))
                 if self._closed:
                     return
-            if (self._current_block is not None and self._block_limit is not None
-                    and len(self._buffer) + self._block_bytes > self._block_limit):
+            if (self._current_block is not None and self._block_limit is not None and self._buffer
+                    and len(self._buffer) + self._block_bytes > self._block_limit
+                    and not any((marker + b"\r").startswith(self._buffer) for marker in self._block_terminators())):
                 # A single unbounded output line must not bypass the cap while
                 # waiting for its newline. Discard that line, then continue to
                 # the matching ACK without changing the queue position.
@@ -911,6 +912,10 @@ class TmuxControlBridge:
                 self._buffer = b""
                 self._discard_block_line = True
 
+    def _block_terminators(self) -> tuple[bytes, bytes]:
+        boundary = self._block_boundary or b""
+        return b"%end " + boundary, b"%error " + boundary
+
     def _handle_line(self, line: str | bytes) -> None:
         raw_line = line.encode("utf-8") if isinstance(line, str) else line
 
@@ -918,12 +923,8 @@ class TmuxControlBridge:
         # block. Preserve arbitrary command output (including lines which look
         # like notifications or contain OSC string terminators).
         if self._current_block is not None:
-            text = raw_line.decode("utf-8", "replace")
-            terminal = text.startswith("%end") or text.startswith("%error")
-            if self._block_limit is not None:
-                terminal = raw_line in (b"%end " + (self._block_boundary or b""),
-                                        b"%error " + (self._block_boundary or b""))
-            if terminal:
+            end, error = self._block_terminators()
+            if raw_line in (end, error):
                 block = self._current_block
                 self._current_block = None
                 pending = self._pending_blocks.popleft() if self._pending_blocks else None
@@ -933,7 +934,7 @@ class TmuxControlBridge:
                     observe = self._command_observers.pop(pending, None)
                     if not pending.done():
                         result = CommandResult(
-                            ok=text.startswith("%end"), lines=block, overflow=self._block_overflow,
+                            ok=raw_line == end, lines=block, overflow=self._block_overflow,
                             revision=self._approval_generation(pane) if pane is not None else None,
                         )
                         if observe is not None:
@@ -951,7 +952,7 @@ class TmuxControlBridge:
                     self._current_block.clear()
                 if self._block_overflow:
                     return
-            self._current_block.append(text)
+            self._current_block.append(raw_line.decode("utf-8", "replace"))
             return
 
         raw_line = raw_line.removeprefix(b"\x1bP1000p").removesuffix(b"\x1b\\")
@@ -973,7 +974,7 @@ class TmuxControlBridge:
         if not line:
             return
 
-        if line.startswith("%begin"):
+        if re.fullmatch(rb"%begin [0-9]+ [0-9]+ [0-9]+", raw_line):
             self._current_block = []
             pending = self._pending_blocks[0] if self._pending_blocks else None
             self._block_limit = self._bounded_blocks.get(pending)
@@ -1508,6 +1509,7 @@ class TmuxControlBridge:
                     "type": "reset",
                     "session": self.config.session,
                     "incarnation": self._incarnation,
+                    **({"sessionCreated": self._session_created} if self._session_created is not None else {}),
                     **({'attachGeneration':attach_generation} if attach_generation is not None else {}),
                     "panes": [pane.to_json() for pane in panes],
                 },

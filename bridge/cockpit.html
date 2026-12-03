@@ -980,6 +980,10 @@
     border:0;border-radius:4px;background:transparent;color:var(--ink);padding:0 1px;
     font:15px/28px var(--rail-sans);outline:none}
   #promptInput::placeholder{color:var(--ink-dim);opacity:1}
+  .screen:has(.conversation-panel:not([hidden]) .conversation-submission[data-state="sending"])
+    .promptbar.reader-send-pending #promptInput{opacity:0}
+  .screen:has(.conversation-panel:not([hidden]) .conversation-submission[data-state="sending"])
+    .promptbar.reader-send-pending .conversation-reply-reference{visibility:hidden}
   .prompt-card:has(#promptInput:focus-visible){background:color-mix(in srgb,var(--ink) 2%,var(--prompt-fill))}
   #promptSend{display:inline-grid;place-items:center;flex:none;margin-left:auto}
   #promptSend:disabled{cursor:default}
@@ -4963,13 +4967,13 @@ function installCodexWheel(p){
 }
 /* <<< codex-wheel */
 
-function createPane(session,meta){
+function createPane(session,meta,{render=true,readerOwner=Symbol()}={}){
   if(!session||!meta||!meta.paneId)return;
   const normalized={...meta,session};
   const previous=panes.get(meta.paneId);
   if(previous){
     if(previous.session===session){updatePane(session,normalized);return;}
-    closePane(meta.paneId,true);
+    closePane(meta.paneId,true,{render});
   }
   const group=ensureSessionGroup(session);
   const host=document.createElement('div');
@@ -5105,7 +5109,7 @@ function createPane(session,meta){
     else setActive(meta.paneId,'auto',{forceFocus:true});
   });
   group.paneTabs.appendChild(tab);
-  const paneRec={session,meta:normalized,term,fit,host,tab,bottomJump,_xtermAtBottom:true};
+  const paneRec={session,meta:normalized,term,fit,host,tab,bottomJump,readerOwner,_xtermAtBottom:true};
   term.onWriteParsed(()=>queueMicrotask(()=>{readerApproval?.observe(paneRec,true);readerActivity?.observe(paneRec);}));
   panes.set(meta.paneId,paneRec);
   terminalHostResizeObserver.observe(host);
@@ -5142,7 +5146,7 @@ function createPane(session,meta){
     paintPaneBottomJump(paneRec);
   });
   updatePane(session,normalized);
-  refreshSessionGroup(session);renderStage();
+  if(render){refreshSessionGroup(session);renderStage();}
 }
 function updatePane(session,meta){
   if(!session||!meta||!meta.paneId)return;
@@ -5251,7 +5255,7 @@ function focusStageFallback(preferredSession=null){
   if(!next.done){setActive(next.value,'single');return true;}
   activeId=null;resetHead();renderStage();return false;
 }
-function closePane(paneId,deferFocus=false){
+function closePane(paneId,deferFocus=false,{render=true}={}){
   const p=panes.get(paneId);if(!p)return;
   const session=p.session;
   if(p._snapshotTimer){clearTimeout(p._snapshotTimer);p._snapshotTimer=null;}
@@ -5262,14 +5266,16 @@ function closePane(paneId,deferFocus=false){
     activeId=null;
     if(!deferFocus)focusStageFallback();
   }
-  refreshSessionGroup(session);renderStage();
+  if(render){refreshSessionGroup(session);renderStage();}
 }
-function closeSessionPanes(session,deferFocus=false){
+function closeSessionPanes(session,deferFocus=false,{render=true}={}){
   const ids=[...panes.entries()].filter(([,p])=>p.session===session).map(([id])=>id);
   const lostActive=ids.includes(activeId);
-  ids.forEach(id=>closePane(id,true));
+  ids.forEach(id=>closePane(id,true,{render}));
   selectedPaneBySession.delete(session);
-  if(lostActive&&!deferFocus)focusStageFallback();else renderStage();
+  if(render){
+    if(lostActive&&!deferFocus)focusStageFallback();else renderStage();
+  }
   return lostActive;
 }
 function forgetSession(session,{removeGroup=true,preserveAction=false}={}){
@@ -5372,14 +5378,28 @@ function resetSession(msg){
   }
   const wasActive=activeSession()===session;
   const wasSplitFocus=splitVisible&&focusedSplitSession===session;
-  closeSessionPanes(session);
+  const previousActive=wasActive?activeId:null;
+  const selected=selectedPaneBySession.get(session);
+  const previous=new Map(panesInSession(session).map(p=>[p.meta.paneId,p]));
   const group=ensureSessionGroup(session);
+  const sameLaunch=Number.isSafeInteger(msg.sessionCreated)&&msg.sessionCreated>0&&
+    group.sessionCreated===msg.sessionCreated;
+  // A reset replaces the terminal objects in one turn. An intermediate stage
+  // event would dispose the Reader and lose its pending send receipt.
+  closeSessionPanes(session,true,{render:false});
   group.incarnation=typeof msg.incarnation==='string'?msg.incarnation:null;
+  group.sessionCreated=msg.sessionCreated;
   group.attachGeneration=typeof msg.attachGeneration==='string'?msg.attachGeneration:null;
   closedByBackend.delete(session);
   requestedSessions.delete(session);attachedSessions.add(session);
   setGroupState(session,'live');
-  (Array.isArray(msg.panes)?msg.panes:[]).forEach(meta=>createPane(session,meta));
+  (Array.isArray(msg.panes)?msg.panes:[]).forEach(meta=>{
+    const old=previous.get(meta?.paneId);
+    const same=sameLaunch&&old&&/^\$[0-9]+$/.test(old.meta.sessionId)&&old.meta.sessionId===meta.sessionId;
+    createPane(session,meta,{render:false,readerOwner:same?old.readerOwner:undefined});
+    if(same&&meta.paneId===selected)selectedPaneBySession.set(session,selected);
+    if(same&&meta.paneId===previousActive)activeId=previousActive;
+  });
   refreshSessionGroup(session);
   const background=composerAttaching.has(session)&&pendingJump!==session;
   if(background)renderStage();
@@ -5391,7 +5411,9 @@ function resetSession(msg){
   else if(restart?.attached)renderStage();
   else if(wasSplitFocus)focusSplitSession(session);
   else if(!splitVisible&&(wasActive||pendingStageSession===session||
-    (activeId===null&&!paneWindowSelection&&!pendingStageSession)))focusSession(session);
+    (activeId===null&&!paneWindowSelection&&!pendingStageSession))){
+    if(!focusSession(session))focusStageFallback();
+  }
   else renderStage();
   document.dispatchEvent(new CustomEvent('oc:terminal-ready',{detail:session}));
 }
@@ -11485,8 +11507,9 @@ function showSendGuard(verdict){
 }
 function captureComposerTarget(paneId=activeId){
   const pane=panes.get(paneId);
+  const group=sessionGroups.get(pane?.session);
   return pane?{paneId,pane,session:pane.session,socket,tmuxSessionId:pane.meta.sessionId,
-    incarnation:sessionGroups.get(pane.session)?.incarnation}:null;
+    tmuxSessionCreated:group?.sessionCreated,incarnation:group?.incarnation}:null;
 }
 function composerTargetPresent(target){
   if(panes.get(target.paneId)===target.pane&&target.pane.session===target.session&&socket===target.socket)return true;
@@ -11494,7 +11517,7 @@ function composerTargetPresent(target){
   return false;
 }
 let promptSubmissionSequence=0,promptAttemptSequence=0,promptAckSequence=0;
-let readerReply=null,promptBusy=false;
+let readerReply=null,promptBusy=false,promptDraftRevision=0,promptRecipientRevision=0;
 const composerAcks=new Map(),composerAttaching=new Map(),lateAcks=new Map();
 /* An answer the cockpit has stopped waiting for is still proof of delivery. */
 const COMPOSER_ACK_GRACE=60000;
@@ -11541,9 +11564,9 @@ function markUnconfirmedSend(text,records){
   promptUnconfirmed.setAttribute('aria-label',detail);
   promptUnconfirmed.hidden=false;
 }
-function clearDeliveredDraft(name,text){
+function clearDeliveredDraft(name,text,ownsDraft){
   const held=promptInput.value.trim();
-  if(held!==text.trim()||!held&&!promptFiles.entries.length)return false;
+  if(!ownsDraft()||held!==text.trim()||!held&&!promptFiles.entries.length)return false;
   reportPromptOutcome(name,'delivered-not-cleared');
   hideUnconfirmedSend();
   pushPromptHistory(promptInput.value);
@@ -11720,17 +11743,23 @@ async function recoverComposerTarget(record,previous,connection,stillValid){
   }
   return target?.paneId===previous.paneId&&target.session===name&&target.tmuxSessionId===sessionId&&
     target.incarnation&&socket===connection&&
-    stillValid()&&sameRecipient(record,target)?target:null;
+    stillValid(target)&&sameRecipient(record,target)?target:null;
 }
-function trackPrompt(target,text,displayText=text,attachments=[]){
+function trackPrompt(target,text,displayText=text,attachments=[],singleDraft=false){
   const submittedAt=Date.now();
   const attemptId=submittedAt+':attempt:'+(++promptAttemptSequence);
   const notify=(type,detail={})=>document.dispatchEvent(new CustomEvent(type,{detail:{attemptId,name:target.session,...detail}}));
   const {top,right,width}=promptInput.getBoundingClientRect();
-  notify('oc:prompt-sending',{text,displayText,attachments,startedAt:submittedAt,origin:{top,right,width}});
+  const bar=singleDraft?promptInput.closest('.promptbar'):null;
+  // Keep the draft intact until delivery is confirmed. While its Reader
+  // receipt is visible, display that copy instead of duplicating the input.
+  const release=()=>bar?.classList.remove('reader-send-pending');
+  const onPresented=bar?()=>bar.classList.add('reader-send-pending'):null;
+  notify('oc:prompt-sending',{text,displayText,attachments,startedAt:submittedAt,origin:{top,right,width},onPresented});
   return {
-    cancel:()=>notify('oc:prompt-send-cancelled'),
+    cancel:()=>{release();notify('oc:prompt-send-cancelled');},
     publish:count=>{
+      release();
       document.dispatchEvent(new CustomEvent('oc:tour-action',{detail:{id:'talk',name:target.session}}));
       notify('oc:prompt-submitted',{text,displayText,submittedAt,id:submittedAt+':'+(++promptSubmissionSequence),broadcastCount:count});
     },
@@ -11743,6 +11772,15 @@ function clearSentDraft(text){
 async function sendPreparedPrompt(records,draft,compose,stillValid,entries,explicit,documentQuote){
   const clip=document.getElementById('promptClip');
   const connection=socket;
+  const draftRevision=promptDraftRevision,referenceVersion=readerReply?.version??0;
+  const recipientRevision=promptRecipientRevision;
+  const recipientsUnchanged=()=>promptRecipientRevision===recipientRevision;
+  const ownsDraft=()=>{
+    const files=promptFiles.entries;
+    return promptInput.value===draft&&promptDraftRevision===draftRevision&&(readerReply?.version??0)===referenceVersion&&
+      recipientsUnchanged()&&(explicit||activeSession()===records[0].name)&&
+      files.length===entries.length&&entries.every((entry,index)=>files[index]===entry);
+  };
   promptBusy=true;promptInput.readOnly=true;clip.disabled=true;promptCard.refresh();promptRecipients.close();closeSlashMenu();
   hideRefusalNotice();
   const results=[];
@@ -11753,7 +11791,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
       let status='refused',reason=null,receipt=null,problem='',originalPath=false;
       try{
         let target=await resolveComposerTarget(record,connection);
-        const valid=()=>socket===connection&&sameRecipient(record,target)&&composerTargetPresent(target)&&stillValid();
+        const valid=()=>socket===connection&&sameRecipient(record,target)&&composerTargetPresent(target)&&stillValid(target);
         if(!target){
           const changed=socket!==connection||!sameRecipient(record);
           logUnroutedPrompt(record.name,changed?'target-changed':'target-unavailable');
@@ -11802,9 +11840,10 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         if(documentQuote&&!formatted){problem='The quote and input do not fit';continue;}
         const text=formatted?formatted.prefix+body:compose(body,record).replace(/^(\/[\p{L}\p{N}_.:-]+)[ \t]+$/u,'$1');
         if(formatted&&inspectPrompt(text,record.vocabulary)){problem='Invalid document reply';continue;}
-        receipt=trackPrompt(target,text,formatted?formatted.prefix+record.draft:compose(record.draft,record),entries);
+        receipt=trackPrompt(target,text,formatted?formatted.prefix+record.draft:compose(record.draft,record),entries,records.length===1);
         const onLate=late=>{
-          if(late.status==='accepted'||late.status==='sent')clearDeliveredDraft(record.name,draft);
+          if(records.length===1&&(late.status==='accepted'||late.status==='sent'))
+            clearDeliveredDraft(record.name,draft,ownsDraft);
         };
         const message={type:'submit-prompt',data:text};
         let reply=await requestComposerInput(target,message,onLate);
@@ -11842,7 +11881,6 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
     const sent=results.filter(result=>result.status==='accepted');
     const refused=results.filter(result=>result.status==='refused');
     const unknown=results.filter(result=>result.status==='unknown');
-    sent.forEach(({receipt})=>receipt?.publish(sent.length));
     const names=entries=>entries.map(record=>record.problem?record.name+' ('+record.problem+')':record.name).join(', ');
     const summary=[
       sent.length?'Sent to '+names(sent):'',
@@ -11853,15 +11891,17 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
     showToast(summary,Boolean(refused.length||unknown.length),7000);
     if(summary.length>70)toastEl.classList.add('multiline');
     if(refused.length||unknown.length){
-      if(explicit)promptRecipients.set(results.filter(record=>record.status!=='accepted').map(record=>record.name));
+      if(explicit&&recipientsUnchanged())promptRecipients.set(results.filter(record=>record.status!=='accepted').map(record=>record.name));
       if(sent.length)pushPromptHistory(draft);
       // Delivery is not "nothing happened": keep the text, but mark it and keep
       // the same text from going out again by reflex.
       if(unknown.length)markUnconfirmedSend(draft,unknown);
       if(refused.length)showRefusalNotice(refused);
     }else{
-      hideUnconfirmedSend();hideRefusalNotice();promptRecipients.set([]);clearSentDraft(draft);
+      hideUnconfirmedSend();hideRefusalNotice();
+      if(ownsDraft()){promptRecipients.set([]);clearSentDraft(draft);}
     }
+    sent.forEach(({receipt})=>receipt?.publish(sent.length));
   }catch(error){
     showToast(String(error?.message||error),true);
   }finally{
@@ -11892,7 +11932,9 @@ function sendPrompt(opts={}){
   if(action){showToast(`${action} ${OrreryDemo.mask(target.session)}…`);return;}
   if(!target&&!names.length){showToast('Select an agent first.',true);return;}
   const referenceGuard=readerReply?.guard(names);
-  if(referenceGuard&&!referenceGuard(target))return;
+  const referenceTarget=names.length===1?namedComposerTarget(names[0]):target;
+  const stillValid=(selected=referenceTarget)=>!referenceGuard||referenceGuard(names.length>1?referenceTarget:selected);
+  if(!stillValid())return;
   const documentQuote=readerReply?.document;
   if(documentQuote&&!OrreryConversationDocument.formatQuote(documentQuote,draft)){
     showToast('The quote and input do not fit',true);return;
@@ -11917,7 +11959,7 @@ function sendPrompt(opts={}){
     const mode=promptRecipients.visibility;
     const recipients=mode==='visible'&&names.length>1?records.filter(record=>sameRecipient(record)).map(record=>record.name):[];
     const compose=(value,record)=>plain+OrreryPromptRecipients.recipientPrefix(mode,recipients,record.name,draft)+value;
-    return sendPreparedPrompt(records,draft,compose,()=>!referenceGuard||referenceGuard(target),entries,Boolean(names.length),documentQuote);
+    return sendPreparedPrompt(records,draft,compose,stillValid,entries,Boolean(names.length),documentQuote);
   }
 }
 async function sendInterrupt(){
@@ -11946,6 +11988,7 @@ const promptRecipients=OrreryPromptRecipients.mount({
     return provider?{src:providerLogoSrc(provider.asset),label:provider.label}:null;
   },
   onChange:()=>{
+    promptRecipientRevision++;
     promptRecipientPins=new Map(promptRecipients.names.map(name=>{
       const previous=promptRecipientPins.get(name),agent=currentAgentNamed(name);
       return [name,previous||{name,created:agent?.created,mail_instance_id:agent?.mail_instance_id,mail_agent_id:agent?.mail_agent_id}];
@@ -12152,6 +12195,7 @@ function applySlash(i){
   saveDraft();closeSlashMenu();promptInput.focus();
 }
 promptInput.addEventListener('input',()=>{
+  promptDraftRevision++;
   histIndex=-1;hideSendGuard();saveDraft();
   if(promptRecipients.update())closeSlashMenu();else updateSlashMenu();
 });
@@ -12410,7 +12454,7 @@ const conversationView=(()=>{
         getContext:(selected)=>{const name=selected||activeSession(),paneId=paneIdForSession(name);
           return {...(currentAgents.find(a=>a.name===name)||{name}),terminalPaneId:paneId,...readerActivity.current(panes.get(paneId))};},
         getSlots:()=>splitVisible?splitSessions.map(name=>({name,host:splitCells.get(name),controlHost:splitCells.get(name)?._actions})).filter(slot=>slot.host?.isConnected):[],
-        getOwner:name=>panes.get(paneIdForSession(name)),
+        getOwner:name=>panes.get(paneIdForSession(name))?.readerOwner,
         activate:name=>focusSplitSession(name),
         jumpToEvent:jumpConversationEvent,
         openExternalUrl,
