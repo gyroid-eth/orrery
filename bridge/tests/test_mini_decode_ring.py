@@ -109,11 +109,11 @@ def test_decode_throughput_shapes_the_mini_motion_ring(decode_browser):
     for ring in (t16, t100, t800):
         assert ring['decode'] and ring['spin'] and ring['glow']
     assert t16['filter'].startswith('drop-shadow')
-    # All three rates are within the 4–1024 tok/s scale and should differ.
-    assert [round(ring['duration'], 2) for ring in (t16, t100, t800)] == [3.86, 2.36, 0.65]
-    assert [ring['glow'] for ring in (t16, t100, t800)] == ['0.115', '0.214', '0.327']
-    assert rings['T4']['duration'] == 5.0
-    assert rings['T1024']['duration'] == .45
+    # Higher rates clamp at the 256 tok/s end of the scale.
+    assert [round(ring['duration'], 2) for ring in (t16, t100, t800)] == [3.23, 1.43, 0.5]
+    assert [ring['glow'] for ring in (t16, t100, t800)] == ['0.140', '0.272', '0.340']
+    assert rings['T4']['duration'] == 4.6
+    assert rings['T1024']['duration'] == .5
     assert rings['RequestCodex'] == t800
     assert rings['RequestClaude'] == t100
     assert all(ring['stroke'] == 1.6 for ring in rings.values())
@@ -121,7 +121,7 @@ def test_decode_throughput_shapes_the_mini_motion_ring(decode_browser):
     fallback = rings['Default']
     assert not fallback['decode']
     assert fallback['spin'] == fallback['glow'] == ''
-    assert fallback['duration'] == 1.5
+    assert fallback['duration'] == 2.8
 
 
 def test_idle_agent_with_stale_decode_does_not_spin(decode_browser):
@@ -169,12 +169,8 @@ def test_rebuild_keeps_the_decode_ring_animating(decode_browser):
     assert after['duration'] != before['duration']
     assert after['spinning']
     assert after['start'] is not None and after['end'] > after['start']
-    # renderMini rebuilds the SVG and supplies a negative animation-delay, so
-    # the new ring starts at the document's phase instead of jumping to 0deg.
-    # Do not bound the delay itself: it is -performance.now(), which is only
-    # relative to whenever this page loaded.
-    assert after['delay'] < 0, after
-    assert abs(-after['delay'] - after['now']) < 2000, after
+    # A per-agent negative delay carries the previous turn fraction forward.
+    assert -after['duration'] * 1000 <= after['delay'] <= 0, after
     assert after['transform'] != 'none'
     assert after['afterTransform'] != after['transform'], after
 
@@ -207,11 +203,11 @@ def test_planetarium_ring_uses_the_same_decode_values(decode_browser):
         evaluate('OrreryRail.closePlanetarium()')
 
     assert [rings[name]['duration'] for name in ('T4', 'T16', 'T100', 'T800', 'T1024')] == [
-        5.0, 3.86, 2.36, .65, .45]
+        4.6, 3.23, 1.43, .5, .5]
     assert all(ring['stroke'] == 2.0 for ring in rings.values())
     assert rings['RequestCodex'] == rings['T800']
     assert rings['RequestClaude'] == rings['T100']
-    assert rings['Default']['duration'] == 1.5
+    assert rings['Default']['duration'] == 2.8
     assert rings['Idle']['animation'] == 'none'
     assert not rings['Idle']['decode']
 
@@ -229,7 +225,7 @@ def test_left_pane_ring_uses_fresh_working_rates_and_static_width(decode_browser
     })()""" % ROSTER_RING)
 
     assert [rings[name]['duration'] for name in ('T4', 'T16', 'T100', 'T800', 'T1024')] == [
-        5.0, 3.86, 2.36, .65, .45]
+        4.6, 3.23, 1.43, .5, .5]
     assert rings['RequestCodex'] == rings['T800']
     assert rings['RequestClaude'] == rings['T100']
     assert rings['Default']['duration'] == 2.8
@@ -259,21 +255,21 @@ def test_left_pane_ring_rate_change_keeps_angle_and_changes_velocity(decode_brow
           &&performance.now()<deadline);
       });
       const start=sample();
-      await wait(start,5000);
+      await wait(start,4600);
       const slow=sample();
-      animation.currentTime=1250;
+      animation.currentTime=1150;
       const before=sample();
       liveRosterAgents=liveRosterAgents.map(agent=>agent.name===name?{...agent,decode_tps:1024}:agent);
       renderRoster();
       const after=sample();
-      await wait(after,450);
+      await wait(after,500);
       return {start,slow,before,after,fast:sample(),sameAnimation:spin(name)===animation};
     })()""" % (ROSTER_RING, ANIMATION_DEADLINE))
 
     assert result['sameAnimation']
     assert _angle_error(result['before']['angle'], 90) < 1
     assert _angle_error(result['after']['angle'], result['before']['angle']) < 1
-    for start, end, duration in [('start', 'slow', 5000), ('after', 'fast', 450)]:
+    for start, end, duration in [('start', 'slow', 4600), ('after', 'fast', 500)]:
         initial, final = result[start], result[end]
         elapsed = final['time'] - initial['time']
         assert elapsed >= 30
@@ -294,7 +290,7 @@ def test_folded_parent_ring_keeps_its_angle_when_own_work_ends(decode_browser):
       patch({decode_tps:4});
       const animation=spin(name);
       await animation.ready;
-      animation.currentTime=1250;
+      animation.currentTime=1150;
       const before=angle(name);
       patch({act_state:'wait'});
       const style=getComputedStyle(arc(name));

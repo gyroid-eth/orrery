@@ -1443,6 +1443,24 @@ function installMiniPan(){
     event.stopImmediatePropagation();
   },true);
 }
+// Advance each ring using its previous period before installing the new one.
+// Rebuilt SVG nodes then start at the same fraction of a turn.
+const miniRingPhases=new Map();
+function updateMiniRingPhase(phases,name,group,now){
+  if(!group.classList.contains('is-working')){
+    phases.delete(name);
+    return;
+  }
+  const spin=parseFloat(group.style.getPropertyValue('--decode-spin'));
+  const durationMs=Number.isFinite(spin)&&spin>0?spin*1000:2800;
+  const previous=phases.get(name);
+  const phase=previous?(previous.phase+Math.max(0,now-previous.time)/previous.durationMs)%1:0;
+  phases.set(name,{phase,time:now,durationMs});
+  group.style.setProperty('--mini-working-ring-delay',`${-phase*durationMs}ms`);
+}
+function pruneMiniRingPhases(phases,visible){
+  for(const name of phases.keys())if(!visible.has(name))phases.delete(name);
+}
 function renderMini({recenter=false}={}){
   const focusedEdge=focusedEdgeKey(miniSvg);
   const focusedAgent=miniAgentName(document.activeElement);
@@ -1466,9 +1484,6 @@ function renderMini({recenter=false}={}){
   miniZoom=miniViewAdjusted?Math.min(miniMaxZoom,miniZoom):zoom;
   const flights=preservedMailEffects(miniSvg);
   miniSvg.replaceChildren();
-  // A rebuilt ring starts at the document's current phase so frequent
-  // roster or layout updates cannot keep resetting it to the first frame.
-  miniSvg.style.setProperty('--mini-working-ring-delay',`${-performance.now()}ms`);
   const previous=miniMotion.layoutDimensions;
   const geometryChanged=previous&&(previous.width!==layout.width||previous.height!==layout.height);
   prepareMotion(miniMotion,layout,resized||recenter||geometryChanged,dimensions);
@@ -1485,13 +1500,19 @@ function renderMini({recenter=false}={}){
   miniSvg.appendChild(svgEl('g',{class:'orrery-comm-layer'}));
   const nodes=svgEl('g',{class:'orrery-node-layer'});
   let index=0;
+  const ringTime=performance.now(),visibleRings=new Set();
   miniMotion.nodes.clear();
   miniMotion.states.forEach((state,name)=>{
     const group=drawMiniAgent(nodes,defs,{
       ...state,x:state.baseX,y:state.baseY,
     },index++,dimensions);
+    if(!state.removing){
+      updateMiniRingPhase(miniRingPhases,name,group,ringTime);
+      if(group.classList.contains('is-working'))visibleRings.add(name);
+    }
     miniMotion.nodes.set(name,group);
   });
+  pruneMiniRingPhases(miniRingPhases,visibleRings);
   miniSvg.appendChild(nodes);
   flights.forEach(flight=>miniSvg.appendChild(flight));
   miniMotion.spawnEdges=[...spawnLayer.querySelectorAll('.orrery-spawn-edge')];
@@ -2240,6 +2261,7 @@ document.addEventListener('oc:mail',event=>
 document.addEventListener('oc:agent-action',renderMini);
 document.addEventListener('oc:agent-exit-confirmed',event=>{
   const name=event.detail.name;
+  miniRingPhases.delete(name);
   const node=miniMotion.nodes.get(name);
   if(!node)return;
   window.OrreryExitDust?.play(node,miniSvg.closest('.mini-graph-scroll')||miniSvg);

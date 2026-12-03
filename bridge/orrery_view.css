@@ -131,7 +131,7 @@
 .orrery-agent.is-working .orrery-motion-ring{
   opacity:.9;
   animation-name:orrery-spin;
-  animation-duration:var(--decode-spin,1.5s);
+  animation-duration:var(--decode-spin,2.8s);
   animation-timing-function:linear;
   animation-iteration-count:infinite;
 }
