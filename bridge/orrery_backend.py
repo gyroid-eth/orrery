@@ -10,6 +10,7 @@ import collections
 import contextlib
 import errno
 import hashlib
+from html import escape as escape_html
 import json
 import logging
 from datetime import datetime, timezone
@@ -6304,9 +6305,20 @@ def portrait_stem(name: str, base: Path) -> str | None:
     return None
 
 
+def portrait_initials(name: str) -> str:
+    """Use the first two word initials, or the first two characters of one word."""
+    name = name.strip()
+    words = re.sub(r"([A-Z])([A-Z][a-z])", r"\1 \2", name)
+    words = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", words)
+    parts = re.findall(r"[A-Za-z0-9]+", words)
+    if len(parts) >= 2:
+        return (parts[0][0] + parts[1][0]).upper()
+    return (name[:2] or "??").upper()
+
+
 def portrait_fallback(name: str, hi: bool) -> bytes:
     size = 256 if hi else 64
-    initials = (name[:2] or "??").upper()
+    initials = escape_html(portrait_initials(name))
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" '
         f'height="{size}" viewBox="0 0 64 64">'
