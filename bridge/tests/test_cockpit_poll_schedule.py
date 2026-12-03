@@ -251,6 +251,12 @@ def test_a_popped_out_window_polls_only_the_agents():
     assert r == {"seen": ["agents"], "n": 4}
 
 
+@pytest.mark.parametrize("solo,expected", [(False, [0]), (True, [])])
+def test_desktop_notifications_start_once_in_the_main_window(solo, expected):
+    assert run("await advance(12000);return starts;",
+               setup="const starts=[];function startDesktopNotify(){starts.push(now);}", solo=solo) == expected
+
+
 def test_a_timed_out_request_waits_a_full_interval_before_the_next():
     """The backend gives up after 6 s but the dashboard may still be computing;
     asking again at once would stack a second computation on the first."""

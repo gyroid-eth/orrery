@@ -1,0 +1,23 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "desktop-notifications",
+  "description": "Deliver OS notifications and handle notification clicks in the main desktop window.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "notification:allow-request-permission",
+    "notification:allow-notify",
+    "notification:allow-register-listener",
+    "notification:allow-remove-listener",
+    "core:window:allow-unminimize",
+    "core:window:allow-show",
+    "core:window:allow-set-focus"
+  ],
+  "remote": {
+    "urls": [
+      "http://127.0.0.1:8791/*",
+      "http://localhost:8791/*"
+    ]
+  }
+}
