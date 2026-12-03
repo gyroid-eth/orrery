@@ -77,6 +77,7 @@ PANE_MODE_SEQUENCES = {
 PANE_STATE_FORMAT = "\t".join(
     ["#{cursor_x}", "#{cursor_y}"] + [f"#{{{flag}}}" for flag in PANE_MODE_SEQUENCES]
 )
+CONTROL_REPLY_GRACE = 0.75
 
 
 def pane_mode_sequences(fields: list[str]) -> str:
@@ -1280,8 +1281,26 @@ class TmuxControlBridge:
                 if args[0]=='list-panes' and args[index]==self.config.tmux_bin.session_id:args[index]=self.config.tmux_bin.pane_id
         command = (make_tmux_command(args) + "\n").encode("utf-8")
         queued = False
+        written = False
+        grace_detached = False
+        loop = asyncio.get_running_loop()
+        initial_deadline = loop.time() + timeout
+
+        def detach_until(deadline):
+            nonlocal grace_detached
+            if future is None or future.done() or self._closed:
+                return
+            # Preserve the ordered slot and observers until the ACK or the
+            # original bounded deadline, even when the caller has left.
+            grace_detached = True
+            def expire():
+                if not future.done() and not self._closed:
+                    self._abort_mobile_stream()
+            timer = loop.call_at(deadline, expire)
+            future.add_done_callback(lambda done: timer.cancel())
+
         try:
-            async with asyncio.timeout(timeout):
+            async with asyncio.timeout_at(initial_deadline):
                 async with self._write_lock:
                     await asyncio.to_thread(admit_command, self.config.tmux_bin, args, session=self.config.session)
                     if self.master_fd is None or self._closed:
@@ -1295,19 +1314,40 @@ class TmuxControlBridge:
                     queued = True
                     try:
                         await self._write_master(command)
+                        written = True
                     except (OSError, RuntimeError, asyncio.CancelledError):
                         if future is not None:
                             future.cancel()
                         self._abort_mobile_stream()
                         raise
-                return await future if future is not None else None
+                return await asyncio.shield(future) if future is not None else None
         except TimeoutError:
-            # Waiting for a busy writer is harmless. Once queued, neither a
-            # stalled write nor a missing ACK can leave a reusable stream.
+            if future is not None and written and not self._closed:
+                # tmux queues command replies behind pane output. Retain this
+                # command's ordered slot while the reader drains the backlog.
+                # A late ACK still belongs to this command; never resend it.
+                deadline = asyncio.get_running_loop().time() + CONTROL_REPLY_GRACE
+                try:
+                    async with asyncio.timeout_at(deadline):
+                        return await asyncio.shield(future)
+                except asyncio.CancelledError:
+                    detach_until(deadline)
+                    raise
+                except TimeoutError:
+                    future.cancel()
+            # A writer that never queued is harmless. Partial writes or a
+            # reply that never arrived still require retiring the stream.
             if queued and not self._closed:
                 print(f"ORRERY tmux control command timed out: {args[0]}", file=sys.stderr, flush=True)
                 self._abort_mobile_stream()
             raise
+        except asyncio.CancelledError:
+            if written:
+                detach_until(initial_deadline + CONTROL_REPLY_GRACE)
+            raise
+        finally:
+            if future is not None and not future.done() and not grace_detached:
+                future.cancel()
 
     async def _write_master(self, payload: bytes, *, before_first=None) -> None:
         """Write to the control-client pty with backpressure.
@@ -2059,7 +2099,7 @@ class TmuxControlBridge:
                 raise TargetRefused('tmux prompt unavailable')
             return remaining
 
-        async def begin_command(args, limit=4096, *, before_first=None, conditional=False):
+        async def begin_command(args, limit=4096, *, before_first=None, conditional=False, observe=False):
             nonlocal pending, conditional_result
             remaining = check_stream()
             loop = asyncio.get_running_loop()
@@ -2067,6 +2107,8 @@ class TmuxControlBridge:
             # Format-mode if-shell emits a separate ACK for the chosen branch.
             conditional_result = loop.create_future() if conditional else None
             queued = (pending, conditional_result) if conditional else (pending,)
+            if observe:
+                self._approval_observations[pending] = pane_id
             for reply in queued:
                 self._bounded_blocks[reply] = limit
                 self._pending_blocks.append(reply)
@@ -2134,26 +2176,43 @@ class TmuxControlBridge:
                 steer_key_started = False
                 raise
 
-        async def command(args, limit=4096):
-            await begin_command(args, limit)
+        async def command(args, limit=4096, *, observe=False):
+            await begin_command(args, limit, observe=observe)
             return await complete_command()
 
-        async def capture_with_metadata():
+        def agy_literal(view):
+            return (not steer and text and not text.lstrip().startswith('/') and view is not None
+                    and view.editor == 'agy' and view.running and view.has_output_generation and not view.selected)
+
+        async def capture_with_metadata(*, preserve_spaces=False):
             steer_options = {'steer': True} if steer else {}
             metadata = submission.metadata_command(pane_id, **steer_options)
-            meta = await command(metadata)
-            screen = await command(submission.screen_command(pane_id), 262144)
-            current = await command(metadata)
-            if (meta.ok and not meta.overflow and screen.ok and not screen.overflow and current.ok
-                    and not current.overflow and len(meta.lines) == 1 and current.lines == meta.lines):
+            capture_args = submission.screen_command(pane_id)
+            for _ in range(3):
+                meta = await command(metadata)
+                screen = await command(capture_args, 262144)
+                exact = await command(['capture-pane', '-e', '-J', '-p', '-t', pane_id], 262144) if preserve_spaces else None
+                current = await command(metadata, observe=True)
+                if (not meta.ok or meta.overflow or not screen.ok or screen.overflow or not current.ok
+                        or current.overflow or (exact is not None and (not exact.ok or exact.overflow))
+                        or len(meta.lines) != 1 or len(current.lines) != 1):
+                    break
                 view = submission.frame(meta.lines[0], screen.lines, pane_id, **steer_options)
+                if current.lines != meta.lines:
+                    # Re-read the entire frame after an output-only race. State
+                    # and editor are verified again on the replacement frame.
+                    if agy_literal(view) and submission.metadata_output_changed(meta.lines[0], current.lines[0]):
+                        continue
+                    break
                 if submission.needs_wrapped_editor(view, text):
                     view = await asyncio.to_thread(submission.confirm_wrapped_editor, view)
-                return view, meta.lines[0]
-            return None, None
+                cursor = int(meta.lines[0].split('\t')[4])
+                lines = submission.agy_spinner_screen(exact.lines, screen.lines, cursor) if exact is not None else None
+                return view, meta.lines[0], current.revision, lines
+            return None, None, None, None
 
         async def capture():
-            view, _ = await capture_with_metadata()
+            view, _, _, _ = await capture_with_metadata()
             return view
 
         async def capture_retry_screen(metadata, generation):
@@ -2195,29 +2254,43 @@ class TmuxControlBridge:
                 return await asyncio.to_thread(submission.steer_process, view)
             return None
 
-        async def begin_submit_key(view, metadata, observation):
+        async def retry_submit_key(view, screen_lines, observation):
             fd, incarnation, generation = observation
+            retry_generation = self._approval_generation(pane_id)
+            if screen_lines is None or generation[1] != retry_generation[1]:
+                raise ScreenChangedBeforeKey('screen-changed-before-key')
+            agy = view.editor == 'agy'
+            current, retry_metadata, revision, lines = await capture_with_metadata(preserve_spaces=agy)
+            if (current is None or replace(current, key_state=view.key_state) != view
+                    or (current.key_state or '').partition(':')[2] != (view.key_state or '').partition(':')[2]):
+                raise ScreenChangedBeforeKey('screen-changed-before-key')
+            if agy:
+                if revision is None or revision[1] != retry_generation[1]:
+                    raise ScreenChangedBeforeKey('screen-changed-before-key')
+                retry_generation = revision
+                current_lines = lines
+            else:
+                current_lines = await capture_retry_screen(retry_metadata, retry_generation)
+            if current_lines != screen_lines:
+                raise ScreenChangedBeforeKey('screen-changed-before-key')
+            await begin_observed_key(current, 'C-m', (fd, incarnation, retry_generation))
+            return current
+
+        async def begin_submit_key(view, metadata, observation, lines):
             screen_lines = None
-            if view.editor == 'hermes':
-                screen_lines = await capture_retry_screen(metadata, generation)
+            retry_agy = (lines is not None and agy_literal(view) and view.draft == text
+                         and not (view.slash_view or view.scrolled or view.draft_continues))
+            if retry_agy:
+                screen_lines = lines
+            elif view.editor == 'hermes':
+                screen_lines = await capture_retry_screen(metadata, observation[2])
             try:
                 await begin_observed_key(view, 'C-m', observation)
             except ScreenChangedBeforeKey:
-                # The local guard refused before any key bytes were written.
-                # Keep the existing admission and paste, and allow one fresh
-                # capture even if Hermes emitted another identical redraw.
-                retry_generation = self._approval_generation(pane_id)
-                if screen_lines is None or generation[1] != retry_generation[1]:
-                    raise
-                current, retry_metadata = await capture_with_metadata()
-                if (current is None or replace(current, key_state=view.key_state) != view
-                        or (current.key_state or '').partition(':')[2] != (view.key_state or '').partition(':')[2]):
-                    raise
-                if await capture_retry_screen(retry_metadata, retry_generation) != screen_lines:
-                    raise
-                await begin_observed_key(current, 'C-m', (fd, incarnation, retry_generation))
-                return current
-            return view
+                # No key was sent. Require a fresh, matching screen and keep
+                # both the local revision check and tmux's server-side guard.
+                return await retry_submit_key(view, screen_lines, observation), None
+            return view, screen_lines if retry_agy else None
 
         @contextlib.asynccontextmanager
         async def authorized():
@@ -2453,7 +2526,9 @@ class TmuxControlBridge:
                             prior_view = view
                             async with authorized():
                                 observation = (self.master_fd, self._incarnation, self._approval_generation(pane_id))
-                                view, metadata = await capture_with_metadata()
+                                view, metadata, captured_revision, lines = await capture_with_metadata(
+                                    preserve_spaces=agy_literal(prior_view),
+                                )
                                 if navigated is not None:
                                     if view is None or view.identity != before.identity:
                                         return outcome('unknown', 'pane-changed')
@@ -2466,7 +2541,10 @@ class TmuxControlBridge:
                                         and (view.editor, view.draft, view.selected_command) == choice):
                                     if confirmed and time.monotonic() < deadline:
                                         problem = None
-                                        entered_from = await begin_submit_key(view, metadata, observation)
+                                        if (agy_literal(view) and captured_revision
+                                                and captured_revision[1] == observation[2][1]):
+                                            observation = (*observation[:2], captured_revision)
+                                        entered_from, retry_screen = await begin_submit_key(view, metadata, observation, lines)
                                     elif observed_key or submission.mismatched_command(view, text, operator=True):
                                         selection_key = submission.picker_key(
                                             view, text, operator=True, navigating=navigated is not None)
@@ -2493,6 +2571,12 @@ class TmuxControlBridge:
                                 continue
                             if entered_from is not None:
                                 result = await complete_command()
+                                if (result.ok and not result.overflow and result.lines == [submission.KEY_REFUSED]
+                                        and retry_screen is not None):
+                                    # The conditional ran its refusal branch, so no Enter was sent.
+                                    async with authorized():
+                                        entered_from = await retry_submit_key(entered_from, retry_screen, observation)
+                                    result = await complete_command()
                                 if not result.ok or result.overflow:
                                     return outcome('unknown', 'enter-unconfirmed')
                                 if result.lines == [submission.KEY_REFUSED]:

@@ -29,7 +29,7 @@ def native_meta(snapshot, *, generation=None):
     fields = ['/tmp/fixture.sock', '100', '%1', '200', *snapshot['meta']]
     if generation is not None:
         y, mode, x, *_ = snapshot['meta']
-        fields.extend(('0', f'{generation}:100:%1:200:{y}:{x}:80:24:{mode}:0:0'))
+        fields.extend(('0', f'{generation}:100:%1:$1:@1:200:{y}:{x}:80:24:{mode}:0:0'))
     return '\t'.join(fields)
 
 
@@ -280,7 +280,7 @@ def test_agy_cropped_picker_never_authorizes_a_literal_slash_or_an_arrow(monkeyp
 
 
 def test_watcher_rejects_output_generation_changed_during_final_capture():
-    meta = native_meta(AGY_START) + '\t\t10:100:%1:200:1:6:60:24:0:0:0'
+    meta = native_meta(AGY_START) + '\t\t10:100:%1:$1:@1:200:1:6:60:24:0:0:0'
     changed = meta.replace('\t10:', '\t11:')
 
     def tmux(*args):
@@ -1885,7 +1885,7 @@ async def run_steer_fixture(monkeypatch, tmp_path, editor, mode, failure=None):
             draft = '▸ 1 line・19 chars・hover to peek'
         screen = steer_screen(editor, draft, active=active, overlay=overlay)
         cursor, in_mode, column, *_ = screen['meta']
-        screen['meta'].extend([f'0:100:%1:200:{cursor}:{column}:80:24:{in_mode}:0:0', proof])
+        screen['meta'].extend([f'0:100:%1:$1:@1:200:{cursor}:{column}:80:24:{in_mode}:0:0', proof])
         return screen
 
     current = snapshot()
