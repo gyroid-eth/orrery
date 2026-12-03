@@ -23,9 +23,9 @@ from unicodedata import category, east_asian_width
 MCP_PREPARING = '@orrery-agy-mcp-preparing'
 AGY_STEER_STATE = '@orrery-agy-steer-state'
 MCP_PREPARATION_WAIT = 24.0
-KEY_STATE = ('#{pane_output_generation}:#{pid}:#{pane_id}:#{pane_pid}:#{cursor_y}:#{cursor_x}'
+KEY_STATE = ('#{pane_output_generation}:#{pid}:#{pane_id}:#{session_id}:#{window_id}:#{pane_pid}:#{cursor_y}:#{cursor_x}'
              ':#{pane_width}:#{pane_height}:#{pane_in_mode}:#{pane_dead}:#{alternate_on}')
-KEY_STATE_VALUE = re.compile(r'[0-9]*:[0-9]+:%[0-9]+(?::[0-9]+){6}:[01]:[01]')
+KEY_STATE_VALUE = re.compile(r'[0-9]*:[0-9]+:%[0-9]+:\$[0-9]+:@[0-9]+(?::[0-9]+){6}:[01]:[01]')
 KEY_REFUSED = 'orrery-pane-key-state-changed'
 METADATA = ('#{socket_path}\t#{pid}\t#{pane_id}\t#{pane_pid}\t#{cursor_y}\t#{pane_in_mode}'
             '\t#{cursor_x}\t#{bracket_paste_flag}\t#{pane_current_command}'
@@ -1315,7 +1315,7 @@ def metadata_command(pane, *, steer=False):
 
 
 def screen_command(pane):
-    return ['capture-pane','-e','-p','-t',pane]
+    return ['capture-pane', '-e', '-p', '-t', pane]
 
 
 def observed_key_command(pane, view, key):
@@ -1331,6 +1331,44 @@ def observed_key_command(pane, view, key):
     # Literal input can still check the other fields on older tmux versions.
     return ['if-shell', '-F', '-t', pane, f'#{{==:{KEY_STATE},{view.key_state}}}',
             ' '.join(args), f'display-message -p {KEY_REFUSED}']
+
+
+def agy_spinner_screen(lines, aligned, cursor):
+    """Normalize only the spinner immediately above the active composer.
+
+    The aligned capture locates the composer; -J capture preserves real trailing
+    spaces. Map the spinner by its ordinal among Working lines in both captures.
+    Ambiguous or missing matches are deliberately left unchanged.
+    """
+    def working(row):
+        return bool(AGY_WORKING.fullmatch(SGR.sub('', row).strip()))
+
+    start = next((i for i in range(min(cursor, len(aligned) - 1), -1, -1)
+                  if PROMPT.match(SGR.sub('', aligned[i]).rstrip())), None)
+    if start is None:
+        return lines
+    candidates = [i for i in range(max(0, start - 3), start) if working(aligned[i])]
+    if len(candidates) != 1:
+        return lines
+    ordinal = sum(working(row) for row in aligned[:candidates[0]])
+    exact = [i for i, row in enumerate(lines) if working(row)]
+    if len(exact) != sum(working(row) for row in aligned) or ordinal >= len(exact):
+        return lines
+    result = list(lines)
+    index = exact[ordinal]
+    result[index] = re.sub(r'[\u2800-\u28ff]', '\u2800', result[index], count=1)
+    return result
+
+
+def metadata_output_changed(before, after):
+    """Recognize a metadata change confined to a known output counter."""
+    before_fields, _, before_key = before.rpartition('\t')
+    after_fields, _, after_key = after.rpartition('\t')
+    before_generation, _, before_state = before_key.partition(':')
+    after_generation, _, after_state = after_key.partition(':')
+    return (before_fields == after_fields and before_state == after_state
+            and before_generation.isdecimal() and after_generation.isdecimal()
+            and before_generation != after_generation)
 
 
 def capture(command,pane,*,verify=False):

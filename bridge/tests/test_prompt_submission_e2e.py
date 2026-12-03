@@ -35,7 +35,7 @@ COMMANDS = {
 }
 PLAIN = 'ORRERY Mail notification: synthetic check.'
 LINK = 'https://example.com'
-BUSY_STATES = {'busy', 'tool', 'starting'}
+BUSY_STATES = {'busy', 'tool', 'starting', 'spinner'}
 SLASH_VIEWS = {
     ('claude', '/help'): ['Help  General   Commands   Custom commands', '←/→ to switch · Esc to close'],
     ('claude', '/model'): ['Select model', 's to use this session only · Enter to save · Esc to cancel'],
@@ -103,6 +103,8 @@ def run_editor(harness, state, width, entered):
     busy = state in BUSY_STATES
     agy_candidates = (('/log', '/logout', '/changelog') if state == 'slash-candidate-up'
                       else ('/logout', '/log', '/changelog'))
+    queued = ''
+    static_line = None
 
     def show(text='', *, agy_log_selected=False):
         selected = text if text in COMMANDS[harness] else None
@@ -152,6 +154,8 @@ def run_editor(harness, state, width, entered):
             if selected:
                 after += [f'\x1b[48;5;237m{selected}  Fixture command\x1b[0m']
         else:
+            if queued:
+                before += [f'▸ {queued}', '  ⎿ Sending to agent...']
             before += [border]
             prompt = '> '
             after = [border]
@@ -178,9 +182,25 @@ def run_editor(harness, state, width, entered):
         rows = [*before, *draft, *after]
         cursor = f'\x1b[{len(before) + len(draft)};{column + 1}H'
         os.write(1, ('\x1b[2J\x1b[H' + '\r\n'.join(rows) + cursor).encode())
+        if static_line is not None:
+            os.write(1, ('\x1b7\x1b[8;1H\x1b[2K' + static_line + '\x1b8').encode())
 
     if state == 'slash-candidate':
         signal.signal(signal.SIGUSR1, lambda *_: show('/log'))
+    if state == 'spinner':
+        def change_screen(*_):
+            nonlocal static_line
+            change = entered.with_suffix('.change').read_text()
+            if change in ('static-before', 'static-after', 'trailing-before', 'trailing-after'):
+                value = {'static-before': '⠁ Working…', 'static-after': '⠂ Working…',
+                         'trailing-before': 'static text', 'trailing-after': 'static text '}[change]
+                static_line = value
+                os.write(1, ('\x1b7\x1b[8;1H\x1b[2K' + value + '\x1b8').encode())
+            elif change == 'modal':
+                os.write(1, b'\x1b7\x1b[2;1HAllow action? Enter to accept / Esc to cancel\x1b8')
+            else:
+                show(change)
+        signal.signal(signal.SIGUSR1, change_screen)
     if state == 'hermes-retry':
         def redraw(*_):
             nonlocal draft
@@ -191,8 +211,20 @@ def run_editor(harness, state, width, entered):
     os.write(1, b'\x1b[?2004h')
     show()
     start, end = b'\x1b[200~', b'\x1b[201~'
+    next_tick = time.monotonic() + .05
+    tick = 0
+
+    def read_input():
+        nonlocal next_tick, tick
+        if state == 'spinner':
+            while not select.select([0], [], [], max(0, next_tick - time.monotonic()))[0]:
+                tick += 1
+                os.write(1, f'\x1b7\x1b[H{chr(0x2801 + tick % 10)} Working…\x1b8'.encode())
+                next_tick += .05
+        return os.read(0, 1)
+
     while True:
-        first = os.read(0, 1)
+        first = read_input()
         if not first:
             return
         if first == b'\x03' or (first == b'\x1b' and not select.select([0], [], [], .05)[0]):
@@ -221,9 +253,11 @@ def run_editor(harness, state, width, entered):
             arrow = b'\x1b[A' if state == 'slash-candidate-up' else b'\x1b[B'
             assert b''.join(os.read(0, 1) for _ in range(3)) == arrow
             show(draft, agy_log_selected=True)
-        assert os.read(0, 1) == b'\r'
+        assert read_input() == b'\r'
         with entered.open('a') as output:
             output.write(json.dumps(draft) + '\n')
+        if state == 'spinner':
+            queued = draft
         modal_command = '/model' if state == 'wrong-modal' else draft
         if modal := SLASH_VIEWS.get((harness, modal_command)):
             os.write(1, ('\x1b[?2004l\x1b[2J\x1b[H' + '\r\n'.join(modal)).encode())
@@ -312,6 +346,32 @@ async def test_antigravity_selects_exact_slash_candidate_in_private_tmux(monkeyp
     await check_routes(monkeypatch, 'agy', 'slash-candidate', 80)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize('key_race', ['client', 'server'])
+async def test_antigravity_submits_while_the_terminal_spinner_keeps_running(monkeypatch, key_race):
+    await check_routes(monkeypatch, 'agy', 'spinner', 80, spinner_event=key_race)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('change', ['modal', 'draft', 'replace', 'move', 'existing', 'static', 'trailing', 'membership'])
+async def test_antigravity_retry_preserves_input_guards(monkeypatch, change):
+    await check_routes(monkeypatch, 'agy', 'spinner', 80, spinner_event=change)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('command', ['capture-pane', 'display-message', 'resize-window'])
+async def test_spinner_keeps_the_terminal_connected_when_a_control_reply_is_delayed(monkeypatch, command):
+    await check_routes(monkeypatch, 'agy', 'spinner', 80, delayed_command=command)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('timing', ['early', 'grace'])
+@pytest.mark.parametrize('deliver_ack', [False, True])
+async def test_cancelled_grace_keeps_deadline_and_fifo(monkeypatch, deliver_ack, timing):
+    await check_routes(monkeypatch, 'agy', 'spinner', 80,
+                       delayed_command=f'cancel-{timing}-' + ('ack' if deliver_ack else 'expire'))
+
+
 def hide_tmux_output_generation(monkeypatch):
     for name in ('METADATA', 'KEY_STATE'):
         monkeypatch.setattr(submission, name, getattr(submission, name).replace(
@@ -344,7 +404,8 @@ async def test_antigravity_withholds_a_key_after_late_tmux_output(monkeypatch, k
 
 
 async def check_routes(monkeypatch, harness, state, width, *, rejected=None, legacy=None, mobile=False,
-                       notices=(), preparing=False, race=None, picker_without_generation=None, hermes_retry=None):
+                       notices=(), preparing=False, race=None, picker_without_generation=None, hermes_retry=None,
+                       delayed_command=None, spinner_event=None):
     tmux = shutil.which('tmux')
     if tmux is None:
         pytest.skip('tmux unavailable')
@@ -386,6 +447,10 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
                       '-y', '27' if notices else '32', *launch_args)
         assert launch.returncode == 0, launch.stderr
         try:
+            if spinner_event == 'membership':
+                assert call('new-session', '-d', '-s', 'Other', 'sleep', '30').returncode == 0
+            if spinner_event == 'move':
+                assert call('split-window', '-d', '-t', 'Fixture', 'sleep', '30').returncode == 0
             # Keep startup's catalog and recorder traffic inside the fixture.
             monkeypatch.setattr(backend, 'DASHBOARD_URL', 'http://127.0.0.1:1')
             monkeypatch.setenv('ORRERY_HISTORY_DIR', str(root / 'history'))
@@ -424,6 +489,160 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
 
                     view = await asyncio.wait_for(wait_for_editor(), timeout=5)
                     generation = view.key_state.partition(':')[0] if view.key_state else ''
+                    if delayed_command:
+                        bridge = app[backend.BRIDGE_MANAGER_KEY].states['Fixture'].bridge
+                        fd = bridge.master_fd
+                        loop = asyncio.get_running_loop()
+                        revision = bridge._approval_generation(pane)
+                        window = bridge.panes[pane].window_id
+                        commands = {
+                            'capture-pane': ['capture-pane', '-p', '-t', pane],
+                            'display-message': ['display-message', '-p', '-t', pane, '#{pane_id}'],
+                            'resize-window': ['resize-window', '-t', window, '-x', str(width), '-y', '32'],
+                        }
+                        if delayed_command.startswith('cancel-'):
+                            seen = []
+                            loop.remove_reader(fd)
+                            response = asyncio.create_task(bridge.send_command(
+                                ['display-message', '-p', '-t', pane, '#{pane_id}'], timeout=.2,
+                                on_ack=lambda result: seen.append(result)))
+                            await asyncio.sleep(.1 if '-early-' in delayed_command else .3)
+                            response.cancel()
+                            with pytest.raises(asyncio.CancelledError):
+                                await response
+                            if delayed_command.endswith('-ack'):
+                                loop.add_reader(fd, bridge._read_ready)
+                                await asyncio.sleep(.9)
+                                assert bridge.master_fd == fd and len(seen) == 1
+                                assert (await bridge.send_command(['display-message', '-p', 'next'])).lines == ['next']
+                            else:
+                                await asyncio.sleep(.05)
+                                assert bridge.master_fd == fd and bridge._pending_blocks
+                                await asyncio.sleep(1.1)
+                                assert bridge.master_fd is None and not bridge._pending_blocks
+                                assert not bridge._command_observers and not bridge._approval_observations
+                            return
+                        # Back up the real tmux reader without delaying the server, other
+                        # clients, or the spinner process. Keep the pause shorter than recovery.
+                        timeout = 5 if delayed_command == 'capture-pane' else .2
+                        loop.remove_reader(fd)
+                        response = asyncio.create_task(bridge.send_command(commands[delayed_command], timeout=timeout))
+                        try:
+                            await asyncio.sleep(timeout + .1)
+                            assert (await asyncio.to_thread(call, 'capture-pane', '-p', '-t', pane)).returncode == 0
+                        finally:
+                            if bridge.master_fd == fd:
+                                loop.add_reader(fd, bridge._read_ready)
+                        assert (await response).ok
+                        assert bridge.master_fd == fd and bridge._incarnation == reset['incarnation']
+                        reply = await bridge.send_command(['display-message', '-p', 'next-reply'])
+                        assert reply.ok and reply.lines == ['next-reply']
+                        assert bridge._approval_generation(pane) > revision
+                        return
+                    if state == 'spinner':
+                        if not generation:
+                            pytest.skip('guarded redraw retry requires tmux pane output generation')
+                        bridge = app[backend.BRIDGE_MANAGER_KEY].states['Fixture'].bridge
+                        window = bridge.panes[pane].window_id
+                        fd = bridge.master_fd
+                        original_write = bridge._write_master
+                        raced = False
+                        allowed = spinner_event in ('client', 'server')
+
+                        def change_screen(label):
+                            entered.with_suffix('.change').write_text(label)
+                            os.kill(view.process, signal.SIGUSR1)
+
+                        if spinner_event in ('static', 'trailing'):
+                            change_screen(spinner_event + '-before')
+                            await asyncio.sleep(.15)
+
+                        if spinner_event == 'existing':
+                            change_screen('Existing fixture draft')
+                            async with asyncio.timeout(2):
+                                while (current := await get_view()) is None or current.draft != 'Existing fixture draft':
+                                    await asyncio.sleep(.005)
+
+                        def advance_server_generation(before_first):
+                            before_first()
+                            argv = ('display-message', '-p', '-t', pane, '#{pane_output_generation}')
+                            previous = call(*argv).stdout
+                            deadline = time.monotonic() + .5
+                            while call(*argv).stdout == previous:
+                                assert time.monotonic() < deadline
+
+                        async def write(payload, *, before_first=None):
+                            nonlocal raced
+                            if not raced and before_first is not None and b'C-m' in payload:
+                                raced = True
+                                if spinner_event == 'membership':
+                                    def move_after_check():
+                                        before_first()
+                                        moved = call('move-window', '-s', window, '-t', 'Other:')
+                                        assert moved.returncode == 0, moved.stderr
+                                    await original_write(payload, before_first=move_after_check)
+                                    return
+                                if spinner_event == 'server':
+                                    await original_write(payload, before_first=lambda: advance_server_generation(before_first))
+                                    return
+                                revision = bridge._approval_generation(pane)
+                                if spinner_event in ('static', 'trailing'):
+                                    before_line, after_line = (('⠁ Working…', '⠂ Working…') if spinner_event == 'static'
+                                                               else ('static text', 'static text '))
+                                    assert before_line in call('capture-pane', '-p', '-J', '-t', pane).stdout.splitlines()
+                                    change_screen(spinner_event + '-after')
+                                    async with asyncio.timeout(1):
+                                        while after_line not in call('capture-pane', '-p', '-J', '-t', pane).stdout.splitlines():
+                                            await asyncio.sleep(.005)
+                                elif spinner_event == 'modal':
+                                    change_screen('modal')
+                                elif spinner_event == 'draft':
+                                    change_screen('Different fixture draft')
+                                elif spinner_event == 'replace':
+                                    changed = await asyncio.to_thread(call, 'respawn-pane', '-k', '-t', pane, editor)
+                                    assert changed.returncode == 0, changed.stderr
+                                elif spinner_event == 'move':
+                                    changed = await asyncio.to_thread(call, 'break-pane', '-d', '-s', pane)
+                                    assert changed.returncode == 0, changed.stderr
+                                async with asyncio.timeout(1):
+                                    while bridge._approval_generation(pane) == revision:
+                                        await asyncio.sleep(.005)
+                            await original_write(payload, before_first=before_first)
+
+                        monkeypatch.setattr(bridge, '_write_master', write)
+                        for index in range(10 if allowed else 1):
+                            for args in (['capture-pane', '-p', '-t', pane],
+                                         ['display-message', '-p', '-t', pane, '#{pane_id}'],
+                                         ['resize-window', '-t', window, '-x', str(width), '-y', '32']):
+                                reply = await bridge.send_command(args)
+                                assert reply.ok, (args, reply.lines)
+                            assert await backend.pane_probe_cwd(app, 'Fixture', pane) == root
+                            text = f'Spinner test message {index}'
+                            start = time.monotonic()
+                            await ws.send_json(dict(type='submit-prompt', paneId=pane, session='Fixture',
+                                                    incarnation=reset['incarnation'], inputAck=f'1:{index + 1}', data=text))
+                            ack = await receive(ws, 'input-ack')
+                            if not allowed:
+                                assert ack['status'] in ('refused', 'unknown'), ack
+                                assert raced == (spinner_event != 'existing')
+                                if spinner_event == 'existing':
+                                    assert ack['status'] == 'refused'
+                                    assert (await get_view()).draft == 'Existing fixture draft'
+                                assert not entered.exists()
+                                return
+                            assert ack['status'] == 'accepted', ack
+                            assert time.monotonic() - start < 3
+                            assert bridge.master_fd == fd and not bridge._closed
+                        assert raced
+                        assert entered.read_text().splitlines() == [json.dumps(f'Spinner test message {i}') for i in range(10)]
+                        async with client.post(server.make_url('/telemetry/prompt-attachment'), json=dict(
+                            session='Fixture', paneId=pane, incarnation=reset['incarnation'],
+                            kind='file', format='txt', data='U3Bpbm5lciBhdHRhY2htZW50Cg==',
+                        )) as response:
+                            attachment = await response.json()
+                            assert response.status == 200, attachment
+                            assert (root / attachment['path']).read_text() == 'Spinner attachment\n'
+                        return
                     if hermes_retry is not None:
                         bridge = app[backend.BRIDGE_MANAGER_KEY].states['Fixture'].bridge
                         original_write = bridge._write_master
