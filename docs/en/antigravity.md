@@ -89,9 +89,10 @@ returns quota windows. A Gemini API key is unnecessary for this display.
 open `/mcp` to see whether `orrery-mail` is connected, then use that server's
 `send_message` tool. Use `/mcp` to verify a workspace-level entry too. Roster
 registration is a separate step. Tell the operator if MCP is missing or an
-approval is required. The interactive launcher uses the legacy runtime. If
-the global runtime returns `GEMINI_INTERACTIVE_RUNTIME_UNSUPPORTED`, use its
-supported delegated route.
+approval is required. Direct launches with `agent-start-gemini` use the CLI's
+execution mode and `toolPermission` from `/config`. The interactive launcher
+uses the legacy runtime. If the global runtime returns
+`GEMINI_INTERACTIVE_RUNTIME_UNSUPPORTED`, use its supported delegated route.
 
 ### Reader
 
@@ -236,6 +237,26 @@ The Gemini integration registers the Antigravity catalog entry and its
 the capability marker or the Resources field, Dashboard hides the Antigravity tab
 and logs the reason it rejected the launch.
 
+### Dashboard standalone permissions
+
+By default, Dashboard **Standalone** sessions inherit the execution mode and
+terminal sandbox settings from `~/.gemini/antigravity-cli/settings.json` on launch
+and resume. When `enableTerminalSandbox` is unset, Antigravity uses its own default.
+Under the default policy, ORRERY adds approvals only for managed ORRERY Mail,
+screen, and browser tools. It preserves the user's `allow`, `deny`, and `ask` rules.
+
+- `AGENTSTACK_GEMINI_STANDALONE_SANDBOX=on` passes `--mode auto --sandbox`.
+- `AGENTSTACK_GEMINI_STANDALONE_SANDBOX=off` uses `accept-edits`, disables the terminal sandbox, and adds `command(*)` to the allow list.
+
+`AGENTSTACK_CHILD_SANDBOX=on` takes precedence and passes `--mode auto --sandbox`
+even if the standalone setting is `off`. On both launch and resume, each variable
+is read first from the Dashboard process environment. If it is empty or unset,
+ORRERY reads the literal `export` assignment in the installed `env.sh`.
+
+The installer does not save `AGENTSTACK_GEMINI_STANDALONE_SANDBOX`. If you set it
+in `env.sh`, add the `export` line again after `scripts/install.sh` regenerates
+the file.
+
 ## Dashboard controls
 
 Managed interactive Antigravity sessions show a context window bar in the
@@ -257,8 +278,6 @@ On macOS and WSL, managed interactive Resume requires a verified registration an
 Delegated Antigravity children start in `accept-edits` mode with terminal sandboxing off by default, in both interactive and stream-json sessions. `accept-edits` approves workspace edits, and ORRERY adds `command(*)` to the session's allow list. Explicit CLI deny and ask rules take precedence. MCP tools follow per-tool permission rules. In stream-json sessions, calls that require interactive approval fail.
 
 With installer option `--child-sandbox on`, ORRERY passes `--mode auto --sandbox` at child launch and on supported interactive resumes. Auto and terminal sandbox availability depend on account and host support. [Child sandbox settings](telemetry-configuration.md#child-spawn) · [Google's CLI permissions guide](https://antigravity.google/docs/permissions?tab=cli)
-
-Direct launches with `agent-start-gemini` use the CLI's execution mode and `toolPermission` from `/config`. ORRERY passes `--mode auto --sandbox` for managed interactive **Standalone** launches from the dashboard.
 
 In a measured macOS run using Antigravity CLI 1.1.27, headless `view_file`
 inside the delegated worktree was auto-denied until `read_file` was explicitly
