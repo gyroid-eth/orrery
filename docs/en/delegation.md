@@ -278,7 +278,7 @@ What a screen selection exposes and approves is decided by the classification ta
 - `mcp:chrome-devtools:all` still needs a known pinned definition (`chrome-devtools-mcp@1.10.1`); Codex browser/operate approves the known names even without a version pin
 - This is Codex's tool approval only. The Chrome-side `--autoConnect` connection permission is separate, and a person still answers the Chrome connection prompt
 
-[For the Mac screen relay and its View and Control permissions, see Computer use.](../computer-use.md)
+[For the Mac screen relay and its View and Control permissions, see Computer use.](computer-use.md)
 
 ### Installer defaults
 
@@ -375,7 +375,7 @@ Besides setup, a person answers Claude in Chrome browser-operation prompts and c
 
 - **Claude in Chrome**: install the extension in the browser, sign in and keep it connected (a stopped extension fails even with correct agent settings). Pick a deviceId when several browsers are connected. A person must press Allow for its browser-operation prompts; the 22 Claude Code tool approvals do not let a headless child continue past them
 - **chrome-devtools (Codex)**: start the Chrome that `--autoConnect` attaches to (once). The connection permission is not once: Chrome asks a person each time the MCP server requests a connection, so a new child or a reconnect needs an answer. Approving the tool in Codex does not skip this Chrome prompt. The tools may be visible, but an unattended child cannot get a call to proceed until the Chrome connection prompt is answered
-- **Computer use (Mac)** uses the Cua Driver app’s Screen Recording and Accessibility permissions. The operator sets Off, View, or Control per ORRERY launch. [Setup and permission changes](../computer-use.md)
+- **Computer use (Mac)** uses the Cua Driver app’s Screen Recording and Accessibility permissions. The operator sets Off, View, or Control per ORRERY launch. [Setup and permission changes](computer-use.md)
 - **Windows computer use (Windows-MCP)**: run Windows-MCP in an interactive session such as RDP. WSL started from ssh is in session 0 and cannot capture the screen
 
 Use the overlay for shared approvals and `--tools` to select the Chrome MCP server for a child. The overlay's `default_tools_approval_mode = "approve"` approves every tool of that server, including chrome-devtools' `evaluate_script`.
