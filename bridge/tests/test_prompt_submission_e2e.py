@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
@@ -180,6 +181,13 @@ def run_editor(harness, state, width, entered):
 
     if state == 'slash-candidate':
         signal.signal(signal.SIGUSR1, lambda *_: show('/log'))
+    if state == 'hermes-retry':
+        def redraw(*_):
+            nonlocal draft
+            draft = entered.with_suffix('.redraw').read_text()
+            show(draft)
+        signal.signal(signal.SIGUSR1, redraw)
+    draft = ''
     os.write(1, b'\x1b[?2004h')
     show()
     start, end = b'\x1b[200~', b'\x1b[201~'
@@ -267,6 +275,15 @@ async def test_multiline_submission_without_tmux_paste_flag(monkeypatch, legacy)
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('change', [
+    'same-draft', 'changed-draft', 'missing-draft', 'leading-whitespace', 'trailing-whitespace',
+    'different-pane', 'twice', 'initial-snapshot-error', 'retry-snapshot-error',
+])
+async def test_hermes_rechecks_before_retrying_an_unsent_key(monkeypatch, change):
+    await check_routes(monkeypatch, 'hermes', 'hermes-retry', 110, hermes_retry=change)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('harness', COMMANDS)
 async def test_mobile_input_and_shared_multiline_composer_in_private_tmux(monkeypatch, harness):
     await check_routes(monkeypatch, harness, 'mobile', 80, mobile=True)
@@ -327,7 +344,7 @@ async def test_antigravity_withholds_a_key_after_late_tmux_output(monkeypatch, k
 
 
 async def check_routes(monkeypatch, harness, state, width, *, rejected=None, legacy=None, mobile=False,
-                       notices=(), preparing=False, race=None, picker_without_generation=None):
+                       notices=(), preparing=False, race=None, picker_without_generation=None, hermes_retry=None):
     tmux = shutil.which('tmux')
     if tmux is None:
         pytest.skip('tmux unavailable')
@@ -407,6 +424,76 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
 
                     view = await asyncio.wait_for(wait_for_editor(), timeout=5)
                     generation = view.key_state.partition(':')[0] if view.key_state else ''
+                    if hermes_retry is not None:
+                        bridge = app[backend.BRIDGE_MANAGER_KEY].states['Fixture'].bridge
+                        original_write = bridge._write_master
+                        original_frame = submission.frame
+                        paste_writes = key_attempts = snapshot_attempts = 0
+                        text = 'A fixture draft.\nWith a second line.'
+                        redrawn = {
+                            'changed-draft': 'A different draft.',
+                            'missing-draft': '',
+                            'leading-whitespace': '    ' + text,
+                            'trailing-whitespace': text.replace('\n', '  \n', 1),
+                        }.get(hermes_retry, text)
+                        whitespace_change = hermes_retry in {'leading-whitespace', 'trailing-whitespace'}
+                        snapshot_error = {'initial-snapshot-error': 1, 'retry-snapshot-error': 2}.get(hermes_retry)
+
+                        def different_pane(*args):
+                            result = original_frame(*args)
+                            return replace(result, pane='%999') if result is not None else None
+
+                        async def write(payload, *, before_first=None):
+                            nonlocal paste_writes, key_attempts, snapshot_attempts
+                            if payload.startswith(b'paste-buffer '):
+                                paste_writes += 1
+                            if payload.startswith(b'capture-pane -e -J -p '):
+                                snapshot_attempts += 1
+                                if snapshot_attempts == snapshot_error:
+                                    payload = b'capture-pane -e -J -p -t %999999\n'
+                            if before_first is not None and b'send-keys' in payload and b'C-m' in payload:
+                                key_attempts += 1
+                                if key_attempts == 1 or hermes_retry == 'twice':
+                                    if whitespace_change:
+                                        before_redraw = await get_view()
+                                        before_raw = call('capture-pane', '-e', '-p', '-t', pane).stdout
+                                    revision = bridge._approval_revisions.get(pane, 0)
+                                    entered.with_suffix('.redraw').write_text(redrawn)
+                                    os.kill(view.process, signal.SIGUSR1)
+                                    async with asyncio.timeout(2):
+                                        while bridge._approval_revisions.get(pane, 0) == revision:
+                                            await asyncio.sleep(.005)
+                                    if whitespace_change:
+                                        after_redraw = await get_view()
+                                        assert replace(after_redraw, key_state=before_redraw.key_state) == before_redraw
+                                        assert after_redraw.key_state.partition(':')[2] == before_redraw.key_state.partition(':')[2]
+                                        raw = call('capture-pane', '-J', '-p', '-t', pane).stdout
+                                        assert '❯ ' + redrawn.splitlines()[0] in raw.splitlines()
+                                        if hermes_retry == 'trailing-whitespace':
+                                            assert call('capture-pane', '-e', '-p', '-t', pane).stdout == before_raw
+                                    if hermes_retry == 'different-pane':
+                                        monkeypatch.setattr(submission, 'frame', different_pane)
+                            await original_write(payload, before_first=before_first)
+
+                        monkeypatch.setattr(bridge, '_write_master', write)
+                        diagnostics = {}
+                        result = await bridge.submit_prompt(pane, text, diagnostics=diagnostics)
+                        monkeypatch.setattr(submission, 'frame', original_frame)
+                        assert paste_writes == 1
+                        assert key_attempts == (2 if hermes_retry in {'same-draft', 'twice'} else 1)
+                        if snapshot_error:
+                            assert snapshot_attempts == snapshot_error
+                        if hermes_retry == 'same-draft':
+                            assert result == 'accepted' and not diagnostics
+                            assert [json.loads(line) for line in entered.read_text().splitlines()] == [text]
+                        else:
+                            assert result == 'unknown'
+                            assert diagnostics == {'reason': 'screen-changed-before-key'}
+                            assert not entered.exists()
+                            assert (await get_view()).draft == '\n'.join(line.rstrip() for line in redrawn.split('\n')).strip()
+                        reply = await bridge.send_command(['display-message', '-p', 'fixture-next-reply'])
+                        assert reply.ok and reply.lines == ['fixture-next-reply']
+                        return
                     if picker_without_generation is not None:
                         assert view.key_state and not generation
 

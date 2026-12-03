@@ -74,6 +74,21 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(PAGE)
 
 
+def _chrome_command(chrome, profile, port, *, platform):
+    # Match the startup and background flags in scripts/test-browser.sh.
+    command = [
+        chrome, "--headless=new", "--use-mock-keychain", "--password-store=basic",
+        "--no-sandbox", "--disable-gpu", f"--remote-debugging-port={port}",
+        "--window-size=1400,900", f"--user-data-dir={profile}",
+        "--no-first-run", "--no-default-browser-check", "--disable-sync",
+        "--disable-background-networking", "--disable-component-update",
+        "--disable-default-apps", "--disable-extensions",
+    ]
+    if platform == "linux":
+        command.append("--disable-dev-shm-usage")
+    return [*command, "about:blank"]
+
+
 @pytest.fixture(scope="module")
 def js():
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -81,9 +96,7 @@ def js():
     try:
         port = cdp._free_port()
         with tempfile.TemporaryDirectory(prefix="orrery-modes-cdp-") as profile:
-            command = [CHROME, "--headless=new", "--use-mock-keychain", "--password-store=basic",
-                       "--no-sandbox", "--disable-gpu", f"--remote-debugging-port={port}",
-                       "--window-size=1400,900", f"--user-data-dir={profile}", "about:blank"]
+            command = _chrome_command(CHROME, profile, port, platform=sys.platform)
             with browser_startup.chrome_page(command, profile, port) as page:
                 client = cdp._WebSocket(page["webSocketDebuggerUrl"])
                 client.call("Page.enable")
