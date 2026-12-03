@@ -22,9 +22,9 @@ import tty
 import uuid
 import weakref
 from collections import deque
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import pyte
 import websockets
@@ -36,6 +36,8 @@ DEFAULT_PORT = 8780
 DEFAULT_TEST_SESSION = "orrery-control-test"
 RECORDER_HISTORY_LINES = 2000
 SNAPSHOT_HISTORY_LINES = 1000
+SNAPSHOT_OUTPUT_LIMIT = 512 * 1024
+SNAPSHOT_EVENT_LIMIT = 4096
 HISTORY_SCHEMA = 1
 HISTORY_FLUSH_SECONDS = 30
 HISTORY_RETENTION_SECONDS = 7 * 24 * 60 * 60
@@ -97,6 +99,21 @@ class CommandResult:
     lines: list[str]
     overflow: bool = False
     revision: tuple[int, int] | None = None
+
+
+@dataclass
+class SnapshotOutput:
+    existing_view: bool
+    captured_panes: set[str] = field(default_factory=set)
+    publishing: bool = False
+    pending: deque[tuple[str, str]] = field(default_factory=deque)
+    buffered_bytes: int = 0
+    overflow: bool = False
+
+
+class SnapshotOutputOverflow(RuntimeError):
+    def __init__(self):
+        super().__init__("Terminal snapshot output overflow. Select this session to reattach.")
 
 
 @dataclass(frozen=True)
@@ -164,9 +181,9 @@ class PaneRecorder:
     def history_lines(self, limit: int = SNAPSHOT_HISTORY_LINES) -> list[str]:
         rows = list(self.screen.history.top)[-limit:]
         return [
-            "".join(
-                row[column].data for column in range(self.screen.columns)
-            ).rstrip()
+            "".join(row[column].data for column in range(
+                min(max(row, default=-1) + 1, self.screen.columns)
+            )).rstrip()
             for row in rows
         ]
 
@@ -476,12 +493,18 @@ class TmuxControlBridge:
         self._approval_layout_revision = 0
         self._approval_captures: dict[str, tuple[tuple[int, int], tuple | None]] = {}
         self._approval_observations: dict[asyncio.Future, str] = {}
+        self._command_observers: dict[asyncio.Future, Callable[[CommandResult], None]] = {}
         self.master_fd: int | None = None
         self.process: subprocess.Popen[bytes] | None = None
+        self._guard_cleanup: asyncio.Task[None] | None = None
+        self._guard_reaped = False
         self._lifetime_fd: int | None = None
         self.panes: dict[str, PaneInfo] = {}
         self.clients: set[Any] = set()
         self.client_locks: dict[Any, asyncio.Lock] = {}
+        self._output_sequence = 0
+        self._snapshot_output: dict[Any, SnapshotOutput] = {}
+        self._snapshot_delivered = weakref.WeakKeyDictionary()
 
         self._buffer = b""
         # pane id -> incremental UTF-8 decoder: multibyte characters can
@@ -509,6 +532,7 @@ class TmuxControlBridge:
         self._history_flush_task: asyncio.Task[None] | None = None
         self._closed_task: asyncio.Task[None] | None = None
         self._closed = False
+        self._control_interrupted = False
         self._history_dir = config.history_dir or history_directory()
         if isinstance(config.tmux_bin,FreshPaneBoundary):self._history_dir=self._history_dir/config.tmux_bin.history_key
         self._session_created = config.session_created
@@ -537,6 +561,8 @@ class TmuxControlBridge:
             "session": self.config.session,
             "incarnation": self._incarnation,
         }
+        if self._control_interrupted:
+            payload["recoverable"] = True
         session_gone = await asyncio.to_thread(
             tmux_session_gone,
             self.config.tmux_bin,
@@ -577,6 +603,7 @@ class TmuxControlBridge:
                 **tmux_env(self.config.tmux_bin),
             )
             self._lifetime_fd = lifetime_write
+            self._guard_reaped = False
         except BaseException:
             if lifetime_write is not None:
                 os.close(lifetime_write)
@@ -588,8 +615,14 @@ class TmuxControlBridge:
                 os.close(lifetime_read)
             os.close(slave_fd)
 
+        # tmux sends the attach command's reply first. Waiting for that
+        # reply keeps a slow startup from shifting the command/ACK queue.
+        attached = self._loop.create_future()
+        self._pending_blocks.append(attached)
         self._loop.add_reader(master_fd, self._read_ready)
-        await asyncio.sleep(0.2)
+        result = await asyncio.wait_for(attached, timeout=5)
+        if not result.ok or self._closed:
+            raise RuntimeError("tmux control attach failed")
         await self._resolve_session_created(refresh=True)
         await self.refresh_panes(send_captures=False)
         self._history_flush_task = asyncio.create_task(self._history_flush_loop())
@@ -641,11 +674,38 @@ class TmuxControlBridge:
                 os.close(self.master_fd)
             self.master_fd = None
 
-        # Consume group ownership before yielding: later (or concurrent) stops
-        # must not signal a PGID that may have been recycled after cleanup.
-        process = self.process
-        self.process = None
-        if process is not None:
+        if self.process is not None:
+            task = self._guard_cleanup
+            if task is None or task.done():
+                task = self._guard_cleanup = asyncio.create_task(self._reap_guard(self.process))
+            # Concurrent callers share ownership of these signals. Cancellation
+            # of a caller cannot interrupt cleanup after the leader was reaped.
+            await asyncio.shield(task)
+        await self.flush_history()
+
+    @staticmethod
+    def _group_has_live_members(pgid: int) -> bool | None:
+        """Confirm live membership when a process group is still reported."""
+        try:
+            result = subprocess.run(
+                ["ps", "-A", "-o", "pgid=", "-o", "stat="],
+                capture_output=True, text=True, timeout=1,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        lines = result.stdout.splitlines()
+        if result.returncode or not lines:
+            return None
+        for line in lines:
+            fields = line.split()
+            if len(fields) != 2 or not fields[0].isdigit():
+                return None
+            if int(fields[0]) == pgid and not fields[1].startswith("Z"):
+                return True
+        return False
+
+    async def _reap_guard(self, process: subprocess.Popen[bytes]) -> None:
+        if not self._guard_reaped:
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(process.pid, signal.SIGTERM)
             try:
@@ -653,21 +713,40 @@ class TmuxControlBridge:
             except subprocess.TimeoutExpired:
                 pass
             finally:
-                # A killed/reaped guard can leave tmux in its process group.
-                # Waiting for the leader alone does not prove the group exited.
+                # A killed guard may leave the control client in its group.
                 with contextlib.suppress(ProcessLookupError, PermissionError):
                     os.killpg(process.pid, signal.SIGKILL)
             try:
                 await asyncio.to_thread(process.wait, 1)
             except subprocess.TimeoutExpired:
-                print(
-                    f"ORRERY control guard {process.pid} not reaped after bounded "
-                    "group cleanup; continuing history flush",
-                    file=sys.stderr,
-                    flush=True,
-                )
+                print(f"ORRERY control guard {process.pid} not reaped after bounded group cleanup",
+                      file=sys.stderr, flush=True)
+                return
+            self._guard_reaped = True
 
-        await self.flush_history()
+        # The kernel can still report the group after its leader exits. From
+        # this point on, observe only: later retries must not signal a reused
+        # process group, nor start a recorder while retirement is uncertain.
+        deadline = time.monotonic() + 1
+        while True:
+            try:
+                os.killpg(process.pid, 0)
+            except ProcessLookupError:
+                self.process = None
+                return
+            except PermissionError:
+                pass
+            # Some kernels still report a group that contains only zombies.
+            # Those entries cannot hold a tmux control connection.
+            present = await asyncio.to_thread(self._group_has_live_members, process.pid)
+            if present is False:
+                self.process = None
+                return
+            if present is None or time.monotonic() >= deadline:
+                break
+            await asyncio.sleep(.05)
+        print(f"ORRERY control process group {process.pid} still present after guard exit",
+              file=sys.stderr, flush=True)
 
     async def _resolve_session_created(self, *, refresh: bool = False) -> None:
         if self._session_created is not None and not refresh:
@@ -830,7 +909,9 @@ class TmuxControlBridge:
         if self.master_fd is None or self._closed:
             return
 
-        while True:
+        # Leave time for other clients and ACK deadlines even when a busy
+        # terminal keeps the PTY readable between event-loop iterations.
+        for _ in range(8):
             try:
                 chunk = os.read(self.master_fd, 8192)
             except BlockingIOError:
@@ -854,8 +935,9 @@ class TmuxControlBridge:
                 self._handle_line(raw_line.rstrip(b"\r"))
                 if self._closed:
                     return
-            if (self._current_block is not None and self._block_limit is not None
-                    and len(self._buffer) + self._block_bytes > self._block_limit):
+            if (self._current_block is not None and self._block_limit is not None and self._buffer
+                    and len(self._buffer) + self._block_bytes > self._block_limit
+                    and not any((marker + b"\r").startswith(self._buffer) for marker in self._block_terminators())):
                 # A single unbounded output line must not bypass the cap while
                 # waiting for its newline. Discard that line, then continue to
                 # the matching ACK without changing the queue position.
@@ -864,6 +946,10 @@ class TmuxControlBridge:
                 self._buffer = b""
                 self._discard_block_line = True
 
+    def _block_terminators(self) -> tuple[bytes, bytes]:
+        boundary = self._block_boundary or b""
+        return b"%end " + boundary, b"%error " + boundary
+
     def _handle_line(self, line: str | bytes) -> None:
         raw_line = line.encode("utf-8") if isinstance(line, str) else line
 
@@ -871,25 +957,23 @@ class TmuxControlBridge:
         # block. Preserve arbitrary command output (including lines which look
         # like notifications or contain OSC string terminators).
         if self._current_block is not None:
-            text = raw_line.decode("utf-8", "replace")
-            terminal = text.startswith("%end") or text.startswith("%error")
-            if self._block_limit is not None:
-                terminal = raw_line in (b"%end " + (self._block_boundary or b""),
-                                        b"%error " + (self._block_boundary or b""))
-            if terminal:
+            end, error = self._block_terminators()
+            if raw_line in (end, error):
                 block = self._current_block
                 self._current_block = None
                 pending = self._pending_blocks.popleft() if self._pending_blocks else None
-                pane = None
                 if pending is not None:
                     self._bounded_blocks.pop(pending, None)
                     pane = self._approval_observations.pop(pending, None)
-                if pending is not None and not pending.done():
-                    pending.set_result(
-                        CommandResult(ok=text.startswith("%end"), lines=block,
-                                      overflow=self._block_overflow,
-                                      revision=self._approval_generation(pane) if pane is not None else None)
-                    )
+                    observe = self._command_observers.pop(pending, None)
+                    if not pending.done():
+                        result = CommandResult(
+                            ok=raw_line == end, lines=block, overflow=self._block_overflow,
+                            revision=self._approval_generation(pane) if pane is not None else None,
+                        )
+                        if observe is not None:
+                            observe(result)
+                        pending.set_result(result)
                 self._block_limit = None
                 self._block_boundary = None
                 self._block_overflow = False
@@ -902,7 +986,7 @@ class TmuxControlBridge:
                     self._current_block.clear()
                 if self._block_overflow:
                     return
-            self._current_block.append(text)
+            self._current_block.append(raw_line.decode("utf-8", "replace"))
             return
 
         raw_line = raw_line.removeprefix(b"\x1bP1000p").removesuffix(b"\x1b\\")
@@ -924,7 +1008,7 @@ class TmuxControlBridge:
         if not line:
             return
 
-        if line.startswith("%begin"):
+        if re.fullmatch(rb"%begin [0-9]+ [0-9]+ [0-9]+", raw_line):
             self._current_block = []
             pending = self._pending_blocks[0] if self._pending_blocks else None
             self._block_limit = self._bounded_blocks.get(pending)
@@ -997,8 +1081,24 @@ class TmuxControlBridge:
 
     def _record_and_broadcast(self, pane_id: str, data: str) -> None:
         self._approval_revisions[pane_id] = self._approval_revisions.get(pane_id, 0) + 1
-        if isinstance(self.config.tmux_bin,FreshPaneBoundary):
-            if self._closed or pane_id!=self.config.tmux_bin.pane_id:return
+        fresh = isinstance(self.config.tmux_bin, FreshPaneBoundary)
+        if self._closed or (fresh and pane_id != self.config.tmux_bin.pane_id):
+            return
+        self._output_sequence += 1
+        sequence = self._output_sequence
+        if self._snapshot_output:
+            size = len(data.encode("utf-8"))
+            for snapshot in self._snapshot_output.values():
+                # Before a pane's capture, tmux already accounts for this
+                # output in the screen we are about to read.
+                if snapshot.overflow or (pane_id not in snapshot.captured_panes and not snapshot.publishing):
+                    continue
+                snapshot.buffered_bytes += size
+                if snapshot.buffered_bytes > SNAPSHOT_OUTPUT_LIMIT or len(snapshot.pending) >= SNAPSHOT_EVENT_LIMIT:
+                    snapshot.overflow = True
+                else:
+                    snapshot.pending.append((pane_id, data))
+        if fresh:
             self._fresh_output_bytes+=len(data.encode('utf-8'))
             if self._fresh_output_bytes>262144:
                 self._fresh_output.clear();self._schedule_closed();return
@@ -1010,12 +1110,16 @@ class TmuxControlBridge:
         if recorder is not None:
             recorder.feed(data)
         self._schedule_broadcast(
-            {"type": "output", "paneId": pane_id, "data": data}
+            {"type": "output", "paneId": pane_id, "data": data, "_output_chunks": ((sequence, data),)}
         )
 
     async def _publish_fresh_output(self):
         try:
             while self._fresh_output and not self._closed:
+                # A Fresh bridge receives just one pane's output. Events in
+                # this batch are consecutive in the bridge's input sequence.
+                end=self._output_sequence+1
+                chunks=tuple(zip(range(end-len(self._fresh_output),end),self._fresh_output))
                 data=''.join(self._fresh_output);self._fresh_output.clear();self._fresh_output_bytes=0
                 pane_id=self.config.tmux_bin.pane_id
                 recorder=self._pane_recorders.get(pane_id)
@@ -1024,12 +1128,12 @@ class TmuxControlBridge:
                 for peer in list(self.clients):
                     proofs=self._fresh_peer_proofs.get(peer)
                     if proofs is None:continue
-                    self._schedule_fresh_sink(proofs[1],data,peer=peer)
+                    self._schedule_fresh_sink(proofs[1],data,peer=peer,output_chunks=chunks)
         finally:
             self._fresh_output_task=None
             if self._closed:self._fresh_output.clear();self._fresh_output_bytes=0
 
-    def _schedule_fresh_sink(self,proof,data,*,peer=None,recorder=None):
+    def _schedule_fresh_sink(self,proof,data,*,peer=None,recorder=None,output_chunks=None):
         size=len(data.encode('utf-8'));pending=self._fresh_sink_bytes.get(proof,0)
         if pending+size>262144 or self._fresh_sink_counts.get(proof,0)>=256:
             self._fail_fresh_sink(proof,peer=peer,recorder=recorder);return
@@ -1044,7 +1148,8 @@ class TmuxControlBridge:
                         await proof.check()
                         if not self._closed and self._fresh_recorder_proof is proof:recorder.feed(data)
                     elif peer in self.clients and self._fresh_peer_proofs.get(peer,(None,None))[1] is proof:
-                        await self.send_json(peer,{'type':'output','paneId':self.config.tmux_bin.pane_id,'data':data},proof=proof)
+                        await self.send_json(peer,{'type':'output','paneId':self.config.tmux_bin.pane_id,
+                            'data':data, '_output_chunks':output_chunks},proof=proof)
             except (OSError,RuntimeError) as exc:
                 self._fail_fresh_sink(proof,peer=peer,recorder=recorder)
             finally:
@@ -1157,8 +1262,10 @@ class TmuxControlBridge:
         *,
         wait: bool = True,
         timeout: float = 5.0,
+        observe_pane: str | None = None,
+        on_ack: Callable[[CommandResult], None] | None = None,
     ) -> CommandResult | None:
-        if self.master_fd is None:
+        if self.master_fd is None or self._closed:
             raise RuntimeError("tmux control bridge is not running")
 
         future: asyncio.Future[CommandResult] | None = None
@@ -1171,15 +1278,36 @@ class TmuxControlBridge:
                 index=args.index('-t')+1
                 if args[index] in {self.config.session,'='+self.config.session}:args[index]=self.config.tmux_bin.session_id
                 if args[0]=='list-panes' and args[index]==self.config.tmux_bin.session_id:args[index]=self.config.tmux_bin.pane_id
-        command = make_tmux_command(args) + "\n"
-        async with self._write_lock:
-            await asyncio.to_thread(admit_command, self.config.tmux_bin, args, session=self.config.session)
-            self._pending_blocks.append(future)
-            await self._write_master(command.encode("utf-8"))
-
-        if future is None:
-            return None
-        return await asyncio.wait_for(future, timeout=timeout)
+        command = (make_tmux_command(args) + "\n").encode("utf-8")
+        queued = False
+        try:
+            async with asyncio.timeout(timeout):
+                async with self._write_lock:
+                    await asyncio.to_thread(admit_command, self.config.tmux_bin, args, session=self.config.session)
+                    if self.master_fd is None or self._closed:
+                        raise RuntimeError("tmux control bridge is not running")
+                    if future is not None:
+                        if observe_pane is not None:
+                            self._approval_observations[future] = observe_pane
+                        if on_ack is not None:
+                            self._command_observers[future] = on_ack
+                    self._pending_blocks.append(future)
+                    queued = True
+                    try:
+                        await self._write_master(command)
+                    except (OSError, RuntimeError, asyncio.CancelledError):
+                        if future is not None:
+                            future.cancel()
+                        self._abort_mobile_stream()
+                        raise
+                return await future if future is not None else None
+        except TimeoutError:
+            # Waiting for a busy writer is harmless. Once queued, neither a
+            # stalled write nor a missing ACK can leave a reusable stream.
+            if queued and not self._closed:
+                print(f"ORRERY tmux control command timed out: {args[0]}", file=sys.stderr, flush=True)
+                self._abort_mobile_stream()
+            raise
 
     async def _write_master(self, payload: bytes, *, before_first=None) -> None:
         """Write to the control-client pty with backpressure.
@@ -1191,10 +1319,14 @@ class TmuxControlBridge:
         BlockingIOError — loop until every byte is delivered.
         Guarded commands must reach the client in one write.
         """
-        if self.master_fd is None:
-            raise RuntimeError("tmux control bridge is not running")
-        if before_first is not None:
+        if before_first is not None and payload:
+            # The caller can classify a closed stream before any byte is written.
             before_first()
+        if self.master_fd is None or self._closed:
+            raise RuntimeError("tmux control bridge is not running")
+        if not payload:
+            return
+        if before_first is not None:
             written = os.write(self.master_fd, payload)
             if 0 < written < len(payload):
                 # The remainder includes the newline that starts the command.
@@ -1206,6 +1338,8 @@ class TmuxControlBridge:
             return
         view = memoryview(payload)
         while view:
+            if self.master_fd is None or self._closed:
+                raise RuntimeError("tmux control bridge is not running")
             try:
                 written = os.write(self.master_fd, view)
             except BlockingIOError:
@@ -1222,7 +1356,8 @@ class TmuxControlBridge:
 
     async def _refresh_after_delay(self) -> None:
         await asyncio.sleep(0.08)
-        await self.refresh_panes(send_captures=True)
+        with contextlib.suppress(OSError, RuntimeError, TimeoutError):
+            await self.refresh_panes(send_captures=True)
 
     async def refresh_panes(self, *, send_captures: bool) -> None:
         async with self._refresh_lock:
@@ -1287,7 +1422,7 @@ class TmuxControlBridge:
                 )
                 await self.send_command(["refresh-client", "-A", f"{pane_id}:on"], wait=False)
                 await self.broadcast({"type": "add", "pane": pane.to_json()})
-                if send_captures:
+                if send_captures and self.clients:
                     capture = await self.capture_pane(pane_id)
                     if capture:
                         # Same replay payload as the attach snapshot, so it
@@ -1303,15 +1438,46 @@ class TmuxControlBridge:
                             }
                         )
 
-    async def capture_pane(self, pane_id: str) -> str:
-        result = await self.send_command(
-            ["capture-pane", "-p", "-t", pane_id],
-            wait=True,
-            timeout=5.0,
-        )
-        if result is None or not result.ok:
-            return ""
+    async def capture_pane(self, pane_id: str, *, snapshot: SnapshotOutput | None = None) -> str | None:
+        """Read cursor/modes and screen from the same observed pane revision."""
         pane = self.panes.get(pane_id)
+        history: list[str] = []
+        for _ in range(3):
+            state = (await self.send_command(
+                ["display-message", "-p", "-t", pane_id, PANE_STATE_FORMAT],
+                observe_pane=pane_id,
+            ) if pane is not None else None)
+            fields = (state.lines[0].split("\t")
+                      if state is not None and state.ok and not state.overflow and len(state.lines) == 1
+                      else [])
+            if snapshot is not None and pane is not None and (
+                len(fields) < 2 or not all(value.isdecimal() for value in fields[:2])
+            ):
+                return None
+            revision = state.revision if fields else None
+
+            def checkpoint(result: CommandResult) -> None:
+                nonlocal history
+                if not result.ok or result.overflow or (revision is not None and revision != result.revision):
+                    return
+                # Freeze history before later output from the same PTY read
+                # can both scroll the recorder and enter the peer's buffer.
+                if pane is not None:
+                    recorder = self._pane_recorders.get(pane_id)
+                    live_history = recorder.history_lines() if recorder is not None else []
+                    history = (self._restored_history.get(pane_id, []) + live_history)[-SNAPSHOT_HISTORY_LINES:]
+                if snapshot is not None:
+                    snapshot.captured_panes.add(pane_id)
+
+            result = await self.send_command(
+                ["capture-pane", "-p", "-t", pane_id], observe_pane=pane_id, on_ack=checkpoint,
+            )
+            if result is None or not result.ok or result.overflow:
+                return None
+            if revision is None or revision == result.revision:
+                break
+        else:
+            return None
         if pane is None:
             text = "\r\n".join(result.lines).rstrip()
             return f"{text}\r\n" if text else ""
@@ -1321,31 +1487,19 @@ class TmuxControlBridge:
         # not disturb it — unlike absolute CUP, which was tried and is
         # fragile because tmux trims trailing blank rows from captures).
         lines = list(result.lines[: pane.height])
-        recorder = self._pane_recorders.get(pane_id)
-        live_history = recorder.history_lines() if recorder is not None else []
-        history = (
-            self._restored_history.get(pane_id, []) + live_history
-        )[-SNAPSHOT_HISTORY_LINES:]
-        state = await self.send_command(
-            ["display-message", "-p", "-t", pane_id, PANE_STATE_FORMAT],
-            wait=True,
-            timeout=5.0,
-        )
-        fields = (
-            state.lines[0].split("\t")
-            if state is not None and state.ok and state.lines
-            else []
-        )
         modes = pane_mode_sequences(fields)
-        if not any(line.strip() for line in history + lines):
-            # A TUI that turned its modes on and has not drawn yet.
-            return modes
-        lines += [""] * (pane.height - len(lines))
-        text = "\r\n".join(history + lines) + modes
+        blank = not any(line.strip() for line in history + lines)
+        text = modes
+        if not blank:
+            lines += [""] * (pane.height - len(lines))
+            text = "\r\n".join(history + lines) + modes
         suffix = ""
         if len(fields) >= 2:
             try:
                 cx, cy = int(fields[0]), int(fields[1])
+                if blank:
+                    # An empty replay has no last written row to walk back from.
+                    return text + f"\x1b[{cy + 1};{cx + 1}H"
                 up = max(0, (pane.height - 1) - cy)
                 suffix = (f"\x1b[{up}A" if up else "") + "\r"
                 if cx > 0:
@@ -1354,38 +1508,64 @@ class TmuxControlBridge:
                 pass
         return text + suffix
 
+    async def _drain_snapshot_output(self, websocket, snapshot, *, attach_generation):
+        while snapshot.pending and not snapshot.overflow:
+            pane_id, data = snapshot.pending.popleft()
+            proof = None
+            if isinstance(self.config.tmux_bin, FreshPaneBoundary):
+                proofs = self._fresh_peer_proofs.get(websocket)
+                if proofs is None:
+                    raise TargetRefused("FRESH_TARGET_VIEW_CHANGED")
+                proof = proofs[1]
+            await self.send_json(websocket, {"type": "output", "paneId": pane_id, "data": data},
+                                 proof=proof, attach_generation=attach_generation)
+        if snapshot.overflow:
+            raise SnapshotOutputOverflow()
+        self._snapshot_delivered[websocket] = self._output_sequence
+
     async def send_snapshot(self, websocket: Any, *, attach_generation=None) -> None:
-        if isinstance(self.config.tmux_bin,FreshPaneBoundary):
-            await asyncio.to_thread(self.config.tmux_bin.admit,'capture')
-        await self.send_json(
-            websocket,
-            {
-                "type": "reset",
-                "session": self.config.session,
-                "incarnation": self._incarnation,
-                **({'attachGeneration':attach_generation} if attach_generation is not None else {}),
-                "panes": [pane.to_json() for pane in sorted(self.panes.values(), key=pane_key)],
-            },
-            **({'attach_generation':attach_generation} if attach_generation is not None else {}),
-        )
-        for pane in sorted(self.panes.values(), key=pane_key):
-            capture = await self.capture_pane(pane.pane_id)
-            if capture:
-                # "snapshot" marks the attach replay. The client suspends scroll
-                # preservation for exactly this write and lands the pane on the
-                # bottom afterwards; a live broadcast can interleave ahead of it
-                # (the peer joins self.clients before this runs), so the client
-                # cannot infer "first output == snapshot".
+        if websocket in self._snapshot_output:
+            raise RuntimeError("terminal snapshot already in progress")
+        snapshot = SnapshotOutput(websocket in self._snapshot_delivered)
+        self._snapshot_output[websocket] = snapshot
+        captures = []
+        try:
+            if isinstance(self.config.tmux_bin,FreshPaneBoundary):
+                await asyncio.to_thread(self.config.tmux_bin.admit,'capture')
+            panes = sorted(self.panes.values(), key=pane_key)
+            for pane in panes:
+                capture = await self.capture_pane(pane.pane_id, snapshot=snapshot)
+                if capture is None:
+                    raise RuntimeError("terminal screen capture failed")
+                captures.append((pane, capture))
+            if snapshot.overflow:
+                raise SnapshotOutputOverflow()
+            if self._closed or panes != sorted(self.panes.values(), key=pane_key):
+                raise RuntimeError("terminal view changed during capture")
+            # Keep existing viewers live while gathering. From reset onward
+            # the peer receives only the snapshot and its ordered continuation.
+            snapshot.publishing = True
+            await self.send_json(
+                websocket,
+                {
+                    "type": "reset",
+                    "session": self.config.session,
+                    "incarnation": self._incarnation,
+                    **({"sessionCreated": self._session_created} if self._session_created is not None else {}),
+                    **({'attachGeneration':attach_generation} if attach_generation is not None else {}),
+                    "panes": [pane.to_json() for pane in panes],
+                },
+                attach_generation=attach_generation,
+            )
+            for pane, capture in captures:
                 await self.send_json(
                     websocket,
-                    {
-                        "type": "output",
-                        "paneId": pane.pane_id,
-                        "data": capture,
-                        "snapshot": True,
-                    },
-                    **({'attach_generation':attach_generation} if attach_generation is not None else {}),
+                    {"type": "output", "paneId": pane.pane_id, "data": capture, "snapshot": True},
+                    attach_generation=attach_generation,
                 )
+            await self._drain_snapshot_output(websocket, snapshot, attach_generation=attach_generation)
+        finally:
+            self._snapshot_output.pop(websocket, None)
 
     async def handle_client_message(self, payload: dict[str, Any]) -> None:
         message_type = payload.get("type")
@@ -1524,9 +1704,12 @@ class TmuxControlBridge:
         # Debounce: resizes arrive in bursts (drag, fit, claim); resync once
         # after they settle so xterm never replays a mid-reflow grid.
         await asyncio.sleep(0.6)
-        if pane_id not in self.panes:
+        if pane_id not in self.panes or not self.clients:
             return
-        capture = await self.capture_pane_screen_addressed(pane_id)
+        try:
+            capture = await self.capture_pane_screen_addressed(pane_id)
+        except (OSError, RuntimeError, TimeoutError):
+            return
         if capture:
             await self.broadcast(
                 {"type": "refresh-pane", "paneId": pane_id, "data": capture}
@@ -2474,17 +2657,26 @@ class TmuxControlBridge:
         return 'accepted' if outcome == 'sent' else outcome
 
     def _abort_mobile_stream(self) -> None:
-        """Quarantine unknown ACK synchronization; no replay or agent exit."""
+        """Retire a control stream whose command completion is unknown."""
+        self._control_interrupted = True
+        lifetime, self._lifetime_fd = self._lifetime_fd, None
+        if lifetime is not None:
+            with contextlib.suppress(OSError): os.close(lifetime)
         fd, self.master_fd = self.master_fd, None
         if fd is not None:
             if self._loop is not None:
                 with contextlib.suppress(Exception): self._loop.remove_reader(fd)
             with contextlib.suppress(OSError): os.close(fd)
         for pending in self._pending_blocks:
-            if pending is not None and not pending.done(): pending.cancel()
+            if pending is not None and not pending.done():
+                pending.set_exception(RuntimeError("tmux control bridge is not running"))
+                # A writer can abandon its ACK before it starts awaiting it.
+                # Active waiters still receive this exception.
+                pending.exception()
         self._pending_blocks.clear()
         self._bounded_blocks.clear()
         self._approval_observations.clear()
+        self._command_observers.clear()
         self._current_block = None
         self._buffer = b''
         self._discard_block_line = False
@@ -2503,9 +2695,13 @@ class TmuxControlBridge:
             self.client_locks.pop(websocket, None)
 
     def _schedule_broadcast(self, payload: dict[str, Any]) -> None:
-        asyncio.create_task(self.broadcast(payload))
+        if self.clients:
+            asyncio.create_task(self.broadcast(payload))
 
     async def send_json(self, websocket: Any, payload: dict[str, Any], *, proof=None, attach_generation=None) -> None:
+        output_chunks = payload.get("_output_chunks")
+        if "_output_chunks" in payload:
+            payload = {key: value for key, value in payload.items() if key != "_output_chunks"}
         if isinstance(self.config.tmux_bin,FreshPaneBoundary):
             target=self.config.tmux_bin;payload=dict(payload,**target.ref)
             if 'paneId' in payload:
@@ -2519,6 +2715,8 @@ class TmuxControlBridge:
         lock = (self._fresh_peer_lock(websocket) if isinstance(self.config.tmux_bin,FreshPaneBoundary)
                 else self.client_locks.setdefault(websocket, asyncio.Lock()))
         async with lock:
+            if self._closed and payload.get("type") in {"output", "refresh-pane", "add", "update", "close"}:
+                return
             if attach_generation is not None and self._fresh_peer_generations.get(websocket)!=attach_generation:
                 return
             if attach_generation is not None and payload.get('type')!='error' and websocket not in self.clients:
@@ -2527,6 +2725,15 @@ class TmuxControlBridge:
                 await proof.check()
                 if self._closed or websocket not in self.clients or self._fresh_peer_proofs.get(websocket,(None,None))[1] is not proof:
                     raise TargetRefused('FRESH_TARGET_VIEW_CHANGED')
+            if output_chunks is not None:
+                delivered = self._snapshot_delivered.get(websocket, -1)
+                snapshot = self._snapshot_output.get(websocket)
+                if snapshot is not None and (snapshot.publishing or not snapshot.existing_view):
+                    return
+                output = "".join(data for sequence, data in output_chunks if sequence > delivered)
+                if not output:
+                    return
+                payload = dict(payload, data=output)
             await websocket.send(json.dumps(payload, ensure_ascii=False))
 
 
@@ -2564,12 +2771,12 @@ async def handle_websocket(websocket: Any, bridge: TmuxControlBridge) -> None:
 
 async def run_server(config: ControlConfig) -> None:
     bridge = TmuxControlBridge(config)
-    await bridge.start()
 
     async def handler(websocket: Any, _path: str | None = None) -> None:
         await handle_websocket(websocket, bridge)
 
     try:
+        await bridge.start()
         # Browsers always send Origin on a WebSocket handshake; only this
         # bridge's own loopback page may connect. Local tools send none.
         origins = [None, *(f"http://{name}:{config.port}" for name in ("127.0.0.1", "localhost", "[::1]"))]

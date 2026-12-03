@@ -263,6 +263,8 @@ def test_retirement_retries_before_repinning(monkeypatch, tmp_path, retirement_f
             await release.wait()
             if retirement_failure == "stop-error" and not can_stop:
                 raise OSError("stop interrupted")
+            if can_stop:
+                bridge.process = None
 
         monkeypatch.setattr(boundary, "socket_replaced", lambda: True)
         monkeypatch.setattr(boundary, "rebind_server", rebind)

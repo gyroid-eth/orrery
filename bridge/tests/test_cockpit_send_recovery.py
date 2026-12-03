@@ -1,0 +1,238 @@
+"""Send and Reader recovery ordering without a browser or a live terminal."""
+
+import json
+from pathlib import Path
+import re
+import subprocess
+
+import pytest
+
+
+BRIDGE = Path(__file__).resolve().parents[1]
+
+
+def functions(*names):
+    page = (BRIDGE / 'cockpit.html').read_text()
+    return '\n'.join(re.search(rf'^(?:async )?function {name}\([^\n]*\).*?^\}}',
+                               page, re.M | re.S).group() for name in names)
+
+
+def run_node(source):
+    result = subprocess.run(['node', '-e', "const assert=require('node:assert/strict');\n" + source],
+                            capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize('same_session', [True, False])
+def test_reset_keeps_reader_mounted_only_for_the_same_terminal(same_session):
+    run_node(functions('closePane', 'closeSessionPanes', 'resetSession') + f"\nconst sameSession={str(same_session).lower()};\n" + r"""
+    const none=()=>{}, readerOwner=Symbol('original reader');
+    const pane=(id,owner)=>({session:'Fixture',meta:{paneId:id,sessionId:'$7',active:id==='%1'},
+      readerOwner:owner,term:{dispose:none},host:{remove:none},tab:{remove:none},bottomJump:{remove:none}});
+    const panes=new Map([['%1',pane('%1',Symbol())],['%2',pane('%2',readerOwner)]]);
+    const selectedPaneBySession=new Map([['Fixture','%2']]);
+    const permissionRestarts=new Map(),sessionGroups=new Map([['Fixture',{sessionCreated:11}]]);
+    const closedByBackend=new Set(),requestedSessions=new Set(['Fixture']),attachedSessions=new Set();
+    const composerAttaching=new Map();
+    let activeId='%2',splitVisible=false,focusedSplitSession=null,pendingJump=null,pendingStageSession=null;
+    const paneWindowSelection=null,frames=[];
+    const terminalHostResizeObserver={unobserve:none};
+    const activeSession=()=>panes.get(activeId)?.session;
+    const panesInSession=name=>[...panes.values()].filter(p=>p.session===name);
+    const refreshSessionGroup=none,setGroupState=none;
+    const ensureSessionGroup=name=>sessionGroups.get(name);
+    function renderStage(){frames.push([activeId,panes.get(activeId)?.readerOwner]);}
+    function focusStageFallback(){activeId=panes.keys().next().value??null;renderStage();}
+    function focusSession(name){
+      activeId=selectedPaneBySession.get(name)??[...panes.values()].find(p=>p.meta.active)?.meta.paneId;
+      if(activeId)selectedPaneBySession.set(name,activeId);
+      renderStage();
+      return Boolean(activeId);
+    }
+    function createPane(session,meta,{render=true,readerOwner=Symbol()}={}){
+      panes.set(meta.paneId,{...pane(meta.paneId,readerOwner),session,meta});
+      if(render)renderStage();
+    }
+    const document={dispatchEvent:none};
+    class CustomEvent {}
+    resetSession({session:'Fixture',incarnation:'new',sessionCreated:sameSession?11:12,
+      panes:['%1','%2'].map((paneId,i)=>({paneId,sessionId:'$7',active:i===0}))});
+    assert.ok(frames.length);
+    if(sameSession){
+      assert.ok(frames.every(([id,owner])=>id==='%2'&&owner===readerOwner));
+    }else assert.ok(frames.every(([id,owner])=>id&&owner&&owner!==readerOwner));
+    """)
+
+
+def test_quote_follows_same_pane_after_reattach_but_not_another_binding():
+    run_node("const window={};\n" + (BRIDGE / 'conversation_reply.js').read_text() + r"""
+    const none=()=>{};
+    function node(){return {hidden:false,textContent:'',value:'',classList:{add:none,remove:none},
+      style:{setProperty:none,removeProperty:none},append:none,prepend:none,addEventListener:none,
+      setAttribute:none,removeAttribute:none,closest(){return this;},
+      getBoundingClientRect:()=>({height:10}),focus:none,setSelectionRange:none};}
+    const document={createElement:node};
+    class ResizeObserver {observe(){}}
+    const host=node(),input=node(),errors=[],socket={};
+    const previous={pane:{meta:{}},paneId:'%1',session:'Fixture',tmuxSessionId:'$1',tmuxSessionCreated:11,socket};
+    const replacement={...previous,pane:{meta:{}}};
+    let current=true;
+    const reply=window.OrreryConversationReply.mount({host,input,getTarget:()=>previous,
+      onError:text=>errors.push(text)});
+    assert.ok(reply.add({agent:'Fixture',kind:'message',role:'assistant',eventId:'fixture',
+      text:'Quoted line',isCurrent:()=>current}));
+    const guard=reply.guard(['Fixture']);
+    assert.equal(guard(replacement),true);
+    assert.equal(errors.length,0);
+    assert.equal(guard({...replacement,tmuxSessionId:'$2'}),false);
+    assert.equal(guard({...replacement,tmuxSessionCreated:12}),false);
+    assert.equal(guard({...replacement,paneId:'%2'}),false);
+    assert.equal(guard({...replacement,socket:{}}),false);
+    assert.equal(guard({...replacement,pane:{meta:{mail_agent_id:2}}}),false);
+    current=false;
+    assert.equal(guard(replacement),false);
+    assert.equal(reply.hasReference,true);
+    """)
+
+
+def test_explicit_quote_checks_the_recipient_instead_of_the_focused_pane():
+    run_node(functions('sendPrompt') + r"""
+    const none=()=>{}, promptBusy=false,unconfirmedSend=null,selectedSteerTarget=null,promptInput={value:'Draft'};
+    const promptFiles={pending:false,entries:[]};
+    const promptRecipients={names:['Fixture'],visibility:'hidden'},promptRecipientPins=new Map();
+    const focused={session:'Other'},recipient={session:'Fixture'};
+    const captureComposerTarget=()=>focused,namedComposerTarget=()=>recipient;
+    const composerVocabulary=()=>({}),inspectPrompt=()=>null,hideSendGuard=none,showToast=none;
+    const readerReply={guard:()=>selected=>selected?.session==='Fixture',compose:()=>'> Quote\n\n'};
+    const OrreryPromptRecipients={recipientPrefix:()=>''};
+    let submitted=0;
+    function sendPreparedPrompt(records,draft,compose,stillValid){
+      assert.equal(records[0].target,recipient);
+      assert.equal(compose(draft,records[0]),'> Quote\n\nDraft');
+      assert.ok(stillValid({...recipient}));
+      assert.equal(stillValid(focused),false);
+      submitted++;
+    }
+    sendPrompt();
+    assert.equal(submitted,1);
+    """)
+
+
+def test_late_ack_for_a_previous_quote_does_not_clear_the_current_draft():
+    run_node(functions('clearDeliveredDraft') + r"""
+    const none=()=>{}, promptInput={value:'Same text'};
+    const promptFiles={entries:[],clear:none};
+    let cleared=false;
+    const readerReply={clear:()=>{cleared=true;}};
+    const reportPromptOutcome=none,hideUnconfirmedSend=none,pushPromptHistory=none,saveDraft=none;
+    assert.equal(clearDeliveredDraft('Fixture','Same text',()=>false),false);
+    assert.equal(promptInput.value,'Same text');
+    assert.equal(cleared,false);
+    """)
+
+
+@pytest.mark.parametrize('accepted', [True, False])
+def test_reader_pending_receipt_shows_the_draft_once_and_only_acceptance_clears_it(accepted):
+    check_send_receipt('accepted' if accepted else 'refused')
+
+
+def test_accepted_receipt_clears_the_draft_when_the_empty_reader_mounts_during_send():
+    check_send_receipt('accepted', late_reader_mount=True)
+
+
+@pytest.mark.parametrize('status', ['refused', 'unknown'])
+@pytest.mark.parametrize('changes', [[[]], [['Other']], [[], ['Fixture']]], ids=['clear', 'replace', 'reselect'])
+def test_unconfirmed_receipt_keeps_recipient_edits_made_during_send(status, changes):
+    check_send_receipt(status, recipient_edits=changes)
+
+
+@pytest.mark.parametrize('steer', [False, True], ids=['queue', 'steer'])
+def test_attachment_loss_retries_queue_only(steer):
+    check_send_receipt('refused' if steer else 'accepted', attachment_loss=True, steer=steer)
+
+
+def check_send_receipt(status, *, late_reader_mount=False, recipient_edits=None, attachment_loss=False, steer=False):
+    page = (BRIDGE / 'cockpit.html').read_text()
+    recipients = re.search(r'^const promptRecipients=OrreryPromptRecipients.mount\(\{.*?^\}\);',
+                           page, re.M | re.S).group()
+    scenario = json.dumps(dict(status=status, lateReaderMount=late_reader_mount, recipientEdits=recipient_edits,
+                               attachmentLoss=attachment_loss, steer=steer))
+    run_node(functions('trackPrompt', 'clearSentDraft', 'sameSteerTarget', 'sendPreparedPrompt')
+             + f"\nconst {{status,lateReaderMount,recipientEdits,attachmentLoss,steer}}={scenario};\n" + r"""
+    const none=()=>{}, flags=new Set(), events=[], clip={}, socket={};
+    const target={session:'Fixture',paneId:'%1',pane:{meta:{sessionId:'$1'}},tmuxSessionId:'$1',
+      incarnation:'old',socket};
+    let promptAttemptSequence=0,promptSubmissionSequence=0,promptDraftRevision=0,promptBusy=false;
+    let promptRecipientRevision=0,promptRecipientPins=new Map(),promptSteerPending=false;
+    const bar={classList:{add:key=>flags.add(key),remove:key=>flags.delete(key)}};
+    const promptInput={value:'Draft',closest:()=>bar,getBoundingClientRect:()=>({top:0,right:0,width:10})};
+    function reply(version){return {version,clear(){if(this.version>0)this.version++;}};}
+    let readerReply=lateReaderMount?null:reply(1);
+    const promptFiles={entries:[],clear:none};
+    const promptCard={refresh:none},recipientWrites=[];
+    const OrreryPromptRecipients={mount({onChange}){
+      let names=[];
+      return {get names(){return names.slice();},close:none,set(next){
+        recipientWrites.push(next);
+        if(next.length===names.length&&next.every((name,i)=>name===names[i]))return;
+        names=next;onChange();
+      }};
+    }};
+    const recipientRefusal=none,currentAgentNamed=none,refreshComposerVocabulary=none;
+    const conversationEvents={
+      'oc:prompt-sending':detail=>detail.onPresented?.(),
+      'oc:prompt-submitted':()=>assert.equal(promptInput.value,'')
+    };
+    const document={querySelector:none,getElementById:()=>clip,dispatchEvent:event=>{
+      events.push(event.type);conversationEvents[event.type]?.(event.detail);
+    }};
+    class CustomEvent {constructor(type,{detail}){this.type=type;this.detail=detail;}}
+    const beginBackendOperation=async()=>none,showToast=none,hideRefusalNotice=none,
+      hideUnconfirmedSend=none,closeSlashMenu=none,pushPromptHistory=none,saveDraft=none,
+      releaseComposerTarget=none,showRefusalNotice=none,logUnroutedPrompt=none,markUnconfirmedSend=none;
+    const resolveComposerTarget=async()=>target,sameRecipient=()=>true,composerTargetPresent=()=>true;
+    const availableSteerTarget=()=>target;
+    const replacement={...target,pane:{meta:{sessionId:'$1'}},incarnation:'new'};
+    let recoveries=0;
+    const recoverComposerTarget=async()=>{recoveries++;return replacement;};
+    const toastEl={classList:{add:none}};
+    const activeSession=()=>target.session;
+    const refusalLabel=()=> 'not sent';
+    const readerApproval=null;
+    class ComposerAttachError extends Error {}
+    let finish;
+    const requests=[];
+    const requestComposerInput=(selected,message)=>new Promise(resolve=>{
+      requests.push([selected,message.type]);finish=resolve;
+    });
+    """ + recipients + r"""
+    (async()=>{
+      const accepted=status==='accepted';
+      if(recipientEdits)promptRecipients.set(['Fixture']);
+      const done=sendPreparedPrompt([{name:'Fixture',vocabulary:{program:'agy'},draft:'Draft'}],
+        'Draft',text=>text,()=>true,[],Boolean(recipientEdits),null,steer?target:null);
+      await new Promise(setImmediate);
+      assert.equal(promptInput.value,'Draft');
+      assert.ok(flags.has('reader-send-pending'));
+      if(lateReaderMount)readerReply=reply(0);
+      for(const names of recipientEdits??[])promptRecipients.set(names);
+      const writesBeforeAck=recipientWrites.length;
+      if(attachmentLoss){
+        finish({status:'refused',reason:'pane-not-attached'});
+        await new Promise(setImmediate);
+        assert.deepEqual(requests,steer?[[target,'steer-prompt']]:
+          [[target,'submit-prompt'],[replacement,'submit-prompt']]);
+        assert.equal(recoveries,steer?0:1);
+      }
+      if(!attachmentLoss||!steer)finish({status,reason:null});
+      await done;
+      assert.equal(flags.has('reader-send-pending'),false);
+      assert.equal(promptInput.value,accepted?'':'Draft');
+      assert.equal(readerReply.version,lateReaderMount?0:accepted?2:1);
+      assert.ok(events.includes(accepted?'oc:prompt-submitted':'oc:prompt-send-cancelled'));
+      if(recipientEdits){
+        assert.deepEqual(promptRecipients.names,recipientEdits.at(-1));
+        assert.equal(recipientWrites.length,writesBeforeAck);
+      }
+    })().catch(error=>{console.error(error);process.exitCode=1;});
+    """)

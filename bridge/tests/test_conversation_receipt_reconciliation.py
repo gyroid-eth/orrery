@@ -1,0 +1,892 @@
+"""Exercise Reader receipt rendering and reconciliation in Node without a browser."""
+
+import json
+from pathlib import Path
+import shutil
+import subprocess
+
+import pytest
+
+
+BRIDGE = Path(__file__).resolve().parents[1]
+
+HARNESS = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const path = require('node:path');
+const bridge = process.argv[1];
+const source = fs.readFileSync(path.join(bridge, 'conversation_view.js'), 'utf8');
+
+class Element {
+  constructor() {
+    this.children = [];
+    this.dataset = {};
+    this.attributes = new Map();
+    this.listeners = new Map();
+    this.className = '';
+    this.classList = {
+      add: name => { this.className += ' ' + name; },
+      contains: name => this.className.split(/\s+/).includes(name),
+    };
+  }
+  append(...children) { for (const child of children) this.insertBefore(child, null); }
+  appendChild(child) { this.append(child); }
+  prepend(child) { this.insertBefore(child, this.firstElementChild); }
+  insertBefore(child, next) {
+    if (child.fragment) {
+      for (const row of [...child.children]) this.insertBefore(row, next);
+      return;
+    }
+    child.remove();
+    this.children.splice(next ? this.children.indexOf(next) : this.children.length, 0, child);
+    child.parent = this;
+  }
+  remove() {
+    if (!this.parent) return;
+    this.parent.children.splice(this.parent.children.indexOf(this), 1);
+    this.parent = null;
+  }
+  replaceWith(child) { this.parent.insertBefore(child, this); this.remove(); }
+  get firstElementChild() { return this.children[0] || null; }
+  get nextElementSibling() {
+    return this.parent?.children[this.parent.children.indexOf(this) + 1] || null;
+  }
+  set innerHTML(markup) {
+    for (const [, name] of markup.matchAll(/<span class="([^"]+)"/g)) {
+      const span = new Element();
+      span.className = name;
+      this.append(span);
+    }
+  }
+  querySelector(selector) {
+    for (const child of this.children) {
+      if (child.className.split(/\s+/).includes(selector.slice(1))) return child;
+      const found = child.querySelector(selector);
+      if (found) return found;
+    }
+    return null;
+  }
+  contains(element) { return this === element || this.children.some(child => child.contains(element)); }
+  setAttribute(key, value) { this.attributes.set(key, value); }
+  getAttribute(key) { return this.attributes.get(key); }
+  addEventListener(name, listener) { this.listeners.set(name, listener); }
+  focus() { document.activeElement = this; }
+  click() { this.listeners.get('click')(); }
+}
+
+const noop = () => {};
+const document = {
+  createElement: () => new Element(),
+  createDocumentFragment: () => Object.assign(new Element(), {fragment: true}),
+  activeElement: null,
+};
+const root = {getSelection: () => null};
+const scroll = new Element(), pendingEl = new Element(), timeline = new Element();
+const start = 1700000000000;
+let now = start, timerId = 0;
+const timers = new Map();
+const context = vm.createContext({
+  assert, root, window: root, document, scroll, pendingEl, source: {}, AbortController,
+  opened: true, presented: true, enabled: true, providerLabel: 'Antigravity', mode: 'cursor',
+  Date: class extends Date { static now() { return now; } },
+  setTimeout(callback, delay) {
+    timers.set(++timerId, {callback, deadline: now + delay});
+    return timerId;
+  },
+  clearTimeout(id) { timers.delete(id); },
+  advance(ms) {
+    now += ms;
+    for (const [id, task] of [...timers]) {
+      if (task.deadline <= now) { timers.delete(id); task.callback(); }
+    }
+  },
+  start, humanBubble: noop, addSubmissionAttachments: noop, showBroadcast: noop,
+  showRecordedBroadcast: noop, updateReferenceCards: noop, paintSubmissionExpansion: noop,
+  referenceCard: () => new Element(), changeTail: paint => paint(),
+  submissionUrls: new Map(), broadcasted: new Map(), motion: null,
+  timeline, eventsEl: timeline, events: new Map(), byteSize: event => event.text.length,
+  earlier: new Element(), retry: new Element(), empty: new Element(),
+  waiting: new Set(), toolGroups: [], tablePositions: new Map(), BINDING_ERRORS: [], READER_UNAVAILABLE: new Set(),
+  WAIT_SECONDS: 25, MAX_WAITING: 4, MAX_EVENTS: 500, MAX_BYTES: 100000,
+  OLDER_READS: 3, OLDER_LIMIT: 100, OLDER_EVENTS: 300,
+  readerId: 'fixture', agent: 'Fixture', pollMs: 4000, liveKey: 'live',
+  preview: null, renderEvent: null,
+  endOp: noop, opsActive: () => false, paintStatus: noop, getContext: noop,
+  nearBottom: () => true, anchor: () => null, restoreAnchor: noop,
+  assistantText: event => event.role === 'assistant',
+  saveTables: noop, restoreTables: noop, trim: () => false, regroupTools: noop,
+  paintActivity: noop, modeMessage: noop, position: noop, remember: noop,
+  paintLiveText: noop, plan: noop,
+  rawRows: () => [...timeline.children],
+  draw(event) {
+    const row = new Element();
+    row.dataset.eventId = event.id;
+    row.textContent = event.text;
+    return row;
+  },
+});
+vm.runInContext(fs.readFileSync(path.join(bridge, 'conversation_reply.js'), 'utf8'), context);
+function section(start, end) {
+  const from = source.indexOf(start), to = source.indexOf(end, from);
+  assert(from >= 0 && to > from);
+  return source.slice(from, to);
+}
+vm.runInContext(
+  'let submissions = [], submissionTimer = 0, coalescingRecord = null, retainedBytes = 0;\n' +
+  'let generation = 1, before = null, after = null, invalidCursor = null, readSequence = 0;\n' +
+  'let paused = false, busy = false, controller, holding, automaticOpening, sessionReloadAttempted;\n' +
+  'let lastReplyPoll = null, last = {}, hasOlder = false, readError, newCount = 0;\n' +
+  'let liveSample = null, seenLiveText = "", liveRow = null, tableMutating, followPending, pendingAction;\n' +
+  'const sending = new Map(), matchedSubmissions = new Set(), observedIds = new Set(), observed = observedIds;\n' +
+  section('    const normalizePrompt=', '    const activityEl=') +
+  section('    function renderSubmissions(', '    function viewport(') +
+  section('    async function readOlder(', '    function context(') +
+  "function message(text, label) { if (label === 'Read failed') readError = text; }\n" +
+  "async function loadPage(direction) {\n" +
+  "  assert.equal(await load(direction), true, readError);\n" +
+  "}\n" +
+  "function userEvent(id, text, delay) {\n" +
+  "  return {id, text, role: 'user', kind: 'text', ts: new Date(start + delay).toISOString()};\n" +
+  "}\n" +
+  "function send(id, raw, delay) {\n" +
+  "  const text = normalizePrompt(raw);\n" +
+  "  submissions.push({id, raw, text, length: text.length, preview: raw, matchable: true,\n" +
+  "    at: start + delay, name: 'Fixture', nextRead: readSequence + 1, known: new Set(observed), uncertain: new Set()});\n" +
+  "  renderSubmissions();\n" +
+  "}\n" +
+  "function record(id, text, delay, extra={}, sequence=1) {\n" +
+  "  const event = {...userEvent(id, text, delay), ...extra};\n" +
+  "  observed.add(recordKey(event));\n" +
+  "  reconcileSubmissions([event], 'newer', sequence);\n" +
+  "}\n",
+  context,
+);
+Promise.resolve(vm.runInContext(process.argv[2], context)).catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
+"""
+
+REFERENCE = """const reference = 'Reference: Fixture · assistant · 2026-01-01T00:00:00Z\\n' +
+    'Recorded message: fixture-quote\\n> Earlier text\\n\\n引用テスト';
+const followup = 'うん、改善されていると思う';
+const combined = reference.replace('00:00:00Z', '00:00:01Z') + '\\n' + followup;
+send('first', reference, 20);
+send('second', followup, 100);
+"""
+
+LOAD_FIXTURE = r"""
+const first = 'This is the first message', second = 'This is the follow-up';
+const combined = first + '\n' + second;
+const cursor = offset => 'a'.repeat(24) + ':' + offset;
+function nativeEvent(offset, text, delay) {
+  return {...userEvent(offset + ':0:0', text, delay), cursor_before: cursor(offset + ':0:0')};
+}
+function page(events, next, hasOlder = false) {
+  return {mode: 'cursor', provider: 'antigravity', events, before: events[0]?.cursor_before,
+    after: cursor(next + ':0:0'), has_older: hasOlder};
+}
+const invalid = Object.assign(new Error('invalid cursor'), {code: 'invalid_cursor'});
+"""
+
+
+def run_reader(script):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    result = subprocess.run(
+        [node, "-e", HARNESS, str(BRIDGE), script],
+        capture_output=True, text=True, timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_combined_reference_and_plain_receipts_reconcile_before_later_turn():
+    run_reader(REFERENCE + """
+record('combined', combined, 150);
+send('third', '調査して改善したいね', 200);
+record('later', '調査して改善したいね', 250);
+assert.equal(pendingEl.children.length, 0);
+""")
+
+
+@pytest.mark.parametrize("uncertain", ["partial", "truncated", "outside-window"])
+def test_unproven_combination_keeps_receipts_dismissible_after_later_turn(uncertain):
+    run_reader(REFERENCE + f"const uncertain = {uncertain!r};" + """
+const text = uncertain === 'partial' ? reference + '\\nMaybe ' + followup : combined;
+record('combined', text, uncertain === 'outside-window' ? 6000 : 150,
+       {truncated: uncertain === 'truncated'});
+assert.equal(pendingEl.children.length, 2);
+send('third', '調査して改善したいね', 6200);
+record('later', '調査して改善したいね', 6250);
+assert.equal(pendingEl.children.length, 2);
+assert.equal(pendingEl.children[1].dataset.state, 'unmatched');
+pendingEl.children[1].querySelector('.conversation-submission-dismiss').click();
+assert.equal(pendingEl.children.length, 1);
+assert.equal(pendingEl.children[0].dataset.submissionId, 'first');
+""")
+
+
+def test_late_receipt_can_be_dismissed_and_restores_reader_focus():
+    run_reader("""
+send('first', 'One sent message', 0);
+send('second', 'Another sent message', 1000);
+advance(59999);
+const row = pendingEl.firstElementChild;
+assert.equal(row.dataset.state, 'awaiting');
+assert.equal(row.querySelector('.conversation-submission-dismiss'), null);
+advance(1);
+assert.equal(row.dataset.state, 'late');
+const button = row.querySelector('.conversation-submission-dismiss');
+assert(button);
+assert.equal(button.getAttribute('aria-label'), 'Dismiss send receipt');
+button.focus();
+button.click();
+assert.equal(document.activeElement, scroll);
+assert.equal(pendingEl.children.length, 1);
+assert.equal(pendingEl.firstElementChild.dataset.submissionId, 'second');
+""")
+
+
+def test_plain_short_words_are_not_treated_as_proof_of_coalescing():
+    run_reader("""
+send('one', 'yes', 20);
+send('two', 'ok', 100);
+record('two-lines', 'yes\\nok', 150);
+assert.equal(pendingEl.children.length, 2);
+""")
+
+
+def test_ambiguous_coalesced_groups_keep_all_receipts():
+    run_reader(REFERENCE + """
+send('first-again', reference, 200);
+send('second-again', followup, 300);
+record('combined', combined, 350);
+assert.equal(pendingEl.children.length, 4);
+""")
+
+
+def test_later_record_keeps_the_older_receipt_eligible_for_a_delayed_exact_match():
+    run_reader("""
+send('older', 'Sent first', 20);
+send('newer', 'Sent second', 100);
+record('later-arrival', 'Sent second', 150);
+assert.equal(pendingEl.children.length, 1);
+assert.equal(pendingEl.firstElementChild.dataset.state, 'unmatched');
+record('delayed-arrival', 'Sent first', 50);
+assert.equal(pendingEl.children.length, 0);
+""")
+
+
+def test_later_record_preserves_fifo_for_repeated_identical_sends():
+    run_reader("""
+send('first', 'Repeated prompt', 20);
+send('second', 'Repeated prompt', 100);
+record('exact', 'Repeated prompt', 150);
+record('exact', 'Repeated prompt', 150);
+assert.equal(pendingEl.children.length, 1);
+assert.equal(pendingEl.firstElementChild.dataset.submissionId, 'second');
+assert.equal(pendingEl.firstElementChild.dataset.state, 'awaiting');
+""")
+
+
+def test_combined_queued_notice_still_recovers_its_single_confirmed_prompt():
+    run_reader("""
+send('prompt', 'Apply the latest changes', 20);
+record('with-notice', '', 100, {
+  kind: 'mail',
+  mail: [{coverage: 'complete', body: 'A queued notice.\\nApply the latest changes'}],
+  queued_notice: {},
+});
+assert.equal(pendingEl.children.length, 0);
+""")
+
+
+def test_plain_coalesced_record_confirms_two_consecutive_antigravity_sends():
+    run_reader("""
+send('first', 'This is the first message', 20);
+send('second', 'This is the follow-up', 100);
+record('E1', 'This is the first message\\nThis is the follow-up', 150);
+assert.equal(pendingEl.children.length, 0);
+""")
+
+
+def test_record_updated_under_same_id_confirms_new_send_with_older_timestamp():
+    run_reader("""
+advance(55);
+send('first', 'This is the first message', 20);
+record('E1', 'This is the first message', 50);
+assert.equal(pendingEl.children.length, 0);
+let recorded = {id: 'E1', text: 'This is the first message'};
+events.set('E1', recorded);
+retainedBytes = byteSize(recorded);
+timeline.append(draw(recorded));
+advance(60);
+send('second', 'This is the follow-up', 100);
+assert(submissions[0].known.has('E1'));
+advance(80);
+record('E1', 'This is the first message\\nThis is the follow-up', 50);
+assert.equal(pendingEl.children.length, 0);
+assert.equal(timeline.children.length, 1);
+assert.equal(timeline.firstElementChild.textContent, 'This is the first message\\nThis is the follow-up');
+""")
+
+
+@pytest.mark.parametrize("history", ["unmatched-first", "already-visible", "unchanged", "expired", "not-a-suffix", "newer-record", "old-read"])
+def test_old_or_unproven_same_id_revision_does_not_confirm_send(history):
+    run_reader(f"const history = {history!r};" + """
+const first = 'This is the first message', second = 'This is the follow-up';
+advance(55);
+if (history !== 'unmatched-first') send('first', first, 20);
+record('E1', history === 'unchanged' ? first + '\\n' + second : first, 50);
+if (history === 'unchanged') {
+  assert.equal(pendingEl.children.length, 1);
+  pendingEl.firstElementChild.querySelector('.conversation-submission-dismiss').click();
+}
+if (history === 'already-visible') record('E1', first + '\\n' + second, 50);
+if (history === 'newer-record') record('E2', 'A newer conversation turn', 60);
+const delay = history === 'expired' ? 6050 : 100;
+advance(delay);
+send('second', second, delay);
+if (history === 'old-read') submissions[0].nextRead = 2;
+advance(80);
+const revision = history === 'not-a-suffix' ? first + '\\nMaybe ' + second : first + '\\n' + second;
+record('E1', revision, 50);
+record('E1', revision, 50, {}, 2);
+assert.equal(pendingEl.children.length, 1);
+assert.equal(pendingEl.firstElementChild.dataset.submissionId, 'second');
+""")
+
+
+def test_invalid_antigravity_cursor_reads_latest_page_and_matches_revised_record(tmp_path):
+    from test_conversation_antigravity import SID, history, line, page, step
+
+    path = tmp_path.resolve() / "antigravity-cli/brain" / SID / ".system_generated/logs/transcript.jsonl"
+    path.parent.mkdir(parents=True)
+    first, second = "This is the first message", "This is the follow-up"
+    stamp = "2023-11-14T22:13:20.050Z"
+    row = dict(name="FixtureAgent", program="antigravity-cli", history_binding="bound",
+               history_session_id=SID, history_receipt_ts=stamp, transcript_path=str(path))
+
+    def write_record(text):
+        path.write_bytes(line(step(
+            0, "USER_INPUT", "USER_EXPLICIT", f"<USER_REQUEST>\n{text}\n</USER_REQUEST>"
+        ) | {"created_at": stamp}))
+
+    write_record(first)
+    original = page(row)
+    write_record(first + "\n" + second)
+    with pytest.raises(history.HistoryUnavailable, match="invalid_cursor"):
+        page(row, after=original["after"])
+    revised = page(row)
+    event, = revised["events"]
+    assert (event["id"], event["ts"], event["text"]) == (
+        original["events"][0]["id"], stamp, first + "\n" + second,
+    )
+    payload = json.dumps(dict(original=original, revised=revised, second=second))
+    run_reader("const fixture = " + payload + ";" + '''
+(async () => {
+  advance(55);
+  const initial = fixture.original.events[0];
+  send('first', initial.text, 20);
+  record(initial.id, initial.text, 50, {step_index: initial.step_index});
+  advance(60);
+  send('second', fixture.second, 100);
+  advance(80);
+  const calls = [], signal = {aborted: false};
+  source.read = async (name, options) => {
+    calls.push([name, options]);
+    if (options.after) throw Object.assign(new Error('invalid cursor'), {code: 'invalid_cursor'});
+    return fixture.revised;
+  };
+  after = fixture.original.after;
+  const {page, sequence} = await readConversationPage('Fixture', {after, wait: 25, reader: 'fixture', signal}, 'newer', generation);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0][1].after, fixture.original.after);
+  assert.equal(calls[1][1].after, undefined);
+  assert.equal(calls[1][1].wait, undefined);
+  assert.equal(calls[1][1].signal, signal);
+  assert.equal(invalidCursor, fixture.original.after);
+  assert.equal(after, null);
+  reconcileSubmissions(page.events, 'newer', sequence);
+  assert.equal(pendingEl.children.length, 0);
+})();
+''')
+
+
+def test_invalid_cursor_fallback_is_one_attempt_and_does_not_retry_stale_binding():
+    run_reader("""
+(async () => {
+  const calls = [], signal = {aborted: false};
+  const malformed = Object.assign(new Error('invalid cursor'), {code: 'invalid_cursor'});
+  source.read = async (name, options) => { calls.push(options); throw malformed; };
+  after = 'bad';
+  await assert.rejects(readConversationPage('Fixture', {after, signal}, 'newer', generation), {code: 'invalid_cursor'});
+  assert.equal(calls.length, 2);
+  assert.equal(after, null);
+  calls.length = 0;
+  await assert.rejects(readConversationPage('Fixture', {after: 'stale', signal}, 'newer', generation - 1), {code: 'invalid_cursor'});
+  assert.equal(calls.length, 1);
+  calls.length = 0;
+  providerLabel = 'Claude';
+  await assert.rejects(readConversationPage('Fixture', {after: 'bad', signal}, 'newer', generation), {code: 'invalid_cursor'});
+  assert.equal(calls.length, 1);
+})();
+""")
+
+
+@pytest.mark.parametrize("timing", ["valid", "outside-window", "read-before-send"])
+def test_first_coalesced_record_may_keep_only_the_first_send_timestamp(timing):
+    run_reader(f"const timing = {timing!r};" + """
+const first = 'This is the first message', second = 'This is the follow-up';
+send('first', first, 20);
+send('second', second, timing === 'outside-window' ? 5250 : 100);
+if (timing === 'read-before-send') submissions[1].nextRead = 2;
+record('E1', first + '\\n' + second, 50);
+assert.equal(pendingEl.children.length, timing === 'valid' ? 0 : 2);
+""")
+
+
+@pytest.mark.parametrize("same_page", [False, True])
+def test_competing_user_record_with_same_timestamp_invalidates_append_proof(same_page):
+    run_reader(f"const samePage = {str(same_page).lower()};" + """
+const first = 'This is the first message', second = 'This is the follow-up';
+advance(55);
+send('first', first, 20);
+record('E1', first, 50);
+const ts = new Date(start + 50).toISOString();
+if (!samePage) record('E2', 'A different conversation turn', 50);
+advance(60);
+send('second', second, 100);
+advance(80);
+const revised = {id: 'E1', text: first + '\\n' + second, role: 'user', kind: 'text', ts};
+const other = {id: 'E2', text: 'A different conversation turn', role: 'user', kind: 'text', ts};
+reconcileSubmissions(samePage ? [revised, other] : [revised], 'newer', 1);
+assert.equal(pendingEl.children.length, 1);
+assert.equal(pendingEl.firstElementChild.dataset.submissionId, 'second');
+""")
+
+
+@pytest.mark.parametrize("outcome", ["accepted", "cancelled", "read-before-send", "competing-record"])
+def test_append_observed_before_ack_is_reserved_for_the_same_send_attempt(outcome):
+    run_reader(f"const outcome = {outcome!r};" + """
+const first = 'This is the first message', second = 'This is the follow-up';
+advance(55);
+send('first', first, 20);
+record('E1', first, 50);
+advance(60);
+const held = {id: 'attempt', attemptId: 'attempt', at: start + 100, raw: second,
+  preview: second, name: 'Fixture', matchable: true, sending: true,
+  nextRead: outcome === 'read-before-send' ? 2 : 1, known: new Set(observed), uncertain: new Set()};
+sending.set('attempt', held);
+const ts = new Date(start + 50).toISOString();
+events.set('E1', {id: 'E1', role: 'user', kind: 'text', text: first, ts});
+advance(80);
+record('E1', first + '\\n' + second, 50);
+assert.equal(submissions.length, 0);
+if (outcome === 'competing-record') record('E2', 'A different conversation turn', 50);
+sending.delete('attempt');
+send('second', second, 100);
+const target = outcome === 'cancelled' ? 'other-attempt' : 'attempt';
+submissions[0].attemptId = target;
+submissions[0].nextRead = held.nextRead;
+const history = typeof receiptHistory === 'function' ? receiptHistory(target) : [...events.values()];
+reconcileSubmissions(history, 'newer', 2);
+assert.equal(pendingEl.children.length, outcome === 'accepted' ? 0 : 1);
+""")
+
+
+def test_invalid_cursor_recovery_cannot_switch_native_recording():
+    run_reader("""
+(async () => {
+  const signal = {aborted: false};
+  after = 'a'.repeat(24) + ':110:0:0';
+  const wrongRecording = {after: 'b'.repeat(24) + ':120:0:0', events: []};
+  source.read = async (name, options) => {
+    if (options.after) throw Object.assign(new Error('invalid cursor'), {code: 'invalid_cursor'});
+    return wrongRecording;
+  };
+  await assert.rejects(readConversationPage('Fixture', {after, signal}, 'newer', generation), {code: 'history_changed'});
+  await assert.rejects(readConversationPage('Fixture', {signal}, 'initial', generation), {code: 'history_changed'});
+})();
+""")
+
+
+def test_cursor_recovery_preserves_loaded_older_rows_and_pagination():
+    run_reader(LOAD_FIXTURE + r"""
+(async () => {
+  const oldest = nativeEvent(80, 'Earlier conversation', -2000);
+  const original = nativeEvent(240, first, 50);
+  const revised = {...original, text: combined};
+  const added = {...nativeEvent(510, 'A new assistant reply', 200), role: 'assistant'};
+  source.read = async (_, options) => options.before ? page([oldest], 240) : page([original], 410, true);
+  await loadPage('initial');
+  await loadPage('older');
+  const earlierRow = timeline.firstElementChild;
+  assert.equal(earlierRow.dataset.eventId, oldest.id);
+  assert.equal(before, oldest.cursor_before);
+  assert.equal(hasOlder, false);
+
+  source.read = async (_, options) => {
+    if (options.after) throw invalid;
+    return page([revised, added], 630, true);
+  };
+  await loadPage('newer');
+  assert.deepEqual([...events.keys()], [oldest.id, revised.id, added.id]);
+  assert.deepEqual([...timeline.children].map(row => row.textContent), [oldest.text, combined, added.text]);
+  assert.equal(timeline.firstElementChild, earlierRow);
+  assert.equal(events.get(revised.id).text, combined);
+  assert.equal(before, oldest.cursor_before);
+  assert.equal(hasOlder, false);
+  assert.equal(after, cursor('630:0:0'));
+})();
+""")
+
+
+@pytest.mark.parametrize("send_before_recovery", [True, False])
+def test_cursor_recovery_confirms_append_only_if_read_started_after_send(send_before_recovery):
+    run_reader(LOAD_FIXTURE + f"const sendBeforeRecovery = {str(send_before_recovery).lower()};" + r"""
+(async () => {
+  advance(55);
+  send('first', first, 20);
+  const original = nativeEvent(0, first, 50);
+  source.read = async () => page([original], 170);
+  await loadPage('initial');
+  assert.equal(pendingEl.children.length, 0);
+  let rejectCursor, resolveLatest, latestStarted;
+  const readingLatest = new Promise(resolve => { latestStarted = resolve; });
+  const revised = {...original, text: combined};
+  source.read = async (_, options) => {
+    if (options.after) return new Promise((_, reject) => { rejectCursor = reject; });
+    return new Promise(resolve => { resolveLatest = resolve; latestStarted(); });
+  };
+  const polling = loadPage('newer');
+  assert.equal(typeof rejectCursor, 'function');
+  if (!sendBeforeRecovery) {
+    rejectCursor(invalid);
+    await readingLatest;
+  }
+  advance(60);
+  send('second', second, 100);
+  assert.equal(pendingEl.children.length, 1);
+  if (sendBeforeRecovery) {
+    rejectCursor(invalid);
+    await readingLatest;
+  }
+  resolveLatest(page([revised], 240));
+  await polling;
+  assert.equal(pendingEl.children.length, sendBeforeRecovery ? 0 : 1);
+  assert.equal(timeline.firstElementChild.textContent, combined);
+})();
+""")
+
+
+@pytest.mark.parametrize("first_seen", ["single", "combined"])
+def test_second_precision_records_reconcile_both_antigravity_sends(first_seen):
+    run_reader(LOAD_FIXTURE + f"const firstSeen = {first_seen!r};" + r"""
+(async () => {
+  source.read = async () => page([], 0);
+  await loadPage('initial');
+  advance(55);
+  send('first', first, 20);
+  const original = nativeEvent(0, first, 0);
+  original.ts = original.ts.replace('.000Z', 'Z');
+  if (firstSeen === 'single') {
+    source.read = async () => page([original], 170);
+    await loadPage('newer');
+    assert.equal(pendingEl.children.length, 0);
+  }
+  advance(60);
+  send('second', second, 100);
+  source.read = async (_, options) => {
+    if (firstSeen === 'single' && options.after) throw invalid;
+    return page([{...original, text: combined}], 240);
+  };
+  await loadPage('newer');
+  assert.equal(pendingEl.children.length, 0);
+  assert.equal(timeline.children.length, 1);
+  assert.equal(timeline.firstElementChild.textContent, combined);
+})();
+""")
+
+
+@pytest.fixture
+def native_jsonl(tmp_path):
+    from test_conversation_antigravity import SID, line, page, step
+
+    path = tmp_path.resolve() / "antigravity-cli/brain" / SID / ".system_generated/logs/transcript.jsonl"
+    path.parent.mkdir(parents=True)
+    stamp = "2023-11-14T22:13:20Z"
+    row = dict(name="FixtureAgent", program="antigravity-cli", history_binding="bound",
+               history_session_id=SID, history_receipt_ts=stamp, transcript_path=str(path))
+
+    def write(*messages, running=(), assistant=()):
+        records = []
+        for index, text in enumerate(messages):
+            if index in assistant:
+                record = step(index, "PLANNER_RESPONSE", "MODEL", text)
+            else:
+                record = step(index, "USER_INPUT", "USER_EXPLICIT", f"<USER_REQUEST>\n{text}\n</USER_REQUEST>")
+            record["created_at"] = stamp
+            if index in running:
+                record["status"] = "RUNNING"
+            records.append(line(record))
+        path.write_bytes(b"".join(records))
+
+    def read(**options):
+        return page(row, **options)
+
+    return write, read
+
+
+@pytest.mark.parametrize("latest_limit", [1, 2])
+def test_recovery_replaces_shifted_jsonl_rows_without_consuming_a_repeated_send(native_jsonl, latest_limit):
+    from conversation_history import HistoryUnavailable
+
+    write, read = native_jsonl
+    earlier, rewritten, repeated = "Earlier loaded prompt", "Rewritten prompt", "Repeated prompt"
+    write(earlier, rewritten, repeated)
+    before = read(limit=2)
+    older = read(before=before["before"])
+    write(earlier, rewritten + "\nA longer appended line", repeated)
+    with pytest.raises(HistoryUnavailable, match="invalid_cursor"):
+        read(after=before["after"])
+    recovered = read(limit=latest_limit)
+    assert recovered["events"][-1]["id"] != before["events"][-1]["id"]
+    recovered_older = read(before=recovered["before"])
+    write(earlier, rewritten + "\nA longer appended line", repeated, repeated)
+    latest = read(after=recovered["after"])
+    fixture = json.dumps(dict(before=before, older=older, recovered=recovered, latest=latest,
+                              repeated=repeated, recoveredOlder=recovered_older))
+    run_reader("const fixture = " + fixture + ";" + r"""
+(async () => {
+  source.read = async (_, options) => options.before ? fixture.older : fixture.before;
+  await loadPage('initial');
+  await loadPage('older');
+  advance(115);
+  send('repeat', fixture.repeated, 100);
+  source.read = async (_, options) => {
+    if (options.after) throw Object.assign(new Error('invalid cursor'), {code: 'invalid_cursor'});
+    return fixture.recovered;
+  };
+  await loadPage('newer');
+  const expected = fixture.recovered.events.map(event => event.id);
+  assert.deepEqual(
+    {recordIds: [...events.keys()], rowIds: [...timeline.children].map(row => row.dataset.eventId),
+      pending: pendingEl.firstElementChild?.dataset.submissionId},
+    {recordIds: expected, rowIds: expected, pending: 'repeat'},
+  );
+  assert.equal(before, fixture.recovered.before);
+  assert.equal(hasOlder, true);
+  assert.equal(pendingEl.firstElementChild.dataset.state, 'awaiting');
+  source.read = async (_, options) => {
+    assert.equal(options.before, fixture.recovered.before);
+    return fixture.recoveredOlder;
+  };
+  await loadPage('older');
+  assert.deepEqual([...events.keys()], [...fixture.recoveredOlder.events.map(event => event.id), ...expected]);
+  assert.equal(hasOlder, false);
+  assert.equal(pendingEl.firstElementChild.dataset.state, 'awaiting');
+  source.read = async () => fixture.latest;
+  await loadPage('newer');
+  assert.equal(pendingEl.children.length, 0);
+})();
+""")
+
+
+@pytest.mark.parametrize(
+    ("previously_visible", "repeated_text", "before_ack"),
+    [(True, False, False), (False, False, False), (False, True, False), (False, True, True)],
+)
+def test_recovery_earlier_jsonl_user_row_only_competes_when_first_seen(
+    native_jsonl, previously_visible, repeated_text, before_ack,
+):
+    from conversation_history import HistoryUnavailable
+
+    write, read = native_jsonl
+    first, second = "First send in this test", "Follow-up to the first send"
+    earlier = second if repeated_text else "Earlier user input"
+    running = () if previously_visible else (0,)
+    write(earlier, running=running)
+    initial = read()
+    write(earlier, first, running=running)
+    before = read(after=initial["after"])
+    write(earlier, first + "\n" + second)
+    with pytest.raises(HistoryUnavailable, match="invalid_cursor"):
+        read(after=before["after"])
+    recovered = read()
+    assert initial["events"] == (recovered["events"][:1] if previously_visible else [])
+    assert recovered["events"][1]["step_index"] == before["events"][0]["step_index"]
+    assert recovered["events"][0]["ts"] == recovered["events"][1]["ts"]
+    fixture = json.dumps(dict(initial=initial, before=before, recovered=recovered, first=first, second=second,
+                              previouslyVisible=previously_visible, beforeAck=before_ack))
+    run_reader("const fixture = " + fixture + ";" + r"""
+(async () => {
+  source.read = async () => fixture.initial;
+  await loadPage('initial');
+  advance(55);
+  send('first', fixture.first, 20);
+  source.read = async () => fixture.before;
+  await loadPage('newer');
+  assert.equal(pendingEl.children.length, 0);
+  advance(60);
+  const attempt = {id: 'attempt', attemptId: 'attempt', at: start + 100, name: 'Fixture',
+    raw: fixture.second, preview: fixture.second, matchable: true, sending: true,
+    nextRead: readSequence + 1, known: new Set(observed)};
+  if (fixture.beforeAck) sending.set(attempt.id, attempt);
+  else send('second', fixture.second, 100);
+  source.read = async (_, options) => {
+    if (options.after) throw Object.assign(new Error('invalid cursor'), {code: 'invalid_cursor'});
+    return fixture.recovered;
+  };
+  await loadPage('newer');
+  if (fixture.beforeAck) {
+    sending.delete(attempt.id);
+    send('second', fixture.second, 100);
+    Object.assign(submissions[0], {attemptId: attempt.id, nextRead: attempt.nextRead, known: attempt.known});
+    reconcileSubmissions(receiptHistory(attempt.id), 'newer', readSequence, observedIds);
+  }
+  assert.equal(pendingEl.children.length, fixture.previouslyVisible ? 0 : 1);
+  if (!fixture.previouslyVisible) assert.equal(pendingEl.firstElementChild.dataset.submissionId, 'second');
+  assert.equal(timeline.children.length, 2);
+  assert.equal(timeline.children[1].textContent, fixture.first + '\n' + fixture.second);
+})();
+""")
+
+
+def test_recovery_without_overlap_replaces_latest_page_and_can_load_gap(native_jsonl):
+    from conversation_history import HistoryUnavailable
+
+    write, read = native_jsonl
+    first = "Initial prompt"
+    revised = first + "\nAppended content"
+    write(first)
+    initial = read()
+    write(revised, *(f"Later response {index}" for index in range(1, 106)), assistant=range(1, 106))
+    with pytest.raises(HistoryUnavailable, match="invalid_cursor"):
+        read(after=initial["after"])
+    recovered = read()
+    assert len(recovered["events"]) == 80
+    assert recovered["events"][0]["step_index"] == 26
+    older = read(before=recovered["before"])
+    fixture = json.dumps(dict(initial=initial, recovered=recovered, older=older, revised=revised))
+    run_reader("const fixture = " + fixture + ";" + r"""
+(async () => {
+  source.read = async () => fixture.initial;
+  await loadPage('initial');
+  source.read = async (_, options) => {
+    if (options.after) throw Object.assign(new Error('invalid cursor'), {code: 'invalid_cursor'});
+    if (options.before) {
+      assert.equal(options.before, fixture.recovered.before);
+      return fixture.older;
+    }
+    return fixture.recovered;
+  };
+  await loadPage('newer');
+  assert.equal(events.size, 80);
+  assert.equal(timeline.children.length, 80);
+  assert.equal(hasOlder, true);
+  assert.equal(earlier.hidden, false);
+  await loadPage('older');
+  assert.deepEqual([...events.values()].map(event => event.step_index), Array.from({length: 106}, (_, i) => i));
+  assert.equal(timeline.firstElementChild.textContent, fixture.revised);
+  assert.equal(hasOlder, false);
+})();
+""")
+
+
+def test_valid_delta_with_shifted_step_resynchronizes_without_duplicating_row(native_jsonl):
+    write, read = native_jsonl
+    first, answer = "Original prompt", "Previously displayed answer"
+    write(first, answer, assistant=(1,))
+    initial = read()
+    # Grow the first JSONL line by exactly the size of the answer's line.
+    # The previous end cursor then lands on the new start of that answer.
+    end = int(initial["after"].split(":")[1])
+    answer_start = int(initial["events"][1]["cursor_before"].split(":")[1])
+    revised = first + "x" * (end - answer_start)
+    write(revised, answer, assistant=(1,))
+    delta = read(after=initial["after"])
+    shifted, = delta["events"]
+    assert shifted["cursor_before"] == initial["after"]
+    assert shifted["step_index"] == initial["events"][1]["step_index"]
+    assert shifted["id"] != initial["events"][1]["id"]
+    latest = read()
+    fixture = json.dumps(dict(initial=initial, delta=delta, latest=latest, revised=revised, answer=answer))
+    run_reader("const fixture = " + fixture + ";" + r"""
+(async () => {
+  source.read = async (_, options) => options.after ? fixture.delta : fixture.initial;
+  await loadPage('initial');
+  source.read = async (_, options) => options.after ? fixture.delta : fixture.latest;
+  await loadPage('newer');
+  assert.deepEqual([...events.keys()], fixture.latest.events.map(event => event.id));
+  assert.deepEqual([...timeline.children].map(row => row.textContent), [fixture.revised, fixture.answer]);
+  assert.equal(after, fixture.latest.after);
+})();
+""")
+
+
+def test_shifted_overlapping_recovery_uses_new_cursor_to_load_earlier(native_jsonl):
+    from conversation_history import HistoryUnavailable
+
+    write, read = native_jsonl
+    first = "Initial prompt"
+    replies = [f"Response {index}" for index in range(1, 109)]
+    assistant = range(1, 109)
+    write(first, *replies[:105], assistant=assistant)
+    initial = read()
+    assert [event["step_index"] for event in initial["events"]] == list(range(26, 106))
+    write(first, *replies, assistant=assistant)
+    added = read(after=initial["after"])
+    assert [event["step_index"] for event in added["events"]] == [106, 107, 108]
+
+    revised = first + "\nAppended content"
+    write(revised, *replies, assistant=assistant)
+    with pytest.raises(HistoryUnavailable, match="invalid_cursor"):
+        read(after=added["after"])
+    with pytest.raises(HistoryUnavailable, match="invalid_cursor"):
+        read(before=initial["before"])
+    recovered = read()
+    assert [event["step_index"] for event in recovered["events"]] == list(range(29, 109))
+    assert recovered["events"][0]["id"] != initial["events"][3]["id"]
+    earlier = read(before=recovered["before"])
+    assert [event["step_index"] for event in earlier["events"]] == list(range(29))
+    assert earlier["events"][0]["text"] == revised
+
+    fixture = json.dumps(dict(initial=initial, added=added, recovered=recovered, earlier=earlier, revised=revised))
+    run_reader("const fixture = " + fixture + ";" + r"""
+(async () => {
+  source.read = async () => fixture.initial;
+  await loadPage('initial');
+  source.read = async (_, options) => {
+    assert.equal(options.after, fixture.initial.after);
+    return fixture.added;
+  };
+  await loadPage('newer');
+  assert.deepEqual([...events.values()].map(event => event.step_index),
+                   Array.from({length: 83}, (_, i) => i + 26));
+
+  source.read = async (_, options) => {
+    if (options.after === fixture.added.after || options.before === fixture.initial.before) {
+      throw Object.assign(new Error('invalid cursor'), {code: 'invalid_cursor'});
+    }
+    if (options.before) {
+      assert.equal(options.before, fixture.recovered.before);
+      return fixture.earlier;
+    }
+    return fixture.recovered;
+  };
+  await loadPage('newer');
+  const recoveredIds = [...events.keys()];
+  assert.equal(earlier.hidden, false);
+  await loadPage('older');
+  assert.deepEqual(recoveredIds, fixture.recovered.events.map(event => event.id));
+  assert.deepEqual([...events.values()].map(event => event.step_index), Array.from({length: 109}, (_, i) => i));
+  assert.equal(timeline.children.length, 109);
+  assert.equal(timeline.firstElementChild.textContent, fixture.revised);
+  assert.equal(before, fixture.earlier.before);
+  assert.equal(after, fixture.recovered.after);
+  assert.equal(hasOlder, false);
+})();
+""")

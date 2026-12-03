@@ -35,7 +35,7 @@
     return normalize(sent.reply)===normalize(record.reply);
   }
   function mount({host,input,getTarget,onError=()=>{}}){
-    let reference=null,target=null;
+    let reference=null,target=null,version=0;
     const screen=host.closest('.screen');
     const card=document.createElement('section');card.className='conversation-reply-reference';card.hidden=true;
     card.setAttribute('aria-label','Reply reference');
@@ -53,12 +53,15 @@
     }
     const observer=new ResizeObserver(size);observer.observe(card);
     function clear(){
+      if(reference)version++;
       reference=target=null;card.hidden=true;label.textContent=quote.textContent='';
       edit.value='';label.removeAttribute('title');host.classList.remove('has-conversation-reference');size();
     }
     const documents=()=>root.OrreryConversationDocument;
     remove.onclick=()=>{clear();input.focus({preventScroll:true});};
-    edit.oninput=()=>{if(reference?.kind==='document')reference={...reference,text:edit.value};};
+    edit.oninput=()=>{
+      if(reference?.kind==='document'){reference={...reference,text:edit.value};version++;}
+    };
     function add(value,beforeFocus){
       const selected=getTarget(value.agent);
       if(!selected||selected.session!==value.agent||!value.isCurrent()){
@@ -70,7 +73,7 @@
       const quoted=value.kind==='document'?documents().formatQuote(value,input.value):null;
       if(value.kind==='document'&&!quoted){onError('The file path, heading or reply leaves no room for a quote.');return false;}
       beforeFocus?.();
-      reference=quoted?{...value,text:quoted.text,shortened:quoted.shortened}:value;target=selected;
+      reference=quoted?{...value,text:quoted.text,shortened:quoted.shortened}:value;target=selected;version++;
       const at=new Date(value.ts),time=Number.isFinite(at.getTime())?at.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'';
       label.textContent=[quoted?value.path:value.agent,quoted?(value.heading||'Document quote'):
         value.kind==='file'?'File reference':'Message reference',time].filter(Boolean).join(' · ');
@@ -85,7 +88,13 @@
     }
     function check(value,pinned,selected){
       if(!value)return true;
-      const same=selected&&pinned.pane===selected.pane&&pinned.paneId===selected.paneId&&
+      if(!selected){onError('Wait for the reference’s terminal to reconnect.');return false;}
+      const sameTerminal=/^\$[0-9]+$/.test(pinned.tmuxSessionId)&&
+        pinned.tmuxSessionId===selected.tmuxSessionId&&Number.isSafeInteger(pinned.tmuxSessionCreated)&&
+        pinned.tmuxSessionCreated>0&&pinned.tmuxSessionCreated===selected.tmuxSessionCreated&&
+        ['mail_instance_id','mail_agent_id'].every(
+          key=>pinned.pane.meta?.[key]===selected.pane.meta?.[key]);
+      const same=(pinned.pane===selected.pane||sameTerminal)&&pinned.paneId===selected.paneId&&
         pinned.session===selected.session&&pinned.socket===selected.socket&&value.isCurrent();
       if(!same)onError('Reference belongs to '+value.agent+' — select its original conversation or remove the reference.');
       return Boolean(same);
@@ -93,7 +102,7 @@
     function guard(recipients=[]){
       const value=reference,pinned=target;
       return selected=>{
-        if(value?.kind==='document'&&value!==reference)return false;
+        if(value!==reference)return false;
         if(value?.kind==='document'&&recipients.length&&(recipients.length!==1||recipients[0]!==value.agent)){
           onError('Send the document quote to '+value.agent+' or remove the reference.');return false;
         }
@@ -107,7 +116,8 @@
       const quoted=reference.text.replace(/\r\n?/g,'\n').split('\n').map(line=>'> '+line).join('\n');
       return title+'\n'+provenance+'\n'+quoted+'\n\n'+text;
     }
-    return Object.freeze({add,guard,compose,clear,get document(){return reference?.kind==='document'?reference:null;},
+    return Object.freeze({add,guard,compose,clear,get version(){return version;},
+      get document(){return reference?.kind==='document'?reference:null;},
       get hasReference(){return Boolean(reference);},dispose(){observer.disconnect();clear();card.remove();}});
   }
   root.OrreryConversationReply=Object.freeze({mount,parse,matches});
