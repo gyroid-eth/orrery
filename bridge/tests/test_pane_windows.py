@@ -251,7 +251,8 @@ def _function_body(name: str) -> str:
 
 
 def test_a_session_that_is_out_is_never_attached_again_by_the_cockpit():
-    assert _function_body("requestAttach").lstrip().startswith("if(!paneSessionAllowed(session))return false;")
+    attach = _function_body("requestAttach")
+    assert attach.index("if(!paneSessionAllowed(session))return false;") < attach.index("manualDetached.delete(session);")
     assert "paneWindows.has(name)" in _function_body("jumpToSessionTarget").splitlines()[0]
     assert "paneWindows.has(session)" in _function_body("toggleSplitSession").splitlines()[0]
     allowed = _function_body("paneSessionAllowed")
@@ -378,17 +379,18 @@ def test_another_sessions_reset_does_not_fill_a_selected_outside_sessions_stage(
 let activeId=null,pendingJump=null,splitVisible=false,focusedSplitSession=null;
 let paneWindowSelection='WindowAgent',pendingStageSession=null;
 const requestedSessions=new Set(),attachedSessions=new Set(),closedByBackend=new Set();
-const composerAttaching=new Map(),permissionRestarts=new Map();
+const composerAttaching=new Map(),permissionRestarts=new Map(),selectedPaneBySession=new Map();
 const document={dispatchEvent(){}};
 class CustomEvent{constructor(type,options){this.type=type;this.detail=options.detail;}}
 const focused=[];
 function activeSession(){return null;}
+function panesInSession(){return [];}
 function closeSessionPanes(){}
 function ensureSessionGroup(){return {};}
 function setGroupState(){}
 function createPane(){}
 function refreshSessionGroup(){}
-function focusSession(name){focused.push(name);activeId='main-pane';}
+function focusSession(name){focused.push(name);activeId='main-pane';return true;}
 function focusSplitSession(){throw Error('split must stay hidden');}
 function renderStage(){}
 FUNCTION
@@ -426,7 +428,7 @@ let paneWindowSelection='WindowAgent',pendingStageSession=null;
 const paneWindows=new Map([['WindowAgent',{}],['OtherWindow',{}]]);
 const availableSessions=new Set(['MainAgent']),manualDetached=new Set();
 const requestedSessions=new Set(),attachedSessions=new Set(),closedByBackend=new Set();
-const composerAttaching=new Map(),permissionRestarts=new Map();
+const composerAttaching=new Map(),permissionRestarts=new Map(),selectedPaneBySession=new Map();
 const document={dispatchEvent(){}};
 class CustomEvent{constructor(type,options){this.type=type;this.detail=options.detail;}}
 const stageEmpty={style:{display:'none'}},focused=[];
@@ -442,12 +444,13 @@ function queueTabOverflow(){}
 function resetHead(){headReset=true;}
 function takeBackPaneDraft(){}
 function activeSession(){return null;}
+function panesInSession(){return [];}
 function closeSessionPanes(){}
 function ensureSessionGroup(){return {};}
 function setGroupState(){}
 function createPane(){}
 function refreshSessionGroup(){}
-function focusSession(name){focused.push(name);activeId='main-pane';}
+function focusSession(name){focused.push(name);activeId='main-pane';return true;}
 function focusSplitSession(){throw Error('split must stay hidden');}
 function renderStage(){}
 FUNCTIONS
