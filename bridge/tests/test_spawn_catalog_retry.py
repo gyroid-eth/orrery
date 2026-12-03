@@ -1,6 +1,7 @@
 """A slow catalog survives polling timeouts, and the open picker recovers itself."""
 import asyncio
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -317,6 +318,44 @@ def test_wsl_probe_timeouts_back_off_and_retain_the_last_verified_result_per_too
     asyncio.run(run())
 
 
+def test_my_chrome_notice_follows_the_selected_browser_mode():
+    source = (BRIDGE / 'cockpit.html').read_text(encoding='utf-8')
+    functions = '\n'.join(
+        re.search(rf'^function {name}\([^\n]*\)\{{.*?^\}}', source, re.M | re.S).group()
+        for name in ('defaultSpawnBrowserMode', 'spawnBrowserBlocked', 'updateSpawnAvailability')
+    )
+    result = node(functions + '''
+      const selProvider='claude',selModel='fixture',selHarness='claude-code';
+      const modes=['off','temporary','personal','ego'];
+      const personal={reason:'Chrome requires approval.',unavailable:false};
+      const SpawnPicker={harnesses:()=>[{id:selHarness,available:true}],harnessKey:id=>id};
+      const providerById=()=>({id:selProvider}),selectedSpawnModel=()=>({id:selModel});
+      const spawnBrowserModes=()=>modes,spawnPersonalBrowserStatus=()=>personal;
+      const spawnBrowserUse={getAttribute:()=>null},spawnComputerReason=()=>'';
+      const spawnLocalRuntimeNotice=()=>'',spawnExplicitEffortMissing=()=>false;
+      const spawnEgoCatalog=()=>({public_profile:{id:'fixture'}}),spawnWorkspaceDenied=()=>false;
+      const spawnTools={hidden:false},spawnComputerUse={hidden:false},spawnForm={removeAttribute(){}};
+      const spawnTask={value:'Test task'},spawnStatus={},spawnSubmit={},spawnDiscardDraft={},spawnEgoNotice={};
+      const spawnCatalog={},spawnChooseAgain=false,spawnProblem='',spawnFormIsBusy=()=>false;
+      const spawnBrowserAuth='public',spawnAttempt=null,spawnShownDraft=null,selScientist='';
+      const defaultMode=defaultSpawnBrowserMode(modes,personal);
+      let spawnBrowserMode;
+      const selections=Object.fromEntries(modes.map(mode=>{
+        spawnBrowserMode=mode;
+        updateSpawnAvailability();
+        return [mode,{notice:spawnStatus.textContent,hidden:spawnStatus.hidden}];
+      }));
+      console.log(JSON.stringify({defaultMode,selections}));
+    ''')
+    assert result['defaultMode'] == 'temporary'
+    assert result['selections'] == {
+        'off': {'notice': '', 'hidden': True},
+        'temporary': {'notice': '', 'hidden': True},
+        'personal': {'notice': 'My Chrome: Chrome requires approval.', 'hidden': False},
+        'ego': {'notice': '', 'hidden': True},
+    }
+
+
 def test_open_cockpit_recovers_computer_use_and_keeps_the_draft(tour_browser):
     _, evaluate = tour_browser
     catalog = wsl_catalog(CUA_TIMEOUT, CHROME_TIMEOUT)
@@ -361,7 +400,7 @@ def test_open_cockpit_recovers_computer_use_and_keeps_the_draft(tour_browser):
     })()'''.replace('READY', json.dumps(recovered)).replace('TIMEOUT', json.dumps(catalog)))
     assert result == {
         "initial": {"disabled": "true", "visible": True,
-                    "notice": f"Computer use: {CUA_TIMEOUT} My Chrome: {CHROME_TIMEOUT}"},
+                    "notice": f"Computer use: {CUA_TIMEOUT}"},
         "calls": 2, "choices": ["off", "view", "control"], "computerDefault": "off",
         "model": "chosen", "task": "Keep my instruction", "notice": "",
         "tools": {"screen": {"server": "orrery-screen", "access": "read"}, "browser_mode": "off"},
