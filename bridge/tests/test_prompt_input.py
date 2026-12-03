@@ -2018,8 +2018,16 @@ async def test_relay_steer_mode_is_plain_and_one_dispatch_per_receipt(tmp_path):
     manager.states['Fixture'] = SimpleNamespace(bridge=bridge)
     packet = dict(type='steer-prompt', session='Fixture', paneId='%1', incarnation='a' * 32,
                   inputAck='1:8', data='Check timeout first')
-    await manager.handle_message(peer, {'Fixture'}, dict(packet, keys=['Escape']))
-    assert replies[-1]['status'] == 'refused'
+    allow_ack.set()
+    for invalid in (dict(keys=['Escape']), dict(attachments=['notes.txt']),
+                    dict(data=' Check timeout first '), dict(data='two\nlines'),
+                    dict(data='Reference: Fixture\n\nCheck timeout first')):
+        await manager.handle_message(peer, {'Fixture'}, dict(packet, **invalid))
+        assert replies[-1]['status'] == 'refused'
+        assert replies[-1]['reason'] == 'invalid-steer-input'
+    assert not calls
+    replies.clear()
+    allow_ack.clear()
     task = asyncio.create_task(manager.handle_message(peer, {'Fixture'}, packet))
     await entered.wait()
     await manager.handle_message(peer, {'Fixture'}, packet)
@@ -2032,5 +2040,5 @@ async def test_relay_steer_mode_is_plain_and_one_dispatch_per_receipt(tmp_path):
     bridge._closed = True
     await manager.handle_message(peer, {'Fixture'}, packet)
     assert replies[-1]['reason'] == 'pane-not-attached'
-    assert [entry['status'] for entry in replies] == ['refused', 'unknown', 'accepted', 'accepted', 'refused', 'refused']
+    assert [entry['status'] for entry in replies] == ['unknown', 'accepted', 'accepted', 'refused', 'refused']
     assert calls == [('%1', 'Check timeout first', 'steer')]
