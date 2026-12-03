@@ -272,6 +272,98 @@ def test_shutdown_finishes_retiring_all_stale_fresh_recorders(monkeypatch):
     asyncio.run(run())
 
 
+def test_unreaped_fresh_guard_blocks_replacement_after_retirement(tmp_path, monkeypatch):
+    async def run():
+        target = object.__new__(backend.FreshTargetBoundary)
+        target.catalog = lambda: []
+        target.truncated = False
+        manager = backend.SessionBridgeManager(target, history_dir=tmp_path)
+        old_target = SimpleNamespace(key="old", pane_id="%1", prefix=("tmux", "fixture"), name="Fixture")
+        replacement = SimpleNamespace(key="new", pane_id=old_target.pane_id,
+                                      prefix=old_target.prefix, name=old_target.name)
+        state = backend.SessionState(bridge=SimpleNamespace(
+            _closed=False, process=object(), clients=set(), config=SimpleNamespace(
+                session=old_target.name, tmux_bin=old_target)))
+        manager.states[old_target.key] = state
+        stopping = asyncio.Event()
+        finish_stop = asyncio.Event()
+        calls = []
+
+        async def stop(stopping_state):
+            assert stopping_state is state
+            calls.append(stopping_state)
+            state.bridge._closed = True
+            if len(calls) == 1:
+                stopping.set()
+                await finish_stop.wait()
+            else:
+                state.bridge.process = None
+
+        monkeypatch.setattr(manager, "_stop_bridge", stop)
+        reconcile = asyncio.create_task(manager._reconcile_sessions())
+        try:
+            await asyncio.wait_for(stopping.wait(), 2)
+            assert not manager.states
+            with pytest.raises(RuntimeError, match="guard is still retiring"):
+                await manager._ensure_fresh_bridge(old_target)
+            with pytest.raises(RuntimeError, match="guard still owns"):
+                await manager._ensure_fresh_bridge(replacement)
+            await asyncio.wait_for(manager._reconcile_sessions(), 2)
+            assert calls == [state]
+        finally:
+            finish_stop.set()
+            await asyncio.wait_for(reconcile, 2)
+        try:
+            with pytest.raises(RuntimeError, match="guard still owns"):
+                await manager._ensure_fresh_bridge(replacement)
+            assert not manager.states
+            assert calls == [state]
+        finally:
+            await asyncio.wait_for(manager.close(), 2)
+        assert calls == [state, state]
+        assert state.bridge.process is None
+
+    asyncio.run(run())
+
+
+def test_retirement_retries_when_the_ended_key_returns_to_the_catalog(tmp_path, monkeypatch):
+    async def run():
+        rows = []
+        ended = SimpleNamespace(key="ended", name="Fixture", proof={"ended": True})
+        boundary = object.__new__(backend.FreshTargetBoundary)
+        boundary.catalog = lambda: list(rows)
+        boundary.truncated = False
+        boundary.resolve = lambda _name, _ref: ended
+        manager = backend.SessionBridgeManager(boundary, history_dir=tmp_path)
+        state = backend.SessionState(bridge=SimpleNamespace(
+            process=object(), clients=set(), config=SimpleNamespace(session=ended.name)))
+        manager.states[ended.key] = state
+        stops = []
+
+        async def stop(record):
+            assert record is state
+            stops.append(record)
+            if len(stops) == 2:
+                record.bridge.process = None
+
+        monkeypatch.setattr(manager, "_stop_bridge", stop)
+        try:
+            await manager._reconcile_sessions()
+            assert manager._fresh_retiring[ended.key] == (state, None)
+            rows.append({"session": ended.name, "mail_instance_id": "fixture", "mail_agent_id": 1})
+
+            await manager._reconcile_sessions()
+            assert stops == [state, state]
+            assert not manager.states and not manager._fresh_retiring
+
+            await manager._reconcile_sessions()
+            assert stops == [state, state]
+        finally:
+            await manager.close()
+
+    asyncio.run(run())
+
+
 def test_bridge_stops_even_when_restoring_sizing_raises():
     async def run():
         stopped = False

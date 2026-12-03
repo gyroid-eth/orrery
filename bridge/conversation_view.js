@@ -1746,6 +1746,7 @@
         at:Number.isFinite(detail.startedAt)?detail.startedAt:Date.now(),
         origin:detail.origin,attachments:detail.attachments,...submissionPreview(detail)});
       renderSubmissions();empty.hidden=true;
+      if(presented&&nearBottom())detail.onPresented?.();
     });
     listen(document,'oc:prompt-send-cancelled',event=>{
       const attempt=event.detail?.attemptId;

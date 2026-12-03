@@ -20,12 +20,14 @@ Run from bridge/: ``python -m pytest tests/test_snapshot_pane_modes.py``.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -72,9 +74,12 @@ class FakeBridge(TmuxControlBridge):
         import shlex
         self.sent.append(shlex.split(payload.decode().strip()))
 
-    async def send_command(self, args: list[str], **_: Any) -> CommandResult | None:
+    async def send_command(self, args: list[str], **options: Any) -> CommandResult | None:
         if args[0] == "capture-pane":
-            return CommandResult(ok=True, lines=list(self._screen))
+            result = CommandResult(ok=True, lines=list(self._screen))
+            if observe := options.get("on_ack"):
+                observe(result)
+            return result
         if args[0] == "display-message":
             if self._state is None:
                 return CommandResult(ok=False, lines=[])
@@ -141,12 +146,12 @@ def test_a_classic_mouse_mode_is_carried():
 def test_a_blank_screen_still_gets_its_modes():
     """A TUI that turned its modes on and has not drawn yet."""
     assert _replay(["", "", ""], _state((0, 0), **FULLSCREEN)) == (
-        "\x1b[?1003h\x1b[?1006h"
+        "\x1b[?1003h\x1b[?1006h\x1b[1;1H"
     )
 
 
-def test_a_blank_plain_screen_is_still_not_replayed():
-    assert _replay(["", "", ""], _state((0, 0))) == ""
+def test_a_blank_plain_screen_replays_only_the_cursor():
+    assert _replay(["", "", ""], _state((0, 0))) == "\x1b[1;1H"
 
 
 def test_a_tmux_without_the_flags_replays_as_before():
@@ -243,3 +248,244 @@ def test_input_reaches_the_programs_stdin(tmp_path, data, binary):
         assert out.read_bytes() == expected
     finally:
         subprocess.run(tmux + ["kill-server"], env=env, capture_output=True)
+
+
+
+def test_initial_replay_shows_the_latest_screen_and_preserves_scroll_up():
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node unavailable")
+    vendor = Path(__file__).resolve().parents[1] / "vendor/xterm-5.5.0/xterm.js"
+    replay = _replay(["latest text", "", "> "], _state((2, 2)),
+                     history=[f"history {i}" for i in range(1000)])
+    check = """
+global.self=global;
+const {Terminal}=require(process.argv[1]);
+const terminal=new Terminal({cols:20,rows:3,scrollback:6000});
+terminal.write(JSON.parse(process.argv[2]),()=>{
+  terminal.scrollToBottom();
+  const buffer=terminal.buffer.active;
+  const latest=buffer.getLine(buffer.viewportY).translateToString(true);
+  const earliest=buffer.getLine(0).translateToString(true);
+  console.log(JSON.stringify({latest,earliest,scrollback:buffer.baseY}));
+});
+"""
+    result = subprocess.run([node, "-e", check, str(vendor), json.dumps(replay)],
+                            check=True, capture_output=True, text=True)
+    assert json.loads(result.stdout) == {
+        "latest": "latest text", "earliest": "history 0", "scrollback": 1000,
+    }
+
+
+
+@pytest.mark.parametrize(("succeeded", "cursor"), [(True, "0\t0"), (False, "0\t0"), (True, None)])
+def test_attach_distinguishes_an_empty_screen_from_a_refused_capture(succeeded, cursor):
+    class EmptyBridge(FakeBridge):
+        async def send_command(self, args, **options):
+            if args[0] == "capture-pane":
+                return CommandResult(ok=succeeded, lines=[])
+            return await super().send_command(args, **options)
+
+    class Peer:
+        def __init__(self):
+            self.events = []
+
+        async def send(self, data):
+            self.events.append(json.loads(data))
+
+    async def scenario():
+        bridge = EmptyBridge([], cursor)
+        peer = Peer()
+        bridge.clients.add(peer)
+        if not succeeded or cursor is None:
+            with pytest.raises(RuntimeError):
+                await bridge.send_snapshot(peer)
+            assert peer.events == []
+        else:
+            await bridge.send_snapshot(peer)
+            assert peer.events[0]["type"] == "reset"
+            assert peer.events[1]["snapshot"] and peer.events[1]["data"] == "\x1b[1;1H"
+
+    asyncio.run(scenario())
+
+
+def test_attach_replays_output_after_each_panes_capture_in_order():
+    other = replace(PANE, pane_id="%2", pane_index="1")
+
+    class Peer:
+        def __init__(self):
+            self.events = []
+
+        async def send(self, data):
+            event = json.loads(data)
+            self.events.append(event)
+            if event["type"] == "reset":
+                bridge._record_and_broadcast("%1", "during reset")
+            await asyncio.sleep(0)
+
+    class ActiveBridge(TmuxControlBridge):
+        advanced_second = False
+
+        async def _write_master(self, data):
+            command = data.decode()
+            pane_id = "%1" if "%1" in command else "%2"
+            capture = "capture-pane" in command
+            if capture and pane_id == "%2" and not self.advanced_second:
+                self.advanced_second = True
+                self._record_and_broadcast("%1", "while second pane captured")
+                self._record_and_broadcast("%2", "already included in second snapshot")
+                await asyncio.sleep(0)
+            self._handle_line("%begin 1 2 0")
+            self._handle_line(f"screen {pane_id}" if capture else "0\t0")
+            self._handle_line("%end 1 2 0")
+            if capture and pane_id == "%1":
+                # In the same fd read as the ACK. The snapshot coroutine does
+                # not resume between these two notifications.
+                self._record_and_broadcast("%1", "immediately after capture")
+
+    async def scenario():
+        nonlocal bridge
+        bridge = ActiveBridge(ControlConfig("127.0.0.1", 0, "fixture", "unused"))
+        bridge.master_fd = 100
+        bridge.panes = {"%1": PANE, "%2": other}
+        peer = Peer()
+        bridge.clients.add(peer)
+        await bridge.send_snapshot(peer)
+        await asyncio.sleep(0)
+        assert [event["type"] for event in peer.events] == ["reset"] + ["output"] * 5
+        assert [event["paneId"] for event in peer.events[1:]] == ["%1", "%2", "%1", "%1", "%1"]
+        assert [event["data"] for event in peer.events[3:]] == [
+            "immediately after capture", "while second pane captured", "during reset",
+        ]
+
+    bridge = None
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("after_capture", [False, True])
+def test_attach_output_limit_applies_only_to_uncaptured_output_and_keeps_peer_open(after_capture, monkeypatch):
+    from control_server import SNAPSHOT_OUTPUT_LIMIT, SnapshotOutputOverflow
+    import orrery_backend as backend
+
+    class Peer:
+        def __init__(self):
+            self.events = []
+            self.closes = []
+
+        async def send(self, data):
+            self.events.append(json.loads(data))
+
+        async def close(self, **options):
+            self.closes.append(options)
+
+    class ActiveBridge(backend.SessionTmuxBridge):
+        injected = False
+
+        async def _write_master(self, data):
+            capture = "capture-pane" in data.decode()
+            overflow = "x" * (SNAPSHOT_OUTPUT_LIMIT + 1)
+            if capture and not after_capture and not self.injected:
+                self.injected = True
+                self._record_and_broadcast("%1", overflow)
+            self._handle_line("%begin 1 2 0")
+            self._handle_line("latest" if capture else "0\t0")
+            self._handle_line("%end 1 2 0")
+            if capture and after_capture:
+                self._record_and_broadcast("%1", overflow)
+
+    async def scenario():
+        bridge = ActiveBridge(ControlConfig("127.0.0.1", 0, "active", "unused"))
+        other = backend.SessionTmuxBridge(ControlConfig("127.0.0.1", 0, "other", "unused"))
+        bridge.master_fd = 100
+        bridge.panes = {"%1": PANE}
+        manager = backend.SessionBridgeManager("unused")
+        manager.states = {"active": backend.SessionState(bridge), "other": backend.SessionState(other)}
+        monkeypatch.setattr(backend, "tmux_session_exists", lambda *_: True)
+
+        async def known_state(session, **options):
+            return manager.states[session]
+
+        monkeypatch.setattr(manager, "_ensure_bridge", known_state)
+        peer, attached = Peer(), set()
+        await manager.attach(peer, attached, "other")
+        if after_capture:
+            with pytest.raises(SnapshotOutputOverflow):
+                await manager.attach(peer, attached, "active")
+            assert attached == {"other"} and peer not in bridge.clients
+        else:
+            await manager.attach(peer, attached, "active")
+            assert attached == {"active", "other"}
+            assert [event["type"] for event in peer.events if event["session"] == "active"] == [
+                "reset", "output",
+            ]
+        other._record_and_broadcast("%9", "other session continues")
+        await asyncio.sleep(0)
+        assert peer.closes == []
+        assert peer.events[-1]["session"] == "other"
+        assert peer.events[-1]["data"] == "other session continues"
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(("screen", "cursor", "live", "expected", "expected_cursor"), [
+    (["", "", ""], (1, 1), "Y", ["", " Y", ""], (2, 1)),
+    (["alpha", "beta", "gamma"], (5, 2), "\r\ndelta", ["alpha", "beta", "gamma", "delta"], (5, 2)),
+], ids=["blank-screen-cursor", "no-duplicate-scrollback"])
+def test_xterm_replays_post_capture_output_from_the_same_screen_and_history(
+    screen, cursor, live, expected, expected_cursor,
+):
+    from control_server import PaneRecorder
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node unavailable")
+    vendor = Path(__file__).resolve().parents[1] / "vendor/xterm-5.5.0/xterm.js"
+
+    class Peer:
+        def __init__(self):
+            self.output = []
+
+        async def send(self, data):
+            event = json.loads(data)
+            if event["type"] == "output":
+                self.output.append(event["data"])
+
+    class ScriptedBridge(TmuxControlBridge):
+        async def _write_master(self, data):
+            capture = "capture-pane" in data.decode()
+            self._handle_line("%begin 1 2 0")
+            for line in screen if capture else [_state(cursor)]:
+                self._handle_line(line)
+            self._handle_line("%end 1 2 0")
+            if capture:
+                # Both notifications arrive before the snapshot coroutine resumes.
+                self._record_and_broadcast(PANE.pane_id, live)
+
+    async def attach():
+        bridge = ScriptedBridge(ControlConfig("127.0.0.1", 0, "fixture", "unused"))
+        bridge.master_fd = 100
+        bridge.panes = {PANE.pane_id: PANE}
+        recorder = PaneRecorder.create(PANE.width, PANE.height)
+        recorder.feed("\r\n".join(screen) if any(screen) else "\x1b[2;2H")
+        bridge._pane_recorders[PANE.pane_id] = recorder
+        peer = Peer()
+        bridge.clients.add(peer)
+        await bridge.send_snapshot(peer)
+        return peer.output
+
+    script = """
+global.self=global;
+const {Terminal}=require(process.argv[1]);
+const term=new Terminal({cols:20,rows:3,scrollback:100});
+for(const chunk of JSON.parse(process.argv[2]))term.write(chunk);
+term.write('',()=>{
+  const buffer=term.buffer.active;
+  const lines=Array.from({length:buffer.length},(_,i)=>buffer.getLine(i).translateToString(true));
+  console.log(JSON.stringify([lines,[buffer.cursorX,buffer.cursorY]]));
+});
+"""
+    result = subprocess.check_output(
+        [node, "-e", script, str(vendor), json.dumps(asyncio.run(attach()))],
+        text=True, timeout=10,
+    )
+    assert json.loads(result) == [expected, list(expected_cursor)]

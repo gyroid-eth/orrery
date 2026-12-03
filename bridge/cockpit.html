@@ -991,6 +991,10 @@
     border:0;border-radius:4px;background:transparent;color:var(--ink);padding:0 1px;
     font:15px/28px var(--rail-sans);outline:none}
   #promptInput::placeholder{color:var(--ink-dim);opacity:1}
+  .screen:has(.conversation-panel:not([hidden]) .conversation-submission[data-state="sending"])
+    .promptbar.reader-send-pending #promptInput{opacity:0}
+  .screen:has(.conversation-panel:not([hidden]) .conversation-submission[data-state="sending"])
+    .promptbar.reader-send-pending .conversation-reply-reference{visibility:hidden}
   .prompt-card:has(#promptInput:focus-visible){background:color-mix(in srgb,var(--ink) 2%,var(--prompt-fill))}
   #promptSend{display:inline-grid;place-items:center;flex:none;margin-left:auto}
   #promptSend:disabled{cursor:default}
@@ -1227,6 +1231,7 @@
   .termhost::-webkit-scrollbar{display:none}
   .termhost.on{opacity:1;visibility:visible;pointer-events:auto}
   .termhost .xterm{height:100%}
+  .termhost[data-snapshot="pending"] .xterm-screen{visibility:hidden}
   /* Style xterm's actual viewport, so the native thumb describes only the
      locally available scrollback and dragging uses xterm's existing path.
      An explicit WebKit width keeps a persistent grab area on macOS too.
@@ -3902,6 +3907,7 @@ function ensureSessionGroup(session){
     if(paneTabDragJustEnded(label)){event.preventDefault();event.stopPropagation();return;}
     if(event.target===detach){event.stopPropagation();detachSession(session,true);return;}
     if(isSplitToggle(event)){event.preventDefault();toggleSplitSession(session,{forceFocus:true});return;}
+    if(sessionGroups.get(session)?.snapshotPaused){requestAttach(session,true,{}, {retrySnapshot:true});return;}
     const paneId=paneIdForSession(session);
     if(paneId&&activeId===paneId)jumpPaneToBottom(paneId);
     else focusSession(session,{forceFocus:true});
@@ -4380,23 +4386,11 @@ function jumpConversationEvent({agent,event,context}){
   pane.host.scrollTop=0;pane.host.scrollLeft=0;paintPaneBottomJump(pane);
   return result;
 }
-/* While a pane is "pending" its scroll position is not preserved — see
-   captureHostScrollState. The window is opened when the pane is created (the
-   snapshot is on its way) and again, exactly, around the write of the output
-   the backend marked `snapshot`. The backend adds the peer to its client set
-   before it captures, so a live broadcast can arrive AHEAD of the snapshot:
-   "the first output is the snapshot" would be wrong. */
+/* A snapshot suspends scroll restoration until xterm parses it and lands on
+   the prompt. The watchdog also releases the pane if no callback arrives.
+   Each window has a token so a late callback cannot release a newer one. */
 const SNAPSHOT_PENDING_TIMEOUT_MS=4000;
 let snapshotEpochSeq=0;
-/* Two kinds of window, and only one of them may time out.
-   - speculative (pane just created, a capture is presumably on its way): a pane
-     whose capture came back empty is sent no output at all, so this one needs a
-     release valve or the pane would never preserve a scroll position again.
-   - write-owned (the backend marked this output a snapshot): the write is what
-     closes it, however long xterm takes to parse it. A timeout here would drop
-     the guard mid-parse and reopen the very bug it exists for.
-   The token makes the close explicit: a window only closes itself, never a
-   newer one that took over the pane in the meantime. */
 function beginPaneSnapshot(pane,{timeout=true}={}){
   if(!pane)return null;
   pane.host.dataset.snapshot='pending';
@@ -4409,19 +4403,20 @@ function beginPaneSnapshot(pane,{timeout=true}={}){
   }
   return token;
 }
-/* Only a marked snapshot opens and closes a window. Live output that
-   interleaves ahead of it (the backend adds the peer to its client set before
-   it captures) must not close a window it did not open. */
+/* Live output does not take ownership of a snapshot window. */
 function writePaneOutput(pane,msg){
-  const token=msg.snapshot?beginPaneSnapshot(pane,{timeout:false}):null;
-  pane.term.write(msg.data||"",()=>{
-    // The snapshot ends at the prompt, not wherever the pane happened to sit
-    // mid-write. Land on the bottom before normal follow resumes.
+  const token=msg.snapshot?beginPaneSnapshot(pane):null;
+  try{
+    pane.term.write(msg.data||"",()=>{
+      if(token!==null)endPaneSnapshot(pane,token);
+      else stickFollowHost(pane);
+      relandAfterBufferReset(pane);
+      readerActivity?.observe(pane);
+    });
+  }catch(_){
     if(token!==null)endPaneSnapshot(pane,token);
-    else stickFollowHost(pane);
-    relandAfterBufferReset(pane);
-    readerActivity?.observe(pane);
-  });
+    console.warn('Terminal output could not be written.');
+  }
 }
 /* A CLI that reflows after a resize clears the buffer and reprints its whole
    transcript. The viewport element shrinks with the buffer, the browser CLAMPS
@@ -4449,13 +4444,14 @@ function relandAfterBufferReset(pane){
 function endPaneSnapshot(pane,token=null){
   if(!pane)return;
   if(token!==null&&paneSnapshotEpoch(pane.host)!==token)return;
-  if(pane._snapshotTimer){clearTimeout(pane._snapshotTimer);pane._snapshotTimer=null;}
   if(!hostSnapshotPending(pane.host))return;
-  delete pane.host.dataset.snapshot;
-  // The token protects one pane object from its own older windows; landing the
-  // pane OBJECT (rather than looking it up by id) is what keeps a held
-  // callback from the pane a reset has already replaced out of the new one.
-  landPaneOnBottom(pane);
+  // This pane object owns the pending write, even if a reset replaced it.
+  try{
+    landPaneOnBottom(pane);
+  }finally{
+    delete pane.host.dataset.snapshot;
+    if(pane._snapshotTimer){clearTimeout(pane._snapshotTimer);pane._snapshotTimer=null;}
+  }
   const restart=permissionRestarts.get(pane.session);
   if(restart?.attached&&panes.get(paneIdForSession(pane.session))===pane){
     maybeFinishPermissionRestart(pane.session,restart);
@@ -4982,13 +4978,13 @@ function installCodexWheel(p){
 }
 /* <<< codex-wheel */
 
-function createPane(session,meta){
+function createPane(session,meta,{render=true,readerOwner=Symbol()}={}){
   if(!session||!meta||!meta.paneId)return;
   const normalized={...meta,session};
   const previous=panes.get(meta.paneId);
   if(previous){
     if(previous.session===session){updatePane(session,normalized);return;}
-    closePane(meta.paneId,true);
+    closePane(meta.paneId,true,{render});
   }
   const group=ensureSessionGroup(session);
   const host=document.createElement('div');
@@ -4996,6 +4992,8 @@ function createPane(session,meta){
   stageEl.appendChild(host);
   const activateWebLink=(event,uri)=>{event.preventDefault();openExternalUrl(uri);};
   const term=new Terminal({
+    cols:Number.isInteger(meta.width)&&meta.width>0?meta.width:80,
+    rows:Number.isInteger(meta.height)&&meta.height>0?meta.height:24,
     cursorBlink:true,
     fontFamily:'"IBM Plex Mono", Menlo, Monaco, "DejaVu Sans Mono", monospace',
     fontSize:currentTerminalFontSize(),lineHeight:1.15,scrollback:6000,theme:currentTerminalTheme(),
@@ -5122,7 +5120,7 @@ function createPane(session,meta){
     else setActive(meta.paneId,'auto',{forceFocus:true});
   });
   group.paneTabs.appendChild(tab);
-  const paneRec={session,meta:normalized,term,fit,host,tab,bottomJump,_xtermAtBottom:true};
+  const paneRec={session,meta:normalized,term,fit,host,tab,bottomJump,readerOwner,_xtermAtBottom:true};
   term.onWriteParsed(()=>queueMicrotask(()=>{readerApproval?.observe(paneRec,true);readerActivity?.observe(paneRec);}));
   panes.set(meta.paneId,paneRec);
   terminalHostResizeObserver.observe(host);
@@ -5159,13 +5157,15 @@ function createPane(session,meta){
     paintPaneBottomJump(paneRec);
   });
   updatePane(session,normalized);
-  refreshSessionGroup(session);renderStage();
+  if(render){refreshSessionGroup(session);renderStage();}
 }
 function updatePane(session,meta){
   if(!session||!meta||!meta.paneId)return;
   const p=panes.get(meta.paneId);
   if(!p){createPane(session,meta);return;}
   if(p.session!==session)return;
+  if(p.meta.width!==meta.width||p.meta.height!==meta.height||p.meta.windowId!==meta.windowId)
+    p.lastResizeRequest=null;
   p.meta={...meta,session};
   setCodexWheelModes(p,p.meta);
   resizePaneToFollow(p);
@@ -5266,7 +5266,7 @@ function focusStageFallback(preferredSession=null){
   if(!next.done){setActive(next.value,'single');return true;}
   activeId=null;resetHead();renderStage();return false;
 }
-function closePane(paneId,deferFocus=false){
+function closePane(paneId,deferFocus=false,{render=true}={}){
   const p=panes.get(paneId);if(!p)return;
   const session=p.session;
   if(p._snapshotTimer){clearTimeout(p._snapshotTimer);p._snapshotTimer=null;}
@@ -5277,14 +5277,16 @@ function closePane(paneId,deferFocus=false){
     activeId=null;
     if(!deferFocus)focusStageFallback();
   }
-  refreshSessionGroup(session);renderStage();
+  if(render){refreshSessionGroup(session);renderStage();}
 }
-function closeSessionPanes(session,deferFocus=false){
+function closeSessionPanes(session,deferFocus=false,{render=true}={}){
   const ids=[...panes.entries()].filter(([,p])=>p.session===session).map(([id])=>id);
   const lostActive=ids.includes(activeId);
-  ids.forEach(id=>closePane(id,true));
+  ids.forEach(id=>closePane(id,true,{render}));
   selectedPaneBySession.delete(session);
-  if(lostActive&&!deferFocus)focusStageFallback();else renderStage();
+  if(render){
+    if(lostActive&&!deferFocus)focusStageFallback();else renderStage();
+  }
   return lostActive;
 }
 function forgetSession(session,{removeGroup=true,preserveAction=false}={}){
@@ -5319,6 +5321,23 @@ function freshOutputIncomplete(msg){
   refreshHeaderStats();
   return true;
 }
+function terminalSnapshotOverflow(msg){
+  if(msg.code!=='TERMINAL_SNAPSHOT_OVERFLOW'||!msg.session)return false;
+  const session=msg.session;
+  const group=ensureSessionGroup(session);
+  const wasRequesting=requestedSessions.has(session);
+  group.snapshotPaused=true;
+  closedByBackend.delete(session);
+  claimedSessions.delete(session);autoClaimed.delete(session);
+  forgetSession(session,{removeGroup:false,preserveAction:true});
+  setGroupState(session,'error');
+  group.empty.textContent='Terminal output was too fast to attach. Select this session to retry.';
+  group.empty.style.display='block';
+  if(wasRequesting)document.dispatchEvent(new CustomEvent('oc:terminal-attach-error',{detail:{session,message:msg.message}}));
+  showToast(group.empty.textContent,true);
+  refreshHeaderStats();
+  return true;
+}
 function detachSession(session,remember=false,{keepTab=false,preserveAction=false}={}){
   if(attachedSessions.has(session)||requestedSessions.has(session)){
     releaseSessionClaim(session,{resize:false});
@@ -5332,7 +5351,8 @@ function detachSession(session,remember=false,{keepTab=false,preserveAction=fals
   forgetSession(session,{removeGroup:!keepTab,preserveAction});
   if(restart)maybeFinishPermissionRestart(session,restart);
 }
-function requestAttach(session,priority=false,reference={}){
+function requestAttach(session,priority=false,reference={}, {retrySnapshot=false}={}){
+  if(sessionGroups.get(session)?.snapshotPaused&&!retrySnapshot)return false;
   if(!paneSessionAllowed(session))return false;
   if(pendingAgentExits.has(session))return false;
   const restart=permissionRestarts.get(session);
@@ -5350,6 +5370,7 @@ function requestAttach(session,priority=false,reference={}){
   }
   const group=ensureSessionGroup(session);group.empty.textContent='waiting…';
   if(!send({type:"attach",session,...reference})){setGroupState(session,'closed');return false;}
+  group.snapshotPaused=false;
   requestedSessions.add(session);setGroupState(session,'connecting');refreshHeaderStats();return true;
 }
 function resetSession(msg){
@@ -5368,14 +5389,28 @@ function resetSession(msg){
   }
   const wasActive=activeSession()===session;
   const wasSplitFocus=splitVisible&&focusedSplitSession===session;
-  closeSessionPanes(session);
+  const previousActive=wasActive?activeId:null;
+  const selected=selectedPaneBySession.get(session);
+  const previous=new Map(panesInSession(session).map(p=>[p.meta.paneId,p]));
   const group=ensureSessionGroup(session);
+  const sameLaunch=Number.isSafeInteger(msg.sessionCreated)&&msg.sessionCreated>0&&
+    group.sessionCreated===msg.sessionCreated;
+  // A reset replaces the terminal objects in one turn. An intermediate stage
+  // event would dispose the Reader and lose its pending send receipt.
+  closeSessionPanes(session,true,{render:false});
   group.incarnation=typeof msg.incarnation==='string'?msg.incarnation:null;
+  group.sessionCreated=msg.sessionCreated;
   group.attachGeneration=typeof msg.attachGeneration==='string'?msg.attachGeneration:null;
   closedByBackend.delete(session);
   requestedSessions.delete(session);attachedSessions.add(session);
   setGroupState(session,'live');
-  (Array.isArray(msg.panes)?msg.panes:[]).forEach(meta=>createPane(session,meta));
+  (Array.isArray(msg.panes)?msg.panes:[]).forEach(meta=>{
+    const old=previous.get(meta?.paneId);
+    const same=sameLaunch&&old&&/^\$[0-9]+$/.test(old.meta.sessionId)&&old.meta.sessionId===meta.sessionId;
+    createPane(session,meta,{render:false,readerOwner:same?old.readerOwner:undefined});
+    if(same&&meta.paneId===selected)selectedPaneBySession.set(session,selected);
+    if(same&&meta.paneId===previousActive)activeId=previousActive;
+  });
   refreshSessionGroup(session);
   const background=composerAttaching.has(session)&&pendingJump!==session;
   if(background)renderStage();
@@ -5387,7 +5422,9 @@ function resetSession(msg){
   else if(restart?.attached)renderStage();
   else if(wasSplitFocus)focusSplitSession(session);
   else if(!splitVisible&&(wasActive||pendingStageSession===session||
-    (activeId===null&&!paneWindowSelection&&!pendingStageSession)))focusSession(session);
+    (activeId===null&&!paneWindowSelection&&!pendingStageSession))){
+    if(!focusSession(session))focusStageFallback();
+  }
   else renderStage();
   document.dispatchEvent(new CustomEvent('oc:terminal-ready',{detail:session}));
 }
@@ -5554,7 +5591,7 @@ function jumpToSessionTarget(name,{forceFocus=false,reader=false}={}){
     else focusSession(name,{forceFocus});
     if(reader)conversationView.open(name);
   }
-  else if(decision.kind==='attach')requestAttach(name,true);
+  else if(decision.kind==='attach')requestAttach(name,true,{}, {retrySnapshot:true});
 }
 function jumpToAgent(name,event=null){
   selectAgent(name);
@@ -5619,7 +5656,9 @@ function fitPane(paneId){
   try{p.fit.fit();}catch(_){return;}
   restoreHostScrollState(p.host,scrollState);
   paintPaneBottomJump(p);
-  send({type:"resize",paneId,cols:p.term.cols,rows:p.term.rows});
+  const {cols,rows}=p.term;
+  const grid=cols+'x'+rows;
+  if(p.lastResizeRequest!==grid&&send({type:"resize",paneId,cols,rows}))p.lastResizeRequest=grid;
 }
 function fitVisible(){
   if(!dividerDragActive()&&!stageEl.parentElement.hasAttribute('data-prompt-resizing'))visiblePaneIds().forEach(fitPane);
@@ -5632,6 +5671,7 @@ function releaseSessionClaim(session,{resize=true}={}){
   panesInSession(session).forEach(pane=>{
     const paneId=pane&&pane.meta&&pane.meta.paneId;
     if(!paneId)return;
+    pane.lastResizeRequest=null;
     const windowId=pane.meta.windowId||paneId;
     if(releasedWindows.has(windowId))return;
     releasedWindows.add(windowId);
@@ -6448,14 +6488,22 @@ function handle(msg){
         const restart=permissionRestarts.get(msg.session);
         if(restart?.keepTab&&restart.waiting&&msg.incarnation&&msg.incarnation===restart.incarnation)break;
         const sessionGone=msg.sessionGone===true;
+        if(!sessionGone&&sessionGroups.get(msg.session)?.snapshotPaused)break;
         const exiting=pendingAgentExits.has(msg.session);
+        if(msg.recoverable===true&&!sessionGone&&!restart?.keepTab&&!exiting&&
+          (activeSession()===msg.session||splitSessions.includes(msg.session)||requestedSessions.has(msg.session))){
+          attachedSessions.delete(msg.session);
+          if(requestedSessions.has(msg.session)||requestAttach(msg.session,true))break;
+        }
         if(!sessionGone&&!restart?.keepTab&&!exiting)noteBackendClosed(msg.session);
         forgetSession(msg.session,{removeGroup:sessionGone&&!exiting,preserveAction:true});
       }
       break;
     case "error":
-      if(freshOutputIncomplete(msg))break;
+      if(terminalSnapshotOverflow(msg)||freshOutputIncomplete(msg))break;
       if(msg.session){
+        if(msg.message==='failed to claim tmux window')
+          panesInSession(msg.session).forEach(pane=>{pane.lastResizeRequest=null;});
         const wasRequesting=requestedSessions.delete(msg.session);
         const restart=permissionRestarts.get(msg.session);
         if(wasRequesting&&restart?.accepted&&typeof msg.message==='string')restart.attachError=msg.message;
@@ -11664,7 +11712,9 @@ function showSendGuard(verdict){
 }
 function captureComposerTarget(paneId=activeId){
   const pane=panes.get(paneId);
-  return pane?{paneId,pane,session:pane.session,socket,incarnation:sessionGroups.get(pane.session)?.incarnation}:null;
+  const group=sessionGroups.get(pane?.session);
+  return pane?{paneId,pane,session:pane.session,socket,tmuxSessionId:pane.meta.sessionId,
+    tmuxSessionCreated:group?.sessionCreated,incarnation:group?.incarnation}:null;
 }
 function composerTargetPresent(target){
   if(panes.get(target.paneId)===target.pane&&target.pane.session===target.session&&socket===target.socket)return true;
@@ -11672,7 +11722,7 @@ function composerTargetPresent(target){
   return false;
 }
 let promptSubmissionSequence=0,promptAttemptSequence=0,promptAckSequence=0;
-let readerReply=null,promptBusy=false;
+let readerReply=null,promptBusy=false,promptDraftRevision=0,promptRecipientRevision=0;
 const composerAcks=new Map(),composerAttaching=new Map(),lateAcks=new Map();
 /* An answer the cockpit has stopped waiting for is still proof of delivery. */
 const COMPOSER_ACK_GRACE=60000;
@@ -11719,9 +11769,9 @@ function markUnconfirmedSend(text,records){
   promptUnconfirmed.setAttribute('aria-label',detail);
   promptUnconfirmed.hidden=false;
 }
-function clearDeliveredDraft(name,text){
+function clearDeliveredDraft(name,text,ownsDraft){
   const held=promptInput.value.trim();
-  if(held!==text.trim()||!held&&!promptFiles.entries.length)return false;
+  if(!ownsDraft()||held!==text.trim()||!held&&!promptFiles.entries.length)return false;
   reportPromptOutcome(name,'delivered-not-cleared');
   hideUnconfirmedSend();
   pushPromptHistory(promptInput.value);
@@ -11739,6 +11789,7 @@ const REFUSAL_WORDING={
   'pane-locked':['terminal busy','Another send or read is using this terminal; send again in a moment.'],
   'paste-unavailable':['no multiline paste','This terminal cannot take a multiline paste. Send it as one line.'],
   'terminal-unavailable':['terminal unreachable','The terminal stopped answering. Check the pane, then send again.'],
+  'pane-not-attached':['terminal disconnected','Reopen this terminal before sending again.'],
   'antigravity-mcp-preparing':['still starting','Antigravity is still preparing its MCP servers; send again when it is ready.'],
   'load-buffer-failed':['terminal busy','The prompt could not be loaded into the terminal; send again.'],
   'invalid-pane':['terminal unavailable','The pane is gone or was replaced.'],
@@ -11850,8 +11901,11 @@ async function resolveComposerTarget(record,connection){
     composerAttaching.set(name,manualDetached.has(name));
     const reference=typeof record.mail_instance_id==='string'&&Number.isInteger(record.mail_agent_id)?
       {mail_instance_id:record.mail_instance_id,mail_agent_id:record.mail_agent_id}:{};
-    if(!requestAttach(name,false,reference)){composerAttaching.delete(name);return null;}
+    if(!requestAttach(name,false,reference,{retrySnapshot:true})){composerAttaching.delete(name);return null;}
   }
+  return waitForComposerAttach(name,record,connection);
+}
+function waitForComposerAttach(name,record,connection,paneId=null){
   return new Promise((resolve,reject)=>{
     const finish=()=>{
       clearTimeout(timer);
@@ -11861,7 +11915,8 @@ async function resolveComposerTarget(record,connection){
     const ready=event=>{
       if(event.detail!==name)return;
       finish();
-      resolve(sameRecipient(record)&&socket===connection?namedComposerTarget(name):null);
+      const target=paneId===null?namedComposerTarget(name):captureComposerTarget(paneId);
+      resolve(sameRecipient(record)&&socket===connection?target:null);
     };
     const failed=event=>{
       if(event.detail.session!==name)return;
@@ -11872,20 +11927,44 @@ async function resolveComposerTarget(record,connection){
     const timer=setTimeout(()=>{
       finish();
       reject(new ComposerAttachError('terminal-attach-timeout','Terminal connection timed out'));
-    },4500);
+    },paneId===null?4500:10000);
     document.addEventListener('oc:terminal-ready',ready);
     document.addEventListener('oc:terminal-attach-error',failed);
   });
 }
-function trackPrompt(target,text,displayText=text,attachments=[]){
+async function recoverComposerTarget(record,previous,connection,stillValid){
+  // A legacy pane can move to another tmux session without changing its ID.
+  const sessionId=previous.tmuxSessionId;
+  if(typeof sessionId!=='string'||!/^\$[0-9]+$/.test(sessionId)||
+     !/^%[0-9]+$/.test(previous.paneId)||socket!==connection||!stillValid()||!sameRecipient(record))return null;
+  const name=record.name;
+  let target=captureComposerTarget(previous.paneId);
+  if(!attachedSessions.has(name)||!target?.incarnation||target.incarnation===previous.incarnation){
+    if(!requestedSessions.has(name)){
+      attachedSessions.delete(name);
+      if(!requestAttach(name))return null;
+    }
+    target=await waitForComposerAttach(name,record,connection,previous.paneId);
+  }
+  return target?.paneId===previous.paneId&&target.session===name&&target.tmuxSessionId===sessionId&&
+    target.incarnation&&socket===connection&&
+    stillValid(target)&&sameRecipient(record,target)?target:null;
+}
+function trackPrompt(target,text,displayText=text,attachments=[],singleDraft=false){
   const submittedAt=Date.now();
   const attemptId=submittedAt+':attempt:'+(++promptAttemptSequence);
   const notify=(type,detail={})=>document.dispatchEvent(new CustomEvent(type,{detail:{attemptId,name:target.session,...detail}}));
   const {top,right,width}=promptInput.getBoundingClientRect();
-  notify('oc:prompt-sending',{text,displayText,attachments,startedAt:submittedAt,origin:{top,right,width}});
+  const bar=singleDraft?promptInput.closest('.promptbar'):null;
+  // Keep the draft intact until delivery is confirmed. While its Reader
+  // receipt is visible, display that copy instead of duplicating the input.
+  const release=()=>bar?.classList.remove('reader-send-pending');
+  const onPresented=bar?()=>bar.classList.add('reader-send-pending'):null;
+  notify('oc:prompt-sending',{text,displayText,attachments,startedAt:submittedAt,origin:{top,right,width},onPresented});
   return {
-    cancel:()=>notify('oc:prompt-send-cancelled'),
+    cancel:()=>{release();notify('oc:prompt-send-cancelled');},
     publish:count=>{
+      release();
       document.dispatchEvent(new CustomEvent('oc:tour-action',{detail:{id:'talk',name:target.session}}));
       notify('oc:prompt-submitted',{text,displayText,submittedAt,id:submittedAt+':'+(++promptSubmissionSequence),broadcastCount:count});
     },
@@ -11898,6 +11977,15 @@ function clearSentDraft(text){
 async function sendPreparedPrompt(records,draft,compose,stillValid,entries,explicit,documentQuote){
   const clip=document.getElementById('promptClip');
   const connection=socket;
+  const draftRevision=promptDraftRevision,referenceVersion=readerReply?.version??0;
+  const recipientRevision=promptRecipientRevision;
+  const recipientsUnchanged=()=>promptRecipientRevision===recipientRevision;
+  const ownsDraft=()=>{
+    const files=promptFiles.entries;
+    return promptInput.value===draft&&promptDraftRevision===draftRevision&&(readerReply?.version??0)===referenceVersion&&
+      recipientsUnchanged()&&(explicit||activeSession()===records[0].name)&&
+      files.length===entries.length&&entries.every((entry,index)=>files[index]===entry);
+  };
   promptBusy=true;promptInput.readOnly=true;clip.disabled=true;promptCard.refresh();promptRecipients.close();closeSlashMenu();
   hideRefusalNotice();
   const results=[];
@@ -11907,8 +11995,8 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
     for(const record of records){
       let status='refused',reason=null,receipt=null,problem='',originalPath=false;
       try{
-        const target=await resolveComposerTarget(record,connection);
-        const valid=()=>socket===connection&&sameRecipient(record,target)&&composerTargetPresent(target)&&stillValid();
+        let target=await resolveComposerTarget(record,connection);
+        const valid=()=>socket===connection&&sameRecipient(record,target)&&composerTargetPresent(target)&&stillValid(target);
         if(!target){
           const changed=socket!==connection||!sameRecipient(record);
           logUnroutedPrompt(record.name,changed?'target-changed':'target-unavailable');
@@ -11957,12 +12045,20 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         if(documentQuote&&!formatted){problem='The quote and input do not fit';continue;}
         const text=formatted?formatted.prefix+body:compose(body,record).replace(/^(\/[\p{L}\p{N}_.:-]+)[ \t]+$/u,'$1');
         if(formatted&&inspectPrompt(text,record.vocabulary)){problem='Invalid document reply';continue;}
-        receipt=trackPrompt(target,text,formatted?formatted.prefix+record.draft:compose(record.draft,record),entries);
-        const reply=await requestComposerInput(target,{type:'submit-prompt',data:text},late=>{
-          // The terminal answered after the cockpit stopped waiting: the prompt
-          // is where the user thought it was, so the held text must go.
-          if(late.status==='accepted'||late.status==='sent')clearDeliveredDraft(record.name,draft);
-        });
+        receipt=trackPrompt(target,text,formatted?formatted.prefix+record.draft:compose(record.draft,record),entries,records.length===1);
+        const onLate=late=>{
+          if(records.length===1&&(late.status==='accepted'||late.status==='sent'))
+            clearDeliveredDraft(record.name,draft,ownsDraft);
+        };
+        const message={type:'submit-prompt',data:text};
+        let reply=await requestComposerInput(target,message,onLate);
+        if(reply.status==='refused'&&['pane-not-attached','terminal-unavailable'].includes(reply.reason)){
+          const recovered=await recoverComposerTarget(record,target,connection,stillValid);
+          if(recovered&&recovered.pane.meta.sessionId===target.tmuxSessionId){
+            target=recovered;
+            if(valid())reply=await requestComposerInput(target,message,onLate);
+          }
+        }
         status=reply.status;reason=reply.reason;
         if(status==='completion-mismatch'){
           status='refused';problem='Terminal selected a different slash command';
@@ -11990,7 +12086,6 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
     const sent=results.filter(result=>result.status==='accepted');
     const refused=results.filter(result=>result.status==='refused');
     const unknown=results.filter(result=>result.status==='unknown');
-    sent.forEach(({receipt})=>receipt?.publish(sent.length));
     const names=entries=>entries.map(record=>record.problem?record.name+' ('+record.problem+')':record.name).join(', ');
     const summary=[
       sent.length?'Sent to '+names(sent):'',
@@ -12001,15 +12096,17 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
     showToast(summary,Boolean(refused.length||unknown.length),7000);
     if(summary.length>70)toastEl.classList.add('multiline');
     if(refused.length||unknown.length){
-      if(explicit)promptRecipients.set(results.filter(record=>record.status!=='accepted').map(record=>record.name));
+      if(explicit&&recipientsUnchanged())promptRecipients.set(results.filter(record=>record.status!=='accepted').map(record=>record.name));
       if(sent.length)pushPromptHistory(draft);
       // Delivery is not "nothing happened": keep the text, but mark it and keep
       // the same text from going out again by reflex.
       if(unknown.length)markUnconfirmedSend(draft,unknown);
       if(refused.length)showRefusalNotice(refused);
     }else{
-      hideUnconfirmedSend();hideRefusalNotice();promptRecipients.set([]);clearSentDraft(draft);
+      hideUnconfirmedSend();hideRefusalNotice();
+      if(ownsDraft()){promptRecipients.set([]);clearSentDraft(draft);}
     }
+    sent.forEach(({receipt})=>receipt?.publish(sent.length));
   }catch(error){
     showToast(String(error?.message||error),true);
   }finally{
@@ -12040,7 +12137,9 @@ function sendPrompt(opts={}){
   if(action){showToast(`${action} ${OrreryDemo.mask(target.session)}…`);return;}
   if(!target&&!names.length){showToast('Select an agent first.',true);return;}
   const referenceGuard=readerReply?.guard(names);
-  if(referenceGuard&&!referenceGuard(target))return;
+  const referenceTarget=names.length===1?namedComposerTarget(names[0]):target;
+  const stillValid=(selected=referenceTarget)=>!referenceGuard||referenceGuard(names.length>1?referenceTarget:selected);
+  if(!stillValid())return;
   const documentQuote=readerReply?.document;
   if(documentQuote&&!OrreryConversationDocument.formatQuote(documentQuote,draft)){
     showToast('The quote and input do not fit',true);return;
@@ -12065,7 +12164,7 @@ function sendPrompt(opts={}){
     const mode=promptRecipients.visibility;
     const recipients=mode==='visible'&&names.length>1?records.filter(record=>sameRecipient(record)).map(record=>record.name):[];
     const compose=(value,record)=>plain+OrreryPromptRecipients.recipientPrefix(mode,recipients,record.name,draft)+value;
-    return sendPreparedPrompt(records,draft,compose,()=>!referenceGuard||referenceGuard(target),entries,Boolean(names.length),documentQuote);
+    return sendPreparedPrompt(records,draft,compose,stillValid,entries,Boolean(names.length),documentQuote);
   }
 }
 async function sendInterrupt(){
@@ -12094,6 +12193,7 @@ const promptRecipients=OrreryPromptRecipients.mount({
     return provider?{src:providerLogoSrc(provider.asset),label:provider.label}:null;
   },
   onChange:()=>{
+    promptRecipientRevision++;
     promptRecipientPins=new Map(promptRecipients.names.map(name=>{
       const previous=promptRecipientPins.get(name),agent=currentAgentNamed(name);
       return [name,previous||{name,created:agent?.created,mail_instance_id:agent?.mail_instance_id,mail_agent_id:agent?.mail_agent_id}];
@@ -12300,6 +12400,7 @@ function applySlash(i){
   saveDraft();closeSlashMenu();promptInput.focus();
 }
 promptInput.addEventListener('input',()=>{
+  promptDraftRevision++;
   histIndex=-1;hideSendGuard();saveDraft();
   if(promptRecipients.update())closeSlashMenu();else updateSlashMenu();
 });
@@ -12559,7 +12660,7 @@ const conversationView=(()=>{
         getContext:(selected)=>{const name=selected||activeSession(),paneId=paneIdForSession(name);
           return {...(currentAgents.find(a=>a.name===name)||{name}),terminalPaneId:paneId,...readerActivity.current(panes.get(paneId))};},
         getSlots:()=>splitVisible?splitSessions.map(name=>({name,host:splitCells.get(name),controlHost:splitCells.get(name)?._actions})).filter(slot=>slot.host?.isConnected):[],
-        getOwner:name=>panes.get(paneIdForSession(name)),
+        getOwner:name=>panes.get(paneIdForSession(name))?.readerOwner,
         activate:name=>focusSplitSession(name),
         jumpToEvent:jumpConversationEvent,
         openExternalUrl,

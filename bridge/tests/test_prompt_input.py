@@ -667,16 +667,17 @@ async def test_receipt_is_bound_to_pane_session_and_bridge_incarnation(tmp_path,
         sent.append((args, kwargs))
         return 'accepted'
 
-    bridge = SimpleNamespace(panes={'%1': object()}, send_input=record, submit_prompt=record,
-                             _incarnation='a' * 32, config=SimpleNamespace(session='Fixture', tmux_bin='tmux'))
-    manager = backend.SessionBridgeManager('tmux', history_dir=tmp_path)
-    manager.states['Fixture'] = SimpleNamespace(bridge=bridge)
     replies = []
 
     async def reply(value):
         replies.append(value)
 
     peer = SimpleNamespace(send_json=reply)
+    bridge = SimpleNamespace(panes={'%1': object()}, send_input=record, submit_prompt=record,
+                             _closed=False, clients=(peer,), _incarnation='a' * 32,
+                             config=SimpleNamespace(session='Fixture', tmux_bin='tmux'))
+    manager = backend.SessionBridgeManager('tmux', history_dir=tmp_path)
+    manager.states['Fixture'] = SimpleNamespace(bridge=bridge)
     packet = dict(type='input', session='Fixture', paneId='%1', incarnation='a' * 32, inputAck='1:1', data='\r')
     await manager.handle_message(peer, {'Fixture'}, dict(packet, incarnation='b' * 32))
     await manager.handle_message(peer, set(), packet)
@@ -714,7 +715,7 @@ async def test_refusal_reason_travels_with_the_receipt(tmp_path):
                   incarnation='a' * 32, inputAck='1:5', data='fixture text')
     for write in (refuse, accept):
         manager.states['Fixture'] = SimpleNamespace(bridge=SimpleNamespace(
-            panes={'%1': object()}, submit_prompt=write, _incarnation='a' * 32,
+            panes={'%1': object()}, submit_prompt=write, _closed=False, clients=(peer,), _incarnation='a' * 32,
             config=SimpleNamespace(session='Fixture', tmux_bin='tmux')))
         await manager.handle_message(peer, {'Fixture'}, packet)
     assert replies == [
