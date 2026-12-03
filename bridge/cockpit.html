@@ -1001,7 +1001,8 @@
   #promptSendOptions[hidden],.prompt-send-menu[hidden]{display:none}
   #promptSendOptions{border:1px solid var(--theme-border-control,var(--prompt-strong));border-radius:50%;
     background:transparent;color:var(--ink)}
-  #promptSendOptions:hover:not(:disabled){background:var(--prompt-middle)}
+  #promptSendOptions:hover:not(:disabled,[aria-disabled="true"]){background:var(--prompt-middle)}
+  #promptSendOptions[aria-disabled="true"]:not(:disabled){opacity:.42;cursor:not-allowed}
   #promptSendOptions:is([aria-expanded="true"],[data-current-turn]){
     background:var(--panel-2);border-color:var(--amber);color:var(--amber)}
   .prompt-send-chevron{width:9px;height:9px;border:solid currentColor;border-width:0 2px 2px 0;
@@ -11776,21 +11777,40 @@ function sameSteerTarget(a,b){
   return Boolean(a&&b&&a.pane===b.pane&&a.paneId===b.paneId&&a.session===b.session&&
     a.incarnation===b.incarnation&&a.socket===b.socket);
 }
-function plainSteerDraft(text){
-  return Boolean(text&&text===text.trim()&&!/^[\x2f!$>]/u.test(text)&&
-    !/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(text)&&new TextEncoder().encode(text).length<=4096);
-}
-function availableSteerTarget(){
+function workingSteerTarget(){
   const names=promptRecipients.names;
-  if(names.length>1||promptFiles.entries.length||promptFiles.pending||readerReply?.hasReference||
-    (promptInput.value&&!plainSteerDraft(promptInput.value)))return null;
-  const target=names.length?namedComposerTarget(names[0]):captureComposerTarget();
-  if(!target?.incarnation||target.socket?.readyState!==WebSocket.OPEN)return null;
-  const agent=currentAgentNamed(target.session);
-  if(agent?.running!==true||agent.act_state!=='work'||!(agent.harness||agent.program||agent.cmd)||
-    !STEER_PROGRAMS.has(targetProgram(target.session))||pendingAgentAction(target.session)||
-    readerApproval?.question(target))return null;
-  return target;
+  const targets=names.length?names.map(namedComposerTarget):[captureComposerTarget()];
+  return targets.find(target=>{
+    if(!target?.incarnation||target.socket?.readyState!==WebSocket.OPEN)return false;
+    const agent=currentAgentNamed(target.session);
+    return agent?.running===true&&agent.act_state==='work'&&(agent.harness||agent.program||agent.cmd)&&
+      STEER_PROGRAMS.has(targetProgram(target.session));
+  })||null;
+}
+function steerBlockReason(target){
+  if(promptRecipients.names.length>1)return 'Current turn requires a single recipient.';
+  if(pendingAgentAction(target.session))return 'Wait for the terminal action to finish before sending to the current turn.';
+  if(readerApproval?.question(target))return 'Answer the terminal question before sending to the current turn.';
+  // An explicit negative signal can disable the control. The host verifies live proof on every send.
+  if(targetProgram(target.session)==='agy'&&currentAgentNamed(target.session)?.agy_steer_available===false){
+    return 'Current turn requires verified Antigravity send settings.';
+  }
+  if(promptFiles.entries.length||promptFiles.pending)return 'Attachments require Queue (normal send).';
+  if(readerReply?.hasReference)return 'Reference Reply requires Queue (normal send).';
+  const text=promptInput.value.trim();
+  if(/^[\x2f!$>]/u.test(text))return 'Current turn accepts plain text only. Commands and quotes require Queue.';
+  if(/[\r\n\p{Zl}\p{Zp}]/u.test(text))return 'Current turn accepts one line. Multiline drafts require Queue.';
+  if(/[\p{Cc}\p{Cf}\p{Cs}]/u.test(text))return 'Current turn cannot send drafts with control or invisible formatting characters.';
+  if(new TextEncoder().encode(text).length>4096)return 'Current turn accepts up to 4,096 bytes.';
+  return '';
+}
+function availableSteerTarget(target=workingSteerTarget()){
+  return target&&promptInput.value.trim()&&!steerBlockReason(target)?target:null;
+}
+function promptSendMenuTarget(delivery){
+  const target=workingSteerTarget();
+  if(delivery==='queue'&&sameSteerTarget(selectedSteerTarget,target)&&steerBlockReason(target))return target;
+  return availableSteerTarget(target);
 }
 function closePromptSendMenu(restoreFocus=false){
   promptSendMenuBinding=null;
@@ -11802,24 +11822,43 @@ function promptSendMenuMatches(target){
   return promptSendMenuBinding?.activeId===activeId&&sameSteerTarget(promptSendMenuBinding?.target,target);
 }
 function refreshPromptSendOptions(pending){
-  const target=availableSteerTarget();
+  const target=workingSteerTarget();
+  const reason=target?steerBlockReason(target):'';
+  const unavailable=reason||(!promptInput.value.trim()?'Enter a message to send to the current turn.':'');
   const toggle=composerSendMode==='mode-toggle';
   if(!toggle||!sameSteerTarget(selectedSteerTarget,target))selectedSteerTarget=null;
+  const queueOnly=Boolean(selectedSteerTarget&&reason);
+  const optionsDisabled=pending||Boolean(unavailable&&!queueOnly);
   promptSendOptions.hidden=!target;
-  promptSendOptions.disabled=pending;
+  // Keep the reason reachable by keyboard and pointer when a draft blocks Steer.
+  promptSendOptions.disabled=pending&&!unavailable;
+  promptSendOptions.setAttribute('aria-disabled',String(optionsDisabled));
   promptSendOptions.toggleAttribute('data-current-turn',Boolean(selectedSteerTarget));
   promptSendOptions.toggleAttribute('data-pending',promptSteerPending);
-  const label=promptSteerPending?'Sending to current turn':toggle?
-    `Send options (${selectedSteerTarget?'Current turn':'Queue'})`:'Send options';
-  promptSendOptions.title=label;promptSendOptions.setAttribute('aria-label',label);
-  promptSendQueue.disabled=promptSendCurrent.disabled=pending||(!toggle&&!plainSteerDraft(promptInput.value));
+  const label=promptSteerPending?'Sending to current turn':unavailable||(toggle?
+    `Send options (${selectedSteerTarget?'Current turn':'Queue'})`:'Send options');
+  if(promptSendOptions.dataset.tip!==label){
+    promptSendOptions.title=label;
+    promptSendOptions.setAttribute('aria-label',label);
+    promptSendOptions.dataset.tip=label;
+    if(promptSendOptions.hasAttribute('aria-describedby')){
+      if(target)window.OrreryTooltip?.show(promptSendOptions);
+      else window.OrreryTooltip?.hide();
+    }
+  }
+  if(!promptSendMenu.hidden&&(optionsDisabled||!promptSendMenuMatches(target))){
+    closePromptSendMenu(promptSendMenu.contains(document.activeElement));
+  }
+  const focusQueue=queueOnly&&!promptSendMenu.hidden&&document.activeElement===promptSendCurrent;
+  promptSendQueue.disabled=optionsDisabled;
+  promptSendCurrent.disabled=pending||Boolean(unavailable);
+  if(focusQueue)promptSendQueue.focus({preventScroll:true});
   for(const [button,selected] of [[promptSendQueue,!selectedSteerTarget],[promptSendCurrent,Boolean(selectedSteerTarget)]]){
     if(toggle)button.setAttribute('aria-pressed',String(selected));else button.removeAttribute('aria-pressed');
   }
-  if(!promptSendMenu.hidden&&(pending||!promptSendMenuMatches(target))){
-    closePromptSendMenu(promptSendMenu.contains(document.activeElement));
-  }
-  return promptSteerPending?'Sending to current turn':selectedSteerTarget?'Send to current turn':null;
+  const steerBlocked=queueOnly&&Boolean(promptInput.value.trim()||promptFiles.entries.length);
+  const sendTitle=promptSteerPending?'Sending to current turn':steerBlocked?reason:selectedSteerTarget?'Send to current turn':null;
+  return {sendTitle,steerBlocked};
 }
 function composerTargetPresent(target){
   if(panes.get(target.paneId)===target.pane&&target.pane.session===target.session&&socket===target.socket)return true;
@@ -12251,7 +12290,7 @@ function sendPrompt(opts={}){
   const requestedSteerTarget=opts.expectedSteerTarget||(!opts.delivery?selectedSteerTarget:null);
   const wantsSteer=opts.delivery==='steer'||(!opts.delivery&&Boolean(selectedSteerTarget));
   const steerTarget=wantsSteer?availableSteerTarget():null;
-  if(wantsSteer&&(!steerTarget||!plainSteerDraft(draft)||
+  if(wantsSteer&&(!steerTarget||
     (requestedSteerTarget&&!sameSteerTarget(requestedSteerTarget,steerTarget)))){
     promptCard.refresh();showToast('Current turn is no longer available',true);return;
   }
@@ -12267,7 +12306,8 @@ function sendPrompt(opts={}){
     showToast('The quote and input do not fit',true);return;
   }
   const records=(names.length?names:[target.session]).map(name=>({
-    ...promptRecipientPins.get(name),name,target:names.length?namedComposerTarget(name):target,singlePane:!names.length,vocabulary:composerVocabulary(name),draft,
+    ...promptRecipientPins.get(name),name,target:names.length?namedComposerTarget(name):target,singlePane:!names.length,
+    vocabulary:composerVocabulary(name),draft:steerTarget?draft.trim():draft,
   }));
   const verdicts=opts.bypassGuard||documentQuote?[]:records.map(record=>inspectPrompt(draft,record.vocabulary));
   const problem=verdicts.find(Boolean);
@@ -12345,8 +12385,9 @@ const promptCard=OrreryPromptComposer.mount({
     const names=promptRecipients.names;
     const changing=names.length?names.every(name=>pendingAgentAction(name)):Boolean(pendingAgentAction(pane?.session||pendingStageSession));
     const pending=promptBusy||promptFiles.pending||changing;
+    const {sendTitle,steerBlocked}=refreshPromptSendOptions(pending);
     return {label:names.length>1?`${names.length} agents`:names[0]||pane?.session,
-      count:names.length,explicit:names.length>0,pending,sendTitle:refreshPromptSendOptions(pending),
+      count:names.length,explicit:names.length>0,pending:pending||steerBlocked,sendTitle,
       hasFiles:promptFiles.entries.length>0,
       working:agent?.running===true&&agent.act_state==='work'};
   },
@@ -12376,18 +12417,21 @@ document.addEventListener('oc:reader-connection',()=>{
 });
 new MutationObserver(()=>promptCard.refresh()).observe(promptInput.closest('.promptbar'),{attributes:true,attributeFilter:['class']});
 promptSendOptions.addEventListener('click',()=>{
+  if(promptSendOptions.getAttribute('aria-disabled')==='true')return;
   if(!promptSendMenu.hidden){closePromptSendMenu();return;}
-  const target=availableSteerTarget();
+  const target=promptSendMenuTarget('queue');
   if(!target)return;
   closeSlashMenu();promptRecipients.close();
   promptSendMenuBinding={activeId,target};
   promptSendMenu.hidden=false;promptSendOptions.setAttribute('aria-expanded','true');
-  const choice=selectedSteerTarget?promptSendCurrent:promptSendQueue;
+  const choice=selectedSteerTarget&&!promptSendCurrent.disabled?promptSendCurrent:promptSendQueue;
   if(!choice.disabled)choice.focus({preventScroll:true});
 });
 function choosePromptDelivery(delivery){
+  const choice=delivery==='steer'?promptSendCurrent:promptSendQueue;
+  if(choice.disabled)return;
   const target=promptSendMenuBinding?.target;
-  const matches=promptSendMenuMatches(availableSteerTarget());
+  const matches=promptSendMenuMatches(promptSendMenuTarget(delivery));
   closePromptSendMenu();
   if(!matches||promptBusy){promptCard.refresh();return;}
   promptInput.focus({preventScroll:true});
