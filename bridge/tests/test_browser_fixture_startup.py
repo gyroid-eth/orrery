@@ -26,6 +26,25 @@ def process(code=None):
     return SimpleNamespace(poll=lambda: code, args=["fixture-chrome"])
 
 
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_direct_fixture_chromium_flags(platform, tmp_path):
+    from test_snapshot_pane_modes_browser import _chrome_command
+
+    command = _chrome_command("fixture-chrome", tmp_path, 1234, platform=platform)
+
+    assert command[0] == "fixture-chrome"
+    assert command[-1] == "about:blank"
+    assert {
+        "--headless=new", "--use-mock-keychain", "--password-store=basic",
+        "--no-sandbox", "--disable-gpu", "--remote-debugging-port=1234",
+        "--window-size=1400,900", f"--user-data-dir={tmp_path}",
+        "--no-first-run", "--no-default-browser-check", "--disable-sync",
+        "--disable-background-networking", "--disable-component-update",
+        "--disable-default-apps", "--disable-extensions",
+    } <= set(command[1:-1])
+    assert ("--disable-dev-shm-usage" in command[1:-1]) == (platform == "linux")
+
+
 def test_first_start_can_take_over_ten_seconds_before_a_page_is_ready(clock, monkeypatch, tmp_path):
     page = {"type": "page", "webSocketDebuggerUrl": "ws://fixture/page"}
 

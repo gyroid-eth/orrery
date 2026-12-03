@@ -136,6 +136,8 @@ jobs:
         id: bridge
         if: ${{ !cancelled() }}
         working-directory: bridge
+        env:
+          ORRERY_TEST_CDP_TIMEOUT: "60"
         run: python -m pytest -q -rs --junitxml="$RUNNER_TEMP/ci-test-reports/bridge.xml" tests
 
       # Not named test_*, so the step above does not collect it. Its v2
