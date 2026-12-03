@@ -1466,6 +1466,15 @@
   .settings-row-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
   .settings-row-name{color:var(--ink);font-size:12px;letter-spacing:.008em}
   .settings-value{color:var(--amber);font-size:11.5px;font-family:var(--mono);font-variant-numeric:tabular-nums}
+  .spawn-browser-settings{
+    margin:0 22px 12px;padding:0;color:var(--amber);font:inherit;font-size:12px;
+    background:none;border:0;cursor:pointer;text-decoration:underline;text-underline-offset:2px;
+  }
+  .spawn-browser-settings:focus-visible{outline:1px solid var(--amber);outline-offset:3px}
+  #spawnStatus.spawn-browser-approval{color:var(--amber)}
+  #browserSettingsReadiness[data-approval="true"]{color:var(--amber)}
+  .settings-login-profiles{margin:0;padding:0;list-style:none}
+  .settings-login-profiles li{display:flex;align-items:center;justify-content:space-between;gap:12px}
   .settings-help{color:var(--ink-faint);font-size:10.5px;line-height:1.5;letter-spacing:.012em}
   .settings-body .modal-btn{
     padding:7px 12px;border-radius:7px;font-size:11.5px;letter-spacing:.01em;text-transform:none;
@@ -2072,6 +2081,30 @@
         <div class="settings-help" id="demoMaskWordsHelp">Comma-separated, kept in this browser. A word of Latin letters is masked as a whole word in any case; a word in another script (日本語) wherever it appears. In demo mode this field shows its own words masked too.</div>
       </div>
     </section>
+    <section data-settings-block="browser" data-settings-label="Browser" aria-labelledby="browserSettingsTitle">
+      <div class="settings-section-title" id="browserSettingsTitle">Browser</div>
+      <p class="settings-help" id="browserSettingsStatus" role="status"></p>
+      <div class="settings-row" id="personalBrowserSetting" hidden>
+        <label class="settings-toggle-row" for="personalBrowserSelect">
+          <span class="settings-row-name">My Browser</span>
+          <select class="settings-select" id="personalBrowserSelect"></select>
+        </label>
+        <p class="settings-help" id="browserSettingsReadiness" role="status"></p>
+      </div>
+      <div class="settings-row" id="browserEgoSettings" hidden>
+        <div class="settings-row-name">ego lite profiles</div>
+        <label class="settings-toggle-row" for="browserPublicProfile"><span>Public profile</span>
+          <select class="settings-select" id="browserPublicProfile"></select></label>
+        <span id="browserLoginProfilesLabel">Login profiles</span>
+        <ul class="settings-login-profiles" id="browserLoginProfiles" aria-labelledby="browserLoginProfilesLabel"></ul>
+        <div class="settings-toggle-row">
+          <select class="settings-select" id="browserLoginProfile" aria-label="Choose a login profile"></select>
+          <button type="button" class="modal-btn" id="browserLoginAdd">Add login profile</button>
+        </div>
+        <button type="button" class="oc-btn oc-btn--standard oc-btn--s oc-btn--auto oc-btn--text" id="browserEgoSave">Save profiles</button>
+        <p class="settings-help" id="browserEgoStatus" role="status"></p>
+      </div>
+    </section>
     <section data-settings-block="phone" data-settings-label="Phone" aria-labelledby="phoneSettingsTitle">
       <div class="settings-section-title" id="phoneSettingsTitle">Phone<span class="phone-badge" id="phoneBadge" hidden></span></div>
       <div id="phoneSettings"><div class="settings-help">Checking phone access…</div></div>
@@ -2288,6 +2321,7 @@
         <button class="oc-btn oc-btn--primary oc-btn--l oc-btn--auto oc-btn--text spawn-submit" id="spawnSubmit" type="submit" title="Launch (⌘↵)" disabled>Launch<span id="spawnLaunchFill" aria-hidden="true"></span></button>
       </div>
       <div class="spawn-status" id="spawnStatus" role="alert" hidden></div>
+      <button type="button" class="spawn-browser-settings" id="spawnBrowserSettings" hidden>Browser Settings ↗</button>
       <div class="spawn-status spawn-ego-notice" id="spawnEgoNotice" role="status" hidden></div>
     </div>
     <section class="spawn-sheet" id="spawnNameSheet" aria-label="Agent name" hidden>
@@ -7832,7 +7866,7 @@ rosterBulkReboot.addEventListener('click',runBulkReboot);
 
 const AGENT_DETAIL_HARNESSES=new Map([['claude','Claude Code'],['codex','Codex CLI'],['dsh','dsh'],['hermes','Hermes'],['antigravity','Antigravity']]);
 const AGENT_DETAIL_COMPUTER=new Map([['off','Off'],['view','View'],['control','Control']]);
-const AGENT_DETAIL_BROWSER=new Map([['off','Off'],['temporary','Temporary Chrome'],['personal','My Chrome']]);
+const AGENT_DETAIL_BROWSER=new Map([['off','Off'],['temporary','Temporary Chrome'],['personal','My Browser']]);
 const AGENT_DETAIL_BROWSER_SHORT=new Map([['temporary','Temp']]);
 const STANDALONE_PERMISSION_API=46;
 const PERMISSION_CONTROLS_API=54;
@@ -8678,8 +8712,18 @@ async function changeAgentPermission(original,key,value,sameValue=false){
     const fields=['history_session_id','harness_kind','parent_state','project_key','permission_managed_launch',
       'created','running','category','program','session_action_revision','computer_use','browser_use','browser_mode','permission_batch'];
     const expected=Object.fromEntries(fields.filter(field=>original[field]!==undefined).map(field=>[field,original[field]]));
+    const newPersonal=!sameValue&&(browserMode&&value==='personal'||key==='permissions'&&value?.browser_mode==='personal');
+    let personal_browser;
+    if(api>=72&&newPersonal){
+      const prefs=await fetchBrowserSettings('/telemetry/browser-prefs');
+      if(prefs.managed_personal_browser===true){
+        if(!isCockpitBrowserId(prefs.personal_browser))throw new Error('Choose My Browser in Settings first');
+        personal_browser=prefs.personal_browser;
+      }
+    }
     const result=await postBulkAgentAction('session-action',{
       session:name,action:browserMode?'browser_mode':key,value,api,expected,
+      ...(personal_browser?{personal_browser}:{}),
     });
     if(tab){tab.accepted=true;reconnectPermissionRestartTab(name,tab);}
     const warning=typeof result.warning==='string'?OrreryDemo.mask(result.warning):'';
@@ -9936,14 +9980,14 @@ const spawnDirResults=document.getElementById('spawnDirResults');
 const spawnDirSearchStatus=document.getElementById('spawnDirSearchStatus');
 let spawnDirPath='',spawnDirHome='',spawnDirBrowsePath='',spawnDirBrowseEpoch=0,spawnDirDefaultEpoch=0;
 let spawnDirChildren=[],spawnDirSearchEpoch=0,spawnDirSearchTimer,spawnDirActive=-1;
+const spawnDirResultPaths=new WeakMap();
 function renderSpawnDirPath(){
   const label=document.getElementById('spawnDirSelected');
   const path=spawnDirPath.replace(/\/+$/,'')||(spawnDirPath?'/':'');
-  label.toggleAttribute('data-demo-path',Boolean(path));
-  label.textContent=path&&path===spawnDirHome?'~':path.split('/').at(-1)||path||'Folder';
-  spawnDirButton.dataset.demoPathValue=spawnDirPath;
-  spawnDirButton.title=spawnDirPath||'Folder';
-  spawnDirButton.setAttribute('aria-label',spawnDirPath?'Folder: '+spawnDirPath:'Folder');
+  const demo=globalThis.OrreryDemo?.on&&Boolean(path);
+  label.textContent=demo?'Workspace':path&&path===spawnDirHome?'~':path.split('/').at(-1)||path||'Folder';
+  spawnDirButton.title=demo?'Workspace':spawnDirPath||'Folder';
+  spawnDirButton.setAttribute('aria-label',demo?'Workspace':spawnDirPath?'Folder: '+spawnDirPath:'Folder');
 }
 function openSpawnDirPicker(){
   if(spawnOpenSheet===spawnDirSheet){dismissSpawnSheet(true);return;}
@@ -9977,11 +10021,12 @@ function renderSpawnDirResults(entries,status='',activePath,select=false){
   spawnDirResults.replaceChildren();
   entries.forEach(({path,label},index)=>{
     const row=document.createElement('button');row.type='button';row.tabIndex=-1;
-    row.id='spawnDirResult'+index;row.className='dir-search-result';row.title=path;
-    row.dataset.demoPathValue=path;
+    const demo=globalThis.OrreryDemo?.on;
+    row.id='spawnDirResult'+index;row.className='dir-search-result';row.title=demo?'Folder '+(index+1):path;
+    spawnDirResultPaths.set(row,path);
     row.setAttribute('role','option');row.dataset.current=String(path===spawnDirPath);
     row.append(spawnIcon('folder'));
-    const name=document.createElement('span');name.dataset.demoPath='';name.textContent=label;row.append(name);
+    const name=document.createElement('span');name.textContent=demo?row.title:label;row.append(name);
     row.addEventListener('mousedown',event=>event.preventDefault());
     row.addEventListener('click',()=>browseDir(path,select));
     spawnDirResults.append(row);
@@ -9999,7 +10044,7 @@ function updateSpawnDirSearch(){
   const query=spawnDirSearch.value.trim(),under=spawnDirBrowsePath;
   spawnDirUse.hidden=Boolean(query);
   if(!query){renderSpawnDirResults(spawnDirChildren);return;}
-  const activePath=spawnDirResults.children[spawnDirActive]?.dataset.demoPathValue;
+  const activePath=spawnDirResultPaths.get(spawnDirResults.children[spawnDirActive]);
   renderSpawnDirResults([]);
   if(!under)return;
   spawnDirSearchTimer=setTimeout(async()=>{
@@ -10055,7 +10100,12 @@ const spawnBrowserUse=document.getElementById('spawnBrowserUse');
 const spawnComputerMenu=document.getElementById('spawnComputerMenu');
 const spawnBrowserMenu=document.getElementById('spawnBrowserMenu');
 const spawnComputerLabels={off:'Off',view:'View',control:'Control'};
-const spawnBrowserLabels={off:'Off',temporary:'Temporary Chrome',personal:'My Chrome',ego:'ego lite'};
+const spawnBrowserLabels={off:'Off',temporary:'Temporary Chrome',personal:'My Browser',ego:'ego lite'};
+const cockpitBrowserNames=Object.freeze({chrome:'Google Chrome',brave:'Brave Browser',edge:'Microsoft Edge'});
+function isCockpitBrowserId(id){
+  return typeof id==='string'&&Object.hasOwn(cockpitBrowserNames,id);
+}
+const spawnBrowserSettings=document.getElementById('spawnBrowserSettings');
 let spawnComputerMode='off';
 let spawnComputerChosen=false;
 let spawnBrowserMode='off';
@@ -10193,6 +10243,199 @@ const spawnCatalogLoader=SpawnCatalogLoader.create({
 function loadSpawnCatalog(){
   return spawnCatalogLoader.refresh();
 }
+spawnBrowserSettings.onclick=()=>{
+  if(spawnFormIsBusy())return;
+  closeSpawnModal();
+  const settings=document.getElementById('settingsPopover');
+  if(!settings.matches(':popover-open'))settings.showPopover();
+  settings.dispatchEvent(new CustomEvent('oc:settings-select',{detail:'browser'}));
+};
+
+async function fetchBrowserSettings(path,options={}){
+  const response=await fetch(path,{cache:'no-store',...options});
+  if(!response.ok){
+    const error=new Error('Browser settings unavailable');
+    error.status=response.status;
+    throw error;
+  }
+  return response.json();
+}
+function managedPersonalChoices(catalog){
+  const choices=catalog?.browser?.personal?.choices;
+  return Array.isArray(choices)?choices.filter(entry=>isCockpitBrowserId(entry?.id)):[];
+}
+function advertisedPersonalBrowser(catalog){
+  const personal=catalog?.browser?.personal;
+  return managedPersonalChoices(catalog).length&&isCockpitBrowserId(personal.id)?personal:null;
+}
+
+(function(){
+  const settings=document.getElementById('settingsPopover');
+  const row=document.getElementById('personalBrowserSetting');
+  const select=document.getElementById('personalBrowserSelect');
+  const status=document.getElementById('browserSettingsStatus');
+  const readiness=document.getElementById('browserSettingsReadiness');
+  const ego=document.getElementById('browserEgoSettings');
+  const publicProfile=document.getElementById('browserPublicProfile');
+  const loginProfile=document.getElementById('browserLoginProfile');
+  const loginList=document.getElementById('browserLoginProfiles');
+  const loginAdd=document.getElementById('browserLoginAdd');
+  const egoSave=document.getElementById('browserEgoSave');
+  const egoStatus=document.getElementById('browserEgoStatus');
+  const catalogPath='/telemetry/spawn-catalog?refresh=1';
+  const prefsPath='/telemetry/browser-prefs';
+  const maxLoginProfiles=8;
+  let prefs,profiles=[],profileNames=new Map(),draftPublic=null,draftLogins=[];
+  let loading=false,saving=false;
+
+  function renderPersonal(catalog){
+    const choices=managedPersonalChoices(catalog);
+    row.hidden=!choices.length;
+    if(row.hidden)return;
+    const personal=advertisedPersonalBrowser(catalog);
+    const selected=prefs.personal_browser;
+    const needsChoice=!choices.some(entry=>entry.id===selected);
+    const placeholder=new Option('Choose a browser','');
+    placeholder.disabled=true;
+    select.replaceChildren(...(needsChoice?[placeholder]:[]),
+      ...choices.map(({id})=>new Option(cockpitBrowserNames[id],id)));
+    select.value=needsChoice?'':selected;
+    const checks=personal?.id===selected?Object.entries(personal.status_by_harness||{}):[];
+    const reasons=new Map();
+    for(const [harness,check] of checks){
+      const label=AGENT_DETAIL_HARNESSES.get(harness==='claude-code'?'claude':harness);
+      if(!label)continue;
+      const reason=personalBrowserReason(check)||(check?.state==='ready'
+        ?'Ready for remote debugging.':'Browser readiness is unavailable.');
+      if(!reasons.has(reason))reasons.set(reason,[]);
+      reasons.get(reason).push(label);
+    }
+    readiness.textContent=needsChoice?'Choose a browser available on this OS.':
+      [...reasons].map(([reason,harnesses])=>reasons.size===1?reason:harnesses.join(', ')+' · '+reason).join(' ')
+      ||'Browser readiness is unavailable.';
+    readiness.dataset.approval=String(!needsChoice&&checks.some(([,check])=>check?.state==='approval'));
+  }
+
+  function profileLabel(profile){
+    return OrreryDemo.on?profileNames.get(profile.id)||'[profile]':profile.name||profile.id;
+  }
+  function readProfileDraft(){
+    draftPublic=prefs.public_profile||null;
+    draftLogins=Array.isArray(prefs.login_profiles)?prefs.login_profiles.slice():[];
+    const ids=new Set([...profiles,...draftLogins,...(draftPublic?[draftPublic]:[])].map(profile=>profile.id));
+    profileNames=new Map([...ids].map((id,index)=>[id,'[profile '+(index+1)+']']));
+  }
+  function renderEgo(){
+    const disabled=loading||saving||!profiles.length;
+    const logins=new Set(draftLogins.map(profile=>profile.id));
+    const publicOptions=profiles.filter(profile=>!logins.has(profile.id));
+    if(draftPublic&&!publicOptions.some(profile=>profile.id===draftPublic.id))publicOptions.push(draftPublic);
+    publicProfile.replaceChildren(new Option('(none)',''),
+      ...publicOptions.map(profile=>new Option(profileLabel(profile),profile.id)));
+    publicProfile.value=draftPublic?.id||'';
+    publicProfile.disabled=egoSave.disabled=disabled;
+    const rows=draftLogins.map((profile,index)=>{
+      const label=document.createElement('span');
+      label.textContent=profileLabel(profile);
+      const remove=document.createElement('button');
+      remove.type='button';remove.className='modal-btn';remove.textContent='Remove';
+      remove.setAttribute('aria-label','Remove '+label.textContent);
+      remove.disabled=disabled;
+      remove.addEventListener('click',()=>{
+        draftLogins.splice(index,1);
+        egoStatus.textContent='';renderEgo();
+      });
+      const entry=document.createElement('li');
+      entry.append(label,remove);
+      return entry;
+    });
+    loginList.replaceChildren(...rows);
+    loginList.hidden=!rows.length;
+    const candidate=loginProfile.value;
+    const available=profiles.filter(profile=>!logins.has(profile.id)&&profile.id!==draftPublic?.id);
+    loginProfile.replaceChildren(new Option('Choose a profile',''),
+      ...available.map(profile=>new Option(profileLabel(profile),profile.id)));
+    loginProfile.value=available.some(profile=>profile.id===candidate)?candidate:'';
+    loginProfile.disabled=disabled||!available.length||draftLogins.length>=maxLoginProfiles;
+    loginAdd.disabled=loginProfile.disabled||!loginProfile.value;
+  }
+
+  async function load(){
+    if(loading||saving)return;
+    loading=true;select.disabled=true;
+    if(prefs)renderEgo();
+    status.textContent='Loading…';
+    try{
+      const [saved,catalog,inventory]=await Promise.all([
+        fetchBrowserSettings(prefsPath),
+        fetchBrowserSettings(catalogPath).catch(()=>null),
+        fetchBrowserSettings('/api/browser-profiles').catch(()=>null),
+      ]);
+      prefs=saved;
+      profiles=Array.isArray(inventory?.profiles)?inventory.profiles:[];
+      renderPersonal(catalog);
+      ego.hidden=false;
+      readProfileDraft();
+      status.textContent='';
+      egoStatus.textContent=profiles.length?'':'Open ego lite to configure its profiles.';
+    }catch{
+      status.textContent='Could not load Browser settings.';
+      row.hidden=ego.hidden=true;
+    }finally{
+      loading=false;select.disabled=false;
+      if(prefs)renderEgo();
+    }
+  }
+  async function save(patch,feedback){
+    if(!prefs||loading||saving)return;
+    saving=true;select.disabled=true;renderEgo();
+    feedback.textContent='Saving…';
+    try{
+      const result=await fetchBrowserSettings(prefsPath,{method:'POST',
+        headers:{'Content-Type':'application/json'},body:JSON.stringify(patch)});
+      if(result.ok!==true)throw new Error('save failed');
+      prefs=result;feedback.textContent='Saved.';
+      spawnCatalogLoader.invalidate();
+      spawnCatalog=null;spawnCatalogSignature=null;
+      if(spawnOverlay.classList.contains('on'))loadSpawnCatalog();
+      if(Object.hasOwn(patch,'personal_browser')){
+        readiness.textContent='Checking browser readiness…';
+        readiness.dataset.approval='false';
+        try{
+          renderPersonal(await fetchBrowserSettings(catalogPath));
+        }catch{
+          readiness.textContent='Could not check browser readiness.';
+        }
+      }else{
+        readProfileDraft();
+      }
+    }catch(error){
+      select.value=isCockpitBrowserId(prefs.personal_browser)?prefs.personal_browser:'';
+      feedback.textContent=error.status===404?'This Telemetry build cannot save Browser settings.':
+        'Could not save Browser settings.';
+    }finally{saving=false;select.disabled=false;renderEgo();}
+  }
+  settings.addEventListener('oc:browser-settings-active',load);
+  select.addEventListener('change',()=>{
+    if(isCockpitBrowserId(select.value))save({personal_browser:select.value},status);
+  });
+  publicProfile.addEventListener('change',()=>{
+    draftPublic=profiles.find(profile=>profile.id===publicProfile.value)||null;
+    egoStatus.textContent='';renderEgo();
+  });
+  loginProfile.addEventListener('change',()=>{
+    loginAdd.disabled=loginProfile.disabled||!loginProfile.value;
+  });
+  loginAdd.addEventListener('click',()=>{
+    const profile=profiles.find(profile=>profile.id===loginProfile.value);
+    if(!profile||loginAdd.disabled)return;
+    draftLogins.push(profile);
+    egoStatus.textContent='';renderEgo();
+  });
+  egoSave.addEventListener('click',()=>{
+    save({public_profile:draftPublic,login_profiles:draftLogins},egoStatus);
+  });
+})();
 function providerById(id){return (spawnCatalog&&spawnCatalog.providers||[]).find(p=>p.id===id)||null;}
 const spawnFamilies=[{id:'claude',asset:'anthropic.svg',label:'Claude'},
   {id:'codex',asset:'openai.svg',label:'Codex'},{id:'gemini',asset:'google.svg',label:'Antigravity',catalogOnly:true},
@@ -10363,13 +10606,27 @@ function paintSpawnComputer(modes){
 function spawnBrowserKey(){
   return selProvider==='gemini'?'antigravity':SpawnPicker.harnessKey(selHarness);
 }
+function spawnManagedBrowser(){
+  return advertisedPersonalBrowser(spawnCatalog);
+}
 function spawnBrowserModes(){
   const modes=spawnCatalog?.browser_modes?.[spawnBrowserKey()];
-  return spawnCatalog?.runtime_mode!=='fresh'&&Array.isArray(modes)?
-    Object.keys(spawnBrowserLabels).filter(mode=>modes.includes(mode)):null;
+  if(spawnCatalog?.runtime_mode==='fresh'||!Array.isArray(modes))return null;
+  const managed=spawnManagedBrowser();
+  return Object.keys(spawnBrowserLabels).filter(mode=>mode==='personal'&&managed
+    ? Boolean(managed.status_by_harness?.[spawnBrowserKey()]) : modes.includes(mode));
 }
 function spawnPersonalBrowserStatus(){
-  return spawnCatalog?.personal_browser_status?.[spawnBrowserKey()];
+  const managed=spawnManagedBrowser();
+  return managed?managed.status_by_harness?.[spawnBrowserKey()]:
+    spawnCatalog?.personal_browser_status?.[spawnBrowserKey()];
+}
+function personalBrowserReason(status){
+  if(!status?.reason)return '';
+  if(!globalThis.OrreryDemo?.on)return status.reason;
+  return ({approval:'Choose Allow when the browser asks to debug.',absent:'The selected browser was not found.',
+    stopped:'Open the selected browser.',debugging:'Enable remote debugging in the selected browser.',
+    timeout:'The selected browser did not respond.'}[status.state]||'Check Browser Settings before launching.');
 }
 function defaultSpawnBrowserMode(modes,status){
   if(providerById(selProvider)?.relayed)return 'off';
@@ -10393,14 +10650,19 @@ function paintSpawnBrowser(modes){
     !modes.includes('temporary')?(spawnUsesManagedScreen()?
       'Install Google Chrome or Chromium and Node.js inside WSL to use Temporary Chrome.':
       'Install Node.js and npx to use Temporary Chrome.'):
-    spawnUsesManagedScreen()?'My Chrome needs Windows Node.js with npm and Chrome remote debugging.':
-    'My Chrome is unavailable for this launch.';
-  spawnBrowserUse.title='Browser: '+spawnBrowserLabels[spawnBrowserMode]+(modes.length<spawnBrowserChoices.length?'. '+limited:'');
+    spawnUsesManagedScreen()?'My Browser needs Windows Node.js with npm and browser remote debugging.':
+    'My Browser is unavailable for this launch.';
+  const managed=spawnManagedBrowser();
+  const personalLabel=managed?'My Browser · '+cockpitBrowserNames[managed.id]:'My Browser';
+  const title=spawnBrowserMode==='personal'?personalLabel:spawnBrowserLabels[spawnBrowserMode];
+  const statusHint=spawnBrowserMode==='personal'?personalBrowserReason(status):'';
+  spawnBrowserUse.title='Browser: '+title+(statusHint?'. '+statusHint:modes.length<spawnBrowserChoices.length?'. '+limited:'');
   spawnBrowserUse.setAttribute('aria-label',spawnBrowserUse.title);
   for(const [mode,button] of spawnBrowserChoices){
     button.hidden=!modes.includes(mode);
     button.disabled=mode==='personal'&&status?.unavailable===true;
-    button.title=mode==='personal'?status?.reason||'':'';
+    if(mode==='personal')button.textContent=personalLabel;
+    button.title=mode==='personal'?personalBrowserReason(status):'';
     button.setAttribute('aria-pressed',String(mode===spawnBrowserMode));
   }
   if(!modes.length&&spawnBrowserMenu.matches(':popover-open'))spawnBrowserMenu.hidePopover();
@@ -10427,9 +10689,9 @@ function paintSpawnEgoAuth(){
   if(!show)return;
   const ids=profiles.map(entry=>entry.id).join('\u0000');
   if(spawnEgoProfile.dataset.ids!==ids){
-    spawnEgoProfile.replaceChildren(...profiles.map(entry=>{
+    spawnEgoProfile.replaceChildren(...profiles.map((entry,index)=>{
       const option=document.createElement('option');option.value=entry.id;
-      option.textContent=entry.name||entry.id;return option;
+      option.textContent=globalThis.OrreryDemo?.on?'[profile '+(index+1)+']':entry.name||entry.id;return option;
     }));
     spawnEgoProfile.dataset.ids=ids;
   }
@@ -10515,6 +10777,8 @@ function spawnToolOptions(){
   if(relayed&&!computer&&!screen.screen)screen={screen_off:true};
   if(modes||selProvider==='gemini')return {tools:{...screen,...(computer&&!managedScreen?{mcp:['cua-driver']}:{}),
     ...(modes?.includes(spawnBrowserMode)?{browser_mode:spawnBrowserMode}:relayed?{browser_off:true}:{}),
+    ...(spawnBrowserMode==='personal'&&modes?.includes('personal')&&spawnManagedBrowser()
+      ?{personal_browser:spawnManagedBrowser().id}:{}),
     ...(spawnBrowserMode==='ego'&&spawnBrowserAuth?{browser_auth:spawnBrowserAuth}:{}),
     ...(spawnBrowserMode==='ego'&&spawnBrowserAuth==='login'&&spawnLoginProfiles().length>=2&&spawnBrowserProfile
       ?{browser_profile:spawnBrowserProfile}:{})}};
@@ -10651,7 +10915,9 @@ function updateSpawnAvailability(){
     !model&&Number.isInteger(selUrlIndex)?'Model unavailable. Choose another model.':
     missingEffort?'Choose an effort in the model sheet.':'';
   const personal=spawnBrowserMode==='personal'&&spawnBrowserModes()?.includes('personal')?spawnPersonalBrowserStatus():null;
-  const browserNotice=spawnTools.hidden?'':personal?.reason?('My Chrome: '+personal.reason):
+  const browserName=spawnManagedBrowser()?'My Browser · '+cockpitBrowserNames[spawnManagedBrowser().id]:'My Browser';
+  const browserReason=personalBrowserReason(personal);
+  const browserNotice=spawnTools.hidden?'':browserReason?(browserName+' · '+browserReason):
     SpawnPicker.harnessKey(selHarness)==='codex'&&spawnBrowserUse.getAttribute('aria-checked')==='true'?CODEX_BROWSER_REQUIREMENT:'';
   const computerReason=!spawnTools.hidden&&!spawnComputerUse.hidden&&spawnComputerReason();
   const computerNotice=computerReason?'Computer use: '+computerReason:'';
@@ -10676,6 +10942,9 @@ function updateSpawnAvailability(){
     ||Boolean(selScientist&&!spawnAdjective.value.trim());
   spawnDiscardDraft.disabled=busy;spawnDiscardDraft.hidden=spawnShownDraft===null;
   spawnStatus.textContent=message;spawnStatus.title=message;spawnStatus.hidden=!message;
+  spawnStatus.classList?.toggle('spawn-browser-approval',message===browserNotice&&personal?.state==='approval');
+  spawnBrowserSettings.hidden=spawnTools.hidden||!spawnManagedBrowser();
+  spawnBrowserSettings.disabled=busy;
 }
 spawnModelSearch.addEventListener('input',()=>{
   if(selFamily==='local'){
@@ -10896,10 +11165,13 @@ async function browseDir(path,confirm=false,initial=false){
 }
 function renderSpawnDirCrumbs(path){
   dirCrumbs.replaceChildren();
+  let folderNumber=0;
   const addCrumb=(label,target,current)=>{
     const button=document.createElement('button');button.type='button';
-    button.className='crumb';button.textContent=label;button.title=target;
-    button.dataset.demoPath='';button.dataset.demoPathValue=target;
+    const demo=globalThis.OrreryDemo?.on;
+    button.className='crumb';
+    button.textContent=demo&&label!=='/'&&label!=='~'?'Folder '+(++folderNumber):label;
+    button.title=demo?button.textContent:target;
     if(current){button.classList.add('here');button.setAttribute('aria-current','location');}
     else button.addEventListener('click',()=>browseDir(target));
     dirCrumbs.append(button);

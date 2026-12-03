@@ -2351,6 +2351,21 @@ def _retain_catalog_probe_results(catalog, previous):
             else:
                 catalog.pop(key, None)
 
+    browser = catalog.get("browser")
+    old_browser = previous.get("browser")
+    personal = browser.get("personal") if isinstance(browser, dict) else None
+    old_personal = old_browser.get("personal") if isinstance(old_browser, dict) else None
+    if isinstance(personal, dict) and isinstance(personal.get("status_by_harness"), dict):
+        same_browser = isinstance(old_personal, dict) and old_personal.get("id") == personal.get("id")
+        old_status = old_personal.get("status_by_harness", {}) if same_browser else {}
+        for harness, status in personal["status_by_harness"].items():
+            if not isinstance(status, dict) or status.get("state") != "interop":
+                continue
+            checking = True
+            last = old_status.get(harness) if isinstance(old_status, dict) else None
+            if isinstance(last, dict) and last.get("state") not in (None, "unknown", "interop"):
+                personal["status_by_harness"][harness] = last
+
     statuses = catalog.get("personal_browser_status")
     if not isinstance(statuses, dict):
         return checking
@@ -2387,6 +2402,13 @@ class SpawnCatalogCache:
         self._updated_at: float | None = None
         self._retry_at = 0.0
         self._pending: asyncio.Task[tuple[bytes, int, str]] | None = None
+        self._generation = 0
+
+    def invalidate(self):
+        self._generation += 1
+        self._snapshot = None
+        self._updated_at = None
+        self._retry_at = 0.0
 
     def refresh(self) -> asyncio.Task[tuple[bytes, int, str]]:
         if self._pending is None or self._pending.done():
@@ -2402,7 +2424,11 @@ class SpawnCatalogCache:
 
     async def _fetch(self) -> tuple[bytes, int, str]:
         try:
-            result = await fetch_proxied(self._session, SPAWN_CATALOG_ROUTE, self._url, self._tmux_bin)
+            while True:
+                generation = self._generation
+                result = await fetch_proxied(self._session, SPAWN_CATALOG_ROUTE, self._url, self._tmux_bin)
+                if self._generation == generation:
+                    break
             body, status, content_type = result
             if status == 200:
                 try:
@@ -2424,9 +2450,9 @@ class SpawnCatalogCache:
         finally:
             self._retry_at = self._clock() + self.RETRY_SECONDS
 
-    async def read(self) -> tuple[tuple[bytes, int, str], str | None]:
+    async def read(self, *, fresh=False) -> tuple[tuple[bytes, int, str], str | None]:
         now = self._clock()
-        if self._snapshot is None:
+        if fresh or self._snapshot is None:
             result = await asyncio.shield(self.refresh())
             return result, "checking" if self._snapshot is not None and self._updated_at is None else None
         state = ("checking" if self._updated_at is None else
@@ -2549,7 +2575,8 @@ async def proxy_dashboard(request: web.Request) -> web.Response:
     headers = {"Cache-Control": "no-store"}
     try:
         if request.path == SPAWN_CATALOG_ROUTE:
-            (body, status, content_type), catalog_state = await request.app[SPAWN_CATALOG_KEY].read()
+            (body, status, content_type), catalog_state = await request.app[SPAWN_CATALOG_KEY].read(
+                fresh=request.query.get("refresh") == "1")
             if catalog_state:
                 headers["X-Orrery-Catalog-State"] = catalog_state
         elif request.path in COALESCED_ROUTES:
@@ -3651,6 +3678,28 @@ ACTION_RESULT_UNKNOWN = (
 )
 
 
+async def proxy_browser_prefs(request: web.Request) -> web.Response:
+    """Keep browser selection in Telemetry, behind Cockpit's own-origin check."""
+    if not request_from_own_page(request, strict_same_origin=True):
+        return web.json_response({"ok": False, "error": "request_denied"}, status=403)
+    if request.method not in {"GET", "POST"}:
+        raise web.HTTPMethodNotAllowed(request.method, {"GET", "POST"})
+    target = "/api/browser-prefs"
+    body, headers = None, {}
+    if request.method == "POST":
+        if request.content_type != "application/json":
+            return web.json_response({"ok": False, "error": "json_required"}, status=415)
+        body = await request.read()
+        headers["Content-Type"] = "application/json"
+    result = await _forward_dashboard_request(
+        request, URL(DASHBOARD_URL + target), body, headers, target=target, allow_redirects=False)
+    if request.method == "POST" and result.status == 200:
+        cache = request.app.get(SPAWN_CATALOG_KEY)
+        if cache is not None:
+            cache.invalidate()
+    return result
+
+
 def log_agent_action(action, recipient, status, reason):
     name = recipient if isinstance(recipient, str) and re.fullmatch(r'[A-Za-z0-9_.-]{1,128}', recipient) else None
     record = {'operation': action, 'recipient': name, 'status': status,
@@ -3698,6 +3747,8 @@ async def proxy_dashboard_passthrough(request: web.Request) -> web.Response:
     if request.query_string:
         url += "?" + request.query_string
     upstream = URL(url)
+    if upstream.path == "/api/browser-prefs":
+        return await proxy_browser_prefs(request)
     # Apply the guard to the path that will be sent after rewriting and
     # normalization. Browser provenance describes the Bridge connection, so
     # the relay does not forward it to the upstream origin.
@@ -3725,13 +3776,14 @@ async def proxy_dashboard_passthrough(request: web.Request) -> web.Response:
                                                 target=target, mark_pending=mark_pending)
 
 
-async def _forward_dashboard_request(request, upstream, body, headers, *, target, mark_pending=None):
+async def _forward_dashboard_request(request, upstream, body, headers, *, target, mark_pending=None,
+                                     allow_redirects=True):
     http_session = request.app[HTTP_SESSION_KEY]
     action = request.method == "POST"
     exit_request = action and request.path == '/api/exit'
     recipient = _action_object(body).get('session') if exit_request else None
     options = {"timeout": ClientTimeout(total=ACTION_PROXY_TIMEOUT)} if action else {}
-    if mark_pending is not None:
+    if mark_pending is not None or not allow_redirects:
         options["allow_redirects"] = False
     try:
         async with http_session.request(
@@ -6787,6 +6839,8 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app.router.add_get("/telemetry/usage", serve_usage)
     app.router.add_get("/telemetry/prefs", serve_prefs)
     app.router.add_put("/telemetry/prefs", update_prefs)
+    app.router.add_get("/telemetry/browser-prefs", proxy_browser_prefs, allow_head=False)
+    app.router.add_post("/telemetry/browser-prefs", proxy_browser_prefs)
     app.router.add_get("/telemetry/mail/recent", serve_mail_recent)
     app.router.add_get("/telemetry/mail/message", serve_mail_message)
     app.router.add_get("/telemetry/mail/thread", serve_mail_thread)

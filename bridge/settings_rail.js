@@ -19,11 +19,12 @@ var ORDER_KEY='oc-settings-order';
 // Draw order for a sheet with no saved order. A block missing from a saved
 // order (an older cockpit, or one whose script mounts late) is appended after
 // the saved ones rather than dropped.
-var BLOCKS=Object.freeze(['text-size','getting-started','appearance','phone','usage','protected-folders','connections','terminal','orrery']);
+var BLOCKS=Object.freeze(['text-size','getting-started','appearance','browser','phone','usage','protected-folders','connections','terminal','orrery']);
 var LABELS=Object.freeze({
   'text-size':'Text size',
   'getting-started':'Getting started',
   'appearance':'Appearance',
+  'browser':'Browser',
   'phone':'Phone',
   'usage':'Usage',
   'protected-folders':'Protected folders',
@@ -165,6 +166,7 @@ function mount(){
       var item=rail.querySelector('[data-block="'+id+'"]');
       if(item&&item.focus)item.focus({preventScroll:true});
     }
+    if(id==='browser'&&popover.matches(':popover-open'))popover.dispatchEvent(new Event('oc:browser-settings-active'));
   }
 
   function buildRail(){
@@ -247,6 +249,11 @@ function mount(){
 
   find.addEventListener('input',applyFind);
   find.addEventListener('search',applyFind);
+  popover.addEventListener('oc:settings-select',function(event){
+    if(!sectionFor(event.detail))return;
+    clearFind();
+    select(event.detail,{focus:true});
+  });
   find.addEventListener('keydown',function(event){
     if(event.key!=='Escape'||!find.value)return;
     // Escape clears the search before it closes the sheet.

@@ -43,6 +43,7 @@
       return pending;
     }
     function stop(){clear();epoch++;controller?.abort();controller=null;pending=null;failures=0;}
-    return {refresh,stop};
+    function invalidate(){stop();good=null;}
+    return {refresh,stop,invalidate};
   },
 }));

@@ -318,11 +318,12 @@ def test_wsl_probe_timeouts_back_off_and_retain_the_last_verified_result_per_too
     asyncio.run(run())
 
 
-def test_my_chrome_notice_follows_the_selected_browser_mode():
+def test_legacy_my_browser_notice_follows_the_selected_browser_mode():
     source = (BRIDGE / 'cockpit.html').read_text(encoding='utf-8')
     functions = '\n'.join(
         re.search(rf'^function {name}\([^\n]*\)\{{.*?^\}}', source, re.M | re.S).group()
-        for name in ('defaultSpawnBrowserMode', 'spawnBrowserBlocked', 'updateSpawnAvailability')
+        for name in ('defaultSpawnBrowserMode', 'spawnBrowserBlocked', 'personalBrowserReason',
+                     'updateSpawnAvailability')
     )
     result = node(functions + '''
       const selProvider='claude',selModel='fixture',selHarness='claude-code';
@@ -331,6 +332,7 @@ def test_my_chrome_notice_follows_the_selected_browser_mode():
       const SpawnPicker={harnesses:()=>[{id:selHarness,available:true}],harnessKey:id=>id};
       const providerById=()=>({id:selProvider}),selectedSpawnModel=()=>({id:selModel});
       const spawnBrowserModes=()=>modes,spawnPersonalBrowserStatus=()=>personal;
+      const spawnManagedBrowser=()=>null,spawnBrowserSettings={};
       const spawnBrowserUse={getAttribute:()=>null},spawnComputerReason=()=>'';
       const spawnLocalRuntimeNotice=()=>'',spawnExplicitEffortMissing=()=>false;
       const spawnEgoCatalog=()=>({public_profile:{id:'fixture'}}),spawnWorkspaceDenied=()=>false;
@@ -351,7 +353,7 @@ def test_my_chrome_notice_follows_the_selected_browser_mode():
     assert result['selections'] == {
         'off': {'notice': '', 'hidden': True},
         'temporary': {'notice': '', 'hidden': True},
-        'personal': {'notice': 'My Chrome: Chrome requires approval.', 'hidden': False},
+        'personal': {'notice': 'My Browser · Chrome requires approval.', 'hidden': False},
         'ego': {'notice': '', 'hidden': True},
     }
 

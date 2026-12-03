@@ -12,6 +12,7 @@ from aiohttp import ClientConnectorError, ClientError, ClientTimeout, web
 
 COMPUTER = ("off", "view", "control")
 BROWSER = ("off", "temporary", "personal")
+PERSONAL_BROWSERS = ("chrome", "brave", "edge")
 NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}\Z")
 REVISION = re.compile(r"[0-9a-f]{64}\Z")
 INSTANCE = re.compile(r"[0-9a-f]{32}\Z")
@@ -306,14 +307,17 @@ class SessionActions:
         version = await self.dashboard("/api/version", timeout=5)
         return version.get("api", 0) >= LAUNCH_PROOF_API and version.get("session_action_revision") is True
 
-    async def _change(self, row, ref, authorized, changes, api):
+    async def _change(self, row, ref, authorized, changes, api, personal_browser=None):
         effect = "restart" if row.get("running") is True else "resume"
         # A same-value change is a restart with the current permissions, not an error.
+        use_browser_preflight = (personal_browser is not None or (
+            api >= 72 and changes.get("browser_mode") == "personal" and row.get("browser_mode") == "personal"))
         for action, value in changes.items():
             current = setting(row, permission_key(action), fresh=self.fresh, legacy_api=api)
-            if value in (current.get("unavailable") or {}):
+            check_browser = use_browser_preflight and action == "browser_mode"
+            if not check_browser and value in (current.get("unavailable") or {}):
                 raise Refused(current["unavailable"][value])
-            invalid = (action == "browser_mode" and value not in current["options"]
+            invalid = (action == "browser_mode" and not check_browser and value not in current["options"]
                        or action == "browser_use" and api >= 54)
             if current["reason"] or invalid:
                 raise Refused(current["reason"] or "This setting is no longer available")
@@ -324,6 +328,8 @@ class SessionActions:
         if not history or row.get("history_binding") != "bound":
             raise Refused("No verified conversation")
         permission = {"history_session_id": history, **changes}
+        if personal_browser:
+            permission["personal_browser"] = personal_browser
         if row.get("permission_managed_launch") is True:
             permission["adopt"] = True
         jump = {"session": row["name"], "open": False, "open_terminal": False, "permission": permission}
@@ -353,7 +359,7 @@ class SessionActions:
             for action, value in changes.items():
                 stopped_setting = setting(stopped, permission_key(action), legacy_api=api)
                 if stopped_setting["effect"] != "resume" or (
-                    action == "browser_mode" and value not in stopped_setting["options"]
+                    action == "browser_mode" and not use_browser_preflight and value not in stopped_setting["options"]
                 ):
                     raise Refused(stopped_setting["reason"] or "This setting is no longer available",
                                   stage="resume", stopped=True)
@@ -382,7 +388,7 @@ class SessionActions:
         return dict(ok=True, result="restarted" if effect == "restart" else "resumed", warning=message(result.get("warning")))
 
     async def run(self, name, action, value=None, *, ref=None, original=None, desktop_expected=None,
-                  authorized=lambda:True, api=LAUNCH_PROOF_API, history=None):
+                  authorized=lambda:True, api=LAUNCH_PROOF_API, history=None, personal_browser=None):
         if name in self.active:
             return dict(ok=False, error="A session action is already running", stage="check")
         self.active[name] = "checking"
@@ -440,7 +446,7 @@ class SessionActions:
                     for key in map(permission_key, changes)
                 ):
                     raise Refused("The permission changed. Refresh to continue")
-                result = await self._change(row, ref or {}, authorized, changes, api)
+                result = await self._change(row, ref or {}, authorized, changes, api, personal_browser)
             return result
         except Refused as error:
             before = error.launch_before or before
@@ -523,16 +529,23 @@ async def desktop_action(request):
         body = await _body(request)
         name, action, value, api = (body.get(key) for key in ("session", "action", "value", "api"))
         expected = body.get("expected")
-        if (set(body) != {"session", "action", "value", "api", "expected"}
+        browser = body.get("personal_browser")
+        if (set(body) - {"personal_browser"} != {"session", "action", "value", "api", "expected"}
                 or not isinstance(name, str) or NAME.fullmatch(name) is None
                 or action in {"exit", "resume"} or not valid_action(action, value)
                 or type(api) is not int or api < 45
                 or not isinstance(expected, dict) or set(expected) - set(TARGET)):
             raise ValueError("Invalid session action request")
+        if "personal_browser" in body and (
+                api < 72 or browser not in PERSONAL_BROWSERS
+                or not (action == "browser_mode" and value == "personal"
+                        or action == "permissions" and value["browser_mode"] == "personal")):
+            raise ValueError("Invalid My Browser selection")
     except (ValueError, TypeError) as error:
         return _http_result(dict(ok=False, error=message(str(error))))
-    return _http_result(await request.app[ACTIONS_KEY].run(name, action, value,
-                                                         desktop_expected=expected, api=api))
+    return _http_result(await request.app[ACTIONS_KEY].run(
+        name, action, value, desktop_expected=expected, api=api,
+        **({"personal_browser": browser} if browser else {})))
 
 
 async def desktop_exit(request):
