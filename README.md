@@ -76,6 +76,8 @@ installer は、何を入れるかの計画を表示します。確かめて `ye
 
 Claude Code と Codex は、それぞれの CLI にログインしておけば、そのまま使えます。Gemini・OpenCode Go・DeepSeek・Local LLM、スマホからの閲覧、Obsidian との連携などの準備は、[導入ガイド](docs/install.md)にまとめています。使っている agent に導入を手伝ってもらうこともできます（[手順](docs/install-with-agent.md)）。
 
+WSL2 を使わずに Windows ネイティブで試したい場合は、コミュニティによる独立実装の [orrery-windows](https://github.com/KMYsqHRK/orrery-windows) もあります（下の「コミュニティ実装」を参照）。
+
 ## 仕組み
 
 ORRERY は 2 つの repository でできています。この repository が画面（cockpit）で、[ORRERY Telemetry](https://github.com/gyroid-eth/orrery-telemetry) が agent の状態の記録・ORRERY Mail・installer を受け持ちます。agent は tmux の中で動くので、ブラウザを閉じても作業は止まりません。
@@ -94,6 +96,10 @@ ORRERY は 2 つの repository でできています。この repository が画�
 - [設定と保存されるデータ](docs/configuration.md)
 - [うまく動かないとき](docs/troubleshooting.md)
 - [全体の設計](docs/ARCHITECTURE_OVERVIEW.md)
+
+## コミュニティ実装
+
+- [KMYsqHRK/orrery-windows](https://github.com/KMYsqHRK/orrery-windows) — `@KMYsqHRK` による Windows ネイティブ版（独立した別 repository として開発・保守されています。公式の Windows 対応は引き続き WSL2 上の Ubuntu です）。
 
 ## セキュリティとプライバシー
 

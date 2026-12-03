@@ -76,6 +76,8 @@ The installer shows a plan of what it will install. Review it and type `yes` to 
 
 If you’re signed in to the Claude Code or Codex CLI, you can start using it immediately. The [installation guide](docs/en/install.md) covers Gemini, OpenCode Go, DeepSeek, local LLMs, phone access, and Obsidian integration. An agent you already use can also help with the installation ([instructions](docs/en/install-with-agent.md)).
 
+If you prefer native Windows without WSL2, see the community-maintained [orrery-windows](https://github.com/KMYsqHRK/orrery-windows) port below.
+
 ## How it works
 
 ORRERY consists of two repositories. This repository provides the cockpit. [ORRERY Telemetry](https://github.com/gyroid-eth/orrery-telemetry) records agent status and provides ORRERY Mail and the installer. Agents run inside tmux, so they keep working when you close the browser.
@@ -94,6 +96,10 @@ The introductory video (about 90 seconds, in Japanese) illustrates what changes 
 - [Configuration and stored data](docs/en/configuration.md)
 - [Troubleshooting](docs/en/troubleshooting.md)
 - [Architecture overview](docs/en/ARCHITECTURE_OVERVIEW.md)
+
+## Community projects
+
+- [KMYsqHRK/orrery-windows](https://github.com/KMYsqHRK/orrery-windows) — A native Windows implementation independently developed and maintained by `@KMYsqHRK` (official Windows support remains Ubuntu on WSL2).
 
 ## Security and privacy
 
