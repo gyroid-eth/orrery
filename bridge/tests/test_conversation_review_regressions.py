@@ -831,15 +831,51 @@ def test_prompt_enter_cancels_when_original_target_changes(cockpit, change):
 
 
 @pytest.mark.parametrize('reject', [False, True])
-def test_deferred_image_paste_keeps_original_target(cockpit, reject):
+def test_deferred_image_paste_stages_without_sending_when_focus_moves(cockpit, reject):
     js, wait, client, requests, enable = cockpit
+    stable_roster(js)
     enable()
-    js("""createPane('OtherFixture',{paneId:'%902',windowId:'@902',width:80,height:20});setActive('%901');
-      hostPlatform={...hostPlatform,host:'mac',file_paste:true};window.readClipboardFiles=()=>new Promise((resolve,reject)=>{window.resolveClipboard=resolve;window.rejectClipboard=reject});
-      packets.length=0;handleComposerPaste({clipboardData:{items:[{kind:'file',type:'image/png'}],files:[],getData:()=>''},preventDefault(){}});setActive('%902');""")
-    js("rejectClipboard(new Error('generated'))" if reject else "resolveClipboard({files:[]})")
-    wait("packets.some(p=>p.type==='input')")
-    assert js("packets.filter(p=>p.type==='input').map(p=>p.paneId)") == ['%901']
+    # A native clipboard hint can have no browser File. The current contract
+    # stages the asynchronous snapshot in the draft, not in either terminal.
+    js("""(()=>{createPane('OtherFixture',{paneId:'%902',windowId:'@902',width:80,height:20});setActive('%901');
+      hostPlatform={...hostPlatform,host:'mac',file_paste:true};window.clipboardReads=[];window.attachmentUploads=[];
+      const originalFetch=window.fetch;
+      window.fetch=(url,options)=>{
+        const path=new URL(url,location.href).pathname;
+        if(path==='/telemetry/clipboard/attachments'){
+          clipboardReads.push([options.method,options.body]);
+          return new Promise((resolve,reject)=>{window.resolveClipboard=resolve;window.rejectClipboard=reject});
+        }
+        if(path==='/telemetry/prompt-attachment'){
+          attachmentUploads.push(path);return Promise.reject(new Error('unexpected upload'));
+        }
+        return originalFetch(url,options);
+      };
+      promptInput.value='Generated clipboard draft';promptInput.dispatchEvent(new Event('input'));
+      packets.length=0;handleComposerPaste({clipboardData:{types:['Files'],items:[{kind:'file',type:'image/png',getAsFile:()=>null}],files:[],getData:()=>''},preventDefault(){}});
+      setActive('%902');})()""")
+    wait("promptFiles.pending&&typeof resolveClipboard==='function'")
+    assert js('clipboardReads') == [['POST', '{}']]
+    assert js('activeSession()') == 'OtherFixture'
+    js('void sendPrompt()')
+    assert js("packets.filter(p=>['input','submit-prompt'].includes(p.type))") == []
+    assert js('attachmentUploads') == []
+    if reject:
+        js("rejectClipboard(new Error('generated'))")
+    else:
+        js("""resolveClipboard(Response.json({attachments:[{name:'Fixture.png',type:'image/png',
+          data:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1sAAAAASUVORK5CYII='}]}))""")
+    wait('!promptFiles.pending')
+    assert js('activeSession()') == 'OtherFixture'
+    assert js('promptInput.value') == 'Generated clipboard draft'
+    assert js('promptFiles.entries.map(entry=>entry.name)') == ([] if reject else ['Fixture.png'])
+    if reject:
+        assert 'Could not read clipboard attachments.' in js("document.getElementById('toast').textContent")
+    else:
+        assert js("document.querySelector('.prompt-file-name').textContent") == 'Fixture.png'
+        assert js('promptFiles.entries[0].file.size') > 0
+    assert js('attachmentUploads') == []
+    assert js("packets.filter(p=>['input','submit-prompt'].includes(p.type))") == []
 
 
 def test_submitted_prompt_returns_from_preview_to_history(cockpit):
