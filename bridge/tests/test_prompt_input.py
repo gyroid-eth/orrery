@@ -46,11 +46,11 @@ def fixture_key(args):
     return shlex.split(args[5])[-1] if args[0] == 'if-shell' else args[-1]
 
 
-def composer_reply(bridge, args, rows):
+def composer_reply(bridge, args, rows, *, revision=None):
     for response in ([[], rows] if args[0] == 'if-shell' else [rows]):
         pending = bridge._pending_blocks.popleft()
         bridge._bounded_blocks.pop(pending)
-        pending.set_result(control.CommandResult(ok=True, lines=response))
+        pending.set_result(control.CommandResult(ok=True, lines=response, revision=revision))
 
 
 @pytest.mark.asyncio
@@ -605,6 +605,109 @@ async def test_cockpit_enters_only_the_verified_native_draft(monkeypatch, tmp_pa
         assert result == 'unknown'
     else:
         assert result == case.get('problem', 'completion-mismatch' if case['selected'] else 'completion-unverified')
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('representation,change', [
+    ('literal', None), ('collapsed', None), ('wrapped', None),
+    ('collapsed', 'draft'), ('wrapped', 'trailing-space'),
+    ('collapsed', 'pane'), ('collapsed', 'generation'), ('collapsed', 'approval'),
+    ('collapsed', 'draft-spinner'), ('collapsed', 'clipped-draft-spinner'),
+])
+async def test_antigravity_retries_enter_after_a_spinner_only_change(monkeypatch, tmp_path, representation, change):
+    bridge = control.TmuxControlBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux',
+                                                            history_dir=tmp_path))
+    bridge.master_fd = 100
+    monkeypatch.setattr(bridge, '_read_ready', lambda: None)
+    monkeypatch.setattr(control, 'admit_command', lambda *args, **kwargs: None)
+    monkeypatch.setattr(submission, 'try_lock', lambda _: os.open(os.devnull, os.O_RDONLY))
+    monkeypatch.setattr(submission, 'POLL', .001)
+    monkeypatch.setattr(submission, 'SUBMISSION_CLEAR_GRACE', .003)
+
+    text = 'Message reference' if representation == 'literal' else 'Message reference\n> Follow-up'
+    draft_rows = {
+        'literal': ['> ' + text],
+        'collapsed': ['> [Pasted text #1 +2 lines]'],
+        'wrapped': ['> Message', '  reference', '> Follow-up'],
+    }[representation]
+    border = '─' * 60
+    draft_spinner_changed = change in ('draft-spinner', 'clipped-draft-spinner')
+    clipped_rows = 2 if change == 'clipped-draft-spinner' else 0
+    if draft_spinner_changed:
+        if not clipped_rows:
+            text = '\n'.join(('Message reference', '⠃ Working…', border, '> Follow-up'))
+        draft_rows = ['> Message reference', '⠃ Working…', border,
+                      f'> [Pasted text #1 +{len(text.splitlines())} lines]']
+
+    def snapshot(rows, *, clipped=0):
+        return {
+            'meta': [str(len(rows) + 1 - clipped), '0', str(len(rows[-1])), '1', 'agy'],
+            'lines': ['⠁ Working…', border, *rows, border, 'esc to cancel  plan · Fixture'][clipped:],
+        }
+
+    empty = snapshot(['> '])
+    draft = snapshot(draft_rows, clipped=clipped_rows)
+    if change == 'approval':
+        from question_screen import AGY_APPROVAL_CONTROLS
+        draft['lines'].append(AGY_APPROVAL_CONTROLS)
+    stage = empty
+    generation = '10'
+    attempts = []
+    paste_count = 0
+
+    async def write(data, *, before_first=None):
+        nonlocal stage, generation, paste_count
+        if before_first is not None:
+            before_first()
+        args = shlex.split(data.decode())
+        rows = []
+        if args[0] == 'display-message':
+            metadata = native_meta(stage, generation=generation)
+            if change == 'pane' and attempts:
+                fields = metadata.split('\t')
+                fields[3] = '201'
+                fields[-1] = fields[-1].replace(':200:', ':201:', 1)
+                metadata = '\t'.join(fields)
+            rows = [metadata]
+        elif args[0] == 'capture-pane':
+            rows = stage['lines']
+            if change == 'trailing-space' and attempts and '-J' in args and stage is draft:
+                rows = [*rows[:4], rows[4] + ' ', *rows[5:]]
+        elif args[0] == 'load-buffer':
+            assert Path(args[-1]).read_text() == text
+        elif args[0] == 'paste-buffer':
+            paste_count += 1
+            stage = draft
+        elif args[0] == 'if-shell':
+            assert fixture_key(args) == 'C-m'
+            attempts.append(args[4])
+            if len(attempts) == 1:
+                generation = '' if change == 'generation' else '11'
+                bridge._approval_revisions['%1'] = 1
+                if draft_spinner_changed:
+                    draft['lines'][3 - clipped_rows] = '⠄ Working…'
+                else:
+                    draft['lines'][0] = '⠂ Working…'
+                if change == 'draft':
+                    draft['lines'][2] = '> [Pasted text #2 +2 lines]'
+                rows = [submission.KEY_REFUSED]
+            else:
+                stage = empty
+        else:
+            pytest.fail(f'unexpected tmux command: {args}')
+        composer_reply(bridge, args, rows, revision=bridge._approval_generation('%1'))
+
+    monkeypatch.setattr(bridge, '_write_master', write)
+    diagnostics = {}
+    result = await bridge.submit_prompt('%1', text, diagnostics=diagnostics)
+    assert paste_count == 1
+    assert len(attempts) == (1 if change else 2)
+    assert ',10:' in attempts[0]
+    if change:
+        assert result == 'unknown' and diagnostics == {'reason': 'screen-changed-before-key'}
+    else:
+        assert result == 'accepted' and not diagnostics
+        assert ',11:' in attempts[1]
 
 
 @pytest.mark.asyncio
