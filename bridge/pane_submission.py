@@ -116,6 +116,7 @@ HERMES_BOX_COMMAND = re.compile(r'^ {2}(' + SLASH_NAME.pattern + r')(?=[ \t]|$)'
 AGY_COMMAND_ROW = re.compile(r'^([> ]) (' + SLASH_NAME.pattern + r')(?=[ \t]|$)')
 AGY_COMMAND_HELP = '↑/↓ Navigate · enter Select · tab Complete'
 AGY_COMMAND_MORE = re.compile(r'[↑↓] [1-9]\d* more')
+AGY_ARGUMENT_HINT = re.compile(r'\x1b\[90m\[[A-Za-z0-9_-]+\](?:\x1b\[(?:39|0)m)? *$')
 AGY_WORKING = re.compile(r'^[\u2800-\u28ff]\s+Working(?:…|\.\.\.)$')
 CODEX_WORKING = re.compile(r'^• (?:Working|Compacting context) \(.*\besc to interrupt\b')
 CODEX_PASTE = re.compile(r'\[PastedContent([1-9][0-9]{0,8})chars\]')
@@ -771,13 +772,13 @@ def frame(metadata, lines, pane, *, steer=False):
     if state is not None and not KEY_STATE_VALUE.fullmatch(state):
         return None
     preparing = len(fields) == 10 and fields.pop() == '1'
-    view = _frame(fields, lines, pane, steer=steer)
+    view = _frame(fields, lines, pane, steer=steer, agy_completion=bool(state and state.startswith(':')))
     if view is None or not (preparing or state is not None):
         return view
     return replace(view, mcp_preparing=preparing, key_state=state, agy_steer_state=agy_steer_state)
 
 
-def _frame(fields, lines, pane, *, steer=False):
+def _frame(fields, lines, pane, *, steer=False, agy_completion=False):
     if (len(fields)!=9 or fields[2]!=pane or not re.fullmatch(r'%[0-9]+',pane)
             or not all(fields[i].isdigit() for i in (1,3,4,5,6))
             or fields[7] not in ('', '0', '1')):
@@ -923,6 +924,15 @@ def _frame(fields, lines, pane, *, steer=False):
                     typed = PROMPT.fullmatch(visible.rstrip())
                     if typed and SLASH_NAME.fullmatch(typed[3]):
                         draft = typed[3]
+        if agy_completion and agy and cursor == start and draft.startswith('/'):
+            # Tab can leave a gray argument hint immediately after the caret.
+            # Keep literal arguments and hints that overlap the typed text.
+            if hint := AGY_ARGUMENT_HINT.search(lines[start]):
+                typed = SGR.sub('', lines[start][:hint.start()])
+                if typed.endswith(' ') and _row_width(typed) + 1 == column:
+                    prompt = PROMPT.fullmatch(typed[:-1])
+                    if prompt and SLASH_NAME.fullmatch(prompt[3]):
+                        draft = prompt[3]
         # Recognize native hints only at the starting caret. Style matters for
         # rotating Hermes suggestions and distinguishes Codex hints from drafts.
         if cursor==start and column<=len(prefix)+2:
@@ -1154,6 +1164,29 @@ def slash_navigation_matches(before, after, key=None):
             and current.selected_index == previous.selected_index + {None: 0, 'Up': -1, 'Down': 1}[key])
 
 
+def _agy_guarded_completion(view):
+    return (view is not None and view.editor == 'agy'
+            and not view.has_output_generation and view.key_state is not None)
+
+
+def picker_generation_available(before, after):
+    # Never switch to the older tmux protocol after losing a generation.
+    return after.has_output_generation or (_agy_guarded_completion(before) and _agy_guarded_completion(after))
+
+
+def _agy_selected_slash(view):
+    menu = _navigation_menu(view)
+    return (menu is not None and view.draft == view.selected_command
+            and menu.candidates.count(view.draft) == 1)
+
+
+def _agy_completed_slash(view):
+    return (_agy_guarded_completion(view) and view.command_after_separator
+            and SLASH_NAME.fullmatch(view.draft or '') is not None
+            and not (view.selected or view.waiting or view.scrolled or view.draft_continues
+                     or view.running or view.mcp_preparing or view.redrawing or view.slash_view))
+
+
 def picker_key(view, text, *, operator=False, navigating=False):
     """Select or move within a picker; the submit key is decided separately."""
     if view is not None and view.command_menu and view.command_menu.inserts_skill:
@@ -1165,10 +1198,17 @@ def picker_key(view, text, *, operator=False, navigating=False):
                 and view.allows_paste(text, operator=operator)):
             return 'C-m'
         return None
+    if (_agy_guarded_completion(view) and bare_slash(text) == view.draft and _agy_selected_slash(view)
+            and view.allows_paste(text, operator=operator)):
+        return 'Tab'
     return slash_navigation_key(view, text, operator=operator, navigating=navigating)
 
 
 def picker_effect_matches(before, after, key=None):
+    if _agy_guarded_completion(before) and (key == 'Tab' or key is None and _agy_completed_slash(before)):
+        return (_agy_completed_slash(after) and before.identity == after.identity
+                and before.foreground_command == after.foreground_command and before.bracketed == after.bracketed
+                and before.draft == after.draft)
     if before.editor == 'codex':
         return (after is not None and before.identity == after.identity and after.editor == 'codex'
                 and before.foreground_command == after.foreground_command and before.bracketed == after.bracketed
@@ -1195,10 +1235,13 @@ class SlashMenuWait:
         self.missing_since = None
         self.seen_picker = False
 
-    def ready(self, observed):
+    def ready(self, observed, *, picker_verified=False):
         if observed is not None and observed.selected and (
                 bare_slash(self.text) is not None or observed.editor == 'codex' and _bare_codex_skill(self.text)):
             self.seen_picker = True
+        if _agy_completed_slash(observed) and not picker_verified:
+            self.missing_since = None
+            return False
         if self.seen_picker or not _picker_free_draft(observed, self.text, operator=self.operator):
             self.missing_since = None
         else:
@@ -1235,6 +1278,8 @@ def ready(observed, text, *, operator=False):
             or not observed.allows_paste(text, operator=operator)):
         return False
     command = bare_slash(text)
+    if command is not None and _agy_guarded_completion(observed):
+        return _agy_completed_slash(observed) and observed.draft == command
     if observed.editor == 'codex' and (skill := _bare_codex_skill(text)):
         return (not observed.selected and observed.draft == skill and observed.command_after_separator
                 and not (observed.scrolled or observed.draft_continues))
@@ -1322,8 +1367,12 @@ def observed_key_command(pane, view, key):
     """Build a key command only when tmux can guard the observed effect."""
     confirms_picker = view.selected and key in ('C-m', 'Tab')
     if (confirms_picker or key in ('Up', 'Down')) and not view.has_output_generation:
-        # Changing only the highlighted row can leave all other metadata intact.
-        return None
+        # Older tmux cannot guard a highlight-only redraw. In agy, arrows
+        # and Tab do not execute a command; verify their effect before Enter.
+        if not (_agy_guarded_completion(view) and (
+                key in ('Up', 'Down') and _navigation_menu(view) is not None
+                or key == 'Tab' and _agy_selected_slash(view))):
+            return None
     args = ['send-keys', '-t', pane, key]
     if view.key_state is None:
         return args
@@ -1540,12 +1589,12 @@ def submit(command,admit,pane,text,*,deadline=None,on_wait=None,claim_handoff=No
             navigated = None
             menu_wait = SlashMenuWait(text)
             def confirmed_draft(view):
-                return (not resuming or same_draft(view)) and menu_wait.ready(view)
+                return (not resuming or same_draft(view)) and menu_wait.ready(view, picker_verified=navigated is not None)
             while time.monotonic()<end:
                 view=capture_input()
                 if not view or view.identity!=before.identity:return defer('unknown', 'pane_changed')
                 if navigated is not None:
-                    if not view.has_output_generation:
+                    if not picker_generation_available(navigated, view):
                         return defer('unknown', 'completion_generation_unavailable')
                     if not picker_effect_matches(navigated, view):
                         return defer('unknown', 'completion_mismatch')
@@ -1563,12 +1612,15 @@ def submit(command,admit,pane,text,*,deadline=None,on_wait=None,claim_handoff=No
                     if not view or view.identity!=before.identity:
                         return defer('unknown', 'pane_changed')
                     if navigated is not None:
-                        if not view.has_output_generation:
+                        if not picker_generation_available(navigated, view):
                             return defer('unknown', 'completion_generation_unavailable')
                         if not picker_effect_matches(navigated, view):
                             return defer('unknown', 'completion_mismatch')
                     confirmed = confirmed_draft(view)
                     if (view.editor, view.draft, view.selected_command) == choice:
+                        if (view.selected and not view.has_output_generation
+                                and (before.has_output_generation or prior_view.has_output_generation)):
+                            return defer('unknown', 'completion_generation_unavailable')
                         if selection_key or mismatched_command(view, text):
                             key = picker_key(view, text, navigating=navigated is not None)
                             if (key is None or key != selection_key or view.editor != before.editor
@@ -1592,7 +1644,7 @@ def submit(command,admit,pane,text,*,deadline=None,on_wait=None,claim_handoff=No
                             navigated = capture_input(verify=True)
                             if navigated is None or navigated.identity != before.identity:
                                 return defer('unknown', 'pane_changed')
-                            if not navigated.has_output_generation:
+                            if not picker_generation_available(view, navigated):
                                 return defer('unknown', 'completion_generation_unavailable')
                             if not picker_effect_matches(view, navigated, key):
                                 return defer('unknown', 'completion_mismatch')

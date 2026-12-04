@@ -161,13 +161,17 @@ def run_editor(harness, state, width, entered):
             after = [border]
             if state.startswith('slash-candidate') and text == '/log':
                 selected = '/log' if agy_log_selected or state == 'slash-candidate-selected' else '/logout'
-                after += [f'{">" if command == selected else " "} {command}  Fixture command'
-                          for command in agy_candidates]
+                for command in agy_candidates:
+                    after.append(f'{">" if command == selected else " "} {command}  Fixture command')
+                    if command == '/log':
+                        after.append('        最近の操作履歴を表示します。')
                 after += ['↑/↓ Navigate · enter Select · tab Complete']
             elif state == 'slash-literal' and text == '/fixture-unknown':
                 after += ['   No matches', '↑/↓ Navigate · enter Select · tab Complete']
             elif selected:
                 after += [f'> {selected}  Fixture command', '↑/↓ Navigate · enter Select · tab Complete']
+            if state == 'slash-candidate-model' and text == '/model ':
+                hint = '\x1b[90m[model]\x1b[39m'
             after += ['esc to cancel  plan · Fixture' if busy else '  plan · Fixture']
         if state == 'narrow-mail':
             draft, column = notice_rows(harness, prompt, text, width)
@@ -249,11 +253,19 @@ def run_editor(harness, state, width, entered):
             if select.select([0], [], [], .15)[0]:
                 assert os.read(0, 1) == b'\r'
         show(draft)
-        if state in ('slash-candidate', 'slash-candidate-up') and draft == '/log':
+        if state in ('slash-candidate', 'slash-candidate-up', 'slash-candidate-tab-race') and draft == '/log':
             arrow = b'\x1b[A' if state == 'slash-candidate-up' else b'\x1b[B'
             assert b''.join(os.read(0, 1) for _ in range(3)) == arrow
             show(draft, agy_log_selected=True)
-        assert read_input() == b'\r'
+        submit_key = read_input()
+        if harness == 'agy' and state.startswith('slash-candidate') and submit_key == b'\t':
+            # A redraw can move the highlight without changing tmux's cursor
+            # metadata. Tab must only update the draft, even in that case.
+            if state == 'slash-candidate-tab-race':
+                draft = '/logout'
+            show(draft + ' ')
+            submit_key = read_input()
+        assert submit_key == b'\r'
         with entered.open('a') as output:
             output.write(json.dumps(draft) + '\n')
         if state == 'spinner':
@@ -388,10 +400,12 @@ async def test_antigravity_still_sends_literal_input_without_tmux_output_generat
 @pytest.mark.parametrize('state', [
     pytest.param('slash-candidate', id='Down'),
     pytest.param('slash-candidate-up', id='Up'),
-    pytest.param('slash-candidate-selected', id='Enter'),
+    pytest.param('slash-candidate-selected', id='selected'),
+    pytest.param('slash-candidate-model', id='model-argument-hint'),
+    pytest.param('slash-candidate-tab-race', id='wrong-completion'),
 ])
 @pytest.mark.parametrize('route', ['cockpit', 'watcher'])
-async def test_antigravity_withholds_picker_keys_without_tmux_output_generation(monkeypatch, state, route):
+async def test_antigravity_confirms_tab_before_enter_without_tmux_output_generation(monkeypatch, state, route):
     hide_tmux_output_generation(monkeypatch)
     await check_routes(monkeypatch, 'agy', state, 80, picker_without_generation=route)
 
@@ -715,34 +729,51 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
                         return
                     if picker_without_generation is not None:
                         assert view.key_state and not generation
+                        raced = state == 'slash-candidate-tab-race'
+                        text = '/model' if state == 'slash-candidate-model' else '/log'
+                        expected = {
+                            'slash-candidate': ['Down', 'Tab', 'C-m'],
+                            'slash-candidate-up': ['Up', 'Tab', 'C-m'],
+                            'slash-candidate-selected': ['Tab', 'C-m'],
+                            'slash-candidate-model': ['Tab', 'C-m'],
+                            'slash-candidate-tab-race': ['Down', 'Tab'],
+                        }[state]
+                        keys = []
 
-                        def assert_no_key(args):
-                            assert args[0] not in ('send-keys', 'if-shell'), args
+                        def record_key(args):
+                            if args[0] in ('send-keys', 'if-shell'):
+                                assert args[0] == 'if-shell'
+                                keys.append(shlex.split(args[5])[-1])
+                                assert keys == expected[:len(keys)]
 
                         if picker_without_generation == 'cockpit':
                             bridge = app[backend.BRIDGE_MANAGER_KEY].states['Fixture'].bridge
                             original_write = bridge._write_master
 
                             async def write(payload, *, before_first=None):
-                                assert_no_key(shlex.split(payload.decode()))
+                                record_key(shlex.split(payload.decode()))
                                 await original_write(payload, before_first=before_first)
 
                             monkeypatch.setattr(bridge, '_write_master', write)
                             diagnostics = {}
-                            assert await bridge.submit_prompt(pane, '/log', diagnostics=diagnostics) == 'unknown'
-                            assert diagnostics == {'reason': 'completion-generation-unavailable'}
+                            result = await bridge.submit_prompt(pane, text, diagnostics=diagnostics)
+                            assert result == ('completion-mismatch' if raced else 'accepted')
+                            assert diagnostics == ({'reason': 'completion-mismatch'} if raced else {})
                         else:
-                            def call_without_keys(*args, input=None):
-                                assert_no_key(args)
+                            def call_recording_keys(*args, input=None):
+                                record_key(args)
                                 return call(*args, input=input)
 
                             reasons = []
-                            assert await asyncio.to_thread(submission.submit, call_without_keys, lambda: True,
-                                                           pane, '/log', on_wait=reasons.append) == 'unknown'
-                            assert reasons == ['completion_generation_unavailable']
-                        current = await get_view()
-                        assert not entered.exists() and current.draft == '/log'
-                        assert current.selected_command == ('/log' if state == 'slash-candidate-selected' else '/logout')
+                            result = await asyncio.to_thread(submission.submit, call_recording_keys, lambda: True,
+                                                             pane, text, on_wait=reasons.append)
+                            assert result == ('unknown' if raced else 'accepted')
+                            assert reasons == (['completion_mismatch'] if raced else [])
+                        assert keys == expected
+                        if raced:
+                            assert not entered.exists() and (await get_view()).draft == '/logout'
+                        else:
+                            assert [json.loads(line) for line in entered.read_text().splitlines()] == [text]
                         return
                     if race is not None:
                         route, raced_key = race

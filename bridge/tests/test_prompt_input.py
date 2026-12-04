@@ -191,11 +191,11 @@ def skill_failure_cases():
 SUBMISSION_CASES.extend(skill_failure_cases())
 
 
-def agy_navigation_snapshot(candidates, selected):
+def agy_navigation_snapshot(candidates, selected, *, draft='/log'):
     border = '─' * 60
     return {
-        'meta': ['1', '0', '6', '1', 'agy'],
-        'lines': [border, '> /log', border,
+        'meta': ['1', '0', str(2 + len(draft)), '1', 'agy'],
+        'lines': [border, '> ' + draft, border,
                   *(f'{">" if index == selected else " "} {command}  Fixture command'
                     for index, command in enumerate(candidates)),
                   '  ↑/↓ Navigate · enter Select · tab Complete', 'esc to cancel  plan'],
@@ -229,12 +229,87 @@ SUBMISSION_CASES.extend(
 
 SUBMISSION_CASES.extend(
     pytest.param('agy', dict(text='/log', view=view, ready=False, reason='completion-generation-unavailable',
-                             generation=generation, selected=native_frame(view).selected_command),
-                 id=f'agy-generation-{label}-{key}')
-    for label, generation in (('missing', None), ('empty', ''))
+                             generation=None, selected=native_frame(view).selected_command),
+                 id=f'agy-generation-missing-{key}')
     for key, view in (('Down', AGY_START), ('Up', agy_navigation_snapshot(('/log', '/logout'), 1)),
                       ('Enter', AGY_EXACT))
 )
+
+
+def agy_completed_snapshot(draft, *, hint='', separator=True):
+    snapshot = agy_navigation_snapshot((), None, draft=draft)
+    snapshot['lines'][1] += (' ' if separator else '') + hint
+    snapshot['lines'].pop(-2)
+    snapshot['lines'][-1] = 'plan'
+    snapshot['meta'][2] = str(2 + len(draft) + int(separator))
+    return snapshot
+
+
+AGY_LOG_CANDIDATES = ('/logout', '/log', '/changelog')
+AGY_LOG_FIRST = agy_navigation_snapshot(AGY_LOG_CANDIDATES, 0)
+AGY_LOG_TARGET = agy_navigation_snapshot(AGY_LOG_CANDIDATES, 1)
+for snapshot in (AGY_LOG_FIRST, AGY_LOG_TARGET):
+    snapshot['lines'].insert(5, '         最近の操作履歴を表示します。')
+
+AGY_TAB_CASES = [
+    ('down', '/log', AGY_LOG_FIRST, ['Down', 'Tab'],
+     [AGY_LOG_TARGET, agy_completed_snapshot('/log')], True),
+    ('single-model', '/model', agy_navigation_snapshot(('/model',), 0, draft='/model'),
+     ['Tab'], [agy_completed_snapshot('/model', hint='\x1b[90m[model]\x1b[39m')], True),
+    ('wrong-selection', '/log', AGY_LOG_FIRST, ['Down', 'Tab'],
+     [AGY_LOG_TARGET, agy_completed_snapshot('/logout')], False),
+    ('no-separator', '/log', AGY_LOG_TARGET, ['Tab'],
+     [agy_completed_snapshot('/log', separator=False)], False),
+    ('changed-after-tab', '/log', AGY_LOG_TARGET, ['Tab'],
+     [dict(agy_completed_snapshot('/log'), next_capture=agy_completed_snapshot('/logout'))], False),
+]
+SUBMISSION_CASES.extend(
+    pytest.param('agy', dict(text=text, view=view, ready=False, accepted=accepted, keys=keys,
+                             moves=moves, generation='', selected=native_frame(view).selected_command,
+                             **({} if accepted else {'problem': 'completion-mismatch'})),
+                 id=f'agy-tab-{name}')
+    for name, text, view, keys, moves, accepted in AGY_TAB_CASES
+)
+
+
+def test_agy_old_tmux_requires_verified_tab_before_enter():
+    view = submission.frame(native_meta(AGY_LOG_TARGET, generation=''), AGY_LOG_TARGET['lines'], '%1')
+    assert submission.picker_key(view, '/log') == 'Tab'
+    assert not submission.ready(view, '/log')
+    assert submission.observed_key_command('%1', view, 'C-m') is None
+    finished = agy_completed_snapshot('/log')
+    completed = submission.frame(native_meta(finished, generation=''), finished['lines'], '%1')
+    assert submission.ready(completed, '/log')
+    assert submission.picker_effect_matches(view, completed, 'Tab')
+    wait = submission.SlashMenuWait('/log')
+    assert not wait.ready(view)
+    assert not wait.ready(completed)
+    assert wait.ready(completed, picker_verified=True)
+
+
+@pytest.mark.parametrize('hint', ['[model]', '\x1b[90m[model]\x1b[39m'])
+def test_agy_argument_hint_does_not_hide_typed_arguments(hint):
+    snapshot = agy_completed_snapshot('/model', hint=hint)
+    # The caret is after the argument, so it is part of the draft.
+    snapshot['meta'][2] = '16'
+    view = submission.frame(native_meta(snapshot, generation=''), snapshot['lines'], '%1')
+    assert view.draft == '/model [model]'
+    assert not submission.ready(view, '/model')
+
+
+AGY_NO_GENERATION = dict(AGY_LOG_FIRST, generation='')
+SUBMISSION_CASES.extend([
+    pytest.param('agy', dict(
+        text='/log', before=dict(NATIVE_PROMPTS['agy']['before'], generation=''),
+        view=dict(AGY_LOG_FIRST, next_capture=dict(AGY_LOG_FIRST, next_capture=AGY_NO_GENERATION)),
+        ready=False, selected='/logout', reason='completion-generation-unavailable',
+    ), id='agy-generation-lost-on-first-arrow-recapture'),
+    pytest.param('agy', dict(
+        text='/log', view=AGY_NO_GENERATION, ready=False, selected='/logout',
+        reason='completion-generation-unavailable',
+    ), id='agy-generation-lost-after-initial-frame'),
+])
+
 SUBMISSION_CASES.append(pytest.param('agy', dict(
     text='/log', view=agy_navigation_snapshot(('/logout', '/log'), 0), ready=False,
     reason='completion-generation-unavailable', selected='/logout', keys=['Down'],
@@ -292,11 +367,11 @@ def test_watcher_rejects_output_generation_changed_during_final_capture():
 
 def assert_navigation_observations(events, *, stop_after_move=False):
     for index, event in enumerate(events):
-        if event in ('Up', 'Down'):
+        if event in ('Up', 'Down', 'Tab'):
             assert events[index - 2:index] == ['admit', 'capture']
             assert events[index + 1:index + 3] == ['admit', 'capture']
-    if 'C-m' in events and ('Up' in events or 'Down' in events):
-        last_move = max(index for index, event in enumerate(events) if event in ('Up', 'Down'))
+    if 'C-m' in events and any(key in events for key in ('Up', 'Down', 'Tab')):
+        last_move = max(index for index, event in enumerate(events) if event in ('Up', 'Down', 'Tab'))
         assert events[last_move + 1:events.index('C-m')].count('capture') >= 2
     if events.count('C-m') == 2:
         first, last = (index for index, event in enumerate(events) if event == 'C-m')
