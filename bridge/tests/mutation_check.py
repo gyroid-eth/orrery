@@ -77,7 +77,8 @@ MUTANTS: list[tuple[str, Path, str, str]] = [
     (
         "gesture: the outcome is never sampled",
         COCKPIT,
-        "  requestAnimationFrame(()=>{\n    if(!pane.host.isConnected)return;\n    const buffer=pane.term.buffer.active;\n    pane._readerScrolled=buffer.viewportY<buffer.baseY;\n  });",
+        "  requestAnimationFrame(()=>{\n    if(!pane.host.isConnected)return;\n    const buffer=pane.term.buffer.active;\n    pane._readerScrolled=buffer.viewportY<buffer.baseY;\n"
+        "    if(pane._followStick===false&&!pane._readerScrolled&&\n       pane.host.scrollTop>=pane.host.scrollHeight-pane.host.clientHeight-2){\n      pane._followStick=true;\n    }\n  });",
         "",
     ),
     (
@@ -113,7 +114,7 @@ MUTANTS: list[tuple[str, Path, str, str]] = [
     (
         "gesture: keyboard scrollback is not wired",
         COCKPIT,
-        "  host.addEventListener('keydown',event=>{\n    markReaderScroll(paneRec,{assume:isReaderScrollKey(event)});\n  },{passive:true});",
+        "  host.addEventListener('keydown',event=>{\n    markReaderScroll(paneRec,{assume:isReaderScrollKey(event)});\n  },{capture:true,passive:true});",
         "",
     ),
     (
