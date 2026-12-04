@@ -2590,7 +2590,7 @@ class Cycle4MailPortraitContractTest(unittest.TestCase):
             "image/svg+xml",
         )
         self.assertIn(b'<svg xmlns="http://www.w3.org/2000/svg" width="64"', body)
-        self.assertIn(b">UN</text>", body)
+        self.assertIn(b">UP</text>", body)
 
     def test_portrait_unknown_style_preserves_existing_hi_behavior(self) -> None:
         self.assert_portrait(

@@ -41,7 +41,7 @@ def test_fallback_does_not_cache_away_a_later_custom_portrait(tmp_path, monkeypa
                         assert response.status == 200
                         assert response.content_type == "image/svg+xml"
                         assert response.headers["Cache-Control"] == "no-store"
-                        assert b">CU</text>" in await response.read()
+                        assert b">CA</text>" in await response.read()
                     available = True
                     async with client.get(url) as response:
                         assert response.status == 200
