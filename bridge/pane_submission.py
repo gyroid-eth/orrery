@@ -1387,15 +1387,29 @@ def agy_spinner_screen(lines, aligned, cursor):
 
     The aligned capture locates the composer; -J capture preserves real trailing
     spaces. Map the spinner by its ordinal among Working lines in both captures.
-    Ambiguous or missing matches are deliberately left unchanged.
+    Leave other rows unchanged. Return no retry screen for approval chrome
+    or an ambiguous composer frame.
     """
+    from question_screen import question_candidate
+
     def working(row):
         return bool(AGY_WORKING.fullmatch(SGR.sub('', row).strip()))
 
-    start = next((i for i in range(min(cursor, len(aligned) - 1), -1, -1)
-                  if PROMPT.match(SGR.sub('', aligned[i]).rstrip())), None)
-    if start is None:
-        return lines
+    plain = [SGR.sub('', row).rstrip() for row in aligned]
+    starts = [i for i in range(min(cursor + 1, len(plain)))
+              if (i == 0 or BORDER.fullmatch(plain[i - 1].strip()))
+              and (prompt := PROMPT.match(plain[i])) and prompt[2] == '>']
+    # A pasted rule and prompt can look like a second composer. Neither its
+    # apparent start nor a clipped prompt without its upper rule is reliable.
+    if len(starts) != 1 or starts[0] == 0:
+        return None
+    start = starts[0]
+    lower = next((row.strip() for row in plain[cursor + 1:] if row.strip()), None)
+    if (lower != plain[start - 1].strip()
+            or any(BORDER.fullmatch(row.strip()) for row in plain[start:cursor + 1])):
+        return None
+    if question_candidate('\n'.join([*plain[max(0, start - 7):start], *plain[cursor + 1:]])):
+        return None
     candidates = [i for i in range(max(0, start - 3), start) if working(aligned[i])]
     if len(candidates) != 1:
         return lines

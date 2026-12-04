@@ -2265,7 +2265,7 @@ class TmuxControlBridge:
                     or (current.key_state or '').partition(':')[2] != (view.key_state or '').partition(':')[2]):
                 raise ScreenChangedBeforeKey('screen-changed-before-key')
             if agy:
-                if revision is None or revision[1] != retry_generation[1]:
+                if not current.has_output_generation or revision is None or revision[1] != retry_generation[1]:
                     raise ScreenChangedBeforeKey('screen-changed-before-key')
                 retry_generation = revision
                 current_lines = lines
@@ -2278,8 +2278,10 @@ class TmuxControlBridge:
 
         async def begin_submit_key(view, metadata, observation, lines):
             screen_lines = None
-            retry_agy = (lines is not None and agy_literal(view) and view.draft == text
-                         and not (view.slash_view or view.scrolled or view.draft_continues))
+            retry_agy = (lines is not None and agy_literal(view)
+                         and not (view.slash_view or view.scrolled or view.draft_continues
+                                  or view.redrawing or view.mcp_preparing)
+                         and submission.ready(view, text, operator=True))
             if retry_agy:
                 screen_lines = lines
             elif view.editor == 'hermes':
