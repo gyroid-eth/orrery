@@ -38,6 +38,21 @@ def native(tmp_path,p,text=NOTICE,args=None,tool=TOOL):
     (ID_PREVIEW,'preview',44061),
     (ID_FETCH,'unavailable',44062),
     ('ORRERY Mail notification: message from ParentFixture [normal]: No body. Please call fetch_inbox to read it.','unavailable',None),
+    pytest.param(
+        'ORRERY Mail notification: message #44063 from ParentFixture [normal]: Short preview. '
+        'Body preview: Generated excerpt ... Call the ORRERY Mail fetch_inbox tool to read the rest.',
+        'preview',44063,id='named-tool-preview-with-ellipsis',
+    ),
+    pytest.param(
+        'ORRERY Mail notification: message from ParentFixture [normal]: Short preview. '
+        'Body preview: Generated excerpt Call the ORRERY Mail fetch_inbox tool to read the rest.',
+        'preview',None,id='named-tool-preview',
+    ),
+    pytest.param(
+        'ORRERY Mail notification: message #44064 from ParentFixture [normal]: '
+        'No body. Please call the ORRERY Mail fetch_inbox tool to read it.',
+        'unavailable',44064,id='named-tool-without-body',
+    ),
 ])
 def test_recorded_notification_is_mail_with_coverage(tmp_path,provider,text,coverage,message_id):
     event=native(tmp_path,provider,text)[0]
@@ -47,6 +62,10 @@ def test_recorded_notification_is_mail_with_coverage(tmp_path,provider,text,cove
     assert event['mail'][0]['coverage']==coverage
     assert event['mail'][0]['message_id']==message_id
     assert 'fetch_inbox' not in event['mail'][0]['body']
+    if coverage=='preview':
+        assert event['mail'][0]['body']=='Generated excerpt'
+    elif coverage=='unavailable':
+        assert event['mail'][0]['body']==''
 
 @pytest.mark.parametrize('provider',['codex','claude','dsh','hermes'])
 def test_send_is_mail_allowlist_not_raw_arguments_or_confirmation(tmp_path,provider):

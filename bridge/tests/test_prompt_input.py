@@ -1750,6 +1750,24 @@ def test_claude_scrolled_draft_with_a_named_border():
                             'a long notification that wraps and ends here. Fetch inbox to read the rest.')
 
 
+@pytest.mark.parametrize('trailer', [
+    ' ... Fetch inbox to read the rest.',
+    ' Fetch inbox to read the rest.',
+    ' Please call fetch_inbox to read it.',
+    ' ... Call the ORRERY Mail fetch_inbox tool to read the rest.',
+    ' Call the ORRERY Mail fetch_inbox tool to read the rest.',
+    ' Please call the ORRERY Mail fetch_inbox tool to read it.',
+])
+def test_scrolled_notice_requires_visible_text_before_the_trailer(trailer):
+    visible = 'Unique recorded notice text from the visible part.'
+    prefix = 'ORRERY Mail notification: message from FixturePeer [normal]: '
+    text = prefix + visible + trailer
+    view = submission.Frame(Path('/tmp/fixture.sock'), 100, '%1', 200,
+                            draft=trailer.strip(), waiting=False, scrolled=True, editor='claude')
+    assert not submission.same_notice(view, text)
+    assert submission.same_notice(replace(view, draft=visible + trailer), text)
+
+
 def steer_screen(editor, draft='', *, active=True, overlay=''):
     boundary = '─' * 64
     prompt = {'agy': '> ', 'codex': '› ', 'dsh': '  ⌸ ❯ ',
