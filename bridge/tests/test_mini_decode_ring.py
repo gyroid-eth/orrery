@@ -155,12 +155,22 @@ def test_working_ring_settings_update_and_persist_through_the_gear(decode_browse
       document.getElementById('miniAppearance-workingRingSpeed').focus();
     })()""")
 
-    for key, code, expected in [('Home', 36, 'paused'), ('End', 35, 'running')]:
+    for key, code, value, play_state in [('Home', 36, 0, 'paused'), ('End', 35, 200, 'running')]:
         for event in ('rawKeyDown', 'keyUp'):
             client.call('Input.dispatchKeyEvent', type=event, key=key, code=key,
                         windowsVirtualKeyCode=code)
-        assert evaluate("""getComputedStyle(document.querySelector(
-            '#orrery [data-agent="Default"] .mini-motion-ring')).animationPlayState""") == expected
+        state = evaluate("""(()=>{
+          const input=document.getElementById('miniAppearance-workingRingSpeed');
+          const svg=document.getElementById('orrery');
+          const ring=svg.querySelector('[data-agent="Default"] .mini-motion-ring');
+          return {active:document.activeElement.id,value:input.valueAsNumber,
+            configured:svg.style.getPropertyValue('--mini-working-ring-play-state'),
+            rendered:getComputedStyle(ring).animationPlayState};
+        })()""")
+        assert state == {
+            'active': 'miniAppearance-workingRingSpeed', 'value': value,
+            'configured': play_state, 'rendered': play_state,
+        }, key
 
     styles = evaluate("""(()=>{%s
       const mini=read('Default'),measured=read('T4');
@@ -195,6 +205,19 @@ def test_working_ring_settings_update_and_persist_through_the_gear(decode_browse
     assert [item[1] for item in evaluate(controls)] == [200, 30, 3.2]
     restored = evaluate("(()=>{%s return read('Default');})()" % GRAPH_RING_STYLE)
     assert [restored[key] for key in ('duration', 'opacity', 'stroke')] == [1.4, .3, 3.2]
+
+
+def test_opening_graph_settings_keeps_early_slider_focus(tour_browser):
+    _, evaluate = tour_browser
+    assert wait(evaluate, "Boolean(document.getElementById('miniGraphAppearance'))")
+    focus = evaluate("""(async()=>{
+      OrreryRail.openMiniAppearance(document.getElementById('gooAnchor'));
+      const initial=document.activeElement.id;
+      document.getElementById('miniAppearance-workingRingSpeed').focus();
+      await new Promise(requestAnimationFrame);
+      return [initial,document.activeElement.id];
+    })()""")
+    assert focus == ['miniAppearance-haloWidth', 'miniAppearance-workingRingSpeed']
 
 
 def test_working_ring_settings_normalize_saved_values(decode_browser):

@@ -1258,13 +1258,8 @@ function openMiniAppearance(anchor){
   if(!miniAppearancePanel)return false;
   if(!miniAppearancePanel.matches(':popover-open'))miniAppearancePanel.showPopover();
   else positionMiniAppearancePanel();
-  // A popover does not focus itself; the keyboard has to land on its first range.
-  const focusFirst=()=>{
-    const first=miniAppearancePanel.querySelector('input');
-    if(first&&document.activeElement!==first)first.focus({preventScroll:true});
-  };
-  focusFirst();
-  requestAnimationFrame(focusFirst);
+  // Focus the first range once so the user's next focus change can stand.
+  miniAppearancePanel.querySelector('input')?.focus({preventScroll:true});
   return true;
 }
 function closeMiniAppearance(){
