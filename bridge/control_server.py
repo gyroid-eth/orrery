@@ -2476,7 +2476,7 @@ class TmuxControlBridge:
                     if navigated is not None:
                         if view is None or view.identity != before.identity:
                             return outcome('unknown', 'pane-changed')
-                        if not view.has_output_generation:
+                        if not submission.picker_generation_available(navigated, view):
                             return outcome('unknown', 'completion-generation-unavailable')
                         if not submission.picker_effect_matches(navigated, view):
                             return outcome('completion-mismatch', 'completion-mismatch')
@@ -2513,7 +2513,7 @@ class TmuxControlBridge:
                         await asyncio.sleep(submission.POLL)
                         continue
                     problem = submission.completion_problem(view, text, operator=True)
-                    is_ready = menu_wait.ready(view)
+                    is_ready = menu_wait.ready(view, picker_verified=navigated is not None)
                     observed_key = submission.picker_key(view, text, operator=True, navigating=navigated is not None)
                     if view is not None:
                         if view.identity != before.identity:
@@ -2532,13 +2532,16 @@ class TmuxControlBridge:
                                 if navigated is not None:
                                     if view is None or view.identity != before.identity:
                                         return outcome('unknown', 'pane-changed')
-                                    if not view.has_output_generation:
+                                    if not submission.picker_generation_available(navigated, view):
                                         return outcome('unknown', 'completion-generation-unavailable')
                                     if not submission.picker_effect_matches(navigated, view):
                                         return outcome('completion-mismatch', 'completion-mismatch')
-                                confirmed = menu_wait.ready(view)
+                                confirmed = menu_wait.ready(view, picker_verified=navigated is not None)
                                 if (view is not None and view.identity == before.identity
                                         and (view.editor, view.draft, view.selected_command) == choice):
+                                    if (view.selected and not view.has_output_generation
+                                            and (before.has_output_generation or prior_view.has_output_generation)):
+                                        return outcome('unknown', 'completion-generation-unavailable')
                                     if confirmed and time.monotonic() < deadline:
                                         problem = None
                                         if (agy_literal(view) and captured_revision
@@ -2563,7 +2566,7 @@ class TmuxControlBridge:
                                     navigated = await capture()
                                 if navigated is None or navigated.identity != before.identity:
                                     return outcome('unknown', 'pane-changed')
-                                if not navigated.has_output_generation:
+                                if not submission.picker_generation_available(view, navigated):
                                     return outcome('unknown', 'completion-generation-unavailable')
                                 if not submission.picker_effect_matches(view, navigated, selection_key):
                                     return outcome('completion-mismatch', 'completion-mismatch')
