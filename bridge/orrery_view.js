@@ -569,8 +569,7 @@ function newNodeStart(name,target,dimensions){
     y:target.y+dy/distance*offset,
   };
 }
-function networkSeatsChanged(surface,layout){
-  if(!layout.networkFocus)return false;
+function layoutSeatsChanged(surface,layout){
   if(surface.states.size!==layout.positions.size)return true;
   for(const [name,target] of layout.positions){
     const state=surface.states.get(name);
@@ -579,9 +578,11 @@ function networkSeatsChanged(surface,layout){
   return false;
 }
 function prepareMotion(surface,layout,viewportChanged=false,dimensions=surface.dimensions){
-  // A Network update can reassign several ring seats at once. Apply those
-  // positions together so nodes and captions cannot cross during the update.
-  const instant=viewportChanged||!surface.initialized||motionIsReduced()||networkSeatsChanged(surface,layout);
+  // The rail graph applies settled seats at once so nodes and captions cannot
+  // cross while a report or pane change adds or moves agents. The Planetarium
+  // keeps its entry/exit motion, where the same update fades a node in.
+  const instant=viewportChanged||!surface.initialized||motionIsReduced()||
+    (surface===miniMotion&&layoutSeatsChanged(surface,layout));
   const now=performance.now();
   surface.layoutDimensions={
     ...dimensions,width:layout.width,height:layout.height,
