@@ -133,7 +133,10 @@ CODEX_EFFORT_FOOTER = re.compile(
     r'[^·\n]+\s+(?:default|none|minimal|low|medium|high|xhigh|max|ultra)(?:\s+·(?:\s+.*)?)?', re.I)
 # Codex marks the viewport edge with a dim arrow, even flush against the text.
 CODEX_SCROLL_ARROW = re.compile(rf'{DIM.pattern}([↑↓])(?:{SGR.pattern})*[ \t]*$')
-NOTICE_TRAILER = re.compile(r'\s*(?:\.{3}\s+)?(?:Fetch inbox to read the rest\.|Please call fetch_inbox to read it\.)$')
+NOTICE_TRAILER = re.compile(
+    r'\s*(?:\.{3}\s+)?(?:'
+    r'(?:Fetch inbox|Call the ORRERY Mail fetch_inbox tool) to read the rest\.'
+    r'|Please call (?:fetch_inbox|the ORRERY Mail fetch_inbox tool) to read it\.)$')
 
 
 @dataclass(frozen=True)

@@ -103,6 +103,11 @@ def test_consumed_prompt_falls_back_to_line_timestamp(stamp):
     (COMPLETE,REFERENCE,'Fixture note'),
     (NOTICE+'. Body preview: Excerpt ... Fetch inbox to read the rest.','日本語\nSecond line','Excerpt'),
     (NOTICE+'. Please call fetch_inbox to read it.','Aだね',''),
+    (NOTICE+'. Body preview: Excerpt ... Call the ORRERY Mail fetch_inbox tool to read the rest.',
+     '日本語\nSecond line','Excerpt'),
+    (NOTICE+'. Body preview: Excerpt Call the ORRERY Mail fetch_inbox tool to read the rest.',
+     '日本語\nSecond line','Excerpt'),
+    (NOTICE+'. Please call the ORRERY Mail fetch_inbox tool to read it.','Aだね',''),
 ])
 def test_queued_notice_recovers_a_structural_boundary(notice,reply,body):
     (_,event),=normalize(queued(notice+reply),'claude','fixture-session')
