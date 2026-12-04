@@ -15,6 +15,10 @@ from test_runtime_target import endpoint, deploy
 
 def prepare(cockpit, split, claimed=True):
     js, wait, client, _, enable = cockpit
+    # Use the side panel and whole-pixel cells for exact grid comparisons.
+    js("""localStorage.setItem('oc-term-default-view','reader');
+      terminalFontRange.value='15';terminalFontRange.dispatchEvent(new Event('change'));
+      document.fonts.load('15px "IBM Plex Mono"').then(()=>true)""")
     if split:
         setup(cockpit, 2)
         js("focusSplitSession('ReviewFixture')")
@@ -24,6 +28,8 @@ def prepare(cockpit, split, claimed=True):
         js('conversationView.close()')
     if claimed:
         js("for(const p of panes.values()){claimedSessions.add(p.session);p.host.classList.remove('follow')}queueStageFit()")
+    # These panes have no backend to send their attach snapshots.
+    js("for(const p of panes.values())endPaneSnapshot(p)")
     time.sleep(.2)
     js("""window.fitTarget=panes.get(paneIdForSession('ReviewFixture'));
       window.fitOwner=fitTarget.host.closest('.split-cell')||document.querySelector('.screen');
@@ -107,6 +113,79 @@ def test_overlay_reader_does_not_fit_hidden_terminal_to_zero(cockpit, split, wid
     open_reader(js, split)
     assert js('fitTarget.term.cols') == cols
     assert cols > 10
+
+
+@pytest.mark.parametrize('claimed,scroll', [
+    pytest.param(False, 'bottom', id='follow-bottom'),
+    pytest.param(True, 'bottom', id='claimed-bottom'),
+    pytest.param(False, 'scrollback', id='follow-scrollback'),
+    pytest.param(True, 'scrollback', id='claimed-scrollback'),
+    pytest.param(False, 'returned', id='follow-back-to-bottom'),
+    pytest.param(False, 'keyboard-returned', id='follow-back-to-bottom-with-page-down'),
+])
+def test_close_full_reader_preserves_terminal_scroll_after_live_output(cockpit, claimed, scroll):
+    js, wait, client = prepare(cockpit, split=False, claimed=claimed)
+    returns_to_bottom = scroll in ('returned', 'keyboard-returned')
+    height, rows = (1100, 24) if returns_to_bottom else (844, 120)
+    client.call('Emulation.setDeviceMetricsOverride', width=390, height=height, deviceScaleFactor=1, mobile=False)
+    js(r"""window.fitViewport=fitTarget.host.querySelector('.xterm-viewport');
+      window.fitPosition=()=>{const host=fitTarget.host,b=fitTarget.term.buffer.active;return {
+        row:b.viewportY,base:b.baseY,viewportGap:viewportDistanceFromBottom(fitViewport),
+        hostGap:host.scrollHeight-host.clientHeight-host.scrollTop,
+      }};
+      window.fitOutput=data=>{writePaneOutput(fitTarget,{data});return new Promise(resolve=>fitTarget.term.write('',resolve));};
+      updatePane('ReviewFixture',{...fitTarget.meta,height:%d,alternateOn:false});
+      endPaneSnapshot(fitTarget);
+      fitOutput(Array.from({length:180},(_,i)=>'initial history '+i+'\r\n').join(''))""" % rows)
+    wait('fitPosition().row===fitPosition().base&&fitPosition().viewportGap<=2')
+    if scroll != 'bottom':
+        assert js("""jumpConversationEvent({agent:fitTarget.session,event:{text:'initial history 30'},
+          context:{terminalPaneId:fitTarget.meta.paneId}}).state""") == 'unique'
+        wait('fitTarget._readerScrolled&&fitPosition().row<fitPosition().base')
+    if returns_to_bottom:
+        # Only xterm's viewport can scroll before the Reader opens.
+        assert js('fitTarget.host.scrollHeight===fitTarget.host.clientHeight')
+        assert js('fitTarget._followStick') is False
+    if scroll == 'returned':
+        js("""fitTarget.term.scrollPages(100);
+          fitViewport.scrollTop=fitViewport.scrollHeight;
+          fitViewport.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));""")
+        wait('!fitTarget._readerScrolled&&fitPosition().row===fitPosition().base&&fitPosition().viewportGap<=2')
+    elif scroll == 'keyboard-returned':
+        js('fitTarget.term.focus()')
+        assert js("document.activeElement===fitTarget.term.textarea")
+        position = js('fitPosition()')
+        for _ in range(1 + (position['base'] - position['row']) // (rows - 1)):
+            for kind in ('keyDown', 'keyUp'):
+                client.call('Input.dispatchKeyEvent', type=kind, key='PageDown', code='PageDown',
+                            windowsVirtualKeyCode=34, modifiers=8)
+        wait('fitPosition().row===fitPosition().base&&fitPosition().viewportGap<=2')
+    initial = js('fitPosition()')
+    js('conversationView.open()')
+    js("if(!fitOwner.classList.contains('conversation-full'))fitOwner.querySelector('.conversation-expand').click()")
+    wait('document.querySelector(".screen").classList.contains("conversation-full")')
+    assert js('getComputedStyle(stageEl).visibility') == 'hidden'
+    before = js('fitPosition().base')
+    js(r"fitOutput('hidden output\r\n'.repeat(90)+'new prompt')")
+    assert js('fitPosition().base') > before
+    client.call('Emulation.setDeviceMetricsOverride', width=390,
+                height=500 if returns_to_bottom else 650, deviceScaleFactor=1, mobile=False)
+    assert js('conversationToggle.getAttribute("aria-label")') == 'Close Reader'
+    js('conversationToggle.click()')
+    wait('!document.querySelector(".screen").classList.contains("conversation-open")')
+    time.sleep(.25)
+    position = js('fitPosition()')
+    if scroll == 'scrollback':
+        # Resizing a claimed terminal can move the row index. The reader must
+        # still be at least as far behind the live prompt as before.
+        assert position['base'] - position['row'] >= initial['base'] - initial['row'], position
+        assert position['viewportGap'] > 2, position
+        return
+    if returns_to_bottom:
+        assert js('fitTarget.host.scrollHeight-fitTarget.host.clientHeight>2')
+    assert position['row'] == position['base'], position
+    assert position['viewportGap'] <= 2, position
+    assert position['hostGap'] <= 2, position
 
 
 @pytest.mark.parametrize('split', [False, True])

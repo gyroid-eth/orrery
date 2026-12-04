@@ -4450,6 +4450,21 @@ function jumpPaneToBottom(paneId,{focus=true}={}){
   if(focus)pane.term.focus();
   return true;
 }
+function restoreTerminalAfterReader({terminalPaneId},panel){
+  const pane=panes.get(terminalPaneId);if(!pane)return;
+  const buffer=pane.term.buffer.active;
+  const canFollow=()=>!pane._readerScrolled&&pane._followStick!==false;
+  if(!canFollow()||buffer.viewportY!==buffer.baseY)return;
+  // The buffer can be at the bottom while the outer host still has the old
+  // scroll offset. Closing Reader need not resize the tmux grid (FOLLOW), so
+  // wait for the revealed layout and xterm's viewport refresh before pinning both.
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    if(panes.get(terminalPaneId)!==pane||!panel.isConnected||!panel.hidden||
+       !pane.host.classList.contains('on')||!pane.host.clientHeight||
+       !canFollow()||hostSnapshotPending(pane.host))return;
+    jumpPaneToBottom(terminalPaneId,{focus:false});
+  }));
+}
 function jumpConversationEvent({agent,event,context}){
   const paneId=context.terminalPaneId,pane=panes.get(paneId);
   if(!pane||pane.session!==agent||!pane.host.isConnected||hostSnapshotPending(pane.host)||!window.OrreryConversationTerminal)return {state:'changed'};
@@ -4563,6 +4578,10 @@ function markReaderScroll(pane,{assume=false}={}){
     if(!pane.host.isConnected)return;
     const buffer=pane.term.buffer.active;
     pane._readerScrolled=buffer.viewportY<buffer.baseY;
+    if(pane._followStick===false&&!pane._readerScrolled&&
+       pane.host.scrollTop>=pane.host.scrollHeight-pane.host.clientHeight-2){
+      pane._followStick=true;
+    }
   });
 }
 function landPaneOnBottom(pane){
@@ -5222,9 +5241,10 @@ function createPane(session,meta,{render=true,readerOwner=Symbol()}={}){
   // A gesture that is unambiguously a scroll protects the reader immediately;
   // the rest wait for the sample. Without that, a line of output arriving
   // before the sample lands still yanks a reader who has just paged up.
+  // Capture paging keys before xterm consumes them.
   host.addEventListener('keydown',event=>{
     markReaderScroll(paneRec,{assume:isReaderScrollKey(event)});
-  },{passive:true});
+  },{capture:true,passive:true});
   host.addEventListener('mousedown',event=>{
     markReaderScroll(paneRec,{assume:eventTargetsXtermScrollbar(event)});
   },{passive:true});
@@ -13173,6 +13193,7 @@ const conversationView=(()=>{
         getOwner:name=>panes.get(paneIdForSession(name))?.readerOwner,
         activate:name=>focusSplitSession(name),
         jumpToEvent:jumpConversationEvent,
+        onTerminalReveal:restoreTerminalAfterReader,
         openExternalUrl,
         renderPeerAvatar:conversationPeerAvatar,
         renderAvatar:conversationAvatar,
