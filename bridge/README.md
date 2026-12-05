@@ -540,9 +540,9 @@ fields. A paging request carries `offset`
 `snapshot`. A new or unknown snapshot always starts its first page at
 `offset 0` (the bottom of the copy); the client replaces the displayed tail
 with that page. When `snapshot` is missing or unknown, the bridge captures the pane history plus
-visible screen once, keeps the newest `MAX_PREVIEW_CAPTURE_BYTES`
-(dropping older lines and setting `clipped`), and stores `{id, lines}` on the
-choice. The reply adds `snapshot` (the copy id), `offset` (the next value),
+visible screen; a capture over 16 MiB is retried from a newer start and marked
+`clipped`. It keeps the newest `MAX_PREVIEW_CAPTURE_BYTES` (dropping older
+lines and setting `clipped`), and stores `{id, lines}` on the choice. The reply adds `snapshot` (the copy id), `offset` (the next value),
 `at_top` (the copy's first line was returned) and `clipped`. Reusing the same
 id pages the stored copy; new output never moves it. Use the tail (Latest) to
 see new output, and let a different id rebuild the view. A copy disappears with

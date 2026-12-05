@@ -665,6 +665,10 @@ class InputCoordinator:
             if operation=='preview':
                 try:
                     if not paging:
+                        want_history='lines' in payload or 'bytes' in payload
+                        read_history=getattr(row['bridge'],'read_mobile_history_size',None)
+                        history_size=(await read_history(row['pane_id'],deadline=deadline)
+                                      if want_history and read_history is not None else None)
                         result=await row['bridge'].capture_mobile_preview(
                             row['pane_id'],proof['height'],deadline=deadline,max_lines=max_lines)
                         after=await self._read(row,deadline)
@@ -673,15 +677,11 @@ class InputCoordinator:
                                 or await self._bridge(row) is not row['bridge']):
                             raise InputRefused('input_target_changed')
                         text,truncated,controls=terminal_text(result.lines,max_lines=max_lines,max_bytes=max_bytes)
-                        read_history=getattr(row['bridge'],'read_mobile_history_size',None)
-                        history_size=(await read_history(row['pane_id'],deadline=deadline)
-                                      if read_history is not None else None)
-                        history=bool((history_size or 0)>0)
                         fields_=dict(target=target,text='',truncated=truncated,controls_removed=controls,
                             observed_at=int(time.time()),max_lines=max_lines,max_bytes=max_bytes)
                         # Older relays validate the tail reply without new keys.
                         # A client that sends the limits in the body opts in.
-                        if 'lines' in payload or 'bytes' in payload:fields_['history']=history
+                        if want_history:fields_['history']=bool((history_size or 0)>0)
                         value=self._reply(**fields_)
                         row['question']=None
                         if self.approval_for and (question_candidate(text) or dsh_approval_candidate(text)):

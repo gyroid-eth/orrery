@@ -357,18 +357,74 @@ def test_history_size_is_read_from_live_tmux_not_the_cache(tmp_path, monkeypatch
         bridge = bridge_fixture(tmp_path)
         bridge.__dict__.pop('read_mobile_history_size', None)
         monkeypatch.setattr(control_server, 'admit_command', lambda *a, **kw: None)
-        bridge._pane_history_sizes['%3'] = 0  # stale cache must not be used
+        fake = tmp_path / 'fake-tmux'
+        fake.write_text('#!/bin/sh\nprintf "1000\\n"\n')
+        fake.chmod(0o755)
+        import dataclasses
+        bridge.config = dataclasses.replace(bridge.config, tmux_bin=str(fake))
+        aborts = []
+        bridge._abort_mobile_stream = lambda: aborts.append(True)
+        value = await bridge.read_mobile_history_size('%3', deadline=time.monotonic() + 1)
+        assert value == 1000 and aborts == []
+    asyncio.run(scenario())
+
+
+def test_history_timeout_does_not_retire_the_control_stream(tmp_path, monkeypatch):
+    async def scenario():
+        import control_server
+        bridge = bridge_fixture(tmp_path)
+        bridge.__dict__.pop('read_mobile_history_size', None)
+        monkeypatch.setattr(control_server, 'admit_command', lambda *a, **kw: None)
+        fake = tmp_path / 'slow-tmux'
+        fake.write_text('#!/bin/sh\nsleep 0.5\nprintf "5\\n"\n')
+        fake.chmod(0o755)
+        import dataclasses
+        bridge.config = dataclasses.replace(bridge.config, tmux_bin=str(fake))
+        aborts = []
+        bridge._abort_mobile_stream = lambda: aborts.append(True)
+        value = await bridge.read_mobile_history_size('%3', deadline=time.monotonic() + 0.05)
+        assert value is None and aborts == []
+    asyncio.run(scenario())
+
+
+def test_plain_tail_does_not_read_history(tmp_path):
+    import mobile_input as mobile
+
+    async def scenario():
+        bridge = bridge_fixture(tmp_path)
+        _apply_tail(bridge, ['tail'])
+        calls = []
+        async def read(pane, *, deadline):
+            calls.append(pane)
+            return 1
+        bridge.read_mobile_history_size = read
+        coordinator = _coordinator(mobile, bridge, _Resolver())
+        base = dict(contract=mobile.CONTRACT, owner='preview-fixture@example.invalid',
+                    reader_epoch='a' * 32, epoch=coordinator.epoch)
+        listed = await coordinator.request('targets', dict(base, name='FixtureCurie'))
+        choice = listed['targets'][0]['choice']
+        tail = await coordinator.request('preview', dict(base, choice=choice))
+        assert 'history' not in tail and calls == []
+        coordinator.close()
+    asyncio.run(scenario())
+
+
+def test_snapshot_capture_stops_on_a_non_overflow_error(tmp_path, monkeypatch):
+    async def scenario():
+        import control_server
+        bridge = bridge_fixture(tmp_path)
+        monkeypatch.setattr(control_server, 'admit_command', lambda *a, **kw: None)
         writes = []
         bridge._abort_mobile_stream = lambda: None
         async def writer(payload):
             writes.append(payload)
             bridge._handle_line('%begin 10 1 0')
-            bridge._handle_line('1000')
-            bridge._handle_line('%end 10 1 0')
+            bridge._handle_line('pane is gone')
+            bridge._handle_line('%error 10 1 0')
         bridge._write_master = writer
-        value = await bridge.read_mobile_history_size('%3', deadline=time.monotonic() + 1)
-        assert value == 1000
-        assert b'display-message' in writes[0] and b'#{history_size}' in writes[0]
+        with pytest.raises(Exception):
+            await bridge.capture_mobile_snapshot('%3', deadline=time.monotonic() + 1)
+        assert len(writes) == 1
     asyncio.run(scenario())
 
 
