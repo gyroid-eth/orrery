@@ -19,7 +19,6 @@ REQUIREMENTS="${BRIDGE_DIR}/requirements.txt"
 
 PORT="${PORT:-8791}"
 VENV_DIR="${ORRERY_VENV:-${BRIDGE_DIR}/.venv}"
-AGENTSTACK_ENV_FILE="${AGENTSTACK_HOME:-${HOME}/.agentstack}/env.sh"
 MIN_PY_MAJOR=3
 MIN_PY_MINOR=11
 # The orrery-telemetry API generation this cockpit needs: the "api" number in
@@ -134,6 +133,51 @@ for line in open(sys.argv[1],encoding='utf-8'):
 PY_VALUE
 }
 
+# ---------------------------------------------------------------- clean env
+# A cockpit started from an agent terminal used to inherit that session's
+# TMUX/TMUX_PANE, locale, and private launcher variables. A dead TMUX then
+# pointed the backend at a server that no longer exists, and LC_ALL=C made
+# tmux escape its tab-separated roster unreadably. Remove them before the
+# first Python probe and before installed settings are read: the startup
+# projection below restores the selected install home, mode, and tmux temp
+# directory from ~/.orrery/config.json and env.sh.
+session_marker=false
+if [ "${AGENT_NAME+x}" = x ] || [ "${CLAUDECODE+x}" = x ] || [ "${TMUX+x}" = x ]; then
+  session_marker=true
+fi
+unset TMUX TMUX_PANE LC_ALL AGENT_NAME CLAUDECODE MCP_AGENT_MAIL_TOKEN \
+  PARENT_AGENT PROJECT_KEY PYTHONPATH VIRTUAL_ENV
+if [ "$session_marker" = true ]; then
+  unset AGENTSTACK_RUNTIME_MODE AGENTSTACK_FRESH_CLIENT_CONTEXT \
+    ORRERY_FRESH_MAIL_INSTANCE_ID AGENTSTACK_CLIENT_CONFIG \
+    AGENTSTACK_GLOBAL_SERVER_CONFIG AGENTSTACK_PROJECT_KEY TMUX_TMPDIR \
+    AGENTSTACK_HOME
+fi
+
+# Resolve the selected install home before the first Python probe. A parent
+# AGENTSTACK_HOME was removed above when it carried a session marker; an
+# explicit one without a marker still wins, then config.json's telemetry_home,
+# then the default ~/.agentstack. Any python3 can read this one JSON field.
+config_telemetry_home=""
+if command -v python3 >/dev/null 2>&1; then
+  config_telemetry_home="$(python3 - "${HOME}/.orrery/config.json" <<'PY_HOME' 2>/dev/null
+import json, sys
+try:
+    value = json.load(open(sys.argv[1], encoding="utf-8")).get("telemetry_home", "")
+except Exception:
+    value = ""
+print(value.strip() if isinstance(value, str) else "")
+PY_HOME
+  )" || config_telemetry_home=""
+fi
+if [ -n "${AGENTSTACK_HOME:-}" ]; then
+  AGENTSTACK_ENV_FILE="${AGENTSTACK_HOME}/env.sh"
+elif [ -n "$config_telemetry_home" ]; then
+  AGENTSTACK_ENV_FILE="${config_telemetry_home}/env.sh"
+else
+  AGENTSTACK_ENV_FILE="${HOME}/.agentstack/env.sh"
+fi
+
 python_bin=""
 tried_pythons=""
 try_python() {
@@ -198,7 +242,7 @@ if [ -n "$python_bin" ]; then
 import json,shlex,sys
 value=json.loads(sys.argv[1])
 for key,text in value['env'].items():
-    if key not in ('AGENTSTACK_RUNTIME_MODE','AGENTSTACK_FRESH_CLIENT_CONTEXT','ORRERY_FRESH_MAIL_INSTANCE_ID','AGENTSTACK_HOME','AGENTSTACK_PYTHON','AGENTSTACK_CLIENT_CONFIG','AGENTSTACK_GLOBAL_SERVER_CONFIG','ORRERY_DASHBOARD_URL') or not isinstance(text,str):raise SystemExit(2)
+    if key not in ('AGENTSTACK_RUNTIME_MODE','AGENTSTACK_FRESH_CLIENT_CONTEXT','ORRERY_FRESH_MAIL_INSTANCE_ID','AGENTSTACK_HOME','AGENTSTACK_PYTHON','AGENTSTACK_CLIENT_CONFIG','AGENTSTACK_GLOBAL_SERVER_CONFIG','ORRERY_DASHBOARD_URL','TMUX_TMPDIR') or not isinstance(text,str):raise SystemExit(2)
     print('export '+key+'='+shlex.quote(text))
 PY_STARTUP
 )" || exit 2

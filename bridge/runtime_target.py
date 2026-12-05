@@ -16,6 +16,7 @@ import runpy
 import shlex
 import stat
 import subprocess
+import sys
 import threading
 import time
 
@@ -29,7 +30,12 @@ class TargetRefused(RuntimeError):
 
 STARTUP_KEYS = ('AGENTSTACK_RUNTIME_MODE', 'AGENTSTACK_FRESH_CLIENT_CONTEXT',
     'ORRERY_FRESH_MAIL_INSTANCE_ID', 'AGENTSTACK_HOME', 'AGENTSTACK_PYTHON',
-    'AGENTSTACK_CLIENT_CONFIG', 'AGENTSTACK_GLOBAL_SERVER_CONFIG')
+    'AGENTSTACK_CLIENT_CONFIG', 'AGENTSTACK_GLOBAL_SERVER_CONFIG', 'TMUX_TMPDIR')
+
+
+def utf8_ctype(platform=None):
+    """A UTF-8 ctype the host's libc and tmux both accept."""
+    return 'en_US.UTF-8' if (sys.platform if platform is None else platform) == 'darwin' else 'C.UTF-8'
 
 
 def startup_environment(*, environ=None, config=None):
@@ -45,17 +51,24 @@ def startup_environment(*, environ=None, config=None):
         reader=home/'hooks/project-context.sh'
         try:
             # Old/default cockpit installs may have only the legacy env file.
-            # Parse the mode as literal data before permitting that absence;
-            # a saved fresh selection must never fall back to legacy.
+            # Parse the mode and tmux temp directory as literal data before
+            # permitting that absence; a saved fresh selection must never fall
+            # back to legacy.
             if not reader.exists() and not reader.is_symlink():
                 for line in path.read_text().splitlines():
                     words=shlex.split(line,comments=True)
-                    if len(words)==2 and words[0]=='export' and words[1].startswith('AGENTSTACK_RUNTIME_MODE='):
-                        saved['AGENTSTACK_RUNTIME_MODE']=words[1].split('=',1)[1]
+                    if len(words)==2 and words[0]=='export':
+                        for key in ('AGENTSTACK_RUNTIME_MODE','TMUX_TMPDIR'):
+                            if words[1].startswith(key+'='):
+                                saved[key]=words[1].split('=',1)[1]
                 if env.get('AGENTSTACK_RUNTIME_MODE',saved.get('AGENTSTACK_RUNTIME_MODE','legacy'))=='fresh':raise ValueError
                 mode=env.get('AGENTSTACK_RUNTIME_MODE',saved.get('AGENTSTACK_RUNTIME_MODE','legacy'))
                 if mode not in {'legacy','global'}:raise ValueError
-                return {key:env[key] for key in STARTUP_KEYS if key in env} | {'AGENTSTACK_RUNTIME_MODE':mode}
+                values={key:env[key] for key in STARTUP_KEYS if key in env} | {'AGENTSTACK_RUNTIME_MODE':mode}
+                values['AGENTSTACK_HOME']=str(home)
+                if 'TMUX_TMPDIR' not in values and 'TMUX_TMPDIR' in saved:
+                    values['TMUX_TMPDIR']=saved['TMUX_TMPDIR']
+                return values
             stamps=[]
             for item in (path,reader):
                 info=item.lstat()
@@ -81,13 +94,13 @@ def startup_environment(*, environ=None, config=None):
         except (OSError,ValueError,subprocess.SubprocessError):
             raise TargetRefused('FRESH_STARTUP_SETTINGS_UNAVAILABLE') from None
     values={key:env[key] if key in env else saved[key] for key in STARTUP_KEYS if key in env or key in saved}
+    values['AGENTSTACK_HOME']=str(home)
     mode=values.get('AGENTSTACK_RUNTIME_MODE','legacy')
     if mode not in {'legacy','global','fresh'}:raise TargetRefused('FRESH_CONTEXT_REQUIRED')
     values['AGENTSTACK_RUNTIME_MODE']=mode
     if mode=='fresh':
         if any(values.get(k) for k in ('AGENTSTACK_CLIENT_CONFIG','AGENTSTACK_GLOBAL_SERVER_CONFIG')):
             raise TargetRefused('FRESH_CONTEXT_REQUIRED')
-        values['AGENTSTACK_HOME']=str(home)
         for key in ('AGENTSTACK_HOME','AGENTSTACK_FRESH_CLIENT_CONTEXT'):
             value=Path(values.get(key,''))
             if not value.is_absolute() or value.resolve()!=value:
@@ -305,7 +318,7 @@ class FreshPaneBoundary:
 
     def env(self):
         env={k:v for k,v in self.parent.environment.items() if k not in {'TMUX','TMUX_PANE','LC_ALL'}}
-        env['LC_CTYPE']='C.UTF-8';return env
+        env['LC_CTYPE']=utf8_ctype();return env
 
     def allow_new_session(self):raise TargetRefused('FRESH_TARGET_CREATION_UNAVAILABLE')
 
@@ -521,9 +534,15 @@ class LegacyTargetBoundary:
                 raise TargetRefused('TMUX_TARGET_UNAVAILABLE') from exc
 
     def env(self):
-        if self.shared is None:
-            return dict(self.environment)  # old bare-tmux endpoint semantics
-        return {k: v for k, v in self.environment.items() if k not in ('TMUX', 'TMUX_PANE')}
+        # A terminal locale must never decide how tmux escapes its roster.
+        # LC_ALL wins over LC_CTYPE in libc, so remove it in both endpoint
+        # modes and pin a UTF-8 ctype for tab-separated list-sessions output.
+        env = {k: v for k, v in self.environment.items() if k != 'LC_ALL'}
+        if self.shared is not None:
+            env.pop('TMUX', None)
+            env.pop('TMUX_PANE', None)
+        env['LC_CTYPE'] = utf8_ctype()
+        return env
 
     def observe_server_pid(self, server_pid: int | None, *, generation=None) -> None:
         with self._pin_lock:

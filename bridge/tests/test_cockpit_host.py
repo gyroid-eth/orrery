@@ -441,7 +441,10 @@ def test_normal_startup_loader_saved_custom_root_is_literal_finite_and_refuses_c
     assert plan['identity']==dict(runtime_mode='fresh',mail_instance_id='a'*32,context_digest='d'*64,host_epoch='e'*32)
     path.chmod(0o666)
     with pytest.raises(rt.TargetRefused,match='SETTINGS_UNAVAILABLE'):rt.startup_environment(environ=env,config={'telemetry_home':str(root)})
-    assert rt.startup_environment(environ={'HOME':str(tmp_path/'empty')})=={'AGENTSTACK_RUNTIME_MODE':'legacy'}
+    empty_home=tmp_path/'empty'
+    assert rt.startup_environment(environ={'HOME':str(empty_home)})=={
+        'AGENTSTACK_RUNTIME_MODE':'legacy',
+        'AGENTSTACK_HOME':str(empty_home/'.agentstack')}
 
 
 def test_normal_startup_health_exposes_exact_host_pin_without_context_or_credentials(monkeypatch):
