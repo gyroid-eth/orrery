@@ -413,10 +413,11 @@ Codex の `interactive` profile も本物の `codex` を `exec` します。wrap
 
 bridge は wrapper が渡す owner-private Unix socket を listen し、次の全経路を完了してから matching message ID の `status: replied` を返す必要があります。
 
-1. Mail notification を受信
-2. bot へ引き渡す
-3. bot の応答を Mail へ返信
-4. bridge acknowledgement を返す
+1. Wake 通知を受け、`fetch_inbox` で通知の message ID に一致する本文を取得する。
+2. 本文を bot または外部サービスに引き渡す。
+3. `send_message` で元の送り手に返信する。元の `thread_id` を指定し、値が空なら元の message ID の文字列を使う。bound proxy の返信には `send_message` を使い、`reply_message` は catalog に含まれない。
+4. 返信を確認してから、元の message ID を指定して `acknowledge_message` を呼ぶ。
+5. Wake socket に同じ message ID の `replied` を返す。
 
 最小 wire 契約は次のとおりです。
 
@@ -442,9 +443,19 @@ ACK の消失、timeout、bridge 再起動では同じ notification が再配送
 
 headless Claude bridge は `AGENTSTACK_PERSISTENT_MCP_CONFIG` の path を読み、内部で実 Claude CLI を起動するなら `--mcp-config "$AGENTSTACK_PERSISTENT_MCP_CONFIG"` として明示的に適用します。SDK を使う bridge は同等の explicit MCP configuration を指定します。この独自 env を単に子 process へ継承しても Claude は読みません。`AGENTSTACK_PERSISTENT_MAIL_MCP_NAMES` は実 namespace を bot へ案内する値であり、loader 設定ではありません。wrapper が overlay を command に自動追加するのは interactive Claude だけで、headless には interactive の source 検査 / alias overlay 保証がありません。bridge 自身が provider config を検査し、raw Mail 定義との競合を抑止しなければなりません。wrapper は `--strict-mcp-config` を追加しません。headless Codex bridge は `CODEX_HOME` / `CODEX_SHARED_CODEX_DIR` と、起動ごとに新しい `AGENTSTACK_CODEX_LAUNCH_BINDING` / `AGENTSTACK_CODEX_LAUNCH_ID` を実 Codex 子 process に保持し、別 home や古い pair で上書きしてはいけません。
 
-tool が列挙されるだけではこの保証になりません。acknowledgement がない、期限切れ、または bridge が停止した場合、watcher は signal を保持して再試行し、同名 tmux pane へ fallback 注入しません。この repository は delivery / acknowledgement 契約を実装しますが、provider 固有の Telegram bot bridge 自体は同梱しません。隔離 fixture が確認するのは bridge の matching acknowledgement までであり、実 Mail → 実 provider bot → Mail reply は deployment ごとの実機受け入れ項目です。
+一致する `replied` が届かなければ watcher は headless の配送失敗を記録します。同名 tmux pane への入力には切り替えず、signal が残っていれば再試行します。Mail の設定によっては、`fetch_inbox` が猶予時間を過ぎた通知 signal を消すことがあります。実 Mail と実 provider bot の往復は deployment ごとに確認してください。
 
-dashboard の `surface` は表示媒体（tmux 等）のままです。API は profile の `interaction` を別 field で返し、画面は例外である headless の行だけ `BRIDGE · HEADLESS` と表示します。interactive と既存 `unknown` row の見た目は変えません。
+[Python の headless Mail bridge の例](examples/headless_mail_bridge.py)は、標準ライブラリで上の経路を実行します。モデルを起動せずに identity を用意する場合は、[新しい bot を作る場合](#新しい-bot-を作る場合)の事前登録経路で名前と数値 ID を取得し、同じ enrollment と profile の手順を使ってください。現在の wrapper が `AGENTSTACK_PERSISTENT_MCP_CONFIG` を渡す headless profile は `provider: "claude"` の場合だけなので、この例はその設定でモデルを起動せずに Python bridge を実行します。`command` を次のように設定して、`agentstack-persistent run --profile /absolute/path/to/bot.json` で起動します。
+
+```json
+"command": ["/absolute/path/to/python3", "/absolute/path/to/headless_mail_bridge.py"]
+```
+
+Python が `AGENTSTACK_PERSISTENT_MCP_CONFIG` の `orrery-mail` 設定から bound proxy を起動し、stdio MCP でやり取りします。`handoff(message)` を外部サービスへの引き渡しに差し替えられます。既定では取得した本文をそのまま返します。この例の inbox 取得は一度に最大100件で、通知と同じ ID を確認できたときだけ処理します。
+
+message ID ごとの処理は `state_dir` の `headless-mail-replies.sqlite3` に保存し、再起動後も同じ台帳を使います。返信と確認が済んだ通知には保存済みの状態から `replied` を返します。送信確認後に確認処理が途切れた場合は `acknowledge_message` から再開します。外部への引き渡しや Mail 送信の成功を確認できなかった通知は `pending` のまま残します。自動で再送せず、運用者が外部サービスと Mail の送信結果を照合します。
+
+dashboard の API は表示媒体の `surface` と profile の `interaction` を別々に返し、headless の行に `BRIDGE · HEADLESS` を表示します。生存の確認には runtime manifest の PID と、起動時の `AGENTSTACK_PERSISTENT_PROFILE` および `AGENTSTACK_PERSISTENT_RUNTIME_MANIFEST` の path の一致を使います。同名 tmux session の前面 pane のプロセスツリー内で確認できた bridge は ONLINE になります。同名 pane が無い bridge も、Mail 登録 ID が一致すれば ONLINE になり、OPEN・EXIT は利用できません。確認済みの bridge に対する Kill と、該当する Mail 登録の退役は拒否されます。tmux の確認対象は前面 pane で、前面でない pane の bridge は session の Kill から保護されません。
 
 ## 再起動
 
