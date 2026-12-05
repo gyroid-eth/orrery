@@ -35,6 +35,9 @@ const MINI_APPEARANCE_RANGES={
   nodeSize:{label:'Node size',min:70,max:160,step:5,value:100,unit:'%'},
   nameSize:{label:'Name text size',min:7,max:14,step:.5,value:9,unit:'px'},
   ringGap:{label:'Ring spacing',min:0,max:26,step:1,value:4,unit:'px'},
+  workingRingSpeed:{label:'Working ring speed',min:0,max:200,step:1,value:65,unit:'%'},
+  workingRingOpacity:{label:'Working ring opacity',min:0,max:100,step:1,value:90,unit:'%'},
+  workingRingWidth:{label:'Working ring stroke width',min:.5,max:4,step:.1,value:1.6,unit:'px'},
 };
 let miniAppearance=readMiniAppearance();
 let miniAppearancePanel=null;
@@ -1216,12 +1219,18 @@ function paintMiniAppearance(){
   style.setProperty('--mini-edge-halo-opacity',miniAppearance.haloOpacity/100);
   style.setProperty('--mini-edge-core-width',`${miniAppearance.coreWidth}px`);
   style.setProperty('--mini-edge-opacity-floor',miniAppearance.opacityFloor/100);
+  style.setProperty('--mini-working-ring-rate',miniAppearance.workingRingSpeed/100||1);
+  style.setProperty('--mini-working-ring-play-state',miniAppearance.workingRingSpeed===0?'paused':'running');
+  style.setProperty('--mini-working-ring-opacity',miniAppearance.workingRingOpacity/100);
+  style.setProperty('--mini-working-ring-width',`${miniAppearance.workingRingWidth}px`);
   for(const input of miniAppearancePanel.querySelectorAll('input[data-appearance]')){
     const field=input.dataset.appearance;
     if(input.type==='checkbox')input.checked=miniAppearance[field];
     else{
       input.value=miniAppearance[field];
-      input.nextElementSibling.value=`${miniAppearance[field]} ${MINI_APPEARANCE_RANGES[field].unit}`;
+      const valueText=`${miniAppearance[field]} ${MINI_APPEARANCE_RANGES[field].unit}`;
+      input.nextElementSibling.value=valueText;
+      input.setAttribute('aria-valuetext',valueText);
     }
   }
 }
@@ -1238,6 +1247,8 @@ function applyMiniAppearance(next,save=false){
   paintMiniAppearance();
   if(['nodeSize','nameSize','showRoles','ringGap'].some(key=>previous[key]!==miniAppearance[key])){
     renderMini({recenter:true});
+  }else if(previous.workingRingSpeed!==miniAppearance.workingRingSpeed){
+    retimeMiniWorkingRings();
   }
   document.dispatchEvent(new CustomEvent('oc:mini-appearance-changed',
     {detail:{changed:miniAppearanceChanged()}}));
@@ -1247,13 +1258,8 @@ function openMiniAppearance(anchor){
   if(!miniAppearancePanel)return false;
   if(!miniAppearancePanel.matches(':popover-open'))miniAppearancePanel.showPopover();
   else positionMiniAppearancePanel();
-  // A popover does not focus itself; the keyboard has to land on its first range.
-  const focusFirst=()=>{
-    const first=miniAppearancePanel.querySelector('input');
-    if(first&&document.activeElement!==first)first.focus({preventScroll:true});
-  };
-  focusFirst();
-  requestAnimationFrame(focusFirst);
+  // Focus the first range once so the user's next focus change can stand.
+  miniAppearancePanel.querySelector('input')?.focus({preventScroll:true});
   return true;
 }
 function closeMiniAppearance(){
@@ -1449,20 +1455,31 @@ function installMiniPan(){
 // Advance each ring using its previous period before installing the new one.
 // Rebuilt SVG nodes then start at the same fraction of a turn.
 const miniRingPhases=new Map();
-function updateMiniRingPhase(phases,name,group,now){
+function updateMiniRingPhase(phases,name,group,now,rate=miniAppearance.workingRingSpeed/100){
   if(!group.classList.contains('is-working')){
     phases.delete(name);
     return;
   }
   const spin=parseFloat(group.style.getPropertyValue('--decode-spin'));
-  const durationMs=Number.isFinite(spin)&&spin>0?spin*1000:2800;
+  const durationMs=(Number.isFinite(spin)&&spin>0?spin*1000:2800)/(rate||1);
   const previous=phases.get(name);
-  const phase=previous?(previous.phase+Math.max(0,now-previous.time)/previous.durationMs)%1:0;
-  phases.set(name,{phase,time:now,durationMs});
+  let phase=previous?.phase??0;
+  if(previous&&!previous.paused)phase=(phase+Math.max(0,now-previous.time)/previous.durationMs)%1;
+  phases.set(name,{phase,time:now,durationMs,paused:rate===0});
   group.style.setProperty('--mini-working-ring-delay',`${-phase*durationMs}ms`);
 }
 function pruneMiniRingPhases(phases,visible){
   for(const name of phases.keys())if(!visible.has(name))phases.delete(name);
+}
+function retimeMiniWorkingRings(){
+  const now=performance.now();
+  for(const name of miniRingPhases.keys()){
+    const group=miniMotion.nodes.get(name);
+    updateMiniRingPhase(miniRingPhases,name,group,now);
+    // Recreate the animation at the saved phase while keeping the node and layout.
+    const ring=group.querySelector('.mini-motion-ring');
+    ring.replaceWith(ring.cloneNode());
+  }
 }
 function renderMini({recenter=false}={}){
   const focusedEdge=focusedEdgeKey(miniSvg);
