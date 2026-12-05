@@ -532,16 +532,18 @@ panes keep the same icons with accessible labels.
 Turning Reader off removes its controls while keeping the window icon available.
 
 Phone terminal previews are finite `capture-pane` snapshots, never recorder
-output. A preview request may carry `before` (screen rows above the pane bottom
-already held by the reader), `lines` (1..200), `bytes` (4..16384), and
-`history_size` (the previous reply's pane history row count). The legacy
-`X-ORRERY-Mobile-Preview: <lines>/<bytes>` header supplies `lines` and `bytes`
-when the body omits them. When `before` is present the reply adds `before` (the
-next cursor, in screen rows), `at_top` (no older rows remain), and
-`history_size` when known. `at_top` is true only when every captured row is
-still in `text` and the capture did not fill `lines`; dropping rows for the
-budget never leaves it true. `history_size` lets the next page add the rows that
-new output pushed below the old cursor. The proof check covers pane identity,
-session, incarnation and size before and after the capture, not terminal
-content; new output is handled by `history_size`. The tail form without
-`before` keeps the original reply shape for older relays.
+output. A tail request has no `offset` or `snapshot`; it uses `lines` (1..200)
+and `bytes` (4..16384) from the body or the legacy header, and returns
+`history` (whether the pane has scrollback) when the body carries those limit
+fields. A paging request carries `offset`
+(the number of copy lines already returned from the bottom) and optionally
+`snapshot`. The first press normally passes the tail's line count as `offset`.
+When `snapshot` is missing or unknown, the bridge captures the pane history plus
+visible screen once, keeps the newest `MAX_PREVIEW_CAPTURE_BYTES`
+(dropping older lines and setting `clipped`), and stores `{id, lines}` on the
+choice. The reply adds `snapshot` (the copy id), `offset` (the next value),
+`at_top` (the copy's first line was returned) and `clipped`. Reusing the same
+id pages the stored copy; new output never moves it. Use the tail (Latest) to
+see new output, and let a different id rebuild the view. A copy disappears with
+its choice. The proof check covers pane identity, session, incarnation and size,
+not terminal content.

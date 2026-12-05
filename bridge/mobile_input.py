@@ -29,12 +29,15 @@ KEYS={'up':'Up','down':'Down','left':'Left','right':'Right','enter':'Enter','esc
 MAX_JSON_BYTES=16384
 MAX_CAPTURE_BYTES=65536
 # 200 rows x 220 CJK columns x 3 bytes = 132 KiB; leave room for ANSI and
-# wider panes. This bound belongs to the preview, not to every command.
+# wider panes. A paging snapshot keeps this much; older captured lines drop.
 MAX_PREVIEW_CAPTURE_BYTES=262144
+# tmux's default 2000 history rows at 800 CJK columns is about 4.8 MiB.
+# Read the full pane once at this bound, then keep only 256 KiB above.
+MAX_SNAPSHOT_CAPTURE_BYTES=16*1024*1024
 MAX_PREVIEW_BYTES=16384
 MAX_PREVIEW_LINES=200
-MAX_PREVIEW_BEFORE=100000
 PREVIEW_LIMIT=re.compile(r'([0-9]{1,5})/([0-9]{1,5})\Z')
+SNAPSHOT=re.compile(r'[a-f0-9]{32}\Z')
 NAME=re.compile(r'[A-Za-z][A-Za-z0-9_-]{0,95}\Z')
 REVISION=re.compile(r'[a-f0-9]{64}\Z')
 EPOCH=re.compile(r'[a-f0-9]{32}\Z')
@@ -96,50 +99,6 @@ def _approval_preview(approval, envelope):
 
 def revision(value):return hashlib.sha256(encode_json(value)).hexdigest()
 
-def preview_rows(lines, width):
-    """Screen rows covered by captured lines after tmux joined wrapped rows."""
-    try:width=int(width)
-    except (TypeError,ValueError):width=80
-    width=max(1,min(10000,width));total=0
-    for line in lines:
-        if not isinstance(line,str):continue
-        cells=0
-        for char in line:
-            if char=='\t':cells+=8-cells%8
-            elif unicodedata.combining(char):continue
-            elif unicodedata.east_asian_width(char) in {'W','F'}:cells+=2
-            else:cells+=1
-        total+=max(1,(cells+width-1)//width)
-    return total
-
-def preview_text(lines, *, max_lines=40, max_bytes=6144, width=80):
-    """Return text plus the pane rows it covers, counted before mask/tab loss."""
-    if not isinstance(lines,list) or not all(isinstance(x,str) for x in lines):raise InputRefused('preview_unavailable')
-    selected=lines[-max_lines:]
-    if not selected:return '',False,False,[]
-    # A tab is eight cells in the pane, and masking may lengthen a value.
-    # Count rows from each captured line before either changes it.
-    raw_rows=[preview_rows([clean_terminal_text(line)],width) for line in selected]
-    original='\n'.join(selected)
-    text=clean_terminal_text(original).replace('\t','')
-    removed=text!=original
-    text=mask_terminal_text(text)
-    text_lines=text.split('\n')
-    if len(text_lines)!=len(selected):
-        # A control sequence straddled a newline and the global cleaner merged
-        # lines. Keep the old presentation, but rows are now approximate.
-        raw_rows=[preview_rows([line],width) for line in text_lines]
-    shortened=len(lines)>max_lines
-    keep=[];size=0
-    for index in range(len(text_lines)-1,-1,-1):
-        chunk=len(text_lines[index].encode('utf-8'))+(1 if keep else 0)
-        if size+chunk>max_bytes:break
-        size+=chunk;keep.append(index)
-    keep.reverse()
-    if len(keep)<len(text_lines):shortened=True
-    return ('\n'.join(text_lines[index] for index in keep),shortened,removed,
-            [raw_rows[index] for index in keep])
-
 def terminal_text(lines, *, max_lines=40, max_bytes=6144):
     if not isinstance(lines,list) or not all(isinstance(x,str) for x in lines):raise InputRefused('preview_unavailable')
     text='\n'.join(lines[-max_lines:]);original=text
@@ -149,6 +108,19 @@ def terminal_text(lines, *, max_lines=40, max_bytes=6144):
     raw=text.encode('utf-8');shortened=len(lines)>max_lines or len(raw)>max_bytes
     if len(raw)>max_bytes:text=raw[-max_bytes:].decode('utf-8','ignore')
     return text,shortened,removed
+
+def snapshot_lines(lines, *, limit=MAX_PREVIEW_CAPTURE_BYTES):
+    """One stable copy of a pane: newest bytes that fit, display-ready lines."""
+    if not isinstance(lines,list) or not all(isinstance(x,str) for x in lines):
+        raise InputRefused('preview_unavailable')
+    kept=list(lines);total=sum(len(line.encode('utf-8'))+1 for line in kept);clipped=False
+    while len(kept)>1 and total>limit:
+        total-=len(kept.pop(0).encode('utf-8'))+1;clipped=True
+    original='\n'.join(kept)
+    text=clean_terminal_text(original).replace('\t','')
+    removed=text!=original
+    text=mask_terminal_text(text)
+    return (text.split('\n') if kept else []),clipped,removed
 
 def validate_text(value):
     if not isinstance(value,str) or not value or not value.strip():
@@ -509,25 +481,24 @@ class InputCoordinator:
                 raise InputRefused('input_target_invalid')
         common={'contract','owner','reader_epoch'}|({'epoch'} if operation!='capability' else set())
         required=common|fields[operation] if operation in fields else set()
-        optional={'before','lines','bytes','history_size'} if operation=='preview' else set()
+        optional={'offset','snapshot','lines','bytes'} if operation=='preview' else set()
         if (operation not in fields or not isinstance(payload,dict) or not required<=set(payload)
                 or not set(payload)<=required|optional
                 or payload.get('contract')!=CONTRACT or not _matches(EPOCH,payload.get('reader_epoch'))):raise InputRefused('input_request_invalid')
-        before=0
-        sent_history=None
-        paging=operation=='preview' and 'before' in payload
+        offset=0
+        requested_snapshot=None
+        paging=operation=='preview' and ('offset' in payload or 'snapshot' in payload)
         if operation=='preview':
-            before=payload.get('before',0)
-            sent_history=payload.get('history_size')
+            offset=payload.get('offset',0);requested_snapshot=payload.get('snapshot')
             max_lines=payload.get('lines',preview_lines if preview_lines is not None else
                                   (MAX_PREVIEW_LINES if expanded_preview else 40))
             max_bytes=payload.get('bytes',preview_bytes if preview_bytes is not None else
                                   (MAX_PREVIEW_BYTES if expanded_preview else 6144))
-            if (type(before) is not int or not 0<=before<=MAX_PREVIEW_BEFORE
-                    or type(max_lines) is not int or not 1<=max_lines<=MAX_PREVIEW_LINES
+            if (type(max_lines) is not int or not 1<=max_lines<=MAX_PREVIEW_LINES
                     or type(max_bytes) is not int or not 4<=max_bytes<=MAX_PREVIEW_BYTES
-                    or sent_history is not None and (type(sent_history) is not int
-                                                     or not 0<=sent_history<=2147483647)):
+                    or paging and (type(offset) is not int or not 0<=offset<=1000000
+                                   or requested_snapshot is not None
+                                   and not _matches(SNAPSHOT,requested_snapshot))):
                 raise InputRefused('input_request_invalid')
         owner=payload.get('owner')
         if (not isinstance(owner,str) or not 1<=len(owner)<=254 or not owner.isascii()
@@ -686,76 +657,123 @@ class InputCoordinator:
                 raise
             if operation=='preview':
                 try:
-                    width=proof.get('width',80)
-                    read_history=getattr(row['bridge'],'pane_history_size',lambda _pane:None)
-                    history_size=read_history(row['pane_id'])
-                    adjusted_before=before
-                    if (before>0 and sent_history is not None and history_size is not None):
-                        # The cursor is relative to the pane bottom. New output
-                        # lowers every old row, so add the history difference
-                        # before asking tmux for the same absolute position.
-                        adjusted_before=max(0,min(MAX_PREVIEW_BEFORE,
-                                                  before+(history_size-sent_history)))
-                    result=await row['bridge'].capture_mobile_preview(row['pane_id'],proof['height'],deadline=deadline,
-                                                                      max_lines=max_lines,before=adjusted_before)
-                    after=await self._read(row,deadline)
-                    if (not self.enabled or after!=proof or self.choices.get(key) is not row or self.clock()>=row['expires']
-                            or await self._bridge(row) is not row['bridge']):raise InputRefused('input_target_changed')
-                    # Row counts come from the pane before tab removal and mask
-                    # expansion; the returned row list maps each kept line.
-                    captured_rows=sum(preview_rows([clean_terminal_text(line)],width) for line in result.lines)
-                    text,truncated,controls,line_rows=preview_text(
-                        result.lines,max_lines=max_lines,max_bytes=max_bytes,width=width)
-                    returned_rows=sum(line_rows)
-                    advance_rows=returned_rows or (1 if captured_rows else 0)
-                    next_before=min(MAX_PREVIEW_BEFORE,adjusted_before+advance_rows)
-                    at_top=(returned_rows==captured_rows and captured_rows<max_lines)
-                    fields_=dict(target=target,text='',truncated=truncated,controls_removed=controls,
-                        observed_at=int(time.time()),max_lines=max_lines,max_bytes=max_bytes)
-                    if paging:
-                        fields_.update(before=next_before,at_top=at_top)
-                        if history_size is not None:fields_['history_size']=history_size
-                    value=self._reply(**fields_)
-                    row['question']=None
-                    if self.approval_for and (question_candidate(text) or dsh_approval_candidate(text)):
-                        owner=row.setdefault('question_owner',object())
-                        refreshed = row['question_refresh'] = asyncio.Event()
-                        try:
-                            question=await self.approval_for(row['bridge']).inspect(row['pane_id'],owner)
-                        finally:
-                            row.pop('question_refresh', None)
-                            refreshed.set()
-                        if question.get('state')=='ready' and question.get('kind')=='question':
-                            row['question']=question
-                            value['question']={k:question[k] for k in
-                                ('token','kind','harness','mode','body','choices','draft_empty','multiple')}
-                        elif question.get('kind') in APPROVAL_KINDS and question.get('state') in ('ready','terminal'):
-                            value['approval']=_approval_preview(question,value)
-                            if value['approval']['state']=='ready':
-                                row['question']=dict(question,mode='choice',multiple=False,draft_empty=True)
-                    # Fit the complete serialized envelope, including escaped quotes.
-                    # Drop whole leading lines so the row count stays exact.
-                    budget=MAX_JSON_BYTES-len(encode_json(value))
+                    if not paging:
+                        result=await row['bridge'].capture_mobile_preview(
+                            row['pane_id'],proof['height'],deadline=deadline,max_lines=max_lines)
+                        after=await self._read(row,deadline)
+                        if (not self.enabled or after!=proof or self.choices.get(key) is not row
+                                or self.clock()>=row['expires']
+                                or await self._bridge(row) is not row['bridge']):
+                            raise InputRefused('input_target_changed')
+                        text,truncated,controls=terminal_text(result.lines,max_lines=max_lines,max_bytes=max_bytes)
+                        read_history=getattr(row['bridge'],'pane_history_size',lambda _pane:None)
+                        history=bool((read_history(row['pane_id']) or 0)>0)
+                        fields_=dict(target=target,text='',truncated=truncated,controls_removed=controls,
+                            observed_at=int(time.time()),max_lines=max_lines,max_bytes=max_bytes)
+                        # Older relays validate the tail reply without new keys.
+                        # A client that sends the limits in the body opts in.
+                        if 'lines' in payload or 'bytes' in payload:fields_['history']=history
+                        value=self._reply(**fields_)
+                        row['question']=None
+                        if self.approval_for and (question_candidate(text) or dsh_approval_candidate(text)):
+                            owner=row.setdefault('question_owner',object())
+                            refreshed = row['question_refresh'] = asyncio.Event()
+                            try:
+                                question=await self.approval_for(row['bridge']).inspect(row['pane_id'],owner)
+                            finally:
+                                row.pop('question_refresh', None)
+                                refreshed.set()
+                            if question.get('state')=='ready' and question.get('kind')=='question':
+                                row['question']=question
+                                value['question']={k:question[k] for k in
+                                    ('token','kind','harness','mode','body','choices','draft_empty','multiple')}
+                            elif question.get('kind') in APPROVAL_KINDS and question.get('state') in ('ready','terminal'):
+                                value['approval']=_approval_preview(question,value)
+                                if value['approval']['state']=='ready':
+                                    row['question']=dict(question,mode='choice',multiple=False,draft_empty=True)
+                        # Keep the old tail path: the newest bytes win even when
+                        # the final line itself is longer than max_bytes.
+                        budget=MAX_JSON_BYTES-len(encode_json(value))
+                        size=lambda tail:len(json.dumps(tail,ensure_ascii=False).encode('utf-8'))-2
+                        if size(text)>budget:
+                            low,high=0,len(text)
+                            while low<high:
+                                middle=(low+high+1)//2
+                                if size(text[-middle:])<=budget:low=middle
+                                else:high=middle-1
+                            text=text[-low:] if low else ''
+                            value['truncated']=True
+                        value['text']=text
+                        encode_json(value)
+                        row['proof']=proof;row['expires']=self.clock()+30
+                        return value
+
+                    # A page comes from one stable copy, never from a moving
+                    # pane bottom. A new or unknown snapshot replaces the old.
+                    current=row.get('snapshot')
+                    reuse=current is not None and requested_snapshot==current['id']
+                    if not reuse:
+                        raw=await row['bridge'].capture_mobile_snapshot(row['pane_id'],deadline=deadline)
+                        after=await self._read(row,deadline)
+                        if (not self.enabled or after!=proof or self.choices.get(key) is not row
+                                or self.clock()>=row['expires']
+                                or await self._bridge(row) is not row['bridge']):
+                            raise InputRefused('input_target_changed')
+                        lines,clipped,controls=snapshot_lines(raw.lines)
+                        current={'id':secrets.token_hex(16),'lines':lines,'clipped':clipped,'controls':controls}
+                        row['snapshot']=current
+                        if requested_snapshot is not None:offset=0
+                    else:
+                        after=await self._read(row,deadline)
+                        if (not self.enabled or after!=proof or self.choices.get(key) is not row
+                                or self.clock()>=row['expires']
+                                or await self._bridge(row) is not row['bridge']):
+                            raise InputRefused('input_target_changed')
+                        controls=current['controls']
+                    total=len(current['lines']);offset=min(offset,total)
+                    start=total-offset;index=start-1;selected=[];used=0;truncated=False
+                    while index>=0 and len(selected)<max_lines:
+                        line=current['lines'][index];raw=line.encode('utf-8')
+                        extra=len(raw)+(1 if selected else 0)
+                        if used+extra>max_bytes:
+                            if not selected:
+                                # One line can be larger than the whole page.
+                                # Return its tail and consume that line.
+                                selected=[raw[-max_bytes:].decode('utf-8','ignore')]
+                                used=max_bytes;truncated=True;index-=1
+                            else:
+                                truncated=True
+                            break
+                        selected.append(line);used+=extra;index-=1
+                    selected.reverse()
+                    at_top=index<0
+                    text='\n'.join(selected)
+                    # The JSON envelope is separate from the page byte cap.
+                    # Drop the oldest lines first; if only one line remains and
+                    # still does not fit, return its tail and consume it.
+                    budget=MAX_JSON_BYTES-len(encode_json(self._reply(target=target,text='',truncated=truncated,
+                        controls_removed=controls,observed_at=int(time.time()),max_lines=max_lines,
+                        max_bytes=max_bytes,snapshot=current['id'],offset=offset,at_top=at_top,
+                        clipped=current['clipped'])))
                     size=lambda tail:len(json.dumps(tail,ensure_ascii=False).encode('utf-8'))-2
-                    text_lines=text.split('\n') if line_rows else []
-                    if size(text)>budget:
-                        while text_lines and size('\n'.join(text_lines))>budget:
-                            text_lines.pop(0);line_rows.pop(0)
-                        text='\n'.join(text_lines)
-                        value['truncated']=True
-                    value['text']=text
-                    returned_rows=sum(line_rows)
-                    advance_rows=returned_rows or (1 if captured_rows else 0)
-                    next_before=min(MAX_PREVIEW_BEFORE,adjusted_before+advance_rows)
-                    at_top=(returned_rows==captured_rows and captured_rows<max_lines) or next_before>=MAX_PREVIEW_BEFORE
-                    if paging:
-                        value['before']=next_before
-                        value['at_top']=at_top
+                    while len(selected)>1 and size('\n'.join(selected))>budget:
+                        selected.pop(0);truncated=True;at_top=False
+                    if selected and size('\n'.join(selected))>budget:
+                        line=selected[0];low,high=0,len(line)
+                        while low<high:
+                            middle=(low+high+1)//2
+                            if size(line[-middle:])<=budget:low=middle
+                            else:high=middle-1
+                        selected=[line[-low:] if low else ''];truncated=True
+                    text='\n'.join(selected)
+                    # The cursor moves only over the lines actually returned.
+                    # Dropped leading lines stay available for the next page.
+                    offset=min(total,offset+len(selected))
+                    value=self._reply(target=target,text=text,truncated=truncated,controls_removed=controls,
+                        observed_at=int(time.time()),max_lines=max_lines,max_bytes=max_bytes,
+                        snapshot=current['id'],offset=offset,at_top=at_top,clipped=current['clipped'])
                     encode_json(value)
-                    row['proof']=proof
-                    # A foreground preview lease can renew. Prepared Review
-                    # proof/text and its independent 30s expiry never renew.
-                    row['expires']=self.clock()+30
+                    row['proof']=proof;row['expires']=self.clock()+30
                     return value
                 finally:self.previews.discard(preview_key)
             validate_text(payload['text'])
