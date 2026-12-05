@@ -34,7 +34,7 @@ Open DECK / NETWORK to observe configured agents. To connect them, continue with
 
 | Choice | Meaning and current examples |
 | --- | --- |
-| provider / backend | Connection and credential settings. `claude`, `codex`, and `gemini` use their CLI's sign-in. `opencode-go` (displayed as OpenCode Go) uses OpenCode's relay, and `deepseek` and `strata` (displayed as Local) use a configured API connection |
+| provider / backend | Connection and credential settings. `claude`, `codex`, and `gemini` use their CLI's sign-in. `opencode-go` (displayed as OpenCode Go) uses OpenCode's relay, and `deepseek` and `strata` (displayed as Local) use a configured API connection. See [using a Local server on another machine](native-setup.md#remote-local-server) |
 | model | A formal model ID selected from the models configured for the same backend |
 | harness | The CLI that runs the conversation and tools. OpenCode Go, DeepSeek, and Local API connections use `dsh` or `hermes`. Claude Code, Codex CLI, and Antigravity CLI each use their own harness |
 

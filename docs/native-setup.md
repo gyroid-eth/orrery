@@ -104,6 +104,20 @@ DeepSeekの同梱例には、dsh用の`https://api.deepseek.com/anthropic`とHer
 
 サーバー管理者から、接続URL、正式なmodel ID、API形式、サーバー専用の接続キーを受け取ります。DeepSeekのAPIキーとは別物です。キーが同じか、URLに`/v1`などを付けるかを推測しないでください。上のharnessごとの対応条件を確認し、[設定例の変更表](https://github.com/gyroid-eth/orrery-telemetry/blob/master/examples/native-harnesses/README.md#local--strataへ変更する場合)を使います。
 
+<a id="remote-local-server"></a>
+
+#### 別の機械の Local server を使う
+
+Local の LLM server は、ORRERY と同じ機械でも、別の Windows PC や Linux の機械でも動かせます。dsh・Hermes の子は ORRERY の機械で動き、モデルへの要求は設定した API の URL に送ります。server 側に ORRERY を入れたり、要求ごとに SSH で接続したりする必要はありません。
+
+1. LLM server を LAN または VPN（Tailscale など）のアドレスでも待ち受けるように設定します。localhost だけで待ち受けていると別の機械からは届きません。
+2. server 側のファイアウォールで、その LAN または VPN から API のポートへの接続を許可します。
+3. ORRERY の機械から、server が案内するモデル一覧の URL に指定の認証方法でキーを付けてリクエストし、一覧が返ることを確認します。`/v1/models` は、server の説明にそのパスがある場合に使います。
+
+キーの参照は必須です。Hermes は HTTPS が必須で、dsh は対応する HTTP API も使えます。「OpenAI 互換」と書かれていても、使う harness に合う API かを確認してください。Windows PC で LLM server を動かす場合も、ORRERY 自体の API 起動の対象は macOS と Linux（Ubuntu WSL を含む）の legacy mode です。[接続条件と動作確認の範囲](#1-最初に使う組合せを選ぶ)を参照してください。
+
+server 自身が推論を実行する構成では、モデルとの会話のやり取りは ORRERY の機械と server の間です。Web 検索を有効にすると、検索語は設定した検索サービスに送られます。Claude Code と Codex の子は従来どおり、それぞれのサービスに接続します。[Web 検索の設定](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/managed-catalog.md#native-の-web_search)も参照してください。
+
 ### OpenCode Goを使う場合
 
 OpenCode Goは、OpenCodeの中継を通してGoのmodelを使う接続先です。準備は次の3つです。
