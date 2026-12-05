@@ -73,8 +73,15 @@ def _apply_snapshot(bridge, lines, calls=None):
     async def capture(pane, *, deadline):
         if calls is not None:
             calls.append(pane)
-        return SimpleNamespace(lines=list(lines))
+        return SimpleNamespace(lines=list(lines), clipped=False)
     bridge.capture_mobile_snapshot = capture
+
+
+def _apply_history(bridge, values):
+    pending = list(values)
+    async def read(pane, *, deadline):
+        return pending.pop(0) if pending else 0
+    bridge.read_mobile_history_size = read
 
 
 def test_snapshot_capture_reads_from_history_start(tmp_path, monkeypatch):
@@ -111,14 +118,13 @@ def test_tail_keeps_legacy_suffix_and_reports_history(tmp_path):
                     reader_epoch='a' * 32, epoch=coordinator.epoch)
         listed = await coordinator.request('targets', dict(base, name='FixtureCurie'))
         choice = listed['targets'][0]['choice']
-        bridge._pane_history_sizes['%3'] = 0
+        _apply_history(bridge, [0, 1, 1])
         tail = await coordinator.request('preview', dict(base, choice=choice, lines=40, bytes=6144))
         assert tail['history'] is False
         assert 'snapshot' not in tail and 'offset' not in tail
         assert tail['truncated'] is True
         assert len(tail['text'].encode('utf-8')) == 6144
         assert tail['text'].endswith('x' * 100)
-        bridge._pane_history_sizes['%3'] = 1
         tail = await coordinator.request('preview', dict(base, choice=choice, lines=40, bytes=6144))
         assert tail['history'] is True
         # A relay that sends only the legacy body keeps its old reply shape.
@@ -143,22 +149,22 @@ def test_snapshot_pages_adjacent_lines_and_survives_new_output(tmp_path):
         listed = await coordinator.request('targets', dict(base, name='FixtureCurie'))
         choice = listed['targets'][0]['choice']
         first = await coordinator.request('preview', dict(base, choice=choice, offset=10, lines=10))
-        assert first['text'].splitlines() == [f'line{n}' for n in range(80, 90)]
-        assert first['offset'] == 20 and first['at_top'] is False and first['clipped'] is False
+        assert first['text'].splitlines() == [f'line{n}' for n in range(90, 100)]
+        assert first['offset'] == 10 and first['at_top'] is False and first['clipped'] is False
         snapshot = first['snapshot']
         # New output, clear-history or a full history limit must not move the
         # page: it comes from the copy taken at the first press.
         source[:] = [f'new{n}' for n in range(50)]
         second = await coordinator.request('preview', dict(base, choice=choice,
-                                                           snapshot=snapshot, offset=20, lines=10))
+                                                           snapshot=snapshot, offset=10, lines=10))
         assert second['snapshot'] == snapshot
-        assert second['text'].splitlines() == [f'line{n}' for n in range(70, 80)]
-        assert second['offset'] == 30
+        assert second['text'].splitlines() == [f'line{n}' for n in range(80, 90)]
+        assert second['offset'] == 20
         source.clear()
         third = await coordinator.request('preview', dict(base, choice=choice,
-                                                          snapshot=snapshot, offset=30, lines=10))
-        assert third['text'].splitlines() == [f'line{n}' for n in range(60, 70)]
-        assert third['offset'] == 40
+                                                          snapshot=snapshot, offset=20, lines=10))
+        assert third['text'].splitlines() == [f'line{n}' for n in range(70, 80)]
+        assert third['offset'] == 30
         assert calls == ['%3']
         coordinator.close()
     asyncio.run(scenario())
@@ -177,7 +183,7 @@ def test_unknown_snapshot_rebuilds_at_offset_zero(tmp_path):
                     reader_epoch='a' * 32, epoch=coordinator.epoch)
         listed = await coordinator.request('targets', dict(base, name='FixtureCurie'))
         choice = listed['targets'][0]['choice']
-        first = await coordinator.request('preview', dict(base, choice=choice, offset=10, lines=10))
+        first = await coordinator.request('preview', dict(base, choice=choice, offset=0, lines=10))
         old = first['snapshot']
         rebuilt = await coordinator.request('preview', dict(base, choice=choice, snapshot='0' * 32,
                                                             offset=50, lines=10))
@@ -201,7 +207,9 @@ def test_snapshot_reports_at_top_and_clipped(tmp_path):
                     reader_epoch='a' * 32, epoch=coordinator.epoch)
         listed = await coordinator.request('targets', dict(base, name='FixtureCurie'))
         choice = listed['targets'][0]['choice']
-        page = await coordinator.request('preview', dict(base, choice=choice, offset=25, lines=10))
+        first = await coordinator.request('preview', dict(base, choice=choice, offset=0, lines=10))
+        page = await coordinator.request('preview', dict(base, choice=choice,
+                                                         snapshot=first['snapshot'], offset=25, lines=10))
         assert page['text'].splitlines() == [f'line{n}' for n in range(0, 5)]
         assert page['offset'] == 30 and page['at_top'] is True
         assert page['clipped'] is False
@@ -263,7 +271,7 @@ def test_snapshot_rejects_a_changed_pane_mid_paging(tmp_path):
                     reader_epoch='a' * 32, epoch=coordinator.epoch)
         listed = await coordinator.request('targets', dict(base, name='FixtureCurie'))
         choice = listed['targets'][0]['choice']
-        first = await coordinator.request('preview', dict(base, choice=choice, offset=5, lines=5))
+        first = await coordinator.request('preview', dict(base, choice=choice, offset=0, lines=5))
         resolver.facts["version"] = 2
         with pytest.raises(mobile.InputRefused):
             await coordinator.request('preview', dict(base, choice=choice,
@@ -328,6 +336,7 @@ def test_tail_and_page_shapes_are_distinct(tmp_path):
         bridge = bridge_fixture(tmp_path)
         _apply_tail(bridge, ['tail'])
         _apply_snapshot(bridge, ['old'])
+        _apply_history(bridge, [0])
         coordinator = _coordinator(mobile, bridge, _Resolver())
         base = dict(contract=mobile.CONTRACT, owner='preview-fixture@example.invalid',
                     reader_epoch='a' * 32, epoch=coordinator.epoch)
@@ -338,5 +347,90 @@ def test_tail_and_page_shapes_are_distinct(tmp_path):
         assert 'history' in tail and 'snapshot' not in tail and 'offset' not in tail
         assert {'snapshot', 'offset', 'at_top', 'clipped'} <= set(page)
         assert 'history' not in page and 'before' not in page and 'history_size' not in page
+        coordinator.close()
+    asyncio.run(scenario())
+
+
+def test_history_size_is_read_from_live_tmux_not_the_cache(tmp_path, monkeypatch):
+    async def scenario():
+        import control_server
+        bridge = bridge_fixture(tmp_path)
+        bridge.__dict__.pop('read_mobile_history_size', None)
+        monkeypatch.setattr(control_server, 'admit_command', lambda *a, **kw: None)
+        bridge._pane_history_sizes['%3'] = 0  # stale cache must not be used
+        writes = []
+        bridge._abort_mobile_stream = lambda: None
+        async def writer(payload):
+            writes.append(payload)
+            bridge._handle_line('%begin 10 1 0')
+            bridge._handle_line('1000')
+            bridge._handle_line('%end 10 1 0')
+        bridge._write_master = writer
+        value = await bridge.read_mobile_history_size('%3', deadline=time.monotonic() + 1)
+        assert value == 1000
+        assert b'display-message' in writes[0] and b'#{history_size}' in writes[0]
+    asyncio.run(scenario())
+
+
+def test_snapshot_lines_handles_200k_lines_in_linear_time():
+    import mobile_input as mobile
+    lines = ['x' * 100 for _ in range(200000)]
+    started = time.monotonic()
+    kept, clipped, _ = mobile.snapshot_lines(lines, limit=1000)
+    elapsed = time.monotonic() - started
+    assert clipped is True and 0 < len(kept) <= 10
+    assert elapsed < 2.0
+
+
+def test_snapshot_truncates_a_line_over_the_copy_limit():
+    import mobile_input as mobile
+    kept, clipped, _ = mobile.snapshot_lines(['x' * 300000])
+    assert clipped is True
+    assert len(kept) == 1 and len(kept[0].encode('utf-8')) == mobile.MAX_PREVIEW_CAPTURE_BYTES
+
+
+def test_snapshot_capture_retries_newer_when_history_overflows(tmp_path, monkeypatch):
+    async def scenario():
+        import control_server
+        import mobile_input
+        bridge = bridge_fixture(tmp_path)
+        monkeypatch.setattr(control_server, 'admit_command', lambda *a, **kw: None)
+        monkeypatch.setattr(mobile_input, 'MAX_SNAPSHOT_CAPTURE_BYTES', 1000)
+        writes = []
+        bridge._abort_mobile_stream = lambda: None
+        async def writer(payload):
+            writes.append(payload)
+            if len(writes) == 1:
+                bridge._handle_line('%begin 10 1 0')
+                for _ in range(20):
+                    bridge._handle_line('x' * 100)
+                bridge._handle_line('%end 10 1 0')
+            else:
+                bridge._handle_line('%begin 11 1 0')
+                bridge._handle_line('newer')
+                bridge._handle_line('%end 11 1 0')
+        bridge._write_master = writer
+        result = await bridge.capture_mobile_snapshot('%3', deadline=time.monotonic() + 2)
+        assert result.lines == ['newer'] and result.clipped is True
+        assert b'-S -2048' in writes[1]
+    asyncio.run(scenario())
+
+
+def test_page_json_budget_uses_the_final_offset(tmp_path, monkeypatch):
+    import mobile_input as mobile
+
+    async def scenario():
+        monkeypatch.setattr(mobile, 'MAX_JSON_BYTES', 1000)
+        bridge = bridge_fixture(tmp_path)
+        _apply_snapshot(bridge, ['"' * 5 for _ in range(200)])
+        coordinator = _coordinator(mobile, bridge, _Resolver())
+        base = dict(contract=mobile.CONTRACT, owner='preview-fixture@example.invalid',
+                    reader_epoch='a' * 32, epoch=coordinator.epoch)
+        listed = await coordinator.request('targets', dict(base, name='FixtureCurie'))
+        choice = listed['targets'][0]['choice']
+        page = await coordinator.request('preview', dict(base, choice=choice,
+                                                          offset=0, lines=200, bytes=1000))
+        wire = json.dumps(page, separators=(',', ':'), ensure_ascii=False).encode('utf-8')
+        assert len(wire) <= 1000
         coordinator.close()
     asyncio.run(scenario())

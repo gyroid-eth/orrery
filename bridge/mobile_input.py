@@ -113,9 +113,16 @@ def snapshot_lines(lines, *, limit=MAX_PREVIEW_CAPTURE_BYTES):
     """One stable copy of a pane: newest bytes that fit, display-ready lines."""
     if not isinstance(lines,list) or not all(isinstance(x,str) for x in lines):
         raise InputRefused('preview_unavailable')
-    kept=list(lines);total=sum(len(line.encode('utf-8'))+1 for line in kept);clipped=False
-    while len(kept)>1 and total>limit:
-        total-=len(kept.pop(0).encode('utf-8'))+1;clipped=True
+    if not lines:return [],False,False
+    total=0;start=len(lines)
+    while start>0:
+        add=len(lines[start-1].encode('utf-8'))+1
+        if total+add>limit:break
+        total+=add;start-=1
+    if start==len(lines):start=len(lines)-1
+    kept=list(lines[start:]);clipped=start>0
+    if kept and len(kept[0].encode('utf-8'))>limit:
+        kept=[kept[0].encode('utf-8')[-limit:].decode('utf-8','ignore')];clipped=True
     original='\n'.join(kept)
     text=clean_terminal_text(original).replace('\t','')
     removed=text!=original
@@ -666,8 +673,10 @@ class InputCoordinator:
                                 or await self._bridge(row) is not row['bridge']):
                             raise InputRefused('input_target_changed')
                         text,truncated,controls=terminal_text(result.lines,max_lines=max_lines,max_bytes=max_bytes)
-                        read_history=getattr(row['bridge'],'pane_history_size',lambda _pane:None)
-                        history=bool((read_history(row['pane_id']) or 0)>0)
+                        read_history=getattr(row['bridge'],'read_mobile_history_size',None)
+                        history_size=(await read_history(row['pane_id'],deadline=deadline)
+                                      if read_history is not None else None)
+                        history=bool((history_size or 0)>0)
                         fields_=dict(target=target,text='',truncated=truncated,controls_removed=controls,
                             observed_at=int(time.time()),max_lines=max_lines,max_bytes=max_bytes)
                         # Older relays validate the tail reply without new keys.
@@ -720,9 +729,10 @@ class InputCoordinator:
                                 or await self._bridge(row) is not row['bridge']):
                             raise InputRefused('input_target_changed')
                         lines,clipped,controls=snapshot_lines(raw.lines)
+                        clipped=clipped or bool(getattr(raw,'clipped',False))
                         current={'id':secrets.token_hex(16),'lines':lines,'clipped':clipped,'controls':controls}
                         row['snapshot']=current
-                        if requested_snapshot is not None:offset=0
+                        offset=0
                     else:
                         after=await self._read(row,deadline)
                         if (not self.enabled or after!=proof or self.choices.get(key) is not row
@@ -730,7 +740,7 @@ class InputCoordinator:
                                 or await self._bridge(row) is not row['bridge']):
                             raise InputRefused('input_target_changed')
                         controls=current['controls']
-                    total=len(current['lines']);offset=min(offset,total)
+                    total=len(current['lines']);offset=min(offset,total);base_offset=offset
                     start=total-offset;index=start-1;selected=[];used=0;truncated=False
                     while index>=0 and len(selected)<max_lines:
                         line=current['lines'][index];raw=line.encode('utf-8')
@@ -747,31 +757,39 @@ class InputCoordinator:
                         selected.append(line);used+=extra;index-=1
                     selected.reverse()
                     at_top=index<0
-                    text='\n'.join(selected)
                     # The JSON envelope is separate from the page byte cap.
-                    # Drop the oldest lines first; if only one line remains and
-                    # still does not fit, return its tail and consume it.
-                    budget=MAX_JSON_BYTES-len(encode_json(self._reply(target=target,text='',truncated=truncated,
-                        controls_removed=controls,observed_at=int(time.time()),max_lines=max_lines,
-                        max_bytes=max_bytes,snapshot=current['id'],offset=offset,at_top=at_top,
-                        clipped=current['clipped'])))
-                    size=lambda tail:len(json.dumps(tail,ensure_ascii=False).encode('utf-8'))-2
-                    while len(selected)>1 and size('\n'.join(selected))>budget:
-                        selected.pop(0);truncated=True;at_top=False
-                    if selected and size('\n'.join(selected))>budget:
+                    # Build the final value (including its offset) before
+                    # deciding whether it fits; dropping a line changes offset.
+                    def page_value():
+                        return dict(contract=CONTRACT,epoch=self.epoch,target=target,
+                            text='\n'.join(selected),truncated=truncated,controls_removed=controls,
+                            observed_at=int(time.time()),max_lines=max_lines,max_bytes=max_bytes,
+                            snapshot=current['id'],offset=min(total,base_offset+len(selected)),
+                            at_top=at_top,clipped=current['clipped'])
+                    def wire_size(candidate):
+                        return len(json.dumps(candidate,separators=(',',':'),ensure_ascii=False,
+                                              allow_nan=False).encode('utf-8'))
+                    while True:
+                        value=page_value()
+                        if wire_size(value)<=MAX_JSON_BYTES:break
+                        truncated=True
+                        if len(selected)>1:
+                            selected.pop(0);at_top=False;continue
+                        if not selected:break
                         line=selected[0];low,high=0,len(line)
                         while low<high:
                             middle=(low+high+1)//2
-                            if size(line[-middle:])<=budget:low=middle
+                            candidate=dict(contract=CONTRACT,epoch=self.epoch,target=target,
+                                text=line[-middle:] if middle else '',truncated=True,
+                                controls_removed=controls,observed_at=int(time.time()),
+                                max_lines=max_lines,max_bytes=max_bytes,snapshot=current['id'],
+                                offset=min(total,base_offset+1),at_top=at_top,
+                                clipped=current['clipped'])
+                            if wire_size(candidate)<=MAX_JSON_BYTES:low=middle
                             else:high=middle-1
-                        selected=[line[-low:] if low else ''];truncated=True
-                    text='\n'.join(selected)
-                    # The cursor moves only over the lines actually returned.
-                    # Dropped leading lines stay available for the next page.
-                    offset=min(total,offset+len(selected))
-                    value=self._reply(target=target,text=text,truncated=truncated,controls_removed=controls,
-                        observed_at=int(time.time()),max_lines=max_lines,max_bytes=max_bytes,
-                        snapshot=current['id'],offset=offset,at_top=at_top,clipped=current['clipped'])
+                        selected=[line[-low:] if low else '']
+                        break
+                    value=page_value()
                     encode_json(value)
                     row['proof']=proof;row['expires']=self.clock()+30
                     return value

@@ -101,6 +101,7 @@ class CommandResult:
     lines: list[str]
     overflow: bool = False
     revision: tuple[int, int] | None = None
+    clipped: bool = False
 
 
 @dataclass
@@ -2640,6 +2641,23 @@ class TmuxControlBridge:
         """Rows currently kept in this pane's tmux history, from list-panes."""
         return self._pane_history_sizes.get(pane_id)
 
+    async def read_mobile_history_size(self, pane_id: str, *, deadline: float) -> int | None:
+        """Read this pane's current history size from tmux, not the cache."""
+        if (not re.fullmatch(r'%[0-9]+', pane_id) or deadline <= time.monotonic()
+                or deadline > time.monotonic() + 3.01):
+            return None
+        try:
+            result = await self.send_command(
+                ['display-message', '-p', '-t', pane_id, '#{history_size}'],
+                wait=True, timeout=max(.001, deadline - time.monotonic()))
+        except Exception:
+            return None
+        lines = getattr(result, 'lines', None)
+        if result is None or not getattr(result, 'ok', False) or not lines:
+            return None
+        value = lines[-1].strip()
+        return int(value) if re.fullmatch(r'[0-9]+', value) else None
+
     async def capture_mobile_preview(self, pane_id: str, height: int, *, deadline: float,
                                      max_lines: int = 40) -> CommandResult:
         """One finite raw capture of the pane tail."""
@@ -2678,35 +2696,45 @@ class TmuxControlBridge:
         return result
 
     async def capture_mobile_snapshot(self, pane_id: str, *, deadline: float) -> CommandResult:
-        """One finite capture of the pane history plus visible screen."""
+        """One finite capture of the pane history plus visible screen.
+
+        A history larger than the capture bound is retried from a newer start
+        and marked clipped instead of failing the reader.
+        """
         from mobile_input import InputRefused, _deadline, MAX_SNAPSHOT_CAPTURE_BYTES
         if (not re.fullmatch(r'%[0-9]+', pane_id) or deadline <= time.monotonic()
                 or deadline > time.monotonic() + 3.01):
             raise InputRefused('preview_unavailable')
-        future = asyncio.get_running_loop().create_future()
-        args = ['capture-pane', '-p', '-J', '-t', pane_id, '-S', '-']
-        started = False
-        try:
-            async with _deadline(deadline):
-                async with self._write_lock:
-                    if self.master_fd is None or self._closed:
-                        raise InputRefused('preview_unavailable')
-                    await asyncio.to_thread(admit_command, self.config.tmux_bin,
-                                            args, session=self.config.session)
-                    if deadline <= time.monotonic() or self.master_fd is None or self._closed:
-                        raise InputRefused('preview_unavailable')
-                    self._bounded_blocks[future] = MAX_SNAPSHOT_CAPTURE_BYTES
-                    self._pending_blocks.append(future)
-                    started = True
-                    await self._write_master((make_tmux_command(args) + '\n').encode('ascii'))
-                result = await future
-        except (Exception, asyncio.CancelledError):
-            if started:
-                self._abort_mobile_stream()
-            raise InputRefused('preview_unavailable') from None
-        if not result.ok or result.overflow:
-            raise InputRefused('preview_unavailable')
-        return result
+        clipped = False
+        for start in ('-', '-2048', '-512', '-128', '-32', '-8', '-1', '0'):
+            if deadline <= time.monotonic():
+                break
+            future = asyncio.get_running_loop().create_future()
+            args = ['capture-pane', '-p', '-J', '-t', pane_id, '-S', start]
+            started = False
+            try:
+                async with _deadline(deadline):
+                    async with self._write_lock:
+                        if self.master_fd is None or self._closed:
+                            raise InputRefused('preview_unavailable')
+                        await asyncio.to_thread(admit_command, self.config.tmux_bin,
+                                                args, session=self.config.session)
+                        if deadline <= time.monotonic() or self.master_fd is None or self._closed:
+                            raise InputRefused('preview_unavailable')
+                        self._bounded_blocks[future] = MAX_SNAPSHOT_CAPTURE_BYTES
+                        self._pending_blocks.append(future)
+                        started = True
+                        await self._write_master((make_tmux_command(args) + '\n').encode('ascii'))
+                    result = await future
+            except (Exception, asyncio.CancelledError):
+                if started:
+                    self._abort_mobile_stream()
+                raise InputRefused('preview_unavailable') from None
+            if result.ok and not result.overflow:
+                return result if not clipped else CommandResult(
+                    result.ok, result.lines, result.overflow, result.revision, True)
+            clipped = True
+        raise InputRefused('preview_unavailable')
 
     async def send_confirmed_input(self, pane_id: str, text: str, *, admission,
                                    valid, claim, deadline=None, mode=None) -> str:

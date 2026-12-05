@@ -537,8 +537,9 @@ and `bytes` (4..16384) from the body or the legacy header, and returns
 `history` (whether the pane has scrollback) when the body carries those limit
 fields. A paging request carries `offset`
 (the number of copy lines already returned from the bottom) and optionally
-`snapshot`. The first press normally passes the tail's line count as `offset`.
-When `snapshot` is missing or unknown, the bridge captures the pane history plus
+`snapshot`. A new or unknown snapshot always starts its first page at
+`offset 0` (the bottom of the copy); the client replaces the displayed tail
+with that page. When `snapshot` is missing or unknown, the bridge captures the pane history plus
 visible screen once, keeps the newest `MAX_PREVIEW_CAPTURE_BYTES`
 (dropping older lines and setting `clipped`), and stores `{id, lines}` on the
 choice. The reply adds `snapshot` (the copy id), `offset` (the next value),

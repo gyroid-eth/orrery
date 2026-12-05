@@ -26,6 +26,8 @@ def bridge_fixture(tmp_path, name='FixtureCurie'):
     bridge=TmuxControlBridge(ControlConfig('127.0.0.1',0,name,'tmux',history_dir=tmp_path))
     bridge.master_fd=99  # Synthetic writer owns no actual host descriptor.
     bridge.panes={'%3':PaneInfo('%3','@1','$2','0','0',80,24,True,'Main','fixture')}
+    async def history(pane, *, deadline):return None
+    bridge.read_mobile_history_size=history
     return bridge
 
 
