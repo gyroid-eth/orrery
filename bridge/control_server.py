@@ -2632,18 +2632,23 @@ class TmuxControlBridge:
 
     async def read_mobile_history_size(self, pane_id: str, *, deadline: float) -> int | None:
         """Read this pane's history size with a separate, non-streaming tmux."""
-        if (not re.fullmatch(r'%[0-9]+', pane_id) or deadline <= time.monotonic()
-                or deadline > time.monotonic() + 3.01):
+        remaining = deadline - time.monotonic()
+        if not re.fullmatch(r'%[0-9]+', pane_id) or remaining <= 0 or remaining > 3.01:
             return None
+        # Leave most of the shared tail deadline for capture. Admission and the
+        # subprocess share this one budget; a slow admission must not consume it.
+        budget = min(1.0, max(.02, remaining * .25))
+        query_deadline = time.monotonic() + budget
         args = ['display-message', '-p', '-t', pane_id, '#{history_size}']
         try:
-            await asyncio.to_thread(admit_command, self.config.tmux_bin, args, session=self.config.session)
-            timeout = min(1.0, max(.05, deadline - time.monotonic()))
-            def run():
-                return subprocess.run(tmux_argv(self.config.tmux_bin, *args),
-                                      **tmux_env(self.config.tmux_bin),
-                                      capture_output=True, text=True, timeout=timeout)
-            result = await asyncio.to_thread(run)
+            async with asyncio.timeout(budget):
+                await asyncio.to_thread(admit_command, self.config.tmux_bin, args, session=self.config.session)
+                def run():
+                    return subprocess.run(tmux_argv(self.config.tmux_bin, *args),
+                                          **tmux_env(self.config.tmux_bin),
+                                          capture_output=True, text=True,
+                                          timeout=max(.01, query_deadline - time.monotonic()))
+                result = await asyncio.to_thread(run)
         except Exception:
             return None
         if result.returncode != 0:

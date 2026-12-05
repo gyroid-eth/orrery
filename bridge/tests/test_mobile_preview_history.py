@@ -364,7 +364,7 @@ def test_history_size_is_read_from_live_tmux_not_the_cache(tmp_path, monkeypatch
         bridge.config = dataclasses.replace(bridge.config, tmux_bin=str(fake))
         aborts = []
         bridge._abort_mobile_stream = lambda: aborts.append(True)
-        value = await bridge.read_mobile_history_size('%3', deadline=time.monotonic() + 1)
+        value = await bridge.read_mobile_history_size('%3', deadline=time.monotonic() + 3)
         assert value == 1000 and aborts == []
     asyncio.run(scenario())
 
@@ -488,5 +488,35 @@ def test_page_json_budget_uses_the_final_offset(tmp_path, monkeypatch):
                                                           offset=0, lines=200, bytes=1000))
         wire = json.dumps(page, separators=(',', ':'), ensure_ascii=False).encode('utf-8')
         assert len(wire) <= 1000
+        coordinator.close()
+    asyncio.run(scenario())
+
+
+def test_history_admission_delay_does_not_starve_tail_capture(tmp_path, monkeypatch):
+    import mobile_input as mobile
+
+    async def scenario():
+        import control_server
+        bridge = bridge_fixture(tmp_path)
+        bridge.__dict__.pop('read_mobile_history_size', None)
+        def slow_admission(*args, **kwargs):
+            time.sleep(3.2)
+        monkeypatch.setattr(control_server, 'admit_command', slow_admission)
+        async def capture(pane, height, *, deadline, max_lines=40):
+            if deadline <= time.monotonic():
+                raise mobile.InputRefused('preview_unavailable')
+            return SimpleNamespace(lines=['body'])
+        bridge.capture_mobile_preview = capture
+        coordinator = _coordinator(mobile, bridge, _Resolver())
+        base = dict(contract=mobile.CONTRACT, owner='preview-fixture@example.invalid',
+                    reader_epoch='a' * 32, epoch=coordinator.epoch)
+        listed = await coordinator.request('targets', dict(base, name='FixtureCurie'))
+        choice = listed['targets'][0]['choice']
+        started = time.monotonic()
+        tail = await coordinator.request('preview', dict(base, choice=choice,
+                                                         lines=40, bytes=6144))
+        elapsed = time.monotonic() - started
+        assert tail['text'] == 'body' and tail['history'] is False
+        assert elapsed < 2.0
         coordinator.close()
     asyncio.run(scenario())
