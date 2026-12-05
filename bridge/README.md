@@ -530,3 +530,13 @@ single pane retains the existing header. Pane names still support drag reorderin
 and closing; their keyboard focus action uses Enter or Space. Title bars stay 40px high at every width. Names and status ellipsize; narrow
 panes keep the same icons with accessible labels.
 Turning Reader off removes its controls while keeping the window icon available.
+
+Phone terminal previews are finite `capture-pane` snapshots, never recorder
+output. A preview request may carry `before` (screen rows above the pane bottom
+already held by the reader), `lines` (1..200), and `bytes` (1..16384). The
+legacy `X-ORRERY-Mobile-Preview: <lines>/<bytes>` header supplies the last two
+when the body omits them. When `before` is present the reply adds `before` (the
+next cursor, in screen rows) and `at_top` (no older rows remain); the tail form
+without `before` keeps the original reply shape for older relays. A page is
+returned only when the pane proof before and after the capture match the proof
+of the preview it extends; otherwise the reader keeps the text it already has.

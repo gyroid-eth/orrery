@@ -2629,17 +2629,24 @@ class TmuxControlBridge:
                     if lock is not None:
                         os.close(lock)
 
-    async def capture_mobile_preview(self, pane_id: str, height: int, *, deadline: float, max_lines: int = 40) -> CommandResult:
-        """One finite raw capture; never recorder or restored-history output."""
-        from mobile_input import InputRefused, _deadline, MAX_CAPTURE_BYTES, MAX_PREVIEW_LINES
+    async def capture_mobile_preview(self, pane_id: str, height: int, *, deadline: float,
+                                     max_lines: int = 40, before: int = 0) -> CommandResult:
+        """One finite raw capture; never recorder or restored-history output.
+
+        ``before`` is the number of rows above the pane bottom already sent to
+        the reader. ``before == 0`` captures the tail; a larger value captures
+        the same number of rows immediately above that tail.
+        """
+        from mobile_input import InputRefused, _deadline, MAX_CAPTURE_BYTES, MAX_PREVIEW_LINES, MAX_PREVIEW_BEFORE
         if (not re.fullmatch(r'%[0-9]+', pane_id) or type(height) is not int
                 or not 1 <= height <= 10000 or type(max_lines) is not int
-                or not 1 <= max_lines <= MAX_PREVIEW_LINES or deadline <= time.monotonic()
+                or not 1 <= max_lines <= MAX_PREVIEW_LINES or type(before) is not int
+                or not 0 <= before <= MAX_PREVIEW_BEFORE or deadline <= time.monotonic()
                 or deadline > time.monotonic() + 3.01):
             raise InputRefused('preview_unavailable')
         future = asyncio.get_running_loop().create_future()
         args = ['capture-pane', '-p', '-J', '-t', pane_id,
-                '-S', str(height - max_lines), '-E', str(height - 1)]
+                '-S', str(height - max_lines - before), '-E', str(height - 1 - before)]
         started = False
         try:
             async with _deadline(deadline):

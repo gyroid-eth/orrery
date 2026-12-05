@@ -28,8 +28,10 @@ MAX_TEXT_BYTES=4096
 KEYS={'up':'Up','down':'Down','left':'Left','right':'Right','enter':'Enter','esc':'Escape'}
 MAX_JSON_BYTES=16384
 MAX_CAPTURE_BYTES=65536
-MAX_PREVIEW_BYTES=12288
-MAX_PREVIEW_LINES=120
+MAX_PREVIEW_BYTES=16384
+MAX_PREVIEW_LINES=200
+MAX_PREVIEW_BEFORE=100000
+PREVIEW_LIMIT=re.compile(r'([0-9]{1,5})/([0-9]{1,5})\Z')
 NAME=re.compile(r'[A-Za-z][A-Za-z0-9_-]{0,95}\Z')
 REVISION=re.compile(r'[a-f0-9]{64}\Z')
 EPOCH=re.compile(r'[a-f0-9]{32}\Z')
@@ -90,6 +92,22 @@ def _approval_preview(approval, envelope):
     return terminal
 
 def revision(value):return hashlib.sha256(encode_json(value)).hexdigest()
+
+def preview_rows(lines, width):
+    """Screen rows covered by captured lines after tmux joined wrapped rows."""
+    try:width=int(width)
+    except (TypeError,ValueError):width=80
+    width=max(1,min(10000,width));total=0
+    for line in lines:
+        if not isinstance(line,str):continue
+        cells=0
+        for char in line:
+            if char=='\t':cells+=8-cells%8
+            elif unicodedata.combining(char):continue
+            elif unicodedata.east_asian_width(char) in {'W','F'}:cells+=2
+            else:cells+=1
+        total+=max(1,(cells+width-1)//width)
+    return total
 
 def terminal_text(lines, *, max_lines=40, max_bytes=6144):
     if not isinstance(lines,list) or not all(isinstance(x,str) for x in lines):raise InputRefused('preview_unavailable')
@@ -432,9 +450,9 @@ class InputCoordinator:
         return await asyncio.wait_for(asyncio.to_thread(self.resolver.read,row['bridge'],row['pane_id'],deadline),
                                       max(.001,deadline-time.monotonic()))
 
-    async def request(self,operation,payload, *, expanded_preview=False, attachment_label=None,
-                      session_capability=False, session_resume_capability=False, managed_send=False,
-                      permission_batch=False, steer_capability=False):
+    async def request(self,operation,payload, *, expanded_preview=False, preview_lines=None, preview_bytes=None,
+                      attachment_label=None, session_capability=False, session_resume_capability=False,
+                      managed_send=False, permission_batch=False, steer_capability=False):
         fields={'capability':set(),'targets':{'name'},'preview':{'choice'},'prepare':{'choice','revision','text'},
                 'commit':{'intent','confirmation'},'cancel':{'intent'},'status':{'intent'},
                 'image':{'choice','revision','image'},'file':{'choice','revision','file'},
@@ -459,8 +477,23 @@ class InputCoordinator:
             if not _matches(EPOCH,payload.get('mail_instance_id')) or not _integer(payload.get('mail_agent_id')):
                 raise InputRefused('input_target_invalid')
         common={'contract','owner','reader_epoch'}|({'epoch'} if operation!='capability' else set())
-        if (operation not in fields or not isinstance(payload,dict) or set(payload)!=common|fields[operation]
+        required=common|fields[operation] if operation in fields else set()
+        optional={'before','lines','bytes'} if operation=='preview' else set()
+        if (operation not in fields or not isinstance(payload,dict) or not required<=set(payload)
+                or not set(payload)<=required|optional
                 or payload.get('contract')!=CONTRACT or not _matches(EPOCH,payload.get('reader_epoch'))):raise InputRefused('input_request_invalid')
+        before=0
+        paging=operation=='preview' and 'before' in payload
+        if operation=='preview':
+            before=payload.get('before',0)
+            max_lines=payload.get('lines',preview_lines if preview_lines is not None else
+                                  (MAX_PREVIEW_LINES if expanded_preview else 40))
+            max_bytes=payload.get('bytes',preview_bytes if preview_bytes is not None else
+                                  (MAX_PREVIEW_BYTES if expanded_preview else 6144))
+            if (type(before) is not int or not 0<=before<=MAX_PREVIEW_BEFORE
+                    or type(max_lines) is not int or not 1<=max_lines<=MAX_PREVIEW_LINES
+                    or type(max_bytes) is not int or not 1<=max_bytes<=MAX_PREVIEW_BYTES):
+                raise InputRefused('input_request_invalid')
         owner=payload.get('owner')
         if (not isinstance(owner,str) or not 1<=len(owner)<=254 or not owner.isascii()
                 or any(ord(c)<=32 or ord(c)>=127 for c in owner)):raise InputRefused('input_request_invalid')
@@ -618,15 +651,24 @@ class InputCoordinator:
                 raise
             if operation=='preview':
                 try:
-                    max_lines,max_bytes=(MAX_PREVIEW_LINES,MAX_PREVIEW_BYTES) if expanded_preview else (40,6144)
-                    options={'max_lines':max_lines} if expanded_preview else {}
-                    result=await row['bridge'].capture_mobile_preview(row['pane_id'],proof['height'],deadline=deadline,**options)
+                    result=await row['bridge'].capture_mobile_preview(row['pane_id'],proof['height'],deadline=deadline,
+                                                                      max_lines=max_lines,before=before)
                     after=await self._read(row,deadline)
                     if (not self.enabled or after!=proof or self.choices.get(key) is not row or self.clock()>=row['expires']
                             or await self._bridge(row) is not row['bridge']):raise InputRefused('input_target_changed')
                     text,truncated,controls=terminal_text(result.lines,max_lines=max_lines,max_bytes=max_bytes)
-                    value=self._reply(target=target,text='',truncated=truncated,controls_removed=controls,
+                    width=proof.get('width',80)
+                    captured=clean_terminal_text('\n'.join(result.lines)).replace('\t','')
+                    # tmux -J joins wrapped rows, so count screen rows rather
+                    # than output lines for both the top check and the cursor.
+                    captured_rows=preview_rows(captured.split('\n') if captured else [],width)
+                    kept_rows=preview_rows(text.split('\n'),width) if text else 0
+                    next_before=min(MAX_PREVIEW_BEFORE,before+kept_rows)
+                    at_top=captured_rows<max_lines or next_before>=MAX_PREVIEW_BEFORE
+                    fields_=dict(target=target,text='',truncated=truncated,controls_removed=controls,
                         observed_at=int(time.time()),max_lines=max_lines,max_bytes=max_bytes)
+                    if paging:fields_.update(before=next_before,at_top=at_top)
+                    value=self._reply(**fields_)
                     row['question']=None
                     if self.approval_for and (question_candidate(text) or dsh_approval_candidate(text)):
                         owner=row.setdefault('question_owner',object())
@@ -656,6 +698,10 @@ class InputCoordinator:
                         text=text[-low:] if low else ''
                         value['truncated']=True
                     value['text']=text
+                    if paging:
+                        kept_rows=preview_rows(text.split('\n'),width) if text else 0
+                        value['before']=min(MAX_PREVIEW_BEFORE,before+kept_rows)
+                        if value['before']>=MAX_PREVIEW_BEFORE:value['at_top']=True
                     encode_json(value)
                     row['proof']=proof
                     # A foreground preview lease can renew. Prepared Review
@@ -809,8 +855,14 @@ def install_routes(app,coordinator):
         except (Exception,asyncio.CancelledError):
             return reply({'error':'input_request_invalid'},400)
         limits=request.headers.getall('X-ORRERY-Mobile-Preview',[])
-        if limits and (operation!='preview' or limits!=['120/12288']):
-            return reply({'error':'input_request_denied'},403)
+        preview_lines=preview_bytes=None
+        if limits:
+            match=PREVIEW_LIMIT.fullmatch(limits[0]) if len(limits)==1 and operation=='preview' else None
+            if match is None:
+                return reply({'error':'input_request_denied'},403)
+            preview_lines,preview_bytes=(int(match[1]),int(match[2]))
+            if (not 1<=preview_lines<=MAX_PREVIEW_LINES or not 1<=preview_bytes<=MAX_PREVIEW_BYTES):
+                return reply({'error':'input_request_denied'},403)
         labels=request.headers.getall('X-ORRERY-Attachment-Label',[])
         if labels and (operation not in attachment_limits or payload.get(operation) is None or len(labels)!=1
                        or not re.fullmatch(r'(?:[A-Za-z0-9._~-]|%[A-Fa-f0-9]{2}){1,3072}',labels[0])):
@@ -832,7 +884,7 @@ def install_routes(app,coordinator):
                                  or steer_capability != ['1']):
             return reply({'error':'input_request_denied'},403)
         try:
-            options={'expanded_preview':True} if limits else {}
+            options={'preview_lines':preview_lines,'preview_bytes':preview_bytes} if limits else {}
             if labels:options['attachment_label']=unquote(labels[0],errors='strict')[:256]
             if session_capability:options['session_capability']=True
             if permission_batch:options['permission_batch']=True

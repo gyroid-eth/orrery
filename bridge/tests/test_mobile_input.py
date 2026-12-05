@@ -29,7 +29,7 @@ def bridge_fixture(tmp_path, name='FixtureCurie'):
     return bridge
 
 
-@pytest.mark.parametrize('max_lines', [40, 120])
+@pytest.mark.parametrize('max_lines', [40, 120, 200])
 @pytest.mark.parametrize('case',['accepted','overflow','timeout','ack_error'])
 def test_bounded_capture_uses_real_parser_and_keeps_next_ack_aligned(tmp_path,monkeypatch,case,max_lines):
     async def scenario():
