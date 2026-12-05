@@ -19,7 +19,72 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  bridge-shards:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
+    env:
+      # Inspect added commits for PRs and pushes, or the checked revision's history
+      # for runs without a before SHA (see tools/test_no_personal_identifiers.py).
+      ORRERY_HISTORY_RANGE: >-
+        ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha)
+          || github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000'
+            && format('{0}..{1}', github.event.before, github.sha) || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: gyroid-eth/orrery-telemetry
+          ref: c4d1985c2a0c9587ce412da10f53d8085606912c
+          fetch-depth: 0
+          path: .telemetry-contract
+      - name: Place contract fixtures outside the cockpit checkout
+        run: |
+          mv .telemetry-contract "$RUNNER_TEMP/telemetry-contract"
+          echo "ORRERY_TEST_TELEMETRY_ROOT=$RUNNER_TEMP/telemetry-contract" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: bridge/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install tmux
+        run: sudo apt-get update && sudo apt-get install -y tmux
+      - name: Install Python dependencies
+        run: python -m pip install -r bridge/requirements.txt pytest pytest-asyncio -e "$ORRERY_TEST_TELEMETRY_ROOT/packages/agentstack_mail"
+      - name: Run assigned bridge files
+        working-directory: bridge
+        env:
+          ORRERY_TEST_CDP_TIMEOUT: '60'
+          SHARD: ${{ matrix.shard }}
+          PYTHONPATH: ${{ github.workspace }}/scripts
+        run: |
+          set -euo pipefail
+          python -m pytest -q -rs tests -p ci_bridge_shards \
+            --bridge-shard-count 3 --bridge-shard-index "$SHARD" \
+            --bridge-shard-evidence "$RUNNER_TEMP/bridge-shard-$SHARD.json" \
+            --junitxml="$RUNNER_TEMP/bridge-shard-$SHARD.xml"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bridge-shard-${{ matrix.shard }}
+          path: |
+            ${{ runner.temp }}/bridge-shard-${{ matrix.shard }}.json
+            ${{ runner.temp }}/bridge-shard-${{ matrix.shard }}.xml
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
   tests:
+    needs: bridge-shards
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -132,13 +197,23 @@ jobs:
           while IFS= read -r path; do tests+=("$path"); done <<< "$paths"
           python -m pytest -q -rs --junitxml="$RUNNER_TEMP/ci-test-reports/focused.xml" "${tests[@]}"
 
-      - name: bridge tests
+      - name: Download bridge shard reports
+        if: ${{ !cancelled() }}
+        uses: actions/download-artifact@v4
+        with:
+          pattern: bridge-shard-*
+          path: ${{ runner.temp }}/bridge-shards
+
+      - name: Verify bridge shard coverage and merge reports
         id: bridge
         if: ${{ !cancelled() }}
-        working-directory: bridge
+        shell: bash
         env:
-          ORRERY_TEST_CDP_TIMEOUT: "60"
-        run: python -m pytest -q -rs --junitxml="$RUNNER_TEMP/ci-test-reports/bridge.xml" tests
+          SHARDS_RESULT: ${{ needs.bridge-shards.result }}
+        run: |
+          set -euo pipefail
+          python scripts/ci_bridge_shards.py "$RUNNER_TEMP/bridge-shards" 3 "$RUNNER_TEMP/ci-test-reports/bridge.xml"
+          test "$SHARDS_RESULT" = success
 
       # Not named test_*, so the step above does not collect it. Its v2
       # contract suite needs ORRERY_E2E_V2=1; the two spawn cases stay off
