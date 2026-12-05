@@ -104,6 +104,20 @@ The bundled DeepSeek settings already contain `https://api.deepseek.com/anthropi
 
 Ask the server administrator for its URL, exact model ID, API format and server-specific access key. Its key is separate from a DeepSeek API key. Do not guess that the keys match or that the URL needs a `/v1` suffix. Check the harness-specific requirements above, then use the [Local configuration field table](https://github.com/gyroid-eth/orrery-telemetry/blob/master/examples/native-harnesses/README.en.md#switching-to-local--strata).
 
+<a id="remote-local-server"></a>
+
+#### Use a Local server on another machine
+
+The Local LLM server can run on the same machine as ORRERY or on another machine, such as a Windows PC or a Linux computer. The dsh or Hermes child runs on the ORRERY machine and sends model requests to the configured API URL. You can use the model host without installing ORRERY there or connecting over SSH for each request.
+
+1. Configure the LLM server to listen on its LAN or VPN address (for example, on Tailscale). A server listening only on localhost is unreachable from another machine.
+2. Allow connections to the API port from that LAN or VPN in the model host's firewall.
+3. From the ORRERY machine, request the server's documented model list URL using its required authentication method and access key. Check that it returns the list. Use `/v1/models` if the server's documentation specifies that path.
+
+A credential reference is required. Hermes requires HTTPS, and dsh also accepts compatible HTTP APIs. Check that an API advertised as OpenAI-compatible matches your harness. You can run the LLM server on a Windows PC while ORRERY API launching remains scoped to legacy mode on macOS and Linux, including Ubuntu WSL. See the [connection requirements and verification status](#1-choose-a-provider-and-a-harness).
+
+When the server runs inference itself, model conversation traffic stays between the ORRERY machine and the server. If you enable web search, the configured search service receives the search terms. Claude Code and Codex children still connect to their respective services. See [web search configuration (Japanese)](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/managed-catalog.md#native-の-web_search).
+
 ### OpenCode Go
 
 OpenCode Go is a connection that uses Go models through OpenCode's relay. There are three steps.

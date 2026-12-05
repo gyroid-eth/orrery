@@ -34,7 +34,7 @@ Telemetry 単体で始めるには、共通 installer で導入し、使う prov
 
 | 選ぶもの | 意味と現在の例 |
 | --- | --- |
-| provider / backend | 接続先と資格の設定。`claude` / `codex` / `gemini` は各 CLI のログイン、`opencode-go`（画面では OpenCode Go）は OpenCode の中継、`deepseek` と `strata`（画面では Local）は設定済みの API 接続を使います |
+| provider / backend | 接続先と資格の設定。`claude` / `codex` / `gemini` は各 CLI のログイン、`opencode-go`（画面では OpenCode Go）は OpenCode の中継、`deepseek` と `strata`（画面では Local）は設定済みの API 接続を使います。[別の機械の Local server](native-setup.md#remote-local-server)も使えます |
 | model | 接続先で使う正式な model ID。同じ backend の設定済み候補から選びます |
 | harness | 会話と tool の実行を担う CLI。OpenCode Go・DeepSeek・Local の API 接続では `dsh` または `hermes` を明示します。Claude Code、Codex CLI、Antigravity CLI はそれぞれ自身の harness を使います |
 
