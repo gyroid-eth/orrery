@@ -50,40 +50,63 @@ class _QuietHandler(SimpleHTTPRequestHandler):
 
 
 class _WebSocket:
-    def __init__(self, url: str) -> None:
+    def __init__(self, url: str, *, timeout: float = 60.0) -> None:
         _, rest = url.split("://", 1)
         hostport, path = rest.split("/", 1)
         host, port = hostport.split(":")
-        self.socket = socket.create_connection((host, int(port)))
-        key = base64.b64encode(os.urandom(16)).decode()
-        self.socket.sendall(
-            f"GET /{path} HTTP/1.1\r\nHost: {hostport}\r\nUpgrade: websocket\r\n"
-            f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\n"
-            "Sec-WebSocket-Version: 13\r\n\r\n".encode()
-        )
-        response = b""
-        while b"\r\n\r\n" not in response:
-            response += self.socket.recv(1)
-        self.buffer = response.split(b"\r\n\r\n", 1)[1]
-        self.request_id = 0
+        self.timeout = timeout
+        deadline = time.monotonic() + timeout
+        self.socket = socket.create_connection((host, int(port)), timeout=timeout)
+        try:
+            key = base64.b64encode(os.urandom(16)).decode()
+            self._set_deadline(deadline)
+            self.socket.sendall(
+                f"GET /{path} HTTP/1.1\r\nHost: {hostport}\r\nUpgrade: websocket\r\n"
+                f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\n"
+                "Sec-WebSocket-Version: 13\r\n\r\n".encode()
+            )
+            response = b""
+            while b"\r\n\r\n" not in response:
+                chunk = self._recv(1, deadline)
+                if not chunk:
+                    raise EOFError("CDP websocket closed during handshake")
+                response += chunk
+            self.buffer = response.split(b"\r\n\r\n", 1)[1]
+            self.request_id = 0
+        except TimeoutError as exc:
+            self.socket.close()
+            raise TimeoutError("CDP websocket handshake timed out") from exc
+        except BaseException:
+            self.socket.close()
+            raise
 
-    def _receive(self, size: int) -> bytes:
+    def _set_deadline(self, deadline: float) -> None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("CDP websocket deadline exceeded")
+        self.socket.settimeout(remaining)
+
+    def _recv(self, size: int, deadline: float) -> bytes:
+        self._set_deadline(deadline)
+        return self.socket.recv(size)
+
+    def _receive(self, size: int, deadline: float) -> bytes:
         while len(self.buffer) < size:
-            chunk = self.socket.recv(65536)
+            chunk = self._recv(65536, deadline)
             if not chunk:
                 raise EOFError("CDP websocket closed")
             self.buffer += chunk
         result, self.buffer = self.buffer[:size], self.buffer[size:]
         return result
 
-    def _message(self) -> dict[str, object]:
-        first, second = self._receive(2)
+    def _message(self, deadline: float) -> dict[str, object]:
+        first, second = self._receive(2, deadline)
         size = second & 0x7F
         if size == 126:
-            size = struct.unpack("!H", self._receive(2))[0]
+            size = struct.unpack("!H", self._receive(2, deadline))[0]
         elif size == 127:
-            size = struct.unpack("!Q", self._receive(8))[0]
-        return json.loads(self._receive(size))
+            size = struct.unpack("!Q", self._receive(8, deadline))[0]
+        return json.loads(self._receive(size, deadline))
 
     def call(self, method: str, **params: object) -> dict[str, object]:
         self.request_id += 1
@@ -99,14 +122,25 @@ class _WebSocket:
             header += struct.pack("!BQ", 127 | 0x80, size)
         mask = struct.pack("!I", random.getrandbits(32))
         payload = bytes(value ^ mask[index % 4] for index, value in enumerate(data))
-        self.socket.sendall(header + mask + payload)
-        while True:
-            message = self._message()
-            if message.get("id") != request_id:
-                continue
-            if "error" in message:
-                raise RuntimeError(message["error"])
-            return message.get("result", {})
+        deadline = time.monotonic() + self.timeout
+        try:
+            self._set_deadline(deadline)
+            self.socket.sendall(header + mask + payload)
+            while True:
+                # Even a flood of unrelated CDP events must not extend the call.
+                self._set_deadline(deadline)
+                message = self._message(deadline)
+                if message.get("id") != request_id:
+                    continue
+                if "error" in message:
+                    raise RuntimeError(message["error"])
+                return message.get("result", {})
+        except TimeoutError as exc:
+            self.socket.close()
+            raise TimeoutError(f"CDP websocket timed out waiting for {method}") from exc
+        except (OSError, EOFError, ValueError):
+            self.socket.close()
+            raise
 
 
 def find_chrome() -> str | None:
