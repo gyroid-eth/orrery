@@ -48,7 +48,8 @@ PANE_FORMAT = (
     "#{pane_id}\t#{window_id}\t#{session_id}\t#{window_index}\t"
     "#{pane_index}\t#{pane_width}\t#{pane_height}\t#{pane_active}\t"
     "#{window_name}\t#{pane_current_command}\t#{alternate_on}\t"
-    "#{mouse_standard_flag}\t#{mouse_button_flag}\t#{mouse_all_flag}"
+    "#{mouse_standard_flag}\t#{mouse_button_flag}\t#{mouse_all_flag}\t"
+    "#{history_size}"
 )
 CLIENT_SIZE_FORMAT = (
     "#{client_control_mode}\t#{client_width}\t#{client_height}\t"
@@ -458,7 +459,7 @@ def decode_tmux_output(value: str | bytes) -> str:
 
 def parse_pane_line(line: str) -> PaneInfo | None:
     fields = line.split("\t")
-    if len(fields) not in (10, 14):
+    if len(fields) not in (10, 14, 15):
         return None
 
     pane_id, window_id, session_id, window_index, pane_index = fields[:5]
@@ -480,9 +481,9 @@ def parse_pane_line(line: str) -> PaneInfo | None:
         active=active == "1",
         window_name=window_name,
         current_command=current_command,
-        alternate_on=(fields[10] == "1" if len(fields) == 14 and fields[10] in ("0", "1") else None),
+        alternate_on=(fields[10] == "1" if len(fields) >= 14 and fields[10] in ("0", "1") else None),
         mouse_tracking=(any(flag == "1" for flag in fields[11:14])
-                        if len(fields) == 14 and all(flag in ("0", "1") for flag in fields[11:14]) else None),
+                        if len(fields) >= 14 and all(flag in ("0", "1") for flag in fields[11:14]) else None),
     )
 
 
@@ -501,6 +502,7 @@ class TmuxControlBridge:
         self._guard_reaped = False
         self._lifetime_fd: int | None = None
         self.panes: dict[str, PaneInfo] = {}
+        self._pane_history_sizes: dict[str, int] = {}
         self.clients: set[Any] = set()
         self.client_locks: dict[Any, asyncio.Lock] = {}
         self._output_sequence = 0
@@ -1419,11 +1421,15 @@ class TmuxControlBridge:
                 return
 
             next_panes: dict[str, PaneInfo] = {}
+            next_history: dict[str, int] = {}
             for line in result.lines:
                 pane = parse_pane_line(line)
                 if isinstance(self.config.tmux_bin,FreshPaneBoundary) and (pane is None or pane.pane_id!=self.config.tmux_bin.pane_id):continue
                 if pane is not None:
                     next_panes[pane.pane_id] = pane
+                    fields = line.split("\t")
+                    if len(fields) == 15 and fields[14].isdigit():
+                        next_history[pane.pane_id] = int(fields[14])
 
             previous_panes = self.panes
             old_ids = set(previous_panes)
@@ -1432,6 +1438,7 @@ class TmuxControlBridge:
             added_ids = new_ids - old_ids
             retained_ids = old_ids & new_ids
             self.panes = next_panes
+            self._pane_history_sizes = next_history
 
             for pane_id in sorted(removed_ids):
                 self._pane_decoders.pop(pane_id, None)
@@ -2629,6 +2636,10 @@ class TmuxControlBridge:
                     if lock is not None:
                         os.close(lock)
 
+    def pane_history_size(self, pane_id: str) -> int | None:
+        """Rows currently kept in this pane's tmux history, from list-panes."""
+        return self._pane_history_sizes.get(pane_id)
+
     async def capture_mobile_preview(self, pane_id: str, height: int, *, deadline: float,
                                      max_lines: int = 40, before: int = 0) -> CommandResult:
         """One finite raw capture; never recorder or restored-history output.
@@ -2637,7 +2648,7 @@ class TmuxControlBridge:
         the reader. ``before == 0`` captures the tail; a larger value captures
         the same number of rows immediately above that tail.
         """
-        from mobile_input import InputRefused, _deadline, MAX_CAPTURE_BYTES, MAX_PREVIEW_LINES, MAX_PREVIEW_BEFORE
+        from mobile_input import InputRefused, _deadline, MAX_PREVIEW_CAPTURE_BYTES, MAX_PREVIEW_LINES, MAX_PREVIEW_BEFORE
         if (not re.fullmatch(r'%[0-9]+', pane_id) or type(height) is not int
                 or not 1 <= height <= 10000 or type(max_lines) is not int
                 or not 1 <= max_lines <= MAX_PREVIEW_LINES or type(before) is not int
@@ -2657,7 +2668,7 @@ class TmuxControlBridge:
                                             args, session=self.config.session)
                     if deadline <= time.monotonic() or self.master_fd is None or self._closed:
                         raise InputRefused('preview_unavailable')
-                    self._bounded_blocks[future] = MAX_CAPTURE_BYTES
+                    self._bounded_blocks[future] = MAX_PREVIEW_CAPTURE_BYTES
                     self._pending_blocks.append(future)
                     started = True
                     await self._write_master((make_tmux_command(args) + '\n').encode('ascii'))

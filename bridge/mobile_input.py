@@ -28,6 +28,9 @@ MAX_TEXT_BYTES=4096
 KEYS={'up':'Up','down':'Down','left':'Left','right':'Right','enter':'Enter','esc':'Escape'}
 MAX_JSON_BYTES=16384
 MAX_CAPTURE_BYTES=65536
+# 200 rows x 220 CJK columns x 3 bytes = 132 KiB; leave room for ANSI and
+# wider panes. This bound belongs to the preview, not to every command.
+MAX_PREVIEW_CAPTURE_BYTES=262144
 MAX_PREVIEW_BYTES=16384
 MAX_PREVIEW_LINES=200
 MAX_PREVIEW_BEFORE=100000
@@ -108,6 +111,34 @@ def preview_rows(lines, width):
             else:cells+=1
         total+=max(1,(cells+width-1)//width)
     return total
+
+def preview_text(lines, *, max_lines=40, max_bytes=6144, width=80):
+    """Return text plus the pane rows it covers, counted before mask/tab loss."""
+    if not isinstance(lines,list) or not all(isinstance(x,str) for x in lines):raise InputRefused('preview_unavailable')
+    selected=lines[-max_lines:]
+    if not selected:return '',False,False,[]
+    # A tab is eight cells in the pane, and masking may lengthen a value.
+    # Count rows from each captured line before either changes it.
+    raw_rows=[preview_rows([clean_terminal_text(line)],width) for line in selected]
+    original='\n'.join(selected)
+    text=clean_terminal_text(original).replace('\t','')
+    removed=text!=original
+    text=mask_terminal_text(text)
+    text_lines=text.split('\n')
+    if len(text_lines)!=len(selected):
+        # A control sequence straddled a newline and the global cleaner merged
+        # lines. Keep the old presentation, but rows are now approximate.
+        raw_rows=[preview_rows([line],width) for line in text_lines]
+    shortened=len(lines)>max_lines
+    keep=[];size=0
+    for index in range(len(text_lines)-1,-1,-1):
+        chunk=len(text_lines[index].encode('utf-8'))+(1 if keep else 0)
+        if size+chunk>max_bytes:break
+        size+=chunk;keep.append(index)
+    keep.reverse()
+    if len(keep)<len(text_lines):shortened=True
+    return ('\n'.join(text_lines[index] for index in keep),shortened,removed,
+            [raw_rows[index] for index in keep])
 
 def terminal_text(lines, *, max_lines=40, max_bytes=6144):
     if not isinstance(lines,list) or not all(isinstance(x,str) for x in lines):raise InputRefused('preview_unavailable')
@@ -478,21 +509,25 @@ class InputCoordinator:
                 raise InputRefused('input_target_invalid')
         common={'contract','owner','reader_epoch'}|({'epoch'} if operation!='capability' else set())
         required=common|fields[operation] if operation in fields else set()
-        optional={'before','lines','bytes'} if operation=='preview' else set()
+        optional={'before','lines','bytes','history_size'} if operation=='preview' else set()
         if (operation not in fields or not isinstance(payload,dict) or not required<=set(payload)
                 or not set(payload)<=required|optional
                 or payload.get('contract')!=CONTRACT or not _matches(EPOCH,payload.get('reader_epoch'))):raise InputRefused('input_request_invalid')
         before=0
+        sent_history=None
         paging=operation=='preview' and 'before' in payload
         if operation=='preview':
             before=payload.get('before',0)
+            sent_history=payload.get('history_size')
             max_lines=payload.get('lines',preview_lines if preview_lines is not None else
                                   (MAX_PREVIEW_LINES if expanded_preview else 40))
             max_bytes=payload.get('bytes',preview_bytes if preview_bytes is not None else
                                   (MAX_PREVIEW_BYTES if expanded_preview else 6144))
             if (type(before) is not int or not 0<=before<=MAX_PREVIEW_BEFORE
                     or type(max_lines) is not int or not 1<=max_lines<=MAX_PREVIEW_LINES
-                    or type(max_bytes) is not int or not 1<=max_bytes<=MAX_PREVIEW_BYTES):
+                    or type(max_bytes) is not int or not 4<=max_bytes<=MAX_PREVIEW_BYTES
+                    or sent_history is not None and (type(sent_history) is not int
+                                                     or not 0<=sent_history<=2147483647)):
                 raise InputRefused('input_request_invalid')
         owner=payload.get('owner')
         if (not isinstance(owner,str) or not 1<=len(owner)<=254 or not owner.isascii()
@@ -651,23 +686,35 @@ class InputCoordinator:
                 raise
             if operation=='preview':
                 try:
+                    width=proof.get('width',80)
+                    read_history=getattr(row['bridge'],'pane_history_size',lambda _pane:None)
+                    history_size=read_history(row['pane_id'])
+                    adjusted_before=before
+                    if (before>0 and sent_history is not None and history_size is not None):
+                        # The cursor is relative to the pane bottom. New output
+                        # lowers every old row, so add the history difference
+                        # before asking tmux for the same absolute position.
+                        adjusted_before=max(0,min(MAX_PREVIEW_BEFORE,
+                                                  before+(history_size-sent_history)))
                     result=await row['bridge'].capture_mobile_preview(row['pane_id'],proof['height'],deadline=deadline,
-                                                                      max_lines=max_lines,before=before)
+                                                                      max_lines=max_lines,before=adjusted_before)
                     after=await self._read(row,deadline)
                     if (not self.enabled or after!=proof or self.choices.get(key) is not row or self.clock()>=row['expires']
                             or await self._bridge(row) is not row['bridge']):raise InputRefused('input_target_changed')
-                    text,truncated,controls=terminal_text(result.lines,max_lines=max_lines,max_bytes=max_bytes)
-                    width=proof.get('width',80)
-                    captured=clean_terminal_text('\n'.join(result.lines)).replace('\t','')
-                    # tmux -J joins wrapped rows, so count screen rows rather
-                    # than output lines for both the top check and the cursor.
-                    captured_rows=preview_rows(captured.split('\n') if captured else [],width)
-                    kept_rows=preview_rows(text.split('\n'),width) if text else 0
-                    next_before=min(MAX_PREVIEW_BEFORE,before+kept_rows)
-                    at_top=captured_rows<max_lines or next_before>=MAX_PREVIEW_BEFORE
+                    # Row counts come from the pane before tab removal and mask
+                    # expansion; the returned row list maps each kept line.
+                    captured_rows=sum(preview_rows([clean_terminal_text(line)],width) for line in result.lines)
+                    text,truncated,controls,line_rows=preview_text(
+                        result.lines,max_lines=max_lines,max_bytes=max_bytes,width=width)
+                    returned_rows=sum(line_rows)
+                    advance_rows=returned_rows or (1 if captured_rows else 0)
+                    next_before=min(MAX_PREVIEW_BEFORE,adjusted_before+advance_rows)
+                    at_top=(returned_rows==captured_rows and captured_rows<max_lines)
                     fields_=dict(target=target,text='',truncated=truncated,controls_removed=controls,
                         observed_at=int(time.time()),max_lines=max_lines,max_bytes=max_bytes)
-                    if paging:fields_.update(before=next_before,at_top=at_top)
+                    if paging:
+                        fields_.update(before=next_before,at_top=at_top)
+                        if history_size is not None:fields_['history_size']=history_size
                     value=self._reply(**fields_)
                     row['question']=None
                     if self.approval_for and (question_candidate(text) or dsh_approval_candidate(text)):
@@ -687,21 +734,23 @@ class InputCoordinator:
                             if value['approval']['state']=='ready':
                                 row['question']=dict(question,mode='choice',multiple=False,draft_empty=True)
                     # Fit the complete serialized envelope, including escaped quotes.
+                    # Drop whole leading lines so the row count stays exact.
                     budget=MAX_JSON_BYTES-len(encode_json(value))
                     size=lambda tail:len(json.dumps(tail,ensure_ascii=False).encode('utf-8'))-2
+                    text_lines=text.split('\n') if line_rows else []
                     if size(text)>budget:
-                        low,high=0,len(text)
-                        while low<high:
-                            middle=(low+high+1)//2
-                            if size(text[-middle:])<=budget:low=middle
-                            else:high=middle-1
-                        text=text[-low:] if low else ''
+                        while text_lines and size('\n'.join(text_lines))>budget:
+                            text_lines.pop(0);line_rows.pop(0)
+                        text='\n'.join(text_lines)
                         value['truncated']=True
                     value['text']=text
+                    returned_rows=sum(line_rows)
+                    advance_rows=returned_rows or (1 if captured_rows else 0)
+                    next_before=min(MAX_PREVIEW_BEFORE,adjusted_before+advance_rows)
+                    at_top=(returned_rows==captured_rows and captured_rows<max_lines) or next_before>=MAX_PREVIEW_BEFORE
                     if paging:
-                        kept_rows=preview_rows(text.split('\n'),width) if text else 0
-                        value['before']=min(MAX_PREVIEW_BEFORE,before+kept_rows)
-                        if value['before']>=MAX_PREVIEW_BEFORE:value['at_top']=True
+                        value['before']=next_before
+                        value['at_top']=at_top
                     encode_json(value)
                     row['proof']=proof
                     # A foreground preview lease can renew. Prepared Review
@@ -861,7 +910,7 @@ def install_routes(app,coordinator):
             if match is None:
                 return reply({'error':'input_request_denied'},403)
             preview_lines,preview_bytes=(int(match[1]),int(match[2]))
-            if (not 1<=preview_lines<=MAX_PREVIEW_LINES or not 1<=preview_bytes<=MAX_PREVIEW_BYTES):
+            if (not 1<=preview_lines<=MAX_PREVIEW_LINES or not 4<=preview_bytes<=MAX_PREVIEW_BYTES):
                 return reply({'error':'input_request_denied'},403)
         labels=request.headers.getall('X-ORRERY-Attachment-Label',[])
         if labels and (operation not in attachment_limits or payload.get(operation) is None or len(labels)!=1

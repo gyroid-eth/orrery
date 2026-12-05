@@ -533,10 +533,15 @@ Turning Reader off removes its controls while keeping the window icon available.
 
 Phone terminal previews are finite `capture-pane` snapshots, never recorder
 output. A preview request may carry `before` (screen rows above the pane bottom
-already held by the reader), `lines` (1..200), and `bytes` (1..16384). The
-legacy `X-ORRERY-Mobile-Preview: <lines>/<bytes>` header supplies the last two
+already held by the reader), `lines` (1..200), `bytes` (4..16384), and
+`history_size` (the previous reply's pane history row count). The legacy
+`X-ORRERY-Mobile-Preview: <lines>/<bytes>` header supplies `lines` and `bytes`
 when the body omits them. When `before` is present the reply adds `before` (the
-next cursor, in screen rows) and `at_top` (no older rows remain); the tail form
-without `before` keeps the original reply shape for older relays. A page is
-returned only when the pane proof before and after the capture match the proof
-of the preview it extends; otherwise the reader keeps the text it already has.
+next cursor, in screen rows), `at_top` (no older rows remain), and
+`history_size` when known. `at_top` is true only when every captured row is
+still in `text` and the capture did not fill `lines`; dropping rows for the
+budget never leaves it true. `history_size` lets the next page add the rows that
+new output pushed below the old cursor. The proof check covers pane identity,
+session, incarnation and size before and after the capture, not terminal
+content; new output is handled by `history_size`. The tail form without
+`before` keeps the original reply shape for older relays.

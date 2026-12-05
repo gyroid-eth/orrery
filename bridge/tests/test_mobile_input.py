@@ -52,8 +52,9 @@ def test_bounded_capture_uses_real_parser_and_keeps_next_ack_aligned(tmp_path,mo
             return
         bridge._handle_line('%begin 10 4 0')
         if case=='overflow':
-            for _ in range(5):bridge._handle_line('x'*20000)
-            assert sum(len(x) for x in bridge._current_block)<=65536
+            import mobile_input as mobile
+            for _ in range(mobile.MAX_PREVIEW_CAPTURE_BYTES//20000+2):bridge._handle_line('x'*20000)
+            assert sum(len(x) for x in bridge._current_block)<=mobile.MAX_PREVIEW_CAPTURE_BYTES
         else:
             bridge._handle_line('literal <img src=x onerror=alert(1)>')
             bridge._handle_line('%end this is pane text, not a matching terminator')
