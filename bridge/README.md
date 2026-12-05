@@ -530,3 +530,21 @@ single pane retains the existing header. Pane names still support drag reorderin
 and closing; their keyboard focus action uses Enter or Space. Title bars stay 40px high at every width. Names and status ellipsize; narrow
 panes keep the same icons with accessible labels.
 Turning Reader off removes its controls while keeping the window icon available.
+
+Phone terminal previews are finite `capture-pane` snapshots, never recorder
+output. A tail request has no `offset` or `snapshot`; it uses `lines` (1..200)
+and `bytes` (4..16384) from the body or the legacy header, and returns
+`history` (whether the pane has scrollback) when the body carries those limit
+fields. A paging request carries `offset`
+(the number of copy lines already returned from the bottom) and optionally
+`snapshot`. A new or unknown snapshot always starts its first page at
+`offset 0` (the bottom of the copy); the client replaces the displayed tail
+with that page. When `snapshot` is missing or unknown, the bridge captures the pane history plus
+visible screen; a capture over 16 MiB is retried from a newer start and marked
+`clipped`. It keeps the newest `MAX_PREVIEW_CAPTURE_BYTES` (dropping older
+lines and setting `clipped`), and stores `{id, lines}` on the choice. The reply adds `snapshot` (the copy id), `offset` (the next value),
+`at_top` (the copy's first line was returned) and `clipped`. Reusing the same
+id pages the stored copy; new output never moves it. Use the tail (Latest) to
+see new output, and let a different id rebuild the view. A copy disappears with
+its choice. The proof check covers pane identity, session, incarnation and size,
+not terminal content.

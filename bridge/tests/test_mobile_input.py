@@ -26,10 +26,12 @@ def bridge_fixture(tmp_path, name='FixtureCurie'):
     bridge=TmuxControlBridge(ControlConfig('127.0.0.1',0,name,'tmux',history_dir=tmp_path))
     bridge.master_fd=99  # Synthetic writer owns no actual host descriptor.
     bridge.panes={'%3':PaneInfo('%3','@1','$2','0','0',80,24,True,'Main','fixture')}
+    async def history(pane, *, deadline):return None
+    bridge.read_mobile_history_size=history
     return bridge
 
 
-@pytest.mark.parametrize('max_lines', [40, 120])
+@pytest.mark.parametrize('max_lines', [40, 120, 200])
 @pytest.mark.parametrize('case',['accepted','overflow','timeout','ack_error'])
 def test_bounded_capture_uses_real_parser_and_keeps_next_ack_aligned(tmp_path,monkeypatch,case,max_lines):
     async def scenario():
@@ -52,8 +54,9 @@ def test_bounded_capture_uses_real_parser_and_keeps_next_ack_aligned(tmp_path,mo
             return
         bridge._handle_line('%begin 10 4 0')
         if case=='overflow':
-            for _ in range(5):bridge._handle_line('x'*20000)
-            assert sum(len(x) for x in bridge._current_block)<=65536
+            import mobile_input as mobile
+            for _ in range(mobile.MAX_PREVIEW_CAPTURE_BYTES//20000+2):bridge._handle_line('x'*20000)
+            assert sum(len(x) for x in bridge._current_block)<=mobile.MAX_PREVIEW_CAPTURE_BYTES
         else:
             bridge._handle_line('literal <img src=x onerror=alert(1)>')
             bridge._handle_line('%end this is pane text, not a matching terminator')
