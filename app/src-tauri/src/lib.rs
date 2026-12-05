@@ -74,11 +74,53 @@ fn hotkey_candidates() -> [(&'static str, Shortcut); 3] {
 }
 
 #[cfg(not(windows))]
+const INHERITED_SESSION_ENV: [&str; 10] = [
+    "TMUX", "TMUX_PANE", "LC_ALL", "AGENT_NAME", "CLAUDECODE",
+    "MCP_AGENT_MAIL_TOKEN", "PARENT_AGENT", "PROJECT_KEY", "PYTHONPATH",
+    "VIRTUAL_ENV",
+];
+#[cfg(not(windows))]
+const SESSION_MARKER_ENV: [&str; 3] = ["AGENT_NAME", "CLAUDECODE", "TMUX"];
+#[cfg(not(windows))]
+const SESSION_CONDITIONAL_ENV: [&str; 8] = [
+    "AGENTSTACK_RUNTIME_MODE", "AGENTSTACK_FRESH_CLIENT_CONTEXT",
+    "ORRERY_FRESH_MAIL_INSTANCE_ID", "AGENTSTACK_CLIENT_CONFIG",
+    "AGENTSTACK_GLOBAL_SERVER_CONFIG", "AGENTSTACK_PROJECT_KEY", "TMUX_TMPDIR",
+    "AGENTSTACK_HOME",
+];
+
+// A terminal or an agent session must not decide how the cockpit starts. The
+// inherited runtime/project context, install home, and tmux temp directory are
+// only dropped when one of the markers above is present: doing so
+// unconditionally would override a saved ~/.orrery/config.json,
+// ~/.agentstack/env.sh, or explicit setting.
+#[cfg(not(windows))]
+fn inherited_session_removals(session_marker: bool) -> Vec<&'static str> {
+    let mut keys = INHERITED_SESSION_ENV.to_vec();
+    if session_marker {
+        keys.extend(SESSION_CONDITIONAL_ENV);
+    }
+    keys
+}
+
+#[cfg(not(windows))]
+fn clean_inherited_env(command: &mut std::process::Command) {
+    let session_marker = SESSION_MARKER_ENV
+        .iter()
+        .any(|key| std::env::var_os(key).is_some());
+    for key in inherited_session_removals(session_marker) {
+        command.env_remove(key);
+    }
+}
+
+#[cfg(not(windows))]
 fn startup_plan() -> Result<serde_json::Value, String> {
     let (python, script) = backend_sidecar_paths()?;
     let loader = script.parent().ok_or("FRESH_STARTUP_UNAVAILABLE")?.join("runtime_target.py");
-    let output = std::process::Command::new(python)
-        .arg(loader).arg("--startup-json").output()
+    let mut command = std::process::Command::new(python);
+    command.arg(loader).arg("--startup-json");
+    clean_inherited_env(&mut command);
+    let output = command.output()
         .map_err(|_| "FRESH_STARTUP_UNAVAILABLE".to_owned())?;
     if !output.status.success() || output.stdout.len() > 65536 {
         return Err("FRESH_STARTUP_UNAVAILABLE".to_owned());
@@ -92,7 +134,8 @@ fn parse_startup_plan(bytes: &[u8]) -> Result<serde_json::Value, String> {
     let values = plan["env"].as_object().ok_or("FRESH_STARTUP_UNAVAILABLE")?;
     let allowed = ["AGENTSTACK_RUNTIME_MODE", "AGENTSTACK_FRESH_CLIENT_CONTEXT",
         "ORRERY_FRESH_MAIL_INSTANCE_ID", "AGENTSTACK_HOME", "AGENTSTACK_PYTHON",
-        "AGENTSTACK_CLIENT_CONFIG", "AGENTSTACK_GLOBAL_SERVER_CONFIG", "ORRERY_DASHBOARD_URL"];
+        "AGENTSTACK_CLIENT_CONFIG", "AGENTSTACK_GLOBAL_SERVER_CONFIG",
+        "ORRERY_DASHBOARD_URL", "TMUX_TMPDIR"];
     if values.iter().any(|(k,v)| !allowed.contains(&k.as_str()) || !v.is_string())
         || !plan["identity"].is_object()
         || !matches!(plan["identity"]["runtime_mode"].as_str(), Some("legacy" | "global" | "fresh"))
@@ -897,6 +940,7 @@ fn spawn_backend_sidecar() -> Result<(), String> {
     let plan = startup_plan()?;
     let (stdout, stderr) = backend_log_stdio();
     let mut command = std::process::Command::new(&python);
+    clean_inherited_env(&mut command);
     for (key,value) in plan["env"].as_object().ok_or("FRESH_STARTUP_UNAVAILABLE")? {
         command.env(key, value.as_str().ok_or("FRESH_STARTUP_UNAVAILABLE")?);
     }
@@ -1024,6 +1068,38 @@ mod tests {
         assert!(verify_restarted_backend(status.clone(), "old", "target").is_ok());
         assert!(verify_restarted_backend(status.clone(), "new", "target").is_err());
         assert!(verify_restarted_backend(status, "old", "other").is_err());
+    }
+
+    #[test]
+    #[cfg(not(windows))]
+    fn inherited_session_environment_is_removed_without_losing_saved_settings() {
+        let plain = inherited_session_removals(false);
+        for key in ["TMUX", "TMUX_PANE", "LC_ALL", "AGENT_NAME", "CLAUDECODE",
+                    "MCP_AGENT_MAIL_TOKEN", "PARENT_AGENT", "PROJECT_KEY",
+                    "PYTHONPATH", "VIRTUAL_ENV"] {
+            assert!(plain.contains(&key), "{key} is not removed");
+        }
+        assert!(!plain.contains(&"AGENTSTACK_RUNTIME_MODE"));
+        assert!(!plain.contains(&"TMUX_TMPDIR"));
+
+        let session = inherited_session_removals(true);
+        for key in ["AGENTSTACK_RUNTIME_MODE", "AGENTSTACK_FRESH_CLIENT_CONTEXT",
+                    "ORRERY_FRESH_MAIL_INSTANCE_ID", "AGENTSTACK_CLIENT_CONFIG",
+                    "AGENTSTACK_GLOBAL_SERVER_CONFIG", "AGENTSTACK_PROJECT_KEY",
+                    "TMUX_TMPDIR", "AGENTSTACK_HOME"] {
+            assert!(session.contains(&key), "{key} is not removed in a session");
+        }
+    }
+
+    #[test]
+    fn startup_plan_accepts_a_saved_tmux_temp_directory() {
+        let plan = serde_json::json!({"env":{
+            "AGENTSTACK_RUNTIME_MODE":"global","TMUX_TMPDIR":"/tmp/saved tmux"},
+            "identity":{"runtime_mode":"global"}});
+        assert!(parse_startup_plan(&serde_json::to_vec(&plan).unwrap()).is_ok());
+        let mut broken = plan.clone();
+        broken["env"]["TMUX_TMPDIR"] = serde_json::json!(7);
+        assert!(parse_startup_plan(&serde_json::to_vec(&broken).unwrap()).is_err());
     }
 
     #[test]

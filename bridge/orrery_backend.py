@@ -90,6 +90,9 @@ RECORDER_ROSTER_SECONDS = 5
 SESSION_FORMAT = (
     "#{session_name}\t#{session_attached}\t#{session_windows}\t#{session_created}\t#{pid}"
 )
+# A real counter never approaches this; longer strings are corruption and may
+# also trip Python's integer-string conversion limit.
+TMUX_ROSTER_MAX_DIGITS = 20
 CLIENT_CONTROL_MODE_FORMAT = "#{client_control_mode}"
 
 CONFIG_PATH = Path(os.path.expanduser("~/.orrery/config.json"))
@@ -1140,32 +1143,61 @@ def list_tmux_sessions(tmux_bin: str) -> list[dict[str, Any]]:
 
     interactive = _interactive_sessions(tmux_bin)
     sessions: list[dict[str, Any]] = []
-    for line in result.stdout.splitlines():
+    lines = result.stdout.splitlines()
+    roster_lines = sum(1 for line in lines if line.strip())
+    malformed_lines = 0
+    for line in lines:
+        if not line.strip():
+            continue
         fields = line.split("\t")
         if len(fields) != 5:
+            malformed_lines += 1
             continue
         session, attached, windows, created, server_pid = fields
-        try:
-            # The normal roster query sees the current PID even when an
-            # inherited TMUX points at the same socket with the old PID.
-            if watch_server:
-                tmux_bin.observe_server_pid(int(server_pid) if server_pid.isdecimal() else None,
-                                            generation=generation)
-            sessions.append(
-                {
-                    "session": session,
-                    "attached": int(attached) > 0,
-                    "windows": int(windows),
-                    "created": int(created),
-                    # AUTO claim signal: without a human terminal attached the
-                    # tmux size is a meaningless default, so the cockpit fits
-                    # the pane to its own viewport; a Ghostty appearing flips
-                    # this and the cockpit auto-releases back to follow.
-                    "interactive": session in interactive,
-                }
-            )
-        except ValueError:
+        # Validate every field before observe_server_pid(): a broken line must
+        # never move the pinned server or produce a half-valid session.
+        if (not session or not all(
+                re.fullmatch(r"[0-9]+", value) and len(value) <= TMUX_ROSTER_MAX_DIGITS
+                for value in (attached, windows, created, server_pid))):
+            malformed_lines += 1
             continue
+        try:
+            attached_count, window_count, created_at, server_pid_value = map(
+                int, (attached, windows, created, server_pid))
+        except ValueError:
+            # Defense in depth for interpreters whose digit limit is lower.
+            malformed_lines += 1
+            continue
+        if server_pid_value <= 0:
+            malformed_lines += 1
+            continue
+        # The normal roster query sees the current PID even when an
+        # inherited TMUX points at the same socket with the old PID.
+        if watch_server:
+            tmux_bin.observe_server_pid(server_pid_value, generation=generation)
+        sessions.append(
+            {
+                "session": session,
+                "attached": attached_count > 0,
+                "windows": window_count,
+                "created": created_at,
+                # AUTO claim signal: without a human terminal attached the
+                # tmux size is a meaningless default, so the cockpit fits
+                # the pane to its own viewport; a Ghostty appearing flips
+                # this and the cockpit auto-releases back to follow.
+                "interactive": session in interactive,
+            }
+        )
+    if malformed_lines:
+        # Keep the normal empty-server contract, but never turn an unreadable
+        # roster into "there are no sessions": that leaves the cockpit blank
+        # with no trace of why. Partial damage is just as invisible.
+        reason = "no_parseable_sessions" if not sessions else "partial_unparseable_sessions"
+        logging.getLogger(__name__).warning(
+            "ORRERY tmux roster unparsed: reason=%s lines=%d parsed=%d malformed=%d "
+            "returncode=%d stderr=%s",
+            reason, roster_lines, len(sessions), malformed_lines, result.returncode,
+            result.stderr.strip().replace("\n", " ")[:200])
     return sessions
 
 
