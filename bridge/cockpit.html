@@ -2227,6 +2227,7 @@
           <div id="contextRotationPacket" aria-live="polite"></div>
         </div>
       </div>
+      <div id="peerPreviewSettings"></div>
     </section>
     <section data-settings-block="connections" data-settings-label="Connections" aria-labelledby="connectionsTitle">
       <div class="settings-section-title" id="connectionsTitle">Connections</div>
@@ -2388,6 +2389,7 @@
 <script src="roster_edit.js"></script>
 <script src="demo_mask.js"></script>
 <script src="demo_mode.js"></script>
+<script src="peer_fixture.js"></script>
 <script src="prompt_spring.js"></script>
 <script src="exit_dust.js"></script>
 <script src="prompt_composer.js"></script>
@@ -7555,6 +7557,7 @@ function toggleBulkAgent(name){
   refreshBulkTileStates();updateRosterBulkUI();
 }
 function handleRosterTileClick(name,event){
+  if(event?.currentTarget?.dataset?.peerRemote==='1')return;
   if(rosterSelectMode){
     if(event&&typeof event.preventDefault==='function')event.preventDefault();
     toggleBulkAgent(name);return;
@@ -9355,6 +9358,9 @@ function renderRoster(){
     }
   }
   if(detailAnchor)showAgentDetail(detailAnchor);
+  if(peerAgentsRenderer&&typeof peerAgentsRenderer.render==='function'){
+    peerAgentsRenderer.render({localAgents:agents,rosterEl,beforeNode:rosterPast});
+  }
   document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:liveRosterAgents}}));
   if(paletteOverlay.classList.contains('on'))renderPalette();
 }
@@ -9778,9 +9784,87 @@ function assignLineageHues(live){
 }
 
 /* ── shared context for the right-rail view modules ──
-   orrery_view.js (mini-orrery) and mail_view.js (mail rail) are loaded after
-   this script and read the live cockpit state through this frozen surface.
-   They subscribe to 'oc:agents' / 'oc:mail' document events for updates. */
+   orrery_view.js (mini-orrery), mail_view.js (mail rail), and peer_agents.js
+   are loaded after this script and read live cockpit state through this frozen
+   surface. They subscribe to 'oc:agents' / 'oc:mail' / 'oc:peer-*' events. */
+let peerAgentsRenderer=null;
+function openPeerMailForParty(party){
+  if(!party||typeof party!=='object')return;
+  document.dispatchEvent(new CustomEvent('oc:peer-open-mail',{detail:{party}}));
+  if(party.name){
+    document.dispatchEvent(new CustomEvent('oc:filter-agent',{detail:{agent:party.name,party}}));
+  }
+}
+function composePeerMailToParty(party){
+  if(!party||typeof party!=='object')return;
+  if(promptRecipients&&typeof promptRecipients.setParty==='function'){
+    promptRecipients.setParty(party);
+  }
+  document.dispatchEvent(new CustomEvent('oc:peer-compose-mail',{detail:{party}}));
+  if(promptInput&&typeof promptInput.focus==='function'){
+    promptInput.focus({preventScroll:true});
+  }
+}
+function handleRemoteDraftSend({draft,entries,documentQuote,recipients}){
+  const fixture=window.OrreryPeerFixture;
+  if(!fixture||!fixture.isEnabled()){
+    showToast('Multi-machine Mail preview is off. Draft kept.',true);
+    return;
+  }
+  if(entries&&entries.length){
+    showToast('Attachments are not supported for remote Mail. Draft kept.',true);
+    return;
+  }
+  if(documentQuote){
+    showToast('Document quotes are limited to local sessions. Draft kept.',true);
+    return;
+  }
+  if(/^\s*\//.test(draft)){
+    showToast('Slash commands are limited to local sessions. Draft kept.',true);
+    return;
+  }
+  const list=Array.isArray(recipients)?recipients:[];
+  if(list.length!==1||!fixture.isRemoteParty(list[0])){
+    showToast('Remote Mail currently requires a single remote recipient. Draft kept.',true);
+    return;
+  }
+  const event=new CustomEvent('oc:peer-send-draft',{
+    cancelable:true,
+    detail:{recipients:list,text:draft,attachments:entries||[],documentQuote:documentQuote||null},
+  });
+  document.dispatchEvent(event);
+  if(event.defaultPrevented)return;
+  const result=fixture.applySyntheticAction('send_draft',{
+    recipient:list[0],
+    text:draft,
+    attachments:entries||[],
+  });
+  if(!result||!result.ok){
+    const reasonMap={
+      address_confirmation_pending:'Waiting for address confirmation and receive approval. Draft kept.',
+      address_confirmation_expired:'Address confirmation expired. Reconfirm before sending. Draft kept.',
+      recipient_unconfirmed:'Recipient could not be confirmed. Draft kept.',
+      attachments_unsupported_for_remote:'Attachments are not supported for remote Mail. Draft kept.',
+    };
+    showToast(reasonMap[result?.reason]||'Could not queue remote Mail. Draft kept.',true);
+    return;
+  }
+  const label=fixture.formatRecipientLabel(list[0]).qualified;
+  showToast('Queued synthetic Mail for '+label);
+  if(promptRecipients&&typeof promptRecipients.set==='function')promptRecipients.set([]);
+  clearSentDraft(draft);
+}
+document.addEventListener('oc:peer-preview-changed',()=>{
+  if(peerAgentsRenderer&&typeof peerAgentsRenderer.render==='function'){
+    peerAgentsRenderer.render({localAgents:currentAgents,rosterEl,beforeNode:rosterPast});
+  }
+  if(promptRecipients&&typeof promptRecipients.update==='function')promptRecipients.update();
+});
+document.addEventListener('oc:peer-preview-data',()=>{
+  if(peerAgentsRenderer&&typeof peerAgentsRenderer.render==='function'){
+    peerAgentsRenderer.render({localAgents:currentAgents,rosterEl,beforeNode:rosterPast});
+  }
+});
 window.OC=Object.freeze({
   esc,relTime,jumpToAgent,rootOf,providerPresentation,providerLogoSrc,
   pendingAgentAction,paintActionText,decodeRingValues,
@@ -9795,6 +9879,21 @@ window.OC=Object.freeze({
   miniView:()=>({mode:miniViewMode,depth:miniNetworkDepth,mailLinks:miniMailLinks}),
   setMiniView:mode=>setMiniViewMode(mode),
   mailBacklog:()=>mailBacklog.slice(),  // live-window messages seen so far (≤100)
+  peer:Object.freeze({
+    enabled:()=>Boolean(window.OrreryPeerFixture?.isEnabled()),
+    prefs:()=>window.OrreryPeerFixture?.getPreferences()||null,
+    snapshot:()=>window.OrreryPeerFixture?.visibleSnapshot()||null,
+    rosterHost:()=>rosterEl,
+    rosterBeforeNode:()=>rosterPast,
+    openMailForParty:party=>openPeerMailForParty(party),
+    composeMailToParty:party=>composePeerMailToParty(party),
+    registerAgentsRenderer:renderer=>{
+      peerAgentsRenderer=renderer||null;
+      if(peerAgentsRenderer&&typeof peerAgentsRenderer.render==='function'){
+        peerAgentsRenderer.render({localAgents:currentAgents,rosterEl,beforeNode:rosterPast});
+      }
+    },
+  }),
 });
 
 async function showMailConfigurationState(){
@@ -12582,6 +12681,14 @@ function sendPrompt(opts={}){
   const draft=promptInput.value;
   const entries=promptFiles.entries;
   if(!draft.trim()&&!entries.length)return;
+  if(promptRecipients&&typeof promptRecipients.hasRemote==='function'&&promptRecipients.hasRemote()){
+    return handleRemoteDraftSend({
+      draft,
+      entries,
+      documentQuote:readerReply?.document||null,
+      recipients:typeof promptRecipients.selectedParties==='function'?promptRecipients.selectedParties():[],
+    });
+  }
   if(unconfirmedSend&&draft.trim()&&draft.trim()===unconfirmedSend.text.trim()){
     // The last submit may already be in the terminal. Repeating it by reflex
     // would deliver the same text twice; make that a deliberate choice.
@@ -12652,6 +12759,7 @@ const promptRecipients=OrreryPromptRecipients.mount({
     return image;
   },
   getAgents:()=>currentAgents,
+  getPeerFixture:()=>window.OrreryPeerFixture||null,
   getRole:agent=>String(agent.annot?.role||agent.role||''),
   getRefusal:recipientRefusal,
   getProvider:agent=>{
@@ -13106,6 +13214,7 @@ const openMailFilePreview=(()=>{
 <script src="mail_graph_effects.js"></script>
 <script src="orrery_view.js"></script>
 <script src="mail_view.js"></script>
+<script src="peer_agents.js"></script>
 <script src="goo_menu.js"></script>
 <script src="cockpit_tour.js"></script>
 <script src="cockpit_full_tour.js"></script>

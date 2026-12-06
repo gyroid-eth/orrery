@@ -199,9 +199,16 @@ function mount(){
 
   /* ── search ───────────────────────────────────────────────────────────── */
   function units(section){
-    return Array.prototype.slice.call(section.children).filter(function(el){
-      return !el.classList.contains('settings-section-title');
+    var out=[];
+    Array.prototype.slice.call(section.children).forEach(function(el){
+      if(el.classList.contains('settings-section-title'))return;
+      if(el.hasAttribute&&el.hasAttribute('data-settings-rows-host')){
+        Array.prototype.slice.call(el.children).forEach(function(child){out.push(child);});
+        return;
+      }
+      out.push(el);
     });
+    return out;
   }
   function clearFind(){
     find.value='';
