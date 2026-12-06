@@ -2045,7 +2045,7 @@ function separateCloudPolygons(machines,bodiesByMachine,cloudStyle,metrics,hullP
 function finalizePeerLayout(model,bodies,bodiesByMachine,cloudStyle,mode,metrics,hullPad,options){
   const isNebulaCloud=cloudStyle==='soft-hull';
   const cloudSepMargin=isNebulaCloud
-    ?(options.compact?20:24)
+    ?(options.compact?18:20)
     :(options.compact?14:18);
   separateCloudPolygons(model.machines,bodiesByMachine,cloudStyle,metrics,hullPad,cloudSepMargin);
   const nodesByKey=new Map(bodies.map(b=>[b.key,b]));
@@ -2058,33 +2058,36 @@ function finalizePeerLayout(model,bodies,bodiesByMachine,cloudStyle,mode,metrics
   });
 
   // Compute tight enclosing scene bounds across clouds, node footprints, and cloud labels.
+  // Soft nebula clouds reserve feather clearance around cloud bboxes without doubling
+  // that blur padding outside crisp unblurred machine label chips.
   let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
-  const includeRect=r=>{
-    if(r.left<minX)minX=r.left;
-    if(r.top<minY)minY=r.top;
-    if(r.right>maxX)maxX=r.right;
-    if(r.bottom>maxY)maxY=r.bottom;
+  const includeRect=(r,pad=0)=>{
+    if(r.left-pad<minX)minX=r.left-pad;
+    if(r.top-pad<minY)minY=r.top-pad;
+    if(r.right+pad>maxX)maxX=r.right+pad;
+    if(r.bottom+pad>maxY)maxY=r.bottom+pad;
   };
-  for(const b of bodies)includeRect(nodeFootprint(b,metrics));
+  const basePad=options.compact?12:14;
+  const nodePad=isNebulaCloud?(options.compact?10:12):basePad;
+  const cloudPad=isNebulaCloud?(options.compact?20:21):basePad;
+  const labelPad=isNebulaCloud?(options.compact?5:6):basePad;
+  for(const b of bodies)includeRect(nodeFootprint(b,metrics),nodePad);
   for(const c of clouds){
-    includeRect(c.bbox);
+    includeRect(c.bbox,cloudPad);
     if(c.label){
       includeRect({
         left:c.label.x,top:c.label.y,
         right:c.label.x+c.label.width,bottom:c.label.y+c.label.height,
-      });
+      },labelPad);
     }
   }
-  const margin=isNebulaCloud
-    ?(options.compact?24:28)
-    :(options.compact?12:14);
-  const contentW=Math.max(120,maxX-minX);
-  const contentH=Math.max(90,maxY-minY);
+  const contentW=Math.max(120+basePad*2,maxX-minX);
+  const contentH=Math.max(90+basePad*2,maxY-minY);
   const targetW=Math.max(220,Number(options.width)||280);
   const targetH=Math.max(160,Number(options.height)||200);
   // Fit content cleanly while gently matching container aspect ratio so nothing looks squashed.
-  const baseW=contentW+margin*2;
-  const baseH=contentH+margin*2;
+  const baseW=contentW;
+  const baseH=contentH;
   const targetAspect=targetW/targetH;
   const contentAspect=baseW/baseH;
   let sceneW=baseW,sceneH=baseH;
@@ -2093,8 +2096,8 @@ function finalizePeerLayout(model,bodies,bodiesByMachine,cloudStyle,mode,metrics
   }else if(contentAspect>targetAspect*1.25){
     sceneH=Math.min(baseH*1.35,baseW/targetAspect);
   }
-  const shiftX=(sceneW-contentW)/2-minX;
-  const shiftY=(sceneH-contentH)/2-minY;
+  const shiftX=(sceneW-(maxX-minX))/2-minX;
+  const shiftY=(sceneH-(maxY-minY))/2-minY;
 
   for(const b of bodies){b.x+=shiftX;b.y+=shiftY;}
   const shiftedNodes=new Map(bodies.map(b=>[b.key,b]));

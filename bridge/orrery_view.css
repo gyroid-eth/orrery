@@ -492,6 +492,13 @@ html[data-color-theme="light"] .miniorrery.peer-preview-graph.telemetry-network{
   stroke:var(--amber,#f2b65a);
   stroke-width:2.6;
 }
+.peer-agent.is-remote .peer-remote-active-halo{
+  fill:none;
+  stroke:rgb(var(--peer-cloud-rgb) / .38);
+  stroke-width:1.35;
+  stroke-dasharray:none;
+  pointer-events:none;
+}
 .peer-agent-status-badge{pointer-events:none}
 .peer-agent-status-badge.is-unobserved .peer-agent-status-dot{
   fill:var(--panel,#111419);
@@ -585,6 +592,9 @@ html[data-color-theme="light"] .peer-agent.is-presence-unknown .peer-agent-ring{
 }
 html[data-color-theme="light"] .peer-agent.is-peer-selected .peer-agent-ring{
   stroke:var(--amber,#895c00);
+}
+html[data-color-theme="light"] .peer-agent.is-remote .peer-remote-active-halo{
+  stroke:rgb(var(--peer-cloud-ink-rgb) / .34);
 }
 html[data-color-theme="light"] .peer-agent-status-badge.is-unobserved .peer-agent-status-dot{
   fill:var(--panel,#fdfcf8);

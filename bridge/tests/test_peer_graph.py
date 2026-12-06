@@ -1433,3 +1433,260 @@ def test_browser_soft_hull_zero_dashes_solid_rings_containment_and_light_theme(b
     assert extra["planetDashed"] == {"clouds": 0, "labels": 0, "rings": 0}
     assert extra["altRingDashed"] == {"orbit-ring": 0, "tinted-band": 0, "dashed-contour": 0}
     assert extra["offClouds"] == 0
+
+
+def test_browser_remote_nodes_have_zero_stroke_dasharray_normal_and_reduced_motion(browser_harness):
+    """Remote nodes never use stroke-dasharray in normal or reduced-motion mode, while local working rings keep spinning."""
+    cdp, base_url = browser_harness
+    cdp.call("Emulation.setDeviceMetricsOverride", width=1280, height=820, deviceScaleFactor=1, mobile=False)
+    _navigate_and_ready(cdp, f"{base_url}/cockpit.html")
+
+    def inspect_mode(reduced_motion: bool):
+        features = [{"name": "prefers-reduced-motion", "value": "reduce"}] if reduced_motion else []
+        cdp.call("Emulation.setEmulatedMedia", features=features)
+        return cdp.eval(
+            r"""(async () => {
+              document.querySelector('.flight-close')?.click();
+              window.OrreryPeerFixture.resetSyntheticState();
+              window.OrreryPeerFixture.setPreference('cloudStyle', 'soft-hull');
+              window.OrreryPeerFixture.setPreference('phoneGraph', 'network');
+              window.OrreryPeerFixture.setEnabled(true);
+              const svg = document.getElementById('orrery');
+              svg.removeAttribute('hidden');
+              const live = [
+                { name: 'LeadAlpha', running: true, act_state: 'work', decode_tps: 38, annot: { role: 'Coordinator' } },
+                { name: 'WorkerOne', running: true, act_state: 'wait', parent_agent: 'LeadAlpha', annot: { role: 'Worker' } },
+              ];
+              document.dispatchEvent(new CustomEvent('oc:agents', { detail: { agents: live } }));
+              window.dispatchEvent(new Event('resize'));
+              await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+              const remoteNodes = [...svg.querySelectorAll('.peer-agent[data-remote="1"]')];
+              const shapeViolations = [];
+              let inspectedShapes = 0;
+              const remoteDetails = [];
+              for (const node of remoteNodes) {
+                const shapes = [...node.querySelectorAll('circle, path, rect, ellipse')];
+                inspectedShapes += shapes.length;
+                for (const el of shapes) {
+                  const dash = getComputedStyle(el).strokeDasharray;
+                  if (dash !== 'none') {
+                    shapeViolations.push({
+                      agent: node.dataset.agent,
+                      tag: el.tagName,
+                      cls: el.getAttribute('class') || '',
+                      dash,
+                    });
+                  }
+                }
+                remoteDetails.push({
+                  agent: node.dataset.agent,
+                  working: node.classList.contains('is-working'),
+                  hasMotionRing: Boolean(node.querySelector('.orrery-motion-ring')),
+                  hasActiveHalo: Boolean(node.querySelector('.peer-remote-active-halo')),
+                });
+              }
+
+              const localWorkingRing = svg.querySelector('.peer-agent[data-remote="0"].is-working .orrery-motion-ring');
+              return {
+                reducedMatches: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+                remoteCount: remoteNodes.length,
+                inspectedShapes,
+                shapeViolations,
+                remoteDetails,
+                localWorkingRingPresent: Boolean(localWorkingRing),
+                localWorkingRingDash: localWorkingRing ? getComputedStyle(localWorkingRing).strokeDasharray : '',
+              };
+            })()"""
+        )
+
+    try:
+        normal = inspect_mode(False)
+        reduced = inspect_mode(True)
+    finally:
+        cdp.call("Emulation.setEmulatedMedia", features=[])
+        cdp.eval("window.OrreryPeerFixture.setEnabled(false);")
+
+    assert normal["reducedMatches"] is False
+    assert reduced["reducedMatches"] is True
+    for label, res in (("normal", normal), ("reduced-motion", reduced)):
+        assert res["remoteCount"] == 5, label
+        assert res["inspectedShapes"] >= 15, label
+        assert res["shapeViolations"] == [], f"{label}: {res['shapeViolations']}"
+        assert all(not d["hasMotionRing"] for d in res["remoteDetails"]), f"{label}: {res['remoteDetails']}"
+        working_remotes = {d["agent"] for d in res["remoteDetails"] if d["working"]}
+        halo_remotes = {d["agent"] for d in res["remoteDetails"] if d["hasActiveHalo"]}
+        assert working_remotes == {"Atlas", "Echo"}, label
+        assert halo_remotes == {"Atlas", "Echo"}, label
+        assert res["localWorkingRingPresent"] is True, label
+    assert normal["localWorkingRingDash"] != "none"
+    assert reduced["localWorkingRingDash"] != "none"
+
+
+def test_browser_delta_dual_status_badges_and_offline_accessibility(browser_harness):
+    """Offline + unconfirmed remote nodes render both non-overlapping badges and announce offline status."""
+    cdp, base_url = browser_harness
+    cdp.call("Emulation.setDeviceMetricsOverride", width=1280, height=820, deviceScaleFactor=1, mobile=False)
+    _navigate_and_ready(cdp, f"{base_url}/cockpit.html")
+
+    try:
+        res = cdp.eval(
+            r"""(async () => {
+              document.querySelector('.flight-close')?.click();
+              window.OrreryPeerFixture.resetSyntheticState();
+              window.OrreryPeerFixture.setPreference('cloudStyle', 'soft-hull');
+              window.OrreryPeerFixture.setPreference('phoneGraph', 'network');
+              window.OrreryPeerFixture.setEnabled(true);
+              const svg = document.getElementById('orrery');
+              svg.removeAttribute('hidden');
+              await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+              const readNode = selector => {
+                const el = svg.querySelector(selector);
+                if (!el) return null;
+                const badges = [...el.querySelectorAll('.peer-agent-status-badge')].map(b => ({
+                  isUnobserved: b.classList.contains('is-unobserved'),
+                  isUnconfirmed: b.classList.contains('is-unconfirmed'),
+                  hasCircle: Boolean(b.querySelector('circle')),
+                  hasPolygon: Boolean(b.querySelector('polygon')),
+                  aria: b.getAttribute('aria-label') || '',
+                  title: b.querySelector('title')?.textContent || '',
+                  rect: b.getBoundingClientRect().toJSON(),
+                }));
+                return {
+                  aria: el.getAttribute('aria-label') || '',
+                  title: el.querySelector(':scope > title')?.textContent || '',
+                  badges,
+                };
+              };
+
+              return {
+                delta: readNode('.peer-agent[data-agent="Delta"][data-remote="1"]'),
+                horizon: readNode('.peer-agent[data-agent="HorizonPlannerAlpha"][data-remote="1"]'),
+                atlas: readNode('.peer-agent[data-agent="Atlas"][data-remote="1"]'),
+              };
+            })()"""
+        )
+    finally:
+        cdp.eval("window.OrreryPeerFixture.setEnabled(false);")
+
+    delta = res["delta"]
+    assert delta is not None
+    delta_aria = delta["aria"].lower()
+    assert "offline" in delta_aria
+    assert "unobserved" in delta_aria
+    assert "address unconfirmed" in delta_aria
+    assert "offline" in delta["title"].lower()
+    assert len(delta["badges"]) == 2
+
+    unobserved = next(b for b in delta["badges"] if b["isUnobserved"])
+    unconfirmed = next(b for b in delta["badges"] if b["isUnconfirmed"])
+    assert unobserved["hasCircle"] is True
+    assert unconfirmed["hasPolygon"] is True
+    assert "offline" in unobserved["aria"].lower() and "unobserved" in unobserved["aria"].lower()
+    assert "offline" in unobserved["title"].lower() and "unobserved" in unobserved["title"].lower()
+    assert "address" in unconfirmed["aria"].lower() and "unconfirmed" in unconfirmed["aria"].lower()
+    assert "address" in unconfirmed["title"].lower() and "unconfirmed" in unconfirmed["title"].lower()
+
+    # Confirm the two badges do not overlap on screen.
+    r1, r2 = unobserved["rect"], unconfirmed["rect"]
+    assert r1["width"] > 0 and r1["height"] > 0 and r2["width"] > 0 and r2["height"] > 0
+    overlap_x = min(r1["right"], r2["right"]) - max(r1["left"], r2["left"])
+    overlap_y = min(r1["bottom"], r2["bottom"]) - max(r1["top"], r2["top"])
+    assert not (overlap_x > 0 and overlap_y > 0), (r1, r2)
+
+    # Single-condition remote node keeps a single diamond badge; confirmed active remote node has none.
+    assert len(res["horizon"]["badges"]) == 1
+    assert res["horizon"]["badges"][0]["isUnconfirmed"] is True
+    assert "expired" in res["horizon"]["badges"][0]["aria"].lower()
+    assert res["atlas"]["badges"] == []
+
+
+def test_browser_soft_hull_1x_label_legibility_desktop_and_phone(browser_harness):
+    """1x Mini Graph with 6 live local agents + 3 machines keeps effective machine/node label sizes crisp."""
+    cdp, base_url = browser_harness
+    cdp.call("Emulation.setDeviceMetricsOverride", width=1280, height=820, deviceScaleFactor=1, mobile=False)
+    _navigate_and_ready(cdp, f"{base_url}/cockpit.html")
+
+    measured = {}
+    try:
+        for label, vw, vh, mobile in (
+            ("desktop", 1280, 820, False),
+            ("phone", 390, 844, True),
+        ):
+            cdp.call("Emulation.setDeviceMetricsOverride", width=vw, height=vh, deviceScaleFactor=1, mobile=mobile)
+            measured[label] = cdp.eval(
+                f"""(async () => {{
+                  document.querySelector('.flight-close')?.click();
+                  window.OrreryPeerFixture.resetSyntheticState();
+                  window.OrreryPeerFixture.setPreference('cloudStyle', 'soft-hull');
+                  window.OrreryPeerFixture.setPreference('phoneGraph', 'network');
+                  window.OrreryPeerFixture.setEnabled(true);
+                  const svg = document.getElementById('orrery');
+                  svg.removeAttribute('hidden');
+                  if ({json.dumps(mobile)}) {{
+                    const l = document.querySelector('.mail-phone-launcher');
+                    if (l && !document.getElementById('mailRail').classList.contains('mail-phone-open')) l.click();
+                  }} else if (document.getElementById('mailRail').classList.contains('mail-phone-open')) {{
+                    document.querySelector('.mail-phone-close')?.click();
+                  }}
+                  const live = [
+                    {{ name: 'LeadAlpha', running: true, act_state: 'work', decode_tps: 38, annot: {{ role: 'Coordinator' }} }},
+                    {{ name: 'WorkerOne', running: true, act_state: 'wait', parent_agent: 'LeadAlpha', annot: {{ role: 'Worker' }} }},
+                    {{ name: 'WorkerTwo', running: true, act_state: 'wait', parent_agent: 'LeadAlpha', annot: {{ role: 'Reviewer' }} }},
+                    {{ name: 'WorkerThree', running: true, act_state: 'work', parent_agent: 'LeadAlpha', annot: {{ role: 'Builder' }} }},
+                    {{ name: 'WorkerFour', running: true, act_state: 'wait', parent_agent: 'WorkerOne', annot: {{ role: 'Tester' }} }},
+                    {{ name: 'WorkerFive', running: true, act_state: 'wait', parent_agent: 'WorkerTwo', annot: {{ role: 'Analyst' }} }},
+                  ];
+                  document.dispatchEvent(new CustomEvent('oc:agents', {{ detail: {{ agents: live }} }}));
+                  window.dispatchEvent(new Event('resize'));
+                  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+                  const svgRect = svg.getBoundingClientRect();
+                  const [, , vbW, vbH] = (svg.getAttribute('viewBox') || '0 0 1 1').split(/\\s+/).map(Number);
+                  const scale = Math.min(svgRect.width / vbW, svgRect.height / vbH);
+                  const machineEff = [...svg.querySelectorAll('.peer-cloud-label-text')]
+                    .map(el => parseFloat(getComputedStyle(el).fontSize) * scale);
+                  const nodeEff = [...svg.querySelectorAll('.peer-agent .orrery-caption-name')]
+                    .map(el => parseFloat(getComputedStyle(el).fontSize) * scale);
+                  const nodeRectH = [...svg.querySelectorAll('.peer-agent .orrery-caption-name')]
+                    .map(el => el.getBoundingClientRect().height);
+                  const labelRectH = [...svg.querySelectorAll('.peer-cloud-label-pill')]
+                    .map(el => el.getBoundingClientRect().height);
+                  return {{
+                    svgHeight: svgRect.height,
+                    vbW,
+                    vbH,
+                    scale,
+                    minMachineEffPx: Math.min(...machineEff),
+                    minNodeEffPx: Math.min(...nodeEff),
+                    minNodeRectH: Math.min(...nodeRectH),
+                    minLabelPillH: Math.min(...labelRectH),
+                    cloudCount: svg.querySelectorAll('.peer-cloud').length,
+                    localCount: svg.querySelectorAll('.peer-agent[data-remote="0"]').length,
+                  }};
+                }})()"""
+            )
+    finally:
+        cdp.call("Emulation.setDeviceMetricsOverride", width=1280, height=820, deviceScaleFactor=1, mobile=False)
+        cdp.eval(
+            """(() => {
+              if (document.getElementById('mailRail').classList.contains('mail-phone-open')) {
+                document.querySelector('.mail-phone-close')?.click();
+              }
+              window.OrreryPeerFixture.setEnabled(false);
+            })()"""
+        )
+
+    desk = measured["desktop"]
+    phone = measured["phone"]
+    assert desk["cloudCount"] == 3 and desk["localCount"] == 6
+    assert phone["cloudCount"] == 3 and phone["localCount"] == 6
+    assert desk["svgHeight"] == pytest.approx(200.0, abs=1.0)
+    assert phone["svgHeight"] == pytest.approx(200.0, abs=1.0)
+    assert desk["minMachineEffPx"] >= 4.05, desk
+    assert desk["minNodeEffPx"] >= 3.84, desk
+    assert phone["minMachineEffPx"] >= 4.26, phone
+    assert phone["minNodeEffPx"] >= 3.83, phone
+    assert desk["minNodeRectH"] >= 4.5 and desk["minLabelPillH"] >= 7.0, desk
+    assert phone["minNodeRectH"] >= 4.5 and phone["minLabelPillH"] >= 7.0, phone

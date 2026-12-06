@@ -1747,8 +1747,8 @@ function drawPeerCloud(layer,cloud,machineStats,defs=null,large=false){
     const bw=Math.max(1,cloud.bbox.width),bh=Math.max(1,cloud.bbox.height);
     const cxRatio=Math.max(0.32,Math.min(0.68,(cloud.centroid.x-bx)/bw)).toFixed(3);
     const cyRatio=Math.max(0.32,Math.min(0.68,(cloud.centroid.y-by)/bh)).toFixed(3);
-    const veilFilterId=makePeerCloudBlurFilter(activeDefs,`${defPrefix}-nebula-veil-blur`,cloud.bbox,8.5*scale,72*scale);
-    const coreFilterId=makePeerCloudBlurFilter(activeDefs,`${defPrefix}-nebula-core-blur`,cloud.bbox,5.0*scale,56*scale);
+    const veilFilterId=makePeerCloudBlurFilter(activeDefs,`${defPrefix}-nebula-veil-blur`,cloud.bbox,6.5*scale,56*scale);
+    const coreFilterId=makePeerCloudBlurFilter(activeDefs,`${defPrefix}-nebula-core-blur`,cloud.bbox,4.0*scale,44*scale);
 
     const veilGradId=`${defPrefix}-nebula-veil-grad`;
     const veilGrad=svgEl('radialGradient',{
@@ -1957,8 +1957,8 @@ function drawPeerMiniAgent(target,defs,node,dimensions,prefs,allAgents,colliding
   const toneToken=(machine&&machine.tone_token)||(isRemote?'peer-a':'local');
   const action=isLiveLocal&&OC.pendingAgentAction?OC.pendingAgentAction(agent.name):'';
   const presenceUnknown=agent.presence_observed===false||agent.act_state==='unknown';
-  const isOffline=isRemote&&agent.running===false;
-  const presenceMuted=presenceUnknown||isOffline;
+  const isOffline=agent.running===false;
+  const presenceMuted=presenceUnknown||(isRemote&&isOffline);
   const confirmStatus=isRemote&&agent.address_confirmation&&agent.address_confirmation.status
     ?String(agent.address_confirmation.status):'';
   const addressUnconfirmed=isRemote&&confirmStatus!==''&&confirmStatus!=='confirmed';
@@ -1972,8 +1972,13 @@ function drawPeerMiniAgent(target,defs,node,dimensions,prefs,allAgents,colliding
   const ringRadius=large?24:11;
   const role=roleOf(agent);
   const statusParts=[];
-  if(action)statusParts.push(action);
-  else statusParts.push(presenceMuted?'activity unobserved':stateOf(agent));
+  if(action){
+    statusParts.push(action);
+  }else{
+    if(isOffline)statusParts.push('offline');
+    if(presenceUnknown)statusParts.push('activity unobserved');
+    else if(!isOffline)statusParts.push(stateOf(agent));
+  }
   if(addressUnconfirmed){
     statusParts.push(confirmStatus==='expired'?'address confirmation expired':'address unconfirmed');
   }
@@ -2065,40 +2070,64 @@ function drawPeerMiniAgent(target,defs,node,dimensions,prefs,allAgents,colliding
     'shape-rendering':'geometricPrecision',
   }));
 
-  face.appendChild(svgEl('circle',{
-    class:'orrery-motion-ring mini-motion-ring',cx:x,cy:y,r:ringRadius+(large?4.5:2.7),
-    pathLength:'100',
-  }));
+  if(!isRemote){
+    face.appendChild(svgEl('circle',{
+      class:'orrery-motion-ring mini-motion-ring',cx:x,cy:y,r:ringRadius+(large?4.5:2.7),
+      pathLength:'100',
+    }));
+  }else if(isWorking){
+    face.appendChild(svgEl('circle',{
+      class:'peer-remote-active-halo',
+      cx:x,cy:y,r:ringRadius+(large?4.2:2.5),
+      'shape-rendering':'geometricPrecision',
+    }));
+  }
   drawProviderBadge(face,agent,x,y,portraitRadius,large?22:13);
   if(isRemote&&(presenceMuted||addressUnconfirmed)){
-    const bx=x+ringRadius*0.74,by=y-ringRadius*0.74;
-    const badgeLabel=presenceMuted
-      ?(addressUnconfirmed?'Activity unobserved; address unconfirmed':'Activity unobserved')
-      :(confirmStatus==='expired'?'Address confirmation expired':'Address unconfirmed');
-    const badge=svgEl('g',{
-      class:'peer-agent-status-badge '+(presenceMuted?'is-unobserved':'is-unconfirmed'),
-      role:'img',
-      'aria-label':badgeLabel,
-      transform:`translate(${bx.toFixed(2)} ${by.toFixed(2)})`,
-    });
-    const badgeTitle=svgEl('title');
-    badgeTitle.textContent=badgeLabel;
-    badge.appendChild(badgeTitle);
+    const statusBadges=[];
     if(presenceMuted){
-      badge.appendChild(svgEl('circle',{
-        class:'peer-agent-status-dot',
-        cx:0,cy:0,r:large?4.6:2.6,
-        'shape-rendering':'geometricPrecision',
-      }));
-    }else{
-      const s=large?5.2:3.0;
-      badge.appendChild(svgEl('polygon',{
-        class:'peer-agent-status-dot',
-        points:`0,${-s} ${s},0 0,${s} ${-s},0`,
-        'shape-rendering':'geometricPrecision',
-      }));
+      const unobservedLabel=isOffline
+        ?(presenceUnknown?'Offline, activity unobserved':'Offline')
+        :'Activity unobserved';
+      statusBadges.push({kind:'unobserved',label:unobservedLabel});
     }
-    face.appendChild(badge);
+    if(addressUnconfirmed){
+      const addressLabel=confirmStatus==='expired'
+        ?'Address confirmation expired'
+        :'Address unconfirmed';
+      statusBadges.push({kind:'unconfirmed',label:addressLabel});
+    }
+    const badgeRadius=ringRadius+(large?1.2:0.5);
+    const badgeAngles=statusBadges.length===2?[-80,-26]:[-45];
+    statusBadges.forEach((spec,badgeIdx)=>{
+      const rad=(badgeAngles[badgeIdx]*Math.PI)/180;
+      const bx=x+Math.cos(rad)*badgeRadius;
+      const by=y+Math.sin(rad)*badgeRadius;
+      const badge=svgEl('g',{
+        class:`peer-agent-status-badge is-${spec.kind}`,
+        role:'img',
+        'aria-label':spec.label,
+        transform:`translate(${bx.toFixed(2)} ${by.toFixed(2)})`,
+      });
+      const badgeTitle=svgEl('title');
+      badgeTitle.textContent=spec.label;
+      badge.appendChild(badgeTitle);
+      if(spec.kind==='unobserved'){
+        badge.appendChild(svgEl('circle',{
+          class:'peer-agent-status-dot',
+          cx:0,cy:0,r:large?4.6:2.6,
+          'shape-rendering':'geometricPrecision',
+        }));
+      }else{
+        const s=large?5.2:3.0;
+        badge.appendChild(svgEl('polygon',{
+          class:'peer-agent-status-dot',
+          points:`0,${-s} ${s},0 0,${s} ${-s},0`,
+          'shape-rendering':'geometricPrecision',
+        }));
+      }
+      face.appendChild(badge);
+    });
   }
   if(isLiveLocal){
     const glyph=stateGlyph(agent);
@@ -2279,8 +2308,10 @@ function renderPeerMini({recenter=false}={}){
   let nodeIndex=0;
   for(const [key,node] of peerLayout.nodes){
     const group=drawPeerMiniAgent(nodeLayer,defs,node,dims,prefs,model.agents,peerLayout.collidingNames,false,nodeIndex++);
-    updateMiniRingPhase(miniRingPhases,key,group,ringTime);
-    if(group.classList.contains('is-working'))visibleRings.add(key);
+    if(node.agent.isLocal!==false){
+      updateMiniRingPhase(miniRingPhases,key,group,ringTime);
+      if(group.classList.contains('is-working'))visibleRings.add(key);
+    }
     miniMotion.nodes.set(key,group);
   }
   pruneMiniRingPhases(miniRingPhases,visibleRings);
