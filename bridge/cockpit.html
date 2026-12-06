@@ -9879,6 +9879,7 @@ function handleRemoteDraftSend({draft,entries,documentQuote,recipients,replyCont
   }
   const label=fixture.formatRecipientLabel(list[0]).qualified;
   showToast('Queued synthetic Mail for '+label);
+  peerDraftActive=false;
   try{localStorage.removeItem(PROMPT_PEER_DRAFT_KEY);}catch(_){}
   if(promptRecipients&&typeof promptRecipients.set==='function')promptRecipients.set([]);
   clearSentDraft(draft,{recordHistory:false});
@@ -12103,6 +12104,7 @@ const PROMPT_RECIPIENTS_KEY=PROMPT_DRAFT_KEY+':recipients';
 const PROMPT_VISIBILITY_KEY=PROMPT_DRAFT_KEY+':recipient-visibility';
 const PROMPT_PEER_DRAFT_KEY=PROMPT_DRAFT_KEY+':peer-draft';
 let promptRecipientPins=new Map();
+let peerDraftActive=false;
 let savedPromptVisibility;
 try{
   const savedDraft=localStorage.getItem(PROMPT_DRAFT_KEY);
@@ -12132,12 +12134,16 @@ function saveDraft(){
         replyContext:typeof promptRecipients.getReplyContext==='function'?promptRecipients.getReplyContext():null,
       };
       localStorage.setItem(PROMPT_PEER_DRAFT_KEY,JSON.stringify(payload));
+      peerDraftActive=true;
       localStorage.removeItem(PROMPT_DRAFT_KEY);
       localStorage.removeItem(PROMPT_RECIPIENTS_KEY);
       localStorage.removeItem(PROMPT_VISIBILITY_KEY);
       return;
     }
-    if(window.OrreryPeerFixture?.isEnabled())localStorage.removeItem(PROMPT_PEER_DRAFT_KEY);
+    if(peerDraftActive&&window.OrreryPeerFixture?.isEnabled()){
+      localStorage.removeItem(PROMPT_PEER_DRAFT_KEY);
+      peerDraftActive=false;
+    }
     if(promptInput.value)localStorage.setItem(PROMPT_DRAFT_KEY,promptInput.value);
     else localStorage.removeItem(PROMPT_DRAFT_KEY);
     if(promptRecipientPins.size)localStorage.setItem(PROMPT_RECIPIENTS_KEY,JSON.stringify([...promptRecipientPins.values()]));
@@ -12861,6 +12867,7 @@ const promptRecipients=OrreryPromptRecipients.mount({
     });
   },
   onRemoteCleared:()=>{
+    peerDraftActive=false;
     promptDraftRevision++;
     promptInput.value='';
     promptRecipientPins=new Map();
@@ -13202,7 +13209,7 @@ function restorePeerDraftIfEmpty(){
   if(!window.OrreryPeerFixture?.isEnabled())return false;
   if(typeof promptRecipients==='undefined'||!promptRecipients||typeof promptCard==='undefined'||!promptCard)return false;
   if(promptInput.value||promptRecipientPins.size||promptRecipients.hasRemote())return false;
-  if(typeof promptFiles!=='undefined'&&promptFiles&&promptFiles.entries.length)return false;
+  if(typeof promptFiles!=='undefined'&&promptFiles&&(promptFiles.entries.length||promptFiles.pending))return false;
   if(readerReply?.hasReference)return false;
   try{
     const savedPeer=JSON.parse(localStorage.getItem(PROMPT_PEER_DRAFT_KEY)||'null');
@@ -13211,10 +13218,31 @@ function restorePeerDraftIfEmpty(){
       .filter(a=>a&&a.isLocal===false&&a.shareable!==false)
       .map(a=>[a.party_key,a]));
     if(savedPeer&&Array.isArray(savedPeer.recipients)&&savedPeer.recipients.length){
-      const restored=savedPeer.recipients
-        .filter(r=>r&&r.isLocal===false&&typeof r.party_key==='string'&&visibleRemotes.has(r.party_key))
-        .map(r=>visibleRemotes.get(r.party_key));
-      if(restored.length===savedPeer.recipients.length){
+      const restored=[];
+      let remoteCount=0;
+      for(const r of savedPeer.recipients.slice(0,256)){
+        if(!r||typeof r!=='object')continue;
+        if(r.isLocal===false){
+          if(typeof r.party_key==='string'&&visibleRemotes.has(r.party_key)){
+            restored.push(visibleRemotes.get(r.party_key));
+            remoteCount++;
+          }
+          continue;
+        }
+        if(typeof r.name==='string'&&/^[A-Za-z][A-Za-z0-9_-]{0,95}$/.test(r.name)){
+          const localCopy={name:r.name,isLocal:true,shareable:true};
+          if(typeof r.party_key==='string'&&r.party_key)localCopy.party_key=r.party_key;
+          if(r.party&&typeof r.party==='object')localCopy.party=r.party;
+          for(const field of ['created','mail_instance_id','mail_agent_id','machine_id','machine_name',
+            'machine_slug','machine_glyph','machine_glyph_id','machine_pattern_id','qualified_name']){
+            if(r[field]!=null)localCopy[field]=r[field];
+          }
+          if(!localCopy.party_key)localCopy.party_key=OrreryPromptRecipients.partyKeyOf(localCopy,window.OrreryPeerFixture);
+          restored.push(localCopy);
+        }
+      }
+      if(remoteCount>0&&restored.length){
+        peerDraftActive=true;
         if(typeof savedPeer.text==='string')promptInput.value=savedPeer.text;
         promptRecipients.set(restored);
         if(savedPeer.replyContext&&typeof promptRecipients.setReplyContext==='function'){

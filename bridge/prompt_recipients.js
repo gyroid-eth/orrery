@@ -339,7 +339,7 @@
     const lead=state(0,620,36),trail=state(0,190,19),chip=state(1,520,16);
     const rows=new Map();
     let entries=[],selected=[],current=null,index=-1,frame=0,last=0,serial=0,removing=false;
-    let replyContext=null,pendingConfirm=null;
+    let replyContext=null,pendingConfirm=null,confirmTextSnapshot=null;
     const fixture=()=>typeof getPeerFixture==='function'?getPeerFixture():null;
     const clamp=value=>Math.max(0,Math.min(1,value));
     const more=part=>Math.abs(part.value-part.target)>.04||Math.abs(part.velocity)>.08;
@@ -531,6 +531,7 @@
     function renderConfirmBar(){
       if(!pendingConfirm||!fixtureEnabled(fixture())){
         pendingConfirm=null;
+        confirmTextSnapshot=null;
         peerConfirm.hidden=true;
         peerConfirmCopy.replaceChildren();
         return;
@@ -562,15 +563,17 @@
     function clearPendingConfirm(){
       if(!pendingConfirm&&peerConfirm.hidden)return;
       pendingConfirm=null;
+      confirmTextSnapshot=null;
       renderConfirmBar();
     }
     function refreshSelected(){
       if(!fixtureEnabled(fixture())){
         const hadRemote=selected.some(agent=>agent&&agent.isLocal===false);
         const hadPeerMeta=Boolean(hadRemote||replyContext||pendingConfirm||!peerNotice.hidden);
-        const next=selected.filter(agent=>agent&&agent.isLocal!==false);
+        const next=hadRemote?[]:selected.filter(agent=>agent&&agent.isLocal!==false);
         replyContext=null;
         pendingConfirm=null;
+        confirmTextSnapshot=null;
         peerNotice.hidden=true;
         peerNotice.textContent='';
         renderConfirmBar();
@@ -742,6 +745,7 @@
       if(!detail.confirmed){
         event.preventDefault();
         peerNotice.hidden=true;peerNotice.textContent='';
+        confirmTextSnapshot=String(input.value||'');
         pendingConfirm={
           recipient:cloneParty(recipients[0]),
           recipients:recipients.map(cloneParty),
@@ -820,7 +824,10 @@
     });
     remove.addEventListener('click',()=>{set([]);input.focus({preventScroll:true});});
     input.addEventListener('input',clearPendingConfirm);
-    input.addEventListener('change',clearPendingConfirm);
+    input.addEventListener('change',()=>{
+      if(pendingConfirm&&String(input.value||'')===confirmTextSnapshot)return;
+      clearPendingConfirm();
+    });
     input.addEventListener('blur',close);
     input.addEventListener('click',update);
     input.addEventListener('scroll',()=>{if(current){place();draw();}});

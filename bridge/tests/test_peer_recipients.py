@@ -700,6 +700,445 @@ def test_synthetic_remote_send_history_escape_confirm_revalidation_and_same_page
     js("promptInput.value='';saveDraft();OrreryPeerFixture.resetSyntheticState();")
 
 
+def test_in_flight_async_clipboard_paste_is_discarded_after_preview_off(cockpit):
+    """An async clipboard paste started for a remote draft must not appear in local composer after preview OFF."""
+    js, wait, client, _, _ = cockpit
+    stable_roster(js)
+    js("""rosterAnnotationEpoch++;currentAgents=[
+        {name:'Atlas',running:true,act_state:'wait',program:'claude-code',category:'agent',annot:{role:'Release planner'},mail_instance_id:'inst-studio-01',mail_agent_id:101}];
+      createPane('Atlas',{paneId:'%970',windowId:'@970',width:80,height:20});
+      setActive('%970');
+      hostPlatform={...hostPlatform,host:'mac',file_paste:true};
+      OrreryPeerFixture.resetSyntheticState();
+      OrreryPeerFixture.setEnabled(true);""")
+    wait("OrreryPeerFixture.isEnabled()")
+
+    js("""(() => {
+      window.__delayedClipboardResolvers = [];
+      window.__capturedLocalSends = [];
+      window.__origFetch = window.fetch;
+      window.fetch = (url, options) => {
+        const path = new URL(url, location.href).pathname;
+        if (path === '/telemetry/clipboard/attachments') {
+          return new Promise((resolve, reject) => {
+            window.__delayedClipboardResolvers.push({ resolve, reject });
+          });
+        }
+        return window.__origFetch(url, options);
+      };
+      const origSendPrepared = sendPreparedPrompt;
+      sendPreparedPrompt = function(records, draft, compose, stillValid, entries, explicit, documentQuote, steerTarget) {
+        window.__capturedLocalSends.push({
+          recipients: records.map(r => r.name),
+          draft,
+          entriesCount: entries.length,
+        });
+        return Promise.resolve();
+      };
+      const remoteAtlas = OrreryPeerFixture.visibleSnapshot().agents.find(a => a.name === 'Atlas' && a.isLocal === false);
+      promptRecipients.setParty(remoteAtlas);
+      promptInput.focus();
+      promptInput.value = 'Remote note before paste';
+      promptInput.dispatchEvent(new Event('input'));
+      const dt = new DataTransfer();
+      dt.setData('text/uri-list', 'file:///fixture/sample-image.png');
+      const pasteEvent = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true });
+      promptInput.dispatchEvent(pasteEvent);
+    })()""")
+    wait("promptFiles.pending && window.__delayedClipboardResolvers.length === 1")
+
+    # Turn preview OFF before the async clipboard read finishes.
+    after_off = js("""(() => {
+      OrreryPeerFixture.setEnabled(false);
+      return {
+        pending: promptFiles.pending,
+        filesCount: promptFiles.entries.length,
+        draft: promptInput.value,
+        hasRemote: promptRecipients.hasRemote(),
+        filesHidden: document.getElementById('promptFiles').hidden,
+      };
+    })()""")
+    assert after_off == {
+        "pending": False,
+        "filesCount": 0,
+        "draft": "",
+        "hasRemote": False,
+        "filesHidden": True,
+    }
+
+    # Resolve the stale clipboard read after preview OFF and verify nothing leaks to local composer or local send.
+    js("""(() => {
+      window.__cardRefreshCount = 0;
+      const origRefresh = promptCard.refresh;
+      promptCard.refresh = function(...args) {
+        window.__cardRefreshCount++;
+        return origRefresh.apply(this, args);
+      };
+      window.__delayedClipboardResolvers[0].resolve(Response.json({
+        attachments: [{
+          name: 'stale-clipboard.png',
+          type: 'image/png',
+          data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1sAAAAASUVORK5CYII=',
+        }],
+        paths: ['/fixture/stale-note.txt'],
+      }));
+      window.__lateSettled = false;
+      setTimeout(() => { window.__lateSettled = true; }, 60);
+    })()""")
+    wait("window.__lateSettled === true")
+
+    after_resolve = js("""(() => {
+      const stateBeforeSend = {
+        pending: promptFiles.pending,
+        filesCount: promptFiles.entries.length,
+        filesHidden: document.getElementById('promptFiles').hidden,
+        refreshCountDuringStaleResolve: window.__cardRefreshCount,
+      };
+      promptInput.value = 'Local message after preview off';
+      promptInput.dispatchEvent(new Event('input'));
+      sendPrompt();
+      return {
+        stateBeforeSend,
+        localSends: window.__capturedLocalSends.slice(),
+      };
+    })()""")
+    assert after_resolve["stateBeforeSend"] == {
+        "pending": False,
+        "filesCount": 0,
+        "filesHidden": True,
+        "refreshCountDuringStaleResolve": 0,
+    }
+    assert after_resolve["localSends"] == [{
+        "recipients": ["Atlas"],
+        "draft": "Local message after preview off",
+        "entriesCount": 0,
+    }]
+
+
+def test_keyboard_insert_and_enter_keeps_remote_confirm_bar_open_and_focused(cockpit):
+    """Trusted keyboard text input followed by Enter keeps the remote confirm bar open and focused on Confirm."""
+    js, wait, client, _, _ = cockpit
+    stable_roster(js)
+    js("""rosterAnnotationEpoch++;currentAgents=[
+        {name:'Atlas',running:true,act_state:'wait',program:'claude-code',category:'agent',annot:{role:'Release planner'},mail_instance_id:'inst-studio-01',mail_agent_id:101}];
+      createPane('Atlas',{paneId:'%971',windowId:'@971',width:80,height:20});
+      setActive('%971');
+      OrreryPeerFixture.resetSyntheticState();
+      OrreryPeerFixture.setEnabled(true);
+      const remoteAtlas = OrreryPeerFixture.visibleSnapshot().agents.find(a => a.name === 'Atlas' && a.isLocal === false);
+      promptRecipients.setParty(remoteAtlas);
+      promptInput.value = '';
+      promptInput.focus();
+      window.__inputChangeEvents = 0;
+      promptInput.addEventListener('change', () => { window.__inputChangeEvents++; });""")
+    wait("OrreryPeerFixture.isEnabled() && document.activeElement === promptInput")
+
+    def press_enter():
+        client.call(
+            "Input.dispatchKeyEvent",
+            type="rawKeyDown",
+            key="Enter",
+            code="Enter",
+            windowsVirtualKeyCode=13,
+            nativeVirtualKeyCode=13,
+        )
+        client.call(
+            "Input.dispatchKeyEvent",
+            type="char",
+            text="\r",
+            key="Enter",
+            code="Enter",
+            windowsVirtualKeyCode=13,
+            nativeVirtualKeyCode=13,
+        )
+        client.call(
+            "Input.dispatchKeyEvent",
+            type="keyUp",
+            key="Enter",
+            code="Enter",
+            windowsVirtualKeyCode=13,
+            nativeVirtualKeyCode=13,
+        )
+
+    client.call("Input.insertText", text="Keyboard remote release note")
+    wait("promptInput.value === 'Keyboard remote release note'")
+    press_enter()
+    wait("!document.querySelector('.prompt-peer-confirm').hidden")
+
+    state_after_enter = js("""(() => {
+      const confirmBtn = document.querySelector('[data-peer-send-confirm="confirm"]');
+      return {
+        confirmHidden: document.querySelector('.prompt-peer-confirm').hidden,
+        activeIsConfirm: document.activeElement === confirmBtn,
+        activeTag: document.activeElement ? document.activeElement.tagName : '',
+        draft: promptInput.value,
+        changeEvents: window.__inputChangeEvents,
+        queuedCount: OrreryPeerFixture.visibleSnapshot().messages.filter(m => m.body_md === 'Keyboard remote release note').length,
+      };
+    })()""")
+    assert state_after_enter == {
+        "confirmHidden": False,
+        "activeIsConfirm": True,
+        "activeTag": "BUTTON",
+        "draft": "Keyboard remote release note",
+        "changeEvents": 1,
+        "queuedCount": 0,
+    }
+
+    # A value-changing change event (without input) still closes the confirm bar.
+    changed_without_input = js("""(() => {
+      promptInput.value = 'Keyboard remote release note (modified)';
+      promptInput.dispatchEvent(new Event('change', { bubbles: true }));
+      const closed = document.querySelector('.prompt-peer-confirm').hidden;
+      promptInput.value = 'Keyboard remote release note';
+      promptInput.dispatchEvent(new Event('input'));
+      promptInput.focus();
+      return closed;
+    })()""")
+    assert changed_without_input is True
+    press_enter()
+    wait("!document.querySelector('.prompt-peer-confirm').hidden")
+
+    # Attaching a file while confirm bar is open still closes it immediately.
+    after_attach = js("""(() => {
+      promptFiles.add([new File(['note'], 'note.txt', { type: 'text/plain' })]);
+      const hidden = document.querySelector('.prompt-peer-confirm').hidden;
+      promptFiles.clear();
+      promptInput.focus();
+      return { hidden };
+    })()""")
+    assert after_attach == {"hidden": True}
+
+    # Re-open confirm bar with Enter, then edit text via CDP insertText -> confirm bar closes.
+    press_enter()
+    wait("!document.querySelector('.prompt-peer-confirm').hidden")
+    js("promptInput.focus();promptInput.setSelectionRange(promptInput.value.length,promptInput.value.length);")
+    client.call("Input.insertText", text=" updated")
+    wait("promptInput.value === 'Keyboard remote release note updated'")
+    assert js("document.querySelector('.prompt-peer-confirm').hidden") is True
+
+    # Press Enter to open confirm bar again, then press Enter on the focused Confirm button to send.
+    press_enter()
+    wait("!document.querySelector('.prompt-peer-confirm').hidden")
+    assert js("document.activeElement === document.querySelector('[data-peer-send-confirm=\"confirm\"]')") is True
+    press_enter()
+    wait("promptInput.value === ''")
+    sent = js("""({
+      selectedCount: promptRecipients.selectedParties().length,
+      confirmHidden: document.querySelector('.prompt-peer-confirm').hidden,
+      queued: OrreryPeerFixture.visibleSnapshot().messages.filter(m => m.body_md === 'Keyboard remote release note updated').map(m => ({
+        body: m.body_md,
+        recipientKey: m.recipients && m.recipients[0] ? m.recipients[0].party_key : '',
+      })),
+    })""")
+    assert sent["selectedCount"] == 0
+    assert sent["confirmHidden"] is True
+    assert sent["queued"] == [{
+        "body": "Keyboard remote release note updated",
+        "recipientKey": "v1:inst-workstation-02:201",
+    }]
+    js("OrreryPeerFixture.resetSyntheticState();OrreryPeerFixture.setEnabled(false);")
+
+
+def test_remote_draft_preserved_across_local_edit_and_mixed_recipient_restore(cockpit):
+    """Unrestored remote drafts survive local edits on re-enable, and mixed local+remote drafts restore cleanly."""
+    js, wait, client, _, _ = cockpit
+    stable_roster(js)
+    js("""rosterAnnotationEpoch++;currentAgents=[
+        {name:'Atlas',running:true,act_state:'wait',program:'claude-code',category:'agent',annot:{role:'Release planner'},mail_instance_id:'inst-studio-01',mail_agent_id:101},
+        {name:'Beacon',running:true,act_state:'wait',program:'codex',category:'agent',annot:{role:'Coordinator'},mail_instance_id:'inst-studio-01',mail_agent_id:102}];
+      for(const [i,name] of ['Atlas','Beacon'].entries())createPane(name,{paneId:'%'+(972+i),windowId:'@'+(972+i),width:80,height:20});
+      setActive('%972');
+      OrreryPeerFixture.resetSyntheticState();
+      OrreryPeerFixture.setEnabled(true);""")
+    wait("OrreryPeerFixture.isEnabled()")
+
+    # Part A: Remote draft -> OFF -> local draft -> ON keeps local draft AND preserves oc-prompt-draft:peer-draft.
+    part_a = js("""(() => {
+      const remoteAtlas = OrreryPeerFixture.visibleSnapshot().agents.find(a => a.name === 'Atlas' && a.isLocal === false);
+      promptRecipients.setParty(remoteAtlas);
+      promptInput.value = 'Stashed remote plan';
+      promptInput.dispatchEvent(new Event('input'));
+
+      OrreryPeerFixture.setEnabled(false);
+      promptRecipients.set(['Beacon']);
+      promptInput.value = 'Local work in progress';
+      promptInput.dispatchEvent(new Event('input'));
+
+      OrreryPeerFixture.setEnabled(true);
+      const afterReOn = {
+        draft: promptInput.value,
+        hasRemote: promptRecipients.hasRemote(),
+        names: promptRecipients.names,
+        peerDraft: JSON.parse(localStorage.getItem('oc-prompt-draft:peer-draft') || 'null'),
+      };
+
+      // Editing local draft while preview is ON still must not erase the stashed remote draft.
+      promptInput.value = 'Local work updated';
+      promptInput.dispatchEvent(new Event('input'));
+      const afterLocalEdit = JSON.parse(localStorage.getItem('oc-prompt-draft:peer-draft') || 'null');
+
+      // Clearing local draft and toggling OFF -> ON restores the stashed remote draft.
+      promptRecipients.set([]);
+      promptInput.value = '';
+      promptInput.dispatchEvent(new Event('input'));
+      const afterLocalClear = JSON.parse(localStorage.getItem('oc-prompt-draft:peer-draft') || 'null');
+      OrreryPeerFixture.setEnabled(false);
+      OrreryPeerFixture.setEnabled(true);
+      const afterRestore = {
+        draft: promptInput.value,
+        hasRemote: promptRecipients.hasRemote(),
+        partyKey: promptRecipients.selectedParties()[0]?.party_key || '',
+      };
+      return { afterReOn, afterLocalEdit, afterLocalClear, afterRestore };
+    })()""")
+    assert part_a["afterReOn"]["draft"] == "Local work in progress"
+    assert part_a["afterReOn"]["hasRemote"] is False
+    assert part_a["afterReOn"]["names"] == ["Beacon"]
+    assert part_a["afterReOn"]["peerDraft"]["text"] == "Stashed remote plan"
+    assert part_a["afterReOn"]["peerDraft"]["recipients"][0]["party_key"] == "v1:inst-workstation-02:201"
+    assert part_a["afterLocalEdit"]["text"] == "Stashed remote plan"
+    assert part_a["afterLocalClear"]["text"] == "Stashed remote plan"
+    assert part_a["afterRestore"] == {
+        "draft": "Stashed remote plan",
+        "hasRemote": True,
+        "partyKey": "v1:inst-workstation-02:201",
+    }
+
+    # Same flow ending with an empty reload while preview ON also restores the stashed remote draft.
+    js("""OrreryPeerFixture.setEnabled(false);
+      promptInput.value = 'Temporary local draft';
+      promptInput.dispatchEvent(new Event('input'));
+      OrreryPeerFixture.setEnabled(true);
+      promptInput.value = '';
+      promptInput.dispatchEvent(new Event('input'));""")
+    client.call("Page.removeScriptToEvaluateOnNewDocument", identifier=js.storage_bootstrap)
+    client.call("Page.reload")
+    wait("document.readyState!=='loading'&&typeof promptRecipients==='object'&&typeof OrreryPeerFixture==='object'&&OrreryPeerFixture.isEnabled()")
+    reloaded_a = js("""({
+      draft: promptInput.value,
+      hasRemote: promptRecipients.hasRemote(),
+      partyKey: promptRecipients.selectedParties()[0]?.party_key || '',
+    })""")
+    assert reloaded_a == {
+        "draft": "Stashed remote plan",
+        "hasRemote": True,
+        "partyKey": "v1:inst-workstation-02:201",
+    }
+
+    # Explicitly discarding the restored remote draft removes oc-prompt-draft:peer-draft.
+    js("promptRecipients.set([]);promptInput.value='';promptInput.dispatchEvent(new Event('input'));")
+    assert js("localStorage.getItem('oc-prompt-draft:peer-draft')") is None
+
+    # Part B: Mixed (local + remote) recipients draft kept on send refusal, survives OFF -> ON and reload,
+    # and never leaks into the normal composer on an OFF reload.
+    stable_roster(js)
+    js("""rosterAnnotationEpoch++;currentAgents=[
+        {name:'Atlas',running:true,act_state:'wait',program:'claude-code',category:'agent',annot:{role:'Release planner'},mail_instance_id:'inst-studio-01',mail_agent_id:101},
+        {name:'Beacon',running:true,act_state:'wait',program:'codex',category:'agent',annot:{role:'Coordinator'},mail_instance_id:'inst-studio-01',mail_agent_id:102}];
+      for(const [i,name] of ['Atlas','Beacon'].entries())createPane(name,{paneId:'%'+(975+i),windowId:'@'+(975+i),width:80,height:20});
+      setActive('%975');""")
+    mixed_create = js("""(() => {
+      const snap = OrreryPeerFixture.visibleSnapshot();
+      const cipher = snap.agents.find(a => a.name === 'Cipher' && a.isLocal === false);
+      promptRecipients.set(['Atlas', cipher]);
+      promptRecipients.setReplyContext({
+        thread_key: { origin_thread_id: 'thr-mixed-check' },
+        reply_to: 'syn-mail-03',
+        subject: 'Re: Mixed draft thread',
+      });
+      promptInput.value = 'Mixed audience draft';
+      promptInput.dispatchEvent(new Event('input'));
+      promptSendBtn.click();
+      const toast = toastEl.textContent;
+      const savedBeforeOff = JSON.parse(localStorage.getItem('oc-prompt-draft:peer-draft') || 'null');
+      OrreryPeerFixture.setEnabled(false);
+      const whileOff = {
+        draft: promptInput.value,
+        selected: promptRecipients.selectedParties(),
+        pinsSize: promptRecipientPins.size,
+        localDraft: localStorage.getItem('oc-prompt-draft'),
+        localRecipients: localStorage.getItem('oc-prompt-draft:recipients'),
+        peerDraft: JSON.parse(localStorage.getItem('oc-prompt-draft:peer-draft') || 'null'),
+      };
+      return { toast, savedBeforeOff, whileOff };
+    })()""")
+    assert "Draft kept." in mixed_create["toast"]
+    assert [(r["name"], r["isLocal"], r["party_key"]) for r in mixed_create["savedBeforeOff"]["recipients"]] == [
+        ("Atlas", True, "v1:inst-studio-01:101"),
+        ("Cipher", False, "v1:inst-workstation-02:202"),
+    ]
+    assert mixed_create["whileOff"]["draft"] == ""
+    assert mixed_create["whileOff"]["selected"] == []
+    assert mixed_create["whileOff"]["pinsSize"] == 0
+    assert mixed_create["whileOff"]["localDraft"] is None
+    assert mixed_create["whileOff"]["localRecipients"] is None
+    assert mixed_create["whileOff"]["peerDraft"]["text"] == "Mixed audience draft"
+
+    # Reload while preview is OFF: mixed draft must NOT leak into the normal composer.
+    client.call("Page.reload")
+    wait("document.readyState!=='loading'&&typeof promptRecipients==='object'&&typeof OrreryPeerFixture==='object'&&!OrreryPeerFixture.isEnabled()")
+    off_reload = js("""({
+      enabled: OrreryPeerFixture.isEnabled(),
+      draft: promptInput.value,
+      selected: promptRecipients.selectedParties(),
+      pinsSize: promptRecipientPins.size,
+      localDraft: localStorage.getItem('oc-prompt-draft'),
+      localRecipients: localStorage.getItem('oc-prompt-draft:recipients'),
+      peerDraft: JSON.parse(localStorage.getItem('oc-prompt-draft:peer-draft') || 'null'),
+    })""")
+    assert off_reload["enabled"] is False
+    assert off_reload["draft"] == ""
+    assert off_reload["selected"] == []
+    assert off_reload["pinsSize"] == 0
+    assert off_reload["localDraft"] is None
+    assert off_reload["localRecipients"] is None
+    assert off_reload["peerDraft"]["text"] == "Mixed audience draft"
+
+    # Turn preview ON (same-page OFF -> ON): mixed recipients + text + storage key all restore cleanly.
+    js("OrreryPeerFixture.setEnabled(true);")
+    wait("OrreryPeerFixture.isEnabled() && promptRecipients.hasRemote()")
+    same_page_on = js("""({
+      draft: promptInput.value,
+      selected: promptRecipients.selectedParties().map(p => ({ name: p.name, isLocal: p.isLocal, party_key: p.party_key })),
+      replyTo: promptRecipients.getReplyContext()?.reply_to || '',
+      threadId: promptRecipients.getReplyContext()?.thread_key?.origin_thread_id || '',
+      peerDraft: JSON.parse(localStorage.getItem('oc-prompt-draft:peer-draft') || 'null'),
+    })""")
+    assert same_page_on["draft"] == "Mixed audience draft"
+    assert same_page_on["selected"] == [
+        {"name": "Atlas", "isLocal": True, "party_key": "v1:inst-studio-01:101"},
+        {"name": "Cipher", "isLocal": False, "party_key": "v1:inst-workstation-02:202"},
+    ]
+    assert same_page_on["replyTo"] == "syn-mail-03"
+    assert same_page_on["threadId"] == "thr-mixed-check"
+    assert same_page_on["peerDraft"]["text"] == "Mixed audience draft"
+    assert len(same_page_on["peerDraft"]["recipients"]) == 2
+
+    # Reload while preview is ON: mixed recipients + text + replyContext + storage key still restore cleanly.
+    client.call("Page.reload")
+    wait("document.readyState!=='loading'&&typeof promptRecipients==='object'&&typeof OrreryPeerFixture==='object'&&OrreryPeerFixture.isEnabled()")
+    on_reload = js("""({
+      draft: promptInput.value,
+      hasRemote: promptRecipients.hasRemote(),
+      selected: promptRecipients.selectedParties().map(p => ({ name: p.name, isLocal: p.isLocal, party_key: p.party_key })),
+      replyTo: promptRecipients.getReplyContext()?.reply_to || '',
+      threadId: promptRecipients.getReplyContext()?.thread_key?.origin_thread_id || '',
+      peerDraft: JSON.parse(localStorage.getItem('oc-prompt-draft:peer-draft') || 'null'),
+    })""")
+    assert on_reload["draft"] == "Mixed audience draft"
+    assert on_reload["hasRemote"] is True
+    assert on_reload["selected"] == [
+        {"name": "Atlas", "isLocal": True, "party_key": "v1:inst-studio-01:101"},
+        {"name": "Cipher", "isLocal": False, "party_key": "v1:inst-workstation-02:202"},
+    ]
+    assert on_reload["replyTo"] == "syn-mail-03"
+    assert on_reload["threadId"] == "thr-mixed-check"
+    assert on_reload["peerDraft"]["text"] == "Mixed audience draft"
+    assert len(on_reload["peerDraft"]["recipients"]) == 2
+    js("promptRecipients.set([]);promptInput.value='';promptInput.dispatchEvent(new Event('input'));OrreryPeerFixture.resetSyntheticState();OrreryPeerFixture.setEnabled(false);")
+
+
 def _screenshot(client, path: Path):
     result = client.call("Page.captureScreenshot", format="png")
     path.write_bytes(base64.b64decode(result["data"]))
