@@ -230,7 +230,7 @@ def test_remote_chip_keeps_machine_name_and_uses_the_typed_party_key(cockpit):
         machine:row.querySelector('.prompt-mention-machine').textContent,
         machineHidden:row.querySelector('.prompt-mention-machine').hidden}))""")
     atlas = [row for row in rows if row["name"] == "Atlas"]
-    assert {row["machine"] for row in atlas} == {"◆ Studio", "▲ Workstation"}
+    assert {row["machine"] for row in atlas} == {"◆ This machine", "▲ Workstation"}
     assert all(not row["machineHidden"] for row in atlas)
     js("""[...document.querySelectorAll('.prompt-mention-row')].find(row=>row.dataset.partyKey==='v1:inst-workstation-02:201').click()""")
     wait("promptRecipients.hasRemote()")
@@ -1137,6 +1137,78 @@ def test_remote_draft_preserved_across_local_edit_and_mixed_recipient_restore(co
     assert on_reload["peerDraft"]["text"] == "Mixed audience draft"
     assert len(on_reload["peerDraft"]["recipients"]) == 2
     js("promptRecipients.set([]);promptInput.value='';promptInput.dispatchEvent(new Event('input'));OrreryPeerFixture.resetSyntheticState();OrreryPeerFixture.setEnabled(false);")
+
+
+def test_async_live_agents_resync_mention_candidates_chips_and_reply_context_to_this_machine(cockpit):
+    """Real Cockpit check: async oc:agents transition from 0 -> live updates @ picker, chips, and reply context from Studio to This machine."""
+    js, wait, _, _, _ = cockpit
+    stable_roster(js)
+    js("""rosterAnnotationEpoch++;
+      liveRosterAgents=[];
+      currentAgents=[];
+      renderRoster();
+      OrreryPeerFixture.resetSyntheticState();
+      OrreryPeerFixture.setEnabled(true);""")
+    wait("OrreryPeerFixture.isEnabled() && document.querySelector('[data-peer-action=\"reply\"][data-peer-id=\"syn-mail-03\"]')!==null")
+
+    before = js("""(() => {
+      const snap = OrreryPeerFixture.visibleSnapshot();
+      const localAtlas = snap.agents.find(a => a.party_key === 'v1:inst-studio-01:101');
+      const remoteCipher = snap.agents.find(a => a.party_key === 'v1:inst-workstation-02:202');
+      promptRecipients.set([localAtlas, remoteCipher]);
+      const chipMachines = [...document.querySelectorAll('.prompt-party-machine')].map(el => el.textContent);
+      // Also open @Atlas mention picker while local machine is still Studio fallback.
+      promptInput.focus();
+      promptInput.value = 'Check @Atlas';
+      promptInput.setSelectionRange(promptInput.value.length, promptInput.value.length);
+      promptInput.dispatchEvent(new Event('input'));
+      return { localMachine: OC.peer.localMachineName(), chipMachines };
+    })()""")
+    assert before["localMachine"] == "Studio"
+    assert "◆ Studio" in before["chipMachines"]
+
+    # Live local agents arrive asynchronously while chips and @ picker are open.
+    js("""rosterAnnotationEpoch++;
+      liveRosterAgents=[
+        {name:'Atlas',running:true,act_state:'work',program:'claude-code',category:'agent',annot:{role:'Release planner'},mail_instance_id:'inst-studio-01',mail_agent_id:101},
+        {name:'Beacon',running:true,act_state:'wait',program:'codex',category:'agent',annot:{role:'Coordinator'},mail_instance_id:'inst-studio-01',mail_agent_id:102}];
+      renderRoster();""")
+    wait("OC.peer.localMachineName()==='This machine'")
+
+    after = js("""(() => {
+      const chipMachines = [...document.querySelectorAll('.prompt-party-machine')].map(el => el.textContent);
+      const selected = promptRecipients.selectedParties().map(p => ({
+        key: p.party_key, machine: p.machine_name, isLocal: p.isLocal,
+      }));
+      const mentionRows = [...document.querySelectorAll('.prompt-mention-row')].map(row => ({
+        key: row.dataset.partyKey,
+        machine: row.querySelector('.prompt-mention-machine')?.textContent || '',
+        datasetMachine: row.dataset.machine || '',
+      }));
+      // Click reply on a delivered card and open the confirm bar.
+      document.querySelector('[data-peer-action="reply"][data-peer-id="syn-mail-03"]').click();
+      const replyCtx = promptRecipients.getReplyContext();
+      promptInput.value = 'Ready for confirmation';
+      promptInput.dispatchEvent(new Event('input'));
+      promptSendBtn.click();
+      const confirmText = document.querySelector('.prompt-peer-confirm')?.textContent || '';
+      promptRecipients.clearPendingConfirm();
+      promptRecipients.set([]);
+      promptInput.value = '';
+      promptInput.dispatchEvent(new Event('input'));
+      OrreryPeerFixture.setEnabled(false);
+      return { chipMachines, selected, mentionRows, replyCtx, confirmText };
+    })()""")
+    assert "◆ This machine" in after["chipMachines"]
+    assert "◆ Studio" not in after["chipMachines"]
+    assert after["selected"][0] == {"key": "v1:inst-studio-01:101", "machine": "This machine", "isLocal": True}
+    local_mention = next(r for r in after["mentionRows"] if r["key"] == "v1:inst-studio-01:101")
+    assert local_mention["machine"] == "◆ This machine"
+    assert local_mention["datasetMachine"] == "This machine"
+    assert all("Studio" not in r["machine"] for r in after["mentionRows"])
+    assert after["replyCtx"]["sender_party"]["party_key"] == "v1:inst-studio-01:102"
+    assert after["replyCtx"]["sender_party"]["machine_name"] == "This machine"
+    assert "Studio" not in after["confirmText"]
 
 
 def _screenshot(client, path: Path):

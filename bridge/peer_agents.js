@@ -254,6 +254,28 @@
     if(!localMachine){
       localMachine = { id: 'local', name: 'This machine', glyph: '\u25C6', glyph_id: 'diamond', pattern_id: 'solid' };
     }
+    var resolvedLocalName = localMachine.name;
+    if(ctx && typeof ctx.localMachineName === 'string' && ctx.localMachineName){
+      resolvedLocalName = ctx.localMachineName;
+    }else if(root && root.OC && root.OC.peer && typeof root.OC.peer.localMachineName === 'function'){
+      try{
+        var fromPeer = root.OC.peer.localMachineName(localMachine.name);
+        if(fromPeer) resolvedLocalName = String(fromPeer);
+      }catch(_){/* keep fixture local machine name */}
+    }
+    if(resolvedLocalName && resolvedLocalName !== localMachine.name){
+      localMachine = {
+        id: localMachine.id,
+        mail_instance_id: localMachine.mail_instance_id,
+        name: resolvedLocalName,
+        slug: resolvedLocalName === 'This machine' ? 'this-machine' : String(localMachine.slug || resolvedLocalName.toLowerCase()),
+        glyph: localMachine.glyph,
+        glyph_id: localMachine.glyph_id,
+        pattern_id: localMachine.pattern_id,
+        isLocal: true,
+        shareable: true,
+      };
+    }
 
     var preferences = typeof fixture.getPreferences === 'function' ? fixture.getPreferences(opts) : null;
     var localAgents = ctx && Array.isArray(ctx.localAgents) ? ctx.localAgents : [];
@@ -516,10 +538,12 @@
 
   function createLocalBadge(doc, machine){
     var badge = el(doc, 'span', 'peer-local-badge');
+    var label = machine.name === 'This machine' ? 'This machine' : ('This machine: ' + machine.name);
+    var aria = machine.name === 'This machine' ? 'This machine' : (machine.name + ', this machine');
     setAttr(badge, LOCAL_BADGE_ATTR, '1');
     setAttr(badge, 'data-peer-local-machine', machine.name);
-    setAttr(badge, 'title', 'This machine: ' + machine.name);
-    setAttr(badge, 'aria-label', machine.name + ', this machine');
+    setAttr(badge, 'title', label);
+    setAttr(badge, 'aria-label', aria);
     var glyph = el(doc, 'span', 'peer-local-badge-glyph', machine.glyph || '\u25C6');
     setAttr(glyph, 'aria-hidden', 'true');
     badge.appendChild(glyph);
@@ -550,7 +574,16 @@
       setAttr(row, COLLISION_ATTR, '1');
       if(!crow) continue;
       var existing = crow.querySelector('[' + LOCAL_BADGE_ATTR + '="1"]');
-      if(existing) continue;
+      if(existing){
+        if(existing.getAttribute('data-peer-local-machine') === model.localMachine.name) continue;
+        var updated = createLocalBadge(doc, model.localMachine);
+        if(typeof existing.replaceWith === 'function'){
+          existing.replaceWith(updated);
+        }else if(existing.parentNode){
+          existing.parentNode.replaceChild(updated, existing);
+        }
+        continue;
+      }
       var badge = createLocalBadge(doc, model.localMachine);
       var cname = crow.querySelector('.cname');
       if(cname && cname.parentNode === crow && cname.nextSibling){

@@ -1550,7 +1550,10 @@ function activatePeerAgent(agent,machine){
   }
 }
 function collectPeerLocalContext({useNetworkSubset=false}={}){
-  const agents=new Map(liveAgents.filter(agent=>agent&&agent.name).map(agent=>[agent.name,agent]));
+  const baseLive=liveAgents.length
+    ?liveAgents
+    :(OC.agents?(OC.agents()||[]).filter(agent=>agent&&agent.running!==false):[]);
+  const agents=new Map(baseLive.filter(agent=>agent&&agent.name).map(agent=>[agent.name,agent]));
   const visibleActions=[];
   const localKeyFn=mailEffects&&mailEffects.peerGraph&&mailEffects.peerGraph.localPartyKey;
   for(const agent of (OC.graphPendingAgents?OC.graphPendingAgents():[])){

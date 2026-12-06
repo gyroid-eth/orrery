@@ -45,6 +45,24 @@
     try{return fixture&&typeof fixture.getPreferences==='function'?fixture.getPreferences():null;}
     catch(_){return null;}
   }
+  function localMachineDisplayName(fallback){
+    const oc=root&&root.OC;
+    if(oc&&oc.peer&&typeof oc.peer.localMachineName==='function'){
+      try{
+        const name=oc.peer.localMachineName(fallback);
+        if(name)return String(name);
+      }catch(_){/* fall through */}
+    }
+    return fallback;
+  }
+  function normalizeLocalDisplay(agent){
+    if(!agent||typeof agent!=='object'||agent.isLocal===false)return agent;
+    const localName=localMachineDisplayName(agent.machine_name||'Studio');
+    if(!localName||localName===agent.machine_name)return agent;
+    const slug=localName==='This machine'?'this-machine':(agent.machine_slug||localName.toLowerCase());
+    return {...agent,machine_name:localName,machine_slug:slug,
+      qualified_name:agent.name?agent.name+'@'+slug:agent.qualified_name};
+  }
   function partyKeyOf(agent,fixture){
     if(!agent||typeof agent!=='object')return '';
     if(fixture&&typeof fixture.partyKey==='function'){
@@ -144,6 +162,13 @@
       if(copy.party_key==null)copy.party_key=partyKeyOf(copy,fixture);
       copy.isLocal=true;
       copy.shareable=agent.shareable!==false;
+      const displayLocal=localMachineDisplayName(copy.machine_name||(localMachine&&localMachine.name)||'Studio');
+      if(displayLocal&&displayLocal!==copy.machine_name){
+        const displaySlug=displayLocal==='This machine'?'this-machine':(copy.machine_slug||displayLocal.toLowerCase());
+        copy.machine_name=displayLocal;
+        copy.machine_slug=displaySlug;
+        if(copy.name)copy.qualified_name=copy.name+'@'+displaySlug;
+      }
       return copy;
     }
     const locals=agents.map(enrichLocal);
@@ -239,7 +264,8 @@
     const threadKey=raw.thread_key&&typeof raw.thread_key==='object'?cloneParty(raw.thread_key):null;
     const replyTo=raw.reply_to!=null&&String(raw.reply_to).trim()?String(raw.reply_to).trim():null;
     const subject=raw.subject!=null&&String(raw.subject).trim()?String(raw.subject).trim():null;
-    const senderParty=raw.sender_party&&typeof raw.sender_party==='object'?cloneParty(raw.sender_party):null;
+    const senderParty=raw.sender_party&&typeof raw.sender_party==='object'
+      ?normalizeLocalDisplay(cloneParty(raw.sender_party)):null;
     if(!threadKey&&!replyTo&&!subject&&!senderParty)return null;
     return {thread_key:threadKey,reply_to:replyTo,subject,sender_party:senderParty};
   }
@@ -397,20 +423,21 @@
     }
     function participantKey(agent){return partyKeyOf(agent,fixture())||agent?.name||'';}
     function labelFor(agent,all){
+      const resolved=normalizeLocalDisplay(agent);
       const fx=fixture(),enabled=fixtureEnabled(fx);
       if(enabled&&typeof fx.formatRecipientLabel==='function'){
         try{
-          const label=fx.formatRecipientLabel(agent,{agents:all||entries,localBadge:fixturePreferences(fx)?.localBadge});
+          const label=fx.formatRecipientLabel(resolved,{agents:all||entries,localBadge:fixturePreferences(fx)?.localBadge});
           return label;
         }catch(_){/* fall back to the local label below */}
       }
-      const remote=agent&&agent.isLocal===false;
-      const machineName=String(agent?.machine_name||(remote?'Remote':'This machine'));
-      const glyph=String(agent?.machine_glyph||(remote?'\u25b2':'\u25c6'));
-      return {name:String(agent?.name||''),machineName,machineSlug:String(agent?.machine_slug||machineName.toLowerCase()),
-        glyph,glyphId:String(agent?.machine_glyph_id||''),qualified:String(agent?.name||'')+'@'+
-        String(agent?.machine_slug||machineName.toLowerCase()),showMachine:remote,
-        display:(remote?glyph+' ':'')+String(agent?.name||''),ariaLabel:String(agent?.name||'')+' on '+machineName,
+      const remote=resolved&&resolved.isLocal===false;
+      const machineName=String(resolved?.machine_name||(remote?'Remote':'This machine'));
+      const glyph=String(resolved?.machine_glyph||(remote?'\u25b2':'\u25c6'));
+      return {name:String(resolved?.name||''),machineName,machineSlug:String(resolved?.machine_slug||machineName.toLowerCase()),
+        glyph,glyphId:String(resolved?.machine_glyph_id||''),qualified:String(resolved?.name||'')+'@'+
+        String(resolved?.machine_slug||machineName.toLowerCase()),showMachine:remote,
+        display:(remote?glyph+' ':'')+String(resolved?.name||''),ariaLabel:String(resolved?.name||'')+' on '+machineName,
         collision:false,isRemote:remote};
     }
     function makeRow(agent,key){
@@ -589,8 +616,11 @@
         const isRemote=Boolean(item&&item.isLocal===false);
         const fresh=all.find(candidate=>participantKey(candidate)===key&&Boolean(candidate.isLocal===false)===isRemote)||
           (!isRemote&&item&&key==='local:'+item.name?all.find(candidate=>candidate&&candidate.isLocal!==false&&candidate.name===item.name):null);
-        return fresh?{...fresh,party_key:fresh.party_key||item.party_key}:item;
+        return fresh?{...fresh,party_key:fresh.party_key||item.party_key}:normalizeLocalDisplay(item);
       });
+      if(replyContext&&replyContext.sender_party){
+        replyContext={...replyContext,sender_party:normalizeLocalDisplay(replyContext.sender_party)};
+      }
       return false;
     }
     function paintSelected(){
@@ -657,7 +687,7 @@
           if(candidate)for(const field of Object.keys(candidate))if(copy[field]==null)copy[field]=candidate[field];
           if(copy.party_key==null)copy.party_key=key;
           copy.isLocal=wantsRemote?false:true;
-          resolved.push(copy);
+          resolved.push(wantsRemote?copy:normalizeLocalDisplay(copy));
           continue;
         }
         const name=String(item||'');
@@ -845,12 +875,29 @@
     });
     document.addEventListener('focusin',event=>{if(!visibilityControl.contains(event.target))closeVisibility();});
     picker.hidden=true;picker.inert=true;
+    let lastLocalMachineName=localMachineDisplayName('Studio');
     function handlePreviewChanged(){
+      lastLocalMachineName=localMachineDisplayName('Studio');
       const clearedRemote=refreshSelected();
       if(clearedRemote&&typeof onRemoteCleared==='function')onRemoteCleared();
       paintSelected();
+      if(current)update();
+    }
+    function handleAgentsChanged(){
+      if(!fixtureEnabled(fixture()))return;
+      const nextLocal=localMachineDisplayName('Studio');
+      const machineChanged=nextLocal!==lastLocalMachineName;
+      lastLocalMachineName=nextLocal;
+      if(!machineChanged&&!current)return;
+      if(machineChanged){
+        refreshSelected();
+        if(selected.length)paintSelected();
+        if(pendingConfirm)renderConfirmBar();
+      }
+      if(current)update();
     }
     document.addEventListener('oc:peer-preview-changed',handlePreviewChanged);
+    document.addEventListener('oc:agents',handleAgentsChanged);
     return {update,close:()=>{close();closeVisibility();},handleKey,set,setParty:(party,options)=>{
       const all=buildCandidates(getAgents(),fixture());
       const key=partyKeyOf(party,fixture());
@@ -859,7 +906,7 @@
         const copy={};for(const field of Object.keys(party))copy[field]=party[field];
         if(copy.party_key==null)copy.party_key=key;
         copy.isLocal=copy.isLocal===false?false:true;
-        candidate=copy;
+        candidate=copy.isLocal===false?copy:normalizeLocalDisplay(copy);
       }
       if(!candidate||!candidate.name||candidate.shareable===false)return false;
       replyContext=extractReplyContext(party,options);

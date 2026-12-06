@@ -543,3 +543,56 @@ def test_cockpit_peer_action_buttons_render_single_svg_after_upgrade(cockpit):
         assert btn["icon"] in {"mail", "send"}, btn
         assert btn["iconReady"] == "1", btn
         assert btn["svgCount"] == 1, btn
+
+
+def test_cockpit_local_collision_badge_tracks_live_local_machine_name(cockpit):
+    """Real Cockpit check: local collision badges use 'This machine' when live agents exist and re-sync on oc:agents."""
+    js, wait, _, _, _ = cockpit
+    stable_roster(js)
+    js("""rosterAnnotationEpoch++;
+      liveRosterAgents=[];
+      currentAgents=[];
+      renderRoster();
+      OrreryPeerFixture.resetSyntheticState();
+      OrreryPeerFixture.setEnabled(true);""")
+    wait("document.querySelectorAll('.agent.peer-agent').length===5")
+    assert js("OC.peer.localMachineName()") == "Studio"
+
+    # Live agents arrive asynchronously, including same-name Atlas and HorizonPlannerAlpha.
+    js("""rosterAnnotationEpoch++;
+      liveRosterAgents=[
+        {name:'Atlas',running:true,act_state:'work',program:'claude-code',category:'agent',annot:{role:'Release planner'}},
+        {name:'Beacon',running:true,act_state:'wait',program:'codex',category:'agent',annot:{role:'Coordinator'}},
+        {name:'HorizonPlannerAlpha',running:true,act_state:'wait',program:'claude-code',category:'agent',annot:{role:'Scheduler'}}];
+      renderRoster();""")
+    wait("document.querySelectorAll('[data-peer-local-badge=\"1\"]').length===2")
+
+    badges = js("""(() => {
+      const found = [...document.querySelectorAll('[data-peer-local-badge="1"]')].map(el => ({
+        agent: el.closest('.agent')?.getAttribute('data-name') || '',
+        machine: el.getAttribute('data-peer-local-machine') || '',
+        text: el.textContent || '',
+        aria: el.getAttribute('aria-label') || '',
+      }));
+      // Verify an existing stale badge text updates in place on re-render.
+      const first = document.querySelector('[data-peer-local-badge="1"]');
+      first.setAttribute('data-peer-local-machine', 'Studio');
+      first.textContent = '\u25C6 Studio';
+      document.dispatchEvent(new CustomEvent('oc:agents', { detail: { agents: liveRosterAgents } }));
+      const refreshed = [...document.querySelectorAll('[data-peer-local-badge="1"]')].map(el => ({
+        machine: el.getAttribute('data-peer-local-machine') || '',
+        text: el.textContent || '',
+      }));
+      const rosterText = document.getElementById('roster')?.textContent || '';
+      OrreryPeerFixture.setEnabled(false);
+      return { found, refreshed, rosterText };
+    })()""")
+    assert {b["agent"] for b in badges["found"]} == {"Atlas", "HorizonPlannerAlpha"}
+    for b in badges["found"]:
+        assert b["machine"] == "This machine", b
+        assert "\u25C6 This machine" in b["text"], b
+        assert "Studio" not in b["text"] and "Studio" not in b["aria"], b
+    for b in badges["refreshed"]:
+        assert b["machine"] == "This machine", b
+        assert "\u25C6 This machine" in b["text"], b
+    assert "Studio" not in badges["rosterText"]

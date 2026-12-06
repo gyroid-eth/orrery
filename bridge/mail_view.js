@@ -15,7 +15,7 @@ const requestedAgents=new Map();
 const peerAvatars=new Map();
 const motion=matchMedia('(prefers-reduced-motion: reduce)');
 let activeFilter='',activePair=null,activePairParties=null,waitingOnly=false,filterRequest=0,clearedAgent='';
-let attentionOnly=false,activePeerParty=null,lastPeerSignature='';
+let attentionOnly=false,activePeerParty=null,lastPeerSignature='',lastPeerLocalMachine='';
 const confirmingPeers=new Set();
 const peerActionNotices=new Map();
 const peerMessages=new Map();
@@ -171,6 +171,35 @@ function titleFor(message){return message.subject||message.excerpt||'(No subject
    directly: icon (or fallback symbol) + border pattern + English label +
    aria-label, never colour alone. */
 const PEER_KEY='peer:';
+let peerObservedLiveAgents=null;
+function peerLocalMachineName(fallback='Studio'){
+  const oc=typeof window!=='undefined'?window.OC:null;
+  if(oc&&oc.peer&&typeof oc.peer.localMachineName==='function'){
+    try{
+      const name=oc.peer.localMachineName(fallback);
+      if(name)return String(name);
+    }catch(_){/* fall through */}
+  }
+  const live=peerObservedLiveAgents!==null
+    ?peerObservedLiveAgents
+    :(oc&&typeof oc.agents==='function'?oc.agents():null);
+  if(Array.isArray(live)&&live.some(agent=>agent&&agent.name))return 'This machine';
+  const pending=oc&&typeof oc.graphPendingAgents==='function'?oc.graphPendingAgents():null;
+  if(Array.isArray(pending)&&pending.some(agent=>agent&&agent.name))return 'This machine';
+  return String(fallback||'Studio');
+}
+function peerDisplayParty(party){
+  if(!party||typeof party!=='object'||party.isLocal!==true)return party;
+  const localName=peerLocalMachineName(party.machine_name||'Studio');
+  if(!localName||localName===party.machine_name)return party;
+  const slug=localName==='This machine'?'this-machine':(party.machine_slug||localName.toLowerCase());
+  return {
+    ...party,
+    machine_name:localName,
+    machine_slug:slug,
+    qualified_name:party.name?party.name+'@'+slug:party.qualified_name,
+  };
+}
 const PEER_ACTION_SPECS=Object.freeze({
   check_receipt:{
     icon:'search',label:'Check receipt',
@@ -317,17 +346,18 @@ function peerDeliveryDetail(info,message){
 }
 function peerPartyLabel(party){
   if(!party||!party.name)return null;
+  const resolved=peerDisplayParty(party);
   const fixture=peerModule();
   if(fixture&&typeof fixture.formatRecipientLabel==='function'){
     try{
-      const info=fixture.formatRecipientLabel(party,{agents:peerAgentsCache,collision:true});
+      const info=fixture.formatRecipientLabel(resolved,{agents:peerAgentsCache,collision:true});
       if(info&&info.name)return info;
     }catch(_){/* fall through to the plain label */}
   }
   return {
-    name:party.name,display:party.name,ariaLabel:party.name,
-    glyph:party.machine_glyph||'',machineName:party.machine_name||'',
-    showMachine:Boolean(party.machine_name),
+    name:resolved.name,display:resolved.name,ariaLabel:resolved.name,
+    glyph:resolved.machine_glyph||'',machineName:resolved.machine_name||'',
+    showMachine:Boolean(resolved.machine_name),
   };
 }
 function peerPartyByKey(key){
@@ -390,12 +420,14 @@ function peerFilterText(state){
 }
 function peerMessageFromRaw(raw){
   if(!raw||raw.id==null||raw.shareable===false)return null;
+  const senderParty=peerDisplayParty(raw.sender_party)||null;
+  const recipients=Array.isArray(raw.recipients)?raw.recipients.map(peerDisplayParty):raw.recipients;
   const message=normalizeMessage({
     id:PEER_KEY+raw.id,
     ts:raw.ts,
     sender:raw.sender,
-    sender_party:raw.sender_party,
-    recipients:raw.recipients,
+    sender_party:senderParty,
+    recipients,
     subject:raw.subject,
     excerpt:raw.excerpt,
     importance:raw.importance,
@@ -406,7 +438,7 @@ function peerMessageFromRaw(raw){
   if(!message)return null;
   message.peer=raw;
   message.peerId=String(raw.id);
-  message.senderParty=raw.sender_party||null;
+  message.senderParty=senderParty;
   message.synthetic=true;
   return message;
 }
@@ -434,11 +466,11 @@ function peerReplyParty(message){
   if(!chosen)return null;
   const subject=raw.subject?(/^Re:\s/i.test(raw.subject)?raw.subject:'Re: '+raw.subject):undefined;
   return {
-    ...chosen,
+    ...peerDisplayParty(chosen),
     thread_key:peerThreadFor(message),
     reply_to:raw.id,
     subject,
-    sender_party:local||null,
+    sender_party:local?peerDisplayParty(local):null,
   };
 }
 function peerAssignmentUsesParty(assignment,partyKey,name){
@@ -1218,7 +1250,7 @@ function ingest(list,{live=false}={}){
 }
 function rebuildPeerParties(snapshot){
   peerAgentsCache=Array.isArray(snapshot&&snapshot.agents)
-    ?snapshot.agents.filter(agent=>agent&&agent.shareable!==false):[];
+    ?snapshot.agents.filter(agent=>agent&&agent.shareable!==false).map(peerDisplayParty):[];
   peerPartyByName.clear();
   for(const agent of peerAgentsCache){
     if(!peerPartyByName.has(agent.name))peerPartyByName.set(agent.name,[]);
@@ -1239,9 +1271,10 @@ function refreshPeerDrawer(){
   if(drawer.message)drawer.message=byId.get(drawer.message.key)||drawer.message;
   renderDrawer();
 }
-function peerSignature(snapshot){
+function peerSignature(snapshot,localMachine){
   try{
     return JSON.stringify({
+      localMachine:localMachine||peerLocalMachineName(),
       agents:(snapshot&&snapshot.agents)||[],
       messages:peerVisibleMessages(snapshot).map(message=>[
         message.id,message.delivery_state,message.resolution_state,
@@ -1262,6 +1295,7 @@ function syncPeerMail(snapshot=null){
     const hadPeerState=Boolean(peerMessages.size||peerAgentsCache.length||hadPeerFilter||
       hadPeerFilterMenu||confirmingPeers.size||peerActionNotices.size||mailPhoneOpen());
     lastPeerSignature='';
+    lastPeerLocalMachine='';
     const openPeerDrawer=Boolean(drawer&&[drawer.request,drawer.message,
       ...(drawer.entries||[])].some(message=>message&&message.peer));
     for(const key of peerMessages.keys())byId.delete(key);
@@ -1295,12 +1329,15 @@ function syncPeerMail(snapshot=null){
     return;
   }
   const data=snapshot||peerSnapshot();
-  const signature=peerSignature(data);
+  const localMachine=peerLocalMachineName();
+  const signature=peerSignature(data,localMachine);
   if(signature&&signature===lastPeerSignature){
     if(drawer)refreshPeerDrawer();
     return;
   }
+  const localMachineChanged=lastPeerLocalMachine!==localMachine;
   lastPeerSignature=signature;
+  lastPeerLocalMachine=localMachine;
   rebuildPeerParties(data);
   const seen=new Set();
   for(const raw of peerVisibleMessages(data)){
@@ -1308,7 +1345,7 @@ function syncPeerMail(snapshot=null){
     if(!next)continue;
     seen.add(next.key);
     peerMessages.set(next.key,raw);
-    mergeMessage(next);
+    byId.set(next.key,next);
   }
   for(const key of [...peerMessages.keys()]){
     if(seen.has(key))continue;
@@ -1318,6 +1355,10 @@ function syncPeerMail(snapshot=null){
     confirmingPeers.delete(externalId);
     peerActionNotices.delete(externalId);
   }
+  if(localMachineChanged){
+    forcePeerRepaint();
+    groupsByName.clear();
+  }
   renderMail();
   if(!filterEl.hidden)renderFilterChoices();
   if(drawer)refreshPeerDrawer();
@@ -1326,6 +1367,7 @@ function forcePeerRepaint(){
   for(const row of rowsByKey.values()){
     row.request.markup=null;
     row.reply.markup=null;
+    row.entries=null;
     if(row.history)row.history.markup=null;
   }
 }
@@ -1774,7 +1816,13 @@ function refreshMailPeople(){
   groupsByName.forEach(paintPortrait);
   refreshPeerAvatars();
 }
-document.addEventListener('oc:agents',refreshMailPeople);
+document.addEventListener('oc:agents',event=>{
+  if(event&&event.detail&&Array.isArray(event.detail.agents)){
+    peerObservedLiveAgents=event.detail.agents;
+  }
+  if(peerEnabled())syncPeerMail();
+  refreshMailPeople();
+});
 document.addEventListener('oc:prefs-changed',event=>{
   refreshMailPeople();
   const keys=event.detail&&event.detail.keys;

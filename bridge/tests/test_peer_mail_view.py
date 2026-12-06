@@ -818,3 +818,127 @@ def test_browser_delivery_badges_single_visual_mark_and_single_action_svg(cockpi
     for btn in drawer_check["actions"]:
         assert btn["iconReady"] == "1", btn
         assert btn["svgCount"] == 1, btn
+
+
+def test_browser_local_machine_name_matches_graph_for_live_and_empty_cockpit(cockpit):
+    """Real Cockpit check: Mail cards, drawer, groups, and reply context match the Mini Graph local cloud name."""
+    js, wait, _, _, _ = cockpit
+    stable_roster(js)
+
+    # Phase 1: zero live agents -> Mini Graph falls back to "Studio" and Mail stays consistent with "Studio".
+    js("""rosterAnnotationEpoch++;
+      liveRosterAgents=[];
+      currentAgents=[];
+      renderRoster();
+      OrreryPeerFixture.resetSyntheticState();
+      OrreryPeerFixture.setEnabled(true);
+      document.getElementById('orrery')?.removeAttribute('hidden');""")
+    wait("document.querySelectorAll('#orrery .peer-cloud').length===3 && document.querySelectorAll('#mail .mail-request').length>=5")
+
+    empty_state = js("""(() => {
+      const localCloud = document.querySelector('#orrery .peer-cloud[data-local="1"]');
+      const localMachines = [...document.querySelectorAll('#mail .mail-request .mail-machine-name')].map(el => el.textContent);
+      // Open a delivered thread involving a synthetic local party.
+      const card = [...document.querySelectorAll('#mail .mail-request')]
+        .find(el => el.querySelector('.mail-subject')?.textContent === 'Verify release build checksums');
+      card.querySelector('.mail-row-open').click();
+      const drawerMachines = [...document.querySelectorAll('.maildrawer .mail-machine-name')].map(el => el.textContent);
+      const routeMachines = [...document.querySelectorAll('#mailSelectedRoute .mail-machine-name')].map(el => el.textContent);
+      return {
+        cloudName: localCloud?.dataset.machineName || '',
+        localMachines,
+        drawerMachines,
+        routeMachines,
+      };
+    })()""")
+    assert empty_state["cloudName"] == "Studio"
+    assert "(Studio)" in empty_state["localMachines"]
+    assert "(This machine)" not in empty_state["localMachines"]
+    assert "(Studio)" in empty_state["drawerMachines"]
+    assert "(This machine)" not in empty_state["drawerMachines"]
+    assert "(Studio)" in empty_state["routeMachines"]
+
+    # Phase 2: live agents arrive asynchronously while preview and drawer are already open ->
+    # Mini Graph switches to "This machine" and Mail drawer, selected route, cards, groups, filter, and reply re-sync.
+    js("""rosterAnnotationEpoch++;
+      liveRosterAgents=[
+        {name:'CoordinatorAlpha',running:true,act_state:'work',program:'claude-code',category:'agent',annot:{role:'Coordinator'}},
+        {name:'WorkerBeta',running:true,act_state:'wait',parent_agent:'CoordinatorAlpha',program:'codex',category:'agent',annot:{role:'Worker'}},
+        {name:'Atlas',running:true,act_state:'wait',program:'claude-code',category:'agent',annot:{role:'Release planner'}}];
+      renderRoster();""")
+    wait("document.querySelector('#orrery .peer-cloud[data-local=\"1\"]')?.dataset.machineName==='This machine'")
+
+    live_drawer = js("""(() => {
+      const localCloud = document.querySelector('#orrery .peer-cloud[data-local="1"]');
+      const drawerText = document.querySelector('.maildrawer')?.textContent || '';
+      const drawerMachines = [...document.querySelectorAll('.maildrawer .mail-machine-name')].map(el => el.textContent);
+      const routeMachines = [...document.querySelectorAll('#mailSelectedRoute .mail-machine-name')].map(el => el.textContent);
+      const localBtn = document.querySelector('.maildrawer button.mail-peer[data-party-key="v1:inst-studio-01:101"]');
+      const localAria = localBtn?.getAttribute('aria-label') || '';
+      document.querySelector('.maildrawer [data-action="close"]').click();
+      return {
+        cloudName: localCloud?.dataset.machineName || '',
+        drawerText,
+        drawerMachines,
+        routeMachines,
+        localPartyKey: localBtn?.dataset.partyKey || '',
+        localAria,
+      };
+    })()""")
+    assert live_drawer["cloudName"] == "This machine"
+    assert "(This machine)" in live_drawer["drawerMachines"]
+    assert "(Studio)" not in live_drawer["drawerMachines"]
+    assert "Studio" not in live_drawer["drawerText"]
+    assert "(This machine)" in live_drawer["routeMachines"]
+    assert "(Studio)" not in live_drawer["routeMachines"]
+    assert live_drawer["localPartyKey"] == "v1:inst-studio-01:101"
+    assert "This machine" in live_drawer["localAria"]
+    assert "Studio" not in live_drawer["localAria"]
+
+    wait("document.querySelector('.maildrawer').hidden")
+    live_cards = js("""(() => {
+      const timelineMachines = [...document.querySelectorAll('#mail .mail-request .mail-machine-name')].map(el => el.textContent);
+      const timelineText = document.querySelector('#mail .mailcards')?.textContent || '';
+      const localCardBtn = document.querySelector('#mail .mail-request button.mail-peer[data-party-key="v1:inst-studio-01:101"]');
+      const localCardAria = localCardBtn?.getAttribute('aria-label') || '';
+      // Check recipient-grouped mode as well.
+      OrreryMail.toggleOrder();
+      const groupMachines = [...document.querySelectorAll('#mail .mail-assignee-name .mail-machine-name, #mail .mail-request .mail-machine-name')].map(el => el.textContent);
+      const groupText = document.querySelector('#mail .mailcards')?.textContent || '';
+      OrreryMail.toggleOrder();
+      // Check reply context on a delivered card.
+      const replyBtn = document.querySelector('[data-peer-action="reply"][data-peer-id="syn-mail-03"]');
+      replyBtn.click();
+      const replyCtx = promptRecipients.getReplyContext();
+      // Check pair filter summary label.
+      document.dispatchEvent(new CustomEvent('oc:filter-mail-pair', {
+        detail: { a: 'Atlas', b: 'Atlas', aKey: 'v1:inst-studio-01:101', bKey: 'v1:inst-workstation-02:201' },
+      }));
+      const filterSummaryText = document.querySelector('.mail-clear-filter span')?.textContent || '';
+      document.querySelector('.mail-clear-filter')?.click();
+      OrreryPeerFixture.setEnabled(false);
+      return {
+        timelineMachines,
+        timelineText,
+        localCardPartyKey: localCardBtn?.dataset.partyKey || '',
+        localCardAria,
+        groupMachines,
+        groupText,
+        replySender: replyCtx?.sender_party || null,
+        filterSummaryText,
+      };
+    })()""")
+    assert "(This machine)" in live_cards["timelineMachines"]
+    assert "(Studio)" not in live_cards["timelineMachines"]
+    assert "Studio" not in live_cards["timelineText"]
+    assert "PrivateLab" not in live_cards["timelineText"]
+    assert live_cards["localCardPartyKey"] == "v1:inst-studio-01:101"
+    assert "This machine" in live_cards["localCardAria"]
+    assert "Studio" not in live_cards["localCardAria"]
+    assert "(This machine)" in live_cards["groupMachines"]
+    assert "(Studio)" not in live_cards["groupMachines"]
+    assert "Studio" not in live_cards["groupText"]
+    assert live_cards["replySender"]["party_key"] == "v1:inst-studio-01:102"
+    assert live_cards["replySender"]["machine_name"] == "This machine"
+    assert "This machine" in live_cards["filterSummaryText"]
+    assert "Studio" not in live_cards["filterSummaryText"]

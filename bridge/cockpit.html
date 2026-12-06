@@ -9347,6 +9347,7 @@ function renderRoster(){
   descriptorStore.retain(agents.map(agent=>agent.name));
   agents.forEach(agent=>{agent.descriptor=descriptorStore.get(agent,agents);});
   currentAgents=agents;
+  peerObservedAgents=liveRosterAgents;
   assignLineageHues(agents);
   const displayed=agents.filter(visible);
   const displayedNames=new Set(displayed.map(agent=>agent.name));
@@ -9795,6 +9796,17 @@ function assignLineageHues(live){
    are loaded after this script and read live cockpit state through this frozen
    surface. They subscribe to 'oc:agents' / 'oc:mail' / 'oc:peer-*' events. */
 let peerAgentsRenderer=null;
+let peerObservedAgents=null;
+function peerHasLiveLocalAgents(){
+  if(Array.isArray(peerObservedAgents)&&peerObservedAgents.some(agent=>agent&&agent.name))return true;
+  if(Array.isArray(currentAgents)&&currentAgents.some(agent=>agent&&agent.name&&agent.running!==false))return true;
+  if(Array.isArray(currentAgents)&&currentAgents.some(agent=>agent&&agent.name)&&peerObservedAgents===null)return true;
+  return [...permissionRestarts.values(),...pendingAgentExits.values()]
+    .some(action=>action&&action.original&&action.original.name);
+}
+function peerLocalMachineName(fallback='Studio'){
+  return peerHasLiveLocalAgents()?'This machine':String(fallback||'Studio');
+}
 function openPeerMailForParty(party){
   if(!party||typeof party!=='object')return;
   document.dispatchEvent(new CustomEvent('oc:peer-open-mail',{detail:{party}}));
@@ -9884,11 +9896,18 @@ function handleRemoteDraftSend({draft,entries,documentQuote,recipients,replyCont
   if(promptRecipients&&typeof promptRecipients.set==='function')promptRecipients.set([]);
   clearSentDraft(draft,{recordHistory:false});
 }
-function syncPeerAgentsRoster(){
+function syncPeerAgentsRoster(localList){
   if(peerAgentsRenderer&&typeof peerAgentsRenderer.render==='function'){
-    peerAgentsRenderer.render({localAgents:currentAgents,rosterEl,beforeNode:rosterPast});
+    const locals=Array.isArray(localList)?localList:currentAgents;
+    peerAgentsRenderer.render({localAgents:locals,rosterEl,beforeNode:rosterPast});
   }
 }
+document.addEventListener('oc:agents',event=>{
+  const incoming=event&&event.detail&&Array.isArray(event.detail.agents)
+    ?event.detail.agents:null;
+  peerObservedAgents=incoming;
+  syncPeerAgentsRoster(incoming||currentAgents);
+});
 document.addEventListener('oc:peer-preview-changed',()=>{
   syncPeerAgentsRoster();
   if(window.OrreryPeerFixture?.isEnabled()&&typeof restorePeerDraftIfEmpty==='function'){
@@ -9923,6 +9942,8 @@ window.OC=Object.freeze({
     enabled:()=>Boolean(window.OrreryPeerFixture?.isEnabled()),
     prefs:()=>window.OrreryPeerFixture?.getPreferences()||null,
     snapshot:()=>window.OrreryPeerFixture?.visibleSnapshot()||null,
+    hasLiveLocalAgents:()=>peerHasLiveLocalAgents(),
+    localMachineName:(fallback='Studio')=>peerLocalMachineName(fallback),
     rosterHost:()=>rosterEl,
     rosterBeforeNode:()=>rosterPast,
     openMailForParty:party=>openPeerMailForParty(party),
