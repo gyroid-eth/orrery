@@ -45,9 +45,9 @@ cockpitはターミナルを並べて操作する画面、Telemetryはagentの�
 
 **キーを保存・参照せずに使うLocal構成は、現在のORRERYでは非対応です。** 両harnessともOSに保存したキーへの参照が必要です。キー不要のサーバーへ仮のキーを設定して済ませず、対応する認証付きの接続先を用意してから、このガイドへ進んでください。
 
-**動作確認の範囲：** API起動はmacOSとLinux/Ubuntu WSLのlegacy modeに実装されています。WindowsネイティブのAPI起動は対象外です。全DeepSeek/Local×dsh/Hermesの組合せを、標準設定例から新規導入して通し確認したものではありません。とくにWSLでは鍵束・表示・サービスの同ユーザー接続をOS側で準備する必要があります。候補が表示されることと、キー保存・実接続・Mail・終了/再開が成功することは別です。
+**動作確認の範囲：** API起動はmacOSとLinux/Ubuntu WSLの通常の接続方式（`legacy` mode。`global` mode ではない方）に実装されています。WindowsネイティブのAPI起動は対象外です。実Ubuntu WSLでは、OpenCode Go×dshについてSecret Service参照と実キーを用いた子の起動、作業実行、ORRERY Mailの往復、終了までを確認済みです。残りの組合せ（OpenCode Go×Hermes、DeepSeek×dsh/Hermes、Local×dsh/Hermes）については、標準設定例からの新規導入・実接続・Mail往復・終了/再開の通し確認は未確認です。WSLでは引き続き、鍵束・表示・サービスの同ユーザー接続をOS側で準備する必要があります。候補が表示されることと、キー保存・実接続・Mail・終了/再開が成功することは別です。
 
-Claude Code/Codexの既存ログインとは別の設定です。API起動は現在、ORRERY Mailの接続方式がlegacy modeの[対応組合せ](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/managed-catalog.md)に限られます。global modeは別のMail接続方式で、このガイドの対象外です。どちらか不明ならagentに確認し、設定を無断で切り替えないでください。
+Claude Code/Codexの既存ログインとは別の設定です。API起動は現在、ORRERY Mailに通常の接続方式を使う[対応組合せ](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/managed-catalog.md)に限られます。`global` modeは別のMail接続方式で、このガイドの対象外です。どちらか不明ならagentに確認し、設定を無断で切り替えないでください。
 
 ## 2. dsh・Hermesを追加する
 
@@ -114,7 +114,7 @@ Local の LLM server は、ORRERY と同じ機械でも、別の Windows PC や 
 2. server 側のファイアウォールで、その LAN または VPN から API のポートへの接続を許可します。
 3. ORRERY の機械から、server が案内するモデル一覧の URL に指定の認証方法でキーを付けてリクエストし、一覧が返ることを確認します。`/v1/models` は、server の説明にそのパスがある場合に使います。
 
-キーの参照は必須です。Hermes は HTTPS が必須で、dsh は対応する HTTP API も使えます。「OpenAI 互換」と書かれていても、使う harness に合う API かを確認してください。Windows PC で LLM server を動かす場合も、ORRERY 自体の API 起動の対象は macOS と Linux（Ubuntu WSL を含む）の legacy mode です。[接続条件と動作確認の範囲](#1-最初に使う組合せを選ぶ)を参照してください。
+キーの参照は必須です。Hermes は HTTPS が必須で、dsh は対応する HTTP API も使えます。「OpenAI 互換」と書かれていても、使う harness に合う API かを確認してください。Windows PC で LLM server を動かす場合も、ORRERY 自体の API 起動の対象は macOS と Linux（Ubuntu WSL を含む）の通常の接続方式です。[接続条件と動作確認の範囲](#1-最初に使う組合せを選ぶ)を参照してください。
 
 server 自身が推論を実行する構成では、モデルとの会話のやり取りは ORRERY の機械と server の間です。Web 検索を有効にすると、検索語は設定した検索サービスに送られます。Claude Code と Codex の子は従来どおり、それぞれのサービスに接続します。[Web 検索の設定](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/managed-catalog.md#native-の-web_search)も参照してください。
 
