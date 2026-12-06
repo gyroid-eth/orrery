@@ -168,8 +168,8 @@ function titleFor(message){return message.subject||message.excerpt||'(No subject
 
 /* ── peer Mail presentation helpers ─────────────────────────────────────
    Kept free of layout state so the delivery-state contract can be exercised
-   directly: symbol + icon + border pattern + English label + aria-label,
-   never colour alone. */
+   directly: icon (or fallback symbol) + border pattern + English label +
+   aria-label, never colour alone. */
 const PEER_KEY='peer:';
 const PEER_ACTION_SPECS=Object.freeze({
   check_receipt:{
@@ -228,13 +228,16 @@ function deliveryChip(info){
   const closed=info.code==='delivery_unknown'&&info.resolutionState==='closed';
   const reference=closed&&info.referenceId?
     '<span class="mail-delivery-ref">'+E(info.referenceId)+'</span>':'';
+  const iconMarkup=peerIcon(info.icon);
+  const mark=iconMarkup
+    ?'<span class="mail-delivery-icon" aria-hidden="true">'+iconMarkup+'</span>'
+    :'<span class="mail-delivery-symbol" aria-hidden="true">'+E(info.symbol)+'</span>';
   return '<span class="mail-delivery" role="img"'+
     ' data-delivery-state="'+E(info.code)+'"'+
     ' data-delivery-pattern="'+E(info.badge_pattern)+'"'+
     ' data-delivery-tone="'+E(info.tone)+'"'+
     ' aria-label="'+E(info.ariaLabel)+'" title="'+E(info.ariaLabel)+'">'+
-    '<span class="mail-delivery-symbol" aria-hidden="true">'+E(info.symbol)+'</span>'+
-    '<span class="mail-delivery-icon" aria-hidden="true">'+peerIcon(info.icon)+'</span>'+
+    mark+
     '<span class="mail-delivery-label">'+E(info.label)+'</span>'+reference+'</span>';
 }
 function peerIconButton(action,spec,messageId){

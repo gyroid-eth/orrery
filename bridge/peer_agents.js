@@ -353,6 +353,7 @@
       : '';
     if(markup){
       button.innerHTML = markup;
+      setAttr(button, 'data-icon-ready', '1');
     }else{
       var glyph = el(doc, 'span', 'peer-action-glyph', spec.fallback_glyph);
       setAttr(glyph, 'aria-hidden', 'true');

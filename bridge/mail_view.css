@@ -180,8 +180,8 @@
 }
 
 /* ── Multi-machine preview: delivery status and remote party identity ──
-   Every delivery state carries a symbol, an icon, a border pattern and a
-   text label, so the distinction survives monochrome and colour-blind use. */
+   Every delivery state carries an icon (or fallback symbol), a border pattern
+   and a text label, so the distinction survives monochrome and colour-blind use. */
 .col.mail .mail-attention-badge {
   position:relative;flex:none;display:inline-flex;align-items:center;gap:3px;
   min-height:24px;padding:0 6px;border:1px solid var(--hair);border-radius:999px;

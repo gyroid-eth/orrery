@@ -699,3 +699,197 @@ def test_browser_peer_preview_clouds_selection_variants_and_phone(browser_harnes
     assert mid["hidden"] is False
     assert mid["display"] != "none" and mid["launcherWidth"] > 30
     assert mid["railWidth"] >= 700 and mid["vpHeight"] >= 180
+
+
+def test_compose_peer_graph_snapshot_preserves_live_local_agents_and_remaps_cross_edges():
+    data = run_node(
+        """
+        const snap = F.visibleSnapshot({ enabled: true });
+        const snapBefore = JSON.stringify(snap);
+        const fallback = PG.composePeerGraphSnapshot(snap, { agents: [], spawnEdges: [], mailEdges: [] }, F);
+        const composed = PG.composePeerGraphSnapshot(snap, {
+          agents: [
+            { name: 'CoordinatorAlpha', running: true, act_state: 'work', decode_tps: 42, annot: { role: 'Coordinator' } },
+            { name: 'WorkerBeta', running: true, act_state: 'wait', parent_agent: 'CoordinatorAlpha', annot: { role: 'Worker' } },
+          ],
+          spawnEdges: [{ parent: 'CoordinatorAlpha', child: 'WorkerBeta' }],
+          mailEdges: [{ a: 'CoordinatorAlpha', b: 'WorkerBeta', count: 2, latestTs: 1765000100, latestSubject: 'Local sync', live: true }],
+          focusName: 'CoordinatorAlpha',
+        }, F);
+        const snapAfter = JSON.stringify(snap);
+
+        const layouts = [];
+        for (const cloudStyle of PG.CLOUD_STYLES) {
+          for (const mode of ['network', 'hierarchy']) {
+            const out = PG.layoutPeerMiniGraph(composed, { cloudStyle, phoneGraph: mode }, { width: 320, height: 220, compact: false, mode }, F);
+            layouts.push({
+              cloudStyle,
+              mode: out.mode,
+              minCloudGap: out.physicsMetrics.minCloudGap,
+              clouds: out.clouds.map(c => ({ name: c.machineName, isLocal: c.isLocal, glyph: c.glyph, pattern: c.patternId })),
+              localNodes: [...out.nodes.values()].filter(n => n.machine.isLocal).map(n => ({ name: n.agent.name, synthetic: n.agent.synthetic, key: n.key, decodeTps: n.agent.decode_tps })),
+              allNames: [...out.nodes.values()].map(n => n.agent.name),
+              localEdges: out.edges.filter(e => e.isLocalOnly).map(e => ({ a: e.a, b: e.b, isSpawn: e.isSpawn, live: e.live, count: e.count })),
+              crossEdges: out.edges.filter(e => e.crossMachine).map(e => ({ a: e.a, b: e.b, remapped: e.remapped })),
+            });
+          }
+        }
+        console.log(JSON.stringify({
+          snapshotUnmutated: snapBefore === snapAfter,
+          fallbackSameRef: fallback === snap,
+          layouts,
+        }));
+        """
+    )
+    assert data["snapshotUnmutated"] is True
+    assert data["fallbackSameRef"] is True
+    assert len(data["layouts"]) == 8
+    for layout in data["layouts"]:
+        assert layout["minCloudGap"] >= 12.0, layout
+        cloud_names = {c["name"] for c in layout["clouds"]}
+        assert cloud_names == {"This machine", "Workstation", "Cluster"}, layout
+        local_cloud = next(c for c in layout["clouds"] if c["isLocal"])
+        assert local_cloud == {"name": "This machine", "isLocal": True, "glyph": "\u25C6", "pattern": "solid"}
+        local_names = {n["name"] for n in layout["localNodes"]}
+        assert local_names == {"CoordinatorAlpha", "WorkerBeta"}
+        assert all(n["synthetic"] is False for n in layout["localNodes"])
+        assert all(n["key"].startswith("v1:local-machine:") for n in layout["localNodes"])
+        # Synthetic Studio-only local agents (e.g. Beacon) must not overwrite live local agents.
+        assert "Beacon" not in layout["allNames"]
+        assert "PrivateLab" not in cloud_names
+        assert len(layout["localEdges"]) == 1
+        assert layout["localEdges"][0]["isSpawn"] is True
+        assert layout["localEdges"][0]["live"] is True
+        assert len(layout["crossEdges"]) == 3
+        assert all(e["remapped"] is True for e in layout["crossEdges"])
+
+
+def test_browser_live_local_agents_persist_in_this_machine_cloud_with_remote_peers(browser_harness):
+    """Real Cockpit check: live local agents and intra-machine edges stay visible when peer preview is ON."""
+    cdp, base_url = browser_harness
+    cdp.call("Emulation.setDeviceMetricsOverride", width=1280, height=820, deviceScaleFactor=1, mobile=False)
+    _navigate_and_ready(cdp, f"{base_url}/cockpit.html")
+
+    result = cdp.eval(
+        """(async () => {
+          window.OrreryPeerFixture.resetSyntheticState();
+          window.OrreryPeerFixture.setEnabled(false);
+          window.OrreryPeerFixture.setPreference('cloudStyle', 'soft-hull');
+          window.OrreryPeerFixture.setPreference('phoneGraph', 'network');
+          const svg = document.getElementById('orrery');
+          svg.removeAttribute('hidden');
+
+          const live = [
+            { name: 'CoordinatorAlpha', running: true, act_state: 'work', decode_tps: 38, annot: { role: 'Coordinator' } },
+            { name: 'WorkerBeta', running: true, act_state: 'wait', parent_agent: 'CoordinatorAlpha', annot: { role: 'Worker' } },
+          ];
+          document.dispatchEvent(new CustomEvent('oc:agents', { detail: { agents: live } }));
+          document.dispatchEvent(new CustomEvent('oc:mail', { detail: { messages: [
+            { id: 901, sender: 'CoordinatorAlpha', recipients: ['WorkerBeta'], subject: 'Live handoff', ts: Date.now() / 1000 },
+          ] } }));
+          await new Promise(requestAnimationFrame);
+
+          const offState = {
+            enabled: window.OrreryPeerFixture.isEnabled(),
+            clouds: svg.querySelectorAll('.peer-cloud').length,
+            agents: [...svg.querySelectorAll('.mini-agent')].map(el => el.dataset.agent).sort(),
+          };
+
+          // Turn preview ON: CoordinatorAlpha and WorkerBeta must remain inside "This machine" alongside Workstation & Cluster.
+          window.OrreryPeerFixture.setEnabled(true);
+          await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+          const collectDesktop = () => ({
+            mode: svg.dataset.peerGraphMode,
+            clouds: [...svg.querySelectorAll('.peer-cloud')].map(el => ({
+              name: el.dataset.machineName,
+              local: el.dataset.local,
+              pattern: el.dataset.patternId,
+            })),
+            labels: [...svg.querySelectorAll('.peer-cloud-label-text')].map(el => el.textContent),
+            localNodes: [...svg.querySelectorAll('.peer-agent[data-remote="0"]')].map(el => ({
+              name: el.dataset.agent,
+              synthetic: el.dataset.synthetic,
+              machine: el.dataset.machineName,
+              partyKey: el.dataset.partyKey,
+              hasDecodeRate: el.hasAttribute('data-decode-rate'),
+            })),
+            remoteNodes: [...svg.querySelectorAll('.peer-agent[data-remote="1"]')].map(el => ({
+              name: el.dataset.agent,
+              machine: el.dataset.machineName,
+            })),
+            localEdges: [...svg.querySelectorAll('.peer-mail-edge-group[data-local-edge="1"]')].map(el => ({
+              from: el.dataset.edgeFrom,
+              to: el.dataset.edgeTo,
+              kind: el.dataset.edgeKind,
+            })),
+            crossEdges: [...svg.querySelectorAll('.peer-mail-edge-group[data-cross-machine="1"]')].map(el => ({
+              from: el.dataset.edgeFrom,
+              to: el.dataset.edgeTo,
+            })),
+            minCloudGap: window.OrreryRail.peerGraphState().physicsMetrics.minCloudGap,
+          });
+
+          const onNetwork = collectDesktop();
+
+          // Switch to Desktop Hierarchy mode and verify the same unified model.
+          document.dispatchEvent(new CustomEvent('oc:mini-view', { detail: { mode: 'orrery', depth: 2, mailLinks: 'all' } }));
+          await new Promise(requestAnimationFrame);
+          const onHierarchy = collectDesktop();
+          document.dispatchEvent(new CustomEvent('oc:mini-view', { detail: { mode: 'network', depth: 2, mailLinks: 'all' } }));
+          await new Promise(requestAnimationFrame);
+
+          // Open Planetarium and verify live local agents are preserved there too.
+          window.OrreryRail.openPlanetarium();
+          await new Promise(requestAnimationFrame);
+          const planetSvg = document.querySelector('#planetariumOverlay .planetarium-svg');
+          const planetState = {
+            clouds: [...planetSvg.querySelectorAll('.peer-cloud')].map(el => el.dataset.machineName),
+            localNodes: [...planetSvg.querySelectorAll('.peer-agent[data-remote="0"]')].map(el => el.dataset.agent).sort(),
+            localEdges: planetSvg.querySelectorAll('.peer-mail-edge-group[data-local-edge="1"]').length,
+          };
+          window.OrreryRail.closePlanetarium();
+
+          // Verify node click behavior: local node dispatches oc:filter-agent (no party) & never opens remote-only flow;
+          // remote node dispatches oc:peer-open-mail and never calls jumpToAgent.
+          const clickLog = [];
+          const onFilter = e => clickLog.push({ type: 'filter', agent: e.detail?.agent, hasParty: Boolean(e.detail?.party) });
+          const onOpenMail = e => clickLog.push({ type: 'openMail', key: e.detail?.party?.party_key });
+          document.addEventListener('oc:filter-agent', onFilter);
+          document.addEventListener('oc:peer-open-mail', onOpenMail);
+          svg.querySelector('.peer-agent[data-agent="CoordinatorAlpha"][data-remote="0"]').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+          svg.querySelector('.peer-agent[data-party-key="v1:inst-workstation-02:201"]').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+          document.removeEventListener('oc:filter-agent', onFilter);
+          document.removeEventListener('oc:peer-open-mail', onOpenMail);
+
+          window.OrreryPeerFixture.setEnabled(false);
+          return { offState, onNetwork, onHierarchy, planetState, clickLog };
+        })()"""
+    )
+
+    assert result["offState"] == {
+        "enabled": False,
+        "clouds": 0,
+        "agents": ["CoordinatorAlpha", "WorkerBeta"],
+    }
+    for view in (result["onNetwork"], result["onHierarchy"]):
+        assert {c["name"] for c in view["clouds"]} == {"This machine", "Workstation", "Cluster"}
+        assert "Studio" not in {c["name"] for c in view["clouds"]}
+        assert any("This machine" in lbl for lbl in view["labels"])
+        local_names = {n["name"] for n in view["localNodes"]}
+        assert local_names == {"CoordinatorAlpha", "WorkerBeta"}
+        assert all(n["synthetic"] == "0" for n in view["localNodes"])
+        assert all(n["machine"] == "This machine" for n in view["localNodes"])
+        assert any(n["name"] == "CoordinatorAlpha" and n["hasDecodeRate"] for n in view["localNodes"])
+        assert len(view["remoteNodes"]) == 5
+        assert {n["machine"] for n in view["remoteNodes"]} == {"Workstation", "Cluster"}
+        assert len(view["localEdges"]) == 1
+        assert {view["localEdges"][0]["from"], view["localEdges"][0]["to"]} == {"CoordinatorAlpha", "WorkerBeta"}
+        assert len(view["crossEdges"]) == 3
+        assert view["minCloudGap"] >= 12.0
+
+    assert set(result["planetState"]["clouds"]) == {"This machine", "Workstation", "Cluster"}
+    assert result["planetState"]["localNodes"] == ["CoordinatorAlpha", "WorkerBeta"]
+    assert result["planetState"]["localEdges"] == 1
+    assert any(c == {"type": "filter", "agent": "CoordinatorAlpha", "hasParty": False} for c in result["clickLog"])
+    assert any(c == {"type": "openMail", "key": "v1:inst-workstation-02:201"} for c in result["clickLog"])

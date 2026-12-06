@@ -507,3 +507,39 @@ def test_prefs_sync_fires_peer_preview_changed_for_peer_keys():
     assert len(peer_events) == 1
     assert peer_events[0]["detail"]["enabled"] is False
     assert peer_events[0]["detail"]["source"] == "prefs_sync"
+
+
+from test_conversation_review_regressions import cockpit, stable_roster  # noqa: E402
+
+
+def test_cockpit_peer_action_buttons_render_single_svg_after_upgrade(cockpit):
+    """Real Cockpit check: button_language.js upgrade() must never duplicate SVGs on .peer-action buttons."""
+    js, wait, _, _, _ = cockpit
+    stable_roster(js)
+    js("""rosterAnnotationEpoch++;currentAgents=[
+        {name:'CoordinatorAlpha',running:true,program:'claude-code',category:'agent',annot:{role:'Coordinator'}},
+        {name:'WorkerBeta',running:true,program:'codex',category:'agent',annot:{role:'Worker'}}];
+      for(const [i,name] of ['CoordinatorAlpha','WorkerBeta'].entries())createPane(name,{paneId:'%'+(910+i),windowId:'@'+(910+i),width:80,height:20});
+      setActive('%910');
+      document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
+      OrreryPeerFixture.resetSyntheticState();
+      OrreryPeerFixture.setEnabled(true);
+      if(window.OrreryButtonLanguage)window.OrreryButtonLanguage.upgrade();""")
+    wait("document.querySelectorAll('.agent.peer-agent .peer-action').length===10")
+
+    result = js("""(() => {
+      if(window.OrreryButtonLanguage)window.OrreryButtonLanguage.upgrade();
+      const buttons = [...document.querySelectorAll('.agent.peer-agent .peer-action')];
+      return buttons.map(btn => ({
+        action: btn.getAttribute('data-peer-action'),
+        icon: btn.getAttribute('data-icon'),
+        iconReady: btn.getAttribute('data-icon-ready'),
+        svgCount: btn.querySelectorAll('svg').length,
+      }));
+    })()""")
+    assert len(result) == 10
+    for btn in result:
+        assert btn["action"] in {"mail_open", "mail_send"}, btn
+        assert btn["icon"] in {"mail", "send"}, btn
+        assert btn["iconReady"] == "1", btn
+        assert btn["svgCount"] == 1, btn

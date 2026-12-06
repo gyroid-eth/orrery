@@ -33,7 +33,8 @@ global.localStorage = {
 const E = value => String(value == null ? '' : value).replace(/[&<>"']/g,
   c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const text = value => value == null ? '' : String(value);
-const OrreryIcons = {markup: name => '<svg data-icon="' + name + '"></svg>'};
+const OrreryIcons = {markup: name => iconEnabled ? '<svg data-icon="' + name + '"></svg>' : ''};
+let iconEnabled = true;
 const confirmingPeers = new Set();
 const peerActionNotices = new Map();
 let peerAgentsCache = [];
@@ -99,11 +100,24 @@ for(const raw of visible.messages){
     closed: info.code === 'delivery_unknown' && info.resolutionState === 'closed',
     aria: info.ariaLabel,
     chip,
-    hasIcon: chip.includes('data-icon="' + info.icon + '"'),
+    hasIcon: chip.includes('mail-delivery-icon') && chip.includes('data-icon="' + info.icon + '"'),
     hasSymbol: chip.includes('mail-delivery-symbol'),
     hasPattern: chip.includes('data-delivery-pattern="' + info.badge_pattern + '"'),
   };
 }
+iconEnabled = false;
+out.fallbackStatus = {};
+for(const raw of visible.messages){
+  const {info, chip} = statusFor(raw);
+  out.fallbackStatus[raw.id] = {
+    code: info.code,
+    symbol: info.symbol,
+    chip,
+    hasIcon: chip.includes('mail-delivery-icon'),
+    hasSymbol: chip.includes('mail-delivery-symbol'),
+  };
+}
+iconEnabled = true;
 
 out.actions = {};
 for(const raw of visible.messages){
@@ -232,7 +246,7 @@ def rendered() -> dict:
     return run_harness()
 
 
-def test_delivery_states_are_symbol_icon_pattern_label_and_aria(rendered):
+def test_delivery_states_are_icon_or_fallback_symbol_pattern_label_and_aria(rendered):
     expected = {
         "syn-mail-05": ("queued", "Queued", "◷", "latest", "dashed"),
         "syn-mail-06": ("delivery_unknown", "Delivery unknown", "?", "warning", "dotted"),
@@ -246,13 +260,16 @@ def test_delivery_states_are_symbol_icon_pattern_label_and_aria(rendered):
         assert (item["code"], item["label"], item["symbol"], item["icon"], item["pattern"]) == (
             code, label, symbol, icon, pattern
         )
-        assert item["hasIcon"] and item["hasSymbol"] and item["hasPattern"], item
+        # When SVG icon markup is available, emit only .mail-delivery-icon (never both).
+        assert item["hasIcon"] is True and item["hasSymbol"] is False and item["hasPattern"] is True, item
         assert label in item["aria"]
         if item["closed"]:
             assert "REF-0007" in item["chip"]
             assert "Delivery unknown (closed)" in item["chip"]
-        else:
-            assert symbol in item["chip"]
+        # When SVG icon markup is empty, fall back to .mail-delivery-symbol only.
+        fallback = rendered["fallbackStatus"][message_id]
+        assert fallback["hasIcon"] is False and fallback["hasSymbol"] is True, fallback
+        assert symbol in fallback["chip"]
 
     codes = {item["code"] for item in rendered["status"].values()}
     assert codes == {"queued", "delivery_unknown", "failed", "expired", "delivered"}
@@ -713,3 +730,91 @@ def test_browser_real_local_mail_isolation_and_cross_tab_filter_menu_cleanup(coc
     assert p2_3_prefs["afterOpen"] is False
     assert not any(label.startswith("Pending & Needs attention") for label in p2_3_prefs["afterLabels"])
     assert "Echo" not in p2_3_prefs["afterLabels"]
+
+
+def test_browser_delivery_badges_single_visual_mark_and_single_action_svg(cockpit):
+    """Real Cockpit check: every delivery badge shows exactly one visual mark and every mail peer button has one SVG."""
+    js, wait, _, _, _ = cockpit
+    stable_roster(js)
+    js("""OrreryPeerFixture.resetSyntheticState();
+      OrreryPeerFixture.setEnabled(true);
+      if(window.OrreryButtonLanguage)window.OrreryButtonLanguage.upgrade();""")
+    wait("document.querySelectorAll('#mail .mail-delivery').length>=6")
+
+    card_check = js("""(() => {
+      if(window.OrreryButtonLanguage)window.OrreryButtonLanguage.upgrade();
+      const badges = [...document.querySelectorAll('#mail .mail-delivery')].map(el => ({
+        state: el.getAttribute('data-delivery-state'),
+        label: el.querySelector('.mail-delivery-label')?.textContent || '',
+        symbolCount: el.querySelectorAll('.mail-delivery-symbol').length,
+        iconCount: el.querySelectorAll('.mail-delivery-icon').length,
+        markCount: el.querySelectorAll('.mail-delivery-symbol, .mail-delivery-icon').length,
+        svgCount: el.querySelectorAll('svg').length,
+      }));
+      const actions = [...document.querySelectorAll('#mail .mail-peer-action')].map(btn => ({
+        action: btn.getAttribute('data-peer-action'),
+        iconReady: btn.getAttribute('data-icon-ready'),
+        svgCount: btn.querySelectorAll('svg').length,
+      }));
+      return { badges, actions };
+    })()""")
+
+    expected_labels = {
+        "Queued",
+        "Delivery unknown",
+        "Delivery unknown (closed)",
+        "Failed",
+        "Expired",
+        "Delivered",
+    }
+    observed_labels = {b["label"] for b in card_check["badges"]}
+    assert expected_labels.issubset(observed_labels), observed_labels
+    duplicate_symbols = ("\u2715", "?", "\u25F7", "\u2298", "\u2713")
+    for badge in card_check["badges"]:
+        assert badge["markCount"] == 1, badge
+        assert not (badge["symbolCount"] and badge["iconCount"]), badge
+        assert badge["svgCount"] <= 1, badge
+        assert badge["svgCount"] == badge["iconCount"], badge
+        for sym in duplicate_symbols:
+            assert sym not in badge["label"], badge
+
+    assert len(card_check["actions"]) >= 5
+    for btn in card_check["actions"]:
+        assert btn["iconReady"] == "1", btn
+        assert btn["svgCount"] == 1, btn
+
+    # Open the detail drawer for a delivery_unknown card and verify badge + action buttons inside the drawer too.
+    js("""(() => {
+      const target = [...document.querySelectorAll('#mail .mail-request')]
+        .find(el => el.querySelector('.mail-delivery[data-delivery-state="delivery_unknown"]'));
+      target.querySelector('.mail-row-open').click();
+    })()""")
+    wait("!document.querySelector('.maildrawer').hidden")
+    drawer_check = js("""(() => {
+      if(window.OrreryButtonLanguage)window.OrreryButtonLanguage.upgrade();
+      const drawer = document.querySelector('.maildrawer');
+      const badges = [...drawer.querySelectorAll('.mail-delivery')].map(el => ({
+        state: el.getAttribute('data-delivery-state'),
+        label: el.querySelector('.mail-delivery-label')?.textContent || '',
+        symbolCount: el.querySelectorAll('.mail-delivery-symbol').length,
+        iconCount: el.querySelectorAll('.mail-delivery-icon').length,
+        markCount: el.querySelectorAll('.mail-delivery-symbol, .mail-delivery-icon').length,
+        svgCount: el.querySelectorAll('svg').length,
+      }));
+      const actions = [...drawer.querySelectorAll('.mail-peer-action')].map(btn => ({
+        action: btn.getAttribute('data-peer-action'),
+        iconReady: btn.getAttribute('data-icon-ready'),
+        svgCount: btn.querySelectorAll('svg').length,
+      }));
+      return { badges, actions };
+    })()""")
+    assert len(drawer_check["badges"]) >= 1
+    for badge in drawer_check["badges"]:
+        assert badge["markCount"] == 1, badge
+        assert badge["svgCount"] <= 1, badge
+        for sym in duplicate_symbols:
+            assert sym not in badge["label"], badge
+    assert len(drawer_check["actions"]) >= 1
+    for btn in drawer_check["actions"]:
+        assert btn["iconReady"] == "1", btn
+        assert btn["svgCount"] == 1, btn

@@ -165,6 +165,11 @@ const PEER_PATTERN_DASH=Object.freeze({
   double:'9 3 2 3',
 });
 
+const PEER_LOCAL_MACHINE_ID='local-machine';
+function localPeerPartyKey(name){
+  const clean=String(name||'');
+  return clean?`v1:${PEER_LOCAL_MACHINE_ID}:local-${encodeURIComponent(clean)}`:'';
+}
 function peerPairKey(a,b){
   const left=String(a||''),right=String(b||'');
   return left.localeCompare(right)<=0?`${left}\u001f${right}`:`${right}\u001f${left}`;
@@ -219,10 +224,233 @@ function estimateTextWidth(text,fontSize){
   return Math.ceil(width);
 }
 
+/* Compose a peer graph snapshot that keeps real live local agents and their
+   real intra-machine edges in a "This machine" cloud whenever live local
+   agents exist. Falls back to the synthetic local machine ("Studio") untouched
+   when no live local agents are present. Never mutates inputs. */
+function composePeerGraphSnapshot(snapshot,localContext,fixture){
+  if(!snapshot)return null;
+  const activeFixture=fixture||(root&&root.OrreryPeerFixture)||null;
+  const rawLive=localContext&&Array.isArray(localContext.agents)?localContext.agents:[];
+  const localByName=new Map();
+  const localEntries=[];
+  const localMachine={
+    id:PEER_LOCAL_MACHINE_ID,
+    mail_instance_id:PEER_LOCAL_MACHINE_ID,
+    peer_id:null,
+    name:'This machine',
+    slug:'this-machine',
+    glyph:'\u25C6',
+    glyph_id:'diamond',
+    pattern_id:'solid',
+    tone_token:'local',
+    isLocal:true,
+    shareable:true,
+    synthetic:false,
+    connection:{
+      state:'local',
+      label:'This machine',
+      directory_stale:false,
+    },
+  };
+  for(const raw of rawLive){
+    if(!raw||!raw.name)continue;
+    const name=String(raw.name);
+    if(localByName.has(name))continue;
+    const aid=`local-${encodeURIComponent(name)}`;
+    const party={v:1,mail_instance_id:PEER_LOCAL_MACHINE_ID,agent_id:aid};
+    const key=localPeerPartyKey(name);
+    const role=String((raw.annot&&raw.annot.role)||raw.role||'').trim();
+    const entry={
+      ...raw,
+      party,
+      party_key:key,
+      mail_instance_id:PEER_LOCAL_MACHINE_ID,
+      agent_id:aid,
+      name,
+      qualified_name:`${name}@${localMachine.slug}`,
+      machine_id:PEER_LOCAL_MACHINE_ID,
+      machine_name:localMachine.name,
+      machine_slug:localMachine.slug,
+      machine_glyph:localMachine.glyph,
+      machine_glyph_id:localMachine.glyph_id,
+      machine_pattern_id:localMachine.pattern_id,
+      isLocal:true,
+      shareable:true,
+      presence_observed:raw.presence_observed!==false,
+      role,
+      annot:raw.annot?{...raw.annot}:(role?{role}:{}),
+      synthetic:false,
+    };
+    localByName.set(name,entry);
+    localEntries.push(entry);
+  }
+  if(!localEntries.length)return snapshot;
+
+  const rawMachines=Array.isArray(snapshot.machines)?snapshot.machines:[];
+  const syntheticLocalMachineIds=new Set();
+  const remoteMachines=[];
+  const remoteMachineIds=new Set();
+  for(const machine of rawMachines){
+    if(!machine||!machine.id)continue;
+    if(machine.isLocal){
+      syntheticLocalMachineIds.add(machine.id);
+      continue;
+    }
+    if(machine.shareable===false||remoteMachineIds.has(machine.id))continue;
+    remoteMachineIds.add(machine.id);
+    remoteMachines.push(machine);
+  }
+
+  const rawAgents=Array.isArray(snapshot.agents)?snapshot.agents:[];
+  const syntheticLocalByKey=new Map();
+  const remoteEntries=[];
+  for(const agent of rawAgents){
+    if(!agent||agent.shareable===false)continue;
+    const key=peerPartyKeyOf(agent,activeFixture);
+    if(agent.isLocal||syntheticLocalMachineIds.has(agent.machine_id)){
+      if(key)syntheticLocalByKey.set(key,agent);
+      continue;
+    }
+    if(!remoteMachineIds.has(agent.machine_id))continue;
+    remoteEntries.push(agent);
+  }
+
+  const focusName=String((localContext&&localContext.focusName)||'');
+  const rankAnchor=entry=>[
+    entry.running===true?0:1,
+    entry.running===true&&entry.act_state==='work'?0:1,
+    focusName&&entry.name===focusName?0:1,
+    entry.name,
+  ];
+  const defaultAnchor=localEntries.slice().sort((a,b)=>{
+    const ra=rankAnchor(a),rb=rankAnchor(b);
+    return (ra[0]-rb[0])||(ra[1]-rb[1])||(ra[2]-rb[2])||ra[3].localeCompare(rb[3]);
+  })[0];
+
+  function isSyntheticLocalParty(partyObj,key){
+    if(key&&syntheticLocalByKey.has(key))return true;
+    if(!partyObj||typeof partyObj!=='object')return false;
+    const mid=partyObj.machine_id||partyObj.mail_instance_id||(partyObj.party&&partyObj.party.mail_instance_id)||'';
+    if(mid&&syntheticLocalMachineIds.has(mid))return true;
+    return partyObj.isLocal===true;
+  }
+  function mapSyntheticLocal(partyObj,key){
+    const syn=syntheticLocalByKey.get(key)||partyObj;
+    const synName=syn&&syn.name?String(syn.name):'';
+    if(synName&&localByName.has(synName))return localByName.get(synName);
+    return defaultAnchor;
+  }
+
+  const rawMessages=Array.isArray(snapshot.messages)?snapshot.messages:[];
+  const remappedMessages=[];
+  for(const msg of rawMessages){
+    if(!peerCountsInGraph(msg,activeFixture))continue;
+    const origSenderKey=peerPartyKeyOf(msg.sender_party||msg,activeFixture);
+    const senderIsSynLocal=isSyntheticLocalParty(msg.sender_party||msg,origSenderKey);
+    const mappedSender=senderIsSynLocal?mapSyntheticLocal(msg.sender_party||msg,origSenderKey):null;
+    const nextSenderParty=mappedSender?{
+      party:mappedSender.party,
+      party_key:mappedSender.party_key,
+      name:mappedSender.name,
+      qualified_name:mappedSender.qualified_name,
+      machine_id:mappedSender.machine_id,
+      machine_name:mappedSender.machine_name,
+      machine_slug:mappedSender.machine_slug,
+      machine_glyph:mappedSender.machine_glyph,
+      machine_glyph_id:mappedSender.machine_glyph_id,
+      isLocal:true,
+    }:msg.sender_party;
+    const nextRecipients=[];
+    for(const rec of (Array.isArray(msg.recipients)?msg.recipients:[])){
+      const origRecKey=peerPartyKeyOf(rec&&rec.party?rec.party:rec,activeFixture);
+      const recIsSynLocal=isSyntheticLocalParty(rec,origRecKey);
+      if(senderIsSynLocal&&recIsSynLocal)continue;
+      const mappedRec=recIsSynLocal?mapSyntheticLocal(rec,origRecKey):null;
+      nextRecipients.push(mappedRec?{
+        ...rec,
+        name:mappedRec.name,
+        party:mappedRec.party,
+        party_key:mappedRec.party_key,
+        qualified_name:mappedRec.qualified_name,
+        machine_id:mappedRec.machine_id,
+        machine_name:mappedRec.machine_name,
+        machine_slug:mappedRec.machine_slug,
+        machine_glyph:mappedRec.machine_glyph,
+        machine_glyph_id:mappedRec.machine_glyph_id,
+        isLocal:true,
+        _origPartyKey:origRecKey,
+        _origParty:rec,
+        _remapped:true,
+      }:{
+        ...rec,
+        _origPartyKey:origRecKey,
+        _origParty:rec,
+      });
+    }
+    if(!nextRecipients.length)continue;
+    remappedMessages.push({
+      ...msg,
+      sender:mappedSender?mappedSender.name:msg.sender,
+      sender_party:nextSenderParty,
+      recipients:nextRecipients,
+      _origSenderKey:origSenderKey,
+      _origSenderParty:msg.sender_party||null,
+      _remapped:Boolean(mappedSender||nextRecipients.some(r=>r._remapped)),
+    });
+  }
+
+  const localEdges=[];
+  for(const spawn of (Array.isArray(localContext&&localContext.spawnEdges)?localContext.spawnEdges:[])){
+    if(!spawn||!spawn.parent||!spawn.child||spawn.parent===spawn.child)continue;
+    const parentEntry=localByName.get(String(spawn.parent));
+    const childEntry=localByName.get(String(spawn.child));
+    if(!parentEntry||!childEntry)continue;
+    localEdges.push({
+      a:parentEntry.party_key,
+      b:childEntry.party_key,
+      isSpawn:true,
+      parentKey:parentEntry.party_key,
+      childKey:childEntry.party_key,
+      parentName:parentEntry.name,
+      childName:childEntry.name,
+      count:0,
+      latestTs:0,
+      latestSubject:'',
+      live:false,
+    });
+  }
+  for(const mail of (Array.isArray(localContext&&localContext.mailEdges)?localContext.mailEdges:[])){
+    if(!mail||!mail.a||!mail.b||mail.a===mail.b)continue;
+    const entryA=localByName.get(String(mail.a));
+    const entryB=localByName.get(String(mail.b));
+    if(!entryA||!entryB)continue;
+    localEdges.push({
+      a:entryA.party_key,
+      b:entryB.party_key,
+      isLocalMail:true,
+      count:Math.max(1,Number(mail.count)||1),
+      latestTs:Number(mail.latestTs)||0,
+      latestSubject:String(mail.latestSubject||'').trim(),
+      live:Boolean(mail.live),
+    });
+  }
+
+  return {
+    ...snapshot,
+    machines:[localMachine,...remoteMachines],
+    agents:[...localEntries,...remoteEntries],
+    messages:remappedMessages,
+    local_edges:localEdges,
+    hasLiveLocal:true,
+  };
+}
+
 /* Build a strictly filtered multi-machine model:
    - Excludes every non-shareable machine, agent, and message.
    - Keys every node by typed party_key so same-name agents stay distinct.
-   - Aggregates ONLY delivered shareable messages (`countsInGraph === true`). */
+   - Aggregates ONLY delivered shareable messages (`countsInGraph === true`),
+     plus real intra-machine live edges when composed with live local agents. */
 function buildPeerGraphModel(snapshot,fixture){
   const activeFixture=fixture||(root&&root.OrreryPeerFixture)||null;
   const rawMachines=Array.isArray(snapshot&&snapshot.machines)?snapshot.machines:[];
@@ -283,9 +511,22 @@ function buildPeerGraphModel(snapshot,fixture){
       const pk=peerPairKey(senderKey,recipientKey);
       const [a,b]=senderKey.localeCompare(recipientKey)<=0?[senderKey,recipientKey]:[recipientKey,senderKey];
       const existing=edgeMap.get(pk);
+      const origAKey=msg._origSenderKey||senderKey;
+      const origBKey=recipient._origPartyKey||recipientKey;
+      const origPairKey=origAKey&&origBKey?peerPairKey(origAKey,origBKey):'';
+      const origPair=msg._remapped&&origPairKey?{
+        key:origPairKey,
+        aKey:origAKey,
+        bKey:origBKey,
+        aParty:msg._origSenderParty||null,
+        bParty:recipient._origParty||null,
+      }:null;
       if(existing){
         existing.count+=1;
         existing.messageIds.push(msg.id);
+        if(origPair&&!existing.origPairs.some(p=>p.key===origPair.key)){
+          existing.origPairs.push(origPair);
+        }
         if(ts>=existing.latestTs){
           existing.latestTs=ts;
           existing.latestSubject=subject;
@@ -295,9 +536,61 @@ function buildPeerGraphModel(snapshot,fixture){
         edgeMap.set(pk,{
           key:pk,a,b,count:1,latestTs:ts,latestSubject:subject,
           crossMachine:agentA.machine_id!==agentB.machine_id,
+          isLocalOnly:false,
+          isSpawn:false,
+          isLocalMail:false,
+          live:false,
+          remapped:Boolean(msg._remapped),
+          origPairs:origPair?[origPair]:[],
           messageIds:[msg.id],
         });
       }
+    }
+  }
+  const rawLocalEdges=Array.isArray(snapshot&&snapshot.local_edges)?snapshot.local_edges:[];
+  for(const item of rawLocalEdges){
+    if(!item||!item.a||!item.b||item.a===item.b)continue;
+    const agentLeft=agentByKey.get(item.a),agentRight=agentByKey.get(item.b);
+    if(!agentLeft||!agentRight||!agentLeft.isLocal||!agentRight.isLocal)continue;
+    const pk=peerPairKey(item.a,item.b);
+    const [a,b]=item.a.localeCompare(item.b)<=0?[item.a,item.b]:[item.b,item.a];
+    const existing=edgeMap.get(pk);
+    if(existing){
+      if(item.isSpawn){
+        existing.isSpawn=true;
+        existing.parentKey=item.parentKey||item.a;
+        existing.childKey=item.childKey||item.b;
+        existing.parentName=item.parentName||agentLeft.name;
+        existing.childName=item.childName||agentRight.name;
+      }
+      if(item.isLocalMail){
+        existing.isLocalMail=true;
+        existing.count=Math.max(existing.count,Number(item.count)||1);
+        if(item.live)existing.live=true;
+        if((Number(item.latestTs)||0)>=existing.latestTs&&item.latestSubject){
+          existing.latestTs=Number(item.latestTs)||0;
+          existing.latestSubject=item.latestSubject;
+        }
+      }
+    }else{
+      edgeMap.set(pk,{
+        key:pk,a,b,
+        count:Number(item.count)||0,
+        latestTs:Number(item.latestTs)||0,
+        latestSubject:String(item.latestSubject||''),
+        crossMachine:false,
+        isLocalOnly:true,
+        isSpawn:Boolean(item.isSpawn),
+        parentKey:item.isSpawn?(item.parentKey||item.a):null,
+        childKey:item.isSpawn?(item.childKey||item.b):null,
+        parentName:item.isSpawn?(item.parentName||agentLeft.name):null,
+        childName:item.isSpawn?(item.childName||agentRight.name):null,
+        isLocalMail:Boolean(item.isLocalMail),
+        live:Boolean(item.live),
+        remapped:false,
+        origPairs:[],
+        messageIds:[],
+      });
     }
   }
   const edges=[...edgeMap.values()].sort((x,y)=>x.key.localeCompare(y.key));
@@ -1092,9 +1385,29 @@ function solvePeerHierarchyLayout(model,options={}){
 
   const bodies=[];
   const bodiesByMachine=new Map(machines.map(m=>[m.id,[]]));
+  const spawnParentByKey=new Map();
+  for(const edge of model.edges||[]){
+    if(edge.isSpawn&&edge.parentKey&&edge.childKey){
+      spawnParentByKey.set(edge.childKey,edge.parentKey);
+    }
+  }
   const machineBlocks=[];
   for(const machine of machines){
-    const members=model.agentsByMachine.get(machine.id)||[];
+    const rawMembers=model.agentsByMachine.get(machine.id)||[];
+    const memberSet=new Set(rawMembers.map(a=>a.party_key));
+    const depthOf=key=>{
+      let d=0,cur=key;
+      const seen=new Set([cur]);
+      while(spawnParentByKey.has(cur)){
+        const p=spawnParentByKey.get(cur);
+        if(!memberSet.has(p)||seen.has(p))break;
+        seen.add(p);cur=p;d+=1;
+      }
+      return d;
+    };
+    const members=rawMembers.slice().sort((a,b)=>depthOf(a.party_key)-depthOf(b.party_key)||
+      String(a.name||'').localeCompare(String(b.name||''))||
+      String(a.party_key||'').localeCompare(String(b.party_key||'')));
     const cols=compact?Math.min(2,members.length):Math.min(3,members.length);
     let maxW=metrics.captionWidth;
     const widths=members.map(agent=>{
@@ -1340,14 +1653,17 @@ function layoutPeerMiniGraph(snapshot,prefs,dimensions,fixture){
 }
 
 const peerGraph=Object.freeze({
+  LOCAL_MACHINE_ID:PEER_LOCAL_MACHINE_ID,
   CLOUD_STYLES:PEER_CLOUD_STYLES,
   PHONE_GRAPH_MODES:PEER_PHONE_MODES,
   PATTERN_DASH:PEER_PATTERN_DASH,
+  localPartyKey:localPeerPartyKey,
   pairKey:peerPairKey,
   partyKeyOf:peerPartyKeyOf,
   countsInGraph:peerCountsInGraph,
   validCloudStyle:validPeerCloudStyle,
   validPhoneMode:validPeerPhoneMode,
+  composePeerGraphSnapshot,
   buildPeerGraphModel,
   computeMachineCloud,
   placeCloudLabels,
