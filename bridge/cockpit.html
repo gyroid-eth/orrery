@@ -1734,6 +1734,11 @@
     padding:8px 14px;border-bottom:1px solid var(--hair);
     background:var(--panel);color:var(--amber);font-size:12px;line-height:1.4;
   }
+  /* Suppress the right-rail Goo layer's floating drop-shadow while closed on
+     Warm Paper so no grey blur bleeds past the header divider into the graph. */
+  html[data-color-theme="light"] #gooWrap:not(.is-open):not(:has(.goo-anchor.toasting)) .goo-layer{
+    filter:url(#goo-filter);
+  }
 </style>
 <link rel="stylesheet" href="theme_light.css">
 <link rel="stylesheet" href="button_language.css">

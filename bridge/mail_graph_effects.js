@@ -686,6 +686,530 @@ function smoothClosedHullPath(poly){
   parts.push('Z');
   return parts.join(' ');
 }
+function polygonSignedArea(pts){
+  let area=0;
+  const n=pts.length;
+  for(let i=0;i<n;i++){
+    const a=pts[i],b=pts[(i+1)%n];
+    area+=a.x*b.y-b.x*a.y;
+  }
+  return area*0.5;
+}
+function ensurePositiveArea(pts){
+  if(pts.length<3)return pts.slice();
+  return polygonSignedArea(pts)<0?pts.slice().reverse():pts.slice();
+}
+function dedupeClosePoints(pts,minDist=1){
+  if(!pts||pts.length<3)return (pts||[]).slice();
+  const out=[pts[0]];
+  for(let i=1;i<pts.length;i++){
+    const prev=out[out.length-1];
+    if(Math.hypot(pts[i].x-prev.x,pts[i].y-prev.y)>=minDist)out.push(pts[i]);
+  }
+  while(out.length>3&&Math.hypot(out[out.length-1].x-out[0].x,out[out.length-1].y-out[0].y)<minDist){
+    out.pop();
+  }
+  return out;
+}
+function closedPerimeter(pts){
+  let total=0;
+  const n=pts.length;
+  for(let i=0;i<n;i++){
+    const a=pts[i],b=pts[(i+1)%n];
+    total+=Math.hypot(b.x-a.x,b.y-a.y);
+  }
+  return total;
+}
+function resampleClosedLoop(pts,count){
+  const n=pts.length;
+  if(n<3||count<3)return pts.slice();
+  const cum=[0];
+  for(let i=0;i<n;i++){
+    const a=pts[i],b=pts[(i+1)%n];
+    cum.push(cum[i]+Math.hypot(b.x-a.x,b.y-a.y));
+  }
+  const total=cum[n];
+  if(total<1e-6)return pts.slice();
+  const out=[];
+  let seg=0;
+  for(let k=0;k<count;k++){
+    const target=(k*total)/count;
+    while(seg<n-1&&cum[seg+1]<target)seg++;
+    const segLen=cum[seg+1]-cum[seg];
+    const t=segLen>1e-6?(target-cum[seg])/segLen:0;
+    const a=pts[seg],b=pts[(seg+1)%n];
+    out.push({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t});
+  }
+  return out;
+}
+function taubinSmoothClosed(pts,iterations=4,lambda=0.5,mu=-0.52){
+  let cur=pts.map(p=>({x:p.x,y:p.y}));
+  const n=cur.length;
+  if(n<4)return cur;
+  const pass=(arr,weight)=>{
+    const next=new Array(n);
+    for(let i=0;i<n;i++){
+      const prev=arr[(i+n-1)%n],p=arr[i],nxt=arr[(i+1)%n];
+      const lx=(prev.x+nxt.x)*0.5-p.x;
+      const ly=(prev.y+nxt.y)*0.5-p.y;
+      next[i]={x:p.x+weight*lx,y:p.y+weight*ly};
+    }
+    return next;
+  };
+  for(let it=0;it<iterations;it++){
+    cur=pass(cur,lambda);
+    cur=pass(cur,mu);
+  }
+  return cur;
+}
+function offsetSmoothLoop(pts,delta,smoothPasses=0){
+  const oriented=ensurePositiveArea(pts);
+  const n=oriented.length;
+  if(n<3||!delta)return oriented;
+  const out=new Array(n);
+  for(let i=0;i<n;i++){
+    const prev=oriented[(i+n-1)%n],curr=oriented[i],next=oriented[(i+1)%n];
+    const e1x=curr.x-prev.x,e1y=curr.y-prev.y,l1=Math.hypot(e1x,e1y)||1;
+    const e2x=next.x-curr.x,e2y=next.y-curr.y,l2=Math.hypot(e2x,e2y)||1;
+    // Outward normal for positive-area (screen-CW) loop is (ey/l, -ex/l)
+    const n1x=e1y/l1,n1y=-e1x/l1;
+    const n2x=e2y/l2,n2y=-e2x/l2;
+    let nx=n1x+n2x,ny=n1y+n2y;
+    const nl=Math.hypot(nx,ny);
+    if(nl<1e-4){nx=n1x;ny=n1y;}
+    else{nx/=nl;ny/=nl;}
+    out[i]={x:curr.x+nx*delta,y:curr.y+ny*delta};
+  }
+  return smoothPasses>0?taubinSmoothClosed(out,smoothPasses,0.45,-0.47):out;
+}
+function pointInPolygon(px,py,poly){
+  let inside=false;
+  const n=poly.length;
+  for(let i=0,j=n-1;i<n;j=i++){
+    const xi=poly[i].x,yi=poly[i].y;
+    const xj=poly[j].x,yj=poly[j].y;
+    if(((yi>py)!==(yj>py))&&(px<((xj-xi)*(py-yi))/((yj-yi)||1e-9)+xi)){
+      inside=!inside;
+    }
+  }
+  return inside;
+}
+function minDistToClosedPolyline(px,py,poly){
+  let bestSq=Infinity;
+  const n=poly.length;
+  for(let i=0;i<n;i++){
+    const a=poly[i],b=poly[(i+1)%n];
+    const dSq=pointToSegmentDistSq(px,py,a.x,a.y,b.x,b.y);
+    if(dSq<bestSq)bestSq=dSq;
+  }
+  return Math.sqrt(bestSq);
+}
+function segmentsToSvgPath(segs){
+  if(!segs||!segs.length)return '';
+  const fmt=v=>Number(v.toFixed(2));
+  const parts=[`M ${fmt(segs[0].p0.x)} ${fmt(segs[0].p0.y)}`];
+  for(const s of segs){
+    parts.push(`C ${fmt(s.c1.x)} ${fmt(s.c1.y)} ${fmt(s.c2.x)} ${fmt(s.c2.y)} ${fmt(s.p3.x)} ${fmt(s.p3.y)}`);
+  }
+  parts.push('Z');
+  return parts.join(' ');
+}
+function shiftCubicSegments(segs,dx,dy){
+  if(!segs||!segs.length)return null;
+  return segs.map(s=>({
+    p0:{x:s.p0.x+dx,y:s.p0.y+dy},
+    c1:{x:s.c1.x+dx,y:s.c1.y+dy},
+    c2:{x:s.c2.x+dx,y:s.c2.y+dy},
+    p3:{x:s.p3.x+dx,y:s.p3.y+dy},
+  }));
+}
+function evalCubicBezier(s,t){
+  const mt=1-t,mt2=mt*mt,t2=t*t;
+  return {
+    x:mt2*mt*s.p0.x+3*mt2*t*s.c1.x+3*mt*t2*s.c2.x+t2*t*s.p3.x,
+    y:mt2*mt*s.p0.y+3*mt2*t*s.c1.y+3*mt*t2*s.c2.y+t2*t*s.p3.y,
+  };
+}
+function sampleCubicSegments(segs,stepsPerSeg=6){
+  const pts=[];
+  for(const s of segs){
+    for(let k=0;k<stepsPerSeg;k++){
+      pts.push(evalCubicBezier(s,k/stepsPerSeg));
+    }
+  }
+  return pts;
+}
+/* Exact periodic centripetal Catmull-Rom spline (alpha=0.5) -> cubic Bezier C segments. */
+function catmullRomClosedSegments(pts,alpha=0.5){
+  const clean=dedupeClosePoints(pts,0.5);
+  const n=clean.length;
+  if(n<3)return [];
+  const segs=[];
+  const knot=(a,b)=>Math.pow(Math.max(1e-4,Math.hypot(b.x-a.x,b.y-a.y)),alpha);
+  for(let i=0;i<n;i++){
+    const p0=clean[(i+n-1)%n];
+    const p1=clean[i];
+    const p2=clean[(i+1)%n];
+    const p3=clean[(i+2)%n];
+    const d01=knot(p0,p1),d12=knot(p1,p2),d23=knot(p2,p3);
+    const d02=d01+d12,d13=d12+d23;
+    const m1x=d12*((p1.x-p0.x)/d01-(p2.x-p0.x)/d02+(p2.x-p1.x)/d12);
+    const m1y=d12*((p1.y-p0.y)/d01-(p2.y-p0.y)/d02+(p2.y-p1.y)/d12);
+    const m2x=d12*((p2.x-p1.x)/d12-(p3.x-p1.x)/d13+(p3.x-p2.x)/d23);
+    const m2y=d12*((p2.y-p1.y)/d12-(p3.y-p1.y)/d13+(p3.y-p2.y)/d23);
+    segs.push({
+      p0:p1,
+      c1:{x:p1.x+m1x/3,y:p1.y+m1y/3},
+      c2:{x:p2.x-m2x/3,y:p2.y-m2y/3},
+      p3:p2,
+    });
+  }
+  return segs;
+}
+/* Collect key points of every node's portrait + caption so cloud contours
+   guarantee clean outward clearance around portraits, rings, and text. */
+function nodeEnclosureCheckPoints(nodes,metrics){
+  const pts=[];
+  for(const node of nodes){
+    const box=nodeFootprint(node,metrics);
+    pts.push(
+      {x:box.left,y:box.top},{x:box.right,y:box.top},
+      {x:box.right,y:box.bottom},{x:box.left,y:box.bottom},
+      {x:node.x,y:box.top},{x:node.x,y:box.bottom},
+      {x:box.left,y:(box.top+box.bottom)/2},{x:box.right,y:(box.top+box.bottom)/2},
+    );
+  }
+  return pts;
+}
+/* Smooth periodic Catmull-Rom fallback loop if Marching Squares yields no loop. */
+function buildSplineLoopCloud(nodes,metrics,hullPad){
+  const pad=hullPad+7;
+  let ctrl=[];
+  if(nodes.length===1){
+    const b=nodeFootprint(nodes[0],metrics);
+    const cx=(b.left+b.right)/2,cy=(b.top+b.bottom)/2;
+    const rx=b.width/2+pad+6,ry=b.height/2+pad+5;
+    for(let i=0;i<8;i++){
+      const a=(i*2*Math.PI)/8;
+      ctrl.push({x:cx+Math.cos(a)*rx,y:cy+Math.sin(a)*ry});
+    }
+  }else if(nodes.length===2){
+    const a=nodes[0],b=nodes[1];
+    const ba=nodeFootprint(a,metrics),bb=nodeFootprint(b,metrics);
+    const ca={x:(ba.left+ba.right)/2,y:(ba.top+ba.bottom)/2};
+    const cb={x:(bb.left+bb.right)/2,y:(bb.top+bb.bottom)/2};
+    const mid={x:(ca.x+cb.x)/2,y:(ca.y+cb.y)/2};
+    const dx=cb.x-ca.x,dy=cb.y-ca.y,dist=Math.hypot(dx,dy)||1;
+    const ux=dx/dist,uy=dy/dist,nx=-uy,ny=ux;
+    const maxRx=Math.max(ba.width,bb.width)/2+pad+3;
+    const maxRy=Math.max(ba.height,bb.height)/2+pad+3;
+    const extU=Math.abs(ux)*maxRx+Math.abs(uy)*maxRy;
+    const extN=Math.abs(nx)*maxRx+Math.abs(ny)*maxRy;
+    const halfLen=dist/2+extU*0.92;
+    const halfWid=extN*1.06;
+    const count=10;
+    for(let i=0;i<count;i++){
+      const ang=(i*2*Math.PI)/count;
+      const cu=Math.cos(ang),cn=Math.sin(ang);
+      const su=Math.sign(cu)*Math.pow(Math.abs(cu),0.88);
+      const sn=Math.sign(cn)*Math.pow(Math.abs(cn),0.92);
+      ctrl.push({
+        x:mid.x+ux*(su*halfLen)+nx*(sn*halfWid),
+        y:mid.y+uy*(su*halfLen)+ny*(sn*halfWid),
+      });
+    }
+  }else{
+    const ellPts=[];
+    for(const node of nodes){
+      const b=nodeFootprint(node,metrics);
+      const cx=(b.left+b.right)/2,cy=(b.top+b.bottom)/2;
+      const rx=b.width/2+pad+3,ry=b.height/2+pad+2;
+      for(let i=0;i<12;i++){
+        const ang=(i*2*Math.PI)/12;
+        ellPts.push({x:cx+Math.cos(ang)*rx,y:cy+Math.sin(ang)*ry});
+      }
+    }
+    const hull=ensurePositiveArea(convexHull(ellPts));
+    const perim=closedPerimeter(hull);
+    const knotCount=Math.max(8,Math.min(12,Math.round(perim/64)));
+    ctrl=resampleClosedLoop(hull,knotCount);
+    ctrl=taubinSmoothClosed(ctrl,3,0.42,-0.38);
+    ctrl=offsetSmoothLoop(ctrl,4,0);
+  }
+  ctrl=ensurePositiveArea(ctrl);
+
+  const checkPts=nodeEnclosureCheckPoints(nodes,metrics);
+  const minClear=Math.max(10,hullPad*0.82);
+  let cx=0,cy=0;
+  for(const p of ctrl){cx+=p.x;cy+=p.y;}
+  cx/=ctrl.length;cy/=ctrl.length;
+
+  for(let iter=0;iter<3;iter++){
+    const testSegs=catmullRomClosedSegments(ctrl,0.5);
+    const testSampled=sampleCubicSegments(testSegs,6);
+    let maxScale=1;
+    for(const pt of checkPts){
+      const inside=pointInPolygon(pt.x,pt.y,testSampled);
+      const dist=minDistToClosedPolyline(pt.x,pt.y,testSampled);
+      if(!inside||dist<minClear){
+        const deficit=inside?(minClear-dist):(dist+minClear);
+        const radial=Math.max(20,Math.hypot(pt.x-cx,pt.y-cy));
+        const need=1+(deficit+2.5)/radial;
+        if(need>maxScale)maxScale=need;
+      }
+    }
+    if(maxScale<=1)break;
+    ctrl=ctrl.map(p=>({x:cx+(p.x-cx)*maxScale,y:cy+(p.y-cy)*maxScale}));
+  }
+  const finalKnotCount=Math.max(8,ctrl.length);
+  ctrl=ensurePositiveArea(resampleClosedLoop(ctrl,finalKnotCount));
+  ctrl=taubinSmoothClosed(ctrl,2,0.36,-0.34);
+
+  const outerSegments=catmullRomClosedSegments(ctrl,0.5);
+  const innerCtrl=offsetSmoothLoop(ctrl,-5.5,1);
+  const innerSegments=polygonSignedArea(innerCtrl)>200?catmullRomClosedSegments(innerCtrl,0.5):null;
+  const sampled=sampleCubicSegments(outerSegments,6);
+  return {outerSegments,innerSegments,sampled};
+}
+/* Marching Squares iso-contour extractor returning closed loops (screen coords). */
+function extractMarchingSquaresLoops(grid,cols,rows,originX,originY,cell,threshold){
+  const at=(gx,gy)=>grid[gy*(cols+1)+gx];
+  const interp=(a,b,va,vb)=>{
+    const denom=vb-va;
+    const t=Math.abs(denom)<1e-9?0.5:Math.max(0.02,Math.min(0.98,(threshold-va)/denom));
+    return a+(b-a)*t;
+  };
+  const edgePts=new Map();
+  const adj=new Map();
+  const addEdge=(k1,p1,k2,p2)=>{
+    if(k1===k2)return;
+    if(!edgePts.has(k1))edgePts.set(k1,p1);
+    if(!edgePts.has(k2))edgePts.set(k2,p2);
+    let a1=adj.get(k1);
+    if(!a1){a1=[];adj.set(k1,a1);}
+    a1.push(k2);
+    let a2=adj.get(k2);
+    if(!a2){a2=[];adj.set(k2,a2);}
+    a2.push(k1);
+  };
+  const hPt=(gx,gy)=>({
+    key:`H:${gx},${gy}`,
+    pt:{x:interp(originX+gx*cell,originX+(gx+1)*cell,at(gx,gy),at(gx+1,gy)),y:originY+gy*cell},
+  });
+  const vPt=(gx,gy)=>({
+    key:`V:${gx},${gy}`,
+    pt:{x:originX+gx*cell,y:interp(originY+gy*cell,originY+(gy+1)*cell,at(gx,gy),at(gx,gy+1))},
+  });
+
+  for(let gy=0;gy<rows;gy++){
+    for(let gx=0;gx<cols;gx++){
+      const vTL=at(gx,gy),vTR=at(gx+1,gy),vBR=at(gx+1,gy+1),vBL=at(gx,gy+1);
+      const mask=(vTL>=threshold?8:0)|(vTR>=threshold?4:0)|(vBR>=threshold?2:0)|(vBL>=threshold?1:0);
+      if(mask===0||mask===15)continue;
+      let pairs;
+      if(mask===5){
+        const center=(vTL+vTR+vBR+vBL)*0.25;
+        pairs=center>=threshold?[[3,0],[2,1]]:[[3,2],[0,1]];
+      }else if(mask===10){
+        const center=(vTL+vTR+vBR+vBL)*0.25;
+        pairs=center>=threshold?[[0,1],[3,2]]:[[3,0],[2,1]];
+      }else{
+        switch(mask){
+          case 1:case 14:pairs=[[3,2]];break;
+          case 2:case 13:pairs=[[2,1]];break;
+          case 3:case 12:pairs=[[3,1]];break;
+          case 4:case 11:pairs=[[0,1]];break;
+          case 6:case 9:pairs=[[0,2]];break;
+          case 7:case 8:pairs=[[3,0]];break;
+          default:pairs=[];
+        }
+      }
+      const side=idx=>{
+        if(idx===0)return hPt(gx,gy);
+        if(idx===1)return vPt(gx+1,gy);
+        if(idx===2)return hPt(gx,gy+1);
+        return vPt(gx,gy);
+      };
+      for(const [eA,eB] of pairs){
+        const sA=side(eA),sB=side(eB);
+        addEdge(sA.key,sA.pt,sB.key,sB.pt);
+      }
+    }
+  }
+
+  const visited=new Set();
+  const loops=[];
+  for(const startKey of adj.keys()){
+    if(visited.has(startKey))continue;
+    const loop=[];
+    let prev=null,curr=startKey;
+    let guard=adj.size+4;
+    while(curr&&guard-->0){
+      if(visited.has(curr))break;
+      visited.add(curr);
+      loop.push(edgePts.get(curr));
+      const nbrs=adj.get(curr)||[];
+      let next=null;
+      for(const nb of nbrs){
+        if(nb!==prev&&!visited.has(nb)){next=nb;break;}
+      }
+      prev=curr;
+      curr=next;
+    }
+    if(loop.length>=6)loops.push(loop);
+  }
+  return loops;
+}
+/* Soft nebula organic cloud geometry (`soft-hull` default):
+   Anisotropic Gaussian metaball potential field per node (portrait + caption) +
+   MST single-component bond bridges + high-res Marching Squares + Taubin smoothing +
+   exact periodic centripetal Catmull-Rom cubic Beziers. */
+function buildMetaballCloud(nodes,metrics,hullPad){
+  const threshold=0.44;
+  const pad=hullPad+2;
+  const baseKernels=[];
+  const nodeCenters=[];
+  for(const node of nodes){
+    const b=nodeFootprint(node,metrics);
+    const hw=b.width*0.5;
+    const portraitR=metrics.portraitRadius||12;
+    const captionCy=node.y+metrics.captionTop+metrics.captionHeight*0.44;
+    const boxCy=(b.top+b.bottom)*0.5;
+    nodeCenters.push({x:node.x,y:boxCy,node});
+    // Portrait lobe: circular soft pillow hugging the portrait medallion + ring
+    const psx=Math.max(portraitR+pad*0.92,22);
+    const psy=Math.max(metrics.nodeAbove+pad*0.72,22);
+    baseKernels.push({x:node.x,y:node.y-1,sx:psx,sy:psy,w:1.0});
+    // Caption lobe: wider rounded base hugging name + role text without ballooning
+    const csx=Math.max((hw+pad*0.82)/1.05,23);
+    const csy=Math.max((metrics.captionHeight*0.56+pad*0.86)/1.04,17);
+    baseKernels.push({x:node.x,y:captionCy,sx:csx,sy:csy,w:0.96});
+  }
+
+  // Build Euclidean Minimum Spanning Tree over nodes to prevent disconnected islands.
+  const mstEdges=[];
+  if(nodeCenters.length>=2){
+    const inTree=new Array(nodeCenters.length).fill(false);
+    inTree[0]=true;
+    for(let added=1;added<nodeCenters.length;added++){
+      let bestU=-1,bestV=-1,bestD=Infinity;
+      for(let u=0;u<nodeCenters.length;u++){
+        if(!inTree[u])continue;
+        for(let v=0;v<nodeCenters.length;v++){
+          if(inTree[v])continue;
+          const d=Math.hypot(nodeCenters[u].x-nodeCenters[v].x,nodeCenters[u].y-nodeCenters[v].y);
+          if(d<bestD){bestD=d;bestU=u;bestV=v;}
+        }
+      }
+      if(bestV>=0){
+        inTree[bestV]=true;
+        mstEdges.push([nodeCenters[bestU],nodeCenters[bestV],bestD]);
+      }
+    }
+  }
+
+  const evalKernels=(kernels,x,y)=>{
+    let sum=0;
+    for(let i=0;i<kernels.length;i++){
+      const k=kernels[i];
+      const dx=(x-k.x)/k.sx,dy=(y-k.y)/k.sy;
+      const q=dx*dx+dy*dy;
+      if(q<14)sum+=k.w*Math.exp(-0.5*q);
+    }
+    return sum;
+  };
+
+  const makeKernels=bondBoost=>{
+    const kernels=baseKernels.slice();
+    for(const [u,v,dist] of mstEdges){
+      const steps=Math.max(1,Math.ceil(dist/20));
+      const waistSigma=Math.max(15,Math.min(23,dist*0.23));
+      for(let s=1;s<=steps;s++){
+        const t=s/(steps+1);
+        const mx=u.x+(v.x-u.x)*t;
+        const my=u.y+(v.y-u.y)*t;
+        const curVal=evalKernels(baseKernels,mx,my);
+        const targetVal=threshold*1.52*bondBoost;
+        if(curVal<targetVal){
+          kernels.push({
+            x:mx,y:my,sx:waistSigma,sy:waistSigma,
+            w:Math.max(0.26,(targetVal-curVal)*1.08),
+          });
+        }
+      }
+    }
+    return kernels;
+  };
+
+  // Compute grid domain with generous padding so field decays below threshold on every border.
+  let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity,maxSig=26;
+  for(const k of baseKernels){
+    if(k.x<minX)minX=k.x;
+    if(k.x>maxX)maxX=k.x;
+    if(k.y<minY)minY=k.y;
+    if(k.y>maxY)maxY=k.y;
+    if(k.sx>maxSig)maxSig=k.sx;
+    if(k.sy>maxSig)maxSig=k.sy;
+  }
+  const gridPad=maxSig*2.4+16;
+  const originX=minX-gridPad,originY=minY-gridPad;
+  const spanX=(maxX-minX)+gridPad*2;
+  const spanY=(maxY-minY)+gridPad*2;
+  const cell=Math.max(2.4,Math.min(3.5,Math.max(spanX,spanY)/96));
+  const cols=Math.ceil(spanX/cell);
+  const rows=Math.ceil(spanY/cell);
+
+  let bestLoop=null;
+  for(let attempt=0;attempt<3;attempt++){
+    const bondBoost=1+attempt*0.38;
+    const kernels=makeKernels(bondBoost);
+    const grid=new Float32Array((cols+1)*(rows+1));
+    for(let gy=0;gy<=rows;gy++){
+      const wy=originY+gy*cell;
+      const rowOff=gy*(cols+1);
+      for(let gx=0;gx<=cols;gx++){
+        grid[rowOff+gx]=evalKernels(kernels,originX+gx*cell,wy);
+      }
+    }
+    const loops=extractMarchingSquaresLoops(grid,cols,rows,originX,originY,cell,threshold);
+    if(!loops.length)continue;
+    let largest=null,largestArea=-1;
+    for(const lp of loops){
+      const a=Math.abs(polygonSignedArea(lp));
+      if(a>largestArea){largestArea=a;largest=lp;}
+    }
+    if(largest){
+      const oriented=ensurePositiveArea(largest);
+      const allInside=nodeCenters.every(nc=>pointInPolygon(nc.x,nc.y,oriented));
+      bestLoop=oriented;
+      if(allInside)break;
+    }
+  }
+
+  if(!bestLoop||bestLoop.length<6){
+    return buildSplineLoopCloud(nodes,metrics,hullPad);
+  }
+
+  // Anti-jaggy pipeline: uniform dense resample -> non-shrinking Taubin smoothing ->
+  // clean knot resample -> periodic centripetal Catmull-Rom cubic Bezier segments.
+  const perim1=closedPerimeter(bestLoop);
+  const denseCount=Math.max(32,Math.min(110,Math.round(perim1/8.5)));
+  let smooth=resampleClosedLoop(bestLoop,denseCount);
+  smooth=taubinSmoothClosed(smooth,6,0.5,-0.52);
+  const perim2=closedPerimeter(smooth);
+  const knotCount=Math.max(20,Math.min(56,Math.round(perim2/15.5)));
+  const knots=ensurePositiveArea(resampleClosedLoop(smooth,knotCount));
+
+  const outerSegments=catmullRomClosedSegments(knots,0.5);
+  const innerKnots=offsetSmoothLoop(knots,-3.8,3);
+  const outerArea=Math.abs(polygonSignedArea(knots));
+  const innerArea=polygonSignedArea(innerKnots);
+  const innerSegments=(innerArea>Math.max(180,outerArea*0.42))
+    ?catmullRomClosedSegments(innerKnots,0.5)
+    :null;
+  const sampled=sampleCubicSegments(outerSegments,5);
+  return {outerSegments,innerSegments,sampled};
+}
 function polygonBBox(poly){
   let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
   for(const p of poly){
@@ -871,7 +1395,17 @@ function computeMachineCloud(machine,nodes,cloudStyle,options={}){
   };
 
   let collisionPolygon=outerHull;
-  if(style==='orbit-ring'){
+  let outerSegments=null,innerSegments=null;
+  let pathD=smoothClosedHullPath(outerHull);
+  let innerPathD=smoothClosedHullPath(innerHull);
+  if(style==='soft-hull'){
+    const built=buildMetaballCloud(nodes,metrics,hullPad);
+    outerSegments=built.outerSegments;
+    innerSegments=built.innerSegments;
+    pathD=segmentsToSvgPath(outerSegments);
+    innerPathD=innerSegments?segmentsToSvgPath(innerSegments):'';
+    collisionPolygon=convexHull(built.sampled);
+  }else if(style==='orbit-ring'){
     collisionPolygon=ellipseToPolygon(ellipse.cx,ellipse.cy,ellipse.rx,ellipse.ry,20);
   }else if(style==='tinted-band'){
     collisionPolygon=rectToPolygon({
@@ -881,7 +1415,9 @@ function computeMachineCloud(machine,nodes,cloudStyle,options={}){
   }
   const shapeBBox=polygonBBox(collisionPolygon);
   const patternId=machine.pattern_id||(machine.isLocal?'solid':'dashed');
-  const dashArray=PEER_PATTERN_DASH[patternId]!=null?PEER_PATTERN_DASH[patternId]:PEER_PATTERN_DASH.dashed;
+  const dashArray=style==='soft-hull'
+    ?''
+    :(PEER_PATTERN_DASH[patternId]!=null?PEER_PATTERN_DASH[patternId]:PEER_PATTERN_DASH.dashed);
   const statusHint=machine.connection&&machine.connection.directory_stale
     ?'Directory stale'
     :(machine.connection&&machine.connection.state==='degraded'?'Waiting for contact':'');
@@ -902,8 +1438,10 @@ function computeMachineCloud(machine,nodes,cloudStyle,options={}){
     bbox:shapeBBox,
     hull:outerHull,
     collisionPolygon,
-    pathD:smoothClosedHullPath(outerHull),
-    innerPathD:smoothClosedHullPath(innerHull),
+    outerSegments,
+    innerSegments,
+    pathD,
+    innerPathD,
     ellipse,
     innerEllipse,
     bandRect,
@@ -1505,7 +2043,11 @@ function separateCloudPolygons(machines,bodiesByMachine,cloudStyle,metrics,hullP
 }
 
 function finalizePeerLayout(model,bodies,bodiesByMachine,cloudStyle,mode,metrics,hullPad,options){
-  separateCloudPolygons(model.machines,bodiesByMachine,cloudStyle,metrics,hullPad,options.compact?14:18);
+  const isNebulaCloud=cloudStyle==='soft-hull';
+  const cloudSepMargin=isNebulaCloud
+    ?(options.compact?20:24)
+    :(options.compact?14:18);
+  separateCloudPolygons(model.machines,bodiesByMachine,cloudStyle,metrics,hullPad,cloudSepMargin);
   const nodesByKey=new Map(bodies.map(b=>[b.key,b]));
   const clouds=model.machines.map(machine=>computeMachineCloud(
     machine,bodiesByMachine.get(machine.id)||[],cloudStyle,{metrics,hullPad}));
@@ -1533,7 +2075,9 @@ function finalizePeerLayout(model,bodies,bodiesByMachine,cloudStyle,mode,metrics
       });
     }
   }
-  const margin=options.compact?12:14;
+  const margin=isNebulaCloud
+    ?(options.compact?24:28)
+    :(options.compact?12:14);
   const contentW=Math.max(120,maxX-minX);
   const contentH=Math.max(90,maxY-minY);
   const targetW=Math.max(220,Number(options.width)||280);
@@ -1797,7 +2341,9 @@ function shiftCloud(cloud,dx,dy){
   const shiftPts=pts=>pts.map(p=>({x:p.x+dx,y:p.y+dy}));
   const hull=shiftPts(cloud.hull);
   const collisionPolygon=shiftPts(cloud.collisionPolygon);
-  const innerHull=offsetConvexPolygon(hull,-6.5);
+  const outerSegments=cloud.outerSegments?shiftCubicSegments(cloud.outerSegments,dx,dy):null;
+  const innerSegments=cloud.innerSegments?shiftCubicSegments(cloud.innerSegments,dx,dy):null;
+  const innerHull=outerSegments?null:offsetConvexPolygon(hull,-6.5);
   return {
     ...cloud,
     centroid:{x:cloud.centroid.x+dx,y:cloud.centroid.y+dy},
@@ -1809,8 +2355,12 @@ function shiftCloud(cloud,dx,dy){
     },
     hull,
     collisionPolygon,
-    pathD:smoothClosedHullPath(hull),
-    innerPathD:smoothClosedHullPath(innerHull),
+    outerSegments,
+    innerSegments,
+    pathD:outerSegments?segmentsToSvgPath(outerSegments):smoothClosedHullPath(hull),
+    innerPathD:outerSegments
+      ?(innerSegments?segmentsToSvgPath(innerSegments):'')
+      :smoothClosedHullPath(innerHull),
     ellipse:{...cloud.ellipse,cx:cloud.ellipse.cx+dx,cy:cloud.ellipse.cy+dy},
     innerEllipse:{...cloud.innerEllipse,cx:cloud.innerEllipse.cx+dx,cy:cloud.innerEllipse.cy+dy},
     bandRect:{...cloud.bandRect,x:cloud.bandRect.x+dx,y:cloud.bandRect.y+dy},
@@ -1871,6 +2421,7 @@ const peerGraph=Object.freeze({
   convexHull,
   smoothClosedHullPath,
   convexPolygonGap,
+  pointInPolygon,
   polygonsOverlap,
   rectsOverlap,
   segmentIntersectsRect,

@@ -70,11 +70,14 @@ def test_js_syntax_and_static_contracts():
     css = ORRERY_CSS.read_text(encoding="utf-8")
     for token in (
         ".peer-cloud--soft-hull",
+        ".peer-cloud-def--soft-hull",
+        ".peer-cloud-label--soft-hull",
         ".peer-cloud--orbit-ring",
         ".peer-cloud--tinted-band",
         ".peer-cloud--dashed-contour",
         ".peer-cloud-label-pill",
         ".peer-pattern-dotted",
+        ".peer-agent-status-badge",
     ):
         assert token in css
 
@@ -1107,3 +1110,326 @@ def test_browser_reduced_motion_shows_arrival_subject_with_peer_preview_on(brows
         "subjectText": "Preview off reduced check",
         "cometCount": 0,
     }
+
+
+def test_cloud_styles_contract_has_only_canonical_four_and_soft_hull_is_borderless_metaball():
+    """CLOUD_STYLES stays at the canonical 4 options; default soft-hull uses borderless metaball geometry."""
+    data = run_node(
+        """
+        const fixtureStyles = F.CLOUD_STYLES.map(item => item.value);
+        const graphStyles = [...PG.CLOUD_STYLES];
+        const fallbackUnknown = PG.validCloudStyle('cloud-c-vignette');
+        const snap = F.visibleSnapshot({ enabled: true });
+        const composed = PG.composePeerGraphSnapshot(snap, {
+          agents: [
+            { name: 'LeadAlpha', running: true, act_state: 'work', annot: { role: 'Coordinator' } },
+            { name: 'WorkerOne', running: true, act_state: 'wait', parent_agent: 'LeadAlpha', annot: { role: 'Worker' } },
+            { name: 'WorkerTwo', running: true, act_state: 'wait', parent_agent: 'LeadAlpha', annot: { role: 'Reviewer' } },
+            { name: 'WorkerThree', running: true, act_state: 'work', parent_agent: 'LeadAlpha', annot: { role: 'Builder' } },
+            { name: 'WorkerFour', running: true, act_state: 'wait', parent_agent: 'WorkerOne', annot: { role: 'Tester' } },
+            { name: 'WorkerFive', running: true, act_state: 'wait', parent_agent: 'WorkerTwo', annot: { role: 'Analyst' } },
+          ],
+          spawnEdges: [
+            { parent: 'LeadAlpha', child: 'WorkerOne' },
+            { parent: 'LeadAlpha', child: 'WorkerTwo' },
+            { parent: 'LeadAlpha', child: 'WorkerThree' },
+            { parent: 'WorkerOne', child: 'WorkerFour' },
+            { parent: 'WorkerTwo', child: 'WorkerFive' },
+          ],
+          mailEdges: [
+            { a: 'LeadAlpha', b: 'WorkerOne', count: 1, latestTs: 1765000100, latestSubject: 'Build check', live: false },
+          ],
+          focusName: 'LeadAlpha',
+        }, F);
+
+        const checks = [];
+        for (const dims of [
+          { name: 'desktop', width: 320, height: 220, compact: false, mode: 'network' },
+          { name: 'phone', width: 360, height: 240, compact: true, mode: 'network' },
+        ]) {
+          const out = PG.layoutPeerMiniGraph(composed, { cloudStyle: 'soft-hull', phoneGraph: 'network' }, dims, F);
+          const cloudById = new Map(out.clouds.map(c => [c.machineId, c]));
+          let outsideNodes = 0;
+          let outsideFootprints = 0;
+          for (const node of out.nodes.values()) {
+            const c = cloudById.get(node.machineId);
+            const fp = PG.nodeFootprint(node, out.metrics);
+            if (!c || !PG.pointInPolygon(node.x, node.y, c.collisionPolygon)) outsideNodes++;
+            if (!c || fp.left < c.bbox.left - 2 || fp.right > c.bbox.right + 2 ||
+                fp.top < c.bbox.top - 2 || fp.bottom > c.bbox.bottom + 2) {
+              outsideFootprints++;
+            }
+          }
+          const minViewMargin = Math.min(
+            ...out.clouds.flatMap(c => [
+              c.bbox.left, c.bbox.top, out.width - c.bbox.right, out.height - c.bbox.bottom,
+            ])
+          );
+          checks.push({
+            name: dims.name,
+            cloudNames: out.clouds.map(c => c.machineName).sort(),
+            allCubicBezier: out.clouds.every(c => c.pathD.includes(' C ') && Array.isArray(c.outerSegments) && c.outerSegments.length >= 8),
+            allDashEmpty: out.clouds.every(c => c.dashArray === ''),
+            minCloudGap: out.physicsMetrics.minCloudGap,
+            minViewMargin,
+            outsideNodes,
+            outsideFootprints,
+          });
+        }
+        const orbitOut = PG.layoutPeerMiniGraph(composed, { cloudStyle: 'orbit-ring', phoneGraph: 'network' }, { width: 320, height: 220 }, F);
+        const orbitRemoteDashes = orbitOut.clouds.filter(c => !c.isLocal).map(c => c.dashArray);
+
+        console.log(JSON.stringify({
+          fixtureStyles,
+          graphStyles,
+          defaultStyle: F.DEFAULTS.cloudStyle,
+          fallbackUnknown,
+          checks,
+          orbitRemoteDashes,
+        }));
+        """
+    )
+    canonical = ["soft-hull", "orbit-ring", "tinted-band", "dashed-contour"]
+    assert data["fixtureStyles"] == canonical
+    assert data["graphStyles"] == canonical
+    assert data["defaultStyle"] == "soft-hull"
+    assert data["fallbackUnknown"] == "soft-hull"
+    for forbidden in (
+        "soft-hull-rounded",
+        "soft-hull-spline",
+        "soft-hull-metaball",
+        "cloud-c-vignette",
+        "cloud-c-glass",
+        "cloud-c-halo",
+    ):
+        assert forbidden not in data["fixtureStyles"]
+        assert forbidden not in data["graphStyles"]
+    for row in data["checks"]:
+        assert row["cloudNames"] == ["Cluster", "This machine", "Workstation"], row
+        assert row["allCubicBezier"] is True, row
+        assert row["allDashEmpty"] is True, row
+        assert row["minCloudGap"] >= 18.0, row
+        assert row["minViewMargin"] >= 20.0, row
+        assert row["outsideNodes"] == 0, row
+        assert row["outsideFootprints"] == 0, row
+    assert all(bool(d) for d in data["orbitRemoteDashes"])
+
+
+def test_browser_soft_hull_zero_dashes_solid_rings_containment_and_light_theme(browser_harness):
+    """Real Cockpit check across Desktop/Phone x Dark/Light for borderless Soft nebula, solid remote rings, containment, and Light theme clarity."""
+    cdp, base_url = browser_harness
+    cdp.call("Emulation.setDeviceMetricsOverride", width=1280, height=820, deviceScaleFactor=1, mobile=False)
+    _navigate_and_ready(cdp, f"{base_url}/cockpit.html")
+
+    matrix_results = []
+    try:
+        for label, vw, vh, mobile, theme in (
+            ("desktop-dark", 1280, 820, False, "dark"),
+            ("desktop-light", 1280, 820, False, "light"),
+            ("phone-dark", 390, 844, True, "dark"),
+            ("phone-light", 390, 844, True, "light"),
+        ):
+            cdp.call("Emulation.setDeviceMetricsOverride", width=vw, height=vh, deviceScaleFactor=2, mobile=mobile)
+            res = cdp.eval(
+                f"""(async () => {{
+                  document.querySelector('.flight-close')?.click();
+                  window.OrreryColorTheme.setPreference({json.dumps(theme)});
+                  window.OrreryPeerFixture.resetSyntheticState();
+                  window.OrreryPeerFixture.setPreference('cloudStyle', 'soft-hull');
+                  window.OrreryPeerFixture.setPreference('phoneGraph', 'network');
+                  window.OrreryPeerFixture.setEnabled(true);
+                  const svg = document.getElementById('orrery');
+                  svg.removeAttribute('hidden');
+                  if ({json.dumps(mobile)}) {{
+                    const launcher = document.querySelector('.mail-phone-launcher');
+                    if (launcher && !document.getElementById('mailRail').classList.contains('mail-phone-open')) {{
+                      launcher.click();
+                    }}
+                  }} else if (document.getElementById('mailRail').classList.contains('mail-phone-open')) {{
+                    document.querySelector('.mail-phone-close')?.click();
+                  }}
+                  const live = [
+                    {{ name: 'LeadAlpha', running: true, act_state: 'work', decode_tps: 38, annot: {{ role: 'Coordinator' }} }},
+                    {{ name: 'WorkerOne', running: true, act_state: 'wait', parent_agent: 'LeadAlpha', annot: {{ role: 'Worker' }} }},
+                    {{ name: 'WorkerTwo', running: true, act_state: 'wait', parent_agent: 'LeadAlpha', annot: {{ role: 'Reviewer' }} }},
+                    {{ name: 'WorkerThree', running: true, act_state: 'work', parent_agent: 'LeadAlpha', annot: {{ role: 'Builder' }} }},
+                    {{ name: 'WorkerFour', running: true, act_state: 'wait', parent_agent: 'WorkerOne', annot: {{ role: 'Tester' }} }},
+                    {{ name: 'WorkerFive', running: true, act_state: 'wait', parent_agent: 'WorkerTwo', annot: {{ role: 'Analyst' }} }},
+                  ];
+                  document.dispatchEvent(new CustomEvent('oc:agents', {{ detail: {{ agents: live }} }}));
+                  window.dispatchEvent(new Event('resize'));
+                  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+                  const hasDash = el => {{
+                    const attr = (el.getAttribute('stroke-dasharray') || '').trim();
+                    const comp = getComputedStyle(el).strokeDasharray;
+                    return (attr !== '' && attr !== 'none') || (comp && comp !== 'none' && comp !== '0px');
+                  }};
+
+                  const cloudDashed = [...svg.querySelectorAll('.peer-cloud *')].filter(hasDash).length;
+                  const labelDashed = [...svg.querySelectorAll('.peer-cloud-label *')].filter(hasDash).length;
+                  const ringDashed = [...svg.querySelectorAll('.peer-agent .peer-agent-ring, .peer-agent .mini-lineage-ring')].filter(hasDash).length;
+
+                  const cloudInfo = [...svg.querySelectorAll('.peer-cloud')].map(el => {{
+                    const veil = el.querySelector('.peer-cloud-nebula-veil');
+                    const core = el.querySelector('.peer-cloud-nebula-core');
+                    const filterId = (veil?.getAttribute('filter') || '').replace(/^url\\(#|\\)$/g, '');
+                    const filterEl = filterId ? svg.querySelector('#' + CSS.escape(filterId)) : null;
+                    const bbox = el.getBBox();
+                    const fx = filterEl ? Number(filterEl.getAttribute('x')) : 0;
+                    const fy = filterEl ? Number(filterEl.getAttribute('y')) : 0;
+                    const fw = filterEl ? Number(filterEl.getAttribute('width')) : 0;
+                    const fh = filterEl ? Number(filterEl.getAttribute('height')) : 0;
+                    const gradId = (veil?.getAttribute('fill') || '').replace(/^url\\(#|\\)$/g, '');
+                    const stop0 = gradId ? svg.querySelector('#' + CSS.escape(gradId) + ' .peer-nebula-veil-0') : null;
+                    return {{
+                      id: el.dataset.machineId,
+                      name: el.dataset.machineName,
+                      hasVeil: Boolean(veil),
+                      hasCore: Boolean(core),
+                      veilStroke: veil ? getComputedStyle(veil).stroke : '',
+                      coreStroke: core ? getComputedStyle(core).stroke : '',
+                      filterPadLeft: filterEl ? (bbox.x - fx) : -1,
+                      filterPadTop: filterEl ? (bbox.y - fy) : -1,
+                      filterPadRight: filterEl ? ((fx + fw) - (bbox.x + bbox.width)) : -1,
+                      filterPadBottom: filterEl ? ((fy + fh) - (bbox.y + bbox.height)) : -1,
+                      veilStop0Opacity: stop0 ? parseFloat(getComputedStyle(stop0).stopOpacity) : 0,
+                      bbox: {{ x: bbox.x, y: bbox.y, width: bbox.width, height: bbox.height }},
+                    }};
+                  }});
+
+                  const labelPillStrokes = [...svg.querySelectorAll('.peer-cloud-label-pill')].map(el => getComputedStyle(el).stroke);
+
+                  // Verify every node and caption sits inside its owning cloud bbox
+                  const cloudBoxById = new Map(cloudInfo.map(c => [c.id, c.bbox]));
+                  let outsideCloudCount = 0;
+                  const ringStrokesByTone = {{}};
+                  for (const nodeEl of svg.querySelectorAll('.peer-agent')) {{
+                    const cb = cloudBoxById.get(nodeEl.dataset.machineId);
+                    const hit = nodeEl.querySelector('.orrery-hit');
+                    const cap = nodeEl.querySelector('foreignObject');
+                    const cx = Number(hit.getAttribute('cx')), cy = Number(hit.getAttribute('cy'));
+                    const capX = Number(cap.getAttribute('x')), capY = Number(cap.getAttribute('y'));
+                    const capW = Number(cap.getAttribute('width')), capH = Number(cap.getAttribute('height'));
+                    if (!cb || cx < cb.x || cx > cb.x + cb.width || cy < cb.y || cy > cb.y + cb.height ||
+                        capX + capW * 0.5 < cb.x || capX + capW * 0.5 > cb.x + cb.width ||
+                        capY + capH > cb.y + cb.height + 6) {{
+                      outsideCloudCount++;
+                    }}
+                    const ring = nodeEl.querySelector('.peer-agent-ring');
+                    const tone = nodeEl.dataset.toneToken;
+                    if (!nodeEl.classList.contains('is-presence-unknown') && !nodeEl.classList.contains('is-address-unconfirmed')) {{
+                      ringStrokesByTone[tone] = getComputedStyle(ring).stroke;
+                    }}
+                  }}
+
+                  const deltaEl = svg.querySelector('.peer-agent[data-agent="Delta"][data-remote="1"]');
+                  const horizonEl = svg.querySelector('.peer-agent[data-agent="HorizonPlannerAlpha"][data-remote="1"]');
+                  const gooLayer = document.getElementById('gooLayer');
+                  const gooFilter = gooLayer ? getComputedStyle(gooLayer).filter : '';
+                  const svgBg = getComputedStyle(svg).backgroundImage;
+
+                  return {{
+                    label: {json.dumps(label)},
+                    theme: document.documentElement.dataset.colorTheme || 'dark',
+                    cloudDashed,
+                    labelDashed,
+                    ringDashed,
+                    cloudInfo,
+                    labelPillStrokes,
+                    outsideCloudCount,
+                    ringStrokesByTone,
+                    deltaStatus: {{
+                      mutedClass: Boolean(deltaEl?.classList.contains('is-presence-unknown')),
+                      badge: Boolean(deltaEl?.querySelector('.peer-agent-status-badge.is-unobserved')),
+                      aria: deltaEl?.getAttribute('aria-label') || '',
+                    }},
+                    horizonStatus: {{
+                      unconfirmedClass: Boolean(horizonEl?.classList.contains('is-address-unconfirmed')),
+                      badge: Boolean(horizonEl?.querySelector('.peer-agent-status-badge.is-unconfirmed')),
+                      aria: horizonEl?.getAttribute('aria-label') || '',
+                    }},
+                    gooFilter,
+                    svgBg,
+                  }};
+                }})()"""
+            )
+            matrix_results.append(res)
+
+        # Also check Planetarium + alternate styles keep remote rings solid and OFF has zero clouds
+        cdp.call("Emulation.setDeviceMetricsOverride", width=1280, height=820, deviceScaleFactor=1, mobile=False)
+        extra = cdp.eval(
+            """(async () => {
+              if (document.getElementById('mailRail').classList.contains('mail-phone-open')) {
+                document.querySelector('.mail-phone-close')?.click();
+              }
+              window.OrreryPeerFixture.setPreference('cloudStyle', 'soft-hull');
+              window.OrreryRail.openPlanetarium();
+              await new Promise(requestAnimationFrame);
+              const pSvg = document.querySelector('#planetariumOverlay .planetarium-svg');
+              const hasDash = el => {
+                const attr = (el.getAttribute('stroke-dasharray') || '').trim();
+                const comp = getComputedStyle(el).strokeDasharray;
+                return (attr !== '' && attr !== 'none') || (comp && comp !== 'none' && comp !== '0px');
+              };
+              const planetDashed = {
+                clouds: [...pSvg.querySelectorAll('.peer-cloud *')].filter(hasDash).length,
+                labels: [...pSvg.querySelectorAll('.peer-cloud-label *')].filter(hasDash).length,
+                rings: [...pSvg.querySelectorAll('.peer-agent .peer-agent-ring')].filter(hasDash).length,
+              };
+              window.OrreryRail.closePlanetarium();
+
+              // Alternate cloud styles still render cleanly while keeping remote agent rings solid
+              const altRingDashed = {};
+              const svg = document.getElementById('orrery');
+              for (const st of ['orbit-ring', 'tinted-band', 'dashed-contour']) {
+                window.OrreryPeerFixture.setPreference('cloudStyle', st);
+                await new Promise(requestAnimationFrame);
+                altRingDashed[st] = [...svg.querySelectorAll('.peer-agent .peer-agent-ring')].filter(hasDash).length;
+              }
+              window.OrreryPeerFixture.setPreference('cloudStyle', 'soft-hull');
+              window.OrreryPeerFixture.setEnabled(false);
+              window.OrreryColorTheme.setPreference('dark');
+              await new Promise(requestAnimationFrame);
+              return {
+                planetDashed,
+                altRingDashed,
+                offClouds: svg.querySelectorAll('.peer-cloud').length,
+              };
+            })()"""
+        )
+    finally:
+        cdp.call("Emulation.setDeviceMetricsOverride", width=1280, height=820, deviceScaleFactor=1, mobile=False)
+
+    by_label = {r["label"]: r for r in matrix_results}
+    for r in matrix_results:
+        tag = r["label"]
+        assert r["cloudDashed"] == 0, f"{tag}: dashed cloud elements found"
+        assert r["labelDashed"] == 0, f"{tag}: dashed label elements found"
+        assert r["ringDashed"] == 0, f"{tag}: dashed agent rings found"
+        assert r["outsideCloudCount"] == 0, f"{tag}: node/caption escaped owning cloud"
+        assert r["svgBg"] == "none", f"{tag}: unexpected radial gradient background"
+        assert len(r["cloudInfo"]) == 3, tag
+        assert {c["name"] for c in r["cloudInfo"]} == {"This machine", "Workstation", "Cluster"}, tag
+        for c in r["cloudInfo"]:
+            assert c["hasVeil"] and c["hasCore"], f"{tag}/{c['name']}"
+            assert c["veilStroke"] == "none" and c["coreStroke"] == "none", f"{tag}/{c['name']}"
+            assert min(c["filterPadLeft"], c["filterPadTop"], c["filterPadRight"], c["filterPadBottom"]) >= 40.0, f"{tag}/{c['name']}"
+        assert all(s == "none" for s in r["labelPillStrokes"]), f"{tag}: pill stroke not none"
+        # Three distinct solid machine hues on portrait rings (local amber, workstation teal, cluster lavender)
+        assert len(set(r["ringStrokesByTone"].values())) == 3, f"{tag}: {r['ringStrokesByTone']}"
+        assert r["deltaStatus"]["mutedClass"] is True and r["deltaStatus"]["badge"] is True
+        assert "activity unobserved" in r["deltaStatus"]["aria"].lower()
+        assert r["horizonStatus"]["unconfirmedClass"] is True and r["horizonStatus"]["badge"] is True
+        assert "confirmation expired" in r["horizonStatus"]["aria"].lower()
+        if "light" in tag:
+            assert "drop-shadow" not in r["gooFilter"], f"{tag}: closed Light Goo layer still has drop-shadow"
+
+    # Light Soft nebula opacity is intentionally lifted above Dark Soft nebula opacity
+    dark_ws = next(c for c in by_label["desktop-dark"]["cloudInfo"] if c["name"] == "Workstation")
+    light_ws = next(c for c in by_label["desktop-light"]["cloudInfo"] if c["name"] == "Workstation")
+    assert light_ws["veilStop0Opacity"] > dark_ws["veilStop0Opacity"]
+
+    assert extra["planetDashed"] == {"clouds": 0, "labels": 0, "rings": 0}
+    assert extra["altRingDashed"] == {"orbit-ring": 0, "tinted-band": 0, "dashed-contour": 0}
+    assert extra["offClouds"] == 0

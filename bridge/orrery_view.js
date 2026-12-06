@@ -1664,9 +1664,28 @@ function measurePeerCaptions(agents,collidingNames,prefs,font,fontScale,compact)
   }
   return widths;
 }
-function drawPeerCloud(layer,cloud,machineStats){
+let peerCloudDefSeq=0;
+function makePeerCloudBlurFilter(defs,id,bbox,stdDeviation,pad){
+  const filter=svgEl('filter',{
+    id,
+    filterUnits:'userSpaceOnUse',
+    x:(bbox.left-pad).toFixed(1),
+    y:(bbox.top-pad).toFixed(1),
+    width:(bbox.width+pad*2).toFixed(1),
+    height:(bbox.height+pad*2).toFixed(1),
+    'color-interpolation-filters':'sRGB',
+  });
+  filter.appendChild(svgEl('feGaussianBlur',{
+    in:'SourceGraphic',
+    stdDeviation:Number(stdDeviation).toFixed(2),
+  }));
+  defs.appendChild(filter);
+  return id;
+}
+function drawPeerCloud(layer,cloud,machineStats,defs=null,large=false){
   const stats=machineStats&&machineStats.get(cloud.machineId);
   const count=stats?stats.visibleAgentCount:cloud.nodeKeys.length;
+  const isSoftHull=cloud.cloudStyle==='soft-hull';
   const group=svgEl('g',{
     class:`peer-cloud peer-cloud--${cloud.cloudStyle} peer-pattern-${cloud.patternId} peer-tone-${cloud.toneToken}`,
     role:'group',
@@ -1679,8 +1698,13 @@ function drawPeerCloud(layer,cloud,machineStats){
     'aria-label':`${cloud.machineName}, ${cloud.isLocal?'this machine':'remote machine'}`+
       `${cloud.statusHint?`, ${cloud.statusHint}`:''}, ${count} visible agents`,
   });
-  const dash=cloud.dashArray;
+  const dash=isSoftHull?'':cloud.dashArray;
   const strokeAttrs=dash?{'stroke-dasharray':dash}:{};
+  const smoothAttrs={'shape-rendering':'geometricPrecision'};
+  const scale=large?1.45:1;
+  const activeDefs=defs||group;
+  const defPrefix=`peer-cloud-${++peerCloudDefSeq}`;
+  const toneCls=`peer-tone-${cloud.toneToken}`;
   if(cloud.cloudStyle==='orbit-ring'){
     const e=cloud.ellipse,ie=cloud.innerEllipse;
     group.appendChild(svgEl('ellipse',{
@@ -1718,17 +1742,64 @@ function drawPeerCloud(layer,cloud,machineStats){
       class:'peer-cloud-stroke',d:cloud.pathD,...strokeAttrs,
     }));
   }else{
-    // Default: soft-hull (smooth rounded organic cloud boundary)
-    group.appendChild(svgEl('path',{
-      class:'peer-cloud-fill',d:cloud.pathD,
-    }));
-    if(cloud.innerPathD){
-      group.appendChild(svgEl('path',{
-        class:'peer-cloud-inner',d:cloud.innerPathD,
-      }));
+    // Default: soft-hull (borderless Soft nebula: metaball silhouette + 2-layer radial gradient + Gaussian feather)
+    const bx=cloud.bbox.left,by=cloud.bbox.top;
+    const bw=Math.max(1,cloud.bbox.width),bh=Math.max(1,cloud.bbox.height);
+    const cxRatio=Math.max(0.32,Math.min(0.68,(cloud.centroid.x-bx)/bw)).toFixed(3);
+    const cyRatio=Math.max(0.32,Math.min(0.68,(cloud.centroid.y-by)/bh)).toFixed(3);
+    const veilFilterId=makePeerCloudBlurFilter(activeDefs,`${defPrefix}-nebula-veil-blur`,cloud.bbox,8.5*scale,72*scale);
+    const coreFilterId=makePeerCloudBlurFilter(activeDefs,`${defPrefix}-nebula-core-blur`,cloud.bbox,5.0*scale,56*scale);
+
+    const veilGradId=`${defPrefix}-nebula-veil-grad`;
+    const veilGrad=svgEl('radialGradient',{
+      id:veilGradId,
+      class:`peer-cloud-def peer-cloud-def--soft-hull ${toneCls}`,
+      gradientUnits:'objectBoundingBox',
+      cx:cxRatio,cy:cyRatio,fx:cxRatio,fy:cyRatio,r:'0.72',
+    });
+    for(const [offset,cls] of [
+      ['0%','peer-nebula-veil-0'],
+      ['38%','peer-nebula-veil-1'],
+      ['72%','peer-nebula-veil-2'],
+      ['100%','peer-nebula-veil-3'],
+    ]){
+      veilGrad.appendChild(svgEl('stop',{offset,class:cls}));
     }
+    activeDefs.appendChild(veilGrad);
+
+    const coreGradId=`${defPrefix}-nebula-core-grad`;
+    const coreGrad=svgEl('radialGradient',{
+      id:coreGradId,
+      class:`peer-cloud-def peer-cloud-def--soft-hull ${toneCls}`,
+      gradientUnits:'objectBoundingBox',
+      cx:cxRatio,cy:cyRatio,fx:cxRatio,fy:cyRatio,r:'0.56',
+    });
+    for(const [offset,cls] of [
+      ['0%','peer-nebula-core-0'],
+      ['26%','peer-nebula-core-1'],
+      ['52%','peer-nebula-core-2'],
+      ['76%','peer-nebula-core-3'],
+      ['100%','peer-nebula-core-4'],
+    ]){
+      coreGrad.appendChild(svgEl('stop',{offset,class:cls}));
+    }
+    activeDefs.appendChild(coreGrad);
+
     group.appendChild(svgEl('path',{
-      class:'peer-cloud-stroke',d:cloud.pathD,...strokeAttrs,
+      class:'peer-cloud-nebula-veil',
+      d:cloud.pathD,
+      fill:`url(#${veilGradId})`,
+      stroke:'none',
+      filter:`url(#${veilFilterId})`,
+      ...smoothAttrs,
+    }));
+    group.appendChild(svgEl('path',{
+      class:'peer-cloud-nebula-core',
+      d:cloud.pathD,
+      fill:`url(#${coreGradId})`,
+      stroke:'none',
+      filter:`url(#${coreFilterId})`,
+      ...smoothAttrs,
     }));
   }
   layer.appendChild(group);
@@ -1737,12 +1808,15 @@ function drawPeerCloud(layer,cloud,machineStats){
 function drawPeerCloudLabel(layer,cloud){
   if(!cloud.label)return null;
   const {x,y,width,height,text,statusHint,ariaLabel}=cloud.label;
+  const isSoftHull=cloud.cloudStyle==='soft-hull';
   const group=svgEl('g',{
-    class:`peer-cloud-label peer-pattern-${cloud.patternId} peer-tone-${cloud.toneToken}`+
+    class:`peer-cloud-label peer-cloud-label--${cloud.cloudStyle}`+
+      ` peer-pattern-${cloud.patternId} peer-tone-${cloud.toneToken}`+
       (statusHint?' is-degraded':''),
     role:'img',
     'data-machine-id':cloud.machineId,
     'data-machine-name':cloud.machineName,
+    'data-cloud-style':cloud.cloudStyle,
     'aria-label':ariaLabel,
   });
   const title=svgEl('title');
@@ -1752,7 +1826,7 @@ function drawPeerCloudLabel(layer,cloud){
     class:'peer-cloud-label-pill',
     x,y,width,height,rx:height/2,ry:height/2,
   };
-  if(cloud.dashArray)pillAttrs['stroke-dasharray']=cloud.dashArray;
+  if(!isSoftHull&&cloud.dashArray)pillAttrs['stroke-dasharray']=cloud.dashArray;
   group.appendChild(svgEl('rect',pillAttrs));
   const labelText=svgEl('text',{
     class:'peer-cloud-label-text',
@@ -1761,7 +1835,15 @@ function drawPeerCloudLabel(layer,cloud){
     'text-anchor':'middle',
     'dominant-baseline':'central',
   });
-  labelText.textContent=text;
+  if(isSoftHull&&cloud.glyph&&text.startsWith(cloud.glyph)){
+    const glyphSpan=svgEl('tspan',{class:'peer-cloud-label-glyph'});
+    glyphSpan.textContent=cloud.glyph;
+    const nameSpan=svgEl('tspan',{class:'peer-cloud-label-name'});
+    nameSpan.textContent=text.slice(cloud.glyph.length);
+    labelText.append(glyphSpan,nameSpan);
+  }else{
+    labelText.textContent=text;
+  }
   group.appendChild(labelText);
   if(statusHint){
     const badge=svgEl('text',{
@@ -1872,9 +1954,15 @@ function drawPeerMiniAgent(target,defs,node,dimensions,prefs,allAgents,colliding
   const fixture=peerFixture();
   const isRemote=agent.isLocal===false;
   const isLiveLocal=!isRemote&&agent.synthetic===false;
+  const toneToken=(machine&&machine.tone_token)||(isRemote?'peer-a':'local');
   const action=isLiveLocal&&OC.pendingAgentAction?OC.pendingAgentAction(agent.name):'';
   const presenceUnknown=agent.presence_observed===false||agent.act_state==='unknown';
-  const isWorking=agent.running===true&&agent.act_state==='work'&&!presenceUnknown&&!action;
+  const isOffline=isRemote&&agent.running===false;
+  const presenceMuted=presenceUnknown||isOffline;
+  const confirmStatus=isRemote&&agent.address_confirmation&&agent.address_confirmation.status
+    ?String(agent.address_confirmation.status):'';
+  const addressUnconfirmed=isRemote&&confirmStatus!==''&&confirmStatus!=='confirmed';
+  const isWorking=agent.running===true&&agent.act_state==='work'&&!presenceMuted&&!action;
   const labelInfo=fixture&&typeof fixture.formatRecipientLabel==='function'
     ?fixture.formatRecipientLabel(agent,{agents:allAgents,localBadge:prefs.localBadge})
     :{name:agent.name,machineName:agent.machine_name||'',glyph:agent.machine_glyph||'',
@@ -1883,19 +1971,27 @@ function drawPeerMiniAgent(target,defs,node,dimensions,prefs,allAgents,colliding
   const portraitRadius=large?20:8.5;
   const ringRadius=large?24:11;
   const role=roleOf(agent);
-  const status=action||(presenceUnknown?'activity unobserved':stateOf(agent));
+  const statusParts=[];
+  if(action)statusParts.push(action);
+  else statusParts.push(presenceMuted?'activity unobserved':stateOf(agent));
+  if(addressUnconfirmed){
+    statusParts.push(confirmStatus==='expired'?'address confirmation expired':'address unconfirmed');
+  }
+  const status=statusParts.join(', ');
   const actionHint=isRemote
     ?`Open Mail for ${agent.qualified_name||agent.name}`
     :(isLiveLocal?`Jump to ${agent.name} on ${agent.machine_name}`:`Select ${agent.name} on ${agent.machine_name}`);
   const ariaLabel=`${labelInfo.ariaLabel}${role?`, ${role}`:''}, ${status}. ${actionHint}`;
 
-  const group=svgEl('g',{
+  const groupAttrs={
     class:'orrery-agent mini-agent peer-agent'+
       (isWorking?' is-working':'')+
       (isRemote?' is-remote':' is-local')+
       (isLiveLocal?' is-live-local':'')+
-      (presenceUnknown?' is-presence-unknown':'')+
+      (presenceMuted?' is-presence-unknown':'')+
+      (addressUnconfirmed?' is-address-unconfirmed':'')+
       (agent.party_key===peerSelectedPartyKey?' is-peer-selected':'')+
+      ` peer-tone-${toneToken}`+
       ` peer-pattern-${agent.machine_pattern_id||(isRemote?'dashed':'solid')}`,
     role:'button',
     tabindex:'0',
@@ -1903,10 +1999,13 @@ function drawPeerMiniAgent(target,defs,node,dimensions,prefs,allAgents,colliding
     'data-party-key':agent.party_key,
     'data-machine-id':agent.machine_id,
     'data-machine-name':agent.machine_name,
+    'data-tone-token':toneToken,
     'data-remote':isRemote?'1':'0',
     'data-synthetic':isLiveLocal?'0':'1',
     'aria-label':ariaLabel,
-  });
+  };
+  if(confirmStatus)groupAttrs['data-confirmation-status']=confirmStatus;
+  const group=svgEl('g',groupAttrs);
   const title=svgEl('title');
   title.textContent=[
     `${agent.machine_glyph||''} ${agent.name} (${agent.machine_name})`.trim(),
@@ -1960,20 +2059,47 @@ function drawPeerMiniAgent(target,defs,node,dimensions,prefs,allAgents,colliding
     face.appendChild(image);
   }
 
-  const ringAttrs={
+  face.appendChild(svgEl('circle',{
     class:'mini-lineage-ring peer-agent-ring',
     cx:x,cy:y,r:ringRadius,
-  };
-  const dash=mailEffects.peerGraph.PATTERN_DASH[agent.machine_pattern_id||'']||'';
-  if(presenceUnknown)ringAttrs['stroke-dasharray']='2 2.5';
-  else if(isRemote&&dash)ringAttrs['stroke-dasharray']=dash;
-  face.appendChild(svgEl('circle',ringAttrs));
+    'shape-rendering':'geometricPrecision',
+  }));
 
   face.appendChild(svgEl('circle',{
     class:'orrery-motion-ring mini-motion-ring',cx:x,cy:y,r:ringRadius+(large?4.5:2.7),
     pathLength:'100',
   }));
   drawProviderBadge(face,agent,x,y,portraitRadius,large?22:13);
+  if(isRemote&&(presenceMuted||addressUnconfirmed)){
+    const bx=x+ringRadius*0.74,by=y-ringRadius*0.74;
+    const badgeLabel=presenceMuted
+      ?(addressUnconfirmed?'Activity unobserved; address unconfirmed':'Activity unobserved')
+      :(confirmStatus==='expired'?'Address confirmation expired':'Address unconfirmed');
+    const badge=svgEl('g',{
+      class:'peer-agent-status-badge '+(presenceMuted?'is-unobserved':'is-unconfirmed'),
+      role:'img',
+      'aria-label':badgeLabel,
+      transform:`translate(${bx.toFixed(2)} ${by.toFixed(2)})`,
+    });
+    const badgeTitle=svgEl('title');
+    badgeTitle.textContent=badgeLabel;
+    badge.appendChild(badgeTitle);
+    if(presenceMuted){
+      badge.appendChild(svgEl('circle',{
+        class:'peer-agent-status-dot',
+        cx:0,cy:0,r:large?4.6:2.6,
+        'shape-rendering':'geometricPrecision',
+      }));
+    }else{
+      const s=large?5.2:3.0;
+      badge.appendChild(svgEl('polygon',{
+        class:'peer-agent-status-dot',
+        points:`0,${-s} ${s},0 0,${s} ${-s},0`,
+        'shape-rendering':'geometricPrecision',
+      }));
+    }
+    face.appendChild(badge);
+  }
   if(isLiveLocal){
     const glyph=stateGlyph(agent);
     if(glyph)drawStateGlyph(face,{glyph,glyphStartedAt:performance.now(),x,y},large);
@@ -2132,7 +2258,7 @@ function renderPeerMini({recenter=false}={}){
   miniSvg.appendChild(defs);
   const cloudLayer=svgEl('g',{class:'orrery-peer-cloud-layer'});
   for(const cloud of peerLayout.clouds){
-    drawPeerCloud(cloudLayer,cloud,peerLayout.machineStats);
+    drawPeerCloud(cloudLayer,cloud,peerLayout.machineStats,defs,false);
   }
   miniSvg.appendChild(cloudLayer);
 
@@ -2219,7 +2345,7 @@ function renderPeerPlanetarium(){
   const defs=svgEl('defs');
   planetSvg.appendChild(defs);
   const cloudLayer=svgEl('g',{class:'orrery-peer-cloud-layer'});
-  for(const cloud of peerLayout.clouds)drawPeerCloud(cloudLayer,cloud,peerLayout.machineStats);
+  for(const cloud of peerLayout.clouds)drawPeerCloud(cloudLayer,cloud,peerLayout.machineStats,defs,true);
   planetSvg.appendChild(cloudLayer);
   const edgeLayer=svgEl('g',{class:'orrery-history-layer'});
   const spawnLayer=svgEl('g',{class:'orrery-spawn-layer'});
