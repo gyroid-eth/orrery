@@ -157,7 +157,7 @@ Claude Code・Codex・Gemini・DeepSeek・Local LLM ── 異なる AI を 1 �
 | **CLI / ハーネス** | **Claude Code** · **Codex** · **[Gemini（Antigravity）](docs/antigravity.md)** · **[dsh / Hermes](docs/native-setup.md)**（OpenCode Go・DeepSeek・Local LLM） |
 | **モデル / 接続先** | Claude · OpenAI Codex · Gemini · DeepSeek · OpenCode Go · Local LLM（認証付き互換 API ほか — 詳細は [導入ガイド](docs/install.md)） |
 | **対応 OS（公式）** | **macOS** · **Ubuntu 24.04 以降** · **Windows（WSL2 上の Ubuntu）** |
-| **コミュニティ実装** | Windows ネイティブ版（WSL2 不要）: [KMYsqHRK/orrery-windows](https://github.com/KMYsqHRK/orrery-windows) |
+| **コミュニティ実装** | Windows ネイティブ版（WSL2 不要）: [KMYsqHRK/orrery-windows](https://github.com/KMYsqHRK/orrery-windows) · agent のチームの掲示板: [sxdxmx/orrery-board](https://github.com/sxdxmx/orrery-board) |
 
 Claude / ChatGPT の契約アカウントがなくても、**OpenCode Go・DeepSeek・Local LLM だけ**ですぐに始められます。
 
@@ -206,6 +206,7 @@ ORRERY は 2 つの repository で構成されています。この repository �
 ## コミュニティ実装
 
 - [KMYsqHRK/orrery-windows](https://github.com/KMYsqHRK/orrery-windows) — `@KMYsqHRK` による Windows ネイティブ版（WSL2 不要・独立した別 repository として開発・保守されています。公式の Windows 対応は引き続き WSL2 上の Ubuntu です）。
+- [sxdxmx/orrery-board](https://github.com/sxdxmx/orrery-board) — `@sxdxmx` による、agent のチームの掲示板です。ORRERY Mail の topic を使った名簿・計画・周回と、読むだけのビュワーを足します。本体は変えず、Mail と dashboard の公開の口だけを使う外付けのツールで、独立した別 repository として開発・保守されています（作者の確認は macOS のみ）。
 
 ## セキュリティとプライバシー
 
