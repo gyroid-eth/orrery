@@ -1735,8 +1735,9 @@
     background:var(--panel);color:var(--amber);font-size:12px;line-height:1.4;
   }
   /* Suppress the right-rail Goo layer's floating drop-shadow while closed on
-     Warm Paper so no grey blur bleeds past the header divider into the graph. */
-  html[data-color-theme="light"] #gooWrap:not(.is-open):not(:has(.goo-anchor.toasting)) .goo-layer{
+     Warm Paper during multi-machine preview so no grey blur bleeds past the
+     header divider into the graph; normal Light mode keeps the default shadow. */
+  html[data-color-theme="light"][data-peer-preview="1"] #gooWrap:not(.is-open):not(:has(.goo-anchor.toasting)) .goo-layer{
     filter:url(#goo-filter);
   }
 </style>
@@ -9901,7 +9902,16 @@ function handleRemoteDraftSend({draft,entries,documentQuote,recipients,replyCont
   if(promptRecipients&&typeof promptRecipients.set==='function')promptRecipients.set([]);
   clearSentDraft(draft,{recordHistory:false});
 }
+function syncPeerPreviewAttr(){
+  if(window.OrreryPeerFixture?.isEnabled()){
+    document.documentElement.setAttribute('data-peer-preview','1');
+  }else{
+    document.documentElement.removeAttribute('data-peer-preview');
+  }
+}
+syncPeerPreviewAttr();
 function syncPeerAgentsRoster(localList){
+  syncPeerPreviewAttr();
   if(peerAgentsRenderer&&typeof peerAgentsRenderer.render==='function'){
     const locals=Array.isArray(localList)?localList:currentAgents;
     peerAgentsRenderer.render({localAgents:locals,rosterEl,beforeNode:rosterPast});
