@@ -1257,7 +1257,7 @@
     var masterCopy = createEl(doc, 'span', 'settings-toggle-copy');
     masterCopy.append(
       createEl(doc, 'span', 'settings-row-name', 'Multi-machine UI preview'),
-      createEl(doc, 'span', 'settings-help', 'Experimental synthetic dataset for cross-machine Mail, Graph, and recipient labels. Off in standard live and Demo sessions.')
+      createEl(doc, 'span', 'settings-help', 'Experimental synthetic dataset for cross-machine Mail, Graph, and recipient labels. Off by default. Shows synthetic agents only; nothing is sent to other machines.')
     );
     var sw = createEl(doc, 'span', 'settings-switch');
     var masterInput = doc.createElement('input');

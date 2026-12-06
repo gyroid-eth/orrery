@@ -375,3 +375,61 @@ def test_cockpit_hooks_prefs_sync_and_static_asset_registration():
     for key in keys:
         assert ob.prefs_key_ok(key), key
         assert key.startswith("oc-settings-peer-"), key
+
+
+def test_peer_preview_settings_help_copy_is_clear_for_live_and_demo():
+    source = FIXTURE.read_text(encoding="utf-8")
+    expected = "Off by default. Shows synthetic agents only; nothing is sent to other machines."
+    assert "Off in standard live and Demo sessions." not in source
+    assert expected in source
+    data = run_node(
+        """
+        class FakeEl {
+          constructor(tag) {
+            this.tagName = tag;
+            this.className = '';
+            this.textContent = '';
+            this.children = [];
+            this.attrs = {};
+            this.hidden = false;
+            this.disabled = false;
+            this.checked = false;
+            this.value = '';
+            this.isConnected = true;
+            this.ownerDocument = doc;
+          }
+          setAttribute(k, v) { this.attrs[k] = String(v); }
+          addEventListener() {}
+          append(...nodes) { this.children.push(...nodes); }
+          replaceChildren(...nodes) { this.children = [...nodes]; }
+          findAll(pred) {
+            const out = pred(this) ? [this] : [];
+            for (const c of this.children) {
+              if (c && typeof c.findAll === 'function') out.push(...c.findAll(pred));
+            }
+            return out;
+          }
+        }
+        const doc = {
+          createElement: tag => new FakeEl(tag),
+          addEventListener() {},
+          removeEventListener() {},
+          dispatchEvent() {},
+        };
+        const desktopHost = new FakeEl('div');
+        F.mountSettingsControls(desktopHost);
+        const phoneHost = new FakeEl('div');
+        F.mountPhoneToggle(phoneHost);
+        const firstDesktopHelp = desktopHost.children[0].findAll(n => n.className === 'settings-help')[0].textContent;
+        const phoneHelp = phoneHost.children[0].findAll(n => n.className === 'settings-help')[0].textContent;
+        console.log(JSON.stringify({
+          hostAttr: desktopHost.attrs['data-settings-rows-host'],
+          firstDesktopHelp,
+          phoneHelp,
+        }));
+        """
+    )
+    assert data["hostAttr"] == "peer-preview"
+    assert expected in data["firstDesktopHelp"]
+    assert "Off in standard live and Demo sessions." not in data["firstDesktopHelp"]
+    assert "Off in standard live and Demo sessions." not in data["phoneHelp"]
