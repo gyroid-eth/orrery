@@ -61,6 +61,18 @@
     rev=data.rev;
     if(announce&&changed.length){
       document.dispatchEvent(new CustomEvent('oc:prefs-changed',{detail:{keys:changed}}));
+      if(changed.some(function(key){return key.indexOf('oc-settings-peer-')===0;})){
+        var fx=window.OrreryPeerFixture;
+        var prefs=fx&&typeof fx.getPreferences==='function'?fx.getPreferences():null;
+        document.dispatchEvent(new CustomEvent('oc:peer-preview-changed',{
+          detail:{
+            enabled:Boolean(prefs?prefs.enabled:store.getItem('oc-settings-peer-preview')==='1'),
+            prefs:prefs,
+            keys:changed,
+            source:'prefs_sync',
+          },
+        }));
+      }
     }
   }
 

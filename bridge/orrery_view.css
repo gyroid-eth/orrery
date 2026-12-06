@@ -292,3 +292,324 @@
   stroke-linejoin:round;
   pointer-events:none;
 }
+
+/* ── Multi-machine preview Mini Graph: Soft nebula default, cloud variants & phone support ── */
+.peer-preview-graph{
+  touch-action:pan-x pan-y;
+}
+.miniorrery.peer-preview-graph.telemetry-network,
+html[data-color-theme="light"] .miniorrery.peer-preview-graph.telemetry-network{
+  background:none;
+}
+.orrery-peer-cloud-layer,.orrery-peer-label-layer{pointer-events:none}
+.peer-cloud,.peer-cloud-label,.peer-cloud-def,.peer-agent{
+  --peer-cloud-rgb:148 163 184;
+  --peer-cloud-ink-rgb:184 196 212;
+  --peer-cloud-presence:1;
+}
+.peer-tone-local{
+  --peer-cloud-rgb:242 182 90;
+  --peer-cloud-ink-rgb:248 202 122;
+  --peer-cloud-presence:1.24;
+}
+.peer-tone-peer-a{
+  --peer-cloud-rgb:98 194 202;
+  --peer-cloud-ink-rgb:128 214 222;
+  --peer-cloud-presence:1;
+}
+.peer-tone-peer-b{
+  --peer-cloud-rgb:164 152 234;
+  --peer-cloud-ink-rgb:188 178 246;
+  --peer-cloud-presence:1;
+}
+
+.peer-cloud-fill,.peer-cloud-inner,.peer-cloud-stroke,.peer-cloud-accent-bar{
+  vector-effect:non-scaling-stroke;
+}
+.peer-cloud-fill{
+  fill:rgb(var(--peer-cloud-rgb) / .105);
+  stroke:none;
+}
+.peer-cloud-inner{
+  fill:none;
+  stroke:rgb(var(--peer-cloud-rgb) / .15);
+  stroke-width:1;
+}
+.peer-cloud-stroke{
+  fill:none;
+  stroke:rgb(var(--peer-cloud-rgb) / .62);
+  stroke-width:1.5;
+  stroke-linejoin:round;
+}
+.peer-pattern-dotted .peer-cloud-stroke,
+.peer-pattern-dotted .peer-cloud-label-pill,
+.peer-pattern-dotted .peer-cloud-inner{
+  stroke-linecap:round;
+}
+.peer-pattern-dashed .peer-cloud-stroke,
+.peer-pattern-dashed .peer-cloud-label-pill{
+  stroke-linecap:butt;
+}
+
+/* Variant: soft-hull (default · Soft nebula: borderless layered radial gradient + Gaussian feather) */
+.peer-cloud--soft-hull .peer-cloud-nebula-veil,
+.peer-cloud--soft-hull .peer-cloud-nebula-core{
+  stroke:none;
+  stroke-width:0;
+}
+.peer-cloud-def--soft-hull .peer-nebula-veil-0{
+  stop-color:rgb(var(--peer-cloud-rgb));
+  stop-opacity:calc(.145 * var(--peer-cloud-presence,1));
+}
+.peer-cloud-def--soft-hull .peer-nebula-veil-1{
+  stop-color:rgb(var(--peer-cloud-rgb));
+  stop-opacity:calc(.122 * var(--peer-cloud-presence,1));
+}
+.peer-cloud-def--soft-hull .peer-nebula-veil-2{
+  stop-color:rgb(var(--peer-cloud-rgb));
+  stop-opacity:calc(.084 * var(--peer-cloud-presence,1));
+}
+.peer-cloud-def--soft-hull .peer-nebula-veil-3{
+  stop-color:rgb(var(--peer-cloud-rgb));
+  stop-opacity:calc(.044 * var(--peer-cloud-presence,1));
+}
+.peer-cloud-def--soft-hull .peer-nebula-core-0{
+  stop-color:rgb(var(--peer-cloud-rgb));
+  stop-opacity:calc(.125 * var(--peer-cloud-presence,1));
+}
+.peer-cloud-def--soft-hull .peer-nebula-core-1{
+  stop-color:rgb(var(--peer-cloud-rgb));
+  stop-opacity:calc(.095 * var(--peer-cloud-presence,1));
+}
+.peer-cloud-def--soft-hull .peer-nebula-core-2{
+  stop-color:rgb(var(--peer-cloud-rgb));
+  stop-opacity:calc(.052 * var(--peer-cloud-presence,1));
+}
+.peer-cloud-def--soft-hull .peer-nebula-core-3{
+  stop-color:rgb(var(--peer-cloud-rgb));
+  stop-opacity:calc(.016 * var(--peer-cloud-presence,1));
+}
+.peer-cloud-def--soft-hull .peer-nebula-core-4{
+  stop-color:rgb(var(--peer-cloud-rgb));
+  stop-opacity:0;
+}
+
+/* Variant: orbit-ring */
+.peer-cloud--orbit-ring .peer-cloud-fill{
+  fill:rgb(var(--peer-cloud-rgb) / .055);
+}
+.peer-cloud--orbit-ring .peer-cloud-inner{
+  stroke:rgb(var(--peer-cloud-rgb) / .24);
+  stroke-width:.9;
+  stroke-dasharray:2 5;
+}
+.peer-cloud--orbit-ring .peer-cloud-stroke{
+  stroke:rgb(var(--peer-cloud-rgb) / .72);
+  stroke-width:1.6;
+}
+
+/* Variant: tinted-band */
+.peer-cloud--tinted-band .peer-cloud-fill{
+  fill:rgb(var(--peer-cloud-rgb) / .135);
+}
+.peer-cloud--tinted-band .peer-cloud-accent-bar{
+  fill:rgb(var(--peer-cloud-rgb) / .72);
+  stroke:none;
+}
+.peer-cloud--tinted-band .peer-cloud-stroke{
+  stroke:rgb(var(--peer-cloud-rgb) / .56);
+  stroke-width:1.4;
+}
+
+/* Variant: dashed-contour */
+.peer-cloud--dashed-contour .peer-cloud-fill{
+  fill:rgb(var(--peer-cloud-rgb) / .035);
+}
+.peer-cloud--dashed-contour .peer-cloud-inner{
+  stroke:rgb(var(--peer-cloud-rgb) / .38);
+  stroke-width:1;
+}
+.peer-cloud--dashed-contour .peer-cloud-stroke{
+  stroke:rgb(var(--peer-cloud-rgb) / .76);
+  stroke-width:1.7;
+}
+
+/* Cloud machine label pills (placed clear of nodes and Mail edges) */
+.peer-cloud-label-pill{
+  fill:color-mix(in srgb,var(--panel,#141820) 90%,rgb(var(--peer-cloud-rgb)));
+  stroke:rgb(var(--peer-cloud-rgb) / .7);
+  stroke-width:1.15;
+  vector-effect:non-scaling-stroke;
+}
+.peer-cloud-label-text{
+  fill:var(--ink,#ece5d6);
+  font:600 9.5px/1 var(--rail-sans,sans-serif);
+  letter-spacing:.01em;
+}
+.peer-cloud-label-status{
+  fill:var(--amber,#f2b65a);
+  font:700 9px/1 var(--mono,monospace);
+}
+
+/* Soft nebula borderless machine chips (zero stroke, zero dashes/dots) */
+.peer-cloud-label--soft-hull .peer-cloud-label-pill{
+  fill:color-mix(in srgb,var(--panel,#111419) 79%,rgb(var(--peer-cloud-rgb)));
+  stroke:none;
+  stroke-width:0;
+}
+.peer-cloud-label--soft-hull.peer-tone-local .peer-cloud-label-pill{
+  fill:color-mix(in srgb,var(--panel,#111419) 74%,rgb(var(--peer-cloud-rgb)));
+}
+.peer-cloud-label--soft-hull .peer-cloud-label-text{
+  fill:color-mix(in srgb,var(--ink,#ece5d6) 88%,rgb(var(--peer-cloud-ink-rgb,var(--peer-cloud-rgb))));
+  font-weight:600;
+}
+.peer-cloud-label--soft-hull .peer-cloud-label-glyph{
+  fill:rgb(var(--peer-cloud-ink-rgb,var(--peer-cloud-rgb)));
+}
+
+/* Peer agent medallions: solid machine-hue rings (zero dashed/dotted outlines) + non-color status badges */
+.peer-agent .peer-agent-ring{
+  stroke:rgb(var(--peer-cloud-rgb) / .76);
+  stroke-dasharray:none;
+}
+.peer-agent.is-local .peer-agent-ring{
+  stroke:rgb(var(--peer-cloud-rgb) / .72);
+}
+.peer-agent.is-address-unconfirmed .peer-agent-ring{
+  stroke:rgb(var(--peer-cloud-rgb) / .56);
+}
+.peer-agent.is-presence-unknown .peer-portrait-disc,
+.peer-agent.is-presence-unknown .mini-initial,
+.peer-agent.is-presence-unknown .planet-initials{
+  opacity:.62;
+}
+.peer-agent.is-presence-unknown .peer-agent-ring{
+  stroke:rgb(var(--peer-cloud-rgb) / .42);
+  stroke-width:1.5;
+}
+.peer-agent.is-peer-selected .peer-agent-ring{
+  stroke:var(--amber,#f2b65a);
+  stroke-width:2.6;
+}
+.peer-agent.is-remote .peer-remote-active-halo{
+  fill:none;
+  stroke:rgb(var(--peer-cloud-rgb) / .38);
+  stroke-width:1.35;
+  stroke-dasharray:none;
+  pointer-events:none;
+}
+.peer-agent-status-badge{pointer-events:none}
+.peer-agent-status-badge.is-unobserved .peer-agent-status-dot{
+  fill:var(--panel,#111419);
+  stroke:var(--ink-dim,#9a9384);
+  stroke-width:1.35;
+}
+.peer-agent-status-badge.is-unconfirmed .peer-agent-status-dot{
+  fill:var(--amber,#f2b65a);
+  stroke:var(--panel,#111419);
+  stroke-width:1.1;
+}
+.peer-mail-edge-group.is-cross-machine > .orrery-mail-edge-core{
+  stroke:var(--amber,#f2b65a);
+  --mini-edge-core-opacity:.78;
+}
+
+/* Light theme contrast tuning for machine clouds and medallions */
+html[data-color-theme="light"] .peer-tone-local{
+  --peer-cloud-rgb:210 132 24;
+  --peer-cloud-ink-rgb:152 86 10;
+  --peer-cloud-presence:1.24;
+}
+html[data-color-theme="light"] .peer-tone-peer-a{
+  --peer-cloud-rgb:24 138 148;
+  --peer-cloud-ink-rgb:14 100 110;
+  --peer-cloud-presence:1;
+}
+html[data-color-theme="light"] .peer-tone-peer-b{
+  --peer-cloud-rgb:106 88 196;
+  --peer-cloud-ink-rgb:74 56 156;
+  --peer-cloud-presence:1;
+}
+html[data-color-theme="light"] .peer-cloud-label-pill{
+  fill:color-mix(in srgb,var(--panel,#f5f2eb) 92%,rgb(var(--peer-cloud-rgb)));
+}
+html[data-color-theme="light"] .peer-cloud-label--soft-hull .peer-cloud-label-pill{
+  fill:color-mix(in srgb,var(--panel,#fdfcf8) 80%,rgb(var(--peer-cloud-rgb)));
+  stroke:none;
+}
+html[data-color-theme="light"] .peer-cloud-label--soft-hull.peer-tone-local .peer-cloud-label-pill{
+  fill:color-mix(in srgb,var(--panel,#fdfcf8) 75%,rgb(var(--peer-cloud-rgb)));
+}
+html[data-color-theme="light"] .peer-cloud-label--soft-hull .peer-cloud-label-text{
+  fill:color-mix(in srgb,var(--ink,#25231f) 74%,rgb(var(--peer-cloud-ink-rgb,var(--peer-cloud-rgb))));
+}
+html[data-color-theme="light"] .peer-cloud-label--soft-hull .peer-cloud-label-glyph{
+  fill:rgb(var(--peer-cloud-ink-rgb,var(--peer-cloud-rgb)));
+}
+html[data-color-theme="light"] .peer-cloud-label--soft-hull .peer-cloud-label-status{
+  fill:#a65900;
+}
+/* Light theme Soft nebula lift: unmistakable cloud ownership while preserving feathered edges and foreground contrast */
+html[data-color-theme="light"] .peer-cloud-def--soft-hull .peer-nebula-veil-0{
+  stop-opacity:calc(.195 * var(--peer-cloud-presence,1));
+}
+html[data-color-theme="light"] .peer-cloud-def--soft-hull .peer-nebula-veil-1{
+  stop-opacity:calc(.162 * var(--peer-cloud-presence,1));
+}
+html[data-color-theme="light"] .peer-cloud-def--soft-hull .peer-nebula-veil-2{
+  stop-opacity:calc(.114 * var(--peer-cloud-presence,1));
+}
+html[data-color-theme="light"] .peer-cloud-def--soft-hull .peer-nebula-veil-3{
+  stop-opacity:calc(.058 * var(--peer-cloud-presence,1));
+}
+html[data-color-theme="light"] .peer-cloud-def--soft-hull .peer-nebula-core-0{
+  stop-opacity:calc(.155 * var(--peer-cloud-presence,1));
+}
+html[data-color-theme="light"] .peer-cloud-def--soft-hull .peer-nebula-core-1{
+  stop-opacity:calc(.118 * var(--peer-cloud-presence,1));
+}
+html[data-color-theme="light"] .peer-cloud-def--soft-hull .peer-nebula-core-2{
+  stop-opacity:calc(.066 * var(--peer-cloud-presence,1));
+}
+html[data-color-theme="light"] .peer-cloud-def--soft-hull .peer-nebula-core-3{
+  stop-opacity:calc(.022 * var(--peer-cloud-presence,1));
+}
+html[data-color-theme="light"] .peer-agent.peer-tone-local .peer-agent-ring{
+  stroke:rgb(var(--peer-cloud-ink-rgb) / .82);
+}
+html[data-color-theme="light"] .peer-agent.peer-tone-peer-a .peer-agent-ring{
+  stroke:rgb(var(--peer-cloud-ink-rgb) / .84);
+}
+html[data-color-theme="light"] .peer-agent.peer-tone-peer-b .peer-agent-ring{
+  stroke:rgb(var(--peer-cloud-ink-rgb) / .84);
+}
+html[data-color-theme="light"] .peer-agent.is-address-unconfirmed .peer-agent-ring{
+  stroke:rgb(var(--peer-cloud-ink-rgb) / .62);
+}
+html[data-color-theme="light"] .peer-agent.is-presence-unknown .peer-agent-ring{
+  stroke:rgb(var(--peer-cloud-ink-rgb) / .48);
+}
+html[data-color-theme="light"] .peer-agent.is-peer-selected .peer-agent-ring{
+  stroke:var(--amber,#895c00);
+}
+html[data-color-theme="light"] .peer-agent.is-remote .peer-remote-active-halo{
+  stroke:rgb(var(--peer-cloud-ink-rgb) / .34);
+}
+html[data-color-theme="light"] .peer-agent-status-badge.is-unobserved .peer-agent-status-dot{
+  fill:var(--panel,#fdfcf8);
+  stroke:var(--ink-dim,#615e55);
+}
+html[data-color-theme="light"] .peer-agent-status-badge.is-unconfirmed .peer-agent-status-dot{
+  fill:var(--amber,#895c00);
+  stroke:var(--panel,#fdfcf8);
+}
+
+@media(max-width:760px){
+  .mini-graph:has(.peer-preview-graph){
+    min-height:200px;
+  }
+  .peer-preview-graph .peer-cloud-label-text{
+    font-size:10px;
+  }
+}

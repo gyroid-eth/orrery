@@ -1462,7 +1462,7 @@
   }
   .settings-body>section>.settings-section-title{margin-bottom:16px}
   .settings-row{display:flex;flex-direction:column;gap:8px}
-  .settings-row+.settings-row{margin-top:16px;padding-top:14px;border-top:1px solid var(--hair-2)}
+  .settings-row+.settings-row,.settings-row+[data-settings-rows-host]>.settings-row:first-child,.settings-row+#peerPreviewSettings>.settings-row:first-child,#phoneSettings>.settings-row~.settings-row{margin-top:16px;padding-top:14px;border-top:1px solid var(--hair-2)}
   .settings-row-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
   .settings-row-name{color:var(--ink);font-size:12px;letter-spacing:.008em}
   .settings-value{color:var(--amber);font-size:11.5px;font-family:var(--mono);font-variant-numeric:tabular-nums}
@@ -1733,6 +1733,12 @@
   .tmux-restart-notice:not(:empty){
     padding:8px 14px;border-bottom:1px solid var(--hair);
     background:var(--panel);color:var(--amber);font-size:12px;line-height:1.4;
+  }
+  /* Suppress the right-rail Goo layer's floating drop-shadow while closed on
+     Warm Paper during multi-machine preview so no grey blur bleeds past the
+     header divider into the graph; normal Light mode keeps the default shadow. */
+  html[data-color-theme="light"][data-peer-preview="1"] #gooWrap:not(.is-open):not(:has(.goo-anchor.toasting)) .goo-layer{
+    filter:url(#goo-filter);
   }
 </style>
 <link rel="stylesheet" href="theme_light.css">
@@ -2227,6 +2233,7 @@
           <div id="contextRotationPacket" aria-live="polite"></div>
         </div>
       </div>
+      <div id="peerPreviewSettings"></div>
     </section>
     <section data-settings-block="connections" data-settings-label="Connections" aria-labelledby="connectionsTitle">
       <div class="settings-section-title" id="connectionsTitle">Connections</div>
@@ -2388,6 +2395,7 @@
 <script src="roster_edit.js"></script>
 <script src="demo_mask.js"></script>
 <script src="demo_mode.js"></script>
+<script src="peer_fixture.js"></script>
 <script src="prompt_spring.js"></script>
 <script src="exit_dust.js"></script>
 <script src="prompt_composer.js"></script>
@@ -7438,7 +7446,14 @@ function selectAgent(name){selectedAgent=name;tiles.forEach((el,n)=>el.classList
   // used to follow only an activated terminal pane (2026-09-25).
   document.dispatchEvent(new CustomEvent('oc:filter-agent',{detail:{agent:name}}));}
 function currentAgentNamed(name){return currentAgents.find(agent=>agent&&agent.name===name)||null;}
-function configureReaderAgentButton(button,name){
+function configureReaderAgentButton(button,name,options){
+  if(options?.isRemote===true||options?.party?.isLocal===false||button?.dataset?.peerRemote==='1'){
+    button.type='button';
+    button.classList.remove('reader-agent-link');
+    button.disabled=true;
+    button.onclick=null;
+    return;
+  }
   const known=Boolean(name&&(!soloSession||name===soloSession)&&currentAgentNamed(name)&&!agentHasNoTerminal(name));
   let enabled=false;
   try{enabled=localStorage.getItem('oc-term-conversation-enabled')!=='0';}catch(_){}
@@ -7555,6 +7570,7 @@ function toggleBulkAgent(name){
   refreshBulkTileStates();updateRosterBulkUI();
 }
 function handleRosterTileClick(name,event){
+  if(event?.currentTarget?.dataset?.peerRemote==='1')return;
   if(rosterSelectMode){
     if(event&&typeof event.preventDefault==='function')event.preventDefault();
     toggleBulkAgent(name);return;
@@ -9337,6 +9353,7 @@ function renderRoster(){
   descriptorStore.retain(agents.map(agent=>agent.name));
   agents.forEach(agent=>{agent.descriptor=descriptorStore.get(agent,agents);});
   currentAgents=agents;
+  peerObservedAgents=liveRosterAgents;
   assignLineageHues(agents);
   const displayed=agents.filter(visible);
   const displayedNames=new Set(displayed.map(agent=>agent.name));
@@ -9355,6 +9372,9 @@ function renderRoster(){
     }
   }
   if(detailAnchor)showAgentDetail(detailAnchor);
+  if(peerAgentsRenderer&&typeof peerAgentsRenderer.render==='function'){
+    peerAgentsRenderer.render({localAgents:agents,rosterEl,beforeNode:rosterPast});
+  }
   document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:liveRosterAgents}}));
   if(paletteOverlay.classList.contains('on'))renderPalette();
 }
@@ -9778,9 +9798,147 @@ function assignLineageHues(live){
 }
 
 /* ── shared context for the right-rail view modules ──
-   orrery_view.js (mini-orrery) and mail_view.js (mail rail) are loaded after
-   this script and read the live cockpit state through this frozen surface.
-   They subscribe to 'oc:agents' / 'oc:mail' document events for updates. */
+   orrery_view.js (mini-orrery), mail_view.js (mail rail), and peer_agents.js
+   are loaded after this script and read live cockpit state through this frozen
+   surface. They subscribe to 'oc:agents' / 'oc:mail' / 'oc:peer-*' events. */
+let peerAgentsRenderer=null;
+let peerObservedAgents=null;
+function peerHasLiveLocalAgents(){
+  if(Array.isArray(peerObservedAgents)&&peerObservedAgents.some(agent=>agent&&agent.name))return true;
+  if(Array.isArray(currentAgents)&&currentAgents.some(agent=>agent&&agent.name&&agent.running!==false))return true;
+  if(Array.isArray(currentAgents)&&currentAgents.some(agent=>agent&&agent.name)&&peerObservedAgents===null)return true;
+  return [...permissionRestarts.values(),...pendingAgentExits.values()]
+    .some(action=>action&&action.original&&action.original.name);
+}
+function peerLocalMachineName(fallback='Studio'){
+  return peerHasLiveLocalAgents()?'This machine':String(fallback||'Studio');
+}
+function openPeerMailForParty(party){
+  if(!party||typeof party!=='object')return;
+  document.dispatchEvent(new CustomEvent('oc:peer-open-mail',{detail:{party}}));
+  if(party.name){
+    document.dispatchEvent(new CustomEvent('oc:filter-agent',{detail:{agent:party.name,party}}));
+  }
+}
+function composePeerMailToParty(party,options){
+  if(!party||typeof party!=='object')return;
+  if(promptRecipients&&typeof promptRecipients.setParty==='function'){
+    promptRecipients.setParty(party,options);
+  }
+  document.dispatchEvent(new CustomEvent('oc:peer-compose-mail',{detail:{party,options:options||null}}));
+  if(promptInput&&typeof promptInput.focus==='function'){
+    promptInput.focus({preventScroll:true});
+  }
+}
+function handleRemoteDraftSend({draft,entries,documentQuote,recipients,replyContext=null,confirmed=false}){
+  const fixture=window.OrreryPeerFixture;
+  const reject=message=>{
+    promptRecipients?.clearPendingConfirm?.();
+    showToast(message,true);
+  };
+  if(!fixture||!fixture.isEnabled()){
+    reject('Multi-machine Mail preview is off. Draft kept.');
+    return;
+  }
+  if(entries&&entries.length){
+    reject('Attachments are not supported for remote Mail. Draft kept.');
+    return;
+  }
+  if(documentQuote){
+    reject('Document quotes are limited to local sessions. Draft kept.');
+    return;
+  }
+  if(/^\s*\//.test(draft)){
+    reject('Slash commands are limited to local sessions. Draft kept.');
+    return;
+  }
+  if(!String(draft||'').trim()){
+    reject('Remote Mail requires message text. Draft kept.');
+    return;
+  }
+  const list=Array.isArray(recipients)?recipients:[];
+  if(list.length!==1||!fixture.isRemoteParty(list[0])){
+    reject('Remote Mail currently requires a single remote recipient. Draft kept.');
+    return;
+  }
+  const event=new CustomEvent('oc:peer-send-draft',{
+    cancelable:true,
+    detail:{
+      recipients:list,
+      text:draft,
+      attachments:entries||[],
+      documentQuote:documentQuote||null,
+      replyContext:replyContext||null,
+      confirmed:Boolean(confirmed),
+    },
+  });
+  document.dispatchEvent(event);
+  if(event.defaultPrevented)return;
+  const threadKey=replyContext&&replyContext.thread_key?replyContext.thread_key:null;
+  const result=fixture.applySyntheticAction('send_draft',{
+    recipient:list[0],
+    text:draft,
+    attachments:entries||[],
+    thread_key:threadKey,
+    origin_thread_id:threadKey&&threadKey.origin_thread_id?threadKey.origin_thread_id:undefined,
+    reply_to:replyContext&&replyContext.reply_to?replyContext.reply_to:undefined,
+    subject:replyContext&&replyContext.subject?replyContext.subject:undefined,
+    sender_party:replyContext&&replyContext.sender_party?replyContext.sender_party:undefined,
+  });
+  if(!result||!result.ok){
+    const reasonMap={
+      address_confirmation_pending:'Waiting for address confirmation and receive approval. Draft kept.',
+      address_confirmation_expired:'Address confirmation expired. Reconfirm before sending. Draft kept.',
+      recipient_unconfirmed:'Recipient could not be confirmed. Draft kept.',
+      attachments_unsupported_for_remote:'Attachments are not supported for remote Mail. Draft kept.',
+    };
+    showToast(reasonMap[result?.reason]||'Could not queue remote Mail. Draft kept.',true);
+    return;
+  }
+  const label=fixture.formatRecipientLabel(list[0]).qualified;
+  showToast('Queued synthetic Mail for '+label);
+  peerDraftActive=false;
+  try{localStorage.removeItem(PROMPT_PEER_DRAFT_KEY);}catch(_){}
+  if(promptRecipients&&typeof promptRecipients.set==='function')promptRecipients.set([]);
+  clearSentDraft(draft,{recordHistory:false});
+}
+function syncPeerPreviewAttr(){
+  if(window.OrreryPeerFixture?.isEnabled()){
+    document.documentElement.setAttribute('data-peer-preview','1');
+  }else{
+    document.documentElement.removeAttribute('data-peer-preview');
+  }
+}
+syncPeerPreviewAttr();
+function syncPeerAgentsRoster(localList){
+  syncPeerPreviewAttr();
+  if(peerAgentsRenderer&&typeof peerAgentsRenderer.render==='function'){
+    const locals=Array.isArray(localList)?localList:currentAgents;
+    peerAgentsRenderer.render({localAgents:locals,rosterEl,beforeNode:rosterPast});
+  }
+}
+document.addEventListener('oc:agents',event=>{
+  const incoming=event&&event.detail&&Array.isArray(event.detail.agents)
+    ?event.detail.agents:null;
+  peerObservedAgents=incoming;
+  syncPeerAgentsRoster(incoming||currentAgents);
+});
+document.addEventListener('oc:peer-preview-changed',()=>{
+  syncPeerAgentsRoster();
+  if(window.OrreryPeerFixture?.isEnabled()&&typeof restorePeerDraftIfEmpty==='function'){
+    restorePeerDraftIfEmpty();
+  }
+  if(typeof promptRecipients!=='undefined'&&promptRecipients&&typeof promptRecipients.update==='function')promptRecipients.update();
+});
+document.addEventListener('oc:prefs-changed',event=>{
+  const keys=event.detail&&event.detail.keys;
+  if(!keys||keys.some(k=>String(k).startsWith('oc-settings-peer-'))){
+    syncPeerAgentsRoster();
+  }
+});
+document.addEventListener('oc:peer-preview-data',()=>{
+  syncPeerAgentsRoster();
+});
 window.OC=Object.freeze({
   esc,relTime,jumpToAgent,rootOf,providerPresentation,providerLogoSrc,
   pendingAgentAction,paintActionText,decodeRingValues,
@@ -9795,6 +9953,23 @@ window.OC=Object.freeze({
   miniView:()=>({mode:miniViewMode,depth:miniNetworkDepth,mailLinks:miniMailLinks}),
   setMiniView:mode=>setMiniViewMode(mode),
   mailBacklog:()=>mailBacklog.slice(),  // live-window messages seen so far (≤100)
+  peer:Object.freeze({
+    enabled:()=>Boolean(window.OrreryPeerFixture?.isEnabled()),
+    prefs:()=>window.OrreryPeerFixture?.getPreferences()||null,
+    snapshot:()=>window.OrreryPeerFixture?.visibleSnapshot()||null,
+    hasLiveLocalAgents:()=>peerHasLiveLocalAgents(),
+    localMachineName:(fallback='Studio')=>peerLocalMachineName(fallback),
+    rosterHost:()=>rosterEl,
+    rosterBeforeNode:()=>rosterPast,
+    openMailForParty:party=>openPeerMailForParty(party),
+    composeMailToParty:(party,options)=>composePeerMailToParty(party,options),
+    registerAgentsRenderer:renderer=>{
+      peerAgentsRenderer=renderer||null;
+      if(peerAgentsRenderer&&typeof peerAgentsRenderer.render==='function'){
+        peerAgentsRenderer.render({localAgents:currentAgents,rosterEl,beforeNode:rosterPast});
+      }
+    },
+  }),
 });
 
 async function showMailConfigurationState(){
@@ -11963,7 +12138,9 @@ let histIndex=-1,histDraft='';
 const PROMPT_DRAFT_KEY=soloSession?paneDraftKey(paneScope,soloSession):'oc-prompt-draft';
 const PROMPT_RECIPIENTS_KEY=PROMPT_DRAFT_KEY+':recipients';
 const PROMPT_VISIBILITY_KEY=PROMPT_DRAFT_KEY+':recipient-visibility';
+const PROMPT_PEER_DRAFT_KEY=PROMPT_DRAFT_KEY+':peer-draft';
 let promptRecipientPins=new Map();
+let peerDraftActive=false;
 let savedPromptVisibility;
 try{
   const savedDraft=localStorage.getItem(PROMPT_DRAFT_KEY);
@@ -11972,7 +12149,9 @@ try{
   savedPromptVisibility=localStorage.getItem(PROMPT_VISIBILITY_KEY);
   if(Array.isArray(saved)){
     for(const record of saved.slice(0,256)){
-      if(record&&typeof record.name==='string'&&/^[A-Za-z][A-Za-z0-9_-]{0,95}$/.test(record.name)){
+      if(record&&record.isLocal!==false&&!record.peerRemote&&
+        !(typeof record.party_key==='string'&&!record.party_key.startsWith('local:'))&&
+        typeof record.name==='string'&&/^[A-Za-z][A-Za-z0-9_-]{0,95}$/.test(record.name)){
         promptRecipientPins.set(record.name,{name:record.name,created:record.created,
           mail_instance_id:record.mail_instance_id,mail_agent_id:record.mail_agent_id});
       }
@@ -11982,6 +12161,25 @@ try{
 function saveDraft(){
   promptCard.refresh();
   try{
+    const hasRemote=typeof promptRecipients!=='undefined'&&promptRecipients&&
+      typeof promptRecipients.hasRemote==='function'&&promptRecipients.hasRemote();
+    if(hasRemote){
+      const payload={
+        text:promptInput.value,
+        recipients:typeof promptRecipients.selectedParties==='function'?promptRecipients.selectedParties():[],
+        replyContext:typeof promptRecipients.getReplyContext==='function'?promptRecipients.getReplyContext():null,
+      };
+      localStorage.setItem(PROMPT_PEER_DRAFT_KEY,JSON.stringify(payload));
+      peerDraftActive=true;
+      localStorage.removeItem(PROMPT_DRAFT_KEY);
+      localStorage.removeItem(PROMPT_RECIPIENTS_KEY);
+      localStorage.removeItem(PROMPT_VISIBILITY_KEY);
+      return;
+    }
+    if(peerDraftActive&&window.OrreryPeerFixture?.isEnabled()){
+      localStorage.removeItem(PROMPT_PEER_DRAFT_KEY);
+      peerDraftActive=false;
+    }
     if(promptInput.value)localStorage.setItem(PROMPT_DRAFT_KEY,promptInput.value);
     else localStorage.removeItem(PROMPT_DRAFT_KEY);
     if(promptRecipientPins.size)localStorage.setItem(PROMPT_RECIPIENTS_KEY,JSON.stringify([...promptRecipientPins.values()]));
@@ -12422,8 +12620,9 @@ function trackPrompt(target,text,displayText=text,attachments=[],singleDraft=fal
     },
   };
 }
-function clearSentDraft(text){
-  pushPromptHistory(text);
+function clearSentDraft(text,{recordHistory=true}={}){
+  if(recordHistory)pushPromptHistory(text);
+  else{histIndex=-1;histDraft='';}
   promptInput.value='';readerReply?.clear();promptFiles.clear();saveDraft();closeSlashMenu();promptRecipients.close();
 }
 async function sendPreparedPrompt(records,draft,compose,stillValid,entries,explicit,documentQuote,steerTarget){
@@ -12582,6 +12781,15 @@ function sendPrompt(opts={}){
   const draft=promptInput.value;
   const entries=promptFiles.entries;
   if(!draft.trim()&&!entries.length)return;
+  if(promptRecipients&&typeof promptRecipients.hasRemote==='function'&&promptRecipients.hasRemote()){
+    return handleRemoteDraftSend({
+      draft,
+      entries,
+      documentQuote:readerReply?.document||null,
+      recipients:typeof promptRecipients.selectedParties==='function'?promptRecipients.selectedParties():[],
+      replyContext:typeof promptRecipients.getReplyContext==='function'?promptRecipients.getReplyContext():null,
+    });
+  }
   if(unconfirmedSend&&draft.trim()&&draft.trim()===unconfirmedSend.text.trim()){
     // The last submit may already be in the terminal. Repeating it by reflex
     // would deliver the same text twice; make that a deliberate choice.
@@ -12634,6 +12842,8 @@ function sendPrompt(opts={}){
   }
 }
 async function sendInterrupt(){
+  if(typeof promptRecipients!=='undefined'&&promptRecipients&&
+    typeof promptRecipients.hasRemote==='function'&&promptRecipients.hasRemote())return;
   const target=captureComposerTarget();
   if(!target){showToast('Select an agent first.',true);return;}
   const {status}=await requestComposerInput(target,{type:'interrupt'});
@@ -12652,6 +12862,7 @@ const promptRecipients=OrreryPromptRecipients.mount({
     return image;
   },
   getAgents:()=>currentAgents,
+  getPeerFixture:()=>window.OrreryPeerFixture||null,
   getRole:agent=>String(agent.annot?.role||agent.role||''),
   getRefusal:recipientRefusal,
   getProvider:agent=>{
@@ -12660,18 +12871,59 @@ const promptRecipients=OrreryPromptRecipients.mount({
   },
   onChange:()=>{
     promptRecipientRevision++;
-    promptRecipientPins=new Map(promptRecipients.names.map(name=>{
-      const previous=promptRecipientPins.get(name),agent=currentAgentNamed(name);
-      return [name,previous||{name,created:agent?.created,mail_instance_id:agent?.mail_instance_id,mail_agent_id:agent?.mail_agent_id}];
-    }));
+    if(promptRecipients&&typeof promptRecipients.hasRemote==='function'&&promptRecipients.hasRemote()){
+      promptRecipientPins=new Map();
+    }else{
+      const localParties=typeof promptRecipients?.selectedParties==='function'
+        ?promptRecipients.selectedParties().filter(party=>party&&party.isLocal!==false)
+        :promptRecipients.names.map(name=>({name,isLocal:true}));
+      promptRecipientPins=new Map(localParties.map(party=>{
+        const name=party.name;
+        const previous=promptRecipientPins.get(name),agent=currentAgentNamed(name);
+        return [name,previous||{name,created:agent?.created,mail_instance_id:agent?.mail_instance_id,mail_agent_id:agent?.mail_agent_id}];
+      }));
+    }
     saveDraft();refreshComposerVocabulary();
+  },
+  getDraftState:()=>({
+    attachments:typeof promptFiles!=='undefined'&&promptFiles?promptFiles.entries:[],
+    documentQuote:readerReply?.document||null,
+  }),
+  onRemoteRefused:message=>showToast(message,true),
+  onConfirmRemoteSend:payload=>{
+    handleRemoteDraftSend({
+      draft:promptInput.value,
+      entries:typeof promptFiles!=='undefined'&&promptFiles?promptFiles.entries:(payload.attachments||[]),
+      documentQuote:readerReply?.document||null,
+      recipients:typeof promptRecipients?.selectedParties==='function'
+        ?promptRecipients.selectedParties():(payload.recipients||[]),
+      replyContext:typeof promptRecipients?.getReplyContext==='function'
+        ?promptRecipients.getReplyContext():(payload.replyContext||null),
+      confirmed:true,
+    });
+  },
+  onRemoteCleared:()=>{
+    peerDraftActive=false;
+    promptDraftRevision++;
+    promptInput.value='';
+    promptRecipientPins=new Map();
+    readerReply?.clear();
+    if(typeof promptFiles!=='undefined'&&promptFiles)promptFiles.clear();
+    hideSendGuard();
+    closeSlashMenu();
+    try{
+      localStorage.removeItem(PROMPT_DRAFT_KEY);
+      localStorage.removeItem(PROMPT_RECIPIENTS_KEY);
+      localStorage.removeItem(PROMPT_VISIBILITY_KEY);
+    }catch(_){/* private mode */}
+    promptCard.refresh();
   },
   onText:saveDraft,
 });
 const promptFiles=OrreryPromptAttachments.mount({
   host:promptInput.closest('.promptbar'),clip:document.getElementById('promptClip'),
   picker:document.getElementById('promptFilePicker'),list:document.getElementById('promptFiles'),
-  onChange:()=>{hideSendGuard();promptCard.refresh();},
+  onChange:()=>{hideSendGuard();promptRecipients?.clearPendingConfirm?.();promptCard.refresh();},
   onError:message=>showToast(message,true),mayEdit:()=>!promptBusy,
 });
 const nativePromptWebview=window.__TAURI__?.webview?.getCurrentWebview?.();
@@ -12926,6 +13178,7 @@ function applySlash(i){
   const token=insertionToken(item,composerVocabulary());
   const suffix=promptInput.value.slice(q.end);
   promptInput.setRangeText(token+(suffix&&/^\s/.test(suffix)?'':' '),q.start,q.end,'end');
+  promptRecipients?.clearPendingConfirm?.();
   saveDraft();closeSlashMenu();promptInput.focus();
 }
 promptInput.addEventListener('input',()=>{
@@ -12953,6 +13206,7 @@ promptInput.addEventListener('keydown',e=>{
     e.preventDefault();
     if(!promptSendMenu.hidden){closePromptSendMenu();return;}
     if(menuOpen){closeSlashMenu();return;}
+    if(promptRecipients&&typeof promptRecipients.hasRemote==='function'&&promptRecipients.hasRemote())return;
     sendInterrupt();return;
   }
   if(menuOpen&&(e.key==='ArrowDown'||e.key==='ArrowUp')&&!imeActive){
@@ -12971,13 +13225,13 @@ promptInput.addEventListener('keydown',e=>{
     e.preventDefault();
     if(histIndex===-1){histDraft=promptInput.value;histIndex=promptHistory.length-1;}
     else if(histIndex>0)histIndex--;
-    promptInput.value=promptHistory[histIndex];promptCard.refresh();closeSlashMenu();return;
+    promptInput.value=promptHistory[histIndex];promptRecipients?.clearPendingConfirm?.();promptCard.refresh();closeSlashMenu();return;
   }
   if(e.key==='ArrowDown'&&!imeActive&&histIndex!==-1){
     e.preventDefault();
     if(histIndex<promptHistory.length-1){histIndex++;promptInput.value=promptHistory[histIndex];}
     else{histIndex=-1;promptInput.value=histDraft;}
-    promptCard.refresh();return;
+    promptRecipients?.clearPendingConfirm?.();promptCard.refresh();return;
   }
   // Enter sends (chat convention); Shift+Enter inserts a newline.
   if(e.key!=='Enter'||e.shiftKey)return;
@@ -12987,7 +13241,61 @@ promptInput.addEventListener('keydown',e=>{
   e.preventDefault();sendPrompt();
 });
 
-if(promptRecipientPins.size)promptRecipients.set([...promptRecipientPins.keys()]);
+function restorePeerDraftIfEmpty(){
+  if(!window.OrreryPeerFixture?.isEnabled())return false;
+  if(typeof promptRecipients==='undefined'||!promptRecipients||typeof promptCard==='undefined'||!promptCard)return false;
+  if(promptInput.value||promptRecipientPins.size||promptRecipients.hasRemote())return false;
+  if(typeof promptFiles!=='undefined'&&promptFiles&&(promptFiles.entries.length||promptFiles.pending))return false;
+  if(readerReply?.hasReference)return false;
+  try{
+    const savedPeer=JSON.parse(localStorage.getItem(PROMPT_PEER_DRAFT_KEY)||'null');
+    const snap=window.OrreryPeerFixture.visibleSnapshot();
+    const visibleRemotes=new Map(((snap&&snap.agents)||[])
+      .filter(a=>a&&a.isLocal===false&&a.shareable!==false)
+      .map(a=>[a.party_key,a]));
+    if(savedPeer&&Array.isArray(savedPeer.recipients)&&savedPeer.recipients.length){
+      const restored=[];
+      let remoteCount=0;
+      for(const r of savedPeer.recipients.slice(0,256)){
+        if(!r||typeof r!=='object')continue;
+        if(r.isLocal===false){
+          if(typeof r.party_key==='string'&&visibleRemotes.has(r.party_key)){
+            restored.push(visibleRemotes.get(r.party_key));
+            remoteCount++;
+          }
+          continue;
+        }
+        if(typeof r.name==='string'&&/^[A-Za-z][A-Za-z0-9_-]{0,95}$/.test(r.name)){
+          const localCopy={name:r.name,isLocal:true,shareable:true};
+          if(typeof r.party_key==='string'&&r.party_key)localCopy.party_key=r.party_key;
+          if(r.party&&typeof r.party==='object')localCopy.party=r.party;
+          for(const field of ['created','mail_instance_id','mail_agent_id','machine_id','machine_name',
+            'machine_slug','machine_glyph','machine_glyph_id','machine_pattern_id','qualified_name']){
+            if(r[field]!=null)localCopy[field]=r[field];
+          }
+          if(!localCopy.party_key)localCopy.party_key=OrreryPromptRecipients.partyKeyOf(localCopy,window.OrreryPeerFixture);
+          restored.push(localCopy);
+        }
+      }
+      if(remoteCount>0&&restored.length){
+        peerDraftActive=true;
+        if(typeof savedPeer.text==='string')promptInput.value=savedPeer.text;
+        promptRecipients.set(restored);
+        if(savedPeer.replyContext&&typeof promptRecipients.setReplyContext==='function'){
+          promptRecipients.setReplyContext(savedPeer.replyContext);
+        }
+        promptCard.refresh();
+        return true;
+      }
+    }
+  }catch(_){/* private mode */}
+  return false;
+}
+if(promptRecipientPins.size){
+  promptRecipients.set([...promptRecipientPins.keys()]);
+}else{
+  restorePeerDraftIfEmpty();
+}
 
 /* A poll sends one request at a time. The next starts `ms` after the last one
    started, as setInterval did, or as soon as it answers if it took longer, so a
@@ -13106,6 +13414,7 @@ const openMailFilePreview=(()=>{
 <script src="mail_graph_effects.js"></script>
 <script src="orrery_view.js"></script>
 <script src="mail_view.js"></script>
+<script src="peer_agents.js"></script>
 <script src="goo_menu.js"></script>
 <script src="cockpit_tour.js"></script>
 <script src="cockpit_full_tour.js"></script>
@@ -13198,7 +13507,7 @@ const conversationView=(()=>{
         renderPeerAvatar:conversationPeerAvatar,
         renderAvatar:conversationAvatar,
         configureAgentButton:configureReaderAgentButton,
-        onReference:(value,beforeFocus)=>readerReply.add(value,beforeFocus),
+        onReference:(value,beforeFocus)=>{promptRecipients?.clearPendingConfirm?.();return readerReply.add(value,beforeFocus);},
       });
       return instance;
     })().catch(error=>{loading=null;showToast(error.message,true);return null;});

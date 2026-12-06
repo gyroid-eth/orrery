@@ -241,6 +241,9 @@
       var a4=el('div','phone-actions');a4.append(button('Save',function(){change(f.value());},true),button('Cancel',function(){editing=false;render();}));ed.append(a4);root.append(ed);}
     if(message)root.append(el('div','phone-message',message));
     if(busy)root.append(el('div','settings-help','Applying…'));
+    if(window.OrreryPeerFixture&&typeof window.OrreryPeerFixture.mountPhoneToggle==='function'){
+      window.OrreryPeerFixture.mountPhoneToggle(root);
+    }
   }
 
   if(popover)popover.addEventListener('toggle',function(event){if(event.newState==='open'){message='';hint='';setupOpen=false;refresh();}});

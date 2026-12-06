@@ -539,3 +539,76 @@ def test_the_layout_takes_its_content_height_in_webkit():
     assert rule, ".settings-layout rule not found"
     assert "flex:1 1 auto" in rule.group(1)
     assert "min-height:0" in rule.group(1)
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_orrery_peer_preview_first_row_matches_settings_row_divider_and_copy(cockpit, theme):
+    js, wait, client, _, _ = cockpit
+    wait("document.querySelectorAll('.settings-rail-item').length===10")
+    wait("Boolean(document.querySelector('#peerPreviewSettings > .settings-row:first-child'))")
+    js(f"OrreryColorTheme.setPreference({json.dumps(theme)})")
+    js("""document.getElementById('settingsPopover').showPopover();
+      document.querySelector('.settings-rail-item[data-block="orrery"]').click();""")
+    js("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
+    metrics = js("""(() => {
+      const pick = el => {
+        const s = getComputedStyle(el);
+        return {
+          borderTopWidth: s.borderTopWidth,
+          borderTopStyle: s.borderTopStyle,
+          borderTopColor: s.borderTopColor,
+          marginTop: s.marginTop,
+          paddingTop: s.paddingTop,
+        };
+      };
+      const host = document.getElementById('peerPreviewSettings');
+      const prevRow = host.previousElementSibling;
+      const peerFirstRow = host.querySelector(':scope > .settings-row:first-child');
+      const help = peerFirstRow.querySelector('.settings-help');
+      return {
+        prevIsRow: prevRow.classList.contains('settings-row'),
+        prev: pick(prevRow),
+        peerFirst: pick(peerFirstRow),
+        helpText: help ? help.textContent.trim() : '',
+      };
+    })()""")
+    assert metrics["prevIsRow"] is True
+    assert metrics["peerFirst"] == metrics["prev"], (theme, metrics)
+    assert metrics["peerFirst"]["borderTopWidth"] == "1px", (theme, metrics)
+    assert metrics["peerFirst"]["borderTopStyle"] == "solid", (theme, metrics)
+    assert metrics["peerFirst"]["marginTop"] == "16px", (theme, metrics)
+    assert metrics["peerFirst"]["paddingTop"] == "14px", (theme, metrics)
+    assert "Off by default. Shows synthetic agents only; nothing is sent to other machines." in metrics["helpText"]
+    assert "Off in standard live and Demo sessions." not in metrics["helpText"]
+
+    # Phone Settings: verify the peer preview toggle row also gets the identical
+    # divider even when a .phone-message sits between the previous row and it.
+    phone_metrics = js("""(() => {
+      const pick = el => {
+        const s = getComputedStyle(el);
+        return {
+          borderTopWidth: s.borderTopWidth,
+          borderTopStyle: s.borderTopStyle,
+          borderTopColor: s.borderTopColor,
+          marginTop: s.marginTop,
+          paddingTop: s.paddingTop,
+        };
+      };
+      document.querySelector('.settings-rail-item[data-block="phone"]').click();
+      const root = document.getElementById('phoneSettings');
+      const r1 = document.createElement('div');
+      r1.className = 'settings-row';
+      const r2 = document.createElement('div');
+      r2.className = 'settings-row';
+      const msg = document.createElement('div');
+      msg.className = 'phone-message';
+      msg.textContent = 'Notice';
+      root.replaceChildren(r1, r2, msg);
+      window.OrreryPeerFixture.mountPhoneToggle(root);
+      const phonePeer = root.querySelector('[data-peer-phone-preview="1"]');
+      return {
+        regular: pick(r2),
+        phonePeer: pick(phonePeer),
+      };
+    })()""")
+    assert phone_metrics["phonePeer"] == phone_metrics["regular"], (theme, phone_metrics)

@@ -50,11 +50,13 @@
     });
   }
   function mount({host,clip,picker,list,onChange,onError,mayEdit}){
-    let entries=[],dragDepth=0,pending=false;
+    let entries=[],dragDepth=0,pending=false,clearGen=0,pickerGen=null;
     const node=(tag,cls)=>{
       const el=document.createElement(tag);el.className=cls;return el;
     };
     function clear(){
+      clearGen+=1;
+      pending=false;
       for(const entry of entries)if(entry.preview)URL.revokeObjectURL(entry.preview);
       entries=[];paint();
     }
@@ -128,9 +130,15 @@
       paint();
     }
     clip.onclick=()=>{
-      if(mayEdit()&&!pending)picker.click();
+      if(mayEdit()&&!pending){pickerGen=clearGen;picker.click();}
     };
-    picker.onchange=()=>{add(picker.files);picker.value='';};
+    picker.addEventListener('cancel',()=>{pickerGen=null;});
+    picker.onchange=()=>{
+      const stale=pickerGen!==null&&pickerGen!==clearGen;
+      pickerGen=null;
+      if(stale){picker.value='';return;}
+      add(picker.files);picker.value='';
+    };
     const dropping=event=>Array.from(event.dataTransfer?.types||[]).includes('Files');
     host.addEventListener('dragenter',event=>{
       if(!dropping(event))return;
@@ -153,24 +161,27 @@
     });
     async function paste(read){
       if(pending||!mayEdit())return;
+      const gen=clearGen;
       pending=true;onChange();
       try{
         const result=await read();
-        if(!mayEdit())return;
+        if(gen!==clearGen||!mayEdit())return;
         const paths=Array.isArray(result.paths)?result.paths.filter(pathName):[];
         const snapshot=Array.isArray(result.attachments)?result.attachments:[];
         const files=snapshotFiles(snapshot);
         if(files.length)add(files);
+        if(gen!==clearGen)return;
         if(paths.length)addPaths(paths);
+        if(gen!==clearGen)return;
         const skipped=(result.skipped||0)+snapshot.length-files.length;
         if(result.oversized)onError('Clipboard selection exceeds the size limit (50 MiB, or 10 MiB for a clipboard-only image).');
         else if(result.error&&!files.length&&!paths.length)onError('Could not read clipboard attachments.');
         else if(skipped)onError(skipped===1?'1 clipboard item could not be attached.':skipped+' clipboard items could not be attached.');
         else if(!files.length&&!paths.length)onError('No files or images on the clipboard.');
       }catch(_){
-        if(mayEdit())onError('Could not read clipboard attachments.');
+        if(gen===clearGen&&mayEdit())onError('Could not read clipboard attachments.');
       }finally{
-        pending=false;onChange();
+        if(gen===clearGen){pending=false;onChange();}
       }
     }
     return {add,addPaths,clear,paste,get pending(){return pending;},get entries(){return entries.slice();}};
