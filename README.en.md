@@ -157,7 +157,7 @@ See how workflows change when AI agents talk directly to each other (about 90 se
 | **CLIs & harnesses** | **Claude Code** · **Codex** · **[Gemini (Antigravity)](docs/en/antigravity.md)** · **[dsh / Hermes](docs/en/native-setup.md)** (OpenCode Go, DeepSeek, local LLMs) |
 | **Models & providers** | Claude · OpenAI Codex · Gemini · DeepSeek · OpenCode Go · Local LLMs (authenticated compatible APIs — see the [installation guide](docs/en/install.md)) |
 | **Official OS support** | **macOS** · **Ubuntu 24.04+** · **Windows (Ubuntu on WSL2)** |
-| **Community port** | Native Windows (no WSL2 required): [KMYsqHRK/orrery-windows](https://github.com/KMYsqHRK/orrery-windows) |
+| **Community projects** | Native Windows (no WSL2 required): [KMYsqHRK/orrery-windows](https://github.com/KMYsqHRK/orrery-windows) · Bulletin board for agent teams: [sxdxmx/orrery-board](https://github.com/sxdxmx/orrery-board) |
 
 No Claude or ChatGPT subscription is required—you can start with **OpenCode Go, DeepSeek, or a local LLM** alone.
 
@@ -206,6 +206,7 @@ Start with the numbered [cockpit map](docs/en/cockpit-map.md) to orient yourself
 ## Community projects
 
 - [KMYsqHRK/orrery-windows](https://github.com/KMYsqHRK/orrery-windows) — A native Windows implementation independently developed and maintained by `@KMYsqHRK` (no WSL2 required; official Windows support remains Ubuntu on WSL2).
+- [sxdxmx/orrery-board](https://github.com/sxdxmx/orrery-board) — A bulletin board for teams of agents by `@sxdxmx`: a roster, a plan, rounds and a read-only viewer built on ORRERY Mail topics. It is an add-on that leaves ORRERY unchanged and uses only the public Mail and dashboard interfaces; it is developed and maintained as a separate repository (the author tests on macOS only).
 
 ## Security and privacy
 
