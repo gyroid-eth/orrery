@@ -157,6 +157,35 @@ def test_only_delivered_shareable_messages_count_in_graph_and_updates_live():
     assert "syn-mail-06" in data["deliveredIds"]
 
 
+def test_build_peer_graph_model_excludes_missing_shareable():
+    data = run_node(
+        """
+        const snap = F.visibleSnapshot({ enabled: true });
+        const injected = JSON.parse(JSON.stringify(snap));
+        injected.messages.push({
+          id: 'syn-mail-missing-shareable',
+          sender_party: { party: { v: 1, mail_instance_id: 'inst-studio-01', agent_id: '101' }, party_key: 'v1:inst-studio-01:101' },
+          recipients: [{ party: { v: 1, mail_instance_id: 'inst-cluster-03', agent_id: '301' }, party_key: 'v1:inst-cluster-03:301' }],
+          delivery_state: 'delivered',
+          subject: 'Missing shareable flag',
+          ts: 1765000010,
+        });
+        const withFixture = PG.buildPeerGraphModel(injected, F);
+        const withoutFixture = PG.buildPeerGraphModel(injected, null);
+        console.log(JSON.stringify({
+          withIds: withFixture.edges.flatMap(e => e.messageIds),
+          withoutIds: withoutFixture.edges.flatMap(e => e.messageIds),
+          countWith: withFixture.deliveredMessageCount,
+          countWithout: withoutFixture.deliveredMessageCount,
+        }));
+        """
+    )
+    assert "syn-mail-missing-shareable" not in data["withIds"]
+    assert "syn-mail-missing-shareable" not in data["withoutIds"]
+    assert data["countWith"] == 4
+    assert data["countWithout"] == 4
+
+
 def test_same_name_agents_remain_distinct_by_party_key():
     data = run_node(
         """
@@ -524,6 +553,13 @@ def test_browser_peer_preview_clouds_selection_variants_and_phone(browser_harnes
           const selectedKeys = [...svg.querySelectorAll('.mini-selection-ring')]
             .map(r => r.closest('.peer-agent')?.dataset.partyKey);
 
+          // Verify clicking Studio Atlas <-> Workstation Atlas same-name edge filters Mail by party_key (P1-5).
+          const sameNameEdge = svg.querySelector('.peer-mail-edge-group[data-edge-from-key="v1:inst-studio-01:101"][data-edge-to-key="v1:inst-workstation-02:201"]');
+          sameNameEdge.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+          const sameNameMailState = window.OrreryMail.state();
+          const sameNameSubjects = [...document.querySelectorAll('#mail .mail-subject')].map(el => el.textContent);
+          const sameNameFilterText = document.querySelector('.mail-clear-filter span')?.textContent || '';
+
           // Verify cloudStyle switching across all 4 variants.
           const variantStyles = [];
           for (const style of ['orbit-ring', 'tinted-band', 'dashed-contour', 'soft-hull']) {
@@ -550,6 +586,9 @@ def test_browser_peer_preview_clouds_selection_variants_and_phone(browser_harnes
             edges,
             events,
             selectedKeys,
+            sameNameMailState,
+            sameNameSubjects,
+            sameNameFilterText,
             variantStyles,
             edgesAfterConfirm,
             svgText: svg.textContent || '',
@@ -572,45 +611,91 @@ def test_browser_peer_preview_clouds_selection_variants_and_phone(browser_harnes
     assert any(e["type"] == "select" and e["key"] == "v1:inst-workstation-02:201" and e["isLocal"] is False for e in desktop["events"])
     assert any(e["type"] == "openMail" and e["key"] == "v1:inst-workstation-02:201" for e in desktop["events"])
     assert desktop["selectedKeys"] == ["v1:inst-workstation-02:201"]
+    assert desktop["sameNameMailState"]["activePair"] is True
+    assert desktop["sameNameMailState"]["pairKeys"] == ["v1:inst-studio-01:101", "v1:inst-workstation-02:201"]
+    assert desktop["sameNameSubjects"] == ["Verify release build checksums"]
+    assert "Studio" in desktop["sameNameFilterText"] and "Workstation" in desktop["sameNameFilterText"]
     for v in desktop["variantStyles"]:
         assert v["attr"] == v["style"]
         assert v["clouds"] == 3
 
-    # Verify narrow smartphone viewport: default network physics + hierarchy switch.
-    cdp.call("Emulation.setDeviceMetricsOverride", width=375, height=740, deviceScaleFactor=2, mobile=True)
-    phone = cdp.eval(
-        """(async () => {
-          // Reveal the mail column in narrow viewport to inspect the phone mini graph surface.
-          const col = document.getElementById('mailRail');
-          col.style.display = 'flex';
-          col.style.width = '100%';
-          const vp = document.getElementById('miniGraphViewport');
-          vp.style.height = '260px';
-          const svg = document.getElementById('orrery');
-          svg.removeAttribute('hidden');
-          window.OrreryPeerFixture.setPreference('phoneGraph', 'network');
-          window.dispatchEvent(new Event('resize'));
-          await new Promise(requestAnimationFrame);
-          const netState = {
-            mode: svg.dataset.peerGraphMode,
-            viewport: svg.dataset.peerViewport,
-            clouds: svg.querySelectorAll('.peer-cloud').length,
-            nodes: svg.querySelectorAll('.peer-agent').length,
-            edges: svg.querySelectorAll('.peer-mail-edge-group').length,
-          };
+    # Verify narrow smartphone viewport (390px and 320px): real Mail sheet shows Mini Graph WITHOUT CSS overrides (P1-6).
+    for vw, vh in ((390, 844), (320, 700)):
+        cdp.call("Emulation.setDeviceMetricsOverride", width=vw, height=vh, deviceScaleFactor=1, mobile=True)
+        phone = cdp.eval(
+            """(async () => {
+              document.querySelector('.flight-close')?.click();
+              const launcher = document.querySelector('.mail-phone-launcher');
+              const launcherRect = launcher.getBoundingClientRect().toJSON();
+              if (!document.getElementById('mailRail').classList.contains('mail-phone-open')) {
+                launcher.click();
+              }
+              window.OrreryPeerFixture.setPreference('phoneGraph', 'network');
+              window.dispatchEvent(new Event('resize'));
+              await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+              const vp = document.getElementById('miniGraphViewport');
+              const svg = document.getElementById('orrery');
+              const vpRect = vp.getBoundingClientRect().toJSON();
+              const topAtCenter = document.elementFromPoint(vpRect.left + vpRect.width / 2, vpRect.top + vpRect.height / 2);
+              const netState = {
+                launcherVisible: !launcher.hidden && launcherRect.width > 0 && launcherRect.height > 0,
+                vpWidth: vpRect.width,
+                vpHeight: vpRect.height,
+                graphHittable: Boolean(topAtCenter && vp.contains(topAtCenter)),
+                mode: svg.dataset.peerGraphMode,
+                viewport: svg.dataset.peerViewport,
+                clouds: svg.querySelectorAll('.peer-cloud').length,
+                nodes: svg.querySelectorAll('.peer-agent').length,
+                edges: svg.querySelectorAll('.peer-mail-edge-group').length,
+              };
 
-          window.OrreryPeerFixture.setPreference('phoneGraph', 'hierarchy');
-          await new Promise(requestAnimationFrame);
-          const hierState = {
-            mode: svg.dataset.peerGraphMode,
-            viewport: svg.dataset.peerViewport,
-            clouds: svg.querySelectorAll('.peer-cloud').length,
-            nodes: svg.querySelectorAll('.peer-agent').length,
-            edges: svg.querySelectorAll('.peer-mail-edge-group').length,
+              window.OrreryPeerFixture.setPreference('phoneGraph', 'hierarchy');
+              await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+              const hierState = {
+                mode: svg.dataset.peerGraphMode,
+                viewport: svg.dataset.peerViewport,
+                clouds: svg.querySelectorAll('.peer-cloud').length,
+                nodes: svg.querySelectorAll('.peer-agent').length,
+                edges: svg.querySelectorAll('.peer-mail-edge-group').length,
+              };
+              window.OrreryPeerFixture.setPreference('phoneGraph', 'network');
+              document.querySelector('.mail-phone-close').click();
+              return { netState, hierState };
+            })()"""
+        )
+        assert phone["netState"]["launcherVisible"] is True
+        assert phone["netState"]["vpWidth"] > 200 and phone["netState"]["vpHeight"] >= 180
+        assert phone["netState"]["graphHittable"] is True
+        assert phone["netState"]["mode"] == "network"
+        assert phone["netState"]["viewport"] == "phone"
+        assert phone["netState"]["clouds"] == 3
+        assert phone["netState"]["nodes"] == 8
+        assert phone["netState"]["edges"] == 3
+        assert phone["hierState"] == {"mode": "hierarchy", "viewport": "phone", "clouds": 3, "nodes": 8, "edges": 3}
+
+    # Verify intermediate width (800px) exposes the launcher when the Mail rail is hidden (P1-6).
+    cdp.call("Emulation.setDeviceMetricsOverride", width=800, height=760, deviceScaleFactor=1, mobile=False)
+    mid = cdp.eval(
+        """(async () => {
+          window.dispatchEvent(new Event('resize'));
+          await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const launcher = document.querySelector('.mail-phone-launcher');
+          const launcherStyle = getComputedStyle(launcher);
+          const launcherRect = launcher.getBoundingClientRect().toJSON();
+          launcher.click();
+          await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const railRect = document.getElementById('mailRail').getBoundingClientRect().toJSON();
+          const vpRect = document.getElementById('miniGraphViewport').getBoundingClientRect().toJSON();
+          document.querySelector('.mail-phone-close').click();
+          return {
+            hidden: launcher.hidden,
+            display: launcherStyle.display,
+            launcherWidth: launcherRect.width,
+            railWidth: railRect.width,
+            vpHeight: vpRect.height,
           };
-          window.OrreryPeerFixture.setPreference('phoneGraph', 'network');
-          return { netState, hierState };
         })()"""
     )
-    assert phone["netState"] == {"mode": "network", "viewport": "phone", "clouds": 3, "nodes": 8, "edges": 3}
-    assert phone["hierState"] == {"mode": "hierarchy", "viewport": "phone", "clouds": 3, "nodes": 8, "edges": 3}
+    assert mid["hidden"] is False
+    assert mid["display"] != "none" and mid["launcherWidth"] > 30
+    assert mid["railWidth"] >= 700 and mid["vpHeight"] >= 180

@@ -183,7 +183,7 @@ function peerPartyKeyOf(item,fixture){
 }
 function peerCountsInGraph(message,fixture){
   if(!message||typeof message!=='object')return false;
-  if(message.shareable===false)return false;
+  if(message.shareable!==true)return false;
   if(fixture&&typeof fixture.countsInGraph==='function'){
     return Boolean(fixture.countsInGraph(message));
   }

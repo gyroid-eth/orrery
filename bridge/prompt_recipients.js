@@ -200,6 +200,21 @@
       .prompt-peer-notice{display:flex;align-items:center;gap:4px;min-width:0;max-width:100%;
         font:500 11px var(--rail-sans);color:var(--ink-dim);overflow-wrap:anywhere}
       .prompt-peer-notice[hidden]{display:none}
+      .prompt-peer-confirm{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;
+        margin-top:6px;padding:7px 9px;border:1px dashed var(--amber);border-radius:9px;
+        background:var(--panel-2,var(--prompt-soft));color:var(--ink);font:500 12px/1.35 var(--rail-sans)}
+      .prompt-peer-confirm[hidden]{display:none}
+      .prompt-peer-confirm-copy{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 6px;
+        flex:1 1 180px;min-width:0;overflow-wrap:anywhere}
+      .prompt-peer-confirm-title{font-weight:600;color:var(--ink)}
+      .prompt-peer-confirm-target{display:inline-flex;align-items:baseline;gap:4px;font-weight:600;color:var(--ink)}
+      .prompt-peer-confirm-machine{font:600 10.5px var(--rail-sans);color:var(--ink-dim);
+        border:1px solid color-mix(in srgb,var(--ink) 30%,transparent);border-radius:999px;padding:0 5px;line-height:16px}
+      .prompt-peer-confirm-status{font:500 11px var(--rail-sans);color:var(--ink-dim)}
+      .prompt-peer-confirm-actions{display:inline-flex;align-items:center;gap:5px;flex:none;margin-left:auto}
+      .prompt-peer-confirm-btn{display:inline-flex;align-items:center;justify-content:center;
+        min-width:28px;min-height:28px;padding:0 6px}
+      .prompt-peer-confirm-btn .oc-icon{width:14px;height:14px}
       .prompt-chosen.has-remote{max-width:100%;flex-wrap:wrap;row-gap:3px}
       .prompt-chosen.has-remote .prompt-target{display:none}
       @media(max-width:480px){
@@ -212,12 +227,24 @@
         .prompt-party-chip{flex:1 1 100%;flex-wrap:wrap}
         .prompt-party-name{overflow-wrap:anywhere;flex:1 1 auto;min-width:9ch}
         .prompt-party-machine,.prompt-party-address{font-size:10px}
+        .prompt-peer-confirm-actions{margin-left:0}
       }
     `;
     (doc.head||doc.documentElement).append(style);
   }
 
-  function mount({input,meta,portrait,getAgents,getRole,getRefusal,getProvider,onChange,onText,initialVisibility,onVisibilityChange,getPeerFixture}){
+  function extractReplyContext(party,options){
+    const raw=options&&options.replyContext?options.replyContext:(party&&party.replyContext?party.replyContext:party);
+    if(!raw||typeof raw!=='object')return null;
+    const threadKey=raw.thread_key&&typeof raw.thread_key==='object'?cloneParty(raw.thread_key):null;
+    const replyTo=raw.reply_to!=null&&String(raw.reply_to).trim()?String(raw.reply_to).trim():null;
+    const subject=raw.subject!=null&&String(raw.subject).trim()?String(raw.subject).trim():null;
+    const senderParty=raw.sender_party&&typeof raw.sender_party==='object'?cloneParty(raw.sender_party):null;
+    if(!threadKey&&!replyTo&&!subject&&!senderParty)return null;
+    return {thread_key:threadKey,reply_to:replyTo,subject,sender_party:senderParty};
+  }
+
+  function mount({input,meta,portrait,getAgents,getRole,getRefusal,getProvider,onChange,onText,initialVisibility,onVisibilityChange,getPeerFixture,onConfirmRemoteSend,onRemoteCleared}){
     const picker=element('div','prompt-mentions'),band=element('div','prompt-mention-band');
     picker.id='promptMentions';picker.setAttribute('role','listbox');picker.setAttribute('aria-label','Choose a recipient');
     band.setAttribute('aria-hidden','true');picker.append(band);document.body.append(picker);
@@ -281,6 +308,29 @@
     });
     visibilityControl.append(visibilityButton,visibilityMenu);visibilityControl.hidden=true;paintVisibility();
     chosen.append(faces,partyList,count,peerNotice,visibilityControl,remove);meta.after(chosen);chosen.hidden=true;
+    const peerConfirm=element('div','prompt-peer-confirm');
+    peerConfirm.setAttribute('role','group');
+    peerConfirm.setAttribute('aria-label','Confirm remote Mail send');
+    peerConfirm.hidden=true;
+    const peerConfirmCopy=element('span','prompt-peer-confirm-copy');
+    const peerConfirmActions=element('span','prompt-peer-confirm-actions');
+    const peerConfirmOk=element('button','oc-btn oc-btn--primary oc-btn--s prompt-peer-confirm-btn');
+    peerConfirmOk.type='button';
+    peerConfirmOk.dataset.peerSendConfirm='confirm';
+    const peerConfirmCancel=element('button','oc-btn oc-btn--quiet oc-btn--s prompt-peer-confirm-btn');
+    peerConfirmCancel.type='button';
+    peerConfirmCancel.dataset.peerSendConfirm='cancel';
+    peerConfirmCancel.title='Cancel remote Mail send';
+    peerConfirmCancel.setAttribute('aria-label','Cancel remote Mail send and keep draft');
+    peerConfirmCancel.setAttribute('data-touch-hint','Keep draft without sending');
+    const okIcon=root.OrreryIcons&&typeof root.OrreryIcons.markup==='function'?root.OrreryIcons.markup('select'):'';
+    const cancelIcon=root.OrreryIcons&&typeof root.OrreryIcons.markup==='function'?root.OrreryIcons.markup('close'):'';
+    if(okIcon)peerConfirmOk.innerHTML=okIcon;else peerConfirmOk.textContent='\u2713';
+    if(cancelIcon)peerConfirmCancel.innerHTML=cancelIcon;else peerConfirmCancel.textContent='\u00d7';
+    peerConfirmActions.append(peerConfirmOk,peerConfirmCancel);
+    peerConfirm.append(peerConfirmCopy,peerConfirmActions);
+    const footerHost=meta.closest&&meta.closest('.prompt-footer');
+    if(footerHost)footerHost.after(peerConfirm);else chosen.after(peerConfirm);
     ensureStyles(document);
     const media=root.matchMedia('(prefers-reduced-motion: reduce)');
     const allowed=()=>!media.matches&&!document.hidden;
@@ -289,6 +339,7 @@
     const lead=state(0,620,36),trail=state(0,190,19),chip=state(1,520,16);
     const rows=new Map();
     let entries=[],selected=[],current=null,index=-1,frame=0,last=0,serial=0,removing=false;
+    let replyContext=null,pendingConfirm=null;
     const fixture=()=>typeof getPeerFixture==='function'?getPeerFixture():null;
     const clamp=value=>Math.max(0,Math.min(1,value));
     const more=part=>Math.abs(part.value-part.target)>.04||Math.abs(part.velocity)>.08;
@@ -477,19 +528,71 @@
       select(selectedIndex<0?entries.findIndex(entry=>!(enabled&&entry.isLocal===false?'':getRefusal(entry))):selectedIndex);
       return true;
     }
+    function renderConfirmBar(){
+      if(!pendingConfirm||!fixtureEnabled(fixture())){
+        pendingConfirm=null;
+        peerConfirm.hidden=true;
+        peerConfirmCopy.replaceChildren();
+        return;
+      }
+      const recipient=pendingConfirm.recipient;
+      const label=labelFor(recipient,[recipient]);
+      const status=noticeText(recipient,{includeConfirmed:true})||'\u2713 Address confirmed';
+      const title=element('span','prompt-peer-confirm-title');
+      title.textContent=pendingConfirm.replyContext&&pendingConfirm.replyContext.reply_to
+        ?'Confirm remote reply:':'Confirm remote Mail:';
+      const target=element('span','prompt-peer-confirm-target');
+      target.textContent=label.name;
+      const machine=element('span','prompt-peer-confirm-machine');
+      machine.textContent=(label.glyph?label.glyph+' ':'')+label.machineName;
+      const statusEl=element('span','prompt-peer-confirm-status');
+      statusEl.textContent=status;
+      peerConfirmCopy.replaceChildren(title,target,machine,statusEl);
+      if(pendingConfirm.replyContext&&pendingConfirm.replyContext.subject){
+        const subj=element('span','prompt-peer-confirm-status');
+        subj.textContent='\u00b7 '+pendingConfirm.replyContext.subject;
+        peerConfirmCopy.append(subj);
+      }
+      const confirmLabel='Confirm sending remote Mail to '+label.display;
+      peerConfirmOk.title='Confirm remote Mail send';
+      peerConfirmOk.setAttribute('aria-label',confirmLabel+' ('+status+')');
+      peerConfirmOk.setAttribute('data-touch-hint','Queue remote Mail for '+label.machineName);
+      peerConfirm.hidden=false;
+    }
+    function clearPendingConfirm(){
+      if(!pendingConfirm&&peerConfirm.hidden)return;
+      pendingConfirm=null;
+      renderConfirmBar();
+    }
     function refreshSelected(){
-      if(!fixtureEnabled(fixture()))return;
+      if(!fixtureEnabled(fixture())){
+        const hadRemote=selected.some(agent=>agent&&agent.isLocal===false);
+        const hadPeerMeta=Boolean(hadRemote||replyContext||pendingConfirm||!peerNotice.hidden);
+        const next=selected.filter(agent=>agent&&agent.isLocal!==false);
+        replyContext=null;
+        pendingConfirm=null;
+        peerNotice.hidden=true;
+        peerNotice.textContent='';
+        renderConfirmBar();
+        close();
+        if(hadRemote||next.length!==selected.length){
+          selected=next;
+        }
+        return hadPeerMeta&&hadRemote;
+      }
       const all=buildCandidates(getAgents(),fixture());
       selected=selected.map(item=>{
         const key=participantKey(item);
         const fresh=all.find(candidate=>participantKey(candidate)===key);
         return fresh?{...fresh,party_key:item.party_key||fresh.party_key}:item;
       });
+      return false;
     }
     function paintSelected(){
+      const enabled=fixtureEnabled(fixture());
       const all=buildCandidates(getAgents(),fixture());
       const labels=selected.map(agent=>labelFor(agent,all.concat(selected)));
-      const anyRemote=selected.some(agent=>agent&&agent.isLocal===false);
+      const anyRemote=enabled&&selected.some(agent=>agent&&agent.isLocal===false);
       const nameList=selected.map(agent=>agent?.name||'').filter(Boolean);
       const label=nameList.length>1?`${nameList.length} agents`:nameList[0]||'';
       if(nameList.length){
@@ -501,6 +604,8 @@
         }).join('; '):nameList.join(', ');
         chosen.hidden=false;removing=false;
         chip.value=.6;chip.velocity=0;chip.target=1;
+      }else if(!enabled){
+        removing=false;chip.value=0;chip.velocity=0;chip.target=0;chosen.hidden=true;
       }else{removing=true;chip.target=0;}
       partyList.replaceChildren(...selected.map((agent,i)=>{
         const chipNode=element('span','prompt-party-chip');
@@ -521,13 +626,15 @@
       count.hidden=anyRemote;
       chosen.classList.toggle('has-remote',anyRemote);
       peerNotice.hidden=true;peerNotice.textContent='';
+      if(!anyRemote){replyContext=null;clearPendingConfirm();}
       visibilityControl.hidden=nameList.length<2;
       if(visibilityControl.hidden)closeVisibility();
       if(!nameList.length){visibility='visible';paintVisibility();}
       meta.hidden=nameList.length>0;
       onChange();draw();
     }
-    function set(next){
+    function set(next,options){
+      const preserveReply=Boolean(options&&options.preserveReplyContext);
       const fx=fixture(),enabled=fixtureEnabled(fx);
       const all=buildCandidates(getAgents(),fx);
       const previous=new Map(selected.map(item=>[participantKey(item),item]));
@@ -560,9 +667,14 @@
         if(seen.has(key))continue;
         seen.add(key);unique.push(agent);
       }
+      clearPendingConfirm();
+      if(!preserveReply)replyContext=null;
       const same=unique.length===selected.length&&unique.every((agent,i)=>
         participantKey(agent)===participantKey(selected[i]));
-      if(same)return;
+      if(same){
+        if(preserveReply)onChange();
+        return;
+      }
       selected=unique;
       paintSelected();
     }
@@ -592,6 +704,12 @@
           event.preventDefault();choose(index);return true;
         }
       }
+      if(pendingConfirm&&event.key==='Escape'){
+        event.preventDefault();
+        clearPendingConfirm();
+        input.focus({preventScroll:true});
+        return true;
+      }
       if(event.key==='Backspace'&&selected.length&&input.selectionStart===0&&input.selectionEnd===0){
         event.preventDefault();set(selected.slice(0,-1));return true;
       }
@@ -600,23 +718,64 @@
     function showPeerNotice(message){
       peerNotice.textContent=String(message||'');
       peerNotice.hidden=!peerNotice.textContent;
-      chosen.hidden=false;
+      if(peerNotice.textContent)chosen.hidden=false;
     }
     function guardPeerSend(event){
       if(!fixtureEnabled(fixture()))return;
-      const reason=peerSendRefusal(event.detail||{});
+      const detail=event.detail||{};
+      const reason=peerSendRefusal(detail);
       if(reason){
         event.preventDefault();
+        clearPendingConfirm();
         showPeerNotice(reason);
         return;
       }
-      const recipients=event.detail?.recipients||[];
+      const recipients=Array.isArray(detail.recipients)?detail.recipients:[];
+      if(!detail.confirmed){
+        event.preventDefault();
+        peerNotice.hidden=true;peerNotice.textContent='';
+        pendingConfirm={
+          recipient:cloneParty(recipients[0]),
+          recipients:recipients.map(cloneParty),
+          text:String(detail.text||''),
+          attachments:Array.isArray(detail.attachments)?detail.attachments.slice():[],
+          documentQuote:detail.documentQuote||null,
+          replyContext:detail.replyContext?cloneParty(detail.replyContext):(replyContext?cloneParty(replyContext):null),
+        };
+        renderConfirmBar();
+        peerConfirmOk.focus({preventScroll:true});
+        return;
+      }
+      clearPendingConfirm();
       showPeerNotice('Sending remote Mail to '+recipients.map(recipient=>{
         const label=labelFor(recipient,recipients);
         return label.display+' ('+noticeText(recipient,{includeConfirmed:true})+')';
       }).join(', '));
     }
+    peerConfirmOk.addEventListener('click',()=>{
+      if(!pendingConfirm)return;
+      const payload=pendingConfirm;
+      clearPendingConfirm();
+      if(typeof onConfirmRemoteSend==='function'){
+        onConfirmRemoteSend(payload);
+      }else{
+        document.dispatchEvent(new CustomEvent('oc:peer-send-confirmed',{detail:payload}));
+      }
+    });
+    peerConfirmCancel.addEventListener('click',()=>{
+      clearPendingConfirm();
+      input.focus({preventScroll:true});
+    });
+    peerConfirm.addEventListener('keydown',event=>{
+      if(event.key==='Escape'){
+        event.preventDefault();
+        event.stopPropagation();
+        clearPendingConfirm();
+        input.focus({preventScroll:true});
+      }
+    });
     remove.addEventListener('click',()=>{set([]);input.focus({preventScroll:true});});
+    input.addEventListener('input',clearPendingConfirm);
     input.addEventListener('blur',close);
     input.addEventListener('click',update);
     input.addEventListener('scroll',()=>{if(current){place();draw();}});
@@ -634,8 +793,13 @@
     });
     document.addEventListener('focusin',event=>{if(!visibilityControl.contains(event.target))closeVisibility();});
     picker.hidden=true;picker.inert=true;
-    document.addEventListener('oc:peer-preview-changed',()=>{refreshSelected();paintSelected();});
-    return {update,close:()=>{close();closeVisibility();},handleKey,set,setParty:party=>{
+    function handlePreviewChanged(){
+      const clearedRemote=refreshSelected();
+      if(clearedRemote&&typeof onRemoteCleared==='function')onRemoteCleared();
+      paintSelected();
+    }
+    document.addEventListener('oc:peer-preview-changed',handlePreviewChanged);
+    return {update,close:()=>{close();closeVisibility();},handleKey,set,setParty:(party,options)=>{
       const all=buildCandidates(getAgents(),fixture());
       const key=partyKeyOf(party,fixture());
       let candidate=all.find(entry=>participantKey(entry)===key);
@@ -646,9 +810,13 @@
         candidate=copy;
       }
       if(!candidate||!candidate.name||candidate.shareable===false)return false;
-      set([candidate]);return true;
+      replyContext=extractReplyContext(party,options);
+      set([candidate],{preserveReplyContext:true});return true;
     },hasRemote:()=>selected.some(agent=>agent&&agent.isLocal===false),
       selectedParties:()=>selected.map(cloneParty),
+      getReplyContext:()=>replyContext?cloneParty(replyContext):null,
+      setReplyContext:ctx=>{replyContext=extractReplyContext(ctx);onChange();},
+      clearPendingConfirm,
       get names(){return selected.map(agent=>agent?.name||'').filter(Boolean);},
       get visibility(){return visibility;}};
   }

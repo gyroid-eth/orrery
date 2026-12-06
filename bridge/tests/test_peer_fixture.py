@@ -216,8 +216,8 @@ def test_five_delivery_states_transitions_graph_and_attention_counts():
     # Only shareable delivered messages count toward Graph.
     assert data["graphCount"] == 4
     assert "syn-mail-07" not in data["attentionIds"]
-    assert data["attentionIds"] == ["syn-mail-05", "syn-mail-06", "syn-mail-08", "syn-mail-09"]
-    assert data["summary"]["attentionCount"] == 4
+    assert data["attentionIds"] == ["syn-mail-05", "syn-mail-06", "syn-mail-08", "syn-mail-09", "syn-mail-11"]
+    assert data["summary"]["attentionCount"] == 5
     assert data["summary"]["unknownOpenCount"] == 1
     assert data["summary"]["unknownClosedCount"] == 1
 
@@ -276,6 +276,83 @@ def test_synthetic_in_memory_actions_and_draft_guards():
     assert data["btn"]["title"] == "Check receipt"
     assert "Read-only status query" in data["btn"]["aria-label"]
     assert data["btn"]["data-touch-hint"] == "Read-only status query"
+
+
+def test_counts_in_graph_excludes_missing_shareable_and_reply_preserves_context():
+    data = run_node(
+        """
+        F.resetSyntheticState();
+        const opts = { enabled: true };
+        const vis = F.visibleSnapshot(opts);
+        const cipher = vis.agents.find(a => a.name === 'Cipher');
+        const beacon = vis.agents.find(a => a.name === 'Beacon');
+        const syn03 = vis.messages.find(m => m.id === 'syn-mail-03');
+        const syn11 = vis.messages.find(m => m.id === 'syn-mail-11');
+
+        const missingShareable = { id: 'x1', delivery_state: 'delivered' };
+        const nullShareable = { id: 'x2', delivery_state: 'delivered', shareable: null };
+        const trueShareable = { id: 'x3', delivery_state: 'delivered', shareable: true };
+
+        const reply = F.applySyntheticAction('send_draft', {
+          recipient: cipher,
+          text: 'Parser boundary fix verified.',
+          thread_key: syn03.thread_key,
+          reply_to: syn03.id,
+          subject: 'Re: ' + syn03.subject,
+          sender_party: beacon,
+        }, opts);
+
+        const resendOk = F.applySyntheticAction('new_delivery_confirm', {
+          confirmed: true,
+          recipient: syn11.recipients[0].party,
+          recipientKey: syn11.recipients[0].party_key,
+          sender_party: syn11.sender_party,
+          subject: syn11.subject,
+          body_md: syn11.body_md,
+          thread_key: syn11.thread_key,
+        }, opts);
+
+        F.resetSyntheticState();
+        console.log(JSON.stringify({
+          missingShareable: F.countsInGraph(missingShareable),
+          nullShareable: F.countsInGraph(nullShareable),
+          trueShareable: F.countsInGraph(trueShareable),
+          reply: reply.ok ? {
+            sender: reply.message.sender,
+            senderKey: reply.message.sender_party.party_key,
+            recipientKey: reply.message.recipients[0].party_key,
+            threadId: reply.message.thread_key.origin_thread_id,
+            replyTo: reply.message.reply_to,
+            subject: reply.message.subject,
+            state: reply.message.delivery_state,
+          } : reply,
+          resendOk: resendOk.ok ? {
+            id: resendOk.message.id,
+            ref: resendOk.message.reference_id,
+            origRef: syn11.reference_id,
+            sender: resendOk.message.sender,
+            threadId: resendOk.message.thread_key.origin_thread_id,
+            state: resendOk.message.delivery_state,
+          } : resendOk,
+        }));
+        """
+    )
+    assert data["missingShareable"] is False
+    assert data["nullShareable"] is False
+    assert data["trueShareable"] is True
+    assert data["reply"] == {
+        "sender": "Beacon",
+        "senderKey": "v1:inst-studio-01:102",
+        "recipientKey": "v1:inst-workstation-02:202",
+        "threadId": "thr-review-cipher",
+        "replyTo": "syn-mail-03",
+        "subject": "Re: Review parser boundary cases",
+        "state": "queued",
+    }
+    assert data["resendOk"]["state"] == "queued"
+    assert data["resendOk"]["ref"] != data["resendOk"]["origRef"]
+    assert data["resendOk"]["sender"] == "Beacon"
+    assert data["resendOk"]["threadId"] == "thr-failed-cipher"
 
 
 def test_cockpit_hooks_prefs_sync_and_static_asset_registration():

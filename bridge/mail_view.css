@@ -70,7 +70,15 @@
   position:absolute;inset:0;z-index:1;width:100%;border:0;border-radius:inherit;background:none;cursor:pointer;
 }
 :is(.mail-request,.mail-reply,.thread-item):is(:hover,:has(> .mail-row-open:focus-visible)) {background:var(--rail-selection)}
-.mail-peer.reader-agent-link:not(:disabled) {position:relative;z-index:2}
+.mail-peer.reader-agent-link:not(:disabled),
+.mail-peer.mail-peer-remote:not(:disabled) {position:relative;z-index:2}
+.mail-peer-remote {
+  border:0;padding:0;background:none;color:inherit;font:inherit;letter-spacing:inherit;text-align:inherit;
+}
+.mail-peer-remote:not(:disabled) {cursor:pointer}
+.mail-peer-remote:not(:disabled):is(:hover,:focus-visible) {color:var(--amber)}
+.mail-peer-remote:focus-visible {outline:1px solid var(--amber);outline-offset:2px}
+.mail-peer-remote:disabled {pointer-events:none}
 .mail-request {
   display:grid;grid-template-columns:12px minmax(0,1fr) 12px;
   gap:3px 5px;align-items:center;
@@ -256,16 +264,17 @@
   .mail-delivery-detail {padding:7px 8px}
 }
 
-/* Phone layout: cockpit.html hides the Mail rail below 680px. The preview
-   supplies its own launcher and full-screen sheet so a narrow viewport can
-   still read the same cards and drawer. */
+/* Narrow / intermediate layout: cockpit.html hides the Mail rail at <=1000px.
+   The preview supplies its own launcher and full-screen sheet at that exact
+   breakpoint so every viewport width (320px, 390px, 800px, 1280px) can reach
+   Mail, Mini Graph, and the thread drawer. */
 .mail-phone-launcher,.mail-phone-close {display:none}
-@media (max-width:680px) {
+@media (max-width:1000px) {
   body.mail-phone-sheet {overflow:hidden}
   body.mail-phone-sheet .mail-phone-launcher {display:none!important}
   .mail-phone-launcher:not([hidden]) {
     position:fixed;right:12px;bottom:calc(170px + env(safe-area-inset-bottom,0px));
-    z-index:115;display:inline-flex;align-items:center;justify-content:center;
+    z-index:1120;display:inline-flex;align-items:center;justify-content:center;
     width:44px;height:44px;padding:0;border:1px solid var(--hair);border-radius:50%;
     background:var(--elev);color:var(--amber);
     box-shadow:0 0 0 1px var(--hair),0 8px 20px var(--theme-shadow-low,rgb(0 0 0 / .3));
@@ -284,15 +293,24 @@
   }
   .mail-phone-close .oc-icon {width:15px;height:15px}
   .col.mail#mailRail.mail-phone-open {
-    display:flex;position:fixed;inset:0;z-index:140;
+    display:flex;position:fixed;inset:0;z-index:1140;
     width:100%;height:100vh;height:100dvh;max-height:100vh;max-height:100dvh;
     grid-column:auto;grid-row:auto;border-left:0;background:var(--panel);
   }
   .col.mail#mailRail.mail-phone-open .mail-head {flex:none}
-  .col.mail#mailRail.mail-phone-open .mini-graph,
-  .col.mail#mailRail.mail-phone-open .mail-graph-divider,
+  .col.mail#mailRail.mail-phone-open .mini-graph {
+    display:block;flex:none;height:min(240px,36dvh);min-height:190px;
+  }
+  .col.mail#mailRail.mail-phone-open .mini-graph:has(.miniorrery[hidden]),
+  .col.mail#mailRail.mail-phone-open .mini-graph:has(.miniorrery[hidden]) + .mail-graph-divider,
   .col.mail#mailRail.mail-phone-open .mail-selected-route[hidden] {display:none}
+  .col.mail#mailRail.mail-phone-open .mail-graph-divider {display:block;flex:none}
   .col.mail#mailRail.mail-phone-open .mailview-list {padding-bottom:calc(18px + env(safe-area-inset-bottom,0px))}
+}
+@media (max-width:680px) {
+  .col.mail#mailRail.mail-phone-open .mini-graph {
+    height:min(220px,34dvh);min-height:185px;
+  }
 }
 .mail-delivery-notice {
   flex:1 1 100%;min-width:0;margin-top:2px;color:var(--amber);

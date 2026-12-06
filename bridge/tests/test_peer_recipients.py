@@ -274,12 +274,118 @@ def test_remote_send_is_guarded_for_pending_multiple_and_delivered_addresses(coc
       promptInput.value='Two remote drafts';promptInput.dispatchEvent(new Event('input'));promptSendBtn.click();""")
     assert js("promptInput.value") == "Two remote drafts"
     assert "single remote recipient" in js("toastEl.textContent")
-    # A confirmed single recipient is delivered through the synthetic action only.
+    # A confirmed single recipient opens a confirmation step first; cancel keeps draft; confirm queues.
     js("""promptRecipients.set([]);var party=OrreryPeerFixture.visibleSnapshot().agents.find(agent=>agent.name==='Cipher');
       promptRecipients.setParty(party);promptInput.focus();promptInput.value='Confirmed synthetic note';promptInput.dispatchEvent(new Event('input'));promptSendBtn.click();""")
+    wait("!document.querySelector('.prompt-peer-confirm').hidden")
+    confirm_ui = js("""({
+      draft: promptInput.value,
+      text: document.querySelector('.prompt-peer-confirm').textContent,
+      hasConfirm: Boolean(document.querySelector('[data-peer-send-confirm="confirm"]')),
+      hasCancel: Boolean(document.querySelector('[data-peer-send-confirm="cancel"]')),
+      queuedCount: OrreryPeerFixture.visibleSnapshot().messages.filter(m=>m.body_md==='Confirmed synthetic note').length,
+    })""")
+    assert confirm_ui["draft"] == "Confirmed synthetic note"
+    assert "▲ Workstation" in confirm_ui["text"]
+    assert "Address confirmed" in confirm_ui["text"]
+    assert confirm_ui["hasConfirm"] and confirm_ui["hasCancel"]
+    assert confirm_ui["queuedCount"] == 0
+    # Cancel keeps draft and recipient without queuing.
+    js("document.querySelector('[data-peer-send-confirm=\"cancel\"]').click();")
+    assert js("document.querySelector('.prompt-peer-confirm').hidden") is True
+    assert js("promptInput.value") == "Confirmed synthetic note"
+    assert js("promptRecipients.hasRemote()") is True
+    # Send again and confirm queues the synthetic Mail.
+    js("promptSendBtn.click();")
+    wait("!document.querySelector('.prompt-peer-confirm').hidden")
+    js("document.querySelector('[data-peer-send-confirm=\"confirm\"]').click();")
     wait("promptInput.value===''")
     assert js("promptRecipients.selectedParties().length") == 0
     assert "Queued synthetic Mail for Cipher@workstation" in js("toastEl.textContent")
+
+
+def test_remote_draft_isolation_reply_context_and_preview_off_cleanup(cockpit):
+    js, wait, client, _, _ = cockpit
+    stable_roster(js)
+    js("""rosterAnnotationEpoch++;currentAgents=[
+        {name:'Atlas',running:true,program:'claude-code',category:'agent',annot:{role:'Release planner'},mail_instance_id:'inst-studio-01',mail_agent_id:101},
+        {name:'Beacon',running:true,program:'codex',category:'agent',annot:{role:'Coordinator'},mail_instance_id:'inst-studio-01',mail_agent_id:102}];
+      for(const [i,name] of ['Atlas','Beacon'].entries())createPane(name,{paneId:'%'+(935+i),windowId:'@'+(935+i),width:80,height:20});
+      setActive('%935');
+      OrreryPeerFixture.resetSyntheticState();
+      OrreryPeerFixture.setEnabled(true);""")
+    wait("OrreryPeerFixture.isEnabled()")
+
+    # P1-1: Remote draft for Workstation Atlas must NEVER pollute local draft/recipient storage.
+    js("""var remoteAtlas=OrreryPeerFixture.visibleSnapshot().agents.find(a=>a.name==='Atlas'&&a.isLocal===false);
+      promptRecipients.setParty(remoteAtlas);
+      promptInput.value='Workstation-only build note';
+      promptInput.dispatchEvent(new Event('input'));""")
+    storage = js("""({
+      localDraft: localStorage.getItem('oc-prompt-draft'),
+      localRecipients: localStorage.getItem('oc-prompt-draft:recipients'),
+      peerDraft: JSON.parse(localStorage.getItem('oc-prompt-draft:peer-draft') || 'null'),
+      pinsSize: promptRecipientPins.size,
+    })""")
+    assert storage["localDraft"] is None
+    assert storage["localRecipients"] is None
+    assert storage["pinsSize"] == 0
+    assert storage["peerDraft"]["text"] == "Workstation-only build note"
+    assert storage["peerDraft"]["recipients"][0]["party_key"] == "v1:inst-workstation-02:201"
+
+    # P1-4: Turning preview OFF clears remote chip, confirm bar, and remote draft without leaking to local.
+    js("promptSendBtn.click();")
+    wait("!document.querySelector('.prompt-peer-confirm').hidden")
+    js("OrreryPeerFixture.setEnabled(false);")
+    after_off = js("""({
+      enabled: OrreryPeerFixture.isEnabled(),
+      hasRemote: promptRecipients.hasRemote(),
+      selected: promptRecipients.selectedParties(),
+      chosenHidden: document.querySelector('.prompt-chosen').hidden,
+      confirmHidden: document.querySelector('.prompt-peer-confirm').hidden,
+      draft: promptInput.value,
+      localDraft: localStorage.getItem('oc-prompt-draft'),
+      localRecipients: localStorage.getItem('oc-prompt-draft:recipients'),
+    })""")
+    assert after_off["enabled"] is False
+    assert after_off["hasRemote"] is False
+    assert after_off["selected"] == []
+    assert after_off["chosenHidden"] is True
+    assert after_off["confirmHidden"] is True
+    assert after_off["draft"] == ""
+    assert after_off["localDraft"] is None
+    assert after_off["localRecipients"] is None
+
+    # P1-2: Reply on syn-mail-03 preserves thread_key, reply_to, subject, and sender Beacon.
+    js("OrreryPeerFixture.setEnabled(true);")
+    wait("document.querySelector('[data-peer-action=\"reply\"][data-peer-id=\"syn-mail-03\"]')!==null")
+    js("""document.querySelector('[data-peer-action="reply"][data-peer-id="syn-mail-03"]').click();""")
+    reply_ctx = js("promptRecipients.getReplyContext()")
+    assert reply_ctx["thread_key"]["origin_thread_id"] == "thr-review-cipher"
+    assert reply_ctx["reply_to"] == "syn-mail-03"
+    assert reply_ctx["subject"] == "Re: Review parser boundary cases"
+    assert reply_ctx["sender_party"]["name"] == "Beacon"
+
+    js("""promptInput.value='Parser edge cases verified';
+      promptInput.dispatchEvent(new Event('input'));
+      promptSendBtn.click();""")
+    wait("!document.querySelector('.prompt-peer-confirm').hidden")
+    js("document.querySelector('[data-peer-send-confirm=\"confirm\"]').click();")
+    wait("promptInput.value===''")
+    sent = js("""OrreryPeerFixture.visibleSnapshot().messages.find(m=>m.body_md==='Parser edge cases verified')""")
+    assert sent["sender"] == "Beacon"
+    assert sent["sender_party"]["party_key"] == "v1:inst-studio-01:102"
+    assert sent["recipients"][0]["party_key"] == "v1:inst-workstation-02:202"
+    assert sent["thread_key"]["origin_thread_id"] == "thr-review-cipher"
+    assert sent["reply_to"] == "syn-mail-03"
+    assert sent["subject"] == "Re: Review parser boundary cases"
+    assert js("promptRecipients.getReplyContext()") is None
+
+    # Normal remote compose clears replyContext.
+    js("""var cipher=OrreryPeerFixture.visibleSnapshot().agents.find(a=>a.name==='Cipher');
+      OC.peer.composeMailToParty(cipher);""")
+    assert js("promptRecipients.getReplyContext()") is None
+    js("OrreryPeerFixture.resetSyntheticState();OrreryPeerFixture.setEnabled(false);")
 
 
 def _screenshot(client, path: Path):

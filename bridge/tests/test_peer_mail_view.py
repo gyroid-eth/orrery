@@ -35,6 +35,7 @@ const E = value => String(value == null ? '' : value).replace(/[&<>"']/g,
 const text = value => value == null ? '' : String(value);
 const OrreryIcons = {markup: name => '<svg data-icon="' + name + '"></svg>'};
 const confirmingPeers = new Set();
+const peerActionNotices = new Map();
 let peerAgentsCache = [];
 const peerPartyByName = new Map();
 global.window = {OrreryPeerFixture: F};
@@ -154,6 +155,8 @@ const first = messageFor(firstRaw);
 const reply = peerReplyParty(firstRaw);
 const secondRaw = visible.messages.find(message => message.id === 'syn-mail-02');
 const inboundReply = peerReplyParty(secondRaw);
+const thirdRaw = visible.messages.find(message => message.id === 'syn-mail-03');
+const thirdReply = peerReplyParty(thirdRaw);
 out.conversion = {
   key: first.key,
   thread: first.thread,
@@ -165,12 +168,24 @@ out.conversion = {
     machine: reply.machine_name,
     thread: reply.thread_key && reply.thread_key.origin_thread_id,
     replyTo: reply.reply_to,
+    subject: reply.subject,
+    senderName: reply.sender_party && reply.sender_party.name,
   },
   inboundReply: inboundReply && {
     name: inboundReply.name,
     machine: inboundReply.machine_name,
     thread: inboundReply.thread_key && inboundReply.thread_key.origin_thread_id,
     replyTo: inboundReply.reply_to,
+    subject: inboundReply.subject,
+    senderName: inboundReply.sender_party && inboundReply.sender_party.name,
+  },
+  thirdReply: thirdReply && {
+    name: thirdReply.name,
+    machine: thirdReply.machine_name,
+    thread: thirdReply.thread_key && thirdReply.thread_key.origin_thread_id,
+    replyTo: thirdReply.reply_to,
+    subject: thirdReply.subject,
+    senderName: thirdReply.sender_party && thirdReply.sender_party.name,
   },
 };
 out.helperNulls = {
@@ -262,10 +277,10 @@ def test_icon_action_buttons_keep_title_aria_and_touch_hint(rendered):
 
 def test_attention_count_matches_needs_attention_and_excludes_closed_and_delivered(rendered):
     assert rendered["attentionIds"] == [
-        "syn-mail-05", "syn-mail-06", "syn-mail-08", "syn-mail-09",
+        "syn-mail-05", "syn-mail-06", "syn-mail-08", "syn-mail-09", "syn-mail-11",
     ]
     assert rendered["attentionKeys"] == [
-        "peer:syn-mail-05", "peer:syn-mail-06", "peer:syn-mail-08", "peer:syn-mail-09",
+        "peer:syn-mail-05", "peer:syn-mail-06", "peer:syn-mail-08", "peer:syn-mail-09", "peer:syn-mail-11",
     ]
     assert "syn-mail-07" not in rendered["attentionIds"]
     assert "syn-mail-01" not in rendered["attentionIds"]
@@ -307,11 +322,24 @@ def test_fixture_mail_conversion_keeps_typed_parties_thread_and_reply_target(ren
     assert reply["machine"] == "Workstation"
     assert reply["thread"] == "thr-atlas-sync"
     assert reply["replyTo"] == "syn-mail-01"
+    assert reply["subject"] == "Re: Verify release build checksums"
+    assert reply["senderName"] == "Atlas"
     inbound = conversion["inboundReply"]
     assert inbound["name"] == "Atlas"
     assert inbound["machine"] == "Workstation"
     assert inbound["thread"] == "thr-atlas-sync"
     assert inbound["replyTo"] == "syn-mail-02"
+    assert inbound["subject"] == "Re: Verify release build checksums"
+    assert inbound["senderName"] == "Atlas"
+    third = conversion["thirdReply"]
+    assert third == {
+        "name": "Cipher",
+        "machine": "Workstation",
+        "thread": "thr-review-cipher",
+        "replyTo": "syn-mail-03",
+        "subject": "Re: Review parser boundary cases",
+        "senderName": "Beacon",
+    }
     assert rendered["helperNulls"] == {
         "statusOnLocal": None, "visibleOnNull": [], "attentionOnNull": [],
     }
@@ -362,6 +390,7 @@ def test_stylesheet_has_non_colour_patterns_and_phone_rules():
         ".mail-delivery-label",
         ".mail-attention-badge",
         ".mail-phone-launcher",
+        "max-width:1000px",
         "max-width:680px",
         "pointer:coarse",
     ):
@@ -374,3 +403,177 @@ def test_mail_view_parses_as_javascript():
         pytest.skip("node is not installed")
     result = subprocess.run([NODE, "--check", str(MAIL)], text=True, capture_output=True)
     assert result.returncode == 0, result.stderr
+
+
+from test_conversation_review_regressions import cockpit, stable_roster  # noqa: E402
+
+
+def test_browser_peer_mail_regressions_remote_buttons_drawer_actions_cleanup_and_narrow_reply(cockpit):
+    """Integrated real-browser regression test covering P1-3, P1-4, P1-5, P1-6, P2-1, P2-3, P2-5."""
+    js, wait, client, _, _ = cockpit
+    stable_roster(js)
+    js("""rosterAnnotationEpoch++;currentAgents=[
+        {name:'Atlas',running:true,program:'claude-code',category:'agent',annot:{role:'Release planner'},mail_instance_id:'inst-studio-01',mail_agent_id:101},
+        {name:'Beacon',running:true,program:'codex',category:'agent',annot:{role:'Coordinator'},mail_instance_id:'inst-studio-01',mail_agent_id:102},
+        {name:'HorizonPlannerAlpha',running:true,program:'claude-code',category:'agent',annot:{role:'Long-horizon scheduler'},mail_instance_id:'inst-studio-01',mail_agent_id:103}];
+      for(const [i,name] of ['Atlas','Beacon','HorizonPlannerAlpha'].entries())createPane(name,{paneId:'%'+(950+i),windowId:'@'+(950+i),width:80,height:20});
+      setActive('%950');
+      document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
+      OrreryPeerFixture.resetSyntheticState();
+      OrreryPeerFixture.setEnabled(true);""")
+    wait("document.querySelectorAll('#mail .mail-request').length>=5")
+
+    # P1-3: Remote Atlas participant button must NEVER open local Reader even though local Atlas exists.
+    p1_3 = js("""(() => {
+      window.__readerOpens = [];
+      const origOpen = conversationView.open.bind(conversationView);
+      conversationView.open = name => { window.__readerOpens.push(name); return origOpen(name); };
+      const remoteBtn = document.querySelector('#mail button.mail-peer[data-party-key="v1:inst-workstation-02:201"]');
+      const localBtn = document.querySelector('#mail button.mail-peer[data-party-key="v1:inst-studio-01:101"]');
+      const remoteInfo = {
+        remoteAttr: remoteBtn?.dataset.peerRemote,
+        aria: remoteBtn?.getAttribute('aria-label') || '',
+        hasReaderClass: remoteBtn?.classList.contains('reader-agent-link'),
+      };
+      remoteBtn.click();
+      const opensAfterRemote = window.__readerOpens.slice();
+      const partyAfterRemote = OrreryMail.state().peerParty;
+      const localInfo = {
+        remoteAttr: localBtn?.dataset.peerRemote || '',
+        aria: localBtn?.getAttribute('aria-label') || '',
+        hasReaderClass: localBtn?.classList.contains('reader-agent-link'),
+      };
+      return { remoteInfo, opensAfterRemote, partyAfterRemote, localInfo };
+    })()""")
+    assert p1_3["remoteInfo"]["remoteAttr"] == "1"
+    assert "Open the reader" not in p1_3["remoteInfo"]["aria"]
+    assert "Open Mail" in p1_3["remoteInfo"]["aria"]
+    assert p1_3["remoteInfo"]["hasReaderClass"] is False
+    assert p1_3["opensAfterRemote"] == []
+    assert p1_3["partyAfterRemote"] == {"key": "v1:inst-workstation-02:201", "name": "Atlas"}
+    assert "Open the reader" in p1_3["localInfo"]["aria"]
+    assert p1_3["localInfo"]["hasReaderClass"] is True
+
+    # P2-1: Open Mail switches away from Atlas drawer to multi-thread Echo list AND reopens closed single-thread drawer.
+    js("""(() => {
+      const snap = OrreryPeerFixture.visibleSnapshot();
+      window.__p21Atlas = snap.agents.find(a => a.party_key === 'v1:inst-workstation-02:201');
+      window.__p21Echo = snap.agents.find(a => a.party_key === 'v1:inst-cluster-03:301');
+      OC.peer.openMailForParty(window.__p21Atlas);
+    })()""")
+    wait("!document.querySelector('.maildrawer').hidden")
+    # Close Atlas drawer, wait for close animation, then click Open Mail for Atlas again -> must reopen.
+    js("document.querySelector('.maildrawer [data-action=\"close\"]').click();")
+    wait("document.querySelector('.maildrawer').hidden")
+    js("OC.peer.openMailForParty(window.__p21Atlas);")
+    wait("!document.querySelector('.maildrawer').hidden")
+    # While Atlas drawer is open, click Open Mail for Echo (2 threads) -> Atlas drawer must close.
+    js("OC.peer.openMailForParty(window.__p21Echo);")
+    wait("document.querySelector('.maildrawer').hidden")
+    p2_1 = js("""(() => {
+      const echoParty = OrreryMail.state().peerParty;
+      const echoCards = document.querySelectorAll('#mail .mail-request').length;
+      document.querySelector('.mail-clear-filter')?.click();
+      return { echoParty, echoCards };
+    })()""")
+    assert p2_1["echoParty"] == {"key": "v1:inst-cluster-03:301", "name": "Echo"}
+    assert p2_1["echoCards"] == 2
+
+    # P2-3: Check receipt shows visible NOT_OBSERVED notice; syn-mail-11 succeeds on new_delivery_confirm; syn-mail-08 still rejects.
+    p2_3 = js("""(() => {
+      document.querySelector('[data-peer-action="check_receipt"][data-peer-id="syn-mail-06"]').click();
+      const receiptNotice = [...document.querySelectorAll('.mail-delivery-notice')].map(el => el.textContent).join(' | ');
+      // Confirm new delivery on syn-mail-11 (confirmed Cipher) -> creates new Queued delivery ID.
+      document.querySelector('[data-peer-action="new_delivery_confirm"][data-peer-id="syn-mail-11"]').click();
+      document.querySelector('[data-peer-action="new_delivery_confirm_commit"][data-peer-id="syn-mail-11"]').click();
+      const created = OrreryPeerFixture.visibleSnapshot().messages.find(m => m.id === 'syn-mail-101');
+      const createdNotice = [...document.querySelectorAll('.mail-delivery-notice')].map(el => el.textContent).join(' | ');
+      // Confirm new delivery on syn-mail-08 (pending Delta) -> still refused.
+      document.querySelector('[data-peer-action="new_delivery_confirm"][data-peer-id="syn-mail-08"]').click();
+      document.querySelector('[data-peer-action="new_delivery_confirm_commit"][data-peer-id="syn-mail-08"]').click();
+      const refusedNotice = [...document.querySelectorAll('.mail-delivery-notice')].map(el => el.textContent).join(' | ');
+      return {
+        receiptNotice,
+        created: created ? { id: created.id, ref: created.reference_id, state: created.delivery_state } : null,
+        createdNotice,
+        refusedNotice,
+      };
+    })()""")
+    assert "NOT_OBSERVED" in p2_3["receiptNotice"]
+    assert p2_3["created"] == {"id": "syn-mail-101", "ref": "REF-0101", "state": "queued"}
+    assert "REF-0101" in p2_3["createdNotice"]
+    assert "Address confirmation is pending" in p2_3["refusedNotice"]
+
+    # P1-6: Narrow phone sheet reply closes the sheet so the composer is uncovered and focused.
+    client.call("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=1, mobile=True)
+    p1_6 = js("""(() => {
+      window.dispatchEvent(new Event('resize'));
+      document.querySelector('.mail-phone-launcher').click();
+      const sheetWasOpen = document.getElementById('mailRail').classList.contains('mail-phone-open');
+      const replyBtn = document.querySelector('[data-peer-action="reply"][data-peer-id="syn-mail-03"]');
+      replyBtn.click();
+      return {
+        sheetWasOpen,
+        sheetOpenAfterReply: document.getElementById('mailRail').classList.contains('mail-phone-open'),
+        focusedId: document.activeElement?.id || '',
+        replyTo: promptRecipients.getReplyContext()?.reply_to || '',
+      };
+    })()""")
+    assert p1_6 == {
+        "sheetWasOpen": True,
+        "sheetOpenAfterReply": False,
+        "focusedId": "promptInput",
+        "replyTo": "syn-mail-03",
+    }
+    client.call("Emulation.setDeviceMetricsOverride", width=1280, height=820, deviceScaleFactor=1, mobile=False)
+
+    # P1-4: Filtering Echo + selecting remote recipient then turning preview OFF cleans up Mail, Agents, and Recipients.
+    p1_4 = js("""(() => {
+      const echo = OrreryPeerFixture.visibleSnapshot().agents.find(a => a.party_key === 'v1:inst-cluster-03:301');
+      OC.peer.openMailForParty(echo);
+      const beforeRows = document.querySelectorAll('[data-peer-synthetic="1"]').length;
+      const beforeFilter = OrreryMail.state().activeFilter;
+      // Simulate prefs_sync receiving OFF (writes raw localStorage + dispatches oc:prefs-changed + oc:peer-preview-changed).
+      localStorage.setItem('oc-settings-peer-preview', '0');
+      document.dispatchEvent(new CustomEvent('oc:prefs-changed', { detail: { keys: ['oc-settings-peer-preview'] } }));
+      document.dispatchEvent(new CustomEvent('oc:peer-preview-changed', { detail: { enabled: false, source: 'prefs_sync' } }));
+      return {
+        beforeRows,
+        beforeFilter,
+        afterRows: document.querySelectorAll('[data-peer-synthetic="1"]').length,
+        afterBadges: document.querySelectorAll('[data-peer-local-badge="1"]').length,
+        afterStyles: Boolean(document.getElementById('peer-agents-styles')),
+        afterMailState: OrreryMail.state(),
+        afterAttentionHidden: document.querySelector('.mail-attention-badge').hidden,
+        afterHasRemote: promptRecipients.hasRemote(),
+        afterReplyCtx: promptRecipients.getReplyContext(),
+      };
+    })()""")
+    assert p1_4["beforeRows"] == 5
+    assert p1_4["beforeFilter"] == "Echo"
+    assert p1_4["afterRows"] == 0
+    assert p1_4["afterBadges"] == 0
+    assert p1_4["afterStyles"] is False
+    assert p1_4["afterMailState"]["activeFilter"] == ""
+    assert p1_4["afterMailState"]["peerParty"] is None
+    assert p1_4["afterMailState"]["filterActive"] is False
+    assert p1_4["afterAttentionHidden"] is True
+    assert p1_4["afterHasRemote"] is False
+    assert p1_4["afterReplyCtx"] is None
+
+    # P2-5: Normal Live oc:mail-route omits recipientObjects / senderParty when preview is OFF.
+    p2_5 = js("""(() => {
+      document.dispatchEvent(new CustomEvent('oc:mail', { detail: { messages: [
+        { id: 701, thread_id: 'live-701', sender: 'Atlas', recipients: ['Beacon'], subject: 'Live route check', excerpt: 'Plain', ts: 2000000100 }
+      ] } }));
+      let captured = null;
+      const onRoute = e => { captured = e.detail; };
+      document.addEventListener('oc:mail-route', onRoute);
+      const btn = [...document.querySelectorAll('#mail .mail-request')]
+        .find(el => el.querySelector('.mail-subject')?.textContent === 'Live route check')
+        ?.querySelector('.mail-row-open');
+      btn.focus();
+      document.removeEventListener('oc:mail-route', onRoute);
+      return captured;
+    })()""")
+    assert p2_5 == {"sender": "Atlas", "recipients": ["Beacon"]}

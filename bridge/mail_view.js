@@ -14,7 +14,7 @@ const byId=new Map(),groupsByName=new Map(),rowsByKey=new Map();
 const requestedAgents=new Map();
 const peerAvatars=new Map();
 const motion=matchMedia('(prefers-reduced-motion: reduce)');
-let activeFilter='',activePair=null,waitingOnly=false,filterRequest=0,clearedAgent='';
+let activeFilter='',activePair=null,activePairParties=null,waitingOnly=false,filterRequest=0,clearedAgent='';
 let attentionOnly=false,activePeerParty=null,lastPeerSignature='';
 const confirmingPeers=new Set();
 const peerActionNotices=new Map();
@@ -127,6 +127,16 @@ function includesAgent(message,name){
   return message.sender===name||message.recipients.some(r=>r.name===name);
 }
 function matchesMailPair(message){
+  if(activePairParties){
+    const [p1,p2]=activePairParties;
+    const senderKey=peerPartyKeyOf(message.senderParty||(message.peer&&message.peer.sender_party));
+    if(!senderKey)return false;
+    const targetKey=senderKey===p1.key?p2.key:senderKey===p2.key?p1.key:null;
+    if(!targetKey)return false;
+    const rawRecipients=(message.peer&&Array.isArray(message.peer.recipients))
+      ?message.peer.recipients:message.recipients;
+    return rawRecipients.some(r=>peerPartyKeyOf(r)===targetKey);
+  }
   if(!activePair)return true;
   const [a,b]=activePair;
   const peer=message.sender===a?b:message.sender===b?a:null;
@@ -386,6 +396,14 @@ function peerThreadFor(message){
   const raw=message&&message.peer?message.peer:message;
   return raw&&raw.thread_key?raw.thread_key:null;
 }
+function isRemotePeerParty(party){
+  if(!party||typeof party!=='object')return false;
+  const fixture=peerModule();
+  if(fixture&&typeof fixture.isRemoteParty==='function'){
+    try{return Boolean(fixture.isRemoteParty(party));}catch(_){/* fall through */}
+  }
+  return party.isLocal===false;
+}
 function peerReplyParty(message){
   const raw=message&&message.peer?message.peer:message;
   if(!raw||!raw.sender_party)return null;
@@ -393,13 +411,16 @@ function peerReplyParty(message){
     ...recipient,
   })));
   const remote=candidates.find(party=>party&&party.isLocal===false);
+  const local=candidates.find(party=>party&&party.isLocal===true);
   const chosen=remote||candidates.find(party=>party&&party.name);
   if(!chosen)return null;
+  const subject=raw.subject?(/^Re:\s/i.test(raw.subject)?raw.subject:'Re: '+raw.subject):undefined;
   return {
     ...chosen,
     thread_key:peerThreadFor(message),
     reply_to:raw.id,
-    subject:raw.subject?'Re: '+raw.subject:undefined,
+    subject,
+    sender_party:local||null,
   };
 }
 function peerAssignmentUsesParty(assignment,partyKey,name){
@@ -426,7 +447,10 @@ function directRecipients(message){
   const direct=[],seen=new Set();
   for(const recipient of message.recipients){
     if(recipient.kind!=='to')continue;
-    if(activePair&&!activePair.includes(recipient.name))continue;
+    if(activePairParties){
+      const rKey=peerPartyKeyOf(recipient);
+      if(!activePairParties.some(p=>p.key===rKey))continue;
+    }else if(activePair&&!activePair.includes(recipient.name))continue;
     const key=text(recipient.party_key)||recipient.name;
     if(seen.has(key))continue;
     seen.add(key);
@@ -617,7 +641,7 @@ function setFilterOpen(open,restoreFocus=false){
     if(peerEnabled()){
       choices.push(filterChoice('Pending & Needs attention ('+attentionCount+')',attentionOnly,()=>{
         attentionOnly=!attentionOnly;
-        if(attentionOnly){activePair=null;activeFilter='';activePeerParty=null;}
+        if(attentionOnly){activePair=null;activePairParties=null;activeFilter='';activePeerParty=null;}
         setFilterOpen(false,true);renderMail({animate:true});
       }));
     }
@@ -650,7 +674,7 @@ attentionBadge.hidden=true;
 attentionBadge.innerHTML=OrreryIcons.markup('warning')+'<span class="mail-attention-count">0</span>';
 attentionBadge.addEventListener('click',()=>{
   attentionOnly=!attentionOnly;
-  if(attentionOnly){activePair=null;activeFilter='';activePeerParty=null;}
+  if(attentionOnly){activePair=null;activePairParties=null;activeFilter='';activePeerParty=null;}
   setFilterOpen(false);
   listEl.scrollTop=0;
   renderMail({animate:true});
@@ -658,7 +682,7 @@ attentionBadge.addEventListener('click',()=>{
 const mailHead=document.querySelector('.mail-head');
 const gooWrap=mailHead?.querySelector('.goo-wrap');
 if(mailHead)mailHead.insertBefore(attentionBadge,gooWrap||filterEl);
-const phoneMedia=matchMedia('(max-width:680px)');
+const phoneMedia=matchMedia('(max-width:1000px)');
 const mailRail=mailEl.closest('.col.mail')||mailEl.parentElement;
 const phoneLauncher=document.createElement('button');
 phoneLauncher.type='button';
@@ -679,10 +703,14 @@ if(mailHead)mailHead.insertBefore(phoneClose,filterEl);
 function mailPhoneOpen(){return Boolean(mailRail&&mailRail.classList.contains('mail-phone-open'));}
 function setMailPhone(open,{focus=true}={}){
   const next=Boolean(open&&peerEnabled()&&phoneMedia.matches);
+  const wasOpen=mailPhoneOpen();
   if(mailRail)mailRail.classList.toggle('mail-phone-open',next);
   document.body.classList.toggle('mail-phone-sheet',next);
   phoneLauncher.setAttribute('aria-expanded',String(next));
   phoneClose.hidden=!next;
+  if(next!==wasOpen){
+    document.dispatchEvent(new CustomEvent('oc:mail-phone-sheet',{detail:{open:next}}));
+  }
   if(!focus)return;
   if(next)phoneClose.focus({preventScroll:true});
   else phoneLauncher.focus({preventScroll:true});
@@ -705,6 +733,7 @@ clearFilter.addEventListener('click',()=>{
   clearedAgent=activeFilter;
   activeFilter='';
   activePair=null;
+  activePairParties=null;
   activePeerParty=null;
   attentionOnly=false;
   waitingOnly=false;
@@ -732,9 +761,10 @@ async function selectMailFilter(agent,{requireExisting=false}={}){
   const missing=next&&!known();
   if(missing&&requireExisting)await loadAgentMail(next);
   if(request!==filterRequest||(requireExisting&&!known()))return false;
-  if(activeFilter!==next||activePair||activePeerParty||attentionOnly){
+  if(activeFilter!==next||activePair||activePairParties||activePeerParty||attentionOnly){
     activeFilter=next;
     activePair=null;
+    activePairParties=null;
     activePeerParty=null;
     attentionOnly=false;
     renderMail({animate:true});
@@ -756,14 +786,17 @@ function bindRoute(button,message){
 }
 function assignmentRoute(a){
   const names=(a.deliveries||[a.recipient]).filter(Boolean);
+  if(!peerEnabled())return {sender:a.request.sender,recipients:names};
   const recipientObjects=names.map(name=>a.recipientParty&&a.recipientParty.name===name
     ?a.recipientParty:{name,kind:'to'});
   return {sender:a.request.sender,senderParty:a.request.senderParty,
     recipients:names,recipientObjects};
 }
 function messageRoute(m){
-  return m?{sender:m.sender,senderParty:m.senderParty,recipients:recipientNames(m),
-    recipientObjects:m.recipients}:null;
+  if(!m)return null;
+  if(!peerEnabled())return {sender:m.sender,recipients:recipientNames(m)};
+  return {sender:m.sender,senderParty:m.senderParty,recipients:recipientNames(m),
+    recipientObjects:m.recipients};
 }
 function selectedRoute(){
   if(!drawer)return null;
@@ -774,17 +807,53 @@ function selectedRoute(){
 function mountPortrait(slot,avatar){
   slot.replaceChildren(...(avatar?[avatar.cloneNode(true)]:[]));
 }
-function configurePeerIdentity(button,name){
-  OC.configureReaderAgentButton(button,name);
-  if(!button||!peerEnabled())return;
-  const key=button.dataset.partyKey||'';
-  const party=key?peerPartyByKey(key):peerPartyForName(name);
+function configureRemoteMailButton(button,name,party){
+  button.type='button';
+  button.classList.remove('reader-agent-link');
+  button.classList.add('mail-peer-remote');
+  button.dataset.agentName=name;
+  button.dataset.peerRemote='1';
   const info=peerPartyLabel(party);
-  if(!info||!info.machineName)return;
-  const action=button.disabled?'':'. Open the reader';
-  const label=info.ariaLabel+action;
+  const base=(info&&info.ariaLabel)||name;
+  const clickable=Boolean(party&&peerEnabled()&&OC.peer&&typeof OC.peer.openMailForParty==='function');
+  button.disabled=!clickable;
+  const label=clickable?base+'. Open Mail':base;
   button.setAttribute('aria-label',label);
   button.title=[label,button.dataset.delivery].filter(Boolean).join(' · ');
+  button.onclick=clickable?event=>{
+    event.stopPropagation();
+    OC.peer.openMailForParty(party);
+  }:null;
+}
+function configurePeerIdentity(button,name){
+  if(!button)return;
+  if(peerEnabled()){
+    const key=button.dataset.partyKey||'';
+    const party=key?peerPartyByKey(key):(button.dataset.peerRemote==='1'?null:peerPartyForName(name));
+    if(button.dataset.peerRemote==='1'||isRemotePeerParty(party)){
+      configureRemoteMailButton(button,name,party);
+      return;
+    }
+    if(button.classList.contains('mail-peer-remote')){
+      button.classList.remove('mail-peer-remote');
+      delete button.dataset.peerRemote;
+      button.onclick=null;
+    }
+    OC.configureReaderAgentButton(button,name);
+    const info=peerPartyLabel(party);
+    if(!info||!info.machineName)return;
+    const action=button.disabled?'':'. Open the reader';
+    const label=info.ariaLabel+action;
+    button.setAttribute('aria-label',label);
+    button.title=[label,button.dataset.delivery].filter(Boolean).join(' · ');
+    return;
+  }
+  if(button.classList.contains('mail-peer-remote')||button.dataset.peerRemote==='1'){
+    button.classList.remove('mail-peer-remote');
+    delete button.dataset.peerRemote;
+    button.onclick=null;
+  }
+  OC.configureReaderAgentButton(button,name);
 }
 function paintPeerMarkup(host,markup){
   if(host.markup===markup)return false;
@@ -890,6 +959,15 @@ function paintPortrait(group){
     next.setAttribute('aria-hidden','true');
     previous.replaceWith(next);
   }
+  if(peerEnabled()&&isRemotePeerParty(group.party)){
+    configureRemoteMailButton(heading,name,group.party);
+    return;
+  }
+  if(heading.classList.contains('mail-peer-remote')||heading.dataset.peerRemote==='1'){
+    heading.classList.remove('mail-peer-remote');
+    delete heading.dataset.peerRemote;
+    heading.onclick=null;
+  }
   OC.configureReaderAgentButton(heading,name);
   if(group.partyLabel){
     const action=heading.disabled?'':'. Open the reader';
@@ -900,17 +978,20 @@ function paintPortrait(group){
 function makeGroup(name,party=null){
   const el=document.createElement('section');
   el.className='mail-assignee';
-  const partyLabel=peerEnabled()?peerPartyLabel(peerPartyForName(name,party)):null;
+  const resolvedParty=peerEnabled()?peerPartyForName(name,party):null;
+  const partyLabel=peerEnabled()?peerPartyLabel(resolvedParty):null;
   const qualified=partyLabel&&partyLabel.machineName?
     '<span class="mail-machine-glyph" aria-hidden="true">'+E(partyLabel.glyph)+'</span>'+
     '<span class="mail-peer-name">'+E(name)+'</span>'+
     '<span class="mail-machine-name">'+E('('+partyLabel.machineName+')')+'</span>':
     '<span>'+E(name||'No direct recipient')+'</span>';
   const described=partyLabel?' aria-label="'+E(partyLabel.ariaLabel)+'"':'';
-  el.innerHTML='<h3 class="mail-assignee-name"><button class="mail-assignee-peer" type="button"'+described+'>'+
+  const remoteAttr=resolvedParty&&isRemotePeerParty(resolvedParty)?' data-peer-remote="1"':'';
+  const keyAttr=resolvedParty&&peerPartyKeyOf(resolvedParty)?' data-party-key="'+E(peerPartyKeyOf(resolvedParty))+'"':'';
+  el.innerHTML='<h3 class="mail-assignee-name"><button class="mail-assignee-peer" type="button"'+described+remoteAttr+keyAttr+'>'+
     '<span class="mail-assignee-fallback" aria-hidden="true"></span>'+qualified+'</button></h3>'+
     '<div class="mail-assignments"></div>';
-  const group={name,partyLabel,el,heading:el.querySelector('.mail-assignee-peer'),
+  const group={name,party:resolvedParty,partyLabel,el,heading:el.querySelector('.mail-assignee-peer'),
     fallback:el.querySelector('.mail-assignee-fallback'),list:el.lastElementChild};
   paintPortrait(group);
   return group;
@@ -1030,7 +1111,7 @@ function renderMail({animate=false,fresh=new Set()}={}){
   }
   syncMailPhone();
   const filters=[
-    activePair?activePair.join(' ↔ '):'',
+    activePairParties?activePairParties.map(party=>peerFilterText(party)).join(' ↔ '):(activePair?activePair.join(' ↔ '):''),
     activePeerParty?peerFilterText(activePeerParty):activeFilter,
     attentionOnly?'Pending & Needs attention':'',
     waitingOnly?'Awaiting a reply':'',
@@ -1150,7 +1231,11 @@ function peerSignature(snapshot){
 function syncPeerMail(snapshot=null){
   syncMailPhone();
   if(!peerEnabled()){
-    const hadPeerState=Boolean(peerMessages.size||peerAgentsCache.length||activePeerParty||attentionOnly);
+    const peerNames=new Set(peerAgentsCache.map(agent=>agent&&agent.name).filter(Boolean));
+    const hadPeerFilter=Boolean(activePeerParty||activePairParties||attentionOnly||
+      (activeFilter&&peerNames.has(activeFilter)&&![...byId.values()].some(m=>!m.peer&&includesAgent(m,activeFilter))));
+    const hadPeerState=Boolean(peerMessages.size||peerAgentsCache.length||hadPeerFilter||
+      confirmingPeers.size||peerActionNotices.size||mailPhoneOpen());
     lastPeerSignature='';
     const openPeerDrawer=Boolean(drawer&&[drawer.request,drawer.message,
       ...(drawer.entries||[])].some(message=>message&&message.peer));
@@ -1158,10 +1243,24 @@ function syncPeerMail(snapshot=null){
     peerMessages.clear();
     peerAgentsCache=[];
     peerPartyByName.clear();
-    activePeerParty=null;
+    if(activePeerParty){
+      activePeerParty=null;
+      activeFilter='';
+    }else if(activeFilter&&peerNames.has(activeFilter)&&![...byId.values()].some(m=>includesAgent(m,activeFilter))){
+      activeFilter='';
+    }
+    if(activePairParties){
+      activePairParties=null;
+      activePair=null;
+    }
     attentionOnly=false;
     confirmingPeers.clear();
     peerActionNotices.clear();
+    if(mailPhoneOpen())setMailPhone(false,{focus:false});
+    if(hadPeerState){
+      forcePeerRepaint();
+      groupsByName.clear();
+    }
     if(openPeerDrawer)closeDrawer(false);
     else if(hadPeerState)renderMail();
     return;
@@ -1204,21 +1303,27 @@ function openPeerMail(party){
   if(!peerEnabled()||!party||typeof party!=='object')return false;
   const key=peerPartyKeyOf(party);
   const name=text(party.name||party.agent_name||party.display_name);
-  if(activePeerParty&&activePeerParty.key===key&&activePeerParty.name===name)return true;
-  activePeerParty={key,name,party:party.party||party};
+  const resolved=key?(peerPartyByKey(key)||party):party;
+  activePeerParty={key,name,party:resolved.party||resolved};
   activeFilter=name;
   activePair=null;
+  activePairParties=null;
   waitingOnly=false;
   attentionOnly=false;
   clearedAgent='';
   setFilterOpen(false);
+  if(phoneMedia.matches&&!mailPhoneOpen())setMailPhone(true,{focus:false});
   renderMail({animate:true});
   const matches=assignments().filter(assignment=>peerAssignmentUsesParty(assignment,key,name));
   if(matches.length===1){
-    const row=[...rowsByKey.values()].find(item=>item.assignment&&
-      (item.assignment.key===matches[0].key||item.assignment.request.key===matches[0].request.key));
-    openThread(matches[0],row?.request?.firstElementChild||cardsEl);
+    const sameOpen=Boolean(drawer&&drawer.request&&drawer.request.key===matches[0].request.key);
+    if(!sameOpen){
+      const row=[...rowsByKey.values()].find(item=>item.assignment&&
+        (item.assignment.key===matches[0].key||item.assignment.request.key===matches[0].request.key));
+      openThread(matches[0],row?.request?.firstElementChild||cardsEl);
+    }
   }else{
+    if(drawer)closeDrawer(false);
     listEl.scrollTop=0;
   }
   return true;
@@ -1226,10 +1331,28 @@ function openPeerMail(party){
 function runPeerAction(action,id){
   const fixture=peerModule(),raw=peerMessages.get(PEER_KEY+id);
   if(!fixture||!raw)return;
-  if(action==='check_receipt'||action==='close_incident'){
+  if(action==='check_receipt'){
     peerActionNotices.delete(id);
-    const result=fixture.applySyntheticAction(action,action==='close_incident'
-      ?{id,reason:'Closed from the Mail preview after operator review.'}:{id});
+    const result=fixture.applySyntheticAction(action,{id});
+    if(result&&result.ok&&result.message){
+      const checkResult=result.message.last_check_result||'NOT_OBSERVED';
+      const notices={
+        NOT_OBSERVED:'Receipt check: NOT_OBSERVED — delivery status remains unknown (read-only; not resent).',
+        QUERY_EXPIRED:'Receipt check: QUERY_EXPIRED — query window ended; delivery status remains unknown.',
+        DELIVERED:'Receipt check: DELIVERED — confirmed in recipient inbox.',
+      };
+      peerActionNotices.set(id,notices[checkResult]||('Receipt check: '+checkResult));
+    }
+    forcePeerRepaint();
+    syncPeerMail(result&&result.snapshot?result.snapshot:null);
+    renderMail();
+    if(drawer)renderDrawer();
+    return;
+  }
+  if(action==='close_incident'){
+    peerActionNotices.delete(id);
+    const result=fixture.applySyntheticAction(action,{id,reason:'Closed from the Mail preview after operator review.'});
+    forcePeerRepaint();
     syncPeerMail(result&&result.snapshot?result.snapshot:null);
     return;
   }
@@ -1258,8 +1381,10 @@ function runPeerAction(action,id){
       confirmed:true,
       recipient:party,
       recipientKey:recipient.party_key,
+      sender_party:raw.sender_party||null,
       subject:raw.subject,
       body_md:raw.body_md,
+      thread_key:raw.thread_key||null,
       origin_thread_id:raw.thread_key&&raw.thread_key.origin_thread_id,
     });
     confirmingPeers.delete(id);
@@ -1276,12 +1401,17 @@ function runPeerAction(action,id){
       if(drawer)renderDrawer();
       return;
     }
-    peerActionNotices.delete(id);
+    const createdRef=result.message&&result.message.reference_id?result.message.reference_id:'new delivery';
+    peerActionNotices.set(id,'Created new delivery '+createdRef+' (Queued).');
+    forcePeerRepaint();
     syncPeerMail(result&&result.snapshot?result.snapshot:null);
+    renderMail();
+    if(drawer)renderDrawer();
     return;
   }
   if(action==='reply'){
     const party=peerReplyParty(raw);
+    if(mailPhoneOpen())setMailPhone(false,{focus:false});
     if(party&&OC.peer&&typeof OC.peer.composeMailToParty==='function')OC.peer.composeMailToParty(party);
     else document.dispatchEvent(new CustomEvent('oc:peer-compose-mail',{detail:{party}}));
   }
@@ -1292,15 +1422,16 @@ function peerHtml(name,fallback,title='',party=null){
   const label=resolved&&peerEnabled()?peerPartyLabel(resolved):null;
   const avatarLabel=E(name);
   const delivery=title?' data-delivery="'+E(title)+'"':'';
+  const remoteAttr=resolved&&peerEnabled()&&isRemotePeerParty(resolved)?' data-peer-remote="1"':'';
   if(label&&label.machineName){
-    return '<button type="button" class="mail-peer mail-peer-qualified"'+delivery+
+    return '<button type="button" class="mail-peer mail-peer-qualified"'+delivery+remoteAttr+
       ' data-party-key="'+E(peerPartyKeyOf(resolved)||name)+'" aria-label="'+E(label.ariaLabel)+'">'+
       '<span class="mail-peer-avatar" aria-hidden="true" data-mail-peer="'+avatarLabel+'"></span>'+
       '<span class="mail-party"><span class="mail-machine-glyph" aria-hidden="true">'+E(label.glyph)+'</span>'+
       '<span class="mail-peer-name">'+avatarLabel+'</span>'+
       '<span class="mail-machine-name">'+E('('+label.machineName+')')+'</span></span></button>';
   }
-  return '<button type="button" class="mail-peer"'+delivery+'>'+
+  return '<button type="button" class="mail-peer"'+delivery+remoteAttr+'>'+
     '<span class="mail-peer-avatar" aria-hidden="true" data-mail-peer="'+avatarLabel+'"></span>'+
     '<span>'+avatarLabel+'</span></button>';
 }
@@ -1614,7 +1745,11 @@ function refreshMailPeople(){
   refreshPeerAvatars();
 }
 document.addEventListener('oc:agents',refreshMailPeople);
-document.addEventListener('oc:prefs-changed',refreshMailPeople);
+document.addEventListener('oc:prefs-changed',event=>{
+  refreshMailPeople();
+  const keys=event.detail&&event.detail.keys;
+  if(!keys||keys.some(k=>String(k).startsWith('oc-settings-peer-')))syncPeerMail();
+});
 document.getElementById('conversationEnabled').addEventListener('change',()=>queueMicrotask(refreshMailPeople));
 document.addEventListener('oc:filter-agent',event=>{
   const party=event.detail?.party;
@@ -1623,13 +1758,33 @@ document.addEventListener('oc:filter-agent',event=>{
   selectMailFilter(event.detail?.agent);
 });
 document.addEventListener('oc:peer-open-mail',event=>{openPeerMail(event.detail?.party);});
+document.addEventListener('oc:peer-compose-mail',()=>{if(mailPhoneOpen())setMailPhone(false,{focus:false});});
 document.addEventListener('oc:peer-preview-changed',()=>syncPeerMail());
 document.addEventListener('oc:peer-preview-data',event=>syncPeerMail(event.detail?.snapshot||null));
 document.addEventListener('oc:filter-mail-pair',event=>{
-  const {a,b}=event.detail||{};
+  const {a,b,aParty,bParty,aKey,bKey}=event.detail||{};
+  const resolvedAKey=text(aKey||peerPartyKeyOf(aParty));
+  const resolvedBKey=text(bKey||peerPartyKeyOf(bParty));
+  if(peerEnabled()&&resolvedAKey&&resolvedBKey&&resolvedAKey!==resolvedBKey){
+    ++filterRequest;
+    activeFilter=clearedAgent='';
+    const left={key:resolvedAKey,name:text(a||aParty?.name),party:aParty||peerPartyByKey(resolvedAKey)};
+    const right={key:resolvedBKey,name:text(b||bParty?.name),party:bParty||peerPartyByKey(resolvedBKey)};
+    activePairParties=[left,right].sort((x,y)=>x.key.localeCompare(y.key));
+    activePair=[activePairParties[0].name,activePairParties[1].name];
+    activePeerParty=null;
+    attentionOnly=false;
+    waitingOnly=false;
+    if(drawer)closeDrawer(false);
+    setFilterOpen(false);
+    listEl.scrollTop=0;
+    renderMail({animate:true});
+    return;
+  }
   if(typeof a!=='string'||typeof b!=='string'||!a||!b||a===b)return;
   ++filterRequest;
   activeFilter=clearedAgent='';
+  activePairParties=null;
   activePair=[a,b].sort((left,right)=>left.localeCompare(right));
   activePeerParty=null;
   attentionOnly=false;
@@ -1642,7 +1797,7 @@ document.addEventListener('oc:filter-mail-pair',event=>{
 document.addEventListener('oc:focus-agent',event=>{
   const name=event.detail?.name;
   // A pane can finish attaching after its roster selection was cleared.
-  if(activePair||name===clearedAgent)return;
+  if(activePair||activePairParties||name===clearedAgent)return;
   clearedAgent='';
   selectMailFilter(name,{requireExisting:true});
 });
@@ -1653,7 +1808,9 @@ window.OrreryMail=Object.freeze({
   toggleFilterPanel(){setFilterOpen(filterEl.hidden);},
   filterOpen:()=>!filterEl.hidden,
   state:()=>({filterActive:!filterSummary.hidden,filterOpen:!filterEl.hidden,timeline,
-    activeFilter,waitingOnly,activePair:Boolean(activePair),peerEnabled:peerEnabled(),
+    activeFilter,waitingOnly,activePair:Boolean(activePair||activePairParties),
+    pairKeys:activePairParties?activePairParties.map(party=>party.key):null,
+    peerEnabled:peerEnabled(),
     attentionOnly,attentionCount:peerEnabled()?peerAttentionMessages(peerSnapshot()).length:0,
     peerParty:activePeerParty?{key:activePeerParty.key,name:activePeerParty.name}:null}),
 

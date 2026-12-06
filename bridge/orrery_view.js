@@ -1500,6 +1500,7 @@ function clearPeerMiniState(){
   delete miniSvg.dataset.peerCloudStyle;
   delete miniSvg.dataset.peerGraphMode;
   delete miniSvg.dataset.peerViewport;
+  peerSelectedPartyKey='';
   peerLastLayout=null;
   peerEdgeSubjects.clear();
   peerSeenDeliveredIds.clear();
@@ -2913,6 +2914,11 @@ document.addEventListener('oc:peer-preview-data',()=>{
   if(!peerPreviewEnabled())return;
   renderMini();
   renderPlanetarium();
+});
+document.addEventListener('oc:mail-phone-sheet',event=>{
+  if(event.detail&&event.detail.open&&peerPreviewEnabled()){
+    requestAnimationFrame(()=>{renderMini({recenter:true});});
+  }
 });
 document.addEventListener('oc:prefs-changed',event=>{
   const keys=event.detail&&event.detail.keys;

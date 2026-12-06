@@ -447,3 +447,63 @@ def test_off_and_demo_renders_remove_rows_badges_and_styles(tmp_path):
             "Atlas", "Beacon", "HorizonPlannerAlpha",
         }, query
         assert by_attr(document, "data-peer-error") == [], query
+
+
+def test_prefs_sync_fires_peer_preview_changed_for_peer_keys():
+    prefs_sync = (BRIDGE / "prefs_sync.js").read_text(encoding="utf-8")
+    assert "oc-settings-peer-" in prefs_sync
+    assert "oc:peer-preview-changed" in prefs_sync
+    data = run_node(
+        """
+        const dispatched = [];
+        const store = {
+          _d: { 'oc-settings-peer-preview': '1' },
+          getItem(k) { return Object.prototype.hasOwnProperty.call(this._d, k) ? this._d[k] : null; },
+          setItem(k, v) { this._d[k] = String(v); },
+          removeItem(k) { delete this._d[k]; },
+        };
+        function FakeStorage() {}
+        FakeStorage.prototype.setItem = function(k, v) { this._d[k] = String(v); };
+        FakeStorage.prototype.removeItem = function(k) { delete this._d[k]; };
+        Object.setPrototypeOf(store, FakeStorage.prototype);
+        let pollCallback = null;
+        let reqCount = 0;
+        class FakeXHR {
+          open(method, url, asyncFlag) { this.method = method; this.url = url; this.asyncFlag = asyncFlag; }
+          setRequestHeader() {}
+          send() {
+            reqCount++;
+            this.readyState = 4;
+            this.status = 200;
+            if (reqCount === 1) {
+              this.responseText = JSON.stringify({ rev: 1, prefs: { 'oc-settings-peer-preview': '1' } });
+              this.onreadystatechange();
+            } else {
+              this.responseText = JSON.stringify({ rev: 2, prefs: { 'oc-settings-peer-preview': '0' } });
+              this.onreadystatechange();
+            }
+          }
+        }
+        globalThis.Storage = FakeStorage;
+        globalThis.XMLHttpRequest = FakeXHR;
+        globalThis.CustomEvent = function(type, init) { this.type = type; this.detail = init && init.detail; };
+        globalThis.document = {
+          hidden: false,
+          dispatchEvent(ev) { dispatched.push({ type: ev.type, detail: ev.detail }); },
+          addEventListener() {},
+        };
+        globalThis.setInterval = fn => { pollCallback = fn; return 1; };
+        globalThis.window = globalThis;
+        globalThis.localStorage = store;
+        globalThis.OrreryPeerFixture = F;
+        require(""" + json.dumps(str(BRIDGE / "prefs_sync.js")) + """);
+        pollCallback();
+        console.log(JSON.stringify({ stored: store.getItem('oc-settings-peer-preview'), dispatched }));
+        """
+    )
+    assert data["stored"] == "0"
+    assert any(ev["type"] == "oc:prefs-changed" and "oc-settings-peer-preview" in ev["detail"]["keys"] for ev in data["dispatched"])
+    peer_events = [ev for ev in data["dispatched"] if ev["type"] == "oc:peer-preview-changed"]
+    assert len(peer_events) == 1
+    assert peer_events[0]["detail"]["enabled"] is False
+    assert peer_events[0]["detail"]["source"] == "prefs_sync"

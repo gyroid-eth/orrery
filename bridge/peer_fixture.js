@@ -702,6 +702,29 @@
         delivery_state: 'delivered',
         envelope_digest: 'd100000000000000000000000000000000000000000000000000000000000010',
       }),
+      makeMessage({
+        id: 'syn-mail-11',
+        remote_delivery_id: 'deliv-0011',
+        reference_id: 'REF-0011',
+        origin_instance_id: 'inst-studio-01',
+        origin_thread_id: 'thr-failed-cipher',
+        peer_id: 'peer-workstation',
+        direction: 'a_to_b',
+        senderKey: 'v1:inst-studio-01:102',
+        recipientKey: 'v1:inst-workstation-02:202',
+        ts: BASE_TS - 40,
+        created_at: BASE_TS - 45,
+        delivered_at: null,
+        expires_at: BASE_TS + 86355,
+        subject: 'Re-run parser fuzzing pass',
+        excerpt: 'Confirmed unattempted before send; recipient is confirmed and can start a new delivery.',
+        body_md: 'Confirmed unattempted when the local queue lease closed.\n\n**Cipher** on **Workstation** is confirmed, so confirming creates a new delivery ID.',
+        importance: 'high',
+        delivery_state: 'failed',
+        resolution_state: 'open',
+        unattempted_proven: true,
+        envelope_digest: 'd100000000000000000000000000000000000000000000000000000000000011',
+      }),
     ];
   }
 
@@ -870,7 +893,7 @@
   }
 
   function countsInGraph(message){
-    if(!message || message.shareable === false) return false;
+    if(!message || message.shareable !== true) return false;
     return message.delivery_state === 'delivered';
   }
 
@@ -1086,12 +1109,33 @@
           keepDraft: true,
         };
       }
-      var sender = store.agents.filter(function(a){ return a.isLocal; })[0];
+      var sender = null;
+      if(data.sender_party || data.senderKey){
+        sender = store.agents.filter(function(a){
+          return a.isLocal && a.shareable !== false &&
+            (sameParty(a, data.sender_party) || (data.senderKey && a.party_key === data.senderKey));
+        })[0] || null;
+      }
+      if(!sender){
+        sender = store.agents.filter(function(a){ return a.isLocal; })[0];
+      }
       syntheticCounter++;
       var newId = 'syn-mail-' + syntheticCounter;
       var refId = 'REF-' + String(syntheticCounter).padStart(4, '0');
       var body = String(data.body_md || data.text || '').trim() || 'Synthetic preview message.';
       var subject = String(data.subject || '').trim() || body.split('\n')[0].slice(0, 64);
+      var incomingThread = data.thread_key && typeof data.thread_key === 'object' ? data.thread_key : null;
+      var originInstanceId = String(
+        (incomingThread && incomingThread.origin_instance_id) ||
+        data.origin_instance_id ||
+        sender.mail_instance_id
+      );
+      var originThreadId = String(
+        (incomingThread && incomingThread.origin_thread_id) ||
+        data.origin_thread_id ||
+        ('thr-' + syntheticCounter)
+      );
+      var replyTo = data.reply_to != null && String(data.reply_to).trim() ? String(data.reply_to).trim() : null;
       var created = {
         id: newId,
         key: newId,
@@ -1103,10 +1147,11 @@
         reference_id: refId,
         thread_key: {
           v: SCHEMA_VERSION,
-          origin_instance_id: sender.mail_instance_id,
-          origin_thread_id: data.origin_thread_id || ('thr-' + syntheticCounter),
+          origin_instance_id: originInstanceId,
+          origin_thread_id: originThreadId,
         },
-        thread_id: sender.mail_instance_id + ':' + (data.origin_thread_id || ('thr-' + syntheticCounter)),
+        thread_id: originInstanceId + ':' + originThreadId,
+        reply_to: replyTo,
         peer_id: recipient.peer_id,
         direction: 'a_to_b',
         ts: now,
@@ -1369,6 +1414,15 @@
     module.exports = API;
   }
   root.OrreryPeerFixture = API;
+
+  if(root && typeof root.addEventListener === 'function'){
+    root.addEventListener('storage', function(event){
+      if(!event || event.key === null || String(event.key).indexOf('oc-settings-peer-') === 0){
+        var prefs = getPreferences();
+        announce('oc:peer-preview-changed', { enabled: prefs.enabled, prefs: prefs, source: 'storage' });
+      }
+    });
+  }
 
   if(root && root.document){
     var mountNow = function(){
