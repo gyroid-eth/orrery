@@ -28,7 +28,9 @@
 | --- | --- |
 | 新しい agent を起動して仕事を頼む | [agent を起動して依頼する](start-an-agent.md) · [agent を起動・再開する](launchers.md) |
 | 複数 agent に同時送信する・状態を見て一括終了する | [agent の状態を見てまとめて選ぶ](manage-agents.md) |
+| 作業中の agent に返事を待たず軌道修正を送る（Steer） | [作業中の割込指示（Steer）](steer.md) |
 | 子 agent に仕事を委任してチームで動かす | [agent に仕事を分ける](delegation.md) |
+| 複数 agent の同時編集による衝突を防ぐ（File Reservations） | [ファイル予約（File Reservations）](file-reservations.md) |
 | Reader で会話・表・参照ファイルを読みやすく見る | [Reader で作業と参照ファイルを見る](read-a-file.md) |
 | 届いた ORRERY Mail を開いてやり取りを追う | [届いた ORRERY Mail を読む](read-mail.md) |
 | Mini Graph で権限を切り替え、会話を保って再起動する | [Mini Graph で agent の詳細と再起動を見る](inspect-mini-graph.md) |

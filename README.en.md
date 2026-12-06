@@ -53,7 +53,7 @@ Select multiple agents or tag them with `@` in the composer to broadcast one ins
 
 </details>
 
-Learn more: [Send one instruction to several agents](docs/en/manage-agents.md#send-to-several-agents).
+Learn more: [Send one instruction to several agents](docs/en/manage-agents.md#send-to-several-agents) · [Delegate work to agents](docs/en/delegation.md).
 
 ---
 
@@ -99,7 +99,7 @@ Learn more: [Follow the work and open referenced files in Reader](docs/en/read-a
 
 Start an agent with zero extra permissions while it explores, then grant browser or desktop access only when needed—without throwing away the session.
 
-- **Computer use**: switch between **Off**, **View**, and **Control** per agent
+- **[Computer use](docs/en/computer-use.md)**: switch between **Off**, **View**, and **Control** per agent
 - **Browser access**: choose between your logged-in browser or an isolated temporary browser with no cookies or logins
 
 When you change permissions, ORRERY restarts the agent cleanly (showing live restart status in the list and graph) and preserves conversation history on harnesses that support resume.
@@ -131,9 +131,9 @@ Learn more: [See agent details and restarts in the Mini Graph](docs/en/inspect-m
 
 **More built-in:**
 
-- **Mid-turn Steer** — redirect a working agent without waiting for its current turn to finish (Desktop & Mobile)
-- **File reservations** — prevent parallel agents from colliding on the same file edits
-- **Obsidian & research workflows** — pair with a vault and optional paper-digest skills ([Research set](docs/en/research-set.md))
+- **[Mid-turn Steer](docs/en/steer.md)** — redirect a working agent without waiting for its current turn to finish (Desktop & Mobile)
+- **[File reservations](docs/en/file-reservations.md)** — prevent parallel agents from colliding on the same file edits
+- **Obsidian & research workflows** — pair with a vault and optional paper-digest skills ([Obsidian](docs/en/obsidian.md) · [Research set](docs/en/research-set.md))
 - **Local-first on `tmux`** — the desktop cockpit and ORRERY Mail run on local loopback only; closing your browser never stops your team
 
 ---
@@ -154,7 +154,7 @@ See how workflows change when AI agents talk directly to each other (about 90 se
 
 | Category | Support |
 | --- | --- |
-| **CLIs & harnesses** | **Claude Code** · **Codex** · **Gemini (Antigravity)** · **dsh / Hermes** (OpenCode Go, DeepSeek, local LLMs) |
+| **CLIs & harnesses** | **Claude Code** · **Codex** · **[Gemini (Antigravity)](docs/en/antigravity.md)** · **[dsh / Hermes](docs/en/native-setup.md)** (OpenCode Go, DeepSeek, local LLMs) |
 | **Models & providers** | Claude · OpenAI Codex · Gemini · DeepSeek · OpenCode Go · Local LLMs (authenticated compatible APIs — see the [installation guide](docs/en/install.md)) |
 | **Official OS support** | **macOS** · **Ubuntu 24.04+** · **Windows (Ubuntu on WSL2)** |
 | **Community port** | Native Windows (no WSL2 required): [KMYsqHRK/orrery-windows](https://github.com/KMYsqHRK/orrery-windows) |
@@ -175,12 +175,12 @@ curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/ge
 
 1. **Prerequisites**: Python 3.11+, `git`, `tmux`, and `curl` (if anything is missing, the installer explains how to install it and stops safely)
 2. **Review the plan & type `yes`**: inspect exactly what will be installed before confirming
-3. **Open the cockpit**: visit the URL printed at the end (default `http://127.0.0.1:8791/cockpit.html`) to launch **Your first flight**, an interactive walkthrough from spawning your first agent to reading Mail
+3. **Open the cockpit**: visit the URL printed at the end (default `http://127.0.0.1:8791/cockpit.html`) to launch **[Your first flight](docs/en/first-flight.md)**, an interactive walkthrough from spawning your first agent to reading Mail
 
 > **Prefer to let an AI agent install it for you?**
 > Hand your existing Claude Code or Codex agent the [agent-assisted installation instructions](docs/en/install-with-agent.md).
 
-If you’re already signed in to the Claude Code or Codex CLI, you can start immediately. See the [installation guide](docs/en/install.md) for Gemini, OpenCode Go, DeepSeek, local LLMs, phone access, and Obsidian integration.
+If you’re already signed in to the Claude Code or Codex CLI, you can start immediately. See the guides for [Gemini](docs/en/antigravity.md), [OpenCode Go, DeepSeek, and local LLMs](docs/en/native-setup.md), [phone access](docs/en/mobile.md), and [Obsidian](docs/en/obsidian.md), or the [installation guide](docs/en/install.md).
 
 ---
 

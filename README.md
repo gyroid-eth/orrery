@@ -53,7 +53,7 @@ Claude Code・Codex・Gemini・DeepSeek・Local LLM ── 異なる AI を 1 �
 
 </details>
 
-詳しくは [複数の agent に同じ指示を送る](docs/manage-agents.md#send-to-several-agents)。
+詳しくは [複数の agent に同じ指示を送る](docs/manage-agents.md#send-to-several-agents) · [子 agent に仕事を分ける](docs/delegation.md)。
 
 ---
 
@@ -99,7 +99,7 @@ Claude Code・Codex・Gemini・DeepSeek・Local LLM ── 異なる AI を 1 �
 
 「最初は権限なしで調査させ、必要な場面だけブラウザや画面操作を渡す」ことが、会話の途中で切り替えられます。
 
-- **画面操作（Computer use）**: 「使わない・見るだけ・操作する」の 3 段階
+- **[画面操作（Computer use）](docs/computer-use.md)**: 「使わない・見るだけ・操作する」の 3 段階
 - **ブラウザ操作**: ログイン済みの自分のブラウザか、cookie・ログインを引き継がない一時的なブラウザかを用途で選択
 
 権限を切り替えるとエージェントは自動で起こし直され、会話の引き継ぎに対応したエージェントはそれまでの文脈を保ったまま作業に戻ります。
@@ -131,9 +131,9 @@ Claude Code・Codex・Gemini・DeepSeek・Local LLM ── 異なる AI を 1 �
 
 **さらに備えている仕組み:**
 
-- **作業中の割込指示（Steer）** — 返事を待たずに、動いているエージェントへ途中から方針修正（Desktop / Mobile 両対応）
-- **ファイル予約（File Reservations）** — 複数エージェントが同じファイルを同時編集して衝突するのを防止
-- **Obsidian 研究セット連携** — Vault 連携や論文ノート化スキル（`digest-paper`）もそのまま試せる（[研究セット](docs/research-set.md)）
+- **[作業中の割込指示（Steer）](docs/steer.md)** — 返事を待たずに、動いているエージェントへ途中から方針修正（Desktop / Mobile 両対応）
+- **[ファイル予約（File Reservations）](docs/file-reservations.md)** — 複数エージェントが同じファイルを同時編集して衝突するのを防止
+- **Obsidian・研究セット連携** — Vault 連携や論文ノート化スキル（`digest-paper`）もそのまま試せる（[Obsidian](docs/obsidian.md) · [研究セット](docs/research-set.md)）
 - **ローカル完結・`tmux` 基盤** — デスクトップの Cockpit と ORRERY Mail はローカルの loopback のみで稼働し、ブラウザを閉じても作業は止まらない
 
 ---
@@ -154,7 +154,7 @@ Claude Code・Codex・Gemini・DeepSeek・Local LLM ── 異なる AI を 1 �
 
 | カテゴリ | 対応内容 |
 | --- | --- |
-| **CLI / ハーネス** | **Claude Code** · **Codex** · **Gemini（Antigravity）** · **dsh / Hermes**（OpenCode Go・DeepSeek・Local LLM） |
+| **CLI / ハーネス** | **Claude Code** · **Codex** · **[Gemini（Antigravity）](docs/antigravity.md)** · **[dsh / Hermes](docs/native-setup.md)**（OpenCode Go・DeepSeek・Local LLM） |
 | **モデル / 接続先** | Claude · OpenAI Codex · Gemini · DeepSeek · OpenCode Go · Local LLM（認証付き互換 API ほか — 詳細は [導入ガイド](docs/install.md)） |
 | **対応 OS（公式）** | **macOS** · **Ubuntu 24.04 以降** · **Windows（WSL2 上の Ubuntu）** |
 | **コミュニティ実装** | Windows ネイティブ版（WSL2 不要）: [KMYsqHRK/orrery-windows](https://github.com/KMYsqHRK/orrery-windows) |
@@ -175,12 +175,12 @@ curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/ge
 
 1. **前提ツール**: Python 3.11 以上・`git`・`tmux`・`curl`（足りない場合は installer が入れ方を案内して安全に止まります）
 2. **計画を確認して `yes`**: 何をどこへ入れるかを確かめてから導入が進みます
-3. **ブラウザで開く**: 最後に表示される URL（既定 `http://127.0.0.1:8791/cockpit.html`）を開くと、初回ガイド **Your first flight** がエージェント起動から Mail 確認まで順に案内します
+3. **ブラウザで開く**: 最後に表示される URL（既定 `http://127.0.0.1:8791/cockpit.html`）を開くと、初回ガイド **[Your first flight](docs/first-flight.md)** がエージェント起動から Mail 確認まで順に案内します
 
 > **いま使っている AI エージェントに導入を任せることもできます。**
 > Claude Code や Codex にそのまま手順を渡してセットアップを進める方法は [agent と導入を進める手順](docs/install-with-agent.md) にまとめています。
 
-Claude Code と Codex はそれぞれの CLI にログイン済みであればそのまま利用できます。Gemini・OpenCode Go・DeepSeek・Local LLM、スマホからの閲覧、Obsidian 連携などの準備は [導入ガイド](docs/install.md) を参照してください。
+Claude Code と Codex はそれぞれの CLI にログイン済みであればそのまま利用できます。[Gemini](docs/antigravity.md)・[OpenCode Go・DeepSeek・Local LLM](docs/native-setup.md)、[スマホからの閲覧](docs/mobile.md)、[Obsidian 連携](docs/obsidian.md)などの準備は各ガイドまたは [導入ガイド](docs/install.md) を参照してください。
 
 ---
 
