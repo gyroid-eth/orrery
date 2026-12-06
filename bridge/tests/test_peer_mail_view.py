@@ -193,6 +193,17 @@ out.helperNulls = {
   visibleOnNull: peerVisibleMessages(null),
   attentionOnNull: peerAttentionMessages(null),
 };
+out.nameOnlyIsolation = {
+  cipherWithoutParty: peerPartyForName('Cipher', null),
+  cipherPlainRecipient: peerPartyForName('Cipher', {name: 'Cipher', kind: 'to'}),
+  cipherPlainText: peerPartyText('Cipher', null),
+  atlasWithoutParty: peerPartyForName('Atlas', null),
+  localMsgIsPeer: isPeerMessage(normalizeMessage({
+    id: 801, sender: 'Cipher', recipients: ['Atlas'], subject: 'Local note', excerpt: 'Plain', ts: 2000000200,
+  })),
+  syntheticMsgIsPeer: isPeerMessage(first),
+  explicitRemoteParty: peerPartyForName('Cipher', thirdRaw.recipients[0])?.party_key || null,
+};
 console.log(JSON.stringify(out));
 """
 
@@ -342,6 +353,15 @@ def test_fixture_mail_conversion_keeps_typed_parties_thread_and_reply_target(ren
     }
     assert rendered["helperNulls"] == {
         "statusOnLocal": None, "visibleOnNull": [], "attentionOnNull": [],
+    }
+    assert rendered["nameOnlyIsolation"] == {
+        "cipherWithoutParty": None,
+        "cipherPlainRecipient": None,
+        "cipherPlainText": "Cipher",
+        "atlasWithoutParty": None,
+        "localMsgIsPeer": False,
+        "syntheticMsgIsPeer": True,
+        "explicitRemoteParty": "v1:inst-workstation-02:202",
     }
 
 
@@ -577,3 +597,119 @@ def test_browser_peer_mail_regressions_remote_buttons_drawer_actions_cleanup_and
       return captured;
     })()""")
     assert p2_5 == {"sender": "Atlas", "recipients": ["Beacon"]}
+
+
+def test_browser_real_local_mail_isolation_and_cross_tab_filter_menu_cleanup(cockpit):
+    """Real-browser regression tests for P1-5 and P2-3."""
+    js, wait, client, _, _ = cockpit
+    stable_roster(js)
+    js("""rosterAnnotationEpoch++;currentAgents=[
+        {name:'Atlas',running:true,program:'claude-code',category:'agent',annot:{role:'Release planner'},mail_instance_id:'inst-studio-01',mail_agent_id:101},
+        {name:'Beacon',running:true,program:'codex',category:'agent',annot:{role:'Coordinator'},mail_instance_id:'inst-studio-01',mail_agent_id:102},
+        {name:'Cipher',running:true,program:'codex',category:'agent',annot:{role:'Local reviewer'}}];
+      for(const [i,name] of ['Atlas','Beacon','Cipher'].entries())createPane(name,{paneId:'%'+(970+i),windowId:'@'+(970+i),width:80,height:20});
+      setActive('%970');
+      document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
+      OrreryPeerFixture.resetSyntheticState();
+      OrreryPeerFixture.setEnabled(true);""")
+    wait("document.querySelectorAll('#mail .mail-request').length>=5")
+
+    # P1-5: Real local Mail from Cipher must NEVER resolve to synthetic Workstation Cipher.
+    p1_5 = js("""(() => {
+      window.__p15ReaderJumps = [];
+      const origJump = jumpToSessionTarget;
+      jumpToSessionTarget = function(target, opts){
+        window.__p15ReaderJumps.push({ target, reader: Boolean(opts && opts.reader) });
+        return origJump.apply(this, arguments);
+      };
+      document.dispatchEvent(new CustomEvent('oc:mail', { detail: { messages: [
+        { id: 801, thread_id: 'local-cipher-801', sender: 'Cipher', recipients: ['Beacon'], subject: 'Local Cipher check', excerpt: 'Plain local body', ts: 2000000200 }
+      ] } }));
+      const localCard = [...document.querySelectorAll('#mail .mail-request')]
+        .find(el => el.querySelector('.mail-subject')?.textContent === 'Local Cipher check');
+      const localCipherBtn = [...localCard.querySelectorAll('button.mail-peer')]
+        .find(btn => btn.textContent.includes('Cipher'));
+      const localInfo = {
+        text: localCipherBtn.textContent,
+        remoteAttr: localCipherBtn.dataset.peerRemote || '',
+        partyKey: localCipherBtn.dataset.partyKey || '',
+        hasReaderClass: localCipherBtn.classList.contains('reader-agent-link'),
+        aria: localCipherBtn.getAttribute('aria-label') || '',
+      };
+      localCipherBtn.click();
+      const jumpsAfterLocal = window.__p15ReaderJumps.slice();
+      const peerPartyAfterLocal = OrreryMail.state().peerParty;
+
+      // Synthetic Cipher card still stays remote and opens synthetic Mail filter instead of local Reader.
+      const syntheticBtn = document.querySelector('#mail button.mail-peer[data-party-key="v1:inst-workstation-02:202"]');
+      const syntheticInfo = {
+        text: syntheticBtn?.textContent || '',
+        remoteAttr: syntheticBtn?.dataset.peerRemote || '',
+        partyKey: syntheticBtn?.dataset.partyKey || '',
+        hasReaderClass: Boolean(syntheticBtn?.classList.contains('reader-agent-link')),
+      };
+      syntheticBtn.click();
+      const jumpsAfterSynthetic = window.__p15ReaderJumps.slice();
+      const peerPartyAfterSynthetic = OrreryMail.state().peerParty;
+      document.querySelector('.mail-clear-filter')?.click();
+      return {
+        localInfo, jumpsAfterLocal, peerPartyAfterLocal,
+        syntheticInfo, jumpsAfterSynthetic, peerPartyAfterSynthetic,
+      };
+    })()""")
+    assert "Workstation" not in p1_5["localInfo"]["text"]
+    assert p1_5["localInfo"]["remoteAttr"] == ""
+    assert p1_5["localInfo"]["partyKey"] == ""
+    assert p1_5["localInfo"]["hasReaderClass"] is True
+    assert p1_5["localInfo"]["aria"] == "Open Cipher Reader"
+    assert p1_5["jumpsAfterLocal"] == [{"target": "Cipher", "reader": True}]
+    assert p1_5["peerPartyAfterLocal"] is None
+    assert "Workstation" in p1_5["syntheticInfo"]["text"]
+    assert p1_5["syntheticInfo"]["remoteAttr"] == "1"
+    assert p1_5["syntheticInfo"]["partyKey"] == "v1:inst-workstation-02:202"
+    assert p1_5["syntheticInfo"]["hasReaderClass"] is False
+    assert p1_5["jumpsAfterSynthetic"] == [{"target": "Cipher", "reader": True}]
+    assert p1_5["peerPartyAfterSynthetic"] == {"key": "v1:inst-workstation-02:202", "name": "Cipher"}
+
+    # P2-3 (a): Open Mail filter menu immediately drops synthetic items and closes on cross-tab storage OFF.
+    p2_3_storage = js("""(() => {
+      OrreryMail.openFilterPanel();
+      const beforeOpen = OrreryMail.filterOpen();
+      const beforeLabels = [...document.querySelectorAll('#mailFilters button')].map(b => b.textContent);
+      localStorage.setItem('oc-settings-peer-preview', '0');
+      window.dispatchEvent(new StorageEvent('storage', {
+        key: 'oc-settings-peer-preview', oldValue: '1', newValue: '0',
+      }));
+      const afterOpen = OrreryMail.filterOpen();
+      const afterLabels = [...document.querySelectorAll('#mailFilters button')].map(b => b.textContent);
+      OrreryMail.openFilterPanel();
+      const reopenedLabels = [...document.querySelectorAll('#mailFilters button')].map(b => b.textContent);
+      OrreryMail.closeFilterPanel();
+      return { beforeOpen, beforeLabels, afterOpen, afterLabels, reopenedLabels };
+    })()""")
+    assert p2_3_storage["beforeOpen"] is True
+    assert any(label.startswith("Pending & Needs attention") for label in p2_3_storage["beforeLabels"])
+    assert "Echo" in p2_3_storage["beforeLabels"]
+    assert p2_3_storage["afterOpen"] is False
+    assert not any(label.startswith("Pending & Needs attention") for label in p2_3_storage["afterLabels"])
+    assert "Echo" not in p2_3_storage["afterLabels"]
+    assert not any(label.startswith("Pending & Needs attention") for label in p2_3_storage["reopenedLabels"])
+    assert "Echo" not in p2_3_storage["reopenedLabels"]
+
+    # P2-3 (b): Open Mail filter menu immediately drops synthetic items and closes on prefs_sync OFF.
+    p2_3_prefs = js("""(() => {
+      OrreryPeerFixture.setEnabled(true);
+      OrreryMail.openFilterPanel();
+      const beforeLabels = [...document.querySelectorAll('#mailFilters button')].map(b => b.textContent);
+      localStorage.setItem('oc-settings-peer-preview', '0');
+      document.dispatchEvent(new CustomEvent('oc:prefs-changed', { detail: { keys: ['oc-settings-peer-preview'] } }));
+      document.dispatchEvent(new CustomEvent('oc:peer-preview-changed', { detail: { enabled: false, source: 'prefs_sync' } }));
+      const afterOpen = OrreryMail.filterOpen();
+      const afterLabels = [...document.querySelectorAll('#mailFilters button')].map(b => b.textContent);
+      return { beforeLabels, afterOpen, afterLabels };
+    })()""")
+    assert any(label.startswith("Pending & Needs attention") for label in p2_3_prefs["beforeLabels"])
+    assert "Echo" in p2_3_prefs["beforeLabels"]
+    assert p2_3_prefs["afterOpen"] is False
+    assert not any(label.startswith("Pending & Needs attention") for label in p2_3_prefs["afterLabels"])
+    assert "Echo" not in p2_3_prefs["afterLabels"]

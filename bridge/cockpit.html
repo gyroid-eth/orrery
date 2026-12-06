@@ -9814,25 +9814,33 @@ function composePeerMailToParty(party,options){
 }
 function handleRemoteDraftSend({draft,entries,documentQuote,recipients,replyContext=null,confirmed=false}){
   const fixture=window.OrreryPeerFixture;
+  const reject=message=>{
+    promptRecipients?.clearPendingConfirm?.();
+    showToast(message,true);
+  };
   if(!fixture||!fixture.isEnabled()){
-    showToast('Multi-machine Mail preview is off. Draft kept.',true);
+    reject('Multi-machine Mail preview is off. Draft kept.');
     return;
   }
   if(entries&&entries.length){
-    showToast('Attachments are not supported for remote Mail. Draft kept.',true);
+    reject('Attachments are not supported for remote Mail. Draft kept.');
     return;
   }
   if(documentQuote){
-    showToast('Document quotes are limited to local sessions. Draft kept.',true);
+    reject('Document quotes are limited to local sessions. Draft kept.');
     return;
   }
   if(/^\s*\//.test(draft)){
-    showToast('Slash commands are limited to local sessions. Draft kept.',true);
+    reject('Slash commands are limited to local sessions. Draft kept.');
+    return;
+  }
+  if(!String(draft||'').trim()){
+    reject('Remote Mail requires message text. Draft kept.');
     return;
   }
   const list=Array.isArray(recipients)?recipients:[];
   if(list.length!==1||!fixture.isRemoteParty(list[0])){
-    showToast('Remote Mail currently requires a single remote recipient. Draft kept.',true);
+    reject('Remote Mail currently requires a single remote recipient. Draft kept.');
     return;
   }
   const event=new CustomEvent('oc:peer-send-draft',{
@@ -9873,7 +9881,7 @@ function handleRemoteDraftSend({draft,entries,documentQuote,recipients,replyCont
   showToast('Queued synthetic Mail for '+label);
   try{localStorage.removeItem(PROMPT_PEER_DRAFT_KEY);}catch(_){}
   if(promptRecipients&&typeof promptRecipients.set==='function')promptRecipients.set([]);
-  clearSentDraft(draft);
+  clearSentDraft(draft,{recordHistory:false});
 }
 function syncPeerAgentsRoster(){
   if(peerAgentsRenderer&&typeof peerAgentsRenderer.render==='function'){
@@ -9882,7 +9890,10 @@ function syncPeerAgentsRoster(){
 }
 document.addEventListener('oc:peer-preview-changed',()=>{
   syncPeerAgentsRoster();
-  if(promptRecipients&&typeof promptRecipients.update==='function')promptRecipients.update();
+  if(window.OrreryPeerFixture?.isEnabled()&&typeof restorePeerDraftIfEmpty==='function'){
+    restorePeerDraftIfEmpty();
+  }
+  if(typeof promptRecipients!=='undefined'&&promptRecipients&&typeof promptRecipients.update==='function')promptRecipients.update();
 });
 document.addEventListener('oc:prefs-changed',event=>{
   const keys=event.detail&&event.detail.keys;
@@ -12567,8 +12578,9 @@ function trackPrompt(target,text,displayText=text,attachments=[],singleDraft=fal
     },
   };
 }
-function clearSentDraft(text){
-  pushPromptHistory(text);
+function clearSentDraft(text,{recordHistory=true}={}){
+  if(recordHistory)pushPromptHistory(text);
+  else{histIndex=-1;histDraft='';}
   promptInput.value='';readerReply?.clear();promptFiles.clear();saveDraft();closeSlashMenu();promptRecipients.close();
 }
 async function sendPreparedPrompt(records,draft,compose,stillValid,entries,explicit,documentQuote,steerTarget){
@@ -12788,6 +12800,8 @@ function sendPrompt(opts={}){
   }
 }
 async function sendInterrupt(){
+  if(typeof promptRecipients!=='undefined'&&promptRecipients&&
+    typeof promptRecipients.hasRemote==='function'&&promptRecipients.hasRemote())return;
   const target=captureComposerTarget();
   if(!target){showToast('Select an agent first.',true);return;}
   const {status}=await requestComposerInput(target,{type:'interrupt'});
@@ -12829,19 +12843,31 @@ const promptRecipients=OrreryPromptRecipients.mount({
     }
     saveDraft();refreshComposerVocabulary();
   },
+  getDraftState:()=>({
+    attachments:typeof promptFiles!=='undefined'&&promptFiles?promptFiles.entries:[],
+    documentQuote:readerReply?.document||null,
+  }),
+  onRemoteRefused:message=>showToast(message,true),
   onConfirmRemoteSend:payload=>{
     handleRemoteDraftSend({
-      draft:payload.text,
-      entries:payload.attachments||[],
-      documentQuote:payload.documentQuote||null,
-      recipients:payload.recipients||[],
-      replyContext:payload.replyContext||null,
+      draft:promptInput.value,
+      entries:typeof promptFiles!=='undefined'&&promptFiles?promptFiles.entries:(payload.attachments||[]),
+      documentQuote:readerReply?.document||null,
+      recipients:typeof promptRecipients?.selectedParties==='function'
+        ?promptRecipients.selectedParties():(payload.recipients||[]),
+      replyContext:typeof promptRecipients?.getReplyContext==='function'
+        ?promptRecipients.getReplyContext():(payload.replyContext||null),
       confirmed:true,
     });
   },
   onRemoteCleared:()=>{
+    promptDraftRevision++;
     promptInput.value='';
     promptRecipientPins=new Map();
+    readerReply?.clear();
+    if(typeof promptFiles!=='undefined'&&promptFiles)promptFiles.clear();
+    hideSendGuard();
+    closeSlashMenu();
     try{
       localStorage.removeItem(PROMPT_DRAFT_KEY);
       localStorage.removeItem(PROMPT_RECIPIENTS_KEY);
@@ -12854,7 +12880,7 @@ const promptRecipients=OrreryPromptRecipients.mount({
 const promptFiles=OrreryPromptAttachments.mount({
   host:promptInput.closest('.promptbar'),clip:document.getElementById('promptClip'),
   picker:document.getElementById('promptFilePicker'),list:document.getElementById('promptFiles'),
-  onChange:()=>{hideSendGuard();promptCard.refresh();},
+  onChange:()=>{hideSendGuard();promptRecipients?.clearPendingConfirm?.();promptCard.refresh();},
   onError:message=>showToast(message,true),mayEdit:()=>!promptBusy,
 });
 const nativePromptWebview=window.__TAURI__?.webview?.getCurrentWebview?.();
@@ -13109,6 +13135,7 @@ function applySlash(i){
   const token=insertionToken(item,composerVocabulary());
   const suffix=promptInput.value.slice(q.end);
   promptInput.setRangeText(token+(suffix&&/^\s/.test(suffix)?'':' '),q.start,q.end,'end');
+  promptRecipients?.clearPendingConfirm?.();
   saveDraft();closeSlashMenu();promptInput.focus();
 }
 promptInput.addEventListener('input',()=>{
@@ -13136,6 +13163,7 @@ promptInput.addEventListener('keydown',e=>{
     e.preventDefault();
     if(!promptSendMenu.hidden){closePromptSendMenu();return;}
     if(menuOpen){closeSlashMenu();return;}
+    if(promptRecipients&&typeof promptRecipients.hasRemote==='function'&&promptRecipients.hasRemote())return;
     sendInterrupt();return;
   }
   if(menuOpen&&(e.key==='ArrowDown'||e.key==='ArrowUp')&&!imeActive){
@@ -13154,13 +13182,13 @@ promptInput.addEventListener('keydown',e=>{
     e.preventDefault();
     if(histIndex===-1){histDraft=promptInput.value;histIndex=promptHistory.length-1;}
     else if(histIndex>0)histIndex--;
-    promptInput.value=promptHistory[histIndex];promptCard.refresh();closeSlashMenu();return;
+    promptInput.value=promptHistory[histIndex];promptRecipients?.clearPendingConfirm?.();promptCard.refresh();closeSlashMenu();return;
   }
   if(e.key==='ArrowDown'&&!imeActive&&histIndex!==-1){
     e.preventDefault();
     if(histIndex<promptHistory.length-1){histIndex++;promptInput.value=promptHistory[histIndex];}
     else{histIndex=-1;promptInput.value=histDraft;}
-    promptCard.refresh();return;
+    promptRecipients?.clearPendingConfirm?.();promptCard.refresh();return;
   }
   // Enter sends (chat convention); Shift+Enter inserts a newline.
   if(e.key!=='Enter'||e.shiftKey)return;
@@ -13170,9 +13198,12 @@ promptInput.addEventListener('keydown',e=>{
   e.preventDefault();sendPrompt();
 });
 
-if(promptRecipientPins.size){
-  promptRecipients.set([...promptRecipientPins.keys()]);
-}else if(!promptInput.value&&window.OrreryPeerFixture?.isEnabled()){
+function restorePeerDraftIfEmpty(){
+  if(!window.OrreryPeerFixture?.isEnabled())return false;
+  if(typeof promptRecipients==='undefined'||!promptRecipients||typeof promptCard==='undefined'||!promptCard)return false;
+  if(promptInput.value||promptRecipientPins.size||promptRecipients.hasRemote())return false;
+  if(typeof promptFiles!=='undefined'&&promptFiles&&promptFiles.entries.length)return false;
+  if(readerReply?.hasReference)return false;
   try{
     const savedPeer=JSON.parse(localStorage.getItem(PROMPT_PEER_DRAFT_KEY)||'null');
     const snap=window.OrreryPeerFixture.visibleSnapshot();
@@ -13189,9 +13220,17 @@ if(promptRecipientPins.size){
         if(savedPeer.replyContext&&typeof promptRecipients.setReplyContext==='function'){
           promptRecipients.setReplyContext(savedPeer.replyContext);
         }
+        promptCard.refresh();
+        return true;
       }
     }
   }catch(_){/* private mode */}
+  return false;
+}
+if(promptRecipientPins.size){
+  promptRecipients.set([...promptRecipientPins.keys()]);
+}else{
+  restorePeerDraftIfEmpty();
 }
 
 /* A poll sends one request at a time. The next starts `ms` after the last one
@@ -13404,7 +13443,7 @@ const conversationView=(()=>{
         renderPeerAvatar:conversationPeerAvatar,
         renderAvatar:conversationAvatar,
         configureAgentButton:configureReaderAgentButton,
-        onReference:(value,beforeFocus)=>readerReply.add(value,beforeFocus),
+        onReference:(value,beforeFocus)=>{promptRecipients?.clearPendingConfirm?.();return readerReply.add(value,beforeFocus);},
       });
       return instance;
     })().catch(error=>{loading=null;showToast(error.message,true);return null;});

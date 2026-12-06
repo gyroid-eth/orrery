@@ -244,7 +244,7 @@
     return {thread_key:threadKey,reply_to:replyTo,subject,sender_party:senderParty};
   }
 
-  function mount({input,meta,portrait,getAgents,getRole,getRefusal,getProvider,onChange,onText,initialVisibility,onVisibilityChange,getPeerFixture,onConfirmRemoteSend,onRemoteCleared}){
+  function mount({input,meta,portrait,getAgents,getRole,getRefusal,getProvider,onChange,onText,initialVisibility,onVisibilityChange,getPeerFixture,onConfirmRemoteSend,onRemoteCleared,getDraftState,onRemoteRefused}){
     const picker=element('div','prompt-mentions'),band=element('div','prompt-mention-band');
     picker.id='promptMentions';picker.setAttribute('role','listbox');picker.setAttribute('aria-label','Choose a recipient');
     band.setAttribute('aria-hidden','true');picker.append(band);document.body.append(picker);
@@ -583,8 +583,10 @@
       const all=buildCandidates(getAgents(),fixture());
       selected=selected.map(item=>{
         const key=participantKey(item);
-        const fresh=all.find(candidate=>participantKey(candidate)===key);
-        return fresh?{...fresh,party_key:item.party_key||fresh.party_key}:item;
+        const isRemote=Boolean(item&&item.isLocal===false);
+        const fresh=all.find(candidate=>participantKey(candidate)===key&&Boolean(candidate.isLocal===false)===isRemote)||
+          (!isRemote&&item&&key==='local:'+item.name?all.find(candidate=>candidate&&candidate.isLocal!==false&&candidate.name===item.name):null);
+        return fresh?{...fresh,party_key:fresh.party_key||item.party_key}:item;
       });
       return false;
     }
@@ -642,23 +644,24 @@
       const resolved=[];
       for(const item of incoming){
         if(item&&typeof item==='object'){
+          const wantsRemote=item.isLocal===false;
+          if(wantsRemote&&!enabled)continue;
           const key=participantKey(item);
           const existing=previous.get(key);
-          if(existing){resolved.push(existing);continue;}
-          const candidate=all.find(entry=>participantKey(entry)===key);
+          if(existing&&Boolean(existing.isLocal===false)===wantsRemote){resolved.push(existing);continue;}
+          const candidate=all.find(entry=>participantKey(entry)===key&&Boolean(entry.isLocal===false)===wantsRemote);
           const copy={};for(const field of Object.keys(item))copy[field]=item[field];
           if(candidate)for(const field of Object.keys(candidate))if(copy[field]==null)copy[field]=candidate[field];
           if(copy.party_key==null)copy.party_key=key;
-          copy.isLocal=copy.isLocal===false?false:true;
+          copy.isLocal=wantsRemote?false:true;
           resolved.push(copy);
           continue;
         }
         const name=String(item||'');
         if(!name)continue;
-        const existing=[...previous.values()].find(agent=>agent.name===name);
+        const existing=[...previous.values()].find(agent=>agent&&agent.isLocal!==false&&agent.name===name);
         if(existing){resolved.push(existing);continue;}
-        const matchesName=all.filter(agent=>agent.name===name);
-        const candidate=matchesName.find(agent=>agent.isLocal!==false)||matchesName[0];
+        const candidate=all.find(agent=>agent&&agent.isLocal!==false&&agent.name===name);
         resolved.push(candidate||{name,party_key:'local:'+name,isLocal:true,shareable:true});
       }
       const unique=[],seen=new Set();
@@ -710,6 +713,11 @@
         input.focus({preventScroll:true});
         return true;
       }
+      if(!visibilityMenu.hidden&&event.key==='Escape'){
+        event.preventDefault();
+        closeVisibility(true);
+        return true;
+      }
       if(event.key==='Backspace'&&selected.length&&input.selectionStart===0&&input.selectionEnd===0){
         event.preventDefault();set(selected.slice(0,-1));return true;
       }
@@ -755,11 +763,47 @@
     peerConfirmOk.addEventListener('click',()=>{
       if(!pendingConfirm)return;
       const payload=pendingConfirm;
+      const liveText=String(input.value||'');
+      const liveRecipients=selected.map(cloneParty);
+      const liveState=typeof getDraftState==='function'?getDraftState()||{}:{};
+      const liveAttachments=Array.isArray(liveState.attachments)?liveState.attachments.slice():payload.attachments;
+      const liveQuote=Object.hasOwn(liveState,'documentQuote')?liveState.documentQuote:payload.documentQuote;
+      const liveDetail={
+        recipients:liveRecipients,
+        text:liveText,
+        attachments:liveAttachments,
+        documentQuote:liveQuote,
+        replyContext:replyContext?cloneParty(replyContext):null,
+        confirmed:true,
+      };
+      const refusal=peerSendRefusal(liveDetail);
+      if(refusal){
+        clearPendingConfirm();
+        showPeerNotice(refusal);
+        if(typeof onRemoteRefused==='function')onRemoteRefused(refusal);
+        return;
+      }
+      if(!liveText.trim()){
+        const reason='Remote Mail requires message text. Draft kept.';
+        clearPendingConfirm();
+        showPeerNotice(reason);
+        if(typeof onRemoteRefused==='function')onRemoteRefused(reason);
+        return;
+      }
+      const sameTarget=payload.recipients.length===liveRecipients.length&&
+        payload.recipients.every((item,i)=>participantKey(item)===participantKey(liveRecipients[i]));
+      if(liveText!==payload.text||!sameTarget){
+        const reason='Draft changed. Review and confirm again.';
+        clearPendingConfirm();
+        showPeerNotice(reason);
+        if(typeof onRemoteRefused==='function')onRemoteRefused(reason);
+        return;
+      }
       clearPendingConfirm();
       if(typeof onConfirmRemoteSend==='function'){
-        onConfirmRemoteSend(payload);
+        onConfirmRemoteSend(liveDetail);
       }else{
-        document.dispatchEvent(new CustomEvent('oc:peer-send-confirmed',{detail:payload}));
+        document.dispatchEvent(new CustomEvent('oc:peer-send-confirmed',{detail:liveDetail}));
       }
     });
     peerConfirmCancel.addEventListener('click',()=>{
@@ -776,6 +820,7 @@
     });
     remove.addEventListener('click',()=>{set([]);input.focus({preventScroll:true});});
     input.addEventListener('input',clearPendingConfirm);
+    input.addEventListener('change',clearPendingConfirm);
     input.addEventListener('blur',close);
     input.addEventListener('click',update);
     input.addEventListener('scroll',()=>{if(current){place();draw();}});
@@ -815,7 +860,7 @@
     },hasRemote:()=>selected.some(agent=>agent&&agent.isLocal===false),
       selectedParties:()=>selected.map(cloneParty),
       getReplyContext:()=>replyContext?cloneParty(replyContext):null,
-      setReplyContext:ctx=>{replyContext=extractReplyContext(ctx);onChange();},
+      setReplyContext:ctx=>{clearPendingConfirm();replyContext=extractReplyContext(ctx);onChange();},
       clearPendingConfirm,
       get names(){return selected.map(agent=>agent?.name||'').filter(Boolean);},
       get visibility(){return visibility;}};
