@@ -28,7 +28,9 @@ Short task-focused guides for daily work. Use the numbered [Cockpit map](cockpit
 | --- | --- |
 | Launch a new agent and give it a task | [Start an agent and send a task](start-an-agent.md) · [Start and resume agents](launchers.md) |
 | Send one prompt to several agents or exit a batch | [Check and select agents](manage-agents.md) |
+| Redirect a working agent mid-turn (Steer) | [Mid-turn Steer](steer.md) |
 | Delegate work to child agents as a team | [Delegate work to agents](delegation.md) |
+| Prevent parallel agents from colliding on the same file | [File reservations](file-reservations.md) |
 | Read clean turns, tables, and referenced files in Reader | [Follow work and open files in Reader](read-a-file.md) |
 | Open incoming ORRERY Mail and follow conversations | [Read incoming ORRERY Mail](read-mail.md) |
 | Switch permissions in Mini Graph and restart with history intact | [Inspect an agent or watch it restart in Mini Graph](inspect-mini-graph.md) |
