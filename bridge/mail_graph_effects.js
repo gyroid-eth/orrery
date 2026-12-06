@@ -150,5 +150,1220 @@ function cometEnvelope(t){
   return {opacity,scale:t<=.5?1+.6*smooth(t/.5):1.6-.8*smooth((t-.5)/.5),
     tailOpacity:opacity*(.2+.8*Math.sin(Math.PI*t))};
 }
-root.OrreryMailGraphEffects={animateComet,playRipple,paintCaption,createArrivals,MAX_COMETS};
+
+/* ── Multi-machine peer graph geometry, physics, and cloud layout ──
+   Pure deterministic helpers shared by Desktop Mini Graph, narrow Phone
+   viewports, and Node unit tests. Never performs network I/O. */
+const PEER_CLOUD_STYLES=Object.freeze([
+  'soft-hull','orbit-ring','tinted-band','dashed-contour',
+]);
+const PEER_PHONE_MODES=Object.freeze(['network','hierarchy']);
+const PEER_PATTERN_DASH=Object.freeze({
+  solid:'',
+  dashed:'7 4',
+  dotted:'2 3.5',
+  double:'9 3 2 3',
+});
+
+function peerPairKey(a,b){
+  const left=String(a||''),right=String(b||'');
+  return left.localeCompare(right)<=0?`${left}\u001f${right}`:`${right}\u001f${left}`;
+}
+function peerPartyKeyOf(item,fixture){
+  if(fixture&&typeof fixture.partyKey==='function'){
+    const key=fixture.partyKey(item);
+    if(key)return key;
+  }
+  if(!item||typeof item!=='object')return '';
+  if(typeof item.party_key==='string'&&item.party_key)return item.party_key;
+  const party=item.party&&typeof item.party==='object'?item.party:item;
+  const inst=party.mail_instance_id||party.instance_id||item.machine_id||'';
+  const aid=party.agent_id!=null?party.agent_id:'';
+  return inst&&aid!==''?`v1:${inst}:${aid}`:'';
+}
+function peerCountsInGraph(message,fixture){
+  if(!message||typeof message!=='object')return false;
+  if(message.shareable===false)return false;
+  if(fixture&&typeof fixture.countsInGraph==='function'){
+    return Boolean(fixture.countsInGraph(message));
+  }
+  return message.delivery_state==='delivered';
+}
+function peerHasNameCollision(name,agents,fixture){
+  if(fixture&&typeof fixture.hasNameCollision==='function'){
+    return Boolean(fixture.hasNameCollision(name,agents));
+  }
+  const seen=new Set();
+  for(const agent of agents||[]){
+    if(!agent||agent.name!==name||agent.shareable===false)continue;
+    seen.add(agent.machine_id||agent.mail_instance_id||'local');
+    if(seen.size>=2)return true;
+  }
+  return false;
+}
+function validPeerCloudStyle(style){
+  return PEER_CLOUD_STYLES.includes(style)?style:'soft-hull';
+}
+function validPeerPhoneMode(mode){
+  return PEER_PHONE_MODES.includes(mode)?mode:'network';
+}
+function estimateTextWidth(text,fontSize){
+  const str=String(text||'');
+  let width=0;
+  for(const ch of str){
+    if(ch===' '||ch==='.'||ch==='i'||ch==='l'||ch==='I')width+=fontSize*0.36;
+    else if(ch>='A'&&ch<='Z')width+=fontSize*0.66;
+    else if(ch.codePointAt(0)>0x2000)width+=fontSize*0.86;
+    else width+=fontSize*0.56;
+  }
+  return Math.ceil(width);
+}
+
+/* Build a strictly filtered multi-machine model:
+   - Excludes every non-shareable machine, agent, and message.
+   - Keys every node by typed party_key so same-name agents stay distinct.
+   - Aggregates ONLY delivered shareable messages (`countsInGraph === true`). */
+function buildPeerGraphModel(snapshot,fixture){
+  const activeFixture=fixture||(root&&root.OrreryPeerFixture)||null;
+  const rawMachines=Array.isArray(snapshot&&snapshot.machines)?snapshot.machines:[];
+  const rawAgents=Array.isArray(snapshot&&snapshot.agents)?snapshot.agents:[];
+  const rawMessages=Array.isArray(snapshot&&snapshot.messages)?snapshot.messages:[];
+
+  const machines=[];
+  const machineById=new Map();
+  for(const machine of rawMachines){
+    if(!machine||machine.shareable===false||!machine.id)continue;
+    if(machineById.has(machine.id))continue;
+    machineById.set(machine.id,machine);
+    machines.push(machine);
+  }
+  machines.sort((a,b)=>{
+    if(Boolean(a.isLocal)!==Boolean(b.isLocal))return a.isLocal?-1:1;
+    return String(a.name||'').localeCompare(String(b.name||''))||
+      String(a.id||'').localeCompare(String(b.id||''));
+  });
+
+  const agents=[];
+  const agentByKey=new Map();
+  const agentsByMachine=new Map(machines.map(m=>[m.id,[]]));
+  for(const agent of rawAgents){
+    if(!agent||agent.shareable===false)continue;
+    const machine=machineById.get(agent.machine_id);
+    if(!machine)continue;
+    const key=peerPartyKeyOf(agent,activeFixture);
+    if(!key||agentByKey.has(key))continue;
+    const entry={...agent,party_key:key,machine};
+    agentByKey.set(key,entry);
+    agents.push(entry);
+    agentsByMachine.get(machine.id).push(entry);
+  }
+  for(const list of agentsByMachine.values()){
+    list.sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''))||
+      String(a.party_key||'').localeCompare(String(b.party_key||'')));
+  }
+
+  const collidingNames=new Set();
+  for(const agent of agents){
+    if(peerHasNameCollision(agent.name,agents,activeFixture))collidingNames.add(agent.name);
+  }
+
+  const edgeMap=new Map();
+  let deliveredMessageCount=0;
+  for(const msg of rawMessages){
+    if(!peerCountsInGraph(msg,activeFixture))continue;
+    const senderKey=peerPartyKeyOf(msg.sender_party||msg,activeFixture);
+    if(!senderKey||!agentByKey.has(senderKey))continue;
+    const recipients=Array.isArray(msg.recipients)?msg.recipients:[];
+    const ts=Number(msg.delivered_at||msg.ts||msg.created_at)||0;
+    const subject=String(msg.subject||'').trim()||'(No subject)';
+    for(const recipient of recipients){
+      const recipientKey=peerPartyKeyOf(recipient&&recipient.party?recipient.party:recipient,activeFixture);
+      if(!recipientKey||recipientKey===senderKey||!agentByKey.has(recipientKey))continue;
+      deliveredMessageCount+=1;
+      const pk=peerPairKey(senderKey,recipientKey);
+      const [a,b]=senderKey.localeCompare(recipientKey)<=0?[senderKey,recipientKey]:[recipientKey,senderKey];
+      const existing=edgeMap.get(pk);
+      if(existing){
+        existing.count+=1;
+        existing.messageIds.push(msg.id);
+        if(ts>=existing.latestTs){
+          existing.latestTs=ts;
+          existing.latestSubject=subject;
+        }
+      }else{
+        const agentA=agentByKey.get(a),agentB=agentByKey.get(b);
+        edgeMap.set(pk,{
+          key:pk,a,b,count:1,latestTs:ts,latestSubject:subject,
+          crossMachine:agentA.machine_id!==agentB.machine_id,
+          messageIds:[msg.id],
+        });
+      }
+    }
+  }
+  const edges=[...edgeMap.values()].sort((x,y)=>x.key.localeCompare(y.key));
+
+  const machineStats=new Map();
+  for(const machine of machines){
+    const members=agentsByMachine.get(machine.id)||[];
+    let edgeCount=0,msgCount=0;
+    for(const edge of edges){
+      const aM=agentByKey.get(edge.a)?.machine_id;
+      const bM=agentByKey.get(edge.b)?.machine_id;
+      if(aM===machine.id||bM===machine.id){
+        edgeCount+=1;
+        msgCount+=edge.count;
+      }
+    }
+    machineStats.set(machine.id,{
+      visibleAgentCount:members.length,
+      deliveredEdgeCount:edgeCount,
+      deliveredMessageCount:msgCount,
+    });
+  }
+  const activeMachines=machines.filter(m=>(agentsByMachine.get(m.id)||[]).length>0);
+  return {
+    machines:activeMachines,
+    machineById,
+    agents,
+    agentByKey,
+    agentsByMachine,
+    edges,
+    collidingNames,
+    machineStats,
+    deliveredMessageCount,
+  };
+}
+
+/* ── 2D Computational Geometry Helpers ── */
+function cross2d(o,a,b){
+  return (a.x-o.x)*(b.y-o.y)-(a.y-o.y)*(b.x-o.x);
+}
+function convexHull(points){
+  if(!points||points.length<=2)return (points||[]).slice();
+  const sorted=points.slice().sort((a,b)=>a.x-b.x||a.y-b.y);
+  const lower=[];
+  for(const p of sorted){
+    while(lower.length>=2&&cross2d(lower[lower.length-2],lower[lower.length-1],p)<=0)lower.pop();
+    lower.push(p);
+  }
+  const upper=[];
+  for(let i=sorted.length-1;i>=0;i--){
+    const p=sorted[i];
+    while(upper.length>=2&&cross2d(upper[upper.length-2],upper[upper.length-1],p)<=0)upper.pop();
+    upper.push(p);
+  }
+  lower.pop();
+  upper.pop();
+  return lower.concat(upper);
+}
+function offsetConvexPolygon(poly,distance){
+  const n=poly.length;
+  if(n<3||!distance)return poly.map(p=>({x:p.x,y:p.y}));
+  let cx=0,cy=0;
+  for(const p of poly){cx+=p.x;cy+=p.y;}
+  cx/=n;cy/=n;
+  return poly.map((curr,i)=>{
+    const prev=poly[(i+n-1)%n],next=poly[(i+1)%n];
+    const e1x=curr.x-prev.x,e1y=curr.y-prev.y,l1=Math.hypot(e1x,e1y)||1;
+    const e2x=next.x-curr.x,e2y=next.y-curr.y,l2=Math.hypot(e2x,e2y)||1;
+    // Outward normals for CCW polygon in screen coordinates (y down):
+    let n1x=e1y/l1,n1y=-e1x/l1;
+    if(n1x*(curr.x-cx)+n1y*(curr.y-cy)<0){n1x=-n1x;n1y=-n1y;}
+    let n2x=e2y/l2,n2y=-e2x/l2;
+    if(n2x*(curr.x-cx)+n2y*(curr.y-cy)<0){n2x=-n2x;n2y=-n2y;}
+    let bx=n1x+n2x,by=n1y+n2y,bl=Math.hypot(bx,by);
+    if(bl<1e-4){
+      bx=curr.x-cx;by=curr.y-cy;bl=Math.hypot(bx,by)||1;
+    }
+    const scale=distance/Math.max(0.65,bl/2);
+    return {x:curr.x+(bx/bl)*scale,y:curr.y+(by/bl)*scale};
+  });
+}
+function smoothClosedHullPath(poly){
+  const n=poly.length;
+  if(n<3)return '';
+  const fmt=v=>Number(v.toFixed(2));
+  const mid=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
+  const start=mid(poly[n-1],poly[0]);
+  const parts=[`M ${fmt(start.x)} ${fmt(start.y)}`];
+  for(let i=0;i<n;i++){
+    const curr=poly[i],next=poly[(i+1)%n],m=mid(curr,next);
+    parts.push(`Q ${fmt(curr.x)} ${fmt(curr.y)} ${fmt(m.x)} ${fmt(m.y)}`);
+  }
+  parts.push('Z');
+  return parts.join(' ');
+}
+function polygonBBox(poly){
+  let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
+  for(const p of poly){
+    if(p.x<left)left=p.x;
+    if(p.x>right)right=p.x;
+    if(p.y<top)top=p.y;
+    if(p.y>bottom)bottom=p.y;
+  }
+  return {left,top,right,bottom,width:right-left,height:bottom-top};
+}
+function rectToPolygon(rect){
+  return [
+    {x:rect.left,y:rect.top},
+    {x:rect.right,y:rect.top},
+    {x:rect.right,y:rect.bottom},
+    {x:rect.left,y:rect.bottom},
+  ];
+}
+function ellipseToPolygon(cx,cy,rx,ry,segments=20){
+  const pts=[];
+  for(let i=0;i<segments;i++){
+    const a=(i*2*Math.PI)/segments;
+    pts.push({x:cx+Math.cos(a)*rx,y:cy+Math.sin(a)*ry});
+  }
+  return pts;
+}
+function rectsOverlap(a,b,pad=0){
+  return a.left-pad<b.right&&a.right+pad>b.left&&a.top-pad<b.bottom&&a.bottom+pad>b.top;
+}
+function rectOverlapArea(a,b,pad=0){
+  const ox=Math.min(a.right+pad,b.right)-Math.max(a.left-pad,b.left);
+  const oy=Math.min(a.bottom+pad,b.bottom)-Math.max(a.top-pad,b.top);
+  return ox>0&&oy>0?ox*oy:0;
+}
+function pointToSegmentDistSq(px,py,ax,ay,bx,by){
+  const dx=bx-ax,dy=by-ay,lenSq=dx*dx+dy*dy;
+  if(lenSq<1e-9)return (px-ax)*(px-ax)+(py-ay)*(py-ay);
+  const t=Math.max(0,Math.min(1,((px-ax)*dx+(py-ay)*dy)/lenSq));
+  const qx=ax+t*dx,qy=ay+t*dy;
+  return (px-qx)*(px-qx)+(py-qy)*(py-qy);
+}
+function segmentIntersectsRect(a,b,rect,pad=0){
+  const left=rect.left-pad,right=rect.right+pad,top=rect.top-pad,bottom=rect.bottom+pad;
+  // Liang-Barsky clipping test
+  const dx=b.x-a.x,dy=b.y-a.y;
+  let t0=0,t1=1;
+  const checks=[
+    [-dx,a.x-left],
+    [dx,right-a.x],
+    [-dy,a.y-top],
+    [dy,bottom-a.y],
+  ];
+  for(const [p,q] of checks){
+    if(Math.abs(p)<1e-9){
+      if(q<0)return false;
+    }else{
+      const r=q/p;
+      if(p<0){
+        if(r>t1)return false;
+        if(r>t0)t0=r;
+      }else{
+        if(r<t0)return false;
+        if(r<t1)t1=r;
+      }
+    }
+  }
+  return t0<=t1;
+}
+function segmentDistanceToRect(a,b,rect){
+  if(segmentIntersectsRect(a,b,rect,0))return 0;
+  const corners=rectToPolygon(rect);
+  let bestSq=Infinity;
+  for(const c of corners){
+    bestSq=Math.min(bestSq,pointToSegmentDistSq(c.x,c.y,a.x,a.y,b.x,b.y));
+  }
+  const rectEdges=[
+    [corners[0],corners[1]],[corners[1],corners[2]],
+    [corners[2],corners[3]],[corners[3],corners[0]],
+  ];
+  for(const end of [a,b]){
+    for(const [e0,e1] of rectEdges){
+      bestSq=Math.min(bestSq,pointToSegmentDistSq(end.x,end.y,e0.x,e0.y,e1.x,e1.y));
+    }
+  }
+  return Math.sqrt(bestSq);
+}
+function projectPolygon(poly,ax,ay){
+  let min=Infinity,max=-Infinity;
+  for(const p of poly){
+    const proj=p.x*ax+p.y*ay;
+    if(proj<min)min=proj;
+    if(proj>max)max=proj;
+  }
+  return [min,max];
+}
+/* Separating Axis Theorem gap between two convex polygons.
+   Positive return value = minimum separating gap; <= 0 = overlapping. */
+function convexPolygonGap(polyA,polyB){
+  if(!polyA.length||!polyB.length)return Infinity;
+  let maxGap=-Infinity;
+  for(const poly of [polyA,polyB]){
+    const n=poly.length;
+    for(let i=0;i<n;i++){
+      const p1=poly[i],p2=poly[(i+1)%n];
+      const ex=p2.x-p1.x,ey=p2.y-p1.y,len=Math.hypot(ex,ey);
+      if(len<1e-6)continue;
+      const ax=-ey/len,ay=ex/len;
+      const [minA,maxA]=projectPolygon(polyA,ax,ay);
+      const [minB,maxB]=projectPolygon(polyB,ax,ay);
+      const gap=Math.max(minB-maxA,minA-maxB);
+      if(gap>maxGap)maxGap=gap;
+    }
+  }
+  return maxGap;
+}
+function polygonsOverlap(polyA,polyB,margin=0){
+  return convexPolygonGap(polyA,polyB)<margin;
+}
+
+function nodeFootprint(node,metrics){
+  const cw=node.captionWidth||metrics.captionWidth;
+  const hw=Math.max(metrics.portraitRadius+4,cw/2+2);
+  const topH=metrics.nodeAbove+2;
+  const botH=metrics.captionTop+metrics.captionHeight+2;
+  return {
+    left:node.x-hw,
+    right:node.x+hw,
+    top:node.y-topH,
+    bottom:node.y+botH,
+    width:hw*2,
+    height:topH+botH,
+  };
+}
+function footprintHullPoints(box,pad){
+  const l=box.left-pad,r=box.right+pad,t=box.top-pad,b=box.bottom+pad;
+  const c=Math.min(10,(r-l)*0.22,(b-t)*0.22);
+  return [
+    {x:l+c,y:t},{x:r-c,y:t},
+    {x:r,y:t+c},{x:r,y:b-c},
+    {x:r-c,y:b},{x:l+c,y:b},
+    {x:l,y:b-c},{x:l,y:t+c},
+  ];
+}
+
+function computeMachineCloud(machine,nodes,cloudStyle,options={}){
+  const style=validPeerCloudStyle(cloudStyle);
+  const metrics=options.metrics||{
+    portraitRadius:12,nodeAbove:17,captionTop:15,captionHeight:20,captionWidth:62,
+  };
+  const hullPad=Number.isFinite(options.hullPad)?options.hullPad:13;
+  const anchorPoints=[];
+  let sumX=0,sumY=0;
+  for(const node of nodes){
+    sumX+=node.x;
+    sumY+=node.y;
+    const box=nodeFootprint(node,metrics);
+    anchorPoints.push(...footprintHullPoints(box,hullPad));
+  }
+  const rawHull=convexHull(anchorPoints);
+  const outerHull=offsetConvexPolygon(rawHull,3);
+  const innerHull=offsetConvexPolygon(rawHull,-3.5);
+  const bbox=polygonBBox(outerHull);
+  const cx=(bbox.left+bbox.right)/2;
+  const cy=(bbox.top+bbox.bottom)/2;
+  const centroid=nodes.length?{x:sumX/nodes.length,y:sumY/nodes.length}:{x:cx,y:cy};
+
+  // Enclosing ellipse for orbit-ring style that wraps every node box cleanly.
+  let rx=Math.max(38,bbox.width/2+4),ry=Math.max(32,bbox.height/2+4);
+  for(const pt of anchorPoints){
+    const q=Math.hypot((pt.x-cx)/rx,(pt.y-cy)/ry);
+    if(q>0.94){
+      const grow=q/0.94;
+      rx*=grow;
+      ry*=grow;
+    }
+  }
+  const ellipse={cx,cy,rx,ry};
+  const innerEllipse={cx,cy,rx:Math.max(12,rx-4),ry:Math.max(12,ry-4)};
+  const bandRect={
+    x:bbox.left-3,y:bbox.top-3,
+    width:bbox.width+6,height:bbox.height+6,
+    rx:15,ry:15,
+  };
+
+  let collisionPolygon=outerHull;
+  if(style==='orbit-ring'){
+    collisionPolygon=ellipseToPolygon(ellipse.cx,ellipse.cy,ellipse.rx,ellipse.ry,20);
+  }else if(style==='tinted-band'){
+    collisionPolygon=rectToPolygon({
+      left:bandRect.x,top:bandRect.y,
+      right:bandRect.x+bandRect.width,bottom:bandRect.y+bandRect.height,
+    });
+  }
+  const shapeBBox=polygonBBox(collisionPolygon);
+  const patternId=machine.pattern_id||(machine.isLocal?'solid':'dashed');
+  const dashArray=PEER_PATTERN_DASH[patternId]!=null?PEER_PATTERN_DASH[patternId]:PEER_PATTERN_DASH.dashed;
+  const statusHint=machine.connection&&machine.connection.directory_stale
+    ?'Directory stale'
+    :(machine.connection&&machine.connection.state==='degraded'?'Waiting for contact':'');
+
+  return {
+    machine,
+    machineId:machine.id,
+    machineName:machine.name,
+    glyph:machine.glyph||(machine.isLocal?'\u25C6':'\u25B2'),
+    isLocal:Boolean(machine.isLocal),
+    cloudStyle:style,
+    patternId,
+    dashArray,
+    toneToken:machine.tone_token||(machine.isLocal?'local':'peer-a'),
+    statusHint,
+    centroid,
+    center:{x:(shapeBBox.left+shapeBBox.right)/2,y:(shapeBBox.top+shapeBBox.bottom)/2},
+    bbox:shapeBBox,
+    hull:outerHull,
+    collisionPolygon,
+    pathD:smoothClosedHullPath(outerHull),
+    innerPathD:smoothClosedHullPath(innerHull),
+    ellipse,
+    innerEllipse,
+    bandRect,
+    labelText:`${machine.glyph||(machine.isLocal?'\u25C6':'\u25B2')} ${machine.name}`,
+    nodeKeys:nodes.map(n=>n.key),
+  };
+}
+
+function measureLabelSize(cloud,options={}){
+  const fontSize=options.labelFontSize||9.5;
+  const extra=cloud.statusHint?11:0;
+  const measured=typeof options.measureLabel==='function'
+    ?options.measureLabel(cloud.labelText)
+    :estimateTextWidth(cloud.labelText,fontSize);
+  return {
+    width:Math.max(54,Math.ceil(measured+16+extra)),
+    height:Math.ceil(fontSize+8),
+  };
+}
+
+/* Ray distance from center of convex polygon to its boundary along unit (ux, uy). */
+function rayExitDistance(poly,cx,cy,ux,uy){
+  let best=0;
+  const n=poly.length;
+  for(let i=0;i<n;i++){
+    const a=poly[i],b=poly[(i+1)%n];
+    const rx=a.x-cx,ry=a.y-cy;
+    const sx=b.x-a.x,sy=b.y-a.y;
+    const denom=ux*sy-uy*sx;
+    if(Math.abs(denom)<1e-8)continue;
+    const t=(rx*sy-ry*sx)/denom;
+    const u=(rx*uy-ry*ux)/denom;
+    if(t>=0&&u>=-1e-4&&u<=1+1e-4){
+      if(t>best)best=t;
+    }
+  }
+  return best||32;
+}
+
+/* Place every machine cloud's label around its perimeter so it NEVER overlaps
+   agent nodes, agent captions, delivered Mail edges, other clouds, or other labels. */
+function placeCloudLabels(clouds,nodesByKey,edges,options={}){
+  const metrics=options.metrics||{
+    portraitRadius:12,nodeAbove:17,captionTop:15,captionHeight:20,captionWidth:62,
+  };
+  const nodeBoxes=[...nodesByKey.values()].map(node=>nodeFootprint(node,metrics));
+  const edgeSegments=[];
+  for(const edge of edges||[]){
+    const a=nodesByKey.get(edge.a),b=nodesByKey.get(edge.b);
+    if(a&&b)edgeSegments.push({a,b,edge});
+  }
+  let gx=0,gy=0;
+  for(const cloud of clouds){gx+=cloud.center.x;gy+=cloud.center.y;}
+  if(clouds.length){gx/=clouds.length;gy/=clouds.length;}
+
+  const placedRects=[];
+  for(const cloud of clouds){
+    const {width:lw,height:lh}=measureLabelSize(cloud,options);
+    const outX=cloud.center.x-gx,outY=cloud.center.y-gy;
+    const outLen=Math.hypot(outX,outY);
+    const dirOut=outLen>1?{x:outX/outLen,y:outY/outLen}:{x:0,y:-1};
+
+    const candidates=[];
+    // Cardinal & shoulder anchors hugging cloud bbox
+    const b=cloud.bbox;
+    for(const gap of [5,12,20]){
+      candidates.push(
+        {cx:cloud.center.x,cy:b.top-gap-lh/2,ring:gap},
+        {cx:b.left+lw/2,cy:b.top-gap-lh/2,ring:gap},
+        {cx:b.right-lw/2,cy:b.top-gap-lh/2,ring:gap},
+        {cx:cloud.center.x,cy:b.bottom+gap+lh/2,ring:gap},
+        {cx:b.left+lw/2,cy:b.bottom+gap+lh/2,ring:gap},
+        {cx:b.right-lw/2,cy:b.bottom+gap+lh/2,ring:gap},
+        {cx:b.left-gap-lw/2,cy:cloud.center.y,ring:gap},
+        {cx:b.right+gap+lw/2,cy:cloud.center.y,ring:gap},
+      );
+    }
+    // Perimeter rays every 15 degrees at two radial offsets
+    for(const gap of [6,15]){
+      for(let deg=0;deg<360;deg+=15){
+        const rad=(deg*Math.PI)/180;
+        const ux=Math.cos(rad),uy=Math.sin(rad);
+        const exit=rayExitDistance(cloud.collisionPolygon,cloud.center.x,cloud.center.y,ux,uy);
+        const halfExtent=Math.abs(ux)*(lw/2)+Math.abs(uy)*(lh/2);
+        const dist=exit+gap+halfExtent*0.72;
+        candidates.push({
+          cx:cloud.center.x+ux*dist,
+          cy:cloud.center.y+uy*dist,
+          ring:gap,
+        });
+      }
+    }
+
+    let best=null;
+    for(const cand of candidates){
+      const rect={
+        left:cand.cx-lw/2,right:cand.cx+lw/2,
+        top:cand.cy-lh/2,bottom:cand.cy+lh/2,
+        width:lw,height:lh,
+      };
+      let score=0;
+      let nodeHits=0,edgeHits=0,cloudHits=0,labelHits=0;
+      for(const nb of nodeBoxes){
+        if(rectsOverlap(rect,nb,3)){
+          nodeHits+=1;
+          score+=120000+rectOverlapArea(rect,nb,3)*60;
+        }
+      }
+      for(const seg of edgeSegments){
+        if(segmentIntersectsRect(seg.a,seg.b,rect,5)){
+          edgeHits+=1;
+          score+=100000;
+        }else{
+          const dist=segmentDistanceToRect(seg.a,seg.b,rect);
+          if(dist<14)score+=(14-dist)*120;
+        }
+      }
+      const rectPoly=rectToPolygon(rect);
+      let ownCloudHit=0;
+      if(polygonsOverlap(rectPoly,cloud.collisionPolygon,5)){
+        ownCloudHit=1;
+        score+=50000;
+      }
+      for(const other of clouds){
+        if(other===cloud)continue;
+        if(polygonsOverlap(rectPoly,other.collisionPolygon,5)){
+          cloudHits+=1;
+          score+=70000;
+        }
+      }
+      for(const placed of placedRects){
+        if(rectsOverlap(rect,placed,4)){
+          labelHits+=1;
+          score+=120000+rectOverlapArea(rect,placed,4)*60;
+        }
+      }
+      // Prefer exterior side away from global graph center (where cross-machine edges live),
+      // and prefer top/bottom crowns over side wings to keep horizontal aspect compact.
+      const vx=cand.cx-cloud.center.x,vy=cand.cy-cloud.center.y;
+      const vLen=Math.hypot(vx,vy)||1;
+      const ux=vx/vLen,uy=vy/vLen;
+      const outward=ux*dirOut.x+uy*dirOut.y;
+      score-=outward*28;
+      score+=Math.abs(ux)*22;
+      // Gentle top bias for natural reading, and stay close to own cloud
+      if(uy<-0.3)score-=6;
+      score+=cand.ring*1.6;
+      if(!best||score<best.score){
+        best={
+          score,rect,cx:cand.cx,cy:cand.cy,
+          collisions:{nodeHits,edgeHits,cloudHits,labelHits,ownCloudHit},
+        };
+      }
+    }
+    placedRects.push(best.rect);
+    cloud.label={
+      x:best.rect.left,
+      y:best.rect.top,
+      cx:best.cx,
+      cy:best.cy,
+      width:lw,
+      height:lh,
+      text:cloud.labelText,
+      statusHint:cloud.statusHint,
+      collisions:best.collisions,
+      ariaLabel:`${cloud.machineName}, ${cloud.isLocal?'this machine':'remote machine'}`+
+        `${cloud.statusHint?`, ${cloud.statusHint}`:''}, ${cloud.nodeKeys.length} agents`,
+    };
+  }
+  return clouds;
+}
+
+/* ── Deterministic Cluster Physics Engine ──
+   - Same-machine agents attract (cluster cohesion).
+   - Different-machine clouds repel (inter-cluster repulsion) so clouds never overlap.
+   - Delivered Mail edges gently orient connected nodes toward facing sides.
+   - Final SAT polish guarantees strict separation between every pair of clouds. */
+function solvePeerNetworkPhysics(model,options={}){
+  const compact=Boolean(options.compact);
+  const targetWidth=Math.max(220,Number(options.width)||280);
+  const targetHeight=Math.max(160,Number(options.height)||200);
+  const nodeScale=Number(options.nodeScale)||1;
+  const metrics={
+    portraitRadius:12*nodeScale,
+    nodeAbove:Math.ceil((options.nodeAbove||18)*nodeScale),
+    captionTop:Math.ceil((options.captionTop||15)*nodeScale),
+    captionHeight:options.captionHeight||20,
+    captionWidth:options.captionWidth||60,
+  };
+  const cloudStyle=validPeerCloudStyle(options.cloudStyle);
+  const hullPad=compact?11:13;
+  const cloudGap=compact?26:32;
+
+  const machines=model.machines;
+  if(!machines.length||!model.agents.length){
+    return {
+      width:targetWidth,height:targetHeight,nodes:new Map(),clouds:[],
+      edges:model.edges,mode:'network',cloudStyle,metrics,
+      physicsMetrics:{intraMachineMeanDist:0,interMachineMinCentroidDist:0,minCloudGap:Infinity},
+    };
+  }
+
+  // Deterministic macro seeding adapted to viewport aspect ratio.
+  const aspect=targetWidth/targetHeight;
+  const portrait=compact||aspect<1.05;
+  const macroRx=machines.length<=1?0:(portrait?115:155);
+  const macroRy=machines.length<=1?0:(portrait?118:96);
+  const seedCenters=new Map();
+  machines.forEach((machine,idx)=>{
+    const angle=-Math.PI/2+(idx*2*Math.PI)/Math.max(1,machines.length);
+    seedCenters.set(machine.id,{
+      x:Math.cos(angle)*macroRx,
+      y:Math.sin(angle)*macroRy,
+    });
+  });
+
+  // Orient each machine's initial local ring toward cross-machine Mail partners
+  // so delivered edges emerge cleanly from facing edges without cutting across siblings.
+  const partnerDirs=new Map();
+  for(const edge of model.edges){
+    if(!edge.crossMachine)continue;
+    const a=model.agentByKey.get(edge.a),b=model.agentByKey.get(edge.b);
+    if(!a||!b)continue;
+    const ca=seedCenters.get(a.machine_id),cb=seedCenters.get(b.machine_id);
+    if(!ca||!cb)continue;
+    const addDir=(key,dx,dy)=>{
+      const len=Math.hypot(dx,dy)||1;
+      const cur=partnerDirs.get(key)||{x:0,y:0,n:0};
+      cur.x+=dx/len;cur.y+=dy/len;cur.n+=1;
+      partnerDirs.set(key,cur);
+    };
+    addDir(a.party_key,cb.x-ca.x,cb.y-ca.y);
+    addDir(b.party_key,ca.x-cb.x,ca.y-cb.y);
+  }
+
+  const bodies=[];
+  const bodyByKey=new Map();
+  machines.forEach((machine,mIdx)=>{
+    const members=model.agentsByMachine.get(machine.id)||[];
+    const sc=seedCenters.get(machine.id);
+    const localR=members.length<=1?0:28+members.length*5;
+    const outAngle=Math.atan2(sc.y,sc.x);
+    const ranked=members.map(agent=>{
+      const dir=partnerDirs.get(agent.party_key);
+      const prefAngle=dir&&Math.hypot(dir.x,dir.y)>1e-3
+        ?Math.atan2(dir.y,dir.x)
+        :outAngle;
+      return {agent,prefAngle,hasPartner:Boolean(dir)};
+    }).sort((a,b)=>a.prefAngle-b.prefAngle||a.agent.party_key.localeCompare(b.agent.party_key));
+    const slotCount=ranked.length;
+    const baseAngle=ranked.find(r=>r.hasPartner)?.prefAngle??(-Math.PI/2+mIdx*0.35);
+    ranked.forEach(({agent,prefAngle,hasPartner},aIdx)=>{
+      const slotAngle=slotCount<=1?0:baseAngle+(aIdx*2*Math.PI)/slotCount;
+      const angle=hasPartner&&slotCount>1
+        ?prefAngle*0.45+slotAngle*0.55
+        :slotAngle;
+      const measuredW=options.captionWidths&&options.captionWidths.get(agent.party_key);
+      const cw=Math.min(compact?76:90,Math.max(46,measuredW||estimateTextWidth(agent.name,9)+8));
+      const body={
+        key:agent.party_key,
+        agent,
+        machine,
+        machineId:machine.id,
+        x:sc.x+Math.cos(angle)*localR,
+        y:sc.y+Math.sin(angle)*localR,
+        vx:0,vy:0,fx:0,fy:0,
+        captionWidth:cw,
+        hw:Math.max(metrics.portraitRadius+4,cw/2+2),
+        hh:(metrics.nodeAbove+metrics.captionTop+metrics.captionHeight)/2+2,
+      };
+      bodies.push(body);
+      bodyByKey.set(body.key,body);
+    });
+  });
+
+  const bodiesByMachine=new Map(machines.map(m=>[m.id,[]]));
+  for(const body of bodies)bodiesByMachine.get(body.machineId).push(body);
+
+  const STEPS=150;
+  for(let step=0;step<STEPS;step++){
+    const cool=1-(step/(STEPS*1.25));
+    for(const b of bodies){b.fx=0;b.fy=0;}
+
+    // Compute live cluster centroids and bounding radii
+    const clusters=new Map();
+    for(const m of machines){
+      const list=bodiesByMachine.get(m.id);
+      let cx=0,cy=0;
+      for(const b of list){cx+=b.x;cy+=b.y;}
+      cx/=list.length;cy/=list.length;
+      let maxR=26;
+      for(const b of list){
+        const r=Math.hypot(b.x-cx,b.y-cy)+Math.max(b.hw,b.hh)+hullPad;
+        if(r>maxR)maxR=r;
+      }
+      clusters.set(m.id,{cx,cy,r:maxR,list});
+    }
+
+    // 1. Intra-machine cohesion (same-machine attraction)
+    for(const m of machines){
+      const c=clusters.get(m.id);
+      for(const b of c.list){
+        b.fx+=(c.cx-b.x)*0.095;
+        b.fy+=(c.cy-b.y)*0.095;
+      }
+      for(let i=0;i<c.list.length;i++){
+        for(let j=i+1;j<c.list.length;j++){
+          const a=c.list[i],b=c.list[j];
+          const dx=b.x-a.x,dy=b.y-a.y;
+          const dist=Math.hypot(dx,dy)||1;
+          const ideal=Math.max(a.hw+b.hw+8,a.hh+b.hh+8);
+          if(dist>ideal){
+            const pull=(dist-ideal)*0.022;
+            const ux=dx/dist,uy=dy/dist;
+            a.fx+=ux*pull;a.fy+=uy*pull;
+            b.fx-=ux*pull;b.fy-=uy*pull;
+          }
+        }
+      }
+    }
+
+    // 2. Pairwise node+caption collision avoidance & cross-machine node repulsion
+    for(let i=0;i<bodies.length;i++){
+      for(let j=i+1;j<bodies.length;j++){
+        const a=bodies[i],b=bodies[j];
+        let dx=b.x-a.x,dy=b.y-a.y;
+        if(Math.abs(dx)<1e-3&&Math.abs(dy)<1e-3){
+          const angle=((i*7+j*13)%16)*(Math.PI/8);
+          dx=Math.cos(angle);dy=Math.sin(angle);
+        }
+        const sameMachine=a.machineId===b.machineId;
+        const extraX=sameMachine?8:hullPad*2+cloudGap*0.75;
+        const extraY=sameMachine?8:hullPad*2+cloudGap*0.75;
+        const reqX=a.hw+b.hw+extraX;
+        const reqY=a.hh+b.hh+extraY;
+        const nx=dx/reqX,ny=dy/reqY;
+        const nd=Math.hypot(nx,ny);
+        if(nd<1){
+          const overlap=1-nd;
+          const dist=Math.hypot(dx,dy)||1;
+          const strength=(sameMachine?20:32)*overlap;
+          const ux=dx/dist,uy=dy/dist;
+          a.fx-=ux*strength;a.fy-=uy*strength;
+          b.fx+=ux*strength;b.fy+=uy*strength;
+        }
+      }
+    }
+
+    // 3. Inter-machine cloud repulsion (different-machine clusters repel!)
+    for(let i=0;i<machines.length;i++){
+      for(let j=i+1;j<machines.length;j++){
+        const cA=clusters.get(machines[i].id),cB=clusters.get(machines[j].id);
+        let dx=cB.cx-cA.cx,dy=cB.cy-cA.cy;
+        const dist=Math.hypot(dx,dy)||1;
+        if(dist<1e-3){dx=1;dy=0;}
+        const minSep=cA.r+cB.r+cloudGap;
+        const ux=dx/dist,uy=dy/dist;
+        let push=0;
+        if(dist<minSep){
+          push=(minSep-dist)*0.34;
+        }else if(dist<minSep*1.35){
+          push=(1-(dist-minSep)/(minSep*0.35))*2.4;
+        }
+        if(push>0){
+          for(const b of cA.list){b.fx-=ux*push;b.fy-=uy*push;}
+          for(const b of cB.list){b.fx+=ux*push;b.fy+=uy*push;}
+        }
+      }
+    }
+
+    // 4. Delivered Mail edge spring (gently faces connected nodes toward each other)
+    for(const edge of model.edges){
+      const a=bodyByKey.get(edge.a),b=bodyByKey.get(edge.b);
+      if(!a||!b)continue;
+      const dx=b.x-a.x,dy=b.y-a.y,dist=Math.hypot(dx,dy)||1;
+      const ideal=edge.crossMachine?128:72;
+      if(dist>ideal){
+        const k=edge.crossMachine?0.015:0.032;
+        const pull=Math.min(6,(dist-ideal)*k);
+        const ux=dx/dist,uy=dy/dist;
+        a.fx+=ux*pull;a.fy+=uy*pull;
+        b.fx-=ux*pull;b.fy-=uy*pull;
+      }
+    }
+
+    // 5. Gentle centering gravity to keep layout balanced
+    for(const b of bodies){
+      b.fx-=b.x*(portrait?0.014:0.01);
+      b.fy-=b.y*(portrait?0.009:0.014);
+    }
+
+    // Integrate with damping & speed clamp
+    for(const b of bodies){
+      b.vx=(b.vx+b.fx*0.26)*0.76;
+      b.vy=(b.vy+b.fy*0.26)*0.76;
+      const spd=Math.hypot(b.vx,b.vy);
+      const maxSpd=14*cool+1.2;
+      if(spd>maxSpd){
+        b.vx=(b.vx/spd)*maxSpd;
+        b.vy=(b.vy/spd)*maxSpd;
+      }
+      b.x+=b.vx;
+      b.y+=b.vy;
+    }
+  }
+
+  // Final strict polish: resolve any residual node overlaps and guarantee
+  // strictly positive SAT gap between every pair of machine clouds.
+  for(let pass=0;pass<24;pass++){
+    let moved=false;
+    for(let i=0;i<bodies.length;i++){
+      for(let j=i+1;j<bodies.length;j++){
+        const a=bodies[i],b=bodies[j];
+        const boxA=nodeFootprint(a,metrics),boxB=nodeFootprint(b,metrics);
+        const ox=Math.min(boxA.right+6,boxB.right)-Math.max(boxA.left-6,boxB.left);
+        const oy=Math.min(boxA.bottom+5,boxB.bottom)-Math.max(boxA.top-5,boxB.top);
+        if(ox>0&&oy>0){
+          moved=true;
+          if(ox<oy){
+            const s=a.x<=b.x?-1:1;
+            const shift=ox/2+1;
+            a.x+=s*shift;b.x-=s*shift;
+          }else{
+            const s=a.y<=b.y?-1:1;
+            const shift=oy/2+1;
+            a.y+=s*shift;b.y-=s*shift;
+          }
+        }
+      }
+    }
+    const testClouds=machines.map(m=>computeMachineCloud(
+      m,bodiesByMachine.get(m.id),cloudStyle,{metrics,hullPad}));
+    const minMargin=compact?14:18;
+    for(let i=0;i<testClouds.length;i++){
+      for(let j=i+1;j<testClouds.length;j++){
+        const cA=testClouds[i],cB=testClouds[j];
+        const gap=convexPolygonGap(cA.collisionPolygon,cB.collisionPolygon);
+        if(gap<minMargin){
+          moved=true;
+          let dx=cB.center.x-cA.center.x,dy=cB.center.y-cA.center.y;
+          const d=Math.hypot(dx,dy)||1;
+          if(d<1e-3){dx=1;dy=0;}
+          const push=(minMargin-gap)/2+2.5;
+          const ux=dx/d,uy=dy/d;
+          for(const b of bodiesByMachine.get(cA.machineId)){b.x-=ux*push;b.y-=uy*push;}
+          for(const b of bodiesByMachine.get(cB.machineId)){b.x+=ux*push;b.y+=uy*push;}
+        }
+      }
+    }
+    if(!moved)break;
+  }
+
+  return finalizePeerLayout(model,bodies,bodiesByMachine,cloudStyle,'network',metrics,hullPad,options);
+}
+
+/* ── Structured Hierarchy Layout (Desktop Orrery or Phone Hierarchy mode) ── */
+function solvePeerHierarchyLayout(model,options={}){
+  const compact=Boolean(options.compact);
+  const targetWidth=Math.max(220,Number(options.width)||280);
+  const targetHeight=Math.max(160,Number(options.height)||200);
+  const nodeScale=Number(options.nodeScale)||1;
+  const metrics={
+    portraitRadius:12*nodeScale,
+    nodeAbove:Math.ceil((options.nodeAbove||18)*nodeScale),
+    captionTop:Math.ceil((options.captionTop||15)*nodeScale),
+    captionHeight:options.captionHeight||20,
+    captionWidth:options.captionWidth||60,
+  };
+  const cloudStyle=validPeerCloudStyle(options.cloudStyle);
+  const hullPad=compact?11:13;
+  const machines=model.machines;
+  if(!machines.length||!model.agents.length){
+    return {
+      width:targetWidth,height:targetHeight,nodes:new Map(),clouds:[],
+      edges:model.edges,mode:'hierarchy',cloudStyle,metrics,
+      physicsMetrics:{intraMachineMeanDist:0,interMachineMinCentroidDist:0,minCloudGap:Infinity},
+    };
+  }
+
+  const bodies=[];
+  const bodiesByMachine=new Map(machines.map(m=>[m.id,[]]));
+  const machineBlocks=[];
+  for(const machine of machines){
+    const members=model.agentsByMachine.get(machine.id)||[];
+    const cols=compact?Math.min(2,members.length):Math.min(3,members.length);
+    let maxW=metrics.captionWidth;
+    const widths=members.map(agent=>{
+      const measuredW=options.captionWidths&&options.captionWidths.get(agent.party_key);
+      const cw=Math.min(compact?78:92,Math.max(48,measuredW||estimateTextWidth(agent.name,9)+8));
+      if(cw>maxW)maxW=cw;
+      return cw;
+    });
+    const pitchX=maxW+16;
+    const pitchY=metrics.nodeAbove+metrics.captionTop+metrics.captionHeight+14;
+    const rows=Math.ceil(members.length/Math.max(1,cols));
+    const localBodies=members.map((agent,idx)=>{
+      const row=Math.floor(idx/cols);
+      const col=idx%cols;
+      const inRow=row===rows-1?(members.length-row*cols):cols;
+      const x=(col-(inRow-1)/2)*pitchX;
+      const y=(row-(rows-1)/2)*pitchY;
+      return {
+        key:agent.party_key,agent,machine,machineId:machine.id,
+        x,y,captionWidth:widths[idx],
+      };
+    });
+    const blockW=Math.max(1,cols)*pitchX+hullPad*2+12;
+    const blockH=Math.max(1,rows)*pitchY+hullPad*2+14;
+    machineBlocks.push({machine,localBodies,width:blockW,height:blockH});
+  }
+
+  const tierGapY=compact?42:48;
+  const tierGapX=compact?28:38;
+  if(machineBlocks.length<=2){
+    let cursorY=0;
+    for(const block of machineBlocks){
+      const cy=cursorY+block.height/2;
+      for(const b of block.localBodies){
+        b.y+=cy;
+        bodies.push(b);
+        bodiesByMachine.get(block.machine.id).push(b);
+      }
+      cursorY+=block.height+tierGapY;
+    }
+  }else{
+    // Local machine centered on tier 0; remote machines in structured tiers below.
+    const [topBlock,...rest]=machineBlocks;
+    for(const b of topBlock.localBodies){
+      bodies.push(b);
+      bodiesByMachine.get(topBlock.machine.id).push(b);
+    }
+    const perRow=2;
+    let cursorY=topBlock.height/2+tierGapY;
+    for(let i=0;i<rest.length;i+=perRow){
+      const slice=rest.slice(i,i+perRow);
+      const rowH=Math.max(...slice.map(s=>s.height));
+      const totalW=slice.reduce((sum,s)=>sum+s.width,0)+tierGapX*(slice.length-1);
+      let cursorX=-totalW/2;
+      const cy=cursorY+rowH/2;
+      for(const block of slice){
+        const cx=cursorX+block.width/2;
+        for(const b of block.localBodies){
+          b.x+=cx;b.y+=cy;
+          bodies.push(b);
+          bodiesByMachine.get(block.machine.id).push(b);
+        }
+        cursorX+=block.width+tierGapX;
+      }
+      cursorY+=rowH+tierGapY;
+    }
+  }
+
+  return finalizePeerLayout(model,bodies,bodiesByMachine,cloudStyle,'hierarchy',metrics,hullPad,options);
+}
+
+function separateCloudPolygons(machines,bodiesByMachine,cloudStyle,metrics,hullPad,minMargin){
+  for(let pass=0;pass<24;pass++){
+    let moved=false;
+    const testClouds=machines.map(m=>computeMachineCloud(
+      m,bodiesByMachine.get(m.id),cloudStyle,{metrics,hullPad}));
+    for(let i=0;i<testClouds.length;i++){
+      for(let j=i+1;j<testClouds.length;j++){
+        const cA=testClouds[i],cB=testClouds[j];
+        const gap=convexPolygonGap(cA.collisionPolygon,cB.collisionPolygon);
+        if(gap<minMargin){
+          moved=true;
+          let dx=cB.center.x-cA.center.x,dy=cB.center.y-cA.center.y;
+          const d=Math.hypot(dx,dy)||1;
+          if(d<1e-3){dx=1;dy=0;}
+          const push=(minMargin-gap)/2+2.5;
+          const ux=dx/d,uy=dy/d;
+          for(const b of bodiesByMachine.get(cA.machineId)){b.x-=ux*push;b.y-=uy*push;}
+          for(const b of bodiesByMachine.get(cB.machineId)){b.x+=ux*push;b.y+=uy*push;}
+        }
+      }
+    }
+    if(!moved)break;
+  }
+}
+
+function finalizePeerLayout(model,bodies,bodiesByMachine,cloudStyle,mode,metrics,hullPad,options){
+  separateCloudPolygons(model.machines,bodiesByMachine,cloudStyle,metrics,hullPad,options.compact?14:18);
+  const nodesByKey=new Map(bodies.map(b=>[b.key,b]));
+  const clouds=model.machines.map(machine=>computeMachineCloud(
+    machine,bodiesByMachine.get(machine.id)||[],cloudStyle,{metrics,hullPad}));
+  placeCloudLabels(clouds,nodesByKey,model.edges,{
+    metrics,
+    labelFontSize:options.compact?9.5:9.5,
+    measureLabel:options.measureLabel,
+  });
+
+  // Compute tight enclosing scene bounds across clouds, node footprints, and cloud labels.
+  let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+  const includeRect=r=>{
+    if(r.left<minX)minX=r.left;
+    if(r.top<minY)minY=r.top;
+    if(r.right>maxX)maxX=r.right;
+    if(r.bottom>maxY)maxY=r.bottom;
+  };
+  for(const b of bodies)includeRect(nodeFootprint(b,metrics));
+  for(const c of clouds){
+    includeRect(c.bbox);
+    if(c.label){
+      includeRect({
+        left:c.label.x,top:c.label.y,
+        right:c.label.x+c.label.width,bottom:c.label.y+c.label.height,
+      });
+    }
+  }
+  const margin=options.compact?12:14;
+  const contentW=Math.max(120,maxX-minX);
+  const contentH=Math.max(90,maxY-minY);
+  const targetW=Math.max(220,Number(options.width)||280);
+  const targetH=Math.max(160,Number(options.height)||200);
+  // Fit content cleanly while gently matching container aspect ratio so nothing looks squashed.
+  const baseW=contentW+margin*2;
+  const baseH=contentH+margin*2;
+  const targetAspect=targetW/targetH;
+  const contentAspect=baseW/baseH;
+  let sceneW=baseW,sceneH=baseH;
+  if(contentAspect<targetAspect*0.85){
+    sceneW=Math.min(baseW*1.35,baseH*targetAspect);
+  }else if(contentAspect>targetAspect*1.25){
+    sceneH=Math.min(baseH*1.35,baseW/targetAspect);
+  }
+  const shiftX=(sceneW-contentW)/2-minX;
+  const shiftY=(sceneH-contentH)/2-minY;
+
+  for(const b of bodies){b.x+=shiftX;b.y+=shiftY;}
+  const shiftedNodes=new Map(bodies.map(b=>[b.key,b]));
+  const shiftedClouds=clouds.map(c=>shiftCloud(c,shiftX,shiftY));
+
+  // Diagnostic metrics (cohesion vs separation)
+  let intraSum=0,intraCount=0;
+  for(const m of model.machines){
+    const list=bodiesByMachine.get(m.id)||[];
+    for(let i=0;i<list.length;i++){
+      for(let j=i+1;j<list.length;j++){
+        intraSum+=Math.hypot(list[i].x-list[j].x,list[i].y-list[j].y);
+        intraCount+=1;
+      }
+    }
+  }
+  let minCentroidDist=Infinity,minCloudGap=Infinity;
+  for(let i=0;i<shiftedClouds.length;i++){
+    for(let j=i+1;j<shiftedClouds.length;j++){
+      const cA=shiftedClouds[i],cB=shiftedClouds[j];
+      const cd=Math.hypot(cA.centroid.x-cB.centroid.x,cA.centroid.y-cB.centroid.y);
+      if(cd<minCentroidDist)minCentroidDist=cd;
+      const gap=convexPolygonGap(cA.collisionPolygon,cB.collisionPolygon);
+      if(gap<minCloudGap)minCloudGap=gap;
+    }
+  }
+
+  return {
+    width:Math.ceil(sceneW),
+    height:Math.ceil(sceneH),
+    nodes:shiftedNodes,
+    clouds:shiftedClouds,
+    edges:model.edges,
+    collidingNames:model.collidingNames,
+    machineStats:model.machineStats,
+    deliveredMessageCount:model.deliveredMessageCount,
+    mode,
+    cloudStyle,
+    metrics,
+    physicsMetrics:{
+      intraMachineMeanDist:intraCount?intraSum/intraCount:0,
+      interMachineMinCentroidDist:Number.isFinite(minCentroidDist)?minCentroidDist:0,
+      minCloudGap:Number.isFinite(minCloudGap)?minCloudGap:Infinity,
+    },
+  };
+}
+function shiftCloud(cloud,dx,dy){
+  const shiftPts=pts=>pts.map(p=>({x:p.x+dx,y:p.y+dy}));
+  const hull=shiftPts(cloud.hull);
+  const collisionPolygon=shiftPts(cloud.collisionPolygon);
+  const innerHull=offsetConvexPolygon(hull,-6.5);
+  return {
+    ...cloud,
+    centroid:{x:cloud.centroid.x+dx,y:cloud.centroid.y+dy},
+    center:{x:cloud.center.x+dx,y:cloud.center.y+dy},
+    bbox:{
+      left:cloud.bbox.left+dx,top:cloud.bbox.top+dy,
+      right:cloud.bbox.right+dx,bottom:cloud.bbox.bottom+dy,
+      width:cloud.bbox.width,height:cloud.bbox.height,
+    },
+    hull,
+    collisionPolygon,
+    pathD:smoothClosedHullPath(hull),
+    innerPathD:smoothClosedHullPath(innerHull),
+    ellipse:{...cloud.ellipse,cx:cloud.ellipse.cx+dx,cy:cloud.ellipse.cy+dy},
+    innerEllipse:{...cloud.innerEllipse,cx:cloud.innerEllipse.cx+dx,cy:cloud.innerEllipse.cy+dy},
+    bandRect:{...cloud.bandRect,x:cloud.bandRect.x+dx,y:cloud.bandRect.y+dy},
+    label:cloud.label?{
+      ...cloud.label,
+      x:cloud.label.x+dx,y:cloud.label.y+dy,
+      cx:cloud.label.cx+dx,cy:cloud.label.cy+dy,
+    }:null,
+  };
+}
+
+function layoutPeerMiniGraph(snapshot,prefs,dimensions,fixture){
+  const activePrefs=prefs||{};
+  const dims=dimensions||{};
+  const model=buildPeerGraphModel(snapshot,fixture);
+  const compact=Boolean(dims.compact);
+  const requestedMode=compact
+    ?validPeerPhoneMode(activePrefs.phoneGraph)
+    :(dims.mode==='hierarchy'||dims.mode==='orrery'?'hierarchy':'network');
+  const opts={
+    width:dims.width||280,
+    height:dims.height||200,
+    compact,
+    cloudStyle:validPeerCloudStyle(activePrefs.cloudStyle),
+    nodeScale:dims.nodeScale||1,
+    nodeAbove:dims.nodeAbove||18,
+    captionTop:dims.captionTop||15,
+    captionHeight:dims.captionHeight||20,
+    captionWidth:dims.captionWidth||60,
+    captionWidths:dims.captionWidths||null,
+    measureLabel:dims.measureLabel||null,
+  };
+  return requestedMode==='hierarchy'
+    ?solvePeerHierarchyLayout(model,opts)
+    :solvePeerNetworkPhysics(model,opts);
+}
+
+const peerGraph=Object.freeze({
+  CLOUD_STYLES:PEER_CLOUD_STYLES,
+  PHONE_GRAPH_MODES:PEER_PHONE_MODES,
+  PATTERN_DASH:PEER_PATTERN_DASH,
+  pairKey:peerPairKey,
+  partyKeyOf:peerPartyKeyOf,
+  countsInGraph:peerCountsInGraph,
+  validCloudStyle:validPeerCloudStyle,
+  validPhoneMode:validPeerPhoneMode,
+  buildPeerGraphModel,
+  computeMachineCloud,
+  placeCloudLabels,
+  solvePeerNetworkPhysics,
+  solvePeerHierarchyLayout,
+  layoutPeerMiniGraph,
+  convexHull,
+  smoothClosedHullPath,
+  convexPolygonGap,
+  polygonsOverlap,
+  rectsOverlap,
+  segmentIntersectsRect,
+  nodeFootprint,
+});
+
+const api={animateComet,playRipple,paintCaption,createArrivals,MAX_COMETS,peerGraph};
+if(typeof module!=='undefined'&&module.exports)module.exports=api;
+root.OrreryMailGraphEffects=api;
 })(typeof window==='object'?window:globalThis);

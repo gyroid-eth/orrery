@@ -1,0 +1,616 @@
+"""Tests for multi-machine Mini Graph (Soft hull, cluster physics, and phone support).
+
+Covers:
+- Strict privacy filtering (non-shareable machines/agents/messages excluded).
+- Delivered-only Mail edge aggregation via OrreryPeerFixture.countsInGraph.
+- Typed party_key identity for same-name agents across machines.
+- Deterministic cluster physics (intra-machine cohesion + inter-cloud repulsion).
+- All four machine boundary styles (soft-hull, orbit-ring, tinted-band, dashed-contour)
+  with non-color glyph + border pattern encoding.
+- Collision-free cloud label placement clear of nodes, captions, and Mail edges.
+- Narrow smartphone viewport default network physics and hierarchy mode switching.
+- Real headless Chromium DOM rendering, click selection (`oc:peer-graph-select` /
+  `OC.peer.openMailForParty`), and zero-regression guard when OFF or in normal Demo.
+"""
+from __future__ import annotations
+
+import functools
+import http.server
+import json
+import os
+import shutil
+import socket
+import socketserver
+import subprocess
+import tempfile
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+BRIDGE = Path(__file__).resolve().parents[1]
+FIXTURE_JS = BRIDGE / "peer_fixture.js"
+EFFECTS_JS = BRIDGE / "mail_graph_effects.js"
+ORRERY_JS = BRIDGE / "orrery_view.js"
+ORRERY_CSS = BRIDGE / "orrery_view.css"
+NODE = shutil.which("node")
+CHROMIUM = (
+    shutil.which("chromium")
+    or shutil.which("chromium-browser")
+    or shutil.which("google-chrome")
+)
+
+
+def run_node(script: str):
+    if not NODE:
+        pytest.skip("node is not installed")
+    preamble = (
+        f"const F = require({json.dumps(str(FIXTURE_JS))});\n"
+        f"const E = require({json.dumps(str(EFFECTS_JS))});\n"
+        "const PG = E.peerGraph;\n"
+    )
+    result = subprocess.run(
+        [NODE, "-e", preamble + script],
+        text=True,
+        capture_output=True,
+        timeout=20,
+    )
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def test_js_syntax_and_static_contracts():
+    if not NODE:
+        pytest.skip("node is not installed")
+    for path in (ORRERY_JS, EFFECTS_JS):
+        res = subprocess.run([NODE, "--check", str(path)], text=True, capture_output=True, timeout=15)
+        assert res.returncode == 0, f"{path.name}: {res.stderr}"
+    css = ORRERY_CSS.read_text(encoding="utf-8")
+    for token in (
+        ".peer-cloud--soft-hull",
+        ".peer-cloud--orbit-ring",
+        ".peer-cloud--tinted-band",
+        ".peer-cloud--dashed-contour",
+        ".peer-cloud-label-pill",
+        ".peer-pattern-dotted",
+    ):
+        assert token in css
+
+
+def test_non_shareable_excluded_even_when_given_raw_fixture():
+    data = run_node(
+        """
+        const raw = F.rawFixture({ includeHidden: true });
+        const model = PG.buildPeerGraphModel(raw, F);
+        const layout = PG.layoutPeerMiniGraph(raw, { cloudStyle: 'soft-hull', phoneGraph: 'network' }, { width: 320, height: 220 }, F);
+        console.log(JSON.stringify({
+          rawMachines: raw.machines.map(m => m.id),
+          modelMachines: model.machines.map(m => m.id),
+          cloudMachines: layout.clouds.map(c => c.machineId),
+          nodeKeys: [...layout.nodes.keys()],
+          nodeNames: [...layout.nodes.values()].map(n => n.agent.name),
+          edgeIds: layout.edges.flatMap(e => e.messageIds),
+          stats: Object.fromEntries(model.machineStats),
+        }));
+        """
+    )
+    assert "inst-privatelab-04" in data["rawMachines"]
+    assert "inst-privatelab-04" not in data["modelMachines"]
+    assert "inst-privatelab-04" not in data["cloudMachines"]
+    assert all("privatelab" not in k for k in data["nodeKeys"])
+    assert "VaultWatcher" not in data["nodeNames"]
+    assert "syn-mail-10" not in data["edgeIds"]
+    assert "inst-privatelab-04" not in data["stats"]
+    assert len(data["cloudMachines"]) == 3
+    assert len(data["nodeKeys"]) == 8
+
+
+def test_only_delivered_shareable_messages_count_in_graph_and_updates_live():
+    data = run_node(
+        """
+        F.resetSyntheticState();
+        const snap1 = F.visibleSnapshot({ enabled: true });
+        const m1 = PG.buildPeerGraphModel(snap1, F);
+
+        // Close an unknown incident: still must NOT appear in graph edges.
+        F.applySyntheticAction('close_incident', { id: 'syn-mail-06' }, { enabled: true });
+        const snapClosed = F.visibleSnapshot({ enabled: true });
+        const mClosed = PG.buildPeerGraphModel(snapClosed, F);
+
+        // Send a new synthetic draft (queued): still must NOT appear in graph edges.
+        F.applySyntheticAction('send_draft', {
+          recipientKey: 'v1:inst-workstation-02:202',
+          text: 'Queued preview check',
+        }, { enabled: true });
+        const snapQueued = F.visibleSnapshot({ enabled: true });
+        const mQueued = PG.buildPeerGraphModel(snapQueued, F);
+
+        // Confirm receipt on syn-mail-06 -> transitions to delivered -> MUST appear in graph edges.
+        F.applySyntheticAction('check_receipt', { id: 'syn-mail-06', simulate: 'delivered' }, { enabled: true });
+        const snapDelivered = F.visibleSnapshot({ enabled: true });
+        const mDelivered = PG.buildPeerGraphModel(snapDelivered, F);
+
+        F.resetSyntheticState();
+        console.log(JSON.stringify({
+          initialEdges: m1.edges.map(e => ({ a: e.a, b: e.b, count: e.count, ids: e.messageIds })),
+          initialTotal: m1.deliveredMessageCount,
+          closedEdgeCount: mClosed.edges.length,
+          queuedEdgeCount: mQueued.edges.length,
+          deliveredEdgeCount: mDelivered.edges.length,
+          deliveredIds: mDelivered.edges.flatMap(e => e.messageIds),
+        }));
+        """
+    )
+    assert data["initialTotal"] == 4
+    assert len(data["initialEdges"]) == 3
+    initial_ids = {mid for e in data["initialEdges"] for mid in e["ids"]}
+    assert initial_ids == {"syn-mail-01", "syn-mail-02", "syn-mail-03", "syn-mail-04"}
+    for excluded in ("syn-mail-05", "syn-mail-06", "syn-mail-07", "syn-mail-08", "syn-mail-09", "syn-mail-10"):
+        assert excluded not in initial_ids
+    # Closing delivery_unknown or queueing a new message never adds graph edges.
+    assert data["closedEdgeCount"] == 3
+    assert data["queuedEdgeCount"] == 3
+    # Verified receipt promotes syn-mail-06 into the graph.
+    assert data["deliveredEdgeCount"] == 4
+    assert "syn-mail-06" in data["deliveredIds"]
+
+
+def test_same_name_agents_remain_distinct_by_party_key():
+    data = run_node(
+        """
+        const snap = F.visibleSnapshot({ enabled: true });
+        const out = PG.layoutPeerMiniGraph(snap, { cloudStyle: 'soft-hull', phoneGraph: 'network' }, { width: 320, height: 220 }, F);
+        const atlas = [...out.nodes.values()].filter(n => n.agent.name === 'Atlas');
+        const horizon = [...out.nodes.values()].filter(n => n.agent.name === 'HorizonPlannerAlpha');
+        console.log(JSON.stringify({
+          colliding: [...out.collidingNames].sort(),
+          atlas: atlas.map(n => ({ key: n.key, machine: n.machineId, x: n.x, y: n.y })),
+          horizon: horizon.map(n => ({ key: n.key, machine: n.machineId, x: n.x, y: n.y })),
+        }));
+        """
+    )
+    assert data["colliding"] == ["Atlas", "HorizonPlannerAlpha"]
+    assert len(data["atlas"]) == 2
+    assert {a["key"] for a in data["atlas"]} == {"v1:inst-studio-01:101", "v1:inst-workstation-02:201"}
+    assert len(data["horizon"]) == 2
+    assert {h["key"] for h in data["horizon"]} == {"v1:inst-studio-01:103", "v1:inst-cluster-03:302"}
+    assert data["atlas"][0]["x"] != data["atlas"][1]["x"] or data["atlas"][0]["y"] != data["atlas"][1]["y"]
+
+
+def test_network_physics_cohesion_repulsion_and_all_cloud_variants_zero_overlaps():
+    data = run_node(
+        """
+        const snap = F.visibleSnapshot({ enabled: true });
+        const results = [];
+        for (const cloudStyle of PG.CLOUD_STYLES) {
+          for (const spec of [
+            { name: 'desktop-network', dims: { width: 320, height: 220, compact: false, mode: 'network' }, prefs: { cloudStyle, phoneGraph: 'network' } },
+            { name: 'desktop-hierarchy', dims: { width: 320, height: 220, compact: false, mode: 'hierarchy' }, prefs: { cloudStyle, phoneGraph: 'network' } },
+            { name: 'phone-network', dims: { width: 340, height: 260, compact: true }, prefs: { cloudStyle, phoneGraph: 'network' } },
+            { name: 'phone-hierarchy', dims: { width: 340, height: 260, compact: true }, prefs: { cloudStyle, phoneGraph: 'hierarchy' } },
+          ]) {
+            const out = PG.layoutPeerMiniGraph(snap, spec.prefs, spec.dims, F);
+            // Independent geometric verification of label collisions & cloud separation.
+            const nodeBoxes = [...out.nodes.values()].map(n => PG.nodeFootprint(n, out.metrics));
+            const edgeSegs = out.edges.map(e => ({ a: out.nodes.get(e.a), b: out.nodes.get(e.b) }));
+            let labelNodeHits = 0, labelEdgeHits = 0, labelCloudHits = 0, labelLabelHits = 0;
+            const labelRects = out.clouds.map(c => ({
+              left: c.label.x, top: c.label.y,
+              right: c.label.x + c.label.width, bottom: c.label.y + c.label.height,
+              cloud: c,
+            }));
+            for (let i = 0; i < labelRects.length; i++) {
+              const lr = labelRects[i];
+              for (const nb of nodeBoxes) if (PG.rectsOverlap(lr, nb, 0)) labelNodeHits++;
+              for (const seg of edgeSegs) if (PG.segmentIntersectsRect(seg.a, seg.b, lr, 0)) labelEdgeHits++;
+              const poly = [
+                { x: lr.left, y: lr.top }, { x: lr.right, y: lr.top },
+                { x: lr.right, y: lr.bottom }, { x: lr.left, y: lr.bottom },
+              ];
+              for (const other of out.clouds) {
+                if (other !== lr.cloud && PG.polygonsOverlap(poly, other.collisionPolygon, 0)) labelCloudHits++;
+              }
+              for (let j = i + 1; j < labelRects.length; j++) {
+                if (PG.rectsOverlap(lr, labelRects[j], 0)) labelLabelHits++;
+              }
+            }
+            const outOfBounds = out.clouds.some(c =>
+              c.bbox.left < 0 || c.bbox.top < 0 || c.bbox.right > out.width || c.bbox.bottom > out.height ||
+              c.label.x < 0 || c.label.y < 0 || c.label.x + c.label.width > out.width || c.label.y + c.label.height > out.height
+            );
+            results.push({
+              cloudStyle,
+              name: spec.name,
+              mode: out.mode,
+              patterns: out.clouds.map(c => c.patternId),
+              glyphs: out.clouds.map(c => c.glyph),
+              hasPath: out.clouds.every(c => Boolean(c.pathD && c.ellipse && c.bandRect)),
+              minCloudGap: out.physicsMetrics.minCloudGap,
+              intra: out.physicsMetrics.intraMachineMeanDist,
+              inter: out.physicsMetrics.interMachineMinCentroidDist,
+              labelNodeHits,
+              labelEdgeHits,
+              labelCloudHits,
+              labelLabelHits,
+              ownCloudHits: out.clouds.reduce((s, c) => s + (c.label.collisions.ownCloudHit || 0), 0),
+              outOfBounds,
+            });
+          }
+        }
+        console.log(JSON.stringify(results));
+        """
+    )
+    assert len(data) == 16
+    for row in data:
+        tag = f"{row['cloudStyle']}/{row['name']}"
+        assert row["hasPath"] is True, tag
+        assert set(row["patterns"]) == {"solid", "dashed", "dotted"}, tag
+        assert len(set(row["glyphs"])) == 3, tag
+        assert row["minCloudGap"] >= 12.0, f"{tag} clouds too close: {row['minCloudGap']}"
+        assert row["labelNodeHits"] == 0, f"{tag} cloud label hit node"
+        assert row["labelEdgeHits"] == 0, f"{tag} cloud label hit Mail edge"
+        assert row["labelCloudHits"] == 0, f"{tag} cloud label hit another cloud"
+        assert row["labelLabelHits"] == 0, f"{tag} cloud labels collided"
+        assert row["ownCloudHits"] == 0, f"{tag} cloud label touched own cloud border"
+        assert row["outOfBounds"] is False, f"{tag} clipped outside viewBox"
+        if "network" in row["name"]:
+            assert row["mode"] == "network", tag
+            # Same-machine cohesion keeps intra-cluster distance much smaller than inter-cluster separation.
+            assert row["intra"] < row["inter"] * 0.55, f"{tag}: intra={row['intra']} inter={row['inter']}"
+        else:
+            assert row["mode"] == "hierarchy", tag
+
+
+# ── Real headless Chromium DOM & interaction tests ──
+
+class _QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, format, *args):
+        pass
+
+
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _cdp_ws_send(sock: socket.socket, payload: str) -> None:
+    data = payload.encode("utf-8")
+    mask = os.urandom(4)
+    header = bytearray([0x81])
+    n = len(data)
+    if n < 126:
+        header.append(0x80 | n)
+    elif n < 65536:
+        header.append(0x80 | 126)
+        header.extend(n.to_bytes(2, "big"))
+    else:
+        header.append(0x80 | 127)
+        header.extend(n.to_bytes(8, "big"))
+    header.extend(mask)
+    masked = bytes(b ^ mask[i % 4] for i, b in enumerate(data))
+    sock.sendall(bytes(header) + masked)
+
+
+def _cdp_ws_recv(sock: socket.socket) -> str:
+    def exact(n: int) -> bytes:
+        buf = bytearray()
+        while len(buf) < n:
+            chunk = sock.recv(n - len(buf))
+            if not chunk:
+                raise EOFError("websocket closed")
+            buf.extend(chunk)
+        return bytes(buf)
+
+    while True:
+        h = exact(2)
+        opcode = h[0] & 0x0F
+        length = h[1] & 0x7F
+        if length == 126:
+            length = int.from_bytes(exact(2), "big")
+        elif length == 127:
+            length = int.from_bytes(exact(8), "big")
+        payload = exact(length)
+        if opcode == 0x8:
+            raise EOFError("close frame")
+        if opcode == 0x9:
+            # Reply to ping with pong
+            _cdp_ws_send(sock, "")
+            continue
+        if opcode == 0x1:
+            return payload.decode("utf-8")
+
+
+class _MiniCDP:
+    def __init__(self, ws_url: str):
+        # ws://127.0.0.1:<port>/devtools/page/<id>
+        rest = ws_url.split("ws://", 1)[1]
+        host_port, path = rest.split("/", 1)
+        host, port_s = host_port.split(":")
+        self.sock = socket.create_connection((host, int(port_s)), timeout=15)
+        key = "dGhlIHNhbXBsZSBub25jZQ=="
+        req = (
+            f"GET /{path} HTTP/1.1\r\n"
+            f"Host: {host_port}\r\n"
+            "Upgrade: websocket\r\n"
+            "Connection: Upgrade\r\n"
+            f"Sec-WebSocket-Key: {key}\r\n"
+            "Sec-WebSocket-Version: 13\r\n\r\n"
+        )
+        self.sock.sendall(req.encode("ascii"))
+        resp = b""
+        while b"\r\n\r\n" not in resp:
+            resp += self.sock.recv(4096)
+        assert b"101 " in resp.splitlines()[0], resp
+        self._id = 0
+
+    def call(self, method: str, **params):
+        self._id += 1
+        cid = self._id
+        _cdp_ws_send(self.sock, json.dumps({"id": cid, "method": method, "params": params}))
+        while True:
+            msg = json.loads(_cdp_ws_recv(self.sock))
+            if msg.get("id") == cid:
+                if "error" in msg:
+                    raise RuntimeError(f"CDP error {method}: {msg['error']}")
+                return msg.get("result", {})
+
+    def eval(self, expr: str):
+        res = self.call(
+            "Runtime.evaluate",
+            expression=expr,
+            returnByValue=True,
+            awaitPromise=True,
+        )
+        if "exceptionDetails" in res:
+            raise RuntimeError(f"JS exception: {res['exceptionDetails']}")
+        return res.get("result", {}).get("value")
+
+    def close(self):
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
+
+@pytest.fixture(scope="module")
+def browser_harness():
+    if not CHROMIUM:
+        pytest.skip("chromium binary not found")
+    http_port = _free_port()
+    cdp_port = _free_port()
+    handler = functools.partial(_QuietHandler, directory=str(BRIDGE))
+    httpd = socketserver.TCPServer(("127.0.0.1", http_port), handler)
+    server_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    server_thread.start()
+
+    user_dir = tempfile.mkdtemp(prefix="orrery-peer-graph-chrome-")
+    proc = subprocess.Popen(
+        [
+            CHROMIUM,
+            "--headless=new",
+            "--disable-gpu",
+            "--no-sandbox",
+            f"--remote-debugging-port={cdp_port}",
+            f"--user-data-dir={user_dir}",
+            "--window-size=1280,820",
+            "about:blank",
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    ws_url = None
+    deadline = time.time() + 15
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{cdp_port}/json", timeout=1) as resp:
+                targets = json.loads(resp.read().decode("utf-8"))
+                page = next((t for t in targets if t.get("type") == "page" and t.get("webSocketDebuggerUrl")), None)
+                if page:
+                    ws_url = page["webSocketDebuggerUrl"]
+                    break
+        except Exception:
+            time.sleep(0.15)
+    assert ws_url, "headless chromium did not expose a CDP target"
+    cdp = _MiniCDP(ws_url)
+    cdp.call("Page.enable")
+    cdp.call("Runtime.enable")
+    try:
+        yield cdp, f"http://127.0.0.1:{http_port}"
+    finally:
+        cdp.close()
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        httpd.shutdown()
+        httpd.server_close()
+        shutil.rmtree(user_dir, ignore_errors=True)
+
+
+def _navigate_and_ready(cdp: _MiniCDP, url: str) -> None:
+    cdp.call("Page.navigate", url=url)
+    deadline = time.time() + 12
+    while time.time() < deadline:
+        ready = cdp.eval("document.readyState === 'complete' && Boolean(window.OrreryRail && window.OrreryPeerFixture)")
+        if ready:
+            return
+        time.sleep(0.1)
+    raise AssertionError(f"Page did not finish loading: {url}")
+
+
+def test_browser_normal_demo_and_off_have_zero_peer_leakage(browser_harness):
+    cdp, base_url = browser_harness
+    cdp.call("Emulation.setDeviceMetricsOverride", width=1280, height=820, deviceScaleFactor=1, mobile=False)
+    _navigate_and_ready(cdp, f"{base_url}/cockpit.html?demo=1")
+    state = cdp.eval(
+        """(() => {
+          localStorage.removeItem('oc-settings-peer-preview');
+          const svg = document.getElementById('orrery');
+          svg.removeAttribute('hidden');
+          document.dispatchEvent(new CustomEvent('oc:agents', { detail: { agents: [
+            { name: 'SoloLead', running: true, act_state: 'work', annot: { role: 'Coordinator' } },
+          ] } }));
+          return {
+            fixtureEnabled: window.OrreryPeerFixture.isEnabled(),
+            railPeer: window.OrreryRail.peerGraphState(),
+            hasPeerClass: svg.classList.contains('peer-preview-graph'),
+            cloudCount: svg.querySelectorAll('.peer-cloud').length,
+            text: svg.textContent || '',
+          };
+        })()"""
+    )
+    assert state["fixtureEnabled"] is False
+    assert state["railPeer"]["enabled"] is False
+    assert state["hasPeerClass"] is False
+    assert state["cloudCount"] == 0
+    for forbidden in ("Workstation", "Cluster", "PrivateLab", "VaultWatcher"):
+        assert forbidden not in state["text"]
+
+
+def test_browser_peer_preview_clouds_selection_variants_and_phone(browser_harness):
+    cdp, base_url = browser_harness
+    cdp.call("Emulation.setDeviceMetricsOverride", width=1280, height=820, deviceScaleFactor=1, mobile=False)
+    _navigate_and_ready(cdp, f"{base_url}/cockpit.html?peer_preview=1")
+
+    desktop = cdp.eval(
+        """(async () => {
+          window.OrreryPeerFixture.resetSyntheticState();
+          window.OrreryPeerFixture.setPreference('cloudStyle', 'soft-hull');
+          window.OrreryPeerFixture.setPreference('phoneGraph', 'network');
+          const svg = document.getElementById('orrery');
+          svg.removeAttribute('hidden');
+          document.dispatchEvent(new CustomEvent('oc:peer-preview-changed', { detail: { enabled: true } }));
+          await new Promise(requestAnimationFrame);
+
+          const clouds = [...svg.querySelectorAll('.peer-cloud')].map(el => ({
+            id: el.dataset.machineId,
+            name: el.dataset.machineName,
+            style: el.dataset.cloudStyle,
+            pattern: el.dataset.patternId,
+            rect: el.getBoundingClientRect().toJSON(),
+          }));
+          const labels = [...svg.querySelectorAll('.peer-cloud-label')].map(el => ({
+            id: el.dataset.machineId,
+            text: el.querySelector('.peer-cloud-label-text')?.textContent || '',
+            aria: el.getAttribute('aria-label') || '',
+            rect: el.querySelector('.peer-cloud-label-pill').getBoundingClientRect().toJSON(),
+          }));
+          const nodes = [...svg.querySelectorAll('.peer-agent')].map(el => ({
+            key: el.dataset.partyKey,
+            name: el.dataset.agent,
+            remote: el.dataset.remote,
+            aria: el.getAttribute('aria-label') || '',
+          }));
+          const edges = [...svg.querySelectorAll('.peer-mail-edge-group')].map(el => ({
+            from: el.dataset.edgeFromKey,
+            to: el.dataset.edgeToKey,
+            count: Number(el.dataset.edgeCount),
+          }));
+
+          // Verify clicking remote Atlas fires oc:peer-graph-select & oc:peer-open-mail with exact party_key.
+          const events = [];
+          const onSelect = e => events.push({ type: 'select', key: e.detail?.party_key, isLocal: e.detail?.isLocal });
+          const onOpenMail = e => events.push({ type: 'openMail', key: e.detail?.party?.party_key });
+          document.addEventListener('oc:peer-graph-select', onSelect);
+          document.addEventListener('oc:peer-open-mail', onOpenMail);
+          const remoteAtlas = svg.querySelector('.peer-agent[data-party-key="v1:inst-workstation-02:201"]');
+          remoteAtlas.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+          document.removeEventListener('oc:peer-graph-select', onSelect);
+          document.removeEventListener('oc:peer-open-mail', onOpenMail);
+          const selectedKeys = [...svg.querySelectorAll('.mini-selection-ring')]
+            .map(r => r.closest('.peer-agent')?.dataset.partyKey);
+
+          // Verify cloudStyle switching across all 4 variants.
+          const variantStyles = [];
+          for (const style of ['orbit-ring', 'tinted-band', 'dashed-contour', 'soft-hull']) {
+            window.OrreryPeerFixture.setPreference('cloudStyle', style);
+            await new Promise(requestAnimationFrame);
+            variantStyles.push({
+              style,
+              attr: svg.dataset.peerCloudStyle,
+              clouds: svg.querySelectorAll('.peer-cloud--' + style).length,
+            });
+          }
+
+          // Verify live receipt confirmation adds the 4th delivered edge.
+          window.OrreryPeerFixture.applySyntheticAction('check_receipt', { id: 'syn-mail-06', simulate: 'delivered' });
+          await new Promise(requestAnimationFrame);
+          const edgesAfterConfirm = svg.querySelectorAll('.peer-mail-edge-group').length;
+          window.OrreryPeerFixture.resetSyntheticState();
+
+          return {
+            state: window.OrreryRail.peerGraphState(),
+            clouds,
+            labels,
+            nodes,
+            edges,
+            events,
+            selectedKeys,
+            variantStyles,
+            edgesAfterConfirm,
+            svgText: svg.textContent || '',
+          };
+        })()"""
+    )
+
+    assert desktop["state"]["enabled"] is True
+    assert desktop["state"]["cloudStyle"] == "soft-hull"
+    assert desktop["state"]["mode"] == "network"
+    assert desktop["state"]["viewport"] == "desktop"
+    assert len(desktop["clouds"]) == 3
+    assert {c["name"] for c in desktop["clouds"]} == {"Studio", "Workstation", "Cluster"}
+    assert {c["pattern"] for c in desktop["clouds"]} == {"solid", "dashed", "dotted"}
+    assert "PrivateLab" not in desktop["svgText"]
+    assert "VaultWatcher" not in desktop["svgText"]
+    assert len(desktop["nodes"]) == 8
+    assert len(desktop["edges"]) == 3
+    assert desktop["edgesAfterConfirm"] == 4
+    assert any(e["type"] == "select" and e["key"] == "v1:inst-workstation-02:201" and e["isLocal"] is False for e in desktop["events"])
+    assert any(e["type"] == "openMail" and e["key"] == "v1:inst-workstation-02:201" for e in desktop["events"])
+    assert desktop["selectedKeys"] == ["v1:inst-workstation-02:201"]
+    for v in desktop["variantStyles"]:
+        assert v["attr"] == v["style"]
+        assert v["clouds"] == 3
+
+    # Verify narrow smartphone viewport: default network physics + hierarchy switch.
+    cdp.call("Emulation.setDeviceMetricsOverride", width=375, height=740, deviceScaleFactor=2, mobile=True)
+    phone = cdp.eval(
+        """(async () => {
+          // Reveal the mail column in narrow viewport to inspect the phone mini graph surface.
+          const col = document.getElementById('mailRail');
+          col.style.display = 'flex';
+          col.style.width = '100%';
+          const vp = document.getElementById('miniGraphViewport');
+          vp.style.height = '260px';
+          const svg = document.getElementById('orrery');
+          svg.removeAttribute('hidden');
+          window.OrreryPeerFixture.setPreference('phoneGraph', 'network');
+          window.dispatchEvent(new Event('resize'));
+          await new Promise(requestAnimationFrame);
+          const netState = {
+            mode: svg.dataset.peerGraphMode,
+            viewport: svg.dataset.peerViewport,
+            clouds: svg.querySelectorAll('.peer-cloud').length,
+            nodes: svg.querySelectorAll('.peer-agent').length,
+            edges: svg.querySelectorAll('.peer-mail-edge-group').length,
+          };
+
+          window.OrreryPeerFixture.setPreference('phoneGraph', 'hierarchy');
+          await new Promise(requestAnimationFrame);
+          const hierState = {
+            mode: svg.dataset.peerGraphMode,
+            viewport: svg.dataset.peerViewport,
+            clouds: svg.querySelectorAll('.peer-cloud').length,
+            nodes: svg.querySelectorAll('.peer-agent').length,
+            edges: svg.querySelectorAll('.peer-mail-edge-group').length,
+          };
+          window.OrreryPeerFixture.setPreference('phoneGraph', 'network');
+          return { netState, hierState };
+        })()"""
+    )
+    assert phone["netState"] == {"mode": "network", "viewport": "phone", "clouds": 3, "nodes": 8, "edges": 3}
+    assert phone["hierState"] == {"mode": "hierarchy", "viewport": "phone", "clouds": 3, "nodes": 8, "edges": 3}

@@ -98,6 +98,9 @@ let miniViewAdjusted=false;
 let miniHoveredAgent='',miniFocusedAgent='';
 let miniEdgeSubjectTip=null,miniEdgePointer=null,describedMiniEdge=null;
 let miniEdgeSubjectKey='',miniEdgeSubjectTimer=0;
+let peerSelectedPartyKey='',peerLastLayout=null,peerLastNarrow=null;
+const peerEdgeSubjects=new Map();
+const peerSeenDeliveredIds=new Set();
 
 function svgEl(tag,attrs={}){
   const el=document.createElementNS(SVG_NS,tag);
@@ -779,7 +782,9 @@ function runMotionFrame(now){
 }
 
 function highlightMiniEdge(edge,agent){
-  edge.classList.toggle('is-incident',Boolean(agent)&&[edge.dataset.edgeFrom,edge.dataset.edgeTo].includes(agent));
+  const from=edge.dataset.edgeFromKey||edge.dataset.edgeFrom;
+  const to=edge.dataset.edgeToKey||edge.dataset.edgeTo;
+  edge.classList.toggle('is-incident',Boolean(agent)&&(from===agent||to===agent));
 }
 function syncMiniEdgeHighlight(){
   const agent=miniHoveredAgent||miniFocusedAgent;
@@ -787,7 +792,8 @@ function syncMiniEdgeHighlight(){
   miniSvg.querySelectorAll('.orrery-mail-edge').forEach(edge=>highlightMiniEdge(edge,agent));
 }
 function miniAgentName(element){
-  return element?.closest?.('.mini-agent')?.dataset.agent||'';
+  const node=element?.closest?.('.mini-agent');
+  return node?(node.dataset.partyKey||node.dataset.agent||''):'';
 }
 function miniKeyboardAgentName(element){
   return element?.matches?.(':focus-visible')?miniAgentName(element):'';
@@ -1474,7 +1480,596 @@ function updateMiniRingPhase(phases,name,group,now){
 function pruneMiniRingPhases(phases,visible){
   for(const name of phases.keys())if(!visible.has(name))phases.delete(name);
 }
+/* ── Multi-machine preview Mini Graph rendering (Soft hull + cluster physics) ──
+   Active ONLY when OrreryPeerFixture.isEnabled() is true.
+   When OFF (including normal Demo mode), this block is completely bypassed. */
+function peerFixture(){
+  return window.OrreryPeerFixture||null;
+}
+function peerPreviewEnabled(){
+  const fixture=peerFixture();
+  return Boolean(fixture&&typeof fixture.isEnabled==='function'&&fixture.isEnabled()&&mailEffects&&mailEffects.peerGraph);
+}
+function isPeerNarrowViewport(){
+  if(miniViewport&&miniViewport.dataset.peerPhone==='1')return true;
+  if(window.matchMedia&&window.matchMedia('(max-width: 760px)').matches)return true;
+  return Boolean(window.innerWidth>0&&window.innerWidth<=760);
+}
+function clearPeerMiniState(){
+  miniSvg.classList.remove('peer-preview-graph');
+  delete miniSvg.dataset.peerCloudStyle;
+  delete miniSvg.dataset.peerGraphMode;
+  delete miniSvg.dataset.peerViewport;
+  peerLastLayout=null;
+  peerEdgeSubjects.clear();
+  peerSeenDeliveredIds.clear();
+}
+function activatePeerAgent(agent,machine){
+  const fixture=peerFixture();
+  const key=agent.party_key||(fixture?fixture.partyKey(agent):'');
+  peerSelectedPartyKey=key;
+  syncPeerSelection();
+  document.dispatchEvent(new CustomEvent('oc:peer-graph-select',{
+    detail:{
+      party:agent.party||null,
+      party_key:key,
+      agent,
+      machine:machine||null,
+      isLocal:Boolean(agent.isLocal),
+    },
+  }));
+  if(planetarium&&planetarium.classList.contains('on'))closePlanetarium();
+  if(miniExpanded)setMiniExpanded(false,{focus:false});
+  if(agent.isLocal===false){
+    // Remote agents only allow mail_open / mail_send — never terminal jump.
+    if(OC.peer&&typeof OC.peer.openMailForParty==='function')OC.peer.openMailForParty(agent);
+    return;
+  }
+  const hasLiveLocal=liveAgents.some(a=>a&&a.name===agent.name);
+  if(hasLiveLocal&&!agent.synthetic){
+    document.dispatchEvent(new CustomEvent('oc:filter-agent',{detail:{agent:agent.name,party:agent}}));
+    OC.jumpToAgent(agent.name);
+  }else if(OC.peer&&typeof OC.peer.openMailForParty==='function'){
+    OC.peer.openMailForParty(agent);
+  }else{
+    document.dispatchEvent(new CustomEvent('oc:filter-agent',{detail:{agent:agent.name,party:agent}}));
+  }
+}
+function syncPeerSelection(){
+  miniSvg.querySelectorAll('.mini-selection-ring').forEach(ring=>ring.remove());
+  if(!peerSelectedPartyKey)return;
+  const group=miniMotion.nodes.get(peerSelectedPartyKey);
+  if(!group)return;
+  const hit=group.querySelector('.orrery-hit');
+  if(!hit)return;
+  group.appendChild(svgEl('circle',{
+    class:'mini-selection-ring',cx:hit.getAttribute('cx'),cy:hit.getAttribute('cy'),
+    r:19.5*miniAppearance.nodeSize/100,
+  }));
+}
+function measurePeerCaptions(agents,collidingNames,prefs,font,fontScale,compact){
+  const widths=new Map();
+  if(!miniCaptionMeasure)return widths;
+  const fixture=peerFixture();
+  for(const agent of agents){
+    const labelInfo=fixture&&typeof fixture.formatRecipientLabel==='function'
+      ?fixture.formatRecipientLabel(agent,{agents,localBadge:prefs.localBadge})
+      :null;
+    const prefix=(labelInfo&&labelInfo.showMachine&&collidingNames.has(agent.name))?`${agent.machine_glyph||''} `:'';
+    miniCaptionMeasure.font=`600 ${miniAppearance.nameSize*fontScale}px ${font}`;
+    let width=miniCaptionMeasure.measureText(prefix+(agent.name||'')).width;
+    if(miniAppearance.showRoles){
+      const role=roleOf(agent);
+      if(role){
+        miniCaptionMeasure.font=`400 ${7.5*fontScale}px ${font}`;
+        width=Math.max(width,miniCaptionMeasure.measureText(role).width);
+      }
+    }
+    const maxW=(compact?78:92)*fontScale;
+    widths.set(agent.party_key,Math.min(maxW,Math.max(46,Math.ceil(width)+4)));
+  }
+  return widths;
+}
+function drawPeerCloud(layer,cloud,machineStats){
+  const stats=machineStats&&machineStats.get(cloud.machineId);
+  const count=stats?stats.visibleAgentCount:cloud.nodeKeys.length;
+  const group=svgEl('g',{
+    class:`peer-cloud peer-cloud--${cloud.cloudStyle} peer-pattern-${cloud.patternId} peer-tone-${cloud.toneToken}`,
+    role:'group',
+    'data-machine-id':cloud.machineId,
+    'data-machine-name':cloud.machineName,
+    'data-cloud-style':cloud.cloudStyle,
+    'data-pattern-id':cloud.patternId,
+    'data-tone-token':cloud.toneToken,
+    'data-local':cloud.isLocal?'1':'0',
+    'aria-label':`${cloud.machineName}, ${cloud.isLocal?'this machine':'remote machine'}`+
+      `${cloud.statusHint?`, ${cloud.statusHint}`:''}, ${count} visible agents`,
+  });
+  const dash=cloud.dashArray;
+  const strokeAttrs=dash?{'stroke-dasharray':dash}:{};
+  if(cloud.cloudStyle==='orbit-ring'){
+    const e=cloud.ellipse,ie=cloud.innerEllipse;
+    group.appendChild(svgEl('ellipse',{
+      class:'peer-cloud-fill',cx:e.cx,cy:e.cy,rx:e.rx,ry:e.ry,
+    }));
+    group.appendChild(svgEl('ellipse',{
+      class:'peer-cloud-inner',cx:ie.cx,cy:ie.cy,rx:ie.rx,ry:ie.ry,
+    }));
+    group.appendChild(svgEl('ellipse',{
+      class:'peer-cloud-stroke',cx:e.cx,cy:e.cy,rx:e.rx,ry:e.ry,...strokeAttrs,
+    }));
+  }else if(cloud.cloudStyle==='tinted-band'){
+    const r=cloud.bandRect;
+    group.appendChild(svgEl('rect',{
+      class:'peer-cloud-fill',x:r.x,y:r.y,width:r.width,height:r.height,rx:r.rx,ry:r.ry,
+    }));
+    group.appendChild(svgEl('rect',{
+      class:'peer-cloud-accent-bar',x:r.x+2.5,y:r.y+10,width:3.5,
+      height:Math.max(12,r.height-20),rx:1.75,
+    }));
+    group.appendChild(svgEl('rect',{
+      class:'peer-cloud-stroke',x:r.x,y:r.y,width:r.width,height:r.height,rx:r.rx,ry:r.ry,...strokeAttrs,
+    }));
+  }else if(cloud.cloudStyle==='dashed-contour'){
+    group.appendChild(svgEl('path',{
+      class:'peer-cloud-fill',d:cloud.pathD,
+    }));
+    if(cloud.innerPathD){
+      group.appendChild(svgEl('path',{
+        class:'peer-cloud-inner',d:cloud.innerPathD,
+        ...(dash?{'stroke-dasharray':dash}:{}),
+      }));
+    }
+    group.appendChild(svgEl('path',{
+      class:'peer-cloud-stroke',d:cloud.pathD,...strokeAttrs,
+    }));
+  }else{
+    // Default: soft-hull (smooth rounded organic cloud boundary)
+    group.appendChild(svgEl('path',{
+      class:'peer-cloud-fill',d:cloud.pathD,
+    }));
+    if(cloud.innerPathD){
+      group.appendChild(svgEl('path',{
+        class:'peer-cloud-inner',d:cloud.innerPathD,
+      }));
+    }
+    group.appendChild(svgEl('path',{
+      class:'peer-cloud-stroke',d:cloud.pathD,...strokeAttrs,
+    }));
+  }
+  layer.appendChild(group);
+  return group;
+}
+function drawPeerCloudLabel(layer,cloud){
+  if(!cloud.label)return null;
+  const {x,y,width,height,text,statusHint,ariaLabel}=cloud.label;
+  const group=svgEl('g',{
+    class:`peer-cloud-label peer-pattern-${cloud.patternId} peer-tone-${cloud.toneToken}`+
+      (statusHint?' is-degraded':''),
+    role:'img',
+    'data-machine-id':cloud.machineId,
+    'data-machine-name':cloud.machineName,
+    'aria-label':ariaLabel,
+  });
+  const title=svgEl('title');
+  title.textContent=ariaLabel;
+  group.appendChild(title);
+  const pillAttrs={
+    class:'peer-cloud-label-pill',
+    x,y,width,height,rx:height/2,ry:height/2,
+  };
+  if(cloud.dashArray)pillAttrs['stroke-dasharray']=cloud.dashArray;
+  group.appendChild(svgEl('rect',pillAttrs));
+  const labelText=svgEl('text',{
+    class:'peer-cloud-label-text',
+    x:x+width/2-(statusHint?4:0),
+    y:y+height/2+0.5,
+    'text-anchor':'middle',
+    'dominant-baseline':'central',
+  });
+  labelText.textContent=text;
+  group.appendChild(labelText);
+  if(statusHint){
+    const badge=svgEl('text',{
+      class:'peer-cloud-label-status',
+      x:x+width-8,
+      y:y+height/2+0.5,
+      'text-anchor':'middle',
+      'dominant-baseline':'central',
+      'aria-hidden':'true',
+    });
+    badge.textContent='!';
+    group.appendChild(badge);
+  }
+  layer.appendChild(group);
+  return group;
+}
+function drawPeerMailEdge(layer,edge,fromNode,toNode,positions,dimensions,large){
+  const agentA=fromNode.agent,agentB=toNode.agent;
+  const radius=large?30:miniEdgeRadius(dimensions);
+  const d=clipMiniSegment(fromNode,toNode,positions,radius);
+  const path=svgEl('path',{
+    class:'orrery-history-edge peer-mail-edge'+(edge.crossMachine?' is-cross-machine':''),
+    d,
+    'data-a':edge.a,
+    'data-b':edge.b,
+  });
+  const countWord=edge.count===1?'1 delivered Mail message':`${edge.count} delivered Mail messages`;
+  const label=`Show ${countWord} between ${agentA.name} (${agentA.machine_name}) and ${agentB.name} (${agentB.machine_name})`;
+  const group=svgEl('g',{
+    class:'orrery-mail-edge peer-mail-edge-group'+(edge.crossMachine?' is-cross-machine':''),
+    role:'button',tabindex:'0',
+    'aria-label':label,
+    'aria-controls':'mail',
+    'data-edge-from':agentA.name,
+    'data-edge-to':agentB.name,
+    'data-edge-from-key':edge.a,
+    'data-edge-to-key':edge.b,
+    'data-edge-count':String(edge.count),
+    'data-cross-machine':edge.crossMachine?'1':'0',
+    'data-edge-key':`peer:${edge.key}`,
+  });
+  setMiniEdgeVolume(group,edge.count);
+  path.classList.add('orrery-mail-edge-core');
+  highlightMiniEdge(group,miniHoveredAgent||miniFocusedAgent);
+  const halo=svgEl('path',{class:'orrery-mail-edge-halo',d,'aria-hidden':'true'});
+  const hit=svgEl('path',{class:'orrery-mail-edge-hit',d});
+  group.append(halo,path,hit);
+  const activate=()=>{
+    document.dispatchEvent(new CustomEvent('oc:filter-mail-pair',{
+      detail:{a:agentA.name,b:agentB.name,aParty:agentA,bParty:agentB,aKey:edge.a,bKey:edge.b},
+    }));
+    document.dispatchEvent(new CustomEvent('oc:peer-graph-select',{
+      detail:{edge,aParty:agentA,bParty:agentB},
+    }));
+  };
+  group.addEventListener('click',activate);
+  group.addEventListener('keydown',event=>{
+    if(event.key!=='Enter'&&event.key!==' ')return;
+    event.preventDefault();event.stopPropagation();activate();
+  });
+  layer.appendChild(group);
+  return group;
+}
+function drawPeerMiniAgent(target,node,dimensions,prefs,allAgents,collidingNames,large=false){
+  const {agent,machine,x,y}=node;
+  const fixture=peerFixture();
+  const isRemote=agent.isLocal===false;
+  const presenceUnknown=agent.presence_observed===false||agent.act_state==='unknown';
+  const isWorking=agent.running===true&&agent.act_state==='work'&&!presenceUnknown;
+  const labelInfo=fixture&&typeof fixture.formatRecipientLabel==='function'
+    ?fixture.formatRecipientLabel(agent,{agents:allAgents,localBadge:prefs.localBadge})
+    :{name:agent.name,machineName:agent.machine_name||'',glyph:agent.machine_glyph||'',
+      showMachine:isRemote||collidingNames.has(agent.name),
+      ariaLabel:`${agent.name} on ${agent.machine_name||''}`};
+  const portraitRadius=large?20:8.5;
+  const ringRadius=large?24:11;
+  const role=roleOf(agent);
+  const status=presenceUnknown?'activity unobserved':stateOf(agent);
+  const actionHint=isRemote
+    ?`Open Mail for ${agent.qualified_name||agent.name}`
+    :`Select ${agent.name} on ${agent.machine_name}`;
+  const ariaLabel=`${labelInfo.ariaLabel}${role?`, ${role}`:''}, ${status}. ${actionHint}`;
+
+  const group=svgEl('g',{
+    class:'orrery-agent mini-agent peer-agent'+
+      (isWorking?' is-working':'')+
+      (isRemote?' is-remote':' is-local')+
+      (presenceUnknown?' is-presence-unknown':'')+
+      (agent.party_key===peerSelectedPartyKey?' is-peer-selected':'')+
+      ` peer-pattern-${agent.machine_pattern_id||(isRemote?'dashed':'solid')}`,
+    role:'button',
+    tabindex:'0',
+    'data-agent':agent.name,
+    'data-party-key':agent.party_key,
+    'data-machine-id':agent.machine_id,
+    'data-machine-name':agent.machine_name,
+    'data-remote':isRemote?'1':'0',
+    'aria-label':ariaLabel,
+  });
+  const title=svgEl('title');
+  title.textContent=[
+    `${agent.machine_glyph||''} ${agent.name} (${agent.machine_name})`.trim(),
+    role,
+    status,
+    isRemote?'Mail only':'Local machine',
+  ].filter(Boolean).join(' · ');
+  group.appendChild(title);
+  group.addEventListener('click',()=>activatePeerAgent(agent,machine));
+  group.addEventListener('keydown',event=>{
+    if(event.key==='Enter'||event.key===' '){
+      event.preventDefault();
+      activatePeerAgent(agent,machine);
+    }
+  });
+
+  const scale=large?1:(dimensions.nodeScale||1);
+  const face=scale===1?group:svgEl('g',{transform:`translate(${x} ${y}) scale(${scale}) translate(${-x} ${-y})`});
+  if(face!==group)group.appendChild(face);
+
+  face.appendChild(svgEl('circle',{class:'orrery-hit',cx:x,cy:y,r:large?30:15}));
+  face.appendChild(svgEl('circle',{
+    class:'mini-portrait-fallback peer-portrait-disc',cx:x,cy:y,r:portraitRadius,
+  }));
+  const initial=svgEl('text',{
+    class:large?'planet-initials':'mini-initial',
+    x,y:y+(large?6:2.7),'text-anchor':'middle',
+  });
+  initial.textContent=large?initials(agent.name):initialLetter(agent.name);
+  face.appendChild(initial);
+
+  const ringAttrs={
+    class:'mini-lineage-ring peer-agent-ring',
+    cx:x,cy:y,r:ringRadius,
+  };
+  const dash=mailEffects.peerGraph.PATTERN_DASH[agent.machine_pattern_id||'']||'';
+  if(presenceUnknown)ringAttrs['stroke-dasharray']='2 2.5';
+  else if(isRemote&&dash)ringAttrs['stroke-dasharray']=dash;
+  face.appendChild(svgEl('circle',ringAttrs));
+
+  face.appendChild(svgEl('circle',{
+    class:'orrery-motion-ring mini-motion-ring',cx:x,cy:y,r:ringRadius+(large?4.5:2.7),
+    pathLength:'100',
+  }));
+  drawProviderBadge(face,agent,x,y,portraitRadius,large?22:13);
+
+  // Caption: always clear; prefix machine glyph on same-name collision so
+  // even isolated nodes remain visually unambiguous.
+  const cw=node.captionWidth||dimensions.captionWidth;
+  const captionTop=large?30:dimensions.captionTop;
+  const captionHeight=large?32:dimensions.captionHeight;
+  const caption=svgEl('foreignObject',{
+    x:x-cw/2,y:y+captionTop,width:cw,height:captionHeight,'aria-hidden':'true',
+  });
+  const text=document.createElement('div');
+  text.className='orrery-caption peer-caption';
+  const nameEl=document.createElement('div');
+  nameEl.className='orrery-caption-name';
+  const showGlyphPrefix=collidingNames.has(agent.name)&&labelInfo.showMachine;
+  nameEl.textContent=showGlyphPrefix?`${agent.machine_glyph||''} ${agent.name}`.trim():agent.name;
+  if(!large&&dimensions.nameSize)nameEl.style.setProperty('--mini-caption-name',dimensions.nameSize);
+  text.appendChild(nameEl);
+  if(role&&dimensions.showRoles!==false){
+    const roleEl=document.createElement('div');
+    roleEl.className='orrery-caption-role';
+    roleEl.textContent=role;
+    text.appendChild(roleEl);
+  }
+  caption.appendChild(text);
+  group.appendChild(caption);
+
+  const arrival=miniArrivalSubjects.get(agent.party_key);
+  if(arrival)paintMiniArrivalCaption(group,agent,arrival);
+  target.appendChild(group);
+  return group;
+}
+function renderPeerMini({recenter=false}={}){
+  const fixture=peerFixture();
+  const snapshot=fixture.visibleSnapshot();
+  const prefs=fixture.getPreferences();
+  if(!snapshot){clearPeerMiniState();return;}
+
+  const focusedEdge=focusedEdgeKey(miniSvg);
+  const compact=isPeerNarrowViewport();
+  peerLastNarrow=compact;
+  const activeMode=compact
+    ?mailEffects.peerGraph.validPhoneMode(prefs.phoneGraph)
+    :(miniMode==='orrery'?'hierarchy':'network');
+  miniViewport.classList.toggle('orrery-mode',activeMode==='hierarchy');
+
+  const width=miniViewport.clientWidth||miniWidth,height=miniViewport.clientHeight||miniHeight;
+  const resized=width!==miniWidth||height!==miniHeight;
+  miniWidth=width;miniHeight=height;
+  const resetView=resized||recenter||!miniMotion.initialized;
+  if(resetView)miniViewAdjusted=false;
+
+  const style=getComputedStyle(miniSvg);
+  const font=style.getPropertyValue('--rail-sans').trim()||'sans-serif';
+  const fontScale=(parseFloat(style.getPropertyValue('--right-text-size'))||12)/12;
+  const nodeScale=miniAppearance.nodeSize/100;
+  const nameSize=miniAppearance.nameSize;
+  const captionTop=Math.ceil(MINI.captionTop*nodeScale);
+  const nodeAbove=Math.ceil(MINI.nodeAbove*nodeScale);
+  const captionHeight=Math.ceil((nameSize+2+(miniAppearance.showRoles?9:0))*fontScale);
+
+  const model=mailEffects.peerGraph.buildPeerGraphModel(snapshot,fixture);
+  const captionWidths=measurePeerCaptions(model.agents,model.collidingNames,prefs,font,fontScale,compact);
+  const measureLabel=miniCaptionMeasure?(text=>{
+    miniCaptionMeasure.font=`600 9.5px ${font}`;
+    return miniCaptionMeasure.measureText(text).width;
+  }):null;
+
+  const peerLayout=mailEffects.peerGraph.layoutPeerMiniGraph(snapshot,prefs,{
+    width,height,compact,mode:activeMode,
+    nodeScale,nodeAbove,captionTop,captionHeight,
+    captionWidth:MINI.captionWidth,captionWidths,measureLabel,
+  },fixture);
+  peerLastLayout=peerLayout;
+
+  // Populate in-memory edge subjects from delivered synthetic messages only.
+  peerEdgeSubjects.clear();
+  for(const edge of peerLayout.edges){
+    peerEdgeSubjects.set(edge.key,edge.latestSubject);
+  }
+  const deliveredIdsNow=new Set();
+  const newlyDelivered=[];
+  for(const msg of snapshot.messages||[]){
+    if(!fixture.countsInGraph(msg))continue;
+    deliveredIdsNow.add(msg.id);
+    if(peerSeenDeliveredIds.size&&!peerSeenDeliveredIds.has(msg.id))newlyDelivered.push(msg);
+  }
+  peerSeenDeliveredIds.clear();
+  for(const id of deliveredIdsNow)peerSeenDeliveredIds.add(id);
+
+  // Build standard surface position map keyed strictly by party_key.
+  const positions=new Map();
+  for(const [key,node] of peerLayout.nodes){
+    positions.set(key,{
+      x:node.x,y:node.y,agent:node.agent,machine:node.machine,
+      hue:node.machine.isLocal?'#f2b65a':'#7aa6d6',
+      working:node.agent.running===true&&node.agent.act_state==='work'&&node.agent.presence_observed!==false,
+      captionWidth:node.captionWidth,
+    });
+  }
+  const dims={
+    ...MINI,width:peerLayout.width,height:peerLayout.height,
+    nodeScale,nameSize,captionTop,captionHeight,nodeAbove,
+    showRoles:miniAppearance.showRoles,
+  };
+  const surfaceLayout={
+    width:peerLayout.width,height:peerLayout.height,
+    positions,parentOf:new Map(),networkFocus:null,
+  };
+
+  // Fit inside viewport cleanly; only scroll very tall hierarchy stacks.
+  const aspectRatio=peerLayout.height/Math.max(1,peerLayout.width);
+  const viewRatio=height/Math.max(1,width);
+  const tallPhoneHierarchy=compact&&activeMode==='hierarchy'&&aspectRatio>viewRatio*1.9;
+  miniDefaultZoom=1;
+  miniMaxZoom=MINI_MAX_ZOOM;
+  miniZoom=miniViewAdjusted?Math.min(miniMaxZoom,miniZoom):1;
+
+  const flights=preservedMailEffects(miniSvg);
+  miniSvg.replaceChildren();
+  prepareMotion(miniMotion,surfaceLayout,true,dims);
+  miniSvg.setAttribute('viewBox',`0 0 ${peerLayout.width} ${peerLayout.height}`);
+  if(tallPhoneHierarchy){
+    const fitH=Math.max(height,Math.round(width*aspectRatio));
+    miniSvg.style.width=width*miniZoom+'px';
+    miniSvg.style.height=fitH*miniZoom+'px';
+    miniOverflow=fitH*miniZoom>height||miniZoom>1;
+    miniScroll.classList.toggle('can-pan',miniOverflow);
+    if(miniOverflow)miniScroll.tabIndex=0;
+    else miniScroll.removeAttribute('tabindex');
+  }else{
+    paintMiniZoom();
+  }
+
+  miniSvg.classList.add('peer-preview-graph');
+  miniSvg.classList.toggle('telemetry-network',peerLayout.mode==='network');
+  miniSvg.dataset.peerCloudStyle=peerLayout.cloudStyle;
+  miniSvg.dataset.peerGraphMode=peerLayout.mode;
+  miniSvg.dataset.peerViewport=compact?'phone':'desktop';
+  const modeText=peerLayout.mode==='hierarchy'?'Hierarchy':'Network with physics';
+  miniSvg.setAttribute('aria-label',
+    `Multi-machine preview graph (${modeText}, ${peerLayout.cloudStyle}): `+
+    `${peerLayout.clouds.length} machines, ${peerLayout.nodes.size} agents, `+
+    `${peerLayout.edges.length} delivered Mail links`);
+
+  const defs=svgEl('defs');
+  miniSvg.appendChild(defs);
+  const cloudLayer=svgEl('g',{class:'orrery-peer-cloud-layer'});
+  for(const cloud of peerLayout.clouds){
+    drawPeerCloud(cloudLayer,cloud,peerLayout.machineStats);
+  }
+  miniSvg.appendChild(cloudLayer);
+
+  const historyLayer=svgEl('g',{class:'orrery-history-layer'});
+  for(const edge of peerLayout.edges){
+    const from=peerLayout.nodes.get(edge.a),to=peerLayout.nodes.get(edge.b);
+    if(from&&to)drawPeerMailEdge(historyLayer,edge,from,to,positions,dims,false);
+  }
+  miniSvg.appendChild(historyLayer);
+  miniSvg.appendChild(svgEl('g',{class:'orrery-spawn-layer'}));
+  miniSvg.appendChild(svgEl('g',{class:'orrery-comm-layer'}));
+
+  const nodeLayer=svgEl('g',{class:'orrery-node-layer'});
+  const ringTime=performance.now(),visibleRings=new Set();
+  miniMotion.nodes.clear();
+  for(const [key,node] of peerLayout.nodes){
+    const group=drawPeerMiniAgent(nodeLayer,node,dims,prefs,model.agents,peerLayout.collidingNames,false);
+    updateMiniRingPhase(miniRingPhases,key,group,ringTime);
+    if(group.classList.contains('is-working'))visibleRings.add(key);
+    miniMotion.nodes.set(key,group);
+  }
+  pruneMiniRingPhases(miniRingPhases,visibleRings);
+  miniSvg.appendChild(nodeLayer);
+
+  const labelLayer=svgEl('g',{class:'orrery-peer-label-layer'});
+  for(const cloud of peerLayout.clouds){
+    drawPeerCloudLabel(labelLayer,cloud);
+  }
+  miniSvg.appendChild(labelLayer);
+  flights.forEach(flight=>miniSvg.appendChild(flight));
+
+  miniMotion.spawnEdges=[];
+  miniMotion.edgeOffsets=new Map();
+  syncPeerSelection();
+  restoreEdgeFocus(miniSvg,focusedEdge);
+  if(!positions.has(miniHoveredAgent))miniHoveredAgent='';
+  miniFocusedAgent=miniKeyboardAgentName(document.activeElement);
+  syncMiniEdgeHighlight();
+  syncMiniEdgeSubject();
+  if(!miniViewAdjusted&&resetView&&!tallPhoneHierarchy)centerMiniViewport();
+
+  // Animate a gentle comet for any message newly verified as delivered.
+  if(newlyDelivered.length&&!document.hidden&&!motionIsReduced()&&!miniSvg.hasAttribute('hidden')){
+    for(const msg of newlyDelivered){
+      const fromKey=fixture.partyKey(msg.sender_party||msg);
+      for(const rec of msg.recipients||[]){
+        const toKey=fixture.partyKey(rec.party||rec);
+        if(positions.has(fromKey)&&positions.has(toKey)){
+          animateComet(miniSvg,miniPositions,fromKey,toKey,msg,false);
+        }
+      }
+    }
+  }
+}
+function renderPeerPlanetarium(){
+  const fixture=peerFixture();
+  const snapshot=fixture.visibleSnapshot();
+  const prefs=fixture.getPreferences();
+  if(!snapshot)return;
+  const model=mailEffects.peerGraph.buildPeerGraphModel(snapshot,fixture);
+  const peerLayout=mailEffects.peerGraph.layoutPeerMiniGraph(snapshot,prefs,{
+    width:PLANET.width,height:PLANET.height,compact:false,mode:'network',
+    nodeScale:1.45,nodeAbove:30,captionTop:28,captionHeight:30,captionWidth:92,
+  },fixture);
+  const positions=new Map();
+  for(const [key,node] of peerLayout.nodes){
+    positions.set(key,{
+      x:node.x,y:node.y,agent:node.agent,machine:node.machine,
+      hue:node.machine.isLocal?'#f2b65a':'#7aa6d6',
+      working:node.agent.running===true&&node.agent.act_state==='work'&&node.agent.presence_observed!==false,
+    });
+  }
+  const dims={...PLANET,width:peerLayout.width,height:peerLayout.height,nodeScale:1.45};
+  prepareMotion(planetMotion,{width:peerLayout.width,height:peerLayout.height,positions,parentOf:new Map()},true,dims);
+  planetSvg.setAttribute('viewBox',`0 0 ${peerLayout.width} ${peerLayout.height}`);
+  planetSvg.classList.add('peer-preview-graph');
+  planetSvg.dataset.peerCloudStyle=peerLayout.cloudStyle;
+  const defs=svgEl('defs');
+  planetSvg.appendChild(defs);
+  const cloudLayer=svgEl('g',{class:'orrery-peer-cloud-layer'});
+  for(const cloud of peerLayout.clouds)drawPeerCloud(cloudLayer,cloud,peerLayout.machineStats);
+  planetSvg.appendChild(cloudLayer);
+  const edgeLayer=svgEl('g',{class:'orrery-history-layer'});
+  for(const edge of peerLayout.edges){
+    const from=peerLayout.nodes.get(edge.a),to=peerLayout.nodes.get(edge.b);
+    if(from&&to)drawPeerMailEdge(edgeLayer,edge,from,to,positions,dims,true);
+  }
+  planetSvg.appendChild(edgeLayer);
+  planetSvg.appendChild(svgEl('g',{class:'orrery-comm-layer'}));
+  const nodeLayer=svgEl('g',{class:'orrery-node-layer'});
+  planetMotion.nodes.clear();
+  for(const [key,node] of peerLayout.nodes){
+    const group=drawPeerMiniAgent(nodeLayer,node,dims,prefs,model.agents,peerLayout.collidingNames,true);
+    planetMotion.nodes.set(key,group);
+  }
+  planetSvg.appendChild(nodeLayer);
+  const labelLayer=svgEl('g',{class:'orrery-peer-label-layer'});
+  for(const cloud of peerLayout.clouds)drawPeerCloudLabel(labelLayer,cloud);
+  planetSvg.appendChild(labelLayer);
+  addExpandAffordance(planetSvg,{...PLANET,width:peerLayout.width,height:peerLayout.height},true);
+  planetMotion.spawnEdges=[];
+}
+
 function renderMini({recenter=false}={}){
+  if(peerPreviewEnabled()){
+    renderPeerMini({recenter});
+    return;
+  }
+  if(miniSvg.classList.contains('peer-preview-graph'))clearPeerMiniState();
   const focusedEdge=focusedEdgeKey(miniSvg);
   const focusedAgent=miniAgentName(document.activeElement);
   miniViewport.classList.toggle('orrery-mode',miniMode==='orrery');
@@ -1544,6 +2139,13 @@ function renderPlanetarium(){
   if(!planetSvg||!planetarium.classList.contains('on'))return;
   const flights=preservedMailEffects(planetSvg);
   planetSvg.replaceChildren();
+  if(peerPreviewEnabled()){
+    renderPeerPlanetarium();
+    flights.forEach(flight=>planetSvg.appendChild(flight));
+    return;
+  }
+  planetSvg.classList.remove('peer-preview-graph');
+  delete planetSvg.dataset.peerCloudStyle;
   /* The planetarium is the forest — its own subtitle says so, and the reason
      to open it is to see who spawned whom. It used to follow the rail's view
      mode, which meant that in "telemetry network" mode it drew a ring around
@@ -1728,12 +2330,15 @@ function syncMiniEdgeSubject(){
   const candidate=hover?.closest('.orrery-mail-edge')||
     (document.activeElement?.matches('.orrery-mail-edge:focus-visible')?document.activeElement:null);
   const edge=miniSvg.contains(candidate)?candidate:null;
-  const key=edge?pairKey(edge.dataset.edgeFrom,edge.dataset.edgeTo):'';
-  const subject=latestEdgeSubjects.get(key)?.subject;
+  const isPeerEdge=Boolean(edge&&edge.dataset.edgeFromKey&&edge.dataset.edgeToKey);
+  const key=edge?(isPeerEdge
+    ?pairKey(edge.dataset.edgeFromKey,edge.dataset.edgeToKey)
+    :pairKey(edge.dataset.edgeFrom,edge.dataset.edgeTo)):'';
+  const subject=isPeerEdge?peerEdgeSubjects.get(key):latestEdgeSubjects.get(key)?.subject;
   if(key!==miniEdgeSubjectKey){
     miniEdgeSubjectKey=key;
     clearTimeout(miniEdgeSubjectTimer);
-    if(edge&&!subject){
+    if(edge&&!subject&&!isPeerEdge&&!peerPreviewEnabled()){
       const {edgeFrom,edgeTo}=edge.dataset;
       miniEdgeSubjectTimer=setTimeout(()=>{
         loadEdgeSubjects(edgeFrom);
@@ -1825,7 +2430,7 @@ function renderMailHistory(){
   restoreEdgeFocus(layer,focused);
 }
 function syncMailHistory(){
-  if(!keepMailLinks||document.hidden||!miniViewport.clientWidth||!miniViewport.clientHeight){
+  if(peerPreviewEnabled()||!keepMailLinks||document.hidden||!miniViewport.clientWidth||!miniViewport.clientHeight){
     clearTimeout(historyTimer);historyTimer=null;
     historyRequest?.abort();historyRequest=null;
     return;
@@ -2154,6 +2759,7 @@ function scheduleCommRefresh(){
   },delay);
 }
 async function seedRecentMail(){
+  if(peerPreviewEnabled())return;
   try{
     const data=await (await fetch(
       '/telemetry/mail/recent?limit=40',{cache:'no-store'})).json();
@@ -2298,6 +2904,34 @@ document.addEventListener('oc:stage-agent',event=>{
   syncMiniSelection();
 });
 document.addEventListener('oc:right-text-size',()=>renderMini());
+document.addEventListener('oc:peer-preview-changed',()=>{
+  renderMini({recenter:true});
+  renderPlanetarium();
+  if(!peerPreviewEnabled())syncMailHistory();
+});
+document.addEventListener('oc:peer-preview-data',()=>{
+  if(!peerPreviewEnabled())return;
+  renderMini();
+  renderPlanetarium();
+});
+document.addEventListener('oc:prefs-changed',event=>{
+  const keys=event.detail&&event.detail.keys;
+  if(keys&&keys.some(k=>String(k).startsWith('oc-settings-peer-'))){
+    renderMini({recenter:true});
+    renderPlanetarium();
+  }
+});
+window.addEventListener('storage',event=>{
+  if(event&&(!event.key||String(event.key).startsWith('oc-settings-peer-'))){
+    renderMini({recenter:true});
+    renderPlanetarium();
+  }
+});
+window.addEventListener('resize',()=>{
+  if(!peerPreviewEnabled())return;
+  const narrow=isPeerNarrowViewport();
+  if(narrow!==peerLastNarrow)renderMini({recenter:true});
+});
 document.addEventListener('oc:mini-view',event=>{
   const detail=event.detail||{};
   const oldMode=miniMode;
@@ -2332,6 +2966,17 @@ window.OrreryRail={openPlanetarium,closePlanetarium,
   miniAppearanceOpen:()=>Boolean(miniAppearancePanel?.matches(':popover-open')),
   miniAppearanceChanged,
   miniZoomMax:()=>miniMaxZoom,
+  peerGraphState:()=>({
+    enabled:peerPreviewEnabled(),
+    mode:peerLastLayout?peerLastLayout.mode:null,
+    cloudStyle:peerLastLayout?peerLastLayout.cloudStyle:null,
+    viewport:peerLastLayout?(isPeerNarrowViewport()?'phone':'desktop'):null,
+    machineCount:peerLastLayout?peerLastLayout.clouds.length:0,
+    nodeCount:peerLastLayout?peerLastLayout.nodes.size:0,
+    edgeCount:peerLastLayout?peerLastLayout.edges.length:0,
+    selectedPartyKey:peerSelectedPartyKey||null,
+    physicsMetrics:peerLastLayout?peerLastLayout.physicsMetrics:null,
+  }),
 };
 
 recordMessages(OC.mailBacklog&&OC.mailBacklog());

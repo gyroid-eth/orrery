@@ -292,3 +292,158 @@
   stroke-linejoin:round;
   pointer-events:none;
 }
+
+/* ── Multi-machine preview Mini Graph: Soft hull, cloud variants & phone support ── */
+.peer-preview-graph{
+  touch-action:pan-x pan-y;
+}
+.orrery-peer-cloud-layer,.orrery-peer-label-layer{pointer-events:none}
+.peer-cloud,.peer-cloud-label{
+  --peer-cloud-rgb:148 163 184;
+}
+.peer-tone-local{--peer-cloud-rgb:242 182 90}
+.peer-tone-peer-a{--peer-cloud-rgb:104 190 198}
+.peer-tone-peer-b{--peer-cloud-rgb:162 152 228}
+
+.peer-cloud-fill,.peer-cloud-inner,.peer-cloud-stroke,.peer-cloud-accent-bar{
+  vector-effect:non-scaling-stroke;
+}
+.peer-cloud-fill{
+  fill:rgb(var(--peer-cloud-rgb) / .105);
+  stroke:none;
+}
+.peer-cloud-inner{
+  fill:none;
+  stroke:rgb(var(--peer-cloud-rgb) / .15);
+  stroke-width:1;
+}
+.peer-cloud-stroke{
+  fill:none;
+  stroke:rgb(var(--peer-cloud-rgb) / .62);
+  stroke-width:1.5;
+  stroke-linejoin:round;
+}
+.peer-pattern-dotted .peer-cloud-stroke,
+.peer-pattern-dotted .peer-cloud-label-pill,
+.peer-pattern-dotted .peer-cloud-inner{
+  stroke-linecap:round;
+}
+.peer-pattern-dashed .peer-cloud-stroke,
+.peer-pattern-dashed .peer-cloud-label-pill{
+  stroke-linecap:butt;
+}
+
+/* Variant: soft-hull (default) */
+.peer-cloud--soft-hull .peer-cloud-fill{
+  fill:rgb(var(--peer-cloud-rgb) / .11);
+}
+.peer-cloud--soft-hull .peer-cloud-inner{
+  stroke:rgb(var(--peer-cloud-rgb) / .14);
+}
+.peer-cloud--soft-hull .peer-cloud-stroke{
+  stroke:rgb(var(--peer-cloud-rgb) / .64);
+  stroke-width:1.55;
+}
+
+/* Variant: orbit-ring */
+.peer-cloud--orbit-ring .peer-cloud-fill{
+  fill:rgb(var(--peer-cloud-rgb) / .055);
+}
+.peer-cloud--orbit-ring .peer-cloud-inner{
+  stroke:rgb(var(--peer-cloud-rgb) / .24);
+  stroke-width:.9;
+  stroke-dasharray:2 5;
+}
+.peer-cloud--orbit-ring .peer-cloud-stroke{
+  stroke:rgb(var(--peer-cloud-rgb) / .72);
+  stroke-width:1.6;
+}
+
+/* Variant: tinted-band */
+.peer-cloud--tinted-band .peer-cloud-fill{
+  fill:rgb(var(--peer-cloud-rgb) / .135);
+}
+.peer-cloud--tinted-band .peer-cloud-accent-bar{
+  fill:rgb(var(--peer-cloud-rgb) / .72);
+  stroke:none;
+}
+.peer-cloud--tinted-band .peer-cloud-stroke{
+  stroke:rgb(var(--peer-cloud-rgb) / .56);
+  stroke-width:1.4;
+}
+
+/* Variant: dashed-contour */
+.peer-cloud--dashed-contour .peer-cloud-fill{
+  fill:rgb(var(--peer-cloud-rgb) / .035);
+}
+.peer-cloud--dashed-contour .peer-cloud-inner{
+  stroke:rgb(var(--peer-cloud-rgb) / .38);
+  stroke-width:1;
+}
+.peer-cloud--dashed-contour .peer-cloud-stroke{
+  stroke:rgb(var(--peer-cloud-rgb) / .76);
+  stroke-width:1.7;
+}
+
+/* Cloud machine label pills (placed clear of nodes and Mail edges) */
+.peer-cloud-label-pill{
+  fill:color-mix(in srgb,var(--panel,#141820) 90%,rgb(var(--peer-cloud-rgb)));
+  stroke:rgb(var(--peer-cloud-rgb) / .7);
+  stroke-width:1.15;
+  vector-effect:non-scaling-stroke;
+}
+.peer-cloud-label-text{
+  fill:var(--ink,#ece5d6);
+  font:600 9.5px/1 var(--rail-sans,sans-serif);
+  letter-spacing:.01em;
+}
+.peer-cloud-label-status{
+  fill:var(--amber,#f2b65a);
+  font:700 9px/1 var(--mono,monospace);
+}
+
+/* Peer agent medallions & non-color state cues */
+.peer-agent.is-local .peer-agent-ring{
+  stroke:rgb(242 182 90 / .58);
+}
+.peer-agent.is-remote .peer-agent-ring{
+  stroke:rgb(var(--theme-ink-rgb,236 229 214) / .52);
+}
+.peer-agent.is-presence-unknown .peer-portrait-disc{
+  opacity:.72;
+}
+.peer-agent.is-presence-unknown .peer-agent-ring{
+  stroke:rgb(var(--theme-ink-rgb,236 229 214) / .36);
+  stroke-width:1.5;
+}
+.peer-agent.is-peer-selected .peer-agent-ring{
+  stroke:var(--amber,#f2b65a);
+  stroke-width:2.6;
+}
+.peer-mail-edge-group.is-cross-machine > .orrery-mail-edge-core{
+  stroke:var(--amber,#f2b65a);
+  --mini-edge-core-opacity:.78;
+}
+
+/* Light theme contrast tuning for machine clouds */
+html[data-color-theme="light"] .peer-tone-local{--peer-cloud-rgb:178 112 24}
+html[data-color-theme="light"] .peer-tone-peer-a{--peer-cloud-rgb:28 116 128}
+html[data-color-theme="light"] .peer-tone-peer-b{--peer-cloud-rgb:96 82 172}
+html[data-color-theme="light"] .peer-cloud-label-pill{
+  fill:color-mix(in srgb,var(--panel,#f5f2eb) 92%,rgb(var(--peer-cloud-rgb)));
+}
+html[data-color-theme="light"] .peer-agent.is-local .peer-agent-ring{
+  stroke:rgb(178 112 24 / .75);
+}
+html[data-color-theme="light"] .peer-agent.is-remote .peer-agent-ring{
+  stroke:rgb(28 116 128 / .68);
+}
+
+@media(max-width:760px){
+  .mini-graph:has(.peer-preview-graph){
+    min-height:200px;
+  }
+  .peer-preview-graph .peer-cloud-label-text{
+    font-size:10px;
+  }
+}
