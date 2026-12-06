@@ -893,3 +893,217 @@ def test_browser_live_local_agents_persist_in_this_machine_cloud_with_remote_pee
     assert result["planetState"]["localEdges"] == 1
     assert any(c == {"type": "filter", "agent": "CoordinatorAlpha", "hasParty": False} for c in result["clickLog"])
     assert any(c == {"type": "openMail", "key": "v1:inst-workstation-02:201"} for c in result["clickLog"])
+
+
+def test_browser_phone_390_hierarchy_collinear_edges_bow_clear_of_intermediate_node(browser_harness):
+    """Phone 390px Hierarchy: non-adjacent same-column edges curve around intervening nodes."""
+    cdp, base_url = browser_harness
+    cdp.call("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=1, mobile=True)
+    _navigate_and_ready(cdp, f"{base_url}/cockpit.html")
+
+    try:
+        result = cdp.eval(
+            r"""(async () => {
+              window.OrreryPeerFixture.resetSyntheticState();
+              window.OrreryPeerFixture.setPreference('cloudStyle', 'soft-hull');
+              window.OrreryPeerFixture.setPreference('phoneGraph', 'hierarchy');
+              window.OrreryPeerFixture.setEnabled(true);
+
+              document.querySelector('.flight-close')?.click();
+              const launcher = document.querySelector('.mail-phone-launcher');
+              if (launcher && !document.getElementById('mailRail').classList.contains('mail-phone-open')) {
+                launcher.click();
+              }
+
+              // Six live local agents lay out in 2 columns x 3 rows on Phone Hierarchy:
+              // Column 0 holds Root (row 0), ChildB (row 1), ChildD (row 2).
+              const live = [
+                { name: 'Root', running: true, act_state: 'work', annot: { role: 'Lead' } },
+                { name: 'ChildA', running: true, act_state: 'wait', parent_agent: 'Root', annot: { role: 'Worker' } },
+                { name: 'ChildB', running: true, act_state: 'wait', parent_agent: 'Root', annot: { role: 'Worker' } },
+                { name: 'ChildC', running: true, act_state: 'wait', parent_agent: 'Root', annot: { role: 'Worker' } },
+                { name: 'ChildD', running: true, act_state: 'wait', parent_agent: 'Root', annot: { role: 'Worker' } },
+                { name: 'ChildE', running: true, act_state: 'wait', parent_agent: 'Root', annot: { role: 'Worker' } },
+              ];
+              document.dispatchEvent(new CustomEvent('oc:agents', { detail: { agents: live } }));
+              window.dispatchEvent(new Event('resize'));
+              await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+              const svg = document.getElementById('orrery');
+              const [vbX, vbY, vbW, vbH] = (svg.getAttribute('viewBox') || '0 0 0 0').split(/\s+/).map(Number);
+
+              const centerOf = name => {
+                const hit = svg.querySelector(`.peer-agent[data-remote="0"][data-agent="${name}"] .orrery-hit`);
+                return hit ? { x: Number(hit.getAttribute('cx')), y: Number(hit.getAttribute('cy')) } : null;
+              };
+              const findEdgePath = (a, b) => {
+                for (const group of svg.querySelectorAll('.peer-mail-edge-group[data-local-edge="1"]')) {
+                  const f = group.dataset.edgeFrom, t = group.dataset.edgeTo;
+                  if ((f === a && t === b) || (f === b && t === a)) {
+                    return group.querySelector('.orrery-mail-edge-core');
+                  }
+                }
+                return null;
+              };
+
+              const rootPos = centerOf('Root');
+              const midPos = centerOf('ChildB');
+              const leafPos = centerOf('ChildD');
+              const adjPath = findEdgePath('Root', 'ChildB');
+              const spanPath = findEdgePath('Root', 'ChildD');
+
+              const localCloud = svg.querySelector('.peer-cloud[data-local="1"]');
+              const cloudBox = localCloud ? localCloud.getBBox() : null;
+
+              let minDistToMid = Infinity;
+              let maxLateralOffset = 0;
+              let outOfViewBox = false;
+              let outOfCloud = false;
+              if (spanPath && rootPos && midPos) {
+                const total = spanPath.getTotalLength();
+                const steps = 28;
+                for (let i = 0; i <= steps; i++) {
+                  const pt = spanPath.getPointAtLength((total * i) / steps);
+                  const dMid = Math.hypot(pt.x - midPos.x, pt.y - midPos.y);
+                  if (dMid < minDistToMid) minDistToMid = dMid;
+                  const lat = Math.abs(pt.x - rootPos.x);
+                  if (lat > maxLateralOffset) maxLateralOffset = lat;
+                  if (pt.x < vbX || pt.x > vbX + vbW || pt.y < vbY || pt.y > vbY + vbH) {
+                    outOfViewBox = true;
+                  }
+                  if (cloudBox && (
+                    pt.x < cloudBox.x - 1 || pt.x > cloudBox.x + cloudBox.width + 1 ||
+                    pt.y < cloudBox.y - 1 || pt.y > cloudBox.y + cloudBox.height + 1
+                  )) {
+                    outOfCloud = true;
+                  }
+                }
+              }
+
+              const snapshot = {
+                mode: svg.dataset.peerGraphMode,
+                viewport: svg.dataset.peerViewport,
+                rootPos,
+                midPos,
+                leafPos,
+                adjD: adjPath ? adjPath.getAttribute('d') : '',
+                spanD: spanPath ? spanPath.getAttribute('d') : '',
+                minDistToMid,
+                maxLateralOffset,
+                outOfViewBox,
+                outOfCloud,
+              };
+
+              document.querySelector('.mail-phone-close')?.click();
+              window.OrreryPeerFixture.setPreference('phoneGraph', 'network');
+              window.OrreryPeerFixture.setEnabled(false);
+
+              return snapshot;
+            })()"""
+        )
+    finally:
+        cdp.call("Emulation.setDeviceMetricsOverride", width=1280, height=820, deviceScaleFactor=1, mobile=False)
+
+    assert result["mode"] == "hierarchy"
+    assert result["viewport"] == "phone"
+    assert result["rootPos"] and result["midPos"] and result["leafPos"]
+    # Confirm all three nodes sit in the same vertical column.
+    assert abs(result["rootPos"]["x"] - result["midPos"]["x"]) < 1.0
+    assert abs(result["rootPos"]["x"] - result["leafPos"]["x"]) < 1.0
+    assert result["rootPos"]["y"] < result["midPos"]["y"] < result["leafPos"]["y"]
+    # Adjacent edge remains straight; non-adjacent collinear edge uses a curve (Q/C).
+    assert "L" in result["adjD"] and "Q" not in result["adjD"] and "C" not in result["adjD"]
+    assert ("Q" in result["spanD"] or "C" in result["spanD"]), result["spanD"]
+    # Curved path stays well clear of the intermediate node and visibly distinct from the straight edge.
+    assert result["minDistToMid"] > 18.0, result
+    assert result["maxLateralOffset"] > 15.0, result
+    assert result["outOfViewBox"] is False, result
+    assert result["outOfCloud"] is False, result
+
+
+def test_browser_reduced_motion_shows_arrival_subject_with_peer_preview_on(browser_harness):
+    """Under prefers-reduced-motion: reduce, incoming Mail shows arrival subject when preview is ON."""
+    cdp, base_url = browser_harness
+    cdp.call("Emulation.setDeviceMetricsOverride", width=1280, height=820, deviceScaleFactor=1, mobile=False)
+    cdp.call(
+        "Emulation.setEmulatedMedia",
+        features=[{"name": "prefers-reduced-motion", "value": "reduce"}],
+    )
+    try:
+        _navigate_and_ready(cdp, f"{base_url}/cockpit.html")
+        result = cdp.eval(
+            r"""(async () => {
+              const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+              const svg = document.getElementById('orrery');
+              svg.removeAttribute('hidden');
+
+              window.OrreryPeerFixture.resetSyntheticState();
+              window.OrreryPeerFixture.setPreference('cloudStyle', 'soft-hull');
+              window.OrreryPeerFixture.setPreference('phoneGraph', 'network');
+              window.OrreryPeerFixture.setEnabled(true);
+
+              const live = [
+                { name: 'CoordinatorAlpha', running: true, act_state: 'work', annot: { role: 'Coordinator' } },
+                { name: 'WorkerBeta', running: true, act_state: 'wait', parent_agent: 'CoordinatorAlpha', annot: { role: 'Worker' } },
+              ];
+              document.dispatchEvent(new CustomEvent('oc:agents', { detail: { agents: live } }));
+              await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+              document.dispatchEvent(new CustomEvent('oc:mail', { detail: { messages: [
+                {
+                  id: 951,
+                  sender: 'CoordinatorAlpha',
+                  recipients: ['WorkerBeta'],
+                  subject: 'Reduced motion arrival check',
+                  ts: Date.now() / 1000,
+                },
+              ] } }));
+
+              const onNode = svg.querySelector('.peer-agent[data-remote="0"][data-agent="WorkerBeta"]');
+              const onArrivalEl = onNode?.querySelector('.orrery-caption-role.orrery-caption-arrival');
+              const onSubjectEl = onArrivalEl?.querySelector('.orrery-arrival-subject');
+              const previewOn = {
+                nodeFound: Boolean(onNode),
+                hasArrivalClass: Boolean(onArrivalEl),
+                subjectText: onSubjectEl ? onSubjectEl.textContent : '',
+                cometCount: svg.querySelectorAll('.orrery-comet-flight').length,
+              };
+
+              // Confirm preview OFF behavior stays intact under reduced motion.
+              window.OrreryPeerFixture.setEnabled(false);
+              await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+              document.dispatchEvent(new CustomEvent('oc:mail', { detail: { messages: [
+                {
+                  id: 952,
+                  sender: 'CoordinatorAlpha',
+                  recipients: ['WorkerBeta'],
+                  subject: 'Preview off reduced check',
+                  ts: Date.now() / 1000,
+                },
+              ] } }));
+              const offNode = svg.querySelector('.mini-agent[data-agent="WorkerBeta"]');
+              const offSubjectEl = offNode?.querySelector('.orrery-caption-role.orrery-caption-arrival .orrery-arrival-subject');
+              const previewOff = {
+                nodeFound: Boolean(offNode),
+                subjectText: offSubjectEl ? offSubjectEl.textContent : '',
+                cometCount: svg.querySelectorAll('.orrery-comet-flight').length,
+              };
+
+              return { reduced, previewOn, previewOff };
+            })()"""
+        )
+    finally:
+        cdp.call("Emulation.setEmulatedMedia", features=[])
+
+    assert result["reduced"] is True
+    assert result["previewOn"] == {
+        "nodeFound": True,
+        "hasArrivalClass": True,
+        "subjectText": "Reduced motion arrival check",
+        "cometCount": 0,
+    }
+    assert result["previewOff"] == {
+        "nodeFound": True,
+        "subjectText": "Preview off reduced check",
+        "cometCount": 0,
+    }

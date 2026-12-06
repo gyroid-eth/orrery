@@ -1101,7 +1101,7 @@ function solvePeerNetworkPhysics(model,options={}){
   if(!machines.length||!model.agents.length){
     return {
       width:targetWidth,height:targetHeight,nodes:new Map(),clouds:[],
-      edges:model.edges,mode:'network',cloudStyle,metrics,
+      edges:model.edges,edgeRoutes:new Map(),mode:'network',cloudStyle,metrics,
       physicsMetrics:{intraMachineMeanDist:0,interMachineMinCentroidDist:0,minCloudGap:Infinity},
     };
   }
@@ -1378,7 +1378,7 @@ function solvePeerHierarchyLayout(model,options={}){
   if(!machines.length||!model.agents.length){
     return {
       width:targetWidth,height:targetHeight,nodes:new Map(),clouds:[],
-      edges:model.edges,mode:'hierarchy',cloudStyle,metrics,
+      edges:model.edges,edgeRoutes:new Map(),mode:'hierarchy',cloudStyle,metrics,
       physicsMetrics:{intraMachineMeanDist:0,interMachineMinCentroidDist:0,minCloudGap:Infinity},
     };
   }
@@ -1578,12 +1578,19 @@ function finalizePeerLayout(model,bodies,bodiesByMachine,cloudStyle,mode,metrics
     }
   }
 
+  const finalW=Math.ceil(sceneW);
+  const finalH=Math.ceil(sceneH);
+  const edgeRoutes=mode==='hierarchy'
+    ?computePeerHierarchyEdgeRoutes(shiftedNodes,shiftedClouds,model.edges,finalW,finalH,metrics)
+    :new Map();
+
   return {
-    width:Math.ceil(sceneW),
-    height:Math.ceil(sceneH),
+    width:finalW,
+    height:finalH,
     nodes:shiftedNodes,
     clouds:shiftedClouds,
     edges:model.edges,
+    edgeRoutes,
     collidingNames:model.collidingNames,
     machineStats:model.machineStats,
     deliveredMessageCount:model.deliveredMessageCount,
@@ -1596,6 +1603,195 @@ function finalizePeerLayout(model,bodies,bodiesByMachine,cloudStyle,mode,metrics
       minCloudGap:Number.isFinite(minCloudGap)?minCloudGap:Infinity,
     },
   };
+}
+function evalQuadraticBezier(p0,ctrl,p1,t){
+  const mt=1-t;
+  return {
+    x:mt*mt*p0.x+2*mt*t*ctrl.x+t*t*p1.x,
+    y:mt*mt*p0.y+2*mt*t*ctrl.y+t*t*p1.y,
+  };
+}
+function trimmedQuadPath(p0,ctrl,p1,radius=0){
+  const dist0=Math.hypot(p1.x-p0.x,p1.y-p0.y);
+  if(dist0<1e-6)return '';
+  const r=Math.max(0,Number(radius)||0);
+  let t0=0,t1=1;
+  if(r>0){
+    let lo=0,hi=0.48;
+    for(let i=0;i<14;i++){
+      const mid=(lo+hi)/2;
+      const pt=evalQuadraticBezier(p0,ctrl,p1,mid);
+      if(Math.hypot(pt.x-p0.x,pt.y-p0.y)<r)lo=mid;
+      else hi=mid;
+    }
+    t0=hi;
+    lo=0.52;hi=1;
+    for(let i=0;i<14;i++){
+      const mid=(lo+hi)/2;
+      const pt=evalQuadraticBezier(p0,ctrl,p1,mid);
+      if(Math.hypot(pt.x-p1.x,pt.y-p1.y)<r)hi=mid;
+      else lo=mid;
+    }
+    t1=lo;
+  }
+  if(t1<=t0+1e-4)return '';
+  const lerp=(a,b,t)=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t});
+  const a0=lerp(p0,ctrl,t0);
+  const a1=lerp(ctrl,p1,t0);
+  const s0=lerp(a0,a1,t0);
+  const u=(t1-t0)/Math.max(1e-6,1-t0);
+  const b0=lerp(s0,a1,u);
+  const b1=lerp(a1,p1,u);
+  const s1=lerp(b0,b1,u);
+  const fmt=v=>Number(v.toFixed(2));
+  return `M ${fmt(s0.x)} ${fmt(s0.y)} Q ${fmt(b0.x)} ${fmt(b0.y)} ${fmt(s1.x)} ${fmt(s1.y)}`;
+}
+/* Route collinear / occluded edges in Hierarchy mode with a gentle quadratic
+   bow so non-adjacent edges in the same column or row never overlap adjacent
+   straight edges or pass through intermediate node portraits. */
+function computePeerHierarchyEdgeRoutes(nodesByKey,clouds,edges,width,height,metrics){
+  const routes=new Map();
+  if(!nodesByKey||!edges||!edges.length)return routes;
+  const allNodes=[...nodesByKey.values()];
+  const cloudByMachine=new Map((clouds||[]).map(c=>[c.machineId,c]));
+  const labelRects=(clouds||[]).filter(c=>c.label).map(c=>({
+    left:c.label.x,top:c.label.y,
+    right:c.label.x+c.label.width,bottom:c.label.y+c.label.height,
+  }));
+  const nodeScale=metrics&&metrics.portraitRadius?metrics.portraitRadius/12:1;
+  const radius=Math.max(15,17*nodeScale);
+  const clearance=Math.max(radius+4,21);
+  const colTol=Math.max(12,radius*0.75);
+  const rowPitch=metrics
+    ?(metrics.nodeAbove+metrics.captionTop+metrics.captionHeight+14)
+    :66;
+  const usedCurves=[];
+
+  for(const edge of edges){
+    const from=nodesByKey.get(edge.a),to=nodesByKey.get(edge.b);
+    if(!from||!to)continue;
+    const dx=to.x-from.x,dy=to.y-from.y,dist=Math.hypot(dx,dy);
+    if(dist<1e-3)continue;
+
+    const intervening=[];
+    for(const other of allNodes){
+      if(other.key===from.key||other.key===to.key)continue;
+      const t=((other.x-from.x)*dx+(other.y-from.y)*dy)/(dist*dist);
+      if(t<=0.05||t>=0.95)continue;
+      const perp=Math.abs((other.x-from.x)*dy-(other.y-from.y)*dx)/dist;
+      if(perp<clearance)intervening.push(other);
+    }
+    const isSameColumn=Math.abs(dx)<=colTol;
+    const spansMultipleRows=isSameColumn&&Math.abs(dy)>rowPitch*1.35;
+    if(!intervening.length&&!spansMultipleRows)continue;
+
+    const flip=dy<0||(dy===0&&dx<0);
+    const ux=(flip?-dx:dx)/dist,uy=(flip?-dy:dy)/dist;
+    const nx=-uy,ny=ux;
+    const midX=(from.x+to.x)/2,midY=(from.y+to.y)/2;
+    const ownCloud=from.machineId===to.machineId?cloudByMachine.get(from.machineId):null;
+    const isHorizontal=Math.abs(dy)<=colTol;
+
+    const candidatePeaks=[
+      Math.max(24,radius+9),
+      Math.max(32,radius+16),
+      Math.max(40,radius+24),
+    ];
+    let best=null;
+    for(const peak of candidatePeaks){
+      for(const side of [1,-1]){
+        const ctrl={
+          x:midX+nx*side*(peak*2),
+          y:midY+ny*side*(peak*2),
+        };
+        const samples=Array.from({length:17},(_,i)=>evalQuadraticBezier(from,ctrl,to,i/16));
+        const apex=samples[8];
+        let score=peak*4;
+
+        let nodeHits=0;
+        for(const other of allNodes){
+          if(other.key===from.key||other.key===to.key)continue;
+          let minSq=Infinity;
+          for(let i=1;i<samples.length;i++){
+            const dSq=pointToSegmentDistSq(other.x,other.y,samples[i-1].x,samples[i-1].y,samples[i].x,samples[i].y);
+            if(dSq<minSq)minSq=dSq;
+          }
+          const minD=Math.sqrt(minSq);
+          if(minD<radius+3){
+            nodeHits+=1;
+            score+=100000+(radius+3-minD)*1000;
+          }else if(minD<radius+7){
+            score+=(radius+7-minD)*40;
+          }
+        }
+
+        let oob=0;
+        for(const pt of samples){
+          if(pt.x<4)oob+=4-pt.x;
+          else if(pt.x>width-4)oob+=pt.x-(width-4);
+          if(pt.y<4)oob+=4-pt.y;
+          else if(pt.y>height-4)oob+=pt.y-(height-4);
+        }
+        if(oob>0)score+=50000+oob*500;
+
+        for(const lr of labelRects){
+          for(let i=1;i<samples.length;i++){
+            if(segmentIntersectsRect(samples[i-1],samples[i],lr,2)){
+              score+=20000;
+              break;
+            }
+          }
+        }
+
+        if(ownCloud){
+          const bb=ownCloud.bbox;
+          let cloudOvershoot=0;
+          for(const pt of samples){
+            if(pt.x<bb.left+2)cloudOvershoot+=(bb.left+2)-pt.x;
+            else if(pt.x>bb.right-2)cloudOvershoot+=pt.x-(bb.right-2);
+            if(pt.y<bb.top+2)cloudOvershoot+=(bb.top+2)-pt.y;
+            else if(pt.y>bb.bottom-2)cloudOvershoot+=pt.y-(bb.bottom-2);
+          }
+          if(cloudOvershoot>0)score+=2500+cloudOvershoot*40;
+          if(isSameColumn){
+            const distMidToCenter=Math.abs(midX-ownCloud.center.x);
+            const distApexToCenter=Math.abs(apex.x-ownCloud.center.x);
+            if(distMidToCenter>4&&distApexToCenter<distMidToCenter)score-=28;
+          }else if(isHorizontal&&apex.y<midY){
+            score-=28;
+          }
+        }
+
+        for(const prev of usedCurves){
+          let minCurveDist=Infinity;
+          for(let i=3;i<samples.length-3;i++){
+            const pt=samples[i];
+            for(let j=3;j<prev.samples.length-3;j++){
+              const d=Math.hypot(pt.x-prev.samples[j].x,pt.y-prev.samples[j].y);
+              if(d<minCurveDist)minCurveDist=d;
+            }
+          }
+          if(minCurveDist<8)score+=6000+(8-minCurveDist)*300;
+        }
+
+        if(!best||score<best.score){
+          best={score,ctrl,apex,peak,side,nodeHits,samples};
+        }
+      }
+    }
+    if(best){
+      usedCurves.push({apex:best.apex,ctrl:best.ctrl,samples:best.samples});
+      routes.set(edge.key,{
+        curved:true,
+        ctrl:best.ctrl,
+        apex:best.apex,
+        peak:best.peak,
+        side:best.side,
+        d:trimmedQuadPath(from,best.ctrl,to,radius),
+      });
+    }
+  }
+  return routes;
 }
 function shiftCloud(cloud,dx,dy){
   const shiftPts=pts=>pts.map(p=>({x:p.x+dx,y:p.y+dy}));
@@ -1669,6 +1865,8 @@ const peerGraph=Object.freeze({
   placeCloudLabels,
   solvePeerNetworkPhysics,
   solvePeerHierarchyLayout,
+  computePeerHierarchyEdgeRoutes,
+  trimmedQuadPath,
   layoutPeerMiniGraph,
   convexHull,
   smoothClosedHullPath,

@@ -200,7 +200,9 @@ function buildForest(live){
     return name;
   }
   names.forEach(child=>{
-    const parent=parentNameOf(byName.get(child));
+    const agent=byName.get(child);
+    const parent=(typeof OC!=='undefined'&&OC&&OC.lineageParent&&OC.lineageParent.get(child))
+      ||(agent&&typeof agent.parent_agent==='string'?agent.parent_agent:'');
     if(!parent||parent===child||!byName.has(parent))return;
     if(root(parent)===child)return;
     parentOf.set(child,parent);
@@ -1773,10 +1775,13 @@ function drawPeerCloudLabel(layer,cloud){
   layer.appendChild(group);
   return group;
 }
-function drawPeerMailEdge(layer,edge,fromNode,toNode,positions,dimensions,large){
+function drawPeerMailEdge(layer,edge,fromNode,toNode,positions,dimensions,large,peerLayout=null){
   const agentA=fromNode.agent,agentB=toNode.agent;
   const radius=large?30:miniEdgeRadius(dimensions);
-  const d=clipMiniSegment(fromNode,toNode,positions,radius);
+  const route=peerLayout&&peerLayout.edgeRoutes?peerLayout.edgeRoutes.get(edge.key):null;
+  const d=route&&route.curved&&mailEffects&&mailEffects.peerGraph&&typeof mailEffects.peerGraph.trimmedQuadPath==='function'
+    ?mailEffects.peerGraph.trimmedQuadPath(fromNode,route.ctrl,toNode,radius)
+    :clipMiniSegment(fromNode,toNode,positions,radius);
   const isSpawn=Boolean(edge.isSpawn);
   const isLocalOnly=Boolean(edge.isLocalOnly);
   const coreClass=isSpawn
@@ -2133,7 +2138,7 @@ function renderPeerMini({recenter=false}={}){
   for(const edge of peerLayout.edges){
     const from=peerLayout.nodes.get(edge.a),to=peerLayout.nodes.get(edge.b);
     if(!from||!to)continue;
-    drawPeerMailEdge(edge.isSpawn?spawnLayer:historyLayer,edge,from,to,positions,dims,false);
+    drawPeerMailEdge(edge.isSpawn?spawnLayer:historyLayer,edge,from,to,positions,dims,false,peerLayout);
   }
   miniSvg.appendChild(historyLayer);
   miniSvg.appendChild(spawnLayer);
@@ -2169,14 +2174,15 @@ function renderPeerMini({recenter=false}={}){
   syncMiniEdgeSubject();
   if(!miniViewAdjusted&&resetView&&!tallPhoneHierarchy)centerMiniViewport();
 
-  // Animate a gentle comet for any message newly verified as delivered.
-  if(newlyDelivered.length&&!document.hidden&&!motionIsReduced()&&!miniSvg.hasAttribute('hidden')){
+  // Animate a gentle comet (or show arrival subject under reduced motion) for any message newly verified as delivered.
+  if(newlyDelivered.length&&!document.hidden&&!miniSvg.hasAttribute('hidden')){
     for(const msg of newlyDelivered){
       const fromKey=fixture.partyKey(msg.sender_party||msg);
       for(const rec of msg.recipients||[]){
         const toKey=fixture.partyKey(rec.party||rec);
-        if(positions.has(fromKey)&&positions.has(toKey)){
-          animateComet(miniSvg,miniPositions,fromKey,toKey,msg,false);
+        if(positions.has(fromKey)&&positions.has(toKey)&&fromKey!==toKey){
+          if(motionIsReduced())showMiniArrivalSubject(toKey,msg);
+          else animateComet(miniSvg,miniPositions,fromKey,toKey,msg,false);
         }
       }
     }
@@ -3010,21 +3016,33 @@ function animateComet(target,positions,fromName,toName,message,large){
     },
   });
 }
+function resolvePositionKey(positions,name,partyObj=null){
+  if(!positions)return '';
+  const fixture=peerFixture();
+  const partyKey=partyObj&&fixture&&typeof fixture.partyKey==='function'?fixture.partyKey(partyObj):'';
+  if(partyKey&&positions.has(partyKey))return partyKey;
+  if(name&&positions.has(name))return name;
+  const localKey=name&&mailEffects&&mailEffects.peerGraph?mailEffects.peerGraph.localPartyKey(name):'';
+  if(localKey&&positions.has(localKey))return localKey;
+  if(name&&peerPreviewEnabled()){
+    for(const [key,pos] of positions){
+      if(pos?.agent?.name===name&&pos?.machine?.isLocal)return key;
+    }
+  }
+  return '';
+}
 function launchComet(message,toName){
   const fromName=senderName(message);
   if(!fromName||fromName===toName)return;
-  const resolveKey=(positions,name)=>{
-    if(positions.has(name))return name;
-    const localKey=mailEffects&&mailEffects.peerGraph?mailEffects.peerGraph.localPartyKey(name):'';
-    return localKey&&positions.has(localKey)?localKey:'';
-  };
   const animations=[];
-  const miniFrom=resolveKey(miniPositions,fromName),miniTo=resolveKey(miniPositions,toName);
-  if(!miniSvg.hasAttribute('hidden')&&miniFrom&&miniTo){
+  const miniFrom=resolvePositionKey(miniPositions,fromName,message&&message.sender_party);
+  const miniTo=resolvePositionKey(miniPositions,toName);
+  if(!miniSvg.hasAttribute('hidden')&&miniFrom&&miniTo&&miniFrom!==miniTo){
     animations.push(animateComet(miniSvg,miniPositions,miniFrom,miniTo,message,false));
   }
-  const planetFrom=resolveKey(planetPositions,fromName),planetTo=resolveKey(planetPositions,toName);
-  if(planetarium&&planetarium.classList.contains('on')&&planetFrom&&planetTo){
+  const planetFrom=resolvePositionKey(planetPositions,fromName,message&&message.sender_party);
+  const planetTo=resolvePositionKey(planetPositions,toName);
+  if(planetarium&&planetarium.classList.contains('on')&&planetFrom&&planetTo&&planetFrom!==planetTo){
     animations.push(animateComet(
       planetSvg,planetPositions,planetFrom,planetTo,message,true));
   }
@@ -3051,9 +3069,20 @@ function receiveMail(messages){
     if(miniSvg.hasAttribute('hidden'))return;
     for(const message of messages||[]){
       const sender=senderName(message);
-      if(!miniPositions.has(sender))continue;
+      const senderKey=resolvePositionKey(miniPositions,sender,message&&message.sender_party);
+      if(!senderKey)continue;
+      const recipientPartyByName=new Map();
+      if(Array.isArray(message&&message.recipients)){
+        for(const rec of message.recipients){
+          if(rec&&typeof rec==='object'){
+            const recName=rec.name||rec.recipient||rec.party?.name;
+            if(recName&&!recipientPartyByName.has(recName))recipientPartyByName.set(recName,rec.party||rec);
+          }
+        }
+      }
       for(const recipient of recipientNames(message)){
-        if(recipient!==sender&&miniPositions.has(recipient))showMiniArrivalSubject(recipient,message);
+        const recipientKey=resolvePositionKey(miniPositions,recipient,recipientPartyByName.get(recipient)||null);
+        if(recipientKey&&recipientKey!==senderKey)showMiniArrivalSubject(recipientKey,message);
       }
     }
     return;
