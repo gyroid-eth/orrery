@@ -53,6 +53,10 @@
 .mail-assignee-fallback {
   border-radius:50%;border:1px solid var(--hair);background:var(--panel-2);
 }
+.mail-assignee-fallback:not(:empty) {
+  display:flex;align-items:center;justify-content:center;
+  color:var(--ink-dim);font:600 9px/1 var(--mono);letter-spacing:.02em;
+}
 :is(.mail-assignee-name,.mail-peer-avatar) .conversation-avatar .face {box-shadow:none;user-select:none}
 :is(.mail-assignee-name,.mail-peer-avatar) .conversation-avatar .ini {visibility:hidden}
 :is(.mail-assignee-name,.mail-peer-avatar) .conversation-avatar .provider-badge {
@@ -123,6 +127,11 @@
 :is(.mail-requester,.drawer-route) > .mail-route-compact {flex:1 1 auto}
 .mail-peer-avatar,.mail-peer-avatar .conversation-avatar.medal {flex:none;width:16px;height:16px}
 .mail-peer-avatar:empty {border:1px solid var(--hair);border-radius:50%;background:var(--panel-2)}
+.mail-peer-avatar.mail-peer-initials {
+  display:flex;align-items:center;justify-content:center;
+  border:1px solid var(--hair);border-radius:50%;background:var(--panel-2);
+  color:var(--ink-dim);font:600 7px/1 var(--mono);letter-spacing:.02em;
+}
 .mail-peer-avatar .conversation-avatar.medal {display:block}
 .mail-peer-avatar .conversation-avatar .provider-badge {width:9px;height:9px}
 .mail-peer-avatar .conversation-avatar .provider-logo {height:6px;max-width:7px}

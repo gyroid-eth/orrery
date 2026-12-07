@@ -67,6 +67,14 @@ function control(action,label,symbol){
 }
 function text(value){return value==null?'':String(value);}
 function E(value){return OC.esc(text(value));}
+/* Same initials rule as the Orrery avatars (orrery_view.js). */
+function initials(name){
+  name=String(name).trim();
+  const words=name.replace(/([A-Z])([A-Z][a-z])/g,'$1 $2')
+    .replace(/([a-z0-9])([A-Z])/g,'$1 $2').match(/[A-Za-z0-9]+/g)||[];
+  return words.length>=2?(words[0][0]+words[1][0]).toUpperCase()
+    :Array.from(name).slice(0,2).join('').toUpperCase()||'??';
+}
 function highImportance(value){return value==='high'||value==='urgent';}
 function threadKeyOf(value){return value==null||value===''?'':String(value);}
 
@@ -857,8 +865,14 @@ function selectedRoute(){
   const route=assignmentRoute(drawer.assignment);
   return route.recipients.length?route:messageRoute(drawer.request);
 }
-function mountPortrait(slot,avatar){
-  slot.replaceChildren(...(avatar?[avatar.cloneNode(true)]:[]));
+function mountPortrait(slot,avatar,name){
+  if(!avatar){
+    slot.classList.add('mail-peer-initials');
+    slot.textContent=initials(name);
+    return;
+  }
+  slot.classList.remove('mail-peer-initials');
+  slot.replaceChildren(avatar.cloneNode(true));
 }
 function configureRemoteMailButton(button,name,party){
   button.type='button';
@@ -921,7 +935,7 @@ function paintPeerMarkup(host,markup){
     configurePeerIdentity(slot.parentElement,name);
     if(!peerAvatars.has(name))peerAvatars.set(name,OC.renderPeerAvatar(name));
     const avatar=peerAvatars.get(name);
-    if(avatar)mountPortrait(slot,avatar);
+    mountPortrait(slot,avatar,name);
   }
   return true;
 }
@@ -934,7 +948,7 @@ function refreshPeerAvatars(){
     for(const host of [mailEl,selectedGraph]){
       for(const slot of host.querySelectorAll(selector)){
         configurePeerIdentity(slot.parentElement,name);
-        if(avatar!==previous||avatar?.dataset.readerIdentity!==signature)mountPortrait(slot,avatar);
+        if(avatar!==previous||avatar?.dataset.readerIdentity!==signature)mountPortrait(slot,avatar,name);
       }
     }
   }
@@ -1019,6 +1033,7 @@ function paintPortrait(group){
   const previous=heading.firstElementChild;
   const avatar=name&&OC.renderPeerAvatar?.(name,previous===fallback?null:previous);
   const next=avatar||fallback;
+  if(!avatar&&name)fallback.textContent=initials(name);
   if(next!==previous){
     next.setAttribute('aria-hidden','true');
     previous.replaceWith(next);
