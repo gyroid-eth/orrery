@@ -33,17 +33,9 @@ sys.path.insert(0, str(BRIDGE))
 import orrery_backend as ob  # noqa: E402
 import runtime_target as boundary  # noqa: E402
 
-INHERITED_SESSION_VARS = [
-    "TMUX", "TMUX_PANE", "LC_ALL", "AGENT_NAME", "CLAUDECODE",
-    "MCP_AGENT_MAIL_TOKEN", "PARENT_AGENT", "PROJECT_KEY", "PYTHONPATH",
-    "VIRTUAL_ENV",
-]
-SESSION_CONDITIONAL_VARS = [
-    "AGENTSTACK_RUNTIME_MODE", "AGENTSTACK_FRESH_CLIENT_CONTEXT",
-    "ORRERY_FRESH_MAIL_INSTANCE_ID", "AGENTSTACK_CLIENT_CONFIG",
-    "AGENTSTACK_GLOBAL_SERVER_CONFIG", "AGENTSTACK_PROJECT_KEY", "TMUX_TMPDIR",
-    "AGENTSTACK_HOME",
-]
+# Share the product definitions instead of keeping a second copy in the test.
+INHERITED_SESSION_VARS = list(boundary.INHERITED_SESSION_ENV)
+SESSION_CONDITIONAL_VARS = list(boundary.SESSION_CONDITIONAL_ENV)
 
 
 def boundary_with(shared, environ):
