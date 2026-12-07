@@ -28,29 +28,57 @@ TELEMETRY_STUB = r"""
     for (const [key, value] of Object.entries(attrs || {})) node.setAttribute(key, value);
     return node;
   };
+  const place = (node, x, y) => node.setAttribute('transform', `translate(${x} ${y})`);
+  // Mirrors the real core/node pair: the name text is lifted out of the node
+  // group into one g[data-label-for] box above every medallion, while the role
+  // text (annot-lab) stays in the node group.
   window.OrreryNetworkCore = {
     defaults: { NSIZE: 13, L: 110, LWMUL: 1 },
     createDefs(svg) { svg.appendChild(el('defs')); },
     buildElements(svg, gmap, edges, spawn, options) {
-      const out = { node: new Map(), edge: [], badge: [] };
+      [...svg.querySelectorAll('.node,.node-labels-layer')].forEach(n => n.remove());
+      const out = { node: new Map(), edge: [], badge: [], labelLayer: null };
       for (const [name, g] of gmap) {
         const grp = options.render(name, g);
         svg.appendChild(grp);
-        out.node.set(name, { grp });
+        out.node.set(name, { grp, lbl: null });
+      }
+      const layer = el('g', { class: 'node-labels-layer' });
+      for (const [name, entry] of out.node) {
+        const box = el('g', { class: entry.grp.getAttribute('class'), 'data-label-for': name });
+        for (const child of [...entry.grp.children]) {
+          if (child.__orreryName) box.appendChild(child);
+        }
+        if (!box.children.length) continue;
+        if (!out.labelLayer) {
+          out.labelLayer = layer;
+          svg.appendChild(layer);
+        }
+        entry.lbl = box;
+        layer.appendChild(box);
       }
       return out;
     },
     step() { return 0.05; },
     separateNodes() { return 0; },
-    paint() {},
+    paint(gmap, gEls) {
+      for (const [name, entry] of gEls.node) {
+        const g = gmap.get(name);
+        if (!g) continue;
+        place(entry.grp, g.x, g.y);
+        if (entry.lbl) place(entry.lbl, g.x, g.y);
+      }
+    },
     fit() { return { k: 1, vx: 0, vy: 0 }; },
   };
   window.OrreryNetworkNode = {
     render(name, g) {
-      const grp = el('g', { class: 'node run' });
+      const grp = el('g', { class: 'node run sp-none' });
+      if (g.actState) grp.classList.add('act-' + g.actState);
       grp.appendChild(el('circle', { class: 'ring', r: '13' }));
       grp.appendChild(el('circle', { class: 'orrery-hit', r: '14' }));
       const label = el('text', { y: '29', 'text-anchor': 'middle' });
+      label.__orreryName = true;
       label.textContent = name;
       grp.appendChild(label);
       const role = (g.annot && g.annot.role) || '';
@@ -234,23 +262,28 @@ def test_telemetry_arrival_subject_shows_and_clears_on_a_node_without_a_role(tel
           __flights.splice(0).forEach(callback => callback(10000));
           __flights.splice(0).forEach(callback => callback(11700));
           const node = svg.querySelector('[data-telemetry-node="Plain"]');
-          const label = node?.querySelector('.annot-lab');
-          const nameText = node ? [...node.querySelectorAll('text')].find(text => !text.getAttribute('class')) : null;
+          const box = svg.querySelector('[data-label-for="Plain"]');
+          const label = box?.querySelector('.annot-lab');
+          const nameText = box ? [...box.querySelectorAll('text')].find(text => !text.getAttribute('class')) : null;
           const shown = {
             text: label ? label.textContent : '',
             arrival: Boolean(label && label.classList.contains('orrery-caption-arrival')),
             own: Boolean(label && label.getAttribute('data-arrival-only') === '1'),
+            inLabelBox: Boolean(label && label.parentElement === box),
             belowName: Boolean(label && nameText &&
               Number(label.getAttribute('y')) > Number(nameText.getAttribute('y'))),
           };
           await new Promise(r => setTimeout(r, 2100));
           const afterNode = svg.querySelector('[data-telemetry-node="Plain"]');
-          const afterLabel = afterNode ? afterNode.querySelector('.annot-lab') : null;
+          const afterBox = svg.querySelector('[data-label-for="Plain"]');
+          const afterLabel = afterBox ? afterBox.querySelector('.annot-lab') : null;
           const roleOther = svg.querySelector('[data-telemetry-node="Sender"] .annot-lab');
           window.requestAnimationFrame = __origRaf;
           return {
             before, shown,
             after: afterLabel ? afterLabel.textContent : null,
+            afterNodeSame: afterNode === node,
+            afterBoxName: afterBox ? afterBox.textContent : '',
             roleOther: roleOther ? roleOther.textContent : '',
           };
         })()"""
@@ -260,9 +293,12 @@ def test_telemetry_arrival_subject_shows_and_clears_on_a_node_without_a_role(tel
         "text": "Roleless subject",
         "arrival": True,
         "own": True,
+        "inLabelBox": True,
         "belowName": True,
     }
     assert result["after"] is None
+    assert result["afterNodeSame"] is True
+    assert result["afterBoxName"] == "Plain"
     assert result["roleOther"] == "SenderRole"
 
 
@@ -425,3 +461,68 @@ def test_a_comet_survives_the_recipient_going_to_work_and_a_redraw_mid_flight(te
     assert result["arrived"]["flights"] == 0
     assert result["arrived"]["ripples"] == 1
     assert result["arrived"]["annot"] == ["SenderRole", "Working redraw"]
+
+
+def test_telemetry_nodes_keep_their_dom_when_name_and_state_do_not_change(telemetry_browser):
+    """Unchanged snapshots reuse the very same node and label elements; a real
+    state change is still repainted."""
+    result = telemetry_browser.eval(
+        r"""(async () => {
+          const settle = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const agents = [
+            { name: 'Sender', provider: 'openai', running: true, act_state: 'work', annot: { role: 'SenderRole' } },
+            { name: 'Plain', provider: 'openai', running: true, act_state: 'wait', annot: { role: '' } },
+          ];
+          document.dispatchEvent(new CustomEvent('oc:agents', { detail: { agents } }));
+          document.dispatchEvent(new CustomEvent('oc:mini-view', { detail: { mode: 'telemetry', depth: 2, mailLinks: 'keep' } }));
+          await settle();
+          const svg = document.getElementById('orrery');
+          const firstNode = svg.querySelector('[data-telemetry-node="Plain"]');
+          const firstLabel = svg.querySelector('[data-label-for="Plain"]');
+
+          let renders = 0;
+          const realRender = window.OrreryNetworkNode.render;
+          window.OrreryNetworkNode.render = function (...args) {
+            renders++;
+            return realRender.apply(this, args);
+          };
+          for (let i = 0; i < 4; i++) {
+            document.dispatchEvent(new CustomEvent('oc:agents', { detail: { agents } }));
+            await settle();
+          }
+          const unchanged = {
+            sameNode: svg.querySelector('[data-telemetry-node="Plain"]') === firstNode,
+            sameLabel: svg.querySelector('[data-label-for="Plain"]') === firstLabel,
+            renders,
+          };
+
+          // The reused group must still carry exactly one click handler.
+          let activations = 0;
+          const countActivation = event => {
+            if (event.detail && event.detail.id === 'choose') activations++;
+          };
+          document.addEventListener('oc:tour-action', countActivation);
+          firstNode.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+          await settle();
+          document.removeEventListener('oc:tour-action', countActivation);
+          renders = 0;
+
+          const working = agents.map(agent => agent.name === 'Plain'
+            ? { ...agent, act_state: 'work' } : agent);
+          document.dispatchEvent(new CustomEvent('oc:agents', { detail: { agents: working } }));
+          await settle();
+          const changedNode = svg.querySelector('[data-telemetry-node="Plain"]');
+          const changed = {
+            cls: changedNode.getAttribute('class'),
+            sameNode: changedNode === firstNode,
+            renders,
+          };
+          window.OrreryNetworkNode.render = realRender;
+          return { unchanged, changed, activations };
+        })()"""
+    )
+    assert result["unchanged"] == {"sameNode": True, "sameLabel": True, "renders": 0}
+    assert result["activations"] == 1
+    assert result["changed"]["cls"].endswith("act-work mini-agent")
+    assert result["changed"]["sameNode"] is False
+    assert result["changed"]["renders"] == 1

@@ -93,7 +93,7 @@ const queuedComets=[];
 const miniRipples=new Map();
 const mailEffects=window.OrreryMailGraphEffects;
 const miniArrivalSubjects=mailEffects.createArrivals((name,arrival)=>
-  paintMiniArrivalCaption(miniMotion.nodes.get(name),miniPositions.get(name)?.agent,arrival));
+  paintMiniArrivalCaption(telemetryNodeGroup(name),miniPositions.get(name)?.agent,arrival));
 const latestEdgeSubjects=new Map(),edgeSubjectFetches=new Map();
 let activeMailRoute=null;
 const commPairs=new Map();
@@ -4136,6 +4136,29 @@ function renderTelemetryMini({recenter=false}={}){
   telemetrySim.gspawn=nextSpawn;
   telemetrySim.structureKey=structureKey;
   telemetrySim.mounted=true;
+  const activeName=OC.activeAgent&&OC.activeAgent()||miniFocusName||'';
+
+  // Keep the groups whose name and visible state did not change. They are
+  // moved out of the way before replaceChildren() so the rebuild below cannot
+  // discard them, and handed back to buildElements from options.render.
+  const keptGroups=new Map(),keptLabels=new Map();
+  for(const [name,g] of nextMap){
+    const previous=telemetrySim.gEls?.node?.get(name);
+    const grp=previous?.grp;
+    if(!grp)continue;
+    const sig=telemetryNodeSignature(name,g,activeName);
+    if(grp.dataset?.telemetrySig!==sig)continue;
+    keptGroups.set(name,grp);
+    if(previous.lbl)keptLabels.set(name,previous.lbl);
+    else if(grp.__orreryLabel)keptLabels.set(name,grp.__orreryLabel);
+  }
+  if(topologyChanged){
+    keptGroups.clear();
+    keptLabels.clear();
+  }
+  const keptHolder=svgEl('g');
+  for(const grp of keptGroups.values())keptHolder.appendChild(grp);
+  for(const lbl of keptLabels.values())keptHolder.appendChild(lbl);
 
   // A roster or history refresh must not erase comets and ripples in flight.
   const flights=preservedMailEffects(miniSvg);
@@ -4147,7 +4170,6 @@ function renderTelemetryMini({recenter=false}={}){
     :'Telemetry physics graph');
   const focusedAgent=miniAgentName(document.activeElement);
   core.createDefs(miniSvg);
-  const activeName=OC.activeAgent&&OC.activeAgent()||miniFocusName||'';
   let telemetryPortraitIndex=0;
   telemetrySim.gEls=core.buildElements(miniSvg,nextMap,nextEdges,nextSpawn,{
     widthMultiplier:telemetrySim.lwMul,
@@ -4158,6 +4180,13 @@ function renderTelemetryMini({recenter=false}={}){
       const isSelected=isRemote
         ?Boolean(peerSelectedPartyKey&&partyKey&&partyKey===peerSelectedPartyKey)
         :((g.displayName||name)===activeName);
+      const sig=telemetryNodeSignature(name,g,activeName);
+      const kept=keptGroups.get(name);
+      if(kept){
+        // A reused group keeps the listeners from its first draw.
+        kept.dataset.telemetrySig=sig;
+        return kept;
+      }
       const baseName=telemetryBaseName(g,name);
       const desiredAvatar=telemetryNodePortraitUrl(g,name);
       if((isRemote&&hasSharedPeerPortraitHelper()&&!String(g.avatar||'').startsWith('/telemetry/peer-relay/'))||
@@ -4166,6 +4195,7 @@ function renderTelemetryMini({recenter=false}={}){
         else if(!isRemote&&baseName)g.avatar=telemetryPortraitUrl(baseName);
       }
       const grp=nodeLib.render(name,g,{selected:isSelected});
+      bindTelemetryNodeActions(grp,name);
       grp.dataset.telemetryNode=name;
       grp.dataset.agent=g.displayName||name;
       if(partyKey)grp.setAttribute('data-party-key',partyKey);
@@ -4222,22 +4252,11 @@ function renderTelemetryMini({recenter=false}={}){
       if(!miniAppearance.showRoles){
         grp.querySelectorAll('.annot-pill,.annot-lab').forEach(el=>el.remove());
       }
-      const arrival=miniArrivalSubjects.get(name);
+      const arrival=miniArrivalSubjects.get(name)||
+        miniArrivalSubjects.get(g.displayName||name);
       if(arrival)paintMiniArrivalCaption(grp,g._agent||{name:g.displayName||name},arrival);
+      grp.dataset.telemetrySig=sig;
       return grp;
-    },
-    events:{
-      click:(ev,name)=>{
-        if(telemetrySim.suppressClick){telemetrySim.suppressClick=false;return;}
-        ev.stopPropagation();
-        activateTelemetryNode(name);
-      },
-      keydown:(ev,name)=>{
-        if(ev.key==='Enter'||ev.key===' '){
-          ev.preventDefault();
-          activateTelemetryNode(name);
-        }
-      },
     },
     onEdgeClick:ev=>{
       const s=ev.currentTarget?.dataset?.s,t=ev.currentTarget?.dataset?.t;
@@ -4250,6 +4269,29 @@ function renderTelemetryMini({recenter=false}={}){
   });
   flights.forEach(flight=>miniSvg.appendChild(flight));
 
+  // A reused group brought no label text with it: the core lifted that text
+  // into a box it then removed with the rest of the old layer. Put the saved
+  // boxes back so the name (and an arrival subject below it) stays addressable.
+  if(keptLabels.size){
+    let labelLayer=telemetrySim.gEls?.labelLayer||null;
+    if(!labelLayer){
+      labelLayer=svgEl('g',{class:'node-labels-layer'});
+      miniSvg.appendChild(labelLayer);
+      telemetrySim.gEls.labelLayer=labelLayer;
+    }
+    for(const [name,box] of keptLabels){
+      labelLayer.appendChild(box);
+      const entry=telemetrySim.gEls.node.get(name);
+      if(entry)entry.lbl=box;
+    }
+  }
+  for(const [name,entry] of telemetrySim.gEls.node){
+    const box=entry?.lbl||null;
+    if(!entry?.grp)continue;
+    entry.grp.__orreryLabel=box;
+    if(box)box.__orreryNodeName=name;
+  }
+
   // Sync miniMotion positions so external callers / comets can resolve node positions.
   miniMotion.nodes.clear();
   miniMotion.states.clear();
@@ -4258,7 +4300,7 @@ function renderTelemetryMini({recenter=false}={}){
     const entry={name,x:g.x,y:g.y,tx:g.x,ty:g.y,baseX:g.x,baseY:g.y,vx:0,vy:0,opacity:1,targetOpacity:1,removing:false,agent:g._agent||{name:g.displayName||name}};
     miniMotion.states.set(name,entry);
     miniPositions.set(name,entry);
-    const el=telemetrySim.gEls?.node?.get(name)?.grp;
+    const el=telemetrySim.gEls?.node?.get(name)?.grp||keptGroups.get(name);
     if(el)miniMotion.nodes.set(name,el);
   }
   miniMotion.active=false;
@@ -5037,6 +5079,54 @@ async function seedRecentMail(){
   }catch(error){/* live oc:mail still keeps the graph current */}
 }
 
+function telemetryNodeGroup(name){
+  const key=String(name||'');
+  if(!key)return null;
+  const direct=miniMotion.nodes.get(key);
+  if(direct)return direct;
+  const entry=telemetrySim.gEls?.node?.get?.(key);
+  if(entry?.grp)return entry.grp;
+  for(const grp of miniSvg.querySelectorAll('[data-telemetry-node]')){
+    if(grp.dataset.telemetryNode===key)return grp;
+  }
+  for(const grp of miniSvg.querySelectorAll('[data-agent]')){
+    if(grp.dataset.agent===key)return grp;
+  }
+  return null;
+}
+function bindTelemetryNodeActions(grp,name){
+  grp.addEventListener('click',ev=>{
+    if(telemetrySim.suppressClick){telemetrySim.suppressClick=false;return;}
+    ev.stopPropagation();
+    activateTelemetryNode(name);
+  });
+  grp.addEventListener('keydown',ev=>{
+    if(ev.key==='Enter'||ev.key===' '){
+      ev.preventDefault();
+      activateTelemetryNode(name);
+    }
+  });
+}
+function telemetryNodeSignature(name,g,activeName){
+  const isRemote=Boolean(g.isRemote||g._agent?.isLocal===false);
+  const partyKey=g.party_key||g._agent?.party_key||'';
+  const selected=isRemote
+    ?Boolean(peerSelectedPartyKey&&partyKey&&partyKey===peerSelectedPartyKey)
+    :((g.displayName||name)===activeName);
+  const agent=g._agent||g;
+  return JSON.stringify([
+    name,g.displayName||'',g.state||'',g.actState||'',g.running!==false,
+    g.retired===true,g.present===false,roleOf(agent),
+    g.mail_status||'',g.mail_message||'',g.mail_reason||'',
+    g.provider_stall?JSON.stringify(g.provider_stall):'',
+    g.provider||'',g.model||'',g.model_raw||'',g.requested_name||'',g.deg??'',
+    g.avatar||'',telemetryNodePortraitUrl(g,name)||'',
+    Number.isFinite(Number(g.ctxUsed))?Math.round(Number(g.ctxUsed)):'',
+    partyKey,g.machineId||'',g.machineName||'',g.machineGlyph||'',
+    g.machineTone||'',JSON.stringify(g._machine||null),isRemote,selected,
+    miniAppearance.showRoles,telemetrySim.nsize,
+  ]);
+}
 function paintMiniArrivalCaption(group,agent,arrival){
   const textBlock=group?.querySelector('.orrery-caption');
   if(!textBlock){
@@ -5044,6 +5134,36 @@ function paintMiniArrivalCaption(group,agent,arrival){
     // A node without a role has no such text, so the arrival makes its own
     // and removes it again when the 2 s subject ends.
     if(!group||!miniAppearance.showRoles)return;
+    // Newer cores lift the name into g[data-label-for], leaving the medallion
+    // group without any text to hang the subject under. Put the subject in
+    // that lifted box: it is above every medallion and directly below the name.
+    const labelBox=!group.querySelector('.annot-lab')&&group.__orreryLabel
+      ?group.__orreryLabel:null;
+    if(labelBox){
+      let annot=labelBox.querySelector('.annot-lab');
+      if(!annot){
+        if(!arrival)return;
+        let below=0;
+        for(const label of labelBox.querySelectorAll('text')){
+          const y=Number(label.getAttribute('y'));
+          if(Number.isFinite(y))below=Math.max(below,y);
+        }
+        annot=svgEl('text',{
+          class:'annot-lab','data-arrival-only':'1','text-anchor':'middle',x:'0',
+          y:String(below?below+13:42),
+        });
+        labelBox.appendChild(annot);
+      }
+      if(!arrival){
+        annot.classList.remove('orrery-caption-arrival');
+        annot.remove();
+        return;
+      }
+      const count=arrival.count>1?' +'+(arrival.count-1):'';
+      annot.textContent=mailEffects.subjectLabel(arrival.subject)+count;
+      annot.classList.add('orrery-caption-arrival');
+      return;
+    }
     let annot=group.querySelector('.annot-lab');
     if(!annot){
       if(!arrival)return;
