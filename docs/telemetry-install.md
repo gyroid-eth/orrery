@@ -146,7 +146,9 @@ cd orrery-telemetry
 ./scripts/install.sh --project-key /absolute/path/to/your-project
 ```
 
-`--project-key` には、agent たちに作業させる project の絶対パスを渡します（この repository の checkout ではありません）。初回は必須で、未指定なら installer は何も書かずに停止します。2 回目以降は前回の値を `~/.agentstack/env.sh` から引き継ぐので省略できます。
+`--project-key` には、agent たちに作業させる初期フォルダの絶対パスを渡します（この repository の checkout ではありません）。初回は必須で、未指定なら installer は何も書かずに停止します。2 回目以降は前回の値を `~/.agentstack/env.sh` から引き継ぐので省略できます。
+
+新規に初期化した ORRERY Mail は最初から **instance scope**（新しい方式・1 台に 1 つの共有 Mail 名簿）で始まり、切り替え作業は不要です。既存の **project scope**（古い方式）環境は通常の更新では変更されません。切り替える場合は [project scope から instance scope へ切り替える（`agentstack-cutover`）](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.md) を参照してください。
 
 installer は変更がある場合に、Claude の MCP 登録と settings、Codex の利用者指示、Claude の利用者指示の最大4項目を確認します。指示の保存先は `$CODEX_HOME/AGENTS.md` と `$CLAUDE_CONFIG_DIR/CLAUDE.md`（既定 `~/.codex/AGENTS.md` と `~/.claude/CLAUDE.md`）です。既存の内容は marker の外に保持し、変更前の backup を残します。確認の条件と非対話時の扱いは [同意](instruction-migration.md#consent)、後から個別に入れるには [Claude Code から ORRERY Mail を使う](#claude-code-から-orrery-mail-を使えるようにする) を参照してください。
 

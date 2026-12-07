@@ -3,7 +3,9 @@
 > English version: [agentstack-mail-update.en.md](en/agentstack-mail-update.md)
 
 この文書は、すでに traffic を捌いている machine へ `agentstack_mail` の新しい
-build を出荷する手順です。同梱 service が唯一の provider になって以降
+build を出荷する手順です。build の更新は導入済みの Mail スコープ（新しい方式の **instance scope**、または古い方式の **project scope**）を維持します。既存の **project scope** 環境を **instance scope** へ切り替える場合は [project scope から instance scope へ切り替える（`agentstack-cutover`）](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.md) を参照してください。
+
+同梱 service が唯一の provider になって以降
 `scripts/install.sh` が管理している配置を前提にしています。それ以前に
 `cutover-maintenance/` の下で手作業していた配置は過去のものです。installer が
 書くものはそれを読みませんが、かつてそれを使った machine には unit や pointer

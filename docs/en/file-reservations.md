@@ -2,7 +2,7 @@
 
 File reservations prevent parallel agents in the same project from editing the same file at the same time and overwriting each other's changes.
 
-The reservation registry (in ORRERY Mail) is shared across harnesses, so reservations held by Claude Code, Codex, and other agents are mutually visible.
+The reservation registry (in ORRERY Mail) is shared across the entire Mail instance in **instance scope** (new)—or across a project in legacy **project scope**—so reservations held by Claude Code, Codex, and other agents are mutually visible.
 
 ## How agents reserve, renew, and release files
 
@@ -10,7 +10,7 @@ The reservation registry (in ORRERY Mail) is shared across harnesses, so reserva
 2. **Renew while working**: Every reservation has a time-to-live (TTL) so abandoned leases expire automatically. When work runs long, the agent extends the lease as needed (`renew_reservations`).
 3. **Release when done**: After finishing edits, the agent releases its reservations (`release_reservations` on a bound proxy, `release_file_reservations` on a direct connection). Children launched with `/delegate` also release their reservations during exit cleanup.
 
-Protected folders cover the launch working directory plus any configured extras. You can inspect, check, add, or remove folders in Cockpit under **Settings → Protected folders**; changes apply on the next tool call without restarting agents.
+In **instance scope** (new), protected folders are stored in `$AGENTSTACK_HOME/protected-roots.json` (in legacy **project scope**, they cover the launch working directory plus configured extras). You can inspect, check, add, or remove folders in Cockpit under **Settings → Protected folders**; changes apply on the next tool call without restarting agents.
 
 ### Behavior by harness
 

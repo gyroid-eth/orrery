@@ -551,7 +551,7 @@ When it is done, press `Ctrl-C` in the window running the cockpit, and run `./sc
 - At the end, it shows the orrery-telemetry version and the cockpit commit.
 - It stops with the reason, changing nothing, in any of these cases: uncommitted changes, untracked files the update would overwrite, a branch that cannot be fast-forwarded, or a remote it cannot reach.
 - If orrery-telemetry's `install.sh` fails, the cockpit is not updated.
-- `./scripts/update.sh --dry-run` only shows what it would do and changes nothing. It also prints Telemetry's `agentstack-scope-migrate plan` preflight for the project → instance migration (read-only; no switch is performed). An `AGENTSTACK_MAIL_DB` from the shell is passed as `--mail-db`.
+- `./scripts/update.sh --dry-run` only shows what it would do and changes nothing. Fresh installations start in **instance scope** (new). On existing **project scope** (legacy) installations, it prints Telemetry's `agentstack-scope-migrate plan` preflight (read-only; no switch is performed). To switch an existing install, use [`agentstack-cutover`](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.en.md). An `AGENTSTACK_MAIL_DB` from the shell is passed as `--mail-db`.
 - If `bridge/requirements.txt` has changed, `start-cockpit.sh` installs the packages again the next time you start it.
 - If the dashboard does not answer, check it with `~/.agentstack/bin/agentstack-doctor` and start it with `~/.agentstack/dashboard/agentctl.sh start`.
 - To update by hand, run `git pull` and `./scripts/install.sh` in orrery-telemetry, then `git pull` in the cockpit. The Codex plugin refresh is in [Codex App integration](codex-app.md).
