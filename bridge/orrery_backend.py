@@ -812,6 +812,27 @@ def _announce_listener(message: str) -> None:
     print(message, flush=True)
 
 
+def _record_when_listening(app):
+    """Record this generation only after aiohttp has bound the port.
+
+    run_app calls its print hook after every site is listening. Recording here
+    (instead of before run_app) keeps a second launch that cannot bind from
+    overwriting the running backend's record. aiohttp freezes the cleanup
+    signal when the app starts, so the async cleanup is registered up front;
+    its PID check leaves another generation's record alone.
+    """
+    async def remove_record(_app):
+        cockpit_service.remove_service_record(pid=os.getpid())
+
+    app.on_cleanup.append(remove_record)
+
+    def announce(message: str) -> None:
+        _announce_listener(message)
+        cockpit_service.write_service_record()
+
+    return announce
+
+
 def _checkout_commit() -> str:
     """The commit this backend was started from ("" outside a git checkout)."""
     try:
@@ -6948,15 +6969,12 @@ def main(argv: list[str]) -> int:
     app = create_app(tmux_bin, mobile_input_enabled=args.enable_mobile_terminal,
                      conversation_image_roots=args.conversation_image_root,
                      conversation_workspace_roots=args.conversation_workspace_root)
-    record = cockpit_service.write_service_record()
-    if record is not None:
-        app.on_cleanup.append(lambda _app: cockpit_service.remove_service_record(pid=os.getpid()))
     with contextlib.suppress(KeyboardInterrupt):
         web.run_app(
             app,
             host=args.host,
             port=args.port,
-            print=_announce_listener,
+            print=_record_when_listening(app),
         )
     return 0
 

@@ -35,11 +35,13 @@ STARTUP_KEYS = ('AGENTSTACK_RUNTIME_MODE', 'AGENTSTACK_FRESH_CLIENT_CONTEXT',
 # The same three groups the desktop launcher and start-cockpit.sh apply: a
 # terminal/agent session leaves these behind, and the Tauri side declares the
 # same lists. Keeping them here lets Python code record the same generation
-# instead of inventing a second definition.
+# instead of inventing a second definition. CODEX_HOME is only a session value
+# when it names an agent-spawned child's private Codex home; the launcher and
+# the record check both test the value before treating it as inherited.
 INHERITED_SESSION_ENV = (
     'TMUX', 'TMUX_PANE', 'LC_ALL', 'AGENT_NAME', 'CLAUDECODE',
-    'MCP_AGENT_MAIL_TOKEN', 'PARENT_AGENT', 'PROJECT_KEY', 'PYTHONPATH',
-    'VIRTUAL_ENV',
+    'MCP_AGENT_MAIL_TOKEN', 'CHILD_REGISTRATION_TOKEN', 'PARENT_AGENT',
+    'PROJECT_KEY', 'PYTHONPATH', 'VIRTUAL_ENV', 'CODEX_HOME',
 )
 SESSION_MARKER_ENV = ('AGENT_NAME', 'CLAUDECODE', 'TMUX')
 SESSION_CONDITIONAL_ENV = (
@@ -48,6 +50,21 @@ SESSION_CONDITIONAL_ENV = (
     'AGENTSTACK_GLOBAL_SERVER_CONFIG', 'AGENTSTACK_PROJECT_KEY', 'TMUX_TMPDIR',
     'AGENTSTACK_HOME',
 )
+
+
+def child_codex_home(value):
+    """Whether a CODEX_HOME path is an agent-spawned child's private home.
+
+    The launchers give a Codex child either ``child-agents/<name>.codex-home``
+    or ``clients/<id>/providers/codex`` (the fresh provider home). A user's own
+    ``CODEX_HOME`` (``~/.codex`` or a custom directory) never has that shape,
+    so it stays an ordinary setting instead of being reported as session state.
+    """
+    if not value: return False
+    path = Path(value)
+    return ((path.name.endswith('.codex-home') and path.parent.name == 'child-agents')
+            or (path.name == 'codex' and path.parent.name == 'providers'
+                and path.parent.parent.parent.name == 'clients'))
 
 
 def utf8_ctype(platform=None):
