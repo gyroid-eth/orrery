@@ -21,8 +21,10 @@
   var MACHINE_GROUP_ATTR = 'data-peer-machine-group';
   var LOCAL_BADGE_ATTR = 'data-peer-local-badge';
   var COLLISION_ATTR = 'data-peer-name-collision';
+  var PINNED_ROW_ATTR = 'data-peer-pinned';
   var STYLE_ID = 'peer-agents-styles';
   var OPEN_STORAGE_KEY = 'oc-peer-rail-open';
+  var PINNED_STORAGE_KEY = 'oc-pinned-agents';
   var CONTEXT_HOT_PERCENT = 65;
 
   var ALLOWED_REMOTE_ACTIONS = Object.freeze(['mail_open', 'mail_send']);
@@ -81,40 +83,51 @@
 
   var ROSTER_CSS = [
     '/* Collapsible per-machine peer groups and local-style remote agent cards. */',
+    '@keyframes spin{to{transform:rotate(360deg);}}',
     '.peer-machine-group{',
-    '  display:flex;flex-direction:column;gap:2px;margin:4px 0 2px;min-width:0;',
+    '  display:flex;flex-direction:column;gap:2px;margin:10px 0 2px;min-width:0;',
+    '  --peer-tone-color:var(--cloud-ink,#68b6d6);--peer-ring-color:var(--peer-tone-color);',
     '}',
-    '.peer-machine-group.tone-local,.peer-machine-header.tone-local{--cloud-rgb:242,182,90;--cloud-ink:#f2b65a;}',
-    '.peer-machine-group.tone-peer-a,.peer-machine-header.tone-peer-a{--cloud-rgb:104,182,214;--cloud-ink:#68b6d6;}',
-    '.peer-machine-group.tone-peer-b,.peer-machine-header.tone-peer-b{--cloud-rgb:174,146,224;--cloud-ink:#ae92e0;}',
-    '.peer-machine-group.tone-peer-c,.peer-machine-header.tone-peer-c{--cloud-rgb:218,134,168;--cloud-ink:#da86a8;}',
-    'html[data-color-theme="light"] .peer-machine-group.tone-local,html[data-color-theme="light"] .peer-machine-header.tone-local{--cloud-ink:#8a5608;}',
-    'html[data-color-theme="light"] .peer-machine-group.tone-peer-a,html[data-color-theme="light"] .peer-machine-header.tone-peer-a{--cloud-ink:#1b6582;}',
-    'html[data-color-theme="light"] .peer-machine-group.tone-peer-b,html[data-color-theme="light"] .peer-machine-header.tone-peer-b{--cloud-ink:#5a3c96;}',
-    'html[data-color-theme="light"] .peer-machine-group.tone-peer-c,html[data-color-theme="light"] .peer-machine-header.tone-peer-c{--cloud-ink:#91325a;}',
+    '.peer-machine-group.tone-local,.peer-machine-header.tone-local,.agent.peer-agent.tone-local,.peer-pinned-machine.tone-local{--cloud-rgb:242,182,90;--cloud-ink:#f2b65a;--peer-tone-color:var(--cloud-ink);--peer-ring-color:var(--peer-tone-color);}',
+    '.peer-machine-group.tone-peer-a,.peer-machine-header.tone-peer-a,.agent.peer-agent.tone-peer-a,.peer-pinned-machine.tone-peer-a{--cloud-rgb:104,182,214;--cloud-ink:#68b6d6;--peer-tone-color:var(--cloud-ink);--peer-ring-color:var(--peer-tone-color);}',
+    '.peer-machine-group.tone-peer-b,.peer-machine-header.tone-peer-b,.agent.peer-agent.tone-peer-b,.peer-pinned-machine.tone-peer-b{--cloud-rgb:174,146,224;--cloud-ink:#ae92e0;--peer-tone-color:var(--cloud-ink);--peer-ring-color:var(--peer-tone-color);}',
+    '.peer-machine-group.tone-peer-c,.peer-machine-header.tone-peer-c,.agent.peer-agent.tone-peer-c,.peer-pinned-machine.tone-peer-c{--cloud-rgb:218,134,168;--cloud-ink:#da86a8;--peer-tone-color:var(--cloud-ink);--peer-ring-color:var(--peer-tone-color);}',
+    'html[data-color-theme="light"] .peer-machine-group.tone-local,html[data-color-theme="light"] .peer-machine-header.tone-local,html[data-color-theme="light"] .agent.peer-agent.tone-local,html[data-color-theme="light"] .peer-pinned-machine.tone-local{--cloud-ink:#8a5608;}',
+    'html[data-color-theme="light"] .peer-machine-group.tone-peer-a,html[data-color-theme="light"] .peer-machine-header.tone-peer-a,html[data-color-theme="light"] .agent.peer-agent.tone-peer-a,html[data-color-theme="light"] .peer-pinned-machine.tone-peer-a{--cloud-ink:#1b6582;}',
+    'html[data-color-theme="light"] .peer-machine-group.tone-peer-b,html[data-color-theme="light"] .peer-machine-header.tone-peer-b,html[data-color-theme="light"] .agent.peer-agent.tone-peer-b,html[data-color-theme="light"] .peer-pinned-machine.tone-peer-b{--cloud-ink:#5a3c96;}',
+    'html[data-color-theme="light"] .peer-machine-group.tone-peer-c,html[data-color-theme="light"] .peer-machine-header.tone-peer-c,html[data-color-theme="light"] .agent.peer-agent.tone-peer-c,html[data-color-theme="light"] .peer-pinned-machine.tone-peer-c{--cloud-ink:#91325a;}',
     '.peer-machine-header{',
     '  display:flex;align-items:center;gap:6px;width:100%;min-width:0;box-sizing:border-box;',
-    '  padding:5px 8px;border:1px solid rgba(var(--cloud-rgb,104,182,214),.26);border-radius:8px;',
-    '  background:rgba(var(--cloud-rgb,104,182,214),.08);color:var(--ink,#eee);',
-    '  font:500 calc(var(--left-text-size,13px) * 12 / 13)/1.25 var(--rail-sans,system-ui,sans-serif);',
-    '  text-align:left;cursor:pointer;transition:background .15s,border-color .15s;',
+    '  padding:6px 6px 4px;border:0;border-radius:0;',
+    '  background:transparent;color:var(--peer-tone-color,var(--cloud-ink,#68b6d6));',
+    '  font-family:var(--serif,Georgia,serif);',
+    '  font-size:calc(var(--left-text-size,13px) * 13 / 13);',
+    '  font-weight:500;line-height:1.25;letter-spacing:.01em;',
+    '  text-align:left;cursor:pointer;transition:opacity .15s,color .15s;',
     '  white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;',
     '}',
     '.peer-machine-header:hover,.peer-machine-header:focus-visible{',
-    '  background:rgba(var(--cloud-rgb,104,182,214),.15);',
-    '  border-color:rgba(var(--cloud-rgb,104,182,214),.52);outline:none;',
+    '  background:transparent;border:0;outline:none;',
     '}',
-    '.peer-machine-header:focus-visible{box-shadow:0 0 0 2px rgba(var(--cloud-rgb,104,182,214),.3);}',
+    '.peer-machine-header:focus-visible{',
+    '  outline:1px solid var(--amber,#d9a441);outline-offset:1px;border-radius:4px;',
+    '}',
     '.peer-machine-group.is-offline > .peer-machine-header{opacity:.72;}',
     '.peer-machine-chevron{',
-    '  flex:none;width:11px;text-align:center;color:var(--ink-dim,#b8b8b8);',
-    '  font-size:11px;line-height:1;',
+    '  flex:none;margin-left:auto;width:11px;text-align:center;color:var(--ink-dim,#b8b8b8);',
+    '  font-family:var(--rail-sans,system-ui,sans-serif);font-size:11px;line-height:1;',
+    '  opacity:0;transition:opacity .15s;',
+    '}',
+    '.peer-machine-header:hover .peer-machine-chevron,.peer-machine-header:focus-visible .peer-machine-chevron,.peer-machine-header[aria-expanded="true"] .peer-machine-chevron{',
+    '  opacity:1;',
     '}',
     '.peer-machine-glyph{',
-    '  flex:none;color:var(--cloud-ink,#68b6d6);font-size:12px;line-height:1;',
+    '  flex:none;color:var(--peer-tone-color,var(--cloud-ink,#68b6d6));',
+    '  font-family:var(--serif,Georgia,serif);font-size:calc(var(--left-text-size,13px) * 12 / 13);line-height:1;',
     '}',
     '.peer-machine-name{',
-    '  flex:1 1 auto;min-width:0;font-weight:600;color:var(--ink,#eee);',
+    '  flex:0 1 auto;min-width:0;font-family:var(--serif,Georgia,serif);font-weight:600;',
+    '  color:var(--peer-tone-color,var(--cloud-ink,#68b6d6));',
     '  white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;',
     '}',
     '.peer-machine-issue,.peer-issue-icon{',
@@ -123,34 +136,43 @@
     '}',
     '.peer-machine-issue svg,.peer-issue-icon svg{width:13px;height:13px;display:block;}',
     '.peer-machine-counts{',
-    '  display:inline-flex;align-items:center;gap:6px;flex:none;margin-left:auto;',
-    '  font-variant-numeric:tabular-nums;',
+    '  display:inline-flex;align-items:center;gap:4px;flex:none;margin-left:2px;',
+    '  font-family:var(--rail-sans,system-ui,sans-serif);',
+    '  font-size:calc(var(--left-text-size,13px) * 11 / 13);font-weight:500;',
+    '  font-variant-numeric:tabular-nums;color:var(--ink-faint,var(--ink-dim,#9a9384));',
     '}',
     '.peer-machine-working{',
-    '  display:inline-flex;align-items:center;gap:4px;',
-    '  color:var(--ink-dim,#b8b8b8);font-size:11px;font-weight:500;',
+    '  display:inline-flex;align-items:center;gap:3px;',
+    '  color:var(--ink-dim,#b8b8b8);font-weight:500;',
     '}',
     '.peer-machine-working-dot{',
-    '  width:6px;height:6px;border-radius:50%;background:var(--amber,#f2b65a);flex:none;',
+    '  width:5px;height:5px;border-radius:50%;background:var(--amber,#f2b65a);flex:none;',
     '}',
-    '.peer-machine-total{',
-    '  display:inline-flex;align-items:center;justify-content:center;min-width:18px;',
-    '  padding:1px 6px;border-radius:999px;',
-    '  background:rgba(var(--cloud-rgb,104,182,214),.16);',
-    '  color:var(--cloud-ink,#68b6d6);font-size:11px;font-weight:600;',
-    '}',
-    '.peer-machine-body{display:flex;flex-direction:column;gap:2px;padding-left:6px;min-width:0;}',
+    '.peer-machine-count-sep{color:var(--ink-faint,#8a8478);}',
+    '.peer-machine-total{color:var(--ink-dim,#b8b8b8);font-weight:500;}',
+    '.peer-machine-body{display:flex;flex-direction:column;gap:2px;padding-left:0;min-width:0;}',
     '.peer-machine-body[hidden]{display:none;}',
     '.agent.peer-agent{',
     '  position:relative;display:grid;grid-template-columns:34px minmax(0,1fr) auto;',
     '  align-items:center;gap:8px;box-sizing:border-box;min-height:52px;',
-    '  margin:0;padding:6px;border:0;border-radius:8px;background:transparent;cursor:default;',
+    '  margin:0;padding:6px 26px 6px 6px;border:0;border-radius:8px;background:transparent;cursor:default;',
     '}',
     '.agent.peer-agent:hover{background:rgb(var(--theme-ink-rgb,255 255 255) / .05);}',
     '.agent.peer-agent:focus-within{outline:1px solid var(--amber,#d9a441);outline-offset:1px;}',
     '.agent.peer-agent.is-offline{opacity:.56;}',
     '.agent.peer-agent > .medal{position:relative;width:34px;height:34px;flex:none;}',
-    '.agent.peer-agent > .medal .ring{position:absolute;inset:-2px;border-radius:50%;border:1.5px solid var(--hair,rgba(127,127,127,.4));}',
+    '.agent.peer-agent > .medal .ring{position:absolute;inset:-2px;border-radius:50%;border:1.5px solid var(--peer-ring-color,var(--cloud-ink,var(--hair,rgba(127,127,127,.4))));}',
+    '.agent.peer-agent.sel > .medal .ring{border-color:var(--amber,#f2b65a);}',
+    '.agent.peer-agent > .medal .roster-motion-ring{display:none;}',
+    '.agent.peer-agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{',
+    '  display:block;position:absolute;inset:-2px;border:1.5px solid transparent;border-radius:50%;',
+    '  border-top-color:var(--amber,#f2b65a);border-right-color:var(--amber,#f2b65a);pointer-events:none;',
+    '  animation:spin var(--decode-spin,2.8s) linear infinite;',
+    '  box-shadow:0 0 0 1px rgb(var(--theme-accent-rgb,242 182 90) / var(--decode-glow,0));',
+    '}',
+    '@media (prefers-reduced-motion:reduce){',
+    '  .agent.peer-agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{animation-play-state:paused;box-shadow:none;}',
+    '}',
     '.agent.peer-agent > .medal .face{',
     '  position:absolute;inset:0;border-radius:50%;overflow:hidden;display:grid;place-items:center;',
     '  font-family:var(--serif,Georgia,serif);font-size:15px;font-weight:500;',
@@ -167,13 +189,23 @@
     '.agent.peer-agent > .medal .provider-badge .provider-logo{height:11px;width:auto;max-width:15px;object-fit:contain;opacity:.88;}',
     '.agent.peer-agent > .medal .provider-badge.local-provider-badge{background:none;border:0;border-radius:0;}',
     '.agent.peer-agent > .cbody{min-width:0;display:flex;flex-direction:column;gap:2px;}',
-    '.agent.peer-agent .crow1{display:flex;align-items:center;gap:5px;min-width:0;}',
+    '.agent.peer-agent .crow1{display:flex;align-items:center;flex-wrap:wrap;gap:5px;min-width:0;}',
     '.agent.peer-agent .cname{',
     '  flex:0 1 auto;min-width:0;color:var(--ink,#eee);',
     '  font-family:var(--serif,Georgia,serif);font-size:calc(var(--left-text-size,13px) * 16 / 13);',
     '  font-weight:500;line-height:1.15;letter-spacing:.01em;',
     '  white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;',
     '}',
+    '.agent.peer-agent .peer-pinned-machine{',
+    '  display:inline-flex;align-items:baseline;gap:3px;flex:0 1 auto;min-width:0;max-width:100%;',
+    '  padding:1px 6px;border-radius:999px;',
+    '  border:1px solid color-mix(in srgb,var(--peer-tone-color,var(--cloud-ink,#68b6d6)) 42%,transparent);',
+    '  background:color-mix(in srgb,var(--peer-tone-color,var(--cloud-ink,#68b6d6)) 12%,transparent);',
+    '  color:var(--peer-tone-color,var(--cloud-ink,#68b6d6));',
+    '  font:500 calc(var(--left-text-size,13px) * 9.5 / 13)/1.25 var(--rail-sans,system-ui,sans-serif);',
+    '  white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;',
+    '}',
+    '.agent.peer-agent .peer-pinned-machine-glyph{flex:none;line-height:1;}',
     '.agent.peer-agent .roster-role{',
     '  min-width:0;color:var(--ink-dim,#b8b8b8);',
     '  font:var(--left-text-size,13px)/1.3 var(--rail-sans,system-ui,sans-serif);',
@@ -227,7 +259,20 @@
     '}',
     '.agent.peer-agent.stalled .agent-status{background:var(--amber,#d9a441);border-color:var(--amber,#d9a441);}',
     '.agent.peer-agent.is-offline .agent-status{border-color:var(--hair,rgba(127,127,127,.45));}',
-    '.agent.peer-agent:is(:hover,:focus-within) .agent-status{opacity:1;}',
+    '.agent.peer-agent:is(:hover,:focus-within,.pinned) .agent-status{opacity:1;}',
+    '.agent.peer-agent .pin-toggle{',
+    '  position:absolute;right:0;top:50%;translate:0 -50%;width:24px;height:24px;display:grid;place-items:center;',
+    '  padding:0;border:0;border-radius:5px;background:transparent;color:var(--ink-faint,#8a8478);',
+    '  opacity:0;cursor:pointer;transition:opacity .16s,background .16s,color .16s;',
+    '}',
+    '.agent.peer-agent .pin-toggle svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round;}',
+    '.agent.peer-agent:hover .pin-toggle,.agent.peer-agent:focus-within .pin-toggle{opacity:1;background:rgb(var(--theme-ink-rgb,255 255 255) / .06);color:var(--ink,#eee);outline:none;}',
+    '.agent.peer-agent.pinned .pin-toggle{opacity:1;color:var(--ink,#eee);}',
+    '.agent.peer-agent.pinned .pin-toggle svg{fill:currentColor;}',
+    '.agent.peer-agent.pinned-boundary{margin-bottom:9px;}',
+    '.agent.peer-agent.pinned-boundary::after{',
+    '  content:"";position:absolute;left:10px;right:10px;bottom:-9px;border-bottom:1px solid var(--hair,rgba(127,127,127,.4));pointer-events:none;',
+    '}',
     '.agent .peer-local-badge{',
     '  display:inline-flex;align-items:baseline;gap:3px;flex:0 1 auto;min-width:0;max-width:100%;',
     '  padding:1px 6px;border:1px solid var(--hair,rgba(127,127,127,.45));border-radius:999px;',
@@ -237,13 +282,13 @@
     '}',
     '.agent .peer-local-badge-glyph{flex:none;line-height:1;}',
     '@media (max-width:560px){',
-    '  .agent.peer-agent{grid-template-columns:28px minmax(0,1fr) auto;gap:6px;padding:6px 4px;}',
+    '  .agent.peer-agent{grid-template-columns:28px minmax(0,1fr) auto;gap:6px;padding:6px 26px 6px 4px;}',
     '  .agent.peer-agent > .medal{width:28px;height:28px;}',
     '  .agent.peer-agent > .medal .face{font-size:13px;}',
     '  .agent.peer-agent .peer-action{width:30px;height:30px;}',
     '}',
     '@media (max-width:380px){',
-    '  .agent.peer-agent{grid-template-columns:28px minmax(0,1fr);grid-template-areas:"medal body" "trail trail";}',
+    '  .agent.peer-agent{grid-template-columns:28px minmax(0,1fr);grid-template-areas:"medal body" "trail trail";padding:6px 26px 6px 4px;}',
     '  .agent.peer-agent > .medal{grid-area:medal;}',
     '  .agent.peer-agent > .cbody{grid-area:body;}',
     '  .agent.peer-agent > .peer-trail{grid-area:trail;justify-content:flex-end;}',
@@ -363,8 +408,91 @@
     return writeOpenMap(map, storage);
   }
 
+  function readPinnedList(storage){
+    var store = safeStorage(storage);
+    if(!store || typeof store.getItem !== 'function') return [];
+    try{
+      var raw = store.getItem(PINNED_STORAGE_KEY);
+      if(!raw) return [];
+      var parsed = JSON.parse(raw);
+      if(!Array.isArray(parsed)) return [];
+      return parsed.filter(function(item){ return typeof item === 'string' && item; });
+    }catch(_){
+      return [];
+    }
+  }
+
+  function writePinnedList(list, storage){
+    var store = safeStorage(storage);
+    if(!store || typeof store.setItem !== 'function') return false;
+    try{
+      store.setItem(PINNED_STORAGE_KEY, JSON.stringify(Array.isArray(list) ? list : []));
+      return true;
+    }catch(_){
+      return false;
+    }
+  }
+
+  function resolvePinnedSet(ctx, storage){
+    var set = new Set();
+    var fromCtx = ctx && ctx.pinnedAgents;
+    if(fromCtx && typeof fromCtx[Symbol.iterator] === 'function'){
+      fromCtx.forEach ? fromCtx.forEach(function(item){ if(typeof item === 'string' && item) set.add(item); }) : null;
+      if(!fromCtx.forEach && Array.isArray(fromCtx)){
+        for(var c = 0; c < fromCtx.length; c++){
+          if(typeof fromCtx[c] === 'string' && fromCtx[c]) set.add(fromCtx[c]);
+        }
+      }
+      return set;
+    }
+    if(root && root.OC && root.OC.peer && typeof root.OC.peer.pinnedAgents === 'function'){
+      try{
+        var fromPeer = root.OC.peer.pinnedAgents();
+        if(fromPeer && typeof fromPeer.forEach === 'function'){
+          fromPeer.forEach(function(item){ if(typeof item === 'string' && item) set.add(item); });
+          return set;
+        }
+      }catch(_){/* fall back to localStorage */}
+    }
+    var list = readPinnedList(storage);
+    for(var i = 0; i < list.length; i++){
+      set.add(list[i]);
+    }
+    return set;
+  }
+
+  function safeCssColor(value){
+    if(typeof value !== 'string') return '';
+    var trimmed = value.trim();
+    if(!trimmed || trimmed.length > 64) return '';
+    if(/[;{}<>]/.test(trimmed) || /url\s*\(/i.test(trimmed)) return '';
+    return trimmed;
+  }
+
+  function applyMachineColorStyle(node, color){
+    if(!node || !node.style || typeof node.style.setProperty !== 'function') return;
+    if(color){
+      node.style.setProperty('--peer-tone-color', color);
+      node.style.setProperty('--peer-ring-color', color);
+    }else if(typeof node.style.removeProperty === 'function'){
+      node.style.removeProperty('--peer-tone-color');
+      node.style.removeProperty('--peer-ring-color');
+    }
+  }
+
   function baseAgentName(name){
     return String(name || '').replace(/@[^@\s]+$/, '').trim();
+  }
+
+  function pinKeyFor(agent){
+    if(!agent || typeof agent !== 'object') return '';
+    var base = baseAgentName(agent.name || agent.rawName || '');
+    if(!base) return '';
+    var machine = String(agent.machineSlug || agent.machineName || agent.machineId || '').trim();
+    if(!machine && agent.raw){
+      machine = String(agent.raw.machine_slug || agent.raw.machine_name || agent.raw.machine_id || '').trim();
+    }
+    return machine ? (base + '@' + machine) : base;
   }
 
   function normalizePattern(value){
@@ -463,23 +591,23 @@
     return '';
   }
 
+  function isWorkingAgent(agent){
+    if(!agent || agent.running === false) return false;
+    var state = String(agent.act_state || '').trim().toLowerCase();
+    return agent.working === true || state === 'work' || state === 'working';
+  }
+
   function presenceInfo(agent){
     if(agent && agent.running === false){
       return { key: 'offline', glyph: '\u25CB', text: 'Offline', aria: 'Agent is offline' };
     }
-    if(agent && agent.running === true){
-      if(agent.act_state === 'work'){
-        return { key: 'working', glyph: '\u25CF', text: 'Working', aria: 'Agent is working' };
-      }
-      if(agent.act_state === 'ask' || agent.act_state === 'question'){
-        return { key: agent.act_state, glyph: '\u25CF', text: 'Needs your input', aria: 'Agent needs your input' };
-      }
-      if(agent.act_state === 'stalled'){
-        return { key: 'stalled', glyph: '\u25D0', text: 'Stalled', aria: 'Agent is stalled' };
-      }
-      return { key: 'waiting', glyph: '\u25D0', text: 'Waiting', aria: 'Agent is waiting' };
+    if(agent && (agent.act_state === 'ask' || agent.act_state === 'question')){
+      return { key: agent.act_state, glyph: '\u25CF', text: 'Needs your input', aria: 'Agent needs your input' };
     }
-    if(agent && agent.act_state === 'work'){
+    if(agent && agent.running === true && agent.act_state === 'stalled'){
+      return { key: 'stalled', glyph: '\u25D0', text: 'Stalled', aria: 'Agent is stalled' };
+    }
+    if(isWorkingAgent(agent)){
       return { key: 'working', glyph: '\u25CF', text: 'Working', aria: 'Agent is working' };
     }
     return { key: 'waiting', glyph: '\u25D0', text: 'Waiting', aria: 'Agent is waiting' };
@@ -551,6 +679,8 @@
       var meta = {
         machineId: primaryId,
         machineName: String(machine.name || 'Remote machine'),
+        machineSlug: String(machine.slug || machine.name || primaryId).trim(),
+        machineColor: safeCssColor(machine.color),
         glyph: glyph,
         glyphId: glyphId,
         toneToken: toneToken,
@@ -615,6 +745,7 @@
       if(local && local.name) localNames[baseAgentName(local.name)] = true;
     }
 
+    var pinnedSet = resolvePinnedSet(ctx, opts.storage);
     var agentsByMachine = Object.create(null);
     var seenKeys = Object.create(null);
     var sourceAgents = Array.isArray(snapshot.agents) ? snapshot.agents : [];
@@ -643,6 +774,8 @@
         workDisp: String(agent.work_disp || ''),
         machineId: machineMeta.machineId,
         machineName: machineMeta.machineName,
+        machineSlug: machineMeta.machineSlug,
+        machineColor: machineMeta.machineColor,
         machineGlyph: machineMeta.glyph,
         machineGlyphId: machineMeta.glyphId,
         machineTone: machineMeta.toneToken,
@@ -656,25 +789,36 @@
         synthetic: agent.synthetic !== false,
         raw: agent,
       };
+      remoteEntry.pinKey = pinKeyFor(remoteEntry);
+      remoteEntry.pinned = Boolean(remoteEntry.pinKey && pinnedSet.has(remoteEntry.pinKey));
       if(!agentsByMachine[machineMeta.machineId]) agentsByMachine[machineMeta.machineId] = [];
       agentsByMachine[machineMeta.machineId].push(remoteEntry);
     }
 
     var machineGroups = [];
     var remoteAgents = [];
+    var pinnedRemoteAgents = [];
     for(var g = 0; g < remoteMachinesOrder.length; g++){
       var mMeta = remoteMachinesOrder[g];
       var groupAgents = agentsByMachine[mMeta.machineId] || [];
       // Preserve online empty remote machines, and any remote machine with agents.
       if(groupAgents.length === 0 && mMeta.machineOffline) continue;
       var workingCount = 0;
+      var unpinnedAgents = [];
       for(var ga = 0; ga < groupAgents.length; ga++){
-        if(groupAgents[ga].running === true && groupAgents[ga].actState === 'work') workingCount++;
+        if(presenceInfo(groupAgents[ga].raw).key === 'working') workingCount++;
         remoteAgents.push(groupAgents[ga]);
+        if(groupAgents[ga].pinned){
+          pinnedRemoteAgents.push(groupAgents[ga]);
+        }else{
+          unpinnedAgents.push(groupAgents[ga]);
+        }
       }
       machineGroups.push({
         machineId: mMeta.machineId,
         machineName: mMeta.machineName,
+        machineSlug: mMeta.machineSlug,
+        machineColor: mMeta.machineColor,
         glyph: mMeta.glyph,
         glyphId: mMeta.glyphId,
         toneToken: mMeta.toneToken,
@@ -682,6 +826,7 @@
         machineOffline: mMeta.machineOffline,
         directoryStale: mMeta.directoryStale,
         agents: groupAgents,
+        unpinnedAgents: unpinnedAgents,
         totalCount: groupAgents.length,
         workingCount: workingCount,
         synthetic: mMeta.synthetic && groupAgents.every(function(a){ return a.synthetic !== false; }),
@@ -704,6 +849,7 @@
       reason: 'enabled',
       snapshot: snapshot,
       remoteAgents: remoteAgents,
+      pinnedRemoteAgents: pinnedRemoteAgents,
       machineGroups: machineGroups,
       collisions: collisions,
       localMachine: localMachine,
@@ -793,28 +939,87 @@
     return button;
   }
 
-  function createRemoteRow(doc, api, agent){
+  function toggleRemotePin(agent, options){
+    var opts = options || {};
+    var pinKey = agent.pinKey || pinKeyFor(agent);
+    if(!pinKey) return false;
+    var baseName = baseAgentName(agent.name);
+    var displayLabel = maskText(baseName) + '@' + maskText(agent.machineSlug || agent.machineName || '');
+    if(root && root.OC && root.OC.peer && typeof root.OC.peer.togglePinned === 'function'){
+      return Boolean(root.OC.peer.togglePinned(pinKey, displayLabel));
+    }
+    var list = readPinnedList(opts.storage);
+    var idx = list.indexOf(pinKey);
+    var nextPinned = idx < 0;
+    if(nextPinned) list.push(pinKey);
+    else list.splice(idx, 1);
+    writePinnedList(list, opts.storage);
+    if(typeof opts.onPinToggle === 'function'){
+      opts.onPinToggle(pinKey, nextPinned);
+    }else if(opts.renderContext){
+      render(opts.renderContext);
+    }
+    return nextPinned;
+  }
+
+  function createPinnedMachineBadge(doc, agent){
+    var badge = el(doc, 'span', 'peer-pinned-machine tone-' + (agent.machineTone || 'peer-a'));
+    var displayMachine = maskText(agent.machineName);
+    setAttr(badge, 'data-peer-pinned-machine', agent.machineName || '');
+    setAttr(badge, 'title', displayMachine);
+    setAttr(badge, 'aria-label', 'on ' + displayMachine);
+    if(agent.machineColor) applyMachineColorStyle(badge, agent.machineColor);
+    var glyph = el(doc, 'span', 'peer-pinned-machine-glyph', agent.machineGlyph || '\u25B2');
+    setAttr(glyph, 'aria-hidden', 'true');
+    badge.appendChild(glyph);
+    badge.appendChild(el(doc, 'span', 'peer-pinned-machine-name', displayMachine));
+    return badge;
+  }
+
+  function createRemoteRow(doc, api, agent, options){
+    var opts = options || {};
+    var isPinned = typeof opts.isPinned === 'boolean' ? opts.isPinned : Boolean(agent.pinned);
     var row = doc.createElement('div');
     var isSynthetic = !(agent.raw && agent.raw.synthetic === false);
     var presence = presenceInfo(agent.raw);
     var offline = presence.key === 'offline';
-    var stateClasses = ['agent', 'peer-agent'];
+    var stateClasses = ['agent', 'peer-agent', 'tone-' + (agent.machineTone || 'peer-a')];
     if(presence.key === 'working') stateClasses.push('working');
     else if(presence.key === 'ask' || presence.key === 'question' || presence.key === 'stalled') stateClasses.push(presence.key);
     if(offline) stateClasses.push('is-offline');
+    if(isPinned) stateClasses.push('pinned');
 
+    var pinKey = agent.pinKey || pinKeyFor(agent);
     setClass(row, stateClasses.join(' '));
     setAttr(row, SYNTHETIC_ATTR, isSynthetic ? '1' : '0');
     setAttr(row, REMOTE_ROW_ATTR, '1');
     setAttr(row, 'data-peer-party-key', agent.partyKey);
     setAttr(row, 'data-peer-machine-id', agent.machineId);
     setAttr(row, 'data-peer-machine-name', agent.machineName);
+    if(agent.machineSlug) setAttr(row, 'data-peer-machine-slug', agent.machineSlug);
     setAttr(row, 'data-peer-tone', agent.machineTone || 'peer-a');
     setAttr(row, 'data-peer-presence', presence.key);
     setAttr(row, 'data-peer-address', agent.addressStatus);
     setAttr(row, 'data-peer-directory', agent.directoryStale ? 'stale' : 'fresh');
+    if(pinKey) setAttr(row, 'data-peer-pin-key', pinKey);
+    setAttr(row, 'data-pinned', isPinned ? 'true' : 'false');
+    if(isPinned){
+      setAttr(row, PINNED_ROW_ATTR, '1');
+      setAttr(row, 'data-pinned-branch', '');
+    }
     setAttr(row, 'role', 'listitem');
     setAttr(row, 'aria-label', remoteRowAria(agent));
+    applyMachineColorStyle(row, agent.machineColor);
+
+    if(presence.key === 'working' && agent.raw && typeof agent.raw.decode_tps === 'number' &&
+       root && root.OC && typeof root.OC.decodeRingValues === 'function' &&
+       row.style && typeof row.style.setProperty === 'function'){
+      var decode = root.OC.decodeRingValues(agent.raw.decode_tps);
+      if(decode){
+        if(decode.spin) row.style.setProperty('--decode-spin', decode.spin);
+        if(decode.glow) row.style.setProperty('--decode-glow', decode.glow);
+      }
+    }
 
     var baseName = baseAgentName(agent.name);
     var displayName = maskText(baseName);
@@ -864,12 +1069,15 @@
     }
     medal.appendChild(badge);
 
-    // Body matching local agent cards: name (+ optional issue icon), role, model + context bar
+    // Body matching local agent cards: name (+ optional pinned machine badge & issue icon), role, model + context bar
     var body = el(doc, 'div', 'cbody peer-body');
     var crow = el(doc, 'div', 'crow1 peer-crow');
     var nameEl = el(doc, 'span', 'cname peer-name', displayName);
     setAttr(nameEl, 'title', displayName);
     crow.appendChild(nameEl);
+    if(isPinned){
+      crow.appendChild(createPinnedMachineBadge(doc, agent));
+    }
 
     if(agent.machineOffline){
       crow.appendChild(createAlertIcon(doc, 'peer-issue-icon', 'data-peer-issue', 'offline', 'Machine offline'));
@@ -946,9 +1154,29 @@
     setAttr(dot, 'title', presence.text);
     trail.appendChild(dot);
 
+    var pinButton = doc.createElement('button');
+    setClass(pinButton, 'oc-btn oc-btn--quiet oc-btn--s pin-toggle');
+    pinButton.type = 'button';
+    setAttr(pinButton, 'type', 'button');
+    var pinLabel = (isPinned ? 'Unpin ' : 'Pin ') + displayName;
+    setAttr(pinButton, 'aria-pressed', isPinned ? 'true' : 'false');
+    setAttr(pinButton, 'aria-label', pinLabel);
+    setAttr(pinButton, 'title', pinLabel);
+    if(pinKey) setAttr(pinButton, 'data-peer-pin-toggle', pinKey);
+    var pinMarkup = root && root.OrreryIcons && typeof root.OrreryIcons.markup === 'function'
+      ? (root.OrreryIcons.markup('pin') || '')
+      : '';
+    pinButton.innerHTML = pinMarkup;
+    pinButton.addEventListener('click', function(event){
+      if(event && typeof event.preventDefault === 'function') event.preventDefault();
+      if(event && typeof event.stopPropagation === 'function') event.stopPropagation();
+      toggleRemotePin(agent, opts);
+    });
+
     row.appendChild(medal);
     row.appendChild(body);
     row.appendChild(trail);
+    row.appendChild(pinButton);
     return row;
   }
 
@@ -983,10 +1211,8 @@
     setAttr(headerBtn, 'data-peer-tone', group.toneToken);
     setAttr(headerBtn, 'data-peer-machine-glyph', group.glyph);
     setAttr(headerBtn, 'aria-controls', bodyId);
-
-    var chevronEl = el(doc, 'span', 'peer-machine-chevron', open ? '\u25BE' : '\u25B8');
-    setAttr(chevronEl, 'aria-hidden', 'true');
-    headerBtn.appendChild(chevronEl);
+    applyMachineColorStyle(groupEl, group.machineColor);
+    applyMachineColorStyle(headerBtn, group.machineColor);
 
     var glyphEl = el(doc, 'span', 'peer-machine-glyph', group.glyph);
     setAttr(glyphEl, 'aria-hidden', 'true');
@@ -1016,6 +1242,9 @@
       workingEl.appendChild(dotEl);
       workingEl.appendChild(el(doc, 'span', '', String(group.workingCount)));
       countsEl.appendChild(workingEl);
+      var sepEl = el(doc, 'span', 'peer-machine-count-sep', '/');
+      setAttr(sepEl, 'aria-hidden', 'true');
+      countsEl.appendChild(sepEl);
     }
     var totalEl = el(doc, 'span', 'peer-machine-total', String(group.totalCount));
     var totalLabel = group.totalCount === 1 ? '1 agent' : (group.totalCount + ' agents');
@@ -1025,13 +1254,23 @@
     countsEl.appendChild(totalEl);
     headerBtn.appendChild(countsEl);
 
+    var chevronEl = el(doc, 'span', 'peer-machine-chevron', open ? '\u25BE' : '\u25B8');
+    setAttr(chevronEl, 'aria-hidden', 'true');
+    headerBtn.appendChild(chevronEl);
+
     var bodyEl = el(doc, 'div', 'peer-machine-body');
     setAttr(bodyEl, 'id', bodyId);
     setAttr(bodyEl, 'data-peer-machine-body', group.machineId);
     setAttr(bodyEl, 'role', 'list');
 
-    for(var i = 0; i < (group.agents || []).length; i++){
-      bodyEl.appendChild(createRemoteRow(doc, api, group.agents[i]));
+    var bodyAgents = Array.isArray(group.unpinnedAgents) ? group.unpinnedAgents : (group.agents || []);
+    for(var i = 0; i < bodyAgents.length; i++){
+      bodyEl.appendChild(createRemoteRow(doc, api, bodyAgents[i], {
+        isPinned: false,
+        storage: opts.storage,
+        onPinToggle: opts.onPinToggle,
+        renderContext: opts.renderContext,
+      }));
     }
 
     applyGroupOpenState(groupEl, headerBtn, bodyEl, chevronEl, open);
@@ -1051,8 +1290,11 @@
   }
 
   function rowSignature(agent){
+    var presence = presenceInfo(agent && agent.raw);
     return [
       agent.partyKey,
+      agent.pinKey || '',
+      agent.pinned ? '1' : '0',
       agent.name,
       maskText(agent.name),
       agent.role,
@@ -1063,13 +1305,16 @@
       maskText(agent.model),
       agent.ctxUsed == null ? '' : String(agent.ctxUsed),
       agent.machineId,
+      agent.machineSlug || '',
       agent.machineName,
       maskText(agent.machineName),
+      agent.machineColor || '',
       agent.machineGlyph,
       agent.machineTone || '',
       agent.machineOffline ? '1' : '0',
       agent.running ? '1' : '0',
       agent.actState || '',
+      presence.key,
       agent.addressStatus,
       agent.directoryStale ? '1' : '0',
       agent.raw && agent.raw.synthetic === false ? '0' : '1',
@@ -1077,10 +1322,13 @@
   }
 
   function groupSignature(group){
+    var bodyAgents = Array.isArray(group.unpinnedAgents) ? group.unpinnedAgents : (group.agents || []);
     var parts = [
       group.machineId,
+      group.machineSlug || '',
       group.machineName,
       maskText(group.machineName),
+      group.machineColor || '',
       group.glyph,
       group.toneToken,
       group.machineOffline ? '1' : '0',
@@ -1088,8 +1336,8 @@
       String(group.totalCount),
       String(group.workingCount),
     ];
-    for(var i = 0; i < (group.agents || []).length; i++){
-      parts.push(rowSignature(group.agents[i]));
+    for(var i = 0; i < bodyAgents.length; i++){
+      parts.push(rowSignature(bodyAgents[i]));
     }
     return parts.join('||');
   }
@@ -1144,9 +1392,36 @@
     return removed;
   }
 
+  function syncPinnedBoundary(containerEl){
+    if(root && root.OC && root.OC.peer && typeof root.OC.peer.paintPinnedBoundary === 'function'){
+      root.OC.peer.paintPinnedBoundary();
+      return;
+    }
+    if(!containerEl || typeof containerEl.querySelectorAll !== 'function') return;
+    var agents = containerEl.querySelectorAll(':scope > .agent');
+    var visible = [];
+    for(var i = 0; i < agents.length; i++){
+      var node = agents[i];
+      if(node.classList && (node.classList.contains('filtered-out') || node.classList.contains('folded-out'))) continue;
+      visible.push(node);
+    }
+    var boundary = -1;
+    for(var v = 0; v < visible.length; v++){
+      if(!visible[v].hasAttribute('data-pinned-branch')){
+        boundary = v;
+        break;
+      }
+    }
+    var lastPinned = boundary > 0 ? visible[boundary - 1] : null;
+    for(var k = 0; k < agents.length; k++){
+      if(agents[k].classList) agents[k].classList.toggle('pinned-boundary', agents[k] === lastPinned);
+    }
+  }
+
   function clear(rosterEl){
     clearSyntheticRows(rosterEl);
     clearLocalBadges(rosterEl);
+    syncPinnedBoundary(rosterEl);
     if(rosterEl && rosterEl.ownerDocument) removeStyles(rosterEl.ownerDocument);
   }
 
@@ -1209,13 +1484,69 @@
     }
   }
 
-  function renderInto(rosterEl, beforeNode, model, api, storage){
+  function renderPinnedSection(rosterEl, beforeNode, model, api, context){
     var doc = docOf(rosterEl);
     if(!doc) return;
+    var pinnedList = model.pinnedRemoteAgents || [];
+    var existingRows = rosterEl.querySelectorAll('[' + PINNED_ROW_ATTR + '="1"]');
+    var existingByKey = Object.create(null);
+    for(var e = 0; e < existingRows.length; e++){
+      var existingKey = existingRows[e].getAttribute('data-peer-pin-key');
+      if(existingKey) existingByKey[existingKey] = existingRows[e];
+    }
+
+    var unpinnedLocal = rosterEl.querySelector('.agent:not([' + REMOTE_ROW_ATTR + '="1"]):not([data-pinned-branch]):not(.past):not(.spawn-pending)');
+    var pinHost = rosterEl;
+    var pinBefore = null;
+    if(unpinnedLocal && unpinnedLocal.parentNode){
+      pinHost = unpinnedLocal.parentNode;
+      pinBefore = unpinnedLocal;
+    }else{
+      pinBefore = rosterEl.querySelector(':scope > [' + MACHINE_GROUP_ATTR + '="1"]') ||
+        (beforeNode && beforeNode.parentNode === rosterEl ? beforeNode : null);
+    }
+
+    var desiredKeys = Object.create(null);
+    for(var i = 0; i < pinnedList.length; i++){
+      var agent = pinnedList[i];
+      var pinKey = agent.pinKey || pinKeyFor(agent);
+      if(!pinKey) continue;
+      desiredKeys[pinKey] = true;
+      var row = existingByKey[pinKey];
+      var sig = rowSignature(agent);
+      if(!row || row.__peerRowSignature !== sig){
+        if(row && typeof row.remove === 'function') row.remove();
+        row = createRemoteRow(doc, api, agent, {
+          isPinned: true,
+          storage: context.storage,
+          renderContext: context,
+        });
+        row.__peerRowSignature = sig;
+      }
+      if(pinBefore && pinBefore.parentNode === pinHost){
+        pinHost.insertBefore(row, pinBefore);
+      }else{
+        pinHost.appendChild(row);
+      }
+    }
+
+    var stalePinned = rosterEl.querySelectorAll('[' + PINNED_ROW_ATTR + '="1"]');
+    for(var s = 0; s < stalePinned.length; s++){
+      var key = stalePinned[s].getAttribute('data-peer-pin-key');
+      if(!desiredKeys[key] && typeof stalePinned[s].remove === 'function') stalePinned[s].remove();
+    }
+    syncPinnedBoundary(pinHost);
+  }
+
+  function renderInto(rosterEl, beforeNode, model, api, context){
+    var doc = docOf(rosterEl);
+    if(!doc) return;
+    var ctx = context || {};
+    var storage = ctx.storage;
     installStyles(doc);
 
-    // Clean any ungrouped legacy rows left in the host.
-    var strayRows = rosterEl.querySelectorAll(':scope > [' + REMOTE_ROW_ATTR + '="1"], :scope > [' + SYNTHETIC_ATTR + '="1"]');
+    // Clean any ungrouped legacy rows left in the host (preserve pinned remote rows).
+    var strayRows = rosterEl.querySelectorAll(':scope > [' + REMOTE_ROW_ATTR + '="1"]:not([' + PINNED_ROW_ATTR + '="1"]), :scope > [' + SYNTHETIC_ATTR + '="1"]:not([' + PINNED_ROW_ATTR + '="1"])');
     for(var sr = 0; sr < strayRows.length; sr++){
       if(strayRows[sr] && typeof strayRows[sr].remove === 'function') strayRows[sr].remove();
     }
@@ -1245,7 +1576,7 @@
         }
       }else{
         if(groupEl && typeof groupEl.remove === 'function') groupEl.remove();
-        groupEl = createMachineGroup(doc, api, group, { open: open, storage: storage });
+        groupEl = createMachineGroup(doc, api, group, { open: open, storage: storage, renderContext: ctx });
         groupEl.__peerGroupSignature = sig;
       }
 
@@ -1261,6 +1592,8 @@
       var gid = staleGroups[s].getAttribute('data-peer-machine-id');
       if(!desiredIds[gid] && typeof staleGroups[s].remove === 'function') staleGroups[s].remove();
     }
+
+    renderPinnedSection(rosterEl, beforeNode, model, api, ctx);
   }
 
   function render(ctx){
@@ -1278,7 +1611,15 @@
     var beforeNode = context.beforeNode || (root.OC && root.OC.peer && root.OC.peer.rosterBeforeNode
       ? root.OC.peer.rosterBeforeNode()
       : null);
-    renderInto(rosterEl, beforeNode, model, api, context.storage);
+    var renderCtx = {
+      rosterEl: rosterEl,
+      beforeNode: beforeNode,
+      localAgents: context.localAgents,
+      localMachineName: context.localMachineName,
+      pinnedAgents: context.pinnedAgents,
+      storage: context.storage,
+    };
+    renderInto(rosterEl, beforeNode, model, api, renderCtx);
     applyLocalBadges(rosterEl, model);
     return model;
   }
@@ -1296,22 +1637,28 @@
     SYNTHETIC_ATTR: SYNTHETIC_ATTR,
     MACHINE_GROUP_ATTR: MACHINE_GROUP_ATTR,
     LOCAL_BADGE_ATTR: LOCAL_BADGE_ATTR,
+    PINNED_ROW_ATTR: PINNED_ROW_ATTR,
     STYLE_ID: STYLE_ID,
     OPEN_STORAGE_KEY: OPEN_STORAGE_KEY,
+    PINNED_STORAGE_KEY: PINNED_STORAGE_KEY,
     TONE_TOKENS: TONE_TOKENS,
     ROSTER_CSS: ROSTER_CSS,
     ALLOWED_REMOTE_ACTIONS: ALLOWED_REMOTE_ACTIONS,
     ACTION_SPECS: ACTION_SPECS,
     presenceInfo: presenceInfo,
+    isWorkingAgent: isWorkingAgent,
     addressInfo: addressInfo,
     directoryInfo: directoryInfo,
     baseAgentName: baseAgentName,
+    pinKeyFor: pinKeyFor,
     contextPercentFor: contextPercentFor,
     resolveMachineTone: resolveMachineTone,
     resolveMachineGlyph: resolveMachineGlyph,
     readOpenMap: readOpenMap,
     isMachineOpen: isMachineOpen,
     setMachineOpen: setMachineOpen,
+    readPinnedList: readPinnedList,
+    writePinnedList: writePinnedList,
     partyKeyFor: partyKeyFor,
     buildModel: buildModel,
     createMachineGroup: createMachineGroup,

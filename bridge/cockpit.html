@@ -396,6 +396,8 @@
   .agent.spawn-pending[hidden]{display:none}
   .agent.sel{background:var(--rail-selection)}
   .agent.sel > .medal .ring{border-color:var(--amber)}
+  .agent.peer-agent > .medal .ring{border-color:var(--peer-ring-color,var(--cloud-ink,var(--hair)))}
+  .agent.peer-agent.sel > .medal .ring{border-color:var(--amber)}
   .agent[data-roster-child]::before{
     content:"";position:absolute;left:-9px;top:16px;width:8px;height:12px;
     border-left:1px solid var(--hair);border-bottom:1px solid var(--hair);
@@ -9188,7 +9190,7 @@ function paintPinnedBoundary(){
   const visible=[...rosterEl.querySelectorAll(':scope > .agent:not(.filtered-out,.folded-out)')];
   const boundary=visible.findIndex(el=>!el.hasAttribute('data-pinned-branch'));
   const lastPinned=boundary>0?visible[boundary-1]:null;
-  tiles.forEach(el=>el.classList.toggle('pinned-boundary',el===lastPinned));
+  rosterEl.querySelectorAll(':scope > .agent').forEach(el=>el.classList.toggle('pinned-boundary',el===lastPinned));
 }
 /* The copied text is the agent's name exactly as Mail and spawn know it — no
    emoji, role or decoration — so it can go straight into a recipient field.
@@ -9442,7 +9444,7 @@ function paintRosterFold(el,row,reveal){
 function reorderRoster(live,positions=null){
   const reveal=rosterSelectMode||needOnly||Boolean(normalizeSearchText(rosterFilter.value));
   const want=rosterOrder(live.filter(agent=>tiles.has(agent.name)),reveal);
-  const current=[...rosterEl.querySelectorAll(':scope > .agent')];
+  const current=[...rosterEl.querySelectorAll(':scope > .agent:not([data-peer-remote="1"])')];
   const orderChanged=want.length!==current.length||want.some((row,i)=>row.name!==current[i].dataset.agent||
     row.depth!==Number(current[i].dataset.rosterDepth));
   const foldChanged=want.some(row=>row.hidden!==tiles.get(row.name).classList.contains('folded-out'));
@@ -9451,14 +9453,25 @@ function reorderRoster(live,positions=null){
   rosterRows=want;
   rosterRowsByName=new Map(want.map(row=>[row.name,row]));
   let next=rosterEl.firstElementChild;
+  let placedRemotePins=false;
   for(const row of want){
+    if(!row.isPinned&&!placedRemotePins){
+      placedRemotePins=true;
+      if(orderChanged){
+        for(const rPin of rosterEl.querySelectorAll(':scope > .agent[data-peer-remote="1"][data-pinned-branch]')){
+          while(next&&next!==rosterPast&&!next.classList.contains('agent'))next=next.nextElementSibling;
+          if(rPin!==next)rosterEl.insertBefore(rPin,next);
+          next=rPin.nextElementSibling;
+        }
+      }
+    }
     const {name,depth,isPinned,hidden}=row,el=tiles.get(name);
     el.classList.toggle('folded-out',hidden);
     el.toggleAttribute('data-folded-working',row.foldedWorking);
     el.toggleAttribute('data-pinned-branch',isPinned);
     paintRosterFold(el,row,reveal);
     if(orderChanged){
-      while(next&&next!==rosterPast&&!next.classList.contains('agent'))next=next.nextElementSibling;
+      while(next&&next!==rosterPast&&(!next.classList.contains('agent')||(next.hasAttribute('data-peer-remote')&&next.hasAttribute('data-pinned-branch'))))next=next.nextElementSibling;
       setAttr(el,'data-roster-depth',depth);
       el.toggleAttribute('data-roster-child',depth>0);
       setBox(el,'--roster-indent',Math.min(depth,4)*15+'px');
@@ -9527,6 +9540,7 @@ function renderRoster(){
   if(detailAnchor)showAgentDetail(detailAnchor);
   if(peerAgentsRenderer&&typeof peerAgentsRenderer.render==='function'){
     peerAgentsRenderer.render({localAgents:agents,rosterEl,beforeNode:rosterPast});
+    paintPinnedBoundary();
   }
   document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:liveRosterAgents}}));
   if(paletteOverlay.classList.contains('on'))renderPalette();
@@ -10119,7 +10133,19 @@ function syncPeerAgentsRoster(localList){
   if(peerAgentsRenderer&&typeof peerAgentsRenderer.render==='function'){
     const locals=Array.isArray(localList)?localList:currentAgents;
     peerAgentsRenderer.render({localAgents:locals,rosterEl,beforeNode:rosterPast});
+    paintPinnedBoundary();
   }
+}
+function togglePeerPinned(key,displayLabel){
+  if(rosterSelectMode)return false;
+  const k=String(key||'').trim();
+  if(!k)return false;
+  if(pinnedAgents.has(k))pinnedAgents.delete(k);else pinnedAgents.add(k);
+  persistPinnedAgents();
+  syncPeerAgentsRoster();
+  const label=displayLabel||k;
+  showToast(`${pinnedAgents.has(k)?'PINNED':'UNPINNED'} · ${label}`);
+  return pinnedAgents.has(k);
 }
 document.addEventListener('oc:agents',event=>{
   const incoming=event&&event.detail&&Array.isArray(event.detail.agents)
@@ -10180,12 +10206,16 @@ window.OC=Object.freeze({
     localMachineName:(fallback='Studio')=>peerLocalMachineName(fallback),
     rosterHost:()=>rosterEl,
     rosterBeforeNode:()=>rosterPast,
+    pinnedAgents:()=>pinnedAgents,
+    togglePinned:(key,displayLabel)=>togglePeerPinned(key,displayLabel),
+    paintPinnedBoundary:()=>paintPinnedBoundary(),
     openMailForParty:party=>openPeerMailForParty(party),
     composeMailToParty:(party,options)=>composePeerMailToParty(party,options),
     registerAgentsRenderer:renderer=>{
       peerAgentsRenderer=renderer||null;
       if(peerAgentsRenderer&&typeof peerAgentsRenderer.render==='function'){
         peerAgentsRenderer.render({localAgents:currentAgents,rosterEl,beforeNode:rosterPast});
+        paintPinnedBoundary();
       }
     },
   }),

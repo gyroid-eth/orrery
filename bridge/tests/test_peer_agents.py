@@ -257,6 +257,26 @@ def test_styles_include_soft_nebula_tones_collapsible_groups_and_wrap_safely():
     assert "@media (max-width:560px)" in css
     assert "@media (max-width:380px)" in css
     assert ".peer-local-badge" in css
+    # Option C borderless typographic machine header + hidden-at-rest chevron.
+    assert ".peer-machine-header{" in css
+    header_css = css.split(".peer-machine-header{", 1)[1].split("}", 1)[0]
+    assert "border:0;" in header_css and "border-radius:0;" in header_css and "background:transparent;" in header_css
+    assert "var(--serif" in header_css
+    assert "var(--peer-tone-color" in header_css
+    assert ".peer-machine-chevron{" in css
+    chevron_css = css.split(".peer-machine-chevron{", 1)[1].split("}", 1)[0]
+    assert "opacity:0;" in chevron_css and "margin-left:auto;" in chevron_css
+    assert '.peer-machine-header:hover .peer-machine-chevron,.peer-machine-header:focus-visible .peer-machine-chevron,.peer-machine-header[aria-expanded="true"] .peer-machine-chevron{' in css
+    # Remote static ring uses machine color, selected stays amber, motion ring stays amber.
+    assert ".agent.peer-agent > .medal .ring{position:absolute;inset:-2px;border-radius:50%;border:1.5px solid var(--peer-ring-color" in css
+    assert ".agent.peer-agent.sel > .medal .ring{border-color:var(--amber" in css
+    motion_css = css.split(".agent.peer-agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{", 1)[1].split("}", 1)[0]
+    assert "border-top-color:var(--amber" in motion_css
+    assert "border-right-color:var(--amber" in motion_css
+    assert "--peer-ring-color" not in motion_css and "--cloud-ink" not in motion_css
+    # Pinned remote card + machine badge + pin-toggle styles.
+    assert ".agent.peer-agent .pin-toggle{" in css
+    assert ".agent.peer-agent .peer-pinned-machine{" in css
 
 
 def test_fold_state_storage_is_default_collapsed_and_failsafe():
@@ -320,25 +340,43 @@ def test_module_wires_only_mail_actions_and_public_hooks():
 
 HARNESS_HTML = """<!doctype html>
 <html><head><meta charset="utf-8"><style>
-body{background:#111;color:#eee;font-family:sans-serif}
+body{
+  --hair:rgb(127 127 127 / .4);--amber:#f2b65a;--ink:#eee;--ink-dim:#b8b8b8;--ink-faint:#8a8478;
+  --serif:'Fraunces',Georgia,serif;--rail-sans:'IBM Plex Sans',sans-serif;
+  background:#111;color:#eee;font-family:sans-serif
+}
 #roster{width:340px}
-.agent{display:grid;grid-template-columns:34px minmax(0,1fr);gap:10px;padding:6px}
+.agent{display:grid;grid-template-columns:34px minmax(0,1fr);gap:10px;padding:6px;position:relative}
+.agent > .medal{position:relative;width:34px;height:34px}
+.agent > .medal .ring{position:absolute;inset:-2px;border-radius:50%;border:1.5px solid var(--hair)}
+.agent.sel > .medal .ring{border-color:var(--amber)}
 .cbody{min-width:0;display:flex;flex-direction:column;gap:3px}
 .crow1{display:flex;align-items:baseline;gap:8px}
 .cname{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 </style></head><body>
 <div id="roster"><div class="scroll">
-<div class="agent" data-name="Atlas" data-agent="Atlas"><div class="medal"></div><div class="cbody"><div class="crow1"><span class="cname">Atlas</span></div></div></div>
-<div class="agent" data-name="Beacon" data-agent="Beacon"><div class="medal"></div><div class="cbody"><div class="crow1"><span class="cname">Beacon</span></div></div></div>
-<div class="agent" data-name="HorizonPlannerAlpha" data-agent="HorizonPlannerAlpha"><div class="medal"></div><div class="cbody"><div class="crow1"><span class="cname">HorizonPlannerAlpha</span></div></div></div>
+<div class="agent" data-name="Atlas" data-agent="Atlas"><div class="medal"><div class="ring"><span class="roster-motion-ring" aria-hidden="true"></span></div></div><div class="cbody"><div class="crow1"><span class="cname">Atlas</span></div></div></div>
+<div class="agent" data-name="Beacon" data-agent="Beacon"><div class="medal"><div class="ring"><span class="roster-motion-ring" aria-hidden="true"></span></div></div><div class="cbody"><div class="crow1"><span class="cname">Beacon</span></div></div></div>
+<div class="agent" data-name="HorizonPlannerAlpha" data-agent="HorizonPlannerAlpha"><div class="medal"><div class="ring"><span class="roster-motion-ring" aria-hidden="true"></span></div></div><div class="cbody"><div class="crow1"><span class="cname">HorizonPlannerAlpha</span></div></div></div>
 <div class="roster-past" id="rosterPast" hidden></div>
 </div></div>
 <script src="peer_fixture.js"></script>
 <script>
 const params = new URLSearchParams(location.search);
+if (params.get('icon_stub') === '1') {
+  window.OrreryIcons = {
+    markup: name => '<svg data-stub-icon="' + name + '" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2h12v12H2z"/></svg>',
+  };
+}
 const roster = document.getElementById('roster');
 const past = document.getElementById('rosterPast');
 const localAgents = [{name: 'Atlas'}, {name: 'Beacon'}, {name: 'HorizonPlannerAlpha'}];
+if (params.get('pinned')) {
+  localStorage.setItem('oc-pinned-agents', params.get('pinned'));
+}
+if (params.get('open_map')) {
+  localStorage.setItem('oc-peer-rail-open', params.get('open_map'));
+}
 const PROVIDER_MAP = {
   claude: {asset: 'anthropic', label: 'Claude'},
   anthropic: {asset: 'anthropic', label: 'Claude'},
@@ -366,7 +404,7 @@ window.OC = {
           synthetic: false,
           machines: [
             { id: 'inst-local', mail_instance_id: 'inst-local', name: 'Studio', slug: 'studio', glyph: '\u25C6', tone_token: 'local', isLocal: true, shareable: true },
-            { id: 'inst-alpha', mail_instance_id: 'inst-alpha', name: 'AlphaNode', slug: 'alphanode', glyph: '\u25B2', tone_token: 'peer-a', isLocal: false, shareable: true, connection: { state: 'connected' } },
+            { id: 'inst-alpha', mail_instance_id: 'inst-alpha', name: 'AlphaNode', slug: 'alphanode', glyph: '\u25B2', tone_token: 'peer-a', color: params.get('alpha_color') || undefined, isLocal: false, shareable: true, connection: { state: 'connected' } },
             { id: 'inst-beta', mail_instance_id: 'inst-beta', name: 'BetaNode', slug: 'betanode', glyph: '\u25CF', tone_token: 'peer-b', isLocal: false, shareable: true, connection: { state: 'connected', directory_stale: true } },
             { id: 'inst-gamma', mail_instance_id: 'inst-gamma', name: 'GammaNode', slug: 'gammanode', glyph: '\u25A0', tone_token: 'peer-c', isLocal: false, shareable: true, status: 'offline', connection: { state: 'offline' } },
           ],
@@ -375,6 +413,21 @@ window.OC = {
             { mail_instance_id: 'inst-alpha', agent_id: '12', name: 'Turing', isLocal: false, shareable: true, running: true, act_state: 'wait', provider: 'openai', model: 'codex-default', ctx_used: 72, annot: { role: 'Reviewer' }, presence_observed: false, address_confirmation: { status: 'confirmed' } },
             { mail_instance_id: 'inst-beta', agent_id: '21', name: 'Noether', isLocal: false, shareable: true, running: false, act_state: 'idle', provider: 'google', model: 'gemini-pro', annot: { role: 'Archivist' }, address_confirmation: { status: 'expired' } },
             { mail_instance_id: 'inst-gamma', agent_id: '31', name: 'Lovelace', isLocal: false, shareable: true, running: false, act_state: 'idle', provider: 'anthropic', model: 'claude-haiku', annot: { role: 'Standby' }, address_confirmation: { status: 'confirmed' } },
+          ],
+        });
+      }
+      if (params.get('custom_pin_snap') === '1') {
+        OrreryPeerFixture.setLiveSnapshot({
+          synthetic: false,
+          machines: [
+            { id: 'inst-local', mail_instance_id: 'inst-local', name: 'LocalHost', slug: 'local-host', glyph: '\u25C6', tone_token: 'local', isLocal: true, shareable: true },
+            { id: 'inst-host-a', mail_instance_id: 'inst-host-a', name: 'host-a', slug: 'host-a', glyph: '\u25B2', tone_token: 'peer-a', color: '#45b7d1', isLocal: false, shareable: true, connection: { state: 'connected' } },
+            { id: 'inst-host-b', mail_instance_id: 'inst-host-b', name: 'host-b', slug: 'host-b', glyph: '\u25CF', tone_token: 'peer-b', isLocal: false, shareable: true, connection: { state: 'connected' } },
+          ],
+          agents: [
+            { mail_instance_id: 'inst-host-a', agent_id: '101', name: 'Atlas', isLocal: false, shareable: true, running: true, act_state: 'working', provider: 'anthropic', model: 'claude-sonnet', address_confirmation: { status: 'confirmed' } },
+            { mail_instance_id: 'inst-host-a', agent_id: '102', name: 'Beta', isLocal: false, shareable: true, running: true, working: true, act_state: 'idle', provider: 'openai', model: 'codex-default', address_confirmation: { status: 'confirmed' } },
+            { mail_instance_id: 'inst-host-b', agent_id: '201', name: 'Atlas', isLocal: false, shareable: true, running: true, act_state: 'wait', provider: 'google', model: 'gemini-pro', address_confirmation: { status: 'confirmed' } },
           ],
         });
       }
@@ -422,6 +475,16 @@ try {
   if (params.get('rerender') === '1' && window.__renderer) {
     window.__renderer.render({localAgents, rosterEl: roster, beforeNode: past});
   }
+  const pinToggleKey = params.get('click_pin');
+  if (pinToggleKey) {
+    const pinBtn = document.querySelector('[data-peer-pin-toggle="' + pinToggleKey + '"]');
+    if (pinBtn) pinBtn.click();
+  }
+  const selectParty = params.get('select_party');
+  if (selectParty) {
+    const selRow = document.querySelector('[data-peer-party-key="' + selectParty + '"]');
+    if (selRow) selRow.classList.add('sel');
+  }
   const openButton = document.querySelector('[data-peer-action="mail_open"]');
   if (openButton) openButton.click();
   const sendButton = document.querySelector('[data-peer-action="mail_send"]');
@@ -429,6 +492,42 @@ try {
   document.body.setAttribute('data-peer-open', window.__openParty ? JSON.stringify(window.__openParty) : '');
   document.body.setAttribute('data-peer-compose', window.__composeParty ? JSON.stringify(window.__composeParty) : '');
   document.body.setAttribute('data-open-store', localStorage.getItem('oc-peer-rail-open') || '');
+  document.body.setAttribute('data-pinned-store', localStorage.getItem('oc-pinned-agents') || '');
+  if (params.get('measure_styles') === '1') {
+    const foldedHeader = document.querySelector('[data-peer-machine-group][data-peer-open="0"] .peer-machine-header');
+    const openHeader = document.querySelector('[data-peer-machine-group][data-peer-open="1"] .peer-machine-header');
+    const foldedChev = foldedHeader && foldedHeader.querySelector('.peer-machine-chevron');
+    const openChev = openHeader && openHeader.querySelector('.peer-machine-chevron');
+    const localRing = document.querySelector('.agent[data-name="Atlas"] > .medal .ring');
+    const remoteRing = document.querySelector('.agent.peer-agent:not(.sel) > .medal .ring');
+    const pinnedRing = document.querySelector('.agent.peer-agent[data-peer-pinned="1"]:not(.sel) > .medal .ring');
+    const selRing = document.querySelector('.agent.peer-agent.sel > .medal .ring');
+    const workingMotion = document.querySelector('.agent.peer-agent.working > .medal .roster-motion-ring');
+    const metrics = {
+      foldedHeader: foldedHeader ? {
+        borderTopWidth: getComputedStyle(foldedHeader).borderTopWidth,
+        borderRadius: getComputedStyle(foldedHeader).borderRadius,
+        backgroundColor: getComputedStyle(foldedHeader).backgroundColor,
+        fontFamily: getComputedStyle(foldedHeader).fontFamily,
+        color: getComputedStyle(foldedHeader).color,
+        chevronOpacity: foldedChev ? getComputedStyle(foldedChev).opacity : null,
+      } : null,
+      openHeader: openHeader ? {
+        chevronOpacity: openChev ? getComputedStyle(openChev).opacity : null,
+        color: getComputedStyle(openHeader).color,
+      } : null,
+      localRingBorder: localRing ? getComputedStyle(localRing).borderTopColor : null,
+      remoteRingBorder: remoteRing ? getComputedStyle(remoteRing).borderTopColor : null,
+      pinnedRingBorder: pinnedRing ? getComputedStyle(pinnedRing).borderTopColor : null,
+      selRingBorder: selRing ? getComputedStyle(selRing).borderTopColor : null,
+      workingMotion: workingMotion ? {
+        display: getComputedStyle(workingMotion).display,
+        borderTopColor: getComputedStyle(workingMotion).borderTopColor,
+        borderRightColor: getComputedStyle(workingMotion).borderRightColor,
+      } : null,
+    };
+    document.body.setAttribute('data-style-metrics', JSON.stringify(metrics));
+  }
 } catch (error) {
   document.body.setAttribute('data-peer-error', String(error));
 }
@@ -863,3 +962,215 @@ def test_cockpit_local_collision_badge_tracks_live_local_machine_name(cockpit):
         assert b["machine"] == "This machine", b
         assert "\u25C6 This machine" in b["text"], b
     assert "Studio" not in badges["rosterText"]
+
+
+def test_working_detection_and_pin_key_contract():
+    data = run_node(
+        """
+        F.setLiveSnapshot({
+          synthetic: false,
+          machines: [
+            { id: 'inst-local', mail_instance_id: 'inst-local', name: 'local-host', slug: 'local-host', glyph: '\u25C6', tone_token: 'local', isLocal: true, shareable: true },
+            { id: 'inst-a', mail_instance_id: 'inst-a', name: 'host-a', slug: 'host-a', glyph: '\u25B2', tone_token: 'peer-a', color: '#45b7d1', isLocal: false, shareable: true },
+            { id: 'inst-b', mail_instance_id: 'inst-b', name: 'host-b', slug: 'host-b', glyph: '\u25CF', tone_token: 'peer-b', isLocal: false, shareable: true },
+          ],
+          agents: [
+            { mail_instance_id: 'inst-a', agent_id: '1', name: 'Alpha', isLocal: false, shareable: true, running: true, act_state: 'working' },
+            { mail_instance_id: 'inst-a', agent_id: '2', name: 'Beta', isLocal: false, shareable: true, running: true, working: true, act_state: 'idle' },
+            { mail_instance_id: 'inst-a', agent_id: '3', name: 'Gamma', isLocal: false, shareable: true, running: false, working: true, act_state: 'working' },
+            { mail_instance_id: 'inst-b', agent_id: '4', name: 'Alpha', isLocal: false, shareable: true, running: true, act_state: 'wait' },
+          ],
+        });
+        const backing = { 'oc-pinned-agents': JSON.stringify(['Alpha@host-a', 'Alpha']) };
+        const store = {
+          getItem: k => Object.prototype.hasOwnProperty.call(backing, k) ? backing[k] : null,
+          setItem: (k, v) => { backing[k] = String(v); },
+        };
+        const model = A.buildModel(F, { localAgents: [{ name: 'Alpha' }], storage: store }, { enabled: true, storage: store });
+        F.clearLiveSnapshot();
+        console.log(JSON.stringify({
+          pinnedRemote: model.pinnedRemoteAgents.map(a => ({ name: a.name, pinKey: a.pinKey, machine: a.machineName, color: a.machineColor })),
+          groups: model.machineGroups.map(g => ({
+            id: g.machineId,
+            color: g.machineColor,
+            working: g.workingCount,
+            total: g.totalCount,
+            all: g.agents.map(a => a.name),
+            unpinned: g.unpinnedAgents.map(a => a.name),
+          })),
+          presence: model.remoteAgents.map(a => ({ pinKey: a.pinKey, key: A.presenceInfo(a.raw).key })),
+        }));
+        """
+    )
+    assert data["pinnedRemote"] == [
+        {"name": "Alpha", "pinKey": "Alpha@host-a", "machine": "host-a", "color": "#45b7d1"}
+    ]
+    assert data["groups"] == [
+        {
+            "id": "inst-a",
+            "color": "#45b7d1",
+            "working": 2,
+            "total": 3,
+            "all": ["Alpha", "Beta", "Gamma"],
+            "unpinned": ["Beta", "Gamma"],
+        },
+        {
+            "id": "inst-b",
+            "color": "",
+            "working": 0,
+            "total": 1,
+            "all": ["Alpha"],
+            "unpinned": ["Alpha"],
+        },
+    ]
+    assert data["presence"] == [
+        {"pinKey": "Alpha@host-a", "key": "working"},
+        {"pinKey": "Beta@host-a", "key": "working"},
+        {"pinKey": "Gamma@host-a", "key": "offline"},
+        {"pinKey": "Alpha@host-b", "key": "waiting"},
+    ]
+
+
+@pytest.mark.skipif(not CHROME, reason="set ORRERY_CHROME or install chromium")
+def test_option_c_header_and_ring_colors_in_browser(tmp_path):
+    doc = parse_html(
+        dump_dom(
+            tmp_path,
+            "?peer_preview=1&custom_pin_snap=1&open_map=%7B%22inst-host-a%22%3Atrue%7D&select_party=v1:inst-host-a:102&pinned=%5B%22Atlas%40host-a%22%5D&measure_styles=1",
+        )
+    )
+    body = doc.find_all(lambda n: n.tag == "body")[0]
+    metrics = json.loads(body.attrs["data-style-metrics"])
+
+    # Option C header: borderless, transparent, Fraunces serif, machine color, chevron hidden when folded and visible when open.
+    fh = metrics["foldedHeader"]
+    assert fh["borderTopWidth"] == "0px"
+    assert fh["borderRadius"] == "0px"
+    assert fh["backgroundColor"] == "rgba(0, 0, 0, 0)"
+    assert "Fraunces" in fh["fontFamily"]
+    assert fh["chevronOpacity"] == "0"
+    oh = metrics["openHeader"]
+    assert oh["chevronOpacity"] == "1"
+    # host-a uses custom color #45b7d1 -> rgb(69, 183, 209)
+    assert oh["color"] == "rgb(69, 183, 209)"
+
+    # Static ring: local stays --hair, remote (both in group and pinned) uses machine color, selected stays amber.
+    assert metrics["localRingBorder"] == "rgba(127, 127, 127, 0.4)"
+    assert metrics["remoteRingBorder"] == "rgb(69, 183, 209)"
+    assert metrics["pinnedRingBorder"] == "rgb(69, 183, 209)"
+    assert metrics["selRingBorder"] == "rgb(242, 182, 90)"
+
+    # Working motion ring: stays amber on working remote agents (never recolored to machine color!).
+    wm = metrics["workingMotion"]
+    assert wm["display"] == "block"
+    assert wm["borderTopColor"] == "rgb(242, 182, 90)"
+    assert wm["borderRightColor"] == "rgb(242, 182, 90)"
+
+    # Quiet counts: working machine shows '2 / 2', zero-working machine shows '1' with no working dot.
+    host_a_hdr = by_attr(doc, "data-peer-machine-toggle", "inst-host-a")[0]
+    host_b_hdr = by_attr(doc, "data-peer-machine-toggle", "inst-host-b")[0]
+    assert "/" in host_a_hdr.text
+    assert by_attr(host_a_hdr, "data-peer-working-count")[0].attrs["data-peer-working-count"] == "2"
+    assert by_attr(host_a_hdr, "data-peer-count")[0].attrs["data-peer-count"] == "2"
+    assert "/" not in host_b_hdr.text
+    assert by_attr(host_b_hdr, "data-peer-count")[0].attrs["data-peer-count"] == "1"
+    assert by_attr(host_b_hdr, "data-peer-working-count") == []
+
+
+@pytest.mark.skipif(not CHROME, reason="set ORRERY_CHROME or install chromium")
+def test_remote_agent_pinning_top_section_badge_dedup_and_no_collision(tmp_path):
+    # Pin Atlas@host-a while host-a is FOLDED: appears at top with machine badge, not duplicated in body.
+    doc_pinned = parse_html(
+        dump_dom(
+            tmp_path,
+            "?peer_preview=1&custom_pin_snap=1&icon_stub=1&pinned=%5B%22Atlas%40host-a%22%5D",
+            profile_name="pin-flow",
+        )
+    )
+    assert by_attr(doc_pinned, "data-peer-error") == []
+    host_a_group = next(
+        g for g in by_attr(doc_pinned, "data-peer-machine-group", "1")
+        if g.attrs.get("data-peer-machine-id") == "inst-host-a"
+    )
+    assert host_a_group.attrs.get("data-peer-open") == "0"
+
+    pinned_rows = by_attr(doc_pinned, "data-peer-pinned", "1")
+    assert len(pinned_rows) == 1
+    pin_row = pinned_rows[0]
+    assert pin_row.attrs.get("data-peer-pin-key") == "Atlas@host-a"
+    assert has_class(pin_row, "pinned") and has_class(pin_row, "working")
+    assert "data-pinned-branch" in pin_row.attrs
+
+    # Top pinned section renders remote card BEFORE local unpinned Atlas, with compact machine badge right after name.
+    scroll = doc_pinned.find_all(lambda n: has_class(n, "scroll"))[0]
+    scroll_agents = [c for c in scroll.children if has_class(c, "agent")]
+    assert scroll_agents[0] is pin_row
+    assert scroll_agents[1].attrs.get("data-name") == "Atlas"
+    assert has_class(pin_row, "pinned-boundary")
+
+    badge = by_attr(pin_row, "data-peer-pinned-machine", "host-a")[0]
+    assert "\u25B2" in badge.text and "host-a" in badge.text
+    pin_btn = by_attr(pin_row, "data-peer-pin-toggle", "Atlas@host-a")[0]
+    assert pin_btn.attrs.get("aria-pressed") == "true"
+    assert pin_btn.find_all(lambda n: n.tag == "svg" and n.attrs.get("data-stub-icon") == "pin")
+
+    # Local Atlas and host-b Atlas are NOT pinned.
+    local_atlas = by_attr(doc_pinned, "data-name", "Atlas")[0]
+    assert not has_class(local_atlas, "pinned")
+    host_b_body = by_attr(doc_pinned, "data-peer-machine-body", "inst-host-b")[0]
+    host_b_rows = by_attr(host_b_body, "data-peer-remote", "1")
+    assert len(host_b_rows) == 1 and not has_class(host_b_rows[0], "pinned")
+
+    # Expanding host-a does NOT duplicate Atlas@host-a inside host-a body.
+    doc_open = parse_html(
+        dump_dom(
+            tmp_path,
+            "?peer_preview=1&custom_pin_snap=1&click_machine=inst-host-a",
+            profile_name="pin-flow",
+        )
+    )
+    host_a_body = by_attr(doc_open, "data-peer-machine-body", "inst-host-a")[0]
+    body_keys = [r.attrs.get("data-peer-pin-key") for r in by_attr(host_a_body, "data-peer-remote", "1")]
+    assert body_keys == ["Beta@host-a"]
+    assert len(by_attr(doc_open, "data-peer-party-key", "v1:inst-host-a:101")) == 1
+
+    # Clicking .pin-toggle on Beta@host-a pins it without opening Mail; clicking Atlas@host-a unpins it.
+    doc_toggled = parse_html(
+        dump_dom(
+            tmp_path,
+            "?peer_preview=1&custom_pin_snap=1&click_pin=Beta%40host-a",
+            profile_name="pin-flow",
+        )
+    )
+    body_tag = doc_toggled.find_all(lambda n: n.tag == "body")[0]
+    stored = json.loads(body_tag.attrs.get("data-pinned-store") or "[]")
+    assert set(stored) == {"Atlas@host-a", "Beta@host-a"}
+    assert len(by_attr(doc_toggled, "data-peer-pinned", "1")) == 2
+    host_a_body_after = by_attr(doc_toggled, "data-peer-machine-body", "inst-host-a")[0]
+    assert by_attr(host_a_body_after, "data-peer-remote", "1") == []
+
+    # Unpinning Atlas@host-a removes it from pinned section and restores it into host-a body.
+    doc_unpinned = parse_html(
+        dump_dom(
+            tmp_path,
+            "?peer_preview=1&custom_pin_snap=1&click_pin=Atlas%40host-a",
+            profile_name="pin-flow",
+        )
+    )
+    pinned_after_unpin = [r.attrs.get("data-peer-pin-key") for r in by_attr(doc_unpinned, "data-peer-pinned", "1")]
+    assert pinned_after_unpin == ["Beta@host-a"]
+    host_a_body_restored = by_attr(doc_unpinned, "data-peer-machine-body", "inst-host-a")[0]
+    assert [r.attrs.get("data-peer-pin-key") for r in by_attr(host_a_body_restored, "data-peer-remote", "1")] == ["Atlas@host-a"]
+
+
+def test_cockpit_wiring_preserves_amber_motion_rings_and_remote_pin_boundary():
+    cockpit_html = (BRIDGE / "cockpit.html").read_text(encoding="utf-8")
+    assert ".agent.peer-agent > .medal .ring{border-color:var(--peer-ring-color,var(--cloud-ink,var(--hair)))}" in cockpit_html
+    assert ".agent.peer-agent.sel > .medal .ring{border-color:var(--amber)}" in cockpit_html
+    assert ".miniorrery.telemetry-physics .node .motion-ring{fill:none;stroke:var(--amber,#f2b65a);" in cockpit_html
+    assert ".agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{" in cockpit_html
+    assert "border-top-color:var(--amber);border-right-color:var(--amber);" in cockpit_html
+    assert "pinnedAgents:()=>pinnedAgents" in cockpit_html
+    assert "togglePinned:(key,displayLabel)=>togglePeerPinned(key,displayLabel)" in cockpit_html
+    assert "paintPinnedBoundary:()=>paintPinnedBoundary()" in cockpit_html
+    assert "rosterEl.querySelectorAll(':scope > .agent').forEach(el=>el.classList.toggle('pinned-boundary',el===lastPinned));" in cockpit_html
