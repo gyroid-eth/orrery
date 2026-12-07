@@ -249,9 +249,9 @@ def test_styles_include_soft_nebula_tones_collapsible_groups_and_wrap_safely():
         "--cloud-ink:#91325a",
     ):
         assert token in css, token
-    # Machine and agent names wrap cleanly without ellipsis truncation.
+    # Machine names and secondary metadata wrap cleanly; agent names truncate on one line with ellipsis.
     assert "text-overflow:clip" in css
-    assert "ellipsis" not in css
+    assert "text-overflow:ellipsis" in css
     assert "white-space:normal" in css
     assert "overflow-wrap:anywhere" in css
     assert "@media (max-width:560px)" in css
@@ -1174,3 +1174,100 @@ def test_cockpit_wiring_preserves_amber_motion_rings_and_remote_pin_boundary():
     assert "togglePinned:(key,displayLabel)=>togglePeerPinned(key,displayLabel)" in cockpit_html
     assert "paintPinnedBoundary:()=>paintPinnedBoundary()" in cockpit_html
     assert "rosterEl.querySelectorAll(':scope > .agent').forEach(el=>el.classList.toggle('pinned-boundary',el===lastPinned));" in cockpit_html
+
+
+def test_remote_agent_name_css_enforces_single_line_ellipsis():
+    css = run_node("console.log(JSON.stringify(A.ROSTER_CSS));")
+
+    crow_css = css.split(".agent.peer-agent .crow1{", 1)[1].split("}", 1)[0]
+    assert "min-width:0" in crow_css
+    assert "flex-wrap:nowrap" in crow_css
+    assert "flex-wrap:wrap" not in crow_css
+    assert "overflow-wrap:anywhere" not in crow_css
+
+    cname_css = css.split(".agent.peer-agent .cname{", 1)[1].split("}", 1)[0]
+    for required in (
+        "white-space:nowrap",
+        "overflow:hidden",
+        "text-overflow:ellipsis",
+        "min-width:0",
+        "max-width:100%",
+    ):
+        assert required in cname_css, required
+    for forbidden in (
+        "white-space:normal",
+        "overflow-wrap:anywhere",
+        "text-overflow:clip",
+        "overflow:visible",
+    ):
+        assert forbidden not in cname_css, forbidden
+
+    pinned_badge_css = css.split(".agent.peer-agent .peer-pinned-machine{", 1)[1].split("}", 1)[0]
+    assert "flex:none" in pinned_badge_css
+    assert "white-space:nowrap" in pinned_badge_css
+    assert "white-space:normal" not in pinned_badge_css
+    assert "overflow-wrap:anywhere" not in pinned_badge_css
+
+    # Both group cards and pinned cards render .crow1 > .cname with full title preserved.
+    dom_data = run_node(
+        """
+        function makeDoc(){
+          function makeNode(tag){
+            const attrs = {};
+            const node = {
+              tagName: String(tag).toUpperCase(),
+              className: '',
+              children: [],
+              style: {},
+              setAttribute(k, v){ attrs[k] = String(v); if (k === 'class') this.className = String(v); },
+              getAttribute(k){ return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
+              hasAttribute(k){ return Object.prototype.hasOwnProperty.call(attrs, k); },
+              appendChild(child){ this.children.push(child); child.parentNode = this; return child; },
+              addEventListener(){},
+              querySelectorAll(){ return []; },
+            };
+            return node;
+          }
+          return { createElement: makeNode, createTextNode: (t) => ({ textContent: String(t) }) };
+        }
+        const doc = makeDoc();
+        const agent = {
+          partyKey: 'v1:inst-a:99',
+          pinKey: 'VeryLongRemoteAgentNameExample@host-a',
+          name: 'VeryLongRemoteAgentNameExample',
+          machineId: 'inst-a',
+          machineName: 'host-a',
+          machineGlyph: '\\u25B2',
+          machineTone: 'peer-a',
+          addressStatus: 'confirmed',
+          directoryStale: false,
+          raw: { synthetic: false, running: true, act_state: 'work' },
+        };
+        function findClass(node, cls){
+          const classes = (node.className || '').split(/\\s+/);
+          if (classes.indexOf(cls) >= 0) return node;
+          for (const c of (node.children || [])){
+            const found = findClass(c, cls);
+            if (found) return found;
+          }
+          return null;
+        }
+        const groupRow = A.createRemoteRow(doc, null, agent, { isPinned: false });
+        const pinnedRow = A.createRemoteRow(doc, null, agent, { isPinned: true });
+        const groupName = findClass(groupRow, 'cname');
+        const pinnedName = findClass(pinnedRow, 'cname');
+        const pinnedBadge = findClass(pinnedRow, 'peer-pinned-machine');
+        console.log(JSON.stringify({
+          groupTitle: groupName && groupName.getAttribute('title'),
+          groupText: groupName && groupName.textContent,
+          pinnedTitle: pinnedName && pinnedName.getAttribute('title'),
+          pinnedText: pinnedName && pinnedName.textContent,
+          hasPinnedBadge: Boolean(pinnedBadge),
+        }));
+        """
+    )
+    assert dom_data["groupTitle"] == "VeryLongRemoteAgentNameExample"
+    assert dom_data["groupText"] == "VeryLongRemoteAgentNameExample"
+    assert dom_data["pinnedTitle"] == "VeryLongRemoteAgentNameExample"
+    assert dom_data["pinnedText"] == "VeryLongRemoteAgentNameExample"
+    assert dom_data["hasPinnedBadge"] is True
