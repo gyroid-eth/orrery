@@ -2189,7 +2189,7 @@ function renderPeerMini({recenter=false}={}){
   const fixture=peerFixture();
   const rawSnapshot=fixture.visibleSnapshot();
   const prefs=fixture.getPreferences();
-  if(!rawSnapshot){clearPeerMiniState();return;}
+  if(!rawSnapshot){clearPeerMiniState();return false;}
 
   const focusedEdge=focusedEdgeKey(miniSvg);
   const compact=isPeerNarrowViewport();
@@ -2197,7 +2197,6 @@ function renderPeerMini({recenter=false}={}){
   const activeMode=compact
     ?mailEffects.peerGraph.validPhoneMode(prefs.phoneGraph)
     :(miniMode==='orrery'?'hierarchy':'network');
-  miniViewport.classList.toggle('orrery-mode',activeMode==='hierarchy');
 
   const isLivePeerNetwork=rawSnapshot.synthetic===false&&activeMode==='network';
   const localContext=collectPeerLocalContext({useNetworkSubset:!isLivePeerNetwork&&activeMode==='network'});
@@ -2211,6 +2210,14 @@ function renderPeerMini({recenter=false}={}){
     }
   }
 
+  const model=mailEffects.peerGraph.buildPeerGraphModel(snapshot,fixture);
+  const hasRemoteAgents=model.agents.some(a=>a&&a.isLocal===false);
+  if(!hasRemoteAgents&&rawSnapshot.synthetic===false&&((localContext&&localContext.agents&&localContext.agents.length)||!model.agents.length)){
+    clearPeerMiniState();
+    return false;
+  }
+
+  miniViewport.classList.toggle('orrery-mode',activeMode==='hierarchy');
   const width=miniViewport.clientWidth||miniWidth,height=miniViewport.clientHeight||miniHeight;
   const resized=width!==miniWidth||height!==miniHeight;
   miniWidth=width;miniHeight=height;
@@ -2225,8 +2232,6 @@ function renderPeerMini({recenter=false}={}){
   const captionTop=Math.ceil(MINI.captionTop*nodeScale);
   const nodeAbove=Math.ceil(MINI.nodeAbove*nodeScale);
   const captionHeight=Math.ceil((nameSize+2+(miniAppearance.showRoles?9:0))*fontScale);
-
-  const model=mailEffects.peerGraph.buildPeerGraphModel(snapshot,fixture);
   const captionWidths=measurePeerCaptions(model.agents,model.collidingNames,prefs,font,fontScale,compact);
   const measureLabel=miniCaptionMeasure?(text=>{
     miniCaptionMeasure.font=`600 9.5px ${font}`;
@@ -2374,15 +2379,20 @@ function renderPeerMini({recenter=false}={}){
       }
     }
   }
+  return true;
 }
 function renderPeerPlanetarium(){
   const fixture=peerFixture();
   const rawSnapshot=fixture.visibleSnapshot();
   const prefs=fixture.getPreferences();
-  if(!rawSnapshot)return;
+  if(!rawSnapshot)return false;
   const localContext=collectPeerLocalContext({useNetworkSubset:false});
   const snapshot=mailEffects.peerGraph.composePeerGraphSnapshot(rawSnapshot,localContext,fixture);
   const model=mailEffects.peerGraph.buildPeerGraphModel(snapshot,fixture);
+  const hasRemoteAgents=model.agents.some(a=>a&&a.isLocal===false);
+  if(!hasRemoteAgents&&rawSnapshot.synthetic===false&&((localContext&&localContext.agents&&localContext.agents.length)||!model.agents.length)){
+    return false;
+  }
   const peerLayout=mailEffects.peerGraph.layoutPeerMiniGraph(snapshot,prefs,{
     width:PLANET.width,height:PLANET.height,compact:false,mode:'network',
     nodeScale:1.45,nodeAbove:30,captionTop:28,captionHeight:30,captionWidth:92,
@@ -2427,6 +2437,7 @@ function renderPeerPlanetarium(){
   planetSvg.appendChild(labelLayer);
   addExpandAffordance(planetSvg,{...PLANET,width:peerLayout.width,height:peerLayout.height},true);
   planetMotion.spawnEdges=[];
+  return true;
 }
 
 /* ── Telemetry Mini view (proxied network_core.js physics + Soft Nebula clouds) ──
@@ -2571,6 +2582,7 @@ function buildTelemetrySubgraph(core){
       ?mailEffects.peerGraph.filterPeerGraphByDepth(composed,focusKey,miniNetworkDepth,fixture)
       :composed;
     const model=mailEffects.peerGraph.buildPeerGraphModel(filtered,fixture);
+    const hasRemoteAgents=model.agents.some(a=>a&&a.isLocal===false);
     const machineMeta=new Map();
     let remoteIdx=0;
     for(const m of model.machines){
@@ -2605,7 +2617,17 @@ function buildTelemetrySubgraph(core){
         localEdges.push({source:srcName,target:tgtName,count:Math.max(1,Number(edge.count)||1)});
       }
     }
-    const peerSnapForCore={...filtered,configured:filtered.configured!==false};
+    if(!hasRemoteAgents){
+      return {
+        nodes:model.agents.map(agent=>toTelemetryNodeRecord(agent)),
+        edges:localEdges,
+        spawn:localSpawn,
+        focusLabel:focusKey?(localFocus?.name||selectedFocus?.name||miniFocusName||''):'',
+        peerActive:false,
+        machineCount:1,
+      };
+    }
+    const peerSnapForCore={...filtered,machines:model.machines,agents:model.agents,configured:filtered.configured!==false};
     const merged=typeof core.mergePeerSnapshot==='function'
       ?core.mergePeerSnapshot(localNodes,localEdges,localSpawn,peerSnapForCore)
       :null;
@@ -3081,8 +3103,7 @@ function renderMini({recenter=false}={}){
   }else{
     stopTelemetrySim({unmount:true});
   }
-  if(peerPreviewEnabled()){
-    renderPeerMini({recenter});
+  if(peerPreviewEnabled()&&renderPeerMini({recenter})){
     return;
   }
   if(miniSvg.classList.contains('peer-preview-graph'))clearPeerMiniState();
@@ -3155,8 +3176,7 @@ function renderPlanetarium(){
   if(!planetSvg||!planetarium.classList.contains('on'))return;
   const flights=preservedMailEffects(planetSvg);
   planetSvg.replaceChildren();
-  if(peerPreviewEnabled()){
-    renderPeerPlanetarium();
+  if(peerPreviewEnabled()&&renderPeerPlanetarium()){
     flights.forEach(flight=>planetSvg.appendChild(flight));
     return;
   }

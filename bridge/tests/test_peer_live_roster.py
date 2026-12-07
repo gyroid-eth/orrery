@@ -111,8 +111,8 @@ def test_compose_depth_filter_and_peer_agents_preserve_rich_live_state():
     assert (data["composedLocal"]["name"], data["composedLocal"]["id"], data["composedLocal"]["mail_instance_id"], data["composedLocal"]["slug"]) == ("node-a", "inst-a", "inst-a", "node-a")
     r = data["composedRemote"]
     assert (r["program"], r["provider"], r["model"], r["work_disp"], r["annot"]["role"], r["ctx_used"], r["ctx_window"], r["synthetic"]) == ("codex-cli", "openai", "codex-default", "Running checks", "Verifier", 42000, 200000, False)
-    assert data["composedMsgIds"] == ["m1"] and data["hop1"] == {"agents": ["AlphaCoord", "BetaWork"], "machines": ["node-a", "node-b", "node-c"]}
-    assert data["hop2"] == {"agents": ["AlphaCoord", "BetaWork", "GammaWait"], "machines": ["node-a", "node-b", "node-c"]}
+    assert data["composedMsgIds"] == ["m1"] and data["hop1"] == {"agents": ["AlphaCoord", "BetaWork"], "machines": ["node-a", "node-b"]}
+    assert data["hop2"] == {"agents": ["AlphaCoord", "BetaWork", "GammaWait"], "machines": ["node-a", "node-b"]}
     assert data["missingFocusUnchanged"] is True
     assert data["remoteSpawns"] == [{"parent": "BetaWork", "child": "GammaWait", "cross": False}]
     assert data["liveLocalName"] == "node-a" and data["liveRowSynthetic"] == "0" and data["liveProgAttr"] == "codex-cli"
@@ -199,6 +199,16 @@ def test_live_only_guard_and_empty_offline_remote_cloud_layout():
         const netAfter = summarizeLayout(E.peerGraph.layoutPeerMiniGraph(filtered, prefs, { width: 320, height: 220, mode: 'network' }, F));
         const hierBefore = summarizeLayout(E.peerGraph.layoutPeerMiniGraph(composed, prefs, { width: 320, height: 220, mode: 'hierarchy' }, F));
         const hierAfter = summarizeLayout(E.peerGraph.layoutPeerMiniGraph(filtered, prefs, { width: 320, height: 220, mode: 'hierarchy' }, F));
+        const connectedEmptyHint = E.peerGraph.computeMachineCloud(
+          { id: 'peer-remote', name: 'node-b', isLocal: false, connection: { state: 'connected', label: 'Connected' } },
+          [],
+          'soft-hull'
+        ).statusHint;
+        const offlineEmptyHint = E.peerGraph.computeMachineCloud(
+          { id: 'peer-remote', name: 'node-b', isLocal: false, connection: { state: 'offline', label: 'Offline' } },
+          [],
+          'soft-hull'
+        ).statusHint;
 
         F.clearLiveSnapshot();
         const afterClearLiveOnly = F.visibleSnapshot({ enabled: true });
@@ -215,6 +225,8 @@ def test_live_only_guard_and_empty_offline_remote_cloud_layout():
           netAfter,
           hierBefore,
           hierAfter,
+          connectedEmptyHint,
+          offlineEmptyHint,
           afterClearLiveOnly,
         }));
         """
@@ -226,21 +238,16 @@ def test_live_only_guard_and_empty_offline_remote_cloud_layout():
     assert "Workstation" not in data["visMachines"] and "Cluster" not in data["visMachines"]
     assert "This machine" not in data["composedMachines"]
     assert data["composedMachines"] == ["pro", "wsl"]
-    assert data["filteredMachines"] == ["pro", "wsl"]
+    assert data["filteredMachines"] == ["pro"]
+    assert data["connectedEmptyHint"] == ""
+    assert data["offlineEmptyHint"] == "Offline"
     for label, layout in (
         ("netBefore", data["netBefore"]),
         ("netAfter", data["netAfter"]),
         ("hierBefore", data["hierBefore"]),
         ("hierAfter", data["hierAfter"]),
     ):
-        assert [c["name"] for c in layout["clouds"]] == ["pro", "wsl"], (label, layout)
-        assert layout["minCloudGap"] > 0, (label, layout)
-        for cloud in layout["clouds"]:
-            assert cloud["finite"] is True and cloud["pathValid"] is True, (label, cloud)
-        pro_cloud, wsl_cloud = layout["clouds"]
-        assert pro_cloud["isLocal"] is True and len(pro_cloud["nodeKeys"]) >= 1
-        assert wsl_cloud["isLocal"] is False and wsl_cloud["nodeKeys"] == []
-        assert wsl_cloud["statusHint"] == "Offline"
+        assert layout["clouds"] == [], (label, layout)
 
 
 def test_proportional_two_machine_placement_full_local_and_empty_remote():
@@ -270,8 +277,12 @@ def test_proportional_two_machine_placement_full_local_and_empty_remote():
         };
         const composed = E.peerGraph.composePeerGraphSnapshot(snap, { agents }, F);
         const prefs = { cloudStyle: 'soft-hull', phoneGraph: 'network' };
-        const landscape = E.peerGraph.layoutPeerMiniGraph(composed, prefs, { width: 340, height: 210, mode: 'network' }, F);
-        const portrait = E.peerGraph.layoutPeerMiniGraph(composed, prefs, { width: 220, height: 320, compact: true, mode: 'network' }, F);
+        const filteredLocalOnly = E.peerGraph.layoutPeerMiniGraph(composed, prefs, { width: 340, height: 210, mode: 'network' }, F);
+        const model = E.peerGraph.buildPeerGraphModel(composed, F);
+        model.machines.push(snap.machines[1]);
+        model.agentsByMachine.set('peer-wsl', []);
+        const landscape = E.peerGraph.solvePeerNetworkPhysics(model, { width: 340, height: 210, cloudStyle: 'soft-hull' });
+        const portrait = E.peerGraph.solvePeerNetworkPhysics(model, { width: 220, height: 320, compact: true, cloudStyle: 'soft-hull' });
         const pick = l => {
           const [pro, wsl] = l.clouds;
           return {
@@ -286,9 +297,10 @@ def test_proportional_two_machine_placement_full_local_and_empty_remote():
             allInBounds: l.clouds.every(c => c.bbox.left >= 0 && c.bbox.top >= 0 && c.bbox.right <= l.width && c.bbox.bottom <= l.height),
           };
         };
-        console.log(JSON.stringify({ landscape: pick(landscape), portrait: pick(portrait) }));
+        console.log(JSON.stringify({ localOnlyCloudCount: filteredLocalOnly.clouds.length, landscape: pick(landscape), portrait: pick(portrait) }));
         """
     )
+    assert data["localOnlyCloudCount"] == 0
     for tag, view in (("landscape", data["landscape"]), ("portrait", data["portrait"])):
         assert view["edgeCount"] == 0, (tag, view)
         assert view["minCloudGap"] > 0, (tag, view)
@@ -407,3 +419,231 @@ def test_demo_mode_uses_synthetic_samples_only_when_peer_unconfigured(unconfigur
         assert snap["synthetic"] is True
         machines = [m["name"] for m in snap["machines"]]
         assert "Workstation" in machines and "Cluster" in machines
+
+
+def test_mini_graph_hierarchy_and_focus_hide_clouds_until_remote_agent_present():
+    if not NODE:
+        pytest.skip("node is not installed")
+    script = f"""
+        const fs = require('fs');
+        const vm = require('vm');
+        class FakeClassList {{
+          constructor(el) {{ this.el = el; this.set = new Set(); }}
+          add(...cs) {{ cs.filter(Boolean).forEach(c => this.set.add(c)); this.sync(); }}
+          remove(...cs) {{ cs.filter(Boolean).forEach(c => this.set.delete(c)); this.sync(); }}
+          toggle(c, f) {{
+            const on = f === undefined ? !this.set.has(c) : Boolean(f);
+            if (on) this.set.add(c); else this.set.delete(c);
+            this.sync(); return on;
+          }}
+          contains(c) {{ return this.set.has(c); }}
+          sync() {{ this.el.attrs.class = [...this.set].join(' '); }}
+        }}
+        class FakeEl {{
+          constructor(tag, id = '') {{
+            this.tagName = tag; this.id = id; this.attrs = {{}}; this.dataset = {{}};
+            this.style = {{ setProperty(){{}}, removeProperty(){{}}, getPropertyValue(){{ return ''; }} }};
+            this.children = []; this.parentElement = null; this.listeners = new Map();
+            this.classList = new FakeClassList(this); this.textContent = ''; this.hidden = false;
+            this.clientWidth = 300; this.clientHeight = 200; this.offsetWidth = 300; this.offsetHeight = 200;
+            this.scrollLeft = 0; this.scrollTop = 0; this.scrollWidth = 300; this.scrollHeight = 200;
+            this.isConnected = true;
+          }}
+          setAttribute(k, v) {{
+            this.attrs[k] = String(v);
+            if (k === 'class') this.classList.set = new Set(String(v).split(/\\s+/).filter(Boolean));
+            else if (k.startsWith('data-')) {{
+              const prop = k.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+              this.dataset[prop] = String(v);
+            }}
+          }}
+          getAttribute(k) {{ return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null; }}
+          hasAttribute(k) {{ return Object.prototype.hasOwnProperty.call(this.attrs, k); }}
+          removeAttribute(k) {{ delete this.attrs[k]; }}
+          toggleAttribute(k, on) {{ if (on) this.attrs[k] = ''; else delete this.attrs[k]; }}
+          insertAdjacentHTML() {{}}
+          getScreenCTM() {{ return null; }}
+          get previousElementSibling() {{
+            if (!this.parentElement) return null;
+            const i = this.parentElement.children.indexOf(this);
+            return i > 0 ? this.parentElement.children[i - 1] : null;
+          }}
+          get nextElementSibling() {{
+            if (!this.parentElement) return null;
+            const i = this.parentElement.children.indexOf(this);
+            return i >= 0 && i + 1 < this.parentElement.children.length ? this.parentElement.children[i + 1] : null;
+          }}
+          appendChild(child) {{
+            if (child.parentElement) {{
+              const idx = child.parentElement.children.indexOf(child);
+              if (idx >= 0) child.parentElement.children.splice(idx, 1);
+            }}
+            child.parentElement = this; this.children.push(child); return child;
+          }}
+          append(...nodes) {{ nodes.forEach(n => this.appendChild(n)); }}
+          prepend(child) {{ child.parentElement = this; this.children.unshift(child); }}
+          replaceChildren(...nodes) {{ this.children.forEach(c => {{ c.parentElement = null; }}); this.children = []; nodes.forEach(n => this.appendChild(n)); }}
+          remove() {{
+            if (!this.parentElement) return;
+            const idx = this.parentElement.children.indexOf(this);
+            if (idx >= 0) this.parentElement.children.splice(idx, 1);
+            this.parentElement = null;
+          }}
+          addEventListener(t, fn) {{ if (!this.listeners.has(t)) this.listeners.set(t, []); this.listeners.get(t).push(fn); }}
+          dispatchEvent(ev) {{ ev.target = ev.target || this; ev.currentTarget = this; for (const fn of (this.listeners.get(ev.type) || []).slice()) fn(ev); }}
+          matches(sel) {{ return sel.split(',').some(p => p.trim().startsWith('.') && this.classList.contains(p.trim().slice(1))); }}
+          closest(sel) {{ let c = this; while (c) {{ if (c.matches && c.matches(sel)) return c; c = c.parentElement; }} return null; }}
+          querySelectorAll(sel) {{
+            const out = [];
+            const walk = node => {{ for (const ch of node.children) {{ if (ch.matches(sel)) out.push(ch); walk(ch); }} }};
+            walk(this); return out;
+          }}
+          querySelector(sel) {{ return this.querySelectorAll(sel)[0] || null; }}
+          contains(other) {{ let c = other; while (c) {{ if (c === this) return true; c = c.parentElement; }} return false; }}
+          getBoundingClientRect() {{ return {{ left: 0, top: 0, right: this.clientWidth, bottom: this.clientHeight, width: this.clientWidth, height: this.clientHeight }}; }}
+          focus() {{}}
+        }}
+        const byId = new Map();
+        const miniViewport = new FakeEl('div', 'miniGraphViewport');
+        const miniScroll = new FakeEl('div');
+        const miniSvg = new FakeEl('svg', 'orrery');
+        const mailRail = new FakeEl('section', 'mailRail');
+        const appearancePanel = new FakeEl('section', 'miniGraphAppearance');
+        const resetBtn = new FakeEl('button'); resetBtn.classList.add('mini-appearance-reset'); appearancePanel.append(resetBtn);
+        mailRail.append(new FakeEl('header'), miniViewport); miniViewport.append(miniScroll); miniScroll.append(miniSvg);
+        for (const el of [miniViewport, miniSvg, mailRail, appearancePanel]) byId.set(el.id, el);
+        const docListeners = new Map();
+        const document = {{
+          hidden: false, activeElement: null, head: new FakeEl('head'), body: new FakeEl('body'),
+          getElementById: id => byId.get(id) || null,
+          createElement: tag => {{
+            const el = new FakeEl(tag);
+            if (tag === 'canvas') el.getContext = () => ({{ font: '', measureText: t => ({{ width: String(t).length * 6 }}) }});
+            return el;
+          }},
+          createElementNS: (_ns, tag) => new FakeEl(tag),
+          querySelector: () => null,
+          addEventListener: (t, fn) => {{ if (!docListeners.has(t)) docListeners.set(t, []); docListeners.get(t).push(fn); }},
+          dispatchEvent: ev => {{ for (const fn of (docListeners.get(ev.type) || []).slice()) fn(ev); }},
+        }};
+        const storage = new Map();
+        const localStorage = {{ getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, String(v)), removeItem: k => storage.delete(k) }};
+        const currentAgents = [
+          {{ name: 'LocalCoord', running: true, act_state: 'work', program: 'claude-code', provider: 'anthropic' }},
+          {{ name: 'LocalChild', parent_agent: 'LocalCoord', running: true, act_state: 'wait', program: 'codex-cli', provider: 'openai' }},
+        ];
+        const window = {{
+          innerWidth: 1280, innerHeight: 800, matchMedia: () => ({{ matches: false }}),
+          addEventListener() {{}}, requestAnimationFrame: () => 1, cancelAnimationFrame() {{}},
+          OC: {{
+            agents: () => currentAgents,
+            activeAgent: () => 'LocalCoord',
+            miniView: () => ({{ mode: 'orrery', depth: 1, mailLinks: 'keep' }}),
+            lineageParent: new Map([['LocalChild', 'LocalCoord']]),
+            lineageHue: new Map(),
+            mailBacklog: () => [],
+            graphPendingAgents: () => [],
+            pendingAgentAction: () => '',
+            decodeRingValues: () => null,
+            providerPresentation: () => ({{ provider: null, text: 'Claude', compactText: 'CL', local: false }}),
+            providerLogoSrc: () => '',
+            jumpToAgent() {{}},
+            peer: {{ openMailForParty() {{}} }},
+          }},
+        }};
+        const unrefTimeout = (fn, ms) => {{ const t = setTimeout(fn, ms); if (t && t.unref) t.unref(); return t; }};
+        const sandbox = {{
+          window, document, localStorage, console, Math, Date, Map, Set, Array, Object, Number, String, Boolean, JSON, Promise, Error,
+          AbortController, URLSearchParams, setTimeout: unrefTimeout, clearTimeout, queueMicrotask,
+          performance: {{ now: () => 1000 }},
+          getComputedStyle: () => ({{ getPropertyValue: () => '' }}),
+          CustomEvent: function(t, i) {{ this.type = t; this.detail = i && i.detail; }},
+          Event: function(t) {{ this.type = t; }},
+          ResizeObserver: function() {{ this.observe = () => {{}}; }},
+          MutationObserver: function() {{ this.observe = () => {{}}; }},
+          requestAnimationFrame: window.requestAnimationFrame,
+          cancelAnimationFrame: window.cancelAnimationFrame,
+          fetch: () => Promise.resolve({{ ok: false, json: () => Promise.resolve(null) }}),
+          CSS: {{ escape: s => String(s) }},
+        }};
+        sandbox.globalThis = sandbox;
+        sandbox.window.document = document;
+        sandbox.window.localStorage = localStorage;
+        vm.createContext(sandbox);
+        vm.runInContext(fs.readFileSync({json.dumps(str(FIXTURE))}, 'utf8'), sandbox);
+        vm.runInContext(fs.readFileSync({json.dumps(str(EFFECTS))}, 'utf8'), sandbox);
+        vm.runInContext(fs.readFileSync({json.dumps(str(ORRERY))}, 'utf8'), sandbox);
+
+        const PF = sandbox.window.OrreryPeerFixture;
+        PF.setEnabled(true);
+        const summarizeSvg = () => ({{
+          peerClass: miniSvg.classList.contains('peer-preview-graph'),
+          clouds: miniSvg.querySelectorAll('.peer-cloud').map(el => el.dataset.machineName),
+          labels: miniSvg.querySelectorAll('.peer-cloud-label').map(el => el.dataset.machineName),
+          nodes: miniSvg.querySelectorAll('.orrery-agent').map(el => el.dataset.agent).sort(),
+        }});
+
+        // 1) Local-only snapshot (remote machine connected with 0 agents): 0 clouds in Hierarchy & Focus.
+        PF.setLiveSnapshot({{
+          configured: true, synthetic: false,
+          machines: [
+            {{ id: 'inst-a', mail_instance_id: 'inst-a', name: 'node-a', slug: 'node-a', glyph: '◆', tone_token: 'local', isLocal: true, shareable: true }},
+            {{ id: 'inst-b', mail_instance_id: 'inst-b', name: 'node-b', slug: 'node-b', glyph: '▲', tone_token: 'peer-a', isLocal: false, shareable: true, connection: {{ state: 'connected', label: 'Connected' }} }},
+          ],
+          agents: [
+            {{ mail_instance_id: 'inst-a', agent_id: '1', name: 'LocalCoord', isLocal: true, shareable: true, running: true, act_state: 'work' }},
+            {{ mail_instance_id: 'inst-a', agent_id: '2', name: 'LocalChild', parent_agent: 'LocalCoord', isLocal: true, shareable: true, running: true, act_state: 'wait' }},
+          ],
+          messages: [],
+        }});
+        document.dispatchEvent(new sandbox.CustomEvent('oc:mini-view', {{ detail: {{ mode: 'orrery', depth: 1, mailLinks: 'keep' }} }}));
+        const localOnlyHier = summarizeSvg();
+        document.dispatchEvent(new sandbox.CustomEvent('oc:mini-view', {{ detail: {{ mode: 'network', depth: 1, mailLinks: 'keep' }} }}));
+        const localOnlyFocus = summarizeSvg();
+
+        // 2) Remote agent 2 hops away + isolated 3rd machine: 1-hop Focus hides clouds, 2-hop Focus & Hierarchy show only node-a & node-b.
+        PF.setLiveSnapshot({{
+          configured: true, synthetic: false,
+          machines: [
+            {{ id: 'inst-a', mail_instance_id: 'inst-a', name: 'node-a', slug: 'node-a', glyph: '◆', tone_token: 'local', isLocal: true, shareable: true }},
+            {{ id: 'inst-b', mail_instance_id: 'inst-b', name: 'node-b', slug: 'node-b', glyph: '▲', tone_token: 'peer-a', isLocal: false, shareable: true }},
+            {{ id: 'inst-c', mail_instance_id: 'inst-c', name: 'node-c', slug: 'node-c', glyph: '●', tone_token: 'peer-b', isLocal: false, shareable: true, connection: {{ state: 'offline', label: 'Offline' }} }},
+          ],
+          agents: [
+            {{ mail_instance_id: 'inst-a', agent_id: '1', name: 'LocalCoord', isLocal: true, shareable: true, running: true, act_state: 'work' }},
+            {{ mail_instance_id: 'inst-a', agent_id: '2', name: 'LocalChild', parent_agent: 'LocalCoord', isLocal: true, shareable: true, running: true, act_state: 'wait' }},
+            {{ mail_instance_id: 'inst-b', agent_id: '3', name: 'RemoteHop2', isLocal: false, shareable: true, running: true, act_state: 'work' }},
+            {{ mail_instance_id: 'inst-c', agent_id: '4', name: 'IsolatedRemote', isLocal: false, shareable: true, running: false, act_state: 'idle' }},
+          ],
+          messages: [
+            {{ id: 'm-hop2', delivery_state: 'delivered', shareable: true,
+               sender_party: {{ party: {{ v: 1, mail_instance_id: 'inst-a', agent_id: '2' }}, party_key: 'v1:inst-a:2', name: 'LocalChild', isLocal: true }},
+               recipients: [{{ party: {{ v: 1, mail_instance_id: 'inst-b', agent_id: '3' }}, party_key: 'v1:inst-b:3', name: 'RemoteHop2', isLocal: false }}],
+               subject: 'Hop2', ts: 1765000100 }},
+          ],
+        }});
+        document.dispatchEvent(new sandbox.CustomEvent('oc:mini-view', {{ detail: {{ mode: 'network', depth: 1, mailLinks: 'keep' }} }}));
+        const filteredLocalFocus = summarizeSvg();
+        document.dispatchEvent(new sandbox.CustomEvent('oc:mini-view', {{ detail: {{ mode: 'network', depth: 2, mailLinks: 'keep' }} }}));
+        const remoteFocus = summarizeSvg();
+        document.dispatchEvent(new sandbox.CustomEvent('oc:mini-view', {{ detail: {{ mode: 'orrery', depth: 2, mailLinks: 'keep' }} }}));
+        const remoteHier = summarizeSvg();
+
+        console.log(JSON.stringify({{ localOnlyHier, localOnlyFocus, filteredLocalFocus, remoteFocus, remoteHier }}));
+        """
+    res = subprocess.run([NODE, "-e", script], text=True, capture_output=True, timeout=20)
+    assert res.returncode == 0, res.stderr
+    data = json.loads(res.stdout)
+    for key in ("localOnlyHier", "localOnlyFocus", "filteredLocalFocus"):
+        view = data[key]
+        assert view["peerClass"] is False, (key, view)
+        assert view["clouds"] == [] and view["labels"] == [], (key, view)
+        assert view["nodes"] == ["LocalChild", "LocalCoord"], (key, view)
+    assert data["remoteFocus"]["peerClass"] is True
+    assert set(data["remoteFocus"]["clouds"]) == {"node-a", "node-b"}
+    assert set(data["remoteFocus"]["labels"]) == {"node-a", "node-b"}
+    assert "node-c" not in data["remoteFocus"]["clouds"]
+    assert data["remoteFocus"]["nodes"] == ["LocalChild", "LocalCoord", "RemoteHop2"]
+    assert data["remoteHier"]["peerClass"] is True
+    assert set(data["remoteHier"]["clouds"]) == {"node-a", "node-b", "node-c"}
+    assert set(data["remoteHier"]["labels"]) == {"node-a", "node-b", "node-c"}

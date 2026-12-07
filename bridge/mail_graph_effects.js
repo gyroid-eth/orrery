@@ -584,13 +584,10 @@ function filterPeerGraphByDepth(snapshot,focusKey,depth,fixture){
     const mid=agent.machine_id||agent.mail_instance_id||(agent.party&&agent.party.mail_instance_id)||'';
     if(mid)keptMachineIds.add(mid);
   }
-  const keepEmptyRemote=snapshot.synthetic===false;
   const keptMachines=(Array.isArray(snapshot.machines)?snapshot.machines:[]).filter(m=>{
     if(!m)return false;
     const mid=m.id||m.mail_instance_id||'';
-    if(!mid)return false;
-    if(keptMachineIds.has(mid))return true;
-    return keepEmptyRemote&&!m.isLocal&&m.shareable!==false;
+    return Boolean(mid&&keptMachineIds.has(mid));
   });
   const keptMessages=[];
   for(const msg of rawMessages){
@@ -825,7 +822,7 @@ function buildPeerGraphModel(snapshot,fixture){
       deliveredMessageCount:msgCount,
     });
   }
-  const activeMachines=machines.filter(m=>(agentsByMachine.get(m.id)||[]).length>0||(snapshot&&snapshot.synthetic===false&&!m.isLocal));
+  const activeMachines=machines.filter(m=>(agentsByMachine.get(m.id)||[]).length>0);
   return {
     machines:activeMachines,
     machineById,
@@ -1587,8 +1584,8 @@ function computeMachineCloud(machine,nodes,cloudStyle,options={}){
   }else if(connState==='degraded'){
     statusHint=connLabel||'Waiting for contact';
   }else if(!nodes||!nodes.length){
-    if(!machine.isLocal){
-      statusHint=connState==='connected'?'0 agents':(connLabel||'Offline');
+    if(!machine.isLocal&&connState!=='connected'){
+      statusHint=connLabel||'Offline';
     }
   }
 
@@ -2406,18 +2403,26 @@ function separateCloudPolygons(machines,bodiesByMachine,cloudStyle,metrics,hullP
 function finalizePeerLayout(model,bodies,bodiesByMachine,cloudStyle,mode,metrics,hullPad,options){
   const emptyCenters=options&&options.emptyCenters?options.emptyCenters:null;
   const isNebulaCloud=cloudStyle==='soft-hull';
+  const hasRemoteAgents=Array.isArray(model.agents)&&model.agents.some(a=>a&&a.isLocal===false);
+  const suppressClouds=!hasRemoteAgents&&model.machines.every(m=>m&&m.isLocal);
   const cloudSepMargin=isNebulaCloud
     ?(options.compact?18:20)
     :(options.compact?14:18);
-  separateCloudPolygons(model.machines,bodiesByMachine,cloudStyle,metrics,hullPad,cloudSepMargin,emptyCenters);
+  if(!suppressClouds){
+    separateCloudPolygons(model.machines,bodiesByMachine,cloudStyle,metrics,hullPad,cloudSepMargin,emptyCenters);
+  }
   const nodesByKey=new Map(bodies.map(b=>[b.key,b]));
-  const clouds=model.machines.map(machine=>computeMachineCloud(
-    machine,bodiesByMachine.get(machine.id)||[],cloudStyle,{metrics,hullPad,emptyCenter:emptyCenters&&emptyCenters.get(machine.id)}));
-  placeCloudLabels(clouds,nodesByKey,model.edges,{
-    metrics,
-    labelFontSize:options.compact?9.5:9.5,
-    measureLabel:options.measureLabel,
-  });
+  const clouds=suppressClouds
+    ?[]
+    :model.machines.map(machine=>computeMachineCloud(
+      machine,bodiesByMachine.get(machine.id)||[],cloudStyle,{metrics,hullPad,emptyCenter:emptyCenters&&emptyCenters.get(machine.id)}));
+  if(clouds.length){
+    placeCloudLabels(clouds,nodesByKey,model.edges,{
+      metrics,
+      labelFontSize:options.compact?9.5:9.5,
+      measureLabel:options.measureLabel,
+    });
+  }
 
   // Compute tight enclosing scene bounds across clouds, node footprints, and cloud labels.
   // Soft nebula clouds reserve feather clearance around cloud bboxes without doubling
@@ -2443,6 +2448,7 @@ function finalizePeerLayout(model,bodies,bodiesByMachine,cloudStyle,mode,metrics
       },labelPad);
     }
   }
+  if(!Number.isFinite(minX)){minX=0;minY=0;maxX=120;maxY=90;}
   const contentW=Math.max(120+basePad*2,maxX-minX);
   const contentH=Math.max(90+basePad*2,maxY-minY);
   const targetW=Math.max(220,Number(options.width)||280);

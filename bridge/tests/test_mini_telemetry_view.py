@@ -445,6 +445,7 @@ def test_telemetry_mode_filters_depth_before_physics_and_falls_back_gracefully()
             coreLog.merge.push({{
               localInput: nodes.map(n => n.name).sort(),
               snapAgents: (peerSnap.agents || []).map(a => a.name).sort(),
+              snapMachines: (peerSnap.machines || []).map(m => m.name).sort(),
             }});
             const machinesById = new Map((peerSnap.machines || []).map(m => [m.id || m.mail_instance_id, m]));
             const outNodes = [];
@@ -483,6 +484,12 @@ def test_telemetry_mode_filters_depth_before_physics_and_falls_back_gracefully()
           }},
           buildElements(svg, gmap, gedges, gspawn, options) {{
             coreLog.build.push([...gmap.keys()].sort());
+            coreLog.buildMeta = [...gmap.values()].map(g => ({{
+              name: g.name,
+              machineId: g.machineId || null,
+              machineName: g.machineName || null,
+              isRemote: Boolean(g.isRemote),
+            }}));
             const els = {{ node: new Map(), edge: [], badge: [] }};
             for (const [name, g] of gmap) {{
               const grp = options.render(name, g);
@@ -586,6 +593,53 @@ def test_telemetry_mode_filters_depth_before_physics_and_falls_back_gracefully()
         const afterSwitchState = sandbox.window.OrreryRail.telemetryState();
         const pendingAfterSwitch = pendingRaf.size;
 
+        // 1b) Local-only filtered Telemetry graph (depth=1 excludes RemoteHop2): skips mergePeerSnapshot & emits no machine metadata.
+        currentAgents = [
+          {{ name: 'LocalCoord', running: true, act_state: 'work', program: 'claude-code', provider: 'anthropic' }},
+          {{ name: 'LocalChild', parent_agent: 'LocalCoord', running: true, act_state: 'wait', program: 'codex-cli', provider: 'openai' }},
+        ];
+        lineageParent.set('LocalChild', 'LocalCoord');
+        document.dispatchEvent(new sandbox.CustomEvent('oc:agents', {{ detail: {{ agents: currentAgents }} }}));
+        F.setLiveSnapshot({{
+          configured: true,
+          synthetic: false,
+          machines: [
+            {{ id: 'inst-a', mail_instance_id: 'inst-a', name: 'node-a', slug: 'node-a', glyph: '◆', tone_token: 'local', isLocal: true, shareable: true }},
+            {{ id: 'inst-b', mail_instance_id: 'inst-b', name: 'node-b', slug: 'node-b', glyph: '▲', tone_token: 'peer-a', isLocal: false, shareable: true }},
+            {{ id: 'inst-c', mail_instance_id: 'inst-c', name: 'node-c', slug: 'node-c', glyph: '●', tone_token: 'peer-b', isLocal: false, shareable: true, connection: {{ state: 'offline', label: 'Offline' }} }},
+          ],
+          agents: [
+            {{ mail_instance_id: 'inst-a', agent_id: '1', name: 'LocalCoord', isLocal: true, shareable: true, running: true, act_state: 'work' }},
+            {{ mail_instance_id: 'inst-a', agent_id: '2', name: 'LocalChild', parent_agent: 'LocalCoord', isLocal: true, shareable: true, running: true, act_state: 'wait' }},
+            {{ mail_instance_id: 'inst-b', agent_id: '3', name: 'RemoteHop2', isLocal: false, shareable: true, running: true, act_state: 'work' }},
+            {{ mail_instance_id: 'inst-c', agent_id: '4', name: 'IsolatedRemote', isLocal: false, shareable: true, running: false, act_state: 'idle' }},
+          ],
+          messages: [
+            {{
+              id: 'm-hop2-only',
+              delivery_state: 'delivered',
+              shareable: true,
+              sender_party: {{ party: {{ v: 1, mail_instance_id: 'inst-a', agent_id: '2' }}, party_key: 'v1:inst-a:2', name: 'LocalChild', isLocal: true }},
+              recipients: [{{ party: {{ v: 1, mail_instance_id: 'inst-b', agent_id: '3' }}, party_key: 'v1:inst-b:3', name: 'RemoteHop2', isLocal: false }}],
+              subject: 'Two hops',
+              ts: 1765000200,
+            }},
+          ],
+        }});
+        const mergesBeforeLocalTelemetry = coreLog.merge.length;
+        document.dispatchEvent(new sandbox.CustomEvent('oc:mini-view', {{ detail: {{ mode: 'telemetry', depth: 1, mailLinks: 'keep' }} }}));
+        const localFilteredTelemetry = {{
+          mergeCountDelta: coreLog.merge.length - mergesBeforeLocalTelemetry,
+          nodeNames: sandbox.window.OrreryRail.telemetryState().nodeNames.slice().sort(),
+          buildMeta: coreLog.buildMeta.slice(),
+        }};
+        document.dispatchEvent(new sandbox.CustomEvent('oc:mini-view', {{ detail: {{ mode: 'telemetry', depth: 2, mailLinks: 'keep' }} }}));
+        const remoteRestoredTelemetry = {{
+          mergeCountDelta: coreLog.merge.length - mergesBeforeLocalTelemetry,
+          lastMerge: coreLog.merge[coreLog.merge.length - 1],
+          nodeNames: sandbox.window.OrreryRail.telemetryState().nodeNames.slice().sort(),
+        }};
+
         // 2) Single-machine mode (peer fixture OFF): reuses shared telemetryNetworkSubset BFS.
         F.clearLiveSnapshot();
         F.setEnabled(false);
@@ -627,6 +681,8 @@ def test_telemetry_mode_filters_depth_before_physics_and_falls_back_gracefully()
           afterSwitchActive: afterSwitchState.active,
           pendingAfterSwitch,
           cancelledCount: cancelledRafs.length,
+          localFilteredTelemetry,
+          remoteRestoredTelemetry,
           singleHop1,
           singleHop1Built,
           fallbackActive,
@@ -641,6 +697,7 @@ def test_telemetry_mode_filters_depth_before_physics_and_falls_back_gracefully()
     assert data["hop1State"]["active"] is True
     assert data["hop1Aria"] == "Telemetry view for LocalCoord, 1 hops"
     assert data["hop1LastMerge"]["snapAgents"] == ["LocalCoord", "RemoteHop1"]
+    assert data["hop1LastMerge"]["snapMachines"] == ["node-a", "node-b"]
     assert data["hop1LastBuild"] == ["LocalCoord", "RemoteHop1@node-b"]
     assert data["hop1LastStepNodes"] == ["LocalCoord", "RemoteHop1@node-b"]
     assert 0 < data["ticks"] < 200
@@ -648,11 +705,19 @@ def test_telemetry_mode_filters_depth_before_physics_and_falls_back_gracefully()
     assert data["jumpedTo"] == ["LocalCoord"]
 
     assert data["hop2LastMerge"]["snapAgents"] == ["LocalCoord", "RemoteHop1", "RemoteHop2"]
+    assert data["hop2LastMerge"]["snapMachines"] == ["node-a", "node-b"]
     assert data["hop2Nodes"] == ["LocalCoord", "RemoteHop1@node-b", "RemoteHop2@node-b"]
     assert data["hadPendingBeforeSwitch"] is True
     assert data["afterSwitchActive"] is False
     assert data["pendingAfterSwitch"] == 0
     assert data["cancelledCount"] >= 1
+
+    assert data["localFilteredTelemetry"]["mergeCountDelta"] == 0
+    assert data["localFilteredTelemetry"]["nodeNames"] == ["LocalChild", "LocalCoord"]
+    assert all(m["machineId"] is None and m["machineName"] is None and m["isRemote"] is False for m in data["localFilteredTelemetry"]["buildMeta"])
+    assert data["remoteRestoredTelemetry"]["mergeCountDelta"] == 1
+    assert data["remoteRestoredTelemetry"]["lastMerge"]["snapMachines"] == ["node-a", "node-b"]
+    assert data["remoteRestoredTelemetry"]["nodeNames"] == ["LocalChild", "LocalCoord", "RemoteHop2@node-b"]
 
     assert data["singleHop1"] == ["AgentA", "AgentB"]
     assert data["singleHop1Built"] == ["AgentA", "AgentB"]

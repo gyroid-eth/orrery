@@ -386,3 +386,141 @@ def test_conversation_mail_js_renders_machine_badges_matching_cloud_tokens():
         'badge': {'text': '▲ node-z', 'glyph': '▲', 'machine': 'node-z', 'tone': 'tone-peer-a', 'classes': 'conversation-mail-machine tone-peer-a'},
     }
     assert data['fallback'][1]['badge'] is None
+
+
+def test_remote_mail_peer_button_has_no_box_border_or_gray_fill(tmp_path):
+    import re, shutil, subprocess
+    bridge = Path(__file__).resolve().parents[1]
+    cockpit_html = (bridge / 'cockpit.html').read_text(encoding='utf-8')
+    assert 'button.conversation-mail-peer' in cockpit_html
+    assert 'button.conversation-mail-peer:disabled' in cockpit_html
+    assert 'button.conversation-mail-peer[data-peer-remote="1"]' in cockpit_html
+    assert 'html[data-color-theme="light"] button.conversation-mail-peer[data-peer-remote="1"]' in cockpit_html
+
+    chromium = shutil.which('chromium') or shutil.which('chromium-browser') or shutil.which('google-chrome')
+    if not chromium:
+        pytest.skip('chromium not installed')
+
+    style_match = re.search(r'<style>(.*?)</style>', cockpit_html, re.S)
+    assert style_match, 'inline <style> missing from cockpit.html'
+    view_css = (bridge / 'conversation_view.css').read_text(encoding='utf-8')
+    mail_js = (bridge / 'conversation_mail.js').read_text(encoding='utf-8')
+    fn_start = cockpit_html.index('function configureReaderAgentButton(')
+    fn_end = cockpit_html.index('function paintSplitRoles(', fn_start)
+    configure_fn = cockpit_html[fn_start:fn_end]
+
+    html_doc = f"""<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>{style_match.group(1)}</style>
+<style>{view_css}</style>
+</head>
+<body>
+<div id="host" class="conversation-panel"></div>
+<pre id="out"></pre>
+<script>
+const soloSession = '';
+const currentAgents = [{{ name: 'LocalPeer', running: true }}];
+const currentAgentNamed = name => currentAgents.find(a => a.name === name) || null;
+const agentHasNoTerminal = () => false;
+const selectAgent = () => {{}};
+const activeSession = () => '';
+const conversationView = {{ open() {{}} }};
+const jumpToSessionTarget = () => {{}};
+{configure_fn}
+window.OrreryPeerFixture = {{
+  getSnapshot: () => ({{
+    machines: [
+      {{ id: 'inst-a', name: 'node-a', slug: 'node-a', glyph: '\\u25C6', tone_token: 'local', isLocal: true }},
+      {{ id: 'inst-b', name: 'node-b', slug: 'node-b', glyph: '\\u25B2', tone_token: 'peer-a', isLocal: false }},
+    ],
+  }}),
+}};
+{mail_js}
+const host = document.getElementById('host');
+const article = document.createElement('article');
+window.OrreryConversationMail.render(
+  {{
+    ts: '2026-12-07T02:00:00Z',
+    mail: [
+      {{ direction: 'received', sender: 'RemoteSender@node-b', recipients: [], subject: 'Remote inbound', importance: 'normal', coverage: 'complete', body: 'Hello' }},
+      {{ direction: 'sent', sender: '', recipients: ['RemotePeer@node-b', 'LocalPeer'], subject: 'Remote outbound', importance: 'normal', coverage: 'request', body: 'World' }},
+    ],
+  }},
+  article,
+  {{ name: 'LocalPeer', configureAgentButton: configureReaderAgentButton }}
+);
+host.appendChild(article);
+
+const inspect = theme => {{
+  if (theme === 'light') document.documentElement.setAttribute('data-color-theme', 'light');
+  else document.documentElement.removeAttribute('data-color-theme');
+  const remoteSender = host.querySelector('.conversation-mail-sender[data-peer-remote="1"]');
+  const remoteRecip = host.querySelector('.conversation-mail-recipients [data-peer-remote="1"]');
+  const localSender = host.querySelectorAll('.conversation-mail-sender')[1];
+  const localRecip = host.querySelector('.conversation-mail-recipients .conversation-mail-peer:not([data-peer-remote])');
+  const pill = remoteRecip.querySelector('.conversation-mail-machine');
+  const pick = el => {{
+    const cs = getComputedStyle(el);
+    return {{
+      tag: el.tagName,
+      disabled: el.disabled,
+      hasReaderClass: el.classList.contains('reader-agent-link'),
+      appearance: cs.appearance,
+      bg: cs.backgroundColor,
+      borderWidth: cs.borderTopWidth,
+      borderStyle: cs.borderTopStyle,
+      paddingTop: cs.paddingTop,
+      paddingLeft: cs.paddingLeft,
+      marginTop: cs.marginTop,
+      opacity: cs.opacity,
+      cursor: cs.cursor,
+      fontWeight: cs.fontWeight,
+      fontSize: cs.fontSize,
+      color: cs.color,
+    }};
+  }};
+  const pillCs = getComputedStyle(pill);
+  return {{
+    remoteSender: pick(remoteSender),
+    localSender: pick(localSender),
+    remoteRecip: pick(remoteRecip),
+    localRecip: pick(localRecip),
+    pill: {{ bg: pillCs.backgroundColor, borderWidth: pillCs.borderTopWidth, color: pillCs.color }},
+  }};
+}};
+
+document.getElementById('out').textContent = JSON.stringify({{
+  dark: inspect('dark'),
+  light: inspect('light'),
+}});
+</script>
+</body>
+</html>"""
+    html_file = tmp_path / 'mail_peer_style_check.html'
+    html_file.write_text(html_doc, encoding='utf-8')
+    res = subprocess.run(
+        [chromium, '--headless=new', '--disable-gpu', '--no-sandbox', '--dump-dom', html_file.as_uri()],
+        text=True, capture_output=True, timeout=20,
+    )
+    assert res.returncode == 0, res.stderr
+    out_match = re.search(r'<pre id="out">(.*?)</pre>', res.stdout, re.S)
+    assert out_match, res.stdout
+    results = json.loads(out_match.group(1))
+    for theme_name in ('dark', 'light'):
+        view = results[theme_name]
+        for key in ('remoteSender', 'remoteRecip'):
+            btn = view[key]
+            assert btn['tag'] == 'BUTTON', (theme_name, key, btn)
+            assert btn['disabled'] is True and btn['hasReaderClass'] is False, (theme_name, key, btn)
+            assert btn['appearance'] == 'none', (theme_name, key, btn)
+            assert btn['bg'] == 'rgba(0, 0, 0, 0)', (theme_name, key, btn)
+            assert btn['borderWidth'] == '0px' and btn['borderStyle'] == 'none', (theme_name, key, btn)
+            assert btn['paddingTop'] == '0px' and btn['paddingLeft'] == '0px' and btn['marginTop'] == '0px', (theme_name, key, btn)
+            assert btn['opacity'] == '1' and btn['cursor'] == 'default', (theme_name, key, btn)
+        assert view['remoteSender']['fontWeight'] == view['localSender']['fontWeight'], (theme_name, view)
+        assert view['remoteSender']['fontSize'] == view['localSender']['fontSize'], (theme_name, view)
+        assert view['remoteSender']['color'] == view['localSender']['color'], (theme_name, view)
+        assert view['localRecip']['hasReaderClass'] is True and view['localRecip']['cursor'] == 'pointer', (theme_name, view)
+        assert view['pill']['bg'] != 'rgba(0, 0, 0, 0)' and view['pill']['borderWidth'] != '0px', (theme_name, view['pill'])
