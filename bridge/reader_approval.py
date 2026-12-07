@@ -31,7 +31,12 @@ PERMISSION_HEADER = 'Bash command'
 PERMISSION_OPTION = re.compile(r'^( {0,6})([›❯])? ?([1-9])\. (\S.*)$')
 PERMISSION_FOLD = re.compile(r'^ {0,6}[↑↓] ([0-9]+) more lines?$')
 PERMISSION_RULE = re.compile(r'^[─╌\-—_]{3,}$')
-PERMISSION_FOOTER = 'Esc to cancel · Tab to amend'
+PERMISSION_FOOTER_EXTRAS = {'Tab to amend', 'ctrl+x r to report unwanted prompt'}
+
+
+def _is_permission_footer(footer):
+    parts = footer.split(' · ')
+    return parts[0] == 'Esc to cancel' and all(part in PERMISSION_FOOTER_EXTRAS for part in parts[1:])
 AUTO_MODE_RULE = re.compile(r'^Rule .+ overrides auto mode\.$')
 AUTO_MODE_HINT = '/permissions to let auto mode decide'
 HOOK_HEADER = re.compile(r'^\s*[|│]?\s*Hook PreToolUse:([\w.-]+) requires confirmation for this command:\s*$')
@@ -178,7 +183,7 @@ def parse_permission_screen(text, harness, command):
     rows = _rows(text)
     while rows and not rows[-1].strip():
         rows.pop()
-    if not rows or rows[-1].strip() != PERMISSION_FOOTER:
+    if not rows or not _is_permission_footer(rows[-1].strip()):
         return None
     end = len(rows) - 1
     while end and (not rows[end - 1].strip() or PERMISSION_FOLD.fullmatch(rows[end - 1])):
@@ -444,7 +449,7 @@ def parse_screen(text, command, harness=None):
             break
         rules.append(line)
     if (harness == 'claude' and rules
-            and footer == 'Esc to cancel · Tab to amend' and lines[0].strip() == HEADINGS[2]):
+            and _is_permission_footer(footer) and lines[0].strip() == HEADINGS[2]):
         read = _parse_read_menu(lines, text)
         if read:
             return read
@@ -489,7 +494,7 @@ def parse_screen(text, command, harness=None):
                 and re.fullmatch(r"Yes, and don't ask again for commands that start with `[^`]+` \(p\)", labels[1])):
             kind = 'command'
     elif (harness == 'claude' and len(prefix) == 1 and re.fullmatch(r'─{3,}', prefix[0])
-            and footer == 'Esc to cancel · Tab to amend' and body[0] == HEADINGS[2]):
+            and _is_permission_footer(footer) and body[0] == HEADINGS[2]):
         if (len(body) == 3 and re.fullmatch(r'Read\((?:~/|/)[^\r\n]+\)', body[1])
                 and body[2] == 'Allow this read outside the working directories?' and labels == READ_CHOICES):
             kind = 'read'

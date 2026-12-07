@@ -176,6 +176,22 @@ def test_a_command_with_dashes_matches_without_a_description():
     assert permission_matches(value,dict(state='ready',name='Bash',body=command))
 
 
+def test_permission_footer_accepts_report_prompt_clause():
+    footer = 'Esc to cancel · Tab to amend · ctrl+x r to report unwanted prompt'
+    text = AUTO_MODE.replace('Esc to cancel · Tab to amend', footer)
+    value = parse_permission_screen(text, 'claude', 'claude')
+    assert value is not None and value['command_lines'] == [AUTO_MODE_COMMAND]
+    read = parse_screen(READ.replace('Esc to cancel · Tab to amend', footer), 'claude')
+    assert read is not None and read['kind'] == 'read'
+
+
+def test_permission_footer_rejects_unknown_trailing_clause():
+    footer = 'Esc to cancel · Tab to amend · ctrl+x z to unknown action'
+    assert parse_permission_screen(AUTO_MODE.replace('Esc to cancel · Tab to amend', footer), 'claude', 'claude') is None
+    read = parse_screen(READ.replace('Esc to cancel · Tab to amend', footer), 'claude')
+    assert read is None or read['kind'] != 'read'
+
+
 def approval_record_for(tmp_path,monkeypatch,pending):
     import orrery_backend as backend
     from test_reader_approval_folded import claude, write_reader
