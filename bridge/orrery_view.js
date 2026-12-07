@@ -1853,14 +1853,14 @@ function applyPeerColorVars(el,colorSpec,{includeRingVars=false}={}){
 function drawPeerCloud(layer,cloud,machineStats,defs=null,large=false){
   const stats=machineStats&&machineStats.get(cloud.machineId);
   const count=stats?stats.visibleAgentCount:cloud.nodeKeys.length;
-  const isSoftHull=cloud.cloudStyle==='soft-hull';
+  const cloudStyle='soft-hull';
   const colorSpec=resolvePeerMachineStyleColor(cloud.machine||{color:cloud.color},null,cloud.toneToken);
   const group=svgEl('g',{
-    class:`peer-cloud peer-cloud--${cloud.cloudStyle} peer-pattern-${cloud.patternId} peer-tone-${cloud.toneToken}`,
+    class:`peer-cloud peer-cloud--${cloudStyle} peer-pattern-${cloud.patternId} peer-tone-${cloud.toneToken}`,
     role:'group',
     'data-machine-id':cloud.machineId,
     'data-machine-name':cloud.machineName,
-    'data-cloud-style':cloud.cloudStyle,
+    'data-cloud-style':cloudStyle,
     'data-pattern-id':cloud.patternId,
     'data-tone-token':cloud.toneToken,
     'data-local':cloud.isLocal?'1':'0',
@@ -1868,140 +1868,99 @@ function drawPeerCloud(layer,cloud,machineStats,defs=null,large=false){
       `${cloud.statusHint?`, ${cloud.statusHint}`:''}, ${count} visible agents`,
   });
   applyPeerColorVars(group,colorSpec);
-  const dash=isSoftHull?'':cloud.dashArray;
-  const strokeAttrs=dash?{'stroke-dasharray':dash}:{};
   const smoothAttrs={'shape-rendering':'geometricPrecision'};
   const scale=large?1.45:1;
   const activeDefs=defs||group;
   const defPrefix=`peer-cloud-${++peerCloudDefSeq}`;
   const toneCls=`peer-tone-${cloud.toneToken}`;
-  if(cloud.cloudStyle==='orbit-ring'){
-    const e=cloud.ellipse,ie=cloud.innerEllipse;
-    group.appendChild(svgEl('ellipse',{
-      class:'peer-cloud-fill',cx:e.cx,cy:e.cy,rx:e.rx,ry:e.ry,
-    }));
-    group.appendChild(svgEl('ellipse',{
-      class:'peer-cloud-inner',cx:ie.cx,cy:ie.cy,rx:ie.rx,ry:ie.ry,
-    }));
-    group.appendChild(svgEl('ellipse',{
-      class:'peer-cloud-stroke',cx:e.cx,cy:e.cy,rx:e.rx,ry:e.ry,...strokeAttrs,
-    }));
-  }else if(cloud.cloudStyle==='tinted-band'){
-    const r=cloud.bandRect;
-    group.appendChild(svgEl('rect',{
-      class:'peer-cloud-fill',x:r.x,y:r.y,width:r.width,height:r.height,rx:r.rx,ry:r.ry,
-    }));
-    group.appendChild(svgEl('rect',{
-      class:'peer-cloud-accent-bar',x:r.x+2.5,y:r.y+10,width:3.5,
-      height:Math.max(12,r.height-20),rx:1.75,
-    }));
-    group.appendChild(svgEl('rect',{
-      class:'peer-cloud-stroke',x:r.x,y:r.y,width:r.width,height:r.height,rx:r.rx,ry:r.ry,...strokeAttrs,
-    }));
-  }else if(cloud.cloudStyle==='dashed-contour'){
-    group.appendChild(svgEl('path',{
-      class:'peer-cloud-fill',d:cloud.pathD,
-    }));
-    if(cloud.innerPathD){
-      group.appendChild(svgEl('path',{
-        class:'peer-cloud-inner',d:cloud.innerPathD,
-        ...(dash?{'stroke-dasharray':dash}:{}),
-      }));
-    }
-    group.appendChild(svgEl('path',{
-      class:'peer-cloud-stroke',d:cloud.pathD,...strokeAttrs,
-    }));
-  }else{
-    // Default: soft-hull (borderless Soft nebula: metaball silhouette + 2-layer radial gradient + Gaussian feather)
-    const bx=cloud.bbox.left,by=cloud.bbox.top;
-    const bw=Math.max(1,cloud.bbox.width),bh=Math.max(1,cloud.bbox.height);
-    const cxRatio=Math.max(0.32,Math.min(0.68,(cloud.centroid.x-bx)/bw)).toFixed(3);
-    const cyRatio=Math.max(0.32,Math.min(0.68,(cloud.centroid.y-by)/bh)).toFixed(3);
-    const veilFilterId=makePeerCloudBlurFilter(activeDefs,`${defPrefix}-nebula-veil-blur`,cloud.bbox,6.5*scale,56*scale);
-    const coreFilterId=makePeerCloudBlurFilter(activeDefs,`${defPrefix}-nebula-core-blur`,cloud.bbox,4.0*scale,44*scale);
+  // Soft Nebula only (borderless metaball silhouette + 2-layer radial gradient + Gaussian feather)
+  const bx=cloud.bbox.left,by=cloud.bbox.top;
+  const bw=Math.max(1,cloud.bbox.width),bh=Math.max(1,cloud.bbox.height);
+  const cxRatio=Math.max(0.32,Math.min(0.68,(cloud.centroid.x-bx)/bw)).toFixed(3);
+  const cyRatio=Math.max(0.32,Math.min(0.68,(cloud.centroid.y-by)/bh)).toFixed(3);
+  const veilFilterId=makePeerCloudBlurFilter(activeDefs,`${defPrefix}-nebula-veil-blur`,cloud.bbox,6.5*scale,56*scale);
+  const coreFilterId=makePeerCloudBlurFilter(activeDefs,`${defPrefix}-nebula-core-blur`,cloud.bbox,4.0*scale,44*scale);
 
-    const veilGradId=`${defPrefix}-nebula-veil-grad`;
-    const veilGrad=svgEl('radialGradient',{
-      id:veilGradId,
-      class:`peer-cloud-def peer-cloud-def--soft-hull ${toneCls}`,
-      gradientUnits:'objectBoundingBox',
-      cx:cxRatio,cy:cyRatio,fx:cxRatio,fy:cyRatio,r:'0.72',
-    });
-    applyPeerColorVars(veilGrad,colorSpec);
-    for(const [offset,cls] of [
-      ['0%','peer-nebula-veil-0'],
-      ['38%','peer-nebula-veil-1'],
-      ['72%','peer-nebula-veil-2'],
-      ['100%','peer-nebula-veil-3'],
-    ]){
-      veilGrad.appendChild(svgEl('stop',{offset,class:cls}));
-    }
-    activeDefs.appendChild(veilGrad);
-
-    const coreGradId=`${defPrefix}-nebula-core-grad`;
-    const coreGrad=svgEl('radialGradient',{
-      id:coreGradId,
-      class:`peer-cloud-def peer-cloud-def--soft-hull ${toneCls}`,
-      gradientUnits:'objectBoundingBox',
-      cx:cxRatio,cy:cyRatio,fx:cxRatio,fy:cyRatio,r:'0.56',
-    });
-    applyPeerColorVars(coreGrad,colorSpec);
-    for(const [offset,cls] of [
-      ['0%','peer-nebula-core-0'],
-      ['26%','peer-nebula-core-1'],
-      ['52%','peer-nebula-core-2'],
-      ['76%','peer-nebula-core-3'],
-      ['100%','peer-nebula-core-4'],
-    ]){
-      coreGrad.appendChild(svgEl('stop',{offset,class:cls}));
-    }
-    activeDefs.appendChild(coreGrad);
-
-    group.appendChild(svgEl('path',{
-      class:'peer-cloud-nebula-veil',
-      d:cloud.pathD,
-      fill:`url(#${veilGradId})`,
-      stroke:'none',
-      filter:`url(#${veilFilterId})`,
-      ...smoothAttrs,
-    }));
-    group.appendChild(svgEl('path',{
-      class:'peer-cloud-nebula-core',
-      d:cloud.pathD,
-      fill:`url(#${coreGradId})`,
-      stroke:'none',
-      filter:`url(#${coreFilterId})`,
-      ...smoothAttrs,
-    }));
+  const veilGradId=`${defPrefix}-nebula-veil-grad`;
+  const veilGrad=svgEl('radialGradient',{
+    id:veilGradId,
+    class:`peer-cloud-def peer-cloud-def--soft-hull ${toneCls}`,
+    gradientUnits:'objectBoundingBox',
+    cx:cxRatio,cy:cyRatio,fx:cxRatio,fy:cyRatio,r:'0.72',
+  });
+  applyPeerColorVars(veilGrad,colorSpec);
+  for(const [offset,cls] of [
+    ['0%','peer-nebula-veil-0'],
+    ['38%','peer-nebula-veil-1'],
+    ['72%','peer-nebula-veil-2'],
+    ['100%','peer-nebula-veil-3'],
+  ]){
+    veilGrad.appendChild(svgEl('stop',{offset,class:cls}));
   }
+  activeDefs.appendChild(veilGrad);
+
+  const coreGradId=`${defPrefix}-nebula-core-grad`;
+  const coreGrad=svgEl('radialGradient',{
+    id:coreGradId,
+    class:`peer-cloud-def peer-cloud-def--soft-hull ${toneCls}`,
+    gradientUnits:'objectBoundingBox',
+    cx:cxRatio,cy:cyRatio,fx:cxRatio,fy:cyRatio,r:'0.56',
+  });
+  applyPeerColorVars(coreGrad,colorSpec);
+  for(const [offset,cls] of [
+    ['0%','peer-nebula-core-0'],
+    ['26%','peer-nebula-core-1'],
+    ['52%','peer-nebula-core-2'],
+    ['76%','peer-nebula-core-3'],
+    ['100%','peer-nebula-core-4'],
+  ]){
+    coreGrad.appendChild(svgEl('stop',{offset,class:cls}));
+  }
+  activeDefs.appendChild(coreGrad);
+
+  group.appendChild(svgEl('path',{
+    class:'peer-cloud-nebula-veil',
+    d:cloud.pathD,
+    fill:`url(#${veilGradId})`,
+    stroke:'none',
+    filter:`url(#${veilFilterId})`,
+    ...smoothAttrs,
+  }));
+  group.appendChild(svgEl('path',{
+    class:'peer-cloud-nebula-core',
+    d:cloud.pathD,
+    fill:`url(#${coreGradId})`,
+    stroke:'none',
+    filter:`url(#${coreFilterId})`,
+    ...smoothAttrs,
+  }));
   layer.appendChild(group);
   return group;
 }
 function drawPeerCloudLabel(layer,cloud){
   if(!cloud.label)return null;
   const {x,y,width,height,text,statusHint,ariaLabel}=cloud.label;
-  const isSoftHull=cloud.cloudStyle==='soft-hull';
+  const cloudStyle='soft-hull';
+  const isSoftHull=true;
   const colorSpec=resolvePeerMachineStyleColor(cloud.machine||{color:cloud.color},null,cloud.toneToken);
   const group=svgEl('g',{
-    class:`peer-cloud-label peer-cloud-label--${cloud.cloudStyle}`+
+    class:`peer-cloud-label peer-cloud-label--${cloudStyle}`+
       ` peer-pattern-${cloud.patternId} peer-tone-${cloud.toneToken}`+
       (statusHint?' is-degraded':''),
     role:'img',
     'data-machine-id':cloud.machineId,
     'data-machine-name':cloud.machineName,
-    'data-cloud-style':cloud.cloudStyle,
+    'data-cloud-style':cloudStyle,
     'aria-label':ariaLabel,
   });
   applyPeerColorVars(group,colorSpec);
   const title=svgEl('title');
   title.textContent=ariaLabel;
   group.appendChild(title);
-  const pillAttrs={
+  group.appendChild(svgEl('rect',{
     class:'peer-cloud-label-pill',
     x,y,width,height,rx:height/2,ry:height/2,
-  };
-  if(!isSoftHull&&cloud.dashArray)pillAttrs['stroke-dasharray']=cloud.dashArray;
-  group.appendChild(svgEl('rect',pillAttrs));
+  }));
   const isEmoji=Boolean(cloud.isEmoji||cloud.emoji||cloud.glyphId==='emoji'||cloud.machine?.emoji||cloud.machine?.glyph_id==='emoji');
   const emojiText=isEmoji?String(cloud.emoji||cloud.machine?.emoji||cloud.glyph||'').trim():'';
   if(isEmoji&&emojiText){
@@ -2415,7 +2374,7 @@ function drawPeerMiniAgent(target,defs,node,dimensions,prefs,allAgents,colliding
 function renderPeerMini({recenter=false}={}){
   const fixture=peerFixture();
   const rawSnapshot=fixture.visibleSnapshot();
-  const prefs=fixture.getPreferences();
+  const prefs={...fixture.getPreferences(),cloudStyle:'soft-hull'};
   if(!rawSnapshot){clearPeerMiniState();return false;}
 
   const focusedEdge=focusedEdgeKey(miniSvg);
@@ -2533,12 +2492,12 @@ function renderPeerMini({recenter=false}={}){
 
   miniSvg.classList.add('peer-preview-graph');
   miniSvg.classList.toggle('telemetry-network',peerLayout.mode==='network');
-  miniSvg.dataset.peerCloudStyle=peerLayout.cloudStyle;
+  miniSvg.dataset.peerCloudStyle='soft-hull';
   miniSvg.dataset.peerGraphMode=peerLayout.mode;
   miniSvg.dataset.peerViewport=compact?'phone':'desktop';
   const modeText=peerLayout.mode==='hierarchy'?'Hierarchy':'Network with physics';
   miniSvg.setAttribute('aria-label',
-    `Multi-machine preview graph (${modeText}, ${peerLayout.cloudStyle}): `+
+    `Multi-machine preview graph (${modeText}, soft-hull): `+
     `${peerLayout.clouds.length} machines, ${peerLayout.nodes.size} agents, `+
     `${peerLayout.edges.length} links`);
 
@@ -2611,7 +2570,7 @@ function renderPeerMini({recenter=false}={}){
 function renderPeerPlanetarium(){
   const fixture=peerFixture();
   const rawSnapshot=fixture.visibleSnapshot();
-  const prefs=fixture.getPreferences();
+  const prefs={...fixture.getPreferences(),cloudStyle:'soft-hull'};
   if(!rawSnapshot)return false;
   const localContext=collectPeerLocalContext({useNetworkSubset:false});
   const snapshot=mailEffects.peerGraph.composePeerGraphSnapshot(rawSnapshot,localContext,fixture);
@@ -2636,7 +2595,7 @@ function renderPeerPlanetarium(){
   prepareMotion(planetMotion,{width:peerLayout.width,height:peerLayout.height,positions,parentOf:new Map()},true,dims);
   planetSvg.setAttribute('viewBox',`0 0 ${peerLayout.width} ${peerLayout.height}`);
   planetSvg.classList.add('peer-preview-graph');
-  planetSvg.dataset.peerCloudStyle=peerLayout.cloudStyle;
+  planetSvg.dataset.peerCloudStyle='soft-hull';
   const defs=svgEl('defs');
   planetSvg.appendChild(defs);
   const cloudLayer=svgEl('g',{class:'orrery-peer-cloud-layer'});
@@ -2694,6 +2653,7 @@ const telemetrySim={
   userAdjusted:false,
   simDims:{w:480,h:340},
   nsize:13,
+  lwMul:1,
   params:{},
   drag:null,
   pan:null,
@@ -2759,10 +2719,32 @@ function resolveTelemetryNetParams(core=window.OrreryNetworkCore,override=null){
   }
   return base;
 }
+function telemetryNodeSize(params,core=window.OrreryNetworkCore){
+  const baseNsize=Number(core?.defaults?.NSIZE)||13;
+  const raw=Number(params?.NSIZE);
+  const nsize=Number.isFinite(raw)&&raw>0?raw:baseNsize;
+  return Math.max(6,Math.round(nsize*(miniAppearance.nodeSize/100)));
+}
+function telemetryWidthMultiplier(params,core=window.OrreryNetworkCore){
+  const baseMul=Number(core?.defaults?.LWMUL)||1;
+  const raw=Number(params?.LWMUL);
+  return Number.isFinite(raw)&&raw>0?raw:baseMul;
+}
 function syncTelemetryParams({wake=false,params=null}={}){
   const core=window.OrreryNetworkCore;
+  const prevNsize=telemetrySim.nsize;
+  const prevLwMul=telemetrySim.lwMul;
   telemetrySim.params=resolveTelemetryNetParams(core,params);
+  telemetrySim.nsize=telemetryNodeSize(telemetrySim.params,core);
+  telemetrySim.lwMul=telemetryWidthMultiplier(telemetrySim.params,core);
   if(!wake||!telemetrySim.mounted||miniMode!=='telemetry')return;
+  if(telemetrySim.lwMul!==prevLwMul){
+    renderTelemetryMini({recenter:false});
+    return;
+  }
+  if(telemetrySim.nsize!==prevNsize&&core&&typeof core.paint==='function'&&telemetrySim.gEls){
+    core.paint(telemetrySim.gmap,telemetrySim.gEls,telemetrySim.nsize);
+  }
   telemetrySim.simCool=1;
   telemetrySim.settledFrames=0;
   if(motionIsReduced()){
@@ -3652,8 +3634,9 @@ function renderTelemetryMini({recenter=false}={}){
 
   const subgraph=buildTelemetrySubgraph(core);
   const base=core.defaults||{NSIZE:13,L:110,LWMUL:1,KR:2600,GR:.012,KS:.012};
-  telemetrySim.nsize=Math.max(8,Math.round((base.NSIZE||13)*(miniAppearance.nodeSize/100)));
   telemetrySim.params=resolveTelemetryNetParams(core);
+  telemetrySim.nsize=telemetryNodeSize(telemetrySim.params,core);
+  telemetrySim.lwMul=telemetryWidthMultiplier(telemetrySim.params,core);
   telemetrySim.simDims={w:Math.max(480,width*1.6),h:Math.max(340,height*1.6)};
 
   const prevMap=telemetrySim.gmap;
@@ -3708,7 +3691,7 @@ function renderTelemetryMini({recenter=false}={}){
   const activeName=OC.activeAgent&&OC.activeAgent()||miniFocusName||'';
   let telemetryPortraitIndex=0;
   telemetrySim.gEls=core.buildElements(miniSvg,nextMap,nextEdges,nextSpawn,{
-    widthMultiplier:base.LWMUL||1,
+    widthMultiplier:telemetrySim.lwMul,
     render:(name,g)=>{
       const isRemote=Boolean(g.isRemote||g._agent?.isLocal===false);
       const tone=telemetryMachineTone(g._machine||{tone_token:g.machineTone,isLocal:!isRemote},0);

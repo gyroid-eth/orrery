@@ -1531,7 +1531,8 @@
   }
   .settings-body>section>.settings-section-title{margin-bottom:16px}
   .settings-row{display:flex;flex-direction:column;gap:8px}
-  .settings-row+.settings-row,.settings-row+[data-settings-rows-host]>.settings-row:first-child,[data-settings-rows-host]:not([hidden])+.settings-row,.settings-row+#peerPreviewSettings>.settings-row:first-child,#phoneSettings>.settings-row~.settings-row{margin-top:16px;padding-top:14px;border-top:1px solid var(--hair-2)}
+  .settings-row[hidden],[data-settings-rows-host][hidden]{display:none}
+  .settings-row:not([hidden])~.settings-row,.settings-row+[data-settings-rows-host]>.settings-row:first-child,[data-settings-rows-host]:not([hidden])+.settings-row,.settings-row+#peerPreviewSettings>.settings-row:first-child,#phoneSettings>.settings-row~.settings-row{margin-top:16px;padding-top:14px;border-top:1px solid var(--hair-2)}
   .settings-row-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
   .settings-row-name{color:var(--ink);font-size:12px;letter-spacing:.008em}
   .settings-value{color:var(--amber);font-size:11.5px;font-family:var(--mono);font-variant-numeric:tabular-nums}
@@ -2348,7 +2349,7 @@
         </div>
         <div class="settings-help">Hierarchy shows agent families.<br>Focus centers the active tab and follows lineage and Mail links.<br>Telemetry runs the live physics graph with machine clouds.</div>
       </div>
-      <div class="settings-row">
+      <div class="settings-row" data-mini-view-modes="network,telemetry">
         <label class="settings-toggle-row" for="miniNetworkDepth">
           <span class="settings-toggle-copy">
             <span class="settings-row-name">Network depth</span>
@@ -2373,7 +2374,7 @@
           </select>
         </label>
       </div>
-      <div id="telemetryPhysicsSettings" data-settings-rows-host="telemetry-physics" hidden></div>
+      <div id="telemetryPhysicsSettings" data-settings-rows-host="telemetry-physics" data-mini-view-modes="telemetry" hidden></div>
       <div class="settings-row">
         <label class="settings-toggle-row" for="contextRotationEnabled">
           <span class="settings-toggle-copy">
@@ -3906,12 +3907,43 @@ function persistTerminalSettings(){
     localStorage.setItem(TERM_FONT_AUTOSHRINK_STORAGE_KEY,String(terminalAutoShrink));
   }catch(_){/* keep the live setting even if persistence is unavailable */}
 }
+function syncOrrerySettingsForViewMode(mode=miniViewMode){
+  const activeMode=mode==='orrery'||mode==='telemetry'?mode:'network';
+  const section=typeof document!=='undefined'&&typeof document.querySelector==='function'
+    ?document.querySelector('section[data-settings-block="orrery"]')
+    :null;
+  if(!section)return;
+  const peerHost=document.getElementById('peerPreviewSettings');
+  if(peerHost){
+    const row=peerHost.querySelector('[data-peer-variant-row="phoneGraph"]');
+    if(row)row.dataset.miniViewModes='orrery,network';
+  }
+  const physicsHost=document.getElementById('telemetryPhysicsSettings');
+  const peerEnabled=Boolean(window.OrreryPeerFixture?.getPreferences?.()?.enabled??document.getElementById('peerPreviewToggle')?.checked);
+  for(const el of section.querySelectorAll('[data-mini-view-modes]')){
+    if(el===physicsHost)continue;
+    const raw=el.dataset.miniViewModes||'';
+    const allowed=raw.split(',').map(s=>s.trim()).filter(Boolean).includes(activeMode);
+    if(el.hasAttribute('data-peer-variant-row')){
+      el.hidden=!peerEnabled||!allowed;
+    }else{
+      el.hidden=!allowed;
+    }
+  }
+  if(physicsHost){
+    const raw=physicsHost.dataset.miniViewModes||'';
+    const allowed=!raw||raw.split(',').map(s=>s.trim()).filter(Boolean).includes(activeMode);
+    const params=telemetryPhysicsParameters();
+    physicsHost.hidden=!allowed||!params.length;
+  }
+}
 function paintMiniViewSettings(){
   miniViewOrrery.checked=miniViewMode==='orrery';
   miniViewNetwork.checked=miniViewMode==='network';
   if(miniViewTelemetry)miniViewTelemetry.checked=miniViewMode==='telemetry';
   miniNetworkDepthSelect.value=String(miniNetworkDepth);
   miniMailLinksSelect.value=miniMailLinks;
+  syncOrrerySettingsForViewMode();
 }
 function announceMiniView(){
   paintMiniViewSettings();
@@ -4060,6 +4092,37 @@ terminalSettingsReset.addEventListener('click',()=>{
 });
 paintTerminalSettings();
 paintMiniViewSettings();
+document.addEventListener('oc:mini-view',event=>{
+  const rawMode=event?.detail?.mode;
+  const normalized=rawMode==='orrery'||rawMode==='telemetry'?rawMode:(rawMode==='network'?'network':miniViewMode);
+  if(normalized!==miniViewMode){
+    miniViewMode=normalized;
+    paintMiniViewSettings();
+  }else{
+    syncOrrerySettingsForViewMode();
+  }
+});
+window.addEventListener('storage',event=>{
+  if(!event||event.key===null||event.key===MINI_VIEW_STORAGE_KEY||event.key===MINI_NETWORK_DEPTH_STORAGE_KEY||event.key===MINI_MAIL_LINKS_STORAGE_KEY){
+    let storedMode=null,storedDepth=NaN,storedMailLinks=null;
+    try{
+      storedMode=localStorage.getItem(MINI_VIEW_STORAGE_KEY);
+      storedDepth=Number(localStorage.getItem(MINI_NETWORK_DEPTH_STORAGE_KEY));
+      storedMailLinks=localStorage.getItem(MINI_MAIL_LINKS_STORAGE_KEY);
+    }catch(_){}
+    if(!event||event.key===null||event.key===MINI_VIEW_STORAGE_KEY){
+      if(storedMode==='orrery'||storedMode==='network'||storedMode==='telemetry')miniViewMode=storedMode;
+      else if(event&&event.key===MINI_VIEW_STORAGE_KEY)miniViewMode='network';
+    }
+    if(!event||event.key===null||event.key===MINI_NETWORK_DEPTH_STORAGE_KEY){
+      miniNetworkDepth=[1,2,3].includes(storedDepth)?storedDepth:2;
+    }
+    if(!event||event.key===null||event.key===MINI_MAIL_LINKS_STORAGE_KEY){
+      miniMailLinks=storedMailLinks==='recent'?'recent':'keep';
+    }
+    announceMiniView();
+  }
+});
 function queueTabOverflow(){requestAnimationFrame(updateTabOverflow);}
 function updateTabOverflow(){
   const start=tabsEl.scrollLeft,physicalEnd=start+tabsEl.clientWidth;
@@ -10440,6 +10503,13 @@ function formatTelemetryParamValue(param,value){
   if(core&&core.tuning&&typeof core.tuning.format==='function'){
     try{return String(core.tuning.format(param,value));}catch(_){}
   }
+  if(core&&typeof core.tuning==='function'){
+    try{
+      const tuned=core.tuning({[param.key]:{get:()=>value,set:()=>{}}});
+      const fmt=tuned&&tuned[param.key]&&tuned[param.key].fmt;
+      if(typeof fmt==='function')return String(fmt(Number(value)));
+    }catch(_){}
+  }
   if(typeof param.format==='function'){
     try{return String(param.format(value));}catch(_){}
   }
@@ -10482,7 +10552,7 @@ function renderTelemetryPhysicsSettings({forceValues=false}={}){
     });
     return;
   }
-  telemetryPhysicsHost.hidden=false;
+  telemetryPhysicsHost.hidden=miniViewMode!=='telemetry';
   const values=currentTelemetryNetParams(params);
   const multi=hasMultipleTelemetryMachines();
   const schemaKey=JSON.stringify(params.map(p=>[p.key,p.label,p.min,p.max,p.step,p.multiMachine,p.unit||'']));
@@ -10559,12 +10629,14 @@ function renderTelemetryPhysicsSettings({forceValues=false}={}){
   }
   row.append(head,help,list);
   telemetryPhysicsHost.replaceChildren(row);
+  if(typeof syncOrrerySettingsForViewMode==='function')syncOrrerySettingsForViewMode();
 }
 renderTelemetryPhysicsSettings();
 if(typeof document!=='undefined')document.getElementById?.('settingsPopover')?.addEventListener('toggle',e=>{
   if(e.newState==='open'){
     if(peerSnapshotConfigState==='configured')void loadPeerStyle(true);
     renderTelemetryPhysicsSettings();
+    if(typeof syncOrrerySettingsForViewMode==='function')syncOrrerySettingsForViewMode();
     window.OrreryRail?.ensureTelemetryCore?.()?.then?.(ok=>{
       if(ok)renderTelemetryPhysicsSettings();
     });
@@ -11277,6 +11349,16 @@ window.OC=Object.freeze({
     },
   }),
 });
+function bindPostMountOrreryModeSync(){
+  syncOrrerySettingsForViewMode();
+  document.addEventListener('oc:peer-preview-changed',()=>syncOrrerySettingsForViewMode());
+  document.addEventListener('oc:prefs-changed',()=>syncOrrerySettingsForViewMode());
+  window.addEventListener('storage',()=>syncOrrerySettingsForViewMode());
+}
+if(typeof document!=='undefined'){
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bindPostMountOrreryModeSync,{once:true});
+  else bindPostMountOrreryModeSync();
+}
 
 async function showMailConfigurationState(){
   try{

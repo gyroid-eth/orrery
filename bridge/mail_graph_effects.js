@@ -155,7 +155,7 @@ function cometEnvelope(t){
    Pure deterministic helpers shared by Desktop Mini Graph, narrow Phone
    viewports, and Node unit tests. Never performs network I/O. */
 const PEER_CLOUD_STYLES=Object.freeze([
-  'soft-hull','orbit-ring','tinted-band','dashed-contour',
+  'soft-hull',
 ]);
 const PEER_PHONE_MODES=Object.freeze(['network','hierarchy']);
 const PEER_PATTERN_DASH=Object.freeze({
@@ -274,8 +274,8 @@ function peerHasNameCollision(name,agents,fixture){
   }
   return false;
 }
-function validPeerCloudStyle(style){
-  return PEER_CLOUD_STYLES.includes(style)?style:'soft-hull';
+function validPeerCloudStyle(){
+  return 'soft-hull';
 }
 function validPeerPhoneMode(mode){
   return PEER_PHONE_MODES.includes(mode)?mode:'network';

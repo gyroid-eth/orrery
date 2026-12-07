@@ -276,7 +276,7 @@ def test_network_physics_cohesion_repulsion_and_all_cloud_variants_zero_overlaps
         console.log(JSON.stringify(results));
         """
     )
-    assert len(data) == 16
+    assert len(data) == 4
     for row in data:
         tag = f"{row['cloudStyle']}/{row['name']}"
         assert row["hasPath"] is True, tag
@@ -566,7 +566,7 @@ def test_browser_peer_preview_clouds_selection_variants_and_phone(browser_harnes
           const sameNameSubjects = [...document.querySelectorAll('#mail .mail-subject')].map(el => el.textContent);
           const sameNameFilterText = document.querySelector('.mail-clear-filter span')?.textContent || '';
 
-          // Verify cloudStyle switching across all 4 variants.
+          // Verify stale non-soft-hull cloudStyle preferences still render Soft Nebula (soft-hull) only.
           const variantStyles = [];
           for (const style of ['orbit-ring', 'tinted-band', 'dashed-contour', 'soft-hull']) {
             window.OrreryPeerFixture.setPreference('cloudStyle', style);
@@ -574,7 +574,8 @@ def test_browser_peer_preview_clouds_selection_variants_and_phone(browser_harnes
             variantStyles.push({
               style,
               attr: svg.dataset.peerCloudStyle,
-              clouds: svg.querySelectorAll('.peer-cloud--' + style).length,
+              softHullClouds: svg.querySelectorAll('.peer-cloud--soft-hull').length,
+              legacyClouds: svg.querySelectorAll('.peer-cloud--' + (style === 'soft-hull' ? 'none' : style)).length,
             });
           }
 
@@ -622,8 +623,9 @@ def test_browser_peer_preview_clouds_selection_variants_and_phone(browser_harnes
     assert desktop["sameNameSubjects"] == ["Verify release build checksums"]
     assert "Studio" in desktop["sameNameFilterText"] and "Workstation" in desktop["sameNameFilterText"]
     for v in desktop["variantStyles"]:
-        assert v["attr"] == v["style"]
-        assert v["clouds"] == 3
+        assert v["attr"] == "soft-hull"
+        assert v["softHullClouds"] == 3
+        assert v["legacyClouds"] == 0
 
     # Verify narrow smartphone viewport (390px and 320px): real Mail sheet shows Mini Graph WITHOUT CSS overrides (P1-6).
     for vw, vh in ((390, 844), (320, 700)):
@@ -750,7 +752,7 @@ def test_compose_peer_graph_snapshot_preserves_live_local_agents_and_remaps_cros
     )
     assert data["snapshotUnmutated"] is True
     assert data["fallbackSameRef"] is True
-    assert len(data["layouts"]) == 8
+    assert len(data["layouts"]) == 2
     for layout in data["layouts"]:
         assert layout["minNodeClusterGap"] >= 14.0, layout
         assert layout["edgeRoutesSize"] == 0, layout
@@ -1116,8 +1118,8 @@ def test_browser_reduced_motion_shows_arrival_subject_with_peer_preview_on(brows
     }
 
 
-def test_cloud_styles_contract_has_only_canonical_four_and_soft_hull_is_borderless_metaball():
-    """CLOUD_STYLES stays at the canonical 4 options; default soft-hull uses borderless metaball geometry."""
+def test_cloud_styles_contract_has_only_soft_hull_borderless_metaball():
+    """CLOUD_STYLES is locked to soft-hull only and uses borderless metaball geometry."""
     data = run_node(
         """
         const fixtureStyles = F.CLOUD_STYLES.map(item => item.value);
@@ -1184,7 +1186,7 @@ def test_cloud_styles_contract_has_only_canonical_four_and_soft_hull_is_borderle
           });
         }
         const orbitOut = PG.layoutPeerMiniGraph(composed, { cloudStyle: 'orbit-ring', phoneGraph: 'network' }, { width: 320, height: 220 }, F);
-        const orbitRemoteDashes = orbitOut.clouds.filter(c => !c.isLocal).map(c => c.dashArray);
+        const orbitRemoteStyles = orbitOut.clouds.map(c => ({ style: c.cloudStyle, dash: c.dashArray }));
 
         console.log(JSON.stringify({
           fixtureStyles,
@@ -1192,16 +1194,19 @@ def test_cloud_styles_contract_has_only_canonical_four_and_soft_hull_is_borderle
           defaultStyle: F.DEFAULTS.cloudStyle,
           fallbackUnknown,
           checks,
-          orbitRemoteDashes,
+          orbitRemoteStyles,
         }));
         """
     )
-    canonical = ["soft-hull", "orbit-ring", "tinted-band", "dashed-contour"]
+    canonical = ["soft-hull"]
     assert data["fixtureStyles"] == canonical
     assert data["graphStyles"] == canonical
     assert data["defaultStyle"] == "soft-hull"
     assert data["fallbackUnknown"] == "soft-hull"
     for forbidden in (
+        "orbit-ring",
+        "tinted-band",
+        "dashed-contour",
         "soft-hull-rounded",
         "soft-hull-spline",
         "soft-hull-metaball",
@@ -1219,7 +1224,7 @@ def test_cloud_styles_contract_has_only_canonical_four_and_soft_hull_is_borderle
         assert row["excludesCloudFeatherPadding"] is True, row
         assert row["outsideNodes"] == 0, row
         assert row["outsideFootprints"] == 0, row
-    assert all(bool(d) for d in data["orbitRemoteDashes"])
+    assert all(row["style"] == "soft-hull" and row["dash"] == "" for row in data["orbitRemoteStyles"])
 
 
 def test_browser_soft_hull_zero_dashes_solid_rings_containment_and_light_theme(browser_harness):

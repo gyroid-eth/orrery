@@ -688,7 +688,7 @@ def test_cockpit_settings_physics_sliders_and_shared_crew_counts(tmp_path, monke
                 "multi: document.querySelectorAll('#telemetryPhysicsSettings [data-multimachine-param=\"1\"]:not([hidden])').length, "
                 "lLabel: document.querySelector('#telemetryPhysicsSettings label[for=\"telemetryParam_L\"]')?.textContent})"
             )
-            if counts == {"core": True, "w": "2", "wt": "2", "physicsHidden": False, "multi": 5, "lLabel": "Link length (core)"}:
+            if counts == {"core": True, "w": "2", "wt": "2", "physicsHidden": True, "multi": 5, "lLabel": "Link length (core)"}:
                 break
             time.sleep(0.1)
         else:
@@ -704,14 +704,17 @@ def test_cockpit_settings_physics_sliders_and_shared_crew_counts(tmp_path, monke
               await new Promise(r => setTimeout(r, 250));
 
               const corePresent = Boolean(window.OrreryNetworkCore);
+              const physicsHiddenBeforeTelemetry = document.getElementById('telemetryPhysicsSettings').hidden;
               const keys = [...document.querySelectorAll('#telemetryPhysicsSettings .telemetry-physics-param[data-param-key]')].map(el => el.dataset.paramKey);
               const lLabelAfterCore = document.querySelector('#telemetryPhysicsSettings label[for="telemetryParam_L"]')?.textContent;
-              const visibleMulti = [...document.querySelectorAll('#telemetryPhysicsSettings .telemetry-physics-param[data-multimachine-param="1"]')].filter(el => !el.hidden).map(el => el.dataset.paramKey);
 
-              // Switch mini view to telemetry so physics simulation mounts.
+              // Switch mini view to telemetry so physics simulation and sliders become active.
               document.getElementById('miniViewTelemetry').checked = true;
               document.getElementById('miniViewTelemetry').dispatchEvent(new Event('change', { bubbles: true }));
               await new Promise(r => setTimeout(r, 200));
+
+              const physicsHiddenInTelemetry = document.getElementById('telemetryPhysicsSettings').hidden;
+              const visibleMulti = [...document.querySelectorAll('#telemetryPhysicsSettings .telemetry-physics-param[data-multimachine-param="1"]')].filter(el => !el.hidden).map(el => el.dataset.paramKey);
 
               const stepsBeforeSlider = window.__coreCalls.stepParams.length;
               const mgapInput = document.getElementById('telemetryParam_MGAP');
@@ -729,6 +732,8 @@ def test_cockpit_settings_physics_sliders_and_shared_crew_counts(tmp_path, monke
 
               return {
                 corePresent,
+                physicsHiddenBeforeTelemetry,
+                physicsHiddenInTelemetry,
                 keys,
                 lLabelAfterCore,
                 visibleMulti,
@@ -744,6 +749,8 @@ def test_cockpit_settings_physics_sliders_and_shared_crew_counts(tmp_path, monke
             })()"""
         )
         assert settings_res["corePresent"] is True, settings_res
+        assert settings_res["physicsHiddenBeforeTelemetry"] is True, settings_res
+        assert settings_res["physicsHiddenInTelemetry"] is False, settings_res
         assert settings_res["keys"] == ["L", "KR", "GR", "KS", "MGAP", "MREPEL", "MCOHESION", "XLEN", "XSPRING"]
         assert settings_res["lLabelAfterCore"] == "Link length (core)"
         assert settings_res["visibleMulti"] == ["MGAP", "MREPEL", "MCOHESION", "XLEN", "XSPRING"]

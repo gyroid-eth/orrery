@@ -25,10 +25,7 @@
   });
 
   var CLOUD_STYLES = Object.freeze([
-    { value: 'soft-hull', label: 'Soft hull (default)' },
-    { value: 'orbit-ring', label: 'Orbit ring' },
-    { value: 'tinted-band', label: 'Tinted band' },
-    { value: 'dashed-contour', label: 'Dashed contour' },
+    { value: 'soft-hull', label: 'Soft nebula' },
   ]);
 
   var MENTION_STYLES = Object.freeze([
@@ -788,7 +785,7 @@
     var storage = opts.storage;
     return {
       enabled: isEnabled(opts),
-      cloudStyle: validChoice(CLOUD_STYLES, readStorage(STORAGE_KEYS.cloudStyle, storage), DEFAULTS.cloudStyle),
+      cloudStyle: DEFAULTS.cloudStyle,
       mentionStyle: validChoice(MENTION_STYLES, readStorage(STORAGE_KEYS.mentionStyle, storage), DEFAULTS.mentionStyle),
       localBadge: validChoice(LOCAL_BADGE_POLICIES, readStorage(STORAGE_KEYS.localBadge, storage), DEFAULTS.localBadge),
       phoneGraph: validChoice(PHONE_GRAPH_MODES, readStorage(STORAGE_KEYS.phoneGraph, storage), DEFAULTS.phoneGraph),
@@ -1375,13 +1372,6 @@
     masterLabel.append(masterCopy, sw);
     masterRow.append(masterLabel);
 
-    var cloudRow = makeSelectRow(
-      'peerCloudStyleSelect',
-      'cloudStyle',
-      'Machine boundary style',
-      'Experimental Mini Graph machine grouping boundary.',
-      CLOUD_STYLES
-    );
     var mentionRow = makeSelectRow(
       'peerMentionStyleSelect',
       'mentionStyle',
@@ -1406,7 +1396,6 @@
 
     container.replaceChildren(
       masterRow,
-      cloudRow.row,
       mentionRow.row,
       localBadgeRow.row,
       phoneGraphRow.row
@@ -1415,11 +1404,10 @@
     function sync(){
       var prefs = getPreferences();
       masterInput.checked = prefs.enabled;
-      cloudRow.select.value = prefs.cloudStyle;
       mentionRow.select.value = prefs.mentionStyle;
       localBadgeRow.select.value = prefs.localBadge;
       phoneGraphRow.select.value = prefs.phoneGraph;
-      var variantRows = [cloudRow, mentionRow, localBadgeRow, phoneGraphRow];
+      var variantRows = [mentionRow, localBadgeRow, phoneGraphRow];
       for(var i = 0; i < variantRows.length; i++){
         variantRows[i].select.disabled = !prefs.enabled;
         variantRows[i].row.hidden = !prefs.enabled;
