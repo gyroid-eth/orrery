@@ -2885,9 +2885,19 @@ class TmuxControlBridge:
                 await proof.check()
                 if self._closed or websocket not in self.clients or self._fresh_peer_proofs.get(websocket,(None,None))[1] is not proof:
                     raise TargetRefused('FRESH_TARGET_VIEW_CHANGED')
+            snapshot = self._snapshot_output.get(websocket)
+            if (
+                snapshot is not None
+                and not snapshot.existing_view
+                and not snapshot.publishing
+                and payload.get("type") in {"add", "update", "close", "refresh-pane"}
+            ):
+                # Before the reset, these events either describe panes the
+                # capture already covers or a topology the capture check
+                # rejects. Delivering them would put them ahead of the reset.
+                return
             if output_chunks is not None:
                 delivered = self._snapshot_delivered.get(websocket, -1)
-                snapshot = self._snapshot_output.get(websocket)
                 if snapshot is not None and (snapshot.publishing or not snapshot.existing_view):
                     return
                 output = "".join(data for sequence, data in output_chunks if sequence > delivered)
