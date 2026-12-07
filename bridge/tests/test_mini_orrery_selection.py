@@ -16,6 +16,24 @@ BRIDGE = Path(__file__).resolve().parents[1]
 SELECTED = "[...document.querySelectorAll('#orrery .mini-selection-ring')].map(e=>e.parentElement.dataset.agent)"
 
 
+def _set_mini_appearance(evaluate, values):
+    """Pin the appearance a test measures instead of inheriting the current defaults."""
+    evaluate("""(() => {
+      const values = %s;
+      for (const [name, value] of Object.entries(values)) {
+        const input = document.querySelector(`#miniGraphAppearance input[data-appearance="${name}"]`);
+        if (!input) continue;
+        if (input.type === 'checkbox') input.checked = Boolean(value);
+        else input.value = String(value);
+        input.dispatchEvent(new Event('input', {bubbles: true}));
+      }
+    })()""" % json.dumps(values))
+
+
+def _reset_mini_appearance(evaluate):
+    evaluate("document.querySelector('.mini-appearance-reset').click()")
+
+
 @pytest.fixture
 def mini_browser(tour_browser):
     client, evaluate = tour_browser
@@ -347,6 +365,7 @@ def test_theme_static_ring_and_working_arc_coexist(mini_browser, theme, reduced)
     client.call('Emulation.setEmulatedMedia', features=[
         {'name': 'prefers-reduced-motion', 'value': 'reduce' if reduced else 'no-preference'}])
     evaluate('OrreryColorTheme.setPreference(' + json.dumps(theme) + ')')
+    _set_mini_appearance(evaluate, {'nodeSize': 100})
     result = evaluate("""(()=>{
       const group=document.querySelector('#orrery [data-agent="Pilot"]');
       const ring=group.querySelector('.mini-selection-ring'),arc=group.querySelector('.orrery-motion-ring');
@@ -365,6 +384,7 @@ def test_theme_static_ring_and_working_arc_coexist(mini_browser, theme, reduced)
         'width': '0.75px', 'animation': 'none', 'animations': 0, 'radius': 19.5,
         'arcRadius': 13.7, 'arcWidth': '1.6px',
         'arcAnimation': 'none' if reduced else 'orrery-spin', 'hit': 'none'}
+    _reset_mini_appearance(evaluate)
 
 
 @pytest.mark.parametrize('mode', ['orrery', 'network'])
@@ -968,6 +988,10 @@ def test_mini_graph_returns_to_fit_after_agent_selection_changes(mini_browser):
     client.call('Emulation.setFocusEmulationEnabled', enabled=True)
     client.call('Emulation.setEmulatedMedia', features=[
         {'name': 'prefers-reduced-motion', 'value': 'reduce'}])
+    _set_mini_appearance(evaluate, {
+        'haloWidth': 7, 'haloOpacity': 12, 'coreWidth': 1, 'opacityFloor': 50,
+        'nodeSize': 100, 'nameSize': 9, 'ringGap': 4,
+    })
     evaluate("""(()=>{
       setMailPaneWidth(380,mailPaneBounds());
       window.setGraphHeight=height=>{
@@ -1025,6 +1049,7 @@ def test_mini_graph_returns_to_fit_after_agent_selection_changes(mini_browser):
     assert overview['focus'] is None and not overview['network'], overview
     assert overview['visible'] == overview['count'] == 16, overview
     assert overview['scale'] == 1 and overview['pan'] == [0, 0], overview
+    _reset_mini_appearance(evaluate)
 
 
 @pytest.mark.parametrize('mode,count', [('network', 16), ('orrery', 24)])

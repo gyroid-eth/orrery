@@ -101,7 +101,7 @@ def test_keyboard_opens_moves_and_returns_to_the_origin(tour_browser):
 
 def test_expand_and_view_are_real_states_on_the_closed_origin(tour_browser):
     _, evaluate = tour_browser
-    evaluate("OC.setMiniView('network')")
+    evaluate("OC.setMiniView('telemetry')")
     open_goo(evaluate)
     click_bubble(evaluate, 'Expand graph')
     assert wait(evaluate, "document.getElementById('miniGraphViewport').classList.contains('is-expanded')")
@@ -116,11 +116,12 @@ def test_expand_and_view_are_real_states_on_the_closed_origin(tour_browser):
     assert wait(evaluate, "!document.getElementById('miniGraphViewport').classList.contains('is-expanded')")
     assert evaluate("document.getElementById('gooCount').hidden") is True
 
+    evaluate("OC.setMiniView('network')")
     open_goo(evaluate)
     click_bubble(evaluate, 'Mini graph:')
     assert wait(evaluate, "OC.miniView().mode==='orrery'")
     assert evaluate("document.getElementById('gooCount').textContent") == '1'
-    evaluate("OC.setMiniView('network')")
+    evaluate("OC.setMiniView('telemetry')")
     assert wait(evaluate, "document.getElementById('gooCount').hidden")
 
 
@@ -162,11 +163,13 @@ def test_gear_opens_the_existing_mini_graph_settings_by_the_origin(tour_browser)
     evaluate("""(()=>{const input=document.querySelector(
       '#miniGraphAppearance input[data-appearance="haloWidth"]');
       input.value='10';input.dispatchEvent(new Event('input',{bubbles:true}));})()""")
-    assert wait(evaluate, "document.getElementById('gooCount').textContent==='1'")
+    assert wait(evaluate, "document.getElementById('gooCount').textContent==='2'")
     assert evaluate("OrreryRail.miniAppearanceChanged()") is True
     evaluate("document.querySelector('.mini-appearance-reset').click()")
     assert wait(evaluate, "OrreryRail.miniAppearanceChanged()===false")
-    assert evaluate("document.getElementById('gooCount').hidden") is True
+    assert wait(evaluate, "document.getElementById('gooCount').textContent==='1'")  # the non-default view
+    evaluate("OC.setMiniView('telemetry')")
+    assert wait(evaluate, "document.getElementById('gooCount').hidden")
     evaluate("document.getElementById('miniGraphAppearance').hidePopover()")
     assert wait(evaluate, "!document.getElementById('miniGraphAppearance').matches(':popover-open')")
 

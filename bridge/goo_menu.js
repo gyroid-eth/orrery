@@ -153,7 +153,7 @@ function labelFor(id){
   return titleFor(id);
 }
 function checkedFor(id){
-  if(id==='view')return mode()!=='network';
+  if(id==='view')return mode()!=='telemetry';
   if(id==='expand')return isExpanded();
   if(id==='order')return !mailState().timeline;
   return false;
@@ -163,7 +163,7 @@ function onFor(id){
   if(id==='appearance')return appearanceChanged();
   if(id==='zoom-in')return zoom()>1.001;
   if(id==='expand')return isExpanded();
-  if(id==='view')return mode()!=='network';
+  if(id==='view')return mode()!=='telemetry';  // the badge tracks non-default views
   if(id==='order')return !mailState().timeline;
   return false;
 }

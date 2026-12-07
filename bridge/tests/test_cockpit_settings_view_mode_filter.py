@@ -512,7 +512,12 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
               await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
 
               // 1. Default Telemetry mode after core loaded with 2+ machines.
+              const telemetryInitial = snapshotMiniPanel();
               const cloudStyleSelectAbsent = document.getElementById('peerCloudStyleSelect') === null && document.querySelector('[data-peer-variant-row="cloudStyle"]') === null;
+
+              // Peer cloud styling belongs to the Focus/Hierarchy graph; check it there.
+              window.OC.setMiniView('network');
+              await new Promise(r => setTimeout(r, 120));
               localStorage.setItem('oc-settings-peer-cloud-style', 'dashed-contour');
               document.dispatchEvent(new CustomEvent('oc:prefs-changed', { detail: { keys: ['oc-settings-peer-cloud-style'] } }));
               await new Promise(r => requestAnimationFrame(r));
@@ -524,9 +529,8 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
                 orbitCount: document.querySelectorAll('#orrery .peer-cloud--orbit-ring').length,
                 bandCount: document.querySelectorAll('#orrery .peer-cloud--tinted-band').length,
               };
-              const telemetryInitial = snapshotMiniPanel();
 
-              // Set custom saved values while Telemetry is the default view.
+              // Set custom saved values while Focus is selected.
               const depthSel = document.getElementById('miniNetworkDepth');
               depthSel.value = '3';
               depthSel.dispatchEvent(new Event('change', { bubbles: true }));
@@ -579,7 +583,7 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
               lInput.value = '165';
               lInput.dispatchEvent(new Event('input', { bubbles: true }));
               const frameInput = document.getElementById('telemetryParam_FRAME');
-              frameInput.value = '0.09';
+              frameInput.value = '0.1';
               frameInput.dispatchEvent(new Event('input', { bubbles: true }));
               window.OC.setTelemetryNetParam('MGAP', 140);
               const liveGraphEffect = {
@@ -862,12 +866,12 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
         assert res["telemetryValuesPreserved"]["nsizeValue"] == "22"
         assert res["telemetryValuesPreserved"]["lwmulValue"] == "2.2"
         assert res["telemetryValuesPreserved"]["lValue"] == "165"
-        assert res["telemetryValuesPreserved"]["frameValue"] == "0.09"
+        assert res["telemetryValuesPreserved"]["frameValue"] == "0.1"
         assert res["telemetryValuesPreserved"]["mgapValue"] == "140"
         assert res["telemetryValuesPreserved"]["storedNetParams"]["NSIZE"] == 22
         assert res["telemetryValuesPreserved"]["storedNetParams"]["LWMUL"] == 2.2
         assert res["telemetryValuesPreserved"]["storedNetParams"]["L"] == 165
-        assert res["telemetryValuesPreserved"]["storedNetParams"]["FRAME"] == 0.09
+        assert res["telemetryValuesPreserved"]["storedNetParams"]["FRAME"] == 0.1
         assert res["telemetryValuesPreserved"]["storedNetParams"]["MGAP"] == 140
         assert res["telemetryValuesPreserved"]["appearanceStorage"]["ringGap"] == 14
         assert res["telemetryValuesPreserved"]["appearanceStorage"]["nodeSize"] == 130
