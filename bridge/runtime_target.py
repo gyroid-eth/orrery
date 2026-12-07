@@ -32,6 +32,23 @@ STARTUP_KEYS = ('AGENTSTACK_RUNTIME_MODE', 'AGENTSTACK_FRESH_CLIENT_CONTEXT',
     'ORRERY_FRESH_MAIL_INSTANCE_ID', 'AGENTSTACK_HOME', 'AGENTSTACK_PYTHON',
     'AGENTSTACK_CLIENT_CONFIG', 'AGENTSTACK_GLOBAL_SERVER_CONFIG', 'TMUX_TMPDIR')
 
+# The same three groups the desktop launcher and start-cockpit.sh apply: a
+# terminal/agent session leaves these behind, and the Tauri side declares the
+# same lists. Keeping them here lets Python code record the same generation
+# instead of inventing a second definition.
+INHERITED_SESSION_ENV = (
+    'TMUX', 'TMUX_PANE', 'LC_ALL', 'AGENT_NAME', 'CLAUDECODE',
+    'MCP_AGENT_MAIL_TOKEN', 'PARENT_AGENT', 'PROJECT_KEY', 'PYTHONPATH',
+    'VIRTUAL_ENV',
+)
+SESSION_MARKER_ENV = ('AGENT_NAME', 'CLAUDECODE', 'TMUX')
+SESSION_CONDITIONAL_ENV = (
+    'AGENTSTACK_RUNTIME_MODE', 'AGENTSTACK_FRESH_CLIENT_CONTEXT',
+    'ORRERY_FRESH_MAIL_INSTANCE_ID', 'AGENTSTACK_CLIENT_CONFIG',
+    'AGENTSTACK_GLOBAL_SERVER_CONFIG', 'AGENTSTACK_PROJECT_KEY', 'TMUX_TMPDIR',
+    'AGENTSTACK_HOME',
+)
+
 
 def utf8_ctype(platform=None):
     """A UTF-8 ctype the host's libc and tmux both accept."""

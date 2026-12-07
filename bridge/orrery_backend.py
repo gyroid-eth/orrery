@@ -38,6 +38,7 @@ from typing import Any
 from urllib.parse import quote, urlencode
 
 from local_model_makers import LOCAL_MAKER_ASSETS
+import cockpit_service
 
 # Manual and desktop launches can reach this entry point without the shell check.
 if __name__ == "__main__" and sys.version_info < (3, 11):
@@ -7429,6 +7430,9 @@ def main(argv: list[str]) -> int:
     app = create_app(tmux_bin, mobile_input_enabled=args.enable_mobile_terminal,
                      conversation_image_roots=args.conversation_image_root,
                      conversation_workspace_roots=args.conversation_workspace_root)
+    record = cockpit_service.write_service_record()
+    if record is not None:
+        app.on_cleanup.append(lambda _app: cockpit_service.remove_service_record(pid=os.getpid()))
     with contextlib.suppress(KeyboardInterrupt):
         web.run_app(
             app,
