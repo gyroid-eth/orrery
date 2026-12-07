@@ -489,3 +489,114 @@ term.write('',()=>{
         text=True, timeout=10,
     )
     assert json.loads(result) == [expected, list(expected_cursor)]
+
+
+def test_initial_snapshot_defers_pane_updates_without_stalling_existing_viewers():
+    class Peer:
+        def __init__(self):
+            self.events = []
+
+        async def send(self, data):
+            self.events.append(json.loads(data))
+
+    class RefreshDuringCapture(FakeBridge):
+        async def capture_pane(self, pane_id, *, snapshot=None):
+            await self.broadcast({"type": "update", "pane": PANE.to_json()})
+            return await super().capture_pane(pane_id, snapshot=snapshot)
+
+    async def scenario():
+        bridge = RefreshDuringCapture(["screen"], "0\t0")
+        old, new = Peer(), Peer()
+        bridge.clients.add(old)
+        await bridge.send_snapshot(old)
+        old.events.clear()
+        bridge.clients.add(new)
+        await bridge.send_snapshot(new)
+        assert [event["type"] for event in new.events] == ["reset", "output"]
+        assert [event["type"] for event in old.events] == ["update"]
+        await bridge.broadcast({"type": "update", "pane": PANE.to_json()})
+        assert new.events[-1]["type"] == "update"
+        await bridge.send_snapshot(new)
+        assert [event["type"] for event in new.events[-3:]] == ["update", "reset", "output"]
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("change", ["add", "close"])
+def test_initial_snapshot_rejects_a_topology_change_during_capture(change):
+    other = replace(PANE, pane_id="%2", pane_index="1")
+
+    class Peer:
+        def __init__(self):
+            self.events = []
+
+        async def send(self, data):
+            self.events.append(json.loads(data))
+
+    class TopologyChangeDuringCapture(FakeBridge):
+        armed = False
+        changed = False
+
+        async def capture_pane(self, pane_id, *, snapshot=None):
+            capture = await super().capture_pane(pane_id, snapshot=snapshot)
+            if self.armed and not self.changed:
+                self.changed = True
+                if change == "add":
+                    self.panes[other.pane_id] = other
+                    await self.broadcast({"type": "add", "pane": other.to_json()})
+                else:
+                    self.panes.pop(pane_id)
+                    await self.broadcast({"type": "close", "paneId": pane_id})
+            return capture
+
+    async def scenario():
+        bridge = TopologyChangeDuringCapture(["screen"], "0\t0")
+        old, new = Peer(), Peer()
+        bridge.clients.add(old)
+        await bridge.send_snapshot(old)
+        old.events.clear()
+        bridge.armed = True
+        bridge.clients.add(new)
+        with pytest.raises(RuntimeError, match="terminal view changed during capture"):
+            await bridge.send_snapshot(new)
+        # The new peer never got a stale topology, and the event it was not
+        # shown before the rejected reset was still delivered to the old peer.
+        assert new.events == []
+        assert [event["type"] for event in old.events] == [change]
+        assert bridge._snapshot_output == {}
+
+    asyncio.run(scenario())
+
+
+def test_initial_snapshot_delivers_a_pane_change_after_the_reset():
+    other = replace(PANE, pane_id="%2", pane_index="1")
+
+    class Peer:
+        def __init__(self, bridge):
+            self.bridge = bridge
+            self.events = []
+
+        async def send(self, data):
+            event = json.loads(data)
+            self.events.append(event)
+            if event["type"] == "reset":
+                # refresh_panes runs while the reset is being written. Its
+                # broadcast waits for this peer's send lock, so it lands after
+                # the reset rather than ahead of it.
+                self.bridge.panes[other.pane_id] = other
+                asyncio.create_task(
+                    self.bridge.broadcast({"type": "add", "pane": other.to_json()})
+                )
+
+    async def scenario():
+        bridge = FakeBridge(["screen"], "0\t0")
+        peer = Peer(bridge)
+        bridge.clients.add(peer)
+        await bridge.send_snapshot(peer)
+        await asyncio.sleep(0)
+        types = [event["type"] for event in peer.events]
+        assert types[0] == "reset"
+        assert types.index("add") > types.index("reset")
+        assert bridge._snapshot_output == {}
+
+    asyncio.run(scenario())
