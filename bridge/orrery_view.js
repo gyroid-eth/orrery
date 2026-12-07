@@ -29,12 +29,12 @@ const MINI_HEIGHT_KEY='oc-mini-graph-height';
 const MINI_APPEARANCE_KEY='oc-mini-appearance-v1';
 const MINI_APPEARANCE_RANGES={
   haloWidth:{label:'Maximum halo width',min:2,max:12,step:.5,value:7,unit:'px'},
-  haloOpacity:{label:'Halo opacity',min:0,max:35,step:1,value:12,unit:'%'},
-  coreWidth:{label:'Core width',min:.5,max:2,step:.1,value:1,unit:'px'},
-  opacityFloor:{label:'Minimum line opacity',min:20,max:80,step:1,value:50,unit:'%'},
-  nodeSize:{label:'Node size',min:70,max:160,step:5,value:100,unit:'%'},
-  nameSize:{label:'Name text size',min:7,max:14,step:.5,value:9,unit:'px'},
-  ringGap:{label:'Ring spacing',min:0,max:26,step:1,value:4,unit:'px'},
+  haloOpacity:{label:'Halo opacity',min:0,max:35,step:1,value:26,unit:'%'},
+  coreWidth:{label:'Core width',min:.5,max:2,step:.1,value:.5,unit:'px'},
+  opacityFloor:{label:'Minimum line opacity',min:20,max:80,step:1,value:56,unit:'%'},
+  nodeSize:{label:'Node size',min:70,max:160,step:5,value:135,unit:'%'},
+  nameSize:{label:'Name text size',min:7,max:14,step:.5,value:11,unit:'px'},
+  ringGap:{label:'Ring spacing',min:0,max:26,step:1,value:0,unit:'px'},
 };
 const MINI_APPEARANCE_MODES={
   haloWidth:'orrery,network',
@@ -3100,6 +3100,13 @@ function resolveTelemetryNetParams(core=window.OrreryNetworkCore,override=null){
     }
   }
   const stored=readStoredTelemetryNetParams();
+  /* Cockpit owns the mini map's tuned defaults; seed them before saved values
+     so an untouched graph starts from the small-view tuning, not the large
+     Telemetry page's network_core.js defaults. */
+  for(const p of panelPhysicsParameters()){
+    const clamped=clampTelemetryParam(p.default,byKey.get(String(p.key)));
+    if(clamped!==null)base[String(p.key)]=clamped;
+  }
   for(const [key,val] of Object.entries(stored)){
     const clamped=clampTelemetryParam(val,byKey.get(key));
     if(clamped!==null)base[key]=clamped;

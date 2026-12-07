@@ -429,19 +429,19 @@ def test_cockpit_settings_physics_sliders_and_shared_crew_counts(tmp_path, monke
     network_core_js = """
     (function(root){
       const defaults = {
-        NSIZE: 13, L: 110, LWMUL: 1, KR: 2600, GR: 0.012, KS: 0.012,
-        MGAP: 180, MREPEL: 4000, MCOHESION: 0.04, XLEN: 220, XSPRING: 0.008,
+        NSIZE: 13, L: 110, LWMUL: 1, KR: 2600, GR: 0.012, KS: 0.012, FRAME: 0.25,
+        MGAP: 72, MREPEL: 0.008, MCOHESION: 0.14, XLEN: 1.6, XSPRING: 0.25,
       };
       const parameters = [
-        { key: 'L', label: 'Link length (core)', min: 40, max: 240, step: 5, default: 110 },
-        { key: 'KR', label: 'Repulsion', min: 400, max: 8000, step: 100, default: 2600 },
-        { key: 'GR', label: 'Gravity', min: 0, max: 0.05, step: 0.002, default: 0.012 },
-        { key: 'KS', label: 'Spring', min: 0.002, max: 0.05, step: 0.002, default: 0.012 },
-        { key: 'MGAP', label: 'Machine gap', min: 40, max: 400, step: 10, default: 180, multiMachine: true },
-        { key: 'MREPEL', label: 'Machine repel', min: 0, max: 12000, step: 200, default: 4000, multiMachine: true },
-        { key: 'MCOHESION', label: 'Cloud cohesion', min: 0, max: 0.2, step: 0.005, default: 0.04, multiMachine: true },
-        { key: 'XLEN', label: 'Cross link length', min: 60, max: 480, step: 10, default: 220, multiMachine: true },
-        { key: 'XSPRING', label: 'Cross link spring', min: 0.001, max: 0.04, step: 0.001, default: 0.008, multiMachine: true },
+        { key: 'L', label: 'Link length (core)', min: 40, max: 400, step: 5, default: 110 },
+        { key: 'KR', label: 'Repulsion', min: 500, max: 10000, step: 100, default: 2600 },
+        { key: 'GR', label: 'Gravity', min: 0, max: 0.05, step: 0.001, default: 0.012 },
+        { key: 'KS', label: 'Spring', min: 0, max: 0.15, step: 0.005, default: 0.012 },
+        { key: 'MGAP', label: 'Machine gap', min: 0, max: 240, step: 4, default: 72, multiMachine: true },
+        { key: 'MREPEL', label: 'Machine repel', min: 0, max: 0.03, step: 0.001, default: 0.008, multiMachine: true },
+        { key: 'MCOHESION', label: 'Cloud cohesion', min: 0, max: 0.5, step: 0.01, default: 0.14, multiMachine: true },
+        { key: 'XLEN', label: 'Cross link length', min: 0.8, max: 3.5, step: 0.1, default: 1.6, multiMachine: true },
+        { key: 'XSPRING', label: 'Cross link spring', min: 0, max: 1, step: 0.05, default: 0.25, multiMachine: true },
       ];
       root.__coreCalls = { summarize: 0, stepParams: [] };
       function summarizeAgentCounts(localAgents, peerSnapshot){
@@ -693,7 +693,7 @@ def test_cockpit_settings_physics_sliders_and_shared_crew_counts(tmp_path, monke
                 "multi: document.querySelectorAll('#telemetryPhysicsSettings [data-multimachine-param=\"1\"]:not([hidden])').length, "
                 "lLabel: document.querySelector('#telemetryPhysicsSettings label[for=\"telemetryParam_L\"]')?.textContent})"
             )
-            if counts == {"core": True, "w": "2", "wt": "2", "physicsHidden": True, "multi": 5, "lLabel": "Link length (core)"}:
+            if counts == {"core": True, "w": "2", "wt": "2", "physicsHidden": False, "multi": 5, "lLabel": "Link length (core)"}:
                 break
             time.sleep(0.1)
         else:
@@ -707,6 +707,10 @@ def test_cockpit_settings_physics_sliders_and_shared_crew_counts(tmp_path, monke
               window.OrreryRail.openMiniAppearance(document.getElementById('gooAnchor'));
               await new Promise(r => setTimeout(r, 250));
 
+              // The mini view now opens in Telemetry; check Focus first, then switch back.
+              document.getElementById('miniViewNetwork').checked = true;
+              document.getElementById('miniViewNetwork').dispatchEvent(new Event('change', { bubbles: true }));
+              await new Promise(r => setTimeout(r, 100));
               const corePresent = Boolean(window.OrreryNetworkCore);
               const physicsHiddenBeforeTelemetry = document.getElementById('telemetryPhysicsSettings').hidden;
               const keys = [...document.querySelectorAll('#telemetryPhysicsSettings .telemetry-physics-param[data-param-key]')].map(el => el.dataset.paramKey);
@@ -722,7 +726,7 @@ def test_cockpit_settings_physics_sliders_and_shared_crew_counts(tmp_path, monke
 
               const stepsBeforeSlider = window.__coreCalls.stepParams.length;
               const mgapInput = document.getElementById('telemetryParam_MGAP');
-              mgapInput.value = '320';
+              mgapInput.value = '140';
               mgapInput.dispatchEvent(new Event('input', { bubbles: true }));
               await new Promise(r => setTimeout(r, 150));
 
@@ -758,11 +762,11 @@ def test_cockpit_settings_physics_sliders_and_shared_crew_counts(tmp_path, monke
         assert settings_res["keys"] == ["L", "KR", "GR", "KS", "MGAP", "MREPEL", "MCOHESION", "XLEN", "XSPRING"]
         assert settings_res["lLabelAfterCore"] == "Link length (core)"
         assert settings_res["visibleMulti"] == ["MGAP", "MREPEL", "MCOHESION", "XLEN", "XSPRING"]
-        assert settings_res["storedAfterInput"]["MGAP"] == 320
+        assert settings_res["storedAfterInput"]["MGAP"] == 140
         assert settings_res["stepAdvanced"] is True
-        assert settings_res["lastStepMgap"] == 320
+        assert settings_res["lastStepMgap"] == 140
         assert settings_res["storedAfterReset"] is None
-        assert settings_res["mgapAfterReset"] == "180"
+        assert settings_res["mgapAfterReset"] == "0"
         assert settings_res["agentdashIntact"] == {"L": 55, "MGAP": 77}
         assert settings_res["mobileIntact"] == {"L": 66, "MGAP": 88}
         assert settings_res["summarizeCalls"] >= 1
@@ -1028,7 +1032,7 @@ def test_cockpit_focus_and_hierarchy_startup_counts_without_settings(tmp_path, m
     cdp.call("Page.enable")
     cdp.call("Runtime.enable")
     try:
-        # Focus mode (peer) startup WITHOUT opening Settings.
+        # Telemetry view (default) startup WITHOUT opening Settings.
         cdp.call("Page.navigate", url=f"{base_url}/cockpit.html")
         time.sleep(0.3)
         deadline = time.time() + 15
@@ -1059,7 +1063,7 @@ def test_cockpit_focus_and_hierarchy_startup_counts_without_settings(tmp_path, m
             time.sleep(0.1)
         else:
             raise AssertionError(f"Focus startup counts did not update: {focus_state}")
-        assert focus_state["mode"] == "network"
+        assert focus_state["mode"] == "telemetry"
         assert focus_state["settingsOpen"] is False
 
         # Hierarchy mode (orrery) startup WITHOUT opening Settings.

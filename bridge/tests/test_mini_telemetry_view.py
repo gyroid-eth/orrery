@@ -115,7 +115,11 @@ def test_settings_orrery_three_mini_views_storage_and_cloud_css():
         re.search(r"^let miniViewMode=.*$", html, re.M).group(),
         next(
             line for line in html.splitlines()
-            if line.lstrip().startswith("if(localStorage.getItem(MINI_VIEW_STORAGE_KEY)")
+            if line.lstrip().startswith("const storedMiniView=localStorage.getItem(MINI_VIEW_STORAGE_KEY)")
+        ),
+        next(
+            line for line in html.splitlines()
+            if line.lstrip().startswith("if(storedMiniView===")
         ),
         html[html.index("function setMiniViewMode("):html.index("function setMiniNetworkDepth(")],
         re.search(r"^function mode\(\).*?$", menu, re.M).group(),
@@ -165,6 +169,45 @@ def test_settings_orrery_three_mini_views_storage_and_cloud_css():
         ["orrery", "Mini graph: Hierarchy", "Hierarchy view"],
         ["telemetry", "Mini graph: Telemetry", "Telemetry view"],
         ["network", "Mini graph: Focus", "Focus view"],
+    ]
+
+
+def test_mini_view_defaults_to_telemetry_and_keeps_every_saved_choice():
+    # Old saved 'network' is moved to Telemetry by the one-time prefs_sync
+    # migration before this init code runs; this checks values that survive it.
+    html = COCKPIT.read_text(encoding="utf-8")
+    declarations = "\n".join((
+        re.search(r"^const MINI_VIEW_STORAGE_KEY=.*$", html, re.M).group(),
+        re.search(r"^let miniViewMode=.*$", html, re.M).group(),
+        next(
+            line for line in html.splitlines()
+            if line.lstrip().startswith("const storedMiniView=localStorage.getItem(MINI_VIEW_STORAGE_KEY)")
+        ),
+        next(
+            line for line in html.splitlines()
+            if line.lstrip().startswith("if(storedMiniView===")
+        ),
+    ))
+    data = run_node(
+        """
+        const cases = [null, 'network', 'orrery', 'telemetry', 'garbage'];
+        const out = [];
+        for (const stored of cases) {
+          const localStorage = { getItem: () => stored };
+        """
+        + declarations
+        + """
+          out.push([stored, miniViewMode]);
+        }
+        console.log(JSON.stringify(out));
+        """
+    )
+    assert data == [
+        [None, 'telemetry'],
+        ['network', 'network'],
+        ['orrery', 'orrery'],
+        ['telemetry', 'telemetry'],
+        ['garbage', 'telemetry'],
     ]
 
 

@@ -504,8 +504,8 @@ def test_mini_appearance_panel_filters_controls_with_real_network_core(tmp_path,
         assert res["roundTripState"]["storedAppearance"]["nodeSize"] == 125
         assert res["roundTripState"]["storedAppearance"]["ringGap"] == 16
 
-        assert res["afterAppearanceReset"]["storedAppearance"]["nodeSize"] == 100
-        assert res["afterAppearanceReset"]["storedAppearance"]["ringGap"] == 4
+        assert res["afterAppearanceReset"]["storedAppearance"]["nodeSize"] == 135
+        assert res["afterAppearanceReset"]["storedAppearance"]["ringGap"] == 0
         assert res["afterAppearanceReset"]["storedNetParams"]["NSIZE"] == 19
         assert res["afterPhysicsReset"]["storedAppearance"]["showRoles"] is False
         assert res["afterPhysicsReset"]["storedNetParams"] is None

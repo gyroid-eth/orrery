@@ -172,7 +172,7 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
     network_core_js = """
     (function(root){
       const defaults = {
-        NSIZE: 13, L: 110, LWMUL: 1, KR: 2600, GR: 0.012, KS: 0.012, FRAME: 0.04,
+        NSIZE: 13, L: 110, LWMUL: 1, KR: 2600, GR: 0.012, KS: 0.012, FRAME: 0.25,
         MGAP: 72, MREPEL: 0.008, MCOHESION: 0.14, XLEN: 1.6, XSPRING: 0.25,
       };
       const parameters = {
@@ -182,7 +182,7 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
         KR: { label: 'Repel force', min: 500, max: 10000, step: 100, apply: 'force' },
         GR: { label: 'Center gravity', min: 0, max: 0.05, step: 0.001, apply: 'force' },
         KS: { label: 'Link spring', min: 0, max: 0.15, step: 0.005, apply: 'force' },
-        FRAME: { label: 'Frame repel', min: 0, max: 0.2, step: 0.01, apply: 'force' },
+        FRAME: { label: 'Frame repel', min: 0, max: 1.5, step: 0.05, apply: 'force' },
         MGAP: { label: 'Machine gap', min: 0, max: 240, step: 4, apply: 'force', multiMachine: true },
         MREPEL: { label: 'Machine repel', min: 0, max: 0.03, step: 0.001, apply: 'force', multiMachine: true },
         MCOHESION: { label: 'Cloud cohesion', min: 0, max: 0.5, step: 0.01, apply: 'force', multiMachine: true },
@@ -410,7 +410,7 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
         else:
             raise AssertionError("Cockpit did not finish loading")
 
-        # Release network_core.js so oc:telemetry-core-ready fires while still in default Focus ('network') mode.
+        # Release network_core.js so oc:telemetry-core-ready fires in the default Telemetry mode.
         loop_holder["loop"].call_soon_threadsafe(core_gate["event"].set)
         deadline = time.time() + 10
         while time.time() < deadline:
@@ -511,7 +511,7 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
               window.OrreryRail.openMiniAppearance(document.getElementById('gooAnchor'));
               await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
 
-              // 1. Default Focus ('network') mode after core loaded with 2+ machines.
+              // 1. Default Telemetry mode after core loaded with 2+ machines.
               const cloudStyleSelectAbsent = document.getElementById('peerCloudStyleSelect') === null && document.querySelector('[data-peer-variant-row="cloudStyle"]') === null;
               localStorage.setItem('oc-settings-peer-cloud-style', 'dashed-contour');
               document.dispatchEvent(new CustomEvent('oc:prefs-changed', { detail: { keys: ['oc-settings-peer-cloud-style'] } }));
@@ -524,9 +524,9 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
                 orbitCount: document.querySelectorAll('#orrery .peer-cloud--orbit-ring').length,
                 bandCount: document.querySelectorAll('#orrery .peer-cloud--tinted-band').length,
               };
-              const focusInitial = snapshotMiniPanel();
+              const telemetryInitial = snapshotMiniPanel();
 
-              // Set custom saved values in Focus mode before round-trips.
+              // Set custom saved values while Telemetry is the default view.
               const depthSel = document.getElementById('miniNetworkDepth');
               depthSel.value = '3';
               depthSel.dispatchEvent(new Event('change', { bubbles: true }));
@@ -669,7 +669,7 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
                 globalInTelemetry,
                 globalPreviewOff,
                 globalPreviewOnAgain,
-                focusInitial,
+                telemetryInitial,
                 hierarchyViaPanel,
                 focusRoundTrip,
                 focusValuesPreserved,
@@ -790,7 +790,7 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
             "MGAP", "MREPEL", "MCOHESION", "XLEN", "XSPRING",
         ]
         assert res["coreParamKeys"] == all_physics_keys
-        assert res["lwmulFormattedInitial"] == "\u00d71.0"
+        assert res["lwmulFormattedInitial"] == "\u00d70.9"
         assert res["liveGraphEffect"] == {
             "lastNsizePainted": 22,
             "lastWidthMultiplier": 2.2,
@@ -799,7 +799,7 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
         }
 
         # Live switching while panel stays open must keep panelOpen True across modes.
-        assert res["focusInitial"]["panelOpen"] is True
+        assert res["telemetryInitial"]["panelOpen"] is True
         assert res["hierarchyViaPanel"]["panelOpen"] is True
         assert res["focusRoundTrip"]["panelOpen"] is True
         assert res["telemetryMulti"]["panelOpen"] is True
@@ -808,7 +808,7 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
         assert res["telemetryRoundTrip"]["panelOpen"] is True
 
         # Focus mode assertions
-        for snap in (res["focusInitial"], res["focusRoundTrip"], res["focusAfterTelemetry"], res["gooToFocus"], res["prefsChangedFocus"]):
+        for snap in (res["focusRoundTrip"], res["focusAfterTelemetry"], res["gooToFocus"], res["prefsChangedFocus"]):
             assert snap["mode"] == "network"
             assert snap["visible"] == expected_focus_visible
             assert snap["hidden"] == expected_focus_hidden
@@ -835,6 +835,7 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
 
         # Telemetry (multi-machine) assertions
         for snap in (
+            res["telemetryInitial"],
             res["telemetryMulti"],
             res["telemetryRoundTrip"],
             res["gooToTelemetry"],

@@ -61,6 +61,59 @@ def test_round_trip_through_the_file(tmp_path):
     assert ob.read_prefs(path) == {}
 
 
+def test_mini_defaults_migrate_only_untouched_saved_values_once():
+    old_appearance = {
+        'haloWidth': 7, 'haloOpacity': 12, 'coreWidth': 1, 'opacityFloor': 50,
+        'nodeSize': 100, 'nameSize': 9, 'ringGap': 4, 'showRoles': True,
+    }
+    old_physics = {
+        'NSIZE': 13, 'L': 110, 'LWMUL': 1, 'KR': 2600, 'GR': 0.012, 'KS': 0.012,
+        'FRAME': 0.25, 'MGAP': 72, 'MREPEL': 0.008, 'MCOHESION': 0.14,
+        'XLEN': 1.6, 'XSPRING': 0.25,
+    }
+    partial_appearance = {**old_appearance, 'nodeSize': 125}
+    partial_physics = {**old_physics, 'L': 145}
+    migrated = ob.migrate_prefs({
+        'oc-mini-appearance-v1': json.dumps(partial_appearance),
+        'oc-telemetry-netparams': json.dumps(partial_physics),
+        'oc-mini-view': 'network',
+    })
+    appearance = json.loads(migrated['oc-mini-appearance-v1'])
+    physics = json.loads(migrated['oc-telemetry-netparams'])
+    assert appearance['haloOpacity'] == 26
+    assert appearance['coreWidth'] == 0.5
+    assert appearance['nodeSize'] == 125  # chosen value stays
+    assert appearance['showRoles'] is True
+    assert physics['NSIZE'] == 18
+    assert physics['L'] == 145  # chosen value stays
+    assert physics['MGAP'] == 0
+    assert physics['FRAME'] == 0.3
+    assert migrated['oc-mini-view'] == 'telemetry'
+    assert migrated['oc-mini-defaults-migrated'] == '2026-12-07'
+
+    # A value chosen after the migration is not migrated again on the next launch.
+    later = ob.migrate_prefs({
+        'oc-mini-appearance-v1': json.dumps({'nodeSize': 100}),
+        'oc-telemetry-netparams': json.dumps({'MGAP': 72}),
+        'oc-mini-view': 'network',
+        'oc-mini-defaults-migrated': '2026-12-07',
+    })
+    assert json.loads(later['oc-mini-appearance-v1']) == {'nodeSize': 100}
+    assert json.loads(later['oc-telemetry-netparams']) == {'MGAP': 72}
+    assert later['oc-mini-view'] == 'network'  # Focus chosen after the migration
+
+
+def test_mini_view_migration_keeps_hierarchy():
+    migrated = ob.migrate_prefs({'oc-mini-view': 'orrery'})
+    assert migrated['oc-mini-view'] == 'orrery'
+
+
+def test_empty_prefs_keep_the_new_mini_view_default():
+    migrated = ob.migrate_prefs({})
+    assert 'oc-mini-view' not in migrated
+    assert migrated['oc-mini-defaults-migrated'] == '2026-12-07'
+
+
 @pytest.mark.asyncio
 async def test_old_shared_layouts_migrate_once_and_keep_later_choices(tmp_path, monkeypatch):
     path = tmp_path / 'prefs.json'
@@ -77,9 +130,9 @@ async def test_old_shared_layouts_migrate_once_and_keep_later_choices(tmp_path, 
 
     request = SimpleNamespace(app={ob.PREFS_LOCK_KEY: asyncio.Lock()}, json=change)
     first = json.loads((await ob.serve_prefs(request)).body)
-    markers = {'oc-mail-layout-v1': '1', 'oc-mini-network-default-v1': '1'}
-    assert first['prefs'] == {**old, **markers, 'oc-mail-view': 'timeline', 'oc-mini-mail-graph': '1',
-                              'oc-mini-view': 'network'}
+    markers = {'oc-mail-layout-v1': '1', 'oc-mini-network-default-v1': '1',
+               'oc-mini-defaults-migrated': '2026-12-07'}
+    assert first['prefs'] == {**old, **markers, 'oc-mail-view': 'timeline', 'oc-mini-mail-graph': '1'}
     assert read(path) == first['prefs']
     await ob.update_prefs(request)
     second = json.loads((await ob.serve_prefs(request)).body)
@@ -101,16 +154,16 @@ def legacy_mini_startup(tmp_path):
 @pytest.mark.parametrize('tour_browser', ['legacy_mini_startup'], indirect=True)
 def test_mail_links_default_to_keep_when_upgrading_saved_preferences(tour_browser):
     _, evaluate = tour_browser
-    assert evaluate("OC.miniView()") == {'mode': 'network', 'depth': 3, 'mailLinks': 'keep'}
+    assert evaluate("OC.miniView()") == {'mode': 'telemetry', 'depth': 3, 'mailLinks': 'keep'}
     assert evaluate("document.getElementById('miniMailLinks').value") == 'keep'
     assert evaluate("!document.getElementById('orrery').hasAttribute('hidden')") is True
     assert evaluate("localStorage.getItem('oc-mini-mail-links')") is None
 
 
-def test_local_mini_view_changes_to_network_once_and_saves_a_later_choice(cockpit):
+def test_local_mini_view_choices_survive_reload_and_retire_the_old_marker(cockpit):
     js, wait, client, _, _ = cockpit
     wait("Boolean(window.OC)")
-    assert js("OC.miniView().mode") == "network"
+    assert js("OC.miniView().mode") == "telemetry"
     client.call('Page.removeScriptToEvaluateOnNewDocument', identifier=js.storage_bootstrap)
     address = js('location.href')
 
@@ -122,15 +175,102 @@ def test_local_mini_view_changes_to_network_once_and_saves_a_later_choice(cockpi
     js("""localStorage.removeItem('oc-mini-network-default-v1');
       localStorage.setItem('oc-mini-view','orrery');""")
     reload()
-    assert js("OC.miniView().mode") == "network"
+    assert js("OC.miniView().mode") == "orrery"
     assert js("localStorage.getItem('oc-mini-network-default-v1')") == "1"
 
-    js("miniViewOrrery.click();OrreryPrefs.flush()")
+    js("miniViewNetwork.click();OrreryPrefs.flush()")
     reload()
+    assert js("OC.miniView().mode") == "network"
+    assert js("miniViewNetwork.checked")
+
+    js("""localStorage.setItem('oc-mini-view','orrery');
+      document.dispatchEvent(new CustomEvent('oc:prefs-changed',{detail:{keys:['oc-mini-view']}}));""")
     assert js("OC.miniView().mode") == "orrery"
     assert js("miniViewOrrery.checked")
 
-    js("""localStorage.setItem('oc-mini-view','network');
-      document.dispatchEvent(new CustomEvent('oc:prefs-changed',{detail:{keys:['oc-mini-view']}}));""")
+
+def test_fresh_cockpit_uses_telemetry_and_new_mini_appearance_defaults(cockpit):
+    js, wait, _, _, _ = cockpit
+    wait("Boolean(window.OC && window.OrreryRail)")
+    state = js("""(()=>{
+      OrreryRail.openMiniAppearance(document.getElementById('gooAnchor'));
+      const value = name => document.querySelector(`#miniGraphAppearance input[data-appearance="${name}"]`).value;
+      return {
+        mode: OC.miniView().mode,
+        haloWidth: value('haloWidth'), haloOpacity: value('haloOpacity'),
+        coreWidth: value('coreWidth'), opacityFloor: value('opacityFloor'),
+        nodeSize: value('nodeSize'), nameSize: value('nameSize'), ringGap: value('ringGap'),
+        showRoles: document.querySelector('#miniGraphAppearance input[data-appearance="showRoles"]').checked,
+        storedView: localStorage.getItem('oc-mini-view'),
+        storedAppearance: localStorage.getItem('oc-mini-appearance-v1'),
+      };
+    })()""")
+    assert state == {
+        'mode': 'telemetry', 'haloWidth': '7', 'haloOpacity': '26', 'coreWidth': '0.5',
+        'opacityFloor': '56', 'nodeSize': '135', 'nameSize': '11', 'ringGap': '0',
+        'showRoles': True, 'storedView': None, 'storedAppearance': None,
+    }
+
+
+def _reload_with_saved_mini_defaults(cockpit, appearance, physics, view='network'):
+    js, wait, client, _, _ = cockpit
+    wait("Boolean(window.OC)")
+    client.call('Page.removeScriptToEvaluateOnNewDocument', identifier=js.storage_bootstrap)
+    address = js('location.href')
+    js("localStorage.clear();"
+       f"localStorage.setItem('oc-mini-appearance-v1',{json.dumps(json.dumps(appearance))});"
+       f"localStorage.setItem('oc-telemetry-netparams',{json.dumps(json.dumps(physics))});"
+       f"localStorage.setItem('oc-mini-view',{json.dumps(view)});")
+    js("window.beforeMigrateReload=true")
+    client.call('Page.navigate', url=address)
+    wait("!window.beforeMigrateReload&&Boolean(window.OC)")
+    return js("""({
+      mode: OC.miniView().mode,
+      appearance: JSON.parse(localStorage.getItem('oc-mini-appearance-v1')),
+      physics: JSON.parse(localStorage.getItem('oc-telemetry-netparams')),
+      marker: localStorage.getItem('oc-mini-defaults-migrated'),
+    })""")
+
+
+def test_saved_network_view_migrates_to_telemetry_and_a_later_focus_choice_stays(cockpit):
+    old_appearance = {**ob.OLD_MINI_APPEARANCE_DEFAULTS, 'showRoles': True}
+    state = _reload_with_saved_mini_defaults(cockpit, old_appearance, ob.OLD_MINI_PHYSICS_DEFAULTS)
+    assert state['mode'] == 'telemetry'  # the old network default migrates once
+    assert state['appearance'] == {**ob.NEW_MINI_APPEARANCE_DEFAULTS, 'showRoles': True}
+    assert state['physics'] == ob.NEW_MINI_PHYSICS_DEFAULTS
+    assert state['marker'] == '2026-12-07'
+
+    # Focus chosen after the migration survives the next launch: the marker stops it.
+    js, wait, client, _, _ = cockpit
+    address = js('location.href')
+
+    def reload():
+        js("window.beforeFocusReload=true")
+        client.call('Page.navigate', url=address)
+        wait("!window.beforeFocusReload&&Boolean(window.OC)")
+
+    js("miniViewNetwork.click();OrreryPrefs.flush()")
+    reload()
     assert js("OC.miniView().mode") == "network"
-    assert js("miniViewNetwork.checked")
+    assert js("localStorage.getItem('oc-mini-defaults-migrated')") == "2026-12-07"
+
+
+def test_saved_mini_defaults_migration_keeps_changed_values_and_runs_once(cockpit):
+    old_appearance = {**ob.OLD_MINI_APPEARANCE_DEFAULTS, 'nodeSize': 125, 'showRoles': True}
+    old_physics = {**ob.OLD_MINI_PHYSICS_DEFAULTS, 'L': 145}
+    state = _reload_with_saved_mini_defaults(cockpit, old_appearance, old_physics)
+    assert state['appearance'] == {
+        **ob.NEW_MINI_APPEARANCE_DEFAULTS, 'nodeSize': 125, 'showRoles': True,
+    }
+    assert state['physics'] == {**ob.NEW_MINI_PHYSICS_DEFAULTS, 'L': 145}
+
+    # A value chosen after the migration is not migrated again on the next launch.
+    js, wait, client, _, _ = cockpit
+    address = js('location.href')
+    js(f"localStorage.setItem('oc-mini-appearance-v1',{json.dumps(json.dumps({'nodeSize': 100}))});"
+       f"localStorage.setItem('oc-telemetry-netparams',{json.dumps(json.dumps({'MGAP': 72}))});")
+    js("window.beforeSecondReload=true")
+    client.call('Page.navigate', url=address)
+    wait("!window.beforeSecondReload&&Boolean(window.OC)")
+    assert js("JSON.parse(localStorage.getItem('oc-mini-appearance-v1'))") == {'nodeSize': 100}
+    assert js("JSON.parse(localStorage.getItem('oc-telemetry-netparams'))") == {'MGAP': 72}

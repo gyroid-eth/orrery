@@ -210,7 +210,9 @@ def test_mini_graph_mode_labels_keep_the_saved_orrery_value():
         re.search(r"^const MINI_VIEW_STORAGE_KEY=.*$", html, re.M).group(),
         re.search(r"^let miniViewMode=.*$", html, re.M).group(),
         next(line for line in html.splitlines()
-             if line.lstrip().startswith("if(localStorage.getItem(MINI_VIEW_STORAGE_KEY)")),
+             if line.lstrip().startswith("const storedMiniView=localStorage.getItem(MINI_VIEW_STORAGE_KEY)")),
+        next(line for line in html.splitlines()
+             if line.lstrip().startswith("if(storedMiniView===")),
         html[html.index("function setMiniViewMode("):html.index("function setMiniNetworkDepth(")],
         re.search(r"^function mode\(\).*?$", menu, re.M).group(),
         menu[menu.index("function graphDependent("):menu.index("function checkedFor(")],
