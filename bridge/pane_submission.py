@@ -406,12 +406,9 @@ def _editor_process(editor, pid, executable, executable_path=''):
         return False
     if claude_version:
         # A version-named binary is Claude only when the kernel path proves it
-        # came from Claude's own versions directory. The version prefix alone
-        # is not enough: this result decides whether keys go to the pane.
-        if _claude_version_path(executable_path or _process_executable(pid), executable):
-            return True
-        argv = _process_argv(pid)
-        return bool(argv and argv[0].endswith('/claude/versions/' + executable))
+        # came from Claude's own versions directory. argv[0] is not proof:
+        # this result decides whether keys go to the pane.
+        return _claude_version_path(executable_path or _process_executable(pid), executable)
     argv = _process_argv(pid)
     if editor == 'agy':
         if argv and argv[0].endswith('/agy'):

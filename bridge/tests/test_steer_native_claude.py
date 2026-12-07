@@ -61,6 +61,12 @@ def test_version_named_binary_is_not_claude_without_claudes_versions_path(launch
     assert not submission._editor_process('codex', EDITOR_PID, '2.1.337', NATIVE_CLAUDE)
 
 
+def test_argv_alone_does_not_prove_a_version_named_claude(monkeypatch):
+    monkeypatch.setattr(submission, '_process_executable', lambda _: '')
+    monkeypatch.setattr(submission, '_process_argv', lambda _: [NATIVE_CLAUDE])
+    assert not submission._editor_process('claude', EDITOR_PID, '2.1.337')
+
+
 @pytest.mark.parametrize('change,expected', [
     (dict(running=False), 'turn-ended'),
     (dict(steer_editor=False), 'editor-hidden'),

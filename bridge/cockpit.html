@@ -14268,10 +14268,13 @@ const STEER_DETAIL_WORDING={
 function steerDetailWording(code){
   return STEER_DETAIL_WORDING[code]||'';
 }
-function showRefusalNotice(records,steer=false){
+/* A current-turn refusal offers a Queue retry only while the refused target
+   and its draft are still the ones in the composer. Switching targets hides
+   the notice, so a stale retry cannot be pressed on another agent. */
+function showRefusalNotice(records,steer=false,canQueue=false){
   const rows=records.map(record=>({name:record.name,...refusalWording(record.reason)}));
   const currentTurn=steer||records.some(record=>record.steer);
-  if(currentTurn){
+  if(currentTurn&&canQueue){
     // A current-turn refusal is one action away from a normal send: keep the
     // reason beside the composer and offer the same draft as a queued message.
     promptRefusal.hidden=true;promptRefusal.title='';promptRefusal.removeAttribute('aria-label');
@@ -14589,12 +14592,16 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
     showToast(summary,Boolean(refused.length||unknown.length),7000);
     if(summary.length>70)toastEl.classList.add('multiline');
     if(refused.length||unknown.length){
+      // Read the composer before the refusal pins the recipients below, which
+      // advances the recipient revision and would make ownsDraft() false.
+      const steerRefused=refused.filter(record=>record.steer);
+      const canQueue=steerRefused.length===1&&steerRefused[0].name===activeSession()&&ownsDraft();
       if(explicit&&recipientsUnchanged())promptRecipients.set(results.filter(record=>record.status!=='accepted').map(record=>record.name));
       if(sent.length)pushPromptHistory(draft);
       // Delivery is not "nothing happened": keep the text, but mark it and keep
       // the same text from going out again by reflex.
       if(unknown.length)markUnconfirmedSend(draft,unknown,steerTarget);
-      if(refused.length)showRefusalNotice(refused);
+      if(refused.length)showRefusalNotice(refused,steerRefused.length>0,canQueue);
     }else{
       hideUnconfirmedSend();hideRefusalNotice();
       if(ownsDraft()){promptRecipients.set([]);clearSentDraft(draft);}
@@ -14712,7 +14719,7 @@ async function sendRemoteTabPrompt(tab,{draft,entries,wantsSteer,documentQuote,b
   };
   promptBusy=true;promptSteerPending=Boolean(wantsSteer);promptInput.readOnly=true;clip.disabled=true;promptCard.refresh();
   promptRecipients.close();closeSlashMenu();hideRefusalNotice();
-  let receipt=null;
+  let receipt=null,committed=false;
   try{
     const session=await acquireRemoteTerminalSession(tab,wantsSteer);
     const paths=entries.length?await uploadRemoteAttachments(tab,entries,session):[];
@@ -14737,6 +14744,7 @@ async function sendRemoteTabPrompt(tab,{draft,entries,wantsSteer,documentQuote,b
       const prepPayload=await prepRes.json().catch(()=>null);
       if(prepRes.status===404){
         const op=wantsSteer?'steer':'commit';
+        committed=true;
         response=await fetch(base+'/view/terminal/'+op,{
           method:'POST',headers:jsonHeaders,cache:'no-store',
           body:JSON.stringify({agent:tab.name,text:bodyText,...(wantsSteer?{mode:'steer'}:{})}),
@@ -14746,6 +14754,7 @@ async function sendRemoteTabPrompt(tab,{draft,entries,wantsSteer,documentQuote,b
         const code=prepPayload?.error||(prepRes.status===503?'mobile_relay_unavailable':'prepare_failed');
         throw Object.assign(new Error(remoteRelayErrorMessage(code,prepRes.status,tab)),{code,status:prepRes.status});
       }else{
+        committed=true;
         response=await fetch(base+'/view/terminal/commit',{
           method:'POST',headers:jsonHeaders,cache:'no-store',
           body:JSON.stringify({epoch:session.epoch,intent:prepPayload.intent,confirmation:prepPayload.confirmation}),
@@ -14754,6 +14763,7 @@ async function sendRemoteTabPrompt(tab,{draft,entries,wantsSteer,documentQuote,b
       }
     }else{
       const op=wantsSteer?'steer':'commit';
+      committed=true;
       response=await fetch(base+'/view/terminal/'+op,{
         method:'POST',headers:jsonHeaders,cache:'no-store',
         body:JSON.stringify({agent:tab.name,text:bodyText,...(wantsSteer?{mode:'steer'}:{})}),
@@ -14762,7 +14772,8 @@ async function sendRemoteTabPrompt(tab,{draft,entries,wantsSteer,documentQuote,b
     }
     if(!response.ok||payload?.ok===false||payload?.state==='refused'){
       const code=payload?.error||payload?.state||(response.status===503?'mobile_relay_unavailable':'refused');
-      throw Object.assign(new Error(remoteRelayErrorMessage(code,response.status,tab)),{code,status:response.status});
+      throw Object.assign(new Error(remoteRelayErrorMessage(code,response.status,tab)),
+                          {code,status:response.status,refused:payload?.state==='refused'});
     }
     setRemoteTabStatus(tab,'remote','');
     hideUnconfirmedSend();hideRefusalNotice();
@@ -14779,7 +14790,10 @@ async function sendRemoteTabPrompt(tab,{draft,entries,wantsSteer,documentQuote,b
       setRemoteTabStatus(tab,'offline',msg);
     }
     showToast(msg,true,7000);
-    showRefusalNotice([{name:tab.key,reason:code}],wantsSteer);
+    // Only a definite refusal still on the same remote tab and draft offers
+    // the Queue retry; a lost response may already have been delivered.
+    const canQueue=wantsSteer&&(!committed||error?.refused===true)&&ownsDraft();
+    showRefusalNotice([{name:tab.key,reason:code}],wantsSteer,canQueue);
   }finally{
     promptBusy=false;promptSteerPending=false;promptInput.readOnly=false;clip.disabled=false;promptCard.refresh();
   }
@@ -15070,9 +15084,8 @@ promptUnconfirmedDismiss.addEventListener('click',()=>{
 });
 promptSteerFallbackSend.addEventListener('click',()=>{
   if(promptBusy||!promptInput.value.trim())return;
-  hideRefusalNotice();
-  // Keep the draft, recipients, and any Reader quote; only the delivery
-  // changes from the current turn to a normal queued send.
+  // Same recipient and draft as the refused turn; attachments stay in the
+  // ordinary Queue path, which hides this notice when it starts.
   void sendPrompt({delivery:'queue'});
 });
 promptSteerFallbackDismiss.addEventListener('click',()=>{
