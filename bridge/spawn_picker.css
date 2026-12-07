@@ -70,11 +70,13 @@ html[data-color-theme="light"] #spawnOverlay {
 #spawnForm .spawn-machine-chip {flex:0 1 auto;max-width:170px;color:var(--machine-color,var(--ink-dim))}
 #spawnForm .spawn-machine-chip .spawn-icon {color:currentColor}
 #spawnMachineLabel {overflow:hidden;text-overflow:ellipsis}
-.spawn-machine-menu button {display:flex;align-items:center;gap:8px}
-.spawn-machine-menu button[aria-checked=true] {background:var(--panel-2)}
+.spawn-browser-menu.spawn-machine-menu button {display:grid;grid-template-columns:10px 1.3em minmax(0,1fr);
+  align-items:center;column-gap:9px}
+.spawn-browser-menu.spawn-machine-menu button[aria-checked=true] {background:var(--panel-2)}
 .spawn-machine-menu button[aria-disabled=true] {opacity:.5}
-.spawn-machine-menu .spawn-machine-dot {width:8px;height:8px;flex:none;border-radius:50%;background:var(--machine-color,var(--ink-faint))}
-.spawn-machine-menu .spawn-machine-emoji {flex:none;line-height:1}
+.spawn-machine-menu .spawn-machine-dot {width:8px;height:8px;justify-self:center;border-radius:50%;
+  background:var(--machine-color,var(--ink-faint))}
+.spawn-machine-menu .spawn-machine-emoji {justify-self:center;line-height:1;font-size:14px}
 .spawn-machine-menu .spawn-machine-name {min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--machine-color,var(--ink))}
 .spawn-machine-menu button[aria-pressed=true]::after {content:none}
 #spawnForm .spawn-name-chip {flex:none;max-width:145px}

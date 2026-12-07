@@ -13169,7 +13169,7 @@ function renderSpawnModelChip(){
   if(typeof spawnRemoteMode==='function'&&spawnRemoteMode()){
     const model=remoteSpawnModel(),route=remoteSpawnRoute();
     const name=model?.label||model?.model||'Model';
-    spawnModelMark.replaceChildren(spawnIcon('machine'));
+    spawnModelMark.hidden=true;spawnModelMark.replaceChildren();
     spawnModelMark.classList.remove('spawn-local-maker');spawnModelMark.title='';
     spawnModelLabel.textContent=compactSpawnModelLabel(name);
     const efforts=Array.isArray(route?.efforts)?route.efforts:[];
@@ -13181,6 +13181,7 @@ function renderSpawnModelChip(){
     [...spawnPips.children].forEach((pip,i)=>pip.classList.toggle('on',i<lit));
     return;
   }
+  spawnModelMark.hidden=false;
   const provider=providerById(selProvider),model=selectedSpawnModel();
   const family=spawnFamilies.find(f=>f.id===selFamily);
   const local=Boolean(provider&&model&&SpawnPicker.locality(provider,model)==='local');

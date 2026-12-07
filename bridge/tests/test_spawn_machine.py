@@ -62,6 +62,11 @@ def test_machine_choice_uses_the_remote_catalog_and_opens_the_agent(tour_browser
         shapes:['◆','▲','●','■','⬢'].some(glyph=>document.getElementById('spawnMachineMenu').textContent.includes(glyph)),
         emoji:document.querySelector('#spawnMachineMenu [data-machine-slug=gamma]').textContent.includes('⚙')};
       button.click();
+      await new Promise(resolve=>setTimeout(resolve,50));
+      const menuStyle={display:getComputedStyle(document.querySelector('#spawnMachineMenu button')).display,
+        dotWidth:document.querySelector('#spawnMachineMenu .spawn-machine-dot').getBoundingClientRect().width,
+        alphaNameLeft:document.querySelector('#spawnMachineMenu [data-machine-slug=""] .spawn-machine-name').getBoundingClientRect().left,
+        gammaNameLeft:document.querySelector('#spawnMachineMenu [data-machine-slug=gamma] .spawn-machine-name').getBoundingClientRect().left};
       document.querySelector('#spawnMachineMenu [data-machine-slug=beta]').click();
       await new Promise(resolve=>setTimeout(resolve,120));
       const remote={model:document.getElementById('spawnModelLabel').textContent,
@@ -75,7 +80,7 @@ def test_machine_choice_uses_the_remote_catalog_and_opens_the_agent(tour_browser
       task.value='Check the remote workspace.';task.dispatchEvent(new Event('input'));
       await submitSpawn(new Event('submit',{cancelable:true}));
       const posted=state.posts[0]||null;
-      return {before,remote,statusGets:state.gets.filter(url=>url.includes('/view/spawn/status')),
+      return {before,menuStyle,remote,statusGets:state.gets.filter(url=>url.includes('/view/spawn/status')),
         posted,opened:state.opened,open:spawnOverlay.classList.contains('on')};
     })()''')
     assert result['before']['visible']
@@ -85,6 +90,9 @@ def test_machine_choice_uses_the_remote_catalog_and_opens_the_agent(tour_browser
     assert result['before']['gammaDisabled'] == 'true'
     assert result['before']['shapes'] is False
     assert result['before']['emoji'] is True
+    assert result['menuStyle']['display'] == 'grid'
+    assert result['menuStyle']['dotWidth'] > 0
+    assert abs(result['menuStyle']['alphaNameLeft'] - result['menuStyle']['gammaNameLeft']) < 0.5
     assert result['remote']['model'].startswith('remote-mini')
     assert result['remote']['folder'] == 'work'
     assert result['remote']['tools'] is True
