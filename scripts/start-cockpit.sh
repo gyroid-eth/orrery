@@ -146,7 +146,11 @@ if [ "${AGENT_NAME+x}" = x ] || [ "${CLAUDECODE+x}" = x ] || [ "${TMUX+x}" = x ]
   session_marker=true
 fi
 unset TMUX TMUX_PANE LC_ALL AGENT_NAME CLAUDECODE MCP_AGENT_MAIL_TOKEN \
-  PARENT_AGENT PROJECT_KEY PYTHONPATH VIRTUAL_ENV
+  CHILD_REGISTRATION_TOKEN PARENT_AGENT PROJECT_KEY PYTHONPATH VIRTUAL_ENV
+# A Codex child gets a private home; the user's own CODEX_HOME is a setting.
+case "${CODEX_HOME:-}" in
+  */child-agents/*.codex-home|*/clients/*/providers/codex) unset CODEX_HOME ;;
+esac
 if [ "$session_marker" = true ]; then
   unset AGENTSTACK_RUNTIME_MODE AGENTSTACK_FRESH_CLIENT_CONTEXT \
     ORRERY_FRESH_MAIL_INSTANCE_ID AGENTSTACK_CLIENT_CONFIG \

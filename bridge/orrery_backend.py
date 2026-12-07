@@ -38,6 +38,7 @@ from typing import Any
 from urllib.parse import quote, urlencode
 
 from local_model_makers import LOCAL_MAKER_ASSETS
+import cockpit_service
 
 # Manual and desktop launches can reach this entry point without the shell check.
 if __name__ == "__main__" and sys.version_info < (3, 11):
@@ -809,6 +810,27 @@ def _announce_listener(message: str) -> None:
     global BACKEND_LISTENING_AT
     BACKEND_LISTENING_AT = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
     print(message, flush=True)
+
+
+def _record_when_listening(app):
+    """Record this generation only after aiohttp has bound the port.
+
+    run_app calls its print hook after every site is listening. Recording here
+    (instead of before run_app) keeps a second launch that cannot bind from
+    overwriting the running backend's record. aiohttp freezes the cleanup
+    signal when the app starts, so the async cleanup is registered up front;
+    its PID check leaves another generation's record alone.
+    """
+    async def remove_record(_app):
+        cockpit_service.remove_service_record(pid=os.getpid())
+
+    app.on_cleanup.append(remove_record)
+
+    def announce(message: str) -> None:
+        _announce_listener(message)
+        cockpit_service.write_service_record()
+
+    return announce
 
 
 def _checkout_commit() -> str:
@@ -6952,7 +6974,7 @@ def main(argv: list[str]) -> int:
             app,
             host=args.host,
             port=args.port,
-            print=_announce_listener,
+            print=_record_when_listening(app),
         )
     return 0
 
