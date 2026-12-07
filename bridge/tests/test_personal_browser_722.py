@@ -312,7 +312,7 @@ def test_cockpit_launch_uses_displayed_browser_and_settings_link(tour_browser):
     assert "/Users/mira" not in result["first"]["notice"] and "hidden.test" not in result["first"]["title"]
     assert result["first"]["strictLocations"] is False
     assert result["first"]["folder"] == ["Workspace"] * 3
-    assert "FixtureTeam" not in result["first"]["folderPicker"] and "/Users/mira" not in result["first"]["folderPicker"]
+    assert "FixtureTeam" in result["first"]["folderPicker"] and "/Users/mira" not in result["first"]["folderPicker"]
     assert result["first"]["storedPath"] == "/Users/mira/workspace/FixtureTeam"
     assert result["second"] == {"active": "true", "selected": "brave", "profile": "[profile 1]",
                                 "modalClosed": True, "readiness": "Choose Allow when the browser asks to debug."}

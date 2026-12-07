@@ -10371,12 +10371,13 @@ function renderSpawnDirResults(entries,status='',activePath,select=false){
   spawnDirResults.replaceChildren();
   entries.forEach(({path,label},index)=>{
     const row=document.createElement('button');row.type='button';row.tabIndex=-1;
-    const demo=globalThis.OrreryDemo?.on;
-    row.id='spawnDirResult'+index;row.className='dir-search-result';row.title=demo?'Folder '+(index+1):path;
+    const demo=Boolean(globalThis.OrreryDemo?.on&&globalThis.OrreryDemo?.storedLocations?.());
+    const mask=text=>globalThis.OrreryDemo?.mask?globalThis.OrreryDemo.mask(text):text;
+    row.id='spawnDirResult'+index;row.className='dir-search-result';row.title=demo?'Folder '+(index+1):mask(path);
     spawnDirResultPaths.set(row,path);
     row.setAttribute('role','option');row.dataset.current=String(path===spawnDirPath);
     row.append(spawnIcon('folder'));
-    const name=document.createElement('span');name.textContent=demo?row.title:label;row.append(name);
+    const name=document.createElement('span');name.textContent=demo?row.title:mask(label);row.append(name);
     row.addEventListener('mousedown',event=>event.preventDefault());
     row.addEventListener('click',()=>browseDir(path,select));
     spawnDirResults.append(row);
@@ -11518,10 +11519,11 @@ function renderSpawnDirCrumbs(path){
   let folderNumber=0;
   const addCrumb=(label,target,current)=>{
     const button=document.createElement('button');button.type='button';
-    const demo=globalThis.OrreryDemo?.on;
+    const demo=Boolean(globalThis.OrreryDemo?.on&&globalThis.OrreryDemo?.storedLocations?.());
+    const mask=text=>globalThis.OrreryDemo?.mask?globalThis.OrreryDemo.mask(text):text;
     button.className='crumb';
-    button.textContent=demo&&label!=='/'&&label!=='~'?'Folder '+(++folderNumber):label;
-    button.title=demo?button.textContent:target;
+    button.textContent=demo&&label!=='/'&&label!=='~'?'Folder '+(++folderNumber):mask(label);
+    button.title=demo?button.textContent:mask(target);
     if(current){button.classList.add('here');button.setAttribute('aria-current','location');}
     else button.addEventListener('click',()=>browseDir(target));
     dirCrumbs.append(button);
