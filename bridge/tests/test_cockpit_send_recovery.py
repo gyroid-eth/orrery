@@ -151,6 +151,56 @@ def test_attachment_loss_retries_queue_only(steer):
     check_send_receipt('refused' if steer else 'accepted', attachment_loss=True, steer=steer)
 
 
+@pytest.mark.parametrize('state', ['accepted', 'unknown', 'expired'])
+def test_remote_send_keeps_the_draft_unless_the_peer_accepted_it(state):
+    """HTTP 200 is not enough: only the receiver's accepted state is a send."""
+    run_node(functions('relayRemotePrompt', 'sendRemoteTabPrompt') + f"""
+    const state={json.dumps(state)};
+    """ + r"""
+    const none=()=>{}, receipts=[], toasts=[], unconfirmed=[];
+    const promptInput={value:'Draft',readOnly:false};
+    const promptFiles={entries:[{name:'notes.txt',kind:'file'}],
+      clear(){this.entries=[];}};
+    let promptBusy=false,promptSteerPending=false,promptDraftRevision=0,readerReply=null;
+    const activeRemoteSession='Alpha@host-b';
+    const promptCard={refresh:none},promptRecipients={close:none},clip={disabled:false};
+    const document={getElementById:()=>clip};
+    const composerVocabulary=()=>({}),inspectPrompt=()=>null,showSendGuard=none;
+    const closeSlashMenu=none,hideRefusalNotice=none,hideUnconfirmedSend=none;
+    const showToast=message=>toasts.push(message);
+    const markUnconfirmedSend=(text,records)=>unconfirmed.push([text,records.map(record=>record.name)]);
+    const setRemoteTabStatus=none,showRefusalNotice=none;
+    const clearSentDraft=()=>{promptInput.value='';promptFiles.clear();};
+    const conversationView={refresh:none};
+    const remoteTerminalVisible=()=>false,pollRemoteTerminal=none;
+    const programForRecord=()=>'claude-code';
+    const acquireRemoteTerminalSession=async()=>({mode:'mobile_input',epoch:'e1',choice:'c1',revision:'r1'});
+    const uploadRemoteAttachments=async()=>['./.orrery-input-files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.txt'];
+    const trackPrompt=()=>{const receipt={cancel(){this.cancelled=true;},publish(){}};receipts.push(receipt);return receipt;};
+    const remoteRelayErrorMessage=code=>'remote:'+code;
+    const fetch=async(url)=>{
+      const body=String(url).endsWith('/prepare')
+        ?{intent:'i1',confirmation:'c1'}
+        :{ok:true,state};
+      return {ok:true,status:200,json:async()=>body};
+    };
+    (async()=>{
+      const tab={key:'Alpha@host-b',name:'Alpha',machine:'host-b',machineName:'host-b',
+        agent:{program:'claude-code'}};
+      await sendRemoteTabPrompt(tab,{draft:'Draft',entries:promptFiles.entries,wantsSteer:false,
+        documentQuote:null,bypassGuard:true});
+      const accepted=state==='accepted';
+      assert.equal(promptInput.value,accepted?'':'Draft');
+      assert.equal(promptFiles.entries.length,accepted?0:1);
+      assert.equal(unconfirmed.length,accepted?0:1);
+      assert.deepEqual(unconfirmed[0]?.[1],accepted?undefined:['Alpha@host-b']);
+      assert.equal(toasts.at(-1),accepted?'Sent to Alpha@host-b':
+        'Delivery unconfirmed for Alpha@host-b — check the terminal before sending it again');
+      assert.equal(Boolean(receipts[0].cancelled),!accepted);
+    })().catch(error=>{console.error(error);process.exitCode=1;});
+    """)
+
+
 def check_send_receipt(status, *, late_reader_mount=False, recipient_edits=None, attachment_loss=False, steer=False):
     page = (BRIDGE / 'cockpit.html').read_text()
     recipients = re.search(r'^const promptRecipients=OrreryPromptRecipients.mount\(\{.*?^\}\);',

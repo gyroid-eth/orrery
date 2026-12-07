@@ -757,7 +757,9 @@ def test_cockpit_settings_machines_hover_card_and_auto_enable_peers(tmp_path, mo
         assert machines_res["remoteGlyph"] == "🚀"
         assert "🧭" in machines_res["localBadgeText"]
         assert machines_res["localBadgeColor"] == "#68b6d6"
-        assert machines_res["afterResetGlyph"] == "\u25C6"
+        # Machines are shown by color: Reset to auto removes the custom emoji,
+        # and no default shape glyph is drawn in its place.
+        assert machines_res["afterResetGlyph"] == ""
         assert {"color": "#68b6d6"} in style_posts
         assert {"emoji": "🧭"} in style_posts
         assert {"emoji": None, "color": None} in style_posts

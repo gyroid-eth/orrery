@@ -824,6 +824,31 @@ def test_dry_run_prints_the_scope_migration_preflight(stack):
     assert stack.calls() == []
 
 
+def test_a_requirements_change_refreshes_the_cockpit_venv(stack, dashboard):
+    seed = stack.tmp / "cockpit-seed"
+    (seed / "bridge").mkdir(parents=True, exist_ok=True)
+    (seed / "bridge" / "requirements.txt").write_text("new-dependency==1\n")
+    git(seed, "add", "-A")
+    git(seed, "commit", "-q", "-m", "add a dependency")
+    git(seed, "push", "-q", "origin", "HEAD:master")
+
+    venv = stack.cockpit / "bridge" / ".venv"
+    (venv / "bin").mkdir(parents=True)
+    python = venv / "bin" / "python"
+    python.write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = "-m" ] && [ "$2" = "pip" ] && [ "$3" = "--version" ]; then exit 0; fi\n'
+        'printf \'pip %s\\n\' "$*" >> "$FAKE_LOG"\n')
+    python.chmod(0o755)
+    (venv / ".orrery-requirements").write_text("old-dependency==1\n")
+
+    result = stack.update(ORRERY_DASHBOARD_URL=dashboard)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (f"pip -m pip install --disable-pip-version-check --quiet -r "
+            f"{stack.cockpit}/bridge/requirements.txt") in stack.calls()
+    assert (venv / ".orrery-requirements").read_text() == "new-dependency==1\n"
+
+
 def test_dry_run_passes_the_environment_mail_database(stack):
     script = stack.telemetry / "bin/agentstack-scope-migrate"
     script.parent.mkdir(parents=True, exist_ok=True)

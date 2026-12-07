@@ -15292,18 +15292,22 @@ async function relayRemotePrompt(tab,{draft,entries=[],wantsSteer=false,document
       responseReceived=true;
       payload=await response.json().catch(()=>null);
     }
-    if(!response.ok||payload?.ok===false||payload?.state==='refused'){
-      const code=payload?.error||payload?.state||(response.status===503?'mobile_relay_unavailable':'refused');
+    const state=payload?.state;
+    if(!response.ok||payload?.ok===false||state!=='accepted'){
+      const code=payload?.error||state||(response.status===503?'mobile_relay_unavailable':'refused');
+      // A 200 without the receiver's accepted state does not prove delivery.
+      const uncertain=response.ok&&payload?.ok!==false&&state!=='refused';
       throw Object.assign(new Error(remoteRelayErrorMessage(code,response.status,tab,payload)),
-        {code,status:response.status,refused:payload?.state==='refused'});
+        {code,status:response.status,refused:state==='refused',uncertain});
     }
     return {ok:true,session:active,receipt,bodyText,displayText};
   }catch(error){
     receipt?.cancel();
-    if(error&&typeof error==='object'){error.committed=committed;error.lost=committed&&!responseReceived;}
+    const uncertain=Boolean(error&&typeof error==='object'&&error.uncertain);
+    if(error&&typeof error==='object'){error.committed=committed;error.lost=committed&&(!responseReceived||uncertain);}
     return {ok:false,error,message:error?.message||String(error||'Could not send.'),
       code:error?.code||'remote_send_failed',status:error?.status,refused:error?.refused===true,
-      committed,lost:committed&&!responseReceived};
+      uncertain,committed,lost:committed&&(!responseReceived||uncertain)};
   }
 }
 async function sendRemoteTabPrompt(tab,{draft,entries,wantsSteer,documentQuote,bypassGuard}){
@@ -15336,11 +15340,16 @@ async function sendRemoteTabPrompt(tab,{draft,entries,wantsSteer,documentQuote,b
     const msg=error?.message||'Could not send to remote agent.';
     const code=error?.code||'remote_send_failed';
     if(error?.status===503||error?.status===404)setRemoteTabStatus(tab,'offline',msg);
-    showToast(msg,true,7000);
-    // Only a definite refusal still on the same remote tab and draft offers
-    // the Queue retry; a lost response may already have been delivered.
-    const canQueue=wantsSteer&&(!error?.committed||error?.refused===true)&&ownsDraft();
-    showRefusalNotice([{name:tab.key,reason:code}],wantsSteer,canQueue);
+    if(error?.uncertain===true){
+      markUnconfirmedSend(draft,[{name:tab.key,steer:wantsSteer}],wantsSteer);
+      showToast(`Delivery unconfirmed for ${tab.key} — check the terminal before sending it again`,true,7000);
+    }else{
+      showToast(msg,true,7000);
+      // Only a definite refusal still on the same remote tab and draft offers
+      // the Queue retry; a lost response may already have been delivered.
+      const canQueue=wantsSteer&&(!error?.committed||error?.refused===true)&&ownsDraft();
+      showRefusalNotice([{name:tab.key,reason:code}],wantsSteer,canQueue);
+    }
   }finally{
     promptBusy=false;promptSteerPending=false;promptInput.readOnly=false;clip.disabled=false;promptCard.refresh();
   }
@@ -15579,8 +15588,9 @@ async function sendInterrupt(){
         method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',
       });
       const payload=await res.json().catch(()=>null);
-      if(res.ok&&payload?.ok!==false&&payload?.state!=='refused')showToast(`Interrupted → ${remote.key}`);
-      else showToast(`Interrupt not sent → ${remote.key}`,true);
+      if(res.ok&&payload?.state==='accepted')showToast(`Interrupted → ${remote.key}`);
+      else if(!res.ok||payload?.ok===false||payload?.state==='refused')showToast(`Interrupt not sent → ${remote.key}`,true);
+      else showToast(`Could not confirm interruption → ${remote.key}`,true);
     }catch(_){showToast(`Interrupt not sent → ${remote.key}`,true);}
     return;
   }
