@@ -38,6 +38,10 @@ RECORDER_HISTORY_LINES = 2000
 SNAPSHOT_HISTORY_LINES = 1000
 SNAPSHOT_OUTPUT_LIMIT = 512 * 1024
 SNAPSHOT_EVENT_LIMIT = 4096
+# A long-running terminal can keep the control stream busy enough that its
+# capture-pane ACK arrives seconds later. The reset only needs the pane roster,
+# so it is not allowed to wait for those captures any longer than this.
+SNAPSHOT_RESET_GRACE = 1.5
 HISTORY_SCHEMA = 1
 HISTORY_FLUSH_SECONDS = 30
 HISTORY_RETENTION_SECONDS = 7 * 24 * 60 * 60
@@ -1570,34 +1574,57 @@ class TmuxControlBridge:
         snapshot = SnapshotOutput(websocket in self._snapshot_delivered)
         self._snapshot_output[websocket] = snapshot
         captures = []
+        capture_task = None
+        reset_sent = False
         try:
             if isinstance(self.config.tmux_bin,FreshPaneBoundary):
                 await asyncio.to_thread(self.config.tmux_bin.admit,'capture')
             panes = sorted(self.panes.values(), key=pane_key)
-            for pane in panes:
-                capture = await self.capture_pane(pane.pane_id, snapshot=snapshot)
-                if capture is None:
-                    raise RuntimeError("terminal screen capture failed")
-                captures.append((pane, capture))
+            reset_message = {
+                "type": "reset",
+                "session": self.config.session,
+                "incarnation": self._incarnation,
+                **({"sessionCreated": self._session_created} if self._session_created is not None else {}),
+                **({'attachGeneration':attach_generation} if attach_generation is not None else {}),
+                "panes": [pane.to_json() for pane in panes],
+            }
+
+            async def capture_panes():
+                result = []
+                for pane in panes:
+                    capture = await self.capture_pane(pane.pane_id, snapshot=snapshot)
+                    if capture is None:
+                        raise RuntimeError("terminal screen capture failed")
+                    result.append((pane, capture))
+                return result
+
+            # With no panes there is nothing to capture: keep the original
+            # reset order and do not add a yield before it.
+            if panes:
+                capture_task = asyncio.create_task(capture_panes())
+                done, _ = await asyncio.wait({capture_task}, timeout=SNAPSHOT_RESET_GRACE)
+                if not done:
+                    # The pane roster is already known. A long-running terminal
+                    # can hold the capture ACK behind its output for seconds;
+                    # send the reset now so the cockpit can open the pane, and
+                    # let the snapshot output follow the capture. The reset
+                    # clears the screen, so from here on even a returning
+                    # viewer must not receive live output that the capture has
+                    # not accounted for.
+                    snapshot.existing_view = False
+                    await self.send_json(websocket, reset_message, attach_generation=attach_generation)
+                    reset_sent = True
+                captures = await capture_task
             if snapshot.overflow:
                 raise SnapshotOutputOverflow()
-            if self._closed or panes != sorted(self.panes.values(), key=pane_key):
+            if self._closed or (not reset_sent and panes != sorted(self.panes.values(), key=pane_key)):
                 raise RuntimeError("terminal view changed during capture")
             # Keep existing viewers live while gathering. From reset onward
             # the peer receives only the snapshot and its ordered continuation.
             snapshot.publishing = True
-            await self.send_json(
-                websocket,
-                {
-                    "type": "reset",
-                    "session": self.config.session,
-                    "incarnation": self._incarnation,
-                    **({"sessionCreated": self._session_created} if self._session_created is not None else {}),
-                    **({'attachGeneration':attach_generation} if attach_generation is not None else {}),
-                    "panes": [pane.to_json() for pane in panes],
-                },
-                attach_generation=attach_generation,
-            )
+            if not reset_sent:
+                snapshot.existing_view = False
+                await self.send_json(websocket, reset_message, attach_generation=attach_generation)
             for pane, capture in captures:
                 await self.send_json(
                     websocket,
@@ -1606,6 +1633,10 @@ class TmuxControlBridge:
                 )
             await self._drain_snapshot_output(websocket, snapshot, attach_generation=attach_generation)
         finally:
+            if capture_task is not None and not capture_task.done():
+                capture_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await capture_task
             self._snapshot_output.pop(websocket, None)
 
     async def handle_client_message(self, payload: dict[str, Any]) -> None:
