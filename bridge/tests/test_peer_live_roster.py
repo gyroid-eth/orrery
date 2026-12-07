@@ -647,3 +647,438 @@ def test_mini_graph_hierarchy_and_focus_hide_clouds_until_remote_agent_present()
     assert data["remoteHier"]["peerClass"] is True
     assert set(data["remoteHier"]["clouds"]) == {"node-a", "node-b", "node-c"}
     assert set(data["remoteHier"]["labels"]) == {"node-a", "node-b", "node-c"}
+
+
+def test_remote_minigraph_nodes_machine_ring_attributes_and_css(tmp_path):
+    """Remote mini-graph nodes (Hierarchy, Focus, Telemetry, Planetarium) carry remote/tone/color attrs, working motion rings, and machine-colored CSS while local nodes stay amber."""
+    if not NODE:
+        pytest.skip("node not installed")
+
+    # 1) Verify DOM attributes, classes, inline --peer-ring-color, and .motion-ring/.orrery-motion-ring across Hierarchy, Focus, and Telemetry.
+    script = f"""
+        const fs = require('fs');
+        const vm = require('vm');
+
+        class FakeClassList {{
+          constructor(el) {{ this.el = el; this.set = new Set(); }}
+          add(...cls) {{ cls.filter(Boolean).forEach(c => this.set.add(c)); this.sync(); }}
+          remove(...cls) {{ cls.filter(Boolean).forEach(c => this.set.delete(c)); this.sync(); }}
+          toggle(c, force) {{
+            const on = force === undefined ? !this.set.has(c) : Boolean(force);
+            if (on) this.set.add(c); else this.set.delete(c);
+            this.sync(); return on;
+          }}
+          contains(c) {{ return this.set.has(c); }}
+          sync() {{ this.el.attrs.class = [...this.set].join(' '); }}
+        }}
+        class FakeEl {{
+          constructor(tag, id = '') {{
+            this.tagName = tag;
+            this.id = id;
+            this.attrs = {{}};
+            this.dataset = {{}};
+            this.styles = {{}};
+            this.style = {{
+              setProperty: (k, v) => {{ this.styles[k] = String(v); }},
+              removeProperty: (k) => {{ delete this.styles[k]; }},
+              getPropertyValue: (k) => this.styles[k] || '',
+            }};
+            this.children = [];
+            this.parentElement = null;
+            this.listeners = new Map();
+            this.classList = new FakeClassList(this);
+            this.textContent = '';
+            this.hidden = false;
+            this.clientWidth = 320; this.clientHeight = 220;
+            this.offsetWidth = 320; this.offsetHeight = 220;
+            this.scrollLeft = 0; this.scrollTop = 0;
+            this.scrollWidth = 320; this.scrollHeight = 220;
+            this.isConnected = true;
+          }}
+          setAttribute(k, v) {{
+            this.attrs[k] = String(v);
+            if (k === 'class') this.classList.set = new Set(String(v).split(/\\s+/).filter(Boolean));
+            else if (k.startsWith('data-')) {{
+              const prop = k.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+              this.dataset[prop] = String(v);
+            }}
+          }}
+          getAttribute(k) {{ return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null; }}
+          hasAttribute(k) {{ return Object.prototype.hasOwnProperty.call(this.attrs, k); }}
+          removeAttribute(k) {{ delete this.attrs[k]; }}
+          toggleAttribute(k, on) {{ if (on) this.attrs[k] = ''; else delete this.attrs[k]; }}
+          insertAdjacentHTML() {{}}
+          getScreenCTM() {{ return null; }}
+          get previousElementSibling() {{
+            if (!this.parentElement) return null;
+            const i = this.parentElement.children.indexOf(this);
+            return i > 0 ? this.parentElement.children[i - 1] : null;
+          }}
+          get nextElementSibling() {{
+            if (!this.parentElement) return null;
+            const i = this.parentElement.children.indexOf(this);
+            return i >= 0 && i + 1 < this.parentElement.children.length ? this.parentElement.children[i + 1] : null;
+          }}
+          appendChild(child) {{
+            if (child.parentElement) {{
+              const idx = child.parentElement.children.indexOf(child);
+              if (idx >= 0) child.parentElement.children.splice(idx, 1);
+            }}
+            child.parentElement = this; this.children.push(child); return child;
+          }}
+          append(...nodes) {{ nodes.forEach(n => this.appendChild(n)); }}
+          prepend(child) {{ child.parentElement = this; this.children.unshift(child); }}
+          insertBefore(child, ref) {{
+            child.parentElement = this;
+            const idx = this.children.indexOf(ref);
+            if (idx >= 0) this.children.splice(idx, 0, child);
+            else this.children.push(child);
+            return child;
+          }}
+          replaceChildren(...nodes) {{ this.children.forEach(c => {{ c.parentElement = null; }}); this.children = []; nodes.forEach(n => this.appendChild(n)); }}
+          remove() {{
+            if (!this.parentElement) return;
+            const idx = this.parentElement.children.indexOf(this);
+            if (idx >= 0) this.parentElement.children.splice(idx, 1);
+            this.parentElement = null;
+          }}
+          addEventListener(t, fn) {{ if (!this.listeners.has(t)) this.listeners.set(t, []); this.listeners.get(t).push(fn); }}
+          dispatchEvent(ev) {{ ev.target = ev.target || this; ev.currentTarget = this; for (const fn of (this.listeners.get(ev.type) || []).slice()) fn(ev); }}
+          matches(sel) {{ return sel.split(',').some(p => p.trim().startsWith('.') && this.classList.contains(p.trim().slice(1))); }}
+          closest(sel) {{ let c = this; while (c) {{ if (c.matches && c.matches(sel)) return c; c = c.parentElement; }} return null; }}
+          querySelectorAll(sel) {{
+            const out = [];
+            const walk = node => {{ for (const ch of node.children) {{ if (ch.matches(sel)) out.push(ch); walk(ch); }} }};
+            walk(this); return out;
+          }}
+          querySelector(sel) {{ return this.querySelectorAll(sel)[0] || null; }}
+          contains(other) {{ let c = other; while (c) {{ if (c === this) return true; c = c.parentElement; }} return false; }}
+          getBoundingClientRect() {{ return {{ left: 0, top: 0, right: this.clientWidth, bottom: this.clientHeight, width: this.clientWidth, height: this.clientHeight }}; }}
+          focus() {{}}
+        }}
+        const byId = new Map();
+        const miniViewport = new FakeEl('div', 'miniGraphViewport');
+        const miniScroll = new FakeEl('div');
+        const miniSvg = new FakeEl('svg', 'orrery');
+        const mailRail = new FakeEl('section', 'mailRail');
+        const appearancePanel = new FakeEl('section', 'miniGraphAppearance');
+        const resetBtn = new FakeEl('button'); resetBtn.classList.add('mini-appearance-reset'); appearancePanel.append(resetBtn);
+        mailRail.append(new FakeEl('header'), miniViewport); miniViewport.append(miniScroll); miniScroll.append(miniSvg);
+        for (const el of [miniViewport, miniSvg, mailRail, appearancePanel]) byId.set(el.id, el);
+        const docListeners = new Map();
+        const document = {{
+          hidden: false, activeElement: null, head: new FakeEl('head'), body: new FakeEl('body'),
+          getElementById: id => byId.get(id) || null,
+          createElement: tag => {{
+            const el = new FakeEl(tag);
+            if (tag === 'canvas') el.getContext = () => ({{ font: '', measureText: t => ({{ width: String(t || '').length * 6 }}) }});
+            return el;
+          }},
+          createElementNS: (_ns, tag) => new FakeEl(tag),
+          addEventListener: (t, fn) => {{ if (!docListeners.has(t)) docListeners.set(t, []); docListeners.get(t).push(fn); }},
+          dispatchEvent: ev => {{ for (const fn of (docListeners.get(ev.type) || []).slice()) fn(ev); }},
+          querySelector: () => null,
+          querySelectorAll: () => [],
+        }};
+        const storage = new Map();
+        const localStorage = {{ getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, String(v)) }};
+        const currentAgents = [
+          {{ name: 'LocalCoord', running: true, act_state: 'work', program: 'claude-code', provider: 'anthropic' }},
+        ];
+        const window = {{
+          innerWidth: 1280, innerHeight: 800,
+          matchMedia: () => ({{ matches: true, addEventListener() {{}} }}),
+          addEventListener() {{}},
+          requestAnimationFrame: () => 1,
+          cancelAnimationFrame() {{}},
+          OrreryIcons: {{ markup: () => '' }},
+          OC: {{
+            agents: () => currentAgents,
+            activeAgent: () => 'LocalCoord',
+            miniView: () => ({{ mode: 'orrery', depth: 2, mailLinks: 'keep' }}),
+            lineageParent: new Map(),
+            lineageHue: new Map(),
+            mailBacklog: () => [],
+            graphPendingAgents: () => [],
+            pendingAgentAction: () => '',
+            decodeRingValues: () => ({{ spin: '2.00s', glow: '0.240' }}),
+            providerPresentation: () => ({{ provider: null, text: 'Claude', compactText: 'CL', local: false }}),
+            providerLogoSrc: () => '',
+            jumpToAgent() {{}},
+            peer: {{ openMailForParty() {{}} }},
+          }},
+          OrreryNetworkCore: {{
+            defaults: {{ NSIZE: 13, L: 110, LWMUL: 1, KR: 2600, GR: 0.012, KS: 0.012 }},
+            createDefs() {{}},
+            mergePeerSnapshot(nodes, edges, spawn, peerSnap) {{
+              const machinesById = new Map((peerSnap.machines || []).map(m => [m.id || m.mail_instance_id, m]));
+              const outNodes = [];
+              const keyToName = new Map();
+              for (const a of (peerSnap.agents || [])) {{
+                const m = machinesById.get(a.machine_id || a.mail_instance_id) || {{}};
+                const isRemote = a.isLocal === false;
+                const nm = isRemote ? (a.qualified_name || `${{a.name}}@${{m.slug || 'peer'}}`) : a.name;
+                keyToName.set(a.party_key, nm);
+                outNodes.push({{
+                  name: nm, displayName: a.name, running: a.running !== false, actState: a.act_state || 'wait',
+                  machineId: m.id || '', machineName: m.name || '', machineTone: m.tone_token || (isRemote ? 'peer-a' : 'local'),
+                  isRemote, party_key: a.party_key,
+                }});
+              }}
+              return {{ active: true, nodes: outNodes, edges: edges.slice(), spawn: spawn.slice() }};
+            }},
+            buildElements(svg, gmap, _e, _s, opts) {{
+              const els = {{ node: new Map(), edge: [], badge: [] }};
+              for (const [name, g] of gmap) {{
+                const grp = opts.render(name, g);
+                svg.appendChild(grp);
+                els.node.set(name, {{ grp }});
+              }}
+              return els;
+            }},
+            step() {{ return 0.01; }},
+            separateNodes() {{ return 0.01; }},
+            paint() {{}},
+            fit() {{ return {{ k: 1, vx: 0, vy: 0 }}; }},
+          }},
+          OrreryNetworkNode: {{
+            render(name, g) {{
+              const grp = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+              grp.setAttribute('class', g.running ? 'node run' : 'node');
+              grp.appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'circle')).setAttribute('class', 'ring');
+              if (!g.isRemote && g.actState === 'work') {{
+                grp.classList.add('act-work');
+                grp.appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'circle')).setAttribute('class', 'motion-ring');
+              }}
+              const tx = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+              tx.textContent = name;
+              grp.appendChild(tx);
+              return grp;
+            }},
+          }},
+        }};
+        const unrefTimeout = (fn, ms) => {{ const t = setTimeout(fn, ms); if (t && t.unref) t.unref(); return t; }};
+        const sandbox = {{
+          window, document, localStorage, console, Math, Date, Map, Set, Array, Object, Number, String, Boolean, JSON, Promise, Error,
+          AbortController, URLSearchParams, setTimeout: unrefTimeout, clearTimeout, queueMicrotask,
+          performance: {{ now: () => 1000 }},
+          getComputedStyle: () => ({{ getPropertyValue: () => '' }}),
+          CustomEvent: function(t, i) {{ this.type = t; this.detail = i && i.detail; }},
+          Event: function(t) {{ this.type = t; }},
+          ResizeObserver: function() {{ this.observe = () => {{}}; }},
+          MutationObserver: function() {{ this.observe = () => {{}}; }},
+          requestAnimationFrame: window.requestAnimationFrame,
+          cancelAnimationFrame: window.cancelAnimationFrame,
+          fetch: () => Promise.resolve({{ ok: false, json: () => Promise.resolve(null) }}),
+          CSS: {{ escape: s => String(s) }},
+        }};
+        sandbox.globalThis = sandbox;
+        sandbox.window.document = document;
+        sandbox.window.localStorage = localStorage;
+        vm.createContext(sandbox);
+        vm.runInContext(fs.readFileSync({json.dumps(str(FIXTURE))}, 'utf8'), sandbox);
+        vm.runInContext(fs.readFileSync({json.dumps(str(EFFECTS))}, 'utf8'), sandbox);
+        vm.runInContext(fs.readFileSync({json.dumps(str(ORRERY))}, 'utf8'), sandbox);
+
+        const PF = sandbox.window.OrreryPeerFixture;
+        PF.setEnabled(true);
+        PF.setLiveSnapshot({{
+          configured: true, synthetic: false,
+          machines: [
+            {{ id: 'inst-a', mail_instance_id: 'inst-a', name: 'node-a', slug: 'node-a', glyph: '◆', tone_token: 'local', isLocal: true, shareable: true }},
+            {{ id: 'inst-b', mail_instance_id: 'inst-b', name: 'node-b', slug: 'node-b', glyph: '▲', tone_token: 'peer-a', color: '#45b7d1', isLocal: false, shareable: true }},
+            {{ id: 'inst-c', mail_instance_id: 'inst-c', name: 'node-c', slug: 'node-c', glyph: '●', tone_token: 'peer-b', isLocal: false, shareable: true }},
+          ],
+          agents: [
+            {{ mail_instance_id: 'inst-a', agent_id: '1', name: 'LocalCoord', isLocal: true, shareable: true, running: true, act_state: 'work' }},
+            {{ mail_instance_id: 'inst-b', agent_id: '2', name: 'RemoteCustom', isLocal: false, shareable: true, running: true, act_state: 'work', decode_tps: 30 }},
+            {{ mail_instance_id: 'inst-c', agent_id: '3', name: 'RemoteTone', isLocal: false, shareable: true, running: true, act_state: 'wait' }},
+          ],
+          messages: [
+            {{ id: 'm1', delivery_state: 'delivered', shareable: true,
+               sender_party: {{ party: {{ v: 1, mail_instance_id: 'inst-a', agent_id: '1' }}, party_key: 'v1:inst-a:1', name: 'LocalCoord', isLocal: true }},
+               recipients: [{{ party: {{ v: 1, mail_instance_id: 'inst-b', agent_id: '2' }}, party_key: 'v1:inst-b:2', name: 'RemoteCustom', isLocal: false }}],
+               subject: 'S1', ts: 1765000100 }},
+            {{ id: 'm2', delivery_state: 'delivered', shareable: true,
+               sender_party: {{ party: {{ v: 1, mail_instance_id: 'inst-a', agent_id: '1' }}, party_key: 'v1:inst-a:1', name: 'LocalCoord', isLocal: true }},
+               recipients: [{{ party: {{ v: 1, mail_instance_id: 'inst-c', agent_id: '3' }}, party_key: 'v1:inst-c:3', name: 'RemoteTone', isLocal: false }}],
+               subject: 'S2', ts: 1765000101 }},
+          ],
+        }});
+
+        function inspectNodes(selector) {{
+          const out = {{}};
+          for (const el of miniSvg.querySelectorAll(selector)) {{
+            out[el.dataset.agent] = {{
+              peerRemote: el.getAttribute('data-peer-remote'),
+              classes: [...el.classList.set],
+              ringColorVar: el.style.getPropertyValue('--peer-ring-color'),
+              hasOrreryMotionRing: Boolean(el.querySelector('.orrery-motion-ring')),
+              hasTelemetryMotionRing: Boolean(el.querySelector('.motion-ring')),
+            }};
+          }}
+          return out;
+        }}
+
+        document.dispatchEvent(new sandbox.CustomEvent('oc:mini-view', {{ detail: {{ mode: 'orrery', depth: 2, mailLinks: 'keep' }} }}));
+        const hier = inspectNodes('.orrery-agent');
+        document.dispatchEvent(new sandbox.CustomEvent('oc:mini-view', {{ detail: {{ mode: 'network', depth: 2, mailLinks: 'keep' }} }}));
+        const focus = inspectNodes('.orrery-agent');
+        document.dispatchEvent(new sandbox.CustomEvent('oc:mini-view', {{ detail: {{ mode: 'telemetry', depth: 2, mailLinks: 'keep' }} }}));
+        const telemetry = inspectNodes('.node');
+
+        console.log(JSON.stringify({{ hier, focus, telemetry }}));
+    """
+    res = subprocess.run([NODE, "-e", script], text=True, capture_output=True, timeout=20)
+    assert res.returncode == 0, res.stderr
+    data = json.loads(res.stdout)
+
+    for mode_name in ("hier", "focus"):
+        nodes = data[mode_name]
+        assert nodes["LocalCoord"]["peerRemote"] is None
+        assert nodes["LocalCoord"]["hasOrreryMotionRing"] is True
+
+        rc = nodes["RemoteCustom"]
+        assert rc["peerRemote"] == "1"
+        assert "tone-peer-a" in rc["classes"]
+        assert "working" in rc["classes"] and "is-working" in rc["classes"]
+        assert rc["ringColorVar"] == "#45b7d1"
+        assert rc["hasOrreryMotionRing"] is True
+
+        rt = nodes["RemoteTone"]
+        assert rt["peerRemote"] == "1"
+        assert "tone-peer-b" in rt["classes"]
+        assert "working" not in rt["classes"]
+        assert rt["ringColorVar"] == ""
+
+    tnodes = data["telemetry"]
+    assert tnodes["LocalCoord"]["peerRemote"] is None
+    assert "act-work" in tnodes["LocalCoord"]["classes"]
+    assert tnodes["LocalCoord"]["hasTelemetryMotionRing"] is True
+
+    trc = tnodes["RemoteCustom"]
+    assert trc["peerRemote"] == "1"
+    assert "tone-peer-a" in trc["classes"]
+    assert "run" in trc["classes"] and "act-work" in trc["classes"] and "working" in trc["classes"]
+    assert trc["ringColorVar"] == "#45b7d1"
+    assert trc["hasTelemetryMotionRing"] is True
+
+    trt = tnodes["RemoteTone"]
+    assert trt["peerRemote"] == "1"
+    assert "tone-peer-b" in trt["classes"]
+    assert "act-work" not in trt["classes"]
+    assert trt["ringColorVar"] == ""
+
+    # 2) Verify actual computed CSS in Chromium for cockpit.html + orrery_view.css + theme_light.css.
+    chrome = (
+        shutil.os.environ.get("ORRERY_CHROME")
+        or shutil.which("chromium")
+        or shutil.which("chromium-browser")
+        or shutil.which("google-chrome")
+    )
+    if not chrome:
+        return
+
+    cockpit_html = COCKPIT.read_text(encoding="utf-8")
+    style_blocks = cockpit_html.split("<style>", 1)[1].split("</style>", 1)[0]
+    orrery_css = (BRIDGE / "orrery_view.css").read_text(encoding="utf-8")
+    light_css = (BRIDGE / "theme_light.css").read_text(encoding="utf-8")
+
+    probe_html = f"""<!doctype html>
+<html><head><meta charset="utf-8">
+<style>{orrery_css}</style>
+<style>{style_blocks}</style>
+<style>{light_css}</style>
+</head><body>
+<svg class="miniorrery peer-preview-graph" viewBox="0 0 300 200">
+  <g id="localMini" class="orrery-agent mini-agent peer-agent is-working is-local peer-tone-local" data-remote="0">
+    <circle class="mini-lineage-ring peer-agent-ring" cx="30" cy="30" r="11"></circle>
+    <circle class="orrery-motion-ring mini-motion-ring" cx="30" cy="30" r="13.7" pathLength="100"></circle>
+  </g>
+  <g id="remoteMiniCustom" class="orrery-agent mini-agent peer-agent is-working working is-remote tone-peer-a peer-tone-peer-a" data-remote="1" data-peer-remote="1" style="--peer-tone-color:#45b7d1;--peer-ring-color:#45b7d1;">
+    <circle class="mini-lineage-ring peer-agent-ring" cx="80" cy="30" r="11"></circle>
+    <circle class="orrery-motion-ring mini-motion-ring" cx="80" cy="30" r="13.7" pathLength="100"></circle>
+  </g>
+  <g id="remoteMiniSel" class="orrery-agent mini-agent peer-agent is-remote is-peer-selected tone-peer-b peer-tone-peer-b" data-remote="1" data-peer-remote="1">
+    <circle class="mini-lineage-ring peer-agent-ring" cx="130" cy="30" r="11"></circle>
+  </g>
+</svg>
+<svg class="miniorrery telemetry-physics" viewBox="0 0 300 200">
+  <g id="localTel" class="node run act-work">
+    <circle class="ring" cx="30" cy="30" r="13"></circle>
+    <circle class="motion-ring" cx="30" cy="30" r="15.7" pathLength="100"></circle>
+  </g>
+  <g id="remoteTelCustom" class="node run act-work working peer-agent tone-peer-a peer-tone-peer-a" data-peer-remote="1" style="--peer-tone-color:#45b7d1;--peer-ring-color:#45b7d1;">
+    <circle class="ring" cx="80" cy="30" r="13"></circle>
+    <circle class="motion-ring" cx="80" cy="30" r="15.7" pathLength="100"></circle>
+  </g>
+  <g id="remoteTelTone" class="node run act-work working peer-agent tone-peer-b peer-tone-peer-b" data-peer-remote="1">
+    <circle class="ring" cx="130" cy="30" r="13"></circle>
+    <circle class="motion-ring" cx="130" cy="30" r="15.7" pathLength="100"></circle>
+  </g>
+  <g id="remoteTelSel" class="node run selnode peer-agent tone-peer-a peer-tone-peer-a" data-peer-remote="1" style="--peer-tone-color:#45b7d1;--peer-ring-color:#45b7d1;">
+    <circle class="ring" cx="180" cy="30" r="13"></circle>
+  </g>
+</svg>
+<script>
+const cs = (id, sel) => getComputedStyle(document.querySelector(id + ' ' + sel));
+const out = {{
+  miniLocalMotion: cs('#localMini', '.orrery-motion-ring').stroke,
+  miniRemoteStatic: cs('#remoteMiniCustom', '.peer-agent-ring').stroke,
+  miniRemoteMotion: cs('#remoteMiniCustom', '.orrery-motion-ring').stroke,
+  miniRemoteGlow: cs('#remoteMiniCustom', '.orrery-motion-ring').filter,
+  miniRemoteSel: cs('#remoteMiniSel', '.peer-agent-ring').stroke,
+  telLocalMotion: cs('#localTel', '.motion-ring').stroke,
+  telRemoteStatic: cs('#remoteTelCustom', '.ring').stroke,
+  telRemoteMotion: cs('#remoteTelCustom', '.motion-ring').stroke,
+  telRemoteGlow: cs('#remoteTelCustom', '.motion-ring').filter,
+  telRemoteToneStatic: cs('#remoteTelTone', '.ring').stroke,
+  telRemoteToneMotion: cs('#remoteTelTone', '.motion-ring').stroke,
+  telRemoteSel: cs('#remoteTelSel', '.ring').stroke,
+}};
+document.body.setAttribute('data-css-out', JSON.stringify(out));
+</script>
+</body></html>"""
+    probe_file = tmp_path / "minigraph_ring_probe.html"
+    probe_file.write_text(probe_html, encoding="utf-8")
+    user_data = tmp_path / "chrome-probe"
+    chrome_res = subprocess.run(
+        [
+            chrome,
+            "--headless=new",
+            "--no-sandbox",
+            "--disable-gpu",
+            "--dump-dom",
+            f"--user-data-dir={user_data}",
+            probe_file.as_uri(),
+        ],
+        text=True,
+        capture_output=True,
+        timeout=25,
+    )
+    assert chrome_res.returncode == 0, chrome_res.stderr
+    import re as _re
+    m = _re.search(r'data-css-out="([^"]+)"', chrome_res.stdout)
+    assert m, chrome_res.stdout
+    import html as _html
+    css_out = json.loads(_html.unescape(m.group(1)))
+
+    # Local stays amber (#f2b65a -> rgb(242, 182, 90))
+    assert css_out["miniLocalMotion"] == "rgb(242, 182, 90)"
+    assert css_out["telLocalMotion"] == "rgb(242, 182, 90)"
+
+    # Remote static ring ~0.55 machine color, motion ring 1.0 machine color + machine-colored glow
+    assert css_out["miniRemoteStatic"] == "color(srgb 0.270588 0.717647 0.819608 / 0.55)"
+    assert css_out["miniRemoteMotion"] == "rgb(69, 183, 209)"
+    assert "drop-shadow" in css_out["miniRemoteGlow"] and "242, 182, 90" not in css_out["miniRemoteGlow"]
+    assert css_out["telRemoteStatic"] == "color(srgb 0.270588 0.717647 0.819608 / 0.55)"
+    assert css_out["telRemoteMotion"] == "rgb(69, 183, 209)"
+    assert "drop-shadow" in css_out["telRemoteGlow"] and "242, 182, 90" not in css_out["telRemoteGlow"]
+
+    # Tone-peer-b fallback (#ae92e0 -> rgb(174, 146, 224))
+    assert css_out["telRemoteToneStatic"] == "color(srgb 0.682353 0.572549 0.878431 / 0.55)"
+    assert css_out["telRemoteToneMotion"] == "rgb(174, 146, 224)"
+
+    # Selected remote ring stays amber
+    assert css_out["miniRemoteSel"] == "rgb(242, 182, 90)"
+    assert css_out["telRemoteSel"] == "rgb(242, 182, 90)"

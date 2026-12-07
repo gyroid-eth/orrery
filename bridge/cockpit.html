@@ -396,7 +396,7 @@
   .agent.spawn-pending[hidden]{display:none}
   .agent.sel{background:var(--rail-selection)}
   .agent.sel > .medal .ring{border-color:var(--amber)}
-  .agent.peer-agent > .medal .ring{border-color:var(--peer-ring-color,var(--cloud-ink,var(--hair)))}
+  .agent.peer-agent > .medal .ring{border-color:color-mix(in srgb,var(--peer-ring-color,var(--cloud-ink,#68b6d6)) 55%,transparent)}
   .agent.peer-agent.sel > .medal .ring{border-color:var(--amber)}
   .agent[data-roster-child]::before{
     content:"";position:absolute;left:-9px;top:16px;width:8px;height:12px;
@@ -412,8 +412,14 @@
     animation:spin var(--decode-spin,2.8s) linear infinite;
     box-shadow:0 0 0 1px rgb(var(--theme-accent-rgb) / var(--decode-glow));
   }
+  .agent.peer-agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{
+    border-top-color:var(--peer-ring-color,var(--cloud-ink,#68b6d6));
+    border-right-color:var(--peer-ring-color,var(--cloud-ink,#68b6d6));
+    box-shadow:0 0 0 1px color-mix(in srgb,var(--peer-ring-color,var(--cloud-ink,#68b6d6)) calc(var(--decode-glow,.28) * 100%),transparent),0 0 6px color-mix(in srgb,var(--peer-ring-color,var(--cloud-ink,#68b6d6)) calc(var(--decode-glow,.28) * 100%),transparent);
+  }
   @media (prefers-reduced-motion:reduce){
-    .agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{
+    .agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring,
+    .agent.peer-agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{
       animation-play-state:paused;box-shadow:none;
     }
   }
@@ -1799,6 +1805,43 @@
   .miniorrery.telemetry-physics .node .ctx-arc.ctx-low,.miniorrery.telemetry-physics .node .ctx-arc-glow.ctx-low{stroke:#ff6a5d}
   .miniorrery.telemetry-physics .node .motion-ring{fill:none;stroke:var(--amber,#f2b65a);stroke-width:1.6;stroke-linecap:round;stroke-dasharray:28 72;opacity:0}
   .miniorrery.telemetry-physics .node.run.act-work .motion-ring{opacity:.9;animation:orrery-spin 2.8s linear infinite}
+  :is(.orrery-agent.peer-agent,.miniorrery .node)[data-peer-remote="1"]{--cloud-rgb:104,182,214;--cloud-ink:#68b6d6;--peer-tone-color:var(--cloud-ink);--peer-ring-color:var(--peer-tone-color)}
+  :is(.orrery-agent.peer-agent,.miniorrery .node)[data-peer-remote="1"]:is(.tone-peer-a,.peer-tone-peer-a){--cloud-rgb:104,182,214;--cloud-ink:#68b6d6;--peer-tone-color:var(--cloud-ink);--peer-ring-color:var(--peer-tone-color)}
+  :is(.orrery-agent.peer-agent,.miniorrery .node)[data-peer-remote="1"]:is(.tone-peer-b,.peer-tone-peer-b){--cloud-rgb:174,146,224;--cloud-ink:#ae92e0;--peer-tone-color:var(--cloud-ink);--peer-ring-color:var(--peer-tone-color)}
+  :is(.orrery-agent.peer-agent,.miniorrery .node)[data-peer-remote="1"]:is(.tone-peer-c,.peer-tone-peer-c){--cloud-rgb:218,134,168;--cloud-ink:#da86a8;--peer-tone-color:var(--cloud-ink);--peer-ring-color:var(--peer-tone-color)}
+  html[data-color-theme="light"] :is(.orrery-agent.peer-agent,.miniorrery .node)[data-peer-remote="1"]:is(.tone-peer-a,.peer-tone-peer-a){--cloud-ink:#1b6582}
+  html[data-color-theme="light"] :is(.orrery-agent.peer-agent,.miniorrery .node)[data-peer-remote="1"]:is(.tone-peer-b,.peer-tone-peer-b){--cloud-ink:#5a3c96}
+  html[data-color-theme="light"] :is(.orrery-agent.peer-agent,.miniorrery .node)[data-peer-remote="1"]:is(.tone-peer-c,.peer-tone-peer-c){--cloud-ink:#91325a}
+  .miniorrery.telemetry-physics .node[data-peer-remote="1"] .ring,
+  .miniorrery.telemetry-physics .node[data-peer-remote="1"].run .ring{stroke:color-mix(in srgb,var(--peer-ring-color,var(--cloud-ink,#68b6d6)) 55%,transparent);opacity:1}
+  .miniorrery.telemetry-physics .node[data-peer-remote="1"].selnode .ring{stroke:var(--amber,#f2b65a);stroke-width:2.5;opacity:1}
+  .miniorrery.telemetry-physics .node[data-peer-remote="1"] .motion-ring{stroke:var(--peer-ring-color,var(--cloud-ink,#68b6d6));transform-box:fill-box;transform-origin:center}
+  .miniorrery.telemetry-physics .node[data-peer-remote="1"]:is(.run.act-work,.working) .motion-ring{
+    opacity:.98;animation:orrery-spin var(--decode-spin,2.8s) linear infinite;
+    filter:drop-shadow(0 0 calc(var(--decode-glow,.28) * 14px) color-mix(in srgb,var(--peer-ring-color,var(--cloud-ink,#68b6d6)) 85%,transparent));
+  }
+  html :is(.miniorrery,.planetarium-svg) .orrery-agent.peer-agent[data-peer-remote="1"] .peer-agent-ring{
+    stroke:color-mix(in srgb,var(--peer-ring-color,var(--cloud-ink,#68b6d6)) 55%,transparent);
+  }
+  html :is(.miniorrery,.planetarium-svg) .orrery-agent.peer-agent[data-peer-remote="1"].is-peer-selected .peer-agent-ring{
+    stroke:var(--amber,#f2b65a);stroke-width:2.6;
+  }
+  html :is(.miniorrery,.planetarium-svg) .orrery-agent.peer-agent[data-peer-remote="1"] .orrery-motion-ring{
+    stroke:var(--peer-ring-color,var(--cloud-ink,#68b6d6));
+  }
+  html :is(.miniorrery,.planetarium-svg) .orrery-agent.peer-agent[data-peer-remote="1"].is-working .orrery-motion-ring{
+    opacity:.98;
+    filter:drop-shadow(0 0 calc(var(--decode-glow,.28) * 14px) color-mix(in srgb,var(--peer-ring-color,var(--cloud-ink,#68b6d6)) 85%,transparent));
+  }
+  html :is(.miniorrery,.planetarium-svg) .orrery-agent.peer-agent[data-peer-remote="1"].is-remote .peer-remote-active-halo{
+    stroke:color-mix(in srgb,var(--peer-ring-color,var(--cloud-ink,#68b6d6)) 45%,transparent);
+  }
+  @media (prefers-reduced-motion:reduce){
+    .miniorrery.telemetry-physics .node[data-peer-remote="1"]:is(.run.act-work,.working) .motion-ring,
+    html :is(.miniorrery,.planetarium-svg) .orrery-agent.peer-agent[data-peer-remote="1"].is-working .orrery-motion-ring{
+      animation-play-state:paused;filter:none;
+    }
+  }
   .miniorrery.telemetry-physics .node .pimg{filter:grayscale(1) contrast(1.06);pointer-events:none}
   .miniorrery.telemetry-physics .node .portrait-shade{fill:rgba(11,13,17,.14);pointer-events:none}
   .miniorrery.telemetry-physics .node .prole{fill:none;stroke:rgb(var(--theme-ink-rgb,236 229 214) / .38);stroke-width:1.8}

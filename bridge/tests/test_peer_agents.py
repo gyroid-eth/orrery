@@ -267,13 +267,16 @@ def test_styles_include_soft_nebula_tones_collapsible_groups_and_wrap_safely():
     chevron_css = css.split(".peer-machine-chevron{", 1)[1].split("}", 1)[0]
     assert "opacity:0;" in chevron_css and "margin-left:auto;" in chevron_css
     assert '.peer-machine-header:hover .peer-machine-chevron,.peer-machine-header:focus-visible .peer-machine-chevron,.peer-machine-header[aria-expanded="true"] .peer-machine-chevron{' in css
-    # Remote static ring uses machine color, selected stays amber, motion ring stays amber.
-    assert ".agent.peer-agent > .medal .ring{position:absolute;inset:-2px;border-radius:50%;border:1.5px solid var(--peer-ring-color" in css
+    # Remote static ring uses ~0.55 machine color, selected stays amber, motion ring & glow use 1.0 machine color.
+    assert ".agent.peer-agent > .medal .ring{position:absolute;inset:-2px;border-radius:50%;border:1.5px solid color-mix(in srgb,var(--peer-ring-color" in css
+    static_ring_css = css.split(".agent.peer-agent > .medal .ring{", 1)[1].split("}", 1)[0]
+    assert "55%,transparent)" in static_ring_css
     assert ".agent.peer-agent.sel > .medal .ring{border-color:var(--amber" in css
     motion_css = css.split(".agent.peer-agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{", 1)[1].split("}", 1)[0]
-    assert "border-top-color:var(--amber" in motion_css
-    assert "border-right-color:var(--amber" in motion_css
-    assert "--peer-ring-color" not in motion_css and "--cloud-ink" not in motion_css
+    assert "border-top-color:var(--peer-ring-color" in motion_css
+    assert "border-right-color:var(--peer-ring-color" in motion_css
+    assert "box-shadow:" in motion_css and "--peer-ring-color" in motion_css.split("box-shadow:", 1)[1]
+    assert "var(--amber" not in motion_css and "--theme-accent-rgb" not in motion_css
     # Pinned remote card + machine badge + pin-toggle styles.
     assert ".agent.peer-agent .pin-toggle{" in css
     assert ".agent.peer-agent .peer-pinned-machine{" in css
@@ -341,7 +344,7 @@ def test_module_wires_only_mail_actions_and_public_hooks():
 HARNESS_HTML = """<!doctype html>
 <html><head><meta charset="utf-8"><style>
 body{
-  --hair:rgb(127 127 127 / .4);--amber:#f2b65a;--ink:#eee;--ink-dim:#b8b8b8;--ink-faint:#8a8478;
+  --hair:rgb(127 127 127 / .4);--amber:#f2b65a;--theme-accent-rgb:242 182 90;--ink:#eee;--ink-dim:#b8b8b8;--ink-faint:#8a8478;
   --serif:'Fraunces',Georgia,serif;--rail-sans:'IBM Plex Sans',sans-serif;
   background:#111;color:#eee;font-family:sans-serif
 }
@@ -350,6 +353,12 @@ body{
 .agent > .medal{position:relative;width:34px;height:34px}
 .agent > .medal .ring{position:absolute;inset:-2px;border-radius:50%;border:1.5px solid var(--hair)}
 .agent.sel > .medal .ring{border-color:var(--amber)}
+.roster-motion-ring{display:none}
+.agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{
+  display:block;position:absolute;inset:-2px;border:1.5px solid transparent;border-radius:50%;
+  border-top-color:var(--amber);border-right-color:var(--amber);pointer-events:none;
+  box-shadow:0 0 0 1px rgb(var(--theme-accent-rgb) / var(--decode-glow,0));
+}
 .cbody{min-width:0;display:flex;flex-direction:column;gap:3px}
 .crow1{display:flex;align-items:baseline;gap:8px}
 .cname{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -493,6 +502,10 @@ try {
   document.body.setAttribute('data-peer-compose', window.__composeParty ? JSON.stringify(window.__composeParty) : '');
   document.body.setAttribute('data-open-store', localStorage.getItem('oc-peer-rail-open') || '');
   document.body.setAttribute('data-pinned-store', localStorage.getItem('oc-pinned-agents') || '');
+  if (params.get('local_working') === '1') {
+    const localBeacon = document.querySelector('.agent[data-name="Beacon"]');
+    if (localBeacon) localBeacon.classList.add('working');
+  }
   if (params.get('measure_styles') === '1') {
     const foldedHeader = document.querySelector('[data-peer-machine-group][data-peer-open="0"] .peer-machine-header');
     const openHeader = document.querySelector('[data-peer-machine-group][data-peer-open="1"] .peer-machine-header');
@@ -503,6 +516,7 @@ try {
     const pinnedRing = document.querySelector('.agent.peer-agent[data-peer-pinned="1"]:not(.sel) > .medal .ring');
     const selRing = document.querySelector('.agent.peer-agent.sel > .medal .ring');
     const workingMotion = document.querySelector('.agent.peer-agent.working > .medal .roster-motion-ring');
+    const localWorkingMotion = document.querySelector('.agent:not(.peer-agent).working > .medal .roster-motion-ring');
     const metrics = {
       foldedHeader: foldedHeader ? {
         borderTopWidth: getComputedStyle(foldedHeader).borderTopWidth,
@@ -524,6 +538,12 @@ try {
         display: getComputedStyle(workingMotion).display,
         borderTopColor: getComputedStyle(workingMotion).borderTopColor,
         borderRightColor: getComputedStyle(workingMotion).borderRightColor,
+        boxShadow: getComputedStyle(workingMotion).boxShadow,
+      } : null,
+      localWorkingMotion: localWorkingMotion ? {
+        display: getComputedStyle(localWorkingMotion).display,
+        borderTopColor: getComputedStyle(localWorkingMotion).borderTopColor,
+        borderRightColor: getComputedStyle(localWorkingMotion).borderRightColor,
       } : null,
     };
     document.body.setAttribute('data-style-metrics', JSON.stringify(metrics));
@@ -1036,7 +1056,7 @@ def test_option_c_header_and_ring_colors_in_browser(tmp_path):
     doc = parse_html(
         dump_dom(
             tmp_path,
-            "?peer_preview=1&custom_pin_snap=1&open_map=%7B%22inst-host-a%22%3Atrue%7D&select_party=v1:inst-host-a:102&pinned=%5B%22Atlas%40host-a%22%5D&measure_styles=1",
+            "?peer_preview=1&custom_pin_snap=1&open_map=%7B%22inst-host-a%22%3Atrue%7D&select_party=v1:inst-host-a:102&pinned=%5B%22Atlas%40host-a%22%5D&local_working=1&measure_styles=1",
         )
     )
     body = doc.find_all(lambda n: n.tag == "body")[0]
@@ -1054,17 +1074,25 @@ def test_option_c_header_and_ring_colors_in_browser(tmp_path):
     # host-a uses custom color #45b7d1 -> rgb(69, 183, 209)
     assert oh["color"] == "rgb(69, 183, 209)"
 
-    # Static ring: local stays --hair, remote (both in group and pinned) uses machine color, selected stays amber.
+    # Static ring: local stays --hair, remote (both in group and pinned) uses ~0.55 machine color, selected stays amber.
     assert metrics["localRingBorder"] == "rgba(127, 127, 127, 0.4)"
-    assert metrics["remoteRingBorder"] == "rgb(69, 183, 209)"
-    assert metrics["pinnedRingBorder"] == "rgb(69, 183, 209)"
+    assert metrics["remoteRingBorder"] == "color(srgb 0.270588 0.717647 0.819608 / 0.55)"
+    assert metrics["pinnedRingBorder"] == "color(srgb 0.270588 0.717647 0.819608 / 0.55)"
     assert metrics["selRingBorder"] == "rgb(242, 182, 90)"
 
-    # Working motion ring: stays amber on working remote agents (never recolored to machine color!).
+    # Working motion ring: remote uses 1.0 machine color + machine-colored glow; local stays amber.
     wm = metrics["workingMotion"]
     assert wm["display"] == "block"
-    assert wm["borderTopColor"] == "rgb(242, 182, 90)"
-    assert wm["borderRightColor"] == "rgb(242, 182, 90)"
+    assert wm["borderTopColor"] == "rgb(69, 183, 209)"
+    assert wm["borderRightColor"] == "rgb(69, 183, 209)"
+    assert wm["boxShadow"] != "none"
+    assert "0.270588 0.717647 0.819608" in wm["boxShadow"] or "69, 183, 209" in wm["boxShadow"]
+    assert "242, 182, 90" not in wm["boxShadow"]
+
+    lwm = metrics["localWorkingMotion"]
+    assert lwm["display"] == "block"
+    assert lwm["borderTopColor"] == "rgb(242, 182, 90)"
+    assert lwm["borderRightColor"] == "rgb(242, 182, 90)"
 
     # Quiet counts: working machine shows '2 / 2', zero-working machine shows '1' with no working dot.
     host_a_hdr = by_attr(doc, "data-peer-machine-toggle", "inst-host-a")[0]
@@ -1163,13 +1191,18 @@ def test_remote_agent_pinning_top_section_badge_dedup_and_no_collision(tmp_path)
     assert [r.attrs.get("data-peer-pin-key") for r in by_attr(host_a_body_restored, "data-peer-remote", "1")] == ["Atlas@host-a"]
 
 
-def test_cockpit_wiring_preserves_amber_motion_rings_and_remote_pin_boundary():
+def test_cockpit_wiring_unifies_remote_rings_and_preserves_local_amber_and_pin_boundary():
     cockpit_html = (BRIDGE / "cockpit.html").read_text(encoding="utf-8")
-    assert ".agent.peer-agent > .medal .ring{border-color:var(--peer-ring-color,var(--cloud-ink,var(--hair)))}" in cockpit_html
+    assert ".agent.peer-agent > .medal .ring{border-color:color-mix(in srgb,var(--peer-ring-color,var(--cloud-ink,#68b6d6)) 55%,transparent)}" in cockpit_html
     assert ".agent.peer-agent.sel > .medal .ring{border-color:var(--amber)}" in cockpit_html
-    assert ".miniorrery.telemetry-physics .node .motion-ring{fill:none;stroke:var(--amber,#f2b65a);" in cockpit_html
     assert ".agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{" in cockpit_html
     assert "border-top-color:var(--amber);border-right-color:var(--amber);" in cockpit_html
+    assert ".agent.peer-agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{" in cockpit_html
+    assert "border-top-color:var(--peer-ring-color,var(--cloud-ink,#68b6d6));" in cockpit_html
+    assert ".miniorrery.telemetry-physics .node .motion-ring{fill:none;stroke:var(--amber,#f2b65a);" in cockpit_html
+    assert '.miniorrery.telemetry-physics .node[data-peer-remote="1"] .ring,' in cockpit_html
+    assert '.miniorrery.telemetry-physics .node[data-peer-remote="1"].selnode .ring{stroke:var(--amber,#f2b65a);' in cockpit_html
+    assert '.miniorrery.telemetry-physics .node[data-peer-remote="1"]:is(.run.act-work,.working) .motion-ring{' in cockpit_html
     assert "pinnedAgents:()=>pinnedAgents" in cockpit_html
     assert "togglePinned:(key,displayLabel)=>togglePeerPinned(key,displayLabel)" in cockpit_html
     assert "paintPinnedBoundary:()=>paintPinnedBoundary()" in cockpit_html
