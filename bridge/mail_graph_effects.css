@@ -5,12 +5,13 @@
 .orrery-caption-arrival>span{animation:orrery-arrival-subject 2s linear both}
 .orrery-arrival-subject{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .orrery-arrival-count{flex:none;font-size:.87em;font-variant-numeric:tabular-nums}
+.annot-lab.orrery-caption-arrival{fill:var(--amber);font-weight:600;animation:orrery-arrival-subject 2s linear both}
 @keyframes orrery-arrival-subject{
   0%{opacity:.35}
   8.5%,90%{opacity:1}
   100%{opacity:0}
 }
-@media(prefers-reduced-motion:reduce){.orrery-caption-arrival>span{animation:none}}
+@media(prefers-reduced-motion:reduce){.orrery-caption-arrival>span,.annot-lab.orrery-caption-arrival{animation:none}}
 .orrery-comet-flight{fill:var(--ink);pointer-events:none}
 .orrery-comet-flight.important{fill:var(--amber)}
 .orrery-comet-tail{fill:var(--amber);opacity:.45}

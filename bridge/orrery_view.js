@@ -4137,6 +4137,8 @@ function renderTelemetryMini({recenter=false}={}){
   telemetrySim.structureKey=structureKey;
   telemetrySim.mounted=true;
 
+  // A roster or history refresh must not erase comets and ripples in flight.
+  const flights=preservedMailEffects(miniSvg);
   miniSvg.replaceChildren();
   miniSvg.classList.remove('telemetry-network');
   miniSvg.classList.add('telemetry-physics');
@@ -4220,6 +4222,8 @@ function renderTelemetryMini({recenter=false}={}){
       if(!miniAppearance.showRoles){
         grp.querySelectorAll('.annot-pill,.annot-lab').forEach(el=>el.remove());
       }
+      const arrival=miniArrivalSubjects.get(name);
+      if(arrival)paintMiniArrivalCaption(grp,g._agent||{name:g.displayName||name},arrival);
       return grp;
     },
     events:{
@@ -4244,6 +4248,7 @@ function renderTelemetryMini({recenter=false}={}){
       }));
     },
   });
+  flights.forEach(flight=>miniSvg.appendChild(flight));
 
   // Sync miniMotion positions so external callers / comets can resolve node positions.
   miniMotion.nodes.clear();
@@ -5034,7 +5039,25 @@ async function seedRecentMail(){
 
 function paintMiniArrivalCaption(group,agent,arrival){
   const textBlock=group?.querySelector('.orrery-caption');
-  if(!textBlock||!miniAppearance.showRoles)return;
+  if(!textBlock){
+    // The Telemetry view renders its roles as plain SVG text, not captions.
+    const annot=group?.querySelector('.annot-lab');
+    if(!annot||!miniAppearance.showRoles)return;
+    if(!arrival){
+      annot.classList.remove('orrery-caption-arrival');
+      if(annot.dataset.roleText!==undefined){
+        annot.textContent=annot.dataset.roleText;
+        delete annot.dataset.roleText;
+      }
+      return;
+    }
+    if(annot.dataset.roleText===undefined)annot.dataset.roleText=annot.textContent;
+    const count=arrival.count>1?' +'+(arrival.count-1):'';
+    annot.textContent=mailEffects.subjectLabel(arrival.subject)+count;
+    annot.classList.add('orrery-caption-arrival');
+    return;
+  }
+  if(!miniAppearance.showRoles)return;
   let caption=textBlock.querySelector('.orrery-caption-role');
   if(caption?.classList.contains('orrery-caption-action'))return;
   if(!caption){

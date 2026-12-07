@@ -2962,7 +2962,7 @@ const peerGraph=Object.freeze({
   nodeFootprint,
 });
 
-const api={animateComet,playRipple,paintCaption,createArrivals,MAX_COMETS,peerGraph};
+const api={animateComet,playRipple,paintCaption,createArrivals,subjectLabel,MAX_COMETS,peerGraph};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 root.OrreryMailGraphEffects=api;
 })(typeof window==='object'?window:globalThis);
