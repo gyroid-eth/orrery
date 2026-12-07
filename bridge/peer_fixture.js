@@ -270,6 +270,7 @@
       machine_slug: machine.slug,
       machine_glyph: machine.glyph,
       machine_glyph_id: machine.glyph_id,
+      machine_emoji: machine.emoji ? String(machine.emoji) : '',
       machine_pattern_id: machine.pattern_id,
       isLocal: isLocal,
       shareable: Boolean(machine.shareable),
@@ -415,6 +416,7 @@
         machine_slug: a.machine_slug,
         machine_glyph: a.machine_glyph,
         machine_glyph_id: a.machine_glyph_id,
+        machine_emoji: a.machine_emoji,
         isLocal: a.isLocal,
       };
     }
@@ -854,8 +856,9 @@
     var name = String((agent && agent.name) || '');
     var machineName = String((agent && agent.machine_name) || (agent && agent.isLocal === false ? 'Remote' : 'Studio'));
     var machineSlug = String((agent && agent.machine_slug) || machineName.toLowerCase());
-    var glyph = String((agent && agent.machine_glyph) || (agent && agent.isLocal === false ? '\u25B2' : '\u25C6'));
-    var glyphId = String((agent && agent.machine_glyph_id) || (agent && agent.isLocal === false ? 'triangle' : 'diamond'));
+    var glyphId = String((agent && agent.machine_glyph_id) || '');
+    var glyph = String((agent && (agent.machine_emoji || (glyphId.toLowerCase() === 'emoji' ? agent.machine_glyph : ''))) || '');
+    glyphId = glyph ? 'emoji' : (glyphId || (agent && agent.isLocal === false ? 'triangle' : 'diamond'));
     var remote = isRemoteParty(agent);
     var collision = typeof opts.collision === 'boolean'
       ? opts.collision
@@ -863,7 +866,7 @@
     var policy = opts.localBadge || DEFAULTS.localBadge;
     var showMachine = remote || collision || policy === 'always';
     var qualified = name + '@' + machineSlug;
-    var display = showMachine ? (glyph + ' ' + name + ' (' + machineName + ')') : name;
+    var display = showMachine ? ((glyph ? glyph + ' ' : '') + name + ' (' + machineName + ')') : name;
     var ariaLabel = name + ' on ' + machineName + (remote ? ', remote machine' : ', this machine');
     return {
       name: name,
@@ -1016,6 +1019,7 @@
         if(!a.machine_slug) a.machine_slug = machine.slug;
         if(!a.machine_glyph) a.machine_glyph = machine.glyph;
         if(!a.machine_glyph_id) a.machine_glyph_id = machine.glyph_id;
+        if(a.machine_emoji == null) a.machine_emoji = machine.emoji ? String(machine.emoji) : '';
         if(!a.machine_pattern_id) a.machine_pattern_id = machine.pattern_id;
         if(typeof a.isLocal !== 'boolean') a.isLocal = Boolean(machine.isLocal);
         if(typeof a.shareable !== 'boolean') a.shareable = machine.shareable !== false;

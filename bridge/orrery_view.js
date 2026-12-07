@@ -2016,7 +2016,7 @@ function measurePeerCaptions(agents,collidingNames,prefs,font,fontScale,compact)
     const labelInfo=fixture&&typeof fixture.formatRecipientLabel==='function'
       ?fixture.formatRecipientLabel(agent,{agents,localBadge:prefs.localBadge})
       :null;
-    const prefix=(labelInfo&&labelInfo.showMachine&&collidingNames.has(agent.name))?`${agent.machine_glyph||''} `:'';
+    const prefix=(labelInfo&&labelInfo.showMachine&&collidingNames.has(agent.name)&&labelInfo.glyph)?`${labelInfo.glyph} `:'';
     miniCaptionMeasure.font=`600 ${miniAppearance.nameSize*fontScale}px ${font}`;
     let width=miniCaptionMeasure.measureText(prefix+(agent.name||'')).width;
     if(miniAppearance.showRoles){
@@ -2549,7 +2549,7 @@ function drawPeerMiniAgent(target,defs,node,dimensions,prefs,allAgents,colliding
   const isWorking=agent.running===true&&agent.act_state==='work'&&!presenceMuted&&!action;
   const labelInfo=fixture&&typeof fixture.formatRecipientLabel==='function'
     ?fixture.formatRecipientLabel(agent,{agents:allAgents,localBadge:prefs.localBadge})
-    :{name:agent.name,machineName:agent.machine_name||'',glyph:agent.machine_glyph||'',
+    :{name:agent.name,machineName:agent.machine_name||'',glyph:agent.machine_emoji||'',
       showMachine:isRemote||collidingNames.has(agent.name),
       ariaLabel:`${agent.name} on ${agent.machine_name||''}`};
   const portraitRadius=large?20:8.5;
@@ -2614,7 +2614,7 @@ function drawPeerMiniAgent(target,defs,node,dimensions,prefs,allAgents,colliding
   const ctxPct=(isLiveAgent&&Number(agent.ctx_window)>0&&Number(agent.ctx_used)>=0)
     ?`ctx ${Math.round((Number(agent.ctx_used)/Number(agent.ctx_window))*100)}%`:'';
   title.textContent=[
-    `${agent.machine_glyph||''} ${agent.name} (${agent.machine_name})`.trim(),
+    `${labelInfo.glyph?labelInfo.glyph+' ':''}${agent.name} (${agent.machine_name})`.trim(),
     role,
     workDisp,
     modelLabel,
@@ -2753,8 +2753,8 @@ function drawPeerMiniAgent(target,defs,node,dimensions,prefs,allAgents,colliding
   text.className='orrery-caption peer-caption';
   const nameEl=document.createElement('div');
   nameEl.className='orrery-caption-name';
-  const showGlyphPrefix=collidingNames.has(agent.name)&&labelInfo.showMachine;
-  nameEl.textContent=showGlyphPrefix?`${agent.machine_glyph||''} ${agent.name}`.trim():agent.name;
+  const showGlyphPrefix=collidingNames.has(agent.name)&&labelInfo.showMachine&&Boolean(labelInfo.glyph);
+  nameEl.textContent=showGlyphPrefix?`${labelInfo.glyph} ${agent.name}`.trim():agent.name;
   if(!large&&dimensions.nameSize)nameEl.style.setProperty('--mini-caption-name',dimensions.nameSize);
   text.appendChild(nameEl);
   const captionSub=action||workDisp||role;
@@ -3210,7 +3210,7 @@ function buildRemoteTelemetryHoverPayload(g,name){
     ?Math.max(0,Math.min(100,Math.round((Number(agentObj.ctx_used)/Number(agentObj.ctx_window))*100)))
     :(Number.isFinite(g.ctxUsed)?Math.max(0,Math.min(100,Math.round(g.ctxUsed))):null);
   const machineName=String(g.machineName||machine?.name||agentObj.machine_name||'').trim();
-  const machineGlyph=String(g.machineGlyph||machine?.glyph||agentObj.machine_glyph||'').trim();
+  const machineGlyph=String(g.machineGlyph||machine?.emoji||agentObj.machine_emoji||'').trim();
   const machineTone=telemetryMachineTone(machine||{tone_token:g.machineTone,isLocal:false},0);
   const machineColor=safePeerCssColor(machine?.color||g.machineColor||agentObj.machine_color);
   const payload={
@@ -3705,7 +3705,7 @@ function buildTelemetrySubgraph(core){
       localNodes.push(toTelemetryNodeRecord(agent,{
         machineId:agent.machine_id,
         machineName:meta?.machine?.name||agent.machine_name||'',
-        machineGlyph:meta?.machine?.emoji||meta?.machine?.glyph||agent.machine_glyph||'◆',
+        machineGlyph:meta?.machine?.emoji||agent.machine_emoji||'',
         machineTone:meta?.tone||'local',
         isRemote:false,
         displayName:agent.name,
@@ -3771,7 +3771,7 @@ function buildTelemetrySubgraph(core){
           avatar,
           machineId:node.machineId||agent?.machine_id||'',
           machineName:node.machineName||meta?.machine?.name||agent?.machine_name||'',
-          machineGlyph:node.machineGlyph||meta?.machine?.emoji||meta?.machine?.glyph||agent?.machine_glyph||'',
+          machineGlyph:meta?.machine?.emoji||agent?.machine_emoji||'',
           machineTone:node.machineTone||meta?.tone||(node.isRemote?'peer-a':'local'),
           isRemote,
           displayName,
@@ -3800,7 +3800,7 @@ function buildTelemetrySubgraph(core){
         name:nodeKey,
         machineId:agent.machine_id,
         machineName:meta?.machine?.name||agent.machine_name||'',
-        machineGlyph:meta?.machine?.emoji||meta?.machine?.glyph||agent.machine_glyph||'',
+        machineGlyph:meta?.machine?.emoji||agent.machine_emoji||'',
         machineTone:meta?.tone||(isRemote?'peer-a':'local'),
         isRemote,
         displayName:agent.name,

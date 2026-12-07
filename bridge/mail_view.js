@@ -85,7 +85,7 @@ function normalizeRecipient(value){
   const recipient={name,kind:text(value.kind)||'to'};
   if(typeof value!=='object')return recipient;
   for(const key of ['party','party_key','qualified_name','machine_id','machine_name',
-    'machine_slug','machine_glyph','machine_glyph_id','isLocal']){
+    'machine_slug','machine_glyph','machine_glyph_id','machine_emoji','isLocal']){
     if(Object.hasOwn(value,key))recipient[key]=value[key];
   }
   return recipient;
@@ -364,7 +364,7 @@ function peerPartyLabel(party){
   }
   return {
     name:resolved.name,display:resolved.name,ariaLabel:resolved.name,
-    glyph:resolved.machine_glyph||'',machineName:resolved.machine_name||'',
+    glyph:resolved.machine_emoji||(String(resolved.machine_glyph_id||'').toLowerCase()==='emoji'?resolved.machine_glyph:'')||'',machineName:resolved.machine_name||'',
     showMachine:Boolean(resolved.machine_name),
   };
 }
@@ -1059,8 +1059,11 @@ function makeGroup(name,party=null){
   el.className='mail-assignee';
   const resolvedParty=peerEnabled()?peerPartyForName(name,party):null;
   const partyLabel=peerEnabled()?peerPartyLabel(resolvedParty):null;
+  const glyphHtml=partyLabel&&partyLabel.glyph
+    ?'<span class="mail-machine-glyph" aria-hidden="true">'+E(partyLabel.glyph)+'</span>'
+    :'';
   const qualified=partyLabel&&partyLabel.machineName?
-    '<span class="mail-machine-glyph" aria-hidden="true">'+E(partyLabel.glyph)+'</span>'+
+    glyphHtml+
     '<span class="mail-peer-name">'+E(name)+'</span>'+
     '<span class="mail-machine-name">'+E('('+partyLabel.machineName+')')+'</span>':
     '<span>'+E(name||'No direct recipient')+'</span>';
@@ -1521,10 +1524,13 @@ function peerHtml(name,fallback,title='',party=null){
   const delivery=title?' data-delivery="'+E(title)+'"':'';
   const remoteAttr=resolved&&peerEnabled()&&isRemotePeerParty(resolved)?' data-peer-remote="1"':'';
   if(label&&label.machineName){
+    const glyphHtml=label.glyph
+      ?'<span class="mail-machine-glyph" aria-hidden="true">'+E(label.glyph)+'</span>'
+      :'';
     return '<button type="button" class="mail-peer mail-peer-qualified"'+delivery+remoteAttr+
       ' data-party-key="'+E(peerPartyKeyOf(resolved)||name)+'" aria-label="'+E(label.ariaLabel)+'">'+
       '<span class="mail-peer-avatar" aria-hidden="true" data-mail-peer="'+avatarLabel+'"></span>'+
-      '<span class="mail-party"><span class="mail-machine-glyph" aria-hidden="true">'+E(label.glyph)+'</span>'+
+      '<span class="mail-party">'+glyphHtml+
       '<span class="mail-peer-name">'+avatarLabel+'</span>'+
       '<span class="mail-machine-name">'+E('('+label.machineName+')')+'</span></span></button>';
   }

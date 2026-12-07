@@ -12,7 +12,7 @@
   const rowHeight=40,padding=4,limit=6;
   const visibilityLabels={visible:'Visible recipients',hidden:'Hidden recipients'};
   const MACHINE_FIELDS=['party','party_key','mail_instance_id','agent_id','machine_id','machine_name',
-    'machine_slug','machine_glyph','machine_glyph_id','machine_pattern_id','isLocal','shareable',
+    'machine_slug','machine_glyph','machine_glyph_id','machine_emoji','machine_pattern_id','isLocal','shareable',
     'directory_stale','address_confirmation','qualified_name'];
   const PEER_STYLES_ID='promptPeerRecipientStyles';
   function recipientPrefix(mode,names,recipient,draft){
@@ -153,6 +153,7 @@
         if(copy.machine_slug==null)copy.machine_slug=localMachine.slug;
         if(copy.machine_glyph==null)copy.machine_glyph=localMachine.glyph;
         if(copy.machine_glyph_id==null)copy.machine_glyph_id=localMachine.glyph_id;
+        if(copy.machine_emoji==null)copy.machine_emoji=localMachine.emoji||'';
         if(copy.machine_pattern_id==null)copy.machine_pattern_id=localMachine.pattern_id;
         if(copy.address_confirmation==null)copy.address_confirmation={status:'local',confirmation_id:null,
           expires_at:null,receive_approved:true,wake_approved:true};
@@ -433,11 +434,12 @@
       }
       const remote=resolved&&resolved.isLocal===false;
       const machineName=String(resolved?.machine_name||(remote?'Remote':'This machine'));
-      const glyph=String(resolved?.machine_glyph||(remote?'\u25b2':'\u25c6'));
+      const glyphId=String(resolved?.machine_glyph_id||'').toLowerCase();
+      const glyph=String(resolved?.machine_emoji||(glyphId==='emoji'?resolved?.machine_glyph:'')||'');
       return {name:String(resolved?.name||''),machineName,machineSlug:String(resolved?.machine_slug||machineName.toLowerCase()),
         glyph,glyphId:String(resolved?.machine_glyph_id||''),qualified:String(resolved?.name||'')+'@'+
         String(resolved?.machine_slug||machineName.toLowerCase()),showMachine:remote,
-        display:(remote?glyph+' ':'')+String(resolved?.name||''),ariaLabel:String(resolved?.name||'')+' on '+machineName,
+        display:(remote&&glyph?glyph+' ':'')+String(resolved?.name||''),ariaLabel:String(resolved?.name||'')+' on '+machineName,
         collision:false,isRemote:remote};
     }
     function makeRow(agent,key){
@@ -464,7 +466,7 @@
       const label=labelFor(agent,entries);
       const remote=agent&&agent.isLocal===false;
       row.name.textContent=style==='name-suffix'&&label.showMachine?label.name+'@'+label.machineSlug:label.name;
-      row.machine.textContent=label.showMachine?label.glyph+' '+label.machineName:'';
+      row.machine.textContent=label.showMachine?(label.glyph?label.glyph+' ':'')+label.machineName:'';
       row.machine.hidden=!label.showMachine;
       row.machine.dataset.mentionStyle=style;
       const notices=recipientNotices(agent);
@@ -647,7 +649,7 @@
         chipNode.dataset.partyKey=participantKey(agent);
         const name=element('span','prompt-party-name');name.textContent=agent.name||'';
         const machine=element('span','prompt-party-machine');
-        machine.textContent=labels[i].showMachine||anyRemote?labels[i].glyph+' '+labels[i].machineName:'';
+        machine.textContent=labels[i].showMachine||anyRemote?(labels[i].glyph?labels[i].glyph+' ':'')+labels[i].machineName:'';
         machine.hidden=!(labels[i].showMachine||anyRemote);
         const address=element('span','prompt-party-address');
         const confirmed=agent.isLocal===false?noticeText(agent,{includeConfirmed:true}):'';

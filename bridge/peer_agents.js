@@ -49,13 +49,6 @@
 
   var TONE_TOKENS = Object.freeze(['local', 'peer-a', 'peer-b', 'peer-c', 'peer-d']);
   var DEFAULT_REMOTE_TONES = Object.freeze(['peer-a', 'peer-b', 'peer-c']);
-  var GLYPH_BY_ID = Object.freeze({
-    diamond: '\u25C6',
-    triangle: '\u25B2',
-    circle: '\u25CF',
-    square: '\u25A0',
-  });
-  var DEFAULT_REMOTE_GLYPHS = Object.freeze(['\u25B2', '\u25CF', '\u25A0']);
   var MACHINE_PATTERNS = Object.freeze(['solid', 'dashed', 'dotted', 'double']);
 
   var FALLBACK_PROVIDERS = Object.freeze({
@@ -147,9 +140,6 @@
     '.peer-machine-working{',
     '  display:inline-flex;align-items:center;gap:3px;',
     '  color:var(--ink-dim,#b8b8b8);font-weight:500;',
-    '}',
-    '.peer-machine-working-dot{',
-    '  width:5px;height:5px;border-radius:50%;background:var(--amber,#f2b65a);flex:none;',
     '}',
     '.peer-machine-count-sep{color:var(--ink-faint,#8a8478);}',
     '.peer-machine-total{color:var(--ink-dim,#b8b8b8);font-weight:500;}',
@@ -625,12 +615,12 @@
   }
 
   function resolveMachineGlyph(machine, remoteIndex){
+    // Only a user-chosen emoji is shown now. A default shape (▲ ■ ◆ ●) is
+    // machine styling, not user data, and must not be painted anywhere.
     if(machine && machine.emoji) return String(machine.emoji);
-    if(machine && machine.glyph) return String(machine.glyph);
     var glyphId = String((machine && machine.glyph_id) || '').toLowerCase();
-    if(glyphId && GLYPH_BY_ID[glyphId]) return GLYPH_BY_ID[glyphId];
-    if(machine && machine.isLocal) return '\u25C6';
-    return DEFAULT_REMOTE_GLYPHS[(remoteIndex || 0) % DEFAULT_REMOTE_GLYPHS.length] || '\u25B2';
+    if(glyphId === 'emoji' && machine && machine.glyph) return String(machine.glyph);
+    return '';
   }
 
   function isMachineOffline(machine){
@@ -823,7 +813,7 @@
     }
 
     if(!localMachine){
-      localMachine = { id: 'local', name: 'This machine', glyph: '\u25C6', glyph_id: 'diamond', pattern_id: 'solid', tone_token: 'local', color: '' };
+      localMachine = { id: 'local', name: 'This machine', glyph: '', glyph_id: 'diamond', pattern_id: 'solid', tone_token: 'local', color: '' };
     }else{
       localMachine = {
         id: localMachine.id,
@@ -912,6 +902,7 @@
         peerLabel: machineMeta.peerLabel,
         machineColor: machineMeta.machineColor,
         machineGlyph: machineMeta.glyph,
+        machineEmoji: machineMeta.glyph,
         machineGlyphId: machineMeta.glyphId,
         machineTone: machineMeta.toneToken,
         machinePattern: machineMeta.patternId,
@@ -1113,9 +1104,11 @@
     setAttr(badge, 'title', displayMachine);
     setAttr(badge, 'aria-label', 'on ' + displayMachine);
     if(agent.machineColor) applyMachineColorStyle(badge, agent.machineColor);
-    var glyph = el(doc, 'span', 'peer-pinned-machine-glyph', agent.machineGlyph || '\u25B2');
-    setAttr(glyph, 'aria-hidden', 'true');
-    badge.appendChild(glyph);
+    if(agent.machineEmoji){
+      var glyph = el(doc, 'span', 'peer-pinned-machine-glyph', agent.machineEmoji);
+      setAttr(glyph, 'aria-hidden', 'true');
+      badge.appendChild(glyph);
+    }
     badge.appendChild(el(doc, 'span', 'peer-pinned-machine-name', displayMachine));
     return badge;
   }
@@ -1558,10 +1551,12 @@
     applyMachineColorStyle(groupEl, group.machineColor);
     applyMachineColorStyle(headerBtn, group.machineColor);
 
-    var glyphEl = el(doc, 'span', 'peer-machine-glyph', group.glyph);
-    setAttr(glyphEl, 'aria-hidden', 'true');
-    setAttr(glyphEl, 'data-peer-machine-glyph', group.glyph);
-    headerBtn.appendChild(glyphEl);
+    if(group.glyph){
+      var glyphEl = el(doc, 'span', 'peer-machine-glyph', group.glyph);
+      setAttr(glyphEl, 'aria-hidden', 'true');
+      setAttr(glyphEl, 'data-peer-machine-glyph', group.glyph);
+      headerBtn.appendChild(glyphEl);
+    }
 
     var displayMachine = maskText(group.machineName);
     var nameEl = el(doc, 'span', 'peer-machine-name', displayMachine);
@@ -1581,9 +1576,6 @@
       setAttr(workingEl, 'data-peer-working-count', group.workingCount);
       setAttr(workingEl, 'title', workingLabel);
       setAttr(workingEl, 'aria-label', workingLabel);
-      var dotEl = el(doc, 'span', 'peer-machine-working-dot');
-      setAttr(dotEl, 'aria-hidden', 'true');
-      workingEl.appendChild(dotEl);
       workingEl.appendChild(el(doc, 'span', '', String(group.workingCount)));
       countsEl.appendChild(workingEl);
       var sepEl = el(doc, 'span', 'peer-machine-count-sep', '/');
@@ -1849,7 +1841,7 @@
     var tone = resolveMachineTone(machine, 0);
     var badge = el(doc, 'span', 'peer-local-badge tone-' + tone);
     var displayMachine = maskText(machine.name);
-    var badgeGlyph = machine.emoji || machine.glyph || '\u25C6';
+    var badgeGlyph = machine.emoji || (String(machine.glyph_id || '').toLowerCase() === 'emoji' ? machine.glyph : '') || '';
     var badgeColor = safeCssColor(machine.color);
     var label = machine.name === 'This machine' ? 'This machine' : ('This machine: ' + displayMachine);
     var aria = machine.name === 'This machine' ? 'This machine' : (displayMachine + ', this machine');
@@ -1860,10 +1852,12 @@
     setAttr(badge, 'title', label);
     setAttr(badge, 'aria-label', aria);
     applyMachineColorStyle(badge, badgeColor);
-    var glyph = el(doc, 'span', 'peer-local-badge-glyph', badgeGlyph);
-    setAttr(glyph, 'aria-hidden', 'true');
-    badge.appendChild(glyph);
-    badge.appendChild(doc.createTextNode(' ' + displayMachine));
+    if(badgeGlyph){
+      var glyph = el(doc, 'span', 'peer-local-badge-glyph', badgeGlyph);
+      setAttr(glyph, 'aria-hidden', 'true');
+      badge.appendChild(glyph);
+    }
+    badge.appendChild(doc.createTextNode((badgeGlyph ? ' ' : '') + displayMachine));
     return badge;
   }
 
@@ -1890,7 +1884,7 @@
       setAttr(row, COLLISION_ATTR, '1');
       if(!crow) continue;
       var existing = crow.querySelector('[' + LOCAL_BADGE_ATTR + '="1"]');
-      var wantGlyph = model.localMachine.emoji || model.localMachine.glyph || '\u25C6';
+      var wantGlyph = model.localMachine.emoji || (String(model.localMachine.glyph_id || '').toLowerCase() === 'emoji' ? model.localMachine.glyph : '') || '';
       var wantColor = safeCssColor(model.localMachine.color);
       if(existing){
         if(existing.getAttribute('data-peer-local-machine') === model.localMachine.name &&

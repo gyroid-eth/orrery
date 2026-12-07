@@ -49,14 +49,14 @@
         return {
           label:String(machine.name||machine.slug||key),
           slug:String(machine.peer_label||machine.slug||machine.name||key),
-          glyph:String(machine.emoji||machine.glyph||(isLocal?'\u25C6':'\u25B2')),
+          glyph:String(machine.emoji||(String(machine.glyph_id||'').toLowerCase()==='emoji'?machine.glyph:'')||''),
           tone:normalizeCloudTone(machine.tone_token,isLocal,idx),
           color:parseHexColor(machine.color),
           isLocal,
         };
       }
     }
-    return {label:key,slug:key,glyph:'\u25B2',tone:'tone-peer-a',color:null,isLocal:false};
+    return {label:key,slug:key,glyph:'',tone:'tone-peer-a',color:null,isLocal:false};
   }
   function paintMachineBadge(control,value){
     const {base,machine}=splitPeerName(value);
@@ -89,20 +89,15 @@
       delete badge.dataset.machineColor;
     }
     badge.title='Machine: '+resolved.label;
-    let glyph=badge.querySelector('.conversation-mail-machine-glyph');
-    if(!glyph){
-      glyph=create('span','conversation-mail-machine-glyph');
+    badge.textContent='';
+    if(resolved.glyph){
+      const glyph=create('span','conversation-mail-machine-glyph');
       glyph.setAttribute('aria-hidden','true');
+      glyph.textContent=resolved.glyph;
       badge.appendChild(glyph);
-      badge.appendChild(document.createTextNode(' '));
     }
-    glyph.textContent=resolved.glyph;
-    let label=badge.querySelector('.conversation-mail-machine-name');
-    if(!label){
-      label=create('span','conversation-mail-machine-name');
-      badge.appendChild(label);
-    }
-    label.textContent=resolved.label;
+    const label=create('span','conversation-mail-machine-name',resolved.label);
+    badge.appendChild(label);
     if(!existing)control.appendChild(badge);
   }
   function layoutThread(details){

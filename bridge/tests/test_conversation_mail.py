@@ -351,7 +351,7 @@ def test_conversation_mail_js_renders_machine_badges_matching_cloud_tokens():
       displayName: p.querySelector('.conversation-mail-peer-name').textContent,
       badge: p.querySelector('.conversation-mail-machine') ? {{
         text: p.querySelector('.conversation-mail-machine').textContent,
-        glyph: p.querySelector('.conversation-mail-machine-glyph').textContent,
+        glyph: p.querySelector('.conversation-mail-machine-glyph')?.textContent ?? null,
         machine: p.querySelector('.conversation-mail-machine-name').textContent,
         tone: p.querySelector('.conversation-mail-machine').dataset.tone,
         classes: p.querySelector('.conversation-mail-machine').className,
@@ -370,20 +370,20 @@ def test_conversation_mail_js_renders_machine_badges_matching_cloud_tokens():
 
     assert data['received'] == [
         {'peerName': 'AlphaAgent@node-b', 'peerRemote': '1', 'displayName': 'AlphaAgent',
-         'badge': {'text': '▲ node-b', 'glyph': '▲', 'machine': 'node-b', 'tone': 'tone-peer-a', 'classes': 'conversation-mail-machine tone-peer-a'}},
+         'badge': {'text': 'node-b', 'glyph': None, 'machine': 'node-b', 'tone': 'tone-peer-a', 'classes': 'conversation-mail-machine tone-peer-a'}},
         {'peerName': 'LocalAgent', 'peerRemote': None, 'displayName': 'LocalAgent', 'badge': None},
     ]
     assert data['sent'] == [
         {'peerName': 'LocalAgent', 'peerRemote': None, 'displayName': 'LocalAgent', 'badge': None},
         {'peerName': 'BetaAgent@node-c', 'peerRemote': '1', 'displayName': 'BetaAgent',
-         'badge': {'text': '● node-c', 'glyph': '●', 'machine': 'node-c', 'tone': 'tone-peer-b', 'classes': 'conversation-mail-machine tone-peer-b'}},
+         'badge': {'text': 'node-c', 'glyph': None, 'machine': 'node-c', 'tone': 'tone-peer-b', 'classes': 'conversation-mail-machine tone-peer-b'}},
         {'peerName': 'GammaAgent@node-a', 'peerRemote': None, 'displayName': 'GammaAgent',
-         'badge': {'text': '◆ node-a', 'glyph': '◆', 'machine': 'node-a', 'tone': 'tone-local', 'classes': 'conversation-mail-machine tone-local'}},
+         'badge': {'text': 'node-a', 'glyph': None, 'machine': 'node-a', 'tone': 'tone-local', 'classes': 'conversation-mail-machine tone-local'}},
         {'peerName': 'LocalPeer', 'peerRemote': None, 'displayName': 'LocalPeer', 'badge': None},
     ]
     assert data['fallback'][0] == {
         'peerName': 'DeltaAgent@node-z', 'peerRemote': '1', 'displayName': 'DeltaAgent',
-        'badge': {'text': '▲ node-z', 'glyph': '▲', 'machine': 'node-z', 'tone': 'tone-peer-a', 'classes': 'conversation-mail-machine tone-peer-a'},
+        'badge': {'text': 'node-z', 'glyph': None, 'machine': 'node-z', 'tone': 'tone-peer-a', 'classes': 'conversation-mail-machine tone-peer-a'},
     }
     assert data['fallback'][1]['badge'] is None
 

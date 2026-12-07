@@ -1179,12 +1179,12 @@ def test_machine_color_priority_emoji_hexagon_peer_d_and_node_only_bounds():
         assert view["crossEdgeCounts"] == [2], (mode, view)
         assert view["localMailCounts"] == [5], (mode, view)
         by_name = {c["name"]: c for c in view["clouds"]}
-        assert by_name["local-host"]["glyph"] == "⬢"
+        assert by_name["local-host"]["glyph"] == ""
         assert by_name["custom-host"]["isEmoji"] is True and by_name["custom-host"]["glyph"] == "🚀"
         assert by_name["custom-host"]["color"] == "#f2b65a"
         assert by_name["custom-host"]["effectiveColor"] == "#f2b65a"
         assert by_name["custom-host"]["toneToken"] == "peer-b"
-        assert by_name["peerd-host"]["glyph"] == "⬢"
+        assert by_name["peerd-host"]["glyph"] == ""
         assert by_name["peerd-host"]["effectiveColor"] == "#e87f9a"
 
 

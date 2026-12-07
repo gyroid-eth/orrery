@@ -166,13 +166,6 @@ const PEER_PATTERN_DASH=Object.freeze({
 });
 
 const PEER_LOCAL_MACHINE_ID='local-machine';
-const PEER_GLYPH_BY_ID=Object.freeze({
-  diamond:'\u25C6',
-  triangle:'\u25B2',
-  circle:'\u25CF',
-  square:'\u25A0',
-  hexagon:'\u2B22',
-});
 const PEER_TONE_HEX=Object.freeze({
   local:'#f2b65a',
   'peer-a':'#68b6d6',
@@ -219,8 +212,9 @@ function resolvePeerMachineGlyph(machine){
     return {glyph:rawGlyph,glyphId:'emoji',emoji:rawGlyph,isEmoji:true};
   }
   const glyphId=rawGlyphId||(machine&&machine.isLocal?'diamond':'triangle');
-  const glyph=rawGlyph||PEER_GLYPH_BY_ID[glyphId]||(machine&&machine.isLocal?'\u25C6':'\u25B2');
-  return {glyph,glyphId,emoji:'',isEmoji:false};
+  // A default shape is machine styling, not user data: do not paint it.
+  // Only the user-chosen emoji returned above is rendered.
+  return {glyph:'',glyphId,emoji:'',isEmoji:false};
 }
 function resolvePeerMachineColor(machine){
   const toneToken=String((machine&&machine.tone_token)||(machine&&machine.isLocal?'local':'peer-a'));
@@ -487,6 +481,7 @@ function composePeerGraphSnapshot(snapshot,localContext,fixture){
       machine_slug:mappedSender.machine_slug,
       machine_glyph:mappedSender.machine_glyph,
       machine_glyph_id:mappedSender.machine_glyph_id,
+      machine_emoji:mappedSender.machine_emoji,
       isLocal:true,
     }:msg.sender_party;
     const nextRecipients=[];
@@ -508,6 +503,7 @@ function composePeerGraphSnapshot(snapshot,localContext,fixture){
         machine_slug:mappedRec.machine_slug,
         machine_glyph:mappedRec.machine_glyph,
         machine_glyph_id:mappedRec.machine_glyph_id,
+        machine_emoji:mappedRec.machine_emoji,
         isLocal:true,
         _origPartyKey:origRecKey,
         _origParty:rec,
@@ -1745,7 +1741,7 @@ function computeMachineCloud(machine,nodes,cloudStyle,options={}){
       ellipse,
       innerEllipse,
       bandRect,
-      labelText:`${glyphSpec.glyph} ${machine.name}`,
+      labelText:`${glyphSpec.glyph?glyphSpec.glyph+' ':''}${machine.name}`,
       nodeKeys:[],
     };
   }
@@ -1834,7 +1830,7 @@ function computeMachineCloud(machine,nodes,cloudStyle,options={}){
     ellipse,
     innerEllipse,
     bandRect,
-    labelText:`${glyphSpec.glyph} ${machine.name}`,
+    labelText:`${glyphSpec.glyph?glyphSpec.glyph+' ':''}${machine.name}`,
     nodeKeys:nodes.map(n=>n.key),
   };
 }

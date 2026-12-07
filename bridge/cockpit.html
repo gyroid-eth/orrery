@@ -981,6 +981,7 @@
   html[data-color-theme="light"] .peer-tab-machine.tone-peer-c,html[data-color-theme="light"] .peer-header-machine.tone-peer-c{--cloud-ink:#91325a}
   html[data-color-theme="light"] .peer-tab-machine.tone-peer-d,html[data-color-theme="light"] .peer-header-machine.tone-peer-d{--cloud-ink:#9e2c4e}
   .peer-tab-machine-glyph,.peer-header-machine-glyph{flex:none;line-height:1;color:inherit}
+  .peer-tab-machine-glyph:empty,.peer-header-machine-glyph:empty{display:none}
   .peer-tab-machine-name,.peer-header-machine-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .remote-termhost{
     position:absolute;inset:0;display:none;flex-direction:column;min-width:0;min-height:0;
@@ -10611,8 +10612,8 @@ function renderPeerMachinesSettings(){
   const style=peerStyleState?.style||localMachine||{};
   const auto=peerStyleState?.auto_style||{};
   const currentColor=(parseHexColor(style.color)||parseHexColor(auto.color))?.hex||'#f2b65a';
-  const currentEmoji=typeof style.emoji==='string'?style.emoji:'';
-  const currentGlyph=currentEmoji||style.glyph||auto.glyph||'\u25C6';
+  const currentEmoji=typeof style.emoji==='string'?style.emoji:(typeof localMachine?.emoji==='string'?localMachine.emoji:'');
+  const currentGlyph=currentEmoji;
   const localName=OrreryDemo.mask(peerStyleState?.machine||localMachine?.name||peerLocalMachineName('This machine'));
 
   const row=document.createElement('div');row.className='settings-row';row.dataset.peerMachinesRow='1';
@@ -10680,10 +10681,11 @@ function renderPeerMachinesSettings(){
       applyPeerColorVars(rRow,rColor);
       const swatch=document.createElement('span');swatch.className='peer-machine-remote-swatch';swatch.setAttribute('aria-hidden','true');
       const glyph=document.createElement('span');glyph.className='peer-machine-remote-glyph';glyph.setAttribute('aria-hidden','true');
-      glyph.textContent=String(m.emoji||m.glyph||'\u25B2');
+      const remoteEmoji=String(m.emoji||(String(m.glyph_id||'').toLowerCase()==='emoji'?m.glyph:'')||'');
       const rName=document.createElement('span');rName.className='peer-machine-remote-name';
       rName.textContent=OrreryDemo.mask(String(m.name||m.slug||'Remote'));
-      rRow.append(swatch,glyph,rName);
+      if(remoteEmoji){glyph.textContent=remoteEmoji;rRow.append(swatch,glyph,rName);}
+      else rRow.append(swatch,rName);
       remoteList.appendChild(rRow);
     }
     row.appendChild(remoteList);
@@ -10949,7 +10951,10 @@ function remoteMachineRecordFor(agent,machine=null){
   ).trim();
   const name=String(matched?.name||agent?.machineName||raw.machine_name||slug||'Remote').trim();
   const tone=String(matched?.tone_token||agent?.machineTone||'peer-a');
-  const glyph=String(matched?.emoji||matched?.glyph||agent?.machineEmoji||agent?.machineGlyph||raw.machine_emoji||raw.machine_glyph||'\u25B2');
+  const glyph=String(matched?.emoji||agent?.machineEmoji||raw.machine_emoji||
+    (String(matched?.glyph_id||raw.machine_glyph_id||'').toLowerCase()==='emoji'
+      ?(matched?.glyph||agent?.machineGlyph||raw.machine_glyph||'')
+      :'')||'');
   const color=String(matched?.color||agent?.machineColor||'').trim();
   const status=String(matched?.status||'').toLowerCase();
   const conn=String(matched?.connection?.state||'').toLowerCase();
@@ -15405,7 +15410,7 @@ function restorePeerDraftIfEmpty(){
           if(typeof r.party_key==='string'&&r.party_key)localCopy.party_key=r.party_key;
           if(r.party&&typeof r.party==='object')localCopy.party=r.party;
           for(const field of ['created','mail_instance_id','mail_agent_id','machine_id','machine_name',
-            'machine_slug','machine_glyph','machine_glyph_id','machine_pattern_id','qualified_name']){
+            'machine_slug','machine_glyph','machine_glyph_id','machine_emoji','machine_pattern_id','qualified_name']){
             if(r[field]!=null)localCopy[field]=r[field];
           }
           if(!localCopy.party_key)localCopy.party_key=OrreryPromptRecipients.partyKeyOf(localCopy,window.OrreryPeerFixture);

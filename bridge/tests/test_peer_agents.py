@@ -3,8 +3,8 @@
 Covers:
 - Per-machine grouping in snapshot.machines order, preserving online empty
   remote machines and hiding private machines.
-- Collapsible per-machine headers with exact cloud glyph, Soft Nebula tone,
-  machine name, total/working counts, default folded state, and fail-safe
+- Collapsible per-machine headers with machine name, color, total/working
+  counts, default folded state, and fail-safe
   localStorage persistence (`oc-peer-rail-open`).
 - Local-style expanded remote cards (portrait, provider badge, clean base name,
   role, model, context bar, and accurate working/waiting/offline state).
@@ -136,7 +136,7 @@ def test_public_remote_agents_grouped_by_machine_and_private_excluded():
         {
             "machineId": "inst-workstation-02",
             "name": "Workstation",
-            "glyph": "\u25B2",
+            "glyph": "",
             "tone": "peer-a",
             "total": 3,
             "working": 1,
@@ -145,7 +145,7 @@ def test_public_remote_agents_grouped_by_machine_and_private_excluded():
         {
             "machineId": "inst-cluster-03",
             "name": "Cluster",
-            "glyph": "\u25CF",
+            "glyph": "",
             "tone": "peer-b",
             "total": 2,
             "working": 1,
@@ -155,17 +155,17 @@ def test_public_remote_agents_grouped_by_machine_and_private_excluded():
 
     assert data["collisions"] == ["Atlas", "HorizonPlannerAlpha"]
     assert data["localMachine"]["name"] == "Studio"
-    assert data["localMachine"]["glyph"] == "\u25C6"
+    assert data["localMachine"]["glyph"] == ""
     assert data["localMachine"]["tone_token"] == "local"
     assert data["partyFallback"] == "v1:inst-x:7"
 
     # Live model keeps empty online remote machine, drops empty offline one, strips @machine,
-    # resolves glyph from glyph_id, and normalizes both percentage and token ctx_used.
+    # leaves default shape glyphs empty, and normalizes both percentage and token ctx_used.
     assert data["liveGroups"] == [
         {
             "id": "inst-alpha",
             "name": "AlphaNode",
-            "glyph": "\u25B2",
+            "glyph": "",
             "tone": "peer-a",
             "total": 2,
             "working": 1,
@@ -177,7 +177,7 @@ def test_public_remote_agents_grouped_by_machine_and_private_excluded():
         {
             "id": "inst-empty-on",
             "name": "EmptyOnline",
-            "glyph": "\u25CF",
+            "glyph": "",
             "tone": "peer-b",
             "total": 0,
             "working": 0,
@@ -846,7 +846,7 @@ def test_collapsible_machine_groups_default_folded_and_persist_in_localstorage(t
         "inst-workstation-02", "inst-cluster-03"
     ]
     assert [g.attrs.get("data-peer-tone") for g in groups] == ["peer-a", "peer-b"]
-    assert [g.attrs.get("data-peer-machine-glyph") for g in groups] == ["\u25B2", "\u25CF"]
+    assert [g.attrs.get("data-peer-machine-glyph") for g in groups] == ["", ""]
     assert all(g.attrs.get("data-peer-open") == "0" for g in groups)
 
     headers = by_attr(doc_default, "data-peer-machine-toggle")
@@ -865,10 +865,10 @@ def test_collapsible_machine_groups_default_folded_and_persist_in_localstorage(t
     assert len(bodies) == 2
     assert all("hidden" in b.attrs for b in bodies)
 
-    # Same-name local rows still receive glyph + Studio badge.
+    # Same-name local rows still receive the machine name badge, with no default shape.
     badges = by_attr(doc_default, "data-peer-local-badge", "1")
     assert len(badges) == 2
-    assert all("\u25C6" in b.text and "Studio" in b.text for b in badges)
+    assert all("\u25C6" not in b.text and "Studio" in b.text for b in badges)
 
     # Click Workstation header: toggles open, persists in localStorage, survives re-render.
     doc_clicked = parse_html(
@@ -1154,11 +1154,11 @@ def test_cockpit_local_collision_badge_tracks_live_local_machine_name(cockpit):
     assert {b["agent"] for b in badges["found"]} == {"Atlas", "HorizonPlannerAlpha"}
     for b in badges["found"]:
         assert b["machine"] == "This machine", b
-        assert "\u25C6 This machine" in b["text"], b
+        assert b["text"] == "This machine", b
         assert "Studio" not in b["text"] and "Studio" not in b["aria"], b
     for b in badges["refreshed"]:
         assert b["machine"] == "This machine", b
-        assert "\u25C6 This machine" in b["text"], b
+        assert b["text"] == "This machine", b
     assert "Studio" not in badges["rosterText"]
 
 
@@ -1315,7 +1315,7 @@ def test_remote_agent_pinning_top_section_badge_dedup_and_no_collision(tmp_path)
     assert has_class(pin_row, "pinned-boundary")
 
     badge = by_attr(pin_row, "data-peer-pinned-machine", "host-a")[0]
-    assert "\u25B2" in badge.text and "host-a" in badge.text
+    assert "\u25B2" not in badge.text and "host-a" in badge.text
     pin_btn = by_attr(pin_row, "data-peer-pin-toggle", "Atlas@host-a")[0]
     assert pin_btn.attrs.get("aria-pressed") == "true"
     assert pin_btn.find_all(lambda n: n.tag == "svg" and n.attrs.get("data-stub-icon") == "pin")

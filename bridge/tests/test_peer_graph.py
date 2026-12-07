@@ -6,7 +6,7 @@ Covers:
 - Typed party_key identity for same-name agents across machines.
 - Deterministic cluster physics (intra-machine cohesion + inter-cloud repulsion).
 - All four machine boundary styles (soft-hull, orbit-ring, tinted-band, dashed-contour)
-  with non-color glyph + border pattern encoding.
+  with color + border pattern encoding and no default shape glyph.
 - Collision-free cloud label placement clear of nodes, captions, and Mail edges.
 - Narrow smartphone viewport default network physics and hierarchy mode switching.
 - Real headless Chromium DOM rendering, click selection (`oc:peer-graph-select` /
@@ -281,7 +281,7 @@ def test_network_physics_cohesion_repulsion_and_all_cloud_variants_zero_overlaps
         tag = f"{row['cloudStyle']}/{row['name']}"
         assert row["hasPath"] is True, tag
         assert set(row["patterns"]) == {"solid", "dashed", "dotted"}, tag
-        assert len(set(row["glyphs"])) == 3, tag
+        assert all(glyph == "" for glyph in row["glyphs"]), tag
         assert row["minNodeClusterGap"] >= 14.0, f"{tag} node clusters too close: {row['minNodeClusterGap']}"
         assert row["labelNodeHits"] == 0, f"{tag} cloud label hit node"
         assert row["labelEdgeHits"] == 0, f"{tag} cloud label hit Mail edge"
@@ -759,7 +759,7 @@ def test_compose_peer_graph_snapshot_preserves_live_local_agents_and_remaps_cros
         cloud_names = {c["name"] for c in layout["clouds"]}
         assert cloud_names == {"This machine", "Workstation", "Cluster"}, layout
         local_cloud = next(c for c in layout["clouds"] if c["isLocal"])
-        assert local_cloud == {"name": "This machine", "isLocal": True, "glyph": "\u25C6", "pattern": "solid"}
+        assert local_cloud == {"name": "This machine", "isLocal": True, "glyph": "", "pattern": "solid"}
         local_names = {n["name"] for n in layout["localNodes"]}
         assert local_names == {"CoordinatorAlpha", "WorkerBeta"}
         assert all(n["synthetic"] is False for n in layout["localNodes"])
@@ -2033,4 +2033,4 @@ def test_browser_hierarchy_active_dot_straight_merged_edges_color_priority_and_e
     assert cp["peerdRgbVar"] == "232,127,154"
     assert cp["emojiText"] == "🧪"
     assert cp["emojiPolygons"] == 0
-    assert cp["localGlyphText"] == "⬢"
+    assert cp["localGlyphText"] == ""

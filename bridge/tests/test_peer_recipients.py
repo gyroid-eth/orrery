@@ -111,7 +111,7 @@ def test_candidates_use_typed_party_keys_filter_private_machines_and_disambiguat
     assert [a["local"] for a in data["atlas"]] == [True, False]
     assert [a["machine"] for a in data["atlas"]] == ["Studio", "Workstation"]
     assert all(a["show"] for a in data["atlas"])
-    assert [a["display"] for a in data["atlas"]] == ["◆ Atlas (Studio)", "▲ Atlas (Workstation)"]
+    assert [a["display"] for a in data["atlas"]] == ["Atlas (Studio)", "Atlas (Workstation)"]
     # The same rule applies to the long-name collision, which also has an expired address.
     assert [a["machine"] for a in data["horizon"]] == ["Studio", "Cluster"]
     assert all(a["show"] for a in data["horizon"])
@@ -230,7 +230,7 @@ def test_remote_chip_keeps_machine_name_and_uses_the_typed_party_key(cockpit):
         machine:row.querySelector('.prompt-mention-machine').textContent,
         machineHidden:row.querySelector('.prompt-mention-machine').hidden}))""")
     atlas = [row for row in rows if row["name"] == "Atlas"]
-    assert {row["machine"] for row in atlas} == {"◆ This machine", "▲ Workstation"}
+    assert {row["machine"] for row in atlas} == {"This machine", "Workstation"}
     assert all(not row["machineHidden"] for row in atlas)
     js("""[...document.querySelectorAll('.prompt-mention-row')].find(row=>row.dataset.partyKey==='v1:inst-workstation-02:201').click()""")
     wait("promptRecipients.hasRemote()")
@@ -244,7 +244,7 @@ def test_remote_chip_keeps_machine_name_and_uses_the_typed_party_key(cockpit):
         title:document.querySelector('.prompt-party-chip').title,
         countHidden:document.querySelector('.prompt-chosen .prompt-target').hidden})""")
     assert chip["name"] == "Atlas"
-    assert chip["machine"] == "▲ Workstation"
+    assert chip["machine"] == "Workstation"
     assert "Workstation" in chip["title"]
     assert chip["countHidden"] is True
 
@@ -286,7 +286,7 @@ def test_remote_send_is_guarded_for_pending_multiple_and_delivered_addresses(coc
       queuedCount: OrreryPeerFixture.visibleSnapshot().messages.filter(m=>m.body_md==='Confirmed synthetic note').length,
     })""")
     assert confirm_ui["draft"] == "Confirmed synthetic note"
-    assert "▲ Workstation" in confirm_ui["text"]
+    assert "Workstation" in confirm_ui["text"]
     assert "Address confirmed" in confirm_ui["text"]
     assert confirm_ui["hasConfirm"] and confirm_ui["hasCancel"]
     assert confirm_ui["queuedCount"] == 0
@@ -1165,7 +1165,7 @@ def test_async_live_agents_resync_mention_candidates_chips_and_reply_context_to_
       return { localMachine: OC.peer.localMachineName(), chipMachines };
     })()""")
     assert before["localMachine"] == "Studio"
-    assert "◆ Studio" in before["chipMachines"]
+    assert "Studio" in before["chipMachines"]
 
     # Live local agents arrive asynchronously while chips and @ picker are open.
     js("""rosterAnnotationEpoch++;
@@ -1199,11 +1199,11 @@ def test_async_live_agents_resync_mention_candidates_chips_and_reply_context_to_
       OrreryPeerFixture.setEnabled(false);
       return { chipMachines, selected, mentionRows, replyCtx, confirmText };
     })()""")
-    assert "◆ This machine" in after["chipMachines"]
-    assert "◆ Studio" not in after["chipMachines"]
+    assert "This machine" in after["chipMachines"]
+    assert "Studio" not in after["chipMachines"]
     assert after["selected"][0] == {"key": "v1:inst-studio-01:101", "machine": "This machine", "isLocal": True}
     local_mention = next(r for r in after["mentionRows"] if r["key"] == "v1:inst-studio-01:101")
-    assert local_mention["machine"] == "◆ This machine"
+    assert local_mention["machine"] == "This machine"
     assert local_mention["datasetMachine"] == "This machine"
     assert all("Studio" not in r["machine"] for r in after["mentionRows"])
     assert after["replyCtx"]["sender_party"]["party_key"] == "v1:inst-studio-01:102"
@@ -1251,7 +1251,7 @@ def test_peer_recipient_desktop_and_phone_screenshots(cockpit):
       return {machine:machine.textContent,machineWidth:box.width,machineHeight:box.height,
         nameWidth:name.getBoundingClientRect().width,chipHeight:chip.getBoundingClientRect().height,
         viewport:innerWidth};})()""")
-    assert narrow["machine"] == "● Cluster"
+    assert narrow["machine"] == "Cluster"
     assert narrow["machineWidth"] > 20 and narrow["machineHeight"] > 0
     assert narrow["nameWidth"] > 60 and narrow["viewport"] == 320
     phone_narrow = _screenshot(client, Path("/tmp/stage1-recipients-phone-narrow.png"))
