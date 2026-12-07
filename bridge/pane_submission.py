@@ -137,6 +137,7 @@ NOTICE_TRAILER = re.compile(
     r'\s*(?:\.{3}\s+)?(?:'
     r'(?:Fetch inbox|Call the ORRERY Mail fetch_inbox tool) to read the rest\.'
     r'|Please call (?:fetch_inbox|the ORRERY Mail fetch_inbox tool) to read it\.)$')
+NOTICE_HEADER = re.compile(r'\AORRERY Mail notification: message (?:#[0-9]+ )?from ')
 
 
 @dataclass(frozen=True)
@@ -1453,7 +1454,7 @@ def capture(command,pane,*,verify=False):
 
 
 def _notice_paste_digest(view, text):
-    if view.editor in ('agy', 'codex', 'dsh') and text.startswith('ORRERY Mail notification: message from '):
+    if view.editor in ('agy', 'codex', 'dsh') and NOTICE_HEADER.match(text):
         # Keep existing Codex and Antigravity receipts distinct from dsh.
         provider = '' if view.editor == 'codex' else f'{view.editor}\0'
         return hashlib.sha256(f'{provider}{view.process}\0{text}'.encode()).digest()
@@ -1465,7 +1466,7 @@ def same_notice(view,text):
     if (view.editor not in ('claude','codex','dsh','hermes','agy')
             or view.waiting or view.selected or not view.draft
             or view.draft_continues
-            or not text.startswith('ORRERY Mail notification: message from ')):
+            or not NOTICE_HEADER.match(text)):
         return False
     if view.scrolled or view.dsh_clipped:
         remaining=text.rstrip()

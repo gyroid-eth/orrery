@@ -1760,6 +1760,19 @@
   html[data-color-theme="light"] .peer-cloud-veil{opacity:.95}
   html[data-color-theme="light"] .peer-cloud-core{opacity:1}
   html[data-color-theme="light"] .peer-cloud-pill{fill:rgba(252,250,245,.92);stroke:rgba(var(--cloud-rgb),.74);stroke-width:1.1}
+  .conversation-mail-machine{--cloud-rgb:104,182,214;--cloud-ink:#68b6d6;display:inline-flex;align-items:center;gap:3px;flex:none;max-width:100%;padding:0 5px;border-radius:999px;background:rgba(15,18,24,.84);border:1px solid rgba(var(--cloud-rgb),.42);color:var(--cloud-ink);font:600 calc(var(--conversation-text-size,13px) * 9.5 / 13)/1.45 var(--mono);letter-spacing:.03em;white-space:nowrap}
+  .conversation-mail-machine.tone-local{--cloud-rgb:242,182,90;--cloud-ink:#f2b65a}
+  .conversation-mail-machine.tone-peer-a{--cloud-rgb:104,182,214;--cloud-ink:#68b6d6}
+  .conversation-mail-machine.tone-peer-b{--cloud-rgb:174,146,224;--cloud-ink:#ae92e0}
+  .conversation-mail-machine.tone-peer-c{--cloud-rgb:218,134,168;--cloud-ink:#da86a8}
+  .conversation-mail-machine[hidden]{display:none}
+  .conversation-mail-machine-glyph{flex:none;line-height:1}
+  .conversation-mail-machine-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  html[data-color-theme="light"] .conversation-mail-machine{--cloud-ink:#1b6582;background:rgba(252,250,245,.92);border-color:rgba(var(--cloud-rgb),.74)}
+  html[data-color-theme="light"] .conversation-mail-machine.tone-local{--cloud-ink:#8a5608}
+  html[data-color-theme="light"] .conversation-mail-machine.tone-peer-a{--cloud-ink:#1b6582}
+  html[data-color-theme="light"] .conversation-mail-machine.tone-peer-b{--cloud-ink:#5a3c96}
+  html[data-color-theme="light"] .conversation-mail-machine.tone-peer-c{--cloud-ink:#91325a}
   .miniorrery.telemetry-physics .edge{stroke:var(--amber,#f2b65a);fill:none;opacity:.42;pointer-events:none}
   .miniorrery.telemetry-physics .edge.spawn{stroke:rgb(var(--theme-ink-rgb,236 229 214) / .48);stroke-dasharray:4 3;opacity:.55}
   .miniorrery.telemetry-physics .edge-hit{stroke:transparent;stroke-width:14;fill:none;cursor:pointer}
@@ -7326,14 +7339,15 @@ function paintProviderLogo(logo,agent){
   return {provider,local};
 }
 function paintAgentPortrait(face,name){
-  setText(face.querySelector('.ini'),name[0]||'?');
+  const portraitName=String(name||'').replace(/@.*$/,'');
+  setText(face.querySelector('.ini'),portraitName[0]||'?');
   const img=face.querySelector('img');
-  const src='/telemetry/portrait?v=4&name='+encodeURIComponent(name)+'&hi=1';
+  const src='/telemetry/portrait?v=4&name='+encodeURIComponent(portraitName)+'&hi=1';
   if(img.getAttribute('src')!==src){img.style.display='';img.src=src;img.onerror=()=>{img.style.display='none';};}
 }
-function conversationAvatar(name,model,existing=null){
+function conversationAvatar(name,model,existing=null,rosterOverride=null){
   if(!name)return null;
-  const roster=currentAgentNamed(name)||{name};
+  const roster=rosterOverride||currentAgentNamed(name)||{name};
   // A recorded model can belong to a different maker than today's roster.
   const identity=model?{...roster,provider:rosterIsLocal(roster)?'local':'',model,model_raw:model}:roster;
   const presentation=providerPresentation(identity);
@@ -7355,6 +7369,16 @@ function conversationAvatar(name,model,existing=null){
   return avatar;
 }
 function conversationPeerAvatar(name,existing=null){
+  const at=typeof name==='string'?name.indexOf('@'):-1;
+  if(at>0&&at<name.length-1){
+    const base=name.slice(0,at),machine=name.slice(at+1).toLowerCase();
+    const snap=window.OrreryPeerFixture?.getSnapshot?.()||window.OrreryPeerFixture?.visibleSnapshot?.()||window.OrreryPeerFixture?.snapshot?.();
+    const remote=Array.isArray(snap?.agents)?snap.agents.find(a=>a&&a.name===base&&
+      [a.machine_slug,a.machine_name,a.machine_id,a.mail_instance_id]
+        .some(v=>typeof v==='string'&&v.toLowerCase()===machine)):null;
+    if(!remote)return null;
+    return conversationAvatar(name,'',existing,remote);
+  }
   if(!currentAgentNamed(name))return null;
   return conversationAvatar(name,'',existing);
 }
@@ -9870,12 +9894,12 @@ let peerAgentsRenderer=null;
 let peerObservedAgents=null;
 let peerSnapshotConfigState='unknown';
 let lastPeerPreviewEnabled=Boolean(window.OrreryPeerFixture?.isEnabled?.());
-if(!window.OrreryDemo?.on&&lastPeerPreviewEnabled){
+if(lastPeerPreviewEnabled){
   window.OrreryPeerFixture?.setLiveOnly?.(true);
 }
 async function pollPeerSnapshot(){
   const fixture=window.OrreryPeerFixture;
-  if(!fixture||!fixture.isEnabled()||window.OrreryDemo?.on){
+  if(!fixture||!fixture.isEnabled()){
     fixture?.setLiveOnly?.(false);
     fixture?.clearLiveSnapshot?.();
     return;
@@ -9892,7 +9916,7 @@ async function pollPeerSnapshot(){
     }
     if(!response.ok)return false;
     const data=await response.json();
-    if(!fixture.isEnabled()||window.OrreryDemo?.on){
+    if(!fixture.isEnabled()){
       fixture.setLiveOnly?.(false);
       fixture.clearLiveSnapshot?.();
       return;
@@ -10043,7 +10067,7 @@ document.addEventListener('oc:peer-preview-changed',()=>{
   const enabled=Boolean(window.OrreryPeerFixture?.isEnabled());
   const justEnabled=enabled&&!lastPeerPreviewEnabled;
   lastPeerPreviewEnabled=enabled;
-  if(!enabled||window.OrreryDemo?.on){
+  if(!enabled){
     window.OrreryPeerFixture?.setLiveOnly?.(false);
     window.OrreryPeerFixture?.clearLiveSnapshot?.();
   }else{

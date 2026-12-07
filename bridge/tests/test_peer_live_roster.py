@@ -298,3 +298,112 @@ def test_proportional_two_machine_placement_full_local_and_empty_remote():
     ls, pt = data["landscape"], data["portrait"]
     assert abs(ls["wslCenter"]["x"] - ls["proCenter"]["x"]) > abs(ls["wslCenter"]["y"] - ls["proCenter"]["y"])
     assert abs(pt["wslCenter"]["y"] - pt["proCenter"]["y"]) > abs(pt["wslCenter"]["x"] - pt["proCenter"]["x"])
+
+
+def _run_cockpit_peer_poll_with_demo(responses):
+    html = COCKPIT.read_text(encoding="utf-8")
+    poll_block = html[html.index("let peerAgentsRenderer=null;"):html.index("function peerHasLiveLocalAgents()")]
+    listener_block = html[html.index("function syncPeerPreviewAttr(){"):html.index("document.addEventListener('oc:prefs-changed'")]
+    return run_node(
+        f"""
+        const vm = require('vm');
+        const listeners = new Map();
+        const attrs = new Map();
+        const storage = new Map([[F.STORAGE_KEYS.enabled, '1']]);
+        globalThis.localStorage = {{
+          getItem: k => storage.get(k) ?? null,
+          setItem: (k, v) => storage.set(k, String(v)),
+          removeItem: k => storage.delete(k),
+        }};
+        globalThis.CustomEvent = function(type, init) {{ this.type = type; this.detail = init && init.detail; }};
+        globalThis.document = {{
+          documentElement: {{
+            setAttribute: (k, v) => attrs.set(k, String(v)),
+            removeAttribute: k => attrs.delete(k),
+          }},
+          addEventListener: (type, fn) => {{
+            if (!listeners.has(type)) listeners.set(type, []);
+            listeners.get(type).push(fn);
+          }},
+          dispatchEvent: ev => {{
+            for (const fn of (listeners.get(ev.type) || [])) fn(ev);
+          }},
+        }};
+        const responses = {json.dumps(responses)};
+        let fetchCount = 0;
+        const sandbox = {{
+          window: {{
+            OrreryPeerFixture: F,
+            OrreryDemo: {{ on: true }},
+          }},
+          document: globalThis.document,
+          CustomEvent: globalThis.CustomEvent,
+          currentAgents: [],
+          rosterEl: null,
+          rosterPast: null,
+          promptRecipients: null,
+          fetch: async () => {{
+            const spec = responses[Math.min(fetchCount++, responses.length - 1)];
+            return {{
+              status: spec.status,
+              ok: spec.status >= 200 && spec.status < 300,
+              json: async () => spec.body,
+            }};
+          }},
+          console,
+        }};
+        sandbox.globalThis = sandbox;
+        vm.createContext(sandbox);
+        vm.runInContext({json.dumps(poll_block + "\n" + listener_block)}, sandbox);
+        (async () => {{
+          await sandbox.pollPeerSnapshot();
+          const initial = F.visibleSnapshot();
+          for (const fn of (listeners.get('oc:peer-preview-changed') || [])) fn();
+          await new Promise(r => setTimeout(r, 0));
+          const afterEvent = F.visibleSnapshot();
+          console.log(JSON.stringify({{ initial, afterEvent, fetchCount }}));
+        }})();
+        """
+    )
+
+
+def test_demo_mode_keeps_live_peer_snapshot_when_configured():
+    live_payload = {
+        "configured": True,
+        "synthetic": False,
+        "machines": [
+            {"id": "inst-a", "mail_instance_id": "inst-a", "name": "node-a", "slug": "node-a",
+             "glyph": "◆", "glyph_id": "diamond", "pattern_id": "solid", "tone_token": "local",
+             "isLocal": True, "shareable": True},
+            {"id": "inst-b", "mail_instance_id": "inst-b", "name": "node-b", "slug": "node-b",
+             "glyph": "▲", "glyph_id": "triangle", "pattern_id": "dashed", "tone_token": "peer-a",
+             "isLocal": False, "shareable": True},
+        ],
+        "agents": [
+            {"mail_instance_id": "inst-a", "agent_id": "1", "name": "AlphaCoord", "isLocal": True,
+             "shareable": True, "running": True, "act_state": "work"},
+            {"mail_instance_id": "inst-b", "agent_id": "2", "name": "BetaWorker", "isLocal": False,
+             "shareable": True, "running": True, "act_state": "work"},
+        ],
+    }
+    data = _run_cockpit_peer_poll_with_demo([{"status": 200, "body": live_payload}])
+    assert data["fetchCount"] >= 1
+    for snap in (data["initial"], data["afterEvent"]):
+        assert snap["synthetic"] is False
+        machines = [m["name"] for m in snap["machines"]]
+        assert machines == ["node-a", "node-b"]
+        assert "Workstation" not in machines and "Cluster" not in machines
+        assert [a["name"] for a in snap["agents"]] == ["AlphaCoord", "BetaWorker"]
+
+
+@pytest.mark.parametrize("unconfigured", [
+    {"status": 200, "body": {"configured": False}},
+    {"status": 404, "body": {}},
+])
+def test_demo_mode_uses_synthetic_samples_only_when_peer_unconfigured(unconfigured):
+    data = _run_cockpit_peer_poll_with_demo([unconfigured])
+    assert data["fetchCount"] >= 1
+    for snap in (data["initial"], data["afterEvent"]):
+        assert snap["synthetic"] is True
+        machines = [m["name"] for m in snap["machines"]]
+        assert "Workstation" in machines and "Cluster" in machines

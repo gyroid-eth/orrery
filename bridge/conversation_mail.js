@@ -2,7 +2,82 @@
 (function(root){
   'use strict';
   const MAX_BODY=65536;
+  const CLOUD_TONES=new Set(['tone-local','tone-peer-a','tone-peer-b','tone-peer-c']);
+  const REMOTE_TONES=['tone-peer-a','tone-peer-b','tone-peer-c'];
   const create=(tag,cls,text)=>{const el=document.createElement(tag);el.className=cls;if(typeof text==='string')el.textContent=text;return el;};
+  function splitPeerName(value){
+    if(typeof value!=='string')return {base:'',machine:''};
+    const at=value.indexOf('@');
+    if(at<=0||at===value.length-1)return {base:value,machine:''};
+    const base=value.slice(0,at),machine=value.slice(at+1);
+    if(/\s/.test(base)||!/\S/.test(machine))return {base:value,machine:''};
+    return {base,machine:machine.trim()};
+  }
+  function normalizeCloudTone(raw,isLocal,remoteIndex){
+    const token=String(raw||'').trim();
+    if(token){
+      const cls=token.startsWith('tone-')?token:'tone-'+token;
+      if(CLOUD_TONES.has(cls))return cls;
+    }
+    return isLocal?'tone-local':(REMOTE_TONES[remoteIndex%REMOTE_TONES.length]||'tone-peer-a');
+  }
+  function resolveMachine(machineName){
+    const key=String(machineName||'').trim(),lower=key.toLowerCase();
+    const fixture=root.OrreryPeerFixture;
+    let snap=null;
+    try{snap=fixture?.getSnapshot?.()||fixture?.visibleSnapshot?.()||fixture?.snapshot?.()||null;}catch(_){snap=null;}
+    const machines=Array.isArray(snap?.machines)?snap.machines:[];
+    let remoteIndex=0;
+    for(const machine of machines){
+      if(!machine||typeof machine!=='object')continue;
+      const idx=machine.isLocal?0:remoteIndex++;
+      const keys=[machine.slug,machine.name,machine.id,machine.mail_instance_id,machine.peer_id];
+      if(keys.some(v=>typeof v==='string'&&v.toLowerCase()===lower)){
+        const isLocal=Boolean(machine.isLocal);
+        return {
+          label:String(machine.name||machine.slug||key),
+          glyph:String(machine.glyph||(isLocal?'\u25C6':'\u25B2')),
+          tone:normalizeCloudTone(machine.tone_token,isLocal,idx),
+          isLocal,
+        };
+      }
+    }
+    return {label:key,glyph:'\u25B2',tone:'tone-peer-a',isLocal:false};
+  }
+  function paintMachineBadge(control,value){
+    const {base,machine}=splitPeerName(value);
+    const nameEl=control.querySelector('.conversation-mail-peer-name');
+    if(nameEl)nameEl.textContent=base||value;
+    const existing=control.querySelector('.conversation-mail-machine');
+    if(!machine){
+      existing?.remove();
+      delete control.dataset.peerRemote;
+      return;
+    }
+    const resolved=resolveMachine(machine);
+    if(resolved.isLocal)delete control.dataset.peerRemote;
+    else control.dataset.peerRemote='1';
+    const badge=existing||create('span','conversation-mail-machine');
+    badge.className='conversation-mail-machine '+resolved.tone;
+    badge.dataset.machine=resolved.label;
+    badge.dataset.tone=resolved.tone;
+    badge.title='Machine: '+resolved.label;
+    let glyph=badge.querySelector('.conversation-mail-machine-glyph');
+    if(!glyph){
+      glyph=create('span','conversation-mail-machine-glyph');
+      glyph.setAttribute('aria-hidden','true');
+      badge.appendChild(glyph);
+      badge.appendChild(document.createTextNode(' '));
+    }
+    glyph.textContent=resolved.glyph;
+    let label=badge.querySelector('.conversation-mail-machine-name');
+    if(!label){
+      label=create('span','conversation-mail-machine-name');
+      badge.appendChild(label);
+    }
+    label.textContent=resolved.label;
+    if(!existing)control.appendChild(badge);
+  }
   function layoutThread(details){
     const line=details.querySelector('.conversation-mail-thread'),avatar=details.querySelector('.conversation-mail-sender .conversation-avatar');
     line.hidden=true;details.classList.remove('is-threaded');
@@ -63,7 +138,11 @@
       if(!force&&route._mailWidth===width&&route.classList.contains('is-compact')===compact)continue;
       route._mailWidth=width;route.classList.toggle('is-compact',compact);group.classList.remove('is-wrap');
       const more=group.querySelector('.conversation-mail-more');
-      for(const peer of peers){peer.hidden=false;peer.querySelector('.conversation-mail-peer-name').hidden=compact;}
+      for(const peer of peers){
+        peer.hidden=false;peer.querySelector('.conversation-mail-peer-name').hidden=compact;
+        const machine=peer.querySelector('.conversation-mail-machine');
+        if(machine)machine.hidden=compact;
+      }
       more.hidden=true;more.textContent='';more.style.marginLeft='';
       if(!compact)continue;
       const known=peers.filter(peer=>peer.querySelector('.conversation-avatar'));
@@ -99,6 +178,7 @@
     let changed=false;
     for(const peer of container.querySelectorAll('.conversation-mail-peer')){
       const name=peer.dataset.peerName;
+      paintMachineBadge(peer,name);
       configureAgentButton?.(peer,name);
       if(!renderPeerAvatar)continue;
       const previous=peer.querySelector('.conversation-avatar'),avatar=renderPeerAvatar(name,previous);
@@ -128,7 +208,9 @@
       const peer=(value,self)=>{
         const control=create(configureAgentButton?'button':'span','conversation-mail-peer'+(self?' is-self':' is-counterpart'));
         control.dataset.peerName=value;control.title=value;
-        control.appendChild(create('span','conversation-mail-peer-name',value));return control;
+        control.appendChild(create('span','conversation-mail-peer-name',splitPeerName(value).base||value));
+        paintMachineBadge(control,value);
+        return control;
       };
       const arrow=create('span','conversation-mail-arrow','→');arrow.setAttribute('aria-hidden','true');
       const chevron=create('span','conversation-mail-chevron','▸');chevron.setAttribute('aria-hidden','true');

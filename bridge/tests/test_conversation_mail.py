@@ -165,3 +165,224 @@ def test_a_huge_id_does_not_break_the_native_codex_projection(tmp_path):
     event = codex_event(raw, 0)
     assert event['kind'] == 'mail'
     assert event['mail'][0]['message_id'] is None
+
+
+@pytest.mark.parametrize('provider', ['codex', 'claude', 'dsh', 'hermes'])
+def test_cross_machine_notification_with_id_and_machine_parses_as_mail(tmp_path, provider):
+    from conversation_mail import received_queued, sent
+    text = ('ORRERY Mail notification: message #12345 from AlphaAgent@node-b [high]: '
+            'Cross-node review. Body (complete; no inbox fetch needed): Full remote message.')
+    event = native(tmp_path, provider, text)[0]
+    assert event['kind'] == 'mail'
+    mail = event['mail'][0]
+    assert mail['direction'] == 'received'
+    assert mail['sender'] == 'AlphaAgent@node-b'
+    assert mail['message_id'] == 12345
+    assert mail['importance'] == 'high'
+    assert mail['coverage'] == 'complete'
+    assert mail['body'] == 'Full remote message.'
+
+    queued = received_queued(dict(id='q-remote', kind='text', role='user', text=text))
+    assert queued['kind'] == 'mail'
+    assert queued['mail'][0]['sender'] == 'AlphaAgent@node-b'
+    assert queued['mail'][0]['message_id'] == 12345
+
+    queued_prefix = received_queued(dict(id='q-prefix', kind='text', role='user', text='Draft reply\n' + text))
+    assert queued_prefix['queued_notice']['mail']['sender'] == 'AlphaAgent@node-b'
+    assert queued_prefix['queued_notice']['mail']['message_id'] == 12345
+
+    preview = ('ORRERY Mail notification: message #12346 from AlphaAgent@node-b [normal]: '
+               'Short subject. Body preview: Excerpt ... Fetch inbox to read the rest.\nAcknowledged.')
+    queued_reply = received_queued(dict(id='q-reply', kind='text', role='user', text=preview))
+    assert queued_reply['kind'] == 'text'
+    assert queued_reply['text'] == 'Acknowledged.'
+    assert queued_reply['mail'][0]['sender'] == 'AlphaAgent@node-b'
+    assert queued_reply['mail'][0]['message_id'] == 12346
+
+    outgoing = sent(dict(id='s-remote', kind='tool', role='assistant', text=TOOL),
+                    TOOL, dict(ARGS, to=['BetaAgent@node-b', 'LocalPeer']))
+    assert outgoing['mail'][0]['recipients'] == ['BetaAgent@node-b', 'LocalPeer']
+
+
+@pytest.mark.parametrize('bad_sender', ['AlphaAgent@', '@node-b', 'AlphaAgent@bad/host', 'AlphaAgent@' + 'a' * 65])
+def test_cross_machine_sender_rejects_malformed_machine_suffix(bad_sender):
+    from conversation_mail import received
+    text = f'ORRERY Mail notification: message #12347 from {bad_sender} [normal]: Subject. Body (complete; no inbox fetch needed): Body.'
+    result = received(dict(id='bad', kind='text', role='user', text=text))
+    assert result['kind'] == 'text'
+
+
+@pytest.mark.parametrize('text', [
+    'ORRERY Mail notification: message from AlphaAgent [normal]: Ping. Body (complete; no inbox fetch needed): Hello.',
+    'ORRERY Mail notification: message #12345 from AlphaAgent@node-b [high]: Ping. Body (complete; no inbox fetch needed): Hello.',
+])
+def test_pane_submission_recognizes_plain_and_id_mail_notifications(text):
+    import pane_submission as submission
+    for editor in ('agy', 'codex', 'dsh'):
+        view = submission.Frame(Path('/tmp/fixture.sock'), 100, '%1', 200,
+                                draft=text, waiting=False, scrolled=False, editor=editor)
+        assert len(submission._notice_paste_digest(view, text)) == 32
+        assert submission.same_notice(view, text)
+    plain_view = submission.Frame(Path('/tmp/fixture.sock'), 100, '%1', 200,
+                                  draft='Unrelated prompt', waiting=False, scrolled=False, editor='codex')
+    assert submission._notice_paste_digest(plain_view, 'Unrelated prompt') == b''
+    assert not submission.same_notice(plain_view, text)
+
+
+def test_conversation_mail_js_renders_machine_badges_matching_cloud_tokens():
+    import shutil, subprocess
+    node = shutil.which('node')
+    if not node:
+        pytest.skip('node is not installed')
+    bridge = Path(__file__).resolve().parents[1]
+    mail_js = bridge / 'conversation_mail.js'
+    cockpit_html = (bridge / 'cockpit.html').read_text(encoding='utf-8')
+    for token in (
+        '.conversation-mail-machine{',
+        '.conversation-mail-machine.tone-local{',
+        '.conversation-mail-machine.tone-peer-a{',
+        '.conversation-mail-machine.tone-peer-b{',
+        '.conversation-mail-machine.tone-peer-c{',
+        'html[data-color-theme="light"] .conversation-mail-machine{',
+        'html[data-color-theme="light"] .conversation-mail-machine.tone-peer-a{',
+    ):
+        assert token in cockpit_html
+
+    script = f"""
+    const fs = require('fs');
+    const vm = require('vm');
+    class NodeStub {{
+      constructor(tag, text = '') {{
+        this.tagName = tag;
+        this.children = [];
+        this.dataset = {{}};
+        this.attributes = {{}};
+        this.style = {{ setProperty() {{}} }};
+        this.hidden = false;
+        this.title = '';
+        this._className = '';
+        this._text = text;
+        this.classList = {{
+          _set: new Set(),
+          add: (...cs) => cs.forEach(c => this.classList._set.add(c)),
+          remove: (...cs) => cs.forEach(c => this.classList._set.delete(c)),
+          toggle: (c, f) => (f === undefined ? !this.classList._set.has(c) : f) ? this.classList._set.add(c) : this.classList._set.delete(c),
+          contains: c => this.classList._set.has(c),
+        }};
+      }}
+      get className() {{ return [...this.classList._set].join(' '); }}
+      set className(v) {{ this.classList._set = new Set(String(v || '').split(/\\s+/).filter(Boolean)); }}
+      get textContent() {{
+        return this.children.length ? this.children.map(c => c.textContent).join('') : this._text;
+      }}
+      set textContent(v) {{ this.children = []; this._text = String(v ?? ''); }}
+      setAttribute(k, v) {{ this.attributes[k] = String(v); }}
+      getAttribute(k) {{ return this.attributes[k] ?? null; }}
+      append(...nodes) {{ for (const n of nodes) this.appendChild(n); }}
+      appendChild(n) {{
+        const node = typeof n === 'string' ? new NodeStub('#text', n) : n;
+        this.children.push(node);
+        return node;
+      }}
+      prepend(n) {{ this.children.unshift(n); }}
+      remove() {{}}
+      addEventListener() {{}}
+      matches() {{ return false; }}
+      closest() {{ return null; }}
+      getClientRects() {{ return []; }}
+      querySelector(sel) {{ return this.querySelectorAll(sel)[0] || null; }}
+      querySelectorAll(sel) {{
+        const cls = sel.startsWith('.') ? sel.slice(1) : null;
+        const out = [];
+        const walk = node => {{
+          for (const ch of node.children) {{
+            if (cls && ch.classList.contains(cls)) out.push(ch);
+            walk(ch);
+          }}
+        }};
+        walk(this);
+        return out;
+      }}
+    }}
+    const document = {{
+      createElement: tag => new NodeStub(tag),
+      createTextNode: text => new NodeStub('#text', text),
+    }};
+    const window = {{
+      document,
+      OrreryPeerFixture: {{
+        getSnapshot: () => ({{
+          machines: [
+            {{ id: 'inst-a', name: 'node-a', slug: 'node-a', glyph: '\\u25C6', tone_token: 'local', isLocal: true }},
+            {{ id: 'inst-b', name: 'node-b', slug: 'node-b', glyph: '\\u25B2', tone_token: 'peer-a', isLocal: false }},
+            {{ id: 'inst-c', name: 'node-c', slug: 'node-c', glyph: '\\u25CF', tone_token: 'peer-b', isLocal: false }},
+          ],
+        }}),
+      }},
+    }};
+    const sandbox = {{ window, document, Date, Number, Array, Set, Map, JSON, String, Boolean, Math, parseFloat: Number.parseFloat, encodeURIComponent }};
+    vm.createContext(sandbox);
+    vm.runInContext(fs.readFileSync({json.dumps(str(mail_js))}, 'utf8'), sandbox);
+
+    const receivedHost = new NodeStub('article');
+    sandbox.window.OrreryConversationMail.render(
+      {{ ts: '2026-12-07T02:00:00Z', mail: [{{ direction: 'received', sender: 'AlphaAgent@node-b', recipients: [], subject: 'Inbound', importance: 'high', coverage: 'complete', body: 'Hi' }}] }},
+      receivedHost,
+      {{ name: 'LocalAgent' }}
+    );
+    const sentHost = new NodeStub('article');
+    sandbox.window.OrreryConversationMail.render(
+      {{ ts: '2026-12-07T02:01:00Z', mail: [{{ direction: 'sent', sender: '', recipients: ['BetaAgent@node-c', 'GammaAgent@node-a', 'LocalPeer'], subject: 'Outbound', importance: 'normal', coverage: 'request', body: 'Bye' }}] }},
+      sentHost,
+      {{ name: 'LocalAgent' }}
+    );
+
+    sandbox.window.OrreryPeerFixture = undefined;
+    const fallbackHost = new NodeStub('article');
+    sandbox.window.OrreryConversationMail.render(
+      {{ ts: '2026-12-07T02:02:00Z', mail: [{{ direction: 'received', sender: 'DeltaAgent@node-z', recipients: [], subject: 'Fallback', importance: 'normal', coverage: 'complete', body: 'Hey' }}] }},
+      fallbackHost,
+      {{ name: 'LocalAgent' }}
+    );
+
+    const summarize = host => host.querySelectorAll('.conversation-mail-peer').map(p => ({{
+      peerName: p.dataset.peerName,
+      peerRemote: p.dataset.peerRemote || null,
+      displayName: p.querySelector('.conversation-mail-peer-name').textContent,
+      badge: p.querySelector('.conversation-mail-machine') ? {{
+        text: p.querySelector('.conversation-mail-machine').textContent,
+        glyph: p.querySelector('.conversation-mail-machine-glyph').textContent,
+        machine: p.querySelector('.conversation-mail-machine-name').textContent,
+        tone: p.querySelector('.conversation-mail-machine').dataset.tone,
+        classes: p.querySelector('.conversation-mail-machine').className,
+      }} : null,
+    }}));
+
+    console.log(JSON.stringify({{
+      received: summarize(receivedHost),
+      sent: summarize(sentHost),
+      fallback: summarize(fallbackHost),
+    }}));
+    """
+    res = subprocess.run([node, '-e', script], text=True, capture_output=True, timeout=20)
+    assert res.returncode == 0, res.stderr
+    data = json.loads(res.stdout)
+
+    assert data['received'] == [
+        {'peerName': 'AlphaAgent@node-b', 'peerRemote': '1', 'displayName': 'AlphaAgent',
+         'badge': {'text': '▲ node-b', 'glyph': '▲', 'machine': 'node-b', 'tone': 'tone-peer-a', 'classes': 'conversation-mail-machine tone-peer-a'}},
+        {'peerName': 'LocalAgent', 'peerRemote': None, 'displayName': 'LocalAgent', 'badge': None},
+    ]
+    assert data['sent'] == [
+        {'peerName': 'LocalAgent', 'peerRemote': None, 'displayName': 'LocalAgent', 'badge': None},
+        {'peerName': 'BetaAgent@node-c', 'peerRemote': '1', 'displayName': 'BetaAgent',
+         'badge': {'text': '● node-c', 'glyph': '●', 'machine': 'node-c', 'tone': 'tone-peer-b', 'classes': 'conversation-mail-machine tone-peer-b'}},
+        {'peerName': 'GammaAgent@node-a', 'peerRemote': None, 'displayName': 'GammaAgent',
+         'badge': {'text': '◆ node-a', 'glyph': '◆', 'machine': 'node-a', 'tone': 'tone-local', 'classes': 'conversation-mail-machine tone-local'}},
+        {'peerName': 'LocalPeer', 'peerRemote': None, 'displayName': 'LocalPeer', 'badge': None},
+    ]
+    assert data['fallback'][0] == {
+        'peerName': 'DeltaAgent@node-z', 'peerRemote': '1', 'displayName': 'DeltaAgent',
+        'badge': {'text': '▲ node-z', 'glyph': '▲', 'machine': 'node-z', 'tone': 'tone-peer-a', 'classes': 'conversation-mail-machine tone-peer-a'},
+    }
+    assert data['fallback'][1]['badge'] is None
