@@ -955,6 +955,9 @@
   .tab .x.guarded{display:none}
   .tab .x:hover{color:var(--amber)}
   .tabs .empty{color:var(--ink-faint);font-size:11px;padding:0 4px 17px;letter-spacing:.04em}
+  .tabs .empty.startup-loading{white-space:nowrap;flex:0 0 auto;font-variant-numeric:tabular-nums}
+  .tabs .empty.startup-loading[hidden]{display:none}
+  .tabs.is-startup-loading > .empty:not(.startup-loading){display:none!important}
   .session-group.remote-session .session-label{gap:5px}
   .peer-tab-machine,.peer-header-machine{
     --cloud-ink:#68b6d6;--peer-tone-color:var(--cloud-ink);
@@ -3345,6 +3348,70 @@ const miniNetworkDepthSelect=document.getElementById('miniNetworkDepth');
 const miniMailLinksSelect=document.getElementById('miniMailLinks');
 const tabsEmpty=document.createElement('span');
 tabsEmpty.className='empty';tabsEmpty.textContent='waiting for sessions…';tabsEl.appendChild(tabsEmpty);
+const startupLoadingEl=document.createElement('span');
+startupLoadingEl.id='startupLoadingStatus';
+startupLoadingEl.className='empty startup-loading';
+startupLoadingEl.setAttribute('role','status');
+startupLoadingEl.setAttribute('aria-live','off');
+tabsEl.appendChild(startupLoadingEl);
+const startupLoadingState={
+  startedAt:Date.now(),
+  wsOpen:false,
+  backendReady:false,
+  agentsReady:false,
+  done:false,
+  timer:null,
+};
+function startupLoadingText(){
+  const elapsed=Math.max(0,Math.floor((Date.now()-startupLoadingState.startedAt)/1000));
+  let stage;
+  if(!startupLoadingState.backendReady){
+    stage=startupLoadingState.wsOpen?'Loading sessions…':'Connecting to backend…';
+  }else{
+    stage='Loading agents…';
+  }
+  return `${stage} ${elapsed}s`;
+}
+function finishStartupLoading(){
+  if(startupLoadingState.done)return;
+  startupLoadingState.done=true;
+  if(startupLoadingState.timer!==null){
+    clearInterval(startupLoadingState.timer);
+    startupLoadingState.timer=null;
+  }
+  tabsEl.classList.remove('is-startup-loading');
+  startupLoadingEl.hidden=true;
+  startupLoadingEl.textContent='';
+  refreshHeaderStats();
+}
+function renderStartupLoading(){
+  if(startupLoadingState.done)return;
+  if(startupLoadingState.backendReady&&startupLoadingState.agentsReady){
+    finishStartupLoading();
+    return;
+  }
+  tabsEl.classList.add('is-startup-loading');
+  startupLoadingEl.hidden=false;
+  const text=startupLoadingText();
+  if(startupLoadingEl.textContent!==text)startupLoadingEl.textContent=text;
+}
+function noteStartupSocketState(wsOpen){
+  if(startupLoadingState.done)return;
+  startupLoadingState.wsOpen=Boolean(wsOpen);
+  renderStartupLoading();
+}
+function noteStartupBackendReady(){
+  if(startupLoadingState.done||startupLoadingState.backendReady)return;
+  startupLoadingState.backendReady=true;
+  renderStartupLoading();
+}
+function noteStartupAgentsReady(){
+  if(startupLoadingState.done||startupLoadingState.agentsReady)return;
+  startupLoadingState.agentsReady=true;
+  renderStartupLoading();
+}
+renderStartupLoading();
+startupLoadingState.timer=setInterval(renderStartupLoading,1000);
 
 const panes=new Map();          // paneId -> {session, meta, term, fit, host, tab}
 const sessionGroups=new Map();  // session -> DOM group
@@ -6901,6 +6968,7 @@ function handle(msg){
         : '';
       if(notice.textContent!==text)notice.textContent=text;
       handleSessions(msg.sessions);
+      noteStartupBackendReady();
       // connected + lazy attach: the stage starts empty by design
       stageEmpty.innerHTML=stageEmptyHtml();
       if(deepLinkSession){const target=deepLinkSession;deepLinkSession='';jumpToSessionTarget(target);}
@@ -6977,10 +7045,11 @@ function handle(msg){
 
 function connect(){
   setLink('connecting','connecting');
+  noteStartupSocketState(false);
   closePromptSendMenu();
   const nextSocket=new WebSocket(wsUrl);socket=nextSocket;
   nextSocket.addEventListener('open',()=>{if(socket===nextSocket){
-    setLink('open','live');scheduleFit();document.dispatchEvent(new Event('oc:reader-connection'));
+    setLink('open','live');noteStartupSocketState(true);scheduleFit();document.dispatchEvent(new Event('oc:reader-connection'));
   }});
   nextSocket.addEventListener('message',event=>{
     if(socket!==nextSocket)return;
@@ -6988,6 +7057,7 @@ function connect(){
   });
   nextSocket.addEventListener('close',event=>{
     if(socket!==nextSocket)return;
+    noteStartupSocketState(false);
     cancelComposerAcks();
     document.dispatchEvent(new Event('oc:reader-connection'));
     readerApproval?.disconnected();
@@ -10264,6 +10334,7 @@ async function pollAgents(){
       maybeFinishPermissionRestart(name,restart);
     }
     rosterTag.hidden=true;rosterTag.textContent='';agentDot.className='dot open';
+    noteStartupAgentsReady();
   }catch(e){
     document.dispatchEvent(new CustomEvent('oc:context-rotation',{detail:null}));
     rosterTag.hidden=false;rosterTag.textContent='dashboard offline';agentDot.className='dot error';return false;
