@@ -199,7 +199,22 @@
     if(agent && agent.presence_observed === false){
       return { key: 'unobserved', glyph: '\u25CC', text: 'Not seen', aria: 'Presence not observed' };
     }
+    if(agent && agent.running === false){
+      return { key: 'offline', glyph: '\u25CB', text: 'Offline', aria: 'Agent is not running' };
+    }
+    if(agent && agent.act_state === 'work'){
+      return { key: 'working', glyph: '\u25CF', text: 'Working', aria: 'Agent is working' };
+    }
+    if(agent && agent.running === true){
+      return { key: 'waiting', glyph: '\u25D0', text: 'Waiting', aria: 'Agent is waiting' };
+    }
     return { key: 'observed', glyph: '\u25CF', text: 'Seen', aria: 'Presence observed' };
+  }
+
+  function programInfo(program){
+    var clean = String(program || '').trim();
+    if(!clean) return null;
+    return { key: clean, glyph: '\u25B8', text: clean, aria: 'Program ' + clean };
   }
 
   function addressInfo(status){
@@ -292,7 +307,7 @@
       var agent = sourceAgents[i];
       if(!agent || agent.shareable === false) continue;
       if(agent.isLocal !== false) continue;
-      var instanceId = agent.mail_instance_id || (agent.party && agent.party.mail_instance_id) || '';
+      var instanceId = agent.mail_instance_id || (agent.party && agent.party.mail_instance_id) || agent.machine_id || '';
       var machineInfo = machinesById[instanceId];
       if(!machineInfo) continue;
       var key = partyKeyFor(fixture, agent);
@@ -302,7 +317,11 @@
         partyKey: key,
         party: agent.party,
         name: String(agent.name || ''),
-        role: String(agent.role || ''),
+        role: String((agent.annot && agent.annot.role) || agent.role || ''),
+        program: String(agent.program || ''),
+        provider: String(agent.provider || ''),
+        model: String(agent.model || ''),
+        workDisp: String(agent.work_disp || ''),
         machineId: String(machineInfo.mail_instance_id || machineInfo.id || instanceId),
         machineName: String(machineInfo.name || agent.machine_name || 'Remote machine'),
         machineGlyph: String(machineInfo.glyph || agent.machine_glyph || '\u25B2'),
@@ -313,6 +332,7 @@
         actState: String(agent.act_state || 'unknown'),
         addressStatus: String((agent.address_confirmation && agent.address_confirmation.status) || 'unknown'),
         directoryStale: machineInfo.connection ? machineInfo.connection.directory_stale === true : agent.directory_stale === true,
+        synthetic: agent.synthetic !== false,
         raw: agent,
       });
     }
@@ -346,10 +366,11 @@
       agent.name,
       'Remote agent on ' + agent.machineName,
     ];
+    if(agent.program) pieces.push(agent.program);
     if(agent.role) pieces.push(agent.role);
     pieces.push(presence.aria, address.aria);
     if(agent.directoryStale) pieces.push('Directory listing is stale');
-    if(agent.running === false) pieces.push('Agent is not running');
+    if(agent.running === false && presence.key !== 'offline') pieces.push('Agent is not running');
     pieces.push('Actions: Open Mail, Send Mail');
     return pieces.join('. ') + '.';
   }
@@ -403,14 +424,16 @@
 
   function createRemoteRow(doc, api, agent){
     var row = doc.createElement('div');
+    var isSynthetic = !(agent.raw && agent.raw.synthetic === false);
+    var presence = presenceInfo(agent.raw);
     row.className = 'agent peer-agent';
-    setAttr(row, SYNTHETIC_ATTR, '1');
+    setAttr(row, SYNTHETIC_ATTR, isSynthetic ? '1' : '0');
     setAttr(row, REMOTE_ROW_ATTR, '1');
     setAttr(row, 'data-peer-party-key', agent.partyKey);
     setAttr(row, 'data-peer-machine-id', agent.machineId);
     setAttr(row, 'data-peer-machine-name', agent.machineName);
     setAttr(row, 'data-peer-pattern', agent.machinePattern);
-    setAttr(row, 'data-peer-presence', agent.presenceObserved ? 'observed' : 'unobserved');
+    setAttr(row, 'data-peer-presence', agent.presenceObserved ? presence.key : 'unobserved');
     setAttr(row, 'data-peer-address', agent.addressStatus);
     setAttr(row, 'data-peer-directory', agent.directoryStale ? 'stale' : 'fresh');
     setAttr(row, 'role', 'listitem');
@@ -445,9 +468,10 @@
     setAttr(status, 'role', 'group');
     setAttr(status, 'aria-label', 'Remote agent status');
     var statusChips = [
-      statusChip(doc, presenceInfo(agent.raw), 'data-peer-presence', agent.presenceObserved ? 'observed' : 'unobserved'),
+      statusChip(doc, programInfo(agent.program), 'data-peer-program', agent.program),
+      statusChip(doc, presence, 'data-peer-presence', agent.presenceObserved ? presence.key : 'unobserved'),
       statusChip(doc, addressInfo(agent.addressStatus), 'data-peer-address', agent.addressStatus),
-      statusChip(doc, runningInfo(agent.running), 'data-peer-running', agent.running ? 'running' : 'offline'),
+      presence.key === 'offline' ? null : statusChip(doc, runningInfo(agent.running), 'data-peer-running', agent.running ? 'running' : 'offline'),
       statusChip(doc, directoryInfo(agent.directoryStale), 'data-peer-directory', 'stale'),
     ];
     for(var c = 0; c < statusChips.length; c++){
@@ -476,14 +500,18 @@
       agent.partyKey,
       agent.name,
       agent.role,
+      agent.program || '',
+      agent.provider || '',
       agent.machineId,
       agent.machineName,
       agent.machineGlyph,
       agent.machinePattern,
       agent.presenceObserved ? '1' : '0',
       agent.running ? '1' : '0',
+      agent.actState || '',
       agent.addressStatus,
       agent.directoryStale ? '1' : '0',
+      agent.raw && agent.raw.synthetic === false ? '0' : '1',
     ].join('|');
   }
 
@@ -519,7 +547,7 @@
 
   function clearSyntheticRows(rosterEl){
     if(!rosterEl || typeof rosterEl.querySelectorAll !== 'function') return 0;
-    var rows = rosterEl.querySelectorAll('[' + SYNTHETIC_ATTR + '="1"]');
+    var rows = rosterEl.querySelectorAll('[' + REMOTE_ROW_ATTR + '="1"], [' + SYNTHETIC_ATTR + '="1"]');
     var removed = 0;
     for(var i = 0; i < rows.length; i++){
       if(rows[i] && typeof rows[i].remove === 'function'){
@@ -562,7 +590,7 @@
     var rows = rosterEl.querySelectorAll('.agent[data-name]');
     for(var i = 0; i < rows.length; i++){
       var row = rows[i];
-      if(!row || row.hasAttribute(SYNTHETIC_ATTR) || !row.getAttribute) continue;
+      if(!row || row.hasAttribute(REMOTE_ROW_ATTR) || row.hasAttribute(SYNTHETIC_ATTR) || !row.getAttribute) continue;
       if(row.classList && row.classList.contains('past')) continue;
       var name = row.getAttribute('data-name') || '';
       var needed = Boolean(model.collisions[name] || remoteNames[name]) || model.localBadgeAlways === true;
@@ -602,7 +630,7 @@
     var desired = model.remoteAgents || [];
     var desiredKeys = Object.create(null);
     var existingByKey = Object.create(null);
-    var existingRows = rosterEl.querySelectorAll('[' + SYNTHETIC_ATTR + '="1"]');
+    var existingRows = rosterEl.querySelectorAll('[' + REMOTE_ROW_ATTR + '="1"], [' + SYNTHETIC_ATTR + '="1"]');
     for(var e = 0; e < existingRows.length; e++){
       var existingKey = existingRows[e].getAttribute('data-peer-party-key');
       if(existingKey) existingByKey[existingKey] = existingRows[e];
@@ -628,7 +656,7 @@
       }
     }
 
-    var staleRows = rosterEl.querySelectorAll('[' + SYNTHETIC_ATTR + '="1"]');
+    var staleRows = rosterEl.querySelectorAll('[' + REMOTE_ROW_ATTR + '="1"], [' + SYNTHETIC_ATTR + '="1"]');
     for(var s = 0; s < staleRows.length; s++){
       var key = staleRows[s].getAttribute('data-peer-party-key');
       if(!desiredKeys[key] && typeof staleRows[s].remove === 'function') staleRows[s].remove();

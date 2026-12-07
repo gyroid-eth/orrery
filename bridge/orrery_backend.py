@@ -314,6 +314,7 @@ PROXY_ROUTES = {
     "/telemetry/spawn-workspace": ("/api/spawn-workspace", ("provider", "dir")),
     "/telemetry/suggest-name": ("/api/suggest-name", ("scientist", "choices")),
     "/telemetry/spawn-status": ("/api/spawn-status", ("name", "attempt_id", "mail_instance_id", "mail_agent_id")),
+    "/telemetry/peer-snapshot": ("/api/peer-snapshot", ()),
 }
 
 
@@ -2323,7 +2324,7 @@ async def send_error(
 # that overlap slow each other down). These pollers keep only in-flight work.
 CATALOG_PROXY_TIMEOUT = 20.0
 ACTION_ROSTER_PROXY_TIMEOUT = 12.0
-COALESCED_ROUTES = frozenset({"/telemetry/agents", "/telemetry/graph", "/telemetry/messages"})
+COALESCED_ROUTES = frozenset({"/telemetry/agents", "/telemetry/graph", "/telemetry/messages", "/telemetry/peer-snapshot"})
 
 
 async def fetch_proxied(
@@ -6896,6 +6897,7 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app.router.add_get("/telemetry/spawn-workspace", proxy_dashboard)
     app.router.add_get("/telemetry/suggest-name", proxy_dashboard)
     app.router.add_get("/telemetry/spawn-status", proxy_dashboard)
+    app.router.add_get("/telemetry/peer-snapshot", proxy_dashboard)
     app.router.add_get("/telemetry/skills", serve_skills)
     app.router.add_post("/telemetry/prompt-attachment", serve_prompt_attachment)
     app.router.add_post("/telemetry/prompt-routing-failure", log_unrouted_prompt)

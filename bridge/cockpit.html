@@ -7206,7 +7206,7 @@ function rosterIsLocal(agent){
 }
 function rosterProviderKey(agent){
   const alias={anthropic:'anthropic',claude:'anthropic','claude-code':'anthropic',
-    openai:'openai',codex:'openai',google:'google',gemini:'google',antigravity:'google',
+    openai:'openai',codex:'openai','codex-cli':'openai',google:'google',gemini:'google',antigravity:'google',
     deepseek:'deepseek',dsh:'deepseek','dsh-tui':'deepseek',alibaba:'qwen',zai:'glm','opencode-go':'opencode-go'};
   const provider=String(agent.provider||'').trim().toLowerCase();
   // Backend identity or explicit locality selects the local presentation.
@@ -9803,6 +9803,28 @@ function assignLineageHues(live){
    surface. They subscribe to 'oc:agents' / 'oc:mail' / 'oc:peer-*' events. */
 let peerAgentsRenderer=null;
 let peerObservedAgents=null;
+let peerSnapshotPoll=null;
+async function pollPeerSnapshot(){
+  const fixture=window.OrreryPeerFixture;
+  if(!fixture||!fixture.isEnabled()||window.OrreryDemo?.on){
+    fixture?.clearLiveSnapshot?.();
+    return;
+  }
+  try{
+    const response=await fetch('/telemetry/peer-snapshot',{cache:'no-store'});
+    if(!response.ok)return false;
+    const data=await response.json();
+    if(!fixture.isEnabled()||window.OrreryDemo?.on){
+      fixture.clearLiveSnapshot?.();
+      return;
+    }
+    if(data&&data.configured===true&&Array.isArray(data.machines)&&data.machines.length>0){
+      fixture.setLiveSnapshot?.(data);
+    }else if(data&&data.configured===false){
+      fixture.clearLiveSnapshot?.();
+    }
+  }catch(_){return false;/* keep last peer snapshot */}
+}
 function peerHasLiveLocalAgents(){
   if(Array.isArray(peerObservedAgents)&&peerObservedAgents.some(agent=>agent&&agent.name))return true;
   if(Array.isArray(currentAgents)&&currentAgents.some(agent=>agent&&agent.name&&agent.running!==false))return true;
@@ -9811,6 +9833,11 @@ function peerHasLiveLocalAgents(){
     .some(action=>action&&action.original&&action.original.name);
 }
 function peerLocalMachineName(fallback='Studio'){
+  const snap=window.OrreryPeerFixture?.visibleSnapshot?.();
+  if(snap&&snap.synthetic===false){
+    const localMachine=(snap.machines||[]).find(m=>m&&m.isLocal&&m.name);
+    if(localMachine)return String(localMachine.name);
+  }
   return peerHasLiveLocalAgents()?'This machine':String(fallback||'Studio');
 }
 function openPeerMailForParty(party){
@@ -9924,8 +9951,16 @@ document.addEventListener('oc:agents',event=>{
   syncPeerAgentsRoster(incoming||currentAgents);
 });
 document.addEventListener('oc:peer-preview-changed',()=>{
+  const enabled=Boolean(window.OrreryPeerFixture?.isEnabled());
+  if(!enabled||window.OrreryDemo?.on){
+    window.OrreryPeerFixture?.clearLiveSnapshot?.();
+  }else if(peerSnapshotPoll&&typeof peerSnapshotPoll.kick==='function'){
+    peerSnapshotPoll.kick();
+  }else{
+    void pollPeerSnapshot();
+  }
   syncPeerAgentsRoster();
-  if(window.OrreryPeerFixture?.isEnabled()&&typeof restorePeerDraftIfEmpty==='function'){
+  if(enabled&&typeof restorePeerDraftIfEmpty==='function'){
     restorePeerDraftIfEmpty();
   }
   if(typeof promptRecipients!=='undefined'&&promptRecipients&&typeof promptRecipients.update==='function')promptRecipients.update();
@@ -13347,13 +13382,14 @@ const agentsPoll=startPoll(pollAgents,3000,{whileHidden:true,hiddenMs:HIDDEN_AGE
 const graphPoll=soloSession?null:startPoll(pollGraph,6000,{whileHidden:()=>!lineageParent.size,hiddenMs:HIDDEN_GRAPH_MS});
 const mailPoll=soloSession?null:startPoll(pollMail,4000,{whileHidden:true});
 const mailStallPoll=soloSession?null:startPoll(pollMailStalls,10000);
+peerSnapshotPoll=soloSession?null:startPoll(pollPeerSnapshot,5000);
 if(!soloSession&&typeof startDesktopNotify==='function')void startDesktopNotify();
 const backendUpdatePoll=!soloSession&&typeof appInvoke==='function'&&appInvoke()
   ?startPoll(checkBackendUpdate,15000,{whileHidden:true,hiddenMs:60000}):null;
 function kickPolls(){
   if(soloSession){agentsPoll.kick();return;}
   graphPoll.kick().then(agentsPoll.kick); // lineage ready before first roster paint
-  mailPoll.kick();mailStallPoll.kick();backendUpdatePoll?.kick();
+  mailPoll.kick();mailStallPoll.kick();peerSnapshotPoll?.kick();backendUpdatePoll?.kick();
 }
 /* A hidden tab paints nothing, but its infinite animations still cost style
    work on every frame in some engines: `page-hidden` (see the stylesheet)

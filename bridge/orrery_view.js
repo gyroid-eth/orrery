@@ -111,7 +111,7 @@ function stateOf(agent){
   return String(agent.act_state||(agent.running?'activity unknown':'idle')).replaceAll('_',' ');
 }
 function roleOf(agent){
-  return String(agent&&agent.annot&&agent.annot.role||'').trim();
+  return String((agent&&agent.annot&&agent.annot.role)||(agent&&agent.role)||'').trim();
 }
 function modelOf(agent){
   return String(agent&&(agent.model_raw||agent.model||agent.cmd)||'agent').trim();
@@ -1653,10 +1653,11 @@ function measurePeerCaptions(agents,collidingNames,prefs,font,fontScale,compact)
     miniCaptionMeasure.font=`600 ${miniAppearance.nameSize*fontScale}px ${font}`;
     let width=miniCaptionMeasure.measureText(prefix+(agent.name||'')).width;
     if(miniAppearance.showRoles){
-      const role=roleOf(agent);
-      if(role){
+      const sub=(agent.isLocal===false&&agent.synthetic===false&&typeof agent.work_disp==='string'&&agent.work_disp.trim())
+        ||roleOf(agent);
+      if(sub){
         miniCaptionMeasure.font=`400 ${7.5*fontScale}px ${font}`;
-        width=Math.max(width,miniCaptionMeasure.measureText(role).width);
+        width=Math.max(width,miniCaptionMeasure.measureText(sub).width);
       }
     }
     const maxW=(compact?78:92)*fontScale;
@@ -1884,11 +1885,13 @@ function drawPeerMailEdge(layer,edge,fromNode,toNode,positions,dimensions,large,
     pathAttrs['data-child']=edge.childName||agentB.name;
   }
   const path=svgEl('path',pathAttrs);
-  const label=isLocalOnly
-    ?(isSpawn&&!edge.count
+  const label=isSpawn&&!edge.count
+    ?(isLocalOnly
       ?`Spawn link between ${agentA.name} and ${agentB.name}. Show mail between ${agentA.name} and ${agentB.name}`
-      :`Show mail between ${agentA.name} and ${agentB.name}`)
-    :`Show ${edge.count===1?'1 delivered Mail message':`${edge.count} delivered Mail messages`} between ${agentA.name} (${agentA.machine_name}) and ${agentB.name} (${agentB.machine_name})`;
+      :`Spawn link between ${agentA.name} and ${agentB.name} (${agentA.machine_name})`)
+    :(isLocalOnly
+      ?`Show mail between ${agentA.name} and ${agentB.name}`
+      :`Show ${edge.count===1?'1 delivered Mail message':`${edge.count} delivered Mail messages`} between ${agentA.name} (${agentA.machine_name}) and ${agentB.name} (${agentB.machine_name})`);
   const edgeKind=isSpawn?'spawn':(isLocalOnly?'local-mail':'peer-mail');
   const group=svgEl('g',{
     class:'orrery-mail-edge peer-mail-edge-group'+
@@ -1954,8 +1957,11 @@ function drawPeerMiniAgent(target,defs,node,dimensions,prefs,allAgents,colliding
   const fixture=peerFixture();
   const isRemote=agent.isLocal===false;
   const isLiveLocal=!isRemote&&agent.synthetic===false;
+  const isLiveRemote=isRemote&&agent.synthetic===false;
+  const isLiveAgent=isLiveLocal||isLiveRemote;
   const toneToken=(machine&&machine.tone_token)||(isRemote?'peer-a':'local');
   const action=isLiveLocal&&OC.pendingAgentAction?OC.pendingAgentAction(agent.name):'';
+  const workDisp=isLiveRemote&&typeof agent.work_disp==='string'?agent.work_disp.trim():'';
   const presenceUnknown=agent.presence_observed===false||agent.act_state==='unknown';
   const isOffline=agent.running===false;
   const presenceMuted=presenceUnknown||(isRemote&&isOffline);
@@ -2006,22 +2012,28 @@ function drawPeerMiniAgent(target,defs,node,dimensions,prefs,allAgents,colliding
     'data-machine-name':agent.machine_name,
     'data-tone-token':toneToken,
     'data-remote':isRemote?'1':'0',
-    'data-synthetic':isLiveLocal?'0':'1',
+    'data-synthetic':(isLiveLocal||agent.synthetic===false)?'0':'1',
     'aria-label':ariaLabel,
   };
   if(confirmStatus)groupAttrs['data-confirmation-status']=confirmStatus;
   const group=svgEl('g',groupAttrs);
   const title=svgEl('title');
+  const modelLabel=isLiveAgent&&agent.model?String(agent.model).trim():'';
+  const ctxPct=(isLiveAgent&&Number(agent.ctx_window)>0&&Number(agent.ctx_used)>=0)
+    ?`ctx ${Math.round((Number(agent.ctx_used)/Number(agent.ctx_window))*100)}%`:'';
   title.textContent=[
     `${agent.machine_glyph||''} ${agent.name} (${agent.machine_name})`.trim(),
     role,
+    workDisp,
+    modelLabel,
+    ctxPct,
     status,
     isRemote?'Mail only':'Local machine',
   ].filter(Boolean).join(' · ');
   group.appendChild(title);
-  if(isLiveLocal){
+  if(isLiveAgent){
     paintDecodeRing(group,agent,isWorking);
-    if(!large)OC.bindMiniAgentDetail?.(group);
+    if(isLiveLocal&&!large)OC.bindMiniAgentDetail?.(group);
   }
   group.addEventListener('click',()=>activatePeerAgent(agent,machine));
   group.addEventListener('keydown',event=>{
@@ -2046,7 +2058,7 @@ function drawPeerMiniAgent(target,defs,node,dimensions,prefs,allAgents,colliding
   initial.textContent=large?initials(agent.name):initialLetter(agent.name);
   face.appendChild(initial);
 
-  if(isLiveLocal&&defs){
+  if(isLiveAgent&&defs){
     const clipId=`peer-${large?'planet':'mini'}-portrait-${index}`;
     const clip=svgEl('clipPath',{id:clipId});
     clip.appendChild(svgEl('circle',{cx:x,cy:y,r:portraitRadius}));
@@ -2070,7 +2082,7 @@ function drawPeerMiniAgent(target,defs,node,dimensions,prefs,allAgents,colliding
     'shape-rendering':'geometricPrecision',
   }));
 
-  if(!isRemote){
+  if(!isRemote||isLiveRemote){
     face.appendChild(svgEl('circle',{
       class:'orrery-motion-ring mini-motion-ring',cx:x,cy:y,r:ringRadius+(large?4.5:2.7),
       pathLength:'100',
@@ -2129,7 +2141,7 @@ function drawPeerMiniAgent(target,defs,node,dimensions,prefs,allAgents,colliding
       face.appendChild(badge);
     });
   }
-  if(isLiveLocal){
+  if(isLiveAgent){
     const glyph=stateGlyph(agent);
     if(glyph)drawStateGlyph(face,{glyph,glyphStartedAt:performance.now(),x,y},large);
   }
@@ -2150,13 +2162,14 @@ function drawPeerMiniAgent(target,defs,node,dimensions,prefs,allAgents,colliding
   nameEl.textContent=showGlyphPrefix?`${agent.machine_glyph||''} ${agent.name}`.trim():agent.name;
   if(!large&&dimensions.nameSize)nameEl.style.setProperty('--mini-caption-name',dimensions.nameSize);
   text.appendChild(nameEl);
-  if(action||(role&&dimensions.showRoles!==false)){
+  const captionSub=action||workDisp||role;
+  if(action||(captionSub&&dimensions.showRoles!==false)){
     const roleEl=document.createElement('div');
     roleEl.className='orrery-caption-role';
     if(action){
       roleEl.classList.add('orrery-caption-action');
       OC.paintActionText(roleEl,`${action}…`,true);
-    }else roleEl.textContent=role;
+    }else roleEl.textContent=captionSub;
     text.appendChild(roleEl);
   }
   caption.appendChild(text);
@@ -2181,8 +2194,17 @@ function renderPeerMini({recenter=false}={}){
     :(miniMode==='orrery'?'hierarchy':'network');
   miniViewport.classList.toggle('orrery-mode',activeMode==='hierarchy');
 
-  const localContext=collectPeerLocalContext({useNetworkSubset:activeMode==='network'});
-  const snapshot=mailEffects.peerGraph.composePeerGraphSnapshot(rawSnapshot,localContext,fixture);
+  const isLivePeerNetwork=rawSnapshot.synthetic===false&&activeMode==='network';
+  const localContext=collectPeerLocalContext({useNetworkSubset:!isLivePeerNetwork&&activeMode==='network'});
+  let snapshot=mailEffects.peerGraph.composePeerGraphSnapshot(rawSnapshot,localContext,fixture);
+  if(isLivePeerNetwork&&typeof mailEffects.peerGraph.filterPeerGraphByDepth==='function'){
+    const localFocus=(miniFocusName&&(snapshot.agents||[]).find(a=>a&&a.isLocal&&a.name===miniFocusName))||null;
+    const selectedFocus=(peerSelectedPartyKey&&(snapshot.agents||[]).find(a=>a&&a.party_key===peerSelectedPartyKey))||null;
+    const focusKey=(localFocus&&localFocus.party_key)||(selectedFocus&&selectedFocus.party_key)||'';
+    if(focusKey){
+      snapshot=mailEffects.peerGraph.filterPeerGraphByDepth(snapshot,focusKey,miniNetworkDepth,fixture);
+    }
+  }
 
   const width=miniViewport.clientWidth||miniWidth,height=miniViewport.clientHeight||miniHeight;
   const resized=width!==miniWidth||height!==miniHeight;
