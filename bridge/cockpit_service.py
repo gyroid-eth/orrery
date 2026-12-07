@@ -9,6 +9,7 @@ from runtime_target import (
     INHERITED_SESSION_ENV,
     SESSION_CONDITIONAL_ENV,
     SESSION_MARKER_ENV,
+    child_codex_home,
 )
 CAPABILITY = "cockpit_clean_env_v1"
 RECORD = Path("runtime") / "cockpit-service.json"
@@ -18,7 +19,8 @@ def session_problem(environ=None):
     keys = list(INHERITED_SESSION_ENV)
     if any(key in env for key in SESSION_MARKER_ENV):
         keys += list(SESSION_CONDITIONAL_ENV)
-    return sorted(key for key in keys if key in env)
+    return sorted(key for key in keys if key in env
+                  and (key != "CODEX_HOME" or child_codex_home(env[key])))
 
 def write_service_record(home=None, *, pid=None, clean=None, environ=None):
     env = os.environ if environ is None else environ

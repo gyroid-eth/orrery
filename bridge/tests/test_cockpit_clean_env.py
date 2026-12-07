@@ -543,6 +543,8 @@ def test_start_cockpit_session_marker_ignores_parent_home(tmp_path):
         "AGENT_NAME": "SampleAgent",
         "CLAUDECODE": "1",
         "MCP_AGENT_MAIL_TOKEN": "secret",
+        "CHILD_REGISTRATION_TOKEN": "secret",
+        "CODEX_HOME": str(default_home / "runtime/child-agents/SampleAgent.codex-home"),
         "PARENT_AGENT": "SampleParent",
         "PROJECT_KEY": "/wrong/project",
         "PYTHONPATH": "/wrong/pythonpath",
@@ -598,6 +600,7 @@ def test_start_cockpit_keeps_explicit_settings_without_session_markers(tmp_path)
     inherited = {
         "AGENTSTACK_HOME": str(default_home),
         "PYTHONPATH": "/explicit/pythonpath",
+        "CODEX_HOME": "/explicit/codex-home",
         "AGENTSTACK_RUNTIME_MODE": "legacy",
         "AGENTSTACK_CLIENT_CONFIG": "/explicit/client.json",
         "AGENTSTACK_PROJECT_KEY": str(default_project),
@@ -620,6 +623,8 @@ def test_start_cockpit_keeps_explicit_settings_without_session_markers(tmp_path)
     assert backend_env["AGENTSTACK_PROJECT_KEY"] == str(default_project)
     assert backend_env["ORRERY_PROJECT_KEY"] == str(default_project)
     assert backend_env["TMUX_TMPDIR"] == str(default_tmux)
+    # The user's own Codex home is not a session value.
+    assert backend_env["CODEX_HOME"] == "/explicit/codex-home"
     assert first_python_env == "<unset>", "PYTHONPATH was still set at the first probe"
 
 

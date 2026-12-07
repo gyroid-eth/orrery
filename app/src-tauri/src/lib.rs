@@ -74,10 +74,10 @@ fn hotkey_candidates() -> [(&'static str, Shortcut); 3] {
 }
 
 #[cfg(not(windows))]
-const INHERITED_SESSION_ENV: [&str; 10] = [
+const INHERITED_SESSION_ENV: [&str; 12] = [
     "TMUX", "TMUX_PANE", "LC_ALL", "AGENT_NAME", "CLAUDECODE",
-    "MCP_AGENT_MAIL_TOKEN", "PARENT_AGENT", "PROJECT_KEY", "PYTHONPATH",
-    "VIRTUAL_ENV",
+    "MCP_AGENT_MAIL_TOKEN", "CHILD_REGISTRATION_TOKEN", "PARENT_AGENT",
+    "PROJECT_KEY", "PYTHONPATH", "VIRTUAL_ENV", "CODEX_HOME",
 ];
 #[cfg(not(windows))]
 const SESSION_MARKER_ENV: [&str; 3] = ["AGENT_NAME", "CLAUDECODE", "TMUX"];
@@ -103,12 +103,26 @@ fn inherited_session_removals(session_marker: bool) -> Vec<&'static str> {
     keys
 }
 
+// A Codex child's private home is temporary. A user's own CODEX_HOME is a real
+// setting, so only the two layouts the launcher creates are treated as
+// inherited: child-agents/<name>.codex-home and clients/<id>/providers/codex.
+#[cfg(not(windows))]
+fn is_child_codex_home(value: Option<&std::ffi::OsStr>) -> bool {
+    let Some(value) = value else { return false };
+    let text = value.to_string_lossy();
+    (text.ends_with(".codex-home") && text.rsplit('/').nth(1) == Some("child-agents"))
+        || (text.ends_with("/providers/codex") && text.rsplit('/').nth(3) == Some("clients"))
+}
+
 #[cfg(not(windows))]
 fn clean_inherited_env(command: &mut std::process::Command) {
     let session_marker = SESSION_MARKER_ENV
         .iter()
         .any(|key| std::env::var_os(key).is_some());
     for key in inherited_session_removals(session_marker) {
+        if key == "CODEX_HOME" && !is_child_codex_home(std::env::var_os(key).as_deref()) {
+            continue;
+        }
         command.env_remove(key);
     }
 }
@@ -1075,12 +1089,18 @@ mod tests {
     fn inherited_session_environment_is_removed_without_losing_saved_settings() {
         let plain = inherited_session_removals(false);
         for key in ["TMUX", "TMUX_PANE", "LC_ALL", "AGENT_NAME", "CLAUDECODE",
-                    "MCP_AGENT_MAIL_TOKEN", "PARENT_AGENT", "PROJECT_KEY",
-                    "PYTHONPATH", "VIRTUAL_ENV"] {
+                    "MCP_AGENT_MAIL_TOKEN", "CHILD_REGISTRATION_TOKEN",
+                    "PARENT_AGENT", "PROJECT_KEY", "PYTHONPATH", "VIRTUAL_ENV",
+                    "CODEX_HOME"] {
             assert!(plain.contains(&key), "{key} is not removed");
         }
         assert!(!plain.contains(&"AGENTSTACK_RUNTIME_MODE"));
         assert!(!plain.contains(&"TMUX_TMPDIR"));
+        assert!(is_child_codex_home(Some(std::ffi::OsStr::new(
+            "/x/runtime/child-agents/Sample.codex-home"))));
+        assert!(is_child_codex_home(Some(std::ffi::OsStr::new(
+            "/x/clients/abc/providers/codex"))));
+        assert!(!is_child_codex_home(Some(std::ffi::OsStr::new("/home/u/.codex"))));
 
         let session = inherited_session_removals(true);
         for key in ["AGENTSTACK_RUNTIME_MODE", "AGENTSTACK_FRESH_CLIENT_CONTEXT",
