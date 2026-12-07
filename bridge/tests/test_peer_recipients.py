@@ -1258,3 +1258,268 @@ def test_peer_recipient_desktop_and_phone_screenshots(cockpit):
     print("peer recipient screenshots:", desktop, phone, phone_narrow,
           "narrow chip:", narrow)
     assert desktop.is_file() and phone.is_file() and phone_narrow.is_file()
+
+
+def test_live_remote_parties_send_through_the_relay(cockpit):
+    """Live peers use the terminal relay; preflight runs before any local input."""
+    js, wait, client, _, _ = cockpit
+    stable_roster(js)
+    time.sleep(.4)
+    js(r"""window.__liveSnapshot={configured:true,machines:[
+        {id:'m-local',slug:'studio',name:'Studio',isLocal:true,shareable:true},
+        {id:'m-remote',slug:'workstation',name:'Workstation',isLocal:false,shareable:true},
+      ],agents:[
+        {name:'Atlas',agent_id:101,mail_agent_id:101,mail_instance_id:'inst-studio-01',machine_id:'m-local',
+         isLocal:true,shareable:true,program:'claude-code',running:true,act_state:'wait',
+         address_confirmation:{status:'local',confirmation_id:null,expires_at:null,receive_approved:true,wake_approved:true}},
+        {name:'Cipher',agent_id:201,mail_agent_id:201,mail_instance_id:'inst-remote-01',machine_id:'m-remote',
+         isLocal:false,shareable:true,program:'codex',running:true,act_state:'wait',
+         address_confirmation:{status:'confirmed',confirmation_id:'c',expires_at:null,receive_approved:true,wake_approved:true}},
+      ],messages:[]};
+      window.__relay=[];
+      window.__mode='ok';
+      const liveFetch=window.fetch;
+      window.fetch=async function(url,opts={}){
+        const text=String(url);
+        const reply=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json'}});
+        if(text.startsWith('/telemetry/peer-snapshot'))return reply(window.__liveSnapshot);
+        if(text.startsWith('/telemetry/prompt-attachment'))return reply({path:'./.orrery-input-files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.txt'});
+        const m=text.match(/\/telemetry\/peer-relay\/([^/]+)\/(.+)$/);
+        if(!m)return liveFetch(url,opts);
+        const body=opts.body?JSON.parse(opts.body):null;
+        window.__relay.push({machine:m[1],tail:m[2],method:opts.method||'GET',body});
+        if(m[2]==='view/terminal'){
+          if(window.__mode==='slow')await new Promise(resolve=>setTimeout(resolve,250));
+          if(window.__mode==='preflight')return reply({error:'mobile_relay_unavailable'},503);
+          return reply({epoch:'e1',supported:'fresh-managed-pane'});
+        }
+        if(m[2]==='view/terminal/targets')return reply({targets:[{choice:'c1'}]});
+        if(m[2]==='view/terminal/preview')return reply({target:{revision:'r1'},text:''});
+        if(m[2]==='view/terminal/prepare')return reply({intent:'i1',confirmation:'ok'});
+        if(m[2]==='view/terminal/file')return reply({path:'./.orrery-input-files/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.txt'});
+        if(m[2]==='view/terminal/commit'){
+          if(window.__mode==='commitfail')return reply({ok:false,state:'refused',error:'refused'},409);
+          return reply({ok:true,state:'accepted'});
+        }
+        return reply({});
+      };
+      OrreryPeerFixture.setLiveSnapshot(window.__liveSnapshot);
+      OrreryPeerFixture.setEnabled(true);
+      window.__remoteCipher=()=>OrreryPromptRecipients.buildCandidates(currentAgents||[],OrreryPeerFixture)
+        .find(a=>a.name==='Cipher'&&a.isLocal===false);""")
+    wait("OrreryPeerFixture.isLiveMode()")
+
+    # A single live remote recipient still takes the relay path and says "Sent to".
+    js("""(() => {
+      var remote=window.__remoteCipher();
+      promptRecipients.set([remote]);
+      promptInput.value='Live remote note';
+      promptInput.dispatchEvent(new Event('input'));
+      promptSendBtn.click();
+    })()""")
+    wait("promptInput.value===''&&!promptBusy")
+    first = js("""({toast:toastEl.textContent,selected:promptRecipients.selectedParties().length,
+      commits:window.__relay.filter(r=>r.tail==='view/terminal/commit').length})""")
+    assert first["selected"] == 0
+    assert first["commits"] == 1
+    assert first["toast"] == "Sent to Cipher@workstation"
+
+    # One local plus one remote: one local submit and one relay commit.
+    js("""rosterAnnotationEpoch++;currentAgents=[
+        {name:'Atlas',running:true,act_state:'wait',program:'claude-code',category:'agent',annot:{role:'Release planner'},mail_instance_id:'inst-studio-01',mail_agent_id:101}];
+      createPane('Atlas',{paneId:'%970',windowId:'@970',width:80,height:20});
+      setActive('%970');
+      window.packets=[];
+      window.send=function(packet){packets.push(packet);
+        if(packet.type==='submit-prompt')queueMicrotask(()=>handle({type:'input-ack',paneId:packet.paneId,id:packet.inputAck,status:'accepted'}));
+        return true;};""")
+    js("""(() => {
+      var remote=window.__remoteCipher();
+      promptRecipients.set(['Atlas',remote]);
+      window.__mixedPin=promptRecipientPins.get('Atlas');
+      promptInput.value='Live mixed note';
+      promptInput.dispatchEvent(new Event('input'));
+      promptSendBtn.click();
+    })()""")
+    wait("!promptBusy&&promptInput.value===''&&window.__relay.filter(r=>r.tail==='view/terminal/commit').length===2")
+    mixed = js("""({toast:toastEl.textContent,selected:promptRecipients.selectedParties().length,
+      packets:packets.map(p=>({type:p.type,data:p.data})),
+      pin:window.__mixedPin,
+      commits:window.__relay.filter(r=>r.tail==='view/terminal/commit').length})""")
+    assert mixed["selected"] == 0
+    assert [p["type"] for p in mixed["packets"]].count("submit-prompt") == 1
+    assert mixed["commits"] == 2
+    assert "Cipher@workstation" in mixed["toast"] and "Atlas" in mixed["toast"]
+    assert mixed["pin"]["mail_instance_id"] == "inst-studio-01"
+    assert "Also sent to Cipher@workstation" in [
+        p["data"] for p in mixed["packets"] if p["type"] == "submit-prompt"][0]
+
+    # Preflight refusal sends nothing: no local input and no relay commit.
+    js("""window.__mode='preflight';
+      promptRecipients.set(['Atlas',window.__remoteCipher()]);
+      promptInput.value='Preflight refused note';
+      promptInput.dispatchEvent(new Event('input'));
+      window.__toastBefore=toastEl.textContent;
+      window.__packetsBefore=packets.length;
+      window.__commitsBefore=window.__relay.filter(r=>r.tail==='view/terminal/commit').length;
+      promptSendBtn.click();""")
+    wait("toastEl.textContent!==window.__toastBefore&&toastEl.textContent.includes('Not sent to')")
+    preflight = js("""({draft:promptInput.value,selected:promptRecipients.selectedParties().length,
+      packets:packets.length,commits:window.__relay.filter(r=>r.tail==='view/terminal/commit').length,
+      toast:toastEl.textContent})""")
+    assert preflight["draft"] == "Preflight refused note"
+    assert preflight["selected"] == 2
+    assert preflight["packets"] == js("window.__packetsBefore")
+    assert preflight["commits"] == js("window.__commitsBefore")
+
+    # A failed commit keeps the draft and only the remote recipient; retry skips local.
+    js("""window.__mode='commitfail';
+      promptInput.value='Commit fail note';
+      promptInput.dispatchEvent(new Event('input'));
+      window.__packetsBefore=packets.length;
+      window.__commitsBefore=window.__relay.filter(r=>r.tail==='view/terminal/commit').length;
+      promptSendBtn.click();""")
+    wait("!promptBusy&&window.__relay.filter(r=>r.tail==='view/terminal/commit').length===window.__commitsBefore+1&&promptInput.value==='Commit fail note'")
+    failed = js("""({draft:promptInput.value,
+      recipients:promptRecipients.selectedParties().map(p=>({name:p.name,local:p.isLocal!==false})),
+      packets:packets.length,toast:toastEl.textContent})""")
+    assert failed["draft"] == "Commit fail note"
+    assert failed["recipients"] == [{"name": "Cipher", "local": False}]
+    assert failed["packets"] == js("window.__packetsBefore") + 1
+    assert "Not sent to" in failed["toast"] and "Draft kept." in failed["toast"]
+
+    js("""window.__mode='ok';
+      window.__packetsBefore=packets.length;
+      promptSendBtn.click();""")
+    wait("!promptBusy&&promptInput.value===''")
+    retry = js("({packets:packets.length,toast:toastEl.textContent})")
+    assert retry["packets"] == js("window.__packetsBefore")
+    assert "Cipher@workstation" in retry["toast"]
+
+    # Slow preflight: two Enters still send once.
+    js("""window.__mode='slow';
+      var remote=window.__remoteCipher();
+      promptRecipients.set([]);promptRecipients.set(['Atlas',remote]);
+      promptInput.value='Double enter note';promptInput.dispatchEvent(new Event('input'));
+      window.__commitsBefore=window.__relay.filter(r=>r.tail==='view/terminal/commit').length;
+      window.__packetsBefore=packets.length;
+      promptSendBtn.click();promptSendBtn.click();""")
+    wait("!promptBusy&&promptInput.value===''")
+    double = js("""({packets:packets.length,commits:window.__relay.filter(r=>r.tail==='view/terminal/commit').length,
+      toast:toastEl.textContent})""")
+    assert double["commits"] == js("window.__commitsBefore") + 1
+    assert double["packets"] == js("window.__packetsBefore") + 1
+    assert "Cipher@workstation" in double["toast"] and "Atlas" in double["toast"]
+
+    # A local exception is a failed local recipient, not a silent success.
+    js("""window.__mode='ok';
+      window.__realBackend=beginBackendOperation;
+      beginBackendOperation=async()=>{throw new Error('fixture failure')};
+      var remote=window.__remoteCipher();
+      promptRecipients.set([]);promptRecipients.set(['Atlas',remote]);
+      promptInput.value='Local exception note';promptInput.dispatchEvent(new Event('input'));
+      window.__commitsBefore=window.__relay.filter(r=>r.tail==='view/terminal/commit').length;
+      window.__packetsBefore=packets.length;
+      promptSendBtn.click();""")
+    wait("!promptBusy&&toastEl.textContent.includes('Not sent to Atlas')")
+    exception = js("""({draft:promptInput.value,
+      recipients:promptRecipients.selectedParties().map(p=>p.name),
+      packets:packets.length,toast:toastEl.textContent})""")
+    assert exception["draft"] == "Local exception note"
+    assert exception["recipients"] == ["Atlas"]
+    assert exception["packets"] == js("window.__packetsBefore")
+    assert js("window.__relay.filter(r=>r.tail==='view/terminal/commit').length") == js("window.__commitsBefore") + 1
+    js("beginBackendOperation=window.__realBackend")
+
+    # The guard's "send as typed" bypasses both the local and the remote warning.
+    js("""window.__mode='ok';
+      var remote=window.__remoteCipher();
+      promptRecipients.set([]);promptRecipients.set(['Atlas',remote]);
+      promptInput.value='/logout';promptInput.dispatchEvent(new Event('input'));
+      window.__commitsBefore=window.__relay.filter(r=>r.tail==='view/terminal/commit').length;
+      window.__packetsBefore=packets.length;
+      promptSendBtn.click();""")
+    wait("!sendGuard.hidden")
+    js("sendGuardRaw.click()")
+    wait("!promptBusy&&promptInput.value===''")
+    bypass = js("""({packets:packets.length,commits:window.__relay.filter(r=>r.tail==='view/terminal/commit').length,
+      toast:toastEl.textContent})""")
+    assert bypass["packets"] == js("window.__packetsBefore") + 1
+    assert bypass["commits"] == js("window.__commitsBefore") + 1
+    assert "Cipher@workstation" in bypass["toast"] and "Atlas" in bypass["toast"]
+
+    # References and attachments reach the remote relay; a failed remote keeps both.
+    js("""window.__mode='ok';window.__relay=[];packets.length=0;
+      readerReply={compose:()=>'',guard:()=>()=>true,version:1,
+        document:{agent:'Atlas',path:'/doc.md',heading:'',text:'quoted text'},
+        clear:()=>{readerReply=null;}};
+      var remote=window.__remoteCipher();
+      promptRecipients.set([]);promptRecipients.set(['Atlas',remote]);
+      promptInput.value='Mixed attach note';promptInput.dispatchEvent(new Event('input'));
+      promptFiles.add([new File(['payload'],'build.log',{type:'text/plain'})]);""")
+    wait("!promptFiles.pending")
+    js("promptSendBtn.click()")
+    wait("!promptBusy&&promptInput.value===''")
+    attached = js("""({relay:window.__relay,packets:packets.map(p=>({type:p.type,data:p.data})),
+      entries:promptFiles.entries.length,quote:readerReply&&readerReply.document?true:false,
+      toast:toastEl.textContent})""")
+    remote_text = next(item["body"].get("text", "") for item in attached["relay"]
+                       if item["tail"] == "view/terminal/prepare")
+    local_text = next(item["data"] for item in attached["packets"] if item["type"] == "submit-prompt")
+    assert "Reference: Atlas" in remote_text and "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" in remote_text
+    assert "Reference: Atlas" in local_text and "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" in local_text
+    assert attached["entries"] == 0 and attached["quote"] is False
+
+    js("""window.__mode='commitfail';
+      readerReply={compose:()=>'',guard:()=>()=>true,version:1,
+        document:{agent:'Atlas',path:'/doc.md',heading:'',text:'quoted text'},
+        clear:()=>{readerReply=null;}};
+      var remote=window.__remoteCipher();
+      promptRecipients.set([]);promptRecipients.set(['Atlas',remote]);
+      promptInput.value='Mixed attach retry';promptInput.dispatchEvent(new Event('input'));
+      promptFiles.add([new File(['payload'],'build.log',{type:'text/plain'})]);""")
+    wait("!promptFiles.pending")
+    js("promptSendBtn.click()")
+    wait("!promptBusy&&toastEl.textContent.includes('Draft kept.')")
+    kept = js("""({draft:promptInput.value,entries:promptFiles.entries.length,
+      quote:readerReply&&readerReply.document?true:false,
+      recipients:promptRecipients.selectedParties().map(p=>({name:p.name,local:p.isLocal!==false}))})""")
+    assert kept["draft"] == "Mixed attach retry"
+    assert kept["entries"] == 1
+    assert kept["quote"] is True
+    assert kept["recipients"] == [{"name": "Cipher", "local": False}]
+
+    # Attachment-only success clears the attachment even when the body is empty.
+    js("""window.__mode='ok';readerReply=null;
+      promptFiles.clear();
+      var remote=window.__remoteCipher();
+      promptRecipients.set([]);promptRecipients.set(['Atlas',remote]);
+      promptInput.value='';promptInput.dispatchEvent(new Event('input'));
+      promptFiles.add([new File(['payload'],'only.log',{type:'text/plain'})]);""")
+    wait("!promptFiles.pending")
+    js("promptSendBtn.click()")
+    wait("!promptBusy&&promptFiles.entries.length===0")
+    only = js("""({entries:promptFiles.entries.length,draft:promptInput.value,
+      toast:toastEl.textContent})""")
+    assert only["entries"] == 0 and only["draft"] == ""
+    assert "Cipher@workstation" in only["toast"] and "Atlas" in only["toast"]
+
+
+def test_local_pins_keep_the_selected_identity_after_a_same_name_swap(cockpit):
+    """A selected local keeps its pin when a same-named agent replaces it."""
+    js, wait, client, _, _ = cockpit
+    stable_roster(js)
+    js("""currentAgents=[
+      {name:'Atlas',running:true,program:'claude-code',mail_instance_id:'inst-studio-01',mail_agent_id:101,created:1},
+      {name:'Beacon',running:true,program:'codex',mail_instance_id:'inst-studio-01',mail_agent_id:102,created:2}];
+      promptRecipients.set(['Atlas']);""")
+    wait("promptRecipientPins.size===1")
+    first = js("promptRecipientPins.get('Atlas')")
+    assert first["mail_agent_id"] == 101 and first["created"] == 1
+    js("""currentAgents=[
+      {name:'Atlas',running:true,program:'claude-code',mail_instance_id:'inst-studio-01',mail_agent_id:999,created:9},
+      {name:'Beacon',running:true,program:'codex',mail_instance_id:'inst-studio-01',mail_agent_id:102,created:2}];
+      promptRecipients.set(['Atlas','Beacon']);""")
+    after = js("promptRecipientPins.get('Atlas')")
+    assert after["mail_agent_id"] == 101 and after["created"] == 1
+    assert js("promptRecipientPins.get('Beacon').mail_agent_id") == 102

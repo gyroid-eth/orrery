@@ -14908,9 +14908,10 @@ function clearSentDraft(text,{recordHistory=true}={}){
   else{histIndex=-1;histDraft='';}
   promptInput.value='';readerReply?.clear();promptFiles.clear();saveDraft();closeSlashMenu();promptRecipients.close();
 }
-async function sendPreparedPrompt(records,draft,compose,stillValid,entries,explicit,documentQuote,steerTarget){
+async function sendPreparedPrompt(records,draft,compose,stillValid,entries,explicit,documentQuote,steerTarget,options={}){
   const clip=document.getElementById('promptClip');
   const connection=socket;
+  const manageDraft=options.manageDraft!==false;
   const draftRevision=promptDraftRevision,referenceVersion=readerReply?.version??0;
   const recipientRevision=promptRecipientRevision;
   const recipientsUnchanged=()=>promptRecipientRevision===recipientRevision;
@@ -14982,6 +14983,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         if(formatted&&inspectPrompt(text,record.vocabulary)){problem='Invalid document reply';continue;}
         receipt=trackPrompt(target,text,formatted?formatted.prefix+record.draft:compose(record.draft,record),entries,records.length===1);
         const onLate=late=>{
+          if(!manageDraft)return;
           if(records.length!==1||(late.status!=='accepted'&&late.status!=='sent'))return;
           if(steerTarget){
             const names=promptRecipients.names;
@@ -15033,30 +15035,35 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
       refused.length?'Not sent to '+names(refused):'',
       unknown.length?'Delivery unconfirmed for '+names(unknown):'',
     ].filter(Boolean).join(' · ');
-    showToast(summary,Boolean(refused.length||unknown.length),7000);
-    if(summary.length>70)toastEl.classList.add('multiline');
+    if(!options.quiet){
+      showToast(summary,Boolean(refused.length||unknown.length),7000);
+      if(summary.length>70)toastEl.classList.add('multiline');
+    }
     if(refused.length||unknown.length){
       // Read the composer before the refusal pins the recipients below, which
       // advances the recipient revision and would make ownsDraft() false.
       const steerRefused=refused.filter(record=>record.steer);
       const canQueue=steerRefused.length===1&&steerRefused[0].name===activeSession()&&ownsDraft();
-      if(explicit&&recipientsUnchanged())promptRecipients.set(results.filter(record=>record.status!=='accepted').map(record=>record.name));
-      if(sent.length)pushPromptHistory(draft);
+      if(manageDraft&&explicit&&recipientsUnchanged())promptRecipients.set(results.filter(record=>record.status!=='accepted').map(record=>record.name));
+      if(manageDraft&&sent.length)pushPromptHistory(draft);
       // Delivery is not "nothing happened": keep the text, but mark it and keep
       // the same text from going out again by reflex.
       if(unknown.length)markUnconfirmedSend(draft,unknown,steerTarget);
       if(refused.length)showRefusalNotice(refused,steerRefused.length>0,canQueue);
     }else{
       hideUnconfirmedSend();hideRefusalNotice();
-      if(ownsDraft()){promptRecipients.set([]);clearSentDraft(draft);}
+      if(manageDraft&&ownsDraft()){promptRecipients.set([]);clearSentDraft(draft);}
     }
     sent.forEach(({receipt})=>receipt?.publish(sent.length));
   }catch(error){
     showToast(String(error?.message||error),true);
   }finally{
     release?.();
-    promptBusy=false;promptSteerPending=false;promptInput.readOnly=false;clip.disabled=false;promptCard.refresh();
+    if(!options.holdBusy){
+      promptBusy=false;promptSteerPending=false;promptInput.readOnly=false;clip.disabled=false;promptCard.refresh();
+    }
   }
+  return manageDraft?undefined:results;
 }
 function releaseComposerTarget(name){
   const wasDetached=composerAttaching.get(name);
@@ -15147,6 +15154,75 @@ async function uploadRemoteAttachments(tab,entries,session){
   }
   return paths;
 }
+async function relayRemotePrompt(tab,{draft,entries=[],wantsSteer=false,documentQuote=null,session=null,vocabulary=null,prefix=''}={}){
+  const vocab=vocabulary||{program:programForRecord(tab.agent),key:'program='+programForRecord(tab.agent)};
+  let receipt=null,committed=false,response=null,payload=null,responseReceived=false;
+  try{
+    const active=session||await acquireRemoteTerminalSession(tab,wantsSteer);
+    const paths=entries.length?await uploadRemoteAttachments(tab,entries,active):[];
+    const claude=vocab.program==='claude';
+    const references=paths.map(path=>(claude?'@':'')+path).join('\n')+(claude&&paths.at(-1)?.startsWith('./')?' ':'');
+    const plain=readerReply?.compose('')||'';
+    const rawBody=[wantsSteer?draft.trim():draft,references].filter(Boolean).join('\n\n');
+    const formatted=documentQuote?OrreryConversationDocument.formatQuote(documentQuote,rawBody):null;
+    if(documentQuote&&!formatted)throw new Error('The quote and input do not fit');
+    const bodyText=formatted?formatted.prefix+rawBody:(plain+prefix+rawBody).replace(/^(\/[\p{L}\p{N}_.:-]+)[ \t]+$/u,'$1');
+    const displayText=formatted?formatted.prefix+draft:plain+prefix+draft;
+    receipt=trackPrompt({session:tab.key},bodyText,displayText,entries,true);
+    const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine);
+    const steerHeaders=wantsSteer?{'X-Orrery-Steer':'1','X-ORRERY-Mobile-Steer':'1'}:{};
+    const jsonHeaders={'Content-Type':'application/json',...steerHeaders};
+    if(active.mode==='mobile_input'){
+      const prepRes=await fetch(base+'/view/terminal/prepare',{
+        method:'POST',headers:jsonHeaders,cache:'no-store',
+        body:JSON.stringify({epoch:active.epoch,choice:active.choice,revision:active.revision,text:bodyText,...(wantsSteer?{mode:'steer'}:{})}),
+      });
+      const prepPayload=await prepRes.json().catch(()=>null);
+      if(prepRes.status===404){
+        const op=wantsSteer?'steer':'commit';
+        committed=true;
+        response=await fetch(base+'/view/terminal/'+op,{
+          method:'POST',headers:jsonHeaders,cache:'no-store',
+          body:JSON.stringify({agent:tab.name,text:bodyText,...(wantsSteer?{mode:'steer'}:{})}),
+        });
+        responseReceived=true;
+        payload=await response.json().catch(()=>null);
+      }else if(!prepRes.ok||!prepPayload?.intent){
+        const code=prepPayload?.error||(prepRes.status===503?'mobile_relay_unavailable':'prepare_failed');
+        throw Object.assign(new Error(remoteRelayErrorMessage(code,prepRes.status,tab)),{code,status:prepRes.status});
+      }else{
+        committed=true;
+        response=await fetch(base+'/view/terminal/commit',{
+          method:'POST',headers:jsonHeaders,cache:'no-store',
+          body:JSON.stringify({epoch:active.epoch,intent:prepPayload.intent,confirmation:prepPayload.confirmation}),
+        });
+        responseReceived=true;
+        payload=await response.json().catch(()=>null);
+      }
+    }else{
+      const op=wantsSteer?'steer':'commit';
+      committed=true;
+      response=await fetch(base+'/view/terminal/'+op,{
+        method:'POST',headers:jsonHeaders,cache:'no-store',
+        body:JSON.stringify({agent:tab.name,text:bodyText,...(wantsSteer?{mode:'steer'}:{})}),
+      });
+      responseReceived=true;
+      payload=await response.json().catch(()=>null);
+    }
+    if(!response.ok||payload?.ok===false||payload?.state==='refused'){
+      const code=payload?.error||payload?.state||(response.status===503?'mobile_relay_unavailable':'refused');
+      throw Object.assign(new Error(remoteRelayErrorMessage(code,response.status,tab)),
+        {code,status:response.status,refused:payload?.state==='refused'});
+    }
+    return {ok:true,session:active,receipt,bodyText,displayText};
+  }catch(error){
+    receipt?.cancel();
+    if(error&&typeof error==='object'){error.committed=committed;error.lost=committed&&!responseReceived;}
+    return {ok:false,error,message:error?.message||String(error||'Could not send.'),
+      code:error?.code||'remote_send_failed',status:error?.status,refused:error?.refused===true,
+      committed,lost:committed&&!responseReceived};
+  }
+}
 async function sendRemoteTabPrompt(tab,{draft,entries,wantsSteer,documentQuote,bypassGuard}){
   const clip=document.getElementById('promptClip');
   const vocab=composerVocabulary(tab.key);
@@ -15163,81 +15239,142 @@ async function sendRemoteTabPrompt(tab,{draft,entries,wantsSteer,documentQuote,b
   };
   promptBusy=true;promptSteerPending=Boolean(wantsSteer);promptInput.readOnly=true;clip.disabled=true;promptCard.refresh();
   promptRecipients.close();closeSlashMenu();hideRefusalNotice();
-  let receipt=null,committed=false;
   try{
-    const session=await acquireRemoteTerminalSession(tab,wantsSteer);
-    const paths=entries.length?await uploadRemoteAttachments(tab,entries,session):[];
-    const claude=vocab.program==='claude';
-    const references=paths.map(path=>(claude?'@':'')+path).join('\n')+(claude&&paths.at(-1)?.startsWith('./')?' ':'');
-    const plain=readerReply?.compose('')||'';
-    const rawBody=[wantsSteer?draft.trim():draft,references].filter(Boolean).join('\n\n');
-    const formatted=documentQuote?OrreryConversationDocument.formatQuote(documentQuote,rawBody):null;
-    if(documentQuote&&!formatted)throw new Error('The quote and input do not fit');
-    const bodyText=formatted?formatted.prefix+rawBody:(plain+rawBody).replace(/^(\/[\p{L}\p{N}_.:-]+)[ \t]+$/u,'$1');
-    const displayText=formatted?formatted.prefix+draft:plain+draft;
-    receipt=trackPrompt({session:tab.key},bodyText,displayText,entries,true);
-    const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine);
-    const steerHeaders=wantsSteer?{'X-Orrery-Steer':'1','X-ORRERY-Mobile-Steer':'1'}:{};
-    const jsonHeaders={'Content-Type':'application/json',...steerHeaders};
-    let response=null,payload=null;
-    if(session.mode==='mobile_input'){
-      const prepRes=await fetch(base+'/view/terminal/prepare',{
-        method:'POST',headers:jsonHeaders,cache:'no-store',
-        body:JSON.stringify({epoch:session.epoch,choice:session.choice,revision:session.revision,text:bodyText,...(wantsSteer?{mode:'steer'}:{})}),
-      });
-      const prepPayload=await prepRes.json().catch(()=>null);
-      if(prepRes.status===404){
-        const op=wantsSteer?'steer':'commit';
-        committed=true;
-        response=await fetch(base+'/view/terminal/'+op,{
-          method:'POST',headers:jsonHeaders,cache:'no-store',
-          body:JSON.stringify({agent:tab.name,text:bodyText,...(wantsSteer?{mode:'steer'}:{})}),
-        });
-        payload=await response.json().catch(()=>null);
-      }else if(!prepRes.ok||!prepPayload?.intent){
-        const code=prepPayload?.error||(prepRes.status===503?'mobile_relay_unavailable':'prepare_failed');
-        throw Object.assign(new Error(remoteRelayErrorMessage(code,prepRes.status,tab)),{code,status:prepRes.status});
-      }else{
-        committed=true;
-        response=await fetch(base+'/view/terminal/commit',{
-          method:'POST',headers:jsonHeaders,cache:'no-store',
-          body:JSON.stringify({epoch:session.epoch,intent:prepPayload.intent,confirmation:prepPayload.confirmation}),
-        });
-        payload=await response.json().catch(()=>null);
-      }
-    }else{
-      const op=wantsSteer?'steer':'commit';
-      committed=true;
-      response=await fetch(base+'/view/terminal/'+op,{
-        method:'POST',headers:jsonHeaders,cache:'no-store',
-        body:JSON.stringify({agent:tab.name,text:bodyText,...(wantsSteer?{mode:'steer'}:{})}),
-      });
-      payload=await response.json().catch(()=>null);
-    }
-    if(!response.ok||payload?.ok===false||payload?.state==='refused'){
-      const code=payload?.error||payload?.state||(response.status===503?'mobile_relay_unavailable':'refused');
-      throw Object.assign(new Error(remoteRelayErrorMessage(code,response.status,tab)),
-                          {code,status:response.status,refused:payload?.state==='refused'});
-    }
+    const result=await relayRemotePrompt(tab,{draft,entries,wantsSteer,documentQuote,vocabulary:vocab});
+    if(!result.ok)throw Object.assign(result.error instanceof Error?result.error:new Error(result.message),result);
     setRemoteTabStatus(tab,'remote','');
     hideUnconfirmedSend();hideRefusalNotice();
     if(ownsDraft()){clearSentDraft(draft);}
-    receipt.publish(1);
+    result.receipt.publish(1);
     showToast((wantsSteer?'Terminal accepted for ':'Sent to ')+tab.key);
     void conversationView.refresh();
     if(remoteTerminalVisible(tab.key))void pollRemoteTerminal(tab);
   }catch(error){
-    receipt?.cancel();
     const msg=error?.message||'Could not send to remote agent.';
     const code=error?.code||'remote_send_failed';
-    if(error?.status===503||error?.status===404){
-      setRemoteTabStatus(tab,'offline',msg);
-    }
+    if(error?.status===503||error?.status===404)setRemoteTabStatus(tab,'offline',msg);
     showToast(msg,true,7000);
     // Only a definite refusal still on the same remote tab and draft offers
     // the Queue retry; a lost response may already have been delivered.
-    const canQueue=wantsSteer&&(!committed||error?.refused===true)&&ownsDraft();
+    const canQueue=wantsSteer&&(!error?.committed||error?.refused===true)&&ownsDraft();
     showRefusalNotice([{name:tab.key,reason:code}],wantsSteer,canQueue);
+  }finally{
+    promptBusy=false;promptSteerPending=false;promptInput.readOnly=false;clip.disabled=false;promptCard.refresh();
+  }
+}
+function remoteTabForParty(party){
+  const meta=remoteMachineRecordFor(party);
+  return {key:remoteTabKeyOf(party),name:remoteBaseNameOf(party),machine:meta.slug,
+    machineName:meta.name,machineTone:meta.tone,machineGlyph:meta.glyph,machineColor:meta.color,
+    machineOffline:meta.offline,agent:party,party:party.party||null,partyKey:party.party_key||''};
+}
+function remoteVocabulary(tab){
+  const program=programForRecord(tab.agent);
+  return {program,key:'program='+program};
+}
+async function preflightRemoteTabs(tabs){
+  const sessions=[];
+  for(const tab of tabs){
+    try{sessions.push(await acquireRemoteTerminalSession(tab));}
+    catch(error){
+      if(error&&typeof error==='object'&&!error.recipient)error.recipient=tab.key;
+      throw error;
+    }
+  }
+  return sessions;
+}
+async function relayRemoteBatch(tabs,sessions,payload,prefixFor=null){
+  const results=[];
+  for(let i=0;i<tabs.length;i++){
+    try{
+      const result=await relayRemotePrompt(tabs[i],{...payload,session:sessions[i],
+        prefix:prefixFor?prefixFor(tabs[i]):''});
+      results.push(result.ok?{ok:true,tab:tabs[i],receipt:result.receipt}:{ok:false,tab:tabs[i],...result});
+    }catch(error){
+      results.push({ok:false,tab:tabs[i],message:error?.message||'Could not send.',
+        code:error?.code||'remote_send_failed',status:error?.status,
+        committed:Boolean(error?.committed),lost:Boolean(error?.lost)});
+    }
+  }
+  return results;
+}
+function showLivePreflightRefusal(error){
+  const who=error?.recipient?error.recipient+': ':'';
+  showToast('Not sent to '+who+(error?.message||'remote terminal unavailable')+' Draft kept.',true,7000);
+}
+function finishLiveSend(draft,localResults,remoteResults,localNames){
+  const local=Array.isArray(localResults)?localResults:[];
+  const byName=new Map(local.filter(result=>result&&result.name).map(result=>[result.name,result]));
+  const expected=Array.isArray(localNames)?localNames:[...byName.keys()];
+  const localOutcomes=expected.map(name=>byName.get(name)||{name,status:'refused',problem:'Could not prepare the prompt'});
+  const failedLocal=localOutcomes.filter(result=>result.status!=='accepted');
+  const sentLocal=localOutcomes.filter(result=>result.status==='accepted').map(result=>result.name);
+  const failedRemote=remoteResults.filter(result=>!result.ok);
+  const sent=[
+    ...remoteResults.filter(result=>result.ok).map(result=>result.tab.key),
+    ...sentLocal,
+  ];
+  const failed=[
+    ...failedLocal.map(result=>result.name+' ('+(result.problem||'Delivery unconfirmed')+')'),
+    ...failedRemote.map(result=>result.tab.key+' ('+(result.lost?'Delivery unconfirmed':(result.message||'Send failed')).replace(/\.$/,'')+')'),
+  ];
+  const summary=[sent.length?'Sent to '+sent.join(', '):'',failed.length?'Not sent to '+failed.join(', '):'']
+    .filter(Boolean).join(' \u00b7 ');
+  showToast(failed.length?summary+'. Draft kept.':summary,failed.length>0,7000);
+  if(failed.length){
+    promptRecipients.set([...failedLocal.map(result=>result.name),...failedRemote.map(result=>result.tab.agent)]);
+    saveDraft();
+  }else{
+    clearSentDraft(draft);
+    promptRecipients.set([]);
+  }
+  remoteResults.filter(result=>result.ok).forEach(result=>result.receipt?.publish(1));
+  if(remoteResults.some(result=>result.ok))void conversationView.refresh();
+}
+async function sendLiveRemoteOnly({draft,entries,documentQuote,parties,bypassGuard=false}){
+  const tabs=parties.map(remoteTabForParty);
+  if(!bypassGuard&&!documentQuote){
+    for(const tab of tabs){
+      const verdict=inspectPrompt(draft,remoteVocabulary(tab));
+      if(verdict){showSendGuard(verdict);return;}
+    }
+  }
+  const clip=document.getElementById('promptClip');
+  promptBusy=true;promptSteerPending=false;promptInput.readOnly=true;clip.disabled=true;promptCard.refresh();
+  promptRecipients.close();closeSlashMenu();hideRefusalNotice();
+  try{
+    let sessions;
+    try{sessions=await preflightRemoteTabs(tabs);}
+    catch(error){showLivePreflightRefusal(error);return;}
+    const labels=tabs.map(tab=>tab.key),mode=promptRecipients.visibility;
+    const results=await relayRemoteBatch(tabs,sessions,{draft,entries,documentQuote},
+      tab=>OrreryPromptRecipients.recipientPrefix(mode,labels,tab.key,draft));
+    finishLiveSend(draft,[],results);
+  }finally{
+    promptBusy=false;promptSteerPending=false;promptInput.readOnly=false;clip.disabled=false;promptCard.refresh();
+  }
+}
+async function sendLiveMixedPrompt({draft,remoteDraft,entries,documentQuote,remoteParties,records,compose,stillValid,allLabels,bypassGuard=false}){
+  const tabs=remoteParties.map(remoteTabForParty);
+  if(!bypassGuard&&!documentQuote){
+    for(const tab of tabs){
+      const verdict=inspectPrompt(remoteDraft,remoteVocabulary(tab));
+      if(verdict){showSendGuard(verdict);return;}
+    }
+  }
+  const clip=document.getElementById('promptClip');
+  promptBusy=true;promptSteerPending=false;promptInput.readOnly=true;clip.disabled=true;promptCard.refresh();
+  promptRecipients.close();closeSlashMenu();hideRefusalNotice();
+  try{
+    let sessions;
+    try{sessions=await preflightRemoteTabs(tabs);}
+    catch(error){showLivePreflightRefusal(error);return;}
+    const localResults=await sendPreparedPrompt(records,draft,compose,stillValid,entries,true,documentQuote,null,
+      {quiet:true,manageDraft:false,holdBusy:true});
+    const mode=promptRecipients.visibility;
+    const results=await relayRemoteBatch(tabs,sessions,{draft:remoteDraft,entries,documentQuote},
+      tab=>OrreryPromptRecipients.recipientPrefix(mode,allLabels,tab.key,remoteDraft));
+    finishLiveSend(remoteDraft,localResults,results,records.map(record=>record.name));
   }finally{
     promptBusy=false;promptSteerPending=false;promptInput.readOnly=false;clip.disabled=false;promptCard.refresh();
   }
@@ -15247,14 +15384,24 @@ function sendPrompt(opts={}){
   const draft=promptInput.value;
   const entries=promptFiles.entries;
   if(!draft.trim()&&!entries.length)return;
-  if(promptRecipients&&typeof promptRecipients.hasRemote==='function'&&promptRecipients.hasRemote()){
+  const parties=promptRecipients&&typeof promptRecipients.selectedParties==='function'
+    ?promptRecipients.selectedParties():[];
+  const remoteParties=parties.filter(party=>party&&party.isLocal===false);
+  const localParties=parties.filter(party=>!party||party.isLocal!==false);
+  const liveRemote=Boolean(globalThis.OrreryPeerFixture?.isLiveMode?.());
+  const mixed=Boolean(liveRemote&&remoteParties.length&&localParties.length);
+  if(remoteParties.length&&!liveRemote){
     return handleRemoteDraftSend({
       draft,
       entries,
       documentQuote:readerReply?.document||null,
-      recipients:typeof promptRecipients.selectedParties==='function'?promptRecipients.selectedParties():[],
+      recipients:parties,
       replyContext:typeof promptRecipients.getReplyContext==='function'?promptRecipients.getReplyContext():null,
     });
+  }
+  if(remoteParties.length&&!localParties.length){
+    return sendLiveRemoteOnly({draft,entries,documentQuote:readerReply?.document||null,parties:remoteParties,
+      bypassGuard:Boolean(opts.bypassGuard)});
   }
   const remoteTab=!promptRecipients.names.length?activeRemoteTab():null;
   if(remoteTab){
@@ -15274,7 +15421,7 @@ function sendPrompt(opts={}){
     return;
   }
   const target=captureComposerTarget();
-  const names=promptRecipients.names;
+  const names=mixed?localParties.map(party=>party.name).filter(Boolean):promptRecipients.names;
   const requestedSteerTarget=opts.expectedSteerTarget||(!opts.delivery?selectedSteerTarget:null);
   const wantsSteer=opts.delivery==='steer'||(!opts.delivery&&Boolean(selectedSteerTarget));
   const steerTarget=wantsSteer?availableSteerTarget():null;
@@ -15312,9 +15459,16 @@ function sendPrompt(opts={}){
     hideSendGuard();
     const plain=readerReply?.compose('')||'';
     const mode=promptRecipients.visibility;
-    const recipients=mode==='visible'&&names.length>1?records.filter(record=>sameRecipient(record)).map(record=>record.name):[];
+    const remoteLabels=mixed?remoteParties.map(party=>remoteTabForParty(party).key):[];
+    const visible=mode==='visible'&&(names.length>1||mixed);
+    const localRecipients=visible?records.filter(record=>sameRecipient(record)).map(record=>record.name):[];
+    const recipients=visible?localRecipients.concat(remoteLabels):[];
     const compose=(value,record)=>plain+OrreryPromptRecipients.recipientPrefix(mode,recipients,record.name,draft)+value;
-    return sendPreparedPrompt(records,draft,compose,stillValid,entries,Boolean(names.length),documentQuote,steerTarget);
+    const sendLocal=options=>sendPreparedPrompt(records,draft,compose,stillValid,entries,Boolean(names.length),
+      documentQuote,steerTarget,options);
+    if(mixed)return sendLiveMixedPrompt({draft,remoteDraft:records[0]?.draft??draft,entries,documentQuote,
+      remoteParties,records,compose,stillValid,allLabels:[...localRecipients,...remoteLabels],bypassGuard:Boolean(opts.bypassGuard)});
+    return sendLocal();
   }
 }
 async function sendInterrupt(){
@@ -15366,18 +15520,18 @@ const promptRecipients=OrreryPromptRecipients.mount({
   },
   onChange:()=>{
     promptRecipientRevision++;
-    if(promptRecipients&&typeof promptRecipients.hasRemote==='function'&&promptRecipients.hasRemote()){
-      promptRecipientPins=new Map();
-    }else{
-      const localParties=typeof promptRecipients?.selectedParties==='function'
-        ?promptRecipients.selectedParties().filter(party=>party&&party.isLocal!==false)
-        :promptRecipients.names.map(name=>({name,isLocal:true}));
-      promptRecipientPins=new Map(localParties.map(party=>{
-        const name=party.name;
-        const previous=promptRecipientPins.get(name),agent=currentAgentNamed(name);
-        return [name,previous||{name,created:agent?.created,mail_instance_id:agent?.mail_instance_id,mail_agent_id:agent?.mail_agent_id}];
-      }));
-    }
+    const localParties=typeof promptRecipients?.selectedParties==='function'
+      ?promptRecipients.selectedParties().filter(party=>party&&party.isLocal!==false)
+      :promptRecipients.names.map(name=>({name,isLocal:true}));
+    promptRecipientPins=new Map(localParties.map(party=>{
+      const name=party.name;
+      const previous=promptRecipientPins.get(name),agent=currentAgentNamed(name);
+      const complete=value=>Boolean(value&&(value.created!=null||value.mail_instance_id!=null||value.mail_agent_id!=null));
+      const identity=complete(previous)?previous:
+        complete(agent)?{name,created:agent.created,mail_instance_id:agent.mail_instance_id,mail_agent_id:agent.mail_agent_id}:
+        (previous||{name});
+      return [name,identity];
+    }));
     saveDraft();refreshComposerVocabulary();
   },
   getDraftState:()=>({
@@ -15587,8 +15741,7 @@ promptInput.addEventListener('paste',handleComposerPaste);
    Codex is a prefix of its builtin /logout, so the wrong sigil does not fail
    loudly, it logs the agent out. */
 const SKILL_PREFIX={claude:'/',codex:'$',gemini:'/',agy:'/',dsh:'/',hermes:'/'};
-function targetProgram(name=activeSession()){
-  const rec=remoteTabs.get(name)?.agent||currentAgentNamed(name);
+function programForRecord(rec){
   const runtime=rec&&(rec.harness||rec.program||rec.cmd);
   if(runtime){const key=SpawnPicker.harnessKey(String(runtime).split(/\s+/)[0]);return key.startsWith('antigravity')?'agy':key==='claude-code'?'claude':key;}
   const engine=normalizeSearchText(`${(rec&&rec.provider)||''} ${(rec&&rec.model)||''}`);
@@ -15596,6 +15749,9 @@ function targetProgram(name=activeSession()){
   if(engine.includes('antigravity'))return 'agy';
   if(engine.includes('google')||engine.includes('gemini'))return 'gemini';
   return 'claude';
+}
+function targetProgram(name=activeSession()){
+  return programForRecord(remoteTabs.get(name)?.agent||currentAgentNamed(name));
 }
 function composerVocabulary(name=promptRecipients.names[0]||activeSession()){
   const program=targetProgram(name);
