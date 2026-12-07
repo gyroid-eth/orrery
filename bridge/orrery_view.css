@@ -139,7 +139,11 @@
   filter:drop-shadow(0 0 calc(var(--decode-glow,0) * 18px) rgb(var(--theme-accent-rgb) / var(--decode-glow,0)));
 }
 .mini-agent.is-working .mini-motion-ring{
+  opacity:var(--mini-working-ring-opacity,.9);
+  stroke-width:var(--mini-working-ring-width,1.6px);
+  animation-duration:calc(var(--decode-spin,2.8s) / var(--mini-working-ring-rate,1));
   animation-delay:var(--mini-working-ring-delay,0s);
+  animation-play-state:var(--mini-working-ring-play-state,running);
 }
 .orrery-caption{
   font:600 9px/11px var(--rail-sans);color:var(--ink);text-align:center;

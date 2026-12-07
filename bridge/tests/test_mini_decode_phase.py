@@ -17,8 +17,8 @@ function group(spin,working=true){
   return {classList:{contains:()=>working},style:{getPropertyValue:k=>properties[k],
     setProperty:(k,v)=>properties[k]=v},properties};
 }
-function draw(name,spin,time,working=true){
-  const g=group(spin,working);updateMiniRingPhase(phases,name,g,time);
+function draw(name,spin,time,working=true,rate=1){
+  const g=group(spin,working);updateMiniRingPhase(phases,name,g,time,rate);
   return {delay:g.properties['--mini-working-ring-delay'],state:phases.get(name)||null};
 }
 const out=[];
@@ -29,6 +29,11 @@ out.push(draw('A','2.80s',1950));       // another half turn at 500ms
 out.push(draw('B','4.60s',2150));       // independent quarter turn
 out.push(draw('A','2.80s',2050,false)); // stop clears state
 out.push(draw('A','2.80s',2100));       // restart begins fresh
+out.push(draw('A','2.80s',2800,true,.5)); // quarter turn, then half speed
+out.push(draw('A','2.80s',4200,true,0));  // half turn, then pause
+out.push(draw('A','0.50s',6000,true,0));  // a decode update keeps the paused angle
+out.push(draw('A','0.50s',8000,true,2));  // resume at the same angle
+out.push(draw('A','0.50s',8062.5,true,2));
 pruneMiniRingPhases(phases,new Set(['A']));
 process.stdout.write(JSON.stringify({out,remaining:[...phases.keys()]}));
 '''
@@ -43,6 +48,10 @@ process.stdout.write(JSON.stringify({out,remaining:[...phases.keys()]}));
     assert out[4]['state']['phase'] == .25
     assert out[5]['state'] is None
     assert out[6]['state']['phase'] == 0
+    assert out[7]['state']['durationMs'] == 5600
+    assert [turn['state']['phase'] for turn in out[7:]] == [.25, .5, .5, .5, .75]
+    assert [turn['state']['paused'] for turn in out[7:]] == [False, True, True, False, False]
+    assert out[10]['delay'] == '-125ms'
     assert result['remaining'] == ['A']
 
 
