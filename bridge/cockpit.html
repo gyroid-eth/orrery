@@ -2514,12 +2514,17 @@
     <symbol id="spawn-icon-reset" viewBox="0 0 24 24"><path d="M5 5v5h5M5 10a7 7 0 1 1 1 7"/></symbol>
     <symbol id="spawn-icon-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.6 2.3c-.7.35-1.1.8-1.1 1.7m0 3h.01"/></symbol>
     <symbol id="spawn-icon-local" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/></symbol>
+    <symbol id="spawn-icon-machine" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="7" rx="2"/><rect x="4" y="14" width="16" height="7" rx="2"/><path d="M8 6.5h.01M8 17.5h.01M12 6.5h4M12 17.5h4"/></symbol>
   </svg>
   <form id="spawnForm">
     <div class="spawn-launcher" id="spawnLauncher">
       <textarea id="spawnTask" rows="2" maxlength="4000" required aria-label="Task" placeholder="What should it do?"></textarea>
       <button class="oc-btn oc-btn--quiet oc-btn--s spawn-icon-button" id="spawnDiscardDraft" type="button" title="Discard draft" aria-label="Discard draft" hidden data-icon="close"></button>
       <div class="spawn-row">
+        <button class="oc-btn oc-btn--quiet oc-btn--m oc-btn--auto oc-btn--text spawn-chip spawn-machine-chip" id="spawnMachineButton" type="button" aria-expanded="false" aria-controls="spawnMachineMenu" title="Machine" aria-label="Machine" hidden>
+          <svg class="spawn-icon" aria-hidden="true"><use href="#spawn-icon-machine"/></svg><span id="spawnMachineLabel">This machine</span>
+        </button>
+        <div id="spawnMachineMenu" class="spawn-browser-menu spawn-machine-menu" popover aria-label="Machine" role="group"></div>
         <button class="oc-btn oc-btn--quiet oc-btn--m oc-btn--auto oc-btn--text spawn-chip spawn-name-chip" id="spawnNameButton" type="button" aria-expanded="false" aria-controls="spawnNameSheet" title="Agent name" aria-label="Agent name">
           <img id="ncPortrait" alt="" hidden><span id="ncDiceFace"><svg class="spawn-icon" aria-hidden="true"><use href="#spawn-icon-dice"/></svg></span>
           <span class="spawn-name-copy" id="spawnNameCopy" hidden><span id="ncName" hidden></span><span id="ncRole" hidden></span></span>
@@ -12003,6 +12008,12 @@ function renderSpawnDirPath(){
 function openSpawnDirPicker(){
   if(spawnOpenSheet===spawnDirSheet){dismissSpawnSheet(true);return;}
   if(spawnFormIsBusy())return;
+  if(typeof spawnRemoteMode==='function'&&spawnRemoteMode()){
+    renderRemoteSpawnDirs();
+    toggleSpawnSheet(spawnDirSheet,spawnDirButton,spawnDirResults.querySelector('button')||spawnDirButton);
+    return;
+  }
+  dirCrumbs.hidden=false;spawnDirSearch.hidden=false;spawnDirUse.hidden=false;
   spawnDirSearch.value='';spawnDirBrowsePath='';spawnDirChildren=[];
   dirCrumbs.replaceChildren();spawnDirUse.disabled=true;
   updateSpawnDirSearch();
@@ -12010,6 +12021,10 @@ function openSpawnDirPicker(){
   browseDir(spawnDirPath||'~');
 }
 function chooseSpawnDir(path){
+  if(typeof spawnRemoteMode==='function'&&spawnRemoteMode()){
+    const index=spawnRemoteCatalog?.directories?.findIndex(dir=>dir.path===path)??-1;
+    if(index>=0)spawnRemoteDir=index;
+  }
   spawnDirPath=path;renderSpawnDirPath();dismissSpawnSheet(true);
   spawnProblem='';updateSpawnAvailability();
   saveSpawnDraft();
@@ -12126,6 +12141,256 @@ let spawnBrowserAuth='';
 let spawnBrowserProfile='';
 let spawnBrowserHint=false;
 let spawnBrowserHintTimer=0;
+const spawnMachineButton=document.getElementById('spawnMachineButton');
+const spawnMachineMenu=document.getElementById('spawnMachineMenu');
+const spawnMachineLabel=document.getElementById('spawnMachineLabel');
+let spawnMachines=[],spawnMachineSlug='',spawnLocalDir='',spawnRemoteCatalog=null,spawnRemoteModel=0,spawnRemoteRoute=null,spawnRemoteEffort=null,spawnRemoteDir=0;
+let spawnRemoteBusyText='';
+function spawnRemoteMode(){return Boolean(spawnMachineSlug);}
+function spawnMachineEntry(slug=spawnMachineSlug){
+  return spawnMachines.find(item=>item.slug===slug)||null;
+}
+function spawnMachineRows(){
+  const snap=peerLatestSnapshot||window.OrreryPeerFixture?.visibleSnapshot?.();
+  const list=Array.isArray(snap?.machines)?snap.machines.filter(m=>m&&m.shareable!==false):[];
+  const localColor=parseHexColor(getComputedStyle(document.documentElement).getPropertyValue('--local-machine-color'))?.hex||'';
+  return list.map(m=>{
+    const local=m.isLocal===true;
+    return {
+      slug:local?'':String(m.peer_label||m.slug||m.name||m.id||''),
+      name:String(m.name||m.slug||m.id||(local?'This machine':'')),
+      color:parseHexColor(m.color)?.hex||(local?localColor:''),
+      emoji:typeof m.emoji==='string'&&m.emoji?m.emoji:(String(m.glyph_id||'')==='emoji'?String(m.glyph||''):''),
+      isLocal:local,
+      usable:String(m.connection?.state||'').toLowerCase()!=='offline',
+      reason:String(m.connection?.label||''),
+    };
+  }).filter(item=>item.name&&(item.isLocal||PEER_SLUG_RE.test(item.slug)));
+}
+async function loadSpawnMachines(){
+  let snap=peerLatestSnapshot||window.OrreryPeerFixture?.visibleSnapshot?.();
+  if(!snap){
+    try{
+      const response=await fetch('/telemetry/peer-snapshot',{cache:'no-store'});
+      if(response.ok){
+        const data=await response.json();
+        if(data?.configured===true&&Array.isArray(data.machines)){peerLatestSnapshot=data;snap=data;}
+      }
+    }catch(_){/* the chooser stays on this machine */}
+  }
+  spawnMachines=spawnMachineRows();
+  if(spawnMachineSlug&&!spawnMachineEntry())spawnMachineSlug='';
+  paintSpawnMachines();
+}
+function paintSpawnMachines(){
+  const current=spawnMachineEntry();
+  spawnMachineButton.hidden=spawnMachines.length<2;
+  spawnMachineMenu.replaceChildren(...spawnMachines.map(item=>{
+    const button=document.createElement('button');
+    button.type='button';button.dataset.machineSlug=item.slug;
+    button.setAttribute('role','radio');
+    button.setAttribute('aria-checked',String(item.slug===spawnMachineSlug));
+    button.setAttribute('aria-disabled',String(!item.usable));
+    button.title=item.usable?item.name:item.name+' — '+(item.reason||'Unavailable');
+    if(item.usable)button.onclick=()=>chooseSpawnMachine(item.slug);
+    const dot=document.createElement('span');dot.className='spawn-machine-dot';
+    if(item.color)button.style.setProperty('--machine-color',item.color);
+    const emoji=document.createElement('span');emoji.className='spawn-machine-emoji';emoji.textContent=item.emoji;
+    const name=document.createElement('span');name.className='spawn-machine-name';name.textContent=item.name;
+    button.append(dot,emoji,name);
+    return button;
+  }));
+  spawnMachineLabel.textContent=current?.name||'This machine';
+  spawnMachineButton.title='Machine: '+spawnMachineLabel.textContent;
+  spawnMachineButton.setAttribute('aria-label',spawnMachineButton.title);
+  if(current?.color)spawnMachineButton.style.setProperty('--machine-color',current.color);
+  else spawnMachineButton.style.removeProperty('--machine-color');
+}
+function chooseSpawnMachine(slug){
+  if(slug===spawnMachineSlug)return;
+  if(!spawnMachineSlug&&slug)spawnLocalDir=spawnDirPath;
+  if(spawnMachineMenu.matches(':popover-open'))spawnMachineMenu.hidePopover();
+  dismissSpawnSheet();
+  spawnMachineSlug=slug;
+  spawnRemoteCatalog=null;spawnRemoteModel=0;spawnRemoteRoute=null;spawnRemoteEffort=null;spawnRemoteDir=0;
+  spawnRemoteBusyText='';spawnProblem='';
+  spawnNameButton.hidden=Boolean(slug);
+  spawnTools.hidden=Boolean(slug);
+  paintSpawnMachines();
+  if(!slug){
+    spawnDirPath=spawnLocalDir;renderSpawnDirPath();
+    spawnTools.hidden=false;
+    spawnCatalogSignature=null;
+    loadSpawnCatalog().then(()=>{renderSpawnModelChip();updateSpawnAvailability();});
+  }else{
+    spawnTools.hidden=true;spawnBrowserSettings.hidden=true;
+    providerTabs.hidden=true;spawnHarnesses.hidden=true;spawnHarnessBar.hidden=true;
+    document.getElementById('spawnHelperField').hidden=true;
+    modelChoices.replaceChildren();effortRow.hidden=true;
+    spawnRemoteBusyText='Loading '+spawnMachineEntry()?.name+'…';
+    loadRemoteSpawnCatalog();
+  }
+  updateSpawnAvailability();
+}
+function remoteSpawnModel(){return spawnRemoteCatalog?.models?.[spawnRemoteModel]||null;}
+function remoteSpawnRoute(){
+  const routes=Array.isArray(remoteSpawnModel()?.harnesses)?remoteSpawnModel().harnesses:[];
+  return routes.find(item=>item.id===spawnRemoteRoute)||routes.find(item=>item.default)||routes[0]||null;
+}
+function pickRemoteSpawnRoute(){
+  const route=remoteSpawnRoute();
+  spawnRemoteRoute=route?.id||null;
+  const efforts=Array.isArray(route?.efforts)?route.efforts:[];
+  spawnRemoteEffort=efforts.includes(route?.default_effort)?route.default_effort:(efforts[0]??null);
+}
+function remoteSpawnDirectory(){return spawnRemoteCatalog?.directories?.[spawnRemoteDir]||null;}
+function renderRemoteSpawnForm(){
+  spawnNameButton.hidden=true;spawnTools.hidden=true;
+  providerTabs.hidden=true;
+  spawnModelSearch.hidden=spawnModelSearchField.hidden=true;
+  spawnHarnesses.hidden=true;spawnHarnessBar.hidden=true;spawnHarnessNotice.hidden=true;
+  document.getElementById('spawnHelperField').hidden=true;
+  const models=spawnRemoteCatalog?.models||[];
+  modelChoices.replaceChildren(...models.map((model,index)=>{
+    const label=document.createElement('label');label.className='model-choice';
+    const input=document.createElement('input');input.type='radio';input.name='spawnModel';
+    input.value=String(index);input.checked=index===spawnRemoteModel;
+    input.addEventListener('change',()=>{
+      spawnRemoteModel=index;spawnProblem='';pickRemoteSpawnRoute();renderRemoteSpawnForm();updateSpawnAvailability();saveSpawnDraft();
+    });
+    const name=document.createElement('span');name.className='model-choice-name';
+    name.textContent=model.label||model.model||'Model';
+    const note=document.createElement('span');note.className='model-choice-note';
+    note.textContent=[model.provider_label,model.model&&model.model!==name.textContent?model.model:''].filter(Boolean).join(' · ');
+    label.append(input,name,note);modelChoices.append(label);
+    return label;
+  }));
+  if(!models.length){
+    const empty=document.createElement('p');empty.className='spawn-empty';
+    empty.textContent=spawnRemoteBusyText||'No models on this machine.';
+    modelChoices.append(empty);
+  }
+  const route=remoteSpawnRoute(),efforts=Array.isArray(route?.efforts)?route.efforts:[];
+  effortRow.hidden=!efforts.length;
+  if(!efforts.length)spawnRemoteEffort=null;
+  if(efforts.length){
+    if(!efforts.includes(spawnRemoteEffort))spawnRemoteEffort=efforts[0];
+    EffortSlider.mount(effortChoices,{levels:efforts,value:spawnRemoteEffort,
+      fallback:efforts.includes(route.default_effort)?route.default_effort:null,
+      onChange:value=>{spawnRemoteEffort=value;updateSpawnAvailability();saveSpawnDraft();}});
+  }
+  const dir=remoteSpawnDirectory();
+  if(dir){spawnDirPath=dir.path;renderSpawnDirPath();}
+  renderSpawnModelChip();
+  if(spawnOpenSheet===spawnModelSheet)positionSpawnSheet(spawnModelSheet,spawnModelButton);
+}
+function renderRemoteSpawnDirs(){
+  const dirs=spawnRemoteCatalog?.directories||[];
+  dirCrumbs.replaceChildren();dirCrumbs.hidden=true;
+  spawnDirSearch.hidden=true;spawnDirUse.hidden=true;
+  spawnDirResults.replaceChildren(...dirs.map(item=>{
+    const button=document.createElement('button');button.type='button';
+    button.className='dir-search-result';button.setAttribute('role','option');
+    button.textContent=item.label||item.path;button.title=item.path;
+    button.onclick=()=>chooseSpawnDir(item.path);
+    return button;
+  }));
+  spawnDirResults.hidden=false;
+  spawnDirSearchStatus.textContent=dirs.length?'':'No folders on this machine.';
+}
+async function loadRemoteSpawnCatalog(){
+  const slug=spawnMachineSlug;if(!slug)return;
+  spawnRemoteCatalog=null;spawnRemoteBusyText='Loading '+spawnMachineEntry()?.name+'…';
+  updateSpawnAvailability();
+  try{
+    const response=await fetch('/telemetry/peer-relay/'+encodeURIComponent(slug)+'/view/spawn',{cache:'no-store'});
+    const data=await response.json().catch(()=>null);
+    if(!response.ok)throw new Error(data?.error==='launch_disabled'?'Launch is unavailable on that machine.':'Launch options unavailable on that machine.');
+    if(!Array.isArray(data?.models)||!data.models.length||!Array.isArray(data.directories)||!data.directories.length){
+      throw new Error('No models or launch folders on that machine.');
+    }
+    if(slug!==spawnMachineSlug)return;
+    spawnRemoteCatalog=data;
+    spawnRemoteModel=Math.max(0,data.models.findIndex(model=>model.default));
+    spawnRemoteRoute=null;pickRemoteSpawnRoute();
+    spawnRemoteDir=Math.max(0,data.directories.findIndex(dir=>dir.exists!==false));
+    spawnRemoteBusyText='';spawnProblem='';
+    renderRemoteSpawnForm();
+  }catch(error){
+    if(slug!==spawnMachineSlug)return;
+    spawnRemoteBusyText='';spawnProblem=String(error?.message||'Launch options unavailable.');
+    renderRemoteSpawnForm();
+  }
+  updateSpawnAvailability();
+}
+async function watchRemoteSpawn(base,receipt){
+  const deadline=Date.now()+140000;
+  while(Date.now()<deadline){
+    await new Promise(resolve=>setTimeout(resolve,2000));
+    let response,data;
+    try{
+      response=await fetch(base+'/status?receipt='+encodeURIComponent(receipt),{cache:'no-store'});
+      data=await response.json().catch(()=>null);
+    }catch(_){continue;}
+    if(!response.ok||!data)continue;
+    if(data.state==='ready'&&data.name)return data;
+    if(data.state==='failed')throw new Error(data.failure_text||'The launch failed on that machine.');
+    if(data.state==='unknown')throw new Error('The launch result is unknown. Check that machine before retrying.');
+  }
+  throw new Error('No launch result after 140s. Check that machine before retrying.');
+}
+async function submitRemoteSpawn(){
+  const catalog=spawnRemoteCatalog,slug=spawnMachineSlug,machine=spawnMachineEntry();
+  const model=remoteSpawnModel(),route=remoteSpawnRoute(),dir=remoteSpawnDirectory();
+  if(!catalog||!model||!route||!dir||!spawnTask.value.trim())return;
+  saveSpawnDraft();
+  const receipt=[...crypto.getRandomValues(new Uint8Array(16))].map(byte=>byte.toString(16).padStart(2,'0')).join('');
+  const base='/telemetry/peer-relay/'+encodeURIComponent(slug)+'/view/spawn';
+  const payload={catalog:catalog.catalog,receipt,model:spawnRemoteModel,harness:route.id,
+    directory:spawnRemoteDir,task:spawnTask.value.trim(),effort:spawnRemoteEffort,role:'',computer:false,browser:false};
+  const attempt={revision:spawnFormRevision,draft:spawnShownDraft,scientist:selScientist};
+  spawnAttempt=attempt;spawnProblem='';spawnRemoteBusyText='Launching on '+(machine?.name||'that machine')+'…';
+  updateSpawnAvailability();
+  try{
+    let response=await fetch(base,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    let result=await response.json().catch(()=>null);
+    if(!response.ok||!result)throw new Error(result?.error||`HTTP ${response.status}`);
+    if(result.state==='launching'&&result.name){
+      spawnRemoteBusyText='Starting '+result.name+'…';updateSpawnAvailability();
+      result=await watchRemoteSpawn(base,receipt);
+    }
+    if(result.state==='failed')throw new Error(result.failure_text||'The launch failed on that machine.');
+    if(result.state!=='ready'||!result.name)throw new Error('The launch result is unknown. Check that machine before retrying.');
+    spawnRemoteBusyText='';
+    const currentForm=attempt.revision===spawnFormRevision;
+    clearSpawnDraft(attempt.draft);
+    if(currentForm){spawnShownDraft=null;closeSpawnModal();}
+    openRemoteAgentTab({name:result.name},{
+      slug,name:machine?.name||slug,color:machine?.color||'',emoji:machine?.emoji||'',
+      tone_token:machine?.tone||'peer-a',connection:{state:'connected'},
+    });
+    showToast(result.name+' is ready on '+(machine?.name||slug));
+  }catch(error){
+    spawnRemoteBusyText='';
+    spawnProblem=String(error?.message||'Could not launch on that machine.');
+  }finally{
+    spawnAttempt=null;
+    updateSpawnAvailability();
+  }
+}
+spawnMachineButton.addEventListener('click',()=>{
+  if(spawnMachineButton.hidden)return;
+  if(spawnMachineMenu.matches(':popover-open')){spawnMachineMenu.hidePopover();return;}
+  spawnMachineMenu.showPopover({source:spawnMachineButton});
+  const anchor=spawnMachineButton.getBoundingClientRect(),box=spawnMachineMenu.getBoundingClientRect();
+  const left=Math.max(12,Math.min(anchor.left,innerWidth-box.width-12));
+  const top=anchor.bottom+box.height+18<innerHeight?anchor.bottom+6:Math.max(12,anchor.top-box.height-6);
+  Object.assign(spawnMachineMenu.style,{left:left+'px',top:top+'px'});
+  spawnMachineMenu.querySelector('[aria-checked=true]:not([aria-disabled=true])')?.focus({preventScroll:true});
+});
+spawnMachineMenu.addEventListener('toggle',()=>{
+  spawnMachineButton.setAttribute('aria-expanded',String(spawnMachineMenu.matches(':popover-open')));
+});
 function spawnModeChoices(menu,control,labels,select){
   return Object.entries(labels).map(([mode,label])=>{
     const button=document.createElement('button');
@@ -12241,6 +12506,7 @@ const spawnCatalogLoader=SpawnCatalogLoader.create({
     return {catalog:await r.json(),stale:state==='stale',checking:state==='checking'};
   },
   onState:({catalog,status})=>{
+    if(typeof spawnRemoteMode==='function'&&spawnRemoteMode())return;
     const data=catalog||{providers:[],dirs:[],naming:{adjectives:[],scientists:[],taken:[]}};
     spawnCatalog={...data,stale:status==='stale',loading:status==='loading',unavailable:status==='unavailable'};
     const signature=(catalog?'':status)+JSON.stringify(data);
@@ -12900,6 +13166,21 @@ function compactSpawnModelLabel(name){
   return chars.length>16?chars.slice(0,12).join('')+'…'+chars.slice(-3).join(''):compact;
 }
 function renderSpawnModelChip(){
+  if(typeof spawnRemoteMode==='function'&&spawnRemoteMode()){
+    const model=remoteSpawnModel(),route=remoteSpawnRoute();
+    const name=model?.label||model?.model||'Model';
+    spawnModelMark.replaceChildren(spawnIcon('machine'));
+    spawnModelMark.classList.remove('spawn-local-maker');spawnModelMark.title='';
+    spawnModelLabel.textContent=compactSpawnModelLabel(name);
+    const efforts=Array.isArray(route?.efforts)?route.efforts:[];
+    const description=[name,model?.model&&model.model!==name?model.model:'',model?.provider_label,route?.label,spawnRemoteEffort].filter(Boolean).join(' · ');
+    spawnModelButton.title=description;spawnModelButton.setAttribute('aria-label','Model and effort: '+description);
+    spawnPips.hidden=!efforts.length;
+    const index=efforts.indexOf(spawnRemoteEffort);
+    const lit=index<0?0:efforts.length===1?5:1+Math.round(index*4/(efforts.length-1));
+    [...spawnPips.children].forEach((pip,i)=>pip.classList.toggle('on',i<lit));
+    return;
+  }
   const provider=providerById(selProvider),model=selectedSpawnModel();
   const family=spawnFamilies.find(f=>f.id===selFamily);
   const local=Boolean(provider&&model&&SpawnPicker.locality(provider,model)==='local');
@@ -12948,6 +13229,21 @@ function spawnWorkspaceDenied(provider){
   return spawnWorkspaceCheck.allowed===false;
 }
 function updateSpawnAvailability(){
+  if(typeof spawnRemoteMode==='function'&&spawnRemoteMode()){
+    const busy=spawnFormIsBusy();
+    const model=remoteSpawnModel(),route=remoteSpawnRoute(),dir=remoteSpawnDirectory();
+    const efforts=Array.isArray(route?.efforts)?route.efforts:[];
+    const missingEffort=Boolean(route?.effort_required)&&!efforts.includes(spawnRemoteEffort);
+    const message=spawnProblem||spawnRemoteBusyText||(!model?'No models on this machine.':
+      !dir?'No launch folder on this machine.':missingEffort?'Choose an effort.':'');
+    spawnTools.hidden=true;spawnBrowserSettings.hidden=true;
+    spawnTask.readOnly=busy;
+    if(busy)spawnForm.setAttribute('aria-busy','true');else spawnForm.removeAttribute('aria-busy');
+    spawnSubmit.disabled=Boolean(spawnAttempt)||!spawnTask.value.trim()||!model||!route||!dir||missingEffort;
+    spawnStatus.textContent=message;spawnStatus.title=message;spawnStatus.hidden=!message;
+    spawnDiscardDraft.disabled=busy;spawnDiscardDraft.hidden=true;
+    return;
+  }
   const provider=providerById(selProvider),model=selectedSpawnModel();
   const harnesses=provider&&model?SpawnPicker.harnesses(provider,model):[];
   const harness=harnesses.find(h=>h.id===selHarness&&h.available);
@@ -13441,10 +13737,12 @@ function saveSpawnDraft(){
   // Keep only editable draft fields in this viewer's storage.
   spawnShownDraft=JSON.stringify({
     task:spawnTask.value,role:spawnRole.value,adjective:spawnAdjective.value,scientist:selScientist,
-    dir:spawnDirPath,selection,
+    dir:(typeof spawnRemoteMode==='function'&&spawnRemoteMode())?spawnLocalDir:spawnDirPath,selection,
   });
   writeSpawnDraft(spawnShownDraft);
-  if(spawnDiscardDraft.hidden){spawnDiscardDraft.hidden=false;sizeSpawnTask();}
+  if((typeof spawnRemoteMode!=='function'||!spawnRemoteMode())&&spawnDiscardDraft.hidden){
+    spawnDiscardDraft.hidden=false;sizeSpawnTask();
+  }
 }
 function spawnDraftText(value,fallback=''){return typeof value==='string'?value:fallback;}
 function restoreSpawnSelection(){
@@ -13528,6 +13826,9 @@ function openSpawnModal({from=document.getElementById('newAgentBtn').getBounding
     spawnSheetAnimations.delete(sheet);sheet.hidden=true;
   }
   spawnLastFocus=restoreFocus;
+  spawnMachineSlug='';spawnMachines=[];spawnRemoteCatalog=null;spawnRemoteBusyText='';
+  spawnNameButton.hidden=false;spawnTools.hidden=false;spawnMachineButton.hidden=true;
+  loadSpawnMachines();
   prepareSpawnForm(recoverSpawnDraft(),task);
   updateSpawnAvailability();
   const origin=spawnAnchor(from);
@@ -13551,6 +13852,7 @@ function closeSpawnModal(){
   resetSpawnWorkspaceCheck();
   if(spawnComputerMenu.matches(':popover-open'))spawnComputerMenu.hidePopover();
   if(spawnBrowserMenu.matches(':popover-open'))spawnBrowserMenu.hidePopover();
+  if(spawnMachineMenu.matches(':popover-open'))spawnMachineMenu.hidePopover();
   spawnCatalogLoader.stop();++spawnDirDefaultEpoch;
   dismissSpawnSheet();
   if(!spawnOverlay.classList.contains('on'))return;
@@ -13708,7 +14010,13 @@ function notifySpawnFailure(name,error,draft){
   toastEl.classList.add('multiline');
 }
 async function submitSpawn(event){
-  event.preventDefault();if(spawnAttempt||!spawnTask.value.trim()||spawnBrowserBlocked()||(selScientist&&!spawnAdjective.value.trim()))return;
+  event.preventDefault();
+  if(typeof spawnRemoteMode==='function'&&spawnRemoteMode()){
+    if(spawnAttempt)return;
+    await submitRemoteSpawn();
+    return;
+  }
+  if(spawnAttempt||!spawnTask.value.trim()||spawnBrowserBlocked()||(selScientist&&!spawnAdjective.value.trim()))return;
   const p=providerById(selProvider),model=selectedSpawnModel();
   if(!p||!model||!SpawnPicker.harnesses(p,model).some(h=>h.id===selHarness&&h.available)||spawnExplicitEffortMissing(p,selModel))return;
   const payload=spawnPayloadFromForm();

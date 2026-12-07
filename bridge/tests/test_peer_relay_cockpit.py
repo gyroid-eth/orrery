@@ -295,11 +295,27 @@ def test_peer_relay_backend_proxy_allowlist_headers_binary_and_errors(monkeypatc
                 ) as resp:
                     assert resp.status == 413
 
+                # The spawn family is the one remote launch surface allowed through.
+                for path in (
+                    "/telemetry/peer-relay/host-b/view/spawn",
+                    "/telemetry/peer-relay/host-b/view/spawn/dirs?catalog=" + "0" * 32 + "&directory=0",
+                    "/telemetry/peer-relay/host-b/view/spawn/dir-search?catalog=" + "0" * 32 + "&directory=0&q=proj",
+                    "/telemetry/peer-relay/host-b/view/spawn/status?receipt=" + "0" * 32,
+                ):
+                    async with client.get(path) as resp:
+                        assert resp.status == 200, path
+                async with client.post(
+                    "/telemetry/peer-relay/host-b/view/spawn",
+                    json={"task": "Check the remote workspace."},
+                ) as resp:
+                    assert resp.status == 200
+                assert recorded[-1]["tail"] == "view/spawn"
+
                 # Disallowed paths MUST fail closed with 404 and never reach upstream
                 before_disallowed = len(recorded)
                 for method, bad_path in (
-                    ("GET", "/telemetry/peer-relay/host-b/view/spawn"),
-                    ("POST", "/telemetry/peer-relay/host-b/view/spawn"),
+                    ("GET", "/telemetry/peer-relay/host-b/view/spawn-extra"),
+                    ("POST", "/telemetry/peer-relay/host-b/view/spawn/status"),
                     ("GET", "/telemetry/peer-relay/host-b/view/push"),
                     ("POST", "/telemetry/peer-relay/host-b/view/push-notify"),
                     ("POST", "/telemetry/peer-relay/host-b/view/terminal/session"),
@@ -1018,3 +1034,28 @@ def test_cockpit_e2e_remote_tab_reader_terminal_commit_steer_attachments_and_off
         loop_holder["loop"].call_soon_threadsafe(loop_holder["loop"].stop)
         t.join(timeout=5)
         shutil.rmtree(user_dir, ignore_errors=True)
+
+
+def test_peer_relay_spawn_allowlist_and_timeout():
+    """Only the four spawn GETs and its POST are relayed, and only that POST
+    waits for the launch readiness checks."""
+    from types import SimpleNamespace
+    import orrery_backend as ob
+
+    def request(method, tail):
+        return SimpleNamespace(
+            raw_path=f"/telemetry/peer-relay/host-b/{tail}",
+            method=method,
+            match_info={"machine": "host-b", "tail": tail},
+        )
+
+    for tail in ("view/spawn", "view/spawn/dirs", "view/spawn/dir-search", "view/spawn/status"):
+        assert ob._validate_peer_relay_target(request("GET", tail)) == ("host-b", tail)
+        assert ob._validate_peer_relay_target(request("HEAD", tail)) == ("host-b", tail)
+    assert ob._validate_peer_relay_target(request("POST", "view/spawn")) == ("host-b", "view/spawn")
+    assert ob._validate_peer_relay_target(request("POST", "view/spawn/dirs")) is None
+    assert ob._validate_peer_relay_target(request("GET", "view/spawn-extra")) is None
+    assert ob.peer_relay_timeout("POST", "view/spawn") == 100
+    assert ob.peer_relay_timeout("GET", "view/spawn") == 35
+    assert ob.peer_relay_timeout("POST", "view/spawn/status") == 35
+    assert ob.peer_relay_timeout("POST", "view/terminal/commit") == 35

@@ -67,6 +67,16 @@ html[data-color-theme="light"] #spawnOverlay {
 .spawn-row {display:flex;align-items:center;gap:8px;padding:10px 12px 12px 16px}
 #spawnForm .spawn-chip,#spawnForm .spawn-icon-button {min-width:0;white-space:nowrap}
 #spawnForm .spawn-chip[aria-expanded="true"] {color:var(--amber)}
+#spawnForm .spawn-machine-chip {flex:0 1 auto;max-width:170px;color:var(--machine-color,var(--ink-dim))}
+#spawnForm .spawn-machine-chip .spawn-icon {color:currentColor}
+#spawnMachineLabel {overflow:hidden;text-overflow:ellipsis}
+.spawn-machine-menu button {display:flex;align-items:center;gap:8px}
+.spawn-machine-menu button[aria-checked=true] {background:var(--panel-2)}
+.spawn-machine-menu button[aria-disabled=true] {opacity:.5}
+.spawn-machine-menu .spawn-machine-dot {width:8px;height:8px;flex:none;border-radius:50%;background:var(--machine-color,var(--ink-faint))}
+.spawn-machine-menu .spawn-machine-emoji {flex:none;line-height:1}
+.spawn-machine-menu .spawn-machine-name {min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--machine-color,var(--ink))}
+.spawn-machine-menu button[aria-pressed=true]::after {content:none}
 #spawnForm .spawn-name-chip {flex:none;max-width:145px}
 #spawnForm .spawn-name-chip:has(.spawn-name-copy:not([hidden])) {padding-right:11px}
 #ncDiceFace,#spawnModelMark {display:flex;flex:none;color:var(--ink-dim)}
@@ -297,9 +307,10 @@ html[data-color-theme="light"] .spawn-brand.mono {filter:invert(.82) sepia(.2)}
 @media (max-width:620px) {
   .spawn-row {
     display:grid;grid-template-columns:max-content minmax(0,1fr) max-content max-content;
-    grid-template-areas:'name model model model' 'folder folder tools launch';
+    grid-template-areas:'machine machine machine machine' 'name model model model' 'folder folder tools launch';
     gap:5px;padding-inline:8px;
   }
+  #spawnForm .spawn-machine-chip {grid-area:machine;justify-self:start;max-width:100%}
   #spawnForm .spawn-name-chip {grid-area:name;max-width:25vw}
   #spawnModelButton {grid-area:model;justify-self:start}
   #spawnForm #spawnDirButton {grid-area:folder;justify-self:start;max-width:100%;min-width:31px}

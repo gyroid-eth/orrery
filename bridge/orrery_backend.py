@@ -321,6 +321,8 @@ PEER_RELAY_PREFIX = "/telemetry/peer-relay/"
 PEER_RELAY_MACHINE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
 PEER_RELAY_MAX_POST_BYTES = 12 * 1024 * 1024
 PEER_RELAY_TIMEOUT_SECONDS = 35
+# A launch runs the remote readiness checks; only the spawn POST waits longer.
+PEER_RELAY_SPAWN_TIMEOUT_SECONDS = 100
 PEER_RELAY_GET_TAILS = frozenset({
     "view/history",
     "view/conversation",
@@ -332,6 +334,10 @@ PEER_RELAY_GET_TAILS = frozenset({
     "view/portrait",
     "view/snapshot",
     "reader-pane",
+    "view/spawn",
+    "view/spawn/dirs",
+    "view/spawn/dir-search",
+    "view/spawn/status",
 })
 PEER_RELAY_POST_TAILS = frozenset({
     "view/conversation/document",
@@ -349,7 +355,19 @@ PEER_RELAY_POST_TAILS = frozenset({
     "view/terminal/interrupt",
     "view/terminal/approve",
     "view/terminal/deny",
+    "view/spawn",
 })
+
+
+def peer_relay_timeout(method: str, tail: str) -> int:
+    """Only a spawn POST gets the launch-length wait."""
+    return (
+        PEER_RELAY_SPAWN_TIMEOUT_SECONDS
+        if method == "POST" and tail == "view/spawn"
+        else PEER_RELAY_TIMEOUT_SECONDS
+    )
+
+
 TELEMETRY_STATIC_FILES = frozenset({
     "network_core.js",
     "network_node.js",
@@ -4219,7 +4237,7 @@ async def proxy_peer_relay(request: web.Request) -> web.Response:
             data=body,
             headers=headers,
             allow_redirects=False,
-            timeout=ClientTimeout(total=PEER_RELAY_TIMEOUT_SECONDS),
+            timeout=ClientTimeout(total=peer_relay_timeout(request.method, tail)),
         ) as response:
             payload = b"" if request.method == "HEAD" else await response.read()
             resp_headers: dict[str, str] = {
@@ -4359,7 +4377,7 @@ async def proxy_peer_relay(request: web.Request) -> web.Response:
             data=body,
             headers=headers,
             allow_redirects=False,
-            timeout=ClientTimeout(total=PEER_RELAY_TIMEOUT_SECONDS),
+            timeout=ClientTimeout(total=peer_relay_timeout(request.method, tail)),
         ) as response:
             payload = b"" if request.method == "HEAD" else await response.read()
             resp_headers: dict[str, str] = {
