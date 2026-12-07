@@ -2654,6 +2654,7 @@ const TELEMETRY_STATIC_SCRIPTS=[
   '/telemetry/static/network_node.js',
   '/telemetry/static/network_core.js',
 ];
+const TELEMETRY_NETPARAMS_STORAGE_KEY='oc-telemetry-netparams';
 let telemetryCoreState='idle';
 let telemetryCorePromise=null;
 let telemetryCoreRetryAt=0;
@@ -2671,7 +2672,7 @@ const telemetrySim={
   userAdjusted:false,
   simDims:{w:480,h:340},
   nsize:13,
-  params:{L:110,KR:2600,GR:.012,KS:.012},
+  params:{},
   drag:null,
   pan:null,
   suppressClick:false,
@@ -2682,6 +2683,80 @@ const telemetrySim={
   remoteDockAnchor:null,
   dockListenersBound:false,
 };
+function telemetryParameterList(core=window.OrreryNetworkCore){
+  const raw=core&&core.parameters;
+  if(Array.isArray(raw))return raw.filter(Boolean);
+  if(raw&&typeof raw==='object'){
+    return Object.entries(raw).map(([key,spec])=>({key,...(spec&&typeof spec==='object'?spec:{})}));
+  }
+  return [];
+}
+function readStoredTelemetryNetParams(){
+  const out={};
+  try{
+    if(typeof localStorage==='undefined'||!localStorage)return out;
+    const raw=localStorage.getItem(TELEMETRY_NETPARAMS_STORAGE_KEY);
+    if(!raw)return out;
+    const parsed=JSON.parse(raw);
+    if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))return out;
+    for(const [key,val] of Object.entries(parsed)){
+      const num=Number(val);
+      if(Number.isFinite(num))out[key]=num;
+    }
+  }catch(_){}
+  return out;
+}
+function clampTelemetryParam(num,spec){
+  let v=Number(num);
+  if(!Number.isFinite(v))return null;
+  if(spec&&Number.isFinite(Number(spec.min)))v=Math.max(Number(spec.min),v);
+  if(spec&&Number.isFinite(Number(spec.max)))v=Math.min(Number(spec.max),v);
+  return v;
+}
+function resolveTelemetryNetParams(core=window.OrreryNetworkCore,override=null){
+  const base=core&&core.defaults&&typeof core.defaults==='object'?{...core.defaults}:{};
+  const byKey=new Map();
+  for(const p of telemetryParameterList(core)){
+    const key=String(p.key||p.id||p.name||'').trim();
+    if(!key)continue;
+    byKey.set(key,p);
+    if(base[key]===undefined&&Number.isFinite(Number(p.default))){
+      base[key]=Number(p.default);
+    }
+  }
+  const stored=readStoredTelemetryNetParams();
+  for(const [key,val] of Object.entries(stored)){
+    const clamped=clampTelemetryParam(val,byKey.get(key));
+    if(clamped!==null)base[key]=clamped;
+  }
+  if(override&&typeof override==='object'){
+    for(const [key,val] of Object.entries(override)){
+      const clamped=clampTelemetryParam(val,byKey.get(key));
+      if(clamped!==null)base[key]=clamped;
+    }
+  }
+  return base;
+}
+function syncTelemetryParams({wake=false,params=null}={}){
+  const core=window.OrreryNetworkCore;
+  telemetrySim.params=resolveTelemetryNetParams(core,params);
+  if(!wake||!telemetrySim.mounted||miniMode!=='telemetry')return;
+  telemetrySim.simCool=1;
+  telemetrySim.settledFrames=0;
+  if(motionIsReduced()){
+    for(let i=0;i<80;i++){
+      const d=runTelemetryPhysicsStep();
+      if(d<0.28||telemetrySim.simCool<=0.13)break;
+    }
+    if(core&&typeof core.paint==='function'&&telemetrySim.gEls){
+      core.paint(telemetrySim.gmap,telemetrySim.gEls,telemetrySim.nsize);
+    }
+    applyTelemetryViewBox(!telemetrySim.userAdjusted);
+    stopTelemetrySim();
+  }else{
+    scheduleTelemetryTick();
+  }
+}
 function isTelemetryHoverCardsEnabled(){
   return typeof OC.hoverCardsEnabled==='function'?Boolean(OC.hoverCardsEnabled()):true;
 }
@@ -2972,6 +3047,9 @@ function ensureTelemetryCore(){
     }
     if(!telemetryCoreAvailable())throw new Error('OrreryNetworkCore unavailable');
     telemetryCoreState='ready';
+    if(typeof document!=='undefined'&&typeof CustomEvent==='function'){
+      document.dispatchEvent(new CustomEvent('oc:telemetry-core-ready'));
+    }
     return true;
   })().catch(()=>{
     telemetryCoreState='failed';
@@ -3498,6 +3576,7 @@ function bindTelemetryInteractions(){
 function runTelemetryPhysicsStep(){
   const core=window.OrreryNetworkCore;
   if(!core||!telemetrySim.gEls)return 0;
+  if(!telemetrySim.params)telemetrySim.params=resolveTelemetryNetParams(core);
   const hovered=telemetrySim.hoveredNodeName?telemetrySim.gmap.get(telemetrySim.hoveredNodeName):null;
   const hx=hovered?hovered.x:0,hy=hovered?hovered.y:0;
   const move=core.step(
@@ -3552,9 +3631,7 @@ function renderTelemetryMini({recenter=false}={}){
   const subgraph=buildTelemetrySubgraph(core);
   const base=core.defaults||{NSIZE:13,L:110,LWMUL:1,KR:2600,GR:.012,KS:.012};
   telemetrySim.nsize=Math.max(8,Math.round((base.NSIZE||13)*(miniAppearance.nodeSize/100)));
-  telemetrySim.params={
-    L:base.L||110,KR:base.KR||2600,GR:base.GR||.012,KS:base.KS||.012,
-  };
+  telemetrySim.params=resolveTelemetryNetParams(core);
   telemetrySim.simDims={w:Math.max(480,width*1.6),h:Math.max(340,height*1.6)};
 
   const prevMap=telemetrySim.gmap;
@@ -4657,7 +4734,16 @@ document.addEventListener('oc:prefs-changed',event=>{
     renderPlanetarium();
   }
 });
+document.addEventListener('oc:telemetry-netparams',event=>{
+  syncTelemetryParams({wake:true,params:event?.detail?.params||null});
+});
+document.addEventListener('oc:telemetry-core-ready',()=>{
+  syncTelemetryParams({wake:telemetrySim.mounted&&miniMode==='telemetry'});
+});
 window.addEventListener('storage',event=>{
+  if(event&&(event.key===TELEMETRY_NETPARAMS_STORAGE_KEY||event.key===null)){
+    syncTelemetryParams({wake:true});
+  }
   if(event&&(!event.key||String(event.key).startsWith('oc-settings-peer-'))){
     renderMini({recenter:true});
     renderPlanetarium();
@@ -4712,7 +4798,11 @@ window.OrreryRail={openPlanetarium,closePlanetarium,
     nodeNames:[...telemetrySim.gmap.keys()],
     simCool:telemetrySim.simCool,
     coreLoaded:telemetryCoreAvailable(),
+    params:{...telemetrySim.params},
   }),
+  ensureTelemetryCore:()=>ensureTelemetryCore(),
+  telemetryParams:()=>({...telemetrySim.params}),
+  setTelemetryParams:params=>{syncTelemetryParams({wake:true,params});return {...telemetrySim.params};},
   peerGraphState:()=>({
     enabled:peerPreviewEnabled(),
     mode:peerLastLayout?peerLastLayout.mode:null,
@@ -4751,6 +4841,8 @@ installMiniAppearance();
 installMiniEdgeSubject();
 installMiniPan();
 installMiniGraphDivider();
+telemetrySim.params=resolveTelemetryNetParams();
+if(!telemetryCoreAvailable())void ensureTelemetryCore();
 renderMini();
 new ResizeObserver(()=>{
   closeExpandedIfHidden();

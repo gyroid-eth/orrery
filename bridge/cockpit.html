@@ -1529,7 +1529,7 @@
   }
   .settings-body>section>.settings-section-title{margin-bottom:16px}
   .settings-row{display:flex;flex-direction:column;gap:8px}
-  .settings-row+.settings-row,.settings-row+[data-settings-rows-host]>.settings-row:first-child,.settings-row+#peerPreviewSettings>.settings-row:first-child,#phoneSettings>.settings-row~.settings-row{margin-top:16px;padding-top:14px;border-top:1px solid var(--hair-2)}
+  .settings-row+.settings-row,.settings-row+[data-settings-rows-host]>.settings-row:first-child,[data-settings-rows-host]:not([hidden])+.settings-row,.settings-row+#peerPreviewSettings>.settings-row:first-child,#phoneSettings>.settings-row~.settings-row{margin-top:16px;padding-top:14px;border-top:1px solid var(--hair-2)}
   .settings-row-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
   .settings-row-name{color:var(--ink);font-size:12px;letter-spacing:.008em}
   .settings-value{color:var(--amber);font-size:11.5px;font-family:var(--mono);font-variant-numeric:tabular-nums}
@@ -1885,6 +1885,12 @@
   .peer-machine-remote-swatch{width:10px;height:10px;border-radius:50%;flex:none;background:var(--cloud-ink,#68b6d6)}
   .peer-machine-remote-glyph{flex:none;font-size:13px;line-height:1;color:var(--cloud-ink,#68b6d6)}
   .peer-machine-remote-name{color:var(--ink);font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .telemetry-physics-list{display:flex;flex-direction:column;gap:8px;margin-top:4px}
+  .telemetry-physics-param{display:flex;flex-direction:column;gap:2px}
+  .telemetry-physics-param[hidden]{display:none}
+  .telemetry-physics-param-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+  .telemetry-physics-param-label{color:var(--ink-dim);font-size:11.5px;letter-spacing:.008em}
+  .telemetry-physics-param .settings-range{height:15px}
 </style>
 <link rel="stylesheet" href="theme_light.css">
 <link rel="stylesheet" href="button_language.css">
@@ -2359,6 +2365,7 @@
           </select>
         </label>
       </div>
+      <div id="telemetryPhysicsSettings" data-settings-rows-host="telemetry-physics" hidden></div>
       <div class="settings-row">
         <label class="settings-toggle-row" for="contextRotationEnabled">
           <span class="settings-toggle-copy">
@@ -8044,15 +8051,34 @@ async function runBulkReboot(){
    header and disappears when it is zero. */
 function agentNeedsYou(a){return !!a&&a.running&&(a.act_state==='ask'||a.act_state==='question');}
 let needOnly=false;
+let lastCrewLocalAgents=[];
+let hasCrewLocalSnapshot=false;
+function currentCrewPeerSnapshot(){
+  return window.OrreryPeerFixture?.visibleSnapshot?.()||null;
+}
 function renderCrewCounts(live){
-  const running=live.filter(a=>a.running);
+  if(Array.isArray(live)){
+    lastCrewLocalAgents=live;
+    hasCrewLocalSnapshot=true;
+  }
+  const locals=Array.isArray(live)
+    ?live
+    :(hasCrewLocalSnapshot?lastCrewLocalAgents:(Array.isArray(currentAgents)?currentAgents:[]));
+  const running=locals.filter(a=>a&&a.running);
   const need=running.filter(agentNeedsYou).length;
   setText(document.getElementById('needCount'),need);
-  setText(document.getElementById('crewWork'),running.filter(a=>a.act_state==='work').length);
-  setText(document.getElementById('crewWait'),running.filter(a=>a.act_state==='wait'||a.act_state==='stalled').length);
   const chip=document.getElementById('needChip');
   setHidden(chip,need===0);
   if(!need&&needOnly){needOnly=false;chip.setAttribute('aria-pressed','false');}
+  const core=window.OrreryNetworkCore;
+  if(!core||typeof core.summarizeAgentCounts!=='function'){
+    void window.OrreryRail?.ensureTelemetryCore?.();
+    return;
+  }
+  const counts=core.summarizeAgentCounts(locals,currentCrewPeerSnapshot());
+  if(!counts)return;
+  if(Number.isFinite(Number(counts.working)))setText(document.getElementById('crewWork'),Number(counts.working));
+  if(Number.isFinite(Number(counts.waiting)))setText(document.getElementById('crewWait'),Number(counts.waiting));
 }
 /* The header itself is the layer: search and selection replace the 49 px
    strip instead of adding a second box above the roster. */
@@ -10323,8 +10349,213 @@ function renderPeerMachinesSettings(){
   }
   peerMachinesHost.replaceChildren(row);
 }
+const TELEMETRY_NETPARAMS_STORAGE_KEY='oc-telemetry-netparams';
+const telemetryPhysicsHost=typeof document!=='undefined'&&typeof document.getElementById==='function'
+  ?document.getElementById('telemetryPhysicsSettings')
+  :null;
+function telemetryPhysicsParameters(){
+  const core=window.OrreryNetworkCore;
+  const defs=core&&core.defaults&&typeof core.defaults==='object'?core.defaults:null;
+  const raw=core&&core.parameters;
+  let list=null;
+  if(Array.isArray(raw)&&raw.length){
+    list=raw;
+  }else if(raw&&typeof raw==='object'&&Object.keys(raw).length){
+    list=Object.entries(raw).map(([key,spec])=>({key,...(spec&&typeof spec==='object'?spec:{})}));
+  }else{
+    return [];
+  }
+  return list.filter(Boolean).map(p=>{
+    const key=String(p.key||p.id||p.name||'').trim();
+    const defVal=defs&&Number.isFinite(Number(defs[key]))?Number(defs[key]):Number(p.default);
+    const min=Number.isFinite(Number(p.min))?Number(p.min):0;
+    const max=Number.isFinite(Number(p.max))?Number(p.max):Math.max(100,defVal||100);
+    const step=Number.isFinite(Number(p.step))&&Number(p.step)>0?Number(p.step):1;
+    return {
+      ...p,
+      key,
+      label:String(p.label||key),
+      min,
+      max,
+      step,
+      default:Number.isFinite(defVal)?defVal:min,
+      multiMachine:p.multiMachine===true,
+    };
+  }).filter(p=>p.key);
+}
+function hasMultipleTelemetryMachines(){
+  const fixture=window.OrreryPeerFixture;
+  const vis=fixture&&typeof fixture.visibleSnapshot==='function'?fixture.visibleSnapshot():null;
+  if(vis&&Array.isArray(vis.machines)){
+    return vis.machines.filter(m=>m&&m.shareable!==false).length>=2;
+  }
+  if(fixture&&typeof fixture.isEnabled==='function'&&!fixture.isEnabled()){
+    return false;
+  }
+  if(peerSnapshotConfigState==='configured'&&Array.isArray(peerLatestSnapshot?.machines)){
+    return peerLatestSnapshot.machines.filter(m=>m&&m.shareable!==false).length>=2;
+  }
+  return false;
+}
+function readStoredTelemetryNetParams(){
+  const out={};
+  try{
+    const raw=localStorage.getItem(TELEMETRY_NETPARAMS_STORAGE_KEY);
+    if(!raw)return out;
+    const parsed=JSON.parse(raw);
+    if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))return out;
+    for(const [k,v] of Object.entries(parsed)){
+      const num=Number(v);
+      if(Number.isFinite(num))out[k]=num;
+    }
+  }catch(_){}
+  return out;
+}
+function currentTelemetryNetParams(params=telemetryPhysicsParameters()){
+  const stored=readStoredTelemetryNetParams();
+  const out={};
+  for(const p of params){
+    let val=Object.prototype.hasOwnProperty.call(stored,p.key)?stored[p.key]:p.default;
+    if(!Number.isFinite(val))val=p.default;
+    val=Math.max(p.min,Math.min(p.max,val));
+    out[p.key]=val;
+  }
+  return out;
+}
+function formatTelemetryParamValue(param,value){
+  const core=window.OrreryNetworkCore;
+  if(core&&core.tuning&&typeof core.tuning.format==='function'){
+    try{return String(core.tuning.format(param,value));}catch(_){}
+  }
+  if(typeof param.format==='function'){
+    try{return String(param.format(value));}catch(_){}
+  }
+  if(typeof param.fmt==='function'){
+    try{return String(param.fmt(value));}catch(_){}
+  }
+  const stepStr=String(param.step);
+  const dot=stepStr.indexOf('.');
+  const decimals=dot>=0?Math.min(4,stepStr.length-dot-1):0;
+  const num=Number(value);
+  const formatted=Number.isFinite(num)
+    ?(decimals>0?Number(num.toFixed(decimals)).toString():String(Math.round(num)))
+    :String(value);
+  return param.unit?`${formatted} ${param.unit}`:formatted;
+}
+function writeTelemetryNetParams(values){
+  try{
+    localStorage.setItem(TELEMETRY_NETPARAMS_STORAGE_KEY,JSON.stringify(values));
+  }catch(_){/* live-only preference */}
+  document.dispatchEvent(new CustomEvent('oc:telemetry-netparams',{detail:{params:values,reset:false}}));
+}
+function resetTelemetryNetParams(){
+  try{
+    localStorage.removeItem(TELEMETRY_NETPARAMS_STORAGE_KEY);
+  }catch(_){/* live-only preference */}
+  const params=telemetryPhysicsParameters();
+  const defaults=currentTelemetryNetParams(params);
+  document.dispatchEvent(new CustomEvent('oc:telemetry-netparams',{detail:{params:defaults,reset:true}}));
+  renderTelemetryPhysicsSettings({forceValues:true});
+}
+function renderTelemetryPhysicsSettings({forceValues=false}={}){
+  if(!telemetryPhysicsHost)return;
+  const params=telemetryPhysicsParameters();
+  if(!params.length){
+    delete telemetryPhysicsHost.dataset.schemaKey;
+    telemetryPhysicsHost.hidden=true;
+    telemetryPhysicsHost.replaceChildren();
+    void window.OrreryRail?.ensureTelemetryCore?.()?.then?.(ok=>{
+      if(ok)renderTelemetryPhysicsSettings();
+    });
+    return;
+  }
+  telemetryPhysicsHost.hidden=false;
+  const values=currentTelemetryNetParams(params);
+  const multi=hasMultipleTelemetryMachines();
+  const schemaKey=JSON.stringify(params.map(p=>[p.key,p.label,p.min,p.max,p.step,p.multiMachine,p.unit||'']));
+  if(telemetryPhysicsHost.dataset.schemaKey===schemaKey&&telemetryPhysicsHost.querySelector('.telemetry-physics-list')){
+    for(const p of params){
+      const row=telemetryPhysicsHost.querySelector(`.telemetry-physics-param[data-param-key="${CSS.escape(p.key)}"]`);
+      if(!row)continue;
+      if(p.multiMachine){
+        row.dataset.multimachineParam='1';
+        row.hidden=!multi;
+      }else{
+        delete row.dataset.multimachineParam;
+        row.hidden=false;
+      }
+      const input=row.querySelector('input[type="range"]');
+      const output=row.querySelector('output');
+      if(input&&(forceValues||document.activeElement!==input)){
+        input.value=String(values[p.key]);
+      }
+      if(output&&(forceValues||document.activeElement!==input)){
+        output.textContent=formatTelemetryParamValue(p,values[p.key]);
+      }
+    }
+    return;
+  }
+  telemetryPhysicsHost.dataset.schemaKey=schemaKey;
+  const row=document.createElement('div');row.className='settings-row';row.dataset.telemetryPhysicsRow='1';
+  const head=document.createElement('div');head.className='settings-row-head';
+  const title=document.createElement('span');title.className='settings-row-name';title.textContent='Graph physics';
+  const resetBtn=document.createElement('button');resetBtn.type='button';
+  resetBtn.id='telemetryPhysicsReset';
+  resetBtn.className='oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text';
+  resetBtn.textContent='Reset';
+  resetBtn.addEventListener('click',resetTelemetryNetParams);
+  head.append(title,resetBtn);
+  const help=document.createElement('div');help.className='settings-help';
+  help.textContent='Tune node spacing and forces for the Telemetry physics graph.';
+  const list=document.createElement('div');list.className='telemetry-physics-list';
+  for(const p of params){
+    const paramRow=document.createElement('div');
+    paramRow.className='telemetry-physics-param';
+    paramRow.dataset.paramKey=p.key;
+    if(p.multiMachine){
+      paramRow.dataset.multimachineParam='1';
+      paramRow.hidden=!multi;
+    }
+    const pHead=document.createElement('div');pHead.className='telemetry-physics-param-head';
+    const inputId='telemetryParam_'+p.key;
+    const label=document.createElement('label');label.className='telemetry-physics-param-label';
+    label.htmlFor=inputId;label.textContent=p.label;
+    const output=document.createElement('output');output.className='settings-value telemetry-physics-param-value';
+    output.htmlFor=inputId;output.textContent=formatTelemetryParamValue(p,values[p.key]);
+    pHead.append(label,output);
+    const input=document.createElement('input');
+    input.type='range';input.id=inputId;input.className='settings-range telemetry-physics-range';
+    input.min=String(p.min);input.max=String(p.max);input.step=String(p.step);
+    input.value=String(values[p.key]);
+    input.dataset.paramKey=p.key;
+    input.setAttribute('aria-label',p.label);
+    const commit=()=>{
+      const latestParams=telemetryPhysicsParameters();
+      const spec=latestParams.find(item=>item.key===p.key)||p;
+      const num=Number(input.value);
+      const clamped=Number.isFinite(num)?Math.max(spec.min,Math.min(spec.max,num)):spec.default;
+      output.textContent=formatTelemetryParamValue(spec,clamped);
+      const next=currentTelemetryNetParams(latestParams);
+      next[p.key]=clamped;
+      writeTelemetryNetParams(next);
+    };
+    input.addEventListener('input',commit);
+    input.addEventListener('change',commit);
+    paramRow.append(pHead,input);
+    list.appendChild(paramRow);
+  }
+  row.append(head,help,list);
+  telemetryPhysicsHost.replaceChildren(row);
+}
+renderTelemetryPhysicsSettings();
 if(typeof document!=='undefined')document.getElementById?.('settingsPopover')?.addEventListener('toggle',e=>{
-  if(e.newState==='open'&&peerSnapshotConfigState==='configured')void loadPeerStyle(true);
+  if(e.newState==='open'){
+    if(peerSnapshotConfigState==='configured')void loadPeerStyle(true);
+    renderTelemetryPhysicsSettings();
+    window.OrreryRail?.ensureTelemetryCore?.()?.then?.(ok=>{
+      if(ok)renderTelemetryPhysicsSettings();
+    });
+  }
 });
 async function pollPeerSnapshot(){
   const fixture=window.OrreryPeerFixture;
@@ -10334,6 +10565,8 @@ async function pollPeerSnapshot(){
     fixture.setLiveOnly?.(false);
     fixture.clearLiveSnapshot?.();
     renderPeerMachinesSettings();
+    renderTelemetryPhysicsSettings();
+    renderCrewCounts();
     return;
   }
   try{
@@ -10352,6 +10585,8 @@ async function pollPeerSnapshot(){
         fixture.clearLiveSnapshot?.();
       }
       renderPeerMachinesSettings();
+      renderTelemetryPhysicsSettings();
+      renderCrewCounts();
       return false;
     }
     if(!response.ok)return false;
@@ -10369,6 +10604,8 @@ async function pollPeerSnapshot(){
         fixture.setLiveOnly?.(false);
         fixture.clearLiveSnapshot?.();
         renderPeerMachinesSettings();
+        renderTelemetryPhysicsSettings();
+        renderCrewCounts();
         return;
       }
       fixture.setLiveOnly?.(true);
@@ -10377,6 +10614,8 @@ async function pollPeerSnapshot(){
       }
       if(!peerStyleLoaded)void loadPeerStyle();
       renderPeerMachinesSettings();
+      renderTelemetryPhysicsSettings();
+      renderCrewCounts();
     }else if(data&&data.configured===false){
       peerSnapshotConfigState='unconfigured';
       peerLatestSnapshot=null;
@@ -10390,12 +10629,16 @@ async function pollPeerSnapshot(){
       fixture.setLiveOnly?.(false);
       fixture.clearLiveSnapshot?.();
       renderPeerMachinesSettings();
+      renderTelemetryPhysicsSettings();
+      renderCrewCounts();
     }else if(peerSnapshotConfigState!=='configured'){
       peerSnapshotConfigState='unconfigured';
       peerLatestSnapshot=null;
       fixture.setLiveOnly?.(false);
       fixture.clearLiveSnapshot?.();
       renderPeerMachinesSettings();
+      renderTelemetryPhysicsSettings();
+      renderCrewCounts();
     }
   }catch(_){return false;/* keep last peer snapshot */}
 }
@@ -10933,6 +11176,7 @@ document.addEventListener('oc:agents',event=>{
   const incoming=event&&event.detail&&Array.isArray(event.detail.agents)
     ?event.detail.agents:null;
   peerObservedAgents=incoming;
+  if(incoming)renderCrewCounts(incoming);
   syncPeerAgentsRoster(incoming||currentAgents);
 });
 document.addEventListener('oc:peer-preview-changed',()=>{
@@ -10952,6 +11196,8 @@ document.addEventListener('oc:peer-preview-changed',()=>{
     }
   }
   syncPeerAgentsRoster();
+  renderTelemetryPhysicsSettings();
+  renderCrewCounts();
   if(enabled&&typeof restorePeerDraftIfEmpty==='function'){
     restorePeerDraftIfEmpty();
   }
@@ -10961,11 +11207,24 @@ document.addEventListener('oc:prefs-changed',event=>{
   const keys=event.detail&&event.detail.keys;
   if(!keys||keys.some(k=>String(k).startsWith('oc-settings-peer-'))){
     syncPeerAgentsRoster();
+    renderTelemetryPhysicsSettings();
+    renderCrewCounts();
   }
 });
 document.addEventListener('oc:peer-preview-data',()=>{
   syncPeerAgentsRoster();
+  renderTelemetryPhysicsSettings();
+  renderCrewCounts();
   if(typeof promptRecipients!=='undefined'&&promptRecipients&&typeof promptRecipients.update==='function')promptRecipients.update();
+});
+document.addEventListener('oc:telemetry-core-ready',()=>{
+  renderTelemetryPhysicsSettings();
+  renderCrewCounts();
+});
+window.addEventListener('storage',event=>{
+  if(event&&(event.key===TELEMETRY_NETPARAMS_STORAGE_KEY||event.key===null)){
+    renderTelemetryPhysicsSettings({forceValues:true});
+  }
 });
 window.OC=Object.freeze({
   esc,relTime,jumpToAgent,rootOf,providerPresentation,providerLogoSrc,
