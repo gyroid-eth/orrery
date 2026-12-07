@@ -137,7 +137,7 @@
     '  font-size:calc(var(--left-text-size,13px) * 11 / 13);font-weight:500;',
     '  font-variant-numeric:tabular-nums;color:var(--ink-faint,var(--ink-dim,#9a9384));',
     '}',
-    '.peer-machine-working{',
+    '.peer-machine-working,.peer-machine-need{',
     '  display:inline-flex;align-items:center;gap:3px;',
     '  color:var(--ink-dim,#b8b8b8);font-weight:500;',
     '}',
@@ -579,13 +579,13 @@
       }
       var raw = (agent && agent.raw) || agent || {};
       var ownWork = isWorkingAgent(raw);
-      var needsInput = Boolean(raw.running !== false && (raw.act_state === 'ask' || raw.act_state === 'question'));
+      var needsPerson = needsInput(raw);
       row.end = rows.length;
       row.descendantCount = row.end - row.index - 1;
       row.folded = Boolean(wantFolded && row.descendantCount > 0);
       row.activity = activity;
       row.foldedWorking = Boolean(row.folded && hasWorkingChild);
-      var ownActivity = needsInput ? 2 : (ownWork ? 1 : 0);
+      var ownActivity = needsPerson ? 2 : (ownWork ? 1 : 0);
       return {
         activity: Math.max(activity, ownActivity),
         working: Boolean(ownWork || hasWorkingChild),
@@ -703,6 +703,11 @@
     if(!agent || agent.running === false) return false;
     var state = String(agent.act_state || '').trim().toLowerCase();
     return agent.working === true || state === 'work' || state === 'working';
+  }
+
+  function needsInput(agent){
+    if(!agent || typeof agent !== 'object') return false;
+    return agent.running !== false && (agent.act_state === 'ask' || agent.act_state === 'question');
   }
 
   function presenceInfo(agent){
@@ -931,9 +936,11 @@
       // Preserve online empty remote machines, and any remote machine with agents.
       if(groupAgents.length === 0 && mMeta.machineOffline) continue;
       var workingCount = 0;
+      var needCount = 0;
       var unpinnedAgents = [];
       for(var ga = 0; ga < groupAgents.length; ga++){
         if(presenceInfo(groupAgents[ga].raw).key === 'working') workingCount++;
+        if(needsInput(groupAgents[ga].raw)) needCount++;
         remoteAgents.push(groupAgents[ga]);
         if(groupAgents[ga].pinned){
           pinnedRemoteAgents.push(groupAgents[ga]);
@@ -963,6 +970,7 @@
         unpinnedAgents: orderedUnpinned,
         totalCount: groupAgents.length,
         workingCount: workingCount,
+        needCount: needCount,
         synthetic: mMeta.synthetic && groupAgents.every(function(a){ return a.synthetic !== false; }),
       });
     }
@@ -1527,9 +1535,11 @@
   function createMachineGroup(doc, api, group, options){
     var opts = options || {};
     var reveal = Boolean(opts.reveal || (opts.renderContext && opts.renderContext.reveal));
+    var needOnly = Boolean(opts.needOnly);
     var open = typeof opts.open === 'boolean'
       ? opts.open
       : isMachineOpen(group.machineId, opts.storage);
+    if(needOnly) open = true;
     var groupClasses = ['peer-machine-group', 'tone-' + group.toneToken];
     if(group.machineOffline) groupClasses.push('is-offline');
 
@@ -1537,6 +1547,7 @@
     setAttr(groupEl, MACHINE_GROUP_ATTR, '1');
     setAttr(groupEl, 'data-peer-machine-id', group.machineId);
     setAttr(groupEl, 'data-peer-tone', group.toneToken);
+    setAttr(groupEl, 'data-peer-need-count', group.needCount || 0);
     setAttr(groupEl, 'data-peer-machine-glyph', group.glyph);
 
     var bodyId = 'peer-machine-body-' + String(group.machineId).replace(/[^A-Za-z0-9_-]+/g, '-');
@@ -1588,6 +1599,14 @@
     setAttr(totalEl, 'title', totalLabel);
     setAttr(totalEl, 'aria-label', totalLabel);
     countsEl.appendChild(totalEl);
+    if(group.needCount > 0){
+      var needEl = el(doc, 'span', 'peer-machine-need', String(group.needCount) + ' need you');
+      var needLabel = group.needCount === 1 ? '1 agent needs your input' : group.needCount + ' agents need your input';
+      setAttr(needEl, 'data-peer-need-count', group.needCount);
+      setAttr(needEl, 'title', needLabel);
+      setAttr(needEl, 'aria-label', needLabel);
+      countsEl.appendChild(needEl);
+    }
     headerBtn.appendChild(countsEl);
 
     var chevronEl = el(doc, 'span', 'peer-machine-chevron', open ? '\u25BE' : '\u25B8');
@@ -1600,7 +1619,8 @@
     setAttr(bodyEl, 'role', 'list');
 
     var bodyAgents = Array.isArray(group.unpinnedAgents) ? group.unpinnedAgents : (group.agents || []);
-    var treeRows = buildGroupTree(bodyAgents, group, readFoldSet(opts.storage), reveal);
+    if(needOnly) bodyAgents = bodyAgents.filter(function(agent){ return needsInput(agent && agent.raw); });
+    var treeRows = buildGroupTree(bodyAgents, group, readFoldSet(opts.storage), Boolean(reveal || needOnly));
     var orderedBodyAgents = [];
     var rowEls = [];
     var handleFoldToggle = function(foldKey){
@@ -1635,8 +1655,8 @@
       if(event && typeof event.stopPropagation === 'function') event.stopPropagation();
       var currentlyOpen = groupEl.getAttribute('data-peer-open') === '1';
       var nextOpen = !currentlyOpen;
-      setMachineOpen(group.machineId, nextOpen, opts.storage);
-      applyGroupOpenState(groupEl, headerBtn, bodyEl, chevronEl, nextOpen);
+      if(!needOnly) setMachineOpen(group.machineId, nextOpen, opts.storage);
+      applyGroupOpenState(groupEl, headerBtn, bodyEl, chevronEl, needOnly ? true : nextOpen);
     });
 
     groupEl.appendChild(headerBtn);
@@ -1678,7 +1698,7 @@
     ].join('|');
   }
 
-  function groupSignature(group){
+  function groupSignature(group, needOnly){
     var bodyAgents = Array.isArray(group.unpinnedAgents) ? group.unpinnedAgents : (group.agents || []);
     var parts = [
       group.machineId,
@@ -1692,6 +1712,8 @@
       group.directoryStale ? '1' : '0',
       String(group.totalCount),
       String(group.workingCount),
+      String(group.needCount || 0),
+      needOnly ? 'need' : 'all',
     ];
     for(var i = 0; i < bodyAgents.length; i++){
       parts.push(rowSignature(bodyAgents[i]));
@@ -1913,6 +1935,9 @@
     var doc = docOf(rosterEl);
     if(!doc) return;
     var pinnedList = model.pinnedRemoteAgents || [];
+    if(context && context.needOnly){
+      pinnedList = pinnedList.filter(function(agent){ return needsInput(agent && agent.raw); });
+    }
     var existingRows = rosterEl.querySelectorAll('[' + PINNED_ROW_ATTR + '="1"]');
     var existingByKey = Object.create(null);
     for(var e = 0; e < existingRows.length; e++){
@@ -1968,6 +1993,7 @@
     if(!doc) return;
     var ctx = context || {};
     var storage = ctx.storage;
+    var needOnly = Boolean(ctx.needOnly);
     installStyles(doc);
 
     // Clean any ungrouped legacy rows left in the host (preserve pinned remote rows).
@@ -1987,10 +2013,15 @@
 
     for(var i = 0; i < groups.length; i++){
       var group = groups[i];
+      if(needOnly && !(group.needCount > 0)){
+        var hiddenGroup = existingById[group.machineId];
+        if(hiddenGroup && typeof hiddenGroup.remove === 'function') hiddenGroup.remove();
+        continue;
+      }
       desiredIds[group.machineId] = true;
       var groupEl = existingById[group.machineId];
-      var sig = groupSignature(group);
-      var open = isMachineOpen(group.machineId, storage);
+      var sig = groupSignature(group, needOnly);
+      var open = needOnly || isMachineOpen(group.machineId, storage);
 
       if(groupEl && groupEl.__peerGroupSignature === sig){
         var headerBtn = groupEl.querySelector('.peer-machine-header');
@@ -1999,10 +2030,10 @@
         if(headerBtn && bodyEl && chevronEl){
           applyGroupOpenState(groupEl, headerBtn, bodyEl, chevronEl, open);
         }
-        syncGroupFoldState(groupEl, groupEl.__peerBodyAgents || (Array.isArray(group.unpinnedAgents) ? group.unpinnedAgents : (group.agents || [])), group, storage, Boolean(ctx.reveal));
+        syncGroupFoldState(groupEl, groupEl.__peerBodyAgents || (Array.isArray(group.unpinnedAgents) ? group.unpinnedAgents : (group.agents || [])), group, storage, Boolean(ctx.reveal || needOnly));
       }else{
         if(groupEl && typeof groupEl.remove === 'function') groupEl.remove();
-        groupEl = createMachineGroup(doc, api, group, { open: open, reveal: Boolean(ctx.reveal), storage: storage, renderContext: ctx });
+        groupEl = createMachineGroup(doc, api, group, { open: open, reveal: Boolean(ctx.reveal), needOnly: needOnly, storage: storage, renderContext: ctx });
         groupEl.__peerGroupSignature = sig;
       }
 
@@ -2044,6 +2075,7 @@
       localMachineName: context.localMachineName,
       pinnedAgents: context.pinnedAgents,
       reveal: Boolean(context.reveal),
+      needOnly: Boolean(context.needOnly),
       storage: context.storage,
     };
     renderInto(rosterEl, beforeNode, model, api, renderCtx);
@@ -2076,6 +2108,7 @@
     ACTION_SPECS: ACTION_SPECS,
     presenceInfo: presenceInfo,
     isWorkingAgent: isWorkingAgent,
+    needsInput: needsInput,
     addressInfo: addressInfo,
     directoryInfo: directoryInfo,
     baseAgentName: baseAgentName,

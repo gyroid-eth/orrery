@@ -634,7 +634,7 @@ def test_cockpit_settings_physics_sliders_and_shared_crew_counts(tmp_path, monke
         stderr=subprocess.DEVNULL,
     )
     ws_url = None
-    deadline = time.time() + 15
+    deadline = time.time() + 45
     while time.time() < deadline:
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{cdp_port}/json", timeout=1) as resp:
@@ -1015,7 +1015,7 @@ def test_cockpit_focus_and_hierarchy_startup_counts_without_settings(tmp_path, m
         stderr=subprocess.DEVNULL,
     )
     ws_url = None
-    deadline = time.time() + 15
+    deadline = time.time() + 45
     while time.time() < deadline:
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{cdp_port}/json", timeout=1) as resp:

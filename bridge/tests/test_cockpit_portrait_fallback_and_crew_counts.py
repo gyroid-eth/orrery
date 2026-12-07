@@ -149,7 +149,7 @@ def _launch_chromium(user_dir: str) -> tuple[subprocess.Popen, _MiniCDP]:
         stderr=subprocess.DEVNULL,
     )
     ws_url = None
-    deadline = time.time() + 15
+    deadline = time.time() + 45
     while time.time() < deadline:
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{cdp_port}/json", timeout=1) as resp:
@@ -1101,6 +1101,191 @@ def test_real_network_core_multi_machine_crew_counts_and_synthetic_isolation(tmp
             time.sleep(0.1)
         else:
             raise AssertionError(f"Synthetic snapshot leaked into crew counts: {syn_state}")
+    finally:
+        cdp.close()
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        _stop_cockpit_servers(t, loop_holder)
+        shutil.rmtree(user_dir, ignore_errors=True)
+
+
+def _need_snapshot(local_ask="ask", remote_a="ask", remote_b="work"):
+    return {
+        "configured": True,
+        "synthetic": False,
+        "machines": [
+            {
+                "id": "inst-a", "mail_instance_id": "inst-a", "name": "LocalBox", "slug": "local-box",
+                "glyph": "\u25C6", "color": "#f2b65a", "tone_token": "local", "isLocal": True, "shareable": True,
+            },
+            {
+                "id": "inst-b", "mail_instance_id": "inst-b", "name": "RemoteBox", "slug": "remote-box",
+                "peer_label": "remote-box", "glyph": "\u25B2", "color": "#68b6d6", "tone_token": "peer-a",
+                "isLocal": False, "shareable": True, "connection": {"state": "connected"},
+            },
+            {
+                "id": "inst-c", "mail_instance_id": "inst-c", "name": "OtherBox", "slug": "other-box",
+                "peer_label": "other-box", "glyph": "\u25CF", "color": "#ae92e0", "tone_token": "peer-b",
+                "isLocal": False, "shareable": True, "connection": {"state": "connected"},
+            },
+        ],
+        "agents": [
+            {"mail_instance_id": "inst-a", "agent_id": "1", "name": "LocalAsk", "isLocal": True, "shareable": True,
+             "running": True, "act_state": local_ask},
+            {"mail_instance_id": "inst-a", "agent_id": "2", "name": "LocalWork", "isLocal": True, "shareable": True,
+             "running": True, "act_state": "work"},
+            {"mail_instance_id": "inst-b", "agent_id": "3", "name": "RemoteAskA", "isLocal": False, "shareable": True,
+             "running": True, "act_state": remote_a},
+            {"mail_instance_id": "inst-b", "agent_id": "4", "name": "RemoteWorkA", "isLocal": False, "shareable": True,
+             "running": True, "act_state": "work"},
+            {"mail_instance_id": "inst-c", "agent_id": "5", "name": "RemoteAskB", "isLocal": False, "shareable": True,
+             "running": True, "act_state": remote_b},
+            {"mail_instance_id": "inst-c", "agent_id": "6", "name": "RemoteWorkB", "isLocal": False, "shareable": True,
+             "running": True, "act_state": "work"},
+        ],
+        "messages": [],
+    }
+
+
+@pytest.mark.skipif(not CHROMIUM, reason="set ORRERY_CHROME or install chromium")
+def test_remote_needs_input_counts_drive_need_filter_and_clear(tmp_path, monkeypatch):
+    snapshot = {"payload": _need_snapshot()}
+    local_agents = [
+        {"name": "LocalAsk", "running": True, "act_state": "ask", "program": "codex-cli", "provider": "openai"},
+        {"name": "LocalWork", "running": True, "act_state": "work", "program": "claude-code", "provider": "anthropic"},
+    ]
+    network_core_js = """
+    (function(root){
+      root.OrreryNetworkCore = {
+        defaults: {}, parameters: [],
+        summarizeAgentCounts(){ return {multiMachine: true, totalWorking: 0, totalWaiting: 0, groups: []}; },
+        createDefs(){},
+        buildElements(){ return {node: new Map(), edge: [], badge: []}; },
+        step(){ return 0.05; }, separateNodes(){ return 0.05; }, paint(){},
+        fit(){ return {k: 1, vx: 0, vy: 0}; },
+      };
+    })(window);
+    """
+    t, loop_holder = _start_cockpit_servers(
+        tmp_path, monkeypatch,
+        local_agents_fn=lambda: local_agents,
+        peer_snapshot_fn=lambda: (200, snapshot["payload"]),
+        network_core_js=network_core_js,
+    )
+    base_url = f"http://127.0.0.1:{loop_holder['backend_port']}"
+    user_dir = tempfile.mkdtemp(prefix="orrery-remote-need-")
+    proc, cdp = _launch_chromium(user_dir)
+    try:
+        cdp.call("Page.navigate", url=f"{base_url}/cockpit.html")
+        deadline = time.time() + 15
+        state = None
+        while time.time() < deadline:
+            state = cdp.eval(
+                """(() => ({
+                  ready: document.readyState !== 'loading' && Boolean(window.OC),
+                  need: document.getElementById('needCount')?.textContent,
+                  hidden: document.getElementById('needChip')?.hidden,
+                  groups: [...document.querySelectorAll('[data-peer-machine-group]')].map(g => ({
+                    id: g.getAttribute('data-peer-machine-id'),
+                    need: g.querySelector('[data-peer-need-count]')?.getAttribute('data-peer-need-count') || '',
+                    open: g.getAttribute('data-peer-open'),
+                  })),
+                }))()"""
+            )
+            if state and state.get("ready") and state.get("need") == "2":
+                break
+            time.sleep(0.1)
+        else:
+            raise AssertionError(f"Remote needs were not counted: {state}")
+        assert state["hidden"] is False
+        by_id = {g["id"]: g for g in state["groups"]}
+        assert by_id["inst-b"]["need"] == "1"
+        assert by_id["inst-c"]["need"] == ""
+
+        cdp.eval("document.getElementById('needChip').click()")
+        deadline = time.time() + 10
+        filtered = None
+        while time.time() < deadline:
+            filtered = cdp.eval(
+                """(() => ({
+                  pressed: document.getElementById('needChip').getAttribute('aria-pressed'),
+                  groups: [...document.querySelectorAll('[data-peer-machine-group]')].map(g => ({
+                    id: g.getAttribute('data-peer-machine-id'),
+                    open: g.getAttribute('data-peer-open'),
+                    rows: [...g.querySelectorAll('.agent.peer-agent .cname')].map(n => n.textContent),
+                  })),
+                  local: [...document.querySelectorAll('.agent[data-name]')]
+                    .filter(n => !n.hasAttribute('data-peer-remote'))
+                    .map(n => [n.dataset.name, n.classList.contains('filtered-out')]),
+                }))()"""
+            )
+            if filtered and filtered.get("pressed") == "true" and len(filtered.get("groups", [])) == 1:
+                break
+            time.sleep(0.1)
+        else:
+            raise AssertionError(f"Need filter did not narrow the remote roster: {filtered}")
+        assert filtered["groups"] == [{"id": "inst-b", "open": "1", "rows": ["RemoteAskA"]}]
+        assert filtered["local"] == [["LocalAsk", False], ["LocalWork", True]]
+
+        snapshot["payload"] = _need_snapshot(remote_a="work", remote_b="question")
+        cdp.eval("pollPeerSnapshot()")
+        deadline = time.time() + 10
+        moved = None
+        while time.time() < deadline:
+            moved = cdp.eval(
+                """(() => ({
+                  need: document.getElementById('needCount').textContent,
+                  groups: [...document.querySelectorAll('[data-peer-machine-group]')].map(g => ({
+                    id: g.getAttribute('data-peer-machine-id'),
+                    open: g.getAttribute('data-peer-open'),
+                    rows: [...g.querySelectorAll('.agent.peer-agent .cname')].map(n => n.textContent),
+                  })),
+                }))()"""
+            )
+            if moved and moved.get("need") == "2" and len(moved.get("groups", [])) == 1:
+                break
+            time.sleep(0.1)
+        else:
+            raise AssertionError(f"Need filter did not follow a remote roster update: {moved}")
+        assert moved["groups"] == [{"id": "inst-c", "open": "1", "rows": ["RemoteAskB"]}]
+
+        snapshot["payload"] = _need_snapshot(local_ask="work", remote_a="work", remote_b="work")
+        cdp.eval("pollPeerSnapshot()")
+        cdp.eval("""document.dispatchEvent(new CustomEvent('oc:agents', {detail: {agents: [
+          {name: 'LocalAsk', running: true, act_state: 'work'},
+          {name: 'LocalWork', running: true, act_state: 'work'},
+        ]}}))""")
+        deadline = time.time() + 10
+        cleared = None
+        while time.time() < deadline:
+            cleared = cdp.eval(
+                """(() => ({
+                  need: document.getElementById('needCount').textContent,
+                  hidden: document.getElementById('needChip').hidden,
+                  pressed: document.getElementById('needChip').getAttribute('aria-pressed'),
+                  groups: [...document.querySelectorAll('[data-peer-machine-group]')].map(g => ({
+                    id: g.getAttribute('data-peer-machine-id'),
+                    rows: [...g.querySelectorAll('.agent.peer-agent .cname')].map(n => n.textContent),
+                  })),
+                  local: [...document.querySelectorAll('.agent[data-name]')]
+                    .filter(n => !n.hasAttribute('data-peer-remote'))
+                    .map(n => [n.dataset.name, n.classList.contains('filtered-out')]),
+                }))()"""
+            )
+            if cleared and cleared.get("need") == "0" and cleared.get("hidden") is True:
+                break
+            time.sleep(0.1)
+        else:
+            raise AssertionError(f"Need filter did not clear at zero: {cleared}")
+        assert cleared["pressed"] == "false"
+        assert {g["id"]: g["rows"] for g in cleared["groups"]} == {
+            "inst-b": ["RemoteAskA", "RemoteWorkA"],
+            "inst-c": ["RemoteAskB", "RemoteWorkB"],
+        }
+        assert cleared["local"] == [["LocalAsk", False], ["LocalWork", False]]
     finally:
         cdp.close()
         proc.terminate()

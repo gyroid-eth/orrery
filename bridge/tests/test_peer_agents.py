@@ -544,7 +544,28 @@ window.OC = {
           ],
         });
       }
+      if (params.get('need_snap') === '1') {
+        OrreryPeerFixture.setLiveSnapshot({
+          synthetic: false,
+          machines: [
+            { id: 'inst-local', mail_instance_id: 'inst-local', name: 'LocalHost', slug: 'local-host', glyph: '\u25C6', tone_token: 'local', isLocal: true, shareable: true },
+            { id: 'inst-host-a', mail_instance_id: 'inst-host-a', name: 'host-a', slug: 'host-a', glyph: '\u25B2', tone_token: 'peer-a', isLocal: false, shareable: true, connection: { state: 'connected' } },
+            { id: 'inst-host-b', mail_instance_id: 'inst-host-b', name: 'host-b', slug: 'host-b', glyph: '\u25CF', tone_token: 'peer-b', isLocal: false, shareable: true, connection: { state: 'connected' } },
+            { id: 'inst-host-c', mail_instance_id: 'inst-host-c', name: 'host-c', slug: 'host-c', glyph: '\u25A0', tone_token: 'peer-c', isLocal: false, shareable: true, connection: { state: 'connected' } },
+          ],
+          agents: [
+            { mail_instance_id: 'inst-host-a', agent_id: '1', name: 'AskA', isLocal: false, shareable: true, running: true, act_state: 'ask', address_confirmation: { status: 'confirmed' } },
+            { mail_instance_id: 'inst-host-a', agent_id: '2', name: 'WorkA', isLocal: false, shareable: true, running: true, act_state: 'work', address_confirmation: { status: 'confirmed' } },
+            { mail_instance_id: 'inst-host-b', agent_id: '3', name: 'AskB', isLocal: false, shareable: true, running: true, act_state: 'question', address_confirmation: { status: 'confirmed' } },
+            { mail_instance_id: 'inst-host-b', agent_id: '4', name: 'WorkB', isLocal: false, shareable: true, running: true, act_state: 'work', address_confirmation: { status: 'confirmed' } },
+            { mail_instance_id: 'inst-host-c', agent_id: '5', name: 'WorkC', isLocal: false, shareable: true, running: true, act_state: 'work', address_confirmation: { status: 'confirmed' } },
+          ],
+        });
+      }
       renderer.render({localAgents, rosterEl: roster, beforeNode: past});
+      if (params.get('need_only') === '1') {
+        renderer.render({localAgents, rosterEl: roster, beforeNode: past, needOnly: true, reveal: true});
+      }
     },
   },
 };
@@ -1933,3 +1954,32 @@ def test_remote_tree_cycle_safety_and_cross_machine_contract():
     ]
     assert data["foldKey"] == "oc-peer-roster-folds"
     assert data["storedFolds"] == ["CycleOne@host-a"]
+
+
+@pytest.mark.skipif(not CHROME, reason="set ORRERY_CHROME or install chromium")
+def test_machine_headers_show_needs_input_and_need_filter_keeps_only_those_rows(tmp_path):
+    def groups(doc):
+        return {g.attrs.get("data-peer-machine-id"): g for g in by_attr(doc, "data-peer-machine-group")}
+
+    def names(group):
+        return [n.text for n in group.find_all(
+            lambda n: has_class(n, "cname") and n.parent and "crow1" in (n.parent.attrs.get("class") or ""))]
+
+    doc = parse_html(dump_dom(tmp_path, "?peer_preview=1&need_snap=1"))
+    all_groups = groups(doc)
+    assert sorted(all_groups) == ["inst-host-a", "inst-host-b", "inst-host-c"]
+    header_a = by_attr(all_groups["inst-host-a"], "data-peer-machine-toggle")[0]
+    header_b = by_attr(all_groups["inst-host-b"], "data-peer-machine-toggle")[0]
+    header_c = by_attr(all_groups["inst-host-c"], "data-peer-machine-toggle")[0]
+    assert all_groups["inst-host-a"].attrs["data-peer-need-count"] == "1"
+    assert all_groups["inst-host-b"].attrs["data-peer-need-count"] == "1"
+    assert all_groups["inst-host-c"].attrs["data-peer-need-count"] == "0"
+    assert "1 need you" in header_a.text and "1 need you" in header_b.text
+    assert "need you" not in header_c.text
+
+    filtered = groups(parse_html(dump_dom(tmp_path, "?peer_preview=1&need_snap=1&need_only=1")))
+    assert sorted(filtered) == ["inst-host-a", "inst-host-b"]
+    assert filtered["inst-host-a"].attrs.get("data-peer-open") == "1"
+    assert filtered["inst-host-b"].attrs.get("data-peer-open") == "1"
+    assert names(filtered["inst-host-a"]) == ["AskA"]
+    assert names(filtered["inst-host-b"]) == ["AskB"]

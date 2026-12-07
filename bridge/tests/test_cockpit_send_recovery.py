@@ -286,3 +286,155 @@ def check_send_receipt(status, *, late_reader_mount=False, recipient_edits=None,
       }
     })().catch(error=>{console.error(error);process.exitCode=1;});
     """)
+
+
+def test_remote_tab_reference_guard_runs_before_the_remote_send():
+    run_node(functions('sendRemoteTabPrompt') + r"""
+    const none=()=>{};
+    const tab={key:'Alpha@host-b',name:'Alpha',machine:'host-b',
+      replyTarget:{session:'Alpha@host-b',pane:{meta:{}},paneId:'remote:Alpha@host-b',socket:null,tmuxSessionId:''}};
+    const remoteTabs=new Map([[tab.key,{replyTarget:tab.replyTarget}]]);
+    let sent=0,guardTarget=null;
+    const readerReply={version:1,guard:()=>selected=>{guardTarget=selected;return false;},compose:()=>''};
+    const promptInput={value:'Draft',readOnly:false};
+    const promptFiles={entries:[]};
+    const promptCard={refresh:none},promptRecipients={close:none},clip={disabled:false};
+    const document={getElementById:()=>clip};
+    const composerVocabulary=()=>({}),inspectPrompt=()=>null,showSendGuard=none,showToast=none;
+    const closeSlashMenu=none,hideRefusalNotice=none,hideUnconfirmedSend=none;
+    const promptDraftRevision=0;let promptBusy=false,promptSteerPending=false;
+    const activeRemoteSession=tab.key;
+    const relayRemotePrompt=async()=>{sent++;return {ok:false,message:'not sent'};};
+    const setRemoteTabStatus=none,conversationView={refresh:none},remoteTerminalVisible=()=>false,pollRemoteTerminal=none;
+    const clearSentDraft=none;
+    (async()=>{
+      await sendRemoteTabPrompt(tab,{draft:'Draft',entries:[],wantsSteer:false,documentQuote:null,bypassGuard:false});
+      assert.equal(guardTarget,tab.replyTarget);
+      assert.equal(sent,0);
+    })().catch(error=>{console.error(error);process.exitCode=1;});
+    """)
+
+
+def test_remote_only_live_send_reference_guard_runs_before_preflight():
+    run_node(functions('sendLivePrompt') + r"""
+    const none=()=>{};
+    const party={name:'Alpha',isLocal:false,party_key:'v1:inst-b:3'};
+    const tab={key:'Alpha@host-b',name:'Alpha',machine:'host-b',
+      replyTarget:{session:'Alpha@host-b',pane:{meta:{}},paneId:'remote:Alpha@host-b',socket:null,tmuxSessionId:''}};
+    const remoteTabs=new Map([[tab.key,{replyTarget:tab.replyTarget}]]);
+    let preflights=0,guardTarget=null;
+    const remoteTabForParty=()=>tab;
+    const readerReply={version:1,guard:()=>selected=>{guardTarget=selected;return false;},compose:()=>''};
+    const promptInput={value:'Draft',readOnly:false};
+    const promptCard={refresh:none},promptRecipients={close:none},clip={disabled:false};
+    const document={getElementById:()=>clip};
+    const composerVocabulary=()=>({}),inspectPrompt=()=>null,showSendGuard=none,showToast=none;
+    const closeSlashMenu=none,hideRefusalNotice=none;
+    let promptBusy=false,promptSteerPending=false;
+    const remoteVocabulary=()=>({});
+    const preflightRemoteTabs=async()=>{preflights++;return [];};
+    const relayRemoteBatch=async()=>[],finishLiveSend=none,preflightLocalRecords=async()=>{},sendPreparedPrompt=async()=>[];
+    (async()=>{
+      await sendLivePrompt({draft:'Draft',remoteDraft:'Draft',entries:[],documentQuote:null,
+        remoteParties:[party],records:[],bypassGuard:false});
+      assert.equal(guardTarget,tab.replyTarget);
+      assert.equal(preflights,0);
+    })().catch(error=>{console.error(error);process.exitCode=1;});
+    """)
+
+
+def test_unconfirmed_remote_draft_stops_before_the_remote_send_branch():
+    run_node(functions('sendPrompt') + r"""
+    const none=()=>{};
+    let promptBusy=false;
+    const promptInput={value:'Same text'};
+    const promptFiles={pending:false,entries:[]};
+    const promptRecipients={selectedParties:()=>[],names:[],visibility:'hidden'};
+    globalThis.OrreryPeerFixture={isLiveMode:()=>false};
+    const unconfirmedSend={text:'Same text',names:['Alpha@host-b']};
+    const promptUnconfirmed={hidden:true},readerReply=null;
+    const toasts=[];
+    const showToast=(message,error)=>{toasts.push([message,error]);};
+    let sent=0;
+    const sendRemoteTabPrompt=()=>{sent++;};
+    const activeRemoteTab=()=>({key:'Alpha@host-b'});
+    const selectedSteerTarget=null,availableSteerTarget=()=>null,promptCard={refresh:none};
+    sendPrompt();
+    assert.equal(sent,0);
+    assert.equal(promptUnconfirmed.hidden,false);
+    assert.ok(toasts.length&&toasts.at(-1)[0].includes('Delivery unconfirmed'));
+    """)
+
+
+def test_live_send_with_local_records_skips_the_remote_reference_recheck():
+    run_node(functions('sendLivePrompt') + r"""
+    const none=()=>{};
+    const partyA={name:'Alpha',isLocal:false},partyB={name:'Beta',isLocal:false};
+    const tabA={key:'Alpha@host-b',name:'Alpha',machine:'host-b',
+      replyTarget:{session:'Alpha@host-b',pane:{meta:{}},paneId:'remote:Alpha@host-b',socket:null,tmuxSessionId:''}};
+    const tabB={key:'Beta@host-c',name:'Beta',machine:'host-c',
+      replyTarget:{session:'Beta@host-c',pane:{meta:{}},paneId:'remote:Beta@host-c',socket:null,tmuxSessionId:''}};
+    const remoteTabs=new Map([[tabA.key,{replyTarget:tabA.replyTarget}],[tabB.key,{replyTarget:tabB.replyTarget}]]);
+    const remoteTabForParty=party=>party===partyA?tabA:tabB;
+    let guardCalls=0,preflights=0,relays=0,localsSent=0,finished=0;
+    const readerReply={version:1,guard:()=>selected=>{guardCalls++;return false;},compose:()=>''};
+    const promptInput={value:'Draft',readOnly:false};
+    const promptCard={refresh:none},promptRecipients={close:none},clip={disabled:false};
+    const document={getElementById:()=>clip};
+    const composerVocabulary=()=>({}),inspectPrompt=()=>null,showSendGuard=none,showToast=none;
+    const closeSlashMenu=none,hideRefusalNotice=none,remoteVocabulary=()=>({}),remoteTextRefusal=()=>'';
+    let promptBusy=false,promptSteerPending=false;
+    const activeRemoteTab=()=>tabB,captureComposerTarget=()=>tabB.replyTarget;
+    const preflightRemoteTabs=async()=>{preflights++;return [];};
+    const preflightLocalRecords=async()=>{};
+    const relayRemoteBatch=async()=>{relays++;return [];};
+    const finishLiveSend=()=>{finished++;};
+    const sendPreparedPrompt=async()=>{localsSent++;return [{name:'Local',status:'accepted'}];};
+    (async()=>{
+      await sendLivePrompt({draft:'Draft',remoteDraft:'Draft',entries:[],documentQuote:null,
+        remoteParties:[partyA,partyB],records:[{name:'Local'}]});
+      assert.equal(guardCalls,0);
+      assert.equal(preflights,1);
+      assert.equal(relays,1);
+      assert.equal(localsSent,1);
+      assert.equal(finished,1);
+    })().catch(error=>{console.error(error);process.exitCode=1;});
+    """)
+
+
+def test_live_send_to_multiple_remote_agents_checks_the_selected_reference_conversation():
+    run_node(functions('sendLivePrompt') + r"""
+    const none=()=>{};
+    const partyA={name:'Alpha',isLocal:false},partyB={name:'Beta',isLocal:false};
+    const tabA={key:'Alpha@host-b',name:'Alpha',machine:'host-b',
+      replyTarget:{session:'Alpha@host-b',pane:{meta:{}},paneId:'remote:Alpha@host-b',socket:null,tmuxSessionId:''}};
+    const tabB={key:'Beta@host-c',name:'Beta',machine:'host-c',
+      replyTarget:{session:'Beta@host-c',pane:{meta:{}},paneId:'remote:Beta@host-c',socket:null,tmuxSessionId:''}};
+    const remoteTabs=new Map([[tabA.key,{replyTarget:tabA.replyTarget}],[tabB.key,{replyTarget:tabB.replyTarget}]]);
+    const remoteTabForParty=party=>party===partyA?tabA:tabB;
+    let guardCalls=0,guardTarget=null,preflights=0,relays=0,finished=0;
+    const readerReply={version:1,guard:()=>selected=>{guardCalls++;guardTarget=selected;return selected===tabB.replyTarget;},compose:()=>''};
+    const promptInput={value:'Draft',readOnly:false};
+    const promptCard={refresh:none},promptRecipients={close:none},clip={disabled:false};
+    const document={getElementById:()=>clip};
+    const composerVocabulary=()=>({}),inspectPrompt=()=>null,showSendGuard=none,showToast=none;
+    const closeSlashMenu=none,hideRefusalNotice=none,remoteVocabulary=()=>({}),remoteTextRefusal=()=>'';
+    let promptBusy=false,promptSteerPending=false;
+    const activeRemoteTab=()=>tabB,captureComposerTarget=()=>tabB.replyTarget;
+    const preflightRemoteTabs=async()=>{preflights++;return [];};
+    const preflightLocalRecords=async()=>{};
+    const relayRemoteBatch=async()=>{relays++;return [];};
+    const finishLiveSend=()=>{finished++;};
+    const sendPreparedPrompt=async()=>[];
+    (async()=>{
+      await sendLivePrompt({draft:'Draft',remoteDraft:'Draft',entries:[],documentQuote:null,
+        remoteParties:[partyA,partyB],records:[]});
+      assert.equal(guardCalls,1);
+      assert.equal(guardTarget,tabB.replyTarget);
+      assert.equal(preflights,1);
+      assert.equal(relays,1);
+      assert.equal(finished,1);
+    })().catch(error=>{console.error(error);process.exitCode=1;});
+    """)
+
+

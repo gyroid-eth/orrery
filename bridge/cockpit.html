@@ -8308,6 +8308,23 @@ async function runBulkReboot(){
    The last one is the only number that asks for an action, so it leads the
    header and disappears when it is zero. */
 function agentNeedsYou(a){return !!a&&a.running&&(a.act_state==='ask'||a.act_state==='question');}
+function remoteAgentNeedsYou(a){
+  const peer=window.OrreryPeerAgents;
+  if(peer&&typeof peer.needsInput==='function')return peer.needsInput(a);
+  return !!a&&a.running!==false&&(a.act_state==='ask'||a.act_state==='question');
+}
+function remoteNeedsYouCount(){
+  const snap=currentCrewPeerSnapshot();
+  if(!snap||!Array.isArray(snap.agents))return 0;
+  let need=0;
+  for(const agent of snap.agents){
+    // The snapshot also carries this machine's own rows (qualified_name
+    // Name@slug); the live roster already counted those above.
+    if(!agent||agent.isLocal!==false)continue;
+    if(remoteAgentNeedsYou(agent))need++;
+  }
+  return need;
+}
 let needOnly=false;
 let lastCrewLocalAgents=[];
 let hasCrewLocalSnapshot=false;
@@ -8328,11 +8345,15 @@ function renderCrewCounts(live){
     ?live
     :(hasCrewLocalSnapshot?lastCrewLocalAgents:(Array.isArray(currentAgents)?currentAgents:[]));
   const running=locals.filter(a=>a&&a.running);
-  const need=running.filter(agentNeedsYou).length;
+  const need=running.filter(agentNeedsYou).length+remoteNeedsYouCount();
   setText(document.getElementById('needCount'),need);
   const chip=document.getElementById('needChip');
   setHidden(chip,need===0);
-  if(!need&&needOnly){needOnly=false;chip.setAttribute('aria-pressed','false');}
+  if(!need&&needOnly){
+    needOnly=false;chip.setAttribute('aria-pressed','false');
+    applyRosterFilter(false);
+    syncPeerAgentsRoster();
+  }
   const core=window.OrreryNetworkCore;
   if(!core||typeof core.summarizeAgentCounts!=='function'){
     void window.OrreryRail?.ensureTelemetryCore?.();
@@ -8445,6 +8466,7 @@ document.getElementById('needChip').addEventListener('click',()=>{
   needOnly=!needOnly;
   document.getElementById('needChip').setAttribute('aria-pressed',needOnly?'true':'false');
   applyRosterFilter(true);
+  syncPeerAgentsRoster();
 });
 rosterFilterClear.addEventListener('click',()=>{
   rosterFilter.value='';applyRosterFilter(true);rosterFilter.focus();
@@ -10014,7 +10036,7 @@ function renderRoster(){
   }
   if(detailAnchor)showAgentDetail(detailAnchor);
   if(peerAgentsRenderer&&typeof peerAgentsRenderer.render==='function'){
-    peerAgentsRenderer.render({localAgents:agents,rosterEl,beforeNode:rosterPast});
+    peerAgentsRenderer.render({localAgents:agents,rosterEl,beforeNode:rosterPast,needOnly,reveal:needOnly});
     paintPinnedBoundary();
   }
   document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:liveRosterAgents}}));
@@ -11799,7 +11821,7 @@ function syncPeerAgentsRoster(localList){
   syncLocalMachineColorVars();
   if(peerAgentsRenderer&&typeof peerAgentsRenderer.render==='function'){
     const locals=Array.isArray(localList)?localList:currentAgents;
-    peerAgentsRenderer.render({localAgents:locals,rosterEl,beforeNode:rosterPast});
+    peerAgentsRenderer.render({localAgents:locals,rosterEl,beforeNode:rosterPast,needOnly,reveal:needOnly});
     paintPinnedBoundary();
     syncRemoteRosterSelection();
   }
@@ -11917,7 +11939,7 @@ window.OC=Object.freeze({
     registerAgentsRenderer:renderer=>{
       peerAgentsRenderer=renderer||null;
       if(peerAgentsRenderer&&typeof peerAgentsRenderer.render==='function'){
-        peerAgentsRenderer.render({localAgents:currentAgents,rosterEl,beforeNode:rosterPast});
+        peerAgentsRenderer.render({localAgents:currentAgents,rosterEl,beforeNode:rosterPast,needOnly,reveal:needOnly});
         paintPinnedBoundary();
       }
     },
@@ -12338,6 +12360,7 @@ function paintSpawnMachines(){
   else spawnMachineButton.style.removeProperty('--machine-color');
 }
 function chooseSpawnMachine(slug){
+  if(spawnFormIsBusy())return;
   if(slug===spawnMachineSlug)return;
   if(!spawnMachineSlug&&slug)spawnLocalDir=spawnDirPath;
   if(spawnMachineMenu.matches(':popover-open'))spawnMachineMenu.hidePopover();
@@ -12351,6 +12374,7 @@ function chooseSpawnMachine(slug){
   if(!slug){
     spawnDirPath=spawnLocalDir;renderSpawnDirPath();
     spawnTools.hidden=false;
+    providerTabs.hidden=false;
     spawnCatalogSignature=null;
     loadSpawnCatalog().then(()=>{renderSpawnModelChip();updateSpawnAvailability();});
   }else{
@@ -13960,6 +13984,7 @@ function openSpawnModal({from=document.getElementById('newAgentBtn').getBounding
   spawnLastFocus=restoreFocus;
   spawnMachineSlug='';spawnMachines=[];spawnRemoteCatalog=null;spawnRemoteBusyText='';
   spawnNameButton.hidden=false;spawnTools.hidden=false;spawnMachineButton.hidden=true;
+  providerTabs.hidden=false;
   loadSpawnMachines();
   prepareSpawnForm(recoverSpawnDraft(),task);
   updateSpawnAvailability();
@@ -15311,6 +15336,13 @@ async function relayRemotePrompt(tab,{draft,entries=[],wantsSteer=false,document
   }
 }
 async function sendRemoteTabPrompt(tab,{draft,entries,wantsSteer,documentQuote,bypassGuard}){
+  if(!bypassGuard){
+    const referenceGuard=readerReply?.guard([tab.key]);
+    if(referenceGuard){
+      const referenceTarget=(typeof remoteTabs!=='undefined'?remoteTabs.get(tab.key)?.replyTarget:null)||tab.replyTarget;
+      if(!referenceGuard(referenceTarget))return;
+    }
+  }
   const clip=document.getElementById('promptClip');
   const vocab=composerVocabulary(tab.key);
   const verdict=bypassGuard||documentQuote?null:inspectPrompt(draft,vocab);
@@ -15446,6 +15478,22 @@ async function preflightLocalRecords(records){
 }
 async function sendLivePrompt({draft,remoteDraft,entries,documentQuote,remoteParties,records=[],makeCompose=()=>()=>'',stillValid=()=>true,bypassGuard=false}){
   const tabs=remoteParties.map(remoteTabForParty);
+  if(!bypassGuard&&!records.length){
+    const referenceGuard=readerReply?.guard(tabs.map(tab=>tab.key));
+    if(referenceGuard){
+      if(tabs.length===1){
+        const tab=tabs[0];
+        const referenceTarget=(typeof remoteTabs!=='undefined'?remoteTabs.get(tab.key)?.replyTarget:null)||tab.replyTarget;
+        if(!referenceGuard(referenceTarget))return;
+      }else{
+        // The local multi-recipient send checks that the reference's own
+        // conversation is still selected, not every recipient.
+        const selected=(typeof activeRemoteTab==='function'?activeRemoteTab()?.replyTarget:null)||
+          (typeof captureComposerTarget==='function'?captureComposerTarget():null);
+        if(!referenceGuard(selected))return;
+      }
+    }
+  }
   if(!bypassGuard&&!documentQuote){
     for(const tab of tabs){
       const verdict=inspectPrompt(remoteDraft,remoteVocabulary(tab));
@@ -15491,6 +15539,13 @@ function sendPrompt(opts={}){
   const localParties=parties.filter(party=>!party||party.isLocal!==false);
   const liveRemote=Boolean(globalThis.OrreryPeerFixture?.isLiveMode?.());
   const mixed=Boolean(liveRemote&&remoteParties.length&&localParties.length);
+  if(unconfirmedSend&&draft.trim()&&draft.trim()===unconfirmedSend.text.trim()){
+    // The last submit may already be in the terminal. Repeating it by reflex
+    // would deliver the same text twice; make that a deliberate choice.
+    promptUnconfirmed.hidden=false;
+    showToast(`Delivery unconfirmed for ${unconfirmedSend.names.join(', ')} — check the terminal before sending it again`,true);
+    return;
+  }
   if(remoteParties.length&&!liveRemote){
     return handleRemoteDraftSend({
       draft,
@@ -15513,13 +15568,6 @@ function sendPrompt(opts={}){
       promptCard.refresh();showToast('Current turn is no longer available',true);return;
     }
     return sendRemoteTabPrompt(remoteTab,{draft,entries,wantsSteer,documentQuote:readerReply?.document||null,bypassGuard:Boolean(opts.bypassGuard)});
-  }
-  if(unconfirmedSend&&draft.trim()&&draft.trim()===unconfirmedSend.text.trim()){
-    // The last submit may already be in the terminal. Repeating it by reflex
-    // would deliver the same text twice; make that a deliberate choice.
-    promptUnconfirmed.hidden=false;
-    showToast(`Delivery unconfirmed for ${unconfirmedSend.names.join(', ')} — check the terminal before sending it again`,true);
-    return;
   }
   const target=captureComposerTarget();
   const names=mixed?localParties.map(party=>party.name).filter(Boolean):promptRecipients.names;

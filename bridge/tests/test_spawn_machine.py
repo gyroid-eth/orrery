@@ -261,3 +261,99 @@ def test_remote_completion_keeps_a_reopened_form_open(tour_browser):
     assert result['during']['machine'] == ''
     assert result['after']['open'] is True
     assert result['after']['opened'] == [['RemoteCurie', 'beta']]
+
+
+def test_returning_to_this_machine_and_reopening_restore_the_provider_tabs(tour_browser):
+    _, evaluate = tour_browser
+    result = evaluate(r'''(async()=>{
+      const localCatalog={providers:[{id:'claude',label:'Claude',program:'claude-code',locality:'cloud',
+        models:[{id:'local-model',default:true,harnesses:[{id:'claude-code',available:true,default:true}]}]}],
+        naming:{scientists:['Tesla'],adjectives:['Bold'],taken:[]},dirs:[{path:'/local/work',label:'work'}]};
+      const remoteCatalog={catalog:'d'.repeat(32),configurable:true,
+        models:[{model:'remote-mini',provider:'beta-gpu',provider_label:'Beta connection',locality:'local',default:true,
+          harnesses:[{id:'hermes',key:'hermes',label:'Hermes',default:true}]}],
+        directories:[{path:'/remote/work',label:'Remote work'}]};
+      peerLatestSnapshot={configured:true,machines:[
+        {id:'inst-a',name:'Alpha',slug:'alpha',isLocal:true,shareable:true,color:'#f2b65a'},
+        {id:'inst-b',name:'Beta',slug:'beta',peer_label:'beta',isLocal:false,shareable:true,color:'#68b6d6',
+          connection:{state:'connected'}}],agents:[],messages:[]};
+      peerSnapshotConfigState='configured';
+      const reply=data=>({ok:true,status:200,json:async()=>data});
+      window.fetch=async(url,options={})=>{
+        if(url==='/telemetry/spawn-catalog')return reply(localCatalog);
+        if(url.startsWith('/telemetry/fs/dirs'))return reply({path:'/local/work',home:'/home/u',dirs:[]});
+        if(url==='/telemetry/peer-relay/beta/view/spawn'&&options.method!=='POST')return reply(remoteCatalog);
+        throw new Error('unexpected '+url);
+      };
+      const tabHidden=()=>document.getElementById('providerTabs').hidden;
+      openSpawnModal();await new Promise(r=>setTimeout(r,150));
+      document.getElementById('spawnMachineButton').click();
+      document.querySelector('#spawnMachineMenu [data-machine-slug=beta]').click();
+      await new Promise(r=>setTimeout(r,150));
+      const remoteHidden=tabHidden();
+      document.getElementById('spawnMachineButton').click();
+      document.querySelector('#spawnMachineMenu [data-machine-slug=""]').click();
+      await new Promise(r=>setTimeout(r,250));
+      const localHidden=tabHidden();
+      const localButtons=document.querySelectorAll('#providerTabs button').length;
+      document.getElementById('spawnMachineButton').click();
+      document.querySelector('#spawnMachineMenu [data-machine-slug=beta]').click();
+      await new Promise(r=>setTimeout(r,150));
+      closeSpawnModal();
+      openSpawnModal();await new Promise(r=>setTimeout(r,150));
+      const reopenedHidden=tabHidden();
+      return {remoteHidden,localHidden,localButtons,reopenedHidden};
+    })()''')
+    assert result['remoteHidden'] is True
+    assert result['localHidden'] is False
+    assert result['localButtons'] > 0
+    assert result['reopenedHidden'] is False
+
+
+def test_machine_menu_does_not_switch_while_a_remote_launch_is_pending(tour_browser):
+    _, evaluate = tour_browser
+    result = evaluate(r'''(async()=>{
+      const localCatalog={providers:[{id:'claude',label:'Claude',program:'claude-code',locality:'cloud',
+        models:[{id:'local-model',default:true,harnesses:[{id:'claude-code',available:true,default:true}]}]}],
+        naming:{scientists:['Tesla'],adjectives:['Bold'],taken:[]},dirs:[{path:'/local/work',label:'work'}]};
+      const remoteCatalog={catalog:'e'.repeat(32),configurable:true,
+        models:[{model:'remote-mini',provider:'beta-gpu',provider_label:'Beta connection',locality:'local',default:true,
+          harnesses:[{id:'hermes',key:'hermes',label:'Hermes',default:true}]}],
+        directories:[{path:'/remote/work',label:'Remote work'}]};
+      peerLatestSnapshot={configured:true,machines:[
+        {id:'inst-a',name:'Alpha',slug:'alpha',isLocal:true,shareable:true,color:'#f2b65a'},
+        {id:'inst-b',name:'Beta',slug:'beta',peer_label:'beta',isLocal:false,shareable:true,color:'#68b6d6',
+          connection:{state:'connected'}}],agents:[],messages:[]};
+      peerSnapshotConfigState='configured';
+      let releaseStatus=null;
+      const reply=data=>({ok:true,status:200,json:async()=>data});
+      window.fetch=async(url,options={})=>{
+        if(url==='/telemetry/spawn-catalog')return reply(localCatalog);
+        if(url.startsWith('/telemetry/fs/dirs'))return reply({path:'/local/work',home:'/home/u',dirs:[]});
+        if(url==='/telemetry/peer-relay/beta/view/spawn'&&options.method!=='POST')return reply(remoteCatalog);
+        if(url==='/telemetry/peer-relay/beta/view/spawn'&&options.method==='POST')return reply({state:'launching',name:'RemoteCurie'});
+        if(url.startsWith('/telemetry/peer-relay/beta/view/spawn/status')){
+          return new Promise(resolve=>{releaseStatus=()=>resolve(reply({state:'ready',name:'RemoteCurie'}));});
+        }
+        throw new Error('unexpected '+url);
+      };
+      openSpawnModal();await new Promise(r=>setTimeout(r,150));
+      document.getElementById('spawnMachineButton').click();
+      document.querySelector('#spawnMachineMenu [data-machine-slug=beta]').click();
+      await new Promise(r=>setTimeout(r,150));
+      spawnTask.value='Remote launch';spawnTask.dispatchEvent(new Event('input'));
+      const running=submitSpawn(new Event('submit',{cancelable:true}));
+      for(let i=0;i<100&&!releaseStatus;i++)await new Promise(r=>setTimeout(r,30));
+      const busy=spawnFormIsBusy();
+      document.getElementById('spawnMachineButton').click();
+      const local=document.querySelector('#spawnMachineMenu [data-machine-slug=""]');
+      if(local)local.click();
+      await new Promise(r=>setTimeout(r,80));
+      const during={busy,slug:spawnMachineSlug,label:document.getElementById('spawnMachineLabel').textContent};
+      if(releaseStatus)releaseStatus();else throw new Error('status was not requested');
+      await running;
+      return during;
+    })()''')
+    assert result['busy'] is True
+    assert result['slug'] == 'beta'
+    assert result['label'] == 'Beta'
