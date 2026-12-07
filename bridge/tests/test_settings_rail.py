@@ -578,7 +578,7 @@ def test_orrery_peer_preview_first_row_matches_settings_row_divider_and_copy(coc
     assert metrics["peerFirst"]["borderTopStyle"] == "solid", (theme, metrics)
     assert metrics["peerFirst"]["marginTop"] == "16px", (theme, metrics)
     assert metrics["peerFirst"]["paddingTop"] == "14px", (theme, metrics)
-    assert "Off by default. Shows synthetic agents only; nothing is sent to other machines." in metrics["helpText"]
+    assert "Off by default. Uses live peer rosters when Peer Mail is configured." in metrics["helpText"]
     assert "Off in standard live and Demo sessions." not in metrics["helpText"]
 
     # Phone Settings: verify the peer preview toggle row also gets the identical

@@ -111,10 +111,190 @@ def test_compose_depth_filter_and_peer_agents_preserve_rich_live_state():
     assert (data["composedLocal"]["name"], data["composedLocal"]["id"], data["composedLocal"]["mail_instance_id"], data["composedLocal"]["slug"]) == ("node-a", "inst-a", "inst-a", "node-a")
     r = data["composedRemote"]
     assert (r["program"], r["provider"], r["model"], r["work_disp"], r["annot"]["role"], r["ctx_used"], r["ctx_window"], r["synthetic"]) == ("codex-cli", "openai", "codex-default", "Running checks", "Verifier", 42000, 200000, False)
-    assert data["composedMsgIds"] == ["m1"] and data["hop1"] == {"agents": ["AlphaCoord", "BetaWork"], "machines": ["node-a", "node-b"]}
-    assert data["hop2"] == {"agents": ["AlphaCoord", "BetaWork", "GammaWait"], "machines": ["node-a", "node-b"]}
+    assert data["composedMsgIds"] == ["m1"] and data["hop1"] == {"agents": ["AlphaCoord", "BetaWork"], "machines": ["node-a", "node-b", "node-c"]}
+    assert data["hop2"] == {"agents": ["AlphaCoord", "BetaWork", "GammaWait"], "machines": ["node-a", "node-b", "node-c"]}
     assert data["missingFocusUnchanged"] is True
     assert data["remoteSpawns"] == [{"parent": "BetaWork", "child": "GammaWait", "cross": False}]
     assert data["liveLocalName"] == "node-a" and data["liveRowSynthetic"] == "0" and data["liveProgAttr"] == "codex-cli"
     assert [(x["name"], x["program"], x["role"], x["synthetic"], x["text"]) for x in data["presence"]] == [("BetaWork", "codex-cli", "Verifier", False, "Working"), ("GammaWait", "antigravity", "", False, "Waiting"), ("DeltaOff", "claude-code", "", False, "Offline")]
     assert data["synLocalName"] == "Studio" and data["synRemoteSynthetic"] is True
+
+
+def test_live_only_guard_and_empty_offline_remote_cloud_layout():
+    backend_src = BACKEND.read_text(encoding="utf-8")
+    assert 'action_check or request.path == "/telemetry/peer-snapshot"' in backend_src
+    data = run_node(
+        """
+        F.setLiveOnly(true);
+        const pendingVis = F.visibleSnapshot({ enabled: true });
+
+        F.setLiveSnapshot({
+          configured: true,
+          synthetic: false,
+          machines: [
+            {
+              id: 'peer-pro',
+              mail_instance_id: 'peer-pro',
+              name: 'pro',
+              slug: 'pro',
+              glyph: '◆',
+              glyph_id: 'diamond',
+              pattern_id: 'solid',
+              tone_token: 'local',
+              isLocal: true,
+              shareable: true,
+              connection: { state: 'local', label: 'pro', directory_stale: false },
+            },
+            {
+              id: 'peer-wsl',
+              mail_instance_id: 'peer-wsl',
+              name: 'wsl',
+              slug: 'wsl',
+              glyph: '▲',
+              glyph_id: 'triangle',
+              pattern_id: 'dashed',
+              tone_token: 'peer-a',
+              isLocal: false,
+              shareable: true,
+              connection: { state: 'offline', label: 'Offline', directory_stale: false },
+            },
+          ],
+          agents: [
+            { mail_instance_id: 'peer-pro', agent_id: '1', name: 'CoordOne', isLocal: true, shareable: true, running: true, act_state: 'work', program: 'claude-code' },
+            { mail_instance_id: 'peer-pro', agent_id: '2', name: 'WorkerTwo', parent_agent: 'CoordOne', isLocal: true, shareable: true, running: true, act_state: 'work', program: 'codex-cli' },
+            { mail_instance_id: 'peer-pro', agent_id: '3', name: 'WorkerThree', parent_agent: 'CoordOne', isLocal: true, shareable: true, running: true, act_state: 'wait', program: 'antigravity' },
+          ],
+          messages: [],
+        });
+
+        const vis = F.visibleSnapshot({ enabled: true });
+        const localAgents = [
+          { name: 'CoordOne', running: true, act_state: 'work', program: 'claude-code' },
+          { name: 'WorkerTwo', running: true, act_state: 'work', program: 'codex-cli' },
+          { name: 'WorkerThree', running: true, act_state: 'wait', program: 'antigravity' },
+        ];
+        const composed = E.peerGraph.composePeerGraphSnapshot(vis, { agents: localAgents, focusName: 'CoordOne' }, F);
+        const filtered = E.peerGraph.filterPeerGraphByDepth(composed, 'v1:peer-pro:1', 2, F);
+
+        const summarizeLayout = layout => ({
+          width: layout.width,
+          height: layout.height,
+          minCloudGap: layout.physicsMetrics.minCloudGap,
+          clouds: layout.clouds.map(c => ({
+            name: c.machineName,
+            isLocal: c.isLocal,
+            nodeKeys: c.nodeKeys,
+            statusHint: c.statusHint,
+            pathValid: typeof c.pathD === 'string' && c.pathD.startsWith('M ') && !c.pathD.includes('NaN'),
+            finite: [
+              c.center.x, c.center.y, c.centroid.x, c.centroid.y,
+              c.bbox.left, c.bbox.top, c.bbox.right, c.bbox.bottom, c.bbox.width, c.bbox.height,
+              c.label && c.label.x, c.label && c.label.y, c.label && c.label.width, c.label && c.label.height,
+            ].every(Number.isFinite),
+          })),
+        });
+
+        const prefs = { cloudStyle: 'soft-hull', phoneGraph: 'network' };
+        const netBefore = summarizeLayout(E.peerGraph.layoutPeerMiniGraph(composed, prefs, { width: 320, height: 220, mode: 'network' }, F));
+        const netAfter = summarizeLayout(E.peerGraph.layoutPeerMiniGraph(filtered, prefs, { width: 320, height: 220, mode: 'network' }, F));
+        const hierBefore = summarizeLayout(E.peerGraph.layoutPeerMiniGraph(composed, prefs, { width: 320, height: 220, mode: 'hierarchy' }, F));
+        const hierAfter = summarizeLayout(E.peerGraph.layoutPeerMiniGraph(filtered, prefs, { width: 320, height: 220, mode: 'hierarchy' }, F));
+
+        F.clearLiveSnapshot();
+        const afterClearLiveOnly = F.visibleSnapshot({ enabled: true });
+        F.setLiveOnly(false);
+
+        console.log(JSON.stringify({
+          pendingVis,
+          visSynthetic: vis.synthetic,
+          visMachines: vis.machines.map(m => m.name),
+          visAgents: vis.agents.map(a => a.name),
+          composedMachines: composed.machines.map(m => m.name),
+          filteredMachines: filtered.machines.map(m => m.name),
+          netBefore,
+          netAfter,
+          hierBefore,
+          hierAfter,
+          afterClearLiveOnly,
+        }));
+        """
+    )
+    assert data["pendingVis"] is None
+    assert data["afterClearLiveOnly"] is None
+    assert data["visSynthetic"] is False
+    assert data["visMachines"] == ["pro", "wsl"]
+    assert "Workstation" not in data["visMachines"] and "Cluster" not in data["visMachines"]
+    assert "This machine" not in data["composedMachines"]
+    assert data["composedMachines"] == ["pro", "wsl"]
+    assert data["filteredMachines"] == ["pro", "wsl"]
+    for label, layout in (
+        ("netBefore", data["netBefore"]),
+        ("netAfter", data["netAfter"]),
+        ("hierBefore", data["hierBefore"]),
+        ("hierAfter", data["hierAfter"]),
+    ):
+        assert [c["name"] for c in layout["clouds"]] == ["pro", "wsl"], (label, layout)
+        assert layout["minCloudGap"] > 0, (label, layout)
+        for cloud in layout["clouds"]:
+            assert cloud["finite"] is True and cloud["pathValid"] is True, (label, cloud)
+        pro_cloud, wsl_cloud = layout["clouds"]
+        assert pro_cloud["isLocal"] is True and len(pro_cloud["nodeKeys"]) >= 1
+        assert wsl_cloud["isLocal"] is False and wsl_cloud["nodeKeys"] == []
+        assert wsl_cloud["statusHint"] == "Offline"
+
+
+def test_proportional_two_machine_placement_full_local_and_empty_remote():
+    data = run_node(
+        """
+        const agents = ['CoordOne', 'WorkerTwo', 'WorkerThree', 'WorkerFour', 'WorkerFive', 'WorkerSix'].map((name, i) => ({
+          mail_instance_id: 'peer-pro',
+          agent_id: String(i + 1),
+          name,
+          isLocal: true,
+          shareable: true,
+          running: true,
+          act_state: i % 2 === 0 ? 'work' : 'wait',
+          program: 'claude-code',
+        }));
+        const snap = {
+          version: 1,
+          synthetic: false,
+          machines: [
+            { id: 'peer-pro', mail_instance_id: 'peer-pro', name: 'pro', slug: 'pro', glyph: '◆', glyph_id: 'diamond', pattern_id: 'solid', tone_token: 'local', isLocal: true, shareable: true },
+            { id: 'peer-wsl', mail_instance_id: 'peer-wsl', name: 'wsl', slug: 'wsl', glyph: '▲', glyph_id: 'triangle', pattern_id: 'dashed', tone_token: 'peer-a', isLocal: false, shareable: true, connection: { state: 'offline', label: 'Offline' } },
+          ],
+          agents,
+          messages: [
+            { id: 'syn-leak', synthetic: true, shareable: true, delivery_state: 'delivered', sender_party: { party: { v: 1, mail_instance_id: 'peer-pro', agent_id: '1' }, party_key: 'v1:peer-pro:1', name: 'CoordOne', isLocal: true }, recipients: [{ party: { v: 1, mail_instance_id: 'peer-pro', agent_id: '2' }, party_key: 'v1:peer-pro:2', name: 'WorkerTwo', isLocal: true }], subject: 'Leak', ts: 1765000200 },
+          ],
+        };
+        const composed = E.peerGraph.composePeerGraphSnapshot(snap, { agents }, F);
+        const prefs = { cloudStyle: 'soft-hull', phoneGraph: 'network' };
+        const landscape = E.peerGraph.layoutPeerMiniGraph(composed, prefs, { width: 340, height: 210, mode: 'network' }, F);
+        const portrait = E.peerGraph.layoutPeerMiniGraph(composed, prefs, { width: 220, height: 320, compact: true, mode: 'network' }, F);
+        const pick = l => {
+          const [pro, wsl] = l.clouds;
+          return {
+            width: l.width,
+            height: l.height,
+            edgeCount: l.edges.length,
+            minCloudGap: l.physicsMetrics.minCloudGap,
+            proArea: pro.bbox.width * pro.bbox.height,
+            wslArea: wsl.bbox.width * wsl.bbox.height,
+            proCenter: pro.center,
+            wslCenter: wsl.center,
+            allInBounds: l.clouds.every(c => c.bbox.left >= 0 && c.bbox.top >= 0 && c.bbox.right <= l.width && c.bbox.bottom <= l.height),
+          };
+        };
+        console.log(JSON.stringify({ landscape: pick(landscape), portrait: pick(portrait) }));
+        """
+    )
+    for tag, view in (("landscape", data["landscape"]), ("portrait", data["portrait"])):
+        assert view["edgeCount"] == 0, (tag, view)
+        assert view["minCloudGap"] > 0, (tag, view)
+        assert view["proArea"] > view["wslArea"] * 2.0, (tag, view)
+        assert view["allInBounds"] is True, (tag, view)
+    # Landscape splits primarily horizontally (wsl to the right of pro); portrait vertically (wsl below pro).
+    ls, pt = data["landscape"], data["portrait"]
+    assert abs(ls["wslCenter"]["x"] - ls["proCenter"]["x"]) > abs(ls["wslCenter"]["y"] - ls["proCenter"]["y"])
+    assert abs(pt["wslCenter"]["y"] - pt["proCenter"]["y"]) > abs(pt["wslCenter"]["x"] - pt["proCenter"]["x"])

@@ -977,6 +977,7 @@
   var syntheticCounter = 100;
   var liveStore = null;
   var liveStoreSignature = '';
+  var liveOnly = false;
 
   function ensureStore(){
     if(!syntheticStore){
@@ -1074,6 +1075,20 @@
     return Boolean(liveStore);
   }
 
+  function setLiveOnly(on){
+    var next = Boolean(on);
+    if(liveOnly === next) return false;
+    liveOnly = next;
+    if(isEnabled()){
+      announce('oc:peer-preview-data', { snapshot: buildSnapshot(false), reason: 'live_only' });
+    }
+    return true;
+  }
+
+  function isLiveOnly(){
+    return liveOnly;
+  }
+
   function resetSyntheticState(){
     syntheticStore = null;
     syntheticCounter = 100;
@@ -1110,6 +1125,7 @@
   }
 
   function buildSnapshot(includeHidden){
+    if(liveOnly && !liveStore) return null;
     var isLive = Boolean(liveStore);
     var store = isLive ? liveStore : ensureStore();
     var allMachines = clone(store.machines);
@@ -1346,7 +1362,7 @@
     var masterCopy = createEl(doc, 'span', 'settings-toggle-copy');
     masterCopy.append(
       createEl(doc, 'span', 'settings-row-name', 'Multi-machine UI preview'),
-      createEl(doc, 'span', 'settings-help', 'Experimental synthetic dataset for cross-machine Mail, Graph, and recipient labels. Off by default. Shows synthetic agents only; nothing is sent to other machines.')
+      createEl(doc, 'span', 'settings-help', 'Show connected peer machines and agents across the network graph, roster, and Mail. Off by default. Uses live peer rosters when Peer Mail is configured.')
     );
     var sw = createEl(doc, 'span', 'settings-switch');
     var masterInput = doc.createElement('input');
@@ -1438,7 +1454,7 @@
     var copy = createEl(doc, 'span', 'settings-toggle-copy');
     copy.append(
       createEl(doc, 'span', 'settings-row-name', 'Multi-machine preview on phone'),
-      createEl(doc, 'span', 'settings-help', 'Uses the same synthetic multi-machine dataset and experimental preferences on phone layouts.')
+      createEl(doc, 'span', 'settings-help', 'Uses the same live multi-machine view and experimental preferences on phone layouts.')
     );
     var sw = createEl(doc, 'span', 'settings-switch');
     var input = doc.createElement('input');
@@ -1498,6 +1514,8 @@
     setLiveSnapshot: setLiveSnapshot,
     clearLiveSnapshot: clearLiveSnapshot,
     isLiveMode: isLiveMode,
+    setLiveOnly: setLiveOnly,
+    isLiveOnly: isLiveOnly,
     mountSettingsControls: mountSettingsControls,
     mountPhoneToggle: mountPhoneToggle,
   });

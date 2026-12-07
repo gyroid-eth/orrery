@@ -9803,24 +9803,48 @@ function assignLineageHues(live){
    surface. They subscribe to 'oc:agents' / 'oc:mail' / 'oc:peer-*' events. */
 let peerAgentsRenderer=null;
 let peerObservedAgents=null;
-let peerSnapshotPoll=null;
+let peerSnapshotConfigState='unknown';
+let lastPeerPreviewEnabled=Boolean(window.OrreryPeerFixture?.isEnabled?.());
+if(!window.OrreryDemo?.on&&lastPeerPreviewEnabled){
+  window.OrreryPeerFixture?.setLiveOnly?.(true);
+}
 async function pollPeerSnapshot(){
   const fixture=window.OrreryPeerFixture;
   if(!fixture||!fixture.isEnabled()||window.OrreryDemo?.on){
+    fixture?.setLiveOnly?.(false);
     fixture?.clearLiveSnapshot?.();
     return;
   }
   try{
     const response=await fetch('/telemetry/peer-snapshot',{cache:'no-store'});
+    if(response.status===404){
+      if(peerSnapshotConfigState!=='configured'){
+        peerSnapshotConfigState='unconfigured';
+        fixture.setLiveOnly?.(false);
+        fixture.clearLiveSnapshot?.();
+      }
+      return false;
+    }
     if(!response.ok)return false;
     const data=await response.json();
     if(!fixture.isEnabled()||window.OrreryDemo?.on){
+      fixture.setLiveOnly?.(false);
       fixture.clearLiveSnapshot?.();
       return;
     }
-    if(data&&data.configured===true&&Array.isArray(data.machines)&&data.machines.length>0){
-      fixture.setLiveSnapshot?.(data);
+    if(data&&data.configured===true){
+      peerSnapshotConfigState='configured';
+      fixture.setLiveOnly?.(true);
+      if(Array.isArray(data.machines)&&data.machines.length>0){
+        fixture.setLiveSnapshot?.(data);
+      }
     }else if(data&&data.configured===false){
+      peerSnapshotConfigState='unconfigured';
+      fixture.setLiveOnly?.(false);
+      fixture.clearLiveSnapshot?.();
+    }else if(peerSnapshotConfigState!=='configured'){
+      peerSnapshotConfigState='unconfigured';
+      fixture.setLiveOnly?.(false);
       fixture.clearLiveSnapshot?.();
     }
   }catch(_){return false;/* keep last peer snapshot */}
@@ -9952,12 +9976,18 @@ document.addEventListener('oc:agents',event=>{
 });
 document.addEventListener('oc:peer-preview-changed',()=>{
   const enabled=Boolean(window.OrreryPeerFixture?.isEnabled());
+  const justEnabled=enabled&&!lastPeerPreviewEnabled;
+  lastPeerPreviewEnabled=enabled;
   if(!enabled||window.OrreryDemo?.on){
+    window.OrreryPeerFixture?.setLiveOnly?.(false);
     window.OrreryPeerFixture?.clearLiveSnapshot?.();
-  }else if(peerSnapshotPoll&&typeof peerSnapshotPoll.kick==='function'){
-    peerSnapshotPoll.kick();
   }else{
-    void pollPeerSnapshot();
+    if(peerSnapshotConfigState!=='unconfigured'){
+      window.OrreryPeerFixture?.setLiveOnly?.(true);
+    }
+    if(justEnabled||peerSnapshotConfigState!=='unconfigured'){
+      void pollPeerSnapshot();
+    }
   }
   syncPeerAgentsRoster();
   if(enabled&&typeof restorePeerDraftIfEmpty==='function'){
@@ -9973,6 +10003,7 @@ document.addEventListener('oc:prefs-changed',event=>{
 });
 document.addEventListener('oc:peer-preview-data',()=>{
   syncPeerAgentsRoster();
+  if(typeof promptRecipients!=='undefined'&&promptRecipients&&typeof promptRecipients.update==='function')promptRecipients.update();
 });
 window.OC=Object.freeze({
   esc,relTime,jumpToAgent,rootOf,providerPresentation,providerLogoSrc,
@@ -13382,7 +13413,7 @@ const agentsPoll=startPoll(pollAgents,3000,{whileHidden:true,hiddenMs:HIDDEN_AGE
 const graphPoll=soloSession?null:startPoll(pollGraph,6000,{whileHidden:()=>!lineageParent.size,hiddenMs:HIDDEN_GRAPH_MS});
 const mailPoll=soloSession?null:startPoll(pollMail,4000,{whileHidden:true});
 const mailStallPoll=soloSession?null:startPoll(pollMailStalls,10000);
-peerSnapshotPoll=soloSession?null:startPoll(pollPeerSnapshot,5000);
+const peerSnapshotPoll=(!soloSession&&typeof pollPeerSnapshot==='function')?startPoll(pollPeerSnapshot,5000):null;
 if(!soloSession&&typeof startDesktopNotify==='function')void startDesktopNotify();
 const backendUpdatePoll=!soloSession&&typeof appInvoke==='function'&&appInvoke()
   ?startPoll(checkBackendUpdate,15000,{whileHidden:true,hiddenMs:60000}):null;

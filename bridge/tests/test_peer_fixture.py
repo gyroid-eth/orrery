@@ -379,8 +379,9 @@ def test_cockpit_hooks_prefs_sync_and_static_asset_registration():
 
 def test_peer_preview_settings_help_copy_is_clear_for_live_and_demo():
     source = FIXTURE.read_text(encoding="utf-8")
-    expected = "Off by default. Shows synthetic agents only; nothing is sent to other machines."
+    expected = "Off by default. Uses live peer rosters when Peer Mail is configured."
     assert "Off in standard live and Demo sessions." not in source
+    assert "Shows synthetic agents only; nothing is sent to other machines." not in source
     assert expected in source
     data = run_node(
         """

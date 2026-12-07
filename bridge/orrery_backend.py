@@ -2616,7 +2616,9 @@ async def proxy_dashboard(request: web.Request) -> web.Response:
         elif request.path in COALESCED_ROUTES:
             task = shared_fetch(request.app[PROXY_INFLIGHT_KEY], http_session, request.path, url,
                                 request.app[TMUX_BIN_KEY],
-                                timeout=ACTION_ROSTER_PROXY_TIMEOUT if action_check else None,
+                                timeout=(ACTION_ROSTER_PROXY_TIMEOUT
+                                         if (action_check or request.path == "/telemetry/peer-snapshot")
+                                         else None),
                                 poll_generation=poll_generation)
             body, status, content_type = await asyncio.shield(task)
         else:
