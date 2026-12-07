@@ -202,7 +202,7 @@ def test_mini_graph_mode_labels_keep_the_saved_orrery_value():
     block = static_blocks()["orrery"]
     assert 'aria-label="Mini graph view mode"' in block
     choices = re.findall(r'<input[^>]+name="miniView" value="([^"]+)">([^<]+)</label>', block)
-    assert choices == [("orrery", "Hierarchy"), ("network", "Telemetry network")]
+    assert choices == [("orrery", "Hierarchy"), ("network", "Focus"), ("telemetry", "Telemetry")]
 
     html = COCKPIT.read_text(encoding="utf-8")
     menu = (BRIDGE / "goo_menu.js").read_text(encoding="utf-8")
@@ -237,13 +237,16 @@ def test_mini_graph_mode_labels_keep_the_saved_orrery_value():
         }
         const initial=[mode(),titleFor('view'),labelFor('view'),toastLabel('view'),svgLabel({})];
         setMiniViewMode('network');
-        const network=[storage.get('oc-mini-view'),titleFor('view'),svgLabel({networkFocus:'Example'})];
+        const network=[storage.get('oc-mini-view'),titleFor('view'),toastLabel('view'),svgLabel({networkFocus:'Example'})];
+        setMiniViewMode('telemetry');
+        const telemetry=[storage.get('oc-mini-view'),mode(),titleFor('view'),toastLabel('view')];
         setMiniViewMode('orrery');
-        console.log(JSON.stringify([initial,network,storage.get('oc-mini-view')]));
+        console.log(JSON.stringify([initial,network,telemetry,storage.get('oc-mini-view')]));
     """) == [
         ["orrery", "Mini graph: Hierarchy", "Mini graph: Hierarchy", "Hierarchy view",
          "Hierarchy of agent families and Mail links"],
-        ["network", "Mini graph: Telemetry network", "Telemetry network for Example, 2 hops"],
+        ["network", "Mini graph: Focus", "Focus view", "Telemetry network for Example, 2 hops"],
+        ["telemetry", "telemetry", "Mini graph: Telemetry", "Telemetry view"],
         "orrery",
     ]
 
@@ -438,7 +441,7 @@ def test_every_static_control_is_untouched(cockpit):
            "conversationEnabled", "agentDefaultView", "colorThemePreference",
            "demoModeToggle", "demoMaskLocations", "demoMaskWords",
            "claimToggle", "ghosttyAction", "terminalAutoShrink", "terminalSettingsReset",
-           "miniViewOrrery", "miniViewNetwork", "miniNetworkDepth", "miniMailLinks",
+           "miniViewOrrery", "miniViewNetwork", "miniViewTelemetry", "miniNetworkDepth", "miniMailLinks",
            "usageProviderRows", "phoneSettings", "phoneBadge",
            "protectedFoldersPath", "protectedFoldersAdd", "protectedFoldersCheck",
            "protectedFoldersRefresh", "protectedFoldersList", "protectedFoldersState",

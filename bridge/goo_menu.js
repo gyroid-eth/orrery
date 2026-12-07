@@ -105,7 +105,7 @@ let navIndex=0;
 function rail(){return window.OrreryRail||{};}
 function mail(){return window.OrreryMail||{};}
 function mailState(){return mail().state?mail().state():{filterActive:false,filterOpen:false,timeline:true};}
-function mode(){return window.OC?.miniView?.().mode==='orrery'?'orrery':'network';}
+function mode(){const m=window.OC?.miniView?.().mode;return m==='orrery'||m==='telemetry'?m:'network';}
 function isExpanded(){return Boolean(rail().miniExpanded?.());}
 function zoom(){return Number(rail().miniZoom?.())||1;}
 function zoomMax(){return Number(rail().miniZoomMax?.())||4;}
@@ -133,7 +133,7 @@ function titleFor(id){
   const state=mailState();
   let title='';
   if(id==='planetarium')title='Planetarium';
-  else if(id==='view')title='Mini graph: '+(mode()==='orrery'?'Hierarchy':'Telemetry network');
+  else if(id==='view')title='Mini graph: '+(mode()==='orrery'?'Hierarchy':mode()==='telemetry'?'Telemetry':'Focus');
   else if(id==='expand')title=isExpanded()?'Collapse graph':'Expand graph';
   else if(id==='order')title=state.timeline?'Mail order: timeline. Group by recipient':'Mail order: by recipient. Show timeline';
   else if(id==='filter')title=state.filterActive?'Filter mail, on':'Filter mail';
@@ -153,7 +153,7 @@ function labelFor(id){
   return titleFor(id);
 }
 function checkedFor(id){
-  if(id==='view')return mode()==='orrery';
+  if(id==='view')return mode()!=='network';
   if(id==='expand')return isExpanded();
   if(id==='order')return !mailState().timeline;
   return false;
@@ -163,7 +163,7 @@ function onFor(id){
   if(id==='appearance')return appearanceChanged();
   if(id==='zoom-in')return zoom()>1.001;
   if(id==='expand')return isExpanded();
-  if(id==='view')return mode()==='orrery';
+  if(id==='view')return mode()!=='network';
   if(id==='order')return !mailState().timeline;
   return false;
 }
@@ -192,7 +192,7 @@ function paintState(){
     }
     if(b.id==='expand')setIcon(b.btn,isExpanded()?'collapse':'expand');
     if(b.id==='order')setIcon(b.btn,mailState().timeline?'timeline':'users');
-    if(b.id==='view')setIcon(b.btn,mode()==='orrery'?'planetarium':'network');
+    if(b.id==='view')setIcon(b.btn,mode()==='orrery'?'planetarium':mode()==='telemetry'?'gauge':'network');
   }
   for(const id of ['filter','expand','view','order','appearance']){
     if(onFor(id))active++;
@@ -328,7 +328,7 @@ function moveFocus(delta,fromId){
 
 function toastLabel(id){
   if(id==='expand')return isExpanded()?'Expanded graph':'Collapsed graph';
-  if(id==='view')return mode()==='orrery'?'Hierarchy view':'Network view';
+  if(id==='view')return mode()==='orrery'?'Hierarchy view':mode()==='telemetry'?'Telemetry view':'Focus view';
   if(id==='order')return mailState().timeline?'Timeline':'By recipient';
   if(id==='graph')return graphOpen()?'Mini graph shown':'Mini graph hidden';
   if(id==='zoom-out'||id==='zoom-in')return 'Zoom '+Math.round(zoom()*100)+'%';
@@ -370,7 +370,8 @@ function runAction(id){
   }else if(id==='appearance'){
     r.openMiniAppearance?.(anchor);
   }else if(id==='view'){
-    window.OC?.setMiniView?.(mode()==='orrery'?'network':'orrery');
+    const m=mode();
+    window.OC?.setMiniView?.(m==='network'?'orrery':m==='orrery'?'telemetry':'network');
   }else if(id==='order'){
     m.toggleOrder?.();
   }else if(id==='zoom-out'){

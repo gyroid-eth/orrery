@@ -316,6 +316,12 @@ PROXY_ROUTES = {
     "/telemetry/spawn-status": ("/api/spawn-status", ("name", "attempt_id", "mail_instance_id", "mail_agent_id")),
     "/telemetry/peer-snapshot": ("/api/peer-snapshot", ()),
 }
+TELEMETRY_STATIC_FILES = frozenset({
+    "network_core.js",
+    "network_node.js",
+    "local_model_makers.js",
+})
+TELEMETRY_STATIC_TIMEOUT = 5.0
 
 
 _ANNOTATIONS_CACHE_SECONDS = 4.5
@@ -2666,6 +2672,49 @@ async def proxy_dashboard(request: web.Request) -> web.Response:
         return web.json_response(
             {"error": "dashboard offline"},
             status=502,
+        )
+
+
+async def proxy_telemetry_static(request: web.Request) -> web.Response:
+    """Proxy strictly allowlisted telemetry dashboard scripts with zero local copies."""
+    name = request.match_info.get("name", "")
+    raw_path = request.raw_path.split("?", 1)[0]
+    if name not in TELEMETRY_STATIC_FILES or raw_path != f"/telemetry/static/{name}":
+        return web.Response(status=404, text="Not found", headers={"Cache-Control": "no-store"})
+    http_session = request.app[HTTP_SESSION_KEY]
+    url = f"{DASHBOARD_URL}/{name}"
+    try:
+        async with http_session.get(
+            url,
+            timeout=ClientTimeout(total=TELEMETRY_STATIC_TIMEOUT),
+            allow_redirects=False,
+        ) as response:
+            payload = await response.read()
+            if response.status != 200:
+                return web.Response(
+                    status=response.status,
+                    text="Not found",
+                    headers={"Cache-Control": "no-store"},
+                )
+            return web.Response(
+                body=payload,
+                status=200,
+                headers={
+                    "Content-Type": "application/javascript; charset=utf-8",
+                    "Cache-Control": "no-cache",
+                },
+            )
+    except asyncio.TimeoutError:
+        return web.json_response(
+            {"error": "dashboard slow"},
+            status=502,
+            headers={"Cache-Control": "no-store"},
+        )
+    except (ClientError, OSError):
+        return web.json_response(
+            {"error": "dashboard offline"},
+            status=502,
+            headers={"Cache-Control": "no-store"},
         )
 
 
@@ -6900,6 +6949,7 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app.router.add_get("/telemetry/suggest-name", proxy_dashboard)
     app.router.add_get("/telemetry/spawn-status", proxy_dashboard)
     app.router.add_get("/telemetry/peer-snapshot", proxy_dashboard)
+    app.router.add_get("/telemetry/static/{name}", proxy_telemetry_static)
     app.router.add_get("/telemetry/skills", serve_skills)
     app.router.add_post("/telemetry/prompt-attachment", serve_prompt_attachment)
     app.router.add_post("/telemetry/prompt-routing-failure", log_unrouted_prompt)

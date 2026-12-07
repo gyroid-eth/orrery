@@ -1740,6 +1740,66 @@
   html[data-color-theme="light"][data-peer-preview="1"] #gooWrap:not(.is-open):not(:has(.goo-anchor.toasting)) .goo-layer{
     filter:url(#goo-filter);
   }
+  /* ── Telemetry Mini view (proxied network_core.js Soft Nebula clouds & physics SVG) ── */
+  .miniorrery.telemetry-physics{touch-action:none;user-select:none;cursor:grab}
+  .miniorrery.telemetry-physics.is-panning{cursor:grabbing}
+  .peer-clouds-layer{pointer-events:none}
+  .peer-cloud{transition:opacity .18s ease}
+  .peer-cloud.tone-local{--cloud-rgb:242,182,90;--cloud-ink:#f2b65a}
+  .peer-cloud.tone-peer-a{--cloud-rgb:104,182,214;--cloud-ink:#68b6d6}
+  .peer-cloud.tone-peer-b{--cloud-rgb:174,146,224;--cloud-ink:#ae92e0}
+  .peer-cloud.tone-peer-c{--cloud-rgb:218,134,168;--cloud-ink:#da86a8}
+  .peer-cloud-veil{opacity:.85}
+  .peer-cloud-core{opacity:.92}
+  .peer-cloud-pill{fill:rgba(15,18,24,.84);stroke:rgba(var(--cloud-rgb),.42);stroke-width:1}
+  .peer-cloud-text{font:600 9px var(--mono);letter-spacing:.04em;fill:var(--cloud-ink)}
+  html[data-color-theme="light"] .peer-cloud.tone-local{--cloud-ink:#8a5608}
+  html[data-color-theme="light"] .peer-cloud.tone-peer-a{--cloud-ink:#1b6582}
+  html[data-color-theme="light"] .peer-cloud.tone-peer-b{--cloud-ink:#5a3c96}
+  html[data-color-theme="light"] .peer-cloud.tone-peer-c{--cloud-ink:#91325a}
+  html[data-color-theme="light"] .peer-cloud-veil{opacity:.95}
+  html[data-color-theme="light"] .peer-cloud-core{opacity:1}
+  html[data-color-theme="light"] .peer-cloud-pill{fill:rgba(252,250,245,.92);stroke:rgba(var(--cloud-rgb),.74);stroke-width:1.1}
+  .miniorrery.telemetry-physics .edge{stroke:var(--amber,#f2b65a);fill:none;opacity:.42;pointer-events:none}
+  .miniorrery.telemetry-physics .edge.spawn{stroke:rgb(var(--theme-ink-rgb,236 229 214) / .48);stroke-dasharray:4 3;opacity:.55}
+  .miniorrery.telemetry-physics .edge-hit{stroke:transparent;stroke-width:14;fill:none;cursor:pointer}
+  .miniorrery.telemetry-physics .edge-hit:hover + .edge{opacity:.92}
+  .miniorrery.telemetry-physics .edge-count{font:600 8.5px var(--mono);fill:var(--amber,#f2b65a);text-anchor:middle;dominant-baseline:central;pointer-events:none;paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round}
+  .miniorrery.telemetry-physics .node{cursor:pointer;outline:none}
+  .miniorrery.telemetry-physics .node .node-halo{fill:url(#node-halo-grad);opacity:.38;pointer-events:none}
+  .miniorrery.telemetry-physics .node .ring{fill:none;stroke:rgb(var(--theme-ink-rgb,236 229 214) / .34);stroke-width:1.6}
+  .miniorrery.telemetry-physics .node.run .ring{stroke:var(--amber,#f2b65a);opacity:.85}
+  .miniorrery.telemetry-physics .node.selnode .ring{stroke:var(--amber,#f2b65a);stroke-width:2.5;opacity:1}
+  .miniorrery.telemetry-physics .node .ctx-track{fill:none;stroke:rgb(var(--theme-ink-rgb,236 229 214) / .14);stroke-width:2;transform:rotate(135deg)}
+  .miniorrery.telemetry-physics .node .ctx-arc{fill:none;stroke:var(--amber,#f2b65a);stroke-width:2;stroke-linecap:round;transform:rotate(135deg)}
+  .miniorrery.telemetry-physics .node .ctx-arc-glow{fill:none;stroke:var(--amber,#f2b65a);stroke-width:4;opacity:.22;transform:rotate(135deg)}
+  .miniorrery.telemetry-physics .node .ctx-arc.ctx-low,.miniorrery.telemetry-physics .node .ctx-arc-glow.ctx-low{stroke:#ff6a5d}
+  .miniorrery.telemetry-physics .node .motion-ring{fill:none;stroke:var(--amber,#f2b65a);stroke-width:1.6;stroke-linecap:round;stroke-dasharray:28 72;opacity:0}
+  .miniorrery.telemetry-physics .node.run.act-work .motion-ring{opacity:.9;animation:orrery-spin 2.8s linear infinite}
+  .miniorrery.telemetry-physics .node .pimg{filter:grayscale(1) contrast(1.06);pointer-events:none}
+  .miniorrery.telemetry-physics .node .portrait-shade{fill:rgba(11,13,17,.14);pointer-events:none}
+  .miniorrery.telemetry-physics .node .prole{fill:none;stroke:rgb(var(--theme-ink-rgb,236 229 214) / .38);stroke-width:1.8}
+  .miniorrery.telemetry-physics .node.sp-parent .prole,.miniorrery.telemetry-physics .node.sp-parent .dot{stroke:#ff9d2e}
+  .miniorrery.telemetry-physics .node.sp-child .prole,.miniorrery.telemetry-physics .node.sp-child .dot{stroke:#9d7bff}
+  .miniorrery.telemetry-physics .node.sp-both .prole,.miniorrery.telemetry-physics .node.sp-both .dot{stroke:#3fd6a0}
+  .miniorrery.telemetry-physics .node .dot{fill:#24282f;stroke:rgb(var(--theme-ink-rgb,236 229 214) / .42);stroke-width:2}
+  .miniorrery.telemetry-physics .node text:not([class]){font:600 10px var(--rail-sans);fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round;pointer-events:none}
+  .miniorrery.telemetry-physics .node.finished,.miniorrery.telemetry-physics .node.gone{opacity:.55}
+  .miniorrery.telemetry-physics .node .annot-pill{fill:color-mix(in srgb,var(--panel,#111419) 88%,transparent);stroke:rgb(var(--theme-accent-rgb,242 182 90) / .55);stroke-width:.9}
+  .miniorrery.telemetry-physics .node .annot-lab{font:500 8px var(--rail-sans);fill:var(--ink-dim);pointer-events:none}
+  .miniorrery.telemetry-physics .node .provider-seat-shadow{fill:rgba(0,0,0,.35)}
+  .miniorrery.telemetry-physics .node .provider-badge circle,
+  .miniorrery.telemetry-physics .node .provider-badge polygon{fill:rgba(17,19,25,.92);stroke:rgba(255,255,255,.16);stroke-width:.8}
+  .miniorrery.telemetry-physics .node .provider-badge.provider-local polygon{stroke:#c3d77b;stroke-width:1}
+  .miniorrery.telemetry-physics .node .bubo{fill:none;stroke:#ff6a5d;stroke-width:1.6}
+  .miniorrery.telemetry-physics .node .bq{fill:#7ceeff;font:700 11px var(--serif)}
+  .miniorrery.telemetry-physics .node .bx{fill:#ff8a7d;font:700 11px var(--serif)}
+  html[data-color-theme="light"] .miniorrery.telemetry-physics .node .node-halo{opacity:.18}
+  html[data-color-theme="light"] .miniorrery.telemetry-physics .node .portrait-shade{fill:transparent}
+  html[data-color-theme="light"] .miniorrery.telemetry-physics .node .dot{fill:var(--elev)}
+  html[data-color-theme="light"] .miniorrery.telemetry-physics .node .provider-logo{filter:invert(1)}
+  html[data-color-theme="light"] .miniorrery.telemetry-physics .node .provider-badge circle,
+  html[data-color-theme="light"] .miniorrery.telemetry-physics .node .provider-badge polygon{fill:rgba(252,250,245,.94);stroke:rgba(37,35,31,.2)}
 </style>
 <link rel="stylesheet" href="theme_light.css">
 <link rel="stylesheet" href="button_language.css">
@@ -2183,9 +2243,10 @@
         <span class="settings-row-name">Mini view</span>
         <div class="settings-choice-row" role="radiogroup" aria-label="Mini graph view mode">
           <label class="settings-choice"><input id="miniViewOrrery" type="radio" name="miniView" value="orrery">Hierarchy</label>
-          <label class="settings-choice"><input id="miniViewNetwork" type="radio" name="miniView" value="network">Telemetry network</label>
+          <label class="settings-choice"><input id="miniViewNetwork" type="radio" name="miniView" value="network">Focus</label>
+          <label class="settings-choice"><input id="miniViewTelemetry" type="radio" name="miniView" value="telemetry">Telemetry</label>
         </div>
-        <div class="settings-help">Hierarchy shows agent families. Telemetry network centers the active tab and follows lineage and Mail links.</div>
+        <div class="settings-help">Hierarchy shows agent families.<br>Focus centers the active tab and follows lineage and Mail links.<br>Telemetry runs the live physics graph with machine clouds.</div>
       </div>
       <div class="settings-row">
         <label class="settings-toggle-row" for="miniNetworkDepth">
@@ -2204,7 +2265,7 @@
         <label class="settings-toggle-row" for="miniMailLinks">
           <span class="settings-toggle-copy">
             <span class="settings-row-name">Mail links</span>
-            <span class="settings-help">Recent Mail is highlighted for 90 seconds in both modes.</span>
+            <span class="settings-help">Recent Mail is highlighted for 90 seconds in all modes.</span>
           </span>
           <select class="settings-select" id="miniMailLinks">
             <option value="keep" selected>Keep visible</option>
@@ -3107,6 +3168,7 @@ const terminalAutoShrinkToggle=document.getElementById('terminalAutoShrink');
 const terminalSettingsReset=document.getElementById('terminalSettingsReset');
 const miniViewOrrery=document.getElementById('miniViewOrrery');
 const miniViewNetwork=document.getElementById('miniViewNetwork');
+const miniViewTelemetry=document.getElementById('miniViewTelemetry');
 const miniNetworkDepthSelect=document.getElementById('miniNetworkDepth');
 const miniMailLinksSelect=document.getElementById('miniMailLinks');
 const tabsEmpty=document.createElement('span');
@@ -3243,7 +3305,7 @@ try{
   if(storedAutoShrink==='true'||storedAutoShrink==='false'){
     terminalAutoShrink=storedAutoShrink==='true';
   }
-  if(localStorage.getItem(MINI_VIEW_STORAGE_KEY)==='orrery')miniViewMode='orrery';
+  if(localStorage.getItem(MINI_VIEW_STORAGE_KEY)==='orrery'||localStorage.getItem(MINI_VIEW_STORAGE_KEY)==='telemetry')miniViewMode=localStorage.getItem(MINI_VIEW_STORAGE_KEY);
   if(localStorage.getItem(MINI_MAIL_LINKS_STORAGE_KEY)==='recent')miniMailLinks='recent';
   const storedNetworkDepth=Number(localStorage.getItem(MINI_NETWORK_DEPTH_STORAGE_KEY));
   if([1,2,3].includes(storedNetworkDepth))miniNetworkDepth=storedNetworkDepth;
@@ -3742,6 +3804,7 @@ function persistTerminalSettings(){
 function paintMiniViewSettings(){
   miniViewOrrery.checked=miniViewMode==='orrery';
   miniViewNetwork.checked=miniViewMode==='network';
+  if(miniViewTelemetry)miniViewTelemetry.checked=miniViewMode==='telemetry';
   miniNetworkDepthSelect.value=String(miniNetworkDepth);
   miniMailLinksSelect.value=miniMailLinks;
 }
@@ -3752,7 +3815,7 @@ function announceMiniView(){
   }}));
 }
 function setMiniViewMode(mode){
-  miniViewMode=mode==='orrery'?'orrery':'network';
+  miniViewMode=mode==='orrery'||mode==='telemetry'?mode:'network';
   try{localStorage.setItem(MINI_VIEW_STORAGE_KEY,miniViewMode);}catch(_){/* live-only preference */}
   announceMiniView();
 }
@@ -3846,6 +3909,7 @@ terminalAutoShrinkToggle.addEventListener('change',()=>{
 });
 miniViewOrrery.addEventListener('change',()=>{if(miniViewOrrery.checked)setMiniViewMode('orrery');});
 miniViewNetwork.addEventListener('change',()=>{if(miniViewNetwork.checked)setMiniViewMode('network');});
+miniViewTelemetry?.addEventListener('change',()=>{if(miniViewTelemetry.checked)setMiniViewMode('telemetry');});
 miniNetworkDepthSelect.addEventListener('change',()=>setMiniNetworkDepth(miniNetworkDepthSelect.value));
 miniMailLinksSelect.addEventListener('change',()=>{
   miniMailLinks=miniMailLinksSelect.value==='recent'?'recent':'keep';
@@ -3867,7 +3931,8 @@ function noteBackendBoot(id){
 document.addEventListener('oc:prefs-changed',event=>{
   const keys=new Set(event.detail&&event.detail.keys||[]);
   if(keys.has(MINI_VIEW_STORAGE_KEY)||keys.has(MINI_NETWORK_DEPTH_STORAGE_KEY)||keys.has(MINI_MAIL_LINKS_STORAGE_KEY)){
-    const mode=localStorage.getItem(MINI_VIEW_STORAGE_KEY)==='orrery'?'orrery':'network';
+    const storedMode=localStorage.getItem(MINI_VIEW_STORAGE_KEY);
+    const mode=storedMode==='orrery'||storedMode==='telemetry'?storedMode:'network';
     const depth=Number(localStorage.getItem(MINI_NETWORK_DEPTH_STORAGE_KEY));
     miniViewMode=mode;miniNetworkDepth=[1,2,3].includes(depth)?depth:2;
     miniMailLinks=localStorage.getItem(MINI_MAIL_LINKS_STORAGE_KEY)==='recent'?'recent':'keep';
