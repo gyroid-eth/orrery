@@ -353,6 +353,7 @@ def test_browser_settings_link_needs_the_browser_button_or_a_chosen_mode(tour_br
       spawnBrowserSettings.dispatchEvent(new PointerEvent('pointerenter'));
       spawnBrowserSettings.focus({preventScroll:true});
       spawnBrowserSettings.blur();
+      spawnBrowserSettings.dispatchEvent(new PointerEvent('pointerleave'));
       await wait(450);
       spawnBrowserMode='temporary';spawnBrowserChosen=true;updateSpawnAvailability();
       const chosenOn=shown();
