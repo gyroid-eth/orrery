@@ -1540,8 +1540,11 @@ function activatePeerAgent(agent,machine){
   if(planetarium&&planetarium.classList.contains('on'))closePlanetarium();
   if(miniExpanded)setMiniExpanded(false,{focus:false});
   if(agent.isLocal===false){
-    // Remote agents only allow mail_open / mail_send — never terminal jump.
-    if(OC.peer&&typeof OC.peer.openMailForParty==='function')OC.peer.openMailForParty(agent);
+    if(OC.peer&&typeof OC.peer.openRemoteAgentTab==='function'){
+      OC.peer.openRemoteAgentTab(agent,machine);
+    }else if(OC.peer&&typeof OC.peer.openMailForParty==='function'){
+      OC.peer.openMailForParty(agent);
+    }
     return;
   }
   const hasLiveLocal=liveAgents.some(a=>a&&a.name===agent.name);

@@ -316,6 +316,37 @@ PROXY_ROUTES = {
     "/telemetry/spawn-status": ("/api/spawn-status", ("name", "attempt_id", "mail_instance_id", "mail_agent_id")),
     "/telemetry/peer-snapshot": ("/api/peer-snapshot", ()),
 }
+PEER_RELAY_PREFIX = "/telemetry/peer-relay/"
+PEER_RELAY_MACHINE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
+PEER_RELAY_MAX_POST_BYTES = 12 * 1024 * 1024
+PEER_RELAY_TIMEOUT_SECONDS = 35
+PEER_RELAY_GET_TAILS = frozenset({
+    "view/conversation",
+    "view/conversation/document",
+    "view/conversation/document-media",
+    "view/conversation/diff",
+    "view/conversation/detail",
+    "view/terminal",
+    "view/portrait",
+    "view/snapshot",
+    "reader-pane",
+})
+PEER_RELAY_POST_TAILS = frozenset({
+    "view/terminal/capability",
+    "view/terminal/targets",
+    "view/terminal/preview",
+    "view/terminal/prepare",
+    "view/terminal/commit",
+    "view/terminal/steer",
+    "view/terminal/file",
+    "view/terminal/image",
+    "view/terminal/cancel",
+    "view/terminal/status",
+    "view/terminal/keys",
+    "view/terminal/interrupt",
+    "view/terminal/approve",
+    "view/terminal/deny",
+})
 TELEMETRY_STATIC_FILES = frozenset({
     "network_core.js",
     "network_node.js",
@@ -3916,6 +3947,122 @@ async def _forward_dashboard_request(request, upstream, body, headers, *, target
                 status=504,
             )
         return web.json_response({"error": "dashboard offline"}, status=502)
+
+
+def _validate_peer_relay_target(request: web.Request) -> tuple[str, str] | None:
+    raw_path = request.raw_path.split("?", 1)[0]
+    if not raw_path.startswith(PEER_RELAY_PREFIX):
+        return None
+    rest = raw_path[len(PEER_RELAY_PREFIX):]
+    if (
+        not rest
+        or ".." in rest
+        or "%2e" in rest.lower()
+        or "//" in rest
+        or "\\" in rest
+        or "%" in rest
+        or any(ord(ch) < 32 or ord(ch) == 127 for ch in rest)
+    ):
+        return None
+    parts = rest.split("/", 1)
+    if len(parts) != 2:
+        return None
+    machine, tail = parts
+    if not PEER_RELAY_MACHINE_RE.fullmatch(machine):
+        return None
+    if request.method in {"GET", "HEAD"}:
+        if tail not in PEER_RELAY_GET_TAILS:
+            return None
+    elif request.method == "POST":
+        if tail not in PEER_RELAY_POST_TAILS:
+            return None
+    else:
+        return None
+    if request.match_info.get("machine") != machine or request.match_info.get("tail") != tail:
+        return None
+    return machine, tail
+
+
+async def proxy_peer_relay(request: web.Request) -> web.Response:
+    """Strictly allowlisted proxy from cockpit to dashboard /api/peer-relay."""
+    target = _validate_peer_relay_target(request)
+    if target is None:
+        return web.json_response({"ok": False, "error": "not_found"}, status=404)
+    machine, tail = target
+    parsed_dash = urllib.parse.urlsplit(DASHBOARD_URL)
+    if not parsed_dash.scheme or not parsed_dash.netloc:
+        return web.json_response({"ok": False, "error": "dashboard_unavailable"}, status=503)
+
+    raw_qs = request.url.raw_query_string
+    upstream_raw = f"{DASHBOARD_URL}/api/peer-relay/{machine}/{tail}"
+    if raw_qs:
+        upstream_raw += f"?{raw_qs}"
+    try:
+        upstream = URL(upstream_raw, encoded=True)
+    except ValueError:
+        return web.json_response({"ok": False, "error": "invalid_query"}, status=400)
+
+    body: bytes | None = None
+    if request.method == "POST":
+        if request.content_length is not None and request.content_length > PEER_RELAY_MAX_POST_BYTES:
+            return web.json_response({"ok": False, "error": "payload_too_large"}, status=413)
+        buf = bytearray()
+        async for chunk in request.content.iter_chunked(65536):
+            buf.extend(chunk)
+            if len(buf) > PEER_RELAY_MAX_POST_BYTES:
+                return web.json_response({"ok": False, "error": "payload_too_large"}, status=413)
+        body = bytes(buf)
+
+    headers: dict[str, str] = {
+        "Origin": f"{parsed_dash.scheme}://{parsed_dash.netloc}",
+    }
+    for header_name in (
+        "Content-Type",
+        "Range",
+        "X-Orrery-Steer",
+        "X-ORRERY-Mobile-Steer",
+        "X-ORRERY-Attachment-Label",
+        "X-ORRERY-Mobile-Contract",
+    ):
+        value = request.headers.get(header_name)
+        if value is not None:
+            headers[header_name] = value
+
+    http_session = request.app[HTTP_SESSION_KEY]
+    try:
+        async with http_session.request(
+            request.method,
+            upstream,
+            data=body,
+            headers=headers,
+            allow_redirects=False,
+            timeout=ClientTimeout(total=PEER_RELAY_TIMEOUT_SECONDS),
+        ) as response:
+            payload = b"" if request.method == "HEAD" else await response.read()
+            resp_headers: dict[str, str] = {
+                "Content-Type": response.headers.get("Content-Type", "application/octet-stream"),
+                "Cache-Control": response.headers.get("Cache-Control", "no-store"),
+            }
+            for resp_header in (
+                "Content-Range",
+                "Accept-Ranges",
+                "Content-Disposition",
+                "ETag",
+                "X-Orrery-Preview-Error",
+            ):
+                val = response.headers.get(resp_header)
+                if val is not None:
+                    resp_headers[resp_header] = val
+            if request.method == "HEAD":
+                content_length = response.headers.get("Content-Length")
+                if content_length is not None:
+                    resp_headers["Content-Length"] = content_length
+                return web.Response(body=None, status=response.status, headers=resp_headers)
+            return web.Response(body=payload, status=response.status, headers=resp_headers)
+    except asyncio.TimeoutError:
+        return web.json_response({"ok": False, "error": "peer_relay_timeout"}, status=503)
+    except (ClientConnectorError, ClientError, OSError):
+        return web.json_response({"ok": False, "error": "peer_relay_unavailable"}, status=502)
     except ClientConnectorError:
         # Refused before anything was sent: the dashboard is not there.
         if exit_request:
@@ -3940,6 +4087,122 @@ async def _forward_dashboard_request(request, upstream, body, headers, *, target
                 status=502,
             )
         return web.json_response({"error": "dashboard offline"}, status=502)
+
+
+def _validate_peer_relay_target(request: web.Request) -> tuple[str, str] | None:
+    raw_path = request.raw_path.split("?", 1)[0]
+    if not raw_path.startswith(PEER_RELAY_PREFIX):
+        return None
+    rest = raw_path[len(PEER_RELAY_PREFIX):]
+    if (
+        not rest
+        or ".." in rest
+        or "%2e" in rest.lower()
+        or "//" in rest
+        or "\\" in rest
+        or "%" in rest
+        or any(ord(ch) < 32 or ord(ch) == 127 for ch in rest)
+    ):
+        return None
+    parts = rest.split("/", 1)
+    if len(parts) != 2:
+        return None
+    machine, tail = parts
+    if not PEER_RELAY_MACHINE_RE.fullmatch(machine):
+        return None
+    if request.method in {"GET", "HEAD"}:
+        if tail not in PEER_RELAY_GET_TAILS:
+            return None
+    elif request.method == "POST":
+        if tail not in PEER_RELAY_POST_TAILS:
+            return None
+    else:
+        return None
+    if request.match_info.get("machine") != machine or request.match_info.get("tail") != tail:
+        return None
+    return machine, tail
+
+
+async def proxy_peer_relay(request: web.Request) -> web.Response:
+    """Strictly allowlisted proxy from cockpit to dashboard /api/peer-relay."""
+    target = _validate_peer_relay_target(request)
+    if target is None:
+        return web.json_response({"ok": False, "error": "not_found"}, status=404)
+    machine, tail = target
+    parsed_dash = urllib.parse.urlsplit(DASHBOARD_URL)
+    if not parsed_dash.scheme or not parsed_dash.netloc:
+        return web.json_response({"ok": False, "error": "dashboard_unavailable"}, status=503)
+
+    raw_qs = request.url.raw_query_string
+    upstream_raw = f"{DASHBOARD_URL}/api/peer-relay/{machine}/{tail}"
+    if raw_qs:
+        upstream_raw += f"?{raw_qs}"
+    try:
+        upstream = URL(upstream_raw, encoded=True)
+    except ValueError:
+        return web.json_response({"ok": False, "error": "invalid_query"}, status=400)
+
+    body: bytes | None = None
+    if request.method == "POST":
+        if request.content_length is not None and request.content_length > PEER_RELAY_MAX_POST_BYTES:
+            return web.json_response({"ok": False, "error": "payload_too_large"}, status=413)
+        buf = bytearray()
+        async for chunk in request.content.iter_chunked(65536):
+            buf.extend(chunk)
+            if len(buf) > PEER_RELAY_MAX_POST_BYTES:
+                return web.json_response({"ok": False, "error": "payload_too_large"}, status=413)
+        body = bytes(buf)
+
+    headers: dict[str, str] = {
+        "Origin": f"{parsed_dash.scheme}://{parsed_dash.netloc}",
+    }
+    for header_name in (
+        "Content-Type",
+        "Range",
+        "X-Orrery-Steer",
+        "X-ORRERY-Mobile-Steer",
+        "X-ORRERY-Attachment-Label",
+        "X-ORRERY-Mobile-Contract",
+    ):
+        value = request.headers.get(header_name)
+        if value is not None:
+            headers[header_name] = value
+
+    http_session = request.app[HTTP_SESSION_KEY]
+    try:
+        async with http_session.request(
+            request.method,
+            upstream,
+            data=body,
+            headers=headers,
+            allow_redirects=False,
+            timeout=ClientTimeout(total=PEER_RELAY_TIMEOUT_SECONDS),
+        ) as response:
+            payload = b"" if request.method == "HEAD" else await response.read()
+            resp_headers: dict[str, str] = {
+                "Content-Type": response.headers.get("Content-Type", "application/octet-stream"),
+                "Cache-Control": response.headers.get("Cache-Control", "no-store"),
+            }
+            for resp_header in (
+                "Content-Range",
+                "Accept-Ranges",
+                "Content-Disposition",
+                "ETag",
+                "X-Orrery-Preview-Error",
+            ):
+                val = response.headers.get(resp_header)
+                if val is not None:
+                    resp_headers[resp_header] = val
+            if request.method == "HEAD":
+                content_length = response.headers.get("Content-Length")
+                if content_length is not None:
+                    resp_headers["Content-Length"] = content_length
+                return web.Response(body=None, status=response.status, headers=resp_headers)
+            return web.Response(body=payload, status=response.status, headers=resp_headers)
+    except asyncio.TimeoutError:
+        return web.json_response({"ok": False, "error": "peer_relay_timeout"}, status=503)
+    except (ClientConnectorError, ClientError, OSError):
+        return web.json_response({"ok": False, "error": "peer_relay_unavailable"}, status=502)
 
 
 # The cockpit has always posted its colour theme at the NETWORK iframe and
@@ -6949,6 +7212,8 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app.router.add_get("/telemetry/suggest-name", proxy_dashboard)
     app.router.add_get("/telemetry/spawn-status", proxy_dashboard)
     app.router.add_get("/telemetry/peer-snapshot", proxy_dashboard)
+    app.router.add_get("/telemetry/peer-relay/{machine}/{tail:.+}", proxy_peer_relay, allow_head=True)
+    app.router.add_post("/telemetry/peer-relay/{machine}/{tail:.+}", proxy_peer_relay)
     app.router.add_get("/telemetry/static/{name}", proxy_telemetry_static)
     app.router.add_get("/telemetry/skills", serve_skills)
     app.router.add_post("/telemetry/prompt-attachment", serve_prompt_attachment)

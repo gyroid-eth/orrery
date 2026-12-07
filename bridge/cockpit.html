@@ -929,6 +929,49 @@
   .tab .x.guarded{display:none}
   .tab .x:hover{color:var(--amber)}
   .tabs .empty{color:var(--ink-faint);font-size:11px;padding:0 4px 17px;letter-spacing:.04em}
+  .session-group.remote-session .session-label{gap:5px}
+  .peer-tab-machine,.peer-header-machine{
+    --cloud-ink:#68b6d6;--peer-tone-color:var(--cloud-ink);
+    display:inline-flex;align-items:center;gap:3px;flex:0 0 auto;min-width:0;max-width:136px;
+    padding:1px 6px;border-radius:999px;
+    border:1px solid color-mix(in srgb,var(--peer-tone-color,var(--cloud-ink,#68b6d6)) 42%,transparent);
+    background:color-mix(in srgb,var(--peer-tone-color,var(--cloud-ink,#68b6d6)) 12%,transparent);
+    color:var(--peer-tone-color,var(--cloud-ink,#68b6d6));
+    font:500 10px/1.25 var(--rail-sans,system-ui,sans-serif);
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  }
+  .peer-tab-machine[hidden],.peer-header-machine[hidden]{display:none}
+  .peer-tab-machine.tone-local,.peer-header-machine.tone-local{--cloud-ink:#f2b65a;--peer-tone-color:var(--cloud-ink)}
+  .peer-tab-machine.tone-peer-a,.peer-header-machine.tone-peer-a{--cloud-ink:#68b6d6;--peer-tone-color:var(--cloud-ink)}
+  .peer-tab-machine.tone-peer-b,.peer-header-machine.tone-peer-b{--cloud-ink:#ae92e0;--peer-tone-color:var(--cloud-ink)}
+  .peer-tab-machine.tone-peer-c,.peer-header-machine.tone-peer-c{--cloud-ink:#da86a8;--peer-tone-color:var(--cloud-ink)}
+  html[data-color-theme="light"] .peer-tab-machine.tone-local,html[data-color-theme="light"] .peer-header-machine.tone-local{--cloud-ink:#8a5608}
+  html[data-color-theme="light"] .peer-tab-machine.tone-peer-a,html[data-color-theme="light"] .peer-header-machine.tone-peer-a{--cloud-ink:#1b6582}
+  html[data-color-theme="light"] .peer-tab-machine.tone-peer-b,html[data-color-theme="light"] .peer-header-machine.tone-peer-b{--cloud-ink:#5a3c96}
+  html[data-color-theme="light"] .peer-tab-machine.tone-peer-c,html[data-color-theme="light"] .peer-header-machine.tone-peer-c{--cloud-ink:#91325a}
+  .peer-tab-machine-glyph,.peer-header-machine-glyph{flex:none;line-height:1}
+  .peer-tab-machine-name,.peer-header-machine-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .remote-termhost{
+    position:absolute;inset:0;display:none;flex-direction:column;min-width:0;min-height:0;
+    background:#0a0c10;color:var(--ink,#ece5d6);
+  }
+  .remote-termhost.on{display:flex}
+  .screen.conversation-open:not(.conversation-full) .remote-termhost{right:var(--conversation-width)}
+  .remote-terminal-bar{
+    display:flex;align-items:center;justify-content:space-between;gap:8px;flex:0 0 auto;
+    padding:6px 14px;border-bottom:1px solid var(--hair-2);
+    font:10.5px var(--mono);color:var(--ink-dim);
+  }
+  .remote-terminal-notice{
+    padding:10px 14px;margin:12px 14px 0;border:1px solid var(--hair);border-radius:8px;
+    background:var(--panel-2);color:var(--amber);font:12px/1.5 var(--rail-sans);
+  }
+  .remote-terminal-notice[hidden]{display:none}
+  .remote-terminal-output{
+    flex:1;min-height:0;overflow:auto;margin:0;padding:12px 16px;
+    font:var(--terminal-font-size,12.5px)/1.42 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;
+    color:var(--ink);user-select:text;
+  }
 
   .screen{flex:1;min-height:0;position:relative;margin:14px;border-radius:12px;overflow:hidden;
     background:#0a0c10;border:1px solid var(--hair);
@@ -1994,7 +2037,7 @@
       <div class="screen">
         <div class="glassglow"></div>
         <div class="scr-head">
-          <span class="pane-heading"><span class="pane-provider" role="img" aria-label="Agent · offline" title="Agent · offline"><svg viewBox="0 0 100 100" aria-hidden="true"><polygon points="50,4 90,27 90,73 50,96 10,73 10,27"/></svg></span><span class="pane-heading-copy"><span class="name" id="scrName">—</span><span class="pane-model" hidden></span></span></span>
+          <span class="pane-heading"><span class="pane-provider" role="img" aria-label="Agent · offline" title="Agent · offline"><svg viewBox="0 0 100 100" aria-hidden="true"><polygon points="50,4 90,27 90,73 50,96 10,73 10,27"/></svg></span><span class="pane-heading-copy"><span class="name" id="scrName">—</span><span class="peer-header-machine" id="scrMachine" hidden></span><span class="pane-model" hidden></span></span></span>
           <span class="badge off" id="scrBadge" role="status" aria-live="polite" aria-atomic="true">offline</span>
           <span class="path" id="scrPath"></span>
           <span class="oc-tray oc-tray--m" id="readerHeaderTray" data-tray-select="independent" role="group" aria-label="Pane controls">
@@ -3215,6 +3258,7 @@ const splitChip=document.getElementById('splitChip');
 const layoutChip=document.getElementById('layoutChip');
 const layoutPicker=document.getElementById('layoutPicker');
 const scrName=document.getElementById('scrName');
+const scrMachine=document.getElementById('scrMachine');
 const scrPath=document.getElementById('scrPath');
 const scrBadge=document.getElementById('scrBadge');
 const claimToggle=document.getElementById('claimToggle');
@@ -3242,6 +3286,7 @@ tabsEmpty.className='empty';tabsEmpty.textContent='waiting for sessions…';tabs
 
 const panes=new Map();          // paneId -> {session, meta, term, fit, host, tab}
 const sessionGroups=new Map();  // session -> DOM group
+const remoteTabs=new Map();     // "Name@machine" -> remote tab descriptor
 const availableSessions=new Map();
 let haveSessionList=false;
 const attachedSessions=new Set();
@@ -3261,7 +3306,7 @@ const splitPresetByCount=new Map();
 const splitRatiosByPreset=new Map();
 const splitMultiRatiosByLayout=new Map();
 const splitDividers=[];
-let activeId=null,pendingJump=null,pendingJumpSince=0,pendingJumpReader=false;
+let activeId=null,activeRemoteSession=null,selectedRemotePartyKey='',pendingJump=null,pendingJumpSince=0,pendingJumpReader=false;
 // A selected session may have no pane while it connects, restarts or exits.
 let pendingStageSession=null;
 let splitVisible=false,focusedSplitSession=null;
@@ -3840,7 +3885,8 @@ function paneTitle(m){return m.windowName||m.currentCommand||m.paneId;}
 function paneTag(m){return `${m.session} · ${m.paneId} · w${m.windowIndex??'?'}/p${m.paneIndex??'?'}`;}
 function occupiedSessions(){return new Set([...attachedSessions,...requestedSessions]);}
 function panesInSession(session){return groupRecordsBySession([...panes.values()]).get(session)||[];}
-function activeSession(){const p=panes.get(activeId);return p?p.session:null;}
+function activeSession(){if(activeRemoteSession&&remoteTabs.has(activeRemoteSession))return activeRemoteSession;const p=panes.get(activeId);return p?p.session:null;}
+function activeRemoteTab(){return activeRemoteSession?remoteTabs.get(activeRemoteSession)||null:null;}
 function currentTerminalFontSize(){
   return effectiveTerminalFontSize(
     terminalFontSize,
@@ -4052,15 +4098,16 @@ function focusAttachedSessionNumber(number){
 function resetHead(){
   pendingStageSession=null;
   scrName.textContent='—';scrName.title='';scrPath.textContent='';
+  if(scrMachine)scrMachine.hidden=true;
   scrBadge.textContent='offline';scrBadge.className='badge off';
   scrBadge.title=scrBadge.ariaLabel='offline';
   paintPaneHeading(scrName.closest('.pane-heading'),null,'offline');
   paintClaimToggle();paintGhosttyAction();
-  if(!activeId){promptTarget.textContent='—';promptAva.hidden=true;refreshComposerVocabulary();}
+  if(!activeId&&!activeRemoteTab()){promptTarget.textContent='—';promptAva.hidden=true;refreshComposerVocabulary();}
 }
 function refreshHeaderStats(){
   if(paneCountEl)paneCountEl.textContent=panes.size;
-  stageEmpty.style.display=(paneWindowSelection||pendingStageSession||(!terminalLessAgent&&(panes.size||(splitVisible&&splitSessions.length))))?'none':'grid';
+  stageEmpty.style.display=(paneWindowSelection||pendingStageSession||activeRemoteSession||(!terminalLessAgent&&(panes.size||(splitVisible&&splitSessions.length))))?'none':'grid';
   tabsEmpty.style.display=sessionGroups.size?'none':'block';
   if(sessChip&&!activeId)sessChip.textContent=`${attachedSessions.size}/${availableSessions.size}`;
   splitChip.hidden=!splitSessions.length;
@@ -4994,6 +5041,9 @@ function renderStage({fit=true}={}){
     renderSplitDividers(plan);
   }
   applyTerminalSettings({fit:false});
+  remoteTabs.forEach((tab,key)=>{
+    if(tab.terminalHost)tab.terminalHost.classList.toggle('on',!splitVisible&&key===activeRemoteSession);
+  });
   panes.forEach(paintPaneBottomJump);
   refreshSplitDecorations();
   paintTerminalActions();
@@ -5004,11 +5054,14 @@ function renderStage({fit=true}={}){
   }
   // Includes the empty-center paths, which do not emit oc:focus-agent.
   document.dispatchEvent(new CustomEvent('oc:stage-agent',{detail:{name:activeSession()||''}}));
+  if(typeof syncRemoteTerminalPoll==='function')syncRemoteTerminalPoll();
 }
 function paintPendingSession(session){
+  activeRemoteSession=null;
   terminalLessAgent=null;paneWindowSelection=null;
   pendingStageSession=session;
   scrName.textContent=session;scrName.title=session;scrPath.textContent='';
+  if(scrMachine)scrMachine.hidden=true;
   scrBadge.textContent='connecting';scrBadge.className='badge off';
   scrBadge.title=scrBadge.ariaLabel='connecting';
   paintPaneHeading(scrName.closest('.pane-heading'),session,'connecting');
@@ -5445,6 +5498,7 @@ function paintGhosttyAction(meta=null){
 }
 function paintHead(meta){
   scrName.textContent=meta.session;scrName.title=paneTag(meta);scrPath.textContent='';
+  if(scrMachine)scrMachine.hidden=true;
   scrBadge.textContent='';scrBadge.className='badge live';
   scrBadge.removeAttribute('title');scrBadge.removeAttribute('aria-label');
   paintPaneHeading(scrName.closest('.pane-heading'),meta.session,meta.active?'active':'live',Boolean(meta.active));
@@ -5453,7 +5507,8 @@ function paintHead(meta){
 }
 function setActive(paneId,mode='auto',{forceFocus=false}={}){
   const p=panes.get(paneId);if(!p)return false;
-  if(activeId!==paneId)closePromptSendMenu();
+  if(activeId!==paneId||activeRemoteSession)closePromptSendMenu();
+  activeRemoteSession=null;
   terminalLessAgent=null;
   paneWindowSelection=null;
   pendingStageSession=null;
@@ -5482,6 +5537,7 @@ function setActive(paneId,mode='auto',{forceFocus=false}={}){
   return true;
 }
 function focusSession(session,{forceFocus=false}={}){
+  if(remoteTabs.has(session))return focusRemoteTab(session,{forceFocus});
   const records=panesInSession(session).map(p=>p.meta);
   const paneId=activePaneIdFor(records);
   if(paneId){
@@ -5505,7 +5561,9 @@ function focusStageFallback(preferredSession=null){
   }
   const next=panes.keys().next();
   if(!next.done){setActive(next.value,'single');return true;}
-  activeId=null;resetHead();renderStage();return false;
+  const nextRemote=remoteTabs.keys().next();
+  if(!nextRemote.done){focusRemoteTab(nextRemote.value);return true;}
+  activeId=null;activeRemoteSession=null;resetHead();renderStage();return false;
 }
 function closePane(paneId,deferFocus=false,{render=true}={}){
   const p=panes.get(paneId);if(!p)return;
@@ -5768,6 +5826,8 @@ function agentHasNoTerminal(name){
   return /^codex-app/.test(String(rec.cmd||''));
 }
 function jumpToSessionTarget(name,{forceFocus=false,reader=false}={}){
+  activeRemoteSession=null;
+  if(scrMachine)scrMachine.hidden=true;
   if(paneWindows.has(name)){
     pendingJump=null;pendingJumpReader=false;terminalLessAgent=null;paneWindowSelection=name;
     activeId=null;pendingStageSession=null;splitVisible=false;blurTerminalFocus();
@@ -6791,7 +6851,7 @@ function connect(){
     readerActivity?.disconnected();
     if(event.code===1012)occupiedSessions().forEach(noteBackendClosed);
     attachedSessions.clear();requestedSessions.clear();
-    sessionGroups.forEach((_,session)=>setGroupState(session,'closed'));
+    sessionGroups.forEach((_,session)=>{if(!remoteTabs.has(session))setGroupState(session,'closed');});
     refreshHeaderStats();setLink('closed','disconnected');scheduleReconnect();
   });
   nextSocket.addEventListener('error',()=>{if(socket===nextSocket)setLink('error','error');});
@@ -7448,15 +7508,19 @@ function paintProviderLogo(logo,agent){
   return {provider,local};
 }
 function paintAgentPortrait(face,name){
-  const portraitName=String(name||'').replace(/@.*$/,'');
+  const remote=remoteTabs.get(name);
+  const portraitName=remote?remote.name:String(name||'').replace(/@.*$/,'');
   setText(face.querySelector('.ini'),portraitName[0]||'?');
   const img=face.querySelector('img');
-  const src='/telemetry/portrait?v=4&name='+encodeURIComponent(portraitName)+'&hi=1';
+  const src=remote
+    ?'/telemetry/peer-relay/'+encodeURIComponent(remote.machine)+'/view/portrait?name='+encodeURIComponent(remote.name)+'&hi=1'
+    :'/telemetry/portrait?v=4&name='+encodeURIComponent(portraitName)+'&hi=1';
   if(img.getAttribute('src')!==src){img.style.display='';img.src=src;img.onerror=()=>{img.style.display='none';};}
 }
 function conversationAvatar(name,model,existing=null,rosterOverride=null){
   if(!name)return null;
-  const roster=rosterOverride||currentAgentNamed(name)||{name};
+  const remote=remoteTabs.get(name);
+  const roster=rosterOverride||(remote?remote.agent:currentAgentNamed(name))||{name:remote?remote.name:name};
   // A recorded model can belong to a different maker than today's roster.
   const identity=model?{...roster,provider:rosterIsLocal(roster)?'local':'',model,model_raw:model}:roster;
   const presentation=providerPresentation(identity);
@@ -7493,7 +7557,8 @@ function conversationPeerAvatar(name,existing=null){
 }
 function paintPaneHeading(heading,session,status,active=false){
   if(!heading)return;
-  const agent=currentAgentNamed(session),logo=heading.querySelector('.pane-provider'),model=heading.querySelector('.pane-model');
+  const remote=remoteTabs.get(session);
+  const agent=remote?remote.agent:currentAgentNamed(session),logo=heading.querySelector('.pane-provider'),model=heading.querySelector('.pane-model');
   const {provider,local}=paintProviderLogo(logo,agent);
   const working=Boolean(active&&agent&&agent.running===true&&agent.act_state==='work');
   logo.classList.toggle('is-working',working);
@@ -7507,7 +7572,7 @@ function refreshPaneHeadings(){
     const p=panes.get(paneIdForSession(session));
     paintPaneHeading(cell._heading,session,p?(p.meta.active?'active':'live'):'connecting',Boolean(p&&p.meta.active));
   });
-  const p=panes.get(activeId),session=terminalLessAgent||paneWindowSelection||(p&&p.session)||scrName.textContent;
+  const p=panes.get(activeId),session=activeRemoteSession||terminalLessAgent||paneWindowSelection||(p&&p.session)||scrName.textContent;
   paintPaneHeading(scrName.closest('.pane-heading'),session,p?(p.meta.active?'active':'live'):scrBadge.textContent||'live',Boolean(p&&p.meta.active));
 }
 function paintRosterProvider(el,agent){
@@ -7639,10 +7704,23 @@ function isBulkAgentRunning(agent){
   return agent.running??(state==='run'||state==='running');
 }
 
-function selectAgent(name){selectedAgent=name;tiles.forEach((el,n)=>el.classList.toggle('sel',n===name));
+function syncRemoteRosterSelection(){
+  if(!rosterEl)return;
+  const rows=rosterEl.querySelectorAll('[data-peer-remote="1"]');
+  for(const row of rows){
+    const key=row.getAttribute('data-peer-party-key')||'';
+    row.classList.toggle('sel',Boolean(selectedRemotePartyKey&&key===selectedRemotePartyKey));
+  }
+}
+function selectAgent(name){
+  selectedAgent=name;
+  if(name)selectedRemotePartyKey='';
+  tiles.forEach((el,n)=>el.classList.toggle('sel',n===name));
+  syncRemoteRosterSelection();
   // Choosing an agent in the roster also points the mail rail at it; the rail
   // used to follow only an activated terminal pane (2026-09-25).
-  document.dispatchEvent(new CustomEvent('oc:filter-agent',{detail:{agent:name}}));}
+  if(name)document.dispatchEvent(new CustomEvent('oc:filter-agent',{detail:{agent:name}}));
+}
 function currentAgentNamed(name){return currentAgents.find(agent=>agent&&agent.name===name)||null;}
 function configureReaderAgentButton(button,name,options){
   if(options?.isRemote===true||options?.party?.isLocal===false||button?.dataset?.peerRemote==='1'){
@@ -10074,6 +10152,405 @@ function peerLocalMachineName(fallback='Studio'){
   }
   return peerHasLiveLocalAgents()?'This machine':String(fallback||'Studio');
 }
+function remoteMachineRecordFor(agent,machine=null){
+  const raw=agent?.raw||agent||{};
+  const snap=window.OrreryPeerFixture?.visibleSnapshot?.();
+  const machines=Array.isArray(snap?.machines)?snap.machines:[];
+  const instanceId=machine?.mail_instance_id||machine?.id||agent?.machineId||raw.mail_instance_id||raw.machine_id||'';
+  const matched=machine||(instanceId?machines.find(m=>m&&(m.mail_instance_id===instanceId||m.id===instanceId)):null)||null;
+  const slug=String(
+    matched?.peer_label||matched?.slug||matched?.name||matched?.id||matched?.mail_instance_id||
+    agent?.peerLabel||agent?.machineSlug||raw.machine_slug||agent?.machineName||raw.machine_name||
+    raw.peer_id||agent?.machineId||raw.machine_id||raw.mail_instance_id||''
+  ).trim();
+  const name=String(matched?.name||agent?.machineName||raw.machine_name||slug||'Remote').trim();
+  const tone=String(matched?.tone_token||agent?.machineTone||'peer-a');
+  const glyph=String(matched?.glyph||agent?.machineGlyph||raw.machine_glyph||'\u25B2');
+  const color=String(matched?.color||agent?.machineColor||'').trim();
+  const status=String(matched?.status||'').toLowerCase();
+  const conn=String(matched?.connection?.state||'').toLowerCase();
+  const offline=Boolean(agent?.machineOffline)||status==='offline'||conn==='offline'||conn==='unreachable';
+  return {slug,name,tone,glyph,color,offline};
+}
+function remoteBaseNameOf(agent){
+  const raw=agent?.raw||agent||{};
+  return String(agent?.name||raw.name||'').replace(/@[^@\s]+$/,'').trim();
+}
+function remoteTabKeyOf(agent,machine=null){
+  const base=remoteBaseNameOf(agent);
+  const meta=remoteMachineRecordFor(agent,machine);
+  return base&&meta.slug?`${base}@${meta.slug}`:'';
+}
+function remotePortraitUrl(tab){
+  return '/telemetry/peer-relay/'+encodeURIComponent(tab.machine)+'/view/portrait?name='+encodeURIComponent(tab.name)+'&hi=1';
+}
+function remoteProgramFor(tab){
+  const rec=tab?.agent||{};
+  const runtime=rec.harness||rec.program||rec.cmd;
+  if(runtime){
+    const key=SpawnPicker.harnessKey(String(runtime).split(/\s+/)[0]);
+    if(key.startsWith('antigravity'))return 'agy';
+    if(key==='claude-code')return 'claude';
+    return key;
+  }
+  const engine=normalizeSearchText(`${rec.provider||''} ${rec.model||''}`);
+  if(engine.includes('anthropic')||engine.includes('claude'))return 'claude';
+  if(engine.includes('antigravity'))return 'agy';
+  if(engine.includes('dsh'))return 'dsh';
+  if(engine.includes('hermes'))return 'hermes';
+  return 'codex';
+}
+function applyPeerMachineBadgeStyle(node,tone,color){
+  if(!node)return;
+  node.classList.remove('tone-local','tone-peer-a','tone-peer-b','tone-peer-c');
+  node.classList.add('tone-'+(tone||'peer-a'));
+  if(color&&node.style){
+    node.style.setProperty('--peer-tone-color',color);
+    node.style.setProperty('--cloud-ink',color);
+  }else if(node.style){
+    node.style.removeProperty('--peer-tone-color');
+    node.style.removeProperty('--cloud-ink');
+  }
+}
+function paintRemoteTabDecoration(tab){
+  const group=sessionGroups.get(tab.key);
+  if(group){
+    if(group.machineBadge){
+      applyPeerMachineBadgeStyle(group.machineBadge,tab.machineTone,tab.machineColor);
+      const gEl=group.machineBadge.querySelector('.peer-tab-machine-glyph');
+      const nEl=group.machineBadge.querySelector('.peer-tab-machine-name');
+      if(gEl)setText(gEl,tab.machineGlyph);
+      if(nEl)setText(nEl,OrreryDemo.mask(tab.machineName));
+      group.machineBadge.title=OrreryDemo.mask(tab.machineName);
+    }
+    const st=tab.relayError?'error':tab.machineOffline?'offline':'remote';
+    group.el.classList.toggle('live',st==='remote');
+    group.connectionState=st;
+    setText(group.state,st);
+    setTitle(group.state,tab.relayNotice||'');
+  }
+  if(activeRemoteSession===tab.key){
+    paintRemoteHead(tab);
+  }
+}
+function paintRemoteHead(tab){
+  scrName.textContent=OrreryDemo.mask(tab.name);
+  scrName.title=tab.key;
+  scrPath.textContent='';
+  if(scrMachine){
+    applyPeerMachineBadgeStyle(scrMachine,tab.machineTone,tab.machineColor);
+    let gEl=scrMachine.querySelector('.peer-header-machine-glyph');
+    let nEl=scrMachine.querySelector('.peer-header-machine-name');
+    if(!gEl||!nEl){
+      scrMachine.replaceChildren();
+      gEl=document.createElement('span');gEl.className='peer-header-machine-glyph';gEl.setAttribute('aria-hidden','true');
+      nEl=document.createElement('span');nEl.className='peer-header-machine-name';
+      scrMachine.append(gEl,nEl);
+    }
+    gEl.textContent=tab.machineGlyph;
+    nEl.textContent=OrreryDemo.mask(tab.machineName);
+    scrMachine.title=OrreryDemo.mask(tab.machineName);
+    scrMachine.setAttribute('aria-label','on '+OrreryDemo.mask(tab.machineName));
+    scrMachine.hidden=false;
+  }
+  const st=tab.relayError?'error':tab.machineOffline?'offline':'remote';
+  scrBadge.textContent=st;
+  scrBadge.className='badge '+(st==='remote'?'live':'off');
+  if(tab.relayNotice){scrBadge.title=tab.relayNotice;scrBadge.setAttribute('aria-label',tab.relayNotice);}
+  else{scrBadge.removeAttribute('title');scrBadge.removeAttribute('aria-label');}
+  paintPaneHeading(scrName.closest('.pane-heading'),tab.key,st,false);
+  paintClaimToggle();paintGhosttyAction();
+  if(sessChip)sessChip.textContent=tab.key;
+}
+function ensureRemoteSessionGroup(tab){
+  let group=sessionGroups.get(tab.key);
+  if(group)return group;
+  const el=document.createElement('div');
+  el.className='session-group solo remote-session';
+  el.dataset.session=tab.key;
+  el.dataset.peerRemote='1';
+  el.dataset.peerMachine=tab.machine;
+  const label=document.createElement('div');
+  label.className='session-label';
+  const ava=document.createElement('img');
+  ava.className='session-ava';ava.alt='';
+  ava.referrerPolicy='no-referrer';
+  ava.src=remotePortraitUrl(tab);
+  ava.onerror=()=>{ava.style.display='none';};
+  const name=document.createElement('span');
+  name.className='session-name';name.textContent=OrreryDemo.mask(tab.name);
+  const machineBadge=document.createElement('span');
+  machineBadge.className='peer-tab-machine tone-'+(tab.machineTone||'peer-a');
+  const mGlyph=document.createElement('span');mGlyph.className='peer-tab-machine-glyph';mGlyph.setAttribute('aria-hidden','true');mGlyph.textContent=tab.machineGlyph;
+  const mName=document.createElement('span');mName.className='peer-tab-machine-name';mName.textContent=OrreryDemo.mask(tab.machineName);
+  machineBadge.append(mGlyph,mName);
+  const splitMark=document.createElement('span');splitMark.className='split-mark';splitMark.textContent='⊞';
+  const state=document.createElement('span');state.className='session-state';state.textContent='remote';
+  const detach=document.createElement('span');detach.className='detach';detach.textContent='×';detach.title='close remote tab';
+  label.append(ava,name,machineBadge,splitMark,state,detach);
+  label.addEventListener('click',event=>{
+    if(event.target===detach){event.stopPropagation();closeRemoteTab(tab.key);return;}
+    focusRemoteTab(tab.key,{forceFocus:true});
+  });
+  const paneTabs=document.createElement('div');paneTabs.className='session-panes';
+  const empty=document.createElement('span');empty.className='empty';paneTabs.appendChild(empty);
+  el.append(label,paneTabs);
+  tabsEl.appendChild(el);
+  group={el,label,state,detach,paneTabs,empty,splitMark,machineBadge,remote:true};
+  sessionGroups.set(tab.key,group);
+  paintRemoteTabDecoration(tab);
+  refreshSplitDecorations();
+  return group;
+}
+function ensureRemoteTerminalHost(tab){
+  if(tab.terminalHost)return tab.terminalHost;
+  const host=document.createElement('div');
+  host.className='remote-termhost';
+  host.dataset.remoteSession=tab.key;
+  const bar=document.createElement('div');
+  bar.className='remote-terminal-bar';
+  const barLabel=document.createElement('span');
+  barLabel.textContent='Remote terminal snapshot (read-only) · '+tab.key;
+  const barMeta=document.createElement('span');
+  barMeta.className='remote-terminal-meta';
+  bar.append(barLabel,barMeta);
+  const notice=document.createElement('div');
+  notice.className='remote-terminal-notice';
+  notice.setAttribute('role','status');
+  notice.hidden=true;
+  const pre=document.createElement('pre');
+  pre.className='remote-terminal-output';
+  pre.setAttribute('aria-label','Remote terminal snapshot for '+tab.key);
+  host.append(bar,notice,pre);
+  stageEl.appendChild(host);
+  tab.terminalHost=host;
+  tab.terminalBarMeta=barMeta;
+  tab.terminalNotice=notice;
+  tab.terminalPre=pre;
+  return host;
+}
+function remoteRelayErrorMessage(code,status,tab){
+  const label=tab?.machineName||tab?.machine||'remote machine';
+  if(code==='mobile_relay_unavailable'||status===503)return `Remote relay on ${label} is unavailable (offline or disabled).`;
+  if(status===404||code==='agent_unavailable'||code==='not_found')return `Remote agent ${tab?.name||''} is unavailable on ${label}.`;
+  if(code==='peer_relay_timeout')return `Remote relay on ${label} timed out.`;
+  if(code==='peer_relay_unavailable'||status===502)return `Telemetry peer relay for ${label} is unreachable.`;
+  return code?`Remote relay error (${code}).`:`Remote relay error (HTTP ${status}).`;
+}
+function setRemoteTabStatus(tab,status,notice=''){
+  tab.machineOffline=status==='offline';
+  tab.relayError=status==='error';
+  tab.relayNotice=notice;
+  paintRemoteTabDecoration(tab);
+  if(tab.terminalNotice){
+    tab.terminalNotice.textContent=notice;
+    tab.terminalNotice.hidden=!notice;
+  }
+}
+function remoteTerminalVisible(){
+  if(!activeRemoteSession||!remoteTabs.has(activeRemoteSession))return false;
+  if(splitVisible)return false;
+  const screenEl=document.querySelector('.screen');
+  if(screenEl&&screenEl.classList.contains('conversation-open')&&screenEl.classList.contains('conversation-full'))return false;
+  return true;
+}
+function stopRemoteTerminalPoll(tab){
+  if(!tab)return;
+  if(tab.snapshotTimer){clearTimeout(tab.snapshotTimer);tab.snapshotTimer=0;}
+  if(tab.snapshotAbort){tab.snapshotAbort.abort();tab.snapshotAbort=null;}
+}
+function syncRemoteTerminalPoll(){
+  const visible=remoteTerminalVisible();
+  remoteTabs.forEach((tab,key)=>{
+    if(!visible||key!==activeRemoteSession||document.hidden){
+      stopRemoteTerminalPoll(tab);
+    }else if(!tab.snapshotTimer&&!tab.snapshotInFlight){
+      void pollRemoteTerminal(tab);
+    }
+  });
+}
+async function pollRemoteTerminal(tab){
+  if(!tab||!remoteTabs.has(tab.key)||tab.snapshotInFlight)return;
+  if(!remoteTerminalVisible()||activeRemoteSession!==tab.key||document.hidden)return;
+  tab.snapshotInFlight=true;
+  const ctrl=new AbortController();
+  tab.snapshotAbort=ctrl;
+  const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine);
+  try{
+    const url=base+'/view/terminal?agent='+encodeURIComponent(tab.name);
+    const response=await fetch(url,{cache:'no-store',signal:ctrl.signal});
+    const contentType=(response.headers.get('Content-Type')||'').toLowerCase();
+    let payload=null,rawText='';
+    if(contentType.includes('application/json')){
+      payload=await response.json().catch(()=>null);
+    }else{
+      rawText=await response.text().catch(()=>'');
+      if(rawText.trim().startsWith('{')){try{payload=JSON.parse(rawText);}catch(_){}}
+    }
+    if(!response.ok||(payload&&payload.ok===false)){
+      const code=payload?.error||(response.status===503?'mobile_relay_unavailable':'terminal_unavailable');
+      const msg=remoteRelayErrorMessage(code,response.status,tab);
+      setRemoteTabStatus(tab,response.status===503||response.status===404?'offline':'error',msg);
+      if(tab.terminalBarMeta)tab.terminalBarMeta.textContent='unavailable';
+      return;
+    }
+    let text=null;
+    if(payload){
+      if(typeof payload.text==='string')text=payload.text;
+      else if(Array.isArray(payload.lines))text=payload.lines.join('\n');
+      else if(typeof payload.output==='string')text=payload.output;
+      else if(typeof payload.snapshot==='string')text=payload.snapshot;
+      else if(typeof payload.epoch==='string'){
+        tab.relayCap=payload;
+        if(payload.enabled===false){
+          setRemoteTabStatus(tab,'remote','Remote terminal preview is disabled on this machine.');
+          if(tab.terminalBarMeta)tab.terminalBarMeta.textContent='disabled';
+          return;
+        }
+        const session=await acquireRemoteTerminalSession(tab,false,ctrl.signal,{cap:payload});
+        if(session&&typeof session.previewText==='string')text=session.previewText;
+      }
+    }else if(!contentType.includes('text/html')){
+      text=rawText;
+    }
+    setRemoteTabStatus(tab,'remote','');
+    if(typeof text==='string'&&tab.terminalPre){
+      const nearEnd=tab.terminalPre.scrollHeight-tab.terminalPre.scrollTop-tab.terminalPre.clientHeight<32;
+      if(tab.terminalPre.textContent!==text)tab.terminalPre.textContent=text;
+      if(nearEnd)tab.terminalPre.scrollTop=tab.terminalPre.scrollHeight;
+      if(tab.terminalBarMeta)tab.terminalBarMeta.textContent='updated '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+    }else if(tab.terminalNotice){
+      tab.terminalNotice.textContent='Terminal snapshot format is unavailable; use Reader to follow output.';
+      tab.terminalNotice.hidden=false;
+    }
+  }catch(error){
+    if(error?.name==='AbortError')return;
+    const msg=error?.message||remoteRelayErrorMessage('peer_relay_unavailable',502,tab);
+    setRemoteTabStatus(tab,'error',msg);
+  }finally{
+    tab.snapshotInFlight=false;
+    if(tab.snapshotAbort===ctrl)tab.snapshotAbort=null;
+    if(remoteTerminalVisible()&&activeRemoteSession===tab.key&&!document.hidden){
+      tab.snapshotTimer=setTimeout(()=>{tab.snapshotTimer=0;void pollRemoteTerminal(tab);},2500);
+    }
+  }
+}
+function focusRemoteTab(key,{forceFocus=false,openReader=false}={}){
+  const tab=remoteTabs.get(key);
+  if(!tab)return false;
+  if(activeRemoteSession!==key||activeId!==null)closePromptSendMenu();
+  activeId=null;splitVisible=false;pendingStageSession=null;terminalLessAgent=null;paneWindowSelection=null;
+  activeRemoteSession=key;
+  blurTerminalFocus();
+  ensureRemoteSessionGroup(tab);
+  ensureRemoteTerminalHost(tab);
+  selectedRemotePartyKey=tab.partyKey||'';
+  selectedAgent=null;
+  tiles.forEach(el=>el.classList.remove('sel'));
+  syncRemoteRosterSelection();
+  paintRemoteHead(tab);
+  promptTarget.textContent=tab.key;
+  promptAva.src=remotePortraitUrl(tab);
+  promptAva.hidden=false;
+  hideRefusalNotice();
+  refreshComposerVocabulary();
+  renderStage({fit:false});
+  const group=sessionGroups.get(key);
+  if(group)group.el.scrollIntoView({block:'nearest',inline:'nearest'});
+  document.dispatchEvent(new CustomEvent('oc:focus-agent',{detail:{name:tab.key,baseName:tab.name,machine:tab.machine,isRemote:true}}));
+  if(openReader){
+    let mode='reader-full';
+    try{const v=localStorage.getItem('oc-term-default-view');if(v==='reader'||v==='terminal')mode=v;}catch(_){}
+    if(mode!=='terminal')void conversationView.open(tab.key);
+  }
+  syncRemoteTerminalPoll();
+  if(forceFocus&&promptInput&&typeof promptInput.focus==='function'){
+    const screenEl=document.querySelector('.screen');
+    if(!screenEl?.classList.contains('conversation-open'))promptInput.focus({preventScroll:true});
+  }
+  return true;
+}
+function closeRemoteTab(key){
+  const tab=remoteTabs.get(key);
+  if(!tab)return false;
+  stopRemoteTerminalPoll(tab);
+  if(tab.terminalHost)tab.terminalHost.remove();
+  remoteTabs.delete(key);
+  removeSessionGroup(key);
+  if(activeRemoteSession===key){
+    activeRemoteSession=null;
+    focusStageFallback();
+  }else{
+    renderStage({fit:false});
+  }
+  return true;
+}
+function openRemoteAgentTab(agent,machine=null){
+  const key=remoteTabKeyOf(agent,machine);
+  if(!key)return false;
+  const raw=agent?.raw||agent||{};
+  const baseName=remoteBaseNameOf(agent);
+  const meta=remoteMachineRecordFor(agent,machine);
+  let tab=remoteTabs.get(key);
+  if(!tab){
+    tab={
+      key,name:baseName,machine:meta.slug,
+      machineName:meta.name,machineTone:meta.tone,machineGlyph:meta.glyph,machineColor:meta.color,
+      machineOffline:meta.offline,relayError:false,relayNotice:'',
+      party:agent?.party||raw.party||null,
+      partyKey:agent?.partyKey||raw.party_key||'',
+      agent:raw,
+      snapshotTimer:0,snapshotAbort:null,snapshotInFlight:false,
+      terminalHost:null,terminalBarMeta:null,terminalNotice:null,terminalPre:null,
+      relayCap:null,replyTarget:null,
+    };
+    tab.replyTarget={session:key,pane:{meta:{}},paneId:'remote:'+key,socket:null,tmuxSessionId:''};
+    remoteTabs.set(key,tab);
+  }else{
+    tab.agent=raw;
+    tab.machineName=meta.name;tab.machineTone=meta.tone;tab.machineGlyph=meta.glyph;
+    tab.machineColor=meta.color;tab.machineOffline=meta.offline;
+    if(agent?.party||raw.party)tab.party=agent?.party||raw.party;
+    if(agent?.partyKey||raw.party_key)tab.partyKey=agent?.partyKey||raw.party_key;
+  }
+  ensureRemoteSessionGroup(tab);
+  ensureRemoteTerminalHost(tab);
+  paintRemoteTabDecoration(tab);
+  if(tab.name){
+    document.dispatchEvent(new CustomEvent('oc:filter-agent',{detail:{agent:tab.name,party:tab.party||raw}}));
+  }
+  return focusRemoteTab(key,{openReader:true});
+}
+function refreshOpenRemoteTabsFromSnapshot(){
+  if(!remoteTabs.size)return;
+  const snap=window.OrreryPeerFixture?.visibleSnapshot?.();
+  if(!snap)return;
+  const machines=Array.isArray(snap.machines)?snap.machines:[];
+  const agents=Array.isArray(snap.agents)?snap.agents:[];
+  remoteTabs.forEach(tab=>{
+    const match=agents.find(a=>{
+      if(!a||a.isLocal!==false)return false;
+      if(tab.partyKey&&a.party_key===tab.partyKey)return true;
+      const m=machines.find(x=>x&&(x.mail_instance_id===a.mail_instance_id||x.id===a.machine_id));
+      return remoteTabKeyOf(a,m)===tab.key;
+    });
+    const mMatch=machines.find(m=>m&&(m.peer_label===tab.machine||m.slug===tab.machine||m.name===tab.machine||m.id===tab.machine||m.mail_instance_id===tab.machine));
+    if(match){
+      const meta=remoteMachineRecordFor(match,mMatch);
+      tab.agent=match;
+      tab.machineName=meta.name;tab.machineTone=meta.tone;tab.machineGlyph=meta.glyph;
+      tab.machineColor=meta.color;
+      if(!tab.relayNotice)tab.machineOffline=meta.offline;
+      else if(meta.offline)tab.machineOffline=true;
+    }else if(mMatch){
+      const meta=remoteMachineRecordFor(tab.agent,mMatch);
+      if(!tab.relayNotice)tab.machineOffline=meta.offline;
+      else if(meta.offline)tab.machineOffline=true;
+    }
+    paintRemoteTabDecoration(tab);
+  });
+  if(activeRemoteSession&&remoteTabs.has(activeRemoteSession))promptCard.refresh();
+}
 function openPeerMailForParty(party){
   if(!party||typeof party!=='object')return;
   document.dispatchEvent(new CustomEvent('oc:peer-open-mail',{detail:{party}}));
@@ -10177,7 +10654,9 @@ function syncPeerAgentsRoster(localList){
     const locals=Array.isArray(localList)?localList:currentAgents;
     peerAgentsRenderer.render({localAgents:locals,rosterEl,beforeNode:rosterPast});
     paintPinnedBoundary();
+    syncRemoteRosterSelection();
   }
+  refreshOpenRemoteTabsFromSnapshot();
 }
 function togglePeerPinned(key,displayLabel){
   if(rosterSelectMode)return false;
@@ -10252,6 +10731,7 @@ window.OC=Object.freeze({
     pinnedAgents:()=>pinnedAgents,
     togglePinned:(key,displayLabel)=>togglePeerPinned(key,displayLabel),
     paintPinnedBoundary:()=>paintPinnedBoundary(),
+    openRemoteAgentTab:(agent,machine)=>openRemoteAgentTab(agent,machine),
     openMailForParty:party=>openPeerMailForParty(party),
     composeMailToParty:(party,options)=>composePeerMailToParty(party,options),
     registerAgentsRenderer:renderer=>{
@@ -12575,6 +13055,14 @@ function sameSteerTarget(a,b){
 }
 function workingSteerTarget(){
   const names=promptRecipients.names;
+  if(!names.length&&activeRemoteTab()){
+    const remote=activeRemoteTab();
+    const agent=remote.agent;
+    if(agent?.running===true&&agent.act_state==='work'&&STEER_PROGRAMS.has(targetProgram(remote.key))){
+      return {isRemote:true,session:remote.key,remoteTab:remote,pane:null,paneId:'remote:'+remote.key,incarnation:'remote',socket:null};
+    }
+    return null;
+  }
   const targets=names.length?names.map(namedComposerTarget):[captureComposerTarget()];
   return targets.find(target=>{
     if(!target?.incarnation||target.socket?.readyState!==WebSocket.OPEN)return false;
@@ -12585,10 +13073,14 @@ function workingSteerTarget(){
 }
 function steerBlockReason(target){
   if(promptRecipients.names.length>1)return 'Current turn requires a single recipient.';
-  if(pendingAgentAction(target.session))return 'Wait for the terminal action to finish before sending to the current turn.';
-  if(readerApproval?.question(target))return 'Answer the terminal question before sending to the current turn.';
-  // An explicit negative signal can disable the control. The host verifies live proof on every send.
-  if(targetProgram(target.session)==='agy'&&currentAgentNamed(target.session)?.agy_steer_available===false){
+  if(!target.isRemote){
+    if(pendingAgentAction(target.session))return 'Wait for the terminal action to finish before sending to the current turn.';
+    if(readerApproval?.question(target))return 'Answer the terminal question before sending to the current turn.';
+    // An explicit negative signal can disable the control. The host verifies live proof on every send.
+    if(targetProgram(target.session)==='agy'&&currentAgentNamed(target.session)?.agy_steer_available===false){
+      return 'Current turn requires verified Antigravity send settings.';
+    }
+  }else if(targetProgram(target.session)==='agy'&&target.remoteTab?.agent?.agy_steer_available===false){
     return 'Current turn requires verified Antigravity send settings.';
   }
   if(promptFiles.entries.length||promptFiles.pending)return 'Attachments require Queue (normal send).';
@@ -13070,6 +13562,183 @@ function releaseComposerTarget(name){
   if(composerAttaching.delete(name)&&activeSession()!==name&&
      !splitSessions.includes(name)&&pendingJump!==name)detachSession(name,wasDetached);
 }
+function readRemoteEntryBase64(file){
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(String(reader.result).split(',',2)[1]||'');
+    reader.onerror=()=>reject(new Error('Could not read '+file.name+'.'));
+    reader.readAsDataURL(file);
+  });
+}
+async function acquireRemoteTerminalSession(tab,wantsSteer=false,signal=undefined,{cap=null}={}){
+  const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine);
+  let capability=cap;
+  if(!capability||wantsSteer){
+    const capRes=await fetch(base+'/view/terminal/capability',{
+      method:'POST',
+      headers:{'Content-Type':'application/json',...(wantsSteer?{'X-Orrery-Steer':'1','X-ORRERY-Mobile-Steer':'1'}:{})},
+      body:'{}',cache:'no-store',signal,
+    }).catch(()=>null);
+    if(capRes){
+      if(capRes.status===503)throw Object.assign(new Error(remoteRelayErrorMessage('mobile_relay_unavailable',503,tab)),{code:'mobile_relay_unavailable',status:503});
+      if(capRes.ok)capability=await capRes.json().catch(()=>null);
+    }
+    if(!capability){
+      const getRes=await fetch(base+'/view/terminal?agent='+encodeURIComponent(tab.name),{cache:'no-store',signal}).catch(()=>null);
+      if(getRes?.status===503)throw Object.assign(new Error(remoteRelayErrorMessage('mobile_relay_unavailable',503,tab)),{code:'mobile_relay_unavailable',status:503});
+      if(getRes?.ok){
+        const p=await getRes.json().catch(()=>null);
+        if(p&&typeof p.epoch==='string')capability=p;
+      }
+    }
+  }
+  if(!capability||typeof capability.epoch!=='string')return {mode:'direct'};
+  if(capability.enabled===false)throw Object.assign(new Error(`Remote terminal input is disabled on ${tab.machineName}.`),{code:'input_disabled',status:403});
+  const targetsBody={epoch:capability.epoch,name:tab.name};
+  const inst=tab.agent?.mail_instance_id,aid=tab.agent?.agent_id??tab.agent?.mail_agent_id;
+  if(capability.supported==='fresh-managed-pane'&&typeof inst==='string'&&/^[a-f0-9]{32}$/.test(inst)&&Number.isInteger(Number(aid))){
+    targetsBody.mail_instance_id=inst;targetsBody.mail_agent_id=Number(aid);
+  }
+  const tRes=await fetch(base+'/view/terminal/targets',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(targetsBody),cache:'no-store',signal,
+  });
+  const tPayload=await tRes.json().catch(()=>null);
+  if(!tRes.ok||!Array.isArray(tPayload?.targets)||!tPayload.targets.length){
+    const code=tPayload?.error||(tRes.status===503?'mobile_relay_unavailable':'input_target_unavailable');
+    throw Object.assign(new Error(remoteRelayErrorMessage(code,tRes.status,tab)),{code,status:tRes.status});
+  }
+  const choice=tPayload.targets[0].choice;
+  const pRes=await fetch(base+'/view/terminal/preview',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({epoch:capability.epoch,choice}),cache:'no-store',signal,
+  });
+  const pPayload=await pRes.json().catch(()=>null);
+  if(!pRes.ok||!pPayload?.target?.revision){
+    const code=pPayload?.error||(pRes.status===503?'mobile_relay_unavailable':'preview_unavailable');
+    throw Object.assign(new Error(remoteRelayErrorMessage(code,pRes.status,tab)),{code,status:pRes.status});
+  }
+  return {mode:'mobile_input',epoch:capability.epoch,choice,revision:pPayload.target.revision,previewText:pPayload.text,cap:capability};
+}
+async function uploadRemoteAttachments(tab,entries,session){
+  const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine);
+  const paths=[];
+  for(const entry of entries){
+    if(!entry.file)throw new Error('Local drag-and-drop paths cannot be uploaded to a remote machine; use the file picker.');
+    const encoded=await readRemoteEntryBase64(entry.file);
+    const op=entry.kind==='image'?'image':'file';
+    const label=entry.name.slice(0,256);
+    const body=session.mode==='mobile_input'
+      ?(op==='image'
+        ?{epoch:session.epoch,choice:session.choice,revision:session.revision,image:encoded}
+        :{epoch:session.epoch,choice:session.choice,revision:session.revision,file:{format:entry.extension||'txt',data:encoded}})
+      :(op==='image'
+        ?{agent:tab.name,image:encoded,label}
+        :{agent:tab.name,file:{format:entry.extension||'txt',data:encoded},label});
+    const response=await fetch(base+'/view/terminal/'+op,{
+      method:'POST',
+      headers:{'Content-Type':'application/json','X-ORRERY-Attachment-Label':encodeURIComponent(label)},
+      body:JSON.stringify(body),
+      cache:'no-store',
+    });
+    const payload=await response.json().catch(()=>null);
+    if(response.status===413||payload?.error==='payload_too_large')throw new Error(entry.name+' exceeds the remote upload size limit (12 MiB).');
+    if(!response.ok||typeof payload?.path!=='string'){
+      const code=payload?.error||(response.status===503?'mobile_relay_unavailable':'attachment_failed');
+      throw new Error(remoteRelayErrorMessage(code,response.status,tab));
+    }
+    paths.push(payload.path);
+  }
+  return paths;
+}
+async function sendRemoteTabPrompt(tab,{draft,entries,wantsSteer,documentQuote,bypassGuard}){
+  const clip=document.getElementById('promptClip');
+  const vocab=composerVocabulary(tab.key);
+  const verdict=bypassGuard||documentQuote?null:inspectPrompt(draft,vocab);
+  if(verdict){showSendGuard(verdict);return;}
+  if(documentQuote&&!OrreryConversationDocument.formatQuote(documentQuote,draft)){
+    showToast('The quote and input do not fit',true);return;
+  }
+  const draftRevision=promptDraftRevision,referenceVersion=readerReply?.version??0;
+  const ownsDraft=()=>{
+    const files=promptFiles.entries;
+    return promptInput.value===draft&&promptDraftRevision===draftRevision&&(readerReply?.version??0)===referenceVersion&&
+      activeRemoteSession===tab.key&&files.length===entries.length&&entries.every((e,i)=>files[i]===e);
+  };
+  promptBusy=true;promptSteerPending=Boolean(wantsSteer);promptInput.readOnly=true;clip.disabled=true;promptCard.refresh();
+  promptRecipients.close();closeSlashMenu();hideRefusalNotice();
+  let receipt=null;
+  try{
+    const session=await acquireRemoteTerminalSession(tab,wantsSteer);
+    const paths=entries.length?await uploadRemoteAttachments(tab,entries,session):[];
+    const claude=vocab.program==='claude';
+    const references=paths.map(path=>(claude?'@':'')+path).join('\n')+(claude&&paths.at(-1)?.startsWith('./')?' ':'');
+    const plain=readerReply?.compose('')||'';
+    const rawBody=[wantsSteer?draft.trim():draft,references].filter(Boolean).join('\n\n');
+    const formatted=documentQuote?OrreryConversationDocument.formatQuote(documentQuote,rawBody):null;
+    if(documentQuote&&!formatted)throw new Error('The quote and input do not fit');
+    const bodyText=formatted?formatted.prefix+rawBody:(plain+rawBody).replace(/^(\/[\p{L}\p{N}_.:-]+)[ \t]+$/u,'$1');
+    const displayText=formatted?formatted.prefix+draft:plain+draft;
+    receipt=trackPrompt({session:tab.key},bodyText,displayText,entries,true);
+    const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine);
+    const steerHeaders=wantsSteer?{'X-Orrery-Steer':'1','X-ORRERY-Mobile-Steer':'1'}:{};
+    const jsonHeaders={'Content-Type':'application/json',...steerHeaders};
+    let response=null,payload=null;
+    if(session.mode==='mobile_input'){
+      const prepRes=await fetch(base+'/view/terminal/prepare',{
+        method:'POST',headers:jsonHeaders,cache:'no-store',
+        body:JSON.stringify({epoch:session.epoch,choice:session.choice,revision:session.revision,text:bodyText,...(wantsSteer?{mode:'steer'}:{})}),
+      });
+      const prepPayload=await prepRes.json().catch(()=>null);
+      if(prepRes.status===404){
+        const op=wantsSteer?'steer':'commit';
+        response=await fetch(base+'/view/terminal/'+op,{
+          method:'POST',headers:jsonHeaders,cache:'no-store',
+          body:JSON.stringify({agent:tab.name,text:bodyText,...(wantsSteer?{mode:'steer'}:{})}),
+        });
+        payload=await response.json().catch(()=>null);
+      }else if(!prepRes.ok||!prepPayload?.intent){
+        const code=prepPayload?.error||(prepRes.status===503?'mobile_relay_unavailable':'prepare_failed');
+        throw Object.assign(new Error(remoteRelayErrorMessage(code,prepRes.status,tab)),{code,status:prepRes.status});
+      }else{
+        response=await fetch(base+'/view/terminal/commit',{
+          method:'POST',headers:jsonHeaders,cache:'no-store',
+          body:JSON.stringify({epoch:session.epoch,intent:prepPayload.intent,confirmation:prepPayload.confirmation}),
+        });
+        payload=await response.json().catch(()=>null);
+      }
+    }else{
+      const op=wantsSteer?'steer':'commit';
+      response=await fetch(base+'/view/terminal/'+op,{
+        method:'POST',headers:jsonHeaders,cache:'no-store',
+        body:JSON.stringify({agent:tab.name,text:bodyText,...(wantsSteer?{mode:'steer'}:{})}),
+      });
+      payload=await response.json().catch(()=>null);
+    }
+    if(!response.ok||payload?.ok===false||payload?.state==='refused'){
+      const code=payload?.error||payload?.state||(response.status===503?'mobile_relay_unavailable':'refused');
+      throw Object.assign(new Error(remoteRelayErrorMessage(code,response.status,tab)),{code,status:response.status});
+    }
+    setRemoteTabStatus(tab,'remote','');
+    hideUnconfirmedSend();hideRefusalNotice();
+    if(ownsDraft()){clearSentDraft(draft);}
+    receipt.publish(1);
+    showToast((wantsSteer?'Terminal accepted for ':'Sent to ')+tab.key);
+    void conversationView.refresh();
+    if(remoteTerminalVisible())void pollRemoteTerminal(tab);
+  }catch(error){
+    receipt?.cancel();
+    const msg=error?.message||'Could not send to remote agent.';
+    const code=error?.code||'remote_send_failed';
+    if(error?.status===503||error?.status===404){
+      setRemoteTabStatus(tab,'offline',msg);
+    }
+    showToast(msg,true,7000);
+    showRefusalNotice([{name:tab.key,reason:code}]);
+  }finally{
+    promptBusy=false;promptSteerPending=false;promptInput.readOnly=false;clip.disabled=false;promptCard.refresh();
+  }
+}
 function sendPrompt(opts={}){
   if(promptBusy||promptFiles.pending)return;
   const draft=promptInput.value;
@@ -13083,6 +13752,16 @@ function sendPrompt(opts={}){
       recipients:typeof promptRecipients.selectedParties==='function'?promptRecipients.selectedParties():[],
       replyContext:typeof promptRecipients.getReplyContext==='function'?promptRecipients.getReplyContext():null,
     });
+  }
+  const remoteTab=!promptRecipients.names.length?activeRemoteTab():null;
+  if(remoteTab){
+    const requestedSteerTarget=opts.expectedSteerTarget||(!opts.delivery?selectedSteerTarget:null);
+    const wantsSteer=opts.delivery==='steer'||(!opts.delivery&&Boolean(selectedSteerTarget));
+    const steerTarget=wantsSteer?availableSteerTarget():null;
+    if(wantsSteer&&(!steerTarget||(requestedSteerTarget&&!sameSteerTarget(requestedSteerTarget,steerTarget)))){
+      promptCard.refresh();showToast('Current turn is no longer available',true);return;
+    }
+    return sendRemoteTabPrompt(remoteTab,{draft,entries,wantsSteer,documentQuote:readerReply?.document||null,bypassGuard:Boolean(opts.bypassGuard)});
   }
   if(unconfirmedSend&&draft.trim()&&draft.trim()===unconfirmedSend.text.trim()){
     // The last submit may already be in the terminal. Repeating it by reflex
@@ -13138,6 +13817,23 @@ function sendPrompt(opts={}){
 async function sendInterrupt(){
   if(typeof promptRecipients!=='undefined'&&promptRecipients&&
     typeof promptRecipients.hasRemote==='function'&&promptRecipients.hasRemote())return;
+  const remote=activeRemoteTab();
+  if(remote){
+    try{
+      const base='/telemetry/peer-relay/'+encodeURIComponent(remote.machine);
+      const session=await acquireRemoteTerminalSession(remote,false);
+      const body=session.mode==='mobile_input'
+        ?{epoch:session.epoch,choice:session.choice,revision:session.revision}
+        :{agent:remote.name};
+      const res=await fetch(base+'/view/terminal/interrupt',{
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',
+      });
+      const payload=await res.json().catch(()=>null);
+      if(res.ok&&payload?.ok!==false&&payload?.state!=='refused')showToast(`Interrupted → ${remote.key}`);
+      else showToast(`Interrupt not sent → ${remote.key}`,true);
+    }catch(_){showToast(`Interrupt not sent → ${remote.key}`,true);}
+    return;
+  }
   const target=captureComposerTarget();
   if(!target){showToast('Select an agent first.',true);return;}
   const {status}=await requestComposerInput(target,{type:'interrupt'});
@@ -13231,12 +13927,13 @@ const promptCard=OrreryPromptComposer.mount({
   input:promptInput,button:promptSendBtn,
   getDestination:()=>{
     const pane=panes.get(activeId);
-    const agent=pane&&currentAgentNamed(pane.session);
+    const remote=activeRemoteTab();
+    const agent=(pane&&currentAgentNamed(pane.session))||(remote&&remote.agent)||null;
     const names=promptRecipients.names;
-    const changing=names.length?names.every(name=>pendingAgentAction(name)):Boolean(pendingAgentAction(pane?.session||pendingStageSession));
+    const changing=names.length?names.every(name=>pendingAgentAction(name)):Boolean(!remote&&pendingAgentAction(pane?.session||pendingStageSession));
     const pending=promptBusy||promptFiles.pending||changing;
     const {sendTitle,steerBlocked}=refreshPromptSendOptions(pending);
-    return {label:names.length>1?`${names.length} agents`:names[0]||pane?.session,
+    return {label:names.length>1?`${names.length} agents`:names[0]||pane?.session||remote?.key,
       count:names.length,explicit:names.length>0,pending:pending||steerBlocked,sendTitle,
       hasFiles:promptFiles.entries.length>0,
       working:agent?.running===true&&agent.act_state==='work'};
@@ -13376,7 +14073,7 @@ promptInput.addEventListener('paste',handleComposerPaste);
    loudly, it logs the agent out. */
 const SKILL_PREFIX={claude:'/',codex:'$',gemini:'/',agy:'/',dsh:'/',hermes:'/'};
 function targetProgram(name=activeSession()){
-  const rec=currentAgentNamed(name);
+  const rec=remoteTabs.get(name)?.agent||currentAgentNamed(name);
   const runtime=rec&&(rec.harness||rec.program||rec.cmd);
   if(runtime){const key=SpawnPicker.harnessKey(String(runtime).split(/\s+/)[0]);return key.startsWith('antigravity')?'agy':key==='claude-code'?'claude':key;}
   const engine=normalizeSearchText(`${(rec&&rec.provider)||''} ${(rec&&rec.model)||''}`);
@@ -13753,8 +14450,104 @@ const conversationView=(()=>{
       await asset('script','src','conversation_view.js');
       await asset('script','src','conversation_reply.js');
       await asset('script','src','reader_activity.js');
+      const baseSource=new OrreryConversationSource.Source();
+      const activeRemoteSourceTab=()=>{
+        const active=activeRemoteTab();
+        return active||null;
+      };
+      const remoteSource={
+        async read(agentKey,{before=null,after=null,signal,wait=0,reader=null,limit=null}={}){
+          const tab=remoteTabs.get(agentKey);
+          if(!tab)return baseSource.read(agentKey,{before,after,signal,wait,reader,limit});
+          const query=new URLSearchParams({agent:tab.name});
+          if(before!==null)query.set('before',before);
+          if(Number.isInteger(limit)&&limit>=1&&limit<=200)query.set('limit',String(limit));
+          if(after!==null)query.set('after',after);
+          if(after!==null&&Number.isInteger(wait)&&wait>0){
+            query.set('wait',String(Math.min(wait,25)));
+            if(typeof reader==='string'&&/^[A-Za-z0-9_-]{16,64}$/.test(reader))query.set('reader',reader);
+          }
+          const url='/telemetry/peer-relay/'+encodeURIComponent(tab.machine)+'/view/conversation?'+query;
+          const response=await fetch(url,{cache:'no-store',signal});
+          const payload=await response.json().catch(()=>null);
+          if(!response.ok||!payload||payload.ok!==true){
+            const code=payload?.error||(response.status===503?'mobile_relay_unavailable':response.status===404?'agent_unavailable':'history_unavailable');
+            const err=new Error(remoteRelayErrorMessage(code,response.status,tab));
+            err.code=code;err.reasonCode=payload?.reason_code;
+            setRemoteTabStatus(tab,response.status===503||response.status===404?'offline':'error',err.message);
+            throw err;
+          }
+          setRemoteTabStatus(tab,'remote','');
+          if(!Array.isArray(payload.events))throw new Error('Invalid conversation response.');
+          return {...payload,agent:agentKey};
+        },
+        async reference(ref,{signal,reveal=false,thumbnail=false}={}){
+          const tab=activeRemoteSourceTab();
+          if(!tab)return baseSource.reference(ref,{signal,reveal,thumbnail});
+          if(reveal)throw new Error('Revealing files is only available on local agents.');
+          const q=new URLSearchParams({ref});if(thumbnail)q.set('thumbnail','1');
+          const res=await fetch('/telemetry/peer-relay/'+encodeURIComponent(tab.machine)+'/view/conversation/document?'+q,{cache:'no-store',signal});
+          const payload=await res.json().catch(()=>null);
+          if(!res.ok||payload?.ok!==true)throw new Error(OrreryConversationSource.MESSAGES[payload?.error]||'Preview is unavailable.');
+          return payload;
+        },
+        async stepDiff(ref,options={}){
+          const tab=activeRemoteSourceTab();
+          if(!tab)return baseSource.stepDiff(ref,options);
+          const res=await fetch('/telemetry/peer-relay/'+encodeURIComponent(tab.machine)+'/view/conversation/diff?'+new URLSearchParams({ref}),{cache:'no-store',signal:options.signal});
+          const payload=await res.json().catch(()=>null);
+          if(!res.ok||payload?.ok!==true)throw new Error(OrreryConversationSource.MESSAGES[payload?.error]||'Diff is unavailable.');
+          return payload;
+        },
+        async stepCommand(ref,options={}){
+          const tab=activeRemoteSourceTab();
+          if(!tab)return baseSource.stepCommand(ref,options);
+          const res=await fetch('/telemetry/peer-relay/'+encodeURIComponent(tab.machine)+'/view/conversation/detail?'+new URLSearchParams({ref}),{cache:'no-store',signal:options.signal});
+          const payload=await res.json().catch(()=>null);
+          if(!res.ok||payload?.ok!==true)throw new Error(OrreryConversationSource.MESSAGES[payload?.error]||'Command details are unavailable.');
+          return payload;
+        },
+        async probePaths(texts,options){
+          if(activeRemoteSourceTab())return [];
+          return baseSource.probePaths(texts,options);
+        },
+        async pathPreview(path,options){
+          if(activeRemoteSourceTab())throw new Error('Local path preview is unavailable for remote agents.');
+          return baseSource.pathPreview(path,options);
+        },
+        mailPathPreview(path,options){return baseSource.mailPathPreview(path,options);},
+        async documentMedia({document:docId,target,wiki,media},{signal,metadata=false,background=false}={}){
+          const tab=activeRemoteSourceTab();
+          if(!tab)return baseSource.documentMedia({document:docId,target,wiki,media},{signal,metadata,background});
+          const url='/telemetry/peer-relay/'+encodeURIComponent(tab.machine)+'/view/conversation/document-media?'+new URLSearchParams(media?{media}:{document:docId,target,wiki:wiki?'1':'0'});
+          const response=await fetch(url,{cache:'no-store',signal,method:metadata?'HEAD':'GET',...(background&&{backgroundPreview:true})});
+          if(!response.ok){
+            const code=response.headers.get('X-Orrery-Preview-Error');
+            throw new Error(OrreryConversationSource.MESSAGES[code]||'Preview unavailable');
+          }
+          if(metadata)return {url,mime:response.headers.get('Content-Type')};
+          return response.json();
+        },
+        async documentLinks(docId,links,options){
+          if(activeRemoteSourceTab())return {available:[]};
+          return baseSource.documentLinks(docId,links,options);
+        },
+        async documentNote({document:docId,target,wiki},options={}){
+          const tab=activeRemoteSourceTab();
+          if(!tab)return baseSource.documentNote({document:docId,target,wiki},options);
+          const q=new URLSearchParams(wiki===false?{document:docId,target,wiki:'0'}:{document:docId,target});
+          const res=await fetch('/telemetry/peer-relay/'+encodeURIComponent(tab.machine)+'/view/conversation/document?'+q,{cache:'no-store',signal:options.signal});
+          const payload=await res.json().catch(()=>null);
+          if(!res.ok||payload?.ok!==true)throw new Error(OrreryConversationSource.MESSAGES[payload?.error]||'Document is unavailable.');
+          return payload;
+        },
+        async revealPath(path,options){
+          if(activeRemoteSourceTab())throw new Error('Revealing local paths is only available on local agents.');
+          return baseSource.revealPath(path,options);
+        },
+      };
       readerReply=OrreryConversationReply.mount({host:promptInput.closest('.promptbar'),input:promptInput,
-        getTarget:namedComposerTarget,onError:text=>showToast(text,true)});
+        getTarget:name=>remoteTabs.get(name)?.replyTarget||namedComposerTarget(name),onError:text=>showToast(text,true)});
       readerActivity=OrreryReaderActivity.mount({getPanes:()=>panes.values(),
         getProgram:pane=>currentAgents.find(agent=>agent.name===pane.session)?.program,
         getBinding:pane=>OrreryConversationSource.bindingIdentity(
@@ -13790,13 +14583,22 @@ const conversationView=(()=>{
         frame?.addEventListener('load',wrapFrame);wrapFrame();
       }
       instance=OrreryConversation.mountWorkspace({
+        source:remoteSource,
         defaultView,
-        getContext:(selected)=>{const name=selected||activeSession(),paneId=paneIdForSession(name);
+        getContext:(selected)=>{const name=selected||activeSession(),remote=remoteTabs.get(name);
+          if(remote){
+            const raw=remote.agent||{};
+            return {...raw,name:remote.key,baseName:remote.name,program:remoteProgramFor(remote),
+              terminalPaneId:'remote:'+remote.key,isRemote:true,machine:remote.machine,
+              machineName:remote.machineName,machineGlyph:remote.machineGlyph,
+              machineTone:remote.machineTone,machineColor:remote.machineColor};
+          }
+          const paneId=paneIdForSession(name);
           return {...(currentAgents.find(a=>a.name===name)||{name}),terminalPaneId:paneId,...readerActivity.current(panes.get(paneId))};},
         getSlots:()=>splitVisible?splitSessions.map(name=>({name,host:splitCells.get(name),controlHost:splitCells.get(name)?._actions})).filter(slot=>slot.host?.isConnected):[],
-        getOwner:name=>panes.get(paneIdForSession(name))?.readerOwner,
+        getOwner:name=>remoteTabs.has(name)?'remote:'+name:panes.get(paneIdForSession(name))?.readerOwner,
         activate:name=>focusSplitSession(name),
-        jumpToEvent:jumpConversationEvent,
+        jumpToEvent:arg=>remoteTabs.has(arg?.agent)?{state:'not_retained'}:jumpConversationEvent(arg),
         onTerminalReveal:restoreTerminalAfterReader,
         openExternalUrl,
         renderPeerAvatar:conversationPeerAvatar,
@@ -13804,6 +14606,11 @@ const conversationView=(()=>{
         configureAgentButton:configureReaderAgentButton,
         onReference:(value,beforeFocus)=>{promptRecipients?.clearPendingConfirm?.();return readerReply.add(value,beforeFocus);},
       });
+      const screenEl=document.querySelector('.screen');
+      if(screenEl&&typeof MutationObserver==='function'){
+        new MutationObserver(()=>syncRemoteTerminalPoll()).observe(screenEl,{attributes:true,attributeFilter:['class']});
+      }
+      document.addEventListener('visibilitychange',()=>syncRemoteTerminalPoll());
       return instance;
     })().catch(error=>{loading=null;showToast(error.message,true);return null;});
     return loading;

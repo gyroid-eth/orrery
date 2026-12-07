@@ -250,6 +250,10 @@ def test_styles_include_soft_nebula_tones_collapsible_groups_and_wrap_safely():
     ):
         assert token in css, token
     # Machine names and secondary metadata wrap cleanly; agent names truncate on one line with ellipsis.
+    cname_css = css.split(".agent.peer-agent .cname{", 1)[1].split("}", 1)[0]
+    assert "overflow:hidden;" in cname_css
+    assert "text-overflow:ellipsis;" in cname_css
+    assert "white-space:nowrap;" in cname_css
     assert "text-overflow:clip" in css
     assert "text-overflow:ellipsis" in css
     assert "white-space:normal" in css

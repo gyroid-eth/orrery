@@ -155,7 +155,7 @@
     '.agent.peer-agent{',
     '  position:relative;display:grid;grid-template-columns:34px minmax(0,1fr) auto;',
     '  align-items:center;gap:8px;box-sizing:border-box;min-height:52px;',
-    '  margin:0;padding:6px 26px 6px 6px;border:0;border-radius:8px;background:transparent;cursor:default;',
+    '  margin:0;padding:6px 26px 6px 6px;border:0;border-radius:8px;background:transparent;cursor:pointer;',
     '}',
     '.agent.peer-agent:hover{background:rgb(var(--theme-ink-rgb,255 255 255) / .05);}',
     '.agent.peer-agent:focus-within{outline:1px solid var(--amber,#d9a441);outline-offset:1px;}',
@@ -680,6 +680,7 @@
         machineId: primaryId,
         machineName: String(machine.name || 'Remote machine'),
         machineSlug: String(machine.slug || machine.name || primaryId).trim(),
+        peerLabel: String(machine.peer_label || machine.slug || machine.name || primaryId).trim(),
         machineColor: safeCssColor(machine.color),
         glyph: glyph,
         glyphId: glyphId,
@@ -775,6 +776,7 @@
         machineId: machineMeta.machineId,
         machineName: machineMeta.machineName,
         machineSlug: machineMeta.machineSlug,
+        peerLabel: machineMeta.peerLabel,
         machineColor: machineMeta.machineColor,
         machineGlyph: machineMeta.glyph,
         machineGlyphId: machineMeta.glyphId,
@@ -1008,6 +1010,7 @@
       setAttr(row, 'data-pinned-branch', '');
     }
     setAttr(row, 'role', 'listitem');
+    setAttr(row, 'tabindex', '0');
     setAttr(row, 'aria-label', remoteRowAria(agent));
     applyMachineColorStyle(row, agent.machineColor);
 
@@ -1177,6 +1180,16 @@
     row.appendChild(body);
     row.appendChild(trail);
     row.appendChild(pinButton);
+    row.addEventListener('click', function(event){
+      if(event && event.target && typeof event.target.closest === 'function' && event.target.closest('button')) return;
+      callPeer('open_tab', agent);
+    });
+    row.addEventListener('keydown', function(event){
+      if(!event || event.target !== row) return;
+      if(event.key !== 'Enter' && event.key !== ' ') return;
+      if(typeof event.preventDefault === 'function') event.preventDefault();
+      callPeer('open_tab', agent);
+    });
     return row;
   }
 
@@ -1345,7 +1358,8 @@
   function callPeer(action, party){
     var peer = root && root.OC && root.OC.peer;
     if(!peer) return false;
-    var fn = action === 'mail_open' ? peer.openMailForParty
+    var fn = action === 'open_tab' ? peer.openRemoteAgentTab
+      : action === 'mail_open' ? peer.openMailForParty
       : action === 'mail_send' ? peer.composeMailToParty
         : null;
     if(typeof fn !== 'function') return false;
