@@ -2412,41 +2412,6 @@
     <section data-settings-block="orrery" data-settings-label="Orrery" aria-labelledby="orrerySettingsTitle">
       <div class="settings-section-title" id="orrerySettingsTitle">Orrery</div>
       <div class="settings-row">
-        <span class="settings-row-name">Mini view</span>
-        <div class="settings-choice-row" role="radiogroup" aria-label="Mini graph view mode">
-          <label class="settings-choice"><input id="miniViewOrrery" type="radio" name="miniView" value="orrery">Hierarchy</label>
-          <label class="settings-choice"><input id="miniViewNetwork" type="radio" name="miniView" value="network">Focus</label>
-          <label class="settings-choice"><input id="miniViewTelemetry" type="radio" name="miniView" value="telemetry">Telemetry</label>
-        </div>
-        <div class="settings-help">Hierarchy shows agent families.<br>Focus centers the active tab and follows lineage and Mail links.<br>Telemetry runs the live physics graph with machine clouds.</div>
-      </div>
-      <div class="settings-row" data-mini-view-modes="network,telemetry">
-        <label class="settings-toggle-row" for="miniNetworkDepth">
-          <span class="settings-toggle-copy">
-            <span class="settings-row-name">Network depth</span>
-            <span class="settings-help">Hops from the active tab. Internal lineage and mail edges remain visible.</span>
-          </span>
-          <select class="settings-select" id="miniNetworkDepth" aria-label="Telemetry network depth">
-            <option value="1">1 hop</option>
-            <option value="2" selected>2 hops</option>
-            <option value="3">3 hops</option>
-          </select>
-        </label>
-      </div>
-      <div class="settings-row">
-        <label class="settings-toggle-row" for="miniMailLinks">
-          <span class="settings-toggle-copy">
-            <span class="settings-row-name">Mail links</span>
-            <span class="settings-help">Recent Mail is highlighted for 90 seconds in all modes.</span>
-          </span>
-          <select class="settings-select" id="miniMailLinks">
-            <option value="keep" selected>Keep visible</option>
-            <option value="recent">Fade after 90 seconds</option>
-          </select>
-        </label>
-      </div>
-      <div id="telemetryPhysicsSettings" data-settings-rows-host="telemetry-physics" data-mini-view-modes="telemetry" hidden></div>
-      <div class="settings-row">
         <label class="settings-toggle-row" for="contextRotationEnabled">
           <span class="settings-toggle-copy">
             <span class="settings-row-name">Context rotation dry run</span>
@@ -3341,11 +3306,6 @@ const terminalFontValue=document.getElementById('terminalFontValue');
 const terminalFontEffective=document.getElementById('terminalFontEffective');
 const terminalAutoShrinkToggle=document.getElementById('terminalAutoShrink');
 const terminalSettingsReset=document.getElementById('terminalSettingsReset');
-const miniViewOrrery=document.getElementById('miniViewOrrery');
-const miniViewNetwork=document.getElementById('miniViewNetwork');
-const miniViewTelemetry=document.getElementById('miniViewTelemetry');
-const miniNetworkDepthSelect=document.getElementById('miniNetworkDepth');
-const miniMailLinksSelect=document.getElementById('miniMailLinks');
 const tabsEmpty=document.createElement('span');
 tabsEmpty.className='empty';tabsEmpty.textContent='waiting for sessions…';tabsEl.appendChild(tabsEmpty);
 const startupLoadingEl=document.createElement('span');
@@ -4042,46 +4002,7 @@ function persistTerminalSettings(){
     localStorage.setItem(TERM_FONT_AUTOSHRINK_STORAGE_KEY,String(terminalAutoShrink));
   }catch(_){/* keep the live setting even if persistence is unavailable */}
 }
-function syncOrrerySettingsForViewMode(mode=miniViewMode){
-  const activeMode=mode==='orrery'||mode==='telemetry'?mode:'network';
-  const section=typeof document!=='undefined'&&typeof document.querySelector==='function'
-    ?document.querySelector('section[data-settings-block="orrery"]')
-    :null;
-  if(!section)return;
-  const peerHost=document.getElementById('peerPreviewSettings');
-  if(peerHost){
-    const row=peerHost.querySelector('[data-peer-variant-row="phoneGraph"]');
-    if(row)row.dataset.miniViewModes='orrery,network';
-  }
-  const physicsHost=document.getElementById('telemetryPhysicsSettings');
-  const peerEnabled=Boolean(window.OrreryPeerFixture?.getPreferences?.()?.enabled??document.getElementById('peerPreviewToggle')?.checked);
-  for(const el of section.querySelectorAll('[data-mini-view-modes]')){
-    if(el===physicsHost)continue;
-    const raw=el.dataset.miniViewModes||'';
-    const allowed=raw.split(',').map(s=>s.trim()).filter(Boolean).includes(activeMode);
-    if(el.hasAttribute('data-peer-variant-row')){
-      el.hidden=!peerEnabled||!allowed;
-    }else{
-      el.hidden=!allowed;
-    }
-  }
-  if(physicsHost){
-    const raw=physicsHost.dataset.miniViewModes||'';
-    const allowed=!raw||raw.split(',').map(s=>s.trim()).filter(Boolean).includes(activeMode);
-    const params=telemetryPhysicsParameters();
-    physicsHost.hidden=!allowed||!params.length;
-  }
-}
-function paintMiniViewSettings(){
-  miniViewOrrery.checked=miniViewMode==='orrery';
-  miniViewNetwork.checked=miniViewMode==='network';
-  if(miniViewTelemetry)miniViewTelemetry.checked=miniViewMode==='telemetry';
-  miniNetworkDepthSelect.value=String(miniNetworkDepth);
-  miniMailLinksSelect.value=miniMailLinks;
-  syncOrrerySettingsForViewMode();
-}
 function announceMiniView(){
-  paintMiniViewSettings();
   document.dispatchEvent(new CustomEvent('oc:mini-view',{detail:{
     mode:miniViewMode,depth:miniNetworkDepth,mailLinks:miniMailLinks,
   }}));
@@ -4095,6 +4016,11 @@ function setMiniNetworkDepth(depth){
   const next=Number(depth);
   miniNetworkDepth=[1,2,3].includes(next)?next:2;
   try{localStorage.setItem(MINI_NETWORK_DEPTH_STORAGE_KEY,String(miniNetworkDepth));}catch(_){/* live-only preference */}
+  announceMiniView();
+}
+function setMiniMailLinks(value){
+  miniMailLinks=value==='recent'?'recent':'keep';
+  try{localStorage.setItem(MINI_MAIL_LINKS_STORAGE_KEY,miniMailLinks);}catch(_){/* live-only preference */}
   announceMiniView();
 }
 function applyTerminalSettings({fit=true}={}){
@@ -4179,15 +4105,6 @@ terminalAutoShrinkToggle.addEventListener('change',()=>{
   terminalAutoShrink=terminalAutoShrinkToggle.checked;
   persistTerminalSettings();applyTerminalSettings();
 });
-miniViewOrrery.addEventListener('change',()=>{if(miniViewOrrery.checked)setMiniViewMode('orrery');});
-miniViewNetwork.addEventListener('change',()=>{if(miniViewNetwork.checked)setMiniViewMode('network');});
-miniViewTelemetry?.addEventListener('change',()=>{if(miniViewTelemetry.checked)setMiniViewMode('telemetry');});
-miniNetworkDepthSelect.addEventListener('change',()=>setMiniNetworkDepth(miniNetworkDepthSelect.value));
-miniMailLinksSelect.addEventListener('change',()=>{
-  miniMailLinks=miniMailLinksSelect.value==='recent'?'recent':'keep';
-  try{localStorage.setItem(MINI_MAIL_LINKS_STORAGE_KEY,miniMailLinks);}catch(_){/* live-only preference */}
-  announceMiniView();
-});
 /* The backend stamps every response with its boot id. When it changes, the
    page this window is running was served by a previous backend: reload so the
    app window and a fresh browser tab always show the same cockpit. The
@@ -4226,15 +4143,17 @@ terminalSettingsReset.addEventListener('click',()=>{
   showToast('TERMINAL SETTINGS · RESET');
 });
 paintTerminalSettings();
-paintMiniViewSettings();
 document.addEventListener('oc:mini-view',event=>{
-  const rawMode=event?.detail?.mode;
+  const detail=event?.detail||{};
+  const rawMode=detail.mode;
   const normalized=rawMode==='orrery'||rawMode==='telemetry'?rawMode:(rawMode==='network'?'network':miniViewMode);
-  if(normalized!==miniViewMode){
-    miniViewMode=normalized;
-    paintMiniViewSettings();
-  }else{
-    syncOrrerySettingsForViewMode();
+  miniViewMode=normalized;
+  if(detail.depth!==undefined){
+    const d=Number(detail.depth);
+    if([1,2,3].includes(d))miniNetworkDepth=d;
+  }
+  if(detail.mailLinks!==undefined){
+    miniMailLinks=detail.mailLinks==='recent'?'recent':'keep';
   }
 });
 window.addEventListener('storage',event=>{
@@ -10685,9 +10604,6 @@ function renderPeerMachinesSettings(){
   peerMachinesHost.replaceChildren(row);
 }
 const TELEMETRY_NETPARAMS_STORAGE_KEY='oc-telemetry-netparams';
-const telemetryPhysicsHost=typeof document!=='undefined'&&typeof document.getElementById==='function'
-  ?document.getElementById('telemetryPhysicsSettings')
-  :null;
 function telemetryPhysicsParameters(){
   const core=window.OrreryNetworkCore;
   const defs=core&&core.defaults&&typeof core.defaults==='object'?core.defaults:null;
@@ -10790,6 +10706,17 @@ function writeTelemetryNetParams(values){
   }catch(_){/* live-only preference */}
   document.dispatchEvent(new CustomEvent('oc:telemetry-netparams',{detail:{params:values,reset:false}}));
 }
+function setTelemetryNetParam(key,value){
+  const params=telemetryPhysicsParameters();
+  const spec=params.find(item=>item.key===key);
+  const num=Number(value);
+  if(!Number.isFinite(num))return null;
+  const clamped=spec?Math.max(spec.min,Math.min(spec.max,num)):num;
+  const next={...readStoredTelemetryNetParams(),...currentTelemetryNetParams(params)};
+  next[key]=clamped;
+  writeTelemetryNetParams(next);
+  return next;
+}
 function resetTelemetryNetParams(){
   try{
     localStorage.removeItem(TELEMETRY_NETPARAMS_STORAGE_KEY);
@@ -10797,110 +10724,15 @@ function resetTelemetryNetParams(){
   const params=telemetryPhysicsParameters();
   const defaults=currentTelemetryNetParams(params);
   document.dispatchEvent(new CustomEvent('oc:telemetry-netparams',{detail:{params:defaults,reset:true}}));
-  renderTelemetryPhysicsSettings({forceValues:true});
+  syncTelemetryPhysicsPanel({forceValues:true});
 }
-function renderTelemetryPhysicsSettings({forceValues=false}={}){
-  if(!telemetryPhysicsHost)return;
-  const params=telemetryPhysicsParameters();
-  if(!params.length){
-    delete telemetryPhysicsHost.dataset.schemaKey;
-    telemetryPhysicsHost.hidden=true;
-    telemetryPhysicsHost.replaceChildren();
-    if(!window.OrreryNetworkCore){
-      void window.OrreryRail?.ensureTelemetryCore?.()?.then?.(ok=>{
-        if(ok&&telemetryPhysicsParameters().length)renderTelemetryPhysicsSettings();
-      });
-    }
-    return;
-  }
-  telemetryPhysicsHost.hidden=miniViewMode!=='telemetry';
-  const values=currentTelemetryNetParams(params);
-  const multi=hasMultipleTelemetryMachines();
-  const schemaKey=JSON.stringify(params.map(p=>[p.key,p.label,p.min,p.max,p.step,p.multiMachine,p.unit||'']));
-  if(telemetryPhysicsHost.dataset.schemaKey===schemaKey&&telemetryPhysicsHost.querySelector('.telemetry-physics-list')){
-    for(const p of params){
-      const row=telemetryPhysicsHost.querySelector(`.telemetry-physics-param[data-param-key="${CSS.escape(p.key)}"]`);
-      if(!row)continue;
-      if(p.multiMachine){
-        row.dataset.multimachineParam='1';
-        row.hidden=!multi;
-      }else{
-        delete row.dataset.multimachineParam;
-        row.hidden=false;
-      }
-      const input=row.querySelector('input[type="range"]');
-      const output=row.querySelector('output');
-      if(input&&(forceValues||document.activeElement!==input)){
-        input.value=String(values[p.key]);
-      }
-      if(output&&(forceValues||document.activeElement!==input)){
-        output.textContent=formatTelemetryParamValue(p,values[p.key]);
-      }
-    }
-    return;
-  }
-  telemetryPhysicsHost.dataset.schemaKey=schemaKey;
-  const row=document.createElement('div');row.className='settings-row';row.dataset.telemetryPhysicsRow='1';
-  const head=document.createElement('div');head.className='settings-row-head';
-  const title=document.createElement('span');title.className='settings-row-name';title.textContent='Graph physics';
-  const resetBtn=document.createElement('button');resetBtn.type='button';
-  resetBtn.id='telemetryPhysicsReset';
-  resetBtn.className='oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text';
-  resetBtn.textContent='Reset';
-  resetBtn.addEventListener('click',resetTelemetryNetParams);
-  head.append(title,resetBtn);
-  const help=document.createElement('div');help.className='settings-help';
-  help.textContent='Tune node spacing and forces for the Telemetry physics graph.';
-  const list=document.createElement('div');list.className='telemetry-physics-list';
-  for(const p of params){
-    const paramRow=document.createElement('div');
-    paramRow.className='telemetry-physics-param';
-    paramRow.dataset.paramKey=p.key;
-    if(p.multiMachine){
-      paramRow.dataset.multimachineParam='1';
-      paramRow.hidden=!multi;
-    }
-    const pHead=document.createElement('div');pHead.className='telemetry-physics-param-head';
-    const inputId='telemetryParam_'+p.key;
-    const label=document.createElement('label');label.className='telemetry-physics-param-label';
-    label.htmlFor=inputId;label.textContent=p.label;
-    const output=document.createElement('output');output.className='settings-value telemetry-physics-param-value';
-    output.htmlFor=inputId;output.textContent=formatTelemetryParamValue(p,values[p.key]);
-    pHead.append(label,output);
-    const input=document.createElement('input');
-    input.type='range';input.id=inputId;input.className='settings-range telemetry-physics-range';
-    input.min=String(p.min);input.max=String(p.max);input.step=String(p.step);
-    input.value=String(values[p.key]);
-    input.dataset.paramKey=p.key;
-    input.setAttribute('aria-label',p.label);
-    const commit=()=>{
-      const latestParams=telemetryPhysicsParameters();
-      const spec=latestParams.find(item=>item.key===p.key)||p;
-      const num=Number(input.value);
-      const clamped=Number.isFinite(num)?Math.max(spec.min,Math.min(spec.max,num)):spec.default;
-      output.textContent=formatTelemetryParamValue(spec,clamped);
-      const next=currentTelemetryNetParams(latestParams);
-      next[p.key]=clamped;
-      writeTelemetryNetParams(next);
-    };
-    input.addEventListener('input',commit);
-    input.addEventListener('change',commit);
-    paramRow.append(pHead,input);
-    list.appendChild(paramRow);
-  }
-  row.append(head,help,list);
-  telemetryPhysicsHost.replaceChildren(row);
-  if(typeof syncOrrerySettingsForViewMode==='function')syncOrrerySettingsForViewMode();
+function syncTelemetryPhysicsPanel({forceValues=false}={}){
+  window.OrreryRail?.syncTelemetryPhysics?.({forceValues});
 }
-renderTelemetryPhysicsSettings();
 if(typeof document!=='undefined')document.getElementById?.('settingsPopover')?.addEventListener('toggle',e=>{
   if(e.newState==='open'){
     if(peerSnapshotConfigState==='configured')void loadPeerStyle(true);
-    renderTelemetryPhysicsSettings();
-    if(typeof syncOrrerySettingsForViewMode==='function')syncOrrerySettingsForViewMode();
-    window.OrreryRail?.ensureTelemetryCore?.()?.then?.(ok=>{
-      if(ok)renderTelemetryPhysicsSettings();
-    });
+    window.OrreryRail?.ensureTelemetryCore?.();
   }
 });
 async function pollPeerSnapshot(){
@@ -10912,7 +10744,7 @@ async function pollPeerSnapshot(){
     fixture.clearLiveSnapshot?.();
     syncLocalMachineColorVars();
     renderPeerMachinesSettings();
-    renderTelemetryPhysicsSettings();
+    syncTelemetryPhysicsPanel();
     renderCrewCounts();
     return;
   }
@@ -10933,7 +10765,7 @@ async function pollPeerSnapshot(){
       }
       syncLocalMachineColorVars();
       renderPeerMachinesSettings();
-      renderTelemetryPhysicsSettings();
+      syncTelemetryPhysicsPanel();
       renderCrewCounts();
       return false;
     }
@@ -10953,7 +10785,7 @@ async function pollPeerSnapshot(){
         fixture.clearLiveSnapshot?.();
         syncLocalMachineColorVars();
         renderPeerMachinesSettings();
-        renderTelemetryPhysicsSettings();
+        syncTelemetryPhysicsPanel();
         renderCrewCounts();
         return;
       }
@@ -10964,7 +10796,7 @@ async function pollPeerSnapshot(){
       if(!peerStyleLoaded)void loadPeerStyle();
       syncLocalMachineColorVars();
       renderPeerMachinesSettings();
-      renderTelemetryPhysicsSettings();
+      syncTelemetryPhysicsPanel();
       renderCrewCounts();
     }else if(data&&data.configured===false){
       peerSnapshotConfigState='unconfigured';
@@ -10980,7 +10812,7 @@ async function pollPeerSnapshot(){
       fixture.clearLiveSnapshot?.();
       syncLocalMachineColorVars();
       renderPeerMachinesSettings();
-      renderTelemetryPhysicsSettings();
+      syncTelemetryPhysicsPanel();
       renderCrewCounts();
     }else if(peerSnapshotConfigState!=='configured'){
       peerSnapshotConfigState='unconfigured';
@@ -10989,7 +10821,7 @@ async function pollPeerSnapshot(){
       fixture.clearLiveSnapshot?.();
       syncLocalMachineColorVars();
       renderPeerMachinesSettings();
-      renderTelemetryPhysicsSettings();
+      syncTelemetryPhysicsPanel();
       renderCrewCounts();
     }
   }catch(_){return false;/* keep last peer snapshot */}
@@ -11767,7 +11599,7 @@ document.addEventListener('oc:peer-preview-changed',()=>{
     }
   }
   syncPeerAgentsRoster();
-  renderTelemetryPhysicsSettings();
+  syncTelemetryPhysicsPanel();
   renderCrewCounts();
   if(enabled&&typeof restorePeerDraftIfEmpty==='function'){
     restorePeerDraftIfEmpty();
@@ -11778,18 +11610,18 @@ document.addEventListener('oc:prefs-changed',event=>{
   const keys=event.detail&&event.detail.keys;
   if(!keys||keys.some(k=>String(k).startsWith('oc-settings-peer-'))){
     syncPeerAgentsRoster();
-    renderTelemetryPhysicsSettings();
+    syncTelemetryPhysicsPanel();
     renderCrewCounts();
   }
 });
 document.addEventListener('oc:peer-preview-data',()=>{
   syncPeerAgentsRoster();
-  renderTelemetryPhysicsSettings();
+  syncTelemetryPhysicsPanel();
   renderCrewCounts();
   if(typeof promptRecipients!=='undefined'&&promptRecipients&&typeof promptRecipients.update==='function')promptRecipients.update();
 });
 document.addEventListener('oc:telemetry-core-ready',()=>{
-  renderTelemetryPhysicsSettings();
+  syncTelemetryPhysicsPanel();
   renderCrewCounts();
 });
 window.addEventListener('DOMContentLoaded',()=>{
@@ -11798,7 +11630,7 @@ window.addEventListener('DOMContentLoaded',()=>{
 },{once:true});
 window.addEventListener('storage',event=>{
   if(event&&(event.key===TELEMETRY_NETPARAMS_STORAGE_KEY||event.key===null)){
-    renderTelemetryPhysicsSettings({forceValues:true});
+    syncTelemetryPhysicsPanel({forceValues:true});
   }
 });
 window.OC=Object.freeze({
@@ -11815,6 +11647,14 @@ window.OC=Object.freeze({
   activeAgent:()=>activeSession(),
   miniView:()=>({mode:miniViewMode,depth:miniNetworkDepth,mailLinks:miniMailLinks}),
   setMiniView:mode=>setMiniViewMode(mode),
+  setMiniNetworkDepth:depth=>setMiniNetworkDepth(depth),
+  setMiniMailLinks:value=>setMiniMailLinks(value),
+  setTelemetryNetParam:(key,value)=>setTelemetryNetParam(key,value),
+  resetTelemetryNetParams:()=>resetTelemetryNetParams(),
+  telemetryPhysicsParameters:()=>telemetryPhysicsParameters(),
+  currentTelemetryNetParams:params=>currentTelemetryNetParams(params),
+  formatTelemetryParamValue:(param,value)=>formatTelemetryParamValue(param,value),
+  hasMultipleTelemetryMachines:()=>hasMultipleTelemetryMachines(),
   hoverCardsEnabled:()=>isHoverCardsEnabled(),
   mailBacklog:()=>mailBacklog.slice(),  // live-window messages seen so far (≤100)
   peer:Object.freeze({
@@ -11841,16 +11681,6 @@ window.OC=Object.freeze({
     },
   }),
 });
-function bindPostMountOrreryModeSync(){
-  syncOrrerySettingsForViewMode();
-  document.addEventListener('oc:peer-preview-changed',()=>syncOrrerySettingsForViewMode());
-  document.addEventListener('oc:prefs-changed',()=>syncOrrerySettingsForViewMode());
-  window.addEventListener('storage',()=>syncOrrerySettingsForViewMode());
-}
-if(typeof document!=='undefined'){
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bindPostMountOrreryModeSync,{once:true});
-  else bindPostMountOrreryModeSync();
-}
 
 async function showMailConfigurationState(){
   try{

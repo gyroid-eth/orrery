@@ -53,8 +53,7 @@ INVENTORY = {
     "usage": ["Usage providers"],
     "protected-folders": ["Protected folders", "Folder path", "Check a folder", "Add a folder"],
     "terminal": ["Selected pane actions", "Auto shrink in split", "Composer send options"],
-    "orrery": ["Mini view", "Network depth", "Mail links",
-               "Context rotation dry run", "Context rotation threshold (%)"],
+    "orrery": ["Context rotation dry run", "Context rotation threshold (%)"],
 }
 
 
@@ -194,19 +193,19 @@ def test_every_settings_item_is_still_here():
             source = blocks[block]
         for item in items:
             assert item in source, (block, item)
-    assert sum(len(items) for items in INVENTORY.values()) == 36
+    assert sum(len(items) for items in INVENTORY.values()) == 33
 
 
 
 def test_mini_graph_mode_labels_keep_the_saved_orrery_value():
     block = static_blocks()["orrery"]
-    assert 'aria-label="Mini graph view mode"' in block
-    choices = re.findall(r'<input[^>]+name="miniView" value="([^"]+)">([^<]+)</label>', block)
-    assert choices == [("orrery", "Hierarchy"), ("network", "Focus"), ("telemetry", "Telemetry")]
-
+    assert 'aria-label="Mini graph view mode"' not in block
     html = COCKPIT.read_text(encoding="utf-8")
     menu = (BRIDGE / "goo_menu.js").read_text(encoding="utf-8")
     graph = (BRIDGE / "orrery_view.js").read_text(encoding="utf-8")
+    assert 'aria-label="Mini graph view mode"' in graph
+    choices = re.findall(r'<input id="[^"]+" type="radio" name="miniView" value="([^"]+)">([^<]+)</label>', graph)
+    assert choices == [("orrery", "Hierarchy"), ("network", "Focus"), ("telemetry", "Telemetry")]
     declarations = (
         re.search(r"^const MINI_VIEW_STORAGE_KEY=.*$", html, re.M).group(),
         re.search(r"^let miniViewMode=.*$", html, re.M).group(),
@@ -255,7 +254,7 @@ def test_every_row_is_still_on_the_settings_stage():
     counts = {block: len(re.findall(r'class="settings-row"', part))
               for block, part in static_blocks().items()}
     assert counts == {"text-size": 4, "appearance": 6, "browser": 2, "phone": 0, "usage": 0,
-                      "protected-folders": 1, "terminal": 3, "orrery": 5, "connections": 0}
+                      "protected-folders": 1, "terminal": 3, "orrery": 2, "connections": 0}
 
 
 def sheet_css() -> str:

@@ -82,22 +82,22 @@ def test_telemetry_static_proxy_allowlist_and_traversal(monkeypatch):
 def test_settings_orrery_three_mini_views_storage_and_cloud_css():
     html = COCKPIT.read_text(encoding="utf-8")
     menu = GOO_MENU.read_text(encoding="utf-8")
+    graph = ORRERY_VIEW.read_text(encoding="utf-8")
 
     start = html.index('<section data-settings-block="orrery"')
     end = html.index("</section>", start)
     orrery_block = html[start:end]
+    assert 'name="miniView"' not in orrery_block
+
     choices = re.findall(
         r'<input id="([^"]+)" type="radio" name="miniView" value="([^"]+)">([^<]+)</label>',
-        orrery_block,
+        graph,
     )
     assert choices == [
         ("miniViewOrrery", "orrery", "Hierarchy"),
         ("miniViewNetwork", "network", "Focus"),
         ("miniViewTelemetry", "telemetry", "Telemetry"),
     ]
-    assert "Hierarchy shows agent families." in orrery_block
-    assert "Focus centers the active tab" in orrery_block
-    assert "Telemetry runs the live physics graph" in orrery_block
 
     # Dark & Light Soft Nebula tokens for network_core.js .peer-cloud elements.
     for token in (

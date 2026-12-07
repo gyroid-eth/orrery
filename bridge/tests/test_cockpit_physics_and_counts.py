@@ -699,13 +699,12 @@ def test_cockpit_settings_physics_sliders_and_shared_crew_counts(tmp_path, monke
         else:
             raise AssertionError(f"Post-core counts/sliders unexpected: {counts}")
 
-        # 3. Open Settings -> Orrery -> Telemetry mode and verify slider persistence, Reset, and step() forwarding.
+        # 3. Open miniAppearancePanel -> Telemetry mode and verify slider persistence, Reset, and step() forwarding.
         settings_res = cdp.eval(
             """(async () => {
               localStorage.setItem('agentdash.netparams', JSON.stringify({ L: 55, MGAP: 77 }));
               localStorage.setItem('orrery.mobile.network', JSON.stringify({ L: 66, MGAP: 88 }));
-              document.getElementById('settingsPopover').showPopover();
-              document.querySelector('.settings-rail-item[data-block="orrery"]').click();
+              window.OrreryRail.openMiniAppearance(document.getElementById('gooAnchor'));
               await new Promise(r => setTimeout(r, 250));
 
               const corePresent = Boolean(window.OrreryNetworkCore);

@@ -69,22 +69,35 @@ class _MiniCDP:
         self.ws.close()
 
 
-def test_cockpit_orrery_settings_markup_tags_mode_dependent_controls():
+def test_cockpit_orrery_settings_markup_excludes_minigraph_controls():
     html = COCKPIT_HTML.read_text(encoding="utf-8")
     start = html.index('<section data-settings-block="orrery"')
     end = html.index("</section>", start)
     orrery_block = html[start:end]
 
-    assert re.search(
-        r'<div class="settings-row" data-mini-view-modes="network,telemetry">\s*'
-        r'<label class="settings-toggle-row" for="miniNetworkDepth">',
-        orrery_block,
-    )
-    assert (
-        '<div id="telemetryPhysicsSettings" data-settings-rows-host="telemetry-physics" '
-        'data-mini-view-modes="telemetry" hidden></div>'
-    ) in orrery_block
-    assert ".settings-row[hidden],[data-settings-rows-host][hidden]{display:none}" in html
+    for removed_id in (
+        'id="miniViewOrrery"',
+        'id="miniViewNetwork"',
+        'id="miniViewTelemetry"',
+        'id="miniNetworkDepth"',
+        'id="miniMailLinks"',
+        'id="telemetryPhysicsSettings"',
+    ):
+        assert removed_id not in orrery_block
+
+    assert 'id="contextRotationEnabled"' in orrery_block
+    assert 'id="contextRotationThreshold"' in orrery_block
+    assert 'id="peerPreviewSettings"' in orrery_block
+    assert 'id="peerMachinesSettings"' in orrery_block
+
+    orrery_view_js = (BRIDGE / "orrery_view.js").read_text(encoding="utf-8")
+    assert 'id="miniGraphAppearance"' in orrery_view_js
+    assert 'id="miniNetworkDepth"' in orrery_view_js
+    assert 'id="miniMailLinks"' in orrery_view_js
+    assert 'id="telemetryPhysicsSettings"' in orrery_view_js
+
+    orrery_view_css = (BRIDGE / "orrery_view.css").read_text(encoding="utf-8")
+    assert ".mini-graph-appearance [hidden]{display:none}" in orrery_view_css
 
 
 @pytest.mark.skipif(not CHROMIUM, reason="set ORRERY_CHROME or install chromium")
@@ -159,7 +172,7 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
     network_core_js = """
     (function(root){
       const defaults = {
-        NSIZE: 13, L: 110, LWMUL: 1, KR: 2600, GR: 0.012, KS: 0.012,
+        NSIZE: 13, L: 110, LWMUL: 1, KR: 2600, GR: 0.012, KS: 0.012, FRAME: 0.04,
         MGAP: 72, MREPEL: 0.008, MCOHESION: 0.14, XLEN: 1.6, XSPRING: 0.25,
       };
       const parameters = {
@@ -169,13 +182,14 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
         KR: { label: 'Repel force', min: 500, max: 10000, step: 100, apply: 'force' },
         GR: { label: 'Center gravity', min: 0, max: 0.05, step: 0.001, apply: 'force' },
         KS: { label: 'Link spring', min: 0, max: 0.15, step: 0.005, apply: 'force' },
+        FRAME: { label: 'Frame repel', min: 0, max: 0.2, step: 0.01, apply: 'force' },
         MGAP: { label: 'Machine gap', min: 0, max: 240, step: 4, apply: 'force', multiMachine: true },
         MREPEL: { label: 'Machine repel', min: 0, max: 0.03, step: 0.001, apply: 'force', multiMachine: true },
         MCOHESION: { label: 'Cloud cohesion', min: 0, max: 0.5, step: 0.01, apply: 'force', multiMachine: true },
         XLEN: { label: 'Cross link length', min: 0.8, max: 3.5, step: 0.1, apply: 'force', multiMachine: true },
         XSPRING: { label: 'Cross link spring', min: 0, max: 1, step: 0.05, apply: 'force', multiMachine: true },
       };
-      const FMT_DECIMALS = { NSIZE: 0, L: 0, KR: 0, MGAP: 0, MCOHESION: 2, XSPRING: 2, GR: 3, KS: 3, MREPEL: 3 };
+      const FMT_DECIMALS = { NSIZE: 0, L: 0, KR: 0, FRAME: 2, MGAP: 0, MCOHESION: 2, XSPRING: 2, GR: 3, KS: 3, MREPEL: 3 };
       function tuning(bindings) {
         const out = {};
         for (const [k, p] of Object.entries(parameters)) {
@@ -400,7 +414,7 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
         loop_holder["loop"].call_soon_threadsafe(core_gate["event"].set)
         deadline = time.time() + 10
         while time.time() < deadline:
-            if cdp.eval("Boolean(window.OrreryNetworkCore) && document.querySelectorAll('#telemetryPhysicsSettings .telemetry-physics-param').length === 11"):
+            if cdp.eval("Boolean(window.OrreryNetworkCore) && document.querySelectorAll('#telemetryPhysicsSettings .telemetry-physics-param').length === 12"):
                 break
             time.sleep(0.05)
         else:
@@ -419,12 +433,13 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
                 return getComputedStyle(el).display !== 'none';
               }
 
-              function snapshotControls() {
+              function snapshotGlobalSettings() {
+                const movedIds = ['miniViewOrrery', 'miniViewNetwork', 'miniViewTelemetry', 'miniNetworkDepth', 'miniMailLinks', 'telemetryPhysicsSettings'];
+                const absentFromGlobalSettings = movedIds.every(id => {
+                  const el = document.getElementById(id);
+                  return !el || !section.contains(el);
+                });
                 const controls = [
-                  ['Mini view', document.getElementById('miniViewNetwork')?.closest('.settings-row')],
-                  ['Network depth', document.getElementById('miniNetworkDepth')?.closest('.settings-row')],
-                  ['Mail links', document.getElementById('miniMailLinks')?.closest('.settings-row')],
-                  ['Graph physics', document.getElementById('telemetryPhysicsSettings')],
                   ['Context rotation dry run', document.getElementById('contextRotationEnabled')?.closest('.settings-row')],
                   ['Context rotation threshold (%)', document.getElementById('contextRotationThreshold')?.closest('.settings-row')],
                   ['Multi-machine UI preview', document.getElementById('peerPreviewToggle')?.closest('.settings-row')],
@@ -439,27 +454,64 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
                   if (isVisible(el)) visible.push(name);
                   else hidden.push(name);
                 }
-                const allPhysicsSliders = [...document.querySelectorAll('#telemetryPhysicsSettings .telemetry-physics-param')];
+                return { absentFromGlobalSettings, visible, hidden };
+              }
+
+              function snapshotMiniPanel() {
+                const panel = document.getElementById('miniGraphAppearance');
+                const controls = [
+                  ['Mini view', panel.querySelector('#miniViewNetwork')?.closest('.mini-appearance-control')],
+                  ['Network depth', panel.querySelector('#miniNetworkDepth')?.closest('.mini-appearance-select-row')],
+                  ['Mail links', panel.querySelector('#miniMailLinks')?.closest('.mini-appearance-select-row')],
+                  ['haloWidth', panel.querySelector('input[data-appearance="haloWidth"]')?.closest('.mini-appearance-range')],
+                  ['haloOpacity', panel.querySelector('input[data-appearance="haloOpacity"]')?.closest('.mini-appearance-range')],
+                  ['coreWidth', panel.querySelector('input[data-appearance="coreWidth"]')?.closest('.mini-appearance-range')],
+                  ['opacityFloor', panel.querySelector('input[data-appearance="opacityFloor"]')?.closest('.mini-appearance-range')],
+                  ['nodeSize', panel.querySelector('input[data-appearance="nodeSize"]')?.closest('.mini-appearance-range')],
+                  ['nameSize', panel.querySelector('input[data-appearance="nameSize"]')?.closest('.mini-appearance-range')],
+                  ['ringGap', panel.querySelector('input[data-appearance="ringGap"]')?.closest('.mini-appearance-range')],
+                  ['showRoles', panel.querySelector('input[data-appearance="showRoles"]')?.closest('.settings-toggle-row')],
+                  ['Graph physics', panel.querySelector('#telemetryPhysicsSettings')],
+                ];
+                const visible = [];
+                const hidden = [];
+                for (const [name, el] of controls) {
+                  if (isVisible(el)) visible.push(name);
+                  else hidden.push(name);
+                }
+                const allPhysicsSliders = [...panel.querySelectorAll('#telemetryPhysicsSettings .telemetry-physics-param')];
                 const visiblePhysicsSliders = allPhysicsSliders.filter(isVisible).map(el => el.dataset.paramKey);
                 const hiddenPhysicsSliders = allPhysicsSliders.filter(el => !isVisible(el)).map(el => el.dataset.paramKey);
+                const visibleNodeSizeLabels = [
+                  ...panel.querySelectorAll('label'),
+                ].filter(el => el.textContent.trim() === 'Node size' && isVisible(el.closest('.mini-appearance-range, .telemetry-physics-param'))).length;
                 return {
                   mode: window.OC.miniView().mode,
+                  panelOpen: panel.matches(':popover-open'),
                   visible,
                   hidden,
                   visiblePhysicsSliders,
                   hiddenPhysicsSliders,
                   physicsHostHiddenAttr: document.getElementById('telemetryPhysicsSettings').hidden,
+                  visibleNodeSizeLabels,
                 };
               }
 
-              function switchViaSettings(modeId) {
+              function switchViaMiniPanel(modeId) {
                 const el = document.getElementById(modeId);
                 el.checked = true;
                 el.dispatchEvent(new Event('change', { bubbles: true }));
               }
 
+              const globalInitial = snapshotGlobalSettings();
+              pop.hidePopover();
+              await new Promise(r => setTimeout(r, 30));
+
+              // Open miniAppearancePanel via OrreryRail.
+              window.OrreryRail.openMiniAppearance(document.getElementById('gooAnchor'));
+              await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+
               // 1. Default Focus ('network') mode after core loaded with 2+ machines.
-              // Also verify Machine boundary style (#peerCloudStyleSelect) is removed and stale dashed-contour still renders soft-hull.
               const cloudStyleSelectAbsent = document.getElementById('peerCloudStyleSelect') === null && document.querySelector('[data-peer-variant-row="cloudStyle"]') === null;
               localStorage.setItem('oc-settings-peer-cloud-style', 'dashed-contour');
               document.dispatchEvent(new CustomEvent('oc:prefs-changed', { detail: { keys: ['oc-settings-peer-cloud-style'] } }));
@@ -472,39 +524,51 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
                 orbitCount: document.querySelectorAll('#orrery .peer-cloud--orbit-ring').length,
                 bandCount: document.querySelectorAll('#orrery .peer-cloud--tinted-band').length,
               };
-              const focusInitial = snapshotControls();
+              const focusInitial = snapshotMiniPanel();
 
               // Set custom saved values in Focus mode before round-trips.
               const depthSel = document.getElementById('miniNetworkDepth');
               depthSel.value = '3';
               depthSel.dispatchEvent(new Event('change', { bubbles: true }));
+              const ringGapInput = document.querySelector('#miniGraphAppearance input[data-appearance="ringGap"]');
+              ringGapInput.value = '14';
+              ringGapInput.dispatchEvent(new Event('input', { bubbles: true }));
+              const nodeSizeInput = document.querySelector('#miniGraphAppearance input[data-appearance="nodeSize"]');
+              nodeSizeInput.value = '130';
+              nodeSizeInput.dispatchEvent(new Event('input', { bubbles: true }));
               const phoneSel = document.getElementById('peerPhoneGraphSelect');
               phoneSel.value = 'hierarchy';
               phoneSel.dispatchEvent(new Event('change', { bubbles: true }));
 
-              // 2. Switch via Settings -> Hierarchy ('orrery').
-              switchViaSettings('miniViewOrrery');
-              const hierarchyViaSettings = snapshotControls();
+              // 2. Live switch inside open miniAppearancePanel -> Hierarchy ('orrery').
+              switchViaMiniPanel('miniViewOrrery');
+              const hierarchyViaPanel = snapshotMiniPanel();
               await new Promise(r => requestAnimationFrame(r));
               const hierarchyCloudStyle = document.getElementById('orrery')?.dataset?.peerCloudStyle || null;
 
-              // 3. Round-trip back via Settings -> Focus ('network'): saved values must remain intact.
-              switchViaSettings('miniViewNetwork');
-              const focusRoundTrip = snapshotControls();
+              // 3. Round-trip back -> Focus ('network'): saved values must remain intact.
+              switchViaMiniPanel('miniViewNetwork');
+              const focusRoundTrip = snapshotMiniPanel();
               const focusValuesPreserved = {
                 depthSelect: document.getElementById('miniNetworkDepth').value,
                 depthStorage: localStorage.getItem('oc-mini-network-depth'),
+                ringGapInput: document.querySelector('#miniGraphAppearance input[data-appearance="ringGap"]').value,
+                nodeSizeInput: document.querySelector('#miniGraphAppearance input[data-appearance="nodeSize"]').value,
+                appearanceStorage: JSON.parse(localStorage.getItem('oc-mini-appearance-v1')),
                 phoneSelect: document.getElementById('peerPhoneGraphSelect').value,
                 phoneStorage: localStorage.getItem('oc-settings-peer-phone-graph'),
               };
 
-              // 4. Switch via Settings -> Telemetry ('telemetry') with 2+ machines.
-              switchViaSettings('miniViewTelemetry');
-              const telemetryMulti = snapshotControls();
+              // 4. Live switch inside open miniAppearancePanel -> Telemetry ('telemetry') with 2+ machines.
+              switchViaMiniPanel('miniViewTelemetry');
+              const telemetryMulti = snapshotMiniPanel();
               const coreParamKeys = Object.keys(window.OrreryNetworkCore.parameters);
               const lwmulFormattedInitial = document.querySelector('#telemetryPhysicsSettings [data-param-key="LWMUL"] output')?.textContent;
 
-              // Tune NSIZE, L, LWMUL, and MGAP sliders in Telemetry mode, verify live graph wiring, then round-trip telemetry -> orrery -> telemetry.
+              // Verify Phone graph mode remains visible in global Settings -> Orrery when desktop is in Telemetry mode.
+              const globalInTelemetry = snapshotGlobalSettings();
+
+              // Tune NSIZE, L, LWMUL, FRAME, and MGAP sliders in Telemetry mode (plus OC.setTelemetryNetParam), verify live graph wiring, then round-trip telemetry -> orrery -> network -> telemetry.
               const nsizeInput = document.getElementById('telemetryParam_NSIZE');
               nsizeInput.value = '22';
               nsizeInput.dispatchEvent(new Event('input', { bubbles: true }));
@@ -514,26 +578,33 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
               const lInput = document.getElementById('telemetryParam_L');
               lInput.value = '165';
               lInput.dispatchEvent(new Event('input', { bubbles: true }));
-              const mgapInput = document.getElementById('telemetryParam_MGAP');
-              mgapInput.value = '140';
-              mgapInput.dispatchEvent(new Event('input', { bubbles: true }));
+              const frameInput = document.getElementById('telemetryParam_FRAME');
+              frameInput.value = '0.09';
+              frameInput.dispatchEvent(new Event('input', { bubbles: true }));
+              window.OC.setTelemetryNetParam('MGAP', 140);
               const liveGraphEffect = {
                 lastNsizePainted: window.__coreCalls.paintNsizes[window.__coreCalls.paintNsizes.length - 1],
                 lastWidthMultiplier: window.__coreCalls.widthMultipliers[window.__coreCalls.widthMultipliers.length - 1],
                 lwmulFormattedUpdated: document.querySelector('#telemetryPhysicsSettings [data-param-key="LWMUL"] output')?.textContent,
+                mgapInputValueAfterApi: document.getElementById('telemetryParam_MGAP').value,
               };
 
-              switchViaSettings('miniViewOrrery');
-              const hierarchyAfterTelemetry = snapshotControls();
+              switchViaMiniPanel('miniViewOrrery');
+              const hierarchyAfterTelemetry = snapshotMiniPanel();
 
-              switchViaSettings('miniViewTelemetry');
-              const telemetryRoundTrip = snapshotControls();
+              switchViaMiniPanel('miniViewNetwork');
+              const focusAfterTelemetry = snapshotMiniPanel();
+
+              switchViaMiniPanel('miniViewTelemetry');
+              const telemetryRoundTrip = snapshotMiniPanel();
               const telemetryValuesPreserved = {
                 nsizeValue: document.getElementById('telemetryParam_NSIZE').value,
                 lwmulValue: document.getElementById('telemetryParam_LWMUL').value,
                 lValue: document.getElementById('telemetryParam_L').value,
+                frameValue: document.getElementById('telemetryParam_FRAME').value,
                 mgapValue: document.getElementById('telemetryParam_MGAP').value,
                 storedNetParams: JSON.parse(localStorage.getItem('oc-telemetry-netparams')),
+                appearanceStorage: JSON.parse(localStorage.getItem('oc-mini-appearance-v1')),
                 depthSelect: document.getElementById('miniNetworkDepth').value,
                 phoneStorage: localStorage.getItem('oc-settings-peer-phone-graph'),
               };
@@ -549,52 +620,57 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
                 }
               }
               await clickGooViewAndWait('network');
-              const gooToFocus = snapshotControls();
+              const gooToFocus = snapshotMiniPanel();
 
               await clickGooViewAndWait('orrery');
-              const gooToHierarchy = snapshotControls();
+              const gooToHierarchy = snapshotMiniPanel();
 
               await clickGooViewAndWait('telemetry');
-              const gooToTelemetry = snapshotControls();
+              const gooToTelemetry = snapshotMiniPanel();
 
               // 6. Direct oc:mini-view, oc:prefs-changed, and storage event updates.
               document.dispatchEvent(new CustomEvent('oc:mini-view', { detail: { mode: 'orrery', depth: 3, mailLinks: 'keep' } }));
-              const directEventHierarchy = snapshotControls();
+              const directEventHierarchy = snapshotMiniPanel();
 
               localStorage.setItem('oc-mini-view', 'network');
               document.dispatchEvent(new CustomEvent('oc:prefs-changed', { detail: { keys: ['oc-mini-view'] } }));
-              const prefsChangedFocus = snapshotControls();
+              const prefsChangedFocus = snapshotMiniPanel();
 
               localStorage.setItem('oc-mini-view', 'telemetry');
               window.dispatchEvent(new StorageEvent('storage', { key: 'oc-mini-view', newValue: 'telemetry' }));
-              const storageEventTelemetry = snapshotControls();
+              const storageEventTelemetry = snapshotMiniPanel();
 
-              // 7. Re-open settingsPopover in Hierarchy mode: visibility syncs on open.
-              switchViaSettings('miniViewOrrery');
-              pop.hidePopover();
+              // 7. Re-open miniAppearancePanel in Hierarchy mode: visibility syncs on open.
+              window.OC.setMiniView('orrery');
+              const panelEl = document.getElementById('miniGraphAppearance');
+              if (panelEl.matches(':popover-open')) panelEl.hidePopover();
               await new Promise(r => setTimeout(r, 40));
-              pop.showPopover();
+              window.OrreryRail.openMiniAppearance(document.getElementById('gooAnchor'));
               await new Promise(r => setTimeout(r, 40));
-              const reopenHierarchy = snapshotControls();
+              const reopenHierarchy = snapshotMiniPanel();
 
-              // 8. Toggle Multi-machine UI preview OFF while in Telemetry -> back ON in Telemetry:
-              // phoneGraph stays hidden in Telemetry even after oc:peer-preview-changed!
-              switchViaSettings('miniViewTelemetry');
+              // 8. Toggle Multi-machine UI preview OFF while in Telemetry:
+              // Phone graph mode hides in global Settings -> Orrery because preview is OFF, then returns when ON.
+              window.OC.setMiniView('telemetry');
               const previewToggle = document.getElementById('peerPreviewToggle');
               previewToggle.checked = false;
               previewToggle.dispatchEvent(new Event('change', { bubbles: true }));
-              const telemetryPreviewOff = snapshotControls();
+              const globalPreviewOff = snapshotGlobalSettings();
               previewToggle.checked = true;
               previewToggle.dispatchEvent(new Event('change', { bubbles: true }));
-              const telemetryPreviewOnAgain = snapshotControls();
+              const globalPreviewOnAgain = snapshotGlobalSettings();
 
-              window.__snap = snapshotControls;
+              window.__snapPanel = snapshotMiniPanel;
               return {
                 cloudStyleSelectAbsent,
                 svgAfterStaleCloudPref,
                 hierarchyCloudStyle,
+                globalInitial,
+                globalInTelemetry,
+                globalPreviewOff,
+                globalPreviewOnAgain,
                 focusInitial,
-                hierarchyViaSettings,
+                hierarchyViaPanel,
                 focusRoundTrip,
                 focusValuesPreserved,
                 telemetryMulti,
@@ -602,6 +678,7 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
                 lwmulFormattedInitial,
                 liveGraphEffect,
                 hierarchyAfterTelemetry,
+                focusAfterTelemetry,
                 telemetryRoundTrip,
                 telemetryValuesPreserved,
                 gooToFocus,
@@ -611,16 +688,11 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
                 prefsChangedFocus,
                 storageEventTelemetry,
                 reopenHierarchy,
-                telemetryPreviewOff,
-                telemetryPreviewOnAgain,
               };
             })()"""
         )
 
-        expected_focus_visible = [
-            "Mini view",
-            "Network depth",
-            "Mail links",
+        expected_global_all_on = [
             "Context rotation dry run",
             "Context rotation threshold (%)",
             "Multi-machine UI preview",
@@ -628,35 +700,81 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
             "Local machine label in mentions",
             "Phone graph mode",
             "Machines",
+        ]
+        assert res["globalInitial"] == {
+            "absentFromGlobalSettings": True,
+            "visible": expected_global_all_on,
+            "hidden": [],
+        }
+        assert res["globalInTelemetry"] == {
+            "absentFromGlobalSettings": True,
+            "visible": expected_global_all_on,
+            "hidden": [],
+        }
+        assert res["globalPreviewOff"] == {
+            "absentFromGlobalSettings": True,
+            "visible": [
+                "Context rotation dry run",
+                "Context rotation threshold (%)",
+                "Multi-machine UI preview",
+                "Machines",
+            ],
+            "hidden": [
+                "Recipient mention style",
+                "Local machine label in mentions",
+                "Phone graph mode",
+            ],
+        }
+        assert res["globalPreviewOnAgain"] == {
+            "absentFromGlobalSettings": True,
+            "visible": expected_global_all_on,
+            "hidden": [],
+        }
+
+        expected_focus_visible = [
+            "Mini view",
+            "Network depth",
+            "Mail links",
+            "haloWidth",
+            "haloOpacity",
+            "coreWidth",
+            "opacityFloor",
+            "nodeSize",
+            "nameSize",
+            "ringGap",
+            "showRoles",
         ]
         expected_focus_hidden = ["Graph physics"]
 
         expected_hierarchy_visible = [
             "Mini view",
             "Mail links",
-            "Context rotation dry run",
-            "Context rotation threshold (%)",
-            "Multi-machine UI preview",
-            "Recipient mention style",
-            "Local machine label in mentions",
-            "Phone graph mode",
-            "Machines",
+            "haloWidth",
+            "haloOpacity",
+            "coreWidth",
+            "opacityFloor",
+            "nodeSize",
+            "nameSize",
+            "showRoles",
         ]
-        expected_hierarchy_hidden = ["Network depth", "Graph physics"]
+        expected_hierarchy_hidden = ["Network depth", "ringGap", "Graph physics"]
 
         expected_telemetry_visible = [
             "Mini view",
             "Network depth",
             "Mail links",
+            "showRoles",
             "Graph physics",
-            "Context rotation dry run",
-            "Context rotation threshold (%)",
-            "Multi-machine UI preview",
-            "Recipient mention style",
-            "Local machine label in mentions",
-            "Machines",
         ]
-        expected_telemetry_hidden = ["Phone graph mode"]
+        expected_telemetry_hidden = [
+            "haloWidth",
+            "haloOpacity",
+            "coreWidth",
+            "opacityFloor",
+            "nodeSize",
+            "nameSize",
+            "ringGap",
+        ]
 
         assert res["cloudStyleSelectAbsent"] is True
         assert res["svgAfterStaleCloudPref"]["prefCloudStyle"] == "soft-hull"
@@ -668,7 +786,7 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
         assert res["hierarchyCloudStyle"] == "soft-hull"
 
         all_physics_keys = [
-            "NSIZE", "L", "LWMUL", "KR", "GR", "KS",
+            "NSIZE", "L", "LWMUL", "KR", "GR", "KS", "FRAME",
             "MGAP", "MREPEL", "MCOHESION", "XLEN", "XSPRING",
         ]
         assert res["coreParamKeys"] == all_physics_keys
@@ -677,20 +795,31 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
             "lastNsizePainted": 22,
             "lastWidthMultiplier": 2.2,
             "lwmulFormattedUpdated": "\u00d72.2",
+            "mgapInputValueAfterApi": "140",
         }
 
+        # Live switching while panel stays open must keep panelOpen True across modes.
+        assert res["focusInitial"]["panelOpen"] is True
+        assert res["hierarchyViaPanel"]["panelOpen"] is True
+        assert res["focusRoundTrip"]["panelOpen"] is True
+        assert res["telemetryMulti"]["panelOpen"] is True
+        assert res["hierarchyAfterTelemetry"]["panelOpen"] is True
+        assert res["focusAfterTelemetry"]["panelOpen"] is True
+        assert res["telemetryRoundTrip"]["panelOpen"] is True
+
         # Focus mode assertions
-        for snap in (res["focusInitial"], res["focusRoundTrip"], res["gooToFocus"], res["prefsChangedFocus"]):
+        for snap in (res["focusInitial"], res["focusRoundTrip"], res["focusAfterTelemetry"], res["gooToFocus"], res["prefsChangedFocus"]):
             assert snap["mode"] == "network"
             assert snap["visible"] == expected_focus_visible
             assert snap["hidden"] == expected_focus_hidden
             assert snap["physicsHostHiddenAttr"] is True
             assert snap["visiblePhysicsSliders"] == []
             assert snap["hiddenPhysicsSliders"] == all_physics_keys
+            assert snap["visibleNodeSizeLabels"] == 1
 
         # Hierarchy mode assertions
         for snap in (
-            res["hierarchyViaSettings"],
+            res["hierarchyViaPanel"],
             res["hierarchyAfterTelemetry"],
             res["gooToHierarchy"],
             res["directEventHierarchy"],
@@ -702,6 +831,7 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
             assert snap["physicsHostHiddenAttr"] is True
             assert snap["visiblePhysicsSliders"] == []
             assert snap["hiddenPhysicsSliders"] == all_physics_keys
+            assert snap["visibleNodeSizeLabels"] == 1
 
         # Telemetry (multi-machine) assertions
         for snap in (
@@ -709,7 +839,6 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
             res["telemetryRoundTrip"],
             res["gooToTelemetry"],
             res["storageEventTelemetry"],
-            res["telemetryPreviewOnAgain"],
         ):
             assert snap["mode"] == "telemetry"
             assert snap["visible"] == expected_telemetry_visible
@@ -717,39 +846,30 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
             assert snap["physicsHostHiddenAttr"] is False
             assert snap["visiblePhysicsSliders"] == all_physics_keys
             assert snap["hiddenPhysicsSliders"] == []
-
-        # Preview OFF in Telemetry hides all 3 peer variant rows while keeping Graph physics visible
-        assert res["telemetryPreviewOff"]["visible"] == [
-            "Mini view",
-            "Network depth",
-            "Mail links",
-            "Graph physics",
-            "Context rotation dry run",
-            "Context rotation threshold (%)",
-            "Multi-machine UI preview",
-            "Machines",
-        ]
-        assert res["telemetryPreviewOff"]["hidden"] == [
-            "Recipient mention style",
-            "Local machine label in mentions",
-            "Phone graph mode",
-        ]
+            assert snap["visibleNodeSizeLabels"] == 1
 
         # Saved values preserved across round-trips
-        assert res["focusValuesPreserved"] == {
-            "depthSelect": "3",
-            "depthStorage": "3",
-            "phoneSelect": "hierarchy",
-            "phoneStorage": "hierarchy",
-        }
+        assert res["focusValuesPreserved"]["depthSelect"] == "3"
+        assert res["focusValuesPreserved"]["depthStorage"] == "3"
+        assert res["focusValuesPreserved"]["ringGapInput"] == "14"
+        assert res["focusValuesPreserved"]["nodeSizeInput"] == "130"
+        assert res["focusValuesPreserved"]["appearanceStorage"]["ringGap"] == 14
+        assert res["focusValuesPreserved"]["appearanceStorage"]["nodeSize"] == 130
+        assert res["focusValuesPreserved"]["phoneSelect"] == "hierarchy"
+        assert res["focusValuesPreserved"]["phoneStorage"] == "hierarchy"
+
         assert res["telemetryValuesPreserved"]["nsizeValue"] == "22"
         assert res["telemetryValuesPreserved"]["lwmulValue"] == "2.2"
         assert res["telemetryValuesPreserved"]["lValue"] == "165"
+        assert res["telemetryValuesPreserved"]["frameValue"] == "0.09"
         assert res["telemetryValuesPreserved"]["mgapValue"] == "140"
         assert res["telemetryValuesPreserved"]["storedNetParams"]["NSIZE"] == 22
         assert res["telemetryValuesPreserved"]["storedNetParams"]["LWMUL"] == 2.2
         assert res["telemetryValuesPreserved"]["storedNetParams"]["L"] == 165
+        assert res["telemetryValuesPreserved"]["storedNetParams"]["FRAME"] == 0.09
         assert res["telemetryValuesPreserved"]["storedNetParams"]["MGAP"] == 140
+        assert res["telemetryValuesPreserved"]["appearanceStorage"]["ringGap"] == 14
+        assert res["telemetryValuesPreserved"]["appearanceStorage"]["nodeSize"] == 130
         assert res["telemetryValuesPreserved"]["depthSelect"] == "3"
         assert res["telemetryValuesPreserved"]["phoneStorage"] == "hierarchy"
 
@@ -759,16 +879,15 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
             """(async () => {
               await pollPeerSnapshot();
               await new Promise(r => setTimeout(r, 80));
-              const inTelemetrySingle = window.__snap();
-              document.getElementById('miniViewNetwork').checked = true;
-              document.getElementById('miniViewNetwork').dispatchEvent(new Event('change', { bubbles: true }));
-              const inFocusSingle = window.__snap();
+              const inTelemetrySingle = window.__snapPanel();
+              window.OC.setMiniView('network');
+              const inFocusSingle = window.__snapPanel();
               return { inTelemetrySingle, inFocusSingle };
             })()"""
         )
         assert single_machine["inTelemetrySingle"]["mode"] == "telemetry"
         assert single_machine["inTelemetrySingle"]["physicsHostHiddenAttr"] is False
-        assert single_machine["inTelemetrySingle"]["visiblePhysicsSliders"] == ["NSIZE", "L", "LWMUL", "KR", "GR", "KS"]
+        assert single_machine["inTelemetrySingle"]["visiblePhysicsSliders"] == ["NSIZE", "L", "LWMUL", "KR", "GR", "KS", "FRAME"]
         assert single_machine["inTelemetrySingle"]["hiddenPhysicsSliders"] == ["MGAP", "MREPEL", "MCOHESION", "XLEN", "XSPRING"]
         assert single_machine["inFocusSingle"]["mode"] == "network"
         assert single_machine["inFocusSingle"]["physicsHostHiddenAttr"] is True

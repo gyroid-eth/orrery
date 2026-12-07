@@ -36,6 +36,16 @@ const MINI_APPEARANCE_RANGES={
   nameSize:{label:'Name text size',min:7,max:14,step:.5,value:9,unit:'px'},
   ringGap:{label:'Ring spacing',min:0,max:26,step:1,value:4,unit:'px'},
 };
+const MINI_APPEARANCE_MODES={
+  haloWidth:'orrery,network',
+  haloOpacity:'orrery,network',
+  coreWidth:'orrery,network',
+  opacityFloor:'orrery,network',
+  nodeSize:'orrery,network',
+  nameSize:'orrery,network',
+  ringGap:'network',
+  showRoles:'orrery,network,telemetry',
+};
 let miniAppearance=readMiniAppearance();
 let miniAppearancePanel=null;
 // Aim for about 12 px names, with a fit floor of 9.9 px names and 8.25 px
@@ -1329,20 +1339,228 @@ function applyMiniAppearance(next,save=false){
     catch(_){/* live-only preference */}
   }
   paintMiniAppearance();
-  if(['nodeSize','nameSize','showRoles','ringGap'].some(key=>previous[key]!==miniAppearance[key])){
+  if(miniMode==='telemetry'){
+    if(previous.showRoles!==miniAppearance.showRoles)renderMini({recenter:false});
+  }else if(['nodeSize','nameSize','showRoles','ringGap'].some(key=>previous[key]!==miniAppearance[key])){
     renderMini({recenter:true});
   }
   document.dispatchEvent(new CustomEvent('oc:mini-appearance-changed',
     {detail:{changed:miniAppearanceChanged()}}));
 }
+function setPanelMiniMode(mode){
+  const normalized=normalizeMiniMode(mode);
+  if(typeof OC.setMiniView==='function'){OC.setMiniView(normalized);return;}
+  try{localStorage.setItem('oc-mini-view',normalized);}catch(_){}
+  document.dispatchEvent(new CustomEvent('oc:mini-view',{detail:{
+    mode:normalized,depth:miniNetworkDepth,mailLinks:keepMailLinks?'keep':'recent',
+  }}));
+}
+function setPanelMiniDepth(depth){
+  if(typeof OC.setMiniNetworkDepth==='function'){OC.setMiniNetworkDepth(depth);return;}
+  const next=Number(depth);
+  const normalized=[1,2,3].includes(next)?next:2;
+  try{localStorage.setItem('oc-mini-network-depth',String(normalized));}catch(_){}
+  document.dispatchEvent(new CustomEvent('oc:mini-view',{detail:{
+    mode:miniMode,depth:normalized,mailLinks:keepMailLinks?'keep':'recent',
+  }}));
+}
+function setPanelMailLinks(value){
+  if(typeof OC.setMiniMailLinks==='function'){OC.setMiniMailLinks(value);return;}
+  const normalized=value==='recent'?'recent':'keep';
+  try{localStorage.setItem('oc-mini-mail-links',normalized);}catch(_){}
+  document.dispatchEvent(new CustomEvent('oc:mini-view',{detail:{
+    mode:miniMode,depth:miniNetworkDepth,mailLinks:normalized,
+  }}));
+}
+function panelPhysicsParameters(){
+  if(typeof OC.telemetryPhysicsParameters==='function')return OC.telemetryPhysicsParameters();
+  const core=window.OrreryNetworkCore;
+  const defs=core&&core.defaults&&typeof core.defaults==='object'?core.defaults:null;
+  return telemetryParameterList(core).map(p=>{
+    const key=String(p.key||p.id||p.name||'').trim();
+    const defVal=defs&&Number.isFinite(Number(defs[key]))?Number(defs[key]):Number(p.default);
+    const min=Number.isFinite(Number(p.min))?Number(p.min):0;
+    const max=Number.isFinite(Number(p.max))?Number(p.max):Math.max(100,defVal||100);
+    const step=Number.isFinite(Number(p.step))&&Number(p.step)>0?Number(p.step):1;
+    return {
+      ...p,key,label:String(p.label||key),min,max,step,
+      default:Number.isFinite(defVal)?defVal:min,
+      multiMachine:p.multiMachine===true,
+    };
+  }).filter(p=>p.key);
+}
+function panelHasMultipleMachines(){
+  if(typeof OC.hasMultipleTelemetryMachines==='function')return Boolean(OC.hasMultipleTelemetryMachines());
+  const fixture=peerFixture();
+  const vis=fixture&&typeof fixture.visibleSnapshot==='function'?fixture.visibleSnapshot():null;
+  if(vis&&Array.isArray(vis.machines))return vis.machines.filter(m=>m&&m.shareable!==false).length>=2;
+  return false;
+}
+function panelFormatPhysicsValue(param,value){
+  if(typeof OC.formatTelemetryParamValue==='function')return OC.formatTelemetryParamValue(param,value);
+  const core=window.OrreryNetworkCore;
+  if(core&&core.tuning&&typeof core.tuning.format==='function'){
+    try{return String(core.tuning.format(param,value));}catch(_){}
+  }
+  if(core&&typeof core.tuning==='function'){
+    try{
+      const tuned=core.tuning({[param.key]:{get:()=>value,set:()=>{}}});
+      const fmt=tuned&&tuned[param.key]&&tuned[param.key].fmt;
+      if(typeof fmt==='function')return String(fmt(Number(value)));
+    }catch(_){}
+  }
+  const stepStr=String(param.step),dot=stepStr.indexOf('.');
+  const decimals=dot>=0?Math.min(4,stepStr.length-dot-1):0;
+  const num=Number(value);
+  const formatted=Number.isFinite(num)?(decimals>0?Number(num.toFixed(decimals)).toString():String(Math.round(num))):String(value);
+  return param.unit?`${formatted} ${param.unit}`:formatted;
+}
+function panelCurrentPhysicsValues(params){
+  if(typeof OC.currentTelemetryNetParams==='function')return OC.currentTelemetryNetParams(params);
+  return resolveTelemetryNetParams(window.OrreryNetworkCore);
+}
+function commitPanelPhysicsParam(key,value){
+  if(typeof OC.setTelemetryNetParam==='function'){OC.setTelemetryNetParam(key,value);return;}
+  const params=panelPhysicsParameters();
+  const spec=params.find(item=>item.key===key);
+  const num=Number(value);
+  if(!Number.isFinite(num))return;
+  const clamped=spec?Math.max(spec.min,Math.min(spec.max,num)):num;
+  const next={...readStoredTelemetryNetParams(),...panelCurrentPhysicsValues(params),[key]:clamped};
+  try{localStorage.setItem(TELEMETRY_NETPARAMS_STORAGE_KEY,JSON.stringify(next));}catch(_){}
+  document.dispatchEvent(new CustomEvent('oc:telemetry-netparams',{detail:{params:next,reset:false}}));
+}
+function resetPanelPhysics(){
+  if(typeof OC.resetTelemetryNetParams==='function'){OC.resetTelemetryNetParams();return;}
+  try{localStorage.removeItem(TELEMETRY_NETPARAMS_STORAGE_KEY);}catch(_){}
+  const defaults=resolveTelemetryNetParams(window.OrreryNetworkCore);
+  document.dispatchEvent(new CustomEvent('oc:telemetry-netparams',{detail:{params:defaults,reset:true}}));
+  syncTelemetryPhysicsPanel({forceValues:true});
+}
+function syncTelemetryPhysicsPanel({forceValues=false}={}){
+  const host=miniAppearancePanel?.querySelector('#telemetryPhysicsSettings');
+  if(!host)return;
+  const params=panelPhysicsParameters();
+  if(!params.length){
+    delete host.dataset.schemaKey;
+    host.hidden=true;
+    host.replaceChildren();
+    if(!window.OrreryNetworkCore)void ensureTelemetryCore();
+    return;
+  }
+  host.hidden=miniMode!=='telemetry';
+  const values=panelCurrentPhysicsValues(params);
+  const multi=panelHasMultipleMachines();
+  const schemaKey=JSON.stringify(params.map(p=>[p.key,p.label,p.min,p.max,p.step,p.multiMachine,p.unit||'']));
+  if(host.dataset.schemaKey===schemaKey&&host.querySelector('.telemetry-physics-list')){
+    for(const p of params){
+      const row=host.querySelector(`.telemetry-physics-param[data-param-key="${CSS.escape(p.key)}"]`);
+      if(!row)continue;
+      if(p.multiMachine){
+        row.dataset.multimachineParam='1';
+        row.hidden=!multi;
+      }else{
+        delete row.dataset.multimachineParam;
+        row.hidden=false;
+      }
+      const input=row.querySelector('input[type="range"]');
+      const output=row.querySelector('output');
+      if(input&&(forceValues||document.activeElement!==input)){
+        input.value=String(values[p.key]);
+      }
+      if(output&&(forceValues||document.activeElement!==input)){
+        output.textContent=panelFormatPhysicsValue(p,values[p.key]);
+      }
+    }
+    return;
+  }
+  host.dataset.schemaKey=schemaKey;
+  const head=document.createElement('div');head.className='mini-appearance-physics-head';
+  const title=document.createElement('span');title.className='mini-appearance-section-title';title.textContent='Graph physics';
+  const resetBtn=document.createElement('button');resetBtn.type='button';
+  resetBtn.id='telemetryPhysicsReset';
+  resetBtn.className='oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text';
+  resetBtn.textContent='Reset';
+  resetBtn.addEventListener('click',resetPanelPhysics);
+  head.append(title,resetBtn);
+  const help=document.createElement('div');help.className='settings-help mini-appearance-help';
+  help.textContent='Tune node spacing and forces for the Telemetry physics graph.';
+  const list=document.createElement('div');list.className='telemetry-physics-list';
+  for(const p of params){
+    const paramRow=document.createElement('div');
+    paramRow.className='telemetry-physics-param';
+    paramRow.dataset.paramKey=p.key;
+    if(p.multiMachine){
+      paramRow.dataset.multimachineParam='1';
+      paramRow.hidden=!multi;
+    }
+    const pHead=document.createElement('div');pHead.className='telemetry-physics-param-head';
+    const inputId='telemetryParam_'+p.key;
+    const label=document.createElement('label');label.className='telemetry-physics-param-label';
+    label.htmlFor=inputId;label.textContent=p.label;
+    const output=document.createElement('output');output.className='settings-value telemetry-physics-param-value';
+    output.htmlFor=inputId;output.textContent=panelFormatPhysicsValue(p,values[p.key]);
+    pHead.append(label,output);
+    const input=document.createElement('input');
+    input.type='range';input.id=inputId;input.className='settings-range telemetry-physics-range';
+    input.min=String(p.min);input.max=String(p.max);input.step=String(p.step);
+    input.value=String(values[p.key]);
+    input.dataset.paramKey=p.key;
+    input.setAttribute('aria-label',p.label);
+    const commit=()=>{
+      const latestParams=panelPhysicsParameters();
+      const spec=latestParams.find(item=>item.key===p.key)||p;
+      const num=Number(input.value);
+      const clamped=Number.isFinite(num)?Math.max(spec.min,Math.min(spec.max,num)):spec.default;
+      output.textContent=panelFormatPhysicsValue(spec,clamped);
+      commitPanelPhysicsParam(spec.key,clamped);
+    };
+    input.addEventListener('input',commit);
+    input.addEventListener('change',commit);
+    paramRow.append(pHead,input);
+    list.appendChild(paramRow);
+  }
+  host.replaceChildren(head,help,list);
+}
+function syncMiniAppearancePanel(){
+  if(!miniAppearancePanel)return;
+  const modeOrrery=miniAppearancePanel.querySelector('#miniViewOrrery');
+  const modeNetwork=miniAppearancePanel.querySelector('#miniViewNetwork');
+  const modeTelemetry=miniAppearancePanel.querySelector('#miniViewTelemetry');
+  if(modeOrrery)modeOrrery.checked=miniMode==='orrery';
+  if(modeNetwork)modeNetwork.checked=miniMode==='network';
+  if(modeTelemetry)modeTelemetry.checked=miniMode==='telemetry';
+  const depthSelect=miniAppearancePanel.querySelector('#miniNetworkDepth');
+  if(depthSelect)depthSelect.value=String(miniNetworkDepth);
+  const mailSelect=miniAppearancePanel.querySelector('#miniMailLinks');
+  if(mailSelect)mailSelect.value=keepMailLinks?'keep':'recent';
+  for(const el of miniAppearancePanel.querySelectorAll?.('[data-mini-modes]')||[]){
+    if(el.id==='telemetryPhysicsSettings')continue;
+    const allowed=(el.dataset.miniModes||'').split(',').map(s=>s.trim()).filter(Boolean);
+    el.hidden=!allowed.includes(miniMode);
+  }
+  syncTelemetryPhysicsPanel();
+  if(miniMode==='telemetry'&&!telemetryCoreAvailable()){
+    void ensureTelemetryCore().then(ok=>{
+      if(ok){
+        syncMiniAppearancePanel();
+        if(miniAppearancePanel?.matches?.(':popover-open'))positionMiniAppearancePanel();
+      }
+    });
+  }
+  if(miniAppearancePanel.matches?.(':popover-open'))positionMiniAppearancePanel();
+}
 function openMiniAppearance(anchor){
   miniAppearanceAnchor=anchor||null;
   if(!miniAppearancePanel)return false;
+  syncMiniAppearancePanel();
   if(!miniAppearancePanel.matches(':popover-open'))miniAppearancePanel.showPopover();
   else positionMiniAppearancePanel();
-  // A popover does not focus itself; the keyboard has to land on its first range.
+  // A popover does not focus itself; the keyboard has to land on its first visible range.
   const focusFirst=()=>{
-    const first=miniAppearancePanel.querySelector('input');
+    const isVisible=el=>!el.hidden&&!el.closest('[hidden]');
+    const first=[...miniAppearancePanel.querySelectorAll('input[type="range"]')].find(isVisible)
+      ||[...miniAppearancePanel.querySelectorAll('input')].find(isVisible);
     if(first&&document.activeElement!==first)first.focus({preventScroll:true});
   };
   focusFirst();
@@ -1388,7 +1606,7 @@ function positionMiniAppearancePanel(){
 }
 function installMiniAppearance(){
   const ranges=Object.entries(MINI_APPEARANCE_RANGES).map(([field,{label,min,max,step}])=>`
-    <div class="mini-appearance-range">
+    <div class="mini-appearance-range" data-mini-modes="${MINI_APPEARANCE_MODES[field]}">
       <label for="miniAppearance-${field}">${label}</label>
       <input class="settings-range" id="miniAppearance-${field}" type="range" min="${min}" max="${max}"
         step="${step}" data-appearance="${field}"><output for="miniAppearance-${field}"></output>
@@ -1398,10 +1616,40 @@ function installMiniAppearance(){
   const panelHost=document.getElementById('mailRail')||miniViewport;
   panelHost.insertAdjacentHTML('beforeend',`<section id="miniGraphAppearance" class="mini-graph-appearance"
     popover="auto" role="dialog" aria-label="Mini graph settings">
-    <h2>Mini graph</h2>${ranges}
-    <label class="settings-toggle-row"><span>Show role</span><span class="settings-switch">
-      <input type="checkbox" data-appearance="showRoles"></span></label>
-    <button type="button" class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text mini-appearance-reset">Reset to defaults</button>
+    <h2>Mini graph</h2>
+    <div class="mini-appearance-section" data-mini-section="view">
+      <div class="mini-appearance-control" data-mini-modes="orrery,network,telemetry">
+        <div class="mini-appearance-label">View</div>
+        <div class="settings-choice-row mini-appearance-choices" role="radiogroup" aria-label="Mini graph view mode">
+          <label class="settings-choice"><input id="miniViewOrrery" type="radio" name="miniView" value="orrery">Hierarchy</label>
+          <label class="settings-choice"><input id="miniViewNetwork" type="radio" name="miniView" value="network">Focus</label>
+          <label class="settings-choice"><input id="miniViewTelemetry" type="radio" name="miniView" value="telemetry">Telemetry</label>
+        </div>
+      </div>
+      <label class="mini-appearance-select-row" for="miniNetworkDepth" data-mini-modes="network,telemetry">
+        <span>Network depth</span>
+        <select class="settings-select" id="miniNetworkDepth" aria-label="Telemetry network depth">
+          <option value="1">1 hop</option>
+          <option value="2" selected>2 hops</option>
+          <option value="3">3 hops</option>
+        </select>
+      </label>
+      <label class="mini-appearance-select-row" for="miniMailLinks" data-mini-modes="orrery,network,telemetry">
+        <span>Mail links</span>
+        <select class="settings-select" id="miniMailLinks" aria-label="Mail links">
+          <option value="keep" selected>Keep visible</option>
+          <option value="recent">Fade after 90 seconds</option>
+        </select>
+      </label>
+    </div>
+    <div class="mini-appearance-section" data-mini-section="appearance">
+      <div class="mini-appearance-section-title">Appearance</div>
+      ${ranges}
+      <label class="settings-toggle-row" data-mini-modes="${MINI_APPEARANCE_MODES.showRoles}"><span>Show role</span><span class="settings-switch">
+        <input type="checkbox" data-appearance="showRoles"></span></label>
+      <button type="button" class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text mini-appearance-reset">Reset to defaults</button>
+    </div>
+    <div id="telemetryPhysicsSettings" class="mini-appearance-section" data-settings-rows-host="telemetry-physics" data-mini-modes="telemetry" hidden></div>
   </section>`);
   miniAppearancePanel=document.getElementById('miniGraphAppearance');
   miniAppearancePanel.addEventListener('focusin',()=>{miniAppearanceHadFocus=true;});
@@ -1409,7 +1657,10 @@ function installMiniAppearance(){
     if(event.key==='Escape'&&miniAppearancePanel?.matches(':popover-open'))miniAppearanceEscape=true;
   },true);
   miniAppearancePanel.addEventListener('beforetoggle',event=>{
-    if(event.newState==='open')positionMiniAppearancePanel();
+    if(event.newState==='open'){
+      syncMiniAppearancePanel();
+      positionMiniAppearancePanel();
+    }
   });
   miniAppearancePanel.addEventListener('toggle',event=>{
     if(event.newState==='closed'){
@@ -1421,10 +1672,25 @@ function installMiniAppearance(){
     document.dispatchEvent(new CustomEvent('oc:mini-appearance-open',{detail:{open:event.newState==='open'}}));
   });
   miniAppearancePanel.addEventListener('input',event=>{
-    const input=event.target,field=input.dataset.appearance;
+    const input=event.target,field=input.dataset?.appearance;
     if(field)applyMiniAppearance({...miniAppearance,[field]:input.type==='checkbox'?input.checked:input.valueAsNumber},true);
   });
-  miniAppearancePanel.querySelector('.mini-appearance-reset').addEventListener('click',()=>applyMiniAppearance(null,true));
+  miniAppearancePanel.querySelector('#miniViewOrrery')?.addEventListener('change',event=>{
+    if(event.target.checked)setPanelMiniMode('orrery');
+  });
+  miniAppearancePanel.querySelector('#miniViewNetwork')?.addEventListener('change',event=>{
+    if(event.target.checked)setPanelMiniMode('network');
+  });
+  miniAppearancePanel.querySelector('#miniViewTelemetry')?.addEventListener('change',event=>{
+    if(event.target.checked)setPanelMiniMode('telemetry');
+  });
+  miniAppearancePanel.querySelector('#miniNetworkDepth')?.addEventListener('change',event=>{
+    setPanelMiniDepth(event.target.value);
+  });
+  miniAppearancePanel.querySelector('#miniMailLinks')?.addEventListener('change',event=>{
+    setPanelMailLinks(event.target.value);
+  });
+  miniAppearancePanel.querySelector('.mini-appearance-reset')?.addEventListener('click',()=>applyMiniAppearance(null,true));
   document.addEventListener('oc:prefs-changed',event=>{
     if(event.detail?.keys?.includes(MINI_APPEARANCE_KEY))applyMiniAppearance(readMiniAppearance());
   });
@@ -1435,6 +1701,7 @@ function installMiniAppearance(){
     if(miniAppearancePanel.matches(':popover-open'))positionMiniAppearancePanel();
   });
   paintMiniAppearance();
+  syncMiniAppearancePanel();
 }
 function setMiniExpanded(next){
   if(miniExpanded===Boolean(next))return;
@@ -2849,7 +3116,7 @@ function telemetryNodeSize(params,core=window.OrreryNetworkCore){
   const baseNsize=Number(core?.defaults?.NSIZE)||13;
   const raw=Number(params?.NSIZE);
   const nsize=Number.isFinite(raw)&&raw>0?raw:baseNsize;
-  return Math.max(6,Math.round(nsize*(miniAppearance.nodeSize/100)));
+  return Math.max(6,Math.round(nsize));
 }
 function telemetryWidthMultiplier(params,core=window.OrreryNetworkCore){
   const baseMul=Number(core?.defaults?.LWMUL)||1;
@@ -4924,9 +5191,11 @@ document.addEventListener('oc:prefs-changed',event=>{
 });
 document.addEventListener('oc:telemetry-netparams',event=>{
   syncTelemetryParams({wake:true,params:event?.detail?.params||null});
+  syncTelemetryPhysicsPanel({forceValues:Boolean(event?.detail?.reset)});
 });
 document.addEventListener('oc:telemetry-core-ready',()=>{
   syncTelemetryParams({wake:telemetrySim.mounted&&miniMode==='telemetry'});
+  syncTelemetryPhysicsPanel();
 });
 window.addEventListener('storage',event=>{
   if(event&&(event.key===TELEMETRY_NETPARAMS_STORAGE_KEY||event.key===null)){
@@ -4949,6 +5218,7 @@ document.addEventListener('oc:mini-view',event=>{
   miniNetworkDepth=[1,2,3].includes(Number(detail.depth))?Number(detail.depth):2;
   keepMailLinks=detail.mailLinks!=='recent';
   if(oldMode==='telemetry'&&miniMode!=='telemetry')stopTelemetrySim({unmount:true});
+  syncMiniAppearancePanel();
   renderMini({recenter:miniMode!==oldMode});
   syncMailHistory();
 });
@@ -4976,6 +5246,7 @@ window.OrreryRail={openPlanetarium,closePlanetarium,
   openMiniAppearance,closeMiniAppearance,
   miniAppearanceOpen:()=>Boolean(miniAppearancePanel?.matches(':popover-open')),
   miniAppearanceChanged,
+  syncTelemetryPhysics:opts=>syncTelemetryPhysicsPanel(opts),
   miniZoomMax:()=>miniMaxZoom,
   telemetryState:()=>({
     active:telemetrySim.mounted,
