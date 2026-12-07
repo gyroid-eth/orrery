@@ -5,6 +5,7 @@ import time
 import pytest
 
 from test_cockpit_tour import tour_browser
+from test_goo_menu import click_bubble, open_goo, wait
 
 AGENTS = [
     {"name": "T16", "category": "agent", "running": True, "act_state": "work",
@@ -73,9 +74,7 @@ def _angle_error(a, b):
     return abs((a - b + 180) % 360 - 180)
 
 
-@pytest.fixture
-def decode_browser(tour_browser):
-    client, evaluate = tour_browser
+def _seed_decode_graph(evaluate):
     for _ in range(100):
         if evaluate(
                 "Boolean(window.OrreryRail&&document.querySelector('#mail .mailview-list'))"):
@@ -83,8 +82,6 @@ def decode_browser(tour_browser):
         time.sleep(.02)
     else:
         pytest.fail('mini graph and mail view did not mount')
-    client.call('Emulation.setEmulatedMedia', features=[
-        {'name': 'prefers-reduced-motion', 'value': 'no-preference'}])
     evaluate("""(()=>{
       document.querySelectorAll('.flight-close').forEach(e=>e.click());
       localStorage.setItem('oc-mini-mail-graph','1');
@@ -96,6 +93,14 @@ def decode_browser(tour_browser):
       renderRoster();
       return true;
     })()""" % json.dumps(AGENTS))
+
+
+@pytest.fixture
+def decode_browser(tour_browser):
+    client, evaluate = tour_browser
+    client.call('Emulation.setEmulatedMedia', features=[
+        {'name': 'prefers-reduced-motion', 'value': 'no-preference'}])
+    _seed_decode_graph(evaluate)
     yield client, evaluate
 
 
@@ -110,18 +115,142 @@ def test_decode_throughput_shapes_the_mini_motion_ring(decode_browser):
         assert ring['decode'] and ring['spin'] and ring['glow']
     assert t16['filter'].startswith('drop-shadow')
     # Higher rates clamp at the 256 tok/s end of the scale.
-    assert [round(ring['duration'], 2) for ring in (t16, t100, t800)] == [3.23, 1.43, 0.5]
+    assert [ring['duration'] for ring in (t16, t100, t800)] == pytest.approx(
+        [3.23 / .65, 1.43 / .65, .5 / .65], rel=1e-5)
     assert [ring['glow'] for ring in (t16, t100, t800)] == ['0.140', '0.272', '0.340']
-    assert rings['T4']['duration'] == 4.6
-    assert rings['T1024']['duration'] == .5
+    assert rings['T4']['duration'] == pytest.approx(4.6 / .65, rel=1e-5)
+    assert rings['T1024']['duration'] == pytest.approx(.5 / .65, rel=1e-5)
     assert rings['RequestCodex'] == t800
     assert rings['RequestClaude'] == t100
     assert all(ring['stroke'] == 1.6 for ring in rings.values())
+    assert all(ring['opacity'] == .9 for name, ring in rings.items() if name != 'Idle')
 
     fallback = rings['Default']
     assert not fallback['decode']
     assert fallback['spin'] == fallback['glow'] == ''
-    assert fallback['duration'] == 2.8
+    assert fallback['duration'] == pytest.approx(2.8 / .65, rel=1e-5)
+
+
+def test_working_ring_settings_update_and_persist_through_the_gear(decode_browser):
+    client, evaluate = decode_browser
+    open_goo(evaluate)
+    assert click_bubble(evaluate, 'Graph settings')
+    assert wait(evaluate, "document.getElementById('miniGraphAppearance').matches(':popover-open')")
+
+    controls = """[...document.querySelectorAll('#miniGraphAppearance [data-appearance^="workingRing"]')]
+      .map(input=>[input.labels[0].textContent,input.valueAsNumber,input.getAttribute('aria-valuetext'),
+        input.nextElementSibling.value])"""
+    assert evaluate(controls) == [
+        ['Working ring speed', 65, '65 %', '65 %'],
+        ['Working ring opacity', 90, '90 %', '90 %'],
+        ['Working ring stroke width', 1.6, '1.6 px', '1.6 px'],
+    ]
+    evaluate("""(()=>{
+      window.ringAgentBeforeSettings=document.querySelector('#orrery [data-agent="Default"]');
+      for(const [field,value] of [['workingRingOpacity',30],['workingRingWidth',3.2]]){
+        const input=document.getElementById('miniAppearance-'+field);
+        input.value=value;
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+      }
+      document.getElementById('miniAppearance-workingRingSpeed').focus();
+    })()""")
+
+    for key, code, value, play_state in [('Home', 36, 0, 'paused'), ('End', 35, 200, 'running')]:
+        for event in ('rawKeyDown', 'keyUp'):
+            client.call('Input.dispatchKeyEvent', type=event, key=key, code=key,
+                        windowsVirtualKeyCode=code)
+        state = evaluate("""(()=>{
+          const input=document.getElementById('miniAppearance-workingRingSpeed');
+          const svg=document.getElementById('orrery');
+          const ring=svg.querySelector('[data-agent="Default"] .mini-motion-ring');
+          return {active:document.activeElement.id,value:input.valueAsNumber,
+            configured:svg.style.getPropertyValue('--mini-working-ring-play-state'),
+            rendered:getComputedStyle(ring).animationPlayState};
+        })()""")
+        assert state == {
+            'active': 'miniAppearance-workingRingSpeed', 'value': value,
+            'configured': play_state, 'rendered': play_state,
+        }, key
+
+    styles = evaluate("""(()=>{%s
+      const mini=read('Default'),measured=read('T4');
+      const sameAgent=window.ringAgentBeforeSettings===document.querySelector('#orrery [data-agent="Default"]');
+      OrreryRail.closeMiniAppearance();
+      OrreryRail.openPlanetarium();
+      const planet=read('Default','.planetarium-svg');
+      OrreryRail.closePlanetarium();
+      return {mini,measured,planet,sameAgent};
+    })()""" % GRAPH_RING_STYLE)
+    assert styles['sameAgent']
+    assert [styles['mini'][key] for key in ('duration', 'opacity', 'stroke')] == [1.4, .3, 3.2]
+    assert styles['measured']['duration'] == 2.3
+    assert [styles['planet'][key] for key in ('duration', 'opacity', 'stroke')] == [2.8, .9, 2]
+
+    evaluate('window.beforeRingReload=true')
+    client.call('Page.reload', ignoreCache=True)
+
+    def reloaded(expression):
+        try:
+            return evaluate(expression)
+        except RuntimeError as error:
+            if 'Inspected target navigated or closed' not in str(error):
+                raise
+            return False
+
+    assert wait(reloaded, "!window.beforeRingReload&&Boolean(document.getElementById('miniGraphAppearance'))")
+    _seed_decode_graph(evaluate)
+    open_goo(evaluate)
+    assert click_bubble(evaluate, 'Graph settings')
+    assert wait(evaluate, "document.getElementById('miniGraphAppearance').matches(':popover-open')")
+    assert [item[1] for item in evaluate(controls)] == [200, 30, 3.2]
+    restored = evaluate("(()=>{%s return read('Default');})()" % GRAPH_RING_STYLE)
+    assert [restored[key] for key in ('duration', 'opacity', 'stroke')] == [1.4, .3, 3.2]
+
+
+def test_opening_graph_settings_keeps_early_slider_focus(tour_browser):
+    _, evaluate = tour_browser
+    assert wait(evaluate, "Boolean(document.getElementById('miniGraphAppearance'))")
+    # The live rail opens on Telemetry, which has no appearance ranges.
+    evaluate("OC.setMiniView('orrery')")
+    assert wait(evaluate, "Boolean(document.querySelector('#miniAppearance-haloWidth')"
+                          ".closest('.mini-appearance-range')"
+                          "&&!document.querySelector('#miniAppearance-haloWidth')"
+                          ".closest('.mini-appearance-range').hidden)")
+    focus = evaluate("""(async()=>{
+      OrreryRail.openMiniAppearance(document.getElementById('gooAnchor'));
+      const initial=document.activeElement.id;
+      document.getElementById('miniAppearance-workingRingSpeed').focus();
+      await new Promise(requestAnimationFrame);
+      return [initial,document.activeElement.id];
+    })()""")
+    assert focus == ['miniAppearance-haloWidth', 'miniAppearance-workingRingSpeed']
+
+
+def test_working_ring_settings_normalize_saved_values(decode_browser):
+    _, evaluate = decode_browser
+    evaluate("""(()=>{
+      const key='oc-mini-appearance-v1';
+      localStorage.setItem(key,JSON.stringify({
+        workingRingSpeed:-500,workingRingOpacity:500,workingRingWidth:'invalid',
+      }));
+      document.dispatchEvent(new CustomEvent('oc:prefs-changed',{detail:{keys:[key]}}));
+    })()""")
+    settings = evaluate("""(()=>{%s
+      const inputs=[...document.querySelectorAll('#miniGraphAppearance [data-appearance^="workingRing"]')];
+      return {values:inputs.map(input=>input.valueAsNumber),ring:read('Default'),
+        playState:getComputedStyle(document.querySelector('#orrery .is-working .mini-motion-ring')).animationPlayState};
+    })()""" % GRAPH_RING_STYLE)
+    assert settings['values'] == [0, 100, 1.6]
+    assert settings['ring']['opacity'] == 1
+    assert settings['playState'] == 'paused'
+    evaluate("""(()=>{
+      OrreryRail.openMiniAppearance(document.getElementById('gooAnchor'));
+      document.querySelector('#miniGraphAppearance .mini-appearance-reset').click();
+    })()""")
+    assert evaluate("!OrreryRail.miniAppearanceChanged()")
+    restored = evaluate("(()=>{%s return read('Default');})()" % GRAPH_RING_STYLE)
+    assert restored['duration'] == pytest.approx(2.8 / .65, rel=1e-5)
+    assert restored['opacity'] == .9 and restored['stroke'] == 1.6
 
 
 def test_idle_agent_with_stale_decode_does_not_spin(decode_browser):
