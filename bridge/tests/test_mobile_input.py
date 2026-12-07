@@ -1638,3 +1638,68 @@ def test_steer_mobile_http_capability_pins_review_mode_and_commits_once(tmp_path
             assert calls == [('%3', plain['text'], 'steer')]
 
     asyncio.run(scenario())
+
+
+def test_newline_is_allowed_only_for_body_text():
+    import mobile_input as mobile
+    assert mobile.validate_text('a\nb', allow_newline=True) == b'a\nb'
+    with pytest.raises(mobile.InputRefused):
+        mobile.validate_text('a\nb')
+    for text in ('a\rb', 'a\tb', 'a\x00b', 'a\x1bb', 'a\x85b', 'a\u2028b', 'a\u202eb', '\ud800'):
+        with pytest.raises(mobile.InputRefused):
+            mobile.validate_text(text, allow_newline=True)
+
+
+def test_prepare_allows_newline_for_a_body_but_not_for_steer(tmp_path):
+    import importlib
+    import contextlib
+    import asyncio
+    import time
+    from types import SimpleNamespace
+    mobile = importlib.import_module('mobile_input')
+
+    async def scenario():
+        bridge = bridge_fixture(tmp_path)
+        sent = []
+
+        class Resolver:
+            def read(self, b, p, deadline):
+                assert b is bridge and p == '%3'
+                return {'session': 'FixtureCurie', 'pane_id': '%3', 'incarnation': bridge._incarnation, 'height': 24}
+
+            @contextlib.contextmanager
+            def admission(self, row, deadline):
+                assert self.read(row['bridge'], row['pane_id'], deadline) == row['proof']
+                yield row['proof']
+
+        async def capture(*args, **kwargs):
+            return SimpleNamespace(lines=['❯ '])
+
+        async def send(p, text, **kwargs):
+            if not kwargs['valid']() or not kwargs['claim']():
+                return 'refused'
+            with kwargs['admission'](time.monotonic() + 1):
+                pass
+            sent.append((p, text))
+            return 'accepted'
+
+        async def get_bridge(name):
+            return bridge if name == 'FixtureCurie' else None
+
+        bridge.capture_mobile_preview = capture
+        bridge.send_confirmed_input = send
+        coordinator = mobile.InputCoordinator(Resolver(), get_bridge, enabled=True)
+        scope = {'contract': mobile.CONTRACT, 'owner': 'fixture@example.invalid', 'reader_epoch': 'b' * 32}
+        scope['epoch'] = (await coordinator.request('capability', scope))['epoch']
+        target = (await coordinator.request('targets', dict(scope, name='FixtureCurie')))['targets'][0]
+        preview = await coordinator.request('preview', dict(scope, choice=target['choice']))
+        args = dict(scope, choice=target['choice'], revision=preview['target']['revision'])
+        with pytest.raises(mobile.InputRefused):
+            await coordinator.request('prepare', dict(args, text='one\ntwo', mode='steer'))
+        prepared = await coordinator.request('prepare', dict(args, text='one\ntwo'))
+        commit = dict(scope, intent=prepared['intent'], confirmation=prepared['confirmation'])
+        assert (await coordinator.request('commit', commit))['state'] == 'accepted'
+        assert sent == [('%3', 'one\ntwo')]
+        coordinator.close()
+
+    asyncio.run(scenario())

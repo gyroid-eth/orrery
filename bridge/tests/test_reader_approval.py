@@ -649,11 +649,11 @@ def hermes_question(*, other=False, draft='', question='Which generated report s
         ('✎ '+draft) if other else '?'])
 
 
-@pytest.mark.parametrize('case',['choice','other','changed','occupied','old-view'])
+@pytest.mark.parametrize('case',['choice','other','changed','occupied','old-view','newline'])
 def test_hermes_question_revalidates_and_sends_only_the_confirmed_answer(tmp_path,case):
     async def run():
         b=Bridge(tmp_path)
-        b.screen=hermes_question(other=case=='occupied',draft='Another answer' if case=='occupied' else '')
+        b.screen=hermes_question(other=case in ('occupied','newline'),draft='Another answer' if case=='occupied' else '')
         b.command='zsh'
         async def capture(pane,*,styled=False):
             assert styled
@@ -680,8 +680,10 @@ def test_hermes_question_revalidates_and_sends_only_the_confirmed_answer(tmp_pat
             b.screen=b.screen.replace('(3474','(3473')
         answer=await coordinator.answer('%1','peer',view['token'],
             2 if case=='choice' else 0 if case=='occupied' else 4,'answer-once',
-            text=None if case=='choice' else 'custom answer')
-        if case in ('changed','occupied'):
+            text=None if case=='choice' else 'line one\nline two' if case=='newline' else 'custom answer')
+        if case=='newline':
+            assert answer['state']=='refused' and not b.writes
+        elif case in ('changed','occupied'):
             assert answer['state'] in ('changed','refused') and not b.writes
         elif case=='choice':
             assert answer['state']=='sent' and b.writes==[['2']]
