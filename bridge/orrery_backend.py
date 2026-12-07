@@ -2164,14 +2164,20 @@ class SessionBridgeManager:
                     status = 'refused'
                     diagnostics['reason'] = 'target-unavailable'
             reason = None
+            detail = None
             if submit:
                 reason = None if status == 'accepted' else diagnostics.get('reason') or status
-                log_agent_action(message_type, session, status, reason)
+                candidate = diagnostics.get('detail')
+                detail = candidate if isinstance(candidate, str) and re.fullmatch(r'[a-z][a-z-]{0,31}', candidate) else None
+                log_agent_action(message_type, session, status,
+                                 reason + ':' + detail if isinstance(reason, str) and detail else reason)
             ack_payload = dict(type='input-ack', id=ack, paneId=pane_id, status=status)
             # A refusal without its reason reads as silence in the cockpit; the
             # operator needs the same reason the log keeps.
             if reason and isinstance(reason, str):
                 ack_payload['reason'] = reason[:64]
+            if detail:
+                ack_payload['detail'] = detail
             if receipts is not None:
                 receipts[ack] = fingerprint, ack_payload
             await peer.send_json(ack_payload)

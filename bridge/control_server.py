@@ -2424,6 +2424,8 @@ class TmuxControlBridge:
                     process = await foreground(before)
                     key = submission.steer_key(before, process, '')
                     if key is None:
+                        if diagnostics is not None:
+                            diagnostics['detail'] = submission.steer_unavailable(before, process, '')
                         return outcome('refused', 'steer-unavailable')
                     if before.hermes:
                         text = '/steer ' + text

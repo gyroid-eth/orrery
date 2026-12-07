@@ -1118,8 +1118,8 @@ def test_antigravity_steer_defers_proof_to_host(cockpit, status):
         ['steer-prompt', 'Investigate the guard'],
     ]
     if status == 'refused':
-        assert js("promptInput.value===' Investigate the guard '&&!promptRefusal.hidden")
-        assert js('promptRefusalText.textContent') == 'current turn unavailable'
+        assert js("promptInput.value===' Investigate the guard '&&!promptSteerFallback.hidden")
+        assert js("promptSteerFallbackMsg.textContent.includes('Current turn unavailable')")
         assert js("promptSendOptions.ariaDisabled==='false'")
     else:
         assert js("promptInput.value===''&&promptRefusal.hidden")
@@ -1169,14 +1169,18 @@ def test_steer_options_explain_attachments_and_reference_reply(cockpit):
     wait("promptSendOptions.ariaDisabled==='false'")
 
 
-def test_steer_refusal_preserves_draft_without_normal_send_fallback(cockpit):
+def test_steer_refusal_names_the_condition_and_offers_one_click_queue(cockpit):
     js, wait, _ = steer_terminal(cockpit)
     js("""window.replyToSteer=()=>{};
       window.send=packet=>{
         packets.push(packet);
         if(packet.type==='steer-prompt')window.replyToSteer=()=>handle({
-          type:'input-ack',paneId:packet.paneId,id:packet.inputAck,status:'refused',reason:'steer-state-changed'
+          type:'input-ack',paneId:packet.paneId,id:packet.inputAck,status:'refused',
+          reason:'steer-unavailable',detail:'turn-ended'
         });
+        else if(packet.type==='submit-prompt')queueMicrotask(()=>handle({
+          type:'input-ack',paneId:packet.paneId,id:packet.inputAck,status:'accepted'
+        }));
         return true;
       };
       promptInput.value=' Investigate the guard ';promptInput.dispatchEvent(new Event('input'));
@@ -1186,8 +1190,13 @@ def test_steer_refusal_preserves_draft_without_normal_send_fallback(cockpit):
     js('replyToSteer()')
     wait('!promptBusy')
     assert js("packets.find(p=>p.type==='steer-prompt').data") == 'Investigate the guard'
-    assert js("promptInput.value===' Investigate the guard '&&!promptRefusal.hidden")
+    assert js("promptInput.value===' Investigate the guard '")
+    assert js("!promptSteerFallback.hidden && promptSteerFallbackMsg.textContent.includes('the turn already finished')")
     assert js('packets.filter(p=>p.inputAck).map(p=>p.type)') == ['steer-prompt']
+    js('promptSteerFallbackSend.click()')
+    wait("!promptBusy&&packets.some(p=>p.type==='submit-prompt')")
+    assert js("packets.find(p=>p.type==='submit-prompt').data") == ' Investigate the guard '
+    assert js("promptSteerFallback.hidden&&promptInput.value===''")
 
 
 def test_steer_menu_aligns_above_draft_and_respects_reduced_motion(cockpit):

@@ -1206,6 +1206,15 @@
   .unconfirmed .modal-btn{display:grid;place-items:center;padding:6px 8px}
   .unconfirmed .modal-btn svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;
     stroke-linecap:round;stroke-linejoin:round}
+  /* ── a refused current-turn send: name the condition and offer the same
+     draft as a normal queued message without touching the draft ── */
+  .steer-fallback{position:absolute;left:18px;right:18px;bottom:calc(100% + 4px);z-index:6;
+    display:flex;align-items:center;gap:9px;padding:9px 12px;
+    background:linear-gradient(180deg,rgba(122,86,10,.72),rgba(66,48,8,.58));
+    border:1px solid var(--amber);border-radius:8px;
+    box-shadow:0 0 0 1px rgb(var(--theme-accent-rgb) / .3),0 -6px 24px rgba(0,0,0,.4)}
+  .steer-fallback[hidden]{display:none}
+  .steer-fallback .sg-msg{flex:1;font-size:11.5px;color:var(--ink);line-height:1.45}
   /* ── NETWORK view: the telemetry dashboard embedded same-origin ── */
   /* the network view is a workspace, not a dialog — fill the window
      (its overlay drops the generic 11vh top padding) */
@@ -2161,6 +2170,16 @@
                     title="Send the same prompt again" aria-label="Send the same prompt again"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v4h-4"/></svg></button>
             <button class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text modal-btn" id="promptUnconfirmedDismiss" type="button"
                     title="Dismiss: the prompt did not arrive" aria-label="Dismiss: the prompt did not arrive"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6 6 18"/></svg></button>
+          </div>
+          <!-- A current-turn send that the host refused keeps its draft. Name
+               the condition here and make the normal send one click away. -->
+          <div class="steer-fallback" id="promptSteerFallback" hidden>
+            <svg class="notice-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5"/><path d="M12 16.5v.01"/></svg>
+            <span class="sg-msg" id="promptSteerFallbackMsg" role="status"></span>
+            <button class="oc-btn oc-btn--primary oc-btn--s oc-btn--auto oc-btn--text modal-btn primary" id="promptSteerFallbackSend" type="button"
+                    title="Send this draft as a normal queued message" aria-label="Send as queue">Send as queue</button>
+            <button class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text modal-btn" id="promptSteerFallbackDismiss" type="button"
+                    title="Dismiss" aria-label="Dismiss"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6 6 18"/></svg></button>
           </div>
         </div>
       </div>
@@ -13875,6 +13894,10 @@ const promptUnconfirmedAgain=document.getElementById('promptUnconfirmedAgain');
 const promptUnconfirmedDismiss=document.getElementById('promptUnconfirmedDismiss');
 const promptRefusal=document.getElementById('promptRefusal');
 const promptRefusalText=document.getElementById('promptRefusalText');
+const promptSteerFallback=document.getElementById('promptSteerFallback');
+const promptSteerFallbackMsg=document.getElementById('promptSteerFallbackMsg');
+const promptSteerFallbackSend=document.getElementById('promptSteerFallbackSend');
+const promptSteerFallbackDismiss=document.getElementById('promptSteerFallbackDismiss');
 
 /* sent-prompt history: the composer-native equivalent of the TUI's esc-esc
    prompt editing — ↑ recalls a past prompt into the box for editing/resend. */
@@ -14141,9 +14164,9 @@ let unconfirmedSend=null;
 
 function receiveComposerAck(message){
   const pending=composerAcks.get(message.id);
-  if(pending?.paneId===message.paneId){pending.done(message.status,message.reason);return;}
+  if(pending?.paneId===message.paneId){pending.done(message.status,message.reason,message.detail);return;}
   const late=lateAcks.get(message.id);
-  if(late?.paneId===message.paneId)late.done(message.status,message.reason);
+  if(late?.paneId===message.paneId)late.done(message.status,message.reason,message.detail);
 }
 function cancelComposerAcks(){
   for(const pending of [...composerAcks.values()])pending.done('unknown');
@@ -14216,8 +14239,41 @@ function refusalWording(code){
 function refusalLabel(code){
   return refusalWording(code).label;
 }
-function showRefusalNotice(records){
+/* Why the host could not send a current-turn message. The host records the
+   same code with the refusal, so the operator and the log agree. */
+const STEER_DETAIL_WORDING={
+  'pane-missing':'the pane is gone',
+  'editor-missing':'the editor process is not visible',
+  'turn-ended':'the turn already finished',
+  'screen-busy':'the message box is showing a menu or a partial draft',
+  'editor-hidden':'a dialog or prompt is covering the message box',
+  'shell-mode':'Claude is in shell mode',
+  'mcp-preparing':'the editor is still starting',
+  'paste-mode':'the terminal cannot confirm paste safely',
+  'draft-present':'the message box already has text',
+  'draft-hidden':'the terminal did not show the whole draft',
+  'agy-proof':'Antigravity send settings are not verified',
+  'editor-unsupported':'this editor cannot take a current-turn message',
+};
+function steerDetailWording(code){
+  return STEER_DETAIL_WORDING[code]||'';
+}
+function showRefusalNotice(records,steer=false){
   const rows=records.map(record=>({name:record.name,...refusalWording(record.reason)}));
+  const currentTurn=steer||records.some(record=>record.steer);
+  if(currentTurn){
+    // A current-turn refusal is one action away from a normal send: keep the
+    // reason beside the composer and offer the same draft as a queued message.
+    promptRefusal.hidden=true;promptRefusal.title='';promptRefusal.removeAttribute('aria-label');
+    const row=records.find(record=>record.steer)||records[0];
+    const detail=steerDetailWording(row.detail);
+    promptSteerFallbackMsg.textContent=detail?`Current turn unavailable: ${detail}.`:'Current turn unavailable. Send it as a queued message instead.';
+    promptSteerFallback.title=rows.map(item=>item.detail?`${item.name}: ${item.detail}`:item.name).join('\n');
+    promptSteerFallback.setAttribute('aria-label',promptSteerFallback.title);
+    promptSteerFallback.hidden=false;
+    return;
+  }
+  hideSteerFallback();
   const labels=[...new Set(rows.map(row=>row.label))];
   promptRefusalText.textContent=labels.length===1?labels[0]:labels.length===2?labels.join(', '):'not sent';
   const detail=rows.map(row=>`${row.name}: ${row.detail}`).join('\n');
@@ -14225,7 +14281,14 @@ function showRefusalNotice(records){
   promptRefusal.setAttribute('aria-label',detail);
   promptRefusal.hidden=false;
 }
+function hideSteerFallback(){
+  if(promptSteerFallback.hidden)return;
+  promptSteerFallback.hidden=true;
+  promptSteerFallback.title='';
+  promptSteerFallback.removeAttribute('aria-label');
+}
 function hideRefusalNotice(){
+  hideSteerFallback();
   if(promptRefusal.hidden)return;
   promptRefusal.hidden=true;promptRefusal.title='';promptRefusal.removeAttribute('aria-label');
 }
@@ -14237,11 +14300,12 @@ function requestComposerInput(target,message,onLate=null){
     const report=status=>['accepted','sent','refused','completion-mismatch','completion-unverified','paste-unavailable'].includes(status)?status:'unknown';
     // The terminal's own reason code travels with the status so the operator
     // can be told why a send did not happen without reading a log.
-    const answer=(status,reason)=>({status:report(status),reason:typeof reason==='string'&&reason?reason:null});
-    const done=(status,reason)=>{
+    const answer=(status,reason,detail)=>({status:report(status),reason:typeof reason==='string'&&reason?reason:null,
+      detail:typeof detail==='string'&&detail?detail:null});
+    const done=(status,reason,detail)=>{
       clearTimeout(timer);clearTimeout(expiry);
       composerAcks.delete(id);lateAcks.delete(id);
-      resolve(answer(status,reason));
+      resolve(answer(status,reason,detail));
     };
     const timeout=message.type==='submit-prompt'&&targetProgram(target.session)==='agy'?32000:6500;
     timer=setTimeout(()=>{
@@ -14249,8 +14313,8 @@ function requestComposerInput(target,message,onLate=null){
       // Stop waiting, but keep the receipt: a submit that already reached the
       // terminal can still answer late, and that answer is what proves it.
       if(isPrompt&&onLate){
-        const entry={paneId:target.paneId,expiry:0,done:(status,reason)=>{
-          clearTimeout(entry.expiry);lateAcks.delete(id);onLate(answer(status,reason));
+        const entry={paneId:target.paneId,expiry:0,done:(status,reason,detail)=>{
+          clearTimeout(entry.expiry);lateAcks.delete(id);onLate(answer(status,reason,detail));
         }};
         lateAcks.set(id,entry);
         entry.expiry=expiry=setTimeout(()=>lateAcks.delete(id),COMPOSER_ACK_GRACE);
@@ -14406,7 +14470,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
   try{
     release=await beginBackendOperation(records.length>1?'batch send':'send');
     for(const record of records){
-      let status='refused',reason=null,receipt=null,problem='',originalPath=false;
+      let status='refused',reason=null,detail=null,receipt=null,problem='',originalPath=false;
       try{
         let target=await resolveComposerTarget(record,connection);
         const valid=()=>socket===connection&&sameRecipient(record,target)&&composerTargetPresent(target)&&stillValid(target)&&
@@ -14478,7 +14542,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
             if(valid())reply=await requestComposerInput(target,message,onLate);
           }
         }
-        status=reply.status;reason=reply.reason;
+        status=reply.status;reason=reply.reason;detail=reply.detail;
         if(status==='completion-mismatch'){
           status='refused';problem='Terminal selected a different slash command';
         }else if(status==='completion-unverified'){
@@ -14498,7 +14562,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         }
       }finally{
         if(status!=='accepted')receipt?.cancel();
-        results.push({...record,status,reason,receipt,problem,originalPath});
+        results.push({...record,status,reason,detail,steer:Boolean(steerTarget),receipt,problem,originalPath});
         releaseComposerTarget(record.name);
       }
     }
@@ -14705,7 +14769,7 @@ async function sendRemoteTabPrompt(tab,{draft,entries,wantsSteer,documentQuote,b
       setRemoteTabStatus(tab,'offline',msg);
     }
     showToast(msg,true,7000);
-    showRefusalNotice([{name:tab.key,reason:code}]);
+    showRefusalNotice([{name:tab.key,reason:code}],wantsSteer);
   }finally{
     promptBusy=false;promptSteerPending=false;promptInput.readOnly=false;clip.disabled=false;promptCard.refresh();
   }
@@ -14992,6 +15056,17 @@ promptUnconfirmedAgain.addEventListener('click',()=>{
 });
 promptUnconfirmedDismiss.addEventListener('click',()=>{
   hideUnconfirmedSend();
+  promptInput.focus();
+});
+promptSteerFallbackSend.addEventListener('click',()=>{
+  if(promptBusy||!promptInput.value.trim())return;
+  hideRefusalNotice();
+  // Keep the draft, recipients, and any Reader quote; only the delivery
+  // changes from the current turn to a normal queued send.
+  void sendPrompt({delivery:'queue'});
+});
+promptSteerFallbackDismiss.addEventListener('click',()=>{
+  hideSteerFallback();
   promptInput.focus();
 });
 

@@ -237,7 +237,8 @@ def steer_process(view):
     if not root or root['uid'] != os.getuid() or not root['tty'] or root['foreground'] <= 0:
         return None
     executable = Path(root['executable']).name.lower()
-    if root['group'] == root['foreground'] and _editor_process(view.editor, view.process, executable):
+    if (root['group'] == root['foreground']
+            and _editor_process(view.editor, view.process, executable, root['executable'])):
         child = root
     else:
         pids = list(_foreground_editors(view.process, view.editor))
@@ -272,20 +273,50 @@ def read_agy_steer_state(view, *, binary, timeout, env=None):
     return lines[1]
 
 
+def steer_unavailable(view, process, draft):
+    """Name the one condition that blocks a safe current-turn key, if any."""
+    if view is None:
+        return 'pane-missing'
+    if process is None:
+        return 'editor-missing'
+    if not view.running:
+        return 'turn-ended'
+    if (view.waiting or view.selected or view.redrawing or view.scrolled
+            or view.draft_continues or view.dsh_clipped or view.paste_chars is not None):
+        return 'screen-busy'
+    if not view.steer_editor:
+        return 'editor-hidden'
+    if view.bash_mode:
+        return 'shell-mode'
+    if view.mcp_preparing:
+        return 'mcp-preparing'
+    if view.bracketed is False:
+        return 'paste-mode'
+    if view.draft != draft:
+        return 'draft-present'
+    if not view.steer_draft_visible:
+        return 'draft-hidden'
+    if view.editor == 'agy':
+        proof = AGY_STEER_PROOF.fullmatch(view.agy_steer_state)
+        if (not proof or int(proof[1]) != process[0]
+                or not 0 < int(proof[3]) - time.time_ns() // 1_000_000 <= 5000):
+            return 'agy-proof'
+    elif view.editor not in {'codex', 'dsh', 'hermes', 'claude'}:
+        return 'editor-unsupported'
+    return None
+
+
 def steer_key(view, process, draft):
     """Choose a non-interrupting key only for a complete live editor."""
-    if (view is None or process is None or not view.running or not view.steer_editor
-            or view.waiting or view.selected or view.redrawing or view.scrolled
-            or view.draft_continues or view.dsh_clipped or view.paste_chars is not None
-            or view.bash_mode or view.mcp_preparing or view.bracketed is False
-            or view.draft != draft or not view.steer_draft_visible):
+    if steer_unavailable(view, process, draft) is not None:
         return None
     if view.editor == 'agy':
         proof = AGY_STEER_PROOF.fullmatch(view.agy_steer_state)
-        if not proof or int(proof[1]) != process[0] or not 0 < int(proof[3]) - time.time_ns() // 1_000_000 <= 5000:
+        if (not proof or int(proof[1]) != process[0]
+                or not 0 < int(proof[3]) - time.time_ns() // 1_000_000 <= 5000):
             return None
         return 'M-m' if proof[2] == 'queue' else 'C-m'
-    return 'C-m' if view.editor in {'codex', 'dsh', 'hermes', 'claude'} else None
+    return 'C-m'
 
 
 def needs_wrapped_editor(view, text):
@@ -334,7 +365,30 @@ def _process_argv(pid):
     return prefix
 
 
-def _editor_process(editor, pid, executable):
+def _process_executable(pid):
+    """The kernel's executable path, not argv[0] or a mutable symlink name."""
+    if sys.platform == 'linux':
+        try:
+            return os.readlink(f'/proc/{pid}/exe')
+        except OSError:
+            return ''
+    from mobile_input import OSObserver
+
+    try:
+        info = OSObserver().process(pid, terminal=True)
+    except (KeyError, TypeError):
+        return ''
+    return info.get('executable', '') if info else ''
+
+
+def _claude_version_path(path, executable):
+    if not path:
+        return False
+    parts = Path(path).parts
+    return parts[-3:-1] == ('claude', 'versions') and parts[-1] == executable
+
+
+def _editor_process(editor, pid, executable, executable_path=''):
     if executable in EDITOR_EXECUTABLES[editor]:
         return True
     if editor == 'codex' and re.fullmatch(r'codex-(?:aarch64|x86_64)-[\w-]+', executable):
@@ -351,11 +405,11 @@ def _editor_process(editor, pid, executable):
     if not (node or claude_version or editor == 'agy' or editor == 'hermes' and python):
         return False
     if claude_version:
-        if sys.platform == 'linux':
-            try:
-                return os.readlink(f'/proc/{pid}/exe').endswith('/claude/versions/' + executable)
-            except OSError:
-                return False
+        # A version-named binary is Claude only when the kernel path proves it
+        # came from Claude's own versions directory. The version prefix alone
+        # is not enough: this result decides whether keys go to the pane.
+        if _claude_version_path(executable_path or _process_executable(pid), executable):
+            return True
         argv = _process_argv(pid)
         return bool(argv and argv[0].endswith('/claude/versions/' + executable))
     argv = _process_argv(pid)
