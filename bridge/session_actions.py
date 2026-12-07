@@ -16,6 +16,7 @@ PERSONAL_BROWSERS = ("chrome", "brave", "edge")
 NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}\Z")
 REVISION = re.compile(r"[0-9a-f]{64}\Z")
 INSTANCE = re.compile(r"[0-9a-f]{32}\Z")
+MAIL_INSTANCE = re.compile(r"(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\Z")
 REF = {"mail_instance_id", "mail_agent_id"}
 CONVERSATION = ("history_session_id", "harness_kind", "parent_state", "project_key",
                 "permission_managed_launch", "mail_instance_id", "mail_agent_id")
@@ -162,11 +163,13 @@ def action_outcome_pending(status, result, *, path):
 
 
 class SessionActions:
-    def __init__(self, dashboard, *, fresh=False, announce_restart=None, on_session_change=None):
+    def __init__(self, dashboard, *, fresh=False, announce_restart=None, on_session_change=None,
+                 audit=None):
         self.dashboard = dashboard
         self.fresh = fresh
         self.announce_restart = announce_restart
         self.on_session_change = on_session_change
+        self.audit = audit
         self.active = {}
         self._forwarded_changes = Counter()
         self.restart_ids = {}
@@ -450,10 +453,14 @@ class SessionActions:
             return result
         except Refused as error:
             before = error.launch_before or before
+            if action == "exit" and error.stage == "check" and self.audit is not None:
+                self.audit("exit", name, "refused", str(error))
             result = dict(ok=False, error=str(error), stage=error.stage, stopped=error.stopped,
                           resume_confirmation_pending=error.pending)
             return result
         except (OSError, ClientError, TimeoutError, KeyError, TypeError, ValueError):
+            if action == "exit" and self.audit is not None:
+                self.audit("exit", name, "refused", "Could not verify the session in Telemetry")
             return dict(ok=False, error="Could not verify the session in Telemetry", stage="check")
         finally:
             phase = self.active[name]
@@ -504,7 +511,7 @@ ACTIONS_KEY = web.AppKey("session_actions", SessionActions)
 def _desktop_ref(body):
     ref = {key:body[key] for key in REF if key in body}
     if ref and (set(ref) != REF or not isinstance(ref["mail_instance_id"], str)
-                or INSTANCE.fullmatch(ref["mail_instance_id"]) is None
+                or MAIL_INSTANCE.fullmatch(ref["mail_instance_id"]) is None
                 or type(ref["mail_agent_id"]) is not int or ref["mail_agent_id"] < 1):
         raise ValueError("Invalid Mail identity")
     return ref
@@ -550,6 +557,7 @@ async def desktop_action(request):
 
 async def desktop_exit(request):
     service = request.app[ACTIONS_KEY]
+    name = None
     try:
         body = await _body(request)
         name = body.get("session")
@@ -569,7 +577,12 @@ async def desktop_exit(request):
         if not isinstance(name, str) or NAME.fullmatch(name) is None:
             raise ValueError("Invalid session name")
     except (ValueError, TypeError, ClientError, OSError, TimeoutError, KeyError) as error:
-        return _http_result(dict(ok=False, error=message(str(error)) or "Could not verify the session"))
+        reason = message(str(error)) or "Could not verify the session"
+        # The request never reached Telemetry, so dashboard_request could not
+        # write its usual audit line. Keep the refusal with its reason here.
+        if service.audit is not None:
+            service.audit("exit", name if isinstance(name, str) else None, "refused", reason)
+        return _http_result(dict(ok=False, error=reason))
     result = await service.run(name, "exit", ref=ref, api=0, history=history,
                                desktop_expected={"session_action_revision":expected} if expected else None)
     # The desktop already keeps the row/tab while waiting and reports a slow roster.

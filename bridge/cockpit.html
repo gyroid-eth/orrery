@@ -564,6 +564,9 @@
   .roster-bulkbar[hidden]{display:none}
   .bulk-count{font-size:calc(var(--left-text-size,13px) * 10 / 13);letter-spacing:.02em;color:var(--ink-dim)}
   .bulk-exit{letter-spacing:0;text-transform:none}
+  #rosterBulkExit{display:inline-grid;place-items:center}
+  #rosterBulkExit>span,#rosterBulkExit::after{grid-area:1/1}
+  #rosterBulkExit::after{content:attr(data-confirm);visibility:hidden}
   .bulk-exit.arm{background:var(--amber);color:#1b1308;animation:bulkarm .72s ease-in-out infinite}
   .bulk-exit:disabled{cursor:wait;animation:none}
   .bulk-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
@@ -2085,7 +2088,7 @@
             <span class="bulk-count" id="rosterBulkCount" aria-live="polite">0 selected</span>
             <span class="bulk-actions">
               <button class="oc-btn oc-btn--standard oc-btn--s oc-btn--auto oc-btn--text bulk-exit" id="rosterBulkMessage" type="button" disabled>Message</button>
-              <button class="oc-btn oc-btn--primary oc-btn--s oc-btn--auto oc-btn--text bulk-exit" id="rosterBulkExit" type="button">Exit</button>
+              <button class="oc-btn oc-btn--primary oc-btn--s oc-btn--auto oc-btn--text bulk-exit" id="rosterBulkExit" type="button" data-confirm=""><span id="rosterBulkExitLabel">Exit</span></button>
               <button class="oc-btn oc-btn--standard oc-btn--s bulk-exit bulk-reboot" id="rosterBulkReboot" type="button" title="Reboot" aria-label="Reboot" data-icon="reboot"><span id="rosterBulkRebootLabel" hidden></span></button>
             </span>
           </div>
@@ -7898,6 +7901,7 @@ const rosterSelectBtn=document.getElementById('rosterSelectBtn');
 const rosterBulkBar=document.getElementById('rosterBulkBar');
 const rosterBulkCount=document.getElementById('rosterBulkCount');
 const rosterBulkExit=document.getElementById('rosterBulkExit');
+const rosterBulkExitLabel=document.getElementById('rosterBulkExitLabel');
 const rosterBulkMessage=document.getElementById('rosterBulkMessage');
 const rosterBulkReboot=document.getElementById('rosterBulkReboot');
 const rosterBulkRebootLabel=document.getElementById('rosterBulkRebootLabel');
@@ -8056,7 +8060,9 @@ function updateRosterBulkUI(){
   setHidden(rosterBulkBar,count===0);
   setHidden(rosterSelectHint,count!==0);
   setText(rosterBulkCount,`${count} selected`);
-  setText(rosterBulkExit,bulkActionBusy==='exit'?'Exiting…':
+  // Reserve the armed label's width before arming so the button cannot move.
+  rosterBulkExit.dataset.confirm=`Confirm Exit (${exitCount})`;
+  setText(rosterBulkExitLabel,bulkActionBusy==='exit'?'Exiting…':
     bulkActionArmed==='exit'?`Confirm Exit (${exitCount})`:'Exit');
   const rebootLabel=bulkActionBusy==='reboot'?'Rebooting…':
     bulkActionArmed==='reboot'?`Confirm Reboot (${count})`:'';

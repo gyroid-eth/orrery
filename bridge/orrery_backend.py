@@ -7359,7 +7359,8 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
                                        path, payload, timeout=timeout)
     actions = SessionActions(session_dashboard, fresh=isinstance(app[TMUX_BIN_KEY], FreshTargetBoundary),
                              announce_restart=lambda event: announce_session_restart(app, event),
-                             on_session_change=rotation.session_changed)
+                             on_session_change=rotation.session_changed,
+                             audit=log_agent_action)
     app[ACTIONS_KEY] = actions
     session_controls = MobileSessions(actions, lambda: coordinator.enabled,
                                      saved_generation=mobile_access.saved_send_generation)
