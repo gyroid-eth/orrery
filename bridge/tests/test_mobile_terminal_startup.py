@@ -16,8 +16,12 @@ PROBE = f"""import json,sys
 sys.path.insert(0,{str(BRIDGE)!r})
 import orrery_backend as backend
 backend.resolve_tmux_bin=lambda value: 'isolated-unused-tmux'
+class App(dict):
+    def __init__(self,**settings):
+        super().__init__(**settings)
+        self.on_cleanup=[]
 def app(tmux_bin,*,mobile_input_enabled,**_other_settings):
-    return {{'enabled':mobile_input_enabled,'project':backend.configured_value((), 'project_key')}}
+    return App(enabled=mobile_input_enabled,project=backend.configured_value((), 'project_key'))
 backend.create_app=app
 backend.web.run_app=lambda app,**kwargs: print(json.dumps(app))
 raise SystemExit(backend.main(sys.argv[1:]))
@@ -29,7 +33,8 @@ def environment(tmp_path, config='{}'):
     (home / '.orrery').mkdir(parents=True)
     if config is not None:
         (home / '.orrery/config.json').write_text(config)
-    env = {'HOME': str(home), 'PATH': os.environ['PATH'], 'PYTHONDONTWRITEBYTECODE': '1'}
+    env = {'HOME': str(home), 'AGENTSTACK_HOME': str(home / '.agentstack'),
+           'PATH': os.environ['PATH'], 'PYTHONDONTWRITEBYTECODE': '1'}
     if os.environ.get('PYTHONPATH'):
         env['PYTHONPATH'] = os.environ['PYTHONPATH']
     return env
