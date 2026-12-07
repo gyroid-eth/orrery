@@ -8889,16 +8889,17 @@ function showAgentDetail(el){
     else agentDetail.hidden=true;
     return;
   }
-  const a=currentAgentNamed(el&&el.dataset.agent);
-  if(!a){hideAgentDetail(el,true);return;}
+  const peerDetail=el&&el.__ocPeerDetail;
+  const a=peerDetail?null:currentAgentNamed(el&&el.dataset.agent);
+  if(!a&&!peerDetail){hideAgentDetail(el,true);return;}
   const mini=isMiniDetailAnchor(el);
   if(mini&&(!el.isConnected||detailGraph.hasAttribute('hidden')))return;
-  if(rosterEditor.isEditing(a.name)||el.matches('.filtered-out,.folded-out')){hideAgentDetail(el);return;}
+  if(!peerDetail&&(rosterEditor.isEditing(a.name)||el.matches('.filtered-out,.folded-out'))){hideAgentDetail(el);return;}
   if(detailAnchor!==el)clearTimeout(detailHideTimer);
   detailAnchor=el;
-  const row=rosterRowsByName.get(a.name);
+  const row=peerDetail?null:rosterRowsByName.get(a.name);
   const hiddenChildren=row?.folded?rosterRows.slice(row.index+1,row.end).map(child=>child.name):[];
-  const detailModel=agentDetailModel(a,hostPlatform.home_dir,hiddenChildren,permissionApi,
+  const detailModel=peerDetail||agentDetailModel(a,hostPlatform.home_dir,hiddenChildren,permissionApi,
     bulkActionBusy||permissionChangeBusy,pendingAgentAction(a.name));
   const html=agentDetailHTML(detailModel,mini);
   const focused=agentDetail.contains(document.activeElement)?document.activeElement:null;
@@ -8906,7 +8907,9 @@ function showAgentDetail(el){
     ?(focused.matches('.effort-reset')?'reset':'range'):null;
   const mount=mini?detailGraphDivider:el;
   agentDetail.toggleAttribute('data-mini-dock',mini);
-  if(mount.nextElementSibling!==agentDetail)mount.after(agentDetail);
+  if(peerDetail&&!mini){
+    if(agentDetail.previousElementSibling!==detailGraphDivider)detailGraphDivider.after(agentDetail);
+  }else if(mount.nextElementSibling!==agentDetail)mount.after(agentDetail);
   // Move the anchor/card above, but keep the live range node when a pointer
   // drag is in progress. Replacing it would emit a premature change.
   const dragging=Boolean(agentDetail.querySelector('.effort-control[data-effort-dragging]'));
@@ -8925,15 +8928,28 @@ function showAgentDetail(el){
     else if(focused&&focused!==agentDetail&&(!replacement||replacement.disabled))el.focus({preventScroll:true});
     else replacement?.focus({preventScroll:true});
   }
-  const portrait=mini&&agentDetail.querySelector('.agent-detail-dock-portrait');
+  const portrait=mini&&a&&agentDetail.querySelector('.agent-detail-dock-portrait');
   if(portrait){
     const avatar=conversationAvatar(a.name,'',portrait.firstElementChild);
     if(avatar!==portrait.firstElementChild)portrait.appendChild(avatar);
   }
   if(agentDetail.contains(focused)&&focused!==document.activeElement)focused.focus({preventScroll:true});
   setHidden(agentDetail,false);positionAgentDetail(el);
-  if(detailModel.desktopNotify)void loadDesktopNotify(a.name);
-  if(a.permission_controls||permissionCli(a))loadPermissionApi();
+  if(detailModel.desktopNotify&&a)void loadDesktopNotify(a.name);
+  if(a&&(a.permission_controls||permissionCli(a)))loadPermissionApi();
+}
+/* Remote roster rows use the same card as local rows. The row carries the
+   model; fields a peer cannot expose are absent from it, so the shared
+   renderer omits those items instead of painting blanks. */
+function bindPeerAgentDetail(el,model){
+  if(!el||!model)return;
+  el.__ocPeerDetail=model;
+  if(el.__ocPeerDetailBound)return;
+  el.__ocPeerDetailBound=true;
+  el.addEventListener('mouseenter',()=>showAgentDetail(el));
+  el.addEventListener('mouseleave',()=>{if(detailAnchor===el)scheduleAgentDetailHide(el);});
+  el.addEventListener('focusin',()=>showAgentDetail(el));
+  el.addEventListener('focusout',()=>{if(detailAnchor===el)scheduleAgentDetailHide(el);});
 }
 function hideAgentDetail(el,force=false){
   if(detailAnchor!==el)return;
@@ -8966,7 +8982,7 @@ function agentDetailHasFocus(el){
 function scheduleAgentDetailHide(el){
   clearTimeout(detailHideTimer);
   detailHideTimer=setTimeout(()=>{
-    if(!currentAgentNamed(el&&el.dataset.agent)){hideAgentDetail(el,true);return;}
+    if(!(el&&el.__ocPeerDetail)&&!currentAgentNamed(el&&el.dataset.agent)){hideAgentDetail(el,true);return;}
     if(agentDetail.querySelector('.effort-control[data-effort-dragging]'))return;
     if(!agentDetailHasFocus(el)&&!el.matches(':hover')&&!agentDetail.matches(':hover'))hideAgentDetail(el);
   },160);
@@ -11700,6 +11716,7 @@ window.OC=Object.freeze({
     openRemoteAgentTab:(agent,machine)=>openRemoteAgentTab(agent,machine),
     openMailForParty:party=>openPeerMailForParty(party),
     composeMailToParty:(party,options)=>composePeerMailToParty(party,options),
+    bindPeerAgentDetail:(el,model)=>bindPeerAgentDetail(el,model),
     registerAgentsRenderer:renderer=>{
       peerAgentsRenderer=renderer||null;
       if(peerAgentsRenderer&&typeof peerAgentsRenderer.render==='function'){

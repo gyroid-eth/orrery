@@ -227,14 +227,14 @@ def test_preview_gate_disabled_and_demo_behavior():
     assert data["allowed"] == ["mail_open", "mail_send"]
 
 
-def test_styles_include_soft_nebula_tones_collapsible_groups_and_wrap_safely():
+def test_styles_include_soft_nebula_tones_collapsible_groups_and_remote_affordances():
     css = run_node("console.log(JSON.stringify(A.ROSTER_CSS));")
     assert ".peer-machine-group" in css
     assert ".peer-machine-header" in css
     assert ".peer-machine-body[hidden]{display:none;}" in css
     assert ".agent.peer-agent" in css
-    assert ".roster-context" in css
-    assert ".agent-detail-meter" in css
+    assert ".peer-actions" in css
+    assert ".peer-action" in css and "opacity:0" in css
     assert ".agent.peer-agent.is-offline" in css
     # Exact Soft Nebula palette for Dark & Light themes.
     for token in (
@@ -249,18 +249,17 @@ def test_styles_include_soft_nebula_tones_collapsible_groups_and_wrap_safely():
         "--cloud-ink:#91325a",
     ):
         assert token in css, token
-    # Machine names and secondary metadata wrap cleanly; agent names truncate on one line with ellipsis.
-    cname_css = css.split(".agent.peer-agent .cname{", 1)[1].split("}", 1)[0]
-    assert "overflow:hidden;" in cname_css
-    assert "text-overflow:ellipsis;" in cname_css
-    assert "white-space:nowrap;" in cname_css
+    # Machine names and secondary metadata may wrap; the shared roster CSS owns
+    # the one-line name and role rules, so this module must not override them.
     assert "text-overflow:clip" in css
     assert "text-overflow:ellipsis" in css
     assert "white-space:normal" in css
     assert "overflow-wrap:anywhere" in css
-    assert "@media (max-width:560px)" in css
-    assert "@media (max-width:380px)" in css
-    assert ".peer-local-badge" in css
+    assert ".agent.peer-agent .cname{" not in css
+    assert ".agent.peer-agent .crow1{" not in css
+    assert ".agent.peer-agent .roster-role{" not in css
+    assert ".agent.peer-agent .roster-runtime{" not in css
+    assert ".agent .peer-local-badge" in css
     # Option C borderless typographic machine header + hidden-at-rest chevron.
     assert ".peer-machine-header{" in css
     header_css = css.split(".peer-machine-header{", 1)[1].split("}", 1)[0]
@@ -281,9 +280,11 @@ def test_styles_include_soft_nebula_tones_collapsible_groups_and_wrap_safely():
     assert "border-right-color:var(--peer-ring-color" in motion_css
     assert "box-shadow:" in motion_css and "--peer-ring-color" in motion_css.split("box-shadow:", 1)[1]
     assert "var(--amber" not in motion_css and "--theme-accent-rgb" not in motion_css
-    # Pinned remote card + machine badge + pin-toggle styles.
-    assert ".agent.peer-agent .pin-toggle{" in css
+    # Pinned remote card + machine badge + shared quiet actions.
+    assert ".agent.peer-agent .pin-toggle{" not in css
     assert ".agent.peer-agent .peer-pinned-machine{" in css
+    assert ".agent.peer-agent .peer-action[" not in css
+    assert ".agent.peer-agent .peer-actions[hidden]{display:none;}" in css
 
 
 def test_fold_state_storage_is_default_collapsed_and_failsafe():
@@ -353,10 +354,21 @@ body{
   background:#111;color:#eee;font-family:sans-serif
 }
 #roster{width:340px}
-.agent{display:grid;grid-template-columns:34px minmax(0,1fr);gap:10px;padding:6px;position:relative}
-.agent > .medal{position:relative;width:34px;height:34px}
-.agent > .medal .ring{position:absolute;inset:-2px;border-radius:50%;border:1.5px solid var(--hair)}
-.agent.sel > .medal .ring{border-color:var(--amber)}
+.roster .scroll{display:flex;flex-direction:column;gap:2px}
+.agent{
+  position:relative;display:grid;grid-template-columns:34px minmax(0,1fr);align-items:center;gap:10px;
+  flex:none;min-height:55px;margin-inline-start:var(--roster-indent,0px);
+  padding:6px 24px 6px 6px;border-radius:8px;cursor:pointer;
+}
+.agent:hover{background:rgb(var(--theme-ink-rgb,255 255 255) / .05)}
+.agent:is(.filtered-out,.folded-out){display:none}
+.agent > .medal{width:34px;height:34px}
+.medal{position:relative;width:46px;height:46px}
+.medal .ring{position:absolute;inset:-3px;border-radius:50%;border:1.5px solid var(--hair)}
+.agent > .medal .ring{inset:-2px}
+.medal .face{position:absolute;inset:0;border-radius:50%;overflow:hidden;display:grid;place-items:center;font-family:var(--serif);font-size:18px;background:#24282f;box-shadow:0 0 0 2px var(--hair)}
+.medal .face .ini{position:relative;z-index:1}
+.medal .face img{position:absolute;inset:0;z-index:2;width:100%;height:100%;object-fit:cover}
 .roster-motion-ring{display:none}
 .agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{
   display:block;position:absolute;inset:-2px;border:1.5px solid transparent;border-radius:50%;
@@ -365,14 +377,69 @@ body{
 }
 .cbody{min-width:0;display:flex;flex-direction:column;gap:3px}
 .crow1{display:flex;align-items:baseline;gap:8px}
-.cname{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.agent .crow1{align-items:center;gap:2px}
+.cname{font-family:var(--serif);font-size:16px;font-weight:500;letter-spacing:.01em;line-height:1;color:var(--ink);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.roster-role{font:13px/1.3 var(--rail-sans);color:var(--ink-dim);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.roster-role[hidden]{display:none}
+.roster-stall{font:9.5px/1.3 var(--mono);color:var(--amber);letter-spacing:.08em}
+.roster-stall[hidden]{display:none}
+.roster-runtime{display:flex;align-items:center;gap:7px;min-width:0;font:11px/1.3 var(--rail-sans);color:var(--ink-dim)}
+.roster-runtime[hidden],.roster-context[hidden],.roster-model[hidden]{display:none}
+.roster-model{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.roster-context{display:flex;align-items:center;flex:0 1 64px;min-width:42px;gap:5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.roster-context .agent-detail-meter{min-width:16px}
+.agent-detail-meter{flex:1;height:4px;border-radius:3px;overflow:hidden;background:rgb(var(--theme-accent-rgb) / .18)}
+.agent-detail-meter i{display:block;height:100%;border-radius:3px;background:var(--amber)}
+.agent-detail-meter.hot i{background:var(--theme-status-alert,#d2685e)}
+.agent-status{position:absolute;right:11px;top:50%;translate:0 -50%;width:7px;height:7px;border-radius:50%;border:1px solid var(--ink-dim)}
+.agent.working .agent-status{background:var(--ink-dim)}
+.agent.ask .agent-status,.agent.question .agent-status{background:var(--theme-status-alert,#ff6a5d);border-color:var(--theme-status-alert,#ff6a5d)}
+.agent.stalled .agent-status{background:var(--amber);border-color:var(--amber)}
+.agent:not(.pinned):is(:hover,:focus-within) .agent-status,.agent.pinned .agent-status{opacity:0}
+.oc-btn{display:inline-grid;place-items:center;min-width:24px;min-height:24px;padding:0;border:0;background:transparent;color:inherit;box-sizing:border-box}
+.roster-fold{display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:18px;min-height:24px;padding:0 2px;border:0;border-radius:4px;background:transparent;color:var(--ink-dim);cursor:pointer}
+.roster-fold[hidden]{display:none}
+.name-copy{align-self:center;flex:none;width:18px;height:18px;display:grid;place-items:center;padding:0;border:0;border-radius:4px;background:transparent;color:var(--ink-faint);opacity:0;cursor:copy}
+.agent:hover .name-copy,.name-copy:focus-visible{opacity:1}
+.pin-toggle{position:absolute;right:0;top:50%;translate:0 -50%;width:24px;height:24px;display:grid;place-items:center;padding:0;border:0;border-radius:5px;background:transparent;color:var(--ink-faint);opacity:0;cursor:pointer}
+.agent:hover .pin-toggle,.agent:focus-within .pin-toggle{opacity:1;background:rgb(var(--theme-ink-rgb,255 255 255) / .06);color:var(--ink)}
+.agent.pinned .pin-toggle{opacity:1;color:var(--ink)}
 </style></head><body>
-<div id="roster"><div class="scroll">
-<div class="agent" data-name="Atlas" data-agent="Atlas"><div class="medal"><div class="ring"><span class="roster-motion-ring" aria-hidden="true"></span></div></div><div class="cbody"><div class="crow1"><span class="cname">Atlas</span></div></div></div>
-<div class="agent" data-name="Beacon" data-agent="Beacon"><div class="medal"><div class="ring"><span class="roster-motion-ring" aria-hidden="true"></span></div></div><div class="cbody"><div class="crow1"><span class="cname">Beacon</span></div></div></div>
-<div class="agent" data-name="HorizonPlannerAlpha" data-agent="HorizonPlannerAlpha"><div class="medal"><div class="ring"><span class="roster-motion-ring" aria-hidden="true"></span></div></div><div class="cbody"><div class="crow1"><span class="cname">HorizonPlannerAlpha</span></div></div></div>
+<div id="roster"><div class="scroll" id="rosterScroll">
 <div class="roster-past" id="rosterPast" hidden></div>
 </div></div>
+<script>
+var LOCAL_ROWS = [
+  { name: 'Atlas', role: 'Orchestrator', model: 'claude-sonnet', ctx: 42, state: 'working' },
+  { name: 'Beacon', role: 'Keyboard review', model: 'gpt-6-codex', ctx: 38, state: 'waiting' },
+  { name: 'HorizonPlannerAlpha', role: 'Release coordination and verification lead', model: 'claude-sonnet-4-6', ctx: 62, state: 'working' },
+  { name: 'WorkerAlphaLong', role: 'Release coordination and verification lead', model: 'claude-sonnet-4-6', ctx: 48, state: 'working' },
+];
+(function(){
+  var scroll = document.getElementById('rosterScroll');
+  var past = document.getElementById('rosterPast');
+  LOCAL_ROWS.forEach(function(spec){
+    var el = document.createElement('div');
+    el.className = 'agent';
+    el.dataset.name = spec.name;
+    el.dataset.agent = spec.name;
+    el.innerHTML = '<div class="medal"><div class="ring"><span class="roster-motion-ring" aria-hidden="true"></span></div>'
+      + '<div class="face"><span class="ini">' + spec.name.charAt(0) + '</span><img alt="" referrerpolicy="no-referrer"></div>'
+      + '<span class="provider-badge" hidden><img class="provider-logo" alt=""></span></div>'
+      + '<div class="cbody"><div class="crow1"><span class="cname">' + spec.name + '</span>'
+      + '<button class="oc-btn oc-btn--quiet oc-btn--s roster-fold" type="button" aria-label="Expand agent" hidden></button>'
+      + '<button class="oc-btn oc-btn--quiet oc-btn--s name-copy" type="button" aria-label="Copy name">&#10697;</button></div>'
+      + '<span class="roster-role">' + spec.role + '</span><span class="roster-stall" hidden>STALLED</span>'
+      + '<span class="roster-runtime"><span class="roster-model">' + spec.model + '</span>'
+      + '<span class="roster-context" role="meter" aria-label="Context usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + spec.ctx + '">'
+      + '<span class="agent-detail-meter"><i style="width:' + spec.ctx + '%"></i></span><span aria-hidden="true">' + spec.ctx + '%</span></span></span></div>'
+      + '<span class="agent-status" role="img" aria-label="' + spec.state + '"></span>'
+      + '<button class="oc-btn oc-btn--quiet oc-btn--s pin-toggle" type="button" aria-label="Pin agent">&#128204;</button>';
+    if(spec.state === 'working') el.classList.add('working');
+    scroll.insertBefore(el, past);
+  });
+})();
+</script>
 <script src="peer_fixture.js"></script>
 <script>
 const params = new URLSearchParams(location.search);
@@ -383,7 +450,7 @@ if (params.get('icon_stub') === '1') {
 }
 const roster = document.getElementById('roster');
 const past = document.getElementById('rosterPast');
-const localAgents = [{name: 'Atlas'}, {name: 'Beacon'}, {name: 'HorizonPlannerAlpha'}];
+const localAgents = LOCAL_ROWS.map(row => ({name: row.name}));
 if (params.get('pinned')) {
   localStorage.setItem('oc-pinned-agents', params.get('pinned'));
 }
@@ -429,6 +496,19 @@ window.OC = {
             { mail_instance_id: 'inst-alpha', agent_id: '12', name: 'Turing', isLocal: false, shareable: true, running: true, act_state: 'wait', provider: 'openai', model: 'codex-default', ctx_used: 72, annot: { role: 'Reviewer' }, presence_observed: false, address_confirmation: { status: 'confirmed' } },
             { mail_instance_id: 'inst-beta', agent_id: '21', name: 'Noether', isLocal: false, shareable: true, running: false, act_state: 'idle', provider: 'google', model: 'gemini-pro', annot: { role: 'Archivist' }, address_confirmation: { status: 'expired' } },
             { mail_instance_id: 'inst-gamma', agent_id: '31', name: 'Lovelace', isLocal: false, shareable: true, running: false, act_state: 'idle', provider: 'anthropic', model: 'claude-haiku', annot: { role: 'Standby' }, address_confirmation: { status: 'confirmed' } },
+          ],
+        });
+      }
+      if (params.get('row_parity') === '1') {
+        OrreryPeerFixture.setLiveSnapshot({
+          synthetic: false,
+          machines: [
+            { id: 'inst-local', mail_instance_id: 'inst-local', name: 'Studio', slug: 'studio', glyph: '\u25C6', tone_token: 'local', isLocal: true, shareable: true },
+            { id: 'inst-alpha', mail_instance_id: 'inst-alpha', name: 'AlphaNode', slug: 'alphanode', glyph: '\u25B2', tone_token: 'peer-a', isLocal: false, shareable: true, connection: { state: 'connected' } },
+          ],
+          agents: [
+            { mail_instance_id: 'inst-alpha', agent_id: '71', name: 'WorkerAlphaLong', isLocal: false, shareable: true, running: true, act_state: 'work', provider: 'anthropic', model: 'claude-sonnet-4-6', ctx_used: 48, annot: { role: 'Release coordination and verification lead' }, address_confirmation: { status: 'confirmed' } },
+            { mail_instance_id: 'inst-alpha', agent_id: '72', name: 'TuringRemote', isLocal: false, shareable: true, running: true, act_state: 'wait', provider: 'openai', model: 'gpt-6-codex', ctx_used: 71, annot: { role: 'Reviewer' }, address_confirmation: { status: 'confirmed' } },
           ],
         });
       }
@@ -539,6 +619,49 @@ try {
   document.body.setAttribute('data-pinned-store', localStorage.getItem('oc-pinned-agents') || '');
   document.body.setAttribute('data-fold-store', localStorage.getItem('oc-peer-roster-folds') || '');
   document.body.setAttribute('data-fold-opened-tab', window.__foldOpenedTab ? 'true' : 'false');
+  if (params.get('measure_parity') === '1') {
+    const localRow = document.querySelector('.agent[data-name="WorkerAlphaLong"]');
+    const remoteRow = [...document.querySelectorAll('.agent.peer-agent')]
+      .find(row => (row.querySelector('.cname')?.textContent || '') === 'WorkerAlphaLong');
+    const geo = row => {
+      const rect = element => {
+        if (!element) return null;
+        const box = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return {
+          width: box.width, height: box.height, left: box.left, right: box.right, top: box.top,
+          opacity: style.opacity, display: style.display, whiteSpace: style.whiteSpace,
+        };
+      };
+      const name = row.querySelector('.cname');
+      const role = row.querySelector('.roster-role');
+      const model = row.querySelector('.roster-model');
+      const context = row.querySelector('.roster-context');
+      const action = row.querySelector('.peer-action');
+      return {
+        row: rect(row),
+        medal: rect(row.querySelector('.medal')),
+        name: { ...rect(name), text: name?.textContent || '', scrollWidth: name?.scrollWidth || 0, clientWidth: name?.clientWidth || 0 },
+        role: { ...rect(role), text: role?.textContent || '' },
+        cbody: rect(row.querySelector('.cbody')),
+        crow: rect(row.querySelector('.crow1')),
+        runtime: rect(row.querySelector('.roster-runtime')),
+        model: { ...rect(model), text: model?.textContent || '' },
+        context: { ...rect(context), text: context?.textContent || '' },
+        actions: rect(row.querySelector('.peer-actions')),
+        action: rect(action),
+        copy: rect(row.querySelector('.name-copy')),
+        hasSeparateBody: Boolean(row.querySelector('.peer-body,.peer-crow,.peer-name,.peer-role,.peer-trail')),
+      };
+    };
+    const rosterHost = document.getElementById('roster');
+    const metrics = { local: geo(localRow), remote: geo(remoteRow), narrow: null };
+    rosterHost.style.width = '260px';
+    void rosterHost.offsetWidth;
+    metrics.narrow = { local: geo(localRow), remote: geo(remoteRow) };
+    rosterHost.style.width = '340px';
+    document.body.setAttribute('data-parity-metrics', JSON.stringify(metrics));
+  }
   if (params.get('measure_tree') === '1') {
     const hostBBody = document.querySelector('[data-peer-machine-body="inst-host-b"]');
     const rows = hostBBody ? [...hostBBody.querySelectorAll('.agent.peer-agent')].map(el => ({
@@ -886,7 +1009,7 @@ def test_demo_mode_renders_masked_groups_and_disabled_removes_all(tmp_path):
             row for row in by_attr(doc_off, "data-name")
             if has_class(row, "agent")
         ]
-        assert len(local_rows) == 3, query
+        assert len(local_rows) == 4, query
         assert by_attr(doc_off, "data-peer-error") == [], query
 
 
@@ -1264,39 +1387,88 @@ def test_cockpit_wiring_unifies_remote_rings_and_preserves_local_amber_and_pin_b
     assert "rosterEl.querySelectorAll(':scope > .agent').forEach(el=>el.classList.toggle('pinned-boundary',el===lastPinned));" in cockpit_html
 
 
-def test_remote_agent_name_css_enforces_single_line_ellipsis():
+@pytest.mark.skipif(not CHROME, reason="set ORRERY_CHROME or install chromium")
+def test_remote_rows_share_local_row_geometry_and_hide_actions_at_rest(tmp_path):
+    doc = parse_html(
+        dump_dom(
+            tmp_path,
+            "?peer_preview=1&row_parity=1&click_machine=inst-alpha&measure_parity=1",
+            profile_name="row-parity",
+        )
+    )
+    body = doc.find_all(lambda n: n.tag == "body")[0]
+    assert by_attr(doc, "data-peer-error") == []
+    metrics = json.loads(body.attrs["data-parity-metrics"])
+    local, remote = metrics["local"], metrics["remote"]
+
+    # Same row, portrait, and line boxes as a local agent card.
+    assert abs(local["row"]["height"] - remote["row"]["height"]) <= 1
+    assert abs(local["medal"]["width"] - remote["medal"]["width"]) <= 0.5
+    assert abs(local["medal"]["height"] - remote["medal"]["height"]) <= 0.5
+    local_medal_offset = local["medal"]["top"] - local["row"]["top"]
+    remote_medal_offset = remote["medal"]["top"] - remote["row"]["top"]
+    assert abs(local_medal_offset - remote_medal_offset) <= 0.5
+    assert abs(local["runtime"]["left"] - remote["runtime"]["left"]) <= 0.5
+    assert abs(local["model"]["left"] - remote["model"]["left"]) <= 0.5
+
+    # The long name fits on one line at the normal rail width, and the role is
+    # a single ellipsised line instead of wrapping into the runtime row.
+    for row in (local, remote):
+        assert row["name"]["text"] == "WorkerAlphaLong"
+        assert row["name"]["scrollWidth"] <= row["name"]["clientWidth"] + 1
+        assert row["role"]["text"] == "Release coordination and verification lead"
+        assert row["role"]["whiteSpace"] == "nowrap"
+        assert row["role"]["height"] <= 20
+        assert row["model"]["text"] == "claude-sonnet-4-6"
+        assert "48%" in row["context"]["text"]
+
+    # Mail actions use the local quiet-action slot: hidden at rest, same
+    # vertical box as the local copy control, and no separate remote body.
+    assert remote["action"] is not None
+    assert float(remote["action"]["opacity"]) == 0
+    assert float(local["copy"]["opacity"]) == 0
+    assert abs(local["copy"]["height"] - remote["action"]["height"]) <= 0.5
+    assert remote["hasSeparateBody"] is False
+
+    # Narrowing the rail truncates both names the same way but keeps the role
+    # on one line and the shared row boxes identical.
+    narrow_local, narrow_remote = metrics["narrow"]["local"], metrics["narrow"]["remote"]
+    for row in (narrow_local, narrow_remote):
+        assert row["role"]["whiteSpace"] == "nowrap"
+        assert row["role"]["height"] <= 20
+    assert abs(narrow_local["row"]["height"] - narrow_remote["row"]["height"]) <= 3
+    assert abs(narrow_local["name"]["left"] - narrow_remote["name"]["left"]) <= 0.5
+
+
+def test_remote_rows_reuse_shared_row_typography_and_keep_full_names():
     css = run_node("console.log(JSON.stringify(A.ROSTER_CSS));")
+    source = PEER_AGENTS.read_text(encoding="utf-8")
+    cockpit_html = (BRIDGE / "cockpit.html").read_text(encoding="utf-8")
 
-    crow_css = css.split(".agent.peer-agent .crow1{", 1)[1].split("}", 1)[0]
-    assert "min-width:0" in crow_css
-    assert "flex-wrap:nowrap" in crow_css
-    assert "flex-wrap:wrap" not in crow_css
-    assert "overflow-wrap:anywhere" not in crow_css
+    # One row implementation: the shared local classes, no peer-only body,
+    # name, role, or trail wrappers.
+    for shared in ("cbody", "crow1", "cname", "roster-role", "roster-runtime",
+                   "roster-model", "roster-context", "agent-status", "pin-toggle"):
+        assert shared in source, shared
+    for removed in ("peer-body", "peer-crow", "peer-role", "peer-trail"):
+        assert removed not in source, removed
+    assert "cname peer-name" not in source
+    assert "roster-role peer-role" not in source
 
-    cname_css = css.split(".agent.peer-agent .cname{", 1)[1].split("}", 1)[0]
-    for required in (
-        "white-space:nowrap",
-        "overflow:hidden",
-        "text-overflow:ellipsis",
-        "min-width:0",
-        "max-width:100%",
-    ):
+    # The local stylesheet owns the one-line name and role boxes; the peer
+    # module only adds remote tone/affordance rules.
+    assert "  .cname{font-family:var(--serif)" in cockpit_html
+    cname_css = cockpit_html.split("  .cname{font-family:var(--serif)", 1)[1].split("}", 1)[0]
+    for required in ("white-space:nowrap", "overflow:hidden", "text-overflow:ellipsis"):
         assert required in cname_css, required
-    for forbidden in (
-        "white-space:normal",
-        "overflow-wrap:anywhere",
-        "text-overflow:clip",
-        "overflow:visible",
-    ):
-        assert forbidden not in cname_css, forbidden
+    role_css = cockpit_html.split("  .roster-role{", 1)[1].split("}", 1)[0]
+    assert "white-space:nowrap" in role_css
+    assert "text-overflow:ellipsis" in role_css
+    assert ".agent.peer-agent .cname{" not in css
+    assert ".agent.peer-agent .roster-role{" not in css
+    assert ".agent.peer-agent .peer-trail" not in css
 
-    pinned_badge_css = css.split(".agent.peer-agent .peer-pinned-machine{", 1)[1].split("}", 1)[0]
-    assert "flex:none" in pinned_badge_css
-    assert "white-space:nowrap" in pinned_badge_css
-    assert "white-space:normal" not in pinned_badge_css
-    assert "overflow-wrap:anywhere" not in pinned_badge_css
-
-    # Both group cards and pinned cards render .crow1 > .cname with full title preserved.
+    # Group cards and pinned cards render .crow1 > .cname with the full title.
     dom_data = run_node(
         """
         function makeDoc(){
@@ -1351,6 +1523,9 @@ def test_remote_agent_name_css_enforces_single_line_ellipsis():
           pinnedTitle: pinnedName && pinnedName.getAttribute('title'),
           pinnedText: pinnedName && pinnedName.textContent,
           hasPinnedBadge: Boolean(pinnedBadge),
+          groupBody: Boolean(findClass(groupRow, 'cbody')),
+          groupCrow: Boolean(findClass(groupRow, 'crow1')),
+          groupTrail: Boolean(findClass(groupRow, 'peer-trail')),
         }));
         """
     )
@@ -1359,6 +1534,9 @@ def test_remote_agent_name_css_enforces_single_line_ellipsis():
     assert dom_data["pinnedTitle"] == "VeryLongRemoteAgentNameExample"
     assert dom_data["pinnedText"] == "VeryLongRemoteAgentNameExample"
     assert dom_data["hasPinnedBadge"] is True
+    assert dom_data["groupBody"] is True
+    assert dom_data["groupCrow"] is True
+    assert dom_data["groupTrail"] is False
 
 
 def test_machine_color_and_emoji_override_tone_token_in_rail_and_mail():

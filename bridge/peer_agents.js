@@ -155,36 +155,7 @@
     '.peer-machine-total{color:var(--ink-dim,#b8b8b8);font-weight:500;}',
     '.peer-machine-body{display:flex;flex-direction:column;gap:2px;padding-left:0;min-width:0;}',
     '.peer-machine-body[hidden]{display:none;}',
-    '.agent.peer-agent{',
-    '  position:relative;display:grid;grid-template-columns:34px minmax(0,1fr) auto;',
-    '  align-items:center;gap:8px;box-sizing:border-box;min-height:52px;',
-    '  margin:0;margin-inline-start:var(--roster-indent,0px);padding:6px 26px 6px 6px;border:0;border-radius:8px;background:transparent;cursor:pointer;',
-    '}',
-    '.agent.peer-agent:is(.filtered-out,.folded-out){display:none;}',
-    '.agent.peer-agent[data-roster-child]::before{',
-    '  content:"";position:absolute;left:-9px;top:16px;width:8px;height:12px;',
-    '  border-left:1px solid var(--hair,rgba(127,127,127,.4));border-bottom:1px solid var(--hair,rgba(127,127,127,.4));',
-    '  border-bottom-left-radius:4px;pointer-events:none;',
-    '}',
-    '.agent.peer-agent .roster-fold{',
-    '  display:inline-flex;align-items:center;justify-content:center;flex:none;',
-    '  min-width:18px;min-height:24px;padding:0 2px;border:0;border-radius:4px;',
-    '  background:transparent;color:var(--ink-dim,#b8b8b8);font:calc(var(--left-text-size,13px) * 11 / 13) var(--rail-sans,system-ui,sans-serif);cursor:pointer;',
-    '}',
-    '.agent.peer-agent .roster-fold[hidden]{display:none;}',
-    '.agent.peer-agent .roster-fold svg{',
-    '  flex:none;width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.6;',
-    '  stroke-linecap:round;stroke-linejoin:round;',
-    '}',
-    '.agent.peer-agent .roster-fold[aria-expanded="true"] svg{transform:rotate(90deg);}',
-    '.agent.peer-agent .roster-fold:hover,.agent.peer-agent .roster-fold:focus-visible{background:var(--rail-selection,rgb(242 182 90 / .10));color:var(--amber,#f2b65a);}',
-    '.agent.peer-agent .roster-fold:focus-visible{outline:1px solid var(--amber,#f2b65a);}',
-    '.agent.peer-agent .roster-fold[data-activity="active"]{color:var(--amber,#f2b65a);}',
-    '.agent.peer-agent .roster-fold[data-activity="input"]{color:var(--theme-status-alert,#ff6a5d);}',
-    '.agent.peer-agent:hover{background:rgb(var(--theme-ink-rgb,255 255 255) / .05);}',
-    '.agent.peer-agent:focus-within{outline:1px solid var(--amber,#d9a441);outline-offset:1px;}',
     '.agent.peer-agent.is-offline{opacity:.56;}',
-    '.agent.peer-agent > .medal{position:relative;width:34px;height:34px;flex:none;}',
     '.agent.peer-agent > .medal .ring{position:absolute;inset:-2px;border-radius:50%;border:1.5px solid color-mix(in srgb,var(--peer-ring-color,var(--cloud-ink,#68b6d6)) 55%,transparent);}',
     '.agent.peer-agent.sel > .medal .ring{border-color:var(--amber,#f2b65a);}',
     '.agent.peer-agent > .medal .roster-motion-ring{display:none;}',
@@ -207,29 +178,6 @@
     ':is(body.peer-multimachine-active .agent:not(.peer-agent):not(.past),.agent:not(.peer-agent):not(.past)[data-multimachine-local="1"]) .agent-detail-meter{background:color-mix(in srgb,var(--local-machine-color,var(--amber,#f2b65a)) 18%,transparent);}',
     ':is(body.peer-multimachine-active .agent:not(.peer-agent):not(.past),.agent:not(.peer-agent):not(.past)[data-multimachine-local="1"]) .agent-detail-meter i{background:var(--local-machine-color,var(--amber,#f2b65a));}',
     ':is(body.peer-multimachine-active .agent:not(.peer-agent):not(.past),.agent:not(.peer-agent):not(.past)[data-multimachine-local="1"]) .agent-detail-meter.hot i{background:var(--theme-status-alert,#d2685e);}',
-    '.agent.peer-agent > .medal .face{',
-    '  position:absolute;inset:0;border-radius:50%;overflow:hidden;display:grid;place-items:center;',
-    '  font-family:var(--serif,Georgia,serif);font-size:15px;font-weight:500;',
-    '  color:var(--ink,#eee);background:#24282f;box-shadow:0 0 0 2px var(--hair,rgba(127,127,127,.4));',
-    '}',
-    '.agent.peer-agent > .medal .face .ini{position:relative;z-index:1;}',
-    '.agent.peer-agent > .medal .face img{position:absolute;inset:0;z-index:2;width:100%;height:100%;object-fit:cover;filter:grayscale(1) contrast(1.07);}',
-    '.agent.peer-agent > .medal .provider-badge{',
-    '  position:absolute;right:-5px;bottom:-5px;width:19px;height:19px;border-radius:50%;',
-    '  border:1px solid rgba(255,255,255,.16);background:rgba(17,19,25,.9);',
-    '  display:grid;place-items:center;z-index:4;',
-    '}',
-    '.agent.peer-agent > .medal .provider-badge[hidden]{display:none;}',
-    '.agent.peer-agent > .medal .provider-badge .provider-logo{height:11px;width:auto;max-width:15px;object-fit:contain;opacity:.88;}',
-    '.agent.peer-agent > .medal .provider-badge.local-provider-badge{background:none;border:0;border-radius:0;}',
-    '.agent.peer-agent > .cbody{min-width:0;display:flex;flex-direction:column;gap:2px;}',
-    '.agent.peer-agent .crow1{display:flex;align-items:center;flex-wrap:nowrap;gap:5px;min-width:0;}',
-    '.agent.peer-agent .cname{',
-    '  flex:0 1 auto;min-width:0;max-width:100%;color:var(--ink,#eee);',
-    '  font-family:var(--serif,Georgia,serif);font-size:calc(var(--left-text-size,13px) * 16 / 13);',
-    '  font-weight:500;line-height:1.15;letter-spacing:.01em;',
-    '  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;',
-    '}',
     '.agent.peer-agent .peer-pinned-machine{',
     '  display:inline-flex;align-items:baseline;gap:3px;flex:none;min-width:0;max-width:100%;',
     '  padding:1px 6px;border-radius:999px;',
@@ -240,73 +188,17 @@
     '  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;',
     '}',
     '.agent.peer-agent .peer-pinned-machine-glyph{flex:none;line-height:1;color:inherit;}',
-    '.agent.peer-agent .roster-role{',
-    '  min-width:0;color:var(--ink-dim,#b8b8b8);',
-    '  font:var(--left-text-size,13px)/1.3 var(--rail-sans,system-ui,sans-serif);',
-    '  white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;',
-    '}',
-    '.agent.peer-agent .roster-role[hidden]{display:none;}',
-    '.agent.peer-agent .roster-runtime{',
-    '  display:flex;align-items:center;flex-wrap:wrap;gap:4px 7px;min-width:0;',
-    '  font:calc(var(--left-text-size,13px) * 11 / 13)/1.3 var(--rail-sans,system-ui,sans-serif);',
-    '  color:var(--ink-dim,#b8b8b8);',
-    '}',
-    '.agent.peer-agent .roster-runtime[hidden],.agent.peer-agent .roster-model[hidden],.agent.peer-agent .roster-context[hidden]{display:none;}',
-    '.agent.peer-agent .roster-model{',
-    '  min-width:0;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;',
-    '}',
-    '.agent.peer-agent .roster-context{',
-    '  display:inline-flex;align-items:center;flex:0 1 64px;min-width:42px;gap:5px;',
-    '  font-variant-numeric:tabular-nums;white-space:nowrap;',
-    '}',
-    '.agent.peer-agent .roster-context .agent-detail-meter{',
-    '  flex:1;min-width:18px;height:4px;border-radius:3px;overflow:hidden;',
-    '  background:rgb(var(--theme-accent-rgb,242 182 90) / .18);',
-    '}',
-    '.agent.peer-agent .roster-context .agent-detail-meter i{',
-    '  display:block;height:100%;border-radius:3px;background:var(--amber,#f2b65a);',
-    '}',
-    '.agent.peer-agent .roster-context .agent-detail-meter.hot i{',
-    '  background:var(--theme-status-alert,#d2685e);',
-    '}',
-    '.agent.peer-agent .peer-trail{',
-    '  display:flex;align-items:center;gap:6px;flex:none;',
-    '}',
-    '.agent.peer-agent .peer-actions{display:flex;align-items:center;gap:3px;flex:none;}',
+    '.agent.peer-agent .peer-actions{display:flex;align-items:center;gap:0;flex:none;}',
     '.agent.peer-agent .peer-action{',
-    '  display:inline-grid;place-items:center;flex:none;width:26px;height:26px;padding:0;',
-    '  border:1px solid var(--hair,rgba(127,127,127,.45));border-radius:6px;',
-    '  background:transparent;color:var(--ink-dim,#c0c0c0);cursor:pointer;',
+    '  display:inline-grid;place-items:center;flex:none;width:16px;height:24px;min-width:0;min-height:24px;box-sizing:border-box;padding:0;border:0;border-radius:4px;',
+    '  --oc-size:16px;--oc-icon:11px;',
+    '  background:transparent;color:var(--ink-faint);opacity:0;cursor:pointer;',
+    '  transition:opacity .16s,background .16s,color .16s;',
     '}',
-    '.agent.peer-agent .peer-action:hover,.agent.peer-agent .peer-action:focus-visible{',
-    '  color:var(--amber,#d9a441);border-color:currentColor;outline:none;',
-    '}',
-    '.agent.peer-agent .peer-action:focus-visible{box-shadow:0 0 0 2px rgba(217,164,65,.35);}',
-    '.agent.peer-agent .peer-action .oc-icon,.agent.peer-agent .peer-action svg{width:14px;height:14px;}',
-    '.agent.peer-agent .agent-status{',
-    '  position:static;translate:none;flex:none;width:7px;height:7px;border-radius:50%;',
-    '  border:1px solid var(--ink-dim,#b8b8b8);background:transparent;opacity:1;',
-    '}',
-    '.agent.peer-agent.working .agent-status{background:var(--ink-dim,#b8b8b8);}',
-    '.agent.peer-agent.ask .agent-status,.agent.peer-agent.question .agent-status{',
-    '  background:var(--theme-status-alert,#ff6a5d);border-color:var(--theme-status-alert,#ff6a5d);',
-    '}',
-    '.agent.peer-agent.stalled .agent-status{background:var(--amber,#d9a441);border-color:var(--amber,#d9a441);}',
-    '.agent.peer-agent.is-offline .agent-status{border-color:var(--hair,rgba(127,127,127,.45));}',
-    '.agent.peer-agent:is(:hover,:focus-within,.pinned) .agent-status{opacity:1;}',
-    '.agent.peer-agent .pin-toggle{',
-    '  position:absolute;right:0;top:50%;translate:0 -50%;width:24px;height:24px;display:grid;place-items:center;',
-    '  padding:0;border:0;border-radius:5px;background:transparent;color:var(--ink-faint,#8a8478);',
-    '  opacity:0;cursor:pointer;transition:opacity .16s,background .16s,color .16s;',
-    '}',
-    '.agent.peer-agent .pin-toggle svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round;}',
-    '.agent.peer-agent:hover .pin-toggle,.agent.peer-agent:focus-within .pin-toggle{opacity:1;background:rgb(var(--theme-ink-rgb,255 255 255) / .06);color:var(--ink,#eee);outline:none;}',
-    '.agent.peer-agent.pinned .pin-toggle{opacity:1;color:var(--ink,#eee);}',
-    '.agent.peer-agent.pinned .pin-toggle svg{fill:currentColor;}',
-    '.agent.peer-agent.pinned-boundary{margin-bottom:9px;}',
-    '.agent.peer-agent.pinned-boundary::after{',
-    '  content:"";position:absolute;left:10px;right:10px;bottom:-9px;border-bottom:1px solid var(--hair,rgba(127,127,127,.4));pointer-events:none;',
-    '}',
+    '.agent.peer-agent .peer-action .oc-icon,.agent.peer-agent .peer-action svg{width:11px;height:11px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round;}',
+    '.agent.peer-agent:is(:hover,:focus-within) .peer-action,.agent.peer-agent .peer-action:focus-visible{opacity:1;}',
+    '.agent.peer-agent .peer-action:hover,.agent.peer-agent .peer-action:focus-visible{background:rgb(var(--theme-ink-rgb) / .06);color:var(--ink);outline:none;}',
+    '.agent.peer-agent .peer-actions[hidden]{display:none;}',
     '.agent .peer-local-badge{',
     '  display:inline-flex;align-items:baseline;gap:3px;flex:0 1 auto;min-width:0;max-width:100%;',
     '  padding:1px 6px;border:1px solid color-mix(in srgb,var(--peer-tone-color,var(--hair,rgba(127,127,127,.45))) 45%,transparent);border-radius:999px;',
@@ -315,18 +207,6 @@
     '  white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;',
     '}',
     '.agent .peer-local-badge-glyph{flex:none;line-height:1;color:inherit;}',
-    '@media (max-width:560px){',
-    '  .agent.peer-agent{grid-template-columns:28px minmax(0,1fr) auto;gap:6px;padding:6px 26px 6px 4px;}',
-    '  .agent.peer-agent > .medal{width:28px;height:28px;}',
-    '  .agent.peer-agent > .medal .face{font-size:13px;}',
-    '  .agent.peer-agent .peer-action{width:30px;height:30px;}',
-    '}',
-    '@media (max-width:380px){',
-    '  .agent.peer-agent{grid-template-columns:28px minmax(0,1fr);grid-template-areas:"medal body" "trail trail";padding:6px 26px 6px 4px;}',
-    '  .agent.peer-agent > .medal{grid-area:medal;}',
-    '  .agent.peer-agent > .cbody{grid-area:body;}',
-    '  .agent.peer-agent > .peer-trail{grid-area:trail;justify-content:flex-end;}',
-    '}',
   ].join('\n');
 
   function docOf(rosterEl){
@@ -1290,6 +1170,28 @@
     paintRemoteFoldButton(foldBtn, foldCountEl, treeRow.agent, treeRow, reveal);
   }
 
+  /* The same card renderer as a local row. Only fields the peer snapshot
+     actually exposes are present; missing ones are omitted by the renderer. */
+  function peerDetailModel(agent, presence, displayName, displayModel, ctxPct){
+    var raw = agent.raw || {};
+    var model = {
+      name: displayName,
+      role: agent.role ? maskText(agent.role) : null,
+      model: displayModel || null,
+      tokens: Number.isSafeInteger(raw.ctx_window) && raw.ctx_window > 0 ? raw.ctx_window
+        : (Number.isSafeInteger(raw.ctx_window_tokens) && raw.ctx_window_tokens > 0 ? raw.ctx_window_tokens : null),
+      used: typeof ctxPct === 'number' ? ctxPct : null,
+      directory: typeof raw.cwd === 'string' && raw.cwd.trim() ? maskText(raw.cwd.trim()) : null,
+      cwd: typeof raw.cwd === 'string' && raw.cwd.trim() ? maskText(raw.cwd.trim()) : null,
+      permissions: false,
+      desktopNotify: false,
+      hiddenChildren: [],
+    };
+    var parent = String(agent.parentAgent || '').trim();
+    if(parent) model.parent = maskText(baseAgentName(parent));
+    return model;
+  }
+
   function createRemoteRow(doc, api, agent, options){
     var opts = options || {};
     var isPinned = typeof opts.isPinned === 'boolean' ? opts.isPinned : Boolean(agent.pinned);
@@ -1454,9 +1356,9 @@
     medal.appendChild(badge);
 
     // Body matching local agent cards: name (+ optional pinned machine badge & issue icon), role, model + context bar
-    var body = el(doc, 'div', 'cbody peer-body');
-    var crow = el(doc, 'div', 'crow1 peer-crow');
-    var nameEl = el(doc, 'span', 'cname peer-name', displayName);
+    var body = el(doc, 'div', 'cbody');
+    var crow = el(doc, 'div', 'crow1');
+    var nameEl = el(doc, 'span', 'cname', displayName);
     setAttr(nameEl, 'title', displayName);
     crow.appendChild(nameEl);
     if(!isPinned){
@@ -1507,9 +1409,14 @@
 
     if(agent.role){
       var displayRole = maskText(agent.role);
-      var roleEl = el(doc, 'span', 'roster-role peer-role', displayRole);
+      var roleEl = el(doc, 'span', 'roster-role', displayRole);
       setAttr(roleEl, 'title', displayRole);
       body.appendChild(roleEl);
+    }
+    if(presence.key === 'stalled'){
+      var stallEl = el(doc, 'span', 'roster-stall', 'STALLED');
+      setAttr(stallEl, 'title', presence.reason || presence.text || 'Stalled');
+      body.appendChild(stallEl);
     }
 
     var ctxPct = typeof agent.ctxUsed === 'number' ? agent.ctxUsed : contextPercentFor(agent.raw);
@@ -1552,8 +1459,6 @@
       body.appendChild(runtime);
     }
 
-    // Trailing Mail-only actions + live state dot
-    var trail = el(doc, 'div', 'peer-trail');
     var actions = el(doc, 'div', 'peer-actions');
     setAttr(actions, 'role', 'group');
     setAttr(actions, 'aria-label', 'Mail actions for ' + displayName + ' on ' + maskText(agent.machineName));
@@ -1563,13 +1468,12 @@
       if(ALLOWED_REMOTE_ACTIONS.indexOf(spec.action) < 0) continue;
       actions.appendChild(actionButton(doc, api, agent, spec));
     }
-    trail.appendChild(actions);
+    if(actions.children.length) crow.appendChild(actions);
 
     var dot = el(doc, 'span', 'agent-status');
     setAttr(dot, 'role', 'img');
     setAttr(dot, 'aria-label', presence.text);
     setAttr(dot, 'title', presence.text);
-    trail.appendChild(dot);
 
     var pinButton = doc.createElement('button');
     setClass(pinButton, 'oc-btn oc-btn--quiet oc-btn--s pin-toggle');
@@ -1592,8 +1496,11 @@
 
     row.appendChild(medal);
     row.appendChild(body);
-    row.appendChild(trail);
+    row.appendChild(dot);
     row.appendChild(pinButton);
+    if(root && root.OC && root.OC.peer && typeof root.OC.peer.bindPeerAgentDetail === 'function'){
+      root.OC.peer.bindPeerAgentDetail(row, peerDetailModel(agent, presence, displayName, displayModel, ctxPct));
+    }
     row.addEventListener('click', function(event){
       if(event && event.target && typeof event.target.closest === 'function' && event.target.closest('button')) return;
       callPeer('open_tab', agent);
