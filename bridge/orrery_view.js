@@ -5041,17 +5041,36 @@ function paintMiniArrivalCaption(group,agent,arrival){
   const textBlock=group?.querySelector('.orrery-caption');
   if(!textBlock){
     // The Telemetry view renders its roles as plain SVG text, not captions.
-    const annot=group?.querySelector('.annot-lab');
-    if(!annot||!miniAppearance.showRoles)return;
+    // A node without a role has no such text, so the arrival makes its own
+    // and removes it again when the 2 s subject ends.
+    if(!group||!miniAppearance.showRoles)return;
+    let annot=group.querySelector('.annot-lab');
+    if(!annot){
+      if(!arrival)return;
+      let below=0;
+      for(const label of group.querySelectorAll('text')){
+        const y=Number(label.getAttribute('y'));
+        if(Number.isFinite(y))below=Math.max(below,y);
+      }
+      annot=svgEl('text',{
+        class:'annot-lab','data-arrival-only':'1','text-anchor':'middle',x:'0',
+        y:String(below?below+13:42),
+      });
+      group.appendChild(annot);
+    }
     if(!arrival){
       annot.classList.remove('orrery-caption-arrival');
       if(annot.dataset.roleText!==undefined){
         annot.textContent=annot.dataset.roleText;
         delete annot.dataset.roleText;
+      }else if(annot.dataset.arrivalOnly==='1'){
+        annot.remove();
       }
       return;
     }
-    if(annot.dataset.roleText===undefined)annot.dataset.roleText=annot.textContent;
+    if(annot.dataset.arrivalOnly!=='1'&&annot.dataset.roleText===undefined){
+      annot.dataset.roleText=annot.textContent;
+    }
     const count=arrival.count>1?' +'+(arrival.count-1):'';
     annot.textContent=mailEffects.subjectLabel(arrival.subject)+count;
     annot.classList.add('orrery-caption-arrival');

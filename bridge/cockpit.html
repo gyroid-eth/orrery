@@ -10376,7 +10376,12 @@ async function pollAgents(){
 const seenMsg=new Set();let mailSince=0;const mailBacklog=[];
 async function pollMail(){
   try{
-    const response=await fetch('/telemetry/messages?since='+mailSince+'&limit=40',{cache:'no-store'});
+    // The dashboard selects whole-second `created_ts > since` and reports the
+    // second it started in as `now`. Advancing `mailSince` to that second would
+    // drop a message created in it after the query; ask from one second back
+    // and let seenMsg discard the repeat.
+    const since=Math.max(0,mailSince-1);
+    const response=await fetch('/telemetry/messages?since='+since+'&limit=40',{cache:'no-store'});
     if(!response.ok)return false;
     const d=await response.json();
     if(d&&d.ok){
