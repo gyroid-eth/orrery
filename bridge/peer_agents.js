@@ -1496,13 +1496,13 @@
     }
     row.addEventListener('click', function(event){
       if(event && event.target && typeof event.target.closest === 'function' && event.target.closest('button')) return;
-      callPeer('open_tab', agent);
+      callPeer('open_tab', agent, event);
     });
     row.addEventListener('keydown', function(event){
       if(!event || event.target !== row) return;
       if(event.key !== 'Enter' && event.key !== ' ') return;
       if(typeof event.preventDefault === 'function') event.preventDefault();
-      callPeer('open_tab', agent);
+      callPeer('open_tab', agent, event);
     });
     return row;
   }
@@ -1699,7 +1699,7 @@
     return parts.join('||');
   }
 
-  function callPeer(action, party){
+  function callPeer(action, party, event){
     var peer = root && root.OC && root.OC.peer;
     if(!peer) return false;
     var fn = action === 'open_tab' ? peer.openRemoteAgentTab
@@ -1707,7 +1707,7 @@
       : action === 'mail_send' ? peer.composeMailToParty
         : null;
     if(typeof fn !== 'function') return false;
-    fn(party);
+    fn(party, action === 'open_tab' ? null : undefined, event);
     return true;
   }
 

@@ -1249,6 +1249,8 @@
     display:flex;align-items:center;gap:8px;padding:5px var(--oc-pane-pad);background:var(--panel);
     border-bottom:1px solid var(--hair);min-width:0}
   .split-pane-headers .split-cell>.termhost{top:40px}
+  .split-pane-headers .split-cell>.remote-termhost{top:40px}
+  .screen.conversation-open .split-cell>.remote-termhost{right:0}
   .split-pane-headers .split-cell-label{position:static;flex:1;min-width:0;max-width:none;
     padding:0;border:0;border-radius:0;background:transparent;backdrop-filter:none;
     -webkit-backdrop-filter:none;box-shadow:none;gap:6px}
@@ -5004,7 +5006,7 @@ function moveHostPreservingScroll(host,parent){
 }
 function emptySplitCells(){
   splitCells.forEach(cell=>{
-    [...cell.querySelectorAll(':scope > .termhost')].forEach(host=>moveHostPreservingScroll(host,stageEl));
+    [...cell.querySelectorAll(':scope > .termhost,:scope > .remote-termhost')].forEach(host=>moveHostPreservingScroll(host,stageEl));
     cell.remove();
   });
   splitCells.clear();
@@ -5171,7 +5173,7 @@ function renderStage({fit=true}={}){
     focusedSplitSession=preferredSplitSession(members,focusedSplitSession,members[0]);
     splitCells.forEach((cell,session)=>{
       if(members.includes(session))return;
-      [...cell.querySelectorAll(':scope > .termhost')].forEach(host=>moveHostPreservingScroll(host,stageEl));
+      [...cell.querySelectorAll(':scope > .termhost,:scope > .remote-termhost')].forEach(host=>moveHostPreservingScroll(host,stageEl));
       cell.remove();splitCells.delete(session);
     });
     const visible=new Set();
@@ -5186,12 +5188,28 @@ function renderStage({fit=true}={}){
       cell.style.order=String(index);
       if(cell.parentElement!==stageEl)stageEl.appendChild(cell);
       const paneId=paneIdForSession(session);
-      cell._close.hidden=!paneId;cell._close.disabled=!paneId;
+      const remote=remoteTabs.get(session);
+      cell._close.hidden=!paneId&&!remote;cell._close.disabled=!paneId&&!remote;
       [...cell.querySelectorAll(':scope > .termhost')].forEach(host=>{
         if(host.dataset.paneId!==paneId)moveHostPreservingScroll(host,stageEl);
       });
+      [...cell.querySelectorAll(':scope > .remote-termhost')].forEach(host=>{
+        if(host!==remote?.terminalHost)moveHostPreservingScroll(host,stageEl);
+      });
       const p=panes.get(paneId);
       cell._window.disabled=!p;
+      if(remote){
+        ensureRemoteTerminalHost(remote);
+        const status=remote.relayError?'error':remote.machineOffline?'offline':'remote';
+        cell._status.textContent=status;
+        cell._status.title=cell._status.ariaLabel=remote.relayNotice||status;
+        cell._status.classList.toggle('live',status==='remote');
+        paintPaneHeading(cell._heading,session,status,false);
+        moveHostPreservingScroll(remote.terminalHost,cell);
+        remote.terminalHost.classList.add('on');
+        cell._empty.style.display='none';
+        return;
+      }
       const status=p?(p.meta.active?'active':'live'):'connecting';
       cell._status.textContent=p?'':status;
       if(p){cell._status.removeAttribute('title');cell._status.removeAttribute('aria-label');}
@@ -5215,7 +5233,7 @@ function renderStage({fit=true}={}){
   }
   applyTerminalSettings({fit:false});
   remoteTabs.forEach((tab,key)=>{
-    if(tab.terminalHost)tab.terminalHost.classList.toggle('on',!splitVisible&&key===activeRemoteSession);
+    if(tab.terminalHost)tab.terminalHost.classList.toggle('on',members.includes(key)||(!splitVisible&&key===activeRemoteSession));
   });
   panes.forEach(paintPaneBottomJump);
   refreshSplitDecorations();
@@ -5249,6 +5267,10 @@ function blurTerminalFocus(){
 function focusSplitSession(session,preferredPaneId=null,{forceFocus=false}={}){
   if(!splitSessions.includes(session))return false;
   splitVisible=true;focusedSplitSession=session;
+  if(remoteTabs.has(session)){
+    focusRemoteTab(session,{forceFocus,keepSplit:true});
+    return true;
+  }
   const paneId=preferredPaneId&&panes.has(preferredPaneId)&&panes.get(preferredPaneId).session===session
     ?preferredPaneId:paneIdForSession(session);
   if(paneId)return setActive(paneId,'split',{forceFocus});
@@ -5259,9 +5281,10 @@ function focusSplitSession(session,preferredPaneId=null,{forceFocus=false}={}){
 function restoreSplit(){
   if(!splitSessions.length)return false;
   splitVisible=true;
-  splitSessions.forEach(session=>requestAttach(session,true));
+  splitSessions.filter(session=>!remoteTabs.has(session)).forEach(session=>requestAttach(session,true));
   const target=preferredSplitSession(
-    splitSessions,focusedSplitSession,splitSessions.find(session=>paneIdForSession(session)));
+    splitSessions,focusedSplitSession,
+    splitSessions.find(session=>paneIdForSession(session))||splitSessions.find(session=>remoteTabs.has(session)));
   if(target)focusSplitSession(target);else renderStage();
   return true;
 }
@@ -5278,6 +5301,16 @@ function removeSplitSessionState(session){
   return true;
 }
 function closeSplitCellPane(session){
+  if(remoteTabs.has(session)){
+    const lostActive=activeRemoteSession===session;closeRemoteTab(session);
+    if(splitSessions.length!==1)return true;
+    const collapsed=splitSessions[0];replaceSplitSessions([]);splitVisible=false;focusedSplitSession=null;
+    const paneId=paneIdForSession(collapsed);
+    if(paneId)setActive(paneId,'single');
+    else if(remoteTabs.has(collapsed))focusRemoteTab(collapsed,{forceFocus:lostActive});
+    else renderStage();
+    return true;
+  }
   // closePane 単体では close にならない: セッションが attachedSessions に残り、
   // ws ストリーム（output/snapshot）が ~1s で pane を復活させる（2026-07-31 実測）。
   // セッション close の正道は detachSession（detach 送信＋manualDetached 記憶＋
@@ -5313,7 +5346,7 @@ function restoreClosedSessions(availableNames){
   }
 }
 function pruneSplitSessions(availableNames){
-  const available=new Set(availableNames);
+  const available=new Set([...availableNames,...remoteTabs.keys()]);
   const next=splitSessions.filter(name=>available.has(name));
   if(next.length===splitSessions.length)return false;
   replaceSplitSessions(next);
@@ -5325,7 +5358,8 @@ function toggleSplitSession(session,{forceFocus=false}={}){
   if(paneWindows.has(session)){
     focusPaneWindow(session);showToast(`IN ITS OWN WINDOW · ${session}`,true);return false;
   }
-  const canAdd=availableSessions.has(session)||attachedSessions.has(session)||panesInSession(session).length;
+  const remote=remoteTabs.get(session);
+  const canAdd=Boolean(remote)||availableSessions.has(session)||attachedSessions.has(session)||panesInSession(session).length;
   if(!splitSessions.includes(session)&&!canAdd){
     showOfflineHint(session);showToast(`SPLIT UNAVAILABLE · ${session}`,true);return false;
   }
@@ -5339,6 +5373,10 @@ function toggleSplitSession(session,{forceFocus=false}={}){
     manualDetached.delete(session);splitVisible=true;focusedSplitSession=session;
     const paneId=paneIdForSession(session);
     if(paneId)setActive(paneId,'split',{forceFocus});
+    else if(remote){
+      ensureRemoteTerminalHost(remote);
+      focusSplitSession(session,null,{forceFocus});
+    }
     else{
       activeId=null;blurTerminalFocus();paintPendingSession(session);renderStage();
       requestAttach(session,true);
@@ -11239,6 +11277,13 @@ function paintRemoteTabDecoration(tab){
     setText(group.state,st);
     setTitle(group.state,tab.relayNotice||'');
   }
+  const status=tab.relayError?'error':tab.machineOffline?'offline':'remote';
+  const cell=splitCells.get(tab.key);
+  if(cell){
+    cell._status.textContent=status;
+    cell._status.title=cell._status.ariaLabel=tab.relayNotice||status;
+    cell._status.classList.toggle('live',status==='remote');
+  }
   if(activeRemoteSession===tab.key){
     paintRemoteHead(tab);
   }
@@ -11306,6 +11351,7 @@ function ensureRemoteSessionGroup(tab){
   label.append(ava,avaIni,name,machineBadge,splitMark,state,detach);
   label.addEventListener('click',event=>{
     if(event.target===detach){event.stopPropagation();closeRemoteTab(tab.key);return;}
+    if(isSplitToggle(event)){event.preventDefault();toggleSplitSession(tab.key,{forceFocus:true});return;}
     focusRemoteTab(tab.key,{forceFocus:true});
   });
   const paneTabs=document.createElement('div');paneTabs.className='session-panes';
@@ -11363,9 +11409,11 @@ function setRemoteTabStatus(tab,status,notice=''){
     tab.terminalNotice.hidden=!notice;
   }
 }
-function remoteTerminalVisible(){
-  if(!activeRemoteSession||!remoteTabs.has(activeRemoteSession))return false;
-  if(splitVisible)return false;
+function remoteTerminalVisible(key=activeRemoteSession){
+  const tab=remoteTabs.get(key);
+  if(!tab)return false;
+  if(splitVisible)return splitSessions.includes(key)&&Boolean(tab.terminalHost?.classList.contains('on'));
+  if(key!==activeRemoteSession)return false;
   const screenEl=document.querySelector('.screen');
   if(screenEl&&screenEl.classList.contains('conversation-open')&&screenEl.classList.contains('conversation-full'))return false;
   return true;
@@ -11376,9 +11424,8 @@ function stopRemoteTerminalPoll(tab){
   if(tab.snapshotAbort){tab.snapshotAbort.abort();tab.snapshotAbort=null;}
 }
 function syncRemoteTerminalPoll(){
-  const visible=remoteTerminalVisible();
   remoteTabs.forEach((tab,key)=>{
-    if(!visible||key!==activeRemoteSession||document.hidden){
+    if(!remoteTerminalVisible(key)||document.hidden){
       stopRemoteTerminalPoll(tab);
     }else if(!tab.snapshotTimer&&!tab.snapshotInFlight){
       void pollRemoteTerminal(tab);
@@ -11387,7 +11434,7 @@ function syncRemoteTerminalPoll(){
 }
 async function pollRemoteTerminal(tab){
   if(!tab||!remoteTabs.has(tab.key)||tab.snapshotInFlight)return;
-  if(!remoteTerminalVisible()||activeRemoteSession!==tab.key||document.hidden)return;
+  if(!remoteTerminalVisible(tab.key)||document.hidden)return;
   tab.snapshotInFlight=true;
   const ctrl=new AbortController();
   tab.snapshotAbort=ctrl;
@@ -11446,16 +11493,16 @@ async function pollRemoteTerminal(tab){
   }finally{
     tab.snapshotInFlight=false;
     if(tab.snapshotAbort===ctrl)tab.snapshotAbort=null;
-    if(remoteTerminalVisible()&&activeRemoteSession===tab.key&&!document.hidden){
+    if(remoteTerminalVisible(tab.key)&&!document.hidden){
       tab.snapshotTimer=setTimeout(()=>{tab.snapshotTimer=0;void pollRemoteTerminal(tab);},2500);
     }
   }
 }
-function focusRemoteTab(key,{forceFocus=false,openReader=false}={}){
+function focusRemoteTab(key,{forceFocus=false,openReader=false,keepSplit=false}={}){
   const tab=remoteTabs.get(key);
   if(!tab)return false;
   if(activeRemoteSession!==key||activeId!==null)closePromptSendMenu();
-  activeId=null;splitVisible=false;pendingStageSession=null;terminalLessAgent=null;paneWindowSelection=null;
+  activeId=null;if(!keepSplit)splitVisible=false;pendingStageSession=null;terminalLessAgent=null;paneWindowSelection=null;
   activeRemoteSession=key;
   blurTerminalFocus();
   ensureRemoteSessionGroup(tab);
@@ -11489,6 +11536,7 @@ function closeRemoteTab(key){
   const tab=remoteTabs.get(key);
   if(!tab)return false;
   stopRemoteTerminalPoll(tab);
+  removeSplitSessionState(key);
   if(tab.terminalHost)tab.terminalHost.remove();
   remoteTabs.delete(key);
   removeSessionGroup(key);
@@ -11500,7 +11548,7 @@ function closeRemoteTab(key){
   }
   return true;
 }
-function openRemoteAgentTab(agent,machine=null){
+function openRemoteAgentTab(agent,machine=null,event=null){
   const key=remoteTabKeyOf(agent,machine);
   if(!key)return false;
   const raw=agent?.raw||agent||{};
@@ -11533,6 +11581,10 @@ function openRemoteAgentTab(agent,machine=null){
   paintRemoteTabDecoration(tab);
   if(tab.name){
     document.dispatchEvent(new CustomEvent('oc:filter-agent',{detail:{agent:tab.name,party:tab.party||raw}}));
+  }
+  if(isSplitToggle(event)){
+    if(event&&typeof event.preventDefault==='function')event.preventDefault();
+    return toggleSplitSession(key,{forceFocus:true});
   }
   return focusRemoteTab(key,{openReader:true});
 }
@@ -11779,7 +11831,7 @@ window.OC=Object.freeze({
     pinnedAgents:()=>pinnedAgents,
     togglePinned:(key,displayLabel)=>togglePeerPinned(key,displayLabel),
     paintPinnedBoundary:()=>paintPinnedBoundary(),
-    openRemoteAgentTab:(agent,machine)=>openRemoteAgentTab(agent,machine),
+    openRemoteAgentTab:(agent,machine,event)=>openRemoteAgentTab(agent,machine,event),
     openMailForParty:party=>openPeerMailForParty(party),
     composeMailToParty:(party,options)=>composePeerMailToParty(party,options),
     bindPeerAgentDetail:(el,model)=>bindPeerAgentDetail(el,model),
@@ -15173,7 +15225,7 @@ async function sendRemoteTabPrompt(tab,{draft,entries,wantsSteer,documentQuote,b
     receipt.publish(1);
     showToast((wantsSteer?'Terminal accepted for ':'Sent to ')+tab.key);
     void conversationView.refresh();
-    if(remoteTerminalVisible())void pollRemoteTerminal(tab);
+    if(remoteTerminalVisible(tab.key))void pollRemoteTerminal(tab);
   }catch(error){
     receipt?.cancel();
     const msg=error?.message||'Could not send to remote agent.';
