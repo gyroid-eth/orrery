@@ -1,5 +1,5 @@
 websockets>=12,<16
-aiohttp>=3.9,<4
+aiohttp>=3.9,<4,!=3.14.2,!=3.14.3
 Pillow>=10,<12
 pyte>=0.8.2,<1
 zstandard==0.25.0
