@@ -1817,30 +1817,37 @@ function resolvePeerMachineStyleColor(machine,agent=null,toneToken=''){
     parsed,
   };
 }
+function peerInkFromParsed(parsed,isLight){
+  const r=isLight?Math.max(12,Math.round(parsed.r*0.58)):parsed.r;
+  const g=isLight?Math.max(12,Math.round(parsed.g*0.58)):parsed.g;
+  const b=isLight?Math.max(12,Math.round(parsed.b*0.58)):parsed.b;
+  const hex=isLight
+    ?`#${r.toString(16).padStart(2,'0')}${g.toString(16).padStart(2,'0')}${b.toString(16).padStart(2,'0')}`
+    :parsed.hex;
+  return {r,g,b,hex};
+}
 function applyPeerColorVars(el,colorSpec,{includeRingVars=false}={}){
   if(!el||!el.style||typeof el.style.setProperty!=='function'||!colorSpec||!colorSpec.hasInlineOverride)return;
   const {hex,parsed}=colorSpec;
   if(parsed){
     const isLight=typeof document!=='undefined'&&document.documentElement?.dataset?.colorTheme==='light';
-    const inkR=isLight?Math.max(12,Math.round(parsed.r*0.58)):parsed.r;
-    const inkG=isLight?Math.max(12,Math.round(parsed.g*0.58)):parsed.g;
-    const inkB=isLight?Math.max(12,Math.round(parsed.b*0.58)):parsed.b;
-    const inkHex=isLight
-      ?`#${inkR.toString(16).padStart(2,'0')}${inkG.toString(16).padStart(2,'0')}${inkB.toString(16).padStart(2,'0')}`
-      :hex;
+    const ink=peerInkFromParsed(parsed,isLight);
     const rgbSpace=`${parsed.r} ${parsed.g} ${parsed.b}`;
-    const inkSpace=`${inkR} ${inkG} ${inkB}`;
+    const inkSpace=`${ink.r} ${ink.g} ${ink.b}`;
     el.style.setProperty('--peer-cloud-rgb',rgbSpace);
     el.style.setProperty('--peer-cloud-ink-rgb',inkSpace);
     el.style.setProperty('--cloud-rgb',`${parsed.r},${parsed.g},${parsed.b}`);
-    el.style.setProperty('--cloud-ink',inkHex);
+    el.style.setProperty('--cloud-ink',ink.hex);
     if(includeRingVars){
       el.style.setProperty('--peer-tone-color',hex);
       el.style.setProperty('--peer-ring-color',hex);
     }
-  }else if(hex&&includeRingVars){
-    el.style.setProperty('--peer-tone-color',hex);
-    el.style.setProperty('--peer-ring-color',hex);
+  }else if(hex){
+    el.style.setProperty('--cloud-ink',hex);
+    if(includeRingVars){
+      el.style.setProperty('--peer-tone-color',hex);
+      el.style.setProperty('--peer-ring-color',hex);
+    }
   }
 }
 function drawPeerCloud(layer,cloud,machineStats,defs=null,large=false){
@@ -2001,6 +2008,14 @@ function drawPeerCloudLabel(layer,cloud){
     const emojiWidth=13;
     const centerX=x+width/2-(statusHint?4:0);
     const nameTextStr=String(cloud.machineName||'').trim()||text.slice(emojiText.length).trim();
+    const isLight=typeof document!=='undefined'&&document.documentElement?.dataset?.colorTheme==='light';
+    const fallbackColor=PEER_TONE_COLORS[cloud.toneToken]||'#68b6d6';
+    const resolvedGlyphFill=colorSpec.parsed
+      ?peerInkFromParsed(colorSpec.parsed,isLight).hex
+      :(colorSpec.hex||fallbackColor);
+    const fallbackRgb=colorSpec.parsed
+      ?`${colorSpec.parsed.r} ${colorSpec.parsed.g} ${colorSpec.parsed.b}`
+      :'104 182 214';
     const emojiEl=svgEl('text',{
       class:'peer-cloud-label-glyph peer-cloud-label-emoji',
       x:x+10,
@@ -2008,9 +2023,16 @@ function drawPeerCloudLabel(layer,cloud){
       'text-anchor':'middle',
       'dominant-baseline':'central',
       'font-size':'10',
+      fill:resolvedGlyphFill,
       'aria-hidden':'true',
     });
     emojiEl.style?.setProperty?.('font-family',"'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif");
+    emojiEl.style?.setProperty?.(
+      'fill',
+      colorSpec.hasInlineOverride
+        ?resolvedGlyphFill
+        :`var(--cloud-ink,rgb(var(--peer-cloud-ink-rgb,${fallbackRgb})))`,
+    );
     emojiEl.textContent=emojiText;
     const labelText=svgEl('text',{
       class:'peer-cloud-label-text',
@@ -3251,7 +3273,7 @@ function buildTelemetrySubgraph(core){
       localNodes.push(toTelemetryNodeRecord(agent,{
         machineId:agent.machine_id,
         machineName:meta?.machine?.name||agent.machine_name||'',
-        machineGlyph:meta?.machine?.glyph||agent.machine_glyph||'◆',
+        machineGlyph:meta?.machine?.emoji||meta?.machine?.glyph||agent.machine_glyph||'◆',
         machineTone:meta?.tone||'local',
         isRemote:false,
         displayName:agent.name,
@@ -3310,7 +3332,7 @@ function buildTelemetrySubgraph(core){
           avatar,
           machineId:node.machineId||agent?.machine_id||'',
           machineName:node.machineName||meta?.machine?.name||agent?.machine_name||'',
-          machineGlyph:node.machineGlyph||meta?.machine?.glyph||agent?.machine_glyph||'',
+          machineGlyph:node.machineGlyph||meta?.machine?.emoji||meta?.machine?.glyph||agent?.machine_glyph||'',
           machineTone:node.machineTone||meta?.tone||(node.isRemote?'peer-a':'local'),
           isRemote:Boolean(node.isRemote||(agent&&agent.isLocal===false)),
           displayName,
@@ -3339,7 +3361,7 @@ function buildTelemetrySubgraph(core){
         name:nodeKey,
         machineId:agent.machine_id,
         machineName:meta?.machine?.name||agent.machine_name||'',
-        machineGlyph:meta?.machine?.glyph||agent.machine_glyph||'',
+        machineGlyph:meta?.machine?.emoji||meta?.machine?.glyph||agent.machine_glyph||'',
         machineTone:meta?.tone||(isRemote?'peer-a':'local'),
         isRemote,
         displayName:agent.name,

@@ -2,7 +2,7 @@
 (function(root){
   'use strict';
   const MAX_BODY=65536;
-  const CLOUD_TONES=new Set(['tone-local','tone-peer-a','tone-peer-b','tone-peer-c']);
+  const CLOUD_TONES=new Set(['tone-local','tone-peer-a','tone-peer-b','tone-peer-c','tone-peer-d']);
   const REMOTE_TONES=['tone-peer-a','tone-peer-b','tone-peer-c'];
   const create=(tag,cls,text)=>{const el=document.createElement(tag);el.className=cls;if(typeof text==='string')el.textContent=text;return el;};
   function splitPeerName(value){
@@ -23,10 +23,14 @@
   }
   function parseHexColor(value){
     if(typeof value!=='string')return null;
-    const m=/^#([0-9a-fA-F]{6})$/.exec(value.trim());
-    if(!m)return null;
-    const hex='#'+m[1].toLowerCase();
-    const rgb=parseInt(m[1].slice(0,2),16)+', '+parseInt(m[1].slice(2,4),16)+', '+parseInt(m[1].slice(4,6),16);
+    const trimmed=value.trim();
+    const short=/^#([0-9a-fA-F]{3})$/.exec(trimmed);
+    const full=short
+      ?(short[1][0]+short[1][0]+short[1][1]+short[1][1]+short[1][2]+short[1][2])
+      :(/^#([0-9a-fA-F]{6})$/.exec(trimmed)?.[1]||null);
+    if(!full)return null;
+    const hex='#'+full.toLowerCase();
+    const rgb=parseInt(full.slice(0,2),16)+', '+parseInt(full.slice(2,4),16)+', '+parseInt(full.slice(4,6),16);
     return {hex,rgb};
   }
   function resolveMachine(machineName){

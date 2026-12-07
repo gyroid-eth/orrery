@@ -1392,3 +1392,271 @@ def test_hierarchy_active_pane_white_dot_local_and_remote():
     assert data["preLocalSecond"] == {"dots": [{"agent": "LocalHelper", "remote": "0", "fill": "#ffffff"}], "rings": ["LocalHelper"]}
     assert data["peerLocalActive"] == {"peerSvg": True, "dots": [{"agent": "LocalLead", "remote": "0", "fill": "#ffffff"}], "rings": ["LocalLead"]}
     assert data["peerRemoteActive"] == {"peerSvg": True, "dots": [{"agent": "RemotePeer", "remote": "1", "fill": "#ffffff"}], "rings": ["RemotePeer"]}
+
+
+def test_cloud_pill_monochrome_emoji_uses_machine_color(tmp_path):
+    if not NODE:
+        pytest.skip("node is not installed")
+    script = f"""
+        const fs = require('fs');
+        const vm = require('vm');
+        class FakeEl {{
+          constructor(tag) {{
+            this.tagName = tag;
+            this.attrs = {{}};
+            this.children = [];
+            this.dataset = {{}};
+            this.textContent = '';
+            this.parentElement = null;
+            this._cls = new Set();
+            this._style = {{}};
+            this.style = {{
+              setProperty: (k, v) => {{ this._style[k] = String(v); }},
+              removeProperty: k => {{ delete this._style[k]; }},
+              getPropertyValue: k => this._style[k] || '',
+            }};
+            this.classList = {{
+              add: (...a) => a.forEach(c => this._cls.add(c)),
+              remove: (...a) => a.forEach(c => this._cls.delete(c)),
+              contains: c => this._cls.has(c),
+              toggle: (c, f) => (f === undefined ? !this._cls.has(c) : f) ? (this._cls.add(c), true) : (this._cls.delete(c), false),
+            }};
+          }}
+          setAttribute(k, v) {{
+            this.attrs[k] = String(v);
+            if (k === 'class') this._cls = new Set(String(v).split(/\\s+/).filter(Boolean));
+            if (k.startsWith('data-')) {{
+              const prop = k.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+              this.dataset[prop] = String(v);
+            }}
+          }}
+          getAttribute(k) {{ return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null; }}
+          hasAttribute(k) {{ return Object.prototype.hasOwnProperty.call(this.attrs, k); }}
+          removeAttribute(k) {{ delete this.attrs[k]; }}
+          toggleAttribute(k, on) {{ if (on) this.attrs[k] = ''; else delete this.attrs[k]; }}
+          getScreenCTM() {{ return null; }}
+          appendChild(c) {{ c.parentElement = this; this.children.push(c); return c; }}
+          append(...items) {{ items.forEach(c => this.appendChild(c)); }}
+          prepend(...items) {{ items.slice().reverse().forEach(c => {{ c.parentElement = this; this.children.unshift(c); }}); }}
+          replaceChildren(...items) {{ this.children = []; this.append(...items); }}
+          addEventListener() {{}}
+          insertAdjacentHTML() {{}}
+          remove() {{}}
+          contains(other) {{ let c = other; while (c) {{ if (c === this) return true; c = c.parentElement; }} return false; }}
+          getBoundingClientRect() {{ return {{ left: 0, top: 0, right: this.clientWidth || 360, bottom: this.clientHeight || 220, width: this.clientWidth || 360, height: this.clientHeight || 220 }}; }}
+          getContext() {{ return {{ font: '', measureText: s => ({{ width: String(s || '').length * 6 }}) }}; }}
+          matches() {{ return false; }}
+          closest(sel) {{
+            const cls = sel.startsWith('.') ? sel.slice(1) : sel;
+            let cur = this;
+            while (cur) {{
+              if (cur.classList && cur.classList.contains(cls)) return cur;
+              cur = cur.parentElement;
+            }}
+            return null;
+          }}
+          querySelector(sel) {{ return this.querySelectorAll(sel)[0] || null; }}
+          querySelectorAll(sel) {{
+            const parts = sel.split(',').map(s => s.trim());
+            const out = [];
+            const walk = n => {{
+              for (const c of n.children || []) {{
+                for (const p of parts) {{
+                  const cls = p.startsWith('.') ? p.slice(1) : p;
+                  if (c.classList && c.classList.contains(cls)) {{ out.push(c); break; }}
+                }}
+                walk(c);
+              }}
+            }};
+            walk(this);
+            return out;
+          }}
+        }}
+        const miniSvg = new FakeEl('svg');
+        const miniViewport = new FakeEl('div');
+        miniViewport.clientWidth = 360;
+        miniViewport.clientHeight = 220;
+        const miniScroll = new FakeEl('div');
+        miniScroll.classList.add('mini-graph-scroll');
+        miniScroll.clientWidth = 360;
+        miniScroll.clientHeight = 220;
+        miniViewport.appendChild(miniScroll);
+        miniScroll.appendChild(miniSvg);
+        const appearancePanel = new FakeEl('section');
+        const resetBtn = new FakeEl('button');
+        resetBtn.classList.add('mini-appearance-reset');
+        appearancePanel.appendChild(resetBtn);
+        const docListeners = new Map();
+        const document = {{
+          documentElement: {{ dataset: {{ colorTheme: 'dark' }} }},
+          getElementById: id => ({{ orrery: miniSvg, miniGraphViewport: miniViewport, miniGraphScroll: miniScroll, miniGraphAppearance: appearancePanel }}[id] || null),
+          createElement: tag => new FakeEl(tag),
+          createElementNS: (_ns, tag) => new FakeEl(tag),
+          querySelector: () => null,
+          addEventListener: (t, fn) => {{ if (!docListeners.has(t)) docListeners.set(t, []); docListeners.get(t).push(fn); }},
+          dispatchEvent: ev => {{ for (const fn of (docListeners.get(ev.type) || []).slice()) fn(ev); }},
+        }};
+        const storage = new Map();
+        const localStorage = {{ getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, String(v)) }};
+        const currentAgents = [
+          {{ name: 'LeadOne', running: true, act_state: 'work' }},
+        ];
+        const window = {{
+          innerWidth: 1280, innerHeight: 800, matchMedia: () => ({{ matches: false }}),
+          addEventListener() {{}}, requestAnimationFrame: () => 1, cancelAnimationFrame() {{}},
+          OC: {{
+            agents: () => currentAgents,
+            activeAgent: () => 'LeadOne',
+            miniView: () => ({{ mode: 'orrery', depth: 2, mailLinks: 'keep' }}),
+            lineageParent: new Map(),
+            lineageHue: new Map(),
+            mailBacklog: () => [],
+            graphPendingAgents: () => [],
+            pendingAgentAction: () => '',
+            decodeRingValues: () => null,
+            providerPresentation: () => ({{ provider: null, text: 'Claude', compactText: 'CL', local: false }}),
+            providerLogoSrc: () => '',
+            jumpToAgent() {{}},
+            peer: {{ openMailForParty() {{}} }},
+          }},
+        }};
+        const unrefTimeout = (fn, ms) => {{ const t = setTimeout(fn, ms); if (t && t.unref) t.unref(); return t; }};
+        const sandbox = {{
+          window, document, localStorage, console, Math, Date, Map, Set, Array, Object, Number, String, Boolean, JSON, Promise, Error,
+          AbortController, URLSearchParams, setTimeout: unrefTimeout, clearTimeout, queueMicrotask,
+          performance: {{ now: () => 1000 }},
+          getComputedStyle: () => ({{ getPropertyValue: () => '' }}),
+          CustomEvent: function(t, i) {{ this.type = t; this.detail = i && i.detail; }},
+          Event: function(t) {{ this.type = t; }},
+          ResizeObserver: function() {{ this.observe = () => {{}}; }},
+          MutationObserver: function() {{ this.observe = () => {{}}; }},
+          requestAnimationFrame: window.requestAnimationFrame,
+          cancelAnimationFrame: window.cancelAnimationFrame,
+          fetch: () => Promise.resolve({{ ok: false, json: () => Promise.resolve(null) }}),
+          CSS: {{ escape: s => String(s) }},
+        }};
+        sandbox.globalThis = sandbox;
+        sandbox.window.document = document;
+        sandbox.window.localStorage = localStorage;
+        vm.createContext(sandbox);
+        vm.runInContext(fs.readFileSync({json.dumps(str(FIXTURE))}, 'utf8'), sandbox);
+        vm.runInContext(fs.readFileSync({json.dumps(str(EFFECTS))}, 'utf8'), sandbox);
+        vm.runInContext(fs.readFileSync({json.dumps(str(ORRERY))}, 'utf8'), sandbox);
+
+        const PF = sandbox.window.OrreryPeerFixture;
+        PF.setEnabled(true);
+        PF.setLiveSnapshot({{
+          configured: true, synthetic: false,
+          machines: [
+            {{ id: 'm-loc', mail_instance_id: 'm-loc', name: 'local-node', slug: 'local-node', glyph_id: 'emoji', emoji: '◆', tone_token: 'local', isLocal: true, shareable: true }},
+            {{ id: 'm-custom', mail_instance_id: 'm-custom', name: 'peer-node', slug: 'peer-node', glyph_id: 'emoji', emoji: '★', tone_token: 'peer-a', color: '#45b7d1', isLocal: false, shareable: true }},
+          ],
+          agents: [
+            {{ mail_instance_id: 'm-loc', agent_id: '1', name: 'LeadOne', isLocal: true, shareable: true, running: true, act_state: 'work' }},
+            {{ mail_instance_id: 'm-custom', agent_id: '2', name: 'PeerTwo', isLocal: false, shareable: true, running: true, act_state: 'wait' }},
+          ],
+          messages: [],
+        }});
+
+        const styles = ['soft-hull', 'dashed-contour', 'orbit-ring', 'tinted-band'];
+        const byStyle = {{}};
+        for (const st of styles) {{
+          PF.setPreference('cloudStyle', st);
+          document.dispatchEvent(new sandbox.CustomEvent('oc:peer-preview-changed'));
+          byStyle[st] = miniSvg.querySelectorAll('.peer-cloud-label').map(lbl => {{
+            const e = lbl.querySelector('.peer-cloud-label-emoji');
+            return {{
+              machineId: lbl.dataset.machineId,
+              text: e && e.textContent,
+              fillAttr: e && e.getAttribute('fill'),
+              styleFill: e && e.style.getPropertyValue('fill'),
+            }};
+          }});
+        }}
+        console.log(JSON.stringify(byStyle));
+    """
+    res = subprocess.run([NODE, "-e", script], text=True, capture_output=True, timeout=20)
+    assert res.returncode == 0, res.stderr
+    by_style = json.loads(res.stdout)
+    for style_name, labels in by_style.items():
+        by_id = {row["machineId"]: row for row in labels}
+        assert by_id["m-loc"]["text"] == "◆", (style_name, by_id)
+        assert by_id["m-loc"]["fillAttr"] == "#f2b65a", (style_name, by_id)
+        assert by_id["m-custom"]["text"] == "★", (style_name, by_id)
+        assert by_id["m-custom"]["fillAttr"] == "#45b7d1", (style_name, by_id)
+        assert by_id["m-custom"]["styleFill"] == "#45b7d1", (style_name, by_id)
+
+    chrome = (
+        shutil.os.environ.get("ORRERY_CHROME")
+        or shutil.which("chromium")
+        or shutil.which("chromium-browser")
+        or shutil.which("google-chrome")
+    )
+    if not chrome:
+        return
+
+    cockpit_html = COCKPIT.read_text(encoding="utf-8")
+    style_blocks = cockpit_html.split("<style>", 1)[1].split("</style>", 1)[0]
+    orrery_css = (BRIDGE / "orrery_view.css").read_text(encoding="utf-8")
+    light_css = (BRIDGE / "theme_light.css").read_text(encoding="utf-8")
+    probe_html = f"""<!doctype html>
+<html><head><meta charset="utf-8">
+<style>{orrery_css}</style>
+<style>{style_blocks}</style>
+<style>{light_css}</style>
+</head><body>
+<svg class="miniorrery peer-preview-graph" viewBox="0 0 300 200">
+  <g id="softDefault" class="peer-cloud-label peer-cloud-label--soft-hull peer-tone-local">
+    <rect class="peer-cloud-label-pill" x="10" y="10" width="60" height="20" rx="10" ry="10"></rect>
+    <text class="peer-cloud-label-glyph peer-cloud-label-emoji" x="20" y="20" fill="#f2b65a">◆</text>
+  </g>
+  <g id="dashedDefault" class="peer-cloud-label peer-cloud-label--dashed-contour peer-tone-local">
+    <rect class="peer-cloud-label-pill" x="10" y="40" width="60" height="20" rx="10" ry="10"></rect>
+    <text class="peer-cloud-label-glyph peer-cloud-label-emoji" x="20" y="50" fill="#f2b65a">◆</text>
+  </g>
+  <g id="dashedCustom" class="peer-cloud-label peer-cloud-label--dashed-contour peer-tone-peer-a" style="--cloud-ink:#45b7d1;--peer-cloud-ink-rgb:69 183 209;">
+    <rect class="peer-cloud-label-pill" x="10" y="70" width="60" height="20" rx="10" ry="10"></rect>
+    <text class="peer-cloud-label-glyph peer-cloud-label-emoji" x="20" y="80" fill="#45b7d1">★</text>
+  </g>
+</svg>
+<script>
+const sample = () => ['softDefault', 'dashedDefault', 'dashedCustom'].reduce((acc, id) => {{
+  acc[id] = getComputedStyle(document.querySelector('#' + id + ' .peer-cloud-label-emoji')).fill;
+  return acc;
+}}, {{}});
+document.documentElement.dataset.colorTheme = 'dark';
+const dark = sample();
+document.documentElement.dataset.colorTheme = 'light';
+const light = sample();
+document.body.setAttribute('data-css-out', JSON.stringify({{ dark, light }}));
+</script>
+</body></html>"""
+    probe_file = tmp_path / "cloud_emoji_probe.html"
+    probe_file.write_text(probe_html, encoding="utf-8")
+    user_data = tmp_path / "chrome-cloud-emoji"
+    chrome_res = subprocess.run(
+        [
+            chrome,
+            "--headless=new",
+            "--no-sandbox",
+            "--disable-gpu",
+            "--dump-dom",
+            f"--user-data-dir={user_data}",
+            probe_file.as_uri(),
+        ],
+        text=True,
+        capture_output=True,
+        timeout=25,
+    )
+    assert chrome_res.returncode == 0, chrome_res.stderr
+    import html as _html
+    import re as _re
+    m = _re.search(r'data-css-out="([^"]+)"', chrome_res.stdout)
+    assert m, chrome_res.stdout
+    css_out = json.loads(_html.unescape(m.group(1)))
+    assert css_out["dark"]["softDefault"] == "rgb(248, 202, 122)"
+    assert css_out["dark"]["dashedDefault"] == "rgb(248, 202, 122)"
+    assert css_out["dark"]["dashedCustom"] == "rgb(69, 183, 209)"
+    assert css_out["light"]["softDefault"] != "rgb(0, 0, 0)"
+    assert css_out["light"]["dashedDefault"] == css_out["light"]["softDefault"]
+    assert css_out["light"]["dashedCustom"] == "rgb(69, 183, 209)"

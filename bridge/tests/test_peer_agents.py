@@ -1400,3 +1400,135 @@ def test_machine_color_and_emoji_override_tone_token_in_rail_and_mail():
         "localRgb": "99, 201, 138",
         "localGlyph": "🧭",
     }
+
+
+def test_monochrome_emoji_badges_use_machine_color_across_rail_mail_and_settings(tmp_path):
+    if not CHROME:
+        pytest.skip("chromium is not installed")
+    cockpit_html = (BRIDGE / "cockpit.html").read_text(encoding="utf-8")
+    style_blocks = cockpit_html.split("<style>", 1)[1].split("</style>", 1)[0]
+    light_css = (BRIDGE / "theme_light.css").read_text(encoding="utf-8")
+    peer_fixture_js = PEER_FIXTURE.read_text(encoding="utf-8")
+    peer_agents_js = PEER_AGENTS.read_text(encoding="utf-8")
+    conv_mail_js = (BRIDGE / "conversation_mail.js").read_text(encoding="utf-8")
+
+    probe_html = f"""<!doctype html>
+<html><head><meta charset="utf-8">
+<style>{style_blocks}</style>
+<style>{light_css}</style>
+</head><body>
+<div id="roster" class="scroll">
+  <div class="agent" data-name="Alpha">
+    <div class="crow1"><span class="cname">Alpha</span></div>
+  </div>
+</div>
+<div id="mailPanel" class="conversation-panel">
+  <article id="mailArticle"></article>
+</div>
+<div id="settingsHost">
+  <span class="peer-machines-badge-preview" id="settingsPreview" style="--cloud-ink:#e87f9a;--cloud-rgb:232,127,154;">◆</span>
+  <div class="peer-machine-remote-row" style="--cloud-ink:#63c98a;--cloud-rgb:99,201,138;">
+    <span class="peer-machine-remote-glyph" id="settingsRemoteGlyph">★</span>
+  </div>
+</div>
+<script>{peer_fixture_js}</script>
+<script>{peer_agents_js}</script>
+<script>{conv_mail_js}</script>
+<script>
+const F = window.OrreryPeerFixture;
+const A = window.OrreryPeerAgents;
+const M = window.OrreryConversationMail;
+F.setEnabled(true);
+F.setLiveSnapshot({{
+  configured: true,
+  synthetic: false,
+  machines: [
+    {{ id: 'm-loc', mail_instance_id: 'm-loc', name: 'local-host', slug: 'local-host', glyph_id: 'emoji', emoji: '◆', tone_token: 'local', isLocal: true, shareable: true }},
+    {{ id: 'm-rem', mail_instance_id: 'm-rem', name: 'remote-host', slug: 'remote-host', glyph_id: 'emoji', emoji: '★', color: '#63c98a', tone_token: 'peer-a', isLocal: false, shareable: true, connection: {{ state: 'connected' }} }},
+  ],
+  agents: [
+    {{ mail_instance_id: 'm-rem', agent_id: '1', name: 'Alpha', isLocal: false, shareable: true, running: true, act_state: 'work' }},
+    {{ mail_instance_id: 'm-rem', agent_id: '2', name: 'Beta', isLocal: false, shareable: true, running: true, act_state: 'wait' }},
+  ],
+  messages: [],
+}});
+const storageBacking = {{ 'oc-settings-peer-preview': '1', 'oc-pinned-agents': JSON.stringify(['Alpha@remote-host']) }};
+const storage = {{
+  getItem: k => Object.prototype.hasOwnProperty.call(storageBacking, k) ? storageBacking[k] : null,
+  setItem: (k, v) => {{ storageBacking[k] = String(v); }},
+}};
+const roster = document.getElementById('roster');
+A.render({{ rosterEl: roster, fixture: F, localAgents: [{{ name: 'Alpha' }}], enabled: true, storage }});
+const pinnedRow = roster.querySelector('[data-peer-pinned="1"]');
+const mailArticle = document.getElementById('mailArticle');
+M.render(
+  {{
+    ts: '2026-12-07T00:00:00Z',
+    mail: [{{
+      direction: 'received',
+      sender: 'Alpha@remote-host',
+      recipients: ['LocalLead'],
+      subject: 'Sync',
+      importance: 'normal',
+      coverage: 'complete',
+    }}],
+  }},
+  mailArticle,
+  {{ name: 'LocalLead' }}
+);
+
+function measure() {{
+  const headerGlyph = roster.querySelector('.peer-machine-glyph');
+  const pinnedGlyph = pinnedRow && pinnedRow.querySelector('.peer-pinned-machine-glyph');
+  const localGlyph = roster.querySelector('.peer-local-badge-glyph');
+  const mailGlyph = mailArticle.querySelector('.conversation-mail-machine-glyph');
+  const settingsPreview = document.getElementById('settingsPreview');
+  const settingsRemoteGlyph = document.getElementById('settingsRemoteGlyph');
+  return {{
+    headerColor: getComputedStyle(headerGlyph).color,
+    pinnedColor: getComputedStyle(pinnedGlyph).color,
+    localColor: getComputedStyle(localGlyph).color,
+    mailColor: getComputedStyle(mailGlyph).color,
+    settingsPreviewColor: getComputedStyle(settingsPreview).color,
+    settingsRemoteColor: getComputedStyle(settingsRemoteGlyph).color,
+  }};
+}}
+document.documentElement.dataset.colorTheme = 'dark';
+const dark = measure();
+document.documentElement.dataset.colorTheme = 'light';
+const light = measure();
+document.body.setAttribute('data-emoji-colors', JSON.stringify({{ dark, light }}));
+</script>
+</body></html>"""
+    probe_file = tmp_path / "emoji_surfaces_probe.html"
+    probe_file.write_text(probe_html, encoding="utf-8")
+    user_data = tmp_path / "chrome-emoji-surfaces"
+    res = subprocess.run(
+        [
+            CHROME,
+            "--headless=new",
+            "--no-sandbox",
+            "--disable-gpu",
+            "--dump-dom",
+            f"--user-data-dir={user_data}",
+            probe_file.as_uri(),
+        ],
+        text=True,
+        capture_output=True,
+        timeout=25,
+    )
+    assert res.returncode == 0, res.stderr
+    import html as _html
+    m = re.search(r'data-emoji-colors="([^"]+)"', res.stdout)
+    assert m, res.stdout
+    colors = json.loads(_html.unescape(m.group(1)))
+    for theme in ("dark", "light"):
+        row = colors[theme]
+        assert row["headerColor"] == "rgb(99, 201, 138)", (theme, row)
+        assert row["pinnedColor"] == "rgb(99, 201, 138)", (theme, row)
+        assert row["mailColor"] == "rgb(99, 201, 138)", (theme, row)
+        assert row["settingsPreviewColor"] == "rgb(232, 127, 154)", (theme, row)
+        assert row["settingsRemoteColor"] == "rgb(99, 201, 138)", (theme, row)
+        assert row["localColor"] != "rgb(0, 0, 0)", (theme, row)
+    assert colors["dark"]["localColor"] == "rgb(242, 182, 90)"
+    assert colors["light"]["localColor"] == "rgb(138, 86, 8)"

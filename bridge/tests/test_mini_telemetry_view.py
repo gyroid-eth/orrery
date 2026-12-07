@@ -1192,3 +1192,299 @@ def test_telemetry_hover_card_local_remote_settings_and_flicker_guard():
     assert pc["remoteHref"] == "/telemetry/portrait?v=4&style=pixel&name=RemotePeer"
     assert pc["remoteInitial"] == "RP"
     assert pc["remoteErrorFailed"] is True
+
+
+def test_provider_badge_icon_centered_across_focus_hierarchy_and_telemetry(tmp_path):
+    # 1) Verify drawProviderBadge DOM geometry in Focus, Hierarchy, and Planetarium.
+    dom_check = run_node(
+        f"""
+        const fs = require('fs');
+        const vm = require('vm');
+        class FakeEl {{
+          constructor(tag) {{
+            this.tagName = tag;
+            this.attrs = {{}};
+            this.children = [];
+            this.dataset = {{}};
+            this.textContent = '';
+            this.parentElement = null;
+            this._cls = new Set();
+            this._style = {{}};
+            this.style = {{
+              setProperty: (k, v) => {{ this._style[k] = String(v); }},
+              removeProperty: k => {{ delete this._style[k]; }},
+              getPropertyValue: k => this._style[k] || '',
+            }};
+            this.classList = {{
+              add: (...a) => a.forEach(c => this._cls.add(c)),
+              remove: (...a) => a.forEach(c => this._cls.delete(c)),
+              contains: c => this._cls.has(c),
+              toggle: (c, f) => (f === undefined ? !this._cls.has(c) : f) ? (this._cls.add(c), true) : (this._cls.delete(c), false),
+            }};
+          }}
+          setAttribute(k, v) {{
+            this.attrs[k] = String(v);
+            if (k === 'class') this._cls = new Set(String(v).split(/\\s+/).filter(Boolean));
+            else if (k.startsWith('data-')) {{
+              const prop = k.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+              this.dataset[prop] = String(v);
+            }}
+          }}
+          getAttribute(k) {{ return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null; }}
+          hasAttribute(k) {{ return Object.prototype.hasOwnProperty.call(this.attrs, k); }}
+          removeAttribute(k) {{ delete this.attrs[k]; }}
+          toggleAttribute(k, on) {{ if (on) this.attrs[k] = ''; else delete this.attrs[k]; }}
+          getScreenCTM() {{ return null; }}
+          get previousElementSibling() {{
+            if (!this.parentElement) return null;
+            const i = this.parentElement.children.indexOf(this);
+            return i > 0 ? this.parentElement.children[i - 1] : null;
+          }}
+          get nextElementSibling() {{
+            if (!this.parentElement) return null;
+            const i = this.parentElement.children.indexOf(this);
+            return i >= 0 && i + 1 < this.parentElement.children.length ? this.parentElement.children[i + 1] : null;
+          }}
+          appendChild(c) {{ c.parentElement = this; this.children.push(c); return c; }}
+          append(...items) {{ items.forEach(c => this.appendChild(c)); }}
+          prepend(...items) {{ items.slice().reverse().forEach(c => {{ c.parentElement = this; this.children.unshift(c); }}); }}
+          replaceChildren(...items) {{ this.children = []; this.append(...items); }}
+          addEventListener() {{}}
+          insertAdjacentHTML() {{}}
+          remove() {{}}
+          contains(other) {{ let c = other; while (c) {{ if (c === this) return true; c = c.parentElement; }} return false; }}
+          getBoundingClientRect() {{ return {{ left: 0, top: 0, right: this.clientWidth || 320, bottom: this.clientHeight || 200, width: this.clientWidth || 320, height: this.clientHeight || 200 }}; }}
+          getContext() {{ return {{ font: '', measureText: s => ({{ width: String(s || '').length * 6 }}) }}; }}
+          matches() {{ return false; }}
+          closest() {{ return null; }}
+          querySelector(sel) {{ return this.querySelectorAll(sel)[0] || null; }}
+          querySelectorAll(sel) {{
+            const cls = sel.startsWith('.') ? sel.slice(1) : sel;
+            const out = [];
+            const walk = n => {{
+              for (const c of n.children || []) {{
+                if ((c.classList && c.classList.contains(cls)) || c.tagName === sel) out.push(c);
+                walk(c);
+              }}
+            }};
+            walk(this);
+            return out;
+          }}
+        }}
+        const miniSvg = new FakeEl('svg');
+        const planetSvg = new FakeEl('svg');
+        const planetarium = new FakeEl('div');
+        planetarium.classList.add('on');
+        const miniViewport = new FakeEl('div');
+        miniViewport.clientWidth = 320;
+        miniViewport.clientHeight = 200;
+        const miniScroll = new FakeEl('div');
+        miniScroll.classList.add('mini-graph-scroll');
+        miniScroll.clientWidth = 320;
+        miniScroll.clientHeight = 200;
+        miniViewport.appendChild(miniScroll);
+        miniScroll.appendChild(miniSvg);
+        const appearancePanel = new FakeEl('section');
+        const resetBtn = new FakeEl('button');
+        resetBtn.classList.add('mini-appearance-reset');
+        appearancePanel.appendChild(resetBtn);
+        const docListeners = new Map();
+        const document = {{
+          documentElement: {{ dataset: {{ colorTheme: 'dark' }} }},
+          getElementById: id => ({{ orrery: miniSvg, planetSvg, planetariumOverlay: planetarium, miniGraphViewport: miniViewport, miniGraphScroll: miniScroll, miniGraphAppearance: appearancePanel }}[id] || null),
+          createElement: tag => new FakeEl(tag),
+          createElementNS: (_ns, tag) => new FakeEl(tag),
+          querySelector: () => null,
+          addEventListener: (t, fn) => {{ if (!docListeners.has(t)) docListeners.set(t, []); docListeners.get(t).push(fn); }},
+          dispatchEvent: ev => {{ for (const fn of (docListeners.get(ev.type) || []).slice()) fn(ev); }},
+        }};
+        const storage = new Map();
+        const localStorage = {{ getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, String(v)) }};
+        const currentAgents = [
+          {{ name: 'LeadClaude', running: true, act_state: 'work', provider: 'anthropic' }},
+          {{ name: 'WorkerCodex', parent_agent: 'LeadClaude', running: true, act_state: 'wait', provider: 'openai' }},
+          {{ name: 'WorkerGemini', parent_agent: 'LeadClaude', running: true, act_state: 'wait', provider: 'google' }},
+        ];
+        const providers = {{
+          anthropic: {{ asset: 'anthropic', label: 'Claude' }},
+          openai: {{ asset: 'openai', label: 'Codex (OpenAI)' }},
+          google: {{ asset: 'google', label: 'Gemini' }},
+        }};
+        let mode = 'network';
+        const window = {{
+          innerWidth: 1280, innerHeight: 800, matchMedia: () => ({{ matches: false }}),
+          addEventListener() {{}}, requestAnimationFrame: () => 1, cancelAnimationFrame() {{}},
+          OC: {{
+            agents: () => currentAgents,
+            activeAgent: () => 'LeadClaude',
+            miniView: () => ({{ mode, depth: 2, mailLinks: 'keep' }}),
+            lineageParent: new Map([['WorkerCodex', 'LeadClaude'], ['WorkerGemini', 'LeadClaude']]),
+            lineageHue: new Map(),
+            mailBacklog: () => [],
+            graphPendingAgents: () => [],
+            pendingAgentAction: () => '',
+            decodeRingValues: () => null,
+            providerPresentation: a => ({{ provider: providers[a.provider], text: providers[a.provider].label, compactText: '', local: false }}),
+            providerLogoSrc: asset => 'cockpit-assets/' + asset + '.svg',
+            jumpToAgent() {{}},
+            peer: {{ openMailForParty() {{}} }},
+          }},
+        }};
+        const unrefTimeout = (fn, ms) => {{ const t = setTimeout(fn, ms); if (t && t.unref) t.unref(); return t; }};
+        const sandbox = {{
+          window, document, localStorage, console, Math, Date, Map, Set, Array, Object, Number, String, Boolean, JSON, Promise, Error,
+          AbortController, URLSearchParams, setTimeout: unrefTimeout, clearTimeout, queueMicrotask,
+          performance: {{ now: () => 1000 }},
+          getComputedStyle: () => ({{ getPropertyValue: () => '' }}),
+          CustomEvent: function(t, i) {{ this.type = t; this.detail = i && i.detail; }},
+          Event: function(t) {{ this.type = t; }},
+          ResizeObserver: function() {{ this.observe = () => {{}}; }},
+          MutationObserver: function() {{ this.observe = () => {{}}; }},
+          requestAnimationFrame: window.requestAnimationFrame,
+          cancelAnimationFrame: window.cancelAnimationFrame,
+          fetch: () => Promise.resolve({{ ok: false, json: () => Promise.resolve(null) }}),
+          CSS: {{ escape: s => String(s) }},
+        }};
+        sandbox.globalThis = sandbox;
+        sandbox.window.document = document;
+        sandbox.window.localStorage = localStorage;
+        vm.createContext(sandbox);
+        vm.runInContext(fs.readFileSync({json.dumps(str(FIXTURE_JS))}, 'utf8'), sandbox);
+        vm.runInContext(fs.readFileSync({json.dumps(str(EFFECTS_JS))}, 'utf8'), sandbox);
+        vm.runInContext(fs.readFileSync({json.dumps(str(ORRERY_VIEW))}, 'utf8'), sandbox);
+
+        const inspectBadges = svg => svg.querySelectorAll('.mini-provider-badge').map(badge => {{
+          const seat = badge.querySelector('.mini-provider-seat');
+          const img = badge.querySelector('.mini-provider-logo');
+          const cx = Number(seat.getAttribute('cx') || 0);
+          const cy = Number(seat.getAttribute('cy') || 0);
+          const ix = Number(img.getAttribute('x')) + Number(img.getAttribute('width')) / 2;
+          const iy = Number(img.getAttribute('y')) + Number(img.getAttribute('height')) / 2;
+          return {{ dx: ix - cx, dy: iy - cy, w: Number(img.getAttribute('width')), h: Number(img.getAttribute('height')) }};
+        }});
+        mode = 'network';
+        document.dispatchEvent(new sandbox.CustomEvent('oc:mini-view', {{ detail: {{ mode: 'network', depth: 2, mailLinks: 'keep' }} }}));
+        const focus = inspectBadges(miniSvg);
+        mode = 'orrery';
+        document.dispatchEvent(new sandbox.CustomEvent('oc:mini-view', {{ detail: {{ mode: 'orrery', depth: 2, mailLinks: 'keep' }} }}));
+        const hierarchy = inspectBadges(miniSvg);
+        console.log(JSON.stringify({{ focus, hierarchy }}));
+        """
+    )
+    assert len(dom_check["focus"]) == 3
+    assert len(dom_check["hierarchy"]) == 3
+    for mode_rows in (dom_check["focus"], dom_check["hierarchy"]):
+        for row in mode_rows:
+            assert abs(row["dx"]) <= 1e-6 and abs(row["dy"]) <= 1e-6
+
+    # 2) Verify rendered getBoundingClientRect() centering in headless Chromium across Focus, Hierarchy, Planetarium, and Telemetry.
+    chrome = (
+        shutil.os.environ.get("ORRERY_CHROME")
+        or shutil.which("chromium")
+        or shutil.which("chromium-browser")
+        or shutil.which("google-chrome")
+    )
+    if not chrome:
+        return
+
+    cockpit_html = COCKPIT.read_text(encoding="utf-8")
+    style_blocks = cockpit_html.split("<style>", 1)[1].split("</style>", 1)[0]
+    orrery_css = (BRIDGE / "orrery_view.css").read_text(encoding="utf-8")
+    light_css = (BRIDGE / "theme_light.css").read_text(encoding="utf-8")
+    assets = (BRIDGE / "assets").resolve()
+    probe_html = f"""<!doctype html>
+<html><head><meta charset="utf-8">
+<style>{orrery_css}</style>
+<style>{style_blocks}</style>
+<style>{light_css}</style>
+</head><body>
+<div class="agent" style="position:relative;width:46px;height:46px;">
+  <div class="medal"><span class="provider-badge" id="htmlBadge"><img class="provider-logo" src="{assets.as_uri()}/anthropic.svg" alt=""></span></div>
+</div>
+<svg class="miniorrery telemetry-network" viewBox="0 0 200 200" width="200" height="200">
+  <g class="orrery-agent mini-agent">
+    <g class="mini-provider-badge" id="focusBadge" transform="translate(50 50)">
+      <circle class="mini-provider-seat" r="7"></circle>
+      <image class="mini-provider-logo" x="-4.06" y="-4.06" width="8.12" height="8.12" href="{assets.as_uri()}/anthropic.svg" preserveAspectRatio="xMidYMid meet"></image>
+    </g>
+  </g>
+</svg>
+<svg class="miniorrery" viewBox="0 0 200 200" width="200" height="200">
+  <g class="orrery-agent mini-agent">
+    <g class="mini-provider-badge" id="hierarchyBadge" transform="translate(50 50)">
+      <circle class="mini-provider-seat" r="7"></circle>
+      <image class="mini-provider-logo" x="-3.9975" y="-4.06" width="7.995" height="8.12" href="{assets.as_uri()}/openai.svg" preserveAspectRatio="xMidYMid meet"></image>
+    </g>
+  </g>
+</svg>
+<svg class="miniorrery telemetry-physics" viewBox="0 0 200 200" width="200" height="200">
+  <g class="node run mini-agent" transform="translate(50 50)">
+    <g class="provider-badge" id="telemetryBadge" transform="translate(10.08 10.08)">
+      <circle class="provider-seat-shadow" cy="1.5" r="7"></circle>
+      <circle class="provider-seat" r="7"></circle>
+      <image class="provider-logo" x="-4.06" y="-4.06" width="8.12" height="8.12" href="{assets.as_uri()}/google.svg" preserveAspectRatio="xMidYMid meet"></image>
+    </g>
+  </g>
+</svg>
+<svg class="planetarium-svg" viewBox="0 0 200 200" width="200" height="200">
+  <g class="orrery-agent planet-agent">
+    <g class="mini-provider-badge planet-provider-badge" id="planetBadge" transform="translate(50 50)">
+      <circle class="mini-provider-seat" r="13"></circle>
+      <image class="mini-provider-logo" x="-10.245" y="-7.54" width="20.49" height="15.08" href="{assets.as_uri()}/deepseek.svg" preserveAspectRatio="xMidYMid meet"></image>
+    </g>
+  </g>
+</svg>
+<script>
+window.addEventListener('load', () => {{
+  const measure = id => {{
+    const g = document.getElementById(id);
+    const seat = g.querySelector('.mini-provider-seat, .provider-seat');
+    const img = g.querySelector('image');
+    const sr = seat.getBoundingClientRect();
+    const ir = img.getBoundingClientRect();
+    return {{
+      dx: Math.abs((ir.left + ir.width / 2) - (sr.left + sr.width / 2)),
+      dy: Math.abs((ir.top + ir.height / 2) - (sr.top + sr.height / 2)),
+      seatW: sr.width,
+      imgW: ir.width,
+      imgH: ir.height,
+    }};
+  }};
+  const htmlLogo = document.querySelector('#htmlBadge .provider-logo').getBoundingClientRect();
+  document.body.setAttribute('data-badge-geom', JSON.stringify({{
+    focus: measure('focusBadge'),
+    hierarchy: measure('hierarchyBadge'),
+    telemetry: measure('telemetryBadge'),
+    planetarium: measure('planetBadge'),
+    htmlLogoH: htmlLogo.height,
+  }}));
+}});
+</script>
+</body></html>"""
+    probe_file = tmp_path / "provider_badge_center_probe.html"
+    probe_file.write_text(probe_html, encoding="utf-8")
+    user_data = tmp_path / "chrome-provider-badge"
+    chrome_res = subprocess.run(
+        [
+            chrome,
+            "--headless=new",
+            "--no-sandbox",
+            "--disable-gpu",
+            "--dump-dom",
+            f"--user-data-dir={user_data}",
+            probe_file.as_uri(),
+        ],
+        text=True,
+        capture_output=True,
+        timeout=25,
+    )
+    assert chrome_res.returncode == 0, chrome_res.stderr
+    import html as _html
+    m = re.search(r'data-badge-geom="([^"]+)"', chrome_res.stdout)
+    assert m, chrome_res.stdout
+    geom = json.loads(_html.unescape(m.group(1)))
+    for surface in ("focus", "hierarchy", "telemetry", "planetarium"):
+        assert geom[surface]["dx"] <= 0.5, (surface, geom[surface])
+        assert geom[surface]["dy"] <= 0.5, (surface, geom[surface])
+        assert geom[surface]["imgW"] < geom[surface]["seatW"], (surface, geom[surface])
+    assert abs(geom["htmlLogoH"] - 14.0) <= 0.5, geom["htmlLogoH"]

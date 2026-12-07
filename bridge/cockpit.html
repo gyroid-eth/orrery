@@ -950,11 +950,13 @@
   .peer-tab-machine.tone-peer-a,.peer-header-machine.tone-peer-a{--cloud-ink:#68b6d6;--peer-tone-color:var(--cloud-ink)}
   .peer-tab-machine.tone-peer-b,.peer-header-machine.tone-peer-b{--cloud-ink:#ae92e0;--peer-tone-color:var(--cloud-ink)}
   .peer-tab-machine.tone-peer-c,.peer-header-machine.tone-peer-c{--cloud-ink:#da86a8;--peer-tone-color:var(--cloud-ink)}
+  .peer-tab-machine.tone-peer-d,.peer-header-machine.tone-peer-d{--cloud-ink:#e87f9a;--peer-tone-color:var(--cloud-ink)}
   html[data-color-theme="light"] .peer-tab-machine.tone-local,html[data-color-theme="light"] .peer-header-machine.tone-local{--cloud-ink:#8a5608}
   html[data-color-theme="light"] .peer-tab-machine.tone-peer-a,html[data-color-theme="light"] .peer-header-machine.tone-peer-a{--cloud-ink:#1b6582}
   html[data-color-theme="light"] .peer-tab-machine.tone-peer-b,html[data-color-theme="light"] .peer-header-machine.tone-peer-b{--cloud-ink:#5a3c96}
   html[data-color-theme="light"] .peer-tab-machine.tone-peer-c,html[data-color-theme="light"] .peer-header-machine.tone-peer-c{--cloud-ink:#91325a}
-  .peer-tab-machine-glyph,.peer-header-machine-glyph{flex:none;line-height:1}
+  html[data-color-theme="light"] .peer-tab-machine.tone-peer-d,html[data-color-theme="light"] .peer-header-machine.tone-peer-d{--cloud-ink:#9e2c4e}
+  .peer-tab-machine-glyph,.peer-header-machine-glyph{flex:none;line-height:1;color:inherit}
   .peer-tab-machine-name,.peer-header-machine-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .remote-termhost{
     position:absolute;inset:0;display:none;flex-direction:column;min-width:0;min-height:0;
@@ -1783,18 +1785,21 @@
   }
   /* Same bottom-right seat geometry as the telemetry provider badge,
      scaled from a 26px network portrait to this 46px medallion. */
-  .provider-badge{position:absolute;right:-6px;bottom:-6px;width:24px;height:24px;
+  /* Scope HTML medallion rules away from SVG <g>/<image> telemetry badges so
+     CSS height/width never overrides SVG <image> geometry and shifts the mark. */
+  :where(span).provider-badge{position:absolute;right:-6px;bottom:-6px;width:24px;height:24px;
     border-radius:50%;border:1px solid rgba(255,255,255,.14);
     background:rgba(17,19,25,.9);display:grid;place-items:center;z-index:4}
-  .provider-badge[hidden]{display:none}
-  .provider-badge .provider-logo{height:14px;width:auto;max-width:20px;object-fit:contain;opacity:.82}
-  .agent.working .provider-logo{opacity:.96}
+  :where(span).provider-badge[hidden]{display:none}
+  .provider-badge :where(img).provider-logo{height:14px;width:auto;max-width:20px;object-fit:contain;opacity:.82}
+  .agent.working :where(img).provider-logo{opacity:.96}
   /* Local-profile seats keep maker marks inside a separate lime hexagon. */
-  .provider-badge.local-provider-badge{background:none;border:0;border-radius:0}
+  :where(span).provider-badge.local-provider-badge{background:none;border:0;border-radius:0}
   .local-provider-rim{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
   .local-provider-rim polygon{fill:rgba(17,19,25,.9);stroke:#c3d77b;stroke-width:7;stroke-linejoin:round}
-  .local-provider-badge .provider-logo{position:relative;height:13px;max-width:17px}
-  .local-provider-badge .provider-logo[hidden]{display:none}
+  .local-provider-badge :where(img).provider-logo{position:relative;height:13px;max-width:17px}
+  .local-provider-badge :where(img).provider-logo[hidden]{display:none}
+  svg image.mini-provider-logo,svg image.provider-logo{max-width:none}
   .usage-popover .up-balance-warning{color:var(--amber)}
   .usage-popover .up-balance-low{color:var(--theme-status-alert,#d2685e)}
   .tmux-restart-notice:not(:empty){
@@ -1833,14 +1838,17 @@
   .conversation-mail-machine.tone-peer-a{--cloud-rgb:104,182,214;--cloud-ink:#68b6d6}
   .conversation-mail-machine.tone-peer-b{--cloud-rgb:174,146,224;--cloud-ink:#ae92e0}
   .conversation-mail-machine.tone-peer-c{--cloud-rgb:218,134,168;--cloud-ink:#da86a8}
+  .conversation-mail-machine.tone-peer-d{--cloud-rgb:232,127,154;--cloud-ink:#e87f9a}
   .conversation-mail-machine[hidden]{display:none}
-  .conversation-mail-machine-glyph{flex:none;line-height:1}
+  .conversation-mail-machine-glyph{flex:none;line-height:1;color:inherit}
   .conversation-mail-machine-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   html[data-color-theme="light"] .conversation-mail-machine{--cloud-ink:#1b6582;background:rgba(252,250,245,.92);border-color:rgba(var(--cloud-rgb),.74)}
   html[data-color-theme="light"] .conversation-mail-machine.tone-local{--cloud-ink:#8a5608}
   html[data-color-theme="light"] .conversation-mail-machine.tone-peer-a{--cloud-ink:#1b6582}
   html[data-color-theme="light"] .conversation-mail-machine.tone-peer-b{--cloud-ink:#5a3c96}
   html[data-color-theme="light"] .conversation-mail-machine.tone-peer-c{--cloud-ink:#91325a}
+  html[data-color-theme="light"] .conversation-mail-machine.tone-peer-d{--cloud-ink:#9e2c4e}
+  .peer-cloud-label .peer-cloud-label-glyph,.peer-cloud-label .peer-cloud-label-glyph.peer-cloud-label-emoji{fill:var(--cloud-ink,rgb(var(--peer-cloud-ink-rgb,var(--peer-cloud-rgb))))}
   .orrery-agent.peer-agent[data-peer-remote="1"]{--cloud-rgb:104,182,214;--cloud-ink:#68b6d6;--peer-tone-color:var(--cloud-ink);--peer-ring-color:var(--peer-tone-color)}
   .orrery-agent.peer-agent[data-peer-remote="1"]:is(.tone-peer-a,.peer-tone-peer-a){--cloud-rgb:104,182,214;--cloud-ink:#68b6d6;--peer-tone-color:var(--cloud-ink);--peer-ring-color:var(--peer-tone-color)}
   .orrery-agent.peer-agent[data-peer-remote="1"]:is(.tone-peer-b,.peer-tone-peer-b){--cloud-rgb:174,146,224;--cloud-ink:#ae92e0;--peer-tone-color:var(--cloud-ink);--peer-ring-color:var(--peer-tone-color)}
@@ -10180,10 +10188,14 @@ const peerMachinesHost=typeof document!=='undefined'&&typeof document.getElement
 let peerStyleState=null,peerStyleLoaded=false,peerStyleBusy=false,peerLatestSnapshot=null;
 function parseHexColor(value){
   if(typeof value!=='string')return null;
-  const m=/^#([0-9a-fA-F]{6})$/.exec(value.trim());
-  if(!m)return null;
-  const hex='#'+m[1].toLowerCase();
-  const rgb=parseInt(m[1].slice(0,2),16)+', '+parseInt(m[1].slice(2,4),16)+', '+parseInt(m[1].slice(4,6),16);
+  const trimmed=value.trim();
+  const short=/^#([0-9a-fA-F]{3})$/.exec(trimmed);
+  const full=short
+    ?(short[1][0]+short[1][0]+short[1][1]+short[1][1]+short[1][2]+short[1][2])
+    :(/^#([0-9a-fA-F]{6})$/.exec(trimmed)?.[1]||null);
+  if(!full)return null;
+  const hex='#'+full.toLowerCase();
+  const rgb=parseInt(full.slice(0,2),16)+', '+parseInt(full.slice(2,4),16)+', '+parseInt(full.slice(4,6),16);
   return {hex,rgb};
 }
 function applyPeerColorVars(node,color){
@@ -10335,7 +10347,8 @@ function renderPeerMachinesSettings(){
       const rRow=document.createElement('div');rRow.className='peer-machine-remote-row';
       rRow.title="Change in that machine's Settings";
       rRow.dataset.peerRemoteMachine=String(m.slug||m.name||m.id||'');
-      const rColor=parseHexColor(m.color)?.hex||'#68b6d6';
+      const toneFallback={local:'#f2b65a','peer-a':'#68b6d6','peer-b':'#ae92e0','peer-c':'#da86a8','peer-d':'#e87f9a'}[String(m.tone_token||'')]||'#68b6d6';
+      const rColor=parseHexColor(m.color)?.hex||toneFallback;
       applyPeerColorVars(rRow,rColor);
       const swatch=document.createElement('span');swatch.className='peer-machine-remote-swatch';swatch.setAttribute('aria-hidden','true');
       const glyph=document.createElement('span');glyph.className='peer-machine-remote-glyph';glyph.setAttribute('aria-hidden','true');
@@ -10707,7 +10720,7 @@ function remoteProgramFor(tab){
 }
 function applyPeerMachineBadgeStyle(node,tone,color){
   if(!node)return;
-  node.classList.remove('tone-local','tone-peer-a','tone-peer-b','tone-peer-c');
+  node.classList.remove('tone-local','tone-peer-a','tone-peer-b','tone-peer-c','tone-peer-d');
   node.classList.add('tone-'+(tone||'peer-a'));
   applyPeerColorVars(node,color);
 }

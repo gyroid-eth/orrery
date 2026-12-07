@@ -46,7 +46,7 @@
     },
   ]);
 
-  var TONE_TOKENS = Object.freeze(['local', 'peer-a', 'peer-b', 'peer-c']);
+  var TONE_TOKENS = Object.freeze(['local', 'peer-a', 'peer-b', 'peer-c', 'peer-d']);
   var DEFAULT_REMOTE_TONES = Object.freeze(['peer-a', 'peer-b', 'peer-c']);
   var GLYPH_BY_ID = Object.freeze({
     diamond: '\u25C6',
@@ -88,14 +88,16 @@
     '  display:flex;flex-direction:column;gap:2px;margin:10px 0 2px;min-width:0;',
     '  --peer-tone-color:var(--cloud-ink,#68b6d6);--peer-ring-color:var(--peer-tone-color);',
     '}',
-    '.peer-machine-group.tone-local,.peer-machine-header.tone-local,.agent.peer-agent.tone-local,.peer-pinned-machine.tone-local{--cloud-rgb:242,182,90;--cloud-ink:#f2b65a;--peer-tone-color:var(--cloud-ink);--peer-ring-color:var(--peer-tone-color);}',
+    '.peer-machine-group.tone-local,.peer-machine-header.tone-local,.agent.peer-agent.tone-local,.peer-pinned-machine.tone-local,.peer-local-badge.tone-local{--cloud-rgb:242,182,90;--cloud-ink:#f2b65a;--peer-tone-color:var(--cloud-ink);--peer-ring-color:var(--peer-tone-color);}',
     '.peer-machine-group.tone-peer-a,.peer-machine-header.tone-peer-a,.agent.peer-agent.tone-peer-a,.peer-pinned-machine.tone-peer-a{--cloud-rgb:104,182,214;--cloud-ink:#68b6d6;--peer-tone-color:var(--cloud-ink);--peer-ring-color:var(--peer-tone-color);}',
     '.peer-machine-group.tone-peer-b,.peer-machine-header.tone-peer-b,.agent.peer-agent.tone-peer-b,.peer-pinned-machine.tone-peer-b{--cloud-rgb:174,146,224;--cloud-ink:#ae92e0;--peer-tone-color:var(--cloud-ink);--peer-ring-color:var(--peer-tone-color);}',
     '.peer-machine-group.tone-peer-c,.peer-machine-header.tone-peer-c,.agent.peer-agent.tone-peer-c,.peer-pinned-machine.tone-peer-c{--cloud-rgb:218,134,168;--cloud-ink:#da86a8;--peer-tone-color:var(--cloud-ink);--peer-ring-color:var(--peer-tone-color);}',
-    'html[data-color-theme="light"] .peer-machine-group.tone-local,html[data-color-theme="light"] .peer-machine-header.tone-local,html[data-color-theme="light"] .agent.peer-agent.tone-local,html[data-color-theme="light"] .peer-pinned-machine.tone-local{--cloud-ink:#8a5608;}',
+    '.peer-machine-group.tone-peer-d,.peer-machine-header.tone-peer-d,.agent.peer-agent.tone-peer-d,.peer-pinned-machine.tone-peer-d{--cloud-rgb:232,127,154;--cloud-ink:#e87f9a;--peer-tone-color:var(--cloud-ink);--peer-ring-color:var(--peer-tone-color);}',
+    'html[data-color-theme="light"] .peer-machine-group.tone-local,html[data-color-theme="light"] .peer-machine-header.tone-local,html[data-color-theme="light"] .agent.peer-agent.tone-local,html[data-color-theme="light"] .peer-pinned-machine.tone-local,html[data-color-theme="light"] .peer-local-badge.tone-local{--cloud-ink:#8a5608;}',
     'html[data-color-theme="light"] .peer-machine-group.tone-peer-a,html[data-color-theme="light"] .peer-machine-header.tone-peer-a,html[data-color-theme="light"] .agent.peer-agent.tone-peer-a,html[data-color-theme="light"] .peer-pinned-machine.tone-peer-a{--cloud-ink:#1b6582;}',
     'html[data-color-theme="light"] .peer-machine-group.tone-peer-b,html[data-color-theme="light"] .peer-machine-header.tone-peer-b,html[data-color-theme="light"] .agent.peer-agent.tone-peer-b,html[data-color-theme="light"] .peer-pinned-machine.tone-peer-b{--cloud-ink:#5a3c96;}',
     'html[data-color-theme="light"] .peer-machine-group.tone-peer-c,html[data-color-theme="light"] .peer-machine-header.tone-peer-c,html[data-color-theme="light"] .agent.peer-agent.tone-peer-c,html[data-color-theme="light"] .peer-pinned-machine.tone-peer-c{--cloud-ink:#91325a;}',
+    'html[data-color-theme="light"] .peer-machine-group.tone-peer-d,html[data-color-theme="light"] .peer-machine-header.tone-peer-d,html[data-color-theme="light"] .agent.peer-agent.tone-peer-d,html[data-color-theme="light"] .peer-pinned-machine.tone-peer-d{--cloud-ink:#9e2c4e;}',
     '.peer-machine-header{',
     '  display:flex;align-items:center;gap:6px;width:100%;min-width:0;box-sizing:border-box;',
     '  padding:6px 6px 4px;border:0;border-radius:0;',
@@ -205,7 +207,7 @@
     '  font:500 calc(var(--left-text-size,13px) * 9.5 / 13)/1.25 var(--rail-sans,system-ui,sans-serif);',
     '  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;',
     '}',
-    '.agent.peer-agent .peer-pinned-machine-glyph{flex:none;line-height:1;}',
+    '.agent.peer-agent .peer-pinned-machine-glyph{flex:none;line-height:1;color:inherit;}',
     '.agent.peer-agent .roster-role{',
     '  min-width:0;color:var(--ink-dim,#b8b8b8);',
     '  font:var(--left-text-size,13px)/1.3 var(--rail-sans,system-ui,sans-serif);',
@@ -280,7 +282,7 @@
     '  font:500 calc(var(--left-text-size,13px) * 9.5 / 13) var(--rail-sans,system-ui,sans-serif);',
     '  white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;',
     '}',
-    '.agent .peer-local-badge-glyph{flex:none;line-height:1;}',
+    '.agent .peer-local-badge-glyph{flex:none;line-height:1;color:inherit;}',
     '@media (max-width:560px){',
     '  .agent.peer-agent{grid-template-columns:28px minmax(0,1fr) auto;gap:6px;padding:6px 26px 6px 4px;}',
     '  .agent.peer-agent > .medal{width:28px;height:28px;}',
@@ -461,11 +463,22 @@
     return set;
   }
 
-  function hexToRgbChannels(value){
+  function expandHexColor(value){
     if(typeof value !== 'string') return '';
-    var m = /^#([0-9a-fA-F]{6})$/.exec(value.trim());
-    if(!m) return '';
-    var hex = m[1];
+    var trimmed = value.trim();
+    var short = /^#([0-9a-fA-F]{3})$/.exec(trimmed);
+    if(short){
+      var s = short[1].toLowerCase();
+      return '#' + s[0] + s[0] + s[1] + s[1] + s[2] + s[2];
+    }
+    var full = /^#([0-9a-fA-F]{6})$/.exec(trimmed);
+    return full ? ('#' + full[1].toLowerCase()) : '';
+  }
+
+  function hexToRgbChannels(value){
+    var expanded = expandHexColor(value);
+    if(!expanded) return '';
+    var hex = expanded.slice(1);
     return parseInt(hex.slice(0, 2), 16) + ', ' + parseInt(hex.slice(2, 4), 16) + ', ' + parseInt(hex.slice(4, 6), 16);
   }
 
@@ -474,8 +487,7 @@
     var trimmed = value.trim();
     if(!trimmed || trimmed.length > 64) return '';
     if(/[;{}<>]/.test(trimmed) || /url\s*\(/i.test(trimmed)) return '';
-    if(/^#[0-9a-fA-F]{6}$/.test(trimmed)) return trimmed.toLowerCase();
-    return trimmed;
+    return expandHexColor(trimmed) || trimmed;
   }
 
   function applyMachineColorStyle(node, color){
@@ -1463,7 +1475,8 @@
   }
 
   function createLocalBadge(doc, machine){
-    var badge = el(doc, 'span', 'peer-local-badge');
+    var tone = resolveMachineTone(machine, 0);
+    var badge = el(doc, 'span', 'peer-local-badge tone-' + tone);
     var displayMachine = maskText(machine.name);
     var badgeGlyph = machine.emoji || machine.glyph || '\u25C6';
     var badgeColor = safeCssColor(machine.color);
