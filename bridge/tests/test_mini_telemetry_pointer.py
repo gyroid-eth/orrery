@@ -7,6 +7,7 @@ same pointerdown/pointerup/click sequence as a person.
 """
 from __future__ import annotations
 
+import base64
 import functools
 import json
 import os
@@ -24,6 +25,9 @@ import pytest
 from test_peer_graph import CHROMIUM, _free_port, _MiniCDP, _QuietHandler
 
 BRIDGE = Path(__file__).resolve().parents[1]
+PORTRAIT_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAA6ElEQVR4nO2XvRHCMAyFBZchGIaCUShSc5QeIWUudQpGoWAYtoAOQmJJT7KNjyOvSs6W3hcpyg/RqsraeILut8uDW9vtj6ac8GbJNAVmW8ocjVMBvOZovAiQao7kYQFymWv5ogC5zaW8C4BS5lz+xhJ8aLvX8XUM5vWYoDGcJ/ecQwClyx/zgStQSjDAvKfWc04fz+pvtYDo/Z74nRb8B4D1Y8KrqQ9cgT4M1Ich+97qLYiWnBvH6VWdu5N5nWjZZrbnCAQn1FwEkCA4EM6YM1cBNAhU0nSpN2HqaGrx0BR4IZC46n9Gq560C3bxKOJlRQAAAABJRU5ErkJggg=="
+)
 
 
 def _find_telemetry_dashboard() -> Path | None:
@@ -56,6 +60,13 @@ pytestmark = [
 
 class _Handler(_QuietHandler):
     def do_GET(self):
+        if "portrait" in self.path:
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(PORTRAIT_PNG)))
+            self.end_headers()
+            self.wfile.write(PORTRAIT_PNG)
+            return
         if self.path.startswith("/telemetry/static/"):
             name = self.path.rsplit("/", 1)[-1]
             path = ASSETS / name
@@ -168,9 +179,32 @@ def _node_center(cdp, name):
         """(() => {
           const node = document.querySelector('[data-telemetry-node="%s"]');
           if (!node) return null;
-          const ring = node.querySelector('.ring') || node;
-          const r = ring.getBoundingClientRect();
+          const image = node.querySelector('image.pimg');
+          const target = image && getComputedStyle(image).display !== 'none'
+            ? image : (node.querySelector('.ring') || node);
+          const r = target.getBoundingClientRect();
           return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+        })()""" % name
+    )
+
+
+def _portrait(cdp, name):
+    return cdp.eval(
+        """(() => {
+          const node = document.querySelector('[data-telemetry-node="%s"]');
+          if (!node) return null;
+          const image = node.querySelector('image.pimg');
+          return image ? {
+            href: image.getAttribute('href') || image.getAttribute('xlink:href') || '',
+            display: getComputedStyle(image).display,
+            failed: image.classList.contains('failed'),
+            width: image.getBBox ? image.getBBox().width : 0,
+            hit: (() => {
+              const r = image.getBoundingClientRect();
+              const el = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+              return el && el.closest('[data-telemetry-node]') ? 'node' : (el && el.tagName || 'none');
+            })(),
+          } : null;
         })()""" % name
     )
 
@@ -191,6 +225,10 @@ def test_a_real_mouse_click_opens_a_local_node(browser):
         {"name": "Beta", "provider": "openai", "running": True, "act_state": "wait", "annot": {"role": ""}},
     ])
     assert "Alpha" in shown["nodes"]
+    portrait = _portrait(cdp, "Alpha")
+    assert portrait and portrait["display"] != "none", portrait
+    assert portrait["failed"] is False and portrait["width"] > 0, portrait
+    assert portrait["hit"] == "node", portrait
     center = _node_center(cdp, "Alpha")
     assert center, "Alpha node is missing"
     cdp.eval(
@@ -212,6 +250,10 @@ def test_a_real_mouse_click_opens_a_remote_node(browser):
     ])
     assert shown["remote"], "peer fixture did not render a remote machine node"
     remote = shown["remote"][0]
+    portrait = _portrait(cdp, remote)
+    assert portrait and portrait["display"] != "none", portrait
+    assert portrait["failed"] is False and portrait["width"] > 0, portrait
+    assert portrait["hit"] == "node", portrait
     center = _node_center(cdp, remote)
     assert center, f"remote node {remote} is missing"
     cdp.eval(
@@ -339,3 +381,73 @@ def test_arrival_subject_is_amber_on_role_and_roleless_nodes(browser):
     )
     assert result["subjects"] == ["Build done", "Build done"], result
     assert result["fills"] == ["rgb(242, 182, 90)", "rgb(242, 182, 90)"], result
+
+
+def test_every_portrait_clip_path_resolves_after_mixed_updates(browser):
+    cdp, base = browser
+    _open(cdp, base, "?peer_preview=0")
+    result = cdp.eval(
+        r"""(async () => {
+          const settle = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const alpha = { name: 'Alpha', provider: 'openai', running: true, act_state: 'wait', annot: { role: '' } };
+          const beta = { name: 'Beta', provider: 'openai', running: true, act_state: 'wait', annot: { role: '' } };
+          const gamma = { name: 'Gamma', provider: 'openai', running: true, act_state: 'wait', annot: { role: '' } };
+          document.dispatchEvent(new CustomEvent('oc:mini-view', { detail: { mode: 'telemetry', depth: 3, mailLinks: 'keep' } }));
+          for (let round = 0; round < 6; round++) {
+            const agents = [
+              { ...beta, act_state: round % 2 ? 'work' : 'wait' },
+              alpha,
+              gamma,
+            ];
+            document.dispatchEvent(new CustomEvent('oc:agents', { detail: { agents } }));
+            await settle();
+            await new Promise(r => setTimeout(r, 120));
+          }
+          const svg = document.getElementById('orrery');
+          const images = [...svg.querySelectorAll('image.pimg')];
+          const refs = images.map(image => {
+            const match = /^url\(#(.+)\)$/.exec(image.getAttribute('clip-path') || '');
+            const id = match ? match[1] : '';
+            const clip = id ? document.getElementById(id) : null;
+            return {
+              id,
+              exists: Boolean(clip && clip.tagName && clip.tagName.toLowerCase() === 'clippath'),
+              pointsToImageSize: Boolean(clip && clip.querySelector('circle') &&
+                Number(clip.querySelector('circle').getAttribute('r')) > 0),
+            };
+          });
+          const ids = refs.map(ref => ref.id).filter(Boolean);
+          return {
+            images: images.length,
+            refs,
+            missing: refs.filter(ref => !ref.exists).length,
+            duplicates: [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))],
+          };
+        })()"""
+    )
+    assert result["images"] >= 1, result
+    assert result["missing"] == 0, result
+    assert result["duplicates"] == [], result
+    assert all(ref["pointsToImageSize"] for ref in result["refs"]), result
+
+
+def test_ring_click_still_works_with_portrait_hit_targets(browser):
+    cdp, base = browser
+    _open(cdp, base, "?peer_preview=0")
+    _show_agents(cdp, [
+        {"name": "Alpha", "provider": "openai", "running": True, "act_state": "wait", "annot": {"role": ""}},
+        {"name": "Beta", "provider": "openai", "running": True, "act_state": "wait", "annot": {"role": ""}},
+    ])
+    cdp.eval(
+        "window.__filters = [];"
+        "document.addEventListener('oc:filter-agent', e => __filters.push(e.detail && e.detail.agent));"
+    )
+    ring = cdp.eval(
+        """(() => {
+          const r = document.querySelector('[data-telemetry-node="Alpha"] .ring').getBoundingClientRect();
+          return { x: r.x + 1.5, y: r.y + r.height / 2 };
+        })()"""
+    )
+    _click(cdp, ring["x"], ring["y"])
+    filters = cdp.eval("window.__filters")
+    assert filters == ["Alpha", "Alpha"], filters

@@ -3559,7 +3559,38 @@ function shouldRewriteTelemetryPortraitHref(href,baseName){
   return val.includes('portrait')&&!val.startsWith('/telemetry/portrait')||
     (val.startsWith('/telemetry/portrait')&&val.includes('%40')&&!baseName.includes('@'));
 }
-function ensureTelemetryPortrait(grp,g,name,index){
+function telemetryPortraitClipId(name){
+  const raw=String(name||'');
+  let hash=2166136261;
+  for(let i=0;i<raw.length;i++){
+    hash^=raw.charCodeAt(i);
+    hash=Math.imul(hash,16777619);
+  }
+  return `telemetry-portrait-${(hash>>>0).toString(36)}`;
+}
+function syncTelemetryPortraitClip(grp,name){
+  const image=findTelemetryPortraitImage(grp);
+  if(!image)return;
+  const width=Number(image.getAttribute('width'))||0;
+  const height=Number(image.getAttribute('height'))||0;
+  if(!(width>0&&height>0))return;
+  const cx=(Number(image.getAttribute('x'))||0)+width/2;
+  const cy=(Number(image.getAttribute('y'))||0)+height/2;
+  const r=Math.max(1,Math.min(width,height)/2);
+  const clipId=telemetryPortraitClipId(name);
+  image.setAttribute('clip-path',`url(#${clipId})`);
+  let clip=miniSvg.querySelector(`clipPath[id="${clipId}"]`);
+  if(!clip){
+    clip=svgEl('clipPath',{id:clipId});
+    ensureTelemetryDefs().appendChild(clip);
+  }
+  let circle=clip.querySelector('circle');
+  if(!circle){circle=svgEl('circle');clip.appendChild(circle);}
+  circle.setAttribute('cx',String(cx));
+  circle.setAttribute('cy',String(cy));
+  circle.setAttribute('r',String(r));
+}
+function ensureTelemetryPortrait(grp,g,name){
   const baseName=telemetryBaseName(g,name);
   if(!grp||!baseName)return;
   const isRemote=Boolean(g?.isRemote||g?._agent?.isLocal===false);
@@ -3601,10 +3632,7 @@ function ensureTelemetryPortrait(grp,g,name,index){
   const pr=Number.isFinite(ringR)&&ringR>0
     ?Math.max(5,ringR-1.5)
     :(Number.isFinite(dotR)&&dotR>0?Math.max(4.5,dotR-1):Math.max(6,telemetrySim.nsize-2));
-  const clipId=`telemetry-portrait-${index}`;
-  const clip=svgEl('clipPath',{id:clipId});
-  clip.appendChild(svgEl('circle',{cx,cy,r:pr}));
-  ensureTelemetryDefs().appendChild(clip);
+  const clipId=telemetryPortraitClipId(name);
 
   const parent=(dotEl&&dotEl.parentElement)||grp;
   const ref=(dotEl&&dotEl.nextElementSibling)
@@ -4174,7 +4202,6 @@ function renderTelemetryMini({recenter=false}={}){
     :'Telemetry physics graph');
   const focusedAgent=miniAgentName(document.activeElement);
   core.createDefs(miniSvg);
-  let telemetryPortraitIndex=0;
   telemetrySim.gEls=core.buildElements(miniSvg,nextMap,nextEdges,nextSpawn,{
     widthMultiplier:telemetrySim.lwMul,
     render:(name,g)=>{
@@ -4203,7 +4230,7 @@ function renderTelemetryMini({recenter=false}={}){
       grp.dataset.telemetryNode=name;
       grp.dataset.agent=g.displayName||name;
       if(partyKey)grp.setAttribute('data-party-key',partyKey);
-      ensureTelemetryPortrait(grp,g,name,telemetryPortraitIndex++);
+      ensureTelemetryPortrait(grp,g,name);
       if(isRemote){
         const agentObj=g._agent||g;
         const presenceUnknown=agentObj.presence_observed===false||agentObj.act_state==='unknown'||g.actState==='unknown';
@@ -4259,6 +4286,7 @@ function renderTelemetryMini({recenter=false}={}){
       const arrival=miniArrivalSubjects.get(name)||
         miniArrivalSubjects.get(g.displayName||name);
       if(arrival)paintMiniArrivalCaption(grp,g._agent||{name:g.displayName||name},arrival);
+      ensureTelemetryHitTarget(grp);
       grp.dataset.telemetrySig=sig;
       return grp;
     },
@@ -4271,6 +4299,12 @@ function renderTelemetryMini({recenter=false}={}){
       }));
     },
   });
+  // Edge hit-lines are invisible but still hit-test; keep them under the
+  // medallions so the centre of a portrait reaches the node.
+  const firstNode=miniSvg.querySelector('[data-telemetry-node]');
+  if(firstNode){
+    for(const hit of miniSvg.querySelectorAll('.edge-hit'))miniSvg.insertBefore(hit,firstNode);
+  }
   flights.forEach(flight=>miniSvg.appendChild(flight));
 
   // A reused group brought no label text with it: the core lifted that text
@@ -4294,6 +4328,7 @@ function renderTelemetryMini({recenter=false}={}){
     if(!entry?.grp)continue;
     entry.grp.__orreryLabel=box;
     if(box)box.__orreryNodeName=name;
+    syncTelemetryPortraitClip(entry.grp,name);
   }
 
   // Sync miniMotion positions so external callers / comets can resolve node positions.
@@ -5097,6 +5132,23 @@ function telemetryNodeGroup(name){
     if(grp.dataset.agent===key)return grp;
   }
   return null;
+}
+function ensureTelemetryHitTarget(grp){
+  if(!grp||grp.querySelector('.telemetry-hit'))return;
+  const image=findTelemetryPortraitImage(grp);
+  const ring=grp.querySelector('.ring');
+  let radius=0;
+  if(image){
+    const width=Number(image.getAttribute('width'))||0;
+    const height=Number(image.getAttribute('height'))||0;
+    radius=Math.max(0,Math.min(width,height)/2);
+  }
+  if(!(radius>0)&&ring)radius=Number(ring.getAttribute('r'))||0;
+  if(!(radius>0))radius=telemetrySim.nsize||13;
+  grp.appendChild(svgEl('circle',{
+    class:'telemetry-hit',cx:'0',cy:'0',r:String(radius),
+    fill:'transparent','pointer-events':'all','aria-hidden':'true',
+  }));
 }
 function bindTelemetryNodeActions(grp,name){
   grp.addEventListener('click',ev=>{
