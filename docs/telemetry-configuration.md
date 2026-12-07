@@ -72,7 +72,7 @@ installer はこれらの値を保存し、通常の更新で引き継ぎます�
 | `AGENTSTACK_MAIL_DB` | `~/.agentstack/mail/storage.sqlite3` | ORRERY Mail SQLite |
 | `AGENTSTACK_MAIL_ENV` | `~/.agentstack/mail/.env` | standalone dashboard の互換 bearer 参照先。installer は service render を明示 |
 | `AGENTSTACK_MAIL_HTTP_BEARER_MODE` | `disabled` | legacy Authorization header を付けない |
-| `AGENTSTACK_PROJECT_KEY` | 未設定 | ORRERY Mail project の human key |
+| `AGENTSTACK_PROJECT_KEY` | 未設定 | 初期作業フォルダ（新しい方式 **instance scope** では初期 canonical project 行・初期保護フォルダ・既定 `logs/` の起点。古い方式 **project scope** では Mail の project 名前空間キー） |
 | `AGENTSTACK_VAULT` | 未設定 | project key 不在時の fallback と、vault 内 Output item の Obsidian link hint |
 | `AGENTSTACK_DELIVERABLE_ROOTS` | 未設定 | `:` 区切りで `LOG_*.md` を再帰走査する root。未設定時は project の `logs/` |
 | `AGENTSTACK_LANG` | browser language | murmur の言語を `ja` / `en` で上書き |
@@ -137,9 +137,9 @@ origin にパス・認証情報・query・fragment・wildcard は書けません
 
 これは認証機能ではありません。dashboard にはログインがなく、許可した Host を送れる相手は操作できます。公開範囲は信頼できる LAN / VPN に限定してください。isolated global mode の capability 認証と公開 static resource の扱いは変わりません。
 
-## Project key がない場合
+## Project key がない場合（主に古い方式・project scope）
 
-`AGENTSTACK_PROJECT_KEY` と `AGENTSTACK_VAULT` の両方が未設定でも次は動きます。
+**instance scope**（新しい方式）では Mail は単一の共有インスタンスとして動作します。**project scope**（古い方式）で `AGENTSTACK_PROJECT_KEY` と `AGENTSTACK_VAULT` の両方が未設定でも次は動きます。
 
 - DECK の tmux state
 - terminal open / local capture

@@ -72,7 +72,7 @@ The installer saves and preserves these values across routine updates.
 | `AGENTSTACK_MAIL_DB` | `~/.agentstack/mail/storage.sqlite3` | ORRERY Mail SQLite database |
 | `AGENTSTACK_MAIL_ENV` | `~/.agentstack/mail/.env` | Compatibility bearer reference for a standalone dashboard. The installer renders it explicitly for services |
 | `AGENTSTACK_MAIL_HTTP_BEARER_MODE` | `disabled` | Do not add a legacy Authorization header |
-| `AGENTSTACK_PROJECT_KEY` | unset | Human key for the ORRERY Mail project |
+| `AGENTSTACK_PROJECT_KEY` | unset | Initial working folder (in new **instance scope**, seeds the canonical project row, initial protected folder, and default `logs/` root; in legacy **project scope**, selects the Mail project namespace) |
 | `AGENTSTACK_VAULT` | unset | Fallback when no project key exists, and Obsidian-link hint for Output items inside the vault |
 | `AGENTSTACK_DELIVERABLE_ROOTS` | unset | `:`-separated roots recursively scanned for `LOG_*.md`. Defaults to the project's `logs/` |
 | `AGENTSTACK_LANG` | browser language | Override the murmur language with `ja` / `en` |
@@ -130,9 +130,9 @@ The dashboard never infers trusted authorities from `AGENTSTACK_BIND_HOST=0.0.0.
 
 This is not authentication. The dashboard has no login, and anyone able to send an allowed Host can use its controls. Keep access within a trusted LAN / VPN. Isolated global mode retains its capability authentication and public static resource rules.
 
-## Without a project key
+## Without a project key (mainly legacy `project scope`)
 
-The following work even when both `AGENTSTACK_PROJECT_KEY` and `AGENTSTACK_VAULT` are unset.
+In **instance scope** (new), Mail runs as one shared instance roster. In **project scope** (legacy), the following still work even when both `AGENTSTACK_PROJECT_KEY` and `AGENTSTACK_VAULT` are unset.
 
 - DECK tmux state
 - terminal open / local capture

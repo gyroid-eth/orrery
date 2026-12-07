@@ -2,7 +2,7 @@
 
 複数の agent が同じプロジェクトで並列に作業するとき、同じファイルを同時に編集して互いの変更を上書きしてしまう衝突を防ぐ仕組みです。
 
-予約の台帳（ORRERY Mail）はプロジェクト内で共通のため、Claude Code や Codex など異なるハーネスの agent 同士でも互いの予約が見えます。
+予約の台帳（ORRERY Mail）は **instance scope**（新しい方式）では 1 台の Mail インスタンス全体で共通（古い方式の **project scope** ではプロジェクト内で共通）のため、Claude Code や Codex など異なるハーネスの agent 同士でも互いの予約が見えます。
 
 ## 予約を取って解放する流れ
 
@@ -10,7 +10,7 @@
 2. **作業中に更新する**: 予約には有効期限（TTL）があり、放置された予約は期限切れで自動的に失効します。作業が長引くときは、agent が必要に応じて期限を更新します（`renew_reservations`）。
 3. **完了時に解放する**: 編集を終えたら、agent が自分で予約を解放します（bound proxy では `release_reservations`、直接接続では `release_file_reservations`）。`/delegate` で起動した子 agent は、終了時の cleanup でも予約を解放します。
 
-保護対象のフォルダは、起動時の作業ディレクトリに加えて追加できます。Cockpit の **Settings → Protected folders** で現在の保護対象の確認・フォルダの照合・追加・削除ができ、変更は次のツール呼び出しから反映されます（agent の再起動は不要です）。
+保護対象のフォルダは **instance scope**（新しい方式）では `$AGENTSTACK_HOME/protected-roots.json` で管理されます（古い方式の **project scope** では起動時の作業ディレクトリ＋`AGENTSTACK_EXTRA_PROTECTED_ROOTS`）。Cockpit の **Settings → Protected folders** で現在の保護対象の確認・フォルダの照合・追加・削除ができ、変更は次のツール呼び出しから反映されます（agent の再起動は不要です）。
 
 ### ハーネスごとの動作の違い
 

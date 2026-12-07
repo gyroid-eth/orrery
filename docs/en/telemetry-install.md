@@ -141,7 +141,9 @@ cd orrery-telemetry
 ./scripts/install.sh --project-key /absolute/path/to/your-project
 ```
 
-Pass the absolute path of the project where agents will work to `--project-key`, not the checkout of this repository. It is required on first install, and the installer stops without writing anything if it is omitted. Later installations inherit the previous value from `~/.agentstack/env.sh`, so it can be omitted.
+Pass the absolute path of the initial working folder where agents will work to `--project-key`, not the checkout of this repository. It is required on first install, and the installer stops without writing anything if it is omitted. Later installations inherit the previous value from `~/.agentstack/env.sh`, so it can be omitted.
+
+A newly initialized ORRERY Mail starts in **instance scope** (new—one shared Mail roster per machine), so no scope cutover is needed. Existing **project scope** (legacy) installations are left unchanged by normal updates; to switch one, follow [Switch from project scope to instance scope (`agentstack-cutover`)](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.en.md).
 
 When changes are needed, the installer has up to four confirmation points: Claude MCP registration and settings, Codex user instructions, and Claude user instructions. The instruction files are `$CODEX_HOME/AGENTS.md` and `$CLAUDE_CONFIG_DIR/CLAUDE.md` (defaults `~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md`). Text outside the markers is preserved and changed files are backed up. See the [consent contract](instruction-migration.md#consent) for interactive and non-interactive behavior, and [Using ORRERY Mail from Claude Code](#using-orrery-mail-from-claude-code) to add skipped settings later.
 

@@ -3,7 +3,9 @@
 > 日本語版: [agentstack-mail-update.md](../agentstack-mail-update.md)
 
 This document covers shipping a new build of `agentstack_mail` onto a machine
-where the service is already serving traffic. It describes the layout that
+where the service is already serving traffic. Updating the build preserves your installed Mail scope (**instance scope** [new] or legacy **project scope**). To switch an existing **project scope** install to **instance scope**, see [Switch from project scope to instance scope (`agentstack-cutover`)](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.en.md).
+
+It describes the layout that
 `scripts/install.sh` has managed since the bundled service became the only
 provider. The earlier hand-run layout under `cutover-maintenance/` is history:
 nothing the installer writes reads it, but a machine that once used it may
