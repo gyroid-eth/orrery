@@ -6,6 +6,9 @@
 .orrery-arrival-subject{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .orrery-arrival-count{flex:none;font-size:.87em;font-variant-numeric:tabular-nums}
 .annot-lab.orrery-caption-arrival{fill:var(--amber);font-weight:600;animation:orrery-arrival-subject 2s linear both}
+/* The shared telemetry CSS scopes `.annot-lab` under .node with higher
+   specificity, so the arrival needs that scope too or it stays ink-dim. */
+:is(#net,.miniorrery.telemetry-physics) .node .annot-lab.orrery-caption-arrival{fill:var(--amber,#f2b65a);font-weight:600}
 @keyframes orrery-arrival-subject{
   0%{opacity:.35}
   8.5%,90%{opacity:1}

@@ -3883,7 +3883,9 @@ function applyTelemetryViewBox(refit=false){
   const core=window.OrreryNetworkCore;
   if(refit&&core&&typeof core.fit==='function'&&telemetrySim.gmap.size){
     const fitted=core.fit(telemetrySim.gmap,{w:miniWidth,h:miniHeight},{
-      minK:0.22,maxK:1.5,pad:46,
+      // 0.8 is what about ten nodes fit to. A one- or two-node graph used to
+      // hit the old 1.5 ceiling and fill the whole box with one medallion.
+      minK:0.22,maxK:0.8,pad:46,
     });
     if(fitted&&Number.isFinite(fitted.k)&&fitted.k>0){
       telemetrySim.view={k:fitted.k,vx:fitted.vx,vy:fitted.vy};
@@ -3965,7 +3967,6 @@ function bindTelemetryInteractions(){
         id:event.pointerId,name,g,
         startX:event.clientX,startY:event.clientY,moved:false,
       };
-      miniSvg.setPointerCapture?.(event.pointerId);
       return;
     }
     if(event.target.closest?.('.edge-hit'))return;
@@ -3974,7 +3975,6 @@ function bindTelemetryInteractions(){
       startX:event.clientX,startY:event.clientY,
       vx:telemetrySim.view.vx,vy:telemetrySim.view.vy,moved:false,
     };
-    miniSvg.setPointerCapture?.(event.pointerId);
   });
   miniSvg.addEventListener('pointermove',event=>{
     if(miniMode!=='telemetry'||!telemetrySim.mounted)return;
@@ -3986,6 +3986,9 @@ function bindTelemetryInteractions(){
         d.moved=true;
         d.g.fixed=true;
         telemetrySim.suppressClick=true;
+        // Capture only once this is a drag: capturing on pointerdown retargets
+        // the following click to the SVG and the node never opens its pane.
+        try{miniSvg.setPointerCapture?.(event.pointerId);}catch(_){}
       }
       const world=clientToTelemetryWorld(event.clientX,event.clientY);
       d.g.x=world.x;d.g.y=world.y;d.g.vx=0;d.g.vy=0;
@@ -4004,6 +4007,7 @@ function bindTelemetryInteractions(){
         p.moved=true;
         telemetrySim.userAdjusted=true;
         miniSvg.classList.add('is-panning');
+        try{miniSvg.setPointerCapture?.(event.pointerId);}catch(_){}
       }
       const k=telemetrySim.view.k||1;
       telemetrySim.view.vx=p.vx-dx/k;
