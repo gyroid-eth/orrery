@@ -7893,6 +7893,12 @@ const BULK_ACTION_ARM_MS=3000;
 let rosterSelectMode=false,bulkActionArmed=null,bulkActionBusy=null,bulkActionArmTimer=null;
 let liveRosterAgents=[],finishedSelectAgents=[],finishedSelectRequest=null;
 let liveRetiredNames=new Set();
+/* A spawn is an action, and the dashboard's roster answer can be an empty or
+   unobserved transition while it runs. Keep the last verified rows only for
+   that marked window; a completed launch clears it and the next poll applies
+   the roster as usual, so a truly exited agent does not stay. */
+let spawnLaunching=false;
+let spawnLaunchName='';
 /* The Morph Header's one open layer and the past roster it fetches on demand.
    `rosterLayer` is 'normal' | 'search' | 'select'; the 3 s poll never reads it. */
 let rosterLayer='normal',pastPeriod='live',pastAgents=[],pastRequest=null;
@@ -9907,7 +9913,10 @@ function reorderRoster(live,positions=null){
   }
 }
 function prepareRosterRow(agent){
-  agent.registered_task=agent.task||'';
+  // A row carried across an incomplete answer is already prepared; keep its
+  // original registered task instead of treating the edited task as one.
+  if(!Object.prototype.hasOwnProperty.call(agent,'registered_task'))
+    agent.registered_task=agent.task||'';
   agent.task=OrreryRosterEdit.effectiveTask(agent);
   return agent;
 }
@@ -10252,6 +10261,42 @@ function observeSharedSessionActions(progress){
     else clearAgentExit(name,action,{repaint:false});
   }
 }
+function rosterAnswerIncomplete(answer){
+  // Telemetry marks a bounded or unfinished roster on the answer itself; an
+  // unobserved row carries `running:null` instead (see the merge below).
+  return answer?.observation_truncated===true;
+}
+function reconcileIncompleteRoster(incoming,{incomplete=false,pendingLaunch=false}={}){
+  const previousByName=new Map(liveRosterAgents.map(agent=>[agent.name,agent]));
+  const next=[],seen=new Set();
+  for(const agent of incoming){
+    if(!agent||typeof agent.name!=='string')continue;
+    seen.add(agent.name);
+    const previous=previousByName.get(agent.name);
+    // `running:null` is Telemetry's display-only "not observed this pass"
+    // mark. It does not say the agent exited, so keep the last observed row
+    // until a pass actually observes it. A retired row is not unknown: it is
+    // gone and must fall out of the live list.
+    const retired=agent.retired===true||agent.state==='retired'||
+      agent.category==='retired'||agent.category==='gone';
+    if(agent.running===null&&!retired){
+      if(previous)next.push(previous);
+      continue;
+    }
+    next.push(agent);
+  }
+  // An answer can also omit rows while it is truncated or while a spawn is
+  // still launching. The spawn marker comes from `/telemetry/spawn`'s
+  // `pending:true`; once the launch settles, the next ordinary poll owns the
+  // list again, so a truly exited agent is removed then.
+  if(incomplete||pendingLaunch){
+    for(const [name,previous] of previousByName){
+      if(seen.has(name)||liveRetiredNames.has(name)||previous.running===false)continue;
+      next.push(previous);
+    }
+  }
+  return next;
+}
 async function pollAgents(){
   const annotationEpoch=rosterAnnotationEpoch;
   // A poll already in flight when Resume returned can still describe the old launch.
@@ -10284,7 +10329,13 @@ async function pollAgents(){
     // warmup(warm-*/pending-*) はプール予熱でありエージェントではない。
     // 従来は名前順で最下部に沈んで見えなかったが、recency ソート導入で
     // 浮上するようになったため明示除外（claim され改名された時点で現れる）。
-    liveRosterAgents=d.agents.filter(a=>
+    const rosterRows=reconcileIncompleteRoster(d.agents,{
+      incomplete:rosterAnswerIncomplete(d),
+      // The launch marker holds the old rows only until the child is visible:
+      // from that answer on, the list is the authority on who is still here.
+      pendingLaunch:spawnLaunching&&!(spawnLaunchName&&
+        d.agents.some(agent=>agent&&agent.name===spawnLaunchName))});
+    liveRosterAgents=rosterRows.filter(a=>
       (a.running||a.category==='agent')&&a.category!=='warmup').map(prepareRosterRow);
     observeSharedSessionActions(d.session_actions);
     const liveByName=new Map(liveRosterAgents.map(agent=>[agent.name,agent]));
@@ -13662,7 +13713,7 @@ async function submitSpawn(event){
   const attempt={revision:spawnFormRevision,draft:spawnShownDraft,scientist:selScientist};
   let result;
   dismissSpawnSheet();
-  spawnAttempt=attempt;spawnProblem='';updateSpawnAvailability();
+  spawnAttempt=attempt;spawnProblem='';spawnLaunching=true;updateSpawnAvailability();
   try{
     const response=await fetch('/telemetry/spawn',{
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,async:true}),
@@ -13671,6 +13722,7 @@ async function submitSpawn(event){
     try{result=await response.json();}catch(_){/* HTTP status is still useful */}
     if(!response.ok||!result.ok)throw new Error(spawnFailureReason(result,`HTTP ${response.status}`));
   }catch(error){
+    spawnLaunching=false;spawnLaunchName='';
     if(attempt.revision===spawnFormRevision){
       spawnProblem=spawnErrorMessage(error);
       if(spawnOverlay.classList.contains('on'))spawnTask.focus({preventScroll:true});
@@ -13680,11 +13732,13 @@ async function submitSpawn(event){
     return;
   }finally{
     spawnAttempt=null;
+    if(!result?.pending){spawnLaunching=false;spawnLaunchName='';}
     updateSpawnAvailability();
   }
   if(SpawnPicker.locality(p,model)==='local')SpawnPicker.remember(spawnViewerStorage,SPAWN_RECENT_STORAGE_KEY,
     JSON.stringify([p.id,model.id,...(Number.isInteger(model.url_index)?[model.url_index]:[]),...(model.url_key?[model.url_key]:[])]));
   const childName=result.child_name||result.tmux_session||payload.name;
+  spawnLaunchName=childName||'';
   const scientist=attempt.scientist||(spawnCatalog?.naming?.scientists||[])
     .find(name=>childName?.toLowerCase().endsWith(name.toLowerCase()));
   const currentForm=attempt.revision===spawnFormRevision;
@@ -13707,8 +13761,10 @@ async function submitSpawn(event){
     }finally{
       row.remove();
       setPendingSpawnStatus(childName,null);
+      spawnLaunching=false;
+      spawnLaunchName='';
     }
-  }
+  }else{spawnLaunching=false;spawnLaunchName='';}
   if(scientist)SpawnPicker.remember(spawnViewerStorage,SPAWN_NAME_RECENT_KEY,scientist);
   if(childName){
     if(!toastEl.matches('.on.error')){
