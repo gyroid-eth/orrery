@@ -12018,6 +12018,8 @@ let spawnBrowserMode='off';
 let spawnBrowserChosen=false;
 let spawnBrowserAuth='';
 let spawnBrowserProfile='';
+let spawnBrowserHint=false;
+let spawnBrowserHintTimer=0;
 function spawnModeChoices(menu,control,labels,select){
   return Object.entries(labels).map(([mode,label])=>{
     const button=document.createElement('button');
@@ -12054,6 +12056,7 @@ const spawnBrowserChoices=Object.entries(spawnBrowserLabels).map(([mode,label])=
     }
     spawnBrowserAuth='';spawnBrowserProfile='';
     spawnBrowserMenu.hidePopover();spawnBrowserUse.focus({preventScroll:true});
+    if(mode==='off'){clearTimeout(spawnBrowserHintTimer);spawnBrowserHintTimer=0;spawnBrowserHint=false;}
     paintSpawnBrowser(spawnBrowserModes());
     updateSpawnAvailability();saveSpawnDraft();
   };
@@ -12156,6 +12159,39 @@ spawnBrowserSettings.onclick=()=>{
   if(!settings.matches(':popover-open'))settings.showPopover();
   settings.dispatchEvent(new CustomEvent('oc:settings-select',{detail:'browser'}));
 };
+function revealSpawnBrowserHint(){
+  clearTimeout(spawnBrowserHintTimer);spawnBrowserHintTimer=0;
+  if(spawnBrowserHint)return;
+  spawnBrowserHint=true;updateSpawnAvailability();
+}
+function hideSpawnBrowserHint(){
+  clearTimeout(spawnBrowserHintTimer);
+  spawnBrowserHintTimer=setTimeout(()=>{
+    spawnBrowserHintTimer=0;
+    if(!spawnBrowserHint)return;
+    spawnBrowserHint=false;updateSpawnAvailability();
+  },250);
+}
+for(const element of [spawnBrowserUse,spawnBrowserSettings]){
+  element.addEventListener('pointerenter',revealSpawnBrowserHint);
+  element.addEventListener('pointerleave',hideSpawnBrowserHint);
+  element.addEventListener('focus',()=>{
+    // A pointer click should not keep the hint after the browser is turned off.
+    if(element===spawnBrowserUse&&!spawnBrowserUse.matches(':focus-visible'))return;
+    revealSpawnBrowserHint();
+  });
+  element.addEventListener('blur',event=>{
+    if(event.relatedTarget===spawnBrowserUse||event.relatedTarget===spawnBrowserSettings)return;
+    hideSpawnBrowserHint();
+  });
+}
+spawnBrowserMenu.addEventListener('toggle',()=>{
+  if(spawnBrowserMenu.matches(':popover-open'))revealSpawnBrowserHint();
+  else hideSpawnBrowserHint();
+});
+spawnBrowserUse.addEventListener('click',()=>{
+  clearTimeout(spawnBrowserHintTimer);spawnBrowserHintTimer=0;spawnBrowserHint=false;
+});
 
 async function fetchBrowserSettings(path,options={}){
   const response=await fetch(path,{cache:'no-store',...options});
@@ -12849,7 +12885,8 @@ function updateSpawnAvailability(){
   spawnDiscardDraft.disabled=busy;spawnDiscardDraft.hidden=spawnShownDraft===null;
   spawnStatus.textContent=message;spawnStatus.title=message;spawnStatus.hidden=!message;
   spawnStatus.classList?.toggle('spawn-browser-approval',message===browserNotice&&personal?.state==='approval');
-  spawnBrowserSettings.hidden=spawnTools.hidden||!spawnManagedBrowser();
+  spawnBrowserSettings.hidden=spawnTools.hidden||!spawnManagedBrowser()||
+    !(spawnBrowserHint||spawnBrowserMenu.matches(':popover-open')||(spawnBrowserChosen&&spawnBrowserMode!=='off'));
   spawnBrowserSettings.disabled=busy;
 }
 spawnModelSearch.addEventListener('input',()=>{
@@ -13362,6 +13399,7 @@ function prepareSpawnForm(raw,task=''){
   spawnComputerChosen=false;
   spawnBrowserMode='off';
   spawnBrowserAuth='';spawnBrowserProfile='';
+  clearTimeout(spawnBrowserHintTimer);spawnBrowserHintTimer=0;spawnBrowserHint=false;
   spawnModelSearch.value='';
   renderSpawnTools();renderSpawnModelChip();updateNameCard();
 }
