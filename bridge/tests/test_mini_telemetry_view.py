@@ -236,7 +236,20 @@ def test_telemetry_mode_filters_depth_before_physics_and_falls_back_gracefully()
             this.id = id;
             this.attrs = {{}};
             this.dataset = {{}};
-            this.style = {{ setProperty(){{}}, removeProperty(){{}}, getPropertyValue(){{ return ''; }} }};
+            const styleValues = new Map();
+            this.style = {{
+              setProperty: (k, v) => styleValues.set(k, String(v)),
+              removeProperty: k => styleValues.delete(k),
+              getPropertyValue: k => styleValues.get(k) || '',
+              get cssText() {{ return [...styleValues].map(([k, v]) => k + ':' + v).join(';'); }},
+              set cssText(text) {{
+                styleValues.clear();
+                for (const part of String(text || '').split(';')) {{
+                  const at = part.indexOf(':');
+                  if (at > 0) styleValues.set(part.slice(0, at).trim(), part.slice(at + 1).trim());
+                }}
+              }},
+            }};
             this.children = [];
             this.parentElement = null;
             this.listeners = new Map();
@@ -289,6 +302,14 @@ def test_telemetry_mode_filters_depth_before_physics_and_falls_back_gracefully()
             this.children.forEach(c => {{ c.parentElement = null; }});
             this.children = [];
             nodes.forEach(n => this.appendChild(n));
+          }}
+          get attributes() {{ return Object.entries(this.attrs).map(([name, value]) => ({{ name, value: String(value) }})); }}
+          get childNodes() {{ return this.children; }}
+          get parentNode() {{ return this.parentElement; }}
+          replaceChild(next, prev) {{
+            const i = this.children.indexOf(prev);
+            if (i >= 0) {{ this.children[i] = next; next.parentElement = this; }}
+            return prev;
           }}
           remove() {{
             if (!this.parentElement) return;
@@ -817,11 +838,20 @@ def test_telemetry_hover_card_local_remote_settings_and_flicker_guard():
         class FakeEl {{
           constructor(tag, id = '') {{
             this.tagName = tag; this.id = id; this.attrs = {{}}; this.dataset = {{}};
-            this.styles = {{}};
+            const styleValues = {{}};
+            this.styles = styleValues;
             this.style = {{
-              setProperty: (k, v) => {{ this.styles[k] = String(v); }},
-              removeProperty: k => {{ delete this.styles[k]; }},
-              getPropertyValue: k => this.styles[k] || '',
+              setProperty: (k, v) => {{ styleValues[k] = String(v); }},
+              removeProperty: k => {{ delete styleValues[k]; }},
+              getPropertyValue: k => styleValues[k] || '',
+              get cssText() {{ return Object.entries(styleValues).map(([k, v]) => k + ':' + v).join(';'); }},
+              set cssText(text) {{
+                for (const k of Object.keys(styleValues)) delete styleValues[k];
+                for (const part of String(text || '').split(';')) {{
+                  const at = part.indexOf(':');
+                  if (at > 0) styleValues[part.slice(0, at).trim()] = part.slice(at + 1).trim();
+                }}
+              }},
             }};
             this.children = []; this.parentElement = null; this.listeners = new Map();
             this.classList = new FakeClassList(this); this.textContent = ''; this.hidden = false;
@@ -866,6 +896,14 @@ def test_telemetry_hover_card_local_remote_settings_and_flicker_guard():
             else this.parentElement.children.push(node);
           }}
           replaceChildren(...nodes) {{ this.children.forEach(c => {{ c.parentElement = null; }}); this.children = []; nodes.forEach(n => this.appendChild(n)); }}
+          get attributes() {{ return Object.entries(this.attrs).map(([name, value]) => ({{ name, value: String(value) }})); }}
+          get childNodes() {{ return this.children; }}
+          get parentNode() {{ return this.parentElement; }}
+          replaceChild(next, prev) {{
+            const i = this.children.indexOf(prev);
+            if (i >= 0) {{ this.children[i] = next; next.parentElement = this; }}
+            return prev;
+          }}
           remove() {{
             if (!this.parentElement) return;
             const idx = this.parentElement.children.indexOf(this);

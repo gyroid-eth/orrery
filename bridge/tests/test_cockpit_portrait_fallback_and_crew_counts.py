@@ -767,6 +767,208 @@ def test_remote_portrait_fallback_chain_in_real_chromium(tmp_path, monkeypatch):
         shutil.rmtree(user_dir, ignore_errors=True)
 
 
+_DATE_OFFSET_JS = """
+(() => {
+  const original = Date.now;
+  let offset = 0;
+  Object.defineProperty(window, '__dateOffset', {
+    get() { return offset; },
+    set(value) { offset = Number(value) || 0; },
+  });
+  Date.now = () => original() + offset;
+})();
+"""
+
+
+@pytest.mark.skipif(not CHROMIUM, reason="set ORRERY_CHROME or install chromium")
+def test_peer_relay_portrait_failure_is_remembered_and_retried_offscreen(tmp_path, monkeypatch):
+    """A relay 503 must not be tried again for ten minutes, and its retry must
+    not blank the circle: the relay image is decoded off-screen first."""
+    from aiohttp import web
+
+    network_core_js = _load_real_network_core_js()
+    if not network_core_js:
+        pytest.skip("real network_core.js with summarizeAgentCounts not available")
+    png = _tiny_png((90, 190, 235, 255))
+    relay_hits = {"plain": 0, "face": 0}
+
+    local_agents = [
+        {"name": "LocalLead", "running": True, "act_state": "work", "program": "codex-cli", "provider": "openai"},
+    ]
+    peer_snapshot = {
+        "configured": True,
+        "synthetic": False,
+        "machines": [
+            {"id": "inst-a", "mail_instance_id": "inst-a", "name": "LocalBox",
+             "slug": "local-box", "glyph": "\u25C6", "color": "#f2b65a",
+             "tone_token": "local", "isLocal": True, "shareable": True},
+            {"id": "inst-b", "mail_instance_id": "inst-b", "name": "PeerBox",
+             "slug": "peer-box", "peer_label": "peer-box", "glyph": "\u25B2",
+             "color": "#68b6d6", "tone_token": "peer-a", "isLocal": False,
+             "shareable": True, "connection": {"state": "connected"}},
+        ],
+        "agents": [
+            {"mail_instance_id": "inst-a", "agent_id": "1", "name": "LocalLead",
+             "isLocal": True, "shareable": True, "running": True, "act_state": "work"},
+            {"mail_instance_id": "inst-b", "agent_id": "2", "name": "RemotePlain",
+             "isLocal": False, "shareable": True, "running": True, "act_state": "wait"},
+            {"mail_instance_id": "inst-b", "agent_id": "3", "name": "RemoteFace",
+             "isLocal": False, "shareable": True, "running": True, "act_state": "wait"},
+        ],
+        "messages": [],
+    }
+
+    async def relay_portrait(request):
+        name = request.query.get("name", "")
+        if name == "RemotePlain":
+            relay_hits["plain"] += 1
+            if relay_hits["plain"] >= 3:
+                await asyncio.sleep(0.5)
+                return web.Response(body=png, content_type="image/png",
+                                    headers={"Cache-Control": "no-store"})
+            return web.json_response({"ok": False, "error": "portrait_unavailable"}, status=503,
+                                     headers={"Cache-Control": "no-store"})
+        relay_hits["face"] += 1
+        return web.Response(body=png, content_type="image/png",
+                            headers={"Cache-Control": "no-store"})
+
+    async def local_portrait(request):
+        if request.query.get("name") in {"LocalLead", "RemotePlain", "RemoteFace"}:
+            return web.Response(body=png, content_type="image/png",
+                                headers={"Cache-Control": "no-store"})
+        return web.json_response({"ok": False, "error": "not_found"}, status=404)
+
+    t, loop_holder = _start_cockpit_servers(
+        tmp_path,
+        monkeypatch,
+        local_agents_fn=lambda: local_agents,
+        peer_snapshot_fn=lambda: (200, peer_snapshot),
+        network_core_js=network_core_js,
+        relay_portrait_fn=relay_portrait,
+        local_portrait_fn=local_portrait,
+    )
+    base_url = f"http://127.0.0.1:{loop_holder['backend_port']}"
+    user_dir = tempfile.mkdtemp(prefix="orrery-portrait-memory-")
+    proc, cdp = _launch_chromium(user_dir)
+    try:
+        cdp.call("Page.addScriptToEvaluateOnNewDocument", source=_DATE_OFFSET_JS)
+        cdp.call("Page.navigate", url=f"{base_url}/cockpit.html")
+        deadline = time.time() + 15
+        while time.time() < deadline:
+            if cdp.eval(
+                "Boolean(window.OC && window.OrreryPeerFixture?.isEnabled?.()"
+                " && document.querySelector('#orrery .node[data-agent=\"RemotePlain\"]'))"
+            ):
+                break
+            time.sleep(0.1)
+        else:
+            raise AssertionError("Cockpit did not render the remote telemetry nodes")
+
+        cdp.eval("window.OC.setMiniView('telemetry')")
+
+        def portrait_state():
+            return cdp.eval(
+                """(() => {
+                  const href = name => document.querySelector(
+                    '#orrery .node[data-agent="' + name + '"] image')?.getAttribute('href') || '';
+                  return { plain: href('RemotePlain'), face: href('RemoteFace') };
+                })()"""
+            )
+
+        plain_fallback = "/telemetry/portrait?v=4&style=pixel&name=RemotePlain"
+        face_relay = "/telemetry/peer-relay/peer-box/view/portrait?name=RemoteFace"
+        deadline = time.time() + 10
+        initial = None
+        while time.time() < deadline:
+            initial = portrait_state()
+            if initial["plain"] == plain_fallback and initial["face"] == face_relay:
+                break
+            time.sleep(0.1)
+        else:
+            raise AssertionError(f"Portraits did not settle: {initial}")
+
+        plain_hits = relay_hits["plain"]
+        rebuilds = cdp.eval(
+            """(async () => {
+              const settle = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+              const svg = document.getElementById('orrery');
+              const href = () => document.querySelector(
+                '#orrery .node[data-agent="RemotePlain"] image')?.getAttribute('href') || '';
+              const toTelemetry = async () => {
+                window.OC.setMiniView('network');
+                await settle();
+                window.OC.setMiniView('telemetry');
+                for (let i = 0; i < 20 && !svg.classList.contains('telemetry-physics'); i++) await settle();
+              };
+              const rounds = [];
+              for (let i = 0; i < 2; i++) {
+                await toTelemetry();
+                rounds.push(href());
+                await settle();
+                rounds.push(href());
+              }
+              return rounds;
+            })()"""
+        )
+        assert rebuilds == [plain_fallback] * 4, rebuilds
+        assert relay_hits["plain"] == plain_hits, relay_hits
+
+        cdp.eval("window.__dateOffset = 11 * 60 * 1000")
+        expired = cdp.eval(
+            """(async () => {
+              const settle = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+              const svg = document.getElementById('orrery');
+              const href = () => document.querySelector(
+                '#orrery .node[data-agent="RemotePlain"] image')?.getAttribute('href') || '';
+              window.OC.setMiniView('network');
+              await settle();
+              window.OC.setMiniView('telemetry');
+              for (let i = 0; i < 20 && !svg.classList.contains('telemetry-physics'); i++) await settle();
+              const immediate = href();
+              await new Promise(r => setTimeout(r, 400));
+              return { immediate, later: href() };
+            })()"""
+        )
+        assert expired["immediate"] == plain_fallback, expired
+        assert expired["later"] == plain_fallback, expired
+        assert relay_hits["plain"] == plain_hits + 1, relay_hits
+
+        cdp.eval("window.__dateOffset = 22 * 60 * 1000")
+        recovered = cdp.eval(
+            """(async () => {
+              const settle = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+              const svg = document.getElementById('orrery');
+              const href = () => document.querySelector(
+                '#orrery .node[data-agent="RemotePlain"] image')?.getAttribute('href') || '';
+              window.OC.setMiniView('network');
+              await settle();
+              window.OC.setMiniView('telemetry');
+              for (let i = 0; i < 20 && !svg.classList.contains('telemetry-physics'); i++) await settle();
+              const img = () => document.querySelector(
+                '#orrery .node[data-agent="RemotePlain"] image');
+              const immediate = href();
+              const used = img()?.getAttribute('data-portrait-fallback-used') || '';
+              const primary = img()?.getAttribute('data-portrait-primary') || '';
+              const deadline = Date.now() + 3000;
+              while (Date.now() < deadline && !href().startsWith('/telemetry/peer-relay/')) await settle();
+              window.__dateOffset = 0;
+              return { immediate, used, primary, final: href() };
+            })()"""
+        )
+        assert recovered["immediate"] == plain_fallback, recovered
+        assert recovered["final"] == "/telemetry/peer-relay/peer-box/view/portrait?name=RemotePlain", recovered
+        assert portrait_state()["face"] == face_relay
+    finally:
+        cdp.close()
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        _stop_cockpit_servers(t, loop_holder)
+        shutil.rmtree(user_dir, ignore_errors=True)
+
+
 @pytest.mark.skipif(not CHROMIUM, reason="set ORRERY_CHROME or install chromium")
 def test_real_network_core_multi_machine_crew_counts_and_synthetic_isolation(tmp_path, monkeypatch):
     network_core_js = _load_real_network_core_js()

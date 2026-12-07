@@ -465,7 +465,7 @@ def test_a_comet_survives_the_recipient_going_to_work_and_a_redraw_mid_flight(te
 
 def test_telemetry_nodes_keep_their_dom_when_name_and_state_do_not_change(telemetry_browser):
     """Unchanged snapshots reuse the very same node and label elements; a real
-    state change is still repainted."""
+    state change is repainted into that same node."""
     result = telemetry_browser.eval(
         r"""(async () => {
           const settle = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -524,5 +524,5 @@ def test_telemetry_nodes_keep_their_dom_when_name_and_state_do_not_change(teleme
     assert result["unchanged"] == {"sameNode": True, "sameLabel": True, "renders": 0}
     assert result["activations"] == 1
     assert result["changed"]["cls"].endswith("act-work mini-agent")
-    assert result["changed"]["sameNode"] is False
+    assert result["changed"]["sameNode"] is True
     assert result["changed"]["renders"] == 1

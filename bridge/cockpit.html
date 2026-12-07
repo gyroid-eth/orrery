@@ -11170,6 +11170,58 @@ function hidePortraitElement(el,svg=false){
     el.removeAttribute?.('src');
   }
 }
+const PEER_PORTRAIT_FAILURE_MS=10*60*1000;
+const peerPortraitFailures=new Map();
+const peerPortraitRetries=new Set();
+const isPeerRelayPortrait=url=>String(url||'').startsWith('/telemetry/peer-relay/');
+function notePeerPortraitFailure(url){
+  const key=String(url||'');
+  if(isPeerRelayPortrait(key))peerPortraitFailures.set(key,Date.now());
+}
+function peerPortraitFailedBefore(url){
+  const key=String(url||'');
+  return isPeerRelayPortrait(key)&&peerPortraitFailures.has(key);
+}
+function showPeerPortrait(el,key){
+  if(!el||key!==portraitData(el,'data-portrait-primary'))return;
+  const isSvg=Boolean(el.ownerSVGElement)||String(el.tagName||'').toLowerCase()==='image';
+  setPortraitData(el,'data-portrait-primary',key);
+  setPortraitData(el,'data-portrait-fallback-used','0');
+  if(isSvg){
+    el.classList?.remove?.('failed');
+    if(el.style)el.style.display='';
+    el.removeAttribute?.('display');
+    el.setAttribute?.('href',key);
+    el.removeAttribute?.('xlink:href');
+  }else{
+    if(el.style)el.style.display='';
+    if('hidden' in el)el.hidden=false;
+    el.removeAttribute?.('hidden');
+    el.setAttribute?.('src',key);
+    el.src=key;
+  }
+}
+function retryPeerPortraitOffscreen(url){
+  const key=String(url||'');
+  if(!isPeerRelayPortrait(key)||!peerPortraitFailures.has(key))return;
+  if(peerPortraitRetries.has(key))return;
+  const at=peerPortraitFailures.get(key);
+  if(Date.now()-at<PEER_PORTRAIT_FAILURE_MS)return;
+  peerPortraitRetries.add(key);
+  const probe=new Image();
+  probe.onload=()=>{
+    peerPortraitRetries.delete(key);
+    peerPortraitFailures.delete(key);
+    for(const el of document.querySelectorAll('[data-portrait-primary]')){
+      if(el.getAttribute('data-portrait-primary')===key)showPeerPortrait(el,key);
+    }
+  };
+  probe.onerror=()=>{
+    peerPortraitRetries.delete(key);
+    peerPortraitFailures.set(key,Date.now());
+  };
+  probe.src=key;
+}
 function handlePortraitError(el,{svg=false,onHide=null}={}){
   if(!el)return false;
   const fallback=portraitData(el,'data-portrait-fallback');
@@ -11177,6 +11229,7 @@ function handlePortraitError(el,{svg=false,onHide=null}={}){
   const cur=svg
     ?(typeof el.getAttribute==='function'?(el.getAttribute('href')||''):'')
     :(el.getAttribute?.('src')||el.src||'');
+  notePeerPortraitFailure(cur);
   if(fallback&&!used&&cur!==fallback){
     setPortraitData(el,'data-portrait-fallback-used','1');
     if(svg){
@@ -11204,6 +11257,9 @@ function applyPortraitSource(el,primaryUrl,fallbackUrl='',{svg=false,onHide=null
   const rawFallback=String(fallbackUrl||'');
   const effectivePrimary=primary||rawFallback;
   const effectiveFallback=(primary&&rawFallback&&primary!==rawFallback)?rawFallback:'';
+  const suppressed=Boolean(effectiveFallback&&peerPortraitFailedBefore(effectivePrimary));
+  if(effectiveFallback)retryPeerPortraitOffscreen(effectivePrimary);
+  const shownUrl=suppressed?effectiveFallback:effectivePrimary;
   if(!effectivePrimary){
     setPortraitData(el,'data-portrait-primary','');
     setPortraitData(el,'data-portrait-fallback','');
@@ -11226,19 +11282,19 @@ function applyPortraitSource(el,primaryUrl,fallbackUrl='',{svg=false,onHide=null
   if(changed){
     setPortraitData(el,'data-portrait-primary',effectivePrimary);
     setPortraitData(el,'data-portrait-fallback',effectiveFallback);
-    setPortraitData(el,'data-portrait-fallback-used','0');
+    setPortraitData(el,'data-portrait-fallback-used',suppressed?'1':'0');
     if(svg){
       el.classList?.remove?.('failed');
       if(el.style)el.style.display='';
       el.removeAttribute?.('display');
-      el.setAttribute?.('href',effectivePrimary);
+      el.setAttribute?.('href',shownUrl);
       el.removeAttribute?.('xlink:href');
     }else{
       if(el.style)el.style.display='';
       if('hidden' in el)el.hidden=false;
       el.removeAttribute?.('hidden');
-      el.setAttribute?.('src',effectivePrimary);
-      el.src=effectivePrimary;
+      el.setAttribute?.('src',shownUrl);
+      el.src=shownUrl;
     }
   }else if(!svg&&el.complete&&el.naturalWidth===0&&(el.getAttribute?.('src')||el.src)){
     handlePortraitError(el,{svg:false,onHide});

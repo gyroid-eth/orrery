@@ -4109,6 +4109,29 @@ function scheduleTelemetryTick(){
   if(motionIsReduced()||document.hidden||!telemetrySim.mounted||miniMode!=='telemetry')return;
   if(telemetrySim.rafId===null)telemetrySim.rafId=requestAnimationFrame(tickTelemetrySim);
 }
+function mergeTelemetryNodeGroup(target,fresh){
+  if(!target||!fresh||target===fresh)return target;
+  // Keep the loaded portrait element when the URL did not change: replacing it
+  // would make the circle fall back to its initial until the new href decodes.
+  const oldImg=findTelemetryPortraitImage(target),newImg=findTelemetryPortraitImage(fresh);
+  if(oldImg&&newImg){
+    const href=el=>el.getAttribute('href')||el.getAttribute('xlink:href')||'';
+    if(href(oldImg)&&href(oldImg)===href(newImg)){
+      for(const name of ('x y width height preserveAspectRatio clip-path class').split(' ')){
+        const value=newImg.getAttribute(name);
+        if(value!=null)oldImg.setAttribute(name,value);
+      }
+      if(newImg.parentNode)newImg.parentNode.replaceChild(oldImg,newImg);
+    }
+  }
+  for(const attr of [...target.attributes]){
+    if(!fresh.hasAttribute(attr.name))target.removeAttribute(attr.name);
+  }
+  for(const attr of [...fresh.attributes])target.setAttribute(attr.name,attr.value);
+  if(fresh.style&&target.style)target.style.cssText=fresh.style.cssText;
+  target.replaceChildren(...fresh.childNodes);
+  return target;
+}
 function renderTelemetryMini({recenter=false}={}){
   const core=window.OrreryNetworkCore;
   const nodeLib=window.OrreryNetworkNode;
@@ -4159,7 +4182,7 @@ function renderTelemetryMini({recenter=false}={}){
   const nextSpawn=subgraph.spawn.filter(e=>nextMap.has(e.source)&&nextMap.has(e.target));
   const structureKey=JSON.stringify([
     [...nextMap.keys()].sort(),
-    nextEdges.map(e=>`${e.source}->${e.target}:${e.count||0}`).sort(),
+    nextEdges.map(e=>`${e.source}->${e.target}`).sort(),
     nextSpawn.map(e=>`${e.source}->${e.target}`).sort(),
   ]);
   const topologyChanged=structureKey!==telemetrySim.structureKey||recenter||!telemetrySim.mounted;
@@ -4170,23 +4193,20 @@ function renderTelemetryMini({recenter=false}={}){
   telemetrySim.mounted=true;
   const activeName=OC.activeAgent&&OC.activeAgent()||miniFocusName||'';
 
-  // Keep the groups whose name and visible state did not change. They are
-  // moved out of the way before replaceChildren() so the rebuild below cannot
-  // discard them, and handed back to buildElements from options.render.
+  // Keep every node's <g> across redraws. A changed node is repainted into a
+  // fresh group and its content is then moved into the original element, so
+  // listeners, hover state, the physics position and the portrait <image>
+  // (when its href is unchanged) survive. Labels ride along only for an
+  // unchanged node; a changed one is re-lifted by the core.
   const keptGroups=new Map(),keptLabels=new Map();
   for(const [name,g] of nextMap){
     const previous=telemetrySim.gEls?.node?.get(name);
     const grp=previous?.grp;
     if(!grp)continue;
-    const sig=telemetryNodeSignature(name,g,activeName);
-    if(grp.dataset?.telemetrySig!==sig)continue;
     keptGroups.set(name,grp);
+    if(grp.dataset?.telemetrySig!==telemetryNodeSignature(name,g,activeName))continue;
     if(previous.lbl)keptLabels.set(name,previous.lbl);
     else if(grp.__orreryLabel)keptLabels.set(name,grp.__orreryLabel);
-  }
-  if(topologyChanged){
-    keptGroups.clear();
-    keptLabels.clear();
   }
   const keptHolder=svgEl('g');
   for(const grp of keptGroups.values())keptHolder.appendChild(grp);
@@ -4213,7 +4233,7 @@ function renderTelemetryMini({recenter=false}={}){
         :((g.displayName||name)===activeName);
       const sig=telemetryNodeSignature(name,g,activeName);
       const kept=keptGroups.get(name);
-      if(kept){
+      if(kept&&kept.dataset?.telemetrySig===sig){
         // A reused group keeps the listeners from its first draw.
         kept.dataset.telemetrySig=sig;
         return kept;
@@ -4287,6 +4307,11 @@ function renderTelemetryMini({recenter=false}={}){
         miniArrivalSubjects.get(g.displayName||name);
       if(arrival)paintMiniArrivalCaption(grp,g._agent||{name:g.displayName||name},arrival);
       ensureTelemetryHitTarget(grp);
+      if(kept){
+        mergeTelemetryNodeGroup(kept,grp);
+        kept.dataset.telemetrySig=sig;
+        return kept;
+      }
       grp.dataset.telemetrySig=sig;
       return grp;
     },
@@ -5179,7 +5204,7 @@ function telemetryNodeSignature(name,g,activeName){
     g.avatar||'',telemetryNodePortraitUrl(g,name)||'',
     Number.isFinite(Number(g.ctxUsed))?Math.round(Number(g.ctxUsed)):'',
     partyKey,g.machineId||'',g.machineName||'',g.machineGlyph||'',
-    g.machineTone||'',JSON.stringify(g._machine||null),isRemote,selected,
+    g.machineTone||'',g._machine?.color||'',g._machine?.tone_token||'',isRemote,selected,
     miniAppearance.showRoles,telemetrySim.nsize,
   ]);
 }

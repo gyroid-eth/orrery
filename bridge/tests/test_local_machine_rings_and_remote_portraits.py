@@ -80,6 +80,14 @@ def test_shared_portrait_helper_and_live_style_update():
             getPropertyValue(k) {{ return map.get(k) || ''; }},
             removeProperty(k) {{ map.delete(k); }},
             dump() {{ return Object.fromEntries(map); }},
+            get cssText() {{ return [...map].map(([k, v]) => k + ':' + v).join(';'); }},
+            set cssText(text) {{
+              map.clear();
+              for (const part of String(text || '').split(';')) {{
+                const at = part.indexOf(':');
+                if (at > 0) map.set(part.slice(0, at).trim(), part.slice(at + 1).trim());
+              }}
+            }},
           }};
         }};
         class El {{
@@ -299,6 +307,14 @@ def test_left_rail_and_conversation_mail_remote_portraits_and_local_vars():
             getPropertyValue(k) {{ return map.get(k) || ''; }},
             removeProperty(k) {{ map.delete(k); }},
             dump() {{ return Object.fromEntries(map); }},
+            get cssText() {{ return [...map].map(([k, v]) => k + ':' + v).join(';'); }},
+            set cssText(text) {{
+              map.clear();
+              for (const part of String(text || '').split(';')) {{
+                const at = part.indexOf(':');
+                if (at > 0) map.set(part.slice(0, at).trim(), part.slice(at + 1).trim());
+              }}
+            }},
           }};
         }};
         class El {{
@@ -596,6 +612,14 @@ def test_orrery_view_three_modes_local_colors_and_remote_portraits():
             getPropertyValue(k) {{ return map.get(k) || ''; }},
             removeProperty(k) {{ map.delete(k); }},
             dump() {{ return Object.fromEntries(map); }},
+            get cssText() {{ return [...map].map(([k, v]) => k + ':' + v).join(';'); }},
+            set cssText(text) {{
+              map.clear();
+              for (const part of String(text || '').split(';')) {{
+                const at = part.indexOf(':');
+                if (at > 0) map.set(part.slice(0, at).trim(), part.slice(at + 1).trim());
+              }}
+            }},
           }};
         }};
         class FakeEl {{
@@ -670,6 +694,19 @@ def test_orrery_view_three_modes_local_colors_and_remote_portraits():
           focus() {{ document.activeElement = this; }}
           addEventListener(t, fn) {{ if (!this.listeners.has(t)) this.listeners.set(t, []); this.listeners.get(t).push(fn); }}
           dispatchEvent(ev) {{ for (const fn of (this.listeners.get(ev.type) || [])) fn(ev); }}
+          get attributes() {{
+            return Object.entries(this.attrs).map(([name, value]) => ({{ name, value: String(value) }}));
+          }}
+          get childNodes() {{ return this.children; }}
+          replaceChild(next, prev) {{
+            const i = this.children.indexOf(prev);
+            if (i >= 0) {{
+              this.children[i] = next;
+              next.parentNode = this;
+              next.parentElement = this;
+            }}
+            return prev;
+          }}
           querySelector(sel) {{ return this.querySelectorAll(sel)[0] || null; }}
           querySelectorAll(sel) {{
             const parts = sel.split(',').map(s => s.trim());
