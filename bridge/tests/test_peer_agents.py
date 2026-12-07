@@ -803,7 +803,9 @@ def test_expanded_live_cards_match_local_cards_and_omit_noisy_labels(tmp_path):
     curie_name = next(n for n in curie.find_all(lambda n: has_class(n, "cname")))
     assert curie_name.text == "Curie"
     curie_img = curie.find_all(lambda n: n.tag == "img" and not has_class(n, "provider-logo"))[0]
-    assert curie_img.attrs.get("src") == "/telemetry/portrait?v=4&name=Curie&hi=1"
+    assert (
+        curie_img.attrs.get("src") or curie_img.attrs.get("data-portrait-primary")
+    ) == "/telemetry/portrait?v=4&name=Curie&hi=1"
     curie_ini = next(n for n in curie.find_all(lambda n: has_class(n, "ini")))
     assert curie_ini.text == "C"
     curie_provider = next(n for n in curie.find_all(lambda n: has_class(n, "provider-logo")))

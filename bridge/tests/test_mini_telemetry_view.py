@@ -1134,6 +1134,7 @@ def test_telemetry_hover_card_local_remote_settings_and_flicker_guard():
         // 4) Bot/non-scientist portraits: injected for bare `.dot`, rewritten from `/portrait?name=@machine`, fallback initials + error handler, provider-logo preserved.
         const localPortrait = localNode.querySelector('.mini-portrait');
         const remotePortrait = remoteNode.querySelector('.mini-portrait');
+        const remoteHrefBeforeError = remotePortrait?.getAttribute('href') || '';
         remotePortrait.dispatchEvent({{ type: 'error' }});
         const defsEl = miniSvg.children.find(el => String(el.tagName || '').toLowerCase() === 'defs');
         const clipCount = defsEl ? defsEl.children.filter(el => String(el.tagName || '').toLowerCase() === 'clippath').length : 0;
@@ -1143,7 +1144,8 @@ def test_telemetry_hover_card_local_remote_settings_and_flicker_guard():
           localHasClip: Boolean(localPortrait?.getAttribute('clip-path')),
           localInitial: localNode.querySelector('.mini-initial')?.textContent || '',
           providerLogoHref: localNode.querySelector('.provider-logo')?.getAttribute('href') || '',
-          remoteHref: remotePortrait?.getAttribute('href') || '',
+          remoteHref: remoteHrefBeforeError,
+          remoteHrefAfterError: remotePortrait?.getAttribute('href') || '',
           remoteInitial: remoteNode.querySelector('.mini-initial')?.textContent || '',
           remoteErrorFailed: Boolean(remotePortrait?.classList.contains('failed')),
           clipCount,
@@ -1190,6 +1192,7 @@ def test_telemetry_hover_card_local_remote_settings_and_flicker_guard():
     assert pc["localInitial"] == "LL"
     assert pc["providerLogoHref"] == "/assets/anthropic.svg"
     assert pc["remoteHref"] == "/telemetry/portrait?v=4&style=pixel&name=RemotePeer"
+    assert pc["remoteHrefAfterError"] == ""
     assert pc["remoteInitial"] == "RP"
     assert pc["remoteErrorFailed"] is True
 

@@ -965,12 +965,11 @@ function drawMiniAgent(target,defs,position,index,dimensions){
     class:'mini-portrait',
     x:x-portraitRadius,y:y-portraitRadius,
     width:portraitRadius*2,height:portraitRadius*2,
-    href:'/telemetry/portrait?v=4&style=pixel&name='+encodeURIComponent(agent.name),
     'clip-path':`url(#${clipId})`,
     preserveAspectRatio:'xMidYMid slice',
     'aria-hidden':'true',
   });
-  image.addEventListener('error',()=>image.classList.add('failed'));
+  bindSvgPortrait(image,'/telemetry/portrait?v=4&style=pixel&name='+encodeURIComponent(agent.name));
   face.appendChild(image);
   // Neutral ring in the compact rail (2026-07-30 product decision): spawn edges already
   // tie families together at this scale — lineage hue stays in the dense
@@ -1026,12 +1025,11 @@ function drawPlanetAgent(target,defs,position,index){
     class:'planet-portrait',
     x:x-portraitRadius,y:y-portraitRadius,
     width:portraitRadius*2,height:portraitRadius*2,
-    href:'/telemetry/portrait?v=4&style=pixel&name='+encodeURIComponent(agent.name),
     'clip-path':`url(#${clipId})`,
     preserveAspectRatio:'xMidYMid slice',
     'aria-hidden':'true',
   });
-  image.addEventListener('error',()=>image.classList.add('failed'));
+  bindSvgPortrait(image,'/telemetry/portrait?v=4&style=pixel&name='+encodeURIComponent(agent.name));
   group.appendChild(image);
   group.appendChild(svgEl('circle',{
     class:'planet-lineage-ring',cx:x,cy:y,r:radius,
@@ -2155,6 +2153,76 @@ function resolveAgentPortraitUrl(agent,machine=null,{v=4,style='pixel',hi=false}
   }
   return '/telemetry/portrait?v='+encodeURIComponent(String(v))+(style?'&style='+encodeURIComponent(String(style)):'')+'&name='+encodeURIComponent(baseName)+(hi?'&hi=1':'');
 }
+function resolveAgentPortraitFallbackUrl(agent,machine=null,{v=4,style='pixel',hi=false}={}){
+  const raw=agent?._agent||agent||{};
+  const baseName=stripAgentMachineSuffix(agent?.displayName||raw.name||agent?.name||'');
+  if(!baseName)return '';
+  const isRemote=Boolean(agent?.isRemote||raw.isLocal===false||(machine&&machine.isLocal===false));
+  if(!isRemote)return '';
+  if(OC&&typeof OC.portraitFallbackUrlForParty==='function'){
+    const fb=OC.portraitFallbackUrlForParty(raw,machine,{v,style,hi});
+    if(fb)return fb;
+  }
+  if(OC&&typeof OC.localPortraitUrl==='function'){
+    return OC.localPortraitUrl(baseName,{v,style,hi});
+  }
+  return '/telemetry/portrait?v='+encodeURIComponent(String(v))+(style?'&style='+encodeURIComponent(String(style)):'')+'&name='+encodeURIComponent(baseName)+(hi?'&hi=1':'');
+}
+function bindSvgPortrait(image,primaryUrl,fallbackUrl=''){
+  if(!image)return;
+  if(OC&&typeof OC.applyPortraitSource==='function'){
+    OC.applyPortraitSource(image,primaryUrl,fallbackUrl,{svg:true});
+    return;
+  }
+  const hideSvg=()=>{
+    image.classList?.add?.('failed');
+    if(image.style)image.style.display='none';
+    image.setAttribute?.('display','none');
+    image.removeAttribute?.('href');
+    image.removeAttribute?.('xlink:href');
+    image.removeAttributeNS?.('http://www.w3.org/1999/xlink','href');
+  };
+  const primary=String(primaryUrl||'');
+  const rawFallback=String(fallbackUrl||'');
+  const effectivePrimary=primary||rawFallback;
+  const effectiveFallback=(primary&&rawFallback&&primary!==rawFallback)?rawFallback:'';
+  if(!effectivePrimary){
+    hideSvg();
+    return;
+  }
+  const prevPrimary=image.getAttribute?.('data-portrait-primary')||image.dataset?.portraitPrimary||'';
+  const prevFallback=image.getAttribute?.('data-portrait-fallback')||image.dataset?.portraitFallback||'';
+  const changed=prevPrimary!==effectivePrimary||prevFallback!==effectiveFallback;
+  if(!image._portraitErrorBound){
+    image._portraitErrorBound=true;
+    image.addEventListener?.('error',()=>{
+      const fb=image.getAttribute?.('data-portrait-fallback')||image.dataset?.portraitFallback||'';
+      const used=(image.getAttribute?.('data-portrait-fallback-used')||image.dataset?.portraitFallbackUsed)==='1';
+      const cur=image.getAttribute?.('href')||'';
+      if(fb&&!used&&cur!==fb){
+        image.setAttribute?.('data-portrait-fallback-used','1');
+        image.classList?.remove?.('failed');
+        if(image.style)image.style.display='';
+        image.removeAttribute?.('display');
+        image.setAttribute?.('href',fb);
+        image.removeAttribute?.('xlink:href');
+        return;
+      }
+      hideSvg();
+    });
+  }
+  if(changed){
+    image.setAttribute?.('data-portrait-primary',effectivePrimary);
+    if(effectiveFallback)image.setAttribute?.('data-portrait-fallback',effectiveFallback);
+    else image.removeAttribute?.('data-portrait-fallback');
+    image.setAttribute?.('data-portrait-fallback-used','0');
+    image.classList?.remove?.('failed');
+    if(image.style)image.style.display='';
+    image.removeAttribute?.('display');
+    image.setAttribute?.('href',effectivePrimary);
+    image.removeAttribute?.('xlink:href');
+  }
+}
 function resolveMultiMachineLocalColorSpec(machine=null){
   const ocStyle=OC&&OC.peer&&typeof OC.peer.localMachineStyle==='function'?OC.peer.localMachineStyle():null;
   if(ocStyle&&typeof ocStyle.active==='boolean'){
@@ -2306,7 +2374,8 @@ function drawPeerMiniAgent(target,defs,node,dimensions,prefs,allAgents,colliding
 
   if(isLiveAgent&&defs){
     const portraitHref=resolveAgentPortraitUrl(agent,machine,{v:4,style:'pixel'});
-    if(portraitHref){
+    const fallbackHref=resolveAgentPortraitFallbackUrl(agent,machine,{v:4,style:'pixel'});
+    if(portraitHref||fallbackHref){
       const clipId=`peer-${large?'planet':'mini'}-portrait-${index}`;
       const clip=svgEl('clipPath',{id:clipId});
       clip.appendChild(svgEl('circle',{cx:x,cy:y,r:portraitRadius}));
@@ -2315,12 +2384,11 @@ function drawPeerMiniAgent(target,defs,node,dimensions,prefs,allAgents,colliding
         class:large?'planet-portrait':'mini-portrait',
         x:x-portraitRadius,y:y-portraitRadius,
         width:portraitRadius*2,height:portraitRadius*2,
-        href:portraitHref,
         'clip-path':`url(#${clipId})`,
         preserveAspectRatio:'xMidYMid slice',
         'aria-hidden':'true',
       });
-      image.addEventListener('error',()=>image.classList.add('failed'));
+      bindSvgPortrait(image,portraitHref,fallbackHref);
       face.appendChild(image);
     }
   }
@@ -3163,6 +3231,19 @@ function telemetryNodePortraitUrl(g,name){
   }
   return telemetryPortraitUrl(telemetryBaseName(g,name));
 }
+function telemetryNodeFallbackUrl(g,name){
+  const isRemote=Boolean(g?.isRemote||g?._agent?.isLocal===false);
+  if(!isRemote)return '';
+  const agentObj=g?._agent||{};
+  const machineObj=g?._machine||(g?.machineSlug||g?.machinePeerLabel||g?.machineName||g?.machineId
+    ?{slug:g.machineSlug,peer_label:g.machinePeerLabel,name:g.machineName,id:g.machineId,isLocal:false}
+    :null);
+  return resolveAgentPortraitFallbackUrl(
+    {...agentObj,displayName:g?.displayName||agentObj.name||name,name:g?.displayName||agentObj.name||name,isLocal:false,isRemote:true},
+    machineObj,
+    {v:4,style:'pixel'},
+  );
+}
 function insertTelemetryChildBefore(parent,child,ref){
   if(ref&&typeof parent.insertBefore==='function')parent.insertBefore(child,ref);
   else parent.appendChild(child);
@@ -3198,24 +3279,20 @@ function ensureTelemetryPortrait(grp,g,name,index){
   if(!grp||!baseName)return;
   const isRemote=Boolean(g?.isRemote||g?._agent?.isLocal===false);
   const url=telemetryNodePortraitUrl(g,name);
+  const fallbackUrl=telemetryNodeFallbackUrl(g,name);
   const dotEl=grp.querySelector('.dot');
   const ringEl=grp.querySelector('.ring');
   const existingImg=findTelemetryPortraitImage(grp);
   if(existingImg){
     const curHref=existingImg.getAttribute('href')||existingImg.getAttribute('xlink:href')||'';
-    const forceRemoteRelay=isRemote&&hasSharedPeerPortraitHelper()&&!curHref.startsWith('data:')&&curHref!==url;
-    if(forceRemoteRelay||shouldRewriteTelemetryPortraitHref(curHref,baseName)){
-      if(url){
-        existingImg.setAttribute('href',url);
-        existingImg.classList.remove('failed');
-      }else{
-        existingImg.removeAttribute('href');
-        existingImg.classList.add('failed');
+    const curPrimary=existingImg.getAttribute('data-portrait-primary')||existingImg.dataset?.portraitPrimary||'';
+    if(!curHref.startsWith('data:')){
+      const forceRemoteRelay=isRemote&&hasSharedPeerPortraitHelper()&&curPrimary!==url&&curHref!==url;
+      if(!existingImg._portraitErrorBound||forceRemoteRelay||shouldRewriteTelemetryPortraitHref(curHref,baseName)){
+        bindSvgPortrait(existingImg,url,fallbackUrl);
       }
-      if(typeof existingImg.removeAttribute==='function')existingImg.removeAttribute('xlink:href');
     }
     existingImg.classList.add('mini-portrait');
-    existingImg.addEventListener('error',()=>existingImg.classList.add('failed'));
     if(!grp.querySelector('.mini-initial')){
       const anchor=dotEl||ringEl;
       const cx=anchor?(parseFloat(anchor.getAttribute('cx'))||0)
@@ -3260,16 +3337,15 @@ function ensureTelemetryPortrait(grp,g,name,index){
   fallback.textContent=initials(baseName);
   insertTelemetryChildBefore(parent,fallback,ref);
 
-  if(url){
+  if(url||fallbackUrl){
     const image=svgEl('image',{
       class:'mini-portrait pimg',
       x:cx-pr,y:cy-pr,width:pr*2,height:pr*2,
-      href:url,
       'clip-path':`url(#${clipId})`,
       preserveAspectRatio:'xMidYMid slice',
       'aria-hidden':'true',
     });
-    image.addEventListener('error',()=>image.classList.add('failed'));
+    bindSvgPortrait(image,url,fallbackUrl);
     insertTelemetryChildBefore(parent,image,ref);
   }
 }

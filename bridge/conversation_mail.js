@@ -213,12 +213,49 @@
         const {base,machine}=splitPeerName(name);
         const resolved=machine?resolveMachine(machine):null;
         const relayUrl=resolved&&!resolved.isLocal?root.OC.remotePortraitUrl(resolved.slug||machine,base):'';
+        const fallbackUrl=base
+          ?(typeof root.OC.localPortraitUrl==='function'
+              ?root.OC.localPortraitUrl(base,{v:4,hi:true})
+              :('/telemetry/portrait?v=4&name='+encodeURIComponent(base)+'&hi=1'))
+          :'';
         const img=avatar.querySelector?.('.face img');
-        if(img&&relayUrl&&img.getAttribute('src')!==relayUrl){
-          if(img.style)img.style.display='';
-          img.setAttribute('src',relayUrl);
-          img.src=relayUrl;
-          img.onerror=()=>{if(img.style)img.style.display='none';};
+        if(img&&(relayUrl||fallbackUrl)){
+          if(typeof root.OC.applyPortraitSource==='function'){
+            root.OC.applyPortraitSource(img,relayUrl,fallbackUrl);
+          }else{
+            const effectivePrimary=relayUrl||fallbackUrl;
+            const effectiveFallback=(relayUrl&&fallbackUrl&&relayUrl!==fallbackUrl)?fallbackUrl:'';
+            const prevPrimary=img.getAttribute?.('data-portrait-primary')||img.dataset?.portraitPrimary||'';
+            if(prevPrimary!==effectivePrimary&&img.getAttribute?.('src')!==effectivePrimary){
+              if(img.style)img.style.display='';
+              if('hidden' in img)img.hidden=false;
+              img.removeAttribute?.('hidden');
+              img.setAttribute?.('data-portrait-primary',effectivePrimary);
+              if(effectiveFallback)img.setAttribute?.('data-portrait-fallback',effectiveFallback);
+              else img.removeAttribute?.('data-portrait-fallback');
+              img.setAttribute?.('data-portrait-fallback-used','0');
+              img.onerror=()=>{
+                const fb=img.getAttribute?.('data-portrait-fallback')||img.dataset?.portraitFallback||'';
+                const used=(img.getAttribute?.('data-portrait-fallback-used')||img.dataset?.portraitFallbackUsed)==='1';
+                if(fb&&!used){
+                  img.setAttribute?.('data-portrait-fallback-used','1');
+                  if(img.style)img.style.display='';
+                  if('hidden' in img)img.hidden=false;
+                  img.removeAttribute?.('hidden');
+                  img.setAttribute?.('src',fb);
+                  img.src=fb;
+                  return;
+                }
+                if(img.style)img.style.display='none';
+                if('hidden' in img)img.hidden=true;
+                img.setAttribute?.('hidden','');
+                img.removeAttribute?.('src');
+              };
+              img.setAttribute('src',effectivePrimary);
+              img.src=effectivePrimary;
+              if(img.complete&&img.naturalWidth===0)img.onerror();
+            }
+          }
         }
       }
       if(avatar===previous)continue;

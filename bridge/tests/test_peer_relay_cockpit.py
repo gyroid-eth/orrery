@@ -705,6 +705,14 @@ def test_cockpit_e2e_remote_tab_reader_terminal_commit_steer_attachments_and_off
             monkeypatch.setattr(ob, "read_prefs", lambda _path=prefs_file: orig_read_prefs(prefs_file))
             monkeypatch.setattr(ob, "write_prefs", lambda value: orig_write_prefs(value, prefs_file))
             monkeypatch.setattr(ob, "prefs_response", lambda: orig_prefs_response(prefs_file))
+            orig_serve_portrait = ob.serve_portrait
+
+            async def test_serve_portrait(request):
+                if request.query.get("name") == "Beta":
+                    return web.json_response({"ok": False, "error": "portrait_unavailable"}, status=404)
+                return await orig_serve_portrait(request)
+
+            monkeypatch.setattr(ob, "serve_portrait", test_serve_portrait)
             backend_app = ob.create_app("tmux")
             backend_app.cleanup_ctx.clear()
             backend_app[ob.HTTP_SESSION_KEY] = ClientSession()

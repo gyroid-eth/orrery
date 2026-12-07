@@ -1369,37 +1369,67 @@
     setAttr(portrait, 'referrerpolicy', 'no-referrer');
     portrait.referrerPolicy = 'no-referrer';
     var portraitSrc = '';
+    var fallbackSrc = baseName
+      ? ((root && root.OC && typeof root.OC.localPortraitUrl === 'function')
+          ? root.OC.localPortraitUrl(baseName, { v: 4, hi: true })
+          : ('/telemetry/portrait?v=4&name=' + encodeURIComponent(baseName) + '&hi=1'))
+      : '';
+    var machineSpec = {
+      slug: agent.machineSlug,
+      peer_label: agent.peerLabel,
+      name: agent.machineName,
+      id: agent.machineId,
+      mail_instance_id: agent.machineId,
+      isLocal: false,
+    };
     if(root && root.OC && typeof root.OC.portraitUrlForParty === 'function'){
-      portraitSrc = root.OC.portraitUrlForParty(
-        agent,
-        {
-          slug: agent.machineSlug,
-          peer_label: agent.peerLabel,
-          name: agent.machineName,
-          id: agent.machineId,
-          mail_instance_id: agent.machineId,
-          isLocal: false,
-        },
-        { v: 4, hi: true }
-      );
+      portraitSrc = root.OC.portraitUrlForParty(agent, machineSpec, { v: 4, hi: true });
+      if(typeof root.OC.portraitFallbackUrlForParty === 'function'){
+        fallbackSrc = root.OC.portraitFallbackUrlForParty(agent, machineSpec, { v: 4, hi: true }) || fallbackSrc;
+      }
     }else if(root && root.OC && typeof root.OC.remotePortraitUrl === 'function'){
       portraitSrc = root.OC.remotePortraitUrl(
         agent.peerLabel || agent.machineSlug || agent.machineName || agent.machineId,
         baseName
-      ) || ('/telemetry/portrait?v=4&name=' + encodeURIComponent(baseName) + '&hi=1');
+      ) || fallbackSrc;
     }else{
-      portraitSrc = '/telemetry/portrait?v=4&name=' + encodeURIComponent(baseName) + '&hi=1';
+      portraitSrc = fallbackSrc;
     }
-    if(portraitSrc){
-      setAttr(portrait, 'src', portraitSrc);
-      portrait.src = portraitSrc;
-      portrait.onerror = function(){
-        if(portrait.style) portrait.style.display = 'none';
-        setHidden(portrait, true);
-      };
-    }else{
+    var hidePortrait = function(){
       if(portrait.style) portrait.style.display = 'none';
       setHidden(portrait, true);
+      if(typeof portrait.removeAttribute === 'function') portrait.removeAttribute('src');
+    };
+    if(root && root.OC && typeof root.OC.applyPortraitSource === 'function'){
+      root.OC.applyPortraitSource(portrait, portraitSrc, fallbackSrc, { onHide: hidePortrait });
+    }else{
+      var effectivePrimary = portraitSrc || fallbackSrc;
+      var effectiveFallback = (portraitSrc && fallbackSrc && portraitSrc !== fallbackSrc) ? fallbackSrc : '';
+      if(effectivePrimary){
+        setAttr(portrait, 'data-portrait-primary', effectivePrimary);
+        if(effectiveFallback) setAttr(portrait, 'data-portrait-fallback', effectiveFallback);
+        setAttr(portrait, 'data-portrait-fallback-used', '0');
+        portrait.onerror = function(){
+          var fb = portrait.getAttribute ? (portrait.getAttribute('data-portrait-fallback') || '') : '';
+          var used = portrait.getAttribute ? portrait.getAttribute('data-portrait-fallback-used') === '1' : false;
+          if(fb && !used){
+            setAttr(portrait, 'data-portrait-fallback-used', '1');
+            if(portrait.style) portrait.style.display = '';
+            setHidden(portrait, false);
+            setAttr(portrait, 'src', fb);
+            portrait.src = fb;
+            return;
+          }
+          hidePortrait();
+        };
+        setAttr(portrait, 'src', effectivePrimary);
+        portrait.src = effectivePrimary;
+        if(portrait.complete && portrait.naturalWidth === 0){
+          portrait.onerror();
+        }
+      }else{
+        hidePortrait();
+      }
     }
     face.appendChild(portrait);
     medal.appendChild(face);

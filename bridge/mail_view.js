@@ -941,7 +941,17 @@ function refreshPeerAvatars(){
 }
 for(const host of [mailEl,selectedGraph]){
   host.addEventListener('error',event=>{
-    if(event.target.closest?.('.mail-peer-avatar')&&event.target.tagName==='IMG')event.target.style.display='none';
+    const img=event.target;
+    if(img?.closest?.('.mail-peer-avatar')&&img.tagName==='IMG'){
+      if(OC.handlePortraitError?.(img)){
+        event.stopPropagation();
+        return;
+      }
+      img.style.display='none';
+      img.hidden=true;
+      img.setAttribute('hidden','');
+      img.removeAttribute('src');
+    }
   },true);
 }
 function paintGraph(){
