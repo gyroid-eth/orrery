@@ -321,8 +321,9 @@ PEER_RELAY_MACHINE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
 PEER_RELAY_MAX_POST_BYTES = 12 * 1024 * 1024
 PEER_RELAY_TIMEOUT_SECONDS = 35
 PEER_RELAY_GET_TAILS = frozenset({
+    "view/history",
     "view/conversation",
-    "view/conversation/document",
+    "view/conversation/preview",
     "view/conversation/document-media",
     "view/conversation/diff",
     "view/conversation/detail",
@@ -332,6 +333,7 @@ PEER_RELAY_GET_TAILS = frozenset({
     "reader-pane",
 })
 PEER_RELAY_POST_TAILS = frozenset({
+    "view/conversation/document",
     "view/terminal/capability",
     "view/terminal/targets",
     "view/terminal/preview",
@@ -351,8 +353,10 @@ TELEMETRY_STATIC_FILES = frozenset({
     "network_core.js",
     "network_node.js",
     "local_model_makers.js",
+    "network_graph.css",
 })
 TELEMETRY_STATIC_TIMEOUT = 5.0
+PEER_STYLE_MAX_POST_BYTES = 4096
 
 
 _ANNOTATIONS_CACHE_SECONDS = 4.5
@@ -822,6 +826,25 @@ async def backend_restart_guard(request: web.Request) -> web.Response:
     return web.json_response({"state": "drained", "token": activity.drain_token})
 
 
+def _cutover_maintenance_active() -> bool:
+    """Return True when the B4 cutover maintenance sentinel file is active."""
+    home = Path(os.path.expanduser(os.environ.get("AGENTSTACK_HOME") or "~/.agentstack"))
+    runtime_dir = home / "runtime"
+    sentinel = runtime_dir / "cutover-maintenance.json"
+    try:
+        if home.is_symlink() or runtime_dir.is_symlink():
+            return False
+        st = os.lstat(sentinel)
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode) or st.st_size > 16384:
+            return False
+        fd = os.open(sentinel, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(fd, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError, TypeError):
+        return False
+    return isinstance(data, dict) and data.get("active") is True
+
+
 @web.middleware
 async def track_backend_writes(request: web.Request, handler):
     activity = request.app[BACKEND_ACTIVITY_KEY]
@@ -829,6 +852,12 @@ async def track_backend_writes(request: web.Request, handler):
         return await handler(request)
     if activity.draining:
         return web.json_response({"ok": False, "error": "Backend is updating. Try again shortly."}, status=503)
+    if _cutover_maintenance_active():
+        return web.json_response(
+            {"ok": False, "error": "Scope cutover maintenance in progress. Try again shortly."},
+            status=503,
+            headers={"Retry-After": "5"},
+        )
     operation = {"/api/exit": "exit", "/api/jump": "restart",
                  "/telemetry/session-action": "permission restart"}.get(request.path, "cockpit write")
     with activity.track(operation):
@@ -2727,11 +2756,12 @@ async def proxy_telemetry_static(request: web.Request) -> web.Response:
                     text="Not found",
                     headers={"Cache-Control": "no-store"},
                 )
+            content_type = "text/css; charset=utf-8" if name.endswith(".css") else "application/javascript; charset=utf-8"
             return web.Response(
                 body=payload,
                 status=200,
                 headers={
-                    "Content-Type": "application/javascript; charset=utf-8",
+                    "Content-Type": content_type,
                     "Cache-Control": "no-cache",
                 },
             )
@@ -3814,6 +3844,63 @@ async def proxy_browser_prefs(request: web.Request) -> web.Response:
         if cache is not None:
             cache.invalidate()
     return result
+
+
+async def proxy_peer_style(request: web.Request) -> web.Response:
+    """Proxy GET/POST /telemetry/peer-style to dashboard /api/peer-style (bounded <= 4 KiB)."""
+    if not request_from_own_page(request, strict_same_origin=True):
+        return web.json_response({"ok": False, "error": "request_denied"}, status=403)
+    if request.method not in {"GET", "POST"}:
+        raise web.HTTPMethodNotAllowed(request.method, {"GET", "POST"})
+    parsed_dash = urllib.parse.urlsplit(DASHBOARD_URL)
+    if not parsed_dash.scheme or not parsed_dash.netloc:
+        return web.json_response({"ok": False, "error": "dashboard_unavailable"}, status=503)
+    headers: dict[str, str] = {
+        "Origin": f"{parsed_dash.scheme}://{parsed_dash.netloc}",
+        "Cache-Control": "no-store",
+    }
+    body: bytes | None = None
+    if request.method == "POST":
+        if request.content_type != "application/json":
+            return web.json_response({"ok": False, "error": "json_required"}, status=415)
+        if request.content_length is not None and request.content_length > PEER_STYLE_MAX_POST_BYTES:
+            return web.json_response({"ok": False, "error": "payload_too_large"}, status=413)
+        buf = bytearray()
+        async for chunk in request.content.iter_chunked(1024):
+            buf.extend(chunk)
+            if len(buf) > PEER_STYLE_MAX_POST_BYTES:
+                return web.json_response({"ok": False, "error": "payload_too_large"}, status=413)
+        body = bytes(buf)
+        try:
+            parsed = json.loads(body.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+        if not isinstance(parsed, dict):
+            return web.json_response({"ok": False, "error": "JSON body must be an object"}, status=400)
+        headers["Content-Type"] = "application/json"
+    http_session = request.app[HTTP_SESSION_KEY]
+    try:
+        async with http_session.request(
+            request.method,
+            f"{DASHBOARD_URL}/api/peer-style",
+            data=body,
+            headers=headers,
+            allow_redirects=False,
+            timeout=ClientTimeout(total=TELEMETRY_STATIC_TIMEOUT),
+        ) as response:
+            payload = await response.read()
+            return web.Response(
+                body=payload,
+                status=response.status,
+                headers={
+                    "Content-Type": response.headers.get("Content-Type", "application/json; charset=utf-8"),
+                    "Cache-Control": "no-store",
+                },
+            )
+    except asyncio.TimeoutError:
+        return web.json_response({"ok": False, "error": "dashboard slow"}, status=503)
+    except (ClientError, OSError):
+        return web.json_response({"ok": False, "error": "dashboard offline"}, status=502)
 
 
 def log_agent_action(action, recipient, status, reason):
@@ -7212,6 +7299,8 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app.router.add_get("/telemetry/suggest-name", proxy_dashboard)
     app.router.add_get("/telemetry/spawn-status", proxy_dashboard)
     app.router.add_get("/telemetry/peer-snapshot", proxy_dashboard)
+    app.router.add_get("/telemetry/peer-style", proxy_peer_style)
+    app.router.add_post("/telemetry/peer-style", proxy_peer_style)
     app.router.add_get("/telemetry/peer-relay/{machine}/{tail:.+}", proxy_peer_relay, allow_head=True)
     app.router.add_post("/telemetry/peer-relay/{machine}/{tail:.+}", proxy_peer_relay)
     app.router.add_get("/telemetry/static/{name}", proxy_telemetry_static)

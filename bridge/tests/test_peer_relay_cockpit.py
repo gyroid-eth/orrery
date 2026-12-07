@@ -45,6 +45,66 @@ def test_peer_relay_backend_proxy_allowlist_headers_binary_and_errors(monkeypatc
     media_bytes = b"0123456789abcdef"
     relay_mode = {"status": 200}
 
+    import re
+    from urllib.parse import parse_qs
+
+    _NAME_RE = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,95}\Z")
+    _TOKEN_RE = re.compile(r"[a-f0-9]{32}\Z")
+
+    def _strict_relay_query_error(tail: str, query_string: str) -> tuple[int, dict] | None:
+        query = parse_qs(query_string, keep_blank_values=True)
+        if tail == "view/terminal":
+            if query_string:
+                return 404, {"ok": False, "error": "not_found"}
+            return None
+        if tail == "view/conversation":
+            nm = query.get("name", [""])[0]
+            page = query.get("page", [None])[0]
+            if (
+                set(query) - {"name", "page"}
+                or any(len(v) != 1 for v in query.values())
+                or not _NAME_RE.fullmatch(nm)
+                or (page is not None and not _TOKEN_RE.fullmatch(page))
+            ):
+                return 400, {"ok": False, "error": "invalid_history_query"}
+            return None
+        if tail in {"view/conversation/preview", "view/conversation/diff", "view/conversation/detail"}:
+            kind = tail.rsplit("/", 1)[1]
+            allowed = {"name", "ref", "thumbnail"} if kind == "preview" else {"name", "ref"}
+            nm = query.get("name", [""])[0]
+            ref = query.get("ref", [""])[0]
+            if (
+                set(query) - allowed
+                or not {"name", "ref"} <= set(query)
+                or ("thumbnail" in query and query["thumbnail"] != ["1"])
+                or any(len(v) != 1 for v in query.values())
+                or not _NAME_RE.fullmatch(nm)
+                or not _TOKEN_RE.fullmatch(ref)
+            ):
+                return 400, {"ok": False, "error": f"invalid_{kind}_query"}
+            return None
+        if tail == "view/conversation/document-media":
+            if (
+                set(query) != {"name", "ref"}
+                or any(len(v) != 1 for v in query.values())
+                or not _NAME_RE.fullmatch(query["name"][0])
+                or not _TOKEN_RE.fullmatch(query["ref"][0])
+            ):
+                return 400, {"ok": False, "error": "invalid_document"}
+            return None
+        if tail == "view/portrait":
+            window = query.get("window", ["day"])[0]
+            nm = query.get("name", [""])[0]
+            if (
+                set(query) - {"name", "window"}
+                or any(len(v) != 1 for v in query.values())
+                or window not in {"day", "week", "month"}
+                or not _NAME_RE.fullmatch(nm)
+            ):
+                return 400, {"ok": False, "error": "invalid_portrait"}
+            return None
+        return None
+
     async def handle_mock_relay(request: web.Request) -> web.Response:
         machine = request.match_info["machine"]
         tail = request.match_info["tail"]
@@ -66,6 +126,10 @@ def test_peer_relay_backend_proxy_allowlist_headers_binary_and_errors(monkeypatc
         )
         if relay_mode["status"] == 503:
             return web.json_response({"ok": False, "error": "mobile_relay_unavailable"}, status=503)
+        if request.method in {"GET", "HEAD"}:
+            err = _strict_relay_query_error(tail, request.query_string)
+            if err is not None:
+                return web.json_response(err[1], status=err[0])
         if tail == "view/portrait":
             return web.Response(body=png_bytes, content_type="image/png")
         if tail == "view/conversation/document-media":
@@ -94,8 +158,7 @@ def test_peer_relay_backend_proxy_allowlist_headers_binary_and_errors(monkeypatc
             return web.json_response(
                 {
                     "ok": True,
-                    "agent": request.query.get("agent", ""),
-                    "mode": "cursor",
+                    "agent": request.query.get("name", ""),
                     "events": [
                         {
                             "id": "ev-1",
@@ -133,35 +196,56 @@ def test_peer_relay_backend_proxy_allowlist_headers_binary_and_errors(monkeypatc
         app[ob.HTTP_SESSION_KEY] = ClientSession()
         try:
             async with TestClient(TestServer(app, host="127.0.0.1")) as client:
-                # Allowlisted GET routes + query string preservation
-                async with client.get("/telemetry/peer-relay/host-b/view/conversation?agent=Alpha&limit=20") as resp:
+                # Allowlisted GET routes + strict mobile_relay query contracts
+                tok = "0123456789abcdef0123456789abcdef"
+                async with client.get(f"/telemetry/peer-relay/host-b/view/conversation?name=Alpha&page={tok}") as resp:
                     assert resp.status == 200
                     data = await resp.json()
                     assert data["ok"] is True and data["agent"] == "Alpha"
                     assert recorded[-1]["origin"] == dash_url
-                    assert recorded[-1]["query"] == "agent=Alpha&limit=20"
+                    assert recorded[-1]["query"] == f"name=Alpha&page={tok}"
 
-                # Binary PNG portrait
-                async with client.get("/telemetry/peer-relay/host-b/view/portrait?name=Alpha&hi=1") as resp:
+                async with client.get("/telemetry/peer-relay/host-b/view/conversation?agent=Alpha&limit=20") as resp:
+                    assert resp.status == 400
+                    assert (await resp.json())["error"] == "invalid_history_query"
+
+                async with client.get(f"/telemetry/peer-relay/host-b/view/conversation/preview?name=Alpha&ref={tok}&thumbnail=1") as resp:
+                    assert resp.status == 200
+
+                async with client.post(
+                    "/telemetry/peer-relay/host-b/view/conversation/document",
+                    json={"name": "Alpha", "document": tok, "target": "notes.md"},
+                ) as resp:
+                    assert resp.status == 200
+
+                # Binary PNG portrait (no hi=1)
+                async with client.get("/telemetry/peer-relay/host-b/view/portrait?name=Alpha") as resp:
                     assert resp.status == 200
                     assert resp.headers.get("Content-Type", "").startswith("image/png")
                     assert await resp.read() == png_bytes
 
-                # Terminal snapshot GET
-                async with client.get("/telemetry/peer-relay/host-b/view/terminal?agent=Alpha") as resp:
+                async with client.get("/telemetry/peer-relay/host-b/view/portrait?name=Alpha&hi=1") as resp:
+                    assert resp.status == 400
+                    assert (await resp.json())["error"] == "invalid_portrait"
+
+                # Terminal snapshot GET (no query allowed)
+                async with client.get("/telemetry/peer-relay/host-b/view/terminal") as resp:
                     assert resp.status == 200
                     assert (await resp.json())["text"].startswith("remote pane line 1")
 
+                async with client.get("/telemetry/peer-relay/host-b/view/terminal?agent=Alpha") as resp:
+                    assert resp.status == 404
+
                 # Media Range GET + HEAD
                 async with client.get(
-                    "/telemetry/peer-relay/host-b/view/conversation/document-media?media=clip.bin",
+                    f"/telemetry/peer-relay/host-b/view/conversation/document-media?name=Alpha&ref={tok}",
                     headers={"Range": "bytes=2-5"},
                 ) as resp:
                     assert resp.status == 206
                     assert resp.headers.get("Content-Range") == "bytes 2-5/16"
                     assert await resp.read() == b"2345"
                 async with client.head(
-                    "/telemetry/peer-relay/host-b/view/conversation/document-media?media=clip.bin"
+                    f"/telemetry/peer-relay/host-b/view/conversation/document-media?name=Alpha&ref={tok}"
                 ) as resp:
                     assert resp.status == 200
                     assert resp.headers.get("Content-Length") == "16"
@@ -238,7 +322,7 @@ def test_peer_relay_backend_proxy_allowlist_headers_binary_and_errors(monkeypatc
 
                 # Upstream 503 forwarded cleanly
                 relay_mode["status"] = 503
-                async with client.get("/telemetry/peer-relay/host-b/view/conversation?agent=Alpha") as resp:
+                async with client.get("/telemetry/peer-relay/host-b/view/conversation?name=Alpha") as resp:
                     assert resp.status == 503
                     err_body = await resp.json()
                     assert err_body == {"ok": False, "error": "mobile_relay_unavailable"}
@@ -252,7 +336,7 @@ def test_peer_relay_backend_proxy_allowlist_headers_binary_and_errors(monkeypatc
         app_down[ob.HTTP_SESSION_KEY] = ClientSession()
         try:
             async with TestClient(TestServer(app_down, host="127.0.0.1")) as client:
-                async with client.get("/telemetry/peer-relay/host-b/view/conversation?agent=Alpha") as resp:
+                async with client.get("/telemetry/peer-relay/host-b/view/conversation?name=Alpha") as resp:
                     assert resp.status == 502
                     assert (await resp.json())["ok"] is False
         finally:
@@ -369,10 +453,19 @@ def test_cockpit_e2e_remote_tab_reader_terminal_commit_steer_attachments_and_off
                 "text": "Bash",
                 "ts": "2026-12-07T02:00:05Z",
                 "truncated": False,
-                "step": {"status": "done", "diff_stat": "+2 -1", "diff_ref": "diff-1", "detail_ref": "det-1"},
-                "diff_stat": "+2 -1",
-                "diff_ref": "diff-1",
-                "detail_ref": "det-1",
+                "step": {
+                    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "phase": "complete",
+                    "tool": "Bash",
+                    "detail": "echo hi",
+                    "status": "done",
+                    "diff_stat": {"added": 2, "removed": 1, "new_file": False},
+                    "diff_ref": "11111111111111111111111111111111",
+                    "detail_ref": "22222222222222222222222222222222",
+                },
+                "files": [
+                    {"label": "notes.txt", "kind": "file", "ref": "33333333333333333333333333333333"},
+                ],
             },
         ],
     }
@@ -499,6 +592,12 @@ def test_cockpit_e2e_remote_tab_reader_terminal_commit_steer_attachments_and_off
         async def dash_version(request: web.Request):
             return web.json_response({"ok": True, "scope_mode": "instance"})
 
+        import re
+        from urllib.parse import parse_qs
+
+        _NAME_RE = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,95}\Z")
+        _TOKEN_RE = re.compile(r"[a-f0-9]{32}\Z")
+
         async def dash_relay(request: web.Request):
             machine = request.match_info["machine"]
             tail = request.match_info["tail"]
@@ -509,40 +608,70 @@ def test_cockpit_e2e_remote_tab_reader_terminal_commit_steer_attachments_and_off
                     body_json = json.loads(body_bytes.decode("utf-8"))
                 except Exception:
                     body_json = None
-            requests_log.append(
-                {
-                    "method": request.method,
-                    "machine": machine,
-                    "tail": tail,
-                    "query": dict(request.query),
-                    "steer": request.headers.get("X-Orrery-Steer"),
-                    "mobile_steer": request.headers.get("X-ORRERY-Mobile-Steer"),
-                    "label": request.headers.get("X-ORRERY-Attachment-Label"),
-                    "body": body_json,
-                }
-            )
+            entry = {
+                "method": request.method,
+                "machine": machine,
+                "tail": tail,
+                "query": dict(request.query),
+                "query_string": request.query_string,
+                "steer": request.headers.get("X-Orrery-Steer"),
+                "mobile_steer": request.headers.get("X-ORRERY-Mobile-Steer"),
+                "label": request.headers.get("X-ORRERY-Attachment-Label"),
+                "body": body_json,
+                "status": 200,
+            }
+            requests_log.append(entry)
             if relay_state["offline_host_b"] and machine == "host-b":
+                entry["status"] = 503
                 return web.json_response({"ok": False, "error": "mobile_relay_unavailable"}, status=503)
+            q = parse_qs(request.query_string, keep_blank_values=True)
             if tail == "view/portrait":
+                window = q.get("window", ["day"])[0]
+                nm = q.get("name", [""])[0]
+                if set(q) - {"name", "window"} or any(len(v) != 1 for v in q.values()) or window not in {"day", "week", "month"} or not _NAME_RE.fullmatch(nm):
+                    entry["status"] = 400
+                    return web.json_response({"ok": False, "error": "invalid_portrait"}, status=400)
+                if nm == "Beta":
+                    entry["status"] = 404
+                    return web.json_response({"ok": False, "error": "portrait_unavailable"}, status=404)
                 return web.Response(body=png_1x1, content_type="image/png")
             if tail == "view/conversation":
+                nm = q.get("name", [""])[0]
+                page = q.get("page", [None])[0]
+                if set(q) - {"name", "page"} or any(len(v) != 1 for v in q.values()) or not _NAME_RE.fullmatch(nm) or (page is not None and not _TOKEN_RE.fullmatch(page)):
+                    entry["status"] = 400
+                    return web.json_response({"ok": False, "error": "invalid_history_query"}, status=400)
                 return web.json_response(
                     {
                         "ok": True,
-                        "agent": request.query.get("agent", ""),
-                        "mode": "snapshot",
+                        "agent": nm,
                         "provider": "claude",
                         "events": relay_state["events"],
-                        "has_older": False,
+                        "older": None,
+                        "limited": False,
+                        "omitted": False,
                     }
                 )
-            if tail == "view/conversation/diff":
-                return web.json_response({"ok": True, "diff": "+added line"})
-            if tail == "view/conversation/detail":
-                return web.json_response({"ok": True, "command": "echo hi", "output": "hi"})
+            if tail in {"view/conversation/diff", "view/conversation/detail", "view/conversation/preview"}:
+                kind = tail.rsplit("/", 1)[1]
+                allowed = {"name", "ref", "thumbnail"} if kind == "preview" else {"name", "ref"}
+                nm = q.get("name", [""])[0]
+                ref = q.get("ref", [""])[0]
+                if set(q) - allowed or not {"name", "ref"} <= set(q) or any(len(v) != 1 for v in q.values()) or not _NAME_RE.fullmatch(nm) or not _TOKEN_RE.fullmatch(ref):
+                    entry["status"] = 400
+                    return web.json_response({"ok": False, "error": f"invalid_{kind}_query"}, status=400)
+                if kind == "diff":
+                    return web.json_response({"ok": True, "path": "notes.txt", "new_file": False, "truncated": False, "hunks": [{"header": "@@ -1 +1 @@", "lines": [{"op": "+", "text": "added line"}]}]})
+                if kind == "detail":
+                    return web.json_response({"ok": True, "kind": "command", "command": "echo hi", "output": "hi", "truncated": False})
+                return web.json_response({"ok": True, "kind": "text", "label": "notes.txt", "text": "remote note body", "truncated": False, "notice": ""})
             if tail == "view/terminal":
+                if request.query_string:
+                    entry["status"] = 404
+                    return web.json_response({"ok": False, "error": "not_found"}, status=404)
                 return web.json_response({"ok": True, "text": relay_state["terminal_text"]})
             if tail == "view/terminal/capability":
+                entry["status"] = 404
                 return web.json_response({"ok": False, "error": "not_found"}, status=404)
             if tail == "view/terminal/image":
                 return web.json_response({"ok": True, "path": "./.orrery-input-images/mockimg01.png"})
@@ -687,18 +816,38 @@ def test_cockpit_e2e_remote_tab_reader_terminal_commit_steer_attachments_and_off
         )
         assert state["tabKey"] == "Alpha@host-b"
         assert "host-b" in (state["tabBadge"] or "")
-        assert state["tabAva"] == "/telemetry/peer-relay/host-b/view/portrait?name=Alpha&hi=1"
-        assert state["promptAva"] == "/telemetry/peer-relay/host-b/view/portrait?name=Alpha&hi=1"
-        assert state["speakerAva"] == "/telemetry/peer-relay/host-b/view/portrait?name=Alpha&hi=1"
+        assert state["tabAva"] == "/telemetry/peer-relay/host-b/view/portrait?name=Alpha"
+        assert state["promptAva"] == "/telemetry/peer-relay/host-b/view/portrait?name=Alpha"
+        assert state["speakerAva"] == "/telemetry/peer-relay/host-b/view/portrait?name=Alpha"
         assert state["tabActive"] is True
         assert state["scrName"] == "Alpha"
         assert state["scrMachineHidden"] is False
         assert "host-b" in (state["scrMachineText"] or "")
         assert state["readerHasRemoteHello"] is True
         assert state["activeAgent"] == "Alpha@host-b"
-        assert any(r["tail"] == "view/conversation" and r["query"].get("agent") == "Alpha" for r in requests_log)
+        assert any(r["tail"] == "view/conversation" and r["query"] == {"name": "Alpha"} for r in requests_log)
+        assert not any(r["status"] == 400 for r in requests_log), [r for r in requests_log if r["status"] == 400]
 
-        # 1b. Pin Beta@host-b, click its pinned top-section card, and verify mini-graph click too
+        # 1a. Click file chip -> /view/conversation/preview with BOTH name & ref
+        preview_res = cdp.eval(
+            """(async () => {
+              const chip = document.querySelector('.conversation-file[data-ref-id="33333333333333333333333333333333"]');
+              if (chip) chip.click();
+              await new Promise(r => setTimeout(r, 250));
+              const content = document.querySelector('.conversation-preview-content')?.textContent || '';
+              document.querySelector('.conversation-preview-close')?.click();
+              return { hasChip: Boolean(chip), content };
+            })()"""
+        )
+        assert preview_res["hasChip"] is True, preview_res
+        assert "remote note body" in preview_res["content"], preview_res
+        assert any(
+            r["tail"] == "view/conversation/preview"
+            and r["query"] == {"name": "Alpha", "ref": "33333333333333333333333333333333"}
+            for r in requests_log
+        )
+
+        # 1b. Pin Beta@host-b, click its pinned top-section card (Beta portrait 404s -> fallback monogram badge!), and verify mini-graph click too
         pin_and_graph = cdp.eval(
             """(async () => {
               const betaPin = document.querySelector('[data-peer-pin-toggle="Beta@host-b"]');
@@ -708,6 +857,17 @@ def test_cockpit_e2e_remote_tab_reader_terminal_commit_steer_attachments_and_off
               pinnedBeta.click();
               await new Promise(r => setTimeout(r, 400));
               const afterPinned = window.OC.activeAgent();
+              const betaTab = document.querySelector('.session-group[data-session="Beta@host-b"]');
+              const betaTabIni = betaTab ? betaTab.querySelector('.session-ava-ini') : null;
+              const betaPromptIni = document.getElementById('promptAvaIni');
+              const betaPromptAva = document.getElementById('promptAva');
+              const fallbackState = {
+                tabIniHidden: betaTabIni?.hidden,
+                tabIniText: betaTabIni?.textContent,
+                promptIniHidden: betaPromptIni?.hidden,
+                promptIniText: betaPromptIni?.textContent,
+                promptAvaHidden: betaPromptAva?.hidden,
+              };
 
               // Switch back to Alpha@host-b via mini-graph node click
               const svgNode = document.querySelector('#orrery .peer-agent[data-party-key="v1:inst-b:2"]');
@@ -716,6 +876,7 @@ def test_cockpit_e2e_remote_tab_reader_terminal_commit_steer_attachments_and_off
               return {
                 hasPinnedBeta: Boolean(pinnedBeta),
                 afterPinned,
+                fallbackState,
                 afterMiniClick: window.OC.activeAgent(),
                 openTabKeys: [...document.querySelectorAll('.session-group')].map(el => el.dataset.session),
               };
@@ -723,9 +884,15 @@ def test_cockpit_e2e_remote_tab_reader_terminal_commit_steer_attachments_and_off
         )
         assert pin_and_graph["hasPinnedBeta"] is True, pin_and_graph
         assert pin_and_graph["afterPinned"] == "Beta@host-b"
+        assert pin_and_graph["fallbackState"]["tabIniHidden"] is False, pin_and_graph
+        assert pin_and_graph["fallbackState"]["tabIniText"] == "B", pin_and_graph
+        assert pin_and_graph["fallbackState"]["promptIniHidden"] is False, pin_and_graph
+        assert pin_and_graph["fallbackState"]["promptIniText"] == "B", pin_and_graph
+        assert pin_and_graph["fallbackState"]["promptAvaHidden"] is True, pin_and_graph
         assert pin_and_graph["afterMiniClick"] == "Alpha@host-b"
         assert "Alpha@host-b" in pin_and_graph["openTabKeys"]
         assert "Beta@host-b" in pin_and_graph["openTabKeys"]
+        assert not any(r["status"] == 400 for r in requests_log), [r for r in requests_log if r["status"] == 400]
 
         # 2. Switch to Terminal snapshot view by closing Reader and verify snapshot renders
         term_state = cdp.eval(

@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="fonts.css">
 <link rel="stylesheet" href="vendor/xterm-5.5.0/xterm.css">
 <link rel="stylesheet" href="orrery_view.css">
+<link rel="stylesheet" href="/telemetry/static/network_graph.css">
 <link rel="stylesheet" href="mail_graph_effects.css">
 <link rel="stylesheet" href="mail_view.css">
 <link rel="stylesheet" href="goo_menu.css">
@@ -913,6 +914,10 @@
   .session-label.active-session{color:var(--ink);background:var(--panel);border-color:var(--hair);box-shadow:0 -1px 0 var(--amber)}
   .session-ava{width:16px;height:16px;border-radius:50%;align-self:center;
     margin-right:1px;background:#24282f}
+  .session-ava-ini{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;align-self:center;
+    margin-right:1px;background:#24282f;color:var(--ink,#ece5d6);font-family:var(--serif);font-size:10px;font-weight:600;line-height:1;
+    border:1px solid var(--hair);flex:none}
+  .session-ava-ini[hidden]{display:none}
   .session-panes .empty{padding:0 5px 5px;align-self:center}
   .session-group[data-pending-action] .session-panes .empty{display:none!important}
   .tab{
@@ -1046,6 +1051,10 @@
     stroke-width:1.7;stroke-linecap:round}
   .prompt-refusal>#promptRefusalText{overflow:hidden;text-overflow:ellipsis}
   .prompt-ava{width:21px;height:21px;border-radius:50%;flex:none}
+  .prompt-ava-ini{display:inline-grid;place-items:center;width:21px;height:21px;border-radius:50%;flex:none;
+    background:#24282f;color:var(--ink,#ece5d6);font-family:var(--serif);font-size:11px;font-weight:600;line-height:1;
+    border:1px solid var(--hair)}
+  .prompt-ava-ini[hidden]{display:none}
   #promptInput{display:block;resize:none;width:100%;height:32px;max-height:88px;overflow:auto;
     border:0;border-radius:4px;background:transparent;color:var(--ink);padding:0 1px;
     font:15px/28px var(--rail-sans);outline:none}
@@ -1798,7 +1807,7 @@
   html[data-color-theme="light"][data-peer-preview="1"] #gooWrap:not(.is-open):not(:has(.goo-anchor.toasting)) .goo-layer{
     filter:url(#goo-filter);
   }
-  /* ── Telemetry Mini view (proxied network_core.js Soft Nebula clouds & physics SVG) ── */
+  /* ── Telemetry Mini view (frame panning & non-telemetry peer graph rules; shared graph CSS via /telemetry/static/network_graph.css) ── */
   .miniorrery.telemetry-physics{touch-action:none;user-select:none;cursor:grab}
   .miniorrery.telemetry-physics.is-panning{cursor:grabbing}
   .peer-clouds-layer{pointer-events:none}
@@ -1832,37 +1841,13 @@
   html[data-color-theme="light"] .conversation-mail-machine.tone-peer-a{--cloud-ink:#1b6582}
   html[data-color-theme="light"] .conversation-mail-machine.tone-peer-b{--cloud-ink:#5a3c96}
   html[data-color-theme="light"] .conversation-mail-machine.tone-peer-c{--cloud-ink:#91325a}
-  .miniorrery.telemetry-physics .edge{stroke:var(--amber,#f2b65a);fill:none;opacity:.42;pointer-events:none}
-  .miniorrery.telemetry-physics .edge.spawn{stroke:rgb(var(--theme-ink-rgb,236 229 214) / .48);stroke-dasharray:4 3;opacity:.55}
-  .miniorrery.telemetry-physics .edge-hit{stroke:transparent;stroke-width:14;fill:none;cursor:pointer}
-  .miniorrery.telemetry-physics .edge-hit:hover + .edge{opacity:.92}
-  .miniorrery.telemetry-physics .edge-count{font:600 8.5px var(--mono);fill:var(--amber,#f2b65a);text-anchor:middle;dominant-baseline:central;pointer-events:none;paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round}
-  .miniorrery.telemetry-physics .node{cursor:pointer;outline:none}
-  .miniorrery.telemetry-physics .node .node-halo{fill:url(#node-halo-grad);opacity:.38;pointer-events:none}
-  .miniorrery.telemetry-physics .node .ring{fill:none;stroke:rgb(var(--theme-ink-rgb,236 229 214) / .34);stroke-width:1.6}
-  .miniorrery.telemetry-physics .node.run .ring{stroke:var(--amber,#f2b65a);opacity:.85}
-  .miniorrery.telemetry-physics .node.selnode .ring{stroke:var(--amber,#f2b65a);stroke-width:2.5;opacity:1}
-  .miniorrery.telemetry-physics .node .ctx-track{fill:none;stroke:rgb(var(--theme-ink-rgb,236 229 214) / .14);stroke-width:2;transform:rotate(135deg)}
-  .miniorrery.telemetry-physics .node .ctx-arc{fill:none;stroke:var(--amber,#f2b65a);stroke-width:2;stroke-linecap:round;transform:rotate(135deg)}
-  .miniorrery.telemetry-physics .node .ctx-arc-glow{fill:none;stroke:var(--amber,#f2b65a);stroke-width:4;opacity:.22;transform:rotate(135deg)}
-  .miniorrery.telemetry-physics .node .ctx-arc.ctx-low,.miniorrery.telemetry-physics .node .ctx-arc-glow.ctx-low{stroke:#ff6a5d}
-  .miniorrery.telemetry-physics .node .motion-ring{fill:none;stroke:var(--amber,#f2b65a);stroke-width:1.6;stroke-linecap:round;stroke-dasharray:28 72;opacity:0}
-  .miniorrery.telemetry-physics .node.run.act-work .motion-ring{opacity:.9;animation:orrery-spin 2.8s linear infinite}
-  :is(.orrery-agent.peer-agent,.miniorrery .node)[data-peer-remote="1"]{--cloud-rgb:104,182,214;--cloud-ink:#68b6d6;--peer-tone-color:var(--cloud-ink);--peer-ring-color:var(--peer-tone-color)}
-  :is(.orrery-agent.peer-agent,.miniorrery .node)[data-peer-remote="1"]:is(.tone-peer-a,.peer-tone-peer-a){--cloud-rgb:104,182,214;--cloud-ink:#68b6d6;--peer-tone-color:var(--cloud-ink);--peer-ring-color:var(--peer-tone-color)}
-  :is(.orrery-agent.peer-agent,.miniorrery .node)[data-peer-remote="1"]:is(.tone-peer-b,.peer-tone-peer-b){--cloud-rgb:174,146,224;--cloud-ink:#ae92e0;--peer-tone-color:var(--cloud-ink);--peer-ring-color:var(--peer-tone-color)}
-  :is(.orrery-agent.peer-agent,.miniorrery .node)[data-peer-remote="1"]:is(.tone-peer-c,.peer-tone-peer-c){--cloud-rgb:218,134,168;--cloud-ink:#da86a8;--peer-tone-color:var(--cloud-ink);--peer-ring-color:var(--peer-tone-color)}
-  html[data-color-theme="light"] :is(.orrery-agent.peer-agent,.miniorrery .node)[data-peer-remote="1"]:is(.tone-peer-a,.peer-tone-peer-a){--cloud-ink:#1b6582}
-  html[data-color-theme="light"] :is(.orrery-agent.peer-agent,.miniorrery .node)[data-peer-remote="1"]:is(.tone-peer-b,.peer-tone-peer-b){--cloud-ink:#5a3c96}
-  html[data-color-theme="light"] :is(.orrery-agent.peer-agent,.miniorrery .node)[data-peer-remote="1"]:is(.tone-peer-c,.peer-tone-peer-c){--cloud-ink:#91325a}
-  .miniorrery.telemetry-physics .node[data-peer-remote="1"] .ring,
-  .miniorrery.telemetry-physics .node[data-peer-remote="1"].run .ring{stroke:color-mix(in srgb,var(--peer-ring-color,var(--cloud-ink,#68b6d6)) 55%,transparent);opacity:1}
-  .miniorrery.telemetry-physics .node[data-peer-remote="1"].selnode .ring{stroke:var(--amber,#f2b65a);stroke-width:2.5;opacity:1}
-  .miniorrery.telemetry-physics .node[data-peer-remote="1"] .motion-ring{stroke:var(--peer-ring-color,var(--cloud-ink,#68b6d6));transform-box:fill-box;transform-origin:center}
-  .miniorrery.telemetry-physics .node[data-peer-remote="1"]:is(.run.act-work,.working) .motion-ring{
-    opacity:.98;animation:orrery-spin var(--decode-spin,2.8s) linear infinite;
-    filter:drop-shadow(0 0 calc(var(--decode-glow,.28) * 14px) color-mix(in srgb,var(--peer-ring-color,var(--cloud-ink,#68b6d6)) 85%,transparent));
-  }
+  .orrery-agent.peer-agent[data-peer-remote="1"]{--cloud-rgb:104,182,214;--cloud-ink:#68b6d6;--peer-tone-color:var(--cloud-ink);--peer-ring-color:var(--peer-tone-color)}
+  .orrery-agent.peer-agent[data-peer-remote="1"]:is(.tone-peer-a,.peer-tone-peer-a){--cloud-rgb:104,182,214;--cloud-ink:#68b6d6;--peer-tone-color:var(--cloud-ink);--peer-ring-color:var(--peer-tone-color)}
+  .orrery-agent.peer-agent[data-peer-remote="1"]:is(.tone-peer-b,.peer-tone-peer-b){--cloud-rgb:174,146,224;--cloud-ink:#ae92e0;--peer-tone-color:var(--cloud-ink);--peer-ring-color:var(--peer-tone-color)}
+  .orrery-agent.peer-agent[data-peer-remote="1"]:is(.tone-peer-c,.peer-tone-peer-c){--cloud-rgb:218,134,168;--cloud-ink:#da86a8;--peer-tone-color:var(--cloud-ink);--peer-ring-color:var(--peer-tone-color)}
+  html[data-color-theme="light"] .orrery-agent.peer-agent[data-peer-remote="1"]:is(.tone-peer-a,.peer-tone-peer-a){--cloud-ink:#1b6582}
+  html[data-color-theme="light"] .orrery-agent.peer-agent[data-peer-remote="1"]:is(.tone-peer-b,.peer-tone-peer-b){--cloud-ink:#5a3c96}
+  html[data-color-theme="light"] .orrery-agent.peer-agent[data-peer-remote="1"]:is(.tone-peer-c,.peer-tone-peer-c){--cloud-ink:#91325a}
   html :is(.miniorrery,.planetarium-svg) .orrery-agent.peer-agent[data-peer-remote="1"] .peer-agent-ring{
     stroke:color-mix(in srgb,var(--peer-ring-color,var(--cloud-ink,#68b6d6)) 55%,transparent);
   }
@@ -1880,35 +1865,26 @@
     stroke:color-mix(in srgb,var(--peer-ring-color,var(--cloud-ink,#68b6d6)) 45%,transparent);
   }
   @media (prefers-reduced-motion:reduce){
-    .miniorrery.telemetry-physics .node[data-peer-remote="1"]:is(.run.act-work,.working) .motion-ring,
     html :is(.miniorrery,.planetarium-svg) .orrery-agent.peer-agent[data-peer-remote="1"].is-working .orrery-motion-ring{
       animation-play-state:paused;filter:none;
     }
   }
-  .miniorrery.telemetry-physics .node .pimg{filter:grayscale(1) contrast(1.06);pointer-events:none}
-  .miniorrery.telemetry-physics .node .portrait-shade{fill:rgba(11,13,17,.14);pointer-events:none}
-  .miniorrery.telemetry-physics .node .prole{fill:none;stroke:rgb(var(--theme-ink-rgb,236 229 214) / .38);stroke-width:1.8}
-  .miniorrery.telemetry-physics .node.sp-parent .prole,.miniorrery.telemetry-physics .node.sp-parent .dot{stroke:#ff9d2e}
-  .miniorrery.telemetry-physics .node.sp-child .prole,.miniorrery.telemetry-physics .node.sp-child .dot{stroke:#9d7bff}
-  .miniorrery.telemetry-physics .node.sp-both .prole,.miniorrery.telemetry-physics .node.sp-both .dot{stroke:#3fd6a0}
-  .miniorrery.telemetry-physics .node .dot{fill:#24282f;stroke:rgb(var(--theme-ink-rgb,236 229 214) / .42);stroke-width:2}
-  .miniorrery.telemetry-physics .node text:not([class]){font:600 10px var(--rail-sans);fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round;pointer-events:none}
-  .miniorrery.telemetry-physics .node.finished,.miniorrery.telemetry-physics .node.gone{opacity:.55}
-  .miniorrery.telemetry-physics .node .annot-pill{fill:color-mix(in srgb,var(--panel,#111419) 88%,transparent);stroke:rgb(var(--theme-accent-rgb,242 182 90) / .55);stroke-width:.9}
-  .miniorrery.telemetry-physics .node .annot-lab{font:500 8px var(--rail-sans);fill:var(--ink-dim);pointer-events:none}
-  .miniorrery.telemetry-physics .node .provider-seat-shadow{fill:rgba(0,0,0,.35)}
-  .miniorrery.telemetry-physics .node .provider-badge circle,
-  .miniorrery.telemetry-physics .node .provider-badge polygon{fill:rgba(17,19,25,.92);stroke:rgba(255,255,255,.16);stroke-width:.8}
-  .miniorrery.telemetry-physics .node .provider-badge.provider-local polygon{stroke:#c3d77b;stroke-width:1}
-  .miniorrery.telemetry-physics .node .bubo{fill:none;stroke:#ff6a5d;stroke-width:1.6}
-  .miniorrery.telemetry-physics .node .bq{fill:#7ceeff;font:700 11px var(--serif)}
-  .miniorrery.telemetry-physics .node .bx{fill:#ff8a7d;font:700 11px var(--serif)}
-  html[data-color-theme="light"] .miniorrery.telemetry-physics .node .node-halo{opacity:.18}
-  html[data-color-theme="light"] .miniorrery.telemetry-physics .node .portrait-shade{fill:transparent}
-  html[data-color-theme="light"] .miniorrery.telemetry-physics .node .dot{fill:var(--elev)}
-  html[data-color-theme="light"] .miniorrery.telemetry-physics .node .provider-logo{filter:invert(1)}
-  html[data-color-theme="light"] .miniorrery.telemetry-physics .node .provider-badge circle,
-  html[data-color-theme="light"] .miniorrery.telemetry-physics .node .provider-badge polygon{fill:rgba(252,250,245,.94);stroke:rgba(37,35,31,.2)}
+  .peer-machines-card{display:flex;flex-direction:column;gap:10px;padding:10px 12px;border:1px solid var(--hair);border-radius:8px;background:var(--panel-2)}
+  .peer-machines-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .peer-machines-identity{display:inline-flex;align-items:center;gap:6px;font-family:var(--serif);font-size:13px;font-weight:600;color:var(--ink)}
+  .peer-machines-badge-preview{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 4px;border-radius:999px;border:1px solid rgba(var(--cloud-rgb,242,182,90),.5);color:var(--cloud-ink,#f2b65a);font-size:12px;line-height:1}
+  .peer-machines-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+  .peer-machines-swatches{display:inline-flex;align-items:center;gap:6px}
+  .peer-machine-swatch{width:20px;height:20px;padding:0;border:2px solid transparent;border-radius:50%;cursor:pointer;background:var(--swatch-color);transition:transform .12s,border-color .12s}
+  .peer-machine-swatch[aria-pressed="true"]{border-color:var(--ink);transform:scale(1.08)}
+  .peer-machine-swatch:focus-visible{outline:1px solid var(--amber);outline-offset:2px}
+  .peer-machine-color-picker{width:28px;height:24px;padding:1px;border:1px solid var(--hair);border-radius:5px;background:var(--panel);cursor:pointer}
+  .peer-machine-emoji-input{width:76px;min-width:0;padding:4px 8px;border:1px solid var(--hair);border-radius:6px;background:var(--panel);color:var(--ink);font:inherit;font-size:12px;text-align:center}
+  .peer-machine-remote-list{display:flex;flex-direction:column;gap:6px}
+  .peer-machine-remote-row{display:flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid var(--hair-2);border-radius:7px;background:var(--panel-2);font-size:12px;color:var(--ink-dim)}
+  .peer-machine-remote-swatch{width:10px;height:10px;border-radius:50%;flex:none;background:var(--cloud-ink,#68b6d6)}
+  .peer-machine-remote-glyph{flex:none;font-size:13px;line-height:1;color:var(--cloud-ink,#68b6d6)}
+  .peer-machine-remote-name{color:var(--ink);font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 </style>
 <link rel="stylesheet" href="theme_light.css">
 <link rel="stylesheet" href="button_language.css">
@@ -2057,7 +2033,7 @@
             <textarea id="promptInput" rows="1" placeholder="Write a message" aria-label="Message draft" title="Enter to send. Shift+Enter for a new line. Up for history. / for skills. @ for recipients. Esc to stop."></textarea>
             <ul class="prompt-attachments" id="promptFiles" aria-label="Attachments" hidden></ul>
             <div class="prompt-footer">
-              <span class="prompt-meta"><img class="prompt-ava" id="promptAva" alt="" hidden><span class="prompt-target" id="promptTarget">—</span></span>
+              <span class="prompt-meta"><img class="prompt-ava" id="promptAva" alt="" hidden><span class="prompt-ava prompt-ava-ini" id="promptAvaIni" aria-hidden="true" hidden></span><span class="prompt-target" id="promptTarget">—</span></span>
               <span class="prompt-refusal" id="promptRefusal" hidden role="status">
                 <svg class="notice-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5"/><path d="M12 16.5v.01"/></svg>
                 <span id="promptRefusalText"></span>
@@ -2255,6 +2231,7 @@
                placeholder="a name, another name" aria-describedby="demoMaskWordsHelp">
         <div class="settings-help" id="demoMaskWordsHelp">Comma-separated, kept in this browser. A word of Latin letters is masked as a whole word in any case; a word in another script (日本語) wherever it appears. In demo mode this field shows its own words masked too.</div>
       </div>
+      <div id="hoverCardSettingHost" data-settings-rows-host="hover-card"></div>
     </section>
     <section data-settings-block="browser" data-settings-label="Browser" aria-labelledby="browserSettingsTitle">
       <div class="settings-section-title" id="browserSettingsTitle">Browser</div>
@@ -2404,6 +2381,7 @@
         </div>
       </div>
       <div id="peerPreviewSettings"></div>
+      <div id="peerMachinesSettings" data-settings-rows-host="peer-machines" hidden></div>
     </section>
     <section data-settings-block="connections" data-settings-label="Connections" aria-labelledby="connectionsTitle">
       <div class="settings-section-title" id="connectionsTitle">Connections</div>
@@ -4095,6 +4073,26 @@ function focusAttachedSessionNumber(number){
   focusSession(session,{forceFocus:true});return true;
 }
 
+const promptAvaIni=document.getElementById('promptAvaIni');
+function setPromptAvatar(src,fallbackName=''){
+  if(!src){
+    promptAva.onload=null;promptAva.onerror=null;
+    promptAva.hidden=true;promptAva.removeAttribute('src');
+    if(promptAvaIni){promptAvaIni.hidden=true;promptAvaIni.textContent='';}
+    return;
+  }
+  const clean=String(fallbackName||'').replace(/@.*$/,'').trim();
+  const initial=(clean[0]||'?').toUpperCase();
+  if(promptAvaIni){promptAvaIni.textContent=initial;promptAvaIni.hidden=true;}
+  promptAva.onload=()=>{promptAva.hidden=false;if(promptAvaIni)promptAvaIni.hidden=true;};
+  promptAva.onerror=()=>{promptAva.hidden=true;if(promptAvaIni)promptAvaIni.hidden=false;};
+  if(promptAva.getAttribute('src')!==src)promptAva.src=src;
+  if(promptAva.complete&&promptAva.naturalWidth===0){
+    promptAva.hidden=true;if(promptAvaIni)promptAvaIni.hidden=false;
+  }else{
+    promptAva.hidden=false;
+  }
+}
 function resetHead(){
   pendingStageSession=null;
   scrName.textContent='—';scrName.title='';scrPath.textContent='';
@@ -4103,7 +4101,7 @@ function resetHead(){
   scrBadge.title=scrBadge.ariaLabel='offline';
   paintPaneHeading(scrName.closest('.pane-heading'),null,'offline');
   paintClaimToggle();paintGhosttyAction();
-  if(!activeId&&!activeRemoteTab()){promptTarget.textContent='—';promptAva.hidden=true;refreshComposerVocabulary();}
+  if(!activeId&&!activeRemoteTab()){promptTarget.textContent='—';setPromptAvatar(null);refreshComposerVocabulary();}
 }
 function refreshHeaderStats(){
   if(paneCountEl)paneCountEl.textContent=panes.size;
@@ -5067,7 +5065,7 @@ function paintPendingSession(session){
   paintPaneHeading(scrName.closest('.pane-heading'),session,'connecting');
   paintClaimToggle();paintGhosttyAction();
   if(sessChip)sessChip.textContent=session;
-  promptTarget.textContent='—';promptAva.hidden=true;refreshComposerVocabulary();
+  promptTarget.textContent='—';setPromptAvatar(null);refreshComposerVocabulary();
   paintTerminalActions();
 }
 function blurTerminalFocus(){
@@ -5530,8 +5528,7 @@ function setActive(paneId,mode='auto',{forceFocus=false}={}){
   focusTerminalPreservingScroll(p,scrollState,{forceFocus});
   promptTarget.textContent=p.session;
   hideRefusalNotice();
-  promptAva.src='/telemetry/portrait?v=3&name='+encodeURIComponent(p.session);
-  promptAva.hidden=false;
+  setPromptAvatar('/telemetry/portrait?v=3&name='+encodeURIComponent(p.session),p.session);
   refreshComposerVocabulary();
   document.dispatchEvent(new CustomEvent('oc:focus-agent',{detail:{name:p.session}}));
   return true;
@@ -5835,7 +5832,7 @@ function jumpToSessionTarget(name,{forceFocus=false,reader=false}={}){
     scrName.textContent=name;scrPath.textContent='';scrBadge.textContent='';
     scrBadge.title=scrBadge.ariaLabel='';
     paintPaneHeading(scrName.closest('.pane-heading'),name,'live');
-    promptTarget.textContent='—';promptAva.hidden=true;
+    promptTarget.textContent='—';setPromptAvatar(null);
     refreshComposerVocabulary();refreshHeaderStats();
     focusPaneWindow(name);
     if(reader)postPaneMessage({type:'open-reader',session:name});
@@ -5873,7 +5870,7 @@ function jumpToSessionTarget(name,{forceFocus=false,reader=false}={}){
     // The composer keys off activeId, so sending is already refused here, but
     // leaving the old session in the target line still reads as a live aim at
     // an agent the user did not pick.
-    promptTarget.textContent='—';promptAva.hidden=true;
+    promptTarget.textContent='—';setPromptAvatar(null);
     refreshComposerVocabulary();
     refreshHeaderStats();
     showOfflineHint(name);
@@ -7513,7 +7510,7 @@ function paintAgentPortrait(face,name){
   setText(face.querySelector('.ini'),portraitName[0]||'?');
   const img=face.querySelector('img');
   const src=remote
-    ?'/telemetry/peer-relay/'+encodeURIComponent(remote.machine)+'/view/portrait?name='+encodeURIComponent(remote.name)+'&hi=1'
+    ?'/telemetry/peer-relay/'+encodeURIComponent(remote.machine)+'/view/portrait?name='+encodeURIComponent(remote.name)
     :'/telemetry/portrait?v=4&name='+encodeURIComponent(portraitName)+'&hi=1';
   if(img.getAttribute('src')!==src){img.style.display='';img.src=src;img.onerror=()=>{img.style.display='none';};}
 }
@@ -8609,7 +8606,55 @@ function positionAgentDetail(el){
   setBox(agentDetail,'left',left+'px');
   setBox(agentDetail,'top',top+'px');
 }
+const HOVER_CARD_STORAGE_KEY='oc-settings-hover-card';
+function isHoverCardsEnabled(){
+  try{return localStorage.getItem(HOVER_CARD_STORAGE_KEY)!=='0';}catch(_){return true;}
+}
+function setHoverCardsEnabled(on){
+  try{localStorage.setItem(HOVER_CARD_STORAGE_KEY,on?'1':'0');}catch(_){}
+  if(!on){
+    if(detailAnchor)hideAgentDetail(detailAnchor,true);
+    else agentDetail.hidden=true;
+  }
+}
+(function mountHoverCardSetting(){
+  const host=document.getElementById('hoverCardSettingHost');
+  if(!host)return;
+  const row=document.createElement('div');row.className='settings-row';
+  const label=document.createElement('label');label.className='settings-toggle-row';label.htmlFor='hoverCardToggle';
+  const copy=document.createElement('span');copy.className='settings-toggle-copy';
+  const name=document.createElement('span');name.className='settings-row-name';name.textContent='Hover card';
+  const help=document.createElement('span');help.className='settings-help';
+  help.textContent='Show agent details when hovering over the roster or mini-graph.';
+  copy.append(name,help);
+  const sw=document.createElement('span');sw.className='settings-switch';
+  const input=document.createElement('input');input.type='checkbox';input.id='hoverCardToggle';
+  input.checked=isHoverCardsEnabled();
+  input.addEventListener('change',()=>setHoverCardsEnabled(input.checked));
+  sw.appendChild(input);label.append(copy,sw);row.appendChild(label);
+  host.replaceChildren(row);
+  const sync=()=>{
+    const on=isHoverCardsEnabled();
+    input.checked=on;
+    if(!on){
+      if(detailAnchor)hideAgentDetail(detailAnchor,true);
+      else agentDetail.hidden=true;
+    }
+  };
+  document.addEventListener('oc:prefs-changed',event=>{
+    const keys=event?.detail?.keys;
+    if(!keys||keys.includes(HOVER_CARD_STORAGE_KEY))sync();
+  });
+  window.addEventListener('storage',event=>{
+    if(event.key===HOVER_CARD_STORAGE_KEY||event.key===null)sync();
+  });
+})();
 function showAgentDetail(el){
+  if(!isHoverCardsEnabled()){
+    if(detailAnchor)hideAgentDetail(detailAnchor,true);
+    else agentDetail.hidden=true;
+    return;
+  }
   const a=currentAgentNamed(el&&el.dataset.agent);
   if(!a){hideAgentDetail(el,true);return;}
   const mini=isMiniDetailAnchor(el);
@@ -10092,15 +10137,203 @@ function assignLineageHues(live){
 let peerAgentsRenderer=null;
 let peerObservedAgents=null;
 let peerSnapshotConfigState='unknown';
+let peerAutoEnabled=false;
+let peerAutoEnabling=false;
 let lastPeerPreviewEnabled=Boolean(window.OrreryPeerFixture?.isEnabled?.());
 if(lastPeerPreviewEnabled){
   window.OrreryPeerFixture?.setLiveOnly?.(true);
 }
+const PEER_MACHINE_SWATCHES=Object.freeze([
+  {color:'#f2b65a',label:'Amber'},
+  {color:'#68b6d6',label:'Cyan'},
+  {color:'#b48ef0',label:'Violet'},
+  {color:'#63c98a',label:'Emerald'},
+  {color:'#e87f9a',label:'Rose'},
+]);
+const peerMachinesHost=typeof document!=='undefined'&&typeof document.getElementById==='function'?document.getElementById('peerMachinesSettings'):null;
+let peerStyleState=null,peerStyleLoaded=false,peerStyleBusy=false,peerLatestSnapshot=null;
+function parseHexColor(value){
+  if(typeof value!=='string')return null;
+  const m=/^#([0-9a-fA-F]{6})$/.exec(value.trim());
+  if(!m)return null;
+  const hex='#'+m[1].toLowerCase();
+  const rgb=parseInt(m[1].slice(0,2),16)+', '+parseInt(m[1].slice(2,4),16)+', '+parseInt(m[1].slice(4,6),16);
+  return {hex,rgb};
+}
+function applyPeerColorVars(node,color){
+  const parsed=parseHexColor(color);
+  if(!node||!node.style)return;
+  if(parsed){
+    node.style.setProperty('--cloud-rgb',parsed.rgb);
+    node.style.setProperty('--cloud-ink',parsed.hex);
+    node.style.setProperty('--peer-tone-color',parsed.hex);
+    node.style.setProperty('--peer-ring-color',parsed.hex);
+  }else if(color){
+    node.style.removeProperty('--cloud-rgb');
+    node.style.setProperty('--cloud-ink',color);
+    node.style.setProperty('--peer-tone-color',color);
+    node.style.setProperty('--peer-ring-color',color);
+  }else{
+    node.style.removeProperty('--cloud-rgb');
+    node.style.removeProperty('--cloud-ink');
+    node.style.removeProperty('--peer-tone-color');
+    node.style.removeProperty('--peer-ring-color');
+  }
+}
+function peerExplicitlyDisabled(){
+  try{
+    const param=new URLSearchParams(location.search).get('peer_preview');
+    if(param==='0'||param==='false')return true;
+  }catch(_){}
+  try{
+    return localStorage.getItem('oc-settings-peer-preview')==='0';
+  }catch(_){return false;}
+}
+async function loadPeerStyle(force=false){
+  if(peerStyleLoaded&&!force)return peerStyleState;
+  try{
+    const response=await fetch('/telemetry/peer-style',{cache:'no-store'});
+    if(!response.ok)return peerStyleState;
+    const data=await response.json();
+    peerStyleLoaded=true;
+    peerStyleState=data;
+    renderPeerMachinesSettings();
+    return data;
+  }catch(_){return peerStyleState;}
+}
+async function savePeerStyle(patch){
+  if(peerStyleBusy)return;
+  peerStyleBusy=true;
+  const status=peerMachinesHost?.querySelector('[data-peer-style-status]');
+  if(status)status.textContent='Saving…';
+  try{
+    const response=await fetch('/telemetry/peer-style',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(patch),
+      cache:'no-store',
+    });
+    const data=await response.json().catch(()=>null);
+    if(!response.ok||!data||data.ok===false){
+      if(status)status.textContent=data?.error||'Could not save machine style.';
+      return;
+    }
+    peerStyleLoaded=true;
+    peerStyleState={...(peerStyleState||{}),configured:true,style:data.style,auto_style:data.auto_style||peerStyleState?.auto_style||null};
+    if(status)status.textContent='';
+    renderPeerMachinesSettings();
+    await pollPeerSnapshot();
+  }catch(_){
+    if(status)status.textContent='Could not save machine style.';
+  }finally{
+    peerStyleBusy=false;
+  }
+}
+function renderPeerMachinesSettings(){
+  if(!peerMachinesHost)return;
+  const configured=peerSnapshotConfigState==='configured'&&peerStyleState?.configured!==false;
+  if(!configured){
+    peerMachinesHost.hidden=true;
+    peerMachinesHost.replaceChildren();
+    return;
+  }
+  peerMachinesHost.hidden=false;
+  const snap=peerLatestSnapshot||window.OrreryPeerFixture?.visibleSnapshot?.()||null;
+  const machines=Array.isArray(snap?.machines)?snap.machines:[];
+  const localMachine=machines.find(m=>m&&m.isLocal)||null;
+  const remoteMachines=machines.filter(m=>m&&!m.isLocal);
+  const style=peerStyleState?.style||localMachine||{};
+  const auto=peerStyleState?.auto_style||{};
+  const currentColor=(parseHexColor(style.color)||parseHexColor(auto.color))?.hex||'#f2b65a';
+  const currentEmoji=typeof style.emoji==='string'?style.emoji:'';
+  const currentGlyph=currentEmoji||style.glyph||auto.glyph||'\u25C6';
+  const localName=OrreryDemo.mask(peerStyleState?.machine||localMachine?.name||peerLocalMachineName('This machine'));
+
+  const row=document.createElement('div');row.className='settings-row';row.dataset.peerMachinesRow='1';
+  const head=document.createElement('div');head.className='settings-row-head';
+  const title=document.createElement('span');title.className='settings-row-name';title.textContent='Machines';
+  const status=document.createElement('span');status.className='settings-help';status.dataset.peerStyleStatus='1';status.setAttribute('role','status');
+  head.append(title,status);
+  const help=document.createElement('div');help.className='settings-help';
+  help.textContent='Customize your local machine color and badge across the roster, graph, and Mail cards.';
+
+  const card=document.createElement('div');card.className='peer-machines-card';
+  const cardHead=document.createElement('div');cardHead.className='peer-machines-head';
+  const ident=document.createElement('span');ident.className='peer-machines-identity';
+  const preview=document.createElement('span');preview.className='peer-machines-badge-preview';preview.textContent=currentGlyph;
+  applyPeerColorVars(preview,currentColor);
+  const nameSpan=document.createElement('span');nameSpan.textContent=localName;
+  ident.append(preview,nameSpan);
+  const resetBtn=document.createElement('button');resetBtn.type='button';
+  resetBtn.className='oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text';
+  resetBtn.id='peerStyleReset';resetBtn.textContent='Reset to auto';
+  resetBtn.addEventListener('click',()=>{void savePeerStyle({emoji:null,color:null});});
+  cardHead.append(ident,resetBtn);
+
+  const controls=document.createElement('div');controls.className='peer-machines-controls';
+  const swatches=document.createElement('div');swatches.className='peer-machines-swatches';
+  swatches.setAttribute('role','group');swatches.setAttribute('aria-label','Local machine color presets');
+  for(const item of PEER_MACHINE_SWATCHES){
+    const btn=document.createElement('button');btn.type='button';btn.className='peer-machine-swatch';
+    btn.style.setProperty('--swatch-color',item.color);
+    btn.title=item.label+' ('+item.color+')';
+    btn.setAttribute('aria-label',item.label);
+    btn.setAttribute('aria-pressed',String(currentColor===item.color));
+    btn.dataset.peerSwatch=item.color;
+    btn.addEventListener('click',()=>{void savePeerStyle({color:item.color});});
+    swatches.appendChild(btn);
+  }
+  const colorInput=document.createElement('input');colorInput.type='color';colorInput.id='peerMachineColor';
+  colorInput.className='peer-machine-color-picker';colorInput.value=currentColor;
+  colorInput.title='Custom machine color';colorInput.setAttribute('aria-label','Custom machine color');
+  colorInput.addEventListener('change',()=>{void savePeerStyle({color:colorInput.value});});
+
+  const emojiInput=document.createElement('input');emojiInput.type='text';emojiInput.id='peerMachineEmoji';
+  emojiInput.className='peer-machine-emoji-input';emojiInput.value=currentEmoji;
+  emojiInput.placeholder='Auto';emojiInput.maxLength=16;
+  emojiInput.title='Badge (Auto or 1 emoji)';emojiInput.setAttribute('aria-label','Machine badge');
+  emojiInput.addEventListener('change',()=>{
+    const raw=emojiInput.value.trim();
+    void savePeerStyle({emoji:raw||null});
+  });
+  emojiInput.addEventListener('keydown',event=>{
+    if(event.key==='Enter'){event.preventDefault();emojiInput.blur();}
+  });
+  controls.append(swatches,colorInput,emojiInput);
+  card.append(cardHead,controls);
+
+  row.append(head,help,card);
+  if(remoteMachines.length){
+    const remoteList=document.createElement('div');remoteList.className='peer-machine-remote-list';
+    for(const m of remoteMachines){
+      const rRow=document.createElement('div');rRow.className='peer-machine-remote-row';
+      rRow.title="Change in that machine's Settings";
+      rRow.dataset.peerRemoteMachine=String(m.slug||m.name||m.id||'');
+      const rColor=parseHexColor(m.color)?.hex||'#68b6d6';
+      applyPeerColorVars(rRow,rColor);
+      const swatch=document.createElement('span');swatch.className='peer-machine-remote-swatch';swatch.setAttribute('aria-hidden','true');
+      const glyph=document.createElement('span');glyph.className='peer-machine-remote-glyph';glyph.setAttribute('aria-hidden','true');
+      glyph.textContent=String(m.emoji||m.glyph||'\u25B2');
+      const rName=document.createElement('span');rName.className='peer-machine-remote-name';
+      rName.textContent=OrreryDemo.mask(String(m.name||m.slug||'Remote'));
+      rRow.append(swatch,glyph,rName);
+      remoteList.appendChild(rRow);
+    }
+    row.appendChild(remoteList);
+  }
+  peerMachinesHost.replaceChildren(row);
+}
+if(typeof document!=='undefined')document.getElementById?.('settingsPopover')?.addEventListener('toggle',e=>{
+  if(e.newState==='open'&&peerSnapshotConfigState==='configured')void loadPeerStyle(true);
+});
 async function pollPeerSnapshot(){
   const fixture=window.OrreryPeerFixture;
-  if(!fixture||!fixture.isEnabled()){
-    fixture?.setLiveOnly?.(false);
-    fixture?.clearLiveSnapshot?.();
+  if(!fixture)return;
+  const blocked=peerExplicitlyDisabled();
+  if(!fixture.isEnabled()&&blocked){
+    fixture.setLiveOnly?.(false);
+    fixture.clearLiveSnapshot?.();
+    renderPeerMachinesSettings();
     return;
   }
   try{
@@ -10108,32 +10341,61 @@ async function pollPeerSnapshot(){
     if(response.status===404){
       if(peerSnapshotConfigState!=='configured'){
         peerSnapshotConfigState='unconfigured';
+        peerStyleState=null;peerStyleLoaded=false;
+        if(peerAutoEnabled){
+          peerAutoEnabled=false;
+          peerAutoEnabling=true;
+          try{fixture.setEnabled?.(false);}finally{peerAutoEnabling=false;}
+          try{localStorage.removeItem('oc-settings-peer-preview');}catch(_){}
+        }
         fixture.setLiveOnly?.(false);
         fixture.clearLiveSnapshot?.();
       }
+      renderPeerMachinesSettings();
       return false;
     }
     if(!response.ok)return false;
     const data=await response.json();
-    if(!fixture.isEnabled()){
-      fixture.setLiveOnly?.(false);
-      fixture.clearLiveSnapshot?.();
-      return;
-    }
     if(data&&data.configured===true){
       peerSnapshotConfigState='configured';
+      peerLatestSnapshot=data;
+      if(!fixture.isEnabled()&&!peerExplicitlyDisabled()){
+        peerAutoEnabled=true;
+        fixture.setLiveOnly?.(true);
+        peerAutoEnabling=true;
+        try{fixture.setEnabled?.(true);}finally{peerAutoEnabling=false;}
+      }
+      if(!fixture.isEnabled()){
+        fixture.setLiveOnly?.(false);
+        fixture.clearLiveSnapshot?.();
+        renderPeerMachinesSettings();
+        return;
+      }
       fixture.setLiveOnly?.(true);
       if(Array.isArray(data.machines)&&data.machines.length>0){
         fixture.setLiveSnapshot?.(data);
       }
+      if(!peerStyleLoaded)void loadPeerStyle();
+      renderPeerMachinesSettings();
     }else if(data&&data.configured===false){
       peerSnapshotConfigState='unconfigured';
+      peerLatestSnapshot=null;
+      peerStyleState=null;peerStyleLoaded=false;
+      if(peerAutoEnabled){
+        peerAutoEnabled=false;
+        peerAutoEnabling=true;
+        try{fixture.setEnabled?.(false);}finally{peerAutoEnabling=false;}
+        try{localStorage.removeItem('oc-settings-peer-preview');}catch(_){}
+      }
       fixture.setLiveOnly?.(false);
       fixture.clearLiveSnapshot?.();
+      renderPeerMachinesSettings();
     }else if(peerSnapshotConfigState!=='configured'){
       peerSnapshotConfigState='unconfigured';
+      peerLatestSnapshot=null;
       fixture.setLiveOnly?.(false);
       fixture.clearLiveSnapshot?.();
+      renderPeerMachinesSettings();
     }
   }catch(_){return false;/* keep last peer snapshot */}
 }
@@ -10165,7 +10427,7 @@ function remoteMachineRecordFor(agent,machine=null){
   ).trim();
   const name=String(matched?.name||agent?.machineName||raw.machine_name||slug||'Remote').trim();
   const tone=String(matched?.tone_token||agent?.machineTone||'peer-a');
-  const glyph=String(matched?.glyph||agent?.machineGlyph||raw.machine_glyph||'\u25B2');
+  const glyph=String(matched?.emoji||matched?.glyph||agent?.machineEmoji||agent?.machineGlyph||raw.machine_emoji||raw.machine_glyph||'\u25B2');
   const color=String(matched?.color||agent?.machineColor||'').trim();
   const status=String(matched?.status||'').toLowerCase();
   const conn=String(matched?.connection?.state||'').toLowerCase();
@@ -10182,7 +10444,7 @@ function remoteTabKeyOf(agent,machine=null){
   return base&&meta.slug?`${base}@${meta.slug}`:'';
 }
 function remotePortraitUrl(tab){
-  return '/telemetry/peer-relay/'+encodeURIComponent(tab.machine)+'/view/portrait?name='+encodeURIComponent(tab.name)+'&hi=1';
+  return '/telemetry/peer-relay/'+encodeURIComponent(tab.machine)+'/view/portrait?name='+encodeURIComponent(tab.name);
 }
 function remoteProgramFor(tab){
   const rec=tab?.agent||{};
@@ -10204,13 +10466,7 @@ function applyPeerMachineBadgeStyle(node,tone,color){
   if(!node)return;
   node.classList.remove('tone-local','tone-peer-a','tone-peer-b','tone-peer-c');
   node.classList.add('tone-'+(tone||'peer-a'));
-  if(color&&node.style){
-    node.style.setProperty('--peer-tone-color',color);
-    node.style.setProperty('--cloud-ink',color);
-  }else if(node.style){
-    node.style.removeProperty('--peer-tone-color');
-    node.style.removeProperty('--cloud-ink');
-  }
+  applyPeerColorVars(node,color);
 }
 function paintRemoteTabDecoration(tab){
   const group=sessionGroups.get(tab.key);
@@ -10275,8 +10531,13 @@ function ensureRemoteSessionGroup(tab){
   const ava=document.createElement('img');
   ava.className='session-ava';ava.alt='';
   ava.referrerPolicy='no-referrer';
+  const avaIni=document.createElement('span');
+  avaIni.className='session-ava-ini';avaIni.setAttribute('aria-hidden','true');
+  avaIni.textContent=(String(tab.name||'')[0]||'?').toUpperCase();
+  avaIni.hidden=true;
+  ava.onload=()=>{ava.style.display='';avaIni.hidden=true;};
+  ava.onerror=()=>{ava.style.display='none';avaIni.hidden=false;};
   ava.src=remotePortraitUrl(tab);
-  ava.onerror=()=>{ava.style.display='none';};
   const name=document.createElement('span');
   name.className='session-name';name.textContent=OrreryDemo.mask(tab.name);
   const machineBadge=document.createElement('span');
@@ -10287,7 +10548,7 @@ function ensureRemoteSessionGroup(tab){
   const splitMark=document.createElement('span');splitMark.className='split-mark';splitMark.textContent='⊞';
   const state=document.createElement('span');state.className='session-state';state.textContent='remote';
   const detach=document.createElement('span');detach.className='detach';detach.textContent='×';detach.title='close remote tab';
-  label.append(ava,name,machineBadge,splitMark,state,detach);
+  label.append(ava,avaIni,name,machineBadge,splitMark,state,detach);
   label.addEventListener('click',event=>{
     if(event.target===detach){event.stopPropagation();closeRemoteTab(tab.key);return;}
     focusRemoteTab(tab.key,{forceFocus:true});
@@ -10377,7 +10638,7 @@ async function pollRemoteTerminal(tab){
   tab.snapshotAbort=ctrl;
   const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine);
   try{
-    const url=base+'/view/terminal?agent='+encodeURIComponent(tab.name);
+    const url=base+'/view/terminal';
     const response=await fetch(url,{cache:'no-store',signal:ctrl.signal});
     const contentType=(response.headers.get('Content-Type')||'').toLowerCase();
     let payload=null,rawText='';
@@ -10396,17 +10657,17 @@ async function pollRemoteTerminal(tab){
     }
     let text=null;
     if(payload){
+      if(payload.enabled===false){
+        setRemoteTabStatus(tab,'remote','Remote terminal preview is disabled on this machine.');
+        if(tab.terminalBarMeta)tab.terminalBarMeta.textContent='disabled';
+        return;
+      }
       if(typeof payload.text==='string')text=payload.text;
       else if(Array.isArray(payload.lines))text=payload.lines.join('\n');
       else if(typeof payload.output==='string')text=payload.output;
       else if(typeof payload.snapshot==='string')text=payload.snapshot;
       else if(typeof payload.epoch==='string'){
         tab.relayCap=payload;
-        if(payload.enabled===false){
-          setRemoteTabStatus(tab,'remote','Remote terminal preview is disabled on this machine.');
-          if(tab.terminalBarMeta)tab.terminalBarMeta.textContent='disabled';
-          return;
-        }
         const session=await acquireRemoteTerminalSession(tab,false,ctrl.signal,{cap:payload});
         if(session&&typeof session.previewText==='string')text=session.previewText;
       }
@@ -10450,8 +10711,7 @@ function focusRemoteTab(key,{forceFocus=false,openReader=false}={}){
   syncRemoteRosterSelection();
   paintRemoteHead(tab);
   promptTarget.textContent=tab.key;
-  promptAva.src=remotePortraitUrl(tab);
-  promptAva.hidden=false;
+  setPromptAvatar(remotePortraitUrl(tab),tab.name);
   hideRefusalNotice();
   refreshComposerVocabulary();
   renderStage({fit:false});
@@ -10676,6 +10936,7 @@ document.addEventListener('oc:agents',event=>{
   syncPeerAgentsRoster(incoming||currentAgents);
 });
 document.addEventListener('oc:peer-preview-changed',()=>{
+  if(!peerAutoEnabling)peerAutoEnabled=false;
   const enabled=Boolean(window.OrreryPeerFixture?.isEnabled());
   const justEnabled=enabled&&!lastPeerPreviewEnabled;
   lastPeerPreviewEnabled=enabled;
@@ -10719,6 +10980,7 @@ window.OC=Object.freeze({
   activeAgent:()=>activeSession(),
   miniView:()=>({mode:miniViewMode,depth:miniNetworkDepth,mailLinks:miniMailLinks}),
   setMiniView:mode=>setMiniViewMode(mode),
+  hoverCardsEnabled:()=>isHoverCardsEnabled(),
   mailBacklog:()=>mailBacklog.slice(),  // live-window messages seen so far (≤100)
   peer:Object.freeze({
     enabled:()=>Boolean(window.OrreryPeerFixture?.isEnabled()),
@@ -13574,21 +13836,16 @@ async function acquireRemoteTerminalSession(tab,wantsSteer=false,signal=undefine
   const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine);
   let capability=cap;
   if(!capability||wantsSteer){
-    const capRes=await fetch(base+'/view/terminal/capability',{
-      method:'POST',
-      headers:{'Content-Type':'application/json',...(wantsSteer?{'X-Orrery-Steer':'1','X-ORRERY-Mobile-Steer':'1'}:{})},
-      body:'{}',cache:'no-store',signal,
+    const getRes=await fetch(base+'/view/terminal',{
+      headers:wantsSteer?{'X-Orrery-Steer':'1','X-ORRERY-Mobile-Steer':'1'}:{},
+      cache:'no-store',signal,
     }).catch(()=>null);
-    if(capRes){
-      if(capRes.status===503)throw Object.assign(new Error(remoteRelayErrorMessage('mobile_relay_unavailable',503,tab)),{code:'mobile_relay_unavailable',status:503});
-      if(capRes.ok)capability=await capRes.json().catch(()=>null);
-    }
-    if(!capability){
-      const getRes=await fetch(base+'/view/terminal?agent='+encodeURIComponent(tab.name),{cache:'no-store',signal}).catch(()=>null);
-      if(getRes?.status===503)throw Object.assign(new Error(remoteRelayErrorMessage('mobile_relay_unavailable',503,tab)),{code:'mobile_relay_unavailable',status:503});
-      if(getRes?.ok){
+    if(getRes){
+      if(getRes.status===503)throw Object.assign(new Error(remoteRelayErrorMessage('mobile_relay_unavailable',503,tab)),{code:'mobile_relay_unavailable',status:503});
+      if(getRes.ok){
         const p=await getRes.json().catch(()=>null);
         if(p&&typeof p.epoch==='string')capability=p;
+        else if(p&&p.enabled===false)capability=p;
       }
     }
   }
@@ -14455,18 +14712,23 @@ const conversationView=(()=>{
         const active=activeRemoteTab();
         return active||null;
       };
+      const normalizeRemoteEvent=ev=>{
+        if(!ev||typeof ev!=='object')return ev;
+        const out={...ev};
+        if(Array.isArray(ev.files)&&!Array.isArray(ev.references)){
+          out.references=ev.files.map(f=>f&&typeof f==='object'?{...f,id:f.id||f.ref}:f);
+        }
+        if(ev.step&&typeof ev.step==='object'&&ev.step.image&&typeof ev.step.image==='object'&&!ev.step.image.id&&ev.step.image.ref){
+          out.step={...ev.step,image:{...ev.step.image,id:ev.step.image.ref}};
+        }
+        return out;
+      };
       const remoteSource={
         async read(agentKey,{before=null,after=null,signal,wait=0,reader=null,limit=null}={}){
           const tab=remoteTabs.get(agentKey);
           if(!tab)return baseSource.read(agentKey,{before,after,signal,wait,reader,limit});
-          const query=new URLSearchParams({agent:tab.name});
-          if(before!==null)query.set('before',before);
-          if(Number.isInteger(limit)&&limit>=1&&limit<=200)query.set('limit',String(limit));
-          if(after!==null)query.set('after',after);
-          if(after!==null&&Number.isInteger(wait)&&wait>0){
-            query.set('wait',String(Math.min(wait,25)));
-            if(typeof reader==='string'&&/^[A-Za-z0-9_-]{16,64}$/.test(reader))query.set('reader',reader);
-          }
+          const query=new URLSearchParams({name:tab.name});
+          if(typeof before==='string'&&/^[a-f0-9]{32}$/.test(before))query.set('page',before);
           const url='/telemetry/peer-relay/'+encodeURIComponent(tab.machine)+'/view/conversation?'+query;
           const response=await fetch(url,{cache:'no-store',signal});
           const payload=await response.json().catch(()=>null);
@@ -14479,22 +14741,45 @@ const conversationView=(()=>{
           }
           setRemoteTabStatus(tab,'remote','');
           if(!Array.isArray(payload.events))throw new Error('Invalid conversation response.');
-          return {...payload,agent:agentKey};
+          const seen=new Set();
+          const events=[];
+          for(const rawEvent of payload.events){
+            const ev=normalizeRemoteEvent(rawEvent);
+            if(ev&&typeof ev.id==='string'){
+              if(seen.has(ev.id))continue;
+              seen.add(ev.id);
+            }
+            events.push(ev);
+          }
+          const nextBefore=typeof payload.before==='string'?payload.before:(typeof payload.older==='string'?payload.older:null);
+          const hasOlder=Boolean(nextBefore)&&(typeof payload.has_older==='boolean'?payload.has_older:true);
+          const lastId=events.length&&typeof events[events.length-1]?.id==='string'?events[events.length-1].id:null;
+          const nextAfter=payload.after??(lastId||(after!==null?after:'0'));
+          return {
+            ...payload,
+            events,
+            agent:agentKey,
+            mode:payload.mode||(payload.tail_only?'fresh_tail':'cursor'),
+            before:nextBefore,
+            has_older:hasOlder,
+            after:nextAfter,
+          };
         },
         async reference(ref,{signal,reveal=false,thumbnail=false}={}){
           const tab=activeRemoteSourceTab();
           if(!tab)return baseSource.reference(ref,{signal,reveal,thumbnail});
           if(reveal)throw new Error('Revealing files is only available on local agents.');
-          const q=new URLSearchParams({ref});if(thumbnail)q.set('thumbnail','1');
-          const res=await fetch('/telemetry/peer-relay/'+encodeURIComponent(tab.machine)+'/view/conversation/document?'+q,{cache:'no-store',signal});
+          const q=new URLSearchParams({name:tab.name,ref});if(thumbnail)q.set('thumbnail','1');
+          const res=await fetch('/telemetry/peer-relay/'+encodeURIComponent(tab.machine)+'/view/conversation/preview?'+q,{cache:'no-store',signal});
           const payload=await res.json().catch(()=>null);
           if(!res.ok||payload?.ok!==true)throw new Error(OrreryConversationSource.MESSAGES[payload?.error]||'Preview is unavailable.');
+          if(payload.kind==='image'&&!payload.mime&&typeof payload.data==='string')return {...payload,mime:'image/png'};
           return payload;
         },
         async stepDiff(ref,options={}){
           const tab=activeRemoteSourceTab();
           if(!tab)return baseSource.stepDiff(ref,options);
-          const res=await fetch('/telemetry/peer-relay/'+encodeURIComponent(tab.machine)+'/view/conversation/diff?'+new URLSearchParams({ref}),{cache:'no-store',signal:options.signal});
+          const res=await fetch('/telemetry/peer-relay/'+encodeURIComponent(tab.machine)+'/view/conversation/diff?'+new URLSearchParams({name:tab.name,ref}),{cache:'no-store',signal:options.signal});
           const payload=await res.json().catch(()=>null);
           if(!res.ok||payload?.ok!==true)throw new Error(OrreryConversationSource.MESSAGES[payload?.error]||'Diff is unavailable.');
           return payload;
@@ -14502,7 +14787,7 @@ const conversationView=(()=>{
         async stepCommand(ref,options={}){
           const tab=activeRemoteSourceTab();
           if(!tab)return baseSource.stepCommand(ref,options);
-          const res=await fetch('/telemetry/peer-relay/'+encodeURIComponent(tab.machine)+'/view/conversation/detail?'+new URLSearchParams({ref}),{cache:'no-store',signal:options.signal});
+          const res=await fetch('/telemetry/peer-relay/'+encodeURIComponent(tab.machine)+'/view/conversation/detail?'+new URLSearchParams({name:tab.name,ref}),{cache:'no-store',signal:options.signal});
           const payload=await res.json().catch(()=>null);
           if(!res.ok||payload?.ok!==true)throw new Error(OrreryConversationSource.MESSAGES[payload?.error]||'Command details are unavailable.');
           return payload;
@@ -14519,24 +14804,56 @@ const conversationView=(()=>{
         async documentMedia({document:docId,target,wiki,media},{signal,metadata=false,background=false}={}){
           const tab=activeRemoteSourceTab();
           if(!tab)return baseSource.documentMedia({document:docId,target,wiki,media},{signal,metadata,background});
-          const url='/telemetry/peer-relay/'+encodeURIComponent(tab.machine)+'/view/conversation/document-media?'+new URLSearchParams(media?{media}:{document:docId,target,wiki:wiki?'1':'0'});
-          const response=await fetch(url,{cache:'no-store',signal,method:metadata?'HEAD':'GET',...(background&&{backgroundPreview:true})});
-          if(!response.ok){
-            const code=response.headers.get('X-Orrery-Preview-Error');
-            throw new Error(OrreryConversationSource.MESSAGES[code]||'Preview unavailable');
+          const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine);
+          if(typeof media==='string'&&/^[a-f0-9]{32}$/.test(media)){
+            const url=base+'/view/conversation/document-media?'+new URLSearchParams({name:tab.name,ref:media});
+            const response=await fetch(url,{cache:'no-store',signal,method:metadata?'HEAD':'GET',...(background&&{backgroundPreview:true})});
+            if(!response.ok){
+              const code=response.headers.get('X-Orrery-Preview-Error');
+              throw new Error(OrreryConversationSource.MESSAGES[code]||'Preview unavailable');
+            }
+            if(metadata)return {url,mime:response.headers.get('Content-Type')};
+            return response.json();
           }
-          if(metadata)return {url,mime:response.headers.get('Content-Type')};
-          return response.json();
+          const body={name:tab.name,document:docId,target};
+          if(media){body.wiki=Boolean(wiki);body.media=media;}
+          else if(wiki===false){body.wiki=false;}
+          const res=await fetch(base+'/view/conversation/document',{
+            method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify(body),cache:'no-store',signal,...(background&&{backgroundPreview:true}),
+          });
+          const payload=await res.json().catch(()=>null);
+          if(!res.ok||payload?.ok!==true)throw new Error(OrreryConversationSource.MESSAGES[payload?.error]||'Preview unavailable');
+          if(payload.kind==='image'&&!payload.mime&&typeof payload.data==='string')return {...payload,mime:'image/png'};
+          if(metadata&&typeof payload.media_ref==='string'){
+            return {
+              url:base+'/view/conversation/document-media?'+new URLSearchParams({name:tab.name,ref:payload.media_ref}),
+              mime:payload.mime,
+            };
+          }
+          return payload;
         },
         async documentLinks(docId,links,options){
-          if(activeRemoteSourceTab())return {available:[]};
-          return baseSource.documentLinks(docId,links,options);
+          const tab=activeRemoteSourceTab();
+          if(!tab)return baseSource.documentLinks(docId,links,options);
+          try{
+            const res=await fetch('/telemetry/peer-relay/'+encodeURIComponent(tab.machine)+'/view/conversation/document',{
+              method:'POST',headers:{'Content-Type':'application/json'},
+              body:JSON.stringify({name:tab.name,document:docId,links}),cache:'no-store',signal:options?.signal,
+            });
+            const payload=await res.json().catch(()=>null);
+            if(res.ok&&payload?.ok===true&&Array.isArray(payload.available))return payload;
+          }catch(_){}
+          return {available:[]};
         },
         async documentNote({document:docId,target,wiki},options={}){
           const tab=activeRemoteSourceTab();
           if(!tab)return baseSource.documentNote({document:docId,target,wiki},options);
-          const q=new URLSearchParams(wiki===false?{document:docId,target,wiki:'0'}:{document:docId,target});
-          const res=await fetch('/telemetry/peer-relay/'+encodeURIComponent(tab.machine)+'/view/conversation/document?'+q,{cache:'no-store',signal:options.signal});
+          const body={name:tab.name,document:docId,target,...(wiki===false?{wiki:false}:{})};
+          const res=await fetch('/telemetry/peer-relay/'+encodeURIComponent(tab.machine)+'/view/conversation/document',{
+            method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify(body),cache:'no-store',signal:options.signal,
+          });
           const payload=await res.json().catch(()=>null);
           if(!res.ok||payload?.ok!==true)throw new Error(OrreryConversationSource.MESSAGES[payload?.error]||'Document is unavailable.');
           return payload;

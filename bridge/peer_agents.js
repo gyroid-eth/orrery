@@ -275,8 +275,8 @@
     '}',
     '.agent .peer-local-badge{',
     '  display:inline-flex;align-items:baseline;gap:3px;flex:0 1 auto;min-width:0;max-width:100%;',
-    '  padding:1px 6px;border:1px solid var(--hair,rgba(127,127,127,.45));border-radius:999px;',
-    '  color:var(--ink-dim,#c0c0c0);',
+    '  padding:1px 6px;border:1px solid color-mix(in srgb,var(--peer-tone-color,var(--hair,rgba(127,127,127,.45))) 45%,transparent);border-radius:999px;',
+    '  color:var(--peer-tone-color,var(--ink-dim,#c0c0c0));',
     '  font:500 calc(var(--left-text-size,13px) * 9.5 / 13) var(--rail-sans,system-ui,sans-serif);',
     '  white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;',
     '}',
@@ -461,22 +461,40 @@
     return set;
   }
 
+  function hexToRgbChannels(value){
+    if(typeof value !== 'string') return '';
+    var m = /^#([0-9a-fA-F]{6})$/.exec(value.trim());
+    if(!m) return '';
+    var hex = m[1];
+    return parseInt(hex.slice(0, 2), 16) + ', ' + parseInt(hex.slice(2, 4), 16) + ', ' + parseInt(hex.slice(4, 6), 16);
+  }
+
   function safeCssColor(value){
     if(typeof value !== 'string') return '';
     var trimmed = value.trim();
     if(!trimmed || trimmed.length > 64) return '';
     if(/[;{}<>]/.test(trimmed) || /url\s*\(/i.test(trimmed)) return '';
+    if(/^#[0-9a-fA-F]{6}$/.test(trimmed)) return trimmed.toLowerCase();
     return trimmed;
   }
 
   function applyMachineColorStyle(node, color){
     if(!node || !node.style || typeof node.style.setProperty !== 'function') return;
-    if(color){
-      node.style.setProperty('--peer-tone-color', color);
-      node.style.setProperty('--peer-ring-color', color);
+    var safe = safeCssColor(color);
+    var rgb = hexToRgbChannels(safe);
+    if(safe){
+      if(rgb) node.style.setProperty('--cloud-rgb', rgb);
+      else if(typeof node.style.removeProperty === 'function') node.style.removeProperty('--cloud-rgb');
+      node.style.setProperty('--cloud-ink', safe);
+      node.style.setProperty('--peer-tone-color', safe);
+      node.style.setProperty('--peer-ring-color', safe);
+      if(typeof node.setAttribute === 'function') node.setAttribute('data-custom-color', '1');
     }else if(typeof node.style.removeProperty === 'function'){
+      node.style.removeProperty('--cloud-rgb');
+      node.style.removeProperty('--cloud-ink');
       node.style.removeProperty('--peer-tone-color');
       node.style.removeProperty('--peer-ring-color');
+      if(typeof node.removeAttribute === 'function') node.removeAttribute('data-custom-color');
     }
   }
 
@@ -508,6 +526,7 @@
   }
 
   function resolveMachineGlyph(machine, remoteIndex){
+    if(machine && machine.emoji) return String(machine.emoji);
     if(machine && machine.glyph) return String(machine.glyph);
     var glyphId = String((machine && machine.glyph_id) || '').toLowerCase();
     if(glyphId && GLYPH_BY_ID[glyphId]) return GLYPH_BY_ID[glyphId];
@@ -698,7 +717,7 @@
     }
 
     if(!localMachine){
-      localMachine = { id: 'local', name: 'This machine', glyph: '\u25C6', glyph_id: 'diamond', pattern_id: 'solid', tone_token: 'local' };
+      localMachine = { id: 'local', name: 'This machine', glyph: '\u25C6', glyph_id: 'diamond', pattern_id: 'solid', tone_token: 'local', color: '' };
     }else{
       localMachine = {
         id: localMachine.id,
@@ -706,6 +725,8 @@
         name: localMachine.name,
         slug: localMachine.slug,
         glyph: resolveMachineGlyph(localMachine, 0),
+        emoji: localMachine.emoji ? String(localMachine.emoji) : '',
+        color: safeCssColor(localMachine.color),
         glyph_id: localMachine.glyph_id || 'diamond',
         pattern_id: localMachine.pattern_id || 'solid',
         tone_token: resolveMachineTone(localMachine, 0),
@@ -730,6 +751,8 @@
         name: resolvedLocalName,
         slug: resolvedLocalName === 'This machine' ? 'this-machine' : String(localMachine.slug || resolvedLocalName.toLowerCase()),
         glyph: localMachine.glyph,
+        emoji: localMachine.emoji,
+        color: localMachine.color,
         glyph_id: localMachine.glyph_id,
         pattern_id: localMachine.pattern_id,
         tone_token: localMachine.tone_token,
@@ -1442,13 +1465,18 @@
   function createLocalBadge(doc, machine){
     var badge = el(doc, 'span', 'peer-local-badge');
     var displayMachine = maskText(machine.name);
+    var badgeGlyph = machine.emoji || machine.glyph || '\u25C6';
+    var badgeColor = safeCssColor(machine.color);
     var label = machine.name === 'This machine' ? 'This machine' : ('This machine: ' + displayMachine);
     var aria = machine.name === 'This machine' ? 'This machine' : (displayMachine + ', this machine');
     setAttr(badge, LOCAL_BADGE_ATTR, '1');
     setAttr(badge, 'data-peer-local-machine', machine.name);
+    setAttr(badge, 'data-peer-local-glyph', badgeGlyph);
+    if(badgeColor) setAttr(badge, 'data-peer-local-color', badgeColor);
     setAttr(badge, 'title', label);
     setAttr(badge, 'aria-label', aria);
-    var glyph = el(doc, 'span', 'peer-local-badge-glyph', machine.glyph || '\u25C6');
+    applyMachineColorStyle(badge, badgeColor);
+    var glyph = el(doc, 'span', 'peer-local-badge-glyph', badgeGlyph);
     setAttr(glyph, 'aria-hidden', 'true');
     badge.appendChild(glyph);
     badge.appendChild(doc.createTextNode(' ' + displayMachine));
@@ -1478,8 +1506,13 @@
       setAttr(row, COLLISION_ATTR, '1');
       if(!crow) continue;
       var existing = crow.querySelector('[' + LOCAL_BADGE_ATTR + '="1"]');
+      var wantGlyph = model.localMachine.emoji || model.localMachine.glyph || '\u25C6';
+      var wantColor = safeCssColor(model.localMachine.color);
       if(existing){
-        if(existing.getAttribute('data-peer-local-machine') === model.localMachine.name && !isDemoOn()) continue;
+        if(existing.getAttribute('data-peer-local-machine') === model.localMachine.name &&
+           (existing.getAttribute('data-peer-local-glyph') || '') === wantGlyph &&
+           (existing.getAttribute('data-peer-local-color') || '') === wantColor &&
+           !isDemoOn()) continue;
         var updated = createLocalBadge(doc, model.localMachine);
         if(typeof existing.replaceWith === 'function'){
           existing.replaceWith(updated);

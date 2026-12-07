@@ -92,10 +92,15 @@ def test_no_shipped_page_reads_an_external_font_host():
 
 
 def test_every_local_style_sheet_a_page_links_exists():
+    import orrery_backend
+
     for page in shipped_pages():
         text = page.read_text(encoding="utf-8")
         for href in re.findall(r'<link[^>]+rel="stylesheet"[^>]+href="([^"]+)"', text):
             assert not href.startswith(("http://", "https://", "//")), (page, href)
+            if page == BRIDGE / "cockpit.html" and href == "/telemetry/static/network_graph.css":
+                assert "network_graph.css" in orrery_backend.TELEMETRY_STATIC_FILES
+                continue
             target = (page.parent / href).resolve()
             assert target.is_file(), (page.relative_to(REPO), href)
 

@@ -1203,10 +1203,10 @@ def test_cockpit_wiring_unifies_remote_rings_and_preserves_local_amber_and_pin_b
     assert "border-top-color:var(--amber);border-right-color:var(--amber);" in cockpit_html
     assert ".agent.peer-agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{" in cockpit_html
     assert "border-top-color:var(--peer-ring-color,var(--cloud-ink,#68b6d6));" in cockpit_html
-    assert ".miniorrery.telemetry-physics .node .motion-ring{fill:none;stroke:var(--amber,#f2b65a);" in cockpit_html
-    assert '.miniorrery.telemetry-physics .node[data-peer-remote="1"] .ring,' in cockpit_html
-    assert '.miniorrery.telemetry-physics .node[data-peer-remote="1"].selnode .ring{stroke:var(--amber,#f2b65a);' in cockpit_html
-    assert '.miniorrery.telemetry-physics .node[data-peer-remote="1"]:is(.run.act-work,.working) .motion-ring{' in cockpit_html
+    assert '<link rel="stylesheet" href="/telemetry/static/network_graph.css">' in cockpit_html
+    assert '.orrery-agent.peer-agent[data-peer-remote="1"] .peer-agent-ring{' in cockpit_html
+    assert '.orrery-agent.peer-agent[data-peer-remote="1"].is-peer-selected .peer-agent-ring{' in cockpit_html
+    assert '.orrery-agent.peer-agent[data-peer-remote="1"].is-working .orrery-motion-ring{' in cockpit_html
     assert "pinnedAgents:()=>pinnedAgents" in cockpit_html
     assert "togglePinned:(key,displayLabel)=>togglePeerPinned(key,displayLabel)" in cockpit_html
     assert "paintPinnedBoundary:()=>paintPinnedBoundary()" in cockpit_html
@@ -1308,3 +1308,95 @@ def test_remote_agent_name_css_enforces_single_line_ellipsis():
     assert dom_data["pinnedTitle"] == "VeryLongRemoteAgentNameExample"
     assert dom_data["pinnedText"] == "VeryLongRemoteAgentNameExample"
     assert dom_data["hasPinnedBadge"] is True
+
+
+def test_machine_color_and_emoji_override_tone_token_in_rail_and_mail():
+    data = run_node(
+        """
+        function makeDoc(){
+          function makeNode(tag){
+            const attrs = {};
+            const props = {};
+            const node = {
+              tagName: String(tag).toUpperCase(),
+              className: '',
+              children: [],
+              style: {
+                setProperty(k, v){ props[k] = String(v); },
+                removeProperty(k){ delete props[k]; },
+                getPropertyValue(k){ return props[k] || ''; },
+              },
+              setAttribute(k, v){ attrs[k] = String(v); if (k === 'class') this.className = String(v); },
+              getAttribute(k){ return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
+              removeAttribute(k){ delete attrs[k]; },
+              hasAttribute(k){ return Object.prototype.hasOwnProperty.call(attrs, k); },
+              appendChild(child){ this.children.push(child); child.parentNode = this; return child; },
+              append(...items){ for (const c of items) this.appendChild(typeof c === 'string' ? { textContent: c } : c); },
+              addEventListener(){},
+              querySelectorAll(){ return []; },
+              querySelector(){ return null; },
+            };
+            return node;
+          }
+          return { createElement: makeNode, createTextNode: (t) => ({ textContent: String(t) }) };
+        }
+        F.setLiveSnapshot({
+          synthetic: false,
+          machines: [
+            { id: 'inst-local', mail_instance_id: 'inst-local', name: 'LocalHost', slug: 'local-host', glyph: '\\u25C6', emoji: '🧭', color: '#63c98a', tone_token: 'local', isLocal: true, shareable: true },
+            { id: 'inst-b', mail_instance_id: 'inst-b', name: 'RemoteHost', slug: 'remote-host', glyph: '\\u25B2', emoji: '🦊', color: '#e87f9a', tone_token: 'peer-a', isLocal: false, shareable: true, connection: { state: 'connected' } },
+          ],
+          agents: [
+            { mail_instance_id: 'inst-b', agent_id: '1', name: 'Alpha', isLocal: false, shareable: true, running: true, act_state: 'work' },
+          ],
+        });
+        const backing = { 'oc-pinned-agents': JSON.stringify(['Alpha@remote-host']) };
+        const store = {
+          getItem: k => Object.prototype.hasOwnProperty.call(backing, k) ? backing[k] : null,
+          setItem: (k, v) => { backing[k] = String(v); },
+        };
+        const model = A.buildModel(F, { localAgents: [{ name: 'Alpha' }], storage: store }, { enabled: true, storage: store });
+        F.clearLiveSnapshot();
+        const doc = makeDoc();
+        const group = A.createMachineGroup(doc, F, model.machineGroups[0], { open: true, storage: store });
+        const pinned = A.createRemoteRow(doc, F, model.pinnedRemoteAgents[0], { isPinned: true });
+        const localBadge = A.createLocalBadge(doc, model.localMachine);
+        function findClass(node, cls){
+          const classes = (node.className || '').split(/\\s+/);
+          if (classes.indexOf(cls) >= 0) return node;
+          for (const c of (node.children || [])){
+            const found = findClass(c, cls);
+            if (found) return found;
+          }
+          return null;
+        }
+        const pinnedBadge = findClass(pinned, 'peer-pinned-machine');
+        const headerGlyph = findClass(group, 'peer-machine-glyph');
+        const pinnedGlyph = findClass(pinned, 'peer-pinned-machine-glyph');
+        const localGlyph = findClass(localBadge, 'peer-local-badge-glyph');
+        console.log(JSON.stringify({
+          groupColor: group.style.getPropertyValue('--cloud-ink'),
+          groupRgb: group.style.getPropertyValue('--cloud-rgb'),
+          groupRing: group.style.getPropertyValue('--peer-ring-color'),
+          headerGlyph: headerGlyph && headerGlyph.textContent,
+          pinnedColor: pinnedBadge && pinnedBadge.style.getPropertyValue('--cloud-ink'),
+          pinnedRgb: pinnedBadge && pinnedBadge.style.getPropertyValue('--cloud-rgb'),
+          pinnedGlyph: pinnedGlyph && pinnedGlyph.textContent,
+          localColor: localBadge.style.getPropertyValue('--cloud-ink'),
+          localRgb: localBadge.style.getPropertyValue('--cloud-rgb'),
+          localGlyph: localGlyph && localGlyph.textContent,
+        }));
+        """
+    )
+    assert data == {
+        "groupColor": "#e87f9a",
+        "groupRgb": "232, 127, 154",
+        "groupRing": "#e87f9a",
+        "headerGlyph": "🦊",
+        "pinnedColor": "#e87f9a",
+        "pinnedRgb": "232, 127, 154",
+        "pinnedGlyph": "🦊",
+        "localColor": "#63c98a",
+        "localRgb": "99, 201, 138",
+        "localGlyph": "🧭",
+    }

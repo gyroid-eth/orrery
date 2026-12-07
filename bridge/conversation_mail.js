@@ -21,6 +21,14 @@
     }
     return isLocal?'tone-local':(REMOTE_TONES[remoteIndex%REMOTE_TONES.length]||'tone-peer-a');
   }
+  function parseHexColor(value){
+    if(typeof value!=='string')return null;
+    const m=/^#([0-9a-fA-F]{6})$/.exec(value.trim());
+    if(!m)return null;
+    const hex='#'+m[1].toLowerCase();
+    const rgb=parseInt(m[1].slice(0,2),16)+', '+parseInt(m[1].slice(2,4),16)+', '+parseInt(m[1].slice(4,6),16);
+    return {hex,rgb};
+  }
   function resolveMachine(machineName){
     const key=String(machineName||'').trim(),lower=key.toLowerCase();
     const fixture=root.OrreryPeerFixture;
@@ -36,13 +44,14 @@
         const isLocal=Boolean(machine.isLocal);
         return {
           label:String(machine.name||machine.slug||key),
-          glyph:String(machine.glyph||(isLocal?'\u25C6':'\u25B2')),
+          glyph:String(machine.emoji||machine.glyph||(isLocal?'\u25C6':'\u25B2')),
           tone:normalizeCloudTone(machine.tone_token,isLocal,idx),
+          color:parseHexColor(machine.color),
           isLocal,
         };
       }
     }
-    return {label:key,glyph:'\u25B2',tone:'tone-peer-a',isLocal:false};
+    return {label:key,glyph:'\u25B2',tone:'tone-peer-a',color:null,isLocal:false};
   }
   function paintMachineBadge(control,value){
     const {base,machine}=splitPeerName(value);
@@ -61,6 +70,19 @@
     badge.className='conversation-mail-machine '+resolved.tone;
     badge.dataset.machine=resolved.label;
     badge.dataset.tone=resolved.tone;
+    if(resolved.color&&badge.style){
+      badge.style.setProperty('--cloud-rgb',resolved.color.rgb);
+      badge.style.setProperty('--cloud-ink',resolved.color.hex);
+      badge.style.setProperty('--peer-ring-color',resolved.color.hex);
+      badge.dataset.machineColor=resolved.color.hex;
+    }else if(badge.style){
+      if(typeof badge.style.removeProperty==='function'){
+        badge.style.removeProperty('--cloud-rgb');
+        badge.style.removeProperty('--cloud-ink');
+        badge.style.removeProperty('--peer-ring-color');
+      }
+      delete badge.dataset.machineColor;
+    }
     badge.title='Machine: '+resolved.label;
     let glyph=badge.querySelector('.conversation-mail-machine-glyph');
     if(!glyph){
