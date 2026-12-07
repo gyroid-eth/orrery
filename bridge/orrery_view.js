@@ -4111,25 +4111,40 @@ function scheduleTelemetryTick(){
 }
 function mergeTelemetryNodeGroup(target,fresh){
   if(!target||!fresh||target===fresh)return target;
-  // Keep the loaded portrait element when the URL did not change: replacing it
-  // would make the circle fall back to its initial until the new href decodes.
-  const oldImg=findTelemetryPortraitImage(target),newImg=findTelemetryPortraitImage(fresh);
-  if(oldImg&&newImg){
-    const href=el=>el.getAttribute('href')||el.getAttribute('xlink:href')||'';
-    if(href(oldImg)&&href(oldImg)===href(newImg)){
-      for(const name of ('x y width height preserveAspectRatio clip-path class').split(' ')){
-        const value=newImg.getAttribute(name);
-        if(value!=null)oldImg.setAttribute(name,value);
-      }
-      if(newImg.parentNode)newImg.parentNode.replaceChild(oldImg,newImg);
+  // Keep the loaded portrait and the spinning ring on the same elements.
+  // Detaching either one would restart the image decode and the CSS animation.
+  const swapped=new Map();
+  for(const [oldEl,newEl] of [
+    [findTelemetryPortraitImage(target),findTelemetryPortraitImage(fresh)],
+    [target.querySelector('.motion-ring'),fresh.querySelector('.motion-ring')],
+  ]){
+    if(!oldEl||!newEl||oldEl.parentNode!==target||newEl.parentNode!==fresh)continue;
+    for(const attr of [...newEl.attributes]){
+      if(oldEl.getAttribute(attr.name)!==attr.value)oldEl.setAttribute(attr.name,attr.value);
     }
+    for(const attr of [...oldEl.attributes]){
+      if(!newEl.hasAttribute(attr.name))oldEl.removeAttribute(attr.name);
+    }
+    swapped.set(newEl,oldEl);
   }
   for(const attr of [...target.attributes]){
     if(!fresh.hasAttribute(attr.name))target.removeAttribute(attr.name);
   }
   for(const attr of [...fresh.attributes])target.setAttribute(attr.name,attr.value);
   if(fresh.style&&target.style)target.style.cssText=fresh.style.cssText;
-  target.replaceChildren(...fresh.childNodes);
+  const desired=[...fresh.childNodes].map(child=>swapped.get(child)||child);
+  const kept=new Set(swapped.values());
+  for(const child of [...target.childNodes])if(!kept.has(child))child.remove();
+  const before=new Map();
+  let following=null;
+  for(let i=desired.length-1;i>=0;i--){
+    if(kept.has(desired[i]))following=desired[i];
+    else before.set(desired[i],following);
+  }
+  for(const child of desired){
+    if(kept.has(child))continue;
+    target.insertBefore(child,before.get(child)||null);
+  }
   return target;
 }
 function renderTelemetryMini({recenter=false}={}){
@@ -4180,24 +4195,35 @@ function renderTelemetryMini({recenter=false}={}){
 
   const nextEdges=subgraph.edges.filter(e=>nextMap.has(e.source)&&nextMap.has(e.target));
   const nextSpawn=subgraph.spawn.filter(e=>nextMap.has(e.source)&&nextMap.has(e.target));
+  const activeName=OC.activeAgent&&OC.activeAgent()||miniFocusName||'';
   const structureKey=JSON.stringify([
     [...nextMap.keys()].sort(),
     nextEdges.map(e=>`${e.source}->${e.target}`).sort(),
     nextSpawn.map(e=>`${e.source}->${e.target}`).sort(),
   ]);
+  const renderKey=JSON.stringify([
+    structureKey,
+    nextEdges.map(e=>`${e.source}->${e.target}:${e.count||0}`).sort(),
+    [...nextMap].map(([name,g])=>telemetryNodeSignature(name,g,activeName)),
+    typeof core.collectMachines==='function'?core.collectMachines(nextMap):null,
+    subgraph.focusLabel||'',miniNetworkDepth,activeName,width,height,
+    telemetrySim.nsize,telemetrySim.lwMul,miniAppearance,
+  ]);
+  // Nothing that can be seen changed: leave the mounted graph alone instead of
+  // rebuilding the same elements.
+  if(!recenter&&telemetrySim.mounted&&telemetrySim.gEls&&renderKey===telemetrySim.renderKey)return;
+  telemetrySim.renderKey=renderKey;
   const topologyChanged=structureKey!==telemetrySim.structureKey||recenter||!telemetrySim.mounted;
   telemetrySim.gmap=nextMap;
   telemetrySim.gedges=nextEdges;
   telemetrySim.gspawn=nextSpawn;
   telemetrySim.structureKey=structureKey;
   telemetrySim.mounted=true;
-  const activeName=OC.activeAgent&&OC.activeAgent()||miniFocusName||'';
 
-  // Keep every node's <g> across redraws. A changed node is repainted into a
-  // fresh group and its content is then moved into the original element, so
-  // listeners, hover state, the physics position and the portrait <image>
-  // (when its href is unchanged) survive. Labels ride along only for an
-  // unchanged node; a changed one is re-lifted by the core.
+  // Keep every node's <g> mounted. Only its contents are reconciled, so
+  // listeners, hover state, the physics position, the portrait <image> and the
+  // working ring's CSS animation survive a redraw. The rest of the graph is
+  // assembled in a detached root and moved around the kept groups.
   const keptGroups=new Map(),keptLabels=new Map();
   for(const [name,g] of nextMap){
     const previous=telemetrySim.gEls?.node?.get(name);
@@ -4208,36 +4234,29 @@ function renderTelemetryMini({recenter=false}={}){
     if(previous.lbl)keptLabels.set(name,previous.lbl);
     else if(grp.__orreryLabel)keptLabels.set(name,grp.__orreryLabel);
   }
-  const keptHolder=svgEl('g');
-  for(const grp of keptGroups.values())keptHolder.appendChild(grp);
-  for(const lbl of keptLabels.values())keptHolder.appendChild(lbl);
+  const scratch=svgEl('g');
 
   // A roster or history refresh must not erase comets and ripples in flight.
   const flights=preservedMailEffects(miniSvg);
-  miniSvg.replaceChildren();
   miniSvg.classList.remove('telemetry-network');
   miniSvg.classList.add('telemetry-physics');
   miniSvg.setAttribute('aria-label',subgraph.focusLabel
     ?`Telemetry view for ${subgraph.focusLabel}, ${miniNetworkDepth} hops`
     :'Telemetry physics graph');
   const focusedAgent=miniAgentName(document.activeElement);
-  core.createDefs(miniSvg);
-  telemetrySim.gEls=core.buildElements(miniSvg,nextMap,nextEdges,nextSpawn,{
+  core.createDefs(scratch);
+  telemetrySim.gEls=core.buildElements(scratch,nextMap,nextEdges,nextSpawn,{
     widthMultiplier:telemetrySim.lwMul,
     render:(name,g)=>{
+      const kept=keptGroups.get(name);
+      const sig=telemetryNodeSignature(name,g,activeName);
+      if(kept&&kept.dataset?.telemetrySig===sig)return svgEl('g',{'data-telemetry-placeholder':'1'});
       const isRemote=Boolean(g.isRemote||g._agent?.isLocal===false);
       const tone=telemetryMachineTone(g._machine||{tone_token:g.machineTone,isLocal:!isRemote},0);
       const partyKey=g.party_key||g._agent?.party_key||'';
       const isSelected=isRemote
         ?Boolean(peerSelectedPartyKey&&partyKey&&partyKey===peerSelectedPartyKey)
         :((g.displayName||name)===activeName);
-      const sig=telemetryNodeSignature(name,g,activeName);
-      const kept=keptGroups.get(name);
-      if(kept&&kept.dataset?.telemetrySig===sig){
-        // A reused group keeps the listeners from its first draw.
-        kept.dataset.telemetrySig=sig;
-        return kept;
-      }
       const baseName=telemetryBaseName(g,name);
       const desiredAvatar=telemetryNodePortraitUrl(g,name);
       if((isRemote&&hasSharedPeerPortraitHelper()&&!String(g.avatar||'').startsWith('/telemetry/peer-relay/'))||
@@ -4308,9 +4327,20 @@ function renderTelemetryMini({recenter=false}={}){
       if(arrival)paintMiniArrivalCaption(grp,g._agent||{name:g.displayName||name},arrival);
       ensureTelemetryHitTarget(grp);
       if(kept){
+        // The fresh label text is new; move it into a box of its own before the
+        // rest of the medallion is reconciled, so the group itself stays put.
+        const box=svgEl('g',{class:grp.getAttribute('class')||'node'});
+        box.setAttribute('data-label-for',name);
+        for(const child of [...grp.children]){
+          if(child.__orreryName||child.__orreryNote)box.appendChild(child);
+        }
         mergeTelemetryNodeGroup(kept,grp);
         kept.dataset.telemetrySig=sig;
-        return kept;
+        if(box.childNodes.length){
+          kept.__orreryLabelsDetached=true;
+          keptLabels.set(name,box);
+        }
+        return svgEl('g',{'data-telemetry-placeholder':'1'});
       }
       grp.dataset.telemetrySig=sig;
       return grp;
@@ -4324,30 +4354,49 @@ function renderTelemetryMini({recenter=false}={}){
       }));
     },
   });
-  // Edge hit-lines are invisible but still hit-test; keep them under the
-  // medallions so the centre of a portrait reaches the node.
-  const firstNode=miniSvg.querySelector('[data-telemetry-node]');
-  if(firstNode){
-    for(const hit of miniSvg.querySelectorAll('.edge-hit'))miniSvg.insertBefore(hit,firstNode);
+  // The kept groups are still mounted where they were. Swap the old layers for
+  // the freshly built ones around them; the groups themselves are never moved.
+  const keptSet=new Set(keptGroups.values());
+  for(const [name,grp] of keptGroups){
+    // A kept group is no longer re-appended above the label layer, so drop the
+    // marker that would make the next paint lift the labels under it again.
+    delete grp.__orreryAttention;
+    const entry=telemetrySim.gEls.node.get(name)||{};
+    entry.grp=grp;
+    if(keptLabels.has(name))entry.lbl=keptLabels.get(name);
+    telemetrySim.gEls.node.set(name,entry);
   }
-  flights.forEach(flight=>miniSvg.appendChild(flight));
-
-  // A reused group brought no label text with it: the core lifted that text
-  // into a box it then removed with the rest of the old layer. Put the saved
-  // boxes back so the name (and an arrival subject below it) stays addressable.
-  if(keptLabels.size){
-    let labelLayer=telemetrySim.gEls?.labelLayer||null;
-    if(!labelLayer){
-      labelLayer=svgEl('g',{class:'node-labels-layer'});
-      miniSvg.appendChild(labelLayer);
-      telemetrySim.gEls.labelLayer=labelLayer;
-    }
+  let labelLayer=telemetrySim.gEls.labelLayer||null;
+  if(!labelLayer&&keptLabels.size){
+    labelLayer=svgEl('g',{class:'node-labels-layer'});
+    telemetrySim.gEls.labelLayer=labelLayer;
+  }
+  if(labelLayer){
     for(const [name,box] of keptLabels){
       labelLayer.appendChild(box);
       const entry=telemetrySim.gEls.node.get(name);
       if(entry)entry.lbl=box;
     }
   }
+  for(const child of [...miniSvg.children]){
+    if(keptSet.has(child)||child.matches('.orrery-comet-flight,.orrery-comet-ripple'))continue;
+    child.remove();
+  }
+  const under=[],freshNodes=[],attention=[];
+  for(const child of [...scratch.children]){
+    if(child===labelLayer||child.dataset?.telemetryPlaceholder)continue;
+    if(child.classList?.contains('node'))(child.__orreryAttention?attention:freshNodes).push(child);
+    else under.push(child);
+  }
+  const keptChildren=[...miniSvg.children].filter(el=>keptSet.has(el));
+  const firstKept=keptChildren[0]||null;
+  const lastKept=keptChildren[keptChildren.length-1]||null;
+  const nodeAnchor=lastKept?lastKept.nextSibling:null;
+  for(const el of under)miniSvg.insertBefore(el,firstKept);
+  for(const el of freshNodes)miniSvg.insertBefore(el,nodeAnchor);
+  if(labelLayer)miniSvg.appendChild(labelLayer);
+  attention.forEach(el=>miniSvg.appendChild(el));
+  flights.forEach(flight=>miniSvg.appendChild(flight));
   for(const [name,entry] of telemetrySim.gEls.node){
     const box=entry?.lbl||null;
     if(!entry?.grp)continue;

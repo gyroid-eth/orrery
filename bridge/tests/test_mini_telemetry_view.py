@@ -365,6 +365,7 @@ def test_telemetry_mode_filters_depth_before_physics_and_falls_back_gracefully()
             const i = this.parentElement.children.indexOf(this);
             return i >= 0 && i + 1 < this.parentElement.children.length ? this.parentElement.children[i + 1] : null;
           }}
+          get nextSibling() {{ return this.nextElementSibling; }}
           getBoundingClientRect() {{ return {{ left: 0, top: 0, right: this.clientWidth, bottom: this.clientHeight, width: this.clientWidth, height: this.clientHeight }}; }}
           insertAdjacentHTML() {{}}
           getScreenCTM() {{ return null; }}
@@ -939,6 +940,7 @@ def test_telemetry_hover_card_local_remote_settings_and_flicker_guard():
             const i = this.parentElement.children.indexOf(this);
             return i >= 0 && i + 1 < this.parentElement.children.length ? this.parentElement.children[i + 1] : null;
           }}
+          get nextSibling() {{ return this.nextElementSibling; }}
           getBoundingClientRect() {{ return {{ left: 0, top: 0, right: this.clientWidth, bottom: this.clientHeight, width: this.clientWidth, height: this.clientHeight }}; }}
           insertAdjacentHTML() {{}}
           getScreenCTM() {{ return null; }}
@@ -1329,13 +1331,25 @@ def test_provider_badge_icon_centered_across_focus_hierarchy_and_telemetry(tmp_p
             const i = this.parentElement.children.indexOf(this);
             return i >= 0 && i + 1 < this.parentElement.children.length ? this.parentElement.children[i + 1] : null;
           }}
-          appendChild(c) {{ c.parentElement = this; this.children.push(c); return c; }}
+          appendChild(c) {{
+            c.parentElement = this; this.children.push(c); return c;
+          }}
+          get nextSibling() {{
+            if (!this.parentElement) return null;
+            const i = this.parentElement.children.indexOf(this);
+            return i >= 0 && i + 1 < this.parentElement.children.length ? this.parentElement.children[i + 1] : null;
+          }}
           append(...items) {{ items.forEach(c => this.appendChild(c)); }}
           prepend(...items) {{ items.slice().reverse().forEach(c => {{ c.parentElement = this; this.children.unshift(c); }}); }}
           replaceChildren(...items) {{ this.children = []; this.append(...items); }}
           addEventListener() {{}}
           insertAdjacentHTML() {{}}
-          remove() {{}}
+          remove() {{
+            if (!this.parentElement) return;
+            const i = this.parentElement.children.indexOf(this);
+            if (i >= 0) this.parentElement.children.splice(i, 1);
+            this.parentElement = null;
+          }}
           contains(other) {{ let c = other; while (c) {{ if (c === this) return true; c = c.parentElement; }} return false; }}
           getBoundingClientRect() {{ return {{ left: 0, top: 0, right: this.clientWidth || 320, bottom: this.clientHeight || 200, width: this.clientWidth || 320, height: this.clientHeight || 200 }}; }}
           getContext() {{ return {{ font: '', measureText: s => ({{ width: String(s || '').length * 6 }}) }}; }}

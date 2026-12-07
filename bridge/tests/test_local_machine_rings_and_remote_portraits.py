@@ -707,6 +707,13 @@ def test_orrery_view_three_modes_local_colors_and_remote_portraits():
             }}
             return prev;
           }}
+          remove() {{
+            if (!this.parentNode) return;
+            const i = this.parentNode.children.indexOf(this);
+            if (i >= 0) this.parentNode.children.splice(i, 1);
+            this.parentNode = null;
+            this.parentElement = null;
+          }}
           querySelector(sel) {{ return this.querySelectorAll(sel)[0] || null; }}
           querySelectorAll(sel) {{
             const parts = sel.split(',').map(s => s.trim());
