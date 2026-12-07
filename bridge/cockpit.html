@@ -616,7 +616,9 @@
   .usage-popover .up-prov.tier-low{margin-inline:-8px;padding-inline:8px;border-radius:6px;
     background:linear-gradient(90deg,color-mix(in srgb,var(--theme-status-alert,#d2685e) 9%,transparent),transparent 78%)}
   .usage-popover .up-dial{position:relative;display:grid;place-items:center;width:56px;height:56px}
-  .usage-popover .up-ring{position:absolute;inset:0;width:56px;height:56px;transform:rotate(-90deg)}
+  .usage-popover .up-ring{position:absolute;inset:0;width:56px;height:56px;transform:rotate(-90deg);overflow:visible}
+  .usage-popover .up-dial-mark path{fill:rgb(var(--theme-ink-rgb) / .5);stroke:rgb(var(--theme-ink-rgb) / .5);
+    stroke-width:.9;stroke-linejoin:round}
   .usage-popover .up-track{fill:none;stroke:rgb(var(--theme-ink-rgb) / .13);stroke-width:4.5}
   .usage-popover .up-arc{fill:none;stroke:var(--ln-local);stroke-width:4.5;stroke-linecap:round;
     stroke-dasharray:var(--arc,0) 100;transition:stroke-dasharray .55s cubic-bezier(.2,.9,.2,1)}
@@ -651,13 +653,18 @@
   .usage-popover .up-bar-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .usage-popover .up-bar-bind .up-bar-name{color:var(--ink);font-weight:600}
   .usage-popover .up-bar-meter{position:relative;height:3px;border-radius:2px;
-    background:rgb(var(--theme-ink-rgb) / .1);overflow:hidden}
+    background:rgb(var(--theme-ink-rgb) / .1)}
+  .usage-popover .up-bar-mark{position:absolute;bottom:100%;margin-bottom:2px;line-height:0;pointer-events:none}
+  .usage-popover .up-bar-mark svg{display:block}
+  .usage-popover .up-bar-mark path{fill:rgb(var(--theme-ink-rgb) / .5);stroke:rgb(var(--theme-ink-rgb) / .5);
+    stroke-width:1.1;stroke-linejoin:round}
   .usage-popover .up-bar-meter b{position:absolute;inset:0 auto 0 0;width:calc(var(--v,0) * 1%);
     border-radius:2px;background:var(--ln-local);transition:width .5s cubic-bezier(.2,.9,.2,1)}
   .usage-popover .up-bar.tier-warn .up-bar-meter b{background:var(--amber)}
   .usage-popover .up-bar.tier-low .up-bar-meter b{background:var(--theme-status-alert,#d2685e)}
   .usage-popover .up-bar.up-previous .up-bar-meter b{background:var(--ink-dim)}
   .usage-popover .up-bar-pct{text-align:right;color:var(--ink);font-variant-numeric:tabular-nums}
+  .usage-popover .up-bar.up-pace-over .up-bar-pct{color:var(--theme-status-alert,#d2685e)}
   .usage-popover .up-bar-when{text-align:right;font-variant-numeric:tabular-nums;color:var(--ink-faint)}
   .usage-popover .up-bar:is(.up-previous,.up-unknown) .up-bar-when{color:var(--ink-dim)}
   .usage-popover .up-empty{font-size:10.5px;color:var(--ink-faint);line-height:1.45;padding-top:4px}
@@ -6988,13 +6995,61 @@ function usageCount(num,from,to){
     paint(from+(to-from)*ease);
     if(t<1)requestAnimationFrame(step);};
   requestAnimationFrame(step);}
+/* Pace caret helpers: compare remaining % against remaining window fraction. */
+const USAGE_WINDOW_SPANS={'5h':18000,five_hour:18000,'7d':604800,seven_day:604800,
+  weekly:604800,fable:604800,monthly:2592000};
+function usageWindowSpanSeconds(w){
+  if(Number.isFinite(w?.window_seconds)&&w.window_seconds>0)return w.window_seconds;
+  const label=String(w?.label||'').trim().toLowerCase();
+  if(USAGE_WINDOW_SPANS[label])return USAGE_WINDOW_SPANS[label];
+  if(label.includes(' · ')){
+    const tail=label.split(' · ').pop().trim();
+    if(USAGE_WINDOW_SPANS[tail])return USAGE_WINDOW_SPANS[tail];
+  }
+  const id=String(w?.id||'').trim().toLowerCase();
+  return USAGE_WINDOW_SPANS[id]||null;
+}
+function usagePaceTier(delta){return delta>-5?'ok':delta>-15?'warn':'low';}
+function usageWindowPace(w,stale){
+  if(!usageHasValue(w)||usagePrevious(w,stale)||!Number.isFinite(w.resets_at))return null;
+  const remaining=w.resets_at-Date.now()/1000;
+  if(remaining<=0)return null;
+  const span=usageWindowSpanSeconds(w);
+  if(!span)return null;
+  const left=Math.max(0,Math.min(100,w.remaining_percent));
+  const pacePct=Math.max(0,Math.min(100,(remaining/span)*100));
+  const delta=left-pacePct;
+  return {pacePct,delta,tier:usagePaceTier(delta)};
+}
+function usagePaceSummary(pace){
+  const d=Math.round(pace.delta)||0;
+  return `${d>=0?'+':''}${d}% vs pace`;
+}
+function usageDialCaretMarkup(pacePct){
+  const r=22,ro=r+6.2,a=pacePct/100*2*Math.PI;
+  const x=(27+ro*Math.cos(a)).toFixed(2),y=(27+ro*Math.sin(a)).toFixed(2);
+  const deg=(a*180/Math.PI+90).toFixed(2);
+  return `<g class="up-dial-mark" transform="translate(${x} ${y}) rotate(${deg})">`
+    +`<path d="M-2.4 -1.6 H2.4 L0 1.6 Z" fill="rgb(var(--theme-ink-rgb) / .5)" `
+    +`stroke="rgb(var(--theme-ink-rgb) / .5)" stroke-width=".9" stroke-linejoin="round"/></g>`;
+}
+function usageBarCaretEl(pacePct){
+  const mark=document.createElement('i');mark.className='up-bar-mark';
+  mark.setAttribute('aria-hidden','true');
+  mark.style.left=`calc(${Number(pacePct.toFixed(2))}% - 3px)`;
+  mark.innerHTML='<svg width="6" height="4" viewBox="0 0 6 4" aria-hidden="true">'
+    +'<path d="M.9 .9 H5.1 L3 3.4 Z" fill="rgb(var(--theme-ink-rgb) / .5)" '
+    +'stroke="rgb(var(--theme-ink-rgb) / .5)" stroke-width="1.1" stroke-linejoin="round"/></svg>';
+  return mark;
+}
 /* 54px dial: one ring, one number. The track alone when there is no reading. */
-function usageDialEl(glyph,title){
+function usageDialEl(glyph,title,pace=null){
   const dial=document.createElement('div');dial.className='up-dial';
   if(title)dial.title=title;
+  const caret=pace?usageDialCaretMarkup(pace.pacePct):'';
   dial.innerHTML=`<svg class="up-ring" viewBox="0 0 54 54" aria-hidden="true">
     <circle class="up-track" cx="27" cy="27" r="22"/>
-    <circle class="up-arc" cx="27" cy="27" r="22" pathLength="100"/></svg><span class="up-num"></span>`;
+    <circle class="up-arc" cx="27" cy="27" r="22" pathLength="100"/>${caret}</svg><span class="up-num"></span>`;
   const num=dial.querySelector('.up-num'),arc=dial.querySelector('.up-arc');
   if(glyph){num.textContent=glyph;num.classList.add('up-glyph');arc.remove();return{dial,num,arc:null};}
   return{dial,num,arc};}
@@ -7012,19 +7067,24 @@ function usageBarLabel(w,bind){
 function usageBarRow(key,label,w,bind,stale){
   const known=usageHasValue(w),previous=usagePrevious(w,stale);
   const left=known?Math.max(0,Math.min(100,w.remaining_percent)):null,countdown=usageWindowCountdown(w,stale);
+  const pace=usageWindowPace(w,stale);
+  const tier=pace?pace.tier:known?usageTier(left):'';
   const row=document.createElement('div');
-  row.className='up-bar'+(known?' tier-'+usageTier(left):'')+(bind?' up-bar-bind':'')
-    +(!known?' up-unknown':previous?' up-previous':'');
+  row.className='up-bar'+(tier?' tier-'+tier:'')+(pace?.tier==='low'?' up-pace-over':'')
+    +(bind?' up-bar-bind':'')+(!known?' up-unknown':previous?' up-previous':'');
   row.title=`${usageWindowLabel(w)}: ${usageWindowReading(w,stale)}`
     +(countdown?`, resets at ${usageClock(w.resets_at)} (in ${countdown})`
-      :known&&!previous&&!Number.isFinite(w.resets_at)?', no reset time':'');
+      :known&&!previous&&!Number.isFinite(w.resets_at)?', no reset time':'')
+    +(pace?`, ${usagePaceSummary(pace)}`:'');
   row.innerHTML=`<span class="up-bar-name"></span><span class="up-bar-meter"></span>`
     +`<span class="up-bar-pct"></span><span class="up-bar-when"></span>`;
   row.querySelector('.up-bar-name').textContent=label;
   row.querySelector('.up-bar-pct').textContent=known?Math.round(left)+'%':'—';
   row.querySelector('.up-bar-when').textContent=!known?'Unknown':previous?'Previous':countdown;
   if(known){
-    const fill=document.createElement('b');row.querySelector('.up-bar-meter').appendChild(fill);
+    const meter=row.querySelector('.up-bar-meter');
+    const fill=document.createElement('b');meter.appendChild(fill);
+    if(pace)meter.appendChild(usageBarCaretEl(pace.pacePct));
     usageGrow(fill,usageFrom('bar:'+key,left),left);
   }
   return row;}
@@ -7087,12 +7147,15 @@ function usageProviderRow(prov){
 
   const bind=usageBestWindow(windows);
   const previous=!!bind&&usagePrevious(bind,stale);
-  const {dial,num,arc}=bind?usageDialEl(null,usageWindowTitle(bind,stale))
-    :usageDialEl('?',`${providerName}: current value unknown`);
+  const bindPace=bind?usageWindowPace(bind,stale):null;
+  const dialTitle=bind?usageWindowTitle(bind,stale)+(bindPace?`, ${usagePaceSummary(bindPace)}`:'')
+    :`${providerName}: current value unknown`;
+  const {dial,num,arc}=bind?usageDialEl(null,dialTitle,bindPace):usageDialEl('?',dialTitle);
   head.append(name);
   const asof=usageAsOfEl(prov);if(asof)head.appendChild(asof);
   if(bind){
-    sec.classList.add('tier-'+(previous?'ok':usageTier(bind.remaining_percent)));
+    const bindTier=previous?'ok':bindPace?bindPace.tier:usageTier(bind.remaining_percent);
+    sec.classList.add('tier-'+bindTier);
     dial.classList.toggle('up-previous',previous);
     const observed=usageWindowObserved(bind)||(stale&&prov.observed_at?'last read '+usageClock(prov.observed_at):'');
     const countdown=usageWindowCountdown(bind,stale);
