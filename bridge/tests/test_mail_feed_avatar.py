@@ -123,6 +123,11 @@ def test_mini_comets_show_arrival_ripples_and_subjects_for_each_recipient(cockpi
         {'name': 'prefers-reduced-motion', 'value': 'reduce'},
     ])
     wait("Boolean(window.OrreryRail&&document.querySelector('#mail .mailcards'))")
+    # This test measures the old 100% ring/ripple geometry; pin it explicitly.
+    js("""(()=>{
+      const input=document.querySelector('#miniGraphAppearance input[data-appearance="nodeSize"]');
+      input.value='100';input.dispatchEvent(new Event('input',{bubbles:true}));
+    })()""")
     stable_roster(js)
     js("""(()=>{
       Object.defineProperty(document,'hidden',{value:false});
@@ -225,6 +230,7 @@ def test_mini_comets_show_arrival_ripples_and_subjects_for_each_recipient(cockpi
     wait('arrivalCaptions().length===0')
     assert js("""['FirstRecipient','SecondRecipient'].every(name=>document.querySelector(
       '#orrery [data-agent='+name+'] .orrery-caption-role').textContent==='Original role')""")
+    js("document.querySelector('.mini-appearance-reset').click()")
 
 
 def test_mini_graph_starts_hidden_when_the_saved_preference_is_off(cockpit):
