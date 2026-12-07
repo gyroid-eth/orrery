@@ -26,7 +26,7 @@ def roster_row(harness="codex", *, running=True, options=("off", "temporary", "p
                     "computer_use": dict(value=None, observation_reason="Screen relay mode could not be verified",
                                          can_change=True, action=action),
                     "browser_use": dict(value=False, mode="off", options=list(options),
-                                        unavailable={"personal":{"reason":"This harness cannot use My Chrome"}} if "personal" not in options else {},
+                                        unavailable={"personal":{"reason":"This harness cannot use My Browser"}} if "personal" not in options else {},
                                         can_change=True, action=action),
                 })
 
@@ -54,7 +54,7 @@ def test_desktop_roster_controls_supply_choices_and_observation(harness, options
         assert result["controls"]["computer_use"]["observation"] == "Screen relay mode could not be verified"
         assert result["controls"]["browser_use"]["options"] == list(options)
         if "personal" not in options:
-            assert result["controls"]["browser_use"]["unavailable"]["personal"] == "This harness cannot use My Chrome"
+            assert result["controls"]["browser_use"]["unavailable"]["personal"] == "This harness cannot use My Browser"
     asyncio.run(run())
 
 
@@ -147,6 +147,8 @@ def test_restart_sequence_and_failure_boundaries(case, combined):
             stopped["history_session_id"] = "another-history"
         async def dashboard(path, payload=None, *, timeout):
             nonlocal enabled
+            if path == "/api/version":
+                return {"api": 71}
             calls.append((path, payload))
             if path == "/api/agents":
                 if any(route == "/api/exit" for route, _ in calls):
@@ -191,6 +193,43 @@ def test_restart_sequence_and_failure_boundaries(case, combined):
         if case != "different_scope":
             assert not (await controls.request(action, SCOPE))["ok"]
             assert calls[1:] == stages[case]
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("combined", [False, True])
+def test_new_mobile_personal_selection_uses_settings_for_check_and_resume(combined):
+    async def run():
+        original = roster_row()
+        stopped = roster_row(running=False)
+        original["permission_batch"] = stopped["permission_batch"] = True
+        writes = []
+        async def dashboard(path, payload=None, *, timeout):
+            if path == "/api/agents":
+                return {"agents": [stopped if any(route == "/api/exit" for route, _ in writes) else original]}
+            if path == "/api/version":
+                return {"api": 72}
+            if path == "/api/browser-prefs":
+                assert not writes
+                return {"managed_personal_browser": True, "personal_browser": "brave"}
+            writes.append((path, payload))
+            if path == "/api/exit":
+                return {"ok": True}
+            if payload.get("check_only"):
+                return {"ok": True, "action": "validated"}
+            return {"ok": True, "action": "resumed", "tools_changed": True}
+
+        controls = MobileSessions(SessionActions(dashboard), lambda: True)
+        view = await controls.request(dict(action="view", name=NAME), SCOPE, permission_batch=combined)
+        action = "permissions" if combined else "browser_mode"
+        changes = {"browser_mode": "personal"}
+        if combined:
+            changes["computer_use"] = "control"
+        value = changes if combined else "personal"
+        result = await controls.request(dict(action=action, value=value, ticket=view["ticket"]), SCOPE)
+        assert result["ok"]
+        assert [path for path, _ in writes] == ["/api/jump", "/api/exit", "/api/jump"]
+        expected = {"history_session_id": "fixture-history", "personal_browser": "brave", **changes}
+        assert writes[0][1]["permission"] == writes[2][1]["permission"] == expected
     asyncio.run(run())
 
 
