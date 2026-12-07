@@ -390,6 +390,9 @@ if (params.get('pinned')) {
 if (params.get('open_map')) {
   localStorage.setItem('oc-peer-rail-open', params.get('open_map'));
 }
+if (params.get('fold_map')) {
+  localStorage.setItem('oc-peer-roster-folds', params.get('fold_map'));
+}
 const PROVIDER_MAP = {
   claude: {asset: 'anthropic', label: 'Claude'},
   anthropic: {asset: 'anthropic', label: 'Claude'},
@@ -444,6 +447,23 @@ window.OC = {
           ],
         });
       }
+      if (params.get('tree_snap') === '1') {
+        OrreryPeerFixture.setLiveSnapshot({
+          synthetic: false,
+          machines: [
+            { id: 'inst-local', mail_instance_id: 'inst-local', name: 'LocalHost', slug: 'local-host', glyph: '\u25C6', tone_token: 'local', isLocal: true, shareable: true },
+            { id: 'inst-host-a', mail_instance_id: 'inst-host-a', name: 'host-a', slug: 'host-a', glyph: '\u25B2', tone_token: 'peer-a', isLocal: false, shareable: true, connection: { state: 'connected' } },
+            { id: 'inst-host-b', mail_instance_id: 'inst-host-b', name: 'host-b', slug: 'host-b', glyph: '\u25CF', tone_token: 'peer-b', isLocal: false, shareable: true, connection: { state: 'connected' } },
+          ],
+          agents: [
+            { mail_instance_id: 'inst-host-a', agent_id: '1', name: 'Coordinator', isLocal: false, shareable: true, running: true, act_state: 'wait', address_confirmation: { status: 'confirmed' } },
+            { mail_instance_id: 'inst-host-b', agent_id: '10', name: 'Grandchild', parent_agent: 'child@host-b', isLocal: false, shareable: true, running: true, act_state: 'work', address_confirmation: { status: 'confirmed' } },
+            { mail_instance_id: 'inst-host-b', agent_id: '11', name: 'Coordinator', isLocal: false, shareable: true, running: true, act_state: 'wait', address_confirmation: { status: 'confirmed' } },
+            { mail_instance_id: 'inst-host-b', agent_id: '12', name: 'Child', parent_agent: 'coordinator', isLocal: false, shareable: true, running: true, act_state: 'wait', address_confirmation: { status: 'confirmed' } },
+            { mail_instance_id: 'inst-host-b', agent_id: '13', name: 'CrossChild', parent_agent: 'Coordinator@host-a', isLocal: false, shareable: true, running: true, act_state: 'wait', address_confirmation: { status: 'confirmed' } },
+          ],
+        });
+      }
       renderer.render({localAgents, rosterEl: roster, beforeNode: past});
     },
   },
@@ -493,6 +513,17 @@ try {
     const pinBtn = document.querySelector('[data-peer-pin-toggle="' + pinToggleKey + '"]');
     if (pinBtn) pinBtn.click();
   }
+  const foldToggleKey = params.get('click_fold');
+  if (foldToggleKey) {
+    window.__foldOpenedTab = false;
+    const origOpen = window.OC && window.OC.peer && window.OC.peer.openRemoteAgentTab;
+    const foldBtn = document.querySelector('[data-peer-fold-toggle="' + foldToggleKey + '"]');
+    if (foldBtn) foldBtn.click();
+    window.__foldOpenedTab = Boolean(window.__openParty);
+  }
+  if (params.get('rerender_after') === '1' && window.__renderer) {
+    window.__renderer.render({localAgents, rosterEl: roster, beforeNode: past});
+  }
   const selectParty = params.get('select_party');
   if (selectParty) {
     const selRow = document.querySelector('[data-peer-party-key="' + selectParty + '"]');
@@ -506,6 +537,24 @@ try {
   document.body.setAttribute('data-peer-compose', window.__composeParty ? JSON.stringify(window.__composeParty) : '');
   document.body.setAttribute('data-open-store', localStorage.getItem('oc-peer-rail-open') || '');
   document.body.setAttribute('data-pinned-store', localStorage.getItem('oc-pinned-agents') || '');
+  document.body.setAttribute('data-fold-store', localStorage.getItem('oc-peer-roster-folds') || '');
+  document.body.setAttribute('data-fold-opened-tab', window.__foldOpenedTab ? 'true' : 'false');
+  if (params.get('measure_tree') === '1') {
+    const hostBBody = document.querySelector('[data-peer-machine-body="inst-host-b"]');
+    const rows = hostBBody ? [...hostBBody.querySelectorAll('.agent.peer-agent')].map(el => ({
+      name: el.querySelector('.cname')?.textContent || '',
+      depth: el.getAttribute('data-roster-depth'),
+      hasChildAttr: el.hasAttribute('data-roster-child'),
+      foldedOut: el.classList.contains('folded-out'),
+      foldedWorking: el.hasAttribute('data-folded-working'),
+      display: getComputedStyle(el).display,
+      marginLeft: getComputedStyle(el).marginLeft,
+      foldHidden: el.querySelector('.roster-fold')?.hidden ?? null,
+      foldExpanded: el.querySelector('.roster-fold')?.getAttribute('aria-expanded') ?? null,
+      foldCount: el.querySelector('.roster-fold-count')?.textContent ?? '',
+    })) : [];
+    document.body.setAttribute('data-tree-metrics', JSON.stringify(rows));
+  }
   if (params.get('local_working') === '1') {
     const localBeacon = document.querySelector('.agent[data-name="Beacon"]');
     if (localBeacon) localBeacon.classList.add('working');
@@ -1532,3 +1581,175 @@ document.body.setAttribute('data-emoji-colors', JSON.stringify({{ dark, light }}
         assert row["localColor"] != "rgb(0, 0, 0)", (theme, row)
     assert colors["dark"]["localColor"] == "rgb(242, 182, 90)"
     assert colors["light"]["localColor"] == "rgb(138, 86, 8)"
+
+
+@pytest.mark.skipif(not CHROME, reason="set ORRERY_CHROME or install chromium")
+def test_remote_tree_hierarchy_indentation_cross_machine_and_collapse_in_browser(tmp_path):
+    # 1. Expanded host-b shows Coordinator (depth 0) -> Child (depth 1) -> Grandchild (depth 2)
+    # and CrossChild (parent_agent: Coordinator@host-a) at top level (depth 0).
+    doc_open = parse_html(
+        dump_dom(
+            tmp_path,
+            "?peer_preview=1&tree_snap=1&click_machine=inst-host-b&measure_tree=1",
+            profile_name="remote-tree",
+        )
+    )
+    assert by_attr(doc_open, "data-peer-error") == []
+    body = doc_open.find_all(lambda n: n.tag == "body")[0]
+    metrics_open = json.loads(body.attrs["data-tree-metrics"])
+    assert [(r["name"], r["depth"], r["hasChildAttr"], r["marginLeft"], r["display"]) for r in metrics_open] == [
+        ("Coordinator", "0", False, "0px", "grid"),
+        ("Child", "1", True, "15px", "grid"),
+        ("Grandchild", "2", True, "30px", "grid"),
+        ("CrossChild", "0", False, "0px", "grid"),
+    ]
+    assert metrics_open[0]["foldHidden"] is False and metrics_open[0]["foldExpanded"] == "true"
+    assert metrics_open[0]["foldCount"] == ""
+    assert metrics_open[1]["foldHidden"] is False and metrics_open[1]["foldExpanded"] == "true"
+    assert metrics_open[2]["foldHidden"] is True
+    assert metrics_open[3]["foldHidden"] is True
+
+    # 2. Click Coordinator's .roster-fold: collapses Child & Grandchild, shows count "2",
+    # marks data-folded-working (Grandchild is working), persists qualified key in oc-peer-roster-folds,
+    # and does not open a remote tab.
+    doc_folded = parse_html(
+        dump_dom(
+            tmp_path,
+            "?peer_preview=1&tree_snap=1&click_fold=Coordinator%40host-b&rerender_after=1&measure_tree=1",
+            profile_name="remote-tree",
+        )
+    )
+    body_folded = doc_folded.find_all(lambda n: n.tag == "body")[0]
+    assert body_folded.attrs.get("data-fold-opened-tab") == "false"
+    assert json.loads(body_folded.attrs.get("data-fold-store") or "[]") == ["Coordinator@host-b"]
+    metrics_folded = json.loads(body_folded.attrs["data-tree-metrics"])
+    assert [(r["name"], r["foldedOut"], r["display"]) for r in metrics_folded] == [
+        ("Coordinator", False, "grid"),
+        ("Child", True, "none"),
+        ("Grandchild", True, "none"),
+        ("CrossChild", False, "grid"),
+    ]
+    assert metrics_folded[0]["foldExpanded"] == "false"
+    assert metrics_folded[0]["foldCount"] == "2"
+    assert metrics_folded[0]["foldedWorking"] is True
+
+    # 3. Reloading preserves folded state; clicking Coordinator's .roster-fold again expands both.
+    doc_reloaded = parse_html(
+        dump_dom(
+            tmp_path,
+            "?peer_preview=1&tree_snap=1&measure_tree=1",
+            profile_name="remote-tree",
+        )
+    )
+    metrics_reloaded = json.loads(doc_reloaded.find_all(lambda n: n.tag == "body")[0].attrs["data-tree-metrics"])
+    assert [r["foldedOut"] for r in metrics_reloaded] == [False, True, True, False]
+
+    doc_unfolded = parse_html(
+        dump_dom(
+            tmp_path,
+            "?peer_preview=1&tree_snap=1&click_fold=Coordinator%40host-b&measure_tree=1",
+            profile_name="remote-tree",
+        )
+    )
+    body_unfolded = doc_unfolded.find_all(lambda n: n.tag == "body")[0]
+    assert json.loads(body_unfolded.attrs.get("data-fold-store") or "[]") == []
+    metrics_unfolded = json.loads(body_unfolded.attrs["data-tree-metrics"])
+    assert [(r["name"], r["foldedOut"], r["display"]) for r in metrics_unfolded] == [
+        ("Coordinator", False, "grid"),
+        ("Child", False, "grid"),
+        ("Grandchild", False, "grid"),
+        ("CrossChild", False, "grid"),
+    ]
+    assert metrics_unfolded[0]["foldExpanded"] == "true"
+    assert metrics_unfolded[0]["foldCount"] == ""
+    assert metrics_unfolded[0]["foldedWorking"] is False
+
+
+@pytest.mark.skipif(not CHROME, reason="set ORRERY_CHROME or install chromium")
+def test_remote_pinned_child_remains_visible_when_parent_and_group_folded(tmp_path):
+    doc = parse_html(
+        dump_dom(
+            tmp_path,
+            "?peer_preview=1&tree_snap=1&pinned=%5B%22Child%40host-b%22%5D&fold_map=%5B%22Coordinator%40host-b%22%5D&measure_tree=1",
+            profile_name="pinned-tree-child",
+        )
+    )
+    assert by_attr(doc, "data-peer-error") == []
+    # host-b machine group is folded (default), Coordinator@host-b is folded, yet pinned Child@host-b stays visible at top!
+    host_b_group = next(
+        g for g in by_attr(doc, "data-peer-machine-group", "1")
+        if g.attrs.get("data-peer-machine-id") == "inst-host-b"
+    )
+    assert host_b_group.attrs.get("data-peer-open") == "0"
+    pinned_rows = by_attr(doc, "data-peer-pinned", "1")
+    assert [r.attrs.get("data-peer-pin-key") for r in pinned_rows] == ["Child@host-b"]
+    assert pinned_rows[0].attrs.get("data-roster-depth") == "0"
+    assert "data-roster-child" not in pinned_rows[0].attrs
+
+    # Inside host-b body, Child is deduplicated out; Grandchild's direct parent (Child) is pinned at top so Grandchild renders at depth 0.
+    metrics = json.loads(doc.find_all(lambda n: n.tag == "body")[0].attrs["data-tree-metrics"])
+    assert [(r["name"], r["depth"], r["foldedOut"]) for r in metrics] == [
+        ("Grandchild", "0", False),
+        ("Coordinator", "0", False),
+        ("CrossChild", "0", False),
+    ]
+
+
+def test_remote_tree_cycle_safety_and_cross_machine_contract():
+    data = run_node(
+        """
+        F.setLiveSnapshot({
+          synthetic: false,
+          machines: [
+            { id: 'inst-local', mail_instance_id: 'inst-local', name: 'local-host', slug: 'local-host', glyph: '\u25C6', tone_token: 'local', isLocal: true, shareable: true },
+            { id: 'inst-a', mail_instance_id: 'inst-a', name: 'host-a', slug: 'host-a', glyph: '\u25B2', tone_token: 'peer-a', isLocal: false, shareable: true },
+            { id: 'inst-b', mail_instance_id: 'inst-b', name: 'host-b', slug: 'host-b', glyph: '\u25CF', tone_token: 'peer-b', isLocal: false, shareable: true },
+          ],
+          agents: [
+            { mail_instance_id: 'inst-a', agent_id: '1', name: 'CycleOne', parent_agent: 'CycleTwo', isLocal: false, shareable: true, running: true, act_state: 'work' },
+            { mail_instance_id: 'inst-a', agent_id: '2', name: 'CycleTwo', parent_agent: 'CycleOne', isLocal: false, shareable: true, running: true, act_state: 'wait' },
+            { mail_instance_id: 'inst-a', agent_id: '3', name: 'SelfRef', parent_agent: 'SelfRef@host-a', isLocal: false, shareable: true, running: true, act_state: 'wait' },
+            { mail_instance_id: 'inst-b', agent_id: '4', name: 'Orphan', parent_agent: 'MissingParent', isLocal: false, shareable: true, running: true, act_state: 'wait' },
+            { mail_instance_id: 'inst-b', agent_id: '5', name: 'CrossHost', parent_agent: 'CycleOne@host-a', isLocal: false, shareable: true, running: true, act_state: 'wait' },
+          ],
+        });
+        const backing = {};
+        const store = {
+          getItem: k => Object.prototype.hasOwnProperty.call(backing, k) ? backing[k] : null,
+          setItem: (k, v) => { backing[k] = String(v); },
+        };
+        const model = A.buildModel(F, { localAgents: [], storage: store }, { enabled: true, storage: store });
+        F.clearLiveSnapshot();
+
+        const hostAGroup = model.machineGroups[0];
+        const hostBGroup = model.machineGroups[1];
+        const treeA = A.buildGroupTree(hostAGroup.unpinnedAgents, hostAGroup, new Set(), false);
+        const treeB = A.buildGroupTree(hostBGroup.unpinnedAgents, hostBGroup, new Set(), false);
+        A.setAgentFolded('CycleOne@host-a', true, store);
+        const treeAFolded = A.buildGroupTree(hostAGroup.unpinnedAgents, hostAGroup, A.readFoldSet(store), false);
+
+        console.log(JSON.stringify({
+          treeA: treeA.map(r => ({ name: r.agent.name, depth: r.depth, count: r.descendantCount })),
+          treeAFolded: treeAFolded.map(r => ({ name: r.agent.name, hidden: r.hidden, folded: r.folded, foldedWorking: r.foldedWorking })),
+          treeB: treeB.map(r => ({ name: r.agent.name, depth: r.depth })),
+          foldKey: A.FOLD_STORAGE_KEY,
+          storedFolds: JSON.parse(backing[A.FOLD_STORAGE_KEY]),
+        }));
+        """
+    )
+    assert data["treeA"] == [
+        {"name": "SelfRef", "depth": 0, "count": 0},
+        {"name": "CycleOne", "depth": 0, "count": 1},
+        {"name": "CycleTwo", "depth": 1, "count": 0},
+    ]
+    assert data["treeAFolded"] == [
+        {"name": "SelfRef", "hidden": False, "folded": False, "foldedWorking": False},
+        {"name": "CycleOne", "hidden": False, "folded": True, "foldedWorking": False},
+        {"name": "CycleTwo", "hidden": True, "folded": False, "foldedWorking": False},
+    ]
+    assert data["treeB"] == [
+        {"name": "Orphan", "depth": 0},
+        {"name": "CrossHost", "depth": 0},
+    ]
+    assert data["foldKey"] == "oc-peer-roster-folds"
+    assert data["storedFolds"] == ["CycleOne@host-a"]

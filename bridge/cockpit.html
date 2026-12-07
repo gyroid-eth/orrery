@@ -8254,8 +8254,9 @@ function renderCrewCounts(live){
   }
   const counts=core.summarizeAgentCounts(locals,currentCrewPeerSnapshot());
   if(!counts)return;
-  if(Number.isFinite(Number(counts.working)))setText(document.getElementById('crewWork'),Number(counts.working));
-  if(Number.isFinite(Number(counts.waiting)))setText(document.getElementById('crewWait'),Number(counts.waiting));
+  const work=counts.totalWorking,wait=counts.totalWaiting;
+  if(work!==null&&work!==undefined&&work!==''&&Number.isFinite(Number(work)))setText(document.getElementById('crewWork'),Number(work));
+  if(wait!==null&&wait!==undefined&&wait!==''&&Number.isFinite(Number(wait)))setText(document.getElementById('crewWait'),Number(wait));
 }
 /* The header itself is the layer: search and selection replace the 49 px
    strip instead of adding a second box above the roster. */
@@ -10713,9 +10714,11 @@ function renderTelemetryPhysicsSettings({forceValues=false}={}){
     delete telemetryPhysicsHost.dataset.schemaKey;
     telemetryPhysicsHost.hidden=true;
     telemetryPhysicsHost.replaceChildren();
-    void window.OrreryRail?.ensureTelemetryCore?.()?.then?.(ok=>{
-      if(ok)renderTelemetryPhysicsSettings();
-    });
+    if(!window.OrreryNetworkCore){
+      void window.OrreryRail?.ensureTelemetryCore?.()?.then?.(ok=>{
+        if(ok&&telemetryPhysicsParameters().length)renderTelemetryPhysicsSettings();
+      });
+    }
     return;
   }
   telemetryPhysicsHost.hidden=miniViewMode!=='telemetry';
@@ -11567,6 +11570,10 @@ document.addEventListener('oc:telemetry-core-ready',()=>{
   renderTelemetryPhysicsSettings();
   renderCrewCounts();
 });
+window.addEventListener('DOMContentLoaded',()=>{
+  if(window.OrreryNetworkCore&&typeof window.OrreryNetworkCore.summarizeAgentCounts==='function')renderCrewCounts();
+  else void window.OrreryRail?.ensureTelemetryCore?.();
+},{once:true});
 window.addEventListener('storage',event=>{
   if(event&&(event.key===TELEMETRY_NETPARAMS_STORAGE_KEY||event.key===null)){
     renderTelemetryPhysicsSettings({forceValues:true});

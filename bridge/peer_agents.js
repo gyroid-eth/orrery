@@ -25,6 +25,7 @@
   var STYLE_ID = 'peer-agents-styles';
   var OPEN_STORAGE_KEY = 'oc-peer-rail-open';
   var PINNED_STORAGE_KEY = 'oc-pinned-agents';
+  var FOLD_STORAGE_KEY = 'oc-peer-roster-folds';
   var CONTEXT_HOT_PERCENT = 65;
 
   var ALLOWED_REMOTE_ACTIONS = Object.freeze(['mail_open', 'mail_send']);
@@ -157,8 +158,29 @@
     '.agent.peer-agent{',
     '  position:relative;display:grid;grid-template-columns:34px minmax(0,1fr) auto;',
     '  align-items:center;gap:8px;box-sizing:border-box;min-height:52px;',
-    '  margin:0;padding:6px 26px 6px 6px;border:0;border-radius:8px;background:transparent;cursor:pointer;',
+    '  margin:0;margin-inline-start:var(--roster-indent,0px);padding:6px 26px 6px 6px;border:0;border-radius:8px;background:transparent;cursor:pointer;',
     '}',
+    '.agent.peer-agent:is(.filtered-out,.folded-out){display:none;}',
+    '.agent.peer-agent[data-roster-child]::before{',
+    '  content:"";position:absolute;left:-9px;top:16px;width:8px;height:12px;',
+    '  border-left:1px solid var(--hair,rgba(127,127,127,.4));border-bottom:1px solid var(--hair,rgba(127,127,127,.4));',
+    '  border-bottom-left-radius:4px;pointer-events:none;',
+    '}',
+    '.agent.peer-agent .roster-fold{',
+    '  display:inline-flex;align-items:center;justify-content:center;flex:none;',
+    '  min-width:18px;min-height:24px;padding:0 2px;border:0;border-radius:4px;',
+    '  background:transparent;color:var(--ink-dim,#b8b8b8);font:calc(var(--left-text-size,13px) * 11 / 13) var(--rail-sans,system-ui,sans-serif);cursor:pointer;',
+    '}',
+    '.agent.peer-agent .roster-fold[hidden]{display:none;}',
+    '.agent.peer-agent .roster-fold svg{',
+    '  flex:none;width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.6;',
+    '  stroke-linecap:round;stroke-linejoin:round;',
+    '}',
+    '.agent.peer-agent .roster-fold[aria-expanded="true"] svg{transform:rotate(90deg);}',
+    '.agent.peer-agent .roster-fold:hover,.agent.peer-agent .roster-fold:focus-visible{background:var(--rail-selection,rgb(242 182 90 / .10));color:var(--amber,#f2b65a);}',
+    '.agent.peer-agent .roster-fold:focus-visible{outline:1px solid var(--amber,#f2b65a);}',
+    '.agent.peer-agent .roster-fold[data-activity="active"]{color:var(--amber,#f2b65a);}',
+    '.agent.peer-agent .roster-fold[data-activity="input"]{color:var(--theme-status-alert,#ff6a5d);}',
     '.agent.peer-agent:hover{background:rgb(var(--theme-ink-rgb,255 255 255) / .05);}',
     '.agent.peer-agent:focus-within{outline:1px solid var(--amber,#d9a441);outline-offset:1px;}',
     '.agent.peer-agent.is-offline{opacity:.56;}',
@@ -445,6 +467,53 @@
     }
   }
 
+  function readFoldSet(storage){
+    var store = safeStorage(storage);
+    if(!store || typeof store.getItem !== 'function') return new Set();
+    try{
+      var raw = store.getItem(FOLD_STORAGE_KEY);
+      if(!raw) return new Set();
+      var parsed = JSON.parse(raw);
+      if(!Array.isArray(parsed)) return new Set();
+      var out = new Set();
+      for(var i = 0; i < parsed.length; i++){
+        if(typeof parsed[i] === 'string' && parsed[i]) out.add(parsed[i]);
+      }
+      return out;
+    }catch(_){
+      return new Set();
+    }
+  }
+
+  function writeFoldSet(set, storage){
+    var store = safeStorage(storage);
+    if(!store || typeof store.setItem !== 'function') return false;
+    try{
+      var arr = [];
+      if(set && typeof set.forEach === 'function'){
+        set.forEach(function(item){ if(typeof item === 'string' && item) arr.push(item); });
+      }
+      store.setItem(FOLD_STORAGE_KEY, JSON.stringify(arr));
+      return true;
+    }catch(_){
+      return false;
+    }
+  }
+
+  function isAgentFolded(foldKey, storage){
+    if(!foldKey) return false;
+    return readFoldSet(storage).has(String(foldKey));
+  }
+
+  function setAgentFolded(foldKey, folded, storage){
+    if(!foldKey) return false;
+    var set = readFoldSet(storage);
+    var key = String(foldKey);
+    if(folded) set.add(key);
+    else set.delete(key);
+    return writeFoldSet(set, storage);
+  }
+
   function resolvePinnedSet(ctx, storage){
     var set = new Set();
     var fromCtx = ctx && ctx.pinnedAgents;
@@ -533,6 +602,134 @@
       machine = String(agent.raw.machine_slug || agent.raw.machine_name || agent.raw.machine_id || '').trim();
     }
     return machine ? (base + '@' + machine) : base;
+  }
+
+  function foldKeyFor(agent){
+    return pinKeyFor(agent) || (agent && (agent.partyKey || baseAgentName(agent.name))) || '';
+  }
+
+  function machineIdentifiersFor(agent, group){
+    var ids = Object.create(null);
+    var candidates = [
+      group && group.machineSlug,
+      group && group.peerLabel,
+      group && group.machineName,
+      group && group.machineId,
+      group && group.raw && group.raw.peer_label,
+      group && group.raw && group.raw.slug,
+      group && group.raw && group.raw.name,
+      group && group.raw && group.raw.mail_instance_id,
+      group && group.raw && group.raw.id,
+      agent && agent.machineSlug,
+      agent && agent.peerLabel,
+      agent && agent.machineName,
+      agent && agent.machineId,
+    ];
+    for(var i = 0; i < candidates.length; i++){
+      var v = candidates[i];
+      if(typeof v === 'string' && v.trim()) ids[v.trim().toLowerCase()] = true;
+    }
+    return ids;
+  }
+
+  function resolveSameMachineParentName(agent, group){
+    var rawParent = agent && agent.parentAgent != null
+      ? String(agent.parentAgent).trim()
+      : (agent && agent.raw && agent.raw.parent_state !== 'top' ? String(agent.raw.parent_agent || '').trim() : '');
+    if(!rawParent) return '';
+    var atIdx = rawParent.lastIndexOf('@');
+    var pName = rawParent;
+    if(atIdx > 0){
+      var pMachine = rawParent.slice(atIdx + 1).trim().toLowerCase();
+      pName = rawParent.slice(0, atIdx).trim();
+      if(pMachine){
+        var sameIds = machineIdentifiersFor(agent, group);
+        if(!sameIds[pMachine]) return '';
+      }
+    }
+    return pName.toLowerCase();
+  }
+
+  function buildGroupTree(agents, group, foldedSet, reveal){
+    var list = Array.isArray(agents) ? agents : [];
+    var nodeIds = [];
+    var byLowerName = Object.create(null);
+    for(var i = 0; i < list.length; i++){
+      var a = list[i];
+      var nid = (a && a.partyKey) || ('idx:' + i);
+      nodeIds.push(nid);
+      var lower = baseAgentName(a && a.name).toLowerCase();
+      if(lower && !byLowerName[lower]) byLowerName[lower] = nid;
+    }
+    var childrenByParent = Object.create(null);
+    var roots = [];
+    for(var j = 0; j < list.length; j++){
+      var item = list[j];
+      var selfId = nodeIds[j];
+      var parentLower = resolveSameMachineParentName(item, group);
+      var parentId = parentLower ? (byLowerName[parentLower] || '') : '';
+      if(!parentId || parentId === selfId){
+        roots.push(j);
+      }else{
+        if(!childrenByParent[parentId]) childrenByParent[parentId] = [];
+        childrenByParent[parentId].push(j);
+      }
+    }
+
+    var visited = new Set();
+    var rows = [];
+    function visit(idx, depth, hidden){
+      var nid = nodeIds[idx];
+      if(visited.has(nid)) return null;
+      visited.add(nid);
+      var agent = list[idx];
+      var fKey = (agent && agent.foldKey) || foldKeyFor(agent);
+      var wantFolded = !reveal && Boolean(fKey && foldedSet && foldedSet.has(fKey));
+      var row = {
+        agent: agent,
+        depth: depth,
+        hidden: Boolean(hidden),
+        index: rows.length,
+        foldKey: fKey,
+        end: rows.length + 1,
+        descendantCount: 0,
+        folded: false,
+        activity: 0,
+        foldedWorking: false,
+      };
+      rows.push(row);
+      var activity = 0;
+      var hasWorkingChild = false;
+      var kids = childrenByParent[nid] || [];
+      for(var k = 0; k < kids.length; k++){
+        var branch = visit(kids[k], depth + 1, Boolean(hidden || wantFolded));
+        if(!branch) continue;
+        if(branch.activity > activity) activity = branch.activity;
+        if(branch.working) hasWorkingChild = true;
+      }
+      var raw = (agent && agent.raw) || agent || {};
+      var ownWork = isWorkingAgent(raw);
+      var needsInput = Boolean(raw.running !== false && (raw.act_state === 'ask' || raw.act_state === 'question'));
+      row.end = rows.length;
+      row.descendantCount = row.end - row.index - 1;
+      row.folded = Boolean(wantFolded && row.descendantCount > 0);
+      row.activity = activity;
+      row.foldedWorking = Boolean(row.folded && hasWorkingChild);
+      var ownActivity = needsInput ? 2 : (ownWork ? 1 : 0);
+      return {
+        activity: Math.max(activity, ownActivity),
+        working: Boolean(ownWork || hasWorkingChild),
+      };
+    }
+
+    for(var r = 0; r < roots.length; r++){
+      visit(roots[r], 0, false);
+    }
+    // Guard against cycles that leave no root.
+    for(var c = 0; c < list.length; c++){
+      visit(c, 0, false);
+    }
+    return rows;
   }
 
   function normalizePattern(value){
@@ -814,11 +1011,15 @@
       seenKeys[key] = true;
 
       var cleanName = baseAgentName(agent.name || '');
+      var rawParent = agent.parent_state === 'top'
+        ? ''
+        : String(agent.parent_agent || '').trim();
       var remoteEntry = {
         partyKey: key,
         party: agent.party,
         name: cleanName,
         rawName: String(agent.name || ''),
+        parentAgent: rawParent,
         role: String((agent.annot && agent.annot.role) || agent.role || '').trim(),
         program: String(agent.program || ''),
         provider: String(agent.provider || ''),
@@ -844,6 +1045,7 @@
         raw: agent,
       };
       remoteEntry.pinKey = pinKeyFor(remoteEntry);
+      remoteEntry.foldKey = remoteEntry.pinKey || key;
       remoteEntry.pinned = Boolean(remoteEntry.pinKey && pinnedSet.has(remoteEntry.pinKey));
       if(!agentsByMachine[machineMeta.machineId]) agentsByMachine[machineMeta.machineId] = [];
       agentsByMachine[machineMeta.machineId].push(remoteEntry);
@@ -868,10 +1070,16 @@
           unpinnedAgents.push(groupAgents[ga]);
         }
       }
+      var treeRows = buildGroupTree(unpinnedAgents, mMeta, null, true);
+      var orderedUnpinned = [];
+      for(var tr = 0; tr < treeRows.length; tr++){
+        orderedUnpinned.push(treeRows[tr].agent);
+      }
       machineGroups.push({
         machineId: mMeta.machineId,
         machineName: mMeta.machineName,
         machineSlug: mMeta.machineSlug,
+        peerLabel: mMeta.peerLabel,
         machineColor: mMeta.machineColor,
         glyph: mMeta.glyph,
         glyphId: mMeta.glyphId,
@@ -879,8 +1087,9 @@
         patternId: mMeta.patternId,
         machineOffline: mMeta.machineOffline,
         directoryStale: mMeta.directoryStale,
+        raw: mMeta.raw,
         agents: groupAgents,
-        unpinnedAgents: unpinnedAgents,
+        unpinnedAgents: orderedUnpinned,
         totalCount: groupAgents.length,
         workingCount: workingCount,
         synthetic: mMeta.synthetic && groupAgents.every(function(a){ return a.synthetic !== false; }),
@@ -1031,9 +1240,63 @@
     return badge;
   }
 
+  function toggleClass(node, cls, on){
+    if(!node) return;
+    if(node.classList && typeof node.classList.toggle === 'function'){
+      node.classList.toggle(cls, Boolean(on));
+    }else{
+      var parts = String(node.className || '').split(/\s+/).filter(Boolean);
+      var idx = parts.indexOf(cls);
+      if(on && idx < 0) parts.push(cls);
+      else if(!on && idx >= 0) parts.splice(idx, 1);
+      setClass(node, parts.join(' '));
+    }
+  }
+
+  function paintRemoteFoldButton(foldBtn, foldCountEl, agent, treeRow, reveal){
+    if(!foldBtn) return;
+    var count = treeRow && typeof treeRow.descendantCount === 'number' ? treeRow.descendantCount : 0;
+    var folded = Boolean(treeRow && treeRow.folded);
+    setHidden(foldBtn, Boolean(reveal) || !count);
+    if(foldBtn.hidden){
+      if(typeof foldBtn.removeAttribute === 'function') foldBtn.removeAttribute('data-activity');
+      if(foldCountEl) foldCountEl.textContent = '';
+      return;
+    }
+    var activity = folded ? ['', 'active', 'input'][treeRow.activity || 0] : '';
+    if(activity) setAttr(foldBtn, 'data-activity', activity);
+    else if(typeof foldBtn.removeAttribute === 'function') foldBtn.removeAttribute('data-activity');
+    var displayName = maskText(baseAgentName(agent && agent.name));
+    var hint = activity === 'input' ? '. Hidden agents need input'
+      : (treeRow.foldedWorking ? '. Hidden agents working'
+        : (activity === 'active' ? '. Hidden agents active' : ''));
+    var label = folded
+      ? ('Expand ' + displayName + ', ' + count + ' hidden ' + (count === 1 ? 'agent' : 'agents') + hint)
+      : ('Collapse ' + displayName + '\'s agents');
+    setAttr(foldBtn, 'aria-expanded', folded ? 'false' : 'true');
+    setAttr(foldBtn, 'aria-label', label);
+    setAttr(foldBtn, 'title', label);
+    if(foldBtn.title !== label) foldBtn.title = label;
+    if(foldCountEl) foldCountEl.textContent = folded ? String(count) : '';
+  }
+
+  function applyRowFoldState(rowEl, treeRow, reveal){
+    if(!rowEl || !treeRow) return;
+    toggleClass(rowEl, 'folded-out', treeRow.hidden);
+    if(treeRow.foldedWorking) setAttr(rowEl, 'data-folded-working', '');
+    else if(typeof rowEl.removeAttribute === 'function') rowEl.removeAttribute('data-folded-working');
+    var foldBtn = rowEl.__peerFoldBtn || (typeof rowEl.querySelector === 'function' ? rowEl.querySelector('.roster-fold') : null);
+    var foldCountEl = rowEl.__peerFoldCountEl || (foldBtn && typeof foldBtn.querySelector === 'function' ? foldBtn.querySelector('.roster-fold-count') : null);
+    paintRemoteFoldButton(foldBtn, foldCountEl, treeRow.agent, treeRow, reveal);
+  }
+
   function createRemoteRow(doc, api, agent, options){
     var opts = options || {};
     var isPinned = typeof opts.isPinned === 'boolean' ? opts.isPinned : Boolean(agent.pinned);
+    var treeRow = opts.treeRow || null;
+    var depth = !isPinned && treeRow && typeof treeRow.depth === 'number' ? treeRow.depth : 0;
+    var hiddenRow = !isPinned && Boolean(treeRow && treeRow.hidden);
+    var foldedWorking = !isPinned && Boolean(treeRow && treeRow.foldedWorking);
     var row = doc.createElement('div');
     var isSynthetic = !(agent.raw && agent.raw.synthetic === false);
     var presence = presenceInfo(agent.raw);
@@ -1043,8 +1306,10 @@
     else if(presence.key === 'ask' || presence.key === 'question' || presence.key === 'stalled') stateClasses.push(presence.key);
     if(offline) stateClasses.push('is-offline');
     if(isPinned) stateClasses.push('pinned');
+    if(hiddenRow) stateClasses.push('folded-out');
 
     var pinKey = agent.pinKey || pinKeyFor(agent);
+    var foldKey = agent.foldKey || foldKeyFor(agent);
     setClass(row, stateClasses.join(' '));
     setAttr(row, SYNTHETIC_ATTR, isSynthetic ? '1' : '0');
     setAttr(row, REMOTE_ROW_ATTR, '1');
@@ -1057,7 +1322,14 @@
     setAttr(row, 'data-peer-address', agent.addressStatus);
     setAttr(row, 'data-peer-directory', agent.directoryStale ? 'stale' : 'fresh');
     if(pinKey) setAttr(row, 'data-peer-pin-key', pinKey);
+    if(foldKey) setAttr(row, 'data-peer-fold-key', foldKey);
     setAttr(row, 'data-pinned', isPinned ? 'true' : 'false');
+    setAttr(row, 'data-roster-depth', String(depth));
+    if(depth > 0) setAttr(row, 'data-roster-child', '');
+    if(row.style && typeof row.style.setProperty === 'function'){
+      row.style.setProperty('--roster-indent', Math.min(depth, 4) * 15 + 'px');
+    }
+    if(foldedWorking) setAttr(row, 'data-folded-working', '');
     if(isPinned){
       setAttr(row, PINNED_ROW_ATTR, '1');
       setAttr(row, 'data-pinned-branch', '');
@@ -1157,6 +1429,39 @@
     var nameEl = el(doc, 'span', 'cname peer-name', displayName);
     setAttr(nameEl, 'title', displayName);
     crow.appendChild(nameEl);
+    if(!isPinned){
+      var foldBtn = doc.createElement('button');
+      setClass(foldBtn, 'oc-btn oc-btn--quiet oc-btn--s roster-fold');
+      foldBtn.type = 'button';
+      setAttr(foldBtn, 'type', 'button');
+      if(foldKey) setAttr(foldBtn, 'data-peer-fold-toggle', foldKey);
+      var chevronMarkup = root && root.OrreryIcons && typeof root.OrreryIcons.markup === 'function'
+        ? root.OrreryIcons.markup('chevron-right')
+        : '';
+      if(chevronMarkup){
+        foldBtn.innerHTML = chevronMarkup;
+      }else if(typeof doc.createElementNS === 'function'){
+        var chevSvg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        setAttr(chevSvg, 'viewBox', '0 0 16 16');
+        setAttr(chevSvg, 'aria-hidden', 'true');
+        var chevPath = doc.createElementNS('http://www.w3.org/2000/svg', 'path');
+        setAttr(chevPath, 'd', 'M6 3.5 10.5 8 6 12.5');
+        chevSvg.appendChild(chevPath);
+        foldBtn.appendChild(chevSvg);
+      }
+      var foldCountEl = el(doc, 'span', 'roster-fold-count');
+      setAttr(foldCountEl, 'aria-hidden', 'true');
+      foldBtn.appendChild(foldCountEl);
+      row.__peerFoldBtn = foldBtn;
+      row.__peerFoldCountEl = foldCountEl;
+      paintRemoteFoldButton(foldBtn, foldCountEl, agent, treeRow, Boolean(opts.reveal));
+      foldBtn.addEventListener('click', function(event){
+        if(event && typeof event.preventDefault === 'function') event.preventDefault();
+        if(event && typeof event.stopPropagation === 'function') event.stopPropagation();
+        if(typeof opts.onFoldToggle === 'function') opts.onFoldToggle(foldKey, agent);
+      });
+      crow.appendChild(foldBtn);
+    }
     if(isPinned){
       crow.appendChild(createPinnedMachineBadge(doc, agent));
     }
@@ -1280,8 +1585,18 @@
     setHidden(bodyEl, !isOpen);
   }
 
+  function syncGroupFoldState(groupEl, bodyAgents, group, storage, reveal){
+    if(!groupEl || !groupEl.__peerRowEls) return;
+    var rows = buildGroupTree(bodyAgents, group, readFoldSet(storage), Boolean(reveal));
+    var rowEls = groupEl.__peerRowEls;
+    for(var i = 0; i < rows.length && i < rowEls.length; i++){
+      applyRowFoldState(rowEls[i], rows[i], Boolean(reveal));
+    }
+  }
+
   function createMachineGroup(doc, api, group, options){
     var opts = options || {};
+    var reveal = Boolean(opts.reveal || (opts.renderContext && opts.renderContext.reveal));
     var open = typeof opts.open === 'boolean'
       ? opts.open
       : isMachineOpen(group.machineId, opts.storage);
@@ -1356,14 +1671,33 @@
     setAttr(bodyEl, 'role', 'list');
 
     var bodyAgents = Array.isArray(group.unpinnedAgents) ? group.unpinnedAgents : (group.agents || []);
-    for(var i = 0; i < bodyAgents.length; i++){
-      bodyEl.appendChild(createRemoteRow(doc, api, bodyAgents[i], {
+    var treeRows = buildGroupTree(bodyAgents, group, readFoldSet(opts.storage), reveal);
+    var orderedBodyAgents = [];
+    var rowEls = [];
+    var handleFoldToggle = function(foldKey){
+      if(!foldKey) return;
+      var currentlyFolded = isAgentFolded(foldKey, opts.storage);
+      setAgentFolded(foldKey, !currentlyFolded, opts.storage);
+      syncGroupFoldState(groupEl, orderedBodyAgents, group, opts.storage, reveal);
+    };
+    for(var i = 0; i < treeRows.length; i++){
+      var tr = treeRows[i];
+      orderedBodyAgents.push(tr.agent);
+      var rowEl = createRemoteRow(doc, api, tr.agent, {
         isPinned: false,
+        treeRow: tr,
+        reveal: reveal,
         storage: opts.storage,
         onPinToggle: opts.onPinToggle,
+        onFoldToggle: handleFoldToggle,
         renderContext: opts.renderContext,
-      }));
+      });
+      rowEls.push(rowEl);
+      bodyEl.appendChild(rowEl);
     }
+    groupEl.__peerRowEls = rowEls;
+    groupEl.__peerBodyAgents = orderedBodyAgents;
+    groupEl.__peerGroupMeta = group;
 
     applyGroupOpenState(groupEl, headerBtn, bodyEl, chevronEl, open);
 
@@ -1410,6 +1744,7 @@
       presence.key,
       agent.addressStatus,
       agent.directoryStale ? '1' : '0',
+      agent.parentAgent || '',
       agent.raw && agent.raw.synthetic === false ? '0' : '1',
     ].join('|');
   }
@@ -1733,9 +2068,10 @@
         if(headerBtn && bodyEl && chevronEl){
           applyGroupOpenState(groupEl, headerBtn, bodyEl, chevronEl, open);
         }
+        syncGroupFoldState(groupEl, groupEl.__peerBodyAgents || (Array.isArray(group.unpinnedAgents) ? group.unpinnedAgents : (group.agents || [])), group, storage, Boolean(ctx.reveal));
       }else{
         if(groupEl && typeof groupEl.remove === 'function') groupEl.remove();
-        groupEl = createMachineGroup(doc, api, group, { open: open, storage: storage, renderContext: ctx });
+        groupEl = createMachineGroup(doc, api, group, { open: open, reveal: Boolean(ctx.reveal), storage: storage, renderContext: ctx });
         groupEl.__peerGroupSignature = sig;
       }
 
@@ -1776,6 +2112,7 @@
       localAgents: context.localAgents,
       localMachineName: context.localMachineName,
       pinnedAgents: context.pinnedAgents,
+      reveal: Boolean(context.reveal),
       storage: context.storage,
     };
     renderInto(rosterEl, beforeNode, model, api, renderCtx);
@@ -1801,6 +2138,7 @@
     STYLE_ID: STYLE_ID,
     OPEN_STORAGE_KEY: OPEN_STORAGE_KEY,
     PINNED_STORAGE_KEY: PINNED_STORAGE_KEY,
+    FOLD_STORAGE_KEY: FOLD_STORAGE_KEY,
     TONE_TOKENS: TONE_TOKENS,
     ROSTER_CSS: ROSTER_CSS,
     ALLOWED_REMOTE_ACTIONS: ALLOWED_REMOTE_ACTIONS,
@@ -1811,6 +2149,7 @@
     directoryInfo: directoryInfo,
     baseAgentName: baseAgentName,
     pinKeyFor: pinKeyFor,
+    foldKeyFor: foldKeyFor,
     contextPercentFor: contextPercentFor,
     resolveMachineTone: resolveMachineTone,
     resolveMachineGlyph: resolveMachineGlyph,
@@ -1819,6 +2158,11 @@
     setMachineOpen: setMachineOpen,
     readPinnedList: readPinnedList,
     writePinnedList: writePinnedList,
+    readFoldSet: readFoldSet,
+    writeFoldSet: writeFoldSet,
+    isAgentFolded: isAgentFolded,
+    setAgentFolded: setAgentFolded,
+    buildGroupTree: buildGroupTree,
     partyKeyFor: partyKeyFor,
     buildModel: buildModel,
     createMachineGroup: createMachineGroup,

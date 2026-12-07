@@ -446,19 +446,24 @@ def test_cockpit_settings_physics_sliders_and_shared_crew_counts(tmp_path, monke
       root.__coreCalls = { summarize: 0, stepParams: [] };
       function summarizeAgentCounts(localAgents, peerSnapshot){
         root.__coreCalls.summarize++;
-        let working = 0, waiting = 0;
+        let totalWorking = 0, totalWaiting = 0;
+        let localWorking = 0, localWaiting = 0;
         for (const a of (Array.isArray(localAgents) ? localAgents : [])) {
           if (!a || !a.running) continue;
-          if (a.act_state === 'work') working++; else waiting++;
+          if (a.act_state === 'work') { totalWorking++; localWorking++; } else { totalWaiting++; localWaiting++; }
         }
+        const groups = [{ isLocal: true, working: localWorking, waiting: localWaiting }];
         const machines = Array.isArray(peerSnapshot && peerSnapshot.machines) ? peerSnapshot.machines : [];
-        if (peerSnapshot && peerSnapshot.configured !== false && machines.length >= 2) {
+        const multiMachine = Boolean(peerSnapshot && peerSnapshot.configured !== false && machines.length >= 2);
+        if (multiMachine) {
+          let remoteWorking = 0, remoteWaiting = 0;
           for (const a of (Array.isArray(peerSnapshot.agents) ? peerSnapshot.agents : [])) {
             if (!a || a.isLocal !== false || !a.running) continue;
-            if (a.act_state === 'work') working++; else waiting++;
+            if (a.act_state === 'work') { totalWorking++; remoteWorking++; } else { totalWaiting++; remoteWaiting++; }
           }
+          groups.push({ isLocal: false, working: remoteWorking, waiting: remoteWaiting });
         }
-        return { working, waiting };
+        return { multiMachine, totalWorking, totalWaiting, groups };
       }
       root.OrreryNetworkCore = {
         defaults,
@@ -803,6 +808,302 @@ def test_cockpit_settings_physics_sliders_and_shared_crew_counts(tmp_path, monke
             })()"""
         )
         assert multi_again == {"crewWork": "3", "crewWait": "1", "visibleMulti": 5}
+    finally:
+        cdp.close()
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        loop_holder["loop"].call_soon_threadsafe(loop_holder["loop"].stop)
+        t.join(timeout=5)
+        shutil.rmtree(user_dir, ignore_errors=True)
+
+
+@pytest.mark.skipif(not CHROMIUM, reason="set ORRERY_CHROME or install chromium")
+def test_cockpit_focus_and_hierarchy_startup_counts_without_settings(tmp_path, monkeypatch):
+    from aiohttp import ClientSession, web
+    import orrery_backend as ob
+
+    local_agents = [
+        {"name": "Alpha", "running": True, "act_state": "work", "program": "codex-cli", "provider": "openai"},
+        {"name": "Beta", "running": True, "act_state": "wait", "program": "claude-code", "provider": "anthropic"},
+    ]
+    peer_snapshot = {
+        "configured": True,
+        "synthetic": False,
+        "machines": [
+            {
+                "id": "inst-a",
+                "mail_instance_id": "inst-a",
+                "name": "LocalBox",
+                "slug": "local-box",
+                "glyph": "\u25C6",
+                "color": "#f2b65a",
+                "tone_token": "local",
+                "isLocal": True,
+                "shareable": True,
+            },
+            {
+                "id": "inst-b",
+                "mail_instance_id": "inst-b",
+                "name": "RemoteBox",
+                "slug": "remote-box",
+                "peer_label": "remote-box",
+                "glyph": "\u25B2",
+                "color": "#68b6d6",
+                "tone_token": "peer-a",
+                "isLocal": False,
+                "shareable": True,
+                "connection": {"state": "connected"},
+            },
+        ],
+        "agents": [
+            {"mail_instance_id": "inst-a", "agent_id": "1", "name": "Alpha", "isLocal": True, "shareable": True, "running": True, "act_state": "work"},
+            {"mail_instance_id": "inst-a", "agent_id": "2", "name": "Beta", "isLocal": True, "shareable": True, "running": True, "act_state": "wait"},
+            {"mail_instance_id": "inst-b", "agent_id": "3", "name": "Gamma", "isLocal": False, "shareable": True, "running": True, "act_state": "work"},
+            {"mail_instance_id": "inst-b", "agent_id": "4", "name": "Delta", "isLocal": False, "shareable": True, "running": True, "act_state": "wait"},
+            {"mail_instance_id": "inst-b", "agent_id": "5", "name": "Epsilon", "isLocal": False, "shareable": True, "running": True, "act_state": "wait"},
+            {"mail_instance_id": "inst-b", "agent_id": "6", "name": "Zeta", "isLocal": False, "shareable": True, "running": True, "act_state": "wait"},
+            {"mail_instance_id": "inst-b", "agent_id": "7", "name": "Eta", "isLocal": False, "shareable": True, "running": True, "act_state": "wait"},
+        ],
+        "messages": [],
+    }
+
+    network_core_js = """
+    (function(root){
+      root.OrreryNetworkCore = {
+        defaults: { NSIZE: 13, L: 110, LWMUL: 1, KR: 2600, GR: 0.012, KS: 0.012 },
+        parameters: [],
+        summarizeAgentCounts(localAgents, peerSnapshot){
+          return {
+            multiMachine: true,
+            totalWorking: 2,
+            totalWaiting: 5,
+            groups: [
+              { isLocal: true, working: 1, waiting: 1 },
+              { isLocal: false, working: 1, waiting: 4 },
+            ],
+          };
+        },
+        createDefs(){},
+        buildElements(){ return { node: new Map(), edge: [], badge: [] }; },
+        step(){ return 0.05; },
+        separateNodes(){ return 0.05; },
+        paint(){},
+        fit(){ return { k: 1, vx: 0, vy: 0 }; },
+      };
+    })(window);
+    """
+
+    network_node_js = "window.OrreryNetworkNode = { render(){ return document.createElementNS('http://www.w3.org/2000/svg', 'g'); } };\n"
+
+    ready_event = threading.Event()
+    loop_holder: dict = {}
+
+    def server_thread():
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        loop_holder["loop"] = loop
+
+        async def start():
+            async def dash_agents(_r):
+                return web.json_response({"ok": True, "agents": local_agents})
+
+            async def dash_peer_snapshot(_r):
+                return web.json_response(peer_snapshot)
+
+            async def dash_peer_style(_r):
+                return web.json_response({"configured": False, "machine": None, "style": None, "auto_style": None})
+
+            async def dash_graph(_r):
+                return web.json_response({"nodes": local_agents, "links": [], "spawn": []})
+
+            async def dash_messages(_r):
+                return web.json_response({"messages": []})
+
+            async def dash_annotations(_r):
+                return web.json_response({"annotations": {}})
+
+            async def dash_version(_r):
+                return web.json_response({"ok": True, "api": 36})
+
+            async def dash_css(_r):
+                return web.Response(text="/* css */\n", content_type="text/css")
+
+            async def dash_local_makers(_r):
+                return web.Response(text="window.OrreryLocalModelMakers = window.OrreryLocalModelMakers || {};\n", content_type="application/javascript")
+
+            async def dash_network_node(_r):
+                return web.Response(text=network_node_js, content_type="application/javascript")
+
+            async def dash_network_core(_r):
+                return web.Response(text=network_core_js, content_type="application/javascript")
+
+            dash_app = web.Application()
+            dash_app.router.add_get("/api/agents", dash_agents)
+            dash_app.router.add_get("/api/peer-snapshot", dash_peer_snapshot)
+            dash_app.router.add_get("/api/peer-style", dash_peer_style)
+            dash_app.router.add_get("/api/graph", dash_graph)
+            dash_app.router.add_get("/api/messages-since", dash_messages)
+            dash_app.router.add_get("/api/annotations", dash_annotations)
+            dash_app.router.add_get("/api/version", dash_version)
+            dash_app.router.add_get("/network_graph.css", dash_css)
+            dash_app.router.add_get("/local_model_makers.js", dash_local_makers)
+            dash_app.router.add_get("/network_node.js", dash_network_node)
+            dash_app.router.add_get("/network_core.js", dash_network_core)
+            dash_runner = web.AppRunner(dash_app, access_log=None)
+            await dash_runner.setup()
+            dash_site = web.TCPSite(dash_runner, "127.0.0.1", 0)
+            await dash_site.start()
+            dash_port = dash_site._server.sockets[0].getsockname()[1]
+
+            monkeypatch.setattr(ob, "DASHBOARD_URL", f"http://127.0.0.1:{dash_port}")
+            monkeypatch.setattr(ob, "TELEMETRY_STATIC_TIMEOUT", 15.0)
+            prefs_file = tmp_path / "prefs-startup.json"
+            orig_read_prefs = ob.read_prefs
+            orig_write_prefs = ob.write_prefs
+            orig_prefs_response = ob.prefs_response
+            monkeypatch.setattr(ob, "PREFS_PATH", prefs_file)
+            monkeypatch.setattr(ob, "read_prefs", lambda _p=prefs_file: orig_read_prefs(prefs_file))
+            monkeypatch.setattr(ob, "write_prefs", lambda v: orig_write_prefs(v, prefs_file))
+            monkeypatch.setattr(ob, "prefs_response", lambda: orig_prefs_response(prefs_file))
+
+            backend_app = ob.create_app("tmux")
+            backend_app.cleanup_ctx.clear()
+            backend_app[ob.HTTP_SESSION_KEY] = ClientSession()
+            backend_runner = web.AppRunner(backend_app, access_log=None)
+            await backend_runner.setup()
+            backend_site = web.TCPSite(backend_runner, "127.0.0.1", 0)
+            await backend_site.start()
+            loop_holder["backend_port"] = backend_site._server.sockets[0].getsockname()[1]
+            loop_holder["stop"] = (backend_app, backend_runner, dash_runner)
+            ready_event.set()
+
+        loop.run_until_complete(start())
+        try:
+            loop.run_forever()
+        finally:
+            backend_app, backend_runner, dash_runner = loop_holder["stop"]
+            loop.run_until_complete(backend_app[ob.HTTP_SESSION_KEY].close())
+            loop.run_until_complete(backend_runner.cleanup())
+            loop.run_until_complete(dash_runner.cleanup())
+            loop.close()
+
+    t = threading.Thread(target=server_thread, daemon=True)
+    t.start()
+    assert ready_event.wait(timeout=10)
+    base_url = f"http://127.0.0.1:{loop_holder['backend_port']}"
+
+    cdp_port = _free_port()
+    user_dir = tempfile.mkdtemp(prefix="orrery-startup-counts-")
+    proc = subprocess.Popen(
+        [
+            CHROMIUM,
+            "--headless=new",
+            "--disable-gpu",
+            "--no-sandbox",
+            f"--remote-debugging-port={cdp_port}",
+            f"--user-data-dir={user_dir}",
+            "--window-size=1280,820",
+            "about:blank",
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    ws_url = None
+    deadline = time.time() + 15
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{cdp_port}/json", timeout=1) as resp:
+                targets = json.loads(resp.read().decode("utf-8"))
+                page = next((item for item in targets if item.get("type") == "page" and item.get("webSocketDebuggerUrl")), None)
+                if page:
+                    ws_url = page["webSocketDebuggerUrl"]
+                    break
+        except Exception:
+            time.sleep(0.15)
+    assert ws_url
+
+    cdp = _MiniCDP(ws_url)
+    cdp.call("Page.enable")
+    cdp.call("Runtime.enable")
+    try:
+        # Focus mode (peer) startup WITHOUT opening Settings.
+        cdp.call("Page.navigate", url=f"{base_url}/cockpit.html")
+        time.sleep(0.3)
+        deadline = time.time() + 15
+        focus_state = None
+        while time.time() < deadline:
+            ready = cdp.eval(
+                "document.readyState !== 'loading' && Boolean(window.OC && window.OrreryRail)"
+            )
+            if ready:
+                focus_state = cdp.eval(
+                    "({"
+                    "core: Boolean(window.OrreryNetworkCore),"
+                    "mode: window.OC?.miniView?.()?.mode,"
+                    "peerEnabled: Boolean(window.OrreryPeerFixture?.isEnabled?.()),"
+                    "settingsOpen: Boolean(document.getElementById('settingsPopover')?.matches(':popover-open')),"
+                    "work: document.getElementById('crewWork')?.textContent,"
+                    "wait: document.getElementById('crewWait')?.textContent"
+                    "})"
+                )
+                if (
+                    focus_state
+                    and focus_state.get("core") is True
+                    and focus_state.get("peerEnabled") is True
+                    and focus_state.get("work") == "2"
+                    and focus_state.get("wait") == "5"
+                ):
+                    break
+            time.sleep(0.1)
+        else:
+            raise AssertionError(f"Focus startup counts did not update: {focus_state}")
+        assert focus_state["mode"] == "network"
+        assert focus_state["settingsOpen"] is False
+
+        # Hierarchy mode (orrery) startup WITHOUT opening Settings.
+        cdp.eval(
+            """(async () => {
+              localStorage.setItem('oc-mini-view', 'orrery');
+              await fetch('/telemetry/prefs', {
+                method: 'PUT',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({set: {'oc-mini-view': 'orrery'}}),
+              });
+            })()"""
+        )
+        cdp.call("Page.navigate", url=f"{base_url}/cockpit.html")
+        time.sleep(0.3)
+        deadline = time.time() + 15
+        hierarchy_state = None
+        while time.time() < deadline:
+            ready = cdp.eval(
+                "document.readyState !== 'loading' && Boolean(window.OC && window.OrreryRail)"
+            )
+            if ready:
+                hierarchy_state = cdp.eval(
+                    "({"
+                    "core: Boolean(window.OrreryNetworkCore),"
+                    "mode: window.OC?.miniView?.()?.mode,"
+                    "settingsOpen: Boolean(document.getElementById('settingsPopover')?.matches(':popover-open')),"
+                    "work: document.getElementById('crewWork')?.textContent,"
+                    "wait: document.getElementById('crewWait')?.textContent"
+                    "})"
+                )
+                if (
+                    hierarchy_state
+                    and hierarchy_state.get("core") is True
+                    and hierarchy_state.get("mode") == "orrery"
+                    and hierarchy_state.get("work") == "2"
+                    and hierarchy_state.get("wait") == "5"
+                ):
+                    break
+            time.sleep(0.1)
+        else:
+            raise AssertionError(f"Hierarchy startup counts did not update: {hierarchy_state}")
+        assert hierarchy_state["settingsOpen"] is False
     finally:
         cdp.close()
         proc.terminate()
