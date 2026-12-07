@@ -418,9 +418,21 @@
     border-right-color:var(--peer-ring-color,var(--cloud-ink,#68b6d6));
     box-shadow:0 0 0 1px color-mix(in srgb,var(--peer-ring-color,var(--cloud-ink,#68b6d6)) calc(var(--decode-glow,.28) * 100%),transparent),0 0 6px color-mix(in srgb,var(--peer-ring-color,var(--cloud-ink,#68b6d6)) calc(var(--decode-glow,.28) * 100%),transparent);
   }
+  :is(body.peer-multimachine-active .agent:not(.peer-agent):not(.past),.agent:not(.peer-agent):not(.past)[data-multimachine-local="1"]) > .medal .ring{
+    border-color:color-mix(in srgb,var(--local-machine-color,var(--amber)) 55%,transparent);
+  }
+  :is(body.peer-multimachine-active .agent:not(.peer-agent):not(.past),.agent:not(.peer-agent):not(.past)[data-multimachine-local="1"]).sel > .medal .ring{
+    border-color:var(--amber);
+  }
+  :is(body.peer-multimachine-active .agent:not(.peer-agent):not(.past),.agent:not(.peer-agent):not(.past)[data-multimachine-local="1"]):is(.working,[data-folded-working]) > .medal .roster-motion-ring{
+    border-top-color:var(--local-machine-color,var(--amber));
+    border-right-color:var(--local-machine-color,var(--amber));
+    box-shadow:0 0 0 1px color-mix(in srgb,var(--local-machine-color,var(--amber)) calc(var(--decode-glow,.28) * 100%),transparent),0 0 6px color-mix(in srgb,var(--local-machine-color,var(--amber)) calc(var(--decode-glow,.28) * 100%),transparent);
+  }
   @media (prefers-reduced-motion:reduce){
     .agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring,
-    .agent.peer-agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{
+    .agent.peer-agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring,
+    :is(body.peer-multimachine-active .agent:not(.peer-agent):not(.past),.agent:not(.peer-agent):not(.past)[data-multimachine-local="1"]):is(.working,[data-folded-working]) > .medal .roster-motion-ring{
       animation-play-state:paused;box-shadow:none;
     }
   }
@@ -832,6 +844,15 @@
   .agent-detail-meter{flex:1;height:4px;border-radius:3px;overflow:hidden;background:rgb(var(--theme-accent-rgb) / .18)}
   .agent-detail-meter i{display:block;height:100%;border-radius:3px;background:var(--amber)}
   .agent-detail-meter.hot i{background:var(--theme-status-alert,#d2685e)}
+  :is(body.peer-multimachine-active .agent:not(.peer-agent):not(.past),.agent:not(.peer-agent):not(.past)[data-multimachine-local="1"]) .agent-detail-meter{
+    background:color-mix(in srgb,var(--local-machine-color,var(--amber)) 18%,transparent);
+  }
+  :is(body.peer-multimachine-active .agent:not(.peer-agent):not(.past),.agent:not(.peer-agent):not(.past)[data-multimachine-local="1"]) .agent-detail-meter i{
+    background:var(--local-machine-color,var(--amber));
+  }
+  :is(body.peer-multimachine-active .agent:not(.peer-agent):not(.past),.agent:not(.peer-agent):not(.past)[data-multimachine-local="1"]) .agent-detail-meter.hot i{
+    background:var(--theme-status-alert,#d2685e);
+  }
   @media(max-width:360px){
     .agent-detail-permissions .agent-detail-item+.agent-detail-item{padding-left:0;border-left:0}
   }
@@ -1873,8 +1894,55 @@
   html :is(.miniorrery,.planetarium-svg) .orrery-agent.peer-agent[data-peer-remote="1"].is-remote .peer-remote-active-halo{
     stroke:color-mix(in srgb,var(--peer-ring-color,var(--cloud-ink,#68b6d6)) 45%,transparent);
   }
+  html :is(.miniorrery,.planetarium-svg) .orrery-agent[data-multimachine-local="1"] .mini-lineage-ring,
+  html :is(.miniorrery,.planetarium-svg) .orrery-agent.peer-agent[data-multimachine-local="1"] .peer-agent-ring{
+    stroke:color-mix(in srgb,var(--machine-color,var(--peer-ring-color,var(--local-machine-color,var(--amber,#f2b65a)))) 65%,transparent);
+  }
+  html :is(.miniorrery,.planetarium-svg) .orrery-agent[data-multimachine-local="1"].is-network-focus .mini-lineage-ring,
+  html :is(.miniorrery,.planetarium-svg) .orrery-agent.peer-agent[data-multimachine-local="1"].is-peer-selected .peer-agent-ring{
+    stroke:var(--amber,#f2b65a);stroke-width:2.6;
+  }
+  html :is(.miniorrery,.planetarium-svg) .orrery-agent[data-multimachine-local="1"] .orrery-motion-ring,
+  html :is(.miniorrery,.planetarium-svg) .orrery-agent.peer-agent[data-multimachine-local="1"] .orrery-motion-ring{
+    stroke:var(--machine-color,var(--peer-ring-color,var(--local-machine-color,var(--amber,#f2b65a))));
+  }
+  html :is(.miniorrery,.planetarium-svg) .orrery-agent[data-multimachine-local="1"].is-working .orrery-motion-ring,
+  html :is(.miniorrery,.planetarium-svg) .orrery-agent[data-multimachine-local="1"].is-working[data-decode-rate] .orrery-motion-ring,
+  html :is(.miniorrery,.planetarium-svg) .orrery-agent.peer-agent[data-multimachine-local="1"].is-working .orrery-motion-ring,
+  html :is(.miniorrery,.planetarium-svg) .orrery-agent.peer-agent[data-multimachine-local="1"].is-working[data-decode-rate] .orrery-motion-ring{
+    opacity:.98;
+    filter:drop-shadow(0 0 calc(var(--decode-glow,.28) * 14px) color-mix(in srgb,var(--machine-color,var(--peer-ring-color,var(--local-machine-color,var(--amber,#f2b65a)))) 85%,transparent));
+  }
+  html :is(#net,.miniorrery.telemetry-physics) .node[data-multimachine-local="1"] .ring{
+    stroke:color-mix(in srgb,var(--machine-color,var(--local-machine-color,var(--amber,#f2b65a))) 55%,transparent);
+  }
+  html :is(#net,.miniorrery.telemetry-physics) .node[data-multimachine-local="1"].selnode .ring{
+    stroke:var(--amber,#f2b65a);stroke-width:2.6;
+  }
+  html :is(#net,.miniorrery.telemetry-physics) .node[data-multimachine-local="1"] .motion-ring{
+    stroke:var(--machine-color,var(--local-machine-color,var(--amber,#f2b65a)));
+  }
+  html :is(#net,.miniorrery.telemetry-physics) .node[data-multimachine-local="1"]:is(.working,.act-work) .motion-ring{
+    opacity:.98;
+    filter:drop-shadow(0 0 calc(var(--decode-glow,.28) * 14px) color-mix(in srgb,var(--machine-color,var(--local-machine-color,var(--amber,#f2b65a))) 85%,transparent));
+  }
+  html :is(#net,.miniorrery.telemetry-physics) .node[data-multimachine-local="1"] .ctx-arc:not(.ctx-low){
+    stroke:var(--machine-color,var(--local-machine-color,var(--amber,#f2b65a)));
+  }
+  html :is(#net,.miniorrery.telemetry-physics) .node[data-multimachine-local="1"] .ctx-arc-glow:not(.ctx-low){
+    stroke:color-mix(in srgb,var(--machine-color,var(--local-machine-color,var(--amber,#f2b65a))) 45%,transparent);
+    filter:drop-shadow(0 0 4px color-mix(in srgb,var(--machine-color,var(--local-machine-color,var(--amber,#f2b65a))) 65%,transparent));
+  }
+  html :is(#net,.miniorrery.telemetry-physics) .node[data-multimachine-local="1"] .prole{
+    stroke:color-mix(in srgb,var(--machine-color,var(--local-machine-color,var(--amber,#f2b65a))) 42%,transparent);
+    stroke-width:1.1;
+    opacity:.55;
+  }
   @media (prefers-reduced-motion:reduce){
-    html :is(.miniorrery,.planetarium-svg) .orrery-agent.peer-agent[data-peer-remote="1"].is-working .orrery-motion-ring{
+    html :is(.miniorrery,.planetarium-svg) .orrery-agent.peer-agent[data-peer-remote="1"].is-working .orrery-motion-ring,
+    html :is(.miniorrery,.planetarium-svg) .orrery-agent[data-multimachine-local="1"].is-working .orrery-motion-ring,
+    html :is(.miniorrery,.planetarium-svg) .orrery-agent.peer-agent[data-multimachine-local="1"].is-working .orrery-motion-ring,
+    html :is(#net,.miniorrery.telemetry-physics) .node[data-multimachine-local="1"]:is(.working,.act-work) .motion-ring{
       animation-play-state:paused;filter:none;
     }
   }
@@ -7582,14 +7650,19 @@ function paintProviderLogo(logo,agent){
   }
   return {provider,local};
 }
-function paintAgentPortrait(face,name){
+function paintAgentPortrait(face,name,rosterOverride=null){
   const remote=remoteTabs.get(name);
-  const portraitName=remote?remote.name:String(name||'').replace(/@.*$/,'');
+  const portraitName=remote?remote.name:stripPeerSuffix(name);
   setText(face.querySelector('.ini'),portraitName[0]||'?');
   const img=face.querySelector('img');
   const src=remote
-    ?'/telemetry/peer-relay/'+encodeURIComponent(remote.machine)+'/view/portrait?name='+encodeURIComponent(remote.name)
-    :'/telemetry/portrait?v=4&name='+encodeURIComponent(portraitName)+'&hi=1';
+    ?remotePortraitUrl(remote.machine,remote.name)
+    :portraitUrlForParty(rosterOverride||name,null,{v:4,hi:true});
+  if(!src){
+    img.style.display='none';
+    img.removeAttribute('src');
+    return;
+  }
   if(img.getAttribute('src')!==src){img.style.display='';img.src=src;img.onerror=()=>{img.style.display='none';};}
 }
 function conversationAvatar(name,model,existing=null,rosterOverride=null){
@@ -7599,7 +7672,10 @@ function conversationAvatar(name,model,existing=null,rosterOverride=null){
   // A recorded model can belong to a different maker than today's roster.
   const identity=model?{...roster,provider:rosterIsLocal(roster)?'local':'',model,model_raw:model}:roster;
   const presentation=providerPresentation(identity);
-  const signature=JSON.stringify([name,presentation.provider?.asset,presentation.text,presentation.cls,Boolean(presentation.local)]);
+  const portraitSrc=remote
+    ?remotePortraitUrl(remote.machine,remote.name)
+    :portraitUrlForParty(rosterOverride||name,null,{v:4,hi:true});
+  const signature=JSON.stringify([name,presentation.provider?.asset,presentation.text,presentation.cls,Boolean(presentation.local),portraitSrc]);
   if(existing?.dataset.readerIdentity===signature)return existing;
   const avatar=existing||document.createElement('span');
   if(!existing){
@@ -7611,24 +7687,54 @@ function conversationAvatar(name,model,existing=null,rosterOverride=null){
     const logo=document.createElement('img');logo.className='provider-logo';logo.alt='';badge.appendChild(logo);
     const pill=document.createElement('span');pill.className='pill eng';pill.hidden=true;avatar.append(face,badge,pill);
   }
-  paintAgentPortrait(avatar.querySelector('.face'),name);
+  paintAgentPortrait(avatar.querySelector('.face'),name,rosterOverride);
   paintRosterProvider(avatar,identity);avatar.querySelector('.pill.eng').hidden=true;
   avatar.dataset.readerIdentity=signature;
   return avatar;
 }
-function conversationPeerAvatar(name,existing=null){
+function conversationPeerAvatar(name,existingOrModel=null,maybeExisting=null,maybeRoster=null){
+  if(!name)return null;
+  const hasModelArg=typeof existingOrModel==='string';
+  const model=hasModelArg?existingOrModel:'';
+  const existing=hasModelArg?maybeExisting:existingOrModel;
+  const explicitRoster=maybeRoster||null;
+  const snap=currentPeerSnapshotForPortrait();
   const at=typeof name==='string'?name.indexOf('@'):-1;
   if(at>0&&at<name.length-1){
-    const base=name.slice(0,at),machine=name.slice(at+1).toLowerCase();
-    const snap=window.OrreryPeerFixture?.getSnapshot?.()||window.OrreryPeerFixture?.visibleSnapshot?.()||window.OrreryPeerFixture?.snapshot?.();
-    const remote=Array.isArray(snap?.agents)?snap.agents.find(a=>a&&a.name===base&&
-      [a.machine_slug,a.machine_name,a.machine_id,a.mail_instance_id]
-        .some(v=>typeof v==='string'&&v.toLowerCase()===machine)):null;
-    if(!remote)return null;
-    return conversationAvatar(name,'',existing,remote);
+    const base=name.slice(0,at),machineRaw=name.slice(at+1).trim(),machine=machineRaw.toLowerCase();
+    const matchedMachine=findMachineInSnapshot(snap,machineRaw);
+    const remote=explicitRoster||(Array.isArray(snap?.agents)?snap.agents.find(a=>a&&stripPeerSuffix(a.name)===base&&
+      ([a.machine_slug,a.machine_name,a.machine_id,a.mail_instance_id,a.peer_label]
+        .some(v=>typeof v==='string'&&v.toLowerCase()===machine)||
+       (matchedMachine&&(a.machine_id===matchedMachine.id||a.mail_instance_id===matchedMachine.mail_instance_id)))):null);
+    if(matchedMachine?.isLocal===true||remote?.isLocal===true){
+      if(!currentAgentNamed(base))return null;
+      return conversationAvatar(base,model,existing);
+    }
+    if(remote||matchedMachine||remoteTabs.has(name)||PEER_SLUG_RE.test(machineRaw)){
+      const roster=remote||{
+        name:base,
+        qualified_name:name,
+        machine_slug:matchedMachine?.slug||machineRaw,
+        peer_label:matchedMachine?.peer_label,
+        machine_name:matchedMachine?.name||machineRaw,
+        isLocal:false,
+      };
+      return conversationAvatar(name,model,existing,roster);
+    }
+    return null;
   }
-  if(!currentAgentNamed(name))return null;
-  return conversationAvatar(name,'',existing);
+  if(currentAgentNamed(name))return conversationAvatar(name,model,existing);
+  if(explicitRoster&&explicitRoster.isLocal===false){
+    return conversationAvatar(name,model,existing,explicitRoster);
+  }
+  if(window.OrreryPeerFixture?.isEnabled?.()&&Array.isArray(snap?.agents)){
+    const remoteMatches=snap.agents.filter(a=>a&&a.isLocal===false&&stripPeerSuffix(a.name)===name);
+    if(remoteMatches.length===1){
+      return conversationAvatar(name,model,existing,remoteMatches[0]);
+    }
+  }
+  return null;
 }
 function paintPaneHeading(heading,session,status,active=false){
   if(!heading)return;
@@ -10298,6 +10404,7 @@ async function loadPeerStyle(force=false){
     const data=await response.json();
     peerStyleLoaded=true;
     peerStyleState=data;
+    syncLocalMachineColorVars();
     renderPeerMachinesSettings();
     return data;
   }catch(_){return peerStyleState;}
@@ -10321,6 +10428,22 @@ async function savePeerStyle(patch){
     }
     peerStyleLoaded=true;
     peerStyleState={...(peerStyleState||{}),configured:true,style:data.style,auto_style:data.auto_style||peerStyleState?.auto_style||null};
+    const nextLocalColor=parseHexColor(data.style?.color||data.auto_style?.color)?.hex||'';
+    let announced=false;
+    if(peerLatestSnapshot&&Array.isArray(peerLatestSnapshot.machines)){
+      const nextSnap={
+        ...peerLatestSnapshot,
+        machines:peerLatestSnapshot.machines.map(m=>m&&m.isLocal?{...m,color:nextLocalColor||undefined}:m),
+      };
+      peerLatestSnapshot=nextSnap;
+      if(window.OrreryPeerFixture?.isEnabled?.()){
+        announced=Boolean(window.OrreryPeerFixture.setLiveSnapshot?.(nextSnap));
+      }
+    }
+    syncLocalMachineColorVars();
+    if(!announced&&typeof document!=='undefined'){
+      document.dispatchEvent(new CustomEvent('oc:peer-preview-data',{detail:{reason:'peer_style'}}));
+    }
     if(status)status.textContent='';
     renderPeerMachinesSettings();
     await pollPeerSnapshot();
@@ -10329,6 +10452,49 @@ async function savePeerStyle(patch){
   }finally{
     peerStyleBusy=false;
   }
+}
+function resolveMultiMachineLocalStyle(){
+  const fixture=window.OrreryPeerFixture;
+  const vis=fixture&&typeof fixture.visibleSnapshot==='function'?fixture.visibleSnapshot():null;
+  const visMachines=Array.isArray(vis?.machines)?vis.machines.filter(m=>m&&m.shareable!==false):null;
+  const snapMachines=Array.isArray(peerLatestSnapshot?.machines)?peerLatestSnapshot.machines.filter(m=>m&&m.shareable!==false):null;
+  const multi=visMachines
+    ?visMachines.length>=2
+    :((!fixture||typeof fixture.isEnabled!=='function'||fixture.isEnabled())&&peerSnapshotConfigState==='configured'&&Boolean(snapMachines&&snapMachines.length>=2));
+  if(!multi)return {active:false,color:null};
+  const localMachine=(visMachines&&visMachines.find(m=>m&&m.isLocal))||(snapMachines&&snapMachines.find(m=>m&&m.isLocal))||null;
+  const styleColor=peerStyleState&&peerStyleState.style?peerStyleState.style.color:undefined;
+  const autoColor=peerStyleState&&peerStyleState.auto_style?peerStyleState.auto_style.color:undefined;
+  const rawColor=localMachine?.color||(styleColor!==undefined?(styleColor||autoColor):autoColor);
+  const parsed=parseHexColor(rawColor);
+  if(!parsed)return {active:true,color:null};
+  return {active:true,color:parsed};
+}
+function syncLocalMachineColorVars(){
+  if(typeof document==='undefined'||!document.documentElement)return null;
+  const info=resolveMultiMachineLocalStyle();
+  const root=document.documentElement;
+  const body=document.body;
+  if(info.active&&info.color){
+    root.style.setProperty('--local-machine-color',info.color.hex);
+    root.style.setProperty('--local-machine-rgb',info.color.rgb);
+    root.setAttribute('data-multimachine-local','1');
+    if(body){
+      body.classList.add('peer-multimachine-active');
+      body.style.setProperty('--local-machine-color',info.color.hex);
+      body.style.setProperty('--local-machine-rgb',info.color.rgb);
+    }
+  }else{
+    root.style.removeProperty('--local-machine-color');
+    root.style.removeProperty('--local-machine-rgb');
+    root.removeAttribute('data-multimachine-local');
+    if(body){
+      body.classList.remove('peer-multimachine-active');
+      body.style.removeProperty('--local-machine-color');
+      body.style.removeProperty('--local-machine-rgb');
+    }
+  }
+  return info;
 }
 function renderPeerMachinesSettings(){
   if(!peerMachinesHost)return;
@@ -10649,6 +10815,7 @@ async function pollPeerSnapshot(){
   if(!fixture.isEnabled()&&blocked){
     fixture.setLiveOnly?.(false);
     fixture.clearLiveSnapshot?.();
+    syncLocalMachineColorVars();
     renderPeerMachinesSettings();
     renderTelemetryPhysicsSettings();
     renderCrewCounts();
@@ -10669,6 +10836,7 @@ async function pollPeerSnapshot(){
         fixture.setLiveOnly?.(false);
         fixture.clearLiveSnapshot?.();
       }
+      syncLocalMachineColorVars();
       renderPeerMachinesSettings();
       renderTelemetryPhysicsSettings();
       renderCrewCounts();
@@ -10688,6 +10856,7 @@ async function pollPeerSnapshot(){
       if(!fixture.isEnabled()){
         fixture.setLiveOnly?.(false);
         fixture.clearLiveSnapshot?.();
+        syncLocalMachineColorVars();
         renderPeerMachinesSettings();
         renderTelemetryPhysicsSettings();
         renderCrewCounts();
@@ -10698,6 +10867,7 @@ async function pollPeerSnapshot(){
         fixture.setLiveSnapshot?.(data);
       }
       if(!peerStyleLoaded)void loadPeerStyle();
+      syncLocalMachineColorVars();
       renderPeerMachinesSettings();
       renderTelemetryPhysicsSettings();
       renderCrewCounts();
@@ -10713,6 +10883,7 @@ async function pollPeerSnapshot(){
       }
       fixture.setLiveOnly?.(false);
       fixture.clearLiveSnapshot?.();
+      syncLocalMachineColorVars();
       renderPeerMachinesSettings();
       renderTelemetryPhysicsSettings();
       renderCrewCounts();
@@ -10721,6 +10892,7 @@ async function pollPeerSnapshot(){
       peerLatestSnapshot=null;
       fixture.setLiveOnly?.(false);
       fixture.clearLiveSnapshot?.();
+      syncLocalMachineColorVars();
       renderPeerMachinesSettings();
       renderTelemetryPhysicsSettings();
       renderCrewCounts();
@@ -10771,8 +10943,96 @@ function remoteTabKeyOf(agent,machine=null){
   const meta=remoteMachineRecordFor(agent,machine);
   return base&&meta.slug?`${base}@${meta.slug}`:'';
 }
-function remotePortraitUrl(tab){
-  return '/telemetry/peer-relay/'+encodeURIComponent(tab.machine)+'/view/portrait?name='+encodeURIComponent(tab.name);
+const PEER_SLUG_RE=/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+function stripPeerSuffix(name){
+  return String(name||'').replace(/@[^@\s]+$/,'').trim();
+}
+function localPortraitUrl(name,options={}){
+  const baseName=stripPeerSuffix(name);
+  if(!baseName)return '';
+  const v=options?.v!=null?options.v:4;
+  const params=['v='+encodeURIComponent(String(v))];
+  if(options?.style)params.push('style='+encodeURIComponent(String(options.style)));
+  params.push('name='+encodeURIComponent(baseName));
+  if(options?.hi)params.push('hi=1');
+  return '/telemetry/portrait?'+params.join('&');
+}
+function remotePortraitUrl(peerSlugOrTab,agentName=''){
+  const isObj=peerSlugOrTab&&typeof peerSlugOrTab==='object';
+  const rawPeer=isObj?(peerSlugOrTab.machine||peerSlugOrTab.machineSlug||peerSlugOrTab.peerLabel||peerSlugOrTab.peer_label||peerSlugOrTab.slug||peerSlugOrTab.machine_slug||''):peerSlugOrTab;
+  const rawName=isObj?(peerSlugOrTab.name||agentName||''):agentName;
+  const peerSlug=String(rawPeer||'').trim();
+  const baseName=stripPeerSuffix(rawName);
+  if(!baseName||!PEER_SLUG_RE.test(peerSlug))return '';
+  return '/telemetry/peer-relay/'+encodeURIComponent(peerSlug)+'/view/portrait?name='+encodeURIComponent(baseName);
+}
+function currentPeerSnapshotForPortrait(){
+  return window.OrreryPeerFixture?.getSnapshot?.()||window.OrreryPeerFixture?.visibleSnapshot?.()||window.OrreryPeerFixture?.snapshot?.()||peerLatestSnapshot||null;
+}
+function findMachineInSnapshot(snap,key){
+  const lower=String(key||'').trim().toLowerCase();
+  if(!lower||!Array.isArray(snap?.machines))return null;
+  return snap.machines.find(m=>m&&[m.peer_label,m.slug,m.name,m.id,m.mail_instance_id,m.peer_id]
+    .some(v=>typeof v==='string'&&v.trim().toLowerCase()===lower))||null;
+}
+function portraitUrlForParty(partyOrName,machineOrOptions=null,maybeOptions=null){
+  let opts=maybeOptions;
+  let machine=machineOrOptions;
+  if(!opts&&machineOrOptions&&typeof machineOrOptions==='object'&&
+     ('v' in machineOrOptions||'hi' in machineOrOptions||'style' in machineOrOptions)&&
+     !('slug' in machineOrOptions)&&!('isLocal' in machineOrOptions)&&!('id' in machineOrOptions)&&!('mail_instance_id' in machineOrOptions)&&!('peer_label' in machineOrOptions)){
+    opts=machineOrOptions;
+    machine=null;
+  }
+  opts=opts||{};
+  const isObj=partyOrName&&typeof partyOrName==='object';
+  const rawName=isObj?(partyOrName.name||partyOrName.rawName||partyOrName.qualified_name||''):String(partyOrName||'');
+  const baseName=stripPeerSuffix(rawName);
+  if(!baseName)return '';
+  let machineSuffix='';
+  const at=rawName.indexOf('@');
+  if(at>0&&at<rawName.length-1)machineSuffix=rawName.slice(at+1).trim();
+
+  const snap=currentPeerSnapshotForPortrait();
+  let resolvedMachine=machine&&typeof machine==='object'?machine:null;
+  if(!resolvedMachine&&typeof machine==='string'&&machine.trim()){
+    resolvedMachine=findMachineInSnapshot(snap,machine)||{slug:machine.trim(),isLocal:false};
+  }
+  if(!resolvedMachine&&isObj){
+    const mKey=partyOrName.machine_id||partyOrName.machineId||partyOrName.mail_instance_id||partyOrName.machine_slug||partyOrName.machineSlug||partyOrName.peer_label||partyOrName.peerLabel||partyOrName.machine_name||partyOrName.machineName||machineSuffix;
+    if(mKey)resolvedMachine=findMachineInSnapshot(snap,mKey);
+  }
+  if(!resolvedMachine&&machineSuffix){
+    const tab=remoteTabs.get(rawName);
+    if(tab){
+      const relay=remotePortraitUrl(tab.machine,tab.name||baseName);
+      if(relay)return relay;
+    }
+    resolvedMachine=findMachineInSnapshot(snap,machineSuffix);
+  }
+
+  let isRemote=false;
+  if(isObj&&typeof partyOrName.isLocal==='boolean'){
+    isRemote=!partyOrName.isLocal;
+  }else if(isObj&&partyOrName.raw&&typeof partyOrName.raw.isLocal==='boolean'){
+    isRemote=!partyOrName.raw.isLocal;
+  }else if(resolvedMachine&&typeof resolvedMachine.isLocal==='boolean'){
+    isRemote=!resolvedMachine.isLocal;
+  }else if(machineSuffix){
+    isRemote=true;
+  }
+  if(!isRemote){
+    return localPortraitUrl(baseName,opts);
+  }
+  const rawPeer=isObj?(
+    resolvedMachine?.peer_label||resolvedMachine?.slug||
+    partyOrName.peerLabel||partyOrName.peer_label||partyOrName.machineSlug||partyOrName.machine_slug||
+    resolvedMachine?.name||partyOrName.machineName||partyOrName.machine_name||
+    machineSuffix||resolvedMachine?.id||partyOrName.machineId||partyOrName.machine_id||''
+  ):(
+    resolvedMachine?.peer_label||resolvedMachine?.slug||resolvedMachine?.name||machineSuffix||resolvedMachine?.id||''
+  );
+  return remotePortraitUrl(rawPeer,baseName);
 }
 function remoteProgramFor(tab){
   const rec=tab?.agent||{};
@@ -11238,6 +11498,7 @@ function syncPeerPreviewAttr(){
 syncPeerPreviewAttr();
 function syncPeerAgentsRoster(localList){
   syncPeerPreviewAttr();
+  syncLocalMachineColorVars();
   if(peerAgentsRenderer&&typeof peerAgentsRenderer.render==='function'){
     const locals=Array.isArray(localList)?localList:currentAgents;
     peerAgentsRenderer.render({localAgents:locals,rosterEl,beforeNode:rosterPast});
@@ -11318,6 +11579,7 @@ window.OC=Object.freeze({
   bindMiniAgentDetail:node=>bindAgentDetail(node,true),syncMiniAgentDetail,
   railPositions,railMoveRows,railArrive,railRevealRows,
   renderPeerAvatar:conversationPeerAvatar,configureReaderAgentButton,
+  remotePortraitUrl,portraitUrlForParty,
   lineageHue,                       // Map: agent name -> lineage hex
   get lineageParent(){return lineageParent;},  // Map: child -> parent
   agents:()=>currentAgents,
@@ -11330,6 +11592,7 @@ window.OC=Object.freeze({
     enabled:()=>Boolean(window.OrreryPeerFixture?.isEnabled()),
     prefs:()=>window.OrreryPeerFixture?.getPreferences()||null,
     snapshot:()=>window.OrreryPeerFixture?.visibleSnapshot()||null,
+    localMachineStyle:()=>resolveMultiMachineLocalStyle(),
     hasLiveLocalAgents:()=>peerHasLiveLocalAgents(),
     localMachineName:(fallback='Studio')=>peerLocalMachineName(fallback),
     rosterHost:()=>rosterEl,
@@ -14459,7 +14722,9 @@ const promptRecipients=OrreryPromptRecipients.mount({
   onVisibilityChange:saveDraft,
   portrait:name=>{
     const image=document.createElement('img');image.className='prompt-ava';image.alt='';
-    image.src='/telemetry/portrait?v=3&name='+encodeURIComponent(name);
+    const src=portraitUrlForParty(name,null,{v:3});
+    if(src)image.src=src;
+    image.onerror=()=>{image.style.display='none';};
     return image;
   },
   getAgents:()=>currentAgents,

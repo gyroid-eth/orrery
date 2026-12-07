@@ -174,7 +174,17 @@
     '}',
     '@media (prefers-reduced-motion:reduce){',
     '  .agent.peer-agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{animation-play-state:paused;box-shadow:none;}',
+    '  :is(body.peer-multimachine-active .agent:not(.peer-agent):not(.past),.agent:not(.peer-agent):not(.past)[data-multimachine-local="1"]):is(.working,[data-folded-working]) > .medal .roster-motion-ring{animation-play-state:paused;box-shadow:none;}',
     '}',
+    ':is(body.peer-multimachine-active .agent:not(.peer-agent):not(.past),.agent:not(.peer-agent):not(.past)[data-multimachine-local="1"]) > .medal .ring{border-color:color-mix(in srgb,var(--local-machine-color,var(--amber,#f2b65a)) 55%,transparent);}',
+    ':is(body.peer-multimachine-active .agent:not(.peer-agent):not(.past),.agent:not(.peer-agent):not(.past)[data-multimachine-local="1"]).sel > .medal .ring{border-color:var(--amber,#f2b65a);}',
+    ':is(body.peer-multimachine-active .agent:not(.peer-agent):not(.past),.agent:not(.peer-agent):not(.past)[data-multimachine-local="1"]):is(.working,[data-folded-working]) > .medal .roster-motion-ring{',
+    '  border-top-color:var(--local-machine-color,var(--amber,#f2b65a));border-right-color:var(--local-machine-color,var(--amber,#f2b65a));',
+    '  box-shadow:0 0 0 1px color-mix(in srgb,var(--local-machine-color,var(--amber,#f2b65a)) calc(var(--decode-glow,.28) * 100%),transparent),0 0 6px color-mix(in srgb,var(--local-machine-color,var(--amber,#f2b65a)) calc(var(--decode-glow,.28) * 100%),transparent);',
+    '}',
+    ':is(body.peer-multimachine-active .agent:not(.peer-agent):not(.past),.agent:not(.peer-agent):not(.past)[data-multimachine-local="1"]) .agent-detail-meter{background:color-mix(in srgb,var(--local-machine-color,var(--amber,#f2b65a)) 18%,transparent);}',
+    ':is(body.peer-multimachine-active .agent:not(.peer-agent):not(.past),.agent:not(.peer-agent):not(.past)[data-multimachine-local="1"]) .agent-detail-meter i{background:var(--local-machine-color,var(--amber,#f2b65a));}',
+    ':is(body.peer-multimachine-active .agent:not(.peer-agent):not(.past),.agent:not(.peer-agent):not(.past)[data-multimachine-local="1"]) .agent-detail-meter.hot i{background:var(--theme-status-alert,#d2685e);}',
     '.agent.peer-agent > .medal .face{',
     '  position:absolute;inset:0;border-radius:50%;overflow:hidden;display:grid;place-items:center;',
     '  font-family:var(--serif,Georgia,serif);font-size:15px;font-weight:500;',
@@ -684,12 +694,19 @@
     var localMachine = null;
     var remoteToneIdx = 0;
 
+    var seenMachineIds = Object.create(null);
+    var shareableMachineCount = 0;
+
     var sourceMachines = Array.isArray(snapshot.machines) ? snapshot.machines : [];
     for(var m = 0; m < sourceMachines.length; m++){
       var machine = sourceMachines[m];
       if(!machine || machine.shareable === false) continue;
       var primaryId = String(machine.mail_instance_id || machine.id || '');
       if(!primaryId) continue;
+      if(!seenMachineIds[primaryId]){
+        seenMachineIds[primaryId] = true;
+        shareableMachineCount++;
+      }
       machinesById[primaryId] = machine;
       if(machine.id) machinesById[String(machine.id)] = machine;
       if(machine.mail_instance_id) machinesById[String(machine.mail_instance_id)] = machine;
@@ -890,6 +907,7 @@
       machineGroups: machineGroups,
       collisions: collisions,
       localMachine: localMachine,
+      machineCount: shareableMachineCount,
       localBadgeAlways: Boolean(preferences && preferences.localBadge === 'always'),
     };
   }
@@ -1078,13 +1096,39 @@
     setAttr(portrait, 'alt', '');
     setAttr(portrait, 'referrerpolicy', 'no-referrer');
     portrait.referrerPolicy = 'no-referrer';
-    var portraitSrc = '/telemetry/portrait?v=4&name=' + encodeURIComponent(baseName) + '&hi=1';
-    setAttr(portrait, 'src', portraitSrc);
-    portrait.src = portraitSrc;
-    portrait.onerror = function(){
+    var portraitSrc = '';
+    if(root && root.OC && typeof root.OC.portraitUrlForParty === 'function'){
+      portraitSrc = root.OC.portraitUrlForParty(
+        agent,
+        {
+          slug: agent.machineSlug,
+          peer_label: agent.peerLabel,
+          name: agent.machineName,
+          id: agent.machineId,
+          mail_instance_id: agent.machineId,
+          isLocal: false,
+        },
+        { v: 4, hi: true }
+      );
+    }else if(root && root.OC && typeof root.OC.remotePortraitUrl === 'function'){
+      portraitSrc = root.OC.remotePortraitUrl(
+        agent.peerLabel || agent.machineSlug || agent.machineName || agent.machineId,
+        baseName
+      ) || ('/telemetry/portrait?v=4&name=' + encodeURIComponent(baseName) + '&hi=1');
+    }else{
+      portraitSrc = '/telemetry/portrait?v=4&name=' + encodeURIComponent(baseName) + '&hi=1';
+    }
+    if(portraitSrc){
+      setAttr(portrait, 'src', portraitSrc);
+      portrait.src = portraitSrc;
+      portrait.onerror = function(){
+        if(portrait.style) portrait.style.display = 'none';
+        setHidden(portrait, true);
+      };
+    }else{
       if(portrait.style) portrait.style.display = 'none';
       setHidden(portrait, true);
-    };
+    }
     face.appendChild(portrait);
     medal.appendChild(face);
 
@@ -1354,6 +1398,7 @@
       agent.ctxUsed == null ? '' : String(agent.ctxUsed),
       agent.machineId,
       agent.machineSlug || '',
+      agent.peerLabel || '',
       agent.machineName,
       maskText(agent.machineName),
       agent.machineColor || '',
@@ -1467,9 +1512,63 @@
     }
   }
 
+  function clearLocalMachineStyling(rosterEl){
+    if(!rosterEl || typeof rosterEl.querySelectorAll !== 'function') return;
+    var rows = rosterEl.querySelectorAll('.agent[data-multimachine-local="1"]');
+    for(var i = 0; i < rows.length; i++){
+      var row = rows[i];
+      if(!row) continue;
+      if(typeof row.removeAttribute === 'function') row.removeAttribute('data-multimachine-local');
+      if(row.style && typeof row.style.removeProperty === 'function'){
+        row.style.removeProperty('--local-machine-color');
+        row.style.removeProperty('--local-machine-rgb');
+      }
+    }
+    var doc = docOf(rosterEl);
+    if(doc && doc.body && doc.body.classList && typeof doc.body.classList.remove === 'function'){
+      doc.body.classList.remove('peer-multimachine-active');
+    }
+    if(doc && doc.body && doc.body.style && typeof doc.body.style.removeProperty === 'function'){
+      doc.body.style.removeProperty('--local-machine-color');
+      doc.body.style.removeProperty('--local-machine-rgb');
+    }
+  }
+
+  function applyLocalMachineStyling(rosterEl, model){
+    if(!rosterEl || typeof rosterEl.querySelectorAll !== 'function') return;
+    var localSafe = model && model.machineCount >= 2 ? safeCssColor(model.localMachine && model.localMachine.color) : '';
+    var localRgb = /^#[0-9a-f]{6}$/i.test(localSafe) ? hexToRgbChannels(localSafe) : '';
+    if(!localSafe || !localRgb){
+      clearLocalMachineStyling(rosterEl);
+      return;
+    }
+    var doc = docOf(rosterEl);
+    if(doc && doc.body){
+      if(doc.body.classList && typeof doc.body.classList.add === 'function'){
+        doc.body.classList.add('peer-multimachine-active');
+      }
+      if(doc.body.style && typeof doc.body.style.setProperty === 'function'){
+        doc.body.style.setProperty('--local-machine-color', localSafe);
+        doc.body.style.setProperty('--local-machine-rgb', localRgb);
+      }
+    }
+    var rows = rosterEl.querySelectorAll('.agent[data-name]');
+    for(var i = 0; i < rows.length; i++){
+      var row = rows[i];
+      if(!row || row.hasAttribute(REMOTE_ROW_ATTR) || row.hasAttribute(SYNTHETIC_ATTR)) continue;
+      if(row.classList && row.classList.contains('past')) continue;
+      setAttr(row, 'data-multimachine-local', '1');
+      if(row.style && typeof row.style.setProperty === 'function'){
+        row.style.setProperty('--local-machine-color', localSafe);
+        row.style.setProperty('--local-machine-rgb', localRgb);
+      }
+    }
+  }
+
   function clear(rosterEl){
     clearSyntheticRows(rosterEl);
     clearLocalBadges(rosterEl);
+    clearLocalMachineStyling(rosterEl);
     syncPinnedBoundary(rosterEl);
     if(rosterEl && rosterEl.ownerDocument) removeStyles(rosterEl.ownerDocument);
   }
@@ -1681,6 +1780,7 @@
     };
     renderInto(rosterEl, beforeNode, model, api, renderCtx);
     applyLocalBadges(rosterEl, model);
+    applyLocalMachineStyling(rosterEl, model);
     return model;
   }
 

@@ -48,6 +48,7 @@
         const isLocal=Boolean(machine.isLocal);
         return {
           label:String(machine.name||machine.slug||key),
+          slug:String(machine.peer_label||machine.slug||machine.name||key),
           glyph:String(machine.emoji||machine.glyph||(isLocal?'\u25C6':'\u25B2')),
           tone:normalizeCloudTone(machine.tone_token,isLocal,idx),
           color:parseHexColor(machine.color),
@@ -55,7 +56,7 @@
         };
       }
     }
-    return {label:key,glyph:'\u25B2',tone:'tone-peer-a',color:null,isLocal:false};
+    return {label:key,slug:key,glyph:'\u25B2',tone:'tone-peer-a',color:null,isLocal:false};
   }
   function paintMachineBadge(control,value){
     const {base,machine}=splitPeerName(value);
@@ -208,6 +209,18 @@
       configureAgentButton?.(peer,name);
       if(!renderPeerAvatar)continue;
       const previous=peer.querySelector('.conversation-avatar'),avatar=renderPeerAvatar(name,previous);
+      if(avatar&&peer.dataset.peerRemote==='1'&&root.OC&&typeof root.OC.remotePortraitUrl==='function'){
+        const {base,machine}=splitPeerName(name);
+        const resolved=machine?resolveMachine(machine):null;
+        const relayUrl=resolved&&!resolved.isLocal?root.OC.remotePortraitUrl(resolved.slug||machine,base):'';
+        const img=avatar.querySelector?.('.face img');
+        if(img&&relayUrl&&img.getAttribute('src')!==relayUrl){
+          if(img.style)img.style.display='';
+          img.setAttribute('src',relayUrl);
+          img.src=relayUrl;
+          img.onerror=()=>{if(img.style)img.style.display='none';};
+        }
+      }
       if(avatar===previous)continue;
       changed=true;previous?.remove();if(avatar)peer.prepend(avatar);
     }
