@@ -289,12 +289,13 @@ def test_proportional_two_machine_placement_full_local_and_empty_remote():
             width: l.width,
             height: l.height,
             edgeCount: l.edges.length,
-            minCloudGap: l.physicsMetrics.minCloudGap,
+            minNodeClusterGap: l.physicsMetrics.minNodeClusterGap,
             proArea: pro.bbox.width * pro.bbox.height,
             wslArea: wsl.bbox.width * wsl.bbox.height,
             proCenter: pro.center,
             wslCenter: wsl.center,
-            allInBounds: l.clouds.every(c => c.bbox.left >= 0 && c.bbox.top >= 0 && c.bbox.right <= l.width && c.bbox.bottom <= l.height),
+            nodesAndLabelsInBounds: [...l.nodes.values()].every(n => n.x >= 0 && n.x <= l.width && n.y >= 0 && n.y <= l.height) &&
+              l.clouds.every(c => !c.label || (c.label.x >= 0 && c.label.y >= 0 && c.label.x + c.label.width <= l.width && c.label.y + c.label.height <= l.height)),
           };
         };
         console.log(JSON.stringify({ localOnlyCloudCount: filteredLocalOnly.clouds.length, landscape: pick(landscape), portrait: pick(portrait) }));
@@ -303,9 +304,9 @@ def test_proportional_two_machine_placement_full_local_and_empty_remote():
     assert data["localOnlyCloudCount"] == 0
     for tag, view in (("landscape", data["landscape"]), ("portrait", data["portrait"])):
         assert view["edgeCount"] == 0, (tag, view)
-        assert view["minCloudGap"] > 0, (tag, view)
+        assert view["minNodeClusterGap"] >= 14.0, (tag, view)
         assert view["proArea"] > view["wslArea"] * 2.0, (tag, view)
-        assert view["allInBounds"] is True, (tag, view)
+        assert view["nodesAndLabelsInBounds"] is True, (tag, view)
     # Landscape splits primarily horizontally (wsl to the right of pro); portrait vertically (wsl below pro).
     ls, pt = data["landscape"], data["portrait"]
     assert abs(ls["wslCenter"]["x"] - ls["proCenter"]["x"]) > abs(ls["wslCenter"]["y"] - ls["proCenter"]["y"])
@@ -329,6 +330,7 @@ def _run_cockpit_peer_poll_with_demo(responses):
         }};
         globalThis.CustomEvent = function(type, init) {{ this.type = type; this.detail = init && init.detail; }};
         globalThis.document = {{
+          getElementById: () => null,
           documentElement: {{
             setAttribute: (k, v) => attrs.set(k, String(v)),
             removeAttribute: k => attrs.delete(k),
@@ -983,11 +985,18 @@ def test_remote_minigraph_nodes_machine_ring_attributes_and_css(tmp_path):
     style_blocks = cockpit_html.split("<style>", 1)[1].split("</style>", 1)[0]
     orrery_css = (BRIDGE / "orrery_view.css").read_text(encoding="utf-8")
     light_css = (BRIDGE / "theme_light.css").read_text(encoding="utf-8")
+    telemetry_css_path = BRIDGE.parent.parent / "orrery-telemetry" / "dashboard" / "network_graph.css"
+    telemetry_css = telemetry_css_path.read_text(encoding="utf-8") if telemetry_css_path.is_file() else ""
+    has_telemetry_css_link = 'href="/telemetry/static/network_graph.css"' in cockpit_html
+    check_tel_css = telemetry_css_path.is_file() or (".miniorrery.telemetry-physics .node" in style_blocks)
+    if not telemetry_css_path.is_file() and ".miniorrery.telemetry-physics .node" not in style_blocks:
+        assert has_telemetry_css_link
 
     probe_html = f"""<!doctype html>
 <html><head><meta charset="utf-8">
 <style>{orrery_css}</style>
 <style>{style_blocks}</style>
+<style>{telemetry_css}</style>
 <style>{light_css}</style>
 </head><body>
 <svg class="miniorrery peer-preview-graph" viewBox="0 0 300 200">
@@ -1065,20 +1074,321 @@ document.body.setAttribute('data-css-out', JSON.stringify(out));
 
     # Local stays amber (#f2b65a -> rgb(242, 182, 90))
     assert css_out["miniLocalMotion"] == "rgb(242, 182, 90)"
-    assert css_out["telLocalMotion"] == "rgb(242, 182, 90)"
 
     # Remote static ring ~0.55 machine color, motion ring 1.0 machine color + machine-colored glow
     assert css_out["miniRemoteStatic"] == "color(srgb 0.270588 0.717647 0.819608 / 0.55)"
     assert css_out["miniRemoteMotion"] == "rgb(69, 183, 209)"
     assert "drop-shadow" in css_out["miniRemoteGlow"] and "242, 182, 90" not in css_out["miniRemoteGlow"]
-    assert css_out["telRemoteStatic"] == "color(srgb 0.270588 0.717647 0.819608 / 0.55)"
-    assert css_out["telRemoteMotion"] == "rgb(69, 183, 209)"
-    assert "drop-shadow" in css_out["telRemoteGlow"] and "242, 182, 90" not in css_out["telRemoteGlow"]
-
-    # Tone-peer-b fallback (#ae92e0 -> rgb(174, 146, 224))
-    assert css_out["telRemoteToneStatic"] == "color(srgb 0.682353 0.572549 0.878431 / 0.55)"
-    assert css_out["telRemoteToneMotion"] == "rgb(174, 146, 224)"
 
     # Selected remote ring stays amber
     assert css_out["miniRemoteSel"] == "rgb(242, 182, 90)"
-    assert css_out["telRemoteSel"] == "rgb(242, 182, 90)"
+
+    if check_tel_css:
+        assert css_out["telLocalMotion"] == "rgb(242, 182, 90)"
+        assert css_out["telRemoteStatic"] == "color(srgb 0.270588 0.717647 0.819608 / 0.55)"
+        assert css_out["telRemoteMotion"] == "rgb(69, 183, 209)"
+        assert "drop-shadow" in css_out["telRemoteGlow"] and "242, 182, 90" not in css_out["telRemoteGlow"]
+        # Tone-peer-b fallback (#ae92e0 -> rgb(174, 146, 224))
+        assert css_out["telRemoteToneStatic"] == "color(srgb 0.682353 0.572549 0.878431 / 0.55)"
+        assert css_out["telRemoteToneMotion"] == "rgb(174, 146, 224)"
+        assert css_out["telRemoteSel"] == "rgb(242, 182, 90)"
+
+
+def test_machine_color_priority_emoji_hexagon_peer_d_and_node_only_bounds():
+    data = run_node(
+        """
+        const snap = {
+          version: 1,
+          synthetic: false,
+          machines: [
+            { id: 'm-local', mail_instance_id: 'm-local', name: 'local-host', slug: 'local-host', glyph_id: 'hexagon', tone_token: 'local', isLocal: true, shareable: true },
+            { id: 'm-amber', mail_instance_id: 'm-amber', name: 'custom-host', slug: 'custom-host', glyph_id: 'emoji', emoji: '🚀', tone_token: 'peer-b', color: '#f2b65a', isLocal: false, shareable: true },
+            { id: 'm-peerd', mail_instance_id: 'm-peerd', name: 'peerd-host', slug: 'peerd-host', glyph_id: 'hexagon', tone_token: 'peer-d', isLocal: false, shareable: true },
+          ],
+          agents: [
+            { mail_instance_id: 'm-local', agent_id: '1', name: 'LocalLead', isLocal: true, shareable: true, running: true, act_state: 'work' },
+            { mail_instance_id: 'm-amber', agent_id: '2', name: 'AmberBot', isLocal: false, shareable: true, running: true, act_state: 'work' },
+            { mail_instance_id: 'm-peerd', agent_id: '3', name: 'RoseBot', isLocal: false, shareable: true, running: true, act_state: 'wait' },
+          ],
+          messages: [
+            { id: 'm-1', delivery_state: 'delivered', shareable: true,
+              sender_party: { party: { v: 1, mail_instance_id: 'm-local', agent_id: '1' }, party_key: 'v1:m-local:1', name: 'LocalLead', isLocal: true },
+              recipients: [{ party: { v: 1, mail_instance_id: 'm-amber', agent_id: '2' }, party_key: 'v1:m-amber:2', name: 'AmberBot', isLocal: false }],
+              subject: 'Ping', ts: 1765000100 },
+            { id: 'm-2', delivery_state: 'delivered', shareable: true,
+              sender_party: { party: { v: 1, mail_instance_id: 'm-amber', agent_id: '2' }, party_key: 'v1:m-amber:2', name: 'AmberBot', isLocal: false },
+              recipients: [{ party: { v: 1, mail_instance_id: 'm-local', agent_id: '1' }, party_key: 'v1:m-local:1', name: 'LocalLead', isLocal: true }],
+              subject: 'Pong', ts: 1765000200 },
+          ],
+        };
+        const composed = E.peerGraph.composePeerGraphSnapshot(snap, {
+          agents: [
+            { name: 'LocalLead', running: true, act_state: 'work' },
+            { name: 'LocalChild', running: true, act_state: 'wait' },
+          ],
+          mailEdges: [
+            { a: 'LocalLead', b: 'LocalChild', count: 2, latestTs: 100, latestSubject: 'Out', live: true },
+            { a: 'LocalChild', b: 'LocalLead', count: 3, latestTs: 200, latestSubject: 'Back', live: false },
+          ],
+        }, F);
+
+        const out = {};
+        for (const mode of ['network', 'hierarchy']) {
+          const layout = E.peerGraph.layoutPeerMiniGraph(composed, { cloudStyle: 'soft-hull', phoneGraph: mode }, { width: 240, height: 165, mode }, F);
+          const cLeft = Math.min(...layout.clouds.map(c => c.bbox.left));
+          const cRight = Math.max(...layout.clouds.map(c => c.bbox.right));
+          const cTop = Math.min(...layout.clouds.map(c => c.bbox.top));
+          const cBottom = Math.max(...layout.clouds.map(c => c.bbox.bottom));
+          const oldCloudPaddedW = (cRight - cLeft) + 42;
+          const oldCloudPaddedH = (cBottom - cTop) + 42;
+          const cloudWithinFeatherEdge = layout.clouds.some(c =>
+            c.bbox.left < 21 || c.bbox.top < 21 || c.bbox.right > layout.width - 21 || c.bbox.bottom > layout.height - 21
+          );
+          const allNodesInside = [...layout.nodes.values()].every(n =>
+            n.x >= 0 && n.x <= layout.width && n.y >= 0 && n.y <= layout.height
+          );
+          const crossEdges = layout.edges.filter(e => e.crossMachine);
+          const localMailEdges = layout.edges.filter(e => e.isLocalMail);
+          out[mode] = {
+            edgeRoutesCount: layout.edgeRoutes.size,
+            minNodeClusterGap: layout.physicsMetrics.minNodeClusterGap,
+            excludesCloudFeatherPadding: (layout.width < oldCloudPaddedW || layout.height < oldCloudPaddedH) && cloudWithinFeatherEdge,
+            allNodesInside,
+            crossEdgeCounts: crossEdges.map(e => e.count),
+            localMailCounts: localMailEdges.map(e => e.count),
+            clouds: layout.clouds.map(c => ({
+              name: c.machineName,
+              glyph: c.glyph,
+              glyphId: c.glyphId,
+              isEmoji: c.isEmoji,
+              color: c.color,
+              effectiveColor: c.effectiveColor,
+              toneToken: c.toneToken,
+            })),
+          };
+        }
+        console.log(JSON.stringify(out));
+        """
+    )
+    for mode in ("network", "hierarchy"):
+        view = data[mode]
+        assert view["edgeRoutesCount"] == 0, (mode, view)
+        assert view["minNodeClusterGap"] >= 14.0, (mode, view)
+        assert view["excludesCloudFeatherPadding"] is True, (mode, view)
+        assert view["allNodesInside"] is True, (mode, view)
+        assert view["crossEdgeCounts"] == [2], (mode, view)
+        assert view["localMailCounts"] == [5], (mode, view)
+        by_name = {c["name"]: c for c in view["clouds"]}
+        assert by_name["local-host"]["glyph"] == "⬢"
+        assert by_name["custom-host"]["isEmoji"] is True and by_name["custom-host"]["glyph"] == "🚀"
+        assert by_name["custom-host"]["color"] == "#f2b65a"
+        assert by_name["custom-host"]["effectiveColor"] == "#f2b65a"
+        assert by_name["custom-host"]["toneToken"] == "peer-b"
+        assert by_name["peerd-host"]["glyph"] == "⬢"
+        assert by_name["peerd-host"]["effectiveColor"] == "#e87f9a"
+
+
+def test_hierarchy_active_pane_white_dot_local_and_remote():
+    if not NODE:
+        pytest.skip("node is not installed")
+    script = f"""
+        const fs = require('fs');
+        const vm = require('vm');
+        class FakeClassList {{
+          constructor(el) {{ this.el = el; this.set = new Set(); }}
+          add(...cs) {{ cs.filter(Boolean).forEach(c => this.set.add(c)); this.sync(); }}
+          remove(...cs) {{ cs.filter(Boolean).forEach(c => this.set.delete(c)); this.sync(); }}
+          toggle(c, f) {{
+            const on = f === undefined ? !this.set.has(c) : Boolean(f);
+            if (on) this.set.add(c); else this.set.delete(c);
+            this.sync(); return on;
+          }}
+          contains(c) {{ return this.set.has(c); }}
+          sync() {{ this.el.attrs.class = [...this.set].join(' '); }}
+        }}
+        class FakeEl {{
+          constructor(tag, id = '') {{
+            this.tagName = tag; this.id = id; this.attrs = {{}}; this.dataset = {{}};
+            this.style = {{ setProperty(){{}}, removeProperty(){{}}, getPropertyValue(){{ return ''; }} }};
+            this.children = []; this.parentElement = null; this.listeners = new Map();
+            this.classList = new FakeClassList(this); this.textContent = ''; this.hidden = false;
+            this.clientWidth = 300; this.clientHeight = 200; this.offsetWidth = 300; this.offsetHeight = 200;
+            this.scrollLeft = 0; this.scrollTop = 0; this.scrollWidth = 300; this.scrollHeight = 200;
+            this.isConnected = true;
+          }}
+          setAttribute(k, v) {{
+            this.attrs[k] = String(v);
+            if (k === 'class') this.classList.set = new Set(String(v).split(/\\s+/).filter(Boolean));
+            else if (k.startsWith('data-')) {{
+              const prop = k.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+              this.dataset[prop] = String(v);
+            }}
+          }}
+          getAttribute(k) {{ return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null; }}
+          hasAttribute(k) {{ return Object.prototype.hasOwnProperty.call(this.attrs, k); }}
+          removeAttribute(k) {{ delete this.attrs[k]; }}
+          toggleAttribute(k, on) {{ if (on) this.attrs[k] = ''; else delete this.attrs[k]; }}
+          insertAdjacentHTML() {{}}
+          getScreenCTM() {{ return null; }}
+          get previousElementSibling() {{
+            if (!this.parentElement) return null;
+            const i = this.parentElement.children.indexOf(this);
+            return i > 0 ? this.parentElement.children[i - 1] : null;
+          }}
+          get nextElementSibling() {{
+            if (!this.parentElement) return null;
+            const i = this.parentElement.children.indexOf(this);
+            return i >= 0 && i + 1 < this.parentElement.children.length ? this.parentElement.children[i + 1] : null;
+          }}
+          appendChild(child) {{
+            if (child.parentElement) {{
+              const idx = child.parentElement.children.indexOf(child);
+              if (idx >= 0) child.parentElement.children.splice(idx, 1);
+            }}
+            child.parentElement = this; this.children.push(child); return child;
+          }}
+          append(...nodes) {{ nodes.forEach(n => this.appendChild(n)); }}
+          prepend(child) {{ child.parentElement = this; this.children.unshift(child); }}
+          replaceChildren(...nodes) {{ this.children.forEach(c => {{ c.parentElement = null; }}); this.children = []; nodes.forEach(n => this.appendChild(n)); }}
+          remove() {{
+            if (!this.parentElement) return;
+            const idx = this.parentElement.children.indexOf(this);
+            if (idx >= 0) this.parentElement.children.splice(idx, 1);
+            this.parentElement = null;
+          }}
+          addEventListener(t, fn) {{ if (!this.listeners.has(t)) this.listeners.set(t, []); this.listeners.get(t).push(fn); }}
+          dispatchEvent(ev) {{ ev.target = ev.target || this; ev.currentTarget = this; for (const fn of (this.listeners.get(ev.type) || []).slice()) fn(ev); }}
+          matches(sel) {{ return sel.split(',').some(p => p.trim().startsWith('.') && this.classList.contains(p.trim().slice(1))); }}
+          closest(sel) {{ let c = this; while (c) {{ if (c.matches && c.matches(sel)) return c; c = c.parentElement; }} return null; }}
+          querySelectorAll(sel) {{
+            const out = [];
+            const walk = node => {{ for (const ch of node.children) {{ if (ch.matches(sel)) out.push(ch); walk(ch); }} }};
+            walk(this); return out;
+          }}
+          querySelector(sel) {{ return this.querySelectorAll(sel)[0] || null; }}
+          contains(other) {{ let c = other; while (c) {{ if (c === this) return true; c = c.parentElement; }} return false; }}
+          getBoundingClientRect() {{ return {{ left: 0, top: 0, right: this.clientWidth, bottom: this.clientHeight, width: this.clientWidth, height: this.clientHeight }}; }}
+          focus() {{}}
+        }}
+        const byId = new Map();
+        const miniViewport = new FakeEl('div', 'miniGraphViewport');
+        const miniScroll = new FakeEl('div');
+        const miniSvg = new FakeEl('svg', 'orrery');
+        const mailRail = new FakeEl('section', 'mailRail');
+        const appearancePanel = new FakeEl('section', 'miniGraphAppearance');
+        const resetBtn = new FakeEl('button'); resetBtn.classList.add('mini-appearance-reset'); appearancePanel.append(resetBtn);
+        mailRail.append(new FakeEl('header'), miniViewport); miniViewport.append(miniScroll); miniScroll.append(miniSvg);
+        for (const el of [miniViewport, miniSvg, mailRail, appearancePanel]) byId.set(el.id, el);
+        const docListeners = new Map();
+        const document = {{
+          hidden: false, activeElement: null, head: new FakeEl('head'), body: new FakeEl('body'),
+          getElementById: id => byId.get(id) || null,
+          createElement: tag => {{
+            const el = new FakeEl(tag);
+            if (tag === 'canvas') el.getContext = () => ({{ font: '', measureText: t => ({{ width: String(t).length * 6 }}) }});
+            return el;
+          }},
+          createElementNS: (_ns, tag) => new FakeEl(tag),
+          querySelector: () => null,
+          addEventListener: (t, fn) => {{ if (!docListeners.has(t)) docListeners.set(t, []); docListeners.get(t).push(fn); }},
+          dispatchEvent: ev => {{ for (const fn of (docListeners.get(ev.type) || []).slice()) fn(ev); }},
+        }};
+        const storage = new Map();
+        const localStorage = {{ getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, String(v)) }};
+        let activeName = 'LocalLead';
+        const currentAgents = [
+          {{ name: 'LocalLead', running: true, act_state: 'work' }},
+          {{ name: 'LocalHelper', parent_agent: 'LocalLead', running: true, act_state: 'wait' }},
+        ];
+        const window = {{
+          innerWidth: 1280, innerHeight: 800, matchMedia: () => ({{ matches: false }}),
+          addEventListener() {{}}, requestAnimationFrame: () => 1, cancelAnimationFrame() {{}},
+          OC: {{
+            agents: () => currentAgents,
+            activeAgent: () => activeName,
+            miniView: () => ({{ mode: 'orrery', depth: 2, mailLinks: 'keep' }}),
+            lineageParent: new Map([['LocalHelper', 'LocalLead']]),
+            lineageHue: new Map(),
+            mailBacklog: () => [],
+            graphPendingAgents: () => [],
+            pendingAgentAction: () => '',
+            decodeRingValues: () => null,
+            providerPresentation: () => ({{ provider: null, text: 'Claude', compactText: 'CL', local: false }}),
+            providerLogoSrc: () => '',
+            jumpToAgent() {{}},
+            peer: {{ openMailForParty() {{}} }},
+          }},
+        }};
+        const unrefTimeout = (fn, ms) => {{ const t = setTimeout(fn, ms); if (t && t.unref) t.unref(); return t; }};
+        const sandbox = {{
+          window, document, localStorage, console, Math, Date, Map, Set, Array, Object, Number, String, Boolean, JSON, Promise, Error,
+          AbortController, URLSearchParams, setTimeout: unrefTimeout, clearTimeout, queueMicrotask,
+          performance: {{ now: () => 1000 }},
+          getComputedStyle: () => ({{ getPropertyValue: () => '' }}),
+          CustomEvent: function(t, i) {{ this.type = t; this.detail = i && i.detail; }},
+          Event: function(t) {{ this.type = t; }},
+          ResizeObserver: function() {{ this.observe = () => {{}}; }},
+          MutationObserver: function() {{ this.observe = () => {{}}; }},
+          requestAnimationFrame: window.requestAnimationFrame,
+          cancelAnimationFrame: window.cancelAnimationFrame,
+          fetch: () => Promise.resolve({{ ok: false, json: () => Promise.resolve(null) }}),
+          CSS: {{ escape: s => String(s) }},
+        }};
+        sandbox.globalThis = sandbox;
+        sandbox.window.document = document;
+        sandbox.window.localStorage = localStorage;
+        vm.createContext(sandbox);
+        vm.runInContext(fs.readFileSync({json.dumps(str(FIXTURE))}, 'utf8'), sandbox);
+        vm.runInContext(fs.readFileSync({json.dumps(str(EFFECTS))}, 'utf8'), sandbox);
+        vm.runInContext(fs.readFileSync({json.dumps(str(ORRERY))}, 'utf8'), sandbox);
+
+        const PF = sandbox.window.OrreryPeerFixture;
+        const readActiveDots = () => miniSvg.querySelectorAll('.mini-active-dot').map(d => ({{
+          agent: d.closest('.mini-agent')?.dataset.agent,
+          remote: d.closest('.mini-agent')?.dataset.remote || '0',
+          fill: d.getAttribute('fill'),
+        }}));
+        const readSelectionRings = () => miniSvg.querySelectorAll('.mini-selection-ring').map(r => r.closest('.mini-agent')?.dataset.agent);
+
+        // 1) Pre-multi-machine local Hierarchy mode (drawMiniAgent).
+        PF.setEnabled(false);
+        document.dispatchEvent(new sandbox.CustomEvent('oc:mini-view', {{ detail: {{ mode: 'orrery', depth: 2, mailLinks: 'keep' }} }}));
+        const preLocalFirst = {{ dots: readActiveDots(), rings: readSelectionRings() }};
+        activeName = 'LocalHelper';
+        document.dispatchEvent(new sandbox.CustomEvent('oc:stage-agent', {{ detail: {{ name: activeName }} }}));
+        const preLocalSecond = {{ dots: readActiveDots(), rings: readSelectionRings() }};
+
+        // 2) Multi-machine Hierarchy mode (drawPeerMiniAgent): local active AND remote Name@machine active.
+        PF.setEnabled(true);
+        PF.setLiveSnapshot({{
+          configured: true, synthetic: false,
+          machines: [
+            {{ id: 'm-a', mail_instance_id: 'm-a', name: 'host-a', slug: 'host-a', glyph: '◆', tone_token: 'local', isLocal: true, shareable: true }},
+            {{ id: 'm-b', mail_instance_id: 'm-b', name: 'host-b', slug: 'host-b', glyph: '▲', tone_token: 'peer-a', isLocal: false, shareable: true }},
+          ],
+          agents: [
+            {{ mail_instance_id: 'm-a', agent_id: '1', name: 'LocalLead', isLocal: true, shareable: true, running: true, act_state: 'work' }},
+            {{ mail_instance_id: 'm-a', agent_id: '2', name: 'LocalHelper', parent_agent: 'LocalLead', isLocal: true, shareable: true, running: true, act_state: 'wait' }},
+            {{ mail_instance_id: 'm-b', agent_id: '3', name: 'RemotePeer', isLocal: false, shareable: true, running: true, act_state: 'work' }},
+          ],
+          messages: [],
+        }});
+        document.dispatchEvent(new sandbox.CustomEvent('oc:peer-preview-changed'));
+        document.dispatchEvent(new sandbox.CustomEvent('oc:peer-preview-data'));
+        activeName = 'LocalLead';
+        document.dispatchEvent(new sandbox.CustomEvent('oc:stage-agent', {{ detail: {{ name: activeName }} }}));
+        const peerLocalActive = {{ peerSvg: miniSvg.classList.contains('peer-preview-graph'), dots: readActiveDots(), rings: readSelectionRings() }};
+
+        activeName = 'RemotePeer@host-b';
+        document.dispatchEvent(new sandbox.CustomEvent('oc:stage-agent', {{ detail: {{ name: activeName }} }}));
+        const peerRemoteActive = {{ peerSvg: miniSvg.classList.contains('peer-preview-graph'), dots: readActiveDots(), rings: readSelectionRings() }};
+
+        console.log(JSON.stringify({{ preLocalFirst, preLocalSecond, peerLocalActive, peerRemoteActive }}));
+    """
+    res = subprocess.run([NODE, "-e", script], text=True, capture_output=True, timeout=20)
+    assert res.returncode == 0, res.stderr
+    data = json.loads(res.stdout)
+    assert data["preLocalFirst"] == {"dots": [{"agent": "LocalLead", "remote": "0", "fill": "#ffffff"}], "rings": ["LocalLead"]}
+    assert data["preLocalSecond"] == {"dots": [{"agent": "LocalHelper", "remote": "0", "fill": "#ffffff"}], "rings": ["LocalHelper"]}
+    assert data["peerLocalActive"] == {"peerSvg": True, "dots": [{"agent": "LocalLead", "remote": "0", "fill": "#ffffff"}], "rings": ["LocalLead"]}
+    assert data["peerRemoteActive"] == {"peerSvg": True, "dots": [{"agent": "RemotePeer", "remote": "1", "fill": "#ffffff"}], "rings": ["RemotePeer"]}

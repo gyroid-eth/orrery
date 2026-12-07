@@ -1088,18 +1088,79 @@ function preservedMailEffects(target){
   return [...target.children].filter(child=>
     child.matches('.orrery-comet-flight,.orrery-comet-ripple'));
 }
+function resolveActiveMiniGroup(activeName){
+  if(!activeName)return null;
+  const direct=miniMotion.nodes.get(activeName);
+  if(direct)return direct;
+  const target=String(activeName);
+  const at=target.lastIndexOf('@');
+  if(at>0){
+    const baseName=target.slice(0,at);
+    const machinePart=target.slice(at+1).toLowerCase();
+    for(const node of miniMotion.nodes.values()){
+      if(!node||!node.dataset)continue;
+      if(node.dataset.qualifiedName===target)return node;
+      if(node.dataset.agent===baseName){
+        const candidates=[
+          node.dataset.machinePeerLabel,
+          node.dataset.machineSlug,
+          node.dataset.machineName,
+          node.dataset.machineId,
+        ];
+        if(candidates.some(v=>v&&v.toLowerCase()===machinePart))return node;
+      }
+    }
+    return null;
+  }
+  let fallback=null;
+  for(const node of miniMotion.nodes.values()){
+    if(!node||!node.dataset||node.dataset.agent!==target)continue;
+    if(node.dataset.remote!=='1')return node;
+    if(!fallback)fallback=node;
+  }
+  return fallback;
+}
+function appendMiniSelectionMarkers(group,{ring=true,dot=false}={}){
+  if(!group)return;
+  const hit=group.querySelector('.orrery-hit');
+  if(!hit)return;
+  const cx=Number(hit.getAttribute('cx'));
+  const cy=Number(hit.getAttribute('cy'));
+  const scale=miniAppearance.nodeSize/100;
+  if(ring){
+    group.appendChild(svgEl('circle',{
+      class:'mini-selection-ring',
+      cx:hit.getAttribute('cx'),
+      cy:hit.getAttribute('cy'),
+      r:19.5*scale,
+    }));
+  }
+  if(dot&&Number.isFinite(cx)&&Number.isFinite(cy)){
+    group.appendChild(svgEl('circle',{
+      class:'mini-active-dot',
+      cx:(cx-9*scale).toFixed(2),
+      cy:(cy-9*scale).toFixed(2),
+      r:(2.7*scale).toFixed(2),
+      fill:'#ffffff',
+      stroke:'var(--panel,#111419)',
+      'stroke-width':'1',
+      'pointer-events':'none',
+    }));
+  }
+}
 function syncMiniSelection(){
-  miniSvg.querySelectorAll('.mini-selection-ring').forEach(ring=>ring.remove());
+  if(miniSvg.classList.contains('peer-preview-graph')){
+    syncPeerSelection();
+    return;
+  }
+  miniSvg.querySelectorAll('.mini-selection-ring,.mini-active-dot').forEach(el=>el.remove());
   if(miniMode!=='orrery')return;
   // The roster can point to a separate window or a terminal-less agent.
   // Only the pane actually displayed in the center owns this marker.
   const name=OC.activeAgent&&OC.activeAgent();
-  const group=miniMotion.nodes.get(name);
+  const group=resolveActiveMiniGroup(name);
   if(!group)return;
-  const hit=group.querySelector('.orrery-hit');
-  group.appendChild(svgEl('circle',{
-    class:'mini-selection-ring',cx:hit.getAttribute('cx'),cy:hit.getAttribute('cy'),r:19.5*miniAppearance.nodeSize/100,
-  }));
+  appendMiniSelectionMarkers(group,{ring:true,dot:true});
 }
 function installMiniGraphDivider(){
   const divider=document.getElementById('mailGraphDivider');
@@ -1638,30 +1699,36 @@ function collectPeerLocalContext({useNetworkSubset=false}={}){
   };
 }
 function syncPeerSelection(){
-  miniSvg.querySelectorAll('.mini-selection-ring').forEach(ring=>ring.remove());
+  miniSvg.querySelectorAll('.mini-selection-ring,.mini-active-dot').forEach(el=>el.remove());
   miniSvg.querySelectorAll('.is-peer-selected').forEach(el=>{
     el.classList.remove('is-peer-selected');
     if(el.hasAttribute&&el.hasAttribute('data-peer-remote'))el.classList.remove('selnode');
   });
-  if(!peerSelectedPartyKey)return;
-  let group=miniMotion.nodes.get(peerSelectedPartyKey);
-  if(!group){
-    for(const node of miniMotion.nodes.values()){
-      if(node&&node.getAttribute&&node.getAttribute('data-party-key')===peerSelectedPartyKey){
-        group=node;
-        break;
+  const isHierarchy=miniMode==='orrery'||Boolean(miniViewport&&miniViewport.classList&&miniViewport.classList.contains('orrery-mode'));
+  const activeName=OC.activeAgent&&OC.activeAgent();
+  const activeGroup=isHierarchy?resolveActiveMiniGroup(activeName):null;
+  let selectedGroup=null;
+  if(peerSelectedPartyKey){
+    selectedGroup=miniMotion.nodes.get(peerSelectedPartyKey)||null;
+    if(!selectedGroup){
+      for(const node of miniMotion.nodes.values()){
+        if(node&&node.getAttribute&&node.getAttribute('data-party-key')===peerSelectedPartyKey){
+          selectedGroup=node;
+          break;
+        }
       }
     }
   }
-  if(!group)return;
-  group.classList.add('is-peer-selected');
-  if(group.classList.contains('node'))group.classList.add('selnode');
-  const hit=group.querySelector('.orrery-hit');
-  if(!hit)return;
-  group.appendChild(svgEl('circle',{
-    class:'mini-selection-ring',cx:hit.getAttribute('cx'),cy:hit.getAttribute('cy'),
-    r:19.5*miniAppearance.nodeSize/100,
-  }));
+  if(selectedGroup){
+    selectedGroup.classList.add('is-peer-selected');
+    if(selectedGroup.classList.contains('node'))selectedGroup.classList.add('selnode');
+    if(selectedGroup!==activeGroup){
+      appendMiniSelectionMarkers(selectedGroup,{ring:true,dot:false});
+    }
+  }
+  if(activeGroup){
+    appendMiniSelectionMarkers(activeGroup,{ring:true,dot:true});
+  }
 }
 function measurePeerCaptions(agents,collidingNames,prefs,font,fontScale,compact){
   const widths=new Map();
@@ -1705,10 +1772,82 @@ function makePeerCloudBlurFilter(defs,id,bbox,stdDeviation,pad){
   defs.appendChild(filter);
   return id;
 }
+const PEER_TONE_COLORS=Object.freeze({
+  local:'#f2b65a',
+  'peer-a':'#68b6d6',
+  'peer-b':'#ae92e0',
+  'peer-c':'#da86a8',
+  'peer-d':'#e87f9a',
+});
+function parsePeerHexColor(value){
+  if(typeof value!=='string')return null;
+  const trimmed=value.trim();
+  const short=trimmed.match(/^#([0-9a-f]{3})$/i);
+  if(short){
+    const s=short[1];
+    const hex=`#${s[0]}${s[0]}${s[1]}${s[1]}${s[2]}${s[2]}`.toLowerCase();
+    return {
+      hex,
+      r:parseInt(hex.slice(1,3),16),
+      g:parseInt(hex.slice(3,5),16),
+      b:parseInt(hex.slice(5,7),16),
+    };
+  }
+  const full=trimmed.match(/^#([0-9a-f]{6})$/i);
+  if(!full)return null;
+  const hex=`#${full[1].toLowerCase()}`;
+  return {
+    hex,
+    r:parseInt(hex.slice(1,3),16),
+    g:parseInt(hex.slice(3,5),16),
+    b:parseInt(hex.slice(5,7),16),
+  };
+}
+function resolvePeerMachineStyleColor(machine,agent=null,toneToken=''){
+  const explicitRaw=safePeerCssColor((machine&&machine.color)||(agent&&agent.machine_color)||'');
+  const explicitParsed=parsePeerHexColor(explicitRaw);
+  const fallbackHex=PEER_TONE_COLORS[toneToken]||'';
+  const parsed=explicitParsed||parsePeerHexColor(fallbackHex);
+  const isExplicit=Boolean(explicitRaw);
+  const hex=explicitParsed?explicitParsed.hex:(explicitRaw||fallbackHex);
+  return {
+    isExplicit,
+    hasInlineOverride:isExplicit||toneToken==='peer-c'||toneToken==='peer-d',
+    hex,
+    parsed,
+  };
+}
+function applyPeerColorVars(el,colorSpec,{includeRingVars=false}={}){
+  if(!el||!el.style||typeof el.style.setProperty!=='function'||!colorSpec||!colorSpec.hasInlineOverride)return;
+  const {hex,parsed}=colorSpec;
+  if(parsed){
+    const isLight=typeof document!=='undefined'&&document.documentElement?.dataset?.colorTheme==='light';
+    const inkR=isLight?Math.max(12,Math.round(parsed.r*0.58)):parsed.r;
+    const inkG=isLight?Math.max(12,Math.round(parsed.g*0.58)):parsed.g;
+    const inkB=isLight?Math.max(12,Math.round(parsed.b*0.58)):parsed.b;
+    const inkHex=isLight
+      ?`#${inkR.toString(16).padStart(2,'0')}${inkG.toString(16).padStart(2,'0')}${inkB.toString(16).padStart(2,'0')}`
+      :hex;
+    const rgbSpace=`${parsed.r} ${parsed.g} ${parsed.b}`;
+    const inkSpace=`${inkR} ${inkG} ${inkB}`;
+    el.style.setProperty('--peer-cloud-rgb',rgbSpace);
+    el.style.setProperty('--peer-cloud-ink-rgb',inkSpace);
+    el.style.setProperty('--cloud-rgb',`${parsed.r},${parsed.g},${parsed.b}`);
+    el.style.setProperty('--cloud-ink',inkHex);
+    if(includeRingVars){
+      el.style.setProperty('--peer-tone-color',hex);
+      el.style.setProperty('--peer-ring-color',hex);
+    }
+  }else if(hex&&includeRingVars){
+    el.style.setProperty('--peer-tone-color',hex);
+    el.style.setProperty('--peer-ring-color',hex);
+  }
+}
 function drawPeerCloud(layer,cloud,machineStats,defs=null,large=false){
   const stats=machineStats&&machineStats.get(cloud.machineId);
   const count=stats?stats.visibleAgentCount:cloud.nodeKeys.length;
   const isSoftHull=cloud.cloudStyle==='soft-hull';
+  const colorSpec=resolvePeerMachineStyleColor(cloud.machine||{color:cloud.color},null,cloud.toneToken);
   const group=svgEl('g',{
     class:`peer-cloud peer-cloud--${cloud.cloudStyle} peer-pattern-${cloud.patternId} peer-tone-${cloud.toneToken}`,
     role:'group',
@@ -1721,6 +1860,7 @@ function drawPeerCloud(layer,cloud,machineStats,defs=null,large=false){
     'aria-label':`${cloud.machineName}, ${cloud.isLocal?'this machine':'remote machine'}`+
       `${cloud.statusHint?`, ${cloud.statusHint}`:''}, ${count} visible agents`,
   });
+  applyPeerColorVars(group,colorSpec);
   const dash=isSoftHull?'':cloud.dashArray;
   const strokeAttrs=dash?{'stroke-dasharray':dash}:{};
   const smoothAttrs={'shape-rendering':'geometricPrecision'};
@@ -1780,6 +1920,7 @@ function drawPeerCloud(layer,cloud,machineStats,defs=null,large=false){
       gradientUnits:'objectBoundingBox',
       cx:cxRatio,cy:cyRatio,fx:cxRatio,fy:cyRatio,r:'0.72',
     });
+    applyPeerColorVars(veilGrad,colorSpec);
     for(const [offset,cls] of [
       ['0%','peer-nebula-veil-0'],
       ['38%','peer-nebula-veil-1'],
@@ -1797,6 +1938,7 @@ function drawPeerCloud(layer,cloud,machineStats,defs=null,large=false){
       gradientUnits:'objectBoundingBox',
       cx:cxRatio,cy:cyRatio,fx:cxRatio,fy:cyRatio,r:'0.56',
     });
+    applyPeerColorVars(coreGrad,colorSpec);
     for(const [offset,cls] of [
       ['0%','peer-nebula-core-0'],
       ['26%','peer-nebula-core-1'],
@@ -1832,6 +1974,7 @@ function drawPeerCloudLabel(layer,cloud){
   if(!cloud.label)return null;
   const {x,y,width,height,text,statusHint,ariaLabel}=cloud.label;
   const isSoftHull=cloud.cloudStyle==='soft-hull';
+  const colorSpec=resolvePeerMachineStyleColor(cloud.machine||{color:cloud.color},null,cloud.toneToken);
   const group=svgEl('g',{
     class:`peer-cloud-label peer-cloud-label--${cloud.cloudStyle}`+
       ` peer-pattern-${cloud.patternId} peer-tone-${cloud.toneToken}`+
@@ -1842,6 +1985,7 @@ function drawPeerCloudLabel(layer,cloud){
     'data-cloud-style':cloud.cloudStyle,
     'aria-label':ariaLabel,
   });
+  applyPeerColorVars(group,colorSpec);
   const title=svgEl('title');
   title.textContent=ariaLabel;
   group.appendChild(title);
@@ -1851,23 +1995,51 @@ function drawPeerCloudLabel(layer,cloud){
   };
   if(!isSoftHull&&cloud.dashArray)pillAttrs['stroke-dasharray']=cloud.dashArray;
   group.appendChild(svgEl('rect',pillAttrs));
-  const labelText=svgEl('text',{
-    class:'peer-cloud-label-text',
-    x:x+width/2-(statusHint?4:0),
-    y:y+height/2+0.5,
-    'text-anchor':'middle',
-    'dominant-baseline':'central',
-  });
-  if(isSoftHull&&cloud.glyph&&text.startsWith(cloud.glyph)){
-    const glyphSpan=svgEl('tspan',{class:'peer-cloud-label-glyph'});
-    glyphSpan.textContent=cloud.glyph;
-    const nameSpan=svgEl('tspan',{class:'peer-cloud-label-name'});
-    nameSpan.textContent=text.slice(cloud.glyph.length);
-    labelText.append(glyphSpan,nameSpan);
+  const isEmoji=Boolean(cloud.isEmoji||cloud.emoji||cloud.glyphId==='emoji'||cloud.machine?.emoji||cloud.machine?.glyph_id==='emoji');
+  const emojiText=isEmoji?String(cloud.emoji||cloud.machine?.emoji||cloud.glyph||'').trim():'';
+  if(isEmoji&&emojiText){
+    const emojiWidth=13;
+    const centerX=x+width/2-(statusHint?4:0);
+    const nameTextStr=String(cloud.machineName||'').trim()||text.slice(emojiText.length).trim();
+    const emojiEl=svgEl('text',{
+      class:'peer-cloud-label-glyph peer-cloud-label-emoji',
+      x:x+10,
+      y:y+height/2+0.5,
+      'text-anchor':'middle',
+      'dominant-baseline':'central',
+      'font-size':'10',
+      'aria-hidden':'true',
+    });
+    emojiEl.style?.setProperty?.('font-family',"'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif");
+    emojiEl.textContent=emojiText;
+    const labelText=svgEl('text',{
+      class:'peer-cloud-label-text',
+      x:centerX+emojiWidth/2-1,
+      y:y+height/2+0.5,
+      'text-anchor':'middle',
+      'dominant-baseline':'central',
+    });
+    labelText.textContent=nameTextStr;
+    group.append(emojiEl,labelText);
   }else{
-    labelText.textContent=text;
+    const labelText=svgEl('text',{
+      class:'peer-cloud-label-text',
+      x:x+width/2-(statusHint?4:0),
+      y:y+height/2+0.5,
+      'text-anchor':'middle',
+      'dominant-baseline':'central',
+    });
+    if(isSoftHull&&cloud.glyph&&text.startsWith(cloud.glyph)){
+      const glyphSpan=svgEl('tspan',{class:'peer-cloud-label-glyph'});
+      glyphSpan.textContent=cloud.glyph;
+      const nameSpan=svgEl('tspan',{class:'peer-cloud-label-name'});
+      nameSpan.textContent=text.slice(cloud.glyph.length);
+      labelText.append(glyphSpan,nameSpan);
+    }else{
+      labelText.textContent=text;
+    }
+    group.appendChild(labelText);
   }
-  group.appendChild(labelText);
   if(statusHint){
     const badge=svgEl('text',{
       class:'peer-cloud-label-status',
@@ -1886,10 +2058,7 @@ function drawPeerCloudLabel(layer,cloud){
 function drawPeerMailEdge(layer,edge,fromNode,toNode,positions,dimensions,large,peerLayout=null){
   const agentA=fromNode.agent,agentB=toNode.agent;
   const radius=large?30:miniEdgeRadius(dimensions);
-  const route=peerLayout&&peerLayout.edgeRoutes?peerLayout.edgeRoutes.get(edge.key):null;
-  const d=route&&route.curved&&mailEffects&&mailEffects.peerGraph&&typeof mailEffects.peerGraph.trimmedQuadPath==='function'
-    ?mailEffects.peerGraph.trimmedQuadPath(fromNode,route.ctrl,toNode,radius)
-    :clipMiniSegment(fromNode,toNode,positions,radius);
+  const d=clipMiniSegment(fromNode,toNode,positions,radius);
   const isSpawn=Boolean(edge.isSpawn);
   const isLocalOnly=Boolean(edge.isLocalOnly);
   const coreClass=isSpawn
@@ -2040,6 +2209,9 @@ function drawPeerMiniAgent(target,defs,node,dimensions,prefs,allAgents,colliding
     'data-party-key':agent.party_key,
     'data-machine-id':agent.machine_id,
     'data-machine-name':agent.machine_name,
+    'data-machine-slug':agent.machine_slug||(machine&&machine.slug)||'',
+    'data-machine-peer-label':(machine&&machine.peer_label)||agent.peer_label||'',
+    'data-qualified-name':agent.qualified_name||'',
     'data-tone-token':toneToken,
     'data-remote':isRemote?'1':'0',
     'data-synthetic':(isLiveLocal||agent.synthetic===false)?'0':'1',
@@ -2052,11 +2224,8 @@ function drawPeerMiniAgent(target,defs,node,dimensions,prefs,allAgents,colliding
   if(confirmStatus)groupAttrs['data-confirmation-status']=confirmStatus;
   const group=svgEl('g',groupAttrs);
   if(isRemote){
-    const mColor=safePeerCssColor((machine&&machine.color)||agent.machine_color);
-    if(mColor&&group.style&&typeof group.style.setProperty==='function'){
-      group.style.setProperty('--peer-tone-color',mColor);
-      group.style.setProperty('--peer-ring-color',mColor);
-    }
+    const colorSpec=resolvePeerMachineStyleColor(machine,agent,toneToken);
+    applyPeerColorVars(group,colorSpec,{includeRingVars:true});
   }
   const title=svgEl('title');
   const modelLabel=isLiveAgent&&agent.model?String(agent.model).trim():'';
@@ -2508,7 +2677,263 @@ const telemetrySim={
   suppressClick:false,
   interactionsBound:false,
   structureKey:'',
+  hoveredNodeName:'',
+  hoverTimer:null,
+  remoteDockAnchor:null,
+  dockListenersBound:false,
 };
+function isTelemetryHoverCardsEnabled(){
+  return typeof OC.hoverCardsEnabled==='function'?Boolean(OC.hoverCardsEnabled()):true;
+}
+function unfreezeTelemetryHoveredNode(name){
+  if(!name)return;
+  const g=telemetrySim.gmap.get(name);
+  if(g&&g._hoverPrevFixed!==undefined){
+    g.fixed=Boolean(g._hoverPrevFixed);
+    delete g._hoverPrevFixed;
+  }
+  if(telemetrySim.hoveredNodeName===name)telemetrySim.hoveredNodeName='';
+  if(telemetrySim.mounted&&miniMode==='telemetry'&&telemetrySim.simCool>0.13){
+    scheduleTelemetryTick();
+  }
+}
+function freezeTelemetryHoveredNode(name){
+  if(!name)return;
+  if(telemetrySim.hoveredNodeName&&telemetrySim.hoveredNodeName!==name){
+    unfreezeTelemetryHoveredNode(telemetrySim.hoveredNodeName);
+  }
+  const g=telemetrySim.gmap.get(name);
+  if(!g)return;
+  if(g._hoverPrevFixed===undefined)g._hoverPrevFixed=Boolean(g.fixed);
+  telemetrySim.hoveredNodeName=name;
+  g.fixed=true;
+  g.vx=0;
+  g.vy=0;
+}
+function buildRemoteTelemetryHoverPayload(g,name){
+  const agentObj=g._agent||g||{};
+  const machine=g._machine||null;
+  const displayName=String(agentObj.name||g.displayName||name||'').trim();
+  const role=roleOf(agentObj);
+  const model=String(agentObj.model||agentObj.model_raw||g.model||'').trim();
+  const ctxPct=(Number(agentObj.ctx_window)>0&&Number(agentObj.ctx_used)>=0)
+    ?Math.max(0,Math.min(100,Math.round((Number(agentObj.ctx_used)/Number(agentObj.ctx_window))*100)))
+    :(Number.isFinite(g.ctxUsed)?Math.max(0,Math.min(100,Math.round(g.ctxUsed))):null);
+  const machineName=String(g.machineName||machine?.name||agentObj.machine_name||'').trim();
+  const machineGlyph=String(g.machineGlyph||machine?.glyph||agentObj.machine_glyph||'').trim();
+  const machineTone=telemetryMachineTone(machine||{tone_token:g.machineTone,isLocal:false},0);
+  const machineColor=safePeerCssColor(machine?.color||g.machineColor||agentObj.machine_color);
+  const payload={
+    name:displayName,
+    isRemote:true,
+    party_key:g.party_key||agentObj.party_key||'',
+  };
+  if(role)payload.role=role;
+  if(model)payload.model=model;
+  if(ctxPct!==null)payload.ctx=ctxPct;
+  if(machineName){
+    payload.machine={
+      name:machineName,
+      glyph:machineGlyph,
+      tone:machineTone,
+      ...(machineColor?{color:machineColor}:{}),
+    };
+  }
+  return payload;
+}
+function hideRemoteTelemetryDock(force=false){
+  if(telemetrySim.hoverTimer!==null){
+    clearTimeout(telemetrySim.hoverTimer);
+    telemetrySim.hoverTimer=null;
+  }
+  const dock=typeof document!=='undefined'&&document.getElementById('agentDetail');
+  if(dock&&dock.dataset&&dock.dataset.peerRemoteDock==='1'){
+    delete dock.dataset.peerRemoteDock;
+    dock.hidden=true;
+  }
+  if(typeof OC.hideAgentDetail==='function'&&telemetrySim.remoteDockAnchor){
+    OC.hideAgentDetail(telemetrySim.remoteDockAnchor,force);
+  }
+  telemetrySim.remoteDockAnchor=null;
+  document.dispatchEvent(new CustomEvent('oc:agent-hover',{detail:null}));
+}
+function scheduleHideRemoteTelemetryDock(grp,name){
+  if(telemetrySim.hoverTimer!==null)clearTimeout(telemetrySim.hoverTimer);
+  telemetrySim.hoverTimer=setTimeout(()=>{
+    telemetrySim.hoverTimer=null;
+    const dock=typeof document!=='undefined'&&document.getElementById('agentDetail');
+    const grpHover=Boolean(grp&&typeof grp.matches==='function'&&grp.matches(':hover'));
+    const dockHover=Boolean(dock&&typeof dock.matches==='function'&&dock.matches(':hover'));
+    const hasFocus=Boolean(document.activeElement&&(document.activeElement===grp||
+      (grp&&typeof grp.contains==='function'&&grp.contains(document.activeElement))||
+      (dock&&typeof dock.contains==='function'&&dock.contains(document.activeElement))));
+    if(grpHover||dockHover||hasFocus)return;
+    hideRemoteTelemetryDock(false);
+    unfreezeTelemetryHoveredNode(name);
+  },150);
+}
+function showRemoteTelemetryDock(grp,g,name){
+  if(!isTelemetryHoverCardsEnabled())return;
+  if(telemetrySim.hoverTimer!==null){
+    clearTimeout(telemetrySim.hoverTimer);
+    telemetrySim.hoverTimer=null;
+  }
+  OC.syncMiniAgentDetail?.(new Map());
+  const payload=buildRemoteTelemetryHoverPayload(g,name);
+  telemetrySim.remoteDockAnchor=grp;
+  const dock=typeof document!=='undefined'&&document.getElementById('agentDetail');
+  if(dock){
+    const divider=document.getElementById('mailGraphDivider');
+    if(divider&&divider.nextElementSibling!==dock&&typeof divider.after==='function'){
+      divider.after(dock);
+    }
+    if(!telemetrySim.dockListenersBound&&typeof dock.addEventListener==='function'){
+      telemetrySim.dockListenersBound=true;
+      dock.addEventListener('mouseenter',()=>{
+        if(dock.dataset&&dock.dataset.peerRemoteDock==='1'&&telemetrySim.hoverTimer!==null){
+          clearTimeout(telemetrySim.hoverTimer);
+          telemetrySim.hoverTimer=null;
+        }
+      });
+      dock.addEventListener('mouseleave',()=>{
+        if(dock.dataset&&dock.dataset.peerRemoteDock==='1'&&telemetrySim.remoteDockAnchor){
+          scheduleHideRemoteTelemetryDock(telemetrySim.remoteDockAnchor,telemetrySim.hoveredNodeName);
+        }
+      });
+    }
+    dock.setAttribute('data-mini-dock','');
+    dock.dataset.peerRemoteDock='1';
+    dock.dataset.agent=payload.name;
+    const heading=document.createElement('div');
+    heading.className='agent-detail-dock-heading';
+    const portrait=document.createElement('div');
+    portrait.className='agent-detail-dock-portrait';
+    const agentObj=g._agent||g;
+    const avatar=OC.renderPeerAvatar?.(agentObj.qualified_name||payload.name,payload.model||'',null,agentObj);
+    if(avatar)portrait.appendChild(avatar);
+    const titleWrap=document.createElement('div');
+    const nameEl=document.createElement('div');
+    nameEl.className='agent-detail-name';
+    nameEl.id='agentDetailName';
+    nameEl.textContent=payload.name;
+    titleWrap.appendChild(nameEl);
+    if(payload.machine){
+      const badge=document.createElement('span');
+      badge.className=`conversation-mail-machine tone-${payload.machine.tone}`;
+      if(payload.machine.color&&badge.style?.setProperty){
+        const parsed=parsePeerHexColor(payload.machine.color);
+        if(parsed)badge.style.setProperty('--cloud-rgb',`${parsed.r},${parsed.g},${parsed.b}`);
+        badge.style.setProperty('--cloud-ink',payload.machine.color);
+      }
+      badge.textContent=`${payload.machine.glyph?payload.machine.glyph+' ':''}${payload.machine.name}`;
+      titleWrap.appendChild(badge);
+    }
+    if(payload.role){
+      const idEl=document.createElement('div');
+      idEl.className='agent-detail-identity';
+      const item=document.createElement('div');
+      item.className='agent-detail-item';
+      const roleSpan=document.createElement('span');
+      roleSpan.className='agent-detail-value agent-detail-role';
+      roleSpan.textContent=payload.role;
+      item.appendChild(roleSpan);
+      idEl.appendChild(item);
+      titleWrap.appendChild(idEl);
+    }
+    heading.append(portrait,titleWrap);
+    const parts=[heading];
+    if(payload.model||payload.ctx!==undefined){
+      const meta=document.createElement('div');
+      meta.className='agent-detail-meta';
+      const addMetaRow=(labelText,cls,valText)=>{
+        const row=document.createElement('div');
+        row.className='agent-detail-item';
+        const lbl=document.createElement('span');
+        lbl.className='agent-detail-dock-label';
+        lbl.textContent=labelText;
+        const val=document.createElement('span');
+        val.className=`agent-detail-value ${cls}`;
+        val.textContent=valText;
+        row.append(lbl,val);
+        meta.appendChild(row);
+      };
+      if(payload.model)addMetaRow('Model','agent-detail-model',payload.model);
+      if(payload.ctx!==undefined)addMetaRow('Context','agent-detail-context',`${payload.ctx}%`);
+      parts.push(meta);
+    }
+    dock.replaceChildren(...parts);
+    dock.hidden=false;
+  }
+  if(typeof OC.showAgentDetail==='function'){
+    OC.showAgentDetail(grp,payload);
+  }
+  document.dispatchEvent(new CustomEvent('oc:agent-hover',{detail:payload}));
+}
+function bindTelemetryHoverCard(grp,g,name,isRemote){
+  grp.classList.add('mini-agent');
+  if(!isRemote){
+    const onEnter=()=>{
+      if(!isTelemetryHoverCardsEnabled())return false;
+      hideRemoteTelemetryDock(true);
+      freezeTelemetryHoveredNode(name);
+      if(typeof OC.showAgentDetail==='function'&&typeof OC.bindMiniAgentDetail!=='function'){
+        if(telemetrySim.hoverTimer!==null){
+          clearTimeout(telemetrySim.hoverTimer);
+          telemetrySim.hoverTimer=null;
+        }
+        OC.showAgentDetail(grp);
+      }
+      document.dispatchEvent(new CustomEvent('oc:agent-hover',{
+        detail:{name:g.displayName||name,isRemote:false,agent:g._agent||null,node:grp},
+      }));
+      return true;
+    };
+    const onLeave=()=>{
+      unfreezeTelemetryHoveredNode(name);
+      if(typeof OC.hideAgentDetail==='function'&&typeof OC.bindMiniAgentDetail!=='function'){
+        if(telemetrySim.hoverTimer!==null)clearTimeout(telemetrySim.hoverTimer);
+        telemetrySim.hoverTimer=setTimeout(()=>{
+          telemetrySim.hoverTimer=null;
+          OC.hideAgentDetail(grp,false);
+        },150);
+      }
+      document.dispatchEvent(new CustomEvent('oc:agent-hover',{detail:null}));
+    };
+    grp.addEventListener('mouseenter',event=>{
+      if(!onEnter())event.stopImmediatePropagation?.();
+    });
+    grp.addEventListener('focus',event=>{
+      if(!onEnter())event.stopImmediatePropagation?.();
+    });
+    grp.addEventListener('focusin',event=>{
+      if(!isTelemetryHoverCardsEnabled()){
+        event.stopImmediatePropagation?.();
+        return;
+      }
+      onEnter();
+    });
+    grp.addEventListener('mouseleave',onLeave);
+    grp.addEventListener('blur',onLeave);
+    grp.addEventListener('focusout',onLeave);
+    OC.bindMiniAgentDetail?.(grp);
+    return;
+  }
+  grp.setAttribute('aria-controls','agentDetail');
+  const openRemote=()=>{
+    if(!isTelemetryHoverCardsEnabled())return;
+    freezeTelemetryHoveredNode(name);
+    showRemoteTelemetryDock(grp,g,name);
+  };
+  const closeRemote=()=>{
+    scheduleHideRemoteTelemetryDock(grp,name);
+  };
+  grp.addEventListener('mouseenter',openRemote);
+  grp.addEventListener('focus',openRemote);
+  grp.addEventListener('focusin',openRemote);
+  grp.addEventListener('mouseleave',closeRemote);
+  grp.addEventListener('blur',closeRemote);
+  grp.addEventListener('focusout',closeRemote);
+}
 
 function telemetryCoreAvailable(){
   return Boolean(window.OrreryNetworkCore&&window.OrreryNetworkNode);
@@ -2563,6 +2988,10 @@ function stopTelemetrySim({unmount=false}={}){
     telemetrySim.rafId=null;
   }
   if(unmount){
+    if(telemetrySim.hoveredNodeName){
+      unfreezeTelemetryHoveredNode(telemetrySim.hoveredNodeName);
+    }
+    hideRemoteTelemetryDock(true);
     telemetrySim.mounted=false;
     telemetrySim.gEls=null;
     telemetrySim.drag=null;
@@ -2571,12 +3000,121 @@ function stopTelemetrySim({unmount=false}={}){
     miniSvg.classList.remove('telemetry-physics','is-panning');
   }
 }
+function telemetryBaseName(g,name){
+  const raw=String(g?.displayName||g?._agent?.name||name||'').trim();
+  const at=raw.lastIndexOf('@');
+  return at>0?raw.slice(0,at):raw;
+}
+function telemetryPortraitUrl(baseName){
+  return baseName?('/telemetry/portrait?v=4&style=pixel&name='+encodeURIComponent(baseName)):'';
+}
+function insertTelemetryChildBefore(parent,child,ref){
+  if(ref&&typeof parent.insertBefore==='function')parent.insertBefore(child,ref);
+  else parent.appendChild(child);
+}
+function ensureTelemetryDefs(){
+  let defs=[...(miniSvg.children||[])].find(el=>String(el.tagName||'').toLowerCase()==='defs')||null;
+  if(!defs){
+    defs=svgEl('defs');
+    if(typeof miniSvg.prepend==='function')miniSvg.prepend(defs);
+    else miniSvg.appendChild(defs);
+  }
+  return defs;
+}
+function findTelemetryPortraitImage(root){
+  for(const ch of root.children||[]){
+    if(ch.classList?.contains('provider-badge')||ch.classList?.contains('provider-logo'))continue;
+    if(String(ch.tagName||'').toLowerCase()==='image')return ch;
+    const nested=findTelemetryPortraitImage(ch);
+    if(nested)return nested;
+  }
+  return null;
+}
+function shouldRewriteTelemetryPortraitHref(href,baseName){
+  const val=String(href||'').trim();
+  if(!val)return true;
+  if(val.startsWith('data:')||val.startsWith('/telemetry/peer-relay/'))return false;
+  if(/^\/portrait(?:[?/]|$)/.test(val))return true;
+  return val.includes('portrait')&&!val.startsWith('/telemetry/portrait')||
+    (val.startsWith('/telemetry/portrait')&&val.includes('%40')&&!baseName.includes('@'));
+}
+function ensureTelemetryPortrait(grp,g,name,index){
+  const baseName=telemetryBaseName(g,name);
+  if(!grp||!baseName)return;
+  const url=telemetryPortraitUrl(baseName);
+  const dotEl=grp.querySelector('.dot');
+  const ringEl=grp.querySelector('.ring');
+  const existingImg=findTelemetryPortraitImage(grp);
+  if(existingImg){
+    const curHref=existingImg.getAttribute('href')||existingImg.getAttribute('xlink:href')||'';
+    if(shouldRewriteTelemetryPortraitHref(curHref,baseName)){
+      existingImg.setAttribute('href',url);
+      if(typeof existingImg.removeAttribute==='function')existingImg.removeAttribute('xlink:href');
+    }
+    existingImg.classList.add('mini-portrait');
+    existingImg.addEventListener('error',()=>existingImg.classList.add('failed'));
+    if(!grp.querySelector('.mini-initial')){
+      const anchor=dotEl||ringEl;
+      const cx=anchor?(parseFloat(anchor.getAttribute('cx'))||0)
+        :((parseFloat(existingImg.getAttribute('x'))||0)+((parseFloat(existingImg.getAttribute('width'))||0)/2));
+      const cy=anchor?(parseFloat(anchor.getAttribute('cy'))||0)
+        :((parseFloat(existingImg.getAttribute('y'))||0)+((parseFloat(existingImg.getAttribute('height'))||0)/2));
+      const fallback=svgEl('text',{
+        class:'mini-initial',x:cx,y:cy,'text-anchor':'middle','dominant-baseline':'central',
+      });
+      fallback.textContent=initials(baseName);
+      insertTelemetryChildBefore(existingImg.parentElement||grp,fallback,existingImg);
+    }
+    return;
+  }
+  // Upstream network_node.js draws non-scientist bot agents as bare `.dot` circles without `<image>`.
+  const anchor=dotEl||ringEl;
+  const cx=anchor?(parseFloat(anchor.getAttribute('cx'))||0):0;
+  const cy=anchor?(parseFloat(anchor.getAttribute('cy'))||0):0;
+  const ringR=ringEl?parseFloat(ringEl.getAttribute('r')):NaN;
+  const dotR=dotEl?parseFloat(dotEl.getAttribute('r')):NaN;
+  const pr=Number.isFinite(ringR)&&ringR>0
+    ?Math.max(5,ringR-1.5)
+    :(Number.isFinite(dotR)&&dotR>0?Math.max(4.5,dotR-1):Math.max(6,telemetrySim.nsize-2));
+  const clipId=`telemetry-portrait-${index}`;
+  const clip=svgEl('clipPath',{id:clipId});
+  clip.appendChild(svgEl('circle',{cx,cy,r:pr}));
+  ensureTelemetryDefs().appendChild(clip);
+
+  const parent=(dotEl&&dotEl.parentElement)||grp;
+  const ref=(dotEl&&dotEl.nextElementSibling)
+    ||grp.querySelector('.ring,.prole,.motion-ring')
+    ||[...(parent.children||[])].find(el=>String(el.tagName||'').toLowerCase()==='text')
+    ||null;
+  if(!anchor){
+    insertTelemetryChildBefore(parent,svgEl('circle',{
+      class:'mini-portrait-fallback',cx,cy,r:pr,
+    }),ref);
+  }
+  const fallback=svgEl('text',{
+    class:'mini-initial',x:cx,y:cy,'text-anchor':'middle','dominant-baseline':'central',
+  });
+  fallback.textContent=initials(baseName);
+  insertTelemetryChildBefore(parent,fallback,ref);
+
+  const image=svgEl('image',{
+    class:'mini-portrait pimg',
+    x:cx-pr,y:cy-pr,width:pr*2,height:pr*2,
+    href:url,
+    'clip-path':`url(#${clipId})`,
+    preserveAspectRatio:'xMidYMid slice',
+    'aria-hidden':'true',
+  });
+  image.addEventListener('error',()=>image.classList.add('failed'));
+  insertTelemetryChildBefore(parent,image,ref);
+}
 function toTelemetryNodeRecord(agent,extra={}){
   const ctxUsed=(Number(agent.ctx_window)>0&&Number(agent.ctx_used)>=0)
     ?Math.round((Number(agent.ctx_used)/Number(agent.ctx_window))*100)
     :undefined;
   const running=agent.running!==false;
   const role=roleOf(agent);
+  const baseName=telemetryBaseName(extra,agent.name);
   return {
     name:agent.name,
     running,
@@ -2589,6 +3127,7 @@ function toTelemetryNodeRecord(agent,extra={}){
     model:agent.model||'',
     model_raw:agent.model_raw||'',
     ctxUsed,
+    avatar:extra.avatar||agent.avatar||telemetryPortraitUrl(baseName),
     annot:agent.annot||(role?{role}:null),
     mail_status:agent.mail_status||null,
     mail_message:agent.mail_message||null,
@@ -2601,9 +3140,9 @@ function toTelemetryNodeRecord(agent,extra={}){
 }
 function telemetryMachineTone(machine,remoteIndex){
   const token=String(machine?.tone_token||'');
-  if(token==='local'||token==='peer-a'||token==='peer-b'||token==='peer-c')return token;
+  if(token==='local'||token==='peer-a'||token==='peer-b'||token==='peer-c'||token==='peer-d')return token;
   if(machine?.isLocal)return 'local';
-  return ['peer-a','peer-b','peer-c'][remoteIndex%3]||'peer-a';
+  return ['peer-a','peer-b','peer-c','peer-d'][remoteIndex%4]||'peer-a';
 }
 function buildTelemetrySubgraph(core){
   const fixture=peerPreviewEnabled()?peerFixture():null;
@@ -2682,16 +3221,22 @@ function buildTelemetrySubgraph(core){
           ||model.agents.find(a=>a.name===node.displayName&&a.machine_id===node.machineId)
           ||null;
         const meta=agent?machineMeta.get(agent.machine_id):machineMeta.get(node.machineId);
+        const displayName=node.displayName||agent?.name||node.name;
+        const baseName=telemetryBaseName({displayName,_agent:agent},node.name);
+        const avatar=shouldRewriteTelemetryPortraitHref(node.avatar,baseName)
+          ?(agent?.avatar||telemetryPortraitUrl(baseName))
+          :node.avatar;
         return {
           ...(agent?toTelemetryNodeRecord(agent):{}),
           ...node,
+          avatar,
           machineId:node.machineId||agent?.machine_id||'',
           machineName:node.machineName||meta?.machine?.name||agent?.machine_name||'',
           machineGlyph:node.machineGlyph||meta?.machine?.glyph||agent?.machine_glyph||'',
           machineTone:node.machineTone||meta?.tone||(node.isRemote?'peer-a':'local'),
           isRemote:Boolean(node.isRemote||(agent&&agent.isLocal===false)),
-          displayName:node.displayName||agent?.name||node.name,
-          _agent:agent||node._agent||{name:node.displayName||node.name,isLocal:!node.isRemote},
+          displayName,
+          _agent:agent||node._agent||{name:displayName,isLocal:!node.isRemote},
           _machine:meta?.machine||node._machine||null,
         };
       });
@@ -2953,6 +3498,8 @@ function bindTelemetryInteractions(){
 function runTelemetryPhysicsStep(){
   const core=window.OrreryNetworkCore;
   if(!core||!telemetrySim.gEls)return 0;
+  const hovered=telemetrySim.hoveredNodeName?telemetrySim.gmap.get(telemetrySim.hoveredNodeName):null;
+  const hx=hovered?hovered.x:0,hy=hovered?hovered.y:0;
   const move=core.step(
     telemetrySim.gmap,telemetrySim.gedges,telemetrySim.gspawn,
     telemetrySim.simDims,telemetrySim.params,telemetrySim.simCool,
@@ -2960,6 +3507,9 @@ function runTelemetryPhysicsStep(){
   const spacing=Math.max(36,telemetrySim.nsize*3.1);
   const sep=typeof core.separateNodes==='function'
     ?core.separateNodes(telemetrySim.gmap,spacing):0;
+  if(hovered){
+    hovered.x=hx;hovered.y=hy;hovered.vx=0;hovered.vy=0;
+  }
   if(!telemetrySim.drag){
     telemetrySim.simCool=Math.max(0.12,telemetrySim.simCool*0.975);
   }
@@ -3016,9 +3566,10 @@ function renderTelemetryMini({recenter=false}={}){
   const cx=telemetrySim.simDims.w/2,cy=telemetrySim.simDims.h/2;
   subgraph.nodes.forEach((node,idx)=>{
     const prev=prevMap.get(node.name);
-    let x,y,vx=0,vy=0,fixed=false;
+    let x,y,vx=0,vy=0,fixed=false,hoverPrevFixed;
     if(prev&&Number.isFinite(prev.x)&&Number.isFinite(prev.y)){
       x=prev.x;y=prev.y;vx=prev.vx||0;vy=prev.vy||0;fixed=Boolean(prev.fixed);
+      hoverPrevFixed=prev._hoverPrevFixed;
     }else{
       const mIdx=node.machineId?Math.max(0,machineOrder.indexOf(node.machineId)):0;
       const mAngle=machineOrder.length>1?(mIdx*2*Math.PI/machineOrder.length):0;
@@ -3028,7 +3579,9 @@ function renderTelemetryMini({recenter=false}={}){
       x=cx+Math.cos(mAngle)*mOff+Math.cos(angle)*radius;
       y=cy+Math.sin(mAngle)*mOff+Math.sin(angle)*radius;
     }
-    nextMap.set(node.name,{...node,x,y,vx,vy,fixed});
+    const entry={...node,x,y,vx,vy,fixed};
+    if(hoverPrevFixed!==undefined)entry._hoverPrevFixed=hoverPrevFixed;
+    nextMap.set(node.name,entry);
   });
 
   const nextEdges=subgraph.edges.filter(e=>nextMap.has(e.source)&&nextMap.has(e.target));
@@ -3051,8 +3604,10 @@ function renderTelemetryMini({recenter=false}={}){
   miniSvg.setAttribute('aria-label',subgraph.focusLabel
     ?`Telemetry view for ${subgraph.focusLabel}, ${miniNetworkDepth} hops`
     :'Telemetry physics graph');
+  const focusedAgent=miniAgentName(document.activeElement);
   core.createDefs(miniSvg);
   const activeName=OC.activeAgent&&OC.activeAgent()||miniFocusName||'';
+  let telemetryPortraitIndex=0;
   telemetrySim.gEls=core.buildElements(miniSvg,nextMap,nextEdges,nextSpawn,{
     widthMultiplier:base.LWMUL||1,
     render:(name,g)=>{
@@ -3062,10 +3617,15 @@ function renderTelemetryMini({recenter=false}={}){
       const isSelected=isRemote
         ?Boolean(peerSelectedPartyKey&&partyKey&&partyKey===peerSelectedPartyKey)
         :((g.displayName||name)===activeName);
+      const baseName=telemetryBaseName(g,name);
+      if(shouldRewriteTelemetryPortraitHref(g.avatar,baseName)&&baseName){
+        g.avatar=telemetryPortraitUrl(baseName);
+      }
       const grp=nodeLib.render(name,g,{selected:isSelected});
       grp.dataset.telemetryNode=name;
       grp.dataset.agent=g.displayName||name;
       if(partyKey)grp.setAttribute('data-party-key',partyKey);
+      ensureTelemetryPortrait(grp,g,name,telemetryPortraitIndex++);
       if(isRemote){
         const agentObj=g._agent||g;
         const presenceUnknown=agentObj.presence_observed===false||agentObj.act_state==='unknown'||g.actState==='unknown';
@@ -3096,15 +3656,13 @@ function renderTelemetryMini({recenter=false}={}){
           }
           paintDecodeRing(grp,agentObj,true);
         }
-        const mColor=safePeerCssColor(g._machine?.color||g.machineColor||agentObj.machine_color);
-        if(mColor&&grp.style?.setProperty){
-          grp.style.setProperty('--peer-tone-color',mColor);
-          grp.style.setProperty('--peer-ring-color',mColor);
-        }
+        const colorSpec=resolvePeerMachineStyleColor(g._machine||{color:g.machineColor},agentObj,tone);
+        applyPeerColorVars(grp,colorSpec,{includeRingVars:true});
       }
       grp.setAttribute('role','button');
       grp.setAttribute('tabindex','0');
       grp.setAttribute('aria-label',`Jump to ${g.displayName||name}${g.machineName?` on ${g.machineName}`:''}`);
+      bindTelemetryHoverCard(grp,g,name,isRemote);
       if(g.displayName&&g.displayName!==name){
         const mainText=[...grp.children].find(el=>el.tagName&&el.tagName.toLowerCase()==='text'&&!el.getAttribute('class'));
         if(mainText&&mainText.textContent===name)mainText.textContent=g.displayName;
@@ -3150,6 +3708,17 @@ function renderTelemetryMini({recenter=false}={}){
   }
   miniMotion.active=false;
   syncMotionLoop();
+  OC.syncMiniAgentDetail?.(miniMotion.nodes,focusedAgent);
+  if(telemetrySim.hoveredNodeName){
+    const hg=nextMap.get(telemetrySim.hoveredNodeName);
+    const hGrp=miniMotion.nodes.get(telemetrySim.hoveredNodeName);
+    if(hg&&hGrp&&(hg.isRemote||hg._agent?.isLocal===false)&&isTelemetryHoverCardsEnabled()){
+      showRemoteTelemetryDock(hGrp,hg,telemetrySim.hoveredNodeName);
+    }else if(!hg){
+      telemetrySim.hoveredNodeName='';
+      hideRemoteTelemetryDock(true);
+    }
+  }
 
   if(topologyChanged){
     telemetrySim.simCool=1;

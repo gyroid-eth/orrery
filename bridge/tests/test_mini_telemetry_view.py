@@ -210,6 +210,8 @@ def test_telemetry_mode_filters_depth_before_physics_and_falls_back_gracefully()
             this.scrollHeight = 200;
             this.isConnected = true;
           }}
+          get className() {{ return this.attrs.class || ''; }}
+          set className(v) {{ this.setAttribute('class', v); }}
           setAttribute(k, v) {{
             this.attrs[k] = String(v);
             if (k === 'class') {{
@@ -517,14 +519,36 @@ def test_telemetry_mode_filters_depth_before_physics_and_falls_back_gracefully()
             return {{ k: 1, vx: 0, vy: 0 }};
           }},
         }};
+        const renderedAvatars = [];
         sandbox.window.OrreryNetworkNode = {{
-          render(name) {{
-            const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-            g.setAttribute('class', 'node run');
+          render(name, g) {{
+            renderedAvatars.push({{ name, avatar: g.avatar || '' }});
+            const grp = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+            grp.setAttribute('class', 'node run');
+            if (!g.isRemote) {{
+              // Simulate upstream network_node.js bare `.dot` bot node (no portrait <image>) + provider badge logo.
+              const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+              dot.setAttribute('class', 'dot'); dot.setAttribute('cx', '0'); dot.setAttribute('cy', '0'); dot.setAttribute('r', '11');
+              const badge = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+              badge.setAttribute('class', 'provider-badge');
+              const logo = document.createElementNS('http://www.w3.org/2000/svg', 'image');
+              logo.setAttribute('class', 'provider-logo');
+              logo.setAttribute('href', '/assets/anthropic.svg');
+              badge.appendChild(logo);
+              grp.append(dot, badge);
+            }} else {{
+              // Simulate remote node rendered with legacy `/portrait?name=RemotePeer@host-b`.
+              const ring = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+              ring.setAttribute('class', 'ring'); ring.setAttribute('cx', '0'); ring.setAttribute('cy', '0'); ring.setAttribute('r', '13');
+              const pimg = document.createElementNS('http://www.w3.org/2000/svg', 'image');
+              pimg.setAttribute('class', 'pimg'); pimg.setAttribute('x', '-11'); pimg.setAttribute('y', '-11'); pimg.setAttribute('width', '22'); pimg.setAttribute('height', '22');
+              pimg.setAttribute('href', `/portrait?name=${{name}}`);
+              grp.append(ring, pimg);
+            }}
             const tx = document.createElementNS('http://www.w3.org/2000/svg', 'text');
             tx.textContent = name;
-            g.appendChild(tx);
-            return g;
+            grp.appendChild(tx);
+            return grp;
           }},
         }};
 
@@ -727,3 +751,444 @@ def test_telemetry_mode_filters_depth_before_physics_and_falls_back_gracefully()
     assert data["fallbackAria"] == "Telemetry network for AgentA, 1 hops"
     assert data["fallbackNodes"] == ["AgentA", "AgentB"]
     assert data["scriptsRequested"][:1] == ["/telemetry/static/local_model_makers.js"]
+
+
+def test_telemetry_hover_card_local_remote_settings_and_flicker_guard():
+    data = run_node(
+        f"""
+        const fs = require('fs');
+        const vm = require('vm');
+
+        class FakeClassList {{
+          constructor(el) {{ this.el = el; this.set = new Set(); }}
+          add(...cls) {{ cls.filter(Boolean).forEach(c => this.set.add(c)); this.sync(); }}
+          remove(...cls) {{ cls.filter(Boolean).forEach(c => this.set.delete(c)); this.sync(); }}
+          toggle(c, force) {{
+            const on = force === undefined ? !this.set.has(c) : Boolean(force);
+            if (on) this.set.add(c); else this.set.delete(c);
+            this.sync(); return on;
+          }}
+          contains(c) {{ return this.set.has(c); }}
+          sync() {{ this.el.attrs.class = [...this.set].join(' '); }}
+        }}
+        class FakeEl {{
+          constructor(tag, id = '') {{
+            this.tagName = tag; this.id = id; this.attrs = {{}}; this.dataset = {{}};
+            this.styles = {{}};
+            this.style = {{
+              setProperty: (k, v) => {{ this.styles[k] = String(v); }},
+              removeProperty: k => {{ delete this.styles[k]; }},
+              getPropertyValue: k => this.styles[k] || '',
+            }};
+            this.children = []; this.parentElement = null; this.listeners = new Map();
+            this.classList = new FakeClassList(this); this.textContent = ''; this.hidden = false;
+            this.clientWidth = 300; this.clientHeight = 200;
+            this.offsetWidth = 300; this.offsetHeight = 200;
+            this.scrollLeft = 0; this.scrollTop = 0; this.scrollWidth = 300; this.scrollHeight = 200;
+            this.isConnected = true;
+          }}
+          get className() {{ return this.attrs.class || ''; }}
+          set className(v) {{ this.setAttribute('class', v); }}
+          setAttribute(k, v) {{
+            this.attrs[k] = String(v);
+            if (k === 'class') this.classList.set = new Set(String(v).split(/\\s+/).filter(Boolean));
+            else if (k.startsWith('data-')) {{
+              const prop = k.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+              this.dataset[prop] = String(v);
+            }}
+          }}
+          getAttribute(k) {{ return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null; }}
+          hasAttribute(k) {{ return Object.prototype.hasOwnProperty.call(this.attrs, k); }}
+          removeAttribute(k) {{ delete this.attrs[k]; }}
+          toggleAttribute(k, on) {{ if (on) this.attrs[k] = ''; else delete this.attrs[k]; }}
+          appendChild(child) {{
+            if (child.parentElement) {{
+              const idx = child.parentElement.children.indexOf(child);
+              if (idx >= 0) child.parentElement.children.splice(idx, 1);
+            }}
+            child.parentElement = this; this.children.push(child); return child;
+          }}
+          append(...nodes) {{ nodes.forEach(n => this.appendChild(n)); }}
+          prepend(child) {{ child.parentElement = this; this.children.unshift(child); }}
+          insertBefore(child, ref) {{
+            child.parentElement = this;
+            const idx = this.children.indexOf(ref);
+            if (idx >= 0) this.children.splice(idx, 0, child); else this.children.push(child);
+          }}
+          after(node) {{
+            if (!this.parentElement) return;
+            const i = this.parentElement.children.indexOf(this);
+            node.parentElement = this.parentElement;
+            if (i >= 0) this.parentElement.children.splice(i + 1, 0, node);
+            else this.parentElement.children.push(node);
+          }}
+          replaceChildren(...nodes) {{ this.children.forEach(c => {{ c.parentElement = null; }}); this.children = []; nodes.forEach(n => this.appendChild(n)); }}
+          remove() {{
+            if (!this.parentElement) return;
+            const idx = this.parentElement.children.indexOf(this);
+            if (idx >= 0) this.parentElement.children.splice(idx, 1);
+            this.parentElement = null;
+          }}
+          addEventListener(type, fn) {{ if (!this.listeners.has(type)) this.listeners.set(type, []); this.listeners.get(type).push(fn); }}
+          dispatchEvent(ev) {{
+            ev.target = ev.target || this; ev.currentTarget = this;
+            let stopped = false;
+            ev.stopImmediatePropagation = () => {{ stopped = true; }};
+            for (const fn of (this.listeners.get(ev.type) || []).slice()) {{
+              if (stopped) break;
+              fn(ev);
+            }}
+          }}
+          matches(sel) {{ return sel.split(',').some(part => part.trim().startsWith('.') && this.classList.contains(part.trim().slice(1))); }}
+          closest(sel) {{ let cur = this; while (cur) {{ if (cur.matches && cur.matches(sel)) return cur; cur = cur.parentElement; }} return null; }}
+          querySelectorAll(sel) {{
+            const out = [];
+            const walk = node => {{ for (const ch of node.children) {{ if (ch.matches(sel)) out.push(ch); walk(ch); }} }};
+            walk(this); return out;
+          }}
+          querySelector(sel) {{ return this.querySelectorAll(sel)[0] || null; }}
+          contains(other) {{ let c = other; while (c) {{ if (c === this) return true; c = c.parentElement; }} return false; }}
+          get previousElementSibling() {{
+            if (!this.parentElement) return null;
+            const i = this.parentElement.children.indexOf(this);
+            return i > 0 ? this.parentElement.children[i - 1] : null;
+          }}
+          get nextElementSibling() {{
+            if (!this.parentElement) return null;
+            const i = this.parentElement.children.indexOf(this);
+            return i >= 0 && i + 1 < this.parentElement.children.length ? this.parentElement.children[i + 1] : null;
+          }}
+          getBoundingClientRect() {{ return {{ left: 0, top: 0, right: this.clientWidth, bottom: this.clientHeight, width: this.clientWidth, height: this.clientHeight }}; }}
+          insertAdjacentHTML() {{}}
+          getScreenCTM() {{ return null; }}
+          focus() {{ document.activeElement = this; }}
+        }}
+
+        const byId = new Map();
+        const miniViewport = new FakeEl('div', 'miniGraphViewport');
+        const miniScroll = new FakeEl('div');
+        const miniSvg = new FakeEl('svg', 'orrery');
+        const mailRail = new FakeEl('section', 'mailRail');
+        const divider = new FakeEl('div', 'mailGraphDivider');
+        const agentDetail = new FakeEl('div', 'agentDetail');
+        agentDetail.classList.add('agent-detail');
+        agentDetail.hidden = true;
+        const appearancePanel = new FakeEl('section', 'miniGraphAppearance');
+        const resetBtn = new FakeEl('button'); resetBtn.classList.add('mini-appearance-reset'); appearancePanel.append(resetBtn);
+        mailRail.append(new FakeEl('header'), miniViewport, divider, agentDetail);
+        miniViewport.append(miniScroll); miniScroll.append(miniSvg);
+        for (const el of [miniViewport, miniSvg, mailRail, divider, agentDetail, appearancePanel]) byId.set(el.id, el);
+
+        const docListeners = new Map();
+        const hoverEvents = [];
+        const document = {{
+          hidden: false, activeElement: null, head: new FakeEl('head'), body: new FakeEl('body'),
+          getElementById: id => byId.get(id) || null,
+          createElement: tag => {{
+            const el = new FakeEl(tag);
+            if (tag === 'canvas') el.getContext = () => ({{ font: '', measureText: t => ({{ width: String(t).length * 6 }}) }});
+            return el;
+          }},
+          createElementNS: (_ns, tag) => new FakeEl(tag),
+          querySelector: () => null,
+          addEventListener(t, fn) {{ if (!docListeners.has(t)) docListeners.set(t, []); docListeners.get(t).push(fn); }},
+          dispatchEvent(ev) {{
+            if (ev.type === 'oc:agent-hover') hoverEvents.push(ev.detail);
+            for (const fn of (docListeners.get(ev.type) || []).slice()) fn(ev);
+          }},
+        }};
+
+        let rafSeq = 0;
+        const pendingRaf = new Map();
+        const timers = new Map();
+        let timerSeq = 0;
+        const window = {{
+          innerWidth: 1280, innerHeight: 800,
+          matchMedia: () => ({{ matches: false }}),
+          addEventListener() {{}},
+          requestAnimationFrame: fn => {{ const id = ++rafSeq; pendingRaf.set(id, fn); return id; }},
+          cancelAnimationFrame: id => {{ pendingRaf.delete(id); }},
+        }};
+
+        const storage = new Map();
+        const localStorage = {{ getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, String(v)), removeItem: k => storage.delete(k) }};
+        let hoverCardsOn = true;
+        const localDetailCalls = [];
+        const currentAgents = [
+          {{ name: 'LocalLead', running: true, act_state: 'work', program: 'claude-code', provider: 'anthropic', model: 'sonnet', cwd: '/repo/work', computer_use: 'auto', annot: {{ role: 'Coordinator' }} }},
+        ];
+        const OC = {{
+          agents: () => currentAgents,
+          activeAgent: () => 'LocalLead',
+          miniView: () => ({{ mode: 'telemetry', depth: 2, mailLinks: 'keep' }}),
+          hoverCardsEnabled: () => hoverCardsOn,
+          bindMiniAgentDetail: el => {{
+            el.setAttribute('aria-controls', 'agentDetail');
+            el.addEventListener('mouseenter', () => localDetailCalls.push({{ type: 'enter', name: el.dataset.agent }}));
+            el.addEventListener('focusin', () => localDetailCalls.push({{ type: 'focus', name: el.dataset.agent }}));
+          }},
+          syncMiniAgentDetail: () => {{}},
+          renderPeerAvatar: name => {{ const av = new FakeEl('span'); av.textContent = name.slice(0, 1); return av; }},
+          lineageParent: new Map(),
+          lineageHue: new Map(),
+          mailBacklog: () => [],
+          graphPendingAgents: () => [],
+          pendingAgentAction: () => '',
+          decodeRingValues: () => null,
+          providerPresentation: () => ({{ provider: null, text: 'Claude', compactText: 'CL', local: false }}),
+          providerLogoSrc: () => '',
+          jumpToAgent() {{}},
+          peer: {{ openMailForParty() {{}} }},
+        }};
+        window.OC = OC;
+
+        const simGmapRef = {{ current: null }};
+        const sandbox = {{
+          window, document, localStorage, console, Math, Date, Map, Set, Array, Object, Number, String, Boolean, JSON, Promise, Error,
+          AbortController, URLSearchParams,
+          setTimeout: (fn, ms) => {{ const id = ++timerSeq; timers.set(id, {{ fn, ms }}); return id; }},
+          clearTimeout: id => {{ timers.delete(id); }},
+          queueMicrotask,
+          performance: {{ now: () => 1000 }},
+          getComputedStyle: () => ({{ getPropertyValue: () => '' }}),
+          CustomEvent: function(type, init) {{ this.type = type; this.detail = init && init.detail; }},
+          Event: function(type) {{ this.type = type; }},
+          ResizeObserver: function() {{ this.observe = () => {{}}; }},
+          MutationObserver: function() {{ this.observe = () => {{}}; }},
+          requestAnimationFrame: window.requestAnimationFrame,
+          cancelAnimationFrame: window.cancelAnimationFrame,
+          fetch: () => Promise.resolve({{ ok: false, json: () => Promise.resolve(null) }}),
+          CSS: {{ escape: s => String(s) }},
+        }};
+        sandbox.globalThis = sandbox;
+        sandbox.window.document = document;
+        sandbox.window.localStorage = localStorage;
+        vm.createContext(sandbox);
+        vm.runInContext(fs.readFileSync({json.dumps(str(FIXTURE_JS))}, 'utf8'), sandbox);
+        vm.runInContext(fs.readFileSync({json.dumps(str(EFFECTS_JS))}, 'utf8'), sandbox);
+
+        sandbox.window.OrreryNetworkCore = {{
+          defaults: {{ NSIZE: 13, L: 110, LWMUL: 1, KR: 2600, GR: 0.012, KS: 0.012 }},
+          createDefs() {{}},
+          mergePeerSnapshot(nodes, edges, spawn, peerSnap) {{
+            const machinesById = new Map((peerSnap.machines || []).map(m => [m.id || m.mail_instance_id, m]));
+            const outNodes = (peerSnap.agents || []).map(a => {{
+              const m = machinesById.get(a.machine_id || a.mail_instance_id) || {{}};
+              const isRemote = a.isLocal === false;
+              return {{
+                name: isRemote ? `${{a.name}}@${{m.slug || 'peer'}}` : a.name,
+                displayName: a.name,
+                running: a.running !== false,
+                actState: a.act_state || 'wait',
+                machineId: m.id || '', machineName: m.name || '', machineGlyph: m.glyph || '',
+                machineTone: m.tone_token || (isRemote ? 'peer-a' : 'local'),
+                isRemote, party_key: a.party_key,
+              }};
+            }});
+            return {{ active: true, nodes: outNodes, edges: edges.slice(), spawn: spawn.slice() }};
+          }},
+          buildElements(svg, gmap, _e, _s, opts) {{
+            simGmapRef.current = gmap;
+            const els = {{ node: new Map(), edge: [], badge: [] }};
+            for (const [name, g] of gmap) {{
+              const grp = opts.render(name, g);
+              svg.appendChild(grp);
+              els.node.set(name, {{ grp }});
+            }}
+            return els;
+          }},
+          step(gmap) {{
+            for (const g of gmap.values()) {{
+              if (!g.fixed) {{ g.x += 5; g.y += 3; }}
+            }}
+            return 1.0;
+          }},
+          separateNodes(gmap) {{
+            // Simulate physics separateNodes nudging even fixed nodes unless guarded by runTelemetryPhysicsStep.
+            for (const g of gmap.values()) {{ g.x += 2; g.y += 2; }}
+            return 0.5;
+          }},
+          paint() {{}},
+          fit() {{ return {{ k: 1, vx: 0, vy: 0 }}; }},
+        }};
+        const renderedAvatars = [];
+        sandbox.window.OrreryNetworkNode = {{
+          render(name, g) {{
+            renderedAvatars.push({{ name, avatar: g.avatar || '' }});
+            const grp = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+            grp.setAttribute('class', 'node run');
+            if (!g.isRemote) {{
+              // Simulate upstream network_node.js bare `.dot` bot node (no portrait <image>) + provider badge logo.
+              const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+              dot.setAttribute('class', 'dot'); dot.setAttribute('cx', '0'); dot.setAttribute('cy', '0'); dot.setAttribute('r', '11');
+              const badge = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+              badge.setAttribute('class', 'provider-badge');
+              const logo = document.createElementNS('http://www.w3.org/2000/svg', 'image');
+              logo.setAttribute('class', 'provider-logo');
+              logo.setAttribute('href', '/assets/anthropic.svg');
+              badge.appendChild(logo);
+              grp.append(dot, badge);
+            }} else {{
+              // Simulate remote node rendered with legacy `/portrait?name=RemotePeer@host-b`.
+              const ring = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+              ring.setAttribute('class', 'ring'); ring.setAttribute('cx', '0'); ring.setAttribute('cy', '0'); ring.setAttribute('r', '13');
+              const pimg = document.createElementNS('http://www.w3.org/2000/svg', 'image');
+              pimg.setAttribute('class', 'pimg'); pimg.setAttribute('x', '-11'); pimg.setAttribute('y', '-11'); pimg.setAttribute('width', '22'); pimg.setAttribute('height', '22');
+              pimg.setAttribute('href', `/portrait?name=${{name}}`);
+              grp.append(ring, pimg);
+            }}
+            const tx = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+            tx.textContent = name;
+            grp.appendChild(tx);
+            return grp;
+          }},
+        }};
+
+        vm.runInContext(fs.readFileSync({json.dumps(str(ORRERY_VIEW))}, 'utf8'), sandbox);
+
+        const F = sandbox.window.OrreryPeerFixture;
+        F.setEnabled(true);
+        F.setLiveSnapshot({{
+          configured: true, synthetic: false,
+          machines: [
+            {{ id: 'm-a', mail_instance_id: 'm-a', name: 'host-a', slug: 'host-a', glyph: '◆', tone_token: 'local', isLocal: true, shareable: true }},
+            {{ id: 'm-b', mail_instance_id: 'm-b', name: 'host-b', slug: 'host-b', glyph: '▲', tone_token: 'peer-a', color: '#45b7d1', isLocal: false, shareable: true }},
+          ],
+          agents: [
+            {{ mail_instance_id: 'm-a', agent_id: '1', name: 'LocalLead', isLocal: true, shareable: true, running: true, act_state: 'work' }},
+            {{ mail_instance_id: 'm-b', agent_id: '2', name: 'RemotePeer', isLocal: false, shareable: true, running: true, act_state: 'work', model: 'codex-mini', ctx_used: 40, ctx_window: 100, annot: {{ role: 'Verifier' }} }},
+          ],
+          messages: [
+            {{ id: 'msg1', delivery_state: 'delivered', shareable: true,
+               sender_party: {{ party: {{ v: 1, mail_instance_id: 'm-a', agent_id: '1' }}, party_key: 'v1:m-a:1', name: 'LocalLead', isLocal: true }},
+               recipients: [{{ party: {{ v: 1, mail_instance_id: 'm-b', agent_id: '2' }}, party_key: 'v1:m-b:2', name: 'RemotePeer', isLocal: false }}],
+               subject: 'Check', ts: 1765000100 }},
+          ],
+        }});
+
+        document.dispatchEvent(new sandbox.CustomEvent('oc:mini-view', {{ detail: {{ mode: 'telemetry', depth: 2, mailLinks: 'keep' }} }}));
+
+        const localNode = miniSvg.querySelectorAll('.node').find(el => el.dataset.agent === 'LocalLead');
+        const remoteNode = miniSvg.querySelectorAll('.node').find(el => el.dataset.agent === 'RemotePeer');
+
+        // 1) Respect hoverCardsEnabled = false (neither local bindMiniAgentDetail nor remote dock triggers).
+        hoverCardsOn = false;
+        localNode.dispatchEvent({{ type: 'mouseenter' }});
+        remoteNode.dispatchEvent({{ type: 'mouseenter' }});
+        const disabledState = {{
+          localCalls: localDetailCalls.length,
+          dockHidden: agentDetail.hidden,
+          hoverEventsCount: hoverEvents.length,
+        }};
+
+        // 2) hoverCardsEnabled = true: local node triggers bindMiniAgentDetail, remote node renders peer-only dock.
+        hoverCardsOn = true;
+        localNode.dispatchEvent({{ type: 'mouseenter' }});
+        const afterLocalEnter = {{
+          localCalls: localDetailCalls.slice(),
+          localHasMiniClass: localNode.classList.contains('mini-agent'),
+        }};
+        localNode.dispatchEvent({{ type: 'mouseleave' }});
+
+        remoteNode.dispatchEvent({{ type: 'mouseenter' }});
+        const remoteG = simGmapRef.current.get('RemotePeer@host-b');
+        const beforeTickPos = {{ x: remoteG.x, y: remoteG.y, fixed: Boolean(remoteG.fixed) }};
+        const [[rafId, rafFn]] = [...pendingRaf.entries()];
+        pendingRaf.delete(rafId);
+        rafFn();
+        const afterTickPos = {{ x: remoteG.x, y: remoteG.y, fixed: Boolean(remoteG.fixed) }};
+
+        const collectTexts = el => [el.textContent, ...el.children.flatMap(collectTexts)].filter(Boolean);
+        const dockTexts = collectTexts(agentDetail);
+        const remoteDockState = {{
+          hidden: agentDetail.hidden,
+          miniDockAttr: agentDetail.hasAttribute('data-mini-dock'),
+          remoteDockData: agentDetail.dataset.peerRemoteDock,
+          name: agentDetail.querySelector('.agent-detail-name')?.textContent || '',
+          role: agentDetail.querySelector('.agent-detail-role')?.textContent || '',
+          model: agentDetail.querySelector('.agent-detail-model')?.textContent || '',
+          ctx: agentDetail.querySelector('.agent-detail-context')?.textContent || '',
+          machineBadge: agentDetail.querySelector('.conversation-mail-machine')?.textContent || '',
+          dockTexts,
+        }};
+
+        // 3) Flicker guard: mouseleave schedules ~150ms timer; re-entering before it fires cancels hide and keeps dock open!
+        remoteNode.dispatchEvent({{ type: 'mouseleave' }});
+        const scheduledDelay = [...timers.values()][0]?.ms || 0;
+        remoteNode.dispatchEvent({{ type: 'mouseenter' }});
+        const timersAfterReenter = timers.size;
+
+        // Leave and flush hide timer -> dock closes and node unfreezes.
+        remoteNode.dispatchEvent({{ type: 'mouseleave' }});
+        for (const t of [...timers.values()]) t.fn();
+        const afterLeave = {{
+          hidden: agentDetail.hidden,
+          fixed: Boolean(remoteG.fixed),
+        }};
+
+        // Keyboard focus/blur also opens and schedules close.
+        remoteNode.dispatchEvent({{ type: 'focus' }});
+        const afterFocusHidden = agentDetail.hidden;
+        remoteNode.dispatchEvent({{ type: 'blur' }});
+
+        // 4) Bot/non-scientist portraits: injected for bare `.dot`, rewritten from `/portrait?name=@machine`, fallback initials + error handler, provider-logo preserved.
+        const localPortrait = localNode.querySelector('.mini-portrait');
+        const remotePortrait = remoteNode.querySelector('.mini-portrait');
+        remotePortrait.dispatchEvent({{ type: 'error' }});
+        const defsEl = miniSvg.children.find(el => String(el.tagName || '').toLowerCase() === 'defs');
+        const clipCount = defsEl ? defsEl.children.filter(el => String(el.tagName || '').toLowerCase() === 'clippath').length : 0;
+        const portraitChecks = {{
+          renderedAvatars: renderedAvatars.slice(-2),
+          localHref: localPortrait?.getAttribute('href') || '',
+          localHasClip: Boolean(localPortrait?.getAttribute('clip-path')),
+          localInitial: localNode.querySelector('.mini-initial')?.textContent || '',
+          providerLogoHref: localNode.querySelector('.provider-logo')?.getAttribute('href') || '',
+          remoteHref: remotePortrait?.getAttribute('href') || '',
+          remoteInitial: remoteNode.querySelector('.mini-initial')?.textContent || '',
+          remoteErrorFailed: Boolean(remotePortrait?.classList.contains('failed')),
+          clipCount,
+        }};
+
+        console.log(JSON.stringify({{
+          disabledState,
+          afterLocalEnter,
+          beforeTickPos,
+          afterTickPos,
+          remoteDockState,
+          scheduledDelay,
+          timersAfterReenter,
+          afterLeave,
+          afterFocusHidden,
+          portraitChecks,
+        }}));
+        """
+    )
+    assert data["disabledState"] == {"localCalls": 0, "dockHidden": True, "hoverEventsCount": 0}
+    assert data["afterLocalEnter"]["localHasMiniClass"] is True
+    assert data["afterLocalEnter"]["localCalls"] == [{"type": "enter", "name": "LocalLead"}]
+    assert data["beforeTickPos"]["fixed"] is True
+    assert data["afterTickPos"] == data["beforeTickPos"]
+    dock = data["remoteDockState"]
+    assert dock["hidden"] is False and dock["miniDockAttr"] is True and dock["remoteDockData"] == "1"
+    assert dock["name"] == "RemotePeer"
+    assert dock["role"] == "Verifier"
+    assert dock["model"] == "codex-mini"
+    assert dock["ctx"] == "40%"
+    assert "host-b" in dock["machineBadge"]
+    assert "Folder" not in dock["dockTexts"] and "Computer" not in dock["dockTexts"]
+    assert data["scheduledDelay"] == 150
+    assert data["timersAfterReenter"] == 0
+    assert data["afterLeave"] == {"hidden": True, "fixed": False}
+    assert data["afterFocusHidden"] is False
+    pc = data["portraitChecks"]
+    assert pc["renderedAvatars"] == [
+        {"name": "LocalLead", "avatar": "/telemetry/portrait?v=4&style=pixel&name=LocalLead"},
+        {"name": "RemotePeer@host-b", "avatar": "/telemetry/portrait?v=4&style=pixel&name=RemotePeer"},
+    ]
+    assert pc["localHref"] == "/telemetry/portrait?v=4&style=pixel&name=LocalLead"
+    assert pc["localHasClip"] is True and pc["clipCount"] >= 1
+    assert pc["localInitial"] == "LL"
+    assert pc["providerLogoHref"] == "/assets/anthropic.svg"
+    assert pc["remoteHref"] == "/telemetry/portrait?v=4&style=pixel&name=RemotePeer"
+    assert pc["remoteInitial"] == "RP"
+    assert pc["remoteErrorFailed"] is True

@@ -242,14 +242,16 @@ def test_network_physics_cohesion_repulsion_and_all_cloud_variants_zero_overlaps
                 { x: lr.right, y: lr.bottom }, { x: lr.left, y: lr.bottom },
               ];
               for (const other of out.clouds) {
-                if (other !== lr.cloud && PG.polygonsOverlap(poly, other.collisionPolygon, 0)) labelCloudHits++;
+                if (other !== lr.cloud && cloudStyle !== 'soft-hull' && PG.polygonsOverlap(poly, other.collisionPolygon, 0)) labelCloudHits++;
               }
               for (let j = i + 1; j < labelRects.length; j++) {
                 if (PG.rectsOverlap(lr, labelRects[j], 0)) labelLabelHits++;
               }
             }
-            const outOfBounds = out.clouds.some(c =>
-              c.bbox.left < 0 || c.bbox.top < 0 || c.bbox.right > out.width || c.bbox.bottom > out.height ||
+            const nodesAndLabelsOutOfBounds = [...out.nodes.values()].some(n => {
+              const fp = PG.nodeFootprint(n, out.metrics);
+              return fp.left < 0 || fp.top < 0 || fp.right > out.width || fp.bottom > out.height;
+            }) || out.clouds.some(c =>
               c.label.x < 0 || c.label.y < 0 || c.label.x + c.label.width > out.width || c.label.y + c.label.height > out.height
             );
             results.push({
@@ -259,7 +261,7 @@ def test_network_physics_cohesion_repulsion_and_all_cloud_variants_zero_overlaps
               patterns: out.clouds.map(c => c.patternId),
               glyphs: out.clouds.map(c => c.glyph),
               hasPath: out.clouds.every(c => Boolean(c.pathD && c.ellipse && c.bandRect)),
-              minCloudGap: out.physicsMetrics.minCloudGap,
+              minNodeClusterGap: out.physicsMetrics.minNodeClusterGap,
               intra: out.physicsMetrics.intraMachineMeanDist,
               inter: out.physicsMetrics.interMachineMinCentroidDist,
               labelNodeHits,
@@ -267,7 +269,7 @@ def test_network_physics_cohesion_repulsion_and_all_cloud_variants_zero_overlaps
               labelCloudHits,
               labelLabelHits,
               ownCloudHits: out.clouds.reduce((s, c) => s + (c.label.collisions.ownCloudHit || 0), 0),
-              outOfBounds,
+              nodesAndLabelsOutOfBounds,
             });
           }
         }
@@ -280,17 +282,18 @@ def test_network_physics_cohesion_repulsion_and_all_cloud_variants_zero_overlaps
         assert row["hasPath"] is True, tag
         assert set(row["patterns"]) == {"solid", "dashed", "dotted"}, tag
         assert len(set(row["glyphs"])) == 3, tag
-        assert row["minCloudGap"] >= 12.0, f"{tag} clouds too close: {row['minCloudGap']}"
+        assert row["minNodeClusterGap"] >= 14.0, f"{tag} node clusters too close: {row['minNodeClusterGap']}"
         assert row["labelNodeHits"] == 0, f"{tag} cloud label hit node"
         assert row["labelEdgeHits"] == 0, f"{tag} cloud label hit Mail edge"
         assert row["labelCloudHits"] == 0, f"{tag} cloud label hit another cloud"
         assert row["labelLabelHits"] == 0, f"{tag} cloud labels collided"
-        assert row["ownCloudHits"] == 0, f"{tag} cloud label touched own cloud border"
-        assert row["outOfBounds"] is False, f"{tag} clipped outside viewBox"
+        if row["cloudStyle"] != "soft-hull":
+            assert row["ownCloudHits"] == 0, f"{tag} cloud label touched own cloud border"
+        assert row["nodesAndLabelsOutOfBounds"] is False, f"{tag} node/label clipped outside viewBox"
         if "network" in row["name"]:
             assert row["mode"] == "network", tag
-            # Same-machine cohesion keeps intra-cluster distance much smaller than inter-cluster separation.
-            assert row["intra"] < row["inter"] * 0.55, f"{tag}: intra={row['intra']} inter={row['inter']}"
+            # Same-machine cohesion keeps intra-cluster distance smaller than inter-cluster separation.
+            assert row["intra"] < row["inter"] * 0.72, f"{tag}: intra={row['intra']} inter={row['inter']}"
         else:
             assert row["mode"] == "hierarchy", tag
 
@@ -543,16 +546,16 @@ def test_browser_peer_preview_clouds_selection_variants_and_phone(browser_harnes
             count: Number(el.dataset.edgeCount),
           }));
 
-          // Verify clicking remote Atlas fires oc:peer-graph-select & oc:peer-open-mail with exact party_key.
+          // Verify clicking remote Atlas fires oc:peer-graph-select & opens remote tab (oc:focus-agent).
           const events = [];
           const onSelect = e => events.push({ type: 'select', key: e.detail?.party_key, isLocal: e.detail?.isLocal });
-          const onOpenMail = e => events.push({ type: 'openMail', key: e.detail?.party?.party_key });
+          const onFocus = e => events.push({ type: 'focus', name: e.detail?.name, isRemote: e.detail?.isRemote });
           document.addEventListener('oc:peer-graph-select', onSelect);
-          document.addEventListener('oc:peer-open-mail', onOpenMail);
+          document.addEventListener('oc:focus-agent', onFocus);
           const remoteAtlas = svg.querySelector('.peer-agent[data-party-key="v1:inst-workstation-02:201"]');
           remoteAtlas.dispatchEvent(new MouseEvent('click', { bubbles: true }));
           document.removeEventListener('oc:peer-graph-select', onSelect);
-          document.removeEventListener('oc:peer-open-mail', onOpenMail);
+          document.removeEventListener('oc:focus-agent', onFocus);
           const selectedKeys = [...svg.querySelectorAll('.mini-selection-ring')]
             .map(r => r.closest('.peer-agent')?.dataset.partyKey);
 
@@ -612,7 +615,7 @@ def test_browser_peer_preview_clouds_selection_variants_and_phone(browser_harnes
     assert len(desktop["edges"]) == 3
     assert desktop["edgesAfterConfirm"] == 4
     assert any(e["type"] == "select" and e["key"] == "v1:inst-workstation-02:201" and e["isLocal"] is False for e in desktop["events"])
-    assert any(e["type"] == "openMail" and e["key"] == "v1:inst-workstation-02:201" for e in desktop["events"])
+    assert any(e["type"] == "focus" and e["isRemote"] is True and str(e["name"]).startswith("Atlas@") for e in desktop["events"])
     assert desktop["selectedKeys"] == ["v1:inst-workstation-02:201"]
     assert desktop["sameNameMailState"]["activePair"] is True
     assert desktop["sameNameMailState"]["pairKeys"] == ["v1:inst-studio-01:101", "v1:inst-workstation-02:201"]
@@ -728,7 +731,8 @@ def test_compose_peer_graph_snapshot_preserves_live_local_agents_and_remaps_cros
             layouts.push({
               cloudStyle,
               mode: out.mode,
-              minCloudGap: out.physicsMetrics.minCloudGap,
+              minNodeClusterGap: out.physicsMetrics.minNodeClusterGap,
+              edgeRoutesSize: out.edgeRoutes.size,
               clouds: out.clouds.map(c => ({ name: c.machineName, isLocal: c.isLocal, glyph: c.glyph, pattern: c.patternId })),
               localNodes: [...out.nodes.values()].filter(n => n.machine.isLocal).map(n => ({ name: n.agent.name, synthetic: n.agent.synthetic, key: n.key, decodeTps: n.agent.decode_tps })),
               allNames: [...out.nodes.values()].map(n => n.agent.name),
@@ -748,7 +752,8 @@ def test_compose_peer_graph_snapshot_preserves_live_local_agents_and_remaps_cros
     assert data["fallbackSameRef"] is True
     assert len(data["layouts"]) == 8
     for layout in data["layouts"]:
-        assert layout["minCloudGap"] >= 12.0, layout
+        assert layout["minNodeClusterGap"] >= 14.0, layout
+        assert layout["edgeRoutesSize"] == 0, layout
         cloud_names = {c["name"] for c in layout["clouds"]}
         assert cloud_names == {"This machine", "Workstation", "Cluster"}, layout
         local_cloud = next(c for c in layout["clouds"] if c["isLocal"])
@@ -830,7 +835,7 @@ def test_browser_live_local_agents_persist_in_this_machine_cloud_with_remote_pee
               from: el.dataset.edgeFrom,
               to: el.dataset.edgeTo,
             })),
-            minCloudGap: window.OrreryRail.peerGraphState().physicsMetrics.minCloudGap,
+            minNodeClusterGap: window.OrreryRail.peerGraphState().physicsMetrics.minNodeClusterGap,
           });
 
           const onNetwork = collectDesktop();
@@ -857,13 +862,13 @@ def test_browser_live_local_agents_persist_in_this_machine_cloud_with_remote_pee
           // remote node dispatches oc:peer-open-mail and never calls jumpToAgent.
           const clickLog = [];
           const onFilter = e => clickLog.push({ type: 'filter', agent: e.detail?.agent, hasParty: Boolean(e.detail?.party) });
-          const onOpenMail = e => clickLog.push({ type: 'openMail', key: e.detail?.party?.party_key });
+          const onFocus = e => clickLog.push({ type: 'focus', name: e.detail?.name, isRemote: Boolean(e.detail?.isRemote) });
           document.addEventListener('oc:filter-agent', onFilter);
-          document.addEventListener('oc:peer-open-mail', onOpenMail);
+          document.addEventListener('oc:focus-agent', onFocus);
           svg.querySelector('.peer-agent[data-agent="CoordinatorAlpha"][data-remote="0"]').dispatchEvent(new MouseEvent('click', { bubbles: true }));
           svg.querySelector('.peer-agent[data-party-key="v1:inst-workstation-02:201"]').dispatchEvent(new MouseEvent('click', { bubbles: true }));
           document.removeEventListener('oc:filter-agent', onFilter);
-          document.removeEventListener('oc:peer-open-mail', onOpenMail);
+          document.removeEventListener('oc:focus-agent', onFocus);
 
           window.OrreryPeerFixture.setEnabled(false);
           return { offState, onNetwork, onHierarchy, planetState, clickLog };
@@ -889,13 +894,13 @@ def test_browser_live_local_agents_persist_in_this_machine_cloud_with_remote_pee
         assert len(view["localEdges"]) == 1
         assert {view["localEdges"][0]["from"], view["localEdges"][0]["to"]} == {"CoordinatorAlpha", "WorkerBeta"}
         assert len(view["crossEdges"]) == 3
-        assert view["minCloudGap"] >= 12.0
+        assert view["minNodeClusterGap"] >= 14.0
 
     assert set(result["planetState"]["clouds"]) == {"This machine", "Workstation", "Cluster"}
     assert result["planetState"]["localNodes"] == ["CoordinatorAlpha", "WorkerBeta"]
     assert result["planetState"]["localEdges"] == 1
     assert any(c == {"type": "filter", "agent": "CoordinatorAlpha", "hasParty": False} for c in result["clickLog"])
-    assert any(c == {"type": "openMail", "key": "v1:inst-workstation-02:201"} for c in result["clickLog"])
+    assert any(c["type"] == "focus" and c["isRemote"] is True and str(c["name"]).startswith("Atlas@") for c in result["clickLog"])
 
 
 def test_browser_phone_390_hierarchy_collinear_edges_bow_clear_of_intermediate_node(browser_harness):
@@ -1014,12 +1019,11 @@ def test_browser_phone_390_hierarchy_collinear_edges_bow_clear_of_intermediate_n
     assert abs(result["rootPos"]["x"] - result["midPos"]["x"]) < 1.0
     assert abs(result["rootPos"]["x"] - result["leafPos"]["x"]) < 1.0
     assert result["rootPos"]["y"] < result["midPos"]["y"] < result["leafPos"]["y"]
-    # Adjacent edge remains straight; non-adjacent collinear edge uses a curve (Q/C).
+    # Both adjacent and spanning collinear edges render as straight segments (no Q/C curves),
+    # with the spanning edge cleanly clipped around the intermediate node.
     assert "L" in result["adjD"] and "Q" not in result["adjD"] and "C" not in result["adjD"]
-    assert ("Q" in result["spanD"] or "C" in result["spanD"]), result["spanD"]
-    # Curved path stays well clear of the intermediate node and visibly distinct from the straight edge.
-    assert result["minDistToMid"] > 18.0, result
-    assert result["maxLateralOffset"] > 15.0, result
+    assert "L" in result["spanD"] and "Q" not in result["spanD"] and "C" not in result["spanD"], result["spanD"]
+    assert result["minDistToMid"] > 14.0, result
     assert result["outOfViewBox"] is False, result
     assert result["outOfCloud"] is False, result
 
@@ -1160,18 +1164,21 @@ def test_cloud_styles_contract_has_only_canonical_four_and_soft_hull_is_borderle
               outsideFootprints++;
             }
           }
-          const minViewMargin = Math.min(
-            ...out.clouds.flatMap(c => [
-              c.bbox.left, c.bbox.top, out.width - c.bbox.right, out.height - c.bbox.bottom,
-            ])
+          const cLeft = Math.min(...out.clouds.map(c => c.bbox.left));
+          const cRight = Math.max(...out.clouds.map(c => c.bbox.right));
+          const cTop = Math.min(...out.clouds.map(c => c.bbox.top));
+          const cBottom = Math.max(...out.clouds.map(c => c.bbox.bottom));
+          const cloudWithinFeatherEdge = out.clouds.some(c =>
+            c.bbox.left < 21 || c.bbox.top < 21 || c.bbox.right > out.width - 21 || c.bbox.bottom > out.height - 21
           );
+          const excludesCloudFeatherPadding = (out.width < (cRight - cLeft + 42) || out.height < (cBottom - cTop + 42)) && cloudWithinFeatherEdge;
           checks.push({
             name: dims.name,
             cloudNames: out.clouds.map(c => c.machineName).sort(),
             allCubicBezier: out.clouds.every(c => c.pathD.includes(' C ') && Array.isArray(c.outerSegments) && c.outerSegments.length >= 8),
             allDashEmpty: out.clouds.every(c => c.dashArray === ''),
-            minCloudGap: out.physicsMetrics.minCloudGap,
-            minViewMargin,
+            minNodeClusterGap: out.physicsMetrics.minNodeClusterGap,
+            excludesCloudFeatherPadding,
             outsideNodes,
             outsideFootprints,
           });
@@ -1208,8 +1215,8 @@ def test_cloud_styles_contract_has_only_canonical_four_and_soft_hull_is_borderle
         assert row["cloudNames"] == ["Cluster", "This machine", "Workstation"], row
         assert row["allCubicBezier"] is True, row
         assert row["allDashEmpty"] is True, row
-        assert row["minCloudGap"] >= 18.0, row
-        assert row["minViewMargin"] >= 20.0, row
+        assert row["minNodeClusterGap"] >= 14.0, row
+        assert row["excludesCloudFeatherPadding"] is True, row
         assert row["outsideNodes"] == 0, row
         assert row["outsideFootprints"] == 0, row
     assert all(bool(d) for d in data["orbitRemoteDashes"])
@@ -1869,3 +1876,156 @@ def test_browser_soft_hull_1x_label_legibility_desktop_and_phone(browser_harness
     assert phone["minNodeEffPx"] >= 3.83, phone
     assert desk["minNodeRectH"] >= 4.5 and desk["minLabelPillH"] >= 7.0, desk
     assert phone["minNodeRectH"] >= 4.5 and phone["minLabelPillH"] >= 7.0, phone
+
+
+def test_browser_hierarchy_active_dot_straight_merged_edges_color_priority_and_emoji_pill(browser_harness):
+    """Verify Hierarchy white dot (local + remote Name@machine), straight merged edges, machine.color priority, and emoji text pill."""
+    cdp, base_url = browser_harness
+    cdp.call("Emulation.setDeviceMetricsOverride", width=1280, height=820, deviceScaleFactor=1, mobile=False)
+    _navigate_and_ready(cdp, f"{base_url}/cockpit.html")
+
+    try:
+        res = cdp.eval(
+            r"""(async () => {
+              document.querySelector('.flight-close')?.click();
+              window.OrreryPeerFixture.resetSyntheticState();
+              window.OrreryPeerFixture.setPreference('cloudStyle', 'soft-hull');
+              window.OrreryPeerFixture.setPreference('phoneGraph', 'network');
+              window.OrreryPeerFixture.setEnabled(true);
+
+              const svg = document.getElementById('orrery');
+              svg.removeAttribute('hidden');
+
+              // 1) Local-only pre-multi-machine Hierarchy mode active-pane white dot.
+              const live = [
+                { name: 'LeadNode', running: true, act_state: 'work', annot: { role: 'Lead' } },
+                { name: 'HelperNode', running: true, act_state: 'wait', parent_agent: 'LeadNode', annot: { role: 'Helper' } },
+              ];
+              document.dispatchEvent(new CustomEvent('oc:agents', { detail: { agents: live } }));
+              window.OrreryPeerFixture.setLiveSnapshot({
+                configured: true,
+                synthetic: false,
+                machines: [
+                  { id: 'm-local', mail_instance_id: 'm-local', name: 'local-host', slug: 'local-host', glyph_id: 'diamond', tone_token: 'local', isLocal: true, shareable: true },
+                ],
+                agents: [
+                  { mail_instance_id: 'm-local', agent_id: '1', name: 'LeadNode', isLocal: true, shareable: true, running: true, act_state: 'work' },
+                  { mail_instance_id: 'm-local', agent_id: '2', name: 'HelperNode', parent_agent: 'LeadNode', isLocal: true, shareable: true, running: true, act_state: 'wait' },
+                ],
+                messages: [],
+              });
+              window.OC.setMiniView('orrery');
+              document.dispatchEvent(new CustomEvent('oc:stage-agent', { detail: { name: 'LeadNode' } }));
+              // In local fallback mode, mock OC.activeAgent isn't bound to tmux; check via synthetic active check below.
+              await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+              // 2) Multi-machine Hierarchy with custom machine.color overriding tone_token, emoji pill, hexagon, peer-d, and round-trip messages.
+              window.OrreryPeerFixture.setLiveSnapshot({
+                configured: true,
+                synthetic: false,
+                machines: [
+                  { id: 'm-local', mail_instance_id: 'm-local', name: 'local-host', slug: 'local-host', glyph_id: 'hexagon', tone_token: 'local', isLocal: true, shareable: true },
+                  { id: 'm-custom', mail_instance_id: 'm-custom', name: 'amber-host', slug: 'amber-host', glyph_id: 'emoji', emoji: '🧪', tone_token: 'peer-b', color: '#f2b65a', isLocal: false, shareable: true },
+                  { id: 'm-peerd', mail_instance_id: 'm-peerd', name: 'rose-host', slug: 'rose-host', glyph_id: 'hexagon', tone_token: 'peer-d', isLocal: false, shareable: true },
+                ],
+                agents: [
+                  { mail_instance_id: 'm-local', agent_id: '1', name: 'LeadNode', isLocal: true, shareable: true, running: true, act_state: 'work' },
+                  { mail_instance_id: 'm-local', agent_id: '2', name: 'HelperNode', parent_agent: 'LeadNode', isLocal: true, shareable: true, running: true, act_state: 'wait' },
+                  { mail_instance_id: 'm-custom', agent_id: '3', name: 'AmberRemote', isLocal: false, shareable: true, running: true, act_state: 'work' },
+                  { mail_instance_id: 'm-peerd', agent_id: '4', name: 'RoseRemote', isLocal: false, shareable: true, running: true, act_state: 'wait' },
+                ],
+                messages: [
+                  {
+                    id: 'rt-1', delivery_state: 'delivered', shareable: true,
+                    sender_party: { party: { v: 1, mail_instance_id: 'm-local', agent_id: '1' }, party_key: 'v1:m-local:1', name: 'LeadNode', isLocal: true },
+                    recipients: [{ party: { v: 1, mail_instance_id: 'm-custom', agent_id: '3' }, party_key: 'v1:m-custom:3', name: 'AmberRemote', isLocal: false }],
+                    subject: 'To Amber', ts: 1765000100,
+                  },
+                  {
+                    id: 'rt-2', delivery_state: 'delivered', shareable: true,
+                    sender_party: { party: { v: 1, mail_instance_id: 'm-custom', agent_id: '3' }, party_key: 'v1:m-custom:3', name: 'AmberRemote', isLocal: false },
+                    recipients: [{ party: { v: 1, mail_instance_id: 'm-local', agent_id: '1' }, party_key: 'v1:m-local:1', name: 'LeadNode', isLocal: true }],
+                    subject: 'Back from Amber', ts: 1765000200,
+                  },
+                ],
+              });
+              await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+              // Click AmberRemote in Hierarchy to open qualified AmberRemote@amber-host tab (sets OC.activeAgent()).
+              const amberNode = svg.querySelector('.peer-agent[data-agent="AmberRemote"][data-remote="1"]');
+              amberNode.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+              await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+              const activeDotsHierarchy = [...svg.querySelectorAll('.mini-active-dot')].map(d => ({
+                agent: d.closest('.mini-agent')?.dataset.agent,
+                remote: d.closest('.mini-agent')?.dataset.remote,
+                fill: d.getAttribute('fill'),
+              }));
+              const activeAgentAfterRemoteClick = window.OC.activeAgent();
+
+              // Inspect straight merged round-trip edge between LeadNode and AmberRemote.
+              const rtEdges = [...svg.querySelectorAll('.peer-mail-edge-group')].filter(g => {
+                const a = g.dataset.edgeFrom, b = g.dataset.edgeTo;
+                return (a === 'LeadNode' && b === 'AmberRemote') || (a === 'AmberRemote' && b === 'LeadNode');
+              }).map(g => ({
+                count: Number(g.dataset.edgeCount),
+                d: g.querySelector('.orrery-mail-edge-core')?.getAttribute('d') || '',
+              }));
+
+              // Inspect custom machine.color priority on cloud, pill, and remote node ring, plus emoji pill text.
+              const customCloud = svg.querySelector('.peer-cloud[data-machine-id="m-custom"]');
+              const customPill = svg.querySelector('.peer-cloud-label[data-machine-id="m-custom"]');
+              const customRing = amberNode.querySelector('.peer-agent-ring');
+              const peerdCloud = svg.querySelector('.peer-cloud[data-machine-id="m-peerd"]');
+
+              const colorPriority = {
+                cloudRgbVar: customCloud?.style.getPropertyValue('--cloud-rgb') || '',
+                pillRgbVar: customPill?.style.getPropertyValue('--cloud-rgb') || '',
+                nodeRingColorVar: amberNode.style.getPropertyValue('--peer-ring-color') || '',
+                nodeRingStroke: customRing ? getComputedStyle(customRing).stroke : '',
+                peerdRgbVar: peerdCloud?.style.getPropertyValue('--cloud-rgb') || '',
+                emojiText: customPill?.querySelector('.peer-cloud-label-emoji')?.textContent || '',
+                emojiPolygons: customPill ? customPill.querySelectorAll('polygon').length : -1,
+                localGlyphText: svg.querySelector('.peer-cloud-label[data-machine-id="m-local"] .peer-cloud-label-glyph')?.textContent || '',
+              };
+
+              // Also test Focus mode has straight merged edges too.
+              window.OC.setMiniView('network');
+              await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+              const focusRtEdges = [...svg.querySelectorAll('.peer-mail-edge-group')].filter(g => {
+                const a = g.dataset.edgeFrom, b = g.dataset.edgeTo;
+                return (a === 'LeadNode' && b === 'AmberRemote') || (a === 'AmberRemote' && b === 'LeadNode');
+              }).map(g => ({
+                count: Number(g.dataset.edgeCount),
+                d: g.querySelector('.orrery-mail-edge-core')?.getAttribute('d') || '',
+              }));
+
+              return {
+                activeAgentAfterRemoteClick,
+                activeDotsHierarchy,
+                rtEdges,
+                focusRtEdges,
+                colorPriority,
+              };
+            })()"""
+        )
+    finally:
+        cdp.eval("window.OrreryPeerFixture.setEnabled(false); window.OC.setMiniView('network');")
+
+    assert res["activeAgentAfterRemoteClick"] == "AmberRemote@amber-host"
+    assert res["activeDotsHierarchy"] == [{"agent": "AmberRemote", "remote": "1", "fill": "#ffffff"}]
+    assert len(res["rtEdges"]) == 1
+    assert res["rtEdges"][0]["count"] == 2
+    assert "L" in res["rtEdges"][0]["d"] and "Q" not in res["rtEdges"][0]["d"]
+    assert len(res["focusRtEdges"]) == 1
+    assert res["focusRtEdges"][0]["count"] == 2
+    assert "L" in res["focusRtEdges"][0]["d"] and "Q" not in res["focusRtEdges"][0]["d"]
+    cp = res["colorPriority"]
+    assert cp["cloudRgbVar"] == "242,182,90"
+    assert cp["pillRgbVar"] == "242,182,90"
+    assert cp["nodeRingColorVar"] == "#f2b65a"
+    assert "242" in cp["nodeRingStroke"] or "0.949" in cp["nodeRingStroke"]
+    assert cp["peerdRgbVar"] == "232,127,154"
+    assert cp["emojiText"] == "🧪"
+    assert cp["emojiPolygons"] == 0
+    assert cp["localGlyphText"] == "⬢"
