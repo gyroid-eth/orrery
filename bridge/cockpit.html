@@ -11453,12 +11453,29 @@ function ensureRemoteTerminalHost(tab){
   tab.terminalPre=pre;
   return host;
 }
-function remoteRelayErrorMessage(code,status,tab){
+const REMOTE_RELAY_CODE_REASONS={
+  input_busy:'the agent is still processing another input',
+  input_capacity:'the remote input queue is full',
+  input_disabled:'remote terminal input is disabled on that machine',
+  input_target_unavailable:'the remote terminal is no longer available',
+  input_target_changed:'the remote agent or terminal changed',
+  input_epoch_changed:'the remote terminal session changed; reopen the tab',
+  input_choice_unavailable:'the remote terminal choice expired',
+  input_confirmation_invalid:'the remote confirmation expired',
+  input_text_invalid:'the remote terminal refused this text',
+  input_unavailable:'the remote terminal could not accept input',
+  preview_unavailable:'the remote preview is unavailable',
+};
+function remoteRelayErrorMessage(code,status,tab,payload=null){
   const label=tab?.machineName||tab?.machine||'remote machine';
   if(code==='mobile_relay_unavailable'||status===503)return `Remote relay on ${label} is unavailable (offline or disabled).`;
   if(status===404||code==='agent_unavailable'||code==='not_found')return `Remote agent ${tab?.name||''} is unavailable on ${label}.`;
   if(code==='peer_relay_timeout')return `Remote relay on ${label} timed out.`;
   if(code==='peer_relay_unavailable'||status===502)return `Telemetry peer relay for ${label} is unreachable.`;
+  const known=REMOTE_RELAY_CODE_REASONS[code];
+  if(known)return `Remote relay on ${label} refused: ${known}.`;
+  if(code==='refused'&&payload?.state==='refused')
+    return `Remote relay on ${label} refused without a reason in its response.`;
   return code?`Remote relay error (${code}).`:`Remote relay error (HTTP ${status}).`;
 }
 function setRemoteTabStatus(tab,status,notice=''){
@@ -11514,7 +11531,7 @@ async function pollRemoteTerminal(tab){
     }
     if(!response.ok||(payload&&payload.ok===false)){
       const code=payload?.error||(response.status===503?'mobile_relay_unavailable':'terminal_unavailable');
-      const msg=remoteRelayErrorMessage(code,response.status,tab);
+      const msg=remoteRelayErrorMessage(code,response.status,tab,payload);
       setRemoteTabStatus(tab,response.status===503||response.status===404?'offline':'error',msg);
       if(tab.terminalBarMeta)tab.terminalBarMeta.textContent='unavailable';
       return;
@@ -15171,7 +15188,7 @@ async function acquireRemoteTerminalSession(tab,wantsSteer=false,signal=undefine
   const tPayload=await tRes.json().catch(()=>null);
   if(!tRes.ok||!Array.isArray(tPayload?.targets)||!tPayload.targets.length){
     const code=tPayload?.error||(tRes.status===503?'mobile_relay_unavailable':'input_target_unavailable');
-    throw Object.assign(new Error(remoteRelayErrorMessage(code,tRes.status,tab)),{code,status:tRes.status});
+    throw Object.assign(new Error(remoteRelayErrorMessage(code,tRes.status,tab,tPayload)),{code,status:tRes.status});
   }
   const choice=tPayload.targets[0].choice;
   const pRes=await fetch(base+'/view/terminal/preview',{
@@ -15181,7 +15198,7 @@ async function acquireRemoteTerminalSession(tab,wantsSteer=false,signal=undefine
   const pPayload=await pRes.json().catch(()=>null);
   if(!pRes.ok||!pPayload?.target?.revision){
     const code=pPayload?.error||(pRes.status===503?'mobile_relay_unavailable':'preview_unavailable');
-    throw Object.assign(new Error(remoteRelayErrorMessage(code,pRes.status,tab)),{code,status:pRes.status});
+    throw Object.assign(new Error(remoteRelayErrorMessage(code,pRes.status,tab,pPayload)),{code,status:pRes.status});
   }
   return {mode:'mobile_input',epoch:capability.epoch,choice,revision:pPayload.target.revision,previewText:pPayload.text,cap:capability};
 }
@@ -15210,7 +15227,7 @@ async function uploadRemoteAttachments(tab,entries,session){
     if(response.status===413||payload?.error==='payload_too_large')throw new Error(entry.name+' exceeds the remote upload size limit (12 MiB).');
     if(!response.ok||typeof payload?.path!=='string'){
       const code=payload?.error||(response.status===503?'mobile_relay_unavailable':'attachment_failed');
-      throw new Error(remoteRelayErrorMessage(code,response.status,tab));
+      throw new Error(remoteRelayErrorMessage(code,response.status,tab,payload));
     }
     paths.push(payload.path);
   }
@@ -15255,7 +15272,7 @@ async function relayRemotePrompt(tab,{draft,entries=[],wantsSteer=false,document
         payload=await response.json().catch(()=>null);
       }else if(!prepRes.ok||!prepPayload?.intent){
         const code=prepPayload?.error||(prepRes.status===503?'mobile_relay_unavailable':'prepare_failed');
-        throw Object.assign(new Error(remoteRelayErrorMessage(code,prepRes.status,tab)),{code,status:prepRes.status});
+        throw Object.assign(new Error(remoteRelayErrorMessage(code,prepRes.status,tab,prepPayload)),{code,status:prepRes.status});
       }else{
         committed=true;
         response=await fetch(base+'/view/terminal/commit',{
@@ -15277,7 +15294,7 @@ async function relayRemotePrompt(tab,{draft,entries=[],wantsSteer=false,document
     }
     if(!response.ok||payload?.ok===false||payload?.state==='refused'){
       const code=payload?.error||payload?.state||(response.status===503?'mobile_relay_unavailable':'refused');
-      throw Object.assign(new Error(remoteRelayErrorMessage(code,response.status,tab)),
+      throw Object.assign(new Error(remoteRelayErrorMessage(code,response.status,tab,payload)),
         {code,status:response.status,refused:payload?.state==='refused'});
     }
     return {ok:true,session:active,receipt,bodyText,displayText};
@@ -16224,7 +16241,7 @@ const conversationView=(()=>{
           const payload=await response.json().catch(()=>null);
           if(!response.ok||!payload||payload.ok!==true){
             const code=payload?.error||(response.status===503?'mobile_relay_unavailable':response.status===404?'agent_unavailable':'history_unavailable');
-            const err=new Error(remoteRelayErrorMessage(code,response.status,tab));
+            const err=new Error(remoteRelayErrorMessage(code,response.status,tab,payload));
             err.code=code;err.reasonCode=payload?.reason_code;
             setRemoteTabStatus(tab,response.status===503||response.status===404?'offline':'error',err.message);
             throw err;

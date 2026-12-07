@@ -1584,3 +1584,29 @@ def test_local_pins_keep_the_selected_identity_after_a_same_name_swap(cockpit):
     after = js("promptRecipientPins.get('Atlas')")
     assert after["mail_agent_id"] == 101 and after["created"] == 1
     assert js("promptRecipientPins.get('Beacon').mail_agent_id") == 102
+
+
+def test_remote_relay_refusal_names_a_known_code_and_says_when_no_reason():
+    """The relay only sends an error code; never invent prose from its body."""
+    import re
+
+    page = COCKPIT.read_text(encoding="utf-8")
+    constants = re.search(r"^const REMOTE_RELAY_CODE_REASONS=\{.*?^\};", page, re.M | re.S).group()
+    function = re.search(r"^function remoteRelayErrorMessage\([^\n]*\).*?^\}", page, re.M | re.S).group()
+    result = run_node(constants + "\n" + function + r"""
+      const tab={machineName:'Workstation',name:'Cipher'};
+      console.log(JSON.stringify({
+        reason: remoteRelayErrorMessage('refused',409,tab,
+          {ok:false,state:'refused',error:'refused',reason:'The input box already has a draft.'}),
+        message: remoteRelayErrorMessage('refused',409,tab,
+          {ok:false,state:'refused',error:'refused',message:'Agent is working'}),
+        busy: remoteRelayErrorMessage('input_busy',409,tab,{error:'input_busy'}),
+        silent: remoteRelayErrorMessage('refused',409,tab,{ok:false,state:'refused',error:'refused'}),
+        unknown: remoteRelayErrorMessage('odd_code',409,tab,{error:'odd_code'}),
+      }));
+    """)
+    assert result["reason"] == "Remote relay on Workstation refused without a reason in its response."
+    assert result["message"] == result["reason"]
+    assert "still processing another input" in result["busy"]
+    assert result["silent"] == result["reason"]
+    assert result["unknown"] == "Remote relay error (odd_code)."
