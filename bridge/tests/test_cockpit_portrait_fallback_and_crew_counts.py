@@ -178,6 +178,7 @@ def _start_cockpit_servers(
     peer_snapshot_fn,
     network_core_js: str,
     network_node_js: str | None = None,
+    network_graph_css: str = "/* css */\n",
     relay_portrait_fn=None,
     local_portrait_fn=None,
     mail_recent_fn=None,
@@ -235,7 +236,7 @@ def _start_cockpit_servers(
                 return web.json_response({"ok": True, "api": 36})
 
             async def dash_css(_r):
-                return web.Response(text="/* css */\n", content_type="text/css")
+                return web.Response(text=network_graph_css, content_type="text/css")
 
             async def dash_local_makers(_r):
                 return web.Response(

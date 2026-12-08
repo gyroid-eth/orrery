@@ -4113,19 +4113,35 @@ function mergeTelemetryNodeGroup(target,fresh){
   if(!target||!fresh||target===fresh)return target;
   // Keep the loaded portrait and the spinning ring on the same elements.
   // Detaching either one would restart the image decode and the CSS animation.
+  const portrait=findTelemetryPortraitImage(target);
+  const portraitHref=portrait?(portrait.getAttribute('href')||portrait.getAttribute('xlink:href')||''):'';
   const swapped=new Map();
   for(const [oldEl,newEl] of [
-    [findTelemetryPortraitImage(target),findTelemetryPortraitImage(fresh)],
+    [portrait,findTelemetryPortraitImage(fresh)],
     [target.querySelector('.motion-ring'),fresh.querySelector('.motion-ring')],
   ]){
     if(!oldEl||!newEl||oldEl.parentNode!==target||newEl.parentNode!==fresh)continue;
     for(const attr of [...newEl.attributes]){
+      // network_node.js creates every portrait hidden until its own load event.
+      // The kept image has already loaded and its href is usually unchanged, so
+      // copying that style would hide it for good: nothing fires a second load
+      // to reveal it and the initials would stay on screen.
+      if(oldEl===portrait&&attr.name==='style')continue;
       if(oldEl.getAttribute(attr.name)!==attr.value)oldEl.setAttribute(attr.name,attr.value);
     }
     for(const attr of [...oldEl.attributes]){
       if(!newEl.hasAttribute(attr.name))oldEl.removeAttribute(attr.name);
     }
     swapped.set(newEl,oldEl);
+  }
+  if(portrait){
+    // A new href starts a new load; clear a previous failure so its load handler
+    // can show the portrait again. An unchanged href keeps the current state.
+    const nextHref=portrait.getAttribute('href')||portrait.getAttribute('xlink:href')||'';
+    if(nextHref!==portraitHref){
+      portrait.classList?.remove?.('failed');
+      if(portrait.style)portrait.style.removeProperty('display');
+    }
   }
   for(const attr of [...target.attributes]){
     if(!fresh.hasAttribute(attr.name))target.removeAttribute(attr.name);

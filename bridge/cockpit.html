@@ -1855,6 +1855,11 @@
   /* ── Telemetry Mini view (frame panning & non-telemetry peer graph rules; shared graph CSS via /telemetry/static/network_graph.css) ── */
   .miniorrery.telemetry-physics{touch-action:none;user-select:none;cursor:grab}
   .miniorrery.telemetry-physics.is-panning{cursor:grabbing}
+  /* The shared stylesheet borders every .node circle to separate the large
+     Telemetry medallions. In the small graph those borders landed on the soft
+     halo, the portrait shade and the invisible hit target, drawing dark rings
+     outside the medallion and over the work/context arcs and edges. */
+  #orrery.miniorrery.telemetry-physics .node :is(.node-halo,.portrait-shade,.telemetry-hit){stroke:none}
   .peer-clouds-layer{pointer-events:none}
   .peer-cloud{transition:opacity .18s ease}
   .peer-cloud.tone-local{--cloud-rgb:242,182,90;--cloud-ink:#f2b65a}
