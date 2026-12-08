@@ -235,7 +235,7 @@ function peerEnabled(){
 }
 function peerSnapshot(){
   if(!peerEnabled())return null;
-  try{return peerModule().visibleSnapshot()||null;}catch(_){return null;}
+  try{const m=peerModule();return (m.peekSnapshot?m.peekSnapshot():m.visibleSnapshot())||null;}catch(_){return null;}
 }
 function peerVisibleMessages(snapshot){
   const list=snapshot&&Array.isArray(snapshot.messages)?snapshot.messages:[];

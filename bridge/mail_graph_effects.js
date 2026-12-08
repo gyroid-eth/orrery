@@ -1382,35 +1382,49 @@ function buildMetaballCloud(nodes,metrics,hullPad){
     baseKernels.push({x:node.x,y:captionCy,sx:csx,sy:csy,w:0.96});
   }
 
-  // Build Euclidean Minimum Spanning Tree over nodes to prevent disconnected islands.
+  // Build Euclidean Minimum Spanning Tree over nodes to prevent disconnected islands (O(N^2) Prim).
   const mstEdges=[];
   if(nodeCenters.length>=2){
-    const inTree=new Array(nodeCenters.length).fill(false);
-    inTree[0]=true;
-    for(let added=1;added<nodeCenters.length;added++){
-      let bestU=-1,bestV=-1,bestD=Infinity;
-      for(let u=0;u<nodeCenters.length;u++){
-        if(!inTree[u])continue;
-        for(let v=0;v<nodeCenters.length;v++){
-          if(inTree[v])continue;
-          const d=Math.hypot(nodeCenters[u].x-nodeCenters[v].x,nodeCenters[u].y-nodeCenters[v].y);
-          if(d<bestD){bestD=d;bestU=u;bestV=v;}
-        }
+    const n=nodeCenters.length;
+    const inTree=new Uint8Array(n);
+    const minDist=new Float64Array(n);
+    const nearest=new Int32Array(n);
+    inTree[0]=1;
+    const x0=nodeCenters[0].x,y0=nodeCenters[0].y;
+    for(let i=1;i<n;i++){
+      minDist[i]=Math.hypot(x0-nodeCenters[i].x,y0-nodeCenters[i].y);
+      nearest[i]=0;
+    }
+    for(let added=1;added<n;added++){
+      let bestV=-1,bestD=Infinity;
+      for(let v=1;v<n;v++){
+        if(!inTree[v]&&minDist[v]<bestD){bestD=minDist[v];bestV=v;}
       }
-      if(bestV>=0){
-        inTree[bestV]=true;
-        mstEdges.push([nodeCenters[bestU],nodeCenters[bestV],bestD]);
+      if(bestV<0)break;
+      inTree[bestV]=1;
+      mstEdges.push([nodeCenters[nearest[bestV]],nodeCenters[bestV],bestD]);
+      const bx=nodeCenters[bestV].x,by=nodeCenters[bestV].y;
+      for(let v=1;v<n;v++){
+        if(inTree[v])continue;
+        const d=Math.hypot(bx-nodeCenters[v].x,by-nodeCenters[v].y);
+        if(d<minDist[v]){minDist[v]=d;nearest[v]=bestV;}
       }
     }
   }
 
+  const CUTOFF_Q=14;
+  const CUTOFF_R=Math.sqrt(CUTOFF_Q);
   const evalKernels=(kernels,x,y)=>{
     let sum=0;
     for(let i=0;i<kernels.length;i++){
       const k=kernels[i];
-      const dx=(x-k.x)/k.sx,dy=(y-k.y)/k.sy;
+      const adx=Math.abs(x-k.x);
+      if(adx>=k.sx*CUTOFF_R)continue;
+      const ady=Math.abs(y-k.y);
+      if(ady>=k.sy*CUTOFF_R)continue;
+      const dx=adx/k.sx,dy=ady/k.sy;
       const q=dx*dx+dy*dy;
-      if(q<14)sum+=k.w*Math.exp(-0.5*q);
+      if(q<CUTOFF_Q)sum+=k.w*Math.exp(-0.5*q);
     }
     return sum;
   };
@@ -1460,11 +1474,25 @@ function buildMetaballCloud(nodes,metrics,hullPad){
     const bondBoost=1+attempt*0.38;
     const kernels=makeKernels(bondBoost);
     const grid=new Float32Array((cols+1)*(rows+1));
-    for(let gy=0;gy<=rows;gy++){
-      const wy=originY+gy*cell;
-      const rowOff=gy*(cols+1);
-      for(let gx=0;gx<=cols;gx++){
-        grid[rowOff+gx]=evalKernels(kernels,originX+gx*cell,wy);
+    const stride=cols+1;
+    for(let i=0;i<kernels.length;i++){
+      const k=kernels[i];
+      const invSx=1/k.sx,invSy=1/k.sy;
+      const rx=k.sx*CUTOFF_R,ry=k.sy*CUTOFF_R;
+      const gx0=Math.max(0,Math.floor((k.x-rx-originX)/cell));
+      const gx1=Math.min(cols,Math.ceil((k.x+rx-originX)/cell));
+      const gy0=Math.max(0,Math.floor((k.y-ry-originY)/cell));
+      const gy1=Math.min(rows,Math.ceil((k.y+ry-originY)/cell));
+      for(let gy=gy0;gy<=gy1;gy++){
+        const dy=(originY+gy*cell-k.y)*invSy;
+        const dy2=dy*dy;
+        if(dy2>=CUTOFF_Q)continue;
+        const rowOff=gy*stride;
+        for(let gx=gx0;gx<=gx1;gx++){
+          const dx=(originX+gx*cell-k.x)*invSx;
+          const q=dx*dx+dy2;
+          if(q<CUTOFF_Q)grid[rowOff+gx]+=k.w*Math.exp(-0.5*q);
+        }
       }
     }
     const loops=extractMarchingSquaresLoops(grid,cols,rows,originX,originY,cell,threshold);

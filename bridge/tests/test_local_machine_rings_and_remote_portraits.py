@@ -56,7 +56,11 @@ def _extract_cockpit_helpers() -> str:
     avatar_end = html.index("function paintPaneHeading(", avatar_start)
     avatar_block = html[avatar_start:avatar_end]
 
-    return "\n".join([style_block, portrait_block, avatar_block])
+    peek_start = html.index("function peekPeerSnapshot(")
+    peek_end = html.index("function currentCrewPeerSnapshot(", peek_start)
+    peek_block = html[peek_start:peek_end]
+
+    return "\n".join([peek_block, style_block, portrait_block, avatar_block])
 
 
 def _assert_clean_peer_relay_portrait_url(url: str, expected_peer: str, expected_name: str) -> None:

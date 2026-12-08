@@ -25,26 +25,10 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 
 /* The same substepped, sim-time loop as the reference motion.js. */
 let last=performance.now(),clock=0;
-let running=false,sleeping=false,rafId=0,sleepClock=0,sleepWall=0;
-let breatheAnims=[];
+let running=false,sleeping=false,rafId=0;
 const timers=[];
 const after=(sec,fn)=>{const t={t:sec,fn};timers.push(t);return t;};
 const cancel=t=>{const i=timers.indexOf(t);if(i>=0)timers.splice(i,1);};
-
-/* Closed and at rest the breathing is a compositor transform.  Its samples
-   are the same sine the JS loop drew: amplitude .012, angular rate 2.2, and
-   the phase is carried over so the hand-off changes no pixel. */
-const BREATHE_OMEGA=2.2,BREATHE_AMP=.012;
-const BREATHE_MS=2*Math.PI/BREATHE_OMEGA*1000;
-const BREATHE_FRAMES=(()=>{
-  const frames=[];
-  const n=96;
-  for(let i=0;i<=n;i++){
-    const t=i/n;
-    frames.push({transform:'scale('+(1+Math.sin(t*2*Math.PI)*BREATHE_AMP)+')',offset:t});
-  }
-  return frames;
-})();
 
 function frame(now){
   let dt=Math.min((now-last)/1000,1/30);last=now;
@@ -232,8 +216,7 @@ function paintState(){
 
 function render(rest=false){
   if(sleeping)return;
-  const breathe=rest?0:(!open&&!toastTimer&&!reduce.matches?Math.sin(clock*BREATHE_OMEGA)*BREATHE_AMP:0);
-  const w=main.w.x,s=rest?1:main.sc.x+breathe;
+  const w=main.w.x,s=rest?1:main.sc.x;
   const boxLeft=OX+MS/2-w;
   mainBlob.style.width=w+'px';
   mainBlob.style.left=boxLeft+'px';
@@ -259,8 +242,8 @@ function render(rest=false){
   }
 }
 
-/* Sleeping: no JS frame loop and no filter repaint.  The closed pill keeps
-   breathing through the compositor, at the phase the last JS frame had. */
+/* Sleeping: no JS frame loop, no breathing animation, and no filter repaint.
+   The closed pill rests completely still until opened or updated. */
 function restingValue(s,target){
   return Math.abs(s.x-target)<1e-4&&Math.abs(s.v)<1e-3;
 }
@@ -271,16 +254,6 @@ function canSleep(){
     if(b.pending||!restingValue(b.x,0)||!restingValue(b.y,0)||!restingValue(b.s,.5))return false;
   }
   return true;
-}
-function layerOrigin(){
-  // The blob's right centre is the point its own scale used to pivot on.
-  return [(mainBlob.offsetLeft+mainBlob.offsetWidth)+'px',
-          (mainBlob.offsetTop+mainBlob.offsetHeight/2)+'px'];
-}
-function updateLayerOrigin(){
-  if(!sleeping)return;
-  const [x,y]=layerOrigin();
-  layer.style.transformOrigin=x+' '+y;
 }
 function sleep(){
   if(sleeping)return;
@@ -294,32 +267,16 @@ function sleep(){
   render(true);
   sleeping=true;
   wrap.classList.add('is-resting');
-  if(!reduce.matches){
-    const [x,y]=layerOrigin();
-    layer.style.transformOrigin=x+' '+y;
-    const timing={duration:BREATHE_MS,iterations:Infinity,easing:'linear'};
-    breatheAnims=[layer.animate(BREATHE_FRAMES,timing),anchor.animate(BREATHE_FRAMES,timing)];
-    const phase=(clock*1000)%BREATHE_MS;
-    for(const a of breatheAnims)a.currentTime=phase;
-  }
-  sleepClock=clock;
-  sleepWall=performance.now();
+  layer.style.transform='';
+  layer.style.transformOrigin='';
 }
 function wake(){
   if(sleeping){
-    // The wall clock is the same clock the compositor animation advances;
-    // reading it avoids a synchronous flush of the filtered layer.
-    const elapsed=(performance.now()-sleepWall)/1000;
-    clock=sleepClock+elapsed;
-    const breathe=reduce.matches?0:Math.sin(clock*BREATHE_OMEGA)*BREATHE_AMP;
-    for(const anim of breatheAnims)anim.cancel();
-    breatheAnims=[];
     sleeping=false;
     wrap.classList.remove('is-resting');
     layer.style.transform='';
     layer.style.transformOrigin='';
-    // Start the awake path at the size the compositor was showing.
-    main.sc.x=1+breathe;main.sc.v=0;
+    main.sc.x=1;main.sc.v=0;
   }
   if(!running){
     running=true;
@@ -594,7 +551,7 @@ for(const name of ['oc:mail-state','oc:mail-filter-open','oc:mini-view','oc:mini
 window.addEventListener('storage',paintState);
 window.addEventListener('resize',()=>{
   measureHomes();
-  if(sleeping){updateLayerOrigin();return;}
+  if(sleeping)return;
   if(!open)return;
   for(const b of bubbles){
     const home=zoomMode?(ZOOM_HOME[b.id]||{x:0,y:0}):homes[b.id];

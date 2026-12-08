@@ -138,7 +138,7 @@
     '.agent.peer-agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{',
     '  display:block;position:absolute;inset:-2px;border:1.5px solid transparent;border-radius:50%;',
     '  border-top-color:var(--peer-ring-color,var(--cloud-ink,#68b6d6));border-right-color:var(--peer-ring-color,var(--cloud-ink,#68b6d6));pointer-events:none;',
-    '  animation:spin var(--decode-spin,2.8s) linear infinite;',
+    '  animation:spin var(--decode-spin,2.8s) linear infinite;will-change:transform;',
     '  box-shadow:0 0 0 1px color-mix(in srgb,var(--peer-ring-color,var(--cloud-ink,#68b6d6)) calc(var(--decode-glow,.28) * 100%),transparent),0 0 6px color-mix(in srgb,var(--peer-ring-color,var(--cloud-ink,#68b6d6)) calc(var(--decode-glow,.28) * 100%),transparent);',
     '}',
     '@media (prefers-reduced-motion:reduce){',
@@ -194,15 +194,21 @@
   }
 
   function setAttr(node, name, value){
-    if(node && typeof node.setAttribute === 'function') node.setAttribute(name, String(value));
+    if(node && typeof node.setAttribute === 'function'){
+      var str = String(value);
+      if(typeof node.getAttribute !== 'function' || node.getAttribute(name) !== str){
+        node.setAttribute(name, str);
+      }
+    }
   }
 
   function setHidden(node, hide){
     if(!node) return;
-    node.hidden = Boolean(hide);
-    if(hide){
+    var next = Boolean(hide);
+    if(Boolean(node.hidden) !== next) node.hidden = next;
+    if(next){
       setAttr(node, 'hidden', '');
-    }else if(typeof node.removeAttribute === 'function'){
+    }else if(typeof node.removeAttribute === 'function' && (typeof node.hasAttribute !== 'function' || node.hasAttribute('hidden'))){
       node.removeAttribute('hidden');
     }
   }
@@ -755,7 +761,9 @@
     if(!enabled){
       return { active: false, reason: 'disabled', remoteAgents: [], machineGroups: [], collisions: {}, localMachine: null, snapshot: null };
     }
-    var snapshot = fixture.visibleSnapshot(opts);
+    var snapshot = typeof fixture.peekSnapshot === 'function'
+      ? fixture.peekSnapshot(opts)
+      : fixture.visibleSnapshot(opts);
     if(!snapshot){
       return { active: false, reason: 'disabled', remoteAgents: [], machineGroups: [], collisions: {}, localMachine: null, snapshot: null };
     }
@@ -1492,7 +1500,8 @@
     var isOpen = Boolean(open);
     setAttr(groupEl, 'data-peer-open', isOpen ? '1' : '0');
     setAttr(headerBtn, 'aria-expanded', isOpen ? 'true' : 'false');
-    chevronEl.textContent = isOpen ? '\u25BE' : '\u25B8';
+    var glyph = isOpen ? '\u25BE' : '\u25B8';
+    if(chevronEl && chevronEl.textContent !== glyph) chevronEl.textContent = glyph;
     setHidden(bodyEl, !isOpen);
   }
 
@@ -1598,11 +1607,13 @@
     var treeRows = buildGroupTree(bodyAgents, group, readFoldSet(opts.storage), Boolean(reveal || needOnly));
     var orderedBodyAgents = [];
     var rowEls = [];
+    var rowByKey = Object.create(null);
     var handleFoldToggle = function(foldKey){
       if(!foldKey) return;
       var currentlyFolded = isAgentFolded(foldKey, opts.storage);
       setAgentFolded(foldKey, !currentlyFolded, opts.storage);
-      syncGroupFoldState(groupEl, orderedBodyAgents, group, opts.storage, reveal);
+      var liveReveal = Boolean(groupEl.__peerReveal);
+      syncGroupFoldState(groupEl, groupEl.__peerBodyAgents || orderedBodyAgents, groupEl.__peerGroupMeta || group, opts.storage, liveReveal);
     };
     for(var i = 0; i < treeRows.length; i++){
       var tr = treeRows[i];
@@ -1616,26 +1627,171 @@
         onFoldToggle: handleFoldToggle,
         renderContext: opts.renderContext,
       });
+      rowEl.__peerRowSignature = rowSignature(tr.agent);
+      rowEl.__peerTreeSig = treeRowSignature(tr, reveal);
       rowEls.push(rowEl);
+      if(tr.agent && tr.agent.partyKey) rowByKey[tr.agent.partyKey] = rowEl;
       bodyEl.appendChild(rowEl);
     }
     groupEl.__peerRowEls = rowEls;
+    groupEl.__peerRowByKey = rowByKey;
     groupEl.__peerBodyAgents = orderedBodyAgents;
     groupEl.__peerGroupMeta = group;
+    groupEl.__peerHeaderSignature = groupHeaderSignature(group, needOnly, query);
+    groupEl.__peerFoldToggle = handleFoldToggle;
+    groupEl.__peerNeedOnly = needOnly;
+    groupEl.__peerQuery = query;
+    groupEl.__peerReveal = reveal;
 
     applyGroupOpenState(groupEl, headerBtn, bodyEl, chevronEl, open);
 
     headerBtn.addEventListener('click', function(event){
       if(event && typeof event.preventDefault === 'function') event.preventDefault();
       if(event && typeof event.stopPropagation === 'function') event.stopPropagation();
-      var currentlyOpen = groupEl.getAttribute('data-peer-open') === '1';
+      var targetGroup = headerBtn.parentElement || groupEl;
+      var targetBody = targetGroup && typeof targetGroup.querySelector === 'function'
+        ? targetGroup.querySelector('.peer-machine-body') : bodyEl;
+      var targetChevron = headerBtn && typeof headerBtn.querySelector === 'function'
+        ? headerBtn.querySelector('.peer-machine-chevron') : chevronEl;
+      var curNeedOnly = targetGroup ? Boolean(targetGroup.__peerNeedOnly) : needOnly;
+      var curQuery = targetGroup ? String(targetGroup.__peerQuery || '') : query;
+      var currentlyOpen = targetGroup.getAttribute('data-peer-open') === '1';
       var nextOpen = !currentlyOpen;
-      if(!needOnly && !query) setMachineOpen(group.machineId, nextOpen, opts.storage);
-      applyGroupOpenState(groupEl, headerBtn, bodyEl, chevronEl, (needOnly || query) ? true : nextOpen);
+      if(!curNeedOnly && !curQuery) setMachineOpen(group.machineId, nextOpen, opts.storage);
+      applyGroupOpenState(targetGroup, headerBtn, targetBody, targetChevron, (curNeedOnly || curQuery) ? true : nextOpen);
     });
 
     groupEl.appendChild(headerBtn);
     groupEl.appendChild(bodyEl);
+    return groupEl;
+  }
+
+  function treeRowSignature(tr, reveal){
+    if(!tr) return '';
+    return [
+      tr.depth || 0,
+      tr.hasChildren ? '1' : '0',
+      tr.folded ? '1' : '0',
+      tr.hiddenByFold ? '1' : '0',
+      tr.foldedWorking ? '1' : '0',
+      tr.subtreeCount || 0,
+      tr.hasActiveSubtree ? '1' : '0',
+      reveal ? '1' : '0',
+    ].join(':');
+  }
+
+  function groupHeaderSignature(group, needOnly, query){
+    return [
+      group.machineId,
+      group.machineSlug || '',
+      group.machineName,
+      maskText(group.machineName),
+      group.machineColor || '',
+      group.glyph,
+      group.toneToken,
+      group.machineOffline ? '1' : '0',
+      group.directoryStale ? '1' : '0',
+      String(group.totalCount),
+      String(group.workingCount),
+      String(group.needCount || 0),
+      needOnly ? 'need' : 'all',
+      normalizeQuery(query),
+    ].join('|');
+  }
+
+  function reconcileMachineGroup(doc, api, groupEl, group, options){
+    var opts = options || {};
+    var query = normalizeQuery(opts.query);
+    var reveal = Boolean(opts.reveal || (opts.renderContext && opts.renderContext.reveal) || query);
+    var needOnly = Boolean(opts.needOnly);
+    var open = typeof opts.open === 'boolean'
+      ? opts.open
+      : isMachineOpen(group.machineId, opts.storage);
+    if(needOnly || query) open = true;
+
+    var headerBtn = groupEl.querySelector('.peer-machine-header');
+    var bodyEl = groupEl.querySelector('.peer-machine-body');
+    if(!headerBtn || !bodyEl){
+      return null;
+    }
+
+    var nextHeaderSig = groupHeaderSignature(group, needOnly, query);
+    if(groupEl.__peerHeaderSignature !== nextHeaderSig){
+      var fresh = createMachineGroup(doc, api, Object.assign({}, group, { unpinnedAgents: [], agents: [] }), opts);
+      var freshHeader = fresh.querySelector('.peer-machine-header');
+      if(freshHeader){
+        if(groupEl.className !== fresh.className) groupEl.className = fresh.className;
+        setAttr(groupEl, 'data-peer-tone', group.toneToken);
+        setAttr(groupEl, 'data-peer-need-count', group.needCount || 0);
+        setAttr(groupEl, 'data-peer-machine-glyph', group.glyph);
+        applyMachineColorStyle(groupEl, group.machineColor);
+        groupEl.replaceChild(freshHeader, headerBtn);
+        headerBtn = freshHeader;
+      }
+      groupEl.__peerHeaderSignature = nextHeaderSig;
+    }
+
+    var chevronEl = headerBtn.querySelector('.peer-machine-chevron');
+    if(chevronEl) applyGroupOpenState(groupEl, headerBtn, bodyEl, chevronEl, open);
+
+    var bodyAgents = Array.isArray(group.unpinnedAgents) ? group.unpinnedAgents : (group.agents || []);
+    if(needOnly) bodyAgents = bodyAgents.filter(function(agent){ return needsInput(agent && agent.raw); });
+    if(query) bodyAgents = bodyAgents.filter(function(agent){ return matchesQuery(agent, query); });
+    var treeRows = buildGroupTree(bodyAgents, group, readFoldSet(opts.storage), Boolean(reveal || needOnly));
+    var existingByKey = groupEl.__peerRowByKey || Object.create(null);
+    var nextByKey = Object.create(null);
+    var orderedBodyAgents = [];
+    var rowEls = [];
+    var handleFoldToggle = groupEl.__peerFoldToggle || function(foldKey){
+      if(!foldKey) return;
+      var currentlyFolded = isAgentFolded(foldKey, opts.storage);
+      setAgentFolded(foldKey, !currentlyFolded, opts.storage);
+      syncGroupFoldState(groupEl, groupEl.__peerBodyAgents || orderedBodyAgents, groupEl.__peerGroupMeta || group, opts.storage, Boolean(groupEl.__peerReveal));
+    };
+
+    var cursor = bodyEl.firstChild;
+    for(var i = 0; i < treeRows.length; i++){
+      var tr = treeRows[i];
+      orderedBodyAgents.push(tr.agent);
+      var key = tr.agent && tr.agent.partyKey;
+      var rSig = rowSignature(tr.agent);
+      var tSig = treeRowSignature(tr, reveal);
+      var rowEl = key ? existingByKey[key] : null;
+      if(!rowEl || rowEl.__peerRowSignature !== rSig || rowEl.__peerTreeSig !== tSig){
+        rowEl = createRemoteRow(doc, api, tr.agent, {
+          isPinned: false,
+          treeRow: tr,
+          reveal: reveal,
+          storage: opts.storage,
+          onPinToggle: opts.onPinToggle,
+          onFoldToggle: handleFoldToggle,
+          renderContext: opts.renderContext,
+        });
+        rowEl.__peerRowSignature = rSig;
+        rowEl.__peerTreeSig = tSig;
+      }
+      if(key) nextByKey[key] = rowEl;
+      rowEls.push(rowEl);
+      if(rowEl === cursor){
+        cursor = cursor.nextSibling;
+      }else{
+        bodyEl.insertBefore(rowEl, cursor);
+      }
+    }
+    while(cursor){
+      var nextCursor = cursor.nextSibling;
+      bodyEl.removeChild(cursor);
+      cursor = nextCursor;
+    }
+
+    groupEl.__peerRowEls = rowEls;
+    groupEl.__peerRowByKey = nextByKey;
+    groupEl.__peerBodyAgents = orderedBodyAgents;
+    groupEl.__peerGroupMeta = group;
+    groupEl.__peerFoldToggle = handleFoldToggle;
+    groupEl.__peerNeedOnly = needOnly;
+    groupEl.__peerQuery = query;
+    groupEl.__peerReveal = reveal;
     return groupEl;
   }
 
@@ -1931,9 +2087,9 @@
         row.__peerRowSignature = sig;
       }
       if(pinBefore && pinBefore.parentNode === pinHost){
-        pinHost.insertBefore(row, pinBefore);
+        if(row.parentNode !== pinHost || row.nextSibling !== pinBefore) pinHost.insertBefore(row, pinBefore);
       }else{
-        pinHost.appendChild(row);
+        if(row.parentNode !== pinHost || row.nextSibling !== null) pinHost.appendChild(row);
       }
     }
 
@@ -1991,6 +2147,8 @@
           applyGroupOpenState(groupEl, headerBtn, bodyEl, chevronEl, open);
         }
         syncGroupFoldState(groupEl, groupEl.__peerBodyAgents || groupAgents, group, storage, Boolean(ctx.reveal || needOnly || query));
+      }else if(groupEl && reconcileMachineGroup(doc, api, groupEl, group, { open: open, reveal: Boolean(ctx.reveal), needOnly: needOnly, query: query, storage: storage, renderContext: ctx })){
+        groupEl.__peerGroupSignature = sig;
       }else{
         if(groupEl && typeof groupEl.remove === 'function') groupEl.remove();
         groupEl = createMachineGroup(doc, api, group, { open: open, reveal: Boolean(ctx.reveal), needOnly: needOnly, query: query, storage: storage, renderContext: ctx });
@@ -2000,11 +2158,11 @@
       // While a search narrows the roster, keep Past in place and let the
       // peer machines follow it instead of re-anchoring Past on every poll.
       if(ctx.append){
-        rosterEl.appendChild(groupEl);
+        if(groupEl.parentNode !== rosterEl || groupEl.nextSibling !== null) rosterEl.appendChild(groupEl);
       }else if(beforeNode && beforeNode.parentNode === rosterEl){
-        rosterEl.insertBefore(groupEl, beforeNode);
+        if(groupEl.parentNode !== rosterEl || groupEl.nextSibling !== beforeNode) rosterEl.insertBefore(groupEl, beforeNode);
       }else{
-        rosterEl.appendChild(groupEl);
+        if(groupEl.parentNode !== rosterEl || groupEl.nextSibling !== null) rosterEl.appendChild(groupEl);
       }
     }
 

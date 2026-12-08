@@ -217,6 +217,9 @@ def test_telemetry_redraws_never_unmount_kept_nodes(tmp_path, monkeypatch):
     user_dir = tempfile.mkdtemp(prefix="orrery-mini-mounted-nodes-")
     proc, cdp = _launch_chromium(user_dir)
     try:
+        # The cockpit pauses its animations while the window is unfocused;
+        # a headless page has no focus unless it is emulated.
+        cdp.call("Emulation.setFocusEmulationEnabled", enabled=True)
         cdp.call("Page.navigate", url=f"{base_url}/cockpit.html")
         deadline = time.time() + 15
         while time.time() < deadline:

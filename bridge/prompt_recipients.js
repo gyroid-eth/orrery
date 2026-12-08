@@ -130,7 +130,7 @@
     const agents=Array.isArray(localAgents)?localAgents.filter(Boolean):[];
     if(!fixtureEnabled(fixture))return agents.slice();
     let snapshot=null;
-    try{snapshot=typeof fixture.visibleSnapshot==='function'?fixture.visibleSnapshot():null;}catch(_){snapshot=null;}
+    try{snapshot=typeof fixture.peekSnapshot==='function'?fixture.peekSnapshot():(typeof fixture.visibleSnapshot==='function'?fixture.visibleSnapshot():null);}catch(_){snapshot=null;}
     const peerAgents=snapshot&&Array.isArray(snapshot.agents)?snapshot.agents:[];
     const machines=snapshot&&Array.isArray(snapshot.machines)?snapshot.machines:[];
     const localMachine=machines.find(machine=>machine&&machine.isLocal)||null;

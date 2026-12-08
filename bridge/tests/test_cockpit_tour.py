@@ -376,6 +376,9 @@ def tour_browser(request):
         client.call('Page.enable')
         client.call('Runtime.enable')
         client.call('Emulation.setDeviceMetricsOverride', width=1600, height=1000, deviceScaleFactor=1, mobile=False)
+        # The cockpit pauses its animations while the window is unfocused;
+        # a background CDP tab has no focus unless it is emulated.
+        client.call('Emulation.setFocusEmulationEnabled', enabled=True)
         if local_storage:
             client.call('Network.enable')
             client.call('Network.setCacheDisabled', cacheDisabled=True)
