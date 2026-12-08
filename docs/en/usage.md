@@ -610,7 +610,7 @@ REPLAY is the DIGEST REPLAY of the embedded ORRERY Telemetry dashboard. Choose m
 - GROUP-ONLY
 - TIME-TRAVEL
 
-It is not a feature that generates a replay with the ORRERY backend alone. ORRERY Telemetry and project-scoped mail history are required.
+It is not a feature that generates a replay with the ORRERY backend alone. ORRERY Telemetry must be running and the local ORRERY Mail database on this machine must have recorded history for the two or more selected agents (agents on paired remote machines are not included).
 
 ## Settings
 
