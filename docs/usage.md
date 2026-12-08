@@ -23,6 +23,7 @@ ORRERY cockpit は、左の roster、中央の terminal、右の ORRERY Mail rai
 | Claude / Codex の利用枠の残りを知りたい | header の `LEFT` pill を見る。クリックで window ごとの残量 | [Usage（残量表示）](#usage残量表示) |
 | terminal の過去出力から末尾へ戻りたい | `↓ BOTTOM`、`Cmd+↓`、または active な session label / pane tab を再クリック | [Terminal](#terminal) |
 | agent を新しく起動したい | `+ NEW AGENT` で engine、directory、task を指定 | [NEW AGENT](#new-agent) |
+| 動いている agent の reasoning effort を途中で変えたい | 左 roster や Mini Graph の詳細カード（スマホは Reader 見出しタップ）の **Effort** スライダーをドラッグして離す | [Effort を途中で変える](#effort-を途中で変える) |
 | agent 間の会話を読みたい | 右 mail rail の card を開く。二者間を追う場合は TELEMETRY の NETWORK edge をクリック | [ORRERY Mail](#orrery-mail)・[TELEMETRY](#telemetry) |
 | spawn の親子関係と最近の通信を見たい | mini-orrery を見る。ORRERY Mail 見出し右上の `...`（Graph and mail tools）から `Planetarium` を開く | [Mini-orrery](#mini-orrery)・[Planetarium](#planetarium) |
 | TELEMETRY で見つけた agent の terminal を開きたい | TELEMETRY で agent を選び `OPEN IN COCKPIT` | [TELEMETRY から cockpit で開く](#telemetry-から-cockpit-で開く) |
@@ -69,6 +70,7 @@ ORRERY cockpit は、左の roster、中央の terminal、右の ORRERY Mail rai
 | roster の検索の件数 `N/M` と、0 件のときの `Clear` | 検索したときだけ出る | [Roster](#roster) |
 | `?session=` deep link と開発用 `?ws=` override | UI 入口なし | [Jump palette と shortcut](#jump-palette-と-shortcut) |
 | mini-orrery node の hover で identity / role / model、click で mail filter と terminal jump | node に text label なし | [Mini-orrery](#mini-orrery) |
+| roster や Mini Graph の詳細カードの **Effort** スライダーで、稼働中 agent の reasoning effort を停止せず途中変更 | hover で詳細カードを開くまで表示されない | [Effort を途中で変える](#effort-を途中で変える) |
 | ORRERY Mail 見出し右上の `...`（Graph and mail tools）から Planetarium や Mini Graph 表示設定を開き、`Esc` または外側 click で閉じる | icon のみ（tooltip で操作名を表示） | [Planetarium](#planetarium) |
 | mail card click で本文、`thread` で thread、`Esc` で drawer を閉じる | card / drawer を開くまで詳細なし | [ORRERY Mail](#orrery-mail) |
 | roster tile / mini-orrery node / terminal の focus に合わせて mail rail の filter が切り替わる | filter chip の選択が変わるだけ | [ORRERY Mail](#orrery-mail) |
@@ -242,6 +244,18 @@ PC の Reader では、承認待ちになると入力欄のすぐ上に `Approva
 対応するのは Codex の MCP tool の4択、sandbox 外のコマンドの3択、Claude の作業外 Read の4択です。加えて、プロンプトのすぐ下に番号つきの選択肢（`1. …` `2. …`）が並び、選択中の行が1つ示されている画面は、harness を問わず同じ帯で選択肢をボタンとして出します。Claude の artifact 読み取りの2択もこの形です。全文を読めない画面や別の形では、`Open terminal to review` から同じ pane を開いて確認します。押す直前に画面が変わっていればキーを送らず、確認し直す帯に更新します。スマホのReaderでも同じ選択肢をボタンで答えます。
 
 `Response sent` はキーが届いたことを表し、処理の成功を保証しません。画面が解消するまでは再送できません。`Outcome unknown` が出た場合は自動再送せず、Terminal で確認してください。
+
+## Effort を途中で変える
+
+稼働中のローカル agent について、停止や再起動をせずに reasoning effort を途中で上げ下げできます（Telemetry API 45 以上かつ `effort_change` 対応の通常運用が対象。別マシンの agent や停止中の agent では変更できません）。
+
+- **操作する場所**: 左の **Agents** 一覧で agent にカーソルを合わせて開く詳細カード、右の **Mini Graph** ノードの詳細カード、TELEMETRY の詳細パネル（`effort` 行）、またはスマホの Reader 見出しをタップして開く詳細シートにある **Effort** スライダーをドラッグして離します。ドラッグ中は複数のカード表示が連動し、指を離したタイミングで 1 回だけ送信されます。
+- **選べる段**: その harness・モデルが宣言している effort の段だけが表示されます（例: Gemini〔Antigravity〕は `low` / `medium` / `high` / `xhigh`、Claude Code・Codex・`dsh` は各モデルの対応段）。
+- **反映のされ方**: 停止・再起動は行わず、次のリクエスト／ターンから反映されます。
+  - **Claude Code**・**Gemini（Antigravity）**: 端末へ `/effort <level>` を送って切り替えます（CLI の仕様上、既定の effort 設定も一緒に変わります）。
+  - **Codex**: 端末へ `/model --reasoning=<level>` を送って切り替えます。
+  - **`dsh`**（対応段を持つモデル・live effort 対応起動）: 状態ファイルへ書き込み、次の送信で使われるまでは `pending` 表示となり、送信時の適用が確認されると確定します。
+- **対応しない harness**: 途中変更に対応しない harness（`Hermes`、対応段が 1 つだけのモデル、live effort 未対応で起動した `dsh` など）ではスライダーが無効になり、**`This harness uses its launch effort only.`** と表示され、起動時の effort のまま動作します。
 
 ## Terminal
 
