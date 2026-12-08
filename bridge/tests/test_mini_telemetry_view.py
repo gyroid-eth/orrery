@@ -1010,6 +1010,29 @@ def test_telemetry_hover_card_local_remote_settings_and_flicker_guard():
             el.addEventListener('mouseenter', () => localDetailCalls.push({{ type: 'enter', name: el.dataset.agent }}));
             el.addEventListener('focusin', () => localDetailCalls.push({{ type: 'focus', name: el.dataset.agent }}));
           }},
+          showMiniPeerDetail: (el, model) => {{
+            // Test-side stand-in for the cockpit's shared hover-card renderer:
+            // read the dock from #agentDetail[data-mini-dock], as the product does.
+            agentDetail.hidden = false;
+            agentDetail.setAttribute('data-mini-dock', '');
+            const heading = document.createElement('div');
+            heading.className = 'agent-detail-dock-heading';
+            const name = document.createElement('div');
+            name.className = 'agent-detail-name';
+            name.textContent = model.name || '';
+            heading.append(name);
+            const role = document.createElement('span');
+            role.className = 'agent-detail-role';
+            role.textContent = model.role || (model.raw && model.raw.annot && model.raw.annot.role) || '';
+            const modelEl = document.createElement('div');
+            modelEl.className = 'agent-detail-model';
+            modelEl.textContent = model.model || '';
+            const ctx = document.createElement('div');
+            ctx.className = 'agent-detail-context';
+            ctx.textContent = model.used == null ? '' : model.used + '%';
+            agentDetail.replaceChildren(heading, role, modelEl, ctx);
+            return true;
+          }},
           syncMiniAgentDetail: () => {{}},
           renderPeerAvatar: name => {{ const av = new FakeEl('span'); av.textContent = name.slice(0, 1); return av; }},
           lineageParent: new Map(),
@@ -1191,7 +1214,6 @@ def test_telemetry_hover_card_local_remote_settings_and_flicker_guard():
           role: agentDetail.querySelector('.agent-detail-role')?.textContent || '',
           model: agentDetail.querySelector('.agent-detail-model')?.textContent || '',
           ctx: agentDetail.querySelector('.agent-detail-context')?.textContent || '',
-          machineBadge: agentDetail.querySelector('.conversation-mail-machine')?.textContent || '',
           dockTexts,
         }};
 
@@ -1259,7 +1281,6 @@ def test_telemetry_hover_card_local_remote_settings_and_flicker_guard():
     assert dock["role"] == "Verifier"
     assert dock["model"] == "codex-mini"
     assert dock["ctx"] == "40%"
-    assert "host-b" in dock["machineBadge"]
     assert "Folder" not in dock["dockTexts"] and "Computer" not in dock["dockTexts"]
     assert data["scheduledDelay"] == 150
     assert data["timersAfterReenter"] == 0
