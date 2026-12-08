@@ -313,8 +313,8 @@ def test_remote_left_rail_row_and_hover_card_use_the_local_components():
                       clientWidth: element.querySelector('.cname')?.clientWidth || 0 },
                     role: { ...box(element.querySelector('.roster-role')),
                       text: element.querySelector('.roster-role')?.textContent || '' },
-                    action: box(element.querySelector('.peer-action')),
                     copy: box(element.querySelector('.name-copy')),
+                    edit: box(element.querySelector('.roster-edit-toggle')),
                     separate: Boolean(element.querySelector('.peer-body,.peer-crow,.peer-name,.peer-role,.peer-trail')),
                   });
                   return {local: row(local), remote: row(remote)};
@@ -338,9 +338,9 @@ def test_remote_left_rail_row_and_hover_card_use_the_local_components():
         assert abs(local["row"]["height"] - remote["row"]["height"]) <= 1
         assert abs(local_offset - remote_offset) <= 0.5
         assert abs(local["row"]["width"] - remote["row"]["width"]) <= 0.5
-        assert float(remote["action"]["opacity"]) == 0
-        assert float(local["copy"]["opacity"]) == 0
-        assert abs(local["copy"]["height"] - remote["action"]["height"]) <= 0.5
+        for kind in ("copy", "edit"):
+            assert float(remote[kind]["opacity"]) == float(local[kind]["opacity"])
+            assert abs(local[kind]["height"] - remote[kind]["height"]) <= 0.5
 
         # The remote row opens the same agent-detail component as a local row.
         local_card = hover('.agent[data-name="HorizonPlannerAlpha"]')
@@ -363,14 +363,13 @@ def test_remote_left_rail_row_and_hover_card_use_the_local_components():
         assert remote_card["harness"] is False
         assert remote_card["directory"] is False
 
-        # Hovering reveals the Mail actions while the row itself keeps the
-        # same local quiet-action box.
+        # Hovering reveals the same copy and edit controls as a local row.
         assert cdp.eval(
             """(() => { const row = [...document.querySelectorAll('.agent.peer-agent')]
                 .find(item => item.getAttribute('data-peer-machine-id') === 'inst-remote');
-              const buttons = [...row.querySelectorAll('.peer-action')];
+              const buttons = [...row.querySelectorAll('.name-copy,.roster-edit-toggle')];
               return buttons.length === 2 && buttons.every(button => getComputedStyle(button).opacity === '1')
-                && buttons.map(button => button.getAttribute('data-peer-action')).sort().join(',') === 'mail_open,mail_send'; })()"""
+                && !row.querySelector('[data-peer-action]'); })()"""
         )
 
         # At a narrow rail the role still stays on one line in both rows.

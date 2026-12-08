@@ -12,7 +12,7 @@ Covers:
   of compact icon-only indicators for expired/stale/offline states only.
 - Demo mode compatibility (OrreryDemo.on + OrreryDemo.mask) and clean removal
   when Peer Mail is disabled.
-- Strict Mail-only action surface on remote rows.
+- Shared quiet roster controls and qualified remote names.
 """
 from __future__ import annotations
 
@@ -214,8 +214,6 @@ def test_preview_gate_disabled_and_demo_behavior():
           demoOff: {active: demoOff.active, reason: demoOff.reason, rows: demoOff.remoteAgents.length},
           demoOn: {active: demoOn.active, reason: demoOn.reason, groups: demoOn.machineGroups.length, rows: demoOn.remoteAgents.length},
           missing: {active: missing.active, reason: missing.reason},
-          actions: A.ACTION_SPECS.map(spec => spec.action),
-          allowed: A.ALLOWED_REMOTE_ACTIONS,
         }));
         """
     )
@@ -223,8 +221,6 @@ def test_preview_gate_disabled_and_demo_behavior():
     assert data["demoOff"] == {"active": False, "reason": "disabled", "rows": 0}
     assert data["demoOn"] == {"active": True, "reason": "enabled", "groups": 2, "rows": 5}
     assert data["missing"] == {"active": False, "reason": "fixture_missing"}
-    assert data["actions"] == ["mail_open", "mail_send"]
-    assert data["allowed"] == ["mail_open", "mail_send"]
 
 
 def test_styles_include_soft_nebula_tones_collapsible_groups_and_remote_affordances():
@@ -233,8 +229,6 @@ def test_styles_include_soft_nebula_tones_collapsible_groups_and_remote_affordan
     assert ".peer-machine-header" in css
     assert ".peer-machine-body[hidden]{display:none;}" in css
     assert ".agent.peer-agent" in css
-    assert ".peer-actions" in css
-    assert ".peer-action" in css and "opacity:0" in css
     assert ".agent.peer-agent.is-offline" in css
     # Exact Soft Nebula palette for Dark & Light themes.
     for token in (
@@ -282,9 +276,8 @@ def test_styles_include_soft_nebula_tones_collapsible_groups_and_remote_affordan
     assert "var(--amber" not in motion_css and "--theme-accent-rgb" not in motion_css
     # Pinned remote card + machine badge + shared quiet actions.
     assert ".agent.peer-agent .pin-toggle{" not in css
-    assert ".agent.peer-agent .peer-pinned-machine{" in css
-    assert ".agent.peer-agent .peer-action[" not in css
-    assert ".agent.peer-agent .peer-actions[hidden]{display:none;}" in css
+    assert ".agent :is(.peer-pinned-machine,.peer-machine-tag){" in css
+    assert ".peer-action" not in css
 
 
 def test_fold_state_storage_is_default_collapsed_and_failsafe():
@@ -331,13 +324,13 @@ def test_fold_state_storage_is_default_collapsed_and_failsafe():
     assert data["throwWrite"] is False
 
 
-def test_module_wires_only_mail_actions_and_public_hooks():
+def test_module_uses_the_shared_roster_controls_and_public_hooks():
     source = PEER_AGENTS.read_text(encoding="utf-8")
     assert "registerAgentsRenderer" in source
-    assert "isActionAllowedForAgent" in source
-    assert "iconButtonAttrs" in source
-    assert "openMailForParty" in source
-    assert "composeMailToParty" in source
+    assert "copyRosterName" in source
+    assert "bindRosterRoleEditor" in source
+    assert "openMailForParty" not in source
+    assert "composeMailToParty" not in source
     assert "data-peer-remote" in source
     assert "data-peer-synthetic" in source
     assert "data-peer-party-key" in source
@@ -478,8 +471,8 @@ window.OC = {
   peer: {
     rosterHost: () => roster,
     rosterBeforeNode: () => past,
-    openMailForParty: party => { window.__openParty = party; },
-    composeMailToParty: party => { window.__composeParty = party; },
+    openRemoteAgentTab: agent => { window.__openParty = agent.party; },
+    copyRosterName: name => { window.__copiedName = name; },
     registerAgentsRenderer: renderer => {
       window.__renderer = renderer;
       if (params.get('live') === '1') {
@@ -630,12 +623,9 @@ try {
     const selRow = document.querySelector('[data-peer-party-key="' + selectParty + '"]');
     if (selRow) selRow.classList.add('sel');
   }
-  const openButton = document.querySelector('[data-peer-action="mail_open"]');
-  if (openButton) openButton.click();
-  const sendButton = document.querySelector('[data-peer-action="mail_send"]');
-  if (sendButton) sendButton.click();
-  document.body.setAttribute('data-peer-open', window.__openParty ? JSON.stringify(window.__openParty) : '');
-  document.body.setAttribute('data-peer-compose', window.__composeParty ? JSON.stringify(window.__composeParty) : '');
+  const copyButton = document.querySelector('.peer-agent .name-copy');
+  if (copyButton) copyButton.click();
+  document.body.setAttribute('data-peer-copy', window.__copiedName || '');
   document.body.setAttribute('data-open-store', localStorage.getItem('oc-peer-rail-open') || '');
   document.body.setAttribute('data-pinned-store', localStorage.getItem('oc-pinned-agents') || '');
   document.body.setAttribute('data-fold-store', localStorage.getItem('oc-peer-roster-folds') || '');
@@ -658,7 +648,6 @@ try {
       const role = row.querySelector('.roster-role');
       const model = row.querySelector('.roster-model');
       const context = row.querySelector('.roster-context');
-      const action = row.querySelector('.peer-action');
       return {
         row: rect(row),
         medal: rect(row.querySelector('.medal')),
@@ -669,8 +658,6 @@ try {
         runtime: rect(row.querySelector('.roster-runtime')),
         model: { ...rect(model), text: model?.textContent || '' },
         context: { ...rect(context), text: context?.textContent || '' },
-        actions: rect(row.querySelector('.peer-actions')),
-        action: rect(action),
         copy: rect(row.querySelector('.name-copy')),
         hasSeparateBody: Boolean(row.querySelector('.peer-body,.peer-crow,.peer-name,.peer-role,.peer-trail')),
       };
@@ -989,17 +976,13 @@ def test_expanded_live_cards_match_local_cards_and_omit_noisy_labels(tmp_path):
     gamma_issue = by_attr(gamma_group, "data-peer-machine-issue", "offline")
     assert len(gamma_issue) == 1 and gamma_issue[0].text == ""
 
-    # Strictly Mail-only action buttons; clicking reaches public party hooks.
-    buttons = by_attr(doc, "data-peer-action")
-    assert len(buttons) == 8
-    assert {b.attrs["data-peer-action"] for b in buttons} == {"mail_open", "mail_send"}
+    # Copy is qualified by the receiver's known machine address.
+    assert not by_attr(doc, "data-peer-action")
+    assert all(len(row.find_all(lambda n: has_class(n, "name-copy"))) == 1 for row in rows)
     for action in FORBIDDEN_ACTIONS:
         assert not by_attr(doc, "data-action", action)
     body = doc.find_all(lambda n: n.tag == "body")[0]
-    opened = json.loads(body.attrs.get("data-peer-open") or "null")
-    composed = json.loads(body.attrs.get("data-peer-compose") or "null")
-    assert opened and opened["mail_instance_id"] == "inst-alpha" and opened["agent_id"] == "11"
-    assert composed and composed["mail_instance_id"] == "inst-alpha" and composed["agent_id"] == "11"
+    assert body.attrs["data-peer-copy"] == "Curie@alphanode"
     assert by_attr(doc, "data-peer-error") == []
 
 
@@ -1097,8 +1080,8 @@ def test_prefs_sync_fires_peer_preview_changed_for_peer_keys():
 from test_conversation_review_regressions import cockpit, stable_roster  # noqa: E402
 
 
-def test_cockpit_peer_action_buttons_render_single_svg_after_upgrade(cockpit):
-    """Real Cockpit check: button_language.js upgrade() must never duplicate SVGs on .peer-action buttons."""
+def test_cockpit_remote_copy_and_role_buttons_render_single_svg_after_upgrade(cockpit):
+    """The two shared controls each keep one icon through an upgrade."""
     js, wait, _, _, _ = cockpit
     stable_roster(js)
     js("""rosterAnnotationEpoch++;currentAgents=[
@@ -1110,24 +1093,17 @@ def test_cockpit_peer_action_buttons_render_single_svg_after_upgrade(cockpit):
       OrreryPeerFixture.resetSyntheticState();
       OrreryPeerFixture.setEnabled(true);
       if(window.OrreryButtonLanguage)window.OrreryButtonLanguage.upgrade();""")
-    wait("document.querySelectorAll('.agent.peer-agent .peer-action').length===10")
+    wait("document.querySelectorAll('.agent.peer-agent .name-copy').length===5")
 
     result = js("""(() => {
       if(window.OrreryButtonLanguage)window.OrreryButtonLanguage.upgrade();
-      const buttons = [...document.querySelectorAll('.agent.peer-agent .peer-action')];
-      return buttons.map(btn => ({
-        action: btn.getAttribute('data-peer-action'),
-        icon: btn.getAttribute('data-icon'),
-        iconReady: btn.getAttribute('data-icon-ready'),
-        svgCount: btn.querySelectorAll('svg').length,
+      return Array.from(document.querySelectorAll('.agent.peer-agent'), row => ({
+        copy: row.querySelectorAll('.name-copy svg').length,
+        edit: row.querySelectorAll('.roster-edit-toggle svg').length,
+        mail: row.querySelectorAll('[data-peer-action]').length,
       }));
     })()""")
-    assert len(result) == 10
-    for btn in result:
-        assert btn["action"] in {"mail_open", "mail_send"}, btn
-        assert btn["icon"] in {"mail", "send"}, btn
-        assert btn["iconReady"] == "1", btn
-        assert btn["svgCount"] == 1, btn
+    assert result == [{"copy": 1, "edit": 1, "mail": 0}] * 5
 
 
 def test_cockpit_local_collision_badge_tracks_live_local_machine_name(cockpit):
@@ -1443,12 +1419,10 @@ def test_remote_rows_share_local_row_geometry_and_hide_actions_at_rest(tmp_path)
         assert row["model"]["text"] == "claude-sonnet-4-6"
         assert "48%" in row["context"]["text"]
 
-    # Mail actions use the local quiet-action slot: hidden at rest, same
-    # vertical box as the local copy control, and no separate remote body.
-    assert remote["action"] is not None
-    assert float(remote["action"]["opacity"]) == 0
+    # Remote and local copy occupy the same quiet-action slot.
+    assert float(remote["copy"]["opacity"]) == 0
     assert float(local["copy"]["opacity"]) == 0
-    assert abs(local["copy"]["height"] - remote["action"]["height"]) <= 0.5
+    assert abs(local["copy"]["height"] - remote["copy"]["height"]) <= 0.5
     assert remote["hasSeparateBody"] is False
 
     # Narrowing the rail truncates both names the same way but keeps the role
