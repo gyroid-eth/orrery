@@ -115,7 +115,7 @@
   const referenceClock=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
   const missingReference='The quoted message is not in the loaded part of this conversation.';
   let closeActiveNotice=null;
-  function mount({getContext,source=new root.OrreryConversationSource.Source(),pollMs=4000,renderEvent=null,host=null,control=null,expandControl=null,panelId='conversationPanel',bindToggle=true,onActivate=()=>{},onState=()=>{},onTerminalReveal=null,focusControl=null,jumpToEvent=null,openExternalUrl=null,renderPeerAvatar=null,renderAvatar=null,configureAgentButton=null,onReference=null}){
+  function mount({getContext,source=new root.OrreryConversationSource.Source(),pollMs=4000,renderEvent=null,host=null,control=null,expandControl=null,panelId='conversationPanel',bindToggle=true,onActivate=()=>{},onState=()=>{},onCoverageChange=null,onTerminalReveal=null,focusControl=null,jumpToEvent=null,openExternalUrl=null,renderPeerAvatar=null,renderAvatar=null,configureAgentButton=null,onReference=null}){
     let screen=host||document.querySelector('.screen');
     const toggle=control||document.getElementById('conversationToggle');
     const listeners=[];
@@ -150,16 +150,30 @@
     if(!expandControl)toggle.after(expandButton);
     const el=selector=>panel.querySelector(selector);
     const scroll=el('.conversation-scroll'),eventsEl=el('.conversation-events');
+    let replyScrollTarget=null;
     const motion=root.OrreryConversationMotion?.mount({
       visible:()=>opened&&presented&&!document.hidden,
+      animateReply:()=>!screen.classList.contains('split-cell')||screen.classList.contains('focused'),
       follow:({settled=false}={})=>{
         if(!opened||!presented||motion?.followingReply())return;
+        replyScrollTarget=null;
         scroll.scrollTop=scroll.scrollHeight;
         if(settled){position();remember(true);}
       },
-      followReply:word=>{
-        const cue=word.getBoundingClientRect(),viewport=scroll.getBoundingClientRect();
-        if(cue.bottom>viewport.bottom-22)scroll.scrollTop+=cue.bottom-viewport.bottom+22;
+      followReply:(_word,previousHeight)=>{
+        if(Number.isFinite(previousHeight)){
+          if(scroll.scrollHeight-previousHeight>scroll.clientHeight-40){
+            replyScrollTarget=Math.max(0,previousHeight-40);
+            scroll.scrollTop=replyScrollTarget;
+            return;
+          }
+          replyScrollTarget=null;
+        }
+        if(replyScrollTarget!==null){
+          scroll.scrollTop=replyScrollTarget;
+        }else{
+          scroll.scrollTop=scroll.scrollHeight;
+        }
       },
     });
     const replyButton=document.createElement('button');replyButton.type='button';
@@ -759,7 +773,7 @@
     listen(root.visualViewport,'scroll',viewport);
     function expand(value){
       fullWidth=value;screen.classList.toggle('conversation-full',value);
-      paintControls();onState();
+      paintControls();onState();onCoverageChange?.();
     }
     function paintControls(){
       toggle.setAttribute('aria-pressed',String(opened));
@@ -1087,6 +1101,8 @@
       screen.classList.toggle('conversation-just-submitted',Boolean(flashTimer));
       screen.classList.toggle('conversation-open',opened&&presented);
       screen.classList.toggle('conversation-full',opened&&presented&&fullWidth);
+      if(screen.classList.contains('split-cell')&&!screen.classList.contains('focused'))motion?.finishRecorded();
+      onCoverageChange?.();
       if(!presented||!opened)return;
       viewport();restoreTables();
       const rect=screen.getBoundingClientRect(),resized=rect.width!==lastWidth||rect.height!==lastHeight;
@@ -1467,7 +1483,7 @@
         if(direction!=='older'&&presented&&!document.hidden&&(!page.has_newer||replySince!==null))lastReplyPoll=started;
         // The server saw no change since this cursor: keep every row as is.
         if(!resynchronizing&&page.unchanged===true&&direction==='newer'&&page.after===after){message('');return;}
-        const atBottom=nearBottom()||motion?.followingReply(),oldHeight=scroll.scrollHeight,oldTop=scroll.scrollTop,saved=anchor();
+        const atBottom=nearBottom()||motion?.followingReply(),oldHeight=scroll.scrollHeight,oldEventsHeight=eventsEl.offsetHeight,oldTop=scroll.scrollTop,saved=anchor();
         const incoming=page.events.filter(event=>event&&typeof event.id==='string'&&typeof event.text==='string');
         const replayed=new Set();
         for(const event of incoming){
@@ -1596,7 +1612,7 @@
         for(const article of arrivingMail)motion?.revealMail(article);
         empty.hidden=events.size>0||submissions.length>0||Boolean(liveRow);empty.textContent='No conversation messages in this portion yet.';
         if(direction==='initial'||direction==='newer'&&atBottom){
-          if(!motion?.keepReplyInView())scroll.scrollTop=scroll.scrollHeight;
+          if(!motion?.keepReplyInView(oldEventsHeight))scroll.scrollTop=scroll.scrollHeight;
         }
         else if(direction==='older')restoreAnchor(saved,Math.max(0,oldTop+scroll.scrollHeight-oldHeight));
         else{restoreAnchor(saved,oldTop);newCount+=added;}
@@ -1658,6 +1674,7 @@
       for(const button of panel.querySelectorAll('.conversation-parent .reader-agent-link'))configureAgentButton?.(button,button.dataset.agentName);
       for(const heading of panel.querySelectorAll('.conversation-speaker'))root.OrreryConversationSpeaker?.paint(heading,
         {name:agent,model:heading.dataset.recordedModel,harness:heading.dataset.harness,context:current,renderAvatar,configureAgentButton});
+      if(screen.classList.contains('split-cell')&&!screen.classList.contains('focused'))motion?.finishRecorded();
       if(name===agent&&key===contextKey){paintActivity(current);paintLiveText(current);return;}
       readContext(current);
     }
@@ -1682,7 +1699,7 @@
       hideSelection();
       stop();opened=false;automaticOpening=false;agent='';panel.hidden=true;preview?.setVisible(false);screen.classList.remove('conversation-open','conversation-full');
       screen.style.removeProperty('--conversation-viewport-height');screen.style.removeProperty('--conversation-viewport-top');
-      toggle.setAttribute('aria-expanded','false');paintControls();clear({keepSubmissions:true});onState();const target=typeof focusControl==='function'?focusControl():focusControl||toggle;
+      toggle.setAttribute('aria-expanded','false');paintControls();clear({keepSubmissions:true});onState();onCoverageChange?.();const target=typeof focusControl==='function'?focusControl():focusControl||toggle;
       if(focus&&target&&!target.hidden&&target.getClientRects().length)target.focus();
     }
     function open({automatic=false,full=fullWidth}={}){
@@ -1695,7 +1712,7 @@
       viewport();const rect=screen.getBoundingClientRect();lastWidth=rect.width;lastHeight=rect.height;
       toggle.setAttribute('aria-expanded','true');paintControls();readContext(getContext()||{});
       if(!automatic)scroll.focus();
-      onState();
+      onState();onCoverageChange?.();
     }
     function preference(){
       try{enabled=localStorage.getItem(KEY)==='1';}catch(_){enabled=false;}

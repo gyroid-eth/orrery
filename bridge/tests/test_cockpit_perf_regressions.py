@@ -454,7 +454,7 @@ def test_cockpit_and_tour_perf_guards_present():
     assert "rawText===lastPeerSnapshotRaw" in html
     # Terminal panes use CSS containment and pause cursorBlink when hidden.
     assert "contain:layout style paint;" in html
-    assert "p.term.options.cursorBlink=isVisible;" in html
+    assert "p.term.options.cursorBlink=activelyShown;" in html
     # Tour scroll/resize listeners are bound/unbound dynamically on highlight state.
     assert "function bindRingListeners(active)" in tour
     assert "root.removeEventListener('scroll',onRingScroll,true)" in tour

@@ -62,7 +62,7 @@ def test_entire_reply_animates_in_order_with_inline_markdown(cockpit, mode):
     assert js("startedAnimations.map(a=>a.effect.target.textContent)") == cues
     assert js("startedAnimations.every((a,i)=>!i||a.orreryStarted-startedAnimations[i-1].orreryStarted>=30)")
     assert js("startedAnimations.every(a=>a.effect.getTiming().duration===430)")
-    assert js("startedAnimations[0].effect.getKeyframes()[0].top") == '6px'
+    assert js("startedAnimations[0].effect.getKeyframes()[0].transform") == 'translateY(6px)'
     assert js(f"{dom_row('answer')}.querySelector('strong').textContent") == 'clear axis labels'
     assert js(f"{dom_row('answer')}.querySelector('a').textContent") == 'the notes'
     assert js(f"{dom_row('answer')}.querySelector('code').textContent") == 'render'
@@ -392,3 +392,270 @@ def test_clipboard_feedback_follows_success_failure_and_reduced_motion(cockpit):
     js("Object.defineProperty(navigator,'clipboard',{value:{writeText:async()=>{}}});copyButton.click()")
     wait("copyWrap.dataset.result==='copied'")
     assert js("copyMotion().length") == 0
+
+
+def test_split_reader_animates_only_focused_pane_and_skips_unfocused_panes(cockpit):
+    js, wait, client, *_ = cockpit
+    client.call('Emulation.setEmulatedMedia', features=[{'name':'prefers-reduced-motion','value':'no-preference'}])
+    open_fixture(cockpit, 'codex', 'openai', 'cursor', count=1)
+    js("""(() => {
+      const baseAgent = currentAgents[0];
+      const second = { ...baseAgent, name: 'BetaSplit', history_session_id: 'sess-beta' };
+      currentAgents = [baseAgent, second];
+      window.splitPair = [baseAgent.name, second.name];
+      window.splitPages = {
+        [baseAgent.name]: [{id:'a-init',kind:'text',role:'assistant',text:'Initial focused.',ts:new Date().toISOString()}],
+        [second.name]: [{id:'b-init',kind:'text',role:'assistant',text:'Initial unfocused.',ts:new Date().toISOString()}],
+      };
+      window.splitNext = { [baseAgent.name]: [], [second.name]: [] };
+      OrreryConversationSource.Source.prototype.read = async (name, options) => ({
+        agent: name, provider: 'codex', mode: 'cursor',
+        events: options.after ? (splitNext[name] || []) : (splitPages[name] || []),
+        before: 'f:0', after: options.after ? 'f:2' : 'f:1', has_older: false,
+      });
+      createPane(second.name, { paneId: '%2', windowId: '@2', windowName: second.name, title: second.name, active: true, width: 80, height: 24 });
+      replaceSplitSessions(splitPair);
+      splitVisible = true;
+      focusedSplitSession = splitPair[0];
+      renderStage();
+      // Open Reader on both split cells if not already open
+      document.querySelectorAll('.split-cell .split-history-toggle').forEach(btn => {
+        if (btn.getAttribute('aria-expanded') !== 'true') btn.click();
+      });
+      focusSplitSession(splitPair[0]);
+      return true;
+    })()""")
+    wait("document.querySelectorAll('.split-cell .conversation-panel:not([hidden])').length===2")
+    wait("Boolean(document.querySelector('[data-event-id=\"b-init\"]'))")
+    js("""(() => {
+      window.splitAnimsByCell = {};
+      const base = Element.prototype.animate;
+      Element.prototype.animate = function(...args) {
+        const eff = base.apply(this, args);
+        if (this.matches('.conversation-reply-word')) {
+          const cell = this.closest('.split-cell');
+          const key = cell?.dataset?.session || 'unknown';
+          (window.splitAnimsByCell[key] ||= []).push(this.textContent);
+        }
+        return eff;
+      };
+      const ts = new Date().toISOString();
+      splitNext[splitPair[0]] = [{id:'a-new',kind:'text',role:'assistant',text:'Focused pane reveals words.',ts}];
+      splitNext[splitPair[1]] = [{id:'b-new',kind:'text',role:'assistant',text:'Unfocused pane renders immediately.',ts}];
+      // Trigger both panes to poll newer via visibilitychange + refresh
+      conversationView.refresh();
+      document.dispatchEvent(new Event('visibilitychange'));
+      return true;
+    })()""")
+    wait("Boolean(document.querySelector('[data-event-id=\"a-new\"]'))&&Boolean(document.querySelector('[data-event-id=\"b-new\"]'))")
+    wait("(window.splitAnimsByCell[splitPair[0]]||[]).length>=4")
+    res = js("""(() => ({
+      focusedWords: document.querySelectorAll('[data-event-id="a-new"] .conversation-reply-word').length,
+      focusedAnims: (window.splitAnimsByCell[splitPair[0]] || []).length,
+      unfocusedWords: document.querySelectorAll('[data-event-id="b-new"] .conversation-reply-word').length,
+      unfocusedAnims: (window.splitAnimsByCell[splitPair[1]] || []).length,
+      unfocusedText: document.querySelector('[data-event-id="b-new"] .conversation-text')?.textContent || '',
+    }))()""")
+    assert res['focusedWords'] == 4 and res['focusedAnims'] == 4, res
+    assert res['unfocusedWords'] == 0 and res['unfocusedAnims'] == 0, res
+    assert res['unfocusedText'] == 'Unfocused pane renders immediately.', res
+
+
+def test_reader_full_pauses_covered_termhost_without_resize_and_shows_latest_output_on_reveal(cockpit):
+    js, wait, *_ = cockpit
+    open_fixture(cockpit, 'codex', 'openai', 'cursor', count=1)
+    js("""(() => {
+      const p = panes.get(activeId);
+      window.__resizeSent = 0;
+      const origSend = send;
+      send = payload => { if (payload && payload.type === 'resize') window.__resizeSent++; return origSend(payload); };
+      window.__boxBefore = { w: p.host.clientWidth, h: p.host.clientHeight };
+      return true;
+    })()""")
+    covered = js("""(() => {
+      const p = panes.get(activeId);
+      const cs = getComputedStyle(p.host);
+      return {
+        visibility: cs.visibility,
+        renderPaused: Boolean(p._renderPaused),
+        cursorBlink: p.term.options.cursorBlink,
+        w: p.host.clientWidth,
+        h: p.host.clientHeight,
+      };
+    })()""")
+    assert covered['visibility'] == 'hidden', covered
+    assert covered['renderPaused'] is True, covered
+    assert covered['cursorBlink'] is False, covered
+    assert covered['w'] > 0 and covered['h'] > 0, covered
+
+    # Stream multiple chunks while fully covered by Reader: buffer updates, DOM repaint stays paused
+    js("""(() => {
+      const p = panes.get(activeId);
+      for (let i = 1; i <= 5; i++) {
+        writePaneOutput(p, { data: 'BACKGROUND_LINE_' + i + '\\r\\n' });
+      }
+      return true;
+    })()""")
+    wait("""(() => {
+      const p = panes.get(activeId);
+      const buf = p.term.buffer.active;
+      let text = '';
+      for (let i = 0; i < buf.length; i++) text += (buf.getLine(i)?.translateToString(true) || '') + '\\n';
+      return text.includes('BACKGROUND_LINE_5');
+    })()""")
+    while_covered = js("""(() => {
+      const p = panes.get(activeId);
+      const rowsText = [...p.host.querySelectorAll('.xterm-rows > div')].map(d => d.textContent).join('\\n');
+      return {
+        resizeSent: window.__resizeSent,
+        domHasLine5WhileCovered: rowsText.includes('BACKGROUND_LINE_5'),
+        needsFullRefresh: Boolean(p._renderNeedsFullRefresh),
+      };
+    })()""")
+    assert while_covered == {
+        'resizeSent': 0,
+        'domHasLine5WhileCovered': False,
+        'needsFullRefresh': True,
+    }, while_covered
+
+    # Switch back to Terminal: no resize, latest line immediately visible in buffer & DOM
+    js("conversationView.close()")
+    wait("""(() => {
+      const p = panes.get(activeId);
+      const rowsText = [...p.host.querySelectorAll('.xterm-rows > div')].map(d => d.textContent).join('\\n');
+      return rowsText.includes('BACKGROUND_LINE_5');
+    })()""")
+    after = js("""(() => {
+      const p = panes.get(activeId);
+      const cs = getComputedStyle(p.host);
+      const rowsText = [...p.host.querySelectorAll('.xterm-rows > div')].map(d => d.textContent).join('\\n');
+      return {
+        visibility: cs.visibility,
+        renderPaused: Boolean(p._renderPaused),
+        cursorBlink: p.term.options.cursorBlink,
+        w: p.host.clientWidth,
+        h: p.host.clientHeight,
+        resizeSent: window.__resizeSent,
+        sameBox: p.host.clientWidth === window.__boxBefore.w && p.host.clientHeight === window.__boxBefore.h,
+        hasLatestRow: rowsText.includes('BACKGROUND_LINE_5'),
+      };
+    })()""")
+    assert after == {
+        'visibility': 'visible',
+        'renderPaused': False,
+        'cursorBlink': True,
+        'w': covered['w'],
+        'h': covered['h'],
+        'resizeSent': 0,
+        'sameBox': True,
+        'hasLatestRow': True,
+    }, after
+
+
+def test_word_transform_preserves_exact_line_wrapping_across_widths(cockpit):
+    js, wait, _ = prepare(cockpit)
+    mixed_reply = (
+        "日本語の説明文と English words が混在する返信です。"
+        "長いURL https://example.com/very/long/path/with/many/segments/alpha/beta/gamma/delta/epsilon/zeta/eta/theta?mode=split&check=wrap "
+        "の後ろにも日本語の続きと `inline_code_token` および trailing English text を入れて折り返しを比較します。"
+    )
+    js("""(() => {
+      window.sawAnimatingInlineBlock = false;
+      const origAnimate = Element.prototype.animate;
+      Element.prototype.animate = function(...args) {
+        if (this.matches('.conversation-reply-word') && this.hasAttribute('data-reply-animating')) {
+          if (getComputedStyle(this).display === 'inline-block') window.sawAnimatingInlineBlock = true;
+        }
+        return origAnimate.apply(this, args);
+      };
+      window.visualLines = el => {
+        const lines = [];
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        let curTop = null, curText = '';
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const text = node.data;
+          for (let i = 0; i < text.length; i++) {
+            const ch = text[i];
+            if (ch === '\\n') {
+              lines.push(curText); curText = ''; curTop = null; continue;
+            }
+            range.setStart(node, i); range.setEnd(node, i + 1);
+            const rect = range.getClientRects()[0];
+            if (!rect || (!rect.width && !rect.height)) continue;
+            if (curTop === null) { curTop = rect.top; curText = ch; }
+            else if (Math.abs(rect.top - curTop) > 4) { lines.push(curText); curText = ch; curTop = rect.top; }
+            else { curText += ch; }
+          }
+        }
+        if (curText) lines.push(curText);
+        return lines;
+      };
+      return true;
+    })()""")
+    # Render baseline (initial history -> un-animated pure inline text) and animated reply with identical text
+    js(f"""(() => {{
+      replyPage = [
+        makeReply('wrap-base', {json.dumps(mixed_reply)}, '2020-01-01T00:00:00Z'),
+      ];
+      conversationView.refresh();
+      return true;
+    }})()""")
+    wait(f"Boolean({dom_row('wrap-base')})")
+    js(f"""(() => {{
+      replyPage = [
+        makeReply('wrap-base', {json.dumps(mixed_reply)}, '2020-01-01T00:00:00Z'),
+        makeReply('wrap-anim', {json.dumps(mixed_reply)}),
+      ];
+      conversationView.refresh();
+      return true;
+    }})()""")
+    wait(f"Boolean({dom_row('wrap-anim')})")
+    wait(f"startedAnimations.length > 0 && {dom_row('wrap-anim')}.querySelectorAll('.conversation-reply-word').length > 0")
+    # Wait until every reveal animation finishes and data-reply-animating is cleared
+    wait(f"""(() => {{
+      const row = {dom_row('wrap-anim')};
+      if (!row) return false;
+      const words = [...row.querySelectorAll('.conversation-reply-word')];
+      return words.length > 0
+        && !row.querySelector('[data-reply-queued]')
+        && !row.querySelector('[data-reply-animating]')
+        && words.every(w => w.getAnimations().length === 0);
+    }})()""")
+    assert js("window.sawAnimatingInlineBlock") is True
+    assert js("startedAnimations[0].effect.getKeyframes()[0].transform") == 'translateY(6px)'
+
+    for width in (330, 600, 1000):
+        res = js(f"""(() => {{
+          const panel = document.querySelector('.conversation-panel');
+          panel.style.width = '{width}px';
+          panel.style.maxWidth = '{width}px';
+          const baseEl = {dom_row('wrap-base')}.querySelector('.conversation-text');
+          const animEl = {dom_row('wrap-anim')}.querySelector('.conversation-text');
+          const norm = lines => lines.map(line => line.trimEnd());
+          const baseLines = norm(window.visualLines(baseEl));
+          const animLines = norm(window.visualLines(animEl));
+          // Also check what permanent inline-block would produce at this width
+          const words = [...animEl.querySelectorAll('.conversation-reply-word')];
+          words.forEach(w => {{ w.style.display = 'inline-block'; }});
+          const permInlineBlockLines = norm(window.visualLines(animEl));
+          words.forEach(w => {{ w.style.display = ''; }});
+          const restoredLines = norm(window.visualLines(animEl));
+          return {{
+            width: {width},
+            remainingAnimating: animEl.querySelectorAll('[data-reply-animating]').length,
+            baseLines,
+            animLines,
+            permInlineBlockDiffers: JSON.stringify(permInlineBlockLines) !== JSON.stringify(baseLines),
+            restoredLines,
+          }};
+        }})()""")
+        assert res['remainingAnimating'] == 0, res
+        assert len(res['baseLines']) >= 1, res
+        assert res['animLines'] == res['baseLines'], (
+            f"Line wrap mismatch at {width}px:\nbase={res['baseLines']}\nanim={res['animLines']}"
+        )
+        assert res['restoredLines'] == res['baseLines'], res
+        if width == 330:
+            # Verify our fixture actually exercises a case where permanent inline-block would break wrapping
+            assert res['permInlineBlockDiffers'] is True, res
