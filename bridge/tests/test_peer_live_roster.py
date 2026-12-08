@@ -988,8 +988,8 @@ def test_remote_minigraph_nodes_machine_ring_attributes_and_css(tmp_path):
     telemetry_css_path = BRIDGE.parent.parent / "orrery-telemetry" / "dashboard" / "network_graph.css"
     telemetry_css = telemetry_css_path.read_text(encoding="utf-8") if telemetry_css_path.is_file() else ""
     has_telemetry_css_link = 'href="/telemetry/static/network_graph.css"' in cockpit_html
-    check_tel_css = telemetry_css_path.is_file() or (".miniorrery.telemetry-physics .node" in style_blocks)
-    if not telemetry_css_path.is_file() and ".miniorrery.telemetry-physics .node" not in style_blocks:
+    check_tel_css = telemetry_css_path.is_file() or (".miniorrery.telemetry-physics .node .motion-ring" in style_blocks)
+    if not telemetry_css_path.is_file() and ".miniorrery.telemetry-physics .node .motion-ring" not in style_blocks:
         assert has_telemetry_css_link
 
     probe_html = f"""<!doctype html>
