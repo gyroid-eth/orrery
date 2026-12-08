@@ -99,8 +99,32 @@ html.tour-window .flight-guide{inset:0;width:auto;max-height:none;border:0;backg
 .flight-map-art{position:absolute;inset:0;pointer-events:none}
 .flight-map-veil{fill:color-mix(in srgb,var(--bg) 78%,transparent)}
 .flight-map-frame{fill:none;stroke:var(--amber);stroke-width:1.4}
-.flight-map-leader{fill:none;stroke:color-mix(in srgb,var(--amber) 75%,transparent);stroke-width:1}
+.flight-map-leader,.flight-goo-leader{fill:none;stroke:color-mix(in srgb,var(--amber) 75%,transparent);stroke-width:1}
 .flight-map-dot{fill:var(--amber)}
+/* Open-menu study: numbered badges on the droplets, repeated in the key. */
+.flight-goo-badge circle{fill:color-mix(in srgb,var(--bg) 92%,transparent);stroke:var(--amber);stroke-width:1.2}
+.flight-goo-badge text{fill:var(--ink);font-family:var(--mono);font-size:9px;font-weight:600}
+/* The key copies the button's own icon and stable name, so the map owns no
+   second wording. */
+.flight-goo-key{position:fixed;z-index:3;pointer-events:none;color:var(--ink);
+  font-family:var(--mono)}
+.flight-goo-key[hidden]{display:none}
+.flight-goo-key-card{padding:13px 15px 10px;border-radius:12px;
+  background:color-mix(in srgb,var(--bg) 95%,transparent);
+  box-shadow:0 0 22px 16px color-mix(in srgb,var(--bg) 94%,transparent)}
+.flight-goo-key-card>b{display:block;font:italic 500 18px/1.25 var(--serif);color:var(--ink)}
+.flight-goo-key-card>span{display:block;margin-top:3px;font-size:10px;color:color-mix(in srgb,var(--ink) 78%,var(--bg))}
+.flight-goo-key-list{margin-top:9px;border-top:1px solid var(--hair)}
+.flight-goo-key-row{display:flex;align-items:flex-start;gap:8px;min-height:34px;padding:5px 0;
+  border-bottom:1px solid var(--hair);font-size:10.5px;line-height:1.2}
+.flight-goo-key-row:last-child{border-bottom:0}
+.flight-goo-key-num{display:grid;place-items:center;width:16px;height:16px;box-sizing:border-box;
+  border:1px solid color-mix(in srgb,var(--amber) 75%,transparent);border-radius:50%;
+  color:var(--amber);font:600 9px/1 var(--mono);flex:none}
+.flight-goo-key-icon{width:13px;height:13px;flex:none;color:var(--amber);margin-top:1px}
+.flight-goo-key-text{display:flex;flex-direction:column;gap:2px;min-width:0}
+.flight-goo-key-name{color:var(--ink)}
+.flight-goo-key-desc{color:color-mix(in srgb,var(--ink) 87%,var(--bg));font-size:10px;line-height:1.35}
 /* A feathered backing, not a box: whatever the stage shows (an idle hint, a live
    terminal) stays behind the note's words in either theme. */
 .flight-map-note,.flight-map-title{position:absolute;margin:0;text-shadow:0 0 3px var(--bg),0 0 8px var(--bg);
@@ -148,3 +172,20 @@ html.tour-window .flight-guide{inset:0;width:auto;max-height:none;border:0;backg
 @media(max-width:480px){
   body:has(.cockpit-header) .flight-guide:not(.folded,.placed){top:112px}
 }
+/* The study lifts the veil over the open menu; lift its icon ink with it. */
+#gooWrap.goo-help-lit .goo-bubble,#gooWrap.goo-help-lit .goo-anchor{color:var(--ink)}
+#gooWrap.goo-help-lit .goo-bubble{opacity:1!important}
+#gooWrap.goo-help-lit .goo-bubble[aria-disabled="true"]{opacity:.7!important}
+/* Float the open menu over the dimmed map: warm object, amber hairline. */
+#gooWrap.goo-help-lit .goo-blob{background:color-mix(in srgb,var(--elev) 88%,var(--amber) 12%)}
+#gooWrap.goo-help-lit .goo-anchor{
+  background:color-mix(in srgb,var(--elev) 88%,var(--amber) 12%);
+  box-shadow:0 0 0 1px color-mix(in srgb,var(--amber) 55%,transparent),
+             0 0 16px color-mix(in srgb,var(--amber) 22%,transparent)}
+/* A warm halo separates the open menu from the graph it floats over. */
+#gooWrap.goo-help-lit .goo-layer{
+  filter:url(#goo-filter)
+         drop-shadow(0 0 12px color-mix(in srgb,var(--amber) 38%,transparent))
+         drop-shadow(0 8px 16px var(--goo-shadow))}
+/* In the map the icons are the subject: a little larger than the menu's 16px. */
+#gooWrap.goo-help-lit .goo-bubble .oc-icon{width:20px!important;height:20px!important}

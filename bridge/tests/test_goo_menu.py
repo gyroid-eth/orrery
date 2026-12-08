@@ -21,7 +21,7 @@ def open_goo(evaluate):
                 "[...document.querySelectorAll('.goo-bubble')].every(b=>"
                 "parseFloat(getComputedStyle(b).opacity)>"
                 "(b.getAttribute('aria-disabled')==='true'?.3:.95))")
-    time.sleep(.6)  # let the out-spring settle (it overshoots on purpose)
+    time.sleep(1.2)  # let the out-spring settle (it overshoots on purpose)
 
 
 def click_bubble(evaluate, prefix):

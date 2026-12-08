@@ -9,10 +9,10 @@ const STEPS=Object.freeze([
   {id:'talk',title:'Send a prompt',label:'Terminal and input',target:'.promptbar',copy:'Type a short request below and click Send or press Enter. Use Shift+Enter for a new line.'},
   {id:'delegate',title:'Delegate a review',label:'Delegate',target:'#promptInput',copy:'Type /delegate (or $delegate on Codex) and ask your agent to start one child for a short review. Wait for the child to appear in Agents.'},
   {id:'mail-comet',title:'Watch a Mail comet',label:'Mail comet',target:'#miniGraphViewport',copy:'Watch the Mini Graph on the right as your parent and child exchange ORRERY Mail. A comet travels along the link when a message arrives.'},
-  {id:'graph-views',title:'Graph views',label:'Mini graph',target:'#gooAnchor',copy:'Open Mini graph settings from the ⋯ button in the ORRERY Mail heading and switch between Hierarchy, Focus, and Telemetry.'},
+  {id:'graph-views',title:'Graph settings',label:'Graph settings',target:'#gooAnchor',copy:'Open Graph settings from the ⋯ button in the ORRERY Mail heading and switch between Hierarchy, Focus, and Telemetry.'},
   // Telemetry mode hides the appearance sliders, so point at the Focus (or
   // Hierarchy) choice first; the slider target follows once the view shows it.
-  {id:'node-size',title:'Adjust node size',label:'Node size',copy:'Drag the Node size slider in Mini graph settings and watch the graph resize.',
+  {id:'node-size',title:'Adjust node size',label:'Node size',copy:'Drag the Node size slider in Graph settings and watch the graph resize.',
     target:()=>{
       const mode=root.OC&&typeof root.OC.miniView==='function'?root.OC.miniView().mode:null;
       const panel=doc.getElementById('miniGraphAppearance');
@@ -41,10 +41,11 @@ const MAP_EXTRA=Object.freeze([
   {id:'crew',label:'Working and waiting',target:'.topstat.crew',copy:'How many of your running agents are working right now, and how many are waiting for their next instruction.'},
   {id:'usage',label:'Usage left',target:'#usageBtn',copy:'The rings show how much of each account allowance remains. Open them to see each window and when it resets.'},
   {id:'telemetry',label:'Telemetry',target:'#networkBtn',copy:"Cockpit is for working with agents; Telemetry shows everyone's status and history, with RESUME / EXIT."},
-  {id:'planetarium',label:'Planetarium',target:'#gooAnchor',map:'#mailRail',copy:'Open Planetarium from the Goo menu in the Mail heading to see who spawned whom.'},
-  {id:'settings',label:'Settings',target:'#settingsBtn',copy:'Adjust the theme, terminal text size, and mini view.'},
+  {id:'settings',label:'Settings',target:'#settingsBtn',copy:'Adjust the theme and terminal text size.'},
 ]);
-const MAP_ORDER=['start','select','choose','talk','mail','crew','usage','telemetry','planetarium','settings'];
+// The Goo button has no Mail-column note of its own: while the map is open the
+// menu itself is open and numbered, so the map explains it in place.
+const MAP_ORDER=['start','select','choose','talk','mail','crew','usage','telemetry','settings'];
 const MAP_NOTES=Object.freeze(MAP_ORDER.map(id=>{
   const note=STEPS.find(s=>s.id===id)||MAP_EXTRA.find(s=>s.id===id);
   // A step may live under a menu now; the map keeps a stable surface to frame.
@@ -913,7 +914,7 @@ function mount(){
   const state=flight.state;
   const map=doc.createElement('section');map.className='flight-map';map.hidden=true;
   map.setAttribute('aria-label','Cockpit help map');
-  map.innerHTML='<svg class="flight-map-art" aria-hidden="true"><defs><mask id="flightMapMask" maskUnits="userSpaceOnUse"></mask></defs><rect class="flight-map-veil" mask="url(#flightMapMask)"/><g class="flight-map-marks"></g></svg><div class="flight-map-title"><b>The cockpit, annotated</b><span>Press Esc or click anywhere to close.</span><button type="button" class="flight-map-close">Close</button></div><div class="flight-map-notes"></div>';
+  map.innerHTML='<svg class="flight-map-art" aria-hidden="true"><defs><mask id="flightMapMask" maskUnits="userSpaceOnUse"><g class="flight-goo-holes"></g></mask></defs><rect class="flight-map-veil" mask="url(#flightMapMask)"/><g class="flight-map-marks"></g><g class="flight-goo-rings"></g></svg><div class="flight-map-title"><b>The cockpit, annotated</b><span>Press Esc or click anywhere to close.</span><button type="button" class="flight-map-close">Close</button></div><div class="flight-map-notes"></div><div class="flight-goo-key" hidden></div>';
   const notes=map.querySelector('.flight-map-notes'),title=map.querySelector('.flight-map-title');
   MAP_NOTES.forEach(step=>{
     const note=doc.createElement('article');note.className='flight-map-note';note.dataset.step=step.id;note.tabIndex=-1;
@@ -928,10 +929,123 @@ function mount(){
   },'helpMapBtn');
   helpMapBtn.setAttribute('aria-pressed','false');
   let previousFocus=null;
+  let gooMapActive=false,gooRefresh=0,gooRestore=null;
   function hideMap(){state.hideMap();render();if(previousFocus&&previousFocus.isConnected)previousFocus.focus();}
   const SVG='http://www.w3.org/2000/svg';
   function svg(tag,attrs,parent){const el=doc.createElementNS(SVG,tag);for(const k in attrs)el.setAttribute(k,attrs[k]);parent.append(el);return el;}
   const art=map.querySelector('.flight-map-art'),mask=art.querySelector('mask'),marks=art.querySelector('.flight-map-marks');
+  const gooRings=art.querySelector('.flight-goo-rings'),gooHoles=mask.querySelector('.flight-goo-holes');
+  const gooKey=map.querySelector('.flight-goo-key');
+  // The help map opens the Goo menu and leaves it open while the map is up.
+  // Snapshot what opening it changes, then put all of it back on close.
+  function enterGooMap(){
+    if(gooMapActive)return;
+    gooMapActive=true;
+    const goo=window.OrreryGoo,rail=window.OrreryRail,mail=window.OrreryMail,oc=window.OC;
+    gooRestore={
+      open:Boolean(goo&&goo.isOpen&&goo.isOpen()),
+      filter:Boolean(mail&&mail.filterOpen&&mail.filterOpen()),
+      appearance:Boolean(rail&&rail.miniAppearanceOpen&&rail.miniAppearanceOpen()),
+      graph:mail&&typeof mail.graphOpen==='function'?Boolean(mail.graphOpen()):null,
+      expanded:rail&&typeof rail.miniExpanded==='function'?Boolean(rail.miniExpanded()):null,
+      view:oc&&typeof oc.miniView==='function'?{...oc.miniView()}:null,
+    };
+    if(goo&&!gooRestore.open)goo.open();
+    doc.getElementById('gooWrap')?.classList.add('goo-help-lit');
+  }
+  function leaveGooMap(){
+    if(!gooMapActive)return;
+    gooMapActive=false;
+    clearTimeout(gooRefresh);
+    doc.getElementById('gooWrap')?.classList.remove('goo-help-lit');
+    const saved=gooRestore;gooRestore=null;
+    if(!saved)return;
+    const goo=window.OrreryGoo,rail=window.OrreryRail,mail=window.OrreryMail,oc=window.OC;
+    // The menu first: closing it does not touch the panels it closed on open.
+    if(saved.open){if(goo&&!goo.isOpen())goo.open();}
+    else if(goo)goo.close();
+    if(saved.appearance&&rail&&!rail.miniAppearanceOpen?.())rail.openMiniAppearance?.(doc.getElementById('gooAnchor'));
+    if(saved.filter&&mail&&!mail.filterOpen?.())mail.openFilterPanel?.();
+    if(saved.view&&oc){
+      const now=oc.miniView?.()||{};
+      if(now.mode!==saved.view.mode)oc.setMiniView?.(saved.view.mode);
+      if(now.depth!==saved.view.depth)oc.setMiniNetworkDepth?.(saved.view.depth);
+      if(now.mailLinks!==saved.view.mailLinks)oc.setMiniMailLinks?.(saved.view.mailLinks);
+    }
+    if(saved.graph!==null&&mail&&typeof mail.graphOpen==='function'&&mail.graphOpen()!==saved.graph)mail.toggleGraph?.();
+    if(saved.expanded!==null&&rail&&typeof rail.miniExpanded==='function'&&rail.miniExpanded()!==saved.expanded)rail.toggleMiniExpand?.();
+  }
+  // One numbered map of the open menu: a spotlight over the droplets, a badge
+  // on each icon, and a key below that repeats the numbers, names and short
+  // descriptions from ACTIONS (through the button's own data attributes).
+  function gooButtons(){return [...doc.querySelectorAll('#gooUI .goo-bubble')];}
+  function drawGooMap(){
+    if(!state.map)return;
+    gooRings.replaceChildren();gooHoles.replaceChildren();gooKey.replaceChildren();
+    gooKey.hidden=false;
+    const anchor=doc.getElementById('gooAnchor');
+    const anchorBox=anchor&&anchor.getBoundingClientRect();
+    const buttons=gooButtons();
+    if(!anchorBox||!buttons.length)return;
+    const boxes=buttons.map(btn=>btn.getBoundingClientRect());
+    const pad=14;
+    const left=Math.min(anchorBox.left,...boxes.map(r=>r.left))-pad;
+    const top=Math.min(anchorBox.top,...boxes.map(r=>r.top))-pad;
+    const right=Math.max(anchorBox.right,...boxes.map(r=>r.right))+pad;
+    const bottom=Math.max(anchorBox.bottom,...boxes.map(r=>r.bottom))+pad;
+    svg('rect',{x:left,y:top,width:right-left,height:bottom-top,rx:22,fill:'black'},gooHoles);
+    buttons.forEach((btn,index)=>{
+      const r=btn.getBoundingClientRect();
+      const cx=r.left+r.width/2,cy=r.top+r.height/2;
+      const bx=cx+13,by=cy+13;
+      const group=svg('g',{class:'flight-goo-badge','data-goo-id':btn.dataset.goo||'', 'data-index':String(index+1)},gooRings);
+      svg('circle',{cx:bx,cy:by,r:7},group);
+      const number=svg('text',{x:bx,y:by+.5,'text-anchor':'middle','dominant-baseline':'central'},group);
+      number.textContent=String(index+1);
+    });
+    const card=doc.createElement('div');card.className='flight-goo-key-card';
+    const heading=doc.createElement('b');heading.textContent='Graph and mail tools';
+    const sub=doc.createElement('span');sub.textContent='The open ⋯ menu, numbered 1-9.';
+    const list=doc.createElement('div');list.className='flight-goo-key-list';
+    buttons.forEach((btn,index)=>{
+      const nameText=(btn.dataset.name||'').trim();
+      if(!nameText)return;
+      const row=doc.createElement('div');row.className='flight-goo-key-row';
+      row.dataset.gooId=btn.dataset.goo||'';
+      const number=doc.createElement('b');number.className='flight-goo-key-num';
+      number.textContent=String(index+1);row.append(number);
+      const icon=btn.querySelector('svg');
+      if(icon){
+        const copy=icon.cloneNode(true);
+        copy.classList.add('flight-goo-key-icon');
+        copy.removeAttribute('id');
+        copy.querySelectorAll('[id]').forEach(node=>node.removeAttribute('id'));
+        row.append(copy);
+      }
+      const text=doc.createElement('div');text.className='flight-goo-key-text';
+      const name=doc.createElement('span');name.className='flight-goo-key-name';name.textContent=nameText;
+      const desc=doc.createElement('span');desc.className='flight-goo-key-desc';desc.textContent=(btn.dataset.description||'').trim();
+      text.append(name,desc);row.append(text);
+      list.append(row);
+    });
+    card.append(heading,sub,list);gooKey.append(card);
+    const rail=doc.getElementById('mailRail');
+    const railBox=rail&&rail.getBoundingClientRect();
+    if(railBox){
+      gooKey.style.left=Math.round(railBox.left+10)+'px';
+      gooKey.style.top=Math.round(anchorBox.bottom+136)+'px';
+      gooKey.style.width=Math.round(railBox.width-20)+'px';
+    }
+    // The leader joins the ⋯ button to the key down the outside of the droplets.
+    const keyBox=gooKey.getBoundingClientRect();
+    if(keyBox.height){
+      const lx=anchorBox.right+4;
+      const endY=Math.max(anchorBox.bottom+4,keyBox.top-3);
+      svg('path',{class:'flight-goo-leader',d:`M${lx},${anchorBox.bottom+3}V${endY}`},gooRings);
+      svg('circle',{class:'flight-map-dot',cx:lx,cy:anchorBox.bottom+3,r:2.4},gooRings);
+      svg('circle',{class:'flight-map-dot',cx:lx,cy:endY,r:2.4},gooRings);
+    }
+  }
   // Each visible control is cut out of the veil and framed with corner ticks;
   // in the annotated layout a leader runs from it to its note.
   function targetRects(){
@@ -1076,7 +1190,8 @@ function mount(){
     art.querySelector('.flight-map-veil').setAttribute('height',root.innerHeight);
     const rects=targetRects();
     map.classList.remove('compact');delete map.dataset.fallback;drawFrames(rects);
-    // Ten notes are a lot for a small stage. Keep the large layout and close
+    drawGooMap();
+    // Nine notes are a lot for a small stage. Keep the large layout and close
     // the spacing first, then set the notes smaller step by step (data-scale,
     // see cockpit_tour.css); the legend is left for when even the smallest
     // step does not fit.
@@ -1086,10 +1201,26 @@ function mount(){
     }
     delete map.dataset.scale;
     [title,...notes.children].forEach(el=>{el.style.left=el.style.top=el.style.width='';el.classList.remove('end');});
-    map.classList.add('compact');drawFrames(rects);
+    map.classList.add('compact');drawFrames(rects);drawGooMap();
   }
   function render(){
     map.hidden=!state.map;flight.suspend(state.map);
+    if(state.map){
+      enterGooMap();
+      // The droplets spring out over ~400ms; repaint the badges and key as
+      // they settle, without leaving a timer behind after the map closes.
+      clearTimeout(gooRefresh);let frames=0;
+      const refresh=()=>{
+        if(!state.map||frames++>16)return;
+        placeMap();gooRefresh=setTimeout(refresh,70);
+      };
+      gooRefresh=setTimeout(refresh,50);
+    }else{
+      clearTimeout(gooRefresh);
+      leaveGooMap();
+      gooKey.hidden=true;gooKey.replaceChildren();
+      gooRings.replaceChildren();gooHoles.replaceChildren();
+    }
     helpMapBtn.setAttribute('aria-pressed',String(state.map));
     helpMapBtn.textContent=state.map?'Hide help map':'Show help map';
     placeMap();
