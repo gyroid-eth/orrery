@@ -18,7 +18,7 @@ import threading
 import time
 import urllib.request
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -39,7 +39,8 @@ AGENTS = [{
 def cockpit():
     if not CDP:
         pytest.skip('set ORRERY_CDP_URL to an existing test browser')
-    state = {'agents': copy.deepcopy(AGENTS), 'peer_snapshot': None, 'role_requests': []}
+    state = {'agents': copy.deepcopy(AGENTS), 'peer_snapshot': None,
+             'past_agents': None, 'role_requests': []}
 
     class Handler(SimpleHTTPRequestHandler):
         def __init__(self, *args, **kwargs):
@@ -58,7 +59,9 @@ def cockpit():
             if path == '/api/version':
                 self.answer({'api': 38})
             elif path == '/telemetry/agents':
-                self.answer({'agents': state['agents']})
+                days = parse_qs(urlsplit(self.path).query).get('days')
+                agents = state['past_agents'] if days and state['past_agents'] is not None else state['agents']
+                self.answer({'agents': agents})
             elif path == '/telemetry/peer-snapshot' and state['peer_snapshot']:
                 self.answer(state['peer_snapshot'])
             elif path.startswith(('/api/', '/telemetry/')):
@@ -167,6 +170,18 @@ def peer_roster(state):
             remote('ChildOnWsl', 32, 'peer-air'),
             remote('LegacyOnWsl', 14, 'peer-wsl', legacy='ChildOnWsl'),
         ],
+    }
+
+
+def peer_search_snapshot(*agents):
+    return {
+        'configured': True, 'messages': [],
+        'machines': [
+            {'id': 'peer-pro', 'name': 'pro', 'slug': 'pro', 'isLocal': True},
+            {'id': 'peer-wsl', 'name': 'wsl', 'slug': 'wsl', 'peer_id': 'wsl-peer', 'isLocal': False},
+            {'id': 'peer-air', 'name': 'air', 'slug': 'air', 'peer_id': 'air-peer', 'isLocal': False},
+        ],
+        'agents': list(agents),
     }
 
 
@@ -400,3 +415,125 @@ def test_folded_descendants_are_counted_and_revealed_for_search_or_select(cockpi
     assert js("fold.getAttribute('aria-expanded')") == 'true'
     assert js("ringStyle('AlphaNode').animationName") == 'none'
     assert js("tiles.get('DeltaNode').getClientRects().length") == 1
+
+
+def test_search_filters_peer_machines_and_keeps_past_before_them(cockpit):
+    js, wait, state = cockpit
+    state['past_agents'] = [{
+        'name': 'ArchivedRun', 'category': 'finished', 'running': False,
+        'program': 'claude-code', 'model': 'fixture-model',
+        'resume_capability': 'ready', 'observed_active': 1765000000,
+    }]
+    state['peer_snapshot'] = {
+        'configured': True, 'messages': [],
+        'machines': [
+            {'id': 'peer-pro', 'name': 'pro', 'slug': 'pro', 'isLocal': True},
+            {'id': 'peer-wsl', 'name': 'wsl', 'slug': 'wsl', 'peer_id': 'wsl-peer', 'isLocal': False},
+            {'id': 'peer-air', 'name': 'air', 'slug': 'air', 'peer_id': 'air-peer', 'isLocal': False},
+        ],
+        'agents': [
+            {'name': 'NeedleOnWsl', 'agent_id': '201', 'machine_id': 'peer-wsl',
+             'running': True, 'act_state': 'wait', 'annot': {'role': 'Verifier'},
+             'address_confirmation': {'status': 'confirmed'}},
+            {'name': 'OtherOnAir', 'agent_id': '202', 'machine_id': 'peer-air',
+             'running': True, 'act_state': 'wait', 'annot': {'role': 'Archivist'},
+             'address_confirmation': {'status': 'confirmed'}},
+        ],
+    }
+    js('Promise.all([pollAgents(),pollPeerSnapshot()])')
+    wait("document.querySelectorAll('[data-peer-machine-group]').length === 2")
+    order = """[...rosterEl.children].map(el=>el.id||el.getAttribute('data-peer-machine-id')
+      ||el.getAttribute('data-agent')||'?')"""
+    initial = js(order)
+    assert initial[-1] == 'rosterPast'
+    assert initial[-3:] == ['peer-wsl', 'peer-air', 'rosterPast']
+
+    js("toggleRosterSearch(true);setPastPeriod('7d')")
+    wait("!rosterPast.hidden && Boolean(rosterPast.querySelector('.agent.past'))")
+    js("rosterFilter.value='Needle';applyRosterFilter(true)")
+    assert js("rosterEl.querySelectorAll(':scope > [data-peer-machine-group=\\\"1\\\"]').length") == 1
+    assert js("document.querySelector('[data-peer-machine-group]').dataset.peerMachineId") == 'peer-wsl'
+    assert js("document.querySelectorAll('#roster [data-peer-remote=\\\"1\\\"]').length") == 1
+    assert js("Boolean(document.querySelector('[data-peer-party-key=\\\"v1:peer-wsl:201\\\"]'))")
+    assert js("!document.querySelector('[data-peer-party-key=\\\"v1:peer-air:202\\\"]')")
+    assert js("rosterPast.nextElementSibling === document.querySelector('[data-peer-machine-group]')")
+    assert js("""(() => {const prev=rosterPast.previousElementSibling;
+      return Boolean(prev&&prev.classList.contains('agent')&&!prev.hasAttribute('data-peer-remote'));})()""")
+
+    js("rosterFilter.value='';applyRosterFilter(true)")
+    assert js("document.querySelectorAll('[data-peer-machine-group]').length") == 2
+    assert js(order) == initial
+    assert js("rosterEl.lastElementChild === rosterPast")
+
+
+def test_peer_only_search_does_not_report_no_matching_agents(cockpit):
+    js, wait, state = cockpit
+    state['peer_snapshot'] = peer_search_snapshot(
+        {'name': 'NeedleOnWsl', 'agent_id': '201', 'machine_id': 'peer-wsl',
+         'running': True, 'act_state': 'wait', 'annot': {'role': 'Verifier'},
+         'address_confirmation': {'status': 'confirmed'}},
+    )
+    js('Promise.all([pollAgents(),pollPeerSnapshot()])')
+    wait("document.querySelectorAll('[data-peer-machine-group]').length === 2")
+    js("toggleRosterSearch(true)")
+    js("rosterFilter.value='Needle';applyRosterFilter(true)")
+    assert js("rosterFilterStatus.hidden") is True
+    assert js("Boolean(document.querySelector('[data-peer-party-key=\"v1:peer-wsl:201\"]'))")
+
+    js("setRosterGrouping('team')")
+    assert js("document.querySelectorAll('[data-peer-team-row]').length") == 1
+    assert js("rosterFilterStatus.hidden") is True
+    assert not js("document.querySelector('[data-peer-party-key=\"v1:peer-wsl:201\"]').classList.contains('filtered-out')")
+
+    js("rosterFilter.value='nobody-here';applyRosterFilter(true)")
+    assert js("rosterFilterStatus.hidden") is False
+
+
+def test_search_poll_keeps_past_in_place_and_resume_focused(cockpit):
+    js, wait, state = cockpit
+    state['past_agents'] = [{
+        'name': 'ArchivedRun', 'category': 'finished', 'running': False,
+        'program': 'claude-code', 'model': 'fixture-model',
+        'resume_capability': 'ready', 'observed_active': 1765000000,
+    }]
+    state['peer_snapshot'] = peer_search_snapshot(
+        {'name': 'RunnerOnWsl', 'agent_id': '201', 'machine_id': 'peer-wsl',
+         'running': True, 'act_state': 'wait', 'annot': {'role': 'Verifier'},
+         'address_confirmation': {'status': 'confirmed'}},
+    )
+    js('Promise.all([pollAgents(),pollPeerSnapshot()])')
+    wait("document.querySelectorAll('[data-peer-machine-group]').length === 2")
+
+    js("toggleRosterSearch(true);setPastPeriod('7d')")
+    wait("!rosterPast.hidden && Boolean(rosterPast.querySelector('.agent.past'))")
+    js("rosterFilter.value='Run';applyRosterFilter(true)")
+    assert js("Boolean(rosterPast.querySelector('.agent.past'))")
+    js("rosterPast.querySelector('.agent.past').click()")
+    wait("Boolean(document.activeElement?.classList.contains('past-resume'))")
+
+    js("Promise.all([pollAgents(),pollPeerSnapshot()])")
+    assert js("document.activeElement === document.querySelector('.past-resume')")
+    assert js("!rosterPast.hidden")
+    assert js("rosterPast.nextElementSibling?.dataset.peerMachineId") == 'peer-wsl'
+
+
+def test_selected_peer_row_keeps_its_mark_while_typing_search(cockpit):
+    js, wait, state = cockpit
+    state['peer_snapshot'] = peer_search_snapshot(
+        {'name': 'NeedleOnWsl', 'agent_id': '201', 'machine_id': 'peer-wsl',
+         'running': True, 'act_state': 'wait', 'annot': {'role': 'Verifier'},
+         'address_confirmation': {'status': 'confirmed'}},
+    )
+    js('Promise.all([pollAgents(),pollPeerSnapshot()])')
+    wait("document.querySelectorAll('[data-peer-machine-group]').length === 2")
+    selector = '[data-peer-party-key="v1:peer-wsl:201"]'
+    js("selectedRemotePartyKey='v1:peer-wsl:201';syncRemoteRosterSelection()")
+    assert js(f"document.querySelector({json.dumps(selector)}).classList.contains('sel')")
+
+    js("toggleRosterSearch(true)")
+    js("rosterFilter.value='Needle';applyRosterFilter(true)")
+    assert js(f"document.querySelector({json.dumps(selector)}).classList.contains('sel')")
+    js("rosterFilter.value='Need';applyRosterFilter(true)")
+    assert js(f"document.querySelector({json.dumps(selector)}).classList.contains('sel')")
+    js("rosterFilter.value='';applyRosterFilter(true)")
+    assert js(f"document.querySelector({json.dumps(selector)}).classList.contains('sel')")

@@ -7949,7 +7949,6 @@ function setRosterGrouping(grouping){
   if(grouping===rosterGrouping)return;
   rosterGrouping=grouping;
   paintRosterGrouping();
-  if(grouping==='machine')renderPeerRoster(currentAgents);
   applyRosterFilter(true);
   syncRemoteRosterSelection();
 }
@@ -8450,6 +8449,16 @@ function setRosterLayer(next){
   }
   updateRosterBulkUI();
 }
+/* A peer-only match must not report "No matching agents": the local and Past
+   counts alone cannot see rows the peer machine draws. */
+function visiblePeerRosterCount(){
+  let count=0;
+  rosterEl.querySelectorAll('[data-peer-remote="1"]').forEach(row=>{
+    if(row.classList.contains('filtered-out')||row.classList.contains('folded-out'))return;
+    count+=1;
+  });
+  return count;
+}
 function applyRosterFilter(animate=false,positions=null){
   if(animate)positions??=railPositions(tiles.values(),rosterEl);
   const query=rosterFilter.value;
@@ -8464,8 +8473,14 @@ function applyRosterFilter(animate=false,positions=null){
   const pastShown=renderPastRoster();
   const filtering=Boolean(normalizeSearchText(query));
   if(filtering)rosterTag.textContent=`${shown}/${tiles.size}`;
-  rosterFilterStatus.hidden=!filtering||shown+pastShown!==0;
   reorderRoster(currentAgents,positions);
+  if(peerAgentsRenderer&&rosterGrouping!=='team')renderPeerRoster(currentAgents);
+  if(peerAgentsRenderer){
+    paintPinnedBoundary();
+    syncRemoteRosterSelection();
+    rosterEditor.reposition();
+  }
+  rosterFilterStatus.hidden=!filtering||shown+pastShown+visiblePeerRosterCount()!==0;
 }
 function toggleRosterSearch(on){
   on=Boolean(on);
@@ -10135,10 +10150,7 @@ function renderRoster(){
     }
   }
   if(detailAnchor)showAgentDetail(detailAnchor);
-  if(rosterGrouping==='machine'){
-    renderPeerRoster(agents);
-    paintPinnedBoundary();
-  }
+  if(rosterGrouping==='machine')paintPinnedBoundary();
   document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:liveRosterAgents}}));
   if(paletteOverlay.classList.contains('on'))renderPalette();
 }
@@ -12057,6 +12069,8 @@ function renderPeerRoster(localAgents){
   rosterEditor.rememberFocus();
   return peerAgentsRenderer?.render({
     localAgents,rosterEl,beforeNode:rosterPast,needOnly,reveal:needOnly,
+    query:rosterFilter.value,
+    append:Boolean(normalizeSearchText(rosterFilter.value)),
     groupByTeam:rosterGrouping==='team',onTeamFoldChange:()=>reorderRoster(currentAgents),
   });
 }
