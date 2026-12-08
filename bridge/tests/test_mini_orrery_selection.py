@@ -228,15 +228,27 @@ def test_mini_node_hover_reuses_the_roster_card_permissions_and_portrait(mini_br
       return {same:agentDetail===window.fixtureDetail,visible:!agentDetail.hidden,
         card:agentDetail.innerText,graph:graph.getBoundingClientRect().toJSON(),
         labels:[...agentDetail.querySelectorAll('.agent-detail-dock-label')].map(label=>label.textContent),
+        parts:{model:Boolean(agentDetail.querySelector('.agent-detail-model')),
+          harness:Boolean(agentDetail.querySelector('.agent-detail-harness')),
+          directory:Boolean(agentDetail.querySelector('.agent-detail-directory')),
+          decode:Boolean(agentDetail.querySelector('.agent-detail-decode')),
+          context:Boolean(agentDetail.querySelector('.agent-detail-context')),
+          permissions:Boolean(agentDetail.querySelector('.agent-detail-permissions'))},
+        permissionsDisplay:getComputedStyle(agentDetail.querySelector('.agent-detail-permissions')).display,
         controls:fixtureControls(),portrait:fixturePortrait(agentDetail.querySelector('.agent-detail-dock-portrait')),
         portraitWidth:agentDetail.querySelector('.agent-detail-dock-portrait .medal').getBoundingClientRect().width,
+        width:card.width,
+        slider:agentDetail.querySelector('.effort-control')?.getBoundingClientRect().width||0,
         below:card.top>=graph.getBoundingClientRect().bottom,
         docked:agentDetail.previousElementSibling.id==='mailGraphDivider',
         point:{x:card.left+card.width/2,y:card.top+card.height/2}};
     })()""")
     assert after == {**after, 'same': True, 'visible': True, 'graph': before['graph'], 'below': True,
                      'docked': True, 'controls': before['controls'], 'portrait': before['portrait'], 'portraitWidth': 34,
-                     'labels': ['Model', 'Harness', 'Folder', 'Computer', 'Browser']}
+                     'labels': [], 'permissionsDisplay': 'flex',
+                     'parts': {'model': True, 'harness': True, 'directory': True,
+                               'decode': False, 'context': False, 'permissions': True}}
+    assert after['width'] <= 390 and after['slider'] <= after['width'], after
     assert all(value in after['card'] for value in ('Pilot', 'fixture-model', 'Codex',
                                                     'Release review', '/fixture/release'))
     client.call('Input.dispatchMouseEvent', type='mouseMoved', **after['point'])
@@ -248,6 +260,27 @@ def test_mini_node_hover_reuses_the_roster_card_permissions_and_portrait(mini_br
     assert evaluate("""(async()=>{
       await new Promise(resolve=>setTimeout(resolve,200));return agentDetail.hidden;
     })()""")
+
+    # A deliberately wide right pane must not stretch the same local card.
+    client.call('Emulation.setDeviceMetricsOverride', width=1600, height=900,
+                deviceScaleFactor=1, mobile=False)
+    evaluate("document.querySelector('.grid').style.setProperty('--mail-width','900px')")
+    time.sleep(.4)
+    point = evaluate("""(()=>{
+      const graph=document.getElementById('miniGraphViewport');
+      const node=graph.querySelector('[data-agent="Pilot"]');
+      node.scrollIntoView({block:'nearest',inline:'nearest'});
+      const {x,y,width,height}=node.querySelector('.orrery-hit').getBoundingClientRect();
+      return {x:x+width/2,y:y+height/2};
+    })()""")
+    client.call('Input.dispatchMouseEvent', type='mouseMoved', x=point['x'], y=point['y'])
+    time.sleep(.4)
+    wide = evaluate("""(()=>{const card=agentDetail.getBoundingClientRect();
+      return {width:card.width,slider:agentDetail.querySelector('.effort-control')?.getBoundingClientRect().width||0};})()""")
+    assert 300 <= wide['width'] <= 390 and wide['slider'] <= wide['width'], wide
+    evaluate("document.querySelector('.grid').style.removeProperty('--mail-width')")
+    client.call('Emulation.setDeviceMetricsOverride', width=1280, height=900,
+                deviceScaleFactor=1, mobile=False)
 
 
 def test_mini_node_keyboard_opens_shared_permissions_across_redraws(mini_browser):

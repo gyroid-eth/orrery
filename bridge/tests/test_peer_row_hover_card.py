@@ -417,7 +417,83 @@ def test_remote_left_rail_row_and_hover_card_use_the_local_components():
         assert ring["row"].strip(), ring
         assert ring["graph"] is None or ring["graph"].strip(), ring
 
+        # The mini-graph dock is the same small hover card, not a second
+        # full-width assembly. Check the shared labels/order and widths both
+        # in the normal rail and in a deliberately wide right pane.
+        def mini_point():
+            return cdp.eval(
+                """(async () => {
+                  const node=document.querySelector('#orrery .mini-agent[data-agent="WorkerAlphaLongRemote"]');
+                  if(!node)return null;
+                  node.scrollIntoView({block:'nearest',inline:'nearest'});
+                  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                  const hit=node.querySelector('.orrery-hit');
+                  const rect=(hit||node).getBoundingClientRect();
+                  return {x:rect.left+rect.width/2,y:rect.top+rect.height/2};
+                })()"""
+            )
+
+        def mini_dock():
+            return cdp.eval(
+                """(() => {
+                  const card=document.getElementById('agentDetail');
+                  const control=card.querySelector('.effort-control');
+                  const portrait=card.querySelector('.agent-detail-dock-portrait .conversation-avatar');
+                  return {hidden:card.hidden,labels:[...card.querySelectorAll('.agent-detail-dock-label')]
+                    .map(label=>label.textContent),width:card.getBoundingClientRect().width,
+                    slider:control?control.getBoundingClientRect().width:0,
+                    name:card.querySelector('.agent-detail-name')?.textContent||'',
+                    model:card.querySelector('.agent-detail-model')?.textContent||'',
+                    parts:{model:Boolean(card.querySelector('.agent-detail-model')),
+                      harness:Boolean(card.querySelector('.agent-detail-harness')),
+                      directory:Boolean(card.querySelector('.agent-detail-directory')),
+                      decode:Boolean(card.querySelector('.agent-detail-decode')),
+                      context:Boolean(card.querySelector('.agent-detail-context')),
+                      permissions:Boolean(card.querySelector('.agent-detail-permissions'))},
+                    permissionsDisplay:getComputedStyle(card.querySelector('.agent-detail-permissions')).display,
+                    text:card.textContent||'',portrait:Boolean(portrait),
+                    docked:card.previousElementSibling.id==='mailGraphDivider'};
+                })()"""
+            )
+
+        point=mini_point(); assert point
+        cdp.eval("""(()=>{const node=document.querySelector('#orrery .mini-agent[data-agent=\"WorkerAlphaLongRemote\"]');
+          node.dispatchEvent(new MouseEvent('mouseenter',{bubbles:false}));return true;})()""")
+        time.sleep(.4)
+        normal=mini_dock()
+        assert normal["hidden"] is False and normal["docked"] is True
+        assert normal["labels"] == [] and normal["permissionsDisplay"] == "flex", normal
+        assert normal["parts"] == {'model': True, 'harness': True, 'directory': True,
+                                   'decode': True, 'context': True, 'permissions': True}, normal
+        assert normal["name"] == "WorkerAlphaLongRemote" and normal["model"] == "claude-sonnet-4-6"
+        assert normal["portrait"] is True
+        assert normal["width"] <= 390 and normal["slider"] <= normal["width"], normal
+        assert "decode 48 tok/s · avg 48" in normal["text"]
+        assert cdp.eval("Boolean(document.querySelector('#agentDetail [data-computer]'))")
+
+        cdp.call("Emulation.setDeviceMetricsOverride", width=1600, height=900,
+                 deviceScaleFactor=1, mobile=False)
+        cdp.eval("document.querySelector('.grid').style.setProperty('--mail-width','900px')")
+        time.sleep(.4)
+        point=mini_point(); assert point
+        cdp.eval("""(()=>{const node=document.querySelector('#orrery .mini-agent[data-agent=\"WorkerAlphaLongRemote\"]');
+          node.dispatchEvent(new MouseEvent('mouseenter',{bubbles:false}));return true;})()""")
+        time.sleep(.4)
+        wide=mini_dock()
+        assert wide["labels"] == [] and wide["permissionsDisplay"] == "flex", wide
+        assert wide["width"] <= 390 and wide["slider"] <= wide["width"], wide
+        assert wide["width"] >= 300, wide
+        cdp.eval("document.querySelector('.grid').style.removeProperty('--mail-width')")
+        cdp.call("Emulation.setDeviceMetricsOverride", width=1280, height=900,
+                 deviceScaleFactor=1, mobile=False)
+        cdp.eval("(()=>{const node=document.querySelector('#orrery .mini-agent[data-agent=\"WorkerAlphaLongRemote\"]');"
+                 "node&&node.dispatchEvent(new MouseEvent('mouseleave',{bubbles:false}));"
+                 "detailAnchor=null;agentDetail.hidden=true;return true;})()")
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=1000, y=400, buttons=0)
+        time.sleep(.4)
+
         # Hovering reveals the same copy and edit controls as a local row.
+        hover('.agent.peer-agent[data-peer-machine-id="inst-remote"]')
         assert cdp.eval(
             """(() => { const row = [...document.querySelectorAll('.agent.peer-agent')]
                 .find(item => item.getAttribute('data-peer-machine-id') === 'inst-remote');

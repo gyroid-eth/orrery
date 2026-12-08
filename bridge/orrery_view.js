@@ -2638,6 +2638,22 @@ function drawPeerMiniAgent(target,defs,node,dimensions,prefs,allAgents,colliding
       activatePeerAgent(agent,machine);
     }
   });
+  if(isLiveRemote&&!large){
+    // The peer mini-graph node previously had click/keyboard only. Open the
+    // same shared hover card as the left rail through the telemetry dock.
+    const openPeerCard=()=>{
+      if(!isTelemetryHoverCardsEnabled())return;
+      showRemoteTelemetryDock(group,{
+        _agent:agent,_machine:machine,isRemote:true,
+        displayName:agent.name,party_key:agent.party_key,
+        model:agent.model,ctxUsed:agent.ctx_used,
+      },agent.name);
+    };
+    group.addEventListener('mouseenter',openPeerCard);
+    group.addEventListener('focusin',openPeerCard);
+    group.addEventListener('mouseleave',()=>scheduleHideRemoteTelemetryDock(group,agent.name));
+    group.addEventListener('focusout',()=>scheduleHideRemoteTelemetryDock(group,agent.name));
+  }
 
   const scale=large?1:(dimensions.nodeScale||1);
   const face=scale===1?group:svgEl('g',{transform:`translate(${x} ${y}) scale(${scale}) translate(${-x} ${-y})`});
@@ -3244,6 +3260,19 @@ function scheduleHideRemoteTelemetryDock(grp,name){
     unfreezeTelemetryHoveredNode(name);
   },150);
 }
+function remoteTelemetryDetailModel(g,name,payload){
+  const agentObj=g._agent||g||{};
+  return {
+    ...agentObj,
+    raw:agentObj,
+    name:payload.name,
+    role:payload.role||'',
+    model:payload.model||'',
+    ...(payload.ctx===undefined?{}:{used:payload.ctx}),
+    machineOffline:Boolean(g._machine&&g._machine.connection
+      &&g._machine.connection.state!=='connected'),
+  };
+}
 function showRemoteTelemetryDock(grp,g,name){
   if(!isTelemetryHoverCardsEnabled())return;
   if(telemetrySim.hoverTimer!==null){
@@ -3276,73 +3305,33 @@ function showRemoteTelemetryDock(grp,g,name){
     dock.setAttribute('data-mini-dock','');
     dock.dataset.peerRemoteDock='1';
     dock.dataset.agent=payload.name;
-    const heading=document.createElement('div');
-    heading.className='agent-detail-dock-heading';
-    const portrait=document.createElement('div');
-    portrait.className='agent-detail-dock-portrait';
-    const agentObj=g._agent||g;
-    const avatar=OC.renderPeerAvatar?.(agentObj.qualified_name||payload.name,payload.model||'',null,agentObj);
-    if(avatar)portrait.appendChild(avatar);
-    const titleWrap=document.createElement('div');
-    const nameEl=document.createElement('div');
-    nameEl.className='agent-detail-name';
-    nameEl.id='agentDetailName';
-    nameEl.textContent=payload.name;
-    titleWrap.appendChild(nameEl);
-    if(payload.machine){
-      const badge=document.createElement('span');
-      badge.className=`conversation-mail-machine tone-${payload.machine.tone}`;
-      if(payload.machine.color&&badge.style?.setProperty){
-        const parsed=parsePeerHexColor(payload.machine.color);
-        if(parsed)badge.style.setProperty('--cloud-rgb',`${parsed.r},${parsed.g},${parsed.b}`);
-        badge.style.setProperty('--cloud-ink',payload.machine.color);
-      }
-      badge.textContent=`${payload.machine.glyph?payload.machine.glyph+' ':''}${payload.machine.name}`;
-      titleWrap.appendChild(badge);
+    // Build the same model the left-rail hover card uses. The shared
+    // renderer owns the heading, Model/Harness/Folder, effort, decode,
+    // context, permissions and portrait; the old separate dock markup is gone.
+    const model=remoteTelemetryDetailModel(g,name,payload);
+    if(typeof OC.showMiniPeerDetail==='function'){
+      OC.showMiniPeerDetail(grp,model);
+    }else if(typeof OC.showAgentDetail==='function'){
+      OC.showAgentDetail(grp);
     }
-    if(payload.role){
-      const idEl=document.createElement('div');
-      idEl.className='agent-detail-identity';
-      const item=document.createElement('div');
-      item.className='agent-detail-item';
-      const roleSpan=document.createElement('span');
-      roleSpan.className='agent-detail-value agent-detail-role';
-      roleSpan.textContent=payload.role;
-      item.appendChild(roleSpan);
-      idEl.appendChild(item);
-      titleWrap.appendChild(idEl);
-    }
-    heading.append(portrait,titleWrap);
-    const parts=[heading];
-    if(payload.model||payload.ctx!==undefined){
-      const meta=document.createElement('div');
-      meta.className='agent-detail-meta';
-      const addMetaRow=(labelText,cls,valText)=>{
-        const row=document.createElement('div');
-        row.className='agent-detail-item';
-        const lbl=document.createElement('span');
-        lbl.className='agent-detail-dock-label';
-        lbl.textContent=labelText;
-        const val=document.createElement('span');
-        val.className=`agent-detail-value ${cls}`;
-        val.textContent=valText;
-        row.append(lbl,val);
-        meta.appendChild(row);
-      };
-      if(payload.model)addMetaRow('Model','agent-detail-model',payload.model);
-      if(payload.ctx!==undefined)addMetaRow('Context','agent-detail-context',`${payload.ctx}%`);
-      parts.push(meta);
-    }
-    dock.replaceChildren(...parts);
     dock.hidden=false;
-  }
-  if(typeof OC.showAgentDetail==='function'){
-    OC.showAgentDetail(grp,payload);
   }
   document.dispatchEvent(new CustomEvent('oc:agent-hover',{detail:payload}));
 }
 function bindTelemetryHoverCard(grp,g,name,isRemote){
   grp.classList.add('mini-agent');
+  // A node can be created from the local graph first and become remote after
+  // a peer merge; its original listener would keep trying the local lookup.
+  // Decide at event time from the current node data, and let the capture
+  // listener win over that stale local binding.
+  grp.addEventListener('mouseenter',event=>{
+    const live=telemetrySim.gmap?.get(name)||g;
+    if(!(live.isRemote||live._agent?.isLocal===false))return;
+    event.stopImmediatePropagation?.();
+    if(!isTelemetryHoverCardsEnabled())return;
+    freezeTelemetryHoveredNode(name);
+    showRemoteTelemetryDock(grp,live,name);
+  },true);
   if(!isRemote){
     const onEnter=()=>{
       if(!isTelemetryHoverCardsEnabled())return false;

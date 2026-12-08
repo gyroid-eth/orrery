@@ -804,8 +804,9 @@
   .agent-detail-switch.unknown{justify-content:center}
   .agent-detail-switch.unknown::before{width:8px;height:1px}
   #mailRail .agent-detail[data-mini-dock]{
-    --agent-detail-label-width:clamp(66px,26%,89px);
-    position:static;z-index:auto;flex:0 1 auto;width:auto;min-height:0;max-height:35vh;
+    /* Same small hover-card body; only the mount point and portrait differ. */
+    position:static;z-index:auto;flex:0 1 auto;align-self:flex-start;
+    width:min(390px,calc(100% - 32px));max-width:390px;min-height:0;max-height:35vh;
     margin:0 16px 3px;padding:10px 6px;border:0;border-bottom:1px solid var(--hair);border-radius:0;
     background:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;
     font:13px/1.4 var(--rail-sans);font-variant-numeric:tabular-nums;
@@ -821,31 +822,9 @@
   .agent-detail[data-mini-dock] .agent-detail-identity{margin-top:2px;font-size:12px}
   .agent-detail[data-mini-dock] .agent-detail-identity .agent-detail-item{align-items:center}
   .agent-detail[data-mini-dock] .agent-detail-identity .agent-detail-item:has(.agent-detail-role) > svg{display:none}
-  .agent-detail[data-mini-dock] :is(.agent-detail-meta,.agent-detail-permissions){
-    display:grid;grid-template-columns:minmax(0,1fr);gap:0;margin:0;
-  }
-  .agent-detail[data-mini-dock] :is(.agent-detail-meta,.agent-detail-permissions) > .agent-detail-item{
-    display:grid;grid-template-columns:var(--agent-detail-label-width) minmax(0,1fr);
-    gap:6px;align-items:center;min-height:24px;padding:0;border:0;
-  }
-  .agent-detail-dock-label{display:flex;align-items:center;gap:5px;color:var(--ink-dim);font-size:12px}
-  .agent-detail-dock-label .agent-detail-icon{width:13px;height:13px;margin:0}
-  .agent-detail[data-mini-dock] :is(.agent-detail-model,.agent-detail-directory){color:var(--ink);font-weight:400}
-  .agent-detail[data-mini-dock] .agent-detail-permissions{
-    margin-top:5px;padding:5px 0 0;border:0;border-radius:0;background:transparent;
-  }
-  .agent-detail[data-mini-dock] .agent-detail-meta + .agent-detail-permissions{border-top:1px solid var(--hair)}
-  /* The effort row has only an icon in the label column; give its control
-     the rest of the narrow dock so the compact slider cannot overflow. */
-  .agent-detail[data-mini-dock] :is(.agent-detail-meta,.agent-detail-permissions) > .agent-detail-effort{
-    grid-template-columns:auto minmax(0,1fr);
-  }
-  .agent-detail[data-mini-dock] :is(.agent-detail-meta,.agent-detail-permissions) > .agent-detail-effort .effort-orbit{min-width:0}
-  .agent-detail[data-mini-dock] .agent-detail-browser-toggle{justify-self:start}
-  .agent-detail[data-mini-dock] .agent-detail-permissions .agent-detail-modes{min-width:0}
-  .agent-detail[data-mini-dock] .agent-detail-observed-reason{
-    padding-left:calc(var(--agent-detail-label-width) + 6px);
-  }
+  /* The body beneath is the normal left-card layout. */
+  .agent-detail[data-mini-dock] :is(.agent-detail-meta,.agent-detail-permissions){margin-top:6px}
+  .agent-detail[data-mini-dock] .agent-detail-permissions{padding:5px 7px}
   .agent-permission-confirm{
     width:min(390px,calc(100vw - 24px));margin:auto;padding:16px;border:1px solid var(--hair);border-radius:10px;
     color:var(--ink);background:var(--panel);font:13px/1.45 var(--rail-sans);
@@ -9001,16 +8980,13 @@ function agentDetailIcon(icon){
   return `<svg class="agent-detail-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${AGENT_DETAIL_ICONS[icon]}</svg>`;
 }
-function agentDetailDockLabel(label,icon=''){
-  return `<span class="agent-detail-dock-label" aria-hidden="true">${icon?agentDetailIcon(icon):''}${esc(label)}</span>`;
-}
 function agentDetailItem(icon,label,body='',path=null,mark=agentDetailIcon(icon)){
   const description=esc(label);
   const pathAttribute=path===null?'':` data-demo-path-value="${esc(path)}"`;
   return `<div class="agent-detail-item" role="group" title="${description}" aria-label="${description}"${pathAttribute}>
     ${mark}${body}</div>`;
 }
-function agentDetailPermissions(detail,mini=false){
+function agentDetailPermissions(detail){
   if(!detail.permissions)return '';
   const {computer,browser}=detail;
   const computerValue=AGENT_DETAIL_COMPUTER.get(computer.value)||'Unknown';
@@ -9020,13 +8996,11 @@ function agentDetailPermissions(detail,mini=false){
   const shared=[...new Set(['observation','reason'].map(key=>
     readOnly&&computer[key]===browser[key]?computer[key]:null).filter(Boolean))];
   const note=value=>value?`<small>${esc(value)}</small>`:'';
-  const computerMark=mini?agentDetailDockLabel('Computer','computer'):agentDetailIcon('computer');
-  const browserMark=mini?agentDetailDockLabel('Browser','browser'):agentDetailIcon('browser');
   const mark=(icon,label,value,setting)=>agentDetailItem(icon,
     description(label,value,setting.observation||setting.reason),
-    `<span class="agent-detail-value">${mini?'':note(label)}<span>${value}</span>
+    `<span class="agent-detail-value">${note(label)}<span>${value}</span>
       ${[...new Set([setting.observation,setting.reason])].filter(value=>!shared.includes(value)).map(note).join('')}</span>`,
-    null,icon==='computer'?computerMark:browserMark);
+    null);
   const choices=(field,label,modes,current,available=null,unavailable=null)=>`<span class="agent-detail-modes">${[...modes].map(([value,text])=>{
     const disabled=(available&&!available.includes(value))||Boolean(unavailable?.[value]);
     const title=esc(`${label}: ${text}${disabled?` (${unavailable?.[value]?.reason||'unavailable for this agent'})`:''}`);
@@ -9041,10 +9015,10 @@ function agentDetailPermissions(detail,mini=false){
   return `<div class="agent-detail-permissions${readOnly?' agent-detail-observed':''}" role="group"
     aria-label="${readOnly?'Read-only permissions':'Permissions'}">
     ${computer.action?agentDetailItem('computer',description('Computer use',computerValue,computer.observation),
-      choices('computer','Computer use',AGENT_DETAIL_COMPUTER,computer.value,null,computer.unavailable),null,computerMark):mark('computer','Computer use',computerValue,computer)}
+      choices('computer','Computer use',AGENT_DETAIL_COMPUTER,computer.value,null,computer.unavailable)):mark('computer','Computer use',computerValue,computer)}
     ${browser.action?(browser.options.length?agentDetailItem('browser',description('Browser use',browserValue,browser.observation),
-      choices('browser','Browser use',AGENT_DETAIL_BROWSER,browser.mode,browser.options,browser.unavailable),null,browserMark):`<div class="agent-detail-item" title="${browserTitle}">
-      ${browserMark}<button class="agent-detail-browser-toggle" type="button" data-browser
+      choices('browser','Browser use',AGENT_DETAIL_BROWSER,browser.mode,browser.options,browser.unavailable)):`<div class="agent-detail-item" title="${browserTitle}">
+      ${agentDetailIcon('browser')}<button class="agent-detail-browser-toggle" type="button" data-browser
         ${browser.value===null?'':`role="switch" aria-checked="${browser.value}"`}
         aria-label="${browser.value===null||browser.observation?browserTitle:'Browser use'}" title="${browserTitle}">
         <span class="agent-detail-switch${switchState}" aria-hidden="true"></span></button></div>`):
@@ -9237,9 +9211,9 @@ async function startDesktopNotify(){
   void pollDesktopNotify();
   setInterval(pollDesktopNotify,5000);
 }
-function agentDetailHTML(detail,mini=false){
+function agentDetailHTML(detail){
   const group=(name,content)=>content?`<div class="agent-detail-${name}">${content}</div>`:'';
-  const text=(icon,label,value,caption='')=>{
+  const text=(icon,label,value)=>{
     if(!value)return'';
     const directory=icon==='directory';
     const escaped=esc(value);
@@ -9249,7 +9223,7 @@ function agentDetailHTML(detail,mini=false){
     const content=directory&&!demoDirectory?escaped.replaceAll('/','/<wbr>'):escaped;
     return agentDetailItem(icon,`${label}: ${directory?detail.cwd:value}`,
       `<span class="agent-detail-value agent-detail-${icon}"${demoDirectory?' data-demo-path':''}>${content}</span>`,
-      demoDirectory?detail.cwd:null,mini&&caption?agentDetailDockLabel(caption):undefined);
+      demoDirectory?detail.cwd:null);
   };
   let lineage=text('parent','Parent',detail.parent);
   if(detail.hiddenChildren?.length)lineage+=text('children','Hidden descendants',detail.hiddenChildren.join(', '));
@@ -9260,16 +9234,6 @@ function agentDetailHTML(detail,mini=false){
   const model=text('model','Model',detail.model,'Model');
   const harness=text('harness','Harness',detail.harness,'Harness');
   const directory=text('directory','Working directory',detail.directory,'Folder');
-  if(mini){
-    // The right dock reuses the left card's effort control: the same slider
-    // when the harness declares levels, otherwise the same text row.
-    const effort=detail.efforts?`<div class="agent-detail-item agent-detail-effort" role="group"
-      title="${esc('Effort'+(detail.effort?': '+detail.effort:'')+(detail.effort_source&&detail.effort_source!=='unknown'?' · '+detail.effort_source:''))}">
-      ${agentDetailIcon('effort')}<span class="agent-detail-value"><span class="effort-detail-host"></span></span></div>`
-      :text('effort','Effort',detail.effort);
-    return `<div class="agent-detail-dock-heading"><div class="agent-detail-dock-portrait"></div><div>${name}${identity}</div></div>
-      ${group('meta',model+harness+effort+directory)}${agentDetailPermissions(detail,true)}${agentDetailNotify(detail)}`;
-  }
   const context=[];
   if(detail.tokens!==null)context.push(detail.tokens.toLocaleString('en')+' tokens');
   if(detail.used!==null)context.push(detail.used+'% used');
@@ -9296,6 +9260,8 @@ function agentDetailHTML(detail,mini=false){
     decodeRow=agentDetailItem('decode',title,
       `<span class="agent-detail-value agent-detail-decode${detail.decode_active===true?'':' is-idle'}">decode ${value} tok/s${avg!==null?` · avg ${avg}`:''}</span>`);
   }
+  // Harness, effort and decode are one runtime group in the left card. The
+  // mini dock reuses the same group; only its labels use the dock style.
   const runtime=harness+text('effort','Effort',detail.efforts?null:detail.effort)+effortRow+decodeRow;
   return `${name}${identity}${agentDetailPermissions(detail)}${group('meta',model+group('runtime',runtime)+contextRow+directory)}${agentDetailNotify(detail)}`;
 }
@@ -9385,7 +9351,7 @@ function showAgentDetail(el){
   const hiddenChildren=row?.folded?rosterRows.slice(row.index+1,row.end).map(child=>child.name):[];
   const detailModel=peerDetail||agentDetailModel(a,hostPlatform.home_dir,hiddenChildren,permissionApi,
     bulkActionBusy||permissionChangeBusy,pendingAgentAction(a.name));
-  const html=agentDetailHTML(detailModel,mini);
+  const html=agentDetailHTML(detailModel);
   const focused=agentDetail.contains(document.activeElement)?document.activeElement:null;
   const effortFocus=focused?.closest('.agent-detail-effort')
     ?(focused.matches('.effort-reset')?'reset':'range'):null;
@@ -9412,10 +9378,26 @@ function showAgentDetail(el){
     else if(focused&&focused!==agentDetail&&(!replacement||replacement.disabled))el.focus({preventScroll:true});
     else replacement?.focus({preventScroll:true});
   }
-  const portrait=mini&&a&&agentDetail.querySelector('.agent-detail-dock-portrait');
-  if(portrait){
-    const avatar=conversationAvatar(a.name,'',portrait.firstElementChild);
-    if(avatar!==portrait.firstElementChild)portrait.appendChild(avatar);
+  if(mini){
+    // The dock uses the left card unchanged. The only dock-specific decoration
+    // is the portrait beside the name; wrap the name without changing the body.
+    let heading=agentDetail.querySelector('.agent-detail-dock-heading');
+    if(!heading){
+      const nameEl=agentDetail.querySelector('.agent-detail-name');
+      if(nameEl){
+        heading=document.createElement('div');
+        heading.className='agent-detail-dock-heading';
+        const portrait=document.createElement('div');
+        portrait.className='agent-detail-dock-portrait';
+        nameEl.parentNode.insertBefore(heading,nameEl);
+        heading.append(portrait,nameEl);
+      }
+    }
+    const portrait=heading&&heading.querySelector('.agent-detail-dock-portrait');
+    if(portrait&&a){
+      const avatar=conversationAvatar(a.name,'',portrait.firstElementChild);
+      if(avatar!==portrait.firstElementChild)portrait.appendChild(avatar);
+    }
   }
   if(agentDetail.contains(focused)&&focused!==document.activeElement)focused.focus({preventScroll:true});
   setHidden(agentDetail,false);positionAgentDetail(el);
@@ -9427,6 +9409,21 @@ function showAgentDetail(el){
       if(api!==null&&detailAnchor===el)showAgentDetail(el);
     });
   }
+}
+function showMiniPeerDetail(el, model){
+  if(!el||!model||!isMiniDetailAnchor(el))return false;
+  // The mini graph and the left rail share one renderer: peerCardDetail()
+  // feeds the same agentDetailHTML() body and effort/permission controls.
+  el.__ocPeerModel=model;
+  showAgentDetail(el);
+  const portrait=agentDetail.querySelector('.agent-detail-dock-portrait');
+  if(portrait){
+    const raw=model.raw||model;
+    const avatar=conversationPeerAvatar(raw.qualified_name||model.name,model.model||'',
+      portrait.firstElementChild,raw);
+    if(avatar&&avatar!==portrait.firstElementChild)portrait.replaceChildren(avatar);
+  }
+  return !agentDetail.hidden;
 }
 function peerCardDetail(model){
   const raw=model.raw||{};
@@ -12668,6 +12665,7 @@ window.OC=Object.freeze({
   pendingAgentAction,paintActionText,decodeRingValues,
   graphPendingAgents:()=>[...permissionRestarts.values(),...pendingAgentExits.values()].map(action=>action.original),
   bindMiniAgentDetail:node=>bindAgentDetail(node,true),syncMiniAgentDetail,
+  showMiniPeerDetail,
   railPositions,railMoveRows,railArrive,railRevealRows,
   renderPeerAvatar:conversationPeerAvatar,configureReaderAgentButton,
   remotePortraitUrl,localPortraitUrl,portraitUrlForParty,portraitFallbackUrlForParty,applyPortraitSource,handlePortraitError,

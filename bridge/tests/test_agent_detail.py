@@ -12,11 +12,10 @@ RENDERER = SOURCE.split("const AGENT_DETAIL_HARNESSES=", 1)[1].split("function p
 ESCAPE = re.search(r"^function esc\(s\).*", SOURCE, re.MULTILINE).group()
 
 
-def render(agent, home="/home/fixture", api=45, mini=False):
+def render(agent, home="/home/fixture", api=45):
     script = (
         ESCAPE + "\nconst AGENT_DETAIL_HARNESSES=" + RENDERER
-        + f"process.stdout.write(agentDetailHTML(agentDetailModel({json.dumps(agent)}, {json.dumps(home)}, [], {api})"
-        + (", true" if mini else "") + "));"
+        + f"process.stdout.write(agentDetailHTML(agentDetailModel({json.dumps(agent)}, {json.dumps(home)}, [], {api})));"
     )
     return subprocess.run(["node", "-e", script], check=True, capture_output=True, text=True, timeout=10).stdout
 
@@ -246,23 +245,20 @@ def test_missing_cua_driver_disables_view_and_control_with_the_reason():
     assert '<small class="agent-detail-observed-reason">Control: ' not in markup
 
 
-def test_mini_dock_reuses_the_effort_slider_for_dsh():
-    agent = {"name": "FixtureAgent", "model_id": "m", "harness_kind": "dsh",
-             "efforts": ["low", "medium", "high"], "effort": "high",
-             "effort_default": "medium", "effort_live": True}
-    mini = render(agent, mini=True)
-    assert "agent-detail-dock-heading" in mini
-    assert "effort-detail-host" in mini
-    assert 'class="agent-detail-value agent-detail-effort"' not in mini
-    assert "effort-detail-host" in render(agent)
-
-
-def test_mini_dock_keeps_the_non_dsh_effort_text():
-    agent = {"name": "FixtureAgent", "model_id": "m", "harness_kind": "codex", "effort": "xhigh"}
-    mini = render(agent, mini=True)
-    assert 'class="agent-detail-value agent-detail-effort"' in mini
-    assert "Effort: xhigh" in mini
-    assert "effort-detail-host" not in mini
+def test_dock_uses_the_left_card_effort_rows():
+    dsh = {"name": "FixtureAgent", "model_id": "m", "harness_kind": "dsh",
+           "efforts": ["low", "medium", "high"], "effort": "high",
+           "effort_default": "medium", "effort_live": True}
+    markup = render(dsh)
+    assert "effort-detail-host" in markup
+    assert 'class="agent-detail-value agent-detail-effort"' not in markup
+    # The mini dock does not have a separate heading/label renderer.
+    assert "agent-detail-dock-heading" not in markup
+    assert "agent-detail-dock-label" not in markup
+    plain = render({"name": "FixtureAgent", "model_id": "m", "harness_kind": "codex", "effort": "xhigh"})
+    assert 'class="agent-detail-value agent-detail-effort"' in plain
+    assert "Effort: xhigh" in plain
+    assert "effort-detail-host" not in plain
 
 
 COMMIT_HELPER = '''
