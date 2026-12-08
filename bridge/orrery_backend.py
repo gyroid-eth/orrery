@@ -340,6 +340,7 @@ PEER_RELAY_GET_TAILS = frozenset({
     "view/spawn/status",
 })
 PEER_RELAY_POST_TAILS = frozenset({
+    "api/agent-role",
     "view/conversation/document",
     "view/terminal/capability",
     "view/terminal/targets",

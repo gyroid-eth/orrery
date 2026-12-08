@@ -10,8 +10,7 @@
  *   collision badge is removed, leaving the live roster untouched.
  * - Demo mode (OrreryDemo.on): renders enabled peer groups while masking
  *   displayed names/roles/models via OrreryDemo.mask(...).
- * - Remote rows expose Mail actions only (open Mail / send Mail). Local-only
- *   session controls are never rendered for a remote party.
+ * - Remote rows share the roster's copy, role editor, and pin controls.
  */
 (function(root){
   'use strict';
@@ -22,30 +21,12 @@
   var LOCAL_BADGE_ATTR = 'data-peer-local-badge';
   var COLLISION_ATTR = 'data-peer-name-collision';
   var PINNED_ROW_ATTR = 'data-peer-pinned';
+  var TEAM_ROW_ATTR = 'data-peer-team-row';
   var STYLE_ID = 'peer-agents-styles';
   var OPEN_STORAGE_KEY = 'oc-peer-rail-open';
   var PINNED_STORAGE_KEY = 'oc-pinned-agents';
   var FOLD_STORAGE_KEY = 'oc-peer-roster-folds';
   var CONTEXT_HOT_PERCENT = 65;
-
-  var ALLOWED_REMOTE_ACTIONS = Object.freeze(['mail_open', 'mail_send']);
-
-  var ACTION_SPECS = Object.freeze([
-    {
-      action: 'mail_open',
-      icon: 'mail',
-      fallback_glyph: '\u2709',
-      label: 'Open Mail',
-      description: 'Open the Mail thread for this remote agent.',
-    },
-    {
-      action: 'mail_send',
-      icon: 'send',
-      fallback_glyph: '\u27A4',
-      label: 'Send Mail',
-      description: 'Compose a new Mail message to this remote agent.',
-    },
-  ]);
 
   var TONE_TOKENS = Object.freeze(['local', 'peer-a', 'peer-b', 'peer-c', 'peer-d']);
   var DEFAULT_REMOTE_TONES = Object.freeze(['peer-a', 'peer-b', 'peer-c']);
@@ -168,7 +149,7 @@
     ':is(body.peer-multimachine-active .agent:not(.peer-agent):not(.past),.agent:not(.peer-agent):not(.past)[data-multimachine-local="1"]) .agent-detail-meter{background:color-mix(in srgb,var(--local-machine-color,var(--amber,#f2b65a)) 18%,transparent);}',
     ':is(body.peer-multimachine-active .agent:not(.peer-agent):not(.past),.agent:not(.peer-agent):not(.past)[data-multimachine-local="1"]) .agent-detail-meter i{background:var(--local-machine-color,var(--amber,#f2b65a));}',
     ':is(body.peer-multimachine-active .agent:not(.peer-agent):not(.past),.agent:not(.peer-agent):not(.past)[data-multimachine-local="1"]) .agent-detail-meter.hot i{background:var(--theme-status-alert,#d2685e);}',
-    '.agent.peer-agent .peer-pinned-machine{',
+    '.agent :is(.peer-pinned-machine,.peer-machine-tag){',
     '  display:inline-flex;align-items:baseline;gap:3px;flex:none;min-width:0;max-width:100%;',
     '  padding:1px 6px;border-radius:999px;',
     '  border:1px solid color-mix(in srgb,var(--peer-tone-color,var(--cloud-ink,#68b6d6)) 42%,transparent);',
@@ -177,18 +158,12 @@
     '  font:500 calc(var(--left-text-size,13px) * 9.5 / 13)/1.25 var(--rail-sans,system-ui,sans-serif);',
     '  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;',
     '}',
+    '.agent .cbody:has(>.peer-machine-tag){display:grid;grid-template-columns:minmax(0,1fr) fit-content(40%);column-gap:6px;align-items:center;}',
+    '.agent .cbody:has(>.peer-machine-tag)>:not(.roster-role,.peer-machine-tag){grid-column:1/-1;}',
+    '.agent .cbody>.peer-machine-tag{grid-column:2;justify-self:end;max-width:100%;}',
+    '.agent .peer-machine-tag>.peer-pinned-machine-name{min-width:0;overflow:hidden;text-overflow:ellipsis;}',
+    '.agent .peer-machine-tag.tone-local{--peer-tone-color:var(--local-machine-color,var(--amber));}',
     '.agent.peer-agent .peer-pinned-machine-glyph{flex:none;line-height:1;color:inherit;}',
-    '.agent.peer-agent .peer-actions{display:flex;align-items:center;gap:0;flex:none;}',
-    '.agent.peer-agent .peer-action{',
-    '  display:inline-grid;place-items:center;flex:none;width:16px;height:24px;min-width:0;min-height:24px;box-sizing:border-box;padding:0;border:0;border-radius:4px;',
-    '  --oc-size:16px;--oc-icon:11px;',
-    '  background:transparent;color:var(--ink-faint);opacity:0;cursor:pointer;',
-    '  transition:opacity .16s,background .16s,color .16s;',
-    '}',
-    '.agent.peer-agent .peer-action .oc-icon,.agent.peer-agent .peer-action svg{width:11px;height:11px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round;}',
-    '.agent.peer-agent:is(:hover,:focus-within) .peer-action,.agent.peer-agent .peer-action:focus-visible{opacity:1;}',
-    '.agent.peer-agent .peer-action:hover,.agent.peer-agent .peer-action:focus-visible{background:rgb(var(--theme-ink-rgb) / .06);color:var(--ink);outline:none;}',
-    '.agent.peer-agent .peer-actions[hidden]{display:none;}',
     '.agent .peer-local-badge{',
     '  display:inline-flex;align-items:baseline;gap:3px;flex:0 1 auto;min-width:0;max-width:100%;',
     '  padding:1px 6px;border:1px solid color-mix(in srgb,var(--peer-tone-color,var(--hair,rgba(127,127,127,.45))) 45%,transparent);border-radius:999px;',
@@ -920,6 +895,7 @@
         synthetic: agent.synthetic !== false,
         raw: agent,
       };
+      remoteEntry.sameMachineParent = resolveSameMachineParentName(remoteEntry, machineMeta);
       remoteEntry.pinKey = pinKeyFor(remoteEntry);
       remoteEntry.foldKey = remoteEntry.pinKey || key;
       remoteEntry.pinned = Boolean(remoteEntry.pinKey && pinnedSet.has(remoteEntry.pinKey));
@@ -1038,46 +1014,20 @@
     if(agent.addressStatus === 'expired') pieces.push('Address expired');
     if(agent.directoryStale) pieces.push('Directory listing is stale');
     if(agent.machineOffline) pieces.push('Machine is offline');
-    pieces.push('Actions: Open Mail, Send Mail');
     return pieces.join('. ') + '.';
   }
 
-  function actionButton(doc, api, agent, spec){
-    var agentLabel = maskText(agent.name);
-    var machineLabel = maskText(agent.machineName);
-    var attrs = api && typeof api.iconButtonAttrs === 'function'
-      ? api.iconButtonAttrs({
-        action: spec.action,
-        icon: spec.icon,
-        label: spec.label,
-        description: spec.description.replace('this remote agent', agentLabel + ' on ' + machineLabel),
-      })
-      : {};
+  function copyNameButton(doc, agent){
+    var name = agent.name + '@' + (agent.peerLabel || agent.machineSlug);
+    var label = 'Copy name ' + maskText(name);
     var button = doc.createElement('button');
-    setClass(button, 'peer-action oc-btn oc-btn--quiet oc-btn--s');
+    setClass(button, 'name-copy oc-btn oc-btn--quiet oc-btn--s');
     button.type = 'button';
-    setAttr(button, 'type', 'button');
-    setAttr(button, 'data-action', attrs['data-action'] || spec.action);
-    setAttr(button, 'data-peer-action', spec.action);
-    setAttr(button, 'data-icon', attrs['data-icon'] || spec.icon);
-    setAttr(button, 'title', attrs.title || spec.label);
-    setAttr(button, 'aria-label', attrs['aria-label'] || spec.label);
-    setAttr(button, 'data-touch-hint', attrs['data-touch-hint'] || spec.description);
-    var markup = root.OrreryIcons && typeof root.OrreryIcons.markup === 'function'
-      ? root.OrreryIcons.markup(spec.icon)
-      : '';
-    if(markup){
-      button.innerHTML = markup;
-      setAttr(button, 'data-icon-ready', '1');
-    }else{
-      var glyph = el(doc, 'span', 'peer-action-glyph', spec.fallback_glyph);
-      setAttr(glyph, 'aria-hidden', 'true');
-      button.appendChild(glyph);
-    }
+    setAttr(button, 'title', label);
+    setAttr(button, 'aria-label', label);
+    button.innerHTML = root.OrreryIcons?.markup('copy') || '';
     button.addEventListener('click', function(event){
-      if(event && typeof event.preventDefault === 'function') event.preventDefault();
-      if(event && typeof event.stopPropagation === 'function') event.stopPropagation();
-      callPeer(spec.action, agent.party);
+      root.OC?.peer?.copyRosterName?.(name, event);
     });
     return button;
   }
@@ -1105,14 +1055,14 @@
     return nextPinned;
   }
 
-  function createPinnedMachineBadge(doc, agent){
-    var badge = el(doc, 'span', 'peer-pinned-machine tone-' + (agent.machineTone || 'peer-a'));
+  function createPinnedMachineBadge(doc, agent, textOnly=false){
+    var badge = el(doc, 'span', (textOnly ? 'peer-machine-tag' : 'peer-pinned-machine') + ' tone-' + (agent.machineTone || 'peer-a'));
     var displayMachine = maskText(agent.machineName);
-    setAttr(badge, 'data-peer-pinned-machine', agent.machineName || '');
+    if(!textOnly) setAttr(badge, 'data-peer-pinned-machine', agent.machineName || '');
     setAttr(badge, 'title', displayMachine);
     setAttr(badge, 'aria-label', 'on ' + displayMachine);
     if(agent.machineColor) applyMachineColorStyle(badge, agent.machineColor);
-    if(agent.machineEmoji){
+    if(!textOnly && agent.machineEmoji){
       var glyph = el(doc, 'span', 'peer-pinned-machine-glyph', agent.machineEmoji);
       setAttr(glyph, 'aria-hidden', 'true');
       badge.appendChild(glyph);
@@ -1362,7 +1312,7 @@
     var nameEl = el(doc, 'span', 'cname', displayName);
     setAttr(nameEl, 'title', displayName);
     crow.appendChild(nameEl);
-    if(!isPinned){
+    if(!isPinned || opts.groupByTeam){
       var foldBtn = doc.createElement('button');
       setClass(foldBtn, 'oc-btn oc-btn--quiet oc-btn--s roster-fold');
       foldBtn.type = 'button';
@@ -1395,9 +1345,10 @@
       });
       crow.appendChild(foldBtn);
     }
-    if(isPinned){
+    if(isPinned && !opts.groupByTeam){
       crow.appendChild(createPinnedMachineBadge(doc, agent));
     }
+    crow.appendChild(copyNameButton(doc, agent));
 
     if(agent.machineOffline){
       crow.appendChild(createAlertIcon(doc, 'peer-issue-icon', 'data-peer-issue', 'offline', 'Machine offline'));
@@ -1414,6 +1365,7 @@
       setAttr(roleEl, 'title', displayRole);
       body.appendChild(roleEl);
     }
+    if(opts.groupByTeam)body.appendChild(createPinnedMachineBadge(doc, agent, true));
     if(presence.key === 'stalled'){
       var stallEl = el(doc, 'span', 'roster-stall', 'STALLED');
       setAttr(stallEl, 'title', presence.reason || presence.text || 'Stalled');
@@ -1460,17 +1412,6 @@
       body.appendChild(runtime);
     }
 
-    var actions = el(doc, 'div', 'peer-actions');
-    setAttr(actions, 'role', 'group');
-    setAttr(actions, 'aria-label', 'Mail actions for ' + displayName + ' on ' + maskText(agent.machineName));
-    for(var s = 0; s < ACTION_SPECS.length; s++){
-      var spec = ACTION_SPECS[s];
-      if(api && typeof api.isActionAllowedForAgent === 'function' && !api.isActionAllowedForAgent(agent.raw, spec.action)) continue;
-      if(ALLOWED_REMOTE_ACTIONS.indexOf(spec.action) < 0) continue;
-      actions.appendChild(actionButton(doc, api, agent, spec));
-    }
-    if(actions.children.length) crow.appendChild(actions);
-
     var dot = el(doc, 'span', 'agent-status');
     setAttr(dot, 'role', 'img');
     setAttr(dot, 'aria-label', presence.text);
@@ -1499,18 +1440,19 @@
     row.appendChild(body);
     row.appendChild(dot);
     row.appendChild(pinButton);
+    root.OC?.peer?.bindRosterRoleEditor?.(row, agent, displayName);
     if(root && root.OC && root.OC.peer && typeof root.OC.peer.bindPeerAgentDetail === 'function'){
       root.OC.peer.bindPeerAgentDetail(row, peerDetailModel(agent, presence, displayName, displayModel, ctxPct));
     }
     row.addEventListener('click', function(event){
       if(event && event.target && typeof event.target.closest === 'function' && event.target.closest('button')) return;
-      callPeer('open_tab', agent, event);
+      root.OC?.peer?.openRemoteAgentTab?.(agent, null, event);
     });
     row.addEventListener('keydown', function(event){
       if(!event || event.target !== row) return;
       if(event.key !== 'Enter' && event.key !== ' ') return;
       if(typeof event.preventDefault === 'function') event.preventDefault();
-      callPeer('open_tab', agent, event);
+      root.OC?.peer?.openRemoteAgentTab?.(agent, null, event);
     });
     return row;
   }
@@ -1721,18 +1663,6 @@
     return parts.join('||');
   }
 
-  function callPeer(action, party, event){
-    var peer = root && root.OC && root.OC.peer;
-    if(!peer) return false;
-    var fn = action === 'open_tab' ? peer.openRemoteAgentTab
-      : action === 'mail_open' ? peer.openMailForParty
-      : action === 'mail_send' ? peer.composeMailToParty
-        : null;
-    if(typeof fn !== 'function') return false;
-    fn(party, action === 'open_tab' ? null : undefined, event);
-    return true;
-  }
-
   function removeLocalBadge(row){
     if(!row || typeof row.querySelector !== 'function') return;
     var badge = row.querySelector('[' + LOCAL_BADGE_ATTR + '="1"]');
@@ -1859,11 +1789,11 @@
     if(rosterEl && rosterEl.ownerDocument) removeStyles(rosterEl.ownerDocument);
   }
 
-  function createLocalBadge(doc, machine){
+  function createLocalBadge(doc, machine, textOnly=false){
     var tone = resolveMachineTone(machine, 0);
-    var badge = el(doc, 'span', 'peer-local-badge tone-' + tone);
+    var badge = el(doc, 'span', (textOnly ? 'peer-machine-tag' : 'peer-local-badge') + ' tone-' + tone);
     var displayMachine = maskText(machine.name);
-    var badgeGlyph = machine.emoji || (String(machine.glyph_id || '').toLowerCase() === 'emoji' ? machine.glyph : '') || '';
+    var badgeGlyph = textOnly ? '' : machine.emoji || (String(machine.glyph_id || '').toLowerCase() === 'emoji' ? machine.glyph : '') || '';
     var badgeColor = safeCssColor(machine.color);
     var label = machine.name === 'This machine' ? 'This machine' : ('This machine: ' + displayMachine);
     var aria = machine.name === 'This machine' ? 'This machine' : (displayMachine + ', this machine');
@@ -1883,7 +1813,7 @@
     return badge;
   }
 
-  function applyLocalBadges(rosterEl, model){
+  function applyLocalBadges(rosterEl, model, groupByTeam){
     if(!rosterEl || typeof rosterEl.querySelectorAll !== 'function') return;
     var doc = docOf(rosterEl);
     if(!doc) return;
@@ -1897,37 +1827,27 @@
       if(!row || row.hasAttribute(REMOTE_ROW_ATTR) || row.hasAttribute(SYNTHETIC_ATTR) || !row.getAttribute) continue;
       if(row.classList && row.classList.contains('past')) continue;
       var name = row.getAttribute('data-name') || '';
-      var needed = Boolean(model.collisions[name] || remoteNames[name]) || model.localBadgeAlways === true;
-      var crow = row.querySelector('.crow1');
+      var needed = groupByTeam || Boolean(model.collisions[name] || remoteNames[name]) || model.localBadgeAlways === true;
       if(!needed){
         removeLocalBadge(row);
         continue;
       }
-      setAttr(row, COLLISION_ATTR, '1');
-      if(!crow) continue;
-      var existing = crow.querySelector('[' + LOCAL_BADGE_ATTR + '="1"]');
+      if(!groupByTeam) setAttr(row, COLLISION_ATTR, '1');
+      var anchor = row.querySelector(groupByTeam ? '.roster-role' : '.cname');
+      if(!anchor) continue;
+      var existing = row.querySelector('[' + LOCAL_BADGE_ATTR + '="1"]');
       var wantGlyph = model.localMachine.emoji || (String(model.localMachine.glyph_id || '').toLowerCase() === 'emoji' ? model.localMachine.glyph : '') || '';
       var wantColor = safeCssColor(model.localMachine.color);
       if(existing){
-        if(existing.getAttribute('data-peer-local-machine') === model.localMachine.name &&
+        if(existing.classList.contains('peer-machine-tag') === groupByTeam &&
+           existing.getAttribute('data-peer-local-machine') === model.localMachine.name &&
            (existing.getAttribute('data-peer-local-glyph') || '') === wantGlyph &&
            (existing.getAttribute('data-peer-local-color') || '') === wantColor &&
            !isDemoOn()) continue;
-        var updated = createLocalBadge(doc, model.localMachine);
-        if(typeof existing.replaceWith === 'function'){
-          existing.replaceWith(updated);
-        }else if(existing.parentNode){
-          existing.parentNode.replaceChild(updated, existing);
-        }
-        continue;
+        existing.remove();
       }
-      var badge = createLocalBadge(doc, model.localMachine);
-      var cname = crow.querySelector('.cname');
-      if(cname && cname.parentNode === crow && cname.nextSibling){
-        crow.insertBefore(badge, cname.nextSibling);
-      }else{
-        crow.appendChild(badge);
-      }
+      var badge = createLocalBadge(doc, model.localMachine, groupByTeam);
+      anchor.after(badge);
     }
   }
 
@@ -2053,6 +1973,40 @@
     renderPinnedSection(rosterEl, beforeNode, model, api, ctx);
   }
 
+  function renderTeamRows(rosterEl, beforeNode, model, api, context){
+    var doc = docOf(rosterEl);
+    installStyles(doc);
+    rosterEl.querySelectorAll('[' + MACHINE_GROUP_ATTR + '], [' + PINNED_ROW_ATTR + ']:not([' + TEAM_ROW_ATTR + '])')
+      .forEach(row => row.remove());
+    var existing = new Map(Array.from(rosterEl.querySelectorAll('[' + TEAM_ROW_ATTR + ']'),
+      row => [row.getAttribute('data-peer-party-key'), row]));
+    model.teamFolds = readFoldSet(context.storage);
+    for(const agent of model.remoteAgents){
+      var row = existing.get(agent.partyKey);
+      var signature = rowSignature(agent);
+      existing.delete(agent.partyKey);
+      if(!row || row.__peerRowSignature !== signature){
+        var next = createRemoteRow(doc, api, agent, {
+          groupByTeam: true,
+          storage: context.storage,
+          renderContext: context,
+          onFoldToggle: key => {
+            setAgentFolded(key, !isAgentFolded(key, context.storage), context.storage);
+            context.onTeamFoldChange?.();
+          },
+        });
+        setAttr(next, TEAM_ROW_ATTR, '1');
+        next.__peerRowSignature = signature;
+        if(row) row.replaceWith(next);
+        else rosterEl.insertBefore(next, beforeNode);
+        row = next;
+      }
+      toggleClass(row, 'filtered-out', context.needOnly && !needsInput(agent.raw));
+      agent.teamRow = row;
+    }
+    existing.forEach(row => row.remove());
+  }
+
   function render(ctx){
     var context = ctx || {};
     var rosterEl = context.rosterEl || (root && root.OC && root.OC.peer && root.OC.peer.rosterHost
@@ -2078,8 +2032,16 @@
       needOnly: Boolean(context.needOnly),
       storage: context.storage,
     };
-    renderInto(rosterEl, beforeNode, model, api, renderCtx);
-    applyLocalBadges(rosterEl, model);
+    var groupByTeam = Boolean(context.groupByTeam);
+    if(groupByTeam){
+      renderCtx.groupByTeam = true;
+      renderCtx.onTeamFoldChange = context.onTeamFoldChange;
+      renderTeamRows(rosterEl, beforeNode, model, api, renderCtx);
+    }else{
+      rosterEl.querySelectorAll('[' + TEAM_ROW_ATTR + ']').forEach(row => row.remove());
+      renderInto(rosterEl, beforeNode, model, api, renderCtx);
+    }
+    applyLocalBadges(rosterEl, model, groupByTeam);
     applyLocalMachineStyling(rosterEl, model);
     return model;
   }
@@ -2104,8 +2066,6 @@
     FOLD_STORAGE_KEY: FOLD_STORAGE_KEY,
     TONE_TOKENS: TONE_TOKENS,
     ROSTER_CSS: ROSTER_CSS,
-    ALLOWED_REMOTE_ACTIONS: ALLOWED_REMOTE_ACTIONS,
-    ACTION_SPECS: ACTION_SPECS,
     presenceInfo: presenceInfo,
     isWorkingAgent: isWorkingAgent,
     needsInput: needsInput,
@@ -2127,6 +2087,7 @@
     isAgentFolded: isAgentFolded,
     setAgentFolded: setAgentFolded,
     buildGroupTree: buildGroupTree,
+    applyRowFoldState: applyRowFoldState,
     partyKeyFor: partyKeyFor,
     buildModel: buildModel,
     createMachineGroup: createMachineGroup,
