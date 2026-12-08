@@ -77,6 +77,8 @@ command -v node
 
 If Node is missing or too old, install a suitable version from the [official Node.js distribution](https://nodejs.org/en/download) before continuing. ORRERY does not download Node itself. Then run this in the **same terminal, inside the Telemetry checkout**:
 
+At present, use the official Node.js distribution (tarball) when installing `dsh`; Homebrew's Node fails.
+
 ```bash
 ./scripts/install.sh --keep-mail --enable-dsh --enable-hermes --dsh-node "$(command -v node)"
 ```
@@ -117,6 +119,12 @@ The Local LLM server can run on the same machine as ORRERY or on another machine
 A credential reference is required. Hermes requires HTTPS, and dsh also accepts compatible HTTP APIs. Check that an API advertised as OpenAI-compatible matches your harness. You can run the LLM server on a Windows PC while ORRERY API launching remains scoped to the standard runtime mode on macOS and Linux, including Ubuntu WSL. See the [connection requirements and verification status](#1-choose-a-provider-and-a-harness).
 
 When the server runs inference itself, model conversation traffic stays between the ORRERY machine and the server. If you enable web search, the configured search service receives the search terms. Claude Code and Codex children still connect to their respective services. See [web search configuration (Japanese)](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/managed-catalog.md#native-の-web_search).
+
+**When a LAN Local server is unreachable from macOS:** On macOS, the background dashboard service started by `launchd` can fail to reach a Local server on the LAN (for example with `EHOSTUNREACH` / `No route to host`, with no log on the server and no change after toggling System Settings → Privacy & Security → Local Network). This is suspected to be macOS's Local Network restriction (unconfirmed).
+
+- **How to check**: If the server responds from Terminal (such as `curl`) yet models do not appear in NEW AGENT, suspect this issue.
+- **Workaround**: Connect both computers with Tailscale, have the Local server listen on its Tailscale address, and put that Tailscale IP in the manifest's `urls`.
+- **Firewall**: On the server host, allow only the API port (for example, `8080`) from Tailscale's address range (`100.64.0.0/10`).
 
 ### OpenCode Go
 

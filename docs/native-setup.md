@@ -77,6 +77,8 @@ command -v node
 
 `node: command not found`や古い版が出た場合は、[Node.js公式配布](https://nodejs.org/en/download)から必要な版を用意してから続けます。ORRERYのinstallerはNode本体を取得しません。既存Nodeを使う準備ができたら、**同じターミナルのTelemetryフォルダー内**で実行します。
 
+現在、`dsh` を入れるときの Node には公式の配布物（tarball）を使ってください。Homebrew の Node では失敗します。
+
 ```bash
 ./scripts/install.sh --keep-mail --enable-dsh --enable-hermes --dsh-node "$(command -v node)"
 ```
@@ -117,6 +119,12 @@ Local の LLM server は、ORRERY と同じコンピューターでも、別の 
 キーの参照は必須です。Hermes は HTTPS が必須で、dsh は対応する HTTP API も使えます。「OpenAI 互換」と書かれていても、使う harness に合う API かを確認してください。Windows PC で LLM server を動かす場合も、ORRERY 自体の API 起動の対象は macOS と Linux（Ubuntu WSL を含む）の通常の接続方式です。[接続条件と動作確認の範囲](#1-最初に使う組合せを選ぶ)を参照してください。
 
 server 自身が推論を実行する構成では、モデルとの会話のやり取りは ORRERY のコンピューターと server の間です。Web 検索を有効にすると、検索語は設定した検索サービスに送られます。Claude Code と Codex の子は従来どおり、それぞれのサービスに接続します。[Web 検索の設定](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/managed-catalog.md#native-の-web_search)も参照してください。
+
+**macOS から LAN 上の Local server に届かない場合:** macOS では、`launchd` から起動された常駐の dashboard からだけ LAN 上の Local server へ届かないことがあります（`EHOSTUNREACH` / `No route to host` など。サーバー側にログも残らず、「システム設定 → プライバシーとセキュリティ → ローカルネットワーク」を切り替えても変わらない例があります）。原因は macOS の「ローカルネットワーク」の制限によるものと推定されます（未確定）。
+
+- **確かめ方**: Mac のターミナル（`curl` など）からは server に繋がるのに、NEW AGENT に model が出ない場合はこの現象を疑います。
+- **回避**: 両方のコンピューターを Tailscale でつなぎ、Local server を Tailscale のアドレスで待ち受けさせて、manifest の `urls` にその Tailscale の IP を書きます。
+- **ファイアウォール**: server 側では、API のポート（例: `8080`）だけを Tailscale のアドレス範囲（`100.64.0.0/10`）から許可します。
 
 ### OpenCode Goを使う場合
 
