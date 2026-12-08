@@ -368,6 +368,7 @@
   .header-utility:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
   .roster-head .colhead-title{white-space:nowrap;margin-right:6px}
   .roster-head .actions{min-width:0}
+  .roster-grouping[hidden]{display:none}
   .roster-head .roster-status{flex:0 1 auto;min-width:0}
 
   /* ── agent tiles ────────────────────────── */
@@ -449,7 +450,9 @@
   .agent.stalled .agent-status{background:var(--amber);border-color:var(--amber)}
   .agent:not(.pinned):is(:hover,:focus-within) .agent-status,.agent.pinned .agent-status,
   .roster.select-mode .agent-status{opacity:0}
-  .agent .crow1{align-items:center;gap:2px}
+  .agent .crow1{align-items:center;gap:2px;margin-inline-end:-10px}
+  .agent .roster-fold{--oc-size:18px}
+  .agent .name-copy{--oc-size:18px;flex:none}
   .roster-fold{
     display:inline-flex;align-items:center;justify-content:center;flex:none;
     min-width:18px;min-height:24px;padding:0 2px;border:0;border-radius:4px;
@@ -2063,6 +2066,10 @@
           <span class="colhead-title" id="rosterTitle">Agents</span>
           <span class="actions">
             <span class="tag roster-status" id="rosterTag" role="status" hidden></span>
+            <span class="oc-tray oc-tray--m roster-grouping" id="rosterGrouping" role="group" aria-label="Group agents">
+              <button class="oc-btn oc-btn--standard oc-btn--m" type="button" data-roster-grouping="machine" data-icon="monitor" aria-pressed="true" title="Group by machine" aria-label="Group by machine"></button>
+              <button class="oc-btn oc-btn--standard oc-btn--m" type="button" data-roster-grouping="team" data-icon="users" aria-pressed="false" title="Group by team" aria-label="Group by team"></button>
+            </span>
             <span class="oc-tray oc-tray--m" data-tray-select="independent">
               <button class="oc-btn oc-btn--standard oc-btn--m roster-select" id="rosterSearchBtn" type="button" aria-label="Find agents" title="Find agents" aria-expanded="false" aria-controls="rosterSearch" data-icon="search"></button>
               <button class="oc-btn oc-btn--standard oc-btn--m roster-select" id="rosterSelectBtn" type="button" aria-label="Select agents" title="Select agents" aria-pressed="false" aria-controls="rosterSelectLayer" data-icon="select"></button>
@@ -7912,6 +7919,7 @@ const rosterBulkReboot=document.getElementById('rosterBulkReboot');
 const rosterBulkRebootLabel=document.getElementById('rosterBulkRebootLabel');
 const rosterHead=document.getElementById('rosterHead');
 const rosterTitle=document.getElementById('rosterTitle');
+const rosterGroupingControl=document.getElementById('rosterGrouping');
 const newAgentBtn=document.getElementById('newAgentBtn');
 const rosterSelectLayer=document.getElementById('rosterSelectLayer');
 const rosterSelectHint=document.getElementById('rosterSelectHint');
@@ -7920,6 +7928,36 @@ const rosterPast=document.getElementById('rosterPast');
 const rosterPeriods=[...document.querySelectorAll('#rosterPeriods [data-period]')];
 const tiles=new Map();   // name -> tile element
 const PINNED_AGENT_KEY='oc-pinned-agents',ROSTER_FOLD_KEY='oc-roster-folds';
+const ROSTER_GROUPING_KEY='oc-settings-roster-grouping';
+function storedRosterGrouping(){
+  try{if(localStorage.getItem(ROSTER_GROUPING_KEY)==='team')return 'team';}catch(_){}
+  return 'machine';
+}
+let rosterGrouping=storedRosterGrouping();
+function paintRosterGrouping(){
+  for(const button of rosterGroupingControl.children){
+    setAttr(button,'aria-pressed',button.dataset.rosterGrouping===rosterGrouping);
+  }
+}
+function setRosterGrouping(grouping){
+  if(grouping===rosterGrouping)return;
+  rosterGrouping=grouping;
+  paintRosterGrouping();
+  if(grouping==='machine')renderPeerRoster(currentAgents);
+  applyRosterFilter(true);
+  syncRemoteRosterSelection();
+}
+rosterGroupingControl.addEventListener('click',event=>{
+  const button=event.target.closest('[data-roster-grouping]');
+  if(!button)return;
+  const grouping=button.dataset.rosterGrouping;
+  try{localStorage.setItem(ROSTER_GROUPING_KEY,grouping);}catch(_){}
+  setRosterGrouping(grouping);
+});
+window.addEventListener('storage',event=>{
+  if(event.key===ROSTER_GROUPING_KEY||event.key===null)setRosterGrouping(storedRosterGrouping());
+});
+paintRosterGrouping();
 function storedRosterNames(key){
   try{
     const names=JSON.parse(localStorage.getItem(key)||'[]');
@@ -8381,6 +8419,7 @@ function setRosterLayer(next){
   setAttr(rosterSearchBtn,'aria-expanded',String(search));
   setHidden(rosterCloseBtn,rosterLayer==='normal');
   setHidden(newAgentBtn,rosterLayer!=='normal');
+  setHidden(rosterGroupingControl,rosterLayer!=='normal');
   setText(rosterTitle,search?'Find':select?'Select':'Agents');
   rosterHead.classList.toggle('is-open',rosterLayer!=='normal');
   if(rosterLayer!=='normal'&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
@@ -8979,7 +9018,8 @@ function showAgentDetail(el){
   if(!a&&!peerDetail){hideAgentDetail(el,true);return;}
   const mini=isMiniDetailAnchor(el);
   if(mini&&(!el.isConnected||detailGraph.hasAttribute('hidden')))return;
-  if(!peerDetail&&(rosterEditor.isEditing(a.name)||el.matches('.filtered-out,.folded-out'))){hideAgentDetail(el);return;}
+  if((!peerDetail||!mini)&&(rosterEditor.isEditing(peerDetail?el.dataset.peerPartyKey:a.name)||
+      el.matches('.filtered-out,.folded-out'))){hideAgentDetail(el);return;}
   if(detailAnchor!==el)clearTimeout(detailHideTimer);
   detailAnchor=el;
   const row=peerDetail?null:rosterRowsByName.get(a.name);
@@ -9881,44 +9921,83 @@ function rosterParent(a){
   return a?.parent_state==='top'?'':a?.parent_state==='child'&&a.parent_agent
     ?a.parent_agent:lineageParent.get(a?.name)||'';
 }
-function rosterOrder(agents,reveal){
+function rosterOrder(agents,reveal,peerModel){
   const sorted=agents.slice().sort((a,b)=>activityOf(b)-activityOf(a)||a.name.localeCompare(b.name));
-  const names=new Set(sorted.map(a=>a.name)),children=new Map(),roots=[],pinned=[];
-  for(const a of sorted){
-    const parent=rosterParent(a);
-    if(pinnedAgents.has(a.name))pinned.push(a);
-    else if(!names.has(parent)||parent===a.name)roots.push(a);
+  const items=sorted.map(agent=>({
+    key:agent.name,agent,name:agent.name,element:tiles.get(agent.name),parent:rosterParent(agent),
+    pinned:pinnedAgents.has(agent.name),folded:foldedAgents.has(agent.name),
+    working:agent.running&&agent.act_state==='work',needsInput:agentNeedsYou(agent),
+  }));
+  if(peerModel){
+    // A qualified parent can cross machines. Legacy names are scoped to the
+    // agent's own machine and must not match a namesake on another machine.
+    const localMachine=peerModel.localMachine;
+    const localIds=[localMachine.id,localMachine.mail_instance_id];
+    const namesByMachine=new Map(),remoteLegacyNames=new Map();
+    const pair=(machine,name)=>JSON.stringify([machine,name]);
+    for(const item of items){
+      for(const id of [...localIds,item.agent.machine_id,item.agent.mail_instance_id]){
+        if(id)namesByMachine.set(pair(id,item.name),item.key);
+      }
+    }
+    for(const remote of peerModel.remoteAgents){
+      const agent=remote.raw,key=remote.partyKey;
+      items.push({
+        key,agent,name:remote.name,element:remote.teamRow,remote,
+        pinned:remote.pinned,folded:peerModel.teamFolds.has(remote.foldKey),
+        working:OrreryPeerAgents.isWorkingAgent(agent),needsInput:remoteAgentNeedsYou(agent),
+      });
+      for(const id of [remote.machineId,agent.machine_id,agent.mail_instance_id]){
+        if(id)namesByMachine.set(pair(id,remote.name),key);
+      }
+      const legacy=pair(remote.machineId,remote.name.toLowerCase());
+      if(!remoteLegacyNames.has(legacy))remoteLegacyNames.set(legacy,key);
+    }
+    for(const item of items){
+      const parent=item.agent.parent_party;
+      if(item.agent.parent_state!=='top'&&parent?.machine_id&&parent?.name){
+        item.parent=namesByMachine.get(pair(parent.machine_id,parent.name));
+      }else if(item.remote){
+        item.parent=remoteLegacyNames.get(pair(item.remote.machineId,item.remote.sameMachineParent));
+      }
+    }
+  }
+  const keys=new Set(items.map(item=>item.key)),children=new Map(),roots=[],pinned=[];
+  for(const item of items){
+    const {parent,key}=item;
+    if(item.pinned)pinned.push(item);
+    else if(!keys.has(parent)||parent===key)roots.push(item);
     else{
       if(!children.has(parent))children.set(parent,[]);
-      children.get(parent).push(a);
+      children.get(parent).push(item);
     }
   }
   const visited=new Set(),rows=[],recent=Date.now()-60000;
-  const visit=(a,depth,isPinned,hidden=false)=>{
-    if(visited.has(a.name))return null;
-    visited.add(a.name);
-    const folded=!reveal&&foldedAgents.has(a.name);
-    const row={name:a.name,depth,isPinned,hidden,index:rows.length};
+  const visit=(item,depth,isPinned,hidden=false)=>{
+    const {key,name,element,remote,agent,working,needsInput}=item;
+    if(visited.has(key))return null;
+    visited.add(key);
+    const folded=!reveal&&item.folded;
+    const row={name,element,remote,depth,isPinned,hidden,index:rows.length};
     rows.push(row);
     let activity=0,hasWorkingChild=false;
-    for(const child of children.get(a.name)||[]){
+    for(const child of children.get(key)||[]){
       const branch=visit(child,depth+1,isPinned,hidden||folded);
       if(!branch)continue;
       activity=Math.max(activity,branch.activity);
       hasWorkingChild||=branch.working;
     }
-    const ownWork=a.running&&a.act_state==='work';
     row.end=rows.length;
     row.folded=folded&&row.end>row.index+1;
     row.activity=activity;
     row.foldedWorking=row.folded&&hasWorkingChild;
-    const ownActivity=a.running&&(ownWork||activityOf(a)>recent)?1:0;
-    return {activity:Math.max(activity,agentNeedsYou(a)?2:ownActivity),working:ownWork||hasWorkingChild};
+    const ownActivity=agent.running&&(working||(remote?serverActivity(agent):activityOf(agent))>recent)?1:0;
+    return {activity:Math.max(activity,needsInput?2:ownActivity),working:working||hasWorkingChild};
   };
   for(const a of pinned)visit(a,0,true);
   for(const a of roots)visit(a,0,false);
   // A stale cycle can leave no root. Keep all affected agents selectable.
-  for(const a of sorted)visit(a,0,false);
+  for(const item of items)visit(item,0,false);
   return rows;
 }
 function paintRosterFold(el,row,reveal){
@@ -9944,19 +10023,22 @@ function paintRosterFold(el,row,reveal){
 }
 function reorderRoster(live,positions=null){
   const reveal=rosterSelectMode||needOnly||Boolean(normalizeSearchText(rosterFilter.value));
-  const want=rosterOrder(live.filter(agent=>tiles.has(agent.name)),reveal);
-  const current=[...rosterEl.querySelectorAll(':scope > .agent:not([data-peer-remote="1"])')];
-  const orderChanged=want.length!==current.length||want.some((row,i)=>row.name!==current[i].dataset.agent||
+  const peerModel=rosterGrouping==='team'?renderPeerRoster(live):null;
+  const byTeam=Boolean(peerModel?.active);
+  const want=rosterOrder(live.filter(agent=>tiles.has(agent.name)),reveal,byTeam?peerModel:null);
+  const current=[...rosterEl.querySelectorAll(byTeam?':scope > .agent:not(.spawn-pending)':
+    ':scope > .agent:not([data-peer-remote="1"])')];
+  const orderChanged=want.length!==current.length||want.some((row,i)=>row.element!==current[i]||
     row.depth!==Number(current[i].dataset.rosterDepth));
-  const foldChanged=want.some(row=>row.hidden!==tiles.get(row.name).classList.contains('folded-out'));
+  const foldChanged=want.some(row=>row.hidden!==row.element.classList.contains('folded-out'));
   if(orderChanged||foldChanged)positions??=railPositions(current,rosterEl);
   const focus=rosterEl.contains(document.activeElement)?document.activeElement:null;
   rosterRows=want;
-  rosterRowsByName=new Map(want.map(row=>[row.name,row]));
+  rosterRowsByName=new Map(want.filter(row=>!row.remote).map(row=>[row.name,row]));
   let next=rosterEl.firstElementChild;
   let placedRemotePins=false;
   for(const row of want){
-    if(!row.isPinned&&!placedRemotePins){
+    if(!byTeam&&!row.isPinned&&!placedRemotePins){
       placedRemotePins=true;
       if(orderChanged){
         for(const rPin of rosterEl.querySelectorAll(':scope > .agent[data-peer-remote="1"][data-pinned-branch]')){
@@ -9966,13 +10048,17 @@ function reorderRoster(live,positions=null){
         }
       }
     }
-    const {name,depth,isPinned,hidden}=row,el=tiles.get(name);
-    el.classList.toggle('folded-out',hidden);
-    el.toggleAttribute('data-folded-working',row.foldedWorking);
+    const {depth,isPinned,hidden,remote,element:el}=row;
     el.toggleAttribute('data-pinned-branch',isPinned);
-    paintRosterFold(el,row,reveal);
+    if(remote)OrreryPeerAgents.applyRowFoldState(el,{...row,agent:remote,descendantCount:row.end-row.index-1},reveal);
+    else{
+      el.classList.toggle('folded-out',hidden);
+      el.toggleAttribute('data-folded-working',row.foldedWorking);
+      paintRosterFold(el,row,reveal);
+    }
     if(orderChanged){
-      while(next&&next!==rosterPast&&(!next.classList.contains('agent')||(next.hasAttribute('data-peer-remote')&&next.hasAttribute('data-pinned-branch'))))next=next.nextElementSibling;
+      while(next&&next!==rosterPast&&(!next.classList.contains('agent')||
+        (!byTeam&&next.hasAttribute('data-peer-remote')&&next.hasAttribute('data-pinned-branch'))))next=next.nextElementSibling;
       setAttr(el,'data-roster-depth',depth);
       el.toggleAttribute('data-roster-child',depth>0);
       setBox(el,'--roster-indent',Math.min(depth,4)*15+'px');
@@ -9983,6 +10069,7 @@ function reorderRoster(live,positions=null){
   }
   if(orderChanged&&focus?.getClientRects().length&&focus!==document.activeElement)focus.focus({preventScroll:true});
   paintPinnedBoundary();
+  if(byTeam)syncRemoteRosterSelection();
   rosterEditor.reposition();
   if(detailAnchor&&(foldChanged||orderChanged))showAgentDetail(detailAnchor);
   if(positions){
@@ -10042,8 +10129,8 @@ function renderRoster(){
     }
   }
   if(detailAnchor)showAgentDetail(detailAnchor);
-  if(peerAgentsRenderer&&typeof peerAgentsRenderer.render==='function'){
-    peerAgentsRenderer.render({localAgents:agents,rosterEl,beforeNode:rosterPast,needOnly,reveal:needOnly});
+  if(rosterGrouping==='machine'){
+    renderPeerRoster(agents);
     paintPinnedBoundary();
   }
   document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:liveRosterAgents}}));
@@ -10539,6 +10626,7 @@ const PEER_MACHINE_SWATCHES=Object.freeze([
 ]);
 const peerMachinesHost=typeof document!=='undefined'&&typeof document.getElementById==='function'?document.getElementById('peerMachinesSettings'):null;
 let peerStyleState=null,peerStyleLoaded=false,peerStyleBusy=false,peerLatestSnapshot=null;
+let peerRoleEpoch=0;
 function parseHexColor(value){
   if(typeof value!=='string')return null;
   const trimmed=value.trim();
@@ -10930,7 +11018,9 @@ async function pollPeerSnapshot(){
     return;
   }
   try{
+    const roleEpoch=peerRoleEpoch;
     const response=await fetch('/telemetry/peer-snapshot',{cache:'no-store'});
+    if(roleEpoch!==peerRoleEpoch)return false;
     if(response.status===404){
       if(peerSnapshotConfigState!=='configured'){
         peerSnapshotConfigState='unconfigured';
@@ -10952,6 +11042,7 @@ async function pollPeerSnapshot(){
     }
     if(!response.ok)return false;
     const data=await response.json();
+    if(roleEpoch!==peerRoleEpoch)return false;
     if(data&&data.configured===true){
       peerSnapshotConfigState='configured';
       peerLatestSnapshot=data;
@@ -11827,13 +11918,59 @@ syncPeerPreviewAttr();
 function syncPeerAgentsRoster(localList){
   syncPeerPreviewAttr();
   syncLocalMachineColorVars();
-  if(peerAgentsRenderer&&typeof peerAgentsRenderer.render==='function'){
-    const locals=Array.isArray(localList)?localList:currentAgents;
-    peerAgentsRenderer.render({localAgents:locals,rosterEl,beforeNode:rosterPast,needOnly,reveal:needOnly});
+  if(rosterGrouping==='team')reorderRoster(currentAgents);
+  else if(peerAgentsRenderer){
+    renderPeerRoster(Array.isArray(localList)?localList:currentAgents);
     paintPinnedBoundary();
     syncRemoteRosterSelection();
+    rosterEditor.reposition();
   }
   refreshOpenRemoteTabsFromSnapshot();
+}
+function renderPeerRoster(localAgents){
+  rosterEditor.rememberFocus();
+  return peerAgentsRenderer?.render({
+    localAgents,rosterEl,beforeNode:rosterPast,needOnly,reveal:needOnly,
+    groupByTeam:rosterGrouping==='team',onTeamFoldChange:()=>reorderRoster(currentAgents),
+  });
+}
+function peerRosterAgent(key){
+  const fixture=window.OrreryPeerFixture;
+  return fixture?.visibleSnapshot()?.agents?.find(agent=>
+    agent.isLocal===false&&fixture.partyKey(agent)===key);
+}
+async function savePeerRosterRole(key,payload){
+  const agent=peerRosterAgent(key);
+  const fixture=window.OrreryPeerFixture;
+  const snapshot=peerLatestSnapshot;
+  const machine=snapshot?.machines?.find(m=>m.id===agent?.machine_id||m.mail_instance_id===agent?.machine_id);
+  const peerId=agent?.peer_id||machine?.peer_id;
+  if(!agent||agent.synthetic!==false||!peerId)throw new Error('Role editing is unavailable for this agent');
+  const response=await fetch('/telemetry/peer-relay/'+encodeURIComponent(peerId)+'/api/agent-role',{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),
+  });
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok||result.ok!==true)throw new Error(result.error||'Could not save role');
+  if(!peerLatestSnapshot?.agents)return;
+  peerRoleEpoch++;
+  peerLatestSnapshot={
+    ...peerLatestSnapshot,
+    agents:peerLatestSnapshot.agents.map(row=>{
+      if(fixture.partyKey(row)!==key)return row;
+      const annot={...(result.annot||row.annot)};
+      if(payload.role)annot.role=result.annot?.role??payload.role;
+      else delete annot.role;
+      return {...row,annot,role:annot.role||''};
+    }),
+  };
+  fixture.setLiveSnapshot(peerLatestSnapshot);
+}
+function bindPeerRosterRoleEditor(row,agent,displayName){
+  rosterEditor.bindTile(row,agent.name,{
+    key:agent.partyKey,label:displayName+' · '+OrreryDemo.mask(agent.machineName),roleOnly:true,
+    getAgent:()=>peerRosterAgent(agent.partyKey),
+    save:payload=>savePeerRosterRole(agent.partyKey,payload),
+  });
 }
 function togglePeerPinned(key,displayLabel){
   if(rosterSelectMode)return false;
@@ -11879,6 +12016,7 @@ document.addEventListener('oc:peer-preview-changed',()=>{
 });
 document.addEventListener('oc:prefs-changed',event=>{
   const keys=event.detail&&event.detail.keys;
+  if(!keys||keys.includes(ROSTER_GROUPING_KEY))setRosterGrouping(storedRosterGrouping());
   if(!keys||keys.some(k=>String(k).startsWith('oc-settings-peer-'))){
     syncPeerAgentsRoster();
     syncTelemetryPhysicsPanel();
@@ -11947,12 +12085,11 @@ window.OC=Object.freeze({
     openMailForParty:party=>openPeerMailForParty(party),
     composeMailToParty:(party,options)=>composePeerMailToParty(party,options),
     bindPeerAgentDetail:(el,model)=>bindPeerAgentDetail(el,model),
+    copyRosterName:(name,event)=>handleNameCopy(name,event),
+    bindRosterRoleEditor:(row,agent,name)=>bindPeerRosterRoleEditor(row,agent,name),
     registerAgentsRenderer:renderer=>{
       peerAgentsRenderer=renderer||null;
-      if(peerAgentsRenderer&&typeof peerAgentsRenderer.render==='function'){
-        peerAgentsRenderer.render({localAgents:currentAgents,rosterEl,beforeNode:rosterPast,needOnly,reveal:needOnly});
-        paintPinnedBoundary();
-      }
+      if(peerAgentsRenderer)syncPeerAgentsRoster();
     },
   }),
 });

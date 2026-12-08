@@ -178,6 +178,9 @@ def test_peer_relay_backend_proxy_allowlist_headers_binary_and_errors(monkeypatc
             return web.json_response({"ok": True, "text": "remote pane line 1\nremote pane line 2"})
         if tail in {"view/terminal/commit", "view/terminal/steer"}:
             return web.json_response({"ok": True, "state": "accepted"})
+        if tail == "api/agent-role":
+            role = json.loads(body)["role"]
+            return web.json_response({"ok": True, "annot": {"role": role}})
         if tail in {"view/terminal/file", "view/terminal/image"}:
             return web.json_response({"ok": True, "path": "./.orrery-input-files/abc123.txt"})
         return web.json_response({"ok": True, "tail": tail})
@@ -220,6 +223,18 @@ def test_peer_relay_backend_proxy_allowlist_headers_binary_and_errors(monkeypatc
                     json={"name": "Alpha", "document": tok, "target": "notes.md"},
                 ) as resp:
                     assert resp.status == 200
+
+                # Only the dedicated peer role POST is proxied to the dashboard.
+                payload = {"name": "Alpha", "role": "Reviewer"}
+                async with client.post("/telemetry/peer-relay/host-b/api/agent-role", json=payload) as resp:
+                    assert resp.status == 200
+                    assert (await resp.json())["annot"] == {"role": "Reviewer"}
+                    assert recorded[-1]["machine"] == "host-b"
+                    assert json.loads(recorded[-1]["body"]) == payload
+                async with client.get("/telemetry/peer-relay/host-b/api/agent-role") as resp:
+                    assert resp.status == 404
+                async with client.post("/telemetry/peer-relay/host-b/api/annotate", json=payload) as resp:
+                    assert resp.status == 404
 
                 # Binary PNG portrait (no hi=1)
                 async with client.get("/telemetry/peer-relay/host-b/view/portrait?name=Alpha") as resp:
@@ -1001,22 +1016,25 @@ def test_cockpit_e2e_remote_tab_reader_terminal_commit_steer_attachments_and_off
         assert steer_reqs[-1]["mobile_steer"] == "1"
         assert steer_reqs[-1]["body"]["text"] == "Steer this turn"
 
-        # 5. Mail envelope button on remote card still opens Mail (never breaks Mail action)
-        mail_check = cdp.eval(
+        # 5. Copy uses the remote address and leaves the current tab active.
+        copy_check = cdp.eval(
             """(async () => {
-              let opened = null;
-              document.addEventListener('oc:peer-open-mail', e => { opened = e.detail?.party; }, { once: true });
-              const btn = document.querySelector('[data-peer-remote="1"][data-peer-party-key="v1:inst-b:3"] [data-peer-action="mail_open"]');
-              btn.click();
-              await new Promise(r => setTimeout(r, 60));
+              let copied = null;
+              Object.defineProperty(navigator,'clipboard',{configurable:true,
+                value:{writeText:async value=>{copied=value;}}});
+              const row = document.querySelector('[data-peer-remote="1"][data-peer-party-key="v1:inst-b:3"]');
+              row.querySelector('.name-copy').click();
+              await Promise.resolve();
               return {
-                openedAgent: opened?.agent_id,
+                copied,
+                hasMailButton: Boolean(row.querySelector('[data-peer-action]')),
                 activeStill: window.OC.activeAgent(),
               };
             })()"""
         )
-        assert mail_check["openedAgent"] == "3"
-        assert mail_check["activeStill"] == "Alpha@host-b"
+        assert copy_check == {
+            "copied": "Beta@host-b", "hasMailButton": False, "activeStill": "Alpha@host-b",
+        }
 
         # 6. Offline / 503 handling: set relay offline, verify notice renders without crashing
         relay_state["offline_host_b"] = True
