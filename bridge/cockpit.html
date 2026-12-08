@@ -4998,12 +4998,12 @@ function syncPaneVisibilityState(p,isVisible){
   p._readerCovered=covered;
   const activelyShown=isVisible&&!covered;
   installPaneRenderPauseHooks(p);
-  p._renderPaused=!activelyShown;
+  p._renderPaused=covered;
   if(p.term&&p.term.options&&p.term.options.cursorBlink!==activelyShown){
     p.term.options.cursorBlink=activelyShown;
   }
   const core=p.term&&p.term._core;
-  if(!activelyShown){
+  if(covered){
     if(core&&core.viewport&&core.viewport._refreshAnimationFrame!=null){
       cancelAnimationFrame(core.viewport._refreshAnimationFrame);
       core.viewport._refreshAnimationFrame=null;
@@ -5012,7 +5012,7 @@ function syncPaneVisibilityState(p,isVisible){
     paintPaneBottomJump(p);
     return;
   }
-  if(p._queuedOutput)flushQueuedPaneOutput(p);
+  if(isVisible&&p._queuedOutput)flushQueuedPaneOutput(p);
   if(wasPaused||wasCovered||p._viewportNeedsSync||p._renderNeedsFullRefresh){
     const needSync=Boolean(wasPaused||wasCovered||p._viewportNeedsSync);
     p._viewportNeedsSync=false;
