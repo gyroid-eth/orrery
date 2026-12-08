@@ -336,7 +336,7 @@ def test_peer_relay_backend_proxy_allowlist_headers_binary_and_errors(monkeypatc
                     ("POST", "/telemetry/peer-relay/host-b/view/spawn/status"),
                     ("GET", "/telemetry/peer-relay/host-b/view/push"),
                     ("POST", "/telemetry/peer-relay/host-b/view/push-notify"),
-                    ("POST", "/telemetry/peer-relay/host-b/view/terminal/session"),
+                    ("GET", "/telemetry/peer-relay/host-b/view/terminal/session"),
                     ("GET", "/telemetry/peer-relay/host-b/../api/kill"),
                     ("GET", "/telemetry/peer-relay/host-b/%2e%2e/api/kill"),
                     ("GET", "/telemetry/peer-relay/host-b/view//conversation"),

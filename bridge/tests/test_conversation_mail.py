@@ -428,6 +428,8 @@ const selectAgent = () => {{}};
 const activeSession = () => '';
 const conversationView = {{ open() {{}} }};
 const jumpToSessionTarget = () => {{}};
+// No peer agent matches these names, so they keep the unlinked remote style.
+const peerAgentForDisplayName = () => null;
 {configure_fn}
 window.OrreryPeerFixture = {{
   getSnapshot: () => ({{
