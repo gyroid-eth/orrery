@@ -1,8 +1,8 @@
 # Dashboard
 
-![Telemetry DECK lists agents with their status, model, and task](../images/telemetry/images/deck_growing.png)
+![Telemetry NETWORK showing agents with their status, parent-child links, and Mail edges](../images/net_growing.png)
 
-Use DECK to see agent status, and NETWORK to follow agent families and Mail.
+Use NETWORK to see agent status, parent-child relationships, and Mail traffic in one graph (`?view=deck` also opens NETWORK).
 
 > 日本語版: [dashboard.md](../dashboard.md)
 
@@ -18,16 +18,16 @@ Here, ORRERY Mail / mail watcher means the mechanism for messages among agents i
 
 | Goal | Shortest path |
 | --- | --- |
-| See agents currently running | Open [DECK](#deck) and inspect the cards under `ACTIVE AGENTS`. Click a card to see its task, live state, History, Output, and terminal actions together. |
-| See parent-child relationships | Switch to [NETWORK](#network). Spawn edges connect parents and children; click a node for its detail panel. |
+| See agents currently running | Open [NETWORK](#network) and inspect nodes on the graph. Click a node to see its task, live state, History, Output, and terminal actions together in its detail panel. |
+| See parent-child relationships | Follow spawn edges in [NETWORK](#network). Click a node for its detail panel. |
 | Read what agents said to each other | Click a communication edge in NETWORK. The right-side mail drawer displays subject, importance, time, and body between those two agents. Without [mail configuration](#edges-and-mail), it shows `NOT CONFIGURED`. |
 | Operate several agents together | Enable `Select` above NETWORK, then click nodes or drag a rectangle over empty space. The bottom action bar offers `Exit N` for running / finished agents and `Replay N` for two or more. EXIT requires pressing the same button twice. |
-| Resume a finished agent | For tmux-based Claude / Codex CLI agents, show past agents with DECK history `30d` / `all` or NETWORK `ALL`. Restore from a card marked `RESUME READY`, or from `RESUME · VERIFY` on an older Claude row. For the latter, one `VERIFY & RESUME` click in the detail panel performs verification and continues through resume. NETWORK `Select` counts only pre-verified gone / retired nodes whose `resume_capability` is `ready` in `Resume N`. Resume requires a verified transcript, original cwd, corresponding CLI, and owner credential. Opening a window also requires a terminal adapter; a Codex child additionally requires provenance, formal registration, a credential, and restorable configuration. |
-| See finished agents | Set NETWORK's time window to `ALL` or switch DECK history to `7d` / `30d` / `all`. The default `live` shows only running and finished sessions; `7d` / `30d` add `gone` / `retired` cards active in that period, and `all` lists every agent ever registered. See also [After a child completes](#after-a-child-completes). |
+| Resume a finished agent | For tmux-based Claude / Codex CLI agents, show past agents with NETWORK `ALL`. Click a node and choose `RESUME` in its detail panel—or for an older Claude row, one `VERIFY & RESUME` click performs verification and continues through resume. NETWORK `Select` counts only pre-verified gone / retired nodes whose `resume_capability` is `ready` in `Resume N`. Resume requires a verified transcript, original cwd, corresponding CLI, and owner credential. Opening a window also requires a terminal adapter; a Codex child additionally requires provenance, formal registration, a credential, and restorable configuration. |
+| See finished agents | Set NETWORK's time window to `ALL` to show registered `gone` / `retired` nodes alongside active ones. See also [After a child completes](#after-a-child-completes). |
 
-NETWORK may omit nodes outside its selected time window. Absence from the current graph alone does not mean task failure; check `ALL`, DECK history `all`, and the completion report delivered to the parent.
+NETWORK may omit nodes outside its selected time window. Absence from the current graph alone does not mean task failure; check `ALL` and the completion report delivered to the parent.
 
-## DECK
+## Status, alerts, and actions
 
 ### Parent notifications for human input (legacy)
 
@@ -37,7 +37,7 @@ Each screen is reported once. After the dashboard sees normal work or the ordina
 
 ### Provider-stop notifications (legacy)
 
-The dashboard displays `MODEL CAPACITY` on DECK and `CAPACITY` on NETWORK when a running Codex CLI is waiting after `Selected model is at capacity. Please try a different model.` A background worker checks approximately every five seconds even with no browser open, confirms two distinct captures, and sends one ORRERY Mail notice to the child's verified `PARENT_AGENT`. The sender is the existing child identity; the message identifies itself as telemetry's automatic observation and includes the time in JST and the error line. It never resumes the child, changes models, or sends pane keystrokes.
+The dashboard displays `CAPACITY` on NETWORK when a running Codex CLI is waiting after `Selected model is at capacity. Please try a different model.` A background worker checks approximately every five seconds even with no browser open, confirms two distinct captures, and sends one ORRERY Mail notice to the child's verified `PARENT_AGENT`. The sender is the existing child identity; the message identifies itself as telemetry's automatic observation and includes the time in JST and the error line. It never resumes the child, changes models, or sends pane keystrokes.
 
 `AGENTSTACK_RUNTIME_DIR/provider-stalls.json` preserves each episode across dashboard restarts. Observed work rearms notification. A new stop can also be detected without observing work when the same pane proves an append of "previous stop → newly submitted input → new capacity error." A second distinct capture must confirm the same input/error boundary before one notice is sent. An unsubmitted composer, Mail delivery records alone, repainting the same error, or footer/width changes alone do not trigger another notice.
 
@@ -56,54 +56,32 @@ The state file starts with the first capacity candidate and is saved only when s
 Capture ordering survives state transitions and work observations, so delayed older captures cannot confirm or clear newer transitions. Replaced generations expire after seven unobserved days; definitively absent sessions expire after thirty. An unavailable tmux inventory retains the record. Only recognized fixed Mail refusals that establish rejection before acceptance (argument validation, contact policy, sender authentication), or JSON-RPC request errors before execution, are `failed`. A tool error can also follow a database commit, so internal errors and unrecognized refusal messages remain `delivery_unknown`. Neither is automatically retried.
 
 
-DECK opens first. **One card represents one agent**, so you can inspect who is doing what and whether each agent is stopped waiting for input.
+The dashboard opens directly in NETWORK. The screenshots on this page are real screens from an isolated demo environment. Every agent name, task, mail message, and transcript is fictional and does not represent real work.
 
-In the following image, the top counter and card area both show three agents. The counter is the total; each card shows an individual state.
+### Separating header counters from node states
 
-The screenshots on this page are real screens from an isolated demo environment. Every agent name, task, mail message, and transcript is fictional and does not represent real work.
+The header numbers are a **tally** of each agent's live state.
 
-### Reading a card from top to bottom
-
-| Display | Interpretation |
-| --- | --- |
-| `GPT-6.1-Sol`, `SONNET 5`, etc. under the name | Current model. `◷ 200K` or `◷ 1M`, when present, is the model's total working-memory capacity. |
-| Thin line below the model | **Context remaining**. Longer means more room; below 20% it becomes redder. It is absent when telemetry cannot be obtained. |
-| Black strip | Current terminal display, useful for judging whether the agent is working or waiting. |
-| `ORD` | Most recent instruction assigned to the agent. |
-| `RX` | Most recent instruction received through ORRERY Mail, with sender, subject, and importance. The row is absent before any mail arrives. |
-| `● ONLINE` | The agent process is running. **This does not necessarily mean it is currently making progress.** |
-| Top-right state | Yellow duration (or `WORKING` when unavailable) indicates the provider's reported or observed work state; faint `LAST …` indicates waiting for input; `?` and `APPROVAL` mean human intervention is required. |
-| Footer `LAST EVENT` | Age of the last recorded event. It can stay old during a long tool run and does not mean the agent stopped. An unknown time remains `—`. |
-| `↩ EXIT` | Send graceful `/exit` to a running agent. Press twice to confirm. |
-
-`NO LIVE SUMMARY` means no display summary is available; it does not classify the agent as waiting or stopped. Read the separate top-right state. Codex App registering also retains its existing work classification; this does not guarantee progress.
-
-As the team grows, compare `ORD` on each card with `RX` to see the assignment and the last incoming message.
-
-### Separating header counters from card states
-
-The header numbers are a **tally** of the states each card shows in its top-right corner and border.
-
-| Item | What it counts | On the card |
+| Item | What it counts | In NETWORK |
 | --- | --- | --- |
-| `NEED YOU` | Agents waiting on a human: pending approval (`APPROVAL`) or asking a question (`?`) | red border, or `?` |
-| `WORKING` | Agents with a turn in progress | amber LED and duration (or `WORKING` when unavailable) |
-| `WAITING` | Agents at the prompt, free to take work | `LAST 1M41S` |
+| `NEED YOU` | Agents waiting on a human: pending approval (`!`) or asking a question (`?`) | red ring with `!`, or cyan ring with `?` |
+| `WORKING` | Agents with a turn in progress | orbiting motion ring outside the context arc |
+| `WAITING` | Agents at the prompt, free to take work | static node (context arc only) |
 
 In a narrow Codex pane, a current `Working` / `Thinking` line ending in `…` still indicates work. Elapsed time includes only readable units and is absent when unreadable. Historical status lines superseded by a later reply or completion marker, and quoted examples, do not establish current work.
 
 Work also remains current while Codex shows queued follow-up inputs (`Queued follow-up inputs`) between the current `Working` line and the input box; a queue alone never indicates work. A footer whose model display name separates the variant with a space, such as `GPT-6.1 Terra max`, is recognized as the input footer, and the model is shown as `GPT-6.1-Terra`.
 
-`NEED YOU` appears only while such agents exist; clicking it narrows the DECK to them (click again to restore). An agent whose process has stopped and returned to the shell is in none of these counts; its card says `○ SHELL`. The total of active agents is in the sector heading, `ACTIVE AGENTS [ 29 ]`.
+`NEED YOU` appears only while such agents exist. An agent whose process has stopped and returned to the shell is in none of these counts.
 
-**Decide where the next task goes from the header (WAITING and LEFT); read what each agent is doing from its card.**
+**Decide where the next task goes from the header (WAITING and LEFT); read what each agent is doing from its NETWORK node and detail panel.**
 
 ### Usage left (LEFT)
 
-The header's `LEFT` is separate from each card's context remaining: it is **what is left of the provider account's usage limits**. It exists to answer "where do I send the next task" when several providers run side by side, and shows each provider's logo with its remaining %. Clicking opens a dial per window the provider returned (5h, 7d, a model-specific cap, …) with the next reset time. Each window carries its source and observation time. When an account refresh fails, the last known window list is retained: the popover says `DEGRADED` while that full list remains, and says `PARTIAL` only when no previous account values exist and windows are actually missing.
+The header's `LEFT` is separate from each node's context remaining: it is **what is left of the provider account's usage limits**. It exists to answer "where do I send the next task" when several providers run side by side, and shows each provider's logo with its remaining %. Clicking opens a dial per window the provider returned (5h, 7d, a model-specific cap, …) with the next reset time. Each window carries its source and observation time. When an account refresh fails, the last known window list is retained: the popover says `DEGRADED` while that full list remains, and says `PARTIAL` only when no previous account values exist and windows are actually missing.
 
 - The number is the ordinary window with the least remaining; it turns amber at 50% and below and alert at 20% and below
-- Which providers appear is chosen under USAGE in SETTINGS (NETWORK tab). A hidden provider leaves both the pill and the expanded view. The choice stays in this browser only
+- Which providers appear is chosen under USAGE in SETTINGS (at the right end of the header). A hidden provider leaves both the pill and the expanded view. The choice stays in this browser only
 - Windows the provider did not return are not shown. An account without a 5h window gets no 5h dial
 - A provider that could not be read shows `WAITING FOR UPDATE` and the reason in words. An old number is labelled `previous value`, with its source and observation time; it is not presented as a current upper bound
 - A previous value is retained until the earlier of 30 minutes after its last successful observation or that window's reset time. Afterward the window name and last-observed time remain, but its current value is `unknown` and no number or remaining ring is drawn. Reaching reset never invents a return to 100%
@@ -124,18 +102,20 @@ Reading usage sends one authenticated GET to Anthropic's usage endpoint and noth
 
 ### Do not miss human intervention
 
-![In DECK, a question mark marks a question and an APPROVAL badge with a red border marks an approval. The header counts both under NEED YOU](../images/telemetry/images/deck_humanloop.png)
+In NETWORK, nodes waiting on a human are always drawn on top, marked with `?` for a question or `!` for an approval.
+
+![In NETWORK, nodes waiting for a human are drawn on top with ? for a question and ! for an approval, and the header counts both under NEED YOU](../images/net_humanloop.png)
 
 | Signal | Meaning | How to clear it |
 | --- | --- | --- |
 | `?` | The agent stopped to ask the user a question. | Enter a choice or answer in the terminal. |
-| Red `APPROVAL` border | The agent is waiting for permission approval. | Approve or reject in the terminal. |
+| `!` | The agent is waiting for permission approval. | Approve or reject in the terminal. |
 
-Neither progresses until cleared. The process remains alive, so the image still says `RUNNING 12`. This is why header counts and card states must be read separately.
+Neither progresses until cleared. The process remains alive, so it remains counted as running. This is why header counts and node states must be read separately.
 
 ### Opening the corresponding terminal
 
-Click a card to open its detail panel. For a tmux-based Claude / Codex CLI agent, click `OPEN TMUX` at the panel's upper right to raise an existing terminal or open a new one and attach. After clicking a node in NETWORK, the same procedure applies.
+Click a node in NETWORK to open its detail panel. For a tmux-based Claude / Codex CLI agent, click `OPEN TMUX` (or `OPEN IN COCKPIT` when embedded) at the panel's upper right to raise an existing terminal or open a new one and attach.
 
 ### Categories
 
@@ -147,15 +127,9 @@ Click a card to open its detail panel. For a tmux-based Claude / Codex CLI agent
 
 Running is not inferred from mail `last_active` alone. tmux process, pane state, and session state are combined so past sessions are not misreported as currently running.
 
-### Search
+### Detail panel and actions
 
-Top-bar `FILTER · name / task` searches not only names but also **task descriptions, live pane titles, and the subject and sender of the last received instruction**. If you remember what an agent did, you can find it without remembering its name.
-
-With the default history `live` only running and finished agents appear. Switching to `7d` / `30d` / `all` adds `gone` / `retired` agents active in that range, supporting the pattern of **finding a finished agent through search and resuming it**. This preserves a counterpart with old context for later restart; see “Resume a finished agent” under [Find an action](#find-an-action) for procedure and [After a child completes](#after-a-child-completes) for appearance.
-
-Cards and the detail panel display the backend's `resume_capability`. When a finished Claude row has neither an exact session index nor a confirmed cache entry matching the transcript-directory mtime, display polling returns `verification_required` (`RESUME · VERIFY`) instead of reading thousands of transcripts. One `VERIFY & RESUME` click makes `/api/jump` perform the full check and continue through resume if it becomes `ready`. The confirmed result is reused by display polling until the directory mtime changes. NETWORK bulk resume still includes only `ready` rows. Other non-`ready` reasons change the detail action to `RESUME UNAVAILABLE` and name a fixed reason such as `NO HISTORY`, `PROVENANCE MISSING`, `CREDENTIAL MISSING`, `RETENTION EXPIRED`, or `PURGED`. A new Codex child's bound receipt keeps non-secret child provenance after cleanup, and valid private state / credentials within the retention window make it `ready`. A top-level Codex started by the product, such as through `cx` / `agent-start-codex`, records `launch_origin: standalone`; after its private owner credential is verified, it resumes through the pre-existing path without child retention or child-home rebuilding. Rows from before provenance was recorded, and product-external rows whose origin is unknown, remain closed as `provenance_missing` rather than being guessed from a name or transcript. `/api/jump` repeats the same check immediately before acting, so a stale page or direct API call cannot bypass the gate.
-
-### Card actions
+The detail panel displays the backend's `resume_capability`. When a finished Claude row has neither an exact session index nor a confirmed cache entry matching the transcript-directory mtime, display polling returns `verification_required` (`RESUME · VERIFY`) instead of reading thousands of transcripts. One `VERIFY & RESUME` click makes `/api/jump` perform the full check and continue through resume if it becomes `ready`. The confirmed result is reused by display polling until the directory mtime changes. NETWORK bulk resume still includes only `ready` rows. Other non-`ready` reasons change the detail action to `RESUME UNAVAILABLE` and name a fixed reason such as `NO HISTORY`, `PROVENANCE MISSING`, `CREDENTIAL MISSING`, `RETENTION EXPIRED`, or `PURGED`. A new Codex child's bound receipt keeps non-secret child provenance after cleanup, and valid private state / credentials within the retention window make it `ready`. A top-level Codex started by the product, such as through `cx` / `agent-start-codex`, records `launch_origin: standalone`; after its private owner credential is verified, it resumes through the pre-existing path without child retention or child-home rebuilding. Rows from before provenance was recorded, and product-external rows whose origin is unknown, remain closed as `provenance_missing` rather than being guessed from a name or transcript. `/api/jump` repeats the same check immediately before acting, so a stale page or direct API call cannot bypass the gate.
 
 - History panel: Claude / Codex transcript
 - Output panel: `LOG_*.md` and artifacts under the project or configured roots
@@ -173,9 +147,7 @@ In a normal completion flow, a child started by `/delegate` sends an ORRERY Mail
 
 `RESUME READY` during the retention window does not restore the old home. The dashboard creates a new home / proxy from the current source Codex home and saved profile, completes credential-backed registration and a fresh binding expectation, then un-retires the identity immediately before Codex exec. An expired or explicitly purged entry fails closed with its fixed reason. Hourly maintenance removes expired private material while the dashboard is running, so physical deletion can wait until the next start if the dashboard is stopped.
 
-Thus a completed child's card disappears from the normal DECK view, but this is not a failure. History `30d` displays `gone` / `retired` agents from the last 30 days and `all` displays every period. When a search comes up empty, the empty state names the range it searched and links to the next wider one.
-
-NETWORK overlays current runtime state with the selected time window. Completion or retirement alone does not hide a node immediately, but when last activity leaves the window, the child node and connected spawn / mail edges disappear. Absence from the current window alone does not mean task failure. Use NETWORK `ALL` for history and DECK history (`30d` / `all`) for an individual final state.
+NETWORK overlays current runtime state with the selected time window. Completion or retirement alone does not hide a node immediately, but when last activity leaves the window, the child node and connected spawn / mail edges disappear. Absence from the current window alone does not mean task failure. Switch NETWORK's time window to `ALL` to inspect history and completed agents.
 
 ## Output / deliverables
 
@@ -369,8 +341,8 @@ frame.contentWindow.postMessage({type: "net-pause"}, location.origin);
 frame.contentWindow.postMessage({type: "net-resume"}, location.origin);
 ```
 
-- `net-pause`: stop DECK / NETWORK / mail-health polling
-- `net-resume`: restart polling and immediately refresh the current view
+- `net-pause`: stop NETWORK / mail-health polling and graph animations
+- `net-resume`: restart polling and immediately refresh NETWORK
 
 This contract prevents a hidden iframe from continuing to poll tmux / SQLite. Only same-origin messages are accepted.
 
@@ -478,7 +450,7 @@ Codex App snapshots and Desktop session metadata do not prove that the provider 
 
 Shared browser controllers own capability, Lock, Mail display and registration recovery. Lock invalidates outstanding requests and image object URLs. Extensions granted access to the page can read sessionStorage: use a trusted browser profile. Lock clears the page session, rather than revoking the server capability.
 
-Network and Deck show the same activity without a Mail viewpoint. Confirmed absence is NOT RUNNING; unavailable evidence is ACTIVITY UNKNOWN. Parent/child colours describe direct relationships, so a retired ancestor does not hide a grandchild’s direct parent.
+NETWORK shows the same activity without a Mail viewpoint. Confirmed absence is NOT RUNNING; unavailable evidence is ACTIVITY UNKNOWN. Parent/child colours describe direct relationships, so a retired ancestor does not hide a grandchild’s direct parent.
 
 <a id="global-runtime-proof"></a>
 ### Checking supported capabilities

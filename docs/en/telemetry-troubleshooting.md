@@ -106,7 +106,7 @@ export AGENTSTACK_PROJECT_KEY=/absolute/project/path
 ./scripts/install.sh
 ```
 
-DECK tmux state remains visible without this configuration. It is an intentional degraded mode where only mail edges, history / replay, and spawn are unavailable. Output still searches the cwd / Git-root `logs/` fallback.
+NETWORK tmux state remains visible without this configuration. It is an intentional degraded mode where only mail edges, history / replay, and spawn are unavailable. Output still searches the cwd / Git-root `logs/` fallback.
 
 ## `ORRERY instruction migration: N notices` appears at startup
 
@@ -387,7 +387,6 @@ The missing portrait is not a defect; it is **the only visual clue for recognizi
 
 Because expecting people to infer the problem from a missing face is too weak, **the requested name itself appears on screen**.
 
-- **DECK**: `↯ asked for <requested name>` below the name
 - **NETWORK**: the agent's name label turns amber, and hover says `requested <requested name>, registered as <actual name>`
 
 The record is `$AGENTSTACK_RUNTIME_DIR/name-substitutions.json` and is written only when registration substitutes a name.

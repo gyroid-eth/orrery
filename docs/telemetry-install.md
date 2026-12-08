@@ -1,6 +1,6 @@
 # インストール
 
-![単体導入後の Telemetry の DECK](images/telemetry/images/deck_growing.png)
+![単体導入後の Telemetry の NETWORK](images/net_growing.png)
 
 > English version: [install.en.md](en/telemetry-install.md)
 

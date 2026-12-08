@@ -141,7 +141,7 @@ origin にパス・認証情報・query・fragment・wildcard は書けません
 
 **instance scope**（新しい方式）では Mail は単一の共有インスタンスとして動作します。**project scope**（古い方式）で `AGENTSTACK_PROJECT_KEY` と `AGENTSTACK_VAULT` の両方が未設定でも次は動きます。
 
-- DECK の tmux state
+- NETWORK の tmux state
 - terminal open / local capture
 - local annotation
 - bundled portrait
@@ -329,7 +329,7 @@ namespace を使います。この分離は namespace の選択を変えず、in
 
 | 環境変数 | 既定値 | 意味 |
 | --- | --- | --- |
-| `AGENTSTACK_AUTO_OPEN_CHILD` | `1` | Claude / Codex child の起動後に OS terminal を自動表示する。`0` で自動表示だけを止める。tmux session と Deck の Open tmux は常に独立 |
+| `AGENTSTACK_AUTO_OPEN_CHILD` | `1` | Claude / Codex child の起動後に OS terminal を自動表示する。`0` で自動表示だけを止める。tmux session と詳細パネルの Open tmux は常に独立 |
 | `AGENTSTACK_FOCUS_CHILD` | 未設定 | 自動表示が有効な場合、`1` で前面に出す。単独では自動表示を有効にしない |
 | `AGENTSTACK_STRICT_AGENT_NAMES` | 未設定 | `1` で off-list な child 名を警告ではなくエラーにする |
 | `AGENTSTACK_MONITOR_DANGER_CHECK` | `0` | `1` で monitor の危険コマンド検知を有効にする。既定は passive |
@@ -366,7 +366,7 @@ worktree root を変える場合は、たとえば `AGENTSTACK_WORKTREE_ROOT=/sr
 
 `AGENTSTACK_TERMINAL=auto` は利用可能な OS terminal を選び、child window を背面で開きます。自動表示を既定にしているのは意図的です。dashboard を持たない導入直後の利用者や、ターミナルだけで使う利用者にも child が起動したことを見せるためで、自動表示を止めると正常な spawn が「何も起きなかった」ように見えます。
 
-常用の dashboard から child を見る環境では、`AGENTSTACK_AUTO_OPEN_CHILD=0` で自動表示だけを止められます。child は引き続き独立した detached tmux session で動き、必要なときだけ Deck の Open tmux から開けます。`AGENTSTACK_TERMINAL=none` は手動の Open tmux も無効にするので、自動表示だけを止める用途には使いません。headless host では従来どおり `none` を使えます。
+常用の dashboard から child を見る環境では、`AGENTSTACK_AUTO_OPEN_CHILD=0` で自動表示だけを止められます。child は引き続き独立した detached tmux session で動き、必要なときだけ詳細パネルの Open tmux から開けます。`AGENTSTACK_TERMINAL=none` は手動の Open tmux も無効にするので、自動表示だけを止める用途には使いません。headless host では従来どおり `none` を使えます。
 
 自動表示を止めるには、`AGENTSTACK_AUTO_OPEN_CHILD=0 ./scripts/install.sh ...` として installer に渡してください。設定は `env.sh`、Dashboard service、install-state に保存され、再インストールでも保持されます。未設定の旧 install は `1` となり、これまでと挙動は変わりません。明示した `0` / `1` は保存値より優先されます。`AGENTSTACK_FOCUS_CHILD=1` は自動表示が有効なときだけ効きます。直接 shell から起動する場合は、その shell に同じ変数を export します。child から孫への新規起動と、Claude / Codex session の再開先へも設定を渡します。Gemini の別 launcher に OS terminal 自動表示を追加する設定ではありません。
 

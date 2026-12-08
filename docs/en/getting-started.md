@@ -1,8 +1,8 @@
 # Getting started with Telemetry on its own
 
-![Inspect agent status in the standalone Telemetry dashboard](../images/telemetry/images/deck_growing.png)
+![Inspect agent status in the standalone Telemetry dashboard (NETWORK)](../images/net_growing.png)
 
-To start with Telemetry on its own, run the shared installer, set up your provider, and look for the agent in DECK.
+To start with Telemetry on its own, run the shared installer, set up your provider, and look for the agent in NETWORK.
 
 [日本語](../getting-started.md) · [Documentation index](README.md) · [README](../../README.en.md)
 
@@ -27,7 +27,7 @@ First [install and verify the shared components](#standalone-installation-and-ve
 | OpenCode Go | Follow [API setup](native-setup.md#opencode-go) for the key, the connection and `allowed_workspaces`, then launch from NEW AGENT. Claude/Codex login is not required |
 | DeepSeek / Local LLMs | Follow [API setup](native-setup.md) for dsh/Hermes, key storage and connection settings, then launch from NEW AGENT. Claude/Codex login is not required |
 
-Open DECK / NETWORK to observe configured agents. To connect them, continue with the [Mail check](#5-play-shiritori-as-an-end-to-end-check). Check the [supported API combinations and limitations (Japanese)](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/managed-catalog.md) too.
+Open NETWORK to observe configured agents. To connect them, continue with the [Mail check](#5-play-shiritori-as-an-end-to-end-check). Check the [supported API combinations and limitations (Japanese)](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/managed-catalog.md) too.
 
 <a id="provider-model-harness"></a>
 ## Provider, model and harness
@@ -89,9 +89,9 @@ agentstack-selftest
 
 ### 3. Start the first agent and watch it on the dashboard
 
-**For Gemini**, the `install.sh` command above installs the integration files. Follow the [Gemini setup guide](antigravity.md) to install and sign in to Antigravity CLI. Choose **Antigravity** and a model in NEW AGENT, then launch and check for its card in DECK.
+**For Gemini**, the `install.sh` command above installs the integration files. Follow the [Gemini setup guide](antigravity.md) to install and sign in to Antigravity CLI. Choose **Antigravity** and a model in NEW AGENT, then launch and check for its node in NETWORK.
 
-**For DeepSeek / Local LLMs**: Complete [API setup](native-setup.md), then choose the configured Model and Harness in NEW AGENT at `http://127.0.0.1:8770/` and launch. When a card with the scientist's name appears in DECK, try the guide's short conversation check and the [Mail check below](#5-play-shiritori-as-an-end-to-end-check).
+**For DeepSeek / Local LLMs**: Complete [API setup](native-setup.md), then choose the configured Model and Harness in NEW AGENT at `http://127.0.0.1:8770/` and launch. When a node with the scientist's name appears in NETWORK, try the guide's short conversation check and the [Mail check below](#5-play-shiritori-as-an-end-to-end-check).
 
 **For OpenCode Go**: Prepare the key and connection as described in [OpenCode Go in the API setup guide](native-setup.md#opencode-go), then choose the provider “OpenCode Go”, a model, and dsh or Hermes in NEW AGENT and launch.
 
@@ -107,7 +107,7 @@ On macOS, open the dashboard from another terminal. On Windows, paste the same U
 open http://127.0.0.1:8770/
 ```
 
-**Claude/Codex success check**: Your chosen CLI starts and a card with a scientist's name appears in DECK, showing the model and remaining context.
+**Claude/Codex success check**: Your chosen CLI starts and a node with a scientist's name appears in NETWORK, showing its remaining context ring and opening its model and live state when clicked.
 
 ### 4. Spawn one child
 
@@ -119,9 +119,9 @@ Inside the running agent, ask for a child. This is the same in Claude Code and C
 /delegate create a child agent and have it answer with its name and today's date
 ```
 
-**Success**: a second card appears on the dashboard with a line from the parent to the child. When the child finishes, a "done" message arrives in the parent's terminal. The NETWORK tab shows the messages passing between the two.
+**Success**: a second node appears on the dashboard with a line from the parent to the child. When the child finishes, a "done" message arrives in the parent's terminal, and NETWORK shows the messages passing between the two.
 
-By default the child's OS terminal opens automatically in the background. If you watch children from the dashboard, set `AGENTSTACK_AUTO_OPEN_CHILD=0` to stop the extra windows and open only the child you need with Deck Open tmux (see [Configuration](telemetry-configuration.md#child-spawn)).
+By default the child's OS terminal opens automatically in the background. If you watch children from the dashboard, set `AGENTSTACK_AUTO_OPEN_CHILD=0` to stop the extra windows and open only the child you need with Open tmux in its detail panel (see [Configuration](telemetry-configuration.md#child-spawn)).
 
 ### 5. Play shiritori as an end-to-end check
 
@@ -141,9 +141,9 @@ The same shiritori check also works with OpenCode Go, DeepSeek, or Local childre
 
 With Telemetry alone, the bundled dashboard NEW AGENT also lets you select a provider, model and Harness (dsh or Hermes) marked available in the catalog. For a launch without the screen, use `POST /api/spawn` in the [API reference](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.en.md), including its authentication and parent (parent or standalone) contract, and always specify `harness`.
 
-Have the parent start by sending the child “Play three shiritori round trips over ORRERY Mail, putting each turn’s word in the subject of each Mail” using ORRERY Mail `send_message`. Success looks the same: lines flow back and forth in NETWORK, and the last instruction on both DECK cards updates to the latest Mail subject (that turn’s word). Check dsh and Hermes separately; success with one does not verify the other.
+Have the parent start by sending the child “Play three shiritori round trips over ORRERY Mail, putting each turn’s word in the subject of each Mail” using ORRERY Mail `send_message`. Success looks the same: lines flow back and forth in NETWORK, and clicking the edge shows each turn's Mail subject and body. Check dsh and Hermes separately; success with one does not verify the other.
 
-**Success**: lines keep flowing back and forth between the two agents in NETWORK, and the "last instruction" on both DECK cards updates word by word. On the author's machine each turn took about five to six seconds per agent ([post with video](https://x.com/i/status/2095650715008168255), played at double speed).
+**Success**: lines keep flowing back and forth between the two agents in NETWORK in real time. On the author's machine each turn took about five to six seconds per agent ([post with video](https://x.com/i/status/2095650715008168255), played at double speed).
 
 Once you are here, just use your agents as usual. See [Installation](telemetry-install.md) and [Configuration](telemetry-configuration.md) for settings, and [Delegation and child agents](delegation.md) for how children work.
 
@@ -154,7 +154,7 @@ Once you are here, just use your agents as usual. See [Installation](telemetry-i
 
 `/log` records decisions, changes, verification, and next actions as Markdown in `logs/`. [Launcher log](launchers.md#log) and [Obsidian setup](obsidian.md) explain storage and Daily Note links. Those logs appear under Output on the dashboard.
 
-[Dashboard](dashboard.md) contains detailed controls and images for DECK, NETWORK, DIGEST REPLAY, and NEW AGENT. For terminals and telemetry in one screen, start with the in-app guides in [ORRERY cockpit](https://github.com/gyroid-eth/orrery). [Using it with Obsidian](obsidian.md) includes a moving example and the public demo vault.
+[Dashboard](dashboard.md) contains detailed controls and images for NETWORK, DIGEST REPLAY, and NEW AGENT. For terminals and telemetry in one screen, start with the in-app guides in [ORRERY cockpit](https://github.com/gyroid-eth/orrery). [Using it with Obsidian](obsidian.md) includes a moving example and the public demo vault.
 
 ## What runs underneath
 

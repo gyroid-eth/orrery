@@ -119,7 +119,7 @@ Even if you can see the catalog fallback, you cannot spawn while offline. The sp
 
 In older ORRERY Telemetry builds, depending on the NETWORK layout, the `?` for a waiting question or the `!` for a waiting approval could be hidden behind a neighboring node, so it was sometimes visible and sometimes not. SVG decides on-screen overlap by DOM drawing order, so a node drawn later covered the marker.
 
-The current build always draws nodes that need a human on top. If you can reproduce this on an older build, update ORRERY Telemetry. Before updating, or if NETWORK is hard to read, switch to `DECK`. A waiting question shows as a `?` at the top right of the card, and a waiting approval shows as a red outline and `APPROVAL`. For real screenshots, see [Usage, "Spotting agents that need you"](usage.md#spotting-agents-that-need-you).
+The current build always draws nodes that need a human on top. If you can reproduce this on an older build, update ORRERY Telemetry. In NETWORK, a waiting question shows `?` and a waiting approval shows `!` beside the node, and clicking the node opens its detail panel. For real screenshots, see [Usage, "Spotting agents that need you"](usage.md#spotting-agents-that-need-you).
 
 ## Cockpit animations are missing
 
