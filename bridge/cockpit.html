@@ -7985,6 +7985,7 @@ let rosterAnnotationEpoch=0;
 const rosterEditor=OrreryRosterEdit.mount({container:rosterEl,getAgent:currentAgentNamed,onSave:applyRosterAnnotation,
   onOpen:()=>{if(detailAnchor)hideAgentDetail(detailAnchor);},onError:message=>showToast(message,true),isSelecting:()=>rosterSelectMode});
 const bulkSelectedAgents=new Set();
+const bulkSelectedPeers=new Map();  // party key -> snapshot agent
 const BULK_ACTION_ARM_MS=3000;
 let rosterSelectMode=false,bulkActionArmed=null,bulkActionBusy=null,bulkActionArmTimer=null;
 let liveRosterAgents=[],finishedSelectAgents=[],finishedSelectRequest=null;
@@ -8011,13 +8012,38 @@ function isBulkAgentRunning(agent){
   const state=normalizeSearchText(agent.state);
   return agent.running??(state==='run'||state==='running');
 }
-
+function isBulkSelectablePeer(agent){
+  if(!agent||!agent.name)return false;
+  const raw=agent.raw||agent;
+  const remote=agent.isLocal===false||raw.isLocal===false||Boolean(agent.partyKey||raw.party_key);
+  return Boolean(remote&&agent.shareable!==false&&raw.shareable!==false&&
+    !raw.retired&&raw.category!=='retired'&&raw.category!=='warmup');
+}
+function isBulkPeerExitEligible(agent){
+  const raw=agent?.raw||agent;
+  return isBulkSelectablePeer(agent)&&(agent.running??raw?.running)===true;
+}
+function paintBulkPeerState(el,agent){
+  if(!el)return;
+  const eligible=isBulkSelectablePeer(agent);
+  const key=String(agent?.party_key||agent?.partyKey||'');
+  const selected=eligible&&key&&bulkSelectedPeers.has(key);
+  el.classList.toggle('bulk-ineligible',rosterSelectMode&&!eligible);
+  el.classList.toggle('bulk-selected',rosterSelectMode&&Boolean(selected));
+  if(rosterSelectMode){
+    el.setAttribute('aria-selected',String(Boolean(selected)));
+    el.setAttribute('aria-disabled',String(!eligible));
+  }else{
+    el.removeAttribute('aria-selected');el.removeAttribute('aria-disabled');
+  }
+}
 function syncRemoteRosterSelection(){
   if(!rosterEl)return;
   const rows=rosterEl.querySelectorAll('[data-peer-remote="1"]');
   for(const row of rows){
     const key=row.getAttribute('data-peer-party-key')||'';
     row.classList.toggle('sel',Boolean(selectedRemotePartyKey&&key===selectedRemotePartyKey));
+    paintBulkPeerState(row,peerRosterAgent(key));
   }
 }
 function selectAgent(name){
@@ -8030,7 +8056,41 @@ function selectAgent(name){
   if(name)document.dispatchEvent(new CustomEvent('oc:filter-agent',{detail:{agent:name}}));
 }
 function currentAgentNamed(name){return currentAgents.find(agent=>agent&&agent.name===name)||null;}
+function peerAgentForDisplayName(name){
+  const text=String(name||'').trim();
+  const at=text.indexOf('@');
+  if(at<=0||at>=text.length-1)return null;
+  const base=text.slice(0,at),machineRaw=text.slice(at+1).trim(),key=machineRaw.toLowerCase();
+  const snap=currentPeerSnapshotForPortrait();
+  if(!snap||!Array.isArray(snap.agents))return null;
+  const machine=findMachineInSnapshot(snap,machineRaw);
+  return snap.agents.find(agent=>{
+    if(!agent||agent.isLocal!==false||stripPeerSuffix(agent.name)!==base)return false;
+    if(machine&&(agent.machine_id===machine.id||agent.mail_instance_id===machine.mail_instance_id))return true;
+    return [agent.machine_slug,agent.machine_name,agent.machine_id,agent.mail_instance_id,agent.peer_label]
+      .some(value=>typeof value==='string'&&value.trim().toLowerCase()===key);
+  })||null;
+}
 function configureReaderAgentButton(button,name,options){
+  // A Mail exchange that names an agent on another machine links to that
+  // agent's remote pane, the same way a local name opens its Reader.
+  const remoteAgent=peerAgentForDisplayName(name);
+  if(remoteAgent){
+    button.type='button';
+    button.classList.add('reader-agent-link');
+    button.disabled=false;
+    button.dataset.agentName=name;
+    button.dataset.peerRemote='1';
+    if(remoteAgent.party_key)button.dataset.partyKey=remoteAgent.party_key;
+    const label=name+' · Open pane';
+    button.title=[label,button.dataset.delivery].filter(Boolean).join(' · ');
+    button.ariaLabel=label;
+    button.onclick=event=>{
+      event.stopPropagation();
+      openRemoteAgentTab(remoteAgent,null,event);
+    };
+    return;
+  }
   if(options?.isRemote===true||options?.party?.isLocal===false||button?.dataset?.peerRemote==='1'){
     button.type='button';
     button.classList.remove('reader-agent-link');
@@ -8087,6 +8147,7 @@ function paintBulkTileState(el,agent){
 }
 function refreshBulkTileStates(){
   tiles.forEach((el,name)=>paintBulkTileState(el,currentAgentNamed(name)||{name}));
+  syncRemoteRosterSelection();
 }
 function clearBulkActionArm(){
   clearTimeout(bulkActionArmTimer);
@@ -8098,13 +8159,27 @@ function confirmBulkAction(action){
   bulkActionArmTimer=setTimeout(()=>{clearBulkActionArm();updateRosterBulkUI();},BULK_ACTION_ARM_MS);
   return false;
 }
+function bulkMessagePlan(){
+  const peers=[...bulkSelectedPeers.values()];
+  const names=[...bulkSelectedAgents];
+  if(peers.length){
+    if(peers.length>1)return {enabled:false,title:'Remote Mail supports one remote agent at a time'};
+    if(names.length)return {enabled:false,title:'Remote Mail cannot mix local and remote recipients'};
+    return {enabled:true,peers,title:'Message the selected remote agent'};
+  }
+  const available=names.filter(name=>!recipientRefusal(currentAgentNamed(name)));
+  return {enabled:available.length>0,names:available,
+    title:available.length===names.length?'Message selected agents':
+      'Unavailable: '+names.filter(name=>!available.includes(name)).join(', ')};
+}
 function updateRosterBulkUI(){
-  const count=bulkSelectedAgents.size;
+  const count=bulkSelectedAgents.size+bulkSelectedPeers.size;
   const exitCount=[...bulkSelectedAgents].filter(name=>{
     const agent=currentAgentNamed(name);
     return !pendingAgentAction(name)&&isBulkSelectableAgent(agent)&&isBulkExitEligibleAgent(agent);
-  }).length;
+  }).length+[...bulkSelectedPeers.values()].filter(agent=>isBulkPeerExitEligible(agent)).length;
   const busy=Boolean(bulkActionBusy||permissionChangeBusy);
+  const plan=bulkMessagePlan();
   setHidden(rosterBulkBar,count===0);
   setHidden(rosterSelectHint,count!==0);
   setText(rosterBulkCount,`${count} selected`);
@@ -8121,20 +8196,18 @@ function updateRosterBulkUI(){
   rosterBulkExit.classList.toggle('arm',bulkActionArmed==='exit');
   rosterBulkReboot.classList.toggle('arm',bulkActionArmed==='reboot');
   if(rosterBulkExit.disabled!==(busy||exitCount===0))rosterBulkExit.disabled=busy||exitCount===0;
-  if(rosterBulkReboot.disabled!==(busy||count===0))rosterBulkReboot.disabled=busy||count===0;
-  const names=[...bulkSelectedAgents];
-  const available=names.filter(name=>!recipientRefusal(currentAgentNamed(name)));
-  rosterBulkMessage.disabled=busy||available.length===0;
-  const wait=available.length===names.length?'Message selected agents':
-    'Unavailable: '+names.filter(name=>!available.includes(name)).join(', ');
-  setTitle(rosterBulkMessage,wait);
+  const rebootLocalOnly=bulkSelectedPeers.size>0;
+  if(rosterBulkReboot.disabled!==(busy||count===0||rebootLocalOnly))rosterBulkReboot.disabled=busy||count===0||rebootLocalOnly;
+  setTitle(rosterBulkReboot,rebootLabel||(rebootLocalOnly?'Reboot is local only':'Reboot'));
+  rosterBulkMessage.disabled=busy||!plan.enabled;
+  setTitle(rosterBulkMessage,plan.title);
   if(rosterSelectBtn.disabled!==busy)rosterSelectBtn.disabled=busy;
 }
 function setRosterSelectMode(on){
   if(bulkActionBusy||rosterSelectMode===Boolean(on))return;
   if(on)rosterEditor.close(false);
   rosterSelectMode=Boolean(on);
-  if(!rosterSelectMode)bulkSelectedAgents.clear();
+  if(!rosterSelectMode){bulkSelectedAgents.clear();bulkSelectedPeers.clear();}
   clearBulkActionArm();
   rosterCol.classList.toggle('select-mode',rosterSelectMode);
   rosterSelectBtn.classList.toggle('on',rosterSelectMode);
@@ -8155,6 +8228,22 @@ function toggleBulkAgent(name){
   else bulkSelectedAgents.add(name);
   refreshBulkTileStates();updateRosterBulkUI();
 }
+function toggleBulkPeer(agent,event){
+  if(!rosterSelectMode||bulkActionBusy)return false;
+  if(event){
+    if(typeof event.preventDefault==='function')event.preventDefault();
+    if(typeof event.stopPropagation==='function')event.stopPropagation();
+  }
+  if(!isBulkSelectablePeer(agent))return true;
+  const key=String(agent.party_key||agent.partyKey||'');
+  if(!key)return true;
+  clearBulkActionArm();
+  if(bulkSelectedPeers.has(key))bulkSelectedPeers.delete(key);
+  else bulkSelectedPeers.set(key,agent);
+  syncPeerAgentsRoster();
+  updateRosterBulkUI();
+  return true;
+}
 function handleRosterTileClick(name,event){
   if(event?.currentTarget?.dataset?.peerRemote==='1')return;
   if(rosterSelectMode){
@@ -8169,6 +8258,11 @@ function reconcileBulkSelection(agents){
     bulkSelectedAgents.forEach(name=>{
       if(!eligible.has(name)){bulkSelectedAgents.delete(name);clearBulkActionArm();}
     });
+    for(const key of [...bulkSelectedPeers.keys()]){
+      const fresh=peerRosterAgent(key);
+      if(!fresh||!isBulkSelectablePeer(fresh)){bulkSelectedPeers.delete(key);clearBulkActionArm();}
+      else bulkSelectedPeers.set(key,fresh);
+    }
   }
   refreshBulkTileStates();updateRosterBulkUI();
 }
@@ -8284,13 +8378,44 @@ function observeNetworkExits(view,fetchInFrame){
     }
   };
 }
+function postPeerSession(machine,body){
+  return fetch('/telemetry/peer-relay/'+encodeURIComponent(machine)+'/view/terminal/session',{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',
+  }).then(async response=>{
+    const payload=await response.json().catch(()=>null);
+    if(!response.ok||payload?.ok===false){
+      const error=new Error(payload?.error||`HTTP ${response.status}`);
+      error.status=response.status;error.code=payload?.error;
+      throw error;
+    }
+    return payload;
+  });
+}
+/* Exiting a peer uses the same scoped, one-use session ticket as the phone:
+   view first (can_exit), then exit with that ticket. The relay never receives
+   a bare kill; the peer decides whether the session may be exited at all. */
+async function exitPeerAgent(agent){
+  const tab=remoteTabForParty(agent);
+  if(!tab.key||!tab.machine)throw new Error('The remote machine is unknown');
+  const session=await acquireRemoteTerminalSession(tab);
+  if(session.mode!=='mobile_input'||typeof session.epoch!=='string')
+    throw new Error('This peer does not expose session controls');
+  const view=await postPeerSession(tab.machine,{epoch:session.epoch,action:'view',name:tab.name});
+  if(view.can_exit!==true||!view.ticket)
+    throw new Error(view.error||'Exit is unavailable for this agent');
+  const result=await postPeerSession(tab.machine,{epoch:session.epoch,action:'exit',ticket:view.ticket});
+  if(result.ok!==true||result.stopped!==true)
+    throw new Error(result.error||'The peer did not confirm the exit');
+  return tab;
+}
 async function runBulkExit(){
   if(bulkActionBusy||permissionChangeBusy)return;
   const names=[...bulkSelectedAgents].filter(name=>{
     const agent=currentAgentNamed(name);
     return !pendingAgentAction(name)&&isBulkSelectableAgent(agent)&&isBulkExitEligibleAgent(agent);
   });
-  if(!names.length||!confirmBulkAction('exit'))return;
+  const peers=[...bulkSelectedPeers.values()].filter(isBulkPeerExitEligible);
+  if((!names.length&&!peers.length)||!confirmBulkAction('exit'))return;
   clearBulkActionArm();bulkActionBusy='exit';updateRosterBulkUI();
   let release;
   try{release=await beginBackendOperation('exit');}
@@ -8311,6 +8436,17 @@ async function runBulkExit(){
       failed+=1;failures.push(`${name}: ${String(error&&error.message||error)}`);
     }
   }
+  for(const peer of peers){
+    const label=OrreryDemo.mask(peer.name)+'@'+OrreryDemo.mask(peer.machine_slug||peer.machine_name||'remote');
+    try{
+      const tab=await exitPeerAgent(peer);
+      if(tab?.key&&remoteTabs.has(tab.key))closeRemoteTab(tab.key);
+      accepted+=1;
+    }catch(error){
+      failed+=1;failures.push(`${label}: ${String(error&&error.message||error)}`);
+    }
+  }
+  if(peers.length)syncPeerAgentsRoster();
   if(failures.length)console.warn('bulk exit failures',failures);
   bulkActionBusy=null;setRosterSelectMode(false);
   showToast(`BULK EXIT · ${accepted} accepted${failed?` · ${failed} failed — ${failures.join(' · ')}`:''}`,failed>0,failed?9000:4200);
@@ -8540,9 +8676,17 @@ rosterSelectBtn.addEventListener('click',()=>setRosterSelectMode(!rosterSelectMo
 rosterBulkExit.addEventListener('click',runBulkExit);
 rosterBulkMessage.addEventListener('click',()=>{
   if(promptBusy)return;
+  const plan=bulkMessagePlan();
+  if(!plan.enabled)return;
+  if(plan.peers){
+    const peer=plan.peers[0];
+    if(!promptRecipients.setParty(peer.party||peer)){showToast('That remote agent cannot receive Mail right now',true);return;}
+    setRosterSelectMode(false);
+    promptInput.focus({preventScroll:true});
+    return;
+  }
   const names=[...bulkSelectedAgents];
-  const available=names.filter(name=>!recipientRefusal(currentAgentNamed(name)));
-  if(!available.length)return;
+  const available=plan.names;
   promptRecipients.set(available);setRosterSelectMode(false);
   const skipped=names.filter(name=>!available.includes(name));
   if(skipped.length)showToast('Unavailable: '+skipped.join(', '),true);
@@ -12063,6 +12207,14 @@ function syncPeerAgentsRoster(localList){
     syncRemoteRosterSelection();
     rosterEditor.reposition();
   }
+  if(rosterSelectMode&&bulkSelectedPeers.size){
+    for(const key of [...bulkSelectedPeers.keys()]){
+      const fresh=peerRosterAgent(key);
+      if(!fresh||!isBulkSelectablePeer(fresh))bulkSelectedPeers.delete(key);
+      else bulkSelectedPeers.set(key,fresh);
+    }
+    updateRosterBulkUI();
+  }
   refreshOpenRemoteTabsFromSnapshot();
 }
 function renderPeerRoster(localAgents){
@@ -12222,6 +12374,7 @@ window.OC=Object.freeze({
     togglePinned:(key,displayLabel)=>togglePeerPinned(key,displayLabel),
     paintPinnedBoundary:()=>paintPinnedBoundary(),
     openRemoteAgentTab:(agent,machine,event)=>openRemoteAgentTab(agent,machine,event),
+    toggleBulkPeer:(agent,event)=>toggleBulkPeer(agent,event),
     openMailForParty:party=>openPeerMailForParty(party),
     composeMailToParty:(party,options)=>composePeerMailToParty(party,options),
     bindPeerAgentDetail:(el,model)=>bindPeerAgentDetail(el,model),
@@ -15694,7 +15847,8 @@ function remoteTabForParty(party){
   const meta=remoteMachineRecordFor(party);
   return {key:remoteTabKeyOf(party),name:remoteBaseNameOf(party),machine:meta.slug,
     machineName:meta.name,machineTone:meta.tone,machineGlyph:meta.glyph,machineColor:meta.color,
-    machineOffline:meta.offline,agent:party,party:party.party||null,partyKey:party.party_key||''};
+    machineOffline:meta.offline,agent:party.raw||party,party:party.party||null,
+    partyKey:party.partyKey||party.party_key||''};
 }
 function remoteVocabulary(tab){
   const program=programForRecord(tab.agent);

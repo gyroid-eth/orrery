@@ -1,0 +1,2 @@
+- 左の一覧の Select で、別の機械の agent も選べるようになりました。選んだ 1 体に Message を送れ、Exit もできます（Exit は相手の機械が止めてよいか決めます）。Reboot は手元の agent だけです。
+- Mail のやり取りに出る別の機械の agent の名前を押すと、その agent の pane が開きます。
