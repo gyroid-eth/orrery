@@ -324,10 +324,6 @@ const PEER_ACTION_SPECS=Object.freeze({
     icon:'plus',label:'Send as new delivery',
     hint:'Confirm to create a new delivery with a new delivery ID.',
   },
-  reply:{
-    icon:'reply',label:'Reply',
-    hint:'Reply to the original machine and conversation.',
-  },
 });
 function peerModule(){
   try{return window.OrreryPeerFixture||null;}catch(_){return null;}
@@ -420,7 +416,7 @@ function peerConfirmMarkup(message){
 function peerActionsMarkup(info,message){
   if(!info)return '';
   if(info.code==='queued')return '';
-  const actions=(info.allowedActions||[]).filter(action=>action!=='view_reference');
+  const actions=(info.allowedActions||[]).filter(action=>action!=='view_reference'&&action!=='reply');
   if(!actions.length)return '';
   if(actions.includes('new_delivery_confirm')&&confirmingPeers.has(peerExternalId(message))){
     return peerConfirmMarkup(message);
@@ -434,6 +430,10 @@ function peerActionNotice(message){
 function peerDeliveryRow(info,message){
   if(!info)return '';
   const actions=peerActionsMarkup(info,message);
+  // The list keeps a row for mail that has not arrived yet (queued, chip only)
+  // and for states that still need a person. Delivered and resolved-unknown
+  // rows take no space; a delivered message says so in the opened detail.
+  if(info.code!=='queued'&&!actions)return '';
   return '<span class="mail-delivery-row">'+deliveryChip(info)+actions+
     peerActionNotice(message)+'</span>';
 }
@@ -648,25 +648,6 @@ function loadPairRemoteMail(parties=activePairPartyList()){
   }
 }
 /* ── end remote pair Mail helpers ────────────────────────────────────── */
-function peerReplyParty(message){
-  const raw=message&&message.peer?message.peer:message;
-  if(!raw||!raw.sender_party)return null;
-  const candidates=[raw.sender_party].concat((raw.recipients||[]).map(recipient=>({
-    ...recipient,
-  })));
-  const remote=candidates.find(party=>party&&party.isLocal===false);
-  const local=candidates.find(party=>party&&party.isLocal===true);
-  const chosen=remote||candidates.find(party=>party&&party.name);
-  if(!chosen)return null;
-  const subject=raw.subject?(/^Re:\s/i.test(raw.subject)?raw.subject:'Re: '+raw.subject):undefined;
-  return {
-    ...peerDisplayParty(chosen),
-    thread_key:peerThreadFor(message),
-    reply_to:raw.id,
-    subject,
-    sender_party:local?peerDisplayParty(local):null,
-  };
-}
 function peerAssignmentUsesParty(assignment,partyKey,name){
   if(!assignment)return false;
   const messages=[assignment.request].concat(assignment.replies||[],assignment.inferred||[],assignment.followups||[]);
@@ -1694,12 +1675,6 @@ function runPeerAction(action,id){
     renderMail();
     if(drawer)renderDrawer();
     return;
-  }
-  if(action==='reply'){
-    const party=peerReplyParty(raw);
-    if(mailPhoneOpen())setMailPhone(false,{focus:false});
-    if(party&&OC.peer&&typeof OC.peer.composeMailToParty==='function')OC.peer.composeMailToParty(party);
-    else document.dispatchEvent(new CustomEvent('oc:peer-compose-mail',{detail:{party}}));
   }
 }
 function peerHtml(name,fallback,title='',party=null){

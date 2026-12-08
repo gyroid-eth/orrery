@@ -128,10 +128,10 @@
       badge_pattern: 'solid',
       tone: 'ok',
       summary: 'Confirmed in the recipient inbox.',
-      touch_hint: 'Reply keeps the original machine and conversation.',
+      touch_hint: 'No further action is needed.',
       counts_in_graph: true,
       terminal: true,
-      allowed_actions: Object.freeze(['reply']),
+      allowed_actions: Object.freeze([]),
     }),
   });
 
