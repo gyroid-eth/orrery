@@ -1,9 +1,9 @@
-"""Direct Mail records keep only qualified names; a graph edge also has parties.
+"""Direct Mail records keep only names (remote names are qualified); an edge has parties.
 
-The Mini graph counts Mail through party metadata, while a direct delivery from
-another machine is stored as `Name@machine` with no party key. Selecting such
-an edge must still show both directions, and two same-named agents on different
-machines must never be blended.
+The Mini graph counts Mail through party metadata, while a direct delivery is
+stored as a remote `Name@machine` sender and a bare local recipient (or the
+reverse). Selecting such an edge must show both directions, and two same-named
+agents on different machines must never be blended.
 """
 from __future__ import annotations
 
@@ -39,11 +39,11 @@ CREATE TABLE message_recipients (message_id INTEGER, agent_id INTEGER, kind TEXT
 """
 
 AGENTS = [
-    (1, "RelayAlpha@studio"),
+    (1, "RelayAlpha"),
     (2, "RelayBeta@wsl"),
     (3, "RelayAlpha@wsl"),
     (4, "RelayGamma@cluster"),
-    (5, "RelayDelta@studio"),
+    (5, "RelayDelta"),
 ]
 
 MESSAGES = [
@@ -152,22 +152,29 @@ def mail_backend(tmp_path):
         dashboard_thread.join(timeout=5)
 
 
-def test_backend_serves_direct_mail_with_only_qualified_names(mail_backend):
+def test_backend_serves_direct_mail_with_bare_local_and_qualified_remote_names(mail_backend):
     with urllib.request.urlopen(mail_backend + "/telemetry/mail/recent?limit=40", timeout=5) as response:
         payload = json.loads(response.read())
     messages = payload["messages"]
     assert len(messages) == len(MESSAGES)
     assert {message["sender"] for message in messages} == {
-        "RelayAlpha@studio", "RelayBeta@wsl", "RelayAlpha@wsl",
-        "RelayGamma@cluster", "RelayDelta@studio",
+        "RelayAlpha", "RelayBeta@wsl", "RelayAlpha@wsl",
+        "RelayGamma@cluster", "RelayDelta",
     }
     for message in messages:
         assert "sender_party" not in message
         assert "party_key" not in message
         assert message["recipients"]
         for recipient in message["recipients"]:
-            assert "@" in recipient["name"]
             assert set(recipient) == {"name", "kind"}
+            assert recipient["name"] in {
+                "RelayAlpha", "RelayDelta", "RelayBeta@wsl",
+                "RelayAlpha@wsl", "RelayGamma@cluster",
+            }
+    # The real inbound shape: qualified remote sender, bare local recipient.
+    inbound = next(message for message in messages if message["subject"] == "Checks finished")
+    assert inbound["sender"] == "RelayBeta@wsl"
+    assert inbound["recipients"] == [{"name": "RelayAlpha", "kind": "to"}]
     subjects = {message["subject"] for message in messages}
     assert {"Build is green", "Checks finished", "Other alpha note", "Other alpha reply"} <= subjects
 
@@ -218,6 +225,16 @@ result.sameNamePair = messageMatchesPartyPair(
   message('RelayAlpha', ['RelayAlpha']), [alphaStudio, alphaWsl]);
 result.qualifiedSameNamePair = messageMatchesPartyPair(
   message('RelayAlpha@wsl', ['RelayAlpha@studio']), [alphaStudio, alphaWsl]);
+result.realInbound = messageMatchesPartyPair(
+  message('RelayBeta@wsl', ['RelayAlpha']), [alphaStudio, betaWsl]);
+result.realOutbound = messageMatchesPartyPair(
+  message('RelayAlpha', ['RelayBeta@wsl']), [alphaStudio, betaWsl]);
+result.realNameInbound = messageMatchesNamePair(
+  message('RelayBeta@wsl', ['RelayAlpha']), ['RelayAlpha', 'RelayBeta']);
+result.realNameOutbound = messageMatchesNamePair(
+  message('RelayAlpha', ['RelayBeta@wsl']), ['RelayAlpha', 'RelayBeta']);
+result.qualifiedNamePair = messageMatchesNamePair(
+  message('RelayBeta@wsl', ['RelayAlpha']), ['RelayAlpha', 'RelayBeta@wsl']);
 result.typedParty = messageMatchesPartyPair({
   senderParty: alphaStudio, recipients: [{name: 'RelayBeta', kind: 'to', party_key: betaWsl.key}],
 }, [alphaStudio, betaWsl]);
@@ -243,5 +260,10 @@ def test_pair_matching_covers_local_remote_and_cross_machine_both_ways():
     assert matched["sameNameOtherMachine"] is False
     assert matched["sameNamePair"] is False
     assert matched["qualifiedSameNamePair"] is True
+    assert matched["realInbound"] is True
+    assert matched["realOutbound"] is True
+    assert matched["realNameInbound"] is True
+    assert matched["realNameOutbound"] is True
+    assert matched["qualifiedNamePair"] is True
     assert matched["typedParty"] is True
     assert matched["typedMismatch"] is False

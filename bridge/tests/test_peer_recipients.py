@@ -1394,6 +1394,8 @@ def test_live_remote_parties_send_through_the_relay(cockpit):
     wait("!promptBusy&&promptInput.value===''&&window.__relay.filter(r=>r.tail==='view/terminal/commit').length===3")
     mixed = js("""({toast:toastEl.textContent,selected:promptRecipients.selectedParties().length,
       packets:packets.map(p=>({type:p.type,data:p.data})),
+      prepares:window.__relay.filter(r=>r.tail==='view/terminal/prepare').slice(-2)
+        .map(r=>r.body.text),
       pin:window.__mixedPin,
       commits:window.__relay.filter(r=>r.tail==='view/terminal/commit').length})""")
     assert mixed["selected"] == 0
@@ -1404,8 +1406,43 @@ def test_live_remote_parties_send_through_the_relay(cockpit):
         'Cipher', 'Cipher', 'Quill',
     ]
     assert mixed["pin"]["mail_instance_id"] == "inst-studio-01"
-    assert "Also addressed to Cipher@workstation" in [
-        p["data"] for p in mixed["packets"] if p["type"] == "submit-prompt"][0]
+    local_text = [p["data"] for p in mixed["packets"] if p["type"] == "submit-prompt"][0]
+    assert "Also addressed to Cipher@workstation, Quill@workstation" in local_text
+    # Both remote recipients name the local agent and the other remote one.
+    assert mixed["prepares"] == [
+        "Also addressed to Atlas@studio, Quill@workstation. You can contact each other via ORRERY Mail.\n\nLive mixed note",
+        "Also addressed to Atlas@studio, Cipher@workstation. You can contact each other via ORRERY Mail.\n\nLive mixed note",
+    ]
+
+    # Two local recipients and one remote: each destination gets every other
+    # address, with local agents qualified for the remote recipient.
+    js("""(() => {
+      currentAgents.push({name:'Beacon',running:true,program:'codex',category:'agent',
+        mail_instance_id:'inst-studio-01',mail_agent_id:102,created:2});
+      createPane('Beacon',{paneId:'%971',windowId:'@971',width:80,height:20});
+      window.__packetsBefore=packets.length;
+      window.__commitsBefore=window.__relay.filter(r=>r.tail==='view/terminal/commit').length;
+      window.__preparesBefore=window.__relay.filter(r=>r.tail==='view/terminal/prepare').length;
+      promptRecipients.set(['Atlas','Beacon',window.__remoteCipher()]);
+      promptInput.value='Two locals note';
+      promptInput.dispatchEvent(new Event('input'));
+      sendPrompt();
+    })()""")
+    wait("!promptBusy&&promptInput.value===''&&window.__relay.filter(r=>r.tail==='view/terminal/commit').length===window.__commitsBefore+1")
+    two_locals = js("""({packets:window.__packetsBefore,
+      prepared:window.__relay.filter(r=>r.tail==='view/terminal/prepare').slice(window.__preparesBefore)
+        .map(r=>r.body.text),
+      locals:packets.slice(window.__packetsBefore).map(p=>({type:p.type,data:p.data})),
+      toast:toastEl.textContent})""")
+    assert two_locals["packets"] == js("window.__packetsBefore")
+    assert two_locals["prepared"] == [
+        "Also addressed to Atlas@studio, Beacon@studio. You can contact each other via ORRERY Mail.\n\nTwo locals note",
+    ]
+    assert [p["type"] for p in two_locals["locals"]].count("submit-prompt") == 2
+    local_texts = [p["data"] for p in two_locals["locals"] if p["type"] == "submit-prompt"]
+    assert "Also addressed to Beacon, Cipher@workstation" in local_texts[0]
+    assert "Also addressed to Atlas, Cipher@workstation" in local_texts[1]
+    assert two_locals["toast"] == 'Sent to Atlas, Beacon, Cipher@workstation'
 
     # Preflight refusal leaves only the remote recipient to retry.
     js("""window.__mode='preflight';
@@ -1485,7 +1522,7 @@ def test_live_remote_parties_send_through_the_relay(cockpit):
                        if item["tail"]=="view/terminal/prepare")
     local_text = next(item["data"] for item in reversed(multiline["packets"])
                       if item["type"]=="submit-prompt")
-    assert remote_text == "Line one\nLine two\nLine three"
+    assert remote_text == "Also addressed to Atlas@studio. You can contact each other via ORRERY Mail.\n\nLine one\nLine two\nLine three"
     assert "Also addressed to Cipher@workstation" in local_text
     assert local_text.count("\n") >= 3
     assert multiline["packetsCount"] == js("window.__packetsBefore") + 1
@@ -1588,7 +1625,7 @@ def test_live_remote_parties_send_through_the_relay(cockpit):
                        if item["tail"]=="view/terminal/prepare")
     local_text = next(item["data"] for item in attached["packets"] if item["type"]=="submit-prompt")
     assert "Reference: Atlas" in remote_text and "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" in remote_text
-    assert "Also sent to" not in remote_text
+    assert "Also addressed to Atlas@studio" in remote_text
     assert "Reference: Atlas" in local_text and "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" in local_text
     assert attached["entries"] == 0 and attached["quote"] is False
 

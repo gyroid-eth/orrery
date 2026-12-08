@@ -217,13 +217,45 @@ function messageMatchesPartyPair(message,pairParties){
   return (Array.isArray(recipients)?recipients:[]).some(recipient=>
     pairEndpointParty(recipient,pairParties)===target);
 }
+function pairNameMatchesEdgeName(edgeName,valueName,otherEdgeName){
+  edgeName=pairText(edgeName).trim();
+  valueName=pairText(valueName).trim();
+  if(!edgeName||!valueName)return false;
+  if(edgeName===valueName)return true;
+  // A qualified edge name is already unambiguous.
+  if(edgeName.indexOf('@')!==-1||valueName.indexOf('@')===-1)return false;
+  if(valueName.replace(/@[^@\s]+$/,'')!==edgeName)return false;
+  // A bare edge name cannot pick the same agent name on two machines.
+  return pairText(otherEdgeName).trim().replace(/@[^@\s]+$/,'')!==edgeName;
+}
+function pairNameForEndpoint(value,pairNames){
+  if(!Array.isArray(pairNames)||pairNames.length!==2)return null;
+  const name=typeof value==='string'?value:pairText(value&&value.name);
+  if(!name)return null;
+  const matches=[];
+  for(let i=0;i<2;i++){
+    if(pairNameMatchesEdgeName(pairNames[i],name,pairNames[1-i]))matches.push(pairNames[i]);
+  }
+  return matches.length===1?matches[0]:null;
+}
+function messageMatchesNamePair(message,pairNames){
+  if(!message||typeof message!=='object')return false;
+  const peer=message.peer&&typeof message.peer==='object'?message.peer:null;
+  const senderValue=(message.senderParty&&typeof message.senderParty==='object')
+    ?message.senderParty:(peer&&peer.sender_party)||message.sender;
+  const sender=pairNameForEndpoint(senderValue,pairNames);
+  if(!sender)return false;
+  const target=pairNames[0]===sender?pairNames[1]:pairNames[0];
+  if(!target)return false;
+  const recipients=(peer&&Array.isArray(peer.recipients))?peer.recipients:message.recipients;
+  return (Array.isArray(recipients)?recipients:[]).some(recipient=>
+    pairNameForEndpoint(recipient,pairNames)===target);
+}
 /* ── end mail pair matching helpers ─────────────────────────────────── */
 function matchesMailPair(message){
   if(activePairParties)return messageMatchesPartyPair(message,activePairParties);
   if(!activePair)return true;
-  const [a,b]=activePair;
-  const peer=message.sender===a?b:message.sender===b?a:null;
-  return peer!==null&&message.recipients.some(r=>r.name===peer);
+  return messageMatchesNamePair(message,activePair);
 }
 function mailboxAgents(){
   const names=new Set();
@@ -577,7 +609,7 @@ function directRecipients(message){
     if(recipient.kind!=='to')continue;
     if(activePairParties){
       if(!pairEndpointParty(recipient,activePairParties))continue;
-    }else if(activePair&&!activePair.includes(recipient.name))continue;
+    }else if(activePair&&!pairNameForEndpoint(recipient,activePair))continue;
     const key=text(recipient.party_key)||recipient.name;
     if(seen.has(key))continue;
     seen.add(key);
