@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 from PIL import Image, ImageOps
 
 
@@ -32,14 +34,14 @@ class Gallery:
             else image
         )
 
-    def gif(self, path, frames):
+    def gif(self, path, frames, *, colors=256, optimize=False):
         output = self.root / path
         output.parent.mkdir(parents=True, exist_ok=True)
         images, durations = zip(*frames, strict=True)
         sample = Image.new("RGB", (180, 120 * len(images)))
         for index, image in enumerate(images):
             sample.paste(ImageOps.contain(image, (180, 120)), (0, 120 * index))
-        palette = sample.quantize(colors=256, method=Image.Quantize.MEDIANCUT)
+        palette = sample.quantize(colors=colors, method=Image.Quantize.MEDIANCUT)
         images = [
             image.quantize(palette=palette, dither=Image.Dither.NONE)
             for image in images
@@ -51,7 +53,7 @@ class Gallery:
             duration=durations,
             disposal=1,
             loop=0,
-            optimize=False,
+            optimize=optimize,
         )
         print(path, flush=True)
 
@@ -207,7 +209,7 @@ def save_cockpit(c, root, url):
     d.gif("docs/images/cockpit_composer_calm.gif", frames)
     j("conversationView.close()")
     c.resize(1240, 740)
-    c.click("#planetariumBtn")
+    c.js("OrreryRail.openPlanetarium()")
     c.wait("document.querySelector('#planetariumOverlay.on .planetarium-svg')")
     planet = c.rect(".planetarium-panel")
     crop = (int(planet[0]), int(planet[1]), int(planet[2]), int(planet[3]))
@@ -417,3 +419,24 @@ def save_phone(c, root, url):
         "document.getElementById('message-sheet').open && document.getElementById('message-body').textContent.includes('Review input')"
     )
     d.still("docs/images/mobile-mail.png")
+
+
+def save_machine_planetarium(c, root, url):
+    """4: both machines, their trees, and the inter-machine Mail edge, full screen."""
+    from hero_scene import open_machines
+
+    open_machines(c, url)
+    gallery = Gallery(root, c)
+    c.js("OrreryRail.openPlanetarium()")
+    c.wait("document.querySelector('#planetariumOverlay.on')")
+    c.wait("document.querySelectorAll('#planetariumOverlay .peer-cloud').length>=2")
+    c.wait("document.querySelectorAll('#planetariumOverlay g[data-agent]').length>=5")
+    c.resize(1280, 720)
+    c.wait("innerWidth===1280 && document.querySelectorAll('#planetariumOverlay .peer-cloud').length>=2")
+    c.js("""
+      const style=document.createElement('style');
+      style.textContent='#planetariumOverlay .orrery-expand{display:none}';
+      document.head.append(style)
+    """)
+    time.sleep(.5)
+    gallery.still("docs/images/cockpit_planetarium.png", (1280, 720))

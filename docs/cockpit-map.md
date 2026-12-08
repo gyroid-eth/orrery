@@ -12,7 +12,7 @@
 8. **Telemetry**　[agent の状態と履歴を確認する](view-telemetry.md)
 9. **Settings**　[見た目と文字サイズを調整する](adjust-cockpit.md) · [Your first flight と Help map を開く](first-flight.md)
 10. **Usage left**　[利用枠とリセット時刻を見る](check-usage.md)
-11. **Planetarium**　[agent の親子関係をたどる](trace-agent-family.md)
+11. **Graph and mail tools（...）**　[Planetarium で親子関係をたどる](trace-agent-family.md) · [Mini Graph の表示を調整する](adjust-cockpit.md) · [Mail を絞り込む](usage.md#orrery-mail)
 12. **Select**　[agent をまとめて選ぶ](manage-agents.md)
 
 [English](en/cockpit-map.md) · [ドキュメント索引](README.md)

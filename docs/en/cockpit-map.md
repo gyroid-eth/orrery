@@ -12,7 +12,7 @@
 8. **Telemetry**　[Check agent status and history](view-telemetry.md)
 9. **Settings**　[Adjust appearance and text size](adjust-cockpit.md) · [Open Your first flight and Help map](first-flight.md)
 10. **Usage left**　[See remaining quota and reset times](check-usage.md)
-11. **Planetarium**　[Explore the agent family tree](trace-agent-family.md)
+11. **Graph and mail tools (...)**　[Open Planetarium to explore the family tree](trace-agent-family.md) · [Adjust Mini Graph view](adjust-cockpit.md) · [Filter mail](usage.md#orrery-mail)
 12. **Select**　[Select agents for a bulk action](manage-agents.md)
 
 [日本語](../cockpit-map.md) · [Documentation index](README.md)

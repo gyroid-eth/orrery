@@ -15,6 +15,11 @@ parser.add_argument("--guide-board", type=Path)
 parser.add_argument("--team-hero", choices=("ja", "en"))
 parser.add_argument("--reader-demo", choices=("ja", "en"))
 parser.add_argument("--readme-phone", action="store_true")
+parser.add_argument(
+    "--machines",
+    choices=("ja", "en"),
+    help="Serve the two fictional machines (Studio and Workstation) and their agents",
+)
 args = parser.parse_args()
 base = args.snapshot
 bridge = base / "app/bridge"
@@ -121,6 +126,20 @@ for row in agents:
 agents[1]["act_state"] = "question"
 agents[2]["act_state"] = "work"
 agents[5]["act_state"] = "ask"
+if args.machines:
+    # Keep the hero roster small: three local agents on Studio plus the two
+    # remote agents added below.
+    del names[3:]
+    del modelids[3:]
+    del programs[3:]
+    del providers[3:]
+    del agents[3:]
+    if args.machines == "ja":
+        for agent, role in zip(
+            agents, ("進行役", "ショートカット確認", "画面レビュー"), strict=True
+        ):
+            agent["annot"] = dict(role=role)
+            agent["task"] = role
 
 
 def guide_permissions(agent, action):
@@ -142,7 +161,7 @@ spawn = [
 ]
 edges = [
     dict(source=names[i], target=names[0], count=i % 3 + 1, last=int(now) - 25)
-    for i in [1, 3, 4, 5, 6]
+    for i in ([1, 3, 4, 5, 6] if not args.machines else range(1, len(names)))
 ]
 messages = [
     dict(
@@ -469,7 +488,375 @@ graph = dict(
     nodes=agents, edges=edges, spawn=spawn, degraded=False, unrepresented_edges=0
 )
 prefs = {}
+
+# ── Fictional two-machine peer snapshot (Studio and Workstation) ──
+# The shapes follow bridge/peer_fixture.js and the bridge's
+# /telemetry/peer-snapshot payload. Names, machines and Mail are invented.
+PEER_TS = int(now)
+peer_language = args.machines or "ja"
+
+PEER_MACHINES = [
+    dict(
+        id="inst-studio-01",
+        mail_instance_id="inst-studio-01",
+        peer_id=None,
+        name="Studio",
+        slug="studio",
+        glyph="◆",
+        glyph_id="diamond",
+        emoji="",
+        pattern_id="solid",
+        tone_token="local",
+        color="#f2b65a",
+        isLocal=True,
+        shareable=True,
+        connection=dict(
+            state="local", label="This machine", last_contact_at=PEER_TS,
+            next_retry_at=None, auth_state="local",
+            directory_synced_at=PEER_TS, directory_stale=False,
+        ),
+    ),
+    dict(
+        id="inst-workstation-02",
+        mail_instance_id="inst-workstation-02",
+        peer_id="peer-workstation",
+        name="Workstation",
+        slug="workstation",
+        glyph="▲",
+        glyph_id="triangle",
+        emoji="",
+        pattern_id="dashed",
+        tone_token="peer-a",
+        color="#68b6d6",
+        isLocal=False,
+        shareable=True,
+        connection=dict(
+            state="connected", label="Connected", last_contact_at=PEER_TS - 18,
+            next_retry_at=None, auth_state="verified",
+            directory_synced_at=PEER_TS - 45, directory_stale=False,
+        ),
+    ),
+]
+def peer_party(machine, agent_id):
+    return dict(
+        v=1, mail_instance_id=machine["mail_instance_id"], agent_id=str(agent_id)
+    )
+
+
+def peer_party_key(machine, agent_id):
+    return f"v1:{machine['mail_instance_id']}:{agent_id}"
+
+
+PEER_REMOTE_SPECS = [
+    ("Vega", 201, "codex", "gpt-6.2-sol", "work"),
+    ("Orion", 202, "claude", "claude-opus-5-5", "wait"),
+]
+PEER_REMOTE_ROLES = {
+    "ja": {"Vega": "ビルド検証", "Orion": "差分レビュー"},
+    "en": {"Vega": "Build verification", "Orion": "Diff review"},
+}
+PEER_LOCAL_ROLES = {
+    "ja": ["進行役", "ショートカット確認", "画面レビュー"],
+    "en": ["Coordinator", "Shortcut checks", "Visual review"],
+}
+PEER_TEXTS = {
+    "ja": dict(
+        request_subject="ビルド検証のお願い",
+        request_body=(
+            "リリース候補のビルド検証をお願いします。\n\n"
+            "- 対象: release candidate\n"
+            "- 返信: checksum の要約"
+        ),
+        result_subject="検証結果: checksum 一致",
+        result_body=(
+            "checksums はすべて一致しました。\n\n"
+            "スモークテストも通過しています。"
+        ),
+        arrival_subject="検証ログを送りました",
+        arrival_body=(
+            "ビルド検証のログをまとめました。\n\n"
+            "・checksums: 一致\n"
+            "・smoke tests: 通過"
+        ),
+        sent="ビルドの再確認をお願いします。",
+    ),
+    "en": dict(
+        request_subject="Please verify the release build",
+        request_body=(
+            "Please verify the release candidate on Workstation.\n\n"
+            "- Target: release candidate\n"
+            "- Reply: checksum summary"
+        ),
+        result_subject="Verification passed: checksums match",
+        result_body=(
+            "All checksums matched.\n\n"
+            "The smoke tests passed as well."
+        ),
+        arrival_subject="Verification log attached",
+        arrival_body=(
+            "Here is the verification log.\n\n"
+            "| Area | Result |\n| --- | --- |\n| checksums | match |\n| smoke tests | pass |"
+        ),
+        sent="Please re-check the build.",
+    ),
+}
+
+PEER_LOCAL_AGENTS = [
+    dict(
+        party=peer_party(PEER_MACHINES[0], 100 + i),
+        party_key=peer_party_key(PEER_MACHINES[0], 100 + i),
+        mail_instance_id="inst-studio-01",
+        agent_id=str(100 + i),
+        machine_id="inst-studio-01",
+        name=name,
+        qualified_name=name + "@studio",
+        machine_name="Studio",
+        machine_slug="studio",
+        machine_glyph="◆",
+        machine_glyph_id="diamond",
+        machine_emoji="",
+        machine_color="#f2b65a",
+        machine_pattern_id="solid",
+        isLocal=True,
+        shareable=True,
+        running=True,
+        act_state=agents[i]["act_state"],
+        presence_observed=True,
+        role=PEER_LOCAL_ROLES[peer_language][i],
+        annot=dict(role=PEER_LOCAL_ROLES[peer_language][i]),
+        provider=providers[i],
+        model=modelids[i],
+        ctx_used=agents[i]["ctx_used"],
+        ctx_window_tokens=200000,
+        synthetic=False,
+    )
+    for i, name in enumerate(names[:3])
+]
+for agent in PEER_LOCAL_AGENTS[1:]:
+    agent["parent_agent"] = names[0]
+    agent["parent_state"] = "child"
+PEER_REMOTE_AGENTS = [
+    dict(
+        party=peer_party(PEER_MACHINES[1], agent_id),
+        party_key=peer_party_key(PEER_MACHINES[1], agent_id),
+        mail_instance_id="inst-workstation-02",
+        agent_id=str(agent_id),
+        machine_id="inst-workstation-02",
+        name=name,
+        qualified_name=name + "@workstation",
+        machine_name="Workstation",
+        machine_slug="workstation",
+        machine_glyph="▲",
+        machine_glyph_id="triangle",
+        machine_emoji="",
+        machine_color="#68b6d6",
+        machine_pattern_id="dashed",
+        isLocal=False,
+        shareable=True,
+        running=True,
+        act_state=act_state,
+        presence_observed=True,
+        role=PEER_REMOTE_ROLES[peer_language][name],
+        annot=dict(role=PEER_REMOTE_ROLES[peer_language][name]),
+        provider=provider,
+        model=model,
+        ctx_used=38 + index * 7,
+        ctx_window_tokens=200000,
+        allowed_actions=["mail_open", "mail_send"],
+        address_confirmation=dict(
+            status="confirmed", confirmation_id=f"conf-ws-{agent_id}",
+            expires_at=PEER_TS + 82800, receive_approved=True, wake_approved=True,
+        ),
+        synthetic=False,
+    )
+    for index, (name, agent_id, provider, model, act_state) in enumerate(
+        PEER_REMOTE_SPECS
+    )
+]
+PEER_REMOTE_AGENTS[1]["parent_agent"] = "Vega"
+PEER_REMOTE_AGENTS[1]["parent_state"] = "child"
+PEER_PORTRAITS = {"Vega": "Hubble", "Orion": "Kepler"}
+
+
+def peer_message(
+    message_id, sender, recipient, subject, body, ts, *, index, thread="thr-build"
+):
+    texts = PEER_TEXTS[peer_language]
+    return dict(
+        id=message_id,
+        key=message_id,
+        delivery_key=dict(
+            v=1, source_instance_id=sender["party"]["mail_instance_id"],
+            remote_delivery_id=f"deliv-{index:04d}",
+        ),
+        reference_id=f"REF-{index:04d}",
+        thread_key=dict(
+            v=1, origin_instance_id="inst-studio-01", origin_thread_id=thread,
+        ),
+        thread_id="inst-studio-01:" + thread,
+        peer_id="peer-workstation",
+        direction="a_to_b" if sender["isLocal"] else "b_to_a",
+        ts=ts,
+        created_at=ts - 2,
+        delivered_at=ts,
+        expires_at=PEER_TS + 86000,
+        sender=sender["name"],
+        sender_party=sender,
+        recipient=recipient["name"],
+        recipients=[dict(recipient, kind="to")],
+        subject=subject,
+        excerpt=body.split("\n", 1)[0],
+        body_md=body,
+        importance="normal",
+        ack_required=False,
+        delivery_state="delivered",
+        delivery_label="Delivered",
+        resolution_state="resolved",
+        closed_at=None,
+        closed_reason=None,
+        unattempted_proven=False,
+        envelope_digest=f"d1{index:062d}",
+        last_checked_at=None,
+        last_check_result=None,
+        shareable=True,
+        synthetic=False,
+    )
+
+
+def initial_peer_messages():
+    texts = PEER_TEXTS[peer_language]
+    return [
+        peer_message(
+            "peer-mail-1", PEER_LOCAL_AGENTS[0], PEER_REMOTE_AGENTS[0],
+            texts["request_subject"], texts["request_body"], PEER_TS - 420, index=1,
+        ),
+        peer_message(
+            "peer-mail-2", PEER_REMOTE_AGENTS[0], PEER_LOCAL_AGENTS[0],
+            texts["result_subject"], texts["result_body"], PEER_TS - 290, index=2,
+        ),
+    ]
+
+
+peer_messages = initial_peer_messages()
+peer_sent = []
+peer_events = {}
+
+
+def peer_conversation(name):
+    language = peer_language
+    if name not in {agent["name"] for agent in PEER_REMOTE_AGENTS}:
+        return []
+    remote = next(agent for agent in PEER_REMOTE_AGENTS if agent["name"] == name)
+    if language == "ja":
+        events = [
+            dict(
+                id="remote-request", kind="text", role="user", ts=fake_stamp,
+                text="リリース候補のビルド検証をお願いします。",
+            ),
+            dict(
+                id="remote-result", kind="text", role="assistant", ts=fake_stamp,
+                text=(
+                    "Workstation 側で検証を実行しました。\n\n"
+                    "・checksums: 一致\n"
+                    "・smoke tests: 通過\n\n"
+                    "残りは差分レビューです。"
+                ),
+                references=[dict(id="c" * 32, label="checksums.md", kind="file")],
+            ),
+        ]
+    else:
+        events = [
+            dict(
+                id="remote-request", kind="text", role="user", ts=fake_stamp,
+                text="Please verify the release candidate build.",
+            ),
+            dict(
+                id="remote-result", kind="text", role="assistant", ts=fake_stamp,
+                text=(
+                    "I ran the verification on Workstation.\n\n"
+                    "| Area | Result |\n| --- | --- |\n"
+                    "| checksums | match |\n| smoke tests | pass |\n\n"
+                    "The diff review is still open."
+                ),
+                references=[dict(id="c" * 32, label="checksums.md", kind="file")],
+            ),
+        ]
+    events.extend(peer_events.get(name, []))
+    return events
+
+
+def peer_snapshot():
+    return dict(
+        configured=True,
+        synthetic=False,
+        machines=[dict(machine) for machine in PEER_MACHINES],
+        agents=[dict(agent) for agent in PEER_LOCAL_AGENTS + PEER_REMOTE_AGENTS],
+        messages=list(peer_messages),
+    )
+
+
+def add_peer_arrival():
+    texts = PEER_TEXTS[peer_language]
+    number = len(peer_messages) + 1
+    peer_messages.append(
+        peer_message(
+            f"peer-mail-{number}", PEER_REMOTE_AGENTS[0], PEER_LOCAL_AGENTS[0],
+            texts["arrival_subject"], texts["arrival_body"], int(time.time()),
+            index=number, thread=f"thr-log-{number}",
+        )
+    )
+    return peer_messages[-1]
+
+
+async def peer_relay_handle(req):
+    parts = req.path.split("/")
+    # /telemetry/peer-relay/<slug>/view/...
+    if len(parts) < 6 or parts[1] != "telemetry" or parts[2] != "peer-relay":
+        return J(dict(ok=False, error="unknown_relay"), status=404)
+    slug = parts[3]
+    rest = "/" + "/".join(parts[4:])
+    if slug != "workstation":
+        return J(dict(ok=False, error="unknown_machine"), status=404)
+    name = req.query.get("name", "")
+    if rest == "/view/conversation":
+        return J(
+            dict(
+                ok=True, agent=name, provider="codex", mode="snapshot",
+                events=peer_conversation(name), after="peer:1", has_older=False,
+            )
+        )
+    if rest == "/view/terminal":
+        text = (
+            "Vega@workstation ~ % codex\r\n"
+            "\u25cf Verifying the build\r\n"
+            "  \u2713 checksums\r\n"
+            "  \u2713 smoke tests\r\n"
+            "  \u21b3 diff review pending"
+        )
+        return J(dict(ok=True, text=text, observed_at=int(time.time())))
+    if rest in ("/view/terminal/targets", "/view/terminal/preview"):
+        return J(dict(ok=False, error="direct_relay"), status=404)
+    if rest in ("/view/terminal/commit", "/view/terminal/steer"):
+        payload = await req.json()
+        text = str(payload.get("text") or "")
+        if name in {agent["name"] for agent in PEER_REMOTE_AGENTS}:
+            for agent in PEER_REMOTE_AGENTS:
+                if agent["name"] == name:
+                    agent["act_state"] = "work"
+            peer_events.setdefault(name, []).append(
+                dict(
+                    id=f"remote-sent-{len(peer_events.get(name, [])) + 1}",
+                    kind="text", role="user", ts=int(time.time()), text=text,
+                )
+            )
+        return J(dict(ok=True, state="accepted"))
+    if rest == "/view/portrait":
+        return portrait(PEER_PORTRAITS.get(name, "Curie"))
+    return J(dict(ok=False, error="unknown_relay"), status=404)
+
+
 J = web.json_response
+
 
 
 def portrait(name):
@@ -769,6 +1156,22 @@ async def app_handle(req):
         return J(dict(ok=True, rev=1, prefs=prefs))
     if path == "/telemetry/identity":
         return J(identity)
+    if args.machines and path == "/telemetry/peer-snapshot":
+        return J(peer_snapshot())
+    if args.machines and path.startswith("/telemetry/peer-relay/"):
+        return await peer_relay_handle(req)
+    if args.machines and path == "/fixture-peer-mail" and req.method == "POST":
+        message = add_peer_arrival()
+        return J(dict(ok=True, message=message))
+    if args.machines and path == "/telemetry/peer-style":
+        return J(dict(ok=False, configured=False), status=404)
+    if path.startswith("/telemetry/static/"):
+        static = dash / Path(path).name
+        if static.is_file():
+            return web.FileResponse(
+                static, headers={"Content-Type": "application/javascript"}
+            )
+        return web.Response(status=404)
     if path == "/telemetry/platform":
         return J(dict(host="mac", home_dir=identity["home"], file_paste=True))
     if args.reader_demo and path == "/fixture-reader-output" and req.method == "POST":
@@ -812,6 +1215,36 @@ async def app_handle(req):
         return J(graph)
     if path == "/telemetry/mail/recent":
         return J(dict(ok=True, messages=messages))
+    if args.guide_board and path == "/fixture-multi-working" and req.method == "POST":
+        payload = await req.json()
+        for row in agents:
+            if row["name"] in payload.get("names", []):
+                row["act_state"] = "work"
+        return J(dict(ok=True))
+    if args.guide_board and req.method == "POST" and path == "/telemetry/session-action":
+        payload = await req.json()
+        agent = next((a for a in agents if a["name"] == payload.get("session")), None)
+        if agent is None:
+            return J(dict(ok=False, error="Unknown demo agent"), status=404)
+        action = payload.get("action")
+        value = payload.get("value")
+        if action == "computer_use":
+            agent["computer_use"] = value
+        elif action == "browser_mode":
+            agent["browser_mode"] = value
+            agent["browser_use"] = value != "off"
+        elif action == "browser_use":
+            agent["browser_use"] = bool(value)
+        elif action == "permissions" and isinstance(value, dict):
+            if "computer_use" in value:
+                agent["computer_use"] = value["computer_use"]
+            if "browser_mode" in value:
+                agent["browser_mode"] = value["browser_mode"]
+                agent["browser_use"] = value["browser_mode"] != "off"
+        await asyncio.sleep(1.0)
+        agent.update(running=True, category="agent", state="run", act_state="work")
+        guide_permissions(agent, "restart")
+        return J(dict(ok=True, action="resumed", tools_changed=True))
     if args.guide_board and req.method == "POST" and path in ("/api/exit", "/api/jump"):
         payload = await req.json()
         agent = next((a for a in agents if a["name"] == payload.get("session")), None)

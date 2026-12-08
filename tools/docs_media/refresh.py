@@ -15,27 +15,33 @@ import urllib.parse
 from pathlib import Path
 
 from browser import camera
-from guide_scenes import save_guides, save_permission_guide
-from hero_scene import save_readme_phone, save_team_hero
+from guide_scenes import (
+    Gallery, GuideFrames, save_guide_parts, save_guides, save_machine_flow,
+    save_machine_mail, save_multi_send, save_permission_guide,
+)
+from hero_scene import save_machine_hero, save_readme_phone, save_team_hero
 from PIL import Image, ImageDraw
 from reader_scene import save_reader
-from scenes import save_cockpit, save_dashboard, save_phone
+from scenes import (
+    save_cockpit, save_dashboard, save_machine_planetarium, save_phone,
+)
 
 
-def snapshot(source, destination):
+def snapshot(source, destination, commit=None):
     destination.mkdir()
-    commit = subprocess.check_output(
+    resolved = commit or subprocess.check_output(
         ["git", "-C", source, "rev-parse", "HEAD"], text=True
     ).strip()
     with subprocess.Popen(
-        ["git", "-C", source, "archive", commit], stdout=subprocess.PIPE
+        ["git", "-C", source, "archive", resolved], stdout=subprocess.PIPE
     ) as archive:
         subprocess.run(
             ["tar", "-x", "-C", destination], stdin=archive.stdout, check=True
         )
         if archive.wait():
-            raise RuntimeError(f"git archive failed for {commit}")
-    print(f"{source.name} {commit}", flush=True)
+            raise RuntimeError(f"git archive failed for {resolved}")
+    print(f"{source.name} {resolved}", flush=True)
+    return resolved
 
 
 def chart(destination):
@@ -51,7 +57,7 @@ def chart(destination):
 
 
 @contextlib.contextmanager
-def fixtures(root, *, guide_board=None, team_hero=None, reader_demo=None, readme_phone=False):
+def fixtures(root, *, guide_board=None, team_hero=None, reader_demo=None, readme_phone=False, machines=None):
     command = [sys.executable, str(Path(__file__).with_name("fixture.py")), root]
     if guide_board is not None:
         command.extend(["--guide-board", guide_board])
@@ -61,6 +67,8 @@ def fixtures(root, *, guide_board=None, team_hero=None, reader_demo=None, readme
         command.extend(["--reader-demo", reader_demo])
     if readme_phone:
         command.append("--readme-phone")
+    if machines:
+        command.extend(["--machines", machines])
     with subprocess.Popen(
         command, stdout=subprocess.PIPE, text=True, bufsize=1
     ) as process:
@@ -104,6 +112,12 @@ def main():
         help="Checkout of the Telemetry version to capture",
     )
     parser.add_argument(
+        "--cockpit-commit", help="Commit to capture instead of the checkout HEAD"
+    )
+    parser.add_argument(
+        "--telemetry-commit", help="Telemetry commit to capture instead of the checkout HEAD"
+    )
+    parser.add_argument(
         "--output",
         type=Path,
         required=True,
@@ -113,13 +127,25 @@ def main():
         "--cdp", default=os.environ.get("ORRERY_CDP_URL", "http://127.0.0.1:9250")
     )
     parser.add_argument(
-        "--group", choices=("all", "cockpit", "dashboard", "phone", "guides", "hero", "reader", "permissions", "readme-phone"), default="all"
+        "--group", choices=("all", "cockpit", "dashboard", "phone", "guides", "hero", "reader", "permissions", "readme-phone", "machines"), default="all"
     )
     parser.add_argument(
         "--guide-board", type=Path, help="Tracked task note from the public demo vault (required for guides, hero, reader and permissions)"
     )
+    parser.add_argument(
+        "--scene",
+        choices=("all", "hero", "open-send", "mail", "planetarium"),
+        default="all",
+        help="Capture one multi-machine scene (--group machines)",
+    )
+    parser.add_argument(
+        "--guide-scene",
+        choices=("all", "map", "start", "usage", "settings", "select", "multi-send", "read-mail"),
+        default="all",
+        help="Capture one guide clip in isolation (--group guides)",
+    )
     args = parser.parse_args()
-    if args.group in {"guides", "hero", "reader", "permissions"} and args.guide_board is None:
+    if args.group in {"guides", "hero", "reader", "permissions", "machines"} and args.guide_board is None:
         parser.error(f"--group {args.group} requires --guide-board")
     if urllib.parse.urlsplit(args.cdp).hostname not in {
         "127.0.0.1",
@@ -129,12 +155,42 @@ def main():
         parser.error("--cdp must be a loopback Chrome debugging endpoint")
     with tempfile.TemporaryDirectory(prefix="orrery-docs-media-") as directory:
         root = Path(directory)
-        snapshot(args.cockpit_source.resolve(), root / "app")
-        snapshot(args.telemetry_source.resolve(), root / "tel")
+        cockpit_commit = snapshot(
+            args.cockpit_source.resolve(), root / "app", args.cockpit_commit
+        )
+        telemetry_commit = snapshot(
+            args.telemetry_source.resolve(), root / "tel", args.telemetry_commit
+        )
+        args.output.mkdir(parents=True, exist_ok=True)
+        (args.output / "capture-sources.txt").write_text(
+            f"orrery {cockpit_commit}\ntelemetry {telemetry_commit}\n"
+            f"group {args.group}\nscene {args.scene}\n",
+            encoding="utf-8",
+        )
         if args.group == "readme-phone":
             with fixtures(root, readme_phone=True) as (_, phone):
                 with camera(args.cdp, (390, 844), phone=True) as browser:
                     save_readme_phone(browser, args.output / "cockpit", phone)
+            return
+        if args.group == "machines":
+            scene = args.scene
+            if scene in {"all", "hero"}:
+                for language in ("ja", "en"):
+                    with fixtures(root, guide_board=args.guide_board.resolve(), machines=language) as (cockpit, _):
+                        with camera(args.cdp, (1440, 900)) as browser:
+                            save_machine_hero(browser, args.output / "cockpit", cockpit, language)
+            if scene in {"all", "open-send"}:
+                with fixtures(root, guide_board=args.guide_board.resolve(), machines="en") as (cockpit, _):
+                    with camera(args.cdp, (1280, 800)) as browser:
+                        save_machine_flow(browser, Gallery(args.output / "cockpit", GuideFrames(browser)), cockpit)
+            if scene in {"all", "mail"}:
+                with fixtures(root, guide_board=args.guide_board.resolve(), machines="en") as (cockpit, _):
+                    with camera(args.cdp, (1120, 680)) as browser:
+                        save_machine_mail(browser, Gallery(args.output / "cockpit", GuideFrames(browser)), cockpit, "en")
+            if scene in {"all", "planetarium"}:
+                with fixtures(root, guide_board=args.guide_board.resolve(), machines="en") as (cockpit, _):
+                    with camera(args.cdp, (1320, 760)) as browser:
+                        save_machine_planetarium(browser, args.output / "cockpit", cockpit)
             return
         if args.group == "permissions":
             with fixtures(root, guide_board=args.guide_board.resolve()) as (cockpit, _):
@@ -150,6 +206,17 @@ def main():
                     with camera(args.cdp, viewport) as browser:
                         save_scene(browser, args.output / "cockpit", cockpit, language)
             return
+        if args.group == "guides":
+            with fixtures(root, guide_board=args.guide_board.resolve()) as (cockpit, _):
+                with camera(args.cdp, (1320, 760)) as browser:
+                    if args.guide_scene == "all":
+                        save_guides(browser, args.output / "cockpit", cockpit)
+                    else:
+                        save_guide_parts(
+                            browser, args.output / "cockpit", cockpit,
+                            (args.guide_scene,),
+                        )
+            return
         subprocess.run(
             [
                 "bash",
@@ -159,11 +226,6 @@ def main():
             ],
             check=True,
         )
-        if args.group == "guides":
-            with fixtures(root, guide_board=args.guide_board.resolve()) as (cockpit, _):
-                with camera(args.cdp, (1320, 760)) as browser:
-                    save_guides(browser, args.output / "cockpit", cockpit)
-            return
         chart(root / "sample-chart.png")
         staged = root / "staged"
         with fixtures(root) as (cockpit, phone):

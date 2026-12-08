@@ -9,13 +9,28 @@ python3 tools/docs_media/refresh.py \
   --output /path/to/captures
 ```
 
-The command prints the two HEAD commits and exports their tracked files into a temporary directory. It uses two OS-assigned loopback ports and an isolated CDP browser context per surface. Cockpit and phone run with Demo mode and fictional data. Dashboard uses its demo build and the public reel fixture. The fixtures acknowledge actions locally so the capture can show the existing UI through completion. They do not run a CLI, a terminal process, or a Mail service.
+The command prints the two HEAD commits and exports their tracked files into a temporary directory. Pass `--cockpit-commit` and/or `--telemetry-commit` to capture a specific integrated branch head instead of the checkout HEAD; the exact pair is also written to `capture-sources.txt` beside the output for visual comparison. It uses two OS-assigned loopback ports and an isolated CDP browser context per surface. Cockpit and phone run with Demo mode and fictional data. Dashboard uses its demo build and the public reel fixture. The fixtures acknowledge actions locally so the capture can show the existing UI through completion. They do not run a CLI, a terminal process, or a Mail service.
 
 From Telemetry, run `python3 scripts/refresh-docs-media.py` with the same flags. If the cockpit capture tool lives in a different checkout from the cockpit version you want to capture, add `--cockpit-tools /path/to/tool-checkout`.
 
 The output contains `cockpit/docs/` and `telemetry/docs/`. Open the images and review the GIF frames before copying them to a documentation checkout. The two Codex `/hooks` illustrations require manual capture in an isolated Codex environment with a human reviewing approval.
 
 Pass `--group cockpit`, `--group dashboard`, or `--group phone` to iterate on a single surface. The default CDP endpoint is `http://127.0.0.1:9250`. Set `ORRERY_CDP_URL` or pass `--cdp` for a different loopback endpoint.
+
+When the host has no Japanese fonts, Chrome can load the Windows font directory
+through Fontconfig. Start Chrome with a file such as:
+
+```xml
+<fontconfig>
+  <include ignore_missing="yes">/etc/fonts/fonts.conf</include>
+  <dir>/mnt/c/Windows/Fonts</dir>
+</fontconfig>
+```
+
+and `FONTCONFIG_FILE=/path/to/fonts.conf`. Without it, tables and file chips
+can show tofu boxes even though the surrounding prose renders. Use
+`--group guides --guide-scene start|usage|settings|select|map|read-mail` to
+capture one guide clip in isolation.
 
 ## Cockpit task guides
 
@@ -46,6 +61,33 @@ The numbered map and task clips use the cockpit checkout. The Telemetry clip
 also builds the Telemetry demo into the same private fixture. Copy
 `cockpit/docs/images/cockpit_roster_detail.png` when refreshing the Roster
 permissions illustration in the usage guide.
+
+## Multi-machine README images
+
+`--group machines` captures the two-machine scenes through the same isolated
+Chrome context. The fixture starts Studio (local) and Workstation (remote), each
+with its own fictional agents, colours, parent tree and Mail thread. Demo mode
+stays on, and the fixture answers the peer snapshot, relay conversation and
+terminal routes locally. No real Mail service, agent process, port or tmux
+server is involved.
+
+```sh
+python3 tools/docs_media/refresh.py \
+  --cockpit-source /path/to/orrery-checkout \
+  --telemetry-source /path/to/orrery-telemetry-checkout \
+  --guide-board /tmp/タスク.md \
+  --cdp http://127.0.0.1:9250 \
+  --output /path/to/captures \
+  --group machines --scene hero
+```
+
+`--scene hero` writes `cockpit-hero.png` and `cockpit-hero.en.png` (1440×900).
+`--scene open-send` writes `multi-machine-open-send.gif` (1280×800, 9 s) and
+`--scene mail` writes `multi-machine-mail.gif` (1120×680, 8 s). `--scene
+planetarium` writes the full-screen `cockpit_planetarium.png` (1280×720). Use
+`--scene all` to capture the set, or one scene per command so a long run stays
+inside a single capture budget. Review the two machine groups, the cross-machine
+Mail line and the remote Reader before copying the files.
 
 ## Shared with Telemetry
 
