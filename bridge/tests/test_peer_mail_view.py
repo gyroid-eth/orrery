@@ -413,6 +413,8 @@ def test_static_wiring_for_cards_drawer_filter_and_open_mail_event():
     assert "messageSenderIdentity" in source
     assert "recipientId!==assignment.senderId" in source
     assert "event.detail?.party" in source
+    # A live peer snapshot row has no local Mail id to fetch a body from.
+    assert "if(message.peer||message.body_md!==null)return message;" in source
 
 
 def test_stylesheet_has_non_colour_patterns_and_phone_rules():
@@ -440,6 +442,183 @@ def test_mail_view_parses_as_javascript():
         pytest.skip("node is not installed")
     result = subprocess.run([NODE, "--check", str(MAIL)], text=True, capture_output=True)
     assert result.returncode == 0, result.stderr
+
+
+LIVE_HARNESS = r"""
+const F = require(FIXTURE_PATH);
+global.localStorage = {
+  getItem(){ return null; }, setItem(){}, removeItem(){},
+};
+const E = value => String(value == null ? '' : value);
+const text = value => value == null ? '' : String(value);
+const OrreryIcons = {markup: () => ''};
+const confirmingPeers = new Set();
+const peerActionNotices = new Map();
+let peerAgentsCache = [];
+const peerPartyByName = new Map();
+global.window = {
+  OrreryPeerFixture: F,
+  OC: {peer: {localMachineName: () => 'Desktop'}, agents: () => [{name: 'Beta'}]},
+};
+function normalizeMessage(raw){
+  if(!raw || raw.id == null) return null;
+  return {
+    id: raw.id, key: String(raw.id), ts: Number(raw.ts) || 0,
+    sender: text(raw.sender),
+    recipients: (Array.isArray(raw.recipients) ? raw.recipients : []).map(value => {
+      const recipient = {name: text(value.name || value.recipient), kind: text(value.kind) || 'to'};
+      for(const key of ['party','party_key','qualified_name','machine_id','machine_name',
+        'machine_slug','machine_glyph','machine_glyph_id','isLocal']){
+        if(Object.hasOwn(value, key)) recipient[key] = value[key];
+      }
+      return recipient;
+    }),
+    subject: text(raw.subject), excerpt: text(raw.excerpt),
+    importance: text(raw.importance), thread: text(raw.thread_id),
+    body_md: Object.hasOwn(raw, 'body_md') ? text(raw.body_md) : null,
+  };
+}
+BLOCK
+function loadParties(snapshot){
+  peerAgentsCache = (snapshot.agents || []).filter(agent => agent && agent.shareable !== false);
+  peerPartyByName.clear();
+  for(const agent of peerAgentsCache){
+    if(!peerPartyByName.has(agent.name)) peerPartyByName.set(agent.name, []);
+    peerPartyByName.get(agent.name).push(agent);
+  }
+}
+const party = (instance, id, name, machine, local) => ({
+  party: {v: 1, mail_instance_id: instance, agent_id: id},
+  party_key: 'v1:' + instance + ':' + id,
+  name,
+  qualified_name: name + '@' + machine.toLowerCase(),
+  machine_id: instance,
+  machine_name: machine,
+  machine_slug: machine.toLowerCase(),
+  isLocal: local,
+  shareable: true,
+});
+const alpha = party('peer-laptop', '11', 'Alpha', 'Laptop', false);
+const beta = party('peer-desktop', '21', 'Beta', 'Desktop', true);
+// The rows /api/peer-snapshot actually returns: sender_party instead of
+// sender, created_ts instead of ts, and only a subject (no body).
+F.setLiveSnapshot({
+  configured: true,
+  machines: [
+    {id: 'peer-laptop', mail_instance_id: 'peer-laptop', name: 'Laptop', slug: 'laptop',
+      isLocal: false, shareable: true, glyph: '▲', glyph_id: 'triangle', pattern_id: 'dashed'},
+    {id: 'peer-desktop', mail_instance_id: 'peer-desktop', name: 'Desktop', slug: 'desktop',
+      isLocal: true, shareable: true, glyph: '◆', glyph_id: 'diamond', pattern_id: 'solid'},
+  ],
+  agents: [alpha, beta],
+  messages: [
+    {id: 'peer-edge-laptop-1-Beta', delivery_state: 'delivered', resolution_state: 'resolved',
+      shareable: true, synthetic: false, subject: 'Build is green',
+      created_ts: 1765000100, delivered_at: 1765000100,
+      sender_party: alpha, recipients: [beta]},
+    {id: 'peer-edge-desktop-2-Alpha', delivery_state: 'delivered', resolution_state: 'resolved',
+      shareable: true, synthetic: false, subject: 'Checks finished',
+      created_ts: 1765000200, delivered_at: 1765000200,
+      sender_party: beta, recipients: [alpha]},
+  ],
+});
+const live = F.visibleSnapshot({enabled: true});
+loadParties(live);
+const drawerClasses = new Set();
+const host = {
+  textContent: '',
+  classList: {
+    toggle(name, on){ if(on) drawerClasses.add(name); else drawerClasses.delete(name); },
+    remove(name){ drawerClasses.delete(name); },
+    add(name){ drawerClasses.add(name); },
+  },
+};
+const drawerBody = {querySelector: selector => selector === '.mail-md' ? host : null};
+let paintedBody = null, observingPaths = false;
+function loadCockpitMarkdown(){ return Promise.reject(new Error('not needed for this row')); }
+DRAWER_BLOCK
+const liveMessages = live.messages.map(peerMessageFromRaw);
+const out = {live: liveMessages.map(message => ({
+  sender: message.sender,
+  ts: message.ts,
+  recipients: message.recipients.map(recipient => recipient.name),
+  subject: message.subject,
+  excerpt: message.excerpt,
+  body_md: message.body_md,
+  senderParty: message.senderParty && message.senderParty.party_key,
+}))};
+renderDrawerBody(liveMessages[0]);
+out.noBodyDrawer = {
+  subject: liveMessages[0].subject,
+  body: host.textContent,
+  subjectCount: host.textContent.split(liveMessages[0].subject).length - 1,
+  empty: drawerClasses.has('md-empty'),
+};
+F.clearLiveSnapshot();
+const syntheticRaw = F.rawFixture({enabled: true, includeHidden: true})
+  .messages.find(message => message.id === 'syn-mail-01');
+const synthetic = peerMessageFromRaw(syntheticRaw);
+out.synthetic = {sender: synthetic.sender, body: synthetic.body_md, excerpt: synthetic.excerpt};
+renderDrawerBody(synthetic);
+out.syntheticDrawer = {body: host.textContent, matchesBody: host.textContent === synthetic.body_md};
+console.log(JSON.stringify(out));
+"""
+
+
+def test_live_peer_snapshot_rows_keep_sender_time_and_a_single_subject():
+    """A live peer-snapshot row names sender/body differently from the fixture.
+
+    Selecting one agent on another machine filters the live snapshot, whose
+    rows use `sender_party.name`, `created_ts`, and only a subject. They used to
+    render as "Unknown sender" and open as "No message text". The subject now
+    appears once, as the drawer heading; the body area stays empty.
+    """
+    if not NODE:
+        pytest.skip("node is not installed")
+    source = MAIL.read_text(encoding="utf-8")
+    drawer_start = source.index("function renderDrawerBody(message){")
+    drawer_end = source.index("function replyHtml(message", drawer_start)
+    script = (
+        "const FIXTURE_PATH = " + json.dumps(str(FIXTURE)) + ";\n"
+        + LIVE_HARNESS.replace("DRAWER_BLOCK", source[drawer_start:drawer_end])
+                      .replace("BLOCK", helper_source())
+    )
+    result = subprocess.run([NODE, "-e", script], text=True, capture_output=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+    data = json.loads(result.stdout)
+    assert data["live"] == [
+        {
+            "sender": "Alpha",
+            "ts": 1765000100,
+            "recipients": ["Beta"],
+            "subject": "Build is green",
+            "excerpt": "Build is green",
+            "body_md": None,
+            "senderParty": "v1:peer-laptop:11",
+        },
+        {
+            "sender": "Beta",
+            "ts": 1765000200,
+            "recipients": ["Alpha"],
+            "subject": "Checks finished",
+            "excerpt": "Checks finished",
+            "body_md": None,
+            "senderParty": "v1:peer-desktop:21",
+        },
+    ]
+    assert data["noBodyDrawer"] == {
+        "subject": "Build is green",
+        "body": "",
+        "subjectCount": 0,
+        "empty": True,
+    }
+    assert data["synthetic"]["sender"] == "Atlas"
+    assert data["synthetic"]["body"]
+    assert data["synthetic"]["excerpt"]
+    assert data["syntheticDrawer"] == {
+        "body": data["synthetic"]["body"],
+        "matchesBody": True,
+    }
 
 
 from test_conversation_review_regressions import cockpit, stable_roster  # noqa: E402
