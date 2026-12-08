@@ -190,12 +190,22 @@ def test_agents_switch_remembers_machine_and_orders_cross_machine_teams(cockpit)
     peer_roster(state)
     js('Promise.all([pollAgents(),pollPeerSnapshot()])')
     wait("document.querySelectorAll('[data-peer-machine-group]').length === 2")
-    assert js("document.querySelector('[data-roster-grouping=machine]').ariaPressed") == 'true'
+    assert js("document.querySelector('[data-roster-grouping=machine]').dataset.icon") == 'monitor'
+    assert js("document.querySelector('[data-roster-grouping=machine] use[data-family=a]').getAttribute('href')") == '#ico-a-monitor'
+    assert js("document.querySelector('[data-roster-grouping=machine]').ariaLabel") == \
+        'Grouped by machine. Switch to grouping by team.'
+    assert js("document.querySelector('[data-roster-grouping=machine]').title") == \
+        'Grouped by machine. Switch to grouping by team.'
     assert js("localStorage.getItem('oc-settings-roster-grouping')") is None
     assert js("document.querySelectorAll('#roster > [data-peer-team-row]').length") == 0
 
-    js("document.querySelector('[data-roster-grouping=team]').click()")
-    assert js("document.querySelector('[data-roster-grouping=team]').ariaPressed") == 'true'
+    js("document.querySelector('[data-roster-grouping=machine]').click()")
+    assert js("document.querySelector('[data-roster-grouping=team]').dataset.icon") == 'users'
+    assert js("document.querySelector('[data-roster-grouping=team] use[data-family=a]').getAttribute('href')") == '#ico-a-users'
+    assert js("document.querySelector('[data-roster-grouping=team]').ariaLabel") == \
+        'Grouped by team. Switch to grouping by machine.'
+    assert js("document.querySelector('[data-roster-grouping=team]').title") == \
+        'Grouped by team. Switch to grouping by machine.'
     assert js("localStorage.getItem('oc-settings-roster-grouping')") == 'team'
     assert js("document.querySelectorAll('[data-peer-machine-group]').length") == 0
     rows = js("""Array.from(document.querySelectorAll('#roster > .agent'), row=>[
@@ -218,10 +228,15 @@ def test_agents_switch_remembers_machine_and_orders_cross_machine_teams(cockpit)
 
     js.client.call('Page.reload')
     wait("document.querySelectorAll('#roster > [data-peer-team-row]').length === 5")
-    assert js("document.querySelector('[data-roster-grouping=team]').ariaPressed") == 'true'
+    assert js("document.querySelector('[data-roster-grouping=team]').dataset.icon") == 'users'
+    assert js("document.querySelector('[data-roster-grouping=team]').ariaLabel") == \
+        'Grouped by team. Switch to grouping by machine.'
 
-    js("document.querySelector('[data-roster-grouping=machine]').click()")
+    js("document.querySelector('[data-roster-grouping=team]').click()")
     assert js("localStorage.getItem('oc-settings-roster-grouping')") == 'machine'
+    assert js("document.querySelector('[data-roster-grouping=machine]').dataset.icon") == 'monitor'
+    assert js("document.querySelector('[data-roster-grouping=machine]').ariaLabel") == \
+        'Grouped by machine. Switch to grouping by team.'
     assert js("document.querySelectorAll('[data-peer-machine-group]').length") == 2
     assert js("document.querySelectorAll('.peer-machine-tag').length") == 0
     assert js("document.querySelector('.agent[data-agent=BetaNode]').dataset.rosterDepth") == '0'
