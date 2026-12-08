@@ -587,11 +587,11 @@ script は前提をまとめて確かめ、足りないものを `NG` の行で�
 ### Windows デスクトップアプリ
 
 1. **先に WSL2 の Ubuntu に ORRERY を入れます。** [共通インストールの手順](#1-行で入れる更新する)
-2. Windows x64 用のインストーラーをダウンロードします。[ORRERY_0.1.0_x64-setup.exe](https://github.com/gyroid-eth/orrery-telemetry/releases/latest/download/ORRERY_0.1.0_x64-setup.exe) · [最新リリースの Assets](https://github.com/gyroid-eth/orrery-telemetry/releases/latest)
+2. Windows x64 用のインストーラーをダウンロードします。[ORRERY_x64-setup.exe](https://github.com/gyroid-eth/orrery-telemetry/releases/latest/download/ORRERY_x64-setup.exe) · [最新リリースの Assets](https://github.com/gyroid-eth/orrery-telemetry/releases/latest)
 3. ダウンロード先のフォルダーを PowerShell で開き、次のコマンドで表示される `Hash` が、同じリリースに掲載された SHA-256 と一致することを確かめます。
 
    ```powershell
-   Get-FileHash -Algorithm SHA256 -LiteralPath .\ORRERY_0.1.0_x64-setup.exe
+   Get-FileHash -Algorithm SHA256 -LiteralPath .\ORRERY_x64-setup.exe
    ```
 
 4. 一致したらインストーラーを実行します。インストール先は現在の Windows ユーザーです。未署名のため、初回に **Windows によって PC が保護されました** と表示された場合は、**詳細情報** → **実行** を選びます。組織のポリシーによっては、実行できない場合があります。[Microsoft の SmartScreen の説明](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation)

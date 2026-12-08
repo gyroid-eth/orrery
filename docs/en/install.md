@@ -587,11 +587,11 @@ To check the prerequisites and prepare the Python environment without starting t
 ### Windows desktop app
 
 1. **Install ORRERY in Ubuntu on WSL2 first.** [Shared installation steps](#install-or-update-with-one-line)
-2. Download the Windows x64 installer. [ORRERY_0.1.0_x64-setup.exe](https://github.com/gyroid-eth/orrery-telemetry/releases/latest/download/ORRERY_0.1.0_x64-setup.exe) · [Latest release assets](https://github.com/gyroid-eth/orrery-telemetry/releases/latest)
+2. Download the Windows x64 installer. [ORRERY_x64-setup.exe](https://github.com/gyroid-eth/orrery-telemetry/releases/latest/download/ORRERY_x64-setup.exe) · [Latest release assets](https://github.com/gyroid-eth/orrery-telemetry/releases/latest)
 3. Open the download folder in PowerShell. Run the command below and check that its `Hash` matches the SHA-256 published with that release.
 
    ```powershell
-   Get-FileHash -Algorithm SHA256 -LiteralPath .\ORRERY_0.1.0_x64-setup.exe
+   Get-FileHash -Algorithm SHA256 -LiteralPath .\ORRERY_x64-setup.exe
    ```
 
 4. Once the hash matches, run the installer. It installs for your current Windows user. The installer is unsigned. If you see **Windows protected your PC** the first time you run it, select **More info** and then **Run anyway**. Organization policy may block the installer. [Microsoft's SmartScreen documentation](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation)
