@@ -119,7 +119,7 @@ let miniEdgeSubjectTip=null,miniEdgePointer=null,describedMiniEdge=null;
 let miniEdgeSubjectKey='',miniEdgeSubjectTimer=0;
 let peerSelectedPartyKey='',peerLastLayout=null,peerLastNarrow=null;
 const peerEdgeSubjects=new Map();
-const peerSeenDeliveredIds=new Set();
+let peerSeenDeliveredIds=null;
 
 function svgEl(tag,attrs={}){
   const el=document.createElementNS(SVG_NS,tag);
@@ -1860,7 +1860,7 @@ function clearPeerMiniState(){
   peerSelectedPartyKey='';
   peerLastLayout=null;
   peerEdgeSubjects.clear();
-  peerSeenDeliveredIds.clear();
+  peerSeenDeliveredIds=null;
 }
 function activatePeerAgent(agent,machine){
   const fixture=peerFixture();
@@ -2840,16 +2840,6 @@ function renderPeerMini({recenter=false}={}){
   for(const edge of peerLayout.edges){
     if(edge.latestSubject)peerEdgeSubjects.set(edge.key,edge.latestSubject);
   }
-  const deliveredIdsNow=new Set();
-  const newlyDelivered=[];
-  for(const msg of snapshot.messages||[]){
-    if(!fixture.countsInGraph(msg))continue;
-    deliveredIdsNow.add(msg.id);
-    if(peerSeenDeliveredIds.size&&!peerSeenDeliveredIds.has(msg.id))newlyDelivered.push(msg);
-  }
-  peerSeenDeliveredIds.clear();
-  for(const id of deliveredIdsNow)peerSeenDeliveredIds.add(id);
-
   // Build standard surface position map keyed strictly by party_key.
   const positions=new Map();
   for(const [key,node] of peerLayout.nodes){
@@ -2956,19 +2946,7 @@ function renderPeerMini({recenter=false}={}){
   syncMiniEdgeSubject();
   if(!miniViewAdjusted&&resetView&&!tallPhoneHierarchy)centerMiniViewport();
 
-  // Animate a gentle comet (or show arrival subject under reduced motion) for any message newly verified as delivered.
-  if(newlyDelivered.length&&!document.hidden&&!miniSvg.hasAttribute('hidden')){
-    for(const msg of newlyDelivered){
-      const fromKey=fixture.partyKey(msg.sender_party||msg);
-      for(const rec of msg.recipients||[]){
-        const toKey=fixture.partyKey(rec.party||rec);
-        if(positions.has(fromKey)&&positions.has(toKey)&&fromKey!==toKey){
-          if(motionIsReduced())showMiniArrivalSubject(toKey,msg);
-          else animateComet(miniSvg,miniPositions,fromKey,toKey,msg,false);
-        }
-      }
-    }
-  }
+  playNewPeerDeliveries(snapshot.messages,fixture);
   return true;
 }
 function renderPeerPlanetarium(){
@@ -3710,6 +3688,7 @@ function buildTelemetrySubgraph(core){
   if(fixture&&rawSnapshot&&mailEffects?.peerGraph){
     const localContext=collectPeerLocalContext({useNetworkSubset:false});
     const composed=mailEffects.peerGraph.composePeerGraphSnapshot(rawSnapshot,localContext,fixture);
+    const peerMessages=rawSnapshot.synthetic===false?composed.messages:null;
     const localFocus=(miniFocusName&&(composed.agents||[]).find(a=>a&&a.isLocal&&a.name===miniFocusName))||null;
     const selectedFocus=(peerSelectedPartyKey&&(composed.agents||[]).find(a=>a&&a.party_key===peerSelectedPartyKey))||null;
     const focusKey=(localFocus&&localFocus.party_key)||(selectedFocus&&selectedFocus.party_key)||'';
@@ -3759,6 +3738,7 @@ function buildTelemetrySubgraph(core){
         spawn:localSpawn,
         focusLabel:focusKey?(localFocus?.name||selectedFocus?.name||miniFocusName||''):'',
         peerActive:false,
+        peerMessages,
         machineCount:1,
       };
     }
@@ -3813,6 +3793,7 @@ function buildTelemetrySubgraph(core){
         spawn:Array.isArray(merged.spawn)?merged.spawn:[],
         focusLabel:localFocus?.name||selectedFocus?.name||miniFocusName||'',
         peerActive:true,
+        peerMessages,
         machineCount:model.machines.length,
       };
     }
@@ -3849,6 +3830,7 @@ function buildTelemetrySubgraph(core){
       nodes,edges,spawn,
       focusLabel:localFocus?.name||selectedFocus?.name||miniFocusName||'',
       peerActive:true,
+      peerMessages,
       machineCount:model.machines.length,
     };
   }
@@ -4211,7 +4193,10 @@ function renderTelemetryMini({recenter=false}={}){
   ]);
   // Nothing that can be seen changed: leave the mounted graph alone instead of
   // rebuilding the same elements.
-  if(!recenter&&telemetrySim.mounted&&telemetrySim.gEls&&renderKey===telemetrySim.renderKey)return;
+  if(!recenter&&telemetrySim.mounted&&telemetrySim.gEls&&renderKey===telemetrySim.renderKey){
+    playTelemetryPeerDeliveries(subgraph);
+    return;
+  }
   telemetrySim.renderKey=renderKey;
   const topologyChanged=structureKey!==telemetrySim.structureKey||recenter||!telemetrySim.mounted;
   telemetrySim.gmap=nextMap;
@@ -4446,6 +4431,7 @@ function renderTelemetryMini({recenter=false}={}){
   }else if(topologyChanged||telemetrySim.simCool>0.13){
     scheduleTelemetryTick();
   }
+  playTelemetryPeerDeliveries(subgraph);
 }
 function retimeMiniWorkingRings(){
   const now=performance.now();
@@ -5346,6 +5332,40 @@ function paintMiniArrivalCaption(group,agent,arrival){
 }
 function showMiniArrivalSubject(recipient,message){
   miniArrivalSubjects.show(recipient,message.subject);
+}
+function playTelemetryPeerDeliveries({peerMessages,nodes}){
+  if(!peerMessages){
+    peerSeenDeliveredIds=null;
+    return;
+  }
+  const nodeNamesByParty=new Map(nodes.map(node=>[node.party_key||node._agent?.party_key,node.name]));
+  playNewPeerDeliveries(peerMessages,peerFixture(),nodeNamesByParty);
+}
+function playNewPeerDeliveries(messages,fixture,telemetryNodeNames=null){
+  const previous=peerSeenDeliveredIds;
+  const delivered=peerSeenDeliveredIds=new Set();
+  const visible=!document.hidden&&!miniSvg.hasAttribute('hidden');
+  const canPlay=visible&&previous&&(telemetryNodeNames||previous.size);
+  const positionKey=party=>{
+    const key=fixture.partyKey(party);
+    return telemetryNodeNames?telemetryNodeNames.get(key):key;
+  };
+  for(const msg of messages||[]){
+    if(!fixture.countsInGraph(msg))continue;
+    delivered.add(msg.id);
+    if(!canPlay||previous.has(msg.id))continue;
+    // Telemetry already animates incoming Mail from the local Mail poll.
+    if(telemetryNodeNames&&msg.sender_party?.isLocal!==true)continue;
+    const fromKey=positionKey(msg.sender_party||msg);
+    if(!miniPositions.has(fromKey))continue;
+    for(const rec of msg.recipients||[]){
+      if(telemetryNodeNames&&rec.isLocal!==false)continue;
+      const toKey=positionKey(rec.party||rec);
+      if(toKey===fromKey||!miniPositions.has(toKey))continue;
+      if(motionIsReduced())showMiniArrivalSubject(toKey,msg);
+      else animateComet(miniSvg,miniPositions,fromKey,toKey,msg,false);
+    }
+  }
 }
 function animateComet(target,positions,fromName,toName,message,large){
   return mailEffects.animateComet({
