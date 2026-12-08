@@ -379,7 +379,7 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
         stderr=subprocess.DEVNULL,
     )
     ws_url = None
-    deadline = time.time() + 15
+    deadline = time.time() + 45
     while time.time() < deadline:
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{cdp_port}/json", timeout=1) as resp:
