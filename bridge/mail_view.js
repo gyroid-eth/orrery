@@ -532,19 +532,27 @@ function peerMessageFromRaw(raw){
   if(!raw||raw.id==null||raw.shareable===false)return null;
   const senderParty=peerDisplayParty(raw.sender_party)||null;
   const recipients=Array.isArray(raw.recipients)?raw.recipients.map(peerDisplayParty):raw.recipients;
-  const message=normalizeMessage({
+  // A live /telemetry/peer-snapshot row names the sender only through
+  // `sender_party`, carries its time in `created_ts`, and has no body—only a
+  // subject. Read the same shape as the synthetic fixture instead of drawing
+  // "Unknown sender" and "No message text".
+  const sender=text(senderParty&&senderParty.name)||text(raw.sender);
+  const body=raw.body_md!=null?text(raw.body_md):
+    (raw.body!=null?text(raw.body):(raw.text!=null?text(raw.text):null));
+  const payload={
     id:PEER_KEY+raw.id,
-    ts:raw.ts,
-    sender:raw.sender,
+    ts:raw.ts??raw.created_ts??raw.delivered_at,
+    sender,
     sender_party:senderParty,
     recipients,
     subject:raw.subject,
-    excerpt:raw.excerpt,
+    excerpt:text(raw.excerpt)||text(raw.subject),
     importance:raw.importance,
     thread_id:raw.thread_id,
-    body_md:raw.body_md,
     synthetic:true,
-  });
+  };
+  if(body)payload.body_md=body;
+  const message=normalizeMessage(payload);
   if(!message)return null;
   message.peer=raw;
   message.peerId=String(raw.id);
@@ -1665,10 +1673,14 @@ function detailHtml(message){
     peerDeliveryDetail(info,message)+'<div class="mail-md conversation-text"></div>';
 }
 function renderDrawerBody(message){
-  const host=drawerBody.querySelector('.mail-md'),body=message.body_md??message.excerpt;
+  const host=drawerBody.querySelector('.mail-md');
+  // A peer snapshot row already shows its subject as the heading. When the
+  // snapshot carried no body, leave the body area empty instead of repeating
+  // the subject there.
+  const body=message.peer?(text(message.body_md)||''):(message.body_md??message.excerpt);
   if(paintedBody?.host===host&&paintedBody.body===body&&paintedBody.key===message.key)return;
   const item={host,body,key:message.key};paintedBody=item;
-  host.textContent=body||'No message text';
+  host.textContent=body||(message.peer?'':'No message text');
   host.classList.toggle('md-empty',!body);
   host.classList.remove('conversation-markdown');
   if(!body)return;
@@ -1787,7 +1799,9 @@ async function fetchJson(url){
   }catch(_){return null;}
 }
 async function messageBody(message){
-  if(message.body_md!==null)return message;
+  // A peer snapshot row is not in this machine's Mail store: its body is the
+  // subject/excerpt the snapshot carried, and its id is not a Mail message id.
+  if(message.peer||message.body_md!==null)return message;
   const data=await fetchJson('/telemetry/mail/message?id='+encodeURIComponent(message.id));
   const normalized=normalizeMessage(data?.message);
   return normalized?mergeMessage(normalized):null;
