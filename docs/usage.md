@@ -26,13 +26,13 @@ ORRERY cockpit は、左の roster、中央の terminal、右の ORRERY Mail rai
 | agent 間の会話を読みたい | 右 mail rail の card を開く。二者間を追う場合は TELEMETRY の NETWORK edge をクリック | [ORRERY Mail](#orrery-mail)・[TELEMETRY](#telemetry) |
 | spawn の親子関係と最近の通信を見たい | mini-orrery を見る。ORRERY Mail 見出し右上の `...`（Graph and mail tools）から `Planetarium` を開く | [Mini-orrery](#mini-orrery)・[Planetarium](#planetarium) |
 | TELEMETRY で見つけた agent の terminal を開きたい | TELEMETRY で agent を選び `OPEN IN COCKPIT` | [TELEMETRY から cockpit で開く](#telemetry-から-cockpit-で開く) |
-| Windows（WSL2）で使う | shortcut は `Alt`、窓は Windows Terminal で開く | [Windows（WSL2）での違い](#windowswsl2での違い) |
+| Windows で使う | shortcut は `Alt`、窓は Windows Terminal で開く | [Windows（WSL2）での違い](#windowswsl2での違い) |
 | 終了した agent を復活させたい | TELEMETRY で gone / retired agent を選び `RESUME` | [TELEMETRY](#telemetry) |
 | 複数 agent をまとめて終了したい | native roster の `Select`、または TELEMETRY の `SELECT` から `EXIT` | [Select と一括 EXIT](#select-と一括-exit) |
 | 複数 agent の履歴を時系列で再生したい | TELEMETRY で対象を複数選択し `DIGEST REPLAY` | [REPLAY](#replay) |
-| session を素早く切り替えたい | `Cmd+K` で検索、または `Cmd+1`〜`Cmd+9`（WSL では `Alt+K`、`Alt+1`〜`Alt+9`） | [Jump palette と shortcut](#jump-palette-と-shortcut) |
+| session を素早く切り替えたい | `Cmd+K` で検索、または `Cmd+1`〜`Cmd+9`（Windows では `Alt+K`、`Alt+1`〜`Alt+9`） | [Jump palette と shortcut](#jump-palette-と-shortcut) |
 | 特定 session を直接開く URL を作りたい | `cockpit.html?session=<session-name>` | [Jump palette と shortcut](#jump-palette-と-shortcut) |
-| terminal を Ghostty でも開きたい | active session の `GHOSTTY`（WSL では `WIN TERMINAL`） | [Ghostty で開く](#ghostty-で開く)・[Windows（WSL2）での違い](#windowswsl2での違い) |
+| terminal を Ghostty でも開きたい | active session の `GHOSTTY`（Windows では `WIN TERMINAL`） | [Ghostty で開く](#ghostty-で開く)・[Windows（WSL2）での違い](#windowswsl2での違い) |
 | tmux の表示幅を ORRERY に合わせたい／外部 client に戻したい | `CLAIMED` / `FOLLOW` を切り替える | [Claim / Follow](#claim--follow) |
 | ORRERY.app を keyboard で表示／非表示にしたい | install 時に登録された global hotkey を使う | [インストールの global hotkey](install.md#global-hotkey) |
 
@@ -42,8 +42,8 @@ ORRERY cockpit は、左の roster、中央の terminal、右の ORRERY Mail rai
 
 | 見つけにくい操作 | 画面上の手がかり | この文書での説明 |
 | --- | --- | --- |
-| `Cmd+K` の agent / tmux session palette（WSL では `Alt+K`） | palette を開くまで shortcut 表示なし | [Jump palette と shortcut](#jump-palette-と-shortcut) |
-| `Cmd+1`〜`Cmd+9` で attach 済み session を切替（WSL では `Alt+1`〜`Alt+9`） | 常時表示なし | [Jump palette と shortcut](#jump-palette-と-shortcut) |
+| `Cmd+K` の agent / tmux session palette（Windows では `Alt+K`） | palette を開くまで shortcut 表示なし | [Jump palette と shortcut](#jump-palette-と-shortcut) |
+| `Cmd+1`〜`Cmd+9` で attach 済み session を切替（Windows では `Alt+1`〜`Alt+9`） | 常時表示なし | [Jump palette と shortcut](#jump-palette-と-shortcut) |
 | roster tile の copy icon で agent 名をコピー | hover したときだけ icon が出る | [名前のコピー](#名前のコピー) |
 | roster tile の pin icon で agent を上に固定 | 固定前は hover したときだけ icon が出る | [Pin](#pin) |
 | roster tile の hover / keyboard focus で詳細 card（pane title、最新 mail、runtime など） | hover するまで出ない | [Roster](#roster) |
@@ -254,7 +254,7 @@ terminal は `xterm.js` を使い、ORRERY backend の `/ws` と tmux control mo
 - backend 切断後1.5秒で自動再接続
 - pane 内の URL はクリックで既定ブラウザ、`/…` や `~/…` の絶対パスはクリックで Finder（ファイルは選択表示、フォルダは開く）。空白入りのパスも実在する範囲まで自動で判定。`/compact` のような 1 語や相対パスはリンクにならない
 
-active な session label / pane tab を再クリックしても末尾へ移動します。`Cmd+↓` は Mac だけです。WSL では `↓ BOTTOM` か label の再クリックを使います。session group の `×` は cockpit から detach するだけで、tmux session を kill しません。pane tab の `×` は backend へ pane close を要求しますが、破壊的 close は `orrery-` prefix の管理 session だけに制限され、最後の1 pane は閉じません。tmux session が終了し、backend がその消滅を確認できた場合は session group も消えます。一時的な backend 切断や tmux の確認に失敗した場合は group を `closed` のまま残し、自動再接続を待ちます。最後の session の終了とともに tmux server 自体も終了した場合（既定の `exit-empty on`）も、確認不能として group は `closed` のまま残ります。
+active な session label / pane tab を再クリックしても末尾へ移動します。`Cmd+↓` は Mac だけです。Windows では `↓ BOTTOM` か label の再クリックを使います。session group の `×` は cockpit から detach するだけで、tmux session を kill しません。pane tab の `×` は backend へ pane close を要求しますが、破壊的 close は `orrery-` prefix の管理 session だけに制限され、最後の1 pane は閉じません。tmux session が終了し、backend がその消滅を確認できた場合は session group も消えます。一時的な backend 切断や tmux の確認に失敗した場合は group を `closed` のまま残し、自動再接続を待ちます。最後の session の終了とともに tmux server 自体も終了した場合（既定の `exit-empty on`）も、確認不能として group は `closed` のまま残ります。
 
 backend は起動時に live tmux session ごとに recorder connection を一つ接続します。browser からの pane attach は tile / palette の操作時に遅延実行されます。
 
@@ -279,7 +279,7 @@ agent がターミナルに出した URL やファイルのパスは、そのま
 - **URL をクリック**: 既定の browser で開きます（`https://` と `http://` だけ）
 - **パスをクリック**: `/…` や `~/…` の絶対パスは、Finder（Windows ではエクスプローラー）で表示します。ファイルは選択した状態で、フォルダは開いた状態になります。空白を含むパスも、実在する範囲まで自動でリンクにします。`/compact` のような 1 語や相対パスはリンクになりません
 - **ファイルを貼る**: Finder でファイルをコピーし（`Cmd+C`）、composer で `Cmd+V` を押すと、カーソルの位置にファイルの**絶対パス**が入ります。複数ならスペースで区切り、空白や引用符を含むパスは `'…'` で囲みます。`path → composer`（複数なら `N paths → composer`）と出ます。「このファイルを読んで」と書き足して送れば、agent にファイルを渡せます
-- **画像を貼る**: スクリーンショットなど、ファイルではない画像のデータを貼ると、composer ではなく agent のターミナルに `Ctrl+V` を送り、CLI 自身に画像を読ませます（`image → <agent>` と出る）。WSL では、画像を PNG に保存してそのパスを composer に入れます
+- **画像を貼る**: スクリーンショットなど、ファイルではない画像のデータを貼ると、composer ではなく agent のターミナルに `Ctrl+V` を送り、CLI 自身に画像を読ませます（`image → <agent>` と出る）。Windows では、画像を PNG に保存してそのパスを composer に入れます
 
 ファイルや画像を cockpit に **drag & drop することはできません**。貼り付けを使います。
 
@@ -319,7 +319,7 @@ WebSocket protocol 自体の破壊的 `split` / `close` は、`orrery-` prefix �
 窓の開き方は環境で異なります。
 
 - ORRERY.app: app の窓として開く
-- browser（Mac の browser、WSL の Windows 側の browser）: popup として開く。popup が block されたときは toast が出て、浮かせる表示にとどまる。cockpit の origin（`127.0.0.1:8791` など）で popup を許可する
+- browser（Mac / Windows の browser）: popup として開く。popup が block されたときは toast が出て、浮かせる表示にとどまる。cockpit の origin（`127.0.0.1:8791` など）で popup を許可する
 
 cockpit を reload しても、開いている窓は自動で引き取られ、チップが戻ります。
 
@@ -371,7 +371,7 @@ composer は対象の pane に入力を貼り付け、送信できる状態を�
 | `Esc`／停止ボタン（■） | 選択した agent に中断を要求 |
 | `↑` / `↓` | 最大50件の送信履歴 |
 | ファイル paste | コピーしたファイルのパスを composer に入れる（空白を含むパスは引用符で囲む） |
-| 画像 paste | Mac: literal `Ctrl+V` を TUI へ転送。WSL: 画像を PNG として保存し、そのパスを composer に入れる |
+| 画像 paste | Mac: literal `Ctrl+V` を TUI へ転送。Windows: 画像を PNG として保存し、そのパスを composer に入れる |
 
 IME composition 中の Enter は誤送信を避ける guard があります。送信履歴も `localStorage` に保存されます。
 

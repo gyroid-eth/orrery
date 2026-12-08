@@ -26,13 +26,13 @@ Open a short visual guide from the [task index](README.md#choose-a-task) or the 
 | Read the conversation between agents | Open a card in the right mail rail. To follow two agents, click an edge in the TELEMETRY NETWORK | [ORRERY Mail](#orrery-mail) · [TELEMETRY](#telemetry) |
 | See the spawn parent–child relationships and recent traffic | Look at the mini-orrery. Open `Planetarium` from `...` (Graph and mail tools) in the ORRERY Mail heading | [Mini-orrery](#mini-orrery) · [Planetarium](#planetarium) |
 | Open the terminal of an agent you found in TELEMETRY | Select the agent in TELEMETRY and press `OPEN IN COCKPIT` | [Open in cockpit from TELEMETRY](#open-in-cockpit-from-telemetry) |
-| Use it on Windows (WSL2) | Shortcuts use `Alt`; windows open in Windows Terminal | [Differences on Windows (WSL2)](#differences-on-windows-wsl2) |
+| Use it on Windows | Shortcuts use `Alt`; windows open in Windows Terminal | [Differences on Windows (WSL2)](#differences-on-windows-wsl2) |
 | Bring back an agent that has ended | Select a gone / retired agent in TELEMETRY and press `RESUME` | [TELEMETRY](#telemetry) |
 | End several agents at once | `Select` in the native roster, or `SELECT` in TELEMETRY, then `EXIT` | [Select and bulk EXIT](#select-and-bulk-exit) |
 | Replay the history of several agents in time order | Select multiple targets in TELEMETRY and press `DIGEST REPLAY` | [REPLAY](#replay) |
-| Switch sessions quickly | Search with `Cmd+K`, or `Cmd+1`–`Cmd+9` (on WSL, `Alt+K` and `Alt+1`–`Alt+9`) | [Jump palette and shortcuts](#jump-palette-and-shortcuts) |
+| Switch sessions quickly | Search with `Cmd+K`, or `Cmd+1`–`Cmd+9` (on Windows, `Alt+K` and `Alt+1`–`Alt+9`) | [Jump palette and shortcuts](#jump-palette-and-shortcuts) |
 | Make a URL that opens a specific session directly | `cockpit.html?session=<session-name>` | [Jump palette and shortcuts](#jump-palette-and-shortcuts) |
-| Also open a terminal in Ghostty | `GHOSTTY` on the active session (`WIN TERMINAL` on WSL) | [Open in Ghostty](#open-in-ghostty) · [Differences on Windows (WSL2)](#differences-on-windows-wsl2) |
+| Also open a terminal in Ghostty | `GHOSTTY` on the active session (`WIN TERMINAL` on Windows) | [Open in Ghostty](#open-in-ghostty) · [Differences on Windows (WSL2)](#differences-on-windows-wsl2) |
 | Match the tmux display width to ORRERY / hand it back to an external client | Toggle `CLAIMED` / `FOLLOW` | [Claim / Follow](#claim--follow) |
 | Show / hide ORRERY.app from the keyboard | Use the global hotkey registered at install time | [global hotkey in the install guide](install.md#global-hotkey) |
 
@@ -42,8 +42,8 @@ The following are available in the implementation, but have no permanent on-scre
 
 | Hard-to-find operation | Clue on screen | Explained in this document |
 | --- | --- | --- |
-| The `Cmd+K` agent / tmux session palette (`Alt+K` on WSL) | No shortcut is shown until the palette is open | [Jump palette and shortcuts](#jump-palette-and-shortcuts) |
-| Switch between attached sessions with `Cmd+1`–`Cmd+9` (`Alt+1`–`Alt+9` on WSL) | Not shown permanently | [Jump palette and shortcuts](#jump-palette-and-shortcuts) |
+| The `Cmd+K` agent / tmux session palette (`Alt+K` on Windows) | No shortcut is shown until the palette is open | [Jump palette and shortcuts](#jump-palette-and-shortcuts) |
+| Switch between attached sessions with `Cmd+1`–`Cmd+9` (`Alt+1`–`Alt+9` on Windows) | Not shown permanently | [Jump palette and shortcuts](#jump-palette-and-shortcuts) |
 | Copy an agent name with the copy icon on a roster tile | The icon appears only on hover | [Copy a name](#copy-a-name) |
 | Pin an agent to the top with the pin icon on a roster tile | Before pinning, the icon appears only on hover | [Pin](#pin) |
 | A detail card (pane title, latest mail, runtime, and so on) on roster tile hover / keyboard focus | Not shown until you hover | [Roster](#roster) |
@@ -254,7 +254,7 @@ The terminal uses `xterm.js` and operates panes through the ORRERY backend's `/w
 - Automatic reconnection 1.5 seconds after the backend disconnects
 - A URL in a pane opens in the default browser on click; an absolute path such as `/…` or `~/…` opens in Finder on click (a file is shown selected, a folder is opened). Paths with spaces are also recognized automatically up to the part that exists. A single word such as `/compact` or a relative path does not become a link
 
-Clicking the active session label / pane tab again also jumps to the end. `Cmd+↓` is Mac only. On WSL, use `↓ BOTTOM` or a click on the label again. The `×` on a session group only detaches it from the cockpit and does not kill the tmux session. The `×` on a pane tab asks the backend to close the pane, but destructive closes are limited to managed sessions with the `orrery-` prefix, and the last pane is never closed. When the tmux session ends and the backend confirms it is gone, its session group also disappears. A temporary backend disconnect or an inconclusive tmux check leaves the group marked `closed` while automatic reconnection continues. If the tmux server itself exits with the last session (the default `exit-empty on`), the check is also inconclusive and the group stays `closed`.
+Clicking the active session label / pane tab again also jumps to the end. `Cmd+↓` is Mac only. On Windows, use `↓ BOTTOM` or a click on the label again. The `×` on a session group only detaches it from the cockpit and does not kill the tmux session. The `×` on a pane tab asks the backend to close the pane, but destructive closes are limited to managed sessions with the `orrery-` prefix, and the last pane is never closed. When the tmux session ends and the backend confirms it is gone, its session group also disappears. A temporary backend disconnect or an inconclusive tmux check leaves the group marked `closed` while automatic reconnection continues. If the tmux server itself exits with the last session (the default `exit-empty on`), the check is also inconclusive and the group stays `closed`.
 
 At startup, the backend connects one recorder connection for each live tmux session. Pane attach from the browser is deferred until you act on a tile / the palette.
 
@@ -277,7 +277,7 @@ URLs and file paths that an agent printed in the terminal can be opened with a c
 - **Click a URL**: opens in the default browser (`https://` and `http://` only)
 - **Click a path**: an absolute path such as `/…` or `~/…` is shown in Finder (Explorer on Windows). A file is shown selected, and a folder is opened. Paths with spaces are also made links automatically up to the part that exists. A single word such as `/compact` or a relative path does not become a link
 - **Paste a file**: copy a file in Finder (`Cmd+C`) and press `Cmd+V` in the composer, and the file's **absolute path** is inserted at the cursor. Multiple files are separated by spaces, and paths containing spaces or quotes are wrapped in `'…'`. `path → composer` (or `N paths → composer` for several) is shown. Add "read this file" and send, and the agent receives the file
-- **Paste an image**: when you paste image data that is not a file, such as a screenshot, the cockpit sends `Ctrl+V` to the agent's terminal instead of the composer, and the CLI itself reads the image (`image → <agent>` is shown). On WSL, the image is saved as a PNG and its path is inserted into the composer
+- **Paste an image**: when you paste image data that is not a file, such as a screenshot, the cockpit sends `Ctrl+V` to the agent's terminal instead of the composer, and the CLI itself reads the image (`image → <agent>` is shown). On Windows, the image is saved as a PNG and its path is inserted into the composer
 
 You **cannot drag & drop** files or images into the cockpit. Use pasting.
 
@@ -317,7 +317,7 @@ The content of a standalone window is the same cockpit page opened in a single-s
 How the window opens depends on the environment.
 
 - ORRERY.app: opens as an app window
-- Browser (a Mac browser, or the Windows-side browser for WSL): opens as a popup. When the popup is blocked, a toast appears and the session stays as a floating window. Allow popups for the cockpit's origin (such as `127.0.0.1:8791`)
+- Browser (a Mac or Windows browser): opens as a popup. When the popup is blocked, a toast appears and the session stays as a floating window. Allow popups for the cockpit's origin (such as `127.0.0.1:8791`)
 
 Even if you reload the cockpit, the open windows are picked up automatically and the chips come back.
 
@@ -369,7 +369,7 @@ The composer pastes into the target pane and checks that the input is ready befo
 | `Esc` or the stop button (■) | Request an interrupt for the selected agent |
 | `↑` / `↓` | Send history of up to 50 entries |
 | File paste | Put the path of the copied file into the composer (a path containing spaces is wrapped in quotes) |
-| Image paste | Mac: forward a literal `Ctrl+V` to the TUI. WSL: save the image as a PNG and put its path into the composer |
+| Image paste | Mac: forward a literal `Ctrl+V` to the TUI. Windows: save the image as a PNG and put its path into the composer |
 
 There is a guard that prevents accidental sending on Enter during IME composition. The send history is also stored in `localStorage`.
 
