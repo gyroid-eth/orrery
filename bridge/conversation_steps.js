@@ -459,7 +459,7 @@ SOFTWARE.
         if(card.button.title!==label){card.button.title=label;card.button.setAttribute('aria-label',label);}
         card.heading.classList.toggle('is-working',working&&!compacting);
         card.node.classList.toggle('is-paused',!visible);
-        card.node.hidden=!g.steps.length&&!g.orphans&&!now;
+        card.node.hidden=!g.steps.length&&!g.orphans;
         if(!visible)card.animation?.cancel();
         ticking=ticking||working&&visible;
       }
@@ -496,7 +496,7 @@ SOFTWARE.
       paint();return model.consumed;
     }
     return Object.freeze({sync,needsSync:context=>workingModel!==doingWork(context),
-      activity(context,isVisible){setActivity(context,isVisible);paint();return [...cards.values()].some(c=>!c.node.hidden&&(c.working||c.waiting));},
+      activity(context,isVisible){setActivity(context,isVisible);paint();return [...cards.values()].some(c=>!c.node.hidden&&c.rows.size>0&&(c.working||c.waiting));},
       reset(){if(activeDetail)closeDetail(activeDetail);if(timer)root.clearInterval(timer);timer=0;for(const card of cards.values()){card.animation?.cancel();card.node.remove();}cards.clear();model={groups:[],consumed:new Set()};current={};workingModel=false;},
     });
   }
