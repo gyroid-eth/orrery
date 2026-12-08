@@ -47,7 +47,7 @@ ORRERY runs the CLIs you already use inside `tmux` without changing your setup, 
 Let **Claude Code** lead design and synthesis, **Codex** implement and test, **Gemini** inspect UI changes, and **OpenCode Go**, **DeepSeek**, or a **local LLM** handle research and repetitive work—keeping your existing CLI logins and settings intact inside `tmux`, with one unified interface for launching, selecting, broadcasting, approving, and stopping agents.
 
 - **Parents delegate across providers and wake when children report back**: A parent agent can launch children on other providers; when a child finishes, it sends **ORRERY Mail**, waking the parent automatically to review and assign the next step—so work keeps moving without constant supervision.
-- **Broadcast to local agents at once**: Select multiple local agents across providers or mention them with `@` in the composer to deliver one instruction together. Choose **Visible recipients** so they know who else is on the thread and immediately coordinate over **ORRERY Mail** (or **Hidden recipients** to keep addresses private).
+- **Broadcast to multiple agents at once**: Mention recipients with `@` or pick them from the roster to deliver one instruction across providers and machines (see section 5 below).
 - **Route work by live quota and balance ([Usage left](docs/en/check-usage.md))**: See Claude and Codex 5-hour / 7-day allowances and reset timers alongside OpenCode Go and DeepSeek balances right in the top bar—so when one provider runs low, you can hand the next task to another on the spot.
 
 **Examples in practice:**
@@ -77,17 +77,17 @@ Once you [pair your machines](https://github.com/gyroid-eth/orrery-telemetry/blo
 - **Autonomous cross-machine collaboration (cross-machine Mail / Peer Mail)**: On paired machines, any agent can address an agent on another machine as `Name@machine` using the normal **ORRERY Mail** tools (`send_message` / `reply_message`). Delivery runs over pinned mutual TLS and wakes the recipient through the normal notification signal; if a peer is unreachable, the call returns an immediate error rather than queuing silently.
 
 **Examples in practice:**
-- **Turn a spare Mac, Windows PC, or Linux box into an always-on agent server**: Because cloud models (Claude, Codex, Gemini, DeepSeek, etc.) do the heavy inference, a spare machine only needs the CLIs and `tmux`—no GPU required (or pair a GPU machine running local LLMs with your daily laptop). [Pair it](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.en.md) over a private network such as Tailscale to run agents 24/7 without bogging down your daily laptop, while monitoring status, reading `REMOTE` Reader tabs, sending instructions, and exchanging Mail from your desk screen.
+- **Turn a spare Mac, Windows PC, or Linux box into an always-on agent server**: Because cloud models (Claude, Codex, Gemini, DeepSeek, etc.) do the heavy inference, a spare machine only needs the CLIs and `tmux`—no GPU required (or pair a GPU machine running local LLMs with your daily laptop). [Pair it](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.en.md) over a private network such as Tailscale to run agents 24/7 without bogging down your daily laptop, while monitoring status, using `REMOTE` Reader and terminal tabs, sending instructions, and exchanging Mail from your desk screen.
 - **Handoff before you step away**: Before closing your laptop to head out, your local agent sends the task and context by ORRERY Mail (`Name@machine`) to an agent on an always-on machine (with files shared via Git or sync). The remote agent wakes on the notification and keeps the work moving while you are away.
 
-> **Current scope**: For agents on another machine, the screen supports live status in the roster and graph, opening the **`REMOTE`** Reader tab, sending messages, and exchanging ORRERY Mail. Direct raw `tmux` attachment and one-click Exit from the roster apply to local agents only.
+> **Agents on another machine**: watch their status in the roster and graph, open them in a **`REMOTE`** tab with Reader and the terminal (you can type into it directly), send messages, include them in Select, open a remote agent's pane from its name in Mail, and Exit them from the roster (the remote machine grants a one-time permission before stopping it), all from the same screen as your local agents.
 
-![Agents from two paired machines appear in the list and Mini Graph; clicking a remote agent opens its REMOTE Reader tab and sends a message](docs/images/guides/multi-machine-open-send.gif)
+![Agents across three paired machines (Studio, Workstation, Cluster) appear in the list and Mini Graph; opening a remote agent, typing a command directly into its raw terminal, and reading the reply in Reader](docs/images/guides/multi-machine-open-send.gif)
 
 <details>
 <summary>Watch cross-machine ORRERY Mail streak between machine nebulae and open in the Mail list (GIF)</summary>
 
-![A light streaks across machine nebulae in Mini Graph and the incoming cross-machine Mail opens from the list](docs/images/guides/multi-machine-mail.gif)
+![A comet streaks across the three machine nebulae (Studio, Workstation, Cluster) in Mini Graph, and clicking the sender name in the arrived Mail opens that remote agent's pane](docs/images/guides/multi-machine-mail.gif)
 
 </details>
 
@@ -99,7 +99,7 @@ Learn more: [Machine pairing & Peer Mail reference (Telemetry)](https://github.c
 
 Whenever one agent sends Mail to another, a comet streaks across the **Mini Graph** so you can see who asked whom to do what and open the message right away. Live rings reflect actual generation speed, badges flag approvals (`!`) and questions (`?`), and `Stalled` detection automatically alerts the parent if a child hits an output cap or API error—eliminating the loop of checking panes one by one.
 
-Only agents waiting on you roll up into the **need you** counter at the top, and per-agent desktop notifications jump straight to the right tab on click. Expand into full-screen **Planetarium** view to survey every machine nebula, parent–child tree, and live Mail link at once, and select finished local agents to exit them together.
+Only agents waiting on you roll up into the **need you** counter at the top, and per-agent desktop notifications jump straight to the right tab on click. Expand into full-screen **Planetarium** view to survey every machine nebula, parent–child tree, and live Mail link at once, and use **Select** in the roster to send one instruction to multiple agents at once or select agents—including ones on paired machines—to exit together.
 
 <table>
   <tr>
@@ -113,9 +113,16 @@ Only agents waiting on you roll up into the **need you** counter at the top, and
 </table>
 
 <details>
-<summary>See the need you counter and batch agent selection in action (GIF)</summary>
+<summary>Focus only on agents that need you (GIF)</summary>
 
-![Check the need you count and select several agents](docs/images/guides/select-agents.gif)
+![Click 2 need you in the header to filter the roster to agents waiting for an answer or approval, check the ! and ? badges in Mini Graph, open one to reply, and watch the need you count drop by one](docs/images/guides/need-you.gif)
+
+</details>
+
+<details>
+<summary>Send to multiple agents and exit selected agents together (GIF)</summary>
+
+![Use Select to pick multiple agents and send one instruction with Message, then select finished agents including one on a paired machine and confirm Exit to remove them from the list](docs/images/guides/select-agents.gif)
 
 </details>
 
@@ -135,7 +142,21 @@ Learn more: [Follow the work and open referenced files in Reader](docs/en/read-a
 
 ---
 
-### 5. Adjust and recover in place—without starting over
+### 5. Broadcast to agents across machines and providers with `@` or Select
+
+Type `@` in the composer to pick recipients by name or role—or use **Select** → **Message** in the left **Agents** list—to address any number of agents across providers and paired machines in a single send. Switching recipient visibility lets you use the same composer to kick off collaboration or send a quiet broadcast.
+
+- **Pick any mix from `@` or Select**: Combine local agents and agents on paired machines from the same composer or roster and deliver one instruction to all of them at once.
+- **Visible recipients (share names to collaborate)**: Prepends `Also sent to <names>. You can contact each other via ORRERY Mail.` before each agent’s message, so recipients immediately know who else is on the thread and can coordinate directly over ORRERY Mail.
+- **Hidden recipients (Bcc-style broadcast)**: Delivers the same message without showing the other recipients’ names—useful when announcing a plan change, new constraint, or sudden event to everyone at once.
+
+![Type @ in the composer to pick two recipients, switch between Visible recipients (To/Cc) and Hidden recipients (Bcc), and send](docs/images/guides/mention-recipients.gif)
+
+Learn more: [Send one instruction to several agents](docs/en/manage-agents.md#send-to-several-agents).
+
+---
+
+### 6. Adjust and recover in place—without starting over
 
 When an agent needs different permissions, a course correction, or a fresh restart, you can act without throwing away the session:
 
@@ -151,7 +172,7 @@ Learn more: [See agent details and restarts in the Mini Graph](docs/en/inspect-m
 
 ---
 
-### 6. Steer your team from your phone or tablet
+### 7. Steer your team from your phone or tablet
 
 <table>
   <tr>

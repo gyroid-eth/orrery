@@ -47,7 +47,7 @@ ORRERY は、普段使っている CLI を `tmux` の中でそのまま動かし
 設計と統合は **Claude Code**、実装とテストは **Codex**、画面確認は **Gemini**、調査や反復作業は **OpenCode Go**・**DeepSeek**・**Local LLM**——普段の CLI の設定や会話の形を変えずに `tmux` の上へそのまま載せ、同じ画面・同じ操作（起動・選択・一括送信・承認・終了）で組み合わせて動かせます。
 
 - **親が別会社の子を立て、子が終わると親が自動で起きる**: 親エージェントが別プロバイダーの子を起動して仕事を分け、子は終わると **ORRERY Mail** で報告します。親は受信通知で自動起床して次の工程へ進むため、人間が張り付いていなくてもチームが回ります。
-- **ローカル複数体への一括送信**: 手元の異なるプロバイダーのエージェントへ、`@` メンションや複数選択から同じ指示をまとめて送れます。**Visible recipients** を選べば各エージェントに互いの名前が共有され、そのまま **ORRERY Mail** で自律連携を始めます（宛先名を伏せる **Hidden recipients** も選べます）。
+- **複数エージェントへの一括送信**: `@` メンションや一覧の複数選択で、機械やプロバイダーをまたいで同じ指示をまとめて送れます（詳しくは下の 5）。
 - **利用枠と残高を見ながらプロバイダーを回す（[Usage left](docs/check-usage.md)）**: 画面上部に Claude・Codex の 5 時間 / 7 日枠とリセット時刻、OpenCode Go・DeepSeek の残高が並びます。片方の枠が減ってきたら、次の仕事は別のプロバイダーへ自然に振り分けられます。
 
 **たとえばこんな組み合わせ:**
@@ -77,17 +77,17 @@ Mac・Windows・Linux のように[機械をペアリング](https://github.com/
 - **機械をまたぐ自律連携（機械どうしをつなぐ Mail / Peer Mail）**: ペアにした機械の相手は、エージェントが普段の **ORRERY Mail** ツール（`send_message` / `reply_message`）の宛先に `Name@machine` と書くだけでそのまま届き、相手の受信通知で自動起床します。通信は相互 TLS（証明書ピン留め）で保護され、相手が停止しているときはキューに溜めず即エラーを返します。
 
 **たとえばこんな使い方:**
-- **余っている PC・Mac・Linux マシンを常時稼働のエージェントサーバーに**: 推論はクラウドの最新モデル（Claude・Codex・Gemini・DeepSeek など）が行うため、余っている機械は CLI と `tmux` が動けば十分で GPU は不要です（GPU マシンに Local LLM を載せて手元のノート PC から呼び出す構成も組めます）。Tailscale などのプライベートネットワーク上で[機械をペアリング](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md)すれば、手元の作業マシンを重くせずに多数のエージェントを 24 時間動かし、状態の確認・`REMOTE` タブでの Reader 閲覧・指示の送信・Mail 連携を手元の画面から行えます。
+- **余っている PC・Mac・Linux マシンを常時稼働のエージェントサーバーに**: 推論はクラウドの最新モデル（Claude・Codex・Gemini・DeepSeek など）が行うため、余っている機械は CLI と `tmux` が動けば十分で GPU は不要です（GPU マシンに Local LLM を載せて手元のノート PC から呼び出す構成も組めます）。Tailscale などのプライベートネットワーク上で[機械をペアリング](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md)すれば、手元の作業マシンを重くせずに多数のエージェントを 24 時間動かし、状態の確認・`REMOTE` タブでの Reader とターミナルの操作・指示の送信・Mail 連携を手元の画面から行えます。
 - **移動するときの引き継ぎ**: ノート PC を閉じて出かける前に、手元のエージェントから据え置きマシンのエージェントへ `Name@machine` 宛ての ORRERY Mail で仕事と文脈を渡せます（ファイルは Git や同期で共有する前提）。相手のエージェントは通知で自動起床し、あなたが移動している間も作業を続けます。
 
-> **現在の範囲**: 別の機械のエージェントに対して画面から行えるのは、一覧・グラフでの状態確認、**`REMOTE`** タブでの Reader 閲覧とメッセージ送信、および ORRERY Mail のやり取りです。生 `tmux` 端末への直接アタッチと一覧からの終了（Exit）はローカルのエージェントのみが対象です。
+> **別の機械のエージェント**: 一覧・グラフでの状態確認、**`REMOTE`** タブでの Reader とターミナル（直接の入力も可）、メッセージ送信、Select でのまとめ選択、Mail の差出人の名前からその pane を開くこと、一覧からの終了（Exit。相手の機械が一回限りの許可を出してから止めます）まで、手元のエージェントと同じ画面で行えます。
 
-![2 台の機械の agent が一覧と Mini Graph に並び、別機械の agent を REMOTE タブで開いて指示を送る](docs/images/guides/multi-machine-open-send.gif)
+![3 台の機械（Studio・Workstation・Cluster）の agent が一覧と Mini Graph に並び、別機械の agent を開いて生ターミナルに直接 1 行打って送り、Reader で返事を読む](docs/images/guides/multi-machine-open-send.gif)
 
 <details>
 <summary>機械をまたぐ ORRERY Mail のやり取りを Mini Graph と Mail 一覧で見る（GIF）</summary>
 
-![別の機械の星雲間を光（comet）が走り、届いた ORRERY Mail を一覧から開く](docs/images/guides/multi-machine-mail.gif)
+![3 台の機械（Studio・Workstation・Cluster）の星雲間を彗星が走り、届いた ORRERY Mail の差出人の名前を押して別機械の agent の pane を開く](docs/images/guides/multi-machine-mail.gif)
 
 </details>
 
@@ -99,7 +99,7 @@ Mac・Windows・Linux のように[機械をペアリング](https://github.com/
 
 エージェントが別のエージェントへ Mail を送ると、右の **Mini Graph** で送り手から受け手へ光（comet）が走り、件名と本文をその場で追えます。誰が思考中か・出力速度はどうか・誰が承認待ち（`!`）や質問待ち（`?`）かも、グラフ上のリングとバッジでひと目で把握できます。子が承認待ちや出力上限・API エラー（`Stalled`）で止まったときも自動で知らせが届くため、ターミナルを順番に覗きに回る必要はありません。
 
-あなたの判断が必要なエージェントだけが上部の **need you** に集約され、エージェント別のデスクトップ通知から 1 クリックで該当画面へ移れます。全画面の **Planetarium** に広げれば、複数マシンの星雲と親子関係・やり取りをまとめて俯瞰でき、完了したローカルのエージェントはまとめて選択して終了（Exit）できます。
+あなたの判断が必要なエージェントだけが上部の **need you** に集約され、エージェント別のデスクトップ通知から 1 クリックで該当画面へ移れます。全画面の **Planetarium** に広げれば、複数マシンの星雲と親子関係・やり取りをまとめて俯瞰でき、左の一覧の **Select** から複数のエージェントを選んでまとめて指示を送ったり、別の機械のエージェントも含めてまとめて終了（Exit）したりできます。
 
 <table>
   <tr>
@@ -113,9 +113,16 @@ Mac・Windows・Linux のように[機械をペアリング](https://github.com/
 </table>
 
 <details>
-<summary>need you の確認と複数エージェントの一括操作を見る（GIF）</summary>
+<summary>need you で判断が要る agent だけを見る（GIF）</summary>
 
-![need you の数を見て、agent をまとめて選ぶ](docs/images/guides/select-agents.gif)
+![上部の 2 need you を押して質問や承認を待つ agent だけに絞り、Mini Graph の !・? の印を見ながら 1 体を開いて答えると need you が 1 つ減る](docs/images/guides/need-you.gif)
+
+</details>
+
+<details>
+<summary>複数の agent にまとめて送る・まとめて終了する（GIF）</summary>
+
+![Select で複数の agent を選んで Message で同じ指示をまとめて送り、続いて別の機械の agent も含めて Exit を確定すると一覧から消える](docs/images/guides/select-agents.gif)
 
 </details>
 
@@ -135,7 +142,21 @@ Mac・Windows・Linux のように[機械をペアリング](https://github.com/
 
 ---
 
-### 5. 止まった・変えたい瞬間に、やり直さずその場で直す
+### 5. `@` や選択から、機械・プロバイダーをまたいで一斉送信する
+
+入力欄に `@` を打って名前や役割から宛先を選ぶか、左の **Agents** 一覧で **Select** → **Message** を使えば、どの機械の、どのプロバイダーのエージェントでも何体でもまとめて宛先にして 1 回で送れます。宛先の見せ方を切り替えるだけで、協働の開始にも一斉連絡にも使い分けられます。
+
+- **`@` と Select のどちらからでもまとめて指定**: 手元のエージェントも、ペアにした別の機械のエージェントも、同じ入力欄や一覧から混ぜて選んで 1 度に指示を届けられます。
+- **Visible recipients（互いの名前を共有して協働する）**: 各エージェントへの本文の前に `Also sent to <名前>. You can contact each other via ORRERY Mail.` が添えられます。受け手同士がほかに誰へ届いたかをすぐ把握でき、そのまま ORRERY Mail で連絡を取り合って協力できます。
+- **Hidden recipients（Bcc のように名前を伏せて一斉通知する）**: 宛先どうしの名前を伏せたまま同じ内容を届けます。作業方針の変更や、突然の出来事・前提の更新を全員へ broadcast 的に知らせたいときに使えます。
+
+![入力欄で @ から 2 体を宛先に選び、Visible recipients（To / Cc）と Hidden recipients（Bcc）を切り替えて送信する](docs/images/guides/mention-recipients.gif)
+
+詳しくは [複数の agent に同じ指示を送る](docs/manage-agents.md#send-to-several-agents)。
+
+---
+
+### 6. 止まった・変えたい瞬間に、やり直さずその場で直す
 
 エージェントを一度止めてやり直すのではなく、会話や作業の文脈を保ったまま安全に介入できます。
 
@@ -151,7 +172,7 @@ Mac・Windows・Linux のように[機械をペアリング](https://github.com/
 
 ---
 
-### 6. 席を離れても、スマホやタブレットから指揮を続ける
+### 7. 席を離れても、スマホやタブレットから指揮を続ける
 
 <table>
   <tr>
