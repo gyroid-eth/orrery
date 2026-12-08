@@ -7,12 +7,32 @@ const STEPS=Object.freeze([
   {id:'start',title:'Start an agent',label:'New agent',target:'#newAgentBtn',copy:'Select + in Agents to start an agent. Choose a model and workspace, then launch it.'},
   {id:'choose',title:'Choose an agent',label:'Agent list',target:'.col.roster',copy:'Select an agent on the left to open its terminal and Reader in the center.'},
   {id:'talk',title:'Send a prompt',label:'Terminal and input',target:'.promptbar',copy:'Type a short request below and click Send or press Enter. Use Shift+Enter for a new line.'},
+  {id:'delegate',title:'Delegate a review',label:'Delegate',target:'#promptInput',copy:'Type /delegate (or $delegate on Codex) and ask your agent to start one child for a short review. Wait for the child to appear in Agents.'},
+  {id:'mail-comet',title:'Watch a Mail comet',label:'Mail comet',target:'#miniGraphViewport',copy:'Watch the Mini Graph on the right as your parent and child exchange ORRERY Mail. A comet travels along the link when a message arrives.'},
   {id:'graph-views',title:'Graph views',label:'Mini graph',target:'#gooAnchor',copy:'Open Mini graph settings from the ⋯ button in the ORRERY Mail heading and switch between Hierarchy, Focus, and Telemetry.'},
-  {id:'node-size',title:'Adjust node size',label:'Node size',target:'#miniAppearance-nodeSize',copy:'Drag the Node size slider in Mini graph settings and watch the graph resize.'},
+  // Telemetry mode hides the appearance sliders, so point at the Focus (or
+  // Hierarchy) choice first; the slider target follows once the view shows it.
+  {id:'node-size',title:'Adjust node size',label:'Node size',copy:'Drag the Node size slider in Mini graph settings and watch the graph resize.',
+    target:()=>{
+      const mode=root.OC&&typeof root.OC.miniView==='function'?root.OC.miniView().mode:null;
+      const panel=doc.getElementById('miniGraphAppearance');
+      if(!panel||!panel.matches(':popover-open'))return '#gooAnchor';
+      return mode==='telemetry'?'#miniViewNetwork':'#miniAppearance-nodeSize';
+    }},
   {id:'select-recipients',title:'Select recipients',label:'Select',target:'#rosterSelectBtn',copy:'Turn on Select in Agents, check two or more agents, and click Message.'},
   {id:'send-selected',title:'Send to selected',label:'Multi-send',target:'.promptbar',copy:'Write one instruction in the composer and click Send to deliver it to every selected agent at once.'},
   {id:'mail',title:'Read Mail',label:'ORRERY Mail',target:'#mail',manual:'Mark as read',copy:'Click a message in ORRERY Mail on the right to read its body and thread.'},
+  {id:'exit-child',title:'Exit the child',label:'Exit',target:'#rosterSelectBtn',copy:'Turn on Select, check the child agent, and click Exit to stop it cleanly.'},
+  {id:'resume-child',title:'Resume the child',label:'Resume',target:'#rosterSearchBtn',copy:'Search for the child or switch to 7d, then click Resume to bring it back.'},
 ]);
+// A short workshop prompt for the review exercise. The Codex variant invokes
+// the installed skill with "$", as the Full tour does.
+const DELEGATE_PROMPT="/delegate Start exactly one child agent to review the latest change in this workspace, then send me a short review over ORRERY Mail. Use one child only and wait for its report.";
+const CODEX_DELEGATE_PROMPT=DELEGATE_PROMPT.replace(/^\/delegate /,'$delegate ');
+function getDelegatePrompt(program){
+  return /^codex(?:-cli)?$/i.test(String(program||'').trim())?CODEX_DELEGATE_PROMPT:DELEGATE_PROMPT;
+}
+function isDelegatePrompt(text){return text===DELEGATE_PROMPT||text===CODEX_DELEGATE_PROMPT;}
 // Help-map notes for controls that are not first-flight steps. The steps supply
 // the other notes, so every note's words live in one place; MAP_ORDER is the
 // order the compact legend reads in.
@@ -35,6 +55,7 @@ const MAP_NOTES=Object.freeze(MAP_ORDER.map(id=>{
 // cockpit_tour.css (the smallest: 12px headings, 9px text).
 const MAP_SCALES=Object.freeze([[0,18,[1.4,.8]],[1,13,[1,.6]],[2,9,[1,.6]],[3,6,[1,.6]]]);
 const KEY='oc-first-flight-v1';
+const EXERCISE_KEY='oc-first-flight-exercise-v1';
 const CHANNEL='orrery-tour';
 function createState(storage,{steps=STEPS,key=KEY,autoOpen=true}={}){
   const valid=new Set(steps.map(s=>s.id));
@@ -173,7 +194,31 @@ const KEEP_CLEAR='button,a[href],input,textarea,select,[role="button"],[contente
 function multiSendDone(selected,sent){
   return Number.isSafeInteger(selected)&&selected>=2&&Array.isArray(sent)&&sent.length===selected;
 }
-const API={STEPS,MAP_NOTES,KEY,CHANNEL,createState,leadersCross,placeHereTag,multiSendDone};
+// A Mail comet is a message on the edge between the exercise's parent and
+// child, in either direction. Messages up to afterId were watched already.
+function createCometTracker(parent,child,afterId=0){
+  const seen=new Set();
+  return {
+    add(messages){
+      for(const m of Array.isArray(messages)?messages:[]){
+        if(!m||m.id==null)continue;
+        const id=Number(m.id);
+        if(!Number.isSafeInteger(id)||id<=afterId||seen.has(id))continue;
+        const sender=String(m.sender||'');
+        const recipients=(Array.isArray(m.recipients)?m.recipients:[]).filter(Boolean)
+          .map(r=>typeof r==='string'?r:r&&(r.name??r.recipient));
+        if(m.recipient)recipients.push(m.recipient);
+        const onEdge=(sender===parent&&recipients.includes(child))||
+          (sender===child&&recipients.includes(parent));
+        if(!onEdge)continue;
+        seen.add(id);return true;
+      }
+      return false;
+    },
+  };
+}
+const API={STEPS,MAP_NOTES,KEY,CHANNEL,createState,leadersCross,placeHereTag,multiSendDone,
+  DELEGATE_PROMPT,CODEX_DELEGATE_PROMPT,getDelegatePrompt,isDelegatePrompt,createCometTracker};
 if(typeof module!=='undefined'&&module.exports)module.exports=API;
 root.OrreryTour=API;
 if(!root.document)return;
@@ -476,7 +521,10 @@ function mountChecklist(definition){
       const button=row.querySelector('.flight-read');if(button)button.hidden=!isCurrent;
     });
     if(highlight)highlight.classList.remove('flight-target');
-    highlight=!solo&&!el.hidden&&!state.folded&&current&&current.target?doc.querySelector(current.target):null;
+    // A step may choose its control at paint time (the Node size slider is
+    // hidden while the Mini graph is in Telemetry view).
+    const target=current&&(typeof current.target==='function'?current.target():current.target);
+    highlight=!solo&&!el.hidden&&!state.folded&&target?doc.querySelector(target):null;
     if(highlight)highlight.classList.add('flight-target');
     if(!el.hidden)place();
     followRing();
@@ -600,17 +648,31 @@ function mountChecklist(definition){
   // known only at click time); the same button puts them back.
   const skipButton=el.querySelector('.flight-skip');
   const skipIds=()=>typeof skippable?.ids==='function'?skippable.ids():skippable?.ids||[];
+  const skippedHere=()=>[...state.skipped].filter(id=>steps.some(step=>step.id===id));
+  const eligibleSkip=()=>skipIds().filter(id=>steps.some(step=>step.id===id));
+  function skipTitle(ids){
+    const exercise=ids.some(id=>['delegate','mail-comet','exit-child','resume-child'].includes(id));
+    const multi=ids.some(id=>['select-recipients','send-selected'].includes(id));
+    if(exercise&&multi)return 'Skip steps 04–05, 08–09 and 11–12 if child launch or Mail is unavailable.';
+    if(exercise)return 'Skip steps 04–05 and 11–12 if child launch or Mail is unavailable.';
+    if(multi)return 'Skip steps 08–09 if fewer than two agents can be messaged.';
+    return skippable?.tooltip||'Skip the steps that need another agent or Mail.';
+  }
   function paintSkip(){
-    const ids=skipIds().filter(id=>steps.some(step=>step.id===id));
-    const leftOut=ids.some(id=>state.skipped.has(id));
+    // A detached window has no cockpit state; the main window owns Skip.
+    if(solo){skipButton.hidden=true;return;}
+    const leftOut=skippedHere(),ids=[...new Set([...leftOut,...eligibleSkip()])];
     skipButton.hidden=!ids.length;
-    skipButton.textContent=leftOut?(skippable?.includeLabel||'Include exercise'):(skippable?.label||'Skip exercise');
-    skipButton.title=leftOut?(skippable?.includeTooltip||'Restore the skipped steps.'):(skippable?.tooltip||'Skip the steps that need another agent or Mail.');
+    skipButton.textContent=leftOut.length?(skippable?.includeLabel||'Include exercise'):(skippable?.label||'Skip exercise');
+    // What can be skipped depends on the agents available now; offering the
+    // restore does not: it is driven by what is actually saved as skipped.
+    skipButton.title=leftOut.length?(skippable?.includeTooltip||'Restore the skipped steps.'):skipTitle(ids);
   }
   skipButton.addEventListener('click',()=>{
-    const ids=skipIds();if(!ids.length)return;
-    if(ids.some(id=>state.skipped.has(id)))state.restore(ids);else state.skip(ids);
-    changed();
+    const leftOut=skippedHere();
+    if(leftOut.length){state.restore(leftOut);changed();return;}
+    const ids=eligibleSkip();if(!ids.length)return;
+    state.skip(ids);changed();
   });
   el.querySelector('.flight-popout').addEventListener('click',()=>{
     if(!popOut()&&typeof root.showToast==='function')root.showToast('POPUP BLOCKED · allow popups for the cockpit',true);
@@ -668,6 +730,166 @@ function mountWindowTour(){
   doc.body.append(note);
 }
 
+// The First Flight's exercise: delegate one child, watch its Mail, exit it and
+// resume it. The child is remembered separately from step progress so a reload
+// does not lose which agent to watch.
+function wireFirstFlightExercise(tour){
+  const state=tour.state,oc=root.OC;
+  let exercise={};
+  try{const saved=JSON.parse(storage.getItem(EXERCISE_KEY));if(saved&&typeof saved==='object')exercise=saved;}catch(_){/* none yet */}
+  const saveExercise=()=>{try{storage.setItem(EXERCISE_KEY,JSON.stringify(exercise));}catch(_){/* live-only */}};
+  let cometTracker=null,cometSeen=false,delegateArm=null;
+  let resumeSeen=Boolean(exercise.resumePending);
+  // A reload between sending the delegate prompt and the child appearing must
+  // keep watching for that child instead of inviting a second delegation.
+  if(exercise.delegate&&exercise.delegate.parent&&!state.done.has('delegate')){
+    delegateArm={parent:exercise.delegate.parent,
+      known:new Set(Array.isArray(exercise.delegate.known)?exercise.delegate.known:[]),
+      since:exercise.delegate.since,afterId:exercise.delegate.afterId};
+  }
+  const current=id=>state.open&&!!state.current&&state.current.id===id;
+  const backlog=()=>{try{return oc&&typeof oc.mailBacklog==='function'?oc.mailBacklog():[];}catch(_){return [];}};
+  const maxMailId=()=>backlog().reduce((max,message)=>Math.max(max,Number(message&&message.id)||0),0);
+  const wantedChild=()=>exercise.exited||exercise.child||null;
+  function programOf(name){
+    const agent=oc&&typeof oc.agents==='function'?oc.agents().find(row=>row&&row.name===name):null;
+    return agent&&agent.program;
+  }
+  function armComet(){
+    if(!exercise.parent||!exercise.child){cometTracker=null;return;}
+    cometTracker=createCometTracker(exercise.parent,exercise.child,Number(exercise.afterId)||0);
+    if(cometTracker.add(backlog()))cometSeen=true;
+  }
+  armComet();
+  function markResume(name){
+    if(!resumeSeen||!current('resume-child'))return;
+    const wanted=wantedChild();
+    if(wanted&&name!==wanted)return;
+    if(tour.mark('resume-child')){
+      exercise={...exercise,resumed:name};
+      delete exercise.resumePending;
+      saveExercise();
+    }
+  }
+  function observeExercise(){
+    if(!oc)return;
+    if(delegateArm&&!state.done.has('delegate')){
+      const agents=oc.agents(),lineage=oc.lineageParent;
+      const child=agents.find(agent=>agent&&agent.name!==delegateArm.parent&&
+        (lineage.get(agent.name)||agent.parent_agent)===delegateArm.parent&&
+        !delegateArm.known.has(agent.name)&&
+        (!Number.isFinite(Number(agent.created))||Number(agent.created)>=delegateArm.since-2));
+      if(child){
+        exercise={...exercise,parent:delegateArm.parent,child:child.name,afterId:delegateArm.afterId};
+        delete exercise.delegate;
+        saveExercise();
+        delegateArm=null;
+        armComet();
+        tour.mark('delegate');
+      }
+    }
+    if(resumeSeen&&current('resume-child')&&wantedChild()&&
+       oc.agents().some(agent=>agent&&agent.name===wantedChild()))markResume(wantedChild());
+  }
+  function observeMail(event){
+    const messages=(event&&event.detail&&event.detail.messages)||backlog();
+    if(cometTracker&&cometTracker.add(messages)){
+      cometSeen=true;
+      if(current('mail-comet'))tour.mark('mail-comet');
+    }
+    observeExercise();
+  }
+  // The prompt must be sent while this step is current and must ask for the
+  // delegate skill; only then does a new child of that agent count.
+  doc.addEventListener('oc:prompt-submitted',event=>{
+    if(!current('delegate')||!oc)return;
+    const detail=event.detail||{},text=String(detail.text||'');
+    if(!/^\s*(\/delegate|\$delegate)(\s|$)/.test(text))return;
+    const parent=String(detail.name||'');
+    if(!parent)return;
+    const known=new Set([...oc.lineageParent].filter(([,holds])=>holds===parent).map(([child])=>child));
+    delegateArm={parent,known,since:Math.floor(Date.now()/1000),afterId:maxMailId()};
+    exercise={...exercise,delegate:{...delegateArm,known:[...delegateArm.known]}};
+    saveExercise();
+  });
+  doc.addEventListener('oc:agents',observeExercise);
+  doc.addEventListener('oc:mail',observeMail);
+  doc.addEventListener('oc:agent-exit-confirmed',event=>{
+    if(!current('exit-child'))return;
+    const name=String(event.detail&&event.detail.name||'');
+    if(!name)return;
+    if(exercise.child&&name!==exercise.child)return;
+    if(tour.mark('exit-child')){
+      exercise={...exercise,exited:name,resumePending:undefined};
+      saveExercise();
+      resumeSeen=false;
+    }
+  });
+  doc.addEventListener('oc:agent-resume-accepted',event=>{
+    if(!current('resume-child'))return;
+    const name=String(event.detail&&event.detail.name||'');
+    if(!name)return;
+    const wanted=wantedChild();
+    if(wanted&&name!==wanted)return;
+    resumeSeen=true;
+    exercise={...exercise,resumePending:name};
+    saveExercise();
+    observeExercise();
+  });
+  const focusResumed=event=>{
+    if(!resumeSeen)return;
+    const name=String(event.detail&&event.detail.name||'');
+    if(name&&current('resume-child'))markResume(name);
+  };
+  doc.addEventListener('oc:focus-agent',focusResumed);
+  doc.addEventListener('oc:tour-focus',focusResumed);
+  tour.onChange(()=>{
+    if(current('mail-comet')&&cometSeen)tour.mark('mail-comet');
+    if(current('resume-child')&&resumeSeen)observeExercise();
+  });
+  // Restart forgets the child watched by the previous run.
+  tour.el.querySelector('.flight-restart').addEventListener('click',()=>{
+    exercise={};saveExercise();
+    delegateArm=null;cometTracker=null;cometSeen=false;resumeSeen=false;
+  });
+  const row=tour.el.querySelector('[data-step="delegate"]');
+  if(!row)return;
+  const button=doc.createElement('button');button.type='button';button.className='flight-read';
+  const program=()=>tour.solo?(exercise.program||'claude-code'):programOf(oc&&oc.activeAgent&&oc.activeAgent());
+  const label=()=>{
+    if(!tour.solo)return 'Use delegate prompt';
+    const codex=/^codex(?:-cli)?$/i.test(String(program()||''));
+    return 'Copy delegate prompt · '+(codex?'Codex':'Claude');
+  };
+  button.textContent=label();button.hidden=!current('delegate');
+  button.addEventListener('click',async()=>{
+    const text=getDelegatePrompt(program());
+    if(tour.solo){
+      try{
+        await root.navigator.clipboard.writeText(text);
+        button.textContent='Copied · paste into your parent’s input';
+      }catch(_){
+        button.textContent='Clipboard unavailable · reopen this step in Cockpit';
+      }
+      return;
+    }
+    const name=oc&&oc.activeAgent&&oc.activeAgent();
+    if(!name){if(typeof root.showToast==='function')root.showToast('Choose your agent first.',true);return;}
+    const input=doc.getElementById('promptInput');
+    if(!input)return;
+    if(input.value.trim()&&!isDelegatePrompt(input.value)){
+      if(typeof root.showToast==='function')root.showToast('Send or clear your draft first.',true);
+      return;
+    }
+    exercise={...exercise,program:programOf(name)||'claude-code'};
+    saveExercise();
+    input.value=getDelegatePrompt(exercise.program);
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+    input.focus();
+  });
+  row.append(button);
+}
+
 function mount(){
   if(doc.documentElement.classList.contains('pane-window'))return;
   const flight=mountChecklist({id:'first-flight',title:'Your first flight',steps:STEPS,storageKey:KEY,autoOpen:true,
@@ -675,10 +897,10 @@ function mount(){
       // The child exercises need a second agent and Mail; the multi-send pair
       // needs two agents that can still be messaged.
       ids:()=>{
+        const oc=root.OC;
+        if(!oc||typeof oc.messageableCount!=='function')return [];
         const ids=['delegate','mail-comet','exit-child','resume-child'];
-        const oc=root.OC,agents=oc&&typeof oc.agents==='function'?oc.agents():[];
-        if(agents.filter(agent=>agent&&agent.running!==false).length<2)
-          ids.push('select-recipients','send-selected');
+        if(oc.messageableCount()<2)ids.push('select-recipients','send-selected');
         return ids;
       },
       tooltip:'Skip steps 04–05 and 11–12 if child launch or Mail is unavailable.',
@@ -686,6 +908,7 @@ function mount(){
     }});
   if(!flight)return;
   API.state=flight.state;API.firstFlight=flight;
+  wireFirstFlightExercise(flight);
   if(flight.solo)return;
   const state=flight.state;
   const map=doc.createElement('section');map.className='flight-map';map.hidden=true;
@@ -881,9 +1104,19 @@ function mount(){
   doc.getElementById('mail').addEventListener('click',()=>flight.mark('mail'));
   // The mini graph's own operations: a view, depth or Mail-links change, and
   // the Node size slider.
-  doc.addEventListener('oc:mini-view',()=>flight.mark('graph-views'));
+  doc.addEventListener('oc:mini-view',()=>{
+    flight.mark('graph-views');
+    // In Telemetry the Node size step points at the view choice; once the view
+    // shows the sliders, repaint so the ring follows the slider.
+    if(state.current&&state.current.id==='node-size')flight.render();
+  });
   doc.addEventListener('oc:mini-appearance-changed',event=>{
     if(event.detail&&event.detail.field==='nodeSize')flight.mark('node-size');
+  });
+  // In Telemetry the step points at the view choice; repaint when the sheet
+  // opens or closes so the ring does not stay on the menu button.
+  doc.addEventListener('oc:mini-appearance-open',()=>{
+    if(state.current&&state.current.id==='node-size')flight.render();
   });
   // A multi-send counts only when every intended recipient accepted.
   doc.addEventListener('oc:multi-send',event=>{
