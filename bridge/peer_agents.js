@@ -438,6 +438,27 @@
     return String(name || '').replace(/@[^@\s]+$/, '').trim();
   }
 
+  function normalizeQuery(value){
+    return String(value == null ? '' : value).trim().toLocaleLowerCase();
+  }
+
+  // Remote rows travel over the relay without the local descriptor tokens, so
+  // search reads the fields the row itself shows plus the machine it belongs
+  // to. The header and its rows call this same function so they agree.
+  function matchesQuery(agent, query){
+    var needle = normalizeQuery(query);
+    if(!needle) return true;
+    if(!agent) return false;
+    var raw = agent.raw || {};
+    var annot = raw.annot || {};
+    var hay = [
+      agent.name, agent.role, agent.model, agent.program, agent.provider,
+      agent.machineName, agent.machineSlug, agent.workDisp, agent.parentAgent,
+      raw.name, raw.model, raw.program, raw.work_disp, raw.model_id, annot.role,
+    ].filter(Boolean).join(' ');
+    return normalizeQuery(hay).indexOf(needle) >= 0;
+  }
+
   function pinKeyFor(agent){
     if(!agent || typeof agent !== 'object') return '';
     var base = baseAgentName(agent.name || agent.rawName || '');
@@ -1476,12 +1497,13 @@
 
   function createMachineGroup(doc, api, group, options){
     var opts = options || {};
-    var reveal = Boolean(opts.reveal || (opts.renderContext && opts.renderContext.reveal));
+    var query = normalizeQuery(opts.query);
+    var reveal = Boolean(opts.reveal || (opts.renderContext && opts.renderContext.reveal) || query);
     var needOnly = Boolean(opts.needOnly);
     var open = typeof opts.open === 'boolean'
       ? opts.open
       : isMachineOpen(group.machineId, opts.storage);
-    if(needOnly) open = true;
+    if(needOnly || query) open = true;
     var groupClasses = ['peer-machine-group', 'tone-' + group.toneToken];
     if(group.machineOffline) groupClasses.push('is-offline');
 
@@ -1562,6 +1584,7 @@
 
     var bodyAgents = Array.isArray(group.unpinnedAgents) ? group.unpinnedAgents : (group.agents || []);
     if(needOnly) bodyAgents = bodyAgents.filter(function(agent){ return needsInput(agent && agent.raw); });
+    if(query) bodyAgents = bodyAgents.filter(function(agent){ return matchesQuery(agent, query); });
     var treeRows = buildGroupTree(bodyAgents, group, readFoldSet(opts.storage), Boolean(reveal || needOnly));
     var orderedBodyAgents = [];
     var rowEls = [];
@@ -1597,8 +1620,8 @@
       if(event && typeof event.stopPropagation === 'function') event.stopPropagation();
       var currentlyOpen = groupEl.getAttribute('data-peer-open') === '1';
       var nextOpen = !currentlyOpen;
-      if(!needOnly) setMachineOpen(group.machineId, nextOpen, opts.storage);
-      applyGroupOpenState(groupEl, headerBtn, bodyEl, chevronEl, needOnly ? true : nextOpen);
+      if(!needOnly && !query) setMachineOpen(group.machineId, nextOpen, opts.storage);
+      applyGroupOpenState(groupEl, headerBtn, bodyEl, chevronEl, (needOnly || query) ? true : nextOpen);
     });
 
     groupEl.appendChild(headerBtn);
@@ -1640,7 +1663,7 @@
     ].join('|');
   }
 
-  function groupSignature(group, needOnly){
+  function groupSignature(group, needOnly, query){
     var bodyAgents = Array.isArray(group.unpinnedAgents) ? group.unpinnedAgents : (group.agents || []);
     var parts = [
       group.machineId,
@@ -1656,6 +1679,7 @@
       String(group.workingCount),
       String(group.needCount || 0),
       needOnly ? 'need' : 'all',
+      normalizeQuery(query),
     ];
     for(var i = 0; i < bodyAgents.length; i++){
       parts.push(rowSignature(bodyAgents[i]));
@@ -1858,6 +1882,9 @@
     if(context && context.needOnly){
       pinnedList = pinnedList.filter(function(agent){ return needsInput(agent && agent.raw); });
     }
+    if(context && context.query){
+      pinnedList = pinnedList.filter(function(agent){ return matchesQuery(agent, context.query); });
+    }
     var existingRows = rosterEl.querySelectorAll('[' + PINNED_ROW_ATTR + '="1"]');
     var existingByKey = Object.create(null);
     for(var e = 0; e < existingRows.length; e++){
@@ -1914,6 +1941,7 @@
     var ctx = context || {};
     var storage = ctx.storage;
     var needOnly = Boolean(ctx.needOnly);
+    var query = normalizeQuery(ctx.query);
     installStyles(doc);
 
     // Clean any ungrouped legacy rows left in the host (preserve pinned remote rows).
@@ -1933,15 +1961,17 @@
 
     for(var i = 0; i < groups.length; i++){
       var group = groups[i];
-      if(needOnly && !(group.needCount > 0)){
+      var groupAgents = Array.isArray(group.unpinnedAgents) ? group.unpinnedAgents : (group.agents || []);
+      var groupMatches = !query || groupAgents.some(function(agent){ return matchesQuery(agent, query); });
+      if((needOnly && !(group.needCount > 0)) || !groupMatches){
         var hiddenGroup = existingById[group.machineId];
         if(hiddenGroup && typeof hiddenGroup.remove === 'function') hiddenGroup.remove();
         continue;
       }
       desiredIds[group.machineId] = true;
       var groupEl = existingById[group.machineId];
-      var sig = groupSignature(group, needOnly);
-      var open = needOnly || isMachineOpen(group.machineId, storage);
+      var sig = groupSignature(group, needOnly, query);
+      var open = needOnly || Boolean(query) || isMachineOpen(group.machineId, storage);
 
       if(groupEl && groupEl.__peerGroupSignature === sig){
         var headerBtn = groupEl.querySelector('.peer-machine-header');
@@ -1950,14 +1980,18 @@
         if(headerBtn && bodyEl && chevronEl){
           applyGroupOpenState(groupEl, headerBtn, bodyEl, chevronEl, open);
         }
-        syncGroupFoldState(groupEl, groupEl.__peerBodyAgents || (Array.isArray(group.unpinnedAgents) ? group.unpinnedAgents : (group.agents || [])), group, storage, Boolean(ctx.reveal || needOnly));
+        syncGroupFoldState(groupEl, groupEl.__peerBodyAgents || groupAgents, group, storage, Boolean(ctx.reveal || needOnly || query));
       }else{
         if(groupEl && typeof groupEl.remove === 'function') groupEl.remove();
-        groupEl = createMachineGroup(doc, api, group, { open: open, reveal: Boolean(ctx.reveal), needOnly: needOnly, storage: storage, renderContext: ctx });
+        groupEl = createMachineGroup(doc, api, group, { open: open, reveal: Boolean(ctx.reveal), needOnly: needOnly, query: query, storage: storage, renderContext: ctx });
         groupEl.__peerGroupSignature = sig;
       }
 
-      if(beforeNode && beforeNode.parentNode === rosterEl){
+      // While a search narrows the roster, keep Past in place and let the
+      // peer machines follow it instead of re-anchoring Past on every poll.
+      if(ctx.append){
+        rosterEl.appendChild(groupEl);
+      }else if(beforeNode && beforeNode.parentNode === rosterEl){
         rosterEl.insertBefore(groupEl, beforeNode);
       }else{
         rosterEl.appendChild(groupEl);
@@ -2001,7 +2035,8 @@
         else rosterEl.insertBefore(next, beforeNode);
         row = next;
       }
-      toggleClass(row, 'filtered-out', context.needOnly && !needsInput(agent.raw));
+      toggleClass(row, 'filtered-out',
+        (context.needOnly && !needsInput(agent.raw)) || !matchesQuery(agent, context.query));
       agent.teamRow = row;
     }
     existing.forEach(row => row.remove());
@@ -2030,6 +2065,8 @@
       pinnedAgents: context.pinnedAgents,
       reveal: Boolean(context.reveal),
       needOnly: Boolean(context.needOnly),
+      query: String(context.query == null ? '' : context.query),
+      append: Boolean(context.append),
       storage: context.storage,
     };
     var groupByTeam = Boolean(context.groupByTeam);
@@ -2072,6 +2109,7 @@
     addressInfo: addressInfo,
     directoryInfo: directoryInfo,
     baseAgentName: baseAgentName,
+    matchesQuery: matchesQuery,
     pinKeyFor: pinKeyFor,
     foldKeyFor: foldKeyFor,
     contextPercentFor: contextPercentFor,

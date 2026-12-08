@@ -555,9 +555,9 @@ window.OC = {
           ],
         });
       }
-      renderer.render({localAgents, rosterEl: roster, beforeNode: past});
+      renderer.render({localAgents, rosterEl: roster, beforeNode: past, query: params.get('query') || ''});
       if (params.get('need_only') === '1') {
-        renderer.render({localAgents, rosterEl: roster, beforeNode: past, needOnly: true, reveal: true});
+        renderer.render({localAgents, rosterEl: roster, beforeNode: past, needOnly: true, reveal: true, query: params.get('query') || ''});
       }
     },
   },
@@ -909,6 +909,25 @@ def test_collapsible_machine_groups_default_folded_and_persist_in_localstorage(t
 
 
 @pytest.mark.skipif(not CHROME, reason="set ORRERY_CHROME or install chromium")
+def test_search_query_filters_remote_rows_and_empty_machine_headers(tmp_path):
+    doc = parse_html(dump_dom(tmp_path, "?peer_preview=1&live=1&query=curie", profile_name="search-name"))
+    groups = by_attr(doc, "data-peer-machine-group", "1")
+    assert [g.attrs.get("data-peer-machine-id") for g in groups] == ["inst-alpha"]
+    rows = by_attr(doc, "data-peer-remote", "1")
+    assert [r.attrs.get("data-peer-party-key") for r in rows] == ["v1:inst-alpha:11"]
+    header = by_attr(groups[0], "data-peer-machine-toggle")[0]
+    body = by_attr(groups[0], "data-peer-machine-body")[0]
+    assert header.attrs.get("aria-expanded") == "true"
+    assert "hidden" not in body.attrs
+
+    doc_role = parse_html(dump_dom(tmp_path, "?peer_preview=1&live=1&query=archivist", profile_name="search-role"))
+    groups_role = by_attr(doc_role, "data-peer-machine-group", "1")
+    assert [g.attrs.get("data-peer-machine-id") for g in groups_role] == ["inst-beta"]
+    rows_role = by_attr(doc_role, "data-peer-remote", "1")
+    assert [r.attrs.get("data-peer-party-key") for r in rows_role] == ["v1:inst-beta:21"]
+
+
+@pytest.mark.skipif(not CHROME, reason="set ORRERY_CHROME or install chromium")
 def test_expanded_live_cards_match_local_cards_and_omit_noisy_labels(tmp_path):
     doc = parse_html(
         dump_dom(tmp_path, "?peer_preview=1&live=1&click_machine=inst-alpha")
@@ -1157,6 +1176,33 @@ def test_cockpit_local_collision_badge_tracks_live_local_machine_name(cockpit):
         assert b["machine"] == "This machine", b
         assert b["text"] == "This machine", b
     assert "Studio" not in badges["rosterText"]
+
+
+def test_search_query_matches_remote_name_role_model_and_machine():
+    data = run_node(
+        """
+        const model = A.buildModel(F, { localAgents: [] }, { enabled: true });
+        const names = query => model.remoteAgents
+          .filter(agent => A.matchesQuery(agent, query))
+          .map(agent => agent.name + '@' + agent.machineName)
+          .sort();
+        console.log(JSON.stringify({
+          all: model.remoteAgents.map(agent => agent.name + '@' + agent.machineName).sort(),
+          blank: names(''),
+          name: names('Cipher'),
+          role: names('Code review'),
+          model: names('codex-default'),
+          machine: names('Cluster'),
+          miss: names('nobody-here'),
+        }));
+        """
+    )
+    assert data["blank"] == data["all"]
+    assert data["name"] == ["Cipher@Workstation"]
+    assert data["role"] == ["Cipher@Workstation"]
+    assert data["model"] == ["Cipher@Workstation", "Echo@Cluster"]
+    assert data["machine"] == ["Echo@Cluster", "HorizonPlannerAlpha@Cluster"]
+    assert data["miss"] == []
 
 
 def test_working_detection_and_pin_key_contract():
