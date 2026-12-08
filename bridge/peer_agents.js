@@ -1199,7 +1199,7 @@
     return peerDetailModel({
       raw: raw,
       role: String((raw.annot && raw.annot.role) || raw.role || '').trim(),
-      machineOffline: opts.machineOffline === true,
+      machineOffline: opts.machineOffline === true || isMachineOffline(opts.machine),
       parentAgent: parentAgent,
     }, null, maskText(displayName), displayModel ? maskText(displayModel) : '', ctxPct,
       opts.hiddenChildren);

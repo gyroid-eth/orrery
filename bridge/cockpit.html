@@ -8324,12 +8324,13 @@ function configureReaderAgentButton(button,name,options){
     if(button.title!==nextTitle)button.title=nextTitle;
     if(button.ariaLabel!==label)button.ariaLabel=label;
     button._remoteAgentTarget=remoteAgent;
+    button._remoteAgentFallback=options?.fallbackParty||null;
     if(!button._remoteAgentClickBound){
       button._remoteAgentClickBound=true;
       button.onclick=event=>{
         event.stopPropagation();
         if(openRemoteAgentTab(button._remoteAgentTarget,null,event)!==false)return;
-        if(options?.fallbackParty)openPeerMailForParty(options.fallbackParty);
+        if(button._remoteAgentFallback)openPeerMailForParty(button._remoteAgentFallback);
       };
     }
     return;
@@ -9620,7 +9621,9 @@ function scheduleAgentDetailHide(el){
 function syncMiniAgentDetail(nodes,focusedName){
   const previous=detailAnchor;
   if(isMiniDetailAnchor(previous)){
-    const node=nodes.get(previous.dataset.agent);
+    // A remote node's dataset.agent is its display name while miniMotion.nodes
+    // is keyed by Name@slug, so keep the same element when the redraw still has it.
+    const node=[...nodes.values()].includes(previous)?previous:nodes.get(previous.dataset.agent);
     if(node)showAgentDetail(node);
     if(node&&detailAnchor===node)scheduleAgentDetailHide(node);
     else hideAgentDetail(previous,true);

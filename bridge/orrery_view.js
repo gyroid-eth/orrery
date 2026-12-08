@@ -3182,10 +3182,6 @@ function freezeTelemetryHoveredNode(name){
   g.vx=0;
   g.vy=0;
 }
-function remoteTelemetryMachineOffline(g){
-  return Boolean(g&&g._machine&&g._machine.connection&&
-    g._machine.connection.state!=='connected');
-}
 function hideRemoteTelemetryDock(force=false){
   if(telemetrySim.hoverTimer!==null){
     clearTimeout(telemetrySim.hoverTimer);
@@ -3223,14 +3219,14 @@ function showRemoteTelemetryDock(grp,g,name){
     clearTimeout(telemetrySim.hoverTimer);
     telemetrySim.hoverTimer=null;
   }
-  OC.syncMiniAgentDetail?.(new Map());
+  if(telemetrySim.remoteDockAnchor!==grp)OC.syncMiniAgentDetail?.(new Map());
   const rawAgent=(g&&g._agent)||g||{};
   const displayName=String(g?.displayName||rawAgent.name||name||'').trim();
   // Feed the raw peer snapshot to the same model builder as the left rail,
   // then let the common mini card render it. Nothing is assembled here.
   const model=OC.peer?.peerDetailModelFromRaw?.(rawAgent,{
     displayName,
-    machineOffline:remoteTelemetryMachineOffline(g),
+    machine:g&&g._machine,
   });
   if(!model)return;
   telemetrySim.remoteDockAnchor=grp;

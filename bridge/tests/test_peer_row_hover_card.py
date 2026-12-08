@@ -740,6 +740,66 @@ def test_remote_telemetry_card_matches_local_map_and_roster_model():
         assert roster["model"] == remote["model"], (roster["model"], remote["model"])
         assert remote["model"]["harness"] == "claude", remote["model"]
         assert remote["model"]["efforts"] == ["low", "medium", "high"], remote["model"]
+
+        drag = cdp.eval(
+            """(async () => {
+              const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+              const probe = async (name, bump) => {
+                const node = document.querySelector('#orrery .mini-agent[data-agent="' + name + '"]');
+                if (!node) return {error: 'node missing', name};
+                node.dispatchEvent(new MouseEvent('mouseenter', {bubbles: false}));
+                await wait(250);
+                const control = agentDetail.querySelector('.effort-control');
+                const range = agentDetail.querySelector('.effort-range');
+                if (!control || !range) return {error: 'slider missing', name, hidden: agentDetail.hidden};
+                range.focus();
+                control.setAttribute('data-effort-dragging', '');
+                const sigBefore = node.dataset.telemetrySig || '';
+                bump();
+                await wait(50);
+                document.dispatchEvent(new CustomEvent('oc:mini-view',
+                  {detail: {mode: 'telemetry', depth: 2, mailLinks: 'keep'}}));
+                await wait(350);
+                const nextControl = agentDetail.querySelector('.effort-control');
+                const nextRange = agentDetail.querySelector('.effort-range');
+                const liveNode = document.querySelector('#orrery .mini-agent[data-agent="' + name + '"]');
+                return {
+                  name,
+                  sameControl: nextControl === control,
+                  sameRange: nextRange === range,
+                  dragging: Boolean(nextControl && nextControl.hasAttribute('data-effort-dragging')),
+                  cancelled: Boolean(nextControl && nextControl.hasAttribute('data-effort-cancelled')),
+                  focused: document.activeElement === nextRange,
+                  hidden: agentDetail.hidden,
+                  redrew: Boolean(liveNode && sigBefore && liveNode.dataset.telemetrySig !== sigBefore),
+                };
+              };
+              const local = await probe('HorizonPlannerAlpha', () => {
+                const agent = currentAgents.find(item => item.name === 'HorizonPlannerAlpha');
+                agent.ctx_used = Number(agent.ctx_used) + 1;
+              });
+              const localControl = agentDetail.querySelector('.effort-control');
+              if (localControl) localControl.removeAttribute('data-effort-dragging');
+              agentDetail.hidden = true;
+              const remote = await probe('WorkerAlphaLongRemote', () => {
+                const snapshot = OrreryPeerFixture.visibleSnapshot();
+                const agent = snapshot.agents.find(item => item.name === 'WorkerAlphaLongRemote');
+                agent.ctx_used = Number(agent.ctx_used) + 1;
+                OrreryPeerFixture.setLiveSnapshot(snapshot);
+                syncPeerAgentsRoster(currentAgents);
+              });
+              return {local, remote};
+            })()"""
+        )
+        for node in ("local", "remote"):
+            result = drag[node]
+            assert not result.get("error"), result
+            assert result["redrew"] is True, result
+            assert result["sameControl"] is True and result["sameRange"] is True, result
+            assert result["dragging"] is True and result["cancelled"] is False, result
+            assert result["focused"] is True and result["hidden"] is False, result
+        for key in ("sameControl", "sameRange", "dragging", "cancelled", "focused", "hidden", "redrew"):
+            assert drag["remote"][key] == drag["local"][key], (key, drag)
     finally:
         try:
             cdp.call("Browser.close")

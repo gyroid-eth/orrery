@@ -2049,3 +2049,26 @@ def test_peer_detail_model_from_raw_matches_the_roster_card_model():
         "efforts": ["low", "high"],
         "live": True,
     }
+
+def test_peer_detail_model_from_raw_uses_the_roster_machine_offline_rule():
+    data = run_node(
+        """
+        const raw = {name: 'RemoteWorker', model: 'm', ctx_used: 40};
+        const states = ['connected', 'degraded', 'offline', 'unreachable', 'stale'];
+        const out = {};
+        for (const state of states) {
+          out[state] = A.peerDetailModelFromRaw(raw, {machine: {connection: {state}}}).machineOffline;
+        }
+        out.status = A.peerDetailModelFromRaw(raw,
+          {machine: {status: 'offline', connection: {state: 'connected'}}}).machineOffline;
+        console.log(JSON.stringify(out));
+        """
+    )
+    assert data == {
+        "connected": False,
+        "degraded": False,
+        "offline": True,
+        "unreachable": True,
+        "stale": True,
+        "status": True,
+    }
