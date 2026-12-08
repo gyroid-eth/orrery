@@ -48,6 +48,7 @@
 .flight-band .flight-leader{border-color:color-mix(in srgb,var(--amber) 55%,transparent)}
 .flight-response{font-size:11px;min-width:30px;text-align:right}
 .flight-steps li.done .flight-item,.flight-steps li.done .flight-response{color:var(--ink-dim)}
+.flight-steps li.skipped .flight-item,.flight-steps li.skipped .flight-response{color:var(--ink-faint)}
 .flight-steps li p,.flight-steps li .flight-read{display:none}
 .flight-steps li.current{padding:16px 0 18px}
 .flight-steps li.current::before{content:"";position:absolute;left:-12px;top:14px;bottom:16px;width:2px;background:var(--amber)}
@@ -57,6 +58,9 @@
 .flight-steps li.current p{display:block;font-size:12px;line-height:1.65;margin:10px 0 0}
 .flight-steps li.current .flight-read:not([hidden]){display:inline-block;margin-top:12px;font-size:11px;color:var(--amber);border-bottom:1px solid var(--amber)}
 .flight-footer{display:flex;justify-content:space-between;gap:10px;padding:14px 22px 18px;font-size:10.5px;color:var(--ink-dim);border-top:1px solid var(--hair)}
+.flight-footer-actions{display:flex;gap:14px;white-space:nowrap}
+.flight-skip{color:var(--ink-dim)!important}
+.flight-skip:hover{color:var(--ink)!important}
 .flight-restart{color:var(--amber)!important}
 /* The tour's next control: a cyan ring that pulses, and a HERE tag beside it
    (cockpit_tour.js placeRing). Gold is the cockpit's own accent and the help
@@ -64,16 +68,20 @@
    ring stays still. */
 :root{--tour-cue:#3fd2e6;--tour-cue-ink:#04222a;--tour-cue-glow:rgba(63,210,230,.55)}
 :root[data-color-theme="light"]{--tour-cue:#0a8fa3;--tour-cue-ink:#ffffff;--tour-cue-glow:rgba(10,143,163,.45)}
-.flight-ring,.flight-here{position:fixed;z-index:1110;pointer-events:none}
+/* Shown as manual popovers (top layer); undo the user-agent popover box. */
+.flight-ring,.flight-here{position:fixed;inset:auto;margin:0;z-index:1110;pointer-events:none}
 /* Over the checklist: the tag may sit in the panel's empty top strip. */
 .flight-here{z-index:1160}
-.flight-ring{box-sizing:border-box;border:2px solid var(--tour-cue);border-radius:10px;box-shadow:0 0 14px 2px var(--tour-cue-glow)}
-/* The pulse grows by the same 10px around any control, wide or small. */
-.flight-ring::after{content:"";position:absolute;inset:-2px;border-radius:10px;animation:flight-ring-pulse 1.6s ease-out infinite}
+.flight-ring{box-sizing:border-box;padding:0;overflow:visible;background:none;border:2px solid var(--tour-cue);border-radius:10px;box-shadow:0 0 14px 2px var(--tour-cue-glow)}
+/* Two pulses as the tour enters a step, then the ring rests (cockpit_tour.js
+   restarts the class for each step). The pulse grows by the same 10px around
+   any control, wide or small. */
+.flight-ring::after{content:"";position:absolute;inset:-2px;border-radius:10px}
+.flight-ring.pulse::after{animation:flight-ring-pulse 1.6s ease-out 2}
 @keyframes flight-ring-pulse{from{box-shadow:0 0 0 0 var(--tour-cue)}to{box-shadow:0 0 0 10px transparent}}
-.flight-here{padding:5px 9px;border-radius:999px;background:var(--tour-cue);color:var(--tour-cue-ink);
+.flight-here{padding:5px 9px;border:0;border-radius:999px;background:var(--tour-cue);color:var(--tour-cue-ink);
   font:600 10px/1 var(--mono);letter-spacing:.14em;white-space:nowrap;box-shadow:0 2px 10px rgba(0,0,0,.35)}
-@media (prefers-reduced-motion: reduce){.flight-ring::after{animation:none;opacity:0}}
+@media (prefers-reduced-motion: reduce){.flight-ring.pulse::after{animation:none!important;opacity:0}}
 .flight-settings{margin-bottom:19px}.flight-settings-actions{display:flex;flex-wrap:wrap;gap:8px}
 /* Narrow screens: always the default place, a bottom sheet when open. */
 @media(max-width:719px){
