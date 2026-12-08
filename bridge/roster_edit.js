@@ -117,7 +117,11 @@
       button.onclick=event=>{event.preventDefault();event.stopPropagation();open(name,button,target);};
       button.addEventListener('pointerdown',event=>event.stopPropagation());
       button.addEventListener('keydown',event=>event.stopPropagation());
-      tile.querySelector('.crow1').appendChild(button);
+      const crow=tile.querySelector('.crow1');
+      crow.appendChild(button);
+      // Pin is the rightmost key in the name row: role edit sits to its left.
+      const pin=tile.querySelector('.pin-toggle');
+      if(pin&&pin.parentElement===crow)crow.appendChild(pin);
       // Remote groups can refresh their cards while a role draft is open.
       if(editing?.target.key===target.key){
         editing.button=button;

@@ -393,9 +393,10 @@ body{
 .roster-fold{display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:18px;min-height:24px;padding:0 2px;border:0;border-radius:4px;background:transparent;color:var(--ink-dim);cursor:pointer}
 .roster-fold[hidden]{display:none}
 .crow1{position:relative}
+.roster-edit-toggle{margin-inline-start:auto}
 .name-copy{position:absolute;right:42px;top:50%;translate:0 -50%;width:18px;height:18px;display:grid;place-items:center;padding:0;border:0;border-radius:4px;background:transparent;color:var(--ink-faint);opacity:0;cursor:copy}
 .agent:hover .name-copy,.name-copy:focus-visible{opacity:1}
-.pin-toggle{flex:0 0 16px;width:16px;height:16px;display:grid;place-items:center;margin-inline-start:auto;padding:0;border:0;border-radius:5px;background:transparent;color:var(--ink-faint);cursor:pointer}
+.pin-toggle{flex:0 0 16px;width:16px;height:16px;display:grid;place-items:center;padding:0;border:0;border-radius:5px;background:transparent;color:var(--ink-faint);cursor:pointer}
 .agent:hover .pin-toggle,.agent:focus-within .pin-toggle{background:rgb(var(--theme-ink-rgb,255 255 255) / .06);color:var(--ink)}
 .agent.pinned .pin-toggle{color:var(--ink)}
 </style></head><body>
