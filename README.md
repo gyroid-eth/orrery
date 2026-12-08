@@ -4,10 +4,10 @@
 
 # ORRERY
 
-**AI エージェントのタブを行き来して、伝言を運ぶのはもう終わり。**
+**どのプロバイダーの、どの機械のエージェントも、互いに直接やり取りして協働する。**
 
-Claude Code・Codex・Gemini・DeepSeek・Local LLM ── 異なる AI を 1 つのチームとして自律連携させる、<br>
-ローカル完結のマルチエージェント Cockpit。
+Claude Code・Codex・Gemini・OpenCode Go・DeepSeek・Local LLM を、普段の CLI のまま 1 つのチームに。<br>
+1 台の中でも、ペアにした Mac・Windows・Linux をまたいでも、エージェント同士が自律的に連携する様子を 1 つの画面から見て操作できます。
 
 [English](README.en.md) · [90 秒紹介動画](https://youtu.be/JXoa93TQolU) · [何ができるか](#何ができるか) · [対応環境](#対応エージェント環境) · [1 行で始める](#始める) · [ドキュメント](docs/README.md#目的から選ぶ)
 
@@ -15,34 +15,42 @@ Claude Code・Codex・Gemini・DeepSeek・Local LLM ── 異なる AI を 1 �
 
 <br>
 
-![異なるモデルの AI エージェントが自律的に分担・報告し、判断が必要な点だけが 1 画面に集約される ORRERY Cockpit](docs/images/guides/cockpit-hero.png)
+![複数のプロバイダーとペアにした機械の AI エージェントが色分けされた星雲に並び、別機械のエージェントを REMOTE タブで開いて指示できる ORRERY の画面](docs/images/guides/cockpit-hero.png)
 
 <p align="center">
-  <em>1 回の依頼から複数のエージェントが分担して動き、やり取りは関係図に可視化され、判断が必要な瞬間だけあなたに届きます。</em>
+  <em>手元の Mac や Windows・Linux マシンにいる各プロバイダーのエージェントが 1 つの画面に並び、互いに ORRERY Mail で連携し、判断が必要な瞬間だけあなたに届きます。</em>
 </p>
 
 ---
 
 ## なぜ ORRERY なのか
 
-複数の AI エージェントを並行して使うほど、人間が「タブを行き来してコピペする伝言係」になってしまいます。ORRERY は、バラバラのターミナルを **ひとつのチームとコックピット** に変えます。
+Claude Code・Codex・Gemini・DeepSeek・Local LLM など異なるプロバイダーの AI エージェントを並行して動かすほど——さらに複数の機械にまたがるほど——人間が「タブや SSH を行き来してコピペし、止まっていないか見回る伝言係」になってしまいます。
 
-| これまでの複数タブ運用 | ORRERY でのチーム運用 |
+ORRERY は、普段使っている CLI を `tmux` の中でそのまま動かし、散らばったプロバイダーと機械を **ひとつのチームと画面** にまとめます。
+
+| これまでの複数プロバイダー・複数マシン運用 | ORRERY でのチーム運用 |
 | --- | --- |
-| 計画・差分・レビューを人間がタブ間でコピペする | **ORRERY Mail で自律連携** — エージェント同士が直接依頼・報告・レビューを往復する |
-| 誰が承認待ちか、誰が詰まっているか分からない | **`need you` と Mini Graph** — 連絡は光として走り、判断待ちは画面上部に一目で集約 |
-| 数千行の生ターミナルログから要点を探す | **Reader で構造化表示** — 発言・ツール実行・表・参照ファイルを読みやすく整え、その場でプレビュー |
-| 席を離れたら状況確認も指示出しも止まる | **tmux 常駐 ＋ スマホ/タブレット対応** — ブラウザを閉じても動き続け、外出先から安全に介入できる |
+| プロバイダーや機械をまたいで計画・差分・レビューを人間がコピペする | **プロバイダーも機械もまたぐ ORRERY Mail で自律連携** — 親が別会社の子を立て、子が終わると Mail で報告・親が自動起床。別機械へも `Name@machine` で直通 |
+| 誰が承認待ちか・誰が終わったか・枠がどれだけ残っているかを順に見回る | **見張らなくていい（`need you`・星雲・Mini Graph・残量バー）** — 連絡は光として走り、判断待ちと各社の利用枠が画面上部に一目で集約 |
+| 数千行の生ログや別マシンの端末から要点を探す | **ChatGPT のようなチャット UI（Reader）＋生ターミナル同時表示** — 発言・ツール実行・表・差分・参照ファイルを読みやすく整え、Obsidian ビューアーとしても使える。必要なら横で生ターミナルを直接操作できる（別機械は `REMOTE` タブ） |
+| 画面を閉じたり席を離れたりすると状況確認も介入も止まる | **止まらない・戻れる（`tmux` 常駐・`RESUME`・スマホ対応）** — 画面を閉じても動き続け、終了したエージェントも文脈ごと再開。外出先はスマホ通知から承認・指示できる |
 
 ---
 
 ## 何ができるか
 
-### 1. 異なる Provider・Harness を混ぜて、ひとつのチームにする
+### 1. 異なるプロバイダー・Local LLM を 1 つのチームにし、自律連携させる
 
-設計と統合は **Claude Code**、実装とテストは **Codex**、画面確認は **Gemini**、調査や下書きは **DeepSeek** や **Local LLM**——それぞれの得意分野を、同じ画面・同じ操作で組み合わせて動かせます。
+設計と統合は **Claude Code**、実装とテストは **Codex**、画面確認は **Gemini**、調査や反復作業は **OpenCode Go**・**DeepSeek**・**Local LLM**——普段の CLI の設定や会話の形を変えずに `tmux` の上へそのまま載せ、同じ画面・同じ操作（起動・選択・一括送信・承認・終了）で組み合わせて動かせます。
 
-`@` メンションや複数選択から同じ指示をまとめて送れ、**Visible recipients** を選べば各エージェントに互いの名前が共有され、そのまま **ORRERY Mail** で自律的に連携を始めます（宛先名を伏せる **Hidden recipients** も選べます）。
+- **親が別会社の子を立て、子が終わると親が自動で起きる**: 親エージェントが別プロバイダーの子を起動して仕事を分け、子は終わると **ORRERY Mail** で報告します。親は受信通知で自動起床して次の工程へ進むため、人間が張り付いていなくてもチームが回ります。
+- **ローカル複数体への一括送信**: 手元の異なるプロバイダーのエージェントへ、`@` メンションや複数選択から同じ指示をまとめて送れます。**Visible recipients** を選べば各エージェントに互いの名前が共有され、そのまま **ORRERY Mail** で自律連携を始めます（宛先名を伏せる **Hidden recipients** も選べます）。
+- **利用枠と残高を見ながらプロバイダーを回す（[Usage left](docs/check-usage.md)）**: 画面上部に Claude・Codex の 5 時間 / 7 日枠とリセット時刻、OpenCode Go・DeepSeek の残高が並びます。片方の枠が減ってきたら、次の仕事は別のプロバイダーへ自然に振り分けられます。
+
+**たとえばこんな組み合わせ:**
+- **Local LLM × クラウドモデルで機密データと高度推論を分業**: 秘匿性の高い資料やローカル専用データは手元の **Local LLM** で読み込み・要約やマスク処理を行い、整理済みの要件だけを **Claude Code / Codex** などのクラウドモデルへ ORRERY Mail で渡して設計・実装を進める。
+- **クラウドモデルで基盤を作り、Local LLM が実作業を回す**: 複雑な共通ツール・変換スクリプト・検証仕組みはクラウドの高性能モデルが構築し、その道具を使った大量のファイル処理や下書き生成を **Local LLM** や **DeepSeek / OpenCode Go** にコストを抑えて分担する。
 
 ![Agents の選択モードと入力欄の @ から宛先を選び、同じ指示をまとめて送る](docs/images/guides/multi-send.gif)
 
@@ -53,15 +61,43 @@ Claude Code・Codex・Gemini・DeepSeek・Local LLM ── 異なる AI を 1 �
 
 </details>
 
-詳しくは [複数の agent に同じ指示を送る](docs/manage-agents.md#send-to-several-agents) · [子 agent に仕事を分ける](docs/delegation.md)。
+詳しくは [複数の agent に同じ指示を送る](docs/manage-agents.md#send-to-several-agents) · [子 agent に仕事を分ける](docs/delegation.md) · [利用枠とリセット時刻を見る](docs/check-usage.md)。
 
 ---
 
-### 2. チームの動きと「今あなたを待っている仕事」が一目でわかる
+### 2. 複数の機械にいるエージェントも、1 つの画面に並べて開いて送る
 
-エージェントが別のエージェントへ Mail を送ると、右の **Mini Graph** で送り手から受け手へ光（comet）が走り、件名と本文をその場で追えます。誰が思考中か・出力速度はどうか・誰が承認待ちかも、グラフ上のリングとバッジでひと目で把握できます。全画面の **Planetarium** に広げれば、大きなチームの親子関係ややり取りもまとめて俯瞰できます。
+Mac・Windows・Linux のように[機械をペアリング](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md)すると（Mac 2 台・Windows 1 台の 3 台構成・全 6 方向で実機確認済み）、それぞれの機械で動く各プロバイダーのエージェントが、左の **Agents** 一覧・右の **Mini Graph**・全画面 **Planetarium** に、機械ごとの色と**星雲**でまとまって並びます。ペアリングしていれば自動で表示され、単機運用のときは従来の単機画面のまま使えます。
 
-承認や返事を待っているエージェントは上部の **need you** に件数が集約されます。張り付いて監視する必要はなく、必要なときだけ 1 クリックで介入・まとめて終了できます。
+- **一覧とグラフで一望する**: どの機械でどのプロバイダーのエージェントが動いていて、機械をまたいで誰とやり取りしているかが 1 画面で見えます。
+- **別機械のエージェントを `REMOTE` タブで開いて読む**: 一覧やグラフから別機械のエージェントを押すと **`REMOTE`** タブが開き、チャット UI（**Reader**）と入力欄が表示されます。Split view で手元のエージェントと横に並べて追うこともできます。
+- **画面からそのまま送る**: 改行を含む指示も、そのまま別の機械のエージェントへ送信できます。
+- **機械をまたぐ自律連携（機械どうしをつなぐ Mail / Peer Mail）**: ペアにした機械の相手は、エージェントが普段の **ORRERY Mail** ツール（`send_message` / `reply_message`）の宛先に `Name@machine` と書くだけでそのまま届き、相手の受信通知で自動起床します。通信は相互 TLS（証明書ピン留め）で保護され、相手が停止しているときはキューに溜めず即エラーを返します。
+
+**たとえばこんな使い方:**
+- **余っている PC・Mac・Linux マシンを常時稼働のエージェントサーバーに**: 推論はクラウドの最新モデル（Claude・Codex・Gemini・DeepSeek など）が行うため、余っている機械は CLI と `tmux` が動けば十分で GPU は不要です（GPU マシンに Local LLM を載せて手元のノート PC から呼び出す構成も組めます）。Tailscale などのプライベートネットワーク上で[機械をペアリング](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md)すれば、手元の作業マシンを重くせずに多数のエージェントを 24 時間動かし、状態の確認・`REMOTE` タブでの Reader 閲覧・指示の送信・Mail 連携を手元の画面から行えます。
+- **移動するときの引き継ぎ**: ノート PC を閉じて出かける前に、手元のエージェントから据え置きマシンのエージェントへ `Name@machine` 宛ての ORRERY Mail で仕事と文脈を渡せます（ファイルは Git や同期で共有する前提）。相手のエージェントは通知で自動起床し、あなたが移動している間も作業を続けます。
+
+> **現在の範囲**: 別の機械のエージェントに対して画面から行えるのは、一覧・グラフでの状態確認、**`REMOTE`** タブでの Reader 閲覧とメッセージ送信、および ORRERY Mail のやり取りです。生 `tmux` 端末への直接アタッチと一覧からの終了（Exit）はローカルのエージェントのみが対象です。
+
+![2 台の機械の agent が一覧と Mini Graph に並び、別機械の agent を REMOTE タブで開いて指示を送る](docs/images/guides/multi-machine-open-send.gif)
+
+<details>
+<summary>機械をまたぐ ORRERY Mail のやり取りを Mini Graph と Mail 一覧で見る（GIF）</summary>
+
+![別の機械の星雲間を光（comet）が走り、届いた ORRERY Mail を一覧から開く](docs/images/guides/multi-machine-mail.gif)
+
+</details>
+
+詳しくは [機械のペアリング・Peer Mail の仕様（Telemetry）](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md)。
+
+---
+
+### 3. 十数体動かしても、見張らなくていい（`need you`・Mini Graph・Planetarium）
+
+エージェントが別のエージェントへ Mail を送ると、右の **Mini Graph** で送り手から受け手へ光（comet）が走り、件名と本文をその場で追えます。誰が思考中か・出力速度はどうか・誰が承認待ち（`!`）や質問待ち（`?`）かも、グラフ上のリングとバッジでひと目で把握できます。子が承認待ちや出力上限・API エラー（`Stalled`）で止まったときも自動で知らせが届くため、ターミナルを順番に覗きに回る必要はありません。
+
+あなたの判断が必要なエージェントだけが上部の **need you** に集約され、エージェント別のデスクトップ通知から 1 クリックで該当画面へ移れます。全画面の **Planetarium** に広げれば、複数マシンの星雲と親子関係・やり取りをまとめて俯瞰でき、完了したローカルのエージェントはまとめて選択して終了（Exit）できます。
 
 <table>
   <tr>
@@ -69,7 +105,7 @@ Claude Code・Codex・Gemini・DeepSeek・Local LLM ── 異なる AI を 1 �
       <img src="docs/images/guides/read-mail.gif" alt="Mini Graph を光が走り、届いた Mail を一覧から開く">
     </td>
     <td width="58%">
-      <img src="docs/images/cockpit_planetarium.png" alt="チーム全体の関係と状態を俯瞰する Planetarium 画面">
+      <img src="docs/images/cockpit_planetarium.png" alt="複数マシンの星雲とチーム全体の関係・状態を俯瞰する Planetarium 画面">
     </td>
   </tr>
 </table>
@@ -85,9 +121,11 @@ Claude Code・Codex・Gemini・DeepSeek・Local LLM ── 異なる AI を 1 �
 
 ---
 
-### 3. 生ログを追うのではなく、整った Reader で読んで判断する
+### 4. 生ログを追うのではなく、ChatGPT のようなチャット UI（Reader）で読んで判断する
 
-ターミナルには発言・ツール呼び出し・長いコマンド出力が一気に流れてきます。**Reader** はそこから「発言・操作・結果」を構造化して取り出し、長い出力を折りたたんで人がすぐ判断できる形に整えます。Markdown の表や差分、エージェントが触ったファイルも、チップを押すだけでその場でプレビューできます。
+ターミナルには発言・ツール呼び出し・長いコマンド出力が一気に流れてきます。**Reader** はそこから「発言・操作・結果」を取り出し、長い出力を折りたたんで **ChatGPT のような読みやすいチャット UI** に整えます。Markdown の表や差分、エージェントが触ったファイルや画像も、チップを押すだけでその場でプレビューできます（別の機械のエージェントも `REMOTE` タブの Reader で同様に読めます）。
+
+`[[wikilink]]` やコールアウトなど Obsidian の記法にも対応し、リンクをクリックして別ノートへジャンプすることもできるため、エージェントが書いたメモや Vault の文書を読む **Obsidian ビューアー**としてもそのまま使えます（[Obsidian 連携](docs/obsidian.md)）。しかもローカルのエージェントは **Reader と生ターミナルを横に同時表示**でき、必要になった瞬間そのまま生ターミナルを直接操作できます。
 
 ![Reader で agent の返事を読み、参照ファイルを開く](docs/images/guides/read-a-file.gif)
 
@@ -95,14 +133,15 @@ Claude Code・Codex・Gemini・DeepSeek・Local LLM ── 異なる AI を 1 �
 
 ---
 
-### 4. 作業の途中でも、画面操作とブラウザ権限を安全に切り替える
+### 5. 止まった・変えたい瞬間に、やり直さずその場で直す
 
-「最初は権限なしで調査させ、必要な場面だけブラウザや画面操作を渡す」ことが、会話の途中で切り替えられます。
+エージェントを一度止めてやり直すのではなく、会話や作業の文脈を保ったまま安全に介入できます。
 
-- **[画面操作（Computer use）](docs/computer-use.md)**: 「使わない・見るだけ・操作する」の 3 段階
-- **ブラウザ操作**: ログイン済みの自分のブラウザか、cookie・ログインを引き継がない一時的なブラウザかを用途で選択
-
-権限を切り替えるとエージェントは自動で起こし直され、会話の引き継ぎに対応したエージェントはそれまでの文脈を保ったまま作業に戻ります。
+- **[画面操作（Computer use）](docs/computer-use.md)と[ブラウザ操作](docs/delegation.md#ブラウザと-computer-use-何が届くか人がやること)の途中切替**: 最初は権限なしで調査させ、必要な場面だけ画面操作（`Off` / `View` / `Control`）やブラウザ（Settings で選ぶ自分の Chrome・Brave・Edge の **My Browser**、または cookie を引き継がない一時ブラウザ）を切り替えられます。自動で起こし直され、対応エージェントはそれまでの文脈を保ったまま戻ります。
+- **[reasoning effort の途中変更](docs/usage.md#effort-を途中で変える)**: 簡単な確認は軽く、難所だけ深く考えたいときに、稼働中のエージェントを止めずそのまま effort を上げ下げできます（Claude Code・Codex・Gemini〔Antigravity〕・対応モデルの `dsh` でデスクトップ / スマホ両対応）。
+- **[作業中の割込指示（Steer）](docs/steer.md)**: 返事を待たずに、動いているエージェントへ途中から方針修正を送れます（Desktop / Mobile 両対応）。
+- **[履歴リプレイと終了後からの再開（Telemetry / RESUME）](docs/view-telemetry.md)**: 複数エージェントの協働を時系列でリプレイ確認でき、終了したエージェントも会話の文脈ごと **RESUME** で戻せます。
+- **[ファイル予約（File Reservations）](docs/file-reservations.md)**: 複数のエージェントが同じファイルを同時編集して衝突するのを自動で防ぎます（新しい **instance scope** では `protected-roots.json` と Settings → Protected folders で管理）。
 
 ![agent の詳細で画面操作とブラウザ操作を切り替え、起こし直しの表示を経て作業に戻る](docs/images/guides/permission-switch.gif)
 
@@ -110,15 +149,16 @@ Claude Code・Codex・Gemini・DeepSeek・Local LLM ── 異なる AI を 1 �
 
 ---
 
-### 5. 席を離れても、スマホやタブレットから指揮を続ける
+### 6. 席を離れても、スマホやタブレットから指揮を続ける
 
 <table>
   <tr>
     <td valign="top">
-      <p>外出先やソファからでも、スマホ・タブレットのブラウザでデスク上と同じエージェントたちを見られます。</p>
+      <p>外出先やソファからでも、スマホ・タブレットのブラウザでデスク上のエージェントたちを見守り、動かしたままにできます。</p>
       <ul>
         <li>関係図とステータスから、誰が動いていて誰が承認待ちかを即確認</li>
-        <li>作業ログを読み、完了を待たずに途中から割り込んで軌道修正（<strong>Steer</strong>）や承認を送信</li>
+        <li>通知から承認カードや質問カードを開いてその場で応答（外出中でも子が止まらない）</li>
+        <li>作業ログや参照ファイル・Markdown を読み、完了を待たずに途中から割り込んで軌道修正（<strong>Steer</strong>）や停止を送信</li>
         <li>接続は <strong>Tailscale</strong> 経由のプライベート通信のみで、自分のアカウントからだけアクセス可能</li>
       </ul>
       <p>詳しくは <a href="docs/mobile.md">スマホから使う</a>。</p>
@@ -128,13 +168,6 @@ Claude Code・Codex・Gemini・DeepSeek・Local LLM ── 異なる AI を 1 �
     </td>
   </tr>
 </table>
-
-**さらに備えている仕組み:**
-
-- **[作業中の割込指示（Steer）](docs/steer.md)** — 返事を待たずに、動いているエージェントへ途中から方針修正（Desktop / Mobile 両対応）
-- **[ファイル予約（File Reservations）](docs/file-reservations.md)** — 複数エージェントが同じファイルを同時編集して衝突するのを防止
-- **Obsidian・研究セット連携** — Vault 連携や論文ノート化スキル（`digest-paper`）もそのまま試せる（[Obsidian](docs/obsidian.md) · [研究セット](docs/research-set.md)）
-- **ローカル完結・`tmux` 基盤** — デスクトップの Cockpit と ORRERY Mail はローカルの loopback のみで稼働し、ブラウザを閉じても作業は止まらない
 
 ---
 
@@ -156,7 +189,7 @@ Claude Code・Codex・Gemini・DeepSeek・Local LLM ── 異なる AI を 1 �
 | --- | --- |
 | **CLI / ハーネス** | **Claude Code** · **Codex** · **[Gemini（Antigravity）](docs/antigravity.md)** · **[dsh / Hermes](docs/native-setup.md)**（OpenCode Go・DeepSeek・Local LLM） |
 | **モデル / 接続先** | Claude · OpenAI Codex · Gemini · DeepSeek · OpenCode Go · Local LLM（認証付き互換 API ほか — 詳細は [導入ガイド](docs/install.md)） |
-| **対応 OS（公式）** | **macOS** · **Ubuntu 24.04 以降** · **Windows（WSL2 上の Ubuntu）** |
+| **対応 OS（公式）** | **macOS** · **Windows**（導入時は WSL2 を利用） · **Linux**（Ubuntu 24.04 以降）（複数マシン連携は Mac 2 台・Windows 1 台の全 6 方向で実機確認済み） |
 | **コミュニティ実装** | Windows ネイティブ版（WSL2 不要）: [KMYsqHRK/orrery-windows](https://github.com/KMYsqHRK/orrery-windows) · agent のチームの掲示板: [sxdxmx/orrery-board](https://github.com/sxdxmx/orrery-board) |
 
 Claude / ChatGPT の契約アカウントがなくても、**OpenCode Go・DeepSeek・Local LLM だけ**ですぐに始められます。
@@ -165,13 +198,13 @@ Claude / ChatGPT の契約アカウントがなくても、**OpenCode Go・DeepS
 
 ## 始める
 
-macOS または Ubuntu 24.04 以降（Windows は WSL2 上の Ubuntu）のターミナルで、次の 1 行を実行します。
+macOS・Windows（WSL2 上の Ubuntu）・Ubuntu 24.04 以降のターミナルで、次の 1 行を実行します。
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/get.sh | bash
 ```
 
-**設定や常駐サービスを勝手に書き換えません。** まずリポジトリを取得したあと、導入計画を表示し、`yes` と確認してから設定・起動へ進みます。
+**設定や常駐サービスを勝手に書き換えません。** まずリポジトリを取得したあと、導入計画を表示し、`yes` と確認してから設定・起動へ進みます。新規導入の ORRERY Mail は最初から **instance scope**（1 台に 1 つの共有名簿・複数マシンのペアリングに対応した新しい方式）で初期化されます。
 
 1. **前提ツール**: Python 3.11 以上・`git`・`tmux`・`curl`（足りない場合は installer が入れ方を案内して安全に止まります）
 2. **計画を確認して `yes`**: 何をどこへ入れるかを確かめてから導入が進みます
@@ -179,6 +212,8 @@ curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/ge
 
 > **いま使っている AI エージェントに導入を任せることもできます。**
 > Claude Code や Codex にそのまま手順を渡してセットアップを進める方法は [agent と導入を進める手順](docs/install-with-agent.md) にまとめています。
+>
+> **既存の project scope（古い方式）から instance scope へ切り替える方へ**: 通常の更新は既存の scope を維持します。切り替え手順（agent が文書だけで完了できる手順付き）は [project scope から instance scope へ切り替える](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.md) を参照してください。
 
 Claude Code と Codex はそれぞれの CLI にログイン済みであればそのまま利用できます。[Gemini](docs/antigravity.md)・[OpenCode Go・DeepSeek・Local LLM](docs/native-setup.md)、[スマホからの閲覧](docs/mobile.md)、[Obsidian 連携](docs/obsidian.md)などの準備は各ガイドまたは [導入ガイド](docs/install.md) を参照してください。
 
@@ -186,7 +221,7 @@ Claude Code と Codex はそれぞれの CLI にログイン済みであれば�
 
 ## 仕組み
 
-ORRERY は 2 つの repository で構成されています。この repository が操作画面（**cockpit**）を、姉妹 repository の [ORRERY Telemetry](https://github.com/gyroid-eth/orrery-telemetry) がエージェントの状態観測・**ORRERY Mail**・installer を担います。各エージェントは `tmux` の中で稼働するため、ブラウザを閉じても作業は止まりません。
+ORRERY は 2 つの repository で構成されています。この repository が操作画面（**cockpit**）を、姉妹 repository の [ORRERY Telemetry](https://github.com/gyroid-eth/orrery-telemetry) がエージェントの状態観測・**ORRERY Mail**（およびオプトインの相互 TLS **Peer Mail**）・installer を担います。各エージェントはそれぞれの機械の `tmux` の中で稼働するため、ブラウザを閉じても作業は止まりません。
 
 ![cockpit と Telemetry は同じ agent を見る 2 つの画面](docs/images/cockpit_telemetry_relation.svg)
 
@@ -210,7 +245,7 @@ ORRERY は 2 つの repository で構成されています。この repository �
 
 ## セキュリティとプライバシー
 
-cockpit は `127.0.0.1` だけで待ち受け、ほかの機械からの接続は受けません。同じ機械の中では認証をしないので、信頼できないプログラムが動く機械では使わないでください。
+操作画面（cockpit）は `127.0.0.1` だけで待ち受け、ほかの機械からの直接接続は受けません。同じ機械の中では認証をしないので、信頼できないプログラムが動く機械では使わないでください。別の機械とつなぐ **Peer Mail** は既定オフ（明示オプトイン）で、双方の証明書をピン留めした相互 TLS の相手だけを受け付けます。
 
 端末の記録は `~/.orrery/history` に、入力の下書きと最近 50 件の送信はブラウザに残ります。機密を扱うときは、[保存されるデータ](docs/configuration.md#保存データとプライバシー)を先に確かめてください。
 

@@ -23,6 +23,7 @@ Open a short visual guide from the [task index](README.md#choose-a-task) or the 
 | See how much of the Claude / Codex quota is left | Look at the `LEFT` pill in the header. Click it for the remaining amount per window | [Usage (remaining quota)](#usage-remaining-quota) |
 | Go back to the end of the terminal from past output | `↓ BOTTOM`, `Cmd+↓`, or click the active session label / pane tab again | [Terminal](#terminal) |
 | Start a new agent | `+ NEW AGENT`, then choose the engine, directory, and task | [NEW AGENT](#new-agent) |
+| Change a running agent’s reasoning effort mid-session | Drag and release the **Effort** slider in the roster or Mini Graph detail card (or tap the Reader header on a phone) | [Change reasoning effort while running](#change-reasoning-effort-while-running) |
 | Read the conversation between agents | Open a card in the right mail rail. To follow two agents, click an edge in the TELEMETRY NETWORK | [ORRERY Mail](#orrery-mail) · [TELEMETRY](#telemetry) |
 | See the spawn parent–child relationships and recent traffic | Look at the mini-orrery. Open `Planetarium` from `...` (Graph and mail tools) in the ORRERY Mail heading | [Mini-orrery](#mini-orrery) · [Planetarium](#planetarium) |
 | Open the terminal of an agent you found in TELEMETRY | Select the agent in TELEMETRY and press `OPEN IN COCKPIT` | [Open in cockpit from TELEMETRY](#open-in-cockpit-from-telemetry) |
@@ -69,6 +70,7 @@ The following are available in the implementation, but have no permanent on-scre
 | The roster search count `N/M`, and `Clear` when there are 0 matches | Appears only while searching | [Roster](#roster) |
 | The `?session=` deep link and the development-only `?ws=` override | No UI entry point | [Jump palette and shortcuts](#jump-palette-and-shortcuts) |
 | Hover a mini-orrery node for identity / role / model; click for the mail filter and terminal jump | Nodes have no text label | [Mini-orrery](#mini-orrery) |
+| Drag the **Effort** slider in the roster or Mini Graph detail card to adjust a running agent’s reasoning effort without restarting | Not visible until you hover to open the detail card | [Change reasoning effort while running](#change-reasoning-effort-while-running) |
 | Open `...` (Graph and mail tools) in the ORRERY Mail heading for Planetarium and Mini Graph settings; close with `Esc` or a click outside | Icon-only controls (tooltips show labels) | [Planetarium](#planetarium) |
 | Click a mail card for the body, `thread` for the thread, `Esc` to close the drawer | No details until you open a card / the drawer | [ORRERY Mail](#orrery-mail) |
 | The mail rail filter follows the focus of a roster tile / mini-orrery node / terminal | Only the selected filter chip changes | [ORRERY Mail](#orrery-mail) |
@@ -242,6 +244,18 @@ In the PC Reader, an `Approval needed` band appears directly above the composer.
 Supported menus are the four-choice Codex MCP tool prompt, the three-choice Codex command outside the sandbox, and the four-choice Claude Read outside the working directories. Incomplete or other menus offer `Open terminal to review` for the same pane. If the screen changes before sending, no keys are sent and the band asks you to review again.
 
 `Response sent` means the keys were delivered, not that the requested operation succeeded. The response cannot be repeated while the prompt remains. An `Outcome unknown` is never retried automatically; check Terminal.
+
+## Change reasoning effort while running
+
+You can raise or lower a running local agent’s reasoning effort mid-session without stopping or restarting it (requires legacy mode with Telemetry API 45 or later and `effort_change` support; remote and stopped agents cannot be changed).
+
+- **Where to find it**: Hover over an agent in the left **Agents** list or a **Mini Graph** node to open its detail card, open the agent panel in TELEMETRY (`effort` row), or tap the Reader header on a phone. Drag the **Effort** slider and release it; all mounted cards preview the selection together, and releasing sends a single request.
+- **Available levels**: Only the levels advertised for that harness and model appear (for example, `low`, `medium`, `high`, and `xhigh` on Gemini [Antigravity], and the model’s declared levels on Claude Code, Codex, and `dsh`).
+- **How it takes effect**: No stop or restart occurs; the new level applies from the next request or turn.
+  - **Claude Code** and **Gemini (Antigravity)**: Sends `/effort <level>` to the terminal (as part of CLI behavior, this also updates your default effort).
+  - **Codex**: Sends `/model --reasoning=<level>` to the terminal.
+  - **`dsh`** (models with declared levels launched with live effort support): Writes the updated state file and shows `pending` until the next request confirms the applied value.
+- **Unsupported harnesses**: On harnesses or launches that do not support live effort changes (`Hermes`, models without multiple effort levels, or older `dsh` launches), the slider is disabled with the message **`This harness uses its launch effort only.`**, and the agent stays on its launch effort.
 
 ## Terminal
 
