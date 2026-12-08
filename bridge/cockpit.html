@@ -2101,7 +2101,7 @@
           <div class="roster-bulkbar" id="rosterBulkBar" hidden>
             <span class="bulk-count" id="rosterBulkCount" aria-live="polite">0 selected</span>
             <span class="bulk-actions">
-              <button class="oc-btn oc-btn--standard oc-btn--s oc-btn--auto oc-btn--text bulk-exit" id="rosterBulkMessage" type="button" disabled>Message</button>
+              <button class="oc-btn oc-btn--standard oc-btn--s bulk-exit" id="rosterBulkMessage" type="button" title="Message selected agents" aria-label="Message selected agents" data-icon="send" disabled></button>
               <button class="oc-btn oc-btn--primary oc-btn--s oc-btn--auto oc-btn--text bulk-exit" id="rosterBulkExit" type="button" data-confirm=""><span id="rosterBulkExitLabel">Exit</span></button>
               <button class="oc-btn oc-btn--standard oc-btn--s bulk-exit bulk-reboot" id="rosterBulkReboot" type="button" title="Reboot" aria-label="Reboot" data-icon="reboot"><span id="rosterBulkRebootLabel" hidden></span></button>
             </span>
@@ -8163,15 +8163,9 @@ function confirmBulkAction(action){
 function bulkMessagePlan(){
   const peers=[...bulkSelectedPeers.values()];
   const names=[...bulkSelectedAgents];
-  if(peers.length){
-    if(peers.length>1)return {enabled:false,title:'Remote Mail supports one remote agent at a time'};
-    if(names.length)return {enabled:false,title:'Remote Mail cannot mix local and remote recipients'};
-    return {enabled:true,peers,title:'Message the selected remote agent'};
-  }
   const available=names.filter(name=>!recipientRefusal(currentAgentNamed(name)));
-  return {enabled:available.length>0,names:available,
-    title:available.length===names.length?'Message selected agents':
-      'Unavailable: '+names.filter(name=>!available.includes(name)).join(', ')};
+  const skipped=names.filter(name=>!available.includes(name));
+  return {recipients:[...available,...peers],skipped};
 }
 function updateRosterBulkUI(){
   const count=bulkSelectedAgents.size+bulkSelectedPeers.size;
@@ -8200,8 +8194,8 @@ function updateRosterBulkUI(){
   const rebootLocalOnly=bulkSelectedPeers.size>0;
   if(rosterBulkReboot.disabled!==(busy||count===0||rebootLocalOnly))rosterBulkReboot.disabled=busy||count===0||rebootLocalOnly;
   setTitle(rosterBulkReboot,rebootLabel||(rebootLocalOnly?'Reboot is local only':'Reboot'));
-  rosterBulkMessage.disabled=busy||!plan.enabled;
-  setTitle(rosterBulkMessage,plan.title);
+  rosterBulkMessage.disabled=busy||!plan.recipients.length;
+  setTitle(rosterBulkMessage,plan.skipped.length?'Unavailable: '+plan.skipped.join(', '):'Message selected agents');
   if(rosterSelectBtn.disabled!==busy)rosterSelectBtn.disabled=busy;
 }
 function setRosterSelectMode(on){
@@ -8677,22 +8671,12 @@ rosterSelectBtn.addEventListener('click',()=>setRosterSelectMode(!rosterSelectMo
 rosterBulkExit.addEventListener('click',runBulkExit);
 rosterBulkMessage.addEventListener('click',()=>{
   if(promptBusy)return;
-  const plan=bulkMessagePlan();
-  if(!plan.enabled)return;
-  if(plan.peers){
-    const peer=plan.peers[0];
-    if(!promptRecipients.setParty(peer.party||peer)){showToast('That remote agent cannot receive Mail right now',true);return;}
-    setRosterSelectMode(false);
-    promptInput.focus({preventScroll:true});
-    return;
-  }
-  const names=[...bulkSelectedAgents];
-  const available=plan.names;
-  promptRecipients.set(available);setRosterSelectMode(false);
-  const skipped=names.filter(name=>!available.includes(name));
+  const {recipients,skipped}=bulkMessagePlan();
+  if(!recipients.length)return;
+  promptRecipients.set(recipients);setRosterSelectMode(false);
   if(skipped.length)showToast('Unavailable: '+skipped.join(', '),true);
-  if(available.length>=2)
-    document.dispatchEvent(new CustomEvent('oc:tour-action',{detail:{id:'select-recipients',names:available}}));
+  if(recipients.length>=2)
+    document.dispatchEvent(new CustomEvent('oc:tour-action',{detail:{id:'select-recipients',names:promptRecipients.names}}));
   promptInput.focus({preventScroll:true});
 });
 rosterBulkReboot.addEventListener('click',runBulkReboot);
@@ -12118,77 +12102,25 @@ function composePeerMailToParty(party,options){
     promptInput.focus({preventScroll:true});
   }
 }
-function handleRemoteDraftSend({draft,entries,documentQuote,recipients,replyContext=null,confirmed=false}){
-  const fixture=window.OrreryPeerFixture;
-  const reject=message=>{
-    promptRecipients?.clearPendingConfirm?.();
-    showToast(message,true);
+function sendSyntheticDraft(fixture,recipients,draft,replyContext){
+  const reasons={
+    address_confirmation_pending:'Waiting for address confirmation and receive approval',
+    address_confirmation_expired:'Address confirmation expired. Reconfirm before sending',
+    recipient_unconfirmed:'Recipient could not be confirmed',
   };
-  if(!fixture||!fixture.isEnabled()){
-    reject('Multi-machine Mail preview is off. Draft kept.');
-    return;
-  }
-  if(entries&&entries.length){
-    reject('Attachments are not supported for remote Mail. Draft kept.');
-    return;
-  }
-  if(documentQuote){
-    reject('Document quotes are limited to local sessions. Draft kept.');
-    return;
-  }
-  if(/^\s*\//.test(draft)){
-    reject('Slash commands are limited to local sessions. Draft kept.');
-    return;
-  }
-  if(!String(draft||'').trim()){
-    reject('Remote Mail requires message text. Draft kept.');
-    return;
-  }
-  const list=Array.isArray(recipients)?recipients:[];
-  if(list.length!==1||!fixture.isRemoteParty(list[0])){
-    reject('Remote Mail currently requires a single remote recipient. Draft kept.');
-    return;
-  }
-  const event=new CustomEvent('oc:peer-send-draft',{
-    cancelable:true,
-    detail:{
-      recipients:list,
-      text:draft,
-      attachments:entries||[],
-      documentQuote:documentQuote||null,
-      replyContext:replyContext||null,
-      confirmed:Boolean(confirmed),
-    },
+  return recipients.map(recipient=>{
+    const tab={key:fixture.formatRecipientLabel(recipient).qualified,agent:recipient};
+    const refusal=OrreryPromptRecipients.peerRecipientRefusal(recipient);
+    if(refusal)return {ok:false,tab,message:refusal};
+    const result=fixture.applySyntheticAction('send_draft',{
+      recipient,text:draft,
+      thread_key:replyContext?.thread_key,
+      reply_to:replyContext?.reply_to,
+      subject:replyContext?.subject,
+      sender_party:replyContext?.sender_party,
+    });
+    return result?.ok?{ok:true,tab}:{ok:false,tab,message:reasons[result?.reason]||'Could not queue remote Mail'};
   });
-  document.dispatchEvent(event);
-  if(event.defaultPrevented)return;
-  const threadKey=replyContext&&replyContext.thread_key?replyContext.thread_key:null;
-  const result=fixture.applySyntheticAction('send_draft',{
-    recipient:list[0],
-    text:draft,
-    attachments:entries||[],
-    thread_key:threadKey,
-    origin_thread_id:threadKey&&threadKey.origin_thread_id?threadKey.origin_thread_id:undefined,
-    reply_to:replyContext&&replyContext.reply_to?replyContext.reply_to:undefined,
-    subject:replyContext&&replyContext.subject?replyContext.subject:undefined,
-    sender_party:replyContext&&replyContext.sender_party?replyContext.sender_party:undefined,
-  });
-  if(!result||!result.ok){
-    const reasonMap={
-      address_confirmation_pending:'Waiting for address confirmation and receive approval. Draft kept.',
-      address_confirmation_expired:'Address confirmation expired. Reconfirm before sending. Draft kept.',
-      recipient_unconfirmed:'Recipient could not be confirmed. Draft kept.',
-      attachments_unsupported_for_remote:'Attachments are not supported for remote Mail. Draft kept.',
-    };
-    showToast(reasonMap[result?.reason]||'Could not queue remote Mail. Draft kept.',true);
-    return;
-  }
-  const label=fixture.formatRecipientLabel(list[0]).qualified;
-  showToast('Queued synthetic Mail for '+label);
-  peerDraftActive=false;
-  try{localStorage.removeItem(PROMPT_PEER_DRAFT_KEY);}catch(_){}
-  if(promptRecipients&&typeof promptRecipients.set==='function')promptRecipients.set([]);
-  clearSentDraft(draft,{recordHistory:false});
 }
 function syncPeerPreviewAttr(){
   if(window.OrreryPeerFixture?.isEnabled()){
@@ -12320,6 +12252,7 @@ document.addEventListener('oc:peer-preview-data',()=>{
   syncPeerAgentsRoster();
   syncTelemetryPhysicsPanel();
   renderCrewCounts();
+  restorePeerDraftIfEmpty();
   if(typeof promptRecipients!=='undefined'&&promptRecipients&&typeof promptRecipients.update==='function')promptRecipients.update();
 });
 document.addEventListener('oc:telemetry-core-ready',()=>{
@@ -15874,7 +15807,8 @@ function remoteTextRefusal(text){
   return '';
 }
 async function relayRemoteBatch(tabs,payload){
-  return Promise.all(tabs.map(async tab=>{
+  const lastSendByMachine=new Map();
+  async function send(tab){
     try{
       const session=await acquireRemoteTerminalSession(tab);
       if(session.mode!=='mobile_input'){
@@ -15885,9 +15819,15 @@ async function relayRemoteBatch(tabs,payload){
     }catch(error){
       return {ok:false,tab,message:error?.message||'Could not send.'};
     }
+  }
+  return Promise.all(tabs.map(tab=>{
+    const previous=lastSendByMachine.get(tab.machine);
+    const pending=previous?previous.then(()=>send(tab)):send(tab);
+    lastSendByMachine.set(tab.machine,pending);
+    return pending;
   }));
 }
-function finishLiveSend(draft,localResults,remoteResults,localNames,entries){
+function finishLiveSend(draft,localResults,remoteResults,localNames,entries,synthetic=false){
   const byName=new Map((Array.isArray(localResults)?localResults:[])
     .filter(result=>result&&result.name).map(result=>[result.name,result]));
   const expected=Array.isArray(localNames)?localNames:[...byName.keys()];
@@ -15897,8 +15837,8 @@ function finishLiveSend(draft,localResults,remoteResults,localNames,entries){
   const unconfirmed=[...localOutcomes.filter(result=>result.status==='unknown'),
     ...remoteResults.filter(result=>result.lost).map(result=>({name:result.tab.key,problem:result.message}))];
   const drafted=remoteResults.filter(result=>result.drafted);
-  const sent=[...remoteResults.filter(result=>result.ok).map(result=>result.tab.key),
-    ...localOutcomes.filter(result=>result.status==='accepted').map(result=>result.name)];
+  const sent=[...localOutcomes.filter(result=>result.status==='accepted').map(result=>result.name),
+    ...remoteResults.filter(result=>result.ok).map(result=>result.tab.key)];
   const failed=[
     ...failedLocal.filter(result=>result.status!=='unknown').map(result=>result.name+' ('+(result.problem||'Terminal refused the input')+')'),
     ...remoteResults.filter(result=>!result.ok&&!result.lost&&!result.drafted).map(result=>result.tab.key+' ('+
@@ -15913,17 +15853,19 @@ function finishLiveSend(draft,localResults,remoteResults,localNames,entries){
   if(checkDelivery.length)markUnconfirmedSend(draft,checkDelivery,null,entries);
   const keepDraft=Boolean(failed.length||checkDelivery.length);
   showToast(keepDraft?summary+'. Draft kept.':summary,keepDraft,7000);
+  if(summary.length>70)document.getElementById('toast')?.classList?.add('multiline');
   if(keepDraft){
-    promptRecipients.set([...failedLocal.map(result=>result.name),...remoteResults.filter(result=>!result.ok).map(result=>result.tab.agent)]);
+    promptRecipients.set([...failedLocal.map(result=>result.name),...remoteResults.filter(result=>!result.ok).map(result=>result.tab.agent)],
+      {preserveReplyContext:synthetic});
     saveDraft();
   }else{
-    clearSentDraft(draft);
+    clearSentDraft(draft,{recordHistory:!synthetic||localOutcomes.length>0});
     promptRecipients.set([]);
   }
   remoteResults.filter(result=>result.ok).forEach(result=>result.receipt?.publish(1));
-  if(remoteResults.some(result=>result.ok))void conversationView.refresh();
+  if(!synthetic&&remoteResults.some(result=>result.ok))void conversationView.refresh();
 }
-async function sendLivePrompt({draft,remoteDraft,entries,documentQuote,remoteParties,records=[],makeCompose=()=>()=>'',stillValid=()=>true,bypassGuard=false}){
+async function sendLivePrompt({draft,remoteDraft,entries,documentQuote,remoteParties,records=[],makeCompose=()=>()=>'',stillValid=()=>true,bypassGuard=false,sendSynthetic=null}){
   const tabs=remoteParties.map(remoteTabForParty);
   if(!records.length&&(documentQuote||!bypassGuard)){
     const referenceGuard=readerReply?.guard(tabs.map(tab=>tab.key));
@@ -15941,7 +15883,7 @@ async function sendLivePrompt({draft,remoteDraft,entries,documentQuote,remotePar
       }
     }
   }
-  if(!bypassGuard&&!documentQuote){
+  if(!sendSynthetic&&!bypassGuard&&!documentQuote){
     for(const tab of tabs){
       const verdict=inspectPrompt(remoteDraft,remoteVocabulary(tab));
       if(verdict){showSendGuard(verdict);return;}
@@ -15959,10 +15901,10 @@ async function sendLivePrompt({draft,remoteDraft,entries,documentQuote,remotePar
     const localSend=records.length?sendPreparedPrompt(records,draft,makeCompose(tabs.map(tab=>tab.key)),
       stillValid,entries,true,documentQuote,null,{quiet:true,manageDraft:false,holdBusy:true}).catch(()=>
         records.map(record=>({name:record.name,status:'unknown',problem:'Local send stopped before its receipt was available'}))):[];
-    const remoteSend=refusal?tabs.map(tab=>({ok:false,tab,message:refusal})):
+    const remoteSend=sendSynthetic?sendSynthetic():refusal?tabs.map(tab=>({ok:false,tab,message:refusal})):
       relayRemoteBatch(tabs,{draft:remoteDraft,entries,documentQuote});
     const [localResults,remoteResults]=await Promise.all([localSend,remoteSend]);
-    finishLiveSend(draft,localResults,remoteResults,records.map(record=>record.name),entries);
+    finishLiveSend(draft,localResults,remoteResults,records.map(record=>record.name),entries,Boolean(sendSynthetic));
   }finally{
     promptBusy=false;promptSteerPending=false;promptInput.readOnly=false;clip.disabled=false;promptCard.refresh();
   }
@@ -15976,8 +15918,9 @@ function sendPrompt(opts={}){
     ?promptRecipients.selectedParties():[];
   const remoteParties=parties.filter(party=>party&&party.isLocal===false);
   const localParties=parties.filter(party=>!party||party.isLocal!==false);
-  const liveRemote=Boolean(globalThis.OrreryPeerFixture?.isLiveMode?.());
-  const mixed=Boolean(liveRemote&&remoteParties.length&&localParties.length);
+  const fixture=globalThis.OrreryPeerFixture;
+  const synthetic=remoteParties.length>0&&!fixture?.isLiveMode?.();
+  const mixed=remoteParties.length>0&&localParties.length>0;
   if(unconfirmedSend&&draft.trim()===unconfirmedSend.text.trim()&&
     (draft.trim()||(entries.length===unconfirmedSend.entries?.length&&
       entries.every((entry,index)=>entry===unconfirmedSend.entries[index])))){
@@ -15987,14 +15930,20 @@ function sendPrompt(opts={}){
     showToast(`Delivery unconfirmed for ${unconfirmedSend.names.join(', ')} — check the terminal before sending it again`,true);
     return;
   }
-  if(remoteParties.length&&!liveRemote){
-    return handleRemoteDraftSend({
-      draft,
-      entries,
-      documentQuote:readerReply?.document||null,
-      recipients:parties,
-      replyContext:typeof promptRecipients.getReplyContext==='function'?promptRecipients.getReplyContext():null,
-    });
+  if(opts.confirmedSynthetic&&!synthetic)return;
+  let sendSynthetic=null;
+  if(synthetic){
+    if(!fixture?.isEnabled()){
+      showToast('Multi-machine Mail preview is off. Draft kept.',true);return;
+    }
+    const replyContext=promptRecipients.getReplyContext();
+    const event=new CustomEvent('oc:peer-send-draft',{cancelable:true,detail:{
+      recipients:parties,text:draft,attachments:entries,documentQuote:readerReply?.document||null,
+      replyContext,confirmed:Boolean(opts.confirmedSynthetic),
+    }});
+    if(!document.dispatchEvent(event)||!opts.confirmedSynthetic)return;
+    sendSynthetic=()=>sendSyntheticDraft(fixture,remoteParties,draft,replyContext);
+    if(!mixed)return finishLiveSend(draft,[],sendSynthetic(),[],entries,true);
   }
   if(remoteParties.length&&!localParties.length){
     return sendLivePrompt({draft,remoteDraft:draft,entries,documentQuote:readerReply?.document||null,
@@ -16059,7 +16008,7 @@ function sendPrompt(opts={}){
     const sendLocal=options=>sendPreparedPrompt(records,draft,makeCompose([]),stillValid,entries,Boolean(names.length),
       documentQuote,steerTarget,options);
     if(mixed)return sendLivePrompt({draft,remoteDraft:records[0]?.draft??draft,entries,documentQuote,
-      remoteParties,records,makeCompose,stillValid,bypassGuard:Boolean(opts.bypassGuard)});
+      remoteParties,records,makeCompose,stillValid,bypassGuard:Boolean(opts.bypassGuard),sendSynthetic});
     return sendLocal();
   }
 }
@@ -16132,18 +16081,7 @@ const promptRecipients=OrreryPromptRecipients.mount({
     documentQuote:readerReply?.document||null,
   }),
   onRemoteRefused:message=>showToast(message,true),
-  onConfirmRemoteSend:payload=>{
-    handleRemoteDraftSend({
-      draft:promptInput.value,
-      entries:typeof promptFiles!=='undefined'&&promptFiles?promptFiles.entries:(payload.attachments||[]),
-      documentQuote:readerReply?.document||null,
-      recipients:typeof promptRecipients?.selectedParties==='function'
-        ?promptRecipients.selectedParties():(payload.recipients||[]),
-      replyContext:typeof promptRecipients?.getReplyContext==='function'
-        ?promptRecipients.getReplyContext():(payload.replyContext||null),
-      confirmed:true,
-    });
-  },
+  onConfirmRemoteSend:()=>sendPrompt({confirmedSynthetic:true}),
   onRemoteCleared:()=>{
     peerDraftActive=false;
     promptDraftRevision++;

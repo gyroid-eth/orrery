@@ -103,27 +103,24 @@
   function noticeText(agent,options){
     return recipientNotices(agent,options).map(notice=>notice.symbol+' '+notice.text).join(' \u00b7 ');
   }
+  function peerRecipientRefusal(recipient){
+    if(recipient.shareable===false)return 'This machine is private and cannot receive Mail';
+    const status=recipient.address_confirmation?.status;
+    if(status==='pending')return 'Waiting for address confirmation and receive approval';
+    if(status==='expired')return 'Address confirmation expired. Reconfirm before sending';
+    return '';
+  }
   function peerSendRefusal(detail){
     const data=detail&&typeof detail==='object'?detail:{};
     const recipients=Array.isArray(data.recipients)?data.recipients:[];
-    if(!recipients.length)return 'Remote Mail requires a recipient. Draft kept.';
-    if(recipients.length>1){
-      const hasRemote=recipients.some(recipient=>recipient&&recipient.isLocal===false);
-      const hasLocal=recipients.some(recipient=>recipient&&recipient.isLocal!==false);
-      if(hasRemote&&hasLocal)return 'Remote Mail cannot mix local and remote recipients. Draft kept.';
-      return 'Remote Mail currently requires a single remote recipient. Draft kept.';
-    }
-    const recipient=recipients[0];
-    if(!recipient||recipient.isLocal!==false)return 'Remote Mail requires a remote recipient. Draft kept.';
-    if(recipient.shareable===false)return 'This machine is private and cannot receive Mail. Draft kept.';
+    if(!recipients.some(recipient=>recipient?.isLocal===false))
+      return 'Remote Mail requires a remote recipient. Draft kept.';
     if(data.attachments&&data.attachments.length)
       return 'Attachments are not supported for remote Mail. Draft kept.';
     if(data.documentQuote)return 'Document quotes are limited to local sessions. Draft kept.';
     if(/^\s*\//.test(String(data.text||'')))return 'Slash commands are limited to local sessions. Draft kept.';
-    const status=recipient.address_confirmation&&recipient.address_confirmation.status;
-    if(status==='pending')return 'Waiting for address confirmation and receive approval. Draft kept.';
-    if(status==='expired')return 'Address confirmation expired. Reconfirm before sending. Draft kept.';
-    return '';
+    const refusal=recipients.length===1?peerRecipientRefusal(recipients[0]):'';
+    return refusal?refusal+'. Draft kept.':'';
   }
 
   /* Build the picker model shared by local agents and the synthetic peers.
@@ -215,7 +212,7 @@
       .prompt-mention-status[hidden]{display:none}
       .prompt-mention-row[data-remote="1"] .prompt-mention-name{font-weight:600}
       .prompt-party-list{display:flex;flex-wrap:wrap;align-items:center;gap:2px 7px;min-width:0;
-        flex:1 1 auto;max-width:100%}
+        flex:1 1 auto;max-width:100%;max-height:25vh;overflow-y:auto}
       .prompt-party-list[hidden]{display:none}
       .prompt-party-chip{display:flex;align-items:baseline;gap:4px;min-width:0;max-width:100%}
       .prompt-party-name{font:600 12px var(--rail-sans);min-width:0;overflow-wrap:anywhere;word-break:break-word}
@@ -231,11 +228,9 @@
         background:var(--panel-2,var(--prompt-soft));color:var(--ink);font:500 12px/1.35 var(--rail-sans)}
       .prompt-peer-confirm[hidden]{display:none}
       .prompt-peer-confirm-copy{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 6px;
-        flex:1 1 180px;min-width:0;overflow-wrap:anywhere}
+        flex:1 1 180px;min-width:0;max-height:25vh;overflow-y:auto;overflow-wrap:anywhere}
       .prompt-peer-confirm-title{font-weight:600;color:var(--ink)}
-      .prompt-peer-confirm-target{display:inline-flex;align-items:baseline;gap:4px;font-weight:600;color:var(--ink)}
-      .prompt-peer-confirm-machine{font:600 10.5px var(--rail-sans);color:var(--ink-dim);
-        border:1px solid color-mix(in srgb,var(--ink) 30%,transparent);border-radius:999px;padding:0 5px;line-height:16px}
+      .prompt-peer-confirm-target{min-width:0;font-weight:600;color:var(--ink)}
       .prompt-peer-confirm-status{font:500 11px var(--rail-sans);color:var(--ink-dim)}
       .prompt-peer-confirm-actions{display:inline-flex;align-items:center;gap:5px;flex:none;margin-left:auto}
       .prompt-peer-confirm-btn{display:inline-flex;align-items:center;justify-content:center;
@@ -565,28 +560,33 @@
         peerConfirmCopy.replaceChildren();
         return;
       }
-      const recipient=pendingConfirm.recipient;
-      const label=labelFor(recipient,[recipient]);
-      const status=noticeText(recipient,{includeConfirmed:true})||'\u2713 Address confirmed';
+      const recipients=pendingConfirm.recipients;
+      const labels=recipients.map(recipient=>labelFor(recipient,recipients));
       const title=element('span','prompt-peer-confirm-title');
       title.textContent=pendingConfirm.replyContext&&pendingConfirm.replyContext.reply_to
         ?'Confirm remote reply:':'Confirm remote Mail:';
-      const target=element('span','prompt-peer-confirm-target');
-      target.textContent=label.name;
-      const machine=element('span','prompt-peer-confirm-machine');
-      machine.textContent=(label.glyph?label.glyph+' ':'')+label.machineName;
-      const statusEl=element('span','prompt-peer-confirm-status');
-      statusEl.textContent=status;
-      peerConfirmCopy.replaceChildren(title,target,machine,statusEl);
+      peerConfirmCopy.replaceChildren(title);
+      recipients.forEach((recipient,index)=>{
+        const target=element('span','prompt-peer-confirm-target');
+        target.textContent=labels[index].display;
+        const status=noticeText(recipient,{includeConfirmed:true});
+        if(status){
+          const statusEl=element('span','prompt-peer-confirm-status');
+          statusEl.textContent=status;
+          target.append(' ',statusEl);
+        }
+        if(index<recipients.length-1)target.append(',');
+        peerConfirmCopy.append(target);
+      });
       if(pendingConfirm.replyContext&&pendingConfirm.replyContext.subject){
         const subj=element('span','prompt-peer-confirm-status');
         subj.textContent='\u00b7 '+pendingConfirm.replyContext.subject;
         peerConfirmCopy.append(subj);
       }
-      const confirmLabel='Confirm sending remote Mail to '+label.display;
+      const confirmLabel='Confirm sending to '+labels.map(label=>label.display).join(', ');
       peerConfirmOk.title='Confirm remote Mail send';
-      peerConfirmOk.setAttribute('aria-label',confirmLabel+' ('+status+')');
-      peerConfirmOk.setAttribute('data-touch-hint','Queue remote Mail for '+label.machineName);
+      peerConfirmOk.setAttribute('aria-label',confirmLabel);
+      peerConfirmOk.setAttribute('data-touch-hint',confirmLabel);
       peerConfirm.hidden=false;
     }
     function clearPendingConfirm(){
@@ -771,6 +771,7 @@
         event.preventDefault();
         clearPendingConfirm();
         showPeerNotice(reason);
+        if(typeof onRemoteRefused==='function')onRemoteRefused(reason);
         return;
       }
       const recipients=Array.isArray(detail.recipients)?detail.recipients:[];
@@ -779,7 +780,6 @@
         peerNotice.hidden=true;peerNotice.textContent='';
         confirmTextSnapshot=String(input.value||'');
         pendingConfirm={
-          recipient:cloneParty(recipients[0]),
           recipients:recipients.map(cloneParty),
           text:String(detail.text||''),
           attachments:Array.isArray(detail.attachments)?detail.attachments.slice():[],
@@ -791,10 +791,7 @@
         return;
       }
       clearPendingConfirm();
-      showPeerNotice('Sending remote Mail to '+recipients.map(recipient=>{
-        const label=labelFor(recipient,recipients);
-        return label.display+' ('+noticeText(recipient,{includeConfirmed:true})+')';
-      }).join(', '));
+      showPeerNotice('Sending to '+recipients.map(recipient=>labelFor(recipient,recipients).display).join(', '));
     }
     peerConfirmOk.addEventListener('click',()=>{
       if(!pendingConfirm)return;
@@ -922,5 +919,5 @@
       get visibility(){return visibility;}};
   }
   root.OrreryPromptRecipients=Object.freeze({mount,queryAt,matches,recipientPrefix,partyKeyOf,
-    recipientNotices,noticeText,peerSendRefusal,buildCandidates});
+    recipientNotices,noticeText,peerRecipientRefusal,peerSendRefusal,buildCandidates});
 })(window);

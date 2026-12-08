@@ -45,7 +45,7 @@ def _exercise(url, tmp_path, state):
         proc = subprocess.Popen(
             [
                 CHROMIUM, "--headless=new", "--no-sandbox", "--disable-background-networking",
-                "--disable-component-update", "--disable-gpu", "--password-store=basic",
+                "--disable-component-update", "--disable-gpu", "--use-mock-keychain", "--password-store=basic",
                 f"--remote-debugging-port={port}", f"--user-data-dir={tmp_path / 'browser'}", "about:blank",
             ],
             stdout=output,
@@ -54,7 +54,9 @@ def _exercise(url, tmp_path, state):
     try:
         page = CDP(wait_for_page(proc, port, log)["webSocketDebuggerUrl"])
         camera = Camera(page, (1600, 1000), False)
-        page.call("Network.setBlockedURLs", urls=[f"*://127.0.0.1:{p}/*" for p in (8770, 8781, 8791, 9443)])
+        page.call("Network.setBlockedURLs", urls=["*/telemetry/usage*", *[
+            f"*://127.0.0.1:{p}/*" for p in (8765, 8770, 8781, 8791, 9443)
+        ]])
         page.call(
             "Page.addScriptToEvaluateOnNewDocument",
             source="""
@@ -88,7 +90,7 @@ def _exercise(url, tmp_path, state):
         assert selected == {
             "count": "1 selected",
             "messageDisabled": False,
-            "messageTitle": "Message the selected remote agent",
+            "messageTitle": "Message selected agents",
             "exitDisabled": False,
             "exitConfirm": "Confirm Exit (1)",
             "selectMode": True,
