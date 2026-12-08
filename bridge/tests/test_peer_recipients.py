@@ -339,7 +339,7 @@ def test_select_sends_local_and_two_peer_recipients_and_keeps_only_failures(cock
         assert js("JSON.parse(localStorage.getItem(PROMPT_PEER_DRAFT_KEY)).recipients.map(p=>p.name)") == [cluster_agent]
 
 
-def test_remote_draft_isolation_reply_context_and_preview_off_cleanup(cockpit):
+def test_remote_draft_isolation_and_preview_off_cleanup(cockpit):
     js, wait, client, _, _ = cockpit
     stable_roster(js)
     js("""rosterAnnotationEpoch++;currentAgents=[
@@ -391,35 +391,6 @@ def test_remote_draft_isolation_reply_context_and_preview_off_cleanup(cockpit):
     assert after_off["localDraft"] is None
     assert after_off["localRecipients"] is None
 
-    # P1-2: Reply on syn-mail-03 preserves thread_key, reply_to, subject, and sender Beacon.
-    js("OrreryPeerFixture.setEnabled(true);")
-    wait("document.querySelector('[data-peer-action=\"reply\"][data-peer-id=\"syn-mail-03\"]')!==null")
-    js("""document.querySelector('[data-peer-action="reply"][data-peer-id="syn-mail-03"]').click();""")
-    reply_ctx = js("promptRecipients.getReplyContext()")
-    assert reply_ctx["thread_key"]["origin_thread_id"] == "thr-review-cipher"
-    assert reply_ctx["reply_to"] == "syn-mail-03"
-    assert reply_ctx["subject"] == "Re: Review parser boundary cases"
-    assert reply_ctx["sender_party"]["name"] == "Beacon"
-
-    js("""promptInput.value='Parser edge cases verified';
-      promptInput.dispatchEvent(new Event('input'));
-      promptSendBtn.click();""")
-    wait("!document.querySelector('.prompt-peer-confirm').hidden")
-    js("document.querySelector('[data-peer-send-confirm=\"confirm\"]').click();")
-    wait("promptInput.value===''")
-    sent = js("""OrreryPeerFixture.visibleSnapshot().messages.find(m=>m.body_md==='Parser edge cases verified')""")
-    assert sent["sender"] == "Beacon"
-    assert sent["sender_party"]["party_key"] == "v1:inst-studio-01:102"
-    assert sent["recipients"][0]["party_key"] == "v1:inst-workstation-02:202"
-    assert sent["thread_key"]["origin_thread_id"] == "thr-review-cipher"
-    assert sent["reply_to"] == "syn-mail-03"
-    assert sent["subject"] == "Re: Review parser boundary cases"
-    assert js("promptRecipients.getReplyContext()") is None
-
-    # Normal remote compose clears replyContext.
-    js("""var cipher=OrreryPeerFixture.visibleSnapshot().agents.find(a=>a.name==='Cipher');
-      OC.peer.composeMailToParty(cipher);""")
-    assert js("promptRecipients.getReplyContext()") is None
     js("OrreryPeerFixture.resetSyntheticState();OrreryPeerFixture.setEnabled(false);")
 
 
@@ -674,9 +645,11 @@ def test_synthetic_remote_send_history_escape_confirm_revalidation_and_same_page
     # P2-2: Same-page OFF -> ON restores oc-prompt-draft:peer-draft (party_key, text, replyContext)
     # when composer is empty, while keeping OFF isolation intact.
     js("document.querySelector('.mail-clear-filter')?.click();")
-    wait("document.querySelector('[data-peer-action=\"reply\"][data-peer-id=\"syn-mail-03\"]')!==null")
+    wait("OrreryPeerFixture.isEnabled()")
     p2_2 = js("""(() => {
-      document.querySelector('[data-peer-action="reply"][data-peer-id="syn-mail-03"]').click();
+      const cipher=OrreryPeerFixture.visibleSnapshot().agents.find(a=>a.name==='Cipher'&&a.isLocal===false);
+      promptRecipients.setParty(cipher);
+      promptRecipients.setReplyContext({thread_key:{origin_thread_id:'thr-review-cipher'},reply_to:'syn-mail-03',subject:'Re: Review parser boundary cases'});
       promptInput.value = 'Unsent remote reply draft';
       promptInput.dispatchEvent(new Event('input'));
       OrreryPeerFixture.setEnabled(false);
@@ -1174,8 +1147,8 @@ def test_remote_draft_preserved_across_local_edit_and_mixed_recipient_restore(co
     js("promptRecipients.set([]);promptInput.value='';promptInput.dispatchEvent(new Event('input'));OrreryPeerFixture.resetSyntheticState();OrreryPeerFixture.setEnabled(false);")
 
 
-def test_async_live_agents_resync_mention_candidates_chips_and_reply_context_to_this_machine(cockpit):
-    """Real Cockpit check: async oc:agents transition from 0 -> live updates @ picker, chips, and reply context from Studio to This machine."""
+def test_async_live_agents_resync_mention_candidates_and_chips_to_this_machine(cockpit):
+    """Real Cockpit check: async oc:agents transition from 0 -> live updates @ picker and chips from Studio to This machine."""
     js, wait, _, _, _ = cockpit
     stable_roster(js)
     js("""rosterAnnotationEpoch++;
@@ -1184,7 +1157,7 @@ def test_async_live_agents_resync_mention_candidates_chips_and_reply_context_to_
       renderRoster();
       OrreryPeerFixture.resetSyntheticState();
       OrreryPeerFixture.setEnabled(true);""")
-    wait("OrreryPeerFixture.isEnabled() && document.querySelector('[data-peer-action=\"reply\"][data-peer-id=\"syn-mail-03\"]')!==null")
+    wait("OrreryPeerFixture.isEnabled() && document.querySelector('#mail .mail-request')!==null")
 
     before = js("""(() => {
       const snap = OrreryPeerFixture.visibleSnapshot();
@@ -1220,8 +1193,8 @@ def test_async_live_agents_resync_mention_candidates_chips_and_reply_context_to_
         machine: row.querySelector('.prompt-mention-machine')?.textContent || '',
         datasetMachine: row.dataset.machine || '',
       }));
-      // Click reply on a delivered card and open the confirm bar.
-      document.querySelector('[data-peer-action="reply"][data-peer-id="syn-mail-03"]').click();
+      const beacon=OrreryPeerFixture.visibleSnapshot().agents.find(a=>a.name==='Beacon'&&a.isLocal===true);
+      promptRecipients.setParty(beacon);
       const replyCtx = promptRecipients.getReplyContext();
       promptInput.value = 'Ready for confirmation';
       promptInput.dispatchEvent(new Event('input'));
@@ -1241,8 +1214,6 @@ def test_async_live_agents_resync_mention_candidates_chips_and_reply_context_to_
     assert local_mention["machine"] == "This machine"
     assert local_mention["datasetMachine"] == "This machine"
     assert all("Studio" not in r["machine"] for r in after["mentionRows"])
-    assert after["replyCtx"]["sender_party"]["party_key"] == "v1:inst-studio-01:102"
-    assert after["replyCtx"]["sender_party"]["machine_name"] == "This machine"
     assert "Studio" not in after["confirmText"]
 
 

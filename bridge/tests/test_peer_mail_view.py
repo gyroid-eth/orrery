@@ -135,6 +135,15 @@ out.actions.failedWithoutProof = {
   ids: [...peerActionsMarkup(peerStatusInfo(messageFor(failedNoProofRaw)), messageFor(failedNoProofRaw))
     .matchAll(/data-peer-action="([^"]+)"/g)].map(match => match[1]),
 };
+out.rows = {};
+out.details = {};
+for(const raw of visible.messages){
+  const {message, info} = statusFor(raw);
+  out.rows[raw.id] = peerDeliveryRow(info, message);
+  out.details[raw.id] = peerDeliveryDetail(info, message);
+}
+out.rows.failedWithoutProof = peerDeliveryRow(peerStatusInfo(messageFor(failedNoProofRaw)), messageFor(failedNoProofRaw));
+out.details.failedWithoutProof = peerDeliveryDetail(peerStatusInfo(messageFor(failedNoProofRaw)), messageFor(failedNoProofRaw));
 confirmingPeers.add('syn-mail-08');
 const confirmHtml = peerActionsMarkup(peerStatusInfo(messageFor(failedRaw)), messageFor(failedRaw));
 out.confirm = {
@@ -166,41 +175,13 @@ out.atlasGroupKeys = atlas.map(agent => peerGroupKey({recipient: 'Atlas', recipi
 
 const firstRaw = visible.messages.find(message => message.id === 'syn-mail-01');
 const first = messageFor(firstRaw);
-const reply = peerReplyParty(firstRaw);
-const secondRaw = visible.messages.find(message => message.id === 'syn-mail-02');
-const inboundReply = peerReplyParty(secondRaw);
 const thirdRaw = visible.messages.find(message => message.id === 'syn-mail-03');
-const thirdReply = peerReplyParty(thirdRaw);
 out.conversion = {
   key: first.key,
   thread: first.thread,
   senderParty: first.senderParty.party_key,
   recipientParty: first.recipients[0].party_key,
   bodyPresent: typeof first.body_md === 'string' && first.body_md.length > 0,
-  reply: reply && {
-    name: reply.name,
-    machine: reply.machine_name,
-    thread: reply.thread_key && reply.thread_key.origin_thread_id,
-    replyTo: reply.reply_to,
-    subject: reply.subject,
-    senderName: reply.sender_party && reply.sender_party.name,
-  },
-  inboundReply: inboundReply && {
-    name: inboundReply.name,
-    machine: inboundReply.machine_name,
-    thread: inboundReply.thread_key && inboundReply.thread_key.origin_thread_id,
-    replyTo: inboundReply.reply_to,
-    subject: inboundReply.subject,
-    senderName: inboundReply.sender_party && inboundReply.sender_party.name,
-  },
-  thirdReply: thirdReply && {
-    name: thirdReply.name,
-    machine: thirdReply.machine_name,
-    thread: thirdReply.thread_key && thirdReply.thread_key.origin_thread_id,
-    replyTo: thirdReply.reply_to,
-    subject: thirdReply.subject,
-    senderName: thirdReply.sender_party && thirdReply.sender_party.name,
-  },
 };
 out.helperNulls = {
   statusOnLocal: peerStatusInfo({peer: null}),
@@ -282,7 +263,7 @@ def test_only_the_state_specific_icon_actions_are_offered(rendered):
     assert rendered["actions"]["syn-mail-07"]["ids"] == []          # closed: reference only
     assert rendered["actions"]["syn-mail-08"]["ids"] == ["new_delivery_confirm"]
     assert rendered["actions"]["syn-mail-09"]["ids"] == ["new_delivery_confirm"]
-    assert rendered["actions"]["syn-mail-01"]["ids"] == ["reply"]
+    assert rendered["actions"]["syn-mail-01"]["ids"] == []  # delivered: detail only, no action
     assert rendered["actions"]["failedWithoutProof"]["ids"] == []
     assert rendered["confirm"]["ids"] == ["new_delivery_confirm_commit", "new_delivery_cancel"]
     assert "new ID" in rendered["confirm"]["text"]
@@ -338,36 +319,13 @@ def test_remote_parties_keep_machine_name_and_unique_group_key(rendered):
     assert all(key.startswith("party:") for key in rendered["atlasGroupKeys"])
 
 
-def test_fixture_mail_conversion_keeps_typed_parties_thread_and_reply_target(rendered):
+def test_fixture_mail_conversion_keeps_typed_parties_and_thread(rendered):
     conversion = rendered["conversion"]
     assert conversion["key"] == "peer:syn-mail-01"
     assert conversion["thread"] == "inst-studio-01:thr-atlas-sync"
     assert conversion["senderParty"] == "v1:inst-studio-01:101"
     assert conversion["recipientParty"] == "v1:inst-workstation-02:201"
     assert conversion["bodyPresent"] is True
-    reply = conversion["reply"]
-    assert reply["name"] == "Atlas"
-    assert reply["machine"] == "Workstation"
-    assert reply["thread"] == "thr-atlas-sync"
-    assert reply["replyTo"] == "syn-mail-01"
-    assert reply["subject"] == "Re: Verify release build checksums"
-    assert reply["senderName"] == "Atlas"
-    inbound = conversion["inboundReply"]
-    assert inbound["name"] == "Atlas"
-    assert inbound["machine"] == "Workstation"
-    assert inbound["thread"] == "thr-atlas-sync"
-    assert inbound["replyTo"] == "syn-mail-02"
-    assert inbound["subject"] == "Re: Verify release build checksums"
-    assert inbound["senderName"] == "Atlas"
-    third = conversion["thirdReply"]
-    assert third == {
-        "name": "Cipher",
-        "machine": "Workstation",
-        "thread": "thr-review-cipher",
-        "replyTo": "syn-mail-03",
-        "subject": "Re: Review parser boundary cases",
-        "senderName": "Beacon",
-    }
     assert rendered["helperNulls"] == {
         "statusOnLocal": None, "visibleOnNull": [], "attentionOnNull": [],
     }
@@ -382,6 +340,28 @@ def test_fixture_mail_conversion_keeps_typed_parties_thread_and_reply_target(ren
     }
 
 
+def test_list_rows_show_only_states_that_still_need_an_action(rendered):
+    for message_id, row in rendered["rows"].items():
+        status = rendered["status"].get(message_id)
+        if message_id == "failedWithoutProof":
+            assert row == "", row
+            continue
+        if status["code"] == "queued":
+            assert "mail-delivery" in row and "data-peer-action=" not in row, (message_id, row)
+            continue
+        if status["code"] == "delivered" or status["closed"]:
+            assert row == "", (message_id, status, row)
+            continue
+        assert "mail-delivery" in row and "data-peer-action=" in row, (message_id, row)
+        assert "data-peer-action=\"reply\"" not in row
+    # Delivered keeps the chip in the opened detail, but never the Reply action.
+    delivered = rendered["details"]["syn-mail-01"]
+    assert "Delivered" in delivered and "mail-delivery" in delivered
+    assert "data-peer-action=\"reply\"" not in delivered
+    for detail in rendered["details"].values():
+        assert "data-peer-action=\"reply\"" not in detail
+
+
 def test_static_wiring_for_cards_drawer_filter_and_open_mail_event():
     source = MAIL.read_text(encoding="utf-8")
     required = [
@@ -389,7 +369,6 @@ def test_static_wiring_for_cards_drawer_filter_and_open_mail_event():
         "deliveryStatusInfo",
         "needsAttention",
         "applySyntheticAction",
-        "composeMailToParty",
         "addEventListener('oc:peer-open-mail'",
         "Pending & Needs attention",
         "mail-attention-count",
@@ -401,7 +380,7 @@ def test_static_wiring_for_cards_drawer_filter_and_open_mail_event():
         "check_receipt",
         "close_incident",
         "new_delivery_confirm",
-        "reply",
+        "mail-delivery-row",
     ]
     for token in required:
         assert token in source, token
@@ -624,8 +603,8 @@ def test_live_peer_snapshot_rows_keep_sender_time_and_a_single_subject():
 from test_conversation_review_regressions import cockpit, stable_roster  # noqa: E402
 
 
-def test_browser_peer_mail_regressions_remote_buttons_drawer_actions_cleanup_and_narrow_reply(cockpit):
-    """Integrated real-browser regression test covering P1-3, P1-4, P1-5, P1-6, P2-1, P2-3, P2-5."""
+def test_browser_peer_mail_regressions_remote_buttons_drawer_actions_and_cleanup(cockpit):
+    """Integrated real-browser regression test covering P1-3, P1-4, P1-5, P2-1, P2-3, P2-5."""
     js, wait, client, _, _ = cockpit
     stable_roster(js)
     js("""rosterAnnotationEpoch++;currentAgents=[
@@ -719,29 +698,6 @@ def test_browser_peer_mail_regressions_remote_buttons_drawer_actions_cleanup_and
     assert p2_3["created"] == {"id": "syn-mail-101", "ref": "REF-0101", "state": "queued"}
     assert "REF-0101" in p2_3["createdNotice"]
     assert "Address confirmation is pending" in p2_3["refusedNotice"]
-
-    # P1-6: Narrow phone sheet reply closes the sheet so the composer is uncovered and focused.
-    client.call("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=1, mobile=True)
-    p1_6 = js("""(() => {
-      window.dispatchEvent(new Event('resize'));
-      document.querySelector('.mail-phone-launcher').click();
-      const sheetWasOpen = document.getElementById('mailRail').classList.contains('mail-phone-open');
-      const replyBtn = document.querySelector('[data-peer-action="reply"][data-peer-id="syn-mail-03"]');
-      replyBtn.click();
-      return {
-        sheetWasOpen,
-        sheetOpenAfterReply: document.getElementById('mailRail').classList.contains('mail-phone-open'),
-        focusedId: document.activeElement?.id || '',
-        replyTo: promptRecipients.getReplyContext()?.reply_to || '',
-      };
-    })()""")
-    assert p1_6 == {
-        "sheetWasOpen": True,
-        "sheetOpenAfterReply": False,
-        "focusedId": "promptInput",
-        "replyTo": "syn-mail-03",
-    }
-    client.call("Emulation.setDeviceMetricsOverride", width=1280, height=820, deviceScaleFactor=1, mobile=False)
 
     # P1-4: Filtering Echo + selecting remote recipient then turning preview OFF cleans up Mail, Agents, and Recipients.
     p1_4 = js("""(() => {
@@ -912,13 +868,13 @@ def test_browser_real_local_mail_isolation_and_cross_tab_filter_menu_cleanup(coc
 
 
 def test_browser_delivery_badges_single_visual_mark_and_single_action_svg(cockpit):
-    """Real Cockpit check: every delivery badge shows exactly one visual mark and every mail peer button has one SVG."""
+    """Real Cockpit check: attention rows keep one visual mark and one action SVG."""
     js, wait, _, _, _ = cockpit
     stable_roster(js)
     js("""OrreryPeerFixture.resetSyntheticState();
       OrreryPeerFixture.setEnabled(true);
       if(window.OrreryButtonLanguage)window.OrreryButtonLanguage.upgrade();""")
-    wait("document.querySelectorAll('#mail .mail-delivery').length>=6")
+    wait("document.querySelectorAll('#mail .mail-delivery').length>=4")
 
     card_check = js("""(() => {
       if(window.OrreryButtonLanguage)window.OrreryButtonLanguage.upgrade();
@@ -941,10 +897,8 @@ def test_browser_delivery_badges_single_visual_mark_and_single_action_svg(cockpi
     expected_labels = {
         "Queued",
         "Delivery unknown",
-        "Delivery unknown (closed)",
         "Failed",
         "Expired",
-        "Delivered",
     }
     observed_labels = {b["label"] for b in card_check["badges"]}
     assert expected_labels.issubset(observed_labels), observed_labels
@@ -957,10 +911,21 @@ def test_browser_delivery_badges_single_visual_mark_and_single_action_svg(cockpi
         for sym in duplicate_symbols:
             assert sym not in badge["label"], badge
 
-    assert len(card_check["actions"]) >= 5
+    assert len(card_check["actions"]) >= 3
     for btn in card_check["actions"]:
         assert btn["iconReady"] == "1", btn
         assert btn["svgCount"] == 1, btn
+
+    # Delivered Mail carries no delivery row and no Reply action in the list.
+    delivered_row = js("""(() => {
+      const card=[...document.querySelectorAll('#mail .mail-request')]
+        .find(el => el.querySelector('.mail-subject')?.textContent === 'Verify release build checksums');
+      return {hasDelivery: Boolean(card?.querySelector('.mail-delivery')),
+        hasAction: Boolean(card?.querySelector('[data-peer-action]')),
+        hasReply: Boolean(document.querySelector('#mail [data-peer-action=\"reply\"]'))};
+    })()""")
+    assert delivered_row == {"hasDelivery": False, "hasAction": False, "hasReply": False}, delivered_row
+    assert js("!document.querySelector('#mail [data-peer-action=\"reply\"]')")
 
     # Open the detail drawer for a delivery_unknown card and verify badge + action buttons inside the drawer too.
     js("""(() => {
@@ -1000,7 +965,7 @@ def test_browser_delivery_badges_single_visual_mark_and_single_action_svg(cockpi
 
 
 def test_browser_local_machine_name_matches_graph_for_live_and_empty_cockpit(cockpit):
-    """Real Cockpit check: Mail cards, drawer, groups, and reply context match the Mini Graph local cloud name."""
+    """Real Cockpit check: Mail cards, drawer, and groups match the Mini Graph local cloud name."""
     js, wait, _, _, _ = cockpit
     stable_roster(js)
 
@@ -1085,10 +1050,6 @@ def test_browser_local_machine_name_matches_graph_for_live_and_empty_cockpit(coc
       const groupMachines = [...document.querySelectorAll('#mail .mail-assignee-name .mail-machine-name, #mail .mail-request .mail-machine-name')].map(el => el.textContent);
       const groupText = document.querySelector('#mail .mailcards')?.textContent || '';
       OrreryMail.toggleOrder();
-      // Check reply context on a delivered card.
-      const replyBtn = document.querySelector('[data-peer-action="reply"][data-peer-id="syn-mail-03"]');
-      replyBtn.click();
-      const replyCtx = promptRecipients.getReplyContext();
       // Check pair filter summary label.
       document.dispatchEvent(new CustomEvent('oc:filter-mail-pair', {
         detail: { a: 'Atlas', b: 'Atlas', aKey: 'v1:inst-studio-01:101', bKey: 'v1:inst-workstation-02:201' },
@@ -1103,7 +1064,6 @@ def test_browser_local_machine_name_matches_graph_for_live_and_empty_cockpit(coc
         localCardAria,
         groupMachines,
         groupText,
-        replySender: replyCtx?.sender_party || null,
         filterSummaryText,
       };
     })()""")
@@ -1117,7 +1077,5 @@ def test_browser_local_machine_name_matches_graph_for_live_and_empty_cockpit(coc
     assert "(This machine)" in live_cards["groupMachines"]
     assert "(Studio)" not in live_cards["groupMachines"]
     assert "Studio" not in live_cards["groupText"]
-    assert live_cards["replySender"]["party_key"] == "v1:inst-studio-01:102"
-    assert live_cards["replySender"]["machine_name"] == "This machine"
     assert "This machine" in live_cards["filterSummaryText"]
     assert "Studio" not in live_cards["filterSummaryText"]
