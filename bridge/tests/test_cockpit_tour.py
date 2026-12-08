@@ -39,11 +39,11 @@ def test_first_visit_close_and_reopen_preserve_progress():
 
 def test_out_of_order_actions_idempotence_and_restart():
     assert state("""
-      const s=tour.createState(storage);s.mark('telemetry');s.mark('telemetry');s.mark('invalid');
+      const s=tour.createState(storage);s.mark('mail');s.mark('mail');s.mark('invalid');
       const before=[...s.done];tour.STEPS.forEach(step=>s.mark(step.id));
-      const complete=s.current===null&&s.done.size===7;s.reset();
+      const complete=s.current===null&&s.done.size===8;s.reset();
       console.log(JSON.stringify({before,complete,empty:s.done.size===0,open:s.open}));
-    """) == {'before': ['telemetry'], 'complete': True, 'empty': True, 'open': True}
+    """) == {'before': ['mail'], 'complete': True, 'empty': True, 'open': True}
 
 
 def test_storage_denial_and_corrupt_or_unknown_values():
@@ -59,30 +59,68 @@ def test_storage_denial_and_corrupt_or_unknown_values():
 def test_choosing_a_step_makes_it_current_without_completing_it():
     assert state("""
       let s=tour.createState(storage);const log=[];const now=()=>s.current&&s.current.id;
-      log.push(s.goTo('mail'),now(),[...s.done]);
-      log.push(s.mark('mail'),now());
+      log.push(s.goTo('select-recipients'),now(),[...s.done]);
+      log.push(s.mark('select-recipients'),now());
       log.push(s.goTo('choose'),now());
       s=tour.createState(storage);log.push(now());
-      log.push(s.goTo('mail'),s.goTo('choose'),s.goTo('nowhere'));
+      log.push(s.goTo('select-recipients'),s.goTo('choose'),s.goTo('nowhere'));
       log.push(s.goTo('start'),now());
       s.reset();log.push(now(),JSON.parse(value).focus);
       console.log(JSON.stringify(log));
-    """) == [True, 'mail', [],               # ahead: current, still not done
-             True, 'telemetry',              # done: on to the next open step after it
-             True, 'choose',                 # back to a skipped step
-             'choose',                       # remembered
-             False, False, False,            # a done step, the current one, an unknown one
-             True, 'start',                  # the first open step clears the choice
-             'start', None]                  # restart forgets it
+    """) == [True, 'select-recipients', [], # ahead: current, still not done
+             True, 'send-selected',         # done: on to the next open step after it
+             True, 'choose',                # back to a skipped step
+             'choose',                      # remembered
+             False, False, False,           # a done step, the current one, an unknown one
+             True, 'start',                 # the first open step clears the choice
+             'start', None]                 # restart forgets it
 
 
 def test_marking_another_step_keeps_the_chosen_one_and_the_last_step_ends_the_tour():
     assert state("""
-      const s=tour.createState(storage);s.goTo('settings');s.mark('start');
-      const kept=s.current.id;s.mark('settings');const after=s.current.id;
+      const s=tour.createState(storage);s.goTo('send-selected');s.mark('start');
+      const kept=s.current.id;s.mark('send-selected');const after=s.current.id;
       tour.STEPS.forEach(step=>s.mark(step.id));
       console.log(JSON.stringify({kept,after,end:s.current}));
-    """) == {'kept': 'settings', 'after': 'choose', 'end': None}
+    """) == {'kept': 'send-selected', 'after': 'mail', 'end': None}
+
+
+def test_skipped_steps_are_saved_apart_from_done_and_can_be_restored():
+    assert state("""
+      let s=tour.createState(storage);
+      s.mark('start');const skipped=s.skip(['mail','node-size','injected']);
+      const current=s.current.id,active=s.activeCount,saved=JSON.parse(value).skipped;
+      s=tour.createState(storage);
+      const reloaded=[...s.skipped],stillCurrent=s.current.id;
+      const doneMark=s.mark('mail');
+      s.restore(['node-size']);
+      const afterRestore=[...s.skipped],restoredCurrent=s.current.id;
+      const doneSkip=s.skip(['start']);
+      console.log(JSON.stringify({skipped,current,active,saved,reloaded,stillCurrent,
+        doneMark,afterRestore,restoredCurrent,doneSkip,done:[...s.done]}));
+    """) == {'skipped': True, 'current': 'choose', 'active': 6,
+             'saved': ['mail', 'node-size'], 'reloaded': ['mail', 'node-size'],
+             'stillCurrent': 'choose', 'doneMark': False, 'afterRestore': ['mail'],
+             'restoredCurrent': 'choose', 'doneSkip': False, 'done': ['start']}
+
+
+def test_a_skipped_step_is_not_current_and_a_done_one_cannot_be_skipped():
+    assert state("""
+      const s=tour.createState(storage);s.skip(['start']);
+      const first=s.current.id;const go=s.goTo('start');const mark=s.mark('start');
+      s.skip(['choose']);const then=s.current.id;const restore=s.restore();
+      console.log(JSON.stringify({first,go,mark,then,restore,current:s.current.id,
+        skipped:s.skipped.size,count:s.activeCount}));
+    """) == {'first': 'choose', 'go': False, 'mark': False, 'then': 'talk',
+             'restore': True, 'current': 'start', 'skipped': 0, 'count': 8}
+
+
+def test_multi_send_completes_only_when_every_intended_recipient_accepted():
+    assert node(f"""const t=require({json.dumps(str(BRIDGE / 'cockpit_tour.js'))});
+      console.log(JSON.stringify([
+        t.multiSendDone(2,['A','B']),t.multiSendDone(2,['A']),t.multiSendDone(3,['A','B']),
+        t.multiSendDone(1,['A']),t.multiSendDone(2,[]),t.multiSendDone(2,['A','B','C']),
+        t.multiSendDone('2',['A','B'])]));""") == [True, False, False, False, False, False, False]
 
 
 def test_a_saved_choice_that_is_done_or_unknown_is_dropped():
@@ -519,8 +557,8 @@ def test_dom_checklist_folds_to_a_band_that_follows_progress(tour_browser):
       band.click();
       return {...folded,next,unfolded:!el.classList.contains('folded'),saved:JSON.parse(localStorage.getItem(OrreryTour.KEY)).folded};
     })()""")
-    assert result == {'folded': True, 'panel': 'none', 'text': 'Choose your agent' + 'now' + '1 / 7', 'height': 44,
-                      'next': 'Talk to it', 'unfolded': True, 'saved': False}
+    assert result == {'folded': True, 'panel': 'none', 'text': 'Choose an agent' + 'now' + '1 / 8', 'height': 44,
+                      'next': 'Send a prompt', 'unfolded': True, 'saved': False}
 
 
 def test_dom_a_step_is_chosen_by_click_or_key_and_only_actions_complete_it(tour_browser):
@@ -542,9 +580,9 @@ def test_dom_a_step_is_chosen_by_click_or_key_and_only_actions_complete_it(tour_
         currentDisabled:line('choose').getAttribute('aria-disabled')};
     })()""")
     assert result == {
-        'clicked': {'current': 'mail', 'done': 0, 'targeted': True, 'band': 'Read ORRERY Mail'},
+        'clicked': {'current': 'mail', 'done': 0, 'targeted': True, 'band': 'Read Mail'},
         'keyed': 'choose', 'doneTab': -1, 'doneDisabled': 'true',
-        'openTab': 0, 'openLabel': 'Go to step: Talk to it', 'currentDisabled': 'true'}
+        'openTab': 0, 'openLabel': 'Go to step: Send a prompt', 'currentDisabled': 'true'}
 
 
 HERE_ARROWS = {'below': '▲ HERE', 'above': '▼ HERE', 'right': '◀ HERE', 'left': 'HERE ▶'}
@@ -1213,13 +1251,87 @@ def test_dom_stale_window_answer_does_not_undo_a_reopened_window(tour_browser):
 
 
 
-def test_dom_ordinary_settings_still_complete_the_tour(tour_browser):
+def test_dom_skip_exercise_marks_rows_skipped_and_puts_them_back(tour_browser):
     _, evaluate = tour_browser
     result = evaluate("""(()=>{
-      OrreryTour.firstFlight.reset();
-      const select=document.getElementById('colorThemePreference');
-      select.value='light';select.dispatchEvent(new Event('change',{bubbles:true}));
-      return {marked:OrreryTour.state.done.has('settings'),
-        profileAbsent:!document.getElementById('themeAbTitle')};
+      const t=OrreryTour.mountChecklist({id:'qa-skip',title:'QA skip',storageKey:'oc-qa-skip',autoOpen:true,
+        steps:[{id:'a',title:'A',copy:'a'},{id:'b',title:'B',copy:'b'},{id:'c',title:'C',copy:'c'}],
+        skippable:{ids:['b'],tooltip:'Skip B.',includeTooltip:'Restore B.'}});
+      t.mark('a');
+      const button=t.el.querySelector('.flight-skip');
+      const offered=!button.hidden&&button.textContent;
+      button.click();
+      const b=t.el.querySelector('[data-step="b"]');
+      const skipped={row:b.classList.contains('skipped'),response:b.querySelector('.flight-response').textContent,
+        label:b.querySelector('.flight-line').getAttribute('aria-label'),tab:b.querySelector('.flight-line').tabIndex,
+        current:t.state.current.id,count:t.el.querySelector('.flight-meta .flight-count').textContent,
+        status:t.el.querySelector('.flight-status').textContent,saved:JSON.parse(localStorage.getItem('oc-qa-skip')).skipped,
+        button:button.textContent};
+      button.click();
+      const restored={current:t.state.current.id,skipped:t.state.skipped.size,
+        status:t.el.querySelector('.flight-status').textContent,button:button.textContent};
+      t.destroy();localStorage.removeItem('oc-qa-skip');
+      return {offered,skipped,restored};
     })()""")
-    assert result == {'marked': True, 'profileAbsent': True}
+    assert result == {
+        'offered': 'Skip exercise',
+        'skipped': {'row': True, 'response': 'skipped', 'label': 'B, skipped', 'tab': -1,
+                    'current': 'c', 'count': '1 / 2',
+                    'status': '1 of 2 done (1 skipped). Next: C.', 'saved': ['b'],
+                    'button': 'Include exercise'},
+        'restored': {'current': 'b', 'skipped': 0,
+                     'status': '1 of 3 done. Next: B.', 'button': 'Skip exercise'}}
+
+
+def test_dom_the_ring_pulses_twice_and_restarts_on_the_next_step(tour_browser):
+    _, evaluate = tour_browser
+    result = evaluate("""(()=>{
+      const f=OrreryTour.firstFlight;f.reset();f.show();
+      const ring=document.querySelector('.flight-ring:not([hidden])');
+      const first=ring.dataset.step;
+      const iteration=getComputedStyle(ring,'::after').animationIterationCount;
+      const running=ring.getAnimations?ring.getAnimations({subtree:true}).length:1;
+      f.state.goTo('talk');f.render();
+      const second=ring.dataset.step;
+      const restarted=ring.getAnimations?ring.getAnimations({subtree:true}).length:1;
+      return {first,second,iteration,running,restarted,pulse:ring.classList.contains('pulse')};
+    })()""")
+    assert (result['first'], result['second']) == ('start', 'talk'), result
+    assert result['iteration'] == '2' and result['pulse'], result
+    assert result['running'] >= 1 and result['restarted'] >= 1, result
+
+
+def test_dom_select_recipients_and_multi_send_complete_their_steps(tour_browser):
+    _, evaluate = tour_browser
+    result = evaluate("""(()=>{
+      const f=OrreryTour.firstFlight;f.reset();f.show();
+      document.dispatchEvent(new CustomEvent('oc:tour-action',{detail:{id:'select-recipients',names:['A','B']}}));
+      const selected=f.state.done.has('select-recipients');
+      document.dispatchEvent(new CustomEvent('oc:multi-send',{detail:{selected:2,sent:['A']}}));
+      const partial=f.state.done.has('send-selected');
+      document.dispatchEvent(new CustomEvent('oc:multi-send',{detail:{selected:2,sent:['A','B']}}));
+      return {selected,partial,complete:f.state.done.has('send-selected')};
+    })()""")
+    assert result == {'selected': True, 'partial': False, 'complete': True}
+
+
+def test_cockpit_reports_two_recipients_and_a_full_multi_send():
+    source = (BRIDGE / 'cockpit.html').read_text()
+    assert "detail:{id:'select-recipients',names:available}" in source
+    assert "detail:{selected:records.length,sent:sent.map(result=>result.name)}" in source
+
+
+def test_dom_mini_graph_view_and_node_size_complete_their_steps(tour_browser):
+    _, evaluate = tour_browser
+    result = evaluate("""(()=>{
+      const f=OrreryTour.firstFlight;f.reset();f.show();
+      f.mark('start');f.mark('choose');f.mark('talk');
+      OC.setMiniView('network');
+      const view=f.state.done.has('graph-views');
+      const slider=document.getElementById('miniAppearance-nodeSize');
+      slider.value=String(Number(slider.value)+5);
+      slider.dispatchEvent(new Event('input',{bubbles:true}));
+      return {view,size:f.state.done.has('node-size'),
+        current:f.state.current&&f.state.current.id};
+    })()""")
+    assert result == {'view': True, 'size': True, 'current': 'select-recipients'}

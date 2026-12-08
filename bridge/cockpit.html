@@ -8486,6 +8486,8 @@ rosterBulkMessage.addEventListener('click',()=>{
   promptRecipients.set(available);setRosterSelectMode(false);
   const skipped=names.filter(name=>!available.includes(name));
   if(skipped.length)showToast('Unavailable: '+skipped.join(', '),true);
+  if(available.length>=2)
+    document.dispatchEvent(new CustomEvent('oc:tour-action',{detail:{id:'select-recipients',names:available}}));
   promptInput.focus({preventScroll:true});
 });
 rosterBulkReboot.addEventListener('click',runBulkReboot);
@@ -15164,6 +15166,10 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
       if(manageDraft&&ownsDraft()){promptRecipients.set([]);clearSentDraft(draft);}
     }
     sent.forEach(({receipt})=>receipt?.publish(sent.length));
+    // The tour's multi-send step waits for every intended recipient to accept.
+    if(records.length>=2)
+      document.dispatchEvent(new CustomEvent('oc:multi-send',
+        {detail:{selected:records.length,sent:sent.map(result=>result.name)}}));
   }catch(error){
     showToast(String(error?.message||error),true);
   }finally{

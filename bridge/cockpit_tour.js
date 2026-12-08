@@ -4,13 +4,14 @@
 (function(root){
 'use strict';
 const STEPS=Object.freeze([
-  {id:'start',title:'Start an agent',label:'New agent',target:'#newAgentBtn',copy:'Start an agent here. Give it a task and choose a model.'},
-  {id:'choose',title:'Choose your agent',label:'Agent list',target:'.col.roster',copy:'Choose an agent on the left to open its terminal.'},
-  {id:'talk',title:'Talk to it',label:'Terminal and input',target:'.promptbar',copy:'Read the agent’s work in the center. Type below and press Enter to talk to it.'},
-  {id:'mail',title:'Read ORRERY Mail',label:'ORRERY Mail',target:'#mail',manual:'Mark as read',copy:'Follow messages exchanged between agents on the right.'},
-  {id:'telemetry',title:'Open Telemetry',label:'Telemetry',target:'#networkBtn',copy:"Cockpit is for working with agents; Telemetry shows everyone's status and history, with RESUME / EXIT."},
-  {id:'planetarium',title:'Explore Planetarium',label:'Planetarium',target:'#gooAnchor',map:'#mailRail',copy:'Open Planetarium from the Goo menu in the Mail heading to see who spawned whom.'},
-  {id:'settings',title:'Make it comfortable',label:'Settings',target:'#settingsBtn',copy:'Adjust the theme, terminal text size, and mini view.'},
+  {id:'start',title:'Start an agent',label:'New agent',target:'#newAgentBtn',copy:'Select + in Agents to start an agent. Choose a model and workspace, then launch it.'},
+  {id:'choose',title:'Choose an agent',label:'Agent list',target:'.col.roster',copy:'Select an agent on the left to open its terminal and Reader in the center.'},
+  {id:'talk',title:'Send a prompt',label:'Terminal and input',target:'.promptbar',copy:'Type a short request below and click Send or press Enter. Use Shift+Enter for a new line.'},
+  {id:'graph-views',title:'Graph views',label:'Mini graph',target:'#gooAnchor',copy:'Open Mini graph settings from the ⋯ button in the ORRERY Mail heading and switch between Hierarchy, Focus, and Telemetry.'},
+  {id:'node-size',title:'Adjust node size',label:'Node size',target:'#miniAppearance-nodeSize',copy:'Drag the Node size slider in Mini graph settings and watch the graph resize.'},
+  {id:'select-recipients',title:'Select recipients',label:'Select',target:'#rosterSelectBtn',copy:'Turn on Select in Agents, check two or more agents, and click Message.'},
+  {id:'send-selected',title:'Send to selected',label:'Multi-send',target:'.promptbar',copy:'Write one instruction in the composer and click Send to deliver it to every selected agent at once.'},
+  {id:'mail',title:'Read Mail',label:'ORRERY Mail',target:'#mail',manual:'Mark as read',copy:'Click a message in ORRERY Mail on the right to read its body and thread.'},
 ]);
 // Help-map notes for controls that are not first-flight steps. The steps supply
 // the other notes, so every note's words live in one place; MAP_ORDER is the
@@ -19,6 +20,9 @@ const MAP_EXTRA=Object.freeze([
   {id:'select',label:'Select',target:'#rosterSelectBtn',copy:'Turn on Select to pick several agents in the list, then exit them together.'},
   {id:'crew',label:'Working and waiting',target:'.topstat.crew',copy:'How many of your running agents are working right now, and how many are waiting for their next instruction.'},
   {id:'usage',label:'Usage left',target:'#usageBtn',copy:'The rings show how much of each account allowance remains. Open them to see each window and when it resets.'},
+  {id:'telemetry',label:'Telemetry',target:'#networkBtn',copy:"Cockpit is for working with agents; Telemetry shows everyone's status and history, with RESUME / EXIT."},
+  {id:'planetarium',label:'Planetarium',target:'#gooAnchor',map:'#mailRail',copy:'Open Planetarium from the Goo menu in the Mail heading to see who spawned whom.'},
+  {id:'settings',label:'Settings',target:'#settingsBtn',copy:'Adjust the theme, terminal text size, and mini view.'},
 ]);
 const MAP_ORDER=['start','select','choose','talk','mail','crew','usage','telemetry','planetarium','settings'];
 const MAP_NOTES=Object.freeze(MAP_ORDER.map(id=>{
@@ -35,29 +39,40 @@ const CHANNEL='orrery-tour';
 function createState(storage,{steps=STEPS,key=KEY,autoOpen=true}={}){
   const valid=new Set(steps.map(s=>s.id));
   // focus: a step the viewer moved to by clicking it. It only changes which
-  // step is current; a step is done only through its real action.
-  let done,open,folded,focus,map=false;
+  // step is current; a step is done only through its real action. A skipped
+  // step is not done: it is left out of the tour and of the count.
+  let done,skipped,open,folded,focus,map=false;
   function load(){
     let saved={};
     try{saved=JSON.parse(storage.getItem(key))||{};}catch(_){}
     done=new Set(Array.isArray(saved.done)?saved.done.filter(id=>valid.has(id)):[]);
+    skipped=new Set(Array.isArray(saved.skipped)?saved.skipped.filter(id=>valid.has(id)):[]);
+    skipped.forEach(id=>done.delete(id));
     open=autoOpen?saved.seen!==true||saved.open===true:saved.open===true;
     folded=saved.folded===true;
-    focus=valid.has(saved.focus)&&!done.has(saved.focus)?saved.focus:null;
+    focus=valid.has(saved.focus)&&!done.has(saved.focus)&&!skipped.has(saved.focus)?saved.focus:null;
   }
-  function persist(){try{storage.setItem(key,JSON.stringify({seen:true,open,folded,done:[...done],focus}));}catch(_){}}
+  function persist(){
+    const saved={seen:true,open,folded,done:[...done],focus};
+    if(skipped.size)saved.skipped=[...skipped];
+    try{storage.setItem(key,JSON.stringify(saved));}catch(_){}
+  }
+  const openStep=id=>!done.has(id)&&!skipped.has(id);
   // After the focused step is done, go on from there rather than back to a
   // step that was skipped: the next open step after it, else the first.
   function nextOpenAfter(id){
     const at=steps.findIndex(s=>s.id===id);
-    const later=steps.slice(at+1).find(s=>!done.has(s.id));
+    const later=steps.slice(at+1).find(s=>openStep(s.id));
     return later?later.id:null;
   }
+  const activeCount=()=>steps.length-skipped.size;
   load();persist();
   return {
     get open(){return open;},get folded(){return folded;},get map(){return map;},get done(){return new Set(done);},
-    get current(){return (focus&&steps.find(s=>s.id===focus))||steps.find(s=>!done.has(s.id))||null;},
+    get skipped(){return new Set(skipped);},
+    get current(){return (focus&&steps.find(s=>s.id===focus))||steps.find(s=>openStep(s.id))||null;},
     get steps(){return steps;},
+    get activeCount(){return activeCount();},
     show(){open=true;folded=false;map=false;persist();},
     close(){open=false;persist();},
     fold(){folded=true;persist();},
@@ -65,20 +80,40 @@ function createState(storage,{steps=STEPS,key=KEY,autoOpen=true}={}){
     toggleMap(){map=!map;return map;},
     hideMap(){map=false;},
     mark(id){
-      if(!open||!valid.has(id)||done.has(id))return false;
+      if(!open||!valid.has(id)||done.has(id)||skipped.has(id))return false;
       done.add(id);
       if(focus===id)focus=nextOpenAfter(id);
       persist();return true;
     },
-    // Make an open step the current one (back or ahead); a done step cannot be.
+    // Leave steps out of this run (the exercise depends on a service or a
+    // second agent that is not available). They are saved apart from `done`.
+    skip(ids){
+      if(!open)return false;
+      let changed=false;
+      for(const id of Array.isArray(ids)?ids:[]){
+        if(!valid.has(id)||done.has(id)||skipped.has(id))continue;
+        skipped.add(id);changed=true;
+      }
+      if(!changed)return false;
+      if(focus&&skipped.has(focus))focus=nextOpenAfter(focus);
+      persist();return true;
+    },
+    // Put skipped steps back into the run.
+    restore(ids){
+      const wanted=Array.isArray(ids)?ids.filter(id=>skipped.has(id)):[...skipped];
+      if(!wanted.length)return false;
+      wanted.forEach(id=>skipped.delete(id));
+      persist();return true;
+    },
+    // Make an open step the current one (back or ahead); done and skipped steps cannot be.
     goTo(id){
-      if(!valid.has(id)||done.has(id))return false;
-      const first=steps.find(s=>!done.has(s.id));
+      if(!valid.has(id)||!openStep(id))return false;
+      const first=steps.find(s=>openStep(s.id));
       const next=first&&first.id===id?null:id;
       if(next===focus)return false;
       focus=next;persist();return true;
     },
-    reset(){done.clear();focus=null;open=true;folded=false;map=false;persist();},
+    reset(){done.clear();skipped.clear();focus=null;open=true;folded=false;map=false;persist();},
     // Another window of the same viewer changed the saved progress.
     reload(){load();},
   };
@@ -133,7 +168,12 @@ function placeHereTag(r,size,view,avoid=[],gap=8,margin=6,blocked=null){
 // What the HERE tag must not cover: controls, the brand, the clock, the
 // header's status and terminals (their last line is where people type).
 const KEEP_CLEAR='button,a[href],input,textarea,select,[role="button"],[contenteditable="true"],.brand,.clock,.topstat,.termhost';
-const API={STEPS,MAP_NOTES,KEY,CHANNEL,createState,leadersCross,placeHereTag};
+// A multi-send completes its step only when two or more recipients were
+// intended and every one of them accepted the prompt.
+function multiSendDone(selected,sent){
+  return Number.isSafeInteger(selected)&&selected>=2&&Array.isArray(sent)&&sent.length===selected;
+}
+const API={STEPS,MAP_NOTES,KEY,CHANNEL,createState,leadersCross,placeHereTag,multiSendDone};
 if(typeof module!=='undefined'&&module.exports)module.exports=API;
 root.OrreryTour=API;
 if(!root.document)return;
@@ -188,7 +228,7 @@ const checklists=new Map();
 const DEFINITION_PREFIX='oc-tour-definition:';
 API.getChecklist=id=>checklists.get(id)||null;
 function mountChecklist(definition){
-  const {id,title,steps,storageKey,autoOpen=false,meta='Use each control once',footer='Reopen anytime in Settings.'}=definition;
+  const {id,title,steps,storageKey,autoOpen=false,meta='Use each control once',footer='Reopen anytime in Settings.',skippable=null}=definition;
   const existing=checklists.get(id);
   // A tour window mounted from the stored definition gives way to the page's own
   // script, whose definition is the current one.
@@ -210,7 +250,9 @@ function mountChecklist(definition){
     '<button type="button" class="oc-btn oc-btn--quiet oc-btn--s flight-close" title="Close" aria-label="Close">'+(root.OrreryIcons?.markup('close')||'×')+'</button></span></div>'+
     '<div class="flight-meta"><span></span><span class="flight-count"></span></div>'+
     '<div class="flight-status" aria-live="polite"></div><ol class="flight-steps"></ol>'+
-    '<div class="flight-footer"><span></span><button type="button" class="flight-restart">Restart</button></div></div>';
+    '<div class="flight-footer"><span></span><span class="flight-footer-actions">'+
+    '<button type="button" class="flight-skip" hidden></button>'+
+    '<button type="button" class="flight-restart">Restart</button></span></div></div>';
   el.querySelector('h2').textContent=title;
   el.querySelector('.flight-meta span').textContent=meta;
   el.querySelector('.flight-footer span').textContent=footer;
@@ -245,11 +287,23 @@ function mountChecklist(definition){
   // The next control: a ring drawn over it (not a style on it, which its
   // container could clip) and a HERE tag beside it. Cyan, unlike the gold the
   // cockpit and its help map use, so it reads as the tour's.
-  const ring=doc.createElement('div');ring.className='flight-ring';ring.hidden=true;ring.setAttribute('aria-hidden','true');
-  const here=doc.createElement('div');here.className='flight-here';here.hidden=true;here.setAttribute('aria-hidden','true');
+  // Both sit in the top layer while shown (popover=manual): the Mini graph
+  // settings sheet is a popover, and a z-index alone would put the ring for
+  // its Node size slider underneath it. Browsers without popover keep the
+  // plain fixed elements.
+  const ring=doc.createElement('div');ring.className='flight-ring';ring.hidden=true;ring.setAttribute('aria-hidden','true');ring.setAttribute('popover','manual');
+  const here=doc.createElement('div');here.className='flight-here';here.hidden=true;here.setAttribute('aria-hidden','true');here.setAttribute('popover','manual');
   if(!solo)doc.body.append(ring,here);
+  function showLayer(el){
+    if(typeof el.showPopover!=='function')return;
+    try{if(!el.matches(':popover-open'))el.showPopover();}catch(_){/* older engine */}
+  }
+  function hideLayer(el){
+    if(typeof el.hidePopover!=='function')return;
+    try{if(el.matches(':popover-open'))el.hidePopover();}catch(_){/* already gone */}
+  }
   function placeRing(){
-    const hide=()=>{ring.hidden=true;here.hidden=true;};
+    const hide=()=>{ring.hidden=true;here.hidden=true;hideLayer(ring);hideLayer(here);};
     if(destroyed)return hide();
     if(!highlight||!highlight.isConnected)return hide();
     const b=highlight.getBoundingClientRect(),W=root.innerWidth,H=root.innerHeight;
@@ -268,8 +322,15 @@ function mountChecklist(definition){
     const underPanel=!!(top&&top.closest('.flight-guide'));
     const pad=4,r={l:Math.max(2,b.left-pad),t:Math.max(2,b.top-pad),r:Math.min(W-2,b.right+pad),b:Math.min(H-2,b.bottom+pad)};
     Object.assign(ring.style,{left:r.l+'px',top:r.t+'px',width:(r.r-r.l)+'px',height:(r.b-r.t)+'px'});
-    ring.hidden=false;
-    here.hidden=false;here.style.visibility='hidden';
+    ring.hidden=false;showLayer(ring);
+    // Two pulses when the tour enters a step, then the ring rests. Re-adding
+    // the class (after a reflow) restarts the same animation for the new step.
+    const stepId=state.current?.id;
+    if(stepId&&ring.dataset.step!==stepId){
+      ring.dataset.step=stepId;
+      ring.classList.remove('pulse');void ring.offsetWidth;ring.classList.add('pulse');
+    }
+    here.hidden=false;showLayer(here);here.style.visibility='hidden';
     // The panel's words and buttons are kept clear, not its empty top edge: a
     // small header button whose only free side is above the panel still gets
     // its tag in that strip.
@@ -281,7 +342,7 @@ function mountChecklist(definition){
       if(tops.length)contentTop=Math.max(panel.top,Math.min(...tops));
     }
     const avoid=panel?[{l:panel.left-6,t:contentTop-4,r:panel.right+6,b:panel.bottom+6}]:[];
-    if(underPanel){here.hidden=true;here.style.visibility='';return;}
+    if(underPanel){here.hidden=true;here.style.visibility='';hideLayer(here);return;}
     // Nor does the tag sit on another control, the brand, the clock or a
     // terminal: a few points across the spot say what is under it.
     const blocked=box=>{
@@ -303,7 +364,7 @@ function mountChecklist(definition){
       if(!spot||label(spot.side)===here.textContent)break;
       here.textContent=label(spot.side);
     }
-    if(!spot||label(spot.side)!==here.textContent){here.hidden=true;here.style.visibility='';return;}
+    if(!spot||label(spot.side)!==here.textContent){here.hidden=true;here.style.visibility='';hideLayer(here);return;}
     here.dataset.side=spot.side;
     Object.assign(here.style,{left:spot.x+'px',top:spot.y+'px',visibility:''});
   }
@@ -386,25 +447,31 @@ function mountChecklist(definition){
   let destroyed=false;
   function render(){
     if(destroyed)return;
-    const done=state.done,current=state.current,count=done.size+' / '+steps.length;
+    const done=state.done,skipped=state.skipped,current=state.current;
+    const skippedCount=skipped.size,active=state.activeCount,count=done.size+' / '+active;
+    const leftOut=skippedCount?' ('+skippedCount+' skipped)':'';
     el.hidden=!solo&&(!state.open||suspended||popped);
     el.classList.toggle('folded',(state.folded||dodging)&&!solo);
     el.classList.toggle('dodging',dodging&&!solo);
     el.querySelector('.flight-popout').hidden=solo||!canPopOut();
     el.querySelectorAll('.flight-count').forEach(node=>{node.textContent=count;});
-    el.querySelector('.flight-status').textContent=current?done.size+' of '+steps.length+' done. Next: '+current.title+'.':'All '+steps.length+' done.';
+    el.querySelector('.flight-status').textContent=current?
+      done.size+' of '+active+' done'+leftOut+'. Next: '+current.title+'.':
+      skippedCount?'All remaining steps done'+leftOut+'.':'All '+steps.length+' done.';
     band.querySelector('.flight-item').textContent=current?current.title:'All done';
     band.querySelector('.flight-response').textContent=current?'now':'done';
     band.setAttribute('aria-label',(current?'Next: '+current.title:'All done')+', '+count+'. Open '+title+'.');
+    paintSkip();
     rows.forEach((row,stepId)=>{
-      const isDone=done.has(stepId),isCurrent=!!current&&current.id===stepId;
-      row.classList.toggle('done',isDone);row.classList.toggle('current',isCurrent);
-      row.querySelector('.flight-response').textContent=isDone?'done':isCurrent?'now':'';
+      const isDone=done.has(stepId),isSkipped=skipped.has(stepId),isCurrent=!!current&&current.id===stepId;
+      row.classList.toggle('done',isDone);row.classList.toggle('skipped',isSkipped);row.classList.toggle('current',isCurrent);
+      row.querySelector('.flight-response').textContent=isDone?'done':isSkipped?'skipped':isCurrent?'now':'';
       if(isCurrent)row.setAttribute('aria-current','step');else row.removeAttribute('aria-current');
-      const line=row.querySelector('.flight-line'),pickable=!isDone&&!isCurrent;
+      const line=row.querySelector('.flight-line'),pickable=!isDone&&!isSkipped&&!isCurrent;
       line.tabIndex=pickable?0:-1;
       line.setAttribute('aria-disabled',String(!pickable));
       line.setAttribute('aria-label',isDone?steps.find(s=>s.id===stepId).title+', done':
+        isSkipped?steps.find(s=>s.id===stepId).title+', skipped':
         isCurrent?steps.find(s=>s.id===stepId).title+', current step':'Go to step: '+steps.find(s=>s.id===stepId).title);
       const button=row.querySelector('.flight-read');if(button)button.hidden=!isCurrent;
     });
@@ -528,6 +595,23 @@ function mountChecklist(definition){
     state.close();changed();
   });
   el.querySelector('.flight-restart').addEventListener('click',()=>{state.reset();changed();});
+  // Steps that depend on a second agent or on Mail can be left out together.
+  // The definition supplies their ids (or a function, when availability is
+  // known only at click time); the same button puts them back.
+  const skipButton=el.querySelector('.flight-skip');
+  const skipIds=()=>typeof skippable?.ids==='function'?skippable.ids():skippable?.ids||[];
+  function paintSkip(){
+    const ids=skipIds().filter(id=>steps.some(step=>step.id===id));
+    const leftOut=ids.some(id=>state.skipped.has(id));
+    skipButton.hidden=!ids.length;
+    skipButton.textContent=leftOut?(skippable?.includeLabel||'Include exercise'):(skippable?.label||'Skip exercise');
+    skipButton.title=leftOut?(skippable?.includeTooltip||'Restore the skipped steps.'):(skippable?.tooltip||'Skip the steps that need another agent or Mail.');
+  }
+  skipButton.addEventListener('click',()=>{
+    const ids=skipIds();if(!ids.length)return;
+    if(ids.some(id=>state.skipped.has(id)))state.restore(ids);else state.skip(ids);
+    changed();
+  });
   el.querySelector('.flight-popout').addEventListener('click',()=>{
     if(!popOut()&&typeof root.showToast==='function')root.showToast('POPUP BLOCKED · allow popups for the cockpit',true);
   });
@@ -551,7 +635,7 @@ function mountChecklist(definition){
   root.addEventListener('resize',()=>{if(!el.hidden)place();});
   doc.body.append(el);
   const controller={el,state,render,show,popOut,fromStore:!!definition.fromStore,
-    destroy(){destroyed=true;clearInterval(ringTimer);clearInterval(dodgeTimer);el.remove();ring.remove();here.remove();if(checklists.get(id)===controller)checklists.delete(id);},
+    destroy(){destroyed=true;clearInterval(ringTimer);clearInterval(dodgeTimer);el.remove();hideLayer(ring);hideLayer(here);ring.remove();here.remove();if(checklists.get(id)===controller)checklists.delete(id);},
     fold(){state.fold();changed();},unfold(){state.unfold();changed();},
     close(){state.close();changed();},reset(){state.reset();changed();},
     mark(stepId){if(state.mark(stepId)){changed();return true;}return false;},
@@ -586,7 +670,20 @@ function mountWindowTour(){
 
 function mount(){
   if(doc.documentElement.classList.contains('pane-window'))return;
-  const flight=mountChecklist({id:'first-flight',title:'Your first flight',steps:STEPS,storageKey:KEY,autoOpen:true});
+  const flight=mountChecklist({id:'first-flight',title:'Your first flight',steps:STEPS,storageKey:KEY,autoOpen:true,
+    skippable:{
+      // The child exercises need a second agent and Mail; the multi-send pair
+      // needs two agents that can still be messaged.
+      ids:()=>{
+        const ids=['delegate','mail-comet','exit-child','resume-child'];
+        const oc=root.OC,agents=oc&&typeof oc.agents==='function'?oc.agents():[];
+        if(agents.filter(agent=>agent&&agent.running!==false).length<2)
+          ids.push('select-recipients','send-selected');
+        return ids;
+      },
+      tooltip:'Skip steps 04–05 and 11–12 if child launch or Mail is unavailable.',
+      includeTooltip:'Restore the skipped steps.',
+    }});
   if(!flight)return;
   API.state=flight.state;API.firstFlight=flight;
   if(flight.solo)return;
@@ -601,7 +698,6 @@ function mount(){
     const copy=doc.createElement('p');copy.textContent=step.copy;note.append(heading,copy);notes.append(note);
   });
   doc.body.append(map);
-  const settings=doc.getElementById('settingsPopover');
   addSettingsEntry('Your first flight',()=>{flight.show();(flight.el.querySelector('.flight-fold:not([hidden])')||flight.el.querySelector('.flight-close')).focus();},'firstFlightBtn');
   const helpMapBtn=addSettingsEntry('Show help map',()=>{
     previousFocus=doc.getElementById('settingsBtn');state.toggleMap();render();
@@ -783,9 +879,17 @@ function mount(){
     if(event.key==='Escape'&&state.map){event.preventDefault();event.stopImmediatePropagation();hideMap();}
   },true);
   doc.getElementById('mail').addEventListener('click',()=>flight.mark('mail'));
-  settings.addEventListener('change',event=>{if(event.target.matches('input,select,textarea'))flight.mark('settings');});
-  // Sliders apply on input rather than waiting for a change event.
-  settings.addEventListener('input',event=>{if(event.target.matches('input[type="range"]'))flight.mark('settings');});
+  // The mini graph's own operations: a view, depth or Mail-links change, and
+  // the Node size slider.
+  doc.addEventListener('oc:mini-view',()=>flight.mark('graph-views'));
+  doc.addEventListener('oc:mini-appearance-changed',event=>{
+    if(event.detail&&event.detail.field==='nodeSize')flight.mark('node-size');
+  });
+  // A multi-send counts only when every intended recipient accepted.
+  doc.addEventListener('oc:multi-send',event=>{
+    const detail=event.detail||{};
+    if(multiSendDone(detail.selected,detail.sent))flight.mark('send-selected');
+  });
   let frame=0;
   root.addEventListener('resize',()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(placeMap);});
   root.addEventListener('scroll',()=>{if(state.map)placeMap();},true);
