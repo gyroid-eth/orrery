@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from test_peer_graph import CHROMIUM, _free_port, _MiniCDP, _QuietHandler
+from test_peer_graph import CHROMIUM, _free_port, _MiniCDP, _navigate_and_ready, _QuietHandler
 
 BRIDGE = Path(__file__).resolve().parents[1]
 
@@ -227,6 +227,117 @@ def test_telemetry_arrival_ripple_and_subject_survive_a_roster_refresh(telemetry
         "arrivalClass": True,
     }
     assert result["cleared"] == ["SenderRole", "RecipientRole"]
+
+
+@pytest.mark.parametrize("demo", [False, True], ids=["demo-off", "demo-on"])
+def test_telemetry_animates_outgoing_peer_mail_on_delivery(telemetry_browser, demo):
+    cdp = telemetry_browser
+    base_url = cdp.eval("location.origin")
+    search = f"?peer_preview=1&demo={int(demo)}"
+    bootstrap = cdp.call(
+        "Page.addScriptToEvaluateOnNewDocument",
+        source=(
+            "window.OrreryDemoBootstrap = { on: " + json.dumps(demo) +
+            ", identity: { hosts: ['peer-remote'] }, words: ['LocalSender', 'RemoteRecipient'] };"
+        ),
+    )
+    try:
+        cdp.call("Page.navigate", url=f"{base_url}/cockpit.html{search}")
+        for _ in range(120):
+            if cdp.eval(
+                "document.readyState === 'complete' && !!window.OrreryRail"
+                f" && location.search === {json.dumps(search)}"
+                + (" && document.documentElement.dataset.demo === 'on'" if demo else "")
+            ):
+                break
+            time.sleep(0.1)
+        else:
+            raise AssertionError("cockpit did not finish loading")
+
+        result = cdp.eval(
+            r"""(async () => {
+              const fixture = window.OrreryPeerFixture;
+              const party = (id, agentId, name, isLocal) => ({
+                party: { v: 1, mail_instance_id: id, agent_id: agentId },
+                party_key: `v1:${id}:${agentId}`, name, machine_id: id, isLocal,
+              });
+              const local = party('peer-local', '1', 'LocalSender', true);
+              const remote = party('peer-remote', '2', 'RemoteRecipient', false);
+              const agents = [local, remote].map(agent => ({
+                ...agent, running: true, act_state: 'wait', shareable: true,
+              }));
+              const snapshot = {
+                configured: true,
+                machines: [
+                  { id: 'peer-local', name: 'Local', isLocal: true },
+                  { id: 'peer-remote', name: 'Remote', isLocal: false },
+                ],
+                agents,
+              };
+              const outgoing = {
+                id: 'peer-edge-remote-1-RemoteRecipient',
+                sender_party: local, recipients: [remote], shareable: true,
+                subject: 'Peer delivery subject',
+              };
+              const incoming = {
+                ...outgoing, id: 'peer-edge-local-2-LocalSender',
+                sender_party: remote, recipients: [local],
+              };
+              const deliver = msg => ({ ...msg, delivery_state: 'delivered', resolution_state: 'resolved' });
+              const update = messages => fixture.setLiveSnapshot({ ...snapshot, messages });
+              const settle = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+              const svg = document.getElementById('orrery');
+              const flightCount = () => svg.querySelectorAll('.orrery-comet-flight').length;
+              const nodes = () => OrreryRail.telemetryState().nodeNames;
+              const raf = window.requestAnimationFrame;
+              const flights = [];
+              window.requestAnimationFrame = callback => {
+                if (callback.name === 'animateFlight') { flights.push(callback); return 0; }
+                return raf(callback);
+              };
+              try {
+                document.dispatchEvent(new CustomEvent('oc:agents', { detail: { agents: [agents[0]] } }));
+                document.dispatchEvent(new CustomEvent('oc:stage-agent', { detail: { name: local.name } }));
+                update([{ ...outgoing, delivery_state: 'queued' }]);
+                await settle();
+                const queued = flightCount();
+                update([deliver(outgoing)]);
+                const delivered = flightCount();
+                document.dispatchEvent(new CustomEvent('oc:agents', { detail: { agents: [agents[0]] } }));
+                const repeated = flightCount();
+                flights.splice(0).forEach(callback => callback(10000));
+                flights.splice(0).forEach(callback => callback(11700));
+                const arrival = {
+                  ripple: svg.querySelectorAll('.orrery-comet-ripple').length,
+                  caption: svg.querySelector('[data-label-for="RemoteRecipient@peer-remote"] .orrery-caption-arrival')
+                    ?.textContent || '',
+                };
+                update([deliver(outgoing), deliver(incoming)]);
+                const incomingFlights = flightCount();
+                // A different message can replace an edge's latest delivery without changing its count.
+                update([deliver({ ...outgoing, id: 'peer-edge-remote-3-RemoteRecipient' }), deliver(incoming)]);
+                return {
+                  masked: OrreryDemo.mask(remote.name) !== remote.name,
+                  nodes: nodes(), edges: OrreryRail.telemetryState().edgeCount,
+                  queued, delivered, repeated, arrival, incoming: incomingFlights, replacement: flightCount(),
+                };
+              } finally {
+                window.requestAnimationFrame = raf;
+              }
+            })()"""
+        )
+    finally:
+        cdp.call("Page.removeScriptToEvaluateOnNewDocument", identifier=bootstrap["identifier"])
+        _navigate_and_ready(cdp, f"{base_url}/cockpit.html")
+
+    assert result["masked"] is demo
+    assert result["nodes"] == ["LocalSender", "RemoteRecipient@peer-remote"]
+    assert result["edges"] == 1
+    assert result["queued"] == 0
+    assert result["delivered"] == result["repeated"] == 1
+    assert result["arrival"] == {"ripple": 1, "caption": "Peer delivery subject"}
+    assert result["incoming"] == 0
+    assert result["replacement"] == 1
 
 
 def test_telemetry_arrival_subject_shows_and_clears_on_a_node_without_a_role(telemetry_browser):
