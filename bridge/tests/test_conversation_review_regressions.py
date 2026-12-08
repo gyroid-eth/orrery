@@ -455,7 +455,7 @@ def test_pane_status_is_noninteractive_text_separate_from_buttons(cockpit):
     js,wait,client,requests,enable=cockpit
     enable(count=2)
     for active,label in [(True,'active'),(False,'live')]:
-        js('paintHead({...panes.get("%901").meta,active:'+json.dumps(active)+'});window.statusLogo=scrName.closest(".pane-heading").querySelector(".pane-provider")')
+        js('paintHead({...panes.get("%901").meta,active:'+json.dumps(active)+'});window.statusLogo=scrName.closest(".pane-heading").querySelector(".pane-avatar")')
         assert js("statusLogo.getAttribute('role')")=='img'
         assert js("statusLogo.getAttribute('aria-label')").endswith(label)
         assert js('statusLogo.title')==js("statusLogo.getAttribute('aria-label')")

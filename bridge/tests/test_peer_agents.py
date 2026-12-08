@@ -388,19 +388,17 @@ body{
 .agent-detail-meter{flex:1;height:4px;border-radius:3px;overflow:hidden;background:rgb(var(--theme-accent-rgb) / .18)}
 .agent-detail-meter i{display:block;height:100%;border-radius:3px;background:var(--amber)}
 .agent-detail-meter.hot i{background:var(--theme-status-alert,#d2685e)}
-.agent-status{position:absolute;right:11px;top:50%;translate:0 -50%;width:7px;height:7px;border-radius:50%;border:1px solid var(--ink-dim)}
-.agent.working .agent-status{background:var(--ink-dim)}
-.agent.ask .agent-status,.agent.question .agent-status{background:var(--theme-status-alert,#ff6a5d);border-color:var(--theme-status-alert,#ff6a5d)}
-.agent.stalled .agent-status{background:var(--amber);border-color:var(--amber)}
-.agent:not(.pinned):is(:hover,:focus-within) .agent-status,.agent.pinned .agent-status{opacity:0}
+.agent-status{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 .oc-btn{display:inline-grid;place-items:center;min-width:24px;min-height:24px;padding:0;border:0;background:transparent;color:inherit;box-sizing:border-box}
 .roster-fold{display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:18px;min-height:24px;padding:0 2px;border:0;border-radius:4px;background:transparent;color:var(--ink-dim);cursor:pointer}
 .roster-fold[hidden]{display:none}
-.name-copy{align-self:center;flex:none;width:18px;height:18px;display:grid;place-items:center;padding:0;border:0;border-radius:4px;background:transparent;color:var(--ink-faint);opacity:0;cursor:copy}
+.crow1{position:relative}
+.roster-edit-toggle{margin-inline-start:auto}
+.name-copy{position:absolute;right:42px;top:50%;translate:0 -50%;width:18px;height:18px;display:grid;place-items:center;padding:0;border:0;border-radius:4px;background:transparent;color:var(--ink-faint);opacity:0;cursor:copy}
 .agent:hover .name-copy,.name-copy:focus-visible{opacity:1}
-.pin-toggle{position:absolute;right:0;top:50%;translate:0 -50%;width:24px;height:24px;display:grid;place-items:center;padding:0;border:0;border-radius:5px;background:transparent;color:var(--ink-faint);opacity:0;cursor:pointer}
-.agent:hover .pin-toggle,.agent:focus-within .pin-toggle{opacity:1;background:rgb(var(--theme-ink-rgb,255 255 255) / .06);color:var(--ink)}
-.agent.pinned .pin-toggle{opacity:1;color:var(--ink)}
+.pin-toggle{flex:0 0 16px;width:16px;height:16px;display:grid;place-items:center;padding:0;border:0;border-radius:5px;background:transparent;color:var(--ink-faint);cursor:pointer}
+.agent:hover .pin-toggle,.agent:focus-within .pin-toggle{background:rgb(var(--theme-ink-rgb,255 255 255) / .06);color:var(--ink)}
+.agent.pinned .pin-toggle{color:var(--ink)}
 </style></head><body>
 <div id="roster"><div class="scroll" id="rosterScroll">
 <div class="roster-past" id="rosterPast" hidden></div>
@@ -425,13 +423,13 @@ var LOCAL_ROWS = [
       + '<span class="provider-badge" hidden><img class="provider-logo" alt=""></span></div>'
       + '<div class="cbody"><div class="crow1"><span class="cname">' + spec.name + '</span>'
       + '<button class="oc-btn oc-btn--quiet oc-btn--s roster-fold" type="button" aria-label="Expand agent" hidden></button>'
-      + '<button class="oc-btn oc-btn--quiet oc-btn--s name-copy" type="button" aria-label="Copy name">&#10697;</button></div>'
+      + '<button class="oc-btn oc-btn--quiet oc-btn--s name-copy" type="button" aria-label="Copy name">&#10697;</button>'
+      + '<button class="oc-btn oc-btn--quiet oc-btn--s pin-toggle" type="button" aria-label="Pin agent">&#128204;</button></div>'
       + '<span class="roster-role">' + spec.role + '</span><span class="roster-stall" hidden>STALLED</span>'
       + '<span class="roster-runtime"><span class="roster-model">' + spec.model + '</span>'
       + '<span class="roster-context" role="meter" aria-label="Context usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + spec.ctx + '">'
       + '<span class="agent-detail-meter"><i style="width:' + spec.ctx + '%"></i></span><span aria-hidden="true">' + spec.ctx + '%</span></span></span></div>'
-      + '<span class="agent-status" role="img" aria-label="' + spec.state + '"></span>'
-      + '<button class="oc-btn oc-btn--quiet oc-btn--s pin-toggle" type="button" aria-label="Pin agent">&#128204;</button>';
+      + '<span class="agent-status" role="img" aria-label="' + spec.state + '"></span>';
     if(spec.state === 'working') el.classList.add('working');
     scroll.insertBefore(el, past);
   });
@@ -1368,6 +1366,7 @@ def test_remote_agent_pinning_top_section_badge_dedup_and_no_collision(tmp_path)
     assert "\u25B2" not in badge.text and "host-a" in badge.text
     pin_btn = by_attr(pin_row, "data-peer-pin-toggle", "Atlas@host-a")[0]
     assert pin_btn.attrs.get("aria-pressed") == "true"
+    assert has_class(pin_btn.parent, "crow1")
     assert pin_btn.find_all(lambda n: n.tag == "svg" and n.attrs.get("data-stub-icon") == "pin")
 
     # Local Atlas and host-b Atlas are NOT pinned.

@@ -372,6 +372,16 @@ def test_remote_left_rail_row_and_hover_card_use_the_local_components():
                 && !row.querySelector('[data-peer-action]'); })()"""
         )
 
+        # The right edge reads copy, role edit, pin; the pin is the last key.
+        assert cdp.eval(
+            """(() => { const row = [...document.querySelectorAll('.agent.peer-agent')]
+                .find(item => item.getAttribute('data-peer-machine-id') === 'inst-remote');
+              const keys = [...row.querySelector('.crow1').querySelectorAll('.name-copy,.roster-edit-toggle,.pin-toggle')]
+                .map(button => ['name-copy','roster-edit-toggle','pin-toggle'].find(name => button.classList.contains(name)));
+              return keys.join(',') === 'name-copy,roster-edit-toggle,pin-toggle'
+                && row.querySelector('.crow1').lastElementChild.classList.contains('pin-toggle'); })()"""
+        )
+
         # At a narrow rail the role still stays on one line in both rows.
         cdp.eval("document.querySelector('.grid').style.setProperty('--roster-width','260px')")
         time.sleep(0.4)

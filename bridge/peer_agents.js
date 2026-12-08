@@ -1471,6 +1471,8 @@
       if(event && typeof event.stopPropagation === 'function') event.stopPropagation();
       toggleRemotePin(agent, opts);
     });
+    // Same row as the machine tag, so the pin and the tag share a centre.
+    crow.appendChild(pinButton);
 
     var bulkCheck = el(doc, 'span', 'bulk-check');
     setAttr(bulkCheck, 'aria-hidden', 'true');
@@ -1478,7 +1480,6 @@
     row.appendChild(body);
     row.appendChild(dot);
     row.appendChild(bulkCheck);
-    row.appendChild(pinButton);
     root.OC?.peer?.bindRosterRoleEditor?.(row, agent, displayName);
     if(root && root.OC && root.OC.peer && typeof root.OC.peer.bindPeerAgentDetail === 'function'){
       root.OC.peer.bindPeerAgentDetail(row, peerDetailModel(agent, presence, displayName, displayModel, ctxPct));

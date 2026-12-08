@@ -215,8 +215,10 @@ html[data-color-theme="light"] .conversation-diff-remove{color:#9b2d2d}
   .split-pane-headers .split-cell-head{padding:5px 2px;gap:0}
   .split-pane-headers .split-cell-label{gap:2px}
   .pane-heading{gap:2px;min-width:32px}
-  .pane-provider{flex-basis:14px;width:14px}
-  .pane-provider .provider-logo,.pane-provider svg{width:14px;height:14px}
+  .pane-avatar{flex-basis:14px;width:14px;height:14px}
+  .pane-avatar > .conversation-avatar.medal{width:14px;height:14px}
+  .pane-avatar .provider-badge{right:-2px;bottom:-2px;width:9px;height:9px}
+  .pane-avatar .provider-badge .provider-logo{height:6px;max-width:7px}
   .split-cell-actions{gap:1px}
   .split-cell-actions .oc-tray{padding:0;gap:1px;border:0;background:transparent;box-shadow:none}
   .split-cell-actions .oc-btn{--oc-size:20px;--oc-icon:12px;--oc-radius:5px}

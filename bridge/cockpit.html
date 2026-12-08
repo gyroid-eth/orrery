@@ -457,21 +457,20 @@
     }
   }
   .agent .pill.eng{display:none}
+  /* The right-edge circle duplicated the portrait ring and sat off the name
+     row. Its state stays in the accessibility tree and the ring carries
+     asks/stalls visually; the always-visible pin takes the edge instead. */
   .agent-status{
-    position:absolute;right:11px;top:50%;translate:0 -50%;width:7px;height:7px;border-radius:50%;
-    border:1px solid var(--ink-dim);
+    position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
+    clip:rect(0 0 0 0);white-space:nowrap;border:0;
   }
-  .agent.working .agent-status{background:var(--ink-dim)}
-  .agent .agent-status[data-pending-action]{border-color:var(--amber);background:var(--amber)}
-  .agent.ask .agent-status,.agent.question .agent-status{
-    background:var(--theme-status-alert,#ff6a5d);border-color:var(--theme-status-alert,#ff6a5d)
-  }
-  .agent.stalled .agent-status{background:var(--amber);border-color:var(--amber)}
-  .agent:not(.pinned):is(:hover,:focus-within) .agent-status,.agent.pinned .agent-status,
-  .roster.select-mode .agent-status{opacity:0}
-  .agent .crow1{align-items:center;gap:2px;margin-inline-end:-10px}
+  .agent:is(.ask,.question) > .medal .ring{border-color:var(--theme-status-alert,#ff6a5d)}
+  .agent.stalled > .medal .ring{border-color:var(--amber)}
+  .agent.peer-agent:is(.ask,.question) > .medal .ring{border-color:var(--theme-status-alert,#ff6a5d)}
+  .agent.peer-agent.stalled > .medal .ring{border-color:var(--amber)}
+  .agent .crow1{position:relative;align-items:center;gap:2px;margin-inline-end:-10px}
   .agent .roster-fold{--oc-size:18px}
-  .agent .name-copy{--oc-size:18px;flex:none}
+  .agent .name-copy{--oc-size:18px;position:absolute;right:42px;top:50%;translate:0 -50%;margin:0}
   .roster-fold{
     display:inline-flex;align-items:center;justify-content:center;flex:none;
     min-width:18px;min-height:24px;padding:0 2px;border:0;border-radius:4px;
@@ -513,14 +512,17 @@
   .agent-detail-effort .effort-compact-word{color:var(--ink);font:12px var(--rail-sans);min-width:38px}
   .agent-detail-decode.is-idle{color:var(--ink-dim)}
 
+  /* Always present so pinning is discoverable; the diagonal push-pin outline
+     becomes solid once pinned. It sits in the name row, so its vertical
+     centre matches the machine tag beside the name. */
   .pin-toggle{
-    position:absolute;right:0;top:50%;translate:0 -50%;width:24px;height:24px;display:grid;place-items:center;
+    flex:0 0 16px;width:16px;height:16px;display:grid;place-items:center;
     padding:0;border:0;border-radius:5px;background:transparent;color:var(--ink-faint);
-    opacity:0;cursor:pointer;transition:opacity .16s,background .16s,color .16s;
+    cursor:pointer;transition:background .16s,color .16s;
   }
   .pin-toggle svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round}
-  .agent:hover .pin-toggle,.agent:focus-within .pin-toggle{opacity:1;background:rgb(var(--theme-ink-rgb) / .06);color:var(--ink);outline:none}
-  .agent.pinned .pin-toggle{opacity:1;color:var(--ink)}
+  .agent:hover .pin-toggle,.agent:focus-within .pin-toggle{background:rgb(var(--theme-ink-rgb) / .06);color:var(--ink);outline:none}
+  .agent.pinned .pin-toggle{color:var(--ink)}
   .agent.pinned .pin-toggle svg{fill:currentColor}
   .agent.pinned-boundary{margin-bottom:9px}
   .agent.pinned-boundary::after{
@@ -534,7 +536,7 @@
   .agent:hover .name-copy,.name-copy:focus-visible{opacity:1}
   .name-copy:hover,.name-copy:focus-visible{background:rgb(var(--theme-ink-rgb) / .06);color:var(--ink);outline:none}
   .roster.select-mode .name-copy{display:none}
-  .roster-edit-toggle{align-self:center;flex:none;width:18px;height:18px;display:grid;place-items:center;padding:0;
+  .roster-edit-toggle{align-self:center;flex:none;margin-inline-start:auto;width:18px;height:18px;display:grid;place-items:center;padding:0;
     border:0;border-radius:4px;background:transparent;color:var(--ink-dim);opacity:0;cursor:pointer}
   .roster-edit-toggle svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round}
   .agent:hover .roster-edit-toggle,.roster-edit-toggle:focus-visible{opacity:1}
@@ -958,12 +960,15 @@
      the tab. Active pane state moves onto the label (amber underline). */
   .session-group.solo .session-panes{display:none}
   .session-label.active-session{color:var(--ink);background:var(--panel);border-color:var(--hair);box-shadow:0 -1px 0 var(--amber)}
-  .session-ava{width:16px;height:16px;border-radius:50%;align-self:center;
-    margin-right:1px;background:#24282f}
-  .session-ava-ini{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;align-self:center;
-    margin-right:1px;background:#24282f;color:var(--ink,#ece5d6);font-family:var(--serif);font-size:10px;font-weight:600;line-height:1;
-    border:1px solid var(--hair);flex:none}
-  .session-ava-ini[hidden]{display:none}
+  /* The tab portrait is the same medallion + provider mark as the roster,
+     Mini Graph and Mail cards; only its slot is tab-sized. */
+  .session-avatar{display:inline-flex;align-items:center;justify-content:center;flex:0 0 18px;
+    width:18px;height:18px;margin-right:1px}
+  .session-avatar > .conversation-avatar.medal{width:18px;height:18px;margin:0}
+  .session-avatar .face{font-size:9px;box-shadow:0 0 0 1px var(--hair)}
+  .session-avatar .provider-badge{right:-3px;bottom:-3px;width:11px;height:11px;border-width:1px}
+  .session-avatar .provider-badge .provider-logo{height:7px;max-width:8px}
+  .session-avatar .pill.eng{display:none}
   .session-panes .empty{padding:0 5px 5px;align-self:center}
   .session-group[data-pending-action] .session-panes .empty{display:none!important}
   .tab{
@@ -1044,16 +1049,19 @@
     background:rgba(10,12,16,.7)}
   .scr-head .name{font-family:var(--serif);font-size:14px;color:var(--ink)}
   .pane-heading{display:flex;align-items:center;gap:6px;flex:1;min-width:0;overflow:hidden}
-  .pane-heading-copy{display:flex;align-items:baseline;gap:6px;flex:1;min-width:16px;overflow:hidden}
+  .pane-heading-copy{display:flex;align-items:center;gap:6px;flex:1;min-width:16px;overflow:hidden}
   .pane-heading-copy .name,.split-pane-headers .split-cell-label .pane-heading-copy .scl-name{flex:0 0 auto;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .pane-model{flex:0 1 auto;min-width:0;max-width:24ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-dim);font:12px var(--mono);letter-spacing:normal}
   .pane-model::before{content:'·';margin-right:6px;color:var(--ink-faint)}
-  .pane-provider{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:0 0 16px;width:16px;height:18px;color:var(--ink);opacity:.9}
-  .pane-provider .provider-logo{width:16px;height:16px;object-fit:contain;border:0;border-radius:0;background:none}
-  .pane-provider svg{position:absolute;inset:1px 0;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5}
-  .pane-provider.is-working{animation:pane-provider-breathe 3.2s ease-in-out infinite;will-change:opacity}
+  .pane-avatar{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:0 0 16px;width:16px;height:16px}
+  .pane-avatar > .conversation-avatar.medal{width:16px;height:16px;margin:0}
+  .pane-avatar .face{font-size:8px;box-shadow:0 0 0 1px var(--hair)}
+  .pane-avatar .provider-badge{right:-3px;bottom:-2px;width:10px;height:10px;border-width:1px}
+  .pane-avatar .provider-badge .provider-logo{height:6px;max-width:7px}
+  .pane-avatar .pill.eng{display:none}
+  .pane-avatar.is-working{animation:pane-provider-breathe 3.2s ease-in-out infinite;will-change:opacity}
   @keyframes pane-provider-breathe{0%,100%{opacity:1}50%{opacity:.45}}
-  @media(prefers-reduced-motion:reduce){.pane-provider.is-working{animation:none}}
+  @media(prefers-reduced-motion:reduce){.pane-avatar.is-working{animation:none}}
   .scr-head .path{flex:1;min-width:0;color:var(--ink-faint);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .scr-head .badge{
     display:inline-flex;align-items:center;gap:5px;flex:0 0 auto;margin-right:auto;
@@ -2163,7 +2171,7 @@
       <div class="screen">
         <div class="glassglow"></div>
         <div class="scr-head">
-          <span class="pane-heading"><span class="pane-provider" role="img" aria-label="Agent · offline" title="Agent · offline"><svg viewBox="0 0 100 100" aria-hidden="true"><polygon points="50,4 90,27 90,73 50,96 10,73 10,27"/></svg></span><span class="pane-heading-copy"><span class="name" id="scrName">—</span><span class="peer-header-machine" id="scrMachine" hidden></span><span class="pane-model" hidden></span></span></span>
+          <span class="pane-heading"><span class="pane-avatar" role="img" aria-label="Agent · offline" title="Agent · offline"></span><span class="pane-heading-copy"><span class="name" id="scrName">—</span><span class="peer-header-machine" id="scrMachine" hidden></span><span class="pane-model" hidden></span></span></span>
           <span class="badge off" id="scrBadge" role="status" aria-live="polite" aria-atomic="true">offline</span>
           <span class="path" id="scrPath"></span>
           <span class="oc-tray oc-tray--m" id="readerHeaderTray" data-tray-select="independent" role="group" aria-label="Pane controls">
@@ -4391,13 +4399,17 @@ function refreshSessionGroup(session){
   // the session name; show pane tabs only when a session really has many.
   group.el.classList.toggle('solo',count===1);
 }
+function paintSessionTabAvatar(group,session){
+  if(!group?.avatar)return;
+  const current=group.avatar.querySelector('.conversation-avatar');
+  const avatar=conversationAvatar(session,'',current);
+  if(avatar&&avatar!==current)group.avatar.replaceChildren(avatar);
+}
 function ensureSessionGroup(session){
   let group=sessionGroups.get(session);if(group)return group;
   const el=document.createElement('div');el.className='session-group';el.dataset.session=session;
   const label=document.createElement('div');label.className='session-label';
-  const ava=document.createElement('img');ava.className='session-ava';ava.alt='';
-  ava.onerror=()=>{ava.style.display='none';ava.hidden=true;ava.removeAttribute('src');};
-  ava.src='/telemetry/portrait?v=3&name='+encodeURIComponent(session);
+  const ava=document.createElement('span');ava.className='session-avatar';
   const name=document.createElement('span');name.className='session-name';name.textContent=session;
   const splitMark=document.createElement('span');splitMark.className='split-mark';splitMark.textContent='⊞';
   const state=document.createElement('span');state.className='session-state';state.textContent='…';
@@ -4419,15 +4431,24 @@ function ensureSessionGroup(session){
   const paneTabs=document.createElement('div');paneTabs.className='session-panes';
   const empty=document.createElement('span');empty.className='empty';empty.textContent='waiting…';paneTabs.appendChild(empty);
   el.append(label,paneTabs);tabsEl.appendChild(el);
-  group={el,label,state,detach,paneTabs,empty,splitMark};sessionGroups.set(session,group);
+  group={el,label,state,detach,paneTabs,empty,splitMark,avatar:ava};sessionGroups.set(session,group);
+  paintSessionTabAvatar(group,session);
   refreshSplitDecorations();return group;
 }
 function paintSessionAction(group,session){
   const action=pendingAgentAction(session);
   const connection=group.connectionState||'connecting';
   group.el.toggleAttribute('data-pending-action',Boolean(action));
-  setText(group.state,action||({connecting:'…',live:'live',error:'error',closed:'closed'})[connection]||'');
-  setTitle(group.state,action?`${action} ${OrreryDemo.mask(session)}…`:'');
+  // "live" is the normal state and the avatar already carries identity; only
+  // a state that needs attention keeps a visible word. The accessible name
+  // still says live, and the tab title keeps it for hover.
+  const status=action||({connecting:'…',error:'error',closed:'closed',offline:'offline'})[connection]||'';
+  setText(group.state,status);
+  setHidden(group.state,!status);
+  setTitle(group.state,action?`${action} ${OrreryDemo.mask(session)}…`:connection);
+  setAttr(group.state,'aria-label',action?`${action} ${OrreryDemo.mask(session)}`:connection);
+  const accessible=action?`${action} ${OrreryDemo.mask(session)}`:`${OrreryDemo.mask(session)} · ${connection}`;
+  setAttr(group.label,'aria-label',accessible);setTitle(group.label,accessible);
 }
 function removeSessionGroup(session){
   closedByBackend.delete(session);
@@ -5242,7 +5263,7 @@ function ensureSplitCell(session){
   close.innerHTML=window.OrreryIcons?.markup('close')||'';close.title=`close ${session} pane`;
   close.setAttribute('aria-label',`Close ${session} pane`);
   const heading=document.createElement('span');heading.className='pane-heading';
-  const logo=document.createElement('span');logo.className='pane-provider';logo.setAttribute('role','img');
+  const logo=document.createElement('span');logo.className='pane-avatar';logo.setAttribute('role','img');
   const copy=document.createElement('span');copy.className='pane-heading-copy';
   const model=document.createElement('span');model.className='pane-model';model.hidden=true;
   copy.append(lname,model);heading.append(logo,copy);label.append(heading,lrole);
@@ -7943,16 +7964,24 @@ function conversationPeerAvatar(name,existingOrModel=null,maybeExisting=null,may
 function paintPaneHeading(heading,session,status,active=false){
   if(!heading)return;
   const remote=remoteTabs.get(session);
-  const agent=remote?remote.agent:currentAgentNamed(session),logo=heading.querySelector('.pane-provider'),model=heading.querySelector('.pane-model');
-  const {provider,local}=paintProviderLogo(logo,agent);
-  const working=Boolean(active&&agent&&agent.running===true&&agent.act_state==='work');
-  logo.classList.toggle('is-working',working);
-  const state=agent&&agent.running===true?agent.act_state:null;
-  const activity=state==='work'?'Working':state==='ask'||state==='question'?'Waiting for you':state==='wait'?'Waiting':state==='stalled'?(agent.stall_reason||'Stalled'):'';
-  logo.title=logo.ariaLabel=[provider?provider.label:'Agent',local?'Local':'',activity,status].filter(Boolean).join(' · ');
+  const agent=remote?remote.agent:currentAgentNamed(session);
+  const model=heading.querySelector('.pane-model'),slot=heading.querySelector('.pane-avatar');
+  if(slot){
+    const current=slot.querySelector('.conversation-avatar');
+    const avatar=conversationAvatar(session||'', '', current);
+    if(avatar&&avatar!==current)slot.replaceChildren(avatar);
+    const {provider,local}=providerPresentation(agent||{});
+    const working=Boolean(active&&agent&&agent.running===true&&agent.act_state==='work');
+    slot.classList.toggle('is-working',working);
+    const state=agent&&agent.running===true?agent.act_state:null;
+    const activity=state==='work'?'Working':state==='ask'||state==='question'?'Waiting for you':state==='wait'?'Waiting':state==='stalled'?(agent.stall_reason||'Stalled'):'';
+    slot.title=slot.ariaLabel=[provider?provider.label:'Agent',local?'Local':'',activity,status].filter(Boolean).join(' · ');
+    slot.setAttribute('role','img');
+  }
   const label=paneHeadingModel(agent);model.hidden=!label.text;model.textContent=label.text;model.title=label.title;
 }
 function refreshPaneHeadings(){
+  sessionGroups.forEach((group,session)=>paintSessionTabAvatar(group,session));
   splitCells.forEach((cell,session)=>{
     const p=panes.get(paneIdForSession(session));
     paintPaneHeading(cell._heading,session,p?(p.meta.active?'active':'live'):'connecting',Boolean(p&&p.meta.active));
@@ -9786,7 +9815,7 @@ function tileFor(a){
         <div class="face"><span class="ini"></span><img alt="" referrerpolicy="no-referrer"></div><span class="provider-badge" hidden><img class="provider-logo" alt=""></span></div>
       <span class="pill eng" hidden></span>
       <div class="cbody">
-        <div class="crow1"><span class="cname"></span><button class="oc-btn oc-btn--quiet oc-btn--s roster-fold" type="button" aria-label="Expand agent" title="Expand agent" hidden>${window.OrreryIcons?.markup('chevron-right')||''}<span class="roster-fold-count" aria-hidden="true"></span></button><button class="oc-btn oc-btn--quiet oc-btn--s name-copy" type="button" aria-label="Copy name" title="Copy name">${window.OrreryIcons?.markup('copy')||''}</button></div>
+        <div class="crow1"><span class="cname"></span><button class="oc-btn oc-btn--quiet oc-btn--s roster-fold" type="button" aria-label="Expand agent" title="Expand agent" hidden>${window.OrreryIcons?.markup('chevron-right')||''}<span class="roster-fold-count" aria-hidden="true"></span></button><button class="oc-btn oc-btn--quiet oc-btn--s name-copy" type="button" aria-label="Copy name" title="Copy name">${window.OrreryIcons?.markup('copy')||''}</button><button class="oc-btn oc-btn--quiet oc-btn--s pin-toggle" type="button" aria-pressed="false" aria-label="Pin agent" title="Pin agent">${window.OrreryIcons?.markup('pin')||''}</button></div>
         <span class="roster-role" hidden></span>
         <span class="roster-stall" hidden>STALLED</span>
         <span class="roster-runtime" hidden><span class="roster-model" hidden></span>
@@ -9796,7 +9825,6 @@ function tileFor(a){
         </span>
       </div>
       <span class="agent-status" role="img"></span>
-      <button class="oc-btn oc-btn--quiet oc-btn--s pin-toggle" type="button" aria-pressed="false" aria-label="Pin agent" title="Pin agent">${window.OrreryIcons?.markup('pin')||''}</button>
       <span class="bulk-check" aria-hidden="true"></span>`;
     el.onclick=event=>handleRosterTileClick(a.name,event);
     el.dataset.agent=a.name;
@@ -11780,11 +11808,21 @@ function paintRemoteTabDecoration(tab){
       if(nEl)setText(nEl,OrreryDemo.mask(tab.machineName));
       group.machineBadge.title=OrreryDemo.mask(tab.machineName);
     }
+    paintSessionTabAvatar(group,tab.key);
     const st=tab.relayError?'error':tab.machineOffline?'offline':'remote';
     group.el.classList.toggle('live',st==='remote');
     group.connectionState=st;
-    setText(group.state,st);
-    setTitle(group.state,tab.relayNotice||'');
+    // The machine badge says this is another machine; "remote" is the normal
+    // state and stays in the accessible name instead of taking tab width.
+    const statusText=st==='error'?'error':st==='offline'?'offline':'';
+    setText(group.state,statusText);
+    setHidden(group.state,!statusText);
+    const statusLabel=tab.relayNotice||st;
+    setTitle(group.state,statusLabel);
+    setAttr(group.state,'aria-label',statusLabel);
+    const accessible=`${OrreryDemo.mask(tab.name)} on ${OrreryDemo.mask(tab.machineName)} · ${st}`;
+    setAttr(group.label,'aria-label',tab.relayNotice||accessible);
+    setTitle(group.label,tab.relayNotice||accessible);
   }
   const status=tab.relayError?'error':tab.machineOffline?'offline':'remote';
   const cell=splitCells.get(tab.key);
@@ -11818,10 +11856,12 @@ function paintRemoteHead(tab){
     scrMachine.hidden=false;
   }
   const st=tab.relayError?'error':tab.machineOffline?'offline':'remote';
-  scrBadge.textContent=st;
+  // The machine badge and the portrait's accessible name already say "another
+  // machine"; only a state that needs attention keeps visible text.
+  const statusText=st==='error'?'error':st==='offline'?'offline':'';
+  scrBadge.textContent=statusText;
   scrBadge.className='badge '+(st==='remote'?'live':'off');
-  if(tab.relayNotice){scrBadge.title=tab.relayNotice;scrBadge.setAttribute('aria-label',tab.relayNotice);}
-  else{scrBadge.removeAttribute('title');scrBadge.removeAttribute('aria-label');}
+  scrBadge.title=scrBadge.ariaLabel=tab.relayNotice||st;
   paintPaneHeading(scrName.closest('.pane-heading'),tab.key,st,false);
   paintClaimToggle();paintGhosttyAction();
   if(sessChip)sessChip.textContent=tab.key;
@@ -11836,17 +11876,8 @@ function ensureRemoteSessionGroup(tab){
   el.dataset.peerMachine=tab.machine;
   const label=document.createElement('div');
   label.className='session-label';
-  const ava=document.createElement('img');
-  ava.className='session-ava';ava.alt='';
-  ava.referrerPolicy='no-referrer';
-  const avaIni=document.createElement('span');
-  avaIni.className='session-ava-ini';avaIni.setAttribute('aria-hidden','true');
-  avaIni.textContent=(String(tab.name||'')[0]||'?').toUpperCase();
-  avaIni.hidden=true;
-  ava.onload=()=>{if(ava.style)ava.style.display='';avaIni.hidden=true;};
-  applyPortraitSource(ava,remotePortraitUrl(tab),localPortraitUrl(tab.name,{v:4,hi:true}),{
-    onHide:()=>{avaIni.hidden=false;},
-  });
+  const ava=document.createElement('span');
+  ava.className='session-avatar';
   const name=document.createElement('span');
   name.className='session-name';name.textContent=OrreryDemo.mask(tab.name);
   const machineBadge=document.createElement('span');
@@ -11855,9 +11886,9 @@ function ensureRemoteSessionGroup(tab){
   const mName=document.createElement('span');mName.className='peer-tab-machine-name';mName.textContent=OrreryDemo.mask(tab.machineName);
   machineBadge.append(mGlyph,mName);
   const splitMark=document.createElement('span');splitMark.className='split-mark';splitMark.textContent='⊞';
-  const state=document.createElement('span');state.className='session-state';state.textContent='remote';
+  const state=document.createElement('span');state.className='session-state';state.hidden=true;
   const detach=document.createElement('span');detach.className='detach';detach.textContent='×';detach.title='close remote tab';
-  label.append(ava,avaIni,name,machineBadge,splitMark,state,detach);
+  label.append(ava,name,machineBadge,splitMark,state,detach);
   label.addEventListener('click',event=>{
     if(event.target===detach){event.stopPropagation();closeRemoteTab(tab.key);return;}
     if(isSplitToggle(event)){event.preventDefault();toggleSplitSession(tab.key,{forceFocus:true});return;}
@@ -11867,8 +11898,9 @@ function ensureRemoteSessionGroup(tab){
   const empty=document.createElement('span');empty.className='empty';paneTabs.appendChild(empty);
   el.append(label,paneTabs);
   tabsEl.appendChild(el);
-  group={el,label,state,detach,paneTabs,empty,splitMark,machineBadge,remote:true};
+  group={el,label,state,detach,paneTabs,empty,splitMark,machineBadge,avatar:ava,remote:true};
   sessionGroups.set(tab.key,group);
+  paintSessionTabAvatar(group,tab.key);
   paintRemoteTabDecoration(tab);
   refreshSplitDecorations();
   return group;

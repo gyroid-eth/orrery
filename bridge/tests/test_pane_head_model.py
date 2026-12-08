@@ -36,16 +36,20 @@ def test_provider_marks_use_the_existing_maker_resolution(cockpit, layout, theme
     ]
     for provider, model, raw, asset in cases:
         paint(js, dict(provider=provider, program='custom-cli', model=model, model_raw=raw, running=True, act_state='wait'))
-        assert js("!!modelHead.querySelector('.pane-provider')")
+        assert js("!!modelHead.querySelector('.pane-avatar')")
         if asset:
-            wait("modelHead.querySelector('.pane-provider img')?.naturalWidth>0")
-            assert js("modelHead.querySelector('.pane-provider img').getAttribute('src')") == 'cockpit-assets/'+asset+'.svg'
-            assert js("(()=>{const s=getComputedStyle(modelHead.querySelector('.pane-provider img'));return s.backgroundColor==='rgba(0, 0, 0, 0)'&&s.borderTopWidth==='0px'&&s.borderRadius==='0px'})()")
+            wait("modelHead.querySelector('.pane-avatar .provider-badge .provider-logo')?.naturalWidth>0")
+            assert js("modelHead.querySelector('.pane-avatar .provider-badge .provider-logo').getAttribute('src')") == 'cockpit-assets/'+asset+'.svg'
+            assert js("(()=>{const s=getComputedStyle(modelHead.querySelector('.pane-avatar .provider-badge .provider-logo'));return s.backgroundColor==='rgba(0, 0, 0, 0)'&&s.borderTopWidth==='0px'&&s.borderRadius==='0px'})()")
         else:
-            assert js("!modelHead.querySelector('.pane-provider img')&&!!modelHead.querySelector('.pane-provider svg')")
-        assert 'active' in js("modelHead.querySelector('.pane-provider').getAttribute('aria-label')")
-        assert js("modelHead.querySelector('.pane-provider').title").endswith('active')
-        assert js("modelHead.querySelector('.pane-provider').getAttribute('role')") == 'img'
+            assert js("!modelHead.querySelector('.pane-avatar .provider-badge .provider-logo')?.getAttribute('src')")
+            if provider == 'local':
+                assert js("!!modelHead.querySelector('.pane-avatar .provider-badge svg')")
+            else:
+                assert js("modelHead.querySelector('.pane-avatar .provider-badge').hidden")
+        assert 'active' in js("modelHead.querySelector('.pane-avatar').getAttribute('aria-label')")
+        assert js("modelHead.querySelector('.pane-avatar').title").endswith('active')
+        assert js("modelHead.querySelector('.pane-avatar').getAttribute('role')") == 'img'
         assert js("modelHead.querySelector('.pane-model').textContent") == model
 
 
@@ -71,14 +75,14 @@ def test_only_active_work_pulses_and_reduced_motion_stops_it(cockpit, layout):
     js, _, client = prepare(cockpit, layout)
     for active, running, state, animated in [(True,True,'work',True),(True,True,'wait',False),(True,True,'question',False),(True,True,'ask',False),(False,True,'work',False),(True,False,'work',False),(True,True,None,False)]:
         paint(js, dict(provider='anthropic', model='Opus 5.5', model_raw='claude-opus-5-5', running=running, act_state=state), active)
-        assert js("getComputedStyle(modelHead.querySelector('.pane-provider')).animationName!=='none'") == animated
-        assert ('active' if active else 'live') in js("modelHead.querySelector('.pane-provider').getAttribute('aria-label')")
+        assert js("getComputedStyle(modelHead.querySelector('.pane-avatar')).animationName!=='none'") == animated
+        assert ('active' if active else 'live') in js("modelHead.querySelector('.pane-avatar').getAttribute('aria-label')")
         status = js("(()=>{const s=modelHead.querySelector('.split-cell-status,.badge');return {text:s.textContent,dot:getComputedStyle(s,'::before').content,width:s.getBoundingClientRect().width}})()")
         assert status['text']=='' and status['dot'] in ['none','normal'] and status['width']==0
     paint(js, dict(running=True, act_state='work'))
     client.call('Emulation.setEmulatedMedia', features=[dict(name='prefers-reduced-motion',value='reduce')])
-    assert js("getComputedStyle(modelHead.querySelector('.pane-provider')).animationName") == 'none'
-    assert js("Number(getComputedStyle(modelHead.querySelector('.pane-provider')).opacity)>=0.8")
+    assert js("getComputedStyle(modelHead.querySelector('.pane-avatar')).animationName") == 'none'
+    assert js("Number(getComputedStyle(modelHead.querySelector('.pane-avatar')).opacity)>=0.8")
 
 
 @pytest.mark.parametrize('theme', ['dark', 'light'])
@@ -94,7 +98,7 @@ def test_split_model_yields_to_the_name_and_actions_stay_hittable(cockpit, theme
             wait("document.querySelector('.split-cell[data-session=ReviewFixture] .conversation-text')!==null")
             js("modelHead.querySelector('.conversation-expand').click()")
             wait_reading_layout(js)
-        state = js("""(()=>{const h=modelHead.getBoundingClientRect(),name=modelHead.querySelector('.scl-name'),model=modelHead.querySelector('.pane-model'),logo=modelHead.querySelector('.pane-provider'),n=name.getBoundingClientRect(),m=model.getBoundingClientRect(),l=logo.getBoundingClientRect();return {font:parseFloat(getComputedStyle(model).fontSize),nameFont:parseFloat(getComputedStyle(name).fontSize),nameWidth:n.width,nameFull:name.scrollWidth,modelWidth:m.width,modelFull:model.scrollWidth,logoWidth:l.width,logoLeft:l.left,nameLeft:n.left,inside:n.right<=h.right&&l.left>=h.left,actions:[...modelHead.querySelectorAll('button')].filter(b=>!b.hidden&&b.getBoundingClientRect().width).every(b=>{const r=b.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return r.left>=h.left&&r.right<=h.right&&(hit===b||b.contains(hit))})}})()""")
+        state = js("""(()=>{const h=modelHead.getBoundingClientRect(),name=modelHead.querySelector('.scl-name'),model=modelHead.querySelector('.pane-model'),logo=modelHead.querySelector('.pane-avatar'),n=name.getBoundingClientRect(),m=model.getBoundingClientRect(),l=logo.getBoundingClientRect();return {font:parseFloat(getComputedStyle(model).fontSize),nameFont:parseFloat(getComputedStyle(name).fontSize),nameWidth:n.width,nameFull:name.scrollWidth,modelWidth:m.width,modelFull:model.scrollWidth,logoWidth:l.width,logoLeft:l.left,nameLeft:n.left,inside:n.right<=h.right&&l.left>=h.left,actions:[...modelHead.querySelectorAll('button')].filter(b=>!b.hidden&&b.getBoundingClientRect().width).every(b=>{const r=b.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return r.left>=h.left&&r.right<=h.right&&(hit===b||b.contains(hit))})}})()""")
         assert 11<=state['font']<state['nameFont']
         assert state['logoWidth']>=14 and state['logoLeft']<state['nameLeft']
         assert state['nameWidth']>=16 and state['inside'] and state['actions'], state
@@ -108,11 +112,11 @@ def test_single_and_pane_window_headers_keep_controls(cockpit, theme, width):
     js, _, client = prepare(cockpit, 'single')
     client.call('Emulation.setDeviceMetricsOverride',width=width,height=844,deviceScaleFactor=1,mobile=False)
     paint(js, dict(provider='openai', model='GPT-6.1-Terra', model_raw='gpt-6.1-terra', running=True, act_state='work'))
-    assert js("!!modelHead.querySelector('.pane-provider')&&modelHead.querySelector('.pane-model').textContent==='GPT-6.1-Terra'")
+    assert js("!!modelHead.querySelector('.pane-avatar')&&modelHead.querySelector('.pane-model').textContent==='GPT-6.1-Terra'")
     js('OrreryColorTheme.setPreference('+json.dumps(theme)+')')
     for window in [False, True]:
         js('document.documentElement.classList.toggle("pane-window",'+json.dumps(window)+')')
-        assert js("(()=>{const r=modelHead.getBoundingClientRect();return [...modelHead.querySelectorAll('.pane-provider,button')].filter(b=>!b.hidden&&b.getBoundingClientRect().width).every(b=>{const a=b.getBoundingClientRect(),hit=document.elementFromPoint(a.x+a.width/2,a.y+a.height/2);return a.left>=r.left&&a.right<=r.right&&(hit===b||b.contains(hit))})})()")
+        assert js("(()=>{const r=modelHead.getBoundingClientRect();return [...modelHead.querySelectorAll('.pane-avatar,button')].filter(b=>!b.hidden&&b.getBoundingClientRect().width).every(b=>{const a=b.getBoundingClientRect(),hit=document.elementFromPoint(a.x+a.width/2,a.y+a.height/2);return a.left>=r.left&&a.right<=r.right&&(hit===b||b.contains(hit))})})()")
 
 
 @pytest.mark.parametrize('layout', ['single', 'split'])
@@ -121,7 +125,7 @@ def test_roster_poll_refreshes_identity_without_rebuilding_focused_actions(cockp
     paint(js, dict(provider='openai', model='GPT-6.1-Sol', model_raw='gpt-6.1-sol', running=True, act_state='work'))
     js("window.focusedHeaderAction=[...modelHead.querySelectorAll('button')].find(b=>b.getBoundingClientRect().width>0);focusedHeaderAction.focus();Object.assign(currentAgents.find(a=>a.name==='ReviewFixture'),{model:'GPT-6.1-Terra',model_raw:'gpt-6.1-terra',act_state:'wait'});pollAgents()")
     assert js("modelHead.querySelector('.pane-model').textContent") == 'GPT-6.1-Terra'
-    assert js("getComputedStyle(modelHead.querySelector('.pane-provider')).animationName") == 'none'
+    assert js("getComputedStyle(modelHead.querySelector('.pane-avatar')).animationName") == 'none'
     assert js('document.activeElement===focusedHeaderAction')
 
 
@@ -130,9 +134,9 @@ def test_roster_poll_refreshes_identity_without_rebuilding_focused_actions(cockp
 def test_cloud_vendor_keys_use_qwen_and_glm_marks(cockpit,layout,provider,model,asset):
     js,wait,_=prepare(cockpit,layout)
     paint(js,dict(provider=provider,program='hermes',model=model,model_raw=model.lower(),running=True,act_state='work'))
-    assert js("!!modelHead.querySelector('.pane-provider img')")
-    wait("modelHead.querySelector('.pane-provider img').naturalWidth>0")
-    assert js("modelHead.querySelector('.pane-provider img').getAttribute('src')")=='cockpit-assets/'+asset+'.svg'
+    assert js("!!modelHead.querySelector('.pane-avatar .provider-badge .provider-logo')")
+    wait("modelHead.querySelector('.pane-avatar .provider-badge .provider-logo').naturalWidth>0")
+    assert js("modelHead.querySelector('.pane-avatar .provider-badge .provider-logo').getAttribute('src')")=='cockpit-assets/'+asset+'.svg'
 
 
 @pytest.mark.parametrize('layout', ['single','split'])
@@ -141,9 +145,9 @@ def test_stopped_agent_drops_current_activity_labels(cockpit,layout):
     for state in ['work','question','wait']:
         paint(js,dict(provider='anthropic',running=False,act_state=state))
         for attr in ['title','aria-label']:
-            label=js("modelHead.querySelector('.pane-provider').getAttribute("+json.dumps(attr)+")")
+            label=js("modelHead.querySelector('.pane-avatar').getAttribute("+json.dumps(attr)+")")
             assert 'Working' not in label and 'Waiting' not in label,label
-        assert js("getComputedStyle(modelHead.querySelector('.pane-provider')).animationName")=='none'
+        assert js("getComputedStyle(modelHead.querySelector('.pane-avatar')).animationName")=='none'
 
 
 def test_roster_uses_display_model_and_keeps_raw_title_and_context(cockpit):
@@ -182,13 +186,13 @@ def test_pending_session_keeps_its_identity_after_roster_poll(cockpit, previous)
       {name:'PendingFixture',program:'claude-code',provider:'anthropic',model:'Opus 5.5',model_raw:'claude-opus-5-5',running:true,act_state:'work'});
       window.pendingIdentity=()=>({name:scrName.textContent,status:scrBadge.textContent,
         model:modelHead.querySelector('.pane-model').textContent,
-        logo:modelHead.querySelector('.pane-provider img').getAttribute('src'),
-        aria:modelHead.querySelector('.pane-provider').getAttribute('aria-label'),
-        title:modelHead.querySelector('.pane-provider').title});""")
+        logo:modelHead.querySelector('.pane-avatar .provider-badge .provider-logo').getAttribute('src'),
+        aria:modelHead.querySelector('.pane-avatar').getAttribute('aria-label'),
+        title:modelHead.querySelector('.pane-avatar').title});""")
     if previous=='window':
         js("focusPaneWindow=()=>true;paneWindows.set('PreviousFixture',{kind:'window',win:{closed:false}})")
     js("jumpToSessionTarget('PreviousFixture');availableSessions.set('PendingFixture',{name:'PendingFixture'});toggleSplitSession('PendingFixture')")
-    wait("modelHead.querySelector('.pane-provider img').naturalWidth>0")
+    wait("modelHead.querySelector('.pane-avatar .provider-badge .provider-logo').naturalWidth>0")
     before=js('pendingIdentity()')
     assert before['name']=='PendingFixture' and before['status']=='connecting'
     assert before['model']=='Opus 5.5' and before['logo']=='cockpit-assets/anthropic.svg'

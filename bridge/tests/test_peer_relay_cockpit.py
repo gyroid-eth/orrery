@@ -840,7 +840,9 @@ def test_cockpit_e2e_remote_tab_reader_terminal_commit_steer_attachments_and_off
               await new Promise(r => setTimeout(r, 500));
               const tab = document.querySelector('.session-group[data-session="Alpha@host-b"]');
               const tabBadge = tab ? tab.querySelector('.peer-tab-machine')?.textContent : null;
-              const tabAva = tab ? tab.querySelector('.session-ava')?.getAttribute('src') : null;
+              const tabAva = tab ? tab.querySelector('.session-avatar .face img')?.getAttribute('src') : null;
+              const tabState = tab ? tab.querySelector('.session-state') : null;
+              const tabLabel = tab ? tab.querySelector('.session-label') : null;
               const promptAva = document.getElementById('promptAva')?.getAttribute('src');
               const scrName = document.getElementById('scrName')?.textContent;
               const scrMachine = document.getElementById('scrMachine');
@@ -852,6 +854,9 @@ def test_cockpit_e2e_remote_tab_reader_terminal_commit_steer_attachments_and_off
                 tabKey: tab?.dataset.session,
                 tabBadge,
                 tabAva,
+                tabStateText: tabState?.textContent,
+                tabStateTitle: tabState?.title,
+                tabVisibleText: tabLabel?.innerText || '',
                 promptAva,
                 speakerAva,
                 tabActive: tab?.querySelector('.session-label')?.classList.contains('active-session'),
@@ -867,6 +872,9 @@ def test_cockpit_e2e_remote_tab_reader_terminal_commit_steer_attachments_and_off
         assert state["tabKey"] == "Alpha@host-b"
         assert "host-b" in (state["tabBadge"] or "")
         assert state["tabAva"] == "/telemetry/peer-relay/host-b/view/portrait?name=Alpha"
+        assert state["tabStateText"] == ""
+        assert state["tabStateTitle"] == "remote"
+        assert "remote" not in state["tabVisibleText"].lower() and "live" not in state["tabVisibleText"].lower()
         assert state["promptAva"] == "/telemetry/peer-relay/host-b/view/portrait?name=Alpha"
         assert state["speakerAva"] == "/telemetry/peer-relay/host-b/view/portrait?name=Alpha"
         assert state["tabActive"] is True
@@ -908,7 +916,7 @@ def test_cockpit_e2e_remote_tab_reader_terminal_commit_steer_attachments_and_off
               await new Promise(r => setTimeout(r, 400));
               const afterPinned = window.OC.activeAgent();
               const betaTab = document.querySelector('.session-group[data-session="Beta@host-b"]');
-              const betaTabIni = betaTab ? betaTab.querySelector('.session-ava-ini') : null;
+              const betaTabIni = betaTab ? betaTab.querySelector('.session-avatar .face .ini') : null;
               const betaPromptIni = document.getElementById('promptAvaIni');
               const betaPromptAva = document.getElementById('promptAva');
               const fallbackState = {
