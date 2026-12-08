@@ -9210,6 +9210,9 @@ async function loadDesktopNotify(name){
 }
 function agentDetailNotify(detail){
   if(!detail.desktopNotify||!desktopNotificationAPI())return '';
+  // Without a generation Telemetry does not publish the capability at all.
+  // Hide the whole section instead of telling the user to update Telemetry.
+  if(desktopNotifyGeneration===null)return '';
   const state=desktopNotifySettings.get(detail.name);
   const supported=desktopNotifySupported();
   const status=supported?(state?.error||(state?.busy?'Loading…':''))
