@@ -127,6 +127,11 @@
     '.peer-machine-body{display:flex;flex-direction:column;gap:2px;padding-left:0;min-width:0;}',
     '.peer-machine-body[hidden]{display:none;}',
     '.agent.peer-agent.is-offline{opacity:.56;}',
+    '.agent > .bulk-check{position:absolute;right:10px;top:9px;width:17px;height:17px;border:1px solid var(--hair);border-radius:4px;background:rgba(11,13,17,.72);opacity:0;pointer-events:none;transition:opacity .18s,border-color .18s,background .18s;}',
+    '.agent > .bulk-check::after{content:"";position:absolute;left:5px;top:2px;width:4px;height:8px;border-right:2px solid var(--bg);border-bottom:2px solid var(--bg);transform:rotate(42deg);opacity:0;}',
+    '.roster.select-mode .agent:not(.bulk-ineligible) > .bulk-check{opacity:1}',
+    '.roster.select-mode .agent.bulk-selected > .bulk-check{border-color:var(--amber);background:var(--amber)}',
+    '.roster.select-mode .agent.bulk-selected > .bulk-check::after{opacity:1}',
     '.agent.peer-agent > .medal .ring{position:absolute;inset:-2px;border-radius:50%;border:1.5px solid color-mix(in srgb,var(--peer-ring-color,var(--cloud-ink,#68b6d6)) 55%,transparent);}',
     '.agent.peer-agent.sel > .medal .ring{border-color:var(--amber,#f2b65a);}',
     '.agent.peer-agent > .medal .roster-motion-ring{display:none;}',
@@ -1457,9 +1462,12 @@
       toggleRemotePin(agent, opts);
     });
 
+    var bulkCheck = el(doc, 'span', 'bulk-check');
+    setAttr(bulkCheck, 'aria-hidden', 'true');
     row.appendChild(medal);
     row.appendChild(body);
     row.appendChild(dot);
+    row.appendChild(bulkCheck);
     row.appendChild(pinButton);
     root.OC?.peer?.bindRosterRoleEditor?.(row, agent, displayName);
     if(root && root.OC && root.OC.peer && typeof root.OC.peer.bindPeerAgentDetail === 'function'){
@@ -1467,12 +1475,14 @@
     }
     row.addEventListener('click', function(event){
       if(event && event.target && typeof event.target.closest === 'function' && event.target.closest('button')) return;
+      if(root.OC?.peer?.toggleBulkPeer?.(agent, event)) return;
       root.OC?.peer?.openRemoteAgentTab?.(agent, null, event);
     });
     row.addEventListener('keydown', function(event){
       if(!event || event.target !== row) return;
       if(event.key !== 'Enter' && event.key !== ' ') return;
       if(typeof event.preventDefault === 'function') event.preventDefault();
+      if(root.OC?.peer?.toggleBulkPeer?.(agent, event)) return;
       root.OC?.peer?.openRemoteAgentTab?.(agent, null, event);
     });
     return row;

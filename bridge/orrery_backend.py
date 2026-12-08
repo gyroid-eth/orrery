@@ -356,6 +356,7 @@ PEER_RELAY_POST_TAILS = frozenset({
     "view/terminal/interrupt",
     "view/terminal/approve",
     "view/terminal/deny",
+    "view/terminal/session",
     "view/spawn",
 })
 
