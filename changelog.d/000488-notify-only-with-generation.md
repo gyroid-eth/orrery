@@ -1,0 +1,1 @@
+- telemetry が通知機能の世代（`desktop_notify_generation`）を返さないときは、agent の詳細カードに通知の欄を出さないようにしました。「Update Telemetry…」の案内も出ません。世代を返す telemetry では従来どおりです。

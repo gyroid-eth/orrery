@@ -233,6 +233,7 @@ def test_old_telemetry_skips_every_notification_poll_until_supported():
     };
     (async()=>{
       permissionApi=67;
+      updateDesktopNotifyGeneration(null);
       const name='FixtureAgent';
       await startDesktopNotify();
       for(let i=0;i<5;i++)await interval();
@@ -240,9 +241,9 @@ def test_old_telemetry_skips_every_notification_poll_until_supported():
       await saveDesktopNotify(name,'reply');
       assert.deepEqual(requests,[]);
       const card=agentDetailNotify({name,desktopNotify:true});
-      assert.match(card,/Requires Telemetry API 68/);
-      assert.doesNotMatch(card,/data-desktop-notify/);
+      assert.equal(card,'');
       permissionApi=68;
+      updateDesktopNotifyGeneration('f'.repeat(32));
       await interval();
       assert.deepEqual(requests,['/api/desktop-notify']);
       assert.equal(desktopNotifyCursor.after,55);
@@ -275,14 +276,38 @@ def test_api_68_without_notification_capability_sends_no_requests_and_recovers_o
       await saveDesktopNotify(name,'reply');
       assert.deepEqual(requests,['/api/version']);
       const card=agentDetailNotify({name,desktopNotify:true});
-      assert.match(card,/Update Telemetry to enable notifications/);
-      assert.doesNotMatch(card,/data-desktop-notify/);
+      assert.equal(card,'');
       version={api:68,desktop_notify_generation:'a'.repeat(32)};
       now+=30000;
       await interval();
       assert.deepEqual(requests,['/api/version','/api/version','/api/desktop-notify']);
       assert.equal(desktopNotifyCursor.after,23);
     })().catch(error=>{console.error(error);process.exitCode=1});
+    """, NATIVE, real_version_loader=True)
+
+
+@pytest.mark.parametrize('version,has_controls', [
+    ({'api': 68}, False),
+    ({'api': 68, 'desktop_notify_generation': 'a' * 32}, True),
+])
+def test_notify_section_is_present_only_when_version_has_a_generation(version, has_controls):
+    payload = json.dumps(version)
+    run_js(f"""
+    const version={payload};
+    global.fetch=async url=>{{
+      assert.equal(url,'/api/version');
+      return {{ok:true,json:async()=>version}};
+    }};
+    (async()=>{{
+      await loadPermissionApi(true);
+      const card=agentDetailNotify({{name:'FixtureAgent',desktopNotify:true}});
+      if({str(has_controls).lower()}){{
+        assert.match(card,/data-desktop-notify="reply"/);
+        assert.doesNotMatch(card,/Update Telemetry/);
+      }}else{{
+        assert.equal(card,'');
+      }}
+    }})().catch(error=>{{console.error(error);process.exitCode=1}});
     """, NATIVE, real_version_loader=True)
 
 
