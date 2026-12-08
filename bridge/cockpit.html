@@ -375,6 +375,9 @@
   .header-utility:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
   .roster-head .colhead-title{white-space:nowrap;margin-right:6px}
   .roster-head .actions{min-width:0}
+  .roster-head:not(.is-open) .actions{flex:1;padding-left:6px}
+  .roster-head:not(.is-open) .actions #newAgentBtn{margin-left:auto;margin-right:0}
+  .mail-head{justify-content:flex-end;gap:8px}
   .roster-grouping[hidden]{display:none}
   .roster-head .roster-status{flex:0 1 auto;min-width:0}
 
@@ -2103,9 +2106,8 @@
   <div class="grid">
     <!-- ─── ROSTER (telemetry — demo data this slice) ─── -->
     <div class="col roster">
-      <div class="colhead roster-head" id="rosterHead">
+      <div class="colhead roster-head" id="rosterHead" aria-label="Agents">
         <div class="roster-bar">
-          <span class="colhead-title" id="rosterTitle">Agents</span>
           <span class="actions">
             <span class="tag roster-status" id="rosterTag" role="status" hidden></span>
             <span class="oc-tray oc-tray--m roster-grouping" id="rosterGrouping">
@@ -2249,8 +2251,7 @@
          aria-controls="mailRail" aria-label="Resize ORRERY Mail"
          title="Resize ORRERY Mail with arrow keys or drag. Enter or double-click to reset."></div>
     <div class="col mail" id="mailRail">
-      <div class="colhead mail-head">
-        <span>ORRERY Mail</span>
+      <div class="colhead mail-head" aria-label="ORRERY Mail">
         <span class="tag" id="mailTag" role="status" hidden></span>
         <span class="tag" id="mailStuckTag" role="status" hidden></span>
         <div class="goo-wrap" id="gooWrap">
@@ -8141,7 +8142,6 @@ const rosterBulkMessage=document.getElementById('rosterBulkMessage');
 const rosterBulkReboot=document.getElementById('rosterBulkReboot');
 const rosterBulkRebootLabel=document.getElementById('rosterBulkRebootLabel');
 const rosterHead=document.getElementById('rosterHead');
-const rosterTitle=document.getElementById('rosterTitle');
 const rosterGroupingControl=document.getElementById('rosterGrouping');
 const rosterGroupingButton=rosterGroupingControl.querySelector('[data-roster-grouping]');
 const newAgentBtn=document.getElementById('newAgentBtn');
@@ -8842,7 +8842,6 @@ function setRosterLayer(next){
   setHidden(rosterCloseBtn,rosterLayer==='normal');
   setHidden(newAgentBtn,rosterLayer!=='normal');
   setHidden(rosterGroupingControl,rosterLayer!=='normal');
-  setText(rosterTitle,search?'Find':select?'Select':'Agents');
   rosterHead.classList.toggle('is-open',rosterLayer!=='normal');
   if(rosterLayer!=='normal'&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
     (search?rosterSearch:rosterSelectLayer).animate(

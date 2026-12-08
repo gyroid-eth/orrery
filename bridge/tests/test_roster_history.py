@@ -135,7 +135,9 @@ def test_an_open_header_is_one_rounded_panel_and_hides_the_plus():
     assert "border-radius:11px" in panel
     assert "background:var(--panel-2)" in panel
     assert "setHidden(newAgentBtn,rosterLayer!=='normal')" in COCKPIT
-    assert "setText(rosterTitle,search?'Find':select?'Select':'Agents')" in COCKPIT
+    assert 'id="rosterHead" aria-label="Agents"' in COCKPIT
+    assert 'aria-label="ORRERY Mail"' in COCKPIT
+    assert "rosterTitle" not in COCKPIT
 
 
 def test_resume_posts_only_the_session_and_open_false():
