@@ -4870,6 +4870,12 @@ function viewportDistanceFromBottom(viewport){
 }
 function paintPaneBottomJump(pane){
   if(!pane||!pane.bottomJump)return;
+  if(pane._renderPaused){
+    pane.bottomJump.classList.toggle('visible',false);
+    pane.bottomJump.setAttribute('aria-hidden','true');
+    pane.bottomJump.tabIndex=-1;
+    return;
+  }
   const viewport=pane.host.querySelector('.xterm-viewport');
   const rowHeight=viewport&&pane.term.rows
     ?viewport.clientHeight/Math.max(1,pane.term.rows):16;
@@ -4951,13 +4957,80 @@ function flushQueuedPaneOutput(pane){
   pane._queuedOutput='';
   writePaneOutputImmediate(pane,{data,snapshot:false});
 }
+function isPaneCoveredByReader(p){
+  if(!p||!p.host)return false;
+  const parent=p.host.parentElement;
+  if(!parent)return false;
+  if(parent.classList.contains('split-cell')){
+    return parent.classList.contains('conversation-open')&&parent.classList.contains('conversation-full');
+  }
+  const screenEl=parent.parentElement;
+  return Boolean(screenEl&&screenEl.classList.contains('screen')&&
+    screenEl.classList.contains('conversation-open')&&screenEl.classList.contains('conversation-full'));
+}
+function installPaneRenderPauseHooks(p){
+  const core=p&&p.term&&p.term._core;
+  if(!core||p._renderPauseHooked)return;
+  const rs=core._renderService;
+  if(rs&&typeof rs.refreshRows==='function'){
+    const origRefreshRows=rs.refreshRows.bind(rs);
+    rs.refreshRows=(start,end,isRedrawOnly)=>{
+      if(p._renderPaused){p._renderNeedsFullRefresh=true;return;}
+      return origRefreshRows(start,end,isRedrawOnly);
+    };
+  }
+  const vp=core.viewport;
+  if(vp&&typeof vp.syncScrollArea==='function'){
+    const origSyncScroll=vp.syncScrollArea.bind(vp);
+    vp.syncScrollArea=(immediate)=>{
+      if(p._renderPaused){p._viewportNeedsSync=true;return;}
+      return origSyncScroll(immediate);
+    };
+  }
+  p._renderPauseHooked=true;
+}
 function syncPaneVisibilityState(p,isVisible){
   if(!p)return;
   p.host.classList.toggle('on',isVisible);
-  if(p.term&&p.term.options&&p.term.options.cursorBlink!==isVisible){
-    p.term.options.cursorBlink=isVisible;
+  const covered=isVisible&&isPaneCoveredByReader(p);
+  const wasCovered=Boolean(p._readerCovered);
+  const wasPaused=Boolean(p._renderPaused);
+  p._readerCovered=covered;
+  const activelyShown=isVisible&&!covered;
+  installPaneRenderPauseHooks(p);
+  p._renderPaused=!activelyShown;
+  if(p.term&&p.term.options&&p.term.options.cursorBlink!==activelyShown){
+    p.term.options.cursorBlink=activelyShown;
   }
-  if(isVisible&&p._queuedOutput)flushQueuedPaneOutput(p);
+  const core=p.term&&p.term._core;
+  if(!activelyShown){
+    if(core&&core.viewport&&core.viewport._refreshAnimationFrame!=null){
+      cancelAnimationFrame(core.viewport._refreshAnimationFrame);
+      core.viewport._refreshAnimationFrame=null;
+      p._viewportNeedsSync=true;
+    }
+    paintPaneBottomJump(p);
+    return;
+  }
+  if(p._queuedOutput)flushQueuedPaneOutput(p);
+  if(wasPaused||wasCovered||p._viewportNeedsSync||p._renderNeedsFullRefresh){
+    const needSync=Boolean(wasPaused||wasCovered||p._viewportNeedsSync);
+    p._viewportNeedsSync=false;
+    p._renderNeedsFullRefresh=false;
+    if(needSync&&core&&core.viewport&&typeof core.viewport.syncScrollArea==='function'){
+      try{core.viewport.syncScrollArea(true);}catch(_){}
+    }
+    try{p.term.refresh(0,p.term.rows-1);}catch(_){}
+    stickFollowHost(p);
+    paintPaneBottomJump(p);
+    if(wasCovered&&p._needsFitOnReveal){
+      p._needsFitOnReveal=false;
+      fitPane(p.meta?.paneId||p.host?.dataset?.paneId);
+    }
+  }
+}
+function syncAllPaneReaderCoverage(){
+  panes.forEach(p=>syncPaneVisibilityState(p,p.host.classList.contains('on')));
 }
 function writePaneOutputImmediate(pane,msg){
   const token=msg.snapshot?beginPaneSnapshot(pane):null;
@@ -4971,7 +5044,8 @@ function writePaneOutputImmediate(pane,msg){
       readerActivity?.observe(pane);
       if(pane._queuedOutput&&!pane._outputFlushFrame&&!pane._outputFlushTimer){
         const visible=pane.host&&pane.host.classList&&pane.host.classList.contains('on');
-        if(visible&&typeof requestAnimationFrame==='function'){
+        const nowCovered=typeof isPaneCoveredByReader==='function'&&isPaneCoveredByReader(pane);
+        if(visible&&!nowCovered&&typeof requestAnimationFrame==='function'){
           pane._outputFlushFrame=requestAnimationFrame(()=>{pane._outputFlushFrame=0;flushQueuedPaneOutput(pane);});
         }else{
           pane._outputFlushTimer=setTimeout(()=>{pane._outputFlushTimer=0;flushQueuedPaneOutput(pane);},200);
@@ -4990,7 +5064,8 @@ function writePaneOutput(pane,msg){
     pane._queuedOutput=(pane._queuedOutput||'')+(msg.data||'');
     if(!pane._outputFlushFrame&&!pane._outputFlushTimer){
       const visible=pane.host&&pane.host.classList&&pane.host.classList.contains('on');
-      if(visible){
+      const covered=typeof isPaneCoveredByReader==='function'&&isPaneCoveredByReader(pane);
+      if(visible&&!covered){
         pane._outputFlushFrame=requestAnimationFrame(()=>{pane._outputFlushFrame=0;flushQueuedPaneOutput(pane);});
       }else{
         pane._outputFlushTimer=setTimeout(()=>{pane._outputFlushTimer=0;flushQueuedPaneOutput(pane);},200);
@@ -5014,7 +5089,8 @@ function writePaneOutput(pane,msg){
       readerActivity?.observe(pane);
       if(pane._queuedOutput&&!pane._outputFlushFrame&&!pane._outputFlushTimer){
         const visible=pane.host&&pane.host.classList&&pane.host.classList.contains('on');
-        if(visible&&typeof requestAnimationFrame==='function'){
+        const nowCovered=typeof isPaneCoveredByReader==='function'&&isPaneCoveredByReader(pane);
+        if(visible&&!nowCovered&&typeof requestAnimationFrame==='function'){
           pane._outputFlushFrame=requestAnimationFrame(()=>{pane._outputFlushFrame=0;flushQueuedPaneOutput(pane);});
         }else{
           pane._outputFlushTimer=setTimeout(()=>{pane._outputFlushTimer=0;flushQueuedPaneOutput(pane);},200);
@@ -5812,6 +5888,7 @@ function createPane(session,meta,{render=true,readerOwner=Symbol()}={}){
   host.addEventListener('mouseup',()=>{markReaderScroll(paneRec);},{passive:true});
   const viewport=host.querySelector('.xterm-viewport');
   if(viewport)viewport.addEventListener('scroll',()=>{
+    if(paneRec._renderPaused)return;
     paneRec._xtermAtBottom=
       viewport.scrollTop>=viewport.scrollHeight-viewport.clientHeight-2;
     paintPaneBottomJump(paneRec);
@@ -6295,7 +6372,7 @@ function stickFollowPane(p){
 function stickFollowHost(p){
   if(!p||!p.host.classList.contains('follow'))return;
   if(p._followStick===false)return;
-  p.host.scrollTop=p.host.scrollHeight;
+  if(!p._renderPaused)p.host.scrollTop=p.host.scrollHeight;
   // xterm follows its own output only while it believes the view sits at the
   // bottom, and under a heavy repaint that belief is wrong: the buffer shrinks
   // and grows, the browser clamps the viewport, and a late scroll event reads
@@ -6319,6 +6396,7 @@ function resizePaneToFollow(p){
 function fitPane(paneId){
   const p=panes.get(paneId);if(!p)return;
   if(!sessionClaimed(claimedSessions,p.session))return;
+  if(typeof isPaneCoveredByReader==='function'&&isPaneCoveredByReader(p)){p._needsFitOnReveal=true;return;}
   const scrollState=captureHostScrollState(p.host);
   try{p.fit.fit();}catch(_){return;}
   restoreHostScrollState(p.host,scrollState);
@@ -17225,6 +17303,7 @@ const conversationView=(()=>{
         getOwner:name=>remoteTabs.has(name)?'remote:'+name:panes.get(paneIdForSession(name))?.readerOwner,
         activate:name=>focusSplitSession(name),
         jumpToEvent:arg=>remoteTabs.has(arg?.agent)?{state:'not_retained'}:jumpConversationEvent(arg),
+        onCoverageChange:syncAllPaneReaderCoverage,
         onTerminalReveal:restoreTerminalAfterReader,
         openExternalUrl,
         renderPeerAvatar:conversationPeerAvatar,

@@ -50,7 +50,8 @@
 .conversation-text{margin:0;white-space:pre-wrap;font:var(--conversation-text-size)/1.7 var(--rail-sans);color:var(--ink);tab-size:2}
 .conversation-text :is(code,pre,[data-local-path]),:is(.conversation-shell-start,.conversation-shell-continuation) .conversation-text{font-family:var(--mono)}
 .conversation-live .conversation-text{overflow:clip;overflow-clip-margin:6px}
-.conversation-stream-word,.conversation-reply-word,.conversation-mail-arrival-word{position:relative;top:0}
+.conversation-stream-word,.conversation-reply-word,.conversation-mail-arrival-word{position:relative}
+.conversation-stream-word[data-reply-animating],.conversation-reply-word[data-reply-animating],.conversation-mail-arrival-word[data-reply-animating]{display:inline-block;max-width:100%}
 .conversation-text [data-reply-queued]{opacity:0}
 :is(.conversation-human:not(.conversation-has-reference),.conversation-reference-body){
   box-sizing:border-box;width:fit-content;max-width:84%;margin:0 0 26px auto;padding:9px 12px 9px 26px;
@@ -101,6 +102,7 @@
 .conversation-panel [hidden]{display:none}
 .screen.conversation-open.conversation-full{--conversation-width:100%}
 .screen.conversation-open.conversation-full .termstage>.termhost:not(.follow){right:0}
+.screen.conversation-open.conversation-full .termstage>.termhost{visibility:hidden;pointer-events:none}
 /* Keep the original composer and every existing send/IME/target guard. The
    reader reserves its space instead of covering it or cloning its controls. */
 .screen.conversation-open.conversation-full .conversation-panel{bottom:var(--prompt-height)}
@@ -181,6 +183,7 @@ html[data-color-theme="light"] .conversation-diff-remove{color:#9b2d2d}
 .split-cell.conversation-open>.termhost:not(.follow){right:var(--conversation-width);clip-path:none}
 .split-cell.conversation-full{--conversation-width:100%}
 .split-cell.conversation-full>.termhost:not(.follow){right:0}
+.split-cell.conversation-open.conversation-full>.termhost{visibility:hidden;pointer-events:none}
 .split-cell.conversation-cell>.conversation-panel{position:absolute;left:auto;right:0;top:40px;bottom:0;
   width:var(--conversation-width);height:auto;z-index:4;border-left:1px solid var(--hair)}
 .conversation-cell>.conversation-panel{container:conversation-reader / inline-size}

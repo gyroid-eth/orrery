@@ -30,7 +30,7 @@
   const WORD=70,WORD_SPRING=[340,26],REPLY_MS=430,COPY_MS=580,FLIGHT_MS=610;
   const MAX_REPLY_WORDS_PER_FRAME=8;
   const wordFrame=value=>({
-    top:(1-value)*6+'px',filter:`blur(${(1-bounded(value))*4}px)`,opacity:bounded(value),
+    transform:`translateY(${(1-value)*6}px)`,filter:`blur(${(1-bounded(value))*4}px)`,opacity:bounded(value),
   });
   const wordFrames=spring(...WORD_SPRING).map(wordFrame),recordedFrames=spring(...WORD_SPRING,REPLY_MS).map(wordFrame);
   const copyRoll=spring(260,20,COPY_MS),copyWidth=spring(300,24,COPY_MS),copyIcon=spring(420,18,COPY_MS);
@@ -64,7 +64,7 @@
     const delegated=`You are ${name}. The parent agent is ${parent}. The child name ${name} is already reserved, so do not register under another name.`;
     return text.startsWith(embedded)||text.startsWith(delegated)?parent:'';
   }
-  function mount({visible,follow,followReply=()=>{}}){
+  function mount({visible,animateReply=()=>true,follow,followReply=()=>{}}){
     const reduced=root.matchMedia('(prefers-reduced-motion: reduce)');
     const animations=new Set(),replyAnimations=new Set();
     const flights=new WeakMap(),liveEffects=new WeakMap(),recordedQueue=[];
@@ -72,11 +72,16 @@
     let lastLiveText='',lastLiveProjection=null;
     let recordedFrame=0,queueIndex=0,nextWord=0,followingRecorded=false,frontier=null;
     const allowed=()=>visible()&&!reduced.matches;
-    function animate(element,frames,{delay=0,group=null,duration=(frames.length-1)*1000/60}={}){
+    const replyAllowed=()=>allowed()&&animateReply();
+    function animate(element,frames,{delay=0,group=null,duration=(frames.length-1)*1000/60,inlineBlock=false}={}){
       if(!allowed())return null;
+      if(inlineBlock)element.dataset.replyAnimating='';
       const animation=element.animate(frames,{duration,delay,fill:'backwards'});
       animations.add(animation);group?.add(animation);
-      const remove=()=>{animations.delete(animation);group?.delete(animation);};
+      const remove=()=>{
+        animations.delete(animation);group?.delete(animation);
+        if(inlineBlock)delete element.dataset.replyAnimating;
+      };
       animation.finished.then(remove,remove);
       return animation;
     }
@@ -170,7 +175,7 @@
     }
     function revealNext(now){
       recordedFrame=0;
-      if(!allowed()){finishRecorded();return;}
+      if(!replyAllowed()){finishRecorded();return;}
       while(queueIndex<recordedQueue.length&&!recordedQueue[queueIndex].word.isConnected)unqueue(recordedQueue[queueIndex++]);
       // Keep the schedule through slow frames, then discard any delay that
       // would need more than one readable batch to catch up.
@@ -180,13 +185,12 @@
         const cue=recordedQueue[queueIndex++];
         if(!cue.word.isConnected){unqueue(cue);continue;}
         unqueue(cue);
-        animate(cue.word,recordedFrames,{duration:REPLY_MS});
+        animate(cue.word,recordedFrames,{duration:REPLY_MS,inlineBlock:true});
         for(const decoration of cue.decorations)rise(decoration,0,0,190);
         nextWord+=cue.interval;
         frontier=cue.word;shown++;
       }
       if(shown===MAX_REPLY_WORDS_PER_FRAME)nextWord=Math.max(nextWord,now);
-      if(shown&&followingRecorded)followReply(frontier);
       if(queueIndex<recordedQueue.length)recordedFrame=requestAnimationFrame(revealNext);
       else{
         recordedQueue.length=queueIndex=nextWord=0;
@@ -196,7 +200,7 @@
       }
     }
     function revealReply(element,prefix=''){
-      if(!element?.isConnected||!allowed())return;
+      if(!element?.isConnected||!replyAllowed())return;
       const seen=prefixEnd(element.textContent,prefix);
       const tokens=tokenize(element,{seen}),cues=readingOrder(tokens.cues);
       if(!cues.length)return;
@@ -214,9 +218,9 @@
       if(!frontier?.isConnected)frontier=cues[0];
       if(!recordedFrame)recordedFrame=requestAnimationFrame(revealNext);
     }
-    function keepReplyInView(){
+    function keepReplyInView(previousHeight){
       if(!frontier?.isConnected)return false;
-      followingRecorded=true;followReply(frontier);return true;
+      followingRecorded=true;followReply(frontier,previousHeight);return true;
     }
     function rise(element,px=6,delay=0,duration=390,stiffness=300,damping=22){
       if(!element)return null;
@@ -240,7 +244,7 @@
         const {cues,tails}=tokenize(subject,{limit:4,className:'conversation-mail-arrival-word',
           tailClass:'conversation-mail-arrival-tail'});
         rise(subject,0,245,220);
-        cues.forEach((cue,index)=>animate(cue,recordedFrames,{delay:245+70*index,duration:REPLY_MS}));
+        cues.forEach((cue,index)=>animate(cue,recordedFrames,{delay:245+70*index,duration:REPLY_MS,inlineBlock:true}));
         for(const tail of tails)rise(tail,0,245+70*cues.length,220);
         rise(row.querySelector('.conversation-mail-importance'),0,275,260,420,32);
       }
@@ -396,7 +400,7 @@
         const word=span('conversation-stream-word');word.append(content);fragment.append(word);
         if(offset<=seenOffset)continue;
         const delay=Math.max(0,wordTime-now);
-        const entrance=animate(word,wordFrames,{delay,group:replyAnimations});
+        const entrance=animate(word,wordFrames,{delay,group:replyAnimations,inlineBlock:true});
         if(entrance)liveEffects.set(word,entrance);
         wordTime=now+delay+interval;
       }
