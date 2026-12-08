@@ -4519,7 +4519,6 @@ function renderMini({recenter=false}={}){
       ensureTelemetryCore().then(ok=>{
         if(miniMode==='telemetry')renderMini({recenter:ok?true:recenter});
       });
-      if(telemetryCoreState==='loading')return;
     }
   }else{
     stopTelemetrySim({unmount:true});
