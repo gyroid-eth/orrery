@@ -1261,7 +1261,7 @@ def test_peer_recipient_desktop_and_phone_screenshots(cockpit):
 
 
 def test_live_remote_parties_send_through_the_relay(cockpit):
-    """Live peers use the terminal relay; preflight runs before any local input."""
+    """Live peers use the terminal relay and report each recipient's outcome."""
     js, wait, client, _, _ = cockpit
     stable_roster(js)
     time.sleep(.4)
@@ -1311,7 +1311,7 @@ def test_live_remote_parties_send_through_the_relay(cockpit):
         }
         if(m[2]==='view/terminal/file')return reply({path:'./.orrery-input-files/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.txt'});
         if(m[2]==='view/terminal/commit'){
-          if(window.__mode==='commitfail')return reply({ok:false,state:'refused',error:'refused'},409);
+          if(window.__mode==='commitfail')return reply({state:'refused',error:'editor-not-empty'});
           return reply({ok:true,state:'accepted'});
         }
         return reply({});
@@ -1364,10 +1364,10 @@ def test_live_remote_parties_send_through_the_relay(cockpit):
     assert mixed["commits"] == 2
     assert "Cipher@workstation" in mixed["toast"] and "Atlas" in mixed["toast"]
     assert mixed["pin"]["mail_instance_id"] == "inst-studio-01"
-    assert "Also sent to Cipher@workstation" in [
+    assert "Also addressed to Cipher@workstation" in [
         p["data"] for p in mixed["packets"] if p["type"] == "submit-prompt"][0]
 
-    # Preflight refusal sends nothing: no local input and no relay commit.
+    # Preflight refusal leaves only the remote recipient to retry.
     js("""window.__mode='preflight';
       promptRecipients.set(['Atlas',window.__remoteCipher()]);
       promptInput.value='Preflight refused note';
@@ -1381,25 +1381,26 @@ def test_live_remote_parties_send_through_the_relay(cockpit):
       packets:packets.length,commits:window.__relay.filter(r=>r.tail==='view/terminal/commit').length,
       toast:toastEl.textContent})""")
     assert preflight["draft"] == "Preflight refused note"
-    assert preflight["selected"] == 2
-    assert preflight["packets"] == js("window.__packetsBefore")
+    assert preflight["selected"] == 1
+    assert preflight["packets"] == js("window.__packetsBefore") + 1
     assert preflight["commits"] == js("window.__commitsBefore")
+    assert 'Sent to Atlas' in preflight['toast'] and 'Not sent to Cipher@workstation' in preflight['toast']
 
-    # A capability that falls back to direct mode is refused before any send.
+    # An incompatible capability leaves local delivery available.
     js("""window.__mode='nocap';
       promptRecipients.set(['Atlas',window.__remoteCipher()]);
       promptInput.value='No capability note';promptInput.dispatchEvent(new Event('input'));
       window.__packetsBefore=packets.length;
       window.__commitsBefore=window.__relay.filter(r=>r.tail==='view/terminal/commit').length;
       sendPrompt();""")
-    wait("!promptBusy&&toastEl.textContent.includes('Remote terminal input is unavailable')")
+    wait("!promptBusy&&toastEl.textContent.includes('remote terminal is no longer available')")
     direct = js("""({draft:promptInput.value,selected:promptRecipients.selectedParties().length,
       packets:packets.length,commits:window.__relay.filter(r=>r.tail==='view/terminal/commit').length})""")
-    assert direct["draft"] == "No capability note" and direct["selected"] == 2
-    assert direct["packets"] == js("window.__packetsBefore")
+    assert direct["draft"] == "No capability note" and direct["selected"] == 1
+    assert direct["packets"] == js("window.__packetsBefore") + 1
     assert direct["commits"] == js("window.__commitsBefore")
 
-    # A local terminal that cannot be resolved stops the mixed send too.
+    # An unavailable local terminal leaves remote delivery available.
     js("""window.__mode='ok';window.__realResolve=resolveComposerTarget;
       resolveComposerTarget=async(record,connection)=>record.name==='Atlas'?null:window.__realResolve(record,connection);
       promptRecipients.set(['Atlas',window.__remoteCipher()]);
@@ -1410,12 +1411,12 @@ def test_live_remote_parties_send_through_the_relay(cockpit):
     wait("!promptBusy&&toastEl.textContent.includes('Terminal unavailable')")
     missing = js("""({draft:promptInput.value,selected:promptRecipients.selectedParties().length,
       packets:packets.length,commits:window.__relay.filter(r=>r.tail==='view/terminal/commit').length})""")
-    assert missing["draft"] == "Local missing note" and missing["selected"] == 2
+    assert missing["draft"] == "Local missing note" and missing["selected"] == 1
     assert missing["packets"] == js("window.__packetsBefore")
-    assert missing["commits"] == js("window.__commitsBefore")
+    assert missing["commits"] == js("window.__commitsBefore") + 1
     js("resolveComposerTarget=window.__realResolve")
 
-    # A tab is refused before any send.
+    # A tab is invalid for the remote relay, while the local composer accepts it.
     js("""window.__mode='ok';
       promptRecipients.set(['Atlas',window.__remoteCipher()]);
       promptInput.value='Tab'+String.fromCharCode(9)+'here';promptInput.dispatchEvent(new Event('input'));
@@ -1425,11 +1426,11 @@ def test_live_remote_parties_send_through_the_relay(cockpit):
     wait("!promptBusy&&toastEl.textContent.includes('tabs or other control characters')")
     tabbed = js("""({draft:promptInput.value,selected:promptRecipients.selectedParties().length,
       packets:packets.length,commits:window.__relay.filter(r=>r.tail==='view/terminal/commit').length})""")
-    assert tabbed["draft"] == "Tab\there" and tabbed["selected"] == 2
-    assert tabbed["packets"] == js("window.__packetsBefore")
+    assert tabbed["draft"] == "Tab\there" and tabbed["selected"] == 1
+    assert tabbed["packets"] == js("window.__packetsBefore") + 1
     assert tabbed["commits"] == js("window.__commitsBefore")
 
-    # Three lines reach the remote as-is, then the local prefix lists the remote.
+    # Three lines reach the remote as-is and the local prefix lists the remote.
     js("""window.__mode='ok';
       promptRecipients.set(['Atlas',window.__remoteCipher()]);
       promptInput.value=['Line one','Line two','Line three'].join(String.fromCharCode(10));
@@ -1445,11 +1446,11 @@ def test_live_remote_parties_send_through_the_relay(cockpit):
     local_text = next(item["data"] for item in reversed(multiline["packets"])
                       if item["type"]=="submit-prompt")
     assert remote_text == "Line one\nLine two\nLine three"
-    assert "Also sent to Cipher@workstation" in local_text
+    assert "Also addressed to Cipher@workstation" in local_text
     assert local_text.count("\n") >= 3
     assert multiline["packetsCount"] == js("window.__packetsBefore") + 1
 
-    # A failed remote commit stops before the local send; retry sends both.
+    # A refused remote commit explains why. Retry targets only the remote pane.
     js("""window.__mode='commitfail';
       promptRecipients.set(['Atlas',window.__remoteCipher()]);
       promptInput.value='Commit fail note';
@@ -1462,9 +1463,10 @@ def test_live_remote_parties_send_through_the_relay(cockpit):
       recipients:promptRecipients.selectedParties().map(p=>({name:p.name,local:p.isLocal!==false})),
       packets:packets.length,toast:toastEl.textContent})""")
     assert failed["draft"] == "Commit fail note"
-    assert failed["recipients"] == [{"name": "Atlas", "local": True}, {"name": "Cipher", "local": False}]
-    assert failed["packets"] == js("window.__packetsBefore")
-    assert "Not sent to" in failed["toast"] and "Draft kept." in failed["toast"]
+    assert failed["recipients"] == [{"name": "Cipher", "local": False}]
+    assert failed["packets"] == js("window.__packetsBefore") + 1
+    assert "Sent to Atlas" in failed["toast"] and "Draft kept." in failed["toast"]
+    assert "terminal message box already contains a draft" in failed["toast"]
 
     js("""window.__mode='ok';
       window.__packetsBefore=packets.length;
@@ -1472,9 +1474,9 @@ def test_live_remote_parties_send_through_the_relay(cockpit):
       sendPrompt();""")
     wait("!promptBusy&&promptInput.value===''")
     retry = js("({packets:packets.length,commits:window.__relay.filter(r=>r.tail==='view/terminal/commit').length,toast:toastEl.textContent})")
-    assert retry["packets"] == js("window.__packetsBefore") + 1
+    assert retry["packets"] == js("window.__packetsBefore")
     assert retry["commits"] == js("window.__commitsBefore") + 1
-    assert "Cipher@workstation" in retry["toast"] and "Atlas" in retry["toast"]
+    assert retry["toast"] == "Sent to Cipher@workstation"
 
     # Slow preflight: two Enters still send once.
     js("""window.__mode='slow';

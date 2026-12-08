@@ -1577,7 +1577,7 @@ def test_steer_mobile_http_capability_pins_review_mode_and_commits_once(tmp_path
         async def capture(*args, **kwargs):
             return SimpleNamespace(lines=['Fixture editor'])
 
-        async def send(pane, text, *, admission, valid, claim, deadline, mode):
+        async def send(pane, text, *, admission, valid, claim, deadline, mode, diagnostics):
             assert valid() and claim()
             with admission(deadline):
                 calls.append((pane, text, mode))

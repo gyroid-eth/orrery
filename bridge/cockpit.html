@@ -1007,6 +1007,8 @@
     font:var(--terminal-font-size,12.5px)/1.42 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;
     color:var(--ink);user-select:text;
   }
+  .remote-terminal-output:focus-visible{outline:1px solid var(--amber);outline-offset:-2px}
+  .remote-terminal-input-notice{flex:none;margin:0 14px 12px}
 
   .screen{flex:1;min-height:0;position:relative;margin:14px;border-radius:12px;overflow:hidden;
     background:#0a0c10;border:1px solid var(--hair);
@@ -5144,6 +5146,10 @@ function ensureSplitCell(session){
   });
   cell.addEventListener('mousedown',event=>{
     if(event.button!==0||eventTargetsXtermScrollbar(event))return;
+    if(event.target.closest?.('.remote-terminal-output')){
+      if(focusedSplitSession!==session)focusSplitSession(session);
+      return;
+    }
     const paneId=paneIdForSession(session);
     if(splitVisible&&focusedSplitSession===session&&paneId===activeId){
       focusTerminalPreservingScroll(panes.get(paneId),null,{forceFocus:true});
@@ -11461,7 +11467,7 @@ function ensureRemoteTerminalHost(tab){
   const bar=document.createElement('div');
   bar.className='remote-terminal-bar';
   const barLabel=document.createElement('span');
-  barLabel.textContent='Remote terminal snapshot (read-only) · '+tab.key;
+  barLabel.textContent='Remote terminal snapshot · '+tab.key;
   const barMeta=document.createElement('span');
   barMeta.className='remote-terminal-meta';
   bar.append(barLabel,barMeta);
@@ -11471,12 +11477,19 @@ function ensureRemoteTerminalHost(tab){
   notice.hidden=true;
   const pre=document.createElement('pre');
   pre.className='remote-terminal-output';
-  pre.setAttribute('aria-label','Remote terminal snapshot for '+tab.key);
-  host.append(bar,notice,pre);
+  pre.tabIndex=0;
+  pre.setAttribute('aria-label','Remote terminal for '+tab.key);
+  pre.addEventListener('keydown',event=>handleRemoteTerminalKey(tab,event));
+  const inputNotice=document.createElement('div');
+  inputNotice.className='remote-terminal-notice remote-terminal-input-notice';
+  inputNotice.setAttribute('role','status');
+  inputNotice.hidden=true;
+  host.append(bar,notice,pre,inputNotice);
   stageEl.appendChild(host);
   tab.terminalHost=host;
   tab.terminalBarMeta=barMeta;
   tab.terminalNotice=notice;
+  tab.terminalInputNotice=inputNotice;
   tab.terminalPre=pre;
   return host;
 }
@@ -11490,17 +11503,42 @@ const REMOTE_RELAY_CODE_REASONS={
   input_choice_unavailable:'the remote terminal choice expired',
   input_confirmation_invalid:'the remote confirmation expired',
   input_text_invalid:'the remote terminal refused this text',
+  input_key_invalid:'the remote terminal refused this key',
+  input_key_rate_limited:'too many keys were sent in a short time',
+  input_intent_unavailable:'the prepared input expired',
   input_unavailable:'the remote terminal could not accept input',
   preview_unavailable:'the remote preview is unavailable',
+  'input-not-found':'the message box is unavailable',
+  'editor-not-empty':'the terminal message box already contains a draft',
+  'editor-not-ready':'the terminal message box is busy',
+  'editor-changed':'the terminal message box changed',
+  'pane-locked':'the terminal is busy',
+  'pane-changed':'the terminal pane changed',
+  'paste-unavailable':'the terminal could not safely paste this input',
+  'paste-unconfirmed':'the terminal did not confirm the paste',
+  'draft-unconfirmed':'the terminal did not confirm the draft',
+  'enter-unconfirmed':'the terminal did not confirm submission',
+  'screen-changed-before-key':'the screen changed before Enter could be sent',
+  'completion-generation-unavailable':'the terminal could not verify the selection',
+  'completion-mismatch':'the terminal showed a different command',
+  'completion-unverified':'the terminal could not verify the command',
+  'antigravity-mcp-preparing':'Antigravity is still preparing its MCP servers',
+  'editor-shell-mode':'the terminal is in shell mode',
+  'steer-state-changed':'the current turn changed during input',
+  'terminal-unavailable':'the terminal connection stopped responding',
 };
 function remoteRelayErrorMessage(code,status,tab,payload=null){
   const label=tab?.machineName||tab?.machine||'remote machine';
+  if(code==='peer_relay_timeout'||code==='terminal-timed-out')return `Remote terminal input on ${label} timed out.`;
+  if(code==='peer_relay_unavailable')return `Telemetry peer relay for ${label} is unreachable.`;
+  const known=REMOTE_RELAY_CODE_REASONS[code];
+  if(known){
+    if(payload?.state==='drafted'||payload?.state==='unknown')return known[0].toUpperCase()+known.slice(1)+'.';
+    return `Remote relay on ${label} refused: ${known}.`;
+  }
   if(code==='mobile_relay_unavailable'||status===503)return `Remote relay on ${label} is unavailable (offline or disabled).`;
   if(status===404||code==='agent_unavailable'||code==='not_found')return `Remote agent ${tab?.name||''} is unavailable on ${label}.`;
-  if(code==='peer_relay_timeout')return `Remote relay on ${label} timed out.`;
-  if(code==='peer_relay_unavailable'||status===502)return `Telemetry peer relay for ${label} is unreachable.`;
-  const known=REMOTE_RELAY_CODE_REASONS[code];
-  if(known)return `Remote relay on ${label} refused: ${known}.`;
+  if(status===502)return `Telemetry peer relay for ${label} is unreachable.`;
   if(code==='refused'&&payload?.state==='refused')
     return `Remote relay on ${label} refused without a reason in its response.`;
   return code?`Remote relay error (${code}).`:`Remote relay error (HTTP ${status}).`;
@@ -11538,10 +11576,17 @@ function syncRemoteTerminalPoll(){
     }
   });
 }
+function refreshRemoteTerminal(tab){
+  if(!remoteTerminalVisible(tab.key)||document.hidden)return;
+  if(tab.snapshotInFlight){tab.snapshotRefreshPending=true;return;}
+  if(tab.snapshotTimer){clearTimeout(tab.snapshotTimer);tab.snapshotTimer=0;}
+  void pollRemoteTerminal(tab);
+}
 async function pollRemoteTerminal(tab){
   if(!tab||!remoteTabs.has(tab.key)||tab.snapshotInFlight)return;
   if(!remoteTerminalVisible(tab.key)||document.hidden)return;
   tab.snapshotInFlight=true;
+  tab.snapshotRefreshPending=false;
   const ctrl=new AbortController();
   tab.snapshotAbort=ctrl;
   const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine);
@@ -11557,15 +11602,17 @@ async function pollRemoteTerminal(tab){
       if(rawText.trim().startsWith('{')){try{payload=JSON.parse(rawText);}catch(_){}}
     }
     if(!response.ok||(payload&&payload.ok===false)){
+      tab.relaySession=null;
       const code=payload?.error||(response.status===503?'mobile_relay_unavailable':'terminal_unavailable');
       const msg=remoteRelayErrorMessage(code,response.status,tab,payload);
       setRemoteTabStatus(tab,response.status===503||response.status===404?'offline':'error',msg);
       if(tab.terminalBarMeta)tab.terminalBarMeta.textContent='unavailable';
       return;
     }
-    let text=null;
+    let text=null,session=null;
     if(payload){
       if(payload.enabled===false){
+        tab.relaySession=null;
         setRemoteTabStatus(tab,'remote','Remote terminal preview is disabled on this machine.');
         if(tab.terminalBarMeta)tab.terminalBarMeta.textContent='disabled';
         return;
@@ -11575,15 +11622,23 @@ async function pollRemoteTerminal(tab){
       else if(typeof payload.output==='string')text=payload.output;
       else if(typeof payload.snapshot==='string')text=payload.snapshot;
       else if(typeof payload.epoch==='string'){
-        tab.relayCap=payload;
-        const session=await acquireRemoteTerminalSession(tab,false,ctrl.signal,{cap:payload});
+        const previous=tab.relaySession;
+        session=previous?.epoch===payload.epoch&&Date.now()<previous.expiresAt
+          ?await previewRemoteTerminalSession(tab,previous,ctrl.signal)
+          :await acquireRemoteTerminalSession(tab,false,ctrl.signal,{cap:payload});
         if(session&&typeof session.previewText==='string')text=session.previewText;
       }
     }else if(!contentType.includes('text/html')){
       text=rawText;
     }
+    if(ctrl.signal.aborted)return;
+    tab.relaySession=session;
     setRemoteTabStatus(tab,'remote','');
     if(typeof text==='string'&&tab.terminalPre){
+      // A sparse tmux screen can be taller than the desktop snapshot. Keep
+      // its newest text visible instead of scrolling into blank screen rows.
+      const emptyTail=text.indexOf('\n',text.trimEnd().length);
+      if(emptyTail!==-1)text=text.slice(0,emptyTail);
       const nearEnd=tab.terminalPre.scrollHeight-tab.terminalPre.scrollTop-tab.terminalPre.clientHeight<32;
       if(tab.terminalPre.textContent!==text)tab.terminalPre.textContent=text;
       if(nearEnd)tab.terminalPre.scrollTop=tab.terminalPre.scrollHeight;
@@ -11593,15 +11648,86 @@ async function pollRemoteTerminal(tab){
       tab.terminalNotice.hidden=false;
     }
   }catch(error){
-    if(error?.name==='AbortError')return;
+    if(ctrl.signal.aborted||error?.name==='AbortError')return;
+    tab.relaySession=null;
     const msg=error?.message||remoteRelayErrorMessage('peer_relay_unavailable',502,tab);
     setRemoteTabStatus(tab,'error',msg);
   }finally{
     tab.snapshotInFlight=false;
     if(tab.snapshotAbort===ctrl)tab.snapshotAbort=null;
     if(remoteTerminalVisible(tab.key)&&!document.hidden){
-      tab.snapshotTimer=setTimeout(()=>{tab.snapshotTimer=0;void pollRemoteTerminal(tab);},2500);
+      tab.snapshotTimer=setTimeout(()=>{tab.snapshotTimer=0;void pollRemoteTerminal(tab);},tab.snapshotRefreshPending?0:2500);
     }
+  }
+}
+const REMOTE_TERMINAL_KEYS=new Map([
+  ['Enter','enter'],['Escape','esc'],['Tab','tab'],['Backspace','backspace'],
+  ['ArrowUp','up'],['ArrowDown','down'],['ArrowLeft','left'],['ArrowRight','right'],
+]);
+function handleRemoteTerminalKey(tab,event){
+  if(event.defaultPrevented||event.isComposing||!remoteTerminalVisible(tab.key))return;
+  const ctrlC=event.ctrlKey&&!event.altKey&&!event.metaKey&&!event.shiftKey&&event.key.toLowerCase()==='c';
+  if(!ctrlC&&(event.metaKey||((event.ctrlKey||event.altKey)&&!event.getModifierState('AltGraph'))))return;
+  if(event.key==='Tab'&&event.shiftKey)return;
+  const key=ctrlC?'ctrl-c':REMOTE_TERMINAL_KEYS.get(event.key)||
+    (/^[^\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]$/u.test(event.key)?event.key:null);
+  if(!key)return;
+  event.preventDefault();event.stopPropagation();
+  if(tab.terminalKeys.length>=64){
+    showRemoteTerminalInputNotice(tab,'Terminal input queue is full. Wait, then press the key again.');
+    return;
+  }
+  tab.terminalKeys.push(key);
+  if(!tab.sendingTerminalKeys)void sendRemoteTerminalKeys(tab);
+}
+function showRemoteTerminalInputNotice(tab,message){
+  tab.terminalInputNotice.textContent=message;
+  tab.terminalInputNotice.hidden=!message;
+}
+async function sendRemoteTerminalKeys(tab){
+  tab.sendingTerminalKeys=true;
+  showRemoteTerminalInputNotice(tab,'');
+  // Bind the burst to the pane whose snapshot the operator was looking at.
+  const session=tab.relaySession;
+  try{
+    if(!session||Date.now()>=session.expiresAt){
+      const detail=!session&&!tab.snapshotInFlight&&tab.terminalPre.textContent?
+        'Remote terminal input is unavailable on this peer.':'Wait for a fresh terminal snapshot, then press the key again.';
+      throw new Error(tab.relayNotice||detail);
+    }
+    const url='/telemetry/peer-relay/'+encodeURIComponent(tab.machine)+'/view/terminal/keys';
+    while(tab.terminalKeys.length&&remoteTabs.get(tab.key)===tab){
+      const key=tab.terminalKeys.shift();
+      const {epoch,choice,revision}=session;
+      const response=await fetch(url,{
+        method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',
+        body:JSON.stringify({epoch,choice,revision,key}),signal:AbortSignal.timeout(9000),
+      });
+      const payload=await response.json().catch(error=>{
+        if(error instanceof SyntaxError)return null;
+        throw error;
+      });
+      if(!response.ok){
+        throw new Error(remoteRelayErrorMessage(payload?.error,response.status,tab,payload));
+      }
+      if(payload?.state==='refused'){
+        throw new Error(remoteRelayErrorMessage(payload.error||'refused',response.status,tab,payload));
+      }
+      if(payload?.state!=='accepted'||payload.epoch!==epoch||payload.key!==key||
+         payload.target?.choice!==choice||payload.target?.revision!==revision){
+        throw new Error('Key delivery is unconfirmed. Check the terminal before trying again.');
+      }
+      refreshRemoteTerminal(tab);
+    }
+  }catch(error){
+    const reason=error?.name==='TimeoutError'?'Key delivery timed out. Check the terminal before trying again.':
+      error instanceof TypeError?'The peer stopped responding. Check the terminal before trying again.':error.message;
+    const dropped=tab.terminalKeys.length;
+    showRemoteTerminalInputNotice(tab,dropped?`${reason} ${dropped} queued ${dropped===1?'key was':'keys were'} not sent.`:reason);
+    refreshRemoteTerminal(tab);
+  }finally{
+    tab.terminalKeys.length=0;
+    tab.sendingTerminalKeys=false;
   }
 }
 function focusRemoteTab(key,{forceFocus=false,openReader=false,keepSplit=false}={}){
@@ -11671,7 +11797,7 @@ function openRemoteAgentTab(agent,machine=null,event=null){
       agent:raw,
       snapshotTimer:0,snapshotAbort:null,snapshotInFlight:false,
       terminalHost:null,terminalBarMeta:null,terminalNotice:null,terminalPre:null,
-      relayCap:null,replyTarget:null,
+      relaySession:null,terminalKeys:[],replyTarget:null,
     };
     tab.replyTarget={session:key,pane:{meta:{}},paneId:'remote:'+key,socket:null,tmuxSessionId:''};
     remoteTabs.set(key,tab);
@@ -14825,7 +14951,7 @@ function steerDetailWording(code){
    and its draft are still the ones in the composer. Switching targets hides
    the notice, so a stale retry cannot be pressed on another agent. */
 function showRefusalNotice(records,steer=false,canQueue=false){
-  const rows=records.map(record=>({name:record.name,...refusalWording(record.reason)}));
+  const rows=records.map(record=>({name:record.name,...(record.wording||refusalWording(record.reason))}));
   const currentTurn=steer||records.some(record=>record.steer);
   if(currentTurn&&canQueue){
     // A current-turn refusal is one action away from a normal send: keep the
@@ -15157,9 +15283,9 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
       if(manageDraft&&sent.length)pushPromptHistory(draft);
       // Delivery is not "nothing happened": keep the text, but mark it and keep
       // the same text from going out again by reflex.
-      if(unknown.length)markUnconfirmedSend(draft,unknown,steerTarget);
-      if(refused.length)showRefusalNotice(refused,steerRefused.length>0,canQueue);
-    }else{
+      if(manageDraft&&unknown.length)markUnconfirmedSend(draft,unknown,steerTarget);
+      if(manageDraft&&refused.length)showRefusalNotice(refused,steerRefused.length>0,canQueue);
+    }else if(manageDraft){
       hideUnconfirmedSend();hideRefusalNotice();
       if(manageDraft&&ownsDraft()){promptRecipients.set([]);clearSentDraft(draft);}
     }
@@ -15194,18 +15320,16 @@ async function acquireRemoteTerminalSession(tab,wantsSteer=false,signal=undefine
     const getRes=await fetch(base+'/view/terminal',{
       headers:wantsSteer?{'X-Orrery-Steer':'1','X-ORRERY-Mobile-Steer':'1'}:{},
       cache:'no-store',signal,
-    }).catch(()=>null);
-    if(getRes){
-      if(getRes.status===503)throw Object.assign(new Error(remoteRelayErrorMessage('mobile_relay_unavailable',503,tab)),{code:'mobile_relay_unavailable',status:503});
-      if(getRes.ok){
-        const p=await getRes.json().catch(()=>null);
-        if(p&&typeof p.epoch==='string')capability=p;
-        else if(p&&p.enabled===false)capability=p;
-      }
+    });
+    const payload=await getRes.json().catch(()=>null);
+    if(!getRes.ok&&getRes.status!==404){
+      const code=payload?.error||(getRes.status===503?'mobile_relay_unavailable':'terminal_unavailable');
+      throw Object.assign(new Error(remoteRelayErrorMessage(code,getRes.status,tab,payload)),{code,status:getRes.status});
     }
+    if(getRes.ok&&(typeof payload?.epoch==='string'||payload?.enabled===false))capability=payload;
   }
-  if(!capability||typeof capability.epoch!=='string')return {mode:'direct'};
-  if(capability.enabled===false)throw Object.assign(new Error(`Remote terminal input is disabled on ${tab.machineName}.`),{code:'input_disabled',status:403});
+  if(capability?.enabled===false)throw Object.assign(new Error(`Remote terminal input is disabled on ${tab.machineName}.`),{code:'input_disabled',status:403});
+  if(typeof capability?.epoch!=='string')return {mode:'direct'};
   const targetsBody={epoch:capability.epoch,name:tab.name};
   const inst=tab.agent?.mail_instance_id,aid=tab.agent?.agent_id??tab.agent?.mail_agent_id;
   if(capability.supported==='fresh-managed-pane'&&typeof inst==='string'&&/^[a-f0-9]{32}$/.test(inst)&&Number.isInteger(Number(aid))){
@@ -15221,16 +15345,22 @@ async function acquireRemoteTerminalSession(tab,wantsSteer=false,signal=undefine
     throw Object.assign(new Error(remoteRelayErrorMessage(code,tRes.status,tab,tPayload)),{code,status:tRes.status});
   }
   const choice=tPayload.targets[0].choice;
+  return previewRemoteTerminalSession(tab,{mode:'mobile_input',epoch:capability.epoch,choice,cap:capability},signal);
+}
+async function previewRemoteTerminalSession(tab,session,signal){
+  const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine);
+  const {epoch,choice,revision}=session;
+  const requestedAt=Date.now();
   const pRes=await fetch(base+'/view/terminal/preview',{
     method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({epoch:capability.epoch,choice}),cache:'no-store',signal,
+    body:JSON.stringify({epoch,choice}),cache:'no-store',signal,
   });
   const pPayload=await pRes.json().catch(()=>null);
-  if(!pRes.ok||!pPayload?.target?.revision){
+  if(!pRes.ok||!pPayload?.target?.revision||(revision&&pPayload.target.revision!==revision)){
     const code=pPayload?.error||(pRes.status===503?'mobile_relay_unavailable':'preview_unavailable');
     throw Object.assign(new Error(remoteRelayErrorMessage(code,pRes.status,tab,pPayload)),{code,status:pRes.status});
   }
-  return {mode:'mobile_input',epoch:capability.epoch,choice,revision:pPayload.target.revision,previewText:pPayload.text,cap:capability};
+  return {...session,revision:pPayload.target.revision,previewText:pPayload.text,expiresAt:requestedAt+28000};
 }
 async function uploadRemoteAttachments(tab,entries,session){
   const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine);
@@ -15324,11 +15454,15 @@ async function relayRemotePrompt(tab,{draft,entries=[],wantsSteer=false,document
     const state=payload?.state;
     if(!response.ok||payload?.ok===false||state!=='accepted'){
       const code=payload?.error||state||(response.status===503?'mobile_relay_unavailable':'refused');
-      // An explicit unknown can accompany an HTTP error. A successful HTTP
-      // response without a receiver verdict can also leave delivery unknown.
-      const uncertain=state==='unknown'||(response.ok&&payload?.ok!==false&&state!=='refused');
-      throw Object.assign(new Error(remoteRelayErrorMessage(code,response.status,tab,payload)),
-        {code,status:response.status,refused:state==='refused',uncertain});
+      const drafted=state==='drafted';
+      const refused=state==='refused'&&Boolean(payload?.error)&&payload.error!=='refused';
+      // A legacy refusal without a reason cannot prove that paste was skipped.
+      const uncertain=!refused&&!drafted&&state!=='expired'&&state!=='cancelled'&&
+        (response.ok||response.status>=500||state==='unknown'||state==='refused');
+      const message=uncertain&&state==='refused'?'The peer returned no delivery reason. Check the terminal.':
+        remoteRelayErrorMessage(code,response.status,tab,payload);
+      throw Object.assign(new Error(message),
+        {code,status:response.status,refused,uncertain,drafted});
     }
     return {ok:true,session:active,receipt,bodyText,displayText};
   }catch(error){
@@ -15336,7 +15470,7 @@ async function relayRemotePrompt(tab,{draft,entries=[],wantsSteer=false,document
     const lost=committed&&(!responseReceived||error?.uncertain===true);
     return {ok:false,error,message:error?.message||String(error||'Could not send.'),
       code:error?.code||'remote_send_failed',status:error?.status,refused:error?.refused===true,
-      committed,lost};
+      committed,lost,drafted:error?.drafted===true};
   }
 }
 async function sendRemoteTabPrompt(tab,{draft,entries,wantsSteer,documentQuote,bypassGuard}){
@@ -15371,20 +15505,25 @@ async function sendRemoteTabPrompt(tab,{draft,entries,wantsSteer,documentQuote,b
     result.receipt.publish(1);
     showToast((wantsSteer?'Terminal accepted for ':'Sent to ')+tab.key);
     void conversationView.refresh();
-    if(remoteTerminalVisible(tab.key))void pollRemoteTerminal(tab);
+    refreshRemoteTerminal(tab);
   }catch(error){
     const msg=error?.message||'Could not send to remote agent.';
     const code=error?.code||'remote_send_failed';
     if(!error?.lost&&(error?.status===503||error?.status===404))setRemoteTabStatus(tab,'offline',msg);
-    if(error?.lost){
+    if(error?.drafted||error?.lost){
       markUnconfirmedSend(draft,[{name:tab.key,steer:wantsSteer}],wantsSteer,entries);
-      showToast(`Delivery unconfirmed for ${tab.key} — check the terminal before sending it again`,true,7000);
+      const summary=error.drafted?`Draft in ${tab.key}'s terminal, awaiting submission.`:`Delivery unconfirmed for ${tab.key}.`;
+      showToast(`${summary} ${msg}`,true,7000);
+      refreshRemoteTerminal(tab);
     }else{
       showToast(msg,true,7000);
       // Only a definite refusal still on the same remote tab and draft offers
       // the Queue retry; a lost response may already have been delivered.
       const canQueue=wantsSteer&&(!error?.committed||error?.refused===true)&&ownsDraft();
-      showRefusalNotice([{name:tab.key,reason:code}],wantsSteer,canQueue);
+      const label=['peer_relay_timeout','terminal-timed-out'].includes(code)?'input timed out':
+        ['peer_relay_unavailable','mobile_relay_unavailable'].includes(code)?'relay unavailable':
+        REMOTE_RELAY_CODE_REASONS[code]||'remote send failed';
+      if(activeRemoteSession===tab.key)showRefusalNotice([{name:tab.key,reason:code,wording:{label,detail:msg}}],wantsSteer,canQueue);
     }
   }finally{
     promptBusy=false;promptSteerPending=false;promptInput.readOnly=false;clip.disabled=false;promptCard.refresh();
@@ -15410,59 +15549,45 @@ function remoteTextRefusal(text){
   }
   return '';
 }
-async function preflightRemoteTabs(tabs){
-  const sessions=[];
-  for(const tab of tabs){
+async function relayRemoteBatch(tabs,payload){
+  return Promise.all(tabs.map(async tab=>{
     try{
       const session=await acquireRemoteTerminalSession(tab);
-      if(session.mode!=='mobile_input')throw Object.assign(
-        new Error('Remote terminal input is unavailable on '+(tab.machineName||tab.machine)+'.'),
-        {code:'input_target_unavailable',status:503,recipient:tab.key});
-      sessions.push(session);
+      if(session.mode!=='mobile_input'){
+        return {ok:false,tab,message:remoteRelayErrorMessage('input_target_unavailable',503,tab)};
+      }
+      const result=await relayRemotePrompt(tab,{...payload,session});
+      return {tab,...result};
     }catch(error){
-      if(error&&typeof error==='object'&&!error.recipient)error.recipient=tab.key;
-      throw error;
+      return {ok:false,tab,message:error?.message||'Could not send.'};
     }
-  }
-  return sessions;
+  }));
 }
-async function relayRemoteBatch(tabs,sessions,payload){
-  const results=[];
-  for(let i=0;i<tabs.length;i++){
-    try{
-      const result=await relayRemotePrompt(tabs[i],{...payload,session:sessions[i]});
-      results.push(result.ok?{ok:true,tab:tabs[i],receipt:result.receipt}:{ok:false,tab:tabs[i],...result});
-    }catch(error){
-      results.push({ok:false,tab:tabs[i],message:error?.message||'Could not send.',
-        code:error?.code||'remote_send_failed',status:error?.status,
-        committed:Boolean(error?.committed),lost:Boolean(error?.lost)});
-    }
-  }
-  return results;
-}
-function showLivePreflightRefusal(error){
-  const who=error?.recipient?error.recipient+': ':'';
-  showToast('Not sent to '+who+(error?.message||'remote terminal unavailable')+' Draft kept.',true,7000);
-}
-function finishLiveSend(draft,localResults,remoteResults,localNames,skipped=false){
+function finishLiveSend(draft,localResults,remoteResults,localNames,entries){
   const byName=new Map((Array.isArray(localResults)?localResults:[])
     .filter(result=>result&&result.name).map(result=>[result.name,result]));
   const expected=Array.isArray(localNames)?localNames:[...byName.keys()];
   const localOutcomes=expected.map(name=>byName.get(name)||
-    {name,status:'refused',problem:skipped?'Not attempted':'Could not prepare the prompt'});
+    {name,status:'refused',problem:'Could not prepare the prompt'});
   const failedLocal=localOutcomes.filter(result=>result.status!=='accepted');
-  const unconfirmed=remoteResults.filter(result=>result.lost).map(result=>result.tab.key);
+  const unconfirmed=[...localOutcomes.filter(result=>result.status==='unknown'),
+    ...remoteResults.filter(result=>result.lost).map(result=>({name:result.tab.key,problem:result.message}))];
+  const drafted=remoteResults.filter(result=>result.drafted);
   const sent=[...remoteResults.filter(result=>result.ok).map(result=>result.tab.key),
     ...localOutcomes.filter(result=>result.status==='accepted').map(result=>result.name)];
   const failed=[
-    ...failedLocal.map(result=>result.name+' ('+(result.problem||'Delivery unconfirmed')+')'),
-    ...remoteResults.filter(result=>!result.ok&&!result.lost).map(result=>result.tab.key+' ('+
+    ...failedLocal.filter(result=>result.status!=='unknown').map(result=>result.name+' ('+(result.problem||'Terminal refused the input')+')'),
+    ...remoteResults.filter(result=>!result.ok&&!result.lost&&!result.drafted).map(result=>result.tab.key+' ('+
       (result.message||'Send failed').replace(/\.$/,'')+')'),
   ];
   const summary=[sent.length?'Sent to '+sent.join(', '):'',failed.length?'Not sent to '+failed.join(', '):'',
-    unconfirmed.length?'Delivery unconfirmed for '+unconfirmed.join(', '):'']
+    drafted.length?'Draft awaiting submission in '+drafted.map(result=>result.tab.key+' ('+result.message.replace(/\.$/,'')+')').join(', '):'',
+    unconfirmed.length?'Delivery unconfirmed for '+unconfirmed.map(result=>result.name+
+      (result.problem?' ('+result.problem.replace(/\.$/,'')+')':'')).join(', '):'']
     .filter(Boolean).join(' \u00b7 ');
-  const keepDraft=Boolean(failed.length||unconfirmed.length);
+  const checkDelivery=[...unconfirmed,...drafted.map(result=>({name:result.tab.key}))];
+  if(checkDelivery.length)markUnconfirmedSend(draft,checkDelivery,null,entries);
+  const keepDraft=Boolean(failed.length||checkDelivery.length);
   showToast(keepDraft?summary+'. Draft kept.':summary,keepDraft,7000);
   if(keepDraft){
     promptRecipients.set([...failedLocal.map(result=>result.name),...remoteResults.filter(result=>!result.ok).map(result=>result.tab.agent)]);
@@ -15473,15 +15598,6 @@ function finishLiveSend(draft,localResults,remoteResults,localNames,skipped=fals
   }
   remoteResults.filter(result=>result.ok).forEach(result=>result.receipt?.publish(1));
   if(remoteResults.some(result=>result.ok))void conversationView.refresh();
-}
-async function preflightLocalRecords(records){
-  for(const record of records){
-    const target=await resolveComposerTarget(record,socket).catch(error=>{
-      if(error&&typeof error==='object')error.recipient=record.name;
-      throw error;
-    });
-    if(!target)throw Object.assign(new Error('Terminal unavailable'),{recipient:record.name});
-  }
 }
 async function sendLivePrompt({draft,remoteDraft,entries,documentQuote,remoteParties,records=[],makeCompose=()=>()=>'',stillValid=()=>true,bypassGuard=false}){
   const tabs=remoteParties.map(remoteTabForParty);
@@ -15516,23 +15632,13 @@ async function sendLivePrompt({draft,remoteDraft,entries,documentQuote,remotePar
     const formatted=documentQuote?OrreryConversationDocument.formatQuote(documentQuote,raw):null;
     const planned=documentQuote?(formatted?formatted.prefix+raw:null):(readerReply?.compose('')||'')+raw;
     const refusal=planned===null?'The quote and input do not fit. Not sent.':remoteTextRefusal(planned);
-    if(refusal){showToast(refusal,true,7000);return;}
-    let sessions;
-    try{sessions=await preflightRemoteTabs(tabs);}
-    catch(error){showLivePreflightRefusal(error);return;}
-    if(records.length){
-      try{await preflightLocalRecords(records);}
-      catch(error){showLivePreflightRefusal(error);return;}
-    }
-    const results=await relayRemoteBatch(tabs,sessions,{draft:remoteDraft,entries,documentQuote});
-    const unconfirmed=results.filter(result=>result.lost);
-    if(unconfirmed.length)markUnconfirmedSend(draft,unconfirmed.map(result=>({name:result.tab.key})),null,entries);
-    const names=records.map(record=>record.name);
-    if(results.some(result=>!result.ok)){finishLiveSend(remoteDraft,[],results,names,true);return;}
-    if(!records.length){finishLiveSend(remoteDraft,[],results,names);return;}
-    const localResults=await sendPreparedPrompt(records,draft,makeCompose(results.map(result=>result.tab.key)),
-      stillValid,entries,true,documentQuote,null,{quiet:true,manageDraft:false,holdBusy:true});
-    finishLiveSend(remoteDraft,localResults,results,names);
+    const localSend=records.length?sendPreparedPrompt(records,draft,makeCompose(tabs.map(tab=>tab.key)),
+      stillValid,entries,true,documentQuote,null,{quiet:true,manageDraft:false,holdBusy:true}).catch(()=>
+        records.map(record=>({name:record.name,status:'unknown',problem:'Local send stopped before its receipt was available'}))):[];
+    const remoteSend=refusal?tabs.map(tab=>({ok:false,tab,message:refusal})):
+      relayRemoteBatch(tabs,{draft:remoteDraft,entries,documentQuote});
+    const [localResults,remoteResults]=await Promise.all([localSend,remoteSend]);
+    finishLiveSend(draft,localResults,remoteResults,records.map(record=>record.name),entries);
   }finally{
     promptBusy=false;promptSteerPending=false;promptInput.readOnly=false;clip.disabled=false;promptCard.refresh();
   }
@@ -15624,7 +15730,7 @@ function sendPrompt(opts={}){
       records.filter(record=>sameRecipient(record)).map(record=>record.name):[];
     const makeCompose=labels=>{
       const recipients=mode==='visible'&&(names.length>1||labels.length)?localRecipients.concat(labels):[];
-      return (value,record)=>plain+OrreryPromptRecipients.recipientPrefix(mode,recipients,record.name,draft)+value;
+      return (value,record)=>plain+OrreryPromptRecipients.recipientPrefix(mode,recipients,record.name,draft,mixed)+value;
     };
     const sendLocal=options=>sendPreparedPrompt(records,draft,makeCompose([]),stillValid,entries,Boolean(names.length),
       documentQuote,steerTarget,options);

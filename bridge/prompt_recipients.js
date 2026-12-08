@@ -15,10 +15,10 @@
     'machine_slug','machine_glyph','machine_glyph_id','machine_emoji','machine_pattern_id','isLocal','shareable',
     'directory_stale','address_confirmation','qualified_name'];
   const PEER_STYLES_ID='promptPeerRecipientStyles';
-  function recipientPrefix(mode,names,recipient,draft){
+  function recipientPrefix(mode,names,recipient,draft,deliveryPending=false){
     if(mode!=='visible'||/^\s*\//u.test(draft))return '';
     const others=names.filter(name=>name!==recipient);
-    return others.length?`Also sent to ${others.join(', ')}. You can contact each other via ORRERY Mail.\n\n`:'';
+    return others.length?`Also ${deliveryPending?'addressed':'sent'} to ${others.join(', ')}. You can contact each other via ORRERY Mail.\n\n`:'';
   }
   function queryAt(text,start,end){
     if(start!==end)return null;

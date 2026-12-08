@@ -181,6 +181,16 @@ def test_open_code_go_badge_wins_over_native_harness_in_graphs_and_lists(serve_c
     assert result == [['cockpit-assets/opencode-go-dark.svg'] * 4] * 2
 
 
+@pytest.fixture
+def pilot_portrait():
+    # The shared browser server returns 404 for unstubbed Telemetry routes.
+    # Give both avatars a valid response so image-error timing cannot change src.
+    return {}, None, {
+        '/telemetry/portrait?v=4&name=Pilot&hi=1': ('image/png', (BRIDGE / 'assets/hermes.png').read_bytes()),
+    }
+
+
+@pytest.mark.parametrize('tour_browser', ['pilot_portrait'], indirect=True)
 def test_mini_node_hover_reuses_the_roster_card_permissions_and_portrait(mini_browser):
     client, evaluate = mini_browser
     before = evaluate("""(()=>{
