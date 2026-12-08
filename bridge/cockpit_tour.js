@@ -46,11 +46,18 @@ const MAP_EXTRA=Object.freeze([
 // The Goo button has no Mail-column note of its own: while the map is open the
 // menu itself is open and numbered, so the map explains it in place.
 const MAP_ORDER=['start','select','choose','talk','mail','crew','usage','telemetry','settings'];
-const MAP_NOTES=Object.freeze(MAP_ORDER.map(id=>{
+function telemetryScreenEnabled(){
+  try{return root.localStorage.getItem('oc-settings-telemetry')!=='0';}catch(_){return true;}
+}
+function mapNote(id){
   const note=STEPS.find(s=>s.id===id)||MAP_EXTRA.find(s=>s.id===id);
   // A step may live under a menu now; the map keeps a stable surface to frame.
   return note.map?Object.freeze({...note,target:note.map}):note;
-}));
+}
+function visibleMapNotes(){
+  return MAP_ORDER.filter(id=>id!=='telemetry'||telemetryScreenEnabled()).map(mapNote);
+}
+const MAP_NOTES=Object.freeze(visibleMapNotes());
 // The help map's sizes, largest first: [data-scale, gap between notes, spacings
 // to try]. Scale 0 is the full size; 1-3 set the notes smaller in
 // cockpit_tour.css (the smallest: 12px headings, 9px text).
@@ -58,7 +65,8 @@ const MAP_SCALES=Object.freeze([[0,18,[1.4,.8]],[1,13,[1,.6]],[2,9,[1,.6]],[3,6,
 const KEY='oc-first-flight-v1';
 const EXERCISE_KEY='oc-first-flight-exercise-v1';
 const CHANNEL='orrery-tour';
-function createState(storage,{steps=STEPS,key=KEY,autoOpen=true}={}){
+function createState(storage,options={}){
+  let {steps=STEPS,key=KEY,autoOpen=true}=options;
   const valid=new Set(steps.map(s=>s.id));
   // focus: a step the viewer moved to by clicking it. It only changes which
   // step is current; a step is done only through its real action. A skipped
@@ -95,6 +103,13 @@ function createState(storage,{steps=STEPS,key=KEY,autoOpen=true}={}){
     get current(){return (focus&&steps.find(s=>s.id===focus))||steps.find(s=>openStep(s.id))||null;},
     get steps(){return steps;},
     get activeCount(){return activeCount();},
+    // Appearance can add or remove a group of steps (the Telemetry screen).
+    // Progress stays in storage, so restoring the steps restores their marks.
+    setSteps(next){
+      steps=Array.isArray(next)?next:[];
+      valid.clear();steps.forEach(step=>valid.add(step.id));
+      load();
+    },
     show(){open=true;folded=false;map=false;persist();},
     close(){open=false;persist();},
     fold(){folded=true;persist();},
@@ -274,7 +289,8 @@ const checklists=new Map();
 const DEFINITION_PREFIX='oc-tour-definition:';
 API.getChecklist=id=>checklists.get(id)||null;
 function mountChecklist(definition){
-  const {id,title,steps,storageKey,autoOpen=false,meta='Use each control once',footer='Reopen anytime in Settings.',skippable=null}=definition;
+  const {id,title,storageKey,autoOpen=false,meta='Use each control once',footer='Reopen anytime in Settings.',skippable=null}=definition;
+  let steps=definition.steps;
   const existing=checklists.get(id);
   // A tour window mounted from the stored definition gives way to the page's own
   // script, whose definition is the current one.
@@ -309,26 +325,30 @@ function mountChecklist(definition){
   el.classList.toggle('solo',solo);
   const band=el.querySelector('.flight-band'),head=el.querySelector('.flight-head');
   const rows=new Map();
-  steps.forEach(step=>{
-    const row=doc.createElement('li');row.dataset.step=step.id;
-    const line=doc.createElement('div');line.className='flight-line';
-    line.innerHTML='<span class="flight-item"></span><span class="flight-leader"></span><span class="flight-response"></span>';
-    line.firstChild.textContent=step.title;
-    // Choosing a step moves the tour there; it does not complete it.
-    line.setAttribute('role','button');
-    const go=()=>{if(state.goTo(step.id))changed();};
-    line.addEventListener('click',go);
-    line.addEventListener('keydown',event=>{
-      if(event.key==='Enter'||event.key===' '){event.preventDefault();go();}
+  function buildRows(){
+    el.querySelector('.flight-steps').replaceChildren();rows.clear();
+    steps.forEach(step=>{
+      const row=doc.createElement('li');row.dataset.step=step.id;
+      const line=doc.createElement('div');line.className='flight-line';
+      line.innerHTML='<span class="flight-item"></span><span class="flight-leader"></span><span class="flight-response"></span>';
+      line.firstChild.textContent=step.title;
+      // Choosing a step moves the tour there; it does not complete it.
+      line.setAttribute('role','button');
+      const go=()=>{if(state.goTo(step.id))changed();};
+      line.addEventListener('click',go);
+      line.addEventListener('keydown',event=>{
+        if(event.key==='Enter'||event.key===' '){event.preventDefault();go();}
+      });
+      const copy=doc.createElement('p');copy.textContent=step.copy;
+      row.append(line,copy);
+      if(step.manual){
+        const button=doc.createElement('button');button.type='button';button.className='oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text flight-read';button.textContent=step.manual;
+        button.addEventListener('click',()=>{if(state.mark(step.id))changed();});row.append(button);
+      }
+      el.querySelector('.flight-steps').append(row);rows.set(step.id,row);
     });
-    const copy=doc.createElement('p');copy.textContent=step.copy;
-    row.append(line,copy);
-    if(step.manual){
-      const button=doc.createElement('button');button.type='button';button.className='oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text flight-read';button.textContent=step.manual;
-      button.addEventListener('click',()=>{if(state.mark(step.id))changed();});row.append(button);
-    }
-    el.querySelector('.flight-steps').append(row);rows.set(step.id,row);
-  });
+  }
+  buildRows();
   let popup=null,popped=false,suspended=false,highlight=null,dragged=null;
   // The next control: a ring drawn over it (not a style on it, which its
   // container could clip) and a HERE tag beside it. Cyan, unlike the gold the
@@ -702,6 +722,12 @@ function mountChecklist(definition){
     fold(){state.fold();changed();},unfold(){state.unfold();changed();},
     close(){state.close();changed();},reset(){state.reset();changed();},
     mark(stepId){if(state.mark(stepId)){changed();return true;}return false;},
+    // Swap the visible steps in place (Telemetry screen off or on again).
+    setSteps(next){
+      steps=Array.isArray(next)?next:[];
+      state.setSteps(steps);
+      buildRows();render();
+    },
     // Hide without closing (the help map stands in for the first flight).
     suspend(flag){suspended=!!flag;render();},
     // Called after every repaint (progress, fold, window); read controller.state.current.
@@ -916,12 +942,23 @@ function mount(){
   map.setAttribute('aria-label','Cockpit help map');
   map.innerHTML='<svg class="flight-map-art" aria-hidden="true"><defs><mask id="flightMapMask" maskUnits="userSpaceOnUse"><g class="flight-goo-holes"></g></mask></defs><rect class="flight-map-veil" mask="url(#flightMapMask)"/><g class="flight-map-marks"></g><g class="flight-goo-rings"></g></svg><div class="flight-map-title"><b>The cockpit, annotated</b><span>Press Esc or click anywhere to close.</span><button type="button" class="flight-map-close">Close</button></div><div class="flight-map-notes"></div><div class="flight-goo-key" hidden></div>';
   const notes=map.querySelector('.flight-map-notes'),title=map.querySelector('.flight-map-title');
-  MAP_NOTES.forEach(step=>{
-    const note=doc.createElement('article');note.className='flight-map-note';note.dataset.step=step.id;note.tabIndex=-1;
-    const heading=doc.createElement('h3');heading.textContent=step.label;
-    const copy=doc.createElement('p');copy.textContent=step.copy;note.append(heading,copy);notes.append(note);
-  });
+  let mapNotes=visibleMapNotes();
+  function buildMapNotes(){
+    notes.replaceChildren();
+    mapNotes.forEach(step=>{
+      const note=doc.createElement('article');note.className='flight-map-note';note.dataset.step=step.id;note.tabIndex=-1;
+      const heading=doc.createElement('h3');heading.textContent=step.label;
+      const copy=doc.createElement('p');copy.textContent=step.copy;note.append(heading,copy);notes.append(note);
+    });
+  }
+  buildMapNotes();
   doc.body.append(map);
+  doc.addEventListener('oc:telemetry-setting',()=>{
+    const next=visibleMapNotes();
+    if(next.length===mapNotes.length)return;
+    mapNotes=next;buildMapNotes();
+    if(!map.hidden)render();
+  });
   addSettingsEntry('Your first flight',()=>{flight.show();(flight.el.querySelector('.flight-fold:not([hidden])')||flight.el.querySelector('.flight-close')).focus();},'firstFlightBtn');
   const helpMapBtn=addSettingsEntry('Show help map',()=>{
     previousFocus=doc.getElementById('settingsBtn');state.toggleMap();render();
@@ -1050,7 +1087,7 @@ function mount(){
   // in the annotated layout a leader runs from it to its note.
   function targetRects(){
     const view={l:0,t:0,r:root.innerWidth,b:root.innerHeight};
-    const rects=MAP_NOTES.map(step=>{
+    const rects=mapNotes.map(step=>{
       const el=doc.querySelector(step.target);if(!el)return null;
       const r=el.getBoundingClientRect();
       const l=Math.max(view.l,r.left),t=Math.max(view.t,r.top),rr=Math.min(view.r,r.right),b=Math.min(view.b,r.bottom);
@@ -1156,7 +1193,7 @@ function mount(){
     left.forEach(item=>{if(item.i!==undefined)item.lane=leftDot-lane*(++laneIndex);});
     left.concat(right,bottom?[bottom]:[]).forEach(item=>{
       if(item.i===undefined)return;
-      const r=item.r,y=item.y+mid(item.el),side=sides[item.i],id=MAP_NOTES[item.i].id;
+      const r=item.r,y=item.y+mid(item.el),side=sides[item.i],id=mapNotes[item.i].id;
       if(side==='head'){
         // Along the header's lower edge, the higher note on the lower track.
         const track=Math.max(r.b+5,hb-3-4*headIndex++);
