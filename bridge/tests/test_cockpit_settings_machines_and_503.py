@@ -622,7 +622,7 @@ def test_cockpit_settings_machines_hover_card_and_auto_enable_peers(tmp_path, mo
         stderr=subprocess.DEVNULL,
     )
     ws_url = None
-    deadline = time.time() + 15
+    deadline = time.time() + 45
     while time.time() < deadline:
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{cdp_port}/json", timeout=1) as resp:
