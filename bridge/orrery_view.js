@@ -1343,7 +1343,7 @@ function paintMiniAppearance(){
 function miniAppearanceChanged(){
   return Object.keys(MINI_APPEARANCE_DEFAULTS).some(key=>miniAppearance[key]!==MINI_APPEARANCE_DEFAULTS[key]);
 }
-function applyMiniAppearance(next,save=false){
+function applyMiniAppearance(next,save=false,field=null){
   const previous=miniAppearance;
   miniAppearance=normalizeMiniAppearance(next);
   if(save){
@@ -1359,7 +1359,7 @@ function applyMiniAppearance(next,save=false){
     retimeMiniWorkingRings();
   }
   document.dispatchEvent(new CustomEvent('oc:mini-appearance-changed',
-    {detail:{changed:miniAppearanceChanged()}}));
+    {detail:{changed:miniAppearanceChanged(),field}}));
 }
 function setPanelMiniMode(mode){
   const normalized=normalizeMiniMode(mode);
@@ -1683,7 +1683,7 @@ function installMiniAppearance(){
   });
   miniAppearancePanel.addEventListener('input',event=>{
     const input=event.target,field=input.dataset?.appearance;
-    if(field)applyMiniAppearance({...miniAppearance,[field]:input.type==='checkbox'?input.checked:input.valueAsNumber},true);
+    if(field)applyMiniAppearance({...miniAppearance,[field]:input.type==='checkbox'?input.checked:input.valueAsNumber},true,field);
   });
   miniAppearancePanel.querySelector('#miniViewOrrery')?.addEventListener('change',event=>{
     if(event.target.checked)setPanelMiniMode('orrery');
@@ -1735,7 +1735,9 @@ function watchMiniExpanded(){
 }
 document.addEventListener('keydown',event=>{
   if(!miniExpanded||event.key!=='Escape')return;
-  if(document.querySelector(':popover-open'))return;
+  // The tour's pointer ring and HERE tag are manual popovers so they can sit
+  // over the Mini graph sheet; they are not dialogs and must not swallow Esc.
+  if(document.querySelector(':popover-open:not(.flight-ring):not(.flight-here)'))return;
   if(document.getElementById('gooWrap')?.classList.contains('is-open'))return;
   event.preventDefault();
   event.stopImmediatePropagation();
