@@ -786,7 +786,7 @@
     let enabled=false,opened=false,automaticOpening=false,agent='',generation=0,controller=null,timer=0,busy=false,sessionReloadAttempted=false,invalidCursor=null;
     let before=null,after=null,hasOlder=false,mode='',newCount=0,events=new Map();
     let presented=true,lastPosition=null,lastWidth=0,lastHeight=0,lastFocused=null;
-    let layoutTimer=0,layoutFrame=0,layoutPending=false,restoring=false,userScrolling=false,layoutStarted=0;
+    let layoutTimer=0,layoutFrame=0,layoutPending=false,restoring=false,userScrolling=false,layoutStarted=0,lastUserScrollAt=0;
     panel.dataset.conversationLayout="idle";
     let contextKey='',boundContext={},paused=false,retainedBytes=0,providerLabel='Codex',followPending=false,jumpTimer=0;
     let liveRow=null,liveSample=null,consumedLiveId=null,seenLiveText='',revealedLiveText='',lastReplyPoll=null;
@@ -1028,6 +1028,16 @@
     function restoreReading(){
       if(!opened||!presented||!lastPosition||!scroll.getClientRects().length)return;
       if(motion?.followingReply()&&motion.keepReplyInView())return;
+      // A person who is at the bottom right now is not asking for the old
+      // reading anchor. A layout restore scheduled just before their last
+      // wheel would otherwise pull them back up by the previous row.
+      if(nearBottom()){scroll.scrollTop=scroll.scrollHeight;return;}
+      // A wheel/touch/key around the restore owns the position; an old wheel
+      // must not suppress the reading anchor five seconds later.
+      if(userScrolling){
+        const recent=lastUserScrollAt>=layoutStarted-300;userScrolling=false;
+        if(recent)return;
+      }
       if(lastPosition.bottom){scroll.scrollTop=scroll.scrollHeight;return;}
       const article=visibleRows().find(child=>rowKey(child)===lastPosition.id);
       if(!article)return;
@@ -1044,7 +1054,7 @@
     function layoutChanged(){
       if(!opened||!presented)return;
       root.OrreryConversationMail?.layout?.(panel);
-      userScrolling=false;layoutPending=true;layoutStarted=performance.now();
+      layoutPending=true;layoutStarted=performance.now();
       panel.dataset.conversationLayout='pending';
       clearTimeout(layoutTimer);cancelAnimationFrame(layoutFrame);
       layoutTimer=setTimeout(()=>{layoutTimer=0;layoutFrame=requestAnimationFrame(()=>{layoutFrame=requestAnimationFrame(()=>{
@@ -1788,7 +1798,7 @@
       if(busy){followPending=true;if(holding)controller?.abort();return;}
       followSubmitted();
     });
-    function userScroll(){motion?.stopFollowing();clearTimeout(layoutTimer);cancelAnimationFrame(layoutFrame);layoutTimer=layoutFrame=0;layoutPending=restoring=false;panel.dataset.conversationLayout='settled';userScrolling=true;const r=screen.getBoundingClientRect();lastWidth=r.width;lastHeight=r.height;}
+    function userScroll(){motion?.stopFollowing();clearTimeout(layoutTimer);cancelAnimationFrame(layoutFrame);layoutTimer=layoutFrame=0;layoutPending=restoring=false;panel.dataset.conversationLayout='settled';userScrolling=true;lastUserScrollAt=performance.now();const r=screen.getBoundingClientRect();lastWidth=r.width;lastHeight=r.height;}
     listen(scroll,'wheel',userScroll,{passive:true});listen(scroll,'touchstart',userScroll,{passive:true});listen(scroll,'pointerdown',userScroll,{passive:true});
     listen(scroll,'keydown',event=>{if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key))userScroll();});
     let previousScrollTop=scroll.scrollTop,previousScrollHeight=scroll.scrollHeight;
