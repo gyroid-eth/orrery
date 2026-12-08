@@ -2111,9 +2111,8 @@
           <span class="colhead-title" id="rosterTitle">Agents</span>
           <span class="actions">
             <span class="tag roster-status" id="rosterTag" role="status" hidden></span>
-            <span class="oc-tray oc-tray--m roster-grouping" id="rosterGrouping" role="group" aria-label="Group agents">
-              <button class="oc-btn oc-btn--standard oc-btn--m" type="button" data-roster-grouping="machine" data-icon="monitor" aria-pressed="true" title="Group by machine" aria-label="Group by machine"></button>
-              <button class="oc-btn oc-btn--standard oc-btn--m" type="button" data-roster-grouping="team" data-icon="users" aria-pressed="false" title="Group by team" aria-label="Group by team"></button>
+            <span class="oc-tray oc-tray--m roster-grouping" id="rosterGrouping">
+              <button class="oc-btn oc-btn--standard oc-btn--m" type="button" data-roster-grouping="machine" data-icon="monitor" title="Grouped by machine. Switch to grouping by team." aria-label="Grouped by machine. Click to group by team."></button>
             </span>
             <span class="oc-tray oc-tray--m" data-tray-select="independent">
               <button class="oc-btn oc-btn--standard oc-btn--m roster-select" id="rosterSearchBtn" type="button" aria-label="Find agents" title="Find agents" aria-expanded="false" aria-controls="rosterSearch" data-icon="search"></button>
@@ -8069,6 +8068,7 @@ const rosterBulkRebootLabel=document.getElementById('rosterBulkRebootLabel');
 const rosterHead=document.getElementById('rosterHead');
 const rosterTitle=document.getElementById('rosterTitle');
 const rosterGroupingControl=document.getElementById('rosterGrouping');
+const rosterGroupingButton=rosterGroupingControl.querySelector('[data-roster-grouping]');
 const newAgentBtn=document.getElementById('newAgentBtn');
 const rosterSelectLayer=document.getElementById('rosterSelectLayer');
 const rosterSelectHint=document.getElementById('rosterSelectHint');
@@ -8083,12 +8083,30 @@ function storedRosterGrouping(){
   return 'machine';
 }
 let rosterGrouping=storedRosterGrouping();
+function rosterGroupingLabel(grouping){
+  const next=grouping==='team'?'machine':'team';
+  return `Grouped by ${grouping}. Switch to grouping by ${next}.`;
+}
 function paintRosterGrouping(){
-  for(const button of rosterGroupingControl.children){
-    setAttr(button,'aria-pressed',button.dataset.rosterGrouping===rosterGrouping);
+  const button=rosterGroupingButton;
+  if(!button)return;
+  button.dataset.rosterGrouping=rosterGrouping;
+  const icon=rosterGrouping==='team'?'users':'monitor';
+  if(button.dataset.icon!==icon){
+    button.dataset.icon=icon;
+    const markup=window.OrreryButtonLanguage?.icon?window.OrreryButtonLanguage.icon(icon)
+      :(window.OrreryIcons?.markup?.(icon)||'');
+    if(markup){
+      button.innerHTML=markup;
+      button.setAttribute('data-icon-ready','1');
+    }else button.removeAttribute('data-icon-ready');
   }
+  const label=rosterGroupingLabel(rosterGrouping);
+  button.title=label;
+  button.setAttribute('aria-label',label);
 }
 function setRosterGrouping(grouping){
+  if(grouping!=='machine'&&grouping!=='team')return;
   if(grouping===rosterGrouping)return;
   rosterGrouping=grouping;
   paintRosterGrouping();
@@ -8096,9 +8114,8 @@ function setRosterGrouping(grouping){
   syncRemoteRosterSelection();
 }
 rosterGroupingControl.addEventListener('click',event=>{
-  const button=event.target.closest('[data-roster-grouping]');
-  if(!button)return;
-  const grouping=button.dataset.rosterGrouping;
+  if(!event.target.closest('[data-roster-grouping]'))return;
+  const grouping=rosterGrouping==='machine'?'team':'machine';
   try{localStorage.setItem(ROSTER_GROUPING_KEY,grouping);}catch(_){}
   setRosterGrouping(grouping);
 });
