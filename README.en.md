@@ -47,7 +47,7 @@ ORRERY runs the CLIs you already use inside `tmux` without changing your setup, 
 Let **Claude Code** lead design and synthesis, **Codex** implement and test, **Gemini** inspect UI changes, and **OpenCode Go**, **DeepSeek**, or a **local LLM** handle research and repetitive work—keeping your existing CLI logins and settings intact inside `tmux`, with one unified interface for launching, selecting, broadcasting, approving, and stopping agents.
 
 - **Parents delegate across providers and wake when children report back**: A parent agent can launch children on other providers; when a child finishes, it sends **ORRERY Mail**, waking the parent automatically to review and assign the next step—so work keeps moving without constant supervision.
-- **Broadcast to local agents at once**: Select multiple local agents across providers or mention them with `@` in the composer to deliver one instruction together. Choose **Visible recipients** so they know who else is on the thread and immediately coordinate over **ORRERY Mail** (or **Hidden recipients** to keep addresses private).
+- **Broadcast to multiple agents at once**: Mention recipients with `@` or pick them from the roster to deliver one instruction across providers and machines (see section 5 below).
 - **Route work by live quota and balance ([Usage left](docs/en/check-usage.md))**: See Claude and Codex 5-hour / 7-day allowances and reset timers alongside OpenCode Go and DeepSeek balances right in the top bar—so when one provider runs low, you can hand the next task to another on the spot.
 
 **Examples in practice:**
@@ -142,7 +142,21 @@ Learn more: [Follow the work and open referenced files in Reader](docs/en/read-a
 
 ---
 
-### 5. Adjust and recover in place—without starting over
+### 5. Broadcast to agents across machines and providers with `@` or Select
+
+Type `@` in the composer to pick recipients by name or role—or use **Select** → **Message** in the left **Agents** list—to address any number of agents across providers and paired machines in a single send. Switching recipient visibility lets you use the same composer to kick off collaboration or send a quiet broadcast.
+
+- **Pick any mix from `@` or Select**: Combine local agents and agents on paired machines from the same composer or roster and deliver one instruction to all of them at once.
+- **Visible recipients (share names to collaborate)**: Prepends `Also sent to <names>. You can contact each other via ORRERY Mail.` before each agent’s message, so recipients immediately know who else is on the thread and can coordinate directly over ORRERY Mail.
+- **Hidden recipients (Bcc-style broadcast)**: Delivers the same message without showing the other recipients’ names—useful when announcing a plan change, new constraint, or sudden event to everyone at once.
+
+![Type @ in the composer to pick two recipients, switch between Visible recipients (To/Cc) and Hidden recipients (Bcc), and send](docs/images/guides/mention-recipients.gif)
+
+Learn more: [Send one instruction to several agents](docs/en/manage-agents.md#send-to-several-agents).
+
+---
+
+### 6. Adjust and recover in place—without starting over
 
 When an agent needs different permissions, a course correction, or a fresh restart, you can act without throwing away the session:
 
@@ -158,7 +172,7 @@ Learn more: [See agent details and restarts in the Mini Graph](docs/en/inspect-m
 
 ---
 
-### 6. Steer your team from your phone or tablet
+### 7. Steer your team from your phone or tablet
 
 <table>
   <tr>
