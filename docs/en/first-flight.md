@@ -1,14 +1,17 @@
 # Open the first-flight guide
 
-![Open Your first flight from Settings, then select Talk to it in the checklist](../images/guides/first-flight.gif)
+![Open Your first flight from Settings and pick a step in the checklist](../images/guides/first-flight.gif)
 
-Open **Settings → Getting started → Your first flight**. Select a step to see where to go. The checklist updates as you perform each action.
+Open **Settings → Getting started → Your first flight** for a 12-step introductory checklist covering everyday cockpit and team actions. Select a step to see where to go—the highlight ring pulses twice on step entry and then stays steady (or stays steady throughout when reduced motion is enabled). The checklist updates as you perform each action.
 
-1. **Start an agent**, **Choose your agent**, **Talk to it**. [Launch an agent and send the first task](start-an-agent.md).
-2. **Read ORRERY Mail**. [Open incoming mail](read-mail.md), then select **Mark as read**.
-3. **Open Telemetry**. [Check status and history](view-telemetry.md).
-4. **Explore Planetarium**. [See which agents started others](trace-agent-family.md).
-5. **Make it comfortable**. [Adjust color, text size, and Mini Graph](adjust-cockpit.md).
+1. **01 Start an agent**, **02 Choose an agent**, **03 Send a prompt**. [Launch an agent and send the first task](start-an-agent.md).
+2. **04 Delegate a review**, **05 Watch a Mail comet**. [Delegate work to a child agent](delegation.md) and watch ORRERY Mail comets travel across the Mini Graph.
+3. **06 Graph views**, **07 Adjust node size**. Open Mini graph settings from **⋯** in the **ORRERY Mail** heading to switch **Hierarchy**, **Focus**, and **Telemetry** views and adjust **Node size** (in Telemetry view, the guide points to Focus / Hierarchy first; see [Adjust the cockpit appearance](adjust-cockpit.md)).
+4. **08 Select recipients**, **09 Send to selected**. [Select multiple agents and send one instruction to all of them](manage-agents.md).
+5. **10 Read Mail**. [Open incoming ORRERY Mail](read-mail.md), or select **Mark as read**.
+6. **11 Exit the child**, **12 Resume the child**. Use Select to **Exit** the child agent cleanly, then search or switch to **7d** and click **Resume**.
+
+If child launch or ORRERY Mail is unavailable, use **Skip exercise** to mark steps 04–05 and 11–12 as `skipped` (along with 08–09 when fewer than two agents are available to message). Select **Include exercise** later to restore them.
 
 ## Help map
 

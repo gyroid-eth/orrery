@@ -80,7 +80,7 @@ Basic composition:
 - Left: roster and search
 - Center: terminal, session / pane tabs, prompt composer
 - Right: ORRERY Mail rail
-- header: agents (running / list), Usage pill, Settings, Planetarium, Telemetry, clock. The backend connection state appears only when it is not live
+- header: agents (running / list), Usage pill, Settings, Telemetry, clock. The backend connection state appears only when it is not live (Planetarium and Mini graph settings open from the `...` menu in the **ORRERY Mail** heading on the right)
 - overlays: jump palette, spawn, Planetarium, Settings, Usage dial, TELEMETRY
 
 The Usage pill is the same pill as the other header utilities and holds only the % of the binding window for each provider. The text is 11px tabular, with three levels: emerald in `--ln-local` above 50% remaining, amber at 50% or below, and alert red at 20% or below. The dial opened by clicking shows the same values as arcs in the same three colors, with the number in lining figures at the center of the circle, and no decorative ring is added.
@@ -110,7 +110,7 @@ The spawn forest is shown as the topology, and recent mail as temporary edges / 
 - Clicking a node jumps to the agent
 - The mini is for constant awareness, and the Planetarium is for exploration
 - In Hierarchy mode, a thin static ring (`--ink`) marks the session displayed in the center pane. It follows the focused pane in a split and disappears when the center is empty, with space separating it from the rotating work ring
-- Telemetry network mode shows 1 to 3 hops from an active agent
+- Focus mode shows 1 to 3 hops from an active agent (switch between Hierarchy, Focus, and Telemetry from `...` → **Mini graph** in the **ORRERY Mail** heading)
 
 When labels overlap with many nodes, disclose details on hover / focus instead of adding always-on labels.
 

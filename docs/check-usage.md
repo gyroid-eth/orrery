@@ -5,6 +5,6 @@
 1. ヘッダーの残量リング **Usage left** を押します。
 2. アカウントごとに、利用枠の残りと次のリセット時刻を確認します。
 
-**LEFT** には provider ごとに残りが最も少ない枠が出ます。開くと、provider から取得できた 5 時間・週・モデル別の枠が並びます。取得できない枠は理由を表示します。
+**Usage left** には provider ごとのアイコンと残りが最も少ない枠（残高制の provider では残高）が並びます。開くと、provider から取得できた 5 時間・週・モデル別の枠とリセット時刻が確認でき、取得できない枠は理由を表示します。表示する provider（Claude・Codex・OpenCode Go・DeepSeek など）は **Settings → Usage** で個別に切り替えられます。
 
 [English](en/check-usage.md) · [画面一覧](cockpit-map.md) · [残量表示の詳細](usage.md#usage残量表示)

@@ -40,7 +40,7 @@ Open DECK / NETWORK to observe configured agents. To connect them, continue with
 
 The model's maker need not be the API host: a DeepSeek model hosted locally still uses Local as its connection. Agent identity, parent, work project and Mail recipient are separate from these choices. Selecting a model or harness does not select a parent or recipient.
 
-API spawning uses legacy mode with macOS Keychain or explicitly configured Linux Secret Service references; it separately requires backend, runtime and credential configuration. Arbitrary API × harness combinations are not promised. New Hermes children use a separate HOME per project and canonical name. Common login and Telegram entry points are in design; real-server acceptance of manual Local effort remains incomplete. See the [current limitations (Japanese)](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/managed-catalog.md#現在の制限) and the [Model / Harness screen examples and selection GIF](dashboard.md#native-models-and-harnesses).
+API spawning uses legacy mode with macOS Keychain or explicitly configured Linux Secret Service references; it separately requires backend, runtime and credential configuration. Arbitrary API × harness combinations are not promised. New Hermes children use a separate HOME per project and canonical name. Common login and Telegram entry points are in design; real-server acceptance of manual Local effort remains incomplete. See the [current limitations](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/managed-catalog.en.md#current-limitations) and the [Model / Harness screen examples and selection GIF](dashboard.md#native-models-and-harnesses).
 
 
 ## Six words

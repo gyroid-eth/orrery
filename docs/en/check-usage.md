@@ -5,6 +5,6 @@
 1. Select the **Usage left** rings in the header.
 2. Read the remaining allowance and the next reset time for each window and account.
 
-The **LEFT** indicator starts with the lowest remaining allowance for each provider. Open it to find 5-hour, weekly, or model-specific limits when the provider supplies them. If a reading is unavailable, the panel gives the reason.
+The **Usage left** indicator shows each provider’s icon alongside its lowest remaining allowance (or balance for balance-based providers). Open it to view 5-hour, weekly, or model-specific windows and reset times when supplied; unavailable readings explain why. You can show or hide individual providers (such as Claude, Codex, OpenCode Go, and DeepSeek) under **Settings → Usage**.
 
 [日本語](../check-usage.md) · [Cockpit map](cockpit-map.md) · [Usage reference](usage.md#usage-remaining-quota)

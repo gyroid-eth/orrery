@@ -66,6 +66,16 @@ default_tools_approval_mode = "approve"
 
 To allow only one tool, use `approval_mode = "approve"` under `[mcp_servers.chrome-devtools.tools.take_screenshot]`. See [Delegation and child agents](delegation.md#codex-children-and-mcp-approvals) for details and an endpoint override example.
 
+## Mail fixture digest mismatch
+
+`Authorization fixture digest mismatch` or a tools fixture digest mismatch can also occur when Git checks out files with CRLF conversion under `core.autocrlf=true`. Check the line endings of the target files with:
+
+```bash
+git ls-files --eol packages/agentstack_mail/fixtures/authorization-tools-v1.json packages/agentstack_mail/fixtures/live-tools-list.json
+```
+
+Because both files pin their distributed bytes by SHA-256, `.gitattributes` marks them `text eol=lf`. Fresh checkouts receive `i/lf w/lf` regardless of `core.autocrlf`. If an existing checkout is still `w/crlf`, save any uncommitted changes and clone fresh from a revision that includes this attribute. Do not change the expected digest to match CRLF or disable authorization catalog verification.
+
 ## Windows Mail archives exceed MAX_PATH
 
 A long canonical project path and message subject can make an archive path
@@ -456,7 +466,7 @@ After success, run your own `fetch_inbox`. If the tmux session remains `pending-
 First check **whether the mail service responds**. The branch differs here.
 
 ```bash
-# endpoint はインストールごとに違います。install が使っている値を見てから叩きます。
+# Endpoints differ per installation; inspect the installed value before querying it.
 grep AGENTSTACK_MCP_URL ~/.agentstack/env.sh
 ~/.agentstack/bin/agentstack-doctor --report
 ```
@@ -472,7 +482,7 @@ With the default `AGENTSTACK_MAIL_OUTAGE_POLICY=warn-open`, editing in this stat
 Recovery is on the service side.
 
 ```bash
-# 実在するものだけを絶対パスで叩きます（hook の案内も同じ基準です）
+# Run only commands that exist, using absolute paths (the hook guidance uses the same rule).
 [ -x ~/.agentstack/bin/agentstack-mailctl ] && ~/.agentstack/bin/agentstack-mailctl start
 [ -x ~/.agentstack/bin/agentstack-doctor ] && ~/.agentstack/bin/agentstack-doctor --report
 ```
@@ -600,3 +610,15 @@ Without a manifest, it does not guess what to delete, preventing accidental remo
 - [Codex App integration](codex-app.md)
 - [Dashboard](dashboard.md)
 - [Configuration](telemetry-configuration.md)
+
+## `node` is not found with nvm Codex
+
+Even when nvm is absent from the dashboard’s minimal `PATH`, if `node` exists in the same `bin` directory as the detected Codex binary (or its symlink target), both verification and launch use that `PATH`. `agentstack-doctor`’s `Codex launcher binary` check verifies `--version` in the same environment. If `node` is absent from both that directory and the login shell’s `PATH`, the candidate is rejected with a reason.
+
+To run the WSL check from the target checkout:
+
+```bash
+bash scripts/check-codex-nvm-wsl.sh /absolute/path/to/codex python3
+```
+
+Python 3.11 or newer is required, with no extra packages. It uses only the existing CLI and Node.js with a temporary `HOME` / `CODEX_HOME` and minimal `PATH` to verify `--version`. It does not start models, logins, threads, child registrations, or tmux sessions, and makes no changes to your real `HOME`.

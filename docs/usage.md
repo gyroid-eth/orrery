@@ -250,12 +250,13 @@ PC の Reader では、承認待ちになると入力欄のすぐ上に `Approva
 稼働中のローカル agent について、停止や再起動をせずに reasoning effort を途中で上げ下げできます（Telemetry API 45 以上かつ `effort_change` 対応の通常運用が対象。別マシンの agent や停止中の agent では変更できません）。
 
 - **操作する場所**: 左の **Agents** 一覧で agent にカーソルを合わせて開く詳細カード、右の **Mini Graph** ノードの詳細カード、TELEMETRY の詳細パネル（`effort` 行）、またはスマホの Reader 見出しをタップして開く詳細シートにある **Effort** スライダーをドラッグして離します。ドラッグ中は複数のカード表示が連動し、指を離したタイミングで 1 回だけ送信されます。
-- **選べる段**: その harness・モデルが宣言している effort の段だけが表示されます（例: Gemini〔Antigravity〕は `low` / `medium` / `high` / `xhigh`、Claude Code・Codex・`dsh` は各モデルの対応段）。
+- **選べる段**: その harness・モデルが宣言している effort の段だけが表示されます（例: Gemini〔Antigravity〕は `low` / `medium` / `high` / `xhigh`、Claude Code・Codex は各モデルの対応段、`dsh`・`Hermes` はモデルが報告する段〔OpenCode Go モデル一覧・ローカルサーバーの能力・接続設定〕と harness が送信できる段の共通範囲）。
 - **反映のされ方**: 停止・再起動は行わず、次のリクエスト／ターンから反映されます。
   - **Claude Code**・**Gemini（Antigravity）**: 端末へ `/effort <level>` を送って切り替えます（CLI の仕様上、既定の effort 設定も一緒に変わります）。
   - **Codex**: 端末へ `/model --reasoning=<level>` を送って切り替えます。
   - **`dsh`**（対応段を持つモデル・live effort 対応起動）: 状態ファイルへ書き込み、次の送信で使われるまでは `pending` 表示となり、送信時の適用が確認されると確定します。
-- **対応しない harness**: 途中変更に対応しない harness（`Hermes`、対応段が 1 つだけのモデル、live effort 未対応で起動した `dsh` など）ではスライダーが無効になり、**`This harness uses its launch effort only.`** と表示され、起動時の effort のまま動作します。
+  - **`Hermes`**（対応段を持つモデル）: 端末へ `/reasoning <level>` を送って次のリクエストから反映します（Hermes は現在値を報告しないため、スライダーは既定値から表示されます）。
+- **変更できない場合**: 選べる段が無いモデルでは `This model has no selectable effort.`、能力が未報告のモデルでは未報告の理由、途中変更に対応しない起動や harness では **`This harness uses its launch effort only.`** と表示され、スライダーは無効（起動時の effort のまま）になります。
 
 ## Terminal
 
@@ -468,7 +469,7 @@ DeepSeek・dsh / Hermesを初めて使う場合は、ガイドと同じ次の順
 3. 右の `Harness` を選びます。OpenCode Go・DeepSeek・Local では、カタログにある dsh / Hermes から選びます。利用できない候補は選択できません。アプリやキー保存先の準備不足、OS・Mail方式の非対応などの案内と、設定ガイドへのリンクが表示されます。
 4. 表示される場合は `Helper model` と `Effort` を確認し、その下で起動先と task を指定します。詳しくは[OpenCode Go の標準 New Agent](configuration.md#opencode-go-の標準-new-agent)と[DeepSeek・Local の標準 New Agent](configuration.md#deepseeklocal-の標準-new-agent)を参照してください。
 
-5. macOS の legacy 接続で Telemetry API 53 以降のカタログに `computer_modes` がある場合、**Computer use** で **Off**（画面の道具なし）、**View**（確認）、**Control**（確認と操作）を選べます。Claude Code、Codex CLI、dsh、Hermes、Antigravity CLI が対象です。旧カタログではスイッチを表示する場合があり、互換の Cua Driver 指定を使います。**Browser** は利用可能な Off・Temporary Chrome・My Chrome から選びます。古いカタログでは単一のスイッチになる場合があります。fresh ではこの道具欄を表示しません。スマホは専用の [New agent の案内](mobile.md) を参照してください。
+5. macOS の legacy 接続で Telemetry API 53 以降のカタログに `computer_modes` がある場合、**Computer use** で **Off**（画面の道具なし）、**View**（確認）、**Control**（確認と操作）を選べます。Claude Code、Codex CLI、dsh、Hermes、Antigravity CLI が対象です。旧カタログではスイッチを表示する場合があり、互換の Cua Driver 指定を使います。**Browser** は利用可能な Off・Temporary Chrome・My Browser（**Settings → Browser** で選んだ Chrome・Brave・Edge）から選びます。古いカタログでは単一のスイッチになる場合があります。fresh ではこの道具欄を表示しません。スマホは専用の [New agent の案内](mobile.md) を参照してください。
 
 cockpit は独立 agent として起動します。Antigravity の親なし起動には、macOS と、カタログに standalone 対応を返す Telemetry（API 50 以降）が必要です。対応する起動では Git 管理外の作業フォルダーも選べます。親を付ける場合や Isolation を指定する場合は独立した Telemetry の NEW AGENT を使います。古い Telemetry で親なしに対応しない場合は、Telemetry 側の委任起動を使います。準備と併用条件は Telemetry の [Computer use](computer-use.md) と [Antigravity](antigravity.md) を参照してください。
 

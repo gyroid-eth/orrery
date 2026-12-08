@@ -21,7 +21,7 @@ tmux list-sessions
 | **起動・ポート・接続** | [ORRERY.app が offline page のまま](#orreryapp-が-offline-page-のまま) · [backend が起動しない](#backend-が起動しない) · [`pyte` が見つからない](#pyte-が見つからない) · [port `8791` が使用中](#port-8791-が使用中) · [Telemetry `:8770` に届かない](#orrery-telemetry-8770-に届かない) |
 | **ターミナル・WebSocket・表示** | [roster は見えるが terminal が開かない](#roster-は見えるが-terminal-が一切開かない) · [特定 tile だけ開かない](#特定の-roster-tile-だけ-terminal-が開かない) · [折り返し幅が変わる](#terminal-の折り返し幅が変わる) · [terminal が空 / xterm 不読込](#terminal-が空または-xterm-が読み込まれない) · [WebSocket が切断を繰り返す](#websocket-が切断を繰り返す) · [Split が tmux pane を増やさない](#split-が-tmux-pane-を増やさない) |
 | **操作・送信・外部アプリ** | [prompt が送信されない](#prompt-が送信されない) · [Ghostty が開かない](#ghostty-が開かない) · [履歴が残る／消えない](#履歴が残る消えない) |
-| **権限・ブラウザ・UI 状態** | [Computer use が選べない](#computer-use-unavailable) · [My Chrome につながらない](#my-chrome-unavailable) · [mail が表示されない](#mail-が表示されない) · [NETWORK の `?` / `!` が見えない](#network-で介入待ちの----が見えない) · [cockpit の動きが出ない](#cockpit-の動きが出ない) |
+| **権限・ブラウザ・UI 状態** | [Computer use が選べない](#computer-use-unavailable) · [My Browser につながらない](#my-chrome-unavailable) · [mail が表示されない](#mail-が表示されない) · [NETWORK の `?` / `!` が見えない](#network-で介入待ちの----が見えない) · [cockpit の動きが出ない](#cockpit-の動きが出ない) |
 
 ---
 
@@ -135,7 +135,7 @@ cockpit の動きが出ないときは、ブラウザーを動かしている OS
 <a id="computer-use-unavailable"></a>
 ## NEW AGENT の Computer use が薄くて選べない
 
-選べない理由は NEW AGENT の下部に My Chrome の案内と同じ場所で表示されます。Computer use にポインターを置いても確認できます。macOS では選択できても、最初の画面操作で Cua Driver のエラーが返ることがあります。
+選べない理由は NEW AGENT の下部に My Browser の案内と同じ場所で表示されます。Computer use にポインターを置いても確認できます。macOS では選択できても、最初の画面操作で Cua Driver のエラーが返ることがあります。
 
 | 表示や症状 | 対処 |
 | --- | --- |
@@ -149,17 +149,17 @@ cockpit の動きが出ないときは、ブラウザーを動かしている OS
 Windows の daemon の利用状況送信と自動更新確認を止める設定は、Cua Driver のユーザー設定に保存できます。[Cua Driver の通信設定](computer-use.md#driver-privacy)
 
 <a id="my-chrome-unavailable"></a>
-## My Chrome を選んだ agent が Chrome につながらない
+## My Browser を選んだ agent がブラウザーにつながらない
 
-`list_pages` などが `DevToolsActivePort` が見つからないというエラーで失敗することがあります。NEW AGENT の下部に `Chrome's remote debugging is unavailable …` と表示される場合もあります。
+`list_pages` などが `DevToolsActivePort` が見つからないというエラーで失敗することがあります。NEW AGENT の下部に `… remote debugging is unavailable …` と表示される場合もあります。
 
-Claude Code 以外の My Chrome は、`chrome-devtools-mcp --autoConnect` で起動中の Chrome につなぎます。その Chrome でリモートデバッグを有効にしてください。Claude Code の My Chrome は Claude in Chrome 拡張の手順に従います。
+Chrome DevTools MCP を使う **My Browser** は、**Settings → Browser** で選んだ起動中のブラウザー（Chrome・Brave・Edge）に `--autoConnect` でつなぎます。そのブラウザーでリモートデバッグを有効にしてください。従来の Claude in Chrome 拡張を使う場合は、その拡張の手順に従います。
 
-1. Chrome で `chrome://inspect/#remote-debugging` を開きます。WSL を使っている場合は Windows 側の Chrome を開きます。
+1. 選んだブラウザーで `chrome://inspect/#remote-debugging`（Brave は `brave://inspect/#remote-debugging`、Edge は `edge://inspect/#remote-debugging`）を開きます。WSL を使っている場合は Windows 側のブラウザーを開きます。
 2. **Allow remote debugging for this browser instance** を有効にします。`Server running at: 127.0.0.1:9222` のような表示が出れば有効です。
-3. agent にもう一度試させます。Chrome が接続の許可を尋ねたら **Allow** を押します。
+3. agent にもう一度試させます。ブラウザーが接続の許可を尋ねたら **Allow** を押します。
 
-Chrome は開いたままで構いません。My Chrome は Chrome の標準のユーザーデータフォルダーで `DevToolsActivePort` を探すので、`--remote-debugging-port` を指定して別プロファイルを起動する方法は避けてください。有効にしている間は、この PC のアプリがブラウザーの操作を求められます。使い終わったら同じ設定をオフにできます。[Chrome の自動接続ガイド](https://developer.chrome.com/docs/devtools/agents/use-cases/auto-connect)
+ブラウザーは開いたままで構いません。My Browser は選んだブラウザーの標準ユーザーデータフォルダーで `DevToolsActivePort` を探すので、`--remote-debugging-port` を指定して別プロファイルを起動する方法は避けてください。有効にしている間は、この PC のアプリがブラウザーの操作を求められます。使い終わったら同じ設定をオフにできます。[Chrome の自動接続ガイド](https://developer.chrome.com/docs/devtools/agents/use-cases/auto-connect)
 
 ## mail が表示されない
 

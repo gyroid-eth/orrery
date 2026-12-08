@@ -21,7 +21,7 @@ tmux list-sessions
 | **Startup, ports & connectivity** | [`ORRERY.app` stays on the offline page](#orreryapp-stays-on-the-offline-page) · [Backend does not start](#the-backend-does-not-start) · [`pyte` is not found](#pyte-is-not-found) · [Port `8791` is in use](#port-8791-is-in-use) · [Telemetry `:8770` is unreachable](#orrery-telemetry-8770-is-unreachable) |
 | **Terminal, WebSocket & display** | [Roster visible, no terminal opens](#the-roster-is-visible-but-no-terminal-opens-at-all) · [Only one tile fails to open](#the-terminal-does-not-open-for-only-one-roster-tile) · [Wrap width changes](#the-terminal-wrap-width-changes) · [Terminal empty / xterm fails](#the-terminal-is-empty-or-xterm-does-not-load) · [WebSocket keeps disconnecting](#the-websocket-keeps-disconnecting) · [Split does not add tmux panes](#split-does-not-add-tmux-panes) |
 | **Input, history & external apps** | [Prompt is not sent](#the-prompt-is-not-sent) · [Ghostty does not open](#ghostty-does-not-open) · [History remains](#history-remains--does-not-disappear) |
-| **Permissions, browser & UI state** | [Computer use is grayed out](#computer-use-unavailable) · [My Chrome cannot connect](#my-chrome-unavailable) · [Mail is not shown](#mail-is-not-shown) · [`?` / `!` not visible in NETWORK](#the----for-agents-that-need-you-are-not-visible-in-network) · [Animations missing](#cockpit-animations-are-missing) |
+| **Permissions, browser & UI state** | [Computer use is grayed out](#computer-use-unavailable) · [My Browser cannot connect](#my-chrome-unavailable) · [Mail is not shown](#mail-is-not-shown) · [`?` / `!` not visible in NETWORK](#the----for-agents-that-need-you-are-not-visible-in-network) · [Animations missing](#cockpit-animations-are-missing) |
 
 ---
 
@@ -135,7 +135,7 @@ After changing the setting, reload cockpit in the browser.
 <a id="computer-use-unavailable"></a>
 ## Computer use is grayed out in NEW AGENT
 
-The reason appears at the bottom of NEW AGENT, in the same place as the My Chrome notice. You can also hover over Computer use. On macOS, the choice can be available and the first screen operation can return a Cua Driver error.
+The reason appears at the bottom of NEW AGENT, in the same place as the My Browser notice. You can also hover over Computer use. On macOS, the choice can be available and the first screen operation can return a Cua Driver error.
 
 | Message or symptom | What to do |
 | --- | --- |
@@ -149,17 +149,17 @@ The reason appears at the bottom of NEW AGENT, in the same place as the My Chrom
 To keep usage telemetry and automatic update checks disabled for the Windows daemon, save the Cua Driver preferences for the Windows user who runs it. [Cua Driver privacy settings](computer-use.md#driver-privacy)
 
 <a id="my-chrome-unavailable"></a>
-## An agent using My Chrome cannot connect to Chrome
+## An agent using My Browser cannot connect to the browser
 
-`list_pages` and other browser tools can fail when `DevToolsActivePort` is missing. The bottom of NEW AGENT may show `Chrome's remote debugging is unavailable …`.
+`list_pages` and other browser tools can fail when `DevToolsActivePort` is missing. The bottom of NEW AGENT may show `… remote debugging is unavailable …`.
 
-For harnesses that use Chrome DevTools MCP, My Chrome attaches to a running Chrome instance through `--autoConnect`. Enable remote debugging in that instance. For Claude Code, follow the setup for the Claude in Chrome extension.
+For harnesses that use Chrome DevTools MCP, **My Browser** attaches via `--autoConnect` to the running browser chosen in **Settings → Browser** (Chrome, Brave, or Edge). Enable remote debugging in that browser. If you use the legacy Claude in Chrome extension, follow that extension’s setup instead.
 
-1. Open `chrome://inspect/#remote-debugging` in Chrome. If you use WSL, open the page in Windows Chrome.
+1. Open `chrome://inspect/#remote-debugging` (or `brave://inspect/#remote-debugging` / `edge://inspect/#remote-debugging`) in the selected browser. If you use WSL, open the page in the Windows browser.
 2. Turn on **Allow remote debugging for this browser instance**. A message such as `Server running at: 127.0.0.1:9222` confirms that it is on.
-3. Ask the agent to retry. If Chrome asks for permission to connect, choose **Allow**.
+3. Ask the agent to retry. If the browser asks for permission to connect, choose **Allow**.
 
-Leave Chrome open. My Chrome checks for `DevToolsActivePort` in Chrome’s standard user data directory, so avoid starting a separate profile with `--remote-debugging-port`. While the setting is on, apps on this computer can request control of the browser. You can turn the setting off when you finish. [Chrome auto-connect guide](https://developer.chrome.com/docs/devtools/agents/use-cases/auto-connect)
+Leave the browser open. My Browser checks for `DevToolsActivePort` in the chosen browser’s standard user data directory, so avoid starting a separate profile with `--remote-debugging-port`. While the setting is on, apps on this computer can request control of the browser. You can turn the setting off when you finish. [Chrome auto-connect guide](https://developer.chrome.com/docs/devtools/agents/use-cases/auto-connect)
 
 ## Mail is not shown
 

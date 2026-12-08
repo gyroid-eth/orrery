@@ -2,9 +2,9 @@
 
 ![Mini Graph のノードにカーソルを置くと、直下に agent の詳細が出る](images/guides/mini-graph-detail.gif)
 
-ノードにカーソルを置くか、キーボードでフォーカスします。グラフの直下に agent 名、役割、モデル、harness、作業場所、Computer と Browser の権限が出ます。ノードを押すと端末が開きます。
+ノードにカーソルを置くか、キーボードでフォーカスします。グラフの直下に agent 名、役割、モデル、Effort（対応する harness では[稼働中の途中変更](usage.md#effort-を途中で変える)も可能）、生成速度、harness、作業場所、Computer と Browser の権限が出ます。ノードを押すと端末が開きます。
 
-**Hierarchy** はエージェントの親子関係を表示します。**Telemetry network** に切り替えると、開いているエージェントの周辺を確認できます。
+**ORRERY Mail** の見出し右上の **...**（Graph and mail tools）から **Mini graph** 設定を開くと、表示を **Hierarchy**（エージェントの親子関係）・**Focus**（開いているエージェントの周辺）・**Telemetry** の 3 種類で切り替えられます。
 
 ## 起こし直し中の表示
 
