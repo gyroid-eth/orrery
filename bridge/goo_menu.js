@@ -25,9 +25,27 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 
 /* The same substepped, sim-time loop as the reference motion.js. */
 let last=performance.now(),clock=0;
+let running=false,sleeping=false,rafId=0,sleepClock=0,sleepWall=0;
+let breatheAnims=[];
 const timers=[];
 const after=(sec,fn)=>{const t={t:sec,fn};timers.push(t);return t;};
 const cancel=t=>{const i=timers.indexOf(t);if(i>=0)timers.splice(i,1);};
+
+/* Closed and at rest the breathing is a compositor transform.  Its samples
+   are the same sine the JS loop drew: amplitude .012, angular rate 2.2, and
+   the phase is carried over so the hand-off changes no pixel. */
+const BREATHE_OMEGA=2.2,BREATHE_AMP=.012;
+const BREATHE_MS=2*Math.PI/BREATHE_OMEGA*1000;
+const BREATHE_FRAMES=(()=>{
+  const frames=[];
+  const n=96;
+  for(let i=0;i<=n;i++){
+    const t=i/n;
+    frames.push({transform:'scale('+(1+Math.sin(t*2*Math.PI)*BREATHE_AMP)+')',offset:t});
+  }
+  return frames;
+})();
+
 function frame(now){
   let dt=Math.min((now-last)/1000,1/30);last=now;
   for(let i=timers.length-1;i>=0;i--)if((timers[i].t-=dt)<=0)timers.splice(i,1)[0].fn();
@@ -43,7 +61,8 @@ function frame(now){
   for(let k=0;k<sub;k++){main.sc.dt=dt;main.w.dt=dt;main.rot.dt=dt;
     stepSpring(main.sc);stepSpring(main.w);stepSpring(main.rot);}
   render();
-  requestAnimationFrame(frame);
+  if(canSleep()){sleep();return;}
+  rafId=requestAnimationFrame(frame);
 }
 
 const ACTIONS=[
@@ -206,9 +225,10 @@ function paintState(){
   render();
 }
 
-function render(){
-  const breathe=!open&&!toastTimer&&!reduce.matches?Math.sin(clock*2.2)*.012:0;
-  const w=main.w.x,s=main.sc.x+breathe;
+function render(rest=false){
+  if(sleeping)return;
+  const breathe=rest?0:(!open&&!toastTimer&&!reduce.matches?Math.sin(clock*BREATHE_OMEGA)*BREATHE_AMP:0);
+  const w=main.w.x,s=rest?1:main.sc.x+breathe;
   const boxLeft=OX+MS/2-w;
   mainBlob.style.width=w+'px';
   mainBlob.style.left=boxLeft+'px';
@@ -234,6 +254,75 @@ function render(){
   }
 }
 
+/* Sleeping: no JS frame loop and no filter repaint.  The closed pill keeps
+   breathing through the compositor, at the phase the last JS frame had. */
+function restingValue(s,target){
+  return Math.abs(s.x-target)<1e-4&&Math.abs(s.v)<1e-3;
+}
+function canSleep(){
+  if(open||zoomMode||toastTimer||timers.length)return false;
+  if(!restingValue(main.sc,1)||!restingValue(main.w,MS)||!restingValue(main.rot,0))return false;
+  for(const b of bubbles){
+    if(b.pending||!restingValue(b.x,0)||!restingValue(b.y,0)||!restingValue(b.s,.5))return false;
+  }
+  return true;
+}
+function layerOrigin(){
+  // The blob's right centre is the point its own scale used to pivot on.
+  return [(mainBlob.offsetLeft+mainBlob.offsetWidth)+'px',
+          (mainBlob.offsetTop+mainBlob.offsetHeight/2)+'px'];
+}
+function updateLayerOrigin(){
+  if(!sleeping)return;
+  const [x,y]=layerOrigin();
+  layer.style.transformOrigin=x+' '+y;
+}
+function sleep(){
+  if(sleeping)return;
+  if(rafId){cancelAnimationFrame(rafId);rafId=0;}
+  running=false;
+  main.sc.x=1;main.sc.v=0;main.w.x=MS;main.w.v=0;main.rot.x=0;main.rot.v=0;
+  for(const b of bubbles){
+    b.pending=null;b.x.x=0;b.y.x=0;b.s.x=.5;
+    b.x.v=0;b.y.v=0;b.s.v=0;
+  }
+  render(true);
+  sleeping=true;
+  wrap.classList.add('is-resting');
+  if(!reduce.matches){
+    const [x,y]=layerOrigin();
+    layer.style.transformOrigin=x+' '+y;
+    const timing={duration:BREATHE_MS,iterations:Infinity,easing:'linear'};
+    breatheAnims=[layer.animate(BREATHE_FRAMES,timing),anchor.animate(BREATHE_FRAMES,timing)];
+    const phase=(clock*1000)%BREATHE_MS;
+    for(const a of breatheAnims)a.currentTime=phase;
+  }
+  sleepClock=clock;
+  sleepWall=performance.now();
+}
+function wake(){
+  if(sleeping){
+    // The wall clock is the same clock the compositor animation advances;
+    // reading it avoids a synchronous flush of the filtered layer.
+    const elapsed=(performance.now()-sleepWall)/1000;
+    clock=sleepClock+elapsed;
+    const breathe=reduce.matches?0:Math.sin(clock*BREATHE_OMEGA)*BREATHE_AMP;
+    for(const anim of breatheAnims)anim.cancel();
+    breatheAnims=[];
+    sleeping=false;
+    wrap.classList.remove('is-resting');
+    layer.style.transform='';
+    layer.style.transformOrigin='';
+    // Start the awake path at the size the compositor was showing.
+    main.sc.x=1+breathe;main.sc.v=0;
+  }
+  if(!running){
+    running=true;
+    last=performance.now();
+    rafId=requestAnimationFrame(frame);
+  }
+}
+
 function focusableBubbles(){
   return zoomMode?bubbles.filter(b=>Boolean(ZOOM_HOME[b.id])):bubbles;
 }
@@ -242,6 +331,7 @@ function inGraph(node){
   return Boolean(viewport&&node&&viewport.contains(node));
 }
 function enterZoom(button){
+  wake();
   zoomMode=true;
   openedByHover=false;
   suppressHover=true;
@@ -268,6 +358,7 @@ function enterZoom(button){
 
 function setOpen(next,{focus=false,returnFocus=false}={}){
   if(next===open)return;
+  wake();
   const hadFocus=wrap.contains(document.activeElement);
   open=next;
   zoomMode=false;
@@ -336,6 +427,7 @@ function toastLabel(id){
 }
 function actionIcon(id){return ACTIONS.find(a=>a.id===id)?.icon||'more';}
 function showToast(id){
+  wake();
   const label=toastLabel(id);
   if(!label)return;
   toastEl.innerHTML=(window.OrreryIcons?.markup(actionIcon(id))||'')+'<span>'+label+'</span>';
@@ -386,6 +478,7 @@ function runAction(id){
 
 function choose(b,keyboard){
   if(disabledFor(b.id))return;
+  wake();
   b.s.t=1;b.s.v+=4;
   if(ZOOM_HOME[b.id]){
     enterZoom(b);
@@ -496,6 +589,7 @@ for(const name of ['oc:mail-state','oc:mail-filter-open','oc:mini-view','oc:mini
 window.addEventListener('storage',paintState);
 window.addEventListener('resize',()=>{
   measureHomes();
+  if(sleeping){updateLayerOrigin();return;}
   if(!open)return;
   for(const b of bubbles){
     const home=zoomMode?(ZOOM_HOME[b.id]||{x:0,y:0}):homes[b.id];
@@ -507,13 +601,14 @@ window.addEventListener('resize',()=>{
 
 paintState();
 measureHomes();
-requestAnimationFrame(frame);
+reduce.addEventListener('change',wake);
+wake();
 
 window.OrreryGoo=Object.freeze({
   isOpen:()=>open,
   open:()=>setOpen(true),
   close:()=>setOpen(false),
-  state:()=>({open,active:Number(countEl.textContent)||0,items:bubbles.map(b=>({
+  state:()=>({open,resting:sleeping,active:Number(countEl.textContent)||0,items:bubbles.map(b=>({
     id:b.id,checked:b.btn.getAttribute('aria-checked'),on:b.btn.classList.contains('is-on'),
     disabled:b.btn.getAttribute('aria-disabled')==='true'}))}),
 });
