@@ -4,10 +4,10 @@
 
 # ORRERY
 
-**Stop acting as the messenger between AI terminal tabs.**
+**AI agents across any supported provider and paired machines—talking and collaborating directly as one team.**
 
-A local-first multi-agent cockpit where Claude Code, Codex, Gemini, DeepSeek, and local LLMs<br>
-coordinate autonomously as one team—while you steer and approve from a single screen.
+Bring Claude Code, Codex, Gemini, OpenCode Go, DeepSeek, and local LLMs together using the CLIs you already run.<br>
+On one computer or across paired Mac, Windows, and Linux machines, watch and operate the whole team from a single screen.
 
 [日本語](README.md) · [90s Video (JA / visual walkthrough)](https://youtu.be/JXoa93TQolU) · [What you can do](#what-you-can-do) · [Agents & OS](#supported-agents--platforms) · [Get started](#get-started) · [Guides](docs/en/README.md#choose-a-task)
 
@@ -15,34 +15,42 @@ coordinate autonomously as one team—while you steer and approve from a single 
 
 <br>
 
-![ORRERY Cockpit showing mixed-vendor AI agents delegating and reporting autonomously, with only the pending decision surfaced for you](docs/images/guides/cockpit-hero.en.png)
+![ORRERY screen showing AI agents across providers and paired machines grouped in colored nebulae, with a remote agent open in a REMOTE Reader tab](docs/images/guides/cockpit-hero.en.png)
 
 <p align="center">
-  <em>One request kicks off an autonomous cross-vendor team. Every message travels across the live graph, and only the decisions that need you surface for your call.</em>
+  <em>Agents from different providers across your paired Mac, Windows, and Linux machines appear side by side on one screen, collaborate over ORRERY Mail, and surface only the decisions that need you.</em>
 </p>
 
 ---
 
 ## Why ORRERY?
 
-The more AI coding agents you run in parallel, the more you end up copy-pasting plans, diffs, and review comments between terminal tabs. ORRERY turns isolated terminals into **one coordinated team and command center**.
+Running AI agents from different providers—Claude Code, Codex, Gemini, DeepSeek, and local LLMs—in parallel, especially across more than one machine, quickly turns you into a human courier copy-pasting plans and diffs between tabs and checking who got stuck.
 
-| Juggling terminal tabs | Running a team in ORRERY |
+ORRERY runs the CLIs you already use inside `tmux` without changing your setup, bringing scattered providers and machines into **one coordinated team and screen**.
+
+| Juggling providers, machines, and tabs | Running a team in ORRERY |
 | --- | --- |
-| You relay prompts and results between agents by hand | **Autonomous ORRERY Mail** — agents send requests, reviews, and reports directly to each other |
-| Hard to tell who’s blocked, waiting for approval, or done | **`need you` & live Mini Graph** — messages streak across the graph and pending decisions surface at the top |
-| Digging through thousands of lines of raw terminal scrollback | **Structured Reader** — turns, tool calls, tables, diffs, and file chips organized for fast human review |
-| Everything stalls the moment you step away from your desk | **`tmux`-backed & mobile-ready** — work keeps running when you close the browser, and you can steer from your phone |
+| You relay prompts and diffs by hand across providers, machines, and tabs | **Cross-provider, cross-machine ORRERY Mail** — a parent delegates to children on other providers, children report back by Mail to wake the parent, and `Name@machine` reaches paired machines directly |
+| Cycling through panes to see who is blocked, finished, or out of quota | **Stop babysitting (`need you`, nebulae, Mini Graph & quota bar)** — messages streak as comets, pending decisions roll up at the top, and every provider’s remaining allowance sits side by side |
+| Digging through thousands of lines of raw logs or SSH sessions | **ChatGPT-style chat UI (Reader) + live terminal side by side** — turns, tool calls, tables, diffs, and file chips organized cleanly (doubling as an Obsidian viewer), with direct raw terminal control right beside it (`REMOTE` tabs for other machines) |
+| Work stalls when you close your laptop or step away from your desk | **Never stops, always resumable (`tmux`, `RESUME` & phone)** — closing the browser never stops your agents, exited agents resume with context, and phone notifications let you approve on the go |
 
 ---
 
 ## What you can do
 
-### 1. Mix different providers and harnesses in one team
+### 1. Mix providers and local LLMs into one autonomous team
 
-Let **Claude Code** lead architecture and synthesis, **Codex** implement and test, **Gemini** inspect UI changes, and **DeepSeek** or a **local LLM** handle research and drafts—all inside the same interface with the same controls.
+Let **Claude Code** lead design and synthesis, **Codex** implement and test, **Gemini** inspect UI changes, and **OpenCode Go**, **DeepSeek**, or a **local LLM** handle research and repetitive work—keeping your existing CLI logins and settings intact inside `tmux`, with one unified interface for launching, selecting, broadcasting, approving, and stopping agents.
 
-Select multiple agents or tag them with `@` in the composer to broadcast one instruction across harnesses. Send with **Visible recipients** so agents know who else is on the thread and immediately coordinate over **ORRERY Mail** (or choose **Hidden recipients** to keep addresses private).
+- **Parents delegate across providers and wake when children report back**: A parent agent can launch children on other providers; when a child finishes, it sends **ORRERY Mail**, waking the parent automatically to review and assign the next step—so work keeps moving without constant supervision.
+- **Broadcast to local agents at once**: Select multiple local agents across providers or mention them with `@` in the composer to deliver one instruction together. Choose **Visible recipients** so they know who else is on the thread and immediately coordinate over **ORRERY Mail** (or **Hidden recipients** to keep addresses private).
+- **Route work by live quota and balance ([Usage left](docs/en/check-usage.md))**: See Claude and Codex 5-hour / 7-day allowances and reset timers alongside OpenCode Go and DeepSeek balances right in the top bar—so when one provider runs low, you can hand the next task to another on the spot.
+
+**Examples in practice:**
+- **Pair a local LLM with cloud models for sensitive data**: Let a **local LLM** read, summarize, or redact private documents locally, then pass only the sanitized requirements over ORRERY Mail to **Claude Code** or **Codex** for design and implementation.
+- **Build tooling in the cloud, run bulk work locally**: Have a frontier cloud model design and verify a tool or script, then delegate repetitive processing or drafting to a **local LLM**, **DeepSeek**, or **OpenCode Go** using that tool at lower cost.
 
 ![Use the Agents list and @ in the composer to choose recipients, then send the same instruction to everyone](docs/images/guides/multi-send.gif)
 
@@ -53,15 +61,43 @@ Select multiple agents or tag them with `@` in the composer to broadcast one ins
 
 </details>
 
-Learn more: [Send one instruction to several agents](docs/en/manage-agents.md#send-to-several-agents) · [Delegate work to agents](docs/en/delegation.md).
+Learn more: [Send one instruction to several agents](docs/en/manage-agents.md#send-to-several-agents) · [Delegate work to agents](docs/en/delegation.md) · [See remaining quota and reset times](docs/en/check-usage.md).
 
 ---
 
-### 2. See who’s talking—and who needs you—at a glance
+### 2. See, open, and message agents across multiple machines from one screen
 
-Whenever one agent sends Mail to another, a comet streaks across the **Mini Graph** so you can see who asked whom to do what and open the message right away. Live rings and status badges show who is thinking, how fast they are generating, and who is waiting for approval. Expand into full-screen **Planetarium** view to survey an entire multi-agent hierarchy.
+Once you [pair your machines](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.en.md) across Mac, Windows, or Linux (tested live across two Macs and one Windows PC in all six directions), agents from every provider on each paired machine appear together in the left **Agents** list, the **Mini Graph**, and full-screen **Planetarium**, grouped by machine color and soft **nebulae**. Multi-machine view turns on automatically when paired, and stays out of the way on single-machine setups.
 
-Agents waiting for your approval or reply roll up into the **need you** counter at the top—so you only step in when your judgment matters, and can retire finished agents in a batch.
+- **One roster, one live graph**: See which providers and agents are active on each machine and watch cross-machine Mail flow between nebulae.
+- **Open any remote agent in a `REMOTE` tab**: Selecting an agent on another machine opens a **`REMOTE`** tab with its chat UI (**Reader**) and composer—and you can place local and remote agents side by side in Split view.
+- **Send instructions directly from the screen**: Send single- or multi-line messages straight to an agent on a paired machine without switching windows.
+- **Autonomous cross-machine collaboration (cross-machine Mail / Peer Mail)**: On paired machines, any agent can address an agent on another machine as `Name@machine` using the normal **ORRERY Mail** tools (`send_message` / `reply_message`). Delivery runs over pinned mutual TLS and wakes the recipient through the normal notification signal; if a peer is unreachable, the call returns an immediate error rather than queuing silently.
+
+**Examples in practice:**
+- **Turn a spare Mac, Windows PC, or Linux box into an always-on agent server**: Because cloud models (Claude, Codex, Gemini, DeepSeek, etc.) do the heavy inference, a spare machine only needs the CLIs and `tmux`—no GPU required (or pair a GPU machine running local LLMs with your daily laptop). [Pair it](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.en.md) over a private network such as Tailscale to run agents 24/7 without bogging down your daily laptop, while monitoring status, reading `REMOTE` Reader tabs, sending instructions, and exchanging Mail from your desk screen.
+- **Handoff before you step away**: Before closing your laptop to head out, your local agent sends the task and context by ORRERY Mail (`Name@machine`) to an agent on an always-on machine (with files shared via Git or sync). The remote agent wakes on the notification and keeps the work moving while you are away.
+
+> **Current scope**: For agents on another machine, the screen supports live status in the roster and graph, opening the **`REMOTE`** Reader tab, sending messages, and exchanging ORRERY Mail. Direct raw `tmux` attachment and one-click Exit from the roster apply to local agents only.
+
+![Agents from two paired machines appear in the list and Mini Graph; clicking a remote agent opens its REMOTE Reader tab and sends a message](docs/images/guides/multi-machine-open-send.gif)
+
+<details>
+<summary>Watch cross-machine ORRERY Mail streak between machine nebulae and open in the Mail list (GIF)</summary>
+
+![A light streaks across machine nebulae in Mini Graph and the incoming cross-machine Mail opens from the list](docs/images/guides/multi-machine-mail.gif)
+
+</details>
+
+Learn more: [Machine pairing & Peer Mail reference (Telemetry)](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.en.md).
+
+---
+
+### 3. Run a dozen agents without babysitting panes (`need you`, Mini Graph & Planetarium)
+
+Whenever one agent sends Mail to another, a comet streaks across the **Mini Graph** so you can see who asked whom to do what and open the message right away. Live rings reflect actual generation speed, badges flag approvals (`!`) and questions (`?`), and `Stalled` detection automatically alerts the parent if a child hits an output cap or API error—eliminating the loop of checking panes one by one.
+
+Only agents waiting on you roll up into the **need you** counter at the top, and per-agent desktop notifications jump straight to the right tab on click. Expand into full-screen **Planetarium** view to survey every machine nebula, parent–child tree, and live Mail link at once, and select finished local agents to exit them together.
 
 <table>
   <tr>
@@ -69,7 +105,7 @@ Agents waiting for your approval or reply roll up into the **need you** counter 
       <img src="docs/images/guides/read-mail.gif" alt="A light travels across the Mini Graph, and an incoming Mail message opens from the list">
     </td>
     <td width="58%">
-      <img src="docs/images/cockpit_planetarium.png" alt="Full-screen Planetarium view showing agent hierarchy and live states">
+      <img src="docs/images/cockpit_planetarium.png" alt="Full-screen Planetarium view showing multi-machine nebulae, agent hierarchy, and live states">
     </td>
   </tr>
 </table>
@@ -85,9 +121,11 @@ Learn more: [Read incoming ORRERY Mail](docs/en/read-mail.md) · [See agent deta
 
 ---
 
-### 3. Read clean, structured work instead of raw terminal noise
+### 4. Read clean work in a ChatGPT-style chat UI (Reader) instead of raw terminal noise
 
-Live agent terminals flood with tool invocations and verbose logs. **Reader** distills that stream into clear turns, collapsible tool calls, formatted tables, and diffs—with clickable file chips that open Markdown and artifact previews right beside the conversation.
+Live agent terminals flood with tool invocations and verbose logs. **Reader** distills that stream into a clean **ChatGPT-style chat UI** with collapsible tool calls, formatted Markdown tables, and diffs—plus clickable file and image chips that preview artifacts right beside the conversation (both locally and for remote agents in `REMOTE` tabs).
+
+Because Reader also renders Obsidian syntax such as `[[wikilink]]` and callouts—and lets you click links to jump straight to linked notes—it doubles as a built-in **Obsidian viewer** for your notes and vault ([Obsidian guide](docs/en/obsidian.md)). Better yet, for local agents you can keep **Reader and the live terminal open side by side**, and type directly into the raw terminal whenever you want hands-on control.
 
 ![Read an agent’s reply in Reader and open a referenced file](docs/images/guides/read-a-file.en.gif)
 
@@ -95,14 +133,15 @@ Learn more: [Follow the work and open referenced files in Reader](docs/en/read-a
 
 ---
 
-### 4. Switch computer and browser permissions mid-conversation
+### 5. Adjust and recover in place—without starting over
 
-Start an agent with zero extra permissions while it explores, then grant browser or desktop access only when needed—without throwing away the session.
+When an agent needs different permissions, a course correction, or a fresh restart, you can act without throwing away the session:
 
-- **[Computer use](docs/en/computer-use.md)**: switch between **Off**, **View**, and **Control** per agent
-- **Browser access**: choose between your logged-in browser or an isolated temporary browser with no cookies or logins
-
-When you change permissions, ORRERY restarts the agent cleanly (showing live restart status in the list and graph) and preserves conversation history on harnesses that support resume.
+- **Switch [Computer use](docs/en/computer-use.md) and [Browser access](docs/en/delegation.md#browser-and-computer-use-what-is-reachable-and-what-a-person-does) mid-conversation**: Start read-only while exploring, then grant screen access (**Off** / **View** / **Control**) or a browser (**My Browser**—your Chrome, Brave, or Edge chosen in Settings—or an isolated temporary browser) only when needed. ORRERY restarts the agent cleanly and keeps conversation history on harnesses that support resume.
+- **Adjust reasoning effort on the fly**: Dial reasoning effort up for a hard step or down for quick checks without stopping or restarting the running agent (supported on Claude Code, Codex, Gemini [Antigravity], and eligible `dsh` models on both desktop and phone).
+- **[Mid-turn Steer](docs/en/steer.md)**: Redirect a working agent without waiting for its current turn to finish (Desktop & Mobile).
+- **[History replay & RESUME (Telemetry)](docs/en/view-telemetry.md)**: Replay multi-agent collaboration chronologically and resume exited agents with their prior context.
+- **[File reservations](docs/en/file-reservations.md)**: Prevent parallel agents from colliding on the same file edits (managed via `protected-roots.json` and Settings → Protected folders in **instance scope**).
 
 ![Change computer and browser controls in the agent details, see the restart indicator, and return to work](docs/images/guides/permission-switch.gif)
 
@@ -110,15 +149,16 @@ Learn more: [See agent details and restarts in the Mini Graph](docs/en/inspect-m
 
 ---
 
-### 5. Steer your team from your phone or tablet
+### 6. Steer your team from your phone or tablet
 
 <table>
   <tr>
     <td valign="top">
-      <p>Keep tabs on your agents away from your desk using any mobile or tablet browser.</p>
+      <p>Keep your agents moving while you are away from your desk using any mobile or tablet browser.</p>
       <ul>
         <li>Check the live graph and see at a glance who is working and who needs input</li>
-        <li>Read formatted turns, approve actions, or <strong>steer</strong> an active agent mid-turn without waiting for it to finish</li>
+        <li>Open approval and question cards straight from phone notifications so children never stay blocked while you are out</li>
+        <li>Read formatted turns, diffs, and referenced files, or <strong>steer</strong> and interrupt an active agent mid-turn without waiting</li>
         <li>Runs privately over <strong>Tailscale</strong>—accessible only from your own Tailscale account</li>
       </ul>
       <p>Learn more: <a href="docs/en/mobile.md">Use ORRERY on a phone</a>.</p>
@@ -128,13 +168,6 @@ Learn more: [See agent details and restarts in the Mini Graph](docs/en/inspect-m
     </td>
   </tr>
 </table>
-
-**More built-in:**
-
-- **[Mid-turn Steer](docs/en/steer.md)** — redirect a working agent without waiting for its current turn to finish (Desktop & Mobile)
-- **[File reservations](docs/en/file-reservations.md)** — prevent parallel agents from colliding on the same file edits
-- **Obsidian & research workflows** — pair with a vault and optional paper-digest skills ([Obsidian](docs/en/obsidian.md) · [Research set](docs/en/research-set.md))
-- **Local-first on `tmux`** — the desktop cockpit and ORRERY Mail run on local loopback only; closing your browser never stops your team
 
 ---
 
@@ -156,7 +189,7 @@ See how workflows change when AI agents talk directly to each other (about 90 se
 | --- | --- |
 | **CLIs & harnesses** | **Claude Code** · **Codex** · **[Gemini (Antigravity)](docs/en/antigravity.md)** · **[dsh / Hermes](docs/en/native-setup.md)** (OpenCode Go, DeepSeek, local LLMs) |
 | **Models & providers** | Claude · OpenAI Codex · Gemini · DeepSeek · OpenCode Go · Local LLMs (authenticated compatible APIs — see the [installation guide](docs/en/install.md)) |
-| **Official OS support** | **macOS** · **Ubuntu 24.04+** · **Windows (Ubuntu on WSL2)** |
+| **Official OS support** | **macOS** · **Windows** (uses WSL2 under the hood) · **Linux** (Ubuntu 24.04+) (cross-machine pairing verified live across two Macs and one Windows PC in all six directions) |
 | **Community projects** | Native Windows (no WSL2 required): [KMYsqHRK/orrery-windows](https://github.com/KMYsqHRK/orrery-windows) · Bulletin board for agent teams: [sxdxmx/orrery-board](https://github.com/sxdxmx/orrery-board) |
 
 No Claude or ChatGPT subscription is required—you can start with **OpenCode Go, DeepSeek, or a local LLM** alone.
@@ -165,20 +198,22 @@ No Claude or ChatGPT subscription is required—you can start with **OpenCode Go
 
 ## Get started
 
-Run one command in a terminal on macOS or Ubuntu 24.04 or later (on Windows, use Ubuntu in WSL2):
+Run one command in a terminal on macOS, Windows (Ubuntu in WSL2), or Ubuntu 24.04 or later:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/get.sh | bash
 ```
 
-**Settings and background services are never changed without your approval.** After fetching the repository, the installer prints its full plan and waits for you to type `yes` before configuring or starting anything.
+**Settings and background services are never changed without your approval.** After fetching the repository, the installer prints its full plan and waits for you to type `yes` before configuring or starting anything. Fresh ORRERY Mail installs initialize directly in **instance scope** (the new single-roster mode that supports pairing across machines).
 
 1. **Prerequisites**: Python 3.11+, `git`, `tmux`, and `curl` (if anything is missing, the installer explains how to install it and stops safely)
 2. **Review the plan & type `yes`**: inspect exactly what will be installed before confirming
-3. **Open the cockpit**: visit the URL printed at the end (default `http://127.0.0.1:8791/cockpit.html`) to launch **[Your first flight](docs/en/first-flight.md)**, an interactive walkthrough from spawning your first agent to reading Mail
+3. **Open the screen**: visit the URL printed at the end (default `http://127.0.0.1:8791/cockpit.html`) to launch **[Your first flight](docs/en/first-flight.md)**, an interactive walkthrough from starting your first agent to reading Mail
 
 > **Prefer to let an AI agent install it for you?**
 > Hand your existing Claude Code or Codex agent the [agent-assisted installation instructions](docs/en/install-with-agent.md).
+>
+> **Switching an existing `project scope` (legacy) installation to `instance scope`?** Normal updates preserve your existing scope. Follow [Switch from project scope to instance scope](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.en.md) (includes a self-contained runbook an agent can execute and resume).
 
 If you’re already signed in to the Claude Code or Codex CLI, you can start immediately. See the guides for [Gemini](docs/en/antigravity.md), [OpenCode Go, DeepSeek, and local LLMs](docs/en/native-setup.md), [phone access](docs/en/mobile.md), and [Obsidian](docs/en/obsidian.md), or the [installation guide](docs/en/install.md).
 
@@ -186,7 +221,7 @@ If you’re already signed in to the Claude Code or Codex CLI, you can start imm
 
 ## How it works
 
-ORRERY spans two repositories. This repository provides the **cockpit** UI; [ORRERY Telemetry](https://github.com/gyroid-eth/orrery-telemetry) handles agent status observation, **ORRERY Mail**, and the installer. Because every agent runs inside `tmux`, closing your browser never interrupts their work.
+ORRERY spans two repositories. This repository provides the **cockpit** UI; [ORRERY Telemetry](https://github.com/gyroid-eth/orrery-telemetry) handles agent status observation, **ORRERY Mail** (including opt-in mutual-TLS **Peer Mail** across paired machines), and the installer. Because every agent runs inside `tmux` on its host machine, closing your browser never interrupts their work.
 
 ![The cockpit and Telemetry are two views of the same agents](docs/images/cockpit_telemetry_relation.svg)
 
@@ -210,7 +245,7 @@ Start with the numbered [cockpit map](docs/en/cockpit-map.md) to orient yourself
 
 ## Security and privacy
 
-The cockpit listens only on `127.0.0.1` and does not accept connections from other machines. It does not authenticate requests from the same machine, so use it on a machine where you trust the programs that run.
+The cockpit listens only on `127.0.0.1` and does not accept direct connections from other machines. It does not authenticate requests from the same machine, so use it on a machine where you trust the programs that run. Cross-machine **Peer Mail** is off by default (opt-in) and accepts only explicitly paired peers verified with pinned mutual TLS certificates.
 
 Terminal history is stored in `~/.orrery/history`. The browser keeps drafts and the last 50 messages you sent. Before working with sensitive information, check [what data is stored](docs/en/configuration.md#stored-data-and-privacy).
 
