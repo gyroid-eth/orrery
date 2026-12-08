@@ -66,15 +66,15 @@ function frame(now){
 }
 
 const ACTIONS=[
-  {id:'planetarium',icon:'planetarium'},
-  {id:'expand',icon:'expand',kind:'check'},
-  {id:'graph',icon:'monitor'},
-  {id:'appearance',icon:'settings',kind:'panel'},
-  {id:'zoom-in',icon:'plus',action:'zoomIn'},
-  {id:'zoom-out',icon:'minus',action:'zoomOut'},
-  {id:'view',icon:'network',kind:'check'},
-  {id:'order',icon:'users',kind:'check'},
-  {id:'filter',icon:'filter',kind:'panel'},
+  {id:'planetarium',icon:'planetarium',name:'Planetarium',description:'Who spawned whom, as a map.'},
+  {id:'expand',icon:'expand',kind:'check',name:'Expand',description:'Expand or collapse the Mini graph.'},
+  {id:'graph',icon:'monitor',name:'Mini graph',description:'Show or hide the Mini graph.'},
+  {id:'appearance',icon:'settings',kind:'panel',name:'Graph settings',description:'View, Network depth (hop count), Mail links, Node size.'},
+  {id:'zoom-in',icon:'plus',action:'zoomIn',name:'Zoom in',description:'Zoom the Mini graph in.'},
+  {id:'zoom-out',icon:'minus',action:'zoomOut',name:'Zoom out',description:'Zoom the Mini graph out.'},
+  {id:'view',icon:'network',kind:'check',name:'View',description:'Cycle Hierarchy, Focus and Telemetry.'},
+  {id:'order',icon:'users',kind:'check',name:'Order',description:'Mail order: timeline or by recipient.'},
+  {id:'filter',icon:'filter',kind:'panel',name:'Filter',description:'Filter Mail by agent or pair.'},
 ];
 const HOME={
   planetarium:[10,116],expand:[-28,113],graph:[-63,97],
@@ -98,6 +98,11 @@ const bubbles=ACTIONS.map(action=>{
   btn.setAttribute('role',action.kind==='check'?'menuitemcheckbox':'menuitem');
   if(action.kind==='check')btn.setAttribute('aria-checked','false');
   btn.setAttribute('data-icon',action.icon);
+  // One stable noun and one description per item for maps, keys and menus.
+  // The aria-label keeps carrying the current action/state; these do not.
+  btn.dataset.goo=action.id;
+  btn.dataset.name=action.name;
+  btn.dataset.description=action.description;
   if(action.kind==='panel'){
     btn.setAttribute('aria-haspopup',action.id==='appearance'?'dialog':'true');
     btn.setAttribute('aria-expanded','false');
@@ -608,8 +613,12 @@ window.OrreryGoo=Object.freeze({
   isOpen:()=>open,
   open:()=>setOpen(true),
   close:()=>setOpen(false),
-  state:()=>({open,resting:sleeping,active:Number(countEl.textContent)||0,items:bubbles.map(b=>({
-    id:b.id,checked:b.btn.getAttribute('aria-checked'),on:b.btn.classList.contains('is-on'),
-    disabled:b.btn.getAttribute('aria-disabled')==='true'}))}),
+  state:()=>({open,resting:sleeping,active:Number(countEl.textContent)||0,items:bubbles.map(b=>{
+    const action=ACTIONS.find(item=>item.id===b.id)||{};
+    return {
+      id:b.id,name:action.name||'',description:action.description||'',
+      checked:b.btn.getAttribute('aria-checked'),on:b.btn.classList.contains('is-on'),
+      disabled:b.btn.getAttribute('aria-disabled')==='true'};
+  })}),
 });
 })();

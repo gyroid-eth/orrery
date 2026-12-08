@@ -491,10 +491,63 @@ def test_dom_map_annotates_every_control_with_a_leader(tour_browser, width, heig
     result = evaluate(MAP_LAYOUT)
     assert result['compact'] is False, result
     assert result['smallest'] >= min_text, result
-    assert (result['count'], result['frames'], result['overlap'], result['within'], result['vertically'], result['copy']) == (10, 10, False, True, True, True)
-    assert sorted(l['id'] for l in result['leaders']) == sorted(['start', 'select', 'choose', 'talk', 'mail', 'crew', 'usage', 'telemetry', 'planetarium', 'settings'])
+    assert (result['count'], result['frames'], result['overlap'], result['within'], result['vertically'], result['copy']) == (9, 9, False, True, True, True)
+    assert sorted(l['id'] for l in result['leaders']) == sorted(['start', 'select', 'choose', 'talk', 'mail', 'crew', 'usage', 'telemetry', 'settings'])
     assert all(l['fromTarget'] and l['toNote'] for l in result['leaders']), result['leaders']
     assert result['crossings'] == [], result['crossings']
+
+
+def test_dom_map_opens_the_goo_menu_and_lists_every_item(tour_browser):
+    """The map opens the menu, numbers its nine droplets and names them in the
+    key from the same ACTIONS entries; closing restores the prior menu state."""
+    _, evaluate = tour_browser
+    evaluate("""(()=>{
+      const map=document.querySelector('.flight-map');
+      if(!map.hidden)document.querySelector('.flight-map-close').click();
+      OrreryGoo.close();
+      document.getElementById('helpMapBtn').click();
+    })()""")
+    result = evaluate("""new Promise(resolve=>setTimeout(()=>{
+      const items=OrreryGoo.state().items;
+      const rows=[...document.querySelectorAll('.flight-goo-key-row')];
+      const badges=[...document.querySelectorAll('.flight-goo-badge')];
+      const buttons=[...document.querySelectorAll('#gooUI .goo-bubble')];
+      const numbered=badges.map(badge=>{
+        const br=badge.getBoundingClientRect();
+        const best=buttons.map((btn,i)=>{
+          const r=btn.getBoundingClientRect();
+          const overlap=Math.max(0,Math.min(br.right,r.right)-Math.max(br.left,r.left))*
+            Math.max(0,Math.min(br.bottom,r.bottom)-Math.max(br.top,r.top));
+          return {i,overlap};
+        }).sort((a,b)=>b.overlap-a.overlap)[0];
+        return {index:Number(badge.dataset.index),id:badge.dataset.gooId,best:best.i,
+          own:buttons.findIndex(btn=>btn.dataset.goo===badge.dataset.gooId),overlap:best.overlap};
+      });
+      resolve({
+        menuOpen:OrreryGoo.isOpen(),
+        badges:badges.length,
+        rows:rows.length,
+        numbered,
+        key:rows.map(row=>({id:row.dataset.gooId,
+          num:row.querySelector('.flight-goo-key-num').textContent,
+          name:row.querySelector('.flight-goo-key-name').textContent})),
+        items:items.map(item=>({id:item.id,name:item.name})),
+      });
+    },800))""")
+    assert result['menuOpen'] is True, result
+    assert (result['badges'], result['rows']) == (9, 9), result
+    assert [{'id': row['id'], 'name': row['name']} for row in result['key']] == result['items'], result
+    assert [row['num'] for row in result['key']] == [str(i) for i in range(1, 10)], result
+    assert all(entry['best'] == entry['own'] and entry['index'] == entry['own'] + 1
+               and entry['overlap'] > 0 for entry in result['numbered']), result
+
+    evaluate("document.querySelector('.flight-map-close').click()")
+    assert evaluate("OrreryGoo.isOpen()") is False
+    evaluate("OrreryGoo.open();document.getElementById('helpMapBtn').click()")
+    assert evaluate("OrreryGoo.isOpen()") is True
+    evaluate("document.querySelector('.flight-map-close').click()")
+    assert evaluate("OrreryGoo.isOpen()") is True
+    evaluate("OrreryGoo.close()")
 
 
 def test_dom_map_never_draws_crossing_leaders_while_the_window_changes(tour_browser):
@@ -542,7 +595,7 @@ def test_dom_map_falls_back_to_a_legend_when_leaders_do_not_fit(tour_browser, wi
     client, evaluate = tour_browser
     client.call('Emulation.setDeviceMetricsOverride', width=width, height=height, deviceScaleFactor=1, mobile=False)
     result = evaluate(MAP_LAYOUT)
-    assert (result['compact'], result['count'], result['leaders'], result['overlap'], result['within'], result['copy']) == (True, 10, [], False, True, True)
+    assert (result['compact'], result['count'], result['leaders'], result['overlap'], result['within'], result['copy']) == (True, 9, [], False, True, True)
     # The legend keeps the full-size notes: no step is left set from the attempts.
     assert result['scale'] == '0'
 
