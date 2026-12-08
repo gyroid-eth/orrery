@@ -275,8 +275,8 @@ html[data-color-theme="light"] .conversation-diff-remove{color:#9b2d2d}
 /* Ephemeral composer receipts are separate from provider events and cursors. */
 .conversation-pending{max-width:960px;margin:0 auto}
 .conversation-activity{display:flex;align-items:center;gap:8px;height:32px;margin:8px auto 0;max-width:960px;white-space:nowrap;font:calc(var(--conversation-text-size) * 11 / 13)/1.6 var(--mono);color:#75c8b1}
-.conversation-activity[data-state="work"]:not([hidden]){display:grid;grid-template-columns:auto 1fr;justify-content:start;justify-items:start;gap:6px 10px;height:auto;min-width:0;margin-top:0;font:calc(var(--conversation-text-size) * 12 / 13)/1.6 var(--rail-sans)}
-.conversation-working-byline{grid-column:1/-1;min-width:0;margin:0}
+.conversation-activity[data-state="work"]:not([hidden]){display:flex;align-items:center;gap:8px;height:32px;min-width:0;margin-top:8px;font:calc(var(--conversation-text-size) * 12 / 13)/1.6 var(--rail-sans)}
+.conversation-working-byline{flex:0 1 auto;min-width:0;margin:0}
 .conversation-activity[data-state="work"] .conversation-activity-mark{display:none}
 .conversation-activity[data-state="wait"]{color:var(--ink-dim)}
 .conversation-activity[data-state="question"]{color:var(--theme-status-alert,#d2685e)}
@@ -289,7 +289,7 @@ html[data-color-theme="light"] .conversation-diff-remove{color:#9b2d2d}
 .conversation-activity-label{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .conversation-activity-time{flex:0 1 auto;min-width:0;max-width:35%;overflow:hidden;text-overflow:ellipsis;color:var(--ink-dim);font-size:calc(var(--conversation-text-size) * 10 / 13)}
 .conversation-activity-copy{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.conversation-activity[data-state="work"] .conversation-activity-copy{margin-inline-start:27px}
+.conversation-activity[data-state="work"] .conversation-activity-copy{margin-inline-start:0}
 .conversation-activity[data-state="work"] .conversation-activity-label{color:var(--ink-dim)}
 @keyframes conversation-working-shimmer{to{background-position:-200% 0}}
 .conversation-activity:not([hidden])[data-state="work"] .conversation-activity-label,.conversation-steps-heading.is-working{background:linear-gradient(90deg,var(--ink-dim) 20%,var(--ink) 50%,var(--ink-dim) 80%) 0 0/200% 100%;background-clip:text;color:transparent;animation:conversation-working-shimmer 1.4s linear infinite}
