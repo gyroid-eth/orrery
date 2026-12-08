@@ -139,17 +139,87 @@ function recipientNames(message){
 function includesAgent(message,name){
   return message.sender===name||message.recipients.some(r=>r.name===name);
 }
-function matchesMailPair(message){
-  if(activePairParties){
-    const [p1,p2]=activePairParties;
-    const senderKey=peerPartyKeyOf(message.senderParty||(message.peer&&message.peer.sender_party));
-    if(!senderKey)return false;
-    const targetKey=senderKey===p1.key?p2.key:senderKey===p2.key?p1.key:null;
-    if(!targetKey)return false;
-    const rawRecipients=(message.peer&&Array.isArray(message.peer.recipients))
-      ?message.peer.recipients:message.recipients;
-    return rawRecipients.some(r=>peerPartyKeyOf(r)===targetKey);
+/* ── mail pair matching helpers ─────────────────────────────────────────
+   A graph edge knows both party keys; a direct Mail record carries only the
+   names it was addressed to (`Name@machine`). Resolve each endpoint by key
+   first, then by its machine-qualified name, and never mix same-named agents
+   from different machines. */
+function pairText(value){return value==null?'':String(value);}
+function pairValueKey(value){
+  if(!value||typeof value!=='object')return '';
+  if(value.party_key)return String(value.party_key);
+  if(typeof value.key==='string'&&value.key)return value.key;
+  const party=value.party&&typeof value.party==='object'?value.party:value;
+  const instance=party.mail_instance_id!=null?party.mail_instance_id:value.machine_id;
+  const agent=party.agent_id!=null?party.agent_id:(value.mail_agent_id!=null?value.mail_agent_id:'');
+  if(instance==null||instance===''||agent==='')return '';
+  return 'v1:'+String(instance)+':'+String(agent);
+}
+function pairPartyValue(party,key){
+  let current=party;
+  for(let depth=0;depth<3&&current&&typeof current==='object';depth++){
+    const value=current[key];
+    if(value!=null&&value!=='')return value;
+    current=current.party&&typeof current.party==='object'?current.party:null;
   }
+  return '';
+}
+function pairPartyBaseName(party){
+  return pairText(pairPartyValue(party,'name')).trim().replace(/@[^@\s]+$/,'');
+}
+function pairPartyQualifiedNames(party){
+  const names=new Set();
+  if(!party||typeof party!=='object')return names;
+  const base=pairPartyBaseName(party);
+  if(!base)return names;
+  const qualified=pairText(pairPartyValue(party,'qualified_name')).trim();
+  if(qualified)names.add(qualified);
+  for(const machine of [pairPartyValue(party,'machine_slug'),pairPartyValue(party,'machine_name')]){
+    const suffix=pairText(machine).trim();
+    if(suffix)names.add(base+'@'+suffix);
+  }
+  return names;
+}
+function pairNameMatchesParty(name,party,other){
+  name=pairText(name).trim();
+  if(!name||!party||typeof party!=='object')return false;
+  if(pairPartyQualifiedNames(party).has(name))return true;
+  // A qualified address belongs to exactly one machine; never fall back.
+  if(name.indexOf('@')!==-1)return false;
+  const base=pairPartyBaseName(party);
+  if(!base||name!==base)return false;
+  // A bare name cannot pick one of two same-named agents on other machines.
+  return pairPartyBaseName(other)!==name;
+}
+function pairEndpointParty(value,pairParties){
+  if(!Array.isArray(pairParties)||pairParties.length!==2)return null;
+  const key=pairValueKey(value);
+  if(key)return pairParties.find(party=>pairValueKey(party)===key)||null;
+  if(value&&typeof value==='object'&&(value.party||Object.hasOwn(value,'party_key')))return null;
+  const name=typeof value==='string'?value:pairText(value&&value.name);
+  if(!name)return null;
+  const matches=[];
+  for(let i=0;i<2;i++){
+    if(pairNameMatchesParty(name,pairParties[i],pairParties[1-i]))matches.push(pairParties[i]);
+  }
+  return matches.length===1?matches[0]:null;
+}
+function messageMatchesPartyPair(message,pairParties){
+  if(!message||typeof message!=='object')return false;
+  const peer=message.peer&&typeof message.peer==='object'?message.peer:null;
+  const senderValue=(message.senderParty&&typeof message.senderParty==='object')
+    ?message.senderParty:(peer&&peer.sender_party)||message.sender;
+  const sender=pairEndpointParty(senderValue,pairParties);
+  if(!sender)return false;
+  const target=pairParties[0]===sender?pairParties[1]:pairParties[0];
+  if(!target)return false;
+  const recipients=(peer&&Array.isArray(peer.recipients))?peer.recipients:message.recipients;
+  return (Array.isArray(recipients)?recipients:[]).some(recipient=>
+    pairEndpointParty(recipient,pairParties)===target);
+}
+/* ── end mail pair matching helpers ─────────────────────────────────── */
+function matchesMailPair(message){
+  if(activePairParties)return messageMatchesPartyPair(message,activePairParties);
   if(!activePair)return true;
   const [a,b]=activePair;
   const peer=message.sender===a?b:message.sender===b?a:null;
@@ -506,8 +576,7 @@ function directRecipients(message){
   for(const recipient of message.recipients){
     if(recipient.kind!=='to')continue;
     if(activePairParties){
-      const rKey=peerPartyKeyOf(recipient);
-      if(!activePairParties.some(p=>p.key===rKey))continue;
+      if(!pairEndpointParty(recipient,activePairParties))continue;
     }else if(activePair&&!activePair.includes(recipient.name))continue;
     const key=text(recipient.party_key)||recipient.name;
     if(seen.has(key))continue;
