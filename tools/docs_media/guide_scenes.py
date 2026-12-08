@@ -23,7 +23,137 @@ localStorage.setItem('oc-full-tour-v1','{"seen":true,"open":false}');
 localStorage.setItem('orrery.color-theme.v1','dark');
 localStorage.setItem('oc-mini-mail-graph','1');
 localStorage.setItem('oc-mini-graph-height','248');
+localStorage.setItem('oc-term-default-view','terminal');
+localStorage.setItem('oc-mini-view','orrery');
+localStorage.setItem('oc-mini-appearance-v1','{"nodeSize":100,"nameSize":11,"showRoles":true}');
 """
+
+MACHINE_PREFS = PREFERENCES + """
+localStorage.setItem('oc-term-default-view','reader');
+localStorage.setItem('oc-peer-rail-open','{"inst-workstation-02":true}');
+localStorage.setItem('oc-mini-graph-height','430');
+localStorage.setItem('oc-mini-appearance-v1','{"nodeSize":100,"nameSize":11,"showRoles":true}');
+"""
+
+
+def open_machines(camera, url, graph_height=430):
+    """Load Demo mode with the fixture's Studio/Workstation peer snapshot."""
+    camera.open(
+        url + "/cockpit.html?demo=1&peer_preview=1",
+        "typeof availableSessions !== 'undefined' && availableSessions.has('AmberCurie')",
+        MACHINE_PREFS.replace("'430'", str(graph_height)),
+    )
+    camera.page.call("Emulation.setEmulatedMedia", features=[
+        {"name": "prefers-reduced-motion", "value": "no-preference"},
+    ])
+    camera.js("""
+      const printStyle=document.createElement('style');
+      printStyle.textContent='@media print{.app{height:759px}}';
+      document.head.append(printStyle);
+      Promise.all([pollAgents(),pollGraph(),pollMail(),document.fonts.ready])
+        .then(()=>pollPeerSnapshot())
+    """)
+    camera.js("""
+      (async () => {
+        if (window.OrreryRail?.ensureTelemetryCore) {
+          await OrreryRail.ensureTelemetryCore();
+        } else {
+          for (const src of [
+            '/telemetry/static/local_model_makers.js',
+            '/telemetry/static/network_node.js',
+            '/telemetry/static/network_core.js',
+          ]) {
+            if (document.querySelector('script[src="'+src+'"]')) continue;
+            await new Promise(resolve => {
+              const script = document.createElement('script');
+              script.src = src;
+              script.onload = resolve;
+              script.onerror = resolve;
+              document.head.append(script);
+            });
+          }
+        }
+        if (typeof renderCrewCounts === 'function') renderCrewCounts();
+        return true;
+      })()
+    """)
+    camera.wait("typeof OrreryNetworkCore?.summarizeAgentCounts==='function'", timeout=15)
+    camera.js("renderCrewCounts()")
+    camera.wait("window.OrreryPeerFixture?.visibleSnapshot?.()?.machines?.length===2")
+    camera.wait("document.querySelector('#roster [data-peer-remote=\"1\"]')")
+    camera.wait("document.querySelectorAll('#orrery .peer-cloud').length>=2")
+    camera.wait("document.querySelectorAll('#orrery g[data-agent]').length>=5")
+    # The machine group may start folded; open it for the shared still.
+    camera.js("""
+      (() => {
+        const group=document.querySelector('#roster [data-peer-machine-id="inst-workstation-02"]');
+        const body=group?.querySelector('[data-peer-machine-body]');
+        if(body?.hidden)group.querySelector('[data-peer-machine-toggle]').click();
+        return true;
+      })()
+    """)
+    camera.wait("""
+      [...document.querySelectorAll('#roster [data-peer-remote="1"]')]
+        .filter(row=>row.offsetParent).length>=2
+    """)
+    # A peer Mail thread can be open in the right rail; close it so the Mini
+    # Graph is visible in the still and in the clips.
+    camera.js("""
+      (() => {
+        const drawer=document.querySelector('.maildrawer:not([hidden])');
+        drawer?.querySelector('.drawer-head button')?.click();
+        return true;
+      })()
+    """)
+    try:
+        camera.wait("document.querySelector('.maildrawer')?.hidden", timeout=3)
+    except RuntimeError:
+        pass
+    camera.wait("!document.getElementById('orrery').hidden")
+    camera.wait("document.getElementById('orrery').getBoundingClientRect().width>0")
+    # The network layout stacks the two clouds tightly in the rail; the
+    # hierarchy view keeps every machine and name legible at capture sizes.
+    camera.click("#miniViewOrrery")
+    camera.wait("document.getElementById('miniGraphViewport').classList.contains('orrery-mode')")
+    time.sleep(.4)
+    camera.js("""
+      (() => {
+        const style=document.createElement('style');
+        style.textContent='.mail-hover-card,#mailSelectedRoute{visibility:hidden}#orreryTip{display:none!important}';
+        document.head.append(style);
+        return true;
+      })()
+    """)
+
+
+def select_remote_reader(camera, name="Vega"):
+    camera.js(f"""
+      [...document.querySelectorAll('#roster [data-peer-remote="1"]')]
+        .find(row=>row.innerText.includes({json.dumps(name)}))?.click()
+    """)
+    camera.wait(f"activeSession()?.startsWith({json.dumps(name + '@')})")
+    camera.wait("document.querySelector('.conversation-event')")
+    # Selecting a remote party opens its Mail thread; close it to keep the
+    # Mini Graph in view.
+    camera.js("""
+      (() => {
+        const drawer=document.querySelector('.maildrawer:not([hidden])');
+        drawer?.querySelector('.drawer-head button')?.click();
+        return true;
+      })()
+    """)
+    try:
+        camera.wait("document.querySelector('.maildrawer')?.hidden", timeout=3)
+    except RuntimeError:
+        pass
+    camera.wait("!document.getElementById('orrery').hidden")
+    if camera.js("document.querySelector('.screen').classList.contains('conversation-full')"):
+        camera.click(".conversation-expand")
+        camera.wait("!document.querySelector('.screen').classList.contains('conversation-full')")
+    camera.page.call("Input.dispatchMouseEvent", type="mouseMoved", x=6, y=6)
+    time.sleep(.45)
+
+
 
 
 class GuideFrames:
@@ -72,7 +202,16 @@ def crop_rect(camera, selector, *, padding=3, height=None):
     )
 
 
+def framed_crop(camera, selector, width, height, *, dy=0):
+    """A fixed-size window around a control, keeping the cockpit context."""
+    left, top, right, bottom = camera.rect(selector)
+    x = max(0, min(camera.size[0] - width, round((left + right - width) / 2)))
+    y = max(0, min(camera.size[1] - height, round((top + bottom - height) / 2 + dy)))
+    return (x, y, x + width, y + height)
+
+
 def save_map(camera, gallery, destination):
+    camera.wait("(document.querySelector('.xterm-rows')?.innerText||'').trim().length>0", timeout=15)
     image = gallery.frame()
     pen = ImageDraw.Draw(image)
     font = ImageFont.load_default(size=17)
@@ -88,7 +227,7 @@ def save_map(camera, gallery, destination):
         ("#networkBtn", .91, 1.04),
         ("#settingsBtn", .12, 1.04),
         ("#usageBtn", .93, 1.04),
-        ("#planetariumBtn", .50, 1.04),
+        ("#gooAnchor", .50, .50),
         ("#rosterSelectBtn", .12, 1.04),
     ]
     radius = 13
@@ -125,7 +264,7 @@ def save_start(camera, gallery):
     camera.click("#spawnDirUse")
     camera.wait("document.querySelector('#spawnDirSheet').hidden")
 
-    launch = crop_rect(camera, "#spawnLauncher", padding=20)
+    launch = framed_crop(camera, "#spawnLauncher", 760, 420)
     frames = [(gallery.frame(crop=launch), 660)]
     type_in_cuts(camera, gallery, "#spawnTask",
                  [("Review the ", 240), ("task board", 1160)], frames, launch)
@@ -147,10 +286,19 @@ def save_start(camera, gallery):
                  [("What should we ", 260), ("work on next?", 1160)], frames, compose)
     camera.key("Enter")
     camera.wait("document.querySelector('#promptInput').value===''")
+    camera.wait("""
+      (() => {
+        const pane = panes.get(activeId);
+        if (!pane?.term) return false;
+        const buffer = pane.term.buffer.active;
+        return Array.from({length:buffer.length},(_,i)=>buffer.getLine(i).translateToString(true))
+          .join(' ').trim().length > 0;
+      })()
+    """, timeout=15)
     select_reader(camera)
     frames.append((gallery.frame(crop=crop_rect(camera, ".screen", height=365)), 2600))
     color = "#101114"
-    size = (760, 346)
+    size = (760, 420)
     gallery.gif(GUIDES / "start-an-agent.gif", [
         (ImageOps.pad(image, size, color=color), duration) for image, duration in frames
     ])
@@ -245,6 +393,79 @@ def save_read_mail(camera, gallery):
     gallery.gif(GUIDES / "read-mail.gif", pictures)
 
 
+def save_machine_flow(camera, gallery, url):
+    """2: open a remote agent, type a two-line request, and send it."""
+    open_machines(camera, url)
+    camera.click("#roster [data-agent=AmberCurie]")
+    camera.wait("activeSession()==='AmberCurie'")
+    camera.wait("document.body.innerText.includes('Reading the demo task board')", timeout=12)
+    time.sleep(.35)
+    size = (1280, 800)
+    frames = [(gallery.frame(size), 1400)]
+    select_remote_reader(camera)
+    frames.append((gallery.frame(size), 1500))
+    camera.js("document.querySelector('#promptInput').focus()")
+    for char in "Run the checksums\nand reply.":
+        camera.input("#promptInput", char)
+        frames.append((gallery.frame(size), 55))
+    camera.wait("!document.getElementById('promptSend').disabled")
+    camera.click("#promptSend")
+    camera.wait("document.getElementById('toast').innerText.includes('Sent to')")
+    frames.append((gallery.frame(size), 2500))
+    camera.js("pollPeerSnapshot()")
+    camera.wait("""
+      [...document.querySelectorAll('#roster [data-peer-remote="1"]')]
+        .some(row=>row.querySelector('.agent-status')?.getAttribute('aria-label')==='Working')
+    """)
+    time.sleep(.3)
+    frames.append((gallery.frame(size), 1200))
+    total = sum(hold for _, hold in frames)
+    frames.append((gallery.frame(size), max(200, 9000 - total)))
+    total = sum(hold for _, hold in frames)
+    if not 8800 <= total <= 9200:
+        raise RuntimeError(f"Machine flow clip is {total} ms")
+    gallery.gif(GUIDES / "multi-machine-open-send.gif", frames, colors=128, optimize=True)
+
+
+def save_machine_mail(camera, gallery, url, language):
+    """3: an inter-machine Mail arrival animates, then its body opens."""
+    open_machines(camera, url, graph_height=330)
+    camera.click("#roster [data-agent=AmberCurie]")
+    camera.wait("activeSession()==='AmberCurie'")
+    camera.wait("document.querySelector('.conversation-event')", timeout=12)
+    time.sleep(.35)
+    subject = "検証ログを送りました" if language == "ja" else "Verification log attached"
+    body = "ビルド検証のログ" if language == "ja" else "verification log"
+    frames = [(gallery.frame((1120, 680)), 1500)]
+    area = (0, 0, 1120, 680)
+    frames.extend(capture_sequence(camera, area, 5.4, """
+      (() => {
+        setTimeout(async () => {
+          const response = await fetch('/fixture-peer-mail', {method:'POST'});
+          if(response.ok) await pollPeerSnapshot();
+        }, 160);
+        setTimeout(() => {
+          const list = document.getElementById('mail');
+          list.scrollTop = list.scrollHeight;
+        }, 4200);
+        setTimeout(() => {
+          const row = [...document.querySelectorAll('.mail-request')]
+            .find(item => item.textContent.includes(SUBJECT));
+          row?.click();
+        }, 4900);
+        return true;
+      })()
+    """.replace("SUBJECT", json.dumps(subject))))
+    camera.wait(f"document.querySelector('.drawer-body')?.innerText.includes({json.dumps(body)})")
+    frames.append((gallery.frame((1120, 680)), 1100))
+    total = sum(hold for _, hold in frames)
+    frames[-1] = (frames[-1][0], max(90, frames[-1][1] + 8000 - total))
+    total = sum(hold for _, hold in frames)
+    if not 7800 <= total <= 8200:
+        raise RuntimeError(f"Machine Mail clip is {total} ms")
+    gallery.gif(GUIDES / "multi-machine-mail.gif", frames, colors=128, optimize=True)
+
+
 def cut(gallery, name, frames, size):
     pictures = []
     for image, hold in frames:
@@ -317,9 +538,17 @@ def save_first_flight(camera, gallery):
 def save_usage(camera, gallery):
     activity = union_crop(camera, (".topstat.crew", "#needChip"))
     gallery.still(GUIDES / "agent-activity.png", crop=activity)
-    button = header_control_frame(camera, gallery, "#usageBtn")
+    header_control_frame(camera, gallery, "#usageBtn")
+    left, top, right, bottom = crop_rect(camera, "#usageBtn", padding=8)
+    width, height = 540, 334
+    start = max(0, min(camera.size[0] - width, round(right) - width + 36))
+    # Keep the usage rings and crew counts, but not the Mini Graph below them.
+    strip = gallery.frame(crop=(start, 0, start + width, min(64, camera.size[1])))
+    button = Image.new("RGB", (width, height), "#101114")
+    button.paste(strip, (0, 0))
     camera.click("#usageBtn")
-    camera.wait("document.querySelector('#usagePopover:popover-open .up-reset')?.textContent.includes('next reset')")
+    camera.wait("document.getElementById('usagePopover').matches(':popover-open')")
+    camera.wait("document.getElementById('usagePopover').innerText.includes('Usage left')")
     popup = panel_frame(camera, gallery, "#usagePopover")
     cut(gallery, "check-usage.gif", [(button, 1550), (popup, 4750)], (540, 334))
     camera.js("document.getElementById('usagePopover').hidePopover()")
@@ -328,11 +557,12 @@ def save_usage(camera, gallery):
 def save_settings(camera, gallery):
     camera.click("#settingsBtn")
     frames = []
-    for selector, change, duration in (
-        ("#colorThemePreference", "this.value='light';this.dispatchEvent(new Event('change',{bubbles:true}));", 2300),
-        ("#terminalFontSize", "this.value='15';this.dispatchEvent(new Event('input',{bubbles:true}));", 2050),
-        ("#miniViewNetwork", "this.click();", 2300),
+    for selector, block, change, duration in (
+        ("#colorThemePreference", "appearance", "this.value='light';this.dispatchEvent(new Event('change',{bubbles:true}));", 2300),
+        ("#terminalFontSize", "text-size", "this.value='15';this.dispatchEvent(new Event('input',{bubbles:true}));", 2050),
     ):
+        camera.click(f'.settings-rail-item[data-block="{block}"]')
+        camera.wait(f'document.querySelector(\'section[data-settings-block="{block}"]:not([hidden])\')')
         camera.js(f"""(() => {{
           const control=document.querySelector({json.dumps(selector)});
           control.scrollIntoView({{block:'center'}});
@@ -343,20 +573,36 @@ def save_settings(camera, gallery):
           const row = document.querySelector({json.dumps(selector)}).closest('.settings-row')
             || document.querySelector({json.dumps(selector)}).closest('section');
           const b=row.getBoundingClientRect(), panel=document.querySelector('#settingsPopover').getBoundingClientRect();
-          return [Math.round(panel.left),Math.max(0,Math.round(b.top-15)),
-            Math.round(panel.right),Math.min(innerHeight,Math.round(b.bottom+15))];
+          const height=206;
+          const left=Math.max(0,panel.left);
+          const right=Math.min(innerWidth,panel.right);
+          const top=Math.max(0,Math.min(Math.min(b.top-70,panel.bottom-height),innerHeight-height));
+          return [Math.round(left),Math.round(top),Math.round(right),Math.round(top+height)];
         }})()""")
         frames.append((gallery.frame(crop=area), duration))
+    # The Mini view switch moved from Settings to the Mini graph panel.
+    camera.js("document.getElementById('settingsPopover').hidePopover()")
+    camera.js("OrreryRail.openMiniAppearance()")
+    camera.wait("document.getElementById('miniGraphAppearance').matches(':popover-open')")
+    camera.js("document.getElementById('miniViewNetwork').click()")
+    time.sleep(.2)
+    view = camera.js("""(() => {
+      const panel=document.getElementById('miniGraphAppearance').getBoundingClientRect();
+      const width=535, height=206;
+      const left=Math.max(0,Math.min(panel.left-8,innerWidth-width));
+      const top=Math.max(0,Math.min(panel.top-8,innerHeight-height));
+      return [Math.round(left),Math.round(top),Math.round(left+width),Math.round(top+height)];
+    })()""")
+    frames.append((gallery.frame(crop=view), 2300))
     cut(gallery, "adjust-cockpit.gif", frames, (535, 206))
-    camera.click("#miniViewOrrery")
+    camera.js("OrreryRail.closeMiniAppearance()")
     camera.js("""const theme=document.getElementById('colorThemePreference');
-      theme.value='dark';theme.dispatchEvent(new Event('change',{bubbles:true}));
-      document.getElementById('settingsPopover').hidePopover()""")
+      theme.value='dark';theme.dispatchEvent(new Event('change',{bubbles:true}))""")
 
 
 def save_planetarium(camera, gallery):
-    header = header_control_frame(camera, gallery, "#planetariumBtn")
-    camera.click("#planetariumBtn")
+    header = gallery.frame(crop=crop_rect(camera, "#orrery", padding=4))
+    camera.js("OrreryRail.openPlanetarium()")
     planet_agent = ".planet-agent[data-agent=BrightHopper]"
     camera.wait(f"document.querySelector('#planetariumOverlay.on {planet_agent}')")
     areas = camera.js("""(() => {
@@ -517,7 +763,7 @@ def save_permission_switch(camera, gallery):
                     f"currentAgentNamed('{name}').act_state==='work'")
         frames.append((rail_frame(still(), crop_rect(camera, name_selector, padding=6)), 1050))
     file = GUIDES / "permission-switch.gif"
-    gallery.gif(file, frames)
+    gallery.gif(file, frames, colors=128, optimize=True)
     output = gallery.root / file
     if shutil.which("gifsicle"):
         packed = output.with_suffix(".optimized.gif")
@@ -568,6 +814,68 @@ def save_select(camera, gallery):
     print("Exit dust canvases:", dust, flush=True)
     frames.append((gallery.frame(crop=roster), 1150))
     cut(gallery, "select-agents.gif", frames, (448, 555))
+
+
+def save_multi_send(camera, destination, url):
+    """5: select two local agents, address them with Message, and send one note."""
+    (destination / GUIDES).mkdir(parents=True, exist_ok=True)
+    camera.resize(900, 650)
+    open_guides(camera, url)
+    camera.js("""
+      const style=document.createElement('style');
+      style.textContent='#miniGraphViewport,#mailGraphDivider{display:none}';
+      document.head.append(style)
+    """)
+    camera.js("conversationView.open('AmberCurie')")
+    camera.wait("document.querySelector('.conversation-event')")
+    camera.js("""
+      const list=document.querySelector('.conversation-events');
+      if(list)list.scrollTop=list.scrollHeight;
+    """)
+    gallery = Gallery(destination, GuideFrames(camera))
+    frames = [(gallery.frame(), 900)]
+    camera.click("#rosterSelectBtn")
+    camera.wait("document.getElementById('rosterSelectBtn').getAttribute('aria-pressed')==='true'")
+    frames.append((gallery.frame(), 600))
+    camera.click("#roster [data-agent=AmberCurie]")
+    camera.click("#roster [data-agent=PatientFaraday]")
+    camera.wait("document.getElementById('rosterBulkCount').textContent.includes('2 selected')")
+    frames.append((gallery.frame(), 600))
+    camera.click("#rosterBulkMessage")
+    camera.wait("promptRecipients.names.length===2 && activeSession()==='AmberCurie'")
+    time.sleep(.3)
+    frames.append((gallery.frame(), 600))
+    camera.click(".prompt-visibility-trigger")
+    camera.wait("!document.getElementById('promptVisibilityMenu').hidden")
+    frames.append((gallery.frame(), 700))
+    camera.click(".prompt-visibility-trigger")
+    camera.input("#promptInput", "Review the release notes.")
+    camera.wait("!document.getElementById('promptSend').disabled")
+    frames.append((gallery.frame(), 700))
+    camera.click("#promptSend")
+    camera.wait("""
+      document.querySelector('.conversation-broadcast')?.innerText.includes('Sent to 2 agents') ||
+      document.getElementById('toast').innerText.includes('Sent to')
+    """, timeout=12)
+    time.sleep(.4)
+    frames.append((gallery.frame(), 1200))
+    camera.js("""
+      fetch('/fixture-multi-working', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({names:['AmberCurie','PatientFaraday']}),
+      }).then(()=>pollAgents())
+    """)
+    camera.wait("""
+      ['AmberCurie','PatientFaraday'].every(
+        name=>currentAgentNamed(name)?.act_state==='work')
+    """, timeout=12)
+    frames.append((gallery.frame(), 1500))
+    total = sum(hold for _, hold in frames)
+    frames.append((gallery.frame(), max(200, 7000 - total)))
+    total = sum(hold for _, hold in frames)
+    if not 6800 <= total <= 7200:
+        raise RuntimeError(f"Multi-send clip is {total} ms")
+    gallery.gif(GUIDES / "multi-send.gif", frames, colors=128, optimize=True)
 
 
 def save_telemetry(camera, gallery):
@@ -622,6 +930,30 @@ def open_guides(camera, url):
       document.querySelectorAll('#orrery .mini-agent').length>=4 &&
       document.querySelector('.mail-request')
     """)
+
+
+def save_guide_parts(camera, destination, url, parts):
+    """Capture one guide clip in isolation (used to iterate on a single asset)."""
+    (destination / GUIDES).mkdir(parents=True, exist_ok=True)
+    open_guides(camera, url)
+    gallery = Gallery(destination, GuideFrames(camera))
+    for part in parts:
+        if part == "map":
+            save_map(camera, gallery, destination)
+        elif part == "start":
+            save_start(camera, gallery)
+        elif part == "usage":
+            save_usage(camera, gallery)
+        elif part == "settings":
+            save_settings(camera, gallery)
+        elif part == "select":
+            save_select(camera, gallery)
+        elif part == "multi-send":
+            save_multi_send(camera, destination, url)
+        elif part == "read-mail":
+            save_read_mail(camera, gallery)
+        else:
+            raise RuntimeError(f"Unknown guide part: {part}")
 
 
 def save_permission_guide(camera, destination, url):

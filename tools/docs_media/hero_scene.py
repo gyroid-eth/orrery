@@ -11,10 +11,23 @@ from PIL import Image, ImageOps
 
 from guide_scenes import (
     GUIDES, PREFERENCES, VIEWPORT, GuideFrames, capture_sequence, crop_rect,
+    open_machines, select_remote_reader,
 )
 from scenes import Gallery
 
 CANVAS = (1120, 640)
+
+
+def save_machine_hero(camera, destination, url, language):
+    """1a/1b: two machines in Agents, a remote Reader, and the two-cloud Mini Graph."""
+    open_machines(camera, url)
+    select_remote_reader(camera)
+    camera.js("document.querySelector('.grid').style.setProperty('--mail-width','455px')")
+    time.sleep(.6)
+    gallery = Gallery(destination, GuideFrames(camera))
+    file = GUIDES / ("cockpit-hero.png" if language == "ja" else "cockpit-hero.en.png")
+    gallery.still(file, (1440, 900))
+    print(f"Machine hero ({language}): {destination / file}", flush=True)
 
 
 def open_hero(camera, url):

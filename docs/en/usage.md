@@ -24,7 +24,7 @@ Open a short visual guide from the [task index](README.md#choose-a-task) or the 
 | Go back to the end of the terminal from past output | `↓ BOTTOM`, `Cmd+↓`, or click the active session label / pane tab again | [Terminal](#terminal) |
 | Start a new agent | `+ NEW AGENT`, then choose the engine, directory, and task | [NEW AGENT](#new-agent) |
 | Read the conversation between agents | Open a card in the right mail rail. To follow two agents, click an edge in the TELEMETRY NETWORK | [ORRERY Mail](#orrery-mail) · [TELEMETRY](#telemetry) |
-| See the spawn parent–child relationships and recent traffic | Look at the mini-orrery. Open the Planetarium with `PLANETARIUM` in the header or `⤢` | [Mini-orrery](#mini-orrery) · [Planetarium](#planetarium) |
+| See the spawn parent–child relationships and recent traffic | Look at the mini-orrery. Open `Planetarium` from `...` (Graph and mail tools) in the ORRERY Mail heading | [Mini-orrery](#mini-orrery) · [Planetarium](#planetarium) |
 | Open the terminal of an agent you found in TELEMETRY | Select the agent in TELEMETRY and press `OPEN IN COCKPIT` | [Open in cockpit from TELEMETRY](#open-in-cockpit-from-telemetry) |
 | Use it on Windows (WSL2) | Shortcuts use `Alt`; windows open in Windows Terminal | [Differences on Windows (WSL2)](#differences-on-windows-wsl2) |
 | Bring back an agent that has ended | Select a gone / retired agent in TELEMETRY and press `RESUME` | [TELEMETRY](#telemetry) |
@@ -69,7 +69,7 @@ The following are available in the implementation, but have no permanent on-scre
 | The roster search count `N/M`, and `Clear` when there are 0 matches | Appears only while searching | [Roster](#roster) |
 | The `?session=` deep link and the development-only `?ws=` override | No UI entry point | [Jump palette and shortcuts](#jump-palette-and-shortcuts) |
 | Hover a mini-orrery node for identity / role / model; click for the mail filter and terminal jump | Nodes have no text label | [Mini-orrery](#mini-orrery) |
-| `⤢` on the mini-orrery opens the Planetarium; close with `Esc` or a click outside | The glyph has no text label | [Planetarium](#planetarium) |
+| Open `...` (Graph and mail tools) in the ORRERY Mail heading for Planetarium and Mini Graph settings; close with `Esc` or a click outside | Icon-only controls (tooltips show labels) | [Planetarium](#planetarium) |
 | Click a mail card for the body, `thread` for the thread, `Esc` to close the drawer | No details until you open a card / the drawer | [ORRERY Mail](#orrery-mail) |
 | The mail rail filter follows the focus of a roster tile / mini-orrery node / terminal | Only the selected filter chip changes | [ORRERY Mail](#orrery-mail) |
 | After choosing a scientist in NEW AGENT, re-roll an unused adjective with 🎲 | Only the icon and a tooltip | [NEW AGENT](#new-agent) |
@@ -487,14 +487,13 @@ The mini-orrery shows the spawn forest of live agents and the mail edges / comet
 - Hover a node to show identity, role, and model
 - Spawn edges show parent–child relationships
 - Mail edges show recent traffic
-- Under **Mini view** in Settings, switch between **Hierarchy** for the full agent family tree and **Telemetry network** for the active agent’s neighborhood. The expanded graph uses the same selection.
-- The Telemetry network depth is 1–3 hops
+- Open **Mini graph** settings from **...** (Graph and mail tools) in the ORRERY Mail heading to switch **View** (**Hierarchy** / **Focus** / **Telemetry**), **Network depth** (1–3 hops), and **Mail links**. The expanded graph uses the same selection.
 
 Color is used for lineage, and running state is expressed by motion. A `?` at the top right of a node means waiting for an answer to a question, and `!` means waiting for approval. Comets for Mail of importance high / urgent are drawn larger.
 
 ## Planetarium
 
-Open the overlay with `PLANETARIUM` in the header, or `⤢` at the top right of the mini-orrery.
+Open **...** (Graph and mail tools) in the ORRERY Mail heading and select **Planetarium** to open the overlay.
 
 - The spawn forest
 - Live mail of the last 90 seconds
@@ -503,7 +502,7 @@ Open the overlay with `PLANETARIUM` in the header, or `⤢` at the top right of 
 
 ![Planetarium showing a parent–child tree and a separate standalone agent](../images/cockpit_planetarium.png)
 
-Clicking a node moves to that agent's terminal and closes the overlay. `Esc`, a click outside, or `⤢` at the top right also closes it. Even if you set the mini-orrery to the Telemetry network view in Settings, the Planetarium always draws the spawn forest. The Planetarium is a lineage exploration inside the cockpit. Its role differs from the full NETWORK / DIGEST REPLAY of the ORRERY Telemetry dashboard.
+Clicking a node moves to that agent's terminal and closes the overlay. `Esc` or a click outside also closes it. Even if you set the mini-orrery to Focus or Telemetry view, the Planetarium always draws the spawn forest. The Planetarium is a lineage exploration inside the cockpit. Its role differs from the full NETWORK / DIGEST REPLAY of the ORRERY Telemetry dashboard.
 
 ## ORRERY Mail
 
@@ -609,8 +608,7 @@ Use **Text size** at the top of Settings to adjust Agents, Reader, Terminal, and
 - **Terminal font size** updates the terminal when you release the slider.
 - **Right pane text size** adjusts Mail, the mini graph, and file previews.
 - Auto-shrink for 5-way split and above: -1.5 px
-- Mini view (Hierarchy / Telemetry network)
-- Telemetry network depth
+- Mini graph **View** (Hierarchy / Focus / Telemetry) and **Network depth** live under **Mini graph** settings inside **...** (Graph and mail tools) in the ORRERY Mail heading and sync to the same preferences file.
 
 Values are kept in the browser's `localStorage` and synchronized with the backend's `~/.orrery/prefs.json` about every 4 seconds. Reset restores only the Terminal font and auto-shrink; it is not an operation that clears all cockpit state.
 

@@ -1,5 +1,7 @@
 """Record the same task review in Terminal, Reader and the file preview."""
 
+import json
+
 from guide_scenes import (
     GUIDES, PREFERENCES, GuideFrames, capture_sequence, union_crop,
 )
@@ -11,6 +13,11 @@ def save_reader(camera, destination, url, language):
                 "document.querySelector('#roster [data-agent=AmberCurie]')", PREFERENCES)
     camera.click("#roster [data-agent=AmberCurie]")
     camera.wait("activeSession()==='AmberCurie' && document.querySelector('.xterm-screen')")
+    needle = "タスク板" if language == "ja" else "task board"
+    camera.wait(
+        f"(document.querySelector('.xterm-rows')?.innerText||'').includes({json.dumps(needle)})",
+        timeout=15,
+    )
     camera.js("document.fonts.ready")
     area = union_crop(camera, (".screen", ".promptbar"))
     gallery = Gallery(destination, GuideFrames(camera))

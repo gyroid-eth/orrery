@@ -24,7 +24,7 @@ ORRERY cockpit は、左の roster、中央の terminal、右の ORRERY Mail rai
 | terminal の過去出力から末尾へ戻りたい | `↓ BOTTOM`、`Cmd+↓`、または active な session label / pane tab を再クリック | [Terminal](#terminal) |
 | agent を新しく起動したい | `+ NEW AGENT` で engine、directory、task を指定 | [NEW AGENT](#new-agent) |
 | agent 間の会話を読みたい | 右 mail rail の card を開く。二者間を追う場合は TELEMETRY の NETWORK edge をクリック | [ORRERY Mail](#orrery-mail)・[TELEMETRY](#telemetry) |
-| spawn の親子関係と最近の通信を見たい | mini-orrery を見る。header の `PLANETARIUM` か `⤢` で Planetarium を開く | [Mini-orrery](#mini-orrery)・[Planetarium](#planetarium) |
+| spawn の親子関係と最近の通信を見たい | mini-orrery を見る。ORRERY Mail 見出し右上の `...`（Graph and mail tools）から `Planetarium` を開く | [Mini-orrery](#mini-orrery)・[Planetarium](#planetarium) |
 | TELEMETRY で見つけた agent の terminal を開きたい | TELEMETRY で agent を選び `OPEN IN COCKPIT` | [TELEMETRY から cockpit で開く](#telemetry-から-cockpit-で開く) |
 | Windows（WSL2）で使う | shortcut は `Alt`、窓は Windows Terminal で開く | [Windows（WSL2）での違い](#windowswsl2での違い) |
 | 終了した agent を復活させたい | TELEMETRY で gone / retired agent を選び `RESUME` | [TELEMETRY](#telemetry) |
@@ -69,7 +69,7 @@ ORRERY cockpit は、左の roster、中央の terminal、右の ORRERY Mail rai
 | roster の検索の件数 `N/M` と、0 件のときの `Clear` | 検索したときだけ出る | [Roster](#roster) |
 | `?session=` deep link と開発用 `?ws=` override | UI 入口なし | [Jump palette と shortcut](#jump-palette-と-shortcut) |
 | mini-orrery node の hover で identity / role / model、click で mail filter と terminal jump | node に text label なし | [Mini-orrery](#mini-orrery) |
-| mini-orrery の `⤢` で Planetarium、`Esc` または外側 click で閉じる | glyph の text label なし | [Planetarium](#planetarium) |
+| ORRERY Mail 見出し右上の `...`（Graph and mail tools）から Planetarium や Mini Graph 表示設定を開き、`Esc` または外側 click で閉じる | icon のみ（tooltip で操作名を表示） | [Planetarium](#planetarium) |
 | mail card click で本文、`thread` で thread、`Esc` で drawer を閉じる | card / drawer を開くまで詳細なし | [ORRERY Mail](#orrery-mail) |
 | roster tile / mini-orrery node / terminal の focus に合わせて mail rail の filter が切り替わる | filter chip の選択が変わるだけ | [ORRERY Mail](#orrery-mail) |
 | NEW AGENT の scientist 選択後、🎲 で未使用 adjective を再抽選 | icon と tooltip のみ | [NEW AGENT](#new-agent) |
@@ -489,14 +489,13 @@ mini-orrery は live agent の spawn forest と、直近90秒の mail edge / com
 - node hover で identity、role、model を表示
 - spawn edge で親子関係を表示
 - mail edge で最近の通信を表示
-- Settings の **Mini view** で、親子関係を全体表示する **Hierarchy** と、active agent を中心にする **Telemetry network** を切り替えます。右ペインに拡大したグラフにも同じ選択が反映されます。
-- Telemetry network の深さは1〜3 hop
+- ORRERY Mail 見出し右上の **...**（Graph and mail tools）から **Mini graph** 設定を開き、**View**（**Hierarchy** / **Focus** / **Telemetry**）や **Network depth**（1〜3 hop）・**Mail links** を切り替えます。右ペインに拡大したグラフにも同じ選択が反映されます。
 
 色は lineage に使い、稼働状態は motion で表します。node の右上の `?` は質問への回答待ち、`!` は承認待ちです。重要度 high / urgent の Mail の comet は大きく描きます。
 
 ## Planetarium
 
-header の `PLANETARIUM`、または mini-orrery 右上の `⤢` で overlay を開きます。
+ORRERY Mail 見出し右上の **...**（Graph and mail tools）から **Planetarium** を選んで overlay を開きます。
 
 - spawn forest
 - 直近90秒の live mail
@@ -505,7 +504,7 @@ header の `PLANETARIUM`、または mini-orrery 右上の `⤢` で overlay を
 
 ![Planetarium に並ぶ親子のツリーと、親を持たない独立した agent](images/cockpit_planetarium.png)
 
-node をクリックすると、その agent の terminal へ移り、overlay を閉じます。`Esc`、外側の click、または右上の `⤢` でも閉じます。mini-orrery を Settings で Telemetry network 表示にしていても、Planetarium は常に spawn forest を描きます。Planetarium は cockpit 内の系譜探索です。ORRERY Telemetry dashboard の full NETWORK / DIGEST REPLAY とは役割が異なります。
+node をクリックすると、その agent の terminal へ移り、overlay を閉じます。`Esc` または外側の click でも閉じます。mini-orrery を Focus / Telemetry 表示にしていても、Planetarium は常に spawn forest を描きます。Planetarium は cockpit 内の系譜探索です。ORRERY Telemetry dashboard の full NETWORK / DIGEST REPLAY とは役割が異なります。
 
 ## ORRERY Mail
 
@@ -611,8 +610,7 @@ Settings の先頭にある **Text size** で、Agents、Reader、Terminal、右
 - **Terminal font size** はスライダーを離すと端末に反映します。
 - **Right pane text size** は右の Mail、ミニグラフ、ファイルのプレビューに反映します。
 - 5-way split 以上の auto-shrink: -1.5 px
-- Mini view（Hierarchy / Telemetry network）
-- Telemetry network depth
+- Mini graph の **View**（Hierarchy / Focus / Telemetry）と **Network depth** は、ORRERY Mail 見出し右上の **...**（Graph and mail tools）内の **Mini graph** 設定から変更でき、同じ設定ファイルへ同期されます。
 
 値は browser の `localStorage` に置き、backend の `~/.orrery/prefs.json` と約 4 秒ごとに同期します。Reset が戻すのは Terminal の文字の大きさと auto-shrink だけで、すべての cockpit state を消す操作ではありません。
 
