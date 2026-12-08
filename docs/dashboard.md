@@ -1,8 +1,8 @@
 # Dashboard
 
-![Telemetry の DECK に agent の状態、モデル、タスクが並ぶ](images/telemetry/images/deck_growing.png)
+![Telemetry の NETWORK に agent の状態、親子関係、Mail の線が並ぶ](images/net_growing.png)
 
-DECK で agent の状態を見て、NETWORK で親子関係や Mail をたどります。
+NETWORK で agent の状態、親子関係、Mail の往来を 1 つのグラフで見ます（`?view=deck` で開いた場合も NETWORK が表示されます）。
 
 > English version: [dashboard.en.md](en/dashboard.md)
 
@@ -22,16 +22,16 @@ dashboard は既定で `http://127.0.0.1:8770/` に公開されます。tmux、O
 
 | やりたいこと | 最短の操作 |
 | --- | --- |
-| 今動いているエージェントを見る | [DECK](#deck) を開き、`ACTIVE AGENTS` のカードを見る。カードをクリックすると task、live state、History、Output、terminal 操作をまとめて確認できます。 |
-| 親子関係を見る | [NETWORK](#network) に切り替える。parent と child は spawn edge で結ばれ、node をクリックすると個別の詳細 panel が開きます。 |
+| 今動いているエージェントを見る | [NETWORK](#network) を開き、グラフ上の node を確認する。node をクリックすると task、live state、History、Output、terminal 操作を詳細 panel でまとめて確認できます。 |
+| 親子関係を見る | [NETWORK](#network) で parent と child を結ぶ spawn edge をたどる。node をクリックすると個別の詳細 panel が開きます。 |
 | エージェント同士が何を話したか読む | NETWORK の communication edge をクリックする。右側の mail drawer に、その2者間の subject、importance、時刻、本文が表示されます。[mail 設定がない場合](#edge-と-mail)は `NOT CONFIGURED` になります。 |
 | 複数のエージェントをまとめて操作する | NETWORK 上部の `Select` を有効にし、node をクリックするか空白部分を矩形 drag する。選択後に画面下部へ出る action bar で、running / finished agent は `Exit N`、2人以上は `Replay N` を選べます。EXIT は同じ button をもう一度押す二段確認です。 |
-| 終了したエージェントを resume する | tmux 型の Claude / Codex CLI agent では、DECK の history を `30d` か `all` にするか、NETWORK の `ALL` で過去 agent を出します。card の `RESUME READY`、または古い Claude row の `RESUME · VERIFY` から復元できます。後者は詳細 panel の `VERIFY & RESUME` を1回押すと検証から resume まで続けます。NETWORK の `Select` は、事前検証済みの `resume_capability: ready` の gone / retired node だけを `Resume N` に数えます。resume には検証済み transcript、元の cwd、対応 CLI、本人 credential が必要です。窓を開く場合は terminal adapter も必要で、Codex child では provenance・正式登録・credential・復元可能な設定も必要です。 |
-| 終わったエージェントを見る | NETWORK の time window を `ALL` にするか、DECK の history を `7d` / `30d` / `all` に切り替える。既定の `live` は running と finished だけで、`7d` / `30d` はその期間に活動した `gone` / `retired` card を、`all` は登録された全 agent を表示します。[完了後の見え方](#child-完了後の表示)も参照してください。 |
+| 終了したエージェントを resume する | tmux 型の Claude / Codex CLI agent では、NETWORK の `ALL` で過去 agent を出します。node をクリックして詳細 panel の `RESUME`、または古い Claude row の `VERIFY & RESUME` を1回押すと検証から resume まで続けます。NETWORK の `Select` は、事前検証済みの `resume_capability: ready` の gone / retired node だけを `Resume N` に数えます。resume には検証済み transcript、元の cwd、対応 CLI、本人 credential が必要です。窓を開く場合は terminal adapter も必要で、Codex child では provenance・正式登録・credential・復元可能な設定も必要です。 |
+| 終わったエージェントを見る | NETWORK の time window を `ALL` に切り替える。既定の window 外になった `gone` / `retired` node も含めて登録済み agent を表示します。[完了後の見え方](#child-完了後の表示)も参照してください。 |
 
-NETWORK は選択中の time window 外にある node を表示しないことがあります。現在の graph に見えないことだけでは task failure を意味しないため、`ALL`、DECK の history `all`、親へ届く完了報告を確認してください。
+NETWORK は選択中の time window 外にある node を表示しないことがあります。現在の graph に見えないことだけでは task failure を意味しないため、`ALL` や親へ届く完了報告を確認してください。
 
-## DECK
+## 状態・通知・操作
 
 ### 人の操作待ちを親へ通知（legacy）
 
@@ -41,7 +41,7 @@ Claude、Codex CLI、dsh、Hermes、Antigravity の tmux 子が、対応する�
 
 ### Provider 停止の自動通知（legacy）
 
-稼働中の Codex CLI が `Selected model is at capacity. Please try a different model.` で入力待ちになったら、DECK に `MODEL CAPACITY`、NETWORK に `CAPACITY` を表示します。dashboard server はブラウザが閉じていても約5秒ごとに確認し、別の pane capture で2回確認した停止を親の `PARENT_AGENT` へ ORRERY Mail で通知します。差出人は停止した子の既存 identity、本文冒頭は「telemetry の自動検知」で、JST の検知時刻とエラー行を載せます。自動再開・モデル変更・pane へのキー送信はしません。
+稼働中の Codex CLI が `Selected model is at capacity. Please try a different model.` で入力待ちになったら、NETWORK に `CAPACITY` を表示します。dashboard server はブラウザが閉じていても約5秒ごとに確認し、別の pane capture で2回確認した停止を親の `PARENT_AGENT` へ ORRERY Mail で通知します。差出人は停止した子の既存 identity、本文冒頭は「telemetry の自動検知」で、JST の検知時刻とエラー行を載せます。自動再開・モデル変更・pane へのキー送信はしません。
 
 同じ停止の通知は1回だけです。`AGENTSTACK_RUNTIME_DIR/provider-stalls.json` に状態を保存し、dashboard 再起動後も重複を防ぎます。作業再開を観測した後の次の停止は再び通知します。作業を観測できなくても、同じ pane の前の停止に続いて「提出済みの新しい入力→新しい容量エラー」が追記されたと特定できれば、新しい停止の候補にします。同じ入力とエラーの境界を別の capture でもう1回確認してから1回通知します。入力途中の composer・Mail の配送記録だけ・同じエラーの再描画・footer や幅の変更だけでは再通知しません。
 
@@ -59,51 +59,32 @@ Codex 自身が固定エラー文を折り返す場合も検知します。固�
 
 状態遷移や work 観測に使った capture の順序を保持し、それ以前の遅れた capture は停止確認・解除に使いません。終了した世代の行は、新しい世代への置換なら7日、不在を tmux で確認できる場合は30日の未観測で削除します。tmux が観測不能なら保持します。Mail の入力検証・contact policy・送信者認証について、受理前だと特定できる固定の拒否文を認識した場合と、JSON-RPC の実行前の要求エラーだけを `failed` にします。DB 保存後の処理でも tool error が返るため、内部エラーや未知の拒否文は `delivery_unknown` に残します。どちらも自動再送しません。
 
-最初は DECK を開きます。**1エージェントが1枚のカード**として並ぶため、誰が何をしているか、入力待ちで止まっていないかを個別に読めます。
+dashboard は NETWORK を開きます。本ページの画面写真は隔離したデモ環境の実画面です。エージェント名、task、mail、transcript はすべて架空で、実在の作業内容ではありません。
 
-本ページの画面写真は隔離したデモ環境の実画面です。エージェント名、task、mail、transcript はすべて架空で、実在の作業内容ではありません。
+### ヘッダのカウンタとノードの状態を分ける
 
-### カードを上から読む
+ヘッダの数字は、各エージェントの稼働状態の**集計**です。
 
-| 表示 | 読み方 |
-| --- | --- |
-| 名前の下の `GPT-6.1-Sol`、`SONNET 5` など | 使用中のモデル。`◷ 200K`、`◷ 1M` がある場合は、そのモデルが使える作業メモリ全体の大きさです。 |
-| モデルの下の細い横線 | **残りの作業メモリ（context remaining）**。長いほど余裕があり、残り20%未満では赤寄りになります。telemetry を取得できないカードには出ません。 |
-| 黒い帯 | terminal で観測した現在の表示。作業中か待機中かを読む手掛かりです。 |
-| `ORD` | そのエージェントに与えられている直近の指示です。 |
-| `RX` | ORRERY Mail で直近に受信した指示です。送信者、件名、重要度が並びます。まだ受信がなければ行自体がありません。 |
-| `● ONLINE` | agent process が稼働中です。**いま仕事を進めているという意味とは限りません**。 |
-| 右上の状態表示 | 黄色の所要時間（不明なら `WORKING`）は provider が報告・観測した作業状態、薄い `LAST …` は入力待ち、`?` と `APPROVAL` は人の介入待ちです。 |
-| footer の `LAST EVENT` | 最後に記録されたイベントの古さです。長い tool 実行中は更新されないことがあり、停止を意味しません。時刻不明は `—` のままです。 |
-| `↩ EXIT` | 稼働中のエージェントへ graceful な `/exit` を送ります。誤操作防止のため二度押しで確定します。 |
-
-`NO LIVE SUMMARY` は表示用の要約が無いことを示し、待機・停止の判定ではありません。現在の状態は右上の表示と分けて読みます。Codex App の登録中も既存の work 分類を表示し、進捗を保証しません。
-
-
-### ヘッダのカウンタとカードの状態を分ける
-
-ヘッダの数字は、各カードが右上と枠で示している状態の**集計**です。
-
-| 表示 | 数えているもの | カードでの見え方 |
+| 表示 | 数えているもの | NETWORK での見え方 |
 | --- | --- | --- |
-| `NEED YOU` | 人を待っている agent。承認待ち（`APPROVAL`）と、選択肢を聞いている（`?`） | 赤枠、または `?` |
-| `WORKING` | turn が進行中の agent | amber の LED と所要時間（不明なら `WORKING`） |
-| `WAITING` | prompt で入力を待っていて、仕事を渡せる agent | `LAST 1M41S` |
+| `NEED YOU` | 人を待っている agent。承認待ち（`!`）と、選択肢を聞いている（`?`） | 赤い環に `!`、または cyan の環に `?` |
+| `WORKING` | turn が進行中の agent | 外周の motion ring が周回 |
+| `WAITING` | prompt で入力を待っていて、仕事を渡せる agent | 走査なし（残量の弧のみ） |
 
 Codex の狭い pane で現在の `Working` / `Thinking` 行が `…` に省略されても、作業中として読み取ります。経過時間は見えている単位までを表示し、読めなければ出しません。後の返答や完了表示に置き換わった状態行・本文中の引用は、現在の作業の証拠にしません。
 
 Codex が現在の `Working` 行と入力欄の間に追加指示のキュー（`Queued follow-up inputs`）を表示している間も、作業中として読み取ります。キューだけでは作業中にしません。footer のモデルが `GPT-6.1 Terra max` のように種類を空白で区切る表示名でも入力欄の footer と認め、モデルを `GPT-6.1-Terra` と表示します。
 
-`NEED YOU` は該当する agent がいるときだけ現れ、クリックすると DECK がその agent だけに絞られます（もう一度クリックで戻ります）。process が止まって shell に戻った agent はどの数にも入りません。カードの `○ SHELL` で分かります。active agent の総数は sector 見出しの `ACTIVE AGENTS [ 29 ]` にあります。
+`NEED YOU` は該当する agent がいるときだけ現れます。process が止まって shell に戻った agent はどの数にも入りません。
 
-**次にどこへ仕事を振るかはヘッダ（WAITING と LEFT）、誰がいま何をしているかは各カード**で確認します。
+**次にどこへ仕事を振るかはヘッダ（WAITING と LEFT）、誰がいま何をしているかは NETWORK の各ノードと詳細パネル**で確認します。
 
 ### 残量（LEFT）
 
-ヘッダの `LEFT` は、各カードの context 残量とは別の、**provider のアカウント全体の利用枠の残り**です。複数の provider を並行して使うときに「次にどこへ振るか」を決めるための数字で、provider の logo と残り % が並びます。クリックすると、provider が返した window（5h、7d、model 別の枠など）ごとの dial と次の reset 時刻が開きます。各 window には取得元と観測時刻が付きます。account の取得に失敗しても前回確認した window の一覧は保持するため、全 window が残っている場合は `DEGRADED`、account の前回値がなく実際に枠が欠ける場合だけ `PARTIAL` と表示します。
+ヘッダの `LEFT` は、各ノードの context 残量とは別の、**provider のアカウント全体の利用枠の残り**です。複数の provider を並行して使うときに「次にどこへ振るか」を決めるための数字で、provider の logo と残り % が並びます。クリックすると、provider が返した window（5h、7d、model 別の枠など）ごとの dial と次の reset 時刻が開きます。各 window には取得元と観測時刻が付きます。account の取得に失敗しても前回確認した window の一覧は保持するため、全 window が残っている場合は `DEGRADED`、account の前回値がなく実際に枠が欠ける場合だけ `PARTIAL` と表示します。
 
 - 数字は provider が返した通常枠のうち残りが最も少ない window で、色は残りが 50% 以下で amber、20% 以下で alert になります
-- 表示する provider は SETTINGS（NETWORK タブ）の USAGE で選べます。隠した provider は pill と展開表示の両方から消えます。設定はこの browser にだけ残ります
+- 表示する provider は header 右端の SETTINGS の USAGE で選べます。隠した provider は pill と展開表示の両方から消えます。設定はこの browser にだけ残ります
 - provider が返していない枠は表示しません。5h の枠が無いアカウントには 5h を出しません
 - 取得できていない provider は `WAITING FOR UPDATE` と理由を文字で出します。古い数値は `previous value`（前回値）として取得元・観測時刻を併記し、現在の上限とは扱いません
 - 前回値は最終成功から30分、またはその window の reset 時刻のうち早い方まで保持します。期限後も window 名と最終観測時刻は残しますが、現在値を `unknown` とし、数値と残量 ring は出しません。reset 到来だけで100%には戻しません
@@ -124,20 +105,20 @@ API は `GET /api/quotas` です。Claude route はローカルの statusLine �
 
 ### 人の介入待ちを見逃さない
 
-次の画像で見る場所は、Bright-Curie カード右上の `?` と、Swift-Noether カードの赤い枠と `APPROVAL` です。
+NETWORK では、人の介入を待っているノードが最前面に表示され、質問待ちは `?`、承認待ちは `!` の印が付きます。
 
-![DECK の質問待ちは ?、承認待ちは赤い枠と APPROVAL。ヘッダーの NEED YOU に件数が出る](images/telemetry/images/deck_humanloop.png)
+![NETWORK の介入待ちノード。質問待ちは ?、承認待ちは ! で最前面に表示され、ヘッダーの NEED YOU に件数が出る](images/net_humanloop.png)
 
 | 合図 | 意味 | 解除方法 |
 | --- | --- | --- |
 | `?` | エージェントがユーザーへの質問で止まっています。 | terminal で選択肢や回答を入力します。 |
-| 赤枠の `APPROVAL` | permission の承認待ちで止まっています。 | terminal で許可または拒否を選びます。 |
+| `!` | permission の承認待ちで止まっています。 | terminal で許可または拒否を選びます。 |
 
-どちらも解除するまで先へ進みません。ただし process 自体は生きているため、この画像でもヘッダは `RUNNING 12` のままです。これが、ヘッダの数とカードの状態を分けて読む理由です。
+どちらも解除するまで先へ進みません。ただし process 自体は生きているため、ヘッダの稼働数には含まれたままになります。これが、ヘッダの数と各ノードの状態を分けて読む理由です。
 
 ### 該当 terminal を開く
 
-カードをクリックすると、そのエージェントの詳細パネルが開きます。tmux 型の Claude / Codex CLI agent なら、パネル右上の `OPEN TMUX` をクリックすると対応 terminal を前面化または新しく開いて attach します。NETWORK でも、ノードをクリックした後は同じ手順です。
+NETWORK でノードをクリックすると、そのエージェントの詳細パネルが開きます。tmux 型の Claude / Codex CLI agent なら、パネル右上の `OPEN TMUX`（cockpit 埋め込み時は `OPEN IN COCKPIT`）をクリックすると対応 terminal を前面化または新しく開いて attach します。
 
 ### 分類
 
@@ -164,19 +145,13 @@ running と finished の境目は、pane の先頭 process 名ではなく proce
 
 - `finished` への EXIT は shell に `exit` を送って session を閉じるので `gone` に落ちます
 - resume は `finished` / `gone` のどちらも transcript から新しい session を作る同じ経路です。`finished` は先に husk を kill してから乗ります
-- `finished` の実用上の違いは、DECK の既定表示に残ること、`OPEN TMUX` で最後の画面と cwd を見に行けることの 2 点です
-- husk は待機中の shell 1 個なので、溜めても memory 負荷にはなりません。溜まって困るのは DECK の見通しの方で、retire / kill で片付けます
+- `finished` の実用上の違いは、`OPEN TMUX` で最後の画面と cwd を見に行けることです
+- husk は待機中の shell 1 個なので、溜めても memory 負荷にはなりません。不要になったものは詳細パネルや `Select` からの EXIT / retire / kill で片付けます
 - 逆に「tmux は生きているのに `retired`」もあります。親が完了報告を受けてすぐ soft-retire した child や、24 時間無活動で ORRERY Mail に retire された常駐 agent がこれで、NETWORK では薄く描かれ、**受信だけが黙って拒否されます**（送信と自分の inbox 読みは通る）。`OPEN TMUX` は retired フラグには触りません。Claude / Codex の resume は CLI 起動前に unretire します。稼働中の agent の受信だけを戻すのは `POST /api/reactivate`（body `{"session": "<name>"}`）で、tmux が生きていることを確かめてから ORRERY Mail の `unretire_agent` を呼びます。自動では戻しません
 
-### 検索
+### 詳細パネルと操作
 
-上部の `FILTER · name / task` は、名前だけでなく **task description、live pane title、最後に受け取った指示の subject と送信者**も対象にします。何をしていた agent かを覚えていれば、名前を思い出せなくても引けます。
-
-既定の history `live` では running と finished しか出ません。`7d` / `30d` / `all` に切り替えるとその範囲で活動した `gone` / `retired` も対象に入るので、**終了した agent を検索で見つけて resume する**という使い方ができます。過去の文脈を持った相手を取っておいて、必要になったら再開する形です（手順は[やりたいことから探す](#やりたいことから探す)の「終了したエージェントを resume する」、見え方は[Child 完了後の表示](#child-完了後の表示)）。
-
-card と詳細 panel は backend の `resume_capability` を表示します。終了済み Claude row に exact session index も transcript directory mtime と一致する確定済み cache もない場合、poll 中に大量の transcript を全読みせず `verification_required`（`RESUME · VERIFY`）を返します。詳細 panel の `VERIFY & RESUME` は `/api/jump` の1回の呼び出しで full 検証し、`ready` になればそのまま resume します。確定結果は directory mtime が変わるまで表示にも再利用します。NETWORK の一括 resume は `ready` だけを対象にします。それ以外の非 `ready` 理由では詳細 panel の action は `RESUME UNAVAILABLE` になり、固定理由（`NO HISTORY`、`PROVENANCE MISSING`、`CREDENTIAL MISSING`、`RETENTION EXPIRED`、`PURGED` など）を併記します。新しい Codex child の bound receipt は非秘密の child provenance を cleanup 後も保持し、private state / credential が有効期限内なら `ready` になります。`cx` / `agent-start-codex` など製品が起動した top-level Codex は `launch_origin: standalone` と private owner credential を検証し、child 専用の保持・home 再生成を使わず従来どおり resume します。provenance 導入前や製品外の origin 不明 row は名前や履歴から推測せず `provenance_missing` として閉じます。`/api/jump` も操作直前に同じ判定をやり直すため、古い画面や API の直接呼び出しでこの gate を迂回できません。
-
-### カード操作
+詳細 panel は backend の `resume_capability` を表示します。終了済み Claude row に exact session index も transcript directory mtime と一致する確定済み cache もない場合、poll 中に大量の transcript を全読みせず `verification_required`（`RESUME · VERIFY`）を返します。詳細 panel の `VERIFY & RESUME` は `/api/jump` の1回の呼び出しで full 検証し、`ready` になればそのまま resume します。確定結果は directory mtime が変わるまで表示にも再利用します。NETWORK の一括 resume は `ready` だけを対象にします。それ以外の非 `ready` 理由では詳細 panel の action は `RESUME UNAVAILABLE` になり、固定理由（`NO HISTORY`、`PROVENANCE MISSING`、`CREDENTIAL MISSING`、`RETENTION EXPIRED`、`PURGED` など）を併記します。新しい Codex child の bound receipt は非秘密の child provenance を cleanup 後も保持し、private state / credential が有効期限内なら `ready` になります。`cx` / `agent-start-codex` など製品が起動した top-level Codex は `launch_origin: standalone` と private owner credential を検証し、child 専用の保持・home 再生成を使わず従来どおり resume します。provenance 導入前や製品外の origin 不明 row は名前や履歴から推測せず `provenance_missing` として閉じます。`/api/jump` も操作直前に同じ判定をやり直すため、古い画面や API の直接呼び出しでこの gate を迂回できません。
 
 - History panel: Claude / Codex transcript
 - Output panel: project または設定 root の `LOG_*.md` と成果物
@@ -194,9 +169,7 @@ Claude / Codex resume は `AGENTSTACK_AUTO_OPEN_CHILD` に従います。`0` な
 
 保持期間内の `RESUME READY` は、古い home を復元する操作ではありません。dashboard は現在の source Codex home と保存済み profile から新しい home / proxy を作り、credential 付き再登録と fresh binding expectation の保存に成功してから、Codex exec の直前に identity を unretire します。期限切れまたは明示 purge 後は固定理由を表示して fail-closed します。期限切れ private material は dashboard の hourly maintenance が削除するため、dashboard が停止中なら物理削除は次の起動まで遅れることがあります。
 
-このため、完了した child のカードは DECK の通常表示から消えますが、失敗ではありません。history を `30d` にすると直近30日の、`all` にすると全期間の `gone` / `retired` agent もカードとして表示されます。検索が 0 件のときは、どの範囲を見て 0 件だったかと、次に広い範囲へのリンクを空状態に出します。
-
-NETWORK は現在の稼働状態と選択した time window を重ねる表示です。完了や retire だけを理由に node を即座に隠すわけではありませんが、last activity が window 外になると child node と、それに接続する spawn / mail edge は表示されません。現在の window に見えないことだけでは task failure を意味しません。履歴を確認する場合は NETWORK の `ALL`、個別の終了状態を確認する場合は DECK の history（`30d` / `all`）を使います。
+NETWORK は現在の稼働状態と選択した time window を重ねる表示です。完了や retire だけを理由に node を即座に隠すわけではありませんが、last activity が window 外になると child node と、それに接続する spawn / mail edge は表示されません。現在の window に見えないことだけでは task failure を意味しません。履歴や終了状態を確認する場合は NETWORK の time window を `ALL` に切り替えてください。
 
 ## Output / deliverables
 
@@ -389,8 +362,8 @@ frame.contentWindow.postMessage({type: "net-resume"}, location.origin);
 
 を送れます。
 
-- `net-pause`: DECK / NETWORK / mail health polling を停止
-- `net-resume`: polling を再開し、現在 view を即 refresh
+- `net-pause`: NETWORK / mail health polling と描画アニメーションを停止
+- `net-resume`: polling を再開し、NETWORK を即 refresh
 
 hidden iframe が tmux / SQLite を継続 polling しないための契約です。message は same-origin だけを受け付けます。
 
@@ -498,7 +471,7 @@ Codex App の snapshot と Desktop session meta は現在の provider の生存�
 
 共有 browser controller は capability・Lock・Mail の表示・登録回復を1か所で扱います。Lock は進行中の要求と画像 URL を失効させます。sessionStorage はそのページに権限を持つ拡張機能から読めるため、信頼できる browser profile を使ってください。Lock はその page session の解除であり、server の capability の撤去ではありません。
 
-Mail の視点を選ばなくても network と deck に同じ稼働状態を表示します。不在を確認できたものは NOT RUNNING、確認できないものは ACTIVITY UNKNOWN です。親子は直接の関係を表示し、退役した祖先だけを理由に孫の関係を消しません。
+Mail の視点を選ばなくても NETWORK に同じ稼働状態を表示します。不在を確認できたものは NOT RUNNING、確認できないものは ACTIVITY UNKNOWN です。親子は直接の関係を表示し、退役した祖先だけを理由に孫の関係を消しません。
 
 <a id="global-runtime-proof"></a>
 ### 対応能力の確認

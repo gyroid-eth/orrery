@@ -1,6 +1,6 @@
 # Installation
 
-![Telemetry DECK after a standalone installation](../images/telemetry/images/deck_growing.png)
+![Telemetry NETWORK after a standalone installation](../images/net_growing.png)
 
 > 日本語版: [install.md](../telemetry-install.md)
 

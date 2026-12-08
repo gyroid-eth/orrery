@@ -134,7 +134,7 @@ This is not authentication. The dashboard has no login, and anyone able to send 
 
 In **instance scope** (new), Mail runs as one shared instance roster. In **project scope** (legacy), the following still work even when both `AGENTSTACK_PROJECT_KEY` and `AGENTSTACK_VAULT` are unset.
 
-- DECK tmux state
+- NETWORK tmux state
 - terminal open / local capture
 - local annotations
 - bundled portraits
@@ -301,7 +301,7 @@ These variables change `spawn_child.sh` and `agentstack-preregister-child` behav
 
 | Environment variable | Default | Meaning |
 | --- | --- | --- |
-| `AGENTSTACK_AUTO_OPEN_CHILD` | `1` | Opens an OS terminal after a Claude / Codex child starts. Set to `0` to stop only the automatic opening. The tmux session and Deck Open tmux remain independent |
+| `AGENTSTACK_AUTO_OPEN_CHILD` | `1` | Opens an OS terminal after a Claude / Codex child starts. Set to `0` to stop only the automatic opening. The tmux session and detail panel Open tmux remain independent |
 | `AGENTSTACK_FOCUS_CHILD` | unset | When automatic opening is enabled, `1` brings the window forward. It does not enable automatic opening on its own |
 | `AGENTSTACK_STRICT_AGENT_NAMES` | unset | Set to `1` to make an off-list child name an error instead of a warning |
 | `AGENTSTACK_MONITOR_DANGER_CHECK` | `0` | Set to `1` to enable dangerous-command detection in the monitor. Passive by default |
@@ -338,7 +338,7 @@ To move the worktree root, run the installer with an environment value such as `
 
 `AGENTSTACK_TERMINAL=auto` selects an available OS terminal and opens the child window in the background. Opening it automatically is the intentional default. It shows users who do not have the dashboard yet, or who work only in a terminal, that a child started; without it a healthy spawn looks as if nothing happened.
 
-If you routinely watch children from the dashboard, set `AGENTSTACK_AUTO_OPEN_CHILD=0` to stop only the automatic opening. Each child still runs in its own detached tmux session, and you can open the one you need with Deck Open tmux. `AGENTSTACK_TERMINAL=none` also disables manual Open tmux, so it is not the switch for stopping automatic opening alone. Headless hosts can still use `none`.
+If you routinely watch children from the dashboard, set `AGENTSTACK_AUTO_OPEN_CHILD=0` to stop only the automatic opening. Each child still runs in its own detached tmux session, and you can open the one you need with Open tmux in its detail panel. `AGENTSTACK_TERMINAL=none` also disables manual Open tmux, so it is not the switch for stopping automatic opening alone. Headless hosts can still use `none`.
 
 To stop automatic opening, pass `AGENTSTACK_AUTO_OPEN_CHILD=0 ./scripts/install.sh ...` to the installer. It persists the setting in `env.sh`, the Dashboard service and install-state, and preserves it on reinstall. Older installs without the setting get `1`, so their behavior does not change; an explicit `0` / `1` overrides the saved value. `AGENTSTACK_FOCUS_CHILD=1` applies only while automatic opening is enabled. For direct shell launches, export the same variable in the launching shell. The setting is handed to newly spawned child sessions and resumed Claude / Codex sessions, so their children use the same policy. This does not add OS-terminal automatic opening to the separate Gemini launcher.
 

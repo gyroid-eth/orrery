@@ -107,7 +107,7 @@ export AGENTSTACK_PROJECT_KEY=/absolute/project/path
 ./scripts/install.sh
 ```
 
-DECK の tmux state は設定なしでも見えます。mail edge、history / replay、spawn だけが使えない状態は意図された縮退動作です。Output は cwd / git root の `logs/` fallback を引き続き探索します。
+NETWORK の tmux state は設定なしでも見えます。mail edge、history / replay、spawn だけが使えない状態は意図された縮退動作です。Output は cwd / git root の `logs/` fallback を引き続き探索します。
 
 ## 起動のたびに `ORRERY instruction migration: N notices` と出る
 
@@ -397,7 +397,6 @@ listener なので、DB path を推測せず `agentstack-doctor --report` で所
 
 そのうえで、顔の不在から察してもらうのは弱すぎるので、**要求名そのものを画面に出します**。
 
-- **DECK**: 名前の下に `↯ asked for <要求した名前>`
 - **ネットワーク図**: そのエージェントの名前ラベルが amber になり、hover で `requested <要求名>, registered as <実際の名前>`
 
 記録は `$AGENTSTACK_RUNTIME_DIR/name-substitutions.json` にあり、登録が置き換わった場合のみ書かれます。

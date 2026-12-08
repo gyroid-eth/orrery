@@ -119,7 +119,7 @@ catalog の fallback が見えても offline spawn はできません。spawn PO
 
 古い ORRERY Telemetry build では、NETWORK の layout によって質問待ちの `?` や承認待ちの `!` が隣の node に隠れ、見えたり見えなかったりすることがあります。SVG は画面上の重なりを DOM の描画順で決めるため、後から描かれた node が介入表示を覆うことが原因です。
 
-現行 build は介入待ちの node を常に最前面へ描きます。古い build で再現する場合は ORRERY Telemetry を更新してください。更新前、または NETWORK で判断しにくい場合は `DECK` に切り替えます。質問待ちは card 右上の `?`、承認待ちは赤い外枠と `APPROVAL` で確認できます。実画面は[使い方の「介入待ちの見分け方」](usage.md#介入待ちの見分け方)を参照してください。
+現行 build は介入待ちの node を常に最前面へ描きます。古い build で再現する場合は ORRERY Telemetry を更新してください。NETWORK 上で質問待ちは node 付近の `?`、承認待ちは `!` で見分けられ、node をクリックすると詳細パネルで確認できます。実画面は[使い方の「介入待ちの見分け方」](usage.md#介入待ちの見分け方)を参照してください。
 
 ## cockpit の動きが出ない
 

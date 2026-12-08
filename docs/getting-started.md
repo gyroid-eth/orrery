@@ -1,8 +1,8 @@
 # Telemetry 単独で使い始める
 
-![Telemetry 単体の dashboard で agent の状態を見る](images/telemetry/images/deck_growing.png)
+![Telemetry 単体の dashboard（NETWORK）で agent の状態を見る](images/net_growing.png)
 
-Telemetry 単体で始めるには、共通 installer で導入し、使う provider を準備して DECK に agent が現れることを確認します。
+Telemetry 単体で始めるには、共通 installer で導入し、使う provider を準備して NETWORK に agent が現れることを確認します。
 
 [English](en/getting-started.md) · [目的別索引](README.md) · [README](../README.md)
 
@@ -27,7 +27,7 @@ Telemetry 単体で始めるには、共通 installer で導入し、使う prov
 | OpenCode Go | [APIの初期設定ガイド](native-setup.md#opencode-goを使う場合)で鍵・接続先・`allowed_workspaces`を準備し、NEW AGENTから起動。Claude/Codexのログインは不要 |
 | DeepSeek / Local LLM | [APIの初期設定ガイド](native-setup.md)でdsh/Hermes・キー・接続設定を準備し、NEW AGENTから起動。Claude/Codexのログインは不要 |
 
-準備済みのagentを観測するときはDECK / NETWORKを開きます。agent同士を連携させるなら、[Mailの通し確認](#5-しりとりで通しの確認をする)へ進みます。APIの[対応組合せと制限](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/managed-catalog.md)も確認してください。
+準備済みのagentを観測するときはNETWORKを開きます。agent同士を連携させるなら、[Mailの通し確認](#5-しりとりで通しの確認をする)へ進みます。APIの[対応組合せと制限](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/managed-catalog.md)も確認してください。
 
 <a id="provider-model-harness"></a>
 ## provider・model・harness
@@ -89,9 +89,9 @@ agentstack-selftest
 
 ### 3. 最初の agent を起動し、dashboard で見る
 
-**Gemini の場合**は、上の `install.sh` で連携ファイルが入ります。[Gemini の導入ガイド](antigravity.md)に沿って Antigravity CLI を導入し、サインインします。NEW AGENT で **Antigravity** と model を選んで起動し、DECK にカードが現れることを確認します。
+**Gemini の場合**は、上の `install.sh` で連携ファイルが入ります。[Gemini の導入ガイド](antigravity.md)に沿って Antigravity CLI を導入し、サインインします。NEW AGENT で **Antigravity** と model を選んで起動し、NETWORK にノードが現れることを確認します。
 
-**DeepSeek / Local LLMの場合**: [APIの初期設定ガイド](native-setup.md)を終え、`http://127.0.0.1:8770/`のNEW AGENTで準備したModelとHarnessを選んで起動します。DECKに科学者名付きのカードが現れたら、ガイドの短い会話確認と下の[Mail確認](#5-しりとりで通しの確認をする)へ進みます。
+**DeepSeek / Local LLMの場合**: [APIの初期設定ガイド](native-setup.md)を終え、`http://127.0.0.1:8770/`のNEW AGENTで準備したModelとHarnessを選んで起動します。NETWORKに科学者名付きのノードが現れたら、ガイドの短い会話確認と下の[Mail確認](#5-しりとりで通しの確認をする)へ進みます。
 
 **OpenCode Goの場合**: [APIの初期設定ガイドのOpenCode Go](native-setup.md#opencode-goを使う場合)に沿って鍵と接続先を用意し、NEW AGENTで provider「OpenCode Go」、model、dsh または Hermes を選んで起動します。
 
@@ -107,7 +107,7 @@ macOS では別の terminal で dashboard を開きます。Windows では同じ
 open http://127.0.0.1:8770/
 ```
 
-**Claude/Codexの成功確認**: 選んだCLIが起動し、dashboardのDECKに科学者名の付いたカードが現れます。カードにはmodelとcontext残量が表示されます。
+**Claude/Codexの成功確認**: 選んだCLIが起動し、dashboardのNETWORKに科学者名の付いたノードが現れます。ノードの周囲にcontext残量が表示され、クリックすると詳細パネルでmodelや状態を確認できます。
 
 ### 4. child を 1 体作る
 
@@ -119,9 +119,9 @@ open http://127.0.0.1:8770/
 /delegate child agent を作って、自分の名前と今日の日付を答えさせて
 ```
 
-**成功**: dashboard に 2 枚目のカードが現れ、親から child へ線が引かれます。child が終わると、親の terminal に「完了しました」というメッセージが届きます。NETWORK タブを開くと、2 体の間のメッセージの往来が見えます。
+**成功**: dashboard に 2 体目のノードが現れ、親から child へ線が引かれます。child が終わると、親の terminal に「完了しました」というメッセージが届き、NETWORK 上で 2 体の間のメッセージの往来が見えます。
 
-child の OS terminal は既定で背面に自動で開きます。dashboard から child を見る場合は、`AGENTSTACK_AUTO_OPEN_CHILD=0` にすると窓が増えず、必要な child だけ Deck の Open tmux で開けます（[設定](telemetry-configuration.md#child-spawn)）。
+child の OS terminal は既定で背面に自動で開きます。dashboard から child を見る場合は、`AGENTSTACK_AUTO_OPEN_CHILD=0` にすると窓が増えず、必要な child だけ詳細パネルの Open tmux で開けます（[設定](telemetry-configuration.md#child-spawn)）。
 
 ### 5. しりとりで通しの確認をする
 
@@ -141,9 +141,9 @@ OpenCode Go・DeepSeek・Local の子でも、同じしりとりで通しの確�
 
 Telemetry 単独で入れた場合も、同梱 dashboard の NEW AGENT で catalog が available と示す provider・model と Harness（dsh または Hermes）を選べます。画面を使わずに立てる場合は [API reference](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.md) の `POST /api/spawn` を、親（parent または standalone）と認証を含む契約どおりに使い、`harness` を必ず指定します。
 
-親から ORRERY Mail の `send_message` で「ORRERY Mail でしりとりを3往復し、各 Mail の件名にそのターンの単語を入れて」と子に頼んで始めます。成功の見え方は同じで、NETWORK に往復の線が流れ、DECK の両カードの最後の指示が最新の Mail の件名（そのターンの単語）に更新されます。dsh・Hermes はそれぞれ確認してください。片方だけの成功では、もう片方の確認にはなりません。
+親から ORRERY Mail の `send_message` で「ORRERY Mail でしりとりを3往復し、各 Mail の件名にそのターンの単語を入れて」と子に頼んで始めます。成功の見え方は同じで、NETWORK に往復の線が流れ、edge を押すと各ターンの件名と本文を確認できます。dsh・Hermes はそれぞれ確認してください。片方だけの成功では、もう片方の確認にはなりません。
 
-**成功**: NETWORK に 2 体の間を往復する線が流れ続け、DECK の両カードの最後の指示が単語ごとに更新されます。作者の環境では 1 人あたり 1 ターン 5〜6 秒で回りました（[動画つきの投稿](https://x.com/i/status/2095650715008168255)、倍速再生）。
+**成功**: NETWORK に 2 体の間を往復する線が流れ続け、各ターンのやり取りがリアルタイムに表示されます。作者の環境では 1 人あたり 1 ターン 5〜6 秒で回りました（[動画つきの投稿](https://x.com/i/status/2095650715008168255)、倍速再生）。
 
 ここまで通れば、あとは普段どおり agent を使うだけです。詳しい設定は[インストール](telemetry-install.md)と[設定](telemetry-configuration.md)、child の仕組みは[委任と child agent](delegation.md)を参照してください。
 
@@ -154,7 +154,7 @@ Telemetry 単独で入れた場合も、同梱 dashboard の NEW AGENT で catal
 
 `/log` は決定・変更・検証・次の作業を Markdown の `logs/` に残します。[Launcher の log 節](launchers.md#log)と[Obsidian の設定](obsidian.md)に、保存場所と Daily Note のつなぎ方があります。画面の Output に並ぶのがこの log です。
 
-DECK、NETWORK、DIGEST REPLAY、NEW AGENT の詳しい操作と画像は [Dashboard](dashboard.md)にあります。ターミナルと同じ画面に置く [ORRERY cockpit](https://github.com/gyroid-eth/orrery) の操作は、cockpit の画面内ガイドから始めてください。[Obsidian と一緒に使う](obsidian.md)には公開 demo vault への案内があります。
+NETWORK、DIGEST REPLAY、NEW AGENT の詳しい操作と画像は [Dashboard](dashboard.md)にあります。ターミナルと同じ画面に置く [ORRERY cockpit](https://github.com/gyroid-eth/orrery) の操作は、cockpit の画面内ガイドから始めてください。[Obsidian と一緒に使う](obsidian.md)には公開 demo vault への案内があります。
 
 ## 裏で動いているもの
 

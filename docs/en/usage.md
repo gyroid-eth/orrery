@@ -135,7 +135,7 @@ Click the tile to enter its terminal, read the question, and send your answer fr
 
 ![Use need you to filter for agents awaiting input, read a question, and reply with 1](../images/cockpit_need_you.gif)
 
-See [Spotting agents that need you](#spotting-agents-that-need-you) for how this looks in the TELEMETRY DECK and NETWORK. See [Telemetry DECK](dashboard.md#deck) for the automatic Mail notice sent to a parent when its child is waiting on screens such as an approval or sign-in.
+See [Spotting agents that need you](#spotting-agents-that-need-you) for how this looks in TELEMETRY NETWORK. See the [Telemetry Dashboard guide](dashboard.md#status-alerts-and-actions) for the automatic Mail notice sent to a parent when its child is waiting on screens such as an approval or sign-in.
 
 ### Copy a name
 
@@ -539,25 +539,19 @@ The mail UI is display-only. There are no reply / send operations. The DB is ope
 
 The TELEMETRY button opens the ORRERY Telemetry dashboard as an iframe at `/network/?embed=1`. The ORRERY backend proxies the dashboard root, `/api/*`, `/assets/*`, and `/portrait` to the same origin.
 
-Everything below is an actual screen of the ORRERY Telemetry dashboard embedded in ORRERY. It is not ORRERY's native roster / terminal / mail rail. `DECK` reads each agent's state as cards, and `NETWORK` reads the spread among agents as nodes and links.
+Everything below is an actual screen of the ORRERY Telemetry dashboard embedded in ORRERY. It is not ORRERY's native roster / terminal / mail rail. `NETWORK` reads agent states and relationships as nodes and links. If you do not use the embedded Telemetry screen, switch **Settings → Appearance → Telemetry screen** off to hide the header Telemetry icon and the Planetarium "Open telemetry" entry and discard any loaded iframe (mobile relay, dashboard APIs, the roster, Mini Graph, and Mail keep working unchanged).
 
 ### Initial state
-
-What to look at: in `DECK`, you can check `RUNNING` / `AGENTS` at the top and each card's name, model, task, and running state at a glance.
 
 What to look at: `3 nodes · 0 links` is shown at the top left of `NETWORK`, and you can see the three agents that have no links yet as individual nodes.
 
 ### With more agents and traffic
 
-What to look at: as agents increase, the cards grow to 12, and on cards with `RX` you can also tell the counterpart, task, and importance on the same screen.
-
 What to look at: from `12 nodes · 6 links · 6 spawn / total 12` and the lines between nodes, you can get an overview of the growth and the spread of connections.
 
 ### Spotting agents that need you
 
-What to look at: the `?` at the top right of a card means waiting for an answer to a question, and the red outer frame and `APPROVAL` mean waiting for approval. Tell them apart from ordinary running cards and identify the agents that need a human decision first.
-
-What to look at: even when traffic becomes dense, you can find agents that need you by the `?` near a node. Check the distinction between waiting for an answer and waiting for approval in the `DECK` display.
+What to look at: even when traffic becomes dense, you can spot agents waiting on a human by `!` (approval needed) and `?` (question waiting) near a node. Click a node to open its detail panel for status and history.
 
 Features available on the embed side:
 
@@ -593,7 +587,7 @@ From the cockpit to the dashboard, it sends a stop of updates (`net-pause`) when
 
 ### Open in cockpit from TELEMETRY
 
-Clicking a card in the TELEMETRY `DECK` opens that agent's panel. Pressing `OPEN IN COCKPIT` at the top right closes TELEMETRY and opens that agent's terminal in the cockpit. When the dashboard is opened by itself (`http://127.0.0.1:8770/`), the same button becomes `OPEN TMUX`, and the dashboard's server opens a terminal window.
+Clicking a node in TELEMETRY `NETWORK` opens that agent's detail panel. Pressing `OPEN IN COCKPIT` at the top right closes TELEMETRY and opens that agent's terminal in the cockpit. When the dashboard is opened by itself (`http://127.0.0.1:8770/`), the same button becomes `OPEN TMUX`, and the dashboard's server opens a terminal window.
 
 ![OPEN IN COCKPIT in an embedded Telemetry agent panel returns to that agent’s terminal](../images/cockpit_telemetry_open_in_cockpit.png)
 
@@ -627,7 +621,7 @@ Use **Text size** at the top of Settings to adjust Agents, Reader, Terminal, and
 
 Values are kept in the browser's `localStorage` and synchronized with the backend's `~/.orrery/prefs.json` about every 4 seconds. Reset restores only the Terminal font and auto-shrink; it is not an operation that clears all cockpit state.
 
-The color scheme (Dark / Light / System) is also in Settings ([Color theme (light mode)](#color-theme-light-mode)).
+The color scheme (Dark / Light / System) and **Telemetry screen** (on by default; switch off to hide the header Telemetry icon, Planetarium's "Open telemetry" entry, and Telemetry steps in Help map / Full tour, and unload any open Telemetry frame) are also under **Settings → Appearance** ([Color theme (light mode)](#color-theme-light-mode)).
 
 ## Color theme (light mode)
 

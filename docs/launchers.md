@@ -185,7 +185,7 @@ launcher が強制終了され、`child-agents/.<name>.registration-pending.json
 
 通常の `install.sh` は稼働中の Mail を採用し、Mail の build は切り替えません。既存 owner 認証 option が無いことを取得済み schema で確認できた旧形式の子、canonical token が実際に無い Claude、検証済み保持期限切れの Claude は、端末と会話だけを再開できます。対応した Mail と有効な credential がある場合は、従来の認証・移行・unretire を完了してから再開します。
 
-会話だけの再開は `resume_mode: conversation_only`、`mail_status: unavailable`、固定 `mail_reason`（`credential_absent` / `retention_expired` / `mail_schema_unsupported`）と「この agent は ORRERY Mail を送受信できない」旨の `mail_message` を返します。DECK の chip と NETWORK のラベル・詳細にも表示し、起動端末にも1行出します。`resume_capability: ready` は会話再開の検査結果であり、Mail の owner 認証成功を意味しません。resume の前にどちらになるかは、`/api/agents` / `/api/graph` の row の `resume_mode`（`mail` / `conversation_only`）で分かります。
+会話だけの再開は `resume_mode: conversation_only`、`mail_status: unavailable`、固定 `mail_reason`（`credential_absent` / `retention_expired` / `mail_schema_unsupported`）と「この agent は ORRERY Mail を送受信できない」旨の `mail_message` を返します。NETWORK のラベル・詳細パネルにも表示し、起動端末にも1行出します。`resume_capability: ready` は会話再開の検査結果であり、Mail の owner 認証成功を意味しません。resume の前にどちらになるかは、`/api/agents` / `/api/graph` の row の `resume_mode`（`mail` / `conversation_only`）で分かります。
 
 この mode は空の `--strict-mcp-config` と `--settings '{"disableAllHooks":true}'` を使い、通常の user/project/plugin の MCP と hook を止めます。他の MCP と hook もこの起動では使えません。専用 `AGENTSTACK_MAIL_DISABLED=1` を tmux session に設定し、製品の自動登録・cleanup・reservation hook と watcher 通知を止めます。state/token は移行・削除・上書きせず、Mail の登録、claim、unretire、retire を行いません。通知 signal は既読化せず残します。古い Mail で普通の登録を代用して本人確認することもありません。
 
@@ -228,7 +228,7 @@ Claude の子も正常終了後、state と owner credential を既定30日、mo
 
 端末から `claude --resume` で開き直した場合も（SessionStart の source が `startup` か `resume` のときだけ。`/clear` と compaction では、動いている間に意図して retire した状態を戻さず、retired であることを1行出すだけにします）、SessionStart の shell 登録が保存した owner credential で本人を確かめ、Mail が retired と返したときは 次の条件で unretire します。子の state が retained（保持期間内・同じ token・resume 中でない）であるか、子の state も tombstone も無く owner token だけを持つことです。旧3項目形式の state、期限切れ、purge 済みでは retired のままにし、dashboard から resume するよう1行出します。
 
-期限切れの記録があっても、operator がその後に同じ Mail identity の credential を復旧し、元の子専用の道具設定を必要としない Claude は DECK から Mail 付きで再開できます。コマンドと適用条件は [期限切れの Claude を DECK で再開する](persistent-agents.md#期限切れの-claude-を-deck-で再開する) にまとめています。復旧前は `mail_reason: retention_expired` で会話だけを再開し、明示 purge 後は `purged` で再開を拒否します。
+期限切れの記録があっても、operator がその後に同じ Mail identity の credential を復旧し、元の子専用の道具設定を必要としない Claude は Telemetry から Mail 付きで再開できます。コマンドと適用条件は [期限切れの Claude を Telemetry で再開する](persistent-agents.md#期限切れの-claude-を-telemetry-で再開する) にまとめています。復旧前は `mail_reason: retention_expired` で会話だけを再開し、明示 purge 後は `purged` で再開を拒否します。
 
 別名への登録や credential の自動発行は行いません。Mail の再登録・unretire、子専用 proxy の復元に失敗しても Claude は起動しません。起動準備では detached tmux の一時 session を作り、CLI を `tmux wait-for` で待機させます。窓表示と session 名の置換が成功してから CLI を解放し、元の husk を片付けます。途中の失敗では一時 session を除去して元の shell を残し、再登録応答で元が retired と確認できた場合だけ Mail を再 retire します。元から active の identity は retire しません。復元処理自体が失敗した場合は応答の `rollback_errors` に明示します。
 

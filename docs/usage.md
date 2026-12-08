@@ -135,7 +135,7 @@ tile をクリックすればそのターミナルに入り、質問を読んで
 
 ![need you で人の入力を待つ agent に絞り、質問を開いて 1 と答える](images/cockpit_need_you.gif)
 
-TELEMETRY の DECK と NETWORK での見え方は [介入待ちの見分け方](#介入待ちの見分け方) にあります。子が承認やログインなどで止まったときに親へ届く自動通知は、[Telemetry の DECK](dashboard.md#deck) を参照してください。
+TELEMETRY の NETWORK での見え方は [介入待ちの見分け方](#介入待ちの見分け方) にあります。子が承認やログインなどで止まったときに親へ届く自動通知は、[Telemetry の Dashboard ガイド](dashboard.md#状態通知操作) を参照してください。
 
 ### 名前のコピー
 
@@ -249,7 +249,7 @@ PC の Reader では、承認待ちになると入力欄のすぐ上に `Approva
 
 稼働中のローカル agent について、停止や再起動をせずに reasoning effort を途中で上げ下げできます（Telemetry API 45 以上かつ `effort_change` 対応の通常運用が対象。別マシンの agent や停止中の agent では変更できません）。
 
-- **操作する場所**: 左の **Agents** 一覧で agent にカーソルを合わせて開く詳細カード、右の **Mini Graph** ノードの詳細カード、TELEMETRY の詳細パネル（`effort` 行）、またはスマホの Reader 見出しをタップして開く詳細シートにある **Effort** スライダーをドラッグして離します。ドラッグ中は複数のカード表示が連動し、指を離したタイミングで 1 回だけ送信されます。
+- **操作する場所**: 左の **Agents** 一覧で agent にカーソルを合わせて開く詳細カード、右の **Mini Graph** ノードの詳細カード、TELEMETRY の詳細パネル（`effort` 行）、またはスマホの Reader 見出しをタップして開く詳細シートにある **Effort** スライダーをドラッグして離します。ドラッグ中は複数の詳細表示が連動し、指を離したタイミングで 1 回だけ送信されます。
 - **選べる段**: その harness・モデルが宣言している effort の段だけが表示されます（例: Gemini〔Antigravity〕は `low` / `medium` / `high` / `xhigh`、Claude Code・Codex は各モデルの対応段、`dsh`・`Hermes` はモデルが報告する段〔OpenCode Go モデル一覧・ローカルサーバーの能力・接続設定〕と harness が送信できる段の共通範囲）。
 - **反映のされ方**: 停止・再起動は行わず、次のリクエスト／ターンから反映されます。
   - **Claude Code**・**Gemini（Antigravity）**: 端末へ `/effort <level>` を送って切り替えます（CLI の仕様上、既定の effort 設定も一緒に変わります）。
@@ -539,27 +539,21 @@ mail UI は表示専用です。reply / send 操作はありません。DB は S
 
 ## TELEMETRY
 
-TELEMETRY button は ORRERY Telemetry dashboard を `/network/?embed=1` の iframe として開きます。ORRERY backend が dashboard root、`/api/*`、`/assets/*`、`/portrait` を同一 origin へ proxy します。
+TELEMETRY button は ORRERY Telemetry dashboard を `/network/?embed=1` の iframe として開きます。ORRERY backend が dashboard root、`/api/*`、`/assets/*`、`/portrait` を同一 origin へ proxy します。埋め込みの Telemetry 画面を使わない場合は、**Settings → Appearance → Telemetry screen** をオフにするとヘッダーの Telemetry アイコンと Planetarium の「Open telemetry」入口を隠し、読み込み済みの iframe も解放します（Mobile relay、dashboard API、左の Agents 一覧、Mini Graph、Mail には影響しません）。
 
-DECK と NETWORK の画面例は [Telemetry の Dashboard ガイド](dashboard.md)にあります。
+NETWORK の画面例は [Telemetry の Dashboard ガイド](dashboard.md)にあります。
 
 ### 最初の状態
-
-見るポイント: `DECK` では上部の `RUNNING` / `AGENTS` と各 card の name、model、task、稼働状態を一度に確認できます。
 
 見るポイント: `NETWORK` の左上に `3 nodes · 0 links` と表示され、まだ link のない3体を個別の node として確認できます。
 
 ### agent と通信が増えた状態
 
-見るポイント: agent が増えると card が12体へ広がり、`RX` のある card では相手、task、importance も同じ画面で見分けられます。
-
 見るポイント: `12 nodes · 6 links · 6 spawn / total 12` と node 間の線から、増員と接続の広がりを俯瞰できます。
 
 ### 介入待ちの見分け方
 
-見るポイント: card 右上の `?` は質問への回答待ち、赤い外枠と `APPROVAL` は承認待ちです。通常の稼働 card と見分け、先に人の判断が必要な agent を特定できます。
-
-見るポイント: 通信が密になっても node 付近の `?` から介入待ちを見つけられます。質問待ちと承認待ちの区別は `DECK` の表示で確認します。
+見るポイント: 通信が密になっても node 付近の `!`（承認待ち）と `?`（質問への回答待ち）から介入待ちを見つけられます。node をクリックすると詳細パネルで状態と履歴を確認できます。
 
 embed 側で使える機能:
 
@@ -595,7 +589,7 @@ cockpit から dashboard へは、overlay を閉じたときに更新停止（`n
 
 ### TELEMETRY から cockpit で開く
 
-TELEMETRY の `DECK` で card をクリックすると、その agent の panel が開きます。右上の `OPEN IN COCKPIT` を押すと TELEMETRY が閉じ、cockpit でその agent の terminal が開きます。dashboard を単独で開いたとき（`http://127.0.0.1:8770/`）は同じ button が `OPEN TMUX` になり、dashboard の server が terminal の窓を開きます。
+TELEMETRY の `NETWORK` で node をクリックすると、その agent の詳細 panel が開きます。右上の `OPEN IN COCKPIT` を押すと TELEMETRY が閉じ、cockpit でその agent の terminal が開きます。dashboard を単独で開いたとき（`http://127.0.0.1:8770/`）は同じ button が `OPEN TMUX` になり、dashboard の server が terminal の窓を開きます。
 
 ![埋め込み Telemetry の詳細で OPEN IN COCKPIT を押すと、その agent のターミナルに戻る](images/cockpit_telemetry_open_in_cockpit.png)
 
@@ -629,7 +623,7 @@ Settings の先頭にある **Text size** で、Agents、Reader、Terminal、右
 
 値は browser の `localStorage` に置き、backend の `~/.orrery/prefs.json` と約 4 秒ごとに同期します。Reset が戻すのは Terminal の文字の大きさと auto-shrink だけで、すべての cockpit state を消す操作ではありません。
 
-配色（Dark / Light / System）も Settings にあります（[配色テーマ（light mode）](#配色テーマlight-mode)）。
+配色（Dark / Light / System）や **Telemetry screen**（オフでヘッダーの Telemetry アイコン・Planetarium 内の入口・Help map / Full tour の Telemetry 項目を隠し、開いていた埋め込み画面も解放する。既定はオン）も Settings の **Appearance** にあります（[配色テーマ（light mode）](#配色テーマlight-mode)）。
 
 ## 配色テーマ（light mode）
 
