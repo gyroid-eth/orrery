@@ -1702,6 +1702,21 @@ def test_claude_prompt_suggestion_is_an_empty_editor(styled, column, empty):
     assert submission.frame(metadata, lines, '%1').empty is empty
 
 
+@pytest.mark.parametrize('version', ['2.1.337', '2.1.339'])
+def test_claude_native_placeholder_and_same_text_draft(version):
+    # tmux capture-pane -ep on WSL, cropped to the composer and its footer.
+    path = Path(__file__).parent / 'fixtures/pane_claude_placeholder.json'
+    captures = json.loads(path.read_text(encoding='utf-8'))[version]
+    for case in ('startup', 'cleared'):
+        view = native_frame(captures[case])
+        assert view.editor == 'claude' and view.empty, case
+
+    draft = captures['draft-home']
+    view = native_frame(draft)
+    typed = submission.SGR.sub('', draft['lines'][1]).partition('❯')[2].strip()
+    assert typed and view.draft == typed and not view.empty
+
+
 @pytest.mark.parametrize('suffix,column,draft', [
     ('  \x1b[38;5;246m<テーマ名> [プロジェクト]\x1b[39m', 7, '/log'),
     ('  \x1b[2m[optional arguments]\x1b[22m', 7, '/log'),

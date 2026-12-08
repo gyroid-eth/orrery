@@ -60,6 +60,9 @@ OSC8 = re.compile(r'\x1b\]8;[^;\x1b\x07]*;[^\x1b\x07]*(?:\x1b\\|\x07)')
 DIM = re.compile(r'\x1b\[(?:[0-9]+;)*2(?:;[0-9]+)*m')
 CLAUDE_QUEUE_HINT = 'Press up to edit queued messages'
 CLAUDE_SUGGESTION = re.compile(r'^[  ]*\x1b\[(?:[0-9]+;)*2(?:;[0-9]+)*m[^\x1b]+(?:\x1b\[(?:0|22)?m[  ]*)?$')
+CLAUDE_CURSOR_HINT = re.compile(
+    r'[ \u00a0]*\x1b\[7m[^\s\x1b]\x1b\[0;2m[^\x1b]+'
+    r'(?:\x1b\[0m +\x1b\[2m[^\x1b]+)*(?:\x1b\[0m)?[ \t]*')
 CLAUDE_ARGUMENT_HINT = re.compile(r'\x1b\[(?:38;5;246|(?:0;)?2)m[^\x1b]+'
                                   r'(?:\x1b\[(?:0|22|39)?m)?[ \t]*$')
 COLLAPSED = re.compile(r'\[Pasted text #\d+(?: \+(\d+) lines?)?\]')
@@ -996,9 +999,13 @@ def _frame(fields, lines, pane, *, steer=False, agy_completion=False):
             # dim hint, with the caret possibly styling its first letter.
             # After a turn Claude can also suggest a next prompt, drawn
             # entirely dim; a typed draft is never dim.
+            # Claude's startup hint inverts the caret cell and dims the
+            # remaining text. tmux may reset the dim style between words.
+            styled_body = styled.partition('❯')[2]
             claude_hint=(glyph=='❯' and framed and not boxed and not hermes and
                          ('\x1b[3m' in styled or (draft==CLAUDE_QUEUE_HINT and DIM.search(styled))
-                          or bool(CLAUDE_SUGGESTION.match(styled.partition('❯')[2]))))
+                          or CLAUDE_SUGGESTION.match(styled_body)
+                          or (column == len(prefix)+2 and CLAUDE_CURSOR_HINT.fullmatch(styled_body))))
             hermes_hint = hermes and (not hermes_busy or HERMES_HINT.fullmatch(draft)) and (
                 _hermes_compact_hint(styled, draft) if compact_hermes else '\x1b[3m' in styled)
             flat_hermes_hint = (flat_hermes and column == 0 and re.fullmatch(r'Try "[^\n]*"', draft)
