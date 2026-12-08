@@ -12,6 +12,7 @@ if(!mailEl||!OC)return;
 
 const byId=new Map(),groupsByName=new Map(),rowsByKey=new Map();
 const requestedAgents=new Map();
+const pairRemoteRequests=new Map();
 const peerAvatars=new Map();
 const motion=matchMedia('(prefers-reduced-motion: reduce)');
 let activeFilter='',activePair=null,activePairParties=null,waitingOnly=false,filterRequest=0,clearedAgent='';
@@ -564,6 +565,81 @@ function isRemotePeerParty(party){
   }
   return party.isLocal===false;
 }
+/* ── remote pair Mail helpers ────────────────────────────────────────── */
+/* The peer relay already carries the dashboard's edge-messages view. It reads
+   the other machine's Mail both ways, which is where a sent copy lives. */
+function pairPartyObject(party){
+  return party&&party.party&&typeof party.party==='object'?party.party:party;
+}
+function pairMachineSlug(party){
+  const raw=pairPartyObject(party)||{};
+  return text(raw.machine_slug||raw.peer_label||raw.machine_name||raw.machine_id)
+    .trim().toLowerCase().replace(/\s+/gu,'-');
+}
+function pairBareName(party){
+  return text(party&&party.name).replace(/@[^@\s]+$/,'').trim();
+}
+function pairQualifiedName(party){
+  const raw=pairPartyObject(party)||{};
+  const qualified=text(raw.qualified_name).trim();
+  if(qualified&&!/@this-machine$/u.test(qualified))return qualified;
+  const name=pairBareName(party),slug=pairMachineSlug(party);
+  if(name&&slug&&slug!=='this-machine')return `${name}@${slug}`;
+  return qualified||name;
+}
+function remotePairQuery(party,other){
+  if(!isRemotePeerParty(pairPartyObject(party)))return null;
+  const machine=pairMachineSlug(party),a=pairBareName(party),b=pairQualifiedName(other);
+  return machine&&a&&b?{machine,a,b}:null;
+}
+function remotePairMessage(raw,machine){
+  if(!raw||raw.id==null)return null;
+  const parsed=Date.parse(raw.ts);
+  const ts=Number(raw.ts_unix)||(Number.isFinite(parsed)?Math.floor(parsed/1000):0)||Number(raw.ts)||0;
+  const body=text(raw.body_md??raw.body);
+  const recipient=typeof raw.recipient==='string'?raw.recipient:text(raw.recipient&&raw.recipient.name);
+  return {
+    id:'pair:'+machine+':'+raw.id,
+    ts,
+    sender:raw.sender,
+    recipients:recipient?[{name:recipient,kind:text(raw.kind)||'to'}]:[],
+    subject:raw.subject,
+    excerpt:text(raw.excerpt)||body.split('\n')[0].slice(0,120),
+    importance:raw.importance,
+    thread_id:raw.thread_id?machine+':'+raw.thread_id:null,
+    body_md:body,
+  };
+}
+function activePairPartyList(){
+  if(activePairParties)return activePairParties;
+  if(!activePair)return null;
+  const resolved=activePair.map(name=>{
+    const list=peerPartyByName.get(name)||
+      peerPartyByName.get(name.replace(/@[^@\s]+$/,''))||[];
+    return list.length===1?list[0]:null;
+  });
+  return resolved.every(Boolean)?resolved:null;
+}
+function loadPairRemoteMail(parties=activePairPartyList()){
+  if(!Array.isArray(parties)||parties.length!==2)return;
+  for(let index=0;index<2;index++){
+    const query=remotePairQuery(parties[index],parties[1-index]);
+    if(!query)continue;
+    const key=JSON.stringify([query.machine,query.a,query.b]);
+    if(pairRemoteRequests.has(key))continue;
+    const params=new URLSearchParams({a:query.a,b:query.b,limit:'100'});
+    const request=fetchJson('/telemetry/peer-relay/'+encodeURIComponent(query.machine)+'/api/edge-messages?'+params)
+      .then(data=>{
+        if(!data||data.ok!==true||!Array.isArray(data.messages)){
+          pairRemoteRequests.delete(key);return;
+        }
+        const messages=data.messages.map(raw=>remotePairMessage(raw,query.machine)).filter(Boolean);
+        if(messages.length)ingest(messages);
+      });
+    pairRemoteRequests.set(key,request);
+  }
+}
+/* ── end remote pair Mail helpers ────────────────────────────────────── */
 function peerReplyParty(message){
   const raw=message&&message.peer?message.peer:message;
   if(!raw||!raw.sender_party)return null;
@@ -1491,6 +1567,7 @@ function syncPeerMail(snapshot=null){
   renderMail();
   if(!filterEl.hidden)renderFilterChoices();
   if(drawer)refreshPeerDrawer();
+  if(activePairParties||activePair)void loadPairRemoteMail();
 }
 function forcePeerRepaint(){
   for(const row of rowsByKey.values()){
@@ -1989,6 +2066,10 @@ document.addEventListener('oc:filter-mail-pair',event=>{
     setFilterOpen(false);
     listEl.scrollTop=0;
     renderMail({animate:true});
+    // A reselected edge must see Mail sent since the last visit; keep the
+    // cache only for the lifetime of one selection.
+    pairRemoteRequests.clear();
+    void loadPairRemoteMail(activePairParties);
     return;
   }
   if(typeof a!=='string'||typeof b!=='string'||!a||!b||a===b)return;
@@ -2003,6 +2084,8 @@ document.addEventListener('oc:filter-mail-pair',event=>{
   listEl.scrollTop=0;
   renderMail({animate:true});
   activePair.forEach(agent=>loadAgentMail(agent,100));
+  pairRemoteRequests.clear();
+  void loadPairRemoteMail();
 });
 document.addEventListener('oc:focus-agent',event=>{
   const name=event.detail?.name;

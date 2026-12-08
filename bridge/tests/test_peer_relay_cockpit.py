@@ -329,6 +329,14 @@ def test_peer_relay_backend_proxy_allowlist_headers_binary_and_errors(monkeypatc
                     assert resp.status == 200
                 assert recorded[-1]["tail"] == "view/spawn"
 
+                # Edge Mail reads the other machine's pair history through the
+                # same relay allowlist.
+                async with client.get(
+                    "/telemetry/peer-relay/host-b/api/edge-messages?a=Alpha&b=Beta&limit=10"
+                ) as resp:
+                    assert resp.status == 200
+                assert recorded[-1]["tail"] == "api/edge-messages"
+
                 # Disallowed paths MUST fail closed with 404 and never reach upstream
                 before_disallowed = len(recorded)
                 for method, bad_path in (
