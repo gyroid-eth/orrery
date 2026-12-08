@@ -571,6 +571,23 @@ def test_fresh_spawn_omits_unsupported_tool_options(tour_browser):
     assert {'tools', 'base'}.isdisjoint(result['posted'][0])
 
 
+def test_efficient_file_edit_switch_follows_the_catalog_and_launch_payload(tour_browser):
+    _, evaluate = tour_browser
+    assert evaluate('''(()=>{
+      const providers=[{id:'claude',program:'claude-code',models:[{id:'claude-fixture',default:true}]}];
+      spawnCatalog={providers};renderProviderTabs();
+      const old=[spawnFileIo.hidden,'efficient_file_io' in spawnToolOptions().tools];
+      spawnCatalog={providers,api:74,supports_efficient_file_io:true};renderProviderTabs();
+      const api74=[spawnFileIo.hidden,'efficient_file_io' in spawnToolOptions().tools];
+      spawnCatalog={providers,api:75,supports_efficient_file_io:false};renderProviderTabs();
+      const unavailable=[spawnFileIo.hidden,'efficient_file_io' in spawnToolOptions().tools];
+      spawnCatalog.supports_efficient_file_io=true;renderProviderTabs();
+      const off=[spawnFileIo.hidden,spawnToolOptions().tools.efficient_file_io];
+      spawnFileIo.click();const on=spawnToolOptions().tools.efficient_file_io;
+      spawnFileIo.click();return [old,api74,unavailable,off,on,spawnToolOptions().tools.efficient_file_io];
+    })()''') == [[True, False], [True, False], [True, False], [False, False], True, False]
+
+
 def test_gemini_mark_only_appears_when_catalog_offers_antigravity(tour_browser):
     _, evaluate = tour_browser
     result = evaluate("""(()=>{

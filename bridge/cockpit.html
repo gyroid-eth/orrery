@@ -2557,6 +2557,7 @@
         <div class="spawn-tools" id="spawnTools" role="group" aria-label="Agent tools" hidden>
           <button class="oc-btn oc-btn--standard oc-btn--s" type="button" role="switch" id="spawnComputerUse" aria-label="Computer use" title="Computer use" aria-checked="false" data-icon="monitor"></button>
           <button class="oc-btn oc-btn--standard oc-btn--s" type="button" role="switch" id="spawnBrowserUse" aria-label="Browser" title="Browser" aria-checked="false" data-icon="browser"></button>
+          <button class="oc-btn oc-btn--standard oc-btn--s" type="button" role="switch" id="spawnFileIo" aria-label="Efficient file reads and edits" title="Efficient file reads and edits" aria-checked="false" data-icon="edit" hidden></button>
         </div>
         <div id="spawnComputerMenu" class="spawn-browser-menu" popover aria-label="Computer use" role="group"></div>
         <div id="spawnBrowserMenu" class="spawn-browser-menu" popover aria-label="Browser" role="group">
@@ -12718,6 +12719,8 @@ const spawnHarnessBar=document.getElementById('spawnHarnessBar');
 const spawnTools=document.getElementById('spawnTools');
 const spawnComputerUse=document.getElementById('spawnComputerUse');
 const spawnBrowserUse=document.getElementById('spawnBrowserUse');
+const spawnFileIo=document.getElementById('spawnFileIo');
+spawnFileIo.onclick=()=>spawnFileIo.setAttribute('aria-checked',String(spawnFileIo.getAttribute('aria-checked')!=='true'));
 const spawnComputerMenu=document.getElementById('spawnComputerMenu');
 const spawnBrowserMenu=document.getElementById('spawnBrowserMenu');
 const spawnComputerLabels={off:'Off',view:'View',control:'Control'};
@@ -13639,8 +13642,11 @@ function renderSpawnTools(){
   const antigravity=selProvider==='gemini';
   const relayed=providerById(selProvider)?.relayed===true;
   const managedScreen=spawnUsesManagedScreen();
+  const standard=['claude-code','codex','dsh','hermes'].includes(harness);
+  const fileIoSupported=spawnCatalog?.api>=75&&spawnCatalog.supports_efficient_file_io===true;
+  spawnFileIo.hidden=!fileIoSupported||!(standard||antigravity);
   spawnTools.hidden=spawnCatalog?.runtime_mode==='fresh'||
-    (!modes&&!(antigravity&&computerModes)&&!['claude-code','codex','dsh','hermes'].includes(harness));
+    (!modes&&!(antigravity&&computerModes)&&!standard&&spawnFileIo.hidden);
   spawnComputerUse.hidden=antigravity&&!computerModes;
   spawnBrowserUse.hidden=antigravity&&!modes;
   const route=selProvider&&harness?JSON.stringify([selProvider,harness,managedScreen,relayed]):null;
@@ -13677,6 +13683,8 @@ function spawnToolOptions(){
   const computer=!spawnComputerUse.hidden&&spawnComputerUse.getAttribute('aria-checked')==='true';
   const managedScreen=spawnUsesManagedScreen();
   const modes=spawnBrowserModes(),computerModes=spawnComputerModes();
+  const fileIo=spawnCatalog?.api>=75&&spawnCatalog.supports_efficient_file_io===true&&!spawnFileIo.hidden
+    ?{efficient_file_io:spawnFileIo.getAttribute('aria-checked')==='true'}:{};
   let screen={};
   if(!computerModes&&managedScreen&&computer&&spawnCatalog.computer_use===true){
     screen={screen:{server:'orrery-screen',access:'operate'}};
@@ -13685,7 +13693,7 @@ function spawnToolOptions(){
   }
   const relayed=providerById(selProvider)?.relayed===true;
   if(relayed&&!computer&&!screen.screen)screen={screen_off:true};
-  if(modes||selProvider==='gemini')return {tools:{...screen,...(computer&&!managedScreen?{mcp:['cua-driver']}:{}),
+  if(modes||selProvider==='gemini')return {tools:{...fileIo,...screen,...(computer&&!managedScreen?{mcp:['cua-driver']}:{}),
     ...(modes?.includes(spawnBrowserMode)?{browser_mode:spawnBrowserMode}:relayed?{browser_off:true}:{}),
     ...(spawnBrowserMode==='personal'&&modes?.includes('personal')&&spawnManagedBrowser()
       ?{personal_browser:spawnManagedBrowser().id}:{}),
@@ -13701,7 +13709,7 @@ function spawnToolOptions(){
   return {
     // Older Telemetry has only the base selector to suppress inherited Chrome.
     ...(!supportsBrowserOff&&(!browser||(harness==='codex'&&!computer))?{base:'mail-only'}:{}),
-    tools:{...screen,...(mcp.length?{mcp}:{}),...(browser&&!native?{browser:{}}:{}),
+    tools:{...fileIo,...screen,...(mcp.length?{mcp}:{}),...(browser&&!native?{browser:{}}:{}),
       ...(!browser&&supportsBrowserOff?{browser_off:true}:{})},
   };
 }
@@ -14387,6 +14395,7 @@ function prepareSpawnForm(raw,task=''){
   }:null;
   spawnShownDraft=draft&&typeof draft==='object'&&!Array.isArray(draft)?raw:null;
   spawnForm.reset();
+  spawnFileIo.setAttribute('aria-checked','false');
   spawnTask.value=spawnDraftText(draft?.task,task).slice(0,spawnTask.maxLength);
   spawnRole.value=spawnDraftText(draft?.role).slice(0,spawnRole.maxLength);
   spawnAdjective.value=spawnDraftText(draft?.adjective).slice(0,spawnAdjective.maxLength);
