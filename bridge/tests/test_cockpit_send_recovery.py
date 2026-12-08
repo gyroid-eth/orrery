@@ -152,7 +152,7 @@ def test_attachment_loss_retries_queue_only(steer):
 
 
 @pytest.mark.parametrize(('status', 'state'), [
-    (200, 'accepted'), (200, 'unknown'), (200, 'expired'), (503, 'unknown'), (503, 'refused'),
+    (200, 'accepted'), (200, 'unknown'), (200, 'expired'), (200, 'drafted'), (503, 'unknown'), (503, 'refused'),
     (0, 'connection-lost'), (503, 'body-lost'),
 ])
 def test_remote_send_keeps_the_draft_unless_the_peer_accepted_it(status, state):
@@ -175,7 +175,7 @@ def test_remote_send_keeps_the_draft_unless_the_peer_accepted_it(status, state):
     const setRemoteTabStatus=none,showRefusalNotice=(...args)=>refusals.push(args);
     const clearSentDraft=()=>{promptInput.value='';promptFiles.clear();};
     const conversationView={refresh:none};
-    const remoteTerminalVisible=()=>false,pollRemoteTerminal=none;
+    const refreshRemoteTerminal=none,REMOTE_RELAY_CODE_REASONS={};
     const programForRecord=()=>'claude-code';
     const acquireRemoteTerminalSession=async()=>({mode:'mobile_input',epoch:'e1',choice:'c1',revision:'r1'});
     const uploadRemoteAttachments=async()=>['./.orrery-input-files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.txt'];
@@ -186,7 +186,8 @@ def test_remote_send_keeps_the_draft_unless_the_peer_accepted_it(status, state):
       assert.ok(url.endsWith('/commit'));
       if(state==='connection-lost')throw new TypeError('connection closed');
       if(state==='body-lost')return {ok:false,status,json:async()=>{throw new TypeError('body stream closed');}};
-      const body=status===200?{ok:true,state}:{error:'input_unavailable',state};
+      const body=status===200?{ok:true,state,...(state==='drafted'?{error:'screen-changed-before-key'}:{})}:
+        {error:'input_unavailable',state};
       return {ok:status===200,status,json:async()=>body};
     };
     (async()=>{
@@ -195,14 +196,15 @@ def test_remote_send_keeps_the_draft_unless_the_peer_accepted_it(status, state):
       await sendRemoteTabPrompt(tab,{draft:'Draft',entries:promptFiles.entries,wantsSteer:false,
         documentQuote:null,bypassGuard:true});
       const accepted=state==='accepted';
-      const uncertain=!accepted&&state!=='refused';
+      const uncertain=!accepted&&state!=='refused'&&state!=='expired';
       assert.equal(promptInput.value,accepted?'':'Draft');
       assert.equal(promptFiles.entries.length,accepted?0:1);
       assert.deepEqual(unconfirmed,uncertain?[['Draft',['Alpha@host-b']]]:[]);
-      assert.equal(refusals.length,state==='refused'?1:0);
-      assert.equal(toasts.at(-1),accepted?'Sent to Alpha@host-b':
-        uncertain?'Delivery unconfirmed for Alpha@host-b — check the terminal before sending it again':
-        'remote:input_unavailable');
+      assert.equal(refusals.length,!accepted&&!uncertain?1:0);
+      if(accepted)assert.equal(toasts.at(-1),'Sent to Alpha@host-b');
+      else if(state==='drafted')assert.match(toasts.at(-1),/awaiting submission.*screen-changed-before-key/);
+      else if(uncertain)assert.match(toasts.at(-1),/^Delivery unconfirmed for Alpha@host-b/);
+      else assert.equal(toasts.at(-1),'remote:'+(state==='expired'?'expired':'input_unavailable'));
       assert.equal(Boolean(receipts[0].cancelled),!accepted);
     })().catch(error=>{console.error(error);process.exitCode=1;});
     """)
@@ -235,10 +237,10 @@ def test_remote_interrupt_uses_the_peer_outcome(status, state, notice):
     """)
 
 
-@pytest.mark.parametrize('lose_response', [True, False], ids=['lost-response', 'unknown-response'])
-def test_live_send_marks_an_unconfirmed_remote_recipient_and_keeps_the_draft(lose_response):
+@pytest.mark.parametrize('remote_state', ['disconnected', 'unknown', 'refused', 'drafted'])
+def test_live_send_keeps_unconfirmed_remote_draft_and_delivers_to_local_agent(remote_state):
     run_node(functions('sendLivePrompt', 'finishLiveSend', 'relayRemoteBatch', 'relayRemotePrompt')
-             + f"\nconst loseResponse={json.dumps(lose_response)};\n" + r"""
+             + f"\nconst remoteState={json.dumps(remote_state)};\n" + r"""
     const none=()=>{}, tab={key:'Alpha@host-b',name:'Alpha',machine:'host-b',agent:{name:'Alpha'}};
     const promptInput={value:'Draft',readOnly:false};
     const toasts=[],unconfirmed=[],selections=[];
@@ -247,15 +249,18 @@ def test_live_send_marks_an_unconfirmed_remote_recipient_and_keeps_the_draft(los
     const document={getElementById:()=>clip};
     const remoteTabForParty=()=>tab,remoteTextRefusal=()=>'';
     const closeSlashMenu=none,hideRefusalNotice=none,saveDraft=none;
-    const preflightRemoteTabs=async()=>[{mode:'direct'}],preflightLocalRecords=async()=>{};
+    const acquireRemoteTerminalSession=async()=>({mode:'mobile_input',epoch:'e',choice:'c',revision:'r'});
+    const sendPreparedPrompt=async()=>[{name:'Local',status:'accepted'}];
     const programForRecord=()=>'claude',trackPrompt=()=>({cancel:none});
     const remoteRelayErrorMessage=code=>code;
     let commits=0;
     const fetch=async(url)=>{
+      if(url.endsWith('/prepare'))return {ok:true,status:200,json:async()=>({intent:'i',confirmation:'c'})};
       assert.ok(url.endsWith('/commit'));
       commits++;
-      if(loseResponse)throw new TypeError('connection closed');
-      return {ok:true,status:200,json:async()=>({state:'unknown'})};
+      if(remoteState==='disconnected')throw new TypeError('connection closed');
+      return {ok:true,status:200,json:async()=>({state:remoteState,
+        ...(remoteState==='drafted'?{error:'screen-changed-before-key'}:{})})};
     };
     const markUnconfirmedSend=(draft,records)=>unconfirmed.push([draft,records.map(record=>record.name)]);
     const showToast=message=>toasts.push(message);
@@ -265,10 +270,11 @@ def test_live_send_marks_an_unconfirmed_remote_recipient_and_keeps_the_draft(los
         remoteParties:[tab.agent],records:[{name:'Local'}],bypassGuard:true});
       assert.equal(commits,1);
       assert.deepEqual(unconfirmed,[['Draft',['Alpha@host-b']]]);
-      assert.deepEqual(selections,[['Local',tab.agent]]);
+      assert.deepEqual(selections,[[tab.agent]]);
       assert.equal(promptInput.value,'Draft');
-      assert.match(toasts.at(-1),/Delivery unconfirmed for Alpha@host-b/);
-      assert.match(toasts.at(-1),/Not sent to Local/);
+      assert.match(toasts.at(-1),/Sent to Local/);
+      assert.match(toasts.at(-1),remoteState==='drafted'?/Draft awaiting submission in Alpha@host-b/:/Delivery unconfirmed for Alpha@host-b/);
+      assert.doesNotMatch(toasts.at(-1),/Not sent to/);
     })().catch(error=>{console.error(error);process.exitCode=1;});
     """)
 
@@ -399,7 +405,7 @@ def test_remote_only_live_send_reference_guard_runs_before_preflight(bypass_guar
       replyTarget:{session:'Alpha@host-b',pane:{meta:{}},paneId:'remote:Alpha@host-b',socket:null,tmuxSessionId:''}};
     const remoteTabs=new Map([[tab.key,{replyTarget:tab.replyTarget}]]);
     const OrreryConversationDocument={formatQuote:()=>({prefix:'Quote'})},remoteTextRefusal=()=>'';
-    let preflights=0,guardTarget=null;
+    let relays=0,guardTarget=null;
     const remoteTabForParty=()=>tab;
     const readerReply={version:1,guard:()=>selected=>{guardTarget=selected;return false;},compose:()=>''};
     const promptInput={value:'Draft',readOnly:false};
@@ -409,14 +415,13 @@ def test_remote_only_live_send_reference_guard_runs_before_preflight(bypass_guar
     const closeSlashMenu=none,hideRefusalNotice=none;
     let promptBusy=false,promptSteerPending=false;
     const remoteVocabulary=()=>({});
-    const preflightRemoteTabs=async()=>{preflights++;return [];};
-    const relayRemoteBatch=async()=>[],finishLiveSend=none,preflightLocalRecords=async()=>{},sendPreparedPrompt=async()=>[];
+    const relayRemoteBatch=async()=>{relays++;return [];},finishLiveSend=none,sendPreparedPrompt=async()=>[];
     (async()=>{
       const documentQuote=bypassGuard?{agent:'Fixture'}:null;
       await sendLivePrompt({draft:'Draft',remoteDraft:'Draft',entries:[],documentQuote,
         remoteParties:[party],records:[],bypassGuard});
       assert.equal(guardTarget,tab.replyTarget);
-      assert.equal(preflights,0);
+      assert.equal(relays,0);
     })().catch(error=>{console.error(error);process.exitCode=1;});
     """)
 
@@ -495,7 +500,7 @@ def test_live_send_with_local_records_skips_the_remote_reference_recheck():
       replyTarget:{session:'Beta@host-c',pane:{meta:{}},paneId:'remote:Beta@host-c',socket:null,tmuxSessionId:''}};
     const remoteTabs=new Map([[tabA.key,{replyTarget:tabA.replyTarget}],[tabB.key,{replyTarget:tabB.replyTarget}]]);
     const remoteTabForParty=party=>party===partyA?tabA:tabB;
-    let guardCalls=0,preflights=0,relays=0,localsSent=0,finished=0;
+    let guardCalls=0,relays=0,localsSent=0,finished=0;
     const readerReply={version:1,guard:()=>selected=>{guardCalls++;return false;},compose:()=>''};
     const promptInput={value:'Draft',readOnly:false};
     const promptCard={refresh:none},promptRecipients={close:none},clip={disabled:false};
@@ -504,8 +509,6 @@ def test_live_send_with_local_records_skips_the_remote_reference_recheck():
     const closeSlashMenu=none,hideRefusalNotice=none,remoteVocabulary=()=>({}),remoteTextRefusal=()=>'';
     let promptBusy=false,promptSteerPending=false;
     const activeRemoteTab=()=>tabB,captureComposerTarget=()=>tabB.replyTarget;
-    const preflightRemoteTabs=async()=>{preflights++;return [];};
-    const preflightLocalRecords=async()=>{};
     const relayRemoteBatch=async()=>{relays++;return [];};
     const finishLiveSend=()=>{finished++;};
     const sendPreparedPrompt=async()=>{localsSent++;return [{name:'Local',status:'accepted'}];};
@@ -513,7 +516,6 @@ def test_live_send_with_local_records_skips_the_remote_reference_recheck():
       await sendLivePrompt({draft:'Draft',remoteDraft:'Draft',entries:[],documentQuote:null,
         remoteParties:[partyA,partyB],records:[{name:'Local'}]});
       assert.equal(guardCalls,0);
-      assert.equal(preflights,1);
       assert.equal(relays,1);
       assert.equal(localsSent,1);
       assert.equal(finished,1);
@@ -531,7 +533,7 @@ def test_live_send_to_multiple_remote_agents_checks_the_selected_reference_conve
       replyTarget:{session:'Beta@host-c',pane:{meta:{}},paneId:'remote:Beta@host-c',socket:null,tmuxSessionId:''}};
     const remoteTabs=new Map([[tabA.key,{replyTarget:tabA.replyTarget}],[tabB.key,{replyTarget:tabB.replyTarget}]]);
     const remoteTabForParty=party=>party===partyA?tabA:tabB;
-    let guardCalls=0,guardTarget=null,preflights=0,relays=0,finished=0;
+    let guardCalls=0,guardTarget=null,relays=0,finished=0;
     const readerReply={version:1,guard:()=>selected=>{guardCalls++;guardTarget=selected;return selected===tabB.replyTarget;},compose:()=>''};
     const promptInput={value:'Draft',readOnly:false};
     const promptCard={refresh:none},promptRecipients={close:none},clip={disabled:false};
@@ -540,8 +542,6 @@ def test_live_send_to_multiple_remote_agents_checks_the_selected_reference_conve
     const closeSlashMenu=none,hideRefusalNotice=none,remoteVocabulary=()=>({}),remoteTextRefusal=()=>'';
     let promptBusy=false,promptSteerPending=false;
     const activeRemoteTab=()=>tabB,captureComposerTarget=()=>tabB.replyTarget;
-    const preflightRemoteTabs=async()=>{preflights++;return [];};
-    const preflightLocalRecords=async()=>{};
     const relayRemoteBatch=async()=>{relays++;return [];};
     const finishLiveSend=()=>{finished++;};
     const sendPreparedPrompt=async()=>[];
@@ -550,7 +550,6 @@ def test_live_send_to_multiple_remote_agents_checks_the_selected_reference_conve
         remoteParties:[partyA,partyB],records:[]});
       assert.equal(guardCalls,1);
       assert.equal(guardTarget,tabB.replyTarget);
-      assert.equal(preflights,1);
       assert.equal(relays,1);
       assert.equal(finished,1);
     })().catch(error=>{console.error(error);process.exitCode=1;});

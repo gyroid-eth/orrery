@@ -94,6 +94,28 @@ def notice_rows(harness, prompt, text, width):
     return rows[-8:] if harness == 'hermes' else rows, column
 
 
+def run_remote_keys(entered):
+    """Record what the terminal received while stepping through an approval."""
+    def draw(*lines):
+        os.write(1, ('\x1b[2J\x1b[H' + '\r\n'.join(lines)).encode())
+
+    def receive(expected, result):
+        received = b''.join(os.read(0, 1) for _ in expected)
+        with entered.open('a') as output:
+            output.write(json.dumps([result, received.hex()]) + '\n')
+        assert received == expected
+
+    draw('Remote fixture ready', '❯ ')
+    receive("a;-'日\t\x7f\r".encode(), 'typed')
+    draw('Allow the fixture action?', '› 1. Allow once', '  2. Deny', 'Use ↑/↓, or type 1 or 2. Enter to confirm.')
+    receive(b'\x1b[B\x1b[A2\r', 'approval denied')
+    draw('Response received: denied', 'Press Esc to close.')
+    receive(b'\x1b', 'escape')
+    draw('Dialog closed', 'Running fixture turn. Ctrl-C to stop.')
+    receive(b'\x03', 'interrupt')
+    draw('Fixture turn interrupted')
+
+
 def run_editor(harness, state, width, entered):
     """Draw each native prompt and picker with a raw bracketed-paste receiver."""
     import tty
@@ -213,6 +235,8 @@ def run_editor(harness, state, width, entered):
         signal.signal(signal.SIGUSR1, redraw)
     draft = ''
     os.write(1, b'\x1b[?2004h')
+    if state == 'remote-terminal':
+        run_remote_keys(entered)
     show()
     start, end = b'\x1b[200~', b'\x1b[201~'
     next_tick = time.monotonic() + .05
@@ -417,6 +441,25 @@ async def test_antigravity_withholds_a_key_after_late_tmux_output(monkeypatch, k
     await check_routes(monkeypatch, 'agy', 'slash-candidate', 80, race=(route, key))
 
 
+class FixturePaneResolver:
+    def __init__(self, tmux):
+        self.tmux = tmux
+
+    def read(self, bridge, pane_id, deadline):
+        view = submission.capture(self.tmux, pane_id)
+        assert view is not None and view.pane == pane_id
+        return dict(session=bridge.config.session, pane_id=pane_id, incarnation=bridge._incarnation,
+                    identity=[str(view.socket), view.server, view.pane, view.process],
+                    height=bridge.panes[pane_id].height)
+
+    @contextlib.contextmanager
+    def admission(self, row, deadline):
+        proof = self.read(row['bridge'], row['pane_id'], deadline)
+        if proof != row['proof']:
+            raise mobile_input.InputRefused('input_target_changed')
+        yield proof
+
+
 async def check_routes(monkeypatch, harness, state, width, *, rejected=None, legacy=None, mobile=False,
                        notices=(), preparing=False, race=None, picker_without_generation=None, hermes_retry=None,
                        delayed_command=None, spinner_event=None):
@@ -471,22 +514,7 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
             app = backend.create_app(backend.LegacyTargetBoundary(str(wrapper), home=root, environ=env),
                                      mobile_input_enabled=mobile)
             if mobile:
-                class Resolver:
-                    def read(self, bridge, pane_id, deadline):
-                        view = submission.capture(call, pane_id)
-                        assert view is not None and view.pane == pane_id
-                        info = bridge.panes[pane_id]
-                        return dict(session=bridge.config.session, pane_id=pane_id, incarnation=bridge._incarnation,
-                                    identity=[str(view.socket), view.server, view.pane, view.process], height=info.height)
-
-                    @contextlib.contextmanager
-                    def admission(self, row, deadline):
-                        proof = self.read(row['bridge'], row['pane_id'], deadline)
-                        if proof != row['proof']:
-                            raise mobile_input.InputRefused('input_target_changed')
-                        yield proof
-
-                app[mobile_access.INPUT_KEY].resolver = Resolver()
+                app[mobile_access.INPUT_KEY].resolver = FixturePaneResolver(call)
             async with TestServer(app, host='127.0.0.1') as server, ClientSession() as client:
                 async with client.ws_connect(server.make_url('/ws')) as ws:
                     await ws.send_json({'type': 'attach', 'session': 'Fixture'})

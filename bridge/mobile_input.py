@@ -23,9 +23,16 @@ from question_screen import dsh_approval_candidate, question_candidate, valid_ch
 from terminal_display import clean_terminal_text, mask_terminal_text, terminal_display
 
 CONTRACT='orrery-mobile-pane-v1'
+RECEIPT_HEADER='X-ORRERY-Mobile-Receipt'
+RECEIPT_OPERATIONS=frozenset({'commit','cancel','status'})
 APPROVAL_KINDS = ('permission', 'command', 'mcp')
 MAX_TEXT_BYTES=4096
-KEYS={'up':'Up','down':'Down','left':'Left','right':'Right','enter':'Enter','esc':'Escape'}
+KEYS={'up':'Up','down':'Down','left':'Left','right':'Right','enter':'Enter','esc':'Escape',
+      'tab':'Tab','backspace':'BSpace','ctrl-c':'C-c'}
+KEY_BURST_LIMIT=60
+KEY_BURST_SECONDS=5
+KEY_ERRORS=frozenset({'input_key_invalid','input_key_rate_limited','input_busy','input_disabled',
+    'input_choice_unavailable','input_target_changed','input_epoch_changed'})
 MAX_JSON_BYTES=16384
 MAX_CAPTURE_BYTES=65536
 # 200 rows x 220 CJK columns x 3 bytes = 132 KiB; leave room for ANSI and
@@ -46,6 +53,10 @@ def _integer(value,minimum=1):return type(value) is int and value>=minimum
 class InputRefused(ValueError):pass
 
 def _matches(pattern,value):return isinstance(value,str) and pattern.fullmatch(value) is not None
+
+def valid_key(value):
+    return isinstance(value,str) and (value in KEYS or
+        len(value)==1 and unicodedata.category(value) not in {'Cc','Cf','Cs','Zl','Zp'})
 
 def encode_json(value):
     try:data=json.dumps(value,separators=(',',':'),ensure_ascii=False,allow_nan=False).encode('utf-8')
@@ -192,15 +203,16 @@ async def _deadline(deadline):
 
 
 async def confirmed_key(bridge,pane_id,key,*,admission,valid,claim,deadline=None):
-    """Send one whitelisted tmux key; return accepted/refused/unknown."""
+    """Send a named key or one literal character after pane admission."""
     from control_server import make_tmux_command
+    if not valid_key(key):return 'refused'
     name=KEYS.get(key)
-    if name is None:return 'refused'
     started=False;deadline=time.monotonic()+5 if deadline is None else deadline
     try:
         if not isinstance(pane_id,str) or not re.fullmatch(r'%[0-9]+',pane_id):return 'refused'
         if deadline<=time.monotonic() or deadline>time.monotonic()+5.01 or not valid():return 'refused'
-        command=['send-keys','-t',pane_id,name]
+        command=['send-keys','-t',pane_id]
+        command += [name] if name else ['-l','--',key]
         incarnation=bridge._incarnation
         async with _deadline(deadline):
             async with bridge._write_lock:
@@ -214,7 +226,7 @@ async def confirmed_key(bridge,pane_id,key,*,admission,valid,claim,deadline=None
                     future=asyncio.get_running_loop().create_future()
                     bridge._pending_blocks.append(future)
                     started=True
-                    await bridge._write_master((make_tmux_command(command)+'\n').encode('ascii'))
+                    await bridge._write_master((make_tmux_command(command)+'\n').encode('utf-8'))
             result=await asyncio.wait_for(future,3)
             return 'accepted' if result.ok else 'unknown'
     except (Exception,asyncio.CancelledError):
@@ -408,10 +420,11 @@ class InputCoordinator:
         self.fresh=getattr(resolver,'fresh',False)
         self.epoch=secrets.token_hex(16);self.choices={};self.intents={};self.busy=set();self.rates={};self.previews=set()
 
-    def _finish(self,row,state):
+    def _finish(self,row,state,error=None):
         timer=row.pop('timer',None)
         if timer is not None:timer.cancel()
         row.update(state=state,text=None,descriptor=None,finished=self.clock())
+        if error:row['error']=error
         row.pop('question',None)
 
     def _prune(self):
@@ -445,6 +458,8 @@ class InputCoordinator:
                      state='pending' if row['state']=='dispatching' else row['state'])
         if row.get('mode') == 'steer':
             value['mode'] = 'steer'
+        if row.get('error'):
+            value['error'] = row['error']
         return value
 
     def _reply(self,**value):
@@ -596,7 +611,7 @@ class InputCoordinator:
             return self._reply(targets=targets,truncated=len(targets)<len(bridge.panes))
         if operation=='keys':
             key=payload['key']
-            if key not in KEYS:raise InputRefused('input_key_invalid')
+            if not valid_key(key):raise InputRefused('input_key_invalid')
             row=await self._choice(payload['choice'],scope)
             deadline=time.monotonic()+3
             proof=await self._read(row,deadline)
@@ -606,6 +621,10 @@ class InputCoordinator:
             target=dict(row['target'],revision=revision(proof))
             busy=(id(row['bridge']),row['incarnation'],row['pane_id'])
             if busy in self.busy:raise InputRefused('input_busy')
+            # Typing uses a short burst budget independent of prompt and interrupt limits.
+            rate_key=(*busy,'keys')
+            times=[t for t in self.rates.get(rate_key,[]) if self.clock()-t<KEY_BURST_SECONDS]
+            if len(times)>=KEY_BURST_LIMIT:raise InputRefused('input_key_rate_limited')
             descriptor={k:row[k] for k in ('bridge','pane_id','name','incarnation','ref')}
             descriptor['proof']=proof
             self.busy.add(busy);claimed=False
@@ -613,9 +632,7 @@ class InputCoordinator:
             def claim():
                 nonlocal claimed
                 if claimed or not valid():return False
-                times=[t for t in self.rates.get(busy,[]) if self.clock()-t<60]
-                if len(times)>=30:return False
-                claimed=True;self.rates[busy]=times+[self.clock()];return True
+                claimed=True;self.rates[rate_key]=times+[self.clock()];return True
             try:
                 outcome=await confirmed_key(row['bridge'],row['pane_id'],key,
                     admission=lambda deadline:self.resolver.admission(descriptor,deadline),
@@ -866,9 +883,9 @@ class InputCoordinator:
         if operation=='status':return self._public(row)
         if not _matches(REVISION,payload['confirmation']) or not secrets.compare_digest(payload['confirmation'],row['confirmation']):raise InputRefused('input_confirmation_invalid')
         if row['state']!='prepared':return self._public(row)
-        if not self.enabled:self._finish(row,'refused');return self._public(row)
+        if not self.enabled:self._finish(row,'refused','input_disabled');return self._public(row)
         descriptor=row['descriptor'];key=(id(descriptor['bridge']),descriptor['incarnation'],descriptor['pane_id'])
-        if key in self.busy:self._finish(row,'refused');return self._public(row)
+        if key in self.busy:self._finish(row,'refused','input_busy');return self._public(row)
         self.busy.add(key);row['state']='pending';claimed=False
         def valid():return self.enabled and not row['cancelled'] and self.clock()<row['expires'] and row['state'] in {'pending','dispatching'}
         def claim():
@@ -877,9 +894,11 @@ class InputCoordinator:
             times=[t for t in self.rates.get(key,[]) if self.clock()-t<60]
             if len(times)>=6:return False
             claimed=True;self.rates[key]=times+[self.clock()];row['state']='dispatching';return True
+        diagnostics={}
         try:
             bridge=await self._bridge(descriptor)
-            if bridge is not descriptor['bridge'] or not valid():outcome='refused'
+            if bridge is not descriptor['bridge'] or not valid():
+                outcome='refused';diagnostics['reason']='input_target_changed'
             elif question:=row.get('question'):
                 async def check():
                     return valid() and await self._read(descriptor,time.monotonic()+3)==descriptor['proof']
@@ -899,9 +918,15 @@ class InputCoordinator:
                 outcome=await bridge.send_confirmed_input(descriptor['pane_id'],row['text'],
                     admission=lambda deadline:self.resolver.admission(descriptor,deadline),valid=valid,claim=claim,
                     deadline=time.monotonic()+min(5,max(0,row['expires']-self.clock())),
-                    **({'mode': 'steer'} if row.get('mode') == 'steer' else {}))
-            self._finish(row,outcome if outcome in {'accepted','refused','unknown'} else 'unknown')
-        except (Exception,asyncio.CancelledError):self._finish(row,'unknown' if claimed else 'refused')
+                    diagnostics=diagnostics,**({'mode': 'steer'} if row.get('mode') == 'steer' else {}))
+            # Claiming the intent reserves one attempt. The sender can still
+            # verify a refusal before dispatching any keys.
+            if outcome not in {'accepted','refused','drafted','unknown'}:
+                outcome='unknown'
+            reason=diagnostics.get('reason') or 'terminal-unavailable'
+            self._finish(row,outcome,None if outcome=='accepted' else reason)
+        except (Exception,asyncio.CancelledError):
+            self._finish(row,'unknown' if claimed else 'refused','terminal-unavailable')
         finally:row['text']=None;row['descriptor']=None;self.busy.discard(key)
         return self._public(row)
 
@@ -973,6 +998,9 @@ def install_routes(app,coordinator):
         if steer_capability and (operation not in {'capability','prepare','commit','status','cancel'}
                                  or steer_capability != ['1']):
             return reply({'error':'input_request_denied'},403)
+        receipt = request.headers.getall(RECEIPT_HEADER, [])
+        if receipt and (operation not in RECEIPT_OPERATIONS or receipt != ['1']):
+            return reply({'error':'input_request_denied'},403)
         try:
             options={'preview_lines':preview_lines,'preview_bytes':preview_bytes} if limits else {}
             if labels:options['attachment_label']=unquote(labels[0],errors='strict')[:256]
@@ -981,9 +1009,17 @@ def install_routes(app,coordinator):
             if session_resume:options['session_resume_capability']=True
             if managed_send:options['managed_send']=True
             if steer_capability:options['steer_capability']=True
-            return reply(await coordinator.request(operation,payload,**options))
+            value=await coordinator.request(operation,payload,**options)
+            if operation in RECEIPT_OPERATIONS and not receipt:
+                # Older relays validate an exact response schema. Preserve
+                # their safe unknown state for a verified, unsubmitted draft.
+                value.pop('error',None)
+                if value['state']=='drafted':value['state']='unknown'
+            return reply(value)
         except InputRefused as error:
-            reason=str(error) if operation in attachment_limits and str(error).startswith(operation+'_') else 'input_unavailable'
+            code=str(error)
+            reason=code if (operation in attachment_limits and code.startswith(operation+'_')
+                            or operation=='keys' and code in KEY_ERRORS) else 'input_unavailable'
             return reply({'error':reason},403)
         except Exception:
             return reply({'error':'input_unavailable'},503)

@@ -323,7 +323,10 @@ def tour_browser(request):
     from tools.theme_axis_browser_test import _WebSocket
 
     startup_fixture = getattr(request, 'param', None)
-    local_storage, prefs_body = request.getfixturevalue(startup_fixture) if startup_fixture else ({}, None)
+    local_storage, prefs_body, *responses = request.getfixturevalue(startup_fixture) if startup_fixture else ({}, None)
+    fixture_responses = dict(responses[0]) if responses else {}
+    if prefs_body is not None:
+        fixture_responses['/telemetry/prefs'] = ('application/json', prefs_body)
 
     class Handler(SimpleHTTPRequestHandler):
         def __init__(self, *args, **kwargs):
@@ -333,13 +336,14 @@ def tour_browser(request):
             pass
 
         def do_GET(self):
-            if self.path == '/telemetry/prefs' and prefs_body is not None:
+            if self.path in fixture_responses:
+                content_type, body = fixture_responses[self.path]
                 self.send_response(200)
-                self.send_header('Content-Type', 'application/json')
-                self.send_header('Content-Length', str(len(prefs_body)))
+                self.send_header('Content-Type', content_type)
+                self.send_header('Content-Length', str(len(body)))
                 self.send_header('Cache-Control', 'no-store')
                 self.end_headers()
-                self.wfile.write(prefs_body)
+                self.wfile.write(body)
                 return
             if self.path.startswith(('/telemetry/', '/ws', '/api/')):
                 self.send_error(404)
