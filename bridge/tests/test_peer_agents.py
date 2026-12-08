@@ -270,9 +270,11 @@ def test_styles_include_soft_nebula_tones_collapsible_groups_and_remote_affordan
     assert "55%,transparent)" in static_ring_css
     assert ".agent.peer-agent.sel > .medal .ring{border-color:var(--amber" in css
     motion_css = css.split(".agent.peer-agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{", 1)[1].split("}", 1)[0]
+    static_glow_css = css.split(".agent.peer-agent:is(.working,[data-folded-working]) > .medal .ring{", 1)[1].split("}", 1)[0]
     assert "border-top-color:var(--peer-ring-color" in motion_css
     assert "border-right-color:var(--peer-ring-color" in motion_css
-    assert "box-shadow:" in motion_css and "--peer-ring-color" in motion_css.split("box-shadow:", 1)[1]
+    assert "box-shadow:" not in motion_css
+    assert "box-shadow:" in static_glow_css and "--peer-ring-color" in static_glow_css.split("box-shadow:", 1)[1]
     assert "var(--amber" not in motion_css and "--theme-accent-rgb" not in motion_css
     # Pinned remote card + machine badge + shared quiet actions.
     assert ".agent.peer-agent .pin-toggle{" not in css
@@ -363,10 +365,12 @@ body{
 .medal .face .ini{position:relative;z-index:1}
 .medal .face img{position:absolute;inset:0;z-index:2;width:100%;height:100%;object-fit:cover}
 .roster-motion-ring{display:none}
+.agent:is(.working,[data-folded-working]) > .medal .ring{
+  box-shadow:0 0 0 1px rgb(var(--theme-accent-rgb) / var(--decode-glow,0));
+}
 .agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{
   display:block;position:absolute;inset:-2px;border:1.5px solid transparent;border-radius:50%;
   border-top-color:var(--amber);border-right-color:var(--amber);pointer-events:none;
-  box-shadow:0 0 0 1px rgb(var(--theme-accent-rgb) / var(--decode-glow,0));
 }
 .cbody{min-width:0;display:flex;flex-direction:column;gap:3px}
 .crow1{display:flex;align-items:baseline;gap:8px}
@@ -700,6 +704,7 @@ try {
     const pinnedRing = document.querySelector('.agent.peer-agent[data-peer-pinned="1"]:not(.sel) > .medal .ring');
     const selRing = document.querySelector('.agent.peer-agent.sel > .medal .ring');
     const workingMotion = document.querySelector('.agent.peer-agent.working > .medal .roster-motion-ring');
+    const workingStaticRing = document.querySelector('.agent.peer-agent.working > .medal .ring');
     const localWorkingMotion = document.querySelector('.agent:not(.peer-agent).working > .medal .roster-motion-ring');
     const metrics = {
       foldedHeader: foldedHeader ? {
@@ -722,7 +727,8 @@ try {
         display: getComputedStyle(workingMotion).display,
         borderTopColor: getComputedStyle(workingMotion).borderTopColor,
         borderRightColor: getComputedStyle(workingMotion).borderRightColor,
-        boxShadow: getComputedStyle(workingMotion).boxShadow,
+        motionBoxShadow: getComputedStyle(workingMotion).boxShadow,
+        boxShadow: workingStaticRing ? getComputedStyle(workingStaticRing).boxShadow : null,
       } : null,
       localWorkingMotion: localWorkingMotion ? {
         display: getComputedStyle(localWorkingMotion).display,
@@ -1306,6 +1312,7 @@ def test_option_c_header_and_ring_colors_in_browser(tmp_path):
     assert wm["display"] == "block"
     assert wm["borderTopColor"] == "rgb(69, 183, 209)"
     assert wm["borderRightColor"] == "rgb(69, 183, 209)"
+    assert wm["motionBoxShadow"] == "none"
     assert wm["boxShadow"] != "none"
     assert "0.270588 0.717647 0.819608" in wm["boxShadow"] or "69, 183, 209" in wm["boxShadow"]
     assert "242, 182, 90" not in wm["boxShadow"]

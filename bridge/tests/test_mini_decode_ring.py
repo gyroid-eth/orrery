@@ -34,7 +34,9 @@ GRAPH_RING_STYLE = """
 const read=(name,surface='#orrery')=>{
   const group=document.querySelector(surface+' [data-agent="'+name+'"]');
   const ring=group.querySelector('.orrery-motion-ring');
+  const staticRing=group.querySelector('.mini-lineage-ring,.planet-lineage-ring,.peer-agent-ring');
   const cs=getComputedStyle(ring);
+  const glowCs=staticRing?getComputedStyle(staticRing):cs;
   return {className:group.getAttribute('class'),
     decode:group.hasAttribute('data-decode-rate'),
     spin:group.style.getPropertyValue('--decode-spin'),
@@ -42,7 +44,8 @@ const read=(name,surface='#orrery')=>{
     duration:parseFloat(cs.animationDuration),
     stroke:parseFloat(cs.strokeWidth),
     animation:cs.animationName,
-    filter:cs.filter,
+    ringFilter:cs.filter,
+    filter:glowCs.filter,
     opacity:parseFloat(cs.opacity)};
 };
 """
@@ -114,6 +117,7 @@ def test_decode_throughput_shapes_the_mini_motion_ring(decode_browser):
     for ring in (t16, t100, t800):
         assert ring['decode'] and ring['spin'] and ring['glow']
     assert t16['filter'].startswith('drop-shadow')
+    assert t16['ringFilter'] == 'none'
     # Higher rates clamp at the 256 tok/s end of the scale.
     assert [ring['duration'] for ring in (t16, t100, t800)] == pytest.approx(
         [3.23 / .65, 1.43 / .65, .5 / .65], rel=1e-5)
@@ -423,9 +427,11 @@ def test_folded_parent_ring_keeps_its_angle_when_own_work_ends(decode_browser):
       const before=angle(name);
       patch({act_state:'wait'});
       const style=getComputedStyle(arc(name));
+      const staticRingStyle=getComputedStyle(row(name).querySelector('.medal .ring'));
       return {before,after:angle(name),duration:style.animationDuration,
         sameAnimation:spin(name)===animation, working:row(name).classList.contains('working'),
-        foldedWorking:row(name).hasAttribute('data-folded-working'),shadow:style.boxShadow};
+        foldedWorking:row(name).hasAttribute('data-folded-working'),
+        ringShadow:style.boxShadow,shadow:staticRingStyle.boxShadow};
     })()""" % ROSTER_RING)
 
     assert result['foldedWorking'] and not result['working']
@@ -434,6 +440,7 @@ def test_folded_parent_ring_keeps_its_angle_when_own_work_ends(decode_browser):
     assert _angle_error(result['after'], result['before']) < 1
     assert float(result['duration'].removesuffix('s')) == 2.8
     assert result['shadow'] == 'none'
+    assert result['ringShadow'] == 'none'
 
 
 def test_left_pane_ring_pauses_and_resumes_at_the_same_angle_with_css(decode_browser):
@@ -442,8 +449,9 @@ def test_left_pane_ring_pauses_and_resumes_at_the_same_angle_with_css(decode_bro
     const sample=()=>{
       const name='T4';
       const style=getComputedStyle(arc(name));
-      return {angle:angle(name),shadow:style.boxShadow,playState:style.animationPlayState,
-        time:spin(name).currentTime};
+      const staticRingStyle=getComputedStyle(row(name).querySelector('.medal .ring'));
+      return {angle:angle(name),ringShadow:style.boxShadow,shadow:staticRingStyle.boxShadow,
+        playState:style.animationPlayState,time:spin(name).currentTime};
     };
     """
     evaluate("""(async()=>{%s
@@ -452,7 +460,7 @@ def test_left_pane_ring_pauses_and_resumes_at_the_same_angle_with_css(decode_bro
       return true;
     })()""" % ROSTER_RING)
     before = evaluate("""(()=>{%s return sample();})()""" % reader)
-    assert before['playState'] == 'running' and before['shadow'] != 'none'
+    assert before['playState'] == 'running' and before['shadow'] != 'none' and before['ringShadow'] == 'none'
     client.call('Emulation.setEmulatedMedia', features=[
         {'name': 'prefers-reduced-motion', 'value': 'reduce'}])
     try:

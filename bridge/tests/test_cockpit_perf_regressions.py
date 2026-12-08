@@ -464,6 +464,15 @@ def test_cockpit_and_tour_perf_guards_present():
     # Unfocused window pauses CSS animations via page-unfocused just like page-hidden.
     assert "html.page-unfocused *" in html
     assert "animation-play-state:paused !important" in html
+    # Glow lives on static rings rather than rotating .roster-motion-ring / .orrery-motion-ring.
+    orrery_css = (BRIDGE / "orrery_view.css").read_text(encoding="utf-8")
+    assert ".orrery-agent.is-working[data-decode-rate] :is(.mini-lineage-ring,.planet-lineage-ring,.peer-agent-ring){" in orrery_css
+    orrery_static_glow = orrery_css.split(".orrery-agent.is-working[data-decode-rate] :is(.mini-lineage-ring,.planet-lineage-ring,.peer-agent-ring){", 1)[1].split("}", 1)[0]
+    assert "drop-shadow" in orrery_static_glow
+    orrery_motion_block = orrery_css.split(".orrery-agent.is-working .orrery-motion-ring{", 1)[1].split("}", 1)[0]
+    assert "drop-shadow" not in orrery_motion_block
+    roster_motion_block = html.split(".agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{", 1)[1].split("}", 1)[0]
+    assert "box-shadow:" not in roster_motion_block
 
 
 def test_unfocused_window_pauses_css_and_web_animations_and_always_resumes():

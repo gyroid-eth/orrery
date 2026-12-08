@@ -1035,7 +1035,8 @@ const out = {{
   miniLocalMotion: cs('#localMini', '.orrery-motion-ring').stroke,
   miniRemoteStatic: cs('#remoteMiniCustom', '.peer-agent-ring').stroke,
   miniRemoteMotion: cs('#remoteMiniCustom', '.orrery-motion-ring').stroke,
-  miniRemoteGlow: cs('#remoteMiniCustom', '.orrery-motion-ring').filter,
+  miniRemoteMotionGlow: cs('#remoteMiniCustom', '.orrery-motion-ring').filter,
+  miniRemoteGlow: cs('#remoteMiniCustom', '.peer-agent-ring').filter,
   miniRemoteSel: cs('#remoteMiniSel', '.peer-agent-ring').stroke,
   telLocalMotion: cs('#localTel', '.motion-ring').stroke,
   telRemoteStatic: cs('#remoteTelCustom', '.ring').stroke,
@@ -1078,6 +1079,7 @@ document.body.setAttribute('data-css-out', JSON.stringify(out));
     # Remote static ring ~0.55 machine color, motion ring 1.0 machine color + machine-colored glow
     assert css_out["miniRemoteStatic"] == "color(srgb 0.270588 0.717647 0.819608 / 0.55)"
     assert css_out["miniRemoteMotion"] == "rgb(69, 183, 209)"
+    assert css_out["miniRemoteMotionGlow"] == "none"
     assert "drop-shadow" in css_out["miniRemoteGlow"] and "242, 182, 90" not in css_out["miniRemoteGlow"]
 
     # Selected remote ring stays amber

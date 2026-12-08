@@ -416,16 +416,20 @@
   .agent > .medal{width:34px;height:34px}
   .agent > .medal .ring{inset:-2px}
   .roster-motion-ring{display:none}
+  .agent:is(.working,[data-folded-working]) > .medal .ring{
+    box-shadow:0 0 0 1px rgb(var(--theme-accent-rgb) / var(--decode-glow));
+  }
   .agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{
     display:block;position:absolute;inset:-2px;border:1.5px solid transparent;border-radius:50%;
     border-top-color:var(--amber);border-right-color:var(--amber);pointer-events:none;
-    animation:spin var(--decode-spin,2.8s) linear infinite;will-change:transform;
-    box-shadow:0 0 0 1px rgb(var(--theme-accent-rgb) / var(--decode-glow));
+    animation:spin var(--decode-spin,2.8s) linear infinite;
+  }
+  .agent.peer-agent:is(.working,[data-folded-working]) > .medal .ring{
+    box-shadow:0 0 0 1px color-mix(in srgb,var(--peer-ring-color,var(--cloud-ink,#68b6d6)) calc(var(--decode-glow,.28) * 100%),transparent),0 0 6px color-mix(in srgb,var(--peer-ring-color,var(--cloud-ink,#68b6d6)) calc(var(--decode-glow,.28) * 100%),transparent);
   }
   .agent.peer-agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{
     border-top-color:var(--peer-ring-color,var(--cloud-ink,#68b6d6));
     border-right-color:var(--peer-ring-color,var(--cloud-ink,#68b6d6));
-    box-shadow:0 0 0 1px color-mix(in srgb,var(--peer-ring-color,var(--cloud-ink,#68b6d6)) calc(var(--decode-glow,.28) * 100%),transparent),0 0 6px color-mix(in srgb,var(--peer-ring-color,var(--cloud-ink,#68b6d6)) calc(var(--decode-glow,.28) * 100%),transparent);
   }
   :is(body.peer-multimachine-active .agent:not(.peer-agent):not(.past),.agent:not(.peer-agent):not(.past)[data-multimachine-local="1"]) > .medal .ring{
     border-color:color-mix(in srgb,var(--local-machine-color,var(--amber)) 55%,transparent);
@@ -433,12 +437,19 @@
   :is(body.peer-multimachine-active .agent:not(.peer-agent):not(.past),.agent:not(.peer-agent):not(.past)[data-multimachine-local="1"]).sel > .medal .ring{
     border-color:var(--amber);
   }
+  :is(body.peer-multimachine-active .agent:not(.peer-agent):not(.past),.agent:not(.peer-agent):not(.past)[data-multimachine-local="1"]):is(.working,[data-folded-working]) > .medal .ring{
+    box-shadow:0 0 0 1px color-mix(in srgb,var(--local-machine-color,var(--amber)) calc(var(--decode-glow,.28) * 100%),transparent),0 0 6px color-mix(in srgb,var(--local-machine-color,var(--amber)) calc(var(--decode-glow,.28) * 100%),transparent);
+  }
   :is(body.peer-multimachine-active .agent:not(.peer-agent):not(.past),.agent:not(.peer-agent):not(.past)[data-multimachine-local="1"]):is(.working,[data-folded-working]) > .medal .roster-motion-ring{
     border-top-color:var(--local-machine-color,var(--amber));
     border-right-color:var(--local-machine-color,var(--amber));
-    box-shadow:0 0 0 1px color-mix(in srgb,var(--local-machine-color,var(--amber)) calc(var(--decode-glow,.28) * 100%),transparent),0 0 6px color-mix(in srgb,var(--local-machine-color,var(--amber)) calc(var(--decode-glow,.28) * 100%),transparent);
   }
   @media (prefers-reduced-motion:reduce){
+    .agent:is(.working,[data-folded-working]) > .medal .ring,
+    .agent.peer-agent:is(.working,[data-folded-working]) > .medal .ring,
+    :is(body.peer-multimachine-active .agent:not(.peer-agent):not(.past),.agent:not(.peer-agent):not(.past)[data-multimachine-local="1"]):is(.working,[data-folded-working]) > .medal .ring{
+      box-shadow:none;
+    }
     .agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring,
     .agent.peer-agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring,
     :is(body.peer-multimachine-active .agent:not(.peer-agent):not(.past),.agent:not(.peer-agent):not(.past)[data-multimachine-local="1"]):is(.working,[data-folded-working]) > .medal .roster-motion-ring{
@@ -1924,9 +1935,11 @@
   html :is(.miniorrery,.planetarium-svg) .orrery-agent.peer-agent[data-peer-remote="1"] .orrery-motion-ring{
     stroke:var(--peer-ring-color,var(--cloud-ink,#68b6d6));
   }
+  html :is(.miniorrery,.planetarium-svg) .orrery-agent.peer-agent[data-peer-remote="1"].is-working .peer-agent-ring{
+    filter:drop-shadow(0 0 calc(var(--decode-glow,.28) * 14px) color-mix(in srgb,var(--peer-ring-color,var(--cloud-ink,#68b6d6)) 85%,transparent));
+  }
   html :is(.miniorrery,.planetarium-svg) .orrery-agent.peer-agent[data-peer-remote="1"].is-working .orrery-motion-ring{
     opacity:.98;
-    filter:drop-shadow(0 0 calc(var(--decode-glow,.28) * 14px) color-mix(in srgb,var(--peer-ring-color,var(--cloud-ink,#68b6d6)) 85%,transparent));
   }
   html :is(.miniorrery,.planetarium-svg) .orrery-agent.peer-agent[data-peer-remote="1"].is-remote .peer-remote-active-halo{
     stroke:color-mix(in srgb,var(--peer-ring-color,var(--cloud-ink,#68b6d6)) 45%,transparent);
@@ -1943,12 +1956,17 @@
   html :is(.miniorrery,.planetarium-svg) .orrery-agent.peer-agent[data-multimachine-local="1"] .orrery-motion-ring{
     stroke:var(--machine-color,var(--peer-ring-color,var(--local-machine-color,var(--amber,#f2b65a))));
   }
+  html :is(.miniorrery,.planetarium-svg) .orrery-agent[data-multimachine-local="1"].is-working :is(.mini-lineage-ring,.planet-lineage-ring,.peer-agent-ring),
+  html :is(.miniorrery,.planetarium-svg) .orrery-agent[data-multimachine-local="1"].is-working[data-decode-rate] :is(.mini-lineage-ring,.planet-lineage-ring,.peer-agent-ring),
+  html :is(.miniorrery,.planetarium-svg) .orrery-agent.peer-agent[data-multimachine-local="1"].is-working :is(.mini-lineage-ring,.planet-lineage-ring,.peer-agent-ring),
+  html :is(.miniorrery,.planetarium-svg) .orrery-agent.peer-agent[data-multimachine-local="1"].is-working[data-decode-rate] :is(.mini-lineage-ring,.planet-lineage-ring,.peer-agent-ring){
+    filter:drop-shadow(0 0 calc(var(--decode-glow,.28) * 14px) color-mix(in srgb,var(--machine-color,var(--peer-ring-color,var(--local-machine-color,var(--amber,#f2b65a)))) 85%,transparent));
+  }
   html :is(.miniorrery,.planetarium-svg) .orrery-agent[data-multimachine-local="1"].is-working .orrery-motion-ring,
   html :is(.miniorrery,.planetarium-svg) .orrery-agent[data-multimachine-local="1"].is-working[data-decode-rate] .orrery-motion-ring,
   html :is(.miniorrery,.planetarium-svg) .orrery-agent.peer-agent[data-multimachine-local="1"].is-working .orrery-motion-ring,
   html :is(.miniorrery,.planetarium-svg) .orrery-agent.peer-agent[data-multimachine-local="1"].is-working[data-decode-rate] .orrery-motion-ring{
     opacity:.98;
-    filter:drop-shadow(0 0 calc(var(--decode-glow,.28) * 14px) color-mix(in srgb,var(--machine-color,var(--peer-ring-color,var(--local-machine-color,var(--amber,#f2b65a)))) 85%,transparent));
   }
   html :is(#net,.miniorrery.telemetry-physics) .node[data-multimachine-local="1"] .ring{
     stroke:color-mix(in srgb,var(--machine-color,var(--local-machine-color,var(--amber,#f2b65a))) 55%,transparent);
@@ -1956,12 +1974,14 @@
   html :is(#net,.miniorrery.telemetry-physics) .node[data-multimachine-local="1"].selnode .ring{
     stroke:var(--amber,#f2b65a);stroke-width:2.6;
   }
+  html :is(#net,.miniorrery.telemetry-physics) .node[data-multimachine-local="1"]:is(.working,.act-work) .ring{
+    filter:drop-shadow(0 0 calc(var(--decode-glow,.28) * 14px) color-mix(in srgb,var(--machine-color,var(--local-machine-color,var(--amber,#f2b65a))) 85%,transparent));
+  }
   html :is(#net,.miniorrery.telemetry-physics) .node[data-multimachine-local="1"] .motion-ring{
     stroke:var(--machine-color,var(--local-machine-color,var(--amber,#f2b65a)));
   }
   html :is(#net,.miniorrery.telemetry-physics) .node[data-multimachine-local="1"]:is(.working,.act-work) .motion-ring{
     opacity:.98;
-    filter:drop-shadow(0 0 calc(var(--decode-glow,.28) * 14px) color-mix(in srgb,var(--machine-color,var(--local-machine-color,var(--amber,#f2b65a))) 85%,transparent));
   }
   html :is(#net,.miniorrery.telemetry-physics) .node[data-multimachine-local="1"] .ctx-arc:not(.ctx-low){
     stroke:var(--machine-color,var(--local-machine-color,var(--amber,#f2b65a)));
@@ -1976,6 +1996,12 @@
     opacity:.55;
   }
   @media (prefers-reduced-motion:reduce){
+    html :is(.miniorrery,.planetarium-svg) .orrery-agent.peer-agent[data-peer-remote="1"].is-working .peer-agent-ring,
+    html :is(.miniorrery,.planetarium-svg) .orrery-agent[data-multimachine-local="1"].is-working :is(.mini-lineage-ring,.planet-lineage-ring,.peer-agent-ring),
+    html :is(.miniorrery,.planetarium-svg) .orrery-agent.peer-agent[data-multimachine-local="1"].is-working :is(.mini-lineage-ring,.planet-lineage-ring,.peer-agent-ring),
+    html :is(#net,.miniorrery.telemetry-physics) .node[data-multimachine-local="1"]:is(.working,.act-work) .ring{
+      filter:none;
+    }
     html :is(.miniorrery,.planetarium-svg) .orrery-agent.peer-agent[data-peer-remote="1"].is-working .orrery-motion-ring,
     html :is(.miniorrery,.planetarium-svg) .orrery-agent[data-multimachine-local="1"].is-working .orrery-motion-ring,
     html :is(.miniorrery,.planetarium-svg) .orrery-agent.peer-agent[data-multimachine-local="1"].is-working .orrery-motion-ring,
