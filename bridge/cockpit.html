@@ -8309,7 +8309,9 @@ function peerAgentForDisplayName(name){
 function configureReaderAgentButton(button,name,options){
   // A Mail exchange that names an agent on another machine links to that
   // agent's remote pane, the same way a local name opens its Reader.
-  const remoteAgent=peerAgentForDisplayName(name);
+  // Mail can hand over the remote party it resolved by party key when the
+  // visible name is bare (no @machine), as the right-hand Mail rail's is.
+  const remoteAgent=options?.remoteAgent||peerAgentForDisplayName(name);
   if(remoteAgent){
     if(button.type!=='button')button.type='button';
     if(!button.classList.contains('reader-agent-link'))button.classList.add('reader-agent-link');
@@ -8326,7 +8328,8 @@ function configureReaderAgentButton(button,name,options){
       button._remoteAgentClickBound=true;
       button.onclick=event=>{
         event.stopPropagation();
-        openRemoteAgentTab(button._remoteAgentTarget,null,event);
+        if(openRemoteAgentTab(button._remoteAgentTarget,null,event)!==false)return;
+        if(options?.fallbackParty)openPeerMailForParty(options.fallbackParty);
       };
     }
     return;
@@ -9489,9 +9492,12 @@ function showAgentDetail(el){
     else if(focused&&focused!==agentDetail&&(!replacement||replacement.disabled))el.focus({preventScroll:true});
     else replacement?.focus({preventScroll:true});
   }
-  const portrait=mini&&a&&agentDetail.querySelector('.agent-detail-dock-portrait');
+  const portrait=mini&&(a||peerDetail)&&agentDetail.querySelector('.agent-detail-dock-portrait');
   if(portrait){
-    const avatar=conversationAvatar(a.name,'',portrait.firstElementChild);
+    const avatar=peerDetail
+      ?conversationPeerAvatar(peerDetail.raw?.qualified_name||peerDetail.name,peerDetail.model||'',
+        portrait.firstElementChild,peerDetail.raw)
+      :conversationAvatar(a.name,'',portrait.firstElementChild);
     if(avatar!==portrait.firstElementChild)portrait.appendChild(avatar);
   }
   if(agentDetail.contains(focused)&&focused!==document.activeElement)focused.focus({preventScroll:true});
@@ -12744,7 +12750,7 @@ window.OC=Object.freeze({
   esc,relTime,jumpToAgent,rootOf,providerPresentation,providerLogoSrc,
   pendingAgentAction,paintActionText,decodeRingValues,
   graphPendingAgents:()=>[...permissionRestarts.values(),...pendingAgentExits.values()].map(action=>action.original),
-  bindMiniAgentDetail:node=>bindAgentDetail(node,true),syncMiniAgentDetail,
+  bindMiniAgentDetail:node=>bindAgentDetail(node,true),syncMiniAgentDetail,showAgentDetail,
   railPositions,railMoveRows,railArrive,railRevealRows,
   renderPeerAvatar:conversationPeerAvatar,configureReaderAgentButton,
   remotePortraitUrl,localPortraitUrl,portraitUrlForParty,portraitFallbackUrlForParty,applyPortraitSource,handlePortraitError,
@@ -12784,6 +12790,7 @@ window.OC=Object.freeze({
     openMailForParty:party=>openPeerMailForParty(party),
     composeMailToParty:(party,options)=>composePeerMailToParty(party,options),
     bindPeerAgentDetail:(el,model)=>bindPeerAgentDetail(el,model),
+    peerDetailModelFromRaw:(agent,options)=>window.OrreryPeerAgents?.peerDetailModelFromRaw?.(agent,options),
     copyRosterName:(name,event)=>handleNameCopy(name,event),
     bindRosterRoleEditor:(row,agent,name)=>bindPeerRosterRoleEditor(row,agent,name),
     registerAgentsRenderer:renderer=>{

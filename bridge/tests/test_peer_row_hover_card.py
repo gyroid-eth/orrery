@@ -538,3 +538,218 @@ def test_remote_left_rail_row_and_hover_card_use_the_local_components():
             proc.kill()
         shutil.rmtree(user_dir, ignore_errors=True)
         server.shutdown()
+
+_TELEMETRY_CORE_STUB = r"""
+(() => {
+  window.OrreryNetworkCore = {
+    defaults: {NSIZE: 13, L: 110, LWMUL: 1, KR: 2600, GR: 0.012, KS: 0.012},
+    parameters: {},
+    createDefs() {},
+    mergePeerSnapshot(nodes, edges, spawn, snapshot) {
+      const machines = new Map((snapshot.machines || []).map(m => [m.id || m.mail_instance_id, m]));
+      const merged = (snapshot.agents || []).map(agent => {
+        const machine = machines.get(agent.machine_id || agent.mail_instance_id) || {};
+        const isRemote = agent.isLocal === false;
+        return {
+          name: isRemote ? `${agent.name}@${machine.slug || 'peer'}` : agent.name,
+          displayName: agent.name,
+          isRemote,
+          party_key: agent.party_key,
+          machineId: machine.id || '',
+          machineName: machine.name || '',
+          machineTone: machine.tone_token || (isRemote ? 'peer-a' : 'local'),
+          ctxUsed: Number(agent.ctx_used) <= 100 ? Number(agent.ctx_used) : 0,
+          // The real network core only needs these for drawing. The full
+          // snapshot agent remains available by party key for the hover card.
+          _agent: {
+            name: agent.name,
+            model: agent.model,
+            ctx_used: agent.ctx_used,
+            ctx_window: agent.ctx_window,
+            isLocal: !isRemote,
+          },
+        };
+      });
+      return {active: true, nodes: merged, edges: edges.slice(), spawn: spawn.slice()};
+    },
+    buildElements(svg, gmap, _els, _spawn, opts) {
+      const elements = {node: new Map(), edge: [], badge: []};
+      for (const [name, node] of gmap) {
+        const group = opts.render(name, node);
+        svg.appendChild(group);
+        elements.node.set(name, {grp: group});
+      }
+      return elements;
+    },
+    paint() {},
+    fit(gmap, dims) {
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const node of gmap.values()) {
+        minX = Math.min(minX, node.x); maxX = Math.max(maxX, node.x);
+        minY = Math.min(minY, node.y); maxY = Math.max(maxY, node.y);
+      }
+      if (!Number.isFinite(minX)) return {k: 1, vx: 0, vy: 0};
+      const pad = 46, width = dims.w || 345, height = dims.h || 200;
+      const k = Math.max(0.22, Math.min(0.8,
+        Math.min(width / (maxX - minX + pad * 2), height / (maxY - minY + pad * 2))));
+      return {k, vx: (minX + maxX) / 2 - width / (2 * k), vy: (minY + maxY) / 2 - height / (2 * k)};
+    },
+    step() { return 1; },
+    separateNodes() { return 0; },
+    collectMachines() { return null; },
+  };
+  window.OrreryNetworkNode = {
+    render(name, node) {
+      const ns = 'http://www.w3.org/2000/svg';
+      const group = document.createElementNS(ns, 'g');
+      group.setAttribute('class', 'node');
+      group.setAttribute('transform', `translate(${node.x || 0} ${node.y || 0})`);
+      const dot = document.createElementNS(ns, 'circle');
+      dot.setAttribute('class', 'dot');
+      dot.setAttribute('cx', '0'); dot.setAttribute('cy', '0'); dot.setAttribute('r', '11');
+      const text = document.createElementNS(ns, 'text');
+      text.textContent = name;
+      group.append(dot, text);
+      return group;
+    },
+  };
+})();
+"""
+
+
+@pytest.mark.skipif(not CHROMIUM, reason="set ORRERY_CHROME or install chromium")
+def test_remote_telemetry_card_matches_local_map_and_roster_model():
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _FixtureHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    proc, cdp, user_dir = _launch_chromium()
+    try:
+        cdp.call("Page.addScriptToEvaluateOnNewDocument", source=_TELEMETRY_CORE_STUB)
+        cdp.call("Page.navigate", url=f"http://127.0.0.1:{server.server_address[1]}/cockpit.html")
+        deadline = time.time() + 25
+        while time.time() < deadline:
+            try:
+                ready = cdp.eval(
+                    "Boolean(window.OC && document.querySelector('.agent[data-name=\"HorizonPlannerAlpha\"]')"
+                    " && document.querySelector('[data-peer-machine-group=\"1\"]'))"
+                )
+            except Exception:
+                ready = False
+            if ready:
+                break
+            time.sleep(0.2)
+        else:
+            raise AssertionError("cockpit did not render the local and remote rows")
+        cdp.eval(
+            """(async () => { const response = await fetch('/telemetry/peer-snapshot');
+              const snapshot = await response.json();
+              OrreryPeerFixture.setLiveSnapshot(snapshot);
+              syncPeerAgentsRoster(currentAgents);
+              OC.setMiniView('telemetry');
+              OC.setMiniNetworkDepth(2);
+              return true; })()"""
+        )
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            try:
+                ready = cdp.eval(
+                    "Boolean(document.querySelector('#orrery .mini-agent[data-agent=\"HorizonPlannerAlpha\"]')"
+                    " && document.querySelector('#orrery .mini-agent[data-agent=\"WorkerAlphaLongRemote\"]'))"
+                )
+            except Exception:
+                ready = False
+            if ready:
+                break
+            time.sleep(0.2)
+        else:
+            raise AssertionError("the telemetry map did not render the local and remote nodes")
+        cdp.eval(
+            """(() => { const group = document.querySelector('[data-peer-machine-group="1"]');
+              const button = group && group.querySelector('button');
+              if (group && group.getAttribute('data-peer-open') !== '1' && button) button.click();
+              return true; })()"""
+        )
+        time.sleep(0.5)
+
+        state = cdp.eval(
+            """(async () => {
+              const readCard = () => {
+                const card = document.getElementById('agentDetail');
+                const text = selector => (card.querySelector(selector)?.textContent || '').trim();
+                return {
+                  name: text('.agent-detail-name'),
+                  role: text('.agent-detail-role'),
+                  model: text('.agent-detail-model'),
+                  harness: text('.agent-detail-harness'),
+                  folder: text('.agent-detail-directory'),
+                  effort: Boolean(card.querySelector('.agent-detail-effort .effort-control')),
+                  effortValue: (card.querySelector('.effort-control .effort-compact-word')?.textContent || '').trim(),
+                  permissions: Boolean(card.querySelector('.agent-detail-permissions')),
+                  context: text('.agent-detail-context'),
+                  decode: text('.agent-detail-decode'),
+                  dockHeading: Boolean(card.querySelector('.agent-detail-dock-heading')),
+                };
+              };
+              const readModel = () => {
+                const model = detailAnchor && detailAnchor.__ocPeerModel;
+                if (!model) return null;
+                return {
+                  name: model.name, role: model.role, model: model.model,
+                  tokens: model.tokens, used: model.used, directory: model.directory,
+                  cwd: model.cwd, parent: model.parent || null,
+                  rawName: model.raw && model.raw.name,
+                  harness: model.raw && model.raw.harness_kind,
+                  efforts: model.raw && model.raw.efforts,
+                };
+              };
+              const hoverMap = async name => {
+                const node = document.querySelector('#orrery .mini-agent[data-agent="' + name + '"]');
+                node.dispatchEvent(new MouseEvent('mouseenter', {bubbles: false}));
+                await new Promise(resolve => setTimeout(resolve, 200));
+                return {card: readCard(), model: readModel()};
+              };
+              const local = await hoverMap('HorizonPlannerAlpha');
+              agentDetail.hidden = true;
+              const remote = await hoverMap('WorkerAlphaLongRemote');
+              const row = [...document.querySelectorAll('.agent.peer-agent[data-peer-machine-id="inst-remote"]')]
+                .find(item => (item.querySelector('.cname')?.textContent || '') === 'WorkerAlphaLongRemote');
+              agentDetail.hidden = true;
+              showAgentDetail(row);
+              await new Promise(resolve => setTimeout(resolve, 300));
+              const roster = {card: readCard(), model: readModel()};
+              agentDetail.hidden = true;
+              return {local, remote, roster};
+            })()"""
+        )
+
+        local, remote, roster = state["local"], state["remote"], state["roster"]
+        assert local["card"]["name"] == "HorizonPlannerAlpha", local
+        assert remote["card"]["name"] == "WorkerAlphaLongRemote", remote
+        # The map's remote card has the same mini layout and controls as its
+        # local node, including the effort slider. No width/layout fork.
+        for key in ("role", "model", "harness", "effort", "effortValue",
+                    "permissions", "context", "decode", "dockHeading"):
+            assert local["card"][key] == remote["card"][key], (key, local, remote)
+        assert local["card"]["folder"] and remote["card"]["folder"], (local, remote)
+        assert local["card"]["effort"] is True, local
+        assert local["card"]["context"] == "" and remote["card"]["context"] == "", (local, remote)
+        # The left list opens the full card; its shared fields and the peer
+        # model are exactly what the map's dock now uses.
+        for key in ("name", "role", "model", "harness", "folder", "effort",
+                    "effortValue", "permissions"):
+            assert roster["card"][key] == remote["card"][key], (key, roster, remote)
+        assert roster["model"] == remote["model"], (roster["model"], remote["model"])
+        assert remote["model"]["harness"] == "claude", remote["model"]
+        assert remote["model"]["efforts"] == ["low", "medium", "high"], remote["model"]
+    finally:
+        try:
+            cdp.call("Browser.close")
+        except Exception:
+            pass
+        cdp.close()
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except Exception:
+            proc.kill()
+        shutil.rmtree(user_dir, ignore_errors=True)
+        server.shutdown()

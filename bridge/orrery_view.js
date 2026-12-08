@@ -3182,36 +3182,9 @@ function freezeTelemetryHoveredNode(name){
   g.vx=0;
   g.vy=0;
 }
-function buildRemoteTelemetryHoverPayload(g,name){
-  const agentObj=g._agent||g||{};
-  const machine=g._machine||null;
-  const displayName=String(agentObj.name||g.displayName||name||'').trim();
-  const role=roleOf(agentObj);
-  const model=String(agentObj.model||agentObj.model_raw||g.model||'').trim();
-  const ctxPct=(Number(agentObj.ctx_window)>0&&Number(agentObj.ctx_used)>=0)
-    ?Math.max(0,Math.min(100,Math.round((Number(agentObj.ctx_used)/Number(agentObj.ctx_window))*100)))
-    :(Number.isFinite(g.ctxUsed)?Math.max(0,Math.min(100,Math.round(g.ctxUsed))):null);
-  const machineName=String(g.machineName||machine?.name||agentObj.machine_name||'').trim();
-  const machineGlyph=String(g.machineGlyph||machine?.emoji||agentObj.machine_emoji||'').trim();
-  const machineTone=telemetryMachineTone(machine||{tone_token:g.machineTone,isLocal:false},0);
-  const machineColor=safePeerCssColor(machine?.color||g.machineColor||agentObj.machine_color);
-  const payload={
-    name:displayName,
-    isRemote:true,
-    party_key:g.party_key||agentObj.party_key||'',
-  };
-  if(role)payload.role=role;
-  if(model)payload.model=model;
-  if(ctxPct!==null)payload.ctx=ctxPct;
-  if(machineName){
-    payload.machine={
-      name:machineName,
-      glyph:machineGlyph,
-      tone:machineTone,
-      ...(machineColor?{color:machineColor}:{}),
-    };
-  }
-  return payload;
+function remoteTelemetryMachineOffline(g){
+  return Boolean(g&&g._machine&&g._machine.connection&&
+    g._machine.connection.state!=='connected');
 }
 function hideRemoteTelemetryDock(force=false){
   if(telemetrySim.hoverTimer!==null){
@@ -3251,14 +3224,19 @@ function showRemoteTelemetryDock(grp,g,name){
     telemetrySim.hoverTimer=null;
   }
   OC.syncMiniAgentDetail?.(new Map());
-  const payload=buildRemoteTelemetryHoverPayload(g,name);
+  const rawAgent=(g&&g._agent)||g||{};
+  const displayName=String(g?.displayName||rawAgent.name||name||'').trim();
+  // Feed the raw peer snapshot to the same model builder as the left rail,
+  // then let the common mini card render it. Nothing is assembled here.
+  const model=OC.peer?.peerDetailModelFromRaw?.(rawAgent,{
+    displayName,
+    machineOffline:remoteTelemetryMachineOffline(g),
+  });
+  if(!model)return;
   telemetrySim.remoteDockAnchor=grp;
+  grp.__ocPeerModel=model;
   const dock=typeof document!=='undefined'&&document.getElementById('agentDetail');
   if(dock){
-    const divider=document.getElementById('mailGraphDivider');
-    if(divider&&divider.nextElementSibling!==dock&&typeof divider.after==='function'){
-      divider.after(dock);
-    }
     if(!telemetrySim.dockListenersBound&&typeof dock.addEventListener==='function'){
       telemetrySim.dockListenersBound=true;
       dock.addEventListener('mouseenter',()=>{
@@ -3273,73 +3251,15 @@ function showRemoteTelemetryDock(grp,g,name){
         }
       });
     }
-    dock.setAttribute('data-mini-dock','');
     dock.dataset.peerRemoteDock='1';
-    dock.dataset.agent=payload.name;
-    const heading=document.createElement('div');
-    heading.className='agent-detail-dock-heading';
-    const portrait=document.createElement('div');
-    portrait.className='agent-detail-dock-portrait';
-    const agentObj=g._agent||g;
-    const avatar=OC.renderPeerAvatar?.(agentObj.qualified_name||payload.name,payload.model||'',null,agentObj);
-    if(avatar)portrait.appendChild(avatar);
-    const titleWrap=document.createElement('div');
-    const nameEl=document.createElement('div');
-    nameEl.className='agent-detail-name';
-    nameEl.id='agentDetailName';
-    nameEl.textContent=payload.name;
-    titleWrap.appendChild(nameEl);
-    if(payload.machine){
-      const badge=document.createElement('span');
-      badge.className=`conversation-mail-machine tone-${payload.machine.tone}`;
-      if(payload.machine.color&&badge.style?.setProperty){
-        const parsed=parsePeerHexColor(payload.machine.color);
-        if(parsed)badge.style.setProperty('--cloud-rgb',`${parsed.r},${parsed.g},${parsed.b}`);
-        badge.style.setProperty('--cloud-ink',payload.machine.color);
-      }
-      badge.textContent=`${payload.machine.glyph?payload.machine.glyph+' ':''}${payload.machine.name}`;
-      titleWrap.appendChild(badge);
-    }
-    if(payload.role){
-      const idEl=document.createElement('div');
-      idEl.className='agent-detail-identity';
-      const item=document.createElement('div');
-      item.className='agent-detail-item';
-      const roleSpan=document.createElement('span');
-      roleSpan.className='agent-detail-value agent-detail-role';
-      roleSpan.textContent=payload.role;
-      item.appendChild(roleSpan);
-      idEl.appendChild(item);
-      titleWrap.appendChild(idEl);
-    }
-    heading.append(portrait,titleWrap);
-    const parts=[heading];
-    if(payload.model||payload.ctx!==undefined){
-      const meta=document.createElement('div');
-      meta.className='agent-detail-meta';
-      const addMetaRow=(labelText,cls,valText)=>{
-        const row=document.createElement('div');
-        row.className='agent-detail-item';
-        const lbl=document.createElement('span');
-        lbl.className='agent-detail-dock-label';
-        lbl.textContent=labelText;
-        const val=document.createElement('span');
-        val.className=`agent-detail-value ${cls}`;
-        val.textContent=valText;
-        row.append(lbl,val);
-        meta.appendChild(row);
-      };
-      if(payload.model)addMetaRow('Model','agent-detail-model',payload.model);
-      if(payload.ctx!==undefined)addMetaRow('Context','agent-detail-context',`${payload.ctx}%`);
-      parts.push(meta);
-    }
-    dock.replaceChildren(...parts);
-    dock.hidden=false;
+    dock.dataset.agent=model.name;
   }
-  if(typeof OC.showAgentDetail==='function'){
-    OC.showAgentDetail(grp,payload);
-  }
-  document.dispatchEvent(new CustomEvent('oc:agent-hover',{detail:payload}));
+  if(typeof OC.showAgentDetail==='function')OC.showAgentDetail(grp);
+  document.dispatchEvent(new CustomEvent('oc:agent-hover',{detail:{
+    name:model.name,
+    isRemote:true,
+    party_key:g?.party_key||rawAgent.party_key||'',
+  }}));
 }
 function bindTelemetryHoverCard(grp,g,name,isRemote){
   grp.classList.add('mini-agent');
@@ -3767,12 +3687,16 @@ function buildTelemetrySubgraph(core){
         if(agent.isLocal&&agent.name)byLocalName.set(agent.name,agent);
       }
       const nodes=merged.nodes.map(node=>{
-        const agent=node._agent
-          ||(node.party_key&&byPartyKey.get(node.party_key))
+        // The network core's merged node may carry only the name, model and
+        // context it needs for drawing. Resolve the full peer snapshot agent
+        // by party key so the hover card reads the same detail the roster has.
+        const nodeAgent=node._agent||null;
+        const snapshotAgent=(node.party_key&&byPartyKey.get(node.party_key))
           ||byQualified.get(node.name)
           ||(!node.isRemote&&byLocalName.get(node.name))
           ||model.agents.find(a=>a.name===node.displayName&&a.machine_id===node.machineId)
           ||null;
+        const agent=nodeAgent&&snapshotAgent?{...nodeAgent,...snapshotAgent}:(snapshotAgent||nodeAgent);
         const meta=agent?machineMeta.get(agent.machine_id):machineMeta.get(node.machineId);
         const displayName=node.displayName||agent?.name||node.name;
         const baseName=telemetryBaseName({displayName,_agent:agent},node.name);

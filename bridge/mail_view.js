@@ -1046,6 +1046,7 @@ function configureRemoteMailButton(button,name,party){
   button.classList.add('mail-peer-remote');
   button.dataset.agentName=name;
   button.dataset.peerRemote='1';
+  button._remoteAgentClickBound=false;
   const info=peerPartyLabel(party);
   const base=(info&&info.ariaLabel)||name;
   const clickable=Boolean(party&&peerEnabled()&&OC.peer&&typeof OC.peer.openMailForParty==='function');
@@ -1058,13 +1059,30 @@ function configureRemoteMailButton(button,name,party){
     OC.peer.openMailForParty(party);
   }:null;
 }
+function configureRemotePeerButton(button,name,party){
+  // The roster and the map open a peer's pane; Mail's name does the same and
+  // falls back to filtering Mail only when no remote pane can open.
+  if(party&&OC.peer&&typeof OC.peer.openRemoteAgentTab==='function'){
+    button.classList.remove('mail-peer-remote');
+    OC.configureReaderAgentButton(button,name,{remoteAgent:party,fallbackParty:party});
+    if(button._remoteAgentClickBound){
+      const info=peerPartyLabel(party);
+      const base=(info&&info.ariaLabel)||name;
+      const label=base+'. Open pane';
+      button.setAttribute('aria-label',label);
+      button.title=[label,button.dataset.delivery].filter(Boolean).join(' · ');
+      return;
+    }
+  }
+  configureRemoteMailButton(button,name,party);
+}
 function configurePeerIdentity(button,name){
   if(!button)return;
   if(peerEnabled()){
     const key=button.dataset.partyKey||'';
     const party=key?peerPartyByKey(key):null;
     if(button.dataset.peerRemote==='1'||isRemotePeerParty(party)){
-      configureRemoteMailButton(button,name,party);
+      configureRemotePeerButton(button,name,party);
       return;
     }
     if(button.classList.contains('mail-peer-remote')){
@@ -1205,7 +1223,7 @@ function paintPortrait(group){
     previous.replaceWith(next);
   }
   if(peerEnabled()&&isRemotePeerParty(group.party)){
-    configureRemoteMailButton(heading,name,group.party);
+    configureRemotePeerButton(heading,name,group.party);
     return;
   }
   if(heading.classList.contains('mail-peer-remote')||heading.dataset.peerRemote==='1'){

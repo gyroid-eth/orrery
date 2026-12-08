@@ -1010,6 +1010,44 @@ def test_telemetry_hover_card_local_remote_settings_and_flicker_guard():
             el.addEventListener('mouseenter', () => localDetailCalls.push({{ type: 'enter', name: el.dataset.agent }}));
             el.addEventListener('focusin', () => localDetailCalls.push({{ type: 'focus', name: el.dataset.agent }}));
           }},
+          showAgentDetail: el => {{
+            const model = el.__ocPeerModel;
+            if (!model) return;
+            agentDetail.hidden = false;
+            agentDetail.setAttribute('data-mini-dock', '');
+            agentDetail.setAttribute('data-model-efforts', JSON.stringify((model.raw && model.raw.efforts) || null));
+            const heading = document.createElement('div');
+            heading.className = 'agent-detail-dock-heading';
+            const name = document.createElement('div');
+            name.className = 'agent-detail-name';
+            name.textContent = model.name || '';
+            heading.append(name);
+            const identity = document.createElement('div');
+            identity.className = 'agent-detail-identity';
+            const role = document.createElement('span');
+            role.className = 'agent-detail-value agent-detail-role';
+            role.textContent = model.role || '';
+            identity.append(role);
+            const modelEl = document.createElement('div');
+            modelEl.className = 'agent-detail-value agent-detail-model';
+            modelEl.textContent = model.model || '';
+            const harness = document.createElement('div');
+            harness.className = 'agent-detail-value agent-detail-harness';
+            harness.textContent = (model.raw && model.raw.harness_kind) || '';
+            const folder = document.createElement('div');
+            folder.className = 'agent-detail-value agent-detail-directory';
+            folder.textContent = model.directory || '';
+            const effort = document.createElement('div');
+            effort.className = 'agent-detail-item agent-detail-effort';
+            if (model.raw && Array.isArray(model.raw.efforts) && model.raw.efforts.length) {{
+              const control = document.createElement('span');
+              control.className = 'effort-control';
+              effort.append(control);
+            }}
+            const permissions = document.createElement('div');
+            permissions.className = 'agent-detail-permissions';
+            agentDetail.replaceChildren(heading, identity, modelEl, harness, effort, folder, permissions);
+          }},
           syncMiniAgentDetail: () => {{}},
           renderPeerAvatar: name => {{ const av = new FakeEl('span'); av.textContent = name.slice(0, 1); return av; }},
           lineageParent: new Map(),
@@ -1021,7 +1059,25 @@ def test_telemetry_hover_card_local_remote_settings_and_flicker_guard():
           providerPresentation: () => ({{ provider: null, text: 'Claude', compactText: 'CL', local: false }}),
           providerLogoSrc: () => '',
           jumpToAgent() {{}},
-          peer: {{ openMailForParty() {{}} }},
+          peer: {{
+            openMailForParty() {{}},
+            peerDetailModelFromRaw: (rawAgent, options = {{}}) => {{
+              const raw = rawAgent || {{}};
+              const agent = raw.raw || raw;
+              const used = Number.isFinite(agent.ctx_used) && agent.ctx_used >= 0 && agent.ctx_used <= 100
+                ? agent.ctx_used : null;
+              return {{
+                name: options.displayName || agent.name || '',
+                role: (agent.annot && agent.annot.role) || agent.role || '',
+                model: agent.model || agent.model_id || '',
+                tokens: Number(agent.ctx_window) > 0 ? agent.ctx_window : null,
+                used, directory: agent.cwd || null, cwd: agent.cwd || null,
+                permissions: false, desktopNotify: false,
+                machineOffline: options.machineOffline === true,
+                hiddenChildren: [], raw: agent,
+              }};
+            }},
+          }},
         }};
         window.OC = OC;
 
@@ -1139,7 +1195,7 @@ def test_telemetry_hover_card_local_remote_settings_and_flicker_guard():
           ],
           agents: [
             {{ mail_instance_id: 'm-a', agent_id: '1', name: 'LocalLead', isLocal: true, shareable: true, running: true, act_state: 'work' }},
-            {{ mail_instance_id: 'm-b', agent_id: '2', name: 'RemotePeer', isLocal: false, shareable: true, running: true, act_state: 'work', model: 'codex-mini', ctx_used: 40, ctx_window: 100, annot: {{ role: 'Verifier' }} }},
+            {{ mail_instance_id: 'm-b', agent_id: '2', name: 'RemotePeer', isLocal: false, shareable: true, running: true, act_state: 'work', model: 'codex-mini', ctx_used: 40, ctx_window: 100, cwd: '/repo/peer', harness_kind: 'codex', efforts: ['low', 'high'], effort: 'high', effort_live: true, computer_use: 'view', browser_use: false, annot: {{ role: 'Verifier' }} }},
           ],
           messages: [
             {{ id: 'msg1', delivery_state: 'delivered', shareable: true,
@@ -1190,6 +1246,12 @@ def test_telemetry_hover_card_local_remote_settings_and_flicker_guard():
           name: agentDetail.querySelector('.agent-detail-name')?.textContent || '',
           role: agentDetail.querySelector('.agent-detail-role')?.textContent || '',
           model: agentDetail.querySelector('.agent-detail-model')?.textContent || '',
+          harness: agentDetail.querySelector('.agent-detail-harness')?.textContent || '',
+          folder: agentDetail.querySelector('.agent-detail-directory')?.textContent || '',
+          effort: Boolean(agentDetail.querySelector('.agent-detail-effort')),
+          effortControl: Boolean(agentDetail.querySelector('.agent-detail-effort')
+            && agentDetail.querySelector('.agent-detail-effort').querySelector('.effort-control')),
+          permissions: Boolean(agentDetail.querySelector('.agent-detail-permissions')),
           ctx: agentDetail.querySelector('.agent-detail-context')?.textContent || '',
           machineBadge: agentDetail.querySelector('.conversation-mail-machine')?.textContent || '',
           dockTexts,
@@ -1258,9 +1320,12 @@ def test_telemetry_hover_card_local_remote_settings_and_flicker_guard():
     assert dock["name"] == "RemotePeer"
     assert dock["role"] == "Verifier"
     assert dock["model"] == "codex-mini"
-    assert dock["ctx"] == "40%"
-    assert "host-b" in dock["machineBadge"]
-    assert "Folder" not in dock["dockTexts"] and "Computer" not in dock["dockTexts"]
+    assert dock["harness"] == "codex"
+    assert dock["folder"] == "/repo/peer"
+    assert dock["effort"] is True, dock
+    assert dock["permissions"] is True
+    assert dock["ctx"] == ""
+    assert dock["machineBadge"] == ""
     assert data["scheduledDelay"] == 150
     assert data["timersAfterReenter"] == 0
     assert data["afterLeave"] == {"hidden": True, "fixed": False}
