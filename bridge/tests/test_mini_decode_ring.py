@@ -210,6 +210,12 @@ def test_working_ring_settings_update_and_persist_through_the_gear(decode_browse
 def test_opening_graph_settings_keeps_early_slider_focus(tour_browser):
     _, evaluate = tour_browser
     assert wait(evaluate, "Boolean(document.getElementById('miniGraphAppearance'))")
+    # The live rail opens on Telemetry, which has no appearance ranges.
+    evaluate("OC.setMiniView('orrery')")
+    assert wait(evaluate, "Boolean(document.querySelector('#miniAppearance-haloWidth')"
+                          ".closest('.mini-appearance-range')"
+                          "&&!document.querySelector('#miniAppearance-haloWidth')"
+                          ".closest('.mini-appearance-range').hidden)")
     focus = evaluate("""(async()=>{
       OrreryRail.openMiniAppearance(document.getElementById('gooAnchor'));
       const initial=document.activeElement.id;

@@ -322,16 +322,16 @@ def test_non_shareable_mail_never_reaches_the_visible_model(rendered):
     assert "VaultWatcher" not in rendered["private"]["names"]
 
 
-def test_remote_parties_keep_glyph_machine_name_and_unique_group_key(rendered):
+def test_remote_parties_keep_machine_name_and_unique_group_key(rendered):
     labels = rendered["atlasLabels"]
     assert len(labels) == 2
     machines = {label["machineName"] for label in labels}
     assert machines == {"Studio", "Workstation"}
     glyphs = {label["glyph"] for label in labels}
-    assert glyphs == {"◆", "▲"}
+    assert glyphs == {""}
     for label in labels:
         assert label["machineName"] in label["display"]
-        assert label["glyph"] in label["display"]
+        assert label["glyph"] == "" and not label["display"].startswith(" ")
         assert label["machineName"] in label["aria"]
         assert label["machineName"] in label["text"]
     assert len(set(rendered["atlasGroupKeys"])) == 2

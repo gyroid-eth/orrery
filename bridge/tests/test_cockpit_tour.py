@@ -178,11 +178,14 @@ def prompt(connected=True, pane=True, text='Hello', guarded=False, restarting=Fa
                 "const promptRecipients={names:[],visibility:'visible',close(){},set(){}};"
                 "const promptCard={refresh(){}};const targetProgram=()=> 'claude';"
                 "let selectedSteerTarget=null,promptSteerPending=false;"
+                "function activeRemoteTab(){return null;}"
                 # The composer's notice elements: sendPrompt reads them on every send.
                 "const noticeEl=()=>({hidden:true,title:'',textContent:'',setAttribute(){},removeAttribute(){}});"
                 "const promptUnconfirmed=noticeEl(),promptUnconfirmedMsg=noticeEl();"
                 "const promptUnconfirmedAgain=noticeEl(),promptUnconfirmedDismiss=noticeEl();"
                 "const promptRefusal=noticeEl(),promptRefusalText=noticeEl();"
+                "const promptSteerFallback=noticeEl(),promptSteerFallbackMsg=noticeEl();"
+                "const promptSteerFallbackSend=noticeEl(),promptSteerFallbackDismiss=noticeEl();"
                 "function composerVocabulary(){return {program:'claude'};}"
                 # Only the tour step counts here; the receipt events are for the Reader.
                 "const document={getElementById:()=>({}),dispatchEvent:e=>{if(e.type==='oc:tour-action')events.push(e.detail.id);}};"

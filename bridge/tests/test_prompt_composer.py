@@ -1118,8 +1118,8 @@ def test_antigravity_steer_defers_proof_to_host(cockpit, status):
         ['steer-prompt', 'Investigate the guard'],
     ]
     if status == 'refused':
-        assert js("promptInput.value===' Investigate the guard '&&!promptRefusal.hidden")
-        assert js('promptRefusalText.textContent') == 'current turn unavailable'
+        assert js("promptInput.value===' Investigate the guard '&&!promptSteerFallback.hidden")
+        assert js("promptSteerFallbackMsg.textContent.includes('Current turn unavailable')")
         assert js("promptSendOptions.ariaDisabled==='false'")
     else:
         assert js("promptInput.value===''&&promptRefusal.hidden")
@@ -1169,14 +1169,18 @@ def test_steer_options_explain_attachments_and_reference_reply(cockpit):
     wait("promptSendOptions.ariaDisabled==='false'")
 
 
-def test_steer_refusal_preserves_draft_without_normal_send_fallback(cockpit):
+def test_steer_refusal_names_the_condition_and_offers_one_click_queue(cockpit):
     js, wait, _ = steer_terminal(cockpit)
     js("""window.replyToSteer=()=>{};
       window.send=packet=>{
         packets.push(packet);
         if(packet.type==='steer-prompt')window.replyToSteer=()=>handle({
-          type:'input-ack',paneId:packet.paneId,id:packet.inputAck,status:'refused',reason:'steer-state-changed'
+          type:'input-ack',paneId:packet.paneId,id:packet.inputAck,status:'refused',
+          reason:'steer-unavailable',detail:'turn-ended'
         });
+        else if(packet.type==='submit-prompt')queueMicrotask(()=>handle({
+          type:'input-ack',paneId:packet.paneId,id:packet.inputAck,status:'accepted'
+        }));
         return true;
       };
       promptInput.value=' Investigate the guard ';promptInput.dispatchEvent(new Event('input'));
@@ -1186,8 +1190,94 @@ def test_steer_refusal_preserves_draft_without_normal_send_fallback(cockpit):
     js('replyToSteer()')
     wait('!promptBusy')
     assert js("packets.find(p=>p.type==='steer-prompt').data") == 'Investigate the guard'
-    assert js("promptInput.value===' Investigate the guard '&&!promptRefusal.hidden")
+    assert js("promptInput.value===' Investigate the guard '")
+    assert js("!promptSteerFallback.hidden && promptSteerFallbackMsg.textContent.includes('the turn already finished')")
     assert js('packets.filter(p=>p.inputAck).map(p=>p.type)') == ['steer-prompt']
+    js('promptSteerFallbackSend.click()')
+    wait("!promptBusy&&packets.some(p=>p.type==='submit-prompt')")
+    assert js("packets.find(p=>p.type==='submit-prompt').data") == ' Investigate the guard '
+    assert js("promptSteerFallback.hidden&&promptInput.value===''")
+
+
+def test_steer_refusal_after_moving_to_another_agent_shows_no_queue_button(cockpit):
+    js, wait, _ = steer_terminal(cockpit)
+    js("""currentAgents.push({name:'OtherFixture',running:true,program:'codex',act_state:'work'});
+      createPane('OtherFixture',{paneId:'%902',windowId:'@902',width:80,height:20});
+      sessionGroups.get('OtherFixture').incarnation='b'.repeat(32);
+      window.replyToSteer=()=>{};
+      window.send=packet=>{
+        packets.push(packet);
+        if(packet.type==='steer-prompt')window.replyToSteer=()=>handle({
+          type:'input-ack',paneId:packet.paneId,id:packet.inputAck,status:'refused',
+          reason:'steer-unavailable',detail:'turn-ended'
+        });
+        return true;
+      };
+      promptInput.value='Check agent A';promptInput.dispatchEvent(new Event('input'));
+      promptSendOptions.click();promptSendCurrent.click();""")
+    wait("packets.some(packet=>packet.type==='steer-prompt')")
+    # Move to B while A's current-turn receipt is still unanswered; the
+    # refusal then arrives on B's composer and must not offer Queue for B.
+    js("setActive('%902');promptInput.value='Draft for B';promptInput.dispatchEvent(new Event('input'))")
+    js('replyToSteer()')
+    wait('!promptBusy')
+    assert js("promptSteerFallback.hidden&&!promptRefusal.hidden")
+    assert js("packets.filter(p=>p.type==='submit-prompt').length") == 0
+    assert js("promptInput.value==='Draft for B'")
+
+
+def test_steer_queue_retry_keeps_attachments(cockpit):
+    js, wait, _ = steer_terminal(cockpit)
+    js("""window.replyToSteer=()=>{};
+      window.send=packet=>{
+        packets.push(packet);
+        if(packet.type==='steer-prompt')window.replyToSteer=()=>handle({
+          type:'input-ack',paneId:packet.paneId,id:packet.inputAck,status:'refused',
+          reason:'steer-unavailable',detail:'turn-ended'
+        });
+        else if(packet.type==='submit-prompt')queueMicrotask(()=>handle({
+          type:'input-ack',paneId:packet.paneId,id:packet.inputAck,status:'accepted'
+        }));
+        return true;
+      };
+      promptInput.value='Check the timeout';promptInput.dispatchEvent(new Event('input'));
+      promptSendOptions.click();promptSendCurrent.click();""")
+    wait("packets.some(packet=>packet.type==='steer-prompt')")
+    js('replyToSteer()')
+    wait('!promptBusy')
+    assert js("!promptSteerFallback.hidden")
+    js(r"""window.uploads=[];
+      const baseFetch=fetch;
+      window.fetch=(url,options)=>{
+        if(url!=='/telemetry/prompt-attachment')return baseFetch(url,options);
+        uploads.push(JSON.parse(options.body));
+        return Promise.resolve(Response.json({path:'./.orrery-input-files/'+'b'.repeat(32)+'.txt'}));
+      };
+      promptFiles.add([new File(['Fixture data'],'notes.txt')]);""")
+    js('promptSteerFallbackSend.click()')
+    wait("!promptBusy&&packets.some(packet=>packet.type==='submit-prompt')")
+    assert js("uploads.map(({label,data})=>[label,atob(data)])") == [['notes.txt', 'Fixture data']]
+    assert js("packets.find(p=>p.type==='submit-prompt').data") == (
+        'Check the timeout\n\n./.orrery-input-files/' + 'b' * 32 + '.txt')
+
+
+def test_lost_steer_receipt_does_not_offer_the_queue_retry(cockpit):
+    js, wait, _ = steer_terminal(cockpit)
+    js("""window.replyToSteer=()=>{};
+      window.send=packet=>{
+        packets.push(packet);
+        if(packet.type==='steer-prompt')window.replyToSteer=()=>handle({
+          type:'input-ack',paneId:packet.paneId,id:packet.inputAck,status:'unknown'
+        });
+        return true;
+      };
+      promptInput.value='Check the timeout';promptInput.dispatchEvent(new Event('input'));
+      promptSendOptions.click();promptSendCurrent.click();""")
+    wait("packets.some(packet=>packet.type==='steer-prompt')")
+    js('replyToSteer()')
+    wait('!promptBusy')
+    assert js("promptSteerFallback.hidden")
+    assert js("!promptUnconfirmed.hidden")
 
 
 def test_steer_menu_aligns_above_draft_and_respects_reduced_motion(cockpit):

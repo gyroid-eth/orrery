@@ -1,0 +1,89 @@
+"""Steer must recognise a version-named Claude binary, and say what blocked it."""
+import os
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+import mobile_input
+import pane_submission as submission
+
+
+TTY = 42
+SHELL_PID = 5100
+EDITOR_PID = 5200
+NATIVE_CLAUDE = '/fixture/claude/versions/2.1.337'
+
+
+def launcher_view():
+    return submission.Frame(
+        Path('/tmp/fixture.sock'), 100, '%1', SHELL_PID, draft='', waiting=False,
+        editor='claude', running=True, steer_editor=True, bracketed=True,
+        foreground_command='bash', steer_draft_visible=True)
+
+
+def launcher_processes(shell_pid=SHELL_PID, editor_pid=EDITOR_PID, comm='2.1.337'):
+    shell = f'{shell_pid} 1 {shell_pid} {shell_pid} pts/7 Ss bash'
+    editor = f'{editor_pid} {shell_pid} {shell_pid} {shell_pid} pts/7 S+ {comm}'
+    return shell + '\n' + editor
+
+
+@pytest.fixture
+def launcher(monkeypatch):
+    state = SimpleNamespace(editor_executable=NATIVE_CLAUDE, editor_comm='2.1.337')
+    info = {
+        SHELL_PID: dict(pid=SHELL_PID, uid=os.getuid(), tty=TTY, group=SHELL_PID,
+                        foreground=SHELL_PID, executable='/usr/bin/bash', birth='shell-birth'),
+        EDITOR_PID: dict(pid=EDITOR_PID, uid=os.getuid(), tty=TTY, group=SHELL_PID,
+                         foreground=SHELL_PID, executable=NATIVE_CLAUDE, birth='editor-birth'),
+    }
+    monkeypatch.setattr(submission, '_process_columns',
+                        lambda *_: launcher_processes(comm=state.editor_comm))
+    monkeypatch.setattr(mobile_input.OSObserver, 'process',
+                        lambda _, pid, terminal=False: info.get(pid))
+    monkeypatch.setattr(submission, '_editor_has_terminal_input', lambda *_: True)
+    monkeypatch.setattr(submission, '_process_executable', lambda pid: state.editor_executable)
+    return state
+
+
+def test_version_named_claude_behind_the_launcher_shell_is_the_editor(launcher):
+    process = submission.steer_process(launcher_view())
+    assert process == (EDITOR_PID, 'editor-birth', 'shell-birth', NATIVE_CLAUDE)
+    assert submission.steer_key(launcher_view(), process, '') == 'C-m'
+
+
+def test_version_named_binary_is_not_claude_without_claudes_versions_path(launcher):
+    launcher.editor_executable = '/tmp/2.1.337'
+    assert submission.steer_process(launcher_view()) is None
+    assert not submission._editor_process('claude', EDITOR_PID, '2.1.337', '/tmp/2.1.337')
+    assert submission._editor_process('claude', EDITOR_PID, '2.1.337', NATIVE_CLAUDE)
+    assert not submission._editor_process('codex', EDITOR_PID, '2.1.337', NATIVE_CLAUDE)
+
+
+def test_argv_alone_does_not_prove_a_version_named_claude(monkeypatch):
+    monkeypatch.setattr(submission, '_process_executable', lambda _: '')
+    monkeypatch.setattr(submission, '_process_argv', lambda _: [NATIVE_CLAUDE])
+    assert not submission._editor_process('claude', EDITOR_PID, '2.1.337')
+
+
+@pytest.mark.parametrize('change,expected', [
+    (dict(running=False), 'turn-ended'),
+    (dict(steer_editor=False), 'editor-hidden'),
+    (dict(scrolled=True), 'screen-busy'),
+    (dict(bash_mode=True), 'shell-mode'),
+    (dict(bracketed=False), 'paste-mode'),
+    (dict(draft='held'), 'draft-present'),
+    (dict(steer_draft_visible=False), 'draft-hidden'),
+    (dict(editor='unknown'), 'editor-unsupported'),
+    (dict(), None),
+])
+def test_steer_refusal_names_the_blocking_condition(change, expected):
+    view = submission.Frame(
+        Path('/tmp/fixture.sock'), 100, '%1', 200, draft='', waiting=False,
+        editor='claude', running=True, steer_editor=True, bracketed=True,
+        foreground_command='claude', steer_draft_visible=True)
+    view = replace(view, **change)
+    process = (200, 'birth', 'root-birth', 'claude')
+    assert submission.steer_unavailable(view, process, '') == expected
+    assert (submission.steer_key(view, process, '') is None) == bool(expected)

@@ -101,6 +101,7 @@ def test_keyboard_opens_moves_and_returns_to_the_origin(tour_browser):
 
 def test_expand_and_view_are_real_states_on_the_closed_origin(tour_browser):
     _, evaluate = tour_browser
+    evaluate("OC.setMiniView('telemetry')")
     open_goo(evaluate)
     click_bubble(evaluate, 'Expand graph')
     assert wait(evaluate, "document.getElementById('miniGraphViewport').classList.contains('is-expanded')")
@@ -115,11 +116,12 @@ def test_expand_and_view_are_real_states_on_the_closed_origin(tour_browser):
     assert wait(evaluate, "!document.getElementById('miniGraphViewport').classList.contains('is-expanded')")
     assert evaluate("document.getElementById('gooCount').hidden") is True
 
+    evaluate("OC.setMiniView('network')")
     open_goo(evaluate)
     click_bubble(evaluate, 'Mini graph:')
     assert wait(evaluate, "OC.miniView().mode==='orrery'")
     assert evaluate("document.getElementById('gooCount').textContent") == '1'
-    evaluate("OC.setMiniView('network')")
+    evaluate("OC.setMiniView('telemetry')")
     assert wait(evaluate, "document.getElementById('gooCount').hidden")
 
 
@@ -143,6 +145,7 @@ def test_filter_panel_opens_from_the_menu_and_sets_the_badge(tour_browser):
 
 def test_gear_opens_the_existing_mini_graph_settings_by_the_origin(tour_browser):
     _, evaluate = tour_browser
+    evaluate("OC.setMiniView('network')")
     open_goo(evaluate)
     click_bubble(evaluate, 'Graph settings')
     assert wait(evaluate, "document.getElementById('miniGraphAppearance').matches(':popover-open')")
@@ -160,11 +163,13 @@ def test_gear_opens_the_existing_mini_graph_settings_by_the_origin(tour_browser)
     evaluate("""(()=>{const input=document.querySelector(
       '#miniGraphAppearance input[data-appearance="haloWidth"]');
       input.value='10';input.dispatchEvent(new Event('input',{bubbles:true}));})()""")
-    assert wait(evaluate, "document.getElementById('gooCount').textContent==='1'")
+    assert wait(evaluate, "document.getElementById('gooCount').textContent==='2'")
     assert evaluate("OrreryRail.miniAppearanceChanged()") is True
     evaluate("document.querySelector('.mini-appearance-reset').click()")
     assert wait(evaluate, "OrreryRail.miniAppearanceChanged()===false")
-    assert evaluate("document.getElementById('gooCount').hidden") is True
+    assert wait(evaluate, "document.getElementById('gooCount').textContent==='1'")  # the non-default view
+    evaluate("OC.setMiniView('telemetry')")
+    assert wait(evaluate, "document.getElementById('gooCount').hidden")
     evaluate("document.getElementById('miniGraphAppearance').hidePopover()")
     assert wait(evaluate, "!document.getElementById('miniGraphAppearance').matches(':popover-open')")
 
@@ -172,6 +177,7 @@ def test_gear_opens_the_existing_mini_graph_settings_by_the_origin(tour_browser)
 
 def test_gear_keyboard_focus_and_escape_return_to_the_origin(tour_browser):
     client, evaluate = tour_browser
+    evaluate("OC.setMiniView('network')")
     open_goo(evaluate)
     evaluate("""(()=>{const b=[...document.querySelectorAll('.goo-bubble')]
       .find(x=>x.getAttribute('aria-label')==='Graph settings');b.focus();b.click();})()""")
@@ -186,6 +192,7 @@ def test_gear_keyboard_focus_and_escape_return_to_the_origin(tour_browser):
 
 def test_gear_opens_when_a_selected_mail_route_hides_the_graph(tour_browser):
     _, evaluate = tour_browser
+    evaluate("OC.setMiniView('network')")
     open_goo(evaluate)
     evaluate("document.getElementById('orrery').setAttribute('hidden','')")
     evaluate("document.dispatchEvent(new CustomEvent('oc:mail-state'))")
@@ -539,6 +546,7 @@ def test_zoom_keys_keep_the_menu_open_for_repeat_presses(tour_browser):
 
 def test_gear_panel_sits_below_the_visible_graph(tour_browser):
     _, evaluate = tour_browser
+    evaluate("OC.setMiniView('network')")
     open_goo(evaluate)
     assert click_bubble(evaluate, 'Graph settings')
     assert wait(evaluate, "document.getElementById('miniGraphAppearance').matches(':popover-open')")

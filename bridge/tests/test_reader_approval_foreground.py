@@ -41,15 +41,15 @@ def foreground(monkeypatch, tmp_path):
             editor += f'\n{EDITOR_PID + 1} {SHELL_PID} {state.group} {state.editor_pid} {TTY} S+ claude'
         return shell + '\n' + editor
 
-    def process(_, pid):
+    def process(_, pid, terminal=False):
         if pid == SHELL_PID:
             return dict(pid=pid, uid=os.getuid(), comm='zsh', birth='shell-first')
         if pid == state.editor_pid and state.birth is not None:
-            return dict(pid=pid, uid=state.uid, comm=state.comm, birth=state.birth)
+            return dict(pid=pid, uid=state.uid, comm=state.comm, birth=state.birth,
+                        executable='/fixture/claude/versions/9.8.7')
         return None
 
     monkeypatch.setattr(submission, 'sys', SimpleNamespace(platform='darwin'))
-    monkeypatch.setattr(submission, '_process_argv', lambda _: ['/fixture/claude/versions/9.8.7'])
     monkeypatch.setattr(submission, '_process_columns', processes)
     monkeypatch.setattr(submission, '_editor_has_terminal_input', lambda *_: state.input)
     monkeypatch.setattr(mobile_input.OSObserver, 'process', process)

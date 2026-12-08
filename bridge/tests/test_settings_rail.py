@@ -53,8 +53,7 @@ INVENTORY = {
     "usage": ["Usage providers"],
     "protected-folders": ["Protected folders", "Folder path", "Check a folder", "Add a folder"],
     "terminal": ["Selected pane actions", "Auto shrink in split", "Composer send options"],
-    "orrery": ["Mini view", "Network depth", "Mail links",
-               "Context rotation dry run", "Context rotation threshold (%)"],
+    "orrery": ["Context rotation dry run", "Context rotation threshold (%)"],
 }
 
 
@@ -194,24 +193,26 @@ def test_every_settings_item_is_still_here():
             source = blocks[block]
         for item in items:
             assert item in source, (block, item)
-    assert sum(len(items) for items in INVENTORY.values()) == 36
+    assert sum(len(items) for items in INVENTORY.values()) == 33
 
 
 
 def test_mini_graph_mode_labels_keep_the_saved_orrery_value():
     block = static_blocks()["orrery"]
-    assert 'aria-label="Mini graph view mode"' in block
-    choices = re.findall(r'<input[^>]+name="miniView" value="([^"]+)">([^<]+)</label>', block)
-    assert choices == [("orrery", "Hierarchy"), ("network", "Telemetry network")]
-
+    assert 'aria-label="Mini graph view mode"' not in block
     html = COCKPIT.read_text(encoding="utf-8")
     menu = (BRIDGE / "goo_menu.js").read_text(encoding="utf-8")
     graph = (BRIDGE / "orrery_view.js").read_text(encoding="utf-8")
+    assert 'aria-label="Mini graph view mode"' in graph
+    choices = re.findall(r'<input id="[^"]+" type="radio" name="miniView" value="([^"]+)">([^<]+)</label>', graph)
+    assert choices == [("orrery", "Hierarchy"), ("network", "Focus"), ("telemetry", "Telemetry")]
     declarations = (
         re.search(r"^const MINI_VIEW_STORAGE_KEY=.*$", html, re.M).group(),
         re.search(r"^let miniViewMode=.*$", html, re.M).group(),
         next(line for line in html.splitlines()
-             if line.lstrip().startswith("if(localStorage.getItem(MINI_VIEW_STORAGE_KEY)")),
+             if line.lstrip().startswith("const storedMiniView=localStorage.getItem(MINI_VIEW_STORAGE_KEY)")),
+        next(line for line in html.splitlines()
+             if line.lstrip().startswith("if(storedMiniView===")),
         html[html.index("function setMiniViewMode("):html.index("function setMiniNetworkDepth(")],
         re.search(r"^function mode\(\).*?$", menu, re.M).group(),
         menu[menu.index("function graphDependent("):menu.index("function checkedFor(")],
@@ -237,13 +238,16 @@ def test_mini_graph_mode_labels_keep_the_saved_orrery_value():
         }
         const initial=[mode(),titleFor('view'),labelFor('view'),toastLabel('view'),svgLabel({})];
         setMiniViewMode('network');
-        const network=[storage.get('oc-mini-view'),titleFor('view'),svgLabel({networkFocus:'Example'})];
+        const network=[storage.get('oc-mini-view'),titleFor('view'),toastLabel('view'),svgLabel({networkFocus:'Example'})];
+        setMiniViewMode('telemetry');
+        const telemetry=[storage.get('oc-mini-view'),mode(),titleFor('view'),toastLabel('view')];
         setMiniViewMode('orrery');
-        console.log(JSON.stringify([initial,network,storage.get('oc-mini-view')]));
+        console.log(JSON.stringify([initial,network,telemetry,storage.get('oc-mini-view')]));
     """) == [
         ["orrery", "Mini graph: Hierarchy", "Mini graph: Hierarchy", "Hierarchy view",
          "Hierarchy of agent families and Mail links"],
-        ["network", "Mini graph: Telemetry network", "Telemetry network for Example, 2 hops"],
+        ["network", "Mini graph: Focus", "Focus view", "Telemetry network for Example, 2 hops"],
+        ["telemetry", "telemetry", "Mini graph: Telemetry", "Telemetry view"],
         "orrery",
     ]
 
@@ -252,7 +256,7 @@ def test_every_row_is_still_on_the_settings_stage():
     counts = {block: len(re.findall(r'class="settings-row"', part))
               for block, part in static_blocks().items()}
     assert counts == {"text-size": 4, "appearance": 6, "browser": 2, "phone": 0, "usage": 0,
-                      "protected-folders": 1, "terminal": 3, "orrery": 5, "connections": 0}
+                      "protected-folders": 1, "terminal": 3, "orrery": 2, "connections": 0}
 
 
 def sheet_css() -> str:
@@ -438,7 +442,7 @@ def test_every_static_control_is_untouched(cockpit):
            "conversationEnabled", "agentDefaultView", "colorThemePreference",
            "demoModeToggle", "demoMaskLocations", "demoMaskWords",
            "claimToggle", "ghosttyAction", "terminalAutoShrink", "terminalSettingsReset",
-           "miniViewOrrery", "miniViewNetwork", "miniNetworkDepth", "miniMailLinks",
+           "miniViewOrrery", "miniViewNetwork", "miniViewTelemetry", "miniNetworkDepth", "miniMailLinks",
            "usageProviderRows", "phoneSettings", "phoneBadge",
            "protectedFoldersPath", "protectedFoldersAdd", "protectedFoldersCheck",
            "protectedFoldersRefresh", "protectedFoldersList", "protectedFoldersState",
@@ -578,7 +582,7 @@ def test_orrery_peer_preview_first_row_matches_settings_row_divider_and_copy(coc
     assert metrics["peerFirst"]["borderTopStyle"] == "solid", (theme, metrics)
     assert metrics["peerFirst"]["marginTop"] == "16px", (theme, metrics)
     assert metrics["peerFirst"]["paddingTop"] == "14px", (theme, metrics)
-    assert "Off by default. Shows synthetic agents only; nothing is sent to other machines." in metrics["helpText"]
+    assert "Off by default. Uses live peer rosters when Peer Mail is configured." in metrics["helpText"]
     assert "Off in standard live and Demo sessions." not in metrics["helpText"]
 
     # Phone Settings: verify the peer preview toggle row also gets the identical

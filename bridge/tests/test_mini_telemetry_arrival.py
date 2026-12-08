@@ -1,0 +1,528 @@
+"""Telemetry Mini Graph arrival effects survive a roster refresh and paint the subject."""
+from __future__ import annotations
+
+import functools
+import json
+import shutil
+import socketserver
+import subprocess
+import tempfile
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+from test_peer_graph import CHROMIUM, _free_port, _MiniCDP, _QuietHandler
+
+BRIDGE = Path(__file__).resolve().parents[1]
+
+# The upstream telemetry scripts are not part of this repo. Replace them with
+# the same node/caption markup the real cockpit receives.
+TELEMETRY_STUB = r"""
+(() => {
+  const NS = 'http://www.w3.org/2000/svg';
+  const el = (tag, attrs) => {
+    const node = document.createElementNS(NS, tag);
+    for (const [key, value] of Object.entries(attrs || {})) node.setAttribute(key, value);
+    return node;
+  };
+  const place = (node, x, y) => node.setAttribute('transform', `translate(${x} ${y})`);
+  // Mirrors the real core/node pair: the name text is lifted out of the node
+  // group into one g[data-label-for] box above every medallion, while the role
+  // text (annot-lab) stays in the node group.
+  window.OrreryNetworkCore = {
+    defaults: { NSIZE: 13, L: 110, LWMUL: 1 },
+    createDefs(svg) { svg.appendChild(el('defs')); },
+    buildElements(svg, gmap, edges, spawn, options) {
+      [...svg.querySelectorAll('.node,.node-labels-layer')].forEach(n => n.remove());
+      const out = { node: new Map(), edge: [], badge: [], labelLayer: null };
+      for (const [name, g] of gmap) {
+        const grp = options.render(name, g);
+        svg.appendChild(grp);
+        out.node.set(name, { grp, lbl: null });
+      }
+      const layer = el('g', { class: 'node-labels-layer' });
+      for (const [name, entry] of out.node) {
+        const box = el('g', { class: entry.grp.getAttribute('class'), 'data-label-for': name });
+        for (const child of [...entry.grp.children]) {
+          if (child.__orreryName) box.appendChild(child);
+        }
+        if (!box.children.length) continue;
+        if (!out.labelLayer) {
+          out.labelLayer = layer;
+          svg.appendChild(layer);
+        }
+        entry.lbl = box;
+        layer.appendChild(box);
+      }
+      return out;
+    },
+    step() { return 0.05; },
+    separateNodes() { return 0; },
+    paint(gmap, gEls) {
+      for (const [name, entry] of gEls.node) {
+        const g = gmap.get(name);
+        if (!g) continue;
+        place(entry.grp, g.x, g.y);
+        if (entry.lbl) place(entry.lbl, g.x, g.y);
+      }
+    },
+    fit() { return { k: 1, vx: 0, vy: 0 }; },
+  };
+  window.OrreryNetworkNode = {
+    render(name, g) {
+      const grp = el('g', { class: 'node run sp-none' });
+      if (g.actState) grp.classList.add('act-' + g.actState);
+      grp.appendChild(el('circle', { class: 'ring', r: '13' }));
+      grp.appendChild(el('circle', { class: 'orrery-hit', r: '14' }));
+      const label = el('text', { y: '29', 'text-anchor': 'middle' });
+      label.__orreryName = true;
+      label.textContent = name;
+      grp.appendChild(label);
+      const role = (g.annot && g.annot.role) || '';
+      if (role) {
+        const annot = el('text', { class: 'annot-lab', y: '42', 'text-anchor': 'middle' });
+        annot.textContent = role;
+        grp.appendChild(annot);
+      }
+      return grp;
+    },
+  };
+  localStorage.setItem('oc-mini-view', 'telemetry');
+})();
+"""
+
+
+@pytest.fixture(scope="module")
+def telemetry_browser():
+    if not CHROMIUM:
+        pytest.skip("chromium binary not found")
+    httpd = socketserver.TCPServer(
+        ("127.0.0.1", 0), functools.partial(_QuietHandler, directory=str(BRIDGE))
+    )
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    cdp_port = _free_port()
+    user_dir = tempfile.mkdtemp(prefix="orrery-telemetry-arrival-chrome-")
+    proc = subprocess.Popen(
+        [
+            CHROMIUM,
+            "--headless=new",
+            "--disable-gpu",
+            "--no-sandbox",
+            f"--remote-debugging-port={cdp_port}",
+            f"--user-data-dir={user_dir}",
+            "--window-size=1280,820",
+            "about:blank",
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    ws_url = None
+    deadline = time.time() + 15
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{cdp_port}/json", timeout=1) as resp:
+                targets = json.loads(resp.read().decode("utf-8"))
+                page = next(
+                    (t for t in targets if t.get("type") == "page" and t.get("webSocketDebuggerUrl")),
+                    None,
+                )
+                if page:
+                    ws_url = page["webSocketDebuggerUrl"]
+                    break
+        except Exception:
+            time.sleep(0.15)
+    assert ws_url, "headless chromium did not expose a CDP target"
+    cdp = _MiniCDP(ws_url)
+    cdp.call("Page.enable")
+    cdp.call("Runtime.enable")
+    cdp.call("Page.addScriptToEvaluateOnNewDocument", source=TELEMETRY_STUB)
+    try:
+        cdp.call("Page.navigate", url=f"http://127.0.0.1:{httpd.server_address[1]}/cockpit.html")
+        deadline = time.time() + 15
+        while time.time() < deadline:
+            if cdp.eval("document.readyState === 'complete' && Boolean(window.OrreryRail)"):
+                break
+            time.sleep(0.1)
+        else:
+            raise AssertionError("cockpit did not finish loading")
+        yield cdp
+    finally:
+        cdp.close()
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        httpd.shutdown()
+        httpd.server_close()
+        shutil.rmtree(user_dir, ignore_errors=True)
+
+
+def test_telemetry_arrival_ripple_and_subject_survive_a_roster_refresh(telemetry_browser):
+    result = telemetry_browser.eval(
+        r"""(async () => {
+          const settle = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const agents = [
+            { name: 'Sender', provider: 'openai', running: true, act_state: 'work', annot: { role: 'SenderRole' } },
+            { name: 'Recipient', provider: 'openai', running: true, act_state: 'work', annot: { role: 'RecipientRole' } },
+          ];
+          document.dispatchEvent(new CustomEvent('oc:agents', { detail: { agents } }));
+          document.dispatchEvent(new CustomEvent('oc:mini-view', { detail: { mode: 'telemetry', depth: 2, mailLinks: 'keep' } }));
+          await settle();
+          const svg = document.getElementById('orrery');
+
+          window.__flights = [];
+          window.__ripples = [];
+          window.__origRaf = window.requestAnimationFrame;
+          window.requestAnimationFrame = callback => {
+            if (callback.name === 'animateFlight') { __flights.push(callback); return 0; }
+            if (callback.name === 'animateRipple') { __ripples.push(callback); return 0; }
+            return __origRaf(callback);
+          };
+          document.dispatchEvent(new CustomEvent('oc:mail', { detail: { messages: [{
+            id: 7101, sender: 'Sender', recipients: ['Recipient'],
+            subject: 'Telemetry arrival subject', ts: Date.now() / 1000,
+          }] } }));
+          await settle();
+          const before = {
+            flights: svg.querySelectorAll('.orrery-comet-flight').length,
+            captured: __flights.length,
+          };
+
+          // A roster refresh re-renders the whole Telemetry SVG mid-flight.
+          document.dispatchEvent(new CustomEvent('oc:agents', { detail: { agents } }));
+          const kept = { flights: svg.querySelectorAll('.orrery-comet-flight').length };
+
+          __flights.splice(0).forEach(callback => callback(10000));
+          __flights.splice(0).forEach(callback => callback(11700));
+          const arrived = {
+            flights: svg.querySelectorAll('.orrery-comet-flight').length,
+            ripples: svg.querySelectorAll('.orrery-comet-ripple').length,
+            annot: [...svg.querySelectorAll('.annot-lab')].map(node => node.textContent),
+            arrivalClass: Boolean(svg.querySelector('.annot-lab.orrery-caption-arrival')),
+          };
+          document.dispatchEvent(new CustomEvent('oc:agents', { detail: { agents } }));
+          const repainted = {
+            annot: [...svg.querySelectorAll('.annot-lab')].map(node => node.textContent),
+            arrivalClass: Boolean(svg.querySelector('.annot-lab.orrery-caption-arrival')),
+          };
+
+          await new Promise(r => setTimeout(r, 2100));
+          const cleared = [...svg.querySelectorAll('.annot-lab')].map(node => node.textContent);
+          window.requestAnimationFrame = __origRaf;
+          return { before, kept, arrived, repainted, cleared };
+        })()"""
+    )
+    assert result["before"] == {"flights": 1, "captured": 1}
+    assert result["kept"] == {"flights": 1}
+    assert result["arrived"]["flights"] == 0
+    assert result["arrived"]["ripples"] == 1
+    assert result["arrived"]["arrivalClass"] is True
+    assert result["arrived"]["annot"] == ["SenderRole", "Telemetry arrival subject"]
+    assert result["repainted"] == {
+        "annot": ["SenderRole", "Telemetry arrival subject"],
+        "arrivalClass": True,
+    }
+    assert result["cleared"] == ["SenderRole", "RecipientRole"]
+
+
+def test_telemetry_arrival_subject_shows_and_clears_on_a_node_without_a_role(telemetry_browser):
+    """A Telemetry node with no role has no annot-lab; the arrival makes one,
+    shows the subject for its 2 s, and takes it away again."""
+    result = telemetry_browser.eval(
+        r"""(async () => {
+          const settle = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const agents = [
+            { name: 'Sender', provider: 'openai', running: true, act_state: 'work', annot: { role: 'SenderRole' } },
+            { name: 'Plain', provider: 'openai', running: true, act_state: 'work', annot: { role: '' } },
+          ];
+          document.dispatchEvent(new CustomEvent('oc:agents', { detail: { agents } }));
+          document.dispatchEvent(new CustomEvent('oc:mini-view', { detail: { mode: 'telemetry', depth: 2, mailLinks: 'keep' } }));
+          await settle();
+          const svg = document.getElementById('orrery');
+
+          window.__flights = [];
+          window.__origRaf = window.requestAnimationFrame;
+          window.requestAnimationFrame = callback => {
+            if (callback.name === 'animateFlight') { __flights.push(callback); return 0; }
+            return __origRaf(callback);
+          };
+          document.dispatchEvent(new CustomEvent('oc:mail', { detail: { messages: [{
+            id: 7201, sender: 'Sender', recipients: ['Plain'],
+            subject: 'Roleless subject', ts: Date.now() / 1000,
+          }] } }));
+          await settle();
+          const before = {
+            flights: svg.querySelectorAll('.orrery-comet-flight').length,
+            captured: __flights.length,
+          };
+          __flights.splice(0).forEach(callback => callback(10000));
+          __flights.splice(0).forEach(callback => callback(11700));
+          const node = svg.querySelector('[data-telemetry-node="Plain"]');
+          const box = svg.querySelector('[data-label-for="Plain"]');
+          const label = box?.querySelector('.annot-lab');
+          const nameText = box ? [...box.querySelectorAll('text')].find(text => !text.getAttribute('class')) : null;
+          const shown = {
+            text: label ? label.textContent : '',
+            arrival: Boolean(label && label.classList.contains('orrery-caption-arrival')),
+            own: Boolean(label && label.getAttribute('data-arrival-only') === '1'),
+            inLabelBox: Boolean(label && label.parentElement === box),
+            belowName: Boolean(label && nameText &&
+              Number(label.getAttribute('y')) > Number(nameText.getAttribute('y'))),
+          };
+          await new Promise(r => setTimeout(r, 2100));
+          const afterNode = svg.querySelector('[data-telemetry-node="Plain"]');
+          const afterBox = svg.querySelector('[data-label-for="Plain"]');
+          const afterLabel = afterBox ? afterBox.querySelector('.annot-lab') : null;
+          const roleOther = svg.querySelector('[data-telemetry-node="Sender"] .annot-lab');
+          window.requestAnimationFrame = __origRaf;
+          return {
+            before, shown,
+            after: afterLabel ? afterLabel.textContent : null,
+            afterNodeSame: afterNode === node,
+            afterBoxName: afterBox ? afterBox.textContent : '',
+            roleOther: roleOther ? roleOther.textContent : '',
+          };
+        })()"""
+    )
+    assert result["before"] == {"flights": 1, "captured": 1}
+    assert result["shown"] == {
+        "text": "Roleless subject",
+        "arrival": True,
+        "own": True,
+        "inLabelBox": True,
+        "belowName": True,
+    }
+    assert result["after"] is None
+    assert result["afterNodeSame"] is True
+    assert result["afterBoxName"] == "Plain"
+    assert result["roleOther"] == "SenderRole"
+
+
+def test_telemetry_arrival_subject_is_hidden_when_roles_are_off(telemetry_browser):
+    """Show role off keeps the existing policy: the subject caption is off too,
+    while the comet still flies."""
+    result = telemetry_browser.eval(
+        r"""(async () => {
+          const settle = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const agents = [
+            { name: 'Sender', provider: 'openai', running: true, act_state: 'work', annot: { role: 'SenderRole' } },
+            { name: 'Quiet', provider: 'openai', running: true, act_state: 'work', annot: { role: '' } },
+          ];
+          document.dispatchEvent(new CustomEvent('oc:agents', { detail: { agents } }));
+          document.dispatchEvent(new CustomEvent('oc:mini-view', { detail: { mode: 'telemetry', depth: 2, mailLinks: 'keep' } }));
+          await settle();
+          const svg = document.getElementById('orrery');
+          const input = document.querySelector('#miniGraphAppearance input[data-appearance="showRoles"]');
+          input.checked = false;
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          await settle();
+          const rolesAfterOff = svg.querySelectorAll('.annot-lab').length;
+
+          window.__flights = [];
+          window.__origRaf = window.requestAnimationFrame;
+          window.requestAnimationFrame = callback => {
+            if (callback.name === 'animateFlight') { __flights.push(callback); return 0; }
+            return __origRaf(callback);
+          };
+          document.dispatchEvent(new CustomEvent('oc:mail', { detail: { messages: [{
+            id: 7202, sender: 'Sender', recipients: ['Quiet'],
+            subject: 'Quiet subject', ts: Date.now() / 1000,
+          }] } }));
+          await settle();
+          const flights = svg.querySelectorAll('.orrery-comet-flight').length;
+          __flights.splice(0).forEach(callback => callback(10000));
+          __flights.splice(0).forEach(callback => callback(11700));
+          const quiet = svg.querySelector('[data-telemetry-node="Quiet"]');
+          const label = quiet ? quiet.querySelector('.annot-lab') : null;
+
+          await new Promise(r => setTimeout(r, 2100));
+          input.checked = true;
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          await settle();
+          const rolesRestored = [...svg.querySelectorAll('.annot-lab')].map(node => node.textContent);
+          window.requestAnimationFrame = __origRaf;
+          return {
+            rolesAfterOff, flights,
+            label: label ? label.textContent : null,
+            rolesRestored,
+          };
+        })()"""
+    )
+    assert result["rolesAfterOff"] == 0
+    assert result["flights"] == 1
+    assert result["label"] is None
+    assert result["rolesRestored"] == ["SenderRole"]
+
+
+def test_a_comet_is_launched_whether_the_recipient_goes_to_work_before_or_after_the_mail(telemetry_browser):
+    result = telemetry_browser.eval(
+        r"""(async () => {
+          const settle = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const idle = [
+            { name: 'Sender', provider: 'openai', running: true, act_state: 'work', annot: { role: 'SenderRole' } },
+            { name: 'Alpha', provider: 'openai', running: true, act_state: 'wait', annot: { role: 'AlphaRole' } },
+            { name: 'Beta', provider: 'openai', running: true, act_state: 'wait', annot: { role: 'BetaRole' } },
+          ];
+          const working = name => idle.map(agent => ({
+            ...agent, act_state: agent.name === name ? 'work' : 'wait',
+          }));
+          document.dispatchEvent(new CustomEvent('oc:agents', { detail: { agents: idle } }));
+          document.dispatchEvent(new CustomEvent('oc:mini-view', { detail: { mode: 'telemetry', depth: 2, mailLinks: 'keep' } }));
+          await settle();
+          const svg = document.getElementById('orrery');
+
+          window.__flights = [];
+          window.__origRaf = window.requestAnimationFrame;
+          window.requestAnimationFrame = callback => {
+            if (callback.name === 'animateFlight') { __flights.push(callback); return 0; }
+            return __origRaf(callback);
+          };
+          const run = async (name, mailFirst, id) => {
+            __flights.length = 0;
+            svg.querySelectorAll('.orrery-comet-flight').forEach(node => node.remove());
+            const message = {
+              id, sender: 'Sender', recipients: [name],
+              subject: 'Order ' + name, ts: Date.now() / 1000,
+            };
+            if (mailFirst) {
+              document.dispatchEvent(new CustomEvent('oc:mail', { detail: { messages: [message] } }));
+              document.dispatchEvent(new CustomEvent('oc:agents', { detail: { agents: working(name) } }));
+            } else {
+              document.dispatchEvent(new CustomEvent('oc:agents', { detail: { agents: working(name) } }));
+              document.dispatchEvent(new CustomEvent('oc:mail', { detail: { messages: [message] } }));
+            }
+            await settle();
+            return {
+              flights: svg.querySelectorAll('.orrery-comet-flight').length,
+              captured: __flights.length,
+            };
+          };
+          const mailThenWorking = await run('Alpha', true, 7301);
+          const workingThenMail = await run('Beta', false, 7302);
+          svg.querySelectorAll('.orrery-comet-flight').forEach(node => node.remove());
+          window.requestAnimationFrame = __origRaf;
+          return { mailThenWorking, workingThenMail };
+        })()"""
+    )
+    assert result["mailThenWorking"] == {"flights": 1, "captured": 1}
+    assert result["workingThenMail"] == {"flights": 1, "captured": 1}
+
+
+def test_a_comet_survives_the_recipient_going_to_work_and_a_redraw_mid_flight(telemetry_browser):
+    result = telemetry_browser.eval(
+        r"""(async () => {
+          const settle = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const idle = [
+            { name: 'Sender', provider: 'openai', running: true, act_state: 'work', annot: { role: 'SenderRole' } },
+            { name: 'Runner', provider: 'openai', running: true, act_state: 'wait', annot: { role: 'RunnerRole' } },
+          ];
+          const working = idle.map(agent => ({ ...agent, act_state: 'work' }));
+          document.dispatchEvent(new CustomEvent('oc:agents', { detail: { agents: idle } }));
+          document.dispatchEvent(new CustomEvent('oc:mini-view', { detail: { mode: 'telemetry', depth: 2, mailLinks: 'keep' } }));
+          await settle();
+          const svg = document.getElementById('orrery');
+          svg.querySelectorAll('.orrery-comet-ripple').forEach(node => node.remove());
+
+          window.__flights = [];
+          window.__origRaf = window.requestAnimationFrame;
+          window.requestAnimationFrame = callback => {
+            if (callback.name === 'animateFlight') { __flights.push(callback); return 0; }
+            return __origRaf(callback);
+          };
+          document.dispatchEvent(new CustomEvent('oc:mail', { detail: { messages: [{
+            id: 7303, sender: 'Sender', recipients: ['Runner'],
+            subject: 'Working redraw', ts: Date.now() / 1000,
+          }] } }));
+          await settle();
+          const before = svg.querySelectorAll('.orrery-comet-flight').length;
+
+          // The recipient starts working; two roster refreshes arrive mid-flight.
+          document.dispatchEvent(new CustomEvent('oc:agents', { detail: { agents: working } }));
+          document.dispatchEvent(new CustomEvent('oc:agents', { detail: { agents: working } }));
+          const kept = svg.querySelectorAll('.orrery-comet-flight').length;
+
+          __flights.splice(0).forEach(callback => callback(10000));
+          __flights.splice(0).forEach(callback => callback(11700));
+          const arrived = {
+            flights: svg.querySelectorAll('.orrery-comet-flight').length,
+            ripples: svg.querySelectorAll('.orrery-comet-ripple').length,
+            annot: [...svg.querySelectorAll('.annot-lab')].map(node => node.textContent),
+          };
+          window.requestAnimationFrame = __origRaf;
+          return { before, kept, arrived };
+        })()"""
+    )
+    assert result["before"] == 1
+    assert result["kept"] == 1
+    assert result["arrived"]["flights"] == 0
+    assert result["arrived"]["ripples"] == 1
+    assert result["arrived"]["annot"] == ["SenderRole", "Working redraw"]
+
+
+def test_telemetry_nodes_keep_their_dom_when_name_and_state_do_not_change(telemetry_browser):
+    """Unchanged snapshots reuse the very same node and label elements; a real
+    state change is repainted into that same node."""
+    result = telemetry_browser.eval(
+        r"""(async () => {
+          const settle = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const agents = [
+            { name: 'Sender', provider: 'openai', running: true, act_state: 'work', annot: { role: 'SenderRole' } },
+            { name: 'Plain', provider: 'openai', running: true, act_state: 'wait', annot: { role: '' } },
+          ];
+          document.dispatchEvent(new CustomEvent('oc:agents', { detail: { agents } }));
+          document.dispatchEvent(new CustomEvent('oc:mini-view', { detail: { mode: 'telemetry', depth: 2, mailLinks: 'keep' } }));
+          await settle();
+          const svg = document.getElementById('orrery');
+          const firstNode = svg.querySelector('[data-telemetry-node="Plain"]');
+          const firstLabel = svg.querySelector('[data-label-for="Plain"]');
+
+          let renders = 0;
+          const realRender = window.OrreryNetworkNode.render;
+          window.OrreryNetworkNode.render = function (...args) {
+            renders++;
+            return realRender.apply(this, args);
+          };
+          for (let i = 0; i < 4; i++) {
+            document.dispatchEvent(new CustomEvent('oc:agents', { detail: { agents } }));
+            await settle();
+          }
+          const unchanged = {
+            sameNode: svg.querySelector('[data-telemetry-node="Plain"]') === firstNode,
+            sameLabel: svg.querySelector('[data-label-for="Plain"]') === firstLabel,
+            renders,
+          };
+
+          // The reused group must still carry exactly one click handler.
+          let activations = 0;
+          const countActivation = event => {
+            if (event.detail && event.detail.id === 'choose') activations++;
+          };
+          document.addEventListener('oc:tour-action', countActivation);
+          firstNode.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+          await settle();
+          document.removeEventListener('oc:tour-action', countActivation);
+          renders = 0;
+
+          const working = agents.map(agent => agent.name === 'Plain'
+            ? { ...agent, act_state: 'work' } : agent);
+          document.dispatchEvent(new CustomEvent('oc:agents', { detail: { agents: working } }));
+          await settle();
+          const changedNode = svg.querySelector('[data-telemetry-node="Plain"]');
+          const changed = {
+            cls: changedNode.getAttribute('class'),
+            sameNode: changedNode === firstNode,
+            renders,
+          };
+          window.OrreryNetworkNode.render = realRender;
+          return { unchanged, changed, activations };
+        })()"""
+    )
+    assert result["unchanged"] == {"sameNode": True, "sameLabel": True, "renders": 0}
+    assert result["activations"] == 1
+    assert result["changed"]["cls"].endswith("act-work mini-agent")
+    assert result["changed"]["sameNode"] is True
+    assert result["changed"]["renders"] == 1

@@ -77,6 +77,18 @@ def test_header_controls_open_their_existing_surfaces(tour_browser):
     assert re.fullmatch(r'\d{2}:\d{2}:\d{2}', state['clock'])
 
 
+def test_network_button_opens_the_embedded_telemetry_in_network_view(tour_browser):
+    _, evaluate = tour_browser
+    query = evaluate("""(()=>{
+      document.getElementById('networkBtn').click();
+      const url = new URL(document.getElementById('networkFrame').getAttribute('src'), location.href);
+      return Object.fromEntries(url.searchParams);
+    })()""")
+    assert query['embed'] == '1'
+    assert query['view'] == 'net'
+
+
+
 @pytest.mark.parametrize('width', [280, 390, 680, 900, 901, 1101, 1440])
 def test_header_fits_with_four_providers_and_both_statuses(tour_browser, width):
     client, evaluate = tour_browser

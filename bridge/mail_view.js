@@ -67,6 +67,14 @@ function control(action,label,symbol){
 }
 function text(value){return value==null?'':String(value);}
 function E(value){return OC.esc(text(value));}
+/* Same initials rule as the Orrery avatars (orrery_view.js). */
+function initials(name){
+  name=String(name).trim();
+  const words=name.replace(/([A-Z])([A-Z][a-z])/g,'$1 $2')
+    .replace(/([a-z0-9])([A-Z])/g,'$1 $2').match(/[A-Za-z0-9]+/g)||[];
+  return words.length>=2?(words[0][0]+words[1][0]).toUpperCase()
+    :Array.from(name).slice(0,2).join('').toUpperCase()||'??';
+}
 function highImportance(value){return value==='high'||value==='urgent';}
 function threadKeyOf(value){return value==null||value===''?'':String(value);}
 
@@ -77,7 +85,7 @@ function normalizeRecipient(value){
   const recipient={name,kind:text(value.kind)||'to'};
   if(typeof value!=='object')return recipient;
   for(const key of ['party','party_key','qualified_name','machine_id','machine_name',
-    'machine_slug','machine_glyph','machine_glyph_id','isLocal']){
+    'machine_slug','machine_glyph','machine_glyph_id','machine_emoji','isLocal']){
     if(Object.hasOwn(value,key))recipient[key]=value[key];
   }
   return recipient;
@@ -356,7 +364,7 @@ function peerPartyLabel(party){
   }
   return {
     name:resolved.name,display:resolved.name,ariaLabel:resolved.name,
-    glyph:resolved.machine_glyph||'',machineName:resolved.machine_name||'',
+    glyph:resolved.machine_emoji||(String(resolved.machine_glyph_id||'').toLowerCase()==='emoji'?resolved.machine_glyph:'')||'',machineName:resolved.machine_name||'',
     showMachine:Boolean(resolved.machine_name),
   };
 }
@@ -857,8 +865,14 @@ function selectedRoute(){
   const route=assignmentRoute(drawer.assignment);
   return route.recipients.length?route:messageRoute(drawer.request);
 }
-function mountPortrait(slot,avatar){
-  slot.replaceChildren(...(avatar?[avatar.cloneNode(true)]:[]));
+function mountPortrait(slot,avatar,name){
+  if(!avatar){
+    slot.classList.add('mail-peer-initials');
+    slot.textContent=initials(name);
+    return;
+  }
+  slot.classList.remove('mail-peer-initials');
+  slot.replaceChildren(avatar.cloneNode(true));
 }
 function configureRemoteMailButton(button,name,party){
   button.type='button';
@@ -921,7 +935,7 @@ function paintPeerMarkup(host,markup){
     configurePeerIdentity(slot.parentElement,name);
     if(!peerAvatars.has(name))peerAvatars.set(name,OC.renderPeerAvatar(name));
     const avatar=peerAvatars.get(name);
-    if(avatar)mountPortrait(slot,avatar);
+    mountPortrait(slot,avatar,name);
   }
   return true;
 }
@@ -934,14 +948,24 @@ function refreshPeerAvatars(){
     for(const host of [mailEl,selectedGraph]){
       for(const slot of host.querySelectorAll(selector)){
         configurePeerIdentity(slot.parentElement,name);
-        if(avatar!==previous||avatar?.dataset.readerIdentity!==signature)mountPortrait(slot,avatar);
+        if(avatar!==previous||avatar?.dataset.readerIdentity!==signature)mountPortrait(slot,avatar,name);
       }
     }
   }
 }
 for(const host of [mailEl,selectedGraph]){
   host.addEventListener('error',event=>{
-    if(event.target.closest?.('.mail-peer-avatar')&&event.target.tagName==='IMG')event.target.style.display='none';
+    const img=event.target;
+    if(img?.closest?.('.mail-peer-avatar')&&img.tagName==='IMG'){
+      if(OC.handlePortraitError?.(img)){
+        event.stopPropagation();
+        return;
+      }
+      img.style.display='none';
+      img.hidden=true;
+      img.setAttribute('hidden','');
+      img.removeAttribute('src');
+    }
   },true);
 }
 function paintGraph(){
@@ -1009,6 +1033,7 @@ function paintPortrait(group){
   const previous=heading.firstElementChild;
   const avatar=name&&OC.renderPeerAvatar?.(name,previous===fallback?null:previous);
   const next=avatar||fallback;
+  if(!avatar&&name)fallback.textContent=initials(name);
   if(next!==previous){
     next.setAttribute('aria-hidden','true');
     previous.replaceWith(next);
@@ -1034,8 +1059,11 @@ function makeGroup(name,party=null){
   el.className='mail-assignee';
   const resolvedParty=peerEnabled()?peerPartyForName(name,party):null;
   const partyLabel=peerEnabled()?peerPartyLabel(resolvedParty):null;
+  const glyphHtml=partyLabel&&partyLabel.glyph
+    ?'<span class="mail-machine-glyph" aria-hidden="true">'+E(partyLabel.glyph)+'</span>'
+    :'';
   const qualified=partyLabel&&partyLabel.machineName?
-    '<span class="mail-machine-glyph" aria-hidden="true">'+E(partyLabel.glyph)+'</span>'+
+    glyphHtml+
     '<span class="mail-peer-name">'+E(name)+'</span>'+
     '<span class="mail-machine-name">'+E('('+partyLabel.machineName+')')+'</span>':
     '<span>'+E(name||'No direct recipient')+'</span>';
@@ -1496,10 +1524,13 @@ function peerHtml(name,fallback,title='',party=null){
   const delivery=title?' data-delivery="'+E(title)+'"':'';
   const remoteAttr=resolved&&peerEnabled()&&isRemotePeerParty(resolved)?' data-peer-remote="1"':'';
   if(label&&label.machineName){
+    const glyphHtml=label.glyph
+      ?'<span class="mail-machine-glyph" aria-hidden="true">'+E(label.glyph)+'</span>'
+      :'';
     return '<button type="button" class="mail-peer mail-peer-qualified"'+delivery+remoteAttr+
       ' data-party-key="'+E(peerPartyKeyOf(resolved)||name)+'" aria-label="'+E(label.ariaLabel)+'">'+
       '<span class="mail-peer-avatar" aria-hidden="true" data-mail-peer="'+avatarLabel+'"></span>'+
-      '<span class="mail-party"><span class="mail-machine-glyph" aria-hidden="true">'+E(label.glyph)+'</span>'+
+      '<span class="mail-party">'+glyphHtml+
       '<span class="mail-peer-name">'+avatarLabel+'</span>'+
       '<span class="mail-machine-name">'+E('('+label.machineName+')')+'</span></span></button>';
   }

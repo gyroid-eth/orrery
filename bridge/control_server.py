@@ -2424,6 +2424,8 @@ class TmuxControlBridge:
                     process = await foreground(before)
                     key = submission.steer_key(before, process, '')
                     if key is None:
+                        if diagnostics is not None:
+                            diagnostics['detail'] = submission.steer_unavailable(before, process, '')
                         return outcome('refused', 'steer-unavailable')
                     if before.hermes:
                         text = '/steer ' + text
@@ -2760,7 +2762,7 @@ class TmuxControlBridge:
                 raise TargetRefused('input_target_changed') from exc
 
         try:
-            validate_text(text)
+            validate_text(text, allow_newline=mode!='steer')
             if not now < deadline <= now + 5.01 or not current():
                 return 'refused'
             async with _deadline(deadline):

@@ -12,7 +12,7 @@ MAX_ITEMS=8
 MAX_TOTAL=131072
 MAIL_TOOLS=frozenset({'mcp__orrery_mail__send_message','mcp__orrery-mail__send_message',
     'mcp_orrery_mail_send_message','mcp__agentstack__send_message','mcp_agentstack_send_message'})
-HEADER=re.compile(r'\AORRERY Mail notification: message (?:#(?P<id>[0-9]+) )?from ([A-Za-z][A-Za-z0-9_-]{0,95}) \[(low|normal|high|urgent)\]: ')
+HEADER=re.compile(r'\AORRERY Mail notification: message (?:#(?P<id>[0-9]+) )?from ([A-Za-z][A-Za-z0-9_-]{0,95}(?:@[A-Za-z0-9][A-Za-z0-9._-]{0,63})?) \[(low|normal|high|urgent)\]: ')
 QUEUED_HEADER=re.compile(HEADER.pattern.removeprefix(r'\A'))
 PREVIEW_TRAILERS=(' Fetch inbox to read the rest.',
                   ' Call the ORRERY Mail fetch_inbox tool to read the rest.')

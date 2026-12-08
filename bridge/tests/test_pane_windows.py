@@ -253,7 +253,8 @@ def _function_body(name: str) -> str:
 def test_a_session_that_is_out_is_never_attached_again_by_the_cockpit():
     attach = _function_body("requestAttach")
     assert attach.index("if(!paneSessionAllowed(session))return false;") < attach.index("manualDetached.delete(session);")
-    assert "paneWindows.has(name)" in _function_body("jumpToSessionTarget").splitlines()[0]
+    jump = _function_body("jumpToSessionTarget")
+    assert "if(paneWindows.has(name))" in jump and jump.index("if(paneWindows.has(name))") < jump.index("resolveJump(")
     assert "paneWindows.has(session)" in _function_body("toggleSplitSession").splitlines()[0]
     allowed = _function_body("paneSessionAllowed")
     assert "soloSession?session===soloSession:!paneWindows.has(session)" in allowed
@@ -342,9 +343,10 @@ def test_selecting_an_outside_session_clears_the_previous_central_terminal(reade
     body = _function_body("jumpToSessionTarget")
     script = r"""
 let activeId='main-pane',pendingJump='old-jump',pendingJumpReader=false,splitVisible=true;
-let terminalLessAgent=null,paneWindowSelection=null,pendingStageSession=null;
+let terminalLessAgent=null,paneWindowSelection=null,pendingStageSession=null,activeRemoteSession=null;
 const paneWindows=new Map([['WindowAgent',{kind:'window'}]]);
 const scrName={closest(){return null;}},scrPath={},scrBadge={},promptTarget={textContent:'MainAgent'},promptAva={hidden:false};
+const scrMachine=null;
 const stageEmpty={style:{display:'none'}};
 let visible=['main-pane'],blurred=false,focused=[],messages=[];
 const document={activeElement:{blur(){blurred=true;}}};
@@ -354,6 +356,7 @@ function resetHead(){}
 function paintPaneHeading(){}
 function refreshHeaderStats(){}
 function refreshComposerVocabulary(){}
+function setPromptAvatar(){promptAva.hidden=true;}
 function focusPaneWindow(name){focused.push(name);}
 function postPaneMessage(message){messages.push(message);}
 function resolveJump(){throw Error('must not attach a session in another window');}
@@ -424,7 +427,7 @@ def _check_external_window_close(closed_session, expected):
     )
     script = r"""
 let activeId=null,pendingJump=null,splitVisible=false,focusedSplitSession=null;
-let paneWindowSelection='WindowAgent',pendingStageSession=null;
+let paneWindowSelection='WindowAgent',pendingStageSession=null,activeRemoteSession=null;
 const paneWindows=new Map([['WindowAgent',{}],['OtherWindow',{}]]);
 const availableSessions=new Set(['MainAgent']),manualDetached=new Set();
 const requestedSessions=new Set(),attachedSessions=new Set(),closedByBackend=new Set();

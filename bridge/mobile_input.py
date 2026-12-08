@@ -129,14 +129,19 @@ def snapshot_lines(lines, *, limit=MAX_PREVIEW_CAPTURE_BYTES):
     text=mask_terminal_text(text)
     return (text.split('\n') if kept else []),clipped,removed
 
-def validate_text(value):
+def validate_text(value, *, allow_newline=False):
     if not isinstance(value,str) or not value or not value.strip():
         raise InputRefused('input_text_invalid')
     try: raw=value.encode('utf-8',errors='strict')
     except UnicodeError: raise InputRefused('input_text_invalid') from None
     forbidden='\u2028\u2029\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069'
-    if (len(raw)>MAX_TEXT_BYTES or any(unicodedata.category(c) in {'Cc','Cs'} or c in forbidden for c in value)):
+    if len(raw)>MAX_TEXT_BYTES:
         raise InputRefused('input_text_invalid')
+    for c in value:
+        if c == '\n' and allow_newline:
+            continue
+        if unicodedata.category(c) in {'Cc','Cs'} or c in forbidden:
+            raise InputRefused('input_text_invalid')
     return raw
 
 @contextlib.asynccontextmanager
@@ -794,7 +799,7 @@ class InputCoordinator:
                     row['proof']=proof;row['expires']=self.clock()+30
                     return value
                 finally:self.previews.discard(preview_key)
-            validate_text(payload['text'])
+            validate_text(payload['text'], allow_newline=not steer and 'question' not in payload)
             answer=None
             if steer and (row.get('question') is not None or row.get('question_refresh') is not None):
                 raise InputRefused('input_target_changed')

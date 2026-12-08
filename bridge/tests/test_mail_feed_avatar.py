@@ -46,6 +46,8 @@ def test_roster_refresh_keeps_focused_assignment_and_drops_stale_portrait(cockpi
     assert js("document.activeElement===keptRequest&&keptGroup===groupFor('BuildNode')")
     assert js("keptGroup.querySelector('.conversation-avatar')") is None
     assert js("Boolean(keptGroup.querySelector('.mail-assignee-fallback'))")
+    assert js("keptGroup.querySelector('.mail-assignee-fallback').textContent") == 'BN'
+    assert js("""document.querySelector('#mail .mail-requester [data-mail-peer="BuildNode"]')?.textContent""") == 'BN'
 
 
 @pytest.mark.parametrize('reduced', [False, True])
@@ -121,6 +123,11 @@ def test_mini_comets_show_arrival_ripples_and_subjects_for_each_recipient(cockpi
         {'name': 'prefers-reduced-motion', 'value': 'reduce'},
     ])
     wait("Boolean(window.OrreryRail&&document.querySelector('#mail .mailcards'))")
+    # This test measures the old 100% ring/ripple geometry; pin it explicitly.
+    js("""(()=>{
+      const input=document.querySelector('#miniGraphAppearance input[data-appearance="nodeSize"]');
+      input.value='100';input.dispatchEvent(new Event('input',{bubbles:true}));
+    })()""")
     stable_roster(js)
     js("""(()=>{
       Object.defineProperty(document,'hidden',{value:false});
@@ -223,6 +230,7 @@ def test_mini_comets_show_arrival_ripples_and_subjects_for_each_recipient(cockpi
     wait('arrivalCaptions().length===0')
     assert js("""['FirstRecipient','SecondRecipient'].every(name=>document.querySelector(
       '#orrery [data-agent='+name+'] .orrery-caption-role').textContent==='Original role')""")
+    js("document.querySelector('.mini-appearance-reset').click()")
 
 
 def test_mini_graph_starts_hidden_when_the_saved_preference_is_off(cockpit):
@@ -262,6 +270,29 @@ def test_recipient_portraits_work_with_reader_off(cockpit):
     assert js("Boolean(groupFor('AuditNode').querySelector('.conversation-avatar'))")
     assert not js("conversationEnabled.checked")
     assert not js("[...document.querySelectorAll('link')].some(l=>l.getAttribute('href')==='conversation_view.css')")
+
+
+def test_unlisted_sender_uses_initials_and_roster_portraits_stay(cockpit):
+    js, _ = prepare(cockpit)
+    state = js("""(() => {
+      const build=groupFor('BuildNode'),external=groupFor('ExternalNode');
+      const sender=build.querySelector('.mail-requester [data-mail-peer="LaunchNode"]');
+      const listed=build.querySelector('.mail-requester [data-mail-peer="BuildNode"]');
+      const unlisted=external.querySelector('.mail-requester [data-mail-peer="ExternalNode"]');
+      return {
+        sender:[sender?.textContent,sender?.classList.contains('mail-peer-initials')],
+        listed:[Boolean(listed?.querySelector('.conversation-avatar')),
+          listed?.classList.contains('mail-peer-initials')],
+        recipient:[unlisted?.textContent,unlisted?.classList.contains('mail-peer-initials')],
+        fallback:external.querySelector('.mail-assignee-fallback')?.textContent,
+      };
+    })()""")
+    assert state == {
+        'sender': ['LN', True],
+        'listed': [True, False],
+        'recipient': ['EN', True],
+        'fallback': 'EN',
+    }
 
 
 def test_route_portraits_follow_the_roster_in_both_views_and_detail(cockpit):

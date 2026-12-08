@@ -25,10 +25,7 @@
   });
 
   var CLOUD_STYLES = Object.freeze([
-    { value: 'soft-hull', label: 'Soft hull (default)' },
-    { value: 'orbit-ring', label: 'Orbit ring' },
-    { value: 'tinted-band', label: 'Tinted band' },
-    { value: 'dashed-contour', label: 'Dashed contour' },
+    { value: 'soft-hull', label: 'Soft nebula' },
   ]);
 
   var MENTION_STYLES = Object.freeze([
@@ -273,6 +270,7 @@
       machine_slug: machine.slug,
       machine_glyph: machine.glyph,
       machine_glyph_id: machine.glyph_id,
+      machine_emoji: machine.emoji ? String(machine.emoji) : '',
       machine_pattern_id: machine.pattern_id,
       isLocal: isLocal,
       shareable: Boolean(machine.shareable),
@@ -418,6 +416,7 @@
         machine_slug: a.machine_slug,
         machine_glyph: a.machine_glyph,
         machine_glyph_id: a.machine_glyph_id,
+        machine_emoji: a.machine_emoji,
         isLocal: a.isLocal,
       };
     }
@@ -788,7 +787,7 @@
     var storage = opts.storage;
     return {
       enabled: isEnabled(opts),
-      cloudStyle: validChoice(CLOUD_STYLES, readStorage(STORAGE_KEYS.cloudStyle, storage), DEFAULTS.cloudStyle),
+      cloudStyle: DEFAULTS.cloudStyle,
       mentionStyle: validChoice(MENTION_STYLES, readStorage(STORAGE_KEYS.mentionStyle, storage), DEFAULTS.mentionStyle),
       localBadge: validChoice(LOCAL_BADGE_POLICIES, readStorage(STORAGE_KEYS.localBadge, storage), DEFAULTS.localBadge),
       phoneGraph: validChoice(PHONE_GRAPH_MODES, readStorage(STORAGE_KEYS.phoneGraph, storage), DEFAULTS.phoneGraph),
@@ -857,8 +856,9 @@
     var name = String((agent && agent.name) || '');
     var machineName = String((agent && agent.machine_name) || (agent && agent.isLocal === false ? 'Remote' : 'Studio'));
     var machineSlug = String((agent && agent.machine_slug) || machineName.toLowerCase());
-    var glyph = String((agent && agent.machine_glyph) || (agent && agent.isLocal === false ? '\u25B2' : '\u25C6'));
-    var glyphId = String((agent && agent.machine_glyph_id) || (agent && agent.isLocal === false ? 'triangle' : 'diamond'));
+    var glyphId = String((agent && agent.machine_glyph_id) || '');
+    var glyph = String((agent && (agent.machine_emoji || (glyphId.toLowerCase() === 'emoji' ? agent.machine_glyph : ''))) || '');
+    glyphId = glyph ? 'emoji' : (glyphId || (agent && agent.isLocal === false ? 'triangle' : 'diamond'));
     var remote = isRemoteParty(agent);
     var collision = typeof opts.collision === 'boolean'
       ? opts.collision
@@ -866,7 +866,7 @@
     var policy = opts.localBadge || DEFAULTS.localBadge;
     var showMachine = remote || collision || policy === 'always';
     var qualified = name + '@' + machineSlug;
-    var display = showMachine ? (glyph + ' ' + name + ' (' + machineName + ')') : name;
+    var display = showMachine ? ((glyph ? glyph + ' ' : '') + name + ' (' + machineName + ')') : name;
     var ariaLabel = name + ' on ' + machineName + (remote ? ', remote machine' : ', this machine');
     return {
       name: name,
@@ -975,6 +975,9 @@
   // Mutable in-memory synthetic store (resettable, strictly isolated from live backend).
   var syntheticStore = null;
   var syntheticCounter = 100;
+  var liveStore = null;
+  var liveStoreSignature = '';
+  var liveOnly = false;
 
   function ensureStore(){
     if(!syntheticStore){
@@ -984,6 +987,107 @@
       syntheticStore = { machines: machines, agents: agents, messages: messages };
     }
     return syntheticStore;
+  }
+
+  function normalizeLiveSnapshot(snap){
+    var machines = clone(snap.machines).filter(function(m){ return m && typeof m === 'object'; });
+    var machinesById = Object.create(null);
+    for(var i = 0; i < machines.length; i++){
+      var m = machines[i];
+      if(!m.id && m.mail_instance_id) m.id = String(m.mail_instance_id);
+      if(!m.mail_instance_id && m.id) m.mail_instance_id = String(m.id);
+      m.synthetic = false;
+      if(m.id) machinesById[m.id] = m;
+    }
+    var rawAgents = Array.isArray(snap.agents) ? clone(snap.agents) : [];
+    var agents = [];
+    for(var j = 0; j < rawAgents.length; j++){
+      var a = rawAgents[j];
+      if(!a || typeof a !== 'object') continue;
+      if(!a.machine_id && a.mail_instance_id) a.machine_id = String(a.mail_instance_id);
+      if(!a.mail_instance_id && a.machine_id) a.mail_instance_id = String(a.machine_id);
+      if(!a.party && a.mail_instance_id && a.agent_id != null){
+        a.party = makeParty(a.mail_instance_id, a.agent_id);
+      }
+      if(!a.party_key){
+        var key = partyKey(a);
+        if(key) a.party_key = key;
+      }
+      var machine = machinesById[a.machine_id || a.mail_instance_id];
+      if(machine){
+        if(!a.machine_name) a.machine_name = machine.name;
+        if(!a.machine_slug) a.machine_slug = machine.slug;
+        if(!a.machine_glyph) a.machine_glyph = machine.glyph;
+        if(!a.machine_glyph_id) a.machine_glyph_id = machine.glyph_id;
+        if(a.machine_emoji == null) a.machine_emoji = machine.emoji ? String(machine.emoji) : '';
+        if(!a.machine_pattern_id) a.machine_pattern_id = machine.pattern_id;
+        if(typeof a.isLocal !== 'boolean') a.isLocal = Boolean(machine.isLocal);
+        if(typeof a.shareable !== 'boolean') a.shareable = machine.shareable !== false;
+      }
+      var role = String((a.annot && a.annot.role) || a.role || '').trim();
+      if(role){
+        if(!a.role) a.role = role;
+        if(!a.annot || typeof a.annot !== 'object') a.annot = { role: role };
+        else if(!a.annot.role) a.annot.role = role;
+      }
+      a.synthetic = false;
+      agents.push(a);
+    }
+    var rawMessages = Array.isArray(snap.messages) ? clone(snap.messages) : [];
+    var messages = [];
+    for(var n = 0; n < rawMessages.length; n++){
+      var msg = rawMessages[n];
+      if(!msg || typeof msg !== 'object') continue;
+      msg.synthetic = false;
+      messages.push(msg);
+    }
+    return { machines: machines, agents: agents, messages: messages };
+  }
+
+  function setLiveSnapshot(snap){
+    if(!snap || typeof snap !== 'object' || !Array.isArray(snap.machines) || snap.machines.length === 0){
+      return false;
+    }
+    var normalized = normalizeLiveSnapshot(snap);
+    if(!normalized.machines.length) return false;
+    var nextSignature = JSON.stringify(normalized);
+    if(liveStore && liveStoreSignature === nextSignature){
+      return false;
+    }
+    liveStore = normalized;
+    liveStoreSignature = nextSignature;
+    if(isEnabled()){
+      announce('oc:peer-preview-data', { snapshot: buildSnapshot(false), reason: 'live_snapshot' });
+    }
+    return true;
+  }
+
+  function clearLiveSnapshot(){
+    if(!liveStore) return false;
+    liveStore = null;
+    liveStoreSignature = '';
+    if(isEnabled()){
+      announce('oc:peer-preview-data', { snapshot: buildSnapshot(false), reason: 'live_cleared' });
+    }
+    return true;
+  }
+
+  function isLiveMode(){
+    return Boolean(liveStore);
+  }
+
+  function setLiveOnly(on){
+    var next = Boolean(on);
+    if(liveOnly === next) return false;
+    liveOnly = next;
+    if(isEnabled()){
+      announce('oc:peer-preview-data', { snapshot: buildSnapshot(false), reason: 'live_only' });
+    }
+    return true;
+  }
+
+  function isLiveOnly(){
+    return liveOnly;
   }
 
   function resetSyntheticState(){
@@ -1022,16 +1126,18 @@
   }
 
   function buildSnapshot(includeHidden){
-    var store = ensureStore();
+    if(liveOnly && !liveStore) return null;
+    var isLive = Boolean(liveStore);
+    var store = isLive ? liveStore : ensureStore();
     var allMachines = clone(store.machines);
     var allAgents = clone(store.agents);
     var allMessages = clone(store.messages);
-    var visibleMachines = allMachines.filter(function(m){ return m.shareable !== false; });
-    var visibleAgents = allAgents.filter(function(a){ return a.shareable !== false; });
-    var visibleMessages = allMessages.filter(function(m){ return m.shareable !== false; });
+    var visibleMachines = allMachines.filter(function(m){ return m && m.shareable !== false; });
+    var visibleAgents = allAgents.filter(function(a){ return a && a.shareable !== false; });
+    var visibleMessages = allMessages.filter(function(m){ return m && m.shareable !== false; });
     var out = {
       version: SCHEMA_VERSION,
-      synthetic: true,
+      synthetic: !isLive,
       machines: includeHidden ? allMachines : visibleMachines,
       agents: includeHidden ? allAgents : visibleAgents,
       messages: includeHidden ? allMessages : visibleMessages,
@@ -1257,7 +1363,7 @@
     var masterCopy = createEl(doc, 'span', 'settings-toggle-copy');
     masterCopy.append(
       createEl(doc, 'span', 'settings-row-name', 'Multi-machine UI preview'),
-      createEl(doc, 'span', 'settings-help', 'Experimental synthetic dataset for cross-machine Mail, Graph, and recipient labels. Off by default. Shows synthetic agents only; nothing is sent to other machines.')
+      createEl(doc, 'span', 'settings-help', 'Show connected peer machines and agents across the network graph, roster, and Mail. Off by default. Uses live peer rosters when Peer Mail is configured.')
     );
     var sw = createEl(doc, 'span', 'settings-switch');
     var masterInput = doc.createElement('input');
@@ -1270,13 +1376,6 @@
     masterLabel.append(masterCopy, sw);
     masterRow.append(masterLabel);
 
-    var cloudRow = makeSelectRow(
-      'peerCloudStyleSelect',
-      'cloudStyle',
-      'Machine boundary style',
-      'Experimental Mini Graph machine grouping boundary.',
-      CLOUD_STYLES
-    );
     var mentionRow = makeSelectRow(
       'peerMentionStyleSelect',
       'mentionStyle',
@@ -1301,7 +1400,6 @@
 
     container.replaceChildren(
       masterRow,
-      cloudRow.row,
       mentionRow.row,
       localBadgeRow.row,
       phoneGraphRow.row
@@ -1310,11 +1408,10 @@
     function sync(){
       var prefs = getPreferences();
       masterInput.checked = prefs.enabled;
-      cloudRow.select.value = prefs.cloudStyle;
       mentionRow.select.value = prefs.mentionStyle;
       localBadgeRow.select.value = prefs.localBadge;
       phoneGraphRow.select.value = prefs.phoneGraph;
-      var variantRows = [cloudRow, mentionRow, localBadgeRow, phoneGraphRow];
+      var variantRows = [mentionRow, localBadgeRow, phoneGraphRow];
       for(var i = 0; i < variantRows.length; i++){
         variantRows[i].select.disabled = !prefs.enabled;
         variantRows[i].row.hidden = !prefs.enabled;
@@ -1349,7 +1446,7 @@
     var copy = createEl(doc, 'span', 'settings-toggle-copy');
     copy.append(
       createEl(doc, 'span', 'settings-row-name', 'Multi-machine preview on phone'),
-      createEl(doc, 'span', 'settings-help', 'Uses the same synthetic multi-machine dataset and experimental preferences on phone layouts.')
+      createEl(doc, 'span', 'settings-help', 'Uses the same live multi-machine view and experimental preferences on phone layouts.')
     );
     var sw = createEl(doc, 'span', 'settings-switch');
     var input = doc.createElement('input');
@@ -1406,6 +1503,11 @@
     rawFixture: rawFixture,
     applySyntheticAction: applySyntheticAction,
     resetSyntheticState: resetSyntheticState,
+    setLiveSnapshot: setLiveSnapshot,
+    clearLiveSnapshot: clearLiveSnapshot,
+    isLiveMode: isLiveMode,
+    setLiveOnly: setLiveOnly,
+    isLiveOnly: isLiveOnly,
     mountSettingsControls: mountSettingsControls,
     mountPhoneToggle: mountPhoneToggle,
   });

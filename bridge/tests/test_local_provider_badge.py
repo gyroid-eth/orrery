@@ -66,8 +66,7 @@ def test_light_graph_uses_original_logo_artwork_and_readable_seats(tour_browser)
       function measure(theme){
         OrreryColorTheme.setPreference(theme);
         return ['#orrery','.planetarium-svg'].map(selector=>{
-          const badges=[...document.querySelectorAll(selector+' .mini-provider-badge')];
-          const badge=name=>badges.find(el=>el.parentElement.dataset.agent===name);
+          const badge=name=>document.querySelector(selector+' [data-agent="'+name+'"] .mini-provider-badge');
           const seat=name=>getComputedStyle(badge(name).querySelector('.mini-provider-seat')).fill;
           const fallback=getComputedStyle(badge('Badge3').querySelector('text')).fill;
           const filter=name=>getComputedStyle(badge(name).querySelector('image')).filter;

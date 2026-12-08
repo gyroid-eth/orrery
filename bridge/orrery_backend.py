@@ -315,7 +315,67 @@ PROXY_ROUTES = {
     "/telemetry/spawn-workspace": ("/api/spawn-workspace", ("provider", "dir")),
     "/telemetry/suggest-name": ("/api/suggest-name", ("scientist", "choices")),
     "/telemetry/spawn-status": ("/api/spawn-status", ("name", "attempt_id", "mail_instance_id", "mail_agent_id")),
+    "/telemetry/peer-snapshot": ("/api/peer-snapshot", ()),
 }
+PEER_RELAY_PREFIX = "/telemetry/peer-relay/"
+PEER_RELAY_MACHINE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
+PEER_RELAY_MAX_POST_BYTES = 12 * 1024 * 1024
+PEER_RELAY_TIMEOUT_SECONDS = 35
+# A launch runs the remote readiness checks; only the spawn POST waits longer.
+PEER_RELAY_SPAWN_TIMEOUT_SECONDS = 100
+PEER_RELAY_GET_TAILS = frozenset({
+    "view/history",
+    "view/conversation",
+    "view/conversation/preview",
+    "view/conversation/document-media",
+    "view/conversation/diff",
+    "view/conversation/detail",
+    "view/terminal",
+    "view/portrait",
+    "view/snapshot",
+    "reader-pane",
+    "view/spawn",
+    "view/spawn/dirs",
+    "view/spawn/dir-search",
+    "view/spawn/status",
+})
+PEER_RELAY_POST_TAILS = frozenset({
+    "view/conversation/document",
+    "view/terminal/capability",
+    "view/terminal/targets",
+    "view/terminal/preview",
+    "view/terminal/prepare",
+    "view/terminal/commit",
+    "view/terminal/steer",
+    "view/terminal/file",
+    "view/terminal/image",
+    "view/terminal/cancel",
+    "view/terminal/status",
+    "view/terminal/keys",
+    "view/terminal/interrupt",
+    "view/terminal/approve",
+    "view/terminal/deny",
+    "view/spawn",
+})
+
+
+def peer_relay_timeout(method: str, tail: str) -> int:
+    """Only a spawn POST gets the launch-length wait."""
+    return (
+        PEER_RELAY_SPAWN_TIMEOUT_SECONDS
+        if method == "POST" and tail == "view/spawn"
+        else PEER_RELAY_TIMEOUT_SECONDS
+    )
+
+
+TELEMETRY_STATIC_FILES = frozenset({
+    "network_core.js",
+    "network_node.js",
+    "local_model_makers.js",
+    "network_graph.css",
+})
+TELEMETRY_STATIC_TIMEOUT = 5.0
+PEER_STYLE_MAX_POST_BYTES = 4096
 
 
 _ANNOTATIONS_CACHE_SECONDS = 4.5
@@ -785,6 +845,25 @@ async def backend_restart_guard(request: web.Request) -> web.Response:
     return web.json_response({"state": "drained", "token": activity.drain_token})
 
 
+def _cutover_maintenance_active() -> bool:
+    """Return True when the B4 cutover maintenance sentinel file is active."""
+    home = Path(os.path.expanduser(os.environ.get("AGENTSTACK_HOME") or "~/.agentstack"))
+    runtime_dir = home / "runtime"
+    sentinel = runtime_dir / "cutover-maintenance.json"
+    try:
+        if home.is_symlink() or runtime_dir.is_symlink():
+            return False
+        st = os.lstat(sentinel)
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode) or st.st_size > 16384:
+            return False
+        fd = os.open(sentinel, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(fd, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError, TypeError):
+        return False
+    return isinstance(data, dict) and data.get("active") is True
+
+
 @web.middleware
 async def track_backend_writes(request: web.Request, handler):
     activity = request.app[BACKEND_ACTIVITY_KEY]
@@ -792,6 +871,12 @@ async def track_backend_writes(request: web.Request, handler):
         return await handler(request)
     if activity.draining:
         return web.json_response({"ok": False, "error": "Backend is updating. Try again shortly."}, status=503)
+    if _cutover_maintenance_active():
+        return web.json_response(
+            {"ok": False, "error": "Scope cutover maintenance in progress. Try again shortly."},
+            status=503,
+            headers={"Retry-After": "5"},
+        )
     operation = {"/api/exit": "exit", "/api/jump": "restart",
                  "/telemetry/session-action": "permission restart"}.get(request.path, "cockpit write")
     with activity.track(operation):
@@ -860,6 +945,54 @@ PREFS_MAX_VALUE = 16 * 1024
 PREFS_MAX_KEYS = 200
 MAIL_LAYOUT_VERSION_KEY = "oc-mail-layout-v1"
 MINI_NETWORK_DEFAULT_VERSION_KEY = "oc-mini-network-default-v1"
+MINI_DEFAULTS_VERSION_KEY = "oc-mini-defaults-migrated"
+MINI_DEFAULTS_VERSION = "2026-12-07"
+MINI_APPEARANCE_KEY = "oc-mini-appearance-v1"
+MINI_PHYSICS_KEY = "oc-telemetry-netparams"
+# Mirrors MINI_APPEARANCE_RANGES in orrery_view.js and
+# TELEMETRY_MINI_PHYSICS_DEFAULTS in cockpit.html.
+OLD_MINI_APPEARANCE_DEFAULTS = {
+    "haloWidth": 7, "haloOpacity": 12, "coreWidth": 1, "opacityFloor": 50,
+    "nodeSize": 100, "nameSize": 9, "ringGap": 4,
+}
+NEW_MINI_APPEARANCE_DEFAULTS = {
+    "haloWidth": 7, "haloOpacity": 26, "coreWidth": 0.5, "opacityFloor": 56,
+    "nodeSize": 135, "nameSize": 11, "ringGap": 0,
+}
+OLD_MINI_PHYSICS_DEFAULTS = {
+    "NSIZE": 13, "L": 110, "LWMUL": 1, "KR": 2600, "GR": 0.012, "KS": 0.012,
+    "FRAME": 0.25, "MGAP": 72, "MREPEL": 0.008, "MCOHESION": 0.14,
+    "XLEN": 1.6, "XSPRING": 0.25,
+}
+NEW_MINI_PHYSICS_DEFAULTS = {
+    "NSIZE": 18, "L": 205, "LWMUL": 0.9, "KR": 8000, "GR": 0.043, "KS": 0,
+    "FRAME": 0.3, "MGAP": 0, "MREPEL": 0, "MCOHESION": 0.02,
+    "XLEN": 1.3, "XSPRING": 0.15,
+}
+
+
+def _migrate_saved_defaults(
+    raw: str, old_defaults: dict[str, float], new_defaults: dict[str, float],
+) -> str:
+    """Replace saved values that still equal the old defaults; keep the rest."""
+    try:
+        saved = json.loads(raw)
+    except (TypeError, ValueError):
+        return raw
+    if not isinstance(saved, dict):
+        return raw
+    changed = False
+    for key, old_value in old_defaults.items():
+        if key not in saved or isinstance(saved[key], bool):
+            continue
+        try:
+            matches = float(saved[key]) == float(old_value)
+        except (TypeError, ValueError):
+            matches = False
+        if matches:
+            saved[key] = new_defaults[key]
+            changed = True
+    return json.dumps(saved, separators=(",", ":")) if changed else raw
 
 
 def prefs_key_ok(key: object) -> bool:
@@ -934,7 +1067,27 @@ def migrate_prefs(prefs: dict[str, str]) -> dict[str, str]:
             MAIL_LAYOUT_VERSION_KEY: "1",
         }
     if prefs.get(MINI_NETWORK_DEFAULT_VERSION_KEY) != "1":
-        prefs = {**prefs, "oc-mini-view": "network", MINI_NETWORK_DEFAULT_VERSION_KEY: "1"}
+        # The old orrery->network rewrite is retired. Many upgrades carry the
+        # old network default without choosing it, so the migration below moves
+        # that value to Telemetry once; Hierarchy choices are kept.
+        prefs = {**prefs, MINI_NETWORK_DEFAULT_VERSION_KEY: "1"}
+    if prefs.get(MINI_DEFAULTS_VERSION_KEY) != MINI_DEFAULTS_VERSION:
+        migrated = dict(prefs)
+        # The physics key is local-only in the current prefs whitelist; the
+        # client migrates it too. Keep it here so a whitelist change is safe.
+        for key, old_defaults, new_defaults in (
+            (MINI_APPEARANCE_KEY, OLD_MINI_APPEARANCE_DEFAULTS, NEW_MINI_APPEARANCE_DEFAULTS),
+            (MINI_PHYSICS_KEY, OLD_MINI_PHYSICS_DEFAULTS, NEW_MINI_PHYSICS_DEFAULTS),
+        ):
+            raw = migrated.get(key)
+            if isinstance(raw, str):
+                replaced = _migrate_saved_defaults(raw, old_defaults, new_defaults)
+                if replaced != raw:
+                    migrated[key] = replaced
+        if migrated.get("oc-mini-view") == "network":
+            migrated["oc-mini-view"] = "telemetry"
+        migrated[MINI_DEFAULTS_VERSION_KEY] = MINI_DEFAULTS_VERSION
+        prefs = migrated
     return prefs
 
 
@@ -2119,14 +2272,20 @@ class SessionBridgeManager:
                     status = 'refused'
                     diagnostics['reason'] = 'target-unavailable'
             reason = None
+            detail = None
             if submit:
                 reason = None if status == 'accepted' else diagnostics.get('reason') or status
-                log_agent_action(message_type, session, status, reason)
+                candidate = diagnostics.get('detail')
+                detail = candidate if isinstance(candidate, str) and re.fullmatch(r'[a-z][a-z-]{0,31}', candidate) else None
+                log_agent_action(message_type, session, status,
+                                 reason + ':' + detail if isinstance(reason, str) and detail else reason)
             ack_payload = dict(type='input-ack', id=ack, paneId=pane_id, status=status)
             # A refusal without its reason reads as silence in the cockpit; the
             # operator needs the same reason the log keeps.
             if reason and isinstance(reason, str):
                 ack_payload['reason'] = reason[:64]
+            if detail:
+                ack_payload['detail'] = detail
             if receipts is not None:
                 receipts[ack] = fingerprint, ack_payload
             await peer.send_json(ack_payload)
@@ -2345,7 +2504,7 @@ async def send_error(
 # that overlap slow each other down). These pollers keep only in-flight work.
 CATALOG_PROXY_TIMEOUT = 20.0
 ACTION_ROSTER_PROXY_TIMEOUT = 12.0
-COALESCED_ROUTES = frozenset({"/telemetry/agents", "/telemetry/graph", "/telemetry/messages"})
+COALESCED_ROUTES = frozenset({"/telemetry/agents", "/telemetry/graph", "/telemetry/messages", "/telemetry/peer-snapshot"})
 
 
 async def fetch_proxied(
@@ -2637,7 +2796,9 @@ async def proxy_dashboard(request: web.Request) -> web.Response:
         elif request.path in COALESCED_ROUTES:
             task = shared_fetch(request.app[PROXY_INFLIGHT_KEY], http_session, request.path, url,
                                 request.app[TMUX_BIN_KEY],
-                                timeout=ACTION_ROSTER_PROXY_TIMEOUT if action_check else None,
+                                timeout=(ACTION_ROSTER_PROXY_TIMEOUT
+                                         if (action_check or request.path == "/telemetry/peer-snapshot")
+                                         else None),
                                 poll_generation=poll_generation)
             body, status, content_type = await asyncio.shield(task)
         else:
@@ -2685,6 +2846,50 @@ async def proxy_dashboard(request: web.Request) -> web.Response:
         return web.json_response(
             {"error": "dashboard offline"},
             status=502,
+        )
+
+
+async def proxy_telemetry_static(request: web.Request) -> web.Response:
+    """Proxy strictly allowlisted telemetry dashboard scripts with zero local copies."""
+    name = request.match_info.get("name", "")
+    raw_path = request.raw_path.split("?", 1)[0]
+    if name not in TELEMETRY_STATIC_FILES or raw_path != f"/telemetry/static/{name}":
+        return web.Response(status=404, text="Not found", headers={"Cache-Control": "no-store"})
+    http_session = request.app[HTTP_SESSION_KEY]
+    url = f"{DASHBOARD_URL}/{name}"
+    try:
+        async with http_session.get(
+            url,
+            timeout=ClientTimeout(total=TELEMETRY_STATIC_TIMEOUT),
+            allow_redirects=False,
+        ) as response:
+            payload = await response.read()
+            if response.status != 200:
+                return web.Response(
+                    status=response.status,
+                    text="Not found",
+                    headers={"Cache-Control": "no-store"},
+                )
+            content_type = "text/css; charset=utf-8" if name.endswith(".css") else "application/javascript; charset=utf-8"
+            return web.Response(
+                body=payload,
+                status=200,
+                headers={
+                    "Content-Type": content_type,
+                    "Cache-Control": "no-cache",
+                },
+            )
+    except asyncio.TimeoutError:
+        return web.json_response(
+            {"error": "dashboard slow"},
+            status=502,
+            headers={"Cache-Control": "no-store"},
+        )
+    except (ClientError, OSError):
+        return web.json_response(
+            {"error": "dashboard offline"},
+            status=502,
+            headers={"Cache-Control": "no-store"},
         )
 
 
@@ -3755,6 +3960,63 @@ async def proxy_browser_prefs(request: web.Request) -> web.Response:
     return result
 
 
+async def proxy_peer_style(request: web.Request) -> web.Response:
+    """Proxy GET/POST /telemetry/peer-style to dashboard /api/peer-style (bounded <= 4 KiB)."""
+    if not request_from_own_page(request, strict_same_origin=True):
+        return web.json_response({"ok": False, "error": "request_denied"}, status=403)
+    if request.method not in {"GET", "POST"}:
+        raise web.HTTPMethodNotAllowed(request.method, {"GET", "POST"})
+    parsed_dash = urllib.parse.urlsplit(DASHBOARD_URL)
+    if not parsed_dash.scheme or not parsed_dash.netloc:
+        return web.json_response({"ok": False, "error": "dashboard_unavailable"}, status=503)
+    headers: dict[str, str] = {
+        "Origin": f"{parsed_dash.scheme}://{parsed_dash.netloc}",
+        "Cache-Control": "no-store",
+    }
+    body: bytes | None = None
+    if request.method == "POST":
+        if request.content_type != "application/json":
+            return web.json_response({"ok": False, "error": "json_required"}, status=415)
+        if request.content_length is not None and request.content_length > PEER_STYLE_MAX_POST_BYTES:
+            return web.json_response({"ok": False, "error": "payload_too_large"}, status=413)
+        buf = bytearray()
+        async for chunk in request.content.iter_chunked(1024):
+            buf.extend(chunk)
+            if len(buf) > PEER_STYLE_MAX_POST_BYTES:
+                return web.json_response({"ok": False, "error": "payload_too_large"}, status=413)
+        body = bytes(buf)
+        try:
+            parsed = json.loads(body.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+        if not isinstance(parsed, dict):
+            return web.json_response({"ok": False, "error": "JSON body must be an object"}, status=400)
+        headers["Content-Type"] = "application/json"
+    http_session = request.app[HTTP_SESSION_KEY]
+    try:
+        async with http_session.request(
+            request.method,
+            f"{DASHBOARD_URL}/api/peer-style",
+            data=body,
+            headers=headers,
+            allow_redirects=False,
+            timeout=ClientTimeout(total=TELEMETRY_STATIC_TIMEOUT),
+        ) as response:
+            payload = await response.read()
+            return web.Response(
+                body=payload,
+                status=response.status,
+                headers={
+                    "Content-Type": response.headers.get("Content-Type", "application/json; charset=utf-8"),
+                    "Cache-Control": "no-store",
+                },
+            )
+    except asyncio.TimeoutError:
+        return web.json_response({"ok": False, "error": "dashboard slow"}, status=503)
+    except (ClientError, OSError):
+        return web.json_response({"ok": False, "error": "dashboard offline"}, status=502)
+
+
 def log_agent_action(action, recipient, status, reason):
     name = recipient if isinstance(recipient, str) and re.fullmatch(r'[A-Za-z0-9_.-]{1,128}', recipient) else None
     record = {'operation': action, 'recipient': name, 'status': status,
@@ -3910,6 +4172,122 @@ async def _forward_dashboard_request(request, upstream, body, headers, *, target
                 status=502,
             )
         return web.json_response({"error": "dashboard offline"}, status=502)
+
+
+def _validate_peer_relay_target(request: web.Request) -> tuple[str, str] | None:
+    raw_path = request.raw_path.split("?", 1)[0]
+    if not raw_path.startswith(PEER_RELAY_PREFIX):
+        return None
+    rest = raw_path[len(PEER_RELAY_PREFIX):]
+    if (
+        not rest
+        or ".." in rest
+        or "%2e" in rest.lower()
+        or "//" in rest
+        or "\\" in rest
+        or "%" in rest
+        or any(ord(ch) < 32 or ord(ch) == 127 for ch in rest)
+    ):
+        return None
+    parts = rest.split("/", 1)
+    if len(parts) != 2:
+        return None
+    machine, tail = parts
+    if not PEER_RELAY_MACHINE_RE.fullmatch(machine):
+        return None
+    if request.method in {"GET", "HEAD"}:
+        if tail not in PEER_RELAY_GET_TAILS:
+            return None
+    elif request.method == "POST":
+        if tail not in PEER_RELAY_POST_TAILS:
+            return None
+    else:
+        return None
+    if request.match_info.get("machine") != machine or request.match_info.get("tail") != tail:
+        return None
+    return machine, tail
+
+
+async def proxy_peer_relay(request: web.Request) -> web.Response:
+    """Strictly allowlisted proxy from cockpit to dashboard /api/peer-relay."""
+    target = _validate_peer_relay_target(request)
+    if target is None:
+        return web.json_response({"ok": False, "error": "not_found"}, status=404)
+    machine, tail = target
+    parsed_dash = urllib.parse.urlsplit(DASHBOARD_URL)
+    if not parsed_dash.scheme or not parsed_dash.netloc:
+        return web.json_response({"ok": False, "error": "dashboard_unavailable"}, status=503)
+
+    raw_qs = request.url.raw_query_string
+    upstream_raw = f"{DASHBOARD_URL}/api/peer-relay/{machine}/{tail}"
+    if raw_qs:
+        upstream_raw += f"?{raw_qs}"
+    try:
+        upstream = URL(upstream_raw, encoded=True)
+    except ValueError:
+        return web.json_response({"ok": False, "error": "invalid_query"}, status=400)
+
+    body: bytes | None = None
+    if request.method == "POST":
+        if request.content_length is not None and request.content_length > PEER_RELAY_MAX_POST_BYTES:
+            return web.json_response({"ok": False, "error": "payload_too_large"}, status=413)
+        buf = bytearray()
+        async for chunk in request.content.iter_chunked(65536):
+            buf.extend(chunk)
+            if len(buf) > PEER_RELAY_MAX_POST_BYTES:
+                return web.json_response({"ok": False, "error": "payload_too_large"}, status=413)
+        body = bytes(buf)
+
+    headers: dict[str, str] = {
+        "Origin": f"{parsed_dash.scheme}://{parsed_dash.netloc}",
+    }
+    for header_name in (
+        "Content-Type",
+        "Range",
+        "X-Orrery-Steer",
+        "X-ORRERY-Mobile-Steer",
+        "X-ORRERY-Attachment-Label",
+        "X-ORRERY-Mobile-Contract",
+    ):
+        value = request.headers.get(header_name)
+        if value is not None:
+            headers[header_name] = value
+
+    http_session = request.app[HTTP_SESSION_KEY]
+    try:
+        async with http_session.request(
+            request.method,
+            upstream,
+            data=body,
+            headers=headers,
+            allow_redirects=False,
+            timeout=ClientTimeout(total=peer_relay_timeout(request.method, tail)),
+        ) as response:
+            payload = b"" if request.method == "HEAD" else await response.read()
+            resp_headers: dict[str, str] = {
+                "Content-Type": response.headers.get("Content-Type", "application/octet-stream"),
+                "Cache-Control": response.headers.get("Cache-Control", "no-store"),
+            }
+            for resp_header in (
+                "Content-Range",
+                "Accept-Ranges",
+                "Content-Disposition",
+                "ETag",
+                "X-Orrery-Preview-Error",
+            ):
+                val = response.headers.get(resp_header)
+                if val is not None:
+                    resp_headers[resp_header] = val
+            if request.method == "HEAD":
+                content_length = response.headers.get("Content-Length")
+                if content_length is not None:
+                    resp_headers["Content-Length"] = content_length
+                return web.Response(body=None, status=response.status, headers=resp_headers)
+            return web.Response(body=payload, status=response.status, headers=resp_headers)
+    except asyncio.TimeoutError:
+        return web.json_response({"ok": False, "error": "peer_relay_timeout"}, status=503)
+    except (ClientConnectorError, ClientError, OSError):
+        return web.json_response({"ok": False, "error": "peer_relay_unavailable"}, status=502)
 
 
 # The cockpit has always posted its colour theme at the NETWORK iframe and
@@ -6865,7 +7243,8 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
                                        path, payload, timeout=timeout)
     actions = SessionActions(session_dashboard, fresh=isinstance(app[TMUX_BIN_KEY], FreshTargetBoundary),
                              announce_restart=lambda event: announce_session_restart(app, event),
-                             on_session_change=rotation.session_changed)
+                             on_session_change=rotation.session_changed,
+                             audit=log_agent_action)
     app[ACTIONS_KEY] = actions
     session_controls = MobileSessions(actions, lambda: coordinator.enabled,
                                      saved_generation=mobile_access.saved_send_generation)
@@ -6918,6 +7297,12 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app.router.add_get("/telemetry/spawn-workspace", proxy_dashboard)
     app.router.add_get("/telemetry/suggest-name", proxy_dashboard)
     app.router.add_get("/telemetry/spawn-status", proxy_dashboard)
+    app.router.add_get("/telemetry/peer-snapshot", proxy_dashboard)
+    app.router.add_get("/telemetry/peer-style", proxy_peer_style)
+    app.router.add_post("/telemetry/peer-style", proxy_peer_style)
+    app.router.add_get("/telemetry/peer-relay/{machine}/{tail:.+}", proxy_peer_relay, allow_head=True)
+    app.router.add_post("/telemetry/peer-relay/{machine}/{tail:.+}", proxy_peer_relay)
+    app.router.add_get("/telemetry/static/{name}", proxy_telemetry_static)
     app.router.add_get("/telemetry/skills", serve_skills)
     app.router.add_post("/telemetry/prompt-attachment", serve_prompt_attachment)
     app.router.add_post("/telemetry/prompt-routing-failure", log_unrouted_prompt)

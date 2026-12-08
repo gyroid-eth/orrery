@@ -1096,3 +1096,61 @@ def test_off_choice_opens_an_enabled_restart_without_a_change(roster):
        "agentDetail.querySelector('[data-computer=off]').click()")
     assert js("permissionConfirm.open && !permissionApply.disabled")
     assert js("permissionConfirm.textContent").find('its current permissions') >= 0
+
+
+@pytest.mark.parametrize('width', [1200, 760])
+def test_confirm_exit_keeps_the_button_box(roster, width):
+    js, _, _ = roster
+    js.client.call('Emulation.setDeviceMetricsOverride', width=width, height=800,
+                   deviceScaleFactor=1, mobile=False)
+    js("tiles.get('CopperFixture').click()")
+    # Compare inside the action row: a focus scroll must not look like a move.
+    box = """(()=>{const r=rosterBulkExit.getBoundingClientRect();
+      const a=rosterBulkExit.parentElement.getBoundingClientRect();
+      return {left:r.left-a.left,top:r.top-a.top,width:r.width,height:r.height,
+        actionsHeight:a.height};})()"""
+    before = js(box)
+    center = js("""(()=>{const r=rosterBulkExit.getBoundingClientRect();
+      return [r.left+r.width/2,r.top+r.height/2];})()""")
+    js('rosterBulkExit.click()')
+    assert js('rosterBulkExit.textContent') == 'Confirm Exit (1)'
+    after = js(box)
+    # Browser layout can leave a sub-pixel wobble; the old bug moved the
+    # button by a whole row (19 px down, 87 px left).
+    assert all(abs(after[key] - before[key]) <= 0.5 for key in before), (width, before, after)
+    assert js(f"rosterBulkExit.contains(document.elementFromPoint({center[0]},{center[1]}))")
+
+
+MAIL_INSTANCE = '3f2b8c1a-9d4e-4b7a-8c5f-2a6d9e0b1c7d'
+
+
+def add_mail_identity(js, name='CopperFixture'):
+    js(f"Object.assign(currentAgentNamed({json.dumps(name)}),"
+       f"{{mail_instance_id:{json.dumps(MAIL_INSTANCE)},mail_agent_id:17}})")
+
+
+def test_roster_exit_sends_the_hyphenated_mail_identity(roster):
+    js, wait, state = roster
+    add_mail_identity(js)
+    js("tiles.get('CopperFixture').click();rosterBulkExit.click();rosterBulkExit.click()")
+    wait("!rosterSelectMode")
+    assert state['trace'] == [('/api/exit', {
+        'session': 'CopperFixture', 'mail_instance_id': MAIL_INSTANCE, 'mail_agent_id': 17})]
+
+
+def test_embedded_exit_merges_the_hyphenated_mail_identity(roster):
+    js, wait, _ = roster
+    add_mail_identity(js)
+    js("""
+      window.exitFrame=new EventTarget();exitFrame.location=location;
+      window.embeddedExitBody=null;
+      window.embeddedExit=observeNetworkExits(exitFrame,(input,options)=>{
+        window.embeddedExitBody=JSON.parse(options.body);
+        return Promise.resolve(new Response(JSON.stringify({ok:true}),{status:200}));
+      });
+      window.embeddedExit('/api/exit',{method:'POST',body:JSON.stringify({session:'CopperFixture'})});
+      true;
+    """)
+    wait("embeddedExitBody")
+    assert js("embeddedExitBody") == {
+        'session': 'CopperFixture', 'mail_instance_id': MAIL_INSTANCE, 'mail_agent_id': 17}

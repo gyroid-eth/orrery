@@ -76,7 +76,10 @@ def test_pages_reference_only_allowed_local_assets():
                 if value and not urlsplit(value).scheme:
                     path = '/' + value.lstrip('/')
                     assert path in ob.PUBLIC_FILES or path in {
-                        '/assets/anthropic.svg', '/assets/openai.svg'}, value
+                        '/assets/anthropic.svg',
+                        '/assets/openai.svg',
+                        '/telemetry/static/network_graph.css',
+                    }, value
 
     for page in ('cockpit.html', 'tour.html'):
         References().feed((BRIDGE / page).read_text())

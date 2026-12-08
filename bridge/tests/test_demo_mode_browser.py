@@ -560,3 +560,61 @@ def test_strict_terminal_masks_wrapped_and_coloured_locations_but_copies_and_ope
             }
           return demoClicked;})()""")
         assert sorted(clicked) == sorted([["url", url], ["path", path]])
+
+
+def test_demo_spawn_dir_picker_shows_real_names_with_identity_mask_when_locations_unmasked():
+    with browser() as (go, js):
+        open_demo(go, js)
+        actual = js("""(()=>{
+          spawnDirHome='/Users/mira';spawnDirPath='/Users/mira/mira-studio/projects';
+          renderSpawnDirCrumbs(spawnDirPath);
+          renderSpawnDirResults([
+            {path:spawnDirPath,label:'projects'},
+            {path:'/Users/mira/mira-studio/notes',label:'mira-studio'},
+          ]);
+          return {
+            on:OrreryDemo.on,locations:OrreryDemo.storedLocations(),
+            crumbs:[...dirCrumbs.querySelectorAll('.crumb')].map(b=>[b.textContent,b.title]),
+            results:[...spawnDirResults.querySelectorAll('.dir-search-result')].map(r=>[r.textContent,r.title]),
+          };
+        })()""")
+        assert actual["on"] is True and actual["locations"] is False
+        assert actual["crumbs"] == [
+            ["/", "/"],
+            ["~", "/Users/****"],
+            ["***********", "/Users/****/***********"],
+            ["projects", "/Users/****/***********/projects"],
+        ]
+        assert actual["results"] == [
+            ["projects", "/Users/****/***********/projects"],
+            ["***********", "/Users/****/***********/notes"],
+        ]
+
+
+def test_demo_spawn_dir_picker_uses_folder_numbers_when_locations_masked():
+    with browser() as (go, js):
+        open_strict_demo(go, js)
+        actual = js("""(()=>{
+          spawnDirHome='/Users/mira';spawnDirPath='/Users/mira/mira-studio/projects';
+          renderSpawnDirCrumbs(spawnDirPath);
+          renderSpawnDirResults([
+            {path:spawnDirPath,label:'projects'},
+            {path:'/Users/mira/mira-studio/notes',label:'mira-studio'},
+          ]);
+          return {
+            on:OrreryDemo.on,locations:OrreryDemo.storedLocations(),
+            crumbs:[...dirCrumbs.querySelectorAll('.crumb')].map(b=>[b.textContent,b.title]),
+            results:[...spawnDirResults.querySelectorAll('.dir-search-result')].map(r=>[r.textContent,r.title]),
+          };
+        })()""")
+        assert actual["on"] is True and actual["locations"] is True
+        assert actual["crumbs"] == [
+            ["/", "/"],
+            ["~", "~"],
+            ["Folder 1", "Folder 1"],
+            ["Folder 2", "Folder 2"],
+        ]
+        assert actual["results"] == [
+            ["Folder 1", "Folder 1"],
+            ["Folder 2", "Folder 2"],
+        ]

@@ -23,7 +23,12 @@
   var POLL_MS=4000;
   var SYNC_RE=/^(oc-(term-|mini-|split-|pinned-|settings-)|oc-mail-(view|layout-v1)$|orrery\.(color-theme|spawn-advanced)|orrery\.demo\.shared\.v1$|agentstack\.theme-profile\.v1\.state$|agentdash\.(netparams|netctl|holdMs))/;
   var HISTORY_RE=/history/i;
-  function synced(key){return typeof key==='string'&&SYNC_RE.test(key)&&!HISTORY_RE.test(key);}
+  /* A local migration marker, not a user preference: each WebView migrates
+     its own localStorage once, so the server-side marker must not suppress it. */
+  var MINI_DEFAULTS_MARKER='oc-mini-defaults-migrated';
+  function synced(key){
+    return typeof key==='string'&&SYNC_RE.test(key)&&!HISTORY_RE.test(key)&&key!==MINI_DEFAULTS_MARKER;
+  }
 
   var store;
   try{store=window.localStorage;store.getItem('oc-prefs-probe');}catch(_){return;} /* storage blocked: nothing to sync */
@@ -118,8 +123,38 @@
     rawSet.call(store,'oc-mail-layout-v1','1');
   }
   if(store.getItem('oc-mini-network-default-v1')!=='1'){
-    if(store.getItem('oc-mini-view')==='orrery')rawSet.call(store,'oc-mini-view','network');
+    /* The old orrery->network rewrite is retired. The migration below moves
+       the old network default to Telemetry once; Hierarchy choices are kept. */
     rawSet.call(store,'oc-mini-network-default-v1','1');
+  }
+  /* The mini map's tuned defaults changed. Runs after the synchronous prefs
+     hydrate above, so restored old values are migrated here and cannot
+     overwrite the new defaults. Local-only migration: never echo it to prefs. */
+  function migrateSavedDefaults(key,oldDefaults,newDefaults){
+    var raw=store.getItem(key);
+    if(raw===null)return;
+    var saved;
+    try{saved=JSON.parse(raw);}catch(_){return;}
+    if(!saved||typeof saved!=='object'||Array.isArray(saved))return;
+    var changed=false;
+    Object.keys(oldDefaults).forEach(function(name){
+      if(!Object.prototype.hasOwnProperty.call(saved,name)||typeof saved[name]==='boolean')return;
+      var value=Number(saved[name]);
+      if(Number.isFinite(value)&&value===oldDefaults[name]){saved[name]=newDefaults[name];changed=true;}
+    });
+    if(changed)rawSet.call(store,key,JSON.stringify(saved));
+  }
+  if(store.getItem(MINI_DEFAULTS_MARKER)!=='2026-12-07'){
+    migrateSavedDefaults('oc-mini-appearance-v1',
+      {haloWidth:7,haloOpacity:12,coreWidth:1,opacityFloor:50,nodeSize:100,nameSize:9,ringGap:4},
+      {haloWidth:7,haloOpacity:26,coreWidth:.5,opacityFloor:56,nodeSize:135,nameSize:11,ringGap:0});
+    migrateSavedDefaults('oc-telemetry-netparams',
+      {NSIZE:13,L:110,LWMUL:1,KR:2600,GR:.012,KS:.012,FRAME:.25,
+       MGAP:72,MREPEL:.008,MCOHESION:.14,XLEN:1.6,XSPRING:.25},
+      {NSIZE:18,L:205,LWMUL:.9,KR:8000,GR:.043,KS:0,FRAME:.3,
+       MGAP:0,MREPEL:0,MCOHESION:.02,XLEN:1.3,XSPRING:.15});
+    if(store.getItem('oc-mini-view')==='network')rawSet.call(store,'oc-mini-view','telemetry');
+    rawSet.call(store,MINI_DEFAULTS_MARKER,'2026-12-07');
   }
 
   function poll(){

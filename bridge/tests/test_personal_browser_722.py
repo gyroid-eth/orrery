@@ -312,7 +312,7 @@ def test_cockpit_launch_uses_displayed_browser_and_settings_link(tour_browser):
     assert "/Users/mira" not in result["first"]["notice"] and "hidden.test" not in result["first"]["title"]
     assert result["first"]["strictLocations"] is False
     assert result["first"]["folder"] == ["Workspace"] * 3
-    assert "FixtureTeam" not in result["first"]["folderPicker"] and "/Users/mira" not in result["first"]["folderPicker"]
+    assert "FixtureTeam" in result["first"]["folderPicker"] and "/Users/mira" not in result["first"]["folderPicker"]
     assert result["first"]["storedPath"] == "/Users/mira/workspace/FixtureTeam"
     assert result["second"] == {"active": "true", "selected": "brave", "profile": "[profile 1]",
                                 "modalClosed": True, "readiness": "Choose Allow when the browser asks to debug."}
@@ -320,6 +320,49 @@ def test_cockpit_launch_uses_displayed_browser_and_settings_link(tour_browser):
     assert result["afterReopen"] == {"readiness": "Ready for remote debugging.", "selected": "edge"}
     assert result["refreshed"] == "edge"
     assert "personal_browser" not in result["legacy"]["payload"] and not result["legacy"]["link"]
+
+
+def test_browser_settings_link_needs_the_browser_button_or_a_chosen_mode(tour_browser):
+    _, evaluate = tour_browser
+    result = evaluate("""(async()=>{
+      const catalog={runtime_mode:'legacy',providers:[{id:'claude',label:'Claude',models:[{
+        id:'claude-sonnet-5',label:'Sonnet',harnesses:[{id:'claude-code',label:'Claude Code',available:true,default:true}]
+      }]}],dirs:[{path:'/fixture',label:'Fixture'}],naming:{taken:[],scientists:[],adjectives:[]},
+        browser_modes:{'claude-code':['off','temporary','personal']},
+        browser:{personal:{id:'brave',choices:[{id:'chrome'},{id:'brave'}],
+          status_by_harness:{'claude-code':{state:'ready',reason:'',unavailable:false}}}}};
+      const oldFetch=window.fetch.bind(window);
+      window.fetch=url=>String(url).startsWith('/telemetry/spawn-catalog')
+        ?Promise.resolve(new Response(JSON.stringify(catalog))):oldFetch(url);
+      const shown=()=>!spawnBrowserSettings.hidden;
+      const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+      openSpawnModal();
+      await loadSpawnCatalog();
+      selProvider='claude';selHarness='claude-code';selModel='claude-sonnet-5';
+      renderSpawnTools();updateSpawnAvailability();
+      const initial=shown();
+      spawnBrowserUse.dispatchEvent(new PointerEvent('pointerenter'));
+      const hovered=shown();
+      spawnBrowserUse.dispatchEvent(new PointerEvent('pointerleave'));
+      spawnBrowserSettings.dispatchEvent(new PointerEvent('pointerenter'));
+      await wait(450);
+      const travelled=shown();
+      spawnBrowserSettings.dispatchEvent(new PointerEvent('pointerleave'));
+      await wait(450);
+      const left=shown();
+      spawnBrowserSettings.dispatchEvent(new PointerEvent('pointerenter'));
+      spawnBrowserSettings.focus({preventScroll:true});
+      spawnBrowserSettings.blur();
+      spawnBrowserSettings.dispatchEvent(new PointerEvent('pointerleave'));
+      await wait(450);
+      spawnBrowserMode='temporary';spawnBrowserChosen=true;updateSpawnAvailability();
+      const chosenOn=shown();
+      spawnBrowserMode='off';updateSpawnAvailability();
+      const chosenOff=shown();
+      return {initial,hovered,travelled,left,chosenOn,chosenOff};
+    })()""")
+    assert result == {"initial": False, "hovered": True, "travelled": True,
+                      "left": False, "chosenOn": True, "chosenOff": False}
 
 
 def test_api71_ego_login_profiles_remain_visible_and_can_be_edited_individually(tour_browser):

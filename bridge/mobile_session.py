@@ -7,8 +7,8 @@ import time
 
 from aiohttp import ClientError
 
-from session_actions import (INSTANCE, PERSONAL_BROWSERS, REF, Refused, exitable, resume_control,
-                             setting, start, valid_action)
+from session_actions import (INSTANCE, MAIL_INSTANCE, PERSONAL_BROWSERS, REF, Refused, exitable,
+                             resume_control, setting, start, valid_action)
 
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,95}\Z")
 TICKET_SECONDS = 120
@@ -24,7 +24,7 @@ def valid(payload):
             fields.remove("resume")
         return (isinstance(payload.get("name"), str) and NAME.fullmatch(payload["name"]) is not None
                 and (not fields or fields == REF and isinstance(payload["mail_instance_id"], str)
-                     and INSTANCE.fullmatch(payload["mail_instance_id"]) is not None
+                     and MAIL_INSTANCE.fullmatch(payload["mail_instance_id"]) is not None
                      and type(payload["mail_agent_id"]) is int and payload["mail_agent_id"] > 0))
     if action not in ("exit", "resume", "computer_use", "browser_mode", "permissions", "effort") or not valid_action(action, payload.get("value")):
         return False

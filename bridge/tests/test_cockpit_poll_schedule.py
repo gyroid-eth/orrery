@@ -332,6 +332,65 @@ def test_a_502_from_mail_counts_as_a_failure():
     assert r is False
 
 
+MAIL_DASHBOARD = r"""
+// The dashboard keeps whole-second created_ts rows and returns now = the
+// second the query started in; the next request selects created_ts > since.
+const document={hidden:false,dispatched:[],dispatchEvent(event){this.dispatched.push(event);}};
+class CustomEvent{constructor(t,o){this.type=t;this.detail=o&&o.detail;}}
+const seenMsg=new Set();let mailSince=0;const mailBacklog=[];
+const asked=[];let serverNow=1000;const inbox=[];
+function fetch(url){
+  asked.push(url);
+  const found=/[?&]since=(\d+)/.exec(url);
+  const since=found?Number(found[1]):0;
+  const messages=inbox.filter(message=>message.ts>since).slice(-40);
+  return Promise.resolve({ok:true,status:200,
+    json:()=>Promise.resolve({ok:true,now:serverNow,messages})});
+}
+"""
+
+
+def run_mail_polls(steps: str):
+    html = COCKPIT.read_text(encoding="utf-8")
+    body = re.search(r"async function pollMail\(\)\{.*?\n\}\n", html, re.DOTALL)
+    assert body, "missing pollMail in cockpit.html"
+    script = "\n".join([
+        MAIL_DASHBOARD,
+        body.group(0),
+        f"(async()=>{{\n{steps}\n}})().then(r=>console.log(JSON.stringify(r)));",
+    ])
+    done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, check=False, timeout=30)
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+def test_a_message_created_in_the_poll_second_is_not_lost_by_the_next_cursor():
+    """The dashboard selects `created_ts > since` at whole-second resolution
+    and calls the second the query started in `now`. A message created in that
+    second after the query used to fall behind the `now` cursor and was never
+    fetched again; the next poll must look one second back."""
+    r = run_mail_polls("""
+      await pollMail();
+      inbox.push({id:7,sender:'Sender',recipient:'Recipient',subject:'After the query',ts:1000});
+      serverNow=1001;await pollMail();
+      serverNow=1002;await pollMail();
+      serverNow=1004;await pollMail();
+      return {asked,delivered:document.dispatched.flatMap(e=>e.detail.messages.map(m=>m.id))};""")
+    assert r["delivered"] == [7]
+    assert r["asked"][1] == "/telemetry/messages?since=999&limit=40"
+
+
+def test_the_overlap_second_does_not_deliver_a_message_twice():
+    r = run_mail_polls("""
+      await pollMail();
+      inbox.push({id:8,sender:'Sender',recipient:'Recipient',subject:'Once',ts:1000});
+      serverNow=1001;await pollMail();
+      serverNow=1001;await pollMail();
+      serverNow=1002;await pollMail();
+      return {asked,delivered:document.dispatched.flatMap(e=>e.detail.messages.map(m=>m.id))};""")
+    assert r["delivered"] == [8]
+
+
 AGENTS_HARNESS = r"""
 const rosterTag={hidden:true,textContent:''},agentDot={className:'dot open'},removed=[];
 const tiles=new Map([['Kid',{remove(){removed.push('Kid');}}]]);

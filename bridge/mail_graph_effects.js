@@ -155,7 +155,7 @@ function cometEnvelope(t){
    Pure deterministic helpers shared by Desktop Mini Graph, narrow Phone
    viewports, and Node unit tests. Never performs network I/O. */
 const PEER_CLOUD_STYLES=Object.freeze([
-  'soft-hull','orbit-ring','tinted-band','dashed-contour',
+  'soft-hull',
 ]);
 const PEER_PHONE_MODES=Object.freeze(['network','hierarchy']);
 const PEER_PATTERN_DASH=Object.freeze({
@@ -166,6 +166,68 @@ const PEER_PATTERN_DASH=Object.freeze({
 });
 
 const PEER_LOCAL_MACHINE_ID='local-machine';
+const PEER_TONE_HEX=Object.freeze({
+  local:'#f2b65a',
+  'peer-a':'#68b6d6',
+  'peer-b':'#ae92e0',
+  'peer-c':'#da86a8',
+  'peer-d':'#e87f9a',
+});
+function parsePeerHexColor(value){
+  if(typeof value!=='string')return null;
+  const trimmed=value.trim();
+  const short=trimmed.match(/^#([0-9a-f]{3})$/i);
+  if(short){
+    const s=short[1];
+    const hex=`#${s[0]}${s[0]}${s[1]}${s[1]}${s[2]}${s[2]}`.toLowerCase();
+    return {
+      hex,
+      r:parseInt(hex.slice(1,3),16),
+      g:parseInt(hex.slice(3,5),16),
+      b:parseInt(hex.slice(5,7),16),
+    };
+  }
+  const full=trimmed.match(/^#([0-9a-f]{6})$/i);
+  if(!full)return null;
+  const hex=`#${full[1].toLowerCase()}`;
+  return {
+    hex,
+    r:parseInt(hex.slice(1,3),16),
+    g:parseInt(hex.slice(3,5),16),
+    b:parseInt(hex.slice(5,7),16),
+  };
+}
+function validatePeerHexColor(value){
+  const parsed=parsePeerHexColor(value);
+  return parsed?parsed.hex:'';
+}
+function resolvePeerMachineGlyph(machine){
+  const emoji=machine&&typeof machine.emoji==='string'?machine.emoji.trim():'';
+  const rawGlyphId=String((machine&&machine.glyph_id)||'').trim().toLowerCase();
+  const rawGlyph=machine&&typeof machine.glyph==='string'?machine.glyph.trim():'';
+  if(emoji){
+    return {glyph:emoji,glyphId:'emoji',emoji,isEmoji:true};
+  }
+  if(rawGlyphId==='emoji'&&rawGlyph){
+    return {glyph:rawGlyph,glyphId:'emoji',emoji:rawGlyph,isEmoji:true};
+  }
+  const glyphId=rawGlyphId||(machine&&machine.isLocal?'diamond':'triangle');
+  // A default shape is machine styling, not user data: do not paint it.
+  // Only the user-chosen emoji returned above is rendered.
+  return {glyph:'',glyphId,emoji:'',isEmoji:false};
+}
+function resolvePeerMachineColor(machine){
+  const toneToken=String((machine&&machine.tone_token)||(machine&&machine.isLocal?'local':'peer-a'));
+  const explicit=parsePeerHexColor(machine&&machine.color);
+  const fallbackHex=PEER_TONE_HEX[toneToken]||'';
+  const effective=explicit||parsePeerHexColor(fallbackHex);
+  return {
+    toneToken,
+    color:explicit?explicit.hex:'',
+    effectiveColor:effective?effective.hex:'',
+    rgb:effective?{r:effective.r,g:effective.g,b:effective.b}:null,
+  };
+}
 function localPeerPartyKey(name){
   const clean=String(name||'');
   return clean?`v1:${PEER_LOCAL_MACHINE_ID}:local-${encodeURIComponent(clean)}`:'';
@@ -206,8 +268,8 @@ function peerHasNameCollision(name,agents,fixture){
   }
   return false;
 }
-function validPeerCloudStyle(style){
-  return PEER_CLOUD_STYLES.includes(style)?style:'soft-hull';
+function validPeerCloudStyle(){
+  return 'soft-hull';
 }
 function validPeerPhoneMode(mode){
   return PEER_PHONE_MODES.includes(mode)?mode:'network';
@@ -231,49 +293,89 @@ function estimateTextWidth(text,fontSize){
 function composePeerGraphSnapshot(snapshot,localContext,fixture){
   if(!snapshot)return null;
   const activeFixture=fixture||(root&&root.OrreryPeerFixture)||null;
+  const isLiveSnapshot=snapshot.synthetic===false;
   const rawLive=localContext&&Array.isArray(localContext.agents)?localContext.agents:[];
+  const rawMachines=Array.isArray(snapshot.machines)?snapshot.machines:[];
+  const rawAgents=Array.isArray(snapshot.agents)?snapshot.agents:[];
+  const sourceLocalMachine=isLiveSnapshot
+    ?(rawMachines.find(m=>m&&m.isLocal)||null)
+    :null;
+  const localMachineId=sourceLocalMachine
+    ?String(sourceLocalMachine.id||sourceLocalMachine.mail_instance_id||PEER_LOCAL_MACHINE_ID)
+    :PEER_LOCAL_MACHINE_ID;
+  const localMailInstanceId=sourceLocalMachine
+    ?String(sourceLocalMachine.mail_instance_id||sourceLocalMachine.id||localMachineId)
+    :PEER_LOCAL_MACHINE_ID;
+  const localMachineName=sourceLocalMachine&&(sourceLocalMachine.name||sourceLocalMachine.slug)
+    ?String(sourceLocalMachine.name||sourceLocalMachine.slug)
+    :'This machine';
+  const localMachineSlug=sourceLocalMachine&&sourceLocalMachine.slug
+    ?String(sourceLocalMachine.slug)
+    :(localMachineName==='This machine'?'this-machine':localMachineName.toLowerCase());
   const localByName=new Map();
   const localEntries=[];
+  const localGlyph=resolvePeerMachineGlyph(sourceLocalMachine||{isLocal:true});
+  const localColor=validatePeerHexColor(sourceLocalMachine&&sourceLocalMachine.color);
   const localMachine={
-    id:PEER_LOCAL_MACHINE_ID,
-    mail_instance_id:PEER_LOCAL_MACHINE_ID,
-    peer_id:null,
-    name:'This machine',
-    slug:'this-machine',
-    glyph:'\u25C6',
-    glyph_id:'diamond',
-    pattern_id:'solid',
-    tone_token:'local',
+    id:localMachineId,
+    mail_instance_id:localMailInstanceId,
+    peer_id:sourceLocalMachine&&sourceLocalMachine.peer_id!=null?sourceLocalMachine.peer_id:null,
+    name:localMachineName,
+    slug:localMachineSlug,
+    glyph:localGlyph.glyph,
+    glyph_id:localGlyph.glyphId,
+    emoji:localGlyph.emoji,
+    color:localColor,
+    pattern_id:String((sourceLocalMachine&&sourceLocalMachine.pattern_id)||'solid'),
+    tone_token:String((sourceLocalMachine&&sourceLocalMachine.tone_token)||'local'),
     isLocal:true,
     shareable:true,
     synthetic:false,
-    connection:{
-      state:'local',
-      label:'This machine',
-      directory_stale:false,
-    },
+    connection:sourceLocalMachine&&sourceLocalMachine.connection
+      ?{...sourceLocalMachine.connection}
+      :{
+        state:'local',
+        label:localMachineName,
+        directory_stale:false,
+      },
   };
+  const sourceLocalByName=new Map();
+  if(isLiveSnapshot){
+    for(const agent of rawAgents){
+      if(agent&&agent.isLocal&&agent.name&&!sourceLocalByName.has(agent.name)){
+        sourceLocalByName.set(agent.name,agent);
+      }
+    }
+  }
   for(const raw of rawLive){
     if(!raw||!raw.name)continue;
     const name=String(raw.name);
     if(localByName.has(name))continue;
-    const aid=`local-${encodeURIComponent(name)}`;
-    const party={v:1,mail_instance_id:PEER_LOCAL_MACHINE_ID,agent_id:aid};
-    const key=localPeerPartyKey(name);
+    const matchedLocal=isLiveSnapshot?sourceLocalByName.get(name):null;
+    const aid=matchedLocal&&matchedLocal.agent_id!=null
+      ?String(matchedLocal.agent_id)
+      :(isLiveSnapshot&&raw.mail_agent_id!=null?String(raw.mail_agent_id):`local-${encodeURIComponent(name)}`);
+    const party=matchedLocal&&matchedLocal.party
+      ?{...matchedLocal.party}
+      :{v:1,mail_instance_id:localMailInstanceId,agent_id:aid};
+    const key=(matchedLocal&&peerPartyKeyOf(matchedLocal,activeFixture))
+      ||(isLiveSnapshot?`v1:${localMailInstanceId}:${aid}`:localPeerPartyKey(name));
     const role=String((raw.annot&&raw.annot.role)||raw.role||'').trim();
     const entry={
       ...raw,
       party,
       party_key:key,
-      mail_instance_id:PEER_LOCAL_MACHINE_ID,
+      mail_instance_id:localMailInstanceId,
       agent_id:aid,
       name,
       qualified_name:`${name}@${localMachine.slug}`,
-      machine_id:PEER_LOCAL_MACHINE_ID,
+      machine_id:localMachine.id,
       machine_name:localMachine.name,
       machine_slug:localMachine.slug,
       machine_glyph:localMachine.glyph,
       machine_glyph_id:localMachine.glyph_id,
+      machine_emoji:localMachine.emoji,
+      machine_color:localMachine.color,
       machine_pattern_id:localMachine.pattern_id,
       isLocal:true,
       shareable:true,
@@ -287,33 +389,51 @@ function composePeerGraphSnapshot(snapshot,localContext,fixture){
   }
   if(!localEntries.length)return snapshot;
 
-  const rawMachines=Array.isArray(snapshot.machines)?snapshot.machines:[];
   const syntheticLocalMachineIds=new Set();
   const remoteMachines=[];
   const remoteMachineIds=new Set();
   for(const machine of rawMachines){
-    if(!machine||!machine.id)continue;
+    if(!machine)continue;
+    const machineId=machine.id||machine.mail_instance_id;
+    if(!machineId)continue;
     if(machine.isLocal){
-      syntheticLocalMachineIds.add(machine.id);
+      syntheticLocalMachineIds.add(machineId);
+      if(machine.mail_instance_id)syntheticLocalMachineIds.add(machine.mail_instance_id);
       continue;
     }
-    if(machine.shareable===false||remoteMachineIds.has(machine.id))continue;
-    remoteMachineIds.add(machine.id);
-    remoteMachines.push(machine);
+    if(isLiveSnapshot&&machine.synthetic===true)continue;
+    if(machine.shareable===false||remoteMachineIds.has(machineId))continue;
+    remoteMachineIds.add(machineId);
+    remoteMachines.push(machine.id?machine:{...machine,id:machineId});
   }
 
-  const rawAgents=Array.isArray(snapshot.agents)?snapshot.agents:[];
   const syntheticLocalByKey=new Map();
   const remoteEntries=[];
   for(const agent of rawAgents){
     if(!agent||agent.shareable===false)continue;
+    if(isLiveSnapshot&&agent.synthetic===true)continue;
     const key=peerPartyKeyOf(agent,activeFixture);
-    if(agent.isLocal||syntheticLocalMachineIds.has(agent.machine_id)){
+    const agentMachineId=agent.machine_id||agent.mail_instance_id||(agent.party&&agent.party.mail_instance_id)||'';
+    if(agent.isLocal||syntheticLocalMachineIds.has(agentMachineId)){
       if(key)syntheticLocalByKey.set(key,agent);
       continue;
     }
-    if(!remoteMachineIds.has(agent.machine_id))continue;
-    remoteEntries.push(agent);
+    if(!remoteMachineIds.has(agentMachineId))continue;
+    if(isLiveSnapshot){
+      const remoteRole=String((agent.annot&&agent.annot.role)||agent.role||'').trim();
+      const remoteAnnot=agent.annot&&typeof agent.annot==='object'
+        ?{...agent.annot,...(remoteRole&&!agent.annot.role?{role:remoteRole}:{})}
+        :(remoteRole?{role:remoteRole}:{});
+      remoteEntries.push({
+        ...agent,
+        machine_id:agentMachineId,
+        role:remoteRole,
+        annot:remoteAnnot,
+        synthetic:false,
+      });
+    }else{
+      remoteEntries.push(agent);
+    }
   }
 
   const focusName=String((localContext&&localContext.focusName)||'');
@@ -339,16 +459,18 @@ function composePeerGraphSnapshot(snapshot,localContext,fixture){
     const syn=syntheticLocalByKey.get(key)||partyObj;
     const synName=syn&&syn.name?String(syn.name):'';
     if(synName&&localByName.has(synName))return localByName.get(synName);
-    return defaultAnchor;
+    return isLiveSnapshot?null:defaultAnchor;
   }
 
   const rawMessages=Array.isArray(snapshot.messages)?snapshot.messages:[];
   const remappedMessages=[];
   for(const msg of rawMessages){
     if(!peerCountsInGraph(msg,activeFixture))continue;
+    if(isLiveSnapshot&&msg.synthetic===true)continue;
     const origSenderKey=peerPartyKeyOf(msg.sender_party||msg,activeFixture);
     const senderIsSynLocal=isSyntheticLocalParty(msg.sender_party||msg,origSenderKey);
     const mappedSender=senderIsSynLocal?mapSyntheticLocal(msg.sender_party||msg,origSenderKey):null;
+    if(senderIsSynLocal&&!mappedSender)continue;
     const nextSenderParty=mappedSender?{
       party:mappedSender.party,
       party_key:mappedSender.party_key,
@@ -359,6 +481,7 @@ function composePeerGraphSnapshot(snapshot,localContext,fixture){
       machine_slug:mappedSender.machine_slug,
       machine_glyph:mappedSender.machine_glyph,
       machine_glyph_id:mappedSender.machine_glyph_id,
+      machine_emoji:mappedSender.machine_emoji,
       isLocal:true,
     }:msg.sender_party;
     const nextRecipients=[];
@@ -367,6 +490,8 @@ function composePeerGraphSnapshot(snapshot,localContext,fixture){
       const recIsSynLocal=isSyntheticLocalParty(rec,origRecKey);
       if(senderIsSynLocal&&recIsSynLocal)continue;
       const mappedRec=recIsSynLocal?mapSyntheticLocal(rec,origRecKey):null;
+      if(recIsSynLocal&&!mappedRec)continue;
+      const recRemapped=Boolean(mappedRec&&(!isLiveSnapshot||mappedRec.party_key!==origRecKey));
       nextRecipients.push(mappedRec?{
         ...rec,
         name:mappedRec.name,
@@ -378,10 +503,11 @@ function composePeerGraphSnapshot(snapshot,localContext,fixture){
         machine_slug:mappedRec.machine_slug,
         machine_glyph:mappedRec.machine_glyph,
         machine_glyph_id:mappedRec.machine_glyph_id,
+        machine_emoji:mappedRec.machine_emoji,
         isLocal:true,
         _origPartyKey:origRecKey,
         _origParty:rec,
-        _remapped:true,
+        _remapped:recRemapped,
       }:{
         ...rec,
         _origPartyKey:origRecKey,
@@ -389,6 +515,7 @@ function composePeerGraphSnapshot(snapshot,localContext,fixture){
       });
     }
     if(!nextRecipients.length)continue;
+    const senderRemapped=Boolean(mappedSender&&(!isLiveSnapshot||mappedSender.party_key!==origSenderKey));
     remappedMessages.push({
       ...msg,
       sender:mappedSender?mappedSender.name:msg.sender,
@@ -396,7 +523,7 @@ function composePeerGraphSnapshot(snapshot,localContext,fixture){
       recipients:nextRecipients,
       _origSenderKey:origSenderKey,
       _origSenderParty:msg.sender_party||null,
-      _remapped:Boolean(mappedSender||nextRecipients.some(r=>r._remapped)),
+      _remapped:Boolean(senderRemapped||nextRecipients.some(r=>r._remapped)),
     });
   }
 
@@ -420,21 +547,37 @@ function composePeerGraphSnapshot(snapshot,localContext,fixture){
       live:false,
     });
   }
+  const localMailByPair=new Map();
   for(const mail of (Array.isArray(localContext&&localContext.mailEdges)?localContext.mailEdges:[])){
     if(!mail||!mail.a||!mail.b||mail.a===mail.b)continue;
     const entryA=localByName.get(String(mail.a));
     const entryB=localByName.get(String(mail.b));
-    if(!entryA||!entryB)continue;
-    localEdges.push({
-      a:entryA.party_key,
-      b:entryB.party_key,
-      isLocalMail:true,
-      count:Math.max(1,Number(mail.count)||1),
-      latestTs:Number(mail.latestTs)||0,
-      latestSubject:String(mail.latestSubject||'').trim(),
-      live:Boolean(mail.live),
-    });
+    if(!entryA||!entryB||entryA.party_key===entryB.party_key)continue;
+    const pk=peerPairKey(entryA.party_key,entryB.party_key);
+    const count=Math.max(1,Number(mail.count)||1);
+    const ts=Number(mail.latestTs)||0;
+    const subject=String(mail.latestSubject||'').trim();
+    const prev=localMailByPair.get(pk);
+    if(prev){
+      prev.count+=count;
+      if(mail.live)prev.live=true;
+      if(ts>=prev.latestTs&&subject){
+        prev.latestTs=ts;
+        prev.latestSubject=subject;
+      }
+    }else{
+      localMailByPair.set(pk,{
+        a:entryA.party_key,
+        b:entryB.party_key,
+        isLocalMail:true,
+        count,
+        latestTs:ts,
+        latestSubject:subject,
+        live:Boolean(mail.live),
+      });
+    }
   }
+  for(const item of localMailByPair.values())localEdges.push(item);
 
   return {
     ...snapshot,
@@ -444,6 +587,111 @@ function composePeerGraphSnapshot(snapshot,localContext,fixture){
     local_edges:localEdges,
     hasLiveLocal:true,
   };
+}
+
+/* Filter a combined multi-machine snapshot to agents within `depth` undirected
+   hops of `focusKey` (local spawn/mail edges, remote same-machine parent_agent
+   links, and delivered shareable cross-machine Mail). Never mutates inputs. */
+function filterPeerGraphByDepth(snapshot,focusKey,depth,fixture){
+  if(!snapshot||!focusKey)return snapshot;
+  const activeFixture=fixture||(root&&root.OrreryPeerFixture)||null;
+  const rawAgents=Array.isArray(snapshot.agents)?snapshot.agents:[];
+  const agentByKey=new Map();
+  const byMachineName=new Map();
+  const localKeyByName=new Map();
+  for(const agent of rawAgents){
+    if(!agent||agent.shareable===false)continue;
+    const key=peerPartyKeyOf(agent,activeFixture);
+    if(!key||agentByKey.has(key))continue;
+    agentByKey.set(key,agent);
+    const mid=agent.machine_id||agent.mail_instance_id||(agent.party&&agent.party.mail_instance_id)||'';
+    if(mid&&agent.name){
+      if(!byMachineName.has(mid))byMachineName.set(mid,new Map());
+      if(!byMachineName.get(mid).has(agent.name))byMachineName.get(mid).set(agent.name,key);
+    }
+    if(agent.isLocal&&agent.name&&!localKeyByName.has(agent.name))localKeyByName.set(agent.name,key);
+  }
+  if(!agentByKey.has(focusKey))return snapshot;
+
+  const adj=new Map([...agentByKey.keys()].map(k=>[k,new Set()]));
+  const keyFor=v=>(v&&adj.has(v))?v:(v&&localKeyByName.get(String(v)))||'';
+  const connect=(rawA,rawB)=>{
+    const a=keyFor(rawA),b=keyFor(rawB);
+    if(!a||!b||a===b)return;
+    adj.get(a).add(b);adj.get(b).add(a);
+  };
+  for(const edge of (Array.isArray(snapshot.local_edges)?snapshot.local_edges:[])){
+    if(edge)connect(edge.a,edge.b);
+  }
+  for(const edge of (Array.isArray(snapshot.localSpawnEdges)?snapshot.localSpawnEdges:[])){
+    if(edge)connect(edge.a||edge.parentKey||edge.parent,edge.b||edge.childKey||edge.child);
+  }
+  for(const edge of (Array.isArray(snapshot.localMailEdges)?snapshot.localMailEdges:[])){
+    if(edge)connect(edge.a,edge.b);
+  }
+  for(const [key,agent] of agentByKey){
+    const parentName=typeof agent.parent_agent==='string'?agent.parent_agent.trim():'';
+    if(!parentName||parentName===agent.name)continue;
+    const mid=agent.machine_id||agent.mail_instance_id||(agent.party&&agent.party.mail_instance_id)||'';
+    const parentKey=mid&&byMachineName.get(mid)?.get(parentName);
+    if(parentKey)connect(parentKey,key);
+  }
+  const rawMessages=Array.isArray(snapshot.messages)?snapshot.messages:[];
+  for(const msg of rawMessages){
+    if(!msg||msg.shareable===false||msg.delivery_state!=='delivered')continue;
+    const senderKey=peerPartyKeyOf(msg.sender_party||msg,activeFixture);
+    if(!senderKey||!adj.has(senderKey))continue;
+    for(const rec of (Array.isArray(msg.recipients)?msg.recipients:[])){
+      const recKey=peerPartyKeyOf(rec&&rec.party?rec.party:rec,activeFixture);
+      if(recKey)connect(senderKey,recKey);
+    }
+  }
+
+  const maxHops=Math.max(1,Math.min(3,Number(depth)||2));
+  const visited=new Set([focusKey]);
+  let frontier=[focusKey];
+  for(let hop=0;hop<maxHops&&frontier.length;hop++){
+    const next=[];
+    for(const key of frontier){
+      for(const other of adj.get(key)||[]){
+        if(visited.has(other))continue;
+        visited.add(other);next.push(other);
+      }
+    }
+    frontier=next;
+  }
+
+  const keptAgents=[];
+  const keptMachineIds=new Set();
+  for(const agent of rawAgents){
+    const key=peerPartyKeyOf(agent,activeFixture);
+    if(!key||!visited.has(key))continue;
+    keptAgents.push(agent);
+    const mid=agent.machine_id||agent.mail_instance_id||(agent.party&&agent.party.mail_instance_id)||'';
+    if(mid)keptMachineIds.add(mid);
+  }
+  const keptMachines=(Array.isArray(snapshot.machines)?snapshot.machines:[]).filter(m=>{
+    if(!m)return false;
+    const mid=m.id||m.mail_instance_id||'';
+    return Boolean(mid&&keptMachineIds.has(mid));
+  });
+  const keptMessages=[];
+  for(const msg of rawMessages){
+    if(!msg)continue;
+    const senderKey=peerPartyKeyOf(msg.sender_party||msg,activeFixture);
+    if(!senderKey||!visited.has(senderKey))continue;
+    const recs=(Array.isArray(msg.recipients)?msg.recipients:[]).filter(rec=>{
+      const rk=peerPartyKeyOf(rec&&rec.party?rec.party:rec,activeFixture);
+      return Boolean(rk&&visited.has(rk));
+    });
+    if(recs.length)keptMessages.push(recs.length===msg.recipients.length?msg:{...msg,recipients:recs});
+  }
+  const filterEdges=list=>list.filter(e=>e&&visited.has(keyFor(e.a||e.parentKey||e.parent))&&visited.has(keyFor(e.b||e.childKey||e.child)));
+  const out={...snapshot,machines:keptMachines,agents:keptAgents,messages:keptMessages};
+  if(Array.isArray(snapshot.local_edges))out.local_edges=filterEdges(snapshot.local_edges);
+  if(Array.isArray(snapshot.localSpawnEdges))out.localSpawnEdges=filterEdges(snapshot.localSpawnEdges);
+  if(Array.isArray(snapshot.localMailEdges))out.localMailEdges=filterEdges(snapshot.localMailEdges);
+  return out;
 }
 
 /* Build a strictly filtered multi-machine model:
@@ -564,8 +812,9 @@ function buildPeerGraphModel(snapshot,fixture){
         existing.childName=item.childName||agentRight.name;
       }
       if(item.isLocalMail){
+        if(existing.isLocalMail)existing.count+=Math.max(1,Number(item.count)||1);
+        else existing.count=Math.max(existing.count,Number(item.count)||1);
         existing.isLocalMail=true;
-        existing.count=Math.max(existing.count,Number(item.count)||1);
         if(item.live)existing.live=true;
         if((Number(item.latestTs)||0)>=existing.latestTs&&item.latestSubject){
           existing.latestTs=Number(item.latestTs)||0;
@@ -591,6 +840,53 @@ function buildPeerGraphModel(snapshot,fixture){
         origPairs:[],
         messageIds:[],
       });
+    }
+  }
+  if(snapshot&&snapshot.synthetic===false){
+    for(const machine of machines){
+      if(machine.isLocal)continue;
+      const members=agentsByMachine.get(machine.id)||[];
+      const byName=new Map();
+      for(const member of members){
+        if(member.name&&!byName.has(member.name))byName.set(member.name,member);
+      }
+      for(const child of members){
+        const parentName=typeof child.parent_agent==='string'?child.parent_agent.trim():'';
+        if(!parentName||parentName===child.name)continue;
+        const parent=byName.get(parentName);
+        if(!parent||parent.party_key===child.party_key)continue;
+        const pk=peerPairKey(parent.party_key,child.party_key);
+        const [a,b]=parent.party_key.localeCompare(child.party_key)<=0
+          ?[parent.party_key,child.party_key]
+          :[child.party_key,parent.party_key];
+        const existing=edgeMap.get(pk);
+        if(existing){
+          existing.isSpawn=true;
+          existing.parentKey=parent.party_key;
+          existing.childKey=child.party_key;
+          existing.parentName=parent.name;
+          existing.childName=child.name;
+        }else{
+          edgeMap.set(pk,{
+            key:pk,a,b,
+            count:0,
+            latestTs:0,
+            latestSubject:'',
+            crossMachine:false,
+            isLocalOnly:false,
+            isSpawn:true,
+            parentKey:parent.party_key,
+            childKey:child.party_key,
+            parentName:parent.name,
+            childName:child.name,
+            isLocalMail:false,
+            live:false,
+            remapped:false,
+            origPairs:[],
+            messageIds:[],
+          });
+        }
+      }
     }
   }
   const edges=[...edgeMap.values()].sort((x,y)=>x.key.localeCompare(y.key));
@@ -1359,7 +1655,97 @@ function computeMachineCloud(machine,nodes,cloudStyle,options={}){
   const metrics=options.metrics||{
     portraitRadius:12,nodeAbove:17,captionTop:15,captionHeight:20,captionWidth:62,
   };
-  const hullPad=Number.isFinite(options.hullPad)?options.hullPad:13;
+  const glyphSpec=resolvePeerMachineGlyph(machine);
+  const colorSpec=resolvePeerMachineColor(machine);
+  const hullPad=Number.isFinite(options.hullPad)?options.hullPad:11;
+  const patternId=machine.pattern_id||(machine.isLocal?'solid':'dashed');
+  const dashArray=style==='soft-hull'
+    ?''
+    :(PEER_PATTERN_DASH[patternId]!=null?PEER_PATTERN_DASH[patternId]:PEER_PATTERN_DASH.dashed);
+  const conn=machine.connection||null;
+  const connLabel=conn&&typeof conn.label==='string'?conn.label.trim():'';
+  const connState=conn&&typeof conn.state==='string'?conn.state.trim():'';
+  let statusHint='';
+  if(connState==='offline'){
+    statusHint=connLabel||'Offline';
+  }else if(conn&&conn.directory_stale){
+    statusHint='Directory stale';
+  }else if(connState==='degraded'){
+    statusHint=connLabel||'Waiting for contact';
+  }else if(!nodes||!nodes.length){
+    if(!machine.isLocal&&connState!=='connected'){
+      statusHint=connLabel||'Offline';
+    }
+  }
+
+  if(!nodes||!nodes.length){
+    const anchor=options.emptyCenter||{x:0,y:0};
+    const cx=Number.isFinite(anchor.x)?anchor.x:0;
+    const cy=Number.isFinite(anchor.y)?anchor.y:0;
+    const rx=Number.isFinite(options.emptyRx)?options.emptyRx:42;
+    const ry=Number.isFinite(options.emptyRy)?options.emptyRy:26;
+    const outerHull=ensurePositiveArea(ellipseToPolygon(cx,cy,rx,ry,12));
+    const innerHull=ensurePositiveArea(ellipseToPolygon(cx,cy,Math.max(12,rx-4),Math.max(10,ry-4),12));
+    const ellipse={cx,cy,rx,ry};
+    const innerEllipse={cx,cy,rx:Math.max(12,rx-4),ry:Math.max(10,ry-4)};
+    const bandRect={
+      x:cx-rx-3,y:cy-ry-3,
+      width:(rx+3)*2,height:(ry+3)*2,
+      rx:15,ry:15,
+    };
+    let collisionPolygon=outerHull;
+    let outerSegments=null,innerSegments=null;
+    let pathD=smoothClosedHullPath(outerHull);
+    let innerPathD=smoothClosedHullPath(innerHull);
+    if(style==='soft-hull'){
+      outerSegments=catmullRomClosedSegments(outerHull,0.5);
+      innerSegments=catmullRomClosedSegments(innerHull,0.5);
+      pathD=segmentsToSvgPath(outerSegments);
+      innerPathD=segmentsToSvgPath(innerSegments);
+      collisionPolygon=convexHull(sampleCubicSegments(outerSegments,4));
+    }else if(style==='orbit-ring'){
+      collisionPolygon=ellipseToPolygon(cx,cy,rx,ry,20);
+    }else if(style==='tinted-band'){
+      collisionPolygon=rectToPolygon({
+        left:bandRect.x,top:bandRect.y,
+        right:bandRect.x+bandRect.width,bottom:bandRect.y+bandRect.height,
+      });
+    }
+    const shapeBBox=polygonBBox(collisionPolygon);
+    return {
+      machine,
+      machineId:machine.id,
+      machineName:machine.name,
+      glyph:glyphSpec.glyph,
+      glyphId:glyphSpec.glyphId,
+      emoji:glyphSpec.emoji,
+      isEmoji:glyphSpec.isEmoji,
+      color:colorSpec.color,
+      effectiveColor:colorSpec.effectiveColor,
+      rgb:colorSpec.rgb,
+      isLocal:Boolean(machine.isLocal),
+      cloudStyle:style,
+      patternId,
+      dashArray,
+      toneToken:colorSpec.toneToken,
+      statusHint,
+      centroid:{x:cx,y:cy},
+      center:{x:(shapeBBox.left+shapeBBox.right)/2,y:(shapeBBox.top+shapeBBox.bottom)/2},
+      bbox:shapeBBox,
+      hull:outerHull,
+      collisionPolygon,
+      outerSegments,
+      innerSegments,
+      pathD,
+      innerPathD,
+      ellipse,
+      innerEllipse,
+      bandRect,
+      labelText:`${glyphSpec.glyph?glyphSpec.glyph+' ':''}${machine.name}`,
+      nodeKeys:[],
+    };
+  }
+
   const anchorPoints=[];
   let sumX=0,sumY=0;
   for(const node of nodes){
@@ -1414,24 +1800,23 @@ function computeMachineCloud(machine,nodes,cloudStyle,options={}){
     });
   }
   const shapeBBox=polygonBBox(collisionPolygon);
-  const patternId=machine.pattern_id||(machine.isLocal?'solid':'dashed');
-  const dashArray=style==='soft-hull'
-    ?''
-    :(PEER_PATTERN_DASH[patternId]!=null?PEER_PATTERN_DASH[patternId]:PEER_PATTERN_DASH.dashed);
-  const statusHint=machine.connection&&machine.connection.directory_stale
-    ?'Directory stale'
-    :(machine.connection&&machine.connection.state==='degraded'?'Waiting for contact':'');
 
   return {
     machine,
     machineId:machine.id,
     machineName:machine.name,
-    glyph:machine.glyph||(machine.isLocal?'\u25C6':'\u25B2'),
+    glyph:glyphSpec.glyph,
+    glyphId:glyphSpec.glyphId,
+    emoji:glyphSpec.emoji,
+    isEmoji:glyphSpec.isEmoji,
+    color:colorSpec.color,
+    effectiveColor:colorSpec.effectiveColor,
+    rgb:colorSpec.rgb,
     isLocal:Boolean(machine.isLocal),
     cloudStyle:style,
     patternId,
     dashArray,
-    toneToken:machine.tone_token||(machine.isLocal?'local':'peer-a'),
+    toneToken:colorSpec.toneToken,
     statusHint,
     centroid,
     center:{x:(shapeBBox.left+shapeBBox.right)/2,y:(shapeBBox.top+shapeBBox.bottom)/2},
@@ -1445,7 +1830,7 @@ function computeMachineCloud(machine,nodes,cloudStyle,options={}){
     ellipse,
     innerEllipse,
     bandRect,
-    labelText:`${machine.glyph||(machine.isLocal?'\u25C6':'\u25B2')} ${machine.name}`,
+    labelText:`${glyphSpec.glyph?glyphSpec.glyph+' ':''}${machine.name}`,
     nodeKeys:nodes.map(n=>n.key),
   };
 }
@@ -1481,8 +1866,77 @@ function rayExitDistance(poly,cx,cy,ux,uy){
   return best||32;
 }
 
+function nodeClusterBBox(nodes,metrics,fallbackCenter){
+  if(!nodes||!nodes.length){
+    const cx=fallbackCenter?fallbackCenter.x:0,cy=fallbackCenter?fallbackCenter.y:0;
+    return {left:cx-24,right:cx+24,top:cy-14,bottom:cy+14,width:48,height:28,cx,cy};
+  }
+  let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
+  for(const node of nodes){
+    const b=nodeFootprint(node,metrics);
+    if(b.left<left)left=b.left;
+    if(b.top<top)top=b.top;
+    if(b.right>right)right=b.right;
+    if(b.bottom>bottom)bottom=b.bottom;
+  }
+  return {left,top,right,bottom,width:right-left,height:bottom-top,cx:(left+right)/2,cy:(top+bottom)/2};
+}
+function clusterCollisionPolygon(nodes,metrics,emptyCenter=null){
+  if(!nodes||!nodes.length){
+    const cx=emptyCenter&&Number.isFinite(emptyCenter.x)?emptyCenter.x:0;
+    const cy=emptyCenter&&Number.isFinite(emptyCenter.y)?emptyCenter.y:0;
+    return rectToPolygon({left:cx-24,right:cx+24,top:cy-14,bottom:cy+14});
+  }
+  const pts=[];
+  for(const node of nodes){
+    const box=nodeFootprint(node,metrics);
+    pts.push(
+      {x:box.left,y:box.top},{x:box.right,y:box.top},
+      {x:box.right,y:box.bottom},{x:box.left,y:box.bottom},
+    );
+  }
+  return ensurePositiveArea(convexHull(pts));
+}
+function separateNodeClusters(machines,bodiesByMachine,metrics,minMargin,emptyCenters=null){
+  for(let pass=0;pass<24;pass++){
+    let moved=false;
+    const clusters=machines.map(m=>{
+      const list=bodiesByMachine.get(m.id)||[];
+      const empty=emptyCenters&&emptyCenters.get(m.id);
+      const poly=clusterCollisionPolygon(list,metrics,empty);
+      const box=polygonBBox(poly);
+      return {
+        machineId:m.id,
+        poly,
+        center:{x:(box.left+box.right)/2,y:(box.top+box.bottom)/2},
+        list,
+        empty,
+      };
+    });
+    for(let i=0;i<clusters.length;i++){
+      for(let j=i+1;j<clusters.length;j++){
+        const cA=clusters[i],cB=clusters[j];
+        const gap=convexPolygonGap(cA.poly,cB.poly);
+        if(gap<minMargin){
+          moved=true;
+          let dx=cB.center.x-cA.center.x,dy=cB.center.y-cA.center.y;
+          const d=Math.hypot(dx,dy)||1;
+          if(d<1e-3){dx=1;dy=0;}
+          const push=(minMargin-gap)/2+1.5;
+          const ux=dx/d,uy=dy/d;
+          if(cA.list.length){for(const b of cA.list){b.x-=ux*push;b.y-=uy*push;}}
+          else if(cA.empty){cA.empty.x-=ux*push;cA.empty.y-=uy*push;}
+          if(cB.list.length){for(const b of cB.list){b.x+=ux*push;b.y+=uy*push;}}
+          else if(cB.empty){cB.empty.x+=ux*push;cB.empty.y+=uy*push;}
+        }
+      }
+    }
+    if(!moved)break;
+  }
+}
+
 /* Place every machine cloud's label around its perimeter so it NEVER overlaps
-   agent nodes, agent captions, delivered Mail edges, other clouds, or other labels. */
+   agent nodes, agent captions, delivered Mail edges, other clusters, or other labels. */
 function placeCloudLabels(clouds,nodesByKey,edges,options={}){
   const metrics=options.metrics||{
     portraitRadius:12,nodeAbove:17,captionTop:15,captionHeight:20,captionWidth:62,
@@ -1493,6 +1947,13 @@ function placeCloudLabels(clouds,nodesByKey,edges,options={}){
     const a=nodesByKey.get(edge.a),b=nodesByKey.get(edge.b);
     if(a&&b)edgeSegments.push({a,b,edge});
   }
+  const clusterByCloud=new Map();
+  for(const cloud of clouds){
+    const cNodes=(cloud.nodeKeys||[]).map(k=>nodesByKey.get(k)).filter(Boolean);
+    const cBox=nodeClusterBBox(cNodes,metrics,cloud.center);
+    const cPoly=clusterCollisionPolygon(cNodes,metrics,cloud.center);
+    clusterByCloud.set(cloud,{box:cBox,poly:cPoly});
+  }
   let gx=0,gy=0;
   for(const cloud of clouds){gx+=cloud.center.x;gy+=cloud.center.y;}
   if(clouds.length){gx/=clouds.length;gy/=clouds.length;}
@@ -1500,36 +1961,41 @@ function placeCloudLabels(clouds,nodesByKey,edges,options={}){
   const placedRects=[];
   for(const cloud of clouds){
     const {width:lw,height:lh}=measureLabelSize(cloud,options);
+    const isSoft=cloud.cloudStyle==='soft-hull';
+    const cluster=clusterByCloud.get(cloud);
     const outX=cloud.center.x-gx,outY=cloud.center.y-gy;
     const outLen=Math.hypot(outX,outY);
     const dirOut=outLen>1?{x:outX/outLen,y:outY/outLen}:{x:0,y:-1};
 
     const candidates=[];
-    // Cardinal & shoulder anchors hugging cloud bbox
-    const b=cloud.bbox;
-    for(const gap of [5,12,20]){
+    const b=isSoft?cluster.box:cloud.bbox;
+    const anchorCx=isSoft?cluster.box.cx:cloud.center.x;
+    const anchorCy=isSoft?cluster.box.cy:cloud.center.y;
+    const anchorPoly=isSoft?cluster.poly:cloud.collisionPolygon;
+    const gaps=isSoft?[4,9,14]:[5,12,20];
+    for(const gap of gaps){
       candidates.push(
-        {cx:cloud.center.x,cy:b.top-gap-lh/2,ring:gap},
+        {cx:anchorCx,cy:b.top-gap-lh/2,ring:gap},
         {cx:b.left+lw/2,cy:b.top-gap-lh/2,ring:gap},
         {cx:b.right-lw/2,cy:b.top-gap-lh/2,ring:gap},
-        {cx:cloud.center.x,cy:b.bottom+gap+lh/2,ring:gap},
+        {cx:anchorCx,cy:b.bottom+gap+lh/2,ring:gap},
         {cx:b.left+lw/2,cy:b.bottom+gap+lh/2,ring:gap},
         {cx:b.right-lw/2,cy:b.bottom+gap+lh/2,ring:gap},
-        {cx:b.left-gap-lw/2,cy:cloud.center.y,ring:gap},
-        {cx:b.right+gap+lw/2,cy:cloud.center.y,ring:gap},
+        {cx:b.left-gap-lw/2,cy:anchorCy,ring:gap},
+        {cx:b.right+gap+lw/2,cy:anchorCy,ring:gap},
       );
     }
     // Perimeter rays every 15 degrees at two radial offsets
-    for(const gap of [6,15]){
+    for(const gap of (isSoft?[5,12]:[6,15])){
       for(let deg=0;deg<360;deg+=15){
         const rad=(deg*Math.PI)/180;
         const ux=Math.cos(rad),uy=Math.sin(rad);
-        const exit=rayExitDistance(cloud.collisionPolygon,cloud.center.x,cloud.center.y,ux,uy);
+        const exit=rayExitDistance(anchorPoly,anchorCx,anchorCy,ux,uy);
         const halfExtent=Math.abs(ux)*(lw/2)+Math.abs(uy)*(lh/2);
         const dist=exit+gap+halfExtent*0.72;
         candidates.push({
-          cx:cloud.center.x+ux*dist,
-          cy:cloud.center.y+uy*dist,
+          cx:anchorCx+ux*dist,
+          cy:anchorCy+uy*dist,
           ring:gap,
         });
       }
@@ -1561,13 +2027,14 @@ function placeCloudLabels(clouds,nodesByKey,edges,options={}){
       }
       const rectPoly=rectToPolygon(rect);
       let ownCloudHit=0;
-      if(polygonsOverlap(rectPoly,cloud.collisionPolygon,5)){
+      if(!isSoft&&polygonsOverlap(rectPoly,cloud.collisionPolygon,5)){
         ownCloudHit=1;
         score+=50000;
       }
       for(const other of clouds){
         if(other===cloud)continue;
-        if(polygonsOverlap(rectPoly,other.collisionPolygon,5)){
+        const otherPoly=isSoft?clusterByCloud.get(other).poly:other.collisionPolygon;
+        if(polygonsOverlap(rectPoly,otherPoly,4)){
           cloudHits+=1;
           score+=70000;
         }
@@ -1580,13 +2047,13 @@ function placeCloudLabels(clouds,nodesByKey,edges,options={}){
       }
       // Prefer exterior side away from global graph center (where cross-machine edges live),
       // and prefer top/bottom crowns over side wings to keep horizontal aspect compact.
-      const vx=cand.cx-cloud.center.x,vy=cand.cy-cloud.center.y;
+      const vx=cand.cx-anchorCx,vy=cand.cy-anchorCy;
       const vLen=Math.hypot(vx,vy)||1;
       const ux=vx/vLen,uy=vy/vLen;
       const outward=ux*dirOut.x+uy*dirOut.y;
       score-=outward*28;
       score+=Math.abs(ux)*22;
-      // Gentle top bias for natural reading, and stay close to own cloud
+      // Gentle top bias for natural reading, and stay close to own cluster
       if(uy<-0.3)score-=6;
       score+=cand.ring*1.6;
       if(!best||score<best.score){
@@ -1632,31 +2099,62 @@ function solvePeerNetworkPhysics(model,options={}){
     captionWidth:options.captionWidth||60,
   };
   const cloudStyle=validPeerCloudStyle(options.cloudStyle);
-  const hullPad=compact?11:13;
-  const cloudGap=compact?26:32;
+  const hullPad=compact?9:11;
+  const clusterGap=compact?14:18;
 
   const machines=model.machines;
-  if(!machines.length||!model.agents.length){
+  if(!machines.length){
     return {
       width:targetWidth,height:targetHeight,nodes:new Map(),clouds:[],
       edges:model.edges,edgeRoutes:new Map(),mode:'network',cloudStyle,metrics,
-      physicsMetrics:{intraMachineMeanDist:0,interMachineMinCentroidDist:0,minCloudGap:Infinity},
+      physicsMetrics:{intraMachineMeanDist:0,interMachineMinCentroidDist:0,minCloudGap:Infinity,minNodeClusterGap:Infinity},
     };
   }
 
-  // Deterministic macro seeding adapted to viewport aspect ratio.
+  // Deterministic macro seeding adapted to viewport aspect ratio and visible agent counts.
   const aspect=targetWidth/targetHeight;
   const portrait=compact||aspect<1.05;
-  const macroRx=machines.length<=1?0:(portrait?115:155);
-  const macroRy=machines.length<=1?0:(portrait?118:96);
+  const memberCountOf=m=>(model.agentsByMachine.get(m.id)||[]).length;
+  const weightOf=m=>{
+    const n=memberCountOf(m);
+    return n>0?Math.max(1,Math.sqrt(n)):0.55;
+  };
+  const estRadiusOf=m=>{
+    const n=memberCountOf(m);
+    if(!n)return portrait?22:26;
+    if(n===1)return portrait?24:28;
+    return Math.min(portrait?86:104,20+Math.sqrt(n)*(portrait?20:24));
+  };
   const seedCenters=new Map();
-  machines.forEach((machine,idx)=>{
-    const angle=-Math.PI/2+(idx*2*Math.PI)/Math.max(1,machines.length);
-    seedCenters.set(machine.id,{
-      x:Math.cos(angle)*macroRx,
-      y:Math.sin(angle)*macroRy,
+  if(machines.length===1){
+    seedCenters.set(machines[0].id,{x:0,y:0});
+  }else if(machines.length===2){
+    const w0=weightOf(machines[0]),w1=weightOf(machines[1]);
+    const wSum=w0+w1;
+    const sep=estRadiusOf(machines[0])+estRadiusOf(machines[1])+clusterGap+4;
+    const c0=-sep*(w1/wSum);
+    const c1=sep*(w0/wSum);
+    seedCenters.set(machines[0].id,portrait?{x:0,y:c0}:{x:c0,y:0});
+    seedCenters.set(machines[1].id,portrait?{x:0,y:c1}:{x:c1,y:0});
+  }else{
+    const weights=machines.map(weightOf);
+    const wSum=weights.reduce((s,w)=>s+w,0)||1;
+    const avgEstR=machines.reduce((s,m)=>s+estRadiusOf(m),0)/machines.length;
+    const ringDist=Math.max(portrait?62:70,avgEstR*1.32+clusterGap*0.65);
+    const macroRx=ringDist*(portrait?0.92:1.18);
+    const macroRy=ringDist*(portrait?1.12:0.84);
+    let angleCursor=-Math.PI/2;
+    machines.forEach((machine,idx)=>{
+      const slice=(weights[idx]/wSum)*2*Math.PI;
+      const angle=idx===0?-Math.PI/2:(angleCursor+slice/2);
+      if(idx===0)angleCursor=-Math.PI/2+slice/2;
+      else angleCursor+=slice;
+      seedCenters.set(machine.id,{
+        x:Math.cos(angle)*macroRx,
+        y:Math.sin(angle)*macroRy,
+      });
     });
-  });
+  }
 
   // Orient each machine's initial local ring toward cross-machine Mail partners
   // so delivered edges emerge cleanly from facing edges without cutting across siblings.
@@ -1719,6 +2217,13 @@ function solvePeerNetworkPhysics(model,options={}){
 
   const bodiesByMachine=new Map(machines.map(m=>[m.id,[]]));
   for(const body of bodies)bodiesByMachine.get(body.machineId).push(body);
+  const emptyCenters=new Map();
+  for(const m of machines){
+    if((bodiesByMachine.get(m.id)||[]).length===0){
+      const sc=seedCenters.get(m.id)||{x:0,y:0};
+      emptyCenters.set(m.id,{x:sc.x,y:sc.y});
+    }
+  }
 
   const STEPS=150;
   for(let step=0;step<STEPS;step++){
@@ -1728,16 +2233,21 @@ function solvePeerNetworkPhysics(model,options={}){
     // Compute live cluster centroids and bounding radii
     const clusters=new Map();
     for(const m of machines){
-      const list=bodiesByMachine.get(m.id);
+      const list=bodiesByMachine.get(m.id)||[];
+      if(!list.length){
+        const anchor=emptyCenters.get(m.id)||{x:0,y:0};
+        clusters.set(m.id,{cx:anchor.x,cy:anchor.y,r:46,list,anchor});
+        continue;
+      }
       let cx=0,cy=0;
       for(const b of list){cx+=b.x;cy+=b.y;}
       cx/=list.length;cy/=list.length;
-      let maxR=26;
+      let maxR=22;
       for(const b of list){
-        const r=Math.hypot(b.x-cx,b.y-cy)+Math.max(b.hw,b.hh)+hullPad;
+        const r=Math.hypot(b.x-cx,b.y-cy)+Math.max(b.hw,b.hh);
         if(r>maxR)maxR=r;
       }
-      clusters.set(m.id,{cx,cy,r:maxR,list});
+      clusters.set(m.id,{cx,cy,r:maxR,list,anchor:null});
     }
 
     // 1. Intra-machine cohesion (same-machine attraction)
@@ -1773,8 +2283,8 @@ function solvePeerNetworkPhysics(model,options={}){
           dx=Math.cos(angle);dy=Math.sin(angle);
         }
         const sameMachine=a.machineId===b.machineId;
-        const extraX=sameMachine?8:hullPad*2+cloudGap*0.75;
-        const extraY=sameMachine?8:hullPad*2+cloudGap*0.75;
+        const extraX=sameMachine?6:clusterGap*0.8;
+        const extraY=sameMachine?6:clusterGap*0.8;
         const reqX=a.hw+b.hw+extraX;
         const reqY=a.hh+b.hh+extraY;
         const nx=dx/reqX,ny=dy/reqY;
@@ -1790,14 +2300,14 @@ function solvePeerNetworkPhysics(model,options={}){
       }
     }
 
-    // 3. Inter-machine cloud repulsion (different-machine clusters repel!)
+    // 3. Inter-machine node-cluster repulsion (tight cluster separation)
     for(let i=0;i<machines.length;i++){
       for(let j=i+1;j<machines.length;j++){
         const cA=clusters.get(machines[i].id),cB=clusters.get(machines[j].id);
         let dx=cB.cx-cA.cx,dy=cB.cy-cA.cy;
         const dist=Math.hypot(dx,dy)||1;
         if(dist<1e-3){dx=1;dy=0;}
-        const minSep=cA.r+cB.r+cloudGap;
+        const minSep=cA.r+cB.r+clusterGap;
         const ux=dx/dist,uy=dy/dist;
         let push=0;
         if(dist<minSep){
@@ -1806,8 +2316,10 @@ function solvePeerNetworkPhysics(model,options={}){
           push=(1-(dist-minSep)/(minSep*0.35))*2.4;
         }
         if(push>0){
-          for(const b of cA.list){b.fx-=ux*push;b.fy-=uy*push;}
-          for(const b of cB.list){b.fx+=ux*push;b.fy+=uy*push;}
+          if(cA.list.length){for(const b of cA.list){b.fx-=ux*push;b.fy-=uy*push;}}
+          else if(cA.anchor){cA.anchor.x-=ux*push*0.22;cA.anchor.y-=uy*push*0.22;}
+          if(cB.list.length){for(const b of cB.list){b.fx+=ux*push;b.fy+=uy*push;}}
+          else if(cB.anchor){cB.anchor.x+=ux*push*0.22;cB.anchor.y+=uy*push*0.22;}
         }
       }
     }
@@ -1831,6 +2343,10 @@ function solvePeerNetworkPhysics(model,options={}){
     for(const b of bodies){
       b.fx-=b.x*(portrait?0.014:0.01);
       b.fy-=b.y*(portrait?0.009:0.014);
+    }
+    for(const anchor of emptyCenters.values()){
+      anchor.x-=anchor.x*(portrait?0.012:0.009);
+      anchor.y-=anchor.y*(portrait?0.008:0.012);
     }
 
     // Integrate with damping & speed clamp
@@ -1872,29 +2388,11 @@ function solvePeerNetworkPhysics(model,options={}){
         }
       }
     }
-    const testClouds=machines.map(m=>computeMachineCloud(
-      m,bodiesByMachine.get(m.id),cloudStyle,{metrics,hullPad}));
-    const minMargin=compact?14:18;
-    for(let i=0;i<testClouds.length;i++){
-      for(let j=i+1;j<testClouds.length;j++){
-        const cA=testClouds[i],cB=testClouds[j];
-        const gap=convexPolygonGap(cA.collisionPolygon,cB.collisionPolygon);
-        if(gap<minMargin){
-          moved=true;
-          let dx=cB.center.x-cA.center.x,dy=cB.center.y-cA.center.y;
-          const d=Math.hypot(dx,dy)||1;
-          if(d<1e-3){dx=1;dy=0;}
-          const push=(minMargin-gap)/2+2.5;
-          const ux=dx/d,uy=dy/d;
-          for(const b of bodiesByMachine.get(cA.machineId)){b.x-=ux*push;b.y-=uy*push;}
-          for(const b of bodiesByMachine.get(cB.machineId)){b.x+=ux*push;b.y+=uy*push;}
-        }
-      }
-    }
+    separateNodeClusters(machines,bodiesByMachine,metrics,clusterGap,emptyCenters);
     if(!moved)break;
   }
 
-  return finalizePeerLayout(model,bodies,bodiesByMachine,cloudStyle,'network',metrics,hullPad,options);
+  return finalizePeerLayout(model,bodies,bodiesByMachine,cloudStyle,'network',metrics,hullPad,{...options,emptyCenters});
 }
 
 /* ── Structured Hierarchy Layout (Desktop Orrery or Phone Hierarchy mode) ── */
@@ -1911,18 +2409,19 @@ function solvePeerHierarchyLayout(model,options={}){
     captionWidth:options.captionWidth||60,
   };
   const cloudStyle=validPeerCloudStyle(options.cloudStyle);
-  const hullPad=compact?11:13;
+  const hullPad=compact?9:11;
   const machines=model.machines;
-  if(!machines.length||!model.agents.length){
+  if(!machines.length){
     return {
       width:targetWidth,height:targetHeight,nodes:new Map(),clouds:[],
       edges:model.edges,edgeRoutes:new Map(),mode:'hierarchy',cloudStyle,metrics,
-      physicsMetrics:{intraMachineMeanDist:0,interMachineMinCentroidDist:0,minCloudGap:Infinity},
+      physicsMetrics:{intraMachineMeanDist:0,interMachineMinCentroidDist:0,minCloudGap:Infinity,minNodeClusterGap:Infinity},
     };
   }
 
   const bodies=[];
   const bodiesByMachine=new Map(machines.map(m=>[m.id,[]]));
+  const emptyCenters=new Map();
   const spawnParentByKey=new Map();
   for(const edge of model.edges||[]){
     if(edge.isSpawn&&edge.parentKey&&edge.childKey){
@@ -1932,6 +2431,10 @@ function solvePeerHierarchyLayout(model,options={}){
   const machineBlocks=[];
   for(const machine of machines){
     const rawMembers=model.agentsByMachine.get(machine.id)||[];
+    if(!rawMembers.length){
+      machineBlocks.push({machine,localBodies:[],width:96,height:66});
+      continue;
+    }
     const memberSet=new Set(rawMembers.map(a=>a.party_key));
     const depthOf=key=>{
       let d=0,cur=key;
@@ -1968,30 +2471,38 @@ function solvePeerHierarchyLayout(model,options={}){
         x,y,captionWidth:widths[idx],
       };
     });
-    const blockW=Math.max(1,cols)*pitchX+hullPad*2+12;
-    const blockH=Math.max(1,rows)*pitchY+hullPad*2+14;
+    const blockW=Math.max(1,cols)*pitchX+(compact?6:8);
+    const blockH=Math.max(1,rows)*pitchY+(compact?6:8);
     machineBlocks.push({machine,localBodies,width:blockW,height:blockH});
   }
 
-  const tierGapY=compact?42:48;
-  const tierGapX=compact?28:38;
+  const tierGapY=compact?20:24;
+  const tierGapX=compact?16:20;
   if(machineBlocks.length<=2){
     let cursorY=0;
     for(const block of machineBlocks){
       const cy=cursorY+block.height/2;
-      for(const b of block.localBodies){
-        b.y+=cy;
-        bodies.push(b);
-        bodiesByMachine.get(block.machine.id).push(b);
+      if(!block.localBodies.length){
+        emptyCenters.set(block.machine.id,{x:0,y:cy});
+      }else{
+        for(const b of block.localBodies){
+          b.y+=cy;
+          bodies.push(b);
+          bodiesByMachine.get(block.machine.id).push(b);
+        }
       }
       cursorY+=block.height+tierGapY;
     }
   }else{
     // Local machine centered on tier 0; remote machines in structured tiers below.
     const [topBlock,...rest]=machineBlocks;
-    for(const b of topBlock.localBodies){
-      bodies.push(b);
-      bodiesByMachine.get(topBlock.machine.id).push(b);
+    if(!topBlock.localBodies.length){
+      emptyCenters.set(topBlock.machine.id,{x:0,y:0});
+    }else{
+      for(const b of topBlock.localBodies){
+        bodies.push(b);
+        bodiesByMachine.get(topBlock.machine.id).push(b);
+      }
     }
     const perRow=2;
     let cursorY=topBlock.height/2+tierGapY;
@@ -2003,10 +2514,14 @@ function solvePeerHierarchyLayout(model,options={}){
       const cy=cursorY+rowH/2;
       for(const block of slice){
         const cx=cursorX+block.width/2;
-        for(const b of block.localBodies){
-          b.x+=cx;b.y+=cy;
-          bodies.push(b);
-          bodiesByMachine.get(block.machine.id).push(b);
+        if(!block.localBodies.length){
+          emptyCenters.set(block.machine.id,{x:cx,y:cy});
+        }else{
+          for(const b of block.localBodies){
+            b.x+=cx;b.y+=cy;
+            bodies.push(b);
+            bodiesByMachine.get(block.machine.id).push(b);
+          }
         }
         cursorX+=block.width+tierGapX;
       }
@@ -2014,14 +2529,14 @@ function solvePeerHierarchyLayout(model,options={}){
     }
   }
 
-  return finalizePeerLayout(model,bodies,bodiesByMachine,cloudStyle,'hierarchy',metrics,hullPad,options);
+  return finalizePeerLayout(model,bodies,bodiesByMachine,cloudStyle,'hierarchy',metrics,hullPad,{...options,emptyCenters});
 }
 
-function separateCloudPolygons(machines,bodiesByMachine,cloudStyle,metrics,hullPad,minMargin){
+function separateCloudPolygons(machines,bodiesByMachine,cloudStyle,metrics,hullPad,minMargin,emptyCenters=null){
   for(let pass=0;pass<24;pass++){
     let moved=false;
     const testClouds=machines.map(m=>computeMachineCloud(
-      m,bodiesByMachine.get(m.id),cloudStyle,{metrics,hullPad}));
+      m,bodiesByMachine.get(m.id),cloudStyle,{metrics,hullPad,emptyCenter:emptyCenters&&emptyCenters.get(m.id)}));
     for(let i=0;i<testClouds.length;i++){
       for(let j=i+1;j<testClouds.length;j++){
         const cA=testClouds[i],cB=testClouds[j];
@@ -2033,8 +2548,12 @@ function separateCloudPolygons(machines,bodiesByMachine,cloudStyle,metrics,hullP
           if(d<1e-3){dx=1;dy=0;}
           const push=(minMargin-gap)/2+2.5;
           const ux=dx/d,uy=dy/d;
-          for(const b of bodiesByMachine.get(cA.machineId)){b.x-=ux*push;b.y-=uy*push;}
-          for(const b of bodiesByMachine.get(cB.machineId)){b.x+=ux*push;b.y+=uy*push;}
+          const listA=bodiesByMachine.get(cA.machineId)||[];
+          const listB=bodiesByMachine.get(cB.machineId)||[];
+          if(listA.length){for(const b of listA){b.x-=ux*push;b.y-=uy*push;}}
+          else if(emptyCenters&&emptyCenters.has(cA.machineId)){const a=emptyCenters.get(cA.machineId);a.x-=ux*push;a.y-=uy*push;}
+          if(listB.length){for(const b of listB){b.x+=ux*push;b.y+=uy*push;}}
+          else if(emptyCenters&&emptyCenters.has(cB.machineId)){const b=emptyCenters.get(cB.machineId);b.x+=ux*push;b.y+=uy*push;}
         }
       }
     }
@@ -2043,23 +2562,29 @@ function separateCloudPolygons(machines,bodiesByMachine,cloudStyle,metrics,hullP
 }
 
 function finalizePeerLayout(model,bodies,bodiesByMachine,cloudStyle,mode,metrics,hullPad,options){
-  const isNebulaCloud=cloudStyle==='soft-hull';
-  const cloudSepMargin=isNebulaCloud
-    ?(options.compact?18:20)
-    :(options.compact?14:18);
-  separateCloudPolygons(model.machines,bodiesByMachine,cloudStyle,metrics,hullPad,cloudSepMargin);
+  const emptyCenters=options&&options.emptyCenters?options.emptyCenters:null;
+  const hasRemoteAgents=Array.isArray(model.agents)&&model.agents.some(a=>a&&a.isLocal===false);
+  const suppressClouds=!hasRemoteAgents&&model.machines.every(m=>m&&m.isLocal);
+  const clusterSepMargin=options.compact?14:18;
+  if(!suppressClouds){
+    separateNodeClusters(model.machines,bodiesByMachine,metrics,clusterSepMargin,emptyCenters);
+  }
   const nodesByKey=new Map(bodies.map(b=>[b.key,b]));
-  const clouds=model.machines.map(machine=>computeMachineCloud(
-    machine,bodiesByMachine.get(machine.id)||[],cloudStyle,{metrics,hullPad}));
-  placeCloudLabels(clouds,nodesByKey,model.edges,{
-    metrics,
-    labelFontSize:options.compact?9.5:9.5,
-    measureLabel:options.measureLabel,
-  });
+  const clouds=suppressClouds
+    ?[]
+    :model.machines.map(machine=>computeMachineCloud(
+      machine,bodiesByMachine.get(machine.id)||[],cloudStyle,{metrics,hullPad,emptyCenter:emptyCenters&&emptyCenters.get(machine.id)}));
+  if(clouds.length){
+    placeCloudLabels(clouds,nodesByKey,model.edges,{
+      metrics,
+      labelFontSize:options.compact?9.5:9.5,
+      measureLabel:options.measureLabel,
+    });
+  }
 
-  // Compute tight enclosing scene bounds across clouds, node footprints, and cloud labels.
-  // Soft nebula clouds reserve feather clearance around cloud bboxes without doubling
-  // that blur padding outside crisp unblurred machine label chips.
+  // Compute node-only scene bounds (node footprints + captions + cloud pill labels).
+  // Cloud hull polygons and feather clearance are intentionally excluded so Soft Nebula
+  // clouds may bleed past the frame edges without shrinking node size.
   let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
   const includeRect=(r,pad=0)=>{
     if(r.left-pad<minX)minX=r.left-pad;
@@ -2067,13 +2592,11 @@ function finalizePeerLayout(model,bodies,bodiesByMachine,cloudStyle,mode,metrics
     if(r.right+pad>maxX)maxX=r.right+pad;
     if(r.bottom+pad>maxY)maxY=r.bottom+pad;
   };
-  const basePad=options.compact?12:14;
-  const nodePad=isNebulaCloud?(options.compact?10:12):basePad;
-  const cloudPad=isNebulaCloud?(options.compact?20:21):basePad;
-  const labelPad=isNebulaCloud?(options.compact?5:6):basePad;
+  const basePad=options.compact?8:10;
+  const nodePad=options.compact?6:8;
+  const labelPad=options.compact?3:4;
   for(const b of bodies)includeRect(nodeFootprint(b,metrics),nodePad);
   for(const c of clouds){
-    includeRect(c.bbox,cloudPad);
     if(c.label){
       includeRect({
         left:c.label.x,top:c.label.y,
@@ -2081,6 +2604,7 @@ function finalizePeerLayout(model,bodies,bodiesByMachine,cloudStyle,mode,metrics
       },labelPad);
     }
   }
+  if(!Number.isFinite(minX)){minX=0;minY=0;maxX=120;maxY=90;}
   const contentW=Math.max(120+basePad*2,maxX-minX);
   const contentH=Math.max(90+basePad*2,maxY-minY);
   const targetW=Math.max(220,Number(options.width)||280);
@@ -2114,7 +2638,12 @@ function finalizePeerLayout(model,bodies,bodiesByMachine,cloudStyle,mode,metrics
       }
     }
   }
-  let minCentroidDist=Infinity,minCloudGap=Infinity;
+  let minCentroidDist=Infinity,minCloudGap=Infinity,minNodeClusterGap=Infinity;
+  const shiftedClusters=shiftedClouds.map(c=>clusterCollisionPolygon(
+    (c.nodeKeys||[]).map(k=>shiftedNodes.get(k)).filter(Boolean),
+    metrics,
+    c.center
+  ));
   for(let i=0;i<shiftedClouds.length;i++){
     for(let j=i+1;j<shiftedClouds.length;j++){
       const cA=shiftedClouds[i],cB=shiftedClouds[j];
@@ -2122,14 +2651,14 @@ function finalizePeerLayout(model,bodies,bodiesByMachine,cloudStyle,mode,metrics
       if(cd<minCentroidDist)minCentroidDist=cd;
       const gap=convexPolygonGap(cA.collisionPolygon,cB.collisionPolygon);
       if(gap<minCloudGap)minCloudGap=gap;
+      const cGap=convexPolygonGap(shiftedClusters[i],shiftedClusters[j]);
+      if(cGap<minNodeClusterGap)minNodeClusterGap=cGap;
     }
   }
 
   const finalW=Math.ceil(sceneW);
   const finalH=Math.ceil(sceneH);
-  const edgeRoutes=mode==='hierarchy'
-    ?computePeerHierarchyEdgeRoutes(shiftedNodes,shiftedClouds,model.edges,finalW,finalH,metrics)
-    :new Map();
+  const edgeRoutes=new Map();
 
   return {
     width:finalW,
@@ -2148,6 +2677,7 @@ function finalizePeerLayout(model,bodies,bodiesByMachine,cloudStyle,mode,metrics
       intraMachineMeanDist:intraCount?intraSum/intraCount:0,
       interMachineMinCentroidDist:Number.isFinite(minCentroidDist)?minCentroidDist:0,
       minCloudGap:Number.isFinite(minCloudGap)?minCloudGap:Infinity,
+      minNodeClusterGap:Number.isFinite(minNodeClusterGap)?minNodeClusterGap:Infinity,
     },
   };
 }
@@ -2413,6 +2943,7 @@ const peerGraph=Object.freeze({
   validCloudStyle:validPeerCloudStyle,
   validPhoneMode:validPeerPhoneMode,
   composePeerGraphSnapshot,
+  filterPeerGraphByDepth,
   buildPeerGraphModel,
   computeMachineCloud,
   placeCloudLabels,
@@ -2431,7 +2962,7 @@ const peerGraph=Object.freeze({
   nodeFootprint,
 });
 
-const api={animateComet,playRipple,paintCaption,createArrivals,MAX_COMETS,peerGraph};
+const api={animateComet,playRipple,paintCaption,createArrivals,subjectLabel,MAX_COMETS,peerGraph};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 root.OrreryMailGraphEffects=api;
 })(typeof window==='object'?window:globalThis);

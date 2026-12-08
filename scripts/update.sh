@@ -8,8 +8,8 @@
 # orrery-telemetry step fails, since the cockpit is built for the newer one.
 #
 # Works on macOS (including /bin/bash 3.2) and on Linux inside WSL2.
-# It does not reinstall Python packages: scripts/start-cockpit.sh does that
-# when bridge/requirements.txt has changed.
+# After pulling the cockpit it refreshes bridge/.venv the same way
+# scripts/start-cockpit.sh does when bridge/requirements.txt has changed.
 set -eu
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "$0")" && pwd)"
@@ -414,6 +414,33 @@ if ! run git -C "$COCKPIT_ROOT" pull --ff-only --quiet; then
   cockpit_non_ff_help "$COCKPIT_ROOT"
   fail "git pull of the cockpit failed (see above); orrery-telemetry was updated." \
     "Fix what git reports, then run this again."
+fi
+
+# The pull may have changed bridge/requirements.txt. start-cockpit.sh refreshes
+# the venv from its requirements stamp; do the same now so a new dependency is
+# usable before the next start. A missing venv is left for start-cockpit.sh.
+venv_dir="${ORRERY_VENV:-${COCKPIT_ROOT}/bridge/.venv}"
+requirements="${COCKPIT_ROOT}/bridge/requirements.txt"
+stamp="${venv_dir}/.orrery-requirements"
+if [ -d "$venv_dir" ] && [ -r "$requirements" ] && ! cmp -s "$requirements" "$stamp"; then
+  say "  run   refresh the cockpit Python packages from bridge/requirements.txt"
+  venv_python="${venv_dir}/bin/python"
+  [ -x "$venv_python" ] || fail "${venv_dir} exists but has no usable Python." \
+    "Move it aside and run scripts/start-cockpit.sh once, then run this again."
+  if "$venv_python" -m pip --version >/dev/null 2>&1; then
+    run "$venv_python" -m pip install --disable-pip-version-check --quiet -r "$requirements" \
+      || fail "Installing the cockpit Python packages failed (see above)." \
+        "Fix what pip reports, then run this again."
+  else
+    uv_bin="$(command -v uv 2>/dev/null || true)"
+    [ -n "$uv_bin" ] || { [ -x "${HOME}/.local/bin/uv" ] && uv_bin="${HOME}/.local/bin/uv"; } || true
+    [ -n "$uv_bin" ] || fail "The cockpit venv has no pip and uv was not found." \
+      "Install uv (https://docs.astral.sh/uv/) or run scripts/start-cockpit.sh once, then run this again."
+    run "$uv_bin" pip install --python "$venv_python" --quiet -r "$requirements" \
+      || fail "Installing the cockpit Python packages failed (see above)." \
+        "Fix what uv reports, then run this again."
+  fi
+  run cp "$requirements" "$stamp"
 fi
 
 # ---------------------------------------------------------------- summary

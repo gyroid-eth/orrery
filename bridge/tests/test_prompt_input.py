@@ -1855,6 +1855,15 @@ async def test_host_steer_waits_for_control_ack_and_does_not_emit_a_second_key(m
     assert writes == ['paste-buffer', key]
 
 
+@pytest.mark.asyncio
+async def test_host_steer_records_which_condition_refused(monkeypatch, tmp_path):
+    result, diagnostics, writes, _ = await run_steer_fixture(
+        monkeypatch, tmp_path, 'claude', '', 'pre-existing-spaces')
+    assert result == 'refused'
+    assert writes == []
+    assert diagnostics == {'reason': 'steer-unavailable', 'detail': 'draft-hidden'}
+
+
 @pytest.mark.parametrize('text', [
     '/status', '!pwd', '$skill', '> quote', 'two\nlines', ' a', 'a ', 'a\x1bb', 'a\u202eb', '',
 ])

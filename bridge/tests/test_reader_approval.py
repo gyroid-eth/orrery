@@ -176,6 +176,22 @@ def test_a_command_with_dashes_matches_without_a_description():
     assert permission_matches(value,dict(state='ready',name='Bash',body=command))
 
 
+def test_permission_footer_accepts_report_prompt_clause():
+    footer = 'Esc to cancel · Tab to amend · ctrl+x r to report unwanted prompt'
+    text = AUTO_MODE.replace('Esc to cancel · Tab to amend', footer)
+    value = parse_permission_screen(text, 'claude', 'claude')
+    assert value is not None and value['command_lines'] == [AUTO_MODE_COMMAND]
+    read = parse_screen(READ.replace('Esc to cancel · Tab to amend', footer), 'claude')
+    assert read is not None and read['kind'] == 'read'
+
+
+def test_permission_footer_rejects_unknown_trailing_clause():
+    footer = 'Esc to cancel · Tab to amend · ctrl+x z to unknown action'
+    assert parse_permission_screen(AUTO_MODE.replace('Esc to cancel · Tab to amend', footer), 'claude', 'claude') is None
+    read = parse_screen(READ.replace('Esc to cancel · Tab to amend', footer), 'claude')
+    assert read is None or read['kind'] != 'read'
+
+
 def approval_record_for(tmp_path,monkeypatch,pending):
     import orrery_backend as backend
     from test_reader_approval_folded import claude, write_reader
@@ -633,11 +649,11 @@ def hermes_question(*, other=False, draft='', question='Which generated report s
         ('✎ '+draft) if other else '?'])
 
 
-@pytest.mark.parametrize('case',['choice','other','changed','occupied','old-view'])
+@pytest.mark.parametrize('case',['choice','other','changed','occupied','old-view','newline'])
 def test_hermes_question_revalidates_and_sends_only_the_confirmed_answer(tmp_path,case):
     async def run():
         b=Bridge(tmp_path)
-        b.screen=hermes_question(other=case=='occupied',draft='Another answer' if case=='occupied' else '')
+        b.screen=hermes_question(other=case in ('occupied','newline'),draft='Another answer' if case=='occupied' else '')
         b.command='zsh'
         async def capture(pane,*,styled=False):
             assert styled
@@ -664,8 +680,10 @@ def test_hermes_question_revalidates_and_sends_only_the_confirmed_answer(tmp_pat
             b.screen=b.screen.replace('(3474','(3473')
         answer=await coordinator.answer('%1','peer',view['token'],
             2 if case=='choice' else 0 if case=='occupied' else 4,'answer-once',
-            text=None if case=='choice' else 'custom answer')
-        if case in ('changed','occupied'):
+            text=None if case=='choice' else 'line one\nline two' if case=='newline' else 'custom answer')
+        if case=='newline':
+            assert answer['state']=='refused' and not b.writes
+        elif case in ('changed','occupied'):
             assert answer['state'] in ('changed','refused') and not b.writes
         elif case=='choice':
             assert answer['state']=='sent' and b.writes==[['2']]
