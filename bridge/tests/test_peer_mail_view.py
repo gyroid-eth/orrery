@@ -618,7 +618,8 @@ def test_browser_peer_mail_regressions_remote_buttons_drawer_actions_and_cleanup
       OrreryPeerFixture.setEnabled(true);""")
     wait("document.querySelectorAll('#mail .mail-request').length>=5")
 
-    # P1-3: Remote Atlas participant button must NEVER open local Reader even though local Atlas exists.
+    # P1-3: Remote Atlas opens its peer pane, never the local Reader for the
+    # same-named local Atlas.
     p1_3 = js("""(() => {
       window.__readerOpens = [];
       const origOpen = conversationView.open.bind(conversationView);
@@ -632,20 +633,26 @@ def test_browser_peer_mail_regressions_remote_buttons_drawer_actions_and_cleanup
       };
       remoteBtn.click();
       const opensAfterRemote = window.__readerOpens.slice();
-      const partyAfterRemote = OrreryMail.state().peerParty;
+      const remoteTabs = [...document.querySelectorAll('.remote-session')].map(el => el.dataset.session);
+      const mailAfter = OrreryMail.state();
+      const filterLabel = document.querySelector('.mail-clear-filter span')?.textContent || '';
       const localInfo = {
         remoteAttr: localBtn?.dataset.peerRemote || '',
         aria: localBtn?.getAttribute('aria-label') || '',
         hasReaderClass: localBtn?.classList.contains('reader-agent-link'),
       };
-      return { remoteInfo, opensAfterRemote, partyAfterRemote, localInfo };
+      return { remoteInfo, opensAfterRemote, remoteTabs, mailAfter, filterLabel, localInfo };
     })()""")
     assert p1_3["remoteInfo"]["remoteAttr"] == "1"
     assert "Open the reader" not in p1_3["remoteInfo"]["aria"]
-    assert "Open Mail" in p1_3["remoteInfo"]["aria"]
-    assert p1_3["remoteInfo"]["hasReaderClass"] is False
+    assert "Open pane" in p1_3["remoteInfo"]["aria"]
+    assert "Open Mail" not in p1_3["remoteInfo"]["aria"]
+    assert p1_3["remoteInfo"]["hasReaderClass"] is True
     assert p1_3["opensAfterRemote"] == []
-    assert p1_3["partyAfterRemote"] == {"key": "v1:inst-workstation-02:201", "name": "Atlas"}
+    assert p1_3["remoteTabs"] == ["Atlas@workstation"]
+    assert p1_3["mailAfter"]["filterActive"] is True
+    assert p1_3["mailAfter"]["peerParty"]["key"] == "v1:inst-workstation-02:201"
+    assert p1_3["filterLabel"] == "Atlas (Workstation)"
     assert "Open the reader" in p1_3["localInfo"]["aria"]
     assert p1_3["localInfo"]["hasReaderClass"] is True
 
@@ -792,21 +799,26 @@ def test_browser_real_local_mail_isolation_and_cross_tab_filter_menu_cleanup(coc
       const jumpsAfterLocal = window.__p15ReaderJumps.slice();
       const peerPartyAfterLocal = OrreryMail.state().peerParty;
 
-      // Synthetic Cipher card still stays remote and opens synthetic Mail filter instead of local Reader.
+      // The synthetic Cipher card opens the synthetic peer pane, like the
+      // left roster, and points Mail at that party instead of local Cipher.
       const syntheticBtn = document.querySelector('#mail button.mail-peer[data-party-key="v1:inst-workstation-02:202"]');
       const syntheticInfo = {
         text: syntheticBtn?.textContent || '',
         remoteAttr: syntheticBtn?.dataset.peerRemote || '',
         partyKey: syntheticBtn?.dataset.partyKey || '',
         hasReaderClass: Boolean(syntheticBtn?.classList.contains('reader-agent-link')),
+        aria: syntheticBtn?.getAttribute('aria-label') || '',
       };
       syntheticBtn.click();
       const jumpsAfterSynthetic = window.__p15ReaderJumps.slice();
       const peerPartyAfterSynthetic = OrreryMail.state().peerParty;
+      const filterLabelAfterSynthetic = document.querySelector('.mail-clear-filter span')?.textContent || '';
+      const remoteTabsAfterSynthetic = [...document.querySelectorAll('.remote-session')].map(el => el.dataset.session);
       document.querySelector('.mail-clear-filter')?.click();
       return {
         localInfo, jumpsAfterLocal, peerPartyAfterLocal,
         syntheticInfo, jumpsAfterSynthetic, peerPartyAfterSynthetic,
+        filterLabelAfterSynthetic, remoteTabsAfterSynthetic,
       };
     })()""")
     assert "Workstation" not in p1_5["localInfo"]["text"]
@@ -819,9 +831,12 @@ def test_browser_real_local_mail_isolation_and_cross_tab_filter_menu_cleanup(coc
     assert "Workstation" in p1_5["syntheticInfo"]["text"]
     assert p1_5["syntheticInfo"]["remoteAttr"] == "1"
     assert p1_5["syntheticInfo"]["partyKey"] == "v1:inst-workstation-02:202"
-    assert p1_5["syntheticInfo"]["hasReaderClass"] is False
+    assert p1_5["syntheticInfo"]["hasReaderClass"] is True
+    assert p1_5["syntheticInfo"]["aria"] == "Cipher on Workstation, remote machine. Open pane"
     assert p1_5["jumpsAfterSynthetic"] == [{"target": "Cipher", "reader": True}]
-    assert p1_5["peerPartyAfterSynthetic"] == {"key": "v1:inst-workstation-02:202", "name": "Cipher"}
+    assert p1_5["peerPartyAfterSynthetic"]["key"] == "v1:inst-workstation-02:202"
+    assert p1_5["filterLabelAfterSynthetic"] == "Cipher (Workstation)"
+    assert p1_5["remoteTabsAfterSynthetic"] == ["Cipher@workstation"]
 
     # P2-3 (a): Open Mail filter menu immediately drops synthetic items and closes on cross-tab storage OFF.
     p2_3_storage = js("""(() => {

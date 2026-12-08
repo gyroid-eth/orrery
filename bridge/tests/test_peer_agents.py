@@ -2009,3 +2009,66 @@ def test_machine_headers_show_needs_input_and_need_filter_keeps_only_those_rows(
     assert filtered["inst-host-b"].attrs.get("data-peer-open") == "1"
     assert names(filtered["inst-host-a"]) == ["AskA"]
     assert names(filtered["inst-host-b"]) == ["AskB"]
+
+def test_peer_detail_model_from_raw_matches_the_roster_card_model():
+    data = run_node(
+        """
+        const raw = {
+          name: 'RemoteWorker', annot: {role: 'Verifier'},
+          model: 'deepseek-v4.1-flash', model_id: 'deepseek-v4.1-flash',
+          harness_kind: 'dsh', efforts: ['low', 'high'], effort: 'high', effort_live: true,
+          ctx_used: 42, ctx_window: 200000, ctx_window_tokens: 200000,
+          cwd: '/workspace/remote', parent_state: 'child', parent_agent: 'RemoteLead',
+        };
+        const roster = A.peerDetailModel(
+          {raw, role: raw.annot.role, machineOffline: false, parentAgent: raw.parent_agent},
+          null, 'RemoteWorker', raw.model, A.contextPercentFor(raw), []);
+        const map = A.peerDetailModelFromRaw(raw);
+        const pick = model => ({
+          name: model.name, role: model.role, model: model.model,
+          tokens: model.tokens, used: model.used, directory: model.directory, cwd: model.cwd,
+          permissions: model.permissions, desktopNotify: model.desktopNotify,
+          machineOffline: model.machineOffline, hiddenChildren: model.hiddenChildren,
+          parent: model.parent || null,
+        });
+        console.log(JSON.stringify({
+          roster: pick(roster), map: pick(map),
+          raw: {name: map.raw.name, harness: map.raw.harness_kind,
+            efforts: map.raw.efforts, live: map.raw.effort_live},
+        }));
+        """
+    )
+    assert data["map"] == data["roster"], data
+    assert data["map"]["tokens"] == 200000
+    assert data["map"]["used"] == 42
+    assert data["map"]["directory"] == "/workspace/remote"
+    assert data["map"]["parent"] == "RemoteLead"
+    assert data["raw"] == {
+        "name": "RemoteWorker",
+        "harness": "dsh",
+        "efforts": ["low", "high"],
+        "live": True,
+    }
+
+def test_peer_detail_model_from_raw_uses_the_roster_machine_offline_rule():
+    data = run_node(
+        """
+        const raw = {name: 'RemoteWorker', model: 'm', ctx_used: 40};
+        const states = ['connected', 'degraded', 'offline', 'unreachable', 'stale'];
+        const out = {};
+        for (const state of states) {
+          out[state] = A.peerDetailModelFromRaw(raw, {machine: {connection: {state}}}).machineOffline;
+        }
+        out.status = A.peerDetailModelFromRaw(raw,
+          {machine: {status: 'offline', connection: {state: 'connected'}}}).machineOffline;
+        console.log(JSON.stringify(out));
+        """
+    )
+    assert data == {
+        "connected": False,
+        "degraded": False,
+        "offline": True,
+        "unreachable": True,
+        "stale": True,
+        "status": True,
+    }

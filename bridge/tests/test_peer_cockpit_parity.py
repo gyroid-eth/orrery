@@ -135,21 +135,123 @@ def _exercise(url, tmp_path, state):
             "selectMode": False,
         }
 
-        # A Mail exchange's agent name opens the peer agent's pane.
-        button = camera.js(
+        # A local Mail name and a remote one must point Mail at the agent and
+        # open its pane; the remote name must not silently become a Mail-open
+        # action. Record the events each click emits and compare the two.
+        camera.js("if(OrreryMail.state().timeline)OrreryMail.toggleOrder();")
+        camera.wait(
+            "Boolean(document.querySelector('#mail .mail-assignee-peer[data-party-key=\"v1:inst-b:2\"]')"
+            " && document.querySelector('#mail .mail-request button.mail-peer[data-party-key=\"v1:inst-b:2\"]')"
+            " && document.querySelector('#mail .mail-request button.mail-peer[data-party-key=\"v1:inst-a:1\"]'))"
+        )
+        labels = camera.js(
             """(() => {
-                const button = document.createElement('button');
-                button.className = 'conversation-mail-peer';
-                button.textContent = 'Fixture';
-                document.body.appendChild(button);
-                OC.configureReaderAgentButton(button, 'Fixture@node-b');
-                const before = {disabled: button.disabled, title: button.title, remote: button.dataset.peerRemote || ''};
-                button.click();
-                return before;
+                const read = button => ({
+                    disabled: button.disabled,
+                    title: button.title,
+                    aria: button.getAttribute('aria-label') || '',
+                    remote: button.dataset.peerRemote || '',
+                    party: button.dataset.partyKey || '',
+                });
+                return {
+                    heading: read(document.querySelector('#mail .mail-assignee-peer[data-party-key="v1:inst-b:2"]')),
+                    remote: read(document.querySelector('#mail .mail-request button.mail-peer[data-party-key="v1:inst-b:2"]')),
+                };
             })()"""
         )
-        assert button == {"disabled": False, "title": "Fixture@node-b · Open pane", "remote": "1"}
+        for button in labels.values():
+            assert button["disabled"] is False
+            assert "Open pane" in button["title"]
+            assert "Open pane" in button["aria"]
+            assert "Open Mail" not in button["title"]
+            assert button["remote"] == "1"
+            assert button["party"] == "v1:inst-b:2"
+        camera.js(
+            """(() => {
+                window.__mailEvents = [];
+                for(const type of ['oc:filter-agent','oc:focus-agent']){
+                    document.addEventListener(type, event => {
+                        const detail = event.detail || {};
+                        const party = detail.party || null;
+                        window.__mailEvents.push({
+                            type,
+                            agent: detail.agent || '',
+                            name: detail.name || '',
+                            partyKey: party ? (party.party_key || party.partyKey ||
+                                (party.mail_instance_id != null && party.agent_id != null
+                                    ? 'v1:' + party.mail_instance_id + ':' + party.agent_id : '')) : '',
+                            isRemote: detail.isRemote === true,
+                        });
+                    });
+                }
+                window.__clickMailName = async selector => {
+                    window.__mailEvents = [];
+                    document.querySelector(selector).click();
+                    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                    return {
+                        events: window.__mailEvents.slice(),
+                        mail: OrreryMail.state(),
+                        active: typeof activeSession === 'function' ? activeSession() : null,
+                        remoteTabs: [...document.querySelectorAll('.remote-session')].map(el => el.dataset.session),
+                        readerOpen: Boolean(document.querySelector('.conversation-panel:not([hidden])')),
+                    };
+                };
+            })()"""
+        )
+        camera.js(
+            """window.__clickMailName('#mail .mail-request button.mail-peer[data-party-key="v1:inst-a:1"]')"""
+        )
+        camera.wait(
+            "activeSession()==='Fixture' && Boolean(document.querySelector('.conversation-panel:not([hidden])'))"
+        )
+        local = camera.js(
+            """({
+                events: window.__mailEvents.slice(),
+                mail: OrreryMail.state(),
+                active: activeSession(),
+                readerOpen: Boolean(document.querySelector('.conversation-panel:not([hidden])')),
+            })"""
+        )
+        remote = camera.js(
+            """window.__clickMailName('#mail .mail-request button.mail-peer[data-party-key="v1:inst-b:2"]')"""
+        )
         camera.wait("Boolean(document.querySelector('.remote-session[data-session=\"Fixture@node-b\"]'))")
+        remote = camera.js(
+            """({
+                events: window.__mailEvents.slice(),
+                mail: OrreryMail.state(),
+                active: activeSession(),
+                remoteTabs: [...document.querySelectorAll('.remote-session')].map(el => el.dataset.session),
+            })"""
+        )
+
+        assert local["active"] == "Fixture" and local["readerOpen"] is True
+        assert remote["active"] == "Fixture@node-b"
+        assert remote["remoteTabs"] == ["Fixture@node-b"]
+        assert local["mail"]["filterActive"] is True
+        assert remote["mail"]["filterActive"] is True
+        assert local["mail"]["activeFilter"] == "Fixture"
+        assert remote["mail"]["peerParty"]["key"] == "v1:inst-b:2"
+        local_events = [event["type"] for event in local["events"]]
+        remote_events = [event["type"] for event in remote["events"]]
+        assert local_events == remote_events == ["oc:filter-agent", "oc:focus-agent"]
+        assert any(
+            event["type"] == "oc:filter-agent" and event["agent"] == "Fixture"
+            for event in local["events"]
+        )
+        assert any(
+            event["type"] == "oc:focus-agent" and event["name"] == "Fixture"
+            for event in local["events"]
+        )
+        assert any(
+            event["type"] == "oc:filter-agent" and event["partyKey"] == "v1:inst-b:2"
+            for event in remote["events"]
+        )
+        assert any(
+            event["type"] == "oc:focus-agent" and event["name"] == "Fixture@node-b"
+            for event in remote["events"]
+        )
+
         tab = camera.js(
             """({
                 tabs: [...document.querySelectorAll('.remote-session')].map(el => el.dataset.session),
@@ -193,6 +295,12 @@ async def test_peer_agent_select_message_exit_and_mail_link(tmp_path, monkeypatc
     monkeypatch.setenv("ORRERY_HISTORY_DIR", str(tmp_path / "history"))
     monkeypatch.setattr(backend, "DASHBOARD_URL", "http://127.0.0.1:1")
     monkeypatch.setattr(backend, "CONFIG_PATH", tmp_path / "config.json")
+
+    async def fixture_mail_recent(request):
+        # Peer Mail comes from the snapshot below; this test never opens a Mail DB.
+        return web.json_response({"ok": True, "now": 1765000000, "messages": []})
+
+    monkeypatch.setattr(backend, "serve_mail_recent", fixture_mail_recent)
     prefs_path = tmp_path / "prefs.json"
     read_prefs, write_prefs, prefs_response = backend.read_prefs, backend.write_prefs, backend.prefs_response
     monkeypatch.setattr(backend, "read_prefs", lambda path=prefs_path: read_prefs(prefs_path))
@@ -250,7 +358,30 @@ async def test_peer_agent_select_message_exit_and_mail_link(tmp_path, monkeypatc
                              "isLocal": False, "shareable": True, "running": True, "act_state": "work",
                              "program": "claude-code"},
                         ],
-                        "messages": [],
+                        "messages": [
+                            {
+                                "id": "parity-mail-1", "ts": 1765000000, "created_ts": 1765000000,
+                                "shareable": True, "delivery_state": "delivered",
+                                "subject": "Fixture parity message",
+                                "body_md": "Fixture parity body.",
+                                "sender_party": {
+                                    "name": "Fixture", "isLocal": True,
+                                    "party_key": "v1:inst-a:1",
+                                    "mail_instance_id": "inst-a", "agent_id": "1",
+                                    "machine_id": "inst-a", "machine_slug": "node-a",
+                                    "machine_name": "node-a",
+                                },
+                                "recipients": [
+                                    {
+                                        "name": "Fixture", "isLocal": False,
+                                        "party_key": "v1:inst-b:2",
+                                        "mail_instance_id": "inst-b", "agent_id": "2",
+                                        "machine_id": "inst-b", "machine_slug": "node-b",
+                                        "machine_name": "node-b",
+                                    },
+                                ],
+                            },
+                        ],
                     }
 
                     async def forward(request):

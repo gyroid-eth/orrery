@@ -1185,6 +1185,26 @@
     return model;
   }
 
+  /* The Mini graph keeps the raw peer snapshot agent rather than a roster row.
+     Build the same card model from that agent so the map and the left rail
+     cannot drift into two different sets of fields. */
+  function peerDetailModelFromRaw(rawAgent, options){
+    var opts = options || {};
+    var raw = rawAgent && rawAgent.raw ? rawAgent.raw : (rawAgent || {});
+    var name = baseAgentName(raw.name || '');
+    var displayName = opts.displayName == null ? name : baseAgentName(opts.displayName);
+    var displayModel = String(opts.displayModel || raw.model || raw.model_id || raw.model_raw || '').trim();
+    var ctxPct = typeof opts.ctxPct === 'number' ? opts.ctxPct : contextPercentFor(raw);
+    var parentAgent = raw.parent_state === 'top' ? '' : raw.parent_agent;
+    return peerDetailModel({
+      raw: raw,
+      role: String((raw.annot && raw.annot.role) || raw.role || '').trim(),
+      machineOffline: opts.machineOffline === true || isMachineOffline(opts.machine),
+      parentAgent: parentAgent,
+    }, null, maskText(displayName), displayModel ? maskText(displayModel) : '', ctxPct,
+      opts.hiddenChildren);
+  }
+
   function createRemoteRow(doc, api, agent, options){
     var opts = options || {};
     var isPinned = typeof opts.isPinned === 'boolean' ? opts.isPinned : Boolean(agent.pinned);
@@ -2307,6 +2327,8 @@
     buildGroupTree: buildGroupTree,
     applyRowFoldState: applyRowFoldState,
     partyKeyFor: partyKeyFor,
+    peerDetailModel: peerDetailModel,
+    peerDetailModelFromRaw: peerDetailModelFromRaw,
     buildModel: buildModel,
     createMachineGroup: createMachineGroup,
     createRemoteRow: createRemoteRow,
