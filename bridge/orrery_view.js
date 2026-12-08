@@ -2544,7 +2544,9 @@ function drawPeerMiniAgent(target,defs,node,dimensions,prefs,allAgents,colliding
   const workDisp=isLiveRemote&&typeof agent.work_disp==='string'?agent.work_disp.trim():'';
   const presenceUnknown=agent.presence_observed===false||agent.act_state==='unknown';
   const isOffline=agent.running===false;
-  const presenceMuted=presenceUnknown||(isRemote&&isOffline);
+  const machineOffline=Boolean(isRemote&&machine&&machine.connection&&
+    ['offline','unreachable','stale'].includes(String(machine.connection.state||'').toLowerCase()));
+  const presenceMuted=presenceUnknown||(isRemote&&isOffline)||machineOffline;
   const confirmStatus=isRemote&&agent.address_confirmation&&agent.address_confirmation.status
     ?String(agent.address_confirmation.status):'';
   const addressUnconfirmed=isRemote&&confirmStatus!==''&&confirmStatus!=='confirmed';
