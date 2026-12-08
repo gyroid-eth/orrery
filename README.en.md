@@ -77,17 +77,17 @@ Once you [pair your machines](https://github.com/gyroid-eth/orrery-telemetry/blo
 - **Autonomous cross-machine collaboration (cross-machine Mail / Peer Mail)**: On paired machines, any agent can address an agent on another machine as `Name@machine` using the normal **ORRERY Mail** tools (`send_message` / `reply_message`). Delivery runs over pinned mutual TLS and wakes the recipient through the normal notification signal; if a peer is unreachable, the call returns an immediate error rather than queuing silently.
 
 **Examples in practice:**
-- **Turn a spare Mac, Windows PC, or Linux box into an always-on agent server**: Because cloud models (Claude, Codex, Gemini, DeepSeek, etc.) do the heavy inference, a spare machine only needs the CLIs and `tmux`—no GPU required (or pair a GPU machine running local LLMs with your daily laptop). [Pair it](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.en.md) over a private network such as Tailscale to run agents 24/7 without bogging down your daily laptop, while monitoring status, reading `REMOTE` Reader tabs, sending instructions, and exchanging Mail from your desk screen.
+- **Turn a spare Mac, Windows PC, or Linux box into an always-on agent server**: Because cloud models (Claude, Codex, Gemini, DeepSeek, etc.) do the heavy inference, a spare machine only needs the CLIs and `tmux`—no GPU required (or pair a GPU machine running local LLMs with your daily laptop). [Pair it](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.en.md) over a private network such as Tailscale to run agents 24/7 without bogging down your daily laptop, while monitoring status, using `REMOTE` Reader and terminal tabs, sending instructions, and exchanging Mail from your desk screen.
 - **Handoff before you step away**: Before closing your laptop to head out, your local agent sends the task and context by ORRERY Mail (`Name@machine`) to an agent on an always-on machine (with files shared via Git or sync). The remote agent wakes on the notification and keeps the work moving while you are away.
 
-> **Current scope**: For agents on another machine, the screen supports live status in the roster and graph, opening the **`REMOTE`** Reader tab, sending messages, and exchanging ORRERY Mail. Direct raw `tmux` attachment and one-click Exit from the roster apply to local agents only.
+> **Agents on another machine**: watch their status in the roster and graph, open them in a **`REMOTE`** tab with Reader and the terminal (you can type into it directly), send messages, include them in Select, open a remote agent's pane from its name in Mail, and Exit them from the roster (the remote machine grants a one-time permission before stopping it), all from the same screen as your local agents.
 
-![Agents from two paired machines appear in the list and Mini Graph; clicking a remote agent opens its REMOTE Reader tab and sends a message](docs/images/guides/multi-machine-open-send.gif)
+![Agents across three paired machines (Studio, Workstation, Cluster) appear in the list and Mini Graph; opening a remote agent, typing a command directly into its raw terminal, and reading the reply in Reader](docs/images/guides/multi-machine-open-send.gif)
 
 <details>
 <summary>Watch cross-machine ORRERY Mail streak between machine nebulae and open in the Mail list (GIF)</summary>
 
-![A light streaks across machine nebulae in Mini Graph and the incoming cross-machine Mail opens from the list](docs/images/guides/multi-machine-mail.gif)
+![A comet streaks across the three machine nebulae (Studio, Workstation, Cluster) in Mini Graph, and clicking the sender name in the arrived Mail opens that remote agent's pane](docs/images/guides/multi-machine-mail.gif)
 
 </details>
 

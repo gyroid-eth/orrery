@@ -77,17 +77,17 @@ Mac・Windows・Linux のように[機械をペアリング](https://github.com/
 - **機械をまたぐ自律連携（機械どうしをつなぐ Mail / Peer Mail）**: ペアにした機械の相手は、エージェントが普段の **ORRERY Mail** ツール（`send_message` / `reply_message`）の宛先に `Name@machine` と書くだけでそのまま届き、相手の受信通知で自動起床します。通信は相互 TLS（証明書ピン留め）で保護され、相手が停止しているときはキューに溜めず即エラーを返します。
 
 **たとえばこんな使い方:**
-- **余っている PC・Mac・Linux マシンを常時稼働のエージェントサーバーに**: 推論はクラウドの最新モデル（Claude・Codex・Gemini・DeepSeek など）が行うため、余っている機械は CLI と `tmux` が動けば十分で GPU は不要です（GPU マシンに Local LLM を載せて手元のノート PC から呼び出す構成も組めます）。Tailscale などのプライベートネットワーク上で[機械をペアリング](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md)すれば、手元の作業マシンを重くせずに多数のエージェントを 24 時間動かし、状態の確認・`REMOTE` タブでの Reader 閲覧・指示の送信・Mail 連携を手元の画面から行えます。
+- **余っている PC・Mac・Linux マシンを常時稼働のエージェントサーバーに**: 推論はクラウドの最新モデル（Claude・Codex・Gemini・DeepSeek など）が行うため、余っている機械は CLI と `tmux` が動けば十分で GPU は不要です（GPU マシンに Local LLM を載せて手元のノート PC から呼び出す構成も組めます）。Tailscale などのプライベートネットワーク上で[機械をペアリング](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md)すれば、手元の作業マシンを重くせずに多数のエージェントを 24 時間動かし、状態の確認・`REMOTE` タブでの Reader とターミナルの操作・指示の送信・Mail 連携を手元の画面から行えます。
 - **移動するときの引き継ぎ**: ノート PC を閉じて出かける前に、手元のエージェントから据え置きマシンのエージェントへ `Name@machine` 宛ての ORRERY Mail で仕事と文脈を渡せます（ファイルは Git や同期で共有する前提）。相手のエージェントは通知で自動起床し、あなたが移動している間も作業を続けます。
 
-> **現在の範囲**: 別の機械のエージェントに対して画面から行えるのは、一覧・グラフでの状態確認、**`REMOTE`** タブでの Reader 閲覧とメッセージ送信、および ORRERY Mail のやり取りです。生 `tmux` 端末への直接アタッチと一覧からの終了（Exit）はローカルのエージェントのみが対象です。
+> **別の機械のエージェント**: 一覧・グラフでの状態確認、**`REMOTE`** タブでの Reader とターミナル（直接の入力も可）、メッセージ送信、Select でのまとめ選択、Mail の差出人の名前からその pane を開くこと、一覧からの終了（Exit。相手の機械が一回限りの許可を出してから止めます）まで、手元のエージェントと同じ画面で行えます。
 
-![2 台の機械の agent が一覧と Mini Graph に並び、別機械の agent を REMOTE タブで開いて指示を送る](docs/images/guides/multi-machine-open-send.gif)
+![3 台の機械（Studio・Workstation・Cluster）の agent が一覧と Mini Graph に並び、別機械の agent を開いて生ターミナルに直接 1 行打って送り、Reader で返事を読む](docs/images/guides/multi-machine-open-send.gif)
 
 <details>
 <summary>機械をまたぐ ORRERY Mail のやり取りを Mini Graph と Mail 一覧で見る（GIF）</summary>
 
-![別の機械の星雲間を光（comet）が走り、届いた ORRERY Mail を一覧から開く](docs/images/guides/multi-machine-mail.gif)
+![3 台の機械（Studio・Workstation・Cluster）の星雲間を彗星が走り、届いた ORRERY Mail の差出人の名前を押して別機械の agent の pane を開く](docs/images/guides/multi-machine-mail.gif)
 
 </details>
 
