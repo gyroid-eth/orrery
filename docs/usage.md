@@ -612,7 +612,7 @@ REPLAY は embedded ORRERY Telemetry dashboard の DIGEST REPLAY です。ORRERY
 - GROUP-ONLY
 - TIME-TRAVEL
 
-ORRERY backend だけで replay を生成する機能ではありません。ORRERY Telemetry が動いていて、この機械の ORRERY Mail データベースに選んだ 2 体以上の履歴が記録されている必要があります（別の機械の agent は対象外です）。
+ORRERY backend だけで replay を生成する機能ではありません。ORRERY Telemetry が動いていて、このコンピューターの ORRERY Mail データベースに選んだ 2 体以上の履歴が記録されている必要があります（別のコンピューターの agent は対象外です）。
 
 ## Settings
 
