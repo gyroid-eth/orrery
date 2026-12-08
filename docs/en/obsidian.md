@@ -16,10 +16,50 @@ ORRERY Telemetry works without Obsidian. This page shows one useful way to work:
   - Work logs from `/log`: what the session decided, changed, and checked
   - Paper notes from [digest-paper](https://github.com/gyroid-eth/orrery-digest-paper) (an ORRERY add-on): written by Claude and checked by Codex against the text and figures
   - Tasks from `/addtodo` and `/adddone`: cards on a Kanban board
-- **People only need to read them in Obsidian**
+- **Read and navigate notes right inside ORRERY's Reader**
+  - Click a file chip in a reply or a local path in Reader to open a vault note with Obsidian-style rendering and jump across notes via `[[wikilink]]` and heading links (see [Using ORRERY as an Obsidian viewer](#using-orrery-as-an-obsidian-viewer) below)
+  - You can still click a note path printed in the cockpit terminal to open it in Finder (Explorer on Windows), or use `Reveal in file manager` from the Reader preview
+- **Use Obsidian when you need editing or plugin views**
   - The Daily Note uses Dataview to list the day's work logs and finished tasks automatically. When an agent writes a log, a link appears in that day's Daily Note
   - A Kanban board shows how the tasks are going. Checking a card adds the time it was done and moves it to the done column
-- **Open them from the cockpit**: in the terminals of [ORRERY cockpit](https://github.com/gyroid-eth/orrery), a note path an agent prints opens in Finder (Explorer on Windows) with a click
+
+## Using ORRERY as an Obsidian viewer
+
+To read notes in your vault, you do not have to switch to Obsidian. Reader in [ORRERY cockpit](https://github.com/gyroid-eth/orrery) (on both desktop and phone) renders vault notes and lets you follow links between them directly.
+
+![Open a vault note with Properties, a callout, a table, and an embedded image from a Reader file chip, jump via a wikilink to a heading in another note, and return with Back](../images/guides/obsidian-reader-viewer.gif)
+
+### Opening a note
+
+Click a file chip attached to a Reader reply (notes an agent edited, referenced, or presented with `show_files`) or a local path shown in Reader or Mail to open a `.md` / `.markdown` note in Reader's document preview.
+
+### What Reader renders
+
+- **Properties (YAML frontmatter)**: Flat values, lists, `tags`, and `[[wikilink]]` values inside frontmatter render as a structured `Properties` panel. Complex or unsupported YAML (such as nested structures or multiline blocks) falls back to showing the original source block
+- **Callouts**: Callouts such as `> [!note]`, `> [!tip]`, and `> [!warning]` render with icons, styled frames, and nested Markdown content. Collapsible callouts (`> [!tip]-` and `> [!note]+`) fold and unfold
+- **Highlights and comments**: `==highlights==` render highlighted, while `%%comments%%` stay hidden in rendered view (literal `%%` inside code stays visible, and switching to `Source` reveals comments)
+- **Standard Markdown**: Headings, tables (horizontally scrollable with `Copy Markdown`), task lists (`- [ ]` / `- [x]`), bullet and numbered lists, blockquotes, code blocks, and inline formatting render cleanly. Raw HTML stays literal text and is never executed
+- **Source toggle**: Use the `Source` button in the preview header to switch between the rendered note and its raw Markdown text at any time
+
+### Links and navigation
+
+- **`[[wikilink]]` and relative links**: Click `[[Note]]`, `[[Note|alias]]`, `[[Note#Heading]]`, same-note `[[#Heading]]`, or standard relative Markdown links (`[label](path.md#heading)`). Reader recognizes the nearest `.obsidian` folder as the vault boundary and resolves targets across the current folder, vault root, and vault-wide index. Missing targets remain readable disabled labels
+- **Links to attachments**: Links such as `[[figure.png]]`, `[[paper.pdf#page=3]]`, and `[[clip.mp4]]` open directly in the preview (desktop also supports full-screen view for images and PDFs)
+- **Back navigation and scroll restoration**: Click `Back` to step back through visited notes (up to 32 levels). Your previous scroll position and collapsible callout open/closed states are restored
+- **Vault-scoped safety**: Link and embed resolution stays strictly inside the open note's vault (or repository / folder); it never follows symlinks or widens to your home directory
+
+### Embeds and quoting back to the agent
+
+- **Media and PDF embeds**: `![[image.png]]`, `![[image.png|400]]`, `![[image.png|400x300]]`, `![[clip.mp4]]`, `![[paper.pdf#page=2]]`, and `![](...)` embed local images (PNG / JPEG / GIF / WebP), videos (MP4 / MOV / WebM), and PDFs from your vault inline. Reader also honors `attachmentFolderPath` from `.obsidian/app.json`, and loads remote `http(s)` images
+- **Quote selection into a reply**: Select any passage in an open note to show `Quote` (Reply with quote) and send that excerpt—with its file path and nearest heading—directly in your reply to the agent
+
+### Same experience in Phone Reader
+
+Phone Reader uses the same Markdown and document renderer as desktop. Properties, callouts, highlights, hidden comments, `[[wikilink]]` and heading jumps, `Back` (restoring scroll position and callout state), image/video/PDF embeds, `Source` view, and quoting selected text all work the same way on mobile.
+
+### When to use the Obsidian app
+
+Reader is for viewing. Use the Obsidian app when you need to edit and save notes, expand embedded Markdown notes (`![[Other note]]` does not transclude inline and shows `Preview unavailable`; use a `[[Other note]]` link to open it instead), or render LaTeX math, Mermaid diagrams, Dataview queries, and Kanban boards.
 
 ## Getting started
 

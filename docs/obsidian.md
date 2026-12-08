@@ -16,10 +16,50 @@ ORRERY Telemetry は Obsidian が無くても使えます。このページは�
   - `/log` の作業ログ: その session で何を決め、何を変え、何を確かめたか
   - [digest-paper](https://github.com/gyroid-eth/orrery-digest-paper)（ORRERY の add-on）の論文ノート: Claude が書き、Codex が本文と図に照らして確かめたもの
   - `/addtodo`・`/adddone` のタスク: Kanban ボードのカード
-- **人は Obsidian で見るだけでよい**
+- **ORRERY の Reader のままノートを読んで辿れる**
+  - 返事のファイルチップや本文中のローカルパスから、vault のノートを Obsidian 風の描画で開き、`[[wikilink]]` や見出しリンクで別のノートへ移動できます（詳しくは下の「[ORRERY を Obsidian のビューアーとして使う](#orrery-を-obsidian-のビューアーとして使う)」）
+  - 端末に出たノートのパスをクリックして Finder（Windows ではエクスプローラー）に開くことも、Reader のプレビューの `Reveal in file manager` で開くこともできます
+- **編集やプラグイン表示は Obsidian で見るだけでよい**
   - Daily Note は、Dataview でその日の作業ログと完了したタスクを自動で並べる。agent がログを書けば、その日の Daily Note にリンクが増える
   - Kanban ボードで、タスクの進み具合が見える。カードにチェックを入れると完了時刻が付き、完了の列へ移る
-- **cockpit から開ける**: [ORRERY cockpit](https://github.com/gyroid-eth/orrery) の端末に agent が出したノートのパスは、クリックで Finder（Windows ではエクスプローラー）に開ける
+
+## ORRERY を Obsidian のビューアーとして使う
+
+vault のノートを読むだけであれば、Obsidian に切り替えなくても [ORRERY cockpit](https://github.com/gyroid-eth/orrery) の Reader（PC・スマホ共通）の中でそのまま閲覧してリンクを辿れます。
+
+![Reader の返事のファイルチップから Properties・callout・表・埋め込み画像のあるノートを開き、wikilink で別ノートの見出しへ飛んで Back で元の位置に戻る](images/guides/obsidian-reader-viewer.gif)
+
+### 開き方
+
+Reader の返事に付いたファイルチップ（agent が編集・参照したノートや `show_files` で見せたノート）、または Reader・Mail 本文中のローカルパスを押すと、`.md` / `.markdown` ノートが Reader 内のプレビューとして開きます。
+
+### 描画できること
+
+- **Properties（YAML frontmatter）**: 単純な値・リスト・`tags`・プロパティ内の `[[wikilink]]` を `Properties` パネルとして整理して表示します。ネストした構造や複数行など未対応の YAML は、元のソースのまま表示します
+- **Callout**: `> [!note]`・`> [!tip]`・`> [!warning]` などの callout を種類ごとのアイコンと枠で描き、入れ子の本文も描画します。`> [!tip]-` や `> [!note]+` の折りたたみにも対応しています
+- **ハイライトとコメント**: `==ハイライト==` は強調表示し、`%%コメント%%` は描画時には隠します（コード内の文字はそのまま残し、`Source` へ切り替えると確認できます）
+- **Markdown の基本要素**: 見出し・表（横スクロールと `Copy Markdown` 対応）・タスクリスト（`- [ ]` / `- [x]`）・箇条書き・引用・コードブロック・インライン装飾を描きます。生の HTML は実行せず文字のまま表示します
+- **Source 切り替え**: プレビュー上部の `Source` ボタンで、描画表示と元の Markdown テキストをいつでも切り替えられます
+
+### リンクと移動
+
+- **`[[wikilink]]` と相対リンク**: `[[ノート名]]`・`[[ノート名|表示名]]`・`[[ノート名#見出し]]`・同一ノート内の `[[#見出し]]` に加え、通常の相対 Markdown リンク（`[表示名](path.md#見出し)`）を押して移動できます。最も近い `.obsidian` フォルダを vault の範囲として認識し、同じフォルダ・vault ルート・vault 全体からノートを探します。見つからないリンク先は無効なラベルのまま表示されます
+- **添付ファイルへのリンク**: `[[figure.png]]`・`[[paper.pdf#page=3]]`・`[[clip.mp4]]` のような添付リンクもプレビューで開けます（PC では画像・PDF の全画面表示にも対応しています）
+- **戻る（Back）と位置の復元**: リンクを辿ったあと `Back` で前のノートへ戻れます（最大 32 階層）。前のノートで読んでいたスクロール位置と、折りたたみ callout の開閉状態も復元されます
+- **vault 内の安全範囲**: リンクと埋め込みの解決は、開いているノートが属する vault（またはリポジトリ／フォルダ）の内側だけに限定され、シンボリックリンク先やホームディレクトリ全体へは広がりません
+
+### 画像・動画・PDF の埋め込みと引用
+
+- **埋め込み表示**: `![[image.png]]`・`![[image.png|400]]`・`![[image.png|400x300]]`・`![[clip.mp4]]`・`![[paper.pdf#page=2]]` や `![](...)` で、vault 内の画像（PNG / JPEG / GIF / WebP）・動画（MP4 / MOV / WebM）・PDF を本文中に埋め込み表示します。`.obsidian/app.json` の `attachmentFolderPath` も参照します。外部の `http(s)` 画像も読み込みます
+- **選択箇所の引用返信**: 開いているノート内の文章を選択すると `Quote`（Reply with quote）が現れ、ファイルパスと直前の見出しを添えて、そのまま agent への返信に引用できます
+
+### スマホの Reader でも同じ
+
+スマホの Reader も PC と同じ描画・ドキュメント処理を使っています。Properties・callout・ハイライト・コメント非表示・`[[wikilink]]` と見出しへのジャンプ・`Back`（スクロール位置と callout 状態の復元）・画像／動画／PDF の埋め込み・`Source` 表示・文章選択からの引用が同じように使えます。
+
+### Obsidian 本体を使う場面
+
+Reader は閲覧用です。ノートの編集や保存、別ノートの本文展開（`![[別ノート]]` は本文展開せず `Preview unavailable` となるため、`[[別ノート]]` のリンクで開いて読みます）、および数式（LaTeX）・Mermaid 図・Dataview・Kanban などのプラグイン描画が必要なときは Obsidian 本体を併用してください。
 
 ## 始め方
 
