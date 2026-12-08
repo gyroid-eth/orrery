@@ -1065,15 +1065,18 @@ const cs = (sel) => getComputedStyle(document.querySelector(sel));
 const out = {{
   railRing: cs('#localRail > .medal .ring').borderTopColor,
   railMotion: cs('#localRail .roster-motion-ring').borderTopColor,
-  railGlow: cs('#localRail .roster-motion-ring').boxShadow,
+  railMotionGlow: cs('#localRail .roster-motion-ring').boxShadow,
+  railGlow: cs('#localRail > .medal .ring').boxShadow,
   railMeterOk: cs('#localMeterOk i').backgroundColor,
   railMeterHot: cs('#localMeterHot i').backgroundColor,
   miniRing: cs('#localMini .peer-agent-ring').stroke,
   miniMotion: cs('#localMini .orrery-motion-ring').stroke,
-  miniGlow: cs('#localMini .orrery-motion-ring').filter,
+  miniMotionGlow: cs('#localMini .orrery-motion-ring').filter,
+  miniGlow: cs('#localMini .peer-agent-ring').filter,
   telRing: cs('#localTel .ring').stroke,
   telMotion: cs('#localTel .motion-ring').stroke,
-  telGlow: cs('#localTel .motion-ring').filter,
+  telMotionGlow: cs('#localTel .motion-ring').filter,
+  telGlow: cs('#localTel .ring').filter,
   telCtx: cs('#localTel .ctx-arc:not(.ctx-low)').stroke,
   telCtxGlow: cs('#localTel .ctx-arc-glow').stroke,
   telCtxLow: cs('#localTel .ctx-arc.ctx-low').stroke,
@@ -1112,16 +1115,19 @@ document.body.setAttribute('data-css-out', JSON.stringify(out));
 
     assert has_cyan_srgb(css["railRing"])
     assert css["railMotion"] == "rgb(104, 182, 214)"
-    assert "242, 182, 90" not in css["railGlow"]
+    assert css["railMotionGlow"] == "none"
+    assert "242, 182, 90" not in css["railGlow"] and css["railGlow"] != "none"
     assert css["railMeterOk"] == "rgb(104, 182, 214)"
     assert css["railMeterHot"] == "rgb(210, 104, 94)"
 
     assert has_cyan_srgb(css["miniRing"])
     assert css["miniMotion"] == "rgb(104, 182, 214)"
+    assert css["miniMotionGlow"] == "none"
     assert "drop-shadow" in css["miniGlow"] and "242, 182, 90" not in css["miniGlow"]
 
     assert has_cyan_srgb(css["telRing"])
     assert css["telMotion"] == "rgb(104, 182, 214)"
+    assert css["telMotionGlow"] == "none"
     assert "drop-shadow" in css["telGlow"] and "242, 182, 90" not in css["telGlow"]
     assert css["telCtx"] == "rgb(104, 182, 214)"
     assert has_cyan_srgb(css["telCtxGlow"])

@@ -151,7 +151,7 @@
   animation-timing-function:linear;
   animation-iteration-count:infinite;
 }
-.orrery-agent.is-working[data-decode-rate] .orrery-motion-ring{
+.orrery-agent.is-working[data-decode-rate] :is(.mini-lineage-ring,.planet-lineage-ring,.peer-agent-ring){
   filter:drop-shadow(0 0 calc(var(--decode-glow,0) * 18px) rgb(var(--theme-accent-rgb) / var(--decode-glow,0)));
 }
 .mini-agent.is-working .mini-motion-ring{
@@ -283,6 +283,9 @@
   .planetarium-note{display:none}
 }
 @media(prefers-reduced-motion:reduce){
+  .orrery-agent.is-working[data-decode-rate] :is(.mini-lineage-ring,.planet-lineage-ring,.peer-agent-ring){
+    filter:none;transition:none;
+  }
   .orrery-agent.is-working .orrery-motion-ring,
   .orrery-agent.is-working[data-decode-rate] .orrery-motion-ring{
     animation:none;stroke-dasharray:2 3;filter:none;
