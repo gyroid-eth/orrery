@@ -16201,7 +16201,7 @@ function sendPrompt(opts={}){
   }
   if(remoteParties.length&&!localParties.length){
     const mode=promptRecipients.visibility;
-    const remoteNames=remoteParties.map(remoteTabKeyOf).filter(Boolean);
+    const remoteNames=remoteParties.map(party=>remoteTabKeyOf(party)).filter(Boolean);
     const remoteDrafts=new Map();
     if(mode==='visible'){
       for(const party of remoteParties){
@@ -16273,7 +16273,7 @@ function sendPrompt(opts={}){
     const sendLocal=options=>sendPreparedPrompt(records,draft,makeCompose([]),stillValid,entries,Boolean(names.length),
       documentQuote,steerTarget,options);
     if(mixed){
-      const remoteNames=remoteParties.map(remoteTabKeyOf).filter(Boolean);
+      const remoteNames=remoteParties.map(party=>remoteTabKeyOf(party)).filter(Boolean);
       const remoteDrafts=new Map();
       if(mode==='visible'){
         const everyone=localParties.map(localTabKeyOf).filter(Boolean).concat(remoteNames);
