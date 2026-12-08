@@ -324,6 +324,7 @@ PEER_RELAY_TIMEOUT_SECONDS = 35
 # A launch runs the remote readiness checks; only the spawn POST waits longer.
 PEER_RELAY_SPAWN_TIMEOUT_SECONDS = 100
 PEER_RELAY_GET_TAILS = frozenset({
+    "api/edge-messages",
     "view/history",
     "view/conversation",
     "view/conversation/preview",
