@@ -592,6 +592,9 @@
       row.end = rows.length;
       row.descendantCount = row.end - row.index - 1;
       row.folded = Boolean(wantFolded && row.descendantCount > 0);
+      row.hiddenChildren = row.folded
+        ? rows.slice(row.index + 1, row.end).map(function(desc){ return baseAgentName(desc.agent && desc.agent.name); }).filter(Boolean)
+        : [];
       row.activity = activity;
       row.foldedWorking = Boolean(row.folded && hasWorkingChild);
       var ownActivity = needsPerson ? 2 : (ownWork ? 1 : 0);
@@ -638,7 +641,7 @@
     var connState = machine.connection && machine.connection.state
       ? String(machine.connection.state).toLowerCase()
       : '';
-    return status === 'offline' || connState === 'offline' || connState === 'unreachable';
+    return status === 'offline' || connState === 'offline' || connState === 'unreachable' || connState === 'stale';
   }
 
   function contextPercentFor(agent){
@@ -922,6 +925,7 @@
         machineGlyphId: machineMeta.glyphId,
         machineTone: machineMeta.toneToken,
         machinePattern: machineMeta.patternId,
+        machineRaw: machineMeta.raw,
         machineOffline: machineMeta.machineOffline,
         presenceObserved: agent.presence_observed !== false,
         running: agent.running !== false,
@@ -1159,7 +1163,7 @@
 
   /* The same card renderer as a local row. Only fields the peer snapshot
      actually exposes are present; missing ones are omitted by the renderer. */
-  function peerDetailModel(agent, presence, displayName, displayModel, ctxPct){
+  function peerDetailModel(agent, presence, displayName, displayModel, ctxPct, hiddenChildren){
     var raw = agent.raw || {};
     var model = {
       name: displayName,
@@ -1172,7 +1176,9 @@
       cwd: typeof raw.cwd === 'string' && raw.cwd.trim() ? maskText(raw.cwd.trim()) : null,
       permissions: false,
       desktopNotify: false,
-      hiddenChildren: [],
+      machineOffline: agent.machineOffline === true,
+      hiddenChildren: Array.isArray(hiddenChildren) ? hiddenChildren : [],
+      raw: raw,
     };
     var parent = String(agent.parentAgent || '').trim();
     if(parent) model.parent = maskText(baseAgentName(parent));
@@ -1188,7 +1194,9 @@
     var foldedWorking = !isPinned && Boolean(treeRow && treeRow.foldedWorking);
     var row = doc.createElement('div');
     var isSynthetic = !(agent.raw && agent.raw.synthetic === false);
-    var presence = presenceInfo(agent.raw);
+    var presence = agent.machineOffline
+      ? { key: 'offline', glyph: '\u25CB', text: 'Offline', aria: 'Machine is offline' }
+      : presenceInfo(agent.raw);
     var offline = presence.key === 'offline';
     var stateClasses = ['agent', 'peer-agent', 'tone-' + (agent.machineTone || 'peer-a')];
     if(presence.key === 'working') stateClasses.push('working');
@@ -1228,7 +1236,7 @@
     setAttr(row, 'aria-label', remoteRowAria(agent));
     applyMachineColorStyle(row, agent.machineColor);
 
-    if(presence.key === 'working' && agent.raw && typeof agent.raw.decode_tps === 'number' &&
+    if(presence.key === 'working' && !agent.machineOffline && agent.raw && typeof agent.raw.decode_tps === 'number' &&
        root && root.OC && typeof root.OC.decodeRingValues === 'function' &&
        row.style && typeof row.style.setProperty === 'function'){
       var decode = root.OC.decodeRingValues(agent.raw.decode_tps);
@@ -1482,7 +1490,8 @@
     row.appendChild(bulkCheck);
     root.OC?.peer?.bindRosterRoleEditor?.(row, agent, displayName);
     if(root && root.OC && root.OC.peer && typeof root.OC.peer.bindPeerAgentDetail === 'function'){
-      root.OC.peer.bindPeerAgentDetail(row, peerDetailModel(agent, presence, displayName, displayModel, ctxPct));
+      root.OC.peer.bindPeerAgentDetail(row, peerDetailModel(agent, presence, displayName, displayModel, ctxPct,
+        treeRow && treeRow.hiddenChildren));
     }
     row.addEventListener('click', function(event){
       if(event && event.target && typeof event.target.closest === 'function' && event.target.closest('button')) return;

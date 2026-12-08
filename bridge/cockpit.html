@@ -8344,9 +8344,8 @@ function updateRosterBulkUI(){
   rosterBulkExit.classList.toggle('arm',bulkActionArmed==='exit');
   rosterBulkReboot.classList.toggle('arm',bulkActionArmed==='reboot');
   if(rosterBulkExit.disabled!==(busy||exitCount===0))rosterBulkExit.disabled=busy||exitCount===0;
-  const rebootLocalOnly=bulkSelectedPeers.size>0;
-  if(rosterBulkReboot.disabled!==(busy||count===0||rebootLocalOnly))rosterBulkReboot.disabled=busy||count===0||rebootLocalOnly;
-  setTitle(rosterBulkReboot,rebootLabel||(rebootLocalOnly?'Reboot is local only':'Reboot'));
+  if(rosterBulkReboot.disabled!==(busy||count===0))rosterBulkReboot.disabled=busy||count===0;
+  setTitle(rosterBulkReboot,rebootLabel||'Reboot');
   rosterBulkMessage.disabled=busy||!plan.recipients.length;
   setTitle(rosterBulkMessage,plan.skipped.length?'Unavailable: '+plan.skipped.join(', '):'Message selected agents');
   if(rosterSelectBtn.disabled!==busy)rosterSelectBtn.disabled=busy;
@@ -8556,6 +8555,27 @@ async function exitPeerAgent(agent){
     throw new Error(result.error||'The peer did not confirm the exit');
   return tab;
 }
+/* Remote reboot is the same two steps as local reboot: stop, then resume. */
+async function rebootPeerAgent(agent){
+  const tab=remoteTabForParty(agent);
+  if(!tab.key||!tab.machine)throw new Error('The remote machine is unknown');
+  const session=await acquireRemoteTerminalSession(tab);
+  if(session.mode!=='mobile_input'||typeof session.epoch!=='string')
+    throw new Error('This peer does not expose session controls');
+  const view=await postPeerSession(tab.machine,{epoch:session.epoch,action:'view',name:tab.name});
+  if(view.can_exit!==true||!view.ticket)
+    throw new Error(view.error||'Reboot is unavailable for this agent');
+  const stopped=await postPeerSession(tab.machine,{epoch:session.epoch,action:'exit',ticket:view.ticket});
+  if(stopped.ok!==true||stopped.stopped!==true)
+    throw new Error(stopped.error||'The peer did not confirm the stop');
+  const resume=await postPeerSession(tab.machine,{epoch:session.epoch,action:'view',name:tab.name,resume:true});
+  if(resume.can_resume!==true||!resume.ticket)
+    throw new Error(resume.error||'Resume is unavailable for this agent');
+  const result=await postPeerSession(tab.machine,{epoch:session.epoch,action:'resume',ticket:resume.ticket});
+  if(result.ok!==true||result.result!=='resumed')
+    throw new Error(result.error||'The peer did not confirm the resume');
+  return tab;
+}
 async function runBulkExit(){
   if(bulkActionBusy||permissionChangeBusy)return;
   const names=[...bulkSelectedAgents].filter(name=>{
@@ -8603,14 +8623,18 @@ async function runBulkExit(){
 async function runBulkReboot(){
   if(bulkActionBusy||permissionChangeBusy)return;
   const names=[...bulkSelectedAgents].filter(name=>isBulkSelectableAgent(currentAgentNamed(name)));
-  if(!names.length||!confirmBulkAction('reboot'))return;
+  const peers=[...bulkSelectedPeers.values()].filter(isBulkPeerExitEligible);
+  if((!names.length&&!peers.length)||!confirmBulkAction('reboot'))return;
   clearBulkActionArm();bulkActionBusy='reboot';updateRosterBulkUI();
-  let release;
-  try{release=await beginBackendOperation('reboot');}
-  catch(error){
-    bulkActionBusy=null;updateRosterBulkUI();showToast(error.message,true);return;
+  let release=()=>{};
+  if(names.length){
+    try{release=await beginBackendOperation('reboot');}
+    catch(error){
+      bulkActionBusy=null;updateRosterBulkUI();showToast(error.message,true);return;
+    }
   }
   const failures=[];
+  let accepted=0;
   for(const name of names){
     try{
       const agent=currentAgentNamed(name);
@@ -8622,15 +8646,26 @@ async function runBulkReboot(){
       // Current dashboards read `open`; keep the explicit terminal preference for both API forms.
       const result=await postBulkAgentAction('jump',{session:name,open_terminal:false,open:false});
       if(result.action==='already_running')throw new Error('previous session is still running');
+      accepted+=1;
     }catch(error){
       const reason=String(error?.message||error).replace(/\s+/g,' ').trim();
       failures.push(`${name}: ${reason}`);
     }
   }
+  for(const peer of peers){
+    const label=OrreryDemo.mask(peer.name)+'@'+OrreryDemo.mask(peer.machine_slug||peer.machine_name||'remote');
+    try{
+      await rebootPeerAgent(peer);
+      accepted+=1;
+    }catch(error){
+      failures.push(`${label}: ${String(error?.message||error).replace(/\s+/g,' ').trim()}`);
+    }
+  }
+  if(peers.length)syncPeerAgentsRoster();
   bulkActionBusy=null;setRosterSelectMode(false);
   release();
   const failed=failures.length;
-  showToast([`Reboot · ${names.length-failed} succeeded${failed?` · ${failed} failed`:''}`,...failures].join('\n'),
+  showToast([`Reboot · ${accepted} succeeded${failed?` · ${failed} failed`:''}`,...failures].join('\n'),
     failed>0,failed?9000:4200);
   if(failed)toastEl.classList.add('multiline');
 }
@@ -9322,7 +9357,8 @@ function showAgentDetail(el){
     else agentDetail.hidden=true;
     return;
   }
-  const peerDetail=el&&el.__ocPeerDetail;
+  const peerModel=el&&el.__ocPeerModel;
+  const peerDetail=peerModel?peerCardDetail(peerModel):(el&&el.__ocPeerDetail);
   const a=peerDetail?null:currentAgentNamed(el&&el.dataset.agent);
   if(!a&&!peerDetail){hideAgentDetail(el,true);return;}
   const mini=isMiniDetailAnchor(el);
@@ -9371,13 +9407,76 @@ function showAgentDetail(el){
   setHidden(agentDetail,false);positionAgentDetail(el);
   if(detailModel.desktopNotify&&a)void loadDesktopNotify(a.name);
   if(a&&(a.permission_controls||permissionCli(a)))loadPermissionApi();
+  if(!a&&peerDetail?.raw&&permissionApi===null&&
+     (peerDetail.raw.permission_controls||peerDetail.raw.computer_use||typeof peerDetail.raw.browser_use==='boolean')){
+    void loadPermissionApi(true).then(api=>{
+      if(api!==null&&detailAnchor===el)showAgentDetail(el);
+    });
+  }
+}
+function peerCardDetail(model){
+  const raw=model.raw||{};
+  const base=agentDetailModel(raw,hostPlatform.home_dir,model.hiddenChildren||[],permissionApi,false,'');
+  const detail={...base,
+    name:model.name,
+    role:model.role||base.role,
+    parent:model.parent||base.parent,
+    model:model.model||base.model,
+    tokens:model.tokens===null||model.tokens===undefined?base.tokens:model.tokens,
+    used:model.used===null||model.used===undefined?base.used:model.used,
+    directory:model.directory||base.directory,
+    cwd:model.cwd||base.cwd,
+    desktopNotify:false,
+    hiddenChildren:model.hiddenChildren||[],
+    peerModel:model,
+  };
+  if(model.machineOffline){
+    detail.decode_tps=null;detail.decode_avg_tps=null;detail.decode_source=null;
+    detail.decode_at=null;detail.decode_active=false;detail.decode_estimated=false;
+  }
+  return detail;
 }
 /* Remote roster rows use the same card as local rows. The row carries the
    model; fields a peer cannot expose are absent from it, so the shared
    renderer omits those items instead of painting blanks. */
+const peerViewCache=new Map();
+async function peerViewFor(peer,{resume=false}={}){
+  const raw=peer.raw||peer;
+  const tab=remoteTabForParty(raw);
+  if(!tab.key||!tab.machine)throw new Error('The remote machine is unknown');
+  const cached=peerViewCache.get(tab.key);
+  if(!resume&&cached&&Date.now()<cached.expiresAt)return cached;
+  const session=await acquireRemoteTerminalSession(tab);
+  if(session.mode!=='mobile_input'||typeof session.epoch!=='string')
+    throw new Error('This peer does not expose session controls');
+  const body={epoch:session.epoch,action:'view',name:tab.name};
+  if(resume)body.resume=true;
+  const view=await postPeerSession(tab.machine,body);
+  if(view?.ok!==true)throw new Error(view?.error||'The peer could not open its controls');
+  const entry={...view,epoch:session.epoch,machine:tab.machine,name:tab.name,tab,
+    expiresAt:Date.now()+30000};
+  peerViewCache.set(tab.key,entry);
+  return entry;
+}
+function dropPeerView(peer){
+  const raw=peer.raw||peer;
+  const tab=remoteTabForParty(raw);
+  if(tab.key)peerViewCache.delete(tab.key);
+}
+async function runPeerSession(peer,action,value=undefined,{resume=false}={}){
+  const view=await peerViewFor(peer,{resume});
+  if(!view.ticket)throw new Error(view.error||'These peer controls are unavailable');
+  const body={epoch:view.epoch,action,ticket:view.ticket};
+  if(value!==undefined)body.value=value;
+  try{
+    return await postPeerSession(view.machine,body);
+  }finally{
+    dropPeerView(peer);
+  }
+}
 function bindPeerAgentDetail(el,model){
   if(!el||!model)return;
-  el.__ocPeerDetail=model;
+  el.__ocPeerModel=model;
   if(el.__ocPeerDetailBound)return;
   el.__ocPeerDetailBound=true;
   el.addEventListener('mouseenter',()=>showAgentDetail(el));
@@ -9416,7 +9515,7 @@ function agentDetailHasFocus(el){
 function scheduleAgentDetailHide(el){
   clearTimeout(detailHideTimer);
   detailHideTimer=setTimeout(()=>{
-    if(!(el&&el.__ocPeerDetail)&&!currentAgentNamed(el&&el.dataset.agent)){hideAgentDetail(el,true);return;}
+    if(!(el&&(el.__ocPeerModel||el.__ocPeerDetail))&&!currentAgentNamed(el&&el.dataset.agent)){hideAgentDetail(el,true);return;}
     if(agentDetail.querySelector('.effort-control[data-effort-dragging]'))return;
     if(!agentDetailHasFocus(el)&&!el.matches(':hover')&&!agentDetail.matches(':hover'))hideAgentDetail(el);
   },160);
@@ -9554,17 +9653,19 @@ agentDetail.addEventListener('click',event=>{
     return;
   }
   const button=event.target.closest('[data-computer],[data-browser]');
-  const a=currentAgentNamed(detailAnchor?.dataset.agent);
-  if(!button||button.disabled||!a||permissionConfirm.open||bulkActionBusy||permissionChangeBusy)return;
+  const peer=detailAnchor?.__ocPeerModel||null;
+  const a=peer?null:currentAgentNamed(detailAnchor?.dataset.agent);
+  const raw=peer?.raw||a;
+  if(!button||button.disabled||!raw||permissionConfirm.open||bulkActionBusy||permissionChangeBusy)return;
   const computer=button.dataset.computer;
   const browserMode=button.dataset.browser;
   const key=computer?'computer_use':'browser_use';
-  const setting=agentPermissionSetting(a,key,permissionApi);
+  const setting=agentPermissionSetting(raw,key,permissionApi);
   if(!setting.action
     ||browserMode&&(browserMode===setting.mode||!setting.options.includes(browserMode)))return;
-  const computerSetting=agentPermissionSetting(a,'computer_use',permissionApi);
-  const browserSetting=agentPermissionSetting(a,'browser_use',permissionApi);
-  const combined=a.permission_batch===true&&Boolean(computerSetting.action&&browserSetting.action&&browserSetting.options.length);
+  const computerSetting=agentPermissionSetting(raw,'computer_use',permissionApi);
+  const browserSetting=agentPermissionSetting(raw,'browser_use',permissionApi);
+  const combined=raw.permission_batch===true&&Boolean(computerSetting.action&&browserSetting.action&&browserSetting.options.length);
   permissionComputer.parentElement.hidden=permissionComputer.disabled=!combined&&!computer;
   permissionBrowser.parentElement.hidden=permissionBrowser.disabled=!combined&&Boolean(computer);
   permissionComputer.required=!combined;
@@ -9583,17 +9684,17 @@ agentDetail.addEventListener('click',event=>{
     permissionBrowser.value=modes?(browserMode||(combined?browserSetting.mode||'':'')):
       typeof setting.value==='boolean'?(setting.value?'off':'on'):'';
   }
-  pendingPermissionChange={agent:a,key,modes,combined,currentComputer:computerSetting.value,currentBrowser:browserSetting.mode};
+  pendingPermissionChange={agent:raw,peer,key,modes,combined,currentComputer:computerSetting.value,currentBrowser:browserSetting.mode};
   syncPermissionSubmit();
-  const name=OrreryDemo.mask(a.name);
-  setText(permissionApply,a.running?'Restart':'Resume');
+  const name=OrreryDemo.mask(raw.name);
+  setText(permissionApply,raw.running?'Restart':'Resume');
   const unchanged=!Object.keys(selectedPermissionChanges(pendingPermissionChange)).length;
   const permissions=combined?'the selected permissions':'this permission change';
-  const description=a.running?
+  const description=raw.running?
     (unchanged?`Restart ${name} in the same conversation with its current permissions? Any work in progress will be interrupted.`
       :`Restart ${name} in the same conversation with ${permissions}? Any work in progress will be interrupted.`):
     `Resume ${name} in the same conversation with ${permissions}?`;
-  const managed=a.permission_managed_launch===true?' ORRERY will use a managed launch to apply the permission.':'';
+  const managed=raw.permission_managed_launch===true?' ORRERY will use a managed launch to apply the permission.':'';
   setText(permissionConfirm.querySelector('p'),description+managed);
   permissionConfirm.showModal();
 });
@@ -9604,23 +9705,26 @@ permissionConfirm.addEventListener('submit',event=>{
   pendingPermissionChange=null;
   permissionConfirm.close();
   if(change&&event.submitter===permissionApply){
-    const {agent,key,modes,combined,currentComputer,currentBrowser}=change;
+    const {agent:raw,peer,key,modes,combined,currentComputer,currentBrowser}=change;
+    const apply=(agent,key,value,same)=>peer
+      ?changePeerPermission(peer,key,value,same)
+      :changeAgentPermission(agent,key,value,same);
     if(combined){
       const changes=selectedPermissionChanges(change);
       const entries=Object.entries(changes);
-      if(entries.length===2)changeAgentPermission(agent,'permissions',changes);
+      if(entries.length===2)apply(raw,'permissions',changes);
       else if(entries.length===1){
         const [action,value]=entries[0];
-        changeAgentPermission(agent,action==='browser_mode'?'browser_use':action,value);
-      }else if(agent.running===true&&currentComputer){
-        changeAgentPermission(agent,'computer_use',currentComputer,true);
-      }else if(agent.running===true&&currentBrowser){
-        changeAgentPermission(agent,'browser_use',currentBrowser,true);
+        apply(raw,action==='browser_mode'?'browser_use':action,value);
+      }else if(raw.running===true&&currentComputer){
+        apply(raw,'computer_use',currentComputer,true);
+      }else if(raw.running===true&&currentBrowser){
+        apply(raw,'browser_use',currentBrowser,true);
       }
       return;
     }
     const value=key==='computer_use'?permissionComputer.value:modes?permissionBrowser.value:permissionBrowser.value==='on';
-    changeAgentPermission(agent,key,value,agent.running===true&&value===(key==='computer_use'?currentComputer:currentBrowser));
+    apply(raw,key,value,raw.running===true&&value===(key==='computer_use'?currentComputer:currentBrowser));
   }
 });
 function samePermissionConversation(a,b){
@@ -9793,6 +9897,32 @@ async function changeAgentPermission(original,key,value,sameValue=false){
   }
 }
 
+async function changePeerPermission(peer,key,value,sameValue=false){
+  if(permissionChangeBusy||bulkActionBusy||pendingAgentAction(peer?.name))return;
+  permissionChangeBusy=true;updateRosterBulkUI();
+  const label=OrreryDemo.mask(peer.name||'this agent');
+  showToast(`Checking ${label}…`,false,65000);
+  try{
+    let action=key,actionValue=value;
+    if(key==='browser_use'){
+      action='browser_mode';
+      actionValue=typeof value==='boolean'?(value?'temporary':'off'):value;
+    }
+    if(key==='permissions')action='permissions';
+    const result=await runPeerSession(peer,action,actionValue);
+    if(result?.ok!==true)throw new Error(result?.error||'The peer refused the permission change');
+    const warning=typeof result.warning==='string'?OrreryDemo.mask(result.warning):'';
+    showToast(`Resume accepted for ${label} with updated permissions.${warning?' · '+warning:''}`,false,warning?12000:undefined);
+    if(warning)toastEl.classList.add('multiline');
+    syncPeerAgentsRoster();
+  }catch(error){
+    showToast(`Permission change failed for ${label} · ${OrreryDemo.mask(String(error?.message||error).replace(/\s+/g,' ').trim())}`,true,9000);
+    toastEl.classList.add('multiline');
+  }finally{
+    permissionChangeBusy=false;updateRosterBulkUI();
+    if(detailAnchor)showAgentDetail(detailAnchor);
+  }
+}
 /* Writes that skip a value the node already has. A roster poll that finds
    nothing changed (most rows, most of the time) then leaves the DOM alone:
    assigning the same text replaces the text node, and even an equal attribute
@@ -9931,6 +10061,7 @@ function syncEffortViews(name){
 }
 function mountEffort(host,agent,compact){
   const state=effortController(agent);
+  state.peer=agent.peerModel||null;
   const view=EffortSlider.mount(host,{levels:state.levels,value:state.value,fallback:state.fallback,
     compact,disabled:!state.live,reason:effortReason(state),
     onChange:value=>{state.value=value;state.editingUntil=performance.now()+2500;syncEffortViews(state.name);},
@@ -9946,8 +10077,9 @@ function effortExpected(agent){
 }
 async function commitEffort(name,value){
   const state=effortControllers.get(name);
-  const agent=currentAgentNamed(name);
-  if(!state||!agent||!state.live||effortBusy.has(name))return;
+  const peer=state?.peer||null;
+  const agent=peer?null:currentAgentNamed(name);
+  if(!state||(!agent&&!peer)||!state.live||effortBusy.has(name))return;
   // The slider preview (state.value) has already changed in onChange. Send
   // only when the release value differs from the last requested value, so a
   // drag sends once and a pending value can be reverted.
@@ -9955,11 +10087,17 @@ async function commitEffort(name,value){
   const previous=state.saved;
   effortBusy.add(name);
   try{
-    const api=permissionApi??await loadPermissionApi(true);
-    if(!(api>=45)||!(await effortChangeAvailable()))
-      throw new Error('Update Telemetry to change effort from the card');
-    const result=await postBulkAgentAction('session-action',{
-      session:name,action:'effort',value,api,expected:effortExpected(agent)});
+    let result;
+    if(peer){
+      result=await runPeerSession(peer,'effort',value);
+      if(result?.ok!==true)throw new Error(result?.error||'The peer refused the effort change');
+    }else{
+      const api=permissionApi??await loadPermissionApi(true);
+      if(!(api>=45)||!(await effortChangeAvailable()))
+        throw new Error('Update Telemetry to change effort from the card');
+      result=await postBulkAgentAction('session-action',{
+        session:name,action:'effort',value,api,expected:effortExpected(agent)});
+    }
     state.value=result.value??value;
     state.requested=state.value;
     if(result.pending===true){
@@ -11487,7 +11625,7 @@ function remoteMachineRecordFor(agent,machine=null){
   const color=String(matched?.color||agent?.machineColor||'').trim();
   const status=String(matched?.status||'').toLowerCase();
   const conn=String(matched?.connection?.state||'').toLowerCase();
-  const offline=Boolean(agent?.machineOffline)||status==='offline'||conn==='offline'||conn==='unreachable';
+  const offline=Boolean(agent?.machineOffline)||status==='offline'||conn==='offline'||conn==='unreachable'||conn==='stale';
   return {slug,name,tone,glyph,color,offline};
 }
 function remoteBaseNameOf(agent){
@@ -12399,9 +12537,12 @@ async function savePeerRosterRole(key,payload){
   const snapshot=peerLatestSnapshot;
   const machine=snapshot?.machines?.find(m=>m.id===agent?.machine_id||m.mail_instance_id===agent?.machine_id);
   const peerId=agent?.peer_id||machine?.peer_id;
-  if(!agent||agent.synthetic!==false||!peerId)throw new Error('Role editing is unavailable for this agent');
+  if(!agent||!peerId||(agent.synthetic!==false&&agent.raw?.synthetic!==false))
+    throw new Error('Role editing is unavailable for this agent');
+  const body={role:payload.role};
+  if(Object.hasOwn(payload,'task'))body.task=payload.task;
   const response=await fetch('/telemetry/peer-relay/'+encodeURIComponent(peerId)+'/api/agent-role',{
-    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
   });
   const result=await response.json().catch(()=>({}));
   if(!response.ok||result.ok!==true)throw new Error(result.error||'Could not save role');
@@ -12414,14 +12555,25 @@ async function savePeerRosterRole(key,payload){
       const annot={...(result.annot||row.annot)};
       if(payload.role)annot.role=result.annot?.role??payload.role;
       else delete annot.role;
-      return {...row,annot,role:annot.role||''};
+      if(Object.hasOwn(payload,'task')){
+        if(payload.task)annot.task=result.annot?.task??payload.task;
+        else delete annot.task;
+      }
+      return {...row,annot,role:annot.role||'',task:annot.task||row.task||''};
     }),
   };
   fixture.setLiveSnapshot(peerLatestSnapshot);
 }
+function peerRoleTaskSupported(agent){
+  const raw=agent?.raw||{},machine=agent?.machineRaw||{};
+  return raw.agent_role_task===true||raw.capabilities?.agent_role_task===true||
+    raw.machine_capabilities?.agent_role_task===true||
+    machine.agent_role_task===true||machine.capabilities?.agent_role_task===true;
+}
 function bindPeerRosterRoleEditor(row,agent,displayName){
   rosterEditor.bindTile(row,agent.name,{
-    key:agent.partyKey,label:displayName+' · '+OrreryDemo.mask(agent.machineName),roleOnly:true,
+    key:agent.partyKey,label:displayName+' · '+OrreryDemo.mask(agent.machineName),
+    roleOnly:!peerRoleTaskSupported(agent),
     getAgent:()=>peerRosterAgent(agent.partyKey),
     save:payload=>savePeerRosterRole(agent.partyKey,payload),
   });

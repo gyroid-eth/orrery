@@ -179,8 +179,9 @@ def test_peer_relay_backend_proxy_allowlist_headers_binary_and_errors(monkeypatc
         if tail in {"view/terminal/commit", "view/terminal/steer"}:
             return web.json_response({"ok": True, "state": "accepted"})
         if tail == "api/agent-role":
-            role = json.loads(body)["role"]
-            return web.json_response({"ok": True, "annot": {"role": role}})
+            payload = json.loads(body)
+            role = payload["role"]
+            return web.json_response({"ok": True, "annot": {"role": role, **({"task": payload["task"]} if "task" in payload else {})}})
         if tail in {"view/terminal/file", "view/terminal/image"}:
             return web.json_response({"ok": True, "path": "./.orrery-input-files/abc123.txt"})
         return web.json_response({"ok": True, "tail": tail})
@@ -231,6 +232,11 @@ def test_peer_relay_backend_proxy_allowlist_headers_binary_and_errors(monkeypatc
                     assert (await resp.json())["annot"] == {"role": "Reviewer"}
                     assert recorded[-1]["machine"] == "host-b"
                     assert json.loads(recorded[-1]["body"]) == payload
+                task_payload = {"name": "Alpha", "role": "Reviewer", "task": "Watch the release"}
+                async with client.post("/telemetry/peer-relay/host-b/api/agent-role", json=task_payload) as resp:
+                    assert resp.status == 200
+                    assert (await resp.json())["annot"] == {"role": "Reviewer", "task": "Watch the release"}
+                    assert json.loads(recorded[-1]["body"]) == task_payload
                 async with client.get("/telemetry/peer-relay/host-b/api/agent-role") as resp:
                     assert resp.status == 404
                 async with client.post("/telemetry/peer-relay/host-b/api/annotate", json=payload) as resp:

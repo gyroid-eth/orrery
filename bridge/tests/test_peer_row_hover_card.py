@@ -49,6 +49,16 @@ LOCAL_AGENTS = [
         "history_session_id": "fixture-1",
         "computer_use": "view",
         "browser_use": False,
+        "browser_mode": "off",
+        "permission_controls": {
+          "computer_use": {"value": "view", "source": "launch", "can_change": True,
+                           "action": "restart", "options": ["off", "view", "control"], "unavailable": {}},
+          "browser_use": {"value": False, "mode": "off", "source": "launch", "can_change": True,
+                          "action": "restart", "options": ["off", "temporary", "personal"], "unavailable": {}}},
+        "efforts": ["low", "medium", "high"], "effort": "high", "effort_default": "medium",
+        "effort_live": True, "effort_source": "harness",
+        "decode_tps": 48, "decode_avg_tps": 48, "decode_source": "stream",
+        "decode_at": int(time.time()), "decode_active": True,
         "annot": {"role": "Release coordination and verification lead"},
     },
     {
@@ -79,14 +89,28 @@ PEER_SNAPSHOT = {
     "machines": [
         {"id": "inst-local", "mail_instance_id": "inst-local", "name": "Studio", "slug": "studio",
          "glyph": "\u25C6", "tone_token": "local", "isLocal": True, "shareable": True},
-        {"id": "inst-remote", "mail_instance_id": "inst-remote", "name": "RemoteNode", "slug": "remotenode",
+        {"id": "inst-remote", "mail_instance_id": "inst-remote", "peer_id": "remotenode", "name": "RemoteNode", "slug": "remotenode",
          "glyph": "\u25B2", "tone_token": "peer-a", "isLocal": False, "shareable": True,
          "connection": {"state": "connected"}},
     ],
     "agents": [
         {"mail_instance_id": "inst-remote", "agent_id": "11", "name": "WorkerAlphaLongRemote",
-         "isLocal": False, "shareable": True, "running": True, "act_state": "work",
-         "provider": "anthropic", "model": "claude-sonnet-4-6", "ctx_used": 48, "ctx_window": 200000,
+         "isLocal": False, "shareable": True, "synthetic": False, "running": True, "act_state": "work",
+         "category": "agent", "provider": "anthropic", "model": "claude-sonnet-4-6",
+         "model_id": "claude-sonnet-4-6", "harness_kind": "claude",
+         "ctx_used": 48, "ctx_window": 200000, "ctx_window_tokens": 200000,
+         "cwd": "/workspace/remote", "parent_state": "child", "parent_agent": "Coordinator",
+         "history_binding": "bound", "history_session_id": "remote-history-1",
+         "efforts": ["low", "medium", "high"], "effort": "high", "effort_default": "medium",
+         "effort_live": True, "effort_source": "harness",
+         "computer_use": "view", "browser_use": False, "browser_mode": "off",
+         "permission_controls": {
+           "computer_use": {"value": "view", "source": "launch", "can_change": True,
+                            "action": "restart", "options": ["off", "view", "control"], "unavailable": {}},
+           "browser_use": {"value": False, "mode": "off", "source": "launch", "can_change": True,
+                           "action": "restart", "options": ["off", "temporary", "personal"], "unavailable": {}}},
+         "decode_tps": 48, "decode_avg_tps": 48, "decode_source": "stream",
+         "decode_at": int(time.time()), "decode_active": True, "agent_role_task": True,
          "annot": {"role": "Release coordination and verification lead"},
          "address_confirmation": {"status": "confirmed"}},
     ],
@@ -251,6 +275,14 @@ def test_remote_left_rail_row_and_hover_card_use_the_local_components():
             time.sleep(0.2)
         else:
             raise AssertionError("cockpit did not render the local and remote rows")
+        cdp.eval(
+            """(async () => { const response = await fetch('/telemetry/peer-snapshot');
+              const snapshot = await response.json();
+              OrreryPeerFixture.setLiveSnapshot(snapshot);
+              syncPeerAgentsRoster(currentAgents);
+              return true; })()"""
+        )
+        time.sleep(0.5)
         cdp.eval("document.querySelector('.grid').style.setProperty('--roster-width','340px')")
         cdp.eval(
             """(() => { const group = document.querySelector('[data-peer-machine-group="1"]');
@@ -286,7 +318,10 @@ def test_remote_left_rail_row_and_hover_card_use_the_local_components():
                     context: context ? context.textContent : null,
                     permissions: Boolean(card.querySelector('.agent-detail-permissions')),
                     harness: Boolean(card.querySelector('.agent-detail-harness')),
+                    effort: Boolean(card.querySelector('.agent-detail-effort')),
+                    decode: card.querySelector('.agent-detail-decode')?.textContent || '',
                     directory: Boolean(card.querySelector('.agent-detail-directory')),
+                    text: card.textContent || '',
                   };
                 })()"""
             )
@@ -348,6 +383,11 @@ def test_remote_left_rail_row_and_hover_card_use_the_local_components():
         assert local_card["className"] == "agent-detail"
         assert local_card["name"] == "HorizonPlannerAlpha"
         assert local_card["permissions"] is True
+        assert local_card["harness"] is True and local_card["effort"] is True
+        assert local_card["directory"] is True
+        assert "decode 48 tok/s · avg 48" in local_card["decode"]
+        assert cdp.eval("Boolean(document.querySelector('#agentDetail [data-computer]'))")
+        assert cdp.eval("Boolean(document.querySelector('#agentDetail [data-browser]'))")
 
         cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=1000, y=400, buttons=0)
         time.sleep(0.4)
@@ -359,9 +399,23 @@ def test_remote_left_rail_row_and_hover_card_use_the_local_components():
         assert remote_card["model"] == "claude-sonnet-4-6"
         assert "48%" in remote_card["context"]
         # Values only the peer can expose are absent, not painted as blanks.
-        assert remote_card["permissions"] is False
-        assert remote_card["harness"] is False
-        assert remote_card["directory"] is False
+        assert remote_card["permissions"] is True
+        assert remote_card["harness"] is True
+        assert remote_card["effort"] is True
+        assert remote_card["directory"] is True
+        assert "Claude Code" in remote_card["text"]
+        assert cdp.eval("Boolean(document.querySelector('#agentDetail [data-computer]'))")
+        assert cdp.eval("Boolean(document.querySelector('#agentDetail [data-browser]'))")
+        assert "decode 48 tok/s · avg 48" in remote_card["decode"]
+        ring = cdp.eval(
+            """(() => { const row=[...document.querySelectorAll('.agent.peer-agent')]
+                .find(item=>item.getAttribute('data-peer-machine-id')==='inst-remote');
+              const node=document.querySelector('.mini-agent[data-agent="WorkerAlphaLongRemote"]');
+              return {row:getComputedStyle(row).getPropertyValue('--decode-spin'),
+                graph:node?getComputedStyle(node).getPropertyValue('--decode-spin'):null}; })()"""
+        )
+        assert ring["row"].strip(), ring
+        assert ring["graph"] is None or ring["graph"].strip(), ring
 
         # Hovering reveals the same copy and edit controls as a local row.
         assert cdp.eval(
@@ -389,6 +443,88 @@ def test_remote_left_rail_row_and_hover_card_use_the_local_components():
         for row in (narrow["local"], narrow["remote"]):
             assert row["role"]["whiteSpace"] == "nowrap"
             assert row["role"]["height"] <= 20
+
+        # The remote card drives the peer's own session controls, not a local
+        # lookup. Intercept the relay calls and check the actions it sends.
+        actions = cdp.eval(
+            """(async () => {
+              const realFetch=window.fetch.bind(window);
+              window.__peerActions=[]; window.__rolePosts=[];
+              const json=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json'}});
+              window.fetch=async (input,options={})=>{
+                const url=String(input), body=options.body?JSON.parse(options.body):null;
+                if(url.endsWith('/view/terminal')&&(!options.method||options.method==='GET'))
+                  return json({enabled:true,epoch:'a'.repeat(32),contract:'orrery-mobile-pane-v1',supported:'legacy-managed-pane',session_controls:true});
+                if(url.endsWith('/view/terminal/targets'))
+                  return json({targets:[{choice:'b'.repeat(32),name:'WorkerAlphaLongRemote',pane_label:'pane'}]});
+                if(url.endsWith('/view/terminal/preview'))
+                  return json({target:{revision:'c'.repeat(64)},text:'remote preview'});
+                if(url.endsWith('/view/terminal/session')){
+                  window.__peerActions.push(body);
+                  if(body.action==='view')return json({ok:true,ticket:'d'.repeat(32),can_exit:true,can_resume:true,
+                    controls:{computer_use:{value:'view',action:'restart',reason:'',observation:'',options:['off','view','control'],unavailable:{}},
+                              browser_use:{value:false,mode:'off',action:'restart',reason:'',observation:'',options:['off','temporary','personal'],unavailable:{}}}});
+                  if(body.action==='exit')return json({ok:true,result:'exited',stopped:true});
+                  if(body.action==='effort')return json({ok:true,result:'effort',value:body.value,pending:false});
+                  return json({ok:true,result:'resumed',warning:''});
+                }
+                if(url.includes('/api/agent-role')){
+                  window.__rolePosts.push(body);
+                  return json({ok:true,annot:{role:body.role,task:body.task}});
+                }
+                return realFetch(input,options);
+              };
+              document.querySelector('.agent.peer-agent .roster-edit-toggle').click();
+              for(let i=0;i<40&&!document.querySelector('.roster-edit');i++)await new Promise(r=>setTimeout(r,50));
+              const form=document.querySelector('.roster-edit');
+              const taskField=form?.querySelector('.roster-edit-task-field');
+              const taskShown=Boolean(taskField&&!taskField.hidden);
+              let taskStatus='';
+              if(taskShown){
+                form.querySelector('.roster-edit-role').value='Remote reviewer';
+                form.querySelector('.roster-edit-task').value='Remote task text';
+                form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));
+                for(let i=0;i<40&&!window.__rolePosts.length;i++)await new Promise(r=>setTimeout(r,50));
+                taskStatus=form.querySelector('.roster-edit-status')?.textContent||'';
+              }
+              document.querySelector('.roster-edit-cancel')?.click();
+              const row=[...document.querySelectorAll('.agent.peer-agent')]
+                .find(item=>item.getAttribute('data-peer-machine-id')==='inst-remote');
+              showAgentDetail(row);
+              for(let i=0;i<20&&!detailAnchor?.__ocPeerModel;i++)await new Promise(r=>setTimeout(r,50));
+              window.__peer=detailAnchor?.__ocPeerModel;
+              await commitEffort(window.__peer.name,'medium');
+              await changePeerPermission(window.__peer,'computer_use','off');
+              await rebootPeerAgent(window.__peer);
+              return {taskShown,taskStatus,taskPosts:window.__rolePosts,actions:window.__peerActions};
+            })()"""
+        )
+        assert actions["taskShown"] is True, actions
+        assert actions["taskPosts"], actions
+        assert actions["taskPosts"] and actions["taskPosts"][0]["task"] == "Remote task text", actions
+        sent = actions["actions"]
+        assert any(item["action"] == "effort" and item["value"] == "medium" for item in sent), sent
+        assert any(item["action"] == "computer_use" and item["value"] == "off" for item in sent), sent
+        assert [item["action"] for item in sent if item["action"] in {"exit", "resume"}] == ["exit", "resume"], sent
+
+        # A cached roster from an offline machine must not keep decoding or
+        # rotating: the same snapshot loses both the card row and the ring.
+        offline = cdp.eval(
+            """(async () => {
+              const snapshot=OrreryPeerFixture.visibleSnapshot();
+              snapshot.machines.find(m=>m.id==='inst-remote').connection.state='stale';
+              OrreryPeerFixture.setLiveSnapshot(snapshot);
+              syncPeerAgentsRoster(currentAgents);
+              await new Promise(r=>setTimeout(r,120));
+              const row=[...document.querySelectorAll('.agent.peer-agent')]
+                .find(item=>item.getAttribute('data-peer-machine-id')==='inst-remote');
+              showAgentDetail(row);
+              await new Promise(r=>setTimeout(r,80));
+              return {working:row.classList.contains('working'),spin:getComputedStyle(row).getPropertyValue('--decode-spin'),
+                decode:Boolean(document.querySelector('.agent-detail-decode'))};
+            })()"""
+        )
+        assert offline == {"working": False, "spin": "", "decode": False}, offline
     finally:
         try:
             cdp.call("Browser.close")

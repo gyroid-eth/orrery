@@ -60,7 +60,7 @@
       controls.forEach(control=>{control.disabled=true;});
       const status=state.form.querySelector('.roster-edit-status');status.textContent='Saving…';
       try{
-        if(target.roleOnly)await target.save(payload);
+        if(target.save)await target.save(payload);
         else{
           const response=await fetch('/api/annotate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
           const result=await response.json();
