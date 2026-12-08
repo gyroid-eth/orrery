@@ -99,7 +99,7 @@ Learn more: [Machine pairing & Peer Mail reference (Telemetry)](https://github.c
 
 Whenever one agent sends Mail to another, a comet streaks across the **Mini Graph** so you can see who asked whom to do what and open the message right away. Live rings reflect actual generation speed, badges flag approvals (`!`) and questions (`?`), and `Stalled` detection automatically alerts the parent if a child hits an output cap or API error—eliminating the loop of checking panes one by one.
 
-Only agents waiting on you roll up into the **need you** counter at the top, and per-agent desktop notifications jump straight to the right tab on click. Expand into full-screen **Planetarium** view to survey every machine nebula, parent–child tree, and live Mail link at once, and use **Select** in the roster to send one instruction to multiple agents at once or select agents—including ones on paired machines—to exit together.
+Only agents waiting on you roll up into the **need you** counter at the top. Expand into full-screen **Planetarium** view to survey every machine nebula, parent–child tree, and live Mail link at once, and use **Select** in the roster to send one instruction to multiple agents at once or select agents—including ones on paired machines—to exit together.
 
 <table>
   <tr>
