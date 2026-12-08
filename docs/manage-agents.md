@@ -1,16 +1,20 @@
 # agent の状態を見てまとめて選ぶ
 
-![need you で絞り、2 体を選んで Exit を確定すると一覧から消える](images/guides/select-agents.gif)
+![Select で複数の agent を選んで Message で同じ指示をまとめて送り、続いて別の機械の agent も含めて Exit を確定すると一覧から消える](images/guides/select-agents.gif)
 
 1. 左の **Agents** で agent を押すと、その端末が開きます。
-2. **Select** アイコンを押して、対象を複数選びます。
-3. 一緒に終了するには **Exit** を押し、対象数を確認してから **Confirm** を押します。
+2. **Select** アイコンを押して対象を選びます（別の機械の agent も選択できます）。
+3. まとめて指示を送るには **Message** を押し、一緒に終了するには **Exit** を押して対象数を確認してから **Confirm** を押します（別の機械の agent を選んだ場合の **Message** は 1 体ずつ、**Exit** はローカルと組み合わせてまとめて実行でき、終了可否は相手の機械側で判断されます）。
+
+## need you で判断が要る agent だけを見る
 
 ![ヘッダーに need you、working、waiting の件数が並ぶ](images/guides/agent-activity.png)
 
 上部の **working** は作業中、**waiting** は次の指示を待つ agent の数です。**need you** を押すと、質問や承認を待っている agent に絞れます。
 
-待っている agent を開いて質問を読み、入力欄から答えます。対応する承認は [Reader から操作](usage.md#reader-で承認する)できます。[Telemetry の dashboard](view-telemetry.md) 内でまとめて終了する場合は **SELECT** から **EXIT** を使います。
+![上部の 2 need you を押して質問や承認を待つ agent だけに絞り、Mini Graph の !・? の印を見ながら 1 体を開いて答えると need you が 1 つ減る](images/guides/need-you.gif)
+
+待っている agent を開いて質問を読み、入力欄から答えると、**need you** の件数が 1 つ減ります。対応する承認は [Reader から操作](usage.md#reader-で承認する)できます。[Telemetry の dashboard](view-telemetry.md) 内でまとめて終了する場合は **SELECT** から **EXIT** を使います。
 
 <a id="send-to-several-agents"></a>
 

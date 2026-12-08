@@ -99,7 +99,7 @@ Mac・Windows・Linux のように[機械をペアリング](https://github.com/
 
 エージェントが別のエージェントへ Mail を送ると、右の **Mini Graph** で送り手から受け手へ光（comet）が走り、件名と本文をその場で追えます。誰が思考中か・出力速度はどうか・誰が承認待ち（`!`）や質問待ち（`?`）かも、グラフ上のリングとバッジでひと目で把握できます。子が承認待ちや出力上限・API エラー（`Stalled`）で止まったときも自動で知らせが届くため、ターミナルを順番に覗きに回る必要はありません。
 
-あなたの判断が必要なエージェントだけが上部の **need you** に集約され、エージェント別のデスクトップ通知から 1 クリックで該当画面へ移れます。全画面の **Planetarium** に広げれば、複数マシンの星雲と親子関係・やり取りをまとめて俯瞰でき、完了したローカルのエージェントはまとめて選択して終了（Exit）できます。
+あなたの判断が必要なエージェントだけが上部の **need you** に集約され、エージェント別のデスクトップ通知から 1 クリックで該当画面へ移れます。全画面の **Planetarium** に広げれば、複数マシンの星雲と親子関係・やり取りをまとめて俯瞰でき、左の一覧の **Select** から複数のエージェントを選んでまとめて指示を送ったり、別の機械のエージェントも含めてまとめて終了（Exit）したりできます。
 
 <table>
   <tr>
@@ -113,9 +113,16 @@ Mac・Windows・Linux のように[機械をペアリング](https://github.com/
 </table>
 
 <details>
-<summary>need you の確認と複数エージェントの一括操作を見る（GIF）</summary>
+<summary>need you で判断が要る agent だけを見る（GIF）</summary>
 
-![need you の数を見て、agent をまとめて選ぶ](docs/images/guides/select-agents.gif)
+![上部の 2 need you を押して質問や承認を待つ agent だけに絞り、Mini Graph の !・? の印を見ながら 1 体を開いて答えると need you が 1 つ減る](docs/images/guides/need-you.gif)
+
+</details>
+
+<details>
+<summary>複数の agent にまとめて送る・まとめて終了する（GIF）</summary>
+
+![Select で複数の agent を選んで Message で同じ指示をまとめて送り、続いて別の機械の agent も含めて Exit を確定すると一覧から消える](docs/images/guides/select-agents.gif)
 
 </details>
 

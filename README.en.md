@@ -99,7 +99,7 @@ Learn more: [Machine pairing & Peer Mail reference (Telemetry)](https://github.c
 
 Whenever one agent sends Mail to another, a comet streaks across the **Mini Graph** so you can see who asked whom to do what and open the message right away. Live rings reflect actual generation speed, badges flag approvals (`!`) and questions (`?`), and `Stalled` detection automatically alerts the parent if a child hits an output cap or API error—eliminating the loop of checking panes one by one.
 
-Only agents waiting on you roll up into the **need you** counter at the top, and per-agent desktop notifications jump straight to the right tab on click. Expand into full-screen **Planetarium** view to survey every machine nebula, parent–child tree, and live Mail link at once, and select finished local agents to exit them together.
+Only agents waiting on you roll up into the **need you** counter at the top, and per-agent desktop notifications jump straight to the right tab on click. Expand into full-screen **Planetarium** view to survey every machine nebula, parent–child tree, and live Mail link at once, and use **Select** in the roster to send one instruction to multiple agents at once or select agents—including ones on paired machines—to exit together.
 
 <table>
   <tr>
@@ -113,9 +113,16 @@ Only agents waiting on you roll up into the **need you** counter at the top, and
 </table>
 
 <details>
-<summary>See the need you counter and batch agent selection in action (GIF)</summary>
+<summary>Focus only on agents that need you (GIF)</summary>
 
-![Check the need you count and select several agents](docs/images/guides/select-agents.gif)
+![Click 2 need you in the header to filter the roster to agents waiting for an answer or approval, check the ! and ? badges in Mini Graph, open one to reply, and watch the need you count drop by one](docs/images/guides/need-you.gif)
+
+</details>
+
+<details>
+<summary>Send to multiple agents and exit selected agents together (GIF)</summary>
+
+![Use Select to pick multiple agents and send one instruction with Message, then select finished agents including one on a paired machine and confirm Exit to remove them from the list](docs/images/guides/select-agents.gif)
 
 </details>
 
