@@ -648,7 +648,7 @@ def test_remote_portrait_fallback_chain_in_real_chromium(tmp_path, monkeypatch):
         while time.time() < deadline:
             tab_state = cdp.eval(
                 """(() => {
-                  const ava = document.querySelector('.session-group.remote-session .session-ava');
+                  const ava = document.querySelector('.session-group.remote-session .session-avatar .face img');
                   const promptAva = document.getElementById('promptAva');
                   return {
                     tabSrc: ava?.getAttribute('src') || '',

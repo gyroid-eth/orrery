@@ -114,7 +114,9 @@
 .roster-fold.oc-btn{display:inline-flex;align-items:center;width:auto;min-width:var(--oc-btn-s);padding:0 4px;gap:2px}
 .roster-fold-count{font-size:calc(var(--left-text-size,13px) * 10 / 13);line-height:1;color:inherit}
 .bulk-reboot.oc-btn{display:inline-flex;align-items:center;width:auto;min-width:var(--oc-btn-s);padding:0 8px;gap:4px;white-space:nowrap}
-.agent .pin-toggle{position:absolute;right:0;top:50%;translate:0 -50%}
+.agent .pin-toggle{flex:0 0 16px;width:16px;height:16px;min-width:16px;min-height:16px}
+.agent .pin-toggle .oc-icon__layer{display:none}
+.agent .pin-toggle .oc-icon__layer[data-family="b"][data-weight="regular"]{display:inline}
 
 /* Focus always outranks a tray's flat key surface. */
 .oc-tray > .oc-btn:focus-visible{box-shadow:0 0 0 2px var(--theme-focus-ring,var(--amber))!important}

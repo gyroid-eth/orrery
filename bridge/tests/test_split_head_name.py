@@ -13,7 +13,7 @@ def test_split_names_match_the_single_header_and_fit_narrow_cells(cockpit,theme,
     js('OrreryColorTheme.setPreference('+json.dumps(theme)+');document.querySelector(".split-cell .split-history-toggle").click()')
     wait("document.querySelector('.split-cell .conversation-text')!==null")
     data=js("""(()=>{const body=getComputedStyle(document.querySelector('.conversation-text')),single=getComputedStyle(scrName);return [...document.querySelectorAll('.split-cell')].map(cell=>{
-      const name=cell.querySelector('.scl-name'),style=getComputedStyle(name),state=cell.querySelector('.split-cell-status'),logo=cell.querySelector('.pane-provider'),head=cell.querySelector('.split-cell-head').getBoundingClientRect();
+      const name=cell.querySelector('.scl-name'),style=getComputedStyle(name),state=cell.querySelector('.split-cell-status'),logo=cell.querySelector('.pane-avatar'),head=cell.querySelector('.split-cell-head').getBoundingClientRect();
       name.textContent='GeneratedVeryLongSessionFixture';const r=name.getBoundingClientRect();
       return {size:parseFloat(style.fontSize),body:parseFloat(body.fontSize),family:style.fontFamily,single:single.fontFamily,spacing:style.letterSpacing,
         text:state.textContent,label:logo.getAttribute('aria-label'),title:logo.title,dot:getComputedStyle(state,'::before').content,statusWidth:state.getBoundingClientRect().width,
@@ -35,8 +35,8 @@ def test_single_normal_status_is_on_the_logo_and_abnormal_status_stays_named(coc
     for active,label in [(True,'active'),(False,'live')]:
         js('paintHead({...panes.get("%901").meta,active:'+json.dumps(active)+'})')
         assert js('scrBadge.textContent')==''
-        assert js('document.querySelector(".scr-head .pane-provider").getAttribute("aria-label")').endswith(label)
-        assert js('document.querySelector(".scr-head .pane-provider").title').endswith(label)
+        assert js('document.querySelector(".scr-head .pane-avatar").getAttribute("aria-label")').endswith(label)
+        assert js('document.querySelector(".scr-head .pane-avatar").title').endswith(label)
         assert js('scrBadge.getBoundingClientRect().width')==0
     for action,label in [('paintPendingSession("GeneratedFixture")','connecting'),('resetHead()','offline')]:
         js(action)

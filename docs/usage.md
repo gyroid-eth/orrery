@@ -46,7 +46,7 @@ ORRERY cockpit は、左の roster、中央の terminal、右の ORRERY Mail rai
 | `Cmd+K` の agent / tmux session palette（Windows では `Alt+K`） | palette を開くまで shortcut 表示なし | [Jump palette と shortcut](#jump-palette-と-shortcut) |
 | `Cmd+1`〜`Cmd+9` で attach 済み session を切替（Windows では `Alt+1`〜`Alt+9`） | 常時表示なし | [Jump palette と shortcut](#jump-palette-と-shortcut) |
 | roster tile の copy icon で agent 名をコピー | hover したときだけ icon が出る | [名前のコピー](#名前のコピー) |
-| roster tile の pin icon で agent を上に固定 | 固定前は hover したときだけ icon が出る | [Pin](#pin) |
+| roster tile の pin icon で agent を上に固定 | 名前の右端に常時表示。未固定は線、固定すると塗りつぶし | [Pin](#pin) |
 | roster tile の hover / keyboard focus で詳細 card（pane title、最新 mail、runtime など） | hover するまで出ない | [Roster](#roster) |
 | header の `N need you` chip で、質問・承認待ちの agent だけに roster を絞る | 該当 agent がいるときだけ chip が出る | [Roster](#roster) |
 | `Esc` で roster の Select mode を抜ける | 常時表示なし | [Select と一括 EXIT](#select-と一括-exit) |
@@ -97,7 +97,7 @@ Roster は ORRERY Telemetry `/api/agents` を3秒間隔で取得し、稼働中�
 
 tile の読み方（上から）:
 
-- scientist portrait と名前（hover すると名前の右に copy icon、右上に pin icon）
+- scientist portrait と名前（名前の右端に pin icon。hover すると pin の左に copy icon）
 - engine（`claude` / `codex` / `gemini` など）、`model · context window`、role。role が無いときは、他の agent と見分けられる cwd の末尾を出す
 - `CTX` の棒と %: その agent の **context の使用率**。65% を超えると色が変わる
 - 状態の記号と説明文: `◇` 作業中、`⏎` 承認待ち、`?` 質問待ち、`·` 待機。説明文は task が具体的ならそれ、無ければ pane title、どちらも無ければ `Needs description`。task が変わると `updated Nm ago` が付く
@@ -153,7 +153,7 @@ Roleは40字、Taskは200字までです。TaskはMailに登録された説明�
 
 何体も動いていると、roster は状態の順に並び替わり続けます。親の agent やレビュー役など、いつも見る agent は pin しておくと、並び替えに関係なく上に留まります。
 
-tile 右上の pin icon を押すと、その agent を roster の上に固定します。固定した agent と、それ以外の間には区切り線が入ります。もう一度押すと外れます（`PINNED` / `UNPINNED` と表示）。
+tile の名前の右端にある pin icon を押すと、その agent を roster の上に固定します。未固定では斜めの線の pin、固定すると塗りつぶしの pin になります。固定した agent と、それ以外の間には区切り線が入ります。もう一度押すと外れます（`PINNED` / `UNPINNED` と表示）。
 
 pin は左 roster だけの機能です。右の mail rail や mini-orrery には pin はありません。pin の状態は Settings と同じく ORRERY.app と browser tab の間で共有され、agent が retire すると自動で外れます。Select mode の間は icon を出しません。
 
