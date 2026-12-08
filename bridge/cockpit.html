@@ -16306,8 +16306,15 @@ const conversationView=(()=>{
           const payload=await response.json().catch(()=>null);
           if(!response.ok||!payload||payload.ok!==true){
             const code=payload?.error||(response.status===503?'mobile_relay_unavailable':response.status===404?'agent_unavailable':'history_unavailable');
-            const err=new Error(remoteRelayErrorMessage(code,response.status,tab,payload));
-            err.code=code;err.reasonCode=payload?.reason_code;
+            const bindingIssue=code==='history_unconfirmed'||code==='history_stale';
+            const rosterReason=bindingIssue&&code==='history_'+tab.agent?.history_binding
+              ?tab.agent.history_binding_reason_code:undefined;
+            const reasonCode=payload?.reason_code||rosterReason;
+            const message=bindingIssue
+              ?OrreryConversationSource.bindingMessage({error:code,reason_code:reasonCode})
+              :remoteRelayErrorMessage(code,response.status,tab,payload);
+            const err=new Error(message);
+            err.code=code;err.reasonCode=reasonCode;
             setRemoteTabStatus(tab,response.status===503||response.status===404?'offline':'error',err.message);
             throw err;
           }

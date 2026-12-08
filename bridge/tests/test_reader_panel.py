@@ -78,6 +78,34 @@ def test_status_and_retry_stay_available(cockpit, code):
     assert js('!document.querySelector(".conversation-older").hidden')
 
 
+@pytest.mark.parametrize(('code', 'relay_reason', 'roster_binding', 'roster_reason', 'expected_reason'), [
+    ('history_unconfirmed', 'hook_not_observed', 'unconfirmed', 'awaiting_hook', 'hook_not_observed'),
+    ('history_unconfirmed', '', 'unconfirmed', 'hook_not_observed', 'hook_not_observed'),
+    ('history_stale', '', 'unconfirmed', 'hook_not_observed', ''),
+], ids=['relay-reason', 'roster-reason', 'mismatched-roster'])
+def test_remote_reader_uses_local_binding_guidance(cockpit, code, relay_reason, roster_binding,
+                                                  roster_reason, expected_reason):
+    js, wait, _ = opened(cockpit)
+    payload = json.dumps(dict(ok=False, error=code, reason_code=relay_reason))
+    agent = json.dumps(dict(name='RemoteFixture', program='codex', history_binding=roster_binding,
+                            history_binding_reason_code=roster_reason))
+    js(f"""(() => {{
+      const fetchLocal = window.fetch.bind(window);
+      window.fetch = (url, options) => {{
+        if (url === '/telemetry/peer-relay/peer-fixture/view/conversation?name=RemoteFixture') {{
+          return Promise.resolve(Response.json({payload}));
+        }}
+        return fetchLocal(url, options);
+      }};
+      OC.peer.openRemoteAgentTab({agent}, {{slug:'peer-fixture', name:'Peer Fixture'}});
+    }})()""")
+    wait('document.querySelector(".scr-head .conversation-retry:not([hidden])") !== null')
+    expected_payload = json.dumps(dict(error=code, reason_code=expected_reason))
+    expected = js(f"OrreryConversationSource.bindingMessage({expected_payload})")
+    body = js('document.querySelector(".screen .conversation-panel:not([hidden]) .conversation-empty").textContent')
+    assert body == expected
+
+
 def test_split_reader_icons_and_expansion_belong_to_the_owner(cockpit):
     js, wait, client = setup(cockpit, 2)
     assert js('document.querySelectorAll(".split-history-toggle svg").length') == 2
