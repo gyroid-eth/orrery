@@ -44,6 +44,7 @@ def test_peer_relay_backend_proxy_allowlist_headers_binary_and_errors(monkeypatc
     png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRfake-png-body"
     media_bytes = b"0123456789abcdef"
     relay_mode = {"status": 200}
+    unknown_reply = b'{"error":"input_unavailable","state":"unknown"}'
 
     import re
     from urllib.parse import parse_qs
@@ -125,6 +126,8 @@ def test_peer_relay_backend_proxy_allowlist_headers_binary_and_errors(monkeypatc
             }
         )
         if relay_mode["status"] == 503:
+            if tail in {"view/terminal/commit", "view/terminal/interrupt"}:
+                return web.Response(body=unknown_reply, status=503, content_type="application/json")
             return web.json_response({"ok": False, "error": "mobile_relay_unavailable"}, status=503)
         if request.method in {"GET", "HEAD"}:
             err = _strict_relay_query_error(tail, request.query_string)
@@ -342,6 +345,14 @@ def test_peer_relay_backend_proxy_allowlist_headers_binary_and_errors(monkeypatc
                     assert resp.status == 503
                     err_body = await resp.json()
                     assert err_body == {"ok": False, "error": "mobile_relay_unavailable"}
+                for operation in ("commit", "interrupt"):
+                    async with client.post(
+                        f"/telemetry/peer-relay/host-b/view/terminal/{operation}",
+                        json={"agent": "Alpha"},
+                    ) as resp:
+                        assert resp.status == 503
+                        assert resp.content_type == "application/json"
+                        assert await resp.read() == unknown_reply
         finally:
             await app[ob.HTTP_SESSION_KEY].close()
             await mock_runner.cleanup()

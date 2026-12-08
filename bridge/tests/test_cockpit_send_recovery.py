@@ -151,13 +151,16 @@ def test_attachment_loss_retries_queue_only(steer):
     check_send_receipt('refused' if steer else 'accepted', attachment_loss=True, steer=steer)
 
 
-@pytest.mark.parametrize('state', ['accepted', 'unknown', 'expired'])
-def test_remote_send_keeps_the_draft_unless_the_peer_accepted_it(state):
+@pytest.mark.parametrize(('status', 'state'), [
+    (200, 'accepted'), (200, 'unknown'), (200, 'expired'), (503, 'unknown'), (503, 'refused'),
+    (0, 'connection-lost'), (503, 'body-lost'),
+])
+def test_remote_send_keeps_the_draft_unless_the_peer_accepted_it(status, state):
     """HTTP 200 is not enough: only the receiver's accepted state is a send."""
     run_node(functions('relayRemotePrompt', 'sendRemoteTabPrompt') + f"""
-    const state={json.dumps(state)};
+    const status={status},state={json.dumps(state)};
     """ + r"""
-    const none=()=>{}, receipts=[], toasts=[], unconfirmed=[];
+    const none=()=>{}, receipts=[], toasts=[], unconfirmed=[], refusals=[];
     const promptInput={value:'Draft',readOnly:false};
     const promptFiles={entries:[{name:'notes.txt',kind:'file'}],
       clear(){this.entries=[];}};
@@ -169,7 +172,7 @@ def test_remote_send_keeps_the_draft_unless_the_peer_accepted_it(state):
     const closeSlashMenu=none,hideRefusalNotice=none,hideUnconfirmedSend=none;
     const showToast=message=>toasts.push(message);
     const markUnconfirmedSend=(text,records)=>unconfirmed.push([text,records.map(record=>record.name)]);
-    const setRemoteTabStatus=none,showRefusalNotice=none;
+    const setRemoteTabStatus=none,showRefusalNotice=(...args)=>refusals.push(args);
     const clearSentDraft=()=>{promptInput.value='';promptFiles.clear();};
     const conversationView={refresh:none};
     const remoteTerminalVisible=()=>false,pollRemoteTerminal=none;
@@ -179,10 +182,12 @@ def test_remote_send_keeps_the_draft_unless_the_peer_accepted_it(state):
     const trackPrompt=()=>{const receipt={cancel(){this.cancelled=true;},publish(){}};receipts.push(receipt);return receipt;};
     const remoteRelayErrorMessage=code=>'remote:'+code;
     const fetch=async(url)=>{
-      const body=String(url).endsWith('/prepare')
-        ?{intent:'i1',confirmation:'c1'}
-        :{ok:true,state};
-      return {ok:true,status:200,json:async()=>body};
+      if(url.endsWith('/prepare'))return {ok:true,status:200,json:async()=>({intent:'i1',confirmation:'c1'})};
+      assert.ok(url.endsWith('/commit'));
+      if(state==='connection-lost')throw new TypeError('connection closed');
+      if(state==='body-lost')return {ok:false,status,json:async()=>{throw new TypeError('body stream closed');}};
+      const body=status===200?{ok:true,state}:{error:'input_unavailable',state};
+      return {ok:status===200,status,json:async()=>body};
     };
     (async()=>{
       const tab={key:'Alpha@host-b',name:'Alpha',machine:'host-b',machineName:'host-b',
@@ -190,13 +195,80 @@ def test_remote_send_keeps_the_draft_unless_the_peer_accepted_it(state):
       await sendRemoteTabPrompt(tab,{draft:'Draft',entries:promptFiles.entries,wantsSteer:false,
         documentQuote:null,bypassGuard:true});
       const accepted=state==='accepted';
+      const uncertain=!accepted&&state!=='refused';
       assert.equal(promptInput.value,accepted?'':'Draft');
       assert.equal(promptFiles.entries.length,accepted?0:1);
-      assert.equal(unconfirmed.length,accepted?0:1);
-      assert.deepEqual(unconfirmed[0]?.[1],accepted?undefined:['Alpha@host-b']);
+      assert.deepEqual(unconfirmed,uncertain?[['Draft',['Alpha@host-b']]]:[]);
+      assert.equal(refusals.length,state==='refused'?1:0);
       assert.equal(toasts.at(-1),accepted?'Sent to Alpha@host-b':
-        'Delivery unconfirmed for Alpha@host-b — check the terminal before sending it again');
+        uncertain?'Delivery unconfirmed for Alpha@host-b — check the terminal before sending it again':
+        'remote:input_unavailable');
       assert.equal(Boolean(receipts[0].cancelled),!accepted);
+    })().catch(error=>{console.error(error);process.exitCode=1;});
+    """)
+
+
+@pytest.mark.parametrize(('status', 'state', 'notice'), [
+    (200, 'accepted', 'Interrupted'),
+    (503, 'unknown', 'Could not confirm interruption'),
+    (503, 'refused', 'Interrupt not sent'),
+])
+def test_remote_interrupt_uses_the_peer_outcome(status, state, notice):
+    run_node(functions('sendInterrupt') + f"""
+    const status={status},state={json.dumps(state)},notice={json.dumps(notice)};
+    """ + r"""
+    const tab={key:'Alpha@host-b',name:'Alpha',machine:'host-b'};
+    const activeRemoteTab=()=>tab;
+    const acquireRemoteTerminalSession=async()=>({mode:'direct'});
+    const toasts=[];
+    const showToast=(message,error)=>toasts.push([message,Boolean(error)]);
+    const fetch=async(url,options)=>{
+      assert.equal(url,'/telemetry/peer-relay/host-b/view/terminal/interrupt');
+      assert.deepEqual(JSON.parse(options.body),{agent:'Alpha'});
+      const body=status===200?{state}:{error:'input_unavailable',state};
+      return {ok:status===200,status,json:async()=>body};
+    };
+    (async()=>{
+      await sendInterrupt();
+      assert.deepEqual(toasts,[[notice+' → '+tab.key,state!=='accepted']]);
+    })().catch(error=>{console.error(error);process.exitCode=1;});
+    """)
+
+
+@pytest.mark.parametrize('lose_response', [True, False], ids=['lost-response', 'unknown-response'])
+def test_live_send_marks_an_unconfirmed_remote_recipient_and_keeps_the_draft(lose_response):
+    run_node(functions('sendLivePrompt', 'finishLiveSend', 'relayRemoteBatch', 'relayRemotePrompt')
+             + f"\nconst loseResponse={json.dumps(lose_response)};\n" + r"""
+    const none=()=>{}, tab={key:'Alpha@host-b',name:'Alpha',machine:'host-b',agent:{name:'Alpha'}};
+    const promptInput={value:'Draft',readOnly:false};
+    const toasts=[],unconfirmed=[],selections=[];
+    const promptRecipients={close:none,set:value=>selections.push(value)};
+    const promptCard={refresh:none},clip={disabled:false},readerReply=null;
+    const document={getElementById:()=>clip};
+    const remoteTabForParty=()=>tab,remoteTextRefusal=()=>'';
+    const closeSlashMenu=none,hideRefusalNotice=none,saveDraft=none;
+    const preflightRemoteTabs=async()=>[{mode:'direct'}],preflightLocalRecords=async()=>{};
+    const programForRecord=()=>'claude',trackPrompt=()=>({cancel:none});
+    const remoteRelayErrorMessage=code=>code;
+    let commits=0;
+    const fetch=async(url)=>{
+      assert.ok(url.endsWith('/commit'));
+      commits++;
+      if(loseResponse)throw new TypeError('connection closed');
+      return {ok:true,status:200,json:async()=>({state:'unknown'})};
+    };
+    const markUnconfirmedSend=(draft,records)=>unconfirmed.push([draft,records.map(record=>record.name)]);
+    const showToast=message=>toasts.push(message);
+    let promptBusy=false,promptSteerPending=false;
+    (async()=>{
+      await sendLivePrompt({draft:'Draft',remoteDraft:'Draft',entries:[],documentQuote:null,
+        remoteParties:[tab.agent],records:[{name:'Local'}],bypassGuard:true});
+      assert.equal(commits,1);
+      assert.deepEqual(unconfirmed,[['Draft',['Alpha@host-b']]]);
+      assert.deepEqual(selections,[['Local',tab.agent]]);
+      assert.equal(promptInput.value,'Draft');
+      assert.match(toasts.at(-1),/Delivery unconfirmed for Alpha@host-b/);
+      assert.match(toasts.at(-1),/Not sent to Local/);
     })().catch(error=>{console.error(error);process.exitCode=1;});
     """)
 
@@ -288,12 +360,14 @@ def check_send_receipt(status, *, late_reader_mount=False, recipient_edits=None,
     """)
 
 
-def test_remote_tab_reference_guard_runs_before_the_remote_send():
-    run_node(functions('sendRemoteTabPrompt') + r"""
+@pytest.mark.parametrize('bypass_guard', [False, True], ids=['message', 'document-bypass'])
+def test_remote_tab_reference_guard_runs_before_the_remote_send(bypass_guard):
+    run_node(functions('sendRemoteTabPrompt') + f"\nconst bypassGuard={json.dumps(bypass_guard)};\n" + r"""
     const none=()=>{};
     const tab={key:'Alpha@host-b',name:'Alpha',machine:'host-b',
       replyTarget:{session:'Alpha@host-b',pane:{meta:{}},paneId:'remote:Alpha@host-b',socket:null,tmuxSessionId:''}};
     const remoteTabs=new Map([[tab.key,{replyTarget:tab.replyTarget}]]);
+    const OrreryConversationDocument={formatQuote:()=>({prefix:'Quote'})};
     let sent=0,guardTarget=null;
     const readerReply={version:1,guard:()=>selected=>{guardTarget=selected;return false;},compose:()=>''};
     const promptInput={value:'Draft',readOnly:false};
@@ -301,27 +375,30 @@ def test_remote_tab_reference_guard_runs_before_the_remote_send():
     const promptCard={refresh:none},promptRecipients={close:none},clip={disabled:false};
     const document={getElementById:()=>clip};
     const composerVocabulary=()=>({}),inspectPrompt=()=>null,showSendGuard=none,showToast=none;
-    const closeSlashMenu=none,hideRefusalNotice=none,hideUnconfirmedSend=none;
+    const closeSlashMenu=none,hideRefusalNotice=none,hideUnconfirmedSend=none,showRefusalNotice=none;
     const promptDraftRevision=0;let promptBusy=false,promptSteerPending=false;
     const activeRemoteSession=tab.key;
     const relayRemotePrompt=async()=>{sent++;return {ok:false,message:'not sent'};};
     const setRemoteTabStatus=none,conversationView={refresh:none},remoteTerminalVisible=()=>false,pollRemoteTerminal=none;
     const clearSentDraft=none;
     (async()=>{
-      await sendRemoteTabPrompt(tab,{draft:'Draft',entries:[],wantsSteer:false,documentQuote:null,bypassGuard:false});
+      const documentQuote=bypassGuard?{agent:'Fixture'}:null;
+      await sendRemoteTabPrompt(tab,{draft:'Draft',entries:[],wantsSteer:false,documentQuote,bypassGuard});
       assert.equal(guardTarget,tab.replyTarget);
       assert.equal(sent,0);
     })().catch(error=>{console.error(error);process.exitCode=1;});
     """)
 
 
-def test_remote_only_live_send_reference_guard_runs_before_preflight():
-    run_node(functions('sendLivePrompt') + r"""
+@pytest.mark.parametrize('bypass_guard', [False, True], ids=['message', 'document-bypass'])
+def test_remote_only_live_send_reference_guard_runs_before_preflight(bypass_guard):
+    run_node(functions('sendLivePrompt') + f"\nconst bypassGuard={json.dumps(bypass_guard)};\n" + r"""
     const none=()=>{};
     const party={name:'Alpha',isLocal:false,party_key:'v1:inst-b:3'};
     const tab={key:'Alpha@host-b',name:'Alpha',machine:'host-b',
       replyTarget:{session:'Alpha@host-b',pane:{meta:{}},paneId:'remote:Alpha@host-b',socket:null,tmuxSessionId:''}};
     const remoteTabs=new Map([[tab.key,{replyTarget:tab.replyTarget}]]);
+    const OrreryConversationDocument={formatQuote:()=>({prefix:'Quote'})},remoteTextRefusal=()=>'';
     let preflights=0,guardTarget=null;
     const remoteTabForParty=()=>tab;
     const readerReply={version:1,guard:()=>selected=>{guardTarget=selected;return false;},compose:()=>''};
@@ -335,34 +412,76 @@ def test_remote_only_live_send_reference_guard_runs_before_preflight():
     const preflightRemoteTabs=async()=>{preflights++;return [];};
     const relayRemoteBatch=async()=>[],finishLiveSend=none,preflightLocalRecords=async()=>{},sendPreparedPrompt=async()=>[];
     (async()=>{
-      await sendLivePrompt({draft:'Draft',remoteDraft:'Draft',entries:[],documentQuote:null,
-        remoteParties:[party],records:[],bypassGuard:false});
+      const documentQuote=bypassGuard?{agent:'Fixture'}:null;
+      await sendLivePrompt({draft:'Draft',remoteDraft:'Draft',entries:[],documentQuote,
+        remoteParties:[party],records:[],bypassGuard});
       assert.equal(guardTarget,tab.replyTarget);
       assert.equal(preflights,0);
     })().catch(error=>{console.error(error);process.exitCode=1;});
     """)
 
 
-def test_unconfirmed_remote_draft_stops_before_the_remote_send_branch():
-    run_node(functions('sendPrompt') + r"""
+@pytest.mark.parametrize('draft', ['Same text', ''])
+def test_unconfirmed_remote_draft_stops_before_the_remote_send_branch(draft):
+    run_node(functions('markUnconfirmedSend', 'sendPrompt') + f"\nconst draft={json.dumps(draft)};\n" + r"""
     const none=()=>{};
     let promptBusy=false;
-    const promptInput={value:'Same text'};
-    const promptFiles={pending:false,entries:[]};
+    const promptInput={value:draft};
+    const attachment={name:'notes.txt',kind:'file'};
+    const promptFiles={pending:false,entries:[attachment]};
     const promptRecipients={selectedParties:()=>[],names:[],visibility:'hidden'};
     globalThis.OrreryPeerFixture={isLiveMode:()=>false};
-    const unconfirmedSend={text:'Same text',names:['Alpha@host-b']};
-    const promptUnconfirmed={hidden:true},readerReply=null;
+    let unconfirmedSend=null;
+    const promptUnconfirmed={hidden:true,setAttribute:none},promptUnconfirmedMsg={},readerReply=null;
+    const reportPromptOutcome=none;
     const toasts=[];
     const showToast=(message,error)=>{toasts.push([message,error]);};
     let sent=0;
     const sendRemoteTabPrompt=()=>{sent++;};
     const activeRemoteTab=()=>({key:'Alpha@host-b'});
     const selectedSteerTarget=null,availableSteerTarget=()=>null,promptCard={refresh:none};
+    markUnconfirmedSend(draft,[{name:'Alpha@host-b'}],null,promptFiles.entries.slice());
     sendPrompt();
     assert.equal(sent,0);
     assert.equal(promptUnconfirmed.hidden,false);
     assert.ok(toasts.length&&toasts.at(-1)[0].includes('Delivery unconfirmed'));
+    if(!draft){
+      promptFiles.entries=[{...attachment}];
+      sendPrompt();
+      assert.equal(sent,1);
+    }
+    """)
+
+
+@pytest.mark.parametrize('is_document', [True, False], ids=['document', 'message'])
+def test_mixed_send_checks_all_recipients_for_document_quotes(is_document):
+    run_node(functions('sendPrompt') + f"\nconst isDocument={json.dumps(is_document)};\n" + r"""
+    const none=()=>{},local={name:'Alpha',isLocal:true};
+    const remotes=[{name:'Beta',isLocal:false},{name:'Gamma',isLocal:false}];
+    const promptBusy=false,unconfirmedSend=null,selectedSteerTarget=null,promptInput={value:'Draft'};
+    const promptFiles={pending:false,entries:[]};
+    const promptRecipients={selectedParties:()=>[local,...remotes],names:['Alpha'],visibility:'hidden'};
+    const promptRecipientPins=new Map();
+    globalThis.OrreryPeerFixture={isLiveMode:()=>true};
+    const remoteTabKeyOf=(party,machine=null)=>{
+      assert.equal(machine,null);
+      return party.name+'@host-b';
+    };
+    const target={session:'Alpha'},captureComposerTarget=()=>target,namedComposerTarget=()=>target;
+    const composerVocabulary=()=>({}),inspectPrompt=()=>null,hideSendGuard=none;
+    const OrreryConversationDocument={formatQuote:()=>({prefix:'Quoted document'})};
+    const OrreryPromptRecipients={recipientPrefix:()=>''};
+    const checked=[];
+    const readerReply={document:isDocument?{agent:'Alpha'}:null,compose:()=>'> Message reference',
+      guard:names=>selected=>{
+        checked.push(names);
+        return selected===target&&(!isDocument||(names.length===1&&names[0]==='Alpha'));
+      }};
+    let sent=0;
+    const sendLivePrompt=()=>{sent++;};
+    sendPrompt();
+    assert.deepEqual(checked,isDocument?[['Alpha','Beta@host-b','Gamma@host-b']]:[['Alpha']]);
+    assert.equal(sent,isDocument?0:1);
     """)
 
 

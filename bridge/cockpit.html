@@ -14744,11 +14744,11 @@ function hideUnconfirmedSend(){
   unconfirmedSend=null;promptUnconfirmed.hidden=true;
   promptUnconfirmed.title='';promptUnconfirmed.removeAttribute('aria-label');
 }
-function markUnconfirmedSend(text,records,steerTarget){
+function markUnconfirmedSend(text,records,steerTarget,entries=[]){
   for(const record of records)reportPromptOutcome(record.name,'delivery-unconfirmed');
   // A late answer may already have proven delivery and emptied the composer.
   if(text.trim()&&promptInput.value.trim()!==text.trim())return;
-  unconfirmedSend={text,steerTarget,names:records.map(record=>record.name)};
+  unconfirmedSend={text,steerTarget,entries,names:records.map(record=>record.name)};
   // The toast already names the recipient; the composer keeps one word and
   // puts the sentence behind hover, like the refusal label next to it.
   const detail=`The prompt may already be in the terminal of ${unconfirmedSend.names.join(', ')}. `+
@@ -15293,8 +15293,6 @@ async function relayRemotePrompt(tab,{draft,entries=[],wantsSteer=false,document
           method:'POST',headers:jsonHeaders,cache:'no-store',
           body:JSON.stringify({agent:tab.name,text:bodyText,...(wantsSteer?{mode:'steer'}:{})}),
         });
-        responseReceived=true;
-        payload=await response.json().catch(()=>null);
       }else if(!prepRes.ok||!prepPayload?.intent){
         const code=prepPayload?.error||(prepRes.status===503?'mobile_relay_unavailable':'prepare_failed');
         throw Object.assign(new Error(remoteRelayErrorMessage(code,prepRes.status,tab,prepPayload)),{code,status:prepRes.status});
@@ -15304,8 +15302,6 @@ async function relayRemotePrompt(tab,{draft,entries=[],wantsSteer=false,document
           method:'POST',headers:jsonHeaders,cache:'no-store',
           body:JSON.stringify({epoch:active.epoch,intent:prepPayload.intent,confirmation:prepPayload.confirmation}),
         });
-        responseReceived=true;
-        payload=await response.json().catch(()=>null);
       }
     }else{
       const op=wantsSteer?'steer':'commit';
@@ -15314,29 +15310,32 @@ async function relayRemotePrompt(tab,{draft,entries=[],wantsSteer=false,document
         method:'POST',headers:jsonHeaders,cache:'no-store',
         body:JSON.stringify({agent:tab.name,text:bodyText,...(wantsSteer?{mode:'steer'}:{})}),
       });
-      responseReceived=true;
-      payload=await response.json().catch(()=>null);
     }
+    payload=await response.json().catch(error=>{
+      if(error instanceof SyntaxError)return null;
+      throw error;
+    });
+    responseReceived=true;
     const state=payload?.state;
     if(!response.ok||payload?.ok===false||state!=='accepted'){
       const code=payload?.error||state||(response.status===503?'mobile_relay_unavailable':'refused');
-      // A 200 without the receiver's accepted state does not prove delivery.
-      const uncertain=response.ok&&payload?.ok!==false&&state!=='refused';
+      // An explicit unknown can accompany an HTTP error. A successful HTTP
+      // response without a receiver verdict can also leave delivery unknown.
+      const uncertain=state==='unknown'||(response.ok&&payload?.ok!==false&&state!=='refused');
       throw Object.assign(new Error(remoteRelayErrorMessage(code,response.status,tab,payload)),
         {code,status:response.status,refused:state==='refused',uncertain});
     }
     return {ok:true,session:active,receipt,bodyText,displayText};
   }catch(error){
     receipt?.cancel();
-    const uncertain=Boolean(error&&typeof error==='object'&&error.uncertain);
-    if(error&&typeof error==='object'){error.committed=committed;error.lost=committed&&(!responseReceived||uncertain);}
+    const lost=committed&&(!responseReceived||error?.uncertain===true);
     return {ok:false,error,message:error?.message||String(error||'Could not send.'),
       code:error?.code||'remote_send_failed',status:error?.status,refused:error?.refused===true,
-      uncertain,committed,lost:committed&&(!responseReceived||uncertain)};
+      committed,lost};
   }
 }
 async function sendRemoteTabPrompt(tab,{draft,entries,wantsSteer,documentQuote,bypassGuard}){
-  if(!bypassGuard){
+  if(documentQuote||!bypassGuard){
     const referenceGuard=readerReply?.guard([tab.key]);
     if(referenceGuard){
       const referenceTarget=(typeof remoteTabs!=='undefined'?remoteTabs.get(tab.key)?.replyTarget:null)||tab.replyTarget;
@@ -15371,9 +15370,9 @@ async function sendRemoteTabPrompt(tab,{draft,entries,wantsSteer,documentQuote,b
   }catch(error){
     const msg=error?.message||'Could not send to remote agent.';
     const code=error?.code||'remote_send_failed';
-    if(error?.status===503||error?.status===404)setRemoteTabStatus(tab,'offline',msg);
-    if(error?.uncertain===true){
-      markUnconfirmedSend(draft,[{name:tab.key,steer:wantsSteer}],wantsSteer);
+    if(!error?.lost&&(error?.status===503||error?.status===404))setRemoteTabStatus(tab,'offline',msg);
+    if(error?.lost){
+      markUnconfirmedSend(draft,[{name:tab.key,steer:wantsSteer}],wantsSteer,entries);
       showToast(`Delivery unconfirmed for ${tab.key} — check the terminal before sending it again`,true,7000);
     }else{
       showToast(msg,true,7000);
@@ -15447,17 +15446,20 @@ function finishLiveSend(draft,localResults,remoteResults,localNames,skipped=fals
   const localOutcomes=expected.map(name=>byName.get(name)||
     {name,status:'refused',problem:skipped?'Not attempted':'Could not prepare the prompt'});
   const failedLocal=localOutcomes.filter(result=>result.status!=='accepted');
+  const unconfirmed=remoteResults.filter(result=>result.lost).map(result=>result.tab.key);
   const sent=[...remoteResults.filter(result=>result.ok).map(result=>result.tab.key),
     ...localOutcomes.filter(result=>result.status==='accepted').map(result=>result.name)];
   const failed=[
     ...failedLocal.map(result=>result.name+' ('+(result.problem||'Delivery unconfirmed')+')'),
-    ...remoteResults.filter(result=>!result.ok).map(result=>result.tab.key+' ('+
-      (result.lost?'Delivery unconfirmed':(result.message||'Send failed')).replace(/\.$/,'')+')'),
+    ...remoteResults.filter(result=>!result.ok&&!result.lost).map(result=>result.tab.key+' ('+
+      (result.message||'Send failed').replace(/\.$/,'')+')'),
   ];
-  const summary=[sent.length?'Sent to '+sent.join(', '):'',failed.length?'Not sent to '+failed.join(', '):'']
+  const summary=[sent.length?'Sent to '+sent.join(', '):'',failed.length?'Not sent to '+failed.join(', '):'',
+    unconfirmed.length?'Delivery unconfirmed for '+unconfirmed.join(', '):'']
     .filter(Boolean).join(' \u00b7 ');
-  showToast(failed.length?summary+'. Draft kept.':summary,failed.length>0,7000);
-  if(failed.length){
+  const keepDraft=Boolean(failed.length||unconfirmed.length);
+  showToast(keepDraft?summary+'. Draft kept.':summary,keepDraft,7000);
+  if(keepDraft){
     promptRecipients.set([...failedLocal.map(result=>result.name),...remoteResults.filter(result=>!result.ok).map(result=>result.tab.agent)]);
     saveDraft();
   }else{
@@ -15478,7 +15480,7 @@ async function preflightLocalRecords(records){
 }
 async function sendLivePrompt({draft,remoteDraft,entries,documentQuote,remoteParties,records=[],makeCompose=()=>()=>'',stillValid=()=>true,bypassGuard=false}){
   const tabs=remoteParties.map(remoteTabForParty);
-  if(!bypassGuard&&!records.length){
+  if(!records.length&&(documentQuote||!bypassGuard)){
     const referenceGuard=readerReply?.guard(tabs.map(tab=>tab.key));
     if(referenceGuard){
       if(tabs.length===1){
@@ -15518,6 +15520,8 @@ async function sendLivePrompt({draft,remoteDraft,entries,documentQuote,remotePar
       catch(error){showLivePreflightRefusal(error);return;}
     }
     const results=await relayRemoteBatch(tabs,sessions,{draft:remoteDraft,entries,documentQuote});
+    const unconfirmed=results.filter(result=>result.lost);
+    if(unconfirmed.length)markUnconfirmedSend(draft,unconfirmed.map(result=>({name:result.tab.key})),null,entries);
     const names=records.map(record=>record.name);
     if(results.some(result=>!result.ok)){finishLiveSend(remoteDraft,[],results,names,true);return;}
     if(!records.length){finishLiveSend(remoteDraft,[],results,names);return;}
@@ -15539,9 +15543,11 @@ function sendPrompt(opts={}){
   const localParties=parties.filter(party=>!party||party.isLocal!==false);
   const liveRemote=Boolean(globalThis.OrreryPeerFixture?.isLiveMode?.());
   const mixed=Boolean(liveRemote&&remoteParties.length&&localParties.length);
-  if(unconfirmedSend&&draft.trim()&&draft.trim()===unconfirmedSend.text.trim()){
+  if(unconfirmedSend&&draft.trim()===unconfirmedSend.text.trim()&&
+    (draft.trim()||(entries.length===unconfirmedSend.entries?.length&&
+      entries.every((entry,index)=>entry===unconfirmedSend.entries[index])))){
     // The last submit may already be in the terminal. Repeating it by reflex
-    // would deliver the same text twice; make that a deliberate choice.
+    // would deliver the same prompt twice; make that a deliberate choice.
     promptUnconfirmed.hidden=false;
     showToast(`Delivery unconfirmed for ${unconfirmedSend.names.join(', ')} — check the terminal before sending it again`,true);
     return;
@@ -15581,11 +15587,12 @@ function sendPrompt(opts={}){
   const action=!names.length&&pendingAgentAction(target?.session);
   if(action){showToast(`${action} ${OrreryDemo.mask(target.session)}…`);return;}
   if(!target&&!names.length){showToast('Select an agent first.',true);return;}
-  const referenceGuard=readerReply?.guard(names);
+  const documentQuote=readerReply?.document;
+  const referenceRecipients=mixed&&documentQuote?[...names,...remoteParties.map(party=>remoteTabKeyOf(party))]:names;
+  const referenceGuard=readerReply?.guard(referenceRecipients);
   const referenceTarget=names.length===1?namedComposerTarget(names[0]):target;
   const stillValid=(selected=referenceTarget)=>!referenceGuard||referenceGuard(names.length>1?referenceTarget:selected);
   if(!stillValid())return;
-  const documentQuote=readerReply?.document;
   if(documentQuote&&!OrreryConversationDocument.formatQuote(documentQuote,draft)){
     showToast('The quote and input do not fit',true);return;
   }
@@ -15637,7 +15644,7 @@ async function sendInterrupt(){
       });
       const payload=await res.json().catch(()=>null);
       if(res.ok&&payload?.state==='accepted')showToast(`Interrupted → ${remote.key}`);
-      else if(!res.ok||payload?.ok===false||payload?.state==='refused')showToast(`Interrupt not sent → ${remote.key}`,true);
+      else if(payload?.state!=='unknown'&&(!res.ok||payload?.ok===false||payload?.state==='refused'))showToast(`Interrupt not sent → ${remote.key}`,true);
       else showToast(`Could not confirm interruption → ${remote.key}`,true);
     }catch(_){showToast(`Interrupt not sent → ${remote.key}`,true);}
     return;

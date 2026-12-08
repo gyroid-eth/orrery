@@ -419,7 +419,7 @@ fi
 # The pull may have changed bridge/requirements.txt. start-cockpit.sh refreshes
 # the venv from its requirements stamp; do the same now so a new dependency is
 # usable before the next start. A missing venv is left for start-cockpit.sh.
-venv_dir="${COCKPIT_ROOT}/bridge/.venv"
+venv_dir="${ORRERY_VENV:-${COCKPIT_ROOT}/bridge/.venv}"
 requirements="${COCKPIT_ROOT}/bridge/requirements.txt"
 stamp="${venv_dir}/.orrery-requirements"
 if [ -d "$venv_dir" ] && [ -r "$requirements" ] && ! cmp -s "$requirements" "$stamp"; then
