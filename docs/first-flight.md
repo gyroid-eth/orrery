@@ -1,14 +1,17 @@
 # 最初のガイドを開く
 
-![Settings の Getting started から Your first flight を開き、Talk to it の項目を選ぶ](images/guides/first-flight.gif)
+![Settings の Getting started から Your first flight を開き、手順を選ぶ](images/guides/first-flight.gif)
 
-**Settings → Getting started → Your first flight** を開きます。項目を押すと次に見る場所を選べます。チェックは画面上で操作すると付きます。
+**Settings → Getting started → Your first flight** を開くと、基本操作からチーム連携まで 12 段の入門ガイドが表示されます。項目を押すと次に見る場所を選べ、案内の輪は段に入ったときに 2 回脈打って止まります（動きを減らす設定では最初から静止）。チェックは画面上で操作すると付きます。
 
-1. **Start an agent**、**Choose your agent**、**Talk to it**　[agent を起動して最初の依頼を送る](start-an-agent.md)。
-2. **Read ORRERY Mail**　[届いた Mail を読む](read-mail.md)。読んだら **Mark as read** を押します。
-3. **Open Telemetry**　[状態と履歴を確認する](view-telemetry.md)。
-4. **Explore Planetarium**　[agent の親子関係を見る](trace-agent-family.md)。
-5. **Make it comfortable**　[色や文字サイズ、Mini Graph を調整する](adjust-cockpit.md)。
+1. **01 Start an agent**・**02 Choose an agent**・**03 Send a prompt**　[agent を起動して最初の依頼を送る](start-an-agent.md)。
+2. **04 Delegate a review**・**05 Watch a Mail comet**　[子 agent に仕事を分け](delegation.md)、Mini Graph 上を飛ぶ ORRERY Mail の彗星を見ます。
+3. **06 Graph views**・**07 Adjust node size**　**ORRERY Mail** 見出しの **⋯** から Mini Graph の表示（**Hierarchy** / **Focus** / **Telemetry**）と **Node size** を切り替えます（Telemetry 表示中は先に Focus / Hierarchy の選択を案内します。[見た目の調整](adjust-cockpit.md)）。
+4. **08 Select recipients**・**09 Send to selected**　[複数 agent を選んで同じ指示を一括送信](manage-agents.md)します。
+5. **10 Read Mail**　[届いた ORRERY Mail を読む](read-mail.md)。読んだら **Mark as read** でも完了にできます。
+6. **11 Exit the child**・**12 Resume the child**　Select から子 agent を **Exit** で終了し、検索または **7d** から **Resume** で再開します。
+
+子の起動や ORRERY Mail を使えない環境では、**Skip exercise** で 04–05・11–12（送れる相手が 2 体未満のときは 08–09 も）を飛ばせ、飛ばした段は `skipped` として残ります。あとから環境や相手が揃ったら **Include exercise** で戻せます。
 
 ## Help map
 

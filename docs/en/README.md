@@ -27,16 +27,16 @@ Short task-focused guides for daily work. Use the numbered [Cockpit map](cockpit
 | What you want to do | Guide |
 | --- | --- |
 | Launch a new agent and give it a task | [Start an agent and send a task](start-an-agent.md) · [Start and resume agents](launchers.md) |
-| Send one prompt to several agents or exit a batch | [Check and select agents](manage-agents.md) |
+| Send one prompt to several agents (`@`, To/Cc, Bcc) or exit a batch | [Check and select agents](manage-agents.md) |
 | Redirect a working agent mid-turn (Steer) | [Mid-turn Steer](steer.md) |
 | Delegate work to child agents as a team | [Delegate work to agents](delegation.md) |
 | Prevent parallel agents from colliding on the same file | [File reservations](file-reservations.md) |
 | Read clean turns, tables, and referenced files in Reader | [Follow work and open files in Reader](read-a-file.md) |
 | Open incoming ORRERY Mail and follow conversations | [Read incoming ORRERY Mail](read-mail.md) |
-| Switch permissions in Mini Graph and restart with history intact | [Inspect an agent or watch it restart in Mini Graph](inspect-mini-graph.md) |
+| Switch permissions or live Effort in Mini Graph and restart with history intact | [Inspect an agent or watch it restart in Mini Graph](inspect-mini-graph.md) · [Change reasoning effort while running](usage.md#change-reasoning-effort-while-running) |
 | Check remaining 5h / 7d usage allowance and reset times | [Check your usage allowance](check-usage.md) |
 | Inspect status, history, and agent family trees in Telemetry | [Check agent status and history in Telemetry](view-telemetry.md) · [Explore the agent family tree](trace-agent-family.md) · [Inspect status and history in Telemetry (guide)](dashboard.md) |
-| Customize color theme, terminal font size, and Mini view | [Adjust the cockpit appearance](adjust-cockpit.md) |
+| Customize color theme, terminal font size, and Mini Graph | [Adjust the cockpit appearance](adjust-cockpit.md) |
 | Browse the full interface map and detailed reference | [Cockpit map](cockpit-map.md) · [Usage](usage.md) · [Full tour](FULL_TOUR.md) |
 
 ---

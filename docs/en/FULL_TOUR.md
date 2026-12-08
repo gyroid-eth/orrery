@@ -3,7 +3,7 @@
 [日本語](../FULL_TOUR.md) · [Documentation index](README.md)
 
 Open **Settings → Getting started → Full tour** for the extended workshop
-checklist. [Your first flight](first-flight.md) is a separate seven-step introduction with
+checklist. [Your first flight](first-flight.md) is a separate twelve-step introduction with
 its own saved progress. Full tour has sixteen steps and takes about ten
 minutes, depending on agent startup and the game.
 

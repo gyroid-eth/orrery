@@ -416,7 +416,7 @@ Because the installer simultaneously sets the transport selector to `disabled`, 
 Two values determine the NEW AGENT launch directory. Because the dashboard runs under launchd / systemd or supervised background, **a shell `export` does not reach it**. Pass values to the installer to persist them in `env.sh`, the service definition, and `install-state.json`.
 
 ```bash
-# 初回でも再インストールでも同じ。`:` 区切り、各要素は絶対パスか `~` 始まり
+# Same for initial install or reinstall; colon-separated, each entry absolute or starting with `~`
 ./scripts/install.sh \
   --spawn-dirs "$HOME/code:$HOME/Obsidian/MyVault:/tmp" \
   --spawn-roots "$HOME/code:$HOME/Obsidian"

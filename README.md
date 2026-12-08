@@ -15,10 +15,12 @@ Claude Code・Codex・Gemini・OpenCode Go・DeepSeek・Local LLM を、普段�
 
 <br>
 
-![複数のプロバイダーとペアにした機械の AI エージェントが色分けされた星雲に並び、別機械のエージェントを REMOTE タブで開いて指示できる ORRERY の画面](docs/images/guides/cockpit-hero.png)
+<p align="center">
+  <img src="docs/images/guides/readme-hero.png" width="880" alt="3 台の機械（Studio・Workstation・Cluster）の AI エージェントが色分けされた星雲とネットワークでつながる ORRERY のデスクトップ画面とスマホ画面。デスクトップでは生ターミナルと Reader を並べて操作し、スマホでは同じ 3 台の星雲と利用枠、要確認アラートをそのまま確認できる">
+</p>
 
 <p align="center">
-  <em>手元の Mac や Windows・Linux マシンにいる各プロバイダーのエージェントが 1 つの画面に並び、互いに ORRERY Mail で連携し、判断が必要な瞬間だけあなたに届きます。</em>
+  <em>手元の Mac や Windows・Linux マシンにいる各プロバイダーのエージェントが 1 つの画面に並び、互いに ORRERY Mail で連携し、判断が必要な瞬間だけデスクトップにもスマホにも届きます。</em>
 </p>
 
 ---

@@ -15,10 +15,12 @@ On one computer or across paired Mac, Windows, and Linux machines, watch and ope
 
 <br>
 
-![ORRERY screen showing AI agents across providers and paired machines grouped in colored nebulae, with a remote agent open in a REMOTE Reader tab](docs/images/guides/cockpit-hero.en.png)
+<p align="center">
+  <img src="docs/images/guides/readme-hero.en.png" width="880" alt="ORRERY desktop cockpit and mobile screen showing AI agents across three machines (Studio, Workstation, Cluster) linked in colored nebulae, with raw Terminal and Reader side by side on desktop and the same three-machine nebulae, usage bar, and need-you alerts on mobile">
+</p>
 
 <p align="center">
-  <em>Agents from different providers across your paired Mac, Windows, and Linux machines appear side by side on one screen, collaborate over ORRERY Mail, and surface only the decisions that need you.</em>
+  <em>Agents from different providers across your paired Mac, Windows, and Linux machines appear side by side on one screen, collaborate over ORRERY Mail, and surface only the decisions that need you—on desktop and on your phone.</em>
 </p>
 
 ---

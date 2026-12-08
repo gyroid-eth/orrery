@@ -76,7 +76,7 @@ task、live output、mail、agent が生成した content は原文の locale �
 - 左: roster と検索
 - 中央: terminal、session / pane tab、prompt composer
 - 右: ORRERY Mail rail
-- header: agents（稼働 / 一覧）、Usage pill、Settings、Planetarium、Telemetry、clock。backend の接続状態は live でないときだけ現れる
+- header: agents（稼働 / 一覧）、Usage pill、Settings、Telemetry、clock。backend の接続状態は live でないときだけ現れる（Planetarium と Mini graph 設定は右の **ORRERY Mail** 見出しの `...` メニューから開く）
 - overlay: jump palette、spawn、Planetarium、Settings、Usage dial、TELEMETRY
 
 Usage pill は他の header utility と同じ pill で、provider ごとに縛りになっている window の % だけを持ちます。文字は 11px の tabular で、残量 50% より上は `--ln-local` の emerald、50% 以下は amber、20% 以下は alert の赤の 3 段です。クリックで開く dial は同じ値を同じ 3 色の円弧で見せるもので、数字は lining figures で円の中心に置き、装飾の輪を足しません。
@@ -106,7 +106,7 @@ spawn forest を topology、最近の mail を一時的な edge / comet とし�
 - node click は agent jump
 - mini は常時把握、Planetarium は探索
 - Hierarchy 表示の細い静止輪（`--ink`）は、中央 pane に表示中の session を示す。split では focus のある pane に追従し、中央が空なら表示しない。作業中の回転リングとは間を空ける
-- Telemetry network mode は active agent から1〜3 hop
+- Focus mode は active agent から 1〜3 hop（**ORRERY Mail** 見出しの `...` → **Mini graph** から Hierarchy / Focus / Telemetry を切替）
 
 多数 node で label が重なる場合は、常時 label を増やすのではなく hover / focus で詳細を開示します。
 

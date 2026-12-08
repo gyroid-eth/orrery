@@ -81,7 +81,7 @@ python3 tools/docs_media/refresh.py \
   --group machines --scene hero
 ```
 
-`--scene hero` writes `cockpit-hero.png` and `cockpit-hero.en.png` (1440×900).
+`--scene hero` writes `cockpit-hero.png` and `cockpit-hero.en.png` (1440×900). The README shows `readme-hero.png` and `readme-hero.en.png`: that desktop shot in a plain laptop frame with a phone screenshot (the installed mobile app on an Android emulator, Demo mode) overlapping its lower right. Those two composites are kept in `docs/images/guides/`; the desktop shots are intermediates and are not committed.
 `--scene open-send` writes `multi-machine-open-send.gif` (1280×800, 9 s) and
 `--scene mail` writes `multi-machine-mail.gif` (1120×680, 8 s). `--scene
 planetarium` writes the full-screen `cockpit_planetarium.png` (1280×720). Use

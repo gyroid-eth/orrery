@@ -205,7 +205,7 @@ scripts/canary-embed-task.sh --models opus,sonnet,haiku --places vault,outside -
 
 dsh・Hermes で `--tools mcp:chrome-devtools` を指定すると、同じ Codex の Chrome MCP 定義を使います。Codex に定義がなければ Claude のユーザーまたは起動フォルダの定義を使います。スマホの Browser もこの選択を使います。Chrome の接続許可は引き続き人が応答します。
 
-New Agent の Browser は Off、Temporary Chrome、My Chrome の3択です。Temporary Chrome は子専用の一時プロファイルを使い、Chrome を閉じると削除されます。My Chrome は普段の Chrome を使い、Claude Code は Claude in Chrome、ほかの対応ハーネスでは Chrome DevTools の `--autoConnect` を使います。Mac の Chrome で初回接続の許可を求められたら、Mac の前で応答するまでブラウザ操作が待機します。Antigravity ではグローバルの Chrome MCP が有効だと子の設定で置き換えられないため選択肢を表示しません。
+New Agent の Browser は Off、Temporary Chrome、My Browser の3択です。Temporary Chrome は子専用の一時プロファイルを使い、Chrome を閉じると削除されます。My Browser は **Settings → Browser** で選んだ普段のブラウザー（Chrome・Brave・Edge）を使い、Claude Code（従来拡張を使う場合）は Claude in Chrome、対応ハーネスでは Chrome DevTools の `--autoConnect` を使います。初回接続の許可を求められたら、ブラウザー上で応答するまでブラウザ操作が待機します。Antigravity ではグローバルの Chrome MCP が有効だと子の設定で置き換えられないため選択肢を表示しません。
 
 WSL の Temporary Chrome には、WSL 内で実行できる Chrome または Chromium と Node.js が必要です。x86-64 の Ubuntu では、公式の Chrome の `.deb` をダウンロードし、そのファイルのあるフォルダで次を実行します。 [Google Chrome の導入手順](https://support.google.com/chrome/answer/95346)
 
