@@ -1400,7 +1400,7 @@ def test_dom_select_recipients_and_multi_send_complete_their_steps(tour_browser)
 
 def test_cockpit_reports_two_recipients_and_a_full_multi_send():
     source = (BRIDGE / 'cockpit.html').read_text()
-    assert "detail:{id:'select-recipients',names:available}" in source
+    assert "detail:{id:'select-recipients',names:promptRecipients.names}" in source
     assert "detail:{selected:records.length,sent:sent.map(result=>result.name)}" in source
 
 
