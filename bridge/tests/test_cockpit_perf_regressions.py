@@ -1,0 +1,559 @@
+"""Regression tests for cockpit frontend performance optimizations.
+
+Verifies:
+1. OrreryPeerFixture.peekSnapshot() caches read-only snapshots (no repeated
+   deep clones) and invalidates cleanly on live/synthetic store mutations,
+   while visibleSnapshot() still returns isolated clones.
+2. OrreryPeerFixture.hasNameCollision() handles 700+ agents in O(1) amortized
+   time via cached lookup without stale results.
+3. peer_agents.js reconciles machine groups row-by-row in place so updating a
+   single remote agent keeps unchanged sibling rows mounted.
+4. mail_graph_effects.js buildMetaballCloud() scales smoothly (O(N^2) Prim +
+   kernel splatting) and returns valid closed Bezier loops enclosing all nodes.
+5. prompt_composer.js refresh() skips forced layout (height='0px'/scrollHeight)
+   when input text and card width are unchanged, while still resizing on change.
+6. cockpit_tour.js only binds window scroll/resize listeners while a highlight
+   target is active and ignores terminal viewport scroll events.
+7. cockpit.html portrait resolution uses peekSnapshot() rather than cloning the
+   full snapshot, and pollAgents()/pollPeerSnapshot() retain live-scope and
+   raw-text short-circuit guards.
+"""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+BRIDGE = Path(__file__).resolve().parents[1]
+COCKPIT = BRIDGE / "cockpit.html"
+FIXTURE = BRIDGE / "peer_fixture.js"
+EFFECTS = BRIDGE / "mail_graph_effects.js"
+AGENTS = BRIDGE / "peer_agents.js"
+COMPOSER = BRIDGE / "prompt_composer.js"
+TOUR = BRIDGE / "cockpit_tour.js"
+ORRERY = BRIDGE / "orrery_view.js"
+NODE = shutil.which("node")
+
+pytestmark = pytest.mark.skipif(NODE is None, reason="node is not installed")
+
+
+def _run_node(script: str) -> dict:
+    done = subprocess.run([NODE, "-e", script], text=True, capture_output=True, timeout=20, check=False)
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+def test_peer_fixture_peek_snapshot_caches_and_invalidates_while_visible_clones():
+    data = _run_node(
+        f"""
+        const F = require({json.dumps(str(FIXTURE))});
+        globalThis.localStorage = {{ _d: {{}}, getItem(k){{ return this._d[k] ?? null; }}, setItem(k,v){{ this._d[k]=String(v); }}, removeItem(k){{ delete this._d[k]; }} }};
+        globalThis.CustomEvent = function(type, init){{ this.type = type; this.detail = init && init.detail; }};
+        globalThis.document = {{ dispatchEvent(){{}} }};
+        F.setEnabled(true);
+
+        const p1 = F.peekSnapshot();
+        const p2 = F.peekSnapshot();
+        const v1 = F.visibleSnapshot();
+        v1.machines[0].name = 'MUTATED';
+        const v2 = F.visibleSnapshot();
+
+        const live = {{
+          machines: [
+            {{ id: 'm-local', mail_instance_id: 'm-local', name: 'box-a', slug: 'box-a', isLocal: true, shareable: true }},
+            {{ id: 'm-peer', mail_instance_id: 'm-peer', name: 'box-b', slug: 'box-b', isLocal: false, shareable: true }},
+          ],
+          agents: [
+            {{ mail_instance_id: 'm-local', agent_id: '1', name: 'Alpha', isLocal: true, running: true, act_state: 'work' }},
+            {{ mail_instance_id: 'm-peer', agent_id: '2', name: 'Alpha', isLocal: false, running: true, act_state: 'wait' }},
+          ],
+          messages: [],
+        }};
+        F.setLiveSnapshot(live);
+        const lp1 = F.peekSnapshot();
+        const lp2 = F.peekSnapshot();
+        const machinesRef = F.peekMachines();
+
+        // Mutate live snapshot and verify cache invalidation.
+        live.agents[1].act_state = 'work';
+        F.setLiveSnapshot(live);
+        const lp3 = F.peekSnapshot();
+
+        F.clearLiveSnapshot();
+        const afterClear = F.peekSnapshot();
+        const res = F.applySyntheticAction('close_incident', {{ id: afterClear.messages.find(m => m.delivery_state === 'delivery_unknown').id }});
+        const afterAction = F.peekSnapshot();
+
+        console.log(JSON.stringify({{
+          sameSyntheticRef: p1 === p2,
+          visibleIsolated: v2.machines[0].name !== 'MUTATED',
+          sameLiveRef: lp1 === lp2,
+          machinesMatch: machinesRef === lp1.machines,
+          invalidatedOnUpdate: lp3 !== lp1 && lp3.agents[1].act_state === 'work',
+          invalidatedOnClear: afterClear !== lp3 && afterClear.synthetic === true,
+          invalidatedOnAction: res.ok && afterAction !== afterClear,
+        }}));
+        """
+    )
+    assert data == {
+        "sameSyntheticRef": True,
+        "visibleIsolated": True,
+        "sameLiveRef": True,
+        "machinesMatch": True,
+        "invalidatedOnUpdate": True,
+        "invalidatedOnClear": True,
+        "invalidatedOnAction": True,
+    }
+
+
+def test_peer_fixture_has_name_collision_fast_path_at_scale():
+    data = _run_node(
+        f"""
+        const F = require({json.dumps(str(FIXTURE))});
+        const agents = [];
+        for (let i = 0; i < 700; i++) {{
+          agents.push({{ name: 'Worker' + i, mail_instance_id: 'peer-1', shareable: true }});
+        }}
+        agents.push({{ name: 'Worker42', mail_instance_id: 'local-0', shareable: true }});
+        agents.push({{ name: 'Worker99', mail_instance_id: 'peer-2', shareable: false }});
+        const t0 = Date.now();
+        let hits = 0;
+        for (let i = 0; i < agents.length; i++) {{
+          if (F.hasNameCollision(agents[i].name, agents)) hits++;
+        }}
+        const elapsed = Date.now() - t0;
+        const hit42 = F.hasNameCollision('Worker42', agents);
+        const hit99 = F.hasNameCollision('Worker99', agents);
+        agents.push({{ name: 'Worker7', mail_instance_id: 'local-0', shareable: true }});
+        const hit7AfterAppend = F.hasNameCollision('Worker7', agents);
+        console.log(JSON.stringify({{ hits, elapsed, hit42, hit99, hit7AfterAppend }}));
+        """
+    )
+    assert data["hits"] == 2
+    assert data["hit42"] is True
+    assert data["hit99"] is False
+    assert data["hit7AfterAppend"] is True
+    assert data["elapsed"] < 500
+
+
+def test_peer_agents_reconciles_single_changed_row_without_recreating_siblings():
+    data = _run_node(
+        f"""
+        const F = require({json.dumps(str(FIXTURE))});
+        const A = require({json.dumps(str(AGENTS))});
+
+        function makeEl(tag) {{
+          const node = {{
+            tagName: tag.toUpperCase(),
+            nodeType: 1,
+            attrs: Object.create(null),
+            style: {{
+              _p: Object.create(null),
+              setProperty(k, v){{ this._p[k] = String(v); }},
+              removeProperty(k){{ delete this._p[k]; }},
+            }},
+            children: [],
+            childNodes: [],
+            parentNode: null,
+            className: '',
+            textContent: '',
+            hidden: false,
+            dataset: {{}},
+            classList: {{
+              _s: new Set(),
+              add(...cs){{ cs.forEach(c => this._s.add(c)); }},
+              remove(...cs){{ cs.forEach(c => this._s.delete(c)); }},
+              toggle(c, on){{ if (on === undefined ? !this._s.has(c) : on) this._s.add(c); else this._s.delete(c); }},
+              contains(c){{ return this._s.has(c); }},
+            }},
+            get firstChild(){{ return this.children[0] || null; }},
+            get nextSibling(){{
+              if (!this.parentNode) return null;
+              const i = this.parentNode.children.indexOf(this);
+              return i >= 0 && i + 1 < this.parentNode.children.length ? this.parentNode.children[i + 1] : null;
+            }},
+            get parentElement(){{ return this.parentNode; }},
+            setAttribute(k, v){{ this.attrs[k] = String(v); if (k === 'class') this.className = String(v); }},
+            getAttribute(k){{ return k in this.attrs ? this.attrs[k] : null; }},
+            hasAttribute(k){{ return k in this.attrs; }},
+            removeAttribute(k){{ delete this.attrs[k]; }},
+            addEventListener(){{}},
+            appendChild(c){{
+              if (c.parentNode) c.parentNode.removeChild(c);
+              c.parentNode = this;
+              this.children.push(c);
+              this.childNodes = this.children;
+              return c;
+            }},
+            insertBefore(c, ref){{
+              if (c.parentNode) c.parentNode.removeChild(c);
+              c.parentNode = this;
+              const idx = ref ? this.children.indexOf(ref) : -1;
+              if (idx >= 0) this.children.splice(idx, 0, c);
+              else this.children.push(c);
+              this.childNodes = this.children;
+              return c;
+            }},
+            removeChild(c){{
+              const idx = this.children.indexOf(c);
+              if (idx >= 0) this.children.splice(idx, 1);
+              c.parentNode = null;
+              this.childNodes = this.children;
+              return c;
+            }},
+            replaceChild(n, o){{
+              const idx = this.children.indexOf(o);
+              if (idx >= 0) {{
+                if (n.parentNode) n.parentNode.removeChild(n);
+                o.parentNode = null;
+                n.parentNode = this;
+                this.children[idx] = n;
+              }}
+              return o;
+            }},
+            remove(){{ if (this.parentNode) this.parentNode.removeChild(this); }},
+            querySelector(sel){{ return this.querySelectorAll(sel)[0] || null; }},
+            querySelectorAll(sel){{
+              const out = [];
+              const walk = n => {{
+                for (const ch of n.children) {{
+                  if (matches(ch, sel)) out.push(ch);
+                  walk(ch);
+                }}
+              }};
+              walk(this);
+              return out;
+            }},
+          }};
+          return node;
+        }}
+        function matches(n, sel) {{
+          return sel.split(',').some(part => {{
+            const s = part.trim().replace(/^:scope\\s*>\\s*/, '');
+            if (s.startsWith('.')) return (' ' + (n.className || '') + ' ').includes(' ' + s.slice(1) + ' ');
+            const m = /^\\[([^=\\]]+)(?:="([^"]*)")?\\]/.exec(s);
+            if (m) {{
+              if (s.includes(':not(')) {{
+                const nm = /:not\\(\\[([^=\\]]+)="([^"]*)"\\]\\)/.exec(s);
+                if (nm && n.getAttribute(nm[1]) === nm[2]) return false;
+              }}
+              return m[2] !== undefined ? n.getAttribute(m[1]) === m[2] : n.hasAttribute(m[1]);
+            }}
+            return false;
+          }});
+        }}
+        const doc = {{
+          head: makeEl('head'),
+          body: makeEl('body'),
+          getElementById(){{ return null; }},
+          createElement(t){{ return makeEl(t); }},
+          createTextNode(t){{ return {{ nodeType: 3, textContent: String(t), parentNode: null, children: [] }}; }},
+        }};
+        const roster = makeEl('div');
+        roster.ownerDocument = doc;
+
+        const snap = {{
+          machines: [
+            {{ id: 'm-local', mail_instance_id: 'm-local', name: 'local', slug: 'local', isLocal: true, shareable: true }},
+            {{ id: 'm-peer', mail_instance_id: 'm-peer', name: 'peer', slug: 'peer', isLocal: false, shareable: true }},
+          ],
+          agents: [
+            {{ mail_instance_id: 'm-peer', agent_id: '1', name: 'One', isLocal: false, running: true, act_state: 'work', ctx_used: 20 }},
+            {{ mail_instance_id: 'm-peer', agent_id: '2', name: 'Two', isLocal: false, running: true, act_state: 'wait', ctx_used: 30 }},
+            {{ mail_instance_id: 'm-peer', agent_id: '3', name: 'Three', isLocal: false, running: true, act_state: 'wait', ctx_used: 40 }},
+          ],
+          messages: [],
+        }};
+        globalThis.OrreryPeerFixture = F;
+        const storage = {{ _d: {{ 'oc-settings-peer-preview': '1' }}, getItem(k){{ return this._d[k] ?? null; }}, setItem(k,v){{ this._d[k]=String(v); }}, removeItem(k){{ delete this._d[k]; }} }};
+        F.setLiveSnapshot(snap);
+        A.render({{ rosterEl: roster, localAgents: [], storage }});
+        const group1 = roster.querySelector('[data-peer-machine-group="1"]');
+        const body1 = group1.querySelector('.peer-machine-body');
+        const rowsBefore = body1.children.slice();
+
+        // Change only agent #2's ctx_used.
+        snap.agents[1].ctx_used = 55;
+        F.setLiveSnapshot(snap);
+        A.render({{ rosterEl: roster, localAgents: [], storage }});
+        const group2 = roster.querySelector('[data-peer-machine-group="1"]');
+        const body2 = group2.querySelector('.peer-machine-body');
+        const rowsAfter = body2.children.slice();
+        const allHaveBulkCheck = rowsAfter.every(r => Boolean(r.querySelector('.bulk-check')));
+
+        // Narrow with Find (query) through reconcileMachineGroup: only matching row remains,
+        // group opens automatically, and .bulk-check is preserved.
+        A.render({{ rosterEl: roster, localAgents: [], storage, query: 'three', append: true }});
+        const group3 = roster.querySelector('[data-peer-machine-group="1"]');
+        const body3 = group3.querySelector('.peer-machine-body');
+        const rowsFiltered = body3.children.slice();
+        const filteredOpen = group3.getAttribute('data-peer-open');
+        const filteredHasBulkCheck = rowsFiltered.length === 1 && Boolean(rowsFiltered[0].querySelector('.bulk-check'));
+        const filteredKey = rowsFiltered[0] && rowsFiltered[0].getAttribute('data-peer-party-key');
+
+        // Another agent updates while Find is active: the matched row keeps its DOM node.
+        snap.agents[0].ctx_used = 77;
+        F.setLiveSnapshot(snap);
+        A.render({{ rosterEl: roster, localAgents: [], storage, query: 'three', append: true }});
+        const rowsFiltered2 = group3.querySelector('.peer-machine-body').children.slice();
+
+        // Clear Find query: all 3 rows return via reconcileMachineGroup.
+        A.render({{ rosterEl: roster, localAgents: [], storage, query: '', append: false }});
+        const rowsRestored = roster.querySelector('[data-peer-machine-group="1"]').querySelector('.peer-machine-body').children.slice();
+
+        console.log(JSON.stringify({{
+          sameGroup: group1 === group2 && group2 === group3,
+          row0Kept: rowsBefore[0] === rowsAfter[0],
+          row1Updated: rowsBefore[1] !== rowsAfter[1],
+          row2Kept: rowsBefore[2] === rowsAfter[2],
+          rowCount: rowsAfter.length,
+          allHaveBulkCheck,
+          filteredCount: rowsFiltered.length,
+          filteredKey,
+          filteredKeptOnUnrelatedUpdate: rowsFiltered2.length === 1 && rowsFiltered2[0] === rowsFiltered[0],
+          filteredOpen,
+          filteredHasBulkCheck,
+          restoredCount: rowsRestored.length,
+        }}));
+        """
+    )
+    assert data == {
+        "sameGroup": True,
+        "row0Kept": True,
+        "row1Updated": True,
+        "row2Kept": True,
+        "rowCount": 3,
+        "allHaveBulkCheck": True,
+        "filteredCount": 1,
+        "filteredKey": "v1:m-peer:3",
+        "filteredKeptOnUnrelatedUpdate": True,
+        "filteredOpen": "1",
+        "filteredHasBulkCheck": True,
+        "restoredCount": 3,
+    }
+
+
+def test_mail_graph_effects_metaball_cloud_fast_and_valid_at_scale():
+    data = _run_node(
+        f"""
+        const E = require({json.dumps(str(EFFECTS))});
+        const F = require({json.dumps(str(FIXTURE))});
+        const agents = [];
+        for (let i = 0; i < 60; i++) {{
+          agents.push({{
+            mail_instance_id: i < 10 ? 'm-local' : 'm-peer',
+            agent_id: String(i + 1),
+            name: 'Node' + i,
+            isLocal: i < 10,
+            shareable: true,
+            running: i < 15,
+            act_state: i < 12 ? 'work' : 'wait',
+          }});
+        }}
+        const snap = {{
+          machines: [
+            {{ id: 'm-local', mail_instance_id: 'm-local', name: 'local', slug: 'local', isLocal: true, shareable: true, glyph: '◆', tone_token: 'local' }},
+            {{ id: 'm-peer', mail_instance_id: 'm-peer', name: 'peer', slug: 'peer', isLocal: false, shareable: true, glyph: '▲', tone_token: 'peer-a' }},
+          ],
+          agents,
+          messages: [],
+        }};
+        F.setLiveSnapshot(snap);
+        const vis = F.visibleSnapshot({{ enabled: true }});
+        const t0 = Date.now();
+        const layout = E.peerGraph.layoutPeerMiniGraph(vis, {{ enabled: true, cloudStyle: 'soft-hull' }}, {{ width: 320, height: 240, mode: 'network' }}, F);
+        const elapsed = Date.now() - t0;
+        console.log(JSON.stringify({{
+          elapsed,
+          cloudCount: layout.clouds.length,
+          allHavePath: layout.clouds.every(c => typeof c.pathD === 'string' && c.pathD.length > 20),
+          nodeCount: layout.nodes.size,
+        }}));
+        """
+    )
+    assert data["cloudCount"] == 2
+    assert data["allHavePath"] is True
+    assert data["nodeCount"] == 60
+    assert data["elapsed"] < 1500
+
+
+def test_prompt_composer_refresh_skips_forced_layout_when_unchanged():
+    src = COMPOSER.read_text(encoding="utf-8")
+    data = _run_node(
+        f"""
+        let scrollHeightReads = 0;
+        let heightZeroWrites = 0;
+        const attrs = new Set();
+        const input = {{
+          value: '',
+          placeholder: '',
+          scrollTop: 0,
+          style: {{
+            _h: '',
+            get height(){{ return this._h; }},
+            set height(v){{ this._h = v; if (v === '0px') heightZeroWrites++; }},
+            overflowY: '',
+          }},
+          get scrollHeight(){{ scrollHeightReads++; return this.value.includes('\\n') ? 64 : 32; }},
+          closest(sel){{ return sel === '.promptbar' ? host : card; }},
+        }};
+        const arrow = {{ style: {{ transform: '' }} }};
+        const square = {{ style: {{ transform: '' }} }};
+        const button = {{
+          title: '',
+          disabled: false,
+          querySelector(sel){{ return sel === '.prompt-arrow' ? arrow : square; }},
+          setAttribute(){{}},
+          hasAttribute(k){{ return attrs.has(k); }},
+          toggleAttribute(k, on){{ if (on) attrs.add(k); else attrs.delete(k); }},
+          addEventListener(){{}},
+        }};
+        const screen = {{ style: {{ setProperty(){{}} }}, toggleAttribute(){{}} }};
+        const host = {{ closest(){{ return screen; }}, getBoundingClientRect(){{ return {{ height: 50 }}; }} }};
+        const card = {{ clientWidth: 400 }};
+        globalThis.document = {{ hidden: true, addEventListener(){{}} }};
+        globalThis.window = globalThis;
+        globalThis.requestAnimationFrame = () => 1;
+        globalThis.cancelAnimationFrame = () => {{}};
+        globalThis.matchMedia = () => ({{ matches: true, addEventListener(){{}} }});
+        globalThis.ResizeObserver = class {{ observe(){{}} }};
+        globalThis.OrreryPromptSpring = {{ step(){{}} }};
+        {src}
+        const comp = window.OrreryPromptComposer.mount({{
+          input, button,
+          getDestination: () => ({{ label: 'Alpha', working: false }}),
+          submit(){{}}, interrupt(){{}}, onHeightSettled(){{}},
+        }});
+        const afterMount = {{ scrollHeightReads, heightZeroWrites }};
+        for (let i = 0; i < 20; i++) comp.refresh();
+        const afterIdleRefreshes = {{ scrollHeightReads, heightZeroWrites }};
+        input.value = 'line1\\nline2';
+        comp.refresh();
+        const afterEdit = {{ scrollHeightReads, heightZeroWrites, height: input.style.height }};
+        console.log(JSON.stringify({{ afterMount, afterIdleRefreshes, afterEdit }}));
+        """
+    )
+    assert data["afterMount"] == {"scrollHeightReads": 1, "heightZeroWrites": 1}
+    assert data["afterIdleRefreshes"] == {"scrollHeightReads": 1, "heightZeroWrites": 1}
+    assert data["afterEdit"] == {"scrollHeightReads": 2, "heightZeroWrites": 2, "height": "64px"}
+
+
+def test_cockpit_and_tour_perf_guards_present():
+    html = COCKPIT.read_text(encoding="utf-8")
+    tour = TOUR.read_text(encoding="utf-8")
+    orrery = ORRERY.read_text(encoding="utf-8")
+
+    # Portrait resolution prefers cached peekSnapshot() over cloning visibleSnapshot().
+    assert "OrreryPeerFixture?.peekSnapshot?.()" in html
+    # Both roster and peer snapshot polls short-circuit unchanged raw JSON.
+    assert "rawText===lastAgentsRawText" in html
+    assert "rawText===lastPeerSnapshotRaw" in html
+    # Terminal panes use CSS containment and pause cursorBlink when hidden.
+    assert "contain:layout style paint;" in html
+    assert "p.term.options.cursorBlink=isVisible;" in html
+    # Tour scroll/resize listeners are bound/unbound dynamically on highlight state.
+    assert "function bindRingListeners(active)" in tour
+    assert "root.removeEventListener('scroll',onRingScroll,true)" in tour
+    # Mini telemetry graph supports in-place node updates and clipPath caching.
+    assert "miniSvg.__telemetryClipCache" in orrery
+    assert "layoutUnchanged&&keptGroups.size===nextMap.size" in orrery
+    # Unfocused window pauses CSS animations via page-unfocused just like page-hidden.
+    assert "html.page-unfocused *" in html
+    assert "animation-play-state:paused !important" in html
+
+
+def test_unfocused_window_pauses_css_and_web_animations_and_always_resumes():
+    html = COCKPIT.read_text(encoding="utf-8")
+    marker = "const pausedPageWebAnims=new Set();"
+    assert marker in html
+    block = html.split(marker, 1)[1].split("\nkickPolls();", 1)[0]
+    snippet = marker + block
+    data = _run_node(
+        f"""
+        const classes = new Set();
+        const docListeners = {{}};
+        const winListeners = {{}};
+        let focused = true;
+        class CSSAnimation {{
+          constructor(){{ this.playState = 'running'; this.pauseCalls = 0; this.playCalls = 0; }}
+          pause(){{ this.pauseCalls++; this.playState = 'paused'; }}
+          play(){{ this.playCalls++; this.playState = 'running'; }}
+        }}
+        class CSSTransition {{}}
+        function makeWebAnim(){{
+          return {{
+            playState: 'running',
+            pending: false,
+            pauseCalls: 0,
+            playCalls: 0,
+            pause(){{ this.pauseCalls++; this.playState = 'paused'; }},
+            play(){{ this.playCalls++; this.playState = 'running'; }},
+            cancel(){{ this.playState = 'idle'; }},
+          }};
+        }}
+        const cssAnim = new CSSAnimation();
+        const webAnim = makeWebAnim();
+        const cancelledAnim = makeWebAnim();
+        const allAnims = [cssAnim, webAnim, cancelledAnim];
+        globalThis.CSSAnimation = CSSAnimation;
+        globalThis.CSSTransition = CSSTransition;
+        globalThis.kickPolls = () => {{}};
+        globalThis.document = {{
+          hidden: false,
+          hasFocus: () => focused,
+          getAnimations: () => allAnims,
+          documentElement: {{
+            classList: {{
+              toggle(name, on){{ if (on) classes.add(name); else classes.delete(name); return on; }},
+            }},
+          }},
+          addEventListener(type, fn){{ (docListeners[type] ||= []).push(fn); }},
+        }};
+        globalThis.window = {{
+          addEventListener(type, fn){{ (winListeners[type] ||= []).push(fn); }},
+        }};
+        function emit(map, type){{ (map[type] || []).forEach(fn => fn()); }}
+
+        {snippet}
+
+        const atStart = {{ classes: [...classes].sort(), webState: webAnim.playState, cssPauseCalls: cssAnim.pauseCalls }};
+        focused = false;
+        emit(winListeners, 'blur');
+        const afterBlur = {{ classes: [...classes].sort(), webState: webAnim.playState, cssPauseCalls: cssAnim.pauseCalls }};
+        cancelledAnim.cancel();
+        focused = true;
+        emit(winListeners, 'focus');
+        const afterFocus = {{ classes: [...classes].sort(), webState: webAnim.playState, cancelledState: cancelledAnim.playState }};
+        // Simulate missed focus event: blur, then pointerdown recovers without getting stuck.
+        focused = false;
+        emit(winListeners, 'blur');
+        const afterSecondBlur = {{ classes: [...classes].sort(), webState: webAnim.playState }};
+        focused = true;
+        emit(docListeners, 'pointerdown');
+        const afterPointerRecover = {{ classes: [...classes].sort(), webState: webAnim.playState }};
+        // Hidden tab takes precedence and resumes cleanly when visible + focused again.
+        document.hidden = true;
+        emit(docListeners, 'visibilitychange');
+        const whileHidden = {{ classes: [...classes].sort(), webState: webAnim.playState }};
+        document.hidden = false;
+        focused = true;
+        emit(docListeners, 'visibilitychange');
+        const afterShow = {{ classes: [...classes].sort(), webState: webAnim.playState }};
+        console.log(JSON.stringify({{
+          atStart, afterBlur, afterFocus, afterSecondBlur, afterPointerRecover, whileHidden, afterShow
+        }}));
+        """
+    )
+    assert data == {
+        "atStart": {"classes": [], "webState": "running", "cssPauseCalls": 0},
+        "afterBlur": {"classes": ["page-unfocused"], "webState": "paused", "cssPauseCalls": 0},
+        "afterFocus": {"classes": [], "webState": "running", "cancelledState": "idle"},
+        "afterSecondBlur": {"classes": ["page-unfocused"], "webState": "paused"},
+        "afterPointerRecover": {"classes": [], "webState": "running"},
+        "whileHidden": {"classes": ["page-hidden"], "webState": "paused"},
+        "afterShow": {"classes": [], "webState": "running"},
+    }

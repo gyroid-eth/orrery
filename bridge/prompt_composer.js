@@ -12,14 +12,20 @@
     const glyph={value:0,target:0,velocity:0,stiffness:520,damping:30};
     const springs=[field,glyph];
     let frame=0,last=0,stopping=false,width=0,resizing=false;
+    let lastMeasureValue=null,lastMeasureWidth=-1;
+    let lastHeight='',lastOverflow='',lastArrow='',lastSquare='';
     const moving=()=>!document.hidden&&!reduced.matches;
     const unsettled=state=>Math.abs(state.value-state.target)>.04||Math.abs(state.velocity)>.06;
     function paint(){
-      input.style.height=Math.min(88,Math.max(32,field.value))+'px';
-      input.style.overflowY=field.target===88?'auto':'hidden';
+      const h=Math.min(88,Math.max(32,field.value))+'px';
+      if(h!==lastHeight){input.style.height=h;lastHeight=h;}
+      const ov=field.target===88?'auto':'hidden';
+      if(ov!==lastOverflow){input.style.overflowY=ov;lastOverflow=ov;}
       const progress=Math.max(0,Math.min(1.15,glyph.value));
-      arrow.style.transform=`rotate(${progress*90}deg) scale(${Math.max(0,1-progress)})`;
-      square.style.transform=`scale(${progress})`;
+      const a=`rotate(${progress*90}deg) scale(${Math.max(0,1-progress)})`;
+      if(a!==lastArrow){arrow.style.transform=a;lastArrow=a;}
+      const s=`scale(${progress})`;
+      if(s!==lastSquare){square.style.transform=s;lastSquare=s;}
     }
     function trackHeight(){
       const active=moving()&&unsettled(field);
@@ -56,15 +62,23 @@
       if(input.placeholder!==placeholder)input.placeholder=placeholder;
       const title=stopping?'Stop agent (Esc)':count>1?`Send to ${count} agents`:sendTitle||'Send message';
       if(button.title!==title){button.title=title;button.setAttribute('aria-label',title);}
-      button.disabled=pending||!stopping&&!drafted;
-      button.toggleAttribute('data-ready',!button.disabled);
-      button.toggleAttribute('data-draft',drafted);
+      const disabled=pending||!stopping&&!drafted;
+      if(button.disabled!==disabled)button.disabled=disabled;
+      if(button.hasAttribute('data-ready')!==!disabled)button.toggleAttribute('data-ready',!disabled);
+      if(button.hasAttribute('data-draft')!==drafted)button.toggleAttribute('data-draft',drafted);
       glyph.target=stopping?1:0;
-      const scroll=input.scrollTop;
-      input.style.height='0px';
-      field.target=Math.min(88,Math.max(32,input.scrollHeight));
-      paint();
-      input.scrollTop=scroll;
+      if(input.value!==lastMeasureValue||width!==lastMeasureWidth){
+        const scroll=input.scrollTop;
+        input.style.height='0px';
+        lastHeight='0px';
+        field.target=Math.min(88,Math.max(32,input.scrollHeight));
+        lastMeasureValue=input.value;
+        lastMeasureWidth=width;
+        paint();
+        input.scrollTop=scroll;
+      }else{
+        paint();
+      }
       animate();
     }
     button.addEventListener('click',()=>stopping?interrupt():submit());

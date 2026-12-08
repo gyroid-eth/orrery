@@ -37,7 +37,7 @@
     const key=String(machineName||'').trim(),lower=key.toLowerCase();
     const fixture=root.OrreryPeerFixture;
     let snap=null;
-    try{snap=fixture?.getSnapshot?.()||fixture?.visibleSnapshot?.()||fixture?.snapshot?.()||null;}catch(_){snap=null;}
+    try{snap=fixture?.peekSnapshot?.()||fixture?.getSnapshot?.()||fixture?.visibleSnapshot?.()||fixture?.snapshot?.()||null;}catch(_){snap=null;}
     const machines=Array.isArray(snap?.machines)?snap.machines:[];
     let remoteIndex=0;
     for(const machine of machines){

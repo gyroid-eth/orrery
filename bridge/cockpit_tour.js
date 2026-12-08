@@ -415,13 +415,35 @@ function mountChecklist(definition){
     Object.assign(here.style,{left:spot.x+'px',top:spot.y+'px',visibility:''});
   }
   // The control can move (layout, scrolling, a pane opening) without a tour change.
-  let ringTimer=0;
+  let ringTimer=0,ringFrame=0,ringListenersBound=false;
+  function queuePlaceRing(){
+    if(!highlight||ringFrame)return;
+    ringFrame=root.requestAnimationFrame(()=>{ringFrame=0;placeRing();});
+  }
+  function onRingScroll(event){
+    if(!highlight)return;
+    const t=event&&event.target;
+    if(t&&t.nodeType===1&&(t.classList?.contains('xterm-viewport')||t.classList?.contains('termhost')))return;
+    queuePlaceRing();
+  }
+  function bindRingListeners(active){
+    if(active===ringListenersBound)return;
+    ringListenersBound=active;
+    if(active){
+      root.addEventListener('resize',queuePlaceRing);
+      root.addEventListener('scroll',onRingScroll,true);
+    }else{
+      root.removeEventListener('resize',queuePlaceRing);
+      root.removeEventListener('scroll',onRingScroll,true);
+      if(ringFrame){root.cancelAnimationFrame(ringFrame);ringFrame=0;}
+    }
+  }
   function followRing(){
-    clearInterval(ringTimer);placeRing();
+    clearInterval(ringTimer);ringTimer=0;
+    placeRing();
+    bindRingListeners(Boolean(highlight));
     if(highlight)ringTimer=setInterval(placeRing,700);
   }
-  root.addEventListener('resize',()=>placeRing());
-  root.addEventListener('scroll',()=>placeRing(),true);
   const listeners=[];
   function changed(){render();if(!solo&&channel)channel.postMessage({type:'changed',tour:id});}
   function place(){

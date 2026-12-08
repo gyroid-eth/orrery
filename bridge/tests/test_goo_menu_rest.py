@@ -1,8 +1,8 @@
-"""The closed Goo menu rests without a JS frame loop.
+"""The closed Goo menu rests completely still without a JS frame loop or breathing animation.
 
-The breathing moves to a compositor animation, so the menu still breathes but
-`goo_menu.js` stops asking for frames.  Opening, closing, a result toast or a
-pending action all wake the loop again.
+When closed and settled, `goo_menu.js` stops asking for frames and keeps the
+closed pill static at scale 1. Opening, closing, a result toast or a pending
+action all wake the spring loop again.
 """
 import time
 
@@ -43,13 +43,15 @@ def test_closed_menu_rests_and_stops_its_frame_loop(tour_browser):
     assert resting(evaluate)
     assert evaluate("window.__gooFrameCount") == before
     anims = evaluate(GOO_ANIMS)
-    assert {a['target'] for a in anims} == {'gooLayer', 'gooAnchor'}
-    assert all(a['state'] == 'running' and a['infinite'] for a in anims)
+    assert anims == []
     # The goo filter is still applied; the closed pill was not substituted.
     assert 'goo-filter' in evaluate(
         "getComputedStyle(document.getElementById('gooLayer')).filter")
-    # The sleeping layer is static and breathing is a transform animation.
+    # The sleeping layer is static at scale 1.
     assert evaluate("document.getElementById('gooLayer').style.transform") == ''
+    scale = evaluate("new DOMMatrix(getComputedStyle("
+                     "document.getElementById('gooAnchor')).transform).a")
+    assert abs(scale - 1) < 1e-6
 
 
 def test_open_wakes_the_loop_and_close_rests_again(tour_browser):
@@ -65,7 +67,7 @@ def test_open_wakes_the_loop_and_close_rests_again(tour_browser):
     settled = evaluate("window.__gooFrameCount")
     time.sleep(.6)
     assert evaluate("window.__gooFrameCount") == settled
-    assert len(evaluate(GOO_ANIMS)) == 2
+    assert evaluate(GOO_ANIMS) == []
 
 
 def test_reduced_motion_rests_without_a_breathing_animation(tour_browser):

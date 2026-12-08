@@ -728,7 +728,21 @@
   }
 
   function clone(value){
-    return JSON.parse(JSON.stringify(value));
+    if(value === null || typeof value !== 'object') return value;
+    if(Array.isArray(value)){
+      var len = value.length;
+      var arr = new Array(len);
+      for(var i = 0; i < len; i++) arr[i] = clone(value[i]);
+      return arr;
+    }
+    var out = {};
+    var keys = Object.keys(value);
+    for(var k = 0; k < keys.length; k++){
+      var key = keys[k];
+      var v = value[key];
+      if(v !== undefined) out[key] = clone(v);
+    }
+    return out;
   }
 
   function readStorage(key, storage){
@@ -754,13 +768,19 @@
     return fallback;
   }
 
+  var cachedSearchRaw = null;
+  var cachedSearchParams = null;
   function queryParam(name, search){
     var raw = typeof search === 'string'
       ? search
       : (root && root.location && typeof root.location.search === 'string' ? root.location.search : '');
     if(!raw) return null;
     try{
-      return new URLSearchParams(raw).get(name);
+      if(raw !== cachedSearchRaw){
+        cachedSearchRaw = raw;
+        cachedSearchParams = new URLSearchParams(raw);
+      }
+      return cachedSearchParams.get(name);
     }catch(_){
       return null;
     }
@@ -833,8 +853,27 @@
     return true;
   }
 
+  var collisionCache = typeof WeakMap === 'function' ? new WeakMap() : null;
   function hasNameCollision(name, agents){
     if(!name || !Array.isArray(agents)) return false;
+    if(collisionCache && agents.length >= 12){
+      var entry = collisionCache.get(agents);
+      if(!entry || entry.len !== agents.length){
+        var firstInst = Object.create(null);
+        var multi = Object.create(null);
+        for(var j = 0; j < agents.length; j++){
+          var ag = agents[j];
+          if(!ag || !ag.name || ag.shareable === false) continue;
+          var instId = ag.mail_instance_id || (ag.party && ag.party.mail_instance_id) || ag.machine_id || 'local';
+          var prev = firstInst[ag.name];
+          if(prev === undefined) firstInst[ag.name] = instId;
+          else if(prev !== instId) multi[ag.name] = true;
+        }
+        entry = { len: agents.length, multi: multi };
+        collisionCache.set(agents, entry);
+      }
+      return Boolean(entry.multi[name]);
+    }
     var instances = Object.create(null);
     var count = 0;
     for(var i = 0; i < agents.length; i++){
@@ -978,6 +1017,11 @@
   var liveStore = null;
   var liveStoreSignature = '';
   var liveOnly = false;
+  var cachedPeekVisible = null;
+
+  function invalidatePeekCache(){
+    cachedPeekVisible = null;
+  }
 
   function ensureStore(){
     if(!syntheticStore){
@@ -1056,8 +1100,9 @@
     }
     liveStore = normalized;
     liveStoreSignature = nextSignature;
+    invalidatePeekCache();
     if(isEnabled()){
-      announce('oc:peer-preview-data', { snapshot: buildSnapshot(false), reason: 'live_snapshot' });
+      announce('oc:peer-preview-data', { snapshot: buildPeekVisible(), reason: 'live_snapshot' });
     }
     return true;
   }
@@ -1066,8 +1111,9 @@
     if(!liveStore) return false;
     liveStore = null;
     liveStoreSignature = '';
+    invalidatePeekCache();
     if(isEnabled()){
-      announce('oc:peer-preview-data', { snapshot: buildSnapshot(false), reason: 'live_cleared' });
+      announce('oc:peer-preview-data', { snapshot: buildPeekVisible(), reason: 'live_cleared' });
     }
     return true;
   }
@@ -1080,8 +1126,9 @@
     var next = Boolean(on);
     if(liveOnly === next) return false;
     liveOnly = next;
+    invalidatePeekCache();
     if(isEnabled()){
-      announce('oc:peer-preview-data', { snapshot: buildSnapshot(false), reason: 'live_only' });
+      announce('oc:peer-preview-data', { snapshot: buildPeekVisible(), reason: 'live_only' });
     }
     return true;
   }
@@ -1093,6 +1140,7 @@
   function resetSyntheticState(){
     syntheticStore = null;
     syntheticCounter = 100;
+    invalidatePeekCache();
     if(isEnabled()){
       announce('oc:peer-preview-data', { snapshot: visibleSnapshot(), reason: 'reset' });
     }
@@ -1123,6 +1171,35 @@
       unknownClosedCount: unknownClosed,
       byDeliveryState: byState,
     };
+  }
+
+  function buildPeekVisible(){
+    if(liveOnly && !liveStore) return null;
+    if(cachedPeekVisible) return cachedPeekVisible;
+    var isLive = Boolean(liveStore);
+    var store = isLive ? liveStore : ensureStore();
+    var visibleMachines = store.machines.filter(function(m){ return m && m.shareable !== false; });
+    var visibleAgents = store.agents.filter(function(a){ return a && a.shareable !== false; });
+    var visibleMessages = store.messages.filter(function(m){ return m && m.shareable !== false; });
+    cachedPeekVisible = {
+      version: SCHEMA_VERSION,
+      synthetic: !isLive,
+      machines: visibleMachines,
+      agents: visibleAgents,
+      messages: visibleMessages,
+      summary: summarize(visibleMachines, visibleAgents, visibleMessages),
+    };
+    return cachedPeekVisible;
+  }
+
+  function peekSnapshot(options){
+    if(!isEnabled(options)) return null;
+    return buildPeekVisible();
+  }
+
+  function peekMachines(options){
+    var snap = peekSnapshot(options);
+    return snap ? snap.machines : [];
   }
 
   function buildSnapshot(includeHidden){
@@ -1180,6 +1257,7 @@
       }else{
         target.last_check_result = data.simulate === 'expired' ? 'QUERY_EXPIRED' : 'NOT_OBSERVED';
       }
+      invalidatePeekCache();
       var snap1 = buildSnapshot(false);
       announce('oc:peer-preview-data', { snapshot: snap1, reason: action, id: target.id });
       return { ok: true, readOnly: true, message: clone(target), snapshot: snap1 };
@@ -1192,6 +1270,7 @@
       msg.resolution_state = 'closed';
       msg.closed_at = now;
       msg.closed_reason = String(data.reason || 'Closed after operator review; delivery state preserved.');
+      invalidatePeekCache();
       var snap2 = buildSnapshot(false);
       announce('oc:peer-preview-data', { snapshot: snap2, reason: action, id: msg.id });
       return { ok: true, message: clone(msg), snapshot: snap2 };
@@ -1309,6 +1388,7 @@
         synthetic: true,
       };
       store.messages.unshift(created);
+      invalidatePeekCache();
       var snap3 = buildSnapshot(false);
       announce('oc:peer-preview-data', { snapshot: snap3, reason: action, id: created.id });
       return { ok: true, message: clone(created), snapshot: snap3 };
@@ -1500,6 +1580,8 @@
     iconButtonAttrs: iconButtonAttrs,
     snapshot: visibleSnapshot,
     visibleSnapshot: visibleSnapshot,
+    peekSnapshot: peekSnapshot,
+    peekMachines: peekMachines,
     rawFixture: rawFixture,
     applySyntheticAction: applySyntheticAction,
     resetSyntheticState: resetSyntheticState,

@@ -1406,7 +1406,7 @@ function panelPhysicsParameters(){
 function panelHasMultipleMachines(){
   if(typeof OC.hasMultipleTelemetryMachines==='function')return Boolean(OC.hasMultipleTelemetryMachines());
   const fixture=peerFixture();
-  const vis=fixture&&typeof fixture.visibleSnapshot==='function'?fixture.visibleSnapshot():null;
+  const vis=fixture&&(typeof fixture.peekSnapshot==='function'?fixture.peekSnapshot():(typeof fixture.visibleSnapshot==='function'?fixture.visibleSnapshot():null));
   if(vis&&Array.isArray(vis.machines))return vis.machines.filter(m=>m&&m.shareable!==false).length>=2;
   return false;
 }
@@ -2510,7 +2510,7 @@ function resolveMultiMachineLocalColorSpec(machine=null){
     return parsePeerHexColor(ocStyle.color?.hex||ocStyle.color||'');
   }
   const fixture=peerFixture();
-  const snap=fixture&&typeof fixture.visibleSnapshot==='function'?fixture.visibleSnapshot():null;
+  const snap=fixture&&(typeof fixture.peekSnapshot==='function'?fixture.peekSnapshot():(typeof fixture.visibleSnapshot==='function'?fixture.visibleSnapshot():null));
   const machines=Array.isArray(snap?.machines)?snap.machines.filter(m=>m&&m.shareable!==false):[];
   if(machines.length<2)return null;
   const localM=machine||(machines.find(m=>m&&m.isLocal)||null);
@@ -2779,7 +2779,7 @@ function drawPeerMiniAgent(target,defs,node,dimensions,prefs,allAgents,colliding
 }
 function renderPeerMini({recenter=false}={}){
   const fixture=peerFixture();
-  const rawSnapshot=fixture.visibleSnapshot();
+  const rawSnapshot=typeof fixture.peekSnapshot==='function'?fixture.peekSnapshot():fixture.visibleSnapshot();
   const prefs={...fixture.getPreferences(),cloudStyle:'soft-hull'};
   if(!rawSnapshot){clearPeerMiniState();return false;}
 
@@ -2953,7 +2953,7 @@ function renderPeerMini({recenter=false}={}){
 }
 function renderPeerPlanetarium(){
   const fixture=peerFixture();
-  const rawSnapshot=fixture.visibleSnapshot();
+  const rawSnapshot=typeof fixture.peekSnapshot==='function'?fixture.peekSnapshot():fixture.visibleSnapshot();
   const prefs={...fixture.getPreferences(),cloudStyle:'soft-hull'};
   if(!rawSnapshot)return false;
   const localContext=collectPeerLocalContext({useNetworkSubset:false});
@@ -3470,6 +3470,7 @@ function stopTelemetrySim({unmount=false}={}){
     telemetrySim.drag=null;
     telemetrySim.pan=null;
     telemetrySim.structureKey='';
+    telemetrySim.layoutKey='';
     miniSvg.classList.remove('telemetry-physics','is-panning');
   }
 }
@@ -3554,21 +3555,29 @@ function syncTelemetryPortraitClip(grp,name){
   const width=Number(image.getAttribute('width'))||0;
   const height=Number(image.getAttribute('height'))||0;
   if(!(width>0&&height>0))return;
-  const cx=(Number(image.getAttribute('x'))||0)+width/2;
-  const cy=(Number(image.getAttribute('y'))||0)+height/2;
-  const r=Math.max(1,Math.min(width,height)/2);
+  const cx=String((Number(image.getAttribute('x'))||0)+width/2);
+  const cy=String((Number(image.getAttribute('y'))||0)+height/2);
+  const r=String(Math.max(1,Math.min(width,height)/2));
   const clipId=telemetryPortraitClipId(name);
-  image.setAttribute('clip-path',`url(#${clipId})`);
-  let clip=miniSvg.querySelector(`clipPath[id="${clipId}"]`);
-  if(!clip){
-    clip=svgEl('clipPath',{id:clipId});
-    ensureTelemetryDefs().appendChild(clip);
+  const clipAttr=`url(#${clipId})`;
+  if(image.getAttribute('clip-path')!==clipAttr)image.setAttribute('clip-path',clipAttr);
+  let cache=miniSvg.__telemetryClipCache;
+  if(!cache){cache=new Map();miniSvg.__telemetryClipCache=cache;}
+  let entry=cache.get(clipId);
+  if(!entry||!entry.clip.isConnected){
+    let clip=miniSvg.querySelector(`clipPath[id="${clipId}"]`);
+    if(!clip){
+      clip=svgEl('clipPath',{id:clipId});
+      ensureTelemetryDefs().appendChild(clip);
+    }
+    let circle=clip.querySelector('circle');
+    if(!circle){circle=svgEl('circle');clip.appendChild(circle);}
+    entry={clip,circle,cx:'',cy:'',r:''};
+    cache.set(clipId,entry);
   }
-  let circle=clip.querySelector('circle');
-  if(!circle){circle=svgEl('circle');clip.appendChild(circle);}
-  circle.setAttribute('cx',String(cx));
-  circle.setAttribute('cy',String(cy));
-  circle.setAttribute('r',String(r));
+  if(entry.cx!==cx){entry.circle.setAttribute('cx',cx);entry.cx=cx;}
+  if(entry.cy!==cy){entry.circle.setAttribute('cy',cy);entry.cy=cy;}
+  if(entry.r!==r){entry.circle.setAttribute('r',r);entry.r=r;}
 }
 function ensureTelemetryPortrait(grp,g,name){
   const baseName=telemetryBaseName(g,name);
@@ -3686,7 +3695,7 @@ function telemetryMachineTone(machine,remoteIndex){
 }
 function buildTelemetrySubgraph(core){
   const fixture=peerPreviewEnabled()?peerFixture():null;
-  const rawSnapshot=fixture?fixture.visibleSnapshot():null;
+  const rawSnapshot=fixture?(typeof fixture.peekSnapshot==='function'?fixture.peekSnapshot():fixture.visibleSnapshot()):null;
   if(fixture&&rawSnapshot&&mailEffects?.peerGraph){
     const localContext=collectPeerLocalContext({useNetworkSubset:false});
     const composed=mailEffects.peerGraph.composePeerGraphSnapshot(rawSnapshot,localContext,fixture);
@@ -4201,13 +4210,17 @@ function renderTelemetryMini({recenter=false}={}){
     nextEdges.map(e=>`${e.source}->${e.target}`).sort(),
     nextSpawn.map(e=>`${e.source}->${e.target}`).sort(),
   ]);
-  const renderKey=JSON.stringify([
-    structureKey,
-    nextEdges.map(e=>`${e.source}->${e.target}:${e.count||0}`).sort(),
-    [...nextMap].map(([name,g])=>telemetryNodeSignature(name,g,activeName)),
-    typeof core.collectMachines==='function'?core.collectMachines(nextMap):null,
-    subgraph.focusLabel||'',miniNetworkDepth,activeName,width,height,
+  const edgeWeightKey=JSON.stringify(nextEdges.map(e=>`${e.source}->${e.target}:${e.count||0}`).sort());
+  const machinesKey=JSON.stringify(typeof core.collectMachines==='function'?core.collectMachines(nextMap):null);
+  const layoutKey=JSON.stringify([
+    structureKey,edgeWeightKey,machinesKey,
+    subgraph.focusLabel||'',miniNetworkDepth,width,height,
     telemetrySim.nsize,telemetrySim.lwMul,miniAppearance,
+  ]);
+  const renderKey=JSON.stringify([
+    layoutKey,
+    [...nextMap].map(([name,g])=>telemetryNodeSignature(name,g,activeName)),
+    activeName,
   ]);
   // Nothing that can be seen changed: leave the mounted graph alone instead of
   // rebuilding the same elements.
@@ -4217,6 +4230,8 @@ function renderTelemetryMini({recenter=false}={}){
   }
   telemetrySim.renderKey=renderKey;
   const topologyChanged=structureKey!==telemetrySim.structureKey||recenter||!telemetrySim.mounted;
+  const layoutUnchanged=!topologyChanged&&layoutKey===telemetrySim.layoutKey&&Boolean(telemetrySim.gEls?.node);
+  telemetrySim.layoutKey=layoutKey;
   telemetrySim.gmap=nextMap;
   telemetrySim.gedges=nextEdges;
   telemetrySim.gspawn=nextSpawn;
@@ -4237,20 +4252,8 @@ function renderTelemetryMini({recenter=false}={}){
     if(previous.lbl)keptLabels.set(name,previous.lbl);
     else if(grp.__orreryLabel)keptLabels.set(name,grp.__orreryLabel);
   }
-  const scratch=svgEl('g');
-
-  // A roster or history refresh must not erase comets and ripples in flight.
-  const flights=preservedMailEffects(miniSvg);
-  miniSvg.classList.remove('telemetry-network');
-  miniSvg.classList.add('telemetry-physics');
-  miniSvg.setAttribute('aria-label',subgraph.focusLabel
-    ?`Telemetry view for ${subgraph.focusLabel}, ${miniNetworkDepth} hops`
-    :'Telemetry physics graph');
   const focusedAgent=miniAgentName(document.activeElement);
-  core.createDefs(scratch);
-  telemetrySim.gEls=core.buildElements(scratch,nextMap,nextEdges,nextSpawn,{
-    widthMultiplier:telemetrySim.lwMul,
-    render:(name,g)=>{
+  const renderTelemetryNode=(name,g)=>{
       const kept=keptGroups.get(name);
       const sig=telemetryNodeSignature(name,g,activeName);
       if(kept&&kept.dataset?.telemetrySig===sig)return svgEl('g',{'data-telemetry-placeholder':'1'});
@@ -4347,7 +4350,49 @@ function renderTelemetryMini({recenter=false}={}){
       }
       grp.dataset.telemetrySig=sig;
       return grp;
-    },
+  };
+
+  if(layoutUnchanged&&keptGroups.size===nextMap.size){
+    let labelLayer=telemetrySim.gEls.labelLayer||null;
+    for(const [name,g] of nextMap){
+      const kept=keptGroups.get(name);
+      const sig=telemetryNodeSignature(name,g,activeName);
+      if(kept&&kept.dataset?.telemetrySig===sig)continue;
+      const oldLbl=telemetrySim.gEls.node.get(name)?.lbl||kept.__orreryLabel||null;
+      renderTelemetryNode(name,g);
+      syncTelemetryPortraitClip(kept,name);
+      const newLbl=keptLabels.get(name)||null;
+      if(newLbl&&newLbl!==oldLbl){
+        if(!labelLayer){
+          labelLayer=svgEl('g',{class:'node-labels-layer'});
+          telemetrySim.gEls.labelLayer=labelLayer;
+          miniSvg.appendChild(labelLayer);
+        }
+        if(oldLbl&&oldLbl.parentNode===labelLayer)labelLayer.replaceChild(newLbl,oldLbl);
+        else{
+          if(oldLbl&&typeof oldLbl.remove==='function')oldLbl.remove();
+          labelLayer.appendChild(newLbl);
+        }
+        const entry=telemetrySim.gEls.node.get(name);
+        if(entry)entry.lbl=newLbl;
+        kept.__orreryLabel=newLbl;
+        newLbl.__orreryNodeName=name;
+      }
+    }
+  }else{
+  const scratch=svgEl('g');
+
+  // A roster or history refresh must not erase comets and ripples in flight.
+  const flights=preservedMailEffects(miniSvg);
+  miniSvg.classList.remove('telemetry-network');
+  miniSvg.classList.add('telemetry-physics');
+  miniSvg.setAttribute('aria-label',subgraph.focusLabel
+    ?`Telemetry view for ${subgraph.focusLabel}, ${miniNetworkDepth} hops`
+    :'Telemetry physics graph');
+  core.createDefs(scratch);
+  telemetrySim.gEls=core.buildElements(scratch,nextMap,nextEdges,nextSpawn,{
+    widthMultiplier:telemetrySim.lwMul,
+    render:renderTelemetryNode,
     onEdgeClick:ev=>{
       const s=ev.currentTarget?.dataset?.s,t=ev.currentTarget?.dataset?.t;
       if(!s||!t)return;
@@ -4406,6 +4451,7 @@ function renderTelemetryMini({recenter=false}={}){
     entry.grp.__orreryLabel=box;
     if(box)box.__orreryNodeName=name;
     syncTelemetryPortraitClip(entry.grp,name);
+  }
   }
 
   // Sync miniMotion positions so external callers / comets can resolve node positions.
@@ -4468,9 +4514,13 @@ function renderMini({recenter=false}={}){
       return;
     }
     stopTelemetrySim({unmount:true});
-    ensureTelemetryCore().then(ok=>{
-      if(ok&&miniMode==='telemetry')renderMini({recenter:true});
-    });
+    const coreCoolingDown=telemetryCoreState==='failed'&&Date.now()<telemetryCoreRetryAt;
+    if(!coreCoolingDown){
+      ensureTelemetryCore().then(ok=>{
+        if(miniMode==='telemetry')renderMini({recenter:ok?true:recenter});
+      });
+      if(telemetryCoreState==='loading')return;
+    }
   }else{
     stopTelemetrySim({unmount:true});
   }
