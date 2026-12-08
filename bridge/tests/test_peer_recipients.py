@@ -162,6 +162,7 @@ def test_remote_send_guard_rejects_every_unsupported_draft_shape():
           confirmed:R.peerSendRefusal({recipients:[confirmed],text:'Hello'}),
           multiple:R.peerSendRefusal({recipients:[confirmed,expired],text:'Hello'}),
           mixed:R.peerSendRefusal({recipients:[local,confirmed],text:'Hello'}),
+          mixedAttachment:R.peerSendRefusal({recipients:[local,confirmed],text:'Hello',attachments:['a.png']}),
           localOnly:R.peerSendRefusal({recipients:[local],text:'Hello'}),
           attachment:R.peerSendRefusal({recipients:[confirmed],text:'Hello',attachments:['a.png']}),
           quote:R.peerSendRefusal({recipients:[confirmed],text:'Hello',documentQuote:{id:'q'}}),
@@ -171,11 +172,10 @@ def test_remote_send_guard_rejects_every_unsupported_draft_shape():
         }));
         """
     )
-    assert data["confirmed"] == ""
-    for key in ("multiple", "mixed", "localOnly", "attachment", "quote", "slash", "pending", "expired"):
+    assert data["confirmed"] == data["multiple"] == data["mixed"] == ""
+    for key in ("mixedAttachment", "localOnly", "attachment", "quote", "slash", "pending", "expired"):
         assert "Draft kept." in data[key], key
-    assert "single remote recipient" in data["multiple"]
-    assert "remote recipient" in data["mixed"]
+    assert data["mixedAttachment"] == data["attachment"]
     assert "Attachments are not supported" in data["attachment"]
     assert "Document quotes" in data["quote"]
     assert "Slash commands" in data["slash"]
@@ -249,7 +249,7 @@ def test_remote_chip_keeps_machine_name_and_uses_the_typed_party_key(cockpit):
     assert chip["countHidden"] is True
 
 
-def test_remote_send_is_guarded_for_pending_multiple_and_delivered_addresses(cockpit):
+def test_single_remote_send_checks_address_and_confirmation(cockpit):
     js, wait, client, _, _ = cockpit
     stable_roster(js)
     js("""rosterAnnotationEpoch++;currentAgents=[
@@ -265,15 +265,6 @@ def test_remote_send_is_guarded_for_pending_multiple_and_delivered_addresses(coc
     notice = js("document.querySelector('.prompt-peer-notice').textContent")
     assert "Waiting for address confirmation" in notice
     assert js("promptRecipients.hasRemote()") is True
-    # Two remote recipients are likewise refused.
-    js("""promptRecipients.set([]);var party=OrreryPeerFixture.visibleSnapshot().agents.find(agent=>agent.name==='Cipher');
-      promptRecipients.setParty(party);promptInput.focus();
-      promptInput.value='Ask @Echo';promptInput.setSelectionRange(promptInput.value.length,promptInput.value.length);promptInput.dispatchEvent(new Event('input'));""")
-    wait("document.querySelectorAll('.prompt-mention-row').length>0")
-    js("""[...document.querySelectorAll('.prompt-mention-row')].find(row=>row.dataset.machine==='Cluster').click();
-      promptInput.value='Two remote drafts';promptInput.dispatchEvent(new Event('input'));promptSendBtn.click();""")
-    assert js("promptInput.value") == "Two remote drafts"
-    assert "single remote recipient" in js("toastEl.textContent")
     # A confirmed single recipient opens a confirmation step first; cancel keeps draft; confirm queues.
     js("""promptRecipients.set([]);var party=OrreryPeerFixture.visibleSnapshot().agents.find(agent=>agent.name==='Cipher');
       promptRecipients.setParty(party);promptInput.focus();promptInput.value='Confirmed synthetic note';promptInput.dispatchEvent(new Event('input'));promptSendBtn.click();""")
@@ -301,7 +292,51 @@ def test_remote_send_is_guarded_for_pending_multiple_and_delivered_addresses(coc
     js("document.querySelector('[data-peer-send-confirm=\"confirm\"]').click();")
     wait("promptInput.value===''")
     assert js("promptRecipients.selectedParties().length") == 0
-    assert "Queued synthetic Mail for Cipher@workstation" in js("toastEl.textContent")
+    assert js("toastEl.textContent") == "Sent to Cipher@workstation"
+
+
+@pytest.mark.parametrize('cluster_agent', ['Echo', 'HorizonPlannerAlpha'])
+def test_select_sends_local_and_two_peer_recipients_and_keeps_only_failures(cockpit, cluster_agent):
+    js, wait, client, _, _ = cockpit
+    client.call('Network.setBlockedURLs', urls=['*/telemetry/usage*'])
+    stable_roster(js)
+    js("""rosterAnnotationEpoch++;liveRosterAgents=[
+        {name:'Beacon',running:true,program:'codex',category:'agent',mail_instance_id:'inst-studio-01',mail_agent_id:102}];
+      renderRoster();createPane('Beacon',{paneId:'%931',windowId:'@931',width:80,height:20});setActive('%931');
+      window.localSubmissions=[];window.send=packet=>{
+        if(packet.type==='submit-prompt'){
+          localSubmissions.push(packet.data);
+          queueMicrotask(()=>handle({type:'input-ack',paneId:packet.paneId,id:packet.inputAck,status:'accepted'}));
+        }
+        return true;
+      };
+      OrreryPeerFixture.resetSyntheticState();OrreryPeerFixture.setEnabled(true);""")
+    wait("document.querySelector('[data-peer-machine-toggle=inst-cluster-03]')!==null")
+    js("""document.querySelectorAll('[data-peer-machine-toggle]').forEach(button=>{
+        if(button.getAttribute('aria-expanded')==='false')button.click();
+      });document.getElementById('rosterSelectBtn').click();
+      document.querySelector('#roster [data-agent=Beacon]').click();""")
+    for key in ('v1:inst-workstation-02:202', f'v1:inst-cluster-03:{301 if cluster_agent == "Echo" else 302}'):
+        js(f"document.querySelector('[data-peer-party-key={json.dumps(key)}]').click()")
+    assert js("document.getElementById('rosterBulkCount').textContent") == '3 selected'
+    assert js("document.getElementById('rosterBulkMessage').disabled") is False
+    js("""document.getElementById('rosterBulkMessage').click();
+      promptInput.value='Review the fixture checklist';promptInput.dispatchEvent(new Event('input'));promptSendBtn.click();""")
+    wait("!document.querySelector('.prompt-peer-confirm').hidden")
+    assert js("promptRecipients.names") == ['Beacon', 'Cipher', cluster_agent]
+    assert js("localSubmissions.length") == 0
+    js("document.querySelector('[data-peer-send-confirm=confirm]').click()")
+    wait("!promptBusy&&toastEl.textContent.startsWith('Sent to Beacon, Cipher@workstation')")
+    assert js("localSubmissions.length") == 1
+    if cluster_agent == 'Echo':
+        assert js("toastEl.textContent") == 'Sent to Beacon, Cipher@workstation, Echo@cluster'
+        assert js("promptInput.value") == ''
+        assert js("promptRecipients.names") == []
+    else:
+        assert 'HorizonPlannerAlpha@cluster (Address confirmation expired' in js("toastEl.textContent")
+        assert js("promptRecipients.names") == [cluster_agent]
+        assert js("promptInput.value") == 'Review the fixture checklist'
+        assert js("JSON.parse(localStorage.getItem(PROMPT_PEER_DRAFT_KEY)).recipients.map(p=>p.name)") == [cluster_agent]
 
 
 def test_remote_draft_isolation_reply_context_and_preview_off_cleanup(cockpit):
@@ -1030,7 +1065,7 @@ def test_remote_draft_preserved_across_local_edit_and_mixed_recipient_restore(co
     js("promptRecipients.set([]);promptInput.value='';promptInput.dispatchEvent(new Event('input'));")
     assert js("localStorage.getItem('oc-prompt-draft:peer-draft')") is None
 
-    # Part B: Mixed (local + remote) recipients draft kept on send refusal, survives OFF -> ON and reload,
+    # Part B: Mixed (local + remote) recipients draft kept while awaiting confirmation, survives OFF -> ON and reload,
     # and never leaks into the normal composer on an OFF reload.
     stable_roster(js)
     js("""rosterAnnotationEpoch++;currentAgents=[
@@ -1050,7 +1085,7 @@ def test_remote_draft_preserved_across_local_edit_and_mixed_recipient_restore(co
       promptInput.value = 'Mixed audience draft';
       promptInput.dispatchEvent(new Event('input'));
       promptSendBtn.click();
-      const toast = toastEl.textContent;
+      const confirmOpen = !document.querySelector('.prompt-peer-confirm').hidden;
       const savedBeforeOff = JSON.parse(localStorage.getItem('oc-prompt-draft:peer-draft') || 'null');
       OrreryPeerFixture.setEnabled(false);
       const whileOff = {
@@ -1061,9 +1096,9 @@ def test_remote_draft_preserved_across_local_edit_and_mixed_recipient_restore(co
         localRecipients: localStorage.getItem('oc-prompt-draft:recipients'),
         peerDraft: JSON.parse(localStorage.getItem('oc-prompt-draft:peer-draft') || 'null'),
       };
-      return { toast, savedBeforeOff, whileOff };
+      return { confirmOpen, savedBeforeOff, whileOff };
     })()""")
-    assert "Draft kept." in mixed_create["toast"]
+    assert mixed_create["confirmOpen"] is True
     assert [(r["name"], r["isLocal"], r["party_key"]) for r in mixed_create["savedBeforeOff"]["recipients"]] == [
         ("Atlas", True, "v1:inst-studio-01:101"),
         ("Cipher", False, "v1:inst-workstation-02:202"),
@@ -1275,6 +1310,8 @@ def test_live_remote_parties_send_through_the_relay(cockpit):
         {name:'Cipher',agent_id:201,mail_agent_id:201,mail_instance_id:'inst-remote-01',machine_id:'m-remote',
          isLocal:false,shareable:true,program:'codex',running:true,act_state:'wait',
          address_confirmation:{status:'confirmed',confirmation_id:'c',expires_at:null,receive_approved:true,wake_approved:true}},
+        {name:'Quill',agent_id:202,mail_agent_id:202,mail_instance_id:'inst-remote-01',machine_id:'m-remote',
+         isLocal:false,shareable:true,program:'hermes',running:true,act_state:'wait'},
       ],messages:[]};
       window.__relay=[];
       window.__mode='ok';
@@ -1337,7 +1374,7 @@ def test_live_remote_parties_send_through_the_relay(cockpit):
     assert first["commits"] == 1
     assert first["toast"] == "Sent to Cipher@workstation"
 
-    # One local plus one remote: one local submit and one relay commit.
+    # One local plus two peers on one machine: one local submit and two relay commits.
     js("""rosterAnnotationEpoch++;currentAgents=[
         {name:'Atlas',running:true,act_state:'wait',program:'claude-code',category:'agent',annot:{role:'Release planner'},mail_instance_id:'inst-studio-01',mail_agent_id:101}];
       createPane('Atlas',{paneId:'%970',windowId:'@970',width:80,height:20});
@@ -1347,22 +1384,25 @@ def test_live_remote_parties_send_through_the_relay(cockpit):
         if(packet.type==='submit-prompt')queueMicrotask(()=>handle({type:'input-ack',paneId:packet.paneId,id:packet.inputAck,status:'accepted'}));
         return true;};""")
     js("""(() => {
-      var remote=window.__remoteCipher();
-      promptRecipients.set(['Atlas',remote]);
+      const remotes=OrreryPeerFixture.visibleSnapshot().agents.filter(agent=>agent.isLocal===false);
+      promptRecipients.set(['Atlas',...remotes]);
       window.__mixedPin=promptRecipientPins.get('Atlas');
       promptInput.value='Live mixed note';
       promptInput.dispatchEvent(new Event('input'));
       sendPrompt();
     })()""")
-    wait("!promptBusy&&promptInput.value===''&&window.__relay.filter(r=>r.tail==='view/terminal/commit').length===2")
+    wait("!promptBusy&&promptInput.value===''&&window.__relay.filter(r=>r.tail==='view/terminal/commit').length===3")
     mixed = js("""({toast:toastEl.textContent,selected:promptRecipients.selectedParties().length,
       packets:packets.map(p=>({type:p.type,data:p.data})),
       pin:window.__mixedPin,
       commits:window.__relay.filter(r=>r.tail==='view/terminal/commit').length})""")
     assert mixed["selected"] == 0
     assert [p["type"] for p in mixed["packets"]].count("submit-prompt") == 1
-    assert mixed["commits"] == 2
-    assert "Cipher@workstation" in mixed["toast"] and "Atlas" in mixed["toast"]
+    assert mixed["commits"] == 3
+    assert mixed["toast"] == 'Sent to Atlas, Cipher@workstation, Quill@workstation'
+    assert js("window.__relay.filter(r=>r.tail==='view/terminal/targets').map(r=>r.body.name)") == [
+        'Cipher', 'Cipher', 'Quill',
+    ]
     assert mixed["pin"]["mail_instance_id"] == "inst-studio-01"
     assert "Also addressed to Cipher@workstation" in [
         p["data"] for p in mixed["packets"] if p["type"] == "submit-prompt"][0]
