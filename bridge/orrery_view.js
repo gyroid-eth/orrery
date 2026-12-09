@@ -3811,10 +3811,37 @@ function retimeWorkingRing(element,duration,delay){
   }
 }
 
+function placeWorkingRing(entry,x,y,scale){
+  const transform=`translate3d(${x}px,${y}px,0) scale(${scale})`;
+  if(entry.transform!==transform){
+    entry.transform=transform;
+    entry.anchor.style.transform=transform;
+  }
+}
+
+function positionTelemetryWorkingRings(){
+  const sprites=miniMotion.ringSprites;
+  if(!sprites?.size)return;
+  // The telemetry SVG uses xMidYMid meet. Read its authored viewBox and the
+  // transforms core.paint wrote, without resolving the rendered SVG layout.
+  const box=miniSvg.viewBox.baseVal;
+  const scale=Math.min(miniWidth/box.width,miniHeight/box.height);
+  const x=(miniWidth-box.width*scale)/2-box.x*scale;
+  const y=(miniHeight-box.height*scale)/2-box.y*scale;
+  for(const [circle,entry] of sprites){
+    const transforms=circle.parentNode?.transform?.baseVal;
+    if(!transforms)continue;
+    let matrix=new DOMMatrix();
+    for(let i=0;i<transforms.numberOfItems;i++)matrix=matrix.multiply(transforms.getItem(i).matrix);
+    placeWorkingRing(entry,x+scale*(matrix.a*entry.cx+matrix.c*entry.cy+matrix.e),
+      y+scale*(matrix.b*entry.cx+matrix.d*entry.cy+matrix.f),scale*Math.hypot(matrix.a,matrix.b));
+  }
+}
+
 function syncWorkingRingLayer(surface=miniMotion){
   const {target}=surface,mini=surface===miniMotion;
-  const host=mini?miniViewport:target.parentElement;
-  const expanded=mini&&host.parentElement===planetSvg?.parentElement;
+  const host=target.parentElement;
+  const expanded=mini&&miniViewport.parentElement===planetSvg?.parentElement;
   const visible=(expanded||!target.hasAttribute('hidden'))&&(mini||planetarium.classList.contains('on'));
   const telemetry=mini&&telemetrySim.mounted;
   const animationName=telemetry?'motion-spin':'orrery-spin';
@@ -3823,9 +3850,10 @@ function syncWorkingRingLayer(surface=miniMotion){
   const sprites=surface.ringSprites??=new Map();
   // Read the SVG geometry before moving any of the HTML layers.
   const placements=[];
-  const scrollX=mini?miniScroll.scrollLeft:0,scrollY=mini?miniScroll.scrollTop:0;
   const viewport=!mini&&circles.length?target.getBoundingClientRect():null;
   const bounds=viewport?host.getBoundingClientRect():null;
+  const left=viewport?viewport.left-bounds.left-host.clientLeft:0;
+  const top=viewport?viewport.top-bounds.top-host.clientTop:0;
   for(const circle of circles){
     const group=circle.parentNode,matrix=group?.getCTM?.();
     if(!matrix)continue;
@@ -3835,10 +3863,9 @@ function syncWorkingRingLayer(surface=miniMotion){
     // The separate anchor follows the SVG center and zoom at subpixel precision.
     const pad=Math.ceil(radius+(css.filter==='none'?3:45));
     const cx=Number(circle.getAttribute('cx')),cy=Number(circle.getAttribute('cy'));
-    const x=matrix.a*cx+matrix.c*cy+matrix.e-scrollX;
-    const y=matrix.b*cx+matrix.d*cy+matrix.f-scrollY;
-    const transform=`translate3d(${x}px,${y}px,0) scale(${Math.hypot(matrix.a,matrix.b)})`;
-    placements.push({circle,transform,pad,opacity:group.style.opacity,
+    const x=matrix.a*cx+matrix.c*cy+matrix.e;
+    const y=matrix.b*cx+matrix.d*cy+matrix.f;
+    placements.push({circle,x,y,cx,cy,scale:Math.hypot(matrix.a,matrix.b),pad,opacity:group.style.opacity,
       duration:css.animationDuration,delay:css.animationDelay,...workingRingPicture(circle,css,radius,pad)});
   }
   const present=new Set(circles);
@@ -3859,14 +3886,19 @@ function syncWorkingRingLayer(surface=miniMotion){
     surface.ringLayer.setAttribute('aria-hidden','true');
     host.appendChild(surface.ringLayer);
   }
-  if(viewport){
+  if(mini){
+    // Use the SVG's scroll coordinates so native scrolling moves both layers together.
     const {style}=surface.ringLayer;
-    style.left=`${viewport.left-bounds.left-host.clientLeft}px`;
-    style.top=`${viewport.top-bounds.top-host.clientTop}px`;
+    if(style.width!==target.style.width)style.width=target.style.width;
+    if(style.height!==target.style.height)style.height=target.style.height;
+  }else if(viewport){
+    const {style}=surface.ringLayer;
+    style.left=`${left}px`;
+    style.top=`${top}px`;
     style.width=`${viewport.width}px`;
     style.height=`${viewport.height}px`;
   }
-  for(const {circle,transform,pad,opacity,duration,delay,key,source} of placements){
+  for(const {circle,x,y,cx,cy,scale,pad,opacity,duration,delay,key,source} of placements){
     let entry=sprites.get(circle);
     if(!entry){
       const element=document.createElement('img');
@@ -3882,10 +3914,9 @@ function syncWorkingRingLayer(surface=miniMotion){
       surface.ringLayer.appendChild(anchor);
     }
     const {anchor,element}=entry;
-    if(entry.transform!==transform){
-      entry.transform=transform;
-      anchor.style.transform=transform;
-    }
+    entry.cx=cx;
+    entry.cy=cy;
+    placeWorkingRing(entry,x,y,scale);
     if(entry.pad!==pad){
       entry.pad=pad;
       element.style.left=element.style.top=`${-pad}px`;
@@ -3948,7 +3979,7 @@ function applyTelemetryViewBox(refit=false,moving=telemetrySim.rafId!==null,prev
     else if(safeK>previousK)core.invalidateCloudRastersForZoom(telemetrySim.gEls,safeK);
   }
   scheduleArrivalPositions(miniMotion);
-  syncWorkingRingLayer();
+  positionTelemetryWorkingRings();
 }
 function zoomTelemetryView(factor,clientX,clientY){
   if(!telemetrySim.mounted)return;
@@ -4041,7 +4072,7 @@ function bindTelemetryInteractions(){
       const core=window.OrreryNetworkCore;
       if(core&&telemetrySim.gEls)core.paint(telemetrySim.gmap,telemetrySim.gEls,telemetrySim.nsize,!motionIsReduced());
       scheduleArrivalPositions(miniMotion);
-      syncWorkingRingLayer();
+      positionTelemetryWorkingRings();
       scheduleTelemetryTick();
       return;
     }
@@ -4151,7 +4182,7 @@ function tickTelemetrySim(){
   if(!telemetrySim.userAdjusted&&!telemetrySim.drag)applyTelemetryViewBox(true,true);
   else{
     scheduleArrivalPositions(miniMotion);
-    syncWorkingRingLayer();
+    positionTelemetryWorkingRings();
   }
   const settled=!telemetrySim.drag&&(delta<0.28||telemetrySim.simCool<=0.13);
   telemetrySim.settledFrames=settled?telemetrySim.settledFrames+1:0;
@@ -4569,6 +4600,7 @@ function renderTelemetryMini({recenter=false}={}){
   const moving=!motionIsReduced()&&(telemetrySim.rafId!==null||topologyChanged||telemetrySim.simCool>0.13);
   core.paint(telemetrySim.gmap,telemetrySim.gEls,telemetrySim.nsize,moving);
   applyTelemetryViewBox(!telemetrySim.userAdjusted,moving);
+  syncWorkingRingLayer();
   if(motionIsReduced()){
     stopTelemetrySim();
   }else if(topologyChanged||telemetrySim.simCool>0.13){
@@ -6092,7 +6124,6 @@ if(!telemetryCoreAvailable())void ensureTelemetryCore();
 renderMini();
 miniScroll.addEventListener('scroll',()=>{
   scheduleArrivalPositions(miniMotion);
-  syncWorkingRingLayer();
 },{passive:true});
 new ResizeObserver(()=>{
   closeExpandedIfHidden();
