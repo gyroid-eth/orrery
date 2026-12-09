@@ -17,17 +17,17 @@
 5. `Cmd` / `Ctrl` を押しながら親と子をクリックし、terminal を Split で並べる。
 
 6. Split の名札を drag して pane の位置を交換する、pane tab を drag して浮かせる、または浮いた pane の header を drag して移動する。
-7. `PLANETARIUM` を開く。
+7. **⋯** の **Mini graph view** で **Lineage** を選び、Lineage を全画面で開いて、ゲームの親子を見つける。
 
 8. `LEFT` を開き、利用枠の残りを読む。取得できない値はその旨が表示される。この確認は `I’ve seen it` でも完了にできる。
-9. `TELEMETRY` を開き、チームの状態と履歴を見る。
+9. checklist の **Open Telemetry** で Telemetry を開き、チームの状態と履歴を見る。
 
 10. NETWORK の詳細パネルで、ゲームを終えた子の `EXIT` を確認して実行する。
 11. NETWORK で、親子を結ぶ Mail の edge を読む。
 12. agent を複数選ぶ。
 
 13. Replay を始め、その後に閉じる。
-14. 終了した子を `RESUME` する。cockpit へ処理が引き渡されたら、`TELEMETRY` をもう一度開く。
+14. 終了した子を `RESUME` する。cockpit へ処理が引き渡されたら、checklist の **Open Telemetry** で Telemetry をもう一度開く。
 15. NETWORK の Settings の slider を変える。
 
 16. Telemetry で agent を選び、`OPEN IN COCKPIT` でその terminal に戻る。
