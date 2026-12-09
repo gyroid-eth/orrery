@@ -345,6 +345,7 @@
       // would count as room to keep.
       if(liveRow&&!current.reader_live_text)paintLiveText(current);
       paintActivity(current);paintLiveText(current);
+      pinFollowingTail();
     }
     function paintActivity(current=getContext()||{},maintainPosition=true){
       if(opened&&events.size&&stepView?.needsSync(current)){
@@ -352,6 +353,7 @@
         if(maintainPosition){changeTail(()=>{regroupTools();paintActivity(current,false);});return;}
         regroupTools();
       }
+      const atBottom=maintainPosition&&nearBottom(true);
       const stepActivity=stepView?.activity(current,opened&&presented&&!document.hidden);
       const compacting=opened&&presented&&current.running===true&&current.reader_phase==='compacting';
       if(process.hidden===compacting)process.hidden=!compacting;
@@ -368,7 +370,6 @@
       workingByline.hidden=!speaking;
       if(speaking)root.OrreryConversationSpeaker?.paint(workingSpeaker,{name:agent,model:'',harness:providerLabel,context:current,renderAvatar,configureAgentButton});
       if(activityEl.hidden===hidden&&activityEl.dataset.state===(state||'')&&activityTime.textContent===(elapsed?'· '+elapsed:''))return;
-      const atBottom=nearBottom();
       activityEl.hidden=hidden;activityEl.dataset.state=state;
       if(activityLabel.textContent!==label)activityLabel.textContent=label;
       activityTime.textContent=elapsed?'· '+elapsed:'';
@@ -380,7 +381,7 @@
       }
     }
     function changeTail(change,follow=true){
-      const atBottom=follow&&nearBottom(),top=scroll.scrollTop,saved=anchor();
+      const atBottom=follow&&nearBottom(true),top=scroll.scrollTop,saved=anchor();
       change();reserveTail();
       if(atBottom)scroll.scrollTop=scroll.scrollHeight;else restoreAnchor(saved,top);
       position();remember(true);
@@ -398,7 +399,7 @@
         });
         return;
       }
-      const keepBottom=nearBottom(),seen=sample.text.startsWith(seenLiveText)?seenLiveText.length:
+      const keepBottom=nearBottom(true),seen=sample.text.startsWith(seenLiveText)?seenLiveText.length:
         seenLiveText.startsWith(sample.text)?sample.text.length:0;
       changeTail(()=>{
         if(newSample){
@@ -927,7 +928,19 @@
       readCommand:(ref,options)=>source.stepCommand(ref,options)});
     const byteSize=event=>new TextEncoder().encode(JSON.stringify(event)).byteLength;
     const fingerprint=root.OrreryConversationSource.bindingIdentity;
-    function nearBottom(){return scroll.scrollHeight-scroll.clientHeight-scroll.scrollTop<45;}
+    function followingTail(){
+      // Reflow can clamp scrollTop even when nobody scrolled. Keep the last
+      // settled tail position until input moves the Reader away from it.
+      return !paused&&!motion?.followingReply()&&lastPosition?.bottom===true&&
+        (!userScrolling||performance.now()-lastUserScrollAt>=300);
+    }
+    function nearBottom(keepFollow=false){return (keepFollow&&followingTail())||scroll.scrollHeight-scroll.clientHeight-scroll.scrollTop<45;}
+    function pinFollowingTail(){
+      if(!opened||!presented||!followingTail())return;
+      const height=scroll.scrollHeight;
+      if(height-scroll.clientHeight-scroll.scrollTop<=1)return;
+      scroll.scrollTop=height;position();
+    }
     function position(){
       const atBottom=nearBottom()||motion?.followingReply();
       if(atBottom)newCount=0;
@@ -1157,7 +1170,7 @@
         eventId:article.dataset.eventId};
     }
     function readingPosition(){
-      if(nearBottom()||motion?.followingReply())return null;
+      if(nearBottom(true)||motion?.followingReply())return null;
       const saved=remember(true,true);
       if(!saved)return null;
       const {ts,role,kind,text}=events.get(saved.eventId);
@@ -1205,6 +1218,7 @@
     function layoutChanged(){
       if(!opened||!presented)return;
       root.OrreryConversationMail?.layout?.(panel);
+      pinFollowingTail();
       layoutPending=true;layoutStarted=performance.now();
       panel.dataset.conversationLayout='pending';
       clearTimeout(layoutTimer);cancelAnimationFrame(layoutFrame);
@@ -1828,7 +1842,7 @@
           trimmed&&!nativeSnapshot?'Older loaded messages were released. Load earlier to read them again.':
           page.skipped_large_record?'A large record was skipped. Load earlier to continue.':'',
           paused?'Updates paused':trimmed&&!nativeSnapshot?'Older released':page.skipped_large_record?'Record skipped':'');
-        position();if(direction==='initial'||direction==='newer'&&atBottom)remember(true);
+        position();if(direction!=='older')remember(true);
         paintLiveText();
         if(direction!=='older')last.rows=added;
         return true;
