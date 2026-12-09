@@ -273,13 +273,21 @@ function mount(){
     lastCue=key;
     try{win.postMessage(message,root.location.origin);}catch(_){}
   }
-  tour.onChange(()=>sendCue());
+  // A shown checklist can be dragged over the page without a tour change.
+  let cueTimer=0;
+  function syncCueTimer(){
+    if(!tour.el.hidden){
+      if(!cueTimer)cueTimer=setInterval(sendCue,1000);
+    }else if(cueTimer){
+      clearInterval(cueTimer);cueTimer=0;
+    }
+  }
+  tour.onChange(()=>{syncCueTimer();sendCue();});
+  syncCueTimer();
   new MutationObserver(()=>sendCue()).observe(overlay,{attributes:true,attributeFilter:['class']});
   // A reloaded page forgot the cue.
   frameEl.addEventListener('load',()=>sendCue(true));
   root.addEventListener('resize',()=>sendCue());
-  // The checklist can be dragged over the page without a tour change.
-  setInterval(()=>sendCue(),1000);
   API.sendCue=sendCue;
 }
 if(root.document.readyState==='loading')root.document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();
