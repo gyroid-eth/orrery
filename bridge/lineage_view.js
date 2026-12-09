@@ -6,8 +6,8 @@
 'use strict';
 
 const SLOT=176,ROW=186,TREE_GAP=60,MARGIN=40;
-const MIN_WIDTH=1200,MIN_HEIGHT=700,PACK_WIDTH=1500;
-const LONE_SLOT=134,LONE_ROW=112,LONE_SCALE=.82;
+const MIN_HEIGHT=700,PACK_WIDTH=1500;
+const LONE_SLOT=134,LONE_ROW=112,LONE_SCALE=.82,LONE_COLUMNS=8;
 const TOP=64;
 // Space a node takes above and below its centre, ring and caption included.
 const ABOVE=36,BELOW=80;
@@ -56,7 +56,7 @@ function resolveParents(agents,machines,{stateOf=()=>'',partyOf=()=>null,address
 
 /* Parents above their children. Families that do not fit side by side wrap
    onto the next shelf; agents with neither parent nor child sit small below. */
-function layout(keys,parents,{compact=false}={}){
+function layout(keys,parents,{compact=false,slot=SLOT}={}){
   const lonerTop=compact?56:LONE_TOP;
   const children=new Map(keys.map(key=>[key,[]]));
   keys.forEach(key=>{
@@ -72,17 +72,20 @@ function layout(keys,parents,{compact=false}={}){
 
   const shelves=[];
   for(const rootKey of roots){
-    const width=leaves(rootKey)*SLOT;
+    const count=leaves(rootKey);
     let shelf=shelves[shelves.length-1];
-    if(!shelf||shelf.width+TREE_GAP+width>PACK_WIDTH){
-      shelf={roots:[],width:-TREE_GAP,depth:0};
+    // Keep the family shelves and their vertical levels when tightening the seats.
+    if(!shelf||shelf.leaves*SLOT+shelf.roots.length*TREE_GAP+count*SLOT>PACK_WIDTH){
+      shelf={roots:[],width:-TREE_GAP,depth:0,leaves:0};
       shelves.push(shelf);
     }
     shelf.roots.push(rootKey);
-    shelf.width+=TREE_GAP+width;
+    shelf.leaves+=count;
+    shelf.width+=TREE_GAP+count*slot;
     shelf.depth=Math.max(shelf.depth,height(rootKey));
   }
-  const width=Math.max(MIN_WIDTH,...shelves.map(shelf=>shelf.width+MARGIN*2));
+  const lonerWidth=Math.min(loners.length,LONE_COLUMNS)*LONE_SLOT;
+  const width=Math.max(slot,lonerWidth,...shelves.map(shelf=>shelf.width))+MARGIN*2;
   const positions=new Map();
   let top=compact?48:TOP;
   for(const shelf of shelves){
@@ -93,7 +96,7 @@ function layout(keys,parents,{compact=false}={}){
       if(kids.length){
         kids.forEach(kid=>place(kid,depth+1));
         x=(positions.get(kids[0]).x+positions.get(kids[kids.length-1]).x)/2;
-      }else{x=cursor+SLOT/2;cursor+=SLOT;}
+      }else{x=cursor+slot/2;cursor+=slot;}
       positions.set(key,{x,y:top+depth*ROW,scale:1,loner:false});
     };
     shelf.roots.forEach(key=>{place(key,0);cursor+=TREE_GAP;});

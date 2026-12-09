@@ -197,7 +197,7 @@ def test_lineage_delivers_mail_effects_on_both_surfaces(mini_browser):
       const graphs=[document.getElementById('orrery'),
         document.querySelector('#planetariumOverlay .planetarium-svg')];
       const hosts=[document.getElementById('miniGraphViewport'),graphs[1].parentElement];
-      const effects=graphs.map(()=>({flight:false,ripple:false,arrival:false,readable:false,separate:false}));
+      const effects=graphs.map(()=>({flight:false,ripple:false,arrival:false,readable:false}));
       const subject='【確認依頼】観測データの集計結果と報告書の修正点をまとめました。提出予定日までに添付資料の内容をご確認ください';
       const mail=(id,recipient,subject)=>document.dispatchEvent(new CustomEvent('oc:mail',{detail:{messages:[{
         id,sender:'Pilot',recipients:[recipient],subject,body_md:'Other text'
@@ -215,23 +215,22 @@ def test_lineage_delivers_mail_effects_on_both_surfaces(mini_browser):
           result.ripple||=[...graph.querySelectorAll('.orrery-comet-ripple[cx]')].some(ring=>
             ring.getAttribute('cx')===hit.getAttribute('cx')&&ring.getAttribute('cy')===hit.getAttribute('cy'));
           const host=hosts[i];
-          const box=host.querySelector('[data-recipient="Leaf 10"]');
+          const box=host.querySelector('[data-arrival-for="Leaf 10"]');
           if(!box)return;
           const label=box.querySelector('.orrery-arrival-subject');
           result.arrival||=label.textContent===subject&&box.querySelector('.orrery-arrival-count')?.textContent==='+1';
           const bounds=graph.getBoundingClientRect(),rect=box.getBoundingClientRect();
           const px=parseFloat(getComputedStyle(label).fontSize);
-          result.readable||=!box.closest('svg')&&px>=10.9&&rect.left>=bounds.left&&rect.right<=bounds.right&&
-            rect.top>=bounds.top&&rect.bottom<=bounds.bottom;
-          const neighbor=host.querySelector('[data-recipient="Leaf 09"]')?.getBoundingClientRect();
-          result.separate||=Boolean(neighbor&&(rect.top>=neighbor.bottom||neighbor.top>=rect.bottom||
-            rect.left>=neighbor.right||neighbor.left>=rect.right));
+          const name=graph.querySelector('[data-agent="Leaf 10"] .orrery-caption-name').getBoundingClientRect();
+          result.readable||=!box.closest('svg')&&Math.abs(px-8.25)<.1&&rect.left>=bounds.left-1&&
+            rect.right<=bounds.right+1&&Math.abs(rect.top-name.bottom)<1&&
+            getComputedStyle(box).backgroundColor==='rgba(0, 0, 0, 0)';
         });
       }while(performance.now()<deadline&&!effects.every(effect=>Object.values(effect).every(Boolean)));
       return {effects,mailEdges:graphs.map(graph=>graph.querySelectorAll('.orrery-mail-edge').length)};
     })()""")
     assert result == {
-        'effects': [{'flight': True, 'ripple': True, 'arrival': True, 'readable': True, 'separate': True}] * 2,
+        'effects': [{'flight': True, 'ripple': True, 'arrival': True, 'readable': True}] * 2,
         'mailEdges': [0, 0],
     }
 

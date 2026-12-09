@@ -88,6 +88,7 @@ let planetLastFocus=null;
 let activeComets=0;
 const queuedComets=[];
 const mailEffects=window.OrreryMailGraphEffects;
+let arrivalFrame=null;
 const latestEdgeSubjects=new Map(),edgeSubjectFetches=new Map();
 let activeMailRoute=null;
 const commPairs=new Map();
@@ -583,20 +584,12 @@ function fitMiniScene(live,width,height,visibleActions){
 function createMotionSurface(target,dimensions){
   const surface={
     target,dimensions,states:new Map(),positions:new Map(),nodes:new Map(),
-    ripples:new Map(),spawnEdges:[],initialized:false,active:false,settledFrames:0,
+    ripples:new Map(),arrivalCaptions:new Map(),spawnEdges:[],initialized:false,active:false,settledFrames:0,
   };
-  surface.arrivals=mailEffects.createArrivals((name,arrival)=>{
-    if(target.hasAttribute('data-lineage')){
-      renderLineageArrivals(surface);
-      return;
-    }
-    const group=surface===miniMotion?telemetryNodeGroup(name):surface.nodes.get(name);
-    paintArrivalCaption(group,surface.positions.get(name)?.agent,arrival);
-  });
+  surface.arrivals=mailEffects.createArrivals((name,arrival)=>updateArrivalCaption(surface,name,arrival));
   return surface;
 }
 const miniMotion=createMotionSurface(miniSvg,MINI);
-const miniArrivalSubjects=miniMotion.arrivals;
 let planetMotion=null;
 miniPositions=miniMotion.positions;
 
@@ -1008,8 +1001,6 @@ function drawMiniAgent(target,defs,position,index,dimensions){
   const providerLabel=drawProviderBadge(face,agent,x,y,portraitRadius);
   drawStateGlyph(face,position,false);
   drawAgentCaption(group,position,dimensions,providerLabel,!OC.bindMiniAgentDetail,action);
-  const arrival=miniArrivalSubjects.get(agent.name);
-  if(arrival)paintArrivalCaption(group,agent,arrival);
   target.appendChild(group);
   return group;
 }
@@ -1168,7 +1159,10 @@ function installMiniGraphDivider(){
   function automaticHeight(){
     const scene=miniMotion.layoutDimensions;
     if(miniMode!=='orrery'||!miniMotion.lineageRenderSignature||!scene)return MINI.height;
-    return Math.min(MINI.height,Math.ceil(miniViewport.clientWidth*scene.height/scene.width));
+    // A narrow family can fill a taller pane when the user drags the divider.
+    // Keep the automatic allocation compact for the same roster.
+    const width=Math.max(1200,scene.width);
+    return Math.min(MINI.height,Math.ceil(miniViewport.clientWidth*scene.height/width));
   }
   function paint(height=drag?.preview??preferred??automaticHeight()){
     const max=maxHeight(),value=Math.max(MINI_MIN_HEIGHT,Math.min(max,Math.round(height)));
@@ -1269,7 +1263,6 @@ function paintMiniZoom(){
   miniScroll.classList.toggle('can-pan',miniOverflow);
   if(miniOverflow)miniScroll.tabIndex=0;
   else miniScroll.removeAttribute('tabindex');
-  if(miniSvg.hasAttribute('data-lineage'))renderLineageArrivals(miniMotion);
 }
 function setMiniZoom(next,clientX,clientY){
   next=Math.max(1,Math.min(miniMaxZoom,next));
@@ -2768,8 +2761,6 @@ function drawPeerMiniAgent(target,defs,node,dimensions,prefs,allAgents,colliding
   caption.appendChild(text);
   group.appendChild(caption);
 
-  const arrival=!large&&(miniArrivalSubjects.get(agent.party_key)||miniArrivalSubjects.get(agent.name));
-  if(arrival)paintArrivalCaption(group,agent,arrival);
   target.appendChild(group);
   return group;
 }
@@ -4126,6 +4117,9 @@ function renderTelemetryMini({recenter=false}={}){
         else if(!isRemote&&baseName)g.avatar=telemetryPortraitUrl(baseName);
       }
       const grp=nodeLib.render(name,g,{selected:isSelected});
+      const label=[...grp.children].find(child=>child.__orreryName||
+        child.localName==='text'&&child.textContent===name);
+      label?.setAttribute('data-graph-node-name','');
       bindTelemetryNodeActions(grp,name);
       grp.dataset.telemetryNode=name;
       grp.dataset.agent=g.displayName||name;
@@ -4183,9 +4177,6 @@ function renderTelemetryMini({recenter=false}={}){
       if(!miniAppearance.showRoles){
         grp.querySelectorAll('.annot-pill,.annot-lab').forEach(el=>el.remove());
       }
-      const arrival=miniArrivalSubjects.get(name)||
-        miniArrivalSubjects.get(g.displayName||name);
-      if(arrival)paintArrivalCaption(grp,g._agent||{name:g.displayName||name},arrival);
       ensureTelemetryHitTarget(grp);
       if(isSelected)appendMiniSelectionMarkers(grp);
       if(kept){
@@ -4398,7 +4389,6 @@ function renderMini({recenter=false}={}){
   if(miniMode!=='orrery'){
     delete miniSvg.dataset.lineage;
     delete miniMotion.lineageRenderSignature;
-    miniMotion.lineageArrivalLayer?.remove();
     syncMiniGraphHeight();
   }
   if(miniMode==='telemetry'){
@@ -4586,8 +4576,22 @@ function renderLineage(surface,roster,includeMail=false){
   const focusedAgent=[...surface.nodes].find(([,group])=>group===document.activeElement)?.[0];
   const focusedEdge=focusedEdgeKey(target);
   const flights=preservedMailEffects(target);
+  const names=roster.agents.map(item=>item.name);
+  const shared=new Set(names.filter((name,i)=>names.indexOf(name)!==i));
+  const displayName=item=>shared.has(item.name)
+    ?`${item.name}@${machines.get(item.machine)?.slug||machines.get(item.machine)?.name||''}`:item.name;
+  const nameSize=roster.multi?11.5:15;
+  const seatScale=roster.multi?1.3:1.1;
+  const captionWidth=roster.multi?130:152;
+  const font=getComputedStyle(target).getPropertyValue('--rail-sans').trim()||'sans-serif';
+  let nameWidth=captionWidth;
+  if(miniCaptionMeasure){
+    miniCaptionMeasure.font=`600 ${nameSize}px ${font}`;
+    nameWidth=Math.max(0,...ordered.map(key=>miniCaptionMeasure.measureText(displayName(byKey.get(key))).width));
+  }
+  const slot=Math.min(176,Math.max(104,Math.ceil(Math.min(captionWidth,nameWidth)*seatScale)+12));
   target.replaceChildren();
-  const plan=OrreryLineage.layout(ordered,parents,{compact:mini});
+  const plan=OrreryLineage.layout(ordered,parents,{compact:mini,slot});
   const positions=new Map();
   plan.positions.forEach((spot,key)=>{
     const agent=byKey.get(key).source;
@@ -4628,8 +4632,6 @@ function renderLineage(surface,roster,includeMail=false){
     line.querySelector('.orrery-mail-edge-core').style.stroke='var(--amber)';
   }
 
-  const names=roster.agents.map(item=>item.name);
-  const shared=new Set(names.filter((name,i)=>names.indexOf(name)!==i));
   surface.nodes.clear();
   surface.spawnEdges=[];
   surface.edgeOffsets=new Map();
@@ -4638,8 +4640,7 @@ function renderLineage(surface,roster,includeMail=false){
   surface.states.forEach((state,key)=>{
     const spot=plan.positions.get(key),item=byKey.get(key);
     // The seat scales the whole agent about its centre; motion owns the inner group.
-    const scale=spot.scale*(roster.multi?1.3:1.1);
-    state.rippleScale=scale*(roster.multi?24:28)/13;
+    const scale=spot.scale*seatScale;
     const seat=svgEl('g',{class:'lineage-seat',
       transform:`translate(${spot.x} ${spot.y}) scale(${scale}) translate(${-spot.x} ${-spot.y})`});
     let group;
@@ -4650,7 +4651,7 @@ function renderLineage(surface,roster,includeMail=false){
       // Machines have no icon of their own: a shared name says where it runs.
       if(shared.has(item.name)){
         const caption=group.querySelector('.orrery-caption-name');
-        if(caption)caption.textContent=`${item.name}@${machine?.slug||machine?.name||''}`;
+        if(caption)caption.textContent=displayName(item);
       }
     }else{
       group=drawPlanetAgent(seat,defs,{...state,x:spot.x,y:spot.y},index++,idPrefix,dims);
@@ -4663,13 +4664,12 @@ function renderLineage(surface,roster,includeMail=false){
     }
     const caption=group.querySelector('foreignObject');
     if(caption){
-      // Room and size for a whole agent name at the full screen's scale.
-      const width=roster.multi?130:152;
+      const width=spot.loner?captionWidth:Math.min(captionWidth,(slot-12)/scale);
       caption.setAttribute('x',spot.x-width/2);
       caption.setAttribute('width',width);
       caption.setAttribute('height',38);
       const name=caption.querySelector('.orrery-caption-name');
-      if(name&&roster.multi){name.style.fontSize='11.5px';name.style.lineHeight='15px';}
+      if(name&&roster.multi){name.style.fontSize=nameSize+'px';name.style.lineHeight='15px';}
       const role=caption.querySelector('.orrery-caption-role');
       if(role&&roster.multi){role.style.fontSize='9.5px';role.style.lineHeight='13px';}
     }
@@ -4677,7 +4677,6 @@ function renderLineage(surface,roster,includeMail=false){
     nodes.appendChild(seat);
   });
   target.append(defs,ground,mailLayer,links,nodes,...flights);
-  renderLineageArrivals(surface);
   syncGraphSelection(surface);
   if(mini){
     pruneMiniRingPhases(miniRingPhases,visibleRings);
@@ -4777,7 +4776,6 @@ function ensurePlanetarium(){
     'data-lineage':'1',
   });
   planetMotion=createMotionSurface(planetSvg,PLANET);
-  new ResizeObserver(()=>renderLineageArrivals(planetMotion)).observe(planetSvg);
   panel.append(head,planetSvg);
   planetarium.appendChild(panel);
   planetarium.addEventListener('mousedown',event=>{
@@ -4821,7 +4819,6 @@ function closePlanetarium(){
     delete planetMotion.lineageRenderSignature;
     preservedMailEffects(planetSvg).forEach(effect=>effect.remove());
     planetMotion.arrivals.clear();
-    planetMotion.lineageArrivalLayer?.remove();
     planetMotion.active=false;planetMotion.initialized=false;
     planetMotion.states.clear();planetMotion.positions.clear();
     planetMotion.nodes.clear();planetMotion.spawnEdges=[];
@@ -5424,138 +5421,79 @@ function telemetryNodeSignature(name,g,activeName){
     miniAppearance.showRoles,telemetrySim.nsize,
   ]);
 }
-function renderLineageArrivals(surface){
-  const {target,nodes,arrivals}=surface;
-  surface.lineageArrivalLayer?.remove();
-  if(!miniAppearance.showRoles)return;
-  const recipients=[...nodes].filter(([key])=>arrivals.get(key));
-  if(!recipients.length)return;
-  const viewport=surface===miniMotion?miniScroll:target;
-  const host=surface===miniMotion?miniViewport:target.parentElement;
-  const bounds=viewport.getBoundingClientRect();
-  const hostBounds=host.getBoundingClientRect();
-  const width=Math.min(264,bounds.width-8),height=34;
-  if(width<=0||bounds.height<height+8)return;
-  if(!surface.lineageArrivalLayer){
-    const layer=document.createElement('div');
-    layer.className='lineage-arrivals';
-    layer.setAttribute('aria-hidden','true');
-    surface.lineageArrivalLayer=layer;
-  }
-  const layer=surface.lineageArrivalLayer;
-  layer.replaceChildren();
-  const minY=bounds.top+4,maxY=bounds.bottom-height-4;
-  const placed=[];
-  for(const [key,group] of recipients){
-    const hit=group.querySelector('.orrery-hit').getBoundingClientRect();
-    const centerX=(hit.left+hit.right)/2,centerY=(hit.top+hit.bottom)/2;
-    if(centerX<bounds.left||centerX>bounds.right||centerY<bounds.top||centerY>bounds.bottom)continue;
-    const left=Math.max(bounds.left+4,Math.min(centerX-width/2,bounds.right-width-4));
-    const below=group.querySelector('.orrery-caption').getBoundingClientRect().bottom+3;
-    const above=hit.top-height-3;
-    const adjacent=placed.filter(box=>left<box.left+width&&left+width>box.left);
-    const candidates=[below,above,...adjacent.flatMap(box=>[box.top+height+3,box.top-height-3]),minY,maxY];
-    const top=candidates.find(y=>y>=minY&&y<=maxY&&adjacent.every(box=>
-      y>=box.top+height+3||y+height+3<=box.top))??Math.max(minY,Math.min(below,maxY));
-    placed.push({left,top});
-    // Keep the text and its box in the same HTML layer, outside the scaled SVG.
-    const caption=document.createElement('div');
-    caption.className='orrery-caption-arrival lineage-arrival-caption';
-    caption.dataset.recipient=group.dataset.agent;
-    caption.style.left=`${left-hostBounds.left-host.clientLeft}px`;
-    caption.style.top=`${top-hostBounds.top-host.clientTop}px`;
-    caption.style.width=width+'px';
-    mailEffects.paintCaption(caption,arrivals.get(key));
-    layer.appendChild(caption);
-  }
-  host.appendChild(layer);
+function setArrivalAnchor(entry,group){
+  const labelGroup=group?.__orreryLabel;
+  if(entry.group!==group)entry.group?.classList.remove('graph-arrival-active');
+  if(entry.labelGroup!==labelGroup)entry.labelGroup?.classList.remove('graph-arrival-active');
+  group?.classList.add('graph-arrival-active');
+  labelGroup?.classList.add('graph-arrival-active');
+  entry.group=group;
+  entry.labelGroup=labelGroup;
 }
-function paintArrivalCaption(group,agent,arrival){
-  const textBlock=group?.querySelector('.orrery-caption');
-  if(!textBlock){
-    // The Telemetry view renders its roles as plain SVG text, not captions.
-    // A node without a role has no such text, so the arrival makes its own
-    // and removes it again when the 2 s subject ends.
-    if(!group||!miniAppearance.showRoles)return;
-    // Newer cores lift the name into g[data-label-for], leaving the medallion
-    // group without any text to hang the subject under. Put the subject in
-    // that lifted box: it is above every medallion and directly below the name.
-    const labelBox=!group.querySelector('.annot-lab')&&group.__orreryLabel
-      ?group.__orreryLabel:null;
-    if(labelBox){
-      let annot=labelBox.querySelector('.annot-lab');
-      if(!annot){
-        if(!arrival)return;
-        let below=0;
-        for(const label of labelBox.querySelectorAll('text')){
-          const y=Number(label.getAttribute('y'));
-          if(Number.isFinite(y))below=Math.max(below,y);
-        }
-        annot=svgEl('text',{
-          class:'annot-lab','data-arrival-only':'1','text-anchor':'middle',x:'0',
-          y:String(below?below+13:42),
-        });
-        labelBox.appendChild(annot);
-      }
-      if(!arrival){
-        annot.classList.remove('orrery-caption-arrival');
-        annot.remove();
-        return;
-      }
-      const count=arrival.count>1?' +'+(arrival.count-1):'';
-      annot.textContent=mailEffects.subjectLabel(arrival.subject)+count;
-      annot.classList.add('orrery-caption-arrival');
-      return;
-    }
-    let annot=group.querySelector('.annot-lab');
-    if(!annot){
-      if(!arrival)return;
-      let below=0;
-      for(const label of group.querySelectorAll('text')){
-        const y=Number(label.getAttribute('y'));
-        if(Number.isFinite(y))below=Math.max(below,y);
-      }
-      annot=svgEl('text',{
-        class:'annot-lab','data-arrival-only':'1','text-anchor':'middle',x:'0',
-        y:String(below?below+13:42),
-      });
-      group.appendChild(annot);
-    }
-    if(!arrival){
-      annot.classList.remove('orrery-caption-arrival');
-      if(annot.dataset.roleText!==undefined){
-        annot.textContent=annot.dataset.roleText;
-        delete annot.dataset.roleText;
-      }else if(annot.dataset.arrivalOnly==='1'){
-        annot.remove();
-      }
-      return;
-    }
-    if(annot.dataset.arrivalOnly!=='1'&&annot.dataset.roleText===undefined){
-      annot.dataset.roleText=annot.textContent;
-    }
-    const count=arrival.count>1?' +'+(arrival.count-1):'';
-    annot.textContent=mailEffects.subjectLabel(arrival.subject)+count;
-    annot.classList.add('orrery-caption-arrival');
-    return;
+function positionArrivalCaptions(surface){
+  const mini=surface===miniMotion;
+  const host=mini?miniViewport:surface.target.parentElement;
+  const bounds=(mini?miniScroll:surface.target).getBoundingClientRect();
+  const hostBounds=host.getBoundingClientRect();
+  const textScale=(parseFloat(getComputedStyle(host).getPropertyValue('--right-text-size'))||12)/12;
+  const width=Math.min(MINI.captionWidth*MINI_MIN_FIT_SCALE*textScale,bounds.width);
+  const height=9*MINI_MIN_FIT_SCALE*textScale;
+  for(const [name,entry] of surface.arrivalCaptions){
+    const group=mini?telemetryNodeGroup(name):surface.nodes.get(name);
+    const label=group?.querySelector('.orrery-caption-name')||
+      group?.__orreryLabel?.querySelector('[data-graph-node-name]')||
+      group?.querySelector('[data-graph-node-name]');
+    const rect=label?.getBoundingClientRect();
+    const x=rect&&(rect.left+rect.right)/2;
+    const visible=miniAppearance.showRoles&&width>0&&bounds.height>=height&&rect&&rect.height>0&&
+      x>=bounds.left&&x<=bounds.right&&rect.bottom>=bounds.top&&rect.top<=bounds.bottom&&
+      !group.querySelector('.orrery-caption-action');
+    setArrivalAnchor(entry,visible?group:null);
+    entry.caption.hidden=!visible;
+    if(!visible)continue;
+    const left=Math.max(bounds.left,Math.min(x-width/2,bounds.right-width));
+    const top=Math.max(bounds.top,Math.min(rect.bottom,bounds.bottom-height));
+    entry.caption.style.left=`${left-hostBounds.left-host.clientLeft}px`;
+    entry.caption.style.top=`${top-hostBounds.top-host.clientTop}px`;
+    entry.caption.style.width=width+'px';
   }
-  if(!miniAppearance.showRoles)return;
-  let caption=textBlock.querySelector('.orrery-caption-role');
-  if(caption?.classList.contains('orrery-caption-action'))return;
-  if(!caption){
-    if(!arrival)return;
-    caption=document.createElement('div');
-    caption.className='orrery-caption-role';
-    textBlock.appendChild(caption);
-  }
-  caption.classList.toggle('orrery-caption-arrival',Boolean(arrival));
+}
+function trackArrivalCaptions(){
+  arrivalFrame=null;
+  const surfaces=motionSurfaces().filter(surface=>surface.arrivalCaptions.size);
+  for(const surface of surfaces)positionArrivalCaptions(surface);
+  if(surfaces.length)arrivalFrame=requestAnimationFrame(trackArrivalCaptions);
+}
+function updateArrivalCaption(surface,name,arrival){
+  const captions=surface.arrivalCaptions;
+  let entry=captions.get(name);
   if(!arrival){
-    const role=roleOf(agent);
-    if(role)caption.textContent=role;
-    else caption.remove();
+    if(!entry)return;
+    setArrivalAnchor(entry,null);
+    entry.caption.remove();
+    captions.delete(name);
+    if(!captions.size)surface.arrivalLayer.remove();
     return;
   }
-  mailEffects.paintCaption(caption,arrival);
+  if(!entry){
+    const host=surface===miniMotion?miniViewport:surface.target.parentElement;
+    if(!surface.arrivalLayer){
+      const layer=document.createElement('div');
+      layer.className='graph-arrivals';
+      layer.setAttribute('aria-hidden','true');
+      surface.arrivalLayer=layer;
+    }
+    if(!surface.arrivalLayer.isConnected)host.appendChild(surface.arrivalLayer);
+    const caption=document.createElement('div');
+    caption.className='orrery-caption orrery-caption-role orrery-caption-arrival graph-arrival-caption';
+    caption.dataset.arrivalFor=name;
+    surface.arrivalLayer.appendChild(caption);
+    entry={caption};
+    captions.set(name,entry);
+  }
+  mailEffects.paintCaption(entry.caption,arrival);
+  positionArrivalCaptions(surface);
+  if(arrivalFrame===null)arrivalFrame=requestAnimationFrame(trackArrivalCaptions);
 }
 function playTelemetryPeerDeliveries({peerMessages,nodes}){
   if(!peerMessages){
@@ -5589,31 +5527,30 @@ function playNewPeerDeliveries(messages,fixture,telemetryNodeNames=null){
 function showMailDelivery(surface,fromName,toName,message){
   const {target,positions,ripples,arrivals}=surface;
   const large=surface!==miniMotion;
+  const node=name=>surface===miniMotion&&telemetrySim.mounted
+    ?telemetrySim.gmap.get(name):positions.get(name);
   const visible=()=>!target.hasAttribute('hidden')&&!document.hidden&&
     (!large||planetarium.classList.contains('on'));
-  if(fromName===toName||!positions.has(fromName)||!positions.has(toName)||!visible())return;
+  if(fromName===toName||!node(fromName)||!node(toName)||!visible())return;
   if(motionIsReduced()){
     arrivals.show(toName,message.subject);
     return;
   }
-  const lineage=large||miniMode==='orrery';
+  // The layout coordinates can have very different viewBox scales.
+  const scale=()=>MINI_MIN_FIT_SCALE/(target.getScreenCTM()?.a||1);
   return mailEffects.animateComet({
-    target,fromName,toName,message,large,
-    scale:!large&&lineage?positions.get(toName).rippleScale:1,
-    node:name=>positions.get(name),
+    target,fromName,toName,message,scale,node,
     path:(from,to)=>{
-      const dimensions=surface.layoutDimensions||surface.dimensions;
       const offset=surface.edgeOffsets?.get(pairKey(fromName,toName));
-      return commPathBetween(from,to,positions,dimensions,offset);
+      return commPathBetween(from,to,positions,MINI,offset);
     },
     visible,
     reduced:motionIsReduced,
     onArrival:()=>{
       ripples.get(toName)?.remove();
       const ring=mailEffects.playRipple({
-        target,node:()=>positions.get(toName),
-        scale:()=>large||miniMode==='orrery'
-          ?positions.get(toName).rippleScale:miniAppearance.nodeSize/100,
+        target,node:()=>node(toName),
+        scale:()=>scale()*miniAppearance.nodeSize/100,
         visible,
         reduced:motionIsReduced,
         onEnd:()=>{
@@ -5856,9 +5793,6 @@ installMiniAppearance();
 installMiniEdgeSubject();
 installMiniPan();
 installMiniGraphDivider();
-miniScroll.addEventListener('scroll',()=>{
-  if(miniSvg.hasAttribute('data-lineage')&&miniMotion.lineageArrivalLayer)renderLineageArrivals(miniMotion);
-},{passive:true});
 telemetrySim.params=resolveTelemetryNetParams();
 if(!telemetryCoreAvailable())void ensureTelemetryCore();
 renderMini();

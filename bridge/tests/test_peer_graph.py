@@ -1076,7 +1076,7 @@ def test_browser_reduced_motion_shows_arrival_subject_with_peer_preview_on(brows
               ] } }));
 
               const onNode = svg.querySelector('.peer-agent[data-remote="0"][data-agent="WorkerBeta"]');
-              const onArrivalEl = onNode?.querySelector('.orrery-caption-role.orrery-caption-arrival');
+              const onArrivalEl = document.querySelector('#miniGraphViewport .graph-arrival-caption:not([hidden])');
               const onSubjectEl = onArrivalEl?.querySelector('.orrery-arrival-subject');
               const previewOn = {
                 nodeFound: Boolean(onNode),
@@ -1098,7 +1098,7 @@ def test_browser_reduced_motion_shows_arrival_subject_with_peer_preview_on(brows
                 },
               ] } }));
               const offNode = svg.querySelector('.mini-agent[data-agent="WorkerBeta"]');
-              const offSubjectEl = offNode?.querySelector('.orrery-caption-role.orrery-caption-arrival .orrery-arrival-subject');
+              const offSubjectEl = document.querySelector('#miniGraphViewport [data-arrival-for="WorkerBeta"]:not([hidden]) .orrery-arrival-subject');
               const previewOff = {
                 nodeFound: Boolean(offNode),
                 subjectText: offSubjectEl ? offSubjectEl.textContent : '',

@@ -69,7 +69,15 @@ TELEMETRY_STUB = r"""
         if (entry.lbl) place(entry.lbl, g.x, g.y);
       }
     },
-    fit() { return { k: 1, vx: 0, vy: 0 }; },
+    fit(gmap, {w,h}) {
+      const nodes=[...gmap.values()];
+      const x0=Math.min(...nodes.map(node=>node.x))-46;
+      const x1=Math.max(...nodes.map(node=>node.x))+46;
+      const y0=Math.min(...nodes.map(node=>node.y))-46;
+      const y1=Math.max(...nodes.map(node=>node.y))+46;
+      const k=Math.min(1,w/(x1-x0),h/(y1-y0));
+      return {k,vx:(x0+x1-w/k)/2,vy:(y0+y1-h/k)/2};
+    },
   };
   window.OrreryNetworkNode = {
     render(name, g) {
@@ -198,17 +206,17 @@ def test_telemetry_arrival_ripple_and_subject_survive_a_roster_refresh(telemetry
 
           __flights.splice(0).forEach(callback => callback(10000));
           __flights.splice(0).forEach(callback => callback(11700));
+          const subject = () => document.querySelector('[data-arrival-for="Recipient"]:not([hidden])')?.textContent;
           const arrived = {
             flights: svg.querySelectorAll('.orrery-comet-flight').length,
             ripples: svg.querySelectorAll('.orrery-comet-ripple').length,
-            annot: [...svg.querySelectorAll('.annot-lab')].map(node => node.textContent),
-            arrivalClass: Boolean(svg.querySelector('.annot-lab.orrery-caption-arrival')),
+            subject: subject(),
+            roles: [...svg.querySelectorAll('.annot-lab')].filter(node=>getComputedStyle(node).visibility==='visible')
+              .map(node=>node.textContent),
           };
           document.dispatchEvent(new CustomEvent('oc:agents', { detail: { agents } }));
-          const repainted = {
-            annot: [...svg.querySelectorAll('.annot-lab')].map(node => node.textContent),
-            arrivalClass: Boolean(svg.querySelector('.annot-lab.orrery-caption-arrival')),
-          };
+          await settle();
+          const repainted = subject();
 
           await new Promise(r => setTimeout(r, 2100));
           const cleared = [...svg.querySelectorAll('.annot-lab')].map(node => node.textContent);
@@ -220,12 +228,9 @@ def test_telemetry_arrival_ripple_and_subject_survive_a_roster_refresh(telemetry
     assert result["kept"] == {"flights": 1}
     assert result["arrived"]["flights"] == 0
     assert result["arrived"]["ripples"] == 1
-    assert result["arrived"]["arrivalClass"] is True
-    assert result["arrived"]["annot"] == ["SenderRole", "Telemetry arrival subject"]
-    assert result["repainted"] == {
-        "annot": ["SenderRole", "Telemetry arrival subject"],
-        "arrivalClass": True,
-    }
+    assert result["arrived"]["subject"] == "Telemetry arrival subject"
+    assert result["arrived"]["roles"] == ["SenderRole"]
+    assert result["repainted"] == "Telemetry arrival subject"
     assert result["cleared"] == ["SenderRole", "RecipientRole"]
 
 
@@ -309,7 +314,7 @@ def test_telemetry_animates_outgoing_peer_mail_on_delivery(telemetry_browser, de
                 flights.splice(0).forEach(callback => callback(11700));
                 const arrival = {
                   ripple: svg.querySelectorAll('.orrery-comet-ripple').length,
-                  caption: svg.querySelector('[data-label-for="RemoteRecipient@peer-remote"] .orrery-caption-arrival')
+                  caption: document.querySelector('[data-arrival-for="RemoteRecipient@peer-remote"]:not([hidden])')
                     ?.textContent || '',
                 };
                 update([deliver(outgoing), deliver(incoming)]);
@@ -341,8 +346,7 @@ def test_telemetry_animates_outgoing_peer_mail_on_delivery(telemetry_browser, de
 
 
 def test_telemetry_arrival_subject_shows_and_clears_on_a_node_without_a_role(telemetry_browser):
-    """A Telemetry node with no role has no annot-lab; the arrival makes one,
-    shows the subject for its 2 s, and takes it away again."""
+    """A roleless node gets the same temporary caption below its name."""
     result = telemetry_browser.eval(
         r"""(async () => {
           const settle = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -374,20 +378,19 @@ def test_telemetry_arrival_subject_shows_and_clears_on_a_node_without_a_role(tel
           __flights.splice(0).forEach(callback => callback(11700));
           const node = svg.querySelector('[data-telemetry-node="Plain"]');
           const box = svg.querySelector('[data-label-for="Plain"]');
-          const label = box?.querySelector('.annot-lab');
+          const label = document.querySelector('[data-arrival-for="Plain"]:not([hidden])');
           const nameText = box ? [...box.querySelectorAll('text')].find(text => !text.getAttribute('class')) : null;
           const shown = {
             text: label ? label.textContent : '',
             arrival: Boolean(label && label.classList.contains('orrery-caption-arrival')),
-            own: Boolean(label && label.getAttribute('data-arrival-only') === '1'),
-            inLabelBox: Boolean(label && label.parentElement === box),
+            html: Boolean(label && !label.closest('svg')),
             belowName: Boolean(label && nameText &&
-              Number(label.getAttribute('y')) > Number(nameText.getAttribute('y'))),
+              Math.abs(label.getBoundingClientRect().top-nameText.getBoundingClientRect().bottom)<1),
           };
           await new Promise(r => setTimeout(r, 2100));
           const afterNode = svg.querySelector('[data-telemetry-node="Plain"]');
           const afterBox = svg.querySelector('[data-label-for="Plain"]');
-          const afterLabel = afterBox ? afterBox.querySelector('.annot-lab') : null;
+          const afterLabel = document.querySelector('[data-arrival-for="Plain"]');
           const roleOther = svg.querySelector('[data-telemetry-node="Sender"] .annot-lab');
           window.requestAnimationFrame = __origRaf;
           return {
@@ -403,8 +406,7 @@ def test_telemetry_arrival_subject_shows_and_clears_on_a_node_without_a_role(tel
     assert result["shown"] == {
         "text": "Roleless subject",
         "arrival": True,
-        "own": True,
-        "inLabelBox": True,
+        "html": True,
         "belowName": True,
     }
     assert result["after"] is None
@@ -447,8 +449,7 @@ def test_telemetry_arrival_subject_is_hidden_when_roles_are_off(telemetry_browse
           const flights = svg.querySelectorAll('.orrery-comet-flight').length;
           __flights.splice(0).forEach(callback => callback(10000));
           __flights.splice(0).forEach(callback => callback(11700));
-          const quiet = svg.querySelector('[data-telemetry-node="Quiet"]');
-          const label = quiet ? quiet.querySelector('.annot-lab') : null;
+          const label = document.querySelector('[data-arrival-for="Quiet"]:not([hidden])');
 
           await new Promise(r => setTimeout(r, 2100));
           input.checked = true;
@@ -561,7 +562,7 @@ def test_a_comet_survives_the_recipient_going_to_work_and_a_redraw_mid_flight(te
           const arrived = {
             flights: svg.querySelectorAll('.orrery-comet-flight').length,
             ripples: svg.querySelectorAll('.orrery-comet-ripple').length,
-            annot: [...svg.querySelectorAll('.annot-lab')].map(node => node.textContent),
+            subject: document.querySelector('[data-arrival-for="Runner"]:not([hidden])')?.textContent,
           };
           window.requestAnimationFrame = __origRaf;
           return { before, kept, arrived };
@@ -571,7 +572,7 @@ def test_a_comet_survives_the_recipient_going_to_work_and_a_redraw_mid_flight(te
     assert result["kept"] == 1
     assert result["arrived"]["flights"] == 0
     assert result["arrived"]["ripples"] == 1
-    assert result["arrived"]["annot"] == ["SenderRole", "Working redraw"]
+    assert result["arrived"]["subject"] == "Working redraw"
 
 
 def test_telemetry_nodes_keep_their_dom_when_name_and_state_do_not_change(telemetry_browser):

@@ -27,12 +27,6 @@ function svgEl(tag,attributes={}){
   for(const [key,value] of Object.entries(attributes))element.setAttribute(key,value);
   return element;
 }
-function subjectLabel(subject){
-  const characters=[...String(subject||'')];
-  return characters.length<=40
-    ?characters.join('')
-    :characters.slice(0,39).join('')+'…';
-}
 function paintCaption(caption,arrival){
   const text=document.createElement('span');
   text.className='orrery-arrival-subject';
@@ -99,38 +93,25 @@ function playRipple({target,node:findNode,scale,visible,reduced,onEnd}){
   requestAnimationFrame(animateRipple);
   return ring;
 }
-function animateComet({target,node,fromName,toName,message,large=false,scale=1,path,visible,reduced,onArrival}){
+function animateComet({target,node,fromName,toName,message,scale=()=>1,path,visible,reduced,onArrival}){
   const important=/^(high|urgent)$/i.test(message.importance||'');
   const flight=svgEl('g',{
     class:'orrery-comet-flight'+(important?' important':''),
   });
-  const tail=svgEl('ellipse',{class:'orrery-comet-tail',cx:large?-16:-7,cy:0,
-    rx:large?20:9,ry:large?3.2:1.45});
-  const halo=svgEl('circle',{class:'orrery-comet-halo',cx:0,cy:0,r:large?10:4.8});
-  const head=svgEl('circle',{class:'orrery-comet',cx:0,cy:0,r:large?(important?6:4.5):(important?2.9:2.1)});
-  if(!large){
-    const id='mini-comet-tail-'+(++cometId);
-    const gradient=svgEl('linearGradient',{id});
-    gradient.append(
-      svgEl('stop',{offset:0,'stop-color':'var(--amber)','stop-opacity':0}),
-      svgEl('stop',{offset:1,'stop-color':'var(--amber)'}),
-    );
-    const defs=svgEl('defs');
-    defs.appendChild(gradient);
-    flight.appendChild(defs);
-    tail.style.fill=`url(#${id})`;
-  }
-  flight.append(tail,halo,head);
-  if(large){
-    const label=svgEl('text',{
-      class:'orrery-comet-label',x:10,y:-8,
-    });
-    /* textContent is the escape boundary for untrusted mail subjects. */
-    label.textContent=subjectLabel(message.subject);
-    flight.appendChild(label);
-  }
+  const tail=svgEl('ellipse',{class:'orrery-comet-tail',cx:-7,cy:0,rx:9,ry:1.45});
+  const halo=svgEl('circle',{class:'orrery-comet-halo',cx:0,cy:0,r:4.8});
+  const head=svgEl('circle',{class:'orrery-comet',cx:0,cy:0,r:important?2.9:2.1});
+  const id='mini-comet-tail-'+(++cometId);
+  const gradient=svgEl('linearGradient',{id});
+  gradient.append(
+    svgEl('stop',{offset:0,'stop-color':'var(--amber)','stop-opacity':0}),
+    svgEl('stop',{offset:1,'stop-color':'var(--amber)'}),
+  );
+  const defs=svgEl('defs');
+  defs.appendChild(gradient);
+  tail.style.fill=`url(#${id})`;
+  flight.append(defs,tail,halo,head);
   target.appendChild(flight);
-  const duration=large?700:MINI_COMET_TRAVEL_MS;
   return new Promise(resolve=>{
     let started=null;
     function finish(){flight.remove();resolve();}
@@ -143,7 +124,7 @@ function animateComet({target,node,fromName,toName,message,large=false,scale=1,p
       if(!flight.isConnected||!visible()||reduced()||
          !from||from.removing||!to||to.removing){finish();return;}
       if(started===null)started=now;
-      const progress=Math.min(1,(now-started)/duration);
+      const progress=Math.min(1,(now-started)/MINI_COMET_TRAVEL_MS);
       const eased=progress<.5
         ?4*progress*progress*progress
         :1-Math.pow(-2*progress+2,3)/2;
@@ -152,7 +133,7 @@ function animateComet({target,node,fromName,toName,message,large=false,scale=1,p
       const envelope=cometEnvelope(progress);
       const ahead=curve.point(Math.min(1,eased+.01)),behind=curve.point(Math.max(0,eased-.01));
       const angle=Math.atan2(ahead.y-behind.y,ahead.x-behind.x)*180/Math.PI;
-      flight.setAttribute('transform',`translate(${point.x} ${point.y}) scale(${envelope.scale*scale})`);
+      flight.setAttribute('transform',`translate(${point.x} ${point.y}) scale(${envelope.scale*scale()})`);
       flight.style.opacity=String(envelope.opacity);
       tail.setAttribute('transform',`rotate(${angle})`);
       tail.style.opacity=String(envelope.tailOpacity);
@@ -3012,7 +2993,7 @@ const peerGraph=Object.freeze({
   nodeFootprint,
 });
 
-const api={animateComet,playRipple,paintCaption,createArrivals,subjectLabel,MAX_COMETS,peerGraph};
+const api={animateComet,playRipple,paintCaption,createArrivals,MAX_COMETS,peerGraph};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 root.OrreryMailGraphEffects=api;
 })(typeof window==='object'?window:globalThis);
