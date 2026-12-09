@@ -2518,6 +2518,18 @@
       <div class="settings-help">Effort levels for local and OpenCode Go models. Edit the JSON and save; only these four keys of the connection change. Models that are not listed send no effort and show no slider.</div>
       <div id="connectionsEditor" class="connections-editor"><div class="settings-help">Loading connections…</div></div>
     </section>
+    <section data-settings-block="experimental" data-settings-label="Experimental" aria-labelledby="experimentalSettingsTitle">
+      <div class="settings-section-title" id="experimentalSettingsTitle">Experimental</div>
+      <div class="settings-row">
+        <label class="settings-toggle-row" for="efficientFileIo">
+          <span class="settings-toggle-copy">
+            <span class="settings-row-name" id="efficientFileIoLabel">Efficient file reads and edits</span>
+            <span class="settings-help" id="efficientFileIoHelp">New agents batch reads and reserve files before scripted edits. Unverified.</span>
+          </span>
+          <span class="settings-switch"><input id="efficientFileIo" type="checkbox" role="switch" aria-labelledby="efficientFileIoLabel" aria-describedby="efficientFileIoHelp" disabled></span>
+        </label>
+      </div>
+    </section>
       </div>
       <div class="settings-empty" id="settingsFindEmpty" hidden>No setting matches that search.</div>
     </div>
@@ -2597,7 +2609,6 @@
         <div class="spawn-tools" id="spawnTools" role="group" aria-label="Agent tools" hidden>
           <button class="oc-btn oc-btn--standard oc-btn--s" type="button" role="switch" id="spawnComputerUse" aria-label="Computer use" title="Computer use" aria-checked="false" data-icon="monitor"></button>
           <button class="oc-btn oc-btn--standard oc-btn--s" type="button" role="switch" id="spawnBrowserUse" aria-label="Browser" title="Browser" aria-checked="false" data-icon="browser"></button>
-          <button class="oc-btn oc-btn--standard oc-btn--s" type="button" role="switch" id="spawnFileIo" aria-label="Efficient file reads and edits" title="Efficient file reads and edits" aria-checked="false" data-icon="edit" hidden></button>
         </div>
         <div id="spawnComputerMenu" class="spawn-browser-menu" popover aria-label="Computer use" role="group"></div>
         <div id="spawnBrowserMenu" class="spawn-browser-menu" popover aria-label="Browser" role="group">
@@ -13302,8 +13313,6 @@ const spawnHarnessBar=document.getElementById('spawnHarnessBar');
 const spawnTools=document.getElementById('spawnTools');
 const spawnComputerUse=document.getElementById('spawnComputerUse');
 const spawnBrowserUse=document.getElementById('spawnBrowserUse');
-const spawnFileIo=document.getElementById('spawnFileIo');
-spawnFileIo.onclick=()=>spawnFileIo.setAttribute('aria-checked',String(spawnFileIo.getAttribute('aria-checked')!=='true'));
 const spawnComputerMenu=document.getElementById('spawnComputerMenu');
 const spawnBrowserMenu=document.getElementById('spawnBrowserMenu');
 const spawnComputerLabels={off:'Off',view:'View',control:'Control'};
@@ -13679,6 +13688,25 @@ const ncName=document.getElementById('ncName');
 const ncAdjWrap=document.getElementById('ncAdjWrap');
 let spawnCatalogSignature=null;
 let spawnChooseAgain=false;
+const EFFICIENT_FILE_IO_KEY='oc-settings-efficient-file-io';
+const efficientFileIo=document.getElementById('efficientFileIo');
+const settingsPopover=document.getElementById('settingsPopover');
+function supportsEfficientFileIo(catalog){
+  return catalog?.api>=75&&catalog.supports_efficient_file_io===true&&catalog.runtime_mode!=='fresh';
+}
+function syncEfficientFileIo(){
+  try{efficientFileIo.checked=localStorage.getItem(EFFICIENT_FILE_IO_KEY)==='1';}catch(_){}
+}
+syncEfficientFileIo();
+efficientFileIo.addEventListener('change',()=>{
+  try{localStorage.setItem(EFFICIENT_FILE_IO_KEY,efficientFileIo.checked?'1':'0');}catch(_){}
+});
+document.addEventListener('oc:prefs-changed',event=>{
+  if(!event.detail?.keys||event.detail.keys.includes(EFFICIENT_FILE_IO_KEY))syncEfficientFileIo();
+});
+window.addEventListener('storage',event=>{
+  if(event.key===EFFICIENT_FILE_IO_KEY||event.key===null)syncEfficientFileIo();
+});
 const spawnCatalogLoader=SpawnCatalogLoader.create({
   isOpen:()=>spawnOverlay.classList.contains('on'),
   fetchCatalog:async signal=>{
@@ -13688,6 +13716,8 @@ const spawnCatalogLoader=SpawnCatalogLoader.create({
     return {catalog:await r.json(),stale:state==='stale',checking:state==='checking'};
   },
   onState:({catalog,status})=>{
+    efficientFileIo.disabled=!supportsEfficientFileIo(catalog);
+    if(settingsPopover.matches(':popover-open')&&!spawnOverlay.classList.contains('on'))return;
     if(typeof spawnRemoteMode==='function'&&spawnRemoteMode())return;
     const data=catalog||{providers:[],dirs:[],naming:{adjectives:[],scientists:[],taken:[]}};
     spawnCatalog={...data,stale:status==='stale',loading:status==='loading',unavailable:status==='unavailable'};
@@ -13706,6 +13736,9 @@ const spawnCatalogLoader=SpawnCatalogLoader.create({
 function loadSpawnCatalog(){
   return spawnCatalogLoader.refresh();
 }
+settingsPopover.addEventListener('toggle',event=>{
+  if(event.newState==='open')loadSpawnCatalog();
+});
 spawnBrowserSettings.onclick=()=>{
   if(spawnFormIsBusy())return;
   closeSpawnModal();
@@ -14226,10 +14259,8 @@ function renderSpawnTools(){
   const relayed=providerById(selProvider)?.relayed===true;
   const managedScreen=spawnUsesManagedScreen();
   const standard=['claude-code','codex','dsh','hermes'].includes(harness);
-  const fileIoSupported=spawnCatalog?.api>=75&&spawnCatalog.supports_efficient_file_io===true;
-  spawnFileIo.hidden=!fileIoSupported||!(standard||antigravity);
   spawnTools.hidden=spawnCatalog?.runtime_mode==='fresh'||
-    (!modes&&!(antigravity&&computerModes)&&!standard&&spawnFileIo.hidden);
+    (!modes&&!(antigravity&&computerModes)&&!standard);
   spawnComputerUse.hidden=antigravity&&!computerModes;
   spawnBrowserUse.hidden=antigravity&&!modes;
   const route=selProvider&&harness?JSON.stringify([selProvider,harness,managedScreen,relayed]):null;
@@ -14260,14 +14291,14 @@ function renderSpawnTools(){
   spawnBrowserUse.setAttribute('aria-checked',String(spawnBrowserMode==='personal'));
 }
 function spawnToolOptions(){
-  if(spawnCatalog?.runtime_mode==='fresh'||spawnTools.hidden)return {};
+  const efficient=supportsEfficientFileIo(spawnCatalog)&&efficientFileIo.checked;
+  const fileIo=efficient?{efficient_file_io:true}:{};
+  if(spawnTools.hidden||spawnCatalog?.runtime_mode==='fresh')return efficient?{tools:fileIo}:{};
   const harness=SpawnPicker.harnessKey(selHarness);
   const native=harness==='dsh'||harness==='hermes';
   const computer=!spawnComputerUse.hidden&&spawnComputerUse.getAttribute('aria-checked')==='true';
   const managedScreen=spawnUsesManagedScreen();
   const modes=spawnBrowserModes(),computerModes=spawnComputerModes();
-  const fileIo=spawnCatalog?.api>=75&&spawnCatalog.supports_efficient_file_io===true&&!spawnFileIo.hidden
-    ?{efficient_file_io:spawnFileIo.getAttribute('aria-checked')==='true'}:{};
   let screen={};
   if(!computerModes&&managedScreen&&computer&&spawnCatalog.computer_use===true){
     screen={screen:{server:'orrery-screen',access:'operate'}};
@@ -14978,7 +15009,6 @@ function prepareSpawnForm(raw,task=''){
   }:null;
   spawnShownDraft=draft&&typeof draft==='object'&&!Array.isArray(draft)?raw:null;
   spawnForm.reset();
-  spawnFileIo.setAttribute('aria-checked','false');
   spawnTask.value=spawnDraftText(draft?.task,task).slice(0,spawnTask.maxLength);
   spawnRole.value=spawnDraftText(draft?.role).slice(0,spawnRole.maxLength);
   spawnAdjective.value=spawnDraftText(draft?.adjective).slice(0,spawnAdjective.maxLength);
