@@ -8385,7 +8385,7 @@ function configureReaderAgentButton(button,name,options){
     if(button.dataset.agentName!==name)button.dataset.agentName=name;
     if(button.dataset.peerRemote!=='1')button.dataset.peerRemote='1';
     if(remoteAgent.party_key&&button.dataset.partyKey!==remoteAgent.party_key)button.dataset.partyKey=remoteAgent.party_key;
-    const label=options?.formatLabel?.(false)??(name+' · Open pane');
+    const label=name+' · Open pane';
     const nextTitle=[label,button.dataset.delivery].filter(Boolean).join(' · ');
     if(button.title!==nextTitle)button.title=nextTitle;
     if(button.ariaLabel!==label)button.ariaLabel=label;
@@ -8417,11 +8417,10 @@ function configureReaderAgentButton(button,name,options){
   const nextDisabled=!known||!enabled;
   if(button.disabled!==nextDisabled)button.disabled=nextDisabled;
   if(button.dataset.agentName!==name)button.dataset.agentName=name;
-  const customLabel=options?.formatLabel?.(nextDisabled);
-  const label=customLabel??(nextDisabled?name:'Open '+name+' Reader');
+  const label=nextDisabled?name:'Open '+name+' Reader';
   const nextTitle=[label,button.dataset.delivery].filter(Boolean).join(' · ');
   if(button.title!==nextTitle)button.title=nextTitle;
-  if(nextDisabled&&customLabel==null){
+  if(nextDisabled){
     if(button.hasAttribute('aria-label'))button.removeAttribute('aria-label');
   }else if(button.ariaLabel!==label)button.ariaLabel=label;
   if(button._remoteAgentClickBound||!button.onclick){
