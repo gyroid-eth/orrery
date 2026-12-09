@@ -36,7 +36,7 @@ runtime の Linux 依存と認証・Mail・終了/resume は受け入れ前で�
 
 ### Secret Service の鍵が見つからないとき（WSL）
 
-内部 reader は `/usr/bin/secret-tool lookup` が失敗すると、値を読まずに項目の有無を確かめます。参照に一致する項目が無いと確かめたときは `credential_item_missing`、鍵束が locked のときは `credential_keyring_locked`、それ以外で取得できないときは `credential_unavailable` です。確かめられなかった失敗を「項目なし」とは扱いません。理由ごとの対処は [troubleshooting](telemetry-troubleshooting.md#linux--wsl-で鍵が読めず子が起動しない) にあります。
+内部 reader は `/usr/bin/secret-tool lookup` が失敗すると、値を読まずに項目の有無を確かめます。参照に一致する項目が無いと確かめたときは `credential_item_missing`、lookup が時間内に終わらないときは `credential_timeout`、それ以外で取得できないときは `credential_unavailable` です。reader には locked 専用の結果がありません。locked の鍵束（`credential_keyring_locked`）を区別するのは、子を起動する前の検査だけです。確かめられなかった失敗を「項目なし」とは扱いません。理由ごとの対処は [troubleshooting](telemetry-troubleshooting.md#linux--wsl-で鍵が読めず子が起動しない) にあります。
 
 `secret-tool store` で `--collection` を省略すると、Secret Service の default alias が使われます。default alias が `/` の環境では、保存先の永続 collection が無く、結果は service の実装に依存します（保存が失敗する、collection の作成を求められる、残らない場所に入るなど）。次のコマンドで確認できます。
 

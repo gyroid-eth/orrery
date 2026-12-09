@@ -41,7 +41,7 @@ Windows bridging, a public login CLI and automatic configuration migration are o
 
 ### When the Secret Service cannot find the key (WSL)
 
-When `/usr/bin/secret-tool lookup` fails, the internal reader checks whether the item exists without reading its value. It reports `credential_item_missing` when it confirmed that no item matches the reference, `credential_keyring_locked` when the keyring is locked, and `credential_unavailable` for any other failed lookup. A failure that could not be checked is never reported as a missing item. See [troubleshooting](telemetry-troubleshooting.md#a-child-does-not-start-because-the-key-cannot-be-read-linux--wsl) for what to do in each case.
+When `/usr/bin/secret-tool lookup` fails, the internal reader checks whether the item exists without reading its value. It reports `credential_item_missing` when it confirmed that no item matches the reference, `credential_timeout` when the lookup does not finish in time, and `credential_unavailable` for any other failed lookup. The reader has no result of its own for a locked keyring. Only the check before a child starts tells a locked keyring apart (`credential_keyring_locked`). A failure that could not be checked is never reported as a missing item. See [troubleshooting](telemetry-troubleshooting.md#a-child-does-not-start-because-the-key-cannot-be-read-linux--wsl) for what to do in each case.
 
 `secret-tool store` without `--collection` uses the Secret Service default alias. If the default alias is `/`, the environment has no persistent default collection, and the result depends on the service implementation (for example, the save can fail, the service can ask to create a collection, or the item can go somewhere that does not persist). Check it with:
 

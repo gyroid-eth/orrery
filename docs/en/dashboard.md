@@ -113,7 +113,7 @@ In NETWORK, nodes waiting on a human are always drawn on top, marked with `?` fo
 
 Neither progresses until cleared. The process remains alive, so it remains counted as running. This is why header counts and node states must be read separately.
 
-A child whose last turn ended at the output limit or with an API error, and that has sent no Mail since, shows as `stalled` instead of `wait`. Hover over its node to see `! stalled` and the reason. It is not waiting for a human answer, so NEED YOU does not count it. The parent gets one Mail that suggests sending the child a Mail asking it to continue. The same stop is not reported again; if the child runs and stops again, one new Mail is sent.
+A child whose last turn ended at the output limit or with an API error, and that has received no new instruction by Mail since, shows as `stalled` instead of `wait`. Mail the child sends does not count. Hover over its node to see `! stalled` and the reason. It is not waiting for a human answer, so NEED YOU does not count it. The parent gets one Mail that suggests sending the child a Mail asking it to continue. The same stop is not reported again; if the child runs and stops again, one new Mail is sent.
 
 ### Opening the corresponding terminal
 

@@ -611,13 +611,15 @@ tmux set-environment -g -u NO_COLOR
 
 ## Linux / WSL で鍵が読めず、子が起動しない
 
-dsh・Hermes の子と、DeepSeek・OpenCode Go の残高は、Secret Service（Linux の鍵束）からキーを読みます。読めない理由は次の 3 つに分けて出ます。キーの値は表示しません。
+dsh・Hermes の子と、DeepSeek・OpenCode Go の残高は、Secret Service（Linux の鍵束）からキーを読みます。子の起動では、読めない理由を次の 3 つに分けて出します。キーの値は表示しません。
 
 | 理由 | 意味 | 対処 |
 | --- | --- | --- |
 | `credential_item_missing` | 参照に一致する項目が鍵束に無いと確かめた | キーを保存してから起動し直す。default collection が無い環境では警告が出るので、`secret-tool store` の `--collection` に collection の object path を渡す（[保存の手順](wsl-keyring.md)） |
 | `credential_keyring_locked` | 項目はあるが、鍵束が locked | 鍵束を unlock してから起動し直す |
 | `credential_unavailable` | 照会できなかった（D-Bus に届かない、値が読めないなど） | Secret Service が動いているか、dashboard が同じユーザーの D-Bus session を使っているか |
+
+locked を区別するのは、子を起動する前の検査だけです。lookup が失敗したときの内部 reader と残高の worker には locked 専用の結果がありません。reader は、lookup が時間内に終わらないときに `credential_timeout` も返します。
 
 確かめられなかった失敗を「項目なし」とは扱いません。起動に失敗した画面の `The keyring has no item for this connection.` も、項目が無いと確かめたときだけ出ます。残高の欄も、鍵が無いときと認証に失敗したときを分けて表示します。
 

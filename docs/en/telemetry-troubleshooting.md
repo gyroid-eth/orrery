@@ -602,13 +602,15 @@ tmux set-environment -g -u NO_COLOR
 
 ## A child does not start because the key cannot be read (Linux / WSL)
 
-dsh and Hermes children, and the DeepSeek and OpenCode Go balances, read their key from the Secret Service (the Linux keyring). When the key cannot be read, the reason is one of these three. The key value is never shown.
+dsh and Hermes children, and the DeepSeek and OpenCode Go balances, read their key from the Secret Service (the Linux keyring). When a child launch cannot read the key, the reason is one of these three. The key value is never shown.
 
 | Reason | Meaning | What to do |
 | --- | --- | --- |
 | `credential_item_missing` | The keyring was checked and has no item matching the reference | Save the key and launch again. Where there is no default collection, a warning appears: pass the collection's object path to `--collection` of `secret-tool store` ([saving steps](wsl-keyring.md)) |
 | `credential_keyring_locked` | The item exists, but the keyring is locked | Unlock the keyring and launch again |
 | `credential_unavailable` | The lookup failed (D-Bus unreachable, value unreadable, and so on) | Check that the Secret Service runs and that the dashboard uses the same user's D-Bus session |
+
+Only the check before a child starts tells a locked keyring apart. The internal reader, after a failed lookup, and the balance workers have no result of their own for a locked keyring. The reader also returns `credential_timeout` when the lookup does not finish in time.
 
 A failure that could not be checked is never reported as a missing item. The launch failure text `The keyring has no item for this connection.` also appears only after the item was checked and found missing. The balance also shows a missing key and a failed sign-in separately.
 
