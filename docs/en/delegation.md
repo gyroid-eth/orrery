@@ -38,6 +38,23 @@ The former is enough for a short investigation. The latter is necessary when **p
 | Progress visibility | Unknown until it finishes | Intermediate progress can be watched in its pane. A monitoring loop can run |
 | Best suited for | Short investigations, searches, and one-off decisions | Long implementations, parallel work, and work whose progress people need to see |
 
+## Start a top-level orchestrator and its children
+
+Claude Code, Codex CLI, dsh, Hermes and Antigravity CLI can each run as a top-level orchestrator with no parent and start children.
+
+1. In ORRERY, open **[+ NEW AGENT](usage.md#new-agent)**, choose a Model and Harness, set the working folder and task, and launch. ORRERY's NEW AGENT launches without a parent. Antigravity can launch without a parent on macOS and Linux.
+2. To let the agent use a browser, choose one in **Browser** on the same screen. On macOS, **Computer use** also gives it screen tools ([Computer use](computer-use.md#new-agent)).
+3. Ask the agent for the work you want children to do. It starts children with the `delegate` skill and receives their reports over ORRERY Mail.
+
+| Parent harness | Invoke the skill | How it starts children |
+| --- | --- | --- |
+| Claude Code | `/delegate` | Claude and Codex children through the skill's procedure. DeepSeek, Local, OpenCode Go and Antigravity children through the Dashboard's `POST /api/spawn` |
+| Codex CLI | `$delegate` (or select it with `/skills`) | Same as Claude Code |
+| dsh | `/delegate` | Every child through the Dashboard's `POST /api/spawn` |
+| Hermes | `/delegate` | Same as dsh |
+
+For Antigravity CLI, the installer places `delegate` at `~/.gemini/config/skills/delegate`. An Antigravity parent, like dsh and Hermes, starts every child through the Dashboard's `POST /api/spawn` ([Dashboard API](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.md#post-apispawn)). A dsh, Hermes or Antigravity parent ends its turn while it waits for a child's report and continues when the ORRERY Mail notification arrives. It does not wait with `agentstack-await-reply` or cron.
+
 ## How to tell them apart
 
 The most reliable method is to **look at the dashboard**. A built-in subagent does not register with ORRERY Mail, so it does not appear as a node. It is not merely missing a line: **it does not exist there**.
