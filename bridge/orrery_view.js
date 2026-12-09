@@ -1451,12 +1451,13 @@ function syncTelemetryPhysicsPanel({forceValues=false}={}){
   const params=panelPhysicsParameters();
   if(!params.length){
     delete host.dataset.schemaKey;
-    host.hidden=true;
-    host.replaceChildren();
+    if(!host.hidden)host.hidden=true;
+    if(host.firstChild)host.replaceChildren();
     if(!window.OrreryNetworkCore)void ensureTelemetryCore();
     return;
   }
-  host.hidden=miniMode!=='telemetry';
+  const hidden=miniMode!=='telemetry';
+  if(host.hidden!==hidden)host.hidden=hidden;
   const values=panelCurrentPhysicsValues(params);
   const multi=panelHasMultipleMachines();
   const schemaKey=JSON.stringify(params.map(p=>[p.key,p.label,p.min,p.max,p.step,p.multiMachine,p.unit||'']));
@@ -1465,20 +1466,19 @@ function syncTelemetryPhysicsPanel({forceValues=false}={}){
       const row=host.querySelector(`.telemetry-physics-param[data-param-key="${CSS.escape(p.key)}"]`);
       if(!row)continue;
       if(p.multiMachine){
-        row.dataset.multimachineParam='1';
-        row.hidden=!multi;
-      }else{
+        if(row.dataset.multimachineParam!=='1')row.dataset.multimachineParam='1';
+      }else if(row.dataset.multimachineParam!==undefined){
         delete row.dataset.multimachineParam;
-        row.hidden=false;
       }
+      const rowHidden=Boolean(p.multiMachine&&!multi);
+      if(row.hidden!==rowHidden)row.hidden=rowHidden;
       const input=row.querySelector('input[type="range"]');
+      if(!forceValues&&document.activeElement===input)continue;
       const output=row.querySelector('output');
-      if(input&&(forceValues||document.activeElement!==input)){
-        input.value=String(values[p.key]);
-      }
-      if(output&&(forceValues||document.activeElement!==input)){
-        output.textContent=panelFormatPhysicsValue(p,values[p.key]);
-      }
+      const value=String(values[p.key]);
+      if(input&&input.value!==value)input.value=value;
+      const label=panelFormatPhysicsValue(p,values[p.key]);
+      if(output&&output.textContent!==label)output.textContent=label;
     }
     return;
   }
