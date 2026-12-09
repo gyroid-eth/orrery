@@ -1774,7 +1774,6 @@
   @keyframes spin{to{transform:rotate(360deg)}}
   @keyframes breathe{0%,100%{opacity:1}50%{opacity:.4}}
   html.page-hidden *,html.page-hidden *::before,html.page-hidden *::after,
-  html.page-unfocused *,html.page-unfocused *::before,html.page-unfocused *::after,
   html.page-typing *,html.page-typing *::before,html.page-typing *::after{animation-play-state:paused !important}
   @keyframes bulkarm{0%,100%{box-shadow:0 0 0 0 rgb(var(--theme-accent-rgb) / .08)}50%{box-shadow:0 0 0 4px rgb(var(--theme-accent-rgb) / .18)}}
   /* ── pane windows: a session out of the cockpit ── */
@@ -2549,6 +2548,18 @@
       <div class="settings-help">Effort levels for local and OpenCode Go models. Edit the JSON and save; only these four keys of the connection change. Models that are not listed send no effort and show no slider.</div>
       <div id="connectionsEditor" class="connections-editor"><div class="settings-help">Loading connections…</div></div>
     </section>
+    <section data-settings-block="experimental" data-settings-label="Experimental" aria-labelledby="experimentalSettingsTitle">
+      <div class="settings-section-title" id="experimentalSettingsTitle">Experimental</div>
+      <div class="settings-row">
+        <label class="settings-toggle-row" for="efficientFileIo">
+          <span class="settings-toggle-copy">
+            <span class="settings-row-name" id="efficientFileIoLabel">Efficient file reads and edits</span>
+            <span class="settings-help" id="efficientFileIoHelp">New agents batch reads and reserve files before scripted edits. Unverified.</span>
+          </span>
+          <span class="settings-switch"><input id="efficientFileIo" type="checkbox" role="switch" aria-labelledby="efficientFileIoLabel" aria-describedby="efficientFileIoHelp" disabled></span>
+        </label>
+      </div>
+    </section>
       </div>
       <div class="settings-empty" id="settingsFindEmpty" hidden>No setting matches that search.</div>
     </div>
@@ -2634,7 +2645,6 @@
         <div class="spawn-tools" id="spawnTools" role="group" aria-label="Agent tools" hidden>
           <button class="oc-btn oc-btn--standard oc-btn--s" type="button" role="switch" id="spawnComputerUse" aria-label="Computer use" title="Computer use" aria-checked="false" data-icon="monitor"></button>
           <button class="oc-btn oc-btn--standard oc-btn--s" type="button" role="switch" id="spawnBrowserUse" aria-label="Browser" title="Browser" aria-checked="false" data-icon="browser"></button>
-          <button class="oc-btn oc-btn--standard oc-btn--s" type="button" role="switch" id="spawnFileIo" aria-label="Efficient file reads and edits" title="Efficient file reads and edits" aria-checked="false" data-icon="edit" hidden></button>
         </div>
         <div id="spawnComputerMenu" class="spawn-browser-menu" popover aria-label="Computer use" role="group"></div>
         <div id="spawnBrowserMenu" class="spawn-browser-menu" popover aria-label="Browser" role="group">
@@ -13386,8 +13396,6 @@ const spawnHarnessBar=document.getElementById('spawnHarnessBar');
 const spawnTools=document.getElementById('spawnTools');
 const spawnComputerUse=document.getElementById('spawnComputerUse');
 const spawnBrowserUse=document.getElementById('spawnBrowserUse');
-const spawnFileIo=document.getElementById('spawnFileIo');
-spawnFileIo.onclick=()=>spawnFileIo.setAttribute('aria-checked',String(spawnFileIo.getAttribute('aria-checked')!=='true'));
 const spawnComputerMenu=document.getElementById('spawnComputerMenu');
 const spawnBrowserMenu=document.getElementById('spawnBrowserMenu');
 const spawnComputerLabels={off:'Off',view:'View',control:'Control'};
@@ -13763,6 +13771,25 @@ const ncName=document.getElementById('ncName');
 const ncAdjWrap=document.getElementById('ncAdjWrap');
 let spawnCatalogSignature=null;
 let spawnChooseAgain=false;
+const EFFICIENT_FILE_IO_KEY='oc-settings-efficient-file-io';
+const efficientFileIo=document.getElementById('efficientFileIo');
+const settingsPopover=document.getElementById('settingsPopover');
+function supportsEfficientFileIo(catalog){
+  return catalog?.api>=75&&catalog.supports_efficient_file_io===true&&catalog.runtime_mode!=='fresh';
+}
+function syncEfficientFileIo(){
+  try{efficientFileIo.checked=localStorage.getItem(EFFICIENT_FILE_IO_KEY)==='1';}catch(_){}
+}
+syncEfficientFileIo();
+efficientFileIo.addEventListener('change',()=>{
+  try{localStorage.setItem(EFFICIENT_FILE_IO_KEY,efficientFileIo.checked?'1':'0');}catch(_){}
+});
+document.addEventListener('oc:prefs-changed',event=>{
+  if(!event.detail?.keys||event.detail.keys.includes(EFFICIENT_FILE_IO_KEY))syncEfficientFileIo();
+});
+window.addEventListener('storage',event=>{
+  if(event.key===EFFICIENT_FILE_IO_KEY||event.key===null)syncEfficientFileIo();
+});
 const spawnCatalogLoader=SpawnCatalogLoader.create({
   isOpen:()=>spawnOverlay.classList.contains('on'),
   fetchCatalog:async signal=>{
@@ -13772,6 +13799,8 @@ const spawnCatalogLoader=SpawnCatalogLoader.create({
     return {catalog:await r.json(),stale:state==='stale',checking:state==='checking'};
   },
   onState:({catalog,status})=>{
+    efficientFileIo.disabled=!supportsEfficientFileIo(catalog);
+    if(settingsPopover.matches(':popover-open')&&!spawnOverlay.classList.contains('on'))return;
     if(typeof spawnRemoteMode==='function'&&spawnRemoteMode())return;
     const data=catalog||{providers:[],dirs:[],naming:{adjectives:[],scientists:[],taken:[]}};
     spawnCatalog={...data,stale:status==='stale',loading:status==='loading',unavailable:status==='unavailable'};
@@ -13790,6 +13819,9 @@ const spawnCatalogLoader=SpawnCatalogLoader.create({
 function loadSpawnCatalog(){
   return spawnCatalogLoader.refresh();
 }
+settingsPopover.addEventListener('toggle',event=>{
+  if(event.newState==='open')loadSpawnCatalog();
+});
 spawnBrowserSettings.onclick=()=>{
   if(spawnFormIsBusy())return;
   closeSpawnModal();
@@ -14309,10 +14341,8 @@ function renderSpawnTools(){
   const relayed=providerById(selProvider)?.relayed===true;
   const managedScreen=spawnUsesManagedScreen();
   const standard=['claude-code','codex','dsh','hermes'].includes(harness);
-  const fileIoSupported=spawnCatalog?.api>=75&&spawnCatalog.supports_efficient_file_io===true;
-  spawnFileIo.hidden=!fileIoSupported||!(standard||antigravity);
   spawnTools.hidden=spawnCatalog?.runtime_mode==='fresh'||
-    (!modes&&!computerModes&&!standard&&spawnFileIo.hidden);
+    (!modes&&!computerModes&&!standard);
   spawnComputerUse.hidden=!standard&&!computerModes;
   spawnBrowserUse.hidden=!standard&&!modes;
   const route=selProvider&&harness?JSON.stringify([selProvider,harness,managedScreen,relayed]):null;
@@ -14343,14 +14373,14 @@ function renderSpawnTools(){
   spawnBrowserUse.setAttribute('aria-checked',String(spawnBrowserMode==='personal'));
 }
 function spawnToolOptions(){
-  if(spawnCatalog?.runtime_mode==='fresh'||spawnTools.hidden)return {};
+  const fileIoSupported=supportsEfficientFileIo(spawnCatalog);
+  const fileIo=fileIoSupported?{efficient_file_io:efficientFileIo.checked}:{};
+  if(spawnTools.hidden||spawnCatalog?.runtime_mode==='fresh')return fileIoSupported?{tools:fileIo}:{};
   const harness=SpawnPicker.harnessKey(selHarness);
   const native=harness==='dsh'||harness==='hermes';
   const computer=!spawnComputerUse.hidden&&spawnComputerUse.getAttribute('aria-checked')==='true';
   const managedScreen=spawnUsesManagedScreen();
   const modes=spawnBrowserModes(),computerModes=spawnComputerModes();
-  const fileIo=spawnCatalog?.api>=75&&spawnCatalog.supports_efficient_file_io===true&&!spawnFileIo.hidden
-    ?{efficient_file_io:spawnFileIo.getAttribute('aria-checked')==='true'}:{};
   let screen={};
   if(!computerModes&&managedScreen&&computer&&spawnCatalog.computer_use===true){
     screen={screen:{server:'orrery-screen',access:'operate'}};
@@ -15062,7 +15092,6 @@ function prepareSpawnForm(raw,task=''){
   }:null;
   spawnShownDraft=draft&&typeof draft==='object'&&!Array.isArray(draft)?raw:null;
   spawnForm.reset();
-  spawnFileIo.setAttribute('aria-checked','false');
   spawnTask.value=spawnDraftText(draft?.task,task).slice(0,spawnTask.maxLength);
   spawnRole.value=spawnDraftText(draft?.role).slice(0,spawnRole.maxLength);
   spawnAdjective.value=spawnDraftText(draft?.adjective).slice(0,spawnAdjective.maxLength);
@@ -17380,13 +17409,9 @@ function kickPolls(){
   graphPoll.kick().then(agentsPoll.kick); // lineage ready before first roster paint
   mailPoll.kick();mailStallPoll.kick();peerSnapshotPoll?.kick();backendUpdatePoll?.kick();
 }
-/* A hidden or unfocused window paints nothing the user is actively looking at,
-   yet its infinite animations still cost style/compositor work on every frame:
-   `page-hidden` and `page-unfocused` (see the stylesheet) pause CSS animations,
-   and non-CSS Web Animations are paused/resumed in lockstep. */
+/* Pause CSS and non-CSS Web Animations when the page is hidden.
+   The window can still be visible after it loses focus. */
 const pausedPageWebAnims=new Set();
-let pageWindowFocused=typeof document.hasFocus==='function'?document.hasFocus():true;
-let pageMotionPaused=false;
 let pageTypingTimer=0;
 const PAGE_TYPING_MS=1000;
 // Pause CSS animations until the composer has been idle for a second.
@@ -17419,31 +17444,14 @@ function syncPageWebAnimations(pause){
     pausedPageWebAnims.clear();
   }
 }
-function syncPageHidden(focusedOverride){
-  if(typeof focusedOverride==='boolean')pageWindowFocused=focusedOverride;
-  else if(typeof document.hasFocus==='function')pageWindowFocused=document.hasFocus();
+function syncPageHidden(){
   const hidden=!!document.hidden;
-  const unfocused=!hidden&&!pageWindowFocused;
   document.documentElement.classList.toggle('page-hidden',hidden);
-  document.documentElement.classList.toggle('page-unfocused',unfocused);
-  const nextPaused=hidden||unfocused;
-  if(nextPaused!==pageMotionPaused){
-    pageMotionPaused=nextPaused;
-    syncPageWebAnimations(nextPaused);
-  }else if(nextPaused){
-    syncPageWebAnimations(true);
-  }
+  syncPageWebAnimations(hidden);
 }
 document.addEventListener('visibilitychange',()=>{syncPageHidden();if(!document.hidden)kickPolls();});
 if(typeof window!=='undefined'&&typeof window.addEventListener==='function'){
-  window.addEventListener('blur',()=>syncPageHidden(false));
-  window.addEventListener('focus',()=>syncPageHidden(true));
-  window.addEventListener('pageshow',()=>syncPageHidden());
-}
-if(typeof document.addEventListener==='function'){
-  const resumeOnUserInput=()=>{if(pageMotionPaused&&!document.hidden)syncPageHidden(true);};
-  document.addEventListener('pointerdown',resumeOnUserInput,{capture:true,passive:true});
-  document.addEventListener('keydown',resumeOnUserInput,{capture:true,passive:true});
+  window.addEventListener('pageshow',syncPageHidden);
 }
 syncPageHidden();
 kickPolls();

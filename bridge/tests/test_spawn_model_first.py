@@ -573,19 +573,65 @@ def test_fresh_spawn_omits_unsupported_tool_options(tour_browser):
 
 def test_efficient_file_edit_switch_follows_the_catalog_and_launch_payload(tour_browser):
     _, evaluate = tour_browser
-    assert evaluate('''(()=>{
+    result = evaluate('''(async()=>{
       const providers=[{id:'claude',program:'claude-code',models:[{id:'claude-fixture',default:true}]}];
-      spawnCatalog={providers};renderProviderTabs();
-      const old=[spawnFileIo.hidden,'efficient_file_io' in spawnToolOptions().tools];
-      spawnCatalog={providers,api:74,supports_efficient_file_io:true};renderProviderTabs();
-      const api74=[spawnFileIo.hidden,'efficient_file_io' in spawnToolOptions().tools];
-      spawnCatalog={providers,api:75,supports_efficient_file_io:false};renderProviderTabs();
-      const unavailable=[spawnFileIo.hidden,'efficient_file_io' in spawnToolOptions().tools];
-      spawnCatalog.supports_efficient_file_io=true;renderProviderTabs();
-      const off=[spawnFileIo.hidden,spawnToolOptions().tools.efficient_file_io];
-      spawnFileIo.click();const on=spawnToolOptions().tools.efficient_file_io;
-      spawnFileIo.click();return [old,api74,unavailable,off,on,spawnToolOptions().tools.efficient_file_io];
-    })()''') == [[True, False], [True, False], [True, False], [False, False], True, False]
+      const settings=document.getElementById('settingsPopover'), original=window.fetch, posted=[];
+      let catalog={providers,api:75,supports_efficient_file_io:true};
+      window.fetch=(input,options)=>{
+        if(input==='/telemetry/spawn-catalog')return Promise.resolve(Response.json(catalog));
+        if(input==='/telemetry/spawn'){
+          posted.push(JSON.parse(options.body));
+          return Promise.resolve(Response.json({ok:true,child_name:'FixtureOnly'}));
+        }
+        return original(input,options);
+      };
+      async function openSettings(){
+        settings.showPopover();
+        await loadSpawnCatalog();
+        return efficientFileIo.disabled;
+      }
+      async function launch(){
+        openSpawnModal({task:'Fixture task'});
+        await loadSpawnCatalog();
+        const pencil=Boolean(spawnOverlay.querySelector('#spawnFileIo,[data-icon="edit"]'));
+        chooseSpawnDir('/workspace');
+        await submitSpawn(new Event('submit',{cancelable:true}));
+        return pencil;
+      }
+      try{
+        const defaultOff=!efficientFileIo.checked;
+        const pencil=await launch();
+        const enabled=!(await openSettings());
+        efficientFileIo.click();
+        const saved=localStorage.getItem('oc-settings-efficient-file-io');
+        settings.hidePopover();
+        await launch();
+        catalog={...catalog,api:74};
+        const old=await openSettings();
+        settings.hidePopover();
+        await launch();
+        catalog={...catalog,api:75,supports_efficient_file_io:false};
+        const unsupported=await openSettings();
+        settings.hidePopover();
+        await launch();
+        catalog={...catalog,supports_efficient_file_io:true};
+        await openSettings();
+        efficientFileIo.click();
+        settings.hidePopover();
+        await launch();
+        return {defaultOff,pencil,enabled,saved,old,unsupported,posted};
+      }finally{window.fetch=original;settings.hidePopover();closeSpawnModal();}
+    })()''')
+    assert {k: v for k, v in result.items() if k != 'posted'} == {
+        'defaultOff': True, 'pencil': False, 'enabled': True, 'saved': '1',
+        'old': True, 'unsupported': True,
+    }
+    payloads = [request.get('tools', {}) for request in result['posted']]
+    assert len(payloads) == 5
+    assert payloads[0]['efficient_file_io'] is False
+    assert payloads[1]['efficient_file_io'] is True
+    assert all('efficient_file_io' not in payloads[i] for i in (2, 3))
+    assert payloads[4]['efficient_file_io'] is False
 
 
 def test_gemini_mark_only_appears_when_catalog_offers_antigravity(tour_browser):

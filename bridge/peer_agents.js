@@ -112,6 +112,10 @@
     '  width:14px;height:14px;color:var(--amber,#d9a441);',
     '}',
     '.peer-machine-issue svg,.peer-issue-icon svg{width:13px;height:13px;display:block;}',
+    '.medal > .peer-issue-icon{',
+    '  position:absolute;inset-block-start:-3px;inset-inline-start:-3px;z-index:4;',
+    '  border-radius:50%;background:var(--panel,#171b22);',
+    '}',
     '.peer-machine-counts{',
     '  display:inline-flex;align-items:center;gap:4px;flex:none;margin-left:2px;',
     '  font-family:var(--rail-sans,system-ui,sans-serif);',
@@ -1370,7 +1374,17 @@
     }
     medal.appendChild(badge);
 
-    // Body matching local agent cards: name (+ optional pinned machine badge & issue icon), role, model + context bar
+    // Keep the warning on the portrait so it never takes space from the name.
+    var issue = agent.machineOffline
+      ? { key: 'offline', label: 'Machine offline' }
+      : agent.addressStatus === 'expired'
+        ? { key: 'expired', label: 'Address expired' }
+        : agent.directoryStale
+          ? { key: 'stale', label: 'Directory listing is stale' }
+          : null;
+    if(issue)medal.appendChild(createAlertIcon(doc, 'peer-issue-icon', 'data-peer-issue', issue.key, issue.label));
+
+    // Body matching local agent cards: name (+ optional pinned machine badge), role, model + context bar
     var body = el(doc, 'div', 'cbody');
     var crow = el(doc, 'div', 'crow1');
     var nameEl = el(doc, 'span', 'cname', displayName);
@@ -1413,14 +1427,6 @@
       crow.appendChild(createPinnedMachineBadge(doc, agent));
     }
     crow.appendChild(copyNameButton(doc, agent));
-
-    if(agent.machineOffline){
-      crow.appendChild(createAlertIcon(doc, 'peer-issue-icon', 'data-peer-issue', 'offline', 'Machine offline'));
-    }else if(agent.addressStatus === 'expired'){
-      crow.appendChild(createAlertIcon(doc, 'peer-issue-icon', 'data-peer-issue', 'expired', 'Address expired'));
-    }else if(agent.directoryStale){
-      crow.appendChild(createAlertIcon(doc, 'peer-issue-icon', 'data-peer-issue', 'stale', 'Directory listing is stale'));
-    }
     body.appendChild(crow);
 
     if(agent.role){
@@ -1589,11 +1595,16 @@
     setAttr(nameEl, 'title', displayMachine);
     headerBtn.appendChild(nameEl);
 
-    if(group.machineOffline){
-      headerBtn.appendChild(createAlertIcon(doc, 'peer-machine-issue', 'data-peer-machine-issue', 'offline', 'Machine offline'));
-    }else if(group.directoryStale){
-      headerBtn.appendChild(createAlertIcon(doc, 'peer-machine-issue', 'data-peer-machine-issue', 'stale', 'Directory listing is stale'));
-    }
+    var machineIssue = group.machineOffline
+      ? { key: 'offline', label: 'Machine offline' }
+      : group.directoryStale
+        ? { key: 'stale', label: 'Directory listing is stale' }
+        : null;
+    // Reserve the header indicator's width too, so the counts/chevron do not
+    // shift when a machine flips stale and back.
+    headerBtn.appendChild(machineIssue
+      ? createAlertIcon(doc, 'peer-machine-issue', 'data-peer-machine-issue', machineIssue.key, machineIssue.label)
+      : el(doc, 'span', 'peer-machine-issue'));
 
     var countsEl = el(doc, 'span', 'peer-machine-counts');
     if(group.workingCount > 0){
