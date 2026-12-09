@@ -21,6 +21,8 @@
   let supported;
   let timer;
   let refreshing = false;
+  let lastHeaderReading = null;
+  let failedRefreshes = 0;
   let confirming = null;
   let closing = false;
 
@@ -61,18 +63,18 @@
     return Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm';
   }
 
-  function metric(label, value, percent, saturated = false) {
+  function metric(label, value, percent, saturated = false, detail = '') {
     const width = Math.max(0, Math.min(100, percent || 0));
-    return `<div class="machine-resources-metric">
+    return `<div class="machine-resources-metric"${detail ? ` title="${esc(detail)}"` : ''}>
       <span>${label}</span>
       <span aria-hidden="true" class="machine-resources-meter"${saturated ? ' data-saturated' : ''}><i style="width:${width}%"></i></span>
       <span>${value}</span>
     </div>`;
   }
 
-  function freeSpace(label, free, total) {
+  function freeSpace(label, free, total, detail) {
     const percent = Number.isFinite(free) && total > 0 ? 100 * (1 - free / total) : 0;
-    return metric(label, Number.isFinite(free) ? bytes(free) + ' free' : '—', percent);
+    return metric(label, Number.isFinite(free) ? bytes(free) + ' free' : '—', percent, false, detail);
   }
 
   function usedFraction(used, total) {
@@ -85,20 +87,30 @@
     return usedFraction(total - available, total);
   }
 
+  const diskMeter = {
+    name: 'Disk', letter: 'D', detail: '/tmp filesystem',
+    fraction: pressure => spaceFraction(pressure.tmp_free_bytes, pressure.tmp_total_bytes),
+  };
+  const tempMeter = { name: 'Temp', letter: 'T', detail: '/tmp in memory (tmpfs)' };
+  function tmpMeter(pressure) {
+    return pressure.tmp_in_memory === true ? tempMeter : diskMeter;
+  }
+
   const resourceMeters = [
     { name: 'CPU', letter: 'C', detail: 'load per core', fraction: pressure => usedFraction(pressure.load1, pressure.cores) },
     { name: 'Memory', letter: 'M', fraction: pressure => spaceFraction(pressure.memory_available_bytes, pressure.memory_total_bytes) },
-    { name: 'Disk', letter: 'D', detail: '/tmp filesystem', fraction: pressure => spaceFraction(pressure.tmp_free_bytes, pressure.tmp_total_bytes) },
+    diskMeter,
   ];
 
   function busiestResource(ready) {
     let busiest = null;
-    // Visit metrics in priority order so equal ratios keep CPU, Memory, then Disk.
+    // Visit metrics in priority order so equal ratios keep CPU, Memory, then /tmp.
     for (const meter of resourceMeters) {
       for (const machine of ready) {
-        const fraction = meter.fraction(machine.snapshot.pressure);
+        const pressure = machine.snapshot.pressure;
+        const fraction = meter.fraction(pressure);
         if (fraction !== null && (!busiest || fraction > busiest.fraction)) {
-          busiest = { meter, machine, fraction };
+          busiest = { meter: meter === diskMeter ? tmpMeter(pressure) : meter, machine, fraction };
         }
       }
     }
@@ -143,11 +155,12 @@
       const cores = Number.isFinite(p.cores) ? ' · ' + p.cores + ' cores' : '';
       const gpuPercent = p.gpu_utilization_percent;
       const hasGpu = Number.isInteger(gpuPercent) && gpuPercent >= 0 && gpuPercent <= 100;
+      const tmp = tmpMeter(p);
       content = `<div class="machine-resources-pressure">
         ${metric('CPU', load + cores, p.load_per_core * 50, p.load_per_core > 1)}
         ${hasGpu ? metric('GPU', gpuPercent + '%', gpuPercent) : ''}
         ${freeSpace('Memory', p.memory_available_bytes, p.memory_total_bytes)}
-        ${freeSpace('Disk', p.tmp_free_bytes, p.tmp_total_bytes)}
+        ${freeSpace(tmp.name, p.tmp_free_bytes, p.tmp_total_bytes, tmp === tempMeter ? tmp.detail : '')}
       </div>` + (browsers.length ? `<table class="machine-resources-browsers" aria-label="Agent browsers on ${name}">
         <thead><tr><th scope="col">Agent</th><th scope="col">Browser</th>
           <th scope="col" class="machine-resources-number">Age</th>
@@ -177,18 +190,27 @@
     }
   }
 
-  function renderReadings() {
+  function readHeader() {
     const ready = [...machines.values()].filter(machine => machine.snapshot);
-    const saturated = ready.some(machine => machine.snapshot.saturation_reasons.length);
     const busiest = busiestResource(ready);
+    return busiest && { busiest, saturated: ready.some(machine => machine.snapshot.saturation_reasons.length) };
+  }
+
+  function renderReadings(current = readHeader()) {
+    const lastMachine = lastHeaderReading?.busiest.machine;
+    const previous = !current && lastMachine && machines.get(lastMachine.key) === lastMachine ? lastHeaderReading : null;
+    const displayed = current || previous;
+    const busiest = displayed?.busiest;
+    const saturated = displayed?.saturated;
     const percent = busiest ? busiest.fraction * 100 : null;
     const tier = saturated ? 'low' : percent === null ? 'ok' : usageTier(100 - percent);
-    trigger.dataset.reading = !busiest ? 'unavailable' : saturated ? 'saturated' : 'normal';
+    trigger.dataset.reading = previous ? 'stale' : !busiest ? 'unavailable' : saturated ? 'saturated' : 'normal';
+    headerReading.classList.toggle('stale', Boolean(previous));
     setText(letter, busiest?.meter.letter ?? '');
     const value = paintUsageHeaderPercent(headerReading, percent, tier, '');
     const detail = busiest?.meter.detail;
     const label = busiest
-      ? `${OrreryDemo.mask(busiest.machine.name)} · ${busiest.meter.name} · ${value}${detail ? ` (${detail})` : ''}`
+      ? `${OrreryDemo.mask(busiest.machine.name)} · ${busiest.meter.name} · ${value}${detail ? ` (${detail})` : ''}${previous ? ' · Last reading' : ''}`
       : 'No machine resource readings available';
     if (trigger.dataset.tip !== label) {
       setAttr(trigger, 'data-tip', label);
@@ -225,7 +247,14 @@
     } catch {
       machine.snapshot = null;
     }
-    if (enabled && machines.get(machine.key) === machine) renderReadings();
+    if (enabled && machines.get(machine.key) === machine) {
+      if (machine.snapshot) renderReadings();
+      else if (open()) renderPopover();
+    }
+  }
+
+  function refreshDelay() {
+    return open() || (failedRefreshes === 1 && lastHeaderReading) ? 5000 : 30000;
   }
 
   async function refresh() {
@@ -240,13 +269,18 @@
       trigger.hidden = false;
       syncMachines();
       await Promise.all([...machines.values()].filter(machine => machine.url).map(refreshMachine));
+      if (!enabled) return;
+      const current = readHeader();
+      failedRefreshes = current ? 0 : Math.min(2, failedRefreshes + 1);
+      if (current || failedRefreshes === 2) lastHeaderReading = current;
+      renderReadings(current);
     } catch {
       // An unanswered capability check can be retried on the closed cadence.
     } finally {
       refreshing = false;
       if (enabled && !document.hidden && supported !== false) {
         const waiting = [...machines.values()].some(machine => machine.url && machine.snapshot === undefined);
-        timer = setTimeout(refresh, waiting ? 0 : open() ? 5000 : 30000);
+        timer = setTimeout(refresh, waiting ? 0 : refreshDelay());
       }
     }
   }
@@ -261,6 +295,8 @@
     if (enabled) {
       void refresh();
     } else {
+      lastHeaderReading = null;
+      failedRefreshes = 0;
       clearTimeout(timer);
       if (open()) popover.hidePopover();
     }
@@ -296,7 +332,7 @@
       confirming = null;
       if (!closing) report('');
       clearTimeout(timer);
-      if (enabled && !document.hidden) timer = setTimeout(refresh, 30000);
+      if (enabled && !document.hidden) timer = setTimeout(refresh, refreshDelay());
     }
   });
   window.addEventListener('resize', () => { if (open()) positionPopover(); });

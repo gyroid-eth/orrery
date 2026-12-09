@@ -278,6 +278,63 @@ def test_optional_gpu_is_only_shown_in_machine_pressures(cockpit):
     assert page.js(f"({gpu_value})('fixture-peer')") == '92%'
 
 
+def test_tmpfs_uses_temp_and_disk_keeps_its_name(cockpit):
+    telemetry, page, url = cockpit
+    telemetry.peers = True
+    telemetry.pressure_overrides = {
+        "local": dict(fixture_pressure(54, 45, 75), tmp_in_memory=False),
+        "peer": dict(fixture_pressure(37, 56, 0), tmp_in_memory=True,
+                     tmp_total_bytes=32_000_000_000, tmp_free_bytes=10_200_000_000),
+    }
+    open_resources(page, url)
+    page.wait(f"document.querySelector({json.dumps(PEER_CLOSE)})", timeout=45)
+    labels = """(machine) => [...document.querySelectorAll(
+      `[data-resource-machine="${machine}"] .machine-resources-metric > :first-child`
+    )].map(label => label.textContent)"""
+    assert page.js(f"({labels})('')") == ['CPU', 'Memory', 'Disk']
+    assert page.js(f"({labels})('fixture-peer')") == ['CPU', 'Memory', 'Temp']
+    assert page.js(f"document.querySelector({json.dumps(PEER)}).textContent.includes('10.2 GB free')")
+    assert page.js(f"document.querySelector({json.dumps(PEER + ' .machine-resources-metric[title]')}).title") == (
+        '/tmp in memory (tmpfs)'
+    )
+    assert page.js(f"document.querySelector('{TRIGGER}').title") == (
+        'Fixture Cedar · Disk · 75% (/tmp filesystem)'
+    )
+
+    telemetry.pressure_overrides["local"] = dict(fixture_pressure(54, 45, 45), tmp_in_memory=False)
+    expected = 'Fixture Pine · Temp · 68% (/tmp in memory (tmpfs))'
+    page.wait(f"document.querySelector('{TRIGGER}').title === {json.dumps(expected)}", timeout=45)
+    assert page.js(f"document.querySelector('{TRIGGER}').getAttribute('aria-label')") == expected
+    assert page.js(f"document.querySelector('{TRIGGER} .machine-resources-letter').textContent") == 'T'
+
+
+def test_closed_meter_keeps_the_last_reading_through_one_retry(cockpit):
+    telemetry, page, url = cockpit
+    navigate_cockpit(page, url)
+    state = f"document.querySelector('{TRIGGER}')?.dataset.reading"
+    label = f"document.querySelector('{TRIGGER}').getAttribute('aria-label')"
+    page.wait(f"{state} === 'normal'", timeout=120)
+    first = page.js(label)
+
+    def fail_refresh():
+        telemetry.pressure_overrides = {"local": None}
+        page.js("document.dispatchEvent(new Event('visibilitychange'))")
+        page.wait(f"{state} === 'stale'", timeout=45)
+
+    fail_refresh()
+    assert page.js(label) == f"{first} · Last reading"
+    assert page.js(f"document.querySelector('{TRIGGER} b').textContent") == '60%'
+    assert page.js(f"!document.querySelector('{PANEL}').matches(':popover-open')")
+    telemetry.pressure_overrides = {"local": fixture_pressure(76, 40, 20)}
+    page.wait(f"{state} === 'normal' && {label}.includes('76%')", timeout=20)
+
+    fail_refresh()
+    assert page.js(f"document.querySelector('{TRIGGER} b').textContent") == '76%'
+    page.wait(f"{state} === 'unavailable'", timeout=20)
+    assert page.js(f"document.querySelector('{TRIGGER} b').textContent") == ''
+    assert page.js(label) == 'No machine resource readings available'
+
+
 def test_resource_meter_ranks_all_readable_machine_metrics(cockpit):
     telemetry, page, url = cockpit
     telemetry.peers = True
