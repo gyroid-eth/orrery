@@ -10,7 +10,7 @@
 
 ![ヘッダーに need you、working、waiting の件数が並ぶ](images/guides/agent-activity.png)
 
-上部の **working** は作業中、**waiting** は次の指示を待つ agent の数です。**need you** を押すと、質問や承認を待っている agent に絞れます。
+上部の **working** は作業中、**waiting** は次の指示を待つ agent の数です。**need you** を押すと、質問や承認を待っている agent に絞れます。別のコンピューターで待つ agent も数え、その機械の見出しにも件数が出ます。出力の上限や API のエラーで止まった子には `STALLED` と出ます。need you には数えず、親に Mail で知らせます。
 
 ![上部の 2 need you を押して質問や承認を待つ agent だけに絞り、Mini Graph の !・? の印を見ながら 1 体を開いて答えると need you が 1 つ減る](images/guides/need-you.gif)
 

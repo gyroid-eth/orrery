@@ -130,8 +130,12 @@ An agent whose work has stopped while it waits for an answer to a question (`?`)
 - Its tile is placed near the top of the roster (right after pinned agents)
 - `N need you` appears in the header. Click it to narrow the roster to just those agents, and click again to clear it (it clears automatically when no agent is waiting)
 - A `?` (question wait) or `!` (approval wait) is attached to the upper right of the node in the mini-orrery and the Planetarium
+- While Reader shows an approval or question card that still needs an answer, that agent counts toward need you. Once you answer and the card closes, the usual state returns
+- Agents waiting on another computer count toward need you too. That computer's heading shows its own `N need you`, and filtering opens its rows
 
 Click the tile to enter its terminal, read the question, and send your answer from the composer. Once you answer and the agent starts moving again, the blinking and `need you` disappear.
+
+A child whose last turn ended at the output limit or with an API error, and that has sent no Mail since, is `Stalled`. Its portrait ring turns amber and its tile shows `STALLED`. Hover over `STALLED` to see the reason. The parent gets one Mail about it. `Stalled` does not count toward need you.
 
 ![Use need you to filter for agents awaiting input, read a question, and reply with 1](../images/cockpit_need_you.gif)
 

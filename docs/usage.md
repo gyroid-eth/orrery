@@ -130,8 +130,12 @@ header の `working` / `waiting` は稼働中 agent の数です。
 - tile が roster の上のほうへ並ぶ（pin した agent の次）
 - header に `N need you` が出る。クリックするとその agent だけに roster を絞り、もう一度押すと解除する（待っている agent がいなくなると自動で解除）
 - mini-orrery と Planetarium の node の右上に `?`（質問待ち）か `!`（承認待ち）が付く
+- Reader に、まだ答えが要る承認や質問のカードがある間も、その agent を need you に数える。答えてカードが閉じると元の表示に戻る
+- 別のコンピューターで待つ agent も need you に数える。その機械の見出しにも `N need you` が出て、絞り込むとその機械の行が開く
 
 tile をクリックすればそのターミナルに入り、質問を読んで composer から答えを送れます。答えて agent が動き出すと、点滅と `need you` は消えます。
+
+最後の turn が出力の上限や API のエラーで終わり、そのあと Mail も送っていない子は `Stalled` です。肖像の輪が琥珀色になり、tile に `STALLED` と出ます。理由は `STALLED` に mouse を乗せると出ます。親には Mail で 1 回だけ知らせます。`Stalled` は need you に数えません。
 
 ![need you で人の入力を待つ agent に絞り、質問を開いて 1 と答える](images/cockpit_need_you.gif)
 
