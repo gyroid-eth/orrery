@@ -32,7 +32,7 @@ Cockpit の **Settings → Phone** で **Phone access** と **Send from phone**�
 
 ## 送れないとき・効かないとき
 
-**Send options** が出ない、または **Current turn** を選べないときは、次の条件を確認してください。
+**Send options** が出ない、または **Current turn** を選べないときは、次の条件を確認してください。**Send options** に mouse を乗せると、今の下書きで選べない理由が出ます。
 
 - **対応ハーネス**: **Claude Code**・**Codex CLI**・**dsh**・**Hermes**・**Antigravity CLI** の作業中ペインのみ対象です（待機中や、ターミナルを持たない agent、`gemini` 単体では表示されません）。
   - **Antigravity CLI**: 稼働中エディタの実効モード・既定キー割当・空キューを観測できるホスト連携が未接続の通常ペインでは、安全のため拒否されます。
@@ -41,6 +41,6 @@ Cockpit の **Settings → Phone** で **Phone access** と **Send from phone**�
   - **Hermes**: ホストが自動で `/steer <text>` として送るため、先頭に `/steer` と自分で書く必要はありません。
 - **入力の制約**: 1 行の平文のみ受け付けます。複数行、4,096 バイト超、`/`・`!`・`$`・`>` 始まり、制御文字や不可視の書式文字、ファイル添付、**Reference Reply**、複数宛先の選択時は **Queue** を使ってください。
 - **端末の状態**: 承認や質問の選択画面が出ている間、または起動・再起動・終了などの処理中は送れません。
-- **拒否・未確認になったとき**: 拒否された場合は `current turn unavailable`・`current turn changed`・`draft not confirmed` などの理由が表示されます（貼り付け後に拒否されたときは、確認用に下書きが端末に残ることがあります）。`Not confirmed` や **Outcome unknown** のときは端末に届いている可能性があるため、自動再送されません。端末の表示を確認してから再送または取り消しを選んでください。なお、送信直前にターンが終わった場合、現在のターンに入ったか次のターンに回ったかは端末側のタイミングに依存します。
+- **拒否・未確認になったとき**: ホストが断ったときは、入力欄の近くに `Current turn unavailable` と理由、**Send as queue** ボタンが出ます。押すと同じ下書きを通常の **Queue** で送ります。拒否された場合は `current turn unavailable`・`current turn changed`・`draft not confirmed` などの理由が表示されます（貼り付け後に拒否されたときは、確認用に下書きが端末に残ることがあります）。`Not confirmed` や **Outcome unknown** のときは端末に届いている可能性があるため、自動再送されません。端末の表示を確認してから再送または取り消しを選んでください。なお、送信直前にターンが終わった場合、現在のターンに入ったか次のターンに回ったかは端末側のタイミングに依存します。
 
 [English](en/steer.md) · [画面一覧](cockpit-map.md) · [Prompt composer の詳細](usage.md#prompt-composer) · [スマホから使う](mobile.md) · [ホスト側プロトコル（開発者向け）](composer-steer.md)

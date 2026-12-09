@@ -32,7 +32,7 @@ Mobile Steer requires **Phone access** and **Send from phone** (Terminal input) 
 
 ## When Steer is unavailable or refused
 
-If **Send options** is hidden or **Current turn** cannot be chosen, check these requirements:
+If **Send options** is hidden or **Current turn** cannot be chosen, check these requirements. Hover over **Send options** to see why the current draft cannot use it.
 
 - **Supported harnesses**: Only working panes running **Claude Code**, **Codex CLI**, **dsh**, **Hermes**, or **Antigravity CLI** (hidden when waiting, on standalone `gemini`, or on agents without a terminal).
   - **Antigravity CLI**: Ordinary panes without a live host integration observing the active mode, default submit bindings, and empty queue safely refuse Steer.
@@ -41,6 +41,6 @@ If **Send options** is hidden or **Current turn** cannot be chosen, check these 
   - **Hermes**: The host sends `/steer <text>` automatically, so do not type `/steer` yourself.
 - **Draft limits**: Single-line plain text only. Use **Queue** for multiline drafts, messages over 4,096 bytes, text starting with `/`, `!`, `$`, or `>`, control or invisible formatting characters, file attachments, **Reference Reply**, or multiple recipients.
 - **Terminal state**: Unavailable while a terminal question or approval prompt is open, or while an agent action (such as start, restart, or exit) is in progress.
-- **Refused or unconfirmed sends**: A refusal shows a short reason such as `current turn unavailable`, `current turn changed`, or `draft not confirmed` (a refusal after paste can leave the draft in the terminal for inspection). If `Not confirmed` or **Outcome unknown** appears, the text may already be in the terminal and is never resent automatically; check the terminal before resending or dismissing. If the turn finishes just before the harness handles the key, whether the message lands in the current or next turn depends on harness timing.
+- **Refused or unconfirmed sends**: When the host refuses, `Current turn unavailable`, the reason, and a **Send as queue** button appear beside the composer. Select it to send the same draft through the normal **Queue**. A refusal shows a short reason such as `current turn unavailable`, `current turn changed`, or `draft not confirmed` (a refusal after paste can leave the draft in the terminal for inspection). If `Not confirmed` or **Outcome unknown** appears, the text may already be in the terminal and is never resent automatically; check the terminal before resending or dismissing. If the turn finishes just before the harness handles the key, whether the message lands in the current or next turn depends on harness timing.
 
 [日本語](../steer.md) · [Cockpit map](cockpit-map.md) · [Prompt composer reference](usage.md#prompt-composer) · [Use ORRERY on a phone](mobile.md) · [Host protocol (developers)](composer-steer.md)
