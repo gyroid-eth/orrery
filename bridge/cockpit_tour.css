@@ -172,20 +172,13 @@ html.tour-window .flight-guide{inset:0;width:auto;max-height:none;border:0;backg
 @media(max-width:480px){
   body:has(.cockpit-header) .flight-guide:not(.folded,.placed){top:112px}
 }
-/* The study lifts the veil over the open menu; lift its icon ink with it. */
-#gooWrap.goo-help-lit .goo-bubble,#gooWrap.goo-help-lit .goo-anchor{color:var(--ink)}
-#gooWrap.goo-help-lit .goo-bubble{opacity:1!important}
-#gooWrap.goo-help-lit .goo-bubble[aria-disabled="true"]{opacity:.7!important}
-/* Float the open menu over the dimmed map: warm object, amber hairline. */
-#gooWrap.goo-help-lit .goo-blob{background:color-mix(in srgb,var(--elev) 88%,var(--amber) 12%)}
-#gooWrap.goo-help-lit .goo-anchor{
+/* The map lifts the menu above the dimmed graph. */
+#gooWrap.goo-help-lit .goo-bubble,#gooWrap.goo-help-lit .goo-anchor{
+  color:var(--ink);
   background:color-mix(in srgb,var(--elev) 88%,var(--amber) 12%);
   box-shadow:0 0 0 1px color-mix(in srgb,var(--amber) 55%,transparent),
-             0 0 16px color-mix(in srgb,var(--amber) 22%,transparent)}
-/* A warm halo separates the open menu from the graph it floats over. */
-#gooWrap.goo-help-lit .goo-layer{
-  filter:url(#goo-filter)
-         drop-shadow(0 0 12px color-mix(in srgb,var(--amber) 38%,transparent))
-         drop-shadow(0 8px 16px var(--goo-shadow))}
+             0 0 16px color-mix(in srgb,var(--amber) 22%,transparent);
+}
+#gooWrap.goo-help-lit .goo-bubble.is-present[aria-disabled="true"]{opacity:.7}
 /* In the map the icons are the subject: a little larger than the menu's 16px. */
 #gooWrap.goo-help-lit .goo-bubble .oc-icon{width:20px!important;height:20px!important}

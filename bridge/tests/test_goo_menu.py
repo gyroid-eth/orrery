@@ -17,11 +17,9 @@ def wait(evaluate, expression, timeout=6.0):
 
 def open_goo(evaluate):
     evaluate("document.getElementById('gooAnchor').click()")
-    assert wait(evaluate,
-                "[...document.querySelectorAll('.goo-bubble:not([hidden])')].every(b=>"
-                "parseFloat(getComputedStyle(b).opacity)>"
-                "(b.getAttribute('aria-disabled')==='true'?.3:.95))")
-    time.sleep(1.2)  # let the out-spring settle (it overshoots on purpose)
+    assert wait(evaluate, """document.getElementById('gooAnchor').getAttribute('aria-expanded')==='true' &&
+      !document.getElementById('gooUI').getAnimations({subtree:true}).some(
+        animation=>animation.pending||animation.playState==='running')""")
 
 
 def click_bubble(evaluate, prefix):
@@ -288,19 +286,19 @@ def test_light_and_narrow_keep_the_fan_in_the_pane(tour_browser):
     assert evaluate("document.documentElement.dataset.colorTheme") == 'light'
     evaluate("document.querySelector('.grid').style.setProperty('--mail-track','260px');"
              "window.dispatchEvent(new Event('resize'));true")
-    time.sleep(.2)
+    assert wait(evaluate, "Math.abs(document.getElementById('mailRail').getBoundingClientRect().width-260)<2")
     open_goo(evaluate)
     state = evaluate("""(()=>{
       const pane=document.getElementById('mailRail').getBoundingClientRect();
       const items=[...document.querySelectorAll('.goo-bubble:not([hidden])')].map(b=>b.getBoundingClientRect());
-      const blob=getComputedStyle(document.querySelector('.goo-blob')).backgroundColor;
-      return {pane:{left:pane.left,right:pane.right,bottom:pane.bottom},blob,
+      const background=getComputedStyle(document.querySelector('.goo-bubble')).backgroundColor;
+      return {pane:{left:pane.left,right:pane.right,bottom:pane.bottom},background,
         inside:items.every(r=>r.left>=pane.left-1&&r.right<=pane.right+1&&r.top>=0&&r.bottom<=pane.bottom),
         anchor:document.getElementById('gooAnchor').getBoundingClientRect().width};
     })()""")
     assert state['inside'] is True
     assert 33.5 <= state['anchor'] <= 34.7
-    assert state['blob'] != 'rgba(0, 0, 0, 0)'
+    assert state['background'] != 'rgba(0, 0, 0, 0)'
 
 
 def _shape(evaluate):
@@ -313,20 +311,16 @@ def _shape(evaluate):
     })()""")
 
 
-def test_droplets_are_circles_without_the_button_frame(tour_browser):
-    """#345's shared key surface must not paint a square frame over a droplet."""
+def test_bubbles_are_circles_with_a_visible_focus_ring(tour_browser):
+    """The standalone circles keep their geometry and keyboard focus ring."""
     client, evaluate = tour_browser
     evaluate("OrreryGoo.open()")
-    assert wait(evaluate, "Math.abs(document.querySelector('#gooUI .goo-bubble').getBoundingClientRect().width-38)<.15")
+    assert wait(evaluate, "!document.getElementById('gooUI').getAnimations({subtree:true}).length")
     base = _shape(evaluate)
-    assert abs(base['w'] - 38) < .6 and abs(base['h'] - 38) < .6
-    assert abs(base['w'] - base['h']) < .6
-    assert base['radius'] in ('50%', f"{base['w'] / 2:.2f}px")
+    assert base['w'] == base['h'] == 38
+    assert base['radius'] == '50%'
     assert base['border'] == ['0px'] * 4
-    assert base['shadow'] == 'none'
-    blobs = evaluate("""(()=>[...document.querySelectorAll('#gooLayer .goo-blob:not([hidden])')]
-      .map(b=>getComputedStyle(b).borderRadius))()""")
-    assert blobs.count('50%') == 10 and blobs.count('999px') == 1
+    assert base['shadow'] != 'none'
 
     client.call('DOM.enable')
     client.call('CSS.enable')
@@ -339,7 +333,7 @@ def test_droplets_are_circles_without_the_button_frame(tour_browser):
         hover = _shape(evaluate)
         assert hover['radius'] == base['radius']
         assert hover['border'] == ['0px'] * 4
-        assert hover['shadow'] == 'none'
+        assert 'inset' in hover['shadow']
 
         client.call('CSS.forcePseudoState', nodeId=node,
                     forcedPseudoClasses=['hover', 'focus', 'focus-visible'])
@@ -358,7 +352,7 @@ def test_droplets_are_circles_without_the_button_frame(tour_browser):
     checked = _shape(evaluate)
     assert checked['radius'] == base['radius']
     assert checked['border'] == ['0px'] * 4
-    assert checked['shadow'] == 'none'
+    assert checked['shadow'] == base['shadow']
 
 
 
@@ -492,8 +486,6 @@ def test_fan_stays_within_130px_of_the_origin(tour_browser):
     for action, distance in distances.items():
         if action != 'telemetry':
             assert min(abs(distance - 55), abs(distance - 116)) <= 1, distances
-    assert evaluate("document.getElementById('goo-filter')"
-                     ".getAttribute('color-interpolation-filters')") == 'sRGB'
 
 
 def test_arrow_keys_walk_the_two_arcs_in_order(tour_browser):
