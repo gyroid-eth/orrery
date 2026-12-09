@@ -247,7 +247,7 @@
         event.preventDefault();const path=link.dataset.localPath;
         const article=link.closest('.conversation-event');
         const origin=eventsEl.contains(article)?events.get(article.dataset.eventId):null;
-        if(preview&&(origin||/\.(png|jpe?g|gif|webp)$/i.test(path)))preview.open({path,label:path.split('/').pop(),origin});
+        if(preview&&(origin||/\.(png|jpe?g|gif|webp|html)$/i.test(path)))preview.open({path,label:path.split('/').pop(),origin});
         else source.revealPath(path).catch(error=>message(error.message));
         return;
       }

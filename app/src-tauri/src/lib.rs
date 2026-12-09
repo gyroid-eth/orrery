@@ -440,7 +440,7 @@ async fn pick_attachment_paths() -> Result<Vec<String>, String> {
 // click and answered "opened" while nothing opened, and a freshly started one
 // worked. The backend endpoints stay as the fallback for browser-hosted
 // cockpits. The rules match the backend's: web URLs only; paths must be
-// absolute or ~-relative and exist; a file is revealed, never opened.
+// absolute or ~-relative and exist. Regular HTML uses its OS association.
 fn url_opener_args(url: &str) -> Result<Vec<String>, String> {
     if url.len() > 4096 || url.chars().any(|ch| ch.is_whitespace() || ch.is_control()) {
         return Err("url is empty, too long, or contains whitespace".to_owned());
@@ -464,13 +464,17 @@ fn reveal_opener_args(raw: &str, home: Option<&Path>) -> Result<(String, Vec<Str
         return Err("no such path".to_owned());
     }
     let shown = path.to_string_lossy().into_owned();
-    // Only a plain folder is opened. `open` on a bundle (.app and the like)
+    // For directories, only a plain folder is opened. `open` on a bundle (.app and the like)
     // launches it, and a symlink may lead into one: both are revealed, as the
     // backend does (orrery_backend.reveal_in_finder).
     let is_link = std::fs::symlink_metadata(&path)
         .map(|meta| meta.file_type().is_symlink())
         .unwrap_or(false);
-    if !path.is_dir() {
+    if !is_link && path.is_file()
+        && path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case("html"))
+    {
+        Ok(("html".to_owned(), vec![shown]))
+    } else if !path.is_dir() {
         Ok(("file".to_owned(), vec!["-R".to_owned(), shown]))
     } else if is_link || is_mac_bundle(&path) {
         Ok(("bundle".to_owned(), vec!["-R".to_owned(), shown]))
@@ -1167,6 +1171,12 @@ mod tests {
         let (kind, args) = reveal_opener_args(file.to_str().unwrap(), None).unwrap();
         assert_eq!(kind, "file");
         assert_eq!(args, vec!["-R".to_owned(), file.to_string_lossy().into_owned()]);
+
+        let html = dir.join("demo.HTML");
+        std::fs::write(&html, "<!doctype html>").unwrap();
+        let (kind, args) = reveal_opener_args(html.to_str().unwrap(), None).unwrap();
+        assert_eq!(kind, "html");
+        assert_eq!(args, vec![html.to_string_lossy().into_owned()]);
 
         let (kind, _) = reveal_opener_args("~/note.md", Some(&dir)).unwrap();
         assert_eq!(kind, "file");
