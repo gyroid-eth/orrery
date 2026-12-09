@@ -134,7 +134,7 @@ function mailPath(from,to){
 
 /* The cloud: discs on a machine's agents and along the links that stay on it,
    blurred together. It breaks where a family moves to another machine. */
-function drawNebula(svgEl,{defs,layer,width,height,positions,parents,machineOf,colors}){
+function drawNebula(svgEl,{defs,layer,width,height,positions,parents,machineOf,colors,idPrefix='lineage'}){
   const members=new Map();
   const add=(machine,x,y,share)=>{
     if(!members.has(machine))members.set(machine,[]);
@@ -153,7 +153,7 @@ function drawNebula(svgEl,{defs,layer,width,height,positions,parents,machineOf,c
     }
   });
   for(const [name,deviation,radius,opacity] of [['wide',34,92,.2],['core',16,52,.2]]){
-    const id=`lineage-nebula-${name}`;
+    const id=`${idPrefix}-nebula-${name}`;
     const filter=svgEl('filter',{id,filterUnits:'userSpaceOnUse',
       x:-100,y:-100,width:width+200,height:height+200});
     filter.appendChild(svgEl('feGaussianBlur',{stdDeviation:deviation}));

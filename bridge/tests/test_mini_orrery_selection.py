@@ -140,17 +140,47 @@ def test_separate_window_selection_clears_the_center_ring_and_local_focus_restor
         'restored': ['Pilot'], 'active': 'Pilot'}
 
 
-def test_network_and_planetarium_do_not_get_the_selection_ring(mini_browser):
+def test_focus_and_full_lineage_follow_selection(mini_browser):
     _, evaluate = mini_browser
     assert evaluate("""(()=>{
       setMiniViewMode('network');const network=SELECTED;
       OrreryRail.openPlanetarium();
-      const planet=document.querySelectorAll('.planetarium-svg .mini-selection-ring').length;
-      const planetNodes=document.querySelectorAll('.planetarium-svg .planet-agent').length;
+      const rings=()=>[...document.querySelectorAll('#planetariumOverlay .mini-selection-ring')]
+        .map(ring=>ring.parentElement.dataset.agent);
+      const planet=rings();
+      focusSession('Helper');
+      const nextPlanet=rings(),nextNetwork=SELECTED;
       OrreryRail.closePlanetarium();setMiniViewMode('orrery');
-      return {network,planet,planetNodes,orrery:SELECTED};
+      return {network,planet,nextNetwork,nextPlanet,orrery:SELECTED};
     })()""".replace('SELECTED', SELECTED)) == {
-        'network': [], 'planet': 0, 'planetNodes': 3, 'orrery': ['Pilot']}
+        'network': ['Pilot'], 'planet': ['Pilot'], 'nextNetwork': ['Helper'],
+        'nextPlanet': ['Helper'], 'orrery': ['Helper']}
+
+
+def test_lineage_surfaces_match_and_exclude_regular_mail_edges(mini_browser):
+    _, evaluate = mini_browser
+    result = evaluate("""(()=>{
+      document.dispatchEvent(new CustomEvent('oc:mail',{detail:{messages:[{
+        id:991,sender:'Pilot',recipients:['Watcher'],subject:'Fixture mail'
+      }]}}));
+      setMiniViewMode('network');
+      const focusMail=Boolean(document.querySelector('#orrery .orrery-mail-edge[data-edge-to=Watcher]'));
+      setMiniViewMode('orrery');
+      OrreryRail.openFullGraph();
+      const read=svg=>({
+        nodes:[...svg.querySelectorAll('.lineage-seat')].map(seat=>seat.getAttribute('transform')),
+        edges:[...svg.querySelectorAll('.lineage-edge')].map(edge=>[edge.dataset.parent,edge.dataset.child,edge.getAttribute('d')]),
+        mail:svg.querySelectorAll('.orrery-mail-edge').length
+      });
+      return {focusMail,mini:read(document.getElementById('orrery')),
+        full:read(document.querySelector('#planetariumOverlay .planetarium-svg'))};
+    })()""")
+    assert result['focusMail']
+    assert result['mini'] == result['full']
+    assert len(result['mini']['nodes']) == 3
+    assert len(result['mini']['edges']) == 1
+    assert result['mini']['edges'][0][:2] == ['Pilot', 'Helper']
+    assert result['mini']['mail'] == 0
 
 
 @pytest.fixture
@@ -265,7 +295,7 @@ def test_mini_node_keyboard_opens_shared_permissions_across_redraws(mini_browser
       const first=node();first.focus();
       const shown=!agentDetail.hidden;
       draw();
-      const restored=node()!==first&&document.activeElement===node();
+      const restored=node()===first&&document.activeElement===node();
       key(node(),'F2');
       const opened=document.activeElement.matches('[data-browser="off"]');
       const personal=()=>agentDetail.querySelector('[data-browser="personal"]');
@@ -391,8 +421,8 @@ def test_theme_static_ring_and_working_arc_coexist(mini_browser, theme, reduced)
     assert result == {
         'selected': ['Pilot'], 'working': True,
         'stroke': 'rgb(236, 229, 214)' if theme == 'dark' else 'rgb(172, 117, 0)',
-        'width': '0.75px', 'animation': 'none', 'animations': 0, 'radius': 19.5,
-        'arcRadius': 13.7, 'arcWidth': '1.6px',
+        'width': '0.75px', 'animation': 'none', 'animations': 0, 'radius': 41,
+        'arcRadius': 33, 'arcWidth': '1.6px',
         'arcAnimation': 'none' if reduced else 'orrery-spin', 'hit': 'none'}
     _reset_mini_appearance(evaluate)
 
@@ -411,7 +441,7 @@ def test_working_arcs_keep_turning_through_roster_redraws(mini_browser, mode):
       names.slice(1).forEach(name=>OC.lineageParent.set(name,'Pilot'));
       const redraw=()=>document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
       const sample=name=>{
-        const ring=document.querySelector('#orrery [data-agent="'+name+'"] .mini-motion-ring');
+        const ring=document.querySelector('#orrery [data-agent="'+name+'"] .orrery-motion-ring');
         const css=getComputedStyle(ring),matrix=new DOMMatrixReadOnly(css.transform);
         return {name:css.animationName,play:css.animationPlayState,opacity:css.opacity,
           angle:Math.atan2(matrix.b,matrix.a)*180/Math.PI};
@@ -422,7 +452,7 @@ def test_working_arcs_keep_turning_through_roster_redraws(mini_browser, mode):
         setMiniViewMode(MODE);
         redraw();
         const first=names.map(sample);
-        time=675;redraw();
+        time=675;currentAgents[0].annot={role:'Fixture role'};redraw();
         const second=names.map(sample);
         document.documentElement.classList.add('page-hidden');
         const paused=sample('Pilot').play;
@@ -466,7 +496,7 @@ def test_attention_glyph_phase_survives_redraw_and_restarts_for_new_attention(mi
       try{
         redraw();
         const first=['Pilot','Helper'].map(sample);
-        time+=530;redraw();
+        time+=530;currentAgents[0].annot={role:'Fixture role'};redraw();
         const refreshed=['Pilot','Helper'].map(sample);
         time+=200;
         currentAgents[0].act_state='question';currentAgents[1].act_state='wait';
@@ -518,7 +548,7 @@ def test_deep_and_wide_layouts_keep_the_whole_selected_ring_visible(mini_browser
             assert result['bounds'][side] >= result[clip][side], (shape, theme, clip, result)
         for side in ['right', 'bottom']:
             assert result['bounds'][side] <= result[clip][side], (shape, theme, clip, result)
-    assert result['workRadius'] == 13.7
+    assert result['workRadius'] == 33
     assert result['centered']
 
 
@@ -580,6 +610,7 @@ def test_graph_captions_fit_dense_layout_and_keep_the_full_name(mini_browser, mo
 
 def test_mini_mail_edges_stay_straight_and_clear_portraits_without_masks(mini_browser):
     client, evaluate = mini_browser
+    evaluate("setMiniViewMode('network')")
     client.call('Emulation.setEmulatedMedia', features=[
         {'name': 'prefers-reduced-motion', 'value': 'reduce'}])
     result = evaluate("""(()=>{
@@ -637,7 +668,7 @@ def test_mini_edge_clearance_tracks_node_size_and_preserves_node_clicks(mini_bro
       OC.lineageParent.clear();OC.lineageParent.set('Helper','Pilot');
       currentAgents=['Pilot','Helper','Watcher'].map(name=>({name,provider:'openai'}));
       document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
-      setMiniViewMode('orrery');
+      setMiniViewMode('network');
       const input=document.querySelector('#miniGraphAppearance [data-appearance=nodeSize]');
       input.value=SCALE;input.dispatchEvent(new Event('input',{bubbles:true}));
       // Redraw repeatedly, and inspect the actual hit-test result, not just the DOM.
@@ -736,6 +767,10 @@ def test_mini_graph_keeps_mail_pairs_by_default_and_can_use_only_recent_links(mi
 
 def test_graph_edge_mouse_and_keyboard_filter_mail_both_ways(mini_browser):
     client, evaluate = mini_browser
+    evaluate("setMiniViewMode('network')")
+    client.call('Emulation.setEmulatedMedia', features=[
+        {'name': 'prefers-reduced-motion', 'value': 'reduce'}])
+    client.call('Emulation.setFocusEmulationEnabled', enabled=True)
     client.call('Emulation.setEmulatedMedia', features=[
         {'name': 'prefers-reduced-motion', 'value': 'reduce'}])
     point = evaluate("""(async()=>{
@@ -777,8 +812,8 @@ def test_graph_edge_mouse_and_keyboard_filter_mail_both_ways(mini_browser):
         const p=edge.getPointAtLength(length*t).matrixTransform(matrix);
         const q=edge.getPointAtLength(length*t+1).matrixTransform(matrix);
         const step=Math.hypot(q.x-p.x,q.y-p.y);
-        for(const side of [-5,5]){
-          const x=p.x-(q.y-p.y)*side/step,y=p.y+(q.x-p.x)*side/step;
+        for(const side of [0,-2,2,-5,5]){
+          const x=Math.round(p.x-(q.y-p.y)*side/step),y=Math.round(p.y+(q.x-p.x)*side/step);
           const hit=document.elementFromPoint(x,y);
           if(hit?.parentElement===edge.parentElement&&hit.classList.contains('orrery-mail-edge-hit'))return {x,y};
         }
@@ -787,6 +822,7 @@ def test_graph_edge_mouse_and_keyboard_filter_mail_both_ways(mini_browser):
     })()""")
     assert point is not None
     xy = point
+    client.call('Input.dispatchMouseEvent', type='mouseMoved', x=510, y=75)
     client.call('Input.dispatchMouseEvent', type='mouseMoved', **xy)
     for _ in range(20):
         opacity = evaluate("getComputedStyle(document.querySelector('.orrery-history-edge')).strokeOpacity")
@@ -821,6 +857,7 @@ def test_graph_edge_mouse_and_keyboard_filter_mail_both_ways(mini_browser):
 
 def test_hover_shows_latest_pair_subject_without_filtering_mail(mini_browser):
     client, evaluate = mini_browser
+    evaluate("setMiniViewMode('network')")
     client.call('Emulation.setEmulatedMedia', features=[
         {'name': 'prefers-reduced-motion', 'value': 'reduce'}])
     evaluate("document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}))")
@@ -863,6 +900,7 @@ def test_hover_shows_latest_pair_subject_without_filtering_mail(mini_browser):
 
 def test_hover_and_focus_emphasize_only_incident_mini_edges_and_merge_mail_pairs(mini_browser):
     client, evaluate = mini_browser
+    evaluate("setMiniViewMode('network')")
     client.call('Emulation.setFocusEmulationEnabled', enabled=True)
     client.call('Emulation.setEmulatedMedia', features=[
         {'name': 'prefers-reduced-motion', 'value': 'reduce'}])
@@ -922,6 +960,7 @@ def test_hover_and_focus_emphasize_only_incident_mini_edges_and_merge_mail_pairs
 
 def test_mini_appearance_panel_previews_and_persists_controls_outside_the_graph(mini_browser):
     client, evaluate = mini_browser
+    evaluate("setMiniViewMode('network')")
     client.call('Emulation.setFocusEmulationEnabled', enabled=True)
     client.call('Emulation.setEmulatedMedia', features=[
         {'name': 'prefers-reduced-motion', 'value': 'reduce'}])
@@ -1061,8 +1100,8 @@ def test_mini_graph_returns_to_fit_after_agent_selection_changes(mini_browser):
     _reset_mini_appearance(evaluate)
 
 
-@pytest.mark.parametrize('mode,count', [('network', 16), ('orrery', 24)])
-def test_mini_graph_fits_every_agent_then_zooms_and_fits_again_after_resize(mini_browser, mode, count):
+@pytest.mark.parametrize('count', [16, 24])
+def test_focus_graph_fits_every_agent_then_zooms_and_fits_again_after_resize(mini_browser, count):
     client, evaluate = mini_browser
     client.call('Emulation.setFocusEmulationEnabled', enabled=True)
     client.call('Emulation.setEmulatedMedia', features=[
@@ -1074,7 +1113,7 @@ def test_mini_graph_fits_every_agent_then_zooms_and_fits_again_after_resize(mini
         document.dispatchEvent(new CustomEvent('oc:prefs-changed',{detail:{keys:['oc-mini-graph-height']}}));
       };
       setGraphHeight(352);
-      setMiniViewMode(MODE);
+      setMiniViewMode('network');
       const svg=document.getElementById('orrery'),scroll=svg.parentElement;
       const names=['Pilot','Helper',...Array.from({length:COUNT-2},(_,i)=>'FixtureAgent'+i)];
       currentAgents=names.map(name=>({name,provider:'openai',annot:{role:'Fixture reviewer'}}));
@@ -1099,7 +1138,7 @@ def test_mini_graph_fits_every_agent_then_zooms_and_fits_again_after_resize(mini
       };
       const b=scroll.getBoundingClientRect();
       return {x:Math.round(b.left+b.width/2),y:Math.round(b.top+b.height/2)};
-    })()""".replace('MODE', json.dumps(mode)).replace('COUNT', str(count)))
+    })()""".replace('COUNT', str(count)))
     initial = evaluate('miniFitStats()')
     assert initial['count'] == initial['roles'] == count, initial
     assert initial['completeNames'] and initial['nameSize'] >= 9.85, initial
@@ -1164,6 +1203,7 @@ def test_mini_graph_fits_every_agent_then_zooms_and_fits_again_after_resize(mini
 
 def test_zoomed_mini_graph_drags_from_background_without_stealing_node_or_edge_clicks(mini_browser):
     client, evaluate = mini_browser
+    evaluate("setMiniViewMode('network')")
     client.call('Emulation.setFocusEmulationEnabled', enabled=True)
     evaluate("""(()=>{
       const viewport=document.getElementById('miniGraphViewport'),scroll=viewport.firstElementChild;
@@ -1293,12 +1333,13 @@ def test_mail_graph_divider_drag_reflows_the_live_svg_and_double_click_resets(mi
     client.call('Input.dispatchMouseEvent', type='mouseMoved', x=x, y=y+120, button='left', buttons=1)
     for _ in range(100):
         during = graph_resize_metrics(evaluate)
-        if during['viewBox'] != before['viewBox'] and during['height'] == 320:
+        if during['portrait'] > before['portrait'] and during['height'] == 320:
             break
         time.sleep(.025)
     else:
         pytest.fail(f'Graph did not reflow during drag: {before} → {during}')
     assert during['portrait'] > before['portrait']
+    assert during['viewBox'] == before['viewBox']
     assert during['mail'] == before['mail'] - 120
     assert evaluate("localStorage.getItem('oc-mini-graph-height')") is None
     client.call('Input.dispatchMouseEvent', type='mouseReleased', x=x, y=y+120,

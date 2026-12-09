@@ -12,7 +12,7 @@ def test_reduced_motion_fan_is_within_mail_right_boundary(tour_browser):
     state = evaluate("""(()=>{
         const pane=document.getElementById('mailRail').getBoundingClientRect();
         const a=document.getElementById('gooAnchor').getBoundingClientRect();
-        const items=[...document.querySelectorAll('.goo-bubble')].map(b=>{
+        const items=[...document.querySelectorAll('.goo-bubble:not([hidden])')].map(b=>{
           const r=b.getBoundingClientRect();
           return {label:b.getAttribute('aria-label'),left:r.left,right:r.right,top:r.top,bottom:r.bottom};
         });
@@ -33,7 +33,7 @@ def test_animated_fan_does_not_leave_mail_pane(tour_browser, narrow):
     result = evaluate("""new Promise(resolve=>{
         const pane=document.getElementById('mailRail');
         const anchor=document.getElementById('gooAnchor');
-        const buttons=[...document.querySelectorAll('.goo-bubble')];
+        const buttons=[...document.querySelectorAll('.goo-bubble:not([hidden])')];
         const violations=[];
         anchor.click();
         const start=performance.now();

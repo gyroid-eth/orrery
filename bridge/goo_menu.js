@@ -56,9 +56,12 @@ const ACTIONS=[
   {id:'appearance',icon:'settings',kind:'panel',name:'Graph settings',description:'View, Network depth (hop count), Mail links, Node size.'},
   {id:'zoom-in',icon:'plus',action:'zoomIn',name:'Zoom in',description:'Zoom the Mini graph in.'},
   {id:'zoom-out',icon:'minus',action:'zoomOut',name:'Zoom out',description:'Zoom the Mini graph out.'},
-  {id:'view',icon:'network',kind:'check',name:'View',description:'Cycle Lineage, Focus and Planetarium.'},
+  {id:'view',icon:'network',kind:'panel',name:'Mini graph view',description:'Choose Lineage, Focus or Planetarium.'},
   {id:'order',icon:'users',kind:'check',name:'Order',description:'Mail order: timeline or by recipient.'},
   {id:'filter',icon:'filter',kind:'panel',name:'Filter',description:'Filter Mail by agent or pair.'},
+  {id:'view-lineage',icon:'planetarium',kind:'radio',name:'Lineage',mode:'orrery'},
+  {id:'view-focus',icon:'network',kind:'radio',name:'Focus',mode:'network'},
+  {id:'view-planetarium',icon:'gauge',kind:'radio',name:'Planetarium',mode:'telemetry'},
 ];
 const HOME={
   planetarium:[10,116],expand:[-28,113],graph:[-63,97],
@@ -66,6 +69,7 @@ const HOME={
   view:[0,55],order:[-39,39],filter:[-55,0],
 };
 const ZOOM_HOME={'zoom-in':[-46,0],'zoom-out':[-90,0]};
+const VIEW_HOME={'view-lineage':[-46,0],'view-focus':[-90,0],'view-planetarium':[-134,0]};
 const OX=380,OY=17,BS=38,MS=34;
 
 const mainBlob=document.createElement('div');
@@ -79,22 +83,23 @@ const bubbles=ACTIONS.map(action=>{
   const btn=document.createElement('button');
   btn.type='button';
   btn.className='oc-btn oc-btn--standard goo-bubble';
-  btn.setAttribute('role',action.kind==='check'?'menuitemcheckbox':'menuitem');
-  if(action.kind==='check')btn.setAttribute('aria-checked','false');
+  btn.setAttribute('role',action.kind==='radio'?'menuitemradio':action.kind==='check'?'menuitemcheckbox':'menuitem');
+  if(action.kind==='check'||action.kind==='radio')btn.setAttribute('aria-checked','false');
   btn.setAttribute('data-icon',action.icon);
   // One stable noun and one description per item for maps, keys and menus.
   // The aria-label keeps carrying the current action/state; these do not.
   btn.dataset.goo=action.id;
   btn.dataset.name=action.name;
-  btn.dataset.description=action.description;
+  if(action.description)btn.dataset.description=action.description;
   if(action.kind==='panel'){
     btn.setAttribute('aria-haspopup',action.id==='appearance'?'dialog':'true');
     btn.setAttribute('aria-expanded','false');
-    btn.setAttribute('aria-controls',action.id==='appearance'?'miniGraphAppearance':'mailFilters');
+    btn.setAttribute('aria-controls',action.id==='appearance'?'miniGraphAppearance':action.id==='view'?'gooUI':'mailFilters');
   }
+  if(action.mode){btn.hidden=true;blob.hidden=true;}
   btn.tabIndex=-1;
   ui.appendChild(btn);
-  return {id:action.id,blob,btn,x:make(0),y:make(0),s:make(.5,420,22),pending:null};
+  return {id:action.id,action,blob,btn,x:make(0),y:make(0),s:make(.5,420,22),pending:null};
 });
 window.OrreryButtonLanguage?.upgrade(ui);
 let anchorIcon=null;
@@ -103,7 +108,7 @@ const homes={};
 
 let open=false;
 let openedByHover=false;
-let zoomMode=false;
+let submenu=null;
 let suppressHover=false;
 let hoverTimer=0;
 let leaveTimer=0;
@@ -137,17 +142,16 @@ function setIcon(btn,name){
 function graphOpen(){const m=mail();return m.graphOpen?Boolean(m.graphOpen()):true;}
 function routeOpen(){const m=mail();return m.routeOpen?Boolean(m.routeOpen()):false;}
 function graphDependent(id){return id==='expand'||id==='appearance'||id==='zoom-out'||id==='zoom-in';}
-/* The full-screen item is named for what it opens (orrery_view openFullGraph). */
-const LINEAGE_ITEM=Object.freeze({name:'Lineage',description:'Who spawned whom, as a map.'});
+function viewItem(){return ACTIONS.find(action=>action.mode===mode());}
 function itemFor(id){
-  const lineage=id==='planetarium'&&mode()==='orrery';
-  return lineage?LINEAGE_ITEM:ACTIONS.find(a=>a.id===id)||{};
+  if(id==='planetarium')return {name:viewItem().name,description:'Show the current graph full screen.'};
+  return ACTIONS.find(a=>a.id===id)||{};
 }
 function titleFor(id){
   const state=mailState();
   let title='';
   if(id==='planetarium')title=itemFor(id).name;
-  else if(id==='view')title='Mini graph: '+(mode()==='orrery'?'Lineage':mode()==='telemetry'?'Planetarium':'Focus');
+  else if(id==='view')title='Mini graph: '+viewItem().name;
   else if(id==='expand')title=isExpanded()?'Collapse graph':'Expand graph';
   else if(id==='order')title=state.timeline?'Mail order: timeline. Group by recipient':'Mail order: by recipient. Show timeline';
   else if(id==='filter')title=state.filterActive?'Filter mail, on':'Filter mail';
@@ -157,7 +161,7 @@ function titleFor(id){
   else if(id==='graph')title=graphOpen()?'Hide mini graph':'Show mini graph';
   if(graphDependent(id)&&!graphOpen())title+=' (show the mini graph first)';
   if(id==='graph'&&routeOpen())title+=' (close the open Mail route first)';
-  return title;
+  return title||itemFor(id).name;
 }
 function labelFor(id){
   // menuitemcheckbox names stay the option, never the next action.
@@ -167,7 +171,6 @@ function labelFor(id){
   return titleFor(id);
 }
 function checkedFor(id){
-  if(id==='view')return mode()!=='telemetry';
   if(id==='expand')return isExpanded();
   if(id==='order')return !mailState().timeline;
   return false;
@@ -192,15 +195,16 @@ function disabledFor(id){
 function paintState(){
   let active=0;
   for(const b of bubbles){
-    const action=ACTIONS.find(a=>a.id===b.id);
+    const action=b.action;
     const label=labelFor(b.id);
     const title=titleFor(b.id);
     b.btn.setAttribute('aria-label',label);
     b.btn.title=title;
     b.btn.dataset.name=itemFor(b.id).name;
-    b.btn.dataset.description=itemFor(b.id).description;
+    if(!action.mode)b.btn.dataset.description=itemFor(b.id).description;
     if(action.kind==='check')b.btn.setAttribute('aria-checked',String(checkedFor(b.id)));
-    b.btn.classList.toggle('is-on',onFor(b.id));
+    if(action.mode)b.btn.setAttribute('aria-checked',String(action.mode===mode()));
+    b.btn.classList.toggle('is-on',action.mode?action.mode===mode():onFor(b.id));
     b.btn.setAttribute('aria-disabled',String(disabledFor(b.id)));
     if(b.id==='filter'||b.id==='appearance'){
       const expanded=b.id==='filter'?mailState().filterOpen:panelOpen();
@@ -208,7 +212,10 @@ function paintState(){
     }
     if(b.id==='expand')setIcon(b.btn,isExpanded()?'collapse':'expand');
     if(b.id==='order')setIcon(b.btn,mailState().timeline?'timeline':'users');
-    if(b.id==='view')setIcon(b.btn,mode()==='orrery'?'planetarium':mode()==='telemetry'?'gauge':'network');
+    if(b.id==='view'){
+      b.btn.setAttribute('aria-expanded',String(submenu===VIEW_HOME));
+      setIcon(b.btn,viewItem().icon);
+    }
   }
   for(const id of ['filter','expand','view','order','appearance']){
     if(onFor(id))active++;
@@ -246,7 +253,7 @@ function render(rest=false){
     b.btn.style.transform='translate('+x+'px,'+y+'px) scale('+sc+')';
     const dim=b.btn.getAttribute('aria-disabled')==='true'?.34:1;
     b.btn.style.opacity=clamp((Math.hypot(b.x.x,b.y.x)-8)/24,0,1)*dim;
-    b.btn.style.pointerEvents=open&&(!zoomMode||Boolean(ZOOM_HOME[b.id]))?'auto':'none';
+    b.btn.style.pointerEvents=open&&Boolean(submenu?submenu[b.id]:homes[b.id])?'auto':'none';
   }
 }
 
@@ -256,7 +263,7 @@ function restingValue(s,target){
   return Math.abs(s.x-target)<1e-4&&Math.abs(s.v)<1e-3;
 }
 function canSleep(){
-  if(open||zoomMode||toastTimer||timers.length)return false;
+  if(open||toastTimer||timers.length)return false;
   if(!restingValue(main.sc,1)||!restingValue(main.w,MS)||!restingValue(main.rot,0))return false;
   for(const b of bubbles){
     if(b.pending||!restingValue(b.x,0)||!restingValue(b.y,0)||!restingValue(b.s,.5))return false;
@@ -294,24 +301,28 @@ function wake(){
 }
 
 function focusableBubbles(){
-  return zoomMode?bubbles.filter(b=>Boolean(ZOOM_HOME[b.id])):bubbles;
+  return bubbles.filter(b=>Boolean(submenu?submenu[b.id]:homes[b.id]));
 }
 function inGraph(node){
   const viewport=document.getElementById('miniGraphViewport');
   return Boolean(viewport&&node&&viewport.contains(node));
 }
-function enterZoom(button){
+function enterSubmenu(layout,button){
   wake();
-  zoomMode=true;
+  submenu=layout;
   openedByHover=false;
   suppressHover=true;
   wrap.classList.add('is-zoom');
   for(const b of bubbles){
     b.pending=null;
     b.btn.classList.remove('hover');
-    if(ZOOM_HOME[b.id]){
+    if(b.action.mode){
+      b.btn.hidden=layout!==VIEW_HOME;
+      b.blob.hidden=b.btn.hidden;
+    }
+    if(layout[b.id]){
       tune(b.x,SPRING.out[0],SPRING.out[1]);tune(b.y,SPRING.out[0],SPRING.out[1]);
-      b.x.t=ZOOM_HOME[b.id][0];b.y.t=ZOOM_HOME[b.id][1];b.s.t=1;
+      b.x.t=layout[b.id][0];b.y.t=layout[b.id][1];b.s.t=1;
       b.btn.tabIndex=0;b.btn.removeAttribute('aria-hidden');
     }else{
       tune(b.x,SPRING.in[0],SPRING.in[1]);tune(b.y,SPRING.in[0],SPRING.in[1]);
@@ -319,7 +330,7 @@ function enterZoom(button){
       b.btn.tabIndex=-1;b.btn.setAttribute('aria-hidden','true');
     }
     if(reduce.matches){
-      b.x.x=b.x.t;b.y.x=b.y.t;b.s.x=ZOOM_HOME[b.id]?1:.5;
+      b.x.x=b.x.t;b.y.x=b.y.t;b.s.x=layout[b.id]?1:.5;
     }
   }
   button.btn.focus({preventScroll:true});
@@ -329,9 +340,10 @@ function enterZoom(button){
 function setOpen(next,{focus=false,returnFocus=false}={}){
   if(next===open)return;
   wake();
+  if(next&&toastTimer){cancel(toastTimer);endToast();}
   const hadFocus=wrap.contains(document.activeElement);
   open=next;
-  zoomMode=false;
+  submenu=null;
   wrap.classList.remove('is-zoom');
   if(next)suppressHover=false;
   if(!next)openedByHover=false;
@@ -348,9 +360,14 @@ function setOpen(next,{focus=false,returnFocus=false}={}){
   if(reduce.matches){main.sc.x=1;main.sc.v=0;main.rot.x=next?90:0;main.rot.v=0;}
   for(let i=0;i<bubbles.length;i++){
     const b=bubbles[i];
+    if(b.action.mode){
+      b.btn.hidden=true;
+      b.blob.hidden=true;
+    }
     b.btn.tabIndex=next?0:-1;
     b.btn.removeAttribute('aria-hidden');
-    const target=next?homes[b.id]:{x:0,y:0};
+    const target=next&&homes[b.id]||{x:0,y:0};
+    if(b.action.mode)b.btn.tabIndex=-1;
     if(next){
       b.pending=null;tune(b.x,SPRING.out[0],SPRING.out[1]);tune(b.y,SPRING.out[0],SPRING.out[1]);
       b.x.t=target.x;b.y.t=target.y;b.s.t=1;
@@ -375,7 +392,7 @@ function setTabStop(index){
   navIndex=index;
   const list=focusableBubbles();
   bubbles.forEach(b=>{b.btn.tabIndex=-1;});
-  if(zoomMode)list.forEach(b=>{b.btn.tabIndex=0;});
+  if(submenu)list.forEach(b=>{b.btn.tabIndex=0;});
   else if(list[index])list[index].btn.tabIndex=0;
 }
 function moveFocus(delta,fromId){
@@ -389,7 +406,7 @@ function moveFocus(delta,fromId){
 
 function toastLabel(id){
   if(id==='expand')return isExpanded()?'Expanded graph':'Collapsed graph';
-  if(id==='view')return mode()==='orrery'?'Lineage view':mode()==='telemetry'?'Planetarium view':'Focus view';
+  if(VIEW_HOME[id])return viewItem().name+' view';
   if(id==='order')return mailState().timeline?'Timeline':'By recipient';
   if(id==='graph')return graphOpen()?'Mini graph shown':'Mini graph hidden';
   if(id==='zoom-out'||id==='zoom-in')return 'Zoom '+Math.round(zoom()*100)+'%';
@@ -431,9 +448,8 @@ function runAction(id){
     m.openFilterPanel?.();
   }else if(id==='appearance'){
     r.openMiniAppearance?.(anchor);
-  }else if(id==='view'){
-    const m=mode();
-    window.OC?.setMiniView?.(m==='network'?'orrery':m==='orrery'?'telemetry':'network');
+  }else if(VIEW_HOME[id]){
+    window.OC?.setMiniView?.(itemFor(id).mode);
   }else if(id==='order'){
     m.toggleOrder?.();
   }else if(id==='zoom-out'){
@@ -447,11 +463,15 @@ function runAction(id){
 }
 
 function choose(b,keyboard){
-  if(disabledFor(b.id))return;
+  if(disabledFor(b.id)||!focusableBubbles().includes(b))return;
   wake();
   b.s.t=1;b.s.v+=4;
+  if(b.id==='view'){
+    enterSubmenu(VIEW_HOME,bubbles.find(entry=>entry.action.mode===mode()));
+    return;
+  }
   if(ZOOM_HOME[b.id]){
-    enterZoom(b);
+    enterSubmenu(ZOOM_HOME,b);
     runAction(b.id);
     live.textContent='Zoom '+Math.round(zoom()*100)+'%';
     return;
@@ -490,7 +510,7 @@ anchor.addEventListener('click',event=>{
   event.stopPropagation();
   if(toastTimer){cancel(toastTimer);endToast();}
   if(open){
-    if(openedByHover&&!zoomMode){openedByHover=false;return;}
+    if(openedByHover&&!submenu){openedByHover=false;return;}
     setOpen(false);
   }else{
     setOpen(true,{focus:event.detail===0});
@@ -502,9 +522,10 @@ anchor.addEventListener('keydown',event=>{
   if(!open)setOpen(true,{focus:false});
   setTimeout(()=>{
     const last=event.key==='ArrowUp';
-    const index=last?bubbles.length-1:0;
+    const list=focusableBubbles();
+    const index=last?list.length-1:0;
     setTabStop(index);
-    bubbles[index].btn.focus({preventScroll:true});
+    list[index]?.btn.focus({preventScroll:true});
   },100);
 });
 
@@ -522,7 +543,7 @@ wrap.addEventListener('pointerleave',event=>{
   if(event.pointerType!=='mouse')return;
   suppressHover=false;
   clearTimeout(hoverTimer);
-  if(!open||zoomMode)return;
+  if(!open||submenu)return;
   leaveTimer=setTimeout(()=>{
     if(!wrap.contains(document.activeElement))setOpen(false);
   },550);
@@ -535,13 +556,13 @@ wrap.addEventListener('focusout',event=>{
   if(!open)return;
   const to=event.relatedTarget;
   if(wrap.contains(to))return;
-  if(zoomMode&&(to===null||to===document.body||to===document.documentElement||inGraph(to)))return;
+  if(submenu===ZOOM_HOME&&(to===null||to===document.body||to===document.documentElement||inGraph(to)))return;
   setTimeout(()=>{if(open&&!wrap.contains(document.activeElement))setOpen(false);},0);
 });
 
 document.addEventListener('pointerdown',event=>{
   if(!open||wrap.contains(event.target))return;
-  if(zoomMode){
+  if(submenu===ZOOM_HOME){
     const graph=document.getElementById('miniGraphViewport');
     if(graph&&graph.contains(event.target))return;
   }
@@ -562,7 +583,7 @@ window.addEventListener('resize',()=>{
   if(sleeping)return;
   if(!open)return;
   for(const b of bubbles){
-    const home=zoomMode?(ZOOM_HOME[b.id]||{x:0,y:0}):homes[b.id];
+    const home=submenu?(submenu[b.id]||{x:0,y:0}):homes[b.id];
     if(!home)continue;
     if(reduce.matches){b.x.x=home.x;b.y.x=home.y;}
     else{b.x.t=home.x;b.y.t=home.y;tune(b.x,SPRING.out[0],SPRING.out[1]);tune(b.y,SPRING.out[0],SPRING.out[1]);}
@@ -578,7 +599,7 @@ window.OrreryGoo=Object.freeze({
   isOpen:()=>open,
   open:()=>setOpen(true),
   close:()=>setOpen(false),
-  state:()=>({open,resting:sleeping,active:Number(countEl.textContent)||0,items:bubbles.map(b=>{
+  state:()=>({open,resting:sleeping,active:Number(countEl.textContent)||0,items:bubbles.filter(b=>!b.action.mode).map(b=>{
     const action=itemFor(b.id);
     return {
       id:b.id,name:action.name||'',description:action.description||'',

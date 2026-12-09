@@ -548,7 +548,7 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
               switchViaMiniPanel('miniViewOrrery');
               const hierarchyViaPanel = snapshotMiniPanel();
               await new Promise(r => requestAnimationFrame(r));
-              const hierarchyCloudStyle = document.getElementById('orrery')?.dataset?.peerCloudStyle || null;
+              const lineageGround = Boolean(document.querySelector('#orrery[data-lineage] .lineage-ground'));
 
               // 3. Round-trip back -> Focus ('network'): saved values must remain intact.
               switchViaMiniPanel('miniViewNetwork');
@@ -615,9 +615,10 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
 
               // 5. Switch via the mini-graph '...' (goo) menu view button: telemetry -> network -> orrery -> telemetry.
               async function clickGooViewAndWait(expectedMode) {
-                document.getElementById('gooAnchor').click();
-                const btn = [...document.querySelectorAll('#gooUI button')].find(b => (b.getAttribute('aria-label') || '').startsWith('Mini graph:'));
-                btn.click();
+                window.OrreryGoo.open();
+                document.querySelector('[data-goo="view"]').click();
+                const option = {network:'view-focus',orrery:'view-lineage',telemetry:'view-planetarium'}[expectedMode];
+                document.querySelector(`[data-goo="${option}"]`).click();
                 const deadline = performance.now() + 3000;
                 while (window.OC.miniView().mode !== expectedMode && performance.now() < deadline) {
                   await new Promise(r => setTimeout(r, 25));
@@ -668,7 +669,7 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
               return {
                 cloudStyleSelectAbsent,
                 svgAfterStaleCloudPref,
-                hierarchyCloudStyle,
+                lineageGround,
                 globalInitial,
                 globalInTelemetry,
                 globalPreviewOff,
@@ -752,6 +753,10 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
 
         expected_hierarchy_visible = [
             "Mini view",
+            "showRoles",
+        ]
+        expected_hierarchy_hidden = [
+            "Network depth",
             "Mail links",
             "haloWidth",
             "haloOpacity",
@@ -759,9 +764,9 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
             "opacityFloor",
             "nodeSize",
             "nameSize",
-            "showRoles",
+            "ringGap",
+            "Graph physics",
         ]
-        expected_hierarchy_hidden = ["Network depth", "ringGap", "Graph physics"]
 
         expected_telemetry_visible = [
             "Mini view",
@@ -787,7 +792,7 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
         assert res["svgAfterStaleCloudPref"]["dashedCount"] == 0
         assert res["svgAfterStaleCloudPref"]["orbitCount"] == 0
         assert res["svgAfterStaleCloudPref"]["bandCount"] == 0
-        assert res["hierarchyCloudStyle"] == "soft-hull"
+        assert res["lineageGround"] is True
 
         all_physics_keys = [
             "NSIZE", "L", "LWMUL", "KR", "GR", "KS", "FRAME",
@@ -835,7 +840,7 @@ def test_settings_orrery_filters_by_view_mode_and_preserves_saved_values(tmp_pat
             assert snap["physicsHostHiddenAttr"] is True
             assert snap["visiblePhysicsSliders"] == []
             assert snap["hiddenPhysicsSliders"] == all_physics_keys
-            assert snap["visibleNodeSizeLabels"] == 1
+            assert snap["visibleNodeSizeLabels"] == 0
 
         # Telemetry (multi-machine) assertions
         for snap in (
