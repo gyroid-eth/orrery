@@ -409,7 +409,21 @@
   }
   .agent > .medal{width:34px;height:34px}
   .agent > .medal .ring{inset:-2px}
-  .roster-motion-ring{display:none}
+  .roster-motion-ring{display:none;will-change:transform}
+  .telemetry-ring-layer{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+  .telemetry-ring-anchor{position:absolute;left:0;top:0;transform-origin:0 0}
+  .telemetry-ring-sprite{
+    position:absolute;will-change:transform;
+    animation:motion-spin 1.5s linear infinite;
+  }
+  #orrery.telemetry-physics .node.act-work .motion-ring{
+    animation-duration:calc(var(--decode-spin,1.5s) / var(--mini-working-ring-rate,1));
+  }
+  #orrery.telemetry-physics .node.act-work .motion-ring,.telemetry-ring-sprite{
+    animation-play-state:var(--mini-working-ring-play-state,running);
+  }
+  #orrery .motion-ring[data-composited-motion]{visibility:hidden;animation-name:none!important}
+
   .agent:is(.working,[data-folded-working]) > .medal .ring{
     box-shadow:0 0 0 1px rgb(var(--theme-accent-rgb) / var(--decode-glow));
   }
