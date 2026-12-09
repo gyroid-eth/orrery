@@ -236,8 +236,34 @@ def plain_steer_text(text):
             and len(text.encode('utf-8')) <= 4096)
 
 
+def _codex_queued_prompt(above):
+    header = '• Queued follow-up inputs'
+    item = '  ↳ '
+    hints = ('    ⇧← edit last queued message', '    shift+← edit last queued message')
+    rows = [row.rstrip(' ') for row in above]
+    while rows and not rows[-1]:
+        rows.pop()
+    if not rows or rows[-1] not in hints or header not in rows:
+        return None
+    start = len(rows) - 1 - rows[::-1].index(header)
+    entries = rows[start + 1:-1]
+    # Continuations share the hint's indentation. Only the last nonblank
+    # row can be the hint, and promotion requires one complete input line.
+    if not entries or not entries[0].startswith(item) or not entries[-1].startswith(item):
+        return None
+    if any(not row.startswith((item, '    ')) for row in entries):
+        return None
+    last = entries[-1]
+    text = last[len(item):]
+    if entries.count(last) == 1 and not text.endswith(('…', '...')):
+        return text
+    return None
+
+
 def queued_prompt(editor, above, tail):
     """Return a fully visible native queue tail with an unambiguous key."""
+    if editor == 'codex':
+        return _codex_queued_prompt(above)
     rows = [row.strip() for row in above if row.strip()]
     if editor == 'agy':
         hint = ' (alt+m to send immediately)'
@@ -250,14 +276,11 @@ def queued_prompt(editor, above, tail):
             if not text.endswith(('…', '...')):
                 return text
         return None
-    if editor == 'codex':
-        header, hint = '• Queued follow-up inputs', '⇧← edit last queued message'
-    elif editor == 'dsh':
-        header, hint = '⏳ Queued · delivered after the turn', 'Alt+↑ Retract · Esc interrupts and holds the queue'
-        if '⚡ Steer · delivered next' in rows:
-            return None  # Alt+Up also retracts steer items, displayed in another group.
-    else:
+    # Alt+Up also retracts steer items, displayed in another group.
+    if editor != 'dsh' or '⚡ Steer · delivered next' in rows:
         return None
+    header = '⏳ Queued · delivered after the turn'
+    hint = 'Alt+↑ Retract · Esc interrupts and holds the queue'
     if header not in rows:
         return None
     start = len(rows) - 1 - rows[::-1].index(header)
