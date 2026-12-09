@@ -107,7 +107,7 @@ Only agents waiting on you roll up into the **need you** counter at the top. Ope
       <img src="docs/images/guides/read-mail.gif" alt="A light travels across the Mini Graph, and an incoming Mail message opens from the list">
     </td>
     <td width="58%">
-      <img src="docs/images/cockpit_planetarium.png" alt="Full-screen Planetarium view showing multi-machine nebulae, agent hierarchy, and live states">
+      <img src="docs/images/planetarium-network.png" alt="Planetarium showing agent states, parent–child links, and Mail">
     </td>
   </tr>
 </table>

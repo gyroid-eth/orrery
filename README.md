@@ -107,7 +107,7 @@ Mac・Windows・Linux のように[コンピューターをペアリング](http
       <img src="docs/images/guides/read-mail.gif" alt="Mini Graph を光が走り、届いた Mail を一覧から開く">
     </td>
     <td width="58%">
-      <img src="docs/images/cockpit_planetarium.png" alt="複数マシンの星雲とチーム全体の関係・状態を俯瞰する Planetarium 画面">
+      <img src="docs/images/planetarium-network.png" alt="チームの状態・親子関係・Mail の線を表示する Planetarium">
     </td>
   </tr>
 </table>

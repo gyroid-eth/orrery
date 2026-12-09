@@ -81,7 +81,8 @@ def open_machines(camera, url, graph_height=430):
     camera.js("renderCrewCounts()")
     camera.wait("window.OrreryPeerFixture?.visibleSnapshot?.()?.machines?.length===2")
     camera.wait("document.querySelector('#roster [data-peer-remote=\"1\"]')")
-    camera.wait("document.querySelectorAll('#orrery .peer-cloud').length>=2")
+    camera.js("OC.setMiniView('orrery')")
+    camera.wait("document.querySelector('#orrery .lineage-cloud, #orrery .lineage-nebula-image')")
     camera.wait("document.querySelectorAll('#orrery g[data-agent]').length>=5")
     # The machine group may start folded; open it for the shared still.
     camera.js("""
@@ -113,7 +114,6 @@ def open_machines(camera, url, graph_height=430):
     camera.wait("document.getElementById('orrery').getBoundingClientRect().width>0")
     # The network layout stacks the two clouds tightly in the rail; the
     # hierarchy view keeps every machine and name legible at capture sizes.
-    camera.click("#miniViewOrrery")
     camera.wait("document.getElementById('miniGraphViewport').classList.contains('orrery-mode')")
     time.sleep(.4)
     camera.js("""
@@ -212,6 +212,9 @@ def framed_crop(camera, selector, width, height, *, dy=0):
 
 def save_map(camera, gallery, destination):
     camera.wait("(document.querySelector('.xterm-rows')?.innerText||'').trim().length>0", timeout=15)
+    camera.click("#gooAnchor")
+    camera.wait("document.querySelector('[data-goo=telemetry]')?.tabIndex>=0")
+    time.sleep(.6)
     image = gallery.frame()
     pen = ImageDraw.Draw(image)
     font = ImageFont.load_default(size=17)
@@ -224,11 +227,12 @@ def save_map(camera, gallery, destination):
         ("#orrery", .08, .15),
         ("#mail", .957, .025),
         (".topstat.crew", .94, 1.92),
-        ("#gooAnchor", -.60, .50),
+        ("[data-goo=telemetry]", -.30, .40),
         ("#settingsBtn", .12, 1.04),
         ("#usageBtn", .93, 1.04),
         ("#gooAnchor", .50, .50),
         ("#rosterSelectBtn", .12, 1.04),
+        ("#machineResourcesBtn", .50, 1.32),
     ]
     radius = 13
     for number, (selector, fx, fy) in enumerate(markers, 1):
@@ -238,6 +242,7 @@ def save_map(camera, gallery, destination):
                     outline="#d98a32", width=2)
         pen.text((x, y), str(number), font=font, anchor="mm", fill="#22222a")
     image.save(destination / GUIDES / "cockpit-map.png")
+    camera.click("#gooAnchor")
 
 
 def select_reader(camera):
@@ -508,6 +513,8 @@ def move_pointer(camera, selector, *, click=False):
 def save_first_flight(camera, gallery):
     camera.click("#settingsBtn")
     camera.wait("document.getElementById('settingsPopover').matches(':popover-open')")
+    camera.click('.settings-rail-item[data-block="getting-started"]')
+    camera.wait("document.querySelector('.flight-settings:not([hidden])')")
     camera.js("document.getElementById('firstFlightBtn').scrollIntoView({block:'center'})")
     menu = panel_frame(camera, gallery, ".flight-settings")
     camera.click("#firstFlightBtn")
@@ -521,6 +528,7 @@ def save_first_flight(camera, gallery):
     camera.click(".flight-guide[data-tour=first-flight] .flight-close")
 
     camera.click("#settingsBtn")
+    camera.click('.settings-rail-item[data-block="getting-started"]')
     camera.js("document.getElementById('helpMapBtn').scrollIntoView({block:'center'})")
     menu = panel_frame(camera, gallery, ".flight-settings")
     camera.click("#helpMapBtn")
@@ -539,19 +547,31 @@ def save_usage(camera, gallery):
     activity = union_crop(camera, (".topstat.crew", "#needChip"))
     gallery.still(GUIDES / "agent-activity.png", crop=activity)
     header_control_frame(camera, gallery, "#usageBtn")
-    left, top, right, bottom = crop_rect(camera, "#usageBtn", padding=8)
-    width, height = 540, 334
-    start = max(0, min(camera.size[0] - width, round(right) - width + 36))
+    controls = [".topstat.crew", "#usageBtn"]
+    if camera.js("document.getElementById('machineResourcesBtn')?.hidden===false"):
+        camera.wait("document.getElementById('machineResourcesBtn').dataset.reading==='normal'")
+        controls.append("#machineResourcesBtn")
+    left, _, right, bottom = union_crop(camera, controls)
+    width, height = max(540, right - left), 334
     # Keep the usage rings and crew counts, but not the Mini Graph below them.
-    strip = gallery.frame(crop=(start, 0, start + width, min(64, camera.size[1])))
+    strip = gallery.frame(crop=(left, 0, right, bottom))
     button = Image.new("RGB", (width, height), "#101114")
-    button.paste(strip, (0, 0))
+    button.paste(strip, ((width - strip.width) // 2, 10))
     camera.click("#usageBtn")
     camera.wait("document.getElementById('usagePopover').matches(':popover-open')")
     camera.wait("document.getElementById('usagePopover').innerText.includes('Usage left')")
     popup = panel_frame(camera, gallery, "#usagePopover")
     cut(gallery, "check-usage.gif", [(button, 1550), (popup, 4750)], (540, 334))
     camera.js("document.getElementById('usagePopover').hidePopover()")
+
+
+def save_machine_resources(camera, gallery):
+    camera.wait("document.getElementById('machineResourcesBtn')?.dataset.reading==='normal'")
+    camera.click("#machineResourcesBtn")
+    camera.wait("document.querySelector('#machineResourcesPopover:popover-open .machine-resources-browsers')")
+    gallery.still(GUIDES / "machine-resources-popover.png",
+                  crop=union_crop(camera, ("#machineResourcesBtn", "#machineResourcesPopover")))
+    camera.js("document.getElementById('machineResourcesPopover').hidePopover()")
 
 
 def save_settings(camera, gallery):
@@ -582,10 +602,13 @@ def save_settings(camera, gallery):
         frames.append((gallery.frame(crop=area), duration))
     # The Mini view switch moved from Settings to the Mini graph panel.
     camera.js("document.getElementById('settingsPopover').hidePopover()")
-    camera.js("OrreryRail.openMiniAppearance()")
+    camera.click("#gooAnchor")
+    camera.wait("document.querySelector('[data-goo=appearance]')?.tabIndex>=0")
+    camera.click("[data-goo=appearance]")
     camera.wait("document.getElementById('miniGraphAppearance').matches(':popover-open')")
     camera.js("document.getElementById('miniViewNetwork').click()")
     time.sleep(.2)
+    has_motion_controls = camera.js("document.getElementById('miniGraphAppearance').innerText.includes('Working ring speed')")
     view = camera.js("""(() => {
       const panel=document.getElementById('miniGraphAppearance').getBoundingClientRect();
       const width=535, height=206;
@@ -593,8 +616,16 @@ def save_settings(camera, gallery):
       const top=Math.max(0,Math.min(panel.top-8,innerHeight-height));
       return [Math.round(left),Math.round(top),Math.round(left+width),Math.round(top+height)];
     })()""")
-    frames.append((gallery.frame(crop=view), 2300))
-    cut(gallery, "adjust-cockpit.gif", frames, (535, 206))
+    if has_motion_controls:
+        view = crop_rect(camera, "#miniGraphAppearance", padding=8)
+    frames.append((gallery.frame(crop=view), 2600))
+    if has_motion_controls:
+        camera.js("""[...document.querySelectorAll('#miniGraphAppearance label')]
+          .find(label=>label.textContent.includes('Working ring speed'))
+          ?.scrollIntoView({block:'end'})""")
+        time.sleep(.25)
+        frames.append((gallery.frame(crop=view), 2750))
+    cut(gallery, "adjust-cockpit.gif", frames, (620, 520) if has_motion_controls else (535, 206))
     camera.js("OrreryRail.closeMiniAppearance()")
     camera.js("""const theme=document.getElementById('colorThemePreference');
       theme.value='dark';theme.dispatchEvent(new Event('change',{bubbles:true}))""")
@@ -932,6 +963,38 @@ def open_guides(camera, url):
     """)
 
 
+def save_steer(camera, gallery):
+    message = "Review the mobile layout first."
+    camera.wait("document.querySelector('.xterm-rows')?.textContent.includes('Reading the demo task board')")
+    left, top, _, _ = crop_rect(camera, ".screen", padding=5)
+    crop = (left, top, *camera.size)
+    camera.input("#promptInput", message)
+    camera.wait("!promptSendOptions.hidden && promptSendOptions.getAttribute('aria-disabled')==='false'")
+    frames = [(gallery.frame(crop=crop), 950)]
+    camera.click("#promptSendOptions")
+    camera.wait("!promptSendMenu.hidden && !promptSendCurrent.disabled")
+    camera.js("promptSendCurrent.focus()")
+    gallery.still(GUIDES / "steer-current-turn.png",
+                  crop=union_crop(camera, (".prompt-card", "#promptSendMenu")))
+    frames.append((gallery.frame(crop=crop), 1850))
+    camera.click("#promptSendCurrent")
+    camera.wait("document.querySelector('#toast.on')?.textContent.includes('Terminal accepted for ')")
+    camera.wait("""
+      (() => {
+        const buffer = panes.get(activeId)?.term?.buffer.active;
+        return buffer && Array.from({length:buffer.length}, (_,i) =>
+          buffer.getLine(i)?.translateToString(true)).some(line => line.includes('Review the mobile layout first.'));
+      })()
+    """)
+    camera.js("""
+      const term=panes.get(activeId).term;
+      term.refresh(0,term.rows-1);
+      new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+    """)
+    frames.append((gallery.frame(crop=crop), 2300))
+    gallery.gif(GUIDES / "steer-current-turn.gif", frames)
+
+
 def save_guide_parts(camera, destination, url, parts):
     """Capture one guide clip in isolation (used to iterate on a single asset)."""
     (destination / GUIDES).mkdir(parents=True, exist_ok=True)
@@ -944,6 +1007,8 @@ def save_guide_parts(camera, destination, url, parts):
             save_start(camera, gallery)
         elif part == "usage":
             save_usage(camera, gallery)
+        elif part == "resources":
+            save_machine_resources(camera, gallery)
         elif part == "settings":
             save_settings(camera, gallery)
         elif part == "select":
@@ -952,6 +1017,8 @@ def save_guide_parts(camera, destination, url, parts):
             save_multi_send(camera, destination, url)
         elif part == "read-mail":
             save_read_mail(camera, gallery)
+        elif part == "steer":
+            save_steer(camera, gallery)
         else:
             raise RuntimeError(f"Unknown guide part: {part}")
 
@@ -971,7 +1038,10 @@ def save_guides(camera, destination, url):
     camera.js("document.querySelector('.maildrawer .drawer-head button').click()")
     save_first_flight(camera, gallery)
     save_usage(camera, gallery)
+    if camera.js("document.getElementById('machineResourcesBtn')?.hidden===false"):
+        save_machine_resources(camera, gallery)
     save_settings(camera, gallery)
+    save_steer(camera, gallery)
     save_planetarium(camera, gallery)
     save_mini_details(camera, gallery)
     save_permission_switch(camera, gallery)

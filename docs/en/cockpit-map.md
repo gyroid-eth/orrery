@@ -1,6 +1,6 @@
 # Cockpit map
 
-![Full cockpit with markers 1–12 for Agents, the terminal and composer, Mini Graph and Mail, and the header controls](../images/guides/cockpit-map.png)
+![Markers 1–13 for Agents, the terminal and composer, Mini Graph and Mail, and the header controls](../images/guides/cockpit-map.png)
 
 1. **New agent**　[Start an agent and send a task](start-an-agent.md)
 2. **Agents**　[Check agent status and switch agents](manage-agents.md)
@@ -9,10 +9,11 @@
 5. **Mini Graph**　[Inspect an agent or watch it restart](inspect-mini-graph.md) · [Watch a message arrive](read-mail.md)
 6. **ORRERY Mail**　[Read incoming mail](read-mail.md) · [Change views and filters](usage.md#orrery-mail)
 7. **Working and waiting**　[Check agent activity](manage-agents.md)
-8. **Planetarium** (open it from **...** on the right)　[Check agent status and history](view-telemetry.md)
+8. **Planetarium** (open it with **Telemetry** in **...** on the right)　[Check agent status and history](view-telemetry.md)
 9. **Settings**　[Adjust appearance and text size](adjust-cockpit.md) · [Open Your first flight and Help map](first-flight.md)
 10. **Usage left**　[See remaining quota and reset times](check-usage.md)
-11. **Graph and mail tools (...)**　[Open Planetarium to explore the family tree](trace-agent-family.md) · [Adjust Mini Graph view](adjust-cockpit.md) · [Filter mail](usage.md#orrery-mail)
+11. **Graph and mail tools (...)**　[Explore the family tree in Lineage](trace-agent-family.md) · [Adjust Mini Graph view](adjust-cockpit.md) · [Filter mail](usage.md#orrery-mail)
 12. **Select**　[Select agents for a bulk action](manage-agents.md)
+13. **Machine resources**　See which computer resource has the highest load.
 
 [日本語](../cockpit-map.md) · [Documentation index](README.md)
