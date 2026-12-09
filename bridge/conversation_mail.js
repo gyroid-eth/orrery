@@ -4,6 +4,7 @@
   const MAX_BODY=65536;
   const CLOUD_TONES=new Set(['tone-local','tone-peer-a','tone-peer-b','tone-peer-c','tone-peer-d']);
   const REMOTE_TONES=['tone-peer-a','tone-peer-b','tone-peer-c'];
+  const machineBadges=new WeakMap();
   const create=(tag,cls,text)=>{const el=document.createElement(tag);el.className=cls;if(typeof text==='string')el.textContent=text;return el;};
   function splitPeerName(value){
     if(typeof value!=='string')return {base:'',machine:''};
@@ -61,7 +62,7 @@
   function paintMachineBadge(control,value){
     const {base,machine}=splitPeerName(value);
     const nameEl=control.querySelector('.conversation-mail-peer-name');
-    if(nameEl)nameEl.textContent=base||value;
+    if(nameEl&&nameEl.textContent!==(base||value))nameEl.textContent=base||value;
     const existing=control.querySelector('.conversation-mail-machine');
     if(!machine){
       existing?.remove();
@@ -70,8 +71,12 @@
     }
     const resolved=resolveMachine(machine);
     if(resolved.isLocal)delete control.dataset.peerRemote;
-    else control.dataset.peerRemote='1';
+    else if(control.dataset.peerRemote!=='1')control.dataset.peerRemote='1';
     const badge=existing||create('span','conversation-mail-machine');
+    const previous=machineBadges.get(badge);
+    if(previous&&previous.label===resolved.label&&previous.tone===resolved.tone&&
+      previous.color?.hex===resolved.color?.hex&&previous.glyph===resolved.glyph)return;
+    machineBadges.set(badge,resolved);
     badge.className='conversation-mail-machine '+resolved.tone;
     badge.dataset.machine=resolved.label;
     badge.dataset.tone=resolved.tone;
@@ -100,16 +105,25 @@
     badge.appendChild(label);
     if(!existing)control.appendChild(badge);
   }
-  function layoutThread(details){
-    const line=details.querySelector('.conversation-mail-thread'),avatar=details.querySelector('.conversation-mail-sender .conversation-avatar');
-    line.hidden=true;details.classList.remove('is-threaded');
-    if(!details.open||!avatar)return;
-    const card=details.getBoundingClientRect(),face=avatar.getBoundingClientRect();
-    if(!face.width)return;
-    const x=face.left+face.width/2-card.left;
-    details.style.setProperty('--mail-thread-inset',(x+16)+'px');
-    line.style.left=(x-.5)+'px';line.style.top=(face.bottom-card.top+3)+'px';
-    details.classList.add('is-threaded');line.hidden=false;
+  function layoutThreads(cards){
+    const open=[];
+    for(const details of cards){
+      const line=details.querySelector('.conversation-mail-thread');
+      if(!line.hidden)line.hidden=true;
+      details.classList.toggle('is-threaded',false);
+      const avatar=details.open&&details.querySelector('.conversation-mail-sender .conversation-avatar');
+      if(avatar)open.push({details,line,avatar});
+    }
+    const insets=[];
+    for(const {details,line,avatar} of open){
+      const card=details.getBoundingClientRect(),face=avatar.getBoundingClientRect();
+      if(face.width)insets.push({details,line,x:face.left+face.width/2-card.left,y:face.bottom-card.top+3});
+    }
+    for(const {details,line,x,y} of insets){
+      details.style.setProperty('--mail-thread-inset',(x+16)+'px');
+      line.style.left=(x-.5)+'px';line.style.top=y+'px';
+      details.classList.add('is-threaded');line.hidden=false;
+    }
   }
   function recipientNames(message){
     return (Array.isArray(message&&message.recipients)?message.recipients:[])
@@ -154,9 +168,11 @@
     const panel=container.matches('.conversation-panel')?container:container.closest('.conversation-panel');
     if(!panel||!panel.getClientRects().length)return;
     const narrow=panel.getBoundingClientRect().width<300;
-    for(const route of container.querySelectorAll('.conversation-mail-route')){
+    const routes=[...container.querySelectorAll('.conversation-mail-route')].map(route=>[route,route.getBoundingClientRect().width]);
+    const compactRoutes=[];
+    for(const [route,width] of routes){
       const group=route.querySelector('.conversation-mail-recipients'),peers=[...group.querySelectorAll('.conversation-mail-peer')];
-      const compact=narrow&&peers.length>1,width=route.getBoundingClientRect().width;
+      const compact=narrow&&peers.length>1;
       if(!force&&route._mailWidth===width&&route.classList.contains('is-compact')===compact)continue;
       route._mailWidth=width;route.classList.toggle('is-compact',compact);group.classList.remove('is-wrap');
       const more=group.querySelector('.conversation-mail-more');
@@ -168,17 +184,28 @@
       more.hidden=true;more.textContent='';more.style.marginLeft='';
       if(!compact)continue;
       const known=peers.filter(peer=>peer.querySelector('.conversation-avatar'));
-      const widths=new Map();
+      const count=peers.length-(known.length?1:0);
+      compactRoutes.push({route,group,more,peers,known,count,width});
+    }
+    for(const entry of compactRoutes){
+      const {route,width}=entry;
+      const sender=route.querySelector('.conversation-mail-sender'),arrow=route.querySelector('.conversation-mail-arrow');
+      const gap=parseFloat(getComputedStyle(route).columnGap)||0;
+      entry.remaining=width-sender.getBoundingClientRect().width-gap;
+      entry.prefix=arrow.getBoundingClientRect().width+6;
+    }
+    for(const {more,count} of compactRoutes){more.hidden=false;more.textContent='+'+count;}
+    for(const entry of compactRoutes){
+      const {more,count}=entry;
+      entry.widths=new Map([[String(count).length,more.getBoundingClientRect().width]]);
+    }
+    for(const {group,more,peers,known,width,remaining,prefix,widths} of compactRoutes){
       const counterWidth=count=>{
         if(!count)return 0;
         const digits=String(count).length;
         if(!widths.has(digits)){more.hidden=false;more.textContent='+'+count;widths.set(digits,more.getBoundingClientRect().width);}
         return widths.get(digits);
       };
-      const sender=route.querySelector('.conversation-mail-sender'),arrow=route.querySelector('.conversation-mail-arrow');
-      const gap=parseFloat(getComputedStyle(route).columnGap)||0;
-      const remaining=width-sender.getBoundingClientRect().width-gap;
-      const prefix=arrow.getBoundingClientRect().width+6;
       const minimum=prefix+(known.length?21+(peers.length>1?6+counterWidth(peers.length-1):0):3+counterWidth(peers.length));
       const wrap=remaining<minimum;group.classList.toggle('is-wrap',wrap);
       const available=wrap?width:remaining;
@@ -194,7 +221,7 @@
       more.textContent=hidden?'+'+hidden:'';more.hidden=!hidden;more.style.marginLeft=shown&&hidden?'6px':'';
       more.title=peers.filter(peer=>!visible.has(peer)).map(peer=>peer.dataset.peerName).join(', ');
     }
-    for(const details of container.querySelectorAll('.conversation-mail'))layoutThread(details);
+    layoutThreads(container.querySelectorAll('.conversation-mail'));
   }
   function refreshPeers(container,renderPeerAvatar,configureAgentButton){
     let changed=false;
@@ -307,7 +334,7 @@
       body.appendChild(text);
       const line=create('span','conversation-mail-thread');line.hidden=true;line.setAttribute('aria-hidden','true');
       details.append(body,line);details.addEventListener('toggle',()=>{
-        layoutThread(details);
+        layoutThreads([details]);
         if(details.open)loadBody(details,text,noticeLine,item,name);
       });article.appendChild(details);
     }
