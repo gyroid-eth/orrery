@@ -7,6 +7,7 @@
 .mini-graph:has(.miniorrery[hidden]),
 .mini-graph:has(.miniorrery[hidden])+.mail-graph-divider{display:none}
 .mini-graph.orrery-mode{width:100%;margin:4px 0 0}
+.mini-graph.auto-height:not(.is-expanded){transition:height 150ms ease-out}
 /* Zoomed graphs use scroll offsets for drag, wheel and keyboard panning. */
 .mini-graph-scroll{width:100%;height:100%;overflow:auto;scrollbar-width:none;overflow-anchor:none;overscroll-behavior:contain}
 .mini-graph-scroll::-webkit-scrollbar{display:none}
@@ -24,7 +25,10 @@
   background:var(--panel);box-shadow:0 14px 34px rgb(0 0 0 / .38);
 }
 @keyframes mini-graph-in{from{opacity:0;scale:.97}to{opacity:1;scale:1}}
-@media(prefers-reduced-motion:reduce){.mini-graph.is-expanded{animation:none}}
+@media(prefers-reduced-motion:reduce){
+  .mini-graph.is-expanded{animation:none}
+  .mini-graph.auto-height:not(.is-expanded){transition:none}
+}
 .mini-graph-appearance{
   position:fixed;inset:auto;margin:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
   box-sizing:border-box;padding:12px 14px;border:1px solid var(--hair);border-radius:10px;

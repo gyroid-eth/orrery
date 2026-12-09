@@ -124,9 +124,9 @@ def test_expand_and_view_are_real_states_on_the_closed_origin(tour_browser):
       b.title,b.getAttribute('aria-label'),b.getAttribute('data-icon'),b.getAttribute('aria-checked'),
       b.classList.contains('is-on'),b.textContent.trim()])""")
     assert choices == [
-        ['Lineage', 'Lineage', 'planetarium', 'false', False, ''],
-        ['Focus', 'Focus', 'network', 'true', True, ''],
-        ['Planetarium', 'Planetarium', 'gauge', 'false', False, ''],
+        ['Lineage', 'Lineage', 'lineage', 'false', False, ''],
+        ['Focus', 'Focus', 'focus-neighbors', 'true', True, ''],
+        ['Planetarium', 'Planetarium', 'ringed-planet', 'false', False, ''],
     ]
     evaluate("document.querySelector('[data-goo=view-lineage]').click()")
     assert wait(evaluate, "OC.miniView().mode==='orrery'")

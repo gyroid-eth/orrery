@@ -99,7 +99,7 @@ function playRipple({target,node:findNode,scale,visible,reduced,onEnd}){
   requestAnimationFrame(animateRipple);
   return ring;
 }
-function animateComet({target,node,fromName,toName,message,large=false,path,visible,reduced,onArrival}){
+function animateComet({target,node,fromName,toName,message,large=false,scale=1,path,visible,reduced,onArrival}){
   const important=/^(high|urgent)$/i.test(message.importance||'');
   const flight=svgEl('g',{
     class:'orrery-comet-flight'+(important?' important':''),
@@ -152,13 +152,13 @@ function animateComet({target,node,fromName,toName,message,large=false,path,visi
       const envelope=cometEnvelope(progress);
       const ahead=curve.point(Math.min(1,eased+.01)),behind=curve.point(Math.max(0,eased-.01));
       const angle=Math.atan2(ahead.y-behind.y,ahead.x-behind.x)*180/Math.PI;
-      flight.setAttribute('transform',`translate(${point.x} ${point.y}) scale(${envelope.scale})`);
+      flight.setAttribute('transform',`translate(${point.x} ${point.y}) scale(${envelope.scale*scale})`);
       flight.style.opacity=String(envelope.opacity);
       tail.setAttribute('transform',`rotate(${angle})`);
       tail.style.opacity=String(envelope.tailOpacity);
       if(progress<1)requestAnimationFrame(animateFlight);
       else{
-        if(!large)onArrival?.();
+        onArrival?.();
         finish();
       }
     }

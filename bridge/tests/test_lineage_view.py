@@ -90,6 +90,27 @@ def test_layout_keeps_agents_apart_and_wraps_many_families():
     assert data["width"] <= 1600
 
 
+def test_compact_layout_keeps_the_wide_family_in_one_row():
+    data = run_node("""
+    const children=Array.from({length:9},(_,i)=>'leaf'+i);
+    const keys=['root','second','sapling',...children,'solo1','solo2','solo3','solo4'];
+    const parents=new Map([...children.map(key=>[key,'root']),['sapling','second']]);
+    const read=plan=>({height:plan.height,divider:plan.dividerY,
+      positions:Object.fromEntries(plan.positions)});
+    console.log(JSON.stringify({full:read(L.layout(keys,parents)),
+      compact:read(L.layout(keys,parents,{compact:true}))}));
+    """)
+    full, compact = data["full"], data["compact"]
+    assert full["height"] == 878
+    assert compact["height"] < full["height"] * 0.75
+    assert len({compact["positions"][f"leaf{i}"]["y"] for i in range(9)}) == 1
+    for layout in (full, compact):
+        spots = layout["positions"]
+        assert spots["root"]["y"] < spots["leaf0"]["y"] < spots["second"]["y"]
+        assert spots["sapling"]["y"] < layout["divider"] < spots["solo1"]["y"]
+        assert spots["solo1"]["y"] + 55 < layout["height"]
+
+
 @pytest.fixture
 def lineage_screen(browser_harness):
     cdp, base_url = browser_harness

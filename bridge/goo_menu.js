@@ -56,12 +56,12 @@ const ACTIONS=[
   {id:'appearance',icon:'settings',kind:'panel',name:'Graph settings',description:'View, Network depth (hop count), Mail links, Node size.'},
   {id:'zoom-in',icon:'plus',action:'zoomIn',name:'Zoom in',description:'Zoom the Mini graph in.'},
   {id:'zoom-out',icon:'minus',action:'zoomOut',name:'Zoom out',description:'Zoom the Mini graph out.'},
-  {id:'view',icon:'network',kind:'panel',name:'Mini graph view',description:'Choose Lineage, Focus or Planetarium.'},
+  {id:'view',icon:'focus-neighbors',kind:'panel',name:'Mini graph view',description:'Choose Lineage, Focus or Planetarium.'},
   {id:'order',icon:'users',kind:'check',name:'Order',description:'Mail order: timeline or by recipient.'},
   {id:'filter',icon:'filter',kind:'panel',name:'Filter',description:'Filter Mail by agent or pair.'},
-  {id:'view-lineage',icon:'planetarium',kind:'radio',name:'Lineage',mode:'orrery'},
-  {id:'view-focus',icon:'network',kind:'radio',name:'Focus',mode:'network'},
-  {id:'view-planetarium',icon:'gauge',kind:'radio',name:'Planetarium',mode:'telemetry'},
+  {id:'view-lineage',icon:'lineage',kind:'radio',name:'Lineage',mode:'orrery'},
+  {id:'view-focus',icon:'focus-neighbors',kind:'radio',name:'Focus',mode:'network'},
+  {id:'view-planetarium',icon:'ringed-planet',kind:'radio',name:'Planetarium',mode:'telemetry'},
 ];
 const HOME={
   planetarium:[10,116],expand:[-28,113],graph:[-63,97],

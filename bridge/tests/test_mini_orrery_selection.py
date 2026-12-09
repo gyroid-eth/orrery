@@ -168,19 +168,53 @@ def test_lineage_surfaces_match_and_exclude_regular_mail_edges(mini_browser):
       setMiniViewMode('orrery');
       OrreryRail.openFullGraph();
       const read=svg=>({
-        nodes:[...svg.querySelectorAll('.lineage-seat')].map(seat=>seat.getAttribute('transform')),
-        edges:[...svg.querySelectorAll('.lineage-edge')].map(edge=>[edge.dataset.parent,edge.dataset.child,edge.getAttribute('d')]),
+        nodes:[...svg.querySelectorAll('.lineage-seat [data-agent]')].map(node=>node.dataset.agent),
+        edges:[...svg.querySelectorAll('.lineage-edge')].map(edge=>[edge.dataset.parent,edge.dataset.child]),
+        height:svg.viewBox.baseVal.height,
         mail:svg.querySelectorAll('.orrery-mail-edge').length
       });
       return {focusMail,mini:read(document.getElementById('orrery')),
         full:read(document.querySelector('#planetariumOverlay .planetarium-svg'))};
     })()""")
     assert result['focusMail']
+    assert result['mini'].pop('height') < result['full'].pop('height')
     assert result['mini'] == result['full']
     assert len(result['mini']['nodes']) == 3
     assert len(result['mini']['edges']) == 1
-    assert result['mini']['edges'][0][:2] == ['Pilot', 'Helper']
+    assert result['mini']['edges'][0] == ['Pilot', 'Helper']
     assert result['mini']['mail'] == 0
+
+
+def test_lineage_delivers_mail_effects_on_both_surfaces(mini_browser):
+    _, evaluate = mini_browser
+    result = evaluate("""(async()=>{
+      OrreryRail.openFullGraph();
+      const graphs=[document.getElementById('orrery'),
+        document.querySelector('#planetariumOverlay .planetarium-svg')];
+      const effects=graphs.map(()=>({flight:false,ripple:false,arrival:false}));
+      document.dispatchEvent(new CustomEvent('oc:mail',{detail:{messages:[{
+        id:992,sender:'Pilot',recipients:['Helper'],subject:'Fixture delivery',body_md:'Other text'
+      }]}}));
+      const deadline=performance.now()+2600;
+      do{
+        await new Promise(resolve=>requestAnimationFrame(resolve));
+        graphs.forEach((graph,i)=>{
+          const result=effects[i];
+          result.flight||=Boolean(graph.querySelector('.orrery-comet-flight[transform]'));
+          const ring=graph.querySelector('.orrery-comet-ripple[cx]');
+          const hit=graph.querySelector('[data-agent=Helper] .orrery-hit');
+          result.ripple||=Boolean(ring&&hit&&ring.getAttribute('cx')===hit.getAttribute('cx')&&
+            ring.getAttribute('cy')===hit.getAttribute('cy'));
+          result.arrival||=graph.querySelector('[data-agent=Helper] .orrery-arrival-subject')
+            ?.textContent==='Fixture delivery';
+        });
+      }while(performance.now()<deadline&&!effects.every(effect=>Object.values(effect).every(Boolean)));
+      return {effects,mailEdges:graphs.map(graph=>graph.querySelectorAll('.orrery-mail-edge').length)};
+    })()""")
+    assert result == {
+        'effects': [{'flight': True, 'ripple': True, 'arrival': True}] * 2,
+        'mailEdges': [0, 0],
+    }
 
 
 @pytest.fixture
@@ -223,6 +257,8 @@ def pilot_portrait():
 @pytest.mark.parametrize('tour_browser', ['pilot_portrait'], indirect=True)
 def test_mini_node_hover_reuses_the_roster_card_permissions_and_portrait(mini_browser):
     client, evaluate = mini_browser
+    evaluate("""Promise.all(document.getElementById('miniGraphViewport').getAnimations()
+      .map(animation=>animation.finished))""")
     before = evaluate("""(()=>{
       const agent=currentAgentNamed('Pilot');
       Object.assign(agent,{model_id:'fixture-model',harness_kind:'codex',provider:'openai',cwd:'/fixture/release',
@@ -1322,8 +1358,14 @@ def graph_resize_metrics(evaluate):
 
 def test_mail_graph_divider_drag_reflows_the_live_svg_and_double_click_resets(mini_browser):
     client, evaluate = mini_browser
+    client.call('Emulation.setEmulatedMedia', features=[{'name': 'prefers-reduced-motion', 'value': 'reduce'}])
     before = graph_resize_metrics(evaluate)
-    assert before['height'] == 200
+    assert before['height'] < 200
+    evaluate("setMiniViewMode('network')")
+    assert graph_resize_metrics(evaluate)['height'] == 200
+    evaluate("setMiniViewMode('orrery')")
+    assert graph_resize_metrics(evaluate)['height'] == before['height']
+    target = before['height'] + 120
     x, y = evaluate("""(()=>{
       const r=document.getElementById('mailGraphDivider').getBoundingClientRect();
       return [r.x+r.width/2,r.y+r.height/2];
@@ -1333,18 +1375,22 @@ def test_mail_graph_divider_drag_reflows_the_live_svg_and_double_click_resets(mi
     client.call('Input.dispatchMouseEvent', type='mouseMoved', x=x, y=y+120, button='left', buttons=1)
     for _ in range(100):
         during = graph_resize_metrics(evaluate)
-        if during['portrait'] > before['portrait'] and during['height'] == 320:
+        if during['height'] == target:
             break
         time.sleep(.025)
     else:
         pytest.fail(f'Graph did not reflow during drag: {before} → {during}')
-    assert during['portrait'] > before['portrait']
+    assert during['portrait'] >= before['portrait']
     assert during['viewBox'] == before['viewBox']
     assert during['mail'] == before['mail'] - 120
     assert evaluate("localStorage.getItem('oc-mini-graph-height')") is None
     client.call('Input.dispatchMouseEvent', type='mouseReleased', x=x, y=y+120,
                 button='left', clickCount=1)
-    assert evaluate("localStorage.getItem('oc-mini-graph-height')") == '320'
+    assert evaluate("localStorage.getItem('oc-mini-graph-height')") == str(target)
+    evaluate("setMiniViewMode('network')")
+    assert graph_resize_metrics(evaluate)['height'] == target
+    evaluate("setMiniViewMode('orrery')")
+    assert graph_resize_metrics(evaluate)['height'] == target
     assert evaluate("document.activeElement.id") == 'mailGraphDivider'
     assert evaluate(SELECTED) == ['Pilot']
 
@@ -1353,8 +1399,8 @@ def test_mail_graph_divider_drag_reflows_the_live_svg_and_double_click_resets(mi
                     button='left', buttons=1, clickCount=click_count)
         client.call('Input.dispatchMouseEvent', type='mouseReleased', x=x, y=y+120,
                     button='left', clickCount=click_count)
-    assert graph_resize_metrics(evaluate)['height'] == 200
-    assert evaluate("localStorage.getItem('oc-mini-graph-height')") == '200'
+    assert graph_resize_metrics(evaluate)['height'] == before['height']
+    assert evaluate("localStorage.getItem('oc-mini-graph-height')") is None
     assert evaluate("""(()=>{
       return getComputedStyle(document.getElementById('mailGraphDivider')).display;
     })()""") != 'none'
@@ -1362,6 +1408,7 @@ def test_mail_graph_divider_drag_reflows_the_live_svg_and_double_click_resets(mi
 
 def test_mail_graph_keyboard_clamps_and_restores_height_after_reload(mini_browser):
     client, evaluate = mini_browser
+    client.call('Emulation.setEmulatedMedia', features=[{'name': 'prefers-reduced-motion', 'value': 'reduce'}])
     evaluate("document.getElementById('mailGraphDivider').focus()")
 
     def key(name, code, modifiers=0):
@@ -1405,10 +1452,10 @@ def test_mail_graph_keyboard_clamps_and_restores_height_after_reload(mini_browse
     assert compact['height'] == compact['max'] == compact['now']
     assert compact['mail'] >= 140
     assert evaluate("localStorage.getItem('oc-mini-graph-height')") == '496'
-    evaluate("document.getElementById('mailGraphDivider').focus()")
+    evaluate("setMiniViewMode('network');document.getElementById('mailGraphDivider').focus()")
     key('Enter', 13)
     assert graph_resize_metrics(evaluate)['height'] == min(compact['max'], 200)
-    assert evaluate("localStorage.getItem('oc-mini-graph-height')") == '200'
+    assert evaluate("localStorage.getItem('oc-mini-graph-height')") is None
 
 
 def test_expanded_graph_hover_card_docks_inside_the_pane(mini_browser):
