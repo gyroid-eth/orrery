@@ -10696,7 +10696,11 @@ function renderRoster(){
   const displayedNames=new Set(displayed.map(agent=>agent.name));
   displayed.forEach(tileFor);
   tiles.forEach((el,name)=>{if(!displayedNames.has(name)){hideAgentDetail(el,true);el.remove();tiles.delete(name);}});
-  for(const row of pendingSpawnRows.children)row.hidden=tiles.has(row.dataset.spawnName);
+  for(const row of [...pendingSpawnRows.children]){
+    const name=row.dataset.spawnName;
+    row.hidden=tiles.has(name);
+    if(row.hasAttribute('data-spawn-ready')&&(row.hidden||liveRetiredNames.has(name)))row.remove();
+  }
   reconcileBulkSelection(agents);
   noteActivity(liveRosterAgents);
   renderCrewCounts(liveRosterAgents);
@@ -15259,13 +15263,21 @@ async function submitSpawn(event){
         setPendingSpawnStatus(childName,status.textContent);
       });
     }catch(error){
+      row.remove();
       notifySpawnFailure(childName,error,attempt.draft);
       return;
     }finally{
-      row.remove();
       setPendingSpawnStatus(childName,null);
       spawnLaunching=false;
       spawnLaunchName='';
+    }
+    if(tiles.has(childName)||liveRetiredNames.has(childName))row.remove();
+    else{
+      // The launch verdict can arrive before Telemetry sees the new agent.
+      // Keep the placeholder through that gap, with a limit if no tile arrives.
+      row.setAttribute('data-spawn-ready','');
+      status.textContent='Waiting for roster…';
+      setTimeout(()=>row.remove(),30000);
     }
   }else{spawnLaunching=false;spawnLaunchName='';}
   if(scientist)SpawnPicker.remember(spawnViewerStorage,SPAWN_NAME_RECENT_KEY,scientist);
