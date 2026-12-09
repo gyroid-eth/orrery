@@ -86,6 +86,8 @@ Antigravity CLI の global MCP 設定で Cua Driver を直接有効にしてい�
 
 cockpit の agent の詳細やスマホの Reader に Computer use と Browser use が表示されます。起動の記録がある場合は保存した選択を使い、画面 relay の起動世代を照合できる場合はその実効値を表示します。Antigravity では起動の記録などから値を確定できない項目に `Unknown` と理由が付きます。
 
+ORRERY の agent の詳細と、権限を変えるときの確認画面では、起動時に記録したブラウザー（ego lite を含む）が選ばれた状態で出ます。押せるのは Telemetry が許す選択肢だけで、選べない選択肢は mouse を乗せると理由が出ます。ブラウザーだけを変えるときは、確認画面に今のブラウザーの設定（`Current browser setting is …`）も出ます。
+
 起動記録のない legacy の稼働中の Claude Code／Codex CLI では、Telemetry API 52 以降がプロセスの起動引数と子孫プロセスからローカル Cua Driver、Codex の Chrome DevTools、Claude の明示的な Chrome フラグを確認します。プロセスや引数を読めない場合、relay のモードや Claude のフラグを確認できない場合は `Unknown` と理由が表示されます。この表示の対象は画面とブラウザの道具の選択・観測値です。Chrome の接続や OS の許可はそれぞれの画面で確認します。
 
 ## 起動中に権限を変える

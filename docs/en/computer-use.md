@@ -84,6 +84,8 @@ If Antigravity CLI has Cua Driver directly enabled in global MCP settings, the l
 
 Computer use and Browser use appear in the cockpit's agent details and the phone Reader. When a launch record exists, the display uses the saved selection and shows the effective screen mode when it can verify the relay's launch generation. For Antigravity, any value that cannot be determined from the available records appears as `Unknown` with a reason.
 
+In ORRERY's agent details and the permission-change dialog, the browser recorded at launch (including ego lite) is shown as selected. Only the choices that Telemetry allows can be selected; hover a disabled choice to see why. When you change only the browser, the dialog also states the current browser setting (`Current browser setting is …`).
+
 For a running legacy Claude Code or Codex CLI agent without a launch record, Telemetry API 52 or later checks launch arguments and descendant processes for local Cua Driver, Codex Chrome DevTools, and explicit Claude Chrome flags. The display shows `Unknown` with a reason when the process, arguments, relay mode, or Claude flag cannot be verified. The displayed values describe the selected or observed tools. Check Chrome's connection and OS permissions separately.
 
 ## Change permissions on a running launch
