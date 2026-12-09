@@ -937,12 +937,10 @@ function setMailPhone(open,{focus=true}={}){
   phoneLauncher.setAttribute('aria-expanded',String(next));
   phoneClose.hidden=!next;
   if(next!==wasOpen){
-    if(next&&paneWindow)renderMail();
     document.dispatchEvent(new CustomEvent('oc:mail-phone-sheet',{detail:{open:next}}));
   }
-  if(!focus)return;
-  if(next)phoneClose.focus({preventScroll:true});
-  else phoneLauncher.focus({preventScroll:true});
+  if(focus)(next?phoneClose:phoneLauncher).focus({preventScroll:true});
+  return next!==wasOpen;
 }
 function syncMailPhone(){
   const available=peerEnabled()&&phoneMedia.matches;
@@ -954,7 +952,9 @@ function syncMailPhone(){
   phoneLauncher.setAttribute('aria-label',label);
   if(!available&&mailPhoneOpen())setMailPhone(false,{focus:false});
 }
-phoneLauncher.addEventListener('click',()=>setMailPhone(true));
+phoneLauncher.addEventListener('click',()=>{
+  if(setMailPhone(true)&&paneWindow)renderMail();
+});
 phoneClose.addEventListener('click',()=>setMailPhone(false));
 phoneMedia.addEventListener?.('change',syncMailPhone);
 clearFilter.addEventListener('click',()=>{

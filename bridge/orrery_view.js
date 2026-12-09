@@ -4609,7 +4609,7 @@ function drawSoloMachineCloud(slot,defs,layout,dimensions){
   slot.append(cloudLayer,labelLayer);
 }
 function renderMini({recenter=false}={}){
-  if(paneWindow&&!paneMailRail?.classList.contains('mail-phone-open'))return;
+  if(paneWindow&&!paneMailRail?.classList.contains('mail-phone-open')&&!planetarium?.contains(miniViewport))return;
   scheduleArrivalPositions(miniMotion);
   if(miniMode!=='orrery'){
     delete miniSvg.dataset.lineage;
