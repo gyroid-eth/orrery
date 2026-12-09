@@ -592,7 +592,7 @@ def test_mini_mail_edges_stay_straight_and_clear_portraits_without_masks(mini_br
       const route=sender=>document.dispatchEvent(new CustomEvent('oc:mail-route',
         {detail:{sender,recipients:[sender==='Alpha'?'Zulu':'Alpha']}}));
       route('Alpha');
-      const graphs=['#orrery','.planetarium-svg'].map(selector=>{
+      const graphs=['#orrery'].map(selector=>{
         const svg=document.querySelector(selector);
         const portrait=svg.querySelector('[data-agent=Middle] .orrery-hit');
         const x=Number(portrait.getAttribute('cx')),y=Number(portrait.getAttribute('cy'));
@@ -616,12 +616,13 @@ def test_mini_mail_edges_stay_straight_and_clear_portraits_without_masks(mini_br
         return {...rest,reverseMatches:points.every((p,i)=>Math.hypot(p.x-reverse[i].x,p.y-reverse[i].y)<.05)};
       });
     })()""")
-    mini, planet = result
+    mini, = result
+    # The Lineage full screen keeps no standing Mail lines until asked.
+    assert evaluate("document.querySelectorAll('.planetarium-svg .orrery-comm-edge').length") == 0
     for graph in result:
         assert graph['clear'], graph
         assert graph['selectedMatches'] and graph['reverseMatches'], graph
     assert mini['maskFree'] and not mini['bent'] and mini['clearance'] >= 16.9, mini
-    assert planet['bent'] and planet['clearance'] >= 32, planet
 
 
 @pytest.mark.parametrize('scale', [70, 100, 160])
@@ -676,23 +677,19 @@ def test_selected_parent_child_mail_overlays_the_spawn_line(mini_browser):
       currentAgents=['Pilot',...peers].map(name=>({name,provider:'openai'}));
       document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
       setMiniViewMode('network');
-      OrreryRail.openPlanetarium();
       const show=(sender,recipient)=>document.dispatchEvent(new CustomEvent('oc:mail-route',
         {detail:{sender,recipients:[recipient]}}));
       show('PeerG','Pilot');
-      const graphs=['#orrery','.planetarium-svg'].map(selector=>{
-        const svg=document.querySelector(selector);
-        const spawn=svg.querySelector('.orrery-spawn-edge[data-parent=Pilot][data-child=PeerG]');
-        const path=svg.querySelector('.orrery-mail-focus path');
-        return [0,.25,.5,.75,1].every(t=>{
-          const a=path.getPointAtLength(t*path.getTotalLength());
-          const b=spawn.getPointAtLength((1-t)*spawn.getTotalLength());
-          return Math.hypot(a.x-b.x,a.y-b.y)<.1;
-        });
+      const svg=document.getElementById('orrery');
+      const spawn=svg.querySelector('.orrery-spawn-edge[data-parent=Pilot][data-child=PeerG]');
+      const path=svg.querySelector('.orrery-mail-focus path');
+      return [0,.25,.5,.75,1].every(t=>{
+        const a=path.getPointAtLength(t*path.getTotalLength());
+        const b=spawn.getPointAtLength((1-t)*spawn.getTotalLength());
+        return Math.hypot(a.x-b.x,a.y-b.y)<.1;
       });
-      return graphs;
     })()""")
-    assert result == [True, True]
+    assert result is True
 
 
 def test_mini_graph_keeps_mail_pairs_by_default_and_can_use_only_recent_links(mini_browser):

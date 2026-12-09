@@ -4,7 +4,7 @@
 
 1. Select the **Settings** gear in the header.
 2. Set the palette in **Appearance → Color theme**, and adjust pane and terminal sizes in **Text size**.
-3. Open **Mini graph** settings from **...** (Graph and mail tools) in the **ORRERY Mail** heading to switch **View** (**Hierarchy** / **Focus** / **Planetarium**), **Network depth**, and **Mail links**.
+3. Open **Mini graph** settings from **...** (Graph and mail tools) in the **ORRERY Mail** heading to switch **View** (**Lineage** / **Focus** / **Planetarium**), **Network depth**, and **Mail links**.
 
 Choose **Dark**, paper-toned **Light**, or **System** to follow the operating system. Light also updates terminal colors and the embedded Telemetry dashboard. See [color theme](usage.md#color-theme-light-mode) for how it keeps diff text readable.
 

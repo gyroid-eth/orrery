@@ -112,7 +112,7 @@
 .orrery-mail-edge:is(:hover,:focus-visible,.is-incident)>.orrery-mail-edge-halo{
   stroke-opacity:calc(var(--mini-edge-halo-opacity) * 1.3);
 }
-.orrery-agent,.orrery-expand{cursor:pointer;outline:none}
+.orrery-agent{cursor:pointer;outline:none}
 .orrery-hit{fill:transparent;stroke:none}
 .mini-portrait-fallback{fill:#24282f}
 .mini-initial{
@@ -179,18 +179,6 @@
 .orrery-caption-action{color:var(--amber);font-weight:600}
 .planet-agent .orrery-caption{font-size:15px;line-height:19px}
 .planet-agent .orrery-caption-role{font-size:11px;line-height:15px}
-.orrery-expand rect{
-  fill:rgba(17,20,25,.82);stroke:rgb(var(--theme-ink-rgb) / .14);stroke-width:1;
-  transition:fill .16s ease,stroke .16s ease;
-}
-.orrery-expand text{
-  fill:var(--ink-faint);font-family:var(--mono);font-size:11px;
-  pointer-events:none;transition:fill .16s ease;
-}
-.orrery-expand:hover rect,.orrery-expand:focus-visible rect{
-  fill:var(--panel-2);stroke:rgb(var(--theme-ink-rgb) / .38);
-}
-.orrery-expand:hover text,.orrery-expand:focus-visible text{fill:var(--ink)}
 /* 承認待ち(!)と質問待ち(?)は色で区別する。literal color で書くのは、暖色テーマが
    --cyan を --amber に alias しており、変数だとまさに区別が要る場面で区別が消えるため。
    dashboard 側 (.askbub/.qbub) と同じ意味・同じ2色。 */
@@ -235,7 +223,7 @@
   box-shadow:0 30px 90px rgba(0,0,0,.58);
 }
 .planetarium-head{
-  position:relative;z-index:1;display:flex;align-items:baseline;gap:16px;
+  position:relative;z-index:1;display:flex;align-items:center;gap:16px;
   height:auto;padding:15px 19px 13px;
   border-bottom:1px solid var(--hair);
   background:transparent;backdrop-filter:none;
@@ -243,20 +231,9 @@
 .planetarium-title{
   font-family:var(--serif);font-size:21px;letter-spacing:.04em;color:var(--ink);
 }
-.planetarium-note{
-  font-family:var(--mono);font-size:9px;letter-spacing:.18em;color:var(--ink-faint);
-}
-.planetarium-telemetry{
-  margin-left:auto;padding:6px 9px;border:1px solid rgb(var(--theme-accent-rgb) / .36);border-radius:999px;
-  background:rgb(var(--theme-accent-rgb) / .06);color:var(--amber);font:700 8px var(--mono);letter-spacing:.1em;cursor:pointer;
-}
-.planetarium-telemetry:hover,.planetarium-telemetry:focus-visible{background:rgb(var(--theme-accent-rgb) / .14);border-color:var(--amber);outline:none}
 .planetarium-svg{
   display:block;width:100%;height:100%;min-height:0;flex:1;
 }
-.planetarium-svg .orrery-spawn-edge{stroke-width:1.5}
-.planetarium-svg .orrery-comm-edge{stroke-width:1.05}
-.planetarium-svg .orrery-expand text{font-size:21px}
 .planet-portrait-fallback{fill:#24282f}
 .planet-initials{
   fill:var(--ink);font-family:var(--serif);font-size:17px;font-weight:500;
@@ -280,7 +257,6 @@
 @media(max-width:760px){
   .orrery-planetarium.overlay{padding:62px 12px 12px}
   .planetarium-head{padding:12px 14px}
-  .planetarium-note{display:none}
 }
 @media(prefers-reduced-motion:reduce){
   .orrery-agent.is-working[data-decode-rate] :is(.mini-lineage-ring,.planet-lineage-ring,.peer-agent-ring){

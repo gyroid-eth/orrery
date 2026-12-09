@@ -6,7 +6,7 @@ Open **Settings → Getting started → Your first flight** for a 12-step introd
 
 1. **01 Start an agent**, **02 Choose an agent**, **03 Send a prompt**. [Launch an agent and send the first task](start-an-agent.md).
 2. **04 Delegate a review**, **05 Watch a Mail comet**. [Delegate work to a child agent](delegation.md) and watch ORRERY Mail comets travel across the Mini Graph.
-3. **06 Graph views**, **07 Adjust node size**. Open Mini graph settings from **⋯** in the **ORRERY Mail** heading to switch **Hierarchy**, **Focus**, and **Planetarium** views and adjust **Node size** (in Planetarium view, the guide points to Focus / Hierarchy first; see [Adjust the cockpit appearance](adjust-cockpit.md)).
+3. **06 Graph views**, **07 Adjust node size**. Open Mini graph settings from **⋯** in the **ORRERY Mail** heading to switch **Lineage**, **Focus**, and **Planetarium** views and adjust **Node size** (in Planetarium view, the guide points to Focus / Lineage first; see [Adjust the cockpit appearance](adjust-cockpit.md)).
 4. **08 Select recipients**, **09 Send to selected**. [Select multiple agents and send one instruction to all of them](manage-agents.md).
 5. **10 Read Mail**. [Open incoming ORRERY Mail](read-mail.md), or select **Mark as read**.
 6. **11 Exit the child**, **12 Resume the child**. Use Select to **Exit** the child agent cleanly, then search or switch to **7d** and click **Resume**.

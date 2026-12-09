@@ -30,8 +30,6 @@ def test_backend_and_view_wiring():
     html, view = COCKPIT.read_text(encoding="utf-8"), ORRERY.read_text(encoding="utf-8")
     assert "fetch('/telemetry/peer-snapshot'" in html and "startPoll(pollPeerSnapshot,5000)" in html
     assert "const isLiveRemote=isRemote&&agent.synthetic===false;" in view and "filterPeerGraphByDepth(snapshot,focusKey,miniNetworkDepth,fixture)" in view
-    planet_block = view.split("function renderPeerPlanetarium()", 1)[1].split("function ", 1)[0]
-    assert "filterPeerGraphByDepth" not in planet_block
 
 
 def test_fixture_live_snapshot_swap_dedup_and_clear_fallback():
@@ -423,7 +421,7 @@ def test_demo_mode_uses_synthetic_samples_only_when_peer_unconfigured(unconfigur
         assert "Workstation" in machines and "Cluster" in machines
 
 
-def test_mini_graph_hierarchy_and_focus_hide_clouds_until_remote_agent_present():
+def test_mini_graph_hierarchy_and_focus_keep_the_local_cloud_without_remote_agents():
     if not NODE:
         pytest.skip("node is not installed")
     script = f"""
@@ -585,7 +583,7 @@ def test_mini_graph_hierarchy_and_focus_hide_clouds_until_remote_agent_present()
           nodes: miniSvg.querySelectorAll('.orrery-agent').map(el => el.dataset.agent).sort(),
         }});
 
-        // 1) Local-only snapshot (remote machine connected with 0 agents): 0 clouds in Hierarchy & Focus.
+        // 1) Local-only snapshot (remote machine connected with 0 agents): only this machine's cloud.
         PF.setLiveSnapshot({{
           configured: true, synthetic: false,
           machines: [
@@ -603,7 +601,7 @@ def test_mini_graph_hierarchy_and_focus_hide_clouds_until_remote_agent_present()
         document.dispatchEvent(new sandbox.CustomEvent('oc:mini-view', {{ detail: {{ mode: 'network', depth: 1, mailLinks: 'keep' }} }}));
         const localOnlyFocus = summarizeSvg();
 
-        // 2) Remote agent 2 hops away + isolated 3rd machine: 1-hop Focus hides clouds, 2-hop Focus & Hierarchy show only node-a & node-b.
+        // 2) Remote agent 2 hops away + isolated 3rd machine: 1-hop Focus shows only node-a, 2-hop Focus & Hierarchy show only node-a & node-b.
         PF.setLiveSnapshot({{
           configured: true, synthetic: false,
           machines: [
@@ -639,7 +637,7 @@ def test_mini_graph_hierarchy_and_focus_hide_clouds_until_remote_agent_present()
     for key in ("localOnlyHier", "localOnlyFocus", "filteredLocalFocus"):
         view = data[key]
         assert view["peerClass"] is False, (key, view)
-        assert view["clouds"] == [] and view["labels"] == [], (key, view)
+        assert view["clouds"] == ["node-a"] and view["labels"] == ["node-a"], (key, view)
         assert view["nodes"] == ["LocalChild", "LocalCoord"], (key, view)
     assert data["remoteFocus"]["peerClass"] is True
     assert set(data["remoteFocus"]["clouds"]) == {"node-a", "node-b"}

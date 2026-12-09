@@ -205,7 +205,7 @@ def test_mini_graph_mode_labels_keep_the_saved_orrery_value():
     graph = (BRIDGE / "orrery_view.js").read_text(encoding="utf-8")
     assert 'aria-label="Mini graph view mode"' in graph
     choices = re.findall(r'<input id="[^"]+" type="radio" name="miniView" value="([^"]+)">([^<]+)</label>', graph)
-    assert choices == [("orrery", "Hierarchy"), ("network", "Focus"), ("telemetry", "Planetarium")]
+    assert choices == [("orrery", "Lineage"), ("network", "Focus"), ("telemetry", "Planetarium")]
     declarations = (
         re.search(r"^const MINI_VIEW_STORAGE_KEY=.*$", html, re.M).group(),
         re.search(r"^let miniViewMode=.*$", html, re.M).group(),
@@ -221,7 +221,6 @@ def test_mini_graph_mode_labels_keep_the_saved_orrery_value():
     )
     graph_label = re.search(r"miniSvg\.setAttribute\('aria-label',layout\.networkFocus.*?\);",
                             graph, re.S).group()
-    assert "'aria-label':HIERARCHY_GRAPH_LABEL" in graph
     assert node("""
         const storage=new Map([['oc-mini-view','orrery']]);
         const localStorage={getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)};
@@ -244,8 +243,8 @@ def test_mini_graph_mode_labels_keep_the_saved_orrery_value():
         setMiniViewMode('orrery');
         console.log(JSON.stringify([initial,network,telemetry,storage.get('oc-mini-view')]));
     """) == [
-        ["orrery", "Mini graph: Hierarchy", "Mini graph: Hierarchy", "Hierarchy view",
-         "Hierarchy of agent families and Mail links"],
+        ["orrery", "Mini graph: Lineage", "Mini graph: Lineage", "Lineage view",
+         "Lineage of agent families and Mail links"],
         ["network", "Mini graph: Focus", "Focus view", "Focus network for Example, 2 hops"],
         ["telemetry", "telemetry", "Mini graph: Planetarium", "Planetarium view"],
         "orrery",

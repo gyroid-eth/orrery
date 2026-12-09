@@ -223,7 +223,7 @@ def test_save_updates_split_role_and_planetarium_without_another_roster_poll(edi
     test_editor_saves_role_and_task_without_changing_other_annotations(editor)
     assert js("splitCells.get('BuilderFixture')._role.textContent") == 'reviewer'
     js("OrreryRail.openPlanetarium()")
-    wait("[...document.querySelectorAll('.planet-agent-role')].some(el=>el.textContent==='reviewer')")
+    wait("[...document.querySelectorAll('#planetariumOverlay .orrery-caption-role')].some(el=>el.textContent==='reviewer')")
 
 
 @pytest.mark.parametrize('width', [1600, 820])

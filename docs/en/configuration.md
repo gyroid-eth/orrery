@@ -206,7 +206,7 @@ The terminal recorder flushes pane JSON to `ORRERY_HISTORY_DIR` every 30 seconds
 - Normal history is kept for 7 days
 - Orphans with no corresponding session are kept for 24 hours
 
-The prompt composer saves a draft and up to 50 sent-history entries in browser `localStorage`. Font, split layout, the Mini Graph view (Hierarchy, Focus or Planetarium), and the Focus depth are also saved in `localStorage`. Hierarchy still uses the saved value `orrery`, and Planetarium `telemetry`. `~/.orrery/config.json` is a user setting that remains even after the app is deleted.
+The prompt composer saves a draft and up to 50 sent-history entries in browser `localStorage`. Font, split layout, the Mini Graph view (Lineage, Focus or Planetarium), and the Focus depth are also saved in `localStorage`. Lineage still uses the saved value `orrery`, and Planetarium `telemetry`. `~/.orrery/config.json` is a user setting that remains even after the app is deleted.
 
 On a shared Mac, during screen sharing, or with confidential sessions, consider the following:
 
