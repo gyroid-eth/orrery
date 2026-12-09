@@ -496,11 +496,14 @@ def test_remote_left_rail_row_and_hover_card_use_the_local_components():
               await commitEffort(window.__peer.name,'medium');
               await changePeerPermission(window.__peer,'computer_use','off');
               await rebootPeerAgent(window.__peer);
-              return {taskShown,taskStatus,taskPosts:window.__rolePosts,actions:window.__peerActions};
+              return {taskShown,taskStatus,taskPosts:window.__rolePosts,actions:window.__peerActions,
+                peerName:window.__peer.name};
             })()"""
         )
         assert actions["taskShown"] is True, actions
         assert actions["taskPosts"], actions
+        # The remote machine refuses a save that does not say whose role it is.
+        assert actions["taskPosts"][0].get("name") == actions["peerName"], actions
         assert actions["taskPosts"] and actions["taskPosts"][0]["task"] == "Remote task text", actions
         sent = actions["actions"]
         assert any(item["action"] == "effort" and item["value"] == "medium" for item in sent), sent

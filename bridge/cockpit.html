@@ -12642,7 +12642,7 @@ async function savePeerRosterRole(key,payload){
   const peerId=agent?.peer_id||machine?.peer_id;
   if(!agent||!peerId||(agent.synthetic!==false&&agent.raw?.synthetic!==false))
     throw new Error('Role editing is unavailable for this agent');
-  const body={role:payload.role};
+  const body={name:payload.name,role:payload.role};
   if(Object.hasOwn(payload,'task'))body.task=payload.task;
   const response=await fetch('/telemetry/peer-relay/'+encodeURIComponent(peerId)+'/api/agent-role',{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
