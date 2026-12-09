@@ -804,7 +804,6 @@
   .agent-detail-switch.unknown{justify-content:center}
   .agent-detail-switch.unknown::before{width:8px;height:1px}
   #mailRail .agent-detail[data-mini-dock]{
-    --agent-detail-label-width:clamp(66px,26%,89px);
     position:static;z-index:auto;flex:0 1 auto;width:auto;min-height:0;max-height:35vh;
     margin:0 16px 3px;padding:10px 6px;border:0;border-bottom:1px solid var(--hair);border-radius:0;
     background:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;
@@ -825,7 +824,7 @@
     display:grid;grid-template-columns:minmax(0,1fr);gap:0;margin:0;
   }
   .agent-detail[data-mini-dock] :is(.agent-detail-meta,.agent-detail-permissions) > .agent-detail-item{
-    display:grid;grid-template-columns:var(--agent-detail-label-width) minmax(0,1fr);
+    display:grid;grid-template-columns:clamp(66px,26%,89px) minmax(0,1fr);
     gap:6px;align-items:center;min-height:24px;padding:0;border:0;
   }
   .agent-detail-dock-label{display:flex;align-items:center;gap:5px;color:var(--ink-dim);font-size:12px}
@@ -9402,7 +9401,7 @@ function agentDetailHTML(detail,mini=false){
 }
 function isMiniDetailAnchor(el){return el?.classList.contains('mini-agent');}
 function positionAgentDetail(el){
-  if(isMiniDetailAnchor(el)){
+  if(isMiniDetailAnchor(el)&&agentDetail.parentElement.id!=='planetariumOverlay'){
     agentDetail.style.removeProperty('left');
     agentDetail.style.removeProperty('top');
     return;
@@ -9477,7 +9476,8 @@ function showAgentDetail(el){
   const a=peerDetail?null:currentAgentNamed(el&&el.dataset.agent);
   if(!a&&!peerDetail){hideAgentDetail(el,true);return;}
   const mini=isMiniDetailAnchor(el);
-  if(mini&&(!el.isConnected||detailGraph.hasAttribute('hidden')))return;
+  const lineage=mini&&peerDetail&&el.closest('#planetariumOverlay.on');
+  if(mini&&(!el.isConnected||(!lineage&&detailGraph.hasAttribute('hidden'))))return;
   if((!peerDetail||!mini)&&(rosterEditor.isEditing(peerDetail?el.dataset.peerPartyKey:a.name)||
       el.matches('.filtered-out,.folded-out'))){hideAgentDetail(el);return;}
   if(detailAnchor!==el)clearTimeout(detailHideTimer);
@@ -9492,7 +9492,9 @@ function showAgentDetail(el){
     ?(focused.matches('.effort-reset')?'reset':'range'):null;
   const mount=mini?detailGraphDivider:el;
   agentDetail.toggleAttribute('data-mini-dock',mini);
-  if(peerDetail&&!mini){
+  if(lineage){
+    if(agentDetail.parentElement!==lineage)lineage.append(agentDetail);
+  }else if(peerDetail&&!mini){
     if(agentDetail.previousElementSibling!==detailGraphDivider)detailGraphDivider.after(agentDetail);
   }else if(mount.nextElementSibling!==agentDetail)mount.after(agentDetail);
   // Move the anchor/card above, but keep the live range node when a pointer
@@ -9656,7 +9658,8 @@ function syncMiniAgentDetail(nodes,focusedName){
   }
 }
 new MutationObserver(()=>{
-  if(detailGraph.hasAttribute('hidden')&&isMiniDetailAnchor(detailAnchor))hideAgentDetail(detailAnchor);
+  if(detailGraph.hasAttribute('hidden')&&isMiniDetailAnchor(detailAnchor)&&
+     agentDetail.parentElement.id!=='planetariumOverlay')hideAgentDetail(detailAnchor);
 }).observe(detailGraph,{attributes:true,attributeFilter:['hidden']});
 agentDetail.addEventListener('mouseenter',()=>clearTimeout(detailHideTimer));
 agentDetail.addEventListener('mouseleave',()=>{if(detailAnchor)scheduleAgentDetailHide(detailAnchor);});

@@ -2619,7 +2619,8 @@ function drawPeerMiniAgent(target,defs,node,dimensions,prefs,allAgents,colliding
   group.appendChild(title);
   if(isLiveAgent){
     paintDecodeRing(group,agent,isWorking);
-    if(isLiveLocal&&!large)OC.bindMiniAgentDetail?.(group);
+    if(isLiveRemote)bindTelemetryHoverCard(group,{_agent:agent,_machine:machine},agent.party_key,true,false);
+    else if(isLiveLocal&&!large)OC.bindMiniAgentDetail?.(group);
   }
   group.addEventListener('click',()=>activatePeerAgent(agent,machine));
   group.addEventListener('keydown',event=>{
@@ -3119,7 +3120,7 @@ function hideRemoteTelemetryDock(force=false){
   const dock=typeof document!=='undefined'&&document.getElementById('agentDetail');
   if(dock&&dock.dataset&&dock.dataset.peerRemoteDock==='1'){
     delete dock.dataset.peerRemoteDock;
-    dock.hidden=true;
+    if(!telemetrySim.remoteDockAnchor||typeof OC.hideAgentDetail!=='function')dock.hidden=true;
   }
   if(typeof OC.hideAgentDetail==='function'&&telemetrySim.remoteDockAnchor){
     OC.hideAgentDetail(telemetrySim.remoteDockAnchor,force);
@@ -3186,7 +3187,7 @@ function showRemoteTelemetryDock(grp,g,name){
     party_key:g?.party_key||rawAgent.party_key||'',
   }}));
 }
-function bindTelemetryHoverCard(grp,g,name,isRemote){
+function bindTelemetryHoverCard(grp,g,name,isRemote,freeze=true){
   grp.classList.add('mini-agent');
   if(!isRemote){
     const onEnter=()=>{
@@ -3238,11 +3239,11 @@ function bindTelemetryHoverCard(grp,g,name,isRemote){
   grp.setAttribute('aria-controls','agentDetail');
   const openRemote=()=>{
     if(!isTelemetryHoverCardsEnabled())return;
-    freezeTelemetryHoveredNode(name);
+    if(freeze)freezeTelemetryHoveredNode(name);
     showRemoteTelemetryDock(grp,g,name);
   };
   const closeRemote=()=>{
-    scheduleHideRemoteTelemetryDock(grp,name);
+    scheduleHideRemoteTelemetryDock(grp,freeze?name:null);
   };
   grp.addEventListener('mouseenter',openRemote);
   grp.addEventListener('focus',openRemote);
@@ -3311,7 +3312,9 @@ function stopTelemetrySim({unmount=false}={}){
     if(telemetrySim.hoveredNodeName){
       unfreezeTelemetryHoveredNode(telemetrySim.hoveredNodeName);
     }
-    hideRemoteTelemetryDock(true);
+    const anchor=telemetrySim.remoteDockAnchor;
+    // Lineage closes its card if it replaces the anchor, not on every refresh.
+    if(!anchor||anchor.dataset.telemetryNode||(miniMode!=='orrery'&&miniSvg.contains(anchor)))hideRemoteTelemetryDock(true);
     telemetrySim.mounted=false;
     telemetrySim.gEls=null;
     telemetrySim.drag=null;
@@ -4015,7 +4018,10 @@ function renderTelemetryMini({recenter=false}={}){
   const nodeLib=window.OrreryNetworkNode;
   if(!core||!nodeLib)return;
   bindTelemetryInteractions();
-  if(miniSvg.classList.contains('peer-preview-graph'))clearPeerMiniState();
+  if(miniSvg.classList.contains('peer-preview-graph')){
+    if(miniSvg.contains(telemetrySim.remoteDockAnchor))hideRemoteTelemetryDock(true);
+    clearPeerMiniState();
+  }
   miniViewport.classList.remove('orrery-mode');
   const width=miniViewport.clientWidth||miniWidth,height=miniViewport.clientHeight||miniHeight;
   const resized=width!==miniWidth||height!==miniHeight;
@@ -4597,6 +4603,7 @@ function renderLineage(surface,roster,includeMail=false){
     nameWidth=Math.max(0,...ordered.map(key=>miniCaptionMeasure.measureText(displayName(byKey.get(key))).width));
   }
   const slot=Math.min(176,Math.max(104,Math.ceil(Math.min(captionWidth,nameWidth)*seatScale)+12));
+  if(target.contains(telemetrySim.remoteDockAnchor))hideRemoteTelemetryDock(true);
   target.replaceChildren();
   const plan=OrreryLineage.layout(ordered,parents,{compact:mini,slot});
   const positions=new Map();
@@ -4818,6 +4825,7 @@ function openGraphDialog(title,useMini=false){
 }
 function closePlanetarium(){
   if(!planetarium||!planetarium.classList.contains('on'))return;
+  if(planetarium.contains(telemetrySim.remoteDockAnchor))hideRemoteTelemetryDock(true);
   planetarium.classList.remove('on');
   planetarium.setAttribute('aria-hidden','true');
   if(planetSvg.hasAttribute('hidden')){
