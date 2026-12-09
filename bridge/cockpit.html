@@ -6011,6 +6011,7 @@ function closePane(paneId,deferFocus=false,{render=true}={}){
   if(p._snapshotTimer){clearTimeout(p._snapshotTimer);p._snapshotTimer=null;}
   terminalHostResizeObserver.unobserve(p.host);
   p.term.dispose();p.host.remove();p.tab.remove();p.bottomJump.remove();panes.delete(paneId);
+  readerApproval?.forget(p);
   if(selectedPaneBySession.get(session)===paneId)selectedPaneBySession.delete(session);
   if(activeId===paneId){
     activeId=null;
@@ -10639,13 +10640,17 @@ function prepareRosterRow(agent){
    here still asks for a person, the agent counts as needing one. */
 function applyReaderWaits(agents){
   const waits=typeof readerApproval==='undefined'?null:readerApproval?.waiting?.();
+  let changed=false;
   for(const agent of agents){
-    if('reportedActState' in agent){agent.act_state=agent.reportedActState;delete agent.reportedActState;}
+    const reported='reportedActState' in agent?agent.reportedActState:agent.act_state;
     const wait=waits?.get(agent.name);
-    if(wait&&agent.running&&agent.act_state!=='ask'&&agent.act_state!=='question'){
-      agent.reportedActState=agent.act_state;agent.act_state=wait;
-    }
+    let next=reported;
+    if(wait&&agent.running&&reported!=='ask'&&reported!=='question'){
+      agent.reportedActState=reported;next=wait;
+    }else if('reportedActState' in agent)delete agent.reportedActState;
+    if(agent.act_state!==next){agent.act_state=next;changed=true;}
   }
+  return changed;
 }
 function renderRoster(){
   if(typeof applyReaderWaits==='function')applyReaderWaits(liveRosterAgents);
@@ -17453,7 +17458,7 @@ const conversationView=(()=>{
         screen:document.querySelector('.screen'),getPane:()=>panes.get(activeId),
         getPanes:()=>panes.values(),send:payload=>send(payload),openTerminal:()=>conversationView.close(),
         focusPrompt:()=>promptInput.focus(),
-        onWaitingChange:()=>{if(liveRosterAgents.length)renderRoster();},
+        onWaitingChange:()=>{if(applyReaderWaits(liveRosterAgents))renderRoster();},
       });
       // A user operation (conversation_view.js userRequest: the named POSTs,
       // the clipboard files, a file preview; from the NETWORK frame the

@@ -152,6 +152,20 @@ def _rows(text):
     return [line.rstrip() for line in re.sub(r'\x1b\[[0-9;:]*m', '', text).splitlines()]
 
 
+def _folded_claude_menu(text, command):
+    """Recognize the current menu below a folded edit, even without its body."""
+    rows = _rows(text.rstrip())
+    join_wrapped_hint(rows)
+    if len(rows) < 3 or not PERMISSION_FOLD.fullmatch(rows[-2]):
+        return False
+    footer = rows[-1].strip()
+    if not (_is_permission_footer(footer) or footer == 'Tab to amend · Esc to cancel'):
+        return False
+    # Check the focused choice and prompt without the fold count between the
+    # choices and footer. The result is only evidence for the roster.
+    return parse_cancel_only('\n'.join(rows[:-2] + rows[-1:]), 'claude', command) is not None
+
+
 def _visible(row):
     value = COMMAND_PREFIX.sub('', row).strip()
     return '' if value in ('…', '...') else value
@@ -663,7 +677,7 @@ class ApprovalCoordinator:
         else:
             message = {'multiple': 'more than one tool call is waiting',
                        'none': 'no pending tool call is recorded'}.get(state, 'the recorded command is unavailable')
-        return None, dict(partial, state='terminal', reason=partial['hook'], body='',
+        return None, dict(partial, state='terminal', menu=True, reason=partial['hook'], body='',
                          message='Approval needs terminal review — ' + message, choices=[])
 
     async def _view(self, pane, owner, snapshot):
@@ -680,7 +694,7 @@ class ApprovalCoordinator:
         if not hermes:
             self.hermes_terminal_review.discard(pane)
         if hermes and pane in self.hermes_terminal_review:
-            return self._hermes_terminal('the approval changed')
+            return dict(self._hermes_terminal('the approval changed'), menu=True)
         if parsed is None:
             parsed, failed = await self._permission(pane, snapshot)
         digest = self._digest(snapshot, parsed)
@@ -691,21 +705,25 @@ class ApprovalCoordinator:
             if failed is not None:
                 return failed
             if snapshot.get('harness') == 'agy' and agy_approval_candidate(snapshot['text']):
-                return dict(kind='permission', harness='agy', state='terminal', title=AGY_APPROVAL_PROMPT,
+                return dict(kind='permission', harness='agy', state='terminal', menu=True, title=AGY_APPROVAL_PROMPT,
                             body='', choices=[], message='Approval needs terminal review — check the current Antigravity request')
             if hermes:
-                return self._hermes_terminal('the full command and choices are unavailable')
+                return dict(self._hermes_terminal('the full command and choices are unavailable'), menu=True)
             text = snapshot['text']
             if snapshot.get('harness') == 'dsh':
                 text = dsh_current_screen(text)
                 if dsh_approval_candidate(text):
-                    return dict(state='terminal', kind='permission', harness='dsh', title='dsh approval',
+                    return dict(state='terminal', menu=True, kind='permission', harness='dsh', title='dsh approval',
                                 body='', choices=[], message='Approval needs terminal review')
             candidate = re.search(r'Allow the |Would you like to run|Read outside|Allow this read outside|Do you want to proceed\?|Allow for this session|Yes, proceed|Yes, but ask again|keep allowing any reads', text)
             candidate = candidate or question_candidate(text)
-            if not candidate:
-                self.answered.pop(pane, None)
-            return dict(state='terminal' if candidate else 'none', message='Approval needs terminal review' if candidate else 'Prompt closed')
+            if candidate:
+                command = snapshot['command']
+                harness = snapshot.get('harness') or command
+                return dict(state='terminal', message='Approval needs terminal review',
+                            menu=harness == 'claude' and _folded_claude_menu(text, command))
+            self.answered.pop(pane, None)
+            return dict(state='none', message='Prompt closed')
         # Geometry and the selection marker can change while an answered menu
         # remains on screen. Neither change makes it a new approval.
         content = self._content(parsed)
