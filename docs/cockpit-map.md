@@ -11,7 +11,7 @@
 7. **Working and waiting**　[稼働中・待機中の agent を確認する](manage-agents.md)
 8. **Planetarium**（右の **...** の **Telemetry** から開きます）　[agent の状態と履歴を確認する](view-telemetry.md)
 9. **Settings**　[見た目と文字サイズを調整する](adjust-cockpit.md) · [Your first flight と Help map を開く](first-flight.md)
-10. **Usage left**　[利用枠とリセット時刻を見る](check-usage.md)
+10. **Usage left**　[利用枠とリセット時刻を見る](check-usage.md)。左の輪はコンピューターの負荷です（[機械の負荷](usage.md#機械の負荷)）
 11. **Graph and mail tools（...）**　[Lineage で親子関係をたどる](trace-agent-family.md) · [Mini Graph の表示を調整する](adjust-cockpit.md) · [Mail を絞り込む](usage.md#orrery-mail) · [項目の一覧](usage.md#graph-and-mail-tools)
 12. **Select**　[agent をまとめて選ぶ](manage-agents.md)
 

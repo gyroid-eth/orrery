@@ -21,6 +21,7 @@ ORRERY cockpit は、左の roster、中央の terminal、右の ORRERY Mail rai
 | agent が出した URL やパスを開きたい／手元のファイルを agent に渡したい | ターミナルの URL・パスをクリック／Finder でコピーしたファイルを composer に貼る | [ターミナルから開く・ターミナルに渡す](#ターミナルから開くターミナルに渡す) |
 | 画面を明るい配色にしたい | Settings › Color theme で `Light`（または `System`） | [配色テーマ（light mode）](#配色テーマlight-mode) |
 | Claude / Codex の利用枠の残りを知りたい | header の `LEFT` pill を見る。クリックで window ごとの残量 | [Usage（残量表示）](#usage残量表示) |
+| コンピューターの CPU・メモリー・ディスクの余裕を知りたい | `LEFT` pill の左の輪を見る。クリックでコンピューターごとの値と agent のブラウザー | [機械の負荷](#機械の負荷) |
 | terminal の過去出力から末尾へ戻りたい | `↓ BOTTOM`、`Cmd+↓`、または active な session label / pane tab を再クリック | [Terminal](#terminal) |
 | agent を新しく起動したい | `+ NEW AGENT` で engine、directory、task を指定 | [NEW AGENT](#new-agent) |
 | 動いている agent の reasoning effort を途中で変えたい | 左 roster や Mini Graph の詳細カード（スマホは Reader 見出しタップ）の **Effort** スライダーをドラッグして離す | [Effort を途中で変える](#effort-を途中で変える) |
@@ -194,6 +195,29 @@ Settings の `Usage` で、Claude・Codex・OpenCode Go・DeepSeekなどのprovi
 | `unavailable` | ORRERY Telemetry が止まっている、またはその provider の値を返していない |
 
 独立の窓（[独立の窓](#独立の窓)）では、残量表示を取りに行きません。
+
+## 機械の負荷
+
+header の `LEFT` pill の左の輪は、つないでいるコンピューターの負荷です。すべてのコンピューターのうち、いちばん使われている資源を 1 つ選び、その使用率を輪と % で、資源の種類を文字で示します。mouse を乗せると、コンピューター名・資源・値が出ます。
+
+| 文字 | 資源 |
+| --- | --- |
+| `C` | CPU（コアあたりの load） |
+| `M` | Memory |
+| `D` | Disk（`/tmp` のある filesystem） |
+| `T` | Temp（`/tmp` がメモリー上（tmpfs）にあるとき） |
+
+輪の色は残量表示と同じ段階で、使用率が 50% 以上で黄、80% 以上で赤になります。どれかのコンピューターが飽和しているときも赤です。
+
+輪を押すと、コンピューターごとの一覧が開きます。
+
+- **CPU**（コアあたりの load とコア数）、**GPU**（使用率を読めるときだけ）、**Memory** と **Disk**（または **Temp**）の空き
+- 飽和しているコンピューターの名前の横の `Saturated`（mouse を乗せると理由）
+- agent が開いたブラウザー（headless・自動操作）の一覧。agent 名、種類、起動からの時間、メモリーが並びます。閉じてよいブラウザーには閉じるボタンが出ます。1 回押すと `Press the same button again to close the browser.` と出て、もう 1 回押すと閉じます。
+
+値は 30 秒ごと（一覧を開いている間は 5 秒ごと）に読み直し、tab が隠れている間は読みません。1 回読めなかったときは前回の値を残して `Last reading` と示し、5 秒後に読み直します。2 回続けて読めないと輪は空になります。
+
+この表示には machine resources に対応した ORRERY Telemetry が要ります。古い Telemetry では輪を出しません。別のコンピューターにも同じ更新が要り、読めないコンピューターは一覧に `Unavailable` と出ます。輪を消すには **Settings → Appearance → Machine resources indicator** を切ります。独立の窓では出ません。
 
 ## Select と一括 EXIT
 
