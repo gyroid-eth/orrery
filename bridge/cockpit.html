@@ -199,6 +199,7 @@
   .topgap{flex:1}
   .header-status,.header-actions{display:flex;align-items:center;gap:14px;min-width:0}
   .header-actions{gap:4px}
+  .header-usage{display:flex;align-items:center;gap:4px;min-width:0}
   .topstat{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--ink-dim);white-space:nowrap;font-variant-numeric:tabular-nums}
   .topstat .num{color:var(--ink);font-weight:600}
   .topstat .of{color:var(--ink-faint);margin:0 -3px}
@@ -409,7 +410,21 @@
   }
   .agent > .medal{width:34px;height:34px}
   .agent > .medal .ring{inset:-2px}
-  .roster-motion-ring{display:none}
+  .roster-motion-ring{display:none;will-change:transform}
+  .telemetry-ring-layer{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+  .telemetry-ring-anchor{position:absolute;left:0;top:0;transform-origin:0 0}
+  .telemetry-ring-sprite{
+    position:absolute;will-change:transform;
+    animation:motion-spin 1.5s linear infinite;
+  }
+  #orrery.telemetry-physics .node.act-work .motion-ring{
+    animation-duration:calc(var(--decode-spin,1.5s) / var(--mini-working-ring-rate,1));
+  }
+  #orrery.telemetry-physics .node.act-work .motion-ring,.telemetry-ring-sprite{
+    animation-play-state:var(--mini-working-ring-play-state,running);
+  }
+  #orrery .motion-ring[data-composited-motion]{visibility:hidden;animation-name:none!important}
+
   .agent:is(.working,[data-folded-working]) > .medal .ring{
     box-shadow:0 0 0 1px rgb(var(--theme-accent-rgb) / var(--decode-glow));
   }
@@ -803,9 +818,9 @@
   .agent-detail-browser-toggle{color:var(--ink-dim)}
   .agent-detail-switch.unknown{justify-content:center}
   .agent-detail-switch.unknown::before{width:8px;height:1px}
+  .agent-detail[data-mini-dock]{--agent-detail-label-width:clamp(66px,26%,89px)}
   #mailRail .agent-detail[data-mini-dock]{
-    --agent-detail-label-width:clamp(66px,26%,89px);
-    position:static;z-index:auto;flex:0 1 auto;width:auto;min-height:0;max-height:35vh;
+    position:static;z-index:auto;flex:0 1 auto;width:auto;max-width:390px;min-height:0;max-height:35vh;
     margin:0 16px 3px;padding:10px 6px;border:0;border-bottom:1px solid var(--hair);border-radius:0;
     background:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;
     font:13px/1.4 var(--rail-sans);font-variant-numeric:tabular-nums;
@@ -1141,7 +1156,7 @@
     transform:translateY(2px) rotate(-135deg)}
   #promptSendOptions[data-pending]{opacity:.65}
   .prompt-send-menu{position:absolute;right:var(--prompt-card-inset);bottom:calc(100% + 6px);z-index:4;
-    display:grid;gap:2px;min-width:154px;padding:5px;border:1px solid var(--prompt-strong);
+    display:flex;gap:3px;padding:5px;border:1px solid var(--prompt-strong);
     border-radius:10px;background:var(--elev);color:var(--ink);transform-origin:bottom right;
     box-shadow:0 8px 24px var(--theme-shadow-low,rgb(0 0 0 / .2))}
   .prompt-send-menu button{justify-content:flex-start;text-align:left}
@@ -1759,8 +1774,7 @@
   @keyframes spin{to{transform:rotate(360deg)}}
   @keyframes breathe{0%,100%{opacity:1}50%{opacity:.4}}
   html.page-hidden *,html.page-hidden *::before,html.page-hidden *::after,
-  html.page-unfocused *,html.page-unfocused *::before,html.page-unfocused *::after,
-  html.page-typing *,html.page-typing *::before,html.page-typing *::after{animation-play-state:paused !important}
+  [data-typing-motion-paused],[data-typing-motion-paused]::before,[data-typing-motion-paused]::after{animation-play-state:paused !important}
   @keyframes bulkarm{0%,100%{box-shadow:0 0 0 0 rgb(var(--theme-accent-rgb) / .08)}50%{box-shadow:0 0 0 4px rgb(var(--theme-accent-rgb) / .18)}}
   /* ── pane windows: a session out of the cockpit ── */
   /* the page itself in solo mode: only the terminal and its composer */
@@ -1832,8 +1846,9 @@
     .cockpit-header .clock{grid-row:1;grid-column:10/-1;justify-self:end}
     .header-status{grid-column:1/5;grid-row:2;flex-wrap:wrap;gap:3px 5px}
     .crew{gap:5px}
-    .usage-pill{grid-column:5/-1;grid-row:2;justify-self:end;max-width:100%;min-height:32px;flex-wrap:wrap;gap:2px 7px;padding:0}
-    .usage-pill .up-mark{width:24px;height:24px}
+    .header-usage{grid-column:5/-1;grid-row:2;justify-self:end;max-width:100%}
+    .usage-pill{max-width:100%;min-height:32px;flex-wrap:wrap;gap:2px 7px;padding:0}
+    .header-usage .up-mark{width:24px;height:24px}
     .settings-popover,.usage-popover{inset-block-start:84px;max-height:calc(100vh - 102px)}
   }
   @media(max-width:680px){
@@ -1855,7 +1870,7 @@
     .header-actions .oc-btn{--oc-size:24px;--oc-icon:14px;--oc-radius:6px}
     .usage-pill{gap:2px 5px}
     .usage-pill .up-p{gap:3px}
-    .usage-pill .up-mark{width:20px;height:20px}
+    .header-usage .up-mark{width:20px;height:20px}
     .usage-pill .up-p b{font-size:12px}
   }
   /* Same bottom-right seat geometry as the telemetry provider badge,
@@ -1897,18 +1912,20 @@
   #orrery.miniorrery.telemetry-physics .node :is(.node-halo,.portrait-shade,.telemetry-hit){stroke:none}
   .peer-clouds-layer{pointer-events:none}
   .peer-cloud{transition:opacity .18s ease}
-  .peer-cloud.tone-local{--cloud-rgb:242,182,90;--cloud-ink:#f2b65a}
-  .peer-cloud.tone-peer-a{--cloud-rgb:104,182,214;--cloud-ink:#68b6d6}
-  .peer-cloud.tone-peer-b{--cloud-rgb:174,146,224;--cloud-ink:#ae92e0}
-  .peer-cloud.tone-peer-c{--cloud-rgb:218,134,168;--cloud-ink:#da86a8}
+  :is(.peer-cloud,.machine-resources-machine).tone-local{--cloud-rgb:242,182,90;--cloud-ink:#f2b65a}
+  :is(.peer-cloud,.machine-resources-machine).tone-peer-a{--cloud-rgb:104,182,214;--cloud-ink:#68b6d6}
+  :is(.peer-cloud,.machine-resources-machine).tone-peer-b{--cloud-rgb:174,146,224;--cloud-ink:#ae92e0}
+  :is(.peer-cloud,.machine-resources-machine).tone-peer-c{--cloud-rgb:218,134,168;--cloud-ink:#da86a8}
+  .machine-resources-machine.tone-peer-d{--cloud-ink:#e87f9a}
   .peer-cloud-veil{opacity:.85}
   .peer-cloud-core{opacity:.92}
   .peer-cloud-pill{fill:rgba(15,18,24,.84);stroke:rgba(var(--cloud-rgb),.42);stroke-width:1}
   .peer-cloud-text{font:600 9px var(--mono);letter-spacing:.04em;fill:var(--cloud-ink)}
-  html[data-color-theme="light"] .peer-cloud.tone-local{--cloud-ink:#8a5608}
-  html[data-color-theme="light"] .peer-cloud.tone-peer-a{--cloud-ink:#1b6582}
-  html[data-color-theme="light"] .peer-cloud.tone-peer-b{--cloud-ink:#5a3c96}
-  html[data-color-theme="light"] .peer-cloud.tone-peer-c{--cloud-ink:#91325a}
+  html[data-color-theme="light"] :is(.peer-cloud,.machine-resources-machine).tone-local{--cloud-ink:#8a5608}
+  html[data-color-theme="light"] :is(.peer-cloud,.machine-resources-machine).tone-peer-a{--cloud-ink:#1b6582}
+  html[data-color-theme="light"] :is(.peer-cloud,.machine-resources-machine).tone-peer-b{--cloud-ink:#5a3c96}
+  html[data-color-theme="light"] :is(.peer-cloud,.machine-resources-machine).tone-peer-c{--cloud-ink:#91325a}
+  html[data-color-theme="light"] .machine-resources-machine.tone-peer-d{--cloud-ink:#9e2c4e}
   html[data-color-theme="light"] .peer-cloud-veil{opacity:.95}
   html[data-color-theme="light"] .peer-cloud-core{opacity:1}
   html[data-color-theme="light"] .peer-cloud-pill{fill:rgba(252,250,245,.92);stroke:rgba(var(--cloud-rgb),.74);stroke-width:1.1}
@@ -2045,6 +2062,7 @@
 <link rel="stylesheet" href="theme_light.css">
 <link rel="stylesheet" href="button_language.css">
 <link rel="stylesheet" href="cockpit_tour.css">
+<link rel="stylesheet" href="machine_resources.css">
 </head>
 <body>
 <!-- The goo filter: one SVG filter shared by every droplet. -->
@@ -2082,11 +2100,17 @@
       </div>
       <div class="topstat link" id="linkStat" title="connecting" hidden><span class="dot connecting" id="linkDot"></span><span id="linkText">connecting</span></div>
     </div>
-    <button class="oc-btn oc-btn--quiet oc-btn--auto usage-pill" id="usageBtn" type="button"
-            popovertarget="usagePopover" aria-haspopup="dialog"
-            aria-label="Usage left" title="Usage left" data-tip="Usage left">
-      <svg class="header-icon usage-fallback" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.2 14.4a7 7 0 1 1 11.6 0M10 10l2.6-2.8"/><circle cx="10" cy="10" r="1"/></svg>
-    </button>
+    <div class="header-usage">
+      <button class="oc-btn oc-btn--quiet oc-btn--auto usage-pill machine-resources-trigger" id="machineResourcesBtn"
+              type="button" popovertarget="machineResourcesPopover" aria-haspopup="dialog" aria-expanded="false"
+              aria-label="Machine resources and agent browsers" title="Machine resources and agent browsers"
+              hidden></button>
+      <button class="oc-btn oc-btn--quiet oc-btn--auto usage-pill" id="usageBtn" type="button"
+              popovertarget="usagePopover" aria-haspopup="dialog"
+              aria-label="Usage left" title="Usage left" data-tip="Usage left">
+        <svg class="header-icon usage-fallback" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.2 14.4a7 7 0 1 1 11.6 0M10 10l2.6-2.8"/><circle cx="10" cy="10" r="1"/></svg>
+      </button>
+    </div>
     <div class="clock" id="clock">––:––:––</div>
     <div class="header-actions" role="group" aria-label="Cockpit views and settings">
       <span class="oc-tray oc-tray--m" data-tray-select="independent">
@@ -2207,8 +2231,8 @@
               </div>
             </div>
             <div class="prompt-send-menu" id="promptSendMenu" role="group" aria-label="Send options" hidden>
-              <button class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text" id="promptSendQueue" type="button">Queue</button>
-              <button class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text" id="promptSendCurrent" type="button">Current turn</button>
+              <button class="oc-btn oc-btn--quiet oc-btn--s" id="promptSendQueue" type="button" title="Queue" aria-label="Queue"><svg class="oc-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
+              <button class="oc-btn oc-btn--quiet oc-btn--s" id="promptSendCurrent" type="button" title="Current turn" aria-label="Current turn"><svg class="oc-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m14 3-8 11h6l-2 7 8-11h-6z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg></button>
             </div>
           </div>
           <div class="slashmenu" id="slashMenu" hidden></div>
@@ -2337,6 +2361,12 @@
     </section>
     <section data-settings-block="appearance" data-settings-label="Appearance" aria-labelledby="colorThemeTitle">
       <div class="settings-section-title" id="colorThemeTitle">Appearance</div>
+      <div class="settings-row">
+        <label class="settings-toggle-row" for="machineResourcesEnabled">
+          <span class="settings-row-name">Machine resources indicator</span>
+          <span class="settings-switch"><input id="machineResourcesEnabled" type="checkbox" checked></span>
+        </label>
+      </div>
       <div class="settings-row">
         <label class="settings-toggle-row" for="conversationEnabled">
           <span class="settings-toggle-copy">
@@ -2518,6 +2548,18 @@
       <div class="settings-help">Effort levels for local and OpenCode Go models. Edit the JSON and save; only these four keys of the connection change. Models that are not listed send no effort and show no slider.</div>
       <div id="connectionsEditor" class="connections-editor"><div class="settings-help">Loading connections…</div></div>
     </section>
+    <section data-settings-block="experimental" data-settings-label="Experimental" aria-labelledby="experimentalSettingsTitle">
+      <div class="settings-section-title" id="experimentalSettingsTitle">Experimental</div>
+      <div class="settings-row">
+        <label class="settings-toggle-row" for="efficientFileIo">
+          <span class="settings-toggle-copy">
+            <span class="settings-row-name" id="efficientFileIoLabel">Efficient file reads and edits</span>
+            <span class="settings-help" id="efficientFileIoHelp">New agents batch reads and reserve files before scripted edits. Unverified.</span>
+          </span>
+          <span class="settings-switch"><input id="efficientFileIo" type="checkbox" role="switch" aria-labelledby="efficientFileIoLabel" aria-describedby="efficientFileIoHelp" disabled></span>
+        </label>
+      </div>
+    </section>
       </div>
       <div class="settings-empty" id="settingsFindEmpty" hidden>No setting matches that search.</div>
     </div>
@@ -2535,6 +2577,12 @@
             popovertargetaction="hide" aria-label="Close usage" title="Close usage" data-icon="close"></button>
   </div>
   <div class="up-body" id="usageDials"></div>
+</section>
+
+<section class="machine-resources-popover" id="machineResourcesPopover" popover="auto"
+         role="dialog" aria-label="Machine resources and agent browsers" tabindex="-1">
+  <div id="machineResourcesReading"><p class="machine-resources-note">Loading machine resources…</p></div>
+  <p class="machine-resources-note" id="machineResourcesStatus" role="status" hidden></p>
 </section>
 
 <div class="overlay" id="paletteOverlay" role="dialog" aria-modal="true"
@@ -2597,7 +2645,6 @@
         <div class="spawn-tools" id="spawnTools" role="group" aria-label="Agent tools" hidden>
           <button class="oc-btn oc-btn--standard oc-btn--s" type="button" role="switch" id="spawnComputerUse" aria-label="Computer use" title="Computer use" aria-checked="false" data-icon="monitor"></button>
           <button class="oc-btn oc-btn--standard oc-btn--s" type="button" role="switch" id="spawnBrowserUse" aria-label="Browser" title="Browser" aria-checked="false" data-icon="browser"></button>
-          <button class="oc-btn oc-btn--standard oc-btn--s" type="button" role="switch" id="spawnFileIo" aria-label="Efficient file reads and edits" title="Efficient file reads and edits" aria-checked="false" data-icon="edit" hidden></button>
         </div>
         <div id="spawnComputerMenu" class="spawn-browser-menu" popover aria-label="Computer use" role="group"></div>
         <div id="spawnBrowserMenu" class="spawn-browser-menu" popover aria-label="Browser" role="group">
@@ -4197,10 +4244,14 @@ terminalAutoShrinkToggle.addEventListener('change',()=>{
    composer draft survives in localStorage; terminals re-attach on load. */
 let backendBoot=null;
 let backendRestarting=false;
+function reloadCockpit(){
+  document.dispatchEvent(new Event('oc:backend-reload'));
+  location.reload();
+}
 function noteBackendBoot(id){
   if(!id)return;
   if(backendBoot===null){backendBoot=id;return;}
-  if(id!==backendBoot){backendBoot=id;if(!backendRestarting)location.reload();}
+  if(id!==backendBoot){backendBoot=id;if(!backendRestarting)reloadCockpit();}
 }
 /* a preference changed in another window (prefs_sync.js): apply it here too */
 document.addEventListener('oc:prefs-changed',event=>{
@@ -6573,10 +6624,10 @@ async function requestBackendUpdate(target,automatic){
     }
     showBackendUpdateSuccess(status.running_commit);
     if(saveBackendUpdateState(backendUpdateSuccessKey,{boot:status.boot,commit:status.running_commit})){
-      location.reload();
+      reloadCockpit();
     }else{
       await new Promise(resolve=>setTimeout(resolve,6500));
-      location.reload();
+      reloadCockpit();
     }
   }catch(error){
     failBackendUpdate(target,String(error?.message||error));
@@ -7428,13 +7479,26 @@ function usageBestWindow(windows){
 function usageBinding(prov){
   const windows=prov.provider==='antigravity'?usageVisibleWindows(prov):usageMainWindows(prov);
   return usageBestWindow(windows);}
-function usageHeaderSlot(provider){
-  const slot=document.createElement('span');slot.className='up-p none';slot.dataset.provider=provider;
+function createUsageHeaderReading(symbol,withMeter=true){
+  const slot=document.createElement('span');slot.className='up-p none';
   const mark=document.createElement('span');mark.className='up-mark';
-  if(provider!=='dsh')mark.innerHTML='<svg class="up-meter" viewBox="0 0 28 28" aria-hidden="true"><circle class="up-meter-track" cx="14" cy="14" r="11.5"/><circle class="up-meter-fill" cx="14" cy="14" r="11.5" pathLength="100" transform="rotate(-90 14 14)"/></svg>';
+  if(withMeter)mark.innerHTML='<svg class="up-meter" viewBox="0 0 28 28" aria-hidden="true"><circle class="up-meter-track" cx="14" cy="14" r="11.5"/><circle class="up-meter-fill" cx="14" cy="14" r="11.5" pathLength="100" transform="rotate(-90 14 14)"/></svg>';
+  mark.appendChild(symbol);slot.append(mark,document.createElement('b'));return slot;
+}
+function paintUsageHeaderPercent(slot,percent,tier,unavailable='—'){
+  slot.classList.toggle('none',percent===null);
+  for(const tone of ['warn','low'])slot.classList.toggle(tone,percent!==null&&tier===tone);
+  const value=percent===null?unavailable:Math.round(percent)+'%';
+  setText(slot.querySelector('b'),value);
+  setBox(slot,'--usage-left',Math.max(0,Math.min(100,percent??0)));
+  return value;
+}
+function usageHeaderSlot(provider){
   const logo=document.createElement('img');logo.className='up-logo';logo.src=USAGE_LOGO[provider];logo.alt=usageProviderName(provider);
   logo.classList.toggle('opencode-brand',provider==='opencode-go');
-  mark.appendChild(logo);slot.append(mark,document.createElement('b'));return slot;
+  const slot=createUsageHeaderReading(logo,provider!=='dsh');
+  slot.dataset.provider=provider;
+  return slot;
 }
 function renderUsagePill(){
   const pill=document.getElementById('usageBtn');
@@ -7474,16 +7538,13 @@ function renderUsagePill(){
     const countdown=bind?usageWindowCountdown(bind,stale):'';
     const windows=prov?usageVisibleWindows(prov):[];
     const unknown=windows.some(w=>!usageHasValue(w));
-    slot.classList.toggle('none',!bind);
     slot.classList.toggle('previous',previous);
     const flag=slot.querySelector('.up-prev-label');
     if(previous&&!flag){
       const label=document.createElement('span');label.className='up-prev-label';
       label.textContent='Prev';slot.appendChild(label);
     }else if(!previous&&flag)flag.remove();
-    for(const t of ['warn','low'])slot.classList.toggle(t,!!bind&&usageTier(bind.remaining_percent)===t);
-    b.textContent=bind?Math.round(bind.remaining_percent)+'%':'—';
-    setBox(slot,'--usage-left',bind?Math.max(0,Math.min(100,bind.remaining_percent)):0);
+    paintUsageHeaderPercent(slot,bind?.remaining_percent??null,bind?usageTier(bind.remaining_percent):'ok');
     slot.title=bind?`${name} ${usageWindowLabel(bind)}: ${usageWindowReading(bind,stale)}`
       +(countdown?`, resets in ${countdown}`:'')
       +(prov.status==='stale'&&bind.value_status!=='previous'?`, stale${prov.observed_at?', last read '+usageClock(prov.observed_at):''}`:'')
@@ -8233,11 +8294,16 @@ let spawnLaunchName='';
 let rosterLayer='normal',pastPeriod='live',pastAgents=[],pastRequest=null;
 let pastConfirmName=null,pastResumeBusy=null,pastStatus='',pastRenderKey='';
 
-function isBulkSelectableAgent(agent){
+function isBulkSelectableKind(agent){
   return Boolean(agent&&agent.name&&agent.lifecycle!=='persistent'&&agent.category!=='warmup'&&
     agent.category!=='gone'&&agent.category!=='retired'&&
     ![agent.surface,agent.program,agent.cmd].some(value=>/^codex-app/.test(value||''))&&
     (agent.category==='agent'||isBulkExitEligibleAgent(agent)));
+}
+function isBulkSelectableAgent(agent){
+  // Select shows a row kept from an earlier pass, but greyed out: a bulk Exit
+  // or Reboot acts on what the roster observes now (#478).
+  return isBulkSelectableKind(agent)&&!agent.rosterUnobserved;
 }
 function isBulkAgentRunning(agent){
   if(!agent)return false;
@@ -8731,6 +8797,7 @@ async function runBulkReboot(){
   for(const name of names){
     try{
       const agent=currentAgentNamed(name);
+      if(agent?.rosterUnobserved)throw new Error('the roster does not observe this agent right now');
       if(agent&&!isBulkSelectableAgent(agent))throw new Error('agent is protected');
       if(isBulkAgentRunning(agent)){
         const exited=await postBulkAgentAction('exit',sessionExitBody(name,agent));
@@ -8969,7 +9036,7 @@ rosterBulkReboot.addEventListener('click',runBulkReboot);
 
 const AGENT_DETAIL_HARNESSES=new Map([['claude','Claude Code'],['codex','Codex CLI'],['dsh','dsh'],['hermes','Hermes'],['antigravity','Antigravity']]);
 const AGENT_DETAIL_COMPUTER=new Map([['off','Off'],['view','View'],['control','Control']]);
-const AGENT_DETAIL_BROWSER=new Map([['off','Off'],['temporary','Temporary Chrome'],['personal','My Browser']]);
+const AGENT_DETAIL_BROWSER=new Map([['off','Off'],['temporary','Temporary Chrome'],['personal','My Browser'],['ego','ego lite']]);
 const AGENT_DETAIL_BROWSER_SHORT=new Map([['temporary','Temp']]);
 /* A refused permission change stays on the card until the next attempt. A
    working agent turns the restart down, and the toast alone disappears before
@@ -9046,21 +9113,24 @@ function agentPermissionBlockReason(a,api){
 function agentPermissionSetting(a,key,api){
   const control=api>=PERMISSION_CONTROLS_API?a.permission_controls?.[key]:null;
   const server=api>=PERMISSION_CONTROLS_API;
-  const value=control?control.value:a[key];
+  const value=control?.value===undefined?a[key]:control.value;
   const source=control?control.source:a[key+'_source'];
   const action=a.running===true?'restart':'resume';
-  const options=Array.isArray(control?.options)?control.options.filter(mode=>AGENT_DETAIL_BROWSER.has(mode)):[];
+  const computer=key==='computer_use';
+  const modes=computer?AGENT_DETAIL_COMPUTER:AGENT_DETAIL_BROWSER;
+  const options=Array.isArray(control?.options)?control.options.filter(mode=>modes.has(mode)):computer?[...modes.keys()]:[];
+  const mode=computer?null:control?.mode??a.browser_mode;
   const reason=server?
-    (control?.can_change===true&&control.action===action&&(key!=='browser_use'||options.length)
+    (control?.can_change===true&&control.action===action&&options.length
       ?'':control?.change_reason||'Permission information unavailable'):
     agentPermissionBlockReason(a,api)||(api>=52&&a.permission_source==='process'?'Observed process permissions':'');
   return {
-    value:key==='computer_use'?(AGENT_DETAIL_COMPUTER.has(value)?value:null):(typeof value==='boolean'?value:null),
+    value:computer?(modes.has(value)?value:null):(typeof value==='boolean'?value:null),
     observation: (control?control.observation_reason:a[key+'_reason'])||
       (source==='relay'?'Current screen relay':source==='launch'?'ORRERY launch selection':null),
     reason,
     action:reason?null:action,
-    mode:AGENT_DETAIL_BROWSER.has(control?.mode)?control.mode:control&&key==='browser_use'&&value===false?'off':null,
+    mode:computer?null:modes.has(mode)?mode:value===false?'off':null,
     options,
     unavailable:control?.unavailable,
   };
@@ -9080,7 +9150,7 @@ function agentDetailModel(a,homeDir,hiddenChildren=[],api=null,busy=false,pendin
     parent:a.parent_state==='child'?text(a.parent_agent):null,
     computer:setting('computer_use'),browser:setting('browser_use'),
     permissions:Boolean(a.harness_kind||a.lifecycle==='persistent'||a.surface==='codex-app'||permissionConversationOnly(a)||
-      a.computer_use||typeof a.browser_use==='boolean'||a.permission_controls),
+      a.computer_use||a.browser_mode||typeof a.browser_use==='boolean'||a.permission_controls),
     model:text(a.model_id),harness:AGENT_DETAIL_HARNESSES.get(a.harness_kind)??null,effort:text(a.effort),
     efforts:Array.isArray(a.efforts)&&a.efforts.length?a.efforts:null,
     effort_default:text(a.effort_default),effort_live:a.effort_live===true,
@@ -9125,23 +9195,25 @@ function agentDetailPermissions(detail,mini=false){
     `<span class="agent-detail-value">${mini?'':note(label)}<span>${value}</span>
       ${[...new Set([setting.observation,setting.reason])].filter(value=>!shared.includes(value)).map(note).join('')}</span>`,
     null,icon==='computer'?computerMark:browserMark);
-  const choices=(field,label,modes,current,available=null,unavailable=null)=>`<span class="agent-detail-modes">${current===null?`<span class="agent-detail-modes-unknown" aria-hidden="true">Unknown</span>`:''}${[...modes].map(([value,text])=>{
-    const disabled=(available&&!available.includes(value))||Boolean(unavailable?.[value]);
-    const title=esc(`${label}: ${text}${disabled?` (${unavailable?.[value]?.reason||'unavailable for this agent'})`:''}`);
+  const choices=(field,label,modes,current,available,unavailable,unselected='Unknown')=>`<span class="agent-detail-modes">${current===null?`<span class="agent-detail-modes-unknown" aria-hidden="true">${unselected}</span>`:''}${[...modes].map(([value,text])=>{
+    const blocked=unavailable?.[value];
+    const disabled=(available&&!available.includes(value))||Boolean(blocked);
+    const title=esc(`${label}: ${text}${disabled?` (${(typeof blocked==='string'?blocked:blocked?.reason)||'unavailable for this agent'})`:''}`);
     const compact=field==='browser'?(AGENT_DETAIL_BROWSER_SHORT.get(value)||text):text;
     return `<button type="button" data-${field}="${value}" aria-pressed="${value===current}"
       aria-label="${title}" title="${title}" ${disabled?'disabled ':''}
       ${value===current?'class="current"':''}>${compact}</button>`;
   }).join('')}</span>`;
   const browserTitle=esc(description('Browser use',browserValue,browser.observation));
+  const browserModes=[...AGENT_DETAIL_BROWSER].filter(([mode])=>mode!=='ego'||mode===browser.mode||browser.options.includes(mode));
   const switchState=browser.value===null?' unknown':browser.value?' on':'';
   const temporary=browser.unavailable?.temporary;
   return `<div class="agent-detail-permissions${readOnly?' agent-detail-observed':''}" role="group"
     aria-label="${readOnly?'Read-only permissions':'Permissions'}">
     ${computer.action?agentDetailItem('computer',description('Computer use',computerValue,computer.observation),
-      choices('computer','Computer use',AGENT_DETAIL_COMPUTER,computer.value,null,computer.unavailable),null,computerMark):mark('computer','Computer use',computerValue,computer)}
+      choices('computer','Computer use',AGENT_DETAIL_COMPUTER,computer.value,computer.options,computer.unavailable),null,computerMark):mark('computer','Computer use',computerValue,computer)}
     ${browser.action?(browser.options.length?agentDetailItem('browser',description('Browser use',browserValue,browser.observation),
-      choices('browser','Browser use',AGENT_DETAIL_BROWSER,browser.mode,browser.options,browser.unavailable),null,browserMark):`<div class="agent-detail-item" title="${browserTitle}">
+      choices('browser','Browser use',browserModes,browser.mode,browser.options,browser.unavailable,browserValue),null,browserMark):`<div class="agent-detail-item" title="${browserTitle}">
       ${browserMark}<button class="agent-detail-browser-toggle" type="button" data-browser
         ${browser.value===null?'':`role="switch" aria-checked="${browser.value}"`}
         aria-label="${browser.value===null||browser.observation?browserTitle:'Browser use'}" title="${browserTitle}">
@@ -9403,7 +9475,7 @@ function agentDetailHTML(detail,mini=false){
 }
 function isMiniDetailAnchor(el){return el?.classList.contains('mini-agent');}
 function positionAgentDetail(el){
-  if(isMiniDetailAnchor(el)){
+  if(isMiniDetailAnchor(el)&&agentDetail.parentElement.id!=='planetariumOverlay'){
     agentDetail.style.removeProperty('left');
     agentDetail.style.removeProperty('top');
     return;
@@ -9478,7 +9550,8 @@ function showAgentDetail(el){
   const a=peerDetail?null:currentAgentNamed(el&&el.dataset.agent);
   if(!a&&!peerDetail){hideAgentDetail(el,true);return;}
   const mini=isMiniDetailAnchor(el);
-  if(mini&&(!el.isConnected||detailGraph.hasAttribute('hidden')))return;
+  const lineage=mini&&peerDetail&&el.closest('#planetariumOverlay.on');
+  if(mini&&(!el.isConnected||(!lineage&&detailGraph.hasAttribute('hidden'))))return;
   if((!peerDetail||!mini)&&(rosterEditor.isEditing(peerDetail?el.dataset.peerPartyKey:a.name)||
       el.matches('.filtered-out,.folded-out'))){hideAgentDetail(el);return;}
   if(detailAnchor!==el)clearTimeout(detailHideTimer);
@@ -9493,7 +9566,9 @@ function showAgentDetail(el){
     ?(focused.matches('.effort-reset')?'reset':'range'):null;
   const mount=mini?detailGraphDivider:el;
   agentDetail.toggleAttribute('data-mini-dock',mini);
-  if(peerDetail&&!mini){
+  if(lineage){
+    if(agentDetail.parentElement!==lineage)lineage.append(agentDetail);
+  }else if(peerDetail&&!mini){
     if(agentDetail.previousElementSibling!==detailGraphDivider)detailGraphDivider.after(agentDetail);
   }else if(mount.nextElementSibling!==agentDetail)mount.after(agentDetail);
   // Move the anchor/card above, but keep the live range node when a pointer
@@ -9657,7 +9732,8 @@ function syncMiniAgentDetail(nodes,focusedName){
   }
 }
 new MutationObserver(()=>{
-  if(detailGraph.hasAttribute('hidden')&&isMiniDetailAnchor(detailAnchor))hideAgentDetail(detailAnchor);
+  if(detailGraph.hasAttribute('hidden')&&isMiniDetailAnchor(detailAnchor)&&
+     agentDetail.parentElement.id!=='planetariumOverlay')hideAgentDetail(detailAnchor);
 }).observe(detailGraph,{attributes:true,attributeFilter:['hidden']});
 agentDetail.addEventListener('mouseenter',()=>clearTimeout(detailHideTimer));
 agentDetail.addEventListener('mouseleave',()=>{if(detailAnchor)scheduleAgentDetailHide(detailAnchor);});
@@ -9793,15 +9869,23 @@ agentDetail.addEventListener('click',event=>{
   permissionBrowser.required=!combined;
   for(const field of [permissionComputer,permissionBrowser])field.parentElement.querySelector('label').hidden=!combined;
   permissionComputer.options[0].textContent=combined?'No change':'Choose a level';
+  for(const option of [...permissionComputer.options].slice(1)){
+    option.disabled=!computerSetting.options.includes(option.value)||Boolean(computerSetting.unavailable?.[option.value]);
+  }
   permissionComputer.value=computer||(combined?computerSetting.value||'':'');
   const modes=(combined||key==='browser_use')&&browserSetting.options.length>0;
   if(!permissionBrowser.disabled){
-    const browserModes=combined?[...AGENT_DETAIL_BROWSER.keys()].filter(mode=>browserSetting.options.includes(mode)||mode===browserSetting.mode):
-      browserSetting.options.filter(mode=>mode!==browserSetting.mode);
+    const available=browserSetting.options.filter(mode=>!browserSetting.unavailable?.[mode]);
+    const browserModes=combined?[...AGENT_DETAIL_BROWSER.keys()].filter(mode=>available.includes(mode)||mode===browserSetting.mode):
+      available.filter(mode=>mode!==browserSetting.mode);
     const options=modes?browserModes.map(mode=>[mode,AGENT_DETAIL_BROWSER.get(mode)]):
       [['off','Off'],['on','On']];
     permissionBrowser.replaceChildren(new Option(combined?'No change':'Choose a setting',''),
       ...options.map(([value,label])=>new Option(label,value)));
+    if(modes&&combined&&!available.includes(browserSetting.mode)){
+      const current=[...permissionBrowser.options].find(option=>option.value===browserSetting.mode);
+      if(current)current.disabled=true;
+    }
     permissionBrowser.value=modes?(browserMode||(combined?browserSetting.mode||'':'')):
       typeof setting.value==='boolean'?(setting.value?'off':'on'):'';
   }
@@ -9816,7 +9900,9 @@ agentDetail.addEventListener('click',event=>{
       :`Restart ${name} in the same conversation with ${permissions}? Any work in progress will be interrupted.`):
     `Resume ${name} in the same conversation with ${permissions}?`;
   const managed=raw.permission_managed_launch===true?' ORRERY will use a managed launch to apply the permission.':'';
-  setText(permissionConfirm.querySelector('p'),description+managed);
+  const currentBrowserLabel=AGENT_DETAIL_BROWSER.get(browserSetting.mode);
+  const current=!combined&&key==='browser_use'&&currentBrowserLabel?` Current browser setting is ${currentBrowserLabel}.`:'';
+  setText(permissionConfirm.querySelector('p'),description+managed+current);
   permissionConfirm.showModal();
 });
 permissionConfirm.addEventListener('cancel',()=>{pendingPermissionChange=null;});
@@ -10686,7 +10772,7 @@ function applyReaderWaits(agents){
 }
 function renderRoster(){
   if(typeof applyReaderWaits==='function')applyReaderWaits(liveRosterAgents);
-  const visible=rosterSelectMode?isBulkSelectableAgent:()=>true;
+  const visible=rosterSelectMode?isBulkSelectableKind:()=>true;
   const knownNames=new Set(tiles.keys());
   const incoming=knownNames.size?liveRosterAgents.filter(agent=>visible(agent)&&!knownNames.has(agent.name)):[];
   const positions=knownNames.size?(incoming.length?railPositions(tiles.values(),rosterEl):null):new Map();
@@ -11037,6 +11123,10 @@ function rosterAnswerIncomplete(answer){
 function reconcileIncompleteRoster(incoming,{incomplete=false,pendingLaunch=false}={}){
   const previousByName=new Map(liveRosterAgents.map(agent=>[agent.name,agent]));
   const next=[],seen=new Set();
+  // A carried row is the last observation, shown so the rail does not blink.
+  // It is not a current one: `rosterUnobserved` keeps it out of the bulk
+  // actions and the restart check until a pass observes the agent again.
+  const carry=previous=>({...previous,rosterUnobserved:true});
   for(const agent of incoming){
     if(!agent||typeof agent.name!=='string')continue;
     seen.add(agent.name);
@@ -11048,7 +11138,7 @@ function reconcileIncompleteRoster(incoming,{incomplete=false,pendingLaunch=fals
     const retired=agent.retired===true||agent.state==='retired'||
       agent.category==='retired'||agent.category==='gone';
     if(agent.running===null&&!retired){
-      if(previous)next.push(previous);
+      if(previous)next.push(carry(previous));
       continue;
     }
     next.push(agent);
@@ -11060,7 +11150,7 @@ function reconcileIncompleteRoster(incoming,{incomplete=false,pendingLaunch=fals
   if(incomplete||pendingLaunch){
     for(const [name,previous] of previousByName){
       if(seen.has(name)||liveRetiredNames.has(name)||previous.running===false)continue;
-      next.push(previous);
+      next.push(carry(previous));
     }
   }
   return next;
@@ -11150,7 +11240,8 @@ async function pollAgents(){
     if(completed.length)finishAgentExits(completed);else renderRoster();
     for(const [name,restart] of acceptedRestarts){
       if(permissionRestarts.get(name)!==restart)continue;
-      restart.rosterReady=liveByName.get(name)?.running===true;
+      const row=liveByName.get(name);
+      restart.rosterReady=row?.running===true&&!row.rosterUnobserved;
       maybeFinishPermissionRestart(name,restart);
     }
     if(!rosterTag.hidden)rosterTag.hidden=true;
@@ -11815,6 +11906,15 @@ const PEER_SLUG_RE=/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 function stripPeerSuffix(name){
   return String(name||'').replace(/@[^@\s]+$/,'').trim();
 }
+// The faces in assets/portraits, which serve_portrait matches by a case-blind
+// name ending (portrait_stem; Galilei is Galileo). They are the same on every
+// machine, and the peer relay only has the 64px face, so a remote agent named
+// after one is drawn from here. test_remote_portrait_bundled keeps this in step.
+const BUNDLED_PORTRAIT_ENDINGS=['archimedes','arrhenius','bell','bohr','boltzmann','bose','copernicus','curie','darwin','dirac','edison','einstein','euler','fabre','faraday','fermi','feynman','franklin','galileo','galilei','gauss','goodall','guericke','hooke','hopper','hubble','kepler','koch','lamarr','langmuir','lavoisier','leeuwenhoek','linnaeus','lovelace','maxwell','mendel','mendeleev','newton','noether','ostwald','pascal','pasteur','pauling','planck','ramanujan','somerville','tesla','turing','vesalius','watt','yukawa'];
+function bundledPortraitName(name){
+  const lowered=stripPeerSuffix(name).toLowerCase();
+  return Boolean(lowered)&&BUNDLED_PORTRAIT_ENDINGS.some(ending=>lowered.endsWith(ending));
+}
 function localPortraitUrl(name,options={}){
   const baseName=stripPeerSuffix(name);
   if(!baseName)return '';
@@ -11825,12 +11925,15 @@ function localPortraitUrl(name,options={}){
   if(options?.hi)params.push('hi=1');
   return '/telemetry/portrait?'+params.join('&');
 }
-function remotePortraitUrl(peerSlugOrTab,agentName=''){
+// `options` sizes a bundled face (the roster's 256px one by default); the
+// relay takes only the name.
+function remotePortraitUrl(peerSlugOrTab,agentName='',options={v:4,hi:true}){
   const isObj=peerSlugOrTab&&typeof peerSlugOrTab==='object';
   const rawPeer=isObj?(peerSlugOrTab.machine||peerSlugOrTab.machineSlug||peerSlugOrTab.peerLabel||peerSlugOrTab.peer_label||peerSlugOrTab.slug||peerSlugOrTab.machine_slug||''):peerSlugOrTab;
   const rawName=isObj?(peerSlugOrTab.name||agentName||''):agentName;
   const peerSlug=String(rawPeer||'').trim();
   const baseName=stripPeerSuffix(rawName);
+  if(bundledPortraitName(baseName))return localPortraitUrl(baseName,options);
   if(!baseName||!PEER_SLUG_RE.test(peerSlug))return '';
   return '/telemetry/peer-relay/'+encodeURIComponent(peerSlug)+'/view/portrait?name='+encodeURIComponent(baseName);
 }
@@ -11874,7 +11977,7 @@ function resolvePortraitParty(partyOrName,machineOrOptions=null,maybeOptions=nul
   if(!resolvedMachine&&machineSuffix){
     const tab=remoteTabs.get(rawName);
     if(tab){
-      const relay=remotePortraitUrl(tab.machine,tab.name||baseName);
+      const relay=remotePortraitUrl(tab.machine,tab.name||baseName,opts);
       if(relay)tabRelay=relay;
     }
     resolvedMachine=findMachineInSnapshot(snap,machineSuffix);
@@ -11905,7 +12008,7 @@ function portraitUrlForParty(partyOrName,machineOrOptions=null,maybeOptions=null
   if(!baseName)return '';
   if(tabRelay)return tabRelay;
   if(!isRemote)return localPortraitUrl(baseName,opts);
-  return remotePortraitUrl(rawPeer,baseName);
+  return remotePortraitUrl(rawPeer,baseName,opts);
 }
 function portraitFallbackUrlForParty(partyOrName,machineOrOptions=null,maybeOptions=null){
   const {baseName,isRemote,opts}=resolvePortraitParty(partyOrName,machineOrOptions,maybeOptions);
@@ -13320,12 +13423,10 @@ const spawnHarnessBar=document.getElementById('spawnHarnessBar');
 const spawnTools=document.getElementById('spawnTools');
 const spawnComputerUse=document.getElementById('spawnComputerUse');
 const spawnBrowserUse=document.getElementById('spawnBrowserUse');
-const spawnFileIo=document.getElementById('spawnFileIo');
-spawnFileIo.onclick=()=>spawnFileIo.setAttribute('aria-checked',String(spawnFileIo.getAttribute('aria-checked')!=='true'));
 const spawnComputerMenu=document.getElementById('spawnComputerMenu');
 const spawnBrowserMenu=document.getElementById('spawnBrowserMenu');
 const spawnComputerLabels={off:'Off',view:'View',control:'Control'};
-const spawnBrowserLabels={off:'Off',temporary:'Temporary Chrome',personal:'My Browser',ego:'ego lite'};
+const spawnBrowserLabels=Object.fromEntries(AGENT_DETAIL_BROWSER);
 const cockpitBrowserNames=Object.freeze({chrome:'Google Chrome',brave:'Brave Browser',edge:'Microsoft Edge'});
 function isCockpitBrowserId(id){
   return typeof id==='string'&&Object.hasOwn(cockpitBrowserNames,id);
@@ -13697,6 +13798,25 @@ const ncName=document.getElementById('ncName');
 const ncAdjWrap=document.getElementById('ncAdjWrap');
 let spawnCatalogSignature=null;
 let spawnChooseAgain=false;
+const EFFICIENT_FILE_IO_KEY='oc-settings-efficient-file-io';
+const efficientFileIo=document.getElementById('efficientFileIo');
+const settingsPopover=document.getElementById('settingsPopover');
+function supportsEfficientFileIo(catalog){
+  return catalog?.api>=75&&catalog.supports_efficient_file_io===true&&catalog.runtime_mode!=='fresh';
+}
+function syncEfficientFileIo(){
+  try{efficientFileIo.checked=localStorage.getItem(EFFICIENT_FILE_IO_KEY)==='1';}catch(_){}
+}
+syncEfficientFileIo();
+efficientFileIo.addEventListener('change',()=>{
+  try{localStorage.setItem(EFFICIENT_FILE_IO_KEY,efficientFileIo.checked?'1':'0');}catch(_){}
+});
+document.addEventListener('oc:prefs-changed',event=>{
+  if(!event.detail?.keys||event.detail.keys.includes(EFFICIENT_FILE_IO_KEY))syncEfficientFileIo();
+});
+window.addEventListener('storage',event=>{
+  if(event.key===EFFICIENT_FILE_IO_KEY||event.key===null)syncEfficientFileIo();
+});
 const spawnCatalogLoader=SpawnCatalogLoader.create({
   isOpen:()=>spawnOverlay.classList.contains('on'),
   fetchCatalog:async signal=>{
@@ -13706,6 +13826,8 @@ const spawnCatalogLoader=SpawnCatalogLoader.create({
     return {catalog:await r.json(),stale:state==='stale',checking:state==='checking'};
   },
   onState:({catalog,status})=>{
+    efficientFileIo.disabled=!supportsEfficientFileIo(catalog);
+    if(settingsPopover.matches(':popover-open')&&!spawnOverlay.classList.contains('on'))return;
     if(typeof spawnRemoteMode==='function'&&spawnRemoteMode())return;
     const data=catalog||{providers:[],dirs:[],naming:{adjectives:[],scientists:[],taken:[]}};
     spawnCatalog={...data,stale:status==='stale',loading:status==='loading',unavailable:status==='unavailable'};
@@ -13724,6 +13846,9 @@ const spawnCatalogLoader=SpawnCatalogLoader.create({
 function loadSpawnCatalog(){
   return spawnCatalogLoader.refresh();
 }
+settingsPopover.addEventListener('toggle',event=>{
+  if(event.newState==='open')loadSpawnCatalog();
+});
 spawnBrowserSettings.onclick=()=>{
   if(spawnFormIsBusy())return;
   closeSpawnModal();
@@ -13817,8 +13942,7 @@ function advertisedPersonalBrowser(catalog){
     const checks=personal?.id===selected?Object.entries(personal.status_by_harness||{}):[];
     const reasons=new Map();
     for(const [harness,check] of checks){
-      const label=AGENT_DETAIL_HARNESSES.get(harness==='claude-code'?'claude':harness);
-      if(!label)continue;
+      const label=AGENT_DETAIL_HARNESSES.get(harness==='claude-code'?'claude':harness)||SpawnPicker.harnessInfo(harness).label;
       const reason=personalBrowserReason(check)||(check?.state==='ready'
         ?'Ready for remote debugging.':'Browser readiness is unavailable.');
       if(!reasons.has(reason))reasons.set(reason,[]);
@@ -14154,7 +14278,7 @@ function paintSpawnBrowser(modes){
   if(!modes)return;
   const status=spawnPersonalBrowserStatus();
   if(!spawnBrowserChosen)spawnBrowserMode=defaultSpawnBrowserMode(modes,status);
-  if(!modes.includes(spawnBrowserMode))spawnBrowserMode='off';
+  if(!modes.includes(spawnBrowserMode))spawnBrowserMode=modes.includes('off')?'off':modes[0]??'off';
   spawnBrowserUse.dataset.browserMode=spawnBrowserMode;
   spawnBrowserUse.removeAttribute('role');spawnBrowserUse.removeAttribute('aria-checked');
   spawnBrowserUse.setAttribute('aria-controls',spawnBrowserMenu.id);
@@ -14168,7 +14292,7 @@ function paintSpawnBrowser(modes){
     'My Browser is unavailable for this launch.';
   const managed=spawnManagedBrowser();
   const personalLabel=managed?'My Browser · '+cockpitBrowserNames[managed.id]:'My Browser';
-  const title=spawnBrowserMode==='personal'?personalLabel:spawnBrowserLabels[spawnBrowserMode];
+  const title=!modes.length?'Unavailable':spawnBrowserMode==='personal'?personalLabel:spawnBrowserLabels[spawnBrowserMode];
   const statusHint=spawnBrowserMode==='personal'?personalBrowserReason(status):'';
   spawnBrowserUse.title='Browser: '+title+(statusHint?'. '+statusHint:modes.length<spawnBrowserChoices.length?'. '+limited:'');
   spawnBrowserUse.setAttribute('aria-label',spawnBrowserUse.title);
@@ -14177,7 +14301,7 @@ function paintSpawnBrowser(modes){
     button.disabled=mode==='personal'&&status?.unavailable===true;
     if(mode==='personal')button.textContent=personalLabel;
     button.title=mode==='personal'?personalBrowserReason(status):'';
-    button.setAttribute('aria-pressed',String(mode===spawnBrowserMode));
+    button.setAttribute('aria-pressed',String(!button.hidden&&mode===spawnBrowserMode));
   }
   if(!modes.length&&spawnBrowserMenu.matches(':popover-open'))spawnBrowserMenu.hidePopover();
   paintSpawnEgoAuth();
@@ -14244,12 +14368,10 @@ function renderSpawnTools(){
   const relayed=providerById(selProvider)?.relayed===true;
   const managedScreen=spawnUsesManagedScreen();
   const standard=['claude-code','codex','dsh','hermes'].includes(harness);
-  const fileIoSupported=spawnCatalog?.api>=75&&spawnCatalog.supports_efficient_file_io===true;
-  spawnFileIo.hidden=!fileIoSupported||!(standard||antigravity);
   spawnTools.hidden=spawnCatalog?.runtime_mode==='fresh'||
-    (!modes&&!(antigravity&&computerModes)&&!standard&&spawnFileIo.hidden);
-  spawnComputerUse.hidden=antigravity&&!computerModes;
-  spawnBrowserUse.hidden=antigravity&&!modes;
+    (!modes&&!computerModes&&!standard);
+  spawnComputerUse.hidden=!standard&&!computerModes;
+  spawnBrowserUse.hidden=!standard&&!modes;
   const route=selProvider&&harness?JSON.stringify([selProvider,harness,managedScreen,relayed]):null;
   const changed=route!==spawnToolsRoute;
   if(changed){
@@ -14260,7 +14382,7 @@ function renderSpawnTools(){
     spawnComputerChosen=false;
     spawnBrowserChosen=false;
     spawnBrowserAuth='';spawnBrowserProfile='';
-    spawnBrowserMode=route&&!modes&&harness!=='dsh'&&harness!=='codex'&&!relayed?'personal':'off';
+    spawnBrowserMode=route&&!modes&&standard&&harness!=='dsh'&&harness!=='codex'&&!relayed?'personal':'off';
   }
   spawnToolsRoute=route;
   paintSpawnComputer(spawnTools.hidden?null:computerModes);
@@ -14278,14 +14400,14 @@ function renderSpawnTools(){
   spawnBrowserUse.setAttribute('aria-checked',String(spawnBrowserMode==='personal'));
 }
 function spawnToolOptions(){
-  if(spawnCatalog?.runtime_mode==='fresh'||spawnTools.hidden)return {};
+  const fileIoSupported=supportsEfficientFileIo(spawnCatalog);
+  const fileIo=fileIoSupported?{efficient_file_io:efficientFileIo.checked}:{};
+  if(spawnTools.hidden||spawnCatalog?.runtime_mode==='fresh')return fileIoSupported?{tools:fileIo}:{};
   const harness=SpawnPicker.harnessKey(selHarness);
   const native=harness==='dsh'||harness==='hermes';
   const computer=!spawnComputerUse.hidden&&spawnComputerUse.getAttribute('aria-checked')==='true';
   const managedScreen=spawnUsesManagedScreen();
   const modes=spawnBrowserModes(),computerModes=spawnComputerModes();
-  const fileIo=spawnCatalog?.api>=75&&spawnCatalog.supports_efficient_file_io===true&&!spawnFileIo.hidden
-    ?{efficient_file_io:spawnFileIo.getAttribute('aria-checked')==='true'}:{};
   let screen={};
   if(!computerModes&&managedScreen&&computer&&spawnCatalog.computer_use===true){
     screen={screen:{server:'orrery-screen',access:'operate'}};
@@ -14301,7 +14423,7 @@ function spawnToolOptions(){
     ...(spawnBrowserMode==='ego'&&spawnBrowserAuth?{browser_auth:spawnBrowserAuth}:{}),
     ...(spawnBrowserMode==='ego'&&spawnBrowserAuth==='login'&&spawnLoginProfiles().length>=2&&spawnBrowserProfile
       ?{browser_profile:spawnBrowserProfile}:{})}};
-  const browser=spawnBrowserUse.getAttribute('aria-checked')==='true';
+  const browser=!spawnBrowserUse.hidden&&spawnBrowserUse.getAttribute('aria-checked')==='true';
   const supportsBrowserOff=spawnCatalog?.supports_browser_off===true;
   const mcp=[];
   if(computer&&!managedScreen)mcp.push('cua-driver');
@@ -14656,18 +14778,19 @@ function spawnExplicitEffortMissing(provider,model){
   if(!(provider&&provider.capabilities&&provider.capabilities.effort_required))return false;
   const configured=provider.model_efforts?.[model];
   if(provider.id==='gemini'&&Array.isArray(configured)&&configured.length===0)return false;
-  const levels=effortsForModel(provider,model).efforts;
-  return typeof selEffort!=='string'||!Array.isArray(levels)||!levels.includes(selEffort);
+  return typeof effectiveSpawnEffort(provider,model)!=='string';
 }
 function effectiveSpawnEffort(provider,model){
-  if(spawnExplicitEffortMissing(provider,model))return null;
   const info=effortsForModel(provider,model);
   return resolveSpawnEffort(info.efforts,selEffort,info.fallback);
 }
 function renderEfforts(p){
   const {efforts,fallback}=effortsForModel(p,selModel);
   effortRow.hidden=!efforts;
-  if(!efforts||!efforts.includes(selEffort))selEffort=null;
+  // A provider that requires an effort but reports a default starts on that
+  // detent; an older catalog without one still waits for an explicit choice.
+  if(!efforts||!efforts.includes(selEffort))
+    selEffort=p?.capabilities?.effort_required===true&&efforts?.includes(fallback)?fallback:null;
   EffortSlider.mount(effortChoices,{levels:efforts,value:selEffort,fallback:efforts?.includes(fallback)?fallback:null,onChange:value=>{
     selEffort=value;spawnProblem='';renderSpawnModelChip();updateSpawnAvailability();saveSpawnDraft();
   }});
@@ -14996,7 +15119,6 @@ function prepareSpawnForm(raw,task=''){
   }:null;
   spawnShownDraft=draft&&typeof draft==='object'&&!Array.isArray(draft)?raw:null;
   spawnForm.reset();
-  spawnFileIo.setAttribute('aria-checked','false');
   spawnTask.value=spawnDraftText(draft?.task,task).slice(0,spawnTask.maxLength);
   spawnRole.value=spawnDraftText(draft?.role).slice(0,spawnRole.maxLength);
   spawnAdjective.value=spawnDraftText(draft?.adjective).slice(0,spawnAdjective.maxLength);
@@ -15366,7 +15488,6 @@ function closeNetwork(){
   networkOverlay.classList.remove('on');networkOverlay.setAttribute('aria-hidden','true');
   if(wasOpen)document.dispatchEvent(new CustomEvent('oc:planetarium-closed'));
 }
-document.addEventListener('oc:open-telemetry',openNetwork);
 document.getElementById('networkClose').addEventListener('click',closeNetwork);
 networkOverlay.addEventListener('mousedown',e=>{if(e.target===networkOverlay)closeNetwork();});
 /* The relay answers an unreachable dashboard with a JSON error, and a missing
@@ -15510,6 +15631,7 @@ const promptSendCurrent=document.getElementById('promptSendCurrent');
 const composerSendBehavior=document.getElementById('composerSendBehavior');
 const COMPOSER_SEND_BEHAVIOR_KEY='oc-settings-composer-send';
 const STEER_PROGRAMS=new Set(['agy','claude','codex','dsh','hermes']);
+const NATIVE_QUEUE_PROGRAMS=new Set(['agy','codex','dsh']);
 let composerSendMode='one-shot',selectedSteerTarget=null,promptSteerPending=false;
 let promptSendMenuBinding=null;
 const slashMenu=document.getElementById('slashMenu');
@@ -15724,10 +15846,14 @@ function steerBlockReason(target){
 function availableSteerTarget(target=workingSteerTarget()){
   return target&&promptInput.value.trim()&&!steerBlockReason(target)?target:null;
 }
+function nativeQueueText(text){
+  return Boolean(text&&text===text.trim()&&!/^[\x2f!$>]|[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(text)
+    &&new TextEncoder().encode(text).length<=4096);
+}
 function promptSendMenuTarget(delivery){
   const target=workingSteerTarget();
   if(delivery==='queue'&&sameSteerTarget(selectedSteerTarget,target)&&steerBlockReason(target))return target;
-  return availableSteerTarget(target);
+  return target&&!steerBlockReason(target)?target:null;
 }
 function closePromptSendMenu(restoreFocus=false){
   promptSendMenuBinding=null;
@@ -15741,9 +15867,9 @@ function promptSendMenuMatches(target){
 function refreshPromptSendOptions(pending){
   const target=workingSteerTarget();
   const reason=target?steerBlockReason(target):'';
-  const unavailable=reason||(!promptInput.value.trim()?'Enter a message to send to the current turn.':'');
+  const unavailable=reason;
   const toggle=composerSendMode==='mode-toggle';
-  if(!toggle||!sameSteerTarget(selectedSteerTarget,target))selectedSteerTarget=null;
+  if(!sameSteerTarget(selectedSteerTarget,target))selectedSteerTarget=null;
   const queueOnly=Boolean(selectedSteerTarget&&reason);
   const optionsDisabled=pending||Boolean(unavailable&&!queueOnly);
   promptSendOptions.hidden=!target;
@@ -15752,7 +15878,7 @@ function refreshPromptSendOptions(pending){
   promptSendOptions.setAttribute('aria-disabled',String(optionsDisabled));
   promptSendOptions.toggleAttribute('data-current-turn',Boolean(selectedSteerTarget));
   promptSendOptions.toggleAttribute('data-pending',promptSteerPending);
-  const label=promptSteerPending?'Sending to current turn':unavailable||(toggle?
+  const label=promptSteerPending?'Sending to current turn':unavailable||(toggle||selectedSteerTarget?
     `Send options (${selectedSteerTarget?'Current turn':'Queue'})`:'Send options');
   if(promptSendOptions.dataset.tip!==label){
     promptSendOptions.title=label;
@@ -15771,7 +15897,7 @@ function refreshPromptSendOptions(pending){
   promptSendCurrent.disabled=pending||Boolean(unavailable);
   if(focusQueue)promptSendQueue.focus({preventScroll:true});
   for(const [button,selected] of [[promptSendQueue,!selectedSteerTarget],[promptSendCurrent,Boolean(selectedSteerTarget)]]){
-    if(toggle)button.setAttribute('aria-pressed',String(selected));else button.removeAttribute('aria-pressed');
+    if(toggle||selectedSteerTarget||!promptInput.value.trim())button.setAttribute('aria-pressed',String(selected));else button.removeAttribute('aria-pressed');
   }
   const steerBlocked=queueOnly&&Boolean(promptInput.value.trim()||promptFiles.entries.length);
   const sendTitle=promptSteerPending?'Sending to current turn':steerBlocked?reason:selectedSteerTarget?'Send to current turn':null;
@@ -15945,7 +16071,7 @@ function hideRefusalNotice(){
 }
 function requestComposerInput(target,message,onLate=null){
   return new Promise(resolve=>{
-    const isPrompt=message.type==='submit-prompt'||message.type==='steer-prompt';
+    const isPrompt=message.type==='steer-prompt'||message.type==='submit-prompt'&&message.mode!=='queue-status';
     const id=Date.now()+':'+(++promptAckSequence);
     let timer=0,expiry=0;
     const report=status=>['accepted','sent','refused','completion-mismatch','completion-unverified','paste-unavailable'].includes(status)?status:'unknown';
@@ -16090,15 +16216,16 @@ function trackPrompt(target,text,displayText=text,attachments=[],singleDraft=fal
   notify('oc:prompt-sending',{text,displayText,attachments,startedAt:submittedAt,origin:{top,right,width},onPresented});
   return {
     cancel:()=>{release();notify('oc:prompt-send-cancelled');},
-    publish:count=>{
+    publish:(count,queueAction=null)=>{
       release();
       document.dispatchEvent(new CustomEvent('oc:tour-action',{detail:{id:'talk',name:target.session}}));
-      notify('oc:prompt-submitted',{text,displayText,submittedAt,id:submittedAt+':'+(++promptSubmissionSequence),broadcastCount:count});
+      notify('oc:prompt-submitted',{text,displayText,submittedAt,id:submittedAt+':'+(++promptSubmissionSequence),broadcastCount:count,queueAction});
     },
   };
 }
 function clearSentDraft(text,{recordHistory=true}={}){
   addressedSend=null;
+  if(composerSendMode==='one-shot')selectedSteerTarget=null;
   if(recordHistory)pushPromptHistory(text);
   else{histIndex=-1;histDraft='';}
   promptInput.value='';readerReply?.clear();promptFiles.clear();saveDraft();closeSlashMenu();promptRecipients.close();
@@ -16123,7 +16250,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
   try{
     release=await beginBackendOperation(records.length>1?'batch send':'send');
     for(const record of records){
-      let status='refused',reason=null,detail=null,receipt=null,problem='',originalPath=false;
+      let status='refused',reason=null,detail=null,receipt=null,problem='',originalPath=false,queueAction=null;
       try{
         let target=await resolveComposerTarget(record,connection);
         const valid=()=>socket===connection&&sameRecipient(record,target)&&composerTargetPresent(target)&&stillValid(target)&&
@@ -16188,6 +16315,8 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
           clearDeliveredDraft(record.name,draft,ownsDraft);
         };
         const message={type:steerTarget?'steer-prompt':'submit-prompt',data:text};
+        if(!steerTarget&&records.length===1&&NATIVE_QUEUE_PROGRAMS.has(record.vocabulary.program)
+          &&currentAgentNamed(target.session)?.act_state==='work'&&nativeQueueText(text))message.mode='queue';
         let reply=await requestComposerInput(target,message,onLate);
         if(!steerTarget&&reply.status==='refused'&&['pane-not-attached','terminal-unavailable'].includes(reply.reason)){
           const recovered=await recoverComposerTarget(record,target,connection,stillValid);
@@ -16197,6 +16326,10 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
           }
         }
         status=reply.status;reason=reply.reason;detail=reply.detail;
+        if(status==='accepted'&&message.mode==='queue')queueAction=async mode=>{
+          if(socket!==target.socket||!sameSteerTarget(target,captureComposerTarget(target.paneId)))return 'refused';
+          return (await requestComposerInput(target,{type:'submit-prompt',mode,data:text})).status;
+        };
         if(status==='completion-mismatch'){
           status='refused';problem='Terminal selected a different slash command';
         }else if(status==='completion-unverified'){
@@ -16216,7 +16349,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         }
       }finally{
         if(status!=='accepted')receipt?.cancel();
-        results.push({...record,status,reason,detail,steer:Boolean(steerTarget),receipt,problem,originalPath});
+        results.push({...record,status,reason,detail,steer:Boolean(steerTarget),receipt,problem,originalPath,queueAction});
         releaseComposerTarget(record.name);
       }
     }
@@ -16252,7 +16385,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
       hideUnconfirmedSend();hideRefusalNotice();
       if(manageDraft&&ownsDraft()){promptRecipients.set([]);clearSentDraft(draft);}
     }
-    sent.forEach(({receipt})=>receipt?.publish(sent.length));
+    sent.forEach(({receipt,queueAction})=>receipt?.publish(sent.length,queueAction));
     // The tour's multi-send step waits for every intended recipient to accept.
     if(records.length>=2)
       document.dispatchEvent(new CustomEvent('oc:multi-send',
@@ -16364,9 +16497,15 @@ async function uploadRemoteAttachments(tab,entries,session){
   }
   return paths;
 }
-async function relayRemotePrompt(tab,{draft,entries=[],wantsSteer=false,documentQuote=null,session=null,vocabulary=null,validateLines=true}={}){
+function remoteQueueRequest(base,session,action,text){
+  const {epoch,choice,revision}=session;
+  const body=action==='capability'?{epoch,action}:{epoch,action,choice,revision,text};
+  return fetch(base+'/view/terminal/queue',{method:'POST',headers:{'Content-Type':'application/json'},
+    cache:'no-store',body:JSON.stringify(body)});
+}
+async function relayRemotePrompt(tab,{draft,entries=[],wantsSteer=false,documentQuote=null,session=null,vocabulary=null,validateLines=true,allowQueue=false}={}){
   const vocab=vocabulary||{program:programForRecord(tab.agent),key:'program='+programForRecord(tab.agent)};
-  let receipt=null,committed=false,response=null,payload=null,responseReceived=false;
+  let receipt=null,committed=false,response=null,payload=null,responseReceived=false,queueAction=null;
   try{
     const active=session||await acquireRemoteTerminalSession(tab,wantsSteer);
     const paths=entries.length?await uploadRemoteAttachments(tab,entries,active):[];
@@ -16386,7 +16525,24 @@ async function relayRemotePrompt(tab,{draft,entries=[],wantsSteer=false,document
     const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine);
     const steerHeaders=wantsSteer?{'X-Orrery-Steer':'1','X-ORRERY-Mobile-Steer':'1'}:{};
     const jsonHeaders={'Content-Type':'application/json',...steerHeaders};
-    if(active.mode==='mobile_input'){
+    const queueCandidate=allowQueue&&!wantsSteer&&active.mode==='mobile_input'&&NATIVE_QUEUE_PROGRAMS.has(vocab.program)
+      &&tab.agent?.act_state==='work'&&nativeQueueText(bodyText);
+    const capability=queueCandidate&&await remoteQueueRequest(base,active,'capability')
+      .then(result=>result.ok?result.json():null).catch(()=>null);
+    if(capability?.native_queue===true){
+      committed=true;
+      response=await remoteQueueRequest(base,active,'queue',bodyText);
+      let queueSession=active;
+      queueAction=async action=>{
+        try{
+          if(queueSession.expiresAt<=Date.now()+1500)queueSession=await acquireRemoteTerminalSession(tab);
+          if(queueSession.epoch!==active.epoch||queueSession.revision!==active.revision)return 'refused';
+          const result=await remoteQueueRequest(base,queueSession,action,bodyText);
+          if(!result.ok)return result.status>=500?'unknown':'refused';
+          return (await result.json()).state;
+        }catch(_){return 'unknown';}
+      };
+    }else if(active.mode==='mobile_input'){
       const prepRes=await fetch(base+'/view/terminal/prepare',{
         method:'POST',headers:jsonHeaders,cache:'no-store',
         body:JSON.stringify({epoch:active.epoch,choice:active.choice,revision:active.revision,text:bodyText,...(wantsSteer?{mode:'steer'}:{})}),
@@ -16435,7 +16591,7 @@ async function relayRemotePrompt(tab,{draft,entries=[],wantsSteer=false,document
       throw Object.assign(new Error(message),
         {code,status:response.status,refused,uncertain,drafted});
     }
-    return {ok:true,session:active,receipt,bodyText,displayText};
+    return {ok:true,session:active,receipt,bodyText,displayText,queueAction};
   }catch(error){
     receipt?.cancel();
     const lost=committed&&(!responseReceived||error?.uncertain===true);
@@ -16468,12 +16624,12 @@ async function sendRemoteTabPrompt(tab,{draft,entries,wantsSteer,documentQuote,b
   promptBusy=true;promptSteerPending=Boolean(wantsSteer);promptInput.readOnly=true;clip.disabled=true;promptCard.refresh();
   promptRecipients.close();closeSlashMenu();hideRefusalNotice();
   try{
-    const result=await relayRemotePrompt(tab,{draft,entries,wantsSteer,documentQuote,vocabulary:vocab,validateLines:false});
+    const result=await relayRemotePrompt(tab,{draft,entries,wantsSteer,documentQuote,vocabulary:vocab,validateLines:false,allowQueue:true});
     if(!result.ok)throw Object.assign(result.error instanceof Error?result.error:new Error(result.message),result);
     setRemoteTabStatus(tab,'remote','');
     hideUnconfirmedSend();hideRefusalNotice();
     if(ownsDraft()){clearSentDraft(draft);}
-    result.receipt.publish(1);
+    result.receipt.publish(1,result.queueAction);
     showToast((wantsSteer?'Terminal accepted for ':'Sent to ')+tab.key);
     void conversationView.refresh();
     refreshRemoteTerminal(tab);
@@ -16580,7 +16736,7 @@ function finishLiveSend(draft,localResults,remoteResults,localNames,entries,synt
     clearSentDraft(draft,{recordHistory:!synthetic||localOutcomes.length>0});
     promptRecipients.set([]);
   }
-  remoteResults.filter(result=>result.ok).forEach(result=>result.receipt?.publish(1));
+  remoteResults.filter(result=>result.ok).forEach(result=>result.receipt?.publish(1,result.queueAction));
   if(!synthetic&&remoteResults.some(result=>result.ok))void conversationView.refresh();
 }
 async function sendLivePrompt({draft,remoteDraft,remoteDrafts=null,entries,documentQuote,remoteParties,records=[],makeCompose=()=>()=>'',stillValid=()=>true,bypassGuard=false,sendSynthetic=null}){
@@ -16635,7 +16791,7 @@ async function sendLivePrompt({draft,remoteDraft,remoteDrafts=null,entries,docum
         else sendable.push(tab);
       }
       const drafts=new Map(sendable.map(tab=>[tab.key,draftForTab(tab)]));
-      return relayRemoteBatch(sendable,{draft:remoteDraft,drafts,entries,documentQuote})
+      return relayRemoteBatch(sendable,{draft:remoteDraft,drafts,entries,documentQuote,allowQueue:tabs.length===1&&!records.length})
         .then(results=>[...refused,...results]);
     })();
     const [localResults,remoteResults]=await Promise.all([localSend,remoteSend]);
@@ -16937,7 +17093,7 @@ function choosePromptDelivery(delivery){
   closePromptSendMenu();
   if(!matches||promptBusy){promptCard.refresh();return;}
   promptInput.focus({preventScroll:true});
-  if(composerSendMode==='one-shot')sendPrompt({delivery,expectedSteerTarget:target});
+  if(composerSendMode==='one-shot'&&promptInput.value.trim())sendPrompt({delivery,expectedSteerTarget:target});
   else{selectedSteerTarget=delivery==='steer'?target:null;promptCard.refresh();}
 }
 promptSendQueue.addEventListener('click',()=>choosePromptDelivery('queue'));
@@ -16947,11 +17103,15 @@ document.addEventListener('pointerdown',event=>{
 });
 promptSendMenu.addEventListener('keydown',event=>{
   if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closePromptSendMenu(true);}
-  if(event.key==='ArrowUp'||event.key==='ArrowDown'){
+  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.key)){
     event.preventDefault();
     const choice=document.activeElement===promptSendQueue?promptSendCurrent:promptSendQueue;
     if(!choice.disabled)choice.focus({preventScroll:true});
   }
+});
+document.addEventListener('oc:queued-prompt-promoted',event=>{
+  const status=event.detail;
+  showToast(status==='accepted'?'Sent to the current turn':status==='refused'?'Queued message changed':'Delivery unconfirmed. Check the terminal.',status!=='accepted');
 });
 promptSendOptions.addEventListener('keydown',event=>{
   if(event.key==='Escape'&&!promptSendMenu.hidden){event.preventDefault();event.stopPropagation();closePromptSendMenu();}
@@ -17315,22 +17475,38 @@ function kickPolls(){
   graphPoll.kick().then(agentsPoll.kick); // lineage ready before first roster paint
   mailPoll.kick();mailStallPoll.kick();peerSnapshotPoll?.kick();backendUpdatePoll?.kick();
 }
-/* A hidden or unfocused window paints nothing the user is actively looking at,
-   yet its infinite animations still cost style/compositor work on every frame:
-   `page-hidden` and `page-unfocused` (see the stylesheet) pause CSS animations,
-   and non-CSS Web Animations are paused/resumed in lockstep. */
+/* Pause CSS and non-CSS Web Animations when the page is hidden.
+   The window can still be visible after it loses focus. */
 const pausedPageWebAnims=new Set();
-let pageWindowFocused=typeof document.hasFocus==='function'?document.hasFocus():true;
-let pageMotionPaused=false;
+const typingAnimationTargets=new Set();
 let pageTypingTimer=0;
 const PAGE_TYPING_MS=1000;
-// Pause CSS animations until the composer has been idle for a second.
+function pauseTypingMotion(target){
+  if(!target?.setAttribute||typingAnimationTargets.has(target))return;
+  target.setAttribute('data-typing-motion-paused','');
+  typingAnimationTargets.add(target);
+}
+// Also pause CSS animations that start during a typing burst, such as new rings.
+document.addEventListener('animationstart',event=>{
+  if(pageTypingTimer)pauseTypingMotion(event.target);
+});
 function markPageTyping(){
   const classes=document.documentElement.classList;
-  if(!pageTypingTimer)classes.add('page-typing');
+  if(!pageTypingTimer){
+    // Mark only animation targets to avoid invalidating the Reader's styles.
+    for(const animation of document.getAnimations()){
+      // Finished animations can still have an effect through animation-fill-mode.
+      if(animation instanceof CSSAnimation&&animation.playState!=='finished'){
+        pauseTypingMotion(animation.effect?.target);
+      }
+    }
+    classes.add('page-typing');
+  }
   clearTimeout(pageTypingTimer);
   pageTypingTimer=setTimeout(()=>{
     pageTypingTimer=0;
+    for(const target of typingAnimationTargets)target.removeAttribute('data-typing-motion-paused');
+    typingAnimationTargets.clear();
     classes.remove('page-typing');
     document.dispatchEvent(new Event('oc:composer-idle'));
   },PAGE_TYPING_MS);
@@ -17354,31 +17530,14 @@ function syncPageWebAnimations(pause){
     pausedPageWebAnims.clear();
   }
 }
-function syncPageHidden(focusedOverride){
-  if(typeof focusedOverride==='boolean')pageWindowFocused=focusedOverride;
-  else if(typeof document.hasFocus==='function')pageWindowFocused=document.hasFocus();
+function syncPageHidden(){
   const hidden=!!document.hidden;
-  const unfocused=!hidden&&!pageWindowFocused;
   document.documentElement.classList.toggle('page-hidden',hidden);
-  document.documentElement.classList.toggle('page-unfocused',unfocused);
-  const nextPaused=hidden||unfocused;
-  if(nextPaused!==pageMotionPaused){
-    pageMotionPaused=nextPaused;
-    syncPageWebAnimations(nextPaused);
-  }else if(nextPaused){
-    syncPageWebAnimations(true);
-  }
+  syncPageWebAnimations(hidden);
 }
 document.addEventListener('visibilitychange',()=>{syncPageHidden();if(!document.hidden)kickPolls();});
 if(typeof window!=='undefined'&&typeof window.addEventListener==='function'){
-  window.addEventListener('blur',()=>syncPageHidden(false));
-  window.addEventListener('focus',()=>syncPageHidden(true));
-  window.addEventListener('pageshow',()=>syncPageHidden());
-}
-if(typeof document.addEventListener==='function'){
-  const resumeOnUserInput=()=>{if(pageMotionPaused&&!document.hidden)syncPageHidden(true);};
-  document.addEventListener('pointerdown',resumeOnUserInput,{capture:true,passive:true});
-  document.addEventListener('keydown',resumeOnUserInput,{capture:true,passive:true});
+  window.addEventListener('pageshow',syncPageHidden);
 }
 syncPageHidden();
 kickPolls();
@@ -17444,6 +17603,7 @@ const openMailFilePreview=(()=>{
 <script src="tooltip.js"></script>
 <script src="settings_rail.js"></script>
 <script src="context_rotation.js"></script>
+<script src="machine_resources.js"></script>
 <script>
 /* The Reader loads its view and starts history reads only when enabled. */
 const conversationView=(()=>{

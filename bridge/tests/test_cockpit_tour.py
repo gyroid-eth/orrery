@@ -215,6 +215,8 @@ def test_any_tour_keeps_its_own_steps_key_and_fold():
 
 def prompt(connected=True, pane=True, text='Hello', guarded=False, restarting=False):
     source = (BRIDGE / 'cockpit.html').read_text()
+    send_defaults = '\n'.join(re.search(rf'^(?:const|let) {name}=.*;$', source, re.M).group()
+                              for name in ('NATIVE_QUEUE_PROGRAMS', 'composerSendMode'))
     # sendPrompt fixes its target pane when it starts; take those helpers as they are.
     fn = re.search(r'function captureComposerTarget\([^)]*\)\{.*?(?=\n(?:async )?function sendInterrupt)', source, re.S).group()
     pending_action = re.search(r'function pendingAgentAction\(session\)\{.*?\n\}', source, re.S).group()
@@ -241,7 +243,6 @@ def prompt(connected=True, pane=True, text='Hello', guarded=False, restarting=Fa
                 "const promptFiles={entries:[],clear(){}};"
                 "const promptRecipients={names:[],visibility:'visible',close(){},set(){}};"
                 "const promptCard={refresh(){}};const targetProgram=()=> 'claude';"
-                "let selectedSteerTarget=null,promptSteerPending=false;"
                 "function activeRemoteTab(){return null;}"
                 # The composer's notice elements: sendPrompt reads them on every send.
                 "const noticeEl=()=>({hidden:true,title:'',textContent:'',setAttribute(){},removeAttribute(){}});"
@@ -264,7 +265,7 @@ def prompt(connected=True, pane=True, text='Hello', guarded=False, restarting=Fa
                 "async function fetch(path){"
                 "if(path!=='/telemetry/health')throw Error(path);"
                 "return {json:async()=>({backend:'ok'})};}"
-                + operation_guard + pending_action + fn
+                + send_defaults + '\n' + operation_guard + pending_action + fn
                 + ";Promise.resolve(sendPrompt()).then(()=>console.log(JSON.stringify({events,value:promptInput.value})));")
 
 
@@ -503,7 +504,7 @@ def test_dom_map_annotates_every_control_with_a_leader(tour_browser, width, heig
 
 
 def test_dom_map_opens_the_goo_menu_and_lists_every_item(tour_browser):
-    """The map opens the menu, numbers its nine droplets and names them in the
+    """The map opens the menu, numbers its droplets and names them in the
     key from the same ACTIONS entries; closing restores the prior menu state."""
     _, evaluate = tour_browser
     evaluate("""(()=>{
@@ -540,9 +541,9 @@ def test_dom_map_opens_the_goo_menu_and_lists_every_item(tour_browser):
       });
     },800))""")
     assert result['menuOpen'] is True, result
-    assert (result['badges'], result['rows']) == (9, 9), result
+    assert (result['badges'], result['rows']) == (10, 10), result
     assert [{'id': row['id'], 'name': row['name']} for row in result['key']] == result['items'], result
-    assert [row['num'] for row in result['key']] == [str(i) for i in range(1, 10)], result
+    assert [row['num'] for row in result['key']] == [str(i) for i in range(1, 11)], result
     assert all(entry['best'] == entry['own'] and entry['index'] == entry['own'] + 1
                and entry['overlap'] > 0 for entry in result['numbered']), result
 
@@ -798,14 +799,13 @@ def test_dom_the_here_tag_covers_no_control_brand_clock_or_terminal(tour_browser
     assert covered == []
 
 
-@pytest.mark.parametrize('step,target', [('full-planetarium', 'gooAnchor'), ('full-telemetry', 'gooAnchor')])
-def test_dom_a_small_header_button_still_gets_its_tag(tour_browser, step, target):
+def test_dom_a_small_header_button_still_gets_its_tag(tour_browser):
     # Its neighbours are buttons and the clock, and below it is the panel:
     # the tag goes in the panel's empty top strip, clear of its words.
     import time
     _, evaluate = tour_browser
     evaluate("""(()=>{OrreryTour.firstFlight.el.querySelector('.flight-close').click();
-      const t=OrreryFullTour.checklist;t.state.reset();t.show();t.state.goTo(%s);t.show();})();""" % json.dumps(step))
+      const t=OrreryFullTour.checklist;t.state.reset();t.show();t.state.goTo('full-planetarium');t.show();})();""")
     # The mail-pane origin sits under the checklist, so the panel folds once
     # its 500ms check notices; wait for that before reading the tag.
     for _ in range(30):
@@ -813,7 +813,7 @@ def test_dom_a_small_header_button_still_gets_its_tag(tour_browser, step, target
         if state.get('here'):
             break
         time.sleep(.1)
-    assert (state['target'], state['here'], state['label'], state['hereClearOfPanel']) == (target, True, '▲ HERE', True)
+    assert (state['target'], state['here'], state['label'], state['hereClearOfPanel']) == ('gooAnchor', True, '▲ HERE', True)
 
 
 def test_dom_the_shiritori_step_rings_where_the_prompt_is_sent(tour_browser):
@@ -936,7 +936,7 @@ def test_dom_a_target_that_fills_the_window_gets_no_ring(tour_browser):
 def test_dom_the_full_tour_points_the_same_way(tour_browser):
     _, evaluate = tour_browser
     state = evaluate("""(()=>{OrreryTour.firstFlight.el.querySelector('.flight-close').click();
-      const t=OrreryFullTour.checklist;t.state.reset();t.show();t.state.goTo('full-telemetry');t.show();})();""" + RING_STATE)
+      const t=OrreryFullTour.checklist;t.state.reset();t.show();t.state.goTo('full-planetarium');t.show();})();""" + RING_STATE)
     assert (state['ring'], state['target'], state['around'], state['hereOnScreen'], state['hereClearOfPanel']) == (
         True, 'gooAnchor', True, True, True)
 

@@ -15,7 +15,6 @@ from aiohttp.test_utils import TestClient, TestServer
 
 BRIDGE = Path(__file__).resolve().parents[1]
 COCKPIT = BRIDGE / "cockpit.html"
-GOO_MENU = BRIDGE / "goo_menu.js"
 ORRERY_VIEW = BRIDGE / "orrery_view.js"
 EFFECTS_JS = BRIDGE / "mail_graph_effects.js"
 FIXTURE_JS = BRIDGE / "peer_fixture.js"
@@ -81,7 +80,6 @@ def test_telemetry_static_proxy_allowlist_and_traversal(monkeypatch):
 
 def test_settings_orrery_three_mini_views_storage_and_cloud_css():
     html = COCKPIT.read_text(encoding="utf-8")
-    menu = GOO_MENU.read_text(encoding="utf-8")
     graph = ORRERY_VIEW.read_text(encoding="utf-8")
 
     start = html.index('<section data-settings-block="orrery"')
@@ -99,13 +97,14 @@ def test_settings_orrery_three_mini_views_storage_and_cloud_css():
         ("miniViewTelemetry", "telemetry", "Planetarium"),
     ]
 
-    # Dark & Light Soft Nebula tokens for network_core.js .peer-cloud elements.
+    # The graph and machine resources use the same tones in both themes.
+    tone_selector = ":is(.peer-cloud,.machine-resources-machine)"
     for token in (
         ".peer-clouds-layer{pointer-events:none}",
-        ".peer-cloud.tone-local{--cloud-rgb:242,182,90;--cloud-ink:#f2b65a}",
-        ".peer-cloud.tone-peer-a{--cloud-rgb:104,182,214;--cloud-ink:#68b6d6}",
+        tone_selector + ".tone-local{--cloud-rgb:242,182,90;--cloud-ink:#f2b65a}",
+        tone_selector + ".tone-peer-a{--cloud-rgb:104,182,214;--cloud-ink:#68b6d6}",
         ".peer-cloud-pill{",
-        'html[data-color-theme="light"] .peer-cloud.tone-local{--cloud-ink:#8a5608}',
+        'html[data-color-theme="light"] ' + tone_selector + '.tone-local{--cloud-ink:#8a5608}',
         'html[data-color-theme="light"] .peer-cloud-pill{',
     ):
         assert token in html, token
@@ -122,9 +121,6 @@ def test_settings_orrery_three_mini_views_storage_and_cloud_css():
             if line.lstrip().startswith("if(storedMiniView===")
         ),
         html[html.index("function setMiniViewMode("):html.index("function setMiniNetworkDepth(")],
-        re.search(r"^function mode\(\).*?$", menu, re.M).group(),
-        menu[menu.index("function graphDependent("):menu.index("function checkedFor(")],
-        menu[menu.index("function toastLabel("):menu.index("function actionIcon(")],
     ))
 
     data = run_node(
@@ -132,44 +128,26 @@ def test_settings_orrery_three_mini_views_storage_and_cloud_css():
         const storage = new Map([['oc-mini-view', 'network']]);
         const localStorage = { getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v) };
         const announceMiniView = () => {};
-        const window = { OC: { miniView: () => ({ mode: miniViewMode }), setMiniView: m => setMiniViewMode(m) } };
-        const mailState = () => ({});
         """
         + declarations
         + """
-        const initial = { mode: mode(), title: titleFor('view'), toast: toastLabel('view'), stored: storage.get('oc-mini-view') };
+        const initial = { mode: miniViewMode, stored: storage.get('oc-mini-view') };
         setMiniViewMode('telemetry');
-        const telemetry = { mode: mode(), title: titleFor('view'), toast: toastLabel('view'), stored: storage.get('oc-mini-view') };
+        const telemetry = { mode: miniViewMode, stored: storage.get('oc-mini-view') };
         setMiniViewMode('unknown-garbage');
-        const fallback = { mode: mode(), stored: storage.get('oc-mini-view') };
-        // Verify 3-mode cycle from goo_menu.js: network -> orrery -> telemetry -> network.
-        const cycle = [];
-        for (let i = 0; i < 3; i++) {
-          const cur = mode();
-          setMiniViewMode(cur === 'network' ? 'orrery' : cur === 'orrery' ? 'telemetry' : 'network');
-          cycle.push([mode(), titleFor('view'), toastLabel('view')]);
-        }
-        console.log(JSON.stringify({ initial, telemetry, fallback, cycle }));
+        const fallback = { mode: miniViewMode, stored: storage.get('oc-mini-view') };
+        console.log(JSON.stringify({ initial, telemetry, fallback }));
         """
     )
     assert data["initial"] == {
         "mode": "network",
-        "title": "Mini graph: Focus",
-        "toast": "Focus view",
         "stored": "network",
     }
     assert data["telemetry"] == {
         "mode": "telemetry",
-        "title": "Mini graph: Planetarium",
-        "toast": "Planetarium view",
         "stored": "telemetry",
     }
     assert data["fallback"] == {"mode": "network", "stored": "network"}
-    assert data["cycle"] == [
-        ["orrery", "Mini graph: Lineage", "Lineage view"],
-        ["telemetry", "Mini graph: Planetarium", "Planetarium view"],
-        ["network", "Mini graph: Focus", "Focus view"],
-    ]
 
 
 def test_mini_view_defaults_to_telemetry_and_keeps_every_saved_choice():
@@ -617,6 +595,7 @@ def test_telemetry_mode_filters_depth_before_physics_and_falls_back_gracefully()
           }},
         }};
 
+        sandbox.OrreryLineage = require({json.dumps(str(BRIDGE / 'lineage_view.js'))});
         vm.runInContext(fs.readFileSync({json.dumps(str(ORRERY_VIEW))}, 'utf8'), sandbox);
 
         // 1) Multi-machine peer graph: 1-hop vs 2-hop filtering BEFORE OrreryNetworkCore.
@@ -728,6 +707,9 @@ def test_telemetry_mode_filters_depth_before_physics_and_falls_back_gracefully()
           lastMerge: coreLog.merge[coreLog.merge.length - 1],
           nodeNames: sandbox.window.OrreryRail.telemetryState().nodeNames.slice().sort(),
         }};
+        activeAgentName = 'RemoteHop2@node-b';
+        document.dispatchEvent(new sandbox.CustomEvent('oc:stage-agent', {{ detail: {{ name: activeAgentName }} }}));
+        const remoteSelected = miniSvg.querySelector('.mini-selection-ring')?.parentElement.dataset.agent;
 
         // 2) Single-machine mode (peer fixture OFF): reuses shared telemetryNetworkSubset BFS.
         F.clearLiveSnapshot();
@@ -744,6 +726,13 @@ def test_telemetry_mode_filters_depth_before_physics_and_falls_back_gracefully()
         document.dispatchEvent(new sandbox.CustomEvent('oc:mini-view', {{ detail: {{ mode: 'telemetry', depth: 1, mailLinks: 'keep' }} }}));
         const singleHop1 = sandbox.window.OrreryRail.telemetryState().nodeNames.slice().sort();
         const singleHop1Built = coreLog.build[coreLog.build.length - 1];
+        const selected = () => miniSvg.querySelector('.mini-selection-ring')?.parentElement.dataset.agent;
+        const selectedBefore = selected();
+        activeAgentName = 'AgentB';
+        document.dispatchEvent(new sandbox.CustomEvent('oc:stage-agent', {{ detail: {{ name: 'AgentB' }} }}));
+        const selectedAfter = selected();
+        activeAgentName = 'AgentA';
+        document.dispatchEvent(new sandbox.CustomEvent('oc:stage-agent', {{ detail: {{ name: 'AgentA' }} }}));
 
         // 3) Graceful fallback to Focus mode when OrreryNetworkCore is unavailable.
         delete sandbox.window.OrreryNetworkCore;
@@ -772,8 +761,11 @@ def test_telemetry_mode_filters_depth_before_physics_and_falls_back_gracefully()
           cancelledCount: cancelledRafs.length,
           localFilteredTelemetry,
           remoteRestoredTelemetry,
+          remoteSelected,
           singleHop1,
           singleHop1Built,
+          selectedBefore,
+          selectedAfter,
           fallbackActive,
           fallbackHasFocusClass,
           fallbackAria,
@@ -807,9 +799,11 @@ def test_telemetry_mode_filters_depth_before_physics_and_falls_back_gracefully()
     assert data["remoteRestoredTelemetry"]["mergeCountDelta"] == 1
     assert data["remoteRestoredTelemetry"]["lastMerge"]["snapMachines"] == ["node-a", "node-b"]
     assert data["remoteRestoredTelemetry"]["nodeNames"] == ["LocalChild", "LocalCoord", "RemoteHop2@node-b"]
+    assert data["remoteSelected"] == "RemoteHop2"
 
     assert data["singleHop1"] == ["AgentA", "AgentB"]
     assert data["singleHop1Built"] == ["AgentA", "AgentB"]
+    assert (data["selectedBefore"], data["selectedAfter"]) == ("AgentA", "AgentB")
 
     assert data["fallbackActive"] is False
     assert data["fallbackHasFocusClass"] is True
@@ -1183,6 +1177,7 @@ def test_telemetry_hover_card_local_remote_settings_and_flicker_guard():
           }},
         }};
 
+        sandbox.OrreryLineage = require({json.dumps(str(BRIDGE / 'lineage_view.js'))});
         vm.runInContext(fs.readFileSync({json.dumps(str(ORRERY_VIEW))}, 'utf8'), sandbox);
 
         const F = sandbox.window.OrreryPeerFixture;
@@ -1514,6 +1509,7 @@ def test_provider_badge_icon_centered_across_focus_hierarchy_and_telemetry(tmp_p
         vm.createContext(sandbox);
         vm.runInContext(fs.readFileSync({json.dumps(str(FIXTURE_JS))}, 'utf8'), sandbox);
         vm.runInContext(fs.readFileSync({json.dumps(str(EFFECTS_JS))}, 'utf8'), sandbox);
+        sandbox.OrreryLineage = require({json.dumps(str(BRIDGE / 'lineage_view.js'))});
         vm.runInContext(fs.readFileSync({json.dumps(str(ORRERY_VIEW))}, 'utf8'), sandbox);
 
         const inspectBadges = svg => svg.querySelectorAll('.mini-provider-badge').map(badge => {{

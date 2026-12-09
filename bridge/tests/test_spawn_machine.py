@@ -22,9 +22,9 @@ def test_machine_choice_uses_the_remote_catalog_and_opens_the_agent(tour_browser
         models:[{id:'local-model',default:true,harnesses:[{id:'claude-code',available:true,default:true}]}]}],
         naming:{scientists:['Tesla'],adjectives:['Bold'],taken:[]},dirs:[{path:'/local/work',label:'work'}]};
       const remoteCatalog={catalog:'a'.repeat(32),configurable:true,
-        models:[{model:'remote-mini',provider:'beta-gpu',provider_label:'Beta connection',locality:'local',default:true,
-          harnesses:[{id:'hermes',key:'hermes',label:'Hermes',default:true,
-            efforts:['low','high'],default_effort:'high',effort_required:true}]}],
+        models:[{model:'gemini-3.8-flash',provider:'gemini',provider_label:'Antigravity',locality:'local',default:true,
+          harnesses:[{id:'antigravity',key:'antigravity',label:'Antigravity',default:true,
+            efforts:['low','medium','high'],default_effort:'high',effort_required:true}]}],
         directories:[{path:'/remote/work',label:'Remote work'},{path:'/remote/work/projects',label:'projects'}]};
       const machines=[
         {id:'inst-a',name:'Alpha',slug:'alpha',isLocal:true,shareable:true,color:'#f2b65a',glyph:'◆',glyph_id:'diamond'},
@@ -75,12 +75,15 @@ def test_machine_choice_uses_the_remote_catalog_and_opens_the_agent(tour_browser
         providers:document.getElementById('providerTabs').hidden,
         nameChip:document.getElementById('spawnNameButton').hidden,
         launch:document.getElementById('spawnSubmit').disabled,
+        effort:effortChoices.querySelector('input')?.getAttribute('aria-valuetext'),
         gets:state.gets.filter(url=>url.includes('/view/spawn'))};
       const task=document.getElementById('spawnTask');
       task.value='Check the remote workspace.';task.dispatchEvent(new Event('input'));
+      const ready=document.getElementById('spawnSubmit').disabled;
+      effortChoices.querySelector('input').value=0;effortChoices.querySelector('input').dispatchEvent(new Event('input'));
       await submitSpawn(new Event('submit',{cancelable:true}));
       const posted=state.posts[0]||null;
-      return {before,menuStyle,remote,statusGets:state.gets.filter(url=>url.includes('/view/spawn/status')),
+      return {before,menuStyle,remote,ready,statusGets:state.gets.filter(url=>url.includes('/view/spawn/status')),
         posted,opened:state.opened,open:spawnOverlay.classList.contains('on')};
     })()''')
     assert result['before']['visible']
@@ -93,18 +96,20 @@ def test_machine_choice_uses_the_remote_catalog_and_opens_the_agent(tour_browser
     assert result['menuStyle']['display'] == 'grid'
     assert result['menuStyle']['dotWidth'] > 0
     assert abs(result['menuStyle']['alphaNameLeft'] - result['menuStyle']['gammaNameLeft']) < 0.5
-    assert result['remote']['model'].startswith('remote-mini')
+    assert result['remote']['model'].startswith('gemini-3.8-flash')
     assert result['remote']['folder'] == 'work'
     assert result['remote']['tools'] is True
     assert result['remote']['providers'] is True
     assert result['remote']['launch'] is True
+    assert result['remote']['effort'] == 'high'
+    assert result['ready'] is False
     assert result['remote']['gets'] == ['/telemetry/peer-relay/beta/view/spawn']
     assert len(result['statusGets']) == 2 and result['statusGets'][0].startswith(
         '/telemetry/peer-relay/beta/view/spawn/status?receipt=')
     posted = result['posted']
     assert posted['catalog'] == 'a' * 32
-    assert posted['model'] == 0 and posted['directory'] == 0 and posted['harness'] == 'hermes'
-    assert posted['effort'] == 'high' and posted['role'] == ''
+    assert posted['model'] == 0 and posted['directory'] == 0 and posted['harness'] == 'antigravity'
+    assert posted['effort'] == 'low' and posted['role'] == ''
     assert posted['computer'] is False and posted['browser'] is False
     assert 'name' not in posted and 'tools' not in posted
     assert result['opened'] == [['RemoteCurie', 'beta']]

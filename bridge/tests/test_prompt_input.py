@@ -867,8 +867,10 @@ async def test_receipt_is_bound_to_pane_session_and_bridge_incarnation(tmp_path,
     await manager.handle_message(peer, set(), dict(packet,type='submit-prompt',data='Never logged'))
     assert [entry['status'] for entry in replies] == ['refused', 'refused', 'accepted', 'accepted', 'refused']
     assert sent == [(('%1', '\r'), {'acknowledge': True}), (('%1','First\nSecond'), {'diagnostics': {}})]
-    log = capsys.readouterr().err.splitlines()
-    assert [json.loads(line.removeprefix('[orrery action] ')) for line in log] == [
+    log = [json.loads(line.removeprefix('[orrery action] ')) for line in capsys.readouterr().err.splitlines()]
+    for record in log:
+        record.pop('timestamp')
+    assert log == [
         dict(operation='submit-prompt', recipient='Fixture', status='accepted', confirmed=True, reason=None),
         dict(operation='submit-prompt', recipient='Fixture', status='refused', confirmed=False, reason='pane-not-attached'),
     ]
@@ -920,8 +922,10 @@ async def test_routing_report_separates_unconfirmed_delivery_from_refusal(capsys
         reply = await client.post('/telemetry/prompt-routing-failure',
                                   json={'recipient': 'Fixture', 'reason': 'invented'})
         assert reply.status == 400
-    log = capsys.readouterr().err.splitlines()
-    assert [json.loads(line.removeprefix('[orrery action] ')) for line in log] == [
+    log = [json.loads(line.removeprefix('[orrery action] ')) for line in capsys.readouterr().err.splitlines()]
+    for record in log:
+        record.pop('timestamp')
+    assert log == [
         dict(operation='submit-prompt', recipient='Fixture', status='unknown',
              confirmed=False, reason='delivery-unconfirmed'),
         dict(operation='submit-prompt', recipient='Fixture', status='unknown',
@@ -980,6 +984,35 @@ def test_named_claude_editor_distinguishes_queue_hint_from_an_unsent_draft():
     assert not observe(styled, upper='unframed output').empty
     assert observe(f'❯ {hint}').draft == hint
     assert submission.ready(observe(f'❯ {hint}'), hint)
+
+
+@pytest.mark.parametrize('width', [110, 46, 34, 30, 26])
+def test_claude_queue_and_interrupt_hints_can_be_clipped(width):
+    def fit(line):
+        return line if len(line) <= width else line[:width - 1] + '…'
+
+    border = '─' * width
+    hint = fit('❯ Press up to edit queued messages')[2:]
+    footer = fit('  ⏵⏵ auto mode on · esc to interrupt')
+    styled = f'\x1b[38;5;246m❯\xa0\x1b[7m\x1b[39m{hint[0]}\x1b[0;2m{hint[1:]}\x1b[0m'
+
+    def observe(editor, column=2):
+        return submission.frame(f'/tmp/fixture.sock\t100\t%1\t200\t2\t0\t{column}\t1\t2.1.340',
+                                ['✻ Computing…', border, editor, border, footer], '%1')
+
+    view = observe(styled)
+    assert view.empty and view.running
+    assert not observe(f'❯ {hint}').empty
+    recalled = '❯ ORRERY Mail notice A'
+    assert observe(recalled, len(recalled)).draft == recalled[2:]
+
+
+def test_claude_paste_capsule_can_wrap_in_a_narrow_editor():
+    border = '─' * 26
+    frame = submission.frame('/tmp/fixture.sock\t100\t%1\t200\t3\t0\t8\t1\t2.1.340',
+                             ['· Grooving…', border, '❯ [Pasted text #1 +5',
+                              '  lines]', border, '  paste again to expand'], '%1')
+    assert submission.ready(frame, 'Reference: Probe\n\n> Check the timeout.\n\nReply here.\nPlease.')
 
 
 CLAUDE_BASH_RULE = '─' * 40
@@ -1806,6 +1839,28 @@ def steer_screen(editor, draft='', *, active=True, overlay=''):
         cursor = 2
     width = len(prompt + draft)
     return {'meta': [str(cursor), '0', str(width), '1', editor, ''], 'lines': rows}
+
+
+@pytest.mark.parametrize('editor,rows,tail', [
+    ('codex', ['• Queued follow-up inputs', '↳ Earlier', '↳ Check this', '⇧← edit last queued message'], []),
+    ('dsh', ['⏳ Queued · delivered after the turn', '↳ Earlier', '↳ Check this',
+             'Alt+↑ Retract · Esc interrupts and holds the queue'], []),
+    ('dsh', ['⏳ Queued · delivered after the turn', '↳ Earlier', '↳ Check this',
+             'Alt+↑ Retract · Esc interrupts and', 'holds the queue'], []),
+    ('agy', ['⣟  Generating...', '▸ Check this (alt+m to send immediately)', '─' * 64],
+     ['─' * 64, 'Press up to edit queued messages          Gemini 3.1 Pro · low']),
+])
+def test_native_queue_proves_only_the_visible_tail(editor, rows, tail):
+    assert submission.queued_prompt(editor, rows, tail) == 'Check this'
+    changed = [row.replace('Check this', 'Check…') for row in rows]
+    assert submission.queued_prompt(editor, changed, tail) is None
+    if editor != 'agy':
+        assert submission.queued_prompt(editor, [row.replace('Earlier', 'Check this') for row in rows], tail) is None
+    else:
+        assert submission.queued_prompt(editor, [rows[0], '▸ Earlier', *rows[1:]], tail) is None
+        assert submission.queued_prompt(editor, rows, []) is None
+    if editor == 'dsh':
+        assert submission.queued_prompt(editor, ['⚡ Steer · delivered next', '↳ Another', *rows], tail) is None
 
 
 @pytest.mark.asyncio

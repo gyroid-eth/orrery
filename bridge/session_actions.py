@@ -11,7 +11,7 @@ import time
 from aiohttp import ClientConnectorError, ClientError, ClientTimeout, web
 
 COMPUTER = ("off", "view", "control")
-BROWSER = ("off", "temporary", "personal")
+BROWSER = ("off", "temporary", "personal", "ego")
 PERSONAL_BROWSERS = ("chrome", "brave", "edge")
 NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}\Z")
 REVISION = re.compile(r"[0-9a-f]{64}\Z")
@@ -75,9 +75,12 @@ def setting(row, key, *, fresh=False, legacy_api=0):
     raw = control.get("value", row.get(key))
     if key == "computer_use":
         value = raw if raw in COMPUTER else None
-        options = COMPUTER
+        offered = control.get("options")
+        options = tuple(mode for mode in COMPUTER if mode in offered) if isinstance(offered, list) else COMPUTER
     else:
         value = control.get("mode")
+        if value is None:
+            value = row.get("browser_mode")
         value = value if value in BROWSER else "off" if raw is False else "on" if raw is True else None
         options = tuple(mode for mode in BROWSER if mode in (control.get("options") or ()))
     reason = ""
@@ -320,7 +323,7 @@ class SessionActions:
             check_browser = use_browser_preflight and action == "browser_mode"
             if not check_browser and value in (current.get("unavailable") or {}):
                 raise Refused(current["unavailable"][value])
-            invalid = (action == "browser_mode" and not check_browser and value not in current["options"]
+            invalid = (action in {"computer_use", "browser_mode"} and not check_browser and value not in current["options"]
                        or action == "browser_use" and api >= 54)
             if current["reason"] or invalid:
                 raise Refused(current["reason"] or "This setting is no longer available")
@@ -362,7 +365,9 @@ class SessionActions:
             for action, value in changes.items():
                 stopped_setting = setting(stopped, permission_key(action), legacy_api=api)
                 if stopped_setting["effect"] != "resume" or (
-                    action == "browser_mode" and not use_browser_preflight and value not in stopped_setting["options"]
+                    action in {"computer_use", "browser_mode"}
+                    and not (action == "browser_mode" and use_browser_preflight)
+                    and value not in stopped_setting["options"]
                 ):
                     raise Refused(stopped_setting["reason"] or "This setting is no longer available",
                                   stage="resume", stopped=True)

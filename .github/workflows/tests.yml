@@ -172,8 +172,9 @@ jobs:
           export ORRERY_CDP_URL="$ORRERY_TEST_CDP_URL"
           python -m pytest -q -rs --junitxml="$RUNNER_TEMP/ci-test-reports/mini-graph.xml" \
             tests/test_mini_decode_ring.py tests/test_mini_edge_geometry.py tests/test_mini_graph_expand.py \
-            tests/test_mini_orrery_selection.py tests/test_local_provider_badge.py \
+            tests/test_mini_orrery_selection.py tests/test_local_provider_badge.py tests/test_cockpit_permission_matrix.py \
             tests/test_button_language.py tests/test_button_language_browser.py \
+            tests/test_machine_resources_browser.py \
             tests/test_cockpit_idle_dom.py::test_an_unchanged_roster_writes_nothing_to_the_roster \
             tests/test_cockpit_idle_dom.py::test_a_mail_event_draws_a_line_between_the_two_agents \
             tests/test_cockpit_header.py::test_header_controls_open_their_existing_surfaces \

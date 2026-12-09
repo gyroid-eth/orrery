@@ -114,6 +114,7 @@ const context = vm.createContext({
   preview: null, renderEvent: null,
   endOp: noop, opsActive: () => false, paintStatus: noop, getContext: noop,
   nearBottom: () => true, anchor: () => null, restoreAnchor: noop,
+  readingPosition: () => null, storedReading: () => null,
   assistantText: event => event.role === 'assistant',
   saveTables: noop, restoreTables: noop, trim: () => false, regroupTools: noop,
   paintActivity: noop, modeMessage: noop, position: noop, remember: noop,
@@ -137,10 +138,11 @@ vm.runInContext(
   'let generation = 1, before = null, after = null, invalidCursor = null, readSequence = 0;\n' +
   'let paused = false, busy = false, controller, holding, automaticOpening, sessionReloadAttempted;\n' +
   'let lastReplyPoll = null, last = {}, hasOlder = false, readError, newCount = 0;\n' +
+  'let lastUserScrollAt = 0, pendingPosition = null;\n' +
   'let liveSample = null, seenLiveText = "", liveRow = null, tableMutating, followPending, pendingAction;\n' +
   'const sending = new Map(), matchedSubmissions = new Set(), observedIds = new Set(), observed = observedIds;\n' +
   section('    const normalizePrompt=', '    const activityEl=') +
-  section('    function renderSubmissions(', '    function viewport(') +
+  section('    function paintQueueAction(', '    function viewport(') +
   section('    async function readOlder(', '    function context(') +
   "function message(text, label) { if (label === 'Read failed') readError = text; }\n" +
   "async function loadPage(direction) {\n" +

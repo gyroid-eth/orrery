@@ -325,6 +325,7 @@ PEER_RELAY_TIMEOUT_SECONDS = 35
 PEER_RELAY_SPAWN_TIMEOUT_SECONDS = 100
 PEER_RELAY_GET_TAILS = frozenset({
     "api/edge-messages",
+    "api/machine-resources",
     "view/history",
     "view/conversation",
     "view/conversation/preview",
@@ -342,6 +343,7 @@ PEER_RELAY_GET_TAILS = frozenset({
 })
 PEER_RELAY_POST_TAILS = frozenset({
     "api/agent-role",
+    "api/machine-resources/browsers/close",
     "view/conversation/document",
     "view/terminal/capability",
     "view/terminal/targets",
@@ -349,6 +351,7 @@ PEER_RELAY_POST_TAILS = frozenset({
     "view/terminal/prepare",
     "view/terminal/commit",
     "view/terminal/steer",
+    "view/terminal/queue",
     "view/terminal/file",
     "view/terminal/image",
     "view/terminal/cancel",
@@ -363,7 +366,9 @@ PEER_RELAY_POST_TAILS = frozenset({
 
 
 def peer_relay_timeout(method: str, tail: str) -> int:
-    """Only a spawn POST gets the launch-length wait."""
+    """Keep resource reads within the cockpit's polling window."""
+    if method in {"GET", "HEAD"} and tail == "api/machine-resources":
+        return 5
     return (
         PEER_RELAY_SPAWN_TIMEOUT_SECONDS
         if method == "POST" and tail == "view/spawn"
@@ -2190,9 +2195,14 @@ class SessionBridgeManager:
         steer = message_type == 'steer-prompt'
         submit = steer or message_type == 'submit-prompt'
         interrupt = message_type == 'interrupt'
+        mode = 'steer' if steer else None
         if message_type == 'submit-prompt' and 'mode' in payload:
-            await send_error(peer, None, 'unsupported input mode')
-            return
+            from pane_submission import QUEUE_MODES
+
+            mode = payload['mode']
+            if not isinstance(mode, str) or mode not in QUEUE_MODES:
+                await send_error(peer, None, 'unsupported input mode')
+                return
         ack = payload.get('inputAck') if submit or interrupt or message_type == 'input' else None
         if (submit or interrupt or ack is not None) and (not isinstance(ack, str) or not re.fullmatch(r'[0-9]{1,16}:[0-9]{1,12}', ack)):
             await send_error(peer, None, "invalid input receipt request")
@@ -2241,18 +2251,22 @@ class SessionBridgeManager:
             status = 'refused'
             diagnostics = {'reason': 'target-or-prompt-invalid'}
             receipts = None
-            if steer:
+            if mode is not None:
                 from pane_submission import plain_steer_text
 
                 fields = {'type', 'paneId', 'session', 'incarnation', 'inputAck', 'data',
                           'mail_instance_id', 'mail_agent_id'}
+                if not steer:
+                    fields.add('mode')
                 if (set(payload) - fields or payload.get('session') != session
                         or payload.get('incarnation') != bridge._incarnation or not plain_steer_text(data)):
                     await peer.send_json(dict(type='input-ack', id=ack, paneId=pane_id,
                                               status='refused', reason='invalid-steer-input'))
                     return
-                fingerprint = (session, pane_id, bridge._incarnation, hashlib.sha256(data.encode('utf-8')).digest())
-                receipts = self._steer_receipts.setdefault(id(peer), {})
+                fingerprint = (mode, session, pane_id, bridge._incarnation, hashlib.sha256(data.encode('utf-8')).digest())
+                if mode != 'queue-status':
+                    receipts = self._steer_receipts.setdefault(id(peer), {})
+            if receipts is not None:
                 if ack in receipts:
                     original, receipt = receipts[ack]
                     if original != fingerprint:
@@ -2279,8 +2293,8 @@ class SessionBridgeManager:
                 args = () if interrupt else (data,)
                 diagnostics.clear()
                 options = {'diagnostics': diagnostics} if submit else {} if interrupt else {'acknowledge': True}
-                if steer:
-                    options.update(mode='steer', valid=current)
+                if mode is not None:
+                    options.update(mode=mode, valid=current)
                 try:
                     if isinstance(target, FreshPaneBoundary):
                         proofs = bridge._fresh_peer_proofs.get(peer)
@@ -2298,8 +2312,9 @@ class SessionBridgeManager:
                 reason = None if status == 'accepted' else diagnostics.get('reason') or status
                 candidate = diagnostics.get('detail')
                 detail = candidate if isinstance(candidate, str) and re.fullmatch(r'[a-z][a-z-]{0,31}', candidate) else None
-                log_agent_action(message_type, session, status,
-                                 reason + ':' + detail if isinstance(reason, str) and detail else reason)
+                if mode != 'queue-status':
+                    log_agent_action(message_type, session, status,
+                                     reason + ':' + detail if isinstance(reason, str) and detail else reason)
             ack_payload = dict(type='input-ack', id=ack, paneId=pane_id, status=status)
             # A refusal without its reason reads as silence in the cockpit; the
             # operator needs the same reason the log keeps.
@@ -3578,7 +3593,7 @@ async def conversation_full_read(request, name, query, cursor, limit, polls, sta
         polls.remember(name,current,result,signature,checked,digest,provider=provider,fingerprint=fingerprint)
     for index,event in enumerate(result['events']):
         event=recorded_mail(event);result['events'][index]=event
-    empty=(cursor is not None and query.get('before') is None and not result['events']
+    empty=(cursor is not None and query.get('before') is None and not result['events'] and not result.get('queue_events')
            and not result.get('has_newer'))
     return dict(result,provider=provider),empty
 
@@ -4133,6 +4148,8 @@ def log_agent_action(action, recipient, status, reason):
     record = {'operation': action, 'recipient': name, 'status': status,
               'confirmed': status == 'accepted',
               'reason': reason[:240] if isinstance(reason, str) else None}
+    if action in ('submit-prompt', 'steer-prompt'):
+        record['timestamp'] = datetime.now(timezone.utc).isoformat(timespec='milliseconds')
     print('[orrery action] ' + json.dumps(record, ensure_ascii=True), file=sys.stderr, flush=True)
 
 
@@ -7257,6 +7274,7 @@ PUBLIC_FILES = {"/" + name: name for name in (
     "button_language.js", "icons.js",
     "spawn_picker.js", "effort_slider.js", "spawn_catalog_loader.js", "prefs_sync.js", "phone_settings.js", "settings_rail.js",
     "protected_folders.js", "context_rotation.js",
+    "machine_resources.js", "machine_resources.css",
     "theme_core.js", "theme_controller.js", "local_model_makers.js", "roster_descriptor.js", "roster_history.js", "roster_edit.js", "demo_mask.js",
     "demo_mode.js", "peer_fixture.js", "peer_agents.js", "orrery_view.js", "lineage_view.js", "mail_graph_effects.js", "mail_view.js", "goo_menu.js", "cockpit_tour.js",
     "cockpit_full_tour.js", "telemetry_light.js", "prompt_spring.js", "exit_dust.js", "prompt_composer.js", "prompt_recipients.js", "prompt_attachments.js",
@@ -7362,7 +7380,7 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     async def mobile_viewport(bridge, pane_id, cols, rows, holder):
         return await app[BRIDGE_MANAGER_KEY].remote_viewport(bridge, pane_id, cols, rows, holder)
     coordinator = install_routes(app, InputCoordinator(PaneResolver(app[TMUX_BIN_KEY]), mobile_bridge,
-        viewport=mobile_viewport,
+        viewport=mobile_viewport,audit=log_agent_action,
         enabled=mobile_input_enabled,image_workspace=mobile_image_workspace,
         approval_for=lambda bridge: approval_coordinator(SimpleNamespace(app=app),bridge),
         session_controls=session_controls))

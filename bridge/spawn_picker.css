@@ -44,7 +44,7 @@ html[data-color-theme="light"] #spawnOverlay {
   position: absolute;
   inset: 16vh 0 auto;
   margin-inline: auto;
-  width: min(660px,calc(100vw - 32px));
+  width: min(920px,calc(100vw - 32px));
   border: 1px solid var(--hair);
   border-radius: 18px;
   background: color-mix(in srgb,var(--spawn-surface) 92%,transparent);

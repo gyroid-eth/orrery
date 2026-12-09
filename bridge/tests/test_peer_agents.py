@@ -688,6 +688,40 @@ try {
     })) : [];
     document.body.setAttribute('data-tree-metrics', JSON.stringify(rows));
   }
+  if (params.get('measure_stale_shift') === '1') {
+    const LONG = {
+      lead: 'CoordinatorWithAVeryLongAgentName',
+      childA: 'ChildAgentWithAnExtremelyLongDisplayName',
+      childB: 'AnotherChildAgentWithLongDisplayName',
+      grand: 'GrandchildAgentWithTheLongestNameYet',
+    };
+    const snap = stale => ({
+      synthetic: false,
+      machines: [
+        { id: 'inst-local', mail_instance_id: 'inst-local', name: 'Studio', slug: 'studio', glyph: '\u25C6', tone_token: 'local', isLocal: true, shareable: true },
+        { id: 'inst-stale', mail_instance_id: 'inst-stale', name: 'StaleBox', slug: 'stalebox', glyph: '\u25B2', tone_token: 'peer-a', isLocal: false, shareable: true, connection: { state: 'connected', directory_stale: stale } },
+      ],
+      agents: [
+        { mail_instance_id: 'inst-stale', agent_id: '1', name: LONG.lead, isLocal: false, shareable: true, running: true, act_state: 'work', provider: 'anthropic', model: 'claude-sonnet', address_confirmation: { status: 'confirmed' } },
+        { mail_instance_id: 'inst-stale', agent_id: '2', name: LONG.childA, parent_agent: LONG.lead.toLowerCase(), isLocal: false, shareable: true, running: true, act_state: 'wait', provider: 'openai', model: 'codex-default', address_confirmation: { status: 'confirmed' } },
+        { mail_instance_id: 'inst-stale', agent_id: '3', name: LONG.childB, parent_agent: LONG.lead.toLowerCase(), isLocal: false, shareable: true, running: true, act_state: 'work', provider: 'google', model: 'gemini-pro', address_confirmation: { status: 'confirmed' } },
+        { mail_instance_id: 'inst-stale', agent_id: '4', name: LONG.grand, parent_agent: LONG.childA.toLowerCase(), isLocal: false, shareable: true, running: true, act_state: 'wait', provider: 'anthropic', model: 'claude-haiku', address_confirmation: { status: 'confirmed' } },
+      ],
+    });
+    localStorage.setItem('oc-peer-rail-open', JSON.stringify({'inst-stale': true}));
+    const measure = () => [...roster.querySelectorAll('.agent.peer-agent')].map(el => {
+      const name = el.querySelector('.cname');
+      const box = name.getBoundingClientRect();
+      return { name: name.textContent, depth: el.getAttribute('data-roster-depth'), left: box.left, right: box.right, width: box.width };
+    });
+    OrreryPeerFixture.setLiveSnapshot(snap(false));
+    window.__renderer.render({localAgents, rosterEl: roster, beforeNode: past});
+    const fresh = measure();
+    OrreryPeerFixture.setLiveSnapshot(snap(true));
+    window.__renderer.render({localAgents, rosterEl: roster, beforeNode: past});
+    const stale = measure();
+    document.body.setAttribute('data-stale-shift', JSON.stringify({fresh, stale}));
+  }
   if (params.get('local_working') === '1') {
     const localBeacon = document.querySelector('.agent[data-name="Beacon"]');
     if (localBeacon) localBeacon.classList.add('working');
@@ -1485,6 +1519,28 @@ def test_remote_rows_share_local_row_geometry_and_hide_actions_at_rest(tmp_path)
         assert row["role"]["height"] <= 20
     assert abs(narrow_local["row"]["height"] - narrow_remote["row"]["height"]) <= 3
     assert abs(narrow_local["name"]["left"] - narrow_remote["name"]["left"]) <= 0.5
+
+
+@pytest.mark.skipif(not CHROME, reason="set ORRERY_CHROME or install chromium")
+def test_stale_directory_toggle_keeps_remote_row_name_position_stable(tmp_path):
+    # A directory flipping stale (and back) must not reflow the name row: the
+    # ⚠ indicator takes its own reserved slot instead of stealing width from the
+    # name. Regression for the left pane's "shakes left-right" jitter.
+    doc = parse_html(
+        dump_dom(tmp_path, "?peer_preview=1&measure_stale_shift=1", profile_name="stale-shift")
+    )
+    assert by_attr(doc, "data-peer-error") == []
+    body = doc.find_all(lambda n: n.tag == "body")[0]
+    data = json.loads(body.attrs["data-stale-shift"])
+    fresh = {row["name"]: row for row in data["fresh"]}
+    stale = {row["name"]: row for row in data["stale"]}
+    assert set(fresh) == set(stale) and len(fresh) == 4
+    for name, before in fresh.items():
+        after = stale[name]
+        assert before["depth"] == after["depth"]
+        # Name start position and width are unchanged across the stale flip.
+        assert abs(before["left"] - after["left"]) <= 0.5, (name, before, after)
+        assert abs(before["width"] - after["width"]) <= 0.5, (name, before, after)
 
 
 def test_remote_rows_reuse_shared_row_typography_and_keep_full_names():
