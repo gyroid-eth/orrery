@@ -1,4 +1,4 @@
-"""Choose a CI test scope from the changed paths in a pull request."""
+"""Choose a CI test scope from the changed paths in a pull request or push."""
 
 import re
 import subprocess
@@ -96,18 +96,27 @@ def classify(raw_diff: bytes) -> tuple[str, str]:
     return scopes.pop(), "mapped sources and their regression tests"
 
 
-def pull_request_scope(base: str, head: str) -> tuple[str, str]:
-    if not all(re.fullmatch(r"[0-9a-f]{40}", sha) for sha in (base, head)):
-        return "all", "missing or invalid PR commit IDs"
+def _compare_scope(base: str, head: str, separator: str) -> tuple[str, str]:
+    if not all(re.fullmatch(r"[0-9a-f]{40}", sha) and sha != "0" * 40 for sha in (base, head)):
+        return "all", "missing or invalid commit IDs"
     try:
         diff = subprocess.run(
             ["git", "diff", "--raw", "--no-renames", "--no-ext-diff", "--no-relative",
-             "--no-abbrev", "-z", f"{base}...{head}", "--"],
+             "--no-abbrev", "-z", f"{base}{separator}{head}", "--"],
             check=True, stdout=subprocess.PIPE,
         )
     except (OSError, subprocess.CalledProcessError):
-        return "all", "Git could not compare the PR commits"
+        return "all", "Git could not compare the commits"
     return classify(diff.stdout)
+
+
+def pull_request_scope(base: str, head: str) -> tuple[str, str]:
+    return _compare_scope(base, head, "...")
+
+
+def push_scope(before: str, after: str) -> tuple[str, str]:
+    # A push compares the exact endpoint trees, even if history was rewritten.
+    return _compare_scope(before, after, "..")
 
 
 if __name__ == "__main__":
@@ -116,6 +125,9 @@ if __name__ == "__main__":
             raise SystemExit("unknown focused test scope")
         print("\n".join(FOCUSED[sys.argv[2]][1]))
     else:
-        scope, reason = pull_request_scope(*sys.argv[1:])
+        if len(sys.argv) == 4 and sys.argv[1] == "--push":
+            scope, reason = push_scope(*sys.argv[2:])
+        else:
+            scope, reason = pull_request_scope(*sys.argv[1:])
         print(f"Test scope {scope}: {reason}", file=sys.stderr)
         print(scope)

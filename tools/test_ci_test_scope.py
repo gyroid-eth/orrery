@@ -7,7 +7,7 @@ import sys
 import pytest
 import yaml
 
-from scripts.ci_test_scope import FOCUSED, GRAPH_TESTS, classify, pull_request_scope
+from scripts.ci_test_scope import FOCUSED, GRAPH_TESTS, classify, pull_request_scope, push_scope
 
 
 OLD = b"1" * 40
@@ -94,7 +94,7 @@ def test_focused_cli_lists_tests_relative_to_bridge(scope):
     assert all((bridge / target.split("::", 1)[0]).is_file() for target in targets)
 
 
-def test_uses_the_git_merge_base(tmp_path, monkeypatch):
+def test_pr_uses_merge_base_and_push_compares_endpoint_trees(tmp_path, monkeypatch):
     def git(*args):
         return subprocess.check_output(["git", *args], text=True).strip()
 
@@ -119,3 +119,8 @@ def test_uses_the_git_merge_base(tmp_path, monkeypatch):
     assert pull_request_scope(base, head)[0] == "mini-graph"
     assert pull_request_scope(base, "0" * 40)[0] == "all"
     assert pull_request_scope(base, "--help")[0] == "all"
+
+    assert push_scope(base, head)[0] == "all"
+    docs = commit("README.md", "# New documentation")
+    assert push_scope(head, docs)[0] == "docs"
+    assert push_scope("0" * 40, docs)[0] == "all"
