@@ -430,41 +430,45 @@ SOFTWARE.
         }
       }
     }
-    function paint(){
-      const last=model.groups.at(-1);let ticking=false;
-      for(const g of model.groups){
-        const card=cards.get(g.id);if(!card)continue;
-        const working=g===last&&!g.closed&&current.running===true&&current.act_state==='work';
-        const waiting=g===last&&!g.closed&&current.running===true&&['ask','question'].includes(current.act_state);
-        const seconds=elapsed(current.work_disp);
-        if(working){
-          if(card.lastInput!==current.work_disp||!card.working){
-            card.clockValue=seconds;card.clockAt=Date.now();card.lastInput=current.work_disp;
-          }
-          card.lastWork=card.clockValue===null?null:card.clockValue+(Date.now()-card.clockAt)/1000;
+    function paintCard(g,active){
+      const card=cards.get(g.id);
+      const working=active&&current.act_state==='work';
+      const waiting=active&&['ask','question'].includes(current.act_state);
+      if(working){
+        if(card.lastInput!==current.work_disp||!card.working){
+          card.clockValue=elapsed(current.work_disp);card.clockAt=Date.now();card.lastInput=current.work_disp;
         }
-        const was=card.working||card.waiting,now=working||waiting;
-        if(was&&!now&&card.open)setOpen(card,false);
-        card.working=working;card.waiting=waiting;
-        const compacting=working&&current.reader_phase==='compacting';
-        const finished=g.closed?(g.duration??card.lastWork):(card.lastWork??g.duration);
-        const status=working?(compacting?'Compacting context…':'Working…'):waiting?'Waiting for you':'';
-        const unit=now?'step':'tool call';
-        const count=g.steps.length+' '+unit+(g.steps.length===1?'':'s');
-        const secondsShown=working?card.lastWork:finished;
-        const clock=secondsShown===null?'':', '+duration(secondsShown);
-        changed(card.heading,status);card.heading.hidden=!status;
-        changed(card.count,count);changed(card.clock,clock);
-        const label=(status?status+' ':'')+count+clock;
-        if(card.button.title!==label){card.button.title=label;card.button.setAttribute('aria-label',label);}
-        card.heading.classList.toggle('is-working',working&&!compacting);
-        card.node.classList.toggle('is-paused',!visible);
-        card.node.hidden=!g.steps.length&&!g.orphans;
-        if(!visible)card.animation?.cancel();
-        ticking=ticking||working&&visible;
+        card.lastWork=card.clockValue===null?null:card.clockValue+(Date.now()-card.clockAt)/1000;
       }
+      const was=card.working||card.waiting,now=working||waiting;
+      if(was&&!now&&card.open)setOpen(card,false);
+      card.working=working;card.waiting=waiting;
+      const compacting=working&&current.reader_phase==='compacting';
+      const finished=g.closed?(g.duration??card.lastWork):(card.lastWork??g.duration);
+      const status=working?(compacting?'Compacting context…':'Working…'):waiting?'Waiting for you':'';
+      const unit=now?'step':'tool call';
+      const count=g.steps.length+' '+unit+(g.steps.length===1?'':'s');
+      const secondsShown=working?card.lastWork:finished;
+      const clock=secondsShown===null?'':', '+duration(secondsShown);
+      changed(card.heading,status);if(card.heading.hidden===Boolean(status))card.heading.hidden=!status;
+      changed(card.count,count);changed(card.clock,clock);
+      const label=(status?status+' ':'')+count+clock;
+      if(card.button.title!==label){card.button.title=label;card.button.setAttribute('aria-label',label);}
+      card.heading.classList.toggle('is-working',working&&!compacting);
+      card.node.classList.toggle('is-paused',!visible);
+      const hidden=!g.steps.length&&!g.orphans;
+      if(card.node.hidden!==hidden)card.node.hidden=hidden;
+      if(!visible)card.animation?.cancel();
+      return card;
+    }
+    function paint(all=false){
+      const last=model.groups.at(-1);
+      if(all)for(const g of model.groups)if(g!==last)paintCard(g,false);
+      const card=last&&(all||!last.closed)&&paintCard(last,!last.closed&&current.running===true);
+      const ticking=card?.working&&visible;
       if(ticking&&!timer)timer=root.setInterval(paint,500);
       if(!ticking&&timer){root.clearInterval(timer);timer=0;}
+      return Boolean(card&&!card.node.hidden&&card.rows.size>0&&(card.working||card.waiting));
     }
     function sync({events,provider,mode,rows,context,isVisible}){
       setActivity(context,isVisible);
@@ -493,10 +497,10 @@ SOFTWARE.
         if(anchor){if(card.node.nextSibling!==anchor)anchor.before(card.node);}
         else if(card.node.parentElement!==host)host.append(card.node);
       }
-      paint();return model.consumed;
+      paint(true);return model.consumed;
     }
     return Object.freeze({sync,needsSync:context=>workingModel!==doingWork(context),
-      activity(context,isVisible){setActivity(context,isVisible);paint();return [...cards.values()].some(c=>!c.node.hidden&&c.rows.size>0&&(c.working||c.waiting));},
+      activity(context,isVisible){const visibilityChanged=visible!==isVisible;setActivity(context,isVisible);return paint(visibilityChanged);},
       reset(){if(activeDetail)closeDetail(activeDetail);if(timer)root.clearInterval(timer);timer=0;for(const card of cards.values()){card.animation?.cancel();card.node.remove();}cards.clear();model={groups:[],consumed:new Set()};current={};workingModel=false;},
     });
   }
