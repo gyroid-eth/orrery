@@ -1,8 +1,13 @@
 /* One origin for the right pane’s graph and mail tools. */
-(function(){
+(function mount(){
 'use strict';
 const wrap=document.getElementById('gooWrap');
 if(!wrap)return;
+if(document.documentElement.classList.contains('pane-window')&&
+   !wrap.closest('#mailRail')?.classList.contains('mail-phone-open')){
+  document.addEventListener('oc:mail-phone-sheet',mount,{once:true});
+  return;
+}
 const anchor=document.getElementById('gooAnchor');
 const ui=document.getElementById('gooUI');
 const countEl=document.getElementById('gooCount');

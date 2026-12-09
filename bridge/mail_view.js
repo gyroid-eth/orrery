@@ -5,6 +5,7 @@
 'use strict';
 const OC=window.OC;
 const mailEl=document.getElementById('mail');
+const paneWindow=document.documentElement.classList.contains('pane-window');
 let filterTrigger=document.querySelector('.goo-anchor');
 const graph=document.getElementById('orrery');
 const selectedGraph=document.getElementById('mailSelectedRoute');
@@ -938,9 +939,8 @@ function setMailPhone(open,{focus=true}={}){
   if(next!==wasOpen){
     document.dispatchEvent(new CustomEvent('oc:mail-phone-sheet',{detail:{open:next}}));
   }
-  if(!focus)return;
-  if(next)phoneClose.focus({preventScroll:true});
-  else phoneLauncher.focus({preventScroll:true});
+  if(focus)(next?phoneClose:phoneLauncher).focus({preventScroll:true});
+  return next!==wasOpen;
 }
 function syncMailPhone(){
   const available=peerEnabled()&&phoneMedia.matches;
@@ -952,7 +952,9 @@ function syncMailPhone(){
   phoneLauncher.setAttribute('aria-label',label);
   if(!available&&mailPhoneOpen())setMailPhone(false,{focus:false});
 }
-phoneLauncher.addEventListener('click',()=>setMailPhone(true));
+phoneLauncher.addEventListener('click',()=>{
+  if(setMailPhone(true)&&paneWindow)renderMail();
+});
 phoneClose.addEventListener('click',()=>setMailPhone(false));
 phoneMedia.addEventListener?.('change',syncMailPhone);
 clearFilter.addEventListener('click',()=>{
@@ -1373,6 +1375,10 @@ function reconcile(parent,want){
   }
 }
 function renderMail({animate=false,fresh=new Set()}={}){
+  if(paneWindow&&!mailPhoneOpen()){
+    syncMailPhone();
+    return;
+  }
   const attentionCount=peerEnabled()?peerAttentionMessages(peerSnapshot()).length:0;
   attentionBadge.hidden=!peerEnabled();
   if(peerEnabled()){
