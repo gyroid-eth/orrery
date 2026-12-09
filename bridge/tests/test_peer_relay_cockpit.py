@@ -931,6 +931,7 @@ def test_cockpit_e2e_remote_tab_reader_terminal_commit_steer_attachments_and_off
               };
 
               // Switch back to Alpha@host-b via mini-graph node click
+              window.OC.setMiniView('orrery');
               const svgNode = document.querySelector('#orrery .peer-agent[data-party-key="v1:inst-b:2"]');
               if (svgNode) svgNode.dispatchEvent(new MouseEvent('click', { bubbles: true }));
               await new Promise(r => setTimeout(r, 400));

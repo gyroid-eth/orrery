@@ -1024,7 +1024,7 @@ function mount(){
   // One numbered map of the open menu: a spotlight over the droplets, a badge
   // on each icon, and a key below that repeats the numbers, names and short
   // descriptions from ACTIONS (through the button's own data attributes).
-  function gooButtons(){return [...doc.querySelectorAll('#gooUI .goo-bubble')];}
+  function gooButtons(){return [...doc.querySelectorAll('#gooUI .goo-bubble:not([hidden]):not([aria-hidden="true"])')];}
   function drawGooMap(){
     if(!state.map)return;
     gooRings.replaceChildren();gooHoles.replaceChildren();gooKey.replaceChildren();
@@ -1051,7 +1051,7 @@ function mount(){
     });
     const card=doc.createElement('div');card.className='flight-goo-key-card';
     const heading=doc.createElement('b');heading.textContent='Graph and mail tools';
-    const sub=doc.createElement('span');sub.textContent='The open ⋯ menu, numbered 1-9.';
+    const sub=doc.createElement('span');sub.textContent=`The open ⋯ menu, numbered 1–${buttons.length}.`;
     const list=doc.createElement('div');list.className='flight-goo-key-list';
     buttons.forEach((btn,index)=>{
       const nameText=(btn.dataset.name||'').trim();

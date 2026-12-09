@@ -232,7 +232,7 @@ def test_dom_telemetry_steps_tell_the_embedded_page_which_control_to_ring(tour_b
     result = evaluate("""(()=>{
       const full=OrreryFullTour.checklist;document.getElementById('fullTourBtn').click();
       full.state.reset();full.show();full.state.goTo('full-exit');full.show();
-      openNetwork();
+      document.getElementById('fullTourOpenTelemetry').click();
       const sent=[],frame=document.getElementById('networkFrame').contentWindow;
       frame.postMessage=(message,origin)=>sent.push({...message,origin});
       OrreryFullTour.sendCue(true);
@@ -324,6 +324,17 @@ def test_dom_full_popup_loads_current_definition_without_injected_mount(tour_bro
             time.sleep(.1)
         assert read("OrreryFullTour.checklist.state.done.has('full-start')")
         assert evaluate('OrreryFullTour.checklist.el.hidden')
+        evaluate("OrreryFullTour.checklist.state.goTo('full-telemetry');OrreryFullTour.checklist.render()")
+        for _ in range(50):
+            if read("Boolean(document.getElementById('fullTourOpenTelemetry'))"):
+                break
+            time.sleep(.1)
+        read("document.getElementById('fullTourOpenTelemetry').click()")
+        for _ in range(50):
+            if evaluate("document.getElementById('networkOverlay').classList.contains('on')"):
+                break
+            time.sleep(.1)
+        assert evaluate("document.getElementById('networkOverlay').classList.contains('on')")
     finally:
         if popup:
             with contextlib.suppress(OSError):

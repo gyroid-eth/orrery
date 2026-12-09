@@ -513,7 +513,7 @@ def test_remote_portrait_fallback_chain_in_real_chromium(tmp_path, monkeypatch):
                   const miniInfo = name => {
                     const node = document.querySelector('#orrery .orrery-agent[data-agent="' + name + '"], #orrery .node[data-agent="' + name + '"]');
                     const img = node?.querySelector('image');
-                    const ini = node?.querySelector('.mini-initial');
+                    const ini = node?.querySelector('.mini-initial, .planet-initials');
                     const cs = img ? getComputedStyle(img) : null;
                     const iniCs = ini ? getComputedStyle(ini) : null;
                     return {
@@ -585,7 +585,7 @@ def test_remote_portrait_fallback_chain_in_real_chromium(tmp_path, monkeypatch):
         assert mg["failed"] is True and mg["display"] == "none" and mg["hasHref"] is False
         assert mg["iniVisible"] is True and mg["iniText"] != ""
 
-        # Also verify Hierarchy and Telemetry mini-graph modes.
+        # Also verify Lineage and Telemetry mini-graph modes.
         for mode_name in ("orrery", "telemetry"):
             cdp.eval(f"window.OC.setMiniView({json.dumps(mode_name)})")
             deadline = time.time() + 10

@@ -166,7 +166,7 @@ def test_working_ring_settings_update_and_persist_through_the_gear(decode_browse
         state = evaluate("""(()=>{
           const input=document.getElementById('miniAppearance-workingRingSpeed');
           const svg=document.getElementById('orrery');
-          const ring=svg.querySelector('[data-agent="Default"] .mini-motion-ring');
+          const ring=svg.querySelector('[data-agent="Default"] .orrery-motion-ring');
           return {active:document.activeElement.id,value:input.valueAsNumber,
             configured:svg.style.getPropertyValue('--mini-working-ring-play-state'),
             rendered:getComputedStyle(ring).animationPlayState};
@@ -215,7 +215,7 @@ def test_opening_graph_settings_keeps_early_slider_focus(tour_browser):
     _, evaluate = tour_browser
     assert wait(evaluate, "Boolean(document.getElementById('miniGraphAppearance'))")
     # The live rail opens on Telemetry, which has no appearance ranges.
-    evaluate("OC.setMiniView('orrery')")
+    evaluate("OC.setMiniView('network')")
     assert wait(evaluate, "Boolean(document.querySelector('#miniAppearance-haloWidth')"
                           ".closest('.mini-appearance-range')"
                           "&&!document.querySelector('#miniAppearance-haloWidth')"
@@ -242,7 +242,7 @@ def test_working_ring_settings_normalize_saved_values(decode_browser):
     settings = evaluate("""(()=>{%s
       const inputs=[...document.querySelectorAll('#miniGraphAppearance [data-appearance^="workingRing"]')];
       return {values:inputs.map(input=>input.valueAsNumber),ring:read('Default'),
-        playState:getComputedStyle(document.querySelector('#orrery .is-working .mini-motion-ring')).animationPlayState};
+        playState:getComputedStyle(document.querySelector('#orrery .is-working .orrery-motion-ring')).animationPlayState};
     })()""" % GRAPH_RING_STYLE)
     assert settings['values'] == [0, 100, 1.6]
     assert settings['ring']['opacity'] == 1
@@ -272,7 +272,7 @@ def test_idle_agent_with_stale_decode_does_not_spin(decode_browser):
 def test_rebuild_keeps_the_decode_ring_animating(decode_browser):
     _, evaluate = decode_browser
     before = evaluate("""(()=>{
-      const ring=document.querySelector('#orrery [data-agent="T16"] .mini-motion-ring');
+      const ring=document.querySelector('#orrery [data-agent="T16"] .orrery-motion-ring');
       return {duration:parseFloat(getComputedStyle(ring).animationDuration)};
     })()""")
     after = evaluate("""(async()=>{%s
@@ -280,7 +280,7 @@ def test_rebuild_keeps_the_decode_ring_animating(decode_browser):
         ?{...agent,decode_tps:20}:agent);
       document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
       const now=performance.now();
-      const ring=document.querySelector('#orrery [data-agent="T16"] .mini-motion-ring');
+      const ring=document.querySelector('#orrery [data-agent="T16"] .orrery-motion-ring');
       const animation=ring.getAnimations()[0];
       const cs=getComputedStyle(ring);
       const phase={duration:parseFloat(cs.animationDuration),now,delay:parseFloat(cs.animationDelay)*1000};

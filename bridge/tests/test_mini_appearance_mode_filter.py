@@ -390,23 +390,22 @@ def test_mini_appearance_panel_filters_controls_with_real_network_core(tmp_path,
               krEl.value = '4200';
               krEl.dispatchEvent(new Event('input', { bubbles: true }));
 
-              // Switch live to Hierarchy.
+              // Switch live to Lineage.
               document.getElementById('miniViewOrrery').click();
               await new Promise(r => requestAnimationFrame(r));
               const hierarchySnap = inspectPanel();
 
-              // Customize Hierarchy-applicable settings.
+              // Switch live to Focus and customize its settings.
+              document.getElementById('miniViewNetwork').click();
+              await new Promise(r => requestAnimationFrame(r));
+              const focusSnap = inspectPanel();
+
               const coreWidthEl = panel.querySelector('input[data-appearance="coreWidth"]');
               coreWidthEl.value = '1.6';
               coreWidthEl.dispatchEvent(new Event('input', { bubbles: true }));
               const nodeSizeEl = panel.querySelector('input[data-appearance="nodeSize"]');
               nodeSizeEl.value = '125';
               nodeSizeEl.dispatchEvent(new Event('input', { bubbles: true }));
-
-              // Switch live to Focus.
-              document.getElementById('miniViewNetwork').click();
-              await new Promise(r => requestAnimationFrame(r));
-              const focusSnap = inspectPanel();
 
               const ringGapEl = panel.querySelector('input[data-appearance="ringGap"]');
               ringGapEl.value = '16';
@@ -479,12 +478,13 @@ def test_mini_appearance_panel_filters_controls_with_real_network_core(tmp_path,
 
         assert res["hierarchySnap"]["mode"] == "orrery"
         assert res["hierarchySnap"]["open"] is True
-        assert res["hierarchySnap"]["visible"] == [
-            "Mini view", "Mail links", "haloWidth", "haloOpacity", "coreWidth", "opacityFloor", "nodeSize", "nameSize", "showRoles",
+        assert res["hierarchySnap"]["visible"] == ["Mini view", "showRoles"]
+        assert res["hierarchySnap"]["hidden"] == [
+            "Network depth", "Mail links", "haloWidth", "haloOpacity", "coreWidth",
+            "opacityFloor", "nodeSize", "nameSize", "ringGap", "Graph physics",
         ]
-        assert res["hierarchySnap"]["hidden"] == ["Network depth", "ringGap", "Graph physics"]
         assert res["hierarchySnap"]["visiblePhysicsKeys"] == []
-        assert res["hierarchySnap"]["nodeSizeLabelCount"] == 1
+        assert res["hierarchySnap"]["nodeSizeLabelCount"] == 0
 
         assert res["focusSnap"]["mode"] == "network"
         assert res["focusSnap"]["open"] is True

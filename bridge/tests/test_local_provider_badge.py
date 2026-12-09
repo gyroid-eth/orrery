@@ -51,7 +51,10 @@ def rendered_badges(evaluate, cases):
 def test_no_local_input_preserves_cloud_presentation_and_badge_dom(tour_browser):
     _, evaluate = tour_browser
     actual = rendered_badges(evaluate, CLOUD_CASES)
-    assert actual == json.loads(FIXTURE.read_text())
+    expected = json.loads(FIXTURE.read_text())
+    for badge in expected:
+        badge['mini'] = badge['planet']
+    assert actual == expected
 
 
 def test_light_graph_uses_original_logo_artwork_and_readable_seats(tour_browser):
