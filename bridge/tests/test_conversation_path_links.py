@@ -31,8 +31,10 @@ def test_reader_link_click_with_existing_selection_and_new_selection_drag():
     result = json.loads(run(r'''
       let selection=null;
       const Range={START_TO_START:0,END_TO_END:1};
-      function boundaries(start,end){
-        return {start,end,cloneRange(){return boundaries(this.start,this.end);},
+      function boundaries(start,end,inLink=true){
+        const node={inLink};
+        return {start,end,startContainer:node,endContainer:node,cloneRange(){return boundaries(this.start,this.end,inLink);},
+          getClientRects(){return [{left:30,right:70,top:48,bottom:72}];},
           compareBoundaryPoints(which,other){return which===0?this.start-other.start:this.end-other.end;}};
       }
       const root={getSelection:()=>({isCollapsed:!selection,rangeCount:selection?1:0,getRangeAt:()=>selection})};
@@ -43,29 +45,35 @@ def test_reader_link_click_with_existing_selection_and_new_selection_drag():
       const openExternalUrl=url=>opened.push(url);
       const jumpTimer=null;
     ''' + handler + r'''
-      function gesture(target,before,after,distance,shiftKey=false){
+      function gesture(target,before,after,distance,shiftKey=false,x=50){
         const link={dataset:{localPath:target.startsWith('/')?target:null},protocol:'https:',href:target,
-          closest(selector){return selector==='a'?this:null;}};
-        const event={target:link,type:'click',clientX:50,clientY:60,detail:1,button:0,shiftKey,
-          preventDefault(){},stopPropagation(){}};
+          closest(selector){return selector==='a'?this:null;},contains(node){return node.inLink;}};
+        const event={target:link,type:'click',clientX:x,clientY:60,detail:1,button:0,shiftKey,
+          defaultPrevented:false,preventDefault(){this.defaultPrevented=true;},stopPropagation(){}};
         selection=before;
         handlers.pointerdown(event);
         selection=after;
         handlers.click({...event,clientX:event.clientX+distance});
+        return event.defaultPrevented;
       }
       const targets=['/fixture/queue-steer.html','/fixture/plot.png','/fixture/notes.md','https://example.test/'];
+      const prevented=[];
       for(const target of targets){
-        gesture(target,boundaries(1,8),boundaries(1,8),0);
-        gesture(target,boundaries(1,8),null,0);
-        gesture(target,boundaries(1,8),boundaries(1,8),14);
-        gesture(target,null,boundaries(1,8),14);
-        gesture(target,boundaries(1,8),boundaries(1,9),0);
-        gesture(target,boundaries(1,8),boundaries(1,8),0,true);
+        prevented.push([
+          gesture(target,boundaries(1,8),boundaries(1,8),3),
+          gesture(target,boundaries(1,8,false),null,0),
+          gesture(target,boundaries(1,8),boundaries(1,8),0,false,85),
+          gesture(target,boundaries(1,8),boundaries(1,8),14),
+          gesture(target,null,boundaries(1,8),14),
+          gesture(target,boundaries(1,8),boundaries(1,9),0),
+          gesture(target,boundaries(1,8),boundaries(1,8),0,true),
+        ]);
       }
-      console.log(JSON.stringify(opened));
+      console.log(JSON.stringify({opened,prevented}));
     '''))
-    assert result == [target for target in (
-        '/fixture/queue-steer.html', '/fixture/plot.png', '/fixture/notes.md', 'https://example.test/') for _ in range(2)]
+    assert result['opened'] == [target for target in (
+        '/fixture/queue-steer.html', '/fixture/plot.png', '/fixture/notes.md', 'https://example.test/') for _ in range(3)]
+    assert result['prevented'] == [[True, False, False, True, False, True, False]] * 4
 
 
 @pytest.mark.parametrize('document', [False, True])

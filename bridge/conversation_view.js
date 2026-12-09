@@ -237,6 +237,10 @@
       const selected=!selection?.isCollapsed;
       const range=link&&selected&&selection?.rangeCount===1?selection.getRangeAt(0).cloneRange():null;
       linkPress={x:event.clientX,y:event.clientY,link,selected,range};
+      // A slight move over selected link text can start a WebKit drag and consume the click.
+      if(event.button===0&&!event.shiftKey&&range&&link.contains(range.startContainer)&&link.contains(range.endContainer)&&
+        [...range.getClientRects()].some(rect=>event.clientX>=rect.left&&event.clientX<=rect.right&&
+          event.clientY>=rect.top&&event.clientY<=rect.bottom))event.preventDefault();
     });
     function activateLink(event){
       if(event.type==='auxclick'&&event.button!==1)return;
