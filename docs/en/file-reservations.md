@@ -15,7 +15,7 @@ In **instance scope** (new), protected folders are stored in `$AGENTSTACK_HOME/p
 ### Behavior by harness
 
 - **Claude Code**: A PreToolUse hook (`check-file-reservation.sh`) checks `Edit` and `Write` calls inside protected folders and hard-blocks them when no active reservation exists (the hook never auto-acquires a lease). Writes through `Bash`, scripts, or other tools are not checked or released automatically by the hook, so the agent must release them immediately after writing.
-- **Codex**: Codex has no equivalent PreToolUse hook, so managed instructions (`~/.codex/AGENTS.md`) enforce reserve, renew, and release discipline. Because the registry is shared, Claude Code and Codex still see each other's reservations.
+- **Codex**: Managed instructions (`~/.codex/AGENTS.md`) enforce reserve, renew, and release discipline. With the ORRERY Codex plugin installed and its hooks trusted, PreToolUse hooks also check reservations before `apply_patch` and shell writes ([Install the Codex plugin](install.md#install-the-codex-plugin-if-you-use-codex)). Because the registry is shared, Claude Code and Codex still see each other's reservations.
 
 ## What a collision looks like
 

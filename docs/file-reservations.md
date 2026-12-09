@@ -15,7 +15,7 @@
 ### ハーネスごとの動作の違い
 
 - **Claude Code**: 保護対象フォルダ内の `Edit` / `Write` は PreToolUse hook（`check-file-reservation.sh`）が検査し、有効な予約が無ければ自動で編集を止めます（hook が自動で予約を取ることはありません）。`Bash` やスクリプト経由の書き込みは hook の自動検査・自動解放の対象外なので、書き終えた直後に agent 自身が解放する必要があります。
-- **Codex**: 同等の PreToolUse hook がないため、管理下の指示（`~/.codex/AGENTS.md`）に従って予約・更新・解放を行います。予約台帳は共通なので Claude Code 側からも見えます。
+- **Codex**: 管理下の指示（`~/.codex/AGENTS.md`）に従って予約・更新・解放を行います。ORRERY の Codex plugin を入れて hook を trust すると、PreToolUse hook も `apply_patch` と shell の書き込みの前に予約を確かめます（[Codex の plugin を入れる](install.md#codex-の-plugin-を入れるcodex-を使う人)）。予約台帳は共通なので Claude Code 側からも見えます。
 
 ## ぶつかったときにどう見えるか
 
