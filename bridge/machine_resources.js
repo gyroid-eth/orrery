@@ -141,8 +141,11 @@
       const browsers = snapshot.browsers.filter(browser => !machine.closedBrowsers.has(browser.id));
       const load = Number.isFinite(p.load_per_core) ? p.load_per_core.toFixed(1) + '×' : '—';
       const cores = Number.isFinite(p.cores) ? ' · ' + p.cores + ' cores' : '';
+      const gpuPercent = p.gpu_utilization_percent;
+      const hasGpu = Number.isInteger(gpuPercent) && gpuPercent >= 0 && gpuPercent <= 100;
       content = `<div class="machine-resources-pressure">
         ${metric('CPU', load + cores, p.load_per_core * 50, p.load_per_core > 1)}
+        ${hasGpu ? metric('GPU', gpuPercent + '%', gpuPercent) : ''}
         ${freeSpace('Memory', p.memory_available_bytes, p.memory_total_bytes)}
         ${freeSpace('Disk', p.tmp_free_bytes, p.tmp_total_bytes)}
       </div>` + (browsers.length ? `<table class="machine-resources-browsers" aria-label="Agent browsers on ${name}">

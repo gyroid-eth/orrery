@@ -251,6 +251,33 @@ def test_open_panel_refreshes_pressure_and_marks_saturation(cockpit):
     assert '2.6×' in page.js(f"document.querySelector('{PANEL}').textContent")
 
 
+def test_optional_gpu_is_only_shown_in_machine_pressures(cockpit):
+    telemetry, page, url = cockpit
+    telemetry.peers = True
+    local = fixture_pressure(64, 55, 40)
+    telemetry.pressure_overrides = {
+        "local": dict(local, gpu_utilization_percent=0),
+        "peer": dict(fixture_pressure(40, 55, 20), gpu_utilization_percent=92),
+    }
+    open_resources(page, url)
+    gpu_value = """(machine) => {
+      const section = document.querySelector(`[data-resource-machine="${machine}"]`);
+      const rows = section?.querySelectorAll('.machine-resources-metric') || [];
+      const gpu = [...rows].find(row => row.firstElementChild.textContent === 'GPU');
+      return gpu?.lastElementChild.textContent ?? null;
+    }"""
+    page.wait(f"({gpu_value})('fixture-peer') === '92%'", timeout=45)
+    assert page.js(f"({gpu_value})('')") == '0%'
+    assert page.js(f"document.querySelector('{TRIGGER}').getAttribute('aria-label')") == (
+        'Fixture Cedar · CPU · 64% (load per core)'
+    )
+
+    telemetry.pressure_overrides["local"] = local
+    page.wait(f"""document.querySelector('[data-resource-machine=""] .machine-resources-pressure') &&
+                   ({gpu_value})('') === null""", timeout=45)
+    assert page.js(f"({gpu_value})('fixture-peer')") == '92%'
+
+
 def test_resource_meter_ranks_all_readable_machine_metrics(cockpit):
     telemetry, page, url = cockpit
     telemetry.peers = True
