@@ -2565,6 +2565,8 @@ class TmuxControlBridge:
                         if is_ready or problem == 'completion-mismatch' or observed_key:
                             choice = (view.editor, view.draft, view.selected_command)
                         if choice is not None and choice == previous:
+                            if is_ready and renew_deadline is not None:
+                                deadline = renew_deadline(draft_matched=True)
                             entered_from = None
                             selection_key = None
                             prior_view = view
@@ -2587,8 +2589,6 @@ class TmuxControlBridge:
                                             and (before.has_output_generation or prior_view.has_output_generation)):
                                         return outcome('unknown', 'completion-generation-unavailable')
                                     if confirmed and time.monotonic() < deadline:
-                                        if renew_deadline is not None:
-                                            deadline = renew_deadline()
                                         problem = None
                                         # The frame was stable up to this revision, even if the
                                         # screen redrew while an earlier read was discarded.
@@ -2830,10 +2830,10 @@ class TmuxControlBridge:
             except InputRefused as exc:
                 raise TargetRefused('input_target_changed') from exc
 
-        def renew_deadline():
-            # Give the editor and the guarded Enter their own time, with room
-            # for the result to travel back through the seven-second relay.
-            renewed = min(time.monotonic() + TIMEOUT, submit_deadline)
+        def renew_deadline(*, draft_matched=False):
+            # Allow a slow redraw after paste and save time for re-admission,
+            # Enter and the clear-screen grace after the draft matches.
+            renewed = submit_deadline if draft_matched else max(deadline, submit_deadline - .5)
             timeout.reschedule(renewed)
             return renewed
 
