@@ -471,7 +471,9 @@ For your first DeepSeek, dsh, or Hermes setup, follow the guide in the order bel
 3. Choose a `Harness` on the right. OpenCode Go, DeepSeek, and Local offer the dsh / Hermes entries in your catalog. Unavailable entries cannot be selected. They show a preparation or compatibility explanation, such as a missing runtime or key-store reader, with a setup-guide link.
 4. Check `Helper model` and `Effort` when shown, then set the launch directory and task below. See [Standard New Agent for OpenCode Go](configuration.md#standard-new-agent-for-opencode-go) and [for DeepSeek and Local](configuration.md#standard-new-agent-for-deepseek-and-local) for details.
 
-5. In macOS legacy mode, when the Telemetry API 53 or later catalog supplies `computer_modes`, choose **Off** (no screen tools), **View** (inspect), or **Control** (inspect and interact) under **Computer use** for Claude Code, Codex CLI, dsh, Hermes, or Antigravity CLI. Older catalogs can show a switch that uses the compatibility Cua Driver selection. **Browser** offers the available modes from Off, Temporary Chrome, and My Browser (Chrome, Brave, or Edge chosen in **Settings → Browser**). Older catalogs can show a single switch. Fresh mode hides these controls. See the [phone guide](mobile.md) for the separate mobile launch form.
+5. In macOS legacy mode, when the Telemetry API 53 or later catalog supplies `computer_modes`, choose **Off** (no screen tools), **View** (inspect), or **Control** (inspect and interact) under **Computer use** for Claude Code, Codex CLI, dsh, Hermes, or Antigravity CLI. Older catalogs can show a switch that uses the compatibility Cua Driver selection. **Browser** offers the available modes from Off, Temporary Chrome, My Browser (Chrome, Brave, or Edge chosen in **Settings → Browser**), and ego lite. With ego lite, then choose **No sign-in** (a public profile without logins) or **Sign in** (a login profile that acts as you). Only when there are two or more login profiles do you also pick one. When ego lite cannot be used, one line says why ([setup](computer-use.md#new-agent)). Older catalogs can show a single switch. Fresh mode hides these controls. See the [phone guide](mobile.md) for the separate mobile launch form.
+
+With two or more computers connected, you also choose the machine to launch on (**This machine** by default). On another machine, the model, effort, and folder choices come from that machine, and Computer use and Browser are hidden. After launch, the new agent on that machine opens. To connect machines, see [Peer Mail](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.en.md).
 
 The cockpit launches independent agents. Antigravity requires macOS and a Telemetry catalog that advertises standalone support (API 50 or later). Supported launches can use a folder outside Git. Use standalone Telemetry's NEW AGENT form to select a parent or Isolation. With an older Telemetry that does not support standalone Antigravity, use its delegated launch form. See Telemetry's [Computer use](computer-use.md) and [Antigravity](antigravity.md) guides for setup and compatibility.
 
@@ -484,6 +486,7 @@ Input fields:
 - Identity: Auto, or Scientist + Adjective
 - Model, Harness, and Helper model / reasoning effort when shown
 - Working directory
+- Machine to launch on, with two or more computers connected
 - Computer use and Browser when available
 - Task (required, up to 4000 characters)
 - Role
