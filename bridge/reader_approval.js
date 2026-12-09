@@ -48,6 +48,9 @@
         label:data.reason?'Reason':'',reason:data.reason||'',fullLabel:data.body?'Command':'',target:data.body||'',
         after:data.prompt||(data.harness==='hermes'?'':'Do you want to proceed?'),
         summary:data.summary||((data.tool||'Permission')+' · recorded request')};
+      if(data.kind==='mcp'&&data.harness==='agy')return {kind:'Antigravity · MCP tool',title:data.title,
+        lead:'Answers for this call only. To remember an answer, use Terminal.',label:'Tool',target:data.body,
+        summary:'MCP tool · '+data.body};
       if(data.kind==='mcp')return {kind:'Codex · MCP tool',title:lines[0]?.startsWith('Allow the orrery-mail ')?'Allow a Mail tool?':'Allow a tool?',
         lead:lines[0],label:'Arguments',target:lines.slice(1).join('\n'),summary:'MCP tool · '+(data.summary||'').split('(')[0]};
       if(data.kind==='command')return {kind:'Codex · Local environment',title:'Run outside the sandbox?',lead:lines[0],

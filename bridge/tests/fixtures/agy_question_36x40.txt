@@ -1,0 +1,40 @@
+  `send_message` is for its own
+  subagents.
+
+  You are SampleAgent, an
+  independent Antigravity agent.
+  Your working directory is
+  /home/user/projects/sample-direct
+  ory/screen-check.
+  Use the existing bound ORRERY
+  Mail identity. Take a reservation
+  before editing any file. Resolve
+  relative paths against your
+  working directory.
+
+  画面の記録用の確認です。利用者に
+  選択肢を出して質問する道具（selec
+  tion
+  の画面が出るもの）で、「どちらを
+  選びますか:
+  A / B」と 1
+  回だけ質問してください。答えが来
+  るまで、そのまま待ってください。
+  ほかのことはしません。道具が無け
+  れば、無いと
+  1 行で書いて待ってください。
+
+? どちらを選びますか: A / B
+
+Question
+────────────────────────────────────
+
+Question 1/1: どちらを選びますか: A
+/ B
+
+> 1. A
+  2. B
+  3. Write-in...
+
+  ↑/↓ Navigate · enter Select · esc
+accept-edits · Gemini 4 Neon (Low) ·
