@@ -90,25 +90,27 @@ def test_layout_keeps_agents_apart_and_wraps_many_families():
     assert data["width"] <= 1600
 
 
-def test_compact_layout_keeps_the_wide_family_in_one_row():
+def test_compact_layout_preserves_tree_spacing():
     data = run_node("""
-    const children=Array.from({length:9},(_,i)=>'leaf'+i);
+    const children=Array.from({length:10},(_,i)=>'leaf'+i);
     const keys=['root','second','sapling',...children,'solo1','solo2','solo3','solo4'];
     const parents=new Map([...children.map(key=>[key,'root']),['sapling','second']]);
     const read=plan=>({height:plan.height,divider:plan.dividerY,
-      positions:Object.fromEntries(plan.positions)});
+      y:Object.fromEntries([...plan.positions].map(([key,spot])=>[key,spot.y]))});
     console.log(JSON.stringify({full:read(L.layout(keys,parents)),
       compact:read(L.layout(keys,parents,{compact:true}))}));
     """)
     full, compact = data["full"], data["compact"]
     assert full["height"] == 878
-    assert compact["height"] < full["height"] * 0.75
-    assert len({compact["positions"][f"leaf{i}"]["y"] for i in range(9)}) == 1
-    for layout in (full, compact):
-        spots = layout["positions"]
-        assert spots["root"]["y"] < spots["leaf0"]["y"] < spots["second"]["y"]
-        assert spots["sapling"]["y"] < layout["divider"] < spots["solo1"]["y"]
-        assert spots["solo1"]["y"] + 55 < layout["height"]
+    assert compact["height"] < full["height"]
+    full_y, compact_y = full["y"], compact["y"]
+    assert {compact_y[f"leaf{i}"] for i in range(10)} == {compact_y["root"] + 186}
+    assert compact_y["sapling"] - compact_y["second"] == full_y["sapling"] - full_y["second"] == 186
+    assert compact_y["second"] - compact_y["leaf0"] == full_y["second"] - full_y["leaf0"]
+    assert compact_y["root"] < full_y["root"]
+    assert 0 < compact["divider"] - compact_y["sapling"] < full["divider"] - full_y["sapling"]
+    assert compact["divider"] < compact_y["solo1"]
+    assert 64 <= compact["height"] - compact_y["solo1"] < full["height"] - full_y["solo1"]
 
 
 @pytest.fixture

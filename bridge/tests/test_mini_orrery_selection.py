@@ -188,31 +188,48 @@ def test_lineage_surfaces_match_and_exclude_regular_mail_edges(mini_browser):
 def test_lineage_delivers_mail_effects_on_both_surfaces(mini_browser):
     _, evaluate = mini_browser
     result = evaluate("""(async()=>{
+      const children=Array.from({length:10},(_,i)=>({name:'Leaf '+String(i+1).padStart(2,'0'),
+        category:'agent',running:true,provider:'openai',act_state:'wait'}));
+      children.forEach(agent=>OC.lineageParent.set(agent.name,'Pilot'));
+      currentAgents=[...currentAgents,...children];
+      document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
       OrreryRail.openFullGraph();
       const graphs=[document.getElementById('orrery'),
         document.querySelector('#planetariumOverlay .planetarium-svg')];
-      const effects=graphs.map(()=>({flight:false,ripple:false,arrival:false}));
-      document.dispatchEvent(new CustomEvent('oc:mail',{detail:{messages:[{
-        id:992,sender:'Pilot',recipients:['Helper'],subject:'Fixture delivery',body_md:'Other text'
+      const effects=graphs.map(()=>({flight:false,ripple:false,arrival:false,readable:false,separate:false}));
+      const subject='【確認依頼】観測データの集計結果と報告書の修正点をまとめました。提出予定日までに添付資料の内容をご確認ください';
+      const mail=(id,recipient,subject)=>document.dispatchEvent(new CustomEvent('oc:mail',{detail:{messages:[{
+        id,sender:'Pilot',recipients:[recipient],subject,body_md:'Other text'
       }]}}));
-      const deadline=performance.now()+2600;
+      mail(992,'Leaf 10','最初の件名');
+      setTimeout(()=>mail(993,'Leaf 10',subject),120);
+      setTimeout(()=>mail(994,'Leaf 09','隣の受け手への件名'),240);
+      const deadline=performance.now()+3000;
       do{
         await new Promise(resolve=>requestAnimationFrame(resolve));
         graphs.forEach((graph,i)=>{
           const result=effects[i];
           result.flight||=Boolean(graph.querySelector('.orrery-comet-flight[transform]'));
-          const ring=graph.querySelector('.orrery-comet-ripple[cx]');
-          const hit=graph.querySelector('[data-agent=Helper] .orrery-hit');
-          result.ripple||=Boolean(ring&&hit&&ring.getAttribute('cx')===hit.getAttribute('cx')&&
-            ring.getAttribute('cy')===hit.getAttribute('cy'));
-          result.arrival||=graph.querySelector('[data-agent=Helper] .orrery-arrival-subject')
-            ?.textContent==='Fixture delivery';
+          const hit=graph.querySelector('[data-agent="Leaf 10"] .orrery-hit');
+          result.ripple||=[...graph.querySelectorAll('.orrery-comet-ripple[cx]')].some(ring=>
+            ring.getAttribute('cx')===hit.getAttribute('cx')&&ring.getAttribute('cy')===hit.getAttribute('cy'));
+          const box=graph.querySelector('[data-recipient="Leaf 10"]');
+          if(!box)return;
+          const label=box.querySelector('.orrery-arrival-subject');
+          result.arrival||=label.textContent===subject&&box.querySelector('.orrery-arrival-count')?.textContent==='+1';
+          const bounds=graph.getBoundingClientRect(),rect=box.getBoundingClientRect();
+          const px=parseFloat(getComputedStyle(label).fontSize)*box.getScreenCTM().a;
+          result.readable||=px>=10.9&&rect.left>=bounds.left&&rect.right<=bounds.right&&
+            rect.top>=bounds.top&&rect.bottom<=bounds.bottom;
+          const neighbor=graph.querySelector('[data-recipient="Leaf 09"]')?.getBoundingClientRect();
+          result.separate||=Boolean(neighbor&&(rect.top>=neighbor.bottom||neighbor.top>=rect.bottom||
+            rect.left>=neighbor.right||neighbor.left>=rect.right));
         });
       }while(performance.now()<deadline&&!effects.every(effect=>Object.values(effect).every(Boolean)));
       return {effects,mailEdges:graphs.map(graph=>graph.querySelectorAll('.orrery-mail-edge').length)};
     })()""")
     assert result == {
-        'effects': [{'flight': True, 'ripple': True, 'arrival': True}] * 2,
+        'effects': [{'flight': True, 'ripple': True, 'arrival': True, 'readable': True, 'separate': True}] * 2,
         'mailEdges': [0, 0],
     }
 

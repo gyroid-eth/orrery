@@ -57,9 +57,7 @@ function resolveParents(agents,machines,{stateOf=()=>'',partyOf=()=>null,address
 /* Parents above their children. Families that do not fit side by side wrap
    onto the next shelf; agents with neither parent nor child sit small below. */
 function layout(keys,parents,{compact=false}={}){
-  const rowHeight=compact?128:ROW;
-  const lonerRowHeight=compact?94:LONE_ROW;
-  const lonerTop=compact?58:LONE_TOP;
+  const lonerTop=compact?56:LONE_TOP;
   const children=new Map(keys.map(key=>[key,[]]));
   keys.forEach(key=>{
     const parent=parents.get(key);
@@ -86,7 +84,7 @@ function layout(keys,parents,{compact=false}={}){
   }
   const width=Math.max(MIN_WIDTH,...shelves.map(shelf=>shelf.width+MARGIN*2));
   const positions=new Map();
-  let top=compact?50:TOP;
+  let top=compact?48:TOP;
   for(const shelf of shelves){
     let cursor=(width-shelf.width)/2;
     const place=(key,depth)=>{
@@ -96,22 +94,22 @@ function layout(keys,parents,{compact=false}={}){
         kids.forEach(kid=>place(kid,depth+1));
         x=(positions.get(kids[0]).x+positions.get(kids[kids.length-1]).x)/2;
       }else{x=cursor+SLOT/2;cursor+=SLOT;}
-      positions.set(key,{x,y:top+depth*rowHeight,scale:1,loner:false});
+      positions.set(key,{x,y:top+depth*ROW,scale:1,loner:false});
     };
     shelf.roots.forEach(key=>{place(key,0);cursor+=TREE_GAP;});
-    top+=(shelf.depth+1)*rowHeight;
+    top+=(shelf.depth+1)*ROW;
   }
-  const treeBottom=shelves.length?top-rowHeight+BELOW:0;
+  const treeBottom=shelves.length?top-ROW+BELOW:0;
   const perLine=Math.max(1,Math.floor((width-MARGIN*2)/LONE_SLOT));
   const lines=Math.ceil(loners.length/perLine);
   const loneHeight=lines
-    ?(lines-1)*lonerRowHeight+(compact?lonerTop+60:LONE_ROW+LONE_HEAD)
+    ?(lines-1)*LONE_ROW+(compact?lonerTop+58:LONE_ROW+LONE_HEAD)
     :0;
-  const total=Math.max(compact?0:MIN_HEIGHT,treeBottom+loneHeight+16);
+  const total=Math.max(compact?0:MIN_HEIGHT,treeBottom+loneHeight+(compact&&lines?8:16));
   const dividerY=lines?total-loneHeight-8:null;
   loners.forEach((key,index)=>positions.set(key,{
     x:MARGIN+LONE_SLOT/2+(index%perLine)*LONE_SLOT,
-    y:dividerY+lonerTop+Math.floor(index/perLine)*lonerRowHeight,
+    y:dividerY+lonerTop+Math.floor(index/perLine)*LONE_ROW,
     scale:LONE_SCALE,loner:true,
   }));
   return {width,height:total,positions,roots,loners,dividerY};

@@ -183,6 +183,15 @@
 .orrery-caption-action{color:var(--amber);font-weight:600}
 .planet-agent .orrery-caption{font-size:15px;line-height:19px}
 .planet-agent .orrery-caption-role{font-size:11px;line-height:15px}
+.lineage-arrivals{pointer-events:none}
+.lineage-arrival-caption{
+  box-sizing:border-box;padding:2px 5px;border:1px solid var(--hair);border-radius:4px;
+  background:var(--panel-2);font:600 11px/14px var(--rail-sans);
+}
+.lineage-arrival-caption .orrery-arrival-subject{
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere;
+}
+html.page-unfocused .lineage-arrival-caption>span{animation:none}
 /* 承認待ち(!)と質問待ち(?)は色で区別する。literal color で書くのは、暖色テーマが
    --cyan を --amber に alias しており、変数だとまさに区別が要る場面で区別が消えるため。
    dashboard 側 (.askbub/.qbub) と同じ意味・同じ2色。 */
