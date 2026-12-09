@@ -817,8 +817,9 @@
   .agent-detail-browser-toggle{color:var(--ink-dim)}
   .agent-detail-switch.unknown{justify-content:center}
   .agent-detail-switch.unknown::before{width:8px;height:1px}
+  .agent-detail[data-mini-dock]{--agent-detail-label-width:clamp(66px,26%,89px)}
   #mailRail .agent-detail[data-mini-dock]{
-    position:static;z-index:auto;flex:0 1 auto;width:auto;min-height:0;max-height:35vh;
+    position:static;z-index:auto;flex:0 1 auto;width:auto;max-width:390px;min-height:0;max-height:35vh;
     margin:0 16px 3px;padding:10px 6px;border:0;border-bottom:1px solid var(--hair);border-radius:0;
     background:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;
     font:13px/1.4 var(--rail-sans);font-variant-numeric:tabular-nums;
@@ -838,7 +839,7 @@
     display:grid;grid-template-columns:minmax(0,1fr);gap:0;margin:0;
   }
   .agent-detail[data-mini-dock] :is(.agent-detail-meta,.agent-detail-permissions) > .agent-detail-item{
-    display:grid;grid-template-columns:clamp(66px,26%,89px) minmax(0,1fr);
+    display:grid;grid-template-columns:var(--agent-detail-label-width) minmax(0,1fr);
     gap:6px;align-items:center;min-height:24px;padding:0;border:0;
   }
   .agent-detail-dock-label{display:flex;align-items:center;gap:5px;color:var(--ink-dim);font-size:12px}
