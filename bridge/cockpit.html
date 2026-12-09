@@ -5785,7 +5785,7 @@ function createPane(session,meta,{render=true,readerOwner=Symbol()}={}){
   if(window.WebLinksAddon&&WebLinksAddon.WebLinksAddon){
     term.loadAddon(new WebLinksAddon.WebLinksAddon(activateWebLink));
   }
-  // Local paths in pane output open HTML or reveal the path in the file manager.
+  // Local paths in pane output: open HTML, or reveal the path in the file manager.
   // Single-line matches only; a path wrapped across rows is not linked.
   function providePathLinks(y,cb,relativeOnly){
     const line=term.buffer.active.getLine(y-1);if(!line)return cb(undefined);
