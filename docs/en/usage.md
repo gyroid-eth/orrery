@@ -226,7 +226,7 @@ The composer remains available in full-width view. Reading keys stay in the read
 
 Select text in a message to show **Reply with reference** and add the quote above the composer. **SEND** includes the original speaker, time, recorded event ID, and quote. **Remove reference** removes the quote and keeps your draft. In a file or image preview the same action refers to its name and author. The file itself stays where it is. If you switch agents or sessions, return to the original conversation or remove the reference before sending.
 
-When Reader recognizes active compaction in the current Codex terminal, it shows **Compacting context…** and the elapsed time reported by the terminal. The indicator remains visible while you read earlier messages and clears when compaction ends or the terminal disconnects. An unchanged snapshot preserves selected text and open details without rebuilding the message nodes.
+When Reader recognizes active compaction in the current Codex terminal, it shows **Compacting context…** and the elapsed time reported by the terminal. The indicator remains visible while you read earlier messages and clears when compaction ends or the terminal disconnects. When Claude Code moves the conversation to a new record, for example after a compact, Reader confirms it is the same conversation and keeps showing it (this needs the Telemetry update that follows the move). An unchanged snapshot preserves selected text and open details without rebuilding the message nodes.
 
 Reader always confirms the agent's record binding with the telemetry dashboard before it shows content. An answer without content (the record has not changed) is returned without a new confirmation for up to 30 s after the last one. At most four requests are held across the cockpit (up to four on one page); a pane beyond that polls every 4 s (network, reading and drawing time come on top). At the limit, a pane whose record has changed takes the slot of one that has held for 2 s or more with nothing new; that one goes back to polling every 4 s. For Hermes, a write by another session to the same state.db also counts as a change, so a pane with nothing new may take a slot (the pane that gave it up then polls every 4 s). While any user operation is in flight, no tab holds a request; holding resumes once all of them have ended. User operations are: opening a URL, revealing a file in Finder or Explorer, opening Ghostty, EXIT, spawn, revealing a recorded file, reading the clipboard files, a file preview, Reader’s Load earlier and Retry, and the NETWORK view’s actions (jump, kill, EXIT, annotate, spawn, reactivate). Hovering a terminal path (its existence check) is not one, nor is the NETWORK view’s automatic error report, nor is any GET not listed here, such as the spawn folder list, even when you started it. An operation counts as ended when its response headers arrive (holding may resume while a preview body is still downloading), and any operation, in this tab or another, stops counting after 90 s (the longest the dashboard allows a spawn); a tab opened later asks the others once for the operations already in flight; when the NETWORK view navigates away, its operations end there. Prompts are sent over the WebSocket and never compete with held requests for a connection. With dashboard API 36 or later it asks `/api/agents/<name>/history-binding` for that one agent; with an older dashboard, or when that route fails, it asks for the whole roster as before ([API](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.en.md)).
 
@@ -238,7 +238,7 @@ When records contain file references or edit-request diffs, the reader shows fil
 
 Select a message or tool text to search for it in the same pane's retained terminal text. The reader moves to the line only for a unique match; it shows a notice and stays put if there is no match, more than one match, or the search limit is reached. Text selection, copying, and file chips retain their own actions.
 
-Recorded ORRERY Mail notifications and send requests appear as cards with direction, correspondent, and subject. Select a card to expand the recorded body. A preview notification indicates that the rest is in Mail. The reader does not fetch bodies from the Mail server or mark messages read, and a send request does not confirm delivery.
+Recorded ORRERY Mail notifications and send requests appear as cards with direction, correspondent, and subject. Select a card to expand the recorded body. When a received notification holds only a preview, opening the card fetches the body from Mail once and shows all of it. This happens only when the id, sender, recipients, and subject match the notification, and the message is not marked read. Older notifications, or a body that cannot be fetched, stay as a preview that says the rest is in Mail. A send request does not confirm delivery.
 
 When history is unavailable, the panel shows a reason and next step. Shortly after launch or before the first message, wait and retry; for an old conversation or an unverified binding, open a newly launched child. If Codex recording was not observed, enable the ORRERY plugin, review its hooks in `/hooks`, and start a new process. For disabled recording or a write failure, check the provider's recording settings or storage permissions. The panel also identifies older dashboards, unsupported formats, and missing dsh dependencies.
 
@@ -248,7 +248,17 @@ Legacy mode reads Codex and, with Telemetry API 35 or later, bound Claude Code, 
 
 In the PC Reader, an `Approval needed` band appears directly above the composer. Click it or press Enter to open the complete request and choices. Focus moves to the choice that allows only this request; press Enter again to send it. Persistent permissions are never the default.
 
-Supported menus are the four-choice Codex MCP tool prompt, the three-choice Codex command outside the sandbox, and the four-choice Claude Read outside the working directories. Incomplete or other menus offer `Open terminal to review` for the same pane. If the screen changes before sending, no keys are sent and the band asks you to review again.
+Support by harness:
+
+| Harness | Answer with Reader buttons | Open the terminal to answer |
+| --- | --- | --- |
+| Claude Code | The four-choice Read outside the working directories | Screens that cannot be read in full, or other forms |
+| Codex | The four-choice MCP tool prompt, the three-choice command outside the sandbox | Same as above |
+| Hermes | Command approval (allow once or deny), only when the full request is readable | Approvals that cannot be read in full |
+| dsh | — | Command approval |
+| Antigravity | MCP tool approval (**Yes, allow tool call** or **No, deny tool call**) | Command approval, and the MCP choices that keep the answer for the conversation or in `settings.json` |
+
+Incomplete or other menus offer `Open terminal to review` for the same pane. If the screen changes before sending, no keys are sent and the band asks you to review again.
 
 `Response sent` means the keys were delivered, not that the requested operation succeeded. The response cannot be repeated while the prompt remains. An `Outcome unknown` is never retried automatically; check Terminal.
 
