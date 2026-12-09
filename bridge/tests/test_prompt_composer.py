@@ -44,6 +44,45 @@ def test_composer_typing_pauses_css_until_idle(cockpit):
     assert js(motion) == 'running'
 
 
+def test_composer_typing_keeps_redisplayed_error_toast_paused(cockpit):
+    js, wait, client = terminal(cockpit)
+    js("""toastEl.style.animationDuration='10s';
+      showToast('First error', true);
+      promptInput.focus();""")
+    motion = "getComputedStyle(toastEl).animationPlayState"
+    assert js(motion) == 'running'
+
+    client.call("Input.insertText", text="Fixture draft")
+    assert js(motion) == 'paused'
+
+    js("showToast('Second error', true)")
+    assert js("document.documentElement.classList.contains('page-typing')")
+    assert js(motion) == 'paused'
+
+    wait("!document.documentElement.classList.contains('page-typing')")
+    assert js(motion) == 'running'
+
+
+def test_composer_typing_leaves_elements_without_active_animations_alone(cockpit):
+    js, _, client = terminal(cockpit)
+    js("""new Promise(resolve=>{
+      const plain=document.createElement('div');
+      const finished=document.createElement('div');
+      plain.id='fixture-no-motion';
+      finished.id='fixture-finished-motion';
+      finished.style.animation='spin 1ms linear forwards';
+      finished.addEventListener('animationend',()=>resolve(),{once:true});
+      document.body.append(plain,finished);
+      promptInput.focus();
+    })""")
+    states = "[...document.querySelectorAll('#fixture-no-motion, #fixture-finished-motion')].map(el=>getComputedStyle(el).animationPlayState)"
+    assert js(states) == ['running', 'running']
+
+    client.call("Input.insertText", text="Fixture draft")
+    assert js("document.documentElement.classList.contains('page-typing')")
+    assert js(states) == ['running', 'running']
+
+
 def test_composer_typing_holds_mini_mail_effects_until_idle(cockpit):
     js, wait, client = terminal(cockpit)
     js("""currentAgents.push({name:'MailFixture',running:true,program:'codex'});
