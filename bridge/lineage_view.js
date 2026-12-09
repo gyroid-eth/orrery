@@ -140,6 +140,7 @@ function mailPath(from,to){
 
 /* The cloud: discs on a machine's agents and along the links that stay on it,
    blurred together. It breaks where a family moves to another machine. */
+const NEBULA_MARGIN=100;
 function drawNebula(svgEl,{defs,layer,width,height,positions,parents,machineOf,colors,idPrefix='lineage'}){
   const members=new Map();
   const add=(machine,x,y,share)=>{
@@ -161,7 +162,7 @@ function drawNebula(svgEl,{defs,layer,width,height,positions,parents,machineOf,c
   for(const [name,deviation,radius,opacity] of [['wide',34,92,.2],['core',16,52,.2]]){
     const id=`${idPrefix}-nebula-${name}`;
     const filter=svgEl('filter',{id,filterUnits:'userSpaceOnUse',
-      x:-100,y:-100,width:width+200,height:height+200});
+      x:-NEBULA_MARGIN,y:-NEBULA_MARGIN,width:width+2*NEBULA_MARGIN,height:height+2*NEBULA_MARGIN});
     filter.appendChild(svgEl('feGaussianBlur',{stdDeviation:deviation}));
     defs.appendChild(filter);
     members.forEach((discs,machine)=>{
@@ -173,6 +174,75 @@ function drawNebula(svgEl,{defs,layer,width,height,positions,parents,machineOf,c
       layer.appendChild(cloud);
     });
   }
+}
+
+function createNebulaLayer(svgEl,viewport){
+  const element=svgEl('g',{'aria-hidden':'true','pointer-events':'none'});
+  const vector=svgEl('g');
+  element.appendChild(vector);
+  let geometry='',source='',width=0,height=0,rasterSize='',revision=0,picture=null;
+
+  function rasterize(){
+    if(!source||!viewport.clientWidth||!viewport.clientHeight)return;
+    const paddedWidth=width+2*NEBULA_MARGIN,paddedHeight=height+2*NEBULA_MARGIN;
+    const scale=Math.min(
+      Math.min(viewport.clientWidth/width,viewport.clientHeight/height)*(root.devicePixelRatio||1),
+      4096/Math.max(paddedWidth,paddedHeight),
+    );
+    const w=Math.max(1,Math.round(paddedWidth*scale)),h=Math.max(1,Math.round(paddedHeight*scale));
+    const size=`${w}x${h}`;
+    if(size===rasterSize)return;
+    rasterSize=size;
+    const token=++revision,svg=new root.Image();
+    svg.onload=()=>{
+      if(token!==revision)return;
+      const canvas=root.document.createElement('canvas');
+      canvas.width=w;canvas.height=h;
+      const context=canvas.getContext('2d');
+      if(!context)return;
+      context.drawImage(svg,0,0,w,h);
+      const next=svgEl('image',{class:'lineage-nebula-image',x:-NEBULA_MARGIN,y:-NEBULA_MARGIN,
+        width:paddedWidth,height:paddedHeight,preserveAspectRatio:'none'});
+      next.addEventListener('load',()=>{
+        if(token!==revision){next.remove();return;}
+        picture?.remove();
+        picture=next;
+        vector.setAttribute('display','none');
+        next.removeAttribute('display');
+      },{once:true});
+      next.addEventListener('error',()=>next.remove(),{once:true});
+      next.setAttribute('display','none');
+      next.setAttribute('href',canvas.toDataURL());
+      element.appendChild(next);
+    };
+    // SVG images paint their filters once into a bitmap outside the animated scene.
+    svg.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(
+      source.replace('<svg ',`<svg width="${w}" height="${h}" `));
+  }
+
+  function update(scene){
+    const key=JSON.stringify([scene.width,scene.height,[...scene.positions].map(([id,spot])=>
+      [id,spot.x,spot.y,spot.loner,scene.machineOf(id)]),[...scene.parents],[...scene.colors]]);
+    if(geometry===key)return;
+    geometry=key;
+    ({width,height}=scene);
+    rasterSize='';revision++;
+    picture?.remove();picture=null;
+    vector.removeAttribute('display');
+    const defs=svgEl('defs'),clouds=svgEl('g');
+    drawNebula(svgEl,{...scene,defs,layer:clouds});
+    vector.replaceChildren(defs,clouds);
+    // The viewport can show blur outside the layout when the viewBox is letterboxed.
+    const paddedWidth=width+2*NEBULA_MARGIN,paddedHeight=height+2*NEBULA_MARGIN;
+    const svg=svgEl('svg',{viewBox:`${-NEBULA_MARGIN} ${-NEBULA_MARGIN} ${paddedWidth} ${paddedHeight}`,
+      preserveAspectRatio:'none'});
+    svg.append(defs.cloneNode(true),clouds.cloneNode(true));
+    source=new root.XMLSerializer().serializeToString(svg);
+    rasterize();
+  }
+  new root.ResizeObserver(rasterize).observe(viewport);
+  root.addEventListener('resize',rasterize);
+  return {element,update};
 }
 
 function drawLinks(svgEl,{layer,positions,parents,nameOf,machineOf}){
@@ -188,7 +258,7 @@ function drawLinks(svgEl,{layer,positions,parents,nameOf,machineOf}){
   });
 }
 
-const api={resolveParents,layout,linkPath,mailPath,drawNebula,drawLinks,LONE_SCALE};
+const api={resolveParents,layout,linkPath,mailPath,drawNebula,createNebulaLayer,drawLinks,LONE_SCALE};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 else root.OrreryLineage=api;
 })(typeof window!=='undefined'?window:globalThis);
