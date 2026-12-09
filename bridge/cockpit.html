@@ -423,7 +423,7 @@
   #orrery.telemetry-physics .node.act-work .motion-ring,.telemetry-ring-sprite{
     animation-play-state:var(--mini-working-ring-play-state,running);
   }
-  #orrery .motion-ring[data-composited-motion]{visibility:hidden;animation-name:none!important}
+  :is(.motion-ring,.orrery-motion-ring)[data-composited-motion]{visibility:hidden;animation-name:none!important}
 
   .agent:is(.working,[data-folded-working]) > .medal .ring{
     box-shadow:0 0 0 1px rgb(var(--theme-accent-rgb) / var(--decode-glow));

@@ -269,24 +269,42 @@ def test_idle_agent_with_stale_decode_does_not_spin(decode_browser):
     assert not ring['decode'] and ring['spin'] == ring['glow'] == ''
 
 
-def test_rebuild_keeps_the_decode_ring_animating(decode_browser):
+@pytest.mark.parametrize('view', ['network', 'orrery', 'full-lineage'])
+def test_rebuild_keeps_the_decode_ring_animating(decode_browser, view):
     _, evaluate = decode_browser
-    before = evaluate("""(()=>{
-      const ring=document.querySelector('#orrery [data-agent="T16"] .orrery-motion-ring');
-      return {duration:parseFloat(getComputedStyle(ring).animationDuration)};
-    })()""")
+    if view == 'full-lineage':
+        evaluate('OrreryRail.openPlanetarium()')
+    else:
+        evaluate(f'OC.setMiniView({json.dumps(view)})')
+    surface = '.planetarium-svg' if view == 'full-lineage' else '#orrery'
+    selector = json.dumps(f'{surface} [data-agent="T16"] .orrery-motion-ring')
+    before = evaluate(f'parseFloat(getComputedStyle(document.querySelector({selector})).animationDuration)')
     after = evaluate("""(async()=>{%s
       currentAgents=currentAgents.map(agent=>agent.name==='T16'
         ?{...agent,decode_tps:20}:agent);
       document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
-      const now=performance.now();
-      const ring=document.querySelector('#orrery [data-agent="T16"] .orrery-motion-ring');
-      const animation=ring.getAnimations()[0];
-      const cs=getComputedStyle(ring);
-      const phase={duration:parseFloat(cs.animationDuration),now,delay:parseFloat(cs.animationDelay)*1000};
-      if(!animation)return {...phase,spinning:false};
-      const samples=await withAnimationDeadline(async deadline=>{
+      const source=document.querySelector(%s);
+      const host=source.closest('#miniGraphViewport,.planetarium-panel');
+      const center=element=>{
+        const {left,top,width,height}=element.getBoundingClientRect();
+        return [left+width/2,top+height/2];
+      };
+      return await withAnimationDeadline(async deadline=>{
+        let ring,animation;
+        while(!animation&&performance.now()<deadline){
+          await new Promise(requestAnimationFrame);
+          if(!source.hasAttribute('data-composited-motion'))continue;
+          const [x,y]=center(source);
+          ring=[...host.querySelectorAll('.telemetry-ring-sprite[src]:not([hidden])')].find(sprite=>{
+            const [cx,cy]=center(sprite);
+            return sprite.complete&&sprite.naturalWidth>0&&Math.hypot(cx-x,cy-y)<0.5;
+          });
+          animation=ring?.getAnimations().find(a=>a.animationName==='orrery-spin');
+        }
+        if(!animation)return {spinning:false};
         await animation.ready;
+        const css=getComputedStyle(ring);
+        const duration=parseFloat(css.animationDuration),delay=parseFloat(css.animationDelay)*1000;
         const start=animation.currentTime,transform=getComputedStyle(ring).transform;
         let end,afterTransform;
         do{
@@ -294,13 +312,12 @@ def test_rebuild_keeps_the_decode_ring_animating(decode_browser):
           end=animation.currentTime;
           afterTransform=getComputedStyle(ring).transform;
         }while((!(end>start)||afterTransform===transform)&&performance.now()<deadline);
-        return {start,end,transform,afterTransform,spinning:animation.playState==='running'};
+        return {duration,delay,start,end,transform,afterTransform,spinning:animation.playState==='running'};
       });
-      return {...phase,...samples};
-    })()""" % ANIMATION_DEADLINE)
+    })()""" % (ANIMATION_DEADLINE, selector))
 
-    assert after['duration'] != before['duration']
-    assert after['spinning']
+    assert after['spinning'], after
+    assert after['duration'] != before
     assert after['start'] is not None and after['end'] > after['start']
     # A per-agent negative delay carries the previous turn fraction forward.
     assert -after['duration'] * 1000 <= after['delay'] <= 0, after
