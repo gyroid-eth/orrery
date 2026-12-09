@@ -1032,18 +1032,19 @@ def test_own_null_effort_metadata_keeps_provider_default_unresolved(model,fields
     assert result is None
 
 
-def test_required_effort_requires_explicit_choice_before_button_and_post(tour_browser):
+def test_required_effort_starts_on_the_reported_default_and_accepts_another(tour_browser):
     _,evaluate=tour_browser
     result=evaluate('''(async()=>{
       spawnCatalog={providers:[{id:'codex',program:'codex-cli',models:[{id:'fixture'}],
         capabilities:{effort_required:true},efforts:['low','high'],effort_default:'high'}],naming:{},dirs:[]};
       selFamily=null;selProvider=null;selModel=null;selHarness=null;selEffort=null;renderProviderTabs();
-      spawnTask.value='Fixture task';spawnDirPath='/fixture';
+      spawnTask.value='Fixture task';spawnDirPath='/fixture';updateSpawnAvailability();
       const original=window.fetch;let posts=0;
       window.fetch=async(url,...args)=>{if(String(url)!=='/telemetry/spawn')return original(url,...args);posts++;return {ok:true,json:async()=>({ok:true,child_name:'Fixture'})};};
       try{
-        const untouched={disabled:spawnSubmit.disabled,payload:spawnPayloadFromForm()};
-        await submitSpawn(new Event('submit',{cancelable:true}));untouched.posts=posts;
+        const initial={disabled:spawnSubmit.disabled,payload:spawnPayloadFromForm(),
+          label:effortChoices.querySelector('input')?.getAttribute('aria-valuetext')};
+        await submitSpawn(new Event('submit',{cancelable:true}));initial.posts=posts;
         effortChoices.querySelector('input').value=0;effortChoices.querySelector('input').dispatchEvent(new Event('input'));
         const explicit={disabled:spawnSubmit.disabled,payload:spawnPayloadFromForm()};
         await submitSpawn(new Event('submit',{cancelable:true}));explicit.posts=posts;
@@ -1053,17 +1054,36 @@ def test_required_effort_requires_explicit_choice_before_button_and_post(tour_br
         selEffort='invented';updateSpawnAvailability();
         const invalid={disabled:spawnSubmit.disabled,payload:spawnPayloadFromForm()};
         await submitSpawn(new Event('submit',{cancelable:true}));invalid.posts=posts;
-        return {untouched,explicit,reset,invalid};
+        return {initial,explicit,reset,invalid};
       }finally{window.fetch=original;}
     })()''')
-    assert result['untouched']['disabled'] and result['untouched']['posts']==0
-    assert 'effort' not in result['untouched']['payload']
-    assert result['explicit']['disabled'] is False and result['explicit']['posts']==1
+    assert result['initial']['disabled'] is False and result['initial']['posts']==1
+    assert result['initial']['payload']['effort']=='high'
+    assert result['initial']['label']=='high'
+    assert result['explicit']['disabled'] is False and result['explicit']['posts']==2
     assert result['explicit']['payload']['effort']=='low'
-    assert result['reset']['disabled'] and result['reset']['posts']==1
+    assert result['reset']['disabled'] and result['reset']['posts']==2
     assert 'effort' not in result['reset']['payload']
-    assert result['invalid']['disabled'] and result['invalid']['posts']==1
+    assert result['invalid']['disabled'] and result['invalid']['posts']==2
     assert 'effort' not in result['invalid']['payload']
+
+
+def test_required_effort_without_a_reported_default_still_waits_for_a_choice(tour_browser):
+    _,evaluate=tour_browser
+    result=evaluate('''(async()=>{
+      spawnCatalog={providers:[{id:'codex',program:'codex-cli',models:[{id:'fixture'}],
+        capabilities:{effort_required:true},efforts:['low','high'],effort_default:''}],naming:{},dirs:[]};
+      selFamily=null;selProvider=null;selModel=null;selHarness=null;selEffort=null;renderProviderTabs();
+      spawnTask.value='Fixture task';spawnDirPath='/fixture';updateSpawnAvailability();
+      const initial={disabled:spawnSubmit.disabled,payload:spawnPayloadFromForm()};
+      effortChoices.querySelector('input').value=0;effortChoices.querySelector('input').dispatchEvent(new Event('input'));
+      const explicit={disabled:spawnSubmit.disabled,payload:spawnPayloadFromForm()};
+      return {initial,explicit};
+    })()''')
+    assert result['initial']['disabled'] is True
+    assert 'effort' not in result['initial']['payload']
+    assert result['explicit']['disabled'] is False
+    assert result['explicit']['payload']['effort']=='low'
 
 
 def test_palette_keeps_agent_search_and_launches_from_an_unmatched_query(tour_browser):

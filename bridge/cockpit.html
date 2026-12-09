@@ -14484,7 +14484,10 @@ function effectiveSpawnEffort(provider,model){
 function renderEfforts(p){
   const {efforts,fallback}=effortsForModel(p,selModel);
   effortRow.hidden=!efforts;
-  if(!efforts||!efforts.includes(selEffort))selEffort=null;
+  // A provider that requires an effort but reports a default starts on that
+  // detent; an older catalog without one still waits for an explicit choice.
+  if(!efforts||!efforts.includes(selEffort))
+    selEffort=p?.capabilities?.effort_required===true&&efforts?.includes(fallback)?fallback:null;
   EffortSlider.mount(effortChoices,{levels:efforts,value:selEffort,fallback:efforts?.includes(fallback)?fallback:null,onChange:value=>{
     selEffort=value;spawnProblem='';renderSpawnModelChip();updateSpawnAvailability();saveSpawnDraft();
   }});
