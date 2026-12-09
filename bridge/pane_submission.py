@@ -59,6 +59,7 @@ SGR = re.compile(r'\x1b\[[0-9;:]*m')
 OSC8 = re.compile(r'\x1b\]8;[^;\x1b\x07]*;[^\x1b\x07]*(?:\x1b\\|\x07)')
 DIM = re.compile(r'\x1b\[(?:[0-9]+;)*2(?:;[0-9]+)*m')
 CLAUDE_QUEUE_HINT = 'Press up to edit queued messages'
+CLAUDE_INTERRUPT_HINT = ' · esc to interrupt'
 CLAUDE_SUGGESTION = re.compile(r'^[  ]*\x1b\[(?:[0-9]+;)*2(?:;[0-9]+)*m[^\x1b]+(?:\x1b\[(?:0|22)?m[  ]*)?$')
 CLAUDE_CURSOR_HINT = re.compile(
     r'[ \u00a0]*\x1b\[7m[^\s\x1b]\x1b\[0;2m[^\x1b]+'
@@ -1002,8 +1003,10 @@ def _frame(fields, lines, pane, *, steer=False, agy_completion=False):
             # Claude's startup hint inverts the caret cell and dims the
             # remaining text. tmux may reset the dim style between words.
             styled_body = styled.partition('❯')[2]
+            queue_hint = (draft == CLAUDE_QUEUE_HINT or
+                          len(draft) > 1 and draft.endswith('…') and CLAUDE_QUEUE_HINT.startswith(draft[:-1]))
             claude_hint=(glyph=='❯' and framed and not boxed and not hermes and
-                         ('\x1b[3m' in styled or (draft==CLAUDE_QUEUE_HINT and DIM.search(styled))
+                         ('\x1b[3m' in styled or (queue_hint and DIM.search(styled))
                           or CLAUDE_SUGGESTION.match(styled_body)
                           or (column == len(prefix)+2 and CLAUDE_CURSOR_HINT.fullmatch(styled_body))))
             hermes_hint = hermes and (not hermes_busy or HERMES_HINT.fullmatch(draft)) and (
@@ -1074,7 +1077,11 @@ def _frame(fields, lines, pane, *, steer=False, agy_completion=False):
         running = (
             (flat_busy and not steer)
             or (hermes_busy and _hermes_running(lines, plain, start, steer=steer))
-            or (editor == 'claude' and any(' · esc to interrupt' in row for row in tail[1:]))
+            or (editor == 'claude' and any(
+                CLAUDE_INTERRUPT_HINT in row
+                or (row.endswith('…') and (hint_start := row.rfind(' · esc')) >= 0
+                    and CLAUDE_INTERRUPT_HINT.startswith(row[hint_start:-1]))
+                for row in tail[1:]))
             or (editor == 'codex' and any(CODEX_WORKING.match(row.strip()) for row in plain[max(0,start-16):start]))
             or (editor == 'dsh' and 'esc to interrupt' in tail[1:])
             or (editor == 'agy' and (
@@ -1370,9 +1377,12 @@ def ready(observed, text, *, operator=False):
     if observed.dsh_clipped and (operator or text.startswith('ORRERY Mail notification: ')):
         # Fullwidth and wide characters occupy two cells of the visible suffix.
         return visible_cells(shown) >= 24 and expected.endswith(shown)
-    # Claude represents a pasted multiline or long prompt as this native
-    # capsule. The caller required an empty editor before sending the paste.
-    if observed.editor != 'agy' and COLLAPSED.fullmatch(observed.draft):
+    # Claude's multiline paste capsule can wrap in a narrow pane. The caller
+    # required an empty editor before sending the paste.
+    capsule = observed.draft
+    if observed.editor == 'claude' and '\n' in capsule:
+        capsule = ' '.join(line.strip() for line in capsule.splitlines())
+    if observed.editor != 'agy' and COLLAPSED.fullmatch(capsule):
         return True
     if observed.hermes:
         # A narrow pane can wrap anywhere in the native paste card's path.

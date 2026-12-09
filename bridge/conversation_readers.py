@@ -20,7 +20,7 @@ from pathlib import Path
 from urllib.parse import quote
 from conversation_mail import received, received_queued, sent
 from conversation_images import hermes_content, native_image
-from conversation_steps import claude_call, claude_result, image_read_path, mark_step_boundary, tool_call, tool_result
+from conversation_steps import claude_call, claude_result, image_read_path, mark_step_boundary, opaque, tool_call, tool_result
 
 from conversation_history import (AGY_PROGRAMS, HistoryUnavailable, MAX_SCAN, MAX_TEXT, PAGE_SIZE,
     open_bound_transcript, assert_transcript_identity, conversation_binding, read_codex_page, recorded_model)
@@ -184,6 +184,34 @@ def claude_queued_prompt(item):
             and queued.get('commandMode')=='prompt' and not queued.get('isMeta')
             and isinstance(queued.get('origin'),dict) and queued['origin'].get('kind')=='human'):
         return queued
+    return None
+
+
+def claude_queue_id(value):
+    return opaque(value) if isinstance(value, str) and value.isprintable() else None
+
+
+def claude_queue_operation(item, sid):
+    if item.get('sessionId', sid) != sid or item.get('isSidechain') or item.get('isMeta'):
+        return None
+    operation, content = item.get('operation'), item.get('content')
+    ts = item.get('timestamp')
+    if not isinstance(ts, str) or not ts:
+        return None
+    if operation == 'popAll' and content is None:
+        return dict(kind='queue_withdraw', text='', ts=ts[:128])
+    text = claude_pasted_text(blocks_text(content))
+    if not text.strip() or len(text) > MAX_TEXT:
+        return None
+    if operation == 'enqueue':
+        return dict(kind='queue_enqueue', text=text, ts=ts[:128])
+    if operation in ('popOne', 'popAll') or (operation == 'remove' and item.get('reason') != 'absorbed_mid_turn'):
+        return dict(kind='queue_withdraw', text=text, ts=ts[:128])
+    if operation == 'remove':
+        delivery = claude_queue_id(item.get('deliveryId') or item.get('commandUuid'))
+        if delivery:
+            return dict(kind='text', role='user', text=text, ts=ts[:128], step_boundary=True,
+                        queue_delivery=delivery, queue_fallback=True)
     return None
 
 
@@ -764,23 +792,31 @@ class Reader:
                 if loc and (loc[1] or loc[0] and os.pread(self.fileno(),1,loc[0]-1)!=b'\n'):
                     raise HistoryUnavailable('invalid_cursor')
         entries=[]
-        def located(event,loc,next_loc):
+        def located(event,loc,next_loc,item):
             row=dict(event,id=':'.join(map(str,loc)),cursor_before=self.cursor(loc),cursor_after=self.cursor(next_loc))
+            if self.provider == 'claude' and (queued := claude_queued_prompt(item)):
+                delivery = claude_queue_id(queued.get('delivery_id') or queued.get('source_uuid'))
+                row.update(queue_attachment=True, queue_delivery=delivery)
             aliases=row.pop('input_image_blocks',())
             if aliases:
                 row['input_image_aliases']=[':'.join(map(str,(*loc[:2],index))) for index in aliases]
             return row
+        def record_events(item):
+            if self.provider == 'claude' and item.get('type') == 'queue-operation':
+                operation = claude_queue_operation(item, self.sid)
+                return [(0, operation)] if operation else []
+            return normalize(item, self.provider, self.sid)
         if a is not None:
             records,first,last=self.zstd_records(start,end,True) if compressed else self.json_records(start,end,True)
             for n,(pos,line,raw,nxt) in enumerate(records):
-                item=parse(raw);events=normalize(item,self.provider,self.sid)
+                item=parse(raw);events=record_events(item)
                 for k,(index,event) in enumerate(events):
                     loc=(pos,line,index)
                     if k+1<len(events):next_loc=(pos,line,events[k+1][0])
                     elif compressed and n+1<len(records) and records[n+1][0]==pos:next_loc=(pos,records[n+1][1],0)
                     else:next_loc=(nxt,0,0)
                     if b is not None and loc>=b or loc<a:continue
-                    entries.append(located(event,loc,next_loc))
+                    entries.append(located(event,loc,next_loc,item))
         else:
             # Newest first, stopping at the page limit: the same page as the
             # whole window's last `limit` events, without parsing (or for
@@ -791,14 +827,14 @@ class Reader:
                 records,first,last=self.json_records(start,end,False);newest=reversed(records)
             later=None
             for pos,line,raw,nxt in newest:
-                item=parse(raw);events=normalize(item,self.provider,self.sid)
+                item=parse(raw);events=record_events(item)
                 for k in range(len(events)-1,-1,-1):
                     index,event=events[k];loc=(pos,line,index)
                     if k+1<len(events):next_loc=(pos,line,events[k+1][0])
                     elif compressed and later is not None and later[0]==pos:next_loc=(pos,later[1],0)
                     else:next_loc=(nxt,0,0)
                     if b is not None and loc>=b:continue
-                    entries.append(located(event,loc,next_loc))
+                    entries.append(located(event,loc,next_loc,item))
                 later=(pos,line)
                 if len(entries)>=limit:break
             entries.reverse()
@@ -807,9 +843,12 @@ class Reader:
         oldest=chosen[0]['cursor_before'] if chosen else self.cursor((first,0,0))
         newest=(chosen[-1]['cursor_after'] if len(entries)>limit and a is not None else self.cursor((last,0,0)))
         self.assert_identity()
-        return dict(events=chosen,before=oldest,after=newest,has_older=self.location(oldest)>self.data_start,
+        queue_events=[event for event in chosen if event['kind'] in ('queue_enqueue', 'queue_withdraw') or event.get('queue_fallback')]
+        events=[event for event in chosen if event['kind'] not in ('queue_enqueue', 'queue_withdraw') and not event.get('queue_fallback')] if queue_events else chosen
+        return dict(events=events,before=oldest,after=newest,has_older=self.location(oldest)>self.data_start,
                     has_newer=a is not None and self.location(newest)[0]<self.size and newest!=after,
-                    skipped_large_record=False,mode='cursor',notice='Recorded append timeline · not the current model context' if self.provider=='dsh' else '')
+                    skipped_large_record=False,mode='cursor',notice='Recorded append timeline · not the current model context' if self.provider=='dsh' else '',
+                    **({'queue_events': queue_events} if queue_events else {}))
 
     def snapshot_rows(self):
         """The rows a snapshot shows: (rows newest first, limited, boundary id).

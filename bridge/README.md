@@ -228,7 +228,9 @@ history poll picks up the resulting conversation without resetting the reader.
 An open reader also shows a separate, in-memory **Sent → target · Awaiting record**
 receipt after the existing paste and Enter path succeeds. It stays visible until
 a matching new user record arrives; after 60 seconds its label becomes **Not recorded yet**.
-It is not provider acknowledgement.
+If Claude Code records the prompt in its queue, the receipt shows **Queued**
+while Claude is waiting to pick it up. A mid-turn pickup replaces the receipt
+with the recorded prompt at its place in the transcript.
 With a provider that records whole seconds, a record written in the same second
 as the send may show as not matched when the provider repeats a snapshot window.
 On an append-only cursor page the same record replaces the receipt even if the

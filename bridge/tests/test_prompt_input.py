@@ -982,6 +982,35 @@ def test_named_claude_editor_distinguishes_queue_hint_from_an_unsent_draft():
     assert submission.ready(observe(f'❯ {hint}'), hint)
 
 
+@pytest.mark.parametrize('width', [110, 46, 34, 30, 26])
+def test_claude_queue_and_interrupt_hints_can_be_clipped(width):
+    def fit(line):
+        return line if len(line) <= width else line[:width - 1] + '…'
+
+    border = '─' * width
+    hint = fit('❯ Press up to edit queued messages')[2:]
+    footer = fit('  ⏵⏵ auto mode on · esc to interrupt')
+    styled = f'\x1b[38;5;246m❯\xa0\x1b[7m\x1b[39m{hint[0]}\x1b[0;2m{hint[1:]}\x1b[0m'
+
+    def observe(editor, column=2):
+        return submission.frame(f'/tmp/fixture.sock\t100\t%1\t200\t2\t0\t{column}\t1\t2.1.340',
+                                ['✻ Computing…', border, editor, border, footer], '%1')
+
+    view = observe(styled)
+    assert view.empty and view.running
+    assert not observe(f'❯ {hint}').empty
+    recalled = '❯ ORRERY Mail notice A'
+    assert observe(recalled, len(recalled)).draft == recalled[2:]
+
+
+def test_claude_paste_capsule_can_wrap_in_a_narrow_editor():
+    border = '─' * 26
+    frame = submission.frame('/tmp/fixture.sock\t100\t%1\t200\t3\t0\t8\t1\t2.1.340',
+                             ['· Grooving…', border, '❯ [Pasted text #1 +5',
+                              '  lines]', border, '  paste again to expand'], '%1')
+    assert submission.ready(frame, 'Reference: Probe\n\n> Check the timeout.\n\nReply here.\nPlease.')
+
+
 CLAUDE_BASH_RULE = '─' * 40
 
 
