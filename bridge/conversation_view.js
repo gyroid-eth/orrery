@@ -508,8 +508,11 @@
             wash.append(text,more);
             addSubmissionAttachments(row,wash,item.attachments);wash.append(label,note);
           }
-          const elapsed=Date.now()-item.at,state=item.sending?'sending':item.unmatched?'unmatched':elapsed>=60000?'late':'awaiting';
-          const status=state==='sending'?'Sending…':state==='unmatched'?'Record not matched':state==='late'?'Not recorded yet':'Awaiting record';
+          const elapsed=Date.now()-item.at,state=item.sending?'sending':item.withdrawn?'withdrawn':item.queuedAt!==undefined?'queued':
+            item.unmatched?'unmatched':elapsed>=60000?'late':'awaiting';
+          const status=state==='sending'?'Sending…':state==='queued'?'Queued':
+            state==='withdrawn'?'Removed from queue':
+            state==='unmatched'?'Record not matched':state==='late'?'Not recorded yet':'Awaiting record';
           row.dataset.state=state;row.dataset.submissionId=item.id;
           const label=row.querySelector('.conversation-byline');label.title=(item.sending?'Sending to ':'Sent → ')+item.name+' · '+status;
           if(!item.sending)showBroadcast(label,item.broadcastCount||0);
@@ -517,20 +520,20 @@
           for(const [part,value] of Object.entries(copy)){
             const span=label.querySelector('.conversation-submission-'+part);if(span.textContent!==value)span.textContent=value;
           }
-          const dismissible=state==='late'||state==='unmatched';
+          const dismissible=state==='late'||state==='unmatched'||state==='withdrawn';
           let dismiss=label.querySelector('.conversation-submission-dismiss');
           if(dismissible&&!dismiss){
             dismiss=document.createElement('button');dismiss.type='button';dismiss.className='oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text conversation-submission-dismiss';dismiss.textContent='Dismiss';dismiss.setAttribute('aria-label','Dismiss send receipt');
             dismiss.addEventListener('click',()=>{keepReaderFocus(row);submissions=submissions.filter(entry=>entry.id!==item.id);renderSubmissions();});label.appendChild(dismiss);
           }else if(!dismissible&&dismiss){keepReaderFocus(dismiss);dismiss.remove();}
-          const note=row.querySelector('.conversation-submission-note');note.hidden=!item.unmatched;
+          const note=row.querySelector('.conversation-submission-note');note.hidden=state!=='unmatched';
           const noteText=item.unmatched?'Check the conversation above.':'';if(note.textContent!==noteText)note.textContent=noteText;
           note.title=item.unmatched?'A user record arrived after this send, but it cannot be matched to this text.':'';
           const after=previous?previous.nextElementSibling:pendingEl.firstElementChild;
           if(row!==after){keepReaderFocus(row);pendingEl.insertBefore(row,after);}
           if(fresh&&item.origin){flights.push([row,item.origin]);item.origin=null;}
           previous=row;
-          if(!item.sending&&!item.unmatched&&elapsed<60000)next=Math.min(next,60000-elapsed);
+          if(state==='awaiting')next=Math.min(next,60000-elapsed);
         }
         updateReferenceCards();
         paintSubmissionExpansion();
@@ -642,6 +645,7 @@
       return {...previous,deferred:{attemptId:pending[0].attemptId,event,sequence}};
     }
     function recordKey(event){
+      if(event.queue_delivery)return 'claude-queue:'+event.queue_delivery;
       // Native Antigravity ids locate JSONL bytes. A step and its block
       // stay the same when an earlier line changes length.
       return Number.isSafeInteger(event.step_index)?'step:'+event.step_index+':'+event.id.split(':').at(-1):event.id;
@@ -667,7 +671,8 @@
     function reconcileSubmissions(incoming,direction,sequence,replayed=null){
       const landings=[];
       if(coalescingRecord&&Date.now()-coalescingRecord.at>COALESCING_MS)coalescingRecord=null;
-      if(!submissions.length&&!coalescingRecord)return landings;
+      if(!submissions.length&&!coalescingRecord&&
+        !(sending.size&&incoming.some(event=>event.kind==='queue_enqueue'||event.kind==='queue_withdraw')))return landings;
       let repairedRows=false;
       // A cursor page is append-only: a record it returns at a cursor is new
       // to this reader even when the poll that carried it began before Enter.
@@ -680,6 +685,23 @@
       for(const [index,original] of incoming.entries()){
         let event=original;
         const key=recordKey(event),body=coalescingText(event),ts=Date.parse(event.ts);
+        if(event.kind==='queue_enqueue'||event.kind==='queue_withdraw'){
+          if(direction!=='older'&&!replayed?.has(key)&&Number.isFinite(ts)){
+            const text=normalizePrompt(event.text);
+            const items=[...submissions,...sending.values()].filter(item=>!item.withdrawn);
+            const sameText=item=>item.matchable&&(item.text??normalizePrompt(item.raw))===text;
+            if(event.kind==='queue_enqueue'){
+              const item=items.find(item=>item.queuedAt===undefined&&!item.known.has(key)&&ts>=item.at&&sameText(item));
+              if(item)item.queuedAt=ts;
+            }else{
+              const queued=items.filter(item=>item.queuedAt!==undefined&&ts>=item.queuedAt);
+              // Claude logs one pop per edited prompt, or a contentless popAll.
+              const withdrawn=event.text?queued.filter(sameText).slice(0,1):queued;
+              for(const item of withdrawn)item.withdrawn=true;
+            }
+          }
+          continue;
+        }
         const candidateIndex=coalescingRecord&&order.get(coalescingRecord.key);
         // A recovery page can reveal a previously hidden user row before the
         // candidate. Only an already seen row before it is safe to ignore.
@@ -720,6 +742,10 @@
         const fraction=/\.(\d+)(?:Z|[+-]\d\d:\d\d)$/.exec(event.ts||'');
         const secondsOnly=!fraction||!/[1-9]/.test(fraction[1]);
         const coarseSameSecond=item=>secondsOnly&&Number.isFinite(ts)&&ts===Math.floor(item.at/1000)*1000;
+        // Claude can timestamp an appended attachment slightly before the
+        // enqueue. Only a matching, observed enqueue permits this clock skew.
+        const nearEnqueue=item=>appendOnly&&event.queue_attachment&&!event.truncated&&
+          ts>=item.queuedAt-1000&&ts<=item.queuedAt&&(item.text===text||item.text===imageText);
         // Carry this exclusion into send confirmation if it is still pending.
         // Becoming visible cannot make an earlier row evidence of a later send.
         if(confirmedIndex!==undefined&&index<confirmedIndex){
@@ -736,16 +762,16 @@
             if(sameSecond&&!appendOnly){
               item.uncertain.add(key);
               if(item.text===text||item.text===imageText||event.truncated&&text.length>=256&&item.text.startsWith(text))item.unmatched=true;
-            }else if(!(Number.isFinite(ts)&&(ts>=item.at||appendOnly&&sameSecond)))item.known.add(key);
+            }else if(!(Number.isFinite(ts)&&(ts>=item.at||appendOnly&&sameSecond||nearEnqueue(item))))item.known.add(key);
           }
         }
         if(direction==='older')continue;
-        const unseen=item=>!item.known.has(key)&&!item.uncertain.has(key);
+        const unseen=item=>!item.withdrawn&&!item.known.has(key)&&!item.uncertain.has(key);
         const eligible=submissions.filter(item=>{
           if(!unseen(item))return false;
           if(!Number.isFinite(ts))return sequence>=item.nextRead&&direction==='newer';
           if(ts>=item.at)return true;
-          return coarseSameSecond(item)&&(appendOnly||sequence>=item.nextRead);
+          return nearEnqueue(item)||coarseSameSecond(item)&&(appendOnly||sequence>=item.nextRead);
         });
         let candidates=event.kind==='text'?eligible.filter(item=>item.matchable&&!event.truncated&&item.text===text):[];
         // Prefer a literal exact match before trying a known attachment wrapper.
@@ -778,7 +804,8 @@
           coalescedSubmissions(body,eligible,isRecent,item=>unseen(item)&&(ts>=item.at||sequence>=item.nextRead));
         if(matched.length){
           const receipt=matched[0];
-          let record=rawRows().find(row=>row.dataset.eventId===event.id);
+          let record=rawRows().find(row=>row.dataset.eventId===event.id||
+            event.queue_fallback&&events.get(row.dataset.eventId)?.queue_delivery===event.queue_delivery);
           if(appended.length&&events.has(event.id)&&events.get(event.id).text!==event.text){
             retainedBytes+=byteSize(event)-byteSize(events.get(event.id));events.set(event.id,event);
             if(record){keepReaderFocus(record);const updated=draw(event);record.replaceWith(updated);record=updated;repairedRows=true;}
@@ -804,7 +831,9 @@
         }else if(eligible.length&&event.kind==='text'){
           // A new user record exists, but we cannot assert which send it is.
           // Keep the receipt without claiming that no record has arrived.
-          eligible[0].unmatched=true;matchedSubmissions.add(key);
+          eligible[0].unmatched=true;
+          // A later attachment or text block can carry the matching text.
+          if(!event.queue_delivery)matchedSubmissions.add(key);
         }
       }
       if(repairedRows)updateReferenceCards();
@@ -1442,6 +1471,7 @@
       // Pages never overlap at the server's cursors; drop a repeated id anyway.
       const events=pages.reverse().flatMap(page=>page.events).filter(event=>!(event?.id&&seen.has(event.id))&&(seen.add(event?.id),true));
       return {...pages[pages.length-1],events,before:oldest.before,has_older:oldest.has_older,
+        queue_events:pages.flatMap(page=>page.queue_events||[]),
         skipped_large_record:pages.some(page=>page.skipped_large_record===true)};
     }
     function repeatsLoadedStep(incoming){
@@ -1532,9 +1562,27 @@
         // The server saw no change since this cursor: keep every row as is.
         if(!resynchronizing&&page.unchanged===true&&direction==='newer'&&page.after===after){message('');return;}
         const atBottom=nearBottom()||motion?.followingReply(),oldHeight=scroll.scrollHeight,oldEventsHeight=eventsEl.offsetHeight,oldTop=scroll.scrollTop,saved=anchor();
-        const incoming=page.events.filter(event=>event&&typeof event.id==='string'&&typeof event.text==='string');
+        const records=page.events.filter(event=>event&&typeof event.id==='string'&&typeof event.text==='string');
+        if(page.queue_events?.length){
+          // Cursor IDs start with the native byte offset. Interleave receipts
+          // with user records so repeated sends are reconciled in append order.
+          records.push(...page.queue_events);
+          records.sort((a,b)=>Number(a.id.split(':',1)[0])-Number(b.id.split(':',1)[0]));
+        }
+        // A remove can be polled on its own. Replace its text-only row once
+        // the native attachment is available, including across page boundaries.
+        const deliveries=new Set(records.filter(event=>event.queue_attachment&&event.queue_delivery).map(event=>event.queue_delivery));
+        const superseded=[];
+        if(deliveries.size||records.some(event=>event.queue_fallback)){
+          for(const event of events.values()){
+            if(event.queue_attachment&&event.queue_delivery)deliveries.add(event.queue_delivery);
+            else if(event.queue_fallback&&deliveries.has(event.queue_delivery))superseded.push(event);
+          }
+        }
+        const incoming=records.filter(event=>event.kind!=='queue_enqueue'&&event.kind!=='queue_withdraw'&&
+          !(event.queue_fallback&&deliveries.has(event.queue_delivery)));
         const replayed=new Set();
-        for(const event of incoming){
+        for(const event of records){
           const key=recordKey(event);
           if(observedIds.has(key))replayed.add(key);
           observedIds.add(key);
@@ -1550,8 +1598,9 @@
         const prefix=resynchronizing?recoveryPrefix(previousRows,incoming):[];
         const snapshot=resynchronizing?[...prefix,...incoming]:nativeSnapshot?incoming.slice(-200):null;
         if(!nativeSnapshot&&direction==='newer'&&!atBottom){
-          const count=resynchronizing?snapshot.length:events.size+additions.length;
-          const bytes=(resynchronizing?snapshot:additions).reduce((n,event)=>n+byteSize(event),resynchronizing?0:retainedBytes);
+          const count=resynchronizing?snapshot.length:events.size+additions.length-superseded.length;
+          const replacedBytes=superseded.reduce((n,event)=>n+byteSize(event),0);
+          const bytes=(resynchronizing?snapshot:additions).reduce((n,event)=>n+byteSize(event),resynchronizing?0:retainedBytes-replacedBytes);
           if(count>MAX_EVENTS||bytes>MAX_BYTES){
             paused=true;paintLiveText();message('Updates paused at reader limit. Scroll to the bottom or select Latest to resume.','Updates paused');position();return;
           }
@@ -1599,21 +1648,24 @@
           return article;
         };
         if(!unchangedSnapshot){saveTables();tableMutating=true;}
+        for(const event of superseded){
+          events.delete(event.id);retainedBytes-=byteSize(event);
+          const row=rawRows().find(row=>row.dataset.eventId===event.id);
+          if(row){keepReaderFocus(row);row.remove();}
+        }
         const focusedGroup=toolGroups.find(group=>group.button===document.activeElement);let added=0;
         if(fresh&&!unchangedSnapshot){
           const previous=events;
           const currentRows=rawRows(),existing=new Map(currentRows.map(row=>[row.dataset.eventId,row]));
-          const next=new Map(),ordered=[];let bytes=0,changed=false;
+          const next=new Map(),ordered=[];let bytes=0;
           for(const event of snapshot){
             if(next.has(event.id))continue;
             next.set(event.id,event);bytes+=byteSize(event);
             const prior=previous.get(event.id);
             const same=prior===event||JSON.stringify(prior)===JSON.stringify(event);
-            if(prior&&!same)changed=true;
             if(!previousRecord(event))added++;
             ordered.push(same&&existing.get(event.id)||drawRecorded(event));
           }
-          if(changed||[...previous.keys()].some(id=>!next.has(id)))preview?.close();
           // Stage new records first. Older elements stay connected so their
           // selection, focus and in-progress preview loads survive a poll.
           const keep=new Set(ordered);
@@ -1654,7 +1706,7 @@
         updateReferenceCards();
         for(const key of tablePositions.keys())if(!events.has(JSON.parse(key)[0]))tablePositions.delete(key);
         if(!unchangedSnapshot)restoreTables();
-        const landings=reconcileSubmissions(incoming,direction,sequence,replayed);
+        const landings=reconcileSubmissions(records,direction,sequence,replayed);
         for(const [article,key] of arrivingPrompts)if(!matchedSubmissions.has(key))motion?.prompt(article);
         for(const {article,prefix} of arrivingReplies)motion?.revealReply(article.querySelector('.conversation-text'),prefix);
         for(const article of arrivingMail)motion?.revealMail(article);
@@ -1843,7 +1895,8 @@
           text:text.slice(0,65536),raw:detail.text.length<=65536?detail.text:null,
           length:text.length,matchable:text.length<=65536,attachments:pending?.attachments,...presentation,
           known:pending?pending.known:new Set(observedIds),uncertain:new Set(),
-          nextRead:pending?pending.nextRead:readSequence+1,broadcastCount:detail.broadcastCount});
+          nextRead:pending?pending.nextRead:readSequence+1,queuedAt:pending?.queuedAt,withdrawn:pending?.withdrawn,
+          broadcastCount:detail.broadcastCount});
         if(pending){
           let landings;
           changeTail(()=>{landings=reconcileSubmissions(receiptHistory(attempt),'newer',readSequence,observedIds);});
