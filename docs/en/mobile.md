@@ -336,7 +336,7 @@ Do not treat `enabled:false` or an error as successful activation; check the ver
 
 Tap a Graph agent or a search result name to open the same sheet. The Reader icons on Status rows, attention rows, and Mail-detail From/To entries open the same sheet. There is no separate selected-agent card below Graph. Mail-detail actions remain. Choose a pane when several exist; an unknown mapping is never guessed from the label. In legacy, only panes already handled by the PC manager on the same transport and admitted by its protection are eligible. Agent type and the displayed time period are not authorization. No other socket or global target is used as a fallback. A pane's session may be outside the current metadata project. For fresh, use the explicit I/A procedure below.
 
-For a supported working agent, the menu beside the send button offers **Queue** or **Current turn**. **Current turn** adds one line of plain text to the turn in progress. When it cannot be chosen, the menu shows why ([Mid-turn Steer](steer.md)).
+For a supported working agent, the menu beside the send button offers **Queue** or **Current turn**. **Current turn** adds one line of plain text to the turn in progress. When it cannot be chosen, the menu shows why ([Mid-turn Steer](steer.md)). A waiting bubble sent with **Queue** to a working Codex CLI, dsh or Antigravity CLI agent gets a lightning button; press it to move that prompt into the current turn ([Steer a waiting bubble](steer.md#steer-a-waiting-bubble)).
 
 <details>
 <summary>Display limits, swipe & scrollback behavior, image/file attachments, and safety details</summary>
