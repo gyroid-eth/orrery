@@ -816,3 +816,104 @@ def test_remote_telemetry_card_matches_local_map_and_roster_model():
             proc.kill()
         shutil.rmtree(user_dir, ignore_errors=True)
         server.shutdown()
+
+
+@pytest.mark.skipif(not CHROMIUM, reason="set ORRERY_CHROME or install chromium")
+def test_remote_hover_card_closes_after_the_row_is_replaced_or_clicked():
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _FixtureHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    proc, cdp, user_dir = _launch_chromium()
+    row = '.agent.peer-agent[data-peer-machine-id="inst-remote"]'
+    try:
+        cdp.call("Page.navigate", url=f"http://127.0.0.1:{server.server_address[1]}/cockpit.html")
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            try:
+                if cdp.eval("Boolean(window.OC && document.querySelector('[data-peer-machine-group=\"1\"]'))"):
+                    break
+            except Exception:
+                pass
+            time.sleep(0.2)
+        else:
+            raise AssertionError("cockpit did not render the remote machine")
+        cdp.eval(
+            """(() => { const group = document.querySelector('[data-peer-machine-group="1"]');
+              if (group.getAttribute('data-peer-open') !== '1') group.querySelector('button').click();
+              return true; })()"""
+        )
+        time.sleep(0.7)
+
+        def move(x, y, wait=0.5):
+            cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=x, y=y, buttons=0)
+            time.sleep(wait)
+
+        def closed():
+            """True when the card closes soon (the bug left it open for good)."""
+            deadline = time.time() + 2
+            while time.time() < deadline:
+                if cdp.eval("document.getElementById('agentDetail').hidden"):
+                    return True
+                time.sleep(0.05)
+            return False
+
+        def hover_row():
+            move(1000, 400)
+            box = cdp.eval(
+                f"""(() => {{ const box = document.querySelector({json.dumps(row)}).getBoundingClientRect();
+                  return {{x: box.left + box.width / 2, y: box.top + box.height / 2}}; }})()"""
+            )
+            move(box["x"], box["y"], 0.3)
+            assert cdp.eval("document.getElementById('agentDetail').hidden") is False
+            return box
+
+        def replace_row(context_used):
+            """A newer snapshot changes the row, so the renderer builds a new element."""
+            return (
+                f"""(() => {{ const old = document.querySelector({json.dumps(row)});
+                  const snapshot = {json.dumps(PEER_SNAPSHOT)};
+                  snapshot.agents[0].ctx_used = {context_used};
+                  OrreryPeerFixture.setLiveSnapshot(snapshot);
+                  syncPeerAgentsRoster(currentAgents);
+                  return !old.isConnected; }})()"""
+            )
+
+        # The anchor row is replaced and no leave ever reaches it. The pointer
+        # stays away, so Chrome has no boundary event to send either.
+        move(1000, 400)
+        cdp.eval(f"document.querySelector({json.dumps(row)}).dispatchEvent(new MouseEvent('mouseenter'))")
+        assert cdp.eval("document.getElementById('agentDetail').hidden") is False
+        assert cdp.eval(replace_row(50)) is True
+        assert closed()
+
+        # The row is replaced under the pointer and the pointer leaves at once.
+        hover_row()
+        assert cdp.eval(replace_row(51)) is True
+        move(1000, 400, 0)
+        assert closed()
+
+        # Replaced while the pointer rests on it: the card follows the new row
+        # instead of jumping to the page corner, then closes on leave.
+        hover_row()
+        top = cdp.eval("document.getElementById('agentDetail').getBoundingClientRect().top")
+        assert cdp.eval(replace_row(53)) is True
+        cdp.eval("renderRoster()")
+        time.sleep(0.4)
+        assert cdp.eval("document.getElementById('agentDetail').hidden") is False
+        assert abs(cdp.eval("document.getElementById('agentDetail').getBoundingClientRect().top") - top) <= 2
+        move(1000, 400, 0)
+        assert closed()
+
+        # A mouse click leaves focus on the row; that must not pin the card.
+        box = hover_row()
+        for kind in ("mousePressed", "mouseReleased"):
+            cdp.call("Input.dispatchMouseEvent", type=kind, x=box["x"], y=box["y"], button="left", clickCount=1)
+        time.sleep(0.3)
+        move(1000, 400, 0)
+        assert closed()
+    finally:
+        cdp.close()
+        proc.kill()
+        proc.wait(timeout=10)
+        shutil.rmtree(user_dir, ignore_errors=True)
+        server.shutdown()
+        server.server_close()

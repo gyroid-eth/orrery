@@ -9610,8 +9610,8 @@ function hideAgentDetail(el,force=false){
 }
 function agentDetailHasFocus(el){
   const focused=document.activeElement;
-  return (el.contains(focused)||agentDetail.contains(focused))&&
-    (!isMiniDetailAnchor(el)||focused.matches(':focus-visible'));
+  // Only keyboard focus holds the card; a mouse click leaves focus behind too.
+  return (el.contains(focused)||agentDetail.contains(focused))&&focused.matches(':focus-visible');
 }
 function scheduleAgentDetailHide(el){
   clearTimeout(detailHideTimer);
@@ -12622,13 +12622,33 @@ function syncPeerAgentsRoster(localList){
 }
 function renderPeerRoster(localAgents){
   rosterEditor.rememberFocus();
-  return peerAgentsRenderer?.render({
+  const model=peerAgentsRenderer?.render({
     localAgents,rosterEl,beforeNode:rosterPast,needOnly,reveal:needOnly,
     query:rosterFilter.value,
     append:Boolean(normalizeSearchText(rosterFilter.value)),
     groupByTeam:rosterGrouping==='team',onTeamFoldChange:()=>reorderRoster(currentAgents),
   });
+  syncPeerAgentDetail();
+  return model;
 }
+// A changed remote row is a new element, and the removed one never gets a
+// mouseleave: move the card to the new row, or close it when the row is gone.
+function syncPeerAgentDetail(){
+  const previous=detailAnchor;
+  if(!previous?.__ocPeerModel||isMiniDetailAnchor(previous)||previous.isConnected)return;
+  const row=[...rosterEl.querySelectorAll('.agent.peer-agent')].find(next=>
+    next.dataset.peerPartyKey===previous.dataset.peerPartyKey);
+  if(row)showAgentDetail(row);
+  if(row&&detailAnchor===row)scheduleAgentDetailHide(row);
+  else hideAgentDetail(previous,true);
+}
+// A new row under a resting pointer may get no mouseenter, so no mouseleave
+// either. Whatever the pointer enters next still reports it here.
+document.addEventListener('mouseover',event=>{
+  const el=detailAnchor,to=event.target;
+  if(!el?.__ocPeerModel||isMiniDetailAnchor(el)||el.contains(to)||agentDetail.contains(to))return;
+  scheduleAgentDetailHide(el);
+});
 function peerRosterAgent(key){
   const fixture=window.OrreryPeerFixture;
   return peekPeerSnapshot(fixture)?.agents?.find(agent=>
