@@ -7378,7 +7378,7 @@ OrreryDemo.ready.then(connect);
 function tick(){const d=new Date();
   document.getElementById('clock').textContent=
     [d.getHours(),d.getMinutes(),d.getSeconds()].map(x=>String(x).padStart(2,'0')).join(':');}
-tick();setInterval(tick,1000);
+if(!soloSession){tick();setInterval(tick,1000);}
 
 /* ── usage pill (account windows; /telemetry/usage) ── */
 const USAGE_BALANCE_LOW=5;
@@ -10810,28 +10810,32 @@ function renderRoster(){
   currentAgents=agents;
   peerObservedAgents=liveRosterAgents;
   assignLineageHues(agents);
-  const displayed=agents.filter(visible);
-  const displayedNames=new Set(displayed.map(agent=>agent.name));
-  displayed.forEach(tileFor);
-  tiles.forEach((el,name)=>{if(!displayedNames.has(name)){hideAgentDetail(el,true);el.remove();tiles.delete(name);}});
-  for(const row of [...pendingSpawnRows.children]){
-    const name=row.dataset.spawnName;
-    row.hidden=tiles.has(name);
-    if(row.hasAttribute('data-spawn-ready')&&(row.hidden||liveRetiredNames.has(name)))row.remove();
+  if(!soloSession){
+    const displayed=agents.filter(visible);
+    const displayedNames=new Set(displayed.map(agent=>agent.name));
+    displayed.forEach(tileFor);
+    tiles.forEach((el,name)=>{if(!displayedNames.has(name)){hideAgentDetail(el,true);el.remove();tiles.delete(name);}});
+    for(const row of [...pendingSpawnRows.children]){
+      const name=row.dataset.spawnName;
+      row.hidden=tiles.has(name);
+      if(row.hasAttribute('data-spawn-ready')&&(row.hidden||liveRetiredNames.has(name)))row.remove();
+    }
+    reconcileBulkSelection(agents);
   }
-  reconcileBulkSelection(agents);
   noteActivity(liveRosterAgents);
-  renderCrewCounts(liveRosterAgents);
-  applyRosterFilter(false,positions);
+  if(!soloSession){
+    renderCrewCounts(liveRosterAgents);
+    applyRosterFilter(false,positions);
+  }
   paintSplitRoles(liveRosterAgents);
   refreshPaneHeadings();
-  if(positions){
+  if(!soloSession&&positions){
     for(const a of incoming){
       railArrive(tiles.get(a.name),arrivalPortraits.get(a.name),rosterEl);
     }
   }
   if(detailAnchor)showAgentDetail(detailAnchor);
-  if(rosterGrouping==='machine')paintPinnedBoundary();
+  if(!soloSession&&rosterGrouping==='machine')paintPinnedBoundary();
   // In machine grouping the final peer pass uses only live rows. Keep it if
   // Select or an in-flight action added rows to the first pass.
   const peerRosterCurrent=rosterGrouping==='team'||agents.length===liveRosterAgents.length;
@@ -12901,7 +12905,7 @@ syncPeerPreviewAttr();
 function syncPeerAgentsRoster(localList,{rosterCurrent=false}={}){
   syncPeerPreviewAttr();
   syncLocalMachineColorVars();
-  if(!rosterCurrent){
+  if(!soloSession&&!rosterCurrent){
     if(rosterGrouping==='team')reorderRoster(currentAgents);
     else if(peerAgentsRenderer){
       renderPeerRoster(Array.isArray(localList)?localList:currentAgents);

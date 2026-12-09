@@ -5,6 +5,7 @@
 'use strict';
 const OC=window.OC;
 const mailEl=document.getElementById('mail');
+const paneWindow=document.documentElement.classList.contains('pane-window');
 let filterTrigger=document.querySelector('.goo-anchor');
 const graph=document.getElementById('orrery');
 const selectedGraph=document.getElementById('mailSelectedRoute');
@@ -936,6 +937,7 @@ function setMailPhone(open,{focus=true}={}){
   phoneLauncher.setAttribute('aria-expanded',String(next));
   phoneClose.hidden=!next;
   if(next!==wasOpen){
+    if(next&&paneWindow)renderMail();
     document.dispatchEvent(new CustomEvent('oc:mail-phone-sheet',{detail:{open:next}}));
   }
   if(!focus)return;
@@ -1373,6 +1375,10 @@ function reconcile(parent,want){
   }
 }
 function renderMail({animate=false,fresh=new Set()}={}){
+  if(paneWindow&&!mailPhoneOpen()){
+    syncMailPhone();
+    return;
+  }
   const attentionCount=peerEnabled()?peerAttentionMessages(peerSnapshot()).length:0;
   attentionBadge.hidden=!peerEnabled();
   if(peerEnabled()){
