@@ -23,8 +23,7 @@ def terminal(cockpit):
     return js, wait, client
 
 
-def test_composer_typing_pauses_css_until_idle(cockpit):
-    js, wait, client = terminal(cockpit)
+def add_typing_motion_fixture(js):
     js("""(() => {
       const marker = document.createElement('div');
       marker.id = 'fixture-spin';
@@ -32,6 +31,12 @@ def test_composer_typing_pauses_css_until_idle(cockpit):
       document.body.append(marker);
       promptInput.focus();
     })()""")
+
+
+def test_composer_typing_pauses_css_until_idle(cockpit):
+    js, wait, client = terminal(cockpit)
+    js("document.getElementById('pauseTypingMotionToggle').click()")
+    add_typing_motion_fixture(js)
     motion = "getComputedStyle(document.getElementById('fixture-spin')).animationPlayState"
     typing = "document.documentElement.classList.contains('page-typing')"
     assert js(motion) == 'running'
@@ -44,9 +49,47 @@ def test_composer_typing_pauses_css_until_idle(cockpit):
     assert js(motion) == 'running'
 
 
+def test_typing_motion_setting_persists_and_releases_a_pause(cockpit):
+    js, wait, client = terminal(cockpit)
+    toggle = "document.getElementById('pauseTypingMotionToggle')"
+    key = 'oc-settings-pause-typing-motion'
+    stored = f"localStorage.getItem('{key}')"
+    motion = "getComputedStyle(document.getElementById('fixture-spin')).animationPlayState"
+    typing = "document.documentElement.classList.contains('page-typing')"
+    assert js(f"OrreryPrefs.synced('{key}')")
+    assert js(stored) is None
+    assert js(f"{toggle}.checked") is False
+    add_typing_motion_fixture(js)
+    client.call('Input.insertText', text='Default is off')
+    assert js(f"[{typing},{motion}]") == [False, 'running']
+
+    client.call('Page.removeScriptToEvaluateOnNewDocument', identifier=js.storage_bootstrap)
+
+    def reload():
+        js('window.beforeTypingMotionReload=true')
+        client.call('Page.reload', ignoreCache=True)
+        wait("!window.beforeTypingMotionReload && document.readyState==='complete'")
+
+    js(f"{toggle}.click()")
+    assert js(stored) == '1'
+    reload()
+    assert js(f"{toggle}.checked") is True
+    terminal(cockpit)
+    add_typing_motion_fixture(js)
+    client.call('Input.insertText', text='Saved on')
+    assert js(f"[{typing},{motion}]") == [True, 'paused']
+
+    js(f"{toggle}.click()")
+    assert js(f"[{typing},{motion},{stored}]") == [False, 'running', '0']
+    reload()
+    assert js(f"{toggle}.checked") is False
+    assert js(stored) == '0'
+
+
 def test_composer_typing_keeps_redisplayed_error_toast_paused(cockpit):
     js, wait, client = terminal(cockpit)
-    js("""toastEl.style.animationDuration='10s';
+    js("""document.getElementById('pauseTypingMotionToggle').click();
+      toastEl.style.animationDuration='10s';
       showToast('First error', true);
       promptInput.focus();""")
     motion = "getComputedStyle(toastEl).animationPlayState"
@@ -65,7 +108,8 @@ def test_composer_typing_keeps_redisplayed_error_toast_paused(cockpit):
 
 def test_composer_typing_leaves_elements_without_active_animations_alone(cockpit):
     js, _, client = terminal(cockpit)
-    js("""new Promise(resolve=>{
+    js("""document.getElementById('pauseTypingMotionToggle').click();
+    new Promise(resolve=>{
       const plain=document.createElement('div');
       const finished=document.createElement('div');
       plain.id='fixture-no-motion';
@@ -83,8 +127,11 @@ def test_composer_typing_leaves_elements_without_active_animations_alone(cockpit
     assert js(states) == ['running', 'running']
 
 
-def test_composer_typing_holds_mini_mail_effects_until_idle(cockpit):
+@pytest.mark.parametrize('pause', [True, False])
+def test_composer_typing_respects_the_mail_motion_setting(cockpit, pause):
     js, wait, client = terminal(cockpit)
+    if pause:
+        js("document.getElementById('pauseTypingMotionToggle').click()")
     js("""currentAgents.push({name:'MailFixture',running:true,program:'codex'});
       document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
       document.dispatchEvent(new CustomEvent('oc:mini-view',{detail:{mode:'orrery',depth:2,mailLinks:'keep'}}));
@@ -100,10 +147,11 @@ def test_composer_typing_holds_mini_mail_effects_until_idle(cockpit):
         wait(f"{value} != null")
 
         client.call("Input.insertText", text="Fixture draft")
-        assert js(typing)
+        assert js(typing) is pause
         held = js(value)
-        js("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))")
-        assert js(value) == held
+        if pause:
+            js("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))")
+            assert js(value) == held
 
         wait(f"!{typing} && {value} != null && {value} !== {json.dumps(held)}")
 
@@ -385,7 +433,7 @@ def test_action_switches_to_stop_only_for_an_empty_working_draft(cockpit, reduce
     assert js("packets.filter(packet=>packet.type==='interrupt').length") == 2
     assert js('promptInput.value') == 'First line\nSecond line'
     if reduced:
-        assert js('promptInput.clientHeight') == 56
+        wait('promptInput.clientHeight===56')
     js("packets.length=0;promptSendBtn.click()")
     wait("packets.filter(packet=>packet.type==='submit-prompt').length===1")
     assert js("packets.filter(packet=>packet.type==='submit-prompt').map(packet=>packet.data)") == [
