@@ -14473,11 +14473,9 @@ function spawnExplicitEffortMissing(provider,model){
   if(!(provider&&provider.capabilities&&provider.capabilities.effort_required))return false;
   const configured=provider.model_efforts?.[model];
   if(provider.id==='gemini'&&Array.isArray(configured)&&configured.length===0)return false;
-  const levels=effortsForModel(provider,model).efforts;
-  return typeof selEffort!=='string'||!Array.isArray(levels)||!levels.includes(selEffort);
+  return typeof effectiveSpawnEffort(provider,model)!=='string';
 }
 function effectiveSpawnEffort(provider,model){
-  if(spawnExplicitEffortMissing(provider,model))return null;
   const info=effortsForModel(provider,model);
   return resolveSpawnEffort(info.efforts,selEffort,info.fallback);
 }
