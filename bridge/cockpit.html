@@ -6459,7 +6459,7 @@ function fitPane(paneId){
   if(p.lastResizeRequest!==grid&&send({type:"resize",paneId,cols,rows}))p.lastResizeRequest=grid;
 }
 function fitVisible(){
-  if(!dividerDragActive()&&!stageEl.parentElement.hasAttribute('data-prompt-resizing'))visiblePaneIds().forEach(fitPane);
+  if(!dividerDragActive()&&!promptCard.resizing)visiblePaneIds().forEach(fitPane);
 }
 function scheduleFit(){clearTimeout(resizeTimer);resizeTimer=setTimeout(fitVisible,90);}
 function releaseSessionClaim(session,{resize=true}={}){
@@ -15786,7 +15786,7 @@ function inspectPrompt(text,context=composerVocabulary()){
   return null;
 }
 let guardArmed=null;
-function hideSendGuard(){sendGuard.hidden=true;guardArmed=null;}
+function hideSendGuard(){if(!sendGuard.hidden)sendGuard.hidden=true;guardArmed=null;}
 function showSendGuard(verdict){
   guardArmed=verdict;
   sendGuardMsg.innerHTML=verdict.reason;
@@ -17261,7 +17261,7 @@ function slashQuery(){
   if(!/^[A-Za-z0-9_:-]*$/.test(tail))return null;
   return {start:match[1].length,end:start+tail.length,prefix:match[2],word:match[3].toLowerCase()};
 }
-function closeSlashMenu(){slashMenu.hidden=true;slashItems=[];slashIndex=0;}
+function closeSlashMenu(){if(!slashMenu.hidden)slashMenu.hidden=true;if(slashItems.length)slashItems=[];slashIndex=0;}
 function updateSlashMenu(request=true){
   const q=slashQuery(),context=composerVocabulary();
   if(!q||!q.word&&document.activeElement!==promptInput){closeSlashMenu();return;}

@@ -11,7 +11,7 @@
     const field={value:32,target:32,velocity:0,stiffness:420,damping:34};
     const glyph={value:0,target:0,velocity:0,stiffness:520,damping:30};
     const springs=[field,glyph];
-    let frame=0,last=0,stopping=false,width=0,resizing=false;
+    let frame=0,last=0,stopping=false,width=0,hostHeight=0,resizing=false;
     let lastMeasureValue=null,lastMeasureWidth=-1;
     let measureFrame=0;
     let lastHeight='',lastOverflow='',lastArrow='',lastSquare='';
@@ -32,7 +32,6 @@
       const active=moving()&&unsettled(field);
       if(active===resizing)return;
       resizing=active;
-      screen.toggleAttribute('data-prompt-resizing',active);
       if(!active)onHeightSettled();
     }
     function snap(){
@@ -57,13 +56,24 @@
     }
     function measureHeight(){
       measureFrame=0;
-      if(input.value===lastMeasureValue&&width===lastMeasureWidth)return;
-      const scroll=input.scrollTop;
-      input.style.height='0px';
-      lastHeight='0px';
-      field.target=Math.min(88,Math.max(32,input.scrollHeight));
-      lastMeasureValue=input.value;
+      const value=input.value;
+      if(value===lastMeasureValue&&width===lastMeasureWidth)return;
+      lastMeasureValue=value;
       lastMeasureWidth=width;
+      const atMinimum=field.target===32&&lastHeight==='32px';
+      let height;
+      if(atMinimum){
+        // Hidden overflow keeps the usable width the same as at 0px.
+        height=input.scrollHeight;
+        if(height<=32)return;
+      }else if(field.target===88&&lastHeight==='88px'&&input.scrollHeight>88)return;
+      const scroll=input.scrollTop;
+      if(!atMinimum){
+        input.style.height='0px';
+        lastHeight='0px';
+        height=input.scrollHeight;
+      }
+      field.target=Math.min(88,Math.max(32,height));
       paint();
       input.scrollTop=scroll;
       animate();
@@ -94,12 +104,15 @@
     document.addEventListener('visibilitychange',animate);
     new ResizeObserver(()=>{
       const height=Math.ceil(host.getBoundingClientRect().height);
-      if(height)screen.style.setProperty('--prompt-height',height+'px');
       const next=card.clientWidth;
+      if(height&&height!==hostHeight){
+        hostHeight=height;
+        screen.style.setProperty('--prompt-height',height+'px');
+      }
       if(next!==width){width=next;refresh();}
     }).observe(host,{box:"border-box"});
     refresh();snap();
-    return {refresh};
+    return {refresh,get resizing(){return resizing;}};
   }
   root.OrreryPromptComposer=Object.freeze({mount});
 })(window);
