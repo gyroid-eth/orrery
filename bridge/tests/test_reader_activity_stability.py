@@ -1,8 +1,10 @@
-"""An unchanged poll leaves the Reader's tail and activity row alone."""
+"""Polls and tail swaps leave a Reader pinned to the bottom where it was."""
 import pytest
 
+from test_conversation_review_regressions import wait_reading_layout
+from test_conversation_steps import c, claude_events
 from test_reader_activity import opened, set_activity
-from test_reader_tool_fold import cockpit
+from test_reader_tool_fold import cockpit, event, prepare
 
 
 def settle(js, ms=120):
@@ -70,3 +72,108 @@ def test_transient_work_poll_keeps_the_last_line_and_returns_idle(cockpit, theme
     assert after['top'] >= during['top'] - 1, (before, during, after)
     assert after['activity'] == before['activity'] == 32
     assert js("document.querySelector('.conversation-activity:not([hidden]) .conversation-activity-label').textContent") == 'Idle'
+
+
+LIVE = 'The original chart is sharp. The export loses detail.'
+
+
+def tail_rows(kind):
+    rows = [event('line' + str(i), text='Generated line %d.\nAnother line.' % i) for i in range(30)]
+    if kind == 'card':
+        rows += claude_events([
+            c('user', 'Check it'), c('assistant', 'Looking.'),
+            c('assistant', [dict(type='tool_use', id='a', name='Read', input={'file_path': '/fixture/a.py'})]),
+            c('user', [dict(type='tool_result', tool_use_id='a', is_error=False)])])
+    if kind == 'unrecorded-step':
+        rows.append(event('bare-tool', 'tool', 'Bash'))
+    return rows
+
+
+def working_tail(cockpit, theme, kind):
+    js, wait, _ = prepare(cockpit, theme, rows=tail_rows(kind))
+    # Step records are read as Claude's only for a Claude page.
+    js("foldPage.provider='claude';conversationView.close();conversationView.open()")
+    wait("readerHost.querySelector('[data-event-id=line29]')!==null")
+    wait_reading_layout(js)
+    # Terminal samples reach the Reader through readerActivity.current().
+    js("""window.liveNow=null;const base=readerActivity;
+      readerActivity={...base,current:()=>liveNow?{reader_live_text:liveNow}:{}};
+      OrreryConversationSource.Source.prototype.read=async(name,{after}={})=>after?{...foldPage,events:[]}:foldPage;
+      window.show=(state,text,id,running=true)=>{
+        liveNow=text?{text,id,at:'2026-01-01T12:00:00Z'}:null;
+        Object.assign(currentAgents.find(a=>a.name==='ReviewFixture'),{running,act_state:state,work_disp:'1m 00s'});
+        document.dispatchEvent(new Event('oc:agents'));}""")
+    js("show('work');readerScroll.scrollTop=1e9;readerScroll.dispatchEvent(new Event('scroll'))")
+    settle(js)
+    return js, wait
+
+
+def position(js):
+    return js("""(()=>({
+      last:reader.querySelector('[data-event-id=line29]').getBoundingClientRect().top,
+      top:readerScroll.scrollTop,
+      gap:readerScroll.scrollHeight-readerScroll.clientHeight-readerScroll.scrollTop}))()""")
+
+
+def still(js, states, rounds=4):
+    before = position(js)
+    for _ in range(rounds):
+        for call in states:
+            js(call)
+            settle(js, 80)
+            after = position(js)
+            assert abs(after['last'] - before['last']) <= 1, (call, before, after)
+            assert abs(after['top'] - before['top']) <= 1, (call, before, after)
+            assert after['gap'] <= 1, (call, after)
+
+
+@pytest.mark.parametrize('theme', ['dark', 'light'])
+@pytest.mark.parametrize('kind', ['plain', 'card'])
+@pytest.mark.parametrize('state', ['wait', 'ask', 'unknown'])
+def test_activity_swaps_do_not_move_a_reader_at_the_bottom(cockpit, theme, kind, state):
+    js, _ = working_tail(cockpit, theme, kind)
+    assert js("reader.querySelector('.conversation-steps')!==null") == (kind == 'card')
+    still(js, ["show('%s')" % state, "show('work')"])
+
+
+@pytest.mark.parametrize('theme', ['dark', 'light'])
+@pytest.mark.parametrize('kind', ['plain', 'card', 'unrecorded-step'])
+def test_live_text_coming_and_going_does_not_bounce_the_bottom(cockpit, theme, kind):
+    js, _ = working_tail(cockpit, theme, kind)
+    # The first sample is new text and may scroll once. Each sample after a
+    # missed one has a new id, as in reader_activity.js.
+    js("window.sample=0;window.live=()=>show('work',%r,++sample);live()" % LIVE)
+    settle(js)
+    assert js("reader.querySelector('.conversation-live')!==null")
+    still(js, ["show('work')", 'live()'])
+    still(js, ["show('wait')", 'live()'])
+
+
+@pytest.mark.parametrize('theme', ['dark', 'light'])
+def test_a_step_card_replaced_by_its_tool_group_does_not_bounce(cockpit, theme):
+    js, _ = working_tail(cockpit, theme, 'unrecorded-step')
+    # The card and the folded group differ by a few pixels the first time.
+    js("show('wait')")
+    settle(js)
+    assert js("reader.querySelector('.conversation-tool-group')!==null")
+    still(js, ["show('work')", "show('wait')"])
+
+
+@pytest.mark.parametrize('theme', ['dark', 'light'])
+def test_recorded_reply_fills_the_held_room_and_a_stopped_agent_releases_it(cockpit, theme):
+    js, wait = working_tail(cockpit, theme, 'card')
+    js("show('work',%r,1)" % LIVE)
+    settle(js)
+    before = position(js)
+    js("show('work')")
+    settle(js)
+    assert js("reader.querySelector('.conversation-tail-room').getBoundingClientRect().height") > 32
+    js("foldPage={...foldPage,events:[...foldPage.events,{id:'reply',kind:'text',role:'assistant',text:%r,"
+       "ts:'2026-01-01T12:00:00Z',step_boundary:true}]};"
+       "OrreryConversationSource.Source.prototype.read=async()=>foldPage;conversationView.refresh()" % LIVE)
+    wait("reader.querySelector('[data-event-id=reply]')!==null")
+    settle(js, 400)
+    after = position(js)
+    assert after['gap'] <= 1 and after['last'] <= before['last'] + 1, (before, after)
+    js("show('wait',null,null,false)")
+    assert js("reader.querySelector('.conversation-tail-room').hidden") is True

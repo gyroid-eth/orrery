@@ -300,9 +300,43 @@
     workingByline.className='conversation-byline conversation-working-byline';workingByline.hidden=true;
     workingSpeaker.className='conversation-working-speaker';workingByline.append(workingSpeaker);activityEl.prepend(workingByline);
     const process=el('.conversation-process'),processTime=el('.conversation-process-time');
+    // Below the last record, the live text, a working step card and the activity
+    // row replace one another. Keep their room while the agent runs, so a reader
+    // at the bottom does not bounce; new records fill that room first.
+    const tailRoom=document.createElement('div');
+    tailRoom.className='conversation-tail-room';tailRoom.hidden=true;tailRoom.setAttribute('aria-hidden','true');
+    activityEl.after(tailRoom);
+    let heldTail=null;
+    function reserveTail(current=getContext()||{}){
+      if(!(opened&&presented))return;
+      const top=scroll.scrollTop;
+      tailRoom.hidden=true;
+      const row=current.running===true&&!paused?rawRows().findLast(child=>!child.hidden):null;
+      if(!row||scroll.scrollHeight<=scroll.clientHeight){heldTail=null;return;}
+      // The bottom padding grows while the Latest button shows; it is not content.
+      const below=from=>scroll.scrollHeight-parseFloat(getComputedStyle(scroll).paddingBottom)-
+        scroll.scrollTop+scroll.getBoundingClientRect().top-from.getBoundingClientRect().top;
+      // With neither shown, hold the place of the activity row (8px + 32px).
+      const base=activityEl.hidden&&!liveRow?32:0;
+      tailRoom.style.marginTop=base?'8px':'0';tailRoom.style.height=base+'px';tailRoom.hidden=!base;
+      if(heldTail?.row.isConnected&&heldTail.row.getClientRects().length){
+        const short=heldTail.height-below(heldTail.row);
+        if(short>.5){tailRoom.style.height=base+Math.min(short,scroll.clientHeight/2)+'px';tailRoom.hidden=false;}
+      }
+      heldTail={row,height:below(row)};
+      scroll.scrollTop=top;
+    }
+    function paintTail(current){
+      // Drop a finished live row first: painted beside the next activity row it
+      // would count as room to keep.
+      if(liveRow&&!current.reader_live_text)paintLiveText(current);
+      paintActivity(current);paintLiveText(current);
+    }
     function paintActivity(current=getContext()||{},maintainPosition=true){
       if(opened&&events.size&&stepView?.needsSync(current)){
-        if(maintainPosition)changeTail(()=>regroupTools());else regroupTools();
+        // Regroup and repaint as one change: the state between them is never shown.
+        if(maintainPosition){changeTail(()=>{regroupTools();paintActivity(current,false);});return;}
+        regroupTools();
       }
       const stepActivity=stepView?.activity(current,opened&&presented&&!document.hidden);
       const compacting=opened&&presented&&current.running===true&&current.reader_phase==='compacting';
@@ -326,13 +360,14 @@
       activityTime.textContent=elapsed?'· '+elapsed:'';
       activityEl.title=(state==='stalled'?(current.stall_reason||'Stalled'):label)+(elapsed?' · '+elapsed:'');
       if(maintainPosition&&opened&&presented){
+        reserveTail(current);
         if(atBottom)scroll.scrollTop=scroll.scrollHeight;
         position();if(atBottom)remember(true);
       }
     }
     function changeTail(change,follow=true){
       const atBottom=follow&&nearBottom(),top=scroll.scrollTop,saved=anchor();
-      change();
+      change();reserveTail();
       if(atBottom)scroll.scrollTop=scroll.scrollHeight;else restoreAnchor(saved,top);
       position();remember(true);
     }
@@ -875,7 +910,7 @@
     function modeMessage(text){if(!text&&document.activeElement===modeInfo&&opened)scroll.focus({preventScroll:true});modeInfo.title=text;modeInfo.setAttribute('aria-label',text);paintStatus();}
     function resetReplyMotion(){lastReplyPoll=null;motion?.stop();}
     function stop(keepFollow=false){resetReplyMotion();clearReferenceFlash();referenceJump=null;clearTimeout(timer);clearTimeout(jumpTimer);timer=jumpTimer=0;sessionReloadAttempted=false;endTemporary();if(controller)controller.abort();controller=null;generation++;busy=holding=false;cancelEarlier();if(!keepFollow)followPending=false;}
-    function clear({keepSubmissions=false}={}){hideSelection();closeNotice();noticeState={text:'',label:''};endTemporary();tablePositions.clear();toolGroups=[];toolGroupFor.clear();stepView?.reset();if(!keepSubmissions)clearSubmissions();lastPosition=null;clearTimeout(jumpTimer);jumpTimer=0;preview?.close();preview?.resetInline();events.clear();keepReaderFocus(eventsEl);eventsEl.replaceChildren();motion?.stopReply();liveRow=null;liveSample=null;seenLiveText=revealedLiveText='';before=after=invalidCursor=null;hasOlder=false;newCount=0;mode='';modeMessage('');paused=false;followPending=false;retainedBytes=0;earlier.hidden=true;retry.hidden=true;empty.hidden=false;empty.textContent='Loading conversation…';position();}
+    function clear({keepSubmissions=false}={}){hideSelection();closeNotice();noticeState={text:'',label:''};endTemporary();tablePositions.clear();toolGroups=[];toolGroupFor.clear();stepView?.reset();if(!keepSubmissions)clearSubmissions();lastPosition=null;clearTimeout(jumpTimer);jumpTimer=0;preview?.close();preview?.resetInline();events.clear();keepReaderFocus(eventsEl);eventsEl.replaceChildren();motion?.stopReply();liveRow=null;liveSample=null;heldTail=null;tailRoom.hidden=true;seenLiveText=revealedLiveText='';before=after=invalidCursor=null;hasOlder=false;newCount=0;mode='';modeMessage('');paused=false;followPending=false;retainedBytes=0;earlier.hidden=true;retry.hidden=true;empty.hidden=false;empty.textContent='Loading conversation…';position();}
     const tableKey=(article,index)=>JSON.stringify([article.dataset.eventId,index]);
     function saveTables(){
       if(tableMutating)return;
@@ -1611,6 +1646,7 @@
         for(const {article,prefix} of arrivingReplies)motion?.revealReply(article.querySelector('.conversation-text'),prefix);
         for(const article of arrivingMail)motion?.revealMail(article);
         empty.hidden=events.size>0||submissions.length>0||Boolean(liveRow);empty.textContent='No conversation messages in this portion yet.';
+        reserveTail();
         if(direction==='initial'||direction==='newer'&&atBottom){
           if(!motion?.keepReplyInView(oldEventsHeight))scroll.scrollTop=scroll.scrollHeight;
         }
@@ -1675,7 +1711,7 @@
       for(const heading of panel.querySelectorAll('.conversation-speaker'))root.OrreryConversationSpeaker?.paint(heading,
         {name:agent,model:heading.dataset.recordedModel,harness:heading.dataset.harness,context:current,renderAvatar,configureAgentButton});
       if(screen.classList.contains('split-cell')&&!screen.classList.contains('focused'))motion?.finishRecorded();
-      if(name===agent&&key===contextKey){paintActivity(current);paintLiveText(current);return;}
+      if(name===agent&&key===contextKey){paintTail(current);return;}
       readContext(current);
     }
     function readContext(current,op=null){
@@ -1843,7 +1879,9 @@
     listen(document,'oc:stage-agent',context);
     listen(document,'oc:focus-agent',context);
     listen(document,'oc:agents',context);
-    listen(document,'oc:reader-activity',()=>{if(opened&&presented){const current=getContext()||{};paintActivity(current);paintLiveText(current);}});
+    listen(document,'oc:reader-activity',()=>{if(opened&&presented)paintTail(getContext()||{});});
+    // A click may fold something on purpose; do not hold the room it frees.
+    listen(scroll,'click',()=>{heldTail=null;},true);
     // A hidden tab keeps no held poll: end one that is waiting, so its
     // browser connection and the server's slot are returned at once.
     listen(document,'oc:reader-connection',resetReplyMotion);
