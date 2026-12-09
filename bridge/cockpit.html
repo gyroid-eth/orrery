@@ -10819,7 +10819,12 @@ function renderRoster(){
   }
   if(detailAnchor)showAgentDetail(detailAnchor);
   if(rosterGrouping==='machine')paintPinnedBoundary();
-  document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:liveRosterAgents}}));
+  // In machine grouping the final peer pass uses only live rows. Keep it if
+  // Select or an in-flight action added rows to the first pass.
+  const peerRosterCurrent=rosterGrouping==='team'||agents.length===liveRosterAgents.length;
+  document.dispatchEvent(new CustomEvent('oc:agents',{
+    detail:{agents:liveRosterAgents,crewCountsCurrent:true,peerRosterCurrent},
+  }));
   if(paletteOverlay.classList.contains('on'))renderPalette();
 }
 async function loadFinishedSelectAgents(){
@@ -12866,15 +12871,17 @@ function syncPeerPreviewAttr(){
   }
 }
 syncPeerPreviewAttr();
-function syncPeerAgentsRoster(localList){
+function syncPeerAgentsRoster(localList,{rosterCurrent=false}={}){
   syncPeerPreviewAttr();
   syncLocalMachineColorVars();
-  if(rosterGrouping==='team')reorderRoster(currentAgents);
-  else if(peerAgentsRenderer){
-    renderPeerRoster(Array.isArray(localList)?localList:currentAgents);
-    paintPinnedBoundary();
-    syncRemoteRosterSelection();
-    rosterEditor.reposition();
+  if(!rosterCurrent){
+    if(rosterGrouping==='team')reorderRoster(currentAgents);
+    else if(peerAgentsRenderer){
+      renderPeerRoster(Array.isArray(localList)?localList:currentAgents);
+      paintPinnedBoundary();
+      syncRemoteRosterSelection();
+      rosterEditor.reposition();
+    }
   }
   if(rosterSelectMode&&bulkSelectedPeers.size){
     for(const key of [...bulkSelectedPeers.keys()]){
@@ -12982,8 +12989,8 @@ document.addEventListener('oc:agents',event=>{
   const incoming=event&&event.detail&&Array.isArray(event.detail.agents)
     ?event.detail.agents:null;
   peerObservedAgents=incoming;
-  if(incoming)renderCrewCounts(incoming);
-  syncPeerAgentsRoster(incoming||currentAgents);
+  if(incoming&&!event.detail.crewCountsCurrent)renderCrewCounts(incoming);
+  syncPeerAgentsRoster(incoming||currentAgents,{rosterCurrent:event?.detail?.peerRosterCurrent});
 });
 document.addEventListener('oc:peer-preview-changed',()=>{
   if(!peerAutoEnabling)peerAutoEnabled=false;
