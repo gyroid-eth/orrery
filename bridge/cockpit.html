@@ -1759,7 +1759,6 @@
   @keyframes spin{to{transform:rotate(360deg)}}
   @keyframes breathe{0%,100%{opacity:1}50%{opacity:.4}}
   html.page-hidden *,html.page-hidden *::before,html.page-hidden *::after,
-  html.page-unfocused *,html.page-unfocused *::before,html.page-unfocused *::after,
   html.page-typing *,html.page-typing *::before,html.page-typing *::after{animation-play-state:paused !important}
   @keyframes bulkarm{0%,100%{box-shadow:0 0 0 0 rgb(var(--theme-accent-rgb) / .08)}50%{box-shadow:0 0 0 4px rgb(var(--theme-accent-rgb) / .18)}}
   /* ── pane windows: a session out of the cockpit ── */
@@ -17327,13 +17326,9 @@ function kickPolls(){
   graphPoll.kick().then(agentsPoll.kick); // lineage ready before first roster paint
   mailPoll.kick();mailStallPoll.kick();peerSnapshotPoll?.kick();backendUpdatePoll?.kick();
 }
-/* A hidden or unfocused window paints nothing the user is actively looking at,
-   yet its infinite animations still cost style/compositor work on every frame:
-   `page-hidden` and `page-unfocused` (see the stylesheet) pause CSS animations,
-   and non-CSS Web Animations are paused/resumed in lockstep. */
+/* Pause CSS and non-CSS Web Animations when the page is hidden.
+   The window can still be visible after it loses focus. */
 const pausedPageWebAnims=new Set();
-let pageWindowFocused=typeof document.hasFocus==='function'?document.hasFocus():true;
-let pageMotionPaused=false;
 let pageTypingTimer=0;
 const PAGE_TYPING_MS=1000;
 // Pause CSS animations until the composer has been idle for a second.
@@ -17366,31 +17361,14 @@ function syncPageWebAnimations(pause){
     pausedPageWebAnims.clear();
   }
 }
-function syncPageHidden(focusedOverride){
-  if(typeof focusedOverride==='boolean')pageWindowFocused=focusedOverride;
-  else if(typeof document.hasFocus==='function')pageWindowFocused=document.hasFocus();
+function syncPageHidden(){
   const hidden=!!document.hidden;
-  const unfocused=!hidden&&!pageWindowFocused;
   document.documentElement.classList.toggle('page-hidden',hidden);
-  document.documentElement.classList.toggle('page-unfocused',unfocused);
-  const nextPaused=hidden||unfocused;
-  if(nextPaused!==pageMotionPaused){
-    pageMotionPaused=nextPaused;
-    syncPageWebAnimations(nextPaused);
-  }else if(nextPaused){
-    syncPageWebAnimations(true);
-  }
+  syncPageWebAnimations(hidden);
 }
 document.addEventListener('visibilitychange',()=>{syncPageHidden();if(!document.hidden)kickPolls();});
 if(typeof window!=='undefined'&&typeof window.addEventListener==='function'){
-  window.addEventListener('blur',()=>syncPageHidden(false));
-  window.addEventListener('focus',()=>syncPageHidden(true));
-  window.addEventListener('pageshow',()=>syncPageHidden());
-}
-if(typeof document.addEventListener==='function'){
-  const resumeOnUserInput=()=>{if(pageMotionPaused&&!document.hidden)syncPageHidden(true);};
-  document.addEventListener('pointerdown',resumeOnUserInput,{capture:true,passive:true});
-  document.addEventListener('keydown',resumeOnUserInput,{capture:true,passive:true});
+  window.addEventListener('pageshow',syncPageHidden);
 }
 syncPageHidden();
 kickPolls();
