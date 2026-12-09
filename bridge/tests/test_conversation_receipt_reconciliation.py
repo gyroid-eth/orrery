@@ -103,7 +103,7 @@ const context = vm.createContext({
   },
   start, humanBubble: noop, addSubmissionAttachments: noop, showBroadcast: noop,
   showRecordedBroadcast: noop, updateReferenceCards: noop, paintSubmissionExpansion: noop,
-  referenceCard: () => new Element(), changeTail: paint => paint(),
+  referenceCard: () => new Element(), changeTail: paint => paint(), reserveTail: () => {},
   submissionUrls: new Map(), broadcasted: new Map(), motion: null,
   timeline, eventsEl: timeline, events: new Map(), byteSize: event => event.text.length,
   earlier: new Element(), retry: new Element(), empty: new Element(),
