@@ -27,9 +27,9 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 if __package__:
-    from .browser_startup import find_chrome
+    from .browser_startup import chrome_command, find_chrome
 else:
-    from browser_startup import find_chrome
+    from browser_startup import chrome_command, find_chrome
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -164,9 +164,8 @@ def _run_browser_fixture(fixture: Path, chrome: str | None = None) -> dict[str, 
     cdp_port = _free_port()
     profile = tempfile.mkdtemp(prefix="orrery-theme-cdp-")
     process = subprocess.Popen(
-        [executable, "--headless=new", "--use-mock-keychain", "--password-store=basic", "--no-sandbox", "--single-process", "--disable-gpu",
-         f"--remote-debugging-port={cdp_port}", "--window-size=1600,1000",
-         f"--user-data-dir={profile}", "about:blank"],
+        chrome_command(executable, profile, cdp_port, window_size="1600,1000",
+                       extra_flags=("--no-sandbox", "--single-process", "--disable-gpu")),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )

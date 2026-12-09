@@ -74,7 +74,6 @@ def find_chrome() -> str | None:
             home / "Applications" / testing,
             *sorted(cache.glob(f"chromium-*/chrome-mac*/{testing}"), reverse=True),
             *sorted(cache.glob("chromium-*/chrome-mac*/Chromium.app/Contents/MacOS/Chromium"), reverse=True),
-            *sorted(cache.glob("chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell"), reverse=True),
             Path("/Applications/Chromium.app/Contents/MacOS/Chromium"),
         ]
         names = ("chromium", "chromium-browser")

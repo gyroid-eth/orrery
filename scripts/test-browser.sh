@@ -172,7 +172,7 @@ find_browser() {
             die "browser executable override is not executable"
         fi
     done
-    python3 "$CDP_HELPER" find-chrome || die "no Chrome/Chromium found; set ORRERY_TEST_BROWSER_BIN"
+    python3 "$CDP_HELPER" find-chrome || die "no Chrome for Testing or Chromium found; install one (npx playwright install chromium) or set ORRERY_TEST_BROWSER_BIN"
 }
 
 stop_browser() {
