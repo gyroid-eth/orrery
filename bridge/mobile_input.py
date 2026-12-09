@@ -28,7 +28,10 @@ RECEIPT_OPERATIONS=frozenset({'commit','cancel','status'})
 APPROVAL_KINDS = ('permission', 'command', 'mcp')
 MAX_TEXT_BYTES=4096
 KEYS={'up':'Up','down':'Down','left':'Left','right':'Right','enter':'Enter','esc':'Escape',
-      'tab':'Tab','backspace':'BSpace','ctrl-c':'C-c'}
+      'tab':'Tab','backspace':'BSpace','ctrl-c':'C-c','pageup':'PPage','pagedown':'NPage'}
+# A remote viewer's wheel: what it becomes depends on the pane's live modes.
+WHEEL_KEYS=('wheelup','wheeldown')
+WHEEL_STEPS=3
 KEY_BURST_LIMIT=60
 KEY_BURST_SECONDS=5
 KEY_ERRORS=frozenset({'input_key_invalid','input_key_rate_limited','input_busy','input_disabled',
@@ -55,8 +58,23 @@ class InputRefused(ValueError):pass
 def _matches(pattern,value):return isinstance(value,str) and pattern.fullmatch(value) is not None
 
 def valid_key(value):
-    return isinstance(value,str) and (value in KEYS or
+    return isinstance(value,str) and (value in KEYS or value in WHEEL_KEYS or
         len(value)==1 and unicodedata.category(value) not in {'Cc','Cf','Cs','Zl','Zp'})
+
+async def wheel_command(bridge,pane_id,key):
+    """Send wheel reports only while the pane has mouse tracking enabled."""
+    result=await bridge.send_command(['display-message','-p','-t',pane_id,
+        '#{mouse_any_flag}\t#{mouse_sgr_flag}\t#{pane_width}\t#{pane_height}'],
+        wait=True,timeout=3)
+    if result is None or not result.ok or not result.lines:return None
+    fields=result.lines[0].split('\t')
+    if len(fields)!=4 or fields[0]!='1' or not fields[2].isdigit() or not fields[3].isdigit():return None
+    _,sgr,width,height=fields
+    button=64 if key=='wheelup' else 65
+    x,y=max(1,int(width)//2),max(1,int(height)//2)
+    report=(f'\x1b[<{button};{x};{y}M'.encode('ascii') if sgr=='1' else
+            b'\x1b[M'+bytes((32+button,32+min(x,95),32+min(y,95))))
+    return ['send-keys','-t',pane_id,'-H']+[f'{byte:02x}' for byte in report*WHEEL_STEPS]
 
 def encode_json(value):
     try:data=json.dumps(value,separators=(',',':'),ensure_ascii=False,allow_nan=False).encode('utf-8')
@@ -211,8 +229,12 @@ async def confirmed_key(bridge,pane_id,key,*,admission,valid,claim,deadline=None
     try:
         if not isinstance(pane_id,str) or not re.fullmatch(r'%[0-9]+',pane_id):return 'refused'
         if deadline<=time.monotonic() or deadline>time.monotonic()+5.01 or not valid():return 'refused'
-        command=['send-keys','-t',pane_id]
-        command += [name] if name else ['-l','--',key]
+        if key in WHEEL_KEYS:
+            command=await wheel_command(bridge,pane_id,key)
+            if command is None:return 'refused'
+        else:
+            command=['send-keys','-t',pane_id]
+            command += [name] if name else ['-l','--',key]
         incarnation=bridge._incarnation
         async with _deadline(deadline):
             async with bridge._write_lock:
@@ -412,7 +434,9 @@ class PaneResolver:
 class InputCoordinator:
     """One reader/owner scoped, bounded, memory-only pane/confirmation authority."""
     def __init__(self,resolver,get_bridge,*,enabled=False,clock=time.monotonic,image_workspace=None,
-                 approval_for=None, session_controls=None):
+                 approval_for=None, session_controls=None, viewport=None):
+        # viewport(bridge, pane_id, cols, rows, holder) -> alternate screen?
+        self.viewport=viewport
         self.resolver=resolver;self.get_bridge=get_bridge;self.enabled=enabled;self.clock=clock
         self.image_workspace=image_workspace
         self.approval_for=approval_for
@@ -482,7 +506,8 @@ class InputCoordinator:
 
     async def request(self,operation,payload, *, expanded_preview=False, preview_lines=None, preview_bytes=None,
                       attachment_label=None, session_capability=False, session_resume_capability=False,
-                      managed_send=False, permission_batch=False, steer_capability=False):
+                      managed_send=False, permission_batch=False, steer_capability=False,
+                      viewport_capability=False):
         fields={'capability':set(),'targets':{'name'},'preview':{'choice'},'prepare':{'choice','revision','text'},
                 'commit':{'intent','confirmation'},'cancel':{'intent'},'status':{'intent'},
                 'image':{'choice','revision','image'},'file':{'choice','revision','file'},
@@ -508,7 +533,7 @@ class InputCoordinator:
                 raise InputRefused('input_target_invalid')
         common={'contract','owner','reader_epoch'}|({'epoch'} if operation!='capability' else set())
         required=common|fields[operation] if operation in fields else set()
-        optional={'offset','snapshot','lines','bytes'} if operation=='preview' else set()
+        optional={'offset','snapshot','lines','bytes','cols','rows'} if operation=='preview' else set()
         if (operation not in fields or not isinstance(payload,dict) or not required<=set(payload)
                 or not set(payload)<=required|optional
                 or payload.get('contract')!=CONTRACT or not _matches(EPOCH,payload.get('reader_epoch'))):raise InputRefused('input_request_invalid')
@@ -527,6 +552,14 @@ class InputCoordinator:
                                    or requested_snapshot is not None
                                    and not _matches(SNAPSHOT,requested_snapshot))):
                 raise InputRefused('input_request_invalid')
+        sized=operation=='preview' and ('cols' in payload or 'rows' in payload)
+        if sized and (self.viewport is None or paging
+                      or type(payload.get('cols')) is not int or not 20<=payload['cols']<=500
+                      or type(payload.get('rows')) is not int or not 5<=payload['rows']<=200):
+            raise InputRefused('input_request_invalid')
+        # A viewer that pages scrollback needs two screens per poll, not the
+        # whole tail; a wider window must not make each poll heavier.
+        if sized:max_lines=min(max_lines,2*payload['rows'])
         owner=payload.get('owner')
         if (not isinstance(owner,str) or not 1<=len(owner)<=254 or not owner.isascii()
                 or any(ord(c)<=32 or ord(c)>=127 for c in owner)):raise InputRefused('input_request_invalid')
@@ -535,6 +568,7 @@ class InputCoordinator:
             features={'session_controls':True} if session_capability and self.session_controls is not None else {}
             if features and session_resume_capability:features['session_resume']=True
             if steer_capability:features['steer']=True
+            if viewport_capability and self.viewport is not None:features['viewport']=True
             return self._reply(api=34 if self.fresh else 31,enabled=self.enabled,
                 supported='fresh-managed-pane' if self.fresh else 'legacy-managed-pane',ack='tmux-command-accepted',**features)
         if payload['epoch']!=self.epoch:raise InputRefused('input_epoch_changed')
@@ -674,12 +708,19 @@ class InputCoordinator:
             preview_key=(id(row['bridge']),row['incarnation'],row['pane_id'])
             if operation=='preview' and preview_key in self.previews:raise InputRefused('preview_busy')
             if row['proof'] is None and sum(v['proof'] is not None for v in self.choices.values())>=16:raise InputRefused('input_capacity')
-            deadline=time.monotonic()+3
             if operation=='preview':self.previews.add(preview_key)
             try:
+                alternate=(await self.viewport(row['bridge'],row['pane_id'],payload['cols'],payload['rows'],key)
+                           if sized else None)
+                deadline=time.monotonic()+3
                 proof=await self._read(row,deadline)
+                previous=row['proof']
+                if sized and previous is not None:
+                    # A viewer that sends its size changes the grid itself;
+                    # the pane, its process and the session must still match.
+                    previous=dict(previous,height=proof['height'],width=proof['width'])
                 if (not self.enabled or self.clock()>=row['expires'] or self.choices.get(key) is not row
-                        or row['proof'] is not None and row['proof']!=proof):raise InputRefused('input_target_changed')
+                        or previous is not None and previous!=proof):raise InputRefused('input_target_changed')
                 target=dict(row['target'],revision=revision(proof))
             except BaseException:
                 if operation=='preview':self.previews.discard(preview_key)
@@ -704,6 +745,7 @@ class InputCoordinator:
                         # Older relays validate the tail reply without new keys.
                         # A client that sends the limits in the body opts in.
                         if want_history:fields_['history']=bool((history_size or 0)>0)
+                        if sized:fields_['alternate']=bool(alternate)
                         value=self._reply(**fields_)
                         row['question']=None
                         if self.approval_for and (question_candidate(text) or dsh_approval_candidate(text)):
@@ -998,6 +1040,9 @@ def install_routes(app,coordinator):
         if steer_capability and (operation not in {'capability','prepare','commit','status','cancel'}
                                  or steer_capability != ['1']):
             return reply({'error':'input_request_denied'},403)
+        viewport_capability=request.headers.getall('X-ORRERY-Mobile-Viewport',[])
+        if viewport_capability and (operation!='capability' or viewport_capability!=['1']):
+            return reply({'error':'input_request_denied'},403)
         receipt = request.headers.getall(RECEIPT_HEADER, [])
         if receipt and (operation not in RECEIPT_OPERATIONS or receipt != ['1']):
             return reply({'error':'input_request_denied'},403)
@@ -1009,6 +1054,7 @@ def install_routes(app,coordinator):
             if session_resume:options['session_resume_capability']=True
             if managed_send:options['managed_send']=True
             if steer_capability:options['steer_capability']=True
+            if viewport_capability:options['viewport_capability']=True
             value=await coordinator.request(operation,payload,**options)
             if operation in RECEIPT_OPERATIONS and not receipt:
                 # Older relays validate an exact response schema. Preserve
