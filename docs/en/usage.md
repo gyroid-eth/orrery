@@ -97,7 +97,7 @@ The roster fetches ORRERY Telemetry `/api/agents` every 3 seconds and shows runn
 
 How to read a tile (from the top):
 
-- The scientist portrait and name (on hover, a copy icon appears to the right of the name and a pin icon at the top right)
+- The scientist portrait and name (on hover, a copy icon appears to the right of the name and a pin icon at the top right). An agent without a portrait image shows the initials of the first two words of its name (CamelCase names are split into words)
 - The engine (`claude` / `codex` / `gemini`, etc.), `model · context window`, and role. When there is no role, the tail of the cwd that distinguishes it from other agents is shown
 - The `CTX` bar and %: the agent's **context usage**. The color changes above 65%
 - A state symbol and description: `◇` working, `⏎` waiting for approval, `?` waiting for an answer, `·` idle. The description is the task if it is specific, otherwise the pane title, otherwise `Needs description`. When the task changes, `updated Nm ago` is added

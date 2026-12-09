@@ -97,7 +97,7 @@ Roster は ORRERY Telemetry `/api/agents` を3秒間隔で取得し、稼働中�
 
 tile の読み方（上から）:
 
-- scientist portrait と名前（右端に pin icon。その左に role の編集、hover の copy はさらに左）
+- scientist portrait と名前（右端に pin icon。その左に role の編集、hover の copy はさらに左）。顔画像が無い agent は、名前の先頭 2 語の頭文字を出す（CamelCase の名前も語に分ける）
 - engine（`claude` / `codex` / `gemini` など）、`model · context window`、role。role が無いときは、他の agent と見分けられる cwd の末尾を出す
 - `CTX` の棒と %: その agent の **context の使用率**。65% を超えると色が変わる
 - 状態の記号と説明文: `◇` 作業中、`⏎` 承認待ち、`?` 質問待ち、`·` 待機。説明文は task が具体的ならそれ、無ければ pane title、どちらも無ければ `Needs description`。task が変わると `updated Nm ago` が付く
