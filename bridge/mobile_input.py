@@ -25,6 +25,8 @@ from terminal_display import clean_terminal_text, mask_terminal_text, terminal_d
 CONTRACT='orrery-mobile-pane-v1'
 RECEIPT_HEADER='X-ORRERY-Mobile-Receipt'
 RECEIPT_OPERATIONS=frozenset({'commit','cancel','status'})
+# Leave half a second for the response on the relay's seven-second connection.
+COMMIT_TIMEOUT=6.5
 APPROVAL_KINDS = ('permission', 'command', 'mcp')
 MAX_TEXT_BYTES=4096
 KEYS={'up':'Up','down':'Down','left':'Left','right':'Right','enter':'Enter','esc':'Escape',
@@ -434,13 +436,14 @@ class PaneResolver:
 class InputCoordinator:
     """One reader/owner scoped, bounded, memory-only pane/confirmation authority."""
     def __init__(self,resolver,get_bridge,*,enabled=False,clock=time.monotonic,image_workspace=None,
-                 approval_for=None, session_controls=None, viewport=None):
+                 approval_for=None, session_controls=None, viewport=None, audit=None):
         # viewport(bridge, pane_id, cols, rows, holder) -> alternate screen?
         self.viewport=viewport
         self.resolver=resolver;self.get_bridge=get_bridge;self.enabled=enabled;self.clock=clock
         self.image_workspace=image_workspace
         self.approval_for=approval_for
         self.session_controls=session_controls
+        self.audit=audit
         self.fresh=getattr(resolver,'fresh',False)
         self.epoch=secrets.token_hex(16);self.choices={};self.intents={};self.busy=set();self.rates={};self.previews=set()
 
@@ -925,9 +928,20 @@ class InputCoordinator:
         if operation=='status':return self._public(row)
         if not _matches(REVISION,payload['confirmation']) or not secrets.compare_digest(payload['confirmation'],row['confirmation']):raise InputRefused('input_confirmation_invalid')
         if row['state']!='prepared':return self._public(row)
-        if not self.enabled:self._finish(row,'refused','input_disabled');return self._public(row)
-        descriptor=row['descriptor'];key=(id(descriptor['bridge']),descriptor['incarnation'],descriptor['pane_id'])
-        if key in self.busy:self._finish(row,'refused','input_busy');return self._public(row)
+        descriptor=row['descriptor']
+        mode=row.get('mode')
+        question=row.get('question')
+        def finish_commit(state, reason=None):
+            self._finish(row,state,reason)
+            if self.audit is not None and question is None:
+                self.audit('steer-prompt' if mode=='steer' else 'submit-prompt',descriptor['name'],state,reason)
+        if not self.enabled:
+            finish_commit('refused','input_disabled')
+            return self._public(row)
+        key=(id(descriptor['bridge']),descriptor['incarnation'],descriptor['pane_id'])
+        if key in self.busy:
+            finish_commit('refused','input_busy')
+            return self._public(row)
         self.busy.add(key);row['state']='pending';claimed=False
         def valid():return self.enabled and not row['cancelled'] and self.clock()<row['expires'] and row['state'] in {'pending','dispatching'}
         def claim():
@@ -937,11 +951,16 @@ class InputCoordinator:
             if len(times)>=6:return False
             claimed=True;self.rates[key]=times+[self.clock()];row['state']='dispatching';return True
         diagnostics={}
+        now=time.monotonic()
+        remaining=max(0,row['expires']-self.clock())
+        paste_deadline=now+min(5,remaining)
+        plain=question is None and mode is None
         try:
-            bridge=await self._bridge(descriptor)
+            async with (asyncio.timeout_at(paste_deadline) if plain else contextlib.nullcontext()):
+                bridge=await self._bridge(descriptor)
             if bridge is not descriptor['bridge'] or not valid():
                 outcome='refused';diagnostics['reason']='input_target_changed'
-            elif question:=row.get('question'):
+            elif question:
                 async def check():
                     return valid() and await self._read(descriptor,time.monotonic()+3)==descriptor['proof']
                 proof=None
@@ -957,19 +976,25 @@ class InputCoordinator:
                     if proof is not None:proof.close()
                 outcome={'sent':'accepted','unknown':'unknown'}.get(answer['state'],'refused')
             else:
+                if plain:
+                    options = dict(deadline=paste_deadline,
+                                   submit_deadline=now + min(COMMIT_TIMEOUT, remaining))
+                else:
+                    options = dict(deadline=time.monotonic() + min(5, max(0, row['expires'] - self.clock())),
+                                   mode=mode)
                 outcome=await bridge.send_confirmed_input(descriptor['pane_id'],row['text'],
                     admission=lambda deadline:self.resolver.admission(descriptor,deadline),valid=valid,claim=claim,
-                    deadline=time.monotonic()+min(5,max(0,row['expires']-self.clock())),
-                    diagnostics=diagnostics,**({'mode': 'steer'} if row.get('mode') == 'steer' else {}))
+                    diagnostics=diagnostics,**options)
             # Claiming the intent reserves one attempt. The sender can still
             # verify a refusal before dispatching any keys.
             if outcome not in {'accepted','refused','drafted','unknown'}:
                 outcome='unknown'
-            reason=diagnostics.get('reason') or 'terminal-unavailable'
-            self._finish(row,outcome,None if outcome=='accepted' else reason)
+            reason=None if outcome=='accepted' else diagnostics.get('reason') or 'terminal-unavailable'
         except (Exception,asyncio.CancelledError):
-            self._finish(row,'unknown' if claimed else 'refused','terminal-unavailable')
+            outcome='unknown' if claimed else 'refused'
+            reason='terminal-unavailable'
         finally:row['text']=None;row['descriptor']=None;self.busy.discard(key)
+        finish_commit(outcome,reason)
         return self._public(row)
 
 def install_routes(app,coordinator):

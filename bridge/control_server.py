@@ -2060,7 +2060,7 @@ class TmuxControlBridge:
 
     async def _composer_effect(self, pane_id: str, text: str | None, *, proof,
                                deadline=None, mobile_admission=None, valid=None, claim=None,
-                               diagnostics=None, mode=None) -> str:
+                               diagnostics=None, mode=None, renew_deadline=None) -> str:
         import pane_submission as submission
 
         wrote = paste_acknowledged = enter_attempted = False
@@ -2331,7 +2331,7 @@ class TmuxControlBridge:
         async def authorized():
             check_stream()
             if mobile_admission is not None:
-                async with mobile_admission():
+                async with mobile_admission(deadline):
                     check_stream()
                     yield
                 return
@@ -2496,6 +2496,8 @@ class TmuxControlBridge:
                         await begin_steer_effect(paste, generation, current, '')
                     else:
                         await begin_command(paste)
+                        if renew_deadline is not None:
+                            deadline = renew_deadline()
                 # The target admission covers the write. Wait for its ACK
                 # after releasing admission, with the pane still serialized.
                 result = await complete_command()
@@ -2585,6 +2587,8 @@ class TmuxControlBridge:
                                             and (before.has_output_generation or prior_view.has_output_generation)):
                                         return outcome('unknown', 'completion-generation-unavailable')
                                     if confirmed and time.monotonic() < deadline:
+                                        if renew_deadline is not None:
+                                            deadline = renew_deadline()
                                         problem = None
                                         # The frame was stable up to this revision, even if the
                                         # screen redrew while an earlier read was discarded.
@@ -2802,19 +2806,21 @@ class TmuxControlBridge:
         raise InputRefused('preview_unavailable')
 
     async def send_confirmed_input(self, pane_id: str, text: str, *, admission,
-                                   valid, claim, deadline=None, mode=None, diagnostics=None) -> str:
+                                   valid, claim, deadline=None, submit_deadline=None, mode=None,
+                                   diagnostics=None) -> str:
         """Submit a reviewed phone intent through the shared pane composer."""
-        from mobile_input import InputRefused, _deadline, _held_admission, validate_text
+        from mobile_input import COMMIT_TIMEOUT, InputRefused, _held_admission, validate_text
+        from pane_submission import TIMEOUT
 
         now = time.monotonic()
-        deadline = now + 5 if deadline is None else deadline
+        deadline = now + TIMEOUT if deadline is None else deadline
         incarnation = self._incarnation
 
         def current():
             return self._incarnation == incarnation and valid()
 
         @contextlib.asynccontextmanager
-        async def authorize():
+        async def authorize(deadline):
             try:
                 async with _held_admission(admission, deadline) as observed:
                     if (not isinstance(observed, dict) or observed.get('session') != self.config.session
@@ -2824,20 +2830,30 @@ class TmuxControlBridge:
             except InputRefused as exc:
                 raise TargetRefused('input_target_changed') from exc
 
+        def renew_deadline():
+            # Give the editor and the guarded Enter their own time, with room
+            # for the result to travel back through the seven-second relay.
+            renewed = min(time.monotonic() + TIMEOUT, submit_deadline)
+            timeout.reschedule(renewed)
+            return renewed
+
         if diagnostics is None:
             diagnostics = {}
         try:
             validate_text(text, allow_newline=mode!='steer')
-            if not now < deadline <= now + 5.01 or not current():
+            if (not now < deadline <= now + TIMEOUT + .01 or not current()
+                    or (submit_deadline is not None and (
+                        mode is not None or not deadline <= submit_deadline <= now + COMMIT_TIMEOUT))):
                 diagnostics['reason'] = 'input_target_changed'
                 return 'refused'
-            async with _deadline(deadline):
+            async with asyncio.timeout_at(deadline) as timeout:
                 outcome = await self._composer_effect(pane_id, text, proof=None, deadline=deadline,
-                    mobile_admission=authorize, valid=current, claim=claim, mode=mode, diagnostics=diagnostics)
+                    mobile_admission=authorize, valid=current, claim=claim, mode=mode, diagnostics=diagnostics,
+                    renew_deadline=renew_deadline if submit_deadline is not None else None)
         except InputRefused as error:
             diagnostics['reason'] = str(error)
             return 'unknown' if diagnostics.get('paste_attempted') else 'refused'
-        except asyncio.CancelledError:
+        except (TimeoutError, asyncio.CancelledError):
             diagnostics['reason'] = 'terminal-timed-out'
             return 'unknown' if diagnostics.get('paste_attempted') else 'refused'
         return 'refused' if outcome == 'paste-unavailable' else outcome
@@ -2861,7 +2877,7 @@ class TmuxControlBridge:
             return self._incarnation == incarnation and valid()
 
         @contextlib.asynccontextmanager
-        async def authorize():
+        async def authorize(deadline):
             nonlocal claimed
             try:
                 async with _held_admission(admission, deadline) as observed:

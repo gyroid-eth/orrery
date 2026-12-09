@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 from dataclasses import replace
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -201,6 +202,8 @@ def run_editor(harness, state, width, entered):
                 after = []
         else:
             draft = (prompt + text + hint).split('\n')
+            if state == 'slow-paste':
+                draft = [draft[0], *('  ' + row for row in draft[1:])]
             column = len(draft[-1]) - len(hint)
             if state == 'links':
                 linked = f'\x1b]8;;{LINK}\x1b\\{LINK}\x1b]8;;\x1b\\'
@@ -273,6 +276,8 @@ def run_editor(harness, state, width, entered):
                 return
             raw.extend(char)
         draft = raw[:-len(end)].decode()
+        if state == 'slow-paste':
+            time.sleep(5.25)
         if state == 'mobile' and harness == 'hermes':
             # Hermes may still be processing the paste when Enter is already
             # readable. Hold back its redraw and consume an early Enter.
@@ -359,6 +364,20 @@ async def test_hermes_rechecks_before_retrying_an_unsent_key(monkeypatch, change
 @pytest.mark.parametrize('harness', COMMANDS)
 async def test_mobile_input_and_shared_multiline_composer_in_private_tmux(monkeypatch, harness):
     await check_routes(monkeypatch, harness, 'mobile', 80, mobile=True)
+
+
+@pytest.mark.asyncio
+async def test_mobile_submits_once_when_the_editor_draws_the_paste_after_five_seconds(monkeypatch, capsys):
+    await check_routes(monkeypatch, 'claude', 'slow-paste', 100, mobile=True)
+    records = [
+        json.loads(line.removeprefix('[orrery action] '))
+        for line in capsys.readouterr().err.splitlines()
+        if line.startswith('[orrery action] ')
+    ]
+    record, = records
+    assert datetime.fromisoformat(record.pop('timestamp')).tzinfo == timezone.utc
+    assert record == dict(operation='submit-prompt', recipient='Fixture', status='accepted',
+                          confirmed=True, reason=None)
 
 
 @pytest.mark.asyncio
@@ -931,16 +950,23 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
                         scope['epoch'] = (await phone('capability'))['epoch']
                         targets = await phone('targets', name='Fixture')
                         choice = targets['targets'][0]['choice']
-                        for text in ('English input from the phone.', 'スマホから日本語を送ります。'):
+                        texts = ('English input from the phone.', 'スマホから日本語を送ります。')
+                        if state == 'slow-paste':
+                            texts = ('Check this image.\n\n@./.orrery-input-images/' + 'a' * 32 + '.png ',)
+                        for text in texts:
                             preview = await phone('preview', choice=choice)
                             prepared = await phone('prepare', choice=choice, revision=preview['target']['revision'], text=text)
                             receipt = dict(intent=prepared['intent'], confirmation=prepared['confirmation'])
-                            sent = await phone('commit', **receipt)
+                            async with asyncio.timeout(7):
+                                sent = await phone('commit', **receipt)
                             assert sent['state'] == 'accepted', (harness, sent)
                             assert await phone('commit', **receipt) == sent
                             seen.append(text)
                             assert [json.loads(line) for line in entered.read_text().splitlines()] == seen
                             assert (await get_view()).empty
+
+                        if state == 'slow-paste':
+                            return
 
                         # The phone keeps its one-line review contract. Exercise
                         # multiline through the same shared desktop compositor.
