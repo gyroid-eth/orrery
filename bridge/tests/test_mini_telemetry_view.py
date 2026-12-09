@@ -682,7 +682,7 @@ def test_telemetry_mode_filters_depth_before_physics_and_falls_back_gracefully()
         const afterSwitchState = sandbox.window.OrreryRail.telemetryState();
         const pendingAfterSwitch = pendingRaf.size;
 
-        // 1b) Local-only filtered Telemetry graph (depth=1 excludes RemoteHop2): skips mergePeerSnapshot & emits no machine metadata.
+        // 1b) Local-only filtered Telemetry graph (depth=1 excludes RemoteHop2): skips mergePeerSnapshot & keeps only this machine's metadata (its cloud).
         currentAgents = [
           {{ name: 'LocalCoord', running: true, act_state: 'work', program: 'claude-code', provider: 'anthropic' }},
           {{ name: 'LocalChild', parent_agent: 'LocalCoord', running: true, act_state: 'wait', program: 'codex-cli', provider: 'openai' }},
@@ -803,7 +803,7 @@ def test_telemetry_mode_filters_depth_before_physics_and_falls_back_gracefully()
 
     assert data["localFilteredTelemetry"]["mergeCountDelta"] == 0
     assert data["localFilteredTelemetry"]["nodeNames"] == ["LocalChild", "LocalCoord"]
-    assert all(m["machineId"] is None and m["machineName"] is None and m["isRemote"] is False for m in data["localFilteredTelemetry"]["buildMeta"])
+    assert all(m["machineId"] == "inst-a" and m["machineName"] == "node-a" and m["isRemote"] is False for m in data["localFilteredTelemetry"]["buildMeta"])
     assert data["remoteRestoredTelemetry"]["mergeCountDelta"] == 1
     assert data["remoteRestoredTelemetry"]["lastMerge"]["snapMachines"] == ["node-a", "node-b"]
     assert data["remoteRestoredTelemetry"]["nodeNames"] == ["LocalChild", "LocalCoord", "RemoteHop2@node-b"]

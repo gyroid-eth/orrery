@@ -3662,7 +3662,7 @@ function buildTelemetrySubgraph(core){
     }
     if(!hasRemoteAgents){
       return {
-        nodes:model.agents.map(agent=>toTelemetryNodeRecord(agent)),
+        nodes:localNodes,
         edges:localEdges,
         spawn:localSpawn,
         focusLabel:focusKey?(localFocus?.name||selectedFocus?.name||miniFocusName||''):'',
@@ -4429,6 +4429,37 @@ function retimeMiniWorkingRings(){
     ring.replaceWith(ring.cloneNode());
   }
 }
+// With one machine on screen the graph keeps its own layout, and gets the same
+// machine cloud and name that the multi-machine graph draws.
+function drawSoloMachineCloud(slot,defs,layout,dimensions){
+  if(!peerPreviewEnabled())return;
+  const fixture=peerFixture();
+  const raw=typeof fixture.peekSnapshot==='function'?fixture.peekSnapshot():fixture.visibleSnapshot();
+  if(!raw)return;
+  const peerGraph=mailEffects.peerGraph;
+  const machine=peerGraph.buildPeerGraphModel(raw,fixture).machines.find(m=>m&&m.isLocal);
+  const nodes=[...miniMotion.states].filter(([,state])=>!state.removing)
+    .map(([key,state])=>({key,x:state.baseX,y:state.baseY}));
+  if(!machine||!nodes.length)return;
+  const metrics={
+    portraitRadius:12*dimensions.nodeScale,nodeAbove:dimensions.nodeAbove,
+    captionTop:dimensions.captionTop,captionHeight:dimensions.captionHeight,
+    captionWidth:dimensions.captionWidth,
+  };
+  const cloud=peerGraph.computeMachineCloud(machine,nodes,'soft-hull',{metrics,hullPad:11});
+  peerGraph.placeCloudLabels([cloud],new Map(nodes.map(node=>[node.key,node])),[],{metrics,labelFontSize:9.5});
+  // This graph is not refitted around the name, so keep the name inside it.
+  const label=cloud.label;
+  if(label){
+    label.x=Math.max(4,Math.min(label.x,layout.width-label.width-4));
+    label.y=Math.max(4,Math.min(label.y,layout.height-label.height-4));
+  }
+  const cloudLayer=svgEl('g',{class:'orrery-peer-cloud-layer'});
+  drawPeerCloud(cloudLayer,cloud,null,defs,false);
+  const labelLayer=svgEl('g',{class:'orrery-peer-label-layer'});
+  drawPeerCloudLabel(labelLayer,cloud);
+  slot.append(cloudLayer,labelLayer);
+}
 function renderMini({recenter=false}={}){
   if(miniMode==='telemetry'){
     if(telemetryCoreAvailable()){
@@ -4482,6 +4513,7 @@ function renderMini({recenter=false}={}){
     :HIERARCHY_GRAPH_LABEL);
   const defs=svgEl('defs');
   miniSvg.appendChild(defs);
+  const soloCloud=miniSvg.appendChild(svgEl('g',{class:'orrery-solo-cloud'}));
   miniSvg.appendChild(svgEl('g',{class:'orrery-history-layer'}));
   const spawnLayer=drawSpawnEdges(miniSvg,layout,false);
   miniSvg.appendChild(svgEl('g',{class:'orrery-comm-layer'}));
@@ -4501,6 +4533,7 @@ function renderMini({recenter=false}={}){
   });
   pruneMiniRingPhases(miniRingPhases,visibleRings);
   miniSvg.appendChild(nodes);
+  drawSoloMachineCloud(soloCloud,defs,layout,dimensions);
   flights.forEach(flight=>miniSvg.appendChild(flight));
   miniMotion.spawnEdges=[...spawnLayer.querySelectorAll('.orrery-spawn-edge')];
   renderMailHistory();

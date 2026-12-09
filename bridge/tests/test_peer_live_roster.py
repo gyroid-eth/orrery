@@ -423,7 +423,7 @@ def test_demo_mode_uses_synthetic_samples_only_when_peer_unconfigured(unconfigur
         assert "Workstation" in machines and "Cluster" in machines
 
 
-def test_mini_graph_hierarchy_and_focus_hide_clouds_until_remote_agent_present():
+def test_mini_graph_hierarchy_and_focus_keep_the_local_cloud_without_remote_agents():
     if not NODE:
         pytest.skip("node is not installed")
     script = f"""
@@ -585,7 +585,7 @@ def test_mini_graph_hierarchy_and_focus_hide_clouds_until_remote_agent_present()
           nodes: miniSvg.querySelectorAll('.orrery-agent').map(el => el.dataset.agent).sort(),
         }});
 
-        // 1) Local-only snapshot (remote machine connected with 0 agents): 0 clouds in Hierarchy & Focus.
+        // 1) Local-only snapshot (remote machine connected with 0 agents): only this machine's cloud.
         PF.setLiveSnapshot({{
           configured: true, synthetic: false,
           machines: [
@@ -603,7 +603,7 @@ def test_mini_graph_hierarchy_and_focus_hide_clouds_until_remote_agent_present()
         document.dispatchEvent(new sandbox.CustomEvent('oc:mini-view', {{ detail: {{ mode: 'network', depth: 1, mailLinks: 'keep' }} }}));
         const localOnlyFocus = summarizeSvg();
 
-        // 2) Remote agent 2 hops away + isolated 3rd machine: 1-hop Focus hides clouds, 2-hop Focus & Hierarchy show only node-a & node-b.
+        // 2) Remote agent 2 hops away + isolated 3rd machine: 1-hop Focus shows only node-a, 2-hop Focus & Hierarchy show only node-a & node-b.
         PF.setLiveSnapshot({{
           configured: true, synthetic: false,
           machines: [
@@ -639,7 +639,7 @@ def test_mini_graph_hierarchy_and_focus_hide_clouds_until_remote_agent_present()
     for key in ("localOnlyHier", "localOnlyFocus", "filteredLocalFocus"):
         view = data[key]
         assert view["peerClass"] is False, (key, view)
-        assert view["clouds"] == [] and view["labels"] == [], (key, view)
+        assert view["clouds"] == ["node-a"] and view["labels"] == ["node-a"], (key, view)
         assert view["nodes"] == ["LocalChild", "LocalCoord"], (key, view)
     assert data["remoteFocus"]["peerClass"] is True
     assert set(data["remoteFocus"]["clouds"]) == {"node-a", "node-b"}
