@@ -4,8 +4,25 @@
   // These cues come from the terminal. The bridge checks the actual question.
   const LOCALIZED_QUESTION_HINTS=[' が入力を求めています','📋 提问 · 第 '];
   const CLOSED_DISMISS_MS=1800;
-  function mount({screen,getPane,getPanes,send,openTerminal,focusPrompt,closeDelayMs=CLOSED_DISMISS_MS}){
-    const rows=new Map();let sequence=0,painted=null;
+  function mount({screen,getPane,getPanes,send,openTerminal,focusPrompt,onWaitingChange,closeDelayMs=CLOSED_DISMISS_MS}){
+    const rows=new Map(),waits=new Map(),waitCounts=new Map();
+    let sequence=0,painted=null,waitingChangeQueued=false;
+    // A session can have several panes. An approval takes priority over a question.
+    function setWait(row,wait=null){
+      if(row.wait===wait)return;
+      const session=row.pane.session,counts=waitCounts.get(session)||{ask:0,question:0};
+      if(row.wait)counts[row.wait]--;
+      if(wait)counts[wait]++;
+      row.wait=wait;
+      const next=counts.ask?'ask':counts.question?'question':null;
+      if(next)waitCounts.set(session,counts);else waitCounts.delete(session);
+      if(next===(waits.get(session)||null))return;
+      if(next)waits.set(session,next);else waits.delete(session);
+      if(onWaitingChange&&!waitingChangeQueued){
+        waitingChangeQueued=true;
+        queueMicrotask(()=>{waitingChangeQueued=false;onWaitingChange();});
+      }
+    }
     const bar=document.createElement('section');bar.className='reader-approval';bar.hidden=true;bar.tabIndex=-1;
     bar.setAttribute('aria-label','Approval');
     const toggle=document.createElement('button');toggle.type='button';toggle.className='reader-approval-toggle';
@@ -68,7 +85,7 @@
     function active(){return getPane();}
     function record(p){
       let row=rows.get(p);
-      if(!row){row={pane:p,state:'none',open:false,seen:'',candidate:false,pending:null,dirty:false,data:{},timer:null,closeTimer:null};rows.set(p,row);}
+      if(!row){row={pane:p,state:'none',wait:null,open:false,seen:'',candidate:false,pending:null,dirty:false,data:{},timer:null,closeTimer:null};rows.set(p,row);}
       return row;
     }
     function clearCloseTimer(row){
@@ -177,6 +194,7 @@
       const failed=()=>{
         clearCloseTimer(row);
         row.pending=null;row.state=payload.type==='approval-answer'?'unknown':'unavailable';
+        setWait(row);
         row.data={...row.data,message:payload.type==='approval-answer'?'Outcome unknown — check terminal':'Pane unavailable'};
         dismissUnavailable(row);
         resolve?.('unknown');paint();
@@ -188,7 +206,9 @@
     function answer(row,choice,text,resolve){
       if(row.state!=='ready'||row.pending||active()!==row.pane){resolve?.('refused');return;}
       clearCloseTimer(row);
-      row.state='sending';paint();focusBar();
+      row.state='sending';
+      if(row.data.kind!=='question')setWait(row);
+      paint();focusBar();
       transmit(row,{type:'approval-answer',token:row.data.token,choice,operation:root.crypto.randomUUID(),
         ...(text===undefined?{}:{text})},resolve);
     }
@@ -235,7 +255,9 @@
       const p=[...getPanes()].find(p=>p.meta.paneId===message.paneId&&p.session===message.session);
       const row=p&&rows.get(p);
       if(!row||row.pending?.id!==message.requestId)return;
-      clearTimeout(row.timer);const resolve=row.pending.resolve;row.pending=null;
+      const {type,resolve}=row.pending;
+      const recheckQuestion=type==='approval-answer'&&message.state==='refused'&&row.data.kind==='question';
+      clearTimeout(row.timer);row.pending=null;
       const previous=row.state;
       if(message.state==='ready'&&message.token!==row.data.token){
         row.open=message.kind==='question'||message.kind==='permission';row.wantDefaultFocus=false;row.data={};
@@ -246,6 +268,10 @@
       if(row.state!=='closed')clearCloseTimer(row);
       if(['none','terminal','unavailable','changed'].includes(row.state))row.data={};
       row.data={...row.data,...message};
+      if(!recheckQuestion){
+        const hasMenu=row.state==='ready'||(row.state==='terminal'&&message.menu===true);
+        setWait(row,hasMenu?(message.kind==='question'?'question':'ask'):null);
+      }
       resolve?.(message.state==='sent'?'accepted':message.state==='unknown'?'unknown':'refused');
       if(row.state==='unknown'&&message.state==='none')row.data.message='Outcome unknown — check terminal';
       if(row.state==='none'){row.open=false;row.selection=new Set();}
@@ -263,16 +289,20 @@
       }else if(row.state==='closed'&&!row.closeTimer){
         row.closeTimer=setTimeout(()=>{if(row.state==='closed'){dismiss(row);paint();}},closeDelayMs);
       }
-      // Output may have arrived before the answer's ACK/response frame.
-      if(row.dirty||message.state==='changed'){row.dirty=false;row.seen='';observe(p);}
+      // Check the current screen before changing the wait after a refused question answer.
+      if(row.dirty||message.state==='changed'||recheckQuestion){row.dirty=false;observe(p,true);}
     }
-    function refresh(){
-      for(const [p,row] of rows)if(!p.host.isConnected){clearTimeout(row.timer);clearCloseTimer(row);row.pending?.resolve?.('unknown');rows.delete(p);}
-      paint();observe(active());
+    function forget(p){
+      const row=rows.get(p);
+      if(!row)return;
+      clearTimeout(row.timer);clearCloseTimer(row);row.pending?.resolve?.('unknown');
+      setWait(row);rows.delete(p);paint();
     }
+    function refresh(){paint();observe(active());}
     function disconnected(){
       for(const row of rows.values()){
         clearTimeout(row.timer);clearCloseTimer(row);row.pending?.resolve?.('unknown');row.pending=null;
+        setWait(row);
         if(row.state==='none'||row.state==='closed'){row.state='none';row.open=false;row.data={};row.selection=new Set();continue;}
         row.state=row.state==='sending'?'unknown':'unavailable';
         row.data={...row.data,message:row.state==='unknown'?'Outcome unknown — check terminal':'Pane unavailable'};
@@ -287,7 +317,7 @@
     });
     observer.observe(screen,{attributes:true,subtree:true,attributeFilter:['class','hidden']});
     for(const p of getPanes())observe(p);
-    return Object.freeze({observe,receive,refresh,disconnected,question,answerDraft});
+    return Object.freeze({observe,receive,forget,refresh,disconnected,question,answerDraft,waiting:()=>waits});
   }
   root.OrreryReaderApproval=Object.freeze({mount});
 })(window);

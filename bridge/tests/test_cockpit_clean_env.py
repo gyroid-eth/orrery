@@ -369,11 +369,14 @@ def run_cockpit(root, *, homes, config=None, inherited,
     shutil.copy2(bridge / "requirements.txt", venv / ".orrery-requirements")
 
     recorded = root / "backend-env.json"
+    recording = recorded.with_suffix(".tmp")
     (bridge / "orrery_backend.py").write_text(f'''
 import json, os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-json.dump(dict(os.environ), open({str(recorded)!r}, "w"))
+with open({str(recording)!r}, "w") as out:
+    json.dump(dict(os.environ), out)
+os.replace({str(recording)!r}, {str(recorded)!r})
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):

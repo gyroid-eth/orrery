@@ -20,7 +20,6 @@ import json
 import os
 import shutil
 import socket
-import socketserver
 import subprocess
 import tempfile
 import threading
@@ -414,10 +413,11 @@ class _MiniCDP:
 def browser_harness():
     if not CHROMIUM:
         pytest.skip("chromium binary not found")
-    http_port = _free_port()
     cdp_port = _free_port()
     handler = functools.partial(_QuietHandler, directory=str(BRIDGE))
-    httpd = socketserver.TCPServer(("127.0.0.1", http_port), handler)
+    # Chromium can open an idle connection while requesting assets on others.
+    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    http_port = httpd.server_port
     server_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     server_thread.start()
 

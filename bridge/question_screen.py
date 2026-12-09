@@ -881,7 +881,7 @@ def agy_approval_candidate(text):
         option = NUMBERED_ROW.fullmatch(row)
         if option is None:
             if row == AGY_APPROVAL_PROMPT:
-                return not wrapped
+                return next_number is not None and not wrapped
             if next_number is None or next_number == 1 or row.endswith(('?', '？')):
                 return False
             wrapped = True
