@@ -467,6 +467,39 @@
       const {reference,body}=referenceContent(detail.text,typeof detail.displayText==='string'?detail.displayText:detail.text);
       return {reference,preview:body.slice(0,1000)+(body.length>1000?'…':'')};
     }
+    function paintQueueAction(row,item){
+      const previous=row.querySelector('.conversation-queue-promote');
+      if(!item.queueAction||item!==submissions.at(-1)){
+        if(previous){keepReaderFocus(row);previous.remove();}
+        return;
+      }
+      if(previous)return;
+      const button=document.createElement('button');
+      button.type='button';button.hidden=true;
+      button.className='oc-btn oc-btn--quiet oc-btn--s conversation-queue-promote';
+      button.title='Send queued message to the current turn';button.setAttribute('aria-label',button.title);
+      button.innerHTML='<svg class="oc-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m14 3-8 11h6l-2 7 8-11h-6z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>';
+      let inspection=null;
+      button.onclick=async()=>{
+        button.disabled=true;
+        await inspection;
+        const status=await Promise.resolve().then(()=>item.queueAction('promote')).catch(()=>'unknown');
+        item.queueAction=null;renderSubmissions();
+        document.dispatchEvent(new CustomEvent('oc:queued-prompt-promoted',{detail:status}));
+      };
+      row.querySelector('.conversation-byline').appendChild(button);
+      async function inspect(){
+        if(!button.isConnected||button.disabled)return;
+        if(!panel.hidden&&!document.hidden){
+          inspection=Promise.resolve().then(()=>item.queueAction('queue-status')).catch(()=>'unknown');
+          const status=await inspection;
+          inspection=null;
+          if(button.isConnected&&!button.disabled)button.hidden=status!=='accepted';
+        }
+        if(button.isConnected&&!button.disabled)setTimeout(inspect,2000);
+      }
+      queueMicrotask(inspect);
+    }
     function renderSubmissions({preserve=true}={}){
       clearTimeout(submissionTimer);submissionTimer=0;
       const flights=[];
@@ -515,6 +548,7 @@
             state==='unmatched'?'Record not matched':state==='late'?'Not recorded yet':'Awaiting record';
           row.dataset.state=state;row.dataset.submissionId=item.id;
           const label=row.querySelector('.conversation-byline');label.title=(item.sending?'Sending to ':'Sent → ')+item.name+' · '+status;
+          paintQueueAction(row,item);
           if(!item.sending)showBroadcast(label,item.broadcastCount||0);
           const copy={mark:state==='sending'?'◌':state==='unmatched'?'ⓘ':'✓',state:item.sending?status:'Sent · '+status,recipient:' → '+item.name};
           for(const [part,value] of Object.entries(copy)){
@@ -1896,7 +1930,7 @@
           length:text.length,matchable:text.length<=65536,attachments:pending?.attachments,...presentation,
           known:pending?pending.known:new Set(observedIds),uncertain:new Set(),
           nextRead:pending?pending.nextRead:readSequence+1,queuedAt:pending?.queuedAt,withdrawn:pending?.withdrawn,
-          broadcastCount:detail.broadcastCount});
+          broadcastCount:detail.broadcastCount,queueAction:detail.queueAction});
         if(pending){
           let landings;
           changeTail(()=>{landings=reconcileSubmissions(receiptHistory(attempt),'newer',readSequence,observedIds);});

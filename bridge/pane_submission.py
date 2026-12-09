@@ -127,6 +127,8 @@ CODEX_PASTE = re.compile(r'\[PastedContent([1-9][0-9]{0,8})chars\]')
 CODEX_PASTE_STYLE = re.compile(r'\x1b\[(?:36|38;5;6)m(?=\[Pasted)')
 CODEX_QUEUE_HINT = 'tab to queue message'
 CODEX_STEER_WORKING = re.compile(r'^[•◦] Working \([^)]*\besc to interrupt\b[^)]*\)$')
+QUEUE_MODES = frozenset({'queue', 'queue-status', 'promote'})
+QUEUE_PROMOTE_KEYS = {'codex': 'S-Left', 'dsh': 'M-Up', 'agy': 'M-m'}
 STEER_OVERLAY = re.compile(
     r'\b(?:select (?:a )?model|enter (?:to )?(?:save|select|confirm)|esc (?:to )?close|'
     r'esc to cancel · tab to amend|do you want to proceed|would you like to run|'
@@ -196,6 +198,8 @@ class Frame:
     steer_editor: bool = False
     steer_draft_visible: bool = False
     agy_steer_state: str = ''
+    native_queue_ready: bool = False
+    queued_prompt: str | None = None
 
     @property
     def identity(self):
@@ -230,6 +234,45 @@ def plain_steer_text(text):
             and not text.startswith(('/', '!', '$', '>'))
             and not any(category(char) in {'Cc', 'Cf', 'Cs', 'Zl', 'Zp'} for char in text)
             and len(text.encode('utf-8')) <= 4096)
+
+
+def queued_prompt(editor, above, tail):
+    """Return a fully visible native queue tail with an unambiguous key."""
+    rows = [row.strip() for row in above if row.strip()]
+    if editor == 'agy':
+        hint = ' (alt+m to send immediately)'
+        if rows and BORDER.fullmatch(rows[-1]):
+            rows.pop()
+        if (len(rows) > 1 and re.fullmatch(r'[\u2800-\u28ff]\s+(?:Working|Loading|Generating)(?:…|\.\.\.)', rows[-2])
+                and rows[-1].startswith('▸ ') and rows[-1].endswith(hint)
+                and any(row.startswith(CLAUDE_QUEUE_HINT) for row in tail[1:])):
+            text = rows[-1][2:-len(hint)]
+            if not text.endswith(('…', '...')):
+                return text
+        return None
+    if editor == 'codex':
+        header, hint = '• Queued follow-up inputs', '⇧← edit last queued message'
+    elif editor == 'dsh':
+        header, hint = '⏳ Queued · delivered after the turn', 'Alt+↑ Retract · Esc interrupts and holds the queue'
+        if '⚡ Steer · delivered next' in rows:
+            return None  # Alt+Up also retracts steer items, displayed in another group.
+    else:
+        return None
+    if header not in rows:
+        return None
+    start = len(rows) - 1 - rows[::-1].index(header)
+    group = []
+    for index in range(start + 1, len(rows)):
+        if rows[index].startswith('↳ '):
+            group.append(rows[index])
+            continue
+        if rows[index] == hint or ' '.join(rows[index:index + 2]) == hint:
+            if group and group.count(group[-1]) == 1:
+                text = group[-1][2:]
+                if not text.endswith(('…', '...')):
+                    return text
+        break
+    return None
 
 
 def steer_process(view):
@@ -1019,7 +1062,7 @@ def _frame(fields, lines, pane, *, steer=False, agy_completion=False):
                 draft=''
         # A caret at the beginning of a multiline draft isn't an empty editor.
         # Check the lower edge or a recognized footer before accepting it.
-        codex_queue_hint = glyph in ('›', '»') and bool(tail and tail[0].startswith(CODEX_QUEUE_HINT))
+        codex_queue_hint = glyph in ('›', '»') and any(row.startswith(CODEX_QUEUE_HINT) for row in tail[:2])
         footer=tail and (codex_queue_hint or tail[0].startswith(('? for shortcuts','← for agents','⏵','⏸')))
         if glyph in ('›', '»') and tail and not footer:
             footer = (any(CODEX_CONTEXT_FOOTER.fullmatch(part.strip()) for part in tail[0].split('·'))
@@ -1093,7 +1136,8 @@ def _frame(fields, lines, pane, *, steer=False, agy_completion=False):
         if (not bash_mode and cursor == start
                 and (SLASH_NAME.fullmatch(draft) or editor == 'codex' and CODEX_SKILL_TOKEN.fullmatch(draft))):
             command_end = _row_width(line[:match.start(3)] + draft)
-        steer_editor = steer_draft_visible = False
+        steer_editor = steer_draft_visible = native_queue_ready = False
+        pending_prompt = None
         if steer and editor:
             from question_screen import KNOWN_MENU, question_candidate
 
@@ -1103,8 +1147,14 @@ def _frame(fields, lines, pane, *, steer=False, agy_completion=False):
             if editor == 'codex':
                 codex_activity = [row.strip() for row in plain[max(0,start-16):start]]
                 running = any(CODEX_STEER_WORKING.fullmatch(row) for row in codex_activity)
-                blocked = blocked or any(re.search(r'\b(?:plan mode|plan generation|queued follow-up inputs)\b', row, re.I)
+                blocked = blocked or any(re.search(r'\b(?:plan mode|plan generation)\b', row, re.I)
                                          for row in [*codex_activity, *tail])
+            native_queue_ready = (editor in QUEUE_PROMOTE_KEYS and not blocked
+                                  and (framed or (editor == 'codex' and footer)))
+            if native_queue_ready:
+                pending_prompt = queued_prompt(editor, plain[max(0,start-16):start], tail)
+            if editor == 'codex':
+                blocked = blocked or any('queued follow-up inputs' in row.lower() for row in [*codex_activity, *tail])
             if editor == 'agy':
                 blocked = blocked or any(re.search(r'\bqueued\b', row, re.I) for row in [*above, *tail])
             # Verify one complete rendered line ending at the live caret. The
@@ -1123,6 +1173,7 @@ def _frame(fields, lines, pane, *, steer=False, agy_completion=False):
                      paste_chars=paste_chars, codex_queue_hint=codex_queue_hint, paste_lines=paste_lines,
                      bash_mode=bash_mode, command_menu=command_menu,
                      steer_editor=bool(steer_editor), steer_draft_visible=steer_draft_visible,
+                     native_queue_ready=bool(native_queue_ready), queued_prompt=pending_prompt,
                      command_ends_at_cursor=column == command_end,
                      command_after_separator=command_end is not None and column == command_end + 1)
     return replace(unavailable, slash_view=slash_view)

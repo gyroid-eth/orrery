@@ -1156,7 +1156,7 @@
     transform:translateY(2px) rotate(-135deg)}
   #promptSendOptions[data-pending]{opacity:.65}
   .prompt-send-menu{position:absolute;right:var(--prompt-card-inset);bottom:calc(100% + 6px);z-index:4;
-    display:grid;gap:2px;min-width:154px;padding:5px;border:1px solid var(--prompt-strong);
+    display:flex;gap:3px;padding:5px;border:1px solid var(--prompt-strong);
     border-radius:10px;background:var(--elev);color:var(--ink);transform-origin:bottom right;
     box-shadow:0 8px 24px var(--theme-shadow-low,rgb(0 0 0 / .2))}
   .prompt-send-menu button{justify-content:flex-start;text-align:left}
@@ -2231,8 +2231,8 @@
               </div>
             </div>
             <div class="prompt-send-menu" id="promptSendMenu" role="group" aria-label="Send options" hidden>
-              <button class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text" id="promptSendQueue" type="button">Queue</button>
-              <button class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text" id="promptSendCurrent" type="button">Current turn</button>
+              <button class="oc-btn oc-btn--quiet oc-btn--s" id="promptSendQueue" type="button" title="Queue" aria-label="Queue"><svg class="oc-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
+              <button class="oc-btn oc-btn--quiet oc-btn--s" id="promptSendCurrent" type="button" title="Current turn" aria-label="Current turn"><svg class="oc-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m14 3-8 11h6l-2 7 8-11h-6z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg></button>
             </div>
           </div>
           <div class="slashmenu" id="slashMenu" hidden></div>
@@ -15616,6 +15616,7 @@ const promptSendCurrent=document.getElementById('promptSendCurrent');
 const composerSendBehavior=document.getElementById('composerSendBehavior');
 const COMPOSER_SEND_BEHAVIOR_KEY='oc-settings-composer-send';
 const STEER_PROGRAMS=new Set(['agy','claude','codex','dsh','hermes']);
+const NATIVE_QUEUE_PROGRAMS=new Set(['agy','codex','dsh']);
 let composerSendMode='one-shot',selectedSteerTarget=null,promptSteerPending=false;
 let promptSendMenuBinding=null;
 const slashMenu=document.getElementById('slashMenu');
@@ -15830,10 +15831,14 @@ function steerBlockReason(target){
 function availableSteerTarget(target=workingSteerTarget()){
   return target&&promptInput.value.trim()&&!steerBlockReason(target)?target:null;
 }
+function nativeQueueText(text){
+  return Boolean(text&&text===text.trim()&&!/^[\x2f!$>]|[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(text)
+    &&new TextEncoder().encode(text).length<=4096);
+}
 function promptSendMenuTarget(delivery){
   const target=workingSteerTarget();
   if(delivery==='queue'&&sameSteerTarget(selectedSteerTarget,target)&&steerBlockReason(target))return target;
-  return availableSteerTarget(target);
+  return target&&!steerBlockReason(target)?target:null;
 }
 function closePromptSendMenu(restoreFocus=false){
   promptSendMenuBinding=null;
@@ -15847,9 +15852,9 @@ function promptSendMenuMatches(target){
 function refreshPromptSendOptions(pending){
   const target=workingSteerTarget();
   const reason=target?steerBlockReason(target):'';
-  const unavailable=reason||(!promptInput.value.trim()?'Enter a message to send to the current turn.':'');
+  const unavailable=reason;
   const toggle=composerSendMode==='mode-toggle';
-  if(!toggle||!sameSteerTarget(selectedSteerTarget,target))selectedSteerTarget=null;
+  if(!sameSteerTarget(selectedSteerTarget,target))selectedSteerTarget=null;
   const queueOnly=Boolean(selectedSteerTarget&&reason);
   const optionsDisabled=pending||Boolean(unavailable&&!queueOnly);
   promptSendOptions.hidden=!target;
@@ -15858,7 +15863,7 @@ function refreshPromptSendOptions(pending){
   promptSendOptions.setAttribute('aria-disabled',String(optionsDisabled));
   promptSendOptions.toggleAttribute('data-current-turn',Boolean(selectedSteerTarget));
   promptSendOptions.toggleAttribute('data-pending',promptSteerPending);
-  const label=promptSteerPending?'Sending to current turn':unavailable||(toggle?
+  const label=promptSteerPending?'Sending to current turn':unavailable||(toggle||selectedSteerTarget?
     `Send options (${selectedSteerTarget?'Current turn':'Queue'})`:'Send options');
   if(promptSendOptions.dataset.tip!==label){
     promptSendOptions.title=label;
@@ -15877,7 +15882,7 @@ function refreshPromptSendOptions(pending){
   promptSendCurrent.disabled=pending||Boolean(unavailable);
   if(focusQueue)promptSendQueue.focus({preventScroll:true});
   for(const [button,selected] of [[promptSendQueue,!selectedSteerTarget],[promptSendCurrent,Boolean(selectedSteerTarget)]]){
-    if(toggle)button.setAttribute('aria-pressed',String(selected));else button.removeAttribute('aria-pressed');
+    if(toggle||selectedSteerTarget||!promptInput.value.trim())button.setAttribute('aria-pressed',String(selected));else button.removeAttribute('aria-pressed');
   }
   const steerBlocked=queueOnly&&Boolean(promptInput.value.trim()||promptFiles.entries.length);
   const sendTitle=promptSteerPending?'Sending to current turn':steerBlocked?reason:selectedSteerTarget?'Send to current turn':null;
@@ -16051,7 +16056,7 @@ function hideRefusalNotice(){
 }
 function requestComposerInput(target,message,onLate=null){
   return new Promise(resolve=>{
-    const isPrompt=message.type==='submit-prompt'||message.type==='steer-prompt';
+    const isPrompt=message.type==='steer-prompt'||message.type==='submit-prompt'&&message.mode!=='queue-status';
     const id=Date.now()+':'+(++promptAckSequence);
     let timer=0,expiry=0;
     const report=status=>['accepted','sent','refused','completion-mismatch','completion-unverified','paste-unavailable'].includes(status)?status:'unknown';
@@ -16196,15 +16201,16 @@ function trackPrompt(target,text,displayText=text,attachments=[],singleDraft=fal
   notify('oc:prompt-sending',{text,displayText,attachments,startedAt:submittedAt,origin:{top,right,width},onPresented});
   return {
     cancel:()=>{release();notify('oc:prompt-send-cancelled');},
-    publish:count=>{
+    publish:(count,queueAction=null)=>{
       release();
       document.dispatchEvent(new CustomEvent('oc:tour-action',{detail:{id:'talk',name:target.session}}));
-      notify('oc:prompt-submitted',{text,displayText,submittedAt,id:submittedAt+':'+(++promptSubmissionSequence),broadcastCount:count});
+      notify('oc:prompt-submitted',{text,displayText,submittedAt,id:submittedAt+':'+(++promptSubmissionSequence),broadcastCount:count,queueAction});
     },
   };
 }
 function clearSentDraft(text,{recordHistory=true}={}){
   addressedSend=null;
+  if(composerSendMode==='one-shot')selectedSteerTarget=null;
   if(recordHistory)pushPromptHistory(text);
   else{histIndex=-1;histDraft='';}
   promptInput.value='';readerReply?.clear();promptFiles.clear();saveDraft();closeSlashMenu();promptRecipients.close();
@@ -16229,7 +16235,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
   try{
     release=await beginBackendOperation(records.length>1?'batch send':'send');
     for(const record of records){
-      let status='refused',reason=null,detail=null,receipt=null,problem='',originalPath=false;
+      let status='refused',reason=null,detail=null,receipt=null,problem='',originalPath=false,queueAction=null;
       try{
         let target=await resolveComposerTarget(record,connection);
         const valid=()=>socket===connection&&sameRecipient(record,target)&&composerTargetPresent(target)&&stillValid(target)&&
@@ -16294,6 +16300,8 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
           clearDeliveredDraft(record.name,draft,ownsDraft);
         };
         const message={type:steerTarget?'steer-prompt':'submit-prompt',data:text};
+        if(!steerTarget&&records.length===1&&NATIVE_QUEUE_PROGRAMS.has(record.vocabulary.program)
+          &&currentAgentNamed(target.session)?.act_state==='work'&&nativeQueueText(text))message.mode='queue';
         let reply=await requestComposerInput(target,message,onLate);
         if(!steerTarget&&reply.status==='refused'&&['pane-not-attached','terminal-unavailable'].includes(reply.reason)){
           const recovered=await recoverComposerTarget(record,target,connection,stillValid);
@@ -16303,6 +16311,10 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
           }
         }
         status=reply.status;reason=reply.reason;detail=reply.detail;
+        if(status==='accepted'&&message.mode==='queue')queueAction=async mode=>{
+          if(socket!==target.socket||!sameSteerTarget(target,captureComposerTarget(target.paneId)))return 'refused';
+          return (await requestComposerInput(target,{type:'submit-prompt',mode,data:text})).status;
+        };
         if(status==='completion-mismatch'){
           status='refused';problem='Terminal selected a different slash command';
         }else if(status==='completion-unverified'){
@@ -16322,7 +16334,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         }
       }finally{
         if(status!=='accepted')receipt?.cancel();
-        results.push({...record,status,reason,detail,steer:Boolean(steerTarget),receipt,problem,originalPath});
+        results.push({...record,status,reason,detail,steer:Boolean(steerTarget),receipt,problem,originalPath,queueAction});
         releaseComposerTarget(record.name);
       }
     }
@@ -16358,7 +16370,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
       hideUnconfirmedSend();hideRefusalNotice();
       if(manageDraft&&ownsDraft()){promptRecipients.set([]);clearSentDraft(draft);}
     }
-    sent.forEach(({receipt})=>receipt?.publish(sent.length));
+    sent.forEach(({receipt,queueAction})=>receipt?.publish(sent.length,queueAction));
     // The tour's multi-send step waits for every intended recipient to accept.
     if(records.length>=2)
       document.dispatchEvent(new CustomEvent('oc:multi-send',
@@ -16470,9 +16482,15 @@ async function uploadRemoteAttachments(tab,entries,session){
   }
   return paths;
 }
-async function relayRemotePrompt(tab,{draft,entries=[],wantsSteer=false,documentQuote=null,session=null,vocabulary=null,validateLines=true}={}){
+function remoteQueueRequest(base,session,action,text){
+  const {epoch,choice,revision}=session;
+  const body=action==='capability'?{epoch,action}:{epoch,action,choice,revision,text};
+  return fetch(base+'/view/terminal/queue',{method:'POST',headers:{'Content-Type':'application/json'},
+    cache:'no-store',body:JSON.stringify(body)});
+}
+async function relayRemotePrompt(tab,{draft,entries=[],wantsSteer=false,documentQuote=null,session=null,vocabulary=null,validateLines=true,allowQueue=false}={}){
   const vocab=vocabulary||{program:programForRecord(tab.agent),key:'program='+programForRecord(tab.agent)};
-  let receipt=null,committed=false,response=null,payload=null,responseReceived=false;
+  let receipt=null,committed=false,response=null,payload=null,responseReceived=false,queueAction=null;
   try{
     const active=session||await acquireRemoteTerminalSession(tab,wantsSteer);
     const paths=entries.length?await uploadRemoteAttachments(tab,entries,active):[];
@@ -16492,7 +16510,24 @@ async function relayRemotePrompt(tab,{draft,entries=[],wantsSteer=false,document
     const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine);
     const steerHeaders=wantsSteer?{'X-Orrery-Steer':'1','X-ORRERY-Mobile-Steer':'1'}:{};
     const jsonHeaders={'Content-Type':'application/json',...steerHeaders};
-    if(active.mode==='mobile_input'){
+    const queueCandidate=allowQueue&&!wantsSteer&&active.mode==='mobile_input'&&NATIVE_QUEUE_PROGRAMS.has(vocab.program)
+      &&tab.agent?.act_state==='work'&&nativeQueueText(bodyText);
+    const capability=queueCandidate&&await remoteQueueRequest(base,active,'capability')
+      .then(result=>result.ok?result.json():null).catch(()=>null);
+    if(capability?.native_queue===true){
+      committed=true;
+      response=await remoteQueueRequest(base,active,'queue',bodyText);
+      let queueSession=active;
+      queueAction=async action=>{
+        try{
+          if(queueSession.expiresAt<=Date.now()+1500)queueSession=await acquireRemoteTerminalSession(tab);
+          if(queueSession.epoch!==active.epoch||queueSession.revision!==active.revision)return 'refused';
+          const result=await remoteQueueRequest(base,queueSession,action,bodyText);
+          if(!result.ok)return result.status>=500?'unknown':'refused';
+          return (await result.json()).state;
+        }catch(_){return 'unknown';}
+      };
+    }else if(active.mode==='mobile_input'){
       const prepRes=await fetch(base+'/view/terminal/prepare',{
         method:'POST',headers:jsonHeaders,cache:'no-store',
         body:JSON.stringify({epoch:active.epoch,choice:active.choice,revision:active.revision,text:bodyText,...(wantsSteer?{mode:'steer'}:{})}),
@@ -16541,7 +16576,7 @@ async function relayRemotePrompt(tab,{draft,entries=[],wantsSteer=false,document
       throw Object.assign(new Error(message),
         {code,status:response.status,refused,uncertain,drafted});
     }
-    return {ok:true,session:active,receipt,bodyText,displayText};
+    return {ok:true,session:active,receipt,bodyText,displayText,queueAction};
   }catch(error){
     receipt?.cancel();
     const lost=committed&&(!responseReceived||error?.uncertain===true);
@@ -16574,12 +16609,12 @@ async function sendRemoteTabPrompt(tab,{draft,entries,wantsSteer,documentQuote,b
   promptBusy=true;promptSteerPending=Boolean(wantsSteer);promptInput.readOnly=true;clip.disabled=true;promptCard.refresh();
   promptRecipients.close();closeSlashMenu();hideRefusalNotice();
   try{
-    const result=await relayRemotePrompt(tab,{draft,entries,wantsSteer,documentQuote,vocabulary:vocab,validateLines:false});
+    const result=await relayRemotePrompt(tab,{draft,entries,wantsSteer,documentQuote,vocabulary:vocab,validateLines:false,allowQueue:true});
     if(!result.ok)throw Object.assign(result.error instanceof Error?result.error:new Error(result.message),result);
     setRemoteTabStatus(tab,'remote','');
     hideUnconfirmedSend();hideRefusalNotice();
     if(ownsDraft()){clearSentDraft(draft);}
-    result.receipt.publish(1);
+    result.receipt.publish(1,result.queueAction);
     showToast((wantsSteer?'Terminal accepted for ':'Sent to ')+tab.key);
     void conversationView.refresh();
     refreshRemoteTerminal(tab);
@@ -16686,7 +16721,7 @@ function finishLiveSend(draft,localResults,remoteResults,localNames,entries,synt
     clearSentDraft(draft,{recordHistory:!synthetic||localOutcomes.length>0});
     promptRecipients.set([]);
   }
-  remoteResults.filter(result=>result.ok).forEach(result=>result.receipt?.publish(1));
+  remoteResults.filter(result=>result.ok).forEach(result=>result.receipt?.publish(1,result.queueAction));
   if(!synthetic&&remoteResults.some(result=>result.ok))void conversationView.refresh();
 }
 async function sendLivePrompt({draft,remoteDraft,remoteDrafts=null,entries,documentQuote,remoteParties,records=[],makeCompose=()=>()=>'',stillValid=()=>true,bypassGuard=false,sendSynthetic=null}){
@@ -16741,7 +16776,7 @@ async function sendLivePrompt({draft,remoteDraft,remoteDrafts=null,entries,docum
         else sendable.push(tab);
       }
       const drafts=new Map(sendable.map(tab=>[tab.key,draftForTab(tab)]));
-      return relayRemoteBatch(sendable,{draft:remoteDraft,drafts,entries,documentQuote})
+      return relayRemoteBatch(sendable,{draft:remoteDraft,drafts,entries,documentQuote,allowQueue:tabs.length===1&&!records.length})
         .then(results=>[...refused,...results]);
     })();
     const [localResults,remoteResults]=await Promise.all([localSend,remoteSend]);
@@ -17043,7 +17078,7 @@ function choosePromptDelivery(delivery){
   closePromptSendMenu();
   if(!matches||promptBusy){promptCard.refresh();return;}
   promptInput.focus({preventScroll:true});
-  if(composerSendMode==='one-shot')sendPrompt({delivery,expectedSteerTarget:target});
+  if(composerSendMode==='one-shot'&&promptInput.value.trim())sendPrompt({delivery,expectedSteerTarget:target});
   else{selectedSteerTarget=delivery==='steer'?target:null;promptCard.refresh();}
 }
 promptSendQueue.addEventListener('click',()=>choosePromptDelivery('queue'));
@@ -17053,11 +17088,15 @@ document.addEventListener('pointerdown',event=>{
 });
 promptSendMenu.addEventListener('keydown',event=>{
   if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closePromptSendMenu(true);}
-  if(event.key==='ArrowUp'||event.key==='ArrowDown'){
+  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.key)){
     event.preventDefault();
     const choice=document.activeElement===promptSendQueue?promptSendCurrent:promptSendQueue;
     if(!choice.disabled)choice.focus({preventScroll:true});
   }
+});
+document.addEventListener('oc:queued-prompt-promoted',event=>{
+  const status=event.detail;
+  showToast(status==='accepted'?'Sent to the current turn':status==='refused'?'Queued message changed':'Delivery unconfirmed. Check the terminal.',status!=='accepted');
 });
 promptSendOptions.addEventListener('keydown',event=>{
   if(event.key==='Escape'&&!promptSendMenu.hidden){event.preventDefault();event.stopPropagation();closePromptSendMenu();}
