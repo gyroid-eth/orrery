@@ -51,10 +51,12 @@
   }
   function bindingIdentity(current={}){
     const nativeClaude=['claude','claude-code'].includes(current.program)&&current.history_binding==='bound'&&
-      current.history_session_id&&current.transcript_path;
-    return JSON.stringify(['name','program','history_binding','transcript_path','native_session_id',
+      current.history_session_id&&current.transcript_path&&
+      Number.isFinite(current.created)&&current.created>0&&current.created<2**53&&
+      typeof current.history_receipt_ts==='string'&&current.history_receipt_ts.length>0;
+    return JSON.stringify(['name','program','provider','history_binding','transcript_path','native_session_id',
       'history_session_id','created','mail_instance_id','mail_agent_id','terminalPaneId']
-      .map(key=>current[key]??null).concat(nativeClaude?null:(current.history_receipt_ts??null)));
+      .map(key=>current[key]??null).concat([nativeClaude?['verified-launch']:['receipt',current.history_receipt_ts??null]]));
   }
   class Source {
     constructor(fetcher=root.fetch.bind(root)){this.fetcher=fetcher;}
