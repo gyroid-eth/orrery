@@ -217,7 +217,7 @@ header の `LEFT` pill の左の輪は、つないでいるコンピューター
 
 値は 30 秒ごと（一覧を開いている間は 5 秒ごと）に読み直し、tab が隠れている間は読みません。1 回読めなかったときは前回の値を残して `Last reading` と示し、5 秒後に読み直します。2 回続けて読めないと輪は空になります。
 
-この表示には machine resources に対応した ORRERY Telemetry が要ります。古い Telemetry では輪を出しません。別のコンピューターにも同じ更新が要り、読めないコンピューターは一覧に `Unavailable` と出ます。輪を消すには **Settings → Appearance → Machine resources indicator** を切ります。独立の窓では出ません。
+この表示には machine resources に対応した ORRERY Telemetry（API 79 以降）が要ります。古い Telemetry では輪を出しません。別のコンピューターにも同じ更新が要り、読めないコンピューターは一覧に `Unavailable` と出ます。輪を消すには **Settings → Appearance → Machine resources indicator** を切ります。独立の窓では出ません。
 
 ## Select と一括 EXIT
 
