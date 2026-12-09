@@ -177,3 +177,42 @@ def test_recorded_reply_fills_the_held_room_and_a_stopped_agent_releases_it(cock
     assert after['gap'] <= 1 and after['last'] <= before['last'] + 1, (before, after)
     js("show('wait',null,null,false)")
     assert js("reader.querySelector('.conversation-tail-room').hidden") is True
+
+
+# Records every painted frame: a reader at the bottom may only move up.
+WATCH = """window.tops=[];window.watching=true;(()=>{const tick=()=>{
+  tops.push(reader.querySelector('[data-event-id=line29]').getBoundingClientRect().top);
+  if(watching)requestAnimationFrame(()=>setTimeout(tick));};tick();})()"""
+
+
+def moved_down(js):
+    tops = js('watching=false;tops')
+    return max([b - a for a, b in zip(tops, tops[1:])], default=0)
+
+
+@pytest.mark.parametrize('theme', ['dark', 'light'])
+def test_live_text_that_grows_by_lines_never_moves_the_bottom_back(cockpit, theme):
+    js, _ = working_tail(cockpit, theme, 'card')
+    long = ' '.join(['The export loses detail.'] * 24)
+    height = "reader.querySelector('.conversation-live').getBoundingClientRect().height"
+    js(WATCH)
+    js("show('work',%r,1)" % LIVE)
+    settle(js, 600)
+    one_line = js(height)
+    # The same sample grows: its height is animated over several frames.
+    js("show('work',%r,1)" % long)
+    settle(js, 900)
+    assert js(height) > one_line + 10
+    before = position(js)
+    js("show('work')")
+    settle(js)
+    assert abs(position(js)['last'] - before['last']) <= 1, (before, position(js))
+    # The next sample grows into the room that was kept.
+    js("show('work',%r,2)" % LIVE)
+    settle(js, 600)
+    js("show('work',%r,2)" % long)
+    settle(js, 900)
+    js("show('work')")
+    settle(js)
+    assert abs(position(js)['last'] - before['last']) <= 1, (before, position(js))
+    assert moved_down(js) <= 1
