@@ -175,8 +175,8 @@ def test_report_pane_keeps_hierarchy_nodes_and_labels_separate(tour_browser):
         collisions.push(...overlaps());
       }
       const after={count:svg.querySelectorAll('.mini-agent').length,overlaps:overlaps(),
-        lineage:svg.querySelectorAll('.orrery-spawn-edge').length,
-        mail:svg.querySelectorAll('.orrery-comm-edge,.orrery-spawn-edge.mail-live').length,
+        lineage:svg.querySelectorAll('.lineage-edge').length,
+        mail:svg.querySelectorAll('.orrery-mail-edge').length,
         selected:[...svg.querySelectorAll('.mini-selection-ring')].map(ring=>ring.parentElement.dataset.agent)};
       setMailPaneWidth(380,mailPaneBounds());
       OrreryRail.setMiniExpanded(true);
@@ -195,7 +195,7 @@ def test_report_pane_keeps_hierarchy_nodes_and_labels_separate(tour_browser):
     assert result['after']['count'] == 10
     assert result['after']['overlaps'] == []
     assert result['after']['lineage'] == 7
-    assert result['after']['mail'] >= 1
+    assert result['after']['mail'] == 0
     assert result['after']['selected'] == ['Pilot']
     assert result['expanded'] == {'overlaps': [], 'expanded': True}
     assert result['restored'] == {'overlaps': [], 'expanded': False}

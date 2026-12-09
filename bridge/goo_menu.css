@@ -113,6 +113,7 @@ html[data-color-theme="light"] .col.mail{--goo-veil:rgb(37 35 31 / .08)}
   border-radius:50%;background:transparent;color:var(--ink-dim);
   display:grid;place-items:center;box-shadow:none;
 }
+#gooUI .goo-bubble[hidden]{display:none}
 #gooUI .goo-bubble:hover,
 #gooUI .goo-bubble:focus-visible{background:transparent;color:var(--ink)}
 #gooUI .goo-bubble:focus-visible{box-shadow:0 0 0 2px var(--theme-focus-ring,var(--amber))}

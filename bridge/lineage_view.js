@@ -6,8 +6,8 @@
 'use strict';
 
 const SLOT=176,ROW=186,TREE_GAP=60,MARGIN=40;
-const MIN_WIDTH=1200,MIN_HEIGHT=700,PACK_WIDTH=1500;
-const LONE_SLOT=134,LONE_ROW=112,LONE_SCALE=.82;
+const MIN_HEIGHT=700,PACK_WIDTH=1500;
+const LONE_SLOT=134,LONE_ROW=112,LONE_SCALE=.82,LONE_COLUMNS=8;
 const TOP=64;
 // Space a node takes above and below its centre, ring and caption included.
 const ABOVE=36,BELOW=80;
@@ -56,7 +56,8 @@ function resolveParents(agents,machines,{stateOf=()=>'',partyOf=()=>null,address
 
 /* Parents above their children. Families that do not fit side by side wrap
    onto the next shelf; agents with neither parent nor child sit small below. */
-function layout(keys,parents){
+function layout(keys,parents,{compact=false,slot=SLOT}={}){
+  const lonerTop=compact?56:LONE_TOP;
   const children=new Map(keys.map(key=>[key,[]]));
   keys.forEach(key=>{
     const parent=parents.get(key);
@@ -71,19 +72,22 @@ function layout(keys,parents){
 
   const shelves=[];
   for(const rootKey of roots){
-    const width=leaves(rootKey)*SLOT;
+    const count=leaves(rootKey);
     let shelf=shelves[shelves.length-1];
-    if(!shelf||shelf.width+TREE_GAP+width>PACK_WIDTH){
-      shelf={roots:[],width:-TREE_GAP,depth:0};
+    // Keep the family shelves and their vertical levels when tightening the seats.
+    if(!shelf||shelf.leaves*SLOT+shelf.roots.length*TREE_GAP+count*SLOT>PACK_WIDTH){
+      shelf={roots:[],width:-TREE_GAP,depth:0,leaves:0};
       shelves.push(shelf);
     }
     shelf.roots.push(rootKey);
-    shelf.width+=TREE_GAP+width;
+    shelf.leaves+=count;
+    shelf.width+=TREE_GAP+count*slot;
     shelf.depth=Math.max(shelf.depth,height(rootKey));
   }
-  const width=Math.max(MIN_WIDTH,...shelves.map(shelf=>shelf.width+MARGIN*2));
+  const lonerWidth=Math.min(loners.length,LONE_COLUMNS)*LONE_SLOT;
+  const width=Math.max(slot,lonerWidth,...shelves.map(shelf=>shelf.width))+MARGIN*2;
   const positions=new Map();
-  let top=TOP;
+  let top=compact?48:TOP;
   for(const shelf of shelves){
     let cursor=(width-shelf.width)/2;
     const place=(key,depth)=>{
@@ -92,7 +96,7 @@ function layout(keys,parents){
       if(kids.length){
         kids.forEach(kid=>place(kid,depth+1));
         x=(positions.get(kids[0]).x+positions.get(kids[kids.length-1]).x)/2;
-      }else{x=cursor+SLOT/2;cursor+=SLOT;}
+      }else{x=cursor+slot/2;cursor+=slot;}
       positions.set(key,{x,y:top+depth*ROW,scale:1,loner:false});
     };
     shelf.roots.forEach(key=>{place(key,0);cursor+=TREE_GAP;});
@@ -101,12 +105,14 @@ function layout(keys,parents){
   const treeBottom=shelves.length?top-ROW+BELOW:0;
   const perLine=Math.max(1,Math.floor((width-MARGIN*2)/LONE_SLOT));
   const lines=Math.ceil(loners.length/perLine);
-  const loneHeight=lines?lines*LONE_ROW+LONE_HEAD:0;
-  const total=Math.max(MIN_HEIGHT,treeBottom+loneHeight+16);
+  const loneHeight=lines
+    ?(lines-1)*LONE_ROW+(compact?lonerTop+58:LONE_ROW+LONE_HEAD)
+    :0;
+  const total=Math.max(compact?0:MIN_HEIGHT,treeBottom+loneHeight+(compact&&lines?8:16));
   const dividerY=lines?total-loneHeight-8:null;
   loners.forEach((key,index)=>positions.set(key,{
     x:MARGIN+LONE_SLOT/2+(index%perLine)*LONE_SLOT,
-    y:dividerY+LONE_TOP+Math.floor(index/perLine)*LONE_ROW,
+    y:dividerY+lonerTop+Math.floor(index/perLine)*LONE_ROW,
     scale:LONE_SCALE,loner:true,
   }));
   return {width,height:total,positions,roots,loners,dividerY};
@@ -134,7 +140,7 @@ function mailPath(from,to){
 
 /* The cloud: discs on a machine's agents and along the links that stay on it,
    blurred together. It breaks where a family moves to another machine. */
-function drawNebula(svgEl,{defs,layer,width,height,positions,parents,machineOf,colors}){
+function drawNebula(svgEl,{defs,layer,width,height,positions,parents,machineOf,colors,idPrefix='lineage'}){
   const members=new Map();
   const add=(machine,x,y,share)=>{
     if(!members.has(machine))members.set(machine,[]);
@@ -153,7 +159,7 @@ function drawNebula(svgEl,{defs,layer,width,height,positions,parents,machineOf,c
     }
   });
   for(const [name,deviation,radius,opacity] of [['wide',34,92,.2],['core',16,52,.2]]){
-    const id=`lineage-nebula-${name}`;
+    const id=`${idPrefix}-nebula-${name}`;
     const filter=svgEl('filter',{id,filterUnits:'userSpaceOnUse',
       x:-100,y:-100,width:width+200,height:height+200});
     filter.appendChild(svgEl('feGaussianBlur',{stdDeviation:deviation}));

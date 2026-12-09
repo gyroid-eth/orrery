@@ -346,8 +346,7 @@ def test_arrival_subject_is_amber_on_role_and_roleless_nodes(browser):
         {"name": "Sender", "provider": "openai", "running": True, "act_state": "work", "annot": {"role": "SenderRole"}},
         {"name": "Plain", "provider": "openai", "running": True, "act_state": "wait", "annot": {"role": ""}},
     ])
-    # A checkout may predate this selector; add it so the specificity conflict
-    # the real screen has is always exercised.
+    # Mirror Telemetry's SVG role colour while testing the HTML subject.
     cdp.eval(
         "(() => {"
         "const style = document.createElement('style');"
@@ -357,7 +356,6 @@ def test_arrival_subject_is_amber_on_role_and_roleless_nodes(browser):
     )
     result = cdp.eval(
         r"""(async () => {
-          const svg = document.getElementById('orrery');
           window.__flights = [];
           const raf = window.requestAnimationFrame;
           window.requestAnimationFrame = cb => {
@@ -372,15 +370,15 @@ def test_arrival_subject_is_amber_on_role_and_roleless_nodes(browser):
           __flights.splice(0).forEach(cb => cb(10000));
           __flights.splice(0).forEach(cb => cb(11700));
           await new Promise(r => setTimeout(r, 250));
-          const arrivals = [...svg.querySelectorAll('.annot-lab.orrery-caption-arrival')];
-          const fills = arrivals.map(node => getComputedStyle(node).fill);
+          const arrivals = [...document.querySelectorAll('#miniGraphViewport .graph-arrival-caption:not([hidden])')];
+          const colors = arrivals.map(node => getComputedStyle(node).color);
           const subjects = arrivals.map(node => node.textContent);
           window.requestAnimationFrame = raf;
-          return { fills, subjects };
+          return { colors, subjects };
         })()"""
     )
     assert result["subjects"] == ["Build done", "Build done"], result
-    assert result["fills"] == ["rgb(242, 182, 90)", "rgb(242, 182, 90)"], result
+    assert result["colors"] == ["rgb(242, 182, 90)", "rgb(242, 182, 90)"], result
 
 
 def test_every_portrait_clip_path_resolves_after_mixed_updates(browser):

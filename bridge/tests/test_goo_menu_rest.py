@@ -77,6 +77,7 @@ def test_reduced_motion_rests_without_a_breathing_animation(tour_browser):
     try:
         assert wait(evaluate, "matchMedia('(prefers-reduced-motion: reduce)').matches===true",
                     timeout=4)
+        assert wait(evaluate, "OrreryGoo.state().resting===true")
         assert wait(evaluate, "(()=>[...document.getAnimations()].filter(a=>{"
                              "const t=a.effect&&a.effect.target;return t&&t.id&&"
                              "(t.id==='gooLayer'||t.id==='gooAnchor')}).length===0)()",

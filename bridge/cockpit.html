@@ -15367,7 +15367,6 @@ function closeNetwork(){
   networkOverlay.classList.remove('on');networkOverlay.setAttribute('aria-hidden','true');
   if(wasOpen)document.dispatchEvent(new CustomEvent('oc:planetarium-closed'));
 }
-document.addEventListener('oc:open-telemetry',openNetwork);
 document.getElementById('networkClose').addEventListener('click',closeNetwork);
 networkOverlay.addEventListener('mousedown',e=>{if(e.target===networkOverlay)closeNetwork();});
 /* The relay answers an unreachable dashboard with a JSON error, and a missing

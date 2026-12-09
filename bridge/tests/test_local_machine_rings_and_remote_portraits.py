@@ -910,6 +910,7 @@ def test_orrery_view_three_modes_local_colors_and_remote_portraits():
           }},
         }};
 
+        sandbox.OrreryLineage = require({json.dumps(str(BRIDGE / 'lineage_view.js'))});
         vm.runInContext(fs.readFileSync({json.dumps(str(ORRERY_VIEW_JS))}, 'utf8'), sandbox);
 
         const F = sandbox.window.OrreryPeerFixture;
@@ -942,8 +943,8 @@ def test_orrery_view_three_modes_local_colors_and_remote_portraits():
           return {{
             localMulti: loc?.getAttribute('data-multimachine-local'),
             localVars: loc?.style.dump() || {{}},
-            localPortrait: loc?.querySelector('.mini-portrait')?.getAttribute('href') || '',
-            remotePortrait: rem?.querySelector('.mini-portrait')?.getAttribute('href') || '',
+            localPortrait: loc?.querySelector('.mini-portrait,.planet-portrait')?.getAttribute('href') || '',
+            remotePortrait: rem?.querySelector('.mini-portrait,.planet-portrait')?.getAttribute('href') || '',
           }};
         }};
 
@@ -964,8 +965,8 @@ def test_orrery_view_three_modes_local_colors_and_remote_portraits():
         const telemetry = {{
           localMulti: telLocal?.getAttribute('data-multimachine-local'),
           localVars: telLocal?.style.dump() || {{}},
-          localPortrait: telLocal?.querySelector('.mini-portrait')?.getAttribute('href') || '',
-          remotePortrait: telRemote?.querySelector('.mini-portrait')?.getAttribute('href') || '',
+          localPortrait: telLocal?.querySelector('.mini-portrait,.planet-portrait')?.getAttribute('href') || '',
+          remotePortrait: telRemote?.querySelector('.mini-portrait,.planet-portrait')?.getAttribute('href') || '',
         }};
 
         // Live color update via oc:peer-preview-data -> emerald #63c98a

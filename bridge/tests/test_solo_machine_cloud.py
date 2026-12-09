@@ -29,16 +29,20 @@ def test_only_this_machine_on_screen_still_has_its_cloud(browser_harness, mode):
               name, machine_id: 'inst-mac', mail_instance_id: 'inst-mac', agent_id: String(i + 1),
               party_key: `v1:inst-mac:${i + 1}`, party: { v: 1, mail_instance_id: 'inst-mac', agent_id: String(i + 1) },
               isLocal: true, shareable: true, synthetic: false, running: true, provider: 'anthropic',
+              parent_agent: i ? 'Lead' : '',
             })),
             messages: [],
           });
-          const live = ['Lead', 'Check'].map(name => ({ name, running: true, provider: 'anthropic' }));
+          const live = ['Lead', 'Check'].map((name, i) => ({
+            name, running: true, provider: 'anthropic', parent_agent: i ? 'Lead' : '',
+          }));
           const read = () => {
             const svg = document.getElementById('orrery');
             return {
-              clouds: [...svg.querySelectorAll('.peer-cloud')].map(e => e.dataset.machineName),
+              clouds: [...new Set([...svg.querySelectorAll('.peer-cloud,.lineage-cloud')]
+                .map(e => e.dataset.machineName || e.dataset.machineId))],
               names: [...svg.querySelectorAll('.peer-cloud-label text')].map(e => e.textContent),
-              behindNodes: !!svg.querySelector('.orrery-peer-cloud-layer ~ .orrery-node-layer, .orrery-solo-cloud ~ .orrery-node-layer'),
+              behindNodes: !!svg.querySelector(':is(.orrery-peer-cloud-layer,.orrery-solo-cloud,.lineage-ground) ~ .orrery-node-layer'),
             };
           };
           const draw = async () => {
@@ -54,6 +58,9 @@ def test_only_this_machine_on_screen_still_has_its_cloud(browser_harness, mode):
           return { on, off };
         })()""".replace("MODE", repr(mode))
     )
-    assert result["on"] == {"clouds": ["Mac"], "names": ["Mac"], "behindNodes": True}
-    # Without the multi-machine view there is no machine to name.
-    assert result["off"]["clouds"] == []
+    if mode == "orrery":
+        assert result["on"] == {"clouds": ["inst-mac"], "names": [], "behindNodes": True}
+        assert result["off"] == {"clouds": ["local"], "names": [], "behindNodes": True}
+    else:
+        assert result["on"] == {"clouds": ["Mac"], "names": ["Mac"], "behindNodes": True}
+        assert result["off"]["clouds"] == []
