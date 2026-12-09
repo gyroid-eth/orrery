@@ -603,6 +603,31 @@ def test_live_peer_snapshot_rows_keep_sender_time_and_a_single_subject():
 from test_conversation_review_regressions import cockpit, stable_roster  # noqa: E402
 
 
+def test_peer_mail_open_drawer_refreshes_same_id_body(cockpit):
+    js, wait, *_ = cockpit
+    stable_roster(js)
+    js("""OrreryPeerFixture.resetSyntheticState();OrreryPeerFixture.setEnabled(true);""")
+    wait("""Array.from(document.querySelectorAll('#mail .mail-request'))
+      .some(row=>row.querySelector('.mail-subject')?.textContent==='Verify release build checksums')""")
+    js("""Array.from(document.querySelectorAll('#mail .mail-request'))
+      .find(row=>row.querySelector('.mail-subject')?.textContent==='Verify release build checksums')
+      .querySelector('.mail-row-open').click()""")
+    wait("""document.querySelector('.maildrawer .drawer-body .mail-md')?.textContent.includes('Please run the verification suite')""")
+
+    result = js("""(()=>{
+      document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
+      const snapshot=OrreryPeerFixture.peekSnapshot(), old=snapshot.messages.find(message=>message.id==='syn-mail-01');
+      const messages=snapshot.messages.map(message=>message===old
+        ?{...message,body_md:'Replacement fixture body.'}:message);
+      document.dispatchEvent(new CustomEvent('oc:peer-preview-data',{detail:{snapshot:{...snapshot,messages}}}));
+      const drawer=document.querySelector('.maildrawer');
+      return {subject:drawer.querySelector('h2').textContent,body:drawer.querySelector('.mail-md').textContent};
+    })()""")
+    assert result == {
+        'subject': 'Verify release build checksums',
+        'body': 'Replacement fixture body.',
+    }
+
 def test_browser_peer_mail_regressions_remote_buttons_drawer_actions_and_cleanup(cockpit):
     """Integrated real-browser regression test covering P1-3, P1-4, P1-5, P2-1, P2-3, P2-5."""
     js, wait, client, _, _ = cockpit
