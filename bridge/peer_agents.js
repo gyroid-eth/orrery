@@ -2084,7 +2084,7 @@
       var anchor = row.querySelector(groupByTeam ? '.roster-role' : '.cname');
       if(!anchor) continue;
       var existing = row.querySelector('[' + LOCAL_BADGE_ATTR + '="1"]');
-      var wantGlyph = model.localMachine.emoji || (String(model.localMachine.glyph_id || '').toLowerCase() === 'emoji' ? model.localMachine.glyph : '') || '';
+      var wantGlyph = groupByTeam ? '' : model.localMachine.emoji || (String(model.localMachine.glyph_id || '').toLowerCase() === 'emoji' ? model.localMachine.glyph : '') || '';
       var wantColor = safeCssColor(model.localMachine.color);
       if(existing){
         if(existing.classList.contains('peer-machine-tag') === groupByTeam &&
