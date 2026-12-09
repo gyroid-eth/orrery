@@ -1050,7 +1050,7 @@ def test_mini_appearance_panel_previews_and_persists_controls_outside_the_graph(
     assert after['open'] and after['outside'] and not after['role']
     assert after['core'] == '1.4px' and after['font'] == '12px' and after['portrait'] > before['portrait']
     expected = {'coreWidth': 1.4, 'haloWidth': 5, 'haloOpacity': 22, 'opacityFloor': 61,
-                'nodeSize': 150, 'nameSize': 12, 'ringGap': 12, 'showRoles': False,
+                'nodeSize': 150, 'nameSize': 12, 'roleSize': 100, 'ringGap': 12, 'showRoles': False,
                 'workingRingSpeed': 65, 'workingRingOpacity': 90, 'workingRingWidth': 1.6}
     assert evaluate("JSON.parse(localStorage.getItem('oc-mini-appearance-v1'))") == expected
     assert evaluate("OrreryPrefs.synced('oc-mini-appearance-v1')")
@@ -1081,7 +1081,7 @@ def test_mini_appearance_panel_previews_and_persists_controls_outside_the_graph(
     evaluate("document.querySelector('.mini-appearance-reset').click()")
     assert evaluate("JSON.parse(localStorage.getItem('oc-mini-appearance-v1'))") == {
         'coreWidth': 0.5, 'haloWidth': 7, 'haloOpacity': 26, 'opacityFloor': 56,
-        'nodeSize': 135, 'nameSize': 11, 'ringGap': 0, 'showRoles': True,
+        'nodeSize': 135, 'nameSize': 11, 'roleSize': 100, 'ringGap': 0, 'showRoles': True,
         'workingRingSpeed': 65, 'workingRingOpacity': 90, 'workingRingWidth': 1.6}
 
 
