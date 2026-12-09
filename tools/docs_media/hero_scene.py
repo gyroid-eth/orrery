@@ -90,13 +90,13 @@ def record_team_mail(camera):
     frames = capture_sequence(camera, area, 4.45, """
           (() => {
             const seen=new Set();
-            const mini=document.querySelector('#orrery');
+            const rail=document.querySelector('#mailRail');
             new MutationObserver(()=>{
-              for(const subject of mini.querySelectorAll('.orrery-arrival-subject')){
+              for(const subject of rail.querySelectorAll('.orrery-arrival-subject')){
                 seen.add(subject.textContent.trim());
               }
               window.heroArrivalSubjects=[...seen];
-            }).observe(mini,{childList:true,subtree:true});
+            }).observe(rail,{childList:true,subtree:true});
             [370,960,1500,2110].forEach(delay=>setTimeout(async ()=>{
               const report=await fetch('/fixture-team-report',{method:'POST'});
               if(report.ok)await pollMail();

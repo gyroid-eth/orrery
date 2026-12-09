@@ -21,11 +21,12 @@ Open a short visual guide from the [task index](README.md#choose-a-task) or the 
 | Open a URL or path an agent printed / hand a local file to an agent | Click a URL or path in the terminal / paste a file copied in Finder into the composer | [Open from and hand to the terminal](#open-from-and-hand-to-the-terminal) |
 | Use a light color scheme | Settings › Color theme, `Light` (or `System`) | [Color theme (light mode)](#color-theme-light-mode) |
 | See how much of the Claude / Codex quota is left | Look at the `LEFT` pill in the header. Click it for the remaining amount per window | [Usage (remaining quota)](#usage-remaining-quota) |
+| See how much CPU, memory and disk your computers have left | Look at the ring to the left of the `LEFT` pill. Click it for each computer and the agents' browsers | [Machine load](#machine-load) |
 | Go back to the end of the terminal from past output | `↓ BOTTOM`, `Cmd+↓`, or click the active session label / pane tab again | [Terminal](#terminal) |
 | Start a new agent | `+ NEW AGENT`, then choose the engine, directory, and task | [NEW AGENT](#new-agent) |
 | Change a running agent’s reasoning effort mid-session | Drag and release the **Effort** slider in the roster or Mini Graph detail card (or tap the Reader header on a phone) | [Change reasoning effort while running](#change-reasoning-effort-while-running) |
 | Read the conversation between agents | Open a card in the right mail rail. To follow two agents, click an edge in the Planetarium (TELEMETRY) NETWORK | [ORRERY Mail](#orrery-mail) · [TELEMETRY](#telemetry) |
-| See the spawn parent–child relationships and recent traffic | Look at the mini-orrery. In the ORRERY Mail `...` menu, open `Lineage` for the family tree or `Planetarium` for network traffic | [Mini-orrery](#mini-orrery) · [Planetarium](#planetarium) |
+| See the spawn parent–child relationships and recent traffic | Look at the mini-orrery. In the ORRERY Mail `...` menu, use `Full screen` to enlarge the current view, or `Telemetry` to open the Planetarium network | [Mini-orrery](#mini-orrery) · [Planetarium](#planetarium) |
 | Open the terminal of an agent you found in TELEMETRY | Select the agent in TELEMETRY and press `OPEN IN COCKPIT` | [Open in cockpit from TELEMETRY](#open-in-cockpit-from-telemetry) |
 | Use it on Windows | Shortcuts use `Alt`; windows open in Windows Terminal | [Differences on Windows (WSL2)](#differences-on-windows-wsl2) |
 | Bring back an agent that has ended | Select a gone / retired agent in TELEMETRY and press `RESUME` | [TELEMETRY](#telemetry) |
@@ -69,9 +70,9 @@ The following are available in the implementation, but have no permanent on-scre
 | An unsent draft in a standalone window returns to the cockpit when the window is closed | Nothing is shown when it returns | [Standalone window](#standalone-window) |
 | The roster search count `N/M`, and `Clear` when there are 0 matches | Appears only while searching | [Roster](#roster) |
 | The `?session=` deep link and the development-only `?ws=` override | No UI entry point | [Jump palette and shortcuts](#jump-palette-and-shortcuts) |
-| Hover a mini-orrery node for identity / role / model; click for the mail filter and terminal jump | Nodes have no text label | [Mini-orrery](#mini-orrery) |
+| Hover a mini-orrery node for its detail card below the graph; click for the mail filter and terminal jump | Nothing appears until you hover | [Mini-orrery](#mini-orrery) |
 | Drag the **Effort** slider in the roster or Mini Graph detail card to adjust a running agent’s reasoning effort without restarting | Not visible until you hover to open the detail card | [Change reasoning effort while running](#change-reasoning-effort-while-running) |
-| Open `...` (Graph and mail tools) in the ORRERY Mail heading for Planetarium and Mini Graph settings; close with `Esc` or a click outside | Icon-only controls (tooltips show labels) | [Planetarium](#planetarium) |
+| Open `...` (Graph and mail tools) in the ORRERY Mail heading for full screen, Planetarium and Mini Graph settings; close with `Esc` or a click outside | Icon-only controls (tooltips show labels) | [Graph and mail tools](#graph-and-mail-tools-)・[Planetarium](#planetarium) |
 | Click a mail card for the body, `thread` for the thread, `Esc` to close the drawer | No details until you open a card / the drawer | [ORRERY Mail](#orrery-mail) |
 | The mail rail filter follows the focus of a roster tile / mini-orrery node / terminal | Only the selected filter chip changes | [ORRERY Mail](#orrery-mail) |
 | After choosing a scientist in NEW AGENT, re-roll an unused adjective with 🎲 | Only the icon and a tooltip | [NEW AGENT](#new-agent) |
@@ -137,7 +138,7 @@ Click the tile to enter its terminal, read the question, and send your answer fr
 
 A child whose last turn ended at the output limit or with an API error, and that has received no new instruction by Mail since, is `Stalled`. Mail the child sends does not count. Its portrait ring turns amber and its tile shows `STALLED`. Hover over `STALLED` to see the reason. The parent gets one Mail about it. `Stalled` does not count toward need you.
 
-![Use need you to filter for agents awaiting input, read a question, and reply with 1](../images/cockpit_need_you.gif)
+![Use need you to filter for agents awaiting input, read a question, and reply with 1](../images/guides/need-you.gif)
 
 See [Spotting agents that need you](#spotting-agents-that-need-you) for how this looks in TELEMETRY NETWORK. See the [Telemetry Dashboard guide](dashboard.md#status-alerts-and-actions) for the automatic Mail notice sent to a parent when its child is waiting on screens such as an approval or sign-in.
 
@@ -195,6 +196,31 @@ In Settings, `Usage` lets you show or hide each provider, including Claude, Code
 
 Standalone windows ([Standalone window](#standalone-window)) do not fetch the remaining quota.
 
+## Machine load
+
+The ring to the left of the `LEFT` pill in the header shows the load of your connected computers. Across all of them, it picks the most used resource and shows its use as a ring and a percentage, with a letter for the resource. Hover it to see the computer, the resource and the value.
+
+| Letter | Resource |
+| --- | --- |
+| `C` | CPU (load per core) |
+| `M` | Memory |
+| `D` | Disk (the file system that holds `/tmp`) |
+| `T` | Temp (when `/tmp` is in memory, tmpfs) |
+
+The ring uses the same color steps as the quota display: amber from 50% use and red from 80%. It is also red when any computer is saturated.
+
+Select the ring to open a list for each computer:
+
+- **CPU** (load per core and core count), **GPU** (only when its use can be read), and free **Memory** and **Disk** (or **Temp**)
+- `Saturated` next to a saturated computer's name (hover for the reasons)
+- The browsers agents opened (headless and automation), with the agent, kind, age and memory. A browser that may be closed has a close button. The first press shows `Press the same button again to close the browser.`, and a second press closes it.
+
+![The list opened from the load ring, with CPU, GPU, Memory and Disk and the browsers agents opened](../images/guides/machine-resources-popover.png)
+
+Readings refresh every 30 seconds (every 5 seconds while the list is open) and pause while the tab is hidden. After one failed reading, the ring keeps the last value marked `Last reading` and retries in 5 seconds. After two failures in a row, the ring is empty.
+
+The indicator needs an ORRERY Telemetry with machine resources (API 79 or later). With an older Telemetry the ring stays hidden. Other computers need the same update; a computer that cannot be read shows `Unavailable` in the list. To hide the ring, turn off **Settings → Appearance → Machine resources indicator**. Standalone windows do not show it.
+
 ## Select and bulk EXIT
 
 In Select mode you choose multiple eligible live agents, and ORRERY sends requests to ORRERY Telemetry's `/api/exit` one after another.
@@ -220,9 +246,9 @@ Reader is the main view for following an agent's work. Select the Reader icon in
 
 Select the Reader icon again to close the view. Switch **Settings → Appearance → Reader** off to hide the panel and button and stop loading recorded messages. The pane header shows the provider logo, agent name, and display model (full ID in its title). In narrow panes the model gives way before the name and controls. The logo pulses when the selected agent is working and stays still while waiting or under reduced motion. The rightmost **×** closes a split pane.
 
-The reader opens beside the terminal; the pane header’s **⤢** expands it across the pane; press it again to restore the side panel. On narrow screens it fills the pane. While you scroll, new records do not move your reading position. Use **Load earlier** where available to go back (up to about 300 records at a time, counting each tool call and result as one; the reader keeps up to 800 records or 2 MiB, and going back beyond that releases the newest records and pauses updates until you scroll back to the bottom or select **↓ (Latest)**, while reading new records at the bottom releases the oldest), and use **↓ (Latest)**, shown over the lower-right corner only while reading earlier messages, to return to the newest records. In CLAIMED mode, opening Reader beside the terminal fits the terminal to the remaining width; closing Reader restores its width. Full-width Reader overlays the terminal. FOLLOW keeps the external terminal’s width, so Reader can cover part of it. In a split, each pane's **Reader icon** opens an independent reader; full width and previews stay within that pane. Interacting with a reader selects its pane as the prompt composer target. Closing another pane preserves the surviving reader’s width mode, position, expanded Mail, and preview. A width change can shift the reading position by one or two lines.
+The reader opens beside the terminal; the pane header’s **⤢** expands it across the pane; press it again to restore the side panel. On narrow screens it fills the pane. While you scroll, new records do not move your reading position. Use **Load earlier** where available to go back (up to about 300 records at a time, counting each tool call and result as one; the reader keeps up to 800 records or 2 MiB, and going back beyond that releases the newest records and pauses updates until you scroll back to the bottom or select **↓ (Latest)**, while reading new records at the bottom releases the oldest), and use **↓ (Latest)**, shown over the lower-right corner only while reading earlier messages, to return to the newest records. In CLAIMED mode, opening Reader beside the terminal fits the terminal to the remaining width; closing Reader restores its width. Full-width Reader overlays the terminal. FOLLOW keeps the external terminal’s width, so Reader can cover part of it. In a split, each pane's **Reader icon** opens an independent reader; full width and previews stay within that pane. Interacting with a reader selects its pane as the prompt composer target. Closing another pane preserves the surviving reader’s width mode, position, expanded Mail, and preview. A width change can shift the reading position by one or two lines. When the page reloads itself, for example after a backend update, or reads the same conversation again, the Reader returns to where you were reading instead of jumping to the end (as far back as it can keep). If you were at the end, it stays there and follows new output as before.
 
-The composer remains available in full-width view. Reading keys stay in the reader; use Enter or **SEND** to submit explicitly. Submission closes that pane's preview and resumes following its newest history. If the target terminal or connection changes during submission, the send is cancelled with a notice. After sending, a temporary “Sent → agent · Awaiting record” row appears at the end of that pane’s history and is replaced when the matching user message is recorded. It does not mean the agent has acknowledged the prompt. If the record cannot be matched confidently, the row says “Record not matched”; **Dismiss** closes that temporary row. A sent `! cmd` also matches its recorded shell command.
+The composer remains available in full-width view. Reading keys stay in the reader; use Enter or **SEND** to submit explicitly. Submission closes that pane's preview and resumes following its newest history. If the target terminal or connection changes during submission, the send is cancelled with a notice. After sending, a temporary “Sent → agent · Awaiting record” row appears at the end of that pane’s history and is replaced when the matching user message is recorded. It does not mean the agent has acknowledged the prompt. If the record cannot be matched confidently, the row says “Record not matched”; **Dismiss** closes that temporary row. A sent `! cmd` also matches its recorded shell command. When Claude Code receives a prompt mid-turn and holds it in its own queue, the row says “Queued”. When Claude picks it up during the turn, the prompt appears where it was recorded in the conversation. If the prompt leaves the queue without being sent, for example when you pull it back to edit in the terminal, the row says “Removed from queue” and **Dismiss** closes it.
 
 Select text in a message to show **Reply with reference** and add the quote above the composer. **SEND** includes the original speaker, time, recorded event ID, and quote. **Remove reference** removes the quote and keeps your draft. In a file or image preview the same action refers to its name and author. The file itself stays where it is. If you switch agents or sessions, return to the original conversation or remove the reference before sending.
 
@@ -484,7 +510,7 @@ For your first DeepSeek, dsh, or Hermes setup, follow the guide in the order bel
 1. Select a portrait under `Choose a scientist`, or leave `AUTO` selected.
 2. Under `Model`, choose from the available groups, then select a model in the middle column. The groups are Claude, Codex, Gemini (Antigravity), OpenCode Go, DeepSeek, and Local models. Local models can be searched. OpenCode Go models come from the list Go returns, and launches require a paid chat model; free models and models not meant for chat cannot be selected and show the reason.
 3. Choose a `Harness` on the right. OpenCode Go, DeepSeek, and Local offer the dsh / Hermes entries in your catalog. Unavailable entries cannot be selected. They show a preparation or compatibility explanation, such as a missing runtime or key-store reader, with a setup-guide link.
-4. Check `Helper model` and `Effort` when shown, then set the launch directory and task below. See [Standard New Agent for OpenCode Go](configuration.md#standard-new-agent-for-opencode-go) and [for DeepSeek and Local](configuration.md#standard-new-agent-for-deepseek-and-local) for details.
+4. Check `Helper model` and `Effort` when shown, then set the launch directory and task below. For a connection that requires an effort (such as Antigravity), New agent opens with Telemetry's default effort already selected, so you can launch right away. With an older Telemetry that reports no default, launching waits until you choose an effort. See [Standard New Agent for OpenCode Go](configuration.md#standard-new-agent-for-opencode-go) and [for DeepSeek and Local](configuration.md#standard-new-agent-for-deepseek-and-local) for details.
 
 5. In macOS legacy mode, when the Telemetry API 53 or later catalog supplies `computer_modes`, choose **Off** (no screen tools), **View** (inspect), or **Control** (inspect and interact) under **Computer use** for Claude Code, Codex CLI, dsh, Hermes, or Antigravity CLI. Older catalogs can show a switch that uses the compatibility Cua Driver selection. **Browser** offers the available modes from Off, Temporary Chrome, My Browser (Chrome, Brave, or Edge chosen in **Settings → Browser**), and ego lite. With ego lite, then choose **No sign-in** (a public profile without logins) or **Sign in** (a login profile that acts as you). Only when there are two or more login profiles do you also pick one. When ego lite cannot be used, one line says why ([setup](computer-use.md#new-agent)). Older catalogs can show a single switch. Fresh mode hides these controls. See the [phone guide](mobile.md) for the separate mobile launch form.
 
@@ -518,31 +544,84 @@ The filesystem browser excludes hidden directories and returns up to 200 entries
 
 [See agent details and a restart](inspect-mini-graph.md)
 
-The mini-orrery shows the spawn forest of live agents and the mail edges / comets of the last 90 seconds.
+The mini-orrery (Mini graph) sits at the top of the right pane and shows live agents and recent Mail as a small map. It has three views. Each view is drawn the same way as its full screen (**Full screen** in the **...** menu).
 
-- Click a node to jump to the agent / session
-- Hover a node to show identity, role, and model
+| View | What it shows |
+| --- | --- |
+| **Lineage** | A family tree with parents above their children. Siblings are packed so the tree can be drawn larger (parent–child spacing stays the same as in full screen). Children started on another computer join the same tree |
+| **Focus** | The agent you have open, and the agents within **Network depth** (1–3 hops) of it through parent–child and Mail links |
+| **Planetarium** | The same agents as Focus, drawn like the ORRERY Telemetry network |
+
+- Click a node to jump to the agent / session (an agent on another computer opens in REMOTE)
+- Hover a node (or move keyboard focus to it) to show its detail card below the graph ([Inspect an agent in Mini Graph](inspect-mini-graph.md))
 - Spawn edges show parent–child relationships
-- Mail edges show recent traffic
-- Open **Mini graph** settings from **...** (Graph and mail tools) in the ORRERY Mail heading to switch **View** (**Lineage** / **Focus** / **Planetarium**), **Network depth** (1–3 hops), and **Mail links**. The expanded graph uses the same selection.
+- In Focus and Planetarium, Mail edges show recent traffic
 
-Color is used for lineage, and running state is expressed by motion. A `?` at the top right of a node means waiting for an answer to a question, and `!` means waiting for approval. Comets for Mail of importance high / urgent are drawn larger.
+### Graph and mail tools (...)
+
+**...** (Graph and mail tools) in the ORRERY Mail heading holds these items. Close it with `Esc` or a click outside.
+
+| Item | What it does |
+| --- | --- |
+| **Full screen** | Opens the current view full screen ([Planetarium](#planetarium)) |
+| **Expand in Mail pane** | Expands the graph within the Mail pane, or returns it to its size |
+| **Mini graph** | Shows or hides the Mini graph |
+| **Graph settings** | Opens the settings for the current view (table below) |
+| **Zoom in** / **Zoom out** | Zooms the graph |
+| **Mini graph view** | Chooses **Lineage**, **Focus** or **Planetarium** |
+| **Order** | Lists Mail in time order or grouped by recipient |
+| **Filter** | Filters Mail by agent or by a pair of agents |
+| **Telemetry** | Opens the ORRERY Telemetry NETWORK and REPLAY full screen ([Planetarium](#planetarium)) |
+
+**Graph settings** depends on the view. Settings are saved in this browser and survive a reload. **Reset to defaults** restores the defaults.
+
+| Setting | Views | What it changes |
+| --- | --- | --- |
+| **View** | All | Lineage / Focus / Planetarium |
+| **Network depth** | Focus, Planetarium | 1–3 hops (2 hops by default) |
+| **Mail links** | Focus, Planetarium | **Keep visible** (default) or **Fade after 90 seconds** |
+| **Working ring speed** | All | Speed of the working ring (65% by default; 0% stops it) |
+| **Working ring opacity**, **Working ring stroke width** | Lineage, Focus | Opacity of the working ring (90% by default) and its stroke width (1.6 px by default) |
+| Line and node appearance, such as **Maximum halo width**, **Node size** and **Name text size** | Focus | Halo width and opacity, line width and minimum opacity, node and name size, ring spacing |
+| **Show role** | All | Whether roles appear under nodes |
+| **Role text size** | All | Size of the role text (70–160%, 100% by default) |
+| Network layout | Planetarium | The layout settings of the ORRERY Telemetry network |
+
+### Reading colors, rings and marks
+
+- **Color**: On a single computer, each family of agents has its own color. With two or more computers connected, node ring and background colors identify the computer.
+- **Working ring**: A ring turns around an agent that is working. The faster it generates, the faster the ring turns and the brighter it glows. With a reduced-motion setting in the operating system, the ring does not turn and is drawn dashed.
+- **Marks**: A `?` at the top right of a node means waiting for an answer to a question, and `!` means waiting for approval. While a permission change restarts an agent, **Restarting…** replaces its role.
+- **Mail arrival**: A comet flies from the sender to the recipient, and a ripple and the subject appear at the recipient for about 2 seconds. When more Mail arrives for the same recipient, a count such as `+1` follows the subject. Lineage, Focus and Planetarium show arrivals the same way. Comets for Mail of importance high / urgent are drawn larger. Comets pause while you type in the composer and continue when you stop.
+
+![Rings turn around working agents in the Mini graph's Lineage view](../images/guides/working-ring.gif)
 
 ## Planetarium
 
-Planetarium is the full-screen network of every agent. It is the ORRERY Telemetry NETWORK: filter by time window, and select agents for details, **Exit**, **Resume** and **Replay** ([TELEMETRY](#telemetry)). Open it from **...** (Graph and mail tools) in the ORRERY Mail heading → **Planetarium**, while the Mini graph is in the **Focus** or **Planetarium** view.
+Planetarium is the full-screen network of every agent. It is the ORRERY Telemetry NETWORK: filter by time window, and select agents for details, **Exit**, **Resume** and **Replay** ([TELEMETRY](#telemetry)). Open it with **Telemetry** in **...** (Graph and mail tools) in the ORRERY Mail heading. It opens from any Mini graph view.
+
+![Planetarium showing agent states and Mail links](../images/planetarium-network.png)
 
 To open an agent on another computer (REMOTE), use the list on the left or its node in the Mini graph.
 
-With **Lineage** selected in the Mini graph, choose **Lineage** from the **...** menu to open the family tree.
+### Mini graph full screen
 
-- Parents appear above their children, including children started on another computer.
+**Full screen** in the **...** menu opens the current Mini graph view full screen. Its heading is the view name (**Lineage**, **Focus** or **Planetarium**).
+
+Full-screen **Lineage** is the family tree.
+
+- Parents appear above their children, including children started on another computer. Siblings get more room than in the Mini graph.
 - Node ring and background colors identify each computer.
 - Mail travels as comets. Select the envelope button at the top right to show Mail lines.
+- Hover an agent on another computer to see the same detail card as in the Mini graph.
 
-![The lineage map showing a parent–child tree and a separate standalone agent](../images/cockpit_planetarium.png)
+![Full-screen Lineage with a child on Workstation under a parent on Studio, and agents with no parent or child](../images/guides/lineage.png)
 
-Clicking a node in the lineage map moves to that agent's terminal and closes the overlay. An agent on another computer opens in REMOTE. `Esc` or a click outside also closes the overlay.
+![Full-screen Lineage with Mail lines shown by the envelope button](../images/cockpit_planetarium.png)
+
+Full-screen **Focus** and **Planetarium** show the Mini graph itself, larger.
+
+Clicking a node in full screen moves to that agent's terminal and closes the full screen. An agent on another computer opens in REMOTE. `Esc` or a click outside also closes it.
 
 ## ORRERY Mail
 
@@ -599,7 +678,7 @@ The cockpit controls the iframe's pause / resume and bridges jumps from the dash
 
 TELEMETRY is the ORRERY Telemetry (the repository is orrery-telemetry) dashboard itself (default `127.0.0.1:8770`). The cockpit does not rebuild the dashboard.
 
-1. When you choose **Planetarium** in the ORRERY Mail **...** menu, the cockpit loads `/network/?embed=1&view=net` into an iframe inside an overlay
+1. When you choose **Telemetry** in the ORRERY Mail **...** menu, the cockpit loads `/network/?embed=1&view=net` into an iframe inside an overlay
 2. The ORRERY backend (`:8791`) relays `/network/*` to the dashboard's `/`, and `/api/*`, `/assets/*`, and `/portrait` to the dashboard as they are. From the browser it is the same origin as the cockpit, so the iframe and the cockpit can talk through `postMessage`
 3. A dashboard opened with `embed=1` hands the work to the cockpit instead of opening terminals itself
 
@@ -642,7 +721,7 @@ Use **Text size** at the top of Settings to adjust Agents, Reader, Terminal, and
 - **Terminal font size** updates the terminal when you release the slider.
 - **Right pane text size** adjusts Mail, the mini graph, and file previews.
 - Auto-shrink for 5-way split and above: -1.5 px
-- Mini graph **View** (Lineage / Focus / Planetarium) and **Network depth** live under **Mini graph** settings inside **...** (Graph and mail tools) in the ORRERY Mail heading and sync to the same preferences file.
+- Mini graph **View** (Lineage / Focus / Planetarium) and **Network depth** change from **Mini graph view** or **Graph settings** in **...** (Graph and mail tools) in the ORRERY Mail heading and sync to the same preferences file ([Graph and mail tools](#graph-and-mail-tools-)).
 
 Values are kept in the browser's `localStorage` and synchronized with the backend's `~/.orrery/prefs.json` about every 4 seconds. Reset restores only the Terminal font and auto-shrink; it is not an operation that clears all cockpit state.
 

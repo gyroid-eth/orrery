@@ -2,16 +2,20 @@
 
 ![Hover over a Mini Graph node to see its agent details below the graph](../images/guides/mini-graph-detail.gif)
 
-Hover over a node or move keyboard focus to it. The rail shows the agent name, role, model, Effort (adjustable live on [supported harnesses](usage.md#change-reasoning-effort-while-running)), generation speed, harness, working folder, and Computer and Browser permissions. Select the node to open the terminal.
+Hover over a node or move keyboard focus to it. The same detail card that appears when you hover a row in the Agents list on the left shows below the graph: the agent name and portrait, role, model, Effort (adjustable live on [supported harnesses](usage.md#change-reasoning-effort-while-running)), generation speed and context, harness, working folder, and Computer and Browser permissions. Agents on another computer use the same card, in Lineage too (including full-screen Lineage). Even when the right pane is wide, the card is at most 390 px wide. Select the node to open the terminal.
 
-Open **Mini graph** settings from **...** (Graph and mail tools) in the **ORRERY Mail** heading to switch between **Lineage** (agent families), **Focus** (the active agent’s neighborhood), and **Planetarium**.
+With keyboard focus on a node, press **F2** to move into the card. Press **Esc** to close the card. To stop the cards from appearing, turn off **Settings → Appearance → Hover card**.
 
-With **Lineage** selected, the Mini Graph’s full screen shows parents above their children, including children started on another machine. Node ring and background colors identify each machine. Mail travels as comets. Select the envelope button at the top right to show Mail lines.
+Use **Mini graph view** in **...** (Graph and mail tools) in the **ORRERY Mail** heading to switch between **Lineage** (agent families), **Focus** (the active agent’s neighborhood), and **Planetarium** (drawn like the Telemetry network).
+
+With **Lineage** selected, **Full screen** in the **...** menu opens the family tree with parents above their children, including children started on another machine. Node ring and background colors identify each machine. Mail travels as comets. Select the envelope button at the top right to show Mail lines.
 
 ## While an agent restarts
 
 ![After confirming a permission change, the same node shows Restarting until the agent resumes](../images/guides/mini-graph-restart.gif)
 
 Changing the permissions of a running agent and confirming **Restart** interrupts its work and resumes the same conversation. The node stays visible and shows **Restarting…** in place of its role.
+
+When a permission change or a restart is refused, the card keeps `Permission change refused` or `Restart refused` with the reason until your next attempt. A setting that cannot be confirmed shows **Unknown**, with no choice selected.
 
 [日本語](../inspect-mini-graph.md) · [Cockpit map](cockpit-map.md) · [Mini Graph reference](usage.md#mini-orrery) · [Watch Mail arrive](read-mail.md)

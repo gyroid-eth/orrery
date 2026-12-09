@@ -48,7 +48,7 @@ Let **Claude Code** lead design and synthesis, **Codex** implement and test, **G
 
 - **Parents delegate across providers and wake when children report back**: A parent agent can launch children on other providers; when a child finishes, it sends **ORRERY Mail**, waking the parent automatically to review and assign the next step—so work keeps moving without constant supervision.
 - **Broadcast to multiple agents at once**: Mention recipients with `@` or pick them from the roster to deliver one instruction across providers and machines (see section 5 below).
-- **Route work by live quota and balance ([Usage left](docs/en/check-usage.md))**: See Claude and Codex 5-hour / 7-day allowances and reset timers alongside OpenCode Go and DeepSeek balances right in the top bar—so when one provider runs low, you can hand the next task to another on the spot.
+- **Route work by live quota and balance ([Usage left](docs/en/check-usage.md))**: See Claude and Codex 5-hour / 7-day allowances and reset timers alongside OpenCode Go and DeepSeek balances right in the top bar—so when one provider runs low, you can hand the next task to another on the spot. The ring to its left shows CPU, memory and disk load across your connected computers; open it to check and close the browsers agents left open ([Machine load](docs/en/usage.md#machine-load)).
 
 **Examples in practice:**
 - **Pair a local LLM with cloud models for sensitive data**: Let a **local LLM** read, summarize, or redact private documents locally, then pass only the sanitized requirements over ORRERY Mail to **Claude Code** or **Codex** for design and implementation.
@@ -107,7 +107,7 @@ Only agents waiting on you roll up into the **need you** counter at the top. Ope
       <img src="docs/images/guides/read-mail.gif" alt="A light travels across the Mini Graph, and an incoming Mail message opens from the list">
     </td>
     <td width="58%">
-      <img src="docs/images/cockpit_planetarium.png" alt="Full-screen Planetarium view showing multi-machine nebulae, agent hierarchy, and live states">
+      <img src="docs/images/planetarium-network.png" alt="Planetarium showing agent states, parent–child links, and Mail">
     </td>
   </tr>
 </table>

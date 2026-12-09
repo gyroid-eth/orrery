@@ -56,6 +56,13 @@ def chart(destination):
     image.save(destination)
 
 
+def build_dashboard_bundle(root):
+    subprocess.run(
+        ["bash", str(root / "tel/dashboard/demo/build.sh"), str(root / "demo"), "--enable-dsh"],
+        check=True,
+    )
+
+
 @contextlib.contextmanager
 def fixtures(root, *, guide_board=None, team_hero=None, reader_demo=None, readme_phone=False, machines=None):
     command = [sys.executable, str(Path(__file__).with_name("fixture.py")), root]
@@ -84,7 +91,7 @@ def fixtures(root, *, guide_board=None, team_hero=None, reader_demo=None, readme
                         "The documentation fixture exited during startup"
                     )
                 ports.append(int(line))
-            if set(ports) & {8770, 8765, 8791, 9443}:
+            if len(set(ports)) != 2 or set(ports) & {8765, 8770, 8781, 8791, 9443, 18765}:
                 raise RuntimeError("Fixture port overlaps with the live installation")
             yield tuple(f"http://127.0.0.1:{port}" for port in ports)
         finally:
@@ -140,7 +147,7 @@ def main():
     )
     parser.add_argument(
         "--guide-scene",
-        choices=("all", "map", "start", "usage", "settings", "select", "multi-send", "read-mail"),
+        choices=("all", "map", "start", "usage", "resources", "settings", "select", "multi-send", "read-mail", "steer"),
         default="all",
         help="Capture one guide clip in isolation (--group guides)",
     )
@@ -207,6 +214,8 @@ def main():
                         save_scene(browser, args.output / "cockpit", cockpit, language)
             return
         if args.group == "guides":
+            if args.guide_scene == "all":
+                build_dashboard_bundle(root)
             with fixtures(root, guide_board=args.guide_board.resolve()) as (cockpit, _):
                 with camera(args.cdp, (1320, 760)) as browser:
                     if args.guide_scene == "all":
@@ -217,15 +226,7 @@ def main():
                             (args.guide_scene,),
                         )
             return
-        subprocess.run(
-            [
-                "bash",
-                str(root / "tel/dashboard/demo/build.sh"),
-                str(root / "demo"),
-                "--enable-dsh",
-            ],
-            check=True,
-        )
+        build_dashboard_bundle(root)
         chart(root / "sample-chart.png")
         staged = root / "staged"
         with fixtures(root) as (cockpit, phone):

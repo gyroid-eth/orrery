@@ -21,11 +21,12 @@ ORRERY cockpit は、左の roster、中央の terminal、右の ORRERY Mail rai
 | agent が出した URL やパスを開きたい／手元のファイルを agent に渡したい | ターミナルの URL・パスをクリック／Finder でコピーしたファイルを composer に貼る | [ターミナルから開く・ターミナルに渡す](#ターミナルから開くターミナルに渡す) |
 | 画面を明るい配色にしたい | Settings › Color theme で `Light`（または `System`） | [配色テーマ（light mode）](#配色テーマlight-mode) |
 | Claude / Codex の利用枠の残りを知りたい | header の `LEFT` pill を見る。クリックで window ごとの残量 | [Usage（残量表示）](#usage残量表示) |
+| コンピューターの CPU・メモリー・ディスクの余裕を知りたい | `LEFT` pill の左の輪を見る。クリックでコンピューターごとの値と agent のブラウザー | [機械の負荷](#機械の負荷) |
 | terminal の過去出力から末尾へ戻りたい | `↓ BOTTOM`、`Cmd+↓`、または active な session label / pane tab を再クリック | [Terminal](#terminal) |
 | agent を新しく起動したい | `+ NEW AGENT` で engine、directory、task を指定 | [NEW AGENT](#new-agent) |
 | 動いている agent の reasoning effort を途中で変えたい | 左 roster や Mini Graph の詳細カード（スマホは Reader 見出しタップ）の **Effort** スライダーをドラッグして離す | [Effort を途中で変える](#effort-を途中で変える) |
 | agent 間の会話を読みたい | 右 mail rail の card を開く。二者間を追う場合は Planetarium（TELEMETRY）の NETWORK edge をクリック | [ORRERY Mail](#orrery-mail)・[TELEMETRY](#telemetry) |
-| spawn の親子関係と最近の通信を見たい | mini-orrery を見る。ORRERY Mail 見出し右上の `...` から系譜図の `Lineage` またはネットワーク図の `Planetarium` を開く | [Mini-orrery](#mini-orrery)・[Planetarium](#planetarium) |
+| spawn の親子関係と最近の通信を見たい | mini-orrery を見る。ORRERY Mail 見出し右上の `...` の `Full screen` で今の表示を全画面に、`Telemetry` でネットワーク図の Planetarium を開く | [Mini-orrery](#mini-orrery)・[Planetarium](#planetarium) |
 | TELEMETRY で見つけた agent の terminal を開きたい | TELEMETRY で agent を選び `OPEN IN COCKPIT` | [TELEMETRY から cockpit で開く](#telemetry-から-cockpit-で開く) |
 | Windows で使う | shortcut は `Alt`、窓は Windows Terminal で開く | [Windows（WSL2）での違い](#windowswsl2での違い) |
 | 終了した agent を復活させたい | TELEMETRY で gone / retired agent を選び `RESUME` | [TELEMETRY](#telemetry) |
@@ -69,9 +70,9 @@ ORRERY cockpit は、左の roster、中央の terminal、右の ORRERY Mail rai
 | 独立の窓の書きかけの下書きが、窓を閉じると cockpit に戻る | 戻ったときの表示なし | [独立の窓](#独立の窓) |
 | roster の検索の件数 `N/M` と、0 件のときの `Clear` | 検索したときだけ出る | [Roster](#roster) |
 | `?session=` deep link と開発用 `?ws=` override | UI 入口なし | [Jump palette と shortcut](#jump-palette-と-shortcut) |
-| mini-orrery node の hover で identity / role / model、click で mail filter と terminal jump | node に text label なし | [Mini-orrery](#mini-orrery) |
+| mini-orrery node の hover でグラフの直下に詳細カード、click で mail filter と terminal jump | hover するまで出ない | [Mini-orrery](#mini-orrery) |
 | roster や Mini Graph の詳細カードの **Effort** スライダーで、稼働中 agent の reasoning effort を停止せず途中変更 | hover で詳細カードを開くまで表示されない | [Effort を途中で変える](#effort-を途中で変える) |
-| ORRERY Mail 見出し右上の `...`（Graph and mail tools）から Planetarium や Mini Graph 表示設定を開き、`Esc` または外側 click で閉じる | icon のみ（tooltip で操作名を表示） | [Planetarium](#planetarium) |
+| ORRERY Mail 見出し右上の `...`（Graph and mail tools）から全画面・Planetarium・Mini Graph の表示設定を開き、`Esc` または外側 click で閉じる | icon のみ（tooltip で操作名を表示） | [Graph and mail tools](#graph-and-mail-tools)・[Planetarium](#planetarium) |
 | mail card click で本文、`thread` で thread、`Esc` で drawer を閉じる | card / drawer を開くまで詳細なし | [ORRERY Mail](#orrery-mail) |
 | roster tile / mini-orrery node / terminal の focus に合わせて mail rail の filter が切り替わる | filter chip の選択が変わるだけ | [ORRERY Mail](#orrery-mail) |
 | NEW AGENT の scientist 選択後、🎲 で未使用 adjective を再抽選 | icon と tooltip のみ | [NEW AGENT](#new-agent) |
@@ -137,7 +138,7 @@ tile をクリックすればそのターミナルに入り、質問を読んで
 
 最後の turn が出力の上限や API のエラーで終わり、そのあと新しい指示の Mail を受け取っていない子は `Stalled` です。子が送った Mail は判定に使いません。肖像の輪が琥珀色になり、tile に `STALLED` と出ます。理由は `STALLED` に mouse を乗せると出ます。親には Mail で 1 回だけ知らせます。`Stalled` は need you に数えません。
 
-![need you で人の入力を待つ agent に絞り、質問を開いて 1 と答える](images/cockpit_need_you.gif)
+![need you で人の入力を待つ agent に絞り、質問を開いて 1 と答える](images/guides/need-you.gif)
 
 TELEMETRY の NETWORK での見え方は [介入待ちの見分け方](#介入待ちの見分け方) にあります。子が承認やログインなどで止まったときに親へ届く自動通知は、[Telemetry の Dashboard ガイド](dashboard.md#状態通知操作) を参照してください。
 
@@ -195,6 +196,31 @@ Settings の `Usage` で、Claude・Codex・OpenCode Go・DeepSeekなどのprovi
 
 独立の窓（[独立の窓](#独立の窓)）では、残量表示を取りに行きません。
 
+## 機械の負荷
+
+header の `LEFT` pill の左の輪は、つないでいるコンピューターの負荷です。すべてのコンピューターのうち、いちばん使われている資源を 1 つ選び、その使用率を輪と % で、資源の種類を文字で示します。mouse を乗せると、コンピューター名・資源・値が出ます。
+
+| 文字 | 資源 |
+| --- | --- |
+| `C` | CPU（コアあたりの load） |
+| `M` | Memory |
+| `D` | Disk（`/tmp` のある filesystem） |
+| `T` | Temp（`/tmp` がメモリー上（tmpfs）にあるとき） |
+
+輪の色は残量表示と同じ段階で、使用率が 50% 以上で黄、80% 以上で赤になります。どれかのコンピューターが飽和しているときも赤です。
+
+輪を押すと、コンピューターごとの一覧が開きます。
+
+- **CPU**（コアあたりの load とコア数）、**GPU**（使用率を読めるときだけ）、**Memory** と **Disk**（または **Temp**）の空き
+- 飽和しているコンピューターの名前の横の `Saturated`（mouse を乗せると理由）
+- agent が開いたブラウザー（headless・自動操作）の一覧。agent 名、種類、起動からの時間、メモリーが並びます。閉じてよいブラウザーには閉じるボタンが出ます。1 回押すと `Press the same button again to close the browser.` と出て、もう 1 回押すと閉じます。
+
+![負荷の輪を押して開いた一覧。CPU・GPU・Memory・Disk と、agent が開いたブラウザー](images/guides/machine-resources-popover.png)
+
+値は 30 秒ごと（一覧を開いている間は 5 秒ごと）に読み直し、tab が隠れている間は読みません。1 回読めなかったときは前回の値を残して `Last reading` と示し、5 秒後に読み直します。2 回続けて読めないと輪は空になります。
+
+この表示には machine resources に対応した ORRERY Telemetry（API 79 以降）が要ります。古い Telemetry では輪を出しません。別のコンピューターにも同じ更新が要り、読めないコンピューターは一覧に `Unavailable` と出ます。輪を消すには **Settings → Appearance → Machine resources indicator** を切ります。独立の窓では出ません。
+
 ## Select と一括 EXIT
 
 Select mode では eligible な live agent を複数選び、ORRERY Telemetry の `/api/exit` へ順番に request します。
@@ -220,9 +246,9 @@ Reader は agent の作業を追う主な画面です。ペイン上部の Reade
 
 Reader アイコンをもう一度押すと閉じます。**Settings → Appearance → Reader** をオフにすると、パネルとボタンが消え、履歴の読み込みが止まります。ペインの見出しには provider のロゴ、agent 名、表示用のモデル名が並びます。完全なモデル ID は title で確認できます。幅が狭いとモデル名から省略し、名前と操作は残ります。選択中の agent が作業中はロゴがゆっくり明滅し、待機中や動きを減らす設定では静止します。一番右の **×** で分割ペインを閉じます。
 
-履歴は端末の横に開き、pane 上部の **⤢** で pane 全体に広げ、もう一度押すと元の幅に戻せます。狭い画面では pane 全体に表示します。スクロールしている間は新しい記録が来ても読んでいる位置を保ち、**Load earlier** がある場合は過去へ遡れます（1回で最大約300件。tool の呼び出しと結果も1件ずつ数えます。手元に置く量には上限（800件または 2 MiB）があり、遡って超えると新しい側を外して更新を止めます。最下部で新着を読んでいるときは古い側から外します）。過去を読んでいるときだけ本文の右下に重ねて出る **↓（最新へ）** で最新に戻れます。CLAIMED では Reader を横に開くと端末を残りの幅に合わせ、閉じると元の幅に戻します。全幅では端末に重ねて表示します。FOLLOW では外部の端末の幅を保つため、一部が Reader に隠れます。分割中は各 pane の **Reader アイコン** で独立して開き、全幅や preview もその区画内に収まります。履歴を操作した pane が下の prompt 欄の送り先になります。別の pane を閉じても、残った pane の履歴の表示幅・読み位置・開いた Mail や preview は保たれます。幅が変わると読み位置が1〜2行ずれることがあります。
+履歴は端末の横に開き、pane 上部の **⤢** で pane 全体に広げ、もう一度押すと元の幅に戻せます。狭い画面では pane 全体に表示します。スクロールしている間は新しい記録が来ても読んでいる位置を保ち、**Load earlier** がある場合は過去へ遡れます（1回で最大約300件。tool の呼び出しと結果も1件ずつ数えます。手元に置く量には上限（800件または 2 MiB）があり、遡って超えると新しい側を外して更新を止めます。最下部で新着を読んでいるときは古い側から外します）。過去を読んでいるときだけ本文の右下に重ねて出る **↓（最新へ）** で最新に戻れます。CLAIMED では Reader を横に開くと端末を残りの幅に合わせ、閉じると元の幅に戻します。全幅では端末に重ねて表示します。FOLLOW では外部の端末の幅を保つため、一部が Reader に隠れます。分割中は各 pane の **Reader アイコン** で独立して開き、全幅や preview もその区画内に収まります。履歴を操作した pane が下の prompt 欄の送り先になります。別の pane を閉じても、残った pane の履歴の表示幅・読み位置・開いた Mail や preview は保たれます。幅が変わると読み位置が1〜2行ずれることがあります。backend の更新などで画面が自動で読み込み直したときや、同じ会話を読み直したときも、Reader は末尾へ飛ばずに読んでいた位置へ戻ります（手元に置ける範囲の過去まで）。末尾にいたときは、これまでどおり末尾で新しい出力を追います。
 
-全幅でも入力欄から送信できます。履歴を読むキーは端末に送られず、Enter または **SEND** で明示的に送ります。送信すると対象 pane の preview を閉じ、履歴は最新を追います。送信中に対象の端末や接続が変わった場合は中止して知らせます。送信後は、対象の履歴の末尾に「Sent → agent 名 · Awaiting record」の仮の行が現れ、対応する発言が記録されると置き換わります。これは agent が処理を確認したことを示すものではありません。照合できない場合は「Record not matched」と表示し、**Dismiss** で仮の行を閉じられます。`! cmd` の送信は、記録されたシェルのコマンドとも照合します。
+全幅でも入力欄から送信できます。履歴を読むキーは端末に送られず、Enter または **SEND** で明示的に送ります。送信すると対象 pane の preview を閉じ、履歴は最新を追います。送信中に対象の端末や接続が変わった場合は中止して知らせます。送信後は、対象の履歴の末尾に「Sent → agent 名 · Awaiting record」の仮の行が現れ、対応する発言が記録されると置き換わります。これは agent が処理を確認したことを示すものではありません。照合できない場合は「Record not matched」と表示し、**Dismiss** で仮の行を閉じられます。`! cmd` の送信は、記録されたシェルのコマンドとも照合します。Claude Code が作業の途中で受け取って自分の queue に入れた prompt は、仮の行が「Queued」になります。Claude が turn の途中で読み込むと、会話の中のその位置に記録された発言として現れます。端末で編集するために queue から戻したときなどは「Removed from queue」と出て、**Dismiss** で閉じられます。
 
 発言の本文を選択すると **Reply with reference** が現れます。押すと、選んだ文章が元の入力欄の上に引用として付きます。返信を書いて **SEND** を押すと、発言元・時刻・記録上の発言ID・引用文と一緒に送ります。引用の **×（Remove reference）** は、入力した返信を残して引用だけを外します。画像・ファイルは preview の **Reply with reference** から、その名前と発言元を参照できます。ファイル自体の再添付は行いません。別の agent や別セッションに切り替わった場合は、元の会話に戻るか参照を外すまで引用付きの送信を止めます。
 
@@ -486,7 +512,7 @@ DeepSeek・dsh / Hermesを初めて使う場合は、ガイドと同じ次の順
 1. `Choose a scientist` の肖像を選ぶか、`AUTO` のままにします。
 2. `Model` で利用できる系統を選び、中央で model を選びます。Claude・Codex・Gemini（Antigravity）・OpenCode Go・DeepSeek・Local models から選べます。Local models は検索できます。OpenCode Go の model 一覧は Go から取得し、起動には有料の会話 model が必要です。無料の model と会話用でない model は理由つきで選べません。
 3. 右の `Harness` を選びます。OpenCode Go・DeepSeek・Local では、カタログにある dsh / Hermes から選びます。利用できない候補は選択できません。アプリやキー保存先の準備不足、OS・Mail方式の非対応などの案内と、設定ガイドへのリンクが表示されます。
-4. 表示される場合は `Helper model` と `Effort` を確認し、その下で起動先と task を指定します。詳しくは[OpenCode Go の標準 New Agent](configuration.md#opencode-go-の標準-new-agent)と[DeepSeek・Local の標準 New Agent](configuration.md#deepseeklocal-の標準-new-agent)を参照してください。
+4. 表示される場合は `Helper model` と `Effort` を確認し、その下で起動先と task を指定します。effort の指定が必須の接続（Antigravity など）で、Telemetry が既定の effort を返すときは、その effort を選んだ状態で開くので、そのまま起動できます。既定を返さない古い Telemetry では、effort を選ぶまで起動できません。詳しくは[OpenCode Go の標準 New Agent](configuration.md#opencode-go-の標準-new-agent)と[DeepSeek・Local の標準 New Agent](configuration.md#deepseeklocal-の標準-new-agent)を参照してください。
 
 5. macOS の legacy 接続で Telemetry API 53 以降のカタログに `computer_modes` がある場合、**Computer use** で **Off**（画面の道具なし）、**View**（確認）、**Control**（確認と操作）を選べます。Claude Code、Codex CLI、dsh、Hermes、Antigravity CLI が対象です。旧カタログではスイッチを表示する場合があり、互換の Cua Driver 指定を使います。**Browser** は利用可能な Off・Temporary Chrome・My Browser（**Settings → Browser** で選んだ Chrome・Brave・Edge）・ego lite から選びます。ego lite では、続けて **No sign-in**（ログインしない公開用 profile）か **Sign in**（ログイン用 profile で、あなたとして操作する）を選びます。ログイン用 profile が 2 つ以上あるときだけ、使う profile も選びます。ego lite を使えないときは、理由が 1 行出ます（[準備](computer-use.md#new-agent)）。古いカタログでは単一のスイッチになる場合があります。fresh ではこの道具欄を表示しません。スマホは専用の [New agent の案内](mobile.md) を参照してください。
 
@@ -520,31 +546,84 @@ filesystem browser は hidden directory を除外し、最大200件を返しま�
 
 [詳細カードと再起動の GIF](inspect-mini-graph.md)
 
-mini-orrery は live agent の spawn forest と、直近90秒の mail edge / comet を表示します。
+mini-orrery（Mini graph）は、右の pane の上に、稼働中の agent と最近の Mail を小さな図で表示します。表示（View）は 3 種類あり、どれも同じ View の全画面（**...** の **Full screen**）と同じ描き方です。
 
-- node click で agent / session へ jump
-- node hover で identity、role、model を表示
+| View | 見えるもの |
+| --- | --- |
+| **Lineage** | 親を上、子を下に置いた系図。兄弟を詰めて、木を大きく描きます（親と子の間隔は全画面と同じ）。別のコンピューターで起動した子も同じ木に入ります |
+| **Focus** | 開いている agent と、親子と Mail の線で **Network depth**（1〜3 hop）以内につながる agent |
+| **Planetarium** | ORRERY Telemetry の network 図と同じ描き方で、Focus と同じ範囲の agent |
+
+- node click で agent / session へ jump（別のコンピューターの agent は REMOTE で開きます）
+- node hover（またはキーボードの focus）で、グラフの直下に詳細カードを表示（[Mini Graph で agent の詳細を見る](inspect-mini-graph.md)）
 - spawn edge で親子関係を表示
-- mail edge で最近の通信を表示
-- ORRERY Mail 見出し右上の **...**（Graph and mail tools）から **Mini graph** 設定を開き、**View**（**Lineage** / **Focus** / **Planetarium**）や **Network depth**（1〜3 hop）・**Mail links** を切り替えます。右ペインに拡大したグラフにも同じ選択が反映されます。
+- Focus と Planetarium では mail edge で最近の通信を表示
 
-色は lineage に使い、稼働状態は motion で表します。node の右上の `?` は質問への回答待ち、`!` は承認待ちです。重要度 high / urgent の Mail の comet は大きく描きます。
+### Graph and mail tools（...）
+
+ORRERY Mail 見出し右上の **...**（Graph and mail tools）には次の項目があります。`Esc` または外側の click で閉じます。
+
+| 項目 | 内容 |
+| --- | --- |
+| **Full screen** | 今の View を全画面で開きます（[Planetarium](#planetarium)） |
+| **Expand in Mail pane** | Mail の pane の中でグラフを広げる／元に戻す |
+| **Mini graph** | Mini graph を表示する／隠す |
+| **Graph settings** | 今の View の設定を開きます（下の表） |
+| **Zoom in** / **Zoom out** | グラフを拡大・縮小 |
+| **Mini graph view** | **Lineage**・**Focus**・**Planetarium** から選びます |
+| **Order** | Mail の一覧を時刻順にするか、宛先ごとにまとめるか |
+| **Filter** | Mail を agent、または 2 体の組で絞り込み |
+| **Telemetry** | ORRERY Telemetry の NETWORK と REPLAY を全画面で開きます（[Planetarium](#planetarium)） |
+
+**Graph settings** の内容は View によって変わります。設定はこの browser に保存され、再読み込みの後も残ります。**Reset to defaults** で既定に戻せます。
+
+| 設定 | 出る View | 内容 |
+| --- | --- | --- |
+| **View** | すべて | Lineage / Focus / Planetarium |
+| **Network depth** | Focus・Planetarium | 1〜3 hops（既定は 2 hops） |
+| **Mail links** | Focus・Planetarium | **Keep visible**（既定）か **Fade after 90 seconds** |
+| **Working ring speed** | すべて | 作業中の輪の速さ（既定 65%、0% で止まる） |
+| **Working ring opacity**・**Working ring stroke width** | Lineage・Focus | 作業中の輪の濃さ（既定 90%）、線の太さ（既定 1.6 px） |
+| **Maximum halo width**・**Node size**・**Name text size** など線と node の見た目 | Focus | 線の光の幅と濃さ、線の太さと最低の濃さ、node と名前の大きさ、輪の間隔 |
+| **Show role** | すべて | node の下に役割を出すか |
+| **Role text size** | すべて | 役割の文字の大きさ（70〜160%、既定 100%） |
+| network 図の配置 | Planetarium | ORRERY Telemetry の network 図の配置の設定 |
+
+### 色・輪・印の読み方
+
+- **色**: 1 台で使っているときは、親子のまとまりごとに色を分けます。2 台以上のコンピューターをつなぐと、node の輪と背景の色でコンピューターを見分けます。
+- **作業中の輪**: 作業中の agent の周りを輪が回ります。生成が速いほど速く回り、明るく光ります。OS の「視差効果を減らす」などの動きを減らす設定では、輪は回らずに点線で表示します。
+- **印**: node の右上の `?` は質問への回答待ち、`!` は承認待ちです。権限の変更で起こし直している間は、役割の位置に **Restarting…** と出ます。
+- **Mail の到着**: 送り手から宛先へ comet が飛び、宛先の node に波紋と件名が約 2 秒出ます。同じ宛先に続けて届くと、件名の横に `+1` のような数が付きます。表現は Lineage・Focus・Planetarium で同じです。重要度 high / urgent の Mail の comet は大きく描きます。入力欄に文字を打っている間は comet が止まり、打ち終えると続きから動きます。
+
+![Mini graph の Lineage で、作業中の agent の周りを輪が回る](images/guides/working-ring.gif)
 
 ## Planetarium
 
-Planetarium は、すべての agent を network 図で見る全画面です。中身は ORRERY Telemetry の NETWORK で、時間の幅で絞り込み、agent を選んで詳細・**Exit**・**Resume**・**Replay** を使えます（[TELEMETRY](#telemetry)）。Mini graph が **Focus** か **Planetarium** 表示のとき、ORRERY Mail 見出し右上の **...**（Graph and mail tools）の **Planetarium** で開きます。
+Planetarium は、すべての agent を network 図で見る全画面です。中身は ORRERY Telemetry の NETWORK で、時間の幅で絞り込み、agent を選んで詳細・**Exit**・**Resume**・**Replay** を使えます（[TELEMETRY](#telemetry)）。ORRERY Mail 見出し右上の **...**（Graph and mail tools）の **Telemetry** で開きます。Mini graph の View にかかわらず開けます。
+
+![Planetarium に表示された agent の状態と Mail の線](images/planetarium-network.png)
 
 別のコンピューターの agent の画面を開く（REMOTE）には、左の一覧か Mini graph の node を使います。
 
-Mini graph が **Lineage** 表示のときは、**...** メニューの **Lineage** で系譜図を開きます。
+### Mini graph の全画面
 
-- 親を上、子を下に置き、複数のコンピューターにまたがる親子も一つの木に表示します。
+**...** の **Full screen** は、今の Mini graph の View を全画面で開きます。見出しは View の名前（**Lineage**・**Focus**・**Planetarium**）です。
+
+**Lineage** の全画面は系譜図です。
+
+- 親を上、子を下に置き、複数のコンピューターにまたがる親子も一つの木に表示します。Mini graph の Lineage より兄弟の間を広く取ります。
 - ノードの輪と背景の色でコンピューターを見分けられます。
 - Mail が届くと光が飛びます。Mail の線を表示するには右上の封筒ボタンを押します。
+- 別のコンピューターの agent に mouse を乗せると、Mini graph と同じ詳細カードが出ます。
 
-![系譜図に並ぶ親子のツリーと、親を持たない独立した agent](images/cockpit_planetarium.png)
+![Studio の親の下に Workstation の子が並ぶ全画面の Lineage と、親子を持たない agent](images/guides/lineage.png)
 
-系譜図の node をクリックすると、その agent の terminal へ移り、overlay を閉じます。別のコンピューターの agent は REMOTE で開きます。`Esc` または外側の click でも overlay を閉じます。
+![封筒ボタンで Mail の線を表示した全画面の Lineage](images/cockpit_planetarium.png)
+
+**Focus** と **Planetarium** の全画面は、Mini graph をそのまま大きく表示します。
+
+全画面の node をクリックすると、その agent の terminal へ移り、全画面を閉じます。別のコンピューターの agent は REMOTE で開きます。`Esc` または外側の click でも閉じます。
 
 ## ORRERY Mail
 
@@ -601,7 +680,7 @@ cockpit は iframe の pause / resume を制御し、dashboard からの jump �
 
 TELEMETRY は、ORRERY Telemetry（repository は orrery-telemetry）の dashboard（既定 `127.0.0.1:8770`）そのものです。cockpit が dashboard を作り直しているわけではありません。
 
-1. ORRERY Mail の **...** メニューで **Planetarium** を選ぶと、cockpit は `/network/?embed=1&view=net` を overlay 内の iframe に読み込む
+1. ORRERY Mail の **...** メニューで **Telemetry** を選ぶと、cockpit は `/network/?embed=1&view=net` を overlay 内の iframe に読み込む
 2. ORRERY backend（`:8791`）が `/network/*` を dashboard の `/` へ、`/api/*`、`/assets/*`、`/portrait` をそのまま dashboard へ中継する。browser から見ると cockpit と同じ origin なので、iframe と cockpit が `postMessage` でやり取りできる
 3. `embed=1` で開かれた dashboard は、terminal を自分で開く代わりに cockpit へ処理を渡す
 
@@ -644,7 +723,7 @@ Settings の先頭にある **Text size** で、Agents、Reader、Terminal、右
 - **Terminal font size** はスライダーを離すと端末に反映します。
 - **Right pane text size** は右の Mail、ミニグラフ、ファイルのプレビューに反映します。
 - 5-way split 以上の auto-shrink: -1.5 px
-- Mini graph の **View**（Lineage / Focus / Planetarium）と **Network depth** は、ORRERY Mail 見出し右上の **...**（Graph and mail tools）内の **Mini graph** 設定から変更でき、同じ設定ファイルへ同期されます。
+- Mini graph の **View**（Lineage / Focus / Planetarium）と **Network depth** は、ORRERY Mail 見出し右上の **...**（Graph and mail tools）の **Mini graph view** か **Graph settings** から変更でき、同じ設定ファイルへ同期されます（[Graph and mail tools](#graph-and-mail-tools)）。
 
 値は browser の `localStorage` に置き、backend の `~/.orrery/prefs.json` と約 4 秒ごとに同期します。Reset が戻すのは Terminal の文字の大きさと auto-shrink だけで、すべての cockpit state を消す操作ではありません。
 

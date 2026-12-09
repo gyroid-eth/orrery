@@ -2,16 +2,20 @@
 
 ![Mini Graph のノードにカーソルを置くと、直下に agent の詳細が出る](images/guides/mini-graph-detail.gif)
 
-ノードにカーソルを置くか、キーボードでフォーカスします。グラフの直下に agent 名、役割、モデル、Effort（対応する harness では[稼働中の途中変更](usage.md#effort-を途中で変える)も可能）、生成速度、harness、作業場所、Computer と Browser の権限が出ます。ノードを押すと端末が開きます。
+ノードにカーソルを置くか、キーボードでフォーカスします。グラフの直下に、左の Agents 一覧で行にカーソルを置いたときと同じ詳細カードが出ます。agent 名と顔、役割、モデル、Effort（対応する harness では[稼働中の途中変更](usage.md#effort-を途中で変える)も可能）、生成速度と context、harness、作業場所、Computer と Browser の権限が並びます。別のコンピューターの agent も同じ形で、Lineage（全画面の Lineage を含む）でも出ます。右の pane を広げても、カードの幅は 390px までです。ノードを押すと端末が開きます。
 
-**ORRERY Mail** の見出し右上の **...**（Graph and mail tools）から **Mini graph** 設定を開くと、表示を **Lineage**（エージェントの親子関係）・**Focus**（開いているエージェントの周辺）・**Planetarium** の 3 種類で切り替えられます。
+キーボードでノードにフォーカスしているときは **F2** でカードの中へ移れます。**Esc** でカードを閉じます。カードを出したくないときは **Settings → Appearance → Hover card** を切ります。
 
-**Lineage** を選んでいるときに Mini Graph の全画面を開くと、親を上、子を下に置いた系図になります。別の機械で起動した子も同じ木につながり、機械はノードの輪と背景の色で見分けます。Mail は光になって飛びます。右上の封筒ボタンで Mail の線を表示できます。
+**ORRERY Mail** の見出し右上の **...**（Graph and mail tools）の **Mini graph view** で、表示を **Lineage**（エージェントの親子関係）・**Focus**（開いているエージェントの周辺）・**Planetarium**（Telemetry の network 図と同じ描き方）の 3 種類で切り替えられます。
+
+**Lineage** を選んでいるときに **...** の **Full screen** を押すと、親を上、子を下に置いた系図が全画面で開きます。別の機械で起動した子も同じ木につながり、機械はノードの輪と背景の色で見分けます。Mail は光になって飛びます。右上の封筒ボタンで Mail の線を表示できます。
 
 ## 起こし直し中の表示
 
 ![権限の変更を確認すると、同じノードに Restarting と表示され、再開すると役割名に戻る](images/guides/mini-graph-restart.gif)
 
 稼働中の agent の権限を変えて **Restart** を確定すると、作業はいったん止まり、同じ会話で再開します。再起動中もノードは残り、役割の位置に **Restarting…** と出ます。
+
+権限の変更や Restart が断られたときは、`Permission change refused` または `Restart refused` と理由がカードに残ります（次に変更を試すまで）。今の設定を確かめられない項目は **Unknown** と出て、どの選択肢も選ばれていない状態になります。
 
 [English](en/inspect-mini-graph.md) · [画面一覧](cockpit-map.md) · [Mini Graph の詳しい使い方](usage.md#mini-orrery) · [Mail の到着を見る](read-mail.md)

@@ -29,7 +29,7 @@ through Fontconfig. Start Chrome with a file such as:
 
 and `FONTCONFIG_FILE=/path/to/fonts.conf`. Without it, tables and file chips
 can show tofu boxes even though the surrounding prose renders. Use
-`--group guides --guide-scene start|usage|settings|select|map|read-mail` to
+`--group guides --guide-scene start|usage|resources|settings|select|map|read-mail|steer` to
 capture one guide clip in isolation.
 
 ## Cockpit task guides
@@ -123,6 +123,10 @@ list during the restart. It records Control and then Temporary Chrome. Install
 
 The regular `--group guides` run also captures this clip and
 `select-agents.gif` through the exit animation.
+
+Use `--group guides --guide-scene steer` for `steer-current-turn.png` and
+`steer-current-turn.gif`. The fixture acknowledges **Current turn** and
+echoes the instruction in the fictional terminal so the clip can show delivery.
 
 Run the same command with `--group readme-phone` for `mobile.gif` and
 `mobile-ipad.png`. This group can omit `--guide-board`. It uses the real

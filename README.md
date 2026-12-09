@@ -48,7 +48,7 @@ ORRERY は、普段使っている CLI を `tmux` の中でそのまま動かし
 
 - **親が別会社の子を立て、子が終わると親が自動で起きる**: 親エージェントが別プロバイダーの子を起動して仕事を分け、子は終わると **ORRERY Mail** で報告します。親は受信通知で自動起床して次の工程へ進むため、人間が張り付いていなくてもチームが回ります。
 - **複数エージェントへの一括送信**: `@` メンションや一覧の複数選択で、コンピューターやプロバイダーをまたいで同じ指示をまとめて送れます（詳しくは下の 5）。
-- **利用枠と残高を見ながらプロバイダーを回す（[Usage left](docs/check-usage.md)）**: 画面上部に Claude・Codex の 5 時間 / 7 日枠とリセット時刻、OpenCode Go・DeepSeek の残高が並びます。片方の枠が減ってきたら、次の仕事は別のプロバイダーへ自然に振り分けられます。
+- **利用枠と残高を見ながらプロバイダーを回す（[Usage left](docs/check-usage.md)）**: 画面上部に Claude・Codex の 5 時間 / 7 日枠とリセット時刻、OpenCode Go・DeepSeek の残高が並びます。片方の枠が減ってきたら、次の仕事は別のプロバイダーへ自然に振り分けられます。その左の輪は、つないだコンピューターの CPU・メモリー・ディスクの負荷で、押すと agent が開いたブラウザーも確かめて閉じられます（[機械の負荷](docs/usage.md#機械の負荷)）。
 
 **たとえばこんな組み合わせ:**
 - **Local LLM × クラウドモデルで機密データと高度推論を分業**: 秘匿性の高い資料やローカル専用データは手元の **Local LLM** で読み込み・要約やマスク処理を行い、整理済みの要件だけを **Claude Code / Codex** などのクラウドモデルへ ORRERY Mail で渡して設計・実装を進める。
@@ -107,7 +107,7 @@ Mac・Windows・Linux のように[コンピューターをペアリング](http
       <img src="docs/images/guides/read-mail.gif" alt="Mini Graph を光が走り、届いた Mail を一覧から開く">
     </td>
     <td width="58%">
-      <img src="docs/images/cockpit_planetarium.png" alt="複数マシンの星雲とチーム全体の関係・状態を俯瞰する Planetarium 画面">
+      <img src="docs/images/planetarium-network.png" alt="チームの状態・親子関係・Mail の線を表示する Planetarium">
     </td>
   </tr>
 </table>

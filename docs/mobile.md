@@ -338,7 +338,7 @@ PY
 
 Graphのagent、検索結果の名前、ActivityのStatus行・要確認行・Mail詳細のFrom/ToにあるReaderアイコンから同じsheetを開きます。Graphの下に選択agent用の別カードは出しません。Mail本文を開く操作はそのままです。複数paneなら自分で選び、不明な対応を名前から補いません。legacyの対象はPCの既存managerが扱う同じtransport内で、既存保護が許すpaneです。agentの種類や現在の表示期間は起動許可には使わず、別socket/global対象へ迂回しません。paneのsessionは現在のmetadata project外にある場合もあります。freshは下の明示I/Aの手順を使います。
 
-稼働中の対応 agent には、送信ボタンの横のメニューから **Queue** か **Current turn** を選べます。**Current turn** は、今のターンに 1 行の平文を割り込ませます。選べないときは、メニューに理由が出ます（[作業中の割込指示](steer.md)）。
+稼働中の対応 agent には、送信ボタンの横のメニューから **Queue** か **Current turn** を選べます。**Current turn** は、今のターンに 1 行の平文を割り込ませます。選べないときは、メニューに理由が出ます（[作業中の割込指示](steer.md)）。作業中の Codex CLI・dsh・Antigravity CLI に **Queue** で送った待ちの吹き出しには稲妻が付き、押すとその prompt を今の turn に入れます（[待っている吹き出しから割り込む](steer.md#待っている吹き出しから割り込む)）。
 
 <details>
 <summary>表示仕様・スワイプ・読み返し・画像/ファイル添付・安全上の詳細</summary>

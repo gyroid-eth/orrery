@@ -23,18 +23,18 @@ minutes, depending on agent startup and the game.
 
 6. Drag a split label to swap panes, a pane tab to float it, or a floating
    pane's header to move it.
-7. Open PLANETARIUM.
+7. Choose **Lineage** from **Mini graph view** in the **⋯** menu, open Lineage full screen, and find the parent and child from your game.
 
 8. Open LEFT and read the remaining allowance. Unavailable data is labelled;
    this observation can also be acknowledged with “I’ve seen it”.
-9. Open TELEMETRY for the crew's status and history.
+9. Use **Open Telemetry** in the checklist to open Telemetry for the crew's status and history.
 
 10. Confirm EXIT on the finished game's child from its detail panel in Network.
 11. In Network, read the Mail edge between parent and child.
 12. Select several agents.
 
 13. Start Replay, then close it.
-14. RESUME the exited child. Reopen TELEMETRY after the handoff.
+14. RESUME the exited child. After the handoff, reopen Telemetry with **Open Telemetry** in the checklist.
 15. Change a Network Settings slider.
 
 16. Choose an agent in Telemetry and OPEN IN COCKPIT, returning to its terminal.
