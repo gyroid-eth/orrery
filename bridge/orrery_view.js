@@ -1818,7 +1818,7 @@ function installMiniPan(){
   },true);
 }
 // Advance each ring using its previous period before installing the new one.
-// Rebuilt SVG nodes then start at the same fraction of a turn.
+// Delays use one physical turn even though a CSS iteration spans 100 turns.
 const miniRingPhases=new Map();
 function updateMiniRingPhase(phases,name,group,now,rate=miniAppearance.workingRingSpeed/100){
   if(!group.classList.contains('is-working')){

@@ -415,10 +415,10 @@
   .telemetry-ring-anchor{position:absolute;left:0;top:0;transform-origin:0 0}
   .telemetry-ring-sprite{
     position:absolute;will-change:transform;
-    animation:motion-spin 1.5s linear infinite;
+    animation:motion-spin 150s linear infinite;
   }
   #orrery.telemetry-physics .node.act-work .motion-ring{
-    animation-duration:calc(var(--decode-spin,1.5s) / var(--mini-working-ring-rate,1));
+    animation-duration:calc(100 * var(--decode-spin,1.5s) / var(--mini-working-ring-rate,1));
   }
   #orrery.telemetry-physics .node.act-work .motion-ring,.telemetry-ring-sprite{
     animation-play-state:var(--mini-working-ring-play-state,running);
@@ -431,7 +431,7 @@
   .agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{
     display:block;position:absolute;inset:-2px;border:1.5px solid transparent;border-radius:50%;
     border-top-color:var(--amber);border-right-color:var(--amber);pointer-events:none;
-    animation:spin var(--decode-spin,2.8s) linear infinite;
+    animation:spin calc(100 * var(--decode-spin,2.8s)) linear infinite;
   }
   .agent.peer-agent:is(.working,[data-folded-working]) > .medal .ring{
     box-shadow:0 0 0 1px color-mix(in srgb,var(--peer-ring-color,var(--cloud-ink,#68b6d6)) calc(var(--decode-glow,.28) * 100%),transparent),0 0 6px color-mix(in srgb,var(--peer-ring-color,var(--cloud-ink,#68b6d6)) calc(var(--decode-glow,.28) * 100%),transparent);
@@ -1772,7 +1772,10 @@
   @keyframes fill{to{width:var(--w)}}
   @keyframes blink{50%{opacity:0}}
   @keyframes blinkring{50%{border-color:transparent}}
-  @keyframes spin{to{transform:rotate(360deg)}}
+  /* Each iteration covers 100 turns at the original speed, so WebKit has
+     fewer iteration boundaries to service. --decode-spin is one turn. */
+  @keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(36000deg)}}
+  @keyframes motion-spin{from{transform:rotate(0deg)}to{transform:rotate(36000deg)}}
   @keyframes breathe{0%,100%{opacity:1}50%{opacity:.4}}
   html.page-hidden *,html.page-hidden *::before,html.page-hidden *::after,
   [data-typing-motion-paused],[data-typing-motion-paused]::before,[data-typing-motion-paused]::after{animation-play-state:paused !important}
@@ -10365,7 +10368,7 @@ function paintDecode(el,agent){
   const previousSpin=el.style.getPropertyValue('--decode-spin');
   const ringWorking=working||el.hasAttribute('data-folded-working');
   const arc=ringWorking&&spin!==previousSpin?el.querySelector('.roster-motion-ring'):null;
-  // Keep the same fraction of a turn when CSS changes the duration. Query
+  // Keep the same fraction of the 100-turn iteration when CSS changes the duration. Query
   // the real arc element so this also works in WebKit, including while paused.
   const spinAnimation=()=>arc.getAnimations().find(animation=>animation.animationName==='spin');
   const previous=arc&&spinAnimation();

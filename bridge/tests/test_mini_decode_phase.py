@@ -58,6 +58,6 @@ process.stdout.write(JSON.stringify({out,remaining:[...phases.keys()]}));
 def test_graph_uses_unmeasured_fallback_and_per_node_delay():
     css = (ROOT / 'orrery_view.css').read_text()
     source = (ROOT / 'orrery_view.js').read_text()
-    assert 'animation-duration:var(--decode-spin,2.8s)' in css
+    assert 'animation-duration:calc(100 * var(--decode-spin,2.8s))' in css
     assert "miniSvg.style.setProperty('--mini-working-ring-delay'" not in source
     assert "group.style.setProperty('--mini-working-ring-delay'" in source
