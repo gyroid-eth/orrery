@@ -819,6 +819,82 @@ def test_remote_telemetry_card_matches_local_map_and_roster_model():
 
 
 @pytest.mark.skipif(not CHROMIUM, reason="set ORRERY_CHROME or install chromium")
+def test_remote_hover_card_matches_between_lineage_and_telemetry():
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _FixtureHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    proc, cdp, user_dir = _launch_chromium()
+    remote = "WorkerAlphaLongRemote"
+
+    def wait(expression):
+        deadline = time.monotonic() + 7
+        while time.monotonic() < deadline:
+            if value := cdp.eval(expression):
+                return value
+            time.sleep(0.05)
+        pytest.fail(expression)
+
+    def hover(scope, name, enabled=True):
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=8, y=8)
+        wait("agentDetail.hidden")
+        node = json.dumps(f'{scope} .mini-agent[data-agent="{name}"]')
+        point = wait(f"""(() => {{
+          const node = document.querySelector({node});
+          const r = node?.querySelector('.orrery-hit,.telemetry-hit')?.getBoundingClientRect();
+          const x = r && (r.left + r.right)/2, y = r && (r.top + r.bottom)/2;
+          return r?.width && node.contains(document.elementFromPoint(x,y)) && {{x,y}};
+        }})()""")
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", **point)
+        if not enabled:
+            time.sleep(0.2)
+            assert cdp.eval("agentDetail.hidden"), scope
+            return None
+        return wait(f"""(() => {{
+          if (agentDetail.hidden || agentDetail.querySelector('.agent-detail-name')?.textContent.trim() !== {json.dumps(name)}) return false;
+          const r = agentDetail.getBoundingClientRect();
+          if (!agentDetail.contains(document.elementFromPoint(r.left+r.width/2, r.top+r.height/2))) return false;
+          return agentDetail.innerText.trim();
+        }})()""")
+
+    try:
+        cdp.call("Page.addScriptToEvaluateOnNewDocument", source=_TELEMETRY_CORE_STUB + """
+          localStorage.setItem('oc-first-flight-v1', '{"seen":true,"open":false}');
+        """)
+        cdp.call("Page.navigate", url=f"http://127.0.0.1:{server.server_port}/cockpit.html")
+        wait("window.OC && currentAgents.some(a => a.name === 'HorizonPlannerAlpha')")
+        cdp.eval("""(async () => {
+          OrreryPeerFixture.setLiveSnapshot(await (await fetch('/telemetry/peer-snapshot')).json());
+          syncPeerAgentsRoster(currentAgents); OC.setMiniView('orrery');
+          await loadPermissionApi();
+        })()""")
+        local = hover("#orrery", "HorizonPlannerAlpha")
+        cdp.eval("OC.setMiniView('telemetry')")
+        reference = hover("#orrery", remote)
+        cdp.eval("OC.setMiniView('orrery')")
+        assert hover("#orrery", remote) == reference
+        assert cdp.eval("document.dispatchEvent(new Event('oc:agent-action')); !agentDetail.hidden")
+        assert hover("#orrery", "HorizonPlannerAlpha") == local
+        cdp.eval("OrreryRail.openPlanetarium()")
+        assert hover("#planetariumOverlay", remote) == reference
+        cdp.eval("document.getElementById('hoverCardToggle').click()")
+        hover("#planetariumOverlay", remote, enabled=False)
+        cdp.eval("OrreryRail.closePlanetarium()")
+        hover("#orrery", remote, enabled=False)
+        cdp.eval("OC.setMiniView('telemetry')")
+        hover("#orrery", remote, enabled=False)
+    finally:
+        cdp.close()
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+        shutil.rmtree(user_dir, ignore_errors=True)
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.mark.skipif(not CHROMIUM, reason="set ORRERY_CHROME or install chromium")
 def test_remote_hover_card_closes_after_the_row_is_replaced_or_clicked():
     server = ThreadingHTTPServer(("127.0.0.1", 0), _FixtureHandler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
