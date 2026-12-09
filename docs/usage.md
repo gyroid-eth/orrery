@@ -617,9 +617,11 @@ Planetarium は、すべての agent を network 図で見る全画面です。�
 - Mail が届くと光が飛びます。Mail の線を表示するには右上の封筒ボタンを押します。
 - 別のコンピューターの agent に mouse を乗せると、Mini graph と同じ詳細カードが出ます。
 
-**Focus** と **Planetarium** の全画面は、Mini graph をそのまま大きく表示します。
+![Studio の親の下に Workstation の子が並ぶ全画面の Lineage と、親子を持たない agent](images/guides/lineage.png)
 
-![系譜図に並ぶ親子のツリーと、親を持たない独立した agent](images/cockpit_planetarium.png)
+![封筒ボタンで Mail の線を表示した全画面の Lineage](images/cockpit_planetarium.png)
+
+**Focus** と **Planetarium** の全画面は、Mini graph をそのまま大きく表示します。
 
 全画面の node をクリックすると、その agent の terminal へ移り、全画面を閉じます。別のコンピューターの agent は REMOTE で開きます。`Esc` または外側の click でも閉じます。
 

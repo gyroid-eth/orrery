@@ -8,6 +8,8 @@
 
 **Role text size** in **Graph settings** makes the role text under each name in the Mini graph larger or smaller, from 70% to 160% (100% by default). It works in every view.
 
+![Raising Role text size from 100% to 160% enlarges the role under the name](../images/guides/role-text-size.gif)
+
 Choose **Dark**, paper-toned **Light**, or **System** to follow the operating system. Light also updates terminal colors and the embedded Telemetry dashboard. See [color theme](usage.md#color-theme-light-mode) for how it keeps diff text readable.
 
 [日本語](../adjust-cockpit.md) · [Cockpit map](cockpit-map.md) · [Settings reference](usage.md#settings)

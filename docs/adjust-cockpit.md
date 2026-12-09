@@ -8,6 +8,8 @@
 
 **Graph settings** の **Role text size** で、Mini graph の名前の下に出る役割の文字を 70〜160%（既定 100%）で大きくも小さくもできます。どの View でも効きます。
 
+![Role text size を 100% から 160% に上げると、名前の下の役割の文字が大きくなる](images/guides/role-text-size.gif)
+
 配色は **Dark**、紙のような **Light**、OS に合わせる **System** から選べます。Light はターミナルの中や埋め込みの Telemetry にも反映されます。差分の文字の見え方は[配色テーマ](usage.md#配色テーマlight-mode)を参照してください。
 
 [English](en/adjust-cockpit.md) · [画面一覧](cockpit-map.md) · [Settings の詳細](usage.md#settings)

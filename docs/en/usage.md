@@ -615,9 +615,11 @@ Full-screen **Lineage** is the family tree.
 - Mail travels as comets. Select the envelope button at the top right to show Mail lines.
 - Hover an agent on another computer to see the same detail card as in the Mini graph.
 
-Full-screen **Focus** and **Planetarium** show the Mini graph itself, larger.
+![Full-screen Lineage with a child on Workstation under a parent on Studio, and agents with no parent or child](../images/guides/lineage.png)
 
-![The lineage map showing a parent–child tree and a separate standalone agent](../images/cockpit_planetarium.png)
+![Full-screen Lineage with Mail lines shown by the envelope button](../images/cockpit_planetarium.png)
+
+Full-screen **Focus** and **Planetarium** show the Mini graph itself, larger.
 
 Clicking a node in full screen moves to that agent's terminal and closes the full screen. An agent on another computer opens in REMOTE. `Esc` or a click outside also closes it.
 
