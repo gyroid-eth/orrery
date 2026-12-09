@@ -510,7 +510,7 @@ DeepSeek・dsh / Hermesを初めて使う場合は、ガイドと同じ次の順
 1. `Choose a scientist` の肖像を選ぶか、`AUTO` のままにします。
 2. `Model` で利用できる系統を選び、中央で model を選びます。Claude・Codex・Gemini（Antigravity）・OpenCode Go・DeepSeek・Local models から選べます。Local models は検索できます。OpenCode Go の model 一覧は Go から取得し、起動には有料の会話 model が必要です。無料の model と会話用でない model は理由つきで選べません。
 3. 右の `Harness` を選びます。OpenCode Go・DeepSeek・Local では、カタログにある dsh / Hermes から選びます。利用できない候補は選択できません。アプリやキー保存先の準備不足、OS・Mail方式の非対応などの案内と、設定ガイドへのリンクが表示されます。
-4. 表示される場合は `Helper model` と `Effort` を確認し、その下で起動先と task を指定します。詳しくは[OpenCode Go の標準 New Agent](configuration.md#opencode-go-の標準-new-agent)と[DeepSeek・Local の標準 New Agent](configuration.md#deepseeklocal-の標準-new-agent)を参照してください。
+4. 表示される場合は `Helper model` と `Effort` を確認し、その下で起動先と task を指定します。effort の指定が必須の接続（Antigravity など）で、Telemetry が既定の effort を返すときは、その effort を選んだ状態で開くので、そのまま起動できます。既定を返さない古い Telemetry では、effort を選ぶまで起動できません。詳しくは[OpenCode Go の標準 New Agent](configuration.md#opencode-go-の標準-new-agent)と[DeepSeek・Local の標準 New Agent](configuration.md#deepseeklocal-の標準-new-agent)を参照してください。
 
 5. macOS の legacy 接続で Telemetry API 53 以降のカタログに `computer_modes` がある場合、**Computer use** で **Off**（画面の道具なし）、**View**（確認）、**Control**（確認と操作）を選べます。Claude Code、Codex CLI、dsh、Hermes、Antigravity CLI が対象です。旧カタログではスイッチを表示する場合があり、互換の Cua Driver 指定を使います。**Browser** は利用可能な Off・Temporary Chrome・My Browser（**Settings → Browser** で選んだ Chrome・Brave・Edge）・ego lite から選びます。ego lite では、続けて **No sign-in**（ログインしない公開用 profile）か **Sign in**（ログイン用 profile で、あなたとして操作する）を選びます。ログイン用 profile が 2 つ以上あるときだけ、使う profile も選びます。ego lite を使えないときは、理由が 1 行出ます（[準備](computer-use.md#new-agent)）。古いカタログでは単一のスイッチになる場合があります。fresh ではこの道具欄を表示しません。スマホは専用の [New agent の案内](mobile.md) を参照してください。
 

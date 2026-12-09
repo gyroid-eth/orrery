@@ -209,6 +209,8 @@ Engine and isolation rules:
   or `xhigh` where the catalog lists that variant), and the server
   rejects a request without one (`effort required for provider gemini`). The
   CLI launchers' `high` fallback is not applied to Dashboard launches.
+  ORRERY's **NEW AGENT** opens with Telemetry's default effort selected when
+  Telemetry reports one, so you can launch right away.
 - **Orchestrator models have fixed effort.** The picker hides the effort
   control and launches with just the model ID.
 - **Isolation** selects a worktree. On macOS and Linux, including WSL, a delegated API launch

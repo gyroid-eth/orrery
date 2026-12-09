@@ -191,7 +191,8 @@ Effort の接尾辞がないモデル ID はそのまま渡します。モデル
 - **Effort を調整できるモデルでは選択が必要です。** `low`、`medium`、`high`、または候補にある
   `xhigh` を選ぶと `SPAWN` が有効になります。未指定のリクエストはサーバーが
   `effort required for provider gemini` で拒否します。CLI launcher の既定の `high` は
-  Dashboard での起動には適用されません。
+  Dashboard での起動には適用されません。ORRERY の **NEW AGENT** は、Telemetry が既定の effort を返すと
+  その effort を選んだ状態で開き、そのまま起動できます。
 - **Orchestrator モデルの Effort は固定です。** Effort を選ぶ欄は表示されず、モデル ID だけで起動します。
 - **Isolation** で worktree を選びます。macOS と Linux（WSL を含む）の親あり起動 API は、
   `worktree: false` を指定すると選択したフォルダを直接使います。
