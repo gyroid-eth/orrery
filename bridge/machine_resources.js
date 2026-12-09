@@ -86,14 +86,14 @@
   }
 
   const resourceMeters = [
-    { name: 'Load', letter: 'L', fraction: pressure => usedFraction(pressure.load1, pressure.cores) },
+    { name: 'CPU', letter: 'C', detail: 'load per core', fraction: pressure => usedFraction(pressure.load1, pressure.cores) },
     { name: 'Memory', letter: 'M', fraction: pressure => spaceFraction(pressure.memory_available_bytes, pressure.memory_total_bytes) },
-    { name: '/tmp', letter: 'T', fraction: pressure => spaceFraction(pressure.tmp_free_bytes, pressure.tmp_total_bytes) },
+    { name: 'Disk', letter: 'D', detail: '/tmp filesystem', fraction: pressure => spaceFraction(pressure.tmp_free_bytes, pressure.tmp_total_bytes) },
   ];
 
   function busiestResource(ready) {
     let busiest = null;
-    // Visit metrics in priority order so equal ratios keep Load, Memory, then /tmp.
+    // Visit metrics in priority order so equal ratios keep CPU, Memory, then Disk.
     for (const meter of resourceMeters) {
       for (const machine of ready) {
         const fraction = meter.fraction(machine.snapshot.pressure);
@@ -142,9 +142,9 @@
       const load = Number.isFinite(p.load_per_core) ? p.load_per_core.toFixed(1) + '×' : '—';
       const cores = Number.isFinite(p.cores) ? ' · ' + p.cores + ' cores' : '';
       content = `<div class="machine-resources-pressure">
-        ${metric('Load / core', load + cores, p.load_per_core * 50, p.load_per_core > 1)}
+        ${metric('CPU', load + cores, p.load_per_core * 50, p.load_per_core > 1)}
         ${freeSpace('Memory', p.memory_available_bytes, p.memory_total_bytes)}
-        ${freeSpace('/tmp', p.tmp_free_bytes, p.tmp_total_bytes)}
+        ${freeSpace('Disk', p.tmp_free_bytes, p.tmp_total_bytes)}
       </div>` + (browsers.length ? `<table class="machine-resources-browsers" aria-label="Agent browsers on ${name}">
         <thead><tr><th scope="col">Agent</th><th scope="col">Browser</th>
           <th scope="col" class="machine-resources-number">Age</th>
@@ -183,8 +183,9 @@
     trigger.dataset.reading = !busiest ? 'unavailable' : saturated ? 'saturated' : 'normal';
     setText(letter, busiest?.meter.letter ?? '');
     const value = paintUsageHeaderPercent(headerReading, percent, tier, '');
+    const detail = busiest?.meter.detail;
     const label = busiest
-      ? `${OrreryDemo.mask(busiest.machine.name)} · ${busiest.meter.name} · ${value}`
+      ? `${OrreryDemo.mask(busiest.machine.name)} · ${busiest.meter.name} · ${value}${detail ? ` (${detail})` : ''}`
       : 'No machine resource readings available';
     if (trigger.dataset.tip !== label) {
       setAttr(trigger, 'data-tip', label);

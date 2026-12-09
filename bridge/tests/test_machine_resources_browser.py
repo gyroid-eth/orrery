@@ -237,6 +237,8 @@ def test_open_panel_refreshes_pressure_and_marks_saturation(cockpit):
     ring_color = f"getComputedStyle(document.querySelector('{TRIGGER} .up-meter-fill')).stroke"
     normal_color = page.js(ring_color)
     panel_text = page.js(f"document.querySelector('{PANEL}').textContent")
+    assert page.js(f"""[...document.querySelectorAll('{PANEL} .machine-resources-metric > :first-child')]
+        .map(label => label.textContent)""") == ['CPU', 'Memory', 'Disk']
     for reading in ('0.6×', '14.0 GB free', '187.0 GB free', 'Fixture Alder', 'Headless',
                     'Automation', '2h 8m', '2.4 GB', 'Unknown owner', '16m', '249 MB'):
         assert reading in panel_text
@@ -245,7 +247,7 @@ def test_open_panel_refreshes_pressure_and_marks_saturation(cockpit):
     telemetry.saturated = True
     page.wait(f"document.querySelector('{TRIGGER}').dataset.reading === 'saturated'", timeout=45)
     page.wait(f"{ring_color} !== {json.dumps(normal_color)}")
-    assert page.js(f"document.querySelector('{TRIGGER}').getAttribute('aria-label')").endswith(' · Load · 260%')
+    assert page.js(f"document.querySelector('{TRIGGER}').getAttribute('aria-label')").endswith(' · CPU · 260% (load per core)')
     assert '2.6×' in page.js(f"document.querySelector('{PANEL}').textContent")
 
 
@@ -254,18 +256,18 @@ def test_resource_meter_ranks_all_readable_machine_metrics(cockpit):
     telemetry.peers = True
     open_resources(page, url)
     page.wait(f"document.querySelector({json.dumps(PEER_CLOSE)})", timeout=45)
-    # Local and peer values are (Load, Memory, /tmp), expressed as percent used.
+    # Local and peer values are (CPU, Memory, Disk), expressed as percent used.
     cases = [
-        ("local load", (64, 42, 30), (25, 46, 34), False, "Fixture Cedar · Load · 64%", "L", 64, "warn"),
+        ("local CPU", (64, 42, 30), (25, 46, 34), False, "Fixture Cedar · CPU · 64% (load per core)", "C", 64, "warn"),
         ("peer memory", (52, 48, 25), (43, 76, 60), False, "Fixture Pine · Memory · 76%", "M", 76, "warn"),
-        ("local /tmp", (30, 46, 69), (42, 59, 67), False, "Fixture Cedar · /tmp · 69%", "T", 69, "warn"),
-        ("Load wins a three-way tie", (35, 88, 88), (88, 41, 70), False, "Fixture Pine · Load · 88%", "L", 88, "low"),
+        ("local Disk", (30, 46, 69), (42, 59, 67), False, "Fixture Cedar · Disk · 69% (/tmp filesystem)", "D", 69, "warn"),
+        ("CPU wins a three-way tie", (35, 88, 88), (88, 41, 70), False, "Fixture Pine · CPU · 88% (load per core)", "C", 88, "low"),
         ("Memory wins the remaining tie", (35, 55, 77), (42, 77, 77), False, "Fixture Pine · Memory · 77%", "M", 77, "warn"),
-        ("unreadable peer", (21, 37, 47), None, False, "Fixture Cedar · /tmp · 47%", "T", 47, "ok"),
+        ("unreadable peer", (21, 37, 47), None, False, "Fixture Cedar · Disk · 47% (/tmp filesystem)", "D", 47, "ok"),
         ("unreadable local", None, (37, 68, 58), False, "Fixture Pine · Memory · 68%", "M", 68, "warn"),
-        ("readable zero", (0, 0, 0), None, False, "Fixture Cedar · Load · 0%", "L", 0, "ok"),
-        ("saturated below full", (35, 43, 52), (78, 47, 75), True, "Fixture Pine · Load · 78%", "L", 78, "low"),
-        ("load above full", (35, 43, 52), (128, 47, 75), True, "Fixture Pine · Load · 128%", "L", 100, "low"),
+        ("readable zero", (0, 0, 0), None, False, "Fixture Cedar · CPU · 0% (load per core)", "C", 0, "ok"),
+        ("saturated below full", (35, 43, 52), (78, 47, 75), True, "Fixture Pine · CPU · 78% (load per core)", "C", 78, "low"),
+        ("load above full", (35, 43, 52), (128, 47, 75), True, "Fixture Pine · CPU · 128% (load per core)", "C", 100, "low"),
         ("no readable machine", None, None, False, "No machine resource readings available", "", 0, "none"),
     ]
     for case, local, peer, saturated, label, letter, fill, tone in cases:
@@ -290,7 +292,7 @@ def test_resource_meter_ranks_all_readable_machine_metrics(cockpit):
           }};
         }})()""")
         assert state == {
-            "title": label, "tip": label, "letter": letter, "number": label.rsplit(' · ', 1)[-1] if letter else "",
+            "title": label, "tip": label, "letter": letter, "number": label.rsplit(' · ', 1)[-1].split()[0] if letter else "",
             "fill": fill, "tone": tone, "visible": True,
         }, case
 
