@@ -1,9 +1,12 @@
 """A viewer on another machine sizes and scrolls a pane without taking it over."""
 import asyncio
+import os
+import pty
 import shlex
 import shutil
 import subprocess
 import sys
+import termios
 import uuid
 from pathlib import Path
 
@@ -93,19 +96,124 @@ def test_this_machines_cockpit_wins_and_releases_as_before(tmp_path):
     run(tmp_path, scenario)
 
 
-def test_a_split_window_is_left_alone(tmp_path):
+def test_a_split_window_is_left_alone_even_before_the_bridge_sees_the_split(tmp_path, monkeypatch):
     async def scenario(ob, manager, state, pane_id, wrapper):
+        async def defer_refresh(*, send_captures):
+            pass
+
+        monkeypatch.setattr(state.bridge, "refresh_panes", defer_refresh)
         subprocess.run([wrapper, "split-window", "-d", "-t", "Fix", "cat"], check=True)
-        await state.bridge.refresh_panes(send_captures=False)
+        assert list(state.bridge.panes) == [pane_id]
         await manager.remote_viewport(state.bridge, pane_id, 120, 40, "remote")
         assert size(wrapper) == "80x24"
+        assert not state.claimed_windows
 
     run(tmp_path, scenario)
 
 
+def test_a_later_poll_retries_a_failed_expiry_restore(tmp_path, monkeypatch):
+    async def scenario(ob, manager, state, pane_id, wrapper):
+        bridge = state.bridge
+        window_id = bridge.panes[pane_id].window_id
+        restore = bridge.restore_window_size
+        await manager.remote_viewport(bridge, pane_id, 120, 40, "remote")
+
+        async def unavailable(*args):
+            return False
+
+        monkeypatch.setattr(bridge, "restore_window_size", unavailable)
+        manager._expire_remote_claim(window_id, state.remote_claims[window_id])
+        await asyncio.gather(*manager._remote_restores)
+        assert size(wrapper) == "120x40" and window_id in state.claimed_windows
+
+        monkeypatch.setattr(bridge, "restore_window_size", restore)
+        await manager.remote_viewport(bridge, pane_id, 120, 40, "remote")
+        assert size(wrapper) == "80x24" and not state.claimed_windows and not state.remote_claims
+
+    run(tmp_path, scenario)
+
+
+def test_expiry_hands_the_window_to_an_attached_terminal(tmp_path):
+    async def scenario(ob, manager, state, pane_id, wrapper):
+        bridge = state.bridge
+        window_id = bridge.panes[pane_id].window_id
+        await manager.remote_viewport(bridge, pane_id, 120, 40, "remote")
+        master, slave = pty.openpty()
+        termios.tcsetwinsize(slave, (36, 111))
+        client = subprocess.Popen(
+            [wrapper, "attach-session", "-t", "Fix"], stdin=slave, stdout=slave, stderr=slave,
+            env=dict(os.environ, TERM="xterm"),
+        )
+        os.close(slave)
+        try:
+            async with asyncio.timeout(3):
+                while await bridge._latest_interactive_window_size() != (111, 35):
+                    assert client.poll() is None
+                    await asyncio.sleep(0.02)
+            assert size(wrapper) == "120x40"
+            manager._expire_remote_claim(window_id, state.remote_claims[window_id])
+            await asyncio.gather(*manager._remote_restores)
+            assert size(wrapper) == "111x35" and not state.claimed_windows and not state.remote_claims
+        finally:
+            client.kill()
+            client.wait(timeout=3)
+            os.close(master)
+
+    run(tmp_path, scenario)
+
+
+def test_keys_wait_until_the_live_preview_replaces_scrollback():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    cockpit = Path(__file__).resolve().parents[1] / "cockpit.html"
+    script = r"""
+        const assert = require('node:assert/strict');
+        const html = require('node:fs').readFileSync(process.argv[1], 'utf8');
+        const source = html.slice(html.indexOf('function requestRemoteHistory('),
+                                  html.indexOf('function focusRemoteTab('));
+        const document = {hidden: false};
+        const remoteTerminalVisible = () => true;
+        const setRemoteTabStatus = () => {};
+        const setTimeout = () => 0;
+        let refreshes = 0;
+        const refreshRemoteTerminal = () => { refreshes++; };
+        const fetch = async () => ({
+          ok: true, headers: {get: () => 'application/json'},
+          json: async () => ({text: 'live screen'}),
+        });
+        const tab = {
+          key: 'Fix@peer', machine: 'peer', viewport: true, alternate: false,
+          terminalPre: {textContent: 'old screen', scrollTop: 20, scrollHeight: 200, clientHeight: 100},
+          history: {snapshot: 'history'}, terminalKeys: [], sendingTerminalKeys: true,
+        };
+        const remoteTabs = new Map([[tab.key, tab]]);
+        const {handleRemoteTerminalKey, pollRemoteTerminal} = eval(
+          '"use strict";\n' + source + '\n({handleRemoteTerminalKey, pollRemoteTerminal})');
+        let consumed = 0;
+        const enter = () => handleRemoteTerminalKey(tab, {
+          key: 'Enter', preventDefault() { consumed++; }, stopPropagation() {},
+        });
+        (async () => {
+          enter();
+          assert.equal(consumed, 1);
+          assert.equal(refreshes, 1);
+          assert.deepEqual(tab.terminalKeys, []);
+          enter();
+          assert.deepEqual(tab.terminalKeys, []);
+          await pollRemoteTerminal(tab);
+          assert.equal(tab.terminalPre.textContent, 'live screen');
+          enter();
+          assert.deepEqual(tab.terminalKeys, ['enter']);
+        })().catch(error => { console.error(error); process.exitCode = 1; });
+    """
+    result = subprocess.run([node, "-e", script, cockpit], capture_output=True, text=True, timeout=5)
+    assert result.returncode == 0, result.stderr
+
+
 @pytest.mark.parametrize("modes, expected", [
     (r"\033[?1049h\033[?1000h\033[?1006h", "1b 5b 3c 36 34 3b"),  # mouse reports
-    (r"\033[?1049h", "Up Up Up"),                                 # alternate screen only
+    (r"\033[?1049h", None),                                       # alternate screen without mouse
     ("", None),                                                   # a shell scrolls in the viewer
 ])
 def test_wheel_becomes_what_the_pane_would_get_from_a_terminal(tmp_path, modes, expected):
@@ -122,10 +230,14 @@ def test_wheel_becomes_what_the_pane_would_get_from_a_terminal(tmp_path, modes, 
     run(tmp_path, scenario, f"printf '{modes}'; exec sleep 30")
 
 
-def test_size_is_offered_only_to_a_relay_that_asks_and_a_resize_keeps_the_choice(tmp_path):
+@pytest.mark.parametrize("resize_refused", [False, True])
+def test_size_is_offered_only_to_a_relay_that_asks_and_a_resize_keeps_the_choice(
+    tmp_path, monkeypatch, resize_refused,
+):
     async def scenario(ob, manager, state, pane_id, wrapper):
         import contextlib
         import mobile_input as mobile
+        from runtime_target import TargetRefused
 
         class Resolver:
             def read(self, bridge, pane, deadline):
@@ -150,9 +262,26 @@ def test_size_is_offered_only_to_a_relay_that_asks_and_a_resize_keeps_the_choice
         choice = (await coordinator.request("targets", dict(scope, name="Fix")))["targets"][0]["choice"]
         plain = await coordinator.request("preview", dict(scope, choice=choice))
         assert "alternate" not in plain and size(wrapper) == "80x24"
+        if resize_refused:
+            send = state.bridge.send_command
+
+            async def refuse_resize(args, **kwargs):
+                if args[0] == "resize-window":
+                    raise TargetRefused("FRESH_WINDOW_TARGET_UNAVAILABLE")
+                return await send(args, **kwargs)
+
+            monkeypatch.setattr(state.bridge, "send_command", refuse_resize)
         sized = await coordinator.request("preview", dict(scope, choice=choice, cols=120, rows=40))
-        assert size(wrapper) == "120x40" and sized["alternate"] is False and sized["max_lines"] <= 80
-        assert sized["target"]["revision"] != plain["target"]["revision"]
+        assert sized["alternate"] is False and sized["max_lines"] <= 80
+        if resize_refused:
+            assert size(wrapper) == "80x24" and sized["text"] == plain["text"]
+            assert sized["target"]["revision"] == plain["target"]["revision"]
+            monkeypatch.setattr(state.bridge, "send_command", send)
+            await coordinator.request("preview", dict(scope, choice=choice, cols=120, rows=40))
+            assert size(wrapper) == "80x24" and not state.claimed_windows and not state.remote_claims
+        else:
+            assert size(wrapper) == "120x40"
+            assert sized["target"]["revision"] != plain["target"]["revision"]
         result = await coordinator.request("keys", dict(scope, choice=choice,
                                                         revision=sized["target"]["revision"], key="pageup"))
         assert result["state"] == "accepted"

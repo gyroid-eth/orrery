@@ -1574,6 +1574,7 @@ class RemoteClaim:
 
     holder: str
     size: tuple[int, int]
+    # A claim without a timer is waiting for its original size to be restored.
     timer: asyncio.TimerHandle | None = None
 
 
@@ -2400,42 +2401,49 @@ class SessionBridgeManager:
             ["list-clients", "-t", bridge.config.session, "-F", "#{client_control_mode}"],
             wait=True,
         )
+        info = await bridge.send_command(
+            ["display-message", "-p", "-t", pane_id, "#{window_id}\t#{window_panes}\t#{alternate_on}"],
+            wait=True,
+        )
+        window, _, alternate = (
+            info.lines[0].rpartition("\t") if info is not None and info.ok and info.lines else ("", "", "")
+        )
+        available = (
+            window == f"{window_id}\t1" and clients is not None and clients.ok and "0" not in clients.lines
+        )
         claim = state.remote_claims.get(window_id)
-        if (clients is None or not clients.ok or "0" in clients.lines
-                or sum(p.window_id == window_id for p in bridge.panes.values()) != 1):
-            if claim is not None:
-                await self._restore_claimed_windows(state, {window_id})
-                # The restore left this control client as the latest size;
-                # hand the window to the person's terminal straight away.
-                direct = await bridge._latest_interactive_window_size()
-                if direct is not None:
-                    await bridge.send_command(
-                        ["refresh-client", "-C", f"{window_id}:{direct[0]}x{direct[1]}"], wait=True,
-                    )
-                await bridge.refresh_panes(send_captures=False)
-        elif (claim is None and window_id not in state.claimed_windows) or (
-                claim is not None and (claim.holder == holder or claim.size == (cols, rows))):
+        if claim is not None and (not available or claim.timer is None):
+            await self._restore_claimed_windows(state, {window_id}, remote_claim=claim)
+            await bridge.refresh_panes(send_captures=False)
+        elif available and (
+                (claim is None and window_id not in state.claimed_windows)
+                or (claim is not None and (claim.holder == holder or claim.size == (cols, rows)))):
             pane = bridge.panes.get(pane_id, pane)
-            if claim is None or claim.size != (cols, rows) or (pane.width, pane.height) != (cols, rows):
+            resize = claim is None or claim.size != (cols, rows) or (pane.width, pane.height) != (cols, rows)
+            applied = True
+            if resize:
                 payload = {"type": "resize", "paneId": pane_id, "cols": cols, "rows": rows}
-                if not await self._claim_window(state, payload, window_id, cols, rows):
-                    cols = rows = 0
-                await bridge.refresh_panes(send_captures=False)
-            if cols:
+                try:
+                    applied = await self._claim_window(state, payload, window_id, cols, rows)
+                except TargetRefused:
+                    applied = False
+            if window_id in state.claimed_windows:
                 self._drop_remote_claim(state, window_id)
                 claim = state.remote_claims[window_id] = RemoteClaim(holder, (cols, rows))
-                claim.timer = asyncio.get_running_loop().call_later(
-                    REMOTE_VIEW_LEASE_SECONDS, self._expire_remote_claim, window_id, claim,
-                )
-        mode = await bridge.send_command(
-            ["display-message", "-p", "-t", pane_id, "#{alternate_on}"], wait=True,
-        )
-        return mode is not None and mode.ok and mode.lines[:1] == ["1"]
+                if applied:
+                    claim.timer = asyncio.get_running_loop().call_later(
+                        REMOTE_VIEW_LEASE_SECONDS, self._expire_remote_claim, window_id, claim,
+                    )
+            if resize:
+                await bridge.refresh_panes(send_captures=False)
+        return alternate == "1"
 
     def _expire_remote_claim(self, window_id: str, claim: RemoteClaim) -> None:
         for state in self.states.values():
             if state.remote_claims.get(window_id) is claim:
-                task = asyncio.create_task(self._restore_claimed_windows(state, {window_id}))
+                task = asyncio.create_task(
+                    self._restore_claimed_windows(state, {window_id}, remote_claim=claim)
+                )
                 self._remote_restores.add(task)
                 task.add_done_callback(self._remote_restores.discard)
 
@@ -2491,6 +2499,8 @@ class SessionBridgeManager:
     async def _restore_claimed_windows(
         state: SessionState,
         window_ids: set[str] | None = None,
+        *,
+        remote_claim: RemoteClaim | None = None,
     ) -> None:
         async with state.claim_lock:
             targets = [
@@ -2499,7 +2509,17 @@ class SessionBridgeManager:
                 if window_ids is None or window_id in window_ids
             ]
             for window_id, snapshot in targets:
+                claim = state.remote_claims.get(window_id)
+                if remote_claim is not None and claim is not remote_claim:
+                    continue
+                if claim is not None and claim.timer is not None:
+                    claim.timer.cancel()
+                    claim.timer = None
                 try:
+                    if claim is not None:
+                        direct = await state.bridge._latest_interactive_window_size()
+                        if direct is not None:
+                            snapshot = WindowSizeSnapshot(snapshot.local_option, *direct)
                     restored = await state.bridge.restore_window_size(
                         window_id,
                         snapshot,

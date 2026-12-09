@@ -62,28 +62,19 @@ def valid_key(value):
         len(value)==1 and unicodedata.category(value) not in {'Cc','Cf','Cs','Zl','Zp'})
 
 async def wheel_command(bridge,pane_id,key):
-    """The send-keys arguments a terminal's wheel would produce in this pane now.
-
-    A mouse-tracking app gets wheel reports. An alternate screen without mouse
-    gets what the local terminal sends: pages for Codex, arrows elsewhere.
-    """
+    """Send wheel reports only while the pane has mouse tracking enabled."""
     result=await bridge.send_command(['display-message','-p','-t',pane_id,
-        '#{alternate_on}\t#{mouse_any_flag}\t#{mouse_sgr_flag}\t#{pane_current_command}\t#{pane_width}\t#{pane_height}'],
+        '#{mouse_any_flag}\t#{mouse_sgr_flag}\t#{pane_width}\t#{pane_height}'],
         wait=True,timeout=3)
     if result is None or not result.ok or not result.lines:return None
     fields=result.lines[0].split('\t')
-    if len(fields)!=6 or not fields[4].isdigit() or not fields[5].isdigit():return None
-    alternate,mouse,sgr,command,width,height=fields
-    up=key=='wheelup'
-    if mouse=='1':
-        button=64 if up else 65
-        x,y=max(1,int(width)//2),max(1,int(height)//2)
-        report=(f'\x1b[<{button};{x};{y}M'.encode('ascii') if sgr=='1' else
-                b'\x1b[M'+bytes((32+button,32+min(x,95),32+min(y,95))))
-        return ['send-keys','-t',pane_id,'-H']+[f'{byte:02x}' for byte in report*WHEEL_STEPS]
-    if alternate!='1':return None
-    if command in ('codex','node'):return ['send-keys','-t',pane_id,KEYS['pageup' if up else 'pagedown']]
-    return ['send-keys','-t',pane_id]+[KEYS['up' if up else 'down']]*WHEEL_STEPS
+    if len(fields)!=4 or fields[0]!='1' or not fields[2].isdigit() or not fields[3].isdigit():return None
+    _,sgr,width,height=fields
+    button=64 if key=='wheelup' else 65
+    x,y=max(1,int(width)//2),max(1,int(height)//2)
+    report=(f'\x1b[<{button};{x};{y}M'.encode('ascii') if sgr=='1' else
+            b'\x1b[M'+bytes((32+button,32+min(x,95),32+min(y,95))))
+    return ['send-keys','-t',pane_id,'-H']+[f'{byte:02x}' for byte in report*WHEEL_STEPS]
 
 def encode_json(value):
     try:data=json.dumps(value,separators=(',',':'),ensure_ascii=False,allow_nan=False).encode('utf-8')
