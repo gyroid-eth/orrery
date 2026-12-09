@@ -9,6 +9,7 @@ import math
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
 import socket
 import subprocess
@@ -17,6 +18,7 @@ import time
 
 DEFAULT_TIMEOUT = 20
 TIMEOUT_ENV = "ORRERY_TEST_CDP_TIMEOUT"
+PROTECTED_PORTS = frozenset({8765, 8770, 8781, 8791})
 MAX_BODY_BYTES = 65536
 MAX_RESPONSE_BYTES = MAX_BODY_BYTES + 16384
 MAX_LOG_SCAN_BYTES = 65536
@@ -57,6 +59,51 @@ CLI_SECRET_ARGS = re.compile(
     rf"""|\$'{ANSI_C_QUOTED_TAIL}|'{SINGLE_QUOTED_TAIL}|\\(?:[^'"]|\Z)|[^\\'"\n])*""")
 ABSOLUTE_PATH = re.compile(r"""(?<![\w/])(?:[a-zA-Z]:[/\\]|[/\\]{2}|/)(?=[^\s"'<>])""")
 URL = re.compile(r"""(?i)\b(?:https?|wss?)://[^\s"'<>]+""")
+
+
+def find_chrome() -> str | None:
+    configured = os.environ.get("ORRERY_CHROME")
+    if configured:
+        return configured
+    home = Path.home()
+    if sys.platform == "darwin":
+        testing = Path("Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing")
+        cache = home / "Library/Caches/ms-playwright"
+        candidates = [
+            Path("/Applications") / testing,
+            home / "Applications" / testing,
+            *sorted(cache.glob(f"chromium-*/chrome-mac*/{testing}"), reverse=True),
+            *sorted(cache.glob("chromium-*/chrome-mac*/Chromium.app/Contents/MacOS/Chromium"), reverse=True),
+            *sorted(cache.glob("chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell"), reverse=True),
+            Path("/Applications/Chromium.app/Contents/MacOS/Chromium"),
+        ]
+        names = ("chromium", "chromium-browser")
+    else:
+        cache = home / ".cache/ms-playwright"
+        candidates = [
+            *sorted(cache.glob("chromium-*/chrome-linux*/chrome"), reverse=True),
+            *sorted(cache.glob("chromium_headless_shell-*/chrome-headless-shell-linux*/chrome-headless-shell"), reverse=True),
+        ]
+        names = ("chromium", "chromium-browser", "chrome", "google-chrome", "google-chrome-stable", "/snap/bin/chromium")
+    for path in candidates:
+        if path.is_file() and os.access(path, os.X_OK):
+            return str(path)
+    return next(filter(None, map(shutil.which, names)), None)
+
+
+def chrome_command(chrome, profile, port, *, window_size="1400,900", platform=None,
+                   extra_flags=("--no-sandbox", "--disable-gpu")):
+    command = [
+        chrome, "--headless=new", "--use-mock-keychain", "--password-store=basic",
+        f"--remote-debugging-port={port}",
+        f"--window-size={window_size}", f"--user-data-dir={profile}",
+        "--no-first-run", "--no-default-browser-check", "--disable-sync",
+        "--disable-background-networking", "--disable-component-update",
+        "--disable-default-apps", "--disable-extensions",
+    ]
+    if (platform or sys.platform).startswith("linux"):
+        command.append("--disable-dev-shm-usage")
+    return [*command, *extra_flags, "about:blank"]
 
 
 def startup_timeout():
@@ -190,7 +237,7 @@ def _assigned_page(profile, deadline):
     if len(rows) != 2 or not rows[0].isdigit() or not rows[1].startswith("/devtools/browser/"):
         return None
     port = int(rows[0])
-    if not 0 < port <= 65535 or port in (8765, 8770, 8791):
+    if not 0 < port <= 65535 or port in PROTECTED_PORTS:
         return None
     return _page(port, deadline)
 
@@ -439,6 +486,21 @@ def _pid_running(pid):
 
 
 def main(command, *args):
+    if command == "find-chrome":
+        chrome = find_chrome()
+        if chrome and (executable := shutil.which(chrome)):
+            print(executable)
+            return 0
+        return 1
+    if command == "free-port":
+        for _ in range(100):
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", 0))
+                port = sock.getsockname()[1]
+            if port not in PROTECTED_PORTS:
+                print(port)
+                return 0
+        return 1
     if command == "timeout":
         try:
             print(startup_timeout())
@@ -453,14 +515,20 @@ def main(command, *args):
         print(time.monotonic() + float(args[0]))
         return 0
     if command == "launch":
-        return _supervise(*args[:4], float(args[4]), args[5:])
+        session_file, start_file, profile, owner_file, deadline, chrome, port = args
+        flags = ["--remote-debugging-address=127.0.0.1"]
+        if os.getuid() == 0:
+            flags.append("--no-sandbox")
+        # Keep compositor input within the native window at the desktop fixture size.
+        argv = chrome_command(chrome, profile, port, window_size="1600,1000", extra_flags=flags)
+        return _supervise(session_file, start_file, profile, owner_file, float(deadline), argv)
     if command == "owns":
         return 0 if _session_owns(int(args[0]), args[1]) else 1
     try:
         port = int(args[0])
     except ValueError:
         return 1
-    if not 0 < port <= 65535 or port in (8765, 8770, 8791):
+    if not 0 < port <= 65535 or port in PROTECTED_PORTS:
         return 1
     if command == "ready":
         try:

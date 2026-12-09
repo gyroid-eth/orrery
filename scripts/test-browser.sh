@@ -8,7 +8,7 @@
 # The browser always gets a fresh profile under $TMPDIR and the flags
 # --use-mock-keychain --password-store=basic, so macOS never asks for the
 # Chrome Safe Storage keychain password. The user's Chrome profile is never
-# read or written. Ports 8765, 8770 and 8791 (the live services) are never
+# read or written. Ports 8765, 8770, 8781 and 8791 (the live services) are never
 # selected. Set ORRERY_TEST_BROWSER_BIN to use a specific browser executable.
 # ORRERY_TEST_CDP_TIMEOUT sets the startup deadline in seconds (default 20).
 set -eu
@@ -43,26 +43,6 @@ usage() {
 die() {
     printf 'test-browser: %s\n' "$*" >&2
     exit 1
-}
-
-free_port() {
-    command -v python3 >/dev/null 2>&1 || die "python3 is required"
-    python3 - <<'PY'
-import socket
-skip = {8765, 8770, 8791}
-for _ in range(100):
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    try:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    finally:
-        sock.close()
-    if port not in skip:
-        print(port)
-        break
-else:
-    raise SystemExit("test-browser: no free loopback port")
-PY
 }
 
 valid_pid() {
@@ -192,30 +172,7 @@ find_browser() {
             die "browser executable override is not executable"
         fi
     done
-    for candidate in \
-        "/Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing" \
-        "${HOME:-}/Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing" \
-        "${HOME:-}/Library/Caches/ms-playwright"/chromium-*/chrome-mac*/"Google Chrome for Testing.app"/Contents/MacOS/"Google Chrome for Testing" \
-        "${HOME:-}/Library/Caches/ms-playwright"/chromium-*/chrome-mac*/Chromium.app/Contents/MacOS/Chromium \
-        "${HOME:-}/.cache/ms-playwright"/chromium-*/chrome-linux*/chrome \
-        "${HOME:-}/.cache/ms-playwright"/chromium_headless_shell-*/chrome-headless-shell-linux*/chrome-headless-shell \
-        "/Applications/Chromium.app/Contents/MacOS/Chromium" \
-        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
-        /usr/bin/google-chrome /usr/bin/google-chrome-stable /usr/bin/chromium \
-        /usr/bin/chromium-browser /snap/bin/chromium; do
-        if [ -x "$candidate" ]; then
-            printf '%s\n' "$candidate"
-            return
-        fi
-    done
-    for name in google-chrome google-chrome-stable chromium chromium-browser chrome; do
-        found=$(command -v "$name" 2>/dev/null || :)
-        if [ -n "$found" ] && [ -x "$found" ]; then
-            printf '%s\n' "$found"
-            return
-        fi
-    done
-    die "no Chrome/Chromium found; set ORRERY_TEST_BROWSER_BIN"
+    python3 "$CDP_HELPER" find-chrome || die "no Chrome/Chromium found; set ORRERY_TEST_BROWSER_BIN"
 }
 
 stop_browser() {
@@ -296,22 +253,8 @@ launch_browser() {
     port=$2
     profile=$3
     deadline=$4
-    # Keep compositor input within the native window at the desktop fixture size.
-    set -- --headless=new --remote-debugging-address=127.0.0.1 \
-        --remote-debugging-port="$port" --user-data-dir="$profile" \
-        --window-size=1600,1000 \
-        --use-mock-keychain --password-store=basic \
-        --no-first-run --no-default-browser-check --disable-sync \
-        --disable-background-networking --disable-component-update \
-        --disable-default-apps --disable-extensions
-    if [ "$(id -u)" = "0" ]; then
-        set -- "$@" --no-sandbox
-    fi
-    case "$(uname -s)" in
-        Linux) set -- "$@" --disable-dev-shm-usage ;;
-    esac
     nohup python3 "$CDP_HELPER" launch "$LAUNCH_SESSION_FILE" "$SUPERVISOR_START_FILE" \
-        "$profile" "$PID_FILE" "$deadline" "$bin" "$@" \
+        "$profile" "$PID_FILE" "$deadline" "$bin" "$port" \
         >"$LOG_FILE" 2>&1 &
     IMMEDIATE_PID=$!
     printf '%s\n' "$IMMEDIATE_PID" > "$SUPERVISOR_PID_FILE"
@@ -362,7 +305,7 @@ start_browser() {
         fi
         chmod 700 "$STATE_ROOT" "$STATE" 2>/dev/null || :
     fi
-    port=$(free_port) || die "could not reserve a loopback port"
+    port=$(python3 "$CDP_HELPER" free-port) || die "could not reserve a loopback port"
     bin=$(find_browser) || exit 1
     profile=$(mktemp -d "$STATE_ROOT/profile.XXXXXX") || die "could not create a temporary profile"
     # Record the profile first: if this shell dies before launching, the next

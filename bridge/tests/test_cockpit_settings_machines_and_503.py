@@ -20,7 +20,7 @@ if str(BRIDGE) not in sys.path:
     sys.path.insert(0, str(BRIDGE))
 
 NODE = shutil.which("node")
-from test_cockpit_portrait_fallback_and_crew_counts import CHROMIUM, _fixture_websocket, _launch_chromium
+from test_cockpit_portrait_fallback_and_crew_counts import CHROMIUM, _fixture_cockpit_app, _launch_chromium
 
 
 def test_shared_telemetry_network_graph_css_proxy_and_deduplication(monkeypatch):
@@ -360,8 +360,7 @@ def test_conversation_mail_card_uses_machine_color_and_emoji():
 
 @pytest.mark.skipif(not CHROMIUM, reason="set ORRERY_CHROME or install chromium")
 def test_cockpit_settings_machines_hover_card_and_auto_enable_peers(tmp_path, monkeypatch):
-    from aiohttp import ClientSession, web
-    import orrery_backend as ob
+    from aiohttp import web
 
     style_state = {"emoji": None, "color": None}
     snapshot_state = {"configured": True}
@@ -524,34 +523,23 @@ def test_cockpit_settings_machines_hover_card_and_auto_enable_peers(tmp_path, mo
             await dash_site.start()
             dash_port = dash_site._server.sockets[0].getsockname()[1]
 
-            monkeypatch.setattr(ob, "DASHBOARD_URL", f"http://127.0.0.1:{dash_port}")
-            prefs_file = tmp_path / "prefs.json"
-            orig_read_prefs = ob.read_prefs
-            orig_write_prefs = ob.write_prefs
-            orig_prefs_response = ob.prefs_response
-            monkeypatch.setattr(ob, "PREFS_PATH", prefs_file)
-            monkeypatch.setattr(ob, "read_prefs", lambda _p=prefs_file: orig_read_prefs(prefs_file))
-            monkeypatch.setattr(ob, "write_prefs", lambda v: orig_write_prefs(v, prefs_file))
-            monkeypatch.setattr(ob, "prefs_response", lambda: orig_prefs_response(prefs_file))
-
-            monkeypatch.setattr(ob, "websocket_handler", _fixture_websocket)
-            backend_app = ob.create_app("tmux")
-            backend_app.cleanup_ctx.clear()
-            backend_app[ob.HTTP_SESSION_KEY] = ClientSession()
+            backend_app, session = _fixture_cockpit_app(
+                tmp_path, monkeypatch, f"http://127.0.0.1:{dash_port}",
+            )
             backend_runner = web.AppRunner(backend_app, access_log=None)
             await backend_runner.setup()
             backend_site = web.TCPSite(backend_runner, "127.0.0.1", 0)
             await backend_site.start()
             loop_holder["backend_port"] = backend_site._server.sockets[0].getsockname()[1]
-            loop_holder["stop"] = (backend_app, backend_runner, dash_runner)
+            loop_holder["stop"] = (session, backend_runner, dash_runner)
             ready_event.set()
 
         loop.run_until_complete(start())
         try:
             loop.run_forever()
         finally:
-            backend_app, backend_runner, dash_runner = loop_holder["stop"]
-            loop.run_until_complete(backend_app[ob.HTTP_SESSION_KEY].close())
+            session, backend_runner, dash_runner = loop_holder["stop"]
+            loop.run_until_complete(session.close())
             loop.run_until_complete(backend_runner.cleanup())
             loop.run_until_complete(dash_runner.cleanup())
             loop.close()
@@ -648,25 +636,33 @@ def test_cockpit_settings_machines_hover_card_and_auto_enable_peers(tmp_path, mo
         # 3. Settings Machines section: swatches, custom color, emoji input, Reset to auto, read-only remote row
         machines_res = cdp.eval(
             """(async () => {
+              const waitFor = async (label, ready) => {
+                const deadline = performance.now() + 3000;
+                while (!ready()) {
+                  if (performance.now() >= deadline) throw new Error('Timed out waiting for ' + label);
+                  await new Promise(requestAnimationFrame);
+                }
+              };
               document.querySelector('.settings-rail-item[data-block="orrery"]').click();
-              await new Promise(r => setTimeout(r, 150));
               const host = document.getElementById('peerMachinesSettings');
+              await waitFor('machine settings', () => !host.hidden && peerStyleLoaded);
               const swatches = [...host.querySelectorAll('[data-peer-swatch]')].map(b => b.dataset.peerSwatch);
               const remoteRow = host.querySelector('.peer-machine-remote-row');
+              const localBadge = () => document.querySelector('.agent[data-name="Alpha"] .peer-local-badge');
 
               // Click cyan swatch and set emoji
               host.querySelector('[data-peer-swatch="#68b6d6"]').click();
-              await new Promise(r => setTimeout(r, 150));
+              await waitFor('saved color', () => !peerStyleBusy && peerStyleState.style.color === '#68b6d6');
               const emojiInput = document.getElementById('peerMachineEmoji');
               emojiInput.value = '🧭';
               emojiInput.dispatchEvent(new Event('change', { bubbles: true }));
-              await new Promise(r => setTimeout(r, 200));
+              await waitFor('saved emoji on the badge', () => !peerStyleBusy && localBadge()?.textContent.includes('🧭'));
 
-              const localBadgeText = document.querySelector('.agent[data-name="Alpha"] .peer-local-badge')?.textContent || '';
-              const localBadgeColor = document.querySelector('.agent[data-name="Alpha"] .peer-local-badge')?.style.getPropertyValue('--cloud-ink') || '';
+              const localBadgeText = localBadge()?.textContent || '';
+              const localBadgeColor = localBadge()?.style.getPropertyValue('--cloud-ink') || '';
 
               document.getElementById('peerStyleReset').click();
-              await new Promise(r => setTimeout(r, 200));
+              await waitFor('reset badge', () => !peerStyleBusy && localBadge() && !localBadge().textContent.includes('🧭'));
               const afterResetGlyph = document.querySelector('.agent[data-name="Alpha"] .peer-local-badge-glyph')?.textContent || '';
 
               return {

@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import base64
 import contextlib
-import glob
 import json
 import os
 import random
@@ -26,6 +25,11 @@ import urllib.request
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+if __package__:
+    from .browser_startup import find_chrome
+else:
+    from browser_startup import find_chrome
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -141,23 +145,6 @@ class _WebSocket:
         except (OSError, EOFError, ValueError):
             self.socket.close()
             raise
-
-
-def find_chrome() -> str | None:
-    configured = os.environ.get("ORRERY_CHROME")
-    if configured:
-        return configured
-    candidates = [
-        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-        shutil.which("chromium"),
-        shutil.which("chromium-browser"),
-        shutil.which("google-chrome"),
-    ]
-    candidates.extend(sorted(glob.glob(
-        str(Path.home() / "Library/Caches/ms-playwright/chromium_headless_shell-*/"
-            "chrome-headless-shell-*/chrome-headless-shell")
-    ), reverse=True))
-    return next((str(candidate) for candidate in candidates if candidate and Path(candidate).is_file()), None)
 
 
 def _free_port() -> int:

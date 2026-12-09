@@ -4,7 +4,6 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
-import os
 import shutil
 import socket
 import subprocess
@@ -19,14 +18,13 @@ import pytest
 BRIDGE = Path(__file__).resolve().parents[1]
 if str(BRIDGE) not in sys.path:
     sys.path.insert(0, str(BRIDGE))
+if str(BRIDGE.parent) not in sys.path:
+    sys.path.insert(0, str(BRIDGE.parent))
+
+from tools.browser_startup import chrome_command, find_chrome
 
 NODE = shutil.which("node")
-CHROMIUM = (
-    os.environ.get("ORRERY_CHROME")
-    or shutil.which("chromium")
-    or shutil.which("chromium-browser")
-    or shutil.which("google-chrome")
-)
+CHROMIUM = find_chrome()
 
 
 def _free_port() -> int:
@@ -800,16 +798,7 @@ def test_cockpit_e2e_remote_tab_reader_terminal_commit_steer_attachments_and_off
     cdp_port = _free_port()
     user_dir = tempfile.mkdtemp(prefix="orrery-peer-relay-chrome-")
     proc = subprocess.Popen(
-        [
-            CHROMIUM,
-            "--headless=new",
-            "--disable-gpu",
-            "--no-sandbox",
-            f"--remote-debugging-port={cdp_port}",
-            f"--user-data-dir={user_dir}",
-            "--window-size=1280,820",
-            "about:blank",
-        ],
+        chrome_command(CHROMIUM, user_dir, cdp_port, window_size="1280,820"),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )

@@ -28,9 +28,7 @@ def process(code=None):
 
 @pytest.mark.parametrize("platform", ["linux", "darwin"])
 def test_direct_fixture_chromium_flags(platform, tmp_path):
-    from test_snapshot_pane_modes_browser import _chrome_command
-
-    command = _chrome_command("fixture-chrome", tmp_path, 1234, platform=platform)
+    command = browser.chrome_command("fixture-chrome", tmp_path, 1234, platform=platform)
 
     assert command[0] == "fixture-chrome"
     assert command[-1] == "about:blank"
@@ -84,7 +82,10 @@ def test_browser_allocated_port_waits_for_owned_profile(clock, monkeypatch, tmp_
     assert seen == [34567] and clock[0] >= 0.2
 
 
-@pytest.mark.parametrize("value", ["", "8765\n/devtools/browser/x\n", "70000\n/devtools/browser/x\n", "1234\nwrong\n"])
+@pytest.mark.parametrize("value", [
+    "", "8765\n/devtools/browser/x\n", "8781\n/devtools/browser/x\n",
+    "70000\n/devtools/browser/x\n", "1234\nwrong\n",
+])
 def test_browser_allocated_port_rejects_invalid_marker(clock, monkeypatch, tmp_path, value):
     (tmp_path / "DevToolsActivePort").write_text(value)
     monkeypatch.setattr(browser, "_probe", lambda *_: pytest.fail("unowned or invalid port queried"))

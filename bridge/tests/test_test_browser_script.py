@@ -196,7 +196,7 @@ def test_start_uses_mock_keychain_a_free_port_and_a_temporary_profile(tool):
     started = _run(tool, "start")
     assert started.returncode == 0, started.stderr
     port = _url(started)
-    assert port not in {8765, 8770, 8791}
+    assert port not in {8765, 8770, 8781, 8791}
 
     args = _args(tool)
     assert "--headless=new" in args
