@@ -250,6 +250,18 @@ def test_mini_node_hover_reuses_the_roster_card_permissions_and_portrait(mini_br
     })()""")
 
 
+@pytest.mark.parametrize('rail_width, card_width', [(320, 287), (700, 390)])
+def test_mini_node_card_width_is_capped(mini_browser, rail_width, card_width):
+    _, evaluate = mini_browser
+    card = evaluate("""(()=>{
+      mailRail.parentElement.style.setProperty('--mail-width', '%dpx');
+      document.querySelector('#orrery [data-agent="Pilot"]').focus();
+      return {docked:agentDetail.hasAttribute('data-mini-dock'),
+        width:agentDetail.getBoundingClientRect().width};
+    })()""" % rail_width)
+    assert card == {'docked': True, 'width': card_width}
+
+
 def test_mini_node_keyboard_opens_shared_permissions_across_redraws(mini_browser):
     client, evaluate = mini_browser
     client.call('Emulation.setFocusEmulationEnabled', enabled=True)
