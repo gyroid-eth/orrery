@@ -211,6 +211,33 @@ def sample_matrix(evaluate):
 
 
 @pytest.mark.parametrize("tour_browser", ["permission_browser_data"], indirect=True)
+def test_browser_only_confirmation_shows_current_ego_lite(tour_browser):
+    _, evaluate = tour_browser
+    dialog = evaluate("""(()=>{
+      document.querySelectorAll('.flight-close').forEach(button=>button.click());
+      permissionApi=75;permissionApiCheckedAt=performance.now();
+      liveRosterAgents=[{
+        name:'FixtureAgent',program:'codex-cli',harness_kind:'codex',running:true,category:'agent',
+        browser_mode:'ego',browser_use:true,permission_controls:{
+          browser_use:{can_change:true,action:'restart',options:['off','temporary']}
+        }
+      }];
+      renderRoster();
+      tiles.get('FixtureAgent').dispatchEvent(new FocusEvent('focusin'));
+      agentDetail.querySelector('[data-browser="temporary"]').click();
+      return {
+        open:permissionConfirm.open, computerHidden:permissionComputer.parentElement.hidden,
+        target:permissionBrowser.value, choices:[...permissionBrowser.options].map(option=>option.value),
+        message:permissionConfirm.querySelector('#permissionMessage').textContent,
+      };
+    })()""")
+    assert dialog["open"] and dialog["computerHidden"]
+    assert dialog["target"] == "temporary"
+    assert dialog["choices"] == ["", "off", "temporary"]
+    assert "Current browser setting is ego lite." in dialog["message"]
+
+
+@pytest.mark.parametrize("tour_browser", ["permission_browser_data"], indirect=True)
 def test_cockpit_permission_matrix(tour_browser):
     _, evaluate = tour_browser
     evaluate("document.querySelectorAll('.flight-close').forEach(button=>button.click())")

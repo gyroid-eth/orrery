@@ -9828,7 +9828,9 @@ agentDetail.addEventListener('click',event=>{
       :`Restart ${name} in the same conversation with ${permissions}? Any work in progress will be interrupted.`):
     `Resume ${name} in the same conversation with ${permissions}?`;
   const managed=raw.permission_managed_launch===true?' ORRERY will use a managed launch to apply the permission.':'';
-  setText(permissionConfirm.querySelector('p'),description+managed);
+  const currentBrowserLabel=AGENT_DETAIL_BROWSER.get(browserSetting.mode);
+  const current=!combined&&key==='browser_use'&&currentBrowserLabel?` Current browser setting is ${currentBrowserLabel}.`:'';
+  setText(permissionConfirm.querySelector('p'),description+managed+current);
   permissionConfirm.showModal();
 });
 permissionConfirm.addEventListener('cancel',()=>{pendingPermissionChange=null;});
