@@ -206,6 +206,8 @@ In Select mode you choose multiple eligible live agents, and ORRERY sends reques
 
 `Esc` leaves Select mode.
 
+Agents on another computer can be selected too. **Message** sends to that agent, and for **Exit** the other computer decides whether the agent may stop. **Reboot** works only on agents on this computer.
+
 This is a state-changing operation that asks the agent processes to exit. Unlike reading mail or applying a UI filter, re-check the targets before running it. It is unavailable when the ORRERY Telemetry dashboard is unreachable.
 
 ## Reader
@@ -280,6 +282,8 @@ At startup, the backend connects one recorder connection for each live tmux sess
 
 While you are scrolled up reading past output, new output does not pull you back to the end. When the backend restarts, the cockpit reloads the page automatically (the composer draft is kept).
 
+A terminal of an agent on another computer (REMOTE) also takes input when you click it, including approval choices and `Ctrl-C`. While you watch it, the other computer's tmux window is resized to your frame. About 15 seconds after you stop watching, it returns to its own size. If a terminal on the other computer is using that window, the size is left alone. Full-screen apps such as Claude Code get the wheel and PageUp / PageDown directly; in a shell, scrolling up loads older lines. Resizing and scrollback need current versions of both ORRERY and Telemetry on the other computer.
+
 ### Optional Terminal on your phone
 
 The separate Telemetry mobile reader can show a short pane preview above a confirmed one-line input. **Settings → Phone** (**Phone access** and **Send from phone**) switches the reader and this adapter together ([settings](configuration.md#settings--phone)). Set by hand, the backend adapter is off by default. Set `enable_mobile_terminal` to JSON `true` in the [shared settings](configuration.md#enable-mobile-terminal-through-normal-startup), then explicitly restart the backend through its current launch procedure. Reusing an already running backend does not apply the setting. The reader also needs API 31, the matching `orrery-mobile-pane-v1` capability and its own opt-in. Restricting access to your operating devices is recommended; multiple personal phones and tablets are fine. The [Telemetry phone guide](mobile.md) separates agent and human steps.
@@ -305,7 +309,7 @@ On Windows (WSL2), URLs open in the Windows default browser and paths open in Ex
 
 ## Split
 
-Holding `Cmd` or `Ctrl` while choosing agents / sessions lets you show up to 12 sessions at the same time.
+Holding `Cmd` or `Ctrl` while choosing agents / sessions lets you show up to 12 sessions at the same time. Agents on another computer can be added the same way.
 
 - Layout presets depending on 2–4 items or 5 or more
 - row / column / wide / main-left / grid

@@ -206,6 +206,8 @@ Select mode では eligible な live agent を複数選び、ORRERY Telemetry �
 
 `Esc` で Select mode を抜けます。
 
+別のコンピューターの agent も選べます。**Message** はその agent へ送り、**Exit** は止めてよいかを相手のコンピューターが決めます。**Reboot** は手元の agent だけです。
+
 これは agent process へ終了を依頼する変更操作です。mail の読み取りや UI filter とは異なり、実行前に対象を再確認してください。ORRERY Telemetry dashboard が不達の場合は利用できません。
 
 ## Reader
@@ -280,6 +282,8 @@ backend は起動時に live tmux session ごとに recorder connection を一�
 
 上に scroll して過去の出力を読んでいる間は、新しい出力が来ても末尾へ引き戻しません。backend を再起動すると、cockpit は page を自動で読み直します（composer の下書きは残る）。
 
+別のコンピューターの agent の端末（REMOTE）も、クリックすると入力できます。承認の選択や `Ctrl-C` も届きます。見ている間は、相手の tmux の窓を見る側の枠の大きさに合わせます。見るのをやめると約 15 秒で元の大きさに戻します。相手のコンピューターでその窓を使っているときは、大きさを変えません。Claude Code などの全画面の app には wheel と PageUp / PageDown がそのまま届き、shell などは上へ scroll すると古い行を読み込みます。大きさ合わせと遡りは、相手のコンピューターの ORRERY と Telemetry の両方が新しい版のときに働きます。
+
 ### スマホのTerminal（別途有効化）
 
 別のTelemetry mobile readerで、短いpane画面を見ながら確認付きの1行を送れます。**Settings → Phone**の**Phone access**と**Send from phone**で、readerとこのadapterを一緒に切り替えられます（[設定](configuration.md#settingsのphone)）。手で設定する場合、backend adapterは既定オフです。[共有設定](configuration.md#スマホterminalを通常の起動で有効にする)の`enable_mobile_terminal`をJSONの`true`にし、現在の起動手順でbackendを明示的に再起動します。稼働中のbackendの再利用だけでは反映されません。reader側にもAPI31・対応する`orrery-mobile-pane-v1` capabilityと別の有効化が必要です。操作に使う自分の端末だけへのアクセス制限を推奨しますが、スマホ・タブレットを複数使えます。agentに任せる段と本人の段は[Telemetryのスマホ手順](mobile.md)を参照してください。
@@ -307,7 +311,7 @@ Windows（WSL2）では、URL は Windows の既定の browser、パスはエク
 
 ## Split
 
-`Cmd` または `Ctrl` を押しながら agent / session を選ぶと、最大12 session を同時表示できます。
+`Cmd` または `Ctrl` を押しながら agent / session を選ぶと、最大12 session を同時表示できます。別のコンピューターの agent も同じ操作で並べられます。
 
 - 2〜4件、5件以上に応じた layout preset
 - row / column / wide / main-left / grid
