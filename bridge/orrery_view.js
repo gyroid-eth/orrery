@@ -2389,7 +2389,7 @@ function resolveAgentPortraitUrl(agent,machine=null,{v=4,style='pixel',hi=false}
   if(isRemote&&OC&&typeof OC.remotePortraitUrl==='function'){
     const peerSlug=(machine&&(machine.peer_label||machine.slug||machine.name||machine.id||machine.mail_instance_id))||
       raw.peer_label||raw.machine_slug||raw.machine_name||raw.machine_id||raw.mail_instance_id||'';
-    const relay=OC.remotePortraitUrl(peerSlug,baseName);
+    const relay=OC.remotePortraitUrl(peerSlug,baseName,{v,style,hi});
     if(relay)return relay;
   }
   return '/telemetry/portrait?v='+encodeURIComponent(String(v))+(style?'&style='+encodeURIComponent(String(style)):'')+'&name='+encodeURIComponent(baseName)+(hi?'&hi=1':'');
