@@ -99,13 +99,14 @@ def test_settings_orrery_three_mini_views_storage_and_cloud_css():
         ("miniViewTelemetry", "telemetry", "Planetarium"),
     ]
 
-    # Dark & Light Soft Nebula tokens for network_core.js .peer-cloud elements.
+    # The graph and machine resources use the same tones in both themes.
+    tone_selector = ":is(.peer-cloud,.machine-resources-machine)"
     for token in (
         ".peer-clouds-layer{pointer-events:none}",
-        ".peer-cloud.tone-local{--cloud-rgb:242,182,90;--cloud-ink:#f2b65a}",
-        ".peer-cloud.tone-peer-a{--cloud-rgb:104,182,214;--cloud-ink:#68b6d6}",
+        tone_selector + ".tone-local{--cloud-rgb:242,182,90;--cloud-ink:#f2b65a}",
+        tone_selector + ".tone-peer-a{--cloud-rgb:104,182,214;--cloud-ink:#68b6d6}",
         ".peer-cloud-pill{",
-        'html[data-color-theme="light"] .peer-cloud.tone-local{--cloud-ink:#8a5608}',
+        'html[data-color-theme="light"] ' + tone_selector + '.tone-local{--cloud-ink:#8a5608}',
         'html[data-color-theme="light"] .peer-cloud-pill{',
     ):
         assert token in html, token
