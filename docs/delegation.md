@@ -38,6 +38,23 @@ Codex では `$delegate` でこの skill を呼びます（`/skills` でも選�
 | 進行の観察 | 終わるまで分からない | 途中経過を pane で見られる。監視ループを回せる |
 | 向いている仕事 | 短い調査・検索・単発の判断 | 長い実装、並走、人間が経過を見たい仕事 |
 
+## 親無しの統括から子を起こす
+
+Claude Code・Codex CLI・dsh・Hermes・Antigravity CLI のどれも、親を持たない統括の agent として起動し、子を起こせます。
+
+1. ORRERY の **[+ NEW AGENT](usage.md#new-agent)** で Model と Harness を選び、作業フォルダーと task を指定して起動します。ORRERY の NEW AGENT は親を付けずに起動します。Antigravity の親無し起動は macOS と Linux で使えます。
+2. ブラウザーを使わせるときは、同じ画面の **Browser** で選びます。macOS では **Computer use** で画面の道具も渡せます（[Computer use](computer-use.md#new-agent)）。
+3. 起動した agent に、子に任せる仕事を頼みます。agent は `delegate` skill で子を起こし、子の報告を ORRERY Mail で受け取ります。
+
+| 親の harness | skill の呼び方 | 子の起こし方 |
+| --- | --- | --- |
+| Claude Code | `/delegate` | Claude・Codex の子は skill の手順で起動します。DeepSeek・Local・OpenCode Go・Antigravity の子は Dashboard の `POST /api/spawn` で起動します |
+| Codex CLI | `$delegate`（`/skills` からも選べます） | Claude Code と同じです |
+| dsh | `/delegate` | すべての子を Dashboard の `POST /api/spawn` で起動します |
+| Hermes | `/delegate` | dsh と同じです |
+
+Antigravity CLI には、installer が `delegate` を `~/.gemini/config/skills/delegate` に置きます。親になった Antigravity も、dsh・Hermes と同じく、すべての子を Dashboard の `POST /api/spawn` で起動します（[Dashboard API](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.md#post-apispawn)）。dsh・Hermes・Antigravity の親は、子の報告を待つ間は turn を終え、ORRERY Mail の通知で続きを始めます。`agentstack-await-reply` や cron では待ちません。
+
 ## 見分け方
 
 いちばん確実なのは **dashboard を見ること**です。組み込み subagent は ORRERY Mail に登録しないので、ノードとして現れません。線が無いのではなく、**存在しません**。

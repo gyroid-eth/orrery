@@ -492,7 +492,7 @@ Only during development, `?ws=ws://127.0.0.1:<port>/ws` can override the WebSock
 
 ## NEW AGENT
 
-For Gemini, install and sign in to Antigravity CLI (`agy`), then complete the [Telemetry setup](antigravity.md). In the macOS cockpit, select **Antigravity** and your model in **NEW AGENT**.
+For Gemini, install and sign in to Antigravity CLI (`agy`), then complete the [Telemetry setup](antigravity.md). On macOS or Linux (including WSL), select **Antigravity** and your model in **NEW AGENT**.
 
 `+ NEW AGENT` uses the spawn API of the ORRERY Telemetry dashboard. When the dashboard is offline, part of the catalog may be shown but spawn cannot be run.
 
@@ -516,7 +516,7 @@ For your first DeepSeek, dsh, or Hermes setup, follow the guide in the order bel
 
 With two or more computers connected, you also choose the machine to launch on (**This machine** by default). On another machine, the model, effort, and folder choices come from that machine, and Computer use and Browser are hidden. After launch, the new agent on that machine opens. To connect machines, see [Peer Mail](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.en.md).
 
-The cockpit launches independent agents. Antigravity requires macOS and a Telemetry catalog that advertises standalone support (API 50 or later). Supported launches can use a folder outside Git. Use standalone Telemetry's NEW AGENT form to select a parent or Isolation. With an older Telemetry that does not support standalone Antigravity, use its delegated launch form. See Telemetry's [Computer use](computer-use.md) and [Antigravity](antigravity.md) guides for setup and compatibility.
+ORRERY's NEW AGENT launches independent agents. Antigravity requires macOS or Linux (including WSL) and a Telemetry catalog that advertises standalone support (API 50 or later). Supported launches can use a folder outside Git. Use standalone Telemetry's NEW AGENT form to select a parent or Isolation. With an older Telemetry that does not support standalone Antigravity, use its delegated launch form. See Telemetry's [Computer use](computer-use.md) and [Antigravity](antigravity.md) guides for setup and compatibility.
 
 ![Choose a provider and harness in Model and effort, then open the computer and browser menus](../images/cockpit-native-spawn.gif)
 

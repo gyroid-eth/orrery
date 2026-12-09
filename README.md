@@ -7,7 +7,8 @@
 **どのプロバイダーの、どのコンピューターのエージェントも、互いに直接やり取りして協働する。**
 
 Claude Code・Codex・Gemini・OpenCode Go・DeepSeek・Local LLM を、普段の CLI のまま 1 つのチームに。<br>
-1 台の中でも、ペアにした Mac・Windows・Linux をまたいでも、エージェント同士が自律的に連携する様子を 1 つの画面から見て操作できます。
+1 台の中でも、ペアにした Mac・Windows・Linux をまたいでも、エージェント同士が自律的に連携する様子を 1 つの画面から見て操作できます。<br>
+Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない統括として起動でき、[子のエージェントに仕事を任せられます](docs/delegation.md#親無しの統括から子を起こす)。
 
 [English](README.en.md) · [90 秒紹介動画](https://youtu.be/JXoa93TQolU) · [何ができるか](#何ができるか) · [対応環境](#対応エージェント環境) · [1 行で始める](#始める) · [ドキュメント](docs/README.md#目的から選ぶ)
 

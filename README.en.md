@@ -7,7 +7,8 @@
 **AI agents across any supported provider and paired machines—talking and collaborating directly as one team.**
 
 Bring Claude Code, Codex, Gemini, OpenCode Go, DeepSeek, and local LLMs together using the CLIs you already run.<br>
-On one computer or across paired Mac, Windows, and Linux machines, watch and operate the whole team from a single screen.
+On one computer or across paired Mac, Windows, and Linux machines, watch and operate the whole team from a single screen.<br>
+Claude Code, Codex, dsh, Hermes or Antigravity can each run as a top-level orchestrator and [hand work to child agents](docs/en/delegation.md#start-a-top-level-orchestrator-and-its-children).
 
 [日本語](README.md) · [90s Video (JA / visual walkthrough)](https://youtu.be/JXoa93TQolU) · [What you can do](#what-you-can-do) · [Agents & OS](#supported-agents--platforms) · [Get started](#get-started) · [Guides](docs/en/README.md#choose-a-task)
 
