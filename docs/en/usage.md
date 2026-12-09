@@ -215,6 +215,8 @@ Select the ring to open a list for each computer:
 - `Saturated` next to a saturated computer's name (hover for the reasons)
 - The browsers agents opened (headless and automation), with the agent, kind, age and memory. A browser that may be closed has a close button. The first press shows `Press the same button again to close the browser.`, and a second press closes it.
 
+![The list opened from the load ring, with CPU, GPU, Memory and Disk and the browsers agents opened](../images/guides/machine-resources-popover.png)
+
 Readings refresh every 30 seconds (every 5 seconds while the list is open) and pause while the tab is hidden. After one failed reading, the ring keeps the last value marked `Last reading` and retries in 5 seconds. After two failures in a row, the ring is empty.
 
 The indicator needs an ORRERY Telemetry with machine resources (API 79 or later). With an older Telemetry the ring stays hidden. Other computers need the same update; a computer that cannot be read shows `Unavailable` in the list. To hide the ring, turn off **Settings → Appearance → Machine resources indicator**. Standalone windows do not show it.
@@ -591,6 +593,8 @@ The mini-orrery (Mini graph) sits at the top of the right pane and shows live ag
 - **Working ring**: A ring turns around an agent that is working. The faster it generates, the faster the ring turns and the brighter it glows. With a reduced-motion setting in the operating system, the ring does not turn and is drawn dashed.
 - **Marks**: A `?` at the top right of a node means waiting for an answer to a question, and `!` means waiting for approval. While a permission change restarts an agent, **Restarting…** replaces its role.
 - **Mail arrival**: A comet flies from the sender to the recipient, and a ripple and the subject appear at the recipient for about 2 seconds. When more Mail arrives for the same recipient, a count such as `+1` follows the subject. Lineage, Focus and Planetarium show arrivals the same way. Comets for Mail of importance high / urgent are drawn larger. Comets pause while you type in the composer and continue when you stop.
+
+![Rings turn around working agents in the Mini graph's Lineage view](../images/guides/working-ring.gif)
 
 ## Planetarium
 

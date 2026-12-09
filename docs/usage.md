@@ -215,6 +215,8 @@ header の `LEFT` pill の左の輪は、つないでいるコンピューター
 - 飽和しているコンピューターの名前の横の `Saturated`（mouse を乗せると理由）
 - agent が開いたブラウザー（headless・自動操作）の一覧。agent 名、種類、起動からの時間、メモリーが並びます。閉じてよいブラウザーには閉じるボタンが出ます。1 回押すと `Press the same button again to close the browser.` と出て、もう 1 回押すと閉じます。
 
+![負荷の輪を押して開いた一覧。CPU・GPU・Memory・Disk と、agent が開いたブラウザー](images/guides/machine-resources-popover.png)
+
 値は 30 秒ごと（一覧を開いている間は 5 秒ごと）に読み直し、tab が隠れている間は読みません。1 回読めなかったときは前回の値を残して `Last reading` と示し、5 秒後に読み直します。2 回続けて読めないと輪は空になります。
 
 この表示には machine resources に対応した ORRERY Telemetry（API 79 以降）が要ります。古い Telemetry では輪を出しません。別のコンピューターにも同じ更新が要り、読めないコンピューターは一覧に `Unavailable` と出ます。輪を消すには **Settings → Appearance → Machine resources indicator** を切ります。独立の窓では出ません。
@@ -593,6 +595,8 @@ ORRERY Mail 見出し右上の **...**（Graph and mail tools）には次の項�
 - **作業中の輪**: 作業中の agent の周りを輪が回ります。生成が速いほど速く回り、明るく光ります。OS の「視差効果を減らす」などの動きを減らす設定では、輪は回らずに点線で表示します。
 - **印**: node の右上の `?` は質問への回答待ち、`!` は承認待ちです。権限の変更で起こし直している間は、役割の位置に **Restarting…** と出ます。
 - **Mail の到着**: 送り手から宛先へ comet が飛び、宛先の node に波紋と件名が約 2 秒出ます。同じ宛先に続けて届くと、件名の横に `+1` のような数が付きます。表現は Lineage・Focus・Planetarium で同じです。重要度 high / urgent の Mail の comet は大きく描きます。入力欄に文字を打っている間は comet が止まり、打ち終えると続きから動きます。
+
+![Mini graph の Lineage で、作業中の agent の周りを輪が回る](images/guides/working-ring.gif)
 
 ## Planetarium
 
