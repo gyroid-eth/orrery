@@ -1,8 +1,8 @@
 # Read incoming ORRERY Mail
 
-![A comet flies to the recipient in Mini Graph, followed by a ring and the subject. Select the new Mail row to open its body](../images/guides/read-mail.gif)
+![A comet flies to the recipient in Mini Graph, followed by a ripple and the subject. Select the new Mail row to open its body](../images/guides/read-mail.gif)
 
-1. Watch the comet fly from sender to recipient in Mini Graph. A ring and the subject appear at the recipient.
+1. Watch the comet fly from sender to recipient in Mini Graph. A ripple and the subject appear at the recipient for about 2 seconds. When more Mail follows, a count such as `+1` appears next to the subject. Lineage, Focus and Planetarium all show it the same way.
 2. Select the subject in the **ORRERY Mail** list below the graph to open the message and see who sent it.
 3. Select **×** in the message header to return to the list.
 
