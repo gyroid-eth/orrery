@@ -233,23 +233,16 @@
     return response.json();
   }
 
-  async function refreshMachine(machine) {
+  async function readMachine(url) {
     try {
-      const result = await getJSON(machine.url);
+      const result = await getJSON(url);
       if (result.ok !== true || !result.pressure ||
         !Array.isArray(result.saturation_reasons) || !Array.isArray(result.browsers)) {
         throw new Error('Machine resources unavailable');
       }
-      for (const id of machine.closedBrowsers) {
-        if (!result.browsers.some(browser => browser.id === id)) machine.closedBrowsers.delete(id);
-      }
-      machine.snapshot = result;
+      return result;
     } catch {
-      machine.snapshot = null;
-    }
-    if (enabled && machines.get(machine.key) === machine) {
-      if (machine.snapshot) renderReadings();
-      else if (open()) renderPopover();
+      return null;
     }
   }
 
@@ -268,8 +261,19 @@
       if (!supported || !enabled) return;
       trigger.hidden = false;
       syncMachines();
-      await Promise.all([...machines.values()].filter(machine => machine.url).map(refreshMachine));
+      const results = await Promise.all([...machines.values()]
+        .filter(machine => machine.url)
+        .map(async machine => ({ machine, snapshot: await readMachine(machine.url) })));
       if (!enabled) return;
+      for (const {machine, snapshot} of results) {
+        if (machines.get(machine.key) !== machine) continue;
+        if (snapshot) {
+          for (const id of machine.closedBrowsers) {
+            if (!snapshot.browsers.some(browser => browser.id === id)) machine.closedBrowsers.delete(id);
+          }
+        }
+        machine.snapshot = snapshot;
+      }
       const current = readHeader();
       failedRefreshes = current ? 0 : Math.min(2, failedRefreshes + 1);
       if (current || failedRefreshes === 2) lastHeaderReading = current;
@@ -314,6 +318,7 @@
   function peerDirectoryChanged() {
     if (!enabled || !supported) return;
     syncMachines();
+    if (refreshing) return;
     renderReadings();
     if ([...machines.values()].some(machine => machine.url && machine.snapshot === undefined)) void refresh();
   }

@@ -220,6 +220,51 @@ def open_resources(page, url):
     page.wait(f'document.querySelector("{PANEL}").matches(":popover-open")')
 
 
+def test_resource_poll_renders_once_after_all_machines_reply(cockpit):
+    telemetry, page, url = cockpit
+    telemetry.peers = True
+    open_resources(page, url)
+    page.wait(f"document.querySelector({json.dumps(PEER_CLOSE)})", timeout=45)
+    label = f"document.querySelector('{TRIGGER}').title"
+    previous = page.js(label)
+    local = dict(telemetry.resources(), pressure=fixture_pressure(90, 40, 20))
+    peer = dict(telemetry.peer_resources(), pressure=fixture_pressure(95, 40, 20))
+
+    page.js(f"""(() => {{
+      const round = window.resourceRound = {{ panelRenders: 0 }};
+      const peerGate = new Promise(resolve => {{ round.releasePeer = resolve; }});
+      const panel = document.querySelector('#machineResourcesReading');
+      const observer = new MutationObserver(records => {{ round.panelRenders += records.length; }});
+      const fetch = window.fetch;
+      window.fetch = async (url, options) => {{
+        if (url === '/api/machine-resources') {{
+          observer.observe(panel, {{ childList: true }});
+          setTimeout(() => {{ round.localRead = true; }}, 0);
+          return new Response({json.dumps(json.dumps(local))});
+        }}
+        if (url === '/telemetry/peer-relay/fixture-route/api/machine-resources') {{
+          round.peerWaiting = true;
+          await peerGate;
+          return new Response({json.dumps(json.dumps(peer))});
+        }}
+        return fetch(url, options);
+      }};
+      document.dispatchEvent(new Event('visibilitychange'));
+    }})()""")
+    page.wait("resourceRound.localRead && resourceRound.peerWaiting", timeout=45)
+    assert page.js(label) == previous
+    assert page.js("resourceRound.panelRenders") == 0
+
+    page.js("document.dispatchEvent(new CustomEvent('oc:peer-preview-changed'))")
+    assert page.js(label) == previous
+    assert page.js("resourceRound.panelRenders") == 0
+
+    page.js("resourceRound.releasePeer()")
+    expected = 'Fixture Pine · CPU · 95% (load per core)'
+    page.wait(f"{label} === {json.dumps(expected)}", timeout=45)
+    assert page.js("resourceRound.panelRenders") == 1
+
+
 def test_old_api_keeps_trigger_hidden(cockpit):
     telemetry, page, url = cockpit
     telemetry.capable = False
