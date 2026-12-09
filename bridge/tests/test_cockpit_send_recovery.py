@@ -30,6 +30,8 @@ def test_reset_keeps_reader_mounted_only_for_the_same_terminal(same_session):
     const pane=(id,owner)=>({session:'Fixture',meta:{paneId:id,sessionId:'$7',active:id==='%1'},
       readerOwner:owner,term:{dispose:none},host:{remove:none},tab:{remove:none},bottomJump:{remove:none}});
     const panes=new Map([['%1',pane('%1',Symbol())],['%2',pane('%2',readerOwner)]]);
+    const originalPanes=[...panes.values()], forgotten=[];
+    const readerApproval={forget:p=>forgotten.push(p)};
     const selectedPaneBySession=new Map([['Fixture','%2']]);
     const permissionRestarts=new Map(),sessionGroups=new Map([['Fixture',{sessionCreated:11}]]);
     const closedByBackend=new Set(),requestedSessions=new Set(['Fixture']),attachedSessions=new Set();
@@ -57,6 +59,7 @@ def test_reset_keeps_reader_mounted_only_for_the_same_terminal(same_session):
     class CustomEvent {}
     resetSession({session:'Fixture',incarnation:'new',sessionCreated:sameSession?11:12,
       panes:['%1','%2'].map((paneId,i)=>({paneId,sessionId:'$7',active:i===0}))});
+    assert.deepEqual(forgotten,originalPanes);
     assert.ok(frames.length);
     if(sameSession){
       assert.ok(frames.every(([id,owner])=>id==='%2'&&owner===readerOwner));
