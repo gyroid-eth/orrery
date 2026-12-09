@@ -203,6 +203,8 @@ def test_keys_wait_until_the_live_preview_replaces_scrollback():
           assert.deepEqual(tab.terminalKeys, []);
           await pollRemoteTerminal(tab);
           assert.equal(tab.terminalPre.textContent, 'live screen');
+          handleRemoteTerminalKey(tab, {key: 'Enter', repeat: true, preventDefault() {}, stopPropagation() {}});
+          assert.deepEqual(tab.terminalKeys, []);
           enter();
           assert.deepEqual(tab.terminalKeys, ['enter']);
         })().catch(error => { console.error(error); process.exitCode = 1; });

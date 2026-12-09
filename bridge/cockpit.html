@@ -12473,6 +12473,8 @@ function handleRemoteTerminalKey(tab,event){
     leaveRemoteHistory(tab);
     return;
   }
+  // A held Enter must not carry on into a screen that has only just appeared.
+  if(event.repeat&&key==='enter')return;
   queueRemoteTerminalKey(tab,key);
 }
 function queueRemoteTerminalKey(tab,key){
