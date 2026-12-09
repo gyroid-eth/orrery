@@ -217,7 +217,7 @@ Select the ring to open a list for each computer:
 
 Readings refresh every 30 seconds (every 5 seconds while the list is open) and pause while the tab is hidden. After one failed reading, the ring keeps the last value marked `Last reading` and retries in 5 seconds. After two failures in a row, the ring is empty.
 
-The indicator needs an ORRERY Telemetry with machine resources. With an older Telemetry the ring stays hidden. Other computers need the same update; a computer that cannot be read shows `Unavailable` in the list. To hide the ring, turn off **Settings → Appearance → Machine resources indicator**. Standalone windows do not show it.
+The indicator needs an ORRERY Telemetry with machine resources (API 79 or later). With an older Telemetry the ring stays hidden. Other computers need the same update; a computer that cannot be read shows `Unavailable` in the list. To hide the ring, turn off **Settings → Appearance → Machine resources indicator**. Standalone windows do not show it.
 
 ## Select and bulk EXIT
 
