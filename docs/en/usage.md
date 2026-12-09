@@ -21,6 +21,7 @@ Open a short visual guide from the [task index](README.md#choose-a-task) or the 
 | Open a URL or path an agent printed / hand a local file to an agent | Click a URL or path in the terminal / paste a file copied in Finder into the composer | [Open from and hand to the terminal](#open-from-and-hand-to-the-terminal) |
 | Use a light color scheme | Settings › Color theme, `Light` (or `System`) | [Color theme (light mode)](#color-theme-light-mode) |
 | See how much of the Claude / Codex quota is left | Look at the `LEFT` pill in the header. Click it for the remaining amount per window | [Usage (remaining quota)](#usage-remaining-quota) |
+| See how much CPU, memory and disk your computers have left | Look at the ring to the left of the `LEFT` pill. Click it for each computer and the agents' browsers | [Machine load](#machine-load) |
 | Go back to the end of the terminal from past output | `↓ BOTTOM`, `Cmd+↓`, or click the active session label / pane tab again | [Terminal](#terminal) |
 | Start a new agent | `+ NEW AGENT`, then choose the engine, directory, and task | [NEW AGENT](#new-agent) |
 | Change a running agent’s reasoning effort mid-session | Drag and release the **Effort** slider in the roster or Mini Graph detail card (or tap the Reader header on a phone) | [Change reasoning effort while running](#change-reasoning-effort-while-running) |
@@ -194,6 +195,29 @@ In Settings, `Usage` lets you show or hide each provider, including Claude, Code
 | `unavailable` | ORRERY Telemetry is stopped, or is not returning a value for that provider |
 
 Standalone windows ([Standalone window](#standalone-window)) do not fetch the remaining quota.
+
+## Machine load
+
+The ring to the left of the `LEFT` pill in the header shows the load of your connected computers. Across all of them, it picks the most used resource and shows its use as a ring and a percentage, with a letter for the resource. Hover it to see the computer, the resource and the value.
+
+| Letter | Resource |
+| --- | --- |
+| `C` | CPU (load per core) |
+| `M` | Memory |
+| `D` | Disk (the file system that holds `/tmp`) |
+| `T` | Temp (when `/tmp` is in memory, tmpfs) |
+
+The ring uses the same color steps as the quota display: amber from 50% use and red from 80%. It is also red when any computer is saturated.
+
+Select the ring to open a list for each computer:
+
+- **CPU** (load per core and core count), **GPU** (only when its use can be read), and free **Memory** and **Disk** (or **Temp**)
+- `Saturated` next to a saturated computer's name (hover for the reasons)
+- The browsers agents opened (headless and automation), with the agent, kind, age and memory. A browser that may be closed has a close button. The first press shows `Press the same button again to close the browser.`, and a second press closes it.
+
+Readings refresh every 30 seconds (every 5 seconds while the list is open) and pause while the tab is hidden. After one failed reading, the ring keeps the last value marked `Last reading` and retries in 5 seconds. After two failures in a row, the ring is empty.
+
+The indicator needs an ORRERY Telemetry with machine resources. With an older Telemetry the ring stays hidden. Other computers need the same update; a computer that cannot be read shows `Unavailable` in the list. To hide the ring, turn off **Settings → Appearance → Machine resources indicator**. Standalone windows do not show it.
 
 ## Select and bulk EXIT
 
