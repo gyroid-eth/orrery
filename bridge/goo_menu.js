@@ -160,8 +160,6 @@ function paintState(){
   for(const b of bubbles){
     const action=b.action;
     paintLabel(b.btn,labelFor(b.id),titleFor(b.id));
-    b.btn.dataset.name=itemFor(b.id).name;
-    if(!action.mode)b.btn.dataset.description=itemFor(b.id).description;
     if(action.kind==='check')b.btn.setAttribute('aria-checked',String(checkedFor(b.id)));
     if(action.mode)b.btn.setAttribute('aria-checked',String(action.mode===mode()));
     b.btn.classList.toggle('is-on',action.mode?action.mode===mode():onFor(b.id));
@@ -196,7 +194,10 @@ function updateLayout(layout){
     let interrupted=null;
     if(!reduce.matches&&wasPresent!==present&&b.motion?.playState==='running'){
       const style=getComputedStyle(btn);
-      interrupted={transform:style.transform,opacity:style.opacity};
+      const x=home?parseFloat(btn.style.left)-(home[0]-19):0;
+      const y=home?parseFloat(btn.style.top)-(home[1]-19):0;
+      const offset=`translate(${x}px,${y}px)`;
+      interrupted={transform:style.transform==='none'?offset:`${offset} ${style.transform}`,opacity:style.opacity};
     }
     b.motion?.cancel();
     b.motion=null;

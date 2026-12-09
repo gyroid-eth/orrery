@@ -260,7 +260,7 @@ def test_mail_order_and_zoom_are_folded_into_the_menu(tour_browser):
     assert wait(evaluate, "OrreryRail.miniZoom()>1")
     assert evaluate("document.getElementById('gooCount').hidden") is True
     assert evaluate("OrreryGoo.state()['active']") == 0
-    open_goo(evaluate)
+    assert evaluate("OrreryGoo.isOpen() && document.querySelector('#gooWrap.is-zoom')!==null")
     assert evaluate("""[...document.querySelectorAll('.goo-bubble:not([hidden])')]
       .find(x=>x.getAttribute('aria-label').startsWith('Zoom in')).classList.contains('is-on')""") is True
     click_bubble(evaluate, 'Zoom out')
