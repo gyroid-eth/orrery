@@ -325,6 +325,7 @@ PEER_RELAY_TIMEOUT_SECONDS = 35
 PEER_RELAY_SPAWN_TIMEOUT_SECONDS = 100
 PEER_RELAY_GET_TAILS = frozenset({
     "api/edge-messages",
+    "api/machine-resources",
     "view/history",
     "view/conversation",
     "view/conversation/preview",
@@ -342,6 +343,7 @@ PEER_RELAY_GET_TAILS = frozenset({
 })
 PEER_RELAY_POST_TAILS = frozenset({
     "api/agent-role",
+    "api/machine-resources/browsers/close",
     "view/conversation/document",
     "view/terminal/capability",
     "view/terminal/targets",
@@ -363,7 +365,9 @@ PEER_RELAY_POST_TAILS = frozenset({
 
 
 def peer_relay_timeout(method: str, tail: str) -> int:
-    """Only a spawn POST gets the launch-length wait."""
+    """Keep resource reads within the cockpit's polling window."""
+    if method in {"GET", "HEAD"} and tail == "api/machine-resources":
+        return 5
     return (
         PEER_RELAY_SPAWN_TIMEOUT_SECONDS
         if method == "POST" and tail == "view/spawn"
@@ -7257,6 +7261,7 @@ PUBLIC_FILES = {"/" + name: name for name in (
     "button_language.js", "icons.js",
     "spawn_picker.js", "effort_slider.js", "spawn_catalog_loader.js", "prefs_sync.js", "phone_settings.js", "settings_rail.js",
     "protected_folders.js", "context_rotation.js",
+    "machine_resources.js", "machine_resources.css",
     "theme_core.js", "theme_controller.js", "local_model_makers.js", "roster_descriptor.js", "roster_history.js", "roster_edit.js", "demo_mask.js",
     "demo_mode.js", "peer_fixture.js", "peer_agents.js", "orrery_view.js", "lineage_view.js", "mail_graph_effects.js", "mail_view.js", "goo_menu.js", "cockpit_tour.js",
     "cockpit_full_tour.js", "telemetry_light.js", "prompt_spring.js", "exit_dust.js", "prompt_composer.js", "prompt_recipients.js", "prompt_attachments.js",
