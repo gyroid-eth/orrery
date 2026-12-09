@@ -24,24 +24,29 @@ localStorage.setItem('orrery.color-theme.v1','dark');
 localStorage.setItem('oc-mini-mail-graph','1');
 localStorage.setItem('oc-mini-graph-height','248');
 localStorage.setItem('oc-term-default-view','terminal');
-localStorage.setItem('oc-mini-view','orrery');
+localStorage.setItem('oc-mini-view','telemetry');
 localStorage.setItem('oc-mini-appearance-v1','{"nodeSize":100,"nameSize":11,"showRoles":true}');
 """
 
 MACHINE_PREFS = PREFERENCES + """
 localStorage.setItem('oc-term-default-view','reader');
-localStorage.setItem('oc-peer-rail-open','{"inst-workstation-02":true}');
+localStorage.setItem('oc-peer-rail-open','{"inst-workstation-02":true,"inst-cluster-03":true}');
 localStorage.setItem('oc-mini-graph-height','430');
+localStorage.setItem('oc-mini-network-depth','3');
+localStorage.setItem('oc-telemetry-netparams','{"MGAP":108,"MREPEL":0.017,"MCOHESION":0.22,"XLEN":1.75}');
 localStorage.setItem('oc-mini-appearance-v1','{"nodeSize":100,"nameSize":11,"showRoles":true}');
 """
 
 
-def open_machines(camera, url, graph_height=430):
-    """Load Demo mode with the fixture's Studio/Workstation peer snapshot."""
+def open_machines(camera, url, graph_height=430, *, reader=True):
+    """Load Planetarium with the Studio, Workstation and Cluster demo agents."""
+    prefs = MACHINE_PREFS.replace("'430'", str(graph_height))
+    if not reader:
+        prefs = prefs.replace("'reader'", "'terminal'")
     camera.open(
         url + "/cockpit.html?demo=1&peer_preview=1",
         "typeof availableSessions !== 'undefined' && availableSessions.has('AmberCurie')",
-        MACHINE_PREFS.replace("'430'", str(graph_height)),
+        prefs,
     )
     camera.page.call("Emulation.setEmulatedMedia", features=[
         {"name": "prefers-reduced-motion", "value": "no-preference"},
@@ -79,23 +84,23 @@ def open_machines(camera, url, graph_height=430):
     """)
     camera.wait("typeof OrreryNetworkCore?.summarizeAgentCounts==='function'", timeout=15)
     camera.js("renderCrewCounts()")
-    camera.wait("window.OrreryPeerFixture?.visibleSnapshot?.()?.machines?.length===2")
+    camera.wait("window.OrreryPeerFixture?.visibleSnapshot?.()?.machines?.length===3")
     camera.wait("document.querySelector('#roster [data-peer-remote=\"1\"]')")
-    camera.js("OC.setMiniView('orrery')")
-    camera.wait("document.querySelector('#orrery .lineage-cloud, #orrery .lineage-nebula-image')")
-    camera.wait("document.querySelectorAll('#orrery g[data-agent]').length>=5")
+    camera.wait("OC.miniView().mode==='telemetry' && "
+                "document.querySelectorAll('#orrery .peer-cloud-label').length===3")
     # The machine group may start folded; open it for the shared still.
     camera.js("""
       (() => {
-        const group=document.querySelector('#roster [data-peer-machine-id="inst-workstation-02"]');
-        const body=group?.querySelector('[data-peer-machine-body]');
-        if(body?.hidden)group.querySelector('[data-peer-machine-toggle]').click();
+        for(const group of document.querySelectorAll('#roster [data-peer-machine-id]')){
+          if(group.querySelector('[data-peer-machine-body]')?.hidden)
+            group.querySelector('[data-peer-machine-toggle]').click();
+        }
         return true;
       })()
     """)
     camera.wait("""
       [...document.querySelectorAll('#roster [data-peer-remote="1"]')]
-        .filter(row=>row.offsetParent).length>=2
+        .filter(row=>row.offsetParent).length===6
     """)
     # A peer Mail thread can be open in the right rail; close it so the Mini
     # Graph is visible in the still and in the clips.
@@ -112,10 +117,7 @@ def open_machines(camera, url, graph_height=430):
         pass
     camera.wait("!document.getElementById('orrery').hidden")
     camera.wait("document.getElementById('orrery').getBoundingClientRect().width>0")
-    # The network layout stacks the two clouds tightly in the rail; the
-    # hierarchy view keeps every machine and name legible at capture sizes.
-    camera.wait("document.getElementById('miniGraphViewport').classList.contains('orrery-mode')")
-    time.sleep(.4)
+    time.sleep(1.5)
     camera.js("""
       (() => {
         const style=document.createElement('style');
@@ -124,6 +126,57 @@ def open_machines(camera, url, graph_height=430):
         return true;
       })()
     """)
+
+
+def save_mini_graph_views(camera, gallery, url):
+    open_machines(camera, url)
+    camera.js("document.querySelector('.grid').style.setProperty('--mail-width','600px')")
+    crop = union_crop(camera, ("#miniGraphViewport", "#gooAnchor"))
+    view_names = {"telemetry": "Planetarium", "orrery": "Lineage", "network": "Focus"}
+    choices = {"telemetry": "view-planetarium", "orrery": "view-lineage", "network": "view-focus"}
+
+    def panel(mode, control):
+        image = gallery.frame(crop=crop)
+        margin = 42
+        canvas = Image.new("RGB", (image.width, image.height + margin), "#101114")
+        canvas.paste(image, (0, margin))
+        draw = ImageDraw.Draw(canvas)
+        draw.text((canvas.width / 2, margin / 2), view_names[mode], anchor="mm",
+                  font=ImageFont.load_default(size=23), fill="#f0e4cf")
+        x0, y0, x1, y1 = camera.rect(control)
+        draw.rounded_rectangle((x0-crop[0]-2, y0-crop[1]+margin-2, x1-crop[0]+2, y1-crop[1]+margin+2),
+                               radius=12, outline="#ffc571", width=2)
+        return canvas
+
+    mode = "telemetry"
+    snapshots = {mode: panel(mode, "#gooAnchor")}
+    frames = [(snapshots[mode], 1000)]
+    for target in ("orrery", "network", "telemetry"):
+        camera.click("#gooAnchor")
+        camera.wait("document.querySelector('[data-goo=view]')?.tabIndex>=0")
+        camera.click("[data-goo=view]")
+        choice = f"[data-goo={choices[target]}]"
+        camera.wait(f"document.querySelector('{choice}')?.tabIndex>=0")
+        move_pointer(camera, choice)
+        time.sleep(.45)
+        frames.append((panel(mode, choice), 1000))
+        camera.click(choice)
+        camera.wait(f"OC.miniView().mode==='{target}'")
+        camera.wait({
+            "orrery": "document.querySelector('#orrery[data-lineage]')",
+            "network": "document.querySelector('#orrery[data-peer-graph-mode=network]')",
+            "telemetry": "document.querySelectorAll('#orrery .peer-cloud-label').length===3",
+        }[target])
+        time.sleep(1.5 if target == "telemetry" else .55)
+        mode = target
+        snapshots[mode] = panel(mode, "#gooAnchor")
+        frames.append((snapshots[mode], 1000))
+    gallery.gif(GUIDES / "mini-graph-views.gif", frames, colors=224, optimize=True)
+    width, height = snapshots["telemetry"].size
+    board = Image.new("RGB", (width * 3 + 24, height), "#101114")
+    for index, mode in enumerate(("orrery", "network", "telemetry")):
+        board.paste(snapshots[mode], (index * (width + 12), 0))
+    board.save(gallery.root / GUIDES / "mini-graph-views.png")
 
 
 def select_remote_reader(camera, name="Vega"):
@@ -399,37 +452,30 @@ def save_read_mail(camera, gallery):
 
 
 def save_machine_flow(camera, gallery, url):
-    """2: open a remote agent, type a two-line request, and send it."""
+    """Open the remote Terminal, type a line, then follow the reply in Reader."""
     open_machines(camera, url)
-    camera.click("#roster [data-agent=AmberCurie]")
-    camera.wait("activeSession()==='AmberCurie'")
-    camera.wait("document.body.innerText.includes('Reading the demo task board')", timeout=12)
-    time.sleep(.35)
     size = (1280, 800)
-    frames = [(gallery.frame(size), 1400)]
+    frames = [(gallery.frame(size), 1000)]
     select_remote_reader(camera)
-    frames.append((gallery.frame(size), 1500))
-    camera.js("document.querySelector('#promptInput').focus()")
-    for char in "Run the checksums\nand reply.":
-        camera.input("#promptInput", char)
-        frames.append((gallery.frame(size), 55))
-    camera.wait("!document.getElementById('promptSend').disabled")
-    camera.click("#promptSend")
-    camera.wait("document.getElementById('toast').innerText.includes('Sent to')")
-    frames.append((gallery.frame(size), 2500))
-    camera.js("pollPeerSnapshot()")
-    camera.wait("""
-      [...document.querySelectorAll('#roster [data-peer-remote="1"]')]
-        .some(row=>row.querySelector('.agent-status')?.getAttribute('aria-label')==='Working')
-    """)
-    time.sleep(.3)
-    frames.append((gallery.frame(size), 1200))
-    total = sum(hold for _, hold in frames)
-    frames.append((gallery.frame(size), max(200, 9000 - total)))
-    total = sum(hold for _, hold in frames)
-    if not 8800 <= total <= 9200:
-        raise RuntimeError(f"Machine flow clip is {total} ms")
-    gallery.gif(GUIDES / "multi-machine-open-send.gif", frames, colors=128, optimize=True)
+    camera.js("conversationView.close()")
+    terminal = ".remote-termhost.on .remote-terminal-output"
+    camera.wait(f"document.querySelector('{terminal}')?.textContent.includes('Ready to verify')")
+    frames.append((gallery.frame(size), 1000))
+    camera.js(f"document.querySelector('{terminal}').focus()")
+    message = "Verify checksums"
+    for before, after in ((0, 6), (6, 12), (12, len(message))):
+        prefix = message[:after]
+        for char in message[before:after]:
+            camera.page.call("Input.dispatchKeyEvent", type="keyDown", key=char)
+        camera.wait(f"document.querySelector('{terminal}')?.textContent.includes({json.dumps(prefix)})")
+        frames.append((gallery.frame(size), 700))
+    camera.key("Enter")
+    camera.wait(f"document.querySelector('{terminal}')?.textContent.includes('Report sent to Studio and Cluster')")
+    frames.append((gallery.frame(size), 1600))
+    camera.js("conversationView.open()")
+    camera.wait("document.querySelector('.conversation-events')?.textContent.includes('The build checksums match')")
+    frames.append((gallery.frame(size), 2300))
+    gallery.gif(GUIDES / "multi-machine-open-send.gif", frames, colors=160, optimize=True)
 
 
 def save_machine_mail(camera, gallery, url, language):
@@ -463,11 +509,10 @@ def save_machine_mail(camera, gallery, url, language):
     """.replace("SUBJECT", json.dumps(subject))))
     camera.wait(f"document.querySelector('.drawer-body')?.innerText.includes({json.dumps(body)})")
     frames.append((gallery.frame((1120, 680)), 1100))
-    total = sum(hold for _, hold in frames)
-    frames[-1] = (frames[-1][0], max(90, frames[-1][1] + 8000 - total))
-    total = sum(hold for _, hold in frames)
-    if not 7800 <= total <= 8200:
-        raise RuntimeError(f"Machine Mail clip is {total} ms")
+    sender = ".drawer-body .drawer-route button[data-peer-remote]"
+    move_pointer(camera, sender, click=True)
+    camera.wait("activeSession()?.startsWith('Vega@')")
+    frames.append((gallery.frame((1120, 680)), 1400))
     gallery.gif(GUIDES / "multi-machine-mail.gif", frames, colors=128, optimize=True)
 
 
@@ -631,7 +676,9 @@ def save_settings(camera, gallery):
       theme.value='dark';theme.dispatchEvent(new Event('change',{bubbles:true}))""")
 
 
-def save_planetarium(camera, gallery):
+def save_lineage_full_screen(camera, gallery):
+    camera.js("OC.setMiniView('orrery')")
+    camera.wait("document.querySelector('#orrery[data-lineage]')")
     header = gallery.frame(crop=crop_rect(camera, "#orrery", padding=4))
     camera.js("OrreryRail.openPlanetarium()")
     planet_agent = ".planet-agent[data-agent=BrightHopper]"
@@ -648,12 +695,14 @@ def save_planetarium(camera, gallery):
     camera.wait("activeSession()==='BrightHopper' && !document.getElementById('planetariumOverlay').classList.contains('on')")
     target = panel_frame(camera, gallery, ".screen", height=184)
     cut(gallery, "planetarium.gif", [(header, 1100), (graph, 3650), (target, 2050)], (675, 303))
+    camera.js("OC.setMiniView('telemetry')")
+    camera.wait("document.querySelector('#orrery .telemetry-hit')")
     camera.click("#roster [data-agent=AmberCurie]")
     camera.wait("activeSession()==='AmberCurie'")
 
 
 def save_mini_details(camera, gallery):
-    target = "#orrery .mini-agent[data-agent=PatientFaraday] .orrery-hit"
+    target = "#orrery .mini-agent[data-agent=PatientFaraday] :is(.telemetry-hit,.orrery-hit)"
     rail = crop_rect(camera, "#mailRail", padding=0, height=530)
     frames = [(gallery.frame(crop=rail), 1250)]
     move_pointer(camera, target)
@@ -670,6 +719,9 @@ def save_mini_details(camera, gallery):
     move_pointer(camera, "#newAgentBtn")
     camera.wait("agentDetail.hidden")
 
+    # Planetarium draws the graph during a restart; Lineage labels the node's status.
+    camera.js("OC.setMiniView('orrery')")
+    camera.wait("document.querySelector('#orrery[data-lineage]')")
     graph = crop_rect(camera, "#orrery", padding=5)
     ready = gallery.frame(crop=graph)
     move_pointer(camera, target)
@@ -678,13 +730,15 @@ def save_mini_details(camera, gallery):
     camera.wait("document.querySelector('.agent-permission-confirm[open]')")
     prompt = panel_frame(camera, gallery, ".agent-permission-confirm")
     camera.js("permissionApply.click()")
-    camera.wait("document.querySelector('#orrery .mini-agent[data-agent=PatientFaraday]')?.textContent.includes('Restarting')")
+    camera.wait("document.querySelector('#orrery')?.textContent.includes('Restarting')")
     pending = gallery.frame(crop=graph)
     camera.wait("!pendingAgentAction('PatientFaraday')")
     camera.js("pollAgents()")
     camera.wait("document.querySelector('#orrery .mini-agent[data-agent=PatientFaraday]') && currentAgentNamed('PatientFaraday').computer_use==='off'")
     restored = gallery.frame(crop=graph)
     cut(gallery, "mini-graph-restart.gif", [(ready, 1150), (prompt, 1600), (pending, 2350), (restored, 1750)], (560, 330))
+    camera.js("OC.setMiniView('telemetry')")
+    camera.wait("document.querySelector('#orrery .telemetry-hit')")
 
 
 def motion_frames(camera, area, seconds, action, *, frame_step=.09):
@@ -714,7 +768,7 @@ def motion_frames(camera, area, seconds, action, *, frame_step=.09):
 def save_permission_switch(camera, gallery):
     name = "PatientFaraday"
     tile = f"#roster [data-agent={name}]"
-    details = f"#orrery .mini-agent[data-agent={name}] .orrery-hit"
+    details = f"#orrery .mini-agent[data-agent={name}] :is(.telemetry-hit,.orrery-hit)"
     dialog = ".agent-permission-confirm[open]"
     controls = ("[data-computer=control]", "[data-browser=temporary]")
 
@@ -770,10 +824,8 @@ def save_permission_switch(camera, gallery):
             const name='PatientFaraday';
             const pending=()=>{
               const row=document.querySelector('#roster [data-agent='+name+']');
-              const graph=document.querySelector('#orrery .mini-agent[data-agent='+name+']');
               return row?.querySelector('.cname.terminal-action-wave') &&
-                row.querySelector('.agent-status')?.getAttribute('aria-label')?.includes('Restarting') &&
-                graph?.textContent.includes('Restarting');
+                row.querySelector('.agent-status')?.getAttribute('aria-label')?.includes('Restarting');
             };
             const obs=new MutationObserver(()=>{if(pending())window.docRestartShowsBoth=true;});
             window.docRestartShowsBoth=false;
@@ -786,7 +838,7 @@ def save_permission_switch(camera, gallery):
         # The modal is the previous shot. Continue at the first changing rail frame.
         frames.extend((rail_frame(image, name_crop, restarting=True), hold) for image, hold in moving[1:])
         if not camera.js("window.docRestartObserver.disconnect();window.docRestartShowsBoth"):
-            raise RuntimeError("Restarting must be visible in Agents and Mini Graph")
+            raise RuntimeError("Restarting must be visible in Agents")
         camera.wait("!pendingAgentAction('PatientFaraday')")
         camera.js("pollAgents()")
         show_card()
@@ -805,7 +857,7 @@ def save_permission_switch(camera, gallery):
             packed.unlink()
     with Image.open(output) as result:
         count = result.n_frames
-    if count < 35 or output.stat().st_size > 1_500_000:
+    if count < 20 or output.stat().st_size > 1_500_000:
         raise RuntimeError(f"Permission GIF: {count} frames, {output.stat().st_size} bytes")
     print(f"Permission GIF: {count} frames, {output.stat().st_size} bytes", flush=True)
     camera.click(f"{tile} .pin-toggle")
@@ -943,24 +995,46 @@ def save_telemetry(camera, gallery):
     camera.click("#networkClose")
 
 
-def open_guides(camera, url):
-    camera.open(url + "/cockpit.html?demo=1", """
-      typeof availableSessions !== 'undefined' && availableSessions.has('AmberCurie')
-    """, PREFERENCES)
-    camera.js("""
-      const printStyle=document.createElement('style');
-      printStyle.textContent='@media print{.app{height:759px}}';
-      document.head.append(printStyle);
-      document.querySelector('.grid').style.setProperty('--mail-width','406px');
-      Promise.all([pollAgents(),pollGraph(),pollMail(),document.fonts.ready])
-    """)
+def open_guides(camera, url, *, machines=False):
+    if machines:
+        open_machines(camera, url, graph_height=300, reader=False)
+    else:
+        camera.open(url + "/cockpit.html?demo=1", """
+          typeof availableSessions !== 'undefined' && availableSessions.has('AmberCurie')
+        """, PREFERENCES)
+        camera.js("""(() => {
+          const printStyle=document.createElement('style');
+          printStyle.textContent='@media print{.app{height:759px}}';
+          document.head.append(printStyle);
+          return Promise.all([pollAgents(),pollGraph(),pollMail(),document.fonts.ready]);
+        })()""")
+    camera.js("document.querySelector('.grid').style.setProperty('--mail-width','440px')")
     camera.wait("document.querySelector('#roster [data-agent=AmberCurie]')")
     camera.click("#roster [data-agent=AmberCurie]")
     camera.wait("""
       activeSession()==='AmberCurie' &&
-      document.querySelectorAll('#orrery .mini-agent').length>=4 &&
+      document.querySelectorAll('#orrery .mini-agent').length>=3 &&
       document.querySelector('.mail-request')
     """)
+
+
+def save_need_you(camera, gallery):
+    camera.wait("document.getElementById('needCount')?.textContent==='2'")
+    frames = [(gallery.frame(), 1000)]
+    camera.click("#needChip")
+    camera.wait("document.getElementById('needChip').getAttribute('aria-pressed')==='true'")
+    frames.append((gallery.frame(), 1000))
+    camera.click("#roster [data-agent=PatientFaraday]")
+    camera.wait("activeSession()==='PatientFaraday' && document.body.innerText.includes('Include the shortcuts?')")
+    frames.append((gallery.frame(), 1300))
+    camera.input("#promptInput", "1")
+    frames.append((gallery.frame(), 900))
+    camera.click("#promptSend")
+    camera.wait("document.body.innerText.includes('Added the shortcuts')")
+    camera.js("Promise.all([pollAgents(),pollPeerSnapshot()])")
+    camera.wait("document.getElementById('needCount')?.textContent==='1'")
+    frames.append((gallery.frame(), 1500))
+    gallery.gif(GUIDES / "need-you.gif", frames, colors=160, optimize=True)
 
 
 def save_steer(camera, gallery):
@@ -995,10 +1069,10 @@ def save_steer(camera, gallery):
     gallery.gif(GUIDES / "steer-current-turn.gif", frames)
 
 
-def save_guide_parts(camera, destination, url, parts):
+def save_guide_parts(camera, destination, url, parts, *, machines=False):
     """Capture one guide clip in isolation (used to iterate on a single asset)."""
     (destination / GUIDES).mkdir(parents=True, exist_ok=True)
-    open_guides(camera, url)
+    open_guides(camera, url, machines=machines)
     gallery = Gallery(destination, GuideFrames(camera))
     for part in parts:
         if part == "map":
@@ -1017,6 +1091,10 @@ def save_guide_parts(camera, destination, url, parts):
             save_multi_send(camera, destination, url)
         elif part == "read-mail":
             save_read_mail(camera, gallery)
+        elif part == "need-you":
+            save_need_you(camera, gallery)
+        elif part == "mini-details":
+            save_mini_details(camera, gallery)
         elif part == "steer":
             save_steer(camera, gallery)
         else:
@@ -1024,7 +1102,7 @@ def save_guide_parts(camera, destination, url, parts):
 
 
 def save_permission_guide(camera, destination, url):
-    open_guides(camera, url)
+    open_guides(camera, url, machines=True)
     save_permission_switch(camera, Gallery(destination, GuideFrames(camera)))
 
 
@@ -1042,7 +1120,7 @@ def save_guides(camera, destination, url):
         save_machine_resources(camera, gallery)
     save_settings(camera, gallery)
     save_steer(camera, gallery)
-    save_planetarium(camera, gallery)
+    save_lineage_full_screen(camera, gallery)
     save_mini_details(camera, gallery)
     save_permission_switch(camera, gallery)
     save_select(camera, gallery)

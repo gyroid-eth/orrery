@@ -426,22 +426,57 @@ def save_phone(c, root, url):
     d.still("docs/images/mobile-mail.png")
 
 
-def save_machine_planetarium(c, root, url):
-    """4: both machines, their trees, and the inter-machine Mail edge, full screen."""
-    from hero_scene import open_machines
+def save_machine_planetarium(camera, root, url):
+    """Capture the settled, three-machine network in embedded Planetarium."""
+    from guide_scenes import MACHINE_PREFS
 
-    open_machines(c, url)
-    gallery = Gallery(root, c)
-    c.js("OrreryRail.openPlanetarium()")
-    c.wait("document.querySelector('#planetariumOverlay.on')")
-    c.wait("document.querySelector('#planetariumOverlay .lineage-cloud, #planetariumOverlay .lineage-nebula-image')")
-    c.wait("document.querySelectorAll('#planetariumOverlay [data-lineage] [data-agent]').length>=5")
-    c.resize(1280, 720)
-    c.wait("innerWidth===1280 && document.querySelector('#planetariumOverlay .lineage-cloud, #planetariumOverlay .lineage-nebula-image')")
-    c.js("""
-      const style=document.createElement('style');
-      style.textContent='#planetariumOverlay .orrery-expand{display:none}';
-      document.head.append(style)
-    """)
-    time.sleep(.5)
-    gallery.still("docs/images/cockpit_planetarium.png", (1280, 720))
+    camera.page.call("Emulation.setEmulatedMedia", features=[
+        {"name": "prefers-reduced-motion", "value": "no-preference"},
+    ])
+    camera.open(url + "/cockpit.html?demo=1&peer_preview=1",
+                "document.documentElement?.dataset?.demo==='on' && typeof openNetwork==='function'",
+                MACHINE_PREFS + ";localStorage.setItem('agentdash.murmur','off')")
+    camera.js("openNetwork()")
+    camera.wait("document.getElementById('networkFrame')?.contentDocument?.querySelector('#demo-card .go')",
+                timeout=25)
+    camera.js("""(async () => {
+      const view=networkFrame.contentWindow;
+      const request=view.fetch.bind(view);
+      view.fetch=(input,options)=>{
+        const addr=new URL(typeof input==='string'?input:input.url,view.location.href);
+        if(addr.origin===location.origin && addr.pathname==='/api/graph')
+          return fetch('/telemetry/graph'+addr.search,options);
+        if(addr.origin===location.origin && addr.pathname==='/api/peer-snapshot')
+          return fetch('/telemetry/peer-snapshot',options);
+        return request(input,options);
+      };
+      view.document.querySelector('#demo-card .go').click();
+      view.document.querySelector('#demo-strip')?.remove();
+      view.document.querySelector('#demo-ring')?.remove();
+      await view.netTick();
+    })()""")
+    camera.wait("networkFrame.contentDocument.querySelectorAll('#gsvg .peer-cloud-label').length===3",
+                timeout=25)
+    positions = "networkFrame.contentWindow.eval('[...gmap.values()].map(node=>[node.x,node.y])')"
+    previous = camera.js(positions)
+    for attempt in range(12):
+        time.sleep(1)
+        current = camera.js(positions)
+        if len(current) == len(previous) and max(
+            abs(x-prev_x) + abs(y-prev_y) for (x,y), (prev_x,prev_y) in zip(current,previous)
+        ) < 3.5:
+            break
+        previous = current
+        if attempt == 7:
+            # Headless tabs can have a slower animation clock. Use the same
+            # product solver to finish the cooling stage before rechecking.
+            camera.js("""networkFrame.contentWindow.eval(`(() => {
+              simCool=.70;
+              for(let stepCount=0;stepCount<1600 && step()>=.35;stepCount++){}
+              paint();
+            })()`)""")
+    else:
+        raise RuntimeError("The three-machine Planetarium layout did not settle")
+    camera.js("networkFrame.contentWindow.fitView()")
+    time.sleep(.4)
+    Gallery(root, camera).still("docs/images/planetarium-network.png")
