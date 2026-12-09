@@ -1,10 +1,11 @@
 """A compacted Claude transcript starts with metadata and large snapshots."""
 import json
+import os
 
 import pytest
 
 from conversation_history import HistoryUnavailable
-from conversation_readers import open_reader
+from conversation_readers import MAX_SCAN, open_reader
 
 SID = 'a6ebe00c-1111-4222-8333-123456789abc'
 OLD = '4d13fadf-1111-4222-8333-123456789abc'
@@ -38,3 +39,22 @@ def test_rejects_a_file_of_another_session(tmp_path):
     with pytest.raises(HistoryUnavailable, match='history_changed'):
         with open_reader(compacted(tmp_path.resolve(), owner=OLD)):
             pass
+
+
+def test_the_long_scan_happens_once_per_file(tmp_path, monkeypatch):
+    row = compacted(tmp_path.resolve())
+    scans = []
+    real = os.pread
+
+    def pread(fd, size, offset):
+        if size == MAX_SCAN and offset == 0:
+            scans.append(size)
+        return real(fd, size, offset)
+
+    monkeypatch.setattr(os, 'pread', pread)
+    for _ in range(2):
+        with open_reader(row) as reader:
+            reader.read_page()
+            reader.assert_identity()
+            assert reader.cwd == str(tmp_path.resolve())
+    assert len(scans) == 1
