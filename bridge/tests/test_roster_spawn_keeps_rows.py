@@ -56,6 +56,14 @@ CATALOG = {
     "naming": {"scientists": [], "adjectives": [], "taken": []},
     "dirs": [],
 }
+SUBMIT_SPAWN = """(async()=>{
+  document.getElementById('newAgentBtn').click();
+  await loadSpawnCatalog();
+  spawnTask.value='Fixture spawn task';
+  spawnTask.dispatchEvent(new Event('input'));
+  if(spawnSubmit.disabled)throw new Error(spawnStatus.textContent||'Spawn form disabled');
+  spawnSubmit.click();
+})()"""
 
 
 def _free_port() -> int:
@@ -110,7 +118,7 @@ def _start_page(state: dict):
 
     def live_rows():
         rows = [ALPHA]
-        if state["ready"]:
+        if state["ready"] and time.monotonic() >= state.get("beta_visible_after", 0.0):
             rows.append(BETA)
         return rows
 
@@ -141,7 +149,8 @@ def _start_page(state: dict):
         })
 
     async def spawn_status(_request):
-        if state["launching"] and time.monotonic() - state["launch_started"] >= 2.0:
+        if (state["launching"] and state.get("allow_ready", True)
+                and time.monotonic() - state["launch_started"] >= 2.0):
             state["launching"] = False
             state["ready"] = True
         if state["ready"]:
@@ -237,7 +246,7 @@ def _launch_chromium():
     cdp_port = _free_port()
     profile = tempfile.mkdtemp(prefix="orrery-roster-spawn-")
     process = subprocess.Popen(
-        [CHROMIUM, "--headless=new", "--disable-gpu", "--no-sandbox",
+        [CHROMIUM, "--headless=new", "--disable-gpu", "--no-sandbox", "--use-mock-keychain",
          "--password-store=basic", f"--remote-debugging-port={cdp_port}",
          f"--user-data-dir={profile}", "--window-size=1280,820", "about:blank"],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -262,6 +271,9 @@ def _launch_chromium():
     cdp = _CDP(ws_url)
     cdp.call("Page.enable")
     cdp.call("Runtime.enable")
+    cdp.call("Emulation.setFocusEmulationEnabled", enabled=True)
+    cdp.call("Network.enable")
+    cdp.call("Network.setBlockedURLs", urls=["*/telemetry/usage*"])
     return process, profile, cdp
 
 
@@ -278,7 +290,7 @@ def _wait(cdp: _CDP, expression: str, timeout: float = 15.0) -> bool:
 @pytest.mark.parametrize("mode", ["unobserved", "empty"])
 def test_existing_rows_survive_a_spawn_transition(mode):
     state = {"mode": mode, "launching": False, "ready": False,
-             "launch_started": 0.0, "spawn_posts": 0}
+             "launch_started": 0.0, "spawn_posts": 0, "allow_ready": False}
     holder, _thread = _start_page(state)
     process = profile = cdp = None
     try:
@@ -287,35 +299,22 @@ def test_existing_rows_survive_a_spawn_transition(mode):
         cdp.call("Page.addScriptToEvaluateOnNewDocument",
                  source="localStorage.clear();localStorage.setItem('oc-term-conversation-enabled','0');")
         cdp.call("Page.navigate", url=f"{base_url}/cockpit.html")
-        assert _wait(cdp, "Boolean(document.querySelector('#roster [data-agent=\"Alpha\"]'))")
+        assert _wait(cdp, "Boolean(document.querySelector('#roster [data-agent=\"Alpha\"]'))", timeout=45)
         assert _wait(cdp, "typeof openSpawnModal==='function'&&typeof pollAgents==='function'")
 
-        result = cdp.eval("""(async()=>{
-          document.getElementById('newAgentBtn').click();
-          await new Promise(resolve=>setTimeout(resolve,300));
-          spawnCatalog={providers:[{id:'claude',program:'claude-code',
-            models:[{id:'fixture-model',default:true}],
-            harnesses:[{id:'claude-code',available:true,default:true}]}],
-            naming:{scientists:[],adjectives:[],taken:[]},dirs:[]};
-          selFamily=null;selProvider=null;selModel=null;selHarness=null;
-          spawnTask.value='Fixture spawn task';renderProviderTabs();updateSpawnAvailability();
-          if(spawnSubmit.disabled)return {disabled:true,reason:spawnStatus.textContent};
+        cdp.eval("""(()=>{
           window.__alphaMissing=false;
           window.__sampler=setInterval(()=>{
             if(!document.querySelector('#roster [data-agent="Alpha"]'))window.__alphaMissing=true;
           },20);
-          document.getElementById('spawnSubmit').click();
-          await new Promise(resolve=>setTimeout(resolve,400));
-          const pending=Boolean(document.querySelector('#pendingSpawnRows .spawn-pending'));
-          await pollAgents();
-          const afterPartial=Boolean(document.querySelector('#roster [data-agent="Alpha"]'));
-          return {disabled:false,pending,afterPartial};
         })()""")
-        assert result["disabled"] is False, result
-        assert result["pending"] is True, result
-        assert result["afterPartial"] is True, "Alpha vanished on the spawn transition"
+        cdp.eval(SUBMIT_SPAWN)
+        assert _wait(cdp, "Boolean(document.querySelector('#pendingSpawnRows .spawn-pending'))")
+        cdp.eval("pollAgents()")
+        assert cdp.eval("Boolean(document.querySelector('#roster [data-agent=\"Alpha\"]'))")
         assert state["spawn_posts"] == 1
 
+        state["allow_ready"] = True
         assert _wait(cdp, "Boolean(document.querySelector('#roster [data-agent=\"Beta\"]'))", timeout=20)
         missing = cdp.eval("clearInterval(window.__sampler);window.__alphaMissing")
         assert missing is False, "Alpha vanished while the child was starting"
@@ -326,6 +325,78 @@ def test_existing_rows_survive_a_spawn_transition(mode):
         cdp.eval("pollAgents()")
         assert _wait(cdp, "!document.querySelector('#roster [data-agent=\"Alpha\"]')")
         assert cdp.eval("Boolean(document.querySelector('#roster [data-agent=\"Beta\"]'))")
+    finally:
+        if cdp is not None:
+            cdp.close()
+        if process is not None:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+        if profile:
+            shutil.rmtree(profile, ignore_errors=True)
+
+
+@pytest.mark.skipif(not CHROMIUM, reason="set ORRERY_CHROME or install chromium")
+def test_spawned_child_never_vanishes_between_pending_row_and_tile():
+    """The pending "Starting…" row must cover the gap until the child's real
+    tile lands. On a slow roster the launch flips ready before the child shows
+    up in the live answer; the child must not vanish from the rail in between
+    (regression: the pending row was removed at launch-ready)."""
+    state = {"mode": "complete", "launching": False, "ready": False,
+             "launch_started": 0.0, "spawn_posts": 0, "allow_ready": False,
+             "beta_visible_after": float("inf")}
+    holder, _thread = _start_page(state)
+    process = profile = cdp = None
+    try:
+        process, profile, cdp = _launch_chromium()
+        base_url = f"http://127.0.0.1:{holder['port']}"
+        cdp.call("Page.addScriptToEvaluateOnNewDocument",
+                 source="localStorage.clear();localStorage.setItem('oc-term-conversation-enabled','0');")
+        cdp.call("Page.navigate", url=f"{base_url}/cockpit.html")
+        assert _wait(cdp, "Boolean(document.querySelector('#roster [data-agent=\"Alpha\"]'))", timeout=45)
+        assert _wait(cdp, "typeof openSpawnModal==='function'&&typeof pollAgents==='function'")
+
+        # A child is "present" while either its pending row or its real tile is
+        # in the rail. Record the longest window where it is absent, counting
+        # only after it first appears (the pending row).
+        cdp.eval("""(()=>{
+          window.__betaGapMs=0;window.__betaOpenGap=null;window.__betaFirstSeen=null;
+          window.__betaSampler=setInterval(()=>{
+            const t=performance.now();
+            const real=document.querySelector('#roster [data-agent="Beta"]');
+            const pend=document.querySelector('#pendingSpawnRows [data-spawn-name="Beta"]:not([hidden])');
+            const visible=Boolean(real||pend);
+            if(visible){
+              if(window.__betaFirstSeen===null)window.__betaFirstSeen=t;
+              if(window.__betaOpenGap!==null){
+                window.__betaGapMs=Math.max(window.__betaGapMs,t-window.__betaOpenGap);
+                window.__betaOpenGap=null;
+              }
+            }else if(window.__betaFirstSeen!==null&&window.__betaOpenGap===null){
+              window.__betaOpenGap=t;
+            }
+          },25);
+        })()""")
+
+        cdp.eval(SUBMIT_SPAWN)
+        assert _wait(cdp, "window.__betaFirstSeen !== null")
+        state["allow_ready"] = True
+        assert _wait(cdp, "toastEl.textContent.includes('Beta is ready')")
+        # Delay the roster after the browser has processed the launch verdict.
+        state["beta_visible_after"] = time.monotonic() + 2.0
+        assert _wait(cdp, "Boolean(document.querySelector('#roster [data-agent=\"Beta\"]'))", timeout=20)
+        gap = cdp.eval("""(()=>{
+          clearInterval(window.__betaSampler);
+          const t=performance.now();
+          if(window.__betaOpenGap!==null)
+            window.__betaGapMs=Math.max(window.__betaGapMs,t-window.__betaOpenGap);
+          return Math.round(window.__betaGapMs);
+        })()""")
+        assert state["spawn_posts"] == 1
+        assert gap == 0, f"Beta vanished from the roster for {gap} ms between its pending row and its tile"
+        assert cdp.eval("!document.querySelector('#pendingSpawnRows [data-spawn-name=\"Beta\"]')")
     finally:
         if cdp is not None:
             cdp.close()

@@ -187,10 +187,12 @@ def test_standard_async_status_is_queried_by_child_name(tour_browser,verdict):
     assert result['posts']==1 and result['queries']==['/telemetry/spawn-status?name=StandardChild']
     assert result['deadline']==170
     assert result['accepted'] and 'Starting…' in result['pending']
-    assert not result['open'] and result['remaining']==0
+    assert not result['open']
     if verdict=='ready':
+        assert result['remaining']==1  # the live roster has yet to report this child
         assert result['started']==1 and result['toast']=='StandardChild is ready'
     else:
+        assert result['remaining']==0
         assert result['started']==0 and 'Fixture failed' in result['toast']
 
 
