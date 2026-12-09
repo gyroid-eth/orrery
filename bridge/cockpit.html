@@ -4244,10 +4244,14 @@ terminalAutoShrinkToggle.addEventListener('change',()=>{
    composer draft survives in localStorage; terminals re-attach on load. */
 let backendBoot=null;
 let backendRestarting=false;
+function reloadCockpit(){
+  document.dispatchEvent(new Event('oc:backend-reload'));
+  location.reload();
+}
 function noteBackendBoot(id){
   if(!id)return;
   if(backendBoot===null){backendBoot=id;return;}
-  if(id!==backendBoot){backendBoot=id;if(!backendRestarting)location.reload();}
+  if(id!==backendBoot){backendBoot=id;if(!backendRestarting)reloadCockpit();}
 }
 /* a preference changed in another window (prefs_sync.js): apply it here too */
 document.addEventListener('oc:prefs-changed',event=>{
@@ -6620,10 +6624,10 @@ async function requestBackendUpdate(target,automatic){
     }
     showBackendUpdateSuccess(status.running_commit);
     if(saveBackendUpdateState(backendUpdateSuccessKey,{boot:status.boot,commit:status.running_commit})){
-      location.reload();
+      reloadCockpit();
     }else{
       await new Promise(resolve=>setTimeout(resolve,6500));
-      location.reload();
+      reloadCockpit();
     }
   }catch(error){
     failBackendUpdate(target,String(error?.message||error));
