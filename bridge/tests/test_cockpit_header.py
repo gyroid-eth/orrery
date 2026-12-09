@@ -53,144 +53,49 @@ def test_header_controls_open_their_existing_surfaces(tour_browser):
     show_usage(evaluate)
     state = evaluate("""(()=>{
       const byId=id=>document.getElementById(id);
-      const ids=['settingsBtn','networkBtn'];
+      const ids=['settingsBtn'];
       const labels=ids.map(id=>{const control=byId(id);return [control.title,control.getAttribute('aria-label'),
         !!control.querySelector('svg[aria-hidden="true"]'),control.textContent.trim()];});
-      const shown=id=>[...byId(id).querySelectorAll('use')].filter(use=>getComputedStyle(use).display!=='none').map(use=>use.getAttribute('href'));
-      const symbols={network:shown('networkBtn'),
-        networkCircles:document.querySelector('#ico-a-network').querySelectorAll('circle').length};
       byId('settingsBtn').click();const settings=byId('settingsPopover').matches(':popover-open');
       byId('settingsPopover').hidePopover();
       OrreryRail.openPlanetarium();const planetarium=!!document.querySelector('#planetariumOverlay.on');
       OrreryRail.closePlanetarium();
-      byId('networkBtn').click();const telemetry=byId('networkOverlay').classList.contains('on');
+      openNetwork();const telemetry=byId('networkOverlay').classList.contains('on');
       byId('networkClose').click();
       usageHidden=new Set(['claude','codex','opencode-go','dsh']);renderUsagePill();renderUsagePopover();
       const fallback=byId('usageBtn').querySelector('.usage-fallback').getBoundingClientRect().width>0;
       byId('usageBtn').click();const usage=byId('usagePopover').matches(':popover-open');
-      return {labels,symbols,settings,planetarium,telemetry,usage,fallback,clock:byId('clock').textContent};
+      return {labels,settings,planetarium,telemetry,usage,fallback,clock:byId('clock').textContent};
     })()""")
     assert state['labels'] == [
-        ['Settings', 'Open cockpit settings', True, ''],
-        ['Telemetry', 'Open telemetry dashboard', True, '']]
-    assert state['symbols'] == {'network': ['#ico-a-network'], 'networkCircles': 5}
+        ['Settings', 'Open cockpit settings', True, '']]
     assert all(state[name] for name in ('settings', 'planetarium', 'telemetry', 'usage', 'fallback')), state
     assert re.fullmatch(r'\d{2}:\d{2}:\d{2}', state['clock'])
 
 
-def test_network_button_opens_the_embedded_telemetry_in_network_view(tour_browser):
-    _, evaluate = tour_browser
-    query = evaluate("""(()=>{
-      document.getElementById('networkBtn').click();
-      const url = new URL(document.getElementById('networkFrame').getAttribute('src'), location.href);
-      return Object.fromEntries(url.searchParams);
-    })()""")
-    assert query['embed'] == '1'
-    assert query['view'] == 'net'
-
-
-def _reload_with_telemetry_setting(client, evaluate, value):
+def test_no_header_entry_or_setting_and_an_old_off_value_is_ignored(tour_browser):
+    client, evaluate = tour_browser
     url = evaluate("location.href")
-    evaluate("localStorage.setItem('oc-settings-telemetry'," + json.dumps(value) + ")")
+    evaluate("localStorage.setItem('oc-settings-telemetry','0')")
     client.call('Page.navigate', url=url)
     for _ in range(120):
         try:
-            if evaluate("document.readyState==='complete'&&Boolean(window.OrreryTour?.state&&"
-                        "document.getElementById('telemetryEnabled'))"):
-                return
+            if evaluate("document.readyState==='complete'&&Boolean(window.OrreryRail)"):
+                break
         except Exception:  # the old execution context while the page navigates
             pass
         time.sleep(.1)
-    pytest.fail('the cockpit did not finish reloading')
-
-
-def test_telemetry_setting_can_turn_the_whole_screen_off_and_back_on(tour_browser):
-    client, evaluate = tour_browser
-    _reload_with_telemetry_setting(client, evaluate, '0')
-    off = evaluate("""(()=>{
-      const toggle=document.getElementById('telemetryEnabled');
-      const button=document.getElementById('networkBtn');
-      const frame=document.getElementById('networkFrame');
-      const overlay=document.getElementById('networkOverlay');
-      OrreryRail.openPlanetarium();
-      const planet=document.querySelector('.planetarium-telemetry');
-      const planetDisplay=planet?getComputedStyle(planet).display:'missing';
-      OrreryRail.closePlanetarium();
-      document.dispatchEvent(new CustomEvent('oc:open-telemetry'));
-      return {
-        checked:toggle.checked,
-        hidden:button.hidden,disabled:button.disabled,
-        display:getComputedStyle(button).display,planetDisplay,
-        src:frame.getAttribute('src'),overlay:overlay.classList.contains('on'),
-        row:toggle.closest('.settings-row').textContent,
-        map:[...document.querySelectorAll('.flight-map-note')].map(n=>n.dataset.step),
-        full:[...OrreryFullTour.checklist.el.querySelectorAll('.flight-steps li')].map(li=>li.dataset.step),
-        fullMeta:OrreryFullTour.checklist.el.querySelector('.flight-meta span').textContent,
-      };
+    result = evaluate("""(()=>{
+      const state={button:Boolean(document.getElementById('networkBtn')),
+        toggle:Boolean(document.getElementById('telemetryEnabled')),
+        off:document.documentElement.classList.contains('telemetry-off')};
+      openNetwork();
+      state.overlay=document.getElementById('networkOverlay').classList.contains('on');
+      state.src=document.getElementById('networkFrame').getAttribute('src');
+      return state;
     })()""")
-    assert off['checked'] is False
-    assert (off['hidden'], off['disabled'], off['display']) == (True, True, 'none')
-    assert off['planetDisplay'] == 'none'
-    assert off['src'] is None and off['overlay'] is False
-    assert 'Telemetry screen' in off['row']
-    assert 'telemetry' not in off['map']
-    assert off['full'] == ['full-start', 'full-choose', 'full-talk', 'full-shiritori',
-                           'full-split', 'full-drag', 'full-planetarium', 'full-usage']
-    assert off['fullMeta'] == '8 steps · about 5 minutes'
-
-    on = evaluate("""(()=>{
-      const toggle=document.getElementById('telemetryEnabled');
-      toggle.checked=true;toggle.dispatchEvent(new Event('change',{bubbles:true}));
-      const button=document.getElementById('networkBtn'),frame=document.getElementById('networkFrame');
-      document.getElementById('helpMapBtn').click();
-      const map=[...document.querySelectorAll('.flight-map-note')].map(n=>n.dataset.step);
-      document.querySelector('.flight-map-close').click();
-      const full=[...OrreryFullTour.checklist.el.querySelectorAll('.flight-steps li')].map(li=>li.dataset.step);
-      const fullMeta=OrreryFullTour.checklist.el.querySelector('.flight-meta span').textContent;
-      button.click();
-      const url=new URL(frame.getAttribute('src'),location.href);
-      return {
-        checked:toggle.checked,stored:localStorage.getItem('oc-settings-telemetry'),
-        hidden:button.hidden,disabled:button.disabled,display:getComputedStyle(button).display,
-        map,full,fullMeta,
-        overlay:document.getElementById('networkOverlay').classList.contains('on'),
-        embed:url.searchParams.get('embed'),view:url.searchParams.get('view'),
-      };
-    })()""")
-    assert (on['checked'], on['stored']) == (True, '1')
-    assert (on['hidden'], on['disabled']) == (False, False)
-    assert on['display'] != 'none'
-    assert 'telemetry' in on['map']
-    assert on['full'][8:10] == ['full-telemetry', 'full-exit']
-    assert len(on['full']) == 16
-    assert on['fullMeta'] == '16 steps · about 10 minutes'
-    assert on['overlay'] is True
-    assert (on['embed'], on['view']) == ('1', 'net')
-
-    discarded = evaluate("""(()=>{
-      const toggle=document.getElementById('telemetryEnabled');
-      toggle.checked=false;toggle.dispatchEvent(new Event('change',{bubbles:true}));
-      const frame=document.getElementById('networkFrame');
-      return {
-        src:frame.getAttribute('src'),
-        overlay:document.getElementById('networkOverlay').classList.contains('on'),
-        url:(()=>{try{return frame.contentWindow.location.href}catch(error){return String(error);}})(),
-      };
-    })()""")
-    assert discarded == {'src': None, 'overlay': False, 'url': 'about:blank'}
-
-    reopened = evaluate("""(()=>{
-      const toggle=document.getElementById('telemetryEnabled');
-      toggle.checked=true;toggle.dispatchEvent(new Event('change',{bubbles:true}));
-      document.getElementById('networkBtn').click();
-      const frame=document.getElementById('networkFrame');
-      const url=new URL(frame.getAttribute('src'),location.href);
-      return {overlay:document.getElementById('networkOverlay').classList.contains('on'),
-        embed:url.searchParams.get('embed'),view:url.searchParams.get('view')};
-    })()""")
-    assert reopened['overlay'] is True
-    assert (reopened['embed'], reopened['view']) == ('1', 'net')
-
+    assert result == {'button': False, 'toggle': False, 'off': False,
+                      'overlay': True, 'src': '/network/?embed=1&view=net'}
 
 
 @pytest.mark.parametrize('width', [280, 390, 680, 900, 901, 1101, 1440])

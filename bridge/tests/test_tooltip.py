@@ -189,12 +189,12 @@ const button = attrs => {
   api.hide();
 
   // Keyboard focus shows immediately; Escape closes.
-  const keyboard = button({'aria-label': 'Telemetry'});
+  const keyboard = button({'aria-label': 'Planetarium'});
   keyboard.focusVisible = true;
   document.fire('focusin', {target: keyboard});
   await tick();
   assert.equal(api.isOpen(), true);
-  assert.equal(tip.textContent, 'Telemetry');
+  assert.equal(tip.textContent, 'Planetarium');
   document.fire('keydown', {key: 'Escape'});
   assert.equal(api.isOpen(), false);
   assert.equal(keyboard.getAttribute('aria-describedby'), null);
@@ -371,7 +371,7 @@ NAME_AUDIT = """(async()=>{
     document.getElementById(id).click();await wait(140);scan(id);
     document.getElementById(popover).hidePopover();await wait(60);
   }
-  document.getElementById('networkBtn').click();await wait(140);scan('network');
+  openNetwork();await wait(140);scan('network');
   document.getElementById('networkClose').click();await wait(80);
   document.getElementById('newAgentBtn').click();await wait(220);scan('spawn');
   if(typeof closeSpawnModal==='function')closeSpawnModal();
@@ -396,7 +396,7 @@ INTERACTION = """(async()=>{
   const wait=ms=>new Promise(r=>setTimeout(r,ms));
   const tip=document.getElementById('orreryTip');
   const settings=document.getElementById('settingsBtn');
-  const second=document.getElementById('networkBtn');
+  const second=document.getElementById('usageBtn');
   const fire=(el,type,extra)=>el.dispatchEvent(new PointerEvent(type,Object.assign(
     {bubbles:true,pointerType:'mouse',clientX:0,clientY:0},extra||{})));
   fire(settings,'pointerover');
@@ -414,7 +414,7 @@ INTERACTION = """(async()=>{
   fire(second,'pointerout',{relatedTarget:null});
   await wait(300);
   const closed=!OrreryTooltip.isOpen();
-  const titleRestored=second.getAttribute('title')==='Telemetry';
+  const titleRestored=Boolean(second.getAttribute('title'))&&second.getAttribute('title')===secondText;
   return {early,opened,firstText,titleParked,gliding,secondText,closed,titleRestored};
 })()"""
 
@@ -427,7 +427,7 @@ def test_tooltip_hover_gap_and_glide(cockpit):
     assert result["firstText"] == "Settings", result
     assert result["titleParked"] is True, result
     assert result["gliding"] is True, json.dumps(result)
-    assert result["secondText"] == "Telemetry", result
+    assert result["secondText"] and result["secondText"] != "Settings", result
     assert result["closed"] is True, result
     assert result["titleRestored"] is True, result
 

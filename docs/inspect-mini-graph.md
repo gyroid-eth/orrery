@@ -4,7 +4,7 @@
 
 ノードにカーソルを置くか、キーボードでフォーカスします。グラフの直下に agent 名、役割、モデル、Effort（対応する harness では[稼働中の途中変更](usage.md#effort-を途中で変える)も可能）、生成速度、harness、作業場所、Computer と Browser の権限が出ます。ノードを押すと端末が開きます。
 
-**ORRERY Mail** の見出し右上の **...**（Graph and mail tools）から **Mini graph** 設定を開くと、表示を **Hierarchy**（エージェントの親子関係）・**Focus**（開いているエージェントの周辺）・**Telemetry** の 3 種類で切り替えられます。
+**ORRERY Mail** の見出し右上の **...**（Graph and mail tools）から **Mini graph** 設定を開くと、表示を **Hierarchy**（エージェントの親子関係）・**Focus**（開いているエージェントの周辺）・**Planetarium** の 3 種類で切り替えられます。
 
 ## 起こし直し中の表示
 

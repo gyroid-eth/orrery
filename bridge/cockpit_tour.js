@@ -9,7 +9,7 @@ const STEPS=Object.freeze([
   {id:'talk',title:'Send a prompt',label:'Terminal and input',target:'.promptbar',copy:'Type a short request below and click Send or press Enter. Use Shift+Enter for a new line.'},
   {id:'delegate',title:'Delegate a review',label:'Delegate',target:'#promptInput',copy:'Type /delegate (or $delegate on Codex) and ask your agent to start one child for a short review. Wait for the child to appear in Agents.'},
   {id:'mail-comet',title:'Watch a Mail comet',label:'Mail comet',target:'#miniGraphViewport',copy:'Watch the Mini Graph on the right as your parent and child exchange ORRERY Mail. A comet travels along the link when a message arrives.'},
-  {id:'graph-views',title:'Graph settings',label:'Graph settings',target:'#gooAnchor',copy:'Open Graph settings from the ⋯ button in the ORRERY Mail heading and switch between Hierarchy, Focus, and Telemetry.'},
+  {id:'graph-views',title:'Graph settings',label:'Graph settings',target:'#gooAnchor',copy:'Open Graph settings from the ⋯ button in the ORRERY Mail heading and switch between Hierarchy, Focus, and Planetarium.'},
   // Telemetry mode hides the appearance sliders, so point at the Focus (or
   // Hierarchy) choice first; the slider target follows once the view shows it.
   {id:'node-size',title:'Adjust node size',label:'Node size',copy:'Drag the Node size slider in Graph settings and watch the graph resize.',
@@ -40,24 +40,17 @@ const MAP_EXTRA=Object.freeze([
   {id:'select',label:'Select',target:'#rosterSelectBtn',copy:'Turn on Select to pick several agents in the list, then exit them together.'},
   {id:'crew',label:'Working and waiting',target:'.topstat.crew',copy:'How many of your running agents are working right now, and how many are waiting for their next instruction.'},
   {id:'usage',label:'Usage left',target:'#usageBtn',copy:'The rings show how much of each account allowance remains. Open them to see each window and when it resets.'},
-  {id:'telemetry',label:'Telemetry',target:'#networkBtn',copy:"Cockpit is for working with agents; Telemetry shows everyone's status and history, with RESUME / EXIT."},
   {id:'settings',label:'Settings',target:'#settingsBtn',copy:'Adjust the theme and terminal text size.'},
 ]);
 // The Goo button has no Mail-column note of its own: while the map is open the
 // menu itself is open and numbered, so the map explains it in place.
-const MAP_ORDER=['start','select','choose','talk','mail','crew','usage','telemetry','settings'];
-function telemetryScreenEnabled(){
-  try{return root.localStorage.getItem('oc-settings-telemetry')!=='0';}catch(_){return true;}
-}
+const MAP_ORDER=['start','select','choose','talk','mail','crew','usage','settings'];
 function mapNote(id){
   const note=STEPS.find(s=>s.id===id)||MAP_EXTRA.find(s=>s.id===id);
   // A step may live under a menu now; the map keeps a stable surface to frame.
   return note.map?Object.freeze({...note,target:note.map}):note;
 }
-function visibleMapNotes(){
-  return MAP_ORDER.filter(id=>id!=='telemetry'||telemetryScreenEnabled()).map(mapNote);
-}
-const MAP_NOTES=Object.freeze(visibleMapNotes());
+const MAP_NOTES=Object.freeze(MAP_ORDER.map(mapNote));
 // The help map's sizes, largest first: [data-scale, gap between notes, spacings
 // to try]. Scale 0 is the full size; 1-3 set the notes smaller in
 // cockpit_tour.css (the smallest: 12px headings, 9px text).
@@ -103,8 +96,8 @@ function createState(storage,options={}){
     get current(){return (focus&&steps.find(s=>s.id===focus))||steps.find(s=>openStep(s.id))||null;},
     get steps(){return steps;},
     get activeCount(){return activeCount();},
-    // Appearance can add or remove a group of steps (the Telemetry screen).
-    // Progress stays in storage, so restoring the steps restores their marks.
+    // A guide can add or remove a group of steps. Progress stays in storage,
+    // so restoring the steps restores their marks.
     setSteps(next){
       steps=Array.isArray(next)?next:[];
       valid.clear();steps.forEach(step=>valid.add(step.id));
@@ -744,7 +737,7 @@ function mountChecklist(definition){
     fold(){state.fold();changed();},unfold(){state.unfold();changed();},
     close(){state.close();changed();},reset(){state.reset();changed();},
     mark(stepId){if(state.mark(stepId)){changed();return true;}return false;},
-    // Swap the visible steps in place (Telemetry screen off or on again).
+    // Swap the visible steps in place.
     setSteps(next){
       steps=Array.isArray(next)?next:[];
       state.setSteps(steps);
@@ -964,7 +957,7 @@ function mount(){
   map.setAttribute('aria-label','Cockpit help map');
   map.innerHTML='<svg class="flight-map-art" aria-hidden="true"><defs><mask id="flightMapMask" maskUnits="userSpaceOnUse"><g class="flight-goo-holes"></g></mask></defs><rect class="flight-map-veil" mask="url(#flightMapMask)"/><g class="flight-map-marks"></g><g class="flight-goo-rings"></g></svg><div class="flight-map-title"><b>The cockpit, annotated</b><span>Press Esc or click anywhere to close.</span><button type="button" class="flight-map-close">Close</button></div><div class="flight-map-notes"></div><div class="flight-goo-key" hidden></div>';
   const notes=map.querySelector('.flight-map-notes'),title=map.querySelector('.flight-map-title');
-  let mapNotes=visibleMapNotes();
+  const mapNotes=MAP_NOTES;
   function buildMapNotes(){
     notes.replaceChildren();
     mapNotes.forEach(step=>{
@@ -975,12 +968,6 @@ function mount(){
   }
   buildMapNotes();
   doc.body.append(map);
-  doc.addEventListener('oc:telemetry-setting',()=>{
-    const next=visibleMapNotes();
-    if(next.length===mapNotes.length)return;
-    mapNotes=next;buildMapNotes();
-    if(!map.hidden)render();
-  });
   addSettingsEntry('Your first flight',()=>{flight.show();(flight.el.querySelector('.flight-fold:not([hidden])')||flight.el.querySelector('.flight-close')).focus();},'firstFlightBtn');
   const helpMapBtn=addSettingsEntry('Show help map',()=>{
     previousFocus=doc.getElementById('settingsBtn');state.toggleMap();render();

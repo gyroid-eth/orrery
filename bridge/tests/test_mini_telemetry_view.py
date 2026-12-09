@@ -96,7 +96,7 @@ def test_settings_orrery_three_mini_views_storage_and_cloud_css():
     assert choices == [
         ("miniViewOrrery", "orrery", "Hierarchy"),
         ("miniViewNetwork", "network", "Focus"),
-        ("miniViewTelemetry", "telemetry", "Telemetry"),
+        ("miniViewTelemetry", "telemetry", "Planetarium"),
     ]
 
     # Dark & Light Soft Nebula tokens for network_core.js .peer-cloud elements.
@@ -160,14 +160,14 @@ def test_settings_orrery_three_mini_views_storage_and_cloud_css():
     }
     assert data["telemetry"] == {
         "mode": "telemetry",
-        "title": "Mini graph: Telemetry",
-        "toast": "Telemetry view",
+        "title": "Mini graph: Planetarium",
+        "toast": "Planetarium view",
         "stored": "telemetry",
     }
     assert data["fallback"] == {"mode": "network", "stored": "network"}
     assert data["cycle"] == [
         ["orrery", "Mini graph: Hierarchy", "Hierarchy view"],
-        ["telemetry", "Mini graph: Telemetry", "Telemetry view"],
+        ["telemetry", "Mini graph: Planetarium", "Planetarium view"],
         ["network", "Mini graph: Focus", "Focus view"],
     ]
 
@@ -784,7 +784,7 @@ def test_telemetry_mode_filters_depth_before_physics_and_falls_back_gracefully()
     )
 
     assert data["hop1State"]["active"] is True
-    assert data["hop1Aria"] == "Telemetry view for LocalCoord, 1 hops"
+    assert data["hop1Aria"] == "Planetarium view for LocalCoord, 1 hops"
     assert data["hop1LastMerge"]["snapAgents"] == ["LocalCoord", "RemoteHop1"]
     assert data["hop1LastMerge"]["snapMachines"] == ["node-a", "node-b"]
     assert data["hop1LastBuild"] == ["LocalCoord", "RemoteHop1@node-b"]
@@ -813,7 +813,7 @@ def test_telemetry_mode_filters_depth_before_physics_and_falls_back_gracefully()
 
     assert data["fallbackActive"] is False
     assert data["fallbackHasFocusClass"] is True
-    assert data["fallbackAria"] == "Telemetry network for AgentA, 1 hops"
+    assert data["fallbackAria"] == "Focus network for AgentA, 1 hops"
     assert data["fallbackNodes"] == ["AgentA", "AgentB"]
     assert data["scriptsRequested"][:1] == ["/telemetry/static/local_model_makers.js"]
 

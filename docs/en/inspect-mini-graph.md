@@ -4,7 +4,7 @@
 
 Hover over a node or move keyboard focus to it. The rail shows the agent name, role, model, Effort (adjustable live on [supported harnesses](usage.md#change-reasoning-effort-while-running)), generation speed, harness, working folder, and Computer and Browser permissions. Select the node to open the terminal.
 
-Open **Mini graph** settings from **...** (Graph and mail tools) in the **ORRERY Mail** heading to switch between **Hierarchy** (agent families), **Focus** (the active agent’s neighborhood), and **Telemetry**.
+Open **Mini graph** settings from **...** (Graph and mail tools) in the **ORRERY Mail** heading to switch between **Hierarchy** (agent families), **Focus** (the active agent’s neighborhood), and **Planetarium**.
 
 ## While an agent restarts
 

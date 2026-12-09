@@ -50,13 +50,13 @@ function frame(now){
 }
 
 const ACTIONS=[
-  {id:'planetarium',icon:'planetarium',name:'Planetarium',description:'Who spawned whom, as a map.'},
+  {id:'planetarium',icon:'planetarium',name:'Planetarium',description:'The whole network, full screen.'},
   {id:'expand',icon:'expand',kind:'check',name:'Expand',description:'Expand or collapse the Mini graph.'},
   {id:'graph',icon:'monitor',name:'Mini graph',description:'Show or hide the Mini graph.'},
   {id:'appearance',icon:'settings',kind:'panel',name:'Graph settings',description:'View, Network depth (hop count), Mail links, Node size.'},
   {id:'zoom-in',icon:'plus',action:'zoomIn',name:'Zoom in',description:'Zoom the Mini graph in.'},
   {id:'zoom-out',icon:'minus',action:'zoomOut',name:'Zoom out',description:'Zoom the Mini graph out.'},
-  {id:'view',icon:'network',kind:'check',name:'View',description:'Cycle Hierarchy, Focus and Telemetry.'},
+  {id:'view',icon:'network',kind:'check',name:'View',description:'Cycle Hierarchy, Focus and Planetarium.'},
   {id:'order',icon:'users',kind:'check',name:'Order',description:'Mail order: timeline or by recipient.'},
   {id:'filter',icon:'filter',kind:'panel',name:'Filter',description:'Filter Mail by agent or pair.'},
 ];
@@ -137,11 +137,17 @@ function setIcon(btn,name){
 function graphOpen(){const m=mail();return m.graphOpen?Boolean(m.graphOpen()):true;}
 function routeOpen(){const m=mail();return m.routeOpen?Boolean(m.routeOpen()):false;}
 function graphDependent(id){return id==='expand'||id==='appearance'||id==='zoom-out'||id==='zoom-in';}
+/* The full-screen item is named for what it opens (orrery_view openFullGraph). */
+const LINEAGE_ITEM=Object.freeze({name:'Lineage',description:'Who spawned whom, as a map.'});
+function itemFor(id){
+  const lineage=id==='planetarium'&&mode()==='orrery';
+  return lineage?LINEAGE_ITEM:ACTIONS.find(a=>a.id===id)||{};
+}
 function titleFor(id){
   const state=mailState();
   let title='';
-  if(id==='planetarium')title='Planetarium';
-  else if(id==='view')title='Mini graph: '+(mode()==='orrery'?'Hierarchy':mode()==='telemetry'?'Telemetry':'Focus');
+  if(id==='planetarium')title=itemFor(id).name;
+  else if(id==='view')title='Mini graph: '+(mode()==='orrery'?'Hierarchy':mode()==='telemetry'?'Planetarium':'Focus');
   else if(id==='expand')title=isExpanded()?'Collapse graph':'Expand graph';
   else if(id==='order')title=state.timeline?'Mail order: timeline. Group by recipient':'Mail order: by recipient. Show timeline';
   else if(id==='filter')title=state.filterActive?'Filter mail, on':'Filter mail';
@@ -191,6 +197,8 @@ function paintState(){
     const title=titleFor(b.id);
     b.btn.setAttribute('aria-label',label);
     b.btn.title=title;
+    b.btn.dataset.name=itemFor(b.id).name;
+    b.btn.dataset.description=itemFor(b.id).description;
     if(action.kind==='check')b.btn.setAttribute('aria-checked',String(checkedFor(b.id)));
     b.btn.classList.toggle('is-on',onFor(b.id));
     b.btn.setAttribute('aria-disabled',String(disabledFor(b.id)));
@@ -381,7 +389,7 @@ function moveFocus(delta,fromId){
 
 function toastLabel(id){
   if(id==='expand')return isExpanded()?'Expanded graph':'Collapsed graph';
-  if(id==='view')return mode()==='orrery'?'Hierarchy view':mode()==='telemetry'?'Telemetry view':'Focus view';
+  if(id==='view')return mode()==='orrery'?'Hierarchy view':mode()==='telemetry'?'Planetarium view':'Focus view';
   if(id==='order')return mailState().timeline?'Timeline':'By recipient';
   if(id==='graph')return graphOpen()?'Mini graph shown':'Mini graph hidden';
   if(id==='zoom-out'||id==='zoom-in')return 'Zoom '+Math.round(zoom()*100)+'%';
@@ -414,7 +422,7 @@ function runAction(id){
   const r=rail(),m=mail();
   if(id==='planetarium'){
     setTimeout(()=>{
-      r.openPlanetarium?.();
+      r.openFullGraph?.();
       document.dispatchEvent(new CustomEvent('oc:tour-action',{detail:{id:'planetarium'}}));
     },380);
   }else if(id==='expand'){
@@ -571,7 +579,7 @@ window.OrreryGoo=Object.freeze({
   open:()=>setOpen(true),
   close:()=>setOpen(false),
   state:()=>({open,resting:sleeping,active:Number(countEl.textContent)||0,items:bubbles.map(b=>{
-    const action=ACTIONS.find(item=>item.id===b.id)||{};
+    const action=itemFor(b.id);
     return {
       id:b.id,name:action.name||'',description:action.description||'',
       checked:b.btn.getAttribute('aria-checked'),on:b.btn.classList.contains('is-on'),

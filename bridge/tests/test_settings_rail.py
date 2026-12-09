@@ -46,7 +46,7 @@ INVENTORY = {
     "text-size": ["Agents text size", "Reader text size", "Terminal font size", "Right pane text size"],
     "getting-started": ["Your first flight", "Show help map", "Full tour"],
     "appearance": ["Reader", "Open agents in", "Color theme", "Demo mode",
-                   "Hide URLs and file paths", "Also mask these words", "Telemetry screen"],
+                   "Hide URLs and file paths", "Also mask these words"],
     "browser": ["My Browser", "ego lite profiles", "Public profile", "Login profiles",
                 "Add login profile", "Save profiles"],
     "phone": ["Phone access", "Send from phone", "Setup", "Status"],
@@ -193,7 +193,7 @@ def test_every_settings_item_is_still_here():
             source = blocks[block]
         for item in items:
             assert item in source, (block, item)
-    assert sum(len(items) for items in INVENTORY.values()) == 34
+    assert sum(len(items) for items in INVENTORY.values()) == 33
 
 
 
@@ -205,7 +205,7 @@ def test_mini_graph_mode_labels_keep_the_saved_orrery_value():
     graph = (BRIDGE / "orrery_view.js").read_text(encoding="utf-8")
     assert 'aria-label="Mini graph view mode"' in graph
     choices = re.findall(r'<input id="[^"]+" type="radio" name="miniView" value="([^"]+)">([^<]+)</label>', graph)
-    assert choices == [("orrery", "Hierarchy"), ("network", "Focus"), ("telemetry", "Telemetry")]
+    assert choices == [("orrery", "Hierarchy"), ("network", "Focus"), ("telemetry", "Planetarium")]
     declarations = (
         re.search(r"^const MINI_VIEW_STORAGE_KEY=.*$", html, re.M).group(),
         re.search(r"^let miniViewMode=.*$", html, re.M).group(),
@@ -246,8 +246,8 @@ def test_mini_graph_mode_labels_keep_the_saved_orrery_value():
     """) == [
         ["orrery", "Mini graph: Hierarchy", "Mini graph: Hierarchy", "Hierarchy view",
          "Hierarchy of agent families and Mail links"],
-        ["network", "Mini graph: Focus", "Focus view", "Telemetry network for Example, 2 hops"],
-        ["telemetry", "telemetry", "Mini graph: Telemetry", "Telemetry view"],
+        ["network", "Mini graph: Focus", "Focus view", "Focus network for Example, 2 hops"],
+        ["telemetry", "telemetry", "Mini graph: Planetarium", "Planetarium view"],
         "orrery",
     ]
 
@@ -255,7 +255,7 @@ def test_mini_graph_mode_labels_keep_the_saved_orrery_value():
 def test_every_row_is_still_on_the_settings_stage():
     counts = {block: len(re.findall(r'class="settings-row"', part))
               for block, part in static_blocks().items()}
-    assert counts == {"text-size": 4, "appearance": 7, "browser": 2, "phone": 0, "usage": 0,
+    assert counts == {"text-size": 4, "appearance": 6, "browser": 2, "phone": 0, "usage": 0,
                       "protected-folders": 1, "terminal": 3, "orrery": 2, "connections": 0}
 
 

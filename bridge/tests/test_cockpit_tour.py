@@ -494,8 +494,8 @@ def test_dom_map_annotates_every_control_with_a_leader(tour_browser, width, heig
     result = evaluate(MAP_LAYOUT)
     assert result['compact'] is False, result
     assert result['smallest'] >= min_text, result
-    assert (result['count'], result['frames'], result['overlap'], result['within'], result['vertically'], result['copy']) == (9, 9, False, True, True, True)
-    assert sorted(l['id'] for l in result['leaders']) == sorted(['start', 'select', 'choose', 'talk', 'mail', 'crew', 'usage', 'telemetry', 'settings'])
+    assert (result['count'], result['frames'], result['overlap'], result['within'], result['vertically'], result['copy']) == (8, 8, False, True, True, True)
+    assert sorted(l['id'] for l in result['leaders']) == sorted(['start', 'select', 'choose', 'talk', 'mail', 'crew', 'usage', 'settings'])
     assert all(l['fromTarget'] and l['toNote'] for l in result['leaders']), result['leaders']
     assert result['crossings'] == [], result['crossings']
 
@@ -598,7 +598,7 @@ def test_dom_map_falls_back_to_a_legend_when_leaders_do_not_fit(tour_browser, wi
     client, evaluate = tour_browser
     client.call('Emulation.setDeviceMetricsOverride', width=width, height=height, deviceScaleFactor=1, mobile=False)
     result = evaluate(MAP_LAYOUT)
-    assert (result['compact'], result['count'], result['leaders'], result['overlap'], result['within'], result['copy']) == (True, 9, [], False, True, True)
+    assert (result['compact'], result['count'], result['leaders'], result['overlap'], result['within'], result['copy']) == (True, 8, [], False, True, True)
     # The legend keeps the full-size notes: no step is left set from the attempts.
     assert result['scale'] == '0'
 
@@ -796,7 +796,7 @@ def test_dom_the_here_tag_covers_no_control_brand_clock_or_terminal(tour_browser
     assert covered == []
 
 
-@pytest.mark.parametrize('step,target', [('full-planetarium', 'gooAnchor'), ('full-telemetry', 'networkBtn')])
+@pytest.mark.parametrize('step,target', [('full-planetarium', 'gooAnchor'), ('full-telemetry', 'gooAnchor')])
 def test_dom_a_small_header_button_still_gets_its_tag(tour_browser, step, target):
     # Its neighbours are buttons and the clock, and below it is the panel:
     # the tag goes in the panel's empty top strip, clear of its words.
@@ -926,7 +926,7 @@ def test_dom_a_target_that_fills_the_window_gets_no_ring(tour_browser):
     _, evaluate = tour_browser
     state = evaluate("""(()=>{OrreryTour.firstFlight.el.querySelector('.flight-close').click();
       const t=OrreryFullTour.checklist;t.state.reset();t.show();t.state.goTo('full-exit');t.show();
-      openNetwork({focus:''});t.show();})();""" + RING_STATE)
+      openNetwork();t.show();})();""" + RING_STATE)
     evaluate("closeNetwork()")
     assert state == {'ring': False, 'here': False}
 
@@ -936,7 +936,7 @@ def test_dom_the_full_tour_points_the_same_way(tour_browser):
     state = evaluate("""(()=>{OrreryTour.firstFlight.el.querySelector('.flight-close').click();
       const t=OrreryFullTour.checklist;t.state.reset();t.show();t.state.goTo('full-telemetry');t.show();})();""" + RING_STATE)
     assert (state['ring'], state['target'], state['around'], state['hereOnScreen'], state['hereClearOfPanel']) == (
-        True, 'networkBtn', True, True, True)
+        True, 'gooAnchor', True, True, True)
 
 
 def test_dom_tour_actions_are_scoped_to_their_tour(tour_browser):

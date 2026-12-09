@@ -6,7 +6,7 @@
 
 1. **01 Start an agent**・**02 Choose an agent**・**03 Send a prompt**　[agent を起動して最初の依頼を送る](start-an-agent.md)。
 2. **04 Delegate a review**・**05 Watch a Mail comet**　[子 agent に仕事を分け](delegation.md)、Mini Graph 上を飛ぶ ORRERY Mail の彗星を見ます。
-3. **06 Graph views**・**07 Adjust node size**　**ORRERY Mail** 見出しの **⋯** から Mini Graph の表示（**Hierarchy** / **Focus** / **Telemetry**）と **Node size** を切り替えます（Telemetry 表示中は先に Focus / Hierarchy の選択を案内します。[見た目の調整](adjust-cockpit.md)）。
+3. **06 Graph views**・**07 Adjust node size**　**ORRERY Mail** 見出しの **⋯** から Mini Graph の表示（**Hierarchy** / **Focus** / **Planetarium**）と **Node size** を切り替えます（Planetarium 表示中は先に Focus / Hierarchy の選択を案内します。[見た目の調整](adjust-cockpit.md)）。
 4. **08 Select recipients**・**09 Send to selected**　[複数 agent を選んで同じ指示を一括送信](manage-agents.md)します。
 5. **10 Read Mail**　[届いた ORRERY Mail を読む](read-mail.md)。読んだら **Mark as read** でも完了にできます。
 6. **11 Exit the child**・**12 Resume the child**　Select から子 agent を **Exit** で終了し、検索または **7d** から **Resume** で再開します。

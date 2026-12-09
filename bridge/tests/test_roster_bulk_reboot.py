@@ -728,7 +728,7 @@ def test_permission_restart_reattaches_the_open_tab_to_the_new_pane(roster, clos
     if not stay:
         js("setActive('%142')")
         if mini_mode == 'network':
-            assert js("document.getElementById('orrery').getAttribute('aria-label').startsWith('Telemetry network for IndigoFixture,')")
+            assert js("document.getElementById('orrery').getAttribute('aria-label').startsWith('Focus network for IndigoFixture,')")
             assert js("graphAction().textContent==='Restarting…'")
     if close_order == 'manual':
         js("sessionGroups.get('CopperFixture').detach.click()")
@@ -944,7 +944,7 @@ def test_exit_dust_waits_for_success_and_departure_and_releases_the_tab(
     assert js("document.querySelector('#orrery [data-agent=CopperFixture] .orrery-caption-action').textContent==='Exiting…'")
     if mini_mode == 'network':
         js("setActive('%142')")
-        assert js("document.getElementById('orrery').getAttribute('aria-label').startsWith('Telemetry network for IndigoFixture,')")
+        assert js("document.getElementById('orrery').getAttribute('aria-label').startsWith('Focus network for IndigoFixture,')")
         assert js("document.querySelector('#orrery [data-agent=CopperFixture] .orrery-caption-action').textContent==='Exiting…'")
     if depart_first:
         js("""

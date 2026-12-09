@@ -216,7 +216,7 @@ def save_cockpit(c, root, url):
     d.still("docs/images/cockpit_planetarium.png", crop=crop)
     c.key("Escape")
 
-    c.click("#networkBtn")
+    c.js("openNetwork()")
     c.wait("!!networkFrame.contentDocument?.querySelector('#demo-card .go')")
     j("""(async()=>{
         const win=networkFrame.contentWindow, doc=networkFrame.contentDocument;

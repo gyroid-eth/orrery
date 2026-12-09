@@ -19,10 +19,6 @@
 <script src="effort_slider.js"></script>
 <script src="spawn_catalog_loader.js"></script>
 <script src="prefs_sync.js"></script>
-<script>
-/* Telemetry screen preference: hide its header control before first paint. */
-(function(){try{if(localStorage.getItem('oc-settings-telemetry')==='0')document.documentElement.classList.add('telemetry-off');}catch(_){}})();
-</script>
 <script src="theme_core.js"></script>
 <script src="theme_controller.js"></script>
 <script src="icons.js"></script>
@@ -203,10 +199,6 @@
   .topgap{flex:1}
   .header-status,.header-actions{display:flex;align-items:center;gap:14px;min-width:0}
   .header-actions{gap:4px}
-  /* Settings → Appearance → Telemetry screen: the whole screen is off, so its
-     header control and the Planetarium's shortcut go with it. The dashboard
-     APIs and the phone relay do not. */
-  html.telemetry-off #networkBtn,html.telemetry-off .planetarium-telemetry{display:none!important}
   .topstat{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--ink-dim);white-space:nowrap;font-variant-numeric:tabular-nums}
   .topstat .num{color:var(--ink);font-weight:600}
   .topstat .of{color:var(--ink-faint);margin:0 -3px}
@@ -1266,6 +1258,8 @@
   .network-note{font-size:8.5px;letter-spacing:.2em;color:var(--ink-faint)}
   .network-head .modal-close{margin-left:auto}
   #networkFrame{flex:1;border:0;width:100%;background:#0a0a0c}
+  #networkFrame[hidden]{display:none}
+  .network-offline{margin:0;padding:14px 15px;font-size:12px;color:var(--ink-dim)}
   .termstage.split-grid{display:grid;gap:1px;background:var(--hair-2)}
   .termstage.split-count-1{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
   .termstage.split-count-2{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:minmax(0,1fr)}
@@ -2092,8 +2086,6 @@
         <button class="oc-btn oc-btn--standard oc-btn--m" id="settingsBtn" type="button"
                 popovertarget="settingsPopover" aria-haspopup="dialog"
                 aria-label="Open cockpit settings" title="Settings" data-icon="settings"></button>
-        <button class="oc-btn oc-btn--standard oc-btn--m" id="networkBtn" type="button"
-                aria-label="Open telemetry dashboard" title="Telemetry" data-icon="network"></button>
       </span>
     </div>
 
@@ -2396,15 +2388,6 @@
                placeholder="a name, another name" aria-describedby="demoMaskWordsHelp">
         <div class="settings-help" id="demoMaskWordsHelp">Comma-separated, kept in this browser. A word of Latin letters is masked as a whole word in any case; a word in another script (日本語) wherever it appears. In demo mode this field shows its own words masked too.</div>
       </div>
-      <div class="settings-row">
-        <label class="settings-toggle-row" for="telemetryEnabled">
-          <span class="settings-toggle-copy">
-            <span class="settings-row-name">Telemetry screen</span>
-            <span class="settings-help">Hide the Telemetry icon and its embedded dashboard. Phone access and dashboard APIs keep working. On by default.</span>
-          </span>
-          <span class="settings-switch"><input id="telemetryEnabled" type="checkbox" checked></span>
-        </label>
-      </div>
       <div id="hoverCardSettingHost" data-settings-rows-host="hover-card"></div>
     </section>
     <section data-settings-block="browser" data-settings-label="Browser" aria-labelledby="browserSettingsTitle">
@@ -2564,11 +2547,12 @@
      aria-labelledby="networkTitle" aria-hidden="true">
   <section class="network-panel">
     <header class="network-head">
-      <div class="network-title" id="networkTitle">Telemetry</div>
-      <div class="network-note">TELEMETRY · REPLAY · RESUME · EXIT — full dashboard, embedded</div>
-      <button class="oc-btn oc-btn--quiet oc-btn--m modal-close" id="networkClose" type="button" aria-label="Close telemetry view" title="Close telemetry view" data-icon="close"></button>
+      <div class="network-title" id="networkTitle">Planetarium</div>
+      <div class="network-note">NETWORK · REPLAY · RESUME · EXIT — ORRERY Telemetry, embedded</div>
+      <button class="oc-btn oc-btn--quiet oc-btn--m modal-close" id="networkClose" type="button" aria-label="Close Planetarium" title="Close Planetarium" data-icon="close"></button>
     </header>
-    <iframe id="networkFrame" title="AgentStack telemetry dashboard"></iframe>
+    <p class="network-offline" id="networkOffline" role="status" hidden>ORRERY Telemetry did not answer. Close Planetarium and open it again to retry.</p>
+    <iframe id="networkFrame" title="Planetarium: the ORRERY Telemetry network"></iframe>
   </section>
 </div>
 
@@ -15148,10 +15132,7 @@ async function submitSpawn(event){
    turns its jump clicks into postMessage → we focus the pane here. */
 const networkOverlay=document.getElementById('networkOverlay');
 const networkFrame=document.getElementById('networkFrame');
-const TELEMETRY_SETTING_KEY='oc-settings-telemetry';
-function telemetryScreenEnabled(){
-  try{return localStorage.getItem(TELEMETRY_SETTING_KEY)!=='0';}catch(_){return true;}
-}
+const networkOffline=document.getElementById('networkOffline');
 OrreryDemo.attachFrame(networkFrame); /* the telemetry dashboard shows paths too */
 /* Demo mode masks a terminal where xterm draws it (the DOM renderer's rows),
    and leaves the buffer real, so the cursor, wrapping, selection, copy and
@@ -15181,71 +15162,49 @@ OrreryDemo.rowGroup=function(rowEl){
     Math.max(0,line(first+i).translateToString(false).length-row.textContent.length));
   return {rows:group,pads,before,after:after.replace(/\s+$/,'')};
 };
-function openNetwork({focus=activeSession()}={}){
-  if(!telemetryScreenEnabled())return;
-  const query=new URLSearchParams({embed:'1'});
-  if(focus)query.set('focus',focus);
-  query.set('view','net');
-  const src='/network/?'+query.toString();
-  const loaded=networkFrame.getAttribute('src')===src;
-  if(!loaded)networkFrame.src=src;
+function openNetwork(){
+  /* Only the first open (or the first after a failed load) loads the
+     document; reopening resumes it with its time window and layout. */
+  const loaded=networkFrame.hasAttribute('src');
+  if(!loaded){
+    networkOffline.hidden=true;networkFrame.hidden=false;
+    networkFrame.src='/network/?embed=1&view=net';
+  }
   networkOverlay.classList.add('on');networkOverlay.setAttribute('aria-hidden','false');
   document.dispatchEvent(new CustomEvent('oc:tour-action',{detail:{id:'telemetry'}}));
   if(loaded&&networkFrame.contentWindow){
     networkFrame.contentWindow.postMessage({type:'net-resume'},location.origin);
-    if(focus)networkFrame.contentWindow.postMessage({type:'net-focus',name:focus},location.origin);
     postThemeAxesToTelemetry();
   }
 }
 function closeNetwork(){
+  const wasOpen=networkOverlay.classList.contains('on');
   if(networkFrame.contentWindow)
     networkFrame.contentWindow.postMessage({type:'net-pause'},location.origin);
   networkOverlay.classList.remove('on');networkOverlay.setAttribute('aria-hidden','true');
+  if(wasOpen)document.dispatchEvent(new CustomEvent('oc:planetarium-closed'));
 }
-/* Settings → Appearance → Telemetry screen. Off only removes this screen: the
-   header control, the embedded dashboard and its timers. The left roster, Mini
-   graph, Mail and the phone relay keep using the dashboard API unchanged. */
-const telemetryToggle=document.getElementById('telemetryEnabled');
-let telemetryScreenState=null;
-function applyTelemetryScreenSetting(enabled=telemetryScreenEnabled()){
-  const changed=telemetryScreenState!==enabled;
-  telemetryScreenState=enabled;
-  if(telemetryToggle)telemetryToggle.checked=enabled;
-  document.documentElement.classList.toggle('telemetry-off',!enabled);
-  const button=document.getElementById('networkBtn');
-  if(button){button.hidden=!enabled;button.disabled=!enabled;}
-  if(!enabled){
-    closeNetwork();
-    /* No src means no document, so nothing in the dashboard keeps polling. */
-    if(networkFrame.hasAttribute('src'))networkFrame.removeAttribute('src');
-  }
-  if(changed)document.dispatchEvent(new CustomEvent('oc:telemetry-setting',{detail:{enabled}}));
-}
-if(telemetryToggle){
-  telemetryToggle.addEventListener('change',()=>{
-    try{localStorage.setItem(TELEMETRY_SETTING_KEY,telemetryToggle.checked?'1':'0');}
-    catch(_){/* live-only preference */}
-    applyTelemetryScreenSetting(telemetryToggle.checked);
-  });
-}
-applyTelemetryScreenSetting();
-document.addEventListener('oc:prefs-changed',event=>{
-  if(!event.detail?.keys||event.detail.keys.includes(TELEMETRY_SETTING_KEY))applyTelemetryScreenSetting();
-});
-window.addEventListener('storage',event=>{
-  if(event.key===TELEMETRY_SETTING_KEY||event.key===null)applyTelemetryScreenSetting();
-});
-/* The planetarium already had a way in — the ⤢ in the rail corner — but an
-   unlabelled glyph is not how you tell someone "the whole lineage lives
-   here", and once panes are open that corner is the last place they look.
-   Same view, said by name. orrery_view.js loads after this file, so resolve
-   it at click time rather than at wire-up. */
-document.getElementById('networkBtn').addEventListener('click',openNetwork);
-document.addEventListener('oc:open-telemetry',event=>openNetwork(event.detail||{}));
+document.addEventListener('oc:open-telemetry',openNetwork);
 document.getElementById('networkClose').addEventListener('click',closeNetwork);
 networkOverlay.addEventListener('mousedown',e=>{if(e.target===networkOverlay)closeNetwork();});
+/* The relay answers an unreachable dashboard with a JSON error, and a missing
+   one with an error status: either is not the network. */
+function networkDocumentArrived(){
+  try{
+    const status=networkFrame.contentWindow.performance.getEntriesByType('navigation')[0]?.responseStatus||0;
+    return networkFrame.contentDocument.contentType==='text/html'&&status<400;
+  }catch(_){return false;}
+}
 networkFrame.addEventListener('load',()=>{
+  if(networkFrame.hasAttribute('src')&&!networkDocumentArrived()){
+    networkFrame.removeAttribute('src'); /* the next open asks again */
+    networkFrame.hidden=true;networkOffline.hidden=false;
+    return;
+  }
   postThemeAxesToTelemetry();
+  // Closed before the document arrived: the pause sent then reached nobody.
+  if(!networkOverlay.classList.contains('on')&&networkFrame.hasAttribute('src'))
+    networkFrame.contentWindow?.postMessage({type:'net-pause'},location.origin);
 });
 window.addEventListener('message',e=>{
   if(e.origin!==location.origin)return;
