@@ -9,7 +9,7 @@ import subprocess
 import pytest
 
 from reader_approval import ApprovalCoordinator
-from test_reader_approval import Bridge
+from test_reader_approval import Bridge, hermes_question
 from test_reader_approval_browser import approval_browser, fake_pane  # noqa: F401 (fixtures)
 
 BRIDGE = Path(__file__).resolve().parents[1]
@@ -104,3 +104,39 @@ def test_only_the_current_terminal_menu_counts_in_need_you(approval_browser):  #
     wait("currentAgents[0].act_state==='ask'&&tiles.get('ApprovalFixture').classList.contains('ask')")
     pane.change(OLD_PROMPT)
     wait("document.getElementById('needChip').hidden&&currentAgents[0].act_state==='wait'")
+
+
+def test_refused_question_answer_keeps_need_you_until_the_question_closes(approval_browser):  # noqa: F811
+    js, wait, _, pane, state = approval_browser
+    pane.change('Response received\nWaiting.')
+    wait("document.querySelector('.reader-approval').hidden")
+    state['agents_override'] = [dict(name='ApprovalFixture', program='hermes', provider='openai',
+                                     running=True, act_state='wait', history_binding='bound')]
+    js('pollAgents()')
+    wait("currentAgents[0].act_state==='wait'&&document.getElementById('needChip').hidden")
+
+    pane.change(hermes_question(other=True))
+    wait("approvalTrace.at(-1)?.state==='ready'&&approvalTrace.at(-1).kind==='question'")
+    needs_answer = ("currentAgents[0].act_state==='question'"
+                    "&&tiles.get('ApprovalFixture').classList.contains('question')"
+                    "&&!document.querySelector('.reader-approval').hidden"
+                    "&&!document.getElementById('needChip').hidden"
+                    "&&document.getElementById('needCount').textContent==='1'")
+    wait(needs_answer)
+
+    js("""window.beforeAnswer=approvalTrace.length;
+        window.needChipChanges=0;
+        new MutationObserver(changes=>{needChipChanges+=changes.length;})
+          .observe(document.getElementById('needChip'),{attributeFilter:['hidden']});
+        promptInput.value='line one\\nline two';sendPrompt()""")
+    assert js("approvalTrace[beforeAnswer]?.state==='refused'&&approvalTrace[beforeAnswer].retryable")
+    assert not pane.keys.exists()
+    assert js(needs_answer)
+    wait("approvalTrace.at(-1)?.state==='ready'")
+    assert js("approvalTrace.slice(beforeAnswer).map(frame=>frame.state)") == ['refused', 'ready']
+    assert js('needChipChanges') == 0
+
+    pane.change('Response received\nWaiting.')
+    wait("document.querySelector('.reader-approval').hidden")
+    wait("currentAgents[0].act_state==='wait'&&document.getElementById('needChip').hidden")
+    assert not pane.keys.exists()

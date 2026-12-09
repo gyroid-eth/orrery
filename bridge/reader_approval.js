@@ -206,7 +206,9 @@
     function answer(row,choice,text,resolve){
       if(row.state!=='ready'||row.pending||active()!==row.pane){resolve?.('refused');return;}
       clearCloseTimer(row);
-      row.state='sending';setWait(row);paint();focusBar();
+      row.state='sending';
+      if(row.data.kind!=='question')setWait(row);
+      paint();focusBar();
       transmit(row,{type:'approval-answer',token:row.data.token,choice,operation:root.crypto.randomUUID(),
         ...(text===undefined?{}:{text})},resolve);
     }
@@ -253,7 +255,9 @@
       const p=[...getPanes()].find(p=>p.meta.paneId===message.paneId&&p.session===message.session);
       const row=p&&rows.get(p);
       if(!row||row.pending?.id!==message.requestId)return;
-      clearTimeout(row.timer);const resolve=row.pending.resolve;row.pending=null;
+      const {type,resolve}=row.pending;
+      const recheckQuestion=type==='approval-answer'&&message.state==='refused'&&row.data.kind==='question';
+      clearTimeout(row.timer);row.pending=null;
       const previous=row.state;
       if(message.state==='ready'&&message.token!==row.data.token){
         row.open=message.kind==='question'||message.kind==='permission';row.wantDefaultFocus=false;row.data={};
@@ -264,8 +268,10 @@
       if(row.state!=='closed')clearCloseTimer(row);
       if(['none','terminal','unavailable','changed'].includes(row.state))row.data={};
       row.data={...row.data,...message};
-      const hasMenu=row.state==='ready'||(row.state==='terminal'&&message.menu===true);
-      setWait(row,hasMenu?(message.kind==='question'?'question':'ask'):null);
+      if(!recheckQuestion){
+        const hasMenu=row.state==='ready'||(row.state==='terminal'&&message.menu===true);
+        setWait(row,hasMenu?(message.kind==='question'?'question':'ask'):null);
+      }
       resolve?.(message.state==='sent'?'accepted':message.state==='unknown'?'unknown':'refused');
       if(row.state==='unknown'&&message.state==='none')row.data.message='Outcome unknown — check terminal';
       if(row.state==='none'){row.open=false;row.selection=new Set();}
@@ -283,8 +289,8 @@
       }else if(row.state==='closed'&&!row.closeTimer){
         row.closeTimer=setTimeout(()=>{if(row.state==='closed'){dismiss(row);paint();}},closeDelayMs);
       }
-      // Output may have arrived before the answer's ACK/response frame.
-      if(row.dirty||message.state==='changed'){row.dirty=false;row.seen='';observe(p);}
+      // Check the current screen before changing the wait after a refused question answer.
+      if(row.dirty||message.state==='changed'||recheckQuestion){row.dirty=false;observe(p,true);}
     }
     function forget(p){
       const row=rows.get(p);
