@@ -3702,20 +3702,24 @@ async def conversation_reference(request: web.Request, *, reveal: bool = False) 
     headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
              'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"}
     try:
-        thumbnail=mobile=False
+        thumbnail=mobile=html=False
         if reveal:
             if request.query:raise PreviewUnavailable('invalid_query')
             payload=await request.json()
-            if not isinstance(payload,dict) or set(payload)!={'ref'}:raise PreviewUnavailable('invalid_query')
+            if (not isinstance(payload,dict) or set(payload) not in ({'ref'},{'ref','html'})
+                    or payload.get('html',True) is not True):raise PreviewUnavailable('invalid_query')
             ref=payload['ref']
+            html=payload.get('html',False)
         else:
-            if (set(request.query)-{'ref','thumbnail','mobile'}
+            if (set(request.query)-{'ref','thumbnail','mobile','html'}
                     or len(request.query.getall('ref',[]))!=1
-                    or any(request.query.getall(key,['1'])!=['1'] for key in ('thumbnail','mobile'))):
+                    or any(request.query.getall(key,['1'])!=['1'] for key in ('thumbnail','mobile','html'))
+                    or ('html' in request.query and ('mobile' not in request.query or 'thumbnail' in request.query))):
                 raise PreviewUnavailable('invalid_query')
             ref=request.query['ref']
             thumbnail=request.query.get('thumbnail')=='1'
             mobile=request.query.get('mobile')=='1'
+            html=request.query.get('html')=='1'
         if not isinstance(ref,str) or not re.fullmatch(r'[A-Za-z0-9_-]{32}',ref):raise PreviewUnavailable('invalid_reference')
         # Fresh has only a public text projection. Never bypass it by discovering
         # provider paths through another runtime route.
@@ -3723,10 +3727,12 @@ async def conversation_reference(request: web.Request, *, reveal: bool = False) 
         store=request.app[CONVERSATION_REFERENCES_KEY]
         name=store.owner(ref)
         row=await conversation_bound_row(request,name)
-        result=await asyncio.to_thread(store.read,ref,row,reveal=reveal,thumbnail=thumbnail,mobile=mobile)
+        result=await asyncio.to_thread(store.read,ref,row,reveal=reveal,thumbnail=thumbnail,mobile=mobile,
+                                       **({'html':True} if html else {}))
         current=await conversation_bound_row(request,name)
         if conversation_binding(row)!=conversation_binding(current):raise PreviewUnavailable('reference_expired')
         if reveal:
+            if html:return web.json_response({'ok':True,'path':str(result)},headers=headers)
             # Same file-manager adapter as existing reveal-path, never serves
             # bytes and never accepts a browser path. Explicit click only.
             await asyncio.to_thread(reveal_in_finder,result)
@@ -5779,7 +5785,7 @@ Start-Process -FilePath ([Console]::In.ReadToEnd()) -ErrorAction Stop
 """
 
 
-def launch_url(url: str) -> None:
+def launch_url(url: str, *, use_wslview: bool = True) -> None:
     """Hand a web URL to the OS default browser (Windows' browser under WSL)."""
     kind = host_kind()
     if kind == "mac":
@@ -5787,7 +5793,7 @@ def launch_url(url: str) -> None:
     elif kind == "wsl":
         if problem := wsl_interop_problem():
             raise OSError(problem)
-        wslview = shutil.which("wslview")
+        wslview = shutil.which("wslview") if use_wslview else None
         powershell = windows_powershell()
         if wslview:
             try:
@@ -5925,6 +5931,20 @@ def windows_path(path: pathlib.Path) -> str:
     if done.returncode != 0 or not converted:
         raise OSError(f"wslpath -w failed: {done.stderr.strip()[:300] or done.returncode}")
     return converted
+
+
+def regular_html(path: pathlib.Path) -> bool:
+    return path.suffix.lower() == '.html' and not path.is_symlink() and path.is_file()
+
+
+def open_pane_path(path: pathlib.Path) -> str:
+    if not regular_html(path):
+        return reveal_in_finder(path)
+    if host_kind() == 'wsl':
+        launch_url(windows_path(path), use_wslview=False)
+    else:
+        launch_url(str(path))
+    return 'html'
 
 
 # Claude Code shortens a long path to fit its pane, with one "…" standing for
@@ -6244,13 +6264,7 @@ FILE_MANAGER_NAMES = {"mac": "Finder", "wsl": "Explorer", "linux": "the file man
 
 
 async def reveal_path(request: web.Request) -> web.Response:
-    """Reveal a filesystem path printed in a cockpit pane in Finder.
-
-    Accepts absolute or ~-relative paths that exist; never executes them and
-    never opens them with an application (that is what the path's own app
-    association would do): a file, a bundle or a link is selected in its
-    folder, a plain folder opens.
-    """
+    """Open a regular HTML file or reveal an existing absolute or home-relative path."""
     try:
         payload = await request.json()
     except (json.JSONDecodeError, UnicodeDecodeError):
@@ -6293,9 +6307,9 @@ async def reveal_path(request: web.Request) -> web.Response:
             status=409,
         )
     path = matches[0]
-    manager = FILE_MANAGER_NAMES.get(host_kind(), "the file manager")
+    manager = "the browser" if regular_html(path) else FILE_MANAGER_NAMES.get(host_kind(), "the file manager")
     try:
-        kind = await asyncio.to_thread(reveal_in_finder, path)
+        kind = await asyncio.to_thread(open_pane_path, path)
     except RevealUnavailable as exc:
         # The cockpit shows `show` for the person to open by hand.
         return web.json_response(

@@ -5785,7 +5785,7 @@ function createPane(session,meta,{render=true,readerOwner=Symbol()}={}){
   if(window.WebLinksAddon&&WebLinksAddon.WebLinksAddon){
     term.loadAddon(new WebLinksAddon.WebLinksAddon(activateWebLink));
   }
-  // Local paths in pane output: click → reveal in the file manager.
+  // Local paths in pane output open HTML or reveal the path in the file manager.
   // Single-line matches only; a path wrapped across rows is not linked.
   function providePathLinks(y,cb,relativeOnly){
     const line=term.buffer.active.getLine(y-1);if(!line)return cb(undefined);
@@ -5804,7 +5804,7 @@ function createPane(session,meta,{render=true,readerOwner=Symbol()}={}){
         index+=cell.getChars().length||1;col+=cell.getWidth()||1;
       }
     }
-    // `open` is what the click reveals. When the probe resolved the text
+    // `open` is the path used on click. When the probe resolved the text
     // (a shortened "…" path, or a real name with a "…" in it), that path is
     // bound when the link is made and opened as it is — even when it is
     // spelled like the text — so a later click never re-reads its "…".
@@ -6767,7 +6767,7 @@ async function revealLocalPath(path,{literal=false}={}){
   if(invoke){
     try{
       const kind=await invoke('reveal_local_path',{path});
-      showToast(`${label} · ${kind==='dir'?'opened':'revealed'} ${path}`);
+      showToast(kind==='html'?`Opened in browser · ${path}`:`${label} · ${kind==='dir'?'opened':'revealed'} ${path}`);
       return true;
     }catch(error){
       const detail=String((error&&error.message)||error);
@@ -6798,7 +6798,7 @@ async function revealLocalPath(path,{literal=false}={}){
       }
       throw new Error(result.error||`HTTP ${response.status}`);
     }
-    showToast(`${label} · ${result.kind==='dir'?'opened':'revealed'} ${result.path||path}`);
+    showToast(result.kind==='html'?`Opened in browser · ${result.path||path}`:`${label} · ${result.kind==='dir'?'opened':'revealed'} ${result.path||path}`);
     return true;
   }catch(error){
     showToast(`${label} FAILED · ${String(error&&error.message||error||'request failed')}`,true);
@@ -17800,6 +17800,15 @@ const conversationView=(()=>{
         async revealPath(path,options){
           if(activeRemoteSourceTab())throw new Error('Revealing local paths is only available on local agents.');
           return baseSource.revealPath(path,options);
+        },
+        async openHtml(ref){
+          if(activeRemoteSourceTab())return false;
+          try{
+            const path=ref.path||(await baseSource.pathRequest('/telemetry/conversation/reveal',{ref:ref.id,html:true})).path;
+            if(typeof path!=='string')throw new Error('HTML opening requires an updated cockpit backend.');
+            await revealLocalPath(path,{literal:true});
+          }catch(error){showToast(error.message,true);}
+          return true;
         },
       };
       readerReply=OrreryConversationReply.mount({host:promptInput.closest('.promptbar'),input:promptInput,

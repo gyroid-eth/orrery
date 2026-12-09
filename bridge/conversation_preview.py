@@ -38,6 +38,7 @@ from mobile_attachment_store import ATTACHMENT_NAME, DIRECTORIES, FILE_SUFFIX, a
 
 MAX_RECORD=1024*1024
 MAX_TEXT=128*1024
+MAX_HTML=1024*1024
 MAX_IMAGE=8*1024*1024
 # The phone relay independently checks these bounds on the PNG it publishes.
 MOBILE_IMAGE_BYTES=4*1024*1024
@@ -689,6 +690,7 @@ class ReferenceStore:
                                     index=index,step_image=step_image,expires=self.clock()+self.ttl)
                 self.refs.move_to_end(ref)
                 reference=dict(id=ref,label=path.name[:160],kind='image' if path.suffix.lower() in IMAGE_EXT else 'file')
+                if path.suffix.lower()=='.html':reference['format']='html'
                 if step_image:event['step']=dict(step,image=reference)
                 else:refs.append(reference)
             self.prune()
@@ -841,7 +843,7 @@ class ReferenceStore:
         if result['kind']!='image' or saved_path(image['path'])!=path:raise PreviewUnavailable('reference_expired')
         return result
 
-    def read(self,ref,row,*,reveal=False,thumbnail=False,mobile=False):
+    def read(self,ref,row,*,reveal=False,thumbnail=False,mobile=False,html=False):
         with self.lock:
             self.prune();entry=self.refs.get(ref)
             if not entry or 'step' in entry or binding(row)!=entry['row']:raise PreviewUnavailable('reference_expired')
@@ -854,6 +856,8 @@ class ReferenceStore:
                 if digest!=entry['digest']:raise PreviewUnavailable('reference_expired')
                 markdown=entry.get('markdown_image')
                 attachment=entry.get('attachment')
+                if html and (markdown or attachment or entry.get('input_image')):
+                    raise PreviewUnavailable('preview_type_denied')
                 if markdown:
                     if reveal:raise PreviewUnavailable('preview_unavailable')
                     original,path=resolve_clicked_path(markdown)
@@ -886,7 +890,10 @@ class ReferenceStore:
                     document_cwd=workspace(stream)
                     path=self.policy(value,document_cwd,**options)
                     if str(path)!=entry['key'][-1]:raise PreviewUnavailable('reference_expired')
-                    result=self.read_file(path,thumbnail=thumbnail,mobile=mobile)
+                    if html and path.suffix.lower()!='.html':raise PreviewUnavailable('preview_type_denied')
+                    if html and reveal:
+                        with open_file(path):pass
+                    else:result=self.read_file(path,thumbnail=thumbnail,mobile=mobile,html=html)
                 # Revalidate both the source record and file descriptor identity
                 # before publishing; append-only transcript growth is allowed.
                 if record_at(stream,entry['offset'])[1]!=entry['digest']:raise PreviewUnavailable('reference_expired')
@@ -897,6 +904,7 @@ class ReferenceStore:
                 elif not entry.get('input_image') and self.policy(value,workspace(stream),**options)!=path:raise PreviewUnavailable('reference_expired')
                 stream.assert_identity()
             if reveal:return path
+            if html:return result
             if not thumbnail and not entry.get('input_image'):
                 origin=(PhoneDocumentOrigin(entry['row'],entry['inode'],entry['offset'],entry['digest'])
                         if mobile and result['kind']=='text' and path.suffix.lower() in MARKDOWN_EXT else None)
@@ -941,10 +949,10 @@ class ReferenceStore:
             if not entry:raise PreviewUnavailable('reference_expired')
             return entry['row'][0]
 
-    def read_file(self,path,*,thumbnail=False,mobile=False,image_digest=None):
+    def read_file(self,path,*,thumbnail=False,mobile=False,image_digest=None,html=False):
         is_image=image_digest is not None or path.suffix.lower() in IMAGE_EXT
-        maximum=MAX_IMAGE if is_image else MAX_TEXT*4  # Up to four UTF-8 bytes per character.
-        too_large='preview_too_large' if is_image else 'preview_text_too_large'
+        maximum=MAX_IMAGE if is_image else MAX_HTML if html else MAX_TEXT*4
+        too_large='preview_too_large' if is_image or html else 'preview_text_too_large'
         with open_file(path) as (fd,info):
             if info.st_size>maximum:raise PreviewUnavailable(too_large)
             data=os.read(fd,maximum+1)
@@ -954,9 +962,9 @@ class ReferenceStore:
             else:
                 try:text=data.decode('utf-8')
                 except UnicodeError:raise PreviewUnavailable('preview_not_text') from None
-                if len(text)>MAX_TEXT:raise PreviewUnavailable(too_large)
+                if not html and len(text)>MAX_TEXT:raise PreviewUnavailable(too_large)
                 if any(ord(c)<32 and c not in '\n\r\t' for c in text):raise PreviewUnavailable('preview_not_text')
-                result=dict(kind='text',mime='text/plain',text=text)
+                result=dict(kind='html',mime='text/html',text=text) if html else dict(kind='text',mime='text/plain',text=text)
             after=os.fstat(fd)
             with open_file(path) as (_,current):
                 signature=lambda st:(st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns)
