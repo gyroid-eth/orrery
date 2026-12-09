@@ -512,6 +512,14 @@ class InputCoordinator:
                 'commit':{'intent','confirmation'},'cancel':{'intent'},'status':{'intent'},
                 'image':{'choice','revision','image'},'file':{'choice','revision','file'},
                 'keys':{'choice','revision','key'},'interrupt':{'choice','revision'}}
+        if operation == 'queue' and isinstance(payload, dict):
+            from pane_submission import QUEUE_MODES, plain_steer_text
+
+            action = payload.get('action')
+            if action == 'capability':
+                fields['queue'] = {'action'}
+            elif isinstance(action, str) and action in QUEUE_MODES and plain_steer_text(payload.get('text')):
+                fields['queue'] = {'action', 'choice', 'revision', 'text'}
         if operation=='session' and isinstance(payload,dict):
             from mobile_session import valid
             session_request={key:value for key,value in payload.items()
@@ -576,7 +584,9 @@ class InputCoordinator:
             if self.session_controls is None:raise InputRefused('input_unavailable')
             return self._reply(**await self.session_controls.request(session_request,scope,managed_send=managed_send,
                                                                     permission_batch=permission_batch))
-        if operation in {'targets','preview','prepare','image','file','keys','interrupt'} and not self.enabled:raise InputRefused('input_disabled')
+        if operation in {'targets','preview','prepare','image','file','keys','interrupt','queue'} and not self.enabled:raise InputRefused('input_disabled')
+        if operation == 'queue' and action == 'capability':
+            return self._reply(native_queue=True)
         if operation in {'image','file'}:
             import mobile_image
             import mobile_file
@@ -674,7 +684,7 @@ class InputCoordinator:
                     deadline=time.monotonic()+min(5,max(0,row['expires']-self.clock())))
             finally:self.busy.discard(busy)
             return self._reply(target=target,state=outcome,key=key)
-        if operation=='interrupt':
+        if operation in {'interrupt', 'queue'}:
             row=await self._choice(payload['choice'],scope)
             deadline=time.monotonic()+3
             proof=await self._read(row,deadline)
@@ -696,10 +706,13 @@ class InputCoordinator:
                 if len(times)>=6:return False
                 claimed=True;self.rates[busy]=times+[self.clock()];return True
             try:
-                outcome=await row['bridge'].send_confirmed_interrupt(row['pane_id'],
-                    admission=lambda deadline:self.resolver.admission(descriptor,deadline),
-                    valid=valid,claim=claim,
-                    deadline=time.monotonic()+min(5,max(0,row['expires']-self.clock())))
+                options = dict(admission=lambda deadline:self.resolver.admission(descriptor,deadline),
+                               valid=valid, claim=claim,
+                               deadline=time.monotonic()+min(5,max(0,row['expires']-self.clock())))
+                if operation == 'queue':
+                    outcome = await row['bridge'].send_confirmed_input(row['pane_id'], payload['text'], mode=action, **options)
+                    return self._reply(state=outcome)
+                outcome=await row['bridge'].send_confirmed_interrupt(row['pane_id'], **options)
             finally:self.busy.discard(busy)
             return self._reply(target=target,
                 state={'accepted':'accepted','sent':'accepted','refused':'refused','unknown':'unknown'}.get(outcome,'unknown'))
@@ -975,7 +988,7 @@ class InputCoordinator:
 def install_routes(app,coordinator):
     """Install only the finite loopback protocol, with its own request boundary."""
     from aiohttp import web
-    operations={'capability','targets','preview','prepare','commit','cancel','status','image','file','session','keys','interrupt'}
+    operations={'capability','targets','preview','prepare','commit','cancel','status','image','file','session','keys','interrupt','queue'}
     from mobile_image import MAX_IMAGE_JSON
     from mobile_file import MAX_FILE_JSON
     attachment_limits={'image':MAX_IMAGE_JSON,'file':MAX_FILE_JSON}

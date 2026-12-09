@@ -1808,6 +1808,28 @@ def steer_screen(editor, draft='', *, active=True, overlay=''):
     return {'meta': [str(cursor), '0', str(width), '1', editor, ''], 'lines': rows}
 
 
+@pytest.mark.parametrize('editor,rows,tail', [
+    ('codex', ['• Queued follow-up inputs', '↳ Earlier', '↳ Check this', '⇧← edit last queued message'], []),
+    ('dsh', ['⏳ Queued · delivered after the turn', '↳ Earlier', '↳ Check this',
+             'Alt+↑ Retract · Esc interrupts and holds the queue'], []),
+    ('dsh', ['⏳ Queued · delivered after the turn', '↳ Earlier', '↳ Check this',
+             'Alt+↑ Retract · Esc interrupts and', 'holds the queue'], []),
+    ('agy', ['⣟  Generating...', '▸ Check this (alt+m to send immediately)', '─' * 64],
+     ['─' * 64, 'Press up to edit queued messages          Gemini 3.1 Pro · low']),
+])
+def test_native_queue_proves_only_the_visible_tail(editor, rows, tail):
+    assert submission.queued_prompt(editor, rows, tail) == 'Check this'
+    changed = [row.replace('Check this', 'Check…') for row in rows]
+    assert submission.queued_prompt(editor, changed, tail) is None
+    if editor != 'agy':
+        assert submission.queued_prompt(editor, [row.replace('Earlier', 'Check this') for row in rows], tail) is None
+    else:
+        assert submission.queued_prompt(editor, [rows[0], '▸ Earlier', *rows[1:]], tail) is None
+        assert submission.queued_prompt(editor, rows, []) is None
+    if editor == 'dsh':
+        assert submission.queued_prompt(editor, ['⚡ Steer · delivered next', '↳ Another', *rows], tail) is None
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize('editor,mode,key', [
     ('agy', 'queue', 'M-m'), ('agy', 'send-immediately', 'C-m'),

@@ -2052,7 +2052,7 @@ class TmuxControlBridge:
             return self._incarnation == incarnation and (valid is None or valid())
 
         return await self._composer_effect(pane_id, text, proof=proof, diagnostics=diagnostics,
-                                           mode=mode, valid=current if mode == 'steer' else None)
+                                           mode=mode, valid=current if mode is not None else None)
 
     async def interrupt(self, pane_id: str, *, proof=None) -> str:
         """Interrupt the current turn and check that its editor returns."""
@@ -2083,7 +2083,8 @@ class TmuxControlBridge:
         if not isinstance(pane_id, str) or not re.fullmatch(r'%[0-9]+', pane_id):
             return outcome('refused', 'invalid-pane')
         steer = mode == 'steer'
-        if mode is not None and (not steer or not submission.plain_steer_text(text)):
+        native = mode in submission.QUEUE_MODES
+        if mode is not None and (not (steer or native) or not submission.plain_steer_text(text)):
             return outcome('refused', 'invalid-steer-input')
         target = self.config.tmux_bin
         if isinstance(target, FreshPaneBoundary) and (
@@ -2108,7 +2109,7 @@ class TmuxControlBridge:
         def check_stream():
             remaining = deadline - time.monotonic()
             if (self.master_fd is None or self._closed or remaining <= 0
-                    or (valid is not None and not valid()) or (steer and proof is not None and proof.closed)):
+                    or (valid is not None and not valid()) or (mode is not None and proof is not None and proof.closed)):
                 raise TargetRefused('tmux prompt unavailable')
             return remaining
 
@@ -2200,7 +2201,7 @@ class TmuxControlBridge:
         async def capture_with_metadata(*, preserve_spaces=False):
             nonlocal last_view
             last_view = None
-            steer_options = {'steer': True} if steer else {}
+            steer_options = {'steer': True} if steer or native else {}
             metadata = submission.metadata_command(pane_id, **steer_options)
             capture_args = submission.screen_command(pane_id)
             # A working turn redraws without changing the pane or its editor.
@@ -2266,13 +2267,13 @@ class TmuxControlBridge:
                     raise KeyNotSent('pane-changed') from None
                 if self._buffer or generation != self._approval_generation(pane_id):
                     raise ScreenChangedBeforeKey('screen-changed-before-key')
-                if key == 'C-m':
+                if key == 'C-m' or mode == 'queue' and key == 'Tab':
                     enter_attempted = True
 
             try:
                 await begin_command(args, before_first=before_first, conditional=args[0] == 'if-shell')
             except KeyNotSent:
-                if key == 'C-m':
+                if key == 'C-m' or mode == 'queue' and key == 'Tab':
                     enter_attempted = False
                 raise
 
@@ -2280,6 +2281,11 @@ class TmuxControlBridge:
             if view is not None and view.editor and view.steer_editor and view.running:
                 return await asyncio.to_thread(submission.steer_process, view)
             return None
+
+        def submit_key(view):
+            if mode == 'queue' and (view.codex_queue_hint or view.editor in {'codex', 'dsh'} and view.running):
+                return 'Tab'
+            return 'C-m'
 
         async def retry_submit_key(view, screen_lines, observation):
             fd, incarnation, generation = observation
@@ -2300,7 +2306,7 @@ class TmuxControlBridge:
                 current_lines = await capture_retry_screen(retry_metadata, retry_generation)
             if current_lines != screen_lines:
                 raise ScreenChangedBeforeKey('screen-changed-before-key')
-            await begin_observed_key(current, 'C-m', (fd, incarnation, retry_generation))
+            await begin_observed_key(current, submit_key(current), (fd, incarnation, retry_generation))
             return current
 
         def redraw_may_retry(view):
@@ -2320,7 +2326,7 @@ class TmuxControlBridge:
             elif view.editor == 'hermes':
                 screen_lines = await capture_retry_screen(metadata, observation[2])
             try:
-                await begin_observed_key(view, 'C-m', observation)
+                await begin_observed_key(view, submit_key(view), observation)
             except ScreenChangedBeforeKey:
                 # No key was sent. Require a fresh, matching screen and keep
                 # both the local revision check and tmux's server-side guard.
@@ -2360,6 +2366,61 @@ class TmuxControlBridge:
                             return await capture()
                     return await capture()
             return view
+
+        async def promote_native(before, process):
+            nonlocal wrote
+            claimed = False
+
+            def matches(view, *, recalled):
+                if (view is None or view.identity != before.identity or view.editor != before.editor
+                        or not view.native_queue_ready or not view.steer_draft_visible or not view.has_output_generation
+                        or view.selected or view.waiting or view.scrolled or view.mcp_preparing):
+                    return False
+                if recalled:
+                    return view.running and view.draft == text and view.queued_prompt != text
+                return view.empty and view.queued_prompt == text and (view.running or view.editor == 'agy')
+
+            async def effect(key, *, recalled=False):
+                nonlocal claimed, wrote
+                for _ in range(3):
+                    async with authorized():
+                        view, _, generation, _ = await capture_with_metadata()
+                        if not matches(view, recalled=recalled) or await asyncio.to_thread(submission.steer_process, view) != process:
+                            return 'refused'
+                        if mode == 'queue-status':
+                            return 'accepted'
+                        if not claimed and claim is not None and not claim():
+                            return 'refused'
+                        claimed = True
+                        try:
+                            await begin_observed_key(view, key, (self.master_fd, self._incarnation, generation))
+                        except ScreenChangedBeforeKey:
+                            continue
+                    wrote = True
+                    result = await complete_command()
+                    if not result.ok or result.overflow:
+                        return 'unknown'
+                    if result.lines != [submission.KEY_REFUSED]:
+                        return 'accepted'
+                return 'refused'
+
+            result = await effect(submission.QUEUE_PROMOTE_KEYS[before.editor])
+            if mode == 'queue-status' or result != 'accepted':
+                return result
+            if before.editor != 'agy':
+                while time.monotonic() < deadline:
+                    if matches(await capture(), recalled=True):
+                        break
+                    await asyncio.sleep(submission.POLL)
+                if await effect('C-m', recalled=True) != 'accepted':
+                    return 'unknown'  # Recall may have left the text in the editor.
+            while time.monotonic() < deadline:
+                view = await capture()
+                if (view and view.identity == before.identity and view.editor == before.editor
+                        and view.empty and view.queued_prompt != text):
+                    return 'accepted'
+                await asyncio.sleep(submission.POLL)
+            return 'unknown'
 
         async with self._write_lock:
             lock = None
@@ -2403,6 +2464,14 @@ class TmuxControlBridge:
                     return outcome('refused', 'pane-changed')
                 if before.mcp_preparing:
                     return outcome('refused', 'antigravity-mcp-preparing')
+                if mode in {'queue-status', 'promote'}:
+                    if before.queued_prompt != text or not before.empty:
+                        return outcome('refused', 'native-queue-changed')
+                    process = await asyncio.to_thread(submission.steer_process, before)
+                    if process is None:
+                        return outcome('refused', 'native-queue-changed')
+                    result = await promote_native(before, process)
+                    return result if result == 'accepted' else outcome(result, 'native-queue-changed')
                 if text is not None and before.bash_mode:
                     # A paste into an empty shell editor would run as a command
                     # on the terminal's next Enter. Refuse before loading one.
