@@ -775,7 +775,12 @@
   .agent-detail-observed .agent-detail-icon{margin-top:1px}
   .agent-detail-permissions small{display:block;color:var(--ink-dim);overflow-wrap:anywhere}
   .agent-detail-observed-reason{grid-column:1/-1;width:100%}
+  .agent-detail-permissions small.agent-detail-refusal{grid-column:1/-1;width:100%;color:var(--amber)}
   .agent-detail-modes{display:flex;align-items:center;flex-wrap:wrap;gap:1px;color:var(--ink-dim)}
+  .agent-detail-modes .agent-detail-modes-unknown{
+    padding:2px 5px;border-radius:4px;color:var(--ink-dim);background:var(--panel-2);
+    border:1px dashed var(--hair);
+  }
   .agent-detail-modes button,.agent-detail-browser-toggle{
     min-height:24px;padding:2px 5px;border:0;border-radius:4px;background:transparent;
     color:inherit;font:inherit;cursor:pointer;white-space:nowrap;
@@ -8964,6 +8969,25 @@ const AGENT_DETAIL_HARNESSES=new Map([['claude','Claude Code'],['codex','Codex C
 const AGENT_DETAIL_COMPUTER=new Map([['off','Off'],['view','View'],['control','Control']]);
 const AGENT_DETAIL_BROWSER=new Map([['off','Off'],['temporary','Temporary Chrome'],['personal','My Browser']]);
 const AGENT_DETAIL_BROWSER_SHORT=new Map([['temporary','Temp']]);
+/* A refused permission change stays on the card until the next attempt. A
+   working agent turns the restart down, and the toast alone disappears before
+   the operator notices, so the card keeps the reason instead. */
+const permissionRefusals=new Map();
+/* The refusal is keyed by the agent's identity, not its display name: a
+   namesake on another machine, or a local agent sharing a name with a remote
+   one, must not inherit the other's reason. Remote peers carry a partyKey;
+   local agents use their conversation id. */
+function permissionRefusalKey(agent){
+  if(!agent)return '';
+  const raw=agent.raw||agent;
+  const partyKey=raw.party_key||raw.partyKey||agent.partyKey||'';
+  if(partyKey)return 'party:'+String(partyKey);
+  return 'agent:'+String(agent.history_session_id||raw.history_session_id||agent.name||raw.name||'');
+}
+function permissionRefusalFor(key){
+  const refusal=permissionRefusals.get(key);
+  return typeof refusal==='string'&&refusal.trim()?refusal.trim():null;
+}
 const STANDALONE_PERMISSION_API=46;
 const PERMISSION_CONTROLS_API=54;
 const AGENT_DETAIL_TOKENS=new Intl.NumberFormat('en',{notation:'compact',maximumFractionDigits:1});
@@ -9065,7 +9089,7 @@ function agentDetailModel(a,homeDir,hiddenChildren=[],api=null,busy=false,pendin
     decode_active:a.decode_active===true,decode_estimated:a.decode_estimated===true,
     tokens:Number.isSafeInteger(a.ctx_window_tokens)&&a.ctx_window_tokens>0?a.ctx_window_tokens:null,
     used:agentContextUsed(a),
-    directory,cwd,hiddenChildren
+    directory,cwd,hiddenChildren,refusalKey:permissionRefusalKey(a)
   };
 }
 function agentDetailIcon(icon){
@@ -9084,6 +9108,7 @@ function agentDetailItem(icon,label,body='',path=null,mark=agentDetailIcon(icon)
 function agentDetailPermissions(detail,mini=false){
   if(!detail.permissions)return '';
   const {computer,browser}=detail;
+  const refusal=permissionRefusalFor(detail.refusalKey);
   const computerValue=AGENT_DETAIL_COMPUTER.get(computer.value)||'Unknown';
   const browserValue=AGENT_DETAIL_BROWSER.get(browser.mode)||(browser.value===null?'Unknown':browser.value?'On':'Off');
   const description=(label,value,reason)=>`${label}: ${value}${reason?` (${reason})`:''}`;
@@ -9098,7 +9123,7 @@ function agentDetailPermissions(detail,mini=false){
     `<span class="agent-detail-value">${mini?'':note(label)}<span>${value}</span>
       ${[...new Set([setting.observation,setting.reason])].filter(value=>!shared.includes(value)).map(note).join('')}</span>`,
     null,icon==='computer'?computerMark:browserMark);
-  const choices=(field,label,modes,current,available=null,unavailable=null)=>`<span class="agent-detail-modes">${[...modes].map(([value,text])=>{
+  const choices=(field,label,modes,current,available=null,unavailable=null)=>`<span class="agent-detail-modes">${current===null?`<span class="agent-detail-modes-unknown" aria-hidden="true">Unknown</span>`:''}${[...modes].map(([value,text])=>{
     const disabled=(available&&!available.includes(value))||Boolean(unavailable?.[value]);
     const title=esc(`${label}: ${text}${disabled?` (${unavailable?.[value]?.reason||'unavailable for this agent'})`:''}`);
     const compact=field==='browser'?(AGENT_DETAIL_BROWSER_SHORT.get(value)||text):text;
@@ -9122,6 +9147,7 @@ function agentDetailPermissions(detail,mini=false){
       mark('browser','Browser use',browserValue,browser)}
     ${(()=>{const entries=Object.entries(computer.unavailable||{}).filter(([,detail])=>detail?.reason||typeof detail==='string');if(!entries.length)return'';const reasons=[...new Set(entries.map(([,detail])=>detail?.reason||detail))];if(reasons.length===1)return `<small class="agent-detail-observed-reason">${entries.map(([mode])=>AGENT_DETAIL_COMPUTER.get(mode)||mode).join(' / ')}: ${esc(reasons[0])}</small>`;return entries.map(([mode,detail])=>`<small class="agent-detail-observed-reason">${esc(AGENT_DETAIL_COMPUTER.get(mode)||mode)}: ${esc(detail?.reason||detail)}</small>`).join('')})()}
     ${shared.map(value=>`<small class="agent-detail-observed-reason">${esc(value)}</small>`).join('')}
+    ${refusal?`<small class="agent-detail-refusal">${esc(refusal)}</small>`:''}
     ${temporary?.reason?`<small class="agent-detail-observed-reason">${esc(temporary.reason)}
       ${temporary.instruction?esc(temporary.instruction):''}
       ${temporary.command?`<br><code>${esc(temporary.command)}</code>`:''}</small>`:''}
@@ -9922,6 +9948,14 @@ function reconnectPermissionRestartTab(session,restart){
   };
   retry();
 }
+/* The exit endpoint phrases "the agent is still working" in its own words.
+   On the permission card, restate it in permission terms; every other refusal
+   keeps the backend's wording. */
+function permissionRefusalReason(reason){
+  return /^The agent is (working|busy)\./.test(reason)
+    ?'The agent is working. Try again when it is waiting for input.'
+    :reason;
+}
 async function changeAgentPermission(original,key,value,sameValue=false){
   const {name}=original;
   const browserMode=key==='browser_use'&&typeof value==='string';
@@ -9930,6 +9964,7 @@ async function changeAgentPermission(original,key,value,sameValue=false){
     const setting=agentPermissionSetting(original,key,permissionApi);
     if(value===(browserMode?setting.mode:setting.value))return;
   }
+  permissionRefusals.delete(permissionRefusalKey(original));
   permissionChangeBusy=true;updateRosterBulkUI();
   const label=OrreryDemo.mask(name),restart=original.running===true;
   const tab=restart?{original,keepTab:sessionGroups.has(name),incarnation:sessionGroups.get(name)?.incarnation}:null;
@@ -9981,6 +10016,9 @@ async function changeAgentPermission(original,key,value,sameValue=false){
     }[stage];
     const recovery=stage==='wait'?'\nCheck the agent in Network before resuming.':
       stage==='resume'&&!confirmationPending?'\nUse Resume in Network if the agent is stopped.':'';
+    if(confirmationPending)permissionRefusals.delete(permissionRefusalKey(original));
+    else permissionRefusals.set(permissionRefusalKey(original),
+      `${sameValue?'Restart refused':'Permission change refused'} · ${permissionRefusalReason(reason)}`);
     showToast(`${message} · ${reason}${recovery}`,true,9000);
     toastEl.classList.add('multiline');
   }finally{
@@ -9992,6 +10030,7 @@ async function changeAgentPermission(original,key,value,sameValue=false){
 
 async function changePeerPermission(peer,key,value,sameValue=false){
   if(permissionChangeBusy||bulkActionBusy||pendingAgentAction(peer?.name))return;
+  permissionRefusals.delete(permissionRefusalKey(peer));
   permissionChangeBusy=true;updateRosterBulkUI();
   const label=OrreryDemo.mask(peer.name||'this agent');
   showToast(`Checking ${label}…`,false,65000);
@@ -10009,6 +10048,8 @@ async function changePeerPermission(peer,key,value,sameValue=false){
     if(warning)toastEl.classList.add('multiline');
     syncPeerAgentsRoster();
   }catch(error){
+    permissionRefusals.set(permissionRefusalKey(peer),
+      `${sameValue?'Restart refused':'Permission change refused'} · ${OrreryDemo.mask(String(error?.message||error).replace(/\s+/g,' ').trim())}`);
     showToast(`Permission change failed for ${label} · ${OrreryDemo.mask(String(error?.message||error).replace(/\s+/g,' ').trim())}`,true,9000);
     toastEl.classList.add('multiline');
   }finally{
@@ -10936,6 +10977,7 @@ function finishSharedPermissionRestart(name,operation,result){
   if(!restart?.shared||restart.accepted||restart.operation&&restart.operation!==operation)return;
   if(result==='restarted'){
     restart.accepted=true;
+    permissionRefusals.delete(permissionRefusalKey(restart.original));
     reconnectPermissionRestartTab(name,restart);
   }else finishPermissionRestart(name,{failed:true});
 }

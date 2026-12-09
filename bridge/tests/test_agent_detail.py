@@ -392,3 +392,224 @@ def test_decode_ring_scale_clamps_and_rejects_invalid_rates():
             ("0.50s", "0.340"), ("0.50s", "0.340"), ("0.50s", "0.340"),
         ]
     ] + [None] * 7
+
+
+def _render_with_refusal(agent, refusal, api=54):
+    """Render the card after a refused change was recorded for the agent."""
+    script = (
+        ESCAPE + "\nconst AGENT_DETAIL_HARNESSES=" + RENDERER
+        + f"permissionRefusals.set(permissionRefusalKey({json.dumps(agent)}),{json.dumps(refusal)});"
+        + f"process.stdout.write(agentDetailHTML(agentDetailModel({json.dumps(agent)},"
+        + f"{json.dumps('/home/fixture')}, [], {api})));"
+    )
+    return subprocess.run(["node", "-e", script], check=True, capture_output=True, text=True, timeout=10).stdout
+
+
+def test_unknown_permission_values_show_unknown_not_a_selected_off():
+    # A shell-launched child has no saved selection: value/source are null.
+    agent = {
+        "name": "FixtureAgent", "running": True, "harness_kind": "claude",
+        "permission_controls": {
+            "computer_use": {"value": None, "source": None, "can_change": True, "action": "restart"},
+            "browser_use": {"value": None, "mode": None, "source": None, "can_change": True,
+                            "action": "restart", "options": ["off", "temporary", "personal"]},
+        },
+    }
+    markup = render(agent, api=54)
+    # No mode is marked current, and both fields say Unknown out loud.
+    assert 'aria-pressed="true"' not in markup
+    assert markup.count('class="agent-detail-modes-unknown"') == 2
+    assert markup.count('>Unknown</span>') == 2
+    assert 'aria-label="Computer use: Unknown"' in markup
+    assert 'aria-label="Browser use: Unknown"' in markup
+    # The choice buttons stay available so the operator can still change them.
+    assert 'data-computer="off"' in markup and 'data-computer="view"' in markup
+    assert 'data-browser="off"' in markup and 'data-browser="personal"' in markup
+
+
+def test_refused_permission_change_keeps_the_reason_on_the_card():
+    agent = {
+        "name": "FixtureAgent", "running": True, "harness_kind": "claude",
+        "permission_controls": {
+            "computer_use": {"value": "off", "source": "launch", "can_change": True, "action": "restart"},
+        },
+    }
+    refusal = "Permission change refused · The agent is working. Try again when it is waiting for input."
+    markup = _render_with_refusal(agent, refusal)
+    assert 'class="agent-detail-refusal"' in markup
+    assert f'>{refusal}</small>' in markup
+    # Without a recorded refusal the card keeps its ordinary reasons only.
+    assert 'class="agent-detail-refusal"' not in render(agent, api=54)
+
+
+def test_refusal_is_keyed_by_identity_not_display_name():
+    # A local agent and a remote peer can share a display name. Each refusal
+    # is keyed by the agent's identity (partyKey for the peer, conversation id
+    # for the local agent), so neither card borrows the other's reason.
+    local = {
+        "name": "SharedName", "running": True, "harness_kind": "claude",
+        "history_session_id": "01234567-1234-1234-1234-012345678901",
+        "permission_controls": {
+            "computer_use": {"value": "off", "source": "launch", "can_change": True, "action": "restart"},
+        },
+    }
+    remote = {
+        "name": "SharedName", "running": True, "harness_kind": "claude",
+        "party_key": "v1:instance-1:42",
+        "permission_controls": {
+            "computer_use": {"value": "off", "source": "launch", "can_change": True, "action": "restart"},
+        },
+    }
+    local_refusal = "Permission change refused · Local machine refused"
+    remote_refusal = "Permission change refused · Remote machine refused"
+    script = (
+        ESCAPE + "\nconst AGENT_DETAIL_HARNESSES=" + RENDERER
+        + f"permissionRefusals.set(permissionRefusalKey({json.dumps(local)}),{json.dumps(local_refusal)});"
+        + f"permissionRefusals.set(permissionRefusalKey({json.dumps(remote)}),{json.dumps(remote_refusal)});"
+        + f"process.stdout.write(agentDetailHTML(agentDetailModel({json.dumps(local)},"
+        + f"{json.dumps('/home/fixture')}, [], 54))"
+        + f"+'\\n'+agentDetailHTML(agentDetailModel({json.dumps(remote)},"
+        + f"{json.dumps('/home/fixture')}, [], 54)));"
+    )
+    markup = subprocess.run(["node", "-e", script], check=True, capture_output=True, text=True, timeout=10).stdout
+    assert f'>{local_refusal}</small>' in markup
+    assert f'>{remote_refusal}</small>' in markup
+    # Each card carries only its own refusal, never the namesake's.
+    assert markup.count(local_refusal) == 1
+    assert markup.count(remote_refusal) == 1
+
+
+CHANGE_HELPER = '''
+const permissionRefusals=new Map();
+function permissionRefusalKey(agent){
+  if(!agent)return '';
+  const raw=agent.raw||agent;
+  const partyKey=raw.party_key||raw.partyKey||agent.partyKey||'';
+  if(partyKey)return 'party:'+String(partyKey);
+  return 'agent:'+String(agent.history_session_id||raw.history_session_id||agent.name||raw.name||'');
+}
+let permissionChangeBusy=false,bulkActionBusy=null,permissionApi=54;
+let __refuse=false;
+const pendingAgentAction=()=> '';
+const agentPermissionSetting=()=>({mode:null,value:'off',action:'restart',reason:'',options:['off','view','control']});
+const updateRosterBulkUI=()=>{};
+const OrreryDemo={mask:x=>x};
+const sessionGroups=new Map();
+const permissionRestarts=new Map();
+const refreshAgentActionDisplay=()=>{};
+const showAgentDetail=()=>{};
+const showToast=()=>{};
+const toastEl={classList:{add(){},remove(){}}};
+const detailAnchor=null;
+const beginBackendOperation=async()=>()=>{};
+const loadPermissionApi=async()=>72;
+const currentAgentNamed=()=>({name:'A',running:true});
+const samePermissionConversation=()=>true;
+const fetchBrowserSettings=async()=>({});
+const isCockpitBrowserId=()=>true;
+const reconnectPermissionRestartTab=()=>{};
+const finishPermissionRestart=()=>{};
+async function postBulkAgentAction(action,body){
+  if(__refuse){const error=new Error('The agent is working. Wait for its input prompt and try Exit again.');error.stage='exit';throw error;}
+  return {ok:true,result:'restarted'};
+}
+'''
+
+
+def test_refused_change_records_the_reason_and_success_clears_it():
+    # Both helpers live between the effort controls and the peer branch.
+    change = "function permissionRefusalReason(" + SOURCE.split(
+        "function permissionRefusalReason(", 1)[1].split(
+        "async function changePeerPermission(", 1)[0]
+    runner = '''
+(async()=>{
+  const original={name:'A',running:true};
+  __refuse=true;
+  await changeAgentPermission(original,'computer_use','view');
+  const refused=permissionRefusals.get(permissionRefusalKey(original))||null;
+  __refuse=false;
+  await changeAgentPermission(original,'computer_use','view');
+  const accepted=permissionRefusals.get(permissionRefusalKey(original))||null;
+  process.stdout.write(JSON.stringify({refused,accepted}));
+})();
+'''
+    out = subprocess.run(["node", "-e", CHANGE_HELPER + change + runner],
+                         check=True, capture_output=True, text=True, timeout=10).stdout
+    result = json.loads(out)
+    assert result["refused"] == "Permission change refused · The agent is working. Try again when it is waiting for input."
+    assert result["accepted"] is None
+
+
+def test_shared_restart_success_clears_the_refusal():
+    # A restart another cockpit finishes successfully must clear the refusal
+    # this cockpit recorded, so the stale reason does not outlive the change.
+    shared = "function finishSharedPermissionRestart(" + SOURCE.split(
+        "function finishSharedPermissionRestart(", 1)[1].split(
+        "\nfunction ", 1)[0]
+    runner = '''
+const original={name:'A',running:true,history_session_id:'01234567-1234-1234-1234-012345678901'};
+const key=permissionRefusalKey(original);
+const reason='Permission change refused · The agent is working. Try again when it is waiting for input.';
+permissionRefusals.set(key,reason);
+permissionRestarts.set('A',{original,shared:true,operation:'restart'});
+finishSharedPermissionRestart('A','restart','restarted');
+const cleared=permissionRefusals.get(key)||null;
+permissionRefusals.set(key,reason);
+permissionRestarts.set('A',{original,shared:true,operation:'restart'});
+finishSharedPermissionRestart('A','restart','refused');
+const kept=permissionRefusals.get(key)||null;
+process.stdout.write(JSON.stringify({cleared,kept}));
+'''
+    out = subprocess.run(["node", "-e", CHANGE_HELPER + shared + runner],
+                         check=True, capture_output=True, text=True, timeout=10).stdout
+    result = json.loads(out)
+    assert result["cleared"] is None
+    assert result["kept"] == "Permission change refused · The agent is working. Try again when it is waiting for input."
+
+
+def test_same_value_restart_refusal_says_restart_not_permission_change():
+    # Restarting "in the same conversation with its current permissions" is not
+    # a permission change; a refusal of that restart says "Restart refused".
+    change = "function permissionRefusalReason(" + SOURCE.split(
+        "function permissionRefusalReason(", 1)[1].split(
+        "async function changePeerPermission(", 1)[0]
+    runner = '''
+(async()=>{
+  const original={name:'A',running:true};
+  __refuse=true;
+  await changeAgentPermission(original,'computer_use','off',true);
+  const sameValue=permissionRefusals.get(permissionRefusalKey(original))||null;
+  await changeAgentPermission(original,'computer_use','view',false);
+  const changed=permissionRefusals.get(permissionRefusalKey(original))||null;
+  process.stdout.write(JSON.stringify({sameValue,changed}));
+})();
+'''
+    out = subprocess.run(["node", "-e", CHANGE_HELPER + change + runner],
+                         check=True, capture_output=True, text=True, timeout=10).stdout
+    result = json.loads(out)
+    assert result["sameValue"] == "Restart refused · The agent is working. Try again when it is waiting for input."
+    assert result["changed"] == "Permission change refused · The agent is working. Try again when it is waiting for input."
+
+
+def test_refusal_wording_replaces_only_the_working_exit_reason():
+    mapping = "function permissionRefusalReason(" + SOURCE.split(
+        "function permissionRefusalReason(", 1)[1].split(
+        "async function changeAgentPermission(", 1)[0]
+    runner = '''
+process.stdout.write(JSON.stringify([
+  permissionRefusalReason('The agent is working. Wait for its input prompt and try Exit again.'),
+  permissionRefusalReason('The agent is busy. Wait for its input prompt and try again.'),
+  permissionRefusalReason('The agent input is in use. Try Exit again.'),
+  permissionRefusalReason('The agent has an unsent draft. Clear it and try again.'),
+  permissionRefusalReason(''),
+]));
+'''
+    out = subprocess.run(["node", "-e", mapping + runner],
+                         check=True, capture_output=True, text=True, timeout=10).stdout
+    assert json.loads(out) == [
+        "The agent is working. Try again when it is waiting for input.",
+        "The agent is working. Try again when it is waiting for input.",
+        "The agent input is in use. Try Exit again.",
+        "The agent has an unsent draft. Clear it and try again.",
+        "",
+    ]
