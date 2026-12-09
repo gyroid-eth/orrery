@@ -13,6 +13,7 @@
     const springs=[field,glyph];
     let frame=0,last=0,stopping=false,width=0,resizing=false;
     let lastMeasureValue=null,lastMeasureWidth=-1;
+    let measureFrame=0;
     let lastHeight='',lastOverflow='',lastArrow='',lastSquare='';
     const moving=()=>!document.hidden&&!reduced.matches;
     const unsettled=state=>Math.abs(state.value-state.target)>.04||Math.abs(state.velocity)>.06;
@@ -54,6 +55,19 @@
         if(!frame&&springs.some(unsettled)){last=0;frame=requestAnimationFrame(tick);}
       }
     }
+    function measureHeight(){
+      measureFrame=0;
+      if(input.value===lastMeasureValue&&width===lastMeasureWidth)return;
+      const scroll=input.scrollTop;
+      input.style.height='0px';
+      lastHeight='0px';
+      field.target=Math.min(88,Math.max(32,input.scrollHeight));
+      lastMeasureValue=input.value;
+      lastMeasureWidth=width;
+      paint();
+      input.scrollTop=scroll;
+      animate();
+    }
     function refresh(){
       const {label,working,sendTitle,hasFiles=false,explicit=false,pending=false,count=0}=getDestination();
       const drafted=Boolean(input.value.trim())||hasFiles;
@@ -68,14 +82,8 @@
       if(button.hasAttribute('data-draft')!==drafted)button.toggleAttribute('data-draft',drafted);
       glyph.target=stopping?1:0;
       if(input.value!==lastMeasureValue||width!==lastMeasureWidth){
-        const scroll=input.scrollTop;
-        input.style.height='0px';
-        lastHeight='0px';
-        field.target=Math.min(88,Math.max(32,input.scrollHeight));
-        lastMeasureValue=input.value;
-        lastMeasureWidth=width;
-        paint();
-        input.scrollTop=scroll;
+        // A burst of edits needs only one height measurement on the next frame.
+        if(!measureFrame)measureFrame=requestAnimationFrame(measureHeight);
       }else{
         paint();
       }

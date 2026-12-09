@@ -381,7 +381,7 @@ def test_mail_graph_effects_metaball_cloud_fast_and_valid_at_scale():
     assert data["elapsed"] < 1500
 
 
-def test_prompt_composer_refresh_skips_forced_layout_when_unchanged():
+def test_prompt_composer_refresh_coalesces_height_measure_and_skips_when_unchanged():
     src = COMPOSER.read_text(encoding="utf-8")
     data = _run_node(
         f"""
@@ -417,8 +417,10 @@ def test_prompt_composer_refresh_skips_forced_layout_when_unchanged():
         const card = {{ clientWidth: 400 }};
         globalThis.document = {{ hidden: true, addEventListener(){{}} }};
         globalThis.window = globalThis;
-        globalThis.requestAnimationFrame = () => 1;
+        const rafQueue = [];
+        globalThis.requestAnimationFrame = cb => {{ rafQueue.push(cb); return rafQueue.length; }};
         globalThis.cancelAnimationFrame = () => {{}};
+        const flushRaf = () => {{ const q = rafQueue.splice(0); q.forEach(cb => cb(16)); }};
         globalThis.matchMedia = () => ({{ matches: true, addEventListener(){{}} }});
         globalThis.ResizeObserver = class {{ observe(){{}} }};
         globalThis.OrreryPromptSpring = {{ step(){{}} }};
@@ -428,17 +430,27 @@ def test_prompt_composer_refresh_skips_forced_layout_when_unchanged():
           getDestination: () => ({{ label: 'Alpha', working: false }}),
           submit(){{}}, interrupt(){{}}, onHeightSettled(){{}},
         }});
+        flushRaf();
         const afterMount = {{ scrollHeightReads, heightZeroWrites }};
         for (let i = 0; i < 20; i++) comp.refresh();
+        flushRaf();
         const afterIdleRefreshes = {{ scrollHeightReads, heightZeroWrites }};
+        // A burst of value changes before the next frame coalesces to one measure.
+        input.value = 'a';
+        comp.refresh();
+        input.value = 'ab';
+        comp.refresh();
         input.value = 'line1\\nline2';
         comp.refresh();
+        const beforeFlush = {{ scrollHeightReads, heightZeroWrites }};
+        flushRaf();
         const afterEdit = {{ scrollHeightReads, heightZeroWrites, height: input.style.height }};
-        console.log(JSON.stringify({{ afterMount, afterIdleRefreshes, afterEdit }}));
+        console.log(JSON.stringify({{ afterMount, afterIdleRefreshes, beforeFlush, afterEdit }}));
         """
     )
     assert data["afterMount"] == {"scrollHeightReads": 1, "heightZeroWrites": 1}
     assert data["afterIdleRefreshes"] == {"scrollHeightReads": 1, "heightZeroWrites": 1}
+    assert data["beforeFlush"] == {"scrollHeightReads": 1, "heightZeroWrites": 1}
     assert data["afterEdit"] == {"scrollHeightReads": 2, "heightZeroWrites": 2, "height": "64px"}
 
 

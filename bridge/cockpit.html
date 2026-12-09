@@ -1759,7 +1759,8 @@
   @keyframes spin{to{transform:rotate(360deg)}}
   @keyframes breathe{0%,100%{opacity:1}50%{opacity:.4}}
   html.page-hidden *,html.page-hidden *::before,html.page-hidden *::after,
-  html.page-unfocused *,html.page-unfocused *::before,html.page-unfocused *::after{animation-play-state:paused !important}
+  html.page-unfocused *,html.page-unfocused *::before,html.page-unfocused *::after,
+  html.page-typing *,html.page-typing *::before,html.page-typing *::after{animation-play-state:paused !important}
   @keyframes bulkarm{0%,100%{box-shadow:0 0 0 0 rgb(var(--theme-accent-rgb) / .08)}50%{box-shadow:0 0 0 4px rgb(var(--theme-accent-rgb) / .18)}}
   /* ── pane windows: a session out of the cockpit ── */
   /* the page itself in solo mode: only the terminal and its composer */
@@ -16942,6 +16943,7 @@ function applySlash(i){
 }
 promptInput.addEventListener('input',()=>{
   promptDraftRevision++;
+  markPageTyping();
   histIndex=-1;hideSendGuard();saveDraft();
   if(promptRecipients.update())closeSlashMenu();else updateSlashMenu();
 });
@@ -17122,6 +17124,19 @@ function kickPolls(){
 const pausedPageWebAnims=new Set();
 let pageWindowFocused=typeof document.hasFocus==='function'?document.hasFocus():true;
 let pageMotionPaused=false;
+let pageTypingTimer=0;
+const PAGE_TYPING_MS=1000;
+// Pause CSS animations until the composer has been idle for a second.
+function markPageTyping(){
+  const classes=document.documentElement.classList;
+  if(!pageTypingTimer)classes.add('page-typing');
+  clearTimeout(pageTypingTimer);
+  pageTypingTimer=setTimeout(()=>{
+    pageTypingTimer=0;
+    classes.remove('page-typing');
+    document.dispatchEvent(new Event('oc:composer-idle'));
+  },PAGE_TYPING_MS);
+}
 function syncPageWebAnimations(pause){
   if(typeof document.getAnimations!=='function')return;
   if(pause){

@@ -208,7 +208,17 @@
       const below=bounds.bottom-box.top+6;
       replyButton.style.top=Math.max(8,Math.min(below,viewport.bottom-box.top-height-6))+'px';
     }
-    function planSelection(){if(!onReference||!opened||!presented)return;cancelAnimationFrame(selectionFrame);selectionFrame=requestAnimationFrame(selection);}
+    function planSelection(event){
+      if(!onReference||!opened||!presented)return;
+      cancelAnimationFrame(selectionFrame);
+      // The composer caret fires selectionchange too.
+      if(event.type==='selectionchange'&&document.activeElement?.id==='promptInput'){
+        selectionFrame=0;
+        if(!replyButton.hidden)hideSelection();
+        return;
+      }
+      selectionFrame=requestAnimationFrame(selection);
+    }
     listen(document,'selectionchange',planSelection);listen(panel,'pointerup',planSelection);listen(panel,'keyup',planSelection);
     listen(scroll,'scroll',hideSelection,{passive:true});
     listen(replyButton,'pointerdown',event=>{event.preventDefault();event.stopPropagation();});

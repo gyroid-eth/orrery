@@ -23,6 +23,52 @@ def terminal(cockpit):
     return js, wait, client
 
 
+def test_composer_typing_pauses_css_until_idle(cockpit):
+    js, wait, client = terminal(cockpit)
+    js("""(() => {
+      const marker = document.createElement('div');
+      marker.id = 'fixture-spin';
+      marker.style.animation = 'spin 10s linear infinite';
+      document.body.append(marker);
+      promptInput.focus();
+    })()""")
+    motion = "getComputedStyle(document.getElementById('fixture-spin')).animationPlayState"
+    typing = "document.documentElement.classList.contains('page-typing')"
+    assert js(motion) == 'running'
+
+    client.call("Input.insertText", text="Fixture draft")
+    assert js(typing)
+    assert js(motion) == 'paused'
+
+    wait(f"!{typing}")
+    assert js(motion) == 'running'
+
+
+def test_composer_typing_holds_mini_mail_effects_until_idle(cockpit):
+    js, wait, client = terminal(cockpit)
+    js("""currentAgents.push({name:'MailFixture',running:true,program:'codex'});
+      document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
+      document.dispatchEvent(new CustomEvent('oc:mini-view',{detail:{mode:'orrery',depth:2,mailLinks:'keep'}}));
+      document.dispatchEvent(new CustomEvent('oc:mail',{detail:{messages:[{
+        id:1,sender:'MailFixture',recipients:['ReviewFixture'],subject:'Fixture mail',ts:Date.now()/1000,
+      }]}}));
+      promptInput.focus();""")
+    typing = "document.documentElement.classList.contains('page-typing')"
+
+    for effect, attr in [('flight', 'transform'), ('ripple', 'r')]:
+        element = f"document.querySelector('#orrery .orrery-comet-{effect}')"
+        value = f"{element}?.getAttribute('{attr}')"
+        wait(f"{value} != null")
+
+        client.call("Input.insertText", text="Fixture draft")
+        assert js(typing)
+        held = js(value)
+        js("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))")
+        assert js(value) == held
+
+        wait(f"!{typing} && {value} != null && {value} !== {json.dumps(held)}")
+
+
 @pytest.mark.parametrize('harness,program,prefix', [
     ('claude-code', 'claude', '/'), ('codex-cli', 'codex', '$'),
     ('dsh-tui', 'dsh', '/'), ('hermes', 'hermes', '/'), ('antigravity-cli', 'agy', '/'),

@@ -6,6 +6,22 @@ const MINI_RIPPLE_MS=550;
 const MINI_ARRIVAL_SUBJECT_MS=2000;
 const MAX_COMETS=6;
 let cometId=0;
+const heldMiniFrames=new Set();
+let miniPauseStarted=null,miniPausedMs=0;
+function holdMiniFrame(frame,now){
+  if(!document.documentElement.classList.contains('page-typing'))return false;
+  if(miniPauseStarted===null)miniPauseStarted=now;
+  heldMiniFrames.add(frame);
+  return true;
+}
+root.document?.addEventListener('oc:composer-idle',()=>{
+  if(miniPauseStarted===null)return;
+  // The paused interval does not count toward each effect's travel time.
+  miniPausedMs+=performance.now()-miniPauseStarted;
+  miniPauseStarted=null;
+  for(const frame of heldMiniFrames)requestAnimationFrame(frame);
+  heldMiniFrames.clear();
+});
 function svgEl(tag,attributes={}){
   const element=document.createElementNS('http://www.w3.org/2000/svg',tag);
   for(const [key,value] of Object.entries(attributes))element.setAttribute(key,value);
@@ -62,6 +78,8 @@ function playRipple({target,node:findNode,scale,visible,reduced,onEnd}){
   target.appendChild(ring);
   let started=null;
   function animateRipple(now){
+    if(holdMiniFrame(animateRipple,now))return;
+    now-=miniPausedMs;
     const node=findNode();
     if(started===null)started=now;
     const elapsed=now-started;
@@ -117,6 +135,10 @@ function animateComet({target,node,fromName,toName,message,large=false,path,visi
     let started=null;
     function finish(){flight.remove();resolve();}
     function animateFlight(now){
+      if(!large){
+        if(holdMiniFrame(animateFlight,now))return;
+        now-=miniPausedMs;
+      }
       const from=node(fromName),to=node(toName);
       if(!flight.isConnected||!visible()||reduced()||
          !from||from.removing||!to||to.removing){finish();return;}
