@@ -14,6 +14,12 @@ By default, **Settings → Terminal → Composer send options** is set to **One-
 
 To keep steering during the same turn, switch **Composer send options** to **Mode toggle**. Choosing **Current turn** keeps the send button and **Enter** on **Send to current turn** until the agent returns to waiting, you switch agents, or you choose **Queue** again.
 
+### Steer a waiting bubble
+
+When you send one line of plain text with normal send (**Queue**) to a single working **Codex CLI**, **dsh** or **Antigravity CLI** agent, the prompt goes into the harness's own queue. In the Reader, the newest waiting bubble that matches the end of the terminal's queue gets a lightning button (**Send queued message to the current turn**). Press it to move that prompt from the queue into the current turn. Older bubbles, and bubbles that no longer match the queue, have no button.
+
+The result is one of `Sent to the current turn` (it entered the current turn), `Queued message changed` (the queue had changed, so nothing was sent) or `Delivery unconfirmed. Check the terminal.` (it could not be confirmed; check the terminal). It also works for an agent on another computer through the relay (that computer needs the same update).
+
 ## On Mobile (phone or tablet)
 
 Mobile Steer requires **Phone access** and **Send from phone** (Terminal input) in Cockpit **Settings → Phone**, plus a bridge and Telemetry relay that both support Steer (older versions keep Steer hidden).
@@ -21,6 +27,8 @@ Mobile Steer requires **Phone access** and **Send from phone** (Terminal input) 
 1. Open the working agent's Reader (**Conversation** or **Terminal**) and write a single-line plain-text message (up to 4,096 bytes UTF-8) in the bottom input.
 2. Choose current-turn sending (Steer) to open the confirmation screen, verify the send mode, recipient, and exact text, and confirm once (confirmation expires after 30 seconds; use **Edit** to return to the draft).
 3. If the outcome could not be confirmed, **Outcome unknown** stays visible without resending automatically. Use **Check receipt** to query the status.
+
+The phone Reader puts the same lightning button on a waiting bubble sent to a working Codex CLI, dsh or Antigravity CLI agent. Press it to move that prompt into the current turn. Sends with attachments or a reference have no button. With an older backend, the phone sends normally instead.
 
 ## How Steer differs from normal send and ORRERY Mail
 

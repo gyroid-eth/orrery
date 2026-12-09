@@ -14,6 +14,12 @@
 
 同じターン中に何度も軌道修正したいときは、**Settings → Terminal → Composer send options** を **Mode toggle** に切り替えます。**Current turn** を選ぶと、送信ボタンと **Enter** が現在のターン向け（**Send to current turn**）に切り替わり、その agent が待機状態に戻るか、別の agent・**Queue** へ切り替えるまで続きます。
 
+### 待っている吹き出しから割り込む
+
+作業中の **Codex CLI**・**dsh**・**Antigravity CLI** に、1 体だけを宛先にして 1 行の平文を通常送信（**Queue**）すると、その prompt は harness 自身の queue に入ります。Reader では、端末の queue の末尾と一致する一番新しい待ちの吹き出しに稲妻のボタン（**Send queued message to the current turn**）が付きます。押すと、その prompt を queue から今の turn に入れます。古い吹き出しや、queue と一致しなくなった吹き出しには付きません。
+
+結果は `Sent to the current turn`（今の turn に入った）、`Queued message changed`（queue が変わっていたので送らなかった）、`Delivery unconfirmed. Check the terminal.`（確かめられなかった。端末を確認する）のどれかで知らせます。別のコンピューターの agent にも relay を通して使えます（相手のコンピューターにも同じ更新が要ります）。
+
 ## Mobile（スマホ・タブレット）での使い方
 
 Cockpit の **Settings → Phone** で **Phone access** と **Send from phone**（Terminal 送信）が有効で、bridge と Telemetry relay の両方が Steer に対応しているときに使えます（非対応の旧版では表示されません）。
@@ -21,6 +27,8 @@ Cockpit の **Settings → Phone** で **Phone access** と **Send from phone**�
 1. 作業中の対応 agent の Reader（**Conversation** または **Terminal**）を開き、下の入力欄に 1 行の平文（UTF-8 で 4,096 バイト以内）を書きます。
 2. 現在のターン向け送信（Steer）を選んで確認画面を開き、送信方法・宛先・本文を確かめてから 1 回だけ送信を確定します（確認は 30 秒で失効します。**Edit** で下書きへ戻れます）。
 3. 結果が確認できなかったときは **Outcome unknown** が表示されます。自動再送は行わないため、**Check receipt** で受理状態を確認してください。
+
+スマホの Reader でも、作業中の Codex CLI・dsh・Antigravity CLI に送った待ちの吹き出しに、PC と同じ稲妻が付きます。押すとその prompt を今の turn に入れます。添付や引用のある送信には付きません。古い backend では通常の送信になります。
 
 ## 通常送信・ORRERY Mail との違い
 
