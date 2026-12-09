@@ -212,6 +212,11 @@ def test_keys_wait_until_the_live_preview_replaces_scrollback():
           assert.deepEqual(tab.terminalKeys, ['enter']);
           held('y');
           assert.deepEqual(tab.terminalKeys, ['enter', 'y']);
+          // The wheel or scrollbar returns to the live view without any key.
+          tab.history = {snapshot: 'history', returning: true};
+          await pollRemoteTerminal(tab);
+          held('Enter');
+          assert.deepEqual(tab.terminalKeys, ['enter', 'y']);
         })().catch(error => { console.error(error); process.exitCode = 1; });
     """
     result = subprocess.run([node, "-e", script, cockpit], capture_output=True, text=True, timeout=5)

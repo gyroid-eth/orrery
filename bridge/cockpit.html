@@ -12429,6 +12429,8 @@ async function pollRemoteTerminal(tab){
       const emptyTail=text.indexOf('\n',text.trimEnd().length);
       if(emptyTail!==-1)text=text.slice(0,emptyTail);
       const nearEnd=Boolean(tab.history)||tab.terminalPre.scrollHeight-tab.terminalPre.scrollTop-tab.terminalPre.clientHeight<32;
+      // However the view came back (key, wheel or scrollbar), a held key stops here.
+      if(tab.history)tab.awaitFreshKey=true;
       tab.history=null;tab.historyWanted=false;
       if(tab.terminalPre.textContent!==text)tab.terminalPre.textContent=text;
       if(nearEnd)tab.terminalPre.scrollTop=tab.terminalPre.scrollHeight;
@@ -12470,7 +12472,6 @@ function handleRemoteTerminalKey(tab,event){
   if(!key)return;
   event.preventDefault();event.stopPropagation();
   if(tab.history){
-    tab.awaitFreshKey=true;
     leaveRemoteHistory(tab);
     return;
   }
