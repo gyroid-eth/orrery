@@ -2045,6 +2045,7 @@
 <link rel="stylesheet" href="theme_light.css">
 <link rel="stylesheet" href="button_language.css">
 <link rel="stylesheet" href="cockpit_tour.css">
+<link rel="stylesheet" href="machine_resources.css">
 </head>
 <body>
 <!-- The goo filter: one SVG filter shared by every droplet. -->
@@ -2081,6 +2082,10 @@
         </span>
       </div>
       <div class="topstat link" id="linkStat" title="connecting" hidden><span class="dot connecting" id="linkDot"></span><span id="linkText">connecting</span></div>
+      <button class="oc-btn oc-btn--quiet oc-btn--m machine-resources-trigger" id="machineResourcesBtn"
+              type="button" popovertarget="machineResourcesPopover" aria-haspopup="dialog" aria-expanded="false"
+              aria-label="Machine resources and agent browsers" title="Machine resources and agent browsers"
+              data-icon="gauge" hidden></button>
     </div>
     <button class="oc-btn oc-btn--quiet oc-btn--auto usage-pill" id="usageBtn" type="button"
             popovertarget="usagePopover" aria-haspopup="dialog"
@@ -2535,6 +2540,12 @@
             popovertargetaction="hide" aria-label="Close usage" title="Close usage" data-icon="close"></button>
   </div>
   <div class="up-body" id="usageDials"></div>
+</section>
+
+<section class="machine-resources-popover" id="machineResourcesPopover" popover="auto"
+         role="dialog" aria-label="Machine resources and agent browsers" tabindex="-1">
+  <div id="machineResourcesReading"><p class="machine-resources-note">Loading machine resources…</p></div>
+  <p class="machine-resources-note" id="machineResourcesStatus" role="status" hidden></p>
 </section>
 
 <div class="overlay" id="paletteOverlay" role="dialog" aria-modal="true"
@@ -17426,6 +17437,7 @@ const openMailFilePreview=(()=>{
 <script src="tooltip.js"></script>
 <script src="settings_rail.js"></script>
 <script src="context_rotation.js"></script>
+<script src="machine_resources.js"></script>
 <script>
 /* The Reader loads its view and starts history reads only when enabled. */
 const conversationView=(()=>{
