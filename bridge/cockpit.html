@@ -199,6 +199,7 @@
   .topgap{flex:1}
   .header-status,.header-actions{display:flex;align-items:center;gap:14px;min-width:0}
   .header-actions{gap:4px}
+  .header-usage{display:flex;align-items:center;gap:4px;min-width:0}
   .topstat{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--ink-dim);white-space:nowrap;font-variant-numeric:tabular-nums}
   .topstat .num{color:var(--ink);font-weight:600}
   .topstat .of{color:var(--ink-faint);margin:0 -3px}
@@ -1832,8 +1833,9 @@
     .cockpit-header .clock{grid-row:1;grid-column:10/-1;justify-self:end}
     .header-status{grid-column:1/5;grid-row:2;flex-wrap:wrap;gap:3px 5px}
     .crew{gap:5px}
-    .usage-pill{grid-column:5/-1;grid-row:2;justify-self:end;max-width:100%;min-height:32px;flex-wrap:wrap;gap:2px 7px;padding:0}
-    .usage-pill .up-mark{width:24px;height:24px}
+    .header-usage{grid-column:5/-1;grid-row:2;justify-self:end;max-width:100%}
+    .usage-pill{max-width:100%;min-height:32px;flex-wrap:wrap;gap:2px 7px;padding:0}
+    .header-usage .up-mark{width:24px;height:24px}
     .settings-popover,.usage-popover{inset-block-start:84px;max-height:calc(100vh - 102px)}
   }
   @media(max-width:680px){
@@ -1855,7 +1857,7 @@
     .header-actions .oc-btn{--oc-size:24px;--oc-icon:14px;--oc-radius:6px}
     .usage-pill{gap:2px 5px}
     .usage-pill .up-p{gap:3px}
-    .usage-pill .up-mark{width:20px;height:20px}
+    .header-usage .up-mark{width:20px;height:20px}
     .usage-pill .up-p b{font-size:12px}
   }
   /* Same bottom-right seat geometry as the telemetry provider badge,
@@ -1897,18 +1899,20 @@
   #orrery.miniorrery.telemetry-physics .node :is(.node-halo,.portrait-shade,.telemetry-hit){stroke:none}
   .peer-clouds-layer{pointer-events:none}
   .peer-cloud{transition:opacity .18s ease}
-  .peer-cloud.tone-local{--cloud-rgb:242,182,90;--cloud-ink:#f2b65a}
-  .peer-cloud.tone-peer-a{--cloud-rgb:104,182,214;--cloud-ink:#68b6d6}
-  .peer-cloud.tone-peer-b{--cloud-rgb:174,146,224;--cloud-ink:#ae92e0}
-  .peer-cloud.tone-peer-c{--cloud-rgb:218,134,168;--cloud-ink:#da86a8}
+  :is(.peer-cloud,.machine-resources-machine).tone-local{--cloud-rgb:242,182,90;--cloud-ink:#f2b65a}
+  :is(.peer-cloud,.machine-resources-machine).tone-peer-a{--cloud-rgb:104,182,214;--cloud-ink:#68b6d6}
+  :is(.peer-cloud,.machine-resources-machine).tone-peer-b{--cloud-rgb:174,146,224;--cloud-ink:#ae92e0}
+  :is(.peer-cloud,.machine-resources-machine).tone-peer-c{--cloud-rgb:218,134,168;--cloud-ink:#da86a8}
+  .machine-resources-machine.tone-peer-d{--cloud-ink:#e87f9a}
   .peer-cloud-veil{opacity:.85}
   .peer-cloud-core{opacity:.92}
   .peer-cloud-pill{fill:rgba(15,18,24,.84);stroke:rgba(var(--cloud-rgb),.42);stroke-width:1}
   .peer-cloud-text{font:600 9px var(--mono);letter-spacing:.04em;fill:var(--cloud-ink)}
-  html[data-color-theme="light"] .peer-cloud.tone-local{--cloud-ink:#8a5608}
-  html[data-color-theme="light"] .peer-cloud.tone-peer-a{--cloud-ink:#1b6582}
-  html[data-color-theme="light"] .peer-cloud.tone-peer-b{--cloud-ink:#5a3c96}
-  html[data-color-theme="light"] .peer-cloud.tone-peer-c{--cloud-ink:#91325a}
+  html[data-color-theme="light"] :is(.peer-cloud,.machine-resources-machine).tone-local{--cloud-ink:#8a5608}
+  html[data-color-theme="light"] :is(.peer-cloud,.machine-resources-machine).tone-peer-a{--cloud-ink:#1b6582}
+  html[data-color-theme="light"] :is(.peer-cloud,.machine-resources-machine).tone-peer-b{--cloud-ink:#5a3c96}
+  html[data-color-theme="light"] :is(.peer-cloud,.machine-resources-machine).tone-peer-c{--cloud-ink:#91325a}
+  html[data-color-theme="light"] .machine-resources-machine.tone-peer-d{--cloud-ink:#9e2c4e}
   html[data-color-theme="light"] .peer-cloud-veil{opacity:.95}
   html[data-color-theme="light"] .peer-cloud-core{opacity:1}
   html[data-color-theme="light"] .peer-cloud-pill{fill:rgba(252,250,245,.92);stroke:rgba(var(--cloud-rgb),.74);stroke-width:1.1}
@@ -2082,16 +2086,25 @@
         </span>
       </div>
       <div class="topstat link" id="linkStat" title="connecting" hidden><span class="dot connecting" id="linkDot"></span><span id="linkText">connecting</span></div>
-      <button class="oc-btn oc-btn--quiet oc-btn--m machine-resources-trigger" id="machineResourcesBtn"
+    </div>
+    <div class="header-usage">
+      <button class="oc-btn oc-btn--quiet oc-btn--auto machine-resources-trigger" id="machineResourcesBtn"
               type="button" popovertarget="machineResourcesPopover" aria-haspopup="dialog" aria-expanded="false"
               aria-label="Machine resources and agent browsers" title="Machine resources and agent browsers"
-              data-icon="gauge" hidden></button>
+              hidden>
+        <span class="up-mark" data-icon="gauge" aria-hidden="true">
+          <svg class="up-meter" viewBox="0 0 28 28">
+            <circle class="up-meter-track" cx="14" cy="14" r="11.5"/>
+            <circle class="up-meter-fill" cx="14" cy="14" r="11.5" pathLength="100" transform="rotate(-90 14 14)"/>
+          </svg>
+        </span>
+      </button>
+      <button class="oc-btn oc-btn--quiet oc-btn--auto usage-pill" id="usageBtn" type="button"
+              popovertarget="usagePopover" aria-haspopup="dialog"
+              aria-label="Usage left" title="Usage left" data-tip="Usage left">
+        <svg class="header-icon usage-fallback" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.2 14.4a7 7 0 1 1 11.6 0M10 10l2.6-2.8"/><circle cx="10" cy="10" r="1"/></svg>
+      </button>
     </div>
-    <button class="oc-btn oc-btn--quiet oc-btn--auto usage-pill" id="usageBtn" type="button"
-            popovertarget="usagePopover" aria-haspopup="dialog"
-            aria-label="Usage left" title="Usage left" data-tip="Usage left">
-      <svg class="header-icon usage-fallback" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.2 14.4a7 7 0 1 1 11.6 0M10 10l2.6-2.8"/><circle cx="10" cy="10" r="1"/></svg>
-    </button>
     <div class="clock" id="clock">––:––:––</div>
     <div class="header-actions" role="group" aria-label="Cockpit views and settings">
       <span class="oc-tray oc-tray--m" data-tray-select="independent">
@@ -2342,6 +2355,12 @@
     </section>
     <section data-settings-block="appearance" data-settings-label="Appearance" aria-labelledby="colorThemeTitle">
       <div class="settings-section-title" id="colorThemeTitle">Appearance</div>
+      <div class="settings-row">
+        <label class="settings-toggle-row" for="machineResourcesEnabled">
+          <span class="settings-row-name">Machine resources indicator</span>
+          <span class="settings-switch"><input id="machineResourcesEnabled" type="checkbox" checked></span>
+        </label>
+      </div>
       <div class="settings-row">
         <label class="settings-toggle-row" for="conversationEnabled">
           <span class="settings-toggle-copy">

@@ -325,6 +325,7 @@ PEER_RELAY_TIMEOUT_SECONDS = 35
 PEER_RELAY_SPAWN_TIMEOUT_SECONDS = 100
 PEER_RELAY_GET_TAILS = frozenset({
     "api/edge-messages",
+    "api/machine-resources",
     "view/history",
     "view/conversation",
     "view/conversation/preview",
@@ -342,6 +343,7 @@ PEER_RELAY_GET_TAILS = frozenset({
 })
 PEER_RELAY_POST_TAILS = frozenset({
     "api/agent-role",
+    "api/machine-resources/browsers/close",
     "view/conversation/document",
     "view/terminal/capability",
     "view/terminal/targets",
@@ -363,7 +365,9 @@ PEER_RELAY_POST_TAILS = frozenset({
 
 
 def peer_relay_timeout(method: str, tail: str) -> int:
-    """Only a spawn POST gets the launch-length wait."""
+    """Keep resource reads within the cockpit's polling window."""
+    if method in {"GET", "HEAD"} and tail == "api/machine-resources":
+        return 5
     return (
         PEER_RELAY_SPAWN_TIMEOUT_SECONDS
         if method == "POST" and tail == "view/spawn"

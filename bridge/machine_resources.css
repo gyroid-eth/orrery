@@ -1,17 +1,18 @@
 .machine-resources-trigger {
   flex: none;
-  border-color: var(--hair);
-}
-.machine-resources-trigger[data-reading="normal"] {
-  color: var(--ln-local);
+  padding: 0 4px;
+  --oc-icon: 14px;
+  --usage-accent: var(--ln-local);
 }
 .machine-resources-trigger[data-reading="saturated"] {
-  color: var(--theme-status-alert, #d2685e);
-  border-color: currentColor;
-  background: color-mix(in srgb, currentColor 10%, transparent);
+  --usage-accent: var(--theme-status-alert, #d2685e);
+  color: var(--usage-accent);
 }
 .machine-resources-trigger[aria-expanded="true"] {
-  background: rgb(var(--theme-ink-rgb) / .067);
+  background: var(--oc-hover);
+}
+.machine-resources-trigger .up-mark {
+  flex: none;
 }
 
 .machine-resources-popover {
@@ -38,20 +39,46 @@
 html[data-color-theme="light"] .machine-resources-popover {
   box-shadow: 0 18px 48px -20px rgb(60 48 30 / .35);
 }
-.machine-resources-pressure {
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--hair);
+.machine-resources-machine + .machine-resources-machine {
+  border-top: 1px solid var(--hair);
 }
-.machine-resources-pressure h2 {
+.machine-resources-machine h2 {
   display: flex;
-  justify-content: space-between;
+  align-items: center;
   gap: 8px;
-  margin: 0 0 8px;
+  margin: 0;
+  padding: 10px 16px;
   color: var(--ink);
   font-size: 12px;
   font-weight: 600;
 }
-.machine-resources-pressure h2 span,
+.machine-resources-machine h2::before {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--cloud-ink, var(--ink-dim));
+}
+.machine-resources-machine h2 strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: inherit;
+}
+.machine-resources-machine h2 span {
+  margin-left: auto;
+  color: var(--ink-dim);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.machine-resources-pressure {
+  padding: 0 16px 12px;
+  border-bottom: 1px solid var(--hair);
+}
+.machine-resources-machine h2 span[data-saturated],
 .machine-resources-note[data-error] {
   color: var(--theme-status-alert, #d2685e);
 }
