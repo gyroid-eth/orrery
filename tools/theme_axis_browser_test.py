@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import base64
 import contextlib
-import glob
 import json
 import os
 import random
@@ -26,6 +25,11 @@ import urllib.request
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+if __package__:
+    from .browser_startup import chrome_command, find_chrome
+else:
+    from browser_startup import chrome_command, find_chrome
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -143,23 +147,6 @@ class _WebSocket:
             raise
 
 
-def find_chrome() -> str | None:
-    configured = os.environ.get("ORRERY_CHROME")
-    if configured:
-        return configured
-    candidates = [
-        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-        shutil.which("chromium"),
-        shutil.which("chromium-browser"),
-        shutil.which("google-chrome"),
-    ]
-    candidates.extend(sorted(glob.glob(
-        str(Path.home() / "Library/Caches/ms-playwright/chromium_headless_shell-*/"
-            "chrome-headless-shell-*/chrome-headless-shell")
-    ), reverse=True))
-    return next((str(candidate) for candidate in candidates if candidate and Path(candidate).is_file()), None)
-
-
 def _free_port() -> int:
     with contextlib.closing(socket.socket()) as candidate:
         candidate.bind(("127.0.0.1", 0))
@@ -177,9 +164,8 @@ def _run_browser_fixture(fixture: Path, chrome: str | None = None) -> dict[str, 
     cdp_port = _free_port()
     profile = tempfile.mkdtemp(prefix="orrery-theme-cdp-")
     process = subprocess.Popen(
-        [executable, "--headless=new", "--use-mock-keychain", "--password-store=basic", "--no-sandbox", "--single-process", "--disable-gpu",
-         f"--remote-debugging-port={cdp_port}", "--window-size=1600,1000",
-         f"--user-data-dir={profile}", "about:blank"],
+        chrome_command(executable, profile, cdp_port, window_size="1600,1000",
+                       extra_flags=("--no-sandbox", "--single-process", "--disable-gpu")),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )

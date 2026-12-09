@@ -20,7 +20,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from test_peer_relay_cockpit import CHROMIUM, _free_port
 from test_prompt_submission_e2e import FixturePaneResolver, receive
-from tools.browser_startup import wait_for_page
+from tools.browser_startup import chrome_command, wait_for_page
 from tools.docs_media.browser import Camera, CDP
 import mobile_access
 import orrery_backend as backend
@@ -68,11 +68,10 @@ def exercise_browser(url, tmp_path, previous_html, busy):
     port = _free_port()
     log = tmp_path / 'chromium.log'
     with log.open('wb') as output:
-        proc = subprocess.Popen([
-            CHROMIUM, '--headless=new', '--no-sandbox', '--disable-background-networking',
-            '--disable-component-update', '--disable-gpu', '--password-store=basic',
-            f'--remote-debugging-port={port}', f'--user-data-dir={tmp_path / "browser"}', 'about:blank',
-        ], stdout=output, stderr=subprocess.STDOUT)
+        proc = subprocess.Popen(
+            chrome_command(CHROMIUM, tmp_path / "browser", port, window_size="1280,820"),
+            stdout=output, stderr=subprocess.STDOUT,
+        )
     page = None
     try:
         page = CDP(wait_for_page(proc, port, log)['webSocketDebuggerUrl'])

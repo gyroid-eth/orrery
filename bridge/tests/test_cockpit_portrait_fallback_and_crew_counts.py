@@ -13,7 +13,9 @@ import tempfile
 import threading
 import time
 import zlib
+from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -24,14 +26,9 @@ if str(BRIDGE) not in sys.path:
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
-from tools.browser_startup import chrome_page
+from tools.browser_startup import chrome_command, chrome_page, find_chrome
 
-CHROMIUM = (
-    os.environ.get("ORRERY_CHROME")
-    or shutil.which("chromium")
-    or shutil.which("chromium-browser")
-    or shutil.which("google-chrome")
-)
+CHROMIUM = find_chrome()
 
 
 def _tiny_png(rgba: tuple[int, int, int, int] = (90, 180, 220, 255)) -> bytes:
@@ -131,17 +128,8 @@ class _MiniCDP:
 
 @contextlib.contextmanager
 def _launch_chromium(user_dir: str, *, window_size="1280,860"):
-    command = [
-        CHROMIUM, "--headless=new", "--disable-gpu", "--no-sandbox",
-        "--remote-debugging-port=0", f"--user-data-dir={user_dir}",
-        f"--window-size={window_size}", "--use-mock-keychain", "--password-store=basic",
-        "--no-first-run", "--no-default-browser-check", "--disable-sync",
-        "--disable-background-networking", "--disable-component-update",
-        "--disable-default-apps", "--disable-extensions",
-    ]
-    if sys.platform.startswith("linux"):
-        command.append("--disable-dev-shm-usage")
-    with chrome_page([*command, "about:blank"], user_dir, 0) as page:
+    command = chrome_command(CHROMIUM, user_dir, 0, window_size=window_size)
+    with chrome_page(command, user_dir, 0) as page:
         cdp = _MiniCDP(page["webSocketDebuggerUrl"])
         try:
             cdp.call("Page.enable")
@@ -163,6 +151,48 @@ async def _fixture_websocket(request):
     return ws
 
 
+def _fixture_cockpit_app(
+    tmp_path, monkeypatch, dashboard_url, *, local_portrait_fn=None, mail_recent_fn=None,
+):
+    from aiohttp import ClientSession
+
+    # Backend import reads user config and captures paths in default arguments.
+    # Load a private module so these paths and caches belong to this test.
+    env = {
+        "HOME": str(tmp_path),
+        "AGENTSTACK_HOME": str(tmp_path / "agentstack"),
+        "AGENTSTACK_RUNTIME_MODE": "legacy",
+        "ORRERY_PREFS_PATH": str(tmp_path / "prefs.json"),
+        "ORRERY_MAIL_DB": str(tmp_path / "no-mail.sqlite3"),
+    }
+    spec = spec_from_file_location("_cockpit_fixture_backend", BRIDGE / "orrery_backend.py")
+    backend = module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, spec.name, backend)
+    with patch.dict(os.environ, env, clear=True):
+        spec.loader.exec_module(backend)
+        tmux = backend.LegacyTargetBoundary(str(tmp_path / "no-tmux"))
+
+    for name in ("HOME", "AGENTSTACK_HOME", "AGENTSTACK_RUNTIME_MODE"):
+        monkeypatch.setenv(name, env[name])
+    for name in ("ORRERY_MOBILE_HELPER", "ORRERY_PROTECTED_ROOTS_HELPER"):
+        monkeypatch.delenv(name, raising=False)
+
+    backend.DASHBOARD_URL = dashboard_url
+    backend.TELEMETRY_STATIC_TIMEOUT = 15.0
+    backend.websocket_handler = _fixture_websocket
+    backend.list_tmux_sessions = lambda _tmux: []
+    backend.pane_has_pending_user_question = lambda *_args: False
+    if mail_recent_fn is not None:
+        backend.serve_mail_recent = mail_recent_fn
+    if local_portrait_fn is not None:
+        backend.serve_portrait = local_portrait_fn
+
+    app = backend.create_app(tmux)
+    app.cleanup_ctx.clear()
+    session = app[backend.HTTP_SESSION_KEY] = ClientSession()
+    return app, session
+
+
 def _start_cockpit_servers(
     tmp_path: Path,
     monkeypatch,
@@ -176,8 +206,7 @@ def _start_cockpit_servers(
     local_portrait_fn=None,
     mail_recent_fn=None,
 ):
-    from aiohttp import ClientSession, web
-    import orrery_backend as ob
+    from aiohttp import web
 
     if network_node_js is None:
         network_node_js = (
@@ -267,40 +296,24 @@ def _start_cockpit_servers(
             await dash_site.start()
             dash_port = dash_site._server.sockets[0].getsockname()[1]
 
-            monkeypatch.setattr(ob, "DASHBOARD_URL", f"http://127.0.0.1:{dash_port}")
-            monkeypatch.setattr(ob, "TELEMETRY_STATIC_TIMEOUT", 15.0)
-            prefs_file = tmp_path / "prefs.json"
-            orig_read_prefs = ob.read_prefs
-            orig_write_prefs = ob.write_prefs
-            orig_prefs_response = ob.prefs_response
-            monkeypatch.setattr(ob, "PREFS_PATH", prefs_file)
-            monkeypatch.setattr(ob, "read_prefs", lambda _p=prefs_file: orig_read_prefs(prefs_file))
-            monkeypatch.setattr(ob, "write_prefs", lambda v: orig_write_prefs(v, prefs_file))
-            monkeypatch.setattr(ob, "prefs_response", lambda: orig_prefs_response(prefs_file))
-
-            if local_portrait_fn is not None:
-                monkeypatch.setattr(ob, "serve_portrait", local_portrait_fn)
-            if mail_recent_fn is not None:
-                monkeypatch.setattr(ob, "serve_mail_recent", mail_recent_fn)
-
-            monkeypatch.setattr(ob, "websocket_handler", _fixture_websocket)
-            backend_app = ob.create_app("tmux")
-            backend_app.cleanup_ctx.clear()
-            backend_app[ob.HTTP_SESSION_KEY] = ClientSession()
+            backend_app, session = _fixture_cockpit_app(
+                tmp_path, monkeypatch, f"http://127.0.0.1:{dash_port}",
+                local_portrait_fn=local_portrait_fn, mail_recent_fn=mail_recent_fn,
+            )
             backend_runner = web.AppRunner(backend_app, access_log=None)
             await backend_runner.setup()
             backend_site = web.TCPSite(backend_runner, "127.0.0.1", 0)
             await backend_site.start()
             loop_holder["backend_port"] = backend_site._server.sockets[0].getsockname()[1]
-            loop_holder["stop"] = (backend_app, backend_runner, dash_runner)
+            loop_holder["stop"] = (session, backend_runner, dash_runner)
             ready_event.set()
 
         loop.run_until_complete(start())
         try:
             loop.run_forever()
         finally:
-            backend_app, backend_runner, dash_runner = loop_holder["stop"]
-            loop.run_until_complete(backend_app[ob.HTTP_SESSION_KEY].close())
+            session, backend_runner, dash_runner = loop_holder["stop"]
+            loop.run_until_complete(session.close())
             loop.run_until_complete(backend_runner.cleanup())
             loop.run_until_complete(dash_runner.cleanup())
             loop.close()
@@ -421,7 +434,7 @@ def test_remote_portrait_fallback_chain_in_real_chromium(tmp_path, monkeypatch):
         return web.json_response(
             {"ok": False, "error": "portrait_unavailable"},
             status=404,
-            headers={"Cache-Control": "public, max-age=3600"},
+            headers={"Cache-Control": "public, max-age=3600" if name == "AgentGamma" else "no-store"},
         )
 
     async def local_portrait(request):
@@ -779,6 +792,7 @@ def test_peer_relay_portrait_failure_is_remembered_and_retried_offscreen(tmp_pat
         pytest.skip("real network_core.js with summarizeAgentCounts not available")
     png = _tiny_png((90, 190, 235, 255))
     relay_hits = {"plain": 0, "face": 0}
+    allow_recovery = asyncio.Event()
 
     local_agents = [
         {"name": "LocalLead", "running": True, "act_state": "work", "program": "codex-cli", "provider": "openai"},
@@ -811,7 +825,7 @@ def test_peer_relay_portrait_failure_is_remembered_and_retried_offscreen(tmp_pat
         if name == "RemotePlain":
             relay_hits["plain"] += 1
             if relay_hits["plain"] >= 3:
-                await asyncio.sleep(0.5)
+                await allow_recovery.wait()
                 return web.Response(body=png, content_type="image/png",
                                     headers={"Cache-Control": "no-store"})
             return web.json_response({"ok": False, "error": "portrait_unavailable"}, status=503,
@@ -840,6 +854,7 @@ def test_peer_relay_portrait_failure_is_remembered_and_retried_offscreen(tmp_pat
     with contextlib.ExitStack() as stack:
         stack.callback(shutil.rmtree, user_dir, ignore_errors=True)
         stack.callback(_stop_cockpit_servers, t, loop_holder)
+        stack.callback(loop_holder["loop"].call_soon_threadsafe, allow_recovery.set)
         cdp = stack.enter_context(_launch_chromium(user_dir))
         cdp.call("Page.addScriptToEvaluateOnNewDocument", source=_DATE_OFFSET_JS)
         cdp.call("Page.navigate", url=f"{base_url}/cockpit.html")
@@ -924,7 +939,7 @@ def test_peer_relay_portrait_failure_is_remembered_and_retried_offscreen(tmp_pat
         assert relay_hits["plain"] == plain_hits + 1, relay_hits
 
         cdp.eval("window.__dateOffset = 22 * 60 * 1000")
-        recovered = cdp.eval(
+        recovering = cdp.eval(
             """(async () => {
               const settle = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
               const svg = document.getElementById('orrery');
@@ -934,19 +949,24 @@ def test_peer_relay_portrait_failure_is_remembered_and_retried_offscreen(tmp_pat
               await settle();
               window.OC.setMiniView('telemetry');
               for (let i = 0; i < 20 && !svg.classList.contains('telemetry-physics'); i++) await settle();
-              const img = () => document.querySelector(
-                '#orrery .node[data-agent="RemotePlain"] image');
-              const immediate = href();
-              const used = img()?.getAttribute('data-portrait-fallback-used') || '';
-              const primary = img()?.getAttribute('data-portrait-primary') || '';
+              return href();
+            })()"""
+        )
+        assert recovering == plain_fallback, recovering
+        loop_holder["loop"].call_soon_threadsafe(allow_recovery.set)
+
+        recovered = cdp.eval(
+            """(async () => {
+              const settle = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+              const href = () => document.querySelector(
+                '#orrery .node[data-agent="RemotePlain"] image')?.getAttribute('href') || '';
               const deadline = Date.now() + 3000;
               while (Date.now() < deadline && !href().startsWith('/telemetry/peer-relay/')) await settle();
               window.__dateOffset = 0;
-              return { immediate, used, primary, final: href() };
+              return href();
             })()"""
         )
-        assert recovered["immediate"] == plain_fallback, recovered
-        assert recovered["final"] == "/telemetry/peer-relay/peer-box/view/portrait?name=RemotePlain", recovered
+        assert recovered == "/telemetry/peer-relay/peer-box/view/portrait?name=RemotePlain", recovered
         assert portrait_state()["face"] == face_relay
 
 
