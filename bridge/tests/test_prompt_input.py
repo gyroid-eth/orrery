@@ -845,6 +845,8 @@ async def test_receipt_is_bound_to_pane_session_and_bridge_incarnation(tmp_path,
     sent = []
 
     async def record(*args, **kwargs):
+        if 'valid' in kwargs:
+            assert kwargs.pop('valid')()
         sent.append((args, kwargs))
         return 'accepted'
 
@@ -885,11 +887,13 @@ async def test_refusal_reason_travels_with_the_receipt(tmp_path):
     async def reply(value):
         replies.append(value)
 
-    async def refuse(pane, text, *, diagnostics=None):
+    async def refuse(pane, text, *, diagnostics=None, valid=None):
+        assert valid()
         diagnostics['reason'] = 'input-not-found'
         return 'refused'
 
-    async def accept(pane, text, *, diagnostics=None):
+    async def accept(pane, text, *, diagnostics=None, valid=None):
+        assert valid()
         return 'accepted'
 
     manager = backend.SessionBridgeManager('tmux', history_dir=tmp_path)

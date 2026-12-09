@@ -2052,7 +2052,7 @@ class TmuxControlBridge:
             return self._incarnation == incarnation and (valid is None or valid())
 
         return await self._composer_effect(pane_id, text, proof=proof, diagnostics=diagnostics,
-                                           mode=mode, valid=current if mode is not None else None)
+                                           mode=mode, valid=current)
 
     async def interrupt(self, pane_id: str, *, proof=None) -> str:
         """Interrupt the current turn and check that its editor returns."""
@@ -2065,10 +2065,14 @@ class TmuxControlBridge:
 
         wrote = paste_acknowledged = enter_attempted = False
         before = last_view = None
+        last_input_state = None
 
         def outcome(status, reason):
             if diagnostics is not None:
                 diagnostics["reason"] = reason
+                if (status == 'refused' and last_input_state is not None
+                        and reason in ('editor-not-ready', 'editor-not-empty', 'editor-changed')):
+                    diagnostics['input_state'] = last_input_state
             if mobile_admission is not None and text is not None and wrote:
                 # After a paste, even a rejected Enter can leave an editable
                 # draft. Report that only when the same pane showed our text.
@@ -2099,6 +2103,9 @@ class TmuxControlBridge:
         escape = ['send-keys', '-t', pane_id, 'Escape']
         pending = None
         conditional_result = None
+
+        class EditorNotReady(RuntimeError):
+            pass
 
         class KeyNotSent(RuntimeError):
             pass
@@ -2199,8 +2206,8 @@ class TmuxControlBridge:
                     and view.editor == 'agy' and view.running and view.has_output_generation and not view.selected)
 
         async def capture_with_metadata(*, preserve_spaces=False):
-            nonlocal last_view
-            last_view = None
+            nonlocal last_view, last_input_state
+            last_view = last_input_state = None
             steer_options = {'steer': True} if steer or native else {}
             metadata = submission.metadata_command(pane_id, **steer_options)
             capture_args = submission.screen_command(pane_id)
@@ -2225,7 +2232,19 @@ class TmuxControlBridge:
                 if submission.needs_wrapped_editor(view, text):
                     view = await asyncio.to_thread(submission.confirm_wrapped_editor, view)
                 last_view = view
-                cursor = int(meta.lines[0].split('\t')[4])
+                fields = meta.lines[0].split('\t')
+                cursor = int(fields[4])
+                if view is not None:
+                    # Record only parser state, never prompt or screen contents.
+                    last_input_state = {
+                        'draft': 'unavailable' if view.draft is None else 'nonempty' if view.draft else 'empty',
+                        'editor': view.editor, 'waiting': view.waiting, 'selected': view.selected,
+                        'redrawing': view.redrawing, 'bracketed': view.bracketed,
+                        'cursor_row': cursor, 'screen_rows': len(screen.lines),
+                        'pane_in_mode': bool(int(fields[5])),
+                    }
+                    if len(fields) > 6 and fields[6].isdigit():
+                        last_input_state['cursor_column'] = int(fields[6])
                 lines = submission.agy_spinner_screen(exact.lines, screen.lines, cursor) if exact is not None else None
                 return view, meta.lines[0], current.revision, lines
             return None, None, None, None
@@ -2351,20 +2370,39 @@ class TmuxControlBridge:
             yield
 
         async def capture_draft(identity, *, admission_held=False):
-            view = await capture()
-            if view is None or view.identity != identity or not view.redrawing:
+            def blocked(view, metadata):
+                return (view.waiting or view.selected or view.mcp_preparing or view.bash_mode
+                        or view.scrolled or view.slash_view or view.draft_continues
+                        or view.bracketed is False or int(metadata.split('\t')[5]))
+
+            def settling(view, metadata):
+                return (view is not None and view.identity == identity and not blocked(view, metadata)
+                        and (view.redrawing or (mode is None and view.draft is None)))
+
+            async def read():
+                view, metadata, _, _ = await capture_with_metadata()
+                if view is not None and view.identity == identity and view.empty and blocked(view, metadata):
+                    reason = ('editor-shell-mode' if view.bash_mode else
+                              'antigravity-mcp-preparing' if view.mcp_preparing else 'editor-not-ready')
+                    raise EditorNotReady(reason)
+                return view, metadata
+
+            view, metadata = await read()
+            if not settling(view, metadata):
                 return view
+            # A partial redraw can hide the editor without setting redrawing.
+            # Retry reads only, before any paste, and stop at a known blocker.
             redraw_deadline = min(deadline, time.monotonic() + submission.REDRAW_GRACE)
-            while time.monotonic() < redraw_deadline:
+            while time.monotonic() + submission.POLL < redraw_deadline:
                 await asyncio.sleep(submission.POLL)
-                view = await capture()
-                if view is not None and view.identity != identity:
+                async with (contextlib.nullcontext() if admission_held else authorized()):
+                    view, metadata = await read()
+                if not settling(view, metadata):
+                    if view is None or view.identity != identity or not view.empty:
+                        return view
+                    async with (contextlib.nullcontext() if admission_held else authorized()):
+                        view, _ = await read()
                     return view
-                if view is not None and not view.redrawing:
-                    if not admission_held:
-                        async with authorized():
-                            return await capture()
-                    return await capture()
             return view
 
         async def promote_native(before, process):
@@ -2742,6 +2780,8 @@ class TmuxControlBridge:
                             return 'accepted'
                     await asyncio.sleep(submission.POLL)
                 return outcome('unknown', 'enter-unconfirmed')
+            except EditorNotReady as error:
+                return outcome('refused', str(error))
             except KeyNotSent as exc:
                 # The last observation may predate the change that withheld
                 # Enter. A stale frame can't prove the draft is still there.
