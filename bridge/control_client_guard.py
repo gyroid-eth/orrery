@@ -27,16 +27,26 @@ def main() -> int:
     signal.signal(signal.SIGTERM, terminate)
     signal.signal(signal.SIGINT, terminate)
     signal.signal(signal.SIGHUP, terminate)
+    signal.signal(signal.SIGCHLD, lambda *_: None)
+    wake_read, wake_write = os.pipe()
+    os.set_blocking(wake_write, False)
+    # The byte is only a wakeup. A full pipe already has a wakeup pending.
+    previous_wakeup = signal.set_wakeup_fd(wake_write, warn_on_full_buffer=False)
     client = None
     try:
         # A signal during Popen must not interrupt assignment of the child we
         # need to reap. The handler only sets a flag, including during cleanup.
         client = subprocess.Popen(sys.argv[2:], close_fds=True)
         while not stopping and client.poll() is None:
-            readable, _, _ = select.select([lifetime_fd], [], [], 0.2)
-            if readable and not os.read(lifetime_fd, 1):
+            readable, _, _ = select.select([lifetime_fd, wake_read], [], [])
+            if lifetime_fd in readable and not os.read(lifetime_fd, 1):
                 break
+            if wake_read in readable:
+                os.read(wake_read, 4096)
     finally:
+        signal.set_wakeup_fd(previous_wakeup)
+        os.close(wake_read)
+        os.close(wake_write)
         os.close(lifetime_fd)
         if client is not None and client.poll() is None:
             client.terminate()
