@@ -203,10 +203,15 @@ def test_keys_wait_until_the_live_preview_replaces_scrollback():
           assert.deepEqual(tab.terminalKeys, []);
           await pollRemoteTerminal(tab);
           assert.equal(tab.terminalPre.textContent, 'live screen');
-          handleRemoteTerminalKey(tab, {key: 'Enter', repeat: true, preventDefault() {}, stopPropagation() {}});
+          const held = key => handleRemoteTerminalKey(
+            tab, {key, repeat: true, preventDefault() {}, stopPropagation() {}});
+          held('Enter');
+          held('y');
           assert.deepEqual(tab.terminalKeys, []);
           enter();
           assert.deepEqual(tab.terminalKeys, ['enter']);
+          held('y');
+          assert.deepEqual(tab.terminalKeys, ['enter', 'y']);
         })().catch(error => { console.error(error); process.exitCode = 1; });
     """
     result = subprocess.run([node, "-e", script, cockpit], capture_output=True, text=True, timeout=5)

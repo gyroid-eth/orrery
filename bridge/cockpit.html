@@ -12470,11 +12470,13 @@ function handleRemoteTerminalKey(tab,event){
   if(!key)return;
   event.preventDefault();event.stopPropagation();
   if(tab.history){
+    tab.awaitFreshKey=true;
     leaveRemoteHistory(tab);
     return;
   }
-  // A held Enter must not carry on into a screen that has only just appeared.
-  if(event.repeat&&key==='enter')return;
+  // The key held to come back must not carry on into a screen only just shown.
+  if(event.repeat&&tab.awaitFreshKey)return;
+  tab.awaitFreshKey=false;
   queueRemoteTerminalKey(tab,key);
 }
 function queueRemoteTerminalKey(tab,key){
