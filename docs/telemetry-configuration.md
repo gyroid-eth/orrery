@@ -572,13 +572,15 @@ $AGENTSTACK_RUNTIME_DIR/annotations.json
 - installer を再実行した場合は payload copy より前に旧 store を runtime へ移します。移行後の旧 file 削除に失敗しても warning に留め、install と annotation は維持します
 - annotation は user state として通常の uninstall で保持され、`--purge-data` のときだけ runtime directory とともに削除されます
 
-role / emoji / group の入力上限と保持条件は次のとおりです。
+role / group / task の入力上限と保持条件は次のとおりです（前後の空白は除きます）。
 
 - role: 最大40文字
-- emoji: 最大8文字
 - group: 最大24文字
+- task: 最大200文字（表示だけの上書き。空にすると登録時の説明に戻り、Mail の登録は変えません）
 
-role / emoji / group のいずれかがあれば entry を保持します。3項目すべてが空のときだけ削除するため、group だけの annotation も保存されます。dashboard spawn は role / group を渡し、emoji は空にします。
+role / group / task のいずれかがあれば entry を保持します。3項目すべてが空のときだけ削除するため、group だけの annotation も保存されます。dashboard spawn は role / group を渡します。
+
+role の絵文字は廃止しました。`emoji` は古いクライアントとの互換のため受け付けますが、保存も表示もしません。保存済みの記録に残る `emoji` は読み取り時に無視し、その agent の annotation を次に書いたときに消します。移行の手順はありません。
 
 ## Security boundary
 

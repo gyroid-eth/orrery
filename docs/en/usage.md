@@ -139,7 +139,7 @@ See [Spotting agents that need you](#spotting-agents-that-need-you) for how this
 
 ### Copy a name
 
-Hovering over a tile shows a copy icon to the right of the agent name. Clicking it puts only the agent name (without emoji or role, the exact name that Mail and spawn use) on the clipboard, and `COPIED · <name>` appears at the bottom right. You can paste it directly into a Mail recipient or an instruction to another agent.
+Hovering over a tile shows a copy icon to the right of the agent name. Clicking it puts only the agent name (without the role, the exact name that Mail and spawn use) on the clipboard, and `COPIED · <name>` appears at the bottom right. You can paste it directly into a Mail recipient or an instruction to another agent.
 
 In a window where the clipboard cannot be used, or when the browser does not allow writing, `COPY FAILED · …` is shown. It is also shown as a failure when there is no response after 3 seconds. The icon is not shown during Select mode.
 

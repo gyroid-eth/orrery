@@ -537,13 +537,15 @@ An existing installation's `dashboard/annotations.json` is migrated automaticall
 - On reinstall, move the old store into runtime before copying payloads. Failure to remove the old file after migration is only a warning; installation and annotations are preserved
 - Annotations are user state, retained by a normal uninstall and removed with the runtime directory only by `--purge-data`
 
-Input limits and retention rules for role / emoji / group are:
+Input limits and retention rules for role / group / task are (leading and trailing spaces are trimmed):
 
 - role: at most 40 characters
-- emoji: at most 8 characters
 - group: at most 24 characters
+- task: at most 200 characters (a display-only override; clearing it restores the registered description, and Mail registration never changes)
 
-An entry is retained when any of role / emoji / group is present. It is removed only when all three are empty, so a group-only annotation is saved. Dashboard spawn passes role / group and leaves emoji empty.
+An entry is retained when any of role / group / task is present. It is removed only when all three are empty, so a group-only annotation is saved. Dashboard spawn passes role / group.
+
+Role emoji are no longer used. `emoji` is accepted for compatibility with older clients but is never stored or displayed. An `emoji` left in a saved record is ignored when read and dropped the next time that agent's annotation is written; there is no migration step.
 
 ## Security boundary
 
