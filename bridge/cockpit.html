@@ -8968,7 +8968,7 @@ rosterBulkReboot.addEventListener('click',runBulkReboot);
 
 const AGENT_DETAIL_HARNESSES=new Map([['claude','Claude Code'],['codex','Codex CLI'],['dsh','dsh'],['hermes','Hermes'],['antigravity','Antigravity']]);
 const AGENT_DETAIL_COMPUTER=new Map([['off','Off'],['view','View'],['control','Control']]);
-const AGENT_DETAIL_BROWSER=new Map([['off','Off'],['temporary','Temporary Chrome'],['personal','My Browser']]);
+const AGENT_DETAIL_BROWSER=new Map([['off','Off'],['temporary','Temporary Chrome'],['personal','My Browser'],['ego','ego lite']]);
 const AGENT_DETAIL_BROWSER_SHORT=new Map([['temporary','Temp']]);
 /* A refused permission change stays on the card until the next attempt. A
    working agent turns the restart down, and the toast alone disappears before
@@ -9045,21 +9045,24 @@ function agentPermissionBlockReason(a,api){
 function agentPermissionSetting(a,key,api){
   const control=api>=PERMISSION_CONTROLS_API?a.permission_controls?.[key]:null;
   const server=api>=PERMISSION_CONTROLS_API;
-  const value=control?control.value:a[key];
+  const value=control?.value===undefined?a[key]:control.value;
   const source=control?control.source:a[key+'_source'];
   const action=a.running===true?'restart':'resume';
-  const options=Array.isArray(control?.options)?control.options.filter(mode=>AGENT_DETAIL_BROWSER.has(mode)):[];
+  const computer=key==='computer_use';
+  const modes=computer?AGENT_DETAIL_COMPUTER:AGENT_DETAIL_BROWSER;
+  const options=Array.isArray(control?.options)?control.options.filter(mode=>modes.has(mode)):computer?[...modes.keys()]:[];
+  const mode=computer?null:control?.mode??a.browser_mode;
   const reason=server?
-    (control?.can_change===true&&control.action===action&&(key!=='browser_use'||options.length)
+    (control?.can_change===true&&control.action===action&&options.length
       ?'':control?.change_reason||'Permission information unavailable'):
     agentPermissionBlockReason(a,api)||(api>=52&&a.permission_source==='process'?'Observed process permissions':'');
   return {
-    value:key==='computer_use'?(AGENT_DETAIL_COMPUTER.has(value)?value:null):(typeof value==='boolean'?value:null),
+    value:computer?(modes.has(value)?value:null):(typeof value==='boolean'?value:null),
     observation: (control?control.observation_reason:a[key+'_reason'])||
       (source==='relay'?'Current screen relay':source==='launch'?'ORRERY launch selection':null),
     reason,
     action:reason?null:action,
-    mode:AGENT_DETAIL_BROWSER.has(control?.mode)?control.mode:control&&key==='browser_use'&&value===false?'off':null,
+    mode:computer?null:modes.has(mode)?mode:value===false?'off':null,
     options,
     unavailable:control?.unavailable,
   };
@@ -9079,7 +9082,7 @@ function agentDetailModel(a,homeDir,hiddenChildren=[],api=null,busy=false,pendin
     parent:a.parent_state==='child'?text(a.parent_agent):null,
     computer:setting('computer_use'),browser:setting('browser_use'),
     permissions:Boolean(a.harness_kind||a.lifecycle==='persistent'||a.surface==='codex-app'||permissionConversationOnly(a)||
-      a.computer_use||typeof a.browser_use==='boolean'||a.permission_controls),
+      a.computer_use||a.browser_mode||typeof a.browser_use==='boolean'||a.permission_controls),
     model:text(a.model_id),harness:AGENT_DETAIL_HARNESSES.get(a.harness_kind)??null,effort:text(a.effort),
     efforts:Array.isArray(a.efforts)&&a.efforts.length?a.efforts:null,
     effort_default:text(a.effort_default),effort_live:a.effort_live===true,
@@ -9124,23 +9127,25 @@ function agentDetailPermissions(detail,mini=false){
     `<span class="agent-detail-value">${mini?'':note(label)}<span>${value}</span>
       ${[...new Set([setting.observation,setting.reason])].filter(value=>!shared.includes(value)).map(note).join('')}</span>`,
     null,icon==='computer'?computerMark:browserMark);
-  const choices=(field,label,modes,current,available=null,unavailable=null)=>`<span class="agent-detail-modes">${current===null?`<span class="agent-detail-modes-unknown" aria-hidden="true">Unknown</span>`:''}${[...modes].map(([value,text])=>{
-    const disabled=(available&&!available.includes(value))||Boolean(unavailable?.[value]);
-    const title=esc(`${label}: ${text}${disabled?` (${unavailable?.[value]?.reason||'unavailable for this agent'})`:''}`);
+  const choices=(field,label,modes,current,available,unavailable,unselected='Unknown')=>`<span class="agent-detail-modes">${current===null?`<span class="agent-detail-modes-unknown" aria-hidden="true">${unselected}</span>`:''}${[...modes].map(([value,text])=>{
+    const blocked=unavailable?.[value];
+    const disabled=(available&&!available.includes(value))||Boolean(blocked);
+    const title=esc(`${label}: ${text}${disabled?` (${(typeof blocked==='string'?blocked:blocked?.reason)||'unavailable for this agent'})`:''}`);
     const compact=field==='browser'?(AGENT_DETAIL_BROWSER_SHORT.get(value)||text):text;
     return `<button type="button" data-${field}="${value}" aria-pressed="${value===current}"
       aria-label="${title}" title="${title}" ${disabled?'disabled ':''}
       ${value===current?'class="current"':''}>${compact}</button>`;
   }).join('')}</span>`;
   const browserTitle=esc(description('Browser use',browserValue,browser.observation));
+  const browserModes=[...AGENT_DETAIL_BROWSER].filter(([mode])=>mode!=='ego'||mode===browser.mode||browser.options.includes(mode));
   const switchState=browser.value===null?' unknown':browser.value?' on':'';
   const temporary=browser.unavailable?.temporary;
   return `<div class="agent-detail-permissions${readOnly?' agent-detail-observed':''}" role="group"
     aria-label="${readOnly?'Read-only permissions':'Permissions'}">
     ${computer.action?agentDetailItem('computer',description('Computer use',computerValue,computer.observation),
-      choices('computer','Computer use',AGENT_DETAIL_COMPUTER,computer.value,null,computer.unavailable),null,computerMark):mark('computer','Computer use',computerValue,computer)}
+      choices('computer','Computer use',AGENT_DETAIL_COMPUTER,computer.value,computer.options,computer.unavailable),null,computerMark):mark('computer','Computer use',computerValue,computer)}
     ${browser.action?(browser.options.length?agentDetailItem('browser',description('Browser use',browserValue,browser.observation),
-      choices('browser','Browser use',AGENT_DETAIL_BROWSER,browser.mode,browser.options,browser.unavailable),null,browserMark):`<div class="agent-detail-item" title="${browserTitle}">
+      choices('browser','Browser use',browserModes,browser.mode,browser.options,browser.unavailable,browserValue),null,browserMark):`<div class="agent-detail-item" title="${browserTitle}">
       ${browserMark}<button class="agent-detail-browser-toggle" type="button" data-browser
         ${browser.value===null?'':`role="switch" aria-checked="${browser.value}"`}
         aria-label="${browser.value===null||browser.observation?browserTitle:'Browser use'}" title="${browserTitle}">
@@ -9792,15 +9797,23 @@ agentDetail.addEventListener('click',event=>{
   permissionBrowser.required=!combined;
   for(const field of [permissionComputer,permissionBrowser])field.parentElement.querySelector('label').hidden=!combined;
   permissionComputer.options[0].textContent=combined?'No change':'Choose a level';
+  for(const option of [...permissionComputer.options].slice(1)){
+    option.disabled=!computerSetting.options.includes(option.value)||Boolean(computerSetting.unavailable?.[option.value]);
+  }
   permissionComputer.value=computer||(combined?computerSetting.value||'':'');
   const modes=(combined||key==='browser_use')&&browserSetting.options.length>0;
   if(!permissionBrowser.disabled){
-    const browserModes=combined?[...AGENT_DETAIL_BROWSER.keys()].filter(mode=>browserSetting.options.includes(mode)||mode===browserSetting.mode):
-      browserSetting.options.filter(mode=>mode!==browserSetting.mode);
+    const available=browserSetting.options.filter(mode=>!browserSetting.unavailable?.[mode]);
+    const browserModes=combined?[...AGENT_DETAIL_BROWSER.keys()].filter(mode=>available.includes(mode)||mode===browserSetting.mode):
+      available.filter(mode=>mode!==browserSetting.mode);
     const options=modes?browserModes.map(mode=>[mode,AGENT_DETAIL_BROWSER.get(mode)]):
       [['off','Off'],['on','On']];
     permissionBrowser.replaceChildren(new Option(combined?'No change':'Choose a setting',''),
       ...options.map(([value,label])=>new Option(label,value)));
+    if(modes&&combined&&!available.includes(browserSetting.mode)){
+      const current=[...permissionBrowser.options].find(option=>option.value===browserSetting.mode);
+      if(current)current.disabled=true;
+    }
     permissionBrowser.value=modes?(browserMode||(combined?browserSetting.mode||'':'')):
       typeof setting.value==='boolean'?(setting.value?'off':'on'):'';
   }
@@ -13307,7 +13320,7 @@ spawnFileIo.onclick=()=>spawnFileIo.setAttribute('aria-checked',String(spawnFile
 const spawnComputerMenu=document.getElementById('spawnComputerMenu');
 const spawnBrowserMenu=document.getElementById('spawnBrowserMenu');
 const spawnComputerLabels={off:'Off',view:'View',control:'Control'};
-const spawnBrowserLabels={off:'Off',temporary:'Temporary Chrome',personal:'My Browser',ego:'ego lite'};
+const spawnBrowserLabels=Object.fromEntries(AGENT_DETAIL_BROWSER);
 const cockpitBrowserNames=Object.freeze({chrome:'Google Chrome',brave:'Brave Browser',edge:'Microsoft Edge'});
 function isCockpitBrowserId(id){
   return typeof id==='string'&&Object.hasOwn(cockpitBrowserNames,id);
@@ -13799,8 +13812,7 @@ function advertisedPersonalBrowser(catalog){
     const checks=personal?.id===selected?Object.entries(personal.status_by_harness||{}):[];
     const reasons=new Map();
     for(const [harness,check] of checks){
-      const label=AGENT_DETAIL_HARNESSES.get(harness==='claude-code'?'claude':harness);
-      if(!label)continue;
+      const label=AGENT_DETAIL_HARNESSES.get(harness==='claude-code'?'claude':harness)||SpawnPicker.harnessInfo(harness).label;
       const reason=personalBrowserReason(check)||(check?.state==='ready'
         ?'Ready for remote debugging.':'Browser readiness is unavailable.');
       if(!reasons.has(reason))reasons.set(reason,[]);
@@ -14136,7 +14148,7 @@ function paintSpawnBrowser(modes){
   if(!modes)return;
   const status=spawnPersonalBrowserStatus();
   if(!spawnBrowserChosen)spawnBrowserMode=defaultSpawnBrowserMode(modes,status);
-  if(!modes.includes(spawnBrowserMode))spawnBrowserMode='off';
+  if(!modes.includes(spawnBrowserMode))spawnBrowserMode=modes.includes('off')?'off':modes[0]??'off';
   spawnBrowserUse.dataset.browserMode=spawnBrowserMode;
   spawnBrowserUse.removeAttribute('role');spawnBrowserUse.removeAttribute('aria-checked');
   spawnBrowserUse.setAttribute('aria-controls',spawnBrowserMenu.id);
@@ -14150,7 +14162,7 @@ function paintSpawnBrowser(modes){
     'My Browser is unavailable for this launch.';
   const managed=spawnManagedBrowser();
   const personalLabel=managed?'My Browser · '+cockpitBrowserNames[managed.id]:'My Browser';
-  const title=spawnBrowserMode==='personal'?personalLabel:spawnBrowserLabels[spawnBrowserMode];
+  const title=!modes.length?'Unavailable':spawnBrowserMode==='personal'?personalLabel:spawnBrowserLabels[spawnBrowserMode];
   const statusHint=spawnBrowserMode==='personal'?personalBrowserReason(status):'';
   spawnBrowserUse.title='Browser: '+title+(statusHint?'. '+statusHint:modes.length<spawnBrowserChoices.length?'. '+limited:'');
   spawnBrowserUse.setAttribute('aria-label',spawnBrowserUse.title);
@@ -14159,7 +14171,7 @@ function paintSpawnBrowser(modes){
     button.disabled=mode==='personal'&&status?.unavailable===true;
     if(mode==='personal')button.textContent=personalLabel;
     button.title=mode==='personal'?personalBrowserReason(status):'';
-    button.setAttribute('aria-pressed',String(mode===spawnBrowserMode));
+    button.setAttribute('aria-pressed',String(!button.hidden&&mode===spawnBrowserMode));
   }
   if(!modes.length&&spawnBrowserMenu.matches(':popover-open'))spawnBrowserMenu.hidePopover();
   paintSpawnEgoAuth();
@@ -14229,9 +14241,9 @@ function renderSpawnTools(){
   const fileIoSupported=spawnCatalog?.api>=75&&spawnCatalog.supports_efficient_file_io===true;
   spawnFileIo.hidden=!fileIoSupported||!(standard||antigravity);
   spawnTools.hidden=spawnCatalog?.runtime_mode==='fresh'||
-    (!modes&&!(antigravity&&computerModes)&&!standard&&spawnFileIo.hidden);
-  spawnComputerUse.hidden=antigravity&&!computerModes;
-  spawnBrowserUse.hidden=antigravity&&!modes;
+    (!modes&&!computerModes&&!standard&&spawnFileIo.hidden);
+  spawnComputerUse.hidden=!standard&&!computerModes;
+  spawnBrowserUse.hidden=!standard&&!modes;
   const route=selProvider&&harness?JSON.stringify([selProvider,harness,managedScreen,relayed]):null;
   const changed=route!==spawnToolsRoute;
   if(changed){
@@ -14242,7 +14254,7 @@ function renderSpawnTools(){
     spawnComputerChosen=false;
     spawnBrowserChosen=false;
     spawnBrowserAuth='';spawnBrowserProfile='';
-    spawnBrowserMode=route&&!modes&&harness!=='dsh'&&harness!=='codex'&&!relayed?'personal':'off';
+    spawnBrowserMode=route&&!modes&&standard&&harness!=='dsh'&&harness!=='codex'&&!relayed?'personal':'off';
   }
   spawnToolsRoute=route;
   paintSpawnComputer(spawnTools.hidden?null:computerModes);
@@ -14283,7 +14295,7 @@ function spawnToolOptions(){
     ...(spawnBrowserMode==='ego'&&spawnBrowserAuth?{browser_auth:spawnBrowserAuth}:{}),
     ...(spawnBrowserMode==='ego'&&spawnBrowserAuth==='login'&&spawnLoginProfiles().length>=2&&spawnBrowserProfile
       ?{browser_profile:spawnBrowserProfile}:{})}};
-  const browser=spawnBrowserUse.getAttribute('aria-checked')==='true';
+  const browser=!spawnBrowserUse.hidden&&spawnBrowserUse.getAttribute('aria-checked')==='true';
   const supportsBrowserOff=spawnCatalog?.supports_browser_off===true;
   const mcp=[];
   if(computer&&!managedScreen)mcp.push('cua-driver');

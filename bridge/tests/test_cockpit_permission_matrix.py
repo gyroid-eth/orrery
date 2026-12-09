@@ -1,0 +1,281 @@
+"""Use the same roster and catalog inputs across the Cockpit permission surfaces."""
+
+from itertools import product
+import json
+from pathlib import Path
+import sys
+
+import pytest
+
+from test_cockpit_tour import tour_browser
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from session_actions import setting, valid_action
+
+
+# OpenCode Go is a provider with dsh and Hermes routes. The picker also accepts
+# harness IDs directly from the catalog, so exercise an additional OpenCode route.
+ROUTES = (
+    ("claude", "claude-code", "claude"),
+    ("codex", "codex-cli", "codex"),
+    ("gemini", "antigravity", "antigravity"),
+    ("deepseek", "dsh", "dsh"),
+    ("deepseek", "hermes", "hermes"),
+    ("opencode-go", "dsh", "dsh"),
+    ("opencode-go", "hermes", "hermes"),
+    ("local-fixture", "opencode", "opencode"),
+)
+BROWSER = {"off": "Off", "temporary": "Temporary Chrome", "personal": "My Browser", "ego": "ego lite"}
+COMPUTER = {"off": "Off", "view": "View", "control": "Control"}
+CAPABILITIES = {
+    "advertised": (list(BROWSER), list(COMPUTER)),
+    "limited": (["off", "temporary"], ["off", "view"]),
+    "observed": (list(BROWSER), list(COMPUTER)),
+}
+
+
+def matrix(harness, program):
+    browser_observations = [
+        (mode, value)
+        for mode in [*BROWSER, None]
+        for value in ([None, mode != "off"] if mode else [None, False, True])
+    ]
+    for capability, (mode, enabled), computer in product(
+        CAPABILITIES, browser_observations, [*COMPUTER, None]
+    ):
+        browsers, computers = CAPABILITIES[capability]
+        row = dict(
+            name="FixtureAgent", program=program, harness_kind=harness,
+            running=True, category="agent", act_state="wait",
+            browser_mode=mode, browser_use=enabled, computer_use=computer, permission_batch=True,
+        )
+        if capability != "observed":
+            browser = dict(value=enabled, can_change=True, action="restart", options=browsers)
+            screen = dict(can_change=True, action="restart", options=computers)
+            if capability == "advertised":
+                browser["mode"] = mode
+                screen["value"] = computer
+            else:
+                browser.update(options=[*browsers, "ego"], unavailable={"ego": {"reason": "Unavailable here"}})
+            row["permission_controls"] = dict(browser_use=browser, computer_use=screen)
+        yield dict(row=row, capability=capability, browsers=browsers, computers=computers)
+
+
+@pytest.fixture
+def permission_browser_data():
+    def response(payload):
+        return ("application/json", json.dumps(payload).encode())
+
+    public = {"id": "fixture-public", "name": "Fixture Public"}
+    statuses = {
+        harness: {"state": "approval", "reason": f"Fixture check for {harness}."}
+        for _, harness, _ in ROUTES
+    }
+    return {"oc-settings-peer-preview": "1"}, None, {
+        "/api/version": response({"api": 75}),
+        "/telemetry/browser-prefs": response({"personal_browser": "chrome", "public_profile": public}),
+        "/telemetry/spawn-catalog?refresh=1": response({
+            "browser": {"personal": {
+                "id": "chrome", "choices": [{"id": "chrome"}], "status_by_harness": statuses,
+            }},
+        }),
+        "/api/browser-profiles": response({"profiles": [public]}),
+    }
+
+
+MATRIX_SCRIPT = """(input => {
+  const [provider, harness, cases] = input;
+  permissionApi=75;permissionApiCheckedAt=performance.now();
+  const machines=[
+    {id:'local',name:'Studio',isLocal:true},
+    {id:'remote',name:'Remote',slug:'remote',isLocal:false,peer_id:'remote',
+      connection:{state:'connected'}}
+  ];
+  const peer = window.OrreryPeerFixture;
+  peer.setLiveOnly(true);
+  OrreryPeerAgents.setMachineOpen('remote',true);
+  const visible = choices => choices.filter(([, button]) => !button.hidden).map(([mode]) => mode);
+  const selected = (group, key) => [...group.querySelectorAll(`[data-${key}][aria-pressed="true"]`)].map(
+    button => button.dataset[key]);
+  const enabled = (group, key) => [...group.querySelectorAll(`[data-${key}]:not(:disabled)`)].map(
+    button => button.dataset[key]).filter(Boolean);
+  const permissions = () => Object.fromEntries(['browser', 'computer'].map(key => {
+    const label = key === 'browser' ? 'Browser use: ' : 'Computer use: ';
+    const group = agentDetail.querySelector(`.agent-detail-item[title^="${label}"]`);
+    const state = group?.querySelector('.current,.agent-detail-modes-unknown,.agent-detail-value > span');
+    return [key, {
+      title: group?.title.slice(label.length).split(' (')[0] ?? null,
+      text: state?.textContent ?? null,
+      selected: group ? selected(group, key) : [],
+      enabled: group ? enabled(group, key) : []
+    }];
+  }));
+  const selector = select => ({
+    value: select.value, label: select.selectedOptions[0]?.label ?? null,
+    enabled: [...select.options].filter(option=>option.value&&!option.disabled).map(option=>option.value)
+  });
+  const readDialog = () => {
+    const trigger = [...agentDetail.querySelectorAll('[data-computer]:not(:disabled)')]
+      .find(button=>button.getAttribute('aria-pressed')==='false');
+    trigger?.click();
+    if(!permissionConfirm.open)return null;
+    const result = {browser:selector(permissionBrowser), computer:selector(permissionComputer)};
+    permissionConfirm.querySelector('[value="cancel"]').click();
+    return result;
+  };
+  return cases.map(({row, browsers, computers}) => {
+    liveRosterAgents=[row];
+    renderRoster();
+    const tile = tiles.get(row.name);
+    tile.dispatchEvent(new FocusEvent('focusin'));
+    const local = permissions();
+    const dialog = readDialog();
+    const roster = tile.querySelector('.cname').textContent;
+    // Keep the identity stable through snapshots so permission-only updates
+    // exercise the same reconciliation as a real remote roster poll.
+    peer.setLiveSnapshot({machines, agents:[
+      {...row, name:'FixturePeer', mail_instance_id:'remote', agent_id:'2', isLocal:false}
+    ]});
+    const remote = rosterEl.querySelector('[data-peer-machine-id="remote"] .peer-agent');
+    remote?.dispatchEvent(new FocusEvent('focusin'));
+    const peerCard = remote ? permissions() : null;
+    const peerDialog = remote ? readDialog() : null;
+    const peerRow = remote?.querySelector('.cname')?.textContent ?? null;
+    hideAgentDetail(detailAnchor,true);
+    spawnCatalog={api:75,providers:[{id:provider,relayed:provider==='opencode-go'}],
+      browser_modes:{[spawnBrowserKeyFor(harness)]:browsers},
+      computer_modes:computers};
+    selProvider=provider;selHarness=harness;
+    renderSpawnTools();
+    spawnBrowserMode=row.browser_mode;
+    spawnBrowserChosen=row.browser_mode!==null;
+    spawnBrowserAuth='public';
+    spawnComputerMode=row.computer_use || 'off';
+    renderSpawnTools();
+    const tools=spawnToolOptions().tools;
+    const spawn={
+      browser:spawnBrowserUse.dataset.browserMode, computer:spawnComputerUse.dataset.computerMode,
+      browsers:visible(spawnBrowserChoices), computers:visible(spawnComputerChoices),
+      browserPayload:tools?.browser_mode ?? null, computerPayload:tools?.screen?.access ?? null,
+    };
+    return {local, dialog, roster, peerCard, peerDialog, peerRow, spawn};
+  });
+  function spawnBrowserKeyFor(harness){
+    return provider==='gemini'?'antigravity':SpawnPicker.harnessKey(harness);
+  }
+})"""
+
+SETTINGS_SCRIPT = """(async()=>{
+  const settings=document.getElementById('settingsPopover');
+  settings.dispatchEvent(new Event('oc:browser-settings-active'));
+  for(let attempt=0;attempt<100&&document.getElementById('browserEgoSettings').hidden;attempt++){
+    await new Promise(resolve=>setTimeout(resolve,20));
+  }
+  return {
+    personal:document.getElementById('personalBrowserSelect').value,
+    publicProfile:document.getElementById('browserPublicProfile').value,
+    ego:document.querySelector('#browserEgoSettings .settings-row-name').textContent,
+    readiness:document.getElementById('browserSettingsReadiness').textContent,
+  };
+})()"""
+
+PARTIAL_CATALOG_SCRIPT = """(()=>{
+  selProvider='local-fixture';selHarness='opencode';
+  spawnCatalog={providers:[{id:selProvider}],computer_modes:['off','view']};
+  renderSpawnTools();
+  spawnComputerMode='view';
+  renderSpawnTools();
+  const withoutBrowser={
+    computerVisible:!spawnTools.hidden&&!spawnComputerUse.hidden,
+    browserHidden:spawnBrowserUse.hidden,
+    tools:spawnToolOptions().tools,
+  };
+  spawnCatalog.browser_modes={opencode:[]};
+  renderSpawnTools();
+  const emptyBrowser={
+    label:spawnBrowserUse.getAttribute('aria-label'),
+    disabled:spawnBrowserUse.getAttribute('aria-disabled'),
+    selected:spawnBrowserChoices.some(([, button])=>button.getAttribute('aria-pressed')==='true'),
+  };
+  spawnCatalog.browser_modes.opencode=['ego'];
+  renderSpawnTools();
+  return {withoutBrowser, emptyBrowser, onlyEgo:spawnBrowserUse.dataset.browserMode};
+})()"""
+
+
+def sample_matrix(evaluate):
+    for provider, program, harness in ROUTES:
+        cases = list(matrix(harness, program))
+        results = evaluate(f"{MATRIX_SCRIPT}({json.dumps([provider, program, cases])})")
+        yield provider, program, list(zip(cases, results, strict=True))
+
+
+@pytest.mark.parametrize("tour_browser", ["permission_browser_data"], indirect=True)
+def test_cockpit_permission_matrix(tour_browser):
+    _, evaluate = tour_browser
+    evaluate("document.querySelectorAll('.flight-close').forEach(button=>button.click())")
+    settings = evaluate(SETTINGS_SCRIPT)
+    assert settings["personal"] == "chrome"
+    assert settings["publicProfile"] == "fixture-public"
+    assert settings["ego"] == "ego lite profiles"
+
+    for provider, program, cases in sample_matrix(evaluate):
+        assert f"Fixture check for {program}." in settings["readiness"]
+        for case, result in cases:
+            row = case["row"]
+            mode, enabled, computer = row["browser_mode"], row["browser_use"], row["computer_use"]
+            key = (provider, program, case["capability"], mode, enabled, computer)
+            browsers, computers = case["browsers"], case["computers"]
+            editable = case["capability"] != "observed"
+            browser_mode = mode or ("off" if enabled is False else None)
+            browser_title = BROWSER.get(browser_mode, "On" if enabled else "Unknown")
+            assert result["roster"] == "FixtureAgent" and result["peerRow"] == "FixturePeer", key
+            assert result["peerCard"] == result["local"], key
+            assert result["peerDialog"] == result["dialog"], key
+            assert result["local"] == {
+                "browser": {
+                    "title": browser_title,
+                    "text": "Temp" if editable and browser_mode == "temporary" else browser_title,
+                    "selected": [browser_mode] if editable and browser_mode else [],
+                    "enabled": browsers if editable else [],
+                },
+                "computer": {
+                    "title": COMPUTER.get(computer, "Unknown"),
+                    "text": COMPUTER.get(computer, "Unknown"),
+                    "selected": [computer] if editable and computer else [],
+                    "enabled": computers if editable else [],
+                },
+            }, key
+            if editable:
+                assert result["dialog"]["browser"] == {
+                    "value": browser_mode or "", "label": BROWSER.get(browser_mode, "No change"),
+                    "enabled": browsers,
+                }, key
+                assert result["dialog"]["computer"]["enabled"] == computers, key
+            else:
+                assert result["dialog"] is None, key
+            spawn_browser = mode if mode in browsers else "off" if mode else (
+                "personal" if "personal" in browsers and provider != "opencode-go" else "off"
+            )
+            spawn_computer = computer if computer in computers else "off"
+            assert result["spawn"] == {
+                "browser": spawn_browser, "computer": spawn_computer,
+                "browsers": browsers, "computers": computers, "browserPayload": spawn_browser,
+                "computerPayload": {"view": "read", "control": "operate"}.get(spawn_computer),
+            }, key
+            backend = setting(row, "browser_use")
+            assert backend["value"] == (browser_mode or ("on" if enabled else None)), key
+            if editable:
+                available = [item for item in backend["options"] if item not in backend["unavailable"]]
+                assert available == browsers, key
+                assert setting(row, "computer_use")["options"] == computers, key
+                assert all(valid_action("browser_mode", item) for item in available), key
+
+    partial = evaluate(PARTIAL_CATALOG_SCRIPT)
+    assert partial["withoutBrowser"] == {
+        "computerVisible": True, "browserHidden": True, "tools": {"screen": {"access": "read"}},
+    }
+    assert partial["emptyBrowser"]["label"].startswith("Browser: Unavailable")
+    assert partial["emptyBrowser"]["disabled"] == "true"
+    assert partial["emptyBrowser"]["selected"] is False
+    assert partial["onlyEgo"] == "ego"
