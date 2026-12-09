@@ -385,7 +385,7 @@ After writing the log, the agent passes its path to ORRERY Mail's `show_files`. 
 
 ### Hooks and reservation enforcement
 
-Claude Code hard-blocks `Edit` / `Write` through the `check-file-reservation.sh` PreToolUse hook. Codex has no equivalent hook, so the managed `~/.codex/AGENTS.md` instructs reserve / renew / release discipline. The registry is shared, so Claude and Codex reservations are mutually visible.
+Claude Code hard-blocks `Edit` / `Write` through the `check-file-reservation.sh` PreToolUse hook. For Codex, the managed `~/.codex/AGENTS.md` instructs reserve / renew / release discipline. Once the ORRERY Codex plugin's hooks are trusted in `/hooks`, PreToolUse hooks also check reservations before `apply_patch` and shell writes. The registry is shared, so Claude and Codex reservations are mutually visible.
 
 Writes through `Bash`, scripts, or other tools are not checked or automatically released by Claude's reservation hooks. Release the reserved files yourself immediately after writing: bound proxy `release_reservations`, raw/direct `release_file_reservations`.
 

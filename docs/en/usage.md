@@ -97,7 +97,7 @@ The roster fetches ORRERY Telemetry `/api/agents` every 3 seconds and shows runn
 
 How to read a tile (from the top):
 
-- The scientist portrait and name (on hover, a copy icon appears to the right of the name and a pin icon at the top right)
+- The scientist portrait and name (on hover, a copy icon appears to the right of the name and a pin icon at the top right). An agent without a portrait image shows the initials of the first two words of its name (CamelCase names are split into words)
 - The engine (`claude` / `codex` / `gemini`, etc.), `model · context window`, and role. When there is no role, the tail of the cwd that distinguishes it from other agents is shown
 - The `CTX` bar and %: the agent's **context usage**. The color changes above 65%
 - A state symbol and description: `◇` working, `⏎` waiting for approval, `?` waiting for an answer, `·` idle. The description is the task if it is specific, otherwise the pane title, otherwise `Needs description`. When the task changes, `updated Nm ago` is added
@@ -130,8 +130,12 @@ An agent whose work has stopped while it waits for an answer to a question (`?`)
 - Its tile is placed near the top of the roster (right after pinned agents)
 - `N need you` appears in the header. Click it to narrow the roster to just those agents, and click again to clear it (it clears automatically when no agent is waiting)
 - A `?` (question wait) or `!` (approval wait) is attached to the upper right of the node in the mini-orrery and the Planetarium
+- While Reader shows an approval or question card that still needs an answer, that agent counts toward need you. Once you answer and the card closes, the usual state returns
+- Agents waiting on another computer count toward need you too. That computer's heading shows its own `N need you`, and filtering opens its rows
 
 Click the tile to enter its terminal, read the question, and send your answer from the composer. Once you answer and the agent starts moving again, the blinking and `need you` disappear.
+
+A child whose last turn ended at the output limit or with an API error, and that has received no new instruction by Mail since, is `Stalled`. Mail the child sends does not count. Its portrait ring turns amber and its tile shows `STALLED`. Hover over `STALLED` to see the reason. The parent gets one Mail about it. `Stalled` does not count toward need you.
 
 ![Use need you to filter for agents awaiting input, read a question, and reply with 1](../images/cockpit_need_you.gif)
 
@@ -139,7 +143,7 @@ See [Spotting agents that need you](#spotting-agents-that-need-you) for how this
 
 ### Copy a name
 
-Hovering over a tile shows a copy icon to the right of the agent name. Clicking it puts only the agent name (without emoji or role, the exact name that Mail and spawn use) on the clipboard, and `COPIED · <name>` appears at the bottom right. You can paste it directly into a Mail recipient or an instruction to another agent.
+Hovering over a tile shows a copy icon to the right of the agent name. Clicking it puts only the agent name (without the role, the exact name that Mail and spawn use) on the clipboard, and `COPIED · <name>` appears at the bottom right. You can paste it directly into a Mail recipient or an instruction to another agent.
 
 In a window where the clipboard cannot be used, or when the browser does not allow writing, `COPY FAILED · …` is shown. It is also shown as a failure when there is no response after 3 seconds. The icon is not shown during Select mode.
 
@@ -168,6 +172,7 @@ In Settings, `Usage` lets you show or hide each provider, including Claude, Code
 - **Claude**: `5h` (the 5-hour quota), `7d` (the weekly quota), and per-model weekly quotas (such as `FABLE`; only when the server returns them)
 - **Codex**: `5h` and `7d`. Named additional quotas such as Spark are shown separately under `ADDITIONAL LIMIT` and are not used for the pill's value. When an additional quota has not been used at all, it is collapsed into one line: `untouched · 5h / 7d at 100% left`
 - **OpenCode Go**: reads three windows (5-hour, weekly, and monthly). The pill shows the percentage left in the window with the least remaining, and opening the pill or `Usage left` shows all three.
+- **Antigravity**: Gemini `5h` and `7d`
 - Number and ring colors: green above 50%, yellow at 50% or below, red at 20% or below
 - Under each dial is the time until reset (`in 2h 59m`, `in 3d`). To the right of the heading is the time of the earliest reset
 
@@ -178,7 +183,7 @@ In Settings, `Usage` lets you show or hide each provider, including Claude, Code
 - Antigravity: reuses the quotas ORRERY Telemetry reads by calling the unmodified `agy` headlessly; the cockpit does not make an additional provider request and OAuth tokens are not read.
 - The cockpit re-reads every minute (while the tab is visible), when the pill is opened, and when you return to the tab. The ORRERY backend caches the same values for 60 seconds. ORRERY Telemetry decides how often the provider is queried (about once every 10 minutes for Claude)
 
-**When stale or unavailable**: while fetching fails, the previous values are kept, the pill's numbers are dimmed, and `· stale` is added to the `Usage left` heading. The reason it cannot be read is shown to the right of the heading. A provider with no way to read usage is not listed at all.
+**When stale or unavailable**: while fetching fails, the previous values are kept, the pill's numbers are dimmed, and `· stale` is added to the `Usage left` heading. The reason it cannot be read is shown to the right of the heading. A provider with no way to read usage is not listed at all. Each window also separates a fresh value from a previous one. A previous value is dimmed, and hovering over it shows when it was observed. The pill prefers windows with fresh values and shows no number for a window whose value is unknown.
 
 | Display | Meaning |
 | --- | --- |
@@ -201,6 +206,8 @@ In Select mode you choose multiple eligible live agents, and ORRERY sends reques
 
 `Esc` leaves Select mode.
 
+Agents on another computer can be selected too. **Message** sends to that agent, and for **Exit** the other computer decides whether the agent may stop. **Reboot** works only on agents on this computer.
+
 This is a state-changing operation that asks the agent processes to exit. Unlike reading mail or applying a UI filter, re-check the targets before running it. It is unavailable when the ORRERY Telemetry dashboard is unreachable.
 
 ## Reader
@@ -219,7 +226,7 @@ The composer remains available in full-width view. Reading keys stay in the read
 
 Select text in a message to show **Reply with reference** and add the quote above the composer. **SEND** includes the original speaker, time, recorded event ID, and quote. **Remove reference** removes the quote and keeps your draft. In a file or image preview the same action refers to its name and author. The file itself stays where it is. If you switch agents or sessions, return to the original conversation or remove the reference before sending.
 
-When Reader recognizes active compaction in the current Codex terminal, it shows **Compacting context…** and the elapsed time reported by the terminal. The indicator remains visible while you read earlier messages and clears when compaction ends or the terminal disconnects. An unchanged snapshot preserves selected text and open details without rebuilding the message nodes.
+When Reader recognizes active compaction in the current Codex terminal, it shows **Compacting context…** and the elapsed time reported by the terminal. The indicator remains visible while you read earlier messages and clears when compaction ends or the terminal disconnects. When Claude Code moves the conversation to a new record, for example after a compact, Reader confirms it is the same conversation and keeps showing it (this needs the Telemetry update that follows the move). An unchanged snapshot preserves selected text and open details without rebuilding the message nodes.
 
 Reader always confirms the agent's record binding with the telemetry dashboard before it shows content. An answer without content (the record has not changed) is returned without a new confirmation for up to 30 s after the last one. At most four requests are held across the cockpit (up to four on one page); a pane beyond that polls every 4 s (network, reading and drawing time come on top). At the limit, a pane whose record has changed takes the slot of one that has held for 2 s or more with nothing new; that one goes back to polling every 4 s. For Hermes, a write by another session to the same state.db also counts as a change, so a pane with nothing new may take a slot (the pane that gave it up then polls every 4 s). While any user operation is in flight, no tab holds a request; holding resumes once all of them have ended. User operations are: opening a URL, revealing a file in Finder or Explorer, opening Ghostty, EXIT, spawn, revealing a recorded file, reading the clipboard files, a file preview, Reader’s Load earlier and Retry, and the NETWORK view’s actions (jump, kill, EXIT, annotate, spawn, reactivate). Hovering a terminal path (its existence check) is not one, nor is the NETWORK view’s automatic error report, nor is any GET not listed here, such as the spawn folder list, even when you started it. An operation counts as ended when its response headers arrive (holding may resume while a preview body is still downloading), and any operation, in this tab or another, stops counting after 90 s (the longest the dashboard allows a spawn); a tab opened later asks the others once for the operations already in flight; when the NETWORK view navigates away, its operations end there. Prompts are sent over the WebSocket and never compete with held requests for a connection. With dashboard API 36 or later it asks `/api/agents/<name>/history-binding` for that one agent; with an older dashboard, or when that route fails, it asks for the whole roster as before ([API](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.en.md)).
 
@@ -231,7 +238,7 @@ When records contain file references or edit-request diffs, the reader shows fil
 
 Select a message or tool text to search for it in the same pane's retained terminal text. The reader moves to the line only for a unique match; it shows a notice and stays put if there is no match, more than one match, or the search limit is reached. Text selection, copying, and file chips retain their own actions.
 
-Recorded ORRERY Mail notifications and send requests appear as cards with direction, correspondent, and subject. Select a card to expand the recorded body. A preview notification indicates that the rest is in Mail. The reader does not fetch bodies from the Mail server or mark messages read, and a send request does not confirm delivery.
+Recorded ORRERY Mail notifications and send requests appear as cards with direction, correspondent, and subject. Select a card to expand the recorded body. When a received notification holds only a preview, opening the card fetches the body from Mail once and shows all of it. This happens only when the id, sender, recipients, and subject match the notification, and the message is not marked read. Older notifications, or a body that cannot be fetched, stay as a preview that says the rest is in Mail. A send request does not confirm delivery.
 
 When history is unavailable, the panel shows a reason and next step. Shortly after launch or before the first message, wait and retry; for an old conversation or an unverified binding, open a newly launched child. If Codex recording was not observed, enable the ORRERY plugin, review its hooks in `/hooks`, and start a new process. For disabled recording or a write failure, check the provider's recording settings or storage permissions. The panel also identifies older dashboards, unsupported formats, and missing dsh dependencies.
 
@@ -241,7 +248,17 @@ Legacy mode reads Codex and, with Telemetry API 35 or later, bound Claude Code, 
 
 In the PC Reader, an `Approval needed` band appears directly above the composer. Click it or press Enter to open the complete request and choices. Focus moves to the choice that allows only this request; press Enter again to send it. Persistent permissions are never the default.
 
-Supported menus are the four-choice Codex MCP tool prompt, the three-choice Codex command outside the sandbox, and the four-choice Claude Read outside the working directories. Incomplete or other menus offer `Open terminal to review` for the same pane. If the screen changes before sending, no keys are sent and the band asks you to review again.
+Support by harness:
+
+| Harness | Answer with Reader buttons | Open the terminal to answer |
+| --- | --- | --- |
+| Claude Code | The four-choice Read outside the working directories | Screens that cannot be read in full, or other forms |
+| Codex | The four-choice MCP tool prompt, the three-choice command outside the sandbox | Same as above |
+| Hermes | Command approval (allow once or deny), only when the full request is readable | Approvals that cannot be read in full |
+| dsh | — | Command approval |
+| Antigravity | MCP tool approval (**Yes, allow tool call** or **No, deny tool call**) | Command approval, and the MCP choices that keep the answer for the conversation or in `settings.json` |
+
+Incomplete or other menus offer `Open terminal to review` for the same pane. If the screen changes before sending, no keys are sent and the band asks you to review again.
 
 `Response sent` means the keys were delivered, not that the requested operation succeeded. The response cannot be repeated while the prompt remains. An `Outcome unknown` is never retried automatically; check Terminal.
 
@@ -275,6 +292,8 @@ At startup, the backend connects one recorder connection for each live tmux sess
 
 While you are scrolled up reading past output, new output does not pull you back to the end. When the backend restarts, the cockpit reloads the page automatically (the composer draft is kept).
 
+A terminal of an agent on another computer (REMOTE) also takes input when you click it, including approval choices and `Ctrl-C`. While you watch it, the other computer's tmux window is resized to your frame. About 15 seconds after you stop watching, it returns to its own size. If a terminal on the other computer is using that window, the size is left alone. Full-screen apps such as Claude Code get the wheel and PageUp / PageDown directly; in a shell, scrolling up loads older lines. Resizing and scrollback need current versions of both ORRERY and Telemetry on the other computer.
+
 ### Optional Terminal on your phone
 
 The separate Telemetry mobile reader can show a short pane preview above a confirmed one-line input. **Settings → Phone** (**Phone access** and **Send from phone**) switches the reader and this adapter together ([settings](configuration.md#settings--phone)). Set by hand, the backend adapter is off by default. Set `enable_mobile_terminal` to JSON `true` in the [shared settings](configuration.md#enable-mobile-terminal-through-normal-startup), then explicitly restart the backend through its current launch procedure. Reusing an already running backend does not apply the setting. The reader also needs API 31, the matching `orrery-mobile-pane-v1` capability and its own opt-in. Restricting access to your operating devices is recommended; multiple personal phones and tablets are fine. The [Telemetry phone guide](mobile.md) separates agent and human steps.
@@ -300,7 +319,7 @@ On Windows (WSL2), URLs open in the Windows default browser and paths open in Ex
 
 ## Split
 
-Holding `Cmd` or `Ctrl` while choosing agents / sessions lets you show up to 12 sessions at the same time.
+Holding `Cmd` or `Ctrl` while choosing agents / sessions lets you show up to 12 sessions at the same time. Agents on another computer can be added the same way.
 
 - Layout presets depending on 2–4 items or 5 or more
 - row / column / wide / main-left / grid
@@ -467,7 +486,9 @@ For your first DeepSeek, dsh, or Hermes setup, follow the guide in the order bel
 3. Choose a `Harness` on the right. OpenCode Go, DeepSeek, and Local offer the dsh / Hermes entries in your catalog. Unavailable entries cannot be selected. They show a preparation or compatibility explanation, such as a missing runtime or key-store reader, with a setup-guide link.
 4. Check `Helper model` and `Effort` when shown, then set the launch directory and task below. See [Standard New Agent for OpenCode Go](configuration.md#standard-new-agent-for-opencode-go) and [for DeepSeek and Local](configuration.md#standard-new-agent-for-deepseek-and-local) for details.
 
-5. In macOS legacy mode, when the Telemetry API 53 or later catalog supplies `computer_modes`, choose **Off** (no screen tools), **View** (inspect), or **Control** (inspect and interact) under **Computer use** for Claude Code, Codex CLI, dsh, Hermes, or Antigravity CLI. Older catalogs can show a switch that uses the compatibility Cua Driver selection. **Browser** offers the available modes from Off, Temporary Chrome, and My Browser (Chrome, Brave, or Edge chosen in **Settings → Browser**). Older catalogs can show a single switch. Fresh mode hides these controls. See the [phone guide](mobile.md) for the separate mobile launch form.
+5. In macOS legacy mode, when the Telemetry API 53 or later catalog supplies `computer_modes`, choose **Off** (no screen tools), **View** (inspect), or **Control** (inspect and interact) under **Computer use** for Claude Code, Codex CLI, dsh, Hermes, or Antigravity CLI. Older catalogs can show a switch that uses the compatibility Cua Driver selection. **Browser** offers the available modes from Off, Temporary Chrome, My Browser (Chrome, Brave, or Edge chosen in **Settings → Browser**), and ego lite. With ego lite, then choose **No sign-in** (a public profile without logins) or **Sign in** (a login profile that acts as you). Only when there are two or more login profiles do you also pick one. When ego lite cannot be used, one line says why ([setup](computer-use.md#new-agent)). Older catalogs can show a single switch. Fresh mode hides these controls. See the [phone guide](mobile.md) for the separate mobile launch form.
+
+With two or more computers connected, you also choose the machine to launch on (**This machine** by default). On another machine, the model, effort, and folder choices come from that machine, and Computer use and Browser are hidden. After launch, the new agent on that machine opens. To connect machines, see [Peer Mail](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.en.md).
 
 The cockpit launches independent agents. Antigravity requires macOS and a Telemetry catalog that advertises standalone support (API 50 or later). Supported launches can use a folder outside Git. Use standalone Telemetry's NEW AGENT form to select a parent or Isolation. With an older Telemetry that does not support standalone Antigravity, use its delegated launch form. See Telemetry's [Computer use](computer-use.md) and [Antigravity](antigravity.md) guides for setup and compatibility.
 
@@ -480,6 +501,7 @@ Input fields:
 - Identity: Auto, or Scientist + Adjective
 - Model, Harness, and Helper model / reasoning effort when shown
 - Working directory
+- Machine to launch on, with two or more computers connected
 - Computer use and Browser when available
 - Task (required, up to 4000 characters)
 - Role
@@ -540,7 +562,7 @@ The mail UI is display-only. There are no reply / send operations. The DB is ope
 
 ## TELEMETRY
 
-Planetarium opens the ORRERY Telemetry dashboard as an iframe at `/network/?embed=1&view=net`. The ORRERY backend proxies the dashboard root, `/api/*`, `/assets/*`, and `/portrait` to the same origin. If ORRERY Telemetry does not answer, the screen says so; close and reopen it to load again.
+Planetarium opens the ORRERY Telemetry dashboard as an iframe at `/network/?embed=1&view=net`. The ORRERY backend proxies the dashboard root, `/api/*`, `/assets/*`, and `/portrait` to the same origin. If ORRERY Telemetry does not answer, the screen says so, and the next open loads it again. Once it has loaded, closing and reopening it does not reload the page; it resumes where you left it (time window and layout).
 
 Everything below is an actual screen of the ORRERY Telemetry dashboard embedded in ORRERY. It is not ORRERY's native roster / terminal / mail rail. `NETWORK` reads agent states and relationships as nodes and links.
 
@@ -625,6 +647,13 @@ Use **Text size** at the top of Settings to adjust Agents, Reader, Terminal, and
 Values are kept in the browser's `localStorage` and synchronized with the backend's `~/.orrery/prefs.json` about every 4 seconds. Reset restores only the Terminal font and auto-shrink; it is not an operation that clears all cockpit state.
 
 The color scheme (Dark / Light / System) is also under **Settings → Appearance** ([Color theme (light mode)](#color-theme-light-mode)).
+
+Settings also has these sections:
+
+- **Browser**: choose the browser for My Browser (Chrome, Brave, or Edge) and the ego lite profiles ([Computer use](computer-use.md#new-agent)).
+- **Protected folders**: check, add, and remove the folders that need reservations. Changes apply from the next tool call, without restarting agents ([File reservations](file-reservations.md)).
+- **Context rotation dry run** under **Orrery**: Off by default. For a managed child whose context use passes the threshold (80% by default, 70–95%), it shows a handoff snapshot. It only shows the snapshot; the child is not replaced ([details](DESIGN_context_rotation.md)).
+- **Connections**: write, as JSON, the effort levels each Local or OpenCode Go model accepts. Models that are not listed get no effort and show no slider.
 
 ## Color theme (light mode)
 

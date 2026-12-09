@@ -434,7 +434,7 @@ bash ~/orrery-telemetry/scripts/install-codex-app-integration.sh --project-key "
 codex
 ```
 
-When the hook review screen appears, trust the 6 AgentStack hooks (SessionStart, SubagentStart, UserPromptSubmit, PostToolUse, Stop, SubagentStop; all of them `run-hook.sh`). You do not need to trust other plugins' hooks here. Then type `/exit`.
+When the hook review screen appears, trust the 9 AgentStack hooks. Six are SessionStart, SubagentStart, UserPromptSubmit, PostToolUse, Stop, and SubagentStop (all of them `run-hook.sh`). Three are PreToolUse: `run-reservation-guard.sh` checks file reservations for `apply_patch`, `run-shell-reservation-guard.sh` checks them for shell writes, and `run-key-read-guard.sh` keeps the shell from reading model API keys. After a plugin update, review the changed hooks in `/hooks` and trust them again. You do not need to trust other plugins' hooks here. Then type `/exit`.
 
 **Check**: start a task in Codex Desktop and confirm it appears in ORRERY Telemetry / Mail (see [Codex App integration](codex-app.md) for verification steps and scope). To uninstall the plugin, run `~/orrery-telemetry/scripts/uninstall-codex-app-integration.sh`.
 

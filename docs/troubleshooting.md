@@ -22,6 +22,7 @@ tmux list-sessions
 | **ターミナル・WebSocket・表示** | [roster は見えるが terminal が開かない](#roster-は見えるが-terminal-が一切開かない) · [特定 tile だけ開かない](#特定の-roster-tile-だけ-terminal-が開かない) · [折り返し幅が変わる](#terminal-の折り返し幅が変わる) · [terminal が空 / xterm 不読込](#terminal-が空または-xterm-が読み込まれない) · [WebSocket が切断を繰り返す](#websocket-が切断を繰り返す) · [Split が tmux pane を増やさない](#split-が-tmux-pane-を増やさない) |
 | **操作・送信・外部アプリ** | [prompt が送信されない](#prompt-が送信されない) · [Ghostty が開かない](#ghostty-が開かない) · [履歴が残る／消えない](#履歴が残る消えない) |
 | **権限・ブラウザ・UI 状態** | [Computer use が選べない](#computer-use-unavailable) · [My Browser につながらない](#my-chrome-unavailable) · [mail が表示されない](#mail-が表示されない) · [NETWORK の `?` / `!` が見えない](#network-で介入待ちの----が見えない) · [cockpit の動きが出ない](#cockpit-の動きが出ない) |
+| **更新で直る症状** | [しばらく触らないと `Terminal connection timed out`・agent の端末から起動すると tmux が見えない・更新後に package が足りない](#更新で直る症状) |
 
 ---
 
@@ -178,6 +179,16 @@ export ORRERY_PROJECT_KEY=/absolute/path/to/your/project
 - schema error が `/telemetry/mail/recent` に出ていないか
 
 DB 不在や schema error は backend 全体を停止しません。mail route だけが `ok:false` を返します。
+
+## 更新で直る症状
+
+次の症状は、ORRERY を最新にすると直ります（[更新する](install.md#5-更新する)）。
+
+| 症状 | 原因 | 今の版の動き |
+| --- | --- | --- |
+| 画面を 30 秒以上触らないと、次の操作で `Terminal connection timed out` と出る | aiohttp 3.14.2・3.14.3 の不具合 | `bridge/requirements.txt` がこの 2 つの版を除きます。更新で Python の環境（venv）を入れ直します |
+| agent の端末から ORRERY を起動すると、terminal が開かない、または一覧が空になる | 起動元の端末から `TMUX` や `LC_ALL` を引き継ぎ、終了した tmux を見ていた | 起動時にこれらを外します。保存したインストール先と tmux の保存先はそのまま使います |
+| 更新のあと、新しく足された Python package が見つからない | 古い `scripts/update.sh` は venv を入れ直さなかった | `scripts/update.sh` は `bridge/requirements.txt` が変わっていれば venv を入れ直します |
 
 ## roster は見えるが terminal が一切開かない
 
