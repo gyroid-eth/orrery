@@ -135,7 +135,7 @@ header の `working` / `waiting` は稼働中 agent の数です。
 
 tile をクリックすればそのターミナルに入り、質問を読んで composer から答えを送れます。答えて agent が動き出すと、点滅と `need you` は消えます。
 
-最後の turn が出力の上限や API のエラーで終わり、そのあと Mail も送っていない子は `Stalled` です。肖像の輪が琥珀色になり、tile に `STALLED` と出ます。理由は `STALLED` に mouse を乗せると出ます。親には Mail で 1 回だけ知らせます。`Stalled` は need you に数えません。
+最後の turn が出力の上限や API のエラーで終わり、そのあと新しい指示の Mail を受け取っていない子は `Stalled` です。子が送った Mail は判定に使いません。肖像の輪が琥珀色になり、tile に `STALLED` と出ます。理由は `STALLED` に mouse を乗せると出ます。親には Mail で 1 回だけ知らせます。`Stalled` は need you に数えません。
 
 ![need you で人の入力を待つ agent に絞り、質問を開いて 1 と答える](images/cockpit_need_you.gif)
 

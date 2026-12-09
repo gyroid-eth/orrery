@@ -10,7 +10,7 @@
 
 ![The header lists how many agents need you, are working, or are waiting](../images/guides/agent-activity.png)
 
-**Working** counts agents doing work. **Waiting** counts agents ready for their next instruction. Select **need you** to filter for agents waiting for an answer or approval. Agents waiting on another computer count too, and that computer's heading shows its own count. A child stopped by an output limit or API error shows `STALLED` instead. It does not count toward **need you**, and its parent gets a Mail.
+**Working** counts agents doing work. **Waiting** counts agents ready for their next instruction. Select **need you** to filter for agents waiting for an answer or approval. Agents waiting on another computer count too, and that computer's heading shows its own count. A child stopped by an output limit or API error, with no new instruction received by Mail since, shows `STALLED` instead. It does not count toward **need you**, and its parent gets a Mail.
 
 ![Click 2 need you in the header to filter the roster to agents waiting for an answer or approval, check the ! and ? badges in Mini Graph, open one to reply, and watch the need you count drop by one](../images/guides/need-you.gif)
 

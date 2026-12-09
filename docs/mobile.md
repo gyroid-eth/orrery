@@ -196,7 +196,7 @@ Graphの左上に稼働中・待機中の数をアイコンで表示します。
 - 線の太さと矢印の大きさは選択期間のMail件数に対応します。件数は方向・To/Ccごとの**宛先行数**で、未読数や一意の送信数ではありません。親子の破線はMailとは別です。
 - 文脈残量弧とWorkingの動きはPCと共通です。文脈の取得時刻は不明なまま扱い、未知値には弧を描きません。アカウント利用枠はUnavailableで、更新要求もしません。
 - **Tune graph**の6設定とActivityの絞込は、このブラウザ内の表示調整だけです。会話の記録は下のpolicyの確認の後に、ターミナルの表示と送信はさらにその設定を有効にした場合だけ使えます。
-- **New agent**は **Send from phone** が有効なときにGraph上部から開けます。タスクを入力し、1行の操作欄からモデルと設定済みの作業フォルダを選びます。モデルの札を開き、プロバイダーのアイコンを選ぶと、その一覧でモデルを検索できます。Local のモデルには接続先が表示されます。モデルを選んだ後で、複数ある場合はハーネス、対応するEffortのスライダー、既存モードのRoleを指定できます。選んだEffortはモデルの札の目盛りに反映されます。既存モードでは、フォルダの隣の画面アイコンから Off、View、Control を選べます。View は画面の確認、Control は操作も許可します。Browser アイコンをタップすると Off、Temporary Chrome、My Browser から選べます。対応する場合の既定は My Browser です。Temporary Chrome は一時プロファイル、My Browser は PC の **Settings → Browser** で選んだ普段のブラウザー（Chrome・Brave・Edge）を使います。My Browser の初回接続でブラウザーに許可を求める画面が出たら、PC のブラウザー上で応答するまでブラウザ操作が待機します。**Review launch**で作業フォルダのパス、タスク、モデル、設定を確認してから起動します。起動に失敗すると次の操作が表示されます。結果が不明ならGraphで確認し、同じ起動を自動で繰り返しません。2 台以上をつないでいると、起動する機械（名前と色）も選べます。別の機械では、model・フォルダー・effort の候補をその機械から取り、起動後はその機械の会話や Terminal を開けます。作業フォルダーは、ルートを切り替えて子フォルダーをたどるか、名前で探せます。
+- **New agent**は **Send from phone** が有効なときにGraph上部から開けます。タスクを入力し、1行の操作欄からモデルと設定済みの作業フォルダを選びます。モデルの札を開き、プロバイダーのアイコンを選ぶと、その一覧でモデルを検索できます。Local のモデルには接続先が表示されます。モデルを選んだ後で、複数ある場合はハーネス、対応するEffortのスライダー、既存モードのRoleを指定できます。選んだEffortはモデルの札の目盛りに反映されます。既存モードでは、フォルダの隣の画面アイコンから Off、View、Control を選べます。View は画面の確認、Control は操作も許可します。Browser アイコンをタップすると Off、Temporary Chrome、My Browser、ego lite から選べます。対応する場合の既定は My Browser です。Temporary Chrome は一時プロファイル、My Browser は PC の **Settings → Browser** で選んだ普段のブラウザー（Chrome・Brave・Edge）を使います。ego lite では、続けて **No sign-in**（公開用 profile）か **Sign in**（ログイン用 profile）を選びます。ログイン用 profile が 2 つ以上あるときは、PC で選びます。My Browser の初回接続でブラウザーに許可を求める画面が出たら、PC のブラウザー上で応答するまでブラウザ操作が待機します。**Review launch**で作業フォルダのパス、タスク、モデル、設定を確認してから起動します。起動に失敗すると次の操作が表示されます。結果が不明ならGraphで確認し、同じ起動を自動で繰り返しません。2 台以上をつないでいると、起動する機械（名前と色）も選べます。別の機械では、model・フォルダー・effort の候補をその機械から取り、起動後はその機械の会話や Terminal を開けます。作業フォルダーは、ルートを切り替えて子フォルダーをたどるか、名前で探せます。
 
 前面では約10秒ごとに取得し、背景ではpollを止めます。取得に失敗した値は「Last known」として残し、失敗を正常な0件や待機状態には変えません。SnapshotはHTTPで観測した時刻です。Mailは1ページ200宛先行までで、**Older / Newer**で差し替えます。古いページを見ている間もGraphは更新されますが、一覧が勝手に先頭へ戻ることはありません。Statusは最新ページだけに表示します。graphは最大10,000集約リンクまでで、切詰めは画面に明示します。ブラウザにはテーマと6つのグラフ設定を保存します。sessionStorageには開いているagent名・Conversation/Terminalのタブと、選択時に得たMailのinstance/agentのID（ある場合）を保存します。記録や下書きのoffline保存やservice workerはありません。
 
@@ -380,7 +380,7 @@ Terminalだけを戻す場合は共有設定を`false`にするか項目を除�
 
 ## スマホの Reader で agent の作業を見る
 
-Reader の見出しの下の 1 行に、model の表示名・harness・effort の目盛りが出ます。押すと、model id・context の使用量・Computer use と Browser use の今の値を開きます。見出しを長押しすると model id をコピーします。
+Reader の見出しの下の 1 行に、model の表示名・harness・effort の目盛りが出ます。押すと、model id・context の使用量・Computer use と Browser use の今の値を開きます。この行を長押しすると model id をコピーします。
 
 Reader の権限アイコンを押すと、会話を残したまま **Session controls** が開きます。**Send from phone** が有効なときに操作でき、Computer use と Browser use の現在値、デスクトップと同じ選択肢、**Unknown** の理由が表示されます。権限変更は確認後に同じ会話を再開し、**Restarting…** と結果を表示します。**Exit agent** も確認後に実行し、停止を確認できたか表示します。
 

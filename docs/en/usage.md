@@ -135,7 +135,7 @@ An agent whose work has stopped while it waits for an answer to a question (`?`)
 
 Click the tile to enter its terminal, read the question, and send your answer from the composer. Once you answer and the agent starts moving again, the blinking and `need you` disappear.
 
-A child whose last turn ended at the output limit or with an API error, and that has sent no Mail since, is `Stalled`. Its portrait ring turns amber and its tile shows `STALLED`. Hover over `STALLED` to see the reason. The parent gets one Mail about it. `Stalled` does not count toward need you.
+A child whose last turn ended at the output limit or with an API error, and that has received no new instruction by Mail since, is `Stalled`. Mail the child sends does not count. Its portrait ring turns amber and its tile shows `STALLED`. Hover over `STALLED` to see the reason. The parent gets one Mail about it. `Stalled` does not count toward need you.
 
 ![Use need you to filter for agents awaiting input, read a question, and reply with 1](../images/cockpit_need_you.gif)
 
