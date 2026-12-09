@@ -867,8 +867,10 @@ async def test_receipt_is_bound_to_pane_session_and_bridge_incarnation(tmp_path,
     await manager.handle_message(peer, set(), dict(packet,type='submit-prompt',data='Never logged'))
     assert [entry['status'] for entry in replies] == ['refused', 'refused', 'accepted', 'accepted', 'refused']
     assert sent == [(('%1', '\r'), {'acknowledge': True}), (('%1','First\nSecond'), {'diagnostics': {}})]
-    log = capsys.readouterr().err.splitlines()
-    assert [json.loads(line.removeprefix('[orrery action] ')) for line in log] == [
+    log = [json.loads(line.removeprefix('[orrery action] ')) for line in capsys.readouterr().err.splitlines()]
+    for record in log:
+        record.pop('timestamp')
+    assert log == [
         dict(operation='submit-prompt', recipient='Fixture', status='accepted', confirmed=True, reason=None),
         dict(operation='submit-prompt', recipient='Fixture', status='refused', confirmed=False, reason='pane-not-attached'),
     ]
@@ -920,8 +922,10 @@ async def test_routing_report_separates_unconfirmed_delivery_from_refusal(capsys
         reply = await client.post('/telemetry/prompt-routing-failure',
                                   json={'recipient': 'Fixture', 'reason': 'invented'})
         assert reply.status == 400
-    log = capsys.readouterr().err.splitlines()
-    assert [json.loads(line.removeprefix('[orrery action] ')) for line in log] == [
+    log = [json.loads(line.removeprefix('[orrery action] ')) for line in capsys.readouterr().err.splitlines()]
+    for record in log:
+        record.pop('timestamp')
+    assert log == [
         dict(operation='submit-prompt', recipient='Fixture', status='unknown',
              confirmed=False, reason='delivery-unconfirmed'),
         dict(operation='submit-prompt', recipient='Fixture', status='unknown',

@@ -4148,6 +4148,8 @@ def log_agent_action(action, recipient, status, reason):
     record = {'operation': action, 'recipient': name, 'status': status,
               'confirmed': status == 'accepted',
               'reason': reason[:240] if isinstance(reason, str) else None}
+    if action in ('submit-prompt', 'steer-prompt'):
+        record['timestamp'] = datetime.now(timezone.utc).isoformat(timespec='milliseconds')
     print('[orrery action] ' + json.dumps(record, ensure_ascii=True), file=sys.stderr, flush=True)
 
 
@@ -7378,7 +7380,7 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     async def mobile_viewport(bridge, pane_id, cols, rows, holder):
         return await app[BRIDGE_MANAGER_KEY].remote_viewport(bridge, pane_id, cols, rows, holder)
     coordinator = install_routes(app, InputCoordinator(PaneResolver(app[TMUX_BIN_KEY]), mobile_bridge,
-        viewport=mobile_viewport,
+        viewport=mobile_viewport,audit=log_agent_action,
         enabled=mobile_input_enabled,image_workspace=mobile_image_workspace,
         approval_for=lambda bridge: approval_coordinator(SimpleNamespace(app=app),bridge),
         session_controls=session_controls))
