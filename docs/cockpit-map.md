@@ -1,6 +1,6 @@
 # Cockpit の画面一覧
 
-![Cockpit 全体。左の Agents、中央の端末と入力欄、右の Mini Graph と Mail、ヘッダーの操作に 1〜12 の番号](images/guides/cockpit-map.png)
+![Agents、端末と入力欄、Mini Graph と Mail、ヘッダーの操作に 1〜13 の番号](images/guides/cockpit-map.png)
 
 1. **New agent**　[agent を起動して依頼する](start-an-agent.md)
 2. **Agents**　[agent の状態を見て切り替える](manage-agents.md)
@@ -9,10 +9,11 @@
 5. **Mini Graph**　[詳細や再起動を見る](inspect-mini-graph.md) · [Mail の到着を見る](read-mail.md)
 6. **ORRERY Mail**　[届いた Mail を読む](read-mail.md) · [絞り込みと表示切替](usage.md#orrery-mail)
 7. **Working and waiting**　[稼働中・待機中の agent を確認する](manage-agents.md)
-8. **Planetarium**（右の **...** から開きます）　[agent の状態と履歴を確認する](view-telemetry.md)
+8. **Planetarium**（右の **...** の **Telemetry** から開きます）　[agent の状態と履歴を確認する](view-telemetry.md)
 9. **Settings**　[見た目と文字サイズを調整する](adjust-cockpit.md) · [Your first flight と Help map を開く](first-flight.md)
 10. **Usage left**　[利用枠とリセット時刻を見る](check-usage.md)
-11. **Graph and mail tools（...）**　[Planetarium で親子関係をたどる](trace-agent-family.md) · [Mini Graph の表示を調整する](adjust-cockpit.md) · [Mail を絞り込む](usage.md#orrery-mail)
+11. **Graph and mail tools（...）**　[Lineage で親子関係をたどる](trace-agent-family.md) · [Mini Graph の表示を調整する](adjust-cockpit.md) · [Mail を絞り込む](usage.md#orrery-mail)
 12. **Select**　[agent をまとめて選ぶ](manage-agents.md)
+13. **Machine resources**　コンピューターで最も負荷の高いリソースを確認します。
 
 [English](en/cockpit-map.md) · [ドキュメント索引](README.md)

@@ -137,7 +137,7 @@ tile をクリックすればそのターミナルに入り、質問を読んで
 
 最後の turn が出力の上限や API のエラーで終わり、そのあと新しい指示の Mail を受け取っていない子は `Stalled` です。子が送った Mail は判定に使いません。肖像の輪が琥珀色になり、tile に `STALLED` と出ます。理由は `STALLED` に mouse を乗せると出ます。親には Mail で 1 回だけ知らせます。`Stalled` は need you に数えません。
 
-![need you で人の入力を待つ agent に絞り、質問を開いて 1 と答える](images/cockpit_need_you.gif)
+![need you で人の入力を待つ agent に絞り、質問を開いて 1 と答える](images/guides/need-you.gif)
 
 TELEMETRY の NETWORK での見え方は [介入待ちの見分け方](#介入待ちの見分け方) にあります。子が承認やログインなどで止まったときに親へ届く自動通知は、[Telemetry の Dashboard ガイド](dashboard.md#状態通知操作) を参照してください。
 
@@ -533,6 +533,8 @@ mini-orrery は live agent の spawn forest と、直近90秒の mail edge / com
 ## Planetarium
 
 Planetarium は、すべての agent を network 図で見る全画面です。中身は ORRERY Telemetry の NETWORK で、時間の幅で絞り込み、agent を選んで詳細・**Exit**・**Resume**・**Replay** を使えます（[TELEMETRY](#telemetry)）。Mini graph が **Focus** か **Planetarium** 表示のとき、ORRERY Mail 見出し右上の **...**（Graph and mail tools）の **Planetarium** で開きます。
+
+![Planetarium に表示された agent の状態と Mail の線](images/planetarium-network.png)
 
 別のコンピューターの agent の画面を開く（REMOTE）には、左の一覧か Mini graph の node を使います。
 
