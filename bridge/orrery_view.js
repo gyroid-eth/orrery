@@ -35,6 +35,7 @@ const MINI_APPEARANCE_RANGES={
   opacityFloor:{label:'Minimum line opacity',min:20,max:80,step:1,value:56,unit:'%'},
   nodeSize:{label:'Node size',min:70,max:160,step:5,value:135,unit:'%'},
   nameSize:{label:'Name text size',min:7,max:14,step:.5,value:11,unit:'px'},
+  roleSize:{label:'Role text size',min:70,max:160,step:5,value:100,unit:'%'},
   ringGap:{label:'Ring spacing',min:0,max:26,step:1,value:0,unit:'px'},
   workingRingSpeed:{label:'Working ring speed',min:0,max:200,step:1,value:65,unit:'%'},
   workingRingOpacity:{label:'Working ring opacity',min:0,max:100,step:1,value:90,unit:'%'},
@@ -47,6 +48,7 @@ const MINI_APPEARANCE_MODES={
   opacityFloor:'network',
   nodeSize:'network',
   nameSize:'network',
+  roleSize:'orrery,network,telemetry',
   ringGap:'network',
   workingRingSpeed:'orrery,network',
   workingRingOpacity:'orrery,network',
@@ -541,7 +543,7 @@ function measureMiniCaptions(agents,includeRoles,font,fontScale){
     let width=miniCaptionMeasure.measureText(agent.name||'').width;
     const action=OC.pendingAgentAction(agent.name);
     if(action||includeRoles){
-      miniCaptionMeasure.font=`${action?600:400} ${7.5*fontScale}px ${font}`;
+      miniCaptionMeasure.font=`${action?600:400} ${7.5*fontScale*(action?1:miniAppearance.roleSize/100)}px ${font}`;
       width=Math.max(width,miniCaptionMeasure.measureText(action?`${action}…`:roleOf(agent)).width);
     }
     widths.set(agent.name,Math.min(MINI_MAX_CAPTION_WIDTH*fontScale,Math.ceil(width)+3));
@@ -562,12 +564,15 @@ function fitMiniScene(live,width,height,visibleActions){
   const style=getComputedStyle(miniSvg);
   const font=style.getPropertyValue('--rail-sans').trim()||'sans-serif';
   const fontScale=(parseFloat(style.getPropertyValue('--right-text-size'))||12)/12;
-  const captions=measureMiniCaptions(agents,subset&&miniAppearance.showRoles,font,fontScale);
+  const roleScale=miniAppearance.roleSize/100;
+  const fitRoles=miniAppearance.showRoles&&(subset||roleScale!==1);
+  const captions=measureMiniCaptions(agents,fitRoles,font,fontScale);
   const captionWidth=Math.max(MINI.captionWidth,...captions.values()),xPadding=Math.max(MINI.xPadding,captionWidth/2+3);
   const nodeScale=miniAppearance.nodeSize/100,nameSize=miniAppearance.nameSize;
   const captionTop=Math.ceil(MINI.captionTop*nodeScale),nodeAbove=Math.ceil(MINI.nodeAbove*nodeScale);
-  const hasSecondLine=miniAppearance.showRoles||agents.some(agent=>OC.pendingAgentAction(agent.name));
-  const captionHeight=Math.ceil((nameSize+2+(hasSecondLine?9:0))*fontScale);
+  const actionHeight=agents.some(agent=>OC.pendingAgentAction(agent.name))?9:0;
+  const roleHeight=miniAppearance.showRoles?9*roleScale:0;
+  const captionHeight=Math.ceil((nameSize+2+Math.max(actionHeight,roleHeight))*fontScale);
   const topPadding=Math.max(MINI.topPadding,nodeAbove+2);
   const bottomPadding=Math.max(MINI.bottomPadding,captionTop+captionHeight+2);
   // Try the viewport at successively smaller readable scales. Only grow the
@@ -1299,6 +1304,7 @@ function readMiniAppearance(){
 }
 function paintMiniAppearance(){
   const style=miniSvg.style;
+  style.setProperty('--mini-role-scale',miniAppearance.roleSize/100);
   style.setProperty('--mini-edge-halo-max',`${miniAppearance.haloWidth}px`);
   style.setProperty('--mini-edge-halo-opacity',miniAppearance.haloOpacity/100);
   style.setProperty('--mini-edge-core-width',`${miniAppearance.coreWidth}px`);
@@ -1329,9 +1335,11 @@ function applyMiniAppearance(next,save=false,field=null){
     catch(_){/* live-only preference */}
   }
   paintMiniAppearance();
+  const roleSizeChanged=previous.roleSize!==miniAppearance.roleSize;
   if(miniMode==='telemetry'){
-    if(previous.showRoles!==miniAppearance.showRoles)renderMini({recenter:false});
-  }else if(['nodeSize','nameSize','showRoles','ringGap'].some(key=>previous[key]!==miniAppearance[key])){
+    if(roleSizeChanged){telemetrySim.simCool=1;telemetrySim.settledFrames=0;}
+    if(roleSizeChanged||previous.showRoles!==miniAppearance.showRoles)renderMini({recenter:false});
+  }else if(['nodeSize','nameSize','roleSize','showRoles','ringGap'].some(key=>previous[key]!==miniAppearance[key])){
     renderMini({recenter:true});
   }else if(previous.workingRingSpeed!==miniAppearance.workingRingSpeed){
     retimeMiniWorkingRings();
@@ -2012,7 +2020,7 @@ function measurePeerCaptions(agents,collidingNames,prefs,font,fontScale,compact)
       const sub=(agent.isLocal===false&&agent.synthetic===false&&typeof agent.work_disp==='string'&&agent.work_disp.trim())
         ||roleOf(agent);
       if(sub){
-        miniCaptionMeasure.font=`400 ${7.5*fontScale}px ${font}`;
+        miniCaptionMeasure.font=`400 ${7.5*fontScale*miniAppearance.roleSize/100}px ${font}`;
         width=Math.max(width,miniCaptionMeasure.measureText(sub).width);
       }
     }
@@ -2813,7 +2821,8 @@ function renderPeerMini({recenter=false}={}){
   const nameSize=miniAppearance.nameSize;
   const captionTop=Math.ceil(MINI.captionTop*nodeScale);
   const nodeAbove=Math.ceil(MINI.nodeAbove*nodeScale);
-  const captionHeight=Math.ceil((nameSize+2+(miniAppearance.showRoles?9:0))*fontScale);
+  const roleHeight=miniAppearance.showRoles?9*miniAppearance.roleSize/100:0;
+  const captionHeight=Math.ceil((nameSize+2+roleHeight)*fontScale);
   const captionWidths=measurePeerCaptions(model.agents,model.collidingNames,prefs,font,fontScale,compact);
   const measureLabel=miniCaptionMeasure?(text=>{
     miniCaptionMeasure.font=`600 9.5px ${font}`;
@@ -3918,11 +3927,21 @@ function runTelemetryPhysicsStep(){
   if(!telemetrySim.params)telemetrySim.params=resolveTelemetryNetParams(core);
   const hovered=telemetrySim.hoveredNodeName?telemetrySim.gmap.get(telemetrySim.hoveredNodeName):null;
   const hx=hovered?hovered.x:0,hy=hovered?hovered.y:0;
+  const roleScale=miniAppearance.showRoles?miniAppearance.roleSize/100:1;
+  const nodeScale=telemetrySim.nsize/(core.defaults?.NSIZE||13);
+  let spacing=Math.max(36,telemetrySim.nsize*3.1);
+  if(roleScale>1){
+    for(const node of telemetrySim.gmap.values()){
+      if(!node.miniRoleWidth)continue;
+      node._labelWidth=Math.max(node._labelWidth||0,node.miniRoleWidth*nodeScale);
+      // Keep the full pill below the name clear of a neighbouring portrait.
+      spacing=Math.max(spacing,(node.miniRoleBottom+16)*nodeScale);
+    }
+  }
   const move=core.step(
     telemetrySim.gmap,telemetrySim.gedges,telemetrySim.gspawn,
     telemetrySim.simDims,telemetrySim.params,telemetrySim.simCool,
   );
-  const spacing=Math.max(36,telemetrySim.nsize*3.1);
   const sep=typeof core.separateNodes==='function'
     ?core.separateNodes(telemetrySim.gmap,spacing):0;
   if(hovered){
@@ -3932,6 +3951,26 @@ function runTelemetryPhysicsStep(){
     telemetrySim.simCool=Math.max(0.12,telemetrySim.simCool*0.975);
   }
   return Math.max(Number(move)||0,Number(sep)||0);
+}
+function resizeTelemetryRolePills(){
+  const scale=miniAppearance.roleSize/100;
+  if(scale===1||!miniAppearance.showRoles)return;
+  const measurements=[];
+  for(const [name,{grp}] of telemetrySim.gEls.node){
+    const pill=grp.querySelector('.annot-pill'),label=grp.querySelector('.annot-lab');
+    if(!pill||!label)continue;
+    // Measure attached SVG text so fallback fonts and wide glyphs fit the pill.
+    const textWidth=label.dataset.roleText===undefined?label.getComputedTextLength():0;
+    const width=Math.max(Number(pill.getAttribute('width')),textWidth+10*scale);
+    measurements.push({name,pill,width});
+  }
+  for(const {name,pill,width} of measurements){
+    pill.setAttribute('width',width);
+    pill.setAttribute('x',-width/2);
+    const node=telemetrySim.gmap.get(name);
+    node.miniRoleWidth=width;
+    node.miniRoleBottom=Number(pill.getAttribute('y'))+Number(pill.getAttribute('height'));
+  }
 }
 function tickTelemetrySim(){
   telemetrySim.rafId=null;
@@ -4182,6 +4221,16 @@ function renderTelemetryMini({recenter=false}={}){
       }
       if(!miniAppearance.showRoles){
         grp.querySelectorAll('.annot-pill,.annot-lab').forEach(el=>el.remove());
+      }else if(miniAppearance.roleSize!==100){
+        const pill=grp.querySelector('.annot-pill'),label=grp.querySelector('.annot-lab');
+        if(pill&&label){
+          const scale=miniAppearance.roleSize/100;
+          const top=Number(pill.getAttribute('y'));
+          for(const attr of ['x','width','height','rx','ry']){
+            if(pill.hasAttribute(attr))pill.setAttribute(attr,Number(pill.getAttribute(attr))*scale);
+          }
+          label.setAttribute('y',top+(Number(label.getAttribute('y'))-top)*scale);
+        }
       }
       ensureTelemetryHitTarget(grp);
       if(isSelected)appendMiniSelectionMarkers(grp);
@@ -4336,6 +4385,7 @@ function renderTelemetryMini({recenter=false}={}){
     telemetrySim.simCool=1;
     telemetrySim.settledFrames=0;
   }
+  resizeTelemetryRolePills();
   const warmSteps=motionIsReduced()?80:(topologyChanged?18:0);
   for(let i=0;i<warmSteps;i++){
     const d=runTelemetryPhysicsStep();
@@ -4550,6 +4600,7 @@ function lineageAgentDisplay(agent,multi){
 }
 function renderLineage(surface,roster,includeMail=false){
   const {target}=surface,mini=surface===miniMotion;
+  const roleScale=mini?miniAppearance.roleSize/100:1;
   const machines=new Map(roster.machines.map(machine=>[machine.id,machine]));
   const colors=new Map(roster.machines.map(machine=>[machine.id,lineageMachineColor(machine)]));
   const byKey=new Map(roster.agents.map(item=>[item.key,item]));
@@ -4571,7 +4622,7 @@ function renderLineage(surface,roster,includeMail=false){
   // Poll payloads carry timestamps, raw context counts and Mail metadata that
   // can change without changing anything drawn in the dialog.
   const signature=JSON.stringify([
-    includeMail,miniAppearance.showRoles,document.documentElement.dataset.colorTheme,prefs?.localBadge,
+    includeMail,miniAppearance.showRoles,roleScale,document.documentElement.dataset.colorTheme,prefs?.localBadge,
     roster.machines.map(m=>[m.id,m.name,m.slug,m.isLocal,m.peer_label,m.tone_token,m.connection?.state,colors.get(m.id)]),
     ordered.map(key=>[key,parents.get(key),lineageAgentDisplay(byKey.get(key).source,roster.multi)]),
     roster.mail.map(edge=>[edge.key,edge.count,edge.live,edge.crossMachine,edge.isLocalOnly,edge.remapped,
@@ -4674,11 +4725,15 @@ function renderLineage(surface,roster,includeMail=false){
       const width=spot.loner?captionWidth:Math.min(captionWidth,(slot-12)/scale);
       caption.setAttribute('x',spot.x-width/2);
       caption.setAttribute('width',width);
-      caption.setAttribute('height',38);
+      const roleHeight=roster.multi?13:15;
+      caption.setAttribute('height',Math.max(38,(roster.multi?15:19)+roleHeight*roleScale));
       const name=caption.querySelector('.orrery-caption-name');
       if(name&&roster.multi){name.style.fontSize=nameSize+'px';name.style.lineHeight='15px';}
       const role=caption.querySelector('.orrery-caption-role');
-      if(role&&roster.multi){role.style.fontSize='9.5px';role.style.lineHeight='13px';}
+      if(role&&roster.multi){
+        role.style.fontSize='calc(9.5px * var(--mini-role-scale,1))';
+        role.style.lineHeight='calc(13px * var(--mini-role-scale,1))';
+      }
     }
     surface.nodes.set(key,group);
     nodes.appendChild(seat);
@@ -5426,7 +5481,7 @@ function telemetryNodeSignature(name,g,activeName){
     Number.isFinite(Number(g.ctxUsed))?Math.round(Number(g.ctxUsed)):'',
     partyKey,g.machineId||'',g.machineName||'',g.machineGlyph||'',
     g.machineTone||'',g._machine?.color||'',g._machine?.tone_token||'',isRemote,selected,
-    miniAppearance.showRoles,telemetrySim.nsize,
+    miniAppearance.showRoles,miniAppearance.roleSize,telemetrySim.nsize,
   ]);
 }
 function setArrivalAnchor(entry,group){

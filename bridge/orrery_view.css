@@ -177,12 +177,14 @@
   line-height:calc(var(--right-text-size,12px) * (var(--mini-caption-name,9) + 2) / 12);
 }
 .mini-agent:not(.planet-agent) .orrery-caption-role{
-  font-size:calc(var(--right-text-size,12px) * 7.5 / 12);
-  line-height:calc(var(--right-text-size,12px) * 9 / 12);
+  font-size:calc(var(--right-text-size,12px) * 7.5 * var(--mini-role-scale,1) / 12);
+  line-height:calc(var(--right-text-size,12px) * 9 * var(--mini-role-scale,1) / 12);
 }
+.mini-agent .orrery-caption-action{--mini-role-scale:1}
+#orrery.telemetry-physics .annot-lab:not([data-arrival-only]){font-size:calc(6.8px * var(--mini-role-scale,1))}
 .orrery-caption-action{color:var(--amber);font-weight:600}
 .planet-agent .orrery-caption{font-size:15px;line-height:19px}
-.planet-agent .orrery-caption-role{font-size:11px;line-height:15px}
+.planet-agent .orrery-caption-role{font-size:calc(11px * var(--mini-role-scale,1));line-height:calc(15px * var(--mini-role-scale,1))}
 .graph-arrivals{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:1}
 .graph-arrival-caption{
   position:absolute;color:var(--amber);
