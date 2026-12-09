@@ -554,7 +554,7 @@ The mini-orrery (Mini graph) sits at the top of the right pane and shows live ag
 
 The Mini graph starts in **Planetarium**. The view you choose with **Mini graph view** in the **...** menu is saved in this browser and used the next time you open it.
 
-<!-- Image slot: ../images/guides/mini-graph-views.png (the three views side by side) -->
+![The Mini graph's Lineage, Focus and Planetarium views side by side](../images/guides/mini-graph-views.png)
 
 - Click a node to jump to the agent / session (an agent on another computer opens in REMOTE)
 - Hover a node (or move keyboard focus to it) to show its detail card below the graph ([Inspect an agent in Mini Graph](inspect-mini-graph.md))

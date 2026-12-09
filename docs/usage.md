@@ -556,7 +556,7 @@ mini-orrery（Mini graph）は、右の pane の上に、稼働中の agent と�
 
 最初は **Planetarium** で表示します。**...** の **Mini graph view** で選んだ View はこの browser に保存され、次に開いたときも同じ View で表示します。
 
-<!-- 画像の置き場: images/guides/mini-graph-views.png（3 種の View を横に並べた画像） -->
+![Mini graph の Lineage・Focus・Planetarium を横に並べた画像](images/guides/mini-graph-views.png)
 
 - node click で agent / session へ jump（別のコンピューターの agent は REMOTE で開きます）
 - node hover（またはキーボードの focus）で、グラフの直下に詳細カードを表示（[Mini Graph で agent の詳細を見る](inspect-mini-graph.md)）

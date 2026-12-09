@@ -8,7 +8,7 @@ With keyboard focus on a node, press **F2** to move into the card. Press **Esc**
 
 Use **Mini graph view** in **...** (Graph and mail tools) in the **ORRERY Mail** heading to switch between **Lineage** (agent families), **Focus** (the active agent’s neighborhood), and **Planetarium** (drawn like the Telemetry network). The Mini graph starts in **Planetarium**, and the view you choose is saved in this browser.
 
-<!-- Image slot: ../images/guides/mini-graph-views.gif (switching views with Mini graph view) -->
+![Switching the Mini graph from Planetarium to Lineage and Focus, then back to Planetarium](../images/guides/mini-graph-views.gif)
 
 With **Lineage** selected, **Full screen** in the **...** menu opens the family tree with parents above their children, including children started on another machine. Node ring and background colors identify each machine. Mail travels as comets. Select the envelope button at the top right to show Mail lines.
 

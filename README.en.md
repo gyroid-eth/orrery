@@ -100,7 +100,7 @@ Learn more: [Machine pairing & Peer Mail reference (Telemetry)](https://github.c
 
 Whenever one agent sends Mail to another, a comet streaks across the **Mini Graph** so you can see who asked whom to do what and open the message right away. Live rings reflect actual generation speed, badges flag approvals (`!`) and questions (`?`), and `Stalled` detection automatically alerts the parent if a child hits an output cap or API error—eliminating the loop of checking panes one by one. The Mini Graph shows **Planetarium** (drawn like the Telemetry network) by default, and you can switch it to **Lineage** (the family tree) or **Focus** (the neighborhood of the agent you have open) ([Mini Graph views](docs/en/usage.md#mini-orrery)).
 
-<!-- Image slot: docs/images/guides/mini-graph-views.png (the three views side by side) -->
+![The Mini Graph's Lineage, Focus and Planetarium views side by side](docs/images/guides/mini-graph-views.png)
 
 Only agents waiting on you roll up into the **need you** counter at the top. Open the full-screen **Planetarium** (the ORRERY Telemetry network) to survey every machine nebula, parent–child link and live Mail link at once and filter them by time window, and use **Select** in the roster to send one instruction to multiple agents at once or select agents—including ones on paired machines—to exit together.
 
