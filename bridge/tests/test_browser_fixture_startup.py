@@ -62,6 +62,43 @@ def test_first_start_can_take_over_ten_seconds_before_a_page_is_ready(clock, mon
     assert 13 <= clock[0] < 14
 
 
+def test_browser_allocated_port_waits_for_owned_profile(clock, monkeypatch, tmp_path):
+    marker = tmp_path / "DevToolsActivePort"
+    expected = {"type": "page", "webSocketDebuggerUrl": "ws://127.0.0.1:34567/devtools/page/test"}
+    seen = []
+    real_sleep = browser.time.sleep
+
+    def sleep(seconds):
+        real_sleep(seconds)
+        if clock[0] >= 0.2:
+            marker.write_text("34567\n/devtools/browser/fixture\n")
+
+    def probe(port, endpoint, deadline):
+        seen.append(port)
+        assert endpoint == "/json" and clock[0] < deadline
+        return [expected]
+
+    monkeypatch.setattr(browser.time, "sleep", sleep)
+    monkeypatch.setattr(browser, "_probe", probe)
+    assert browser.wait_for_page(process(), 0, tmp_path / "chrome.log") == expected
+    assert seen == [34567] and clock[0] >= 0.2
+
+
+@pytest.mark.parametrize("value", ["", "8765\n/devtools/browser/x\n", "70000\n/devtools/browser/x\n", "1234\nwrong\n"])
+def test_browser_allocated_port_rejects_invalid_marker(clock, monkeypatch, tmp_path, value):
+    (tmp_path / "DevToolsActivePort").write_text(value)
+    monkeypatch.setattr(browser, "_probe", lambda *_: pytest.fail("unowned or invalid port queried"))
+    with pytest.raises(RuntimeError, match="still running at deadline"):
+        browser.wait_for_page(process(), 0, tmp_path / "chrome.log", timeout=0.25)
+
+
+def test_browser_allocated_port_refuses_reused_profile(tmp_path):
+    (tmp_path / "DevToolsActivePort").write_text("34567\n/devtools/browser/old\n")
+    with pytest.raises(RuntimeError, match="fresh profile"):
+        with browser.chrome_page(["not-a-real-browser"], tmp_path, 0):
+            pytest.fail("stale debugging marker accepted")
+
+
 def test_exited_chromium_reports_stderr_without_waiting_the_deadline(clock, tmp_path):
     log = tmp_path / "chrome.log"
     log.write_text("fixture startup failure")

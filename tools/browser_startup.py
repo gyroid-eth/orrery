@@ -182,10 +182,24 @@ def log_tail(path, *, private_paths=()):
     return "\n".join(lines) or "(empty)"
 
 
+def _assigned_page(profile, deadline):
+    # Chrome writes this only after binding its own ephemeral debugging port.
+    # The test owns a new profile, so no pre-existing listener can satisfy it.
+    with (Path(profile) / "DevToolsActivePort").open(encoding="ascii") as stream:
+        rows = stream.read(256).splitlines()
+    if len(rows) != 2 or not rows[0].isdigit() or not rows[1].startswith("/devtools/browser/"):
+        return None
+    port = int(rows[0])
+    if not 0 < port <= 65535 or port in (8765, 8770, 8791):
+        return None
+    return _page(port, deadline)
+
+
 def wait_for_page(process, port, log_path, *, timeout=None):
     timeout = startup_timeout() if timeout is None else timeout
     started = time.monotonic()
-    page = _wait(_page, port, lambda: process.poll() is None, timeout)
+    probe = _page if port else lambda _port, deadline: _assigned_page(Path(log_path).parent, deadline)
+    page = _wait(probe, port, lambda: process.poll() is None, timeout)
     if page is not None:
         return page
     code = process.poll()
@@ -330,6 +344,8 @@ class _BrowserProcess:
 def chrome_page(command, profile, port):
     timeout = startup_timeout()
     log_path = Path(profile) / "chrome.log"
+    if port == 0 and os.path.lexists(Path(profile) / "DevToolsActivePort"):
+        raise RuntimeError("Chromium automatic port requires a fresh profile")
     with log_path.open("wb") as log:
         try:
             process = _BrowserProcess(command, profile, stdout=log, stderr=subprocess.STDOUT)

@@ -2,17 +2,16 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import shutil
-import socket
 import struct
 import subprocess
 import sys
 import tempfile
 import threading
 import time
-import urllib.request
 import zlib
 from pathlib import Path
 
@@ -22,6 +21,10 @@ BRIDGE = Path(__file__).resolve().parents[1]
 REPO = BRIDGE.parent
 if str(BRIDGE) not in sys.path:
     sys.path.insert(0, str(BRIDGE))
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+
+from tools.browser_startup import chrome_page
 
 CHROMIUM = (
     os.environ.get("ORRERY_CHROME")
@@ -29,12 +32,6 @@ CHROMIUM = (
     or shutil.which("chromium-browser")
     or shutil.which("google-chrome")
 )
-
-
-def _free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
 
 
 def _tiny_png(rgba: tuple[int, int, int, int] = (90, 180, 220, 255)) -> bytes:
@@ -132,42 +129,38 @@ class _MiniCDP:
         self.ws.close()
 
 
-def _launch_chromium(user_dir: str) -> tuple[subprocess.Popen, _MiniCDP]:
-    cdp_port = _free_port()
-    proc = subprocess.Popen(
-        [
-            CHROMIUM,
-            "--headless=new",
-            "--disable-gpu",
-            "--no-sandbox",
-            f"--remote-debugging-port={cdp_port}",
-            f"--user-data-dir={user_dir}",
-            "--window-size=1280,860",
-            "about:blank",
-        ],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    ws_url = None
-    deadline = time.time() + 45
-    while time.time() < deadline:
+@contextlib.contextmanager
+def _launch_chromium(user_dir: str, *, window_size="1280,860"):
+    command = [
+        CHROMIUM, "--headless=new", "--disable-gpu", "--no-sandbox",
+        "--remote-debugging-port=0", f"--user-data-dir={user_dir}",
+        f"--window-size={window_size}", "--use-mock-keychain", "--password-store=basic",
+        "--no-first-run", "--no-default-browser-check", "--disable-sync",
+        "--disable-background-networking", "--disable-component-update",
+        "--disable-default-apps", "--disable-extensions",
+    ]
+    if sys.platform.startswith("linux"):
+        command.append("--disable-dev-shm-usage")
+    with chrome_page([*command, "about:blank"], user_dir, 0) as page:
+        cdp = _MiniCDP(page["webSocketDebuggerUrl"])
         try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{cdp_port}/json", timeout=1) as resp:
-                targets = json.loads(resp.read().decode("utf-8"))
-                page = next(
-                    (item for item in targets if item.get("type") == "page" and item.get("webSocketDebuggerUrl")),
-                    None,
-                )
-                if page:
-                    ws_url = page["webSocketDebuggerUrl"]
-                    break
-        except Exception:
-            time.sleep(0.15)
-    assert ws_url
-    cdp = _MiniCDP(ws_url)
-    cdp.call("Page.enable")
-    cdp.call("Runtime.enable")
-    return proc, cdp
+            cdp.call("Page.enable")
+            cdp.call("Runtime.enable")
+            yield cdp
+        finally:
+            cdp.close()
+
+
+async def _fixture_websocket(request):
+    # These tests exercise the live Cockpit and fake Telemetry, not the
+    # terminal bridge. Keep the startup session-list handshake isolated.
+    from aiohttp import web
+    ws = web.WebSocketResponse(heartbeat=30)
+    await ws.prepare(request)
+    await ws.send_json({"type": "sessions", "sessions": []})
+    async for _ in ws:
+        pass
+    return ws
 
 
 def _start_cockpit_servers(
@@ -290,6 +283,7 @@ def _start_cockpit_servers(
             if mail_recent_fn is not None:
                 monkeypatch.setattr(ob, "serve_mail_recent", mail_recent_fn)
 
+            monkeypatch.setattr(ob, "websocket_handler", _fixture_websocket)
             backend_app = ob.create_app("tmux")
             backend_app.cleanup_ctx.clear()
             backend_app[ob.HTTP_SESSION_KEY] = ClientSession()
@@ -452,8 +446,10 @@ def test_remote_portrait_fallback_chain_in_real_chromium(tmp_path, monkeypatch):
     )
     base_url = f"http://127.0.0.1:{loop_holder['backend_port']}"
     user_dir = tempfile.mkdtemp(prefix="orrery-portrait-fallback-")
-    proc, cdp = _launch_chromium(user_dir)
-    try:
+    with contextlib.ExitStack() as stack:
+        stack.callback(shutil.rmtree, user_dir, ignore_errors=True)
+        stack.callback(_stop_cockpit_servers, t, loop_holder)
+        cdp = stack.enter_context(_launch_chromium(user_dir))
         cdp.call("Page.navigate", url=f"{base_url}/cockpit.html")
         deadline = time.time() + 15
         while time.time() < deadline:
@@ -757,15 +753,6 @@ def test_remote_portrait_fallback_chain_in_real_chromium(tmp_path, monkeypatch):
         assert reused_state["src"] == "/telemetry/peer-relay/peer-box/view/portrait?name=AgentBeta"
         assert reused_state["disp"] != "none"
         assert reused_state["used"] == "0"
-    finally:
-        cdp.close()
-        proc.terminate()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-        _stop_cockpit_servers(t, loop_holder)
-        shutil.rmtree(user_dir, ignore_errors=True)
 
 
 _DATE_OFFSET_JS = """
@@ -850,8 +837,10 @@ def test_peer_relay_portrait_failure_is_remembered_and_retried_offscreen(tmp_pat
     )
     base_url = f"http://127.0.0.1:{loop_holder['backend_port']}"
     user_dir = tempfile.mkdtemp(prefix="orrery-portrait-memory-")
-    proc, cdp = _launch_chromium(user_dir)
-    try:
+    with contextlib.ExitStack() as stack:
+        stack.callback(shutil.rmtree, user_dir, ignore_errors=True)
+        stack.callback(_stop_cockpit_servers, t, loop_holder)
+        cdp = stack.enter_context(_launch_chromium(user_dir))
         cdp.call("Page.addScriptToEvaluateOnNewDocument", source=_DATE_OFFSET_JS)
         cdp.call("Page.navigate", url=f"{base_url}/cockpit.html")
         deadline = time.time() + 15
@@ -959,15 +948,6 @@ def test_peer_relay_portrait_failure_is_remembered_and_retried_offscreen(tmp_pat
         assert recovered["immediate"] == plain_fallback, recovered
         assert recovered["final"] == "/telemetry/peer-relay/peer-box/view/portrait?name=RemotePlain", recovered
         assert portrait_state()["face"] == face_relay
-    finally:
-        cdp.close()
-        proc.terminate()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-        _stop_cockpit_servers(t, loop_holder)
-        shutil.rmtree(user_dir, ignore_errors=True)
 
 
 @pytest.mark.skipif(not CHROMIUM, reason="set ORRERY_CHROME or install chromium")
@@ -1031,8 +1011,10 @@ def test_real_network_core_multi_machine_crew_counts_and_synthetic_isolation(tmp
     )
     base_url = f"http://127.0.0.1:{loop_holder['backend_port']}"
     user_dir = tempfile.mkdtemp(prefix="orrery-real-crew-counts-")
-    proc, cdp = _launch_chromium(user_dir)
-    try:
+    with contextlib.ExitStack() as stack:
+        stack.callback(shutil.rmtree, user_dir, ignore_errors=True)
+        stack.callback(_stop_cockpit_servers, t, loop_holder)
+        cdp = stack.enter_context(_launch_chromium(user_dir))
         # 1) Live 2-machine non-synthetic startup WITHOUT opening Settings.
         #    Local: 1 working + 1 waiting. Remote: 2 working + 3 waiting.
         #    Expected combined crew totals: 3 working, 4 waiting.
@@ -1102,15 +1084,6 @@ def test_real_network_core_multi_machine_crew_counts_and_synthetic_isolation(tmp
             time.sleep(0.1)
         else:
             raise AssertionError(f"Synthetic snapshot leaked into crew counts: {syn_state}")
-    finally:
-        cdp.close()
-        proc.terminate()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-        _stop_cockpit_servers(t, loop_holder)
-        shutil.rmtree(user_dir, ignore_errors=True)
 
 
 def _need_snapshot(local_ask="ask", remote_a="ask", remote_b="work"):
@@ -1178,8 +1151,10 @@ def test_remote_needs_input_counts_drive_need_filter_and_clear(tmp_path, monkeyp
     )
     base_url = f"http://127.0.0.1:{loop_holder['backend_port']}"
     user_dir = tempfile.mkdtemp(prefix="orrery-remote-need-")
-    proc, cdp = _launch_chromium(user_dir)
-    try:
+    with contextlib.ExitStack() as stack:
+        stack.callback(shutil.rmtree, user_dir, ignore_errors=True)
+        stack.callback(_stop_cockpit_servers, t, loop_holder)
+        cdp = stack.enter_context(_launch_chromium(user_dir))
         cdp.call("Page.navigate", url=f"{base_url}/cockpit.html")
         deadline = time.time() + 15
         state = None
@@ -1287,12 +1262,3 @@ def test_remote_needs_input_counts_drive_need_filter_and_clear(tmp_path, monkeyp
             "inst-c": ["RemoteAskB", "RemoteWorkB"],
         }
         assert cleared["local"] == [["LocalAsk", False], ["LocalWork", False]]
-    finally:
-        cdp.close()
-        proc.terminate()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-        _stop_cockpit_servers(t, loop_holder)
-        shutil.rmtree(user_dir, ignore_errors=True)

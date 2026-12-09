@@ -9,6 +9,8 @@ directory sync stamp change.
 """
 from __future__ import annotations
 
+import contextlib
+import shutil
 import tempfile
 import time
 
@@ -215,8 +217,10 @@ def test_telemetry_redraws_never_unmount_kept_nodes(tmp_path, monkeypatch):
     )
     base_url = f"http://127.0.0.1:{loop_holder['backend_port']}"
     user_dir = tempfile.mkdtemp(prefix="orrery-mini-mounted-nodes-")
-    proc, cdp = _launch_chromium(user_dir)
-    try:
+    with contextlib.ExitStack() as stack:
+        stack.callback(shutil.rmtree, user_dir, ignore_errors=True)
+        stack.callback(_stop_cockpit_servers, t, loop_holder)
+        cdp = stack.enter_context(_launch_chromium(user_dir))
         # The cockpit pauses its animations while the window is unfocused;
         # a headless page has no focus unless it is emulated.
         cdp.call("Emulation.setFocusEmulationEnabled", enabled=True)
@@ -388,13 +392,3 @@ def test_telemetry_redraws_never_unmount_kept_nodes(tmp_path, monkeypatch):
         assert result["underNodes"] is True, result
         assert result["labelsAbove"] is True, result
         assert result["names"] == ["LocalLead", "RemoteWorker", "WorkerA"], result
-    finally:
-        cdp.close()
-        proc.terminate()
-        try:
-            proc.wait(timeout=5)
-        except Exception:
-            proc.kill()
-        _stop_cockpit_servers(t, loop_holder)
-        import shutil
-        shutil.rmtree(user_dir, ignore_errors=True)
