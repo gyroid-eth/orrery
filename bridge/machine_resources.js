@@ -9,7 +9,11 @@
   const popover = document.getElementById('machineResourcesPopover');
   const reading = document.getElementById('machineResourcesReading');
   const status = document.getElementById('machineResourcesStatus');
-  const label = trigger.title;
+  const letter = document.createElement('span');
+  letter.className = 'machine-resources-letter';
+  letter.setAttribute('aria-hidden', 'true');
+  const headerReading = createUsageHeaderReading(letter);
+  trigger.appendChild(headerReading);
   const browserKinds = new Map([['headless', 'Headless'], ['automation', 'Automation']]);
   const open = () => popover.matches(':popover-open');
   let enabled;
@@ -69,6 +73,36 @@
   function freeSpace(label, free, total) {
     const percent = Number.isFinite(free) && total > 0 ? 100 * (1 - free / total) : 0;
     return metric(label, Number.isFinite(free) ? bytes(free) + ' free' : '—', percent);
+  }
+
+  function usedFraction(used, total) {
+    if (!Number.isFinite(used) || used < 0 || !Number.isFinite(total) || total <= 0) return null;
+    return used / total;
+  }
+
+  function spaceFraction(available, total) {
+    if (!Number.isFinite(available) || available < 0) return null;
+    return usedFraction(total - available, total);
+  }
+
+  const resourceMeters = [
+    { name: 'Load', letter: 'L', fraction: pressure => usedFraction(pressure.load1, pressure.cores) },
+    { name: 'Memory', letter: 'M', fraction: pressure => spaceFraction(pressure.memory_available_bytes, pressure.memory_total_bytes) },
+    { name: '/tmp', letter: 'T', fraction: pressure => spaceFraction(pressure.tmp_free_bytes, pressure.tmp_total_bytes) },
+  ];
+
+  function busiestResource(ready) {
+    let busiest = null;
+    // Visit metrics in priority order so equal ratios keep Load, Memory, then /tmp.
+    for (const meter of resourceMeters) {
+      for (const machine of ready) {
+        const fraction = meter.fraction(machine.snapshot.pressure);
+        if (fraction !== null && (!busiest || fraction > busiest.fraction)) {
+          busiest = { meter, machine, fraction };
+        }
+      }
+    }
+    return busiest;
   }
 
   function browserRow(machine, browser) {
@@ -143,12 +177,20 @@
   function renderReadings() {
     const ready = [...machines.values()].filter(machine => machine.snapshot);
     const saturated = ready.some(machine => machine.snapshot.saturation_reasons.length);
-    const load = Math.max(0, ...ready.map(machine => Number(machine.snapshot.pressure.load_per_core) || 0));
-    trigger.dataset.reading = saturated ? 'saturated' : ready.length ? 'normal' : 'unavailable';
-    trigger.style.setProperty('--usage-left', saturated ? 100 : Math.min(100, load * 100));
-    const name = saturated ? label + ' (saturated)' : label;
-    trigger.setAttribute('aria-label', name);
-    trigger.title = name;
+    const busiest = busiestResource(ready);
+    const percent = busiest ? busiest.fraction * 100 : null;
+    const tier = saturated ? 'low' : percent === null ? 'ok' : usageTier(100 - percent);
+    trigger.dataset.reading = !busiest ? 'unavailable' : saturated ? 'saturated' : 'normal';
+    setText(letter, busiest?.meter.letter ?? '');
+    const value = paintUsageHeaderPercent(headerReading, percent, tier, '');
+    const label = busiest
+      ? `${OrreryDemo.mask(busiest.machine.name)} · ${busiest.meter.name} · ${value}`
+      : 'No machine resource readings available';
+    if (trigger.dataset.tip !== label) {
+      setAttr(trigger, 'data-tip', label);
+      setAttr(trigger, 'aria-label', label);
+      setTitle(trigger, label);
+    }
     if (open()) renderPopover();
   }
 

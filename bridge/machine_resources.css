@@ -1,18 +1,15 @@
 .machine-resources-trigger {
   flex: none;
-  padding: 0 4px;
-  --oc-icon: 14px;
-  --usage-accent: var(--ln-local);
-}
-.machine-resources-trigger[data-reading="saturated"] {
-  --usage-accent: var(--theme-status-alert, #d2685e);
-  color: var(--usage-accent);
 }
 .machine-resources-trigger[aria-expanded="true"] {
   background: var(--oc-hover);
 }
-.machine-resources-trigger .up-mark {
-  flex: none;
+.machine-resources-letter {
+  color: var(--ink);
+  font: 700 12px/1 var(--rail-sans);
+}
+.machine-resources-trigger b:empty {
+  display: none;
 }
 
 .machine-resources-popover {

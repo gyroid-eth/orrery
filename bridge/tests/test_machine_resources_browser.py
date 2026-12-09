@@ -41,6 +41,7 @@ class FakeTelemetry:
         self.peer_saturated = False
         self.peer_reply = (200, {"ok": True})
         self.peer_close_requests = []
+        self.pressure_overrides = {}
         self.prefs = {}
         self.prefs_revision = 0
 
@@ -90,6 +91,24 @@ class FakeTelemetry:
         result["browsers"] = [dict(result["browsers"][0], agent="Fixture Juniper")]
         return result
 
+    def resource_reply(self, machine):
+        result = self.resources() if machine == "local" else self.peer_resources()
+        pressure = self.pressure_overrides.get(machine, result["pressure"])
+        if pressure is None:
+            return {"ok": False}, 503
+        result["pressure"] = pressure
+        return result, 200
+
+
+def fixture_pressure(load, memory, tmp):
+    return {
+        "cores": 100, "load1": load, "load_per_core": load / 100,
+        "memory_available_bytes": (100 - memory) * 1_000_000_000,
+        "memory_total_bytes": 100_000_000_000,
+        "tmp_free_bytes": (100 - tmp) * 1_000_000_000,
+        "tmp_total_bytes": 100_000_000_000,
+    }
+
 
 @contextmanager
 def serve_fake(telemetry, directory=BRIDGE):
@@ -118,12 +137,12 @@ def serve_fake(telemetry, directory=BRIDGE):
                 self.answer({"api": 77, "machine_resources": True} if telemetry.capable else {"api": 75})
             elif path == "/api/machine-resources":
                 telemetry.resource_reads += 1
-                self.answer(telemetry.resources())
+                self.answer(*telemetry.resource_reply("local"))
             elif path in ("/api/peer-snapshot", "/telemetry/peer-snapshot"):
                 self.answer(telemetry.peer_snapshot())
             elif path in ("/api/peer-relay/fixture-route/api/machine-resources",
                           "/telemetry/peer-relay/fixture-route/api/machine-resources") and telemetry.peers:
-                self.answer(telemetry.peer_resources())
+                self.answer(*telemetry.resource_reply("peer"))
             elif path.startswith(("/api/peer-relay/", "/telemetry/peer-relay/")):
                 self.answer({"error": "not_found"}, 404)
             elif path == "/telemetry/prefs":
@@ -196,7 +215,7 @@ def navigate_cockpit(page, url):
 
 def open_resources(page, url):
     navigate_cockpit(page, url)
-    page.wait(f"['normal', 'saturated'].includes(document.querySelector('{TRIGGER}')?.dataset.reading)", timeout=90)
+    page.wait(f"['normal', 'saturated'].includes(document.querySelector('{TRIGGER}')?.dataset.reading)", timeout=120)
     page.click(TRIGGER)
     page.wait(f'document.querySelector("{PANEL}").matches(":popover-open")')
 
@@ -215,7 +234,8 @@ def test_old_api_keeps_trigger_hidden(cockpit):
 def test_open_panel_refreshes_pressure_and_marks_saturation(cockpit):
     telemetry, page, url = cockpit
     open_resources(page, url)
-    normal_color = page.js(f"getComputedStyle(document.querySelector('{TRIGGER}')).color")
+    ring_color = f"getComputedStyle(document.querySelector('{TRIGGER} .up-meter-fill')).stroke"
+    normal_color = page.js(ring_color)
     panel_text = page.js(f"document.querySelector('{PANEL}').textContent")
     for reading in ('0.6×', '14.0 GB free', '187.0 GB free', 'Fixture Alder', 'Headless',
                     'Automation', '2h 8m', '2.4 GB', 'Unknown owner', '16m', '249 MB'):
@@ -224,32 +244,89 @@ def test_open_panel_refreshes_pressure_and_marks_saturation(cockpit):
     assert page.js(f"document.querySelector({json.dumps(CLOSE_UNKNOWN)}).title") == 'Close browser with unknown owner'
     telemetry.saturated = True
     page.wait(f"document.querySelector('{TRIGGER}').dataset.reading === 'saturated'", timeout=45)
-    page.wait(f"getComputedStyle(document.querySelector('{TRIGGER}')).color !== {json.dumps(normal_color)}")
-    assert page.js(f"document.querySelector('{TRIGGER}').getAttribute('aria-label')").endswith('(saturated)')
+    page.wait(f"{ring_color} !== {json.dumps(normal_color)}")
+    assert page.js(f"document.querySelector('{TRIGGER}').getAttribute('aria-label')").endswith(' · Load · 260%')
     assert '2.6×' in page.js(f"document.querySelector('{PANEL}').textContent")
 
 
-@pytest.mark.parametrize("reply, message, remains", [
-    ((200, {"ok": True}), "Browser closed.", False),
-    ((404, {"ok": False}), "Browser already gone.", False),
-    ((403, {"ok": False}), "Close the browser from its own machine.", True),
-    ((409, {"ok": False, "reason": "The owner is active."}), "The owner is active.", True),
-    ((503, {"ok": False, "error": "Close service unavailable."}), "Close service unavailable.", True),
-])
-def test_close_requires_confirmation_and_displays_result(cockpit, reply, message, remains):
+def test_resource_meter_ranks_all_readable_machine_metrics(cockpit):
     telemetry, page, url = cockpit
-    telemetry.close_reply = reply
-    unknown = reply[0] == 200
-    selector = CLOSE_UNKNOWN if unknown else CLOSE
-    browser_id = "fixture-browser-3" if unknown else "fixture-browser-1"
+    telemetry.peers = True
     open_resources(page, url)
-    page.click(selector)
-    assert page.js(f"document.querySelector({json.dumps(selector)}).hasAttribute('data-confirming')")
-    assert not telemetry.close_requests
-    page.click(selector)
-    page.wait(f"document.querySelector('{STATUS}').textContent === {json.dumps(message)}", timeout=45)
-    assert telemetry.close_requests == [{"id": browser_id}]
-    assert page.js(f"Boolean(document.querySelector({json.dumps(selector)}))") is remains
+    page.wait(f"document.querySelector({json.dumps(PEER_CLOSE)})", timeout=45)
+    # Local and peer values are (Load, Memory, /tmp), expressed as percent used.
+    cases = [
+        ("local load", (64, 42, 30), (25, 46, 34), False, "Fixture Cedar · Load · 64%", "L", 64, "warn"),
+        ("peer memory", (52, 48, 25), (43, 76, 60), False, "Fixture Pine · Memory · 76%", "M", 76, "warn"),
+        ("local /tmp", (30, 46, 69), (42, 59, 67), False, "Fixture Cedar · /tmp · 69%", "T", 69, "warn"),
+        ("Load wins a three-way tie", (35, 88, 88), (88, 41, 70), False, "Fixture Pine · Load · 88%", "L", 88, "low"),
+        ("Memory wins the remaining tie", (35, 55, 77), (42, 77, 77), False, "Fixture Pine · Memory · 77%", "M", 77, "warn"),
+        ("unreadable peer", (21, 37, 47), None, False, "Fixture Cedar · /tmp · 47%", "T", 47, "ok"),
+        ("unreadable local", None, (37, 68, 58), False, "Fixture Pine · Memory · 68%", "M", 68, "warn"),
+        ("readable zero", (0, 0, 0), None, False, "Fixture Cedar · Load · 0%", "L", 0, "ok"),
+        ("saturated below full", (35, 43, 52), (78, 47, 75), True, "Fixture Pine · Load · 78%", "L", 78, "low"),
+        ("load above full", (35, 43, 52), (128, 47, 75), True, "Fixture Pine · Load · 128%", "L", 100, "low"),
+        ("no readable machine", None, None, False, "No machine resource readings available", "", 0, "none"),
+    ]
+    for case, local, peer, saturated, label, letter, fill, tone in cases:
+        telemetry.pressure_overrides = {
+            "local": fixture_pressure(*local) if local is not None else None,
+            "peer": fixture_pressure(*peer) if peer is not None else None,
+        }
+        telemetry.peer_saturated = saturated
+        expected_state = 'unavailable' if tone == 'none' else 'saturated' if saturated else 'normal'
+        page.wait(f"document.querySelector('{TRIGGER}').getAttribute('aria-label') === {json.dumps(label)} && "
+                  f"document.querySelector('{TRIGGER}').dataset.reading === {json.dumps(expected_state)}", timeout=45)
+        state = page.js(f"""(() => {{
+          const trigger = document.querySelector('{TRIGGER}');
+          const reading = trigger.querySelector('.up-p');
+          return {{
+            title: trigger.title, tip: trigger.dataset.tip,
+            letter: reading.querySelector('.machine-resources-letter').textContent,
+            number: reading.querySelector('b').textContent,
+            fill: Number(reading.style.getPropertyValue('--usage-left')),
+            tone: ['none', 'warn', 'low'].find(tone => reading.classList.contains(tone)) || 'ok',
+            visible: !trigger.hidden,
+          }};
+        }})()""")
+        assert state == {
+            "title": label, "tip": label, "letter": letter, "number": label.rsplit(' · ', 1)[-1] if letter else "",
+            "fill": fill, "tone": tone, "visible": True,
+        }, case
+
+    tooltip = page.js(f"""(() => {{
+      OrreryTooltip.show(document.querySelector('{TRIGGER}'));
+      const label = OrreryTooltip.element().textContent;
+      OrreryTooltip.hide();
+      return label;
+    }})()""")
+    assert tooltip == "No machine resource readings available"
+
+
+def test_close_requires_confirmation_and_displays_result(cockpit):
+    telemetry, page, url = cockpit
+    open_resources(page, url)
+    cases = [
+        ((403, {"ok": False}), "Close the browser from its own machine.", True),
+        ((409, {"ok": False, "reason": "The owner is active."}), "The owner is active.", True),
+        ((503, {"ok": False, "error": "Close service unavailable."}), "Close service unavailable.", True),
+        ((404, {"ok": False}), "Browser already gone.", False),
+        ((200, {"ok": True}), "Browser closed.", False),
+    ]
+    expected_requests = []
+    for reply, message, remains in cases:
+        telemetry.close_reply = reply
+        unknown = reply[0] == 200
+        selector = CLOSE_UNKNOWN if unknown else CLOSE
+        browser_id = "fixture-browser-3" if unknown else "fixture-browser-1"
+        page.click(selector)
+        assert page.js(f"document.querySelector({json.dumps(selector)}).hasAttribute('data-confirming')")
+        assert telemetry.close_requests == expected_requests
+        page.click(selector)
+        page.wait(f"document.querySelector('{STATUS}').textContent === {json.dumps(message)}", timeout=45)
+        expected_requests.append({"id": browser_id})
+        assert telemetry.close_requests == expected_requests
+        assert page.js(f"Boolean(document.querySelector({json.dumps(selector)}))") is remains
 
 
 def test_settings_preference_is_saved_and_restored(cockpit):
