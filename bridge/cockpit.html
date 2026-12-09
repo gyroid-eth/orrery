@@ -8108,10 +8108,13 @@ function paintPaneHeading(heading,session,status,active=false){
     slot.classList.toggle('is-working',working);
     const state=agent&&agent.running===true?agent.act_state:null;
     const activity=state==='work'?'Working':state==='ask'||state==='question'?'Waiting for you':state==='wait'?'Waiting':state==='stalled'?(agent.stall_reason||'Stalled'):'';
-    slot.title=slot.ariaLabel=[provider?provider.label:'Agent',local?'Local':'',activity,status].filter(Boolean).join(' · ');
-    slot.setAttribute('role','img');
+    const description=[provider?provider.label:'Agent',local?'Local':'',activity,status].filter(Boolean).join(' · ');
+    setAttr(slot,'aria-label',description);
+    setAttr(slot,'title',description);
+    setAttr(slot,'role','img');
   }
-  const label=paneHeadingModel(agent);model.hidden=!label.text;model.textContent=label.text;model.title=label.title;
+  const label=paneHeadingModel(agent);
+  setHidden(model,!label.text);setText(model,label.text);setAttr(model,'title',label.title);
 }
 function refreshPaneHeadings(){
   sessionGroups.forEach((group,session)=>paintSessionTabAvatar(group,session));
@@ -8435,7 +8438,7 @@ function paintSplitRoles(agents){
   agents.forEach(agent=>{
     const cell=splitCells.get(agent.name);if(!cell||!cell._role)return;
     const role=String(agent.annot&&agent.annot.role||'').trim();
-    cell._role.hidden=!role;cell._role.textContent=role;
+    setHidden(cell._role,!role);setText(cell._role,role);
   });
 }
 function applyRosterAnnotation(name,annotation){
@@ -10819,7 +10822,12 @@ function renderRoster(){
   }
   if(detailAnchor)showAgentDetail(detailAnchor);
   if(rosterGrouping==='machine')paintPinnedBoundary();
-  document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:liveRosterAgents}}));
+  // In machine grouping the final peer pass uses only live rows. Keep it if
+  // Select or an in-flight action added rows to the first pass.
+  const peerRosterCurrent=rosterGrouping==='team'||agents.length===liveRosterAgents.length;
+  document.dispatchEvent(new CustomEvent('oc:agents',{
+    detail:{agents:liveRosterAgents,crewCountsCurrent:true,peerRosterCurrent},
+  }));
   if(paletteOverlay.classList.contains('on'))renderPalette();
 }
 async function loadFinishedSelectAgents(){
@@ -11496,11 +11504,12 @@ function renderPeerMachinesSettings(){
   if(!peerMachinesHost)return;
   const configured=peerSnapshotConfigState==='configured'&&peerStyleState?.configured!==false;
   if(!configured){
-    peerMachinesHost.hidden=true;
-    peerMachinesHost.replaceChildren();
+    setHidden(peerMachinesHost,true);
+    if(peerMachinesHost.firstChild)peerMachinesHost.replaceChildren();
+    peerMachinesHost.__machinesSignature=null;
     return;
   }
-  peerMachinesHost.hidden=false;
+  setHidden(peerMachinesHost,false);
   const snap=peerLatestSnapshot||peekPeerSnapshot();
   const machines=Array.isArray(snap?.machines)?snap.machines:[];
   const localMachine=machines.find(m=>m&&m.isLocal)||null;
@@ -11511,6 +11520,21 @@ function renderPeerMachinesSettings(){
   const currentEmoji=typeof style.emoji==='string'?style.emoji:(typeof localMachine?.emoji==='string'?localMachine.emoji:'');
   const currentGlyph=currentEmoji;
   const localName=OrreryDemo.mask(peerStyleState?.machine||localMachine?.name||peerLocalMachineName('This machine'));
+  const remoteRows=remoteMachines.map(m=>{
+    const toneFallback={local:'#f2b65a','peer-a':'#68b6d6','peer-b':'#ae92e0','peer-c':'#da86a8','peer-d':'#e87f9a'}[String(m.tone_token||'')]||'#68b6d6';
+    return {
+      id:String(m.slug||m.name||m.id||''),
+      color:parseHexColor(m.color)?.hex||toneFallback,
+      emoji:String(m.emoji||(String(m.glyph_id||'').toLowerCase()==='emoji'?m.glyph:'')||''),
+      name:OrreryDemo.mask(String(m.name||m.slug||'Remote')),
+    };
+  });
+  const signature=JSON.stringify([currentColor,currentEmoji,localName,remoteRows]);
+  if(signature===peerMachinesHost.__machinesSignature&&
+     !peerMachinesHost.contains(document.activeElement)&&
+     !peerMachinesHost.querySelector('[data-peer-style-status]')?.textContent&&
+     peerMachinesHost.querySelector('#peerMachineColor')?.value===currentColor&&
+     peerMachinesHost.querySelector('#peerMachineEmoji')?.value===currentEmoji)return;
 
   const row=document.createElement('div');row.className='settings-row';row.dataset.peerMachinesRow='1';
   const head=document.createElement('div');head.className='settings-row-head';
@@ -11566,27 +11590,25 @@ function renderPeerMachinesSettings(){
   card.append(cardHead,controls);
 
   row.append(head,help,card);
-  if(remoteMachines.length){
+  if(remoteRows.length){
     const remoteList=document.createElement('div');remoteList.className='peer-machine-remote-list';
-    for(const m of remoteMachines){
+    for(const m of remoteRows){
       const rRow=document.createElement('div');rRow.className='peer-machine-remote-row';
       rRow.title="Change in that machine's Settings";
-      rRow.dataset.peerRemoteMachine=String(m.slug||m.name||m.id||'');
-      const toneFallback={local:'#f2b65a','peer-a':'#68b6d6','peer-b':'#ae92e0','peer-c':'#da86a8','peer-d':'#e87f9a'}[String(m.tone_token||'')]||'#68b6d6';
-      const rColor=parseHexColor(m.color)?.hex||toneFallback;
-      applyPeerColorVars(rRow,rColor);
+      rRow.dataset.peerRemoteMachine=m.id;
+      applyPeerColorVars(rRow,m.color);
       const swatch=document.createElement('span');swatch.className='peer-machine-remote-swatch';swatch.setAttribute('aria-hidden','true');
       const glyph=document.createElement('span');glyph.className='peer-machine-remote-glyph';glyph.setAttribute('aria-hidden','true');
-      const remoteEmoji=String(m.emoji||(String(m.glyph_id||'').toLowerCase()==='emoji'?m.glyph:'')||'');
       const rName=document.createElement('span');rName.className='peer-machine-remote-name';
-      rName.textContent=OrreryDemo.mask(String(m.name||m.slug||'Remote'));
-      if(remoteEmoji){glyph.textContent=remoteEmoji;rRow.append(swatch,glyph,rName);}
+      rName.textContent=m.name;
+      if(m.emoji){glyph.textContent=m.emoji;rRow.append(swatch,glyph,rName);}
       else rRow.append(swatch,rName);
       remoteList.appendChild(rRow);
     }
     row.appendChild(remoteList);
   }
   peerMachinesHost.replaceChildren(row);
+  peerMachinesHost.__machinesSignature=signature;
 }
 const TELEMETRY_NETPARAMS_STORAGE_KEY='oc-telemetry-netparams';
 /* The mini map reads the same network_core.js as the full Telemetry page, so
@@ -12866,15 +12888,17 @@ function syncPeerPreviewAttr(){
   }
 }
 syncPeerPreviewAttr();
-function syncPeerAgentsRoster(localList){
+function syncPeerAgentsRoster(localList,{rosterCurrent=false}={}){
   syncPeerPreviewAttr();
   syncLocalMachineColorVars();
-  if(rosterGrouping==='team')reorderRoster(currentAgents);
-  else if(peerAgentsRenderer){
-    renderPeerRoster(Array.isArray(localList)?localList:currentAgents);
-    paintPinnedBoundary();
-    syncRemoteRosterSelection();
-    rosterEditor.reposition();
+  if(!rosterCurrent){
+    if(rosterGrouping==='team')reorderRoster(currentAgents);
+    else if(peerAgentsRenderer){
+      renderPeerRoster(Array.isArray(localList)?localList:currentAgents);
+      paintPinnedBoundary();
+      syncRemoteRosterSelection();
+      rosterEditor.reposition();
+    }
   }
   if(rosterSelectMode&&bulkSelectedPeers.size){
     for(const key of [...bulkSelectedPeers.keys()]){
@@ -12982,8 +13006,8 @@ document.addEventListener('oc:agents',event=>{
   const incoming=event&&event.detail&&Array.isArray(event.detail.agents)
     ?event.detail.agents:null;
   peerObservedAgents=incoming;
-  if(incoming)renderCrewCounts(incoming);
-  syncPeerAgentsRoster(incoming||currentAgents);
+  if(incoming&&!event.detail.crewCountsCurrent)renderCrewCounts(incoming);
+  syncPeerAgentsRoster(incoming||currentAgents,{rosterCurrent:event?.detail?.peerRosterCurrent});
 });
 document.addEventListener('oc:peer-preview-changed',()=>{
   if(!peerAutoEnabling)peerAutoEnabled=false;
