@@ -96,7 +96,8 @@ def test_quote_follows_same_pane_after_reattach_but_not_another_binding():
 
 
 def test_explicit_quote_checks_the_recipient_instead_of_the_focused_pane():
-    run_node(functions('sendPrompt') + r"""
+    run_node(functions('addresseesFor', 'sendPrompt') + r"""
+    let addressedSend=null;const localTabKeyOf=party=>party.name;
     const none=()=>{}, promptBusy=false,unconfirmedSend=null,selectedSteerTarget=null,promptInput={value:'Draft'};
     const promptFiles={pending:false,entries:[]};
     const promptRecipients={names:['Fixture'],visibility:'hidden'},promptRecipientPins=new Map();
@@ -428,7 +429,8 @@ def test_remote_only_live_send_reference_guard_runs_before_preflight(bypass_guar
 
 @pytest.mark.parametrize('draft', ['Same text', ''])
 def test_unconfirmed_remote_draft_stops_before_the_remote_send_branch(draft):
-    run_node(functions('markUnconfirmedSend', 'sendPrompt') + f"\nconst draft={json.dumps(draft)};\n" + r"""
+    run_node(functions('markUnconfirmedSend', 'addresseesFor', 'sendPrompt') + f"\nconst draft={json.dumps(draft)};\n" + r"""
+    let addressedSend=null;const localTabKeyOf=party=>party.name;
     const none=()=>{};
     let promptBusy=false;
     const promptInput={value:draft};
@@ -460,7 +462,8 @@ def test_unconfirmed_remote_draft_stops_before_the_remote_send_branch(draft):
 
 @pytest.mark.parametrize('is_document', [True, False], ids=['document', 'message'])
 def test_mixed_send_checks_all_recipients_for_document_quotes(is_document):
-    run_node(functions('sendPrompt') + f"\nconst isDocument={json.dumps(is_document)};\n" + r"""
+    run_node(functions('addresseesFor', 'sendPrompt') + f"\nconst isDocument={json.dumps(is_document)};\n" + r"""
+    let addressedSend=null;const localTabKeyOf=party=>party.name;
     const none=()=>{},local={name:'Alpha',isLocal:true};
     const remotes=[{name:'Beta',isLocal:false},{name:'Gamma',isLocal:false}];
     const promptBusy=false,unconfirmedSend=null,selectedSteerTarget=null,promptInput={value:'Draft'};

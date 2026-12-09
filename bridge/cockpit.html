@@ -15625,6 +15625,16 @@ const COMPOSER_ACK_GRACE=60000;
    editor. The text stays (nothing is lost), but it says so, and the identical
    text cannot leave a second time without an explicit decision. */
 let unconfirmedSend=null;
+/* A partly failed send keeps only the failed recipients selected. The retry
+   still names everyone the message was first addressed to. */
+let addressedSend=null;
+function addresseesFor(draft,parties){
+  const key=party=>party?.isLocal===false?remoteTabKeyOf(party):party?.name;
+  const kept=addressedSend?.draft===draft?new Set(addressedSend.parties.map(key)):null;
+  const retry=Boolean(kept&&parties.length&&parties.every(party=>kept.has(key(party))));
+  if(!retry)addressedSend={draft,parties};
+  return addressedSend.parties;
+}
 
 function receiveComposerAck(message){
   const pending=composerAcks.get(message.id);
@@ -15914,6 +15924,7 @@ function trackPrompt(target,text,displayText=text,attachments=[],singleDraft=fal
   };
 }
 function clearSentDraft(text,{recordHistory=true}={}){
+  addressedSend=null;
   if(recordHistory)pushPromptHistory(text);
   else{histIndex=-1;histDraft='';}
   promptInput.value='';readerReply?.clear();promptFiles.clear();saveDraft();closeSlashMenu();promptRecipients.close();
@@ -16487,15 +16498,20 @@ function sendPrompt(opts={}){
     sendSynthetic=()=>sendSyntheticDraft(fixture,remoteParties,draft,replyContext);
     if(!mixed)return finishLiveSend(draft,[],sendSynthetic(),[],entries,true);
   }
+  const addressed=addresseesFor(draft,parties);
+  const addressedLocal=addressed.filter(party=>!party||party.isLocal!==false);
+  const addressedRemote=addressed.filter(party=>party&&party.isLocal===false)
+    .map(party=>remoteTabKeyOf(party)).filter(Boolean);
+  const addressedMixed=addressedLocal.length>0&&addressedRemote.length>0;
+  const everyone=addressedLocal.map(localTabKeyOf).filter(Boolean).concat(addressedRemote);
   if(remoteParties.length&&!localParties.length){
     const mode=promptRecipients.visibility;
-    const remoteNames=remoteParties.map(party=>remoteTabKeyOf(party)).filter(Boolean);
     const remoteDrafts=new Map();
     if(mode==='visible'){
       for(const party of remoteParties){
         const address=remoteTabKeyOf(party);
         if(!address)continue;
-        const prefix=OrreryPromptRecipients.recipientPrefix(mode,remoteNames,address,draft,false);
+        const prefix=OrreryPromptRecipients.recipientPrefix(mode,everyone,address,draft,addressedMixed);
         if(prefix)remoteDrafts.set(address,prefix+draft);
       }
     }
@@ -16554,17 +16570,18 @@ function sendPrompt(opts={}){
     const mode=promptRecipients.visibility;
     const localRecipients=(mode==='visible'&&(names.length>1||mixed))?
       records.filter(record=>sameRecipient(record)).map(record=>record.name):[];
+    const retried=addressed.length>parties.length;
     const makeCompose=labels=>{
-      const recipients=mode==='visible'&&(names.length>1||labels.length)?localRecipients.concat(labels):[];
-      return (value,record)=>plain+OrreryPromptRecipients.recipientPrefix(mode,recipients,record.name,draft,mixed)+value;
+      let recipients=mode==='visible'&&(names.length>1||labels.length)?localRecipients.concat(labels):[];
+      if(mode==='visible'&&retried)recipients=addressedLocal.map(party=>party.name).concat(addressedRemote);
+      return (value,record)=>plain+OrreryPromptRecipients.recipientPrefix(mode,recipients,record.name,draft,
+        mixed||addressedMixed)+value;
     };
     const sendLocal=options=>sendPreparedPrompt(records,draft,makeCompose([]),stillValid,entries,Boolean(names.length),
       documentQuote,steerTarget,options);
     if(mixed){
-      const remoteNames=remoteParties.map(party=>remoteTabKeyOf(party)).filter(Boolean);
       const remoteDrafts=new Map();
       if(mode==='visible'){
-        const everyone=localParties.map(localTabKeyOf).filter(Boolean).concat(remoteNames);
         for(const party of remoteParties){
           const address=remoteTabKeyOf(party);
           if(!address)continue;
