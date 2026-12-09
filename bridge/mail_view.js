@@ -1065,16 +1065,11 @@ function configureRemotePeerButton(button,name,party){
   // falls back to filtering Mail only when no remote pane can open.
   if(party&&OC.peer&&typeof OC.peer.openRemoteAgentTab==='function'){
     button.classList.toggle('mail-peer-remote',false);
-    OC.configureReaderAgentButton(button,name,{remoteAgent:party,fallbackParty:party});
-    if(button._remoteAgentClickBound){
-      const info=peerPartyLabel(party);
-      const base=(info&&info.ariaLabel)||name;
-      const label=base+'. Open pane';
-      if(button.getAttribute('aria-label')!==label)button.setAttribute('aria-label',label);
-      const title=[label,button.dataset.delivery].filter(Boolean).join(' · ');
-      if(button.title!==title)button.title=title;
-      return;
-    }
+    const base=peerPartyLabel(party)?.ariaLabel||name;
+    OC.configureReaderAgentButton(button,name,{
+      remoteAgent:party,fallbackParty:party,formatLabel:()=>base+'. Open pane',
+    });
+    if(button._remoteAgentClickBound)return;
   }
   configureRemoteMailButton(button,name,party);
 }
@@ -1092,14 +1087,10 @@ function configurePeerIdentity(button,name){
       delete button.dataset.peerRemote;
       button.onclick=null;
     }
-    OC.configureReaderAgentButton(button,name);
     const info=peerPartyLabel(party);
-    if(!info||!info.machineName)return;
-    const action=button.disabled?'':'. Open the reader';
-    const label=info.ariaLabel+action;
-    if(button.getAttribute('aria-label')!==label)button.setAttribute('aria-label',label);
-    const title=[label,button.dataset.delivery].filter(Boolean).join(' · ');
-    if(button.title!==title)button.title=title;
+    OC.configureReaderAgentButton(button,name,info?.machineName?{
+      formatLabel:disabled=>info.ariaLabel+(disabled?'':'. Open the reader'),
+    }:undefined);
     return;
   }
   if(button.classList.contains('mail-peer-remote')||button.dataset.peerRemote==='1'){
