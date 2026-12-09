@@ -1421,10 +1421,11 @@
   .termhost .xterm-viewport{scrollbar-width:auto;scrollbar-color:auto}
   .termhost .xterm-viewport::-webkit-scrollbar{width:14px}
   /* The screen overlays the viewport in claimed/split layouts. Raise only
-     the 14px gutter for pointer hit-testing, not the terminal text area. */
+     the 14px gutter for pointer hit-testing. Keep 1px for xterm's scroll area
+     so WebKit can scroll without allocating a terminal-width layer. */
   @supports selector(::-webkit-scrollbar){
     .termhost:not(.app-scroll) .xterm-viewport{
-      z-index:3;clip-path:inset(0 0 0 calc(100% - 14px))}
+      z-index:3;left:auto;width:min(15px,100%);clip-path:inset(0 0 0 calc(100% - 14px))}
   }
   /* Same look as the global scrollbar (9px / thumb alpha / 2px border / 6px
      radius, colours come from the global rule and the light theme): the thumb
