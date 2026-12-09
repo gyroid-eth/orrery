@@ -540,7 +540,7 @@ The mail UI is display-only. There are no reply / send operations. The DB is ope
 
 ## TELEMETRY
 
-Planetarium opens the ORRERY Telemetry dashboard as an iframe at `/network/?embed=1&view=net`. The ORRERY backend proxies the dashboard root, `/api/*`, `/assets/*`, and `/portrait` to the same origin. If ORRERY Telemetry does not answer, the screen says so; close and reopen it to load again.
+Planetarium opens the ORRERY Telemetry dashboard as an iframe at `/network/?embed=1&view=net`. The ORRERY backend proxies the dashboard root, `/api/*`, `/assets/*`, and `/portrait` to the same origin. If ORRERY Telemetry does not answer, the screen says so, and the next open loads it again. Once it has loaded, closing and reopening it does not reload the page; it resumes where you left it (time window and layout).
 
 Everything below is an actual screen of the ORRERY Telemetry dashboard embedded in ORRERY. It is not ORRERY's native roster / terminal / mail rail. `NETWORK` reads agent states and relationships as nodes and links.
 

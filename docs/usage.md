@@ -542,7 +542,7 @@ mail UI は表示専用です。reply / send 操作はありません。DB は S
 
 ## TELEMETRY
 
-Planetarium は ORRERY Telemetry dashboard を `/network/?embed=1&view=net` の iframe として開きます。ORRERY backend が dashboard root、`/api/*`、`/assets/*`、`/portrait` を同一 origin へ proxy します。ORRERY Telemetry が応答しないときは、画面の中にその旨が出ます。閉じて開き直すと読み込み直します。
+Planetarium は ORRERY Telemetry dashboard を `/network/?embed=1&view=net` の iframe として開きます。ORRERY backend が dashboard root、`/api/*`、`/assets/*`、`/portrait` を同一 origin へ proxy します。ORRERY Telemetry が応答しないときは、画面の中にその旨が出て、次に開いたときに読み込み直します。読み込めたあとは、閉じて開き直しても読み込み直さず、閉じる前の状態（時間の範囲と配置）から再開します。
 
 NETWORK の画面例は [Telemetry の Dashboard ガイド](dashboard.md)にあります。
 
