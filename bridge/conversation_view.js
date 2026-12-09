@@ -157,6 +157,9 @@
       follow:({settled=false}={})=>{
         if(!opened||!presented||motion?.followingReply())return;
         replyScrollTarget=null;
+        // The live text grows in height over several frames: held room must
+        // give way to it frame by frame, and keep the height it reaches.
+        reserveTail();
         scroll.scrollTop=scroll.scrollHeight;
         if(settled){position();remember(true);}
       },
