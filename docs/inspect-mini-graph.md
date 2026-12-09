@@ -2,7 +2,7 @@
 
 ![Mini Graph のノードにカーソルを置くと、直下に agent の詳細が出る](images/guides/mini-graph-detail.gif)
 
-ノードにカーソルを置くか、キーボードでフォーカスします。グラフの直下に、左の Agents 一覧で行にカーソルを置いたときと同じ詳細カードが出ます。agent 名と顔、役割、モデル、Effort（対応する harness では[稼働中の途中変更](usage.md#effort-を途中で変える)も可能）、生成速度と context、harness、作業場所、Computer と Browser の権限が並びます。別のコンピューターの agent も同じ形です。右の pane を広げても、カードの幅は 390px までです。ノードを押すと端末が開きます。
+ノードにカーソルを置くか、キーボードでフォーカスします。グラフの直下に、左の Agents 一覧で行にカーソルを置いたときと同じ詳細カードが出ます。agent 名と顔、役割、モデル、Effort（対応する harness では[稼働中の途中変更](usage.md#effort-を途中で変える)も可能）、生成速度と context、harness、作業場所、Computer と Browser の権限が並びます。別のコンピューターの agent も同じ形で、Lineage（全画面の Lineage を含む）でも出ます。右の pane を広げても、カードの幅は 390px までです。ノードを押すと端末が開きます。
 
 キーボードでノードにフォーカスしているときは **F2** でカードの中へ移れます。**Esc** でカードを閉じます。カードを出したくないときは **Settings → Appearance → Hover card** を切ります。
 

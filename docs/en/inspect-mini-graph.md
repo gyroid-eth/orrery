@@ -2,7 +2,7 @@
 
 ![Hover over a Mini Graph node to see its agent details below the graph](../images/guides/mini-graph-detail.gif)
 
-Hover over a node or move keyboard focus to it. The same detail card that appears when you hover a row in the Agents list on the left shows below the graph: the agent name and portrait, role, model, Effort (adjustable live on [supported harnesses](usage.md#change-reasoning-effort-while-running)), generation speed and context, harness, working folder, and Computer and Browser permissions. Agents on another computer use the same card. Even when the right pane is wide, the card is at most 390 px wide. Select the node to open the terminal.
+Hover over a node or move keyboard focus to it. The same detail card that appears when you hover a row in the Agents list on the left shows below the graph: the agent name and portrait, role, model, Effort (adjustable live on [supported harnesses](usage.md#change-reasoning-effort-while-running)), generation speed and context, harness, working folder, and Computer and Browser permissions. Agents on another computer use the same card, in Lineage too (including full-screen Lineage). Even when the right pane is wide, the card is at most 390 px wide. Select the node to open the terminal.
 
 With keyboard focus on a node, press **F2** to move into the card. Press **Esc** to close the card. To stop the cards from appearing, turn off **Settings → Appearance → Hover card**.
 

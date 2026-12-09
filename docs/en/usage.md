@@ -607,6 +607,7 @@ Full-screen **Lineage** is the family tree.
 - Parents appear above their children, including children started on another computer. Siblings get more room than in the Mini graph.
 - Node ring and background colors identify each computer.
 - Mail travels as comets. Select the envelope button at the top right to show Mail lines.
+- Hover an agent on another computer to see the same detail card as in the Mini graph.
 
 Full-screen **Focus** and **Planetarium** show the Mini graph itself, larger.
 
