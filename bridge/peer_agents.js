@@ -1828,7 +1828,8 @@
   }
 
   function rowSignature(agent){
-    var presence = presenceInfo(agent && agent.raw);
+    var raw = agent.raw || {};
+    var presence = presenceInfo(raw);
     return [
       agent.partyKey,
       agent.pinKey || '',
@@ -1857,7 +1858,8 @@
       agent.addressStatus,
       agent.directoryStale ? '1' : '0',
       agent.parentAgent || '',
-      agent.raw && agent.raw.synthetic === false ? '0' : '1',
+      raw.synthetic === false ? '0' : '1',
+      JSON.stringify([raw.computer_use, raw.browser_use, raw.browser_mode, raw.permission_controls, raw.permission_batch]),
     ].join('|');
   }
 
