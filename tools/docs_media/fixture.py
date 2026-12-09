@@ -124,6 +124,13 @@ agents = [
 for row in agents:
     row["act_state"] = "work" if row["name"] == names[0] else "wait"
 agents[1]["act_state"] = "question"
+agents[1].update(
+    effort="high", efforts=["low", "medium", "high", "xhigh"], effort_live=True,
+    decode_tps=32, decode_avg_tps=28, decode_source="native",
+    decode_active=False, decode_at=now,
+)
+agents[0].update(decode_tps=52, decode_active=True, decode_at=now)
+agents[2].update(decode_tps=14, decode_active=True, decode_at=now)
 agents[2]["act_state"] = "work"
 agents[5]["act_state"] = "ask"
 if args.machines:
@@ -409,9 +416,13 @@ catalog = dict(
     supports_browser_off=True,
     computer_modes=["off", "view", "control"],
     browser_modes={
-        key: ["off", "temporary", "personal"]
+        key: ["off", "temporary", "personal", "ego"]
         for key in ("claude-code", "codex", "hermes", "dsh", "antigravity")
     },
+    browser=dict(
+        public_profile=dict(id="demo-public", name="Public"),
+        login_profiles=[dict(id="demo-login", name="Review"), dict(id="demo-test", name="Testing")],
+    ),
     providers=[
         pick(
             "claude",
@@ -437,6 +448,7 @@ catalog = dict(
                 "gemini-3.8-flash-low",
             ],
             efforts=["low", "medium", "high"],
+            effort_default="high",
             harnesses=[harness("antigravity", True)],
             capabilities=dict(
                 standalone=True,
@@ -450,6 +462,7 @@ catalog = dict(
             "DeepSeek",
             "dsh",
             ["deepseek-v4-pro", "deepseek-v4-flash"],
+            efforts=["low", "medium", "high"],
             harnesses=[harness("dsh", True), harness("hermes", False)],
         ),
         pick(
@@ -458,6 +471,7 @@ catalog = dict(
             "dsh",
             ["qwen3.6"],
             locality="local",
+            efforts=["low", "medium", "high"],
             harnesses=[harness("dsh", True), harness("hermes", False)],
         ),
     ],
@@ -961,6 +975,7 @@ async def ws_handle(req):
     ws = web.WebSocketResponse()
     await ws.prepare(req)
     connections.add(ws)
+    queued = {}
     await ws.send_json(dict(type="sessions", sessions=names[:hero["size"]] if args.team_hero else names))
     async for msg in ws:
         if msg.type.name != "TEXT":
@@ -997,16 +1012,36 @@ async def ws_handle(req):
                 dict(type="output", session=n, paneId=meta["paneId"], data=s)
             )
         if p.get("inputAck"):
+            session = p.get("session")
+            mode = p.get("mode")
+            payload = p.get("data")
+            queue_action = typ == "submit-prompt" and mode in ("queue", "queue-status", "promote")
+            if queue_action and mode == "queue":
+                queued[session] = payload
+            status = "accepted"
+            if queue_action and mode != "queue" and queued.get(session) != payload:
+                status = "refused"
             await ws.send_json(
                 dict(
                     type="input-ack",
                     id=p["inputAck"],
                     paneId=p.get("paneId"),
-                    status="accepted",
+                    status=status,
                 )
             )
             if args.team_hero and typ == "submit-prompt" and p.get("session") == names[0]:
                 hero["accepted"] = True
+            if queue_action and mode == "promote" and status == "accepted":
+                queued.pop(session)
+            if (typ == "steer-prompt" or queue_action and mode == "promote" and status == "accepted") and session in names:
+                await ws.send_json(dict(
+                    type="output",
+                    session=p["session"],
+                    paneId=p["paneId"],
+                    data=f"\r\n\r\n❯ {p['data']}\r\n● Checking the phone layout…",
+                ))
+            if queue_action:
+                continue
             if typ in ("interrupt", "submit-prompt") and p.get("session") in names:
                 row = agents[names.index(p["session"])]
                 row["act_state"] = "wait"
@@ -1143,6 +1178,8 @@ async def app_handle(req):
         return web.FileResponse(base / "demo/index.html")
     if path in ("/", "/cockpit"):
         return web.FileResponse(bridge / "cockpit.html")
+    if path == "/network_graph.css" and (dash / "network_graph.css").is_file():
+        return web.FileResponse(dash / "network_graph.css")
     if path.startswith("/portraits_64/"):
         return portrait(Path(path).stem)
     if path.startswith("/portrait"):
@@ -1291,11 +1328,17 @@ async def app_handle(req):
                 await socket.send_json(dict(type="sessions", sessions=names))
         return J(dict(ok=True, child_name=name))
     if path == "/telemetry/fs/dirs":
+        root = catalog["dirs"][0]["path"]
+        children = ("Planning", "Notes", "Reports")
+        folders = {root: [dict(name=name, path=f"{root}/{name}") for name in children]}
+        folders.update({f"{root}/{name}": [] for name in children})
+        directory = q.get("path", root)
+        if directory == "~":
+            directory = root
+        if directory not in folders:
+            return J(dict(ok=False), status=404)
         return J(
-            dict(
-                path=identity["home"],
-                dirs=[dict(name=catalog["dirs"][0]["label"], path=catalog["dirs"][0]["path"])],
-            )
+            dict(path=directory, home=root, dirs=folders[directory])
         )
     if path == "/fixture-reel":
         return J(reel_story())
@@ -1366,7 +1409,22 @@ async def app_handle(req):
     if path in ("/telemetry/usage", "/api/usage"):
         return J(usage)
     if path == "/api/version":
-        return J(dict(api=71, runtime_mode="legacy"))
+        return J(dict(api=71, runtime_mode="legacy", machine_resources=True))
+    if path == "/api/machine-resources":
+        return J(dict(
+            ok=True, saturation_reasons=[],
+            browsers=[
+                dict(id="demo-headless", agent="AmberCurie", kind="headless",
+                     age_seconds=480, rss_bytes=325_000_000, can_close=True),
+                dict(id="demo-automation", agent="NimbleTuring", kind="automation",
+                     age_seconds=120, rss_bytes=580_000_000, can_close=True),
+            ],
+            pressure=dict(cores=8, load1=2.8, load_per_core=0.35, gpu_utilization_percent=27,
+                          memory_total_bytes=32_000_000_000,
+                          memory_available_bytes=20_000_000_000,
+                          tmp_free_bytes=128_000_000_000, tmp_total_bytes=256_000_000_000,
+                          tmp_in_memory=False),
+        ))
     if path.startswith(("/telemetry/", "/api/")):
         return J(dict(ok=True), status=404)
     if path.startswith("/cockpit-assets/"):

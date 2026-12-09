@@ -263,7 +263,8 @@ def save_dashboard(c, root, url):
         if(String(request).split('?')[0]==='/api/spawn-names'){
           const response=await fetchDemo(request,options);
           const original=await response.json();
-          return new Response(JSON.stringify({...original,providers:catalog.providers,computer_use:true}),
+          return new Response(JSON.stringify({...original,providers:catalog.providers,
+             computer_use:true,browser_modes:catalog.browser_modes,browser:catalog.browser}),
              {headers:{'Content-Type':'application/json'}});
         }
         return fetchDemo(request,options);
@@ -276,12 +277,16 @@ def save_dashboard(c, root, url):
         if(document.body.dataset.view==='net')await netTick();else await tick();
       };
     })()""")
-    c.resize(1460, 1020)
+    c.resize(1920, 1080)
+    j("setView('net')")
     j("docsPhase(28)")
-    d.still("docs/images/deck_growing.png", (1460, 1020))
+    c.wait("gmap.size>=8")
+    c.wait("!simRAF")
+    d.still("docs/images/net_growing.png")
     j("docsPhase(42)")
-    c.wait("document.body.innerText.includes('APPROVAL')")
-    d.still("docs/images/deck_humanloop.png", (1460, 1020))
+    c.wait("gmap.size>=12")
+    c.wait("!simRAF")
+    d.still("docs/images/net_humanloop.png")
     c.resize(1460, 860)
     j("setView('net');docsPhase(42)")
     c.wait("gmap.size>=12")
@@ -306,7 +311,7 @@ def save_dashboard(c, root, url):
     frames.append((d.frame(network_size), 3300))
     d.gif("docs/img/network-mail.gif", frames)
     c.key("Escape")
-    j("setView('deck');openSpawnModal()")
+    j("openSpawnModal()")
     c.resize(1600, 1280)
     c.wait("spmProviders.length>=5")
     c.input("#spm-task", "Review the release notes.")
@@ -429,10 +434,10 @@ def save_machine_planetarium(c, root, url):
     gallery = Gallery(root, c)
     c.js("OrreryRail.openPlanetarium()")
     c.wait("document.querySelector('#planetariumOverlay.on')")
-    c.wait("document.querySelectorAll('#planetariumOverlay .peer-cloud').length>=2")
-    c.wait("document.querySelectorAll('#planetariumOverlay g[data-agent]').length>=5")
+    c.wait("document.querySelector('#planetariumOverlay .lineage-cloud, #planetariumOverlay .lineage-nebula-image')")
+    c.wait("document.querySelectorAll('#planetariumOverlay [data-lineage] [data-agent]').length>=5")
     c.resize(1280, 720)
-    c.wait("innerWidth===1280 && document.querySelectorAll('#planetariumOverlay .peer-cloud').length>=2")
+    c.wait("innerWidth===1280 && document.querySelector('#planetariumOverlay .lineage-cloud, #planetariumOverlay .lineage-nebula-image')")
     c.js("""
       const style=document.createElement('style');
       style.textContent='#planetariumOverlay .orrery-expand{display:none}';
