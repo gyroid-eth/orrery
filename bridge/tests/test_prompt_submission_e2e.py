@@ -35,7 +35,7 @@ COMMANDS = {
 }
 PLAIN = 'ORRERY Mail notification: synthetic check.'
 LINK = 'https://example.com'
-BUSY_STATES = {'busy', 'tool', 'starting', 'spinner'}
+BUSY_STATES = {'busy', 'tool', 'starting', 'spinner', 'working'}
 SLASH_VIEWS = {
     ('claude', '/help'): ['Help  General   Commands   Custom commands', '←/→ to switch · Esc to close'],
     ('claude', '/model'): ['Select model', 's to use this session only · Enter to save · Esc to cancel'],
@@ -244,11 +244,13 @@ def run_editor(harness, state, width, entered):
 
     def read_input():
         nonlocal next_tick, tick
-        if state == 'spinner':
+        if state in ('spinner', 'working'):
+            # A working turn redraws its status line without pause.
+            period = .05 if state == 'spinner' else .02
             while not select.select([0], [], [], max(0, next_tick - time.monotonic()))[0]:
                 tick += 1
                 os.write(1, f'\x1b7\x1b[H{chr(0x2801 + tick % 10)} Working…\x1b8'.encode())
-                next_tick += .05
+                next_tick = max(next_tick + period, time.monotonic())
         return os.read(0, 1)
 
     while True:
@@ -357,6 +359,15 @@ async def test_hermes_rechecks_before_retrying_an_unsent_key(monkeypatch, change
 @pytest.mark.parametrize('harness', COMMANDS)
 async def test_mobile_input_and_shared_multiline_composer_in_private_tmux(monkeypatch, harness):
     await check_routes(monkeypatch, harness, 'mobile', 80, mobile=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('harness', ['claude', 'codex'])
+@pytest.mark.parametrize('counter', [True, False], ids=['output-counter', 'no-counter'])
+async def test_sends_to_a_pane_that_never_stops_redrawing(monkeypatch, harness, counter):
+    if not counter:
+        hide_tmux_output_generation(monkeypatch)  # tmux 3.6 has no such format
+    await check_routes(monkeypatch, harness, 'working', 100, mobile=True)
 
 
 @pytest.mark.asyncio
@@ -684,6 +695,37 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
                             attachment = await response.json()
                             assert response.status == 200, attachment
                             assert (root / attachment['path']).read_text() == 'Spinner attachment\n'
+                        return
+                    if state == 'working':
+                        scope = dict(contract=mobile_input.CONTRACT, owner='fixture@example.invalid', reader_epoch='1' * 32)
+
+                        async def phone(operation, **values):
+                            origin = str(server.make_url('/')).rstrip('/')
+                            headers = {'Origin': origin, 'X-ORRERY-Mobile-Contract': mobile_input.CONTRACT}
+                            async with client.post(server.make_url('/_mobile/terminal/' + operation),
+                                                   json={**scope, **values}, headers=headers) as response:
+                                payload = await response.json()
+                                assert response.status == 200, payload
+                                return payload
+
+                        scope['epoch'] = (await phone('capability'))['epoch']
+                        choice = (await phone('targets', name='Fixture'))['targets'][0]['choice']
+                        results, expected = [], []
+                        for index in range(6):  # the phone route allows six a minute
+                            text = f'Relayed message {index}'
+                            preview = await phone('preview', choice=choice)
+                            prepared = await phone('prepare', choice=choice, revision=preview['target']['revision'], text=text)
+                            sent = await phone('commit', intent=prepared['intent'], confirmation=prepared['confirmation'])
+                            results.append((sent['state'], sent.get('error')))
+                            expected.append(text)
+                            text = f'Cockpit message {index}'
+                            await ws.send_json(dict(type='submit-prompt', paneId=pane, session='Fixture',
+                                                    incarnation=reset['incarnation'], inputAck=f'1:{index + 1}', data=text))
+                            ack = await receive(ws, 'input-ack')
+                            results.append((ack['status'], ack.get('reason')))
+                            expected.append(text)
+                        assert results == [('accepted', None)] * len(expected), results
+                        assert [json.loads(line) for line in entered.read_text().splitlines()] == expected
                         return
                     if hermes_retry is not None:
                         bridge = app[backend.BRIDGE_MANAGER_KEY].states['Fixture'].bridge

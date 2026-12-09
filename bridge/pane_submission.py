@@ -1485,17 +1485,6 @@ def agy_spinner_screen(lines, aligned, cursor):
     return result
 
 
-def metadata_output_changed(before, after):
-    """Recognize a metadata change confined to a known output counter."""
-    before_fields, _, before_key = before.rpartition('\t')
-    after_fields, _, after_key = after.rpartition('\t')
-    before_generation, _, before_state = before_key.partition(':')
-    after_generation, _, after_state = after_key.partition(':')
-    return (before_fields == after_fields and before_state == after_state
-            and before_generation.isdecimal() and after_generation.isdecimal()
-            and before_generation != after_generation)
-
-
 def capture(command,pane,*,verify=False):
     meta = metadata_command(pane)
     trailer = [';', *meta] if verify else []

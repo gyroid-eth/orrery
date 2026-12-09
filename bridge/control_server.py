@@ -2203,7 +2203,12 @@ class TmuxControlBridge:
             steer_options = {'steer': True} if steer else {}
             metadata = submission.metadata_command(pane_id, **steer_options)
             capture_args = submission.screen_command(pane_id)
-            for _ in range(3):
+            # A working turn redraws without changing the pane or its editor.
+            # Read the whole frame again until nothing moved during one read.
+            settle = min(deadline, time.monotonic() + submission.REDRAW_GRACE)
+            attempts = 0
+            while attempts < 3 or time.monotonic() < settle:
+                attempts += 1
                 meta = await command(metadata)
                 screen = await command(capture_args, 262144)
                 exact = await command(['capture-pane', '-e', '-J', '-p', '-t', pane_id], 262144) if preserve_spaces else None
@@ -2212,13 +2217,10 @@ class TmuxControlBridge:
                         or current.overflow or (exact is not None and (not exact.ok or exact.overflow))
                         or len(meta.lines) != 1 or len(current.lines) != 1):
                     break
-                view = submission.frame(meta.lines[0], screen.lines, pane_id, **steer_options)
                 if current.lines != meta.lines:
-                    # Re-read the entire frame after an output-only race. State
-                    # and editor are verified again on the replacement frame.
-                    if agy_literal(view) and submission.metadata_output_changed(meta.lines[0], current.lines[0]):
-                        continue
-                    break
+                    await asyncio.sleep(.025)
+                    continue
+                view = submission.frame(meta.lines[0], screen.lines, pane_id, **steer_options)
                 if submission.needs_wrapped_editor(view, text):
                     view = await asyncio.to_thread(submission.confirm_wrapped_editor, view)
                 last_view = view
@@ -2300,6 +2302,12 @@ class TmuxControlBridge:
                 raise ScreenChangedBeforeKey('screen-changed-before-key')
             await begin_observed_key(current, 'C-m', (fd, incarnation, retry_generation))
             return current
+
+        def redraw_may_retry(view):
+            # No key went out, and plain text opens no picker: the next loop
+            # turn reads the draft again before another guarded Enter.
+            return (view.editor in ('claude', 'codex') and not view.selected
+                    and not text.lstrip().startswith(('/', '$')))
 
         async def begin_submit_key(view, metadata, observation, lines):
             screen_lines = None
@@ -2578,10 +2586,19 @@ class TmuxControlBridge:
                                         return outcome('unknown', 'completion-generation-unavailable')
                                     if confirmed and time.monotonic() < deadline:
                                         problem = None
-                                        if (agy_literal(view) and captured_revision
+                                        # The frame was stable up to this revision, even if the
+                                        # screen redrew while an earlier read was discarded.
+                                        # Only tmux's output counter proves that.
+                                        if ((agy_literal(view) or redraw_may_retry(view) and view.has_output_generation)
+                                                and captured_revision
                                                 and captured_revision[1] == observation[2][1]):
                                             observation = (*observation[:2], captured_revision)
-                                        entered_from, retry_screen = await begin_submit_key(view, metadata, observation, lines)
+                                        try:
+                                            entered_from, retry_screen = await begin_submit_key(
+                                                view, metadata, observation, lines)
+                                        except ScreenChangedBeforeKey:
+                                            if not redraw_may_retry(view):
+                                                raise
                                     elif observed_key or submission.mismatched_command(view, text, operator=True):
                                         selection_key = submission.picker_key(
                                             view, text, operator=True, navigating=navigated is not None)
@@ -2623,6 +2640,9 @@ class TmuxControlBridge:
                                     return outcome('unknown', 'enter-unconfirmed')
                                 if result.lines == [submission.KEY_REFUSED]:
                                     enter_attempted = False
+                                    if redraw_may_retry(entered_from):
+                                        await asyncio.sleep(submission.POLL)
+                                        continue
                                     if mobile_admission is not None:
                                         async with authorized():
                                             await capture()
