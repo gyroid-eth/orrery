@@ -15625,13 +15625,21 @@ const COMPOSER_ACK_GRACE=60000;
    editor. The text stays (nothing is lost), but it says so, and the identical
    text cannot leave a second time without an explicit decision. */
 let unconfirmedSend=null;
-/* A partly failed send keeps only the failed recipients selected. The retry
-   still names everyone the message was first addressed to. */
+/* A partly failed send keeps only the failed recipients selected. Resending
+   what it left, unchanged, still names everyone first addressed. */
 let addressedSend=null;
-function addresseesFor(draft,parties){
-  const key=party=>party?.isLocal===false?remoteTabKeyOf(party):party?.name;
-  const kept=addressedSend?.draft===draft?new Set(addressedSend.parties.map(key)):null;
-  const retry=Boolean(kept&&parties.length&&parties.every(party=>kept.has(key(party))));
+function composerContents(parties,entries){
+  const keys=parties.map(party=>party?.isLocal===false?remoteTabKeyOf(party):party?.name).sort();
+  return {keys:JSON.stringify(keys),entries:[...entries]};
+}
+function keepAddressees(entries){
+  if(addressedSend)addressedSend.left=composerContents(promptRecipients.selectedParties?.()||[],entries);
+}
+function addresseesFor(draft,parties,entries){
+  const left=addressedSend?.draft===draft?addressedSend.left:null;
+  const now=left&&composerContents(parties,entries);
+  const retry=Boolean(now&&now.keys===left.keys&&now.entries.length===left.entries.length&&
+    now.entries.every((entry,index)=>entry===left.entries[index]));
   if(!retry)addressedSend={draft,parties};
   return addressedSend.parties;
 }
@@ -16065,7 +16073,10 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
       // advances the recipient revision and would make ownsDraft() false.
       const steerRefused=refused.filter(record=>record.steer);
       const canQueue=steerRefused.length===1&&steerRefused[0].name===activeSession()&&ownsDraft();
-      if(manageDraft&&explicit&&recipientsUnchanged())promptRecipients.set(results.filter(record=>record.status!=='accepted').map(record=>record.name));
+      if(manageDraft&&explicit&&recipientsUnchanged()){
+        promptRecipients.set(results.filter(record=>record.status!=='accepted').map(record=>record.name));
+        keepAddressees(entries);
+      }
       if(manageDraft&&sent.length)pushPromptHistory(draft);
       // Delivery is not "nothing happened": keep the text, but mark it and keep
       // the same text from going out again by reflex.
@@ -16393,6 +16404,7 @@ function finishLiveSend(draft,localResults,remoteResults,localNames,entries,synt
   if(keepDraft){
     promptRecipients.set([...failedLocal.map(result=>result.name),...remoteResults.filter(result=>!result.ok).map(result=>result.tab.agent)],
       {preserveReplyContext:synthetic});
+    keepAddressees(entries);
     saveDraft();
   }else{
     clearSentDraft(draft,{recordHistory:!synthetic||localOutcomes.length>0});
@@ -16498,7 +16510,7 @@ function sendPrompt(opts={}){
     sendSynthetic=()=>sendSyntheticDraft(fixture,remoteParties,draft,replyContext);
     if(!mixed)return finishLiveSend(draft,[],sendSynthetic(),[],entries,true);
   }
-  const addressed=addresseesFor(draft,parties);
+  const addressed=addresseesFor(draft,parties,entries);
   const addressedLocal=addressed.filter(party=>!party||party.isLocal!==false);
   const addressedRemote=addressed.filter(party=>party&&party.isLocal===false)
     .map(party=>remoteTabKeyOf(party)).filter(Boolean);

@@ -2218,7 +2218,7 @@ class TmuxControlBridge:
                         or len(meta.lines) != 1 or len(current.lines) != 1):
                     break
                 if current.lines != meta.lines:
-                    await asyncio.sleep(.005)
+                    await asyncio.sleep(.025)
                     continue
                 view = submission.frame(meta.lines[0], screen.lines, pane_id, **steer_options)
                 if submission.needs_wrapped_editor(view, text):
@@ -2307,7 +2307,7 @@ class TmuxControlBridge:
             # No key went out, and plain text opens no picker: the next loop
             # turn reads the draft again before another guarded Enter.
             return (view.editor in ('claude', 'codex') and not view.selected
-                    and view.has_output_generation and not text.lstrip().startswith(('/', '$')))
+                    and not text.lstrip().startswith(('/', '$')))
 
         async def begin_submit_key(view, metadata, observation, lines):
             screen_lines = None
@@ -2588,7 +2588,9 @@ class TmuxControlBridge:
                                         problem = None
                                         # The frame was stable up to this revision, even if the
                                         # screen redrew while an earlier read was discarded.
-                                        if ((agy_literal(view) or redraw_may_retry(view)) and captured_revision
+                                        # Only tmux's output counter proves that.
+                                        if ((agy_literal(view) or redraw_may_retry(view) and view.has_output_generation)
+                                                and captured_revision
                                                 and captured_revision[1] == observation[2][1]):
                                             observation = (*observation[:2], captured_revision)
                                         try:

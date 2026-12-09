@@ -244,7 +244,7 @@ def test_live_send_keeps_unconfirmed_remote_draft_and_delivers_to_local_agent(re
              + f"\nconst remoteState={json.dumps(remote_state)};\n" + r"""
     const none=()=>{}, tab={key:'Alpha@host-b',name:'Alpha',machine:'host-b',agent:{name:'Alpha'}};
     const promptInput={value:'Draft',readOnly:false};
-    const toasts=[],unconfirmed=[],selections=[];
+    const toasts=[],unconfirmed=[],selections=[],keepAddressees=none;
     const promptRecipients={close:none,set:value=>selections.push(value)};
     const promptCard={refresh:none},clip={disabled:false},readerReply=null;
     const document={getElementById:()=>clip};
@@ -288,7 +288,7 @@ def check_send_receipt(status, *, late_reader_mount=False, recipient_edits=None,
                                attachmentLoss=attachment_loss, steer=steer))
     run_node(functions('trackPrompt', 'clearSentDraft', 'sameSteerTarget', 'sendPreparedPrompt')
              + f"\nconst {{status,lateReaderMount,recipientEdits,attachmentLoss,steer}}={scenario};\n" + r"""
-    const none=()=>{}, flags=new Set(), events=[], clip={}, socket={};
+    const none=()=>{}, flags=new Set(), events=[], clip={}, socket={}, keepAddressees=none;
     const target={session:'Fixture',paneId:'%1',pane:{meta:{sessionId:'$1'}},tmuxSessionId:'$1',
       incarnation:'old',socket};
     let promptAttemptSequence=0,promptSubmissionSequence=0,promptDraftRevision=0,promptBusy=false;

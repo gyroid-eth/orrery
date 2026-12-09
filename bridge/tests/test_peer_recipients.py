@@ -1567,6 +1567,21 @@ def test_live_remote_parties_send_through_the_relay(cockpit):
     wait("!promptBusy&&promptInput.value===''")
     assert "Also addressed to Cipher@workstation" in js("packets.at(-1).data")
 
+    # Choosing the recipients again after a failure is a new message.
+    js("""window.__mode='commitfail';
+      promptRecipients.set([]);promptRecipients.set(['Atlas',window.__remoteCipher()]);
+      promptInput.value='Reselected note';promptInput.dispatchEvent(new Event('input'));
+      sendPrompt();""")
+    wait("!promptBusy&&promptRecipients.selectedParties().length===1&&toastEl.textContent.includes('Not sent to')")
+    js("""window.__mode='ok';
+      promptRecipients.set(['Beacon',window.__remoteCipher()]);
+      promptRecipients.set([window.__remoteCipher()]);
+      promptFiles.add([new File(['payload'],'new.log',{type:'text/plain'})]);""")
+    wait("!promptFiles.pending")
+    js("sendPrompt()")
+    wait("!promptBusy&&promptInput.value===''")
+    assert "Also " not in js("window.__relay.filter(r=>r.tail==='view/terminal/prepare').at(-1).body.text")
+
     # The guard's "send as typed" bypasses both the local and the remote warning.
     js("""window.__mode='ok';
       var remote=window.__remoteCipher();

@@ -363,7 +363,10 @@ async def test_mobile_input_and_shared_multiline_composer_in_private_tmux(monkey
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('harness', ['claude', 'codex'])
-async def test_sends_to_a_pane_that_never_stops_redrawing(monkeypatch, harness):
+@pytest.mark.parametrize('counter', [True, False], ids=['output-counter', 'no-counter'])
+async def test_sends_to_a_pane_that_never_stops_redrawing(monkeypatch, harness, counter):
+    if not counter:
+        hide_tmux_output_generation(monkeypatch)  # tmux 3.6 has no such format
     await check_routes(monkeypatch, harness, 'working', 100, mobile=True)
 
 
