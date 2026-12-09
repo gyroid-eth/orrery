@@ -251,9 +251,11 @@ def queued_prompt(editor, above, tail):
                 return text
         return None
     if editor == 'codex':
-        header, hint = '• Queued follow-up inputs', '⇧← edit last queued message'
+        header = '• Queued follow-up inputs'
+        hints = ('⇧← edit last queued message', 'shift+← edit last queued message')
     elif editor == 'dsh':
-        header, hint = '⏳ Queued · delivered after the turn', 'Alt+↑ Retract · Esc interrupts and holds the queue'
+        header = '⏳ Queued · delivered after the turn'
+        hints = ('Alt+↑ Retract · Esc interrupts and holds the queue',)
         if '⚡ Steer · delivered next' in rows:
             return None  # Alt+Up also retracts steer items, displayed in another group.
     else:
@@ -266,7 +268,7 @@ def queued_prompt(editor, above, tail):
         if rows[index].startswith('↳ '):
             group.append(rows[index])
             continue
-        if rows[index] == hint or ' '.join(rows[index:index + 2]) == hint:
+        if rows[index] in hints or ' '.join(rows[index:index + 2]) in hints:
             if group and group.count(group[-1]) == 1:
                 text = group[-1][2:]
                 if not text.endswith(('…', '...')):

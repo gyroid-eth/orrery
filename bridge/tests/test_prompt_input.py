@@ -1843,6 +1843,10 @@ def steer_screen(editor, draft='', *, active=True, overlay=''):
 
 @pytest.mark.parametrize('editor,rows,tail', [
     ('codex', ['• Queued follow-up inputs', '↳ Earlier', '↳ Check this', '⇧← edit last queued message'], []),
+    pytest.param('codex', ['• Queued follow-up inputs', '↳ Earlier', '↳ Check this',
+                          'shift+← edit last queued message'], [], id='codex-ascii'),
+    pytest.param('codex', ['• Queued follow-up inputs', '↳ Earlier', '↳ Check this',
+                          'shift+← edit last queued', 'message'], [], id='codex-ascii-wrapped'),
     ('dsh', ['⏳ Queued · delivered after the turn', '↳ Earlier', '↳ Check this',
              'Alt+↑ Retract · Esc interrupts and holds the queue'], []),
     ('dsh', ['⏳ Queued · delivered after the turn', '↳ Earlier', '↳ Check this',
