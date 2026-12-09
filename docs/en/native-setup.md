@@ -222,6 +222,8 @@ Seeing a model in the picker, receiving a reply, and using tools, Mail, exit and
 | --- | --- |
 | DeepSeek/Local is missing or cannot be selected | Whether you only installed the runtime; check the manifest path, enabled copy and OS-specific key references |
 | `credential_reader_unavailable` | Whether the reader application, such as Ubuntu's secret-tool, is installed |
+| `credential_item_missing` | The keyring has no item matching the reference. Check that the key was saved and that the collection is right ([what to do for each reason](telemetry-troubleshooting.md#a-child-does-not-start-because-the-key-cannot-be-read-linux--wsl)) |
+| `credential_keyring_locked` | The item exists but the keyring is locked. Unlock it and launch again |
 | `credential_unavailable` / `credential_timeout` | Service/account names, keyring unlock and access to the same D-Bus session; do not print the key |
 | Authentication fails | The provider/key combination and API balance; do not confuse Local and DeepSeek keys |
 | The key was saved but launch still fails | Matching storage names and configuration, then browser reload; storage success and connection success are different |

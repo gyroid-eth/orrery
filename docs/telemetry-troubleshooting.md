@@ -579,6 +579,48 @@ dashboard は起動したとき（と、その後 1 時間ごと）に、**こ�
 
 起動の前に書かれた live-session の lease（`runtime/live-sessions/<name>/<pid>`）は、PID が別の process に再利用されていることがあるので、生きている印として数えません。
 
+## 圧縮した Codex の会話が `ZSTANDARD REQUIRED` で開けない
+
+Codex CLI は古い会話を `.jsonl.zst`（Zstandard で圧縮した形）で残します。dashboard は、同じ会話の `.jsonl` が無いときにこの圧縮した会話を History と Resume に使います。展開には、dashboard を動かす Python の `compression.zstd`（Python 3.14 以上）か `zstandard` package、または `zstd` command のどれかが要ります。
+
+どれも無いと、詳細パネルに `ZSTANDARD REQUIRED` と出ます。`zstd` を入れてから（macOS は `brew install zstd`、Ubuntu は `sudo apt install zstd`）、詳細パネルを開き直します。ファイルが壊れているときは `ARCHIVE UNREADABLE` と出ます。
+
+## 作業中の agent の Exit が `Exit needs tmux 3.8 or later` で断られる
+
+Claude Code・Codex・Hermes・Antigravity の Exit は、`/exit` を送る前に pane の出力を tmux で確かめます。この確認には tmux 3.8 以上が要ります。動いている tmux server が 3.8 未満と分かったときだけ、Exit は次の文で断ります。
+
+```text
+Exit needs tmux 3.8 or later for Claude Code, Codex, Hermes, and Antigravity. Update tmux and restart its server, or close the agent from its terminal.
+```
+
+確かめ方: `tmux -V` は入っている tmux の版、`tmux display-message -p '#{version}'` は動いている server の版を出します。tmux を更新しても、server を起動し直すまでは後者が古い版のままです。
+
+直し方: tmux を 3.8 以上に更新し（macOS は `brew upgrade tmux`）、tmux server を起動し直します。agent は既定の tmux server で動くので、server を止めると全 agent が止まります。作業を終えてから、agent の外の端末で `tmux kill-server` を実行します。すぐに閉じたい agent は、その端末で `/exit` を入力して閉じます。
+
+版が分からないときや、3.8 以上でも確かめられなかったときは `Exit could not verify the pane's output generation. Try Exit again.` と出ます。もう一度 Exit を押します。
+
+## 通知が二重に入る、または入力欄に残る（`NO_COLOR`）
+
+Claude Code に同じ通知が二度入る、または Antigravity の入力欄に長い通知が残るときは、tmux server の global 環境に `NO_COLOR` が残っていないかを確かめます。`NO_COLOR` があると、agent は色を使わずに画面を描きます。今の版は色の無い画面も読み、agent の起動時に `NO_COLOR` を外すので、更新すると直ります。
+
+`agentstack-doctor` は global 環境に `NO_COLOR` を見つけると警告し、外す command を出します。
+
+```bash
+tmux set-environment -g -u NO_COLOR
+```
+
+## Linux / WSL で鍵が読めず、子が起動しない
+
+dsh・Hermes の子と、DeepSeek・OpenCode Go の残高は、Secret Service（Linux の鍵束）からキーを読みます。読めない理由は次の 3 つに分けて出ます。キーの値は表示しません。
+
+| 理由 | 意味 | 対処 |
+| --- | --- | --- |
+| `credential_item_missing` | 参照に一致する項目が鍵束に無いと確かめた | キーを保存してから起動し直す。default collection が無い環境では警告が出るので、`secret-tool store` の `--collection` に collection の object path を渡す（[保存の手順](wsl-keyring.md)） |
+| `credential_keyring_locked` | 項目はあるが、鍵束が locked | 鍵束を unlock してから起動し直す |
+| `credential_unavailable` | 照会できなかった（D-Bus に届かない、値が読めないなど） | Secret Service が動いているか、dashboard が同じユーザーの D-Bus session を使っているか |
+
+確かめられなかった失敗を「項目なし」とは扱いません。起動に失敗した画面の `The keyring has no item for this connection.` も、項目が無いと確かめたときだけ出ます。残高の欄も、鍵が無いときと認証に失敗したときを分けて表示します。
+
 ## Terminal が開かない
 
 - `AGENTSTACK_TERMINAL` の値を確認

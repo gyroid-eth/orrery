@@ -222,6 +222,8 @@ agentが合わせるのは、manifestからdsh/Hermesの設定を指す2箇所�
 | --- | --- |
 | DeepSeek/Localの候補が出ない、選べない | runtime追加だけで終わっていないか、manifestの指定・有効化・OS別の保存先設定が済んだか |
 | `credential_reader_unavailable` | Ubuntuのsecret-toolなど、保存先を読むためのアプリがあるか |
+| `credential_item_missing` | 参照に一致する項目が鍵束に無い。キーを保存したか、保存先のcollectionが正しいか（[理由ごとの対処](telemetry-troubleshooting.md#linux--wsl-で鍵が読めず子が起動しない)） |
+| `credential_keyring_locked` | 項目はあるが鍵束が閉じている。鍵束をunlockしてから起動し直す |
 | `credential_unavailable` / `credential_timeout` | service/account、鍵束のunlock、同じD-Bus sessionへ接続できるか。キーの値は表示しない |
 | 認証エラー | 接続先とキーの組合せ、API利用残高。LocalキーとDeepSeekキーを混同していないか |
 | キーを保存したのに使えない | 保存先の名前と設定が同じか、ブラウザを再読込したか。保存成功と接続成功は別 |
