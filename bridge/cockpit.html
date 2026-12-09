@@ -1760,7 +1760,7 @@
   @keyframes breathe{0%,100%{opacity:1}50%{opacity:.4}}
   html.page-hidden *,html.page-hidden *::before,html.page-hidden *::after,
   html.page-unfocused *,html.page-unfocused *::before,html.page-unfocused *::after,
-  .typing-motion-paused,.typing-motion-paused::before,.typing-motion-paused::after{animation-play-state:paused !important}
+  [data-typing-motion-paused],[data-typing-motion-paused]::before,[data-typing-motion-paused]::after{animation-play-state:paused !important}
   @keyframes bulkarm{0%,100%{box-shadow:0 0 0 0 rgb(var(--theme-accent-rgb) / .08)}50%{box-shadow:0 0 0 4px rgb(var(--theme-accent-rgb) / .18)}}
   /* ── pane windows: a session out of the cockpit ── */
   /* the page itself in solo mode: only the terminal and its composer */
@@ -17326,8 +17326,8 @@ const typingAnimationTargets=new Set();
 let pageTypingTimer=0;
 const PAGE_TYPING_MS=1000;
 function pauseTypingMotion(target){
-  if(!target?.classList||typingAnimationTargets.has(target))return;
-  target.classList.add('typing-motion-paused');
+  if(!target?.setAttribute||typingAnimationTargets.has(target))return;
+  target.setAttribute('data-typing-motion-paused','');
   typingAnimationTargets.add(target);
 }
 // Also pause CSS animations that start during a typing burst, such as new rings.
@@ -17339,14 +17339,17 @@ function markPageTyping(){
   if(!pageTypingTimer){
     // Mark only animation targets to avoid invalidating the Reader's styles.
     for(const animation of document.getAnimations()){
-      if(animation instanceof CSSAnimation)pauseTypingMotion(animation.effect?.target);
+      // Finished animations can still have an effect through animation-fill-mode.
+      if(animation instanceof CSSAnimation&&animation.playState!=='finished'){
+        pauseTypingMotion(animation.effect?.target);
+      }
     }
     classes.add('page-typing');
   }
   clearTimeout(pageTypingTimer);
   pageTypingTimer=setTimeout(()=>{
     pageTypingTimer=0;
-    for(const target of typingAnimationTargets)target.classList.remove('typing-motion-paused');
+    for(const target of typingAnimationTargets)target.removeAttribute('data-typing-motion-paused');
     typingAnimationTargets.clear();
     classes.remove('page-typing');
     document.dispatchEvent(new Event('oc:composer-idle'));
