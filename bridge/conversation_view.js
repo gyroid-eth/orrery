@@ -508,9 +508,10 @@
             wash.append(text,more);
             addSubmissionAttachments(row,wash,item.attachments);wash.append(label,note);
           }
-          const elapsed=Date.now()-item.at,state=item.sending?'sending':item.queuedAt!==undefined?'queued':
+          const elapsed=Date.now()-item.at,state=item.sending?'sending':item.withdrawn?'withdrawn':item.queuedAt!==undefined?'queued':
             item.unmatched?'unmatched':elapsed>=60000?'late':'awaiting';
           const status=state==='sending'?'Sending…':state==='queued'?'Queued':
+            state==='withdrawn'?'Removed from queue':
             state==='unmatched'?'Record not matched':state==='late'?'Not recorded yet':'Awaiting record';
           row.dataset.state=state;row.dataset.submissionId=item.id;
           const label=row.querySelector('.conversation-byline');label.title=(item.sending?'Sending to ':'Sent → ')+item.name+' · '+status;
@@ -519,7 +520,7 @@
           for(const [part,value] of Object.entries(copy)){
             const span=label.querySelector('.conversation-submission-'+part);if(span.textContent!==value)span.textContent=value;
           }
-          const dismissible=state==='late'||state==='unmatched';
+          const dismissible=state==='late'||state==='unmatched'||state==='withdrawn';
           let dismiss=label.querySelector('.conversation-submission-dismiss');
           if(dismissible&&!dismiss){
             dismiss=document.createElement('button');dismiss.type='button';dismiss.className='oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text conversation-submission-dismiss';dismiss.textContent='Dismiss';dismiss.setAttribute('aria-label','Dismiss send receipt');
@@ -671,7 +672,7 @@
       const landings=[];
       if(coalescingRecord&&Date.now()-coalescingRecord.at>COALESCING_MS)coalescingRecord=null;
       if(!submissions.length&&!coalescingRecord&&
-        !(sending.size&&incoming.some(event=>event.kind==='queue_enqueue')))return landings;
+        !(sending.size&&incoming.some(event=>event.kind==='queue_enqueue'||event.kind==='queue_withdraw')))return landings;
       let repairedRows=false;
       // A cursor page is append-only: a record it returns at a cursor is new
       // to this reader even when the poll that carried it began before Enter.
@@ -684,12 +685,20 @@
       for(const [index,original] of incoming.entries()){
         let event=original;
         const key=recordKey(event),body=coalescingText(event),ts=Date.parse(event.ts);
-        if(event.kind==='queue_enqueue'){
+        if(event.kind==='queue_enqueue'||event.kind==='queue_withdraw'){
           if(direction!=='older'&&!replayed?.has(key)&&Number.isFinite(ts)){
             const text=normalizePrompt(event.text);
-            const item=[...submissions,...sending.values()].find(item=>item.queuedAt===undefined&&item.matchable&&
-              !item.known.has(key)&&ts>=item.at&&(item.text??normalizePrompt(item.raw))===text);
-            if(item)item.queuedAt=ts;
+            const items=[...submissions,...sending.values()].filter(item=>!item.withdrawn);
+            const sameText=item=>item.matchable&&(item.text??normalizePrompt(item.raw))===text;
+            if(event.kind==='queue_enqueue'){
+              const item=items.find(item=>item.queuedAt===undefined&&!item.known.has(key)&&ts>=item.at&&sameText(item));
+              if(item)item.queuedAt=ts;
+            }else{
+              const queued=items.filter(item=>item.queuedAt!==undefined&&ts>=item.queuedAt);
+              // Claude logs one pop per edited prompt, or a contentless popAll.
+              const withdrawn=event.text?queued.filter(sameText).slice(0,1):queued;
+              for(const item of withdrawn)item.withdrawn=true;
+            }
           }
           continue;
         }
@@ -757,7 +766,7 @@
           }
         }
         if(direction==='older')continue;
-        const unseen=item=>!item.known.has(key)&&!item.uncertain.has(key);
+        const unseen=item=>!item.withdrawn&&!item.known.has(key)&&!item.uncertain.has(key);
         const eligible=submissions.filter(item=>{
           if(!unseen(item))return false;
           if(!Number.isFinite(ts))return sequence>=item.nextRead&&direction==='newer';
@@ -822,7 +831,9 @@
         }else if(eligible.length&&event.kind==='text'){
           // A new user record exists, but we cannot assert which send it is.
           // Keep the receipt without claiming that no record has arrived.
-          eligible[0].unmatched=true;matchedSubmissions.add(key);
+          eligible[0].unmatched=true;
+          // A later attachment or text block can carry the matching text.
+          if(!event.queue_delivery)matchedSubmissions.add(key);
         }
       }
       if(repairedRows)updateReferenceCards();
@@ -1568,7 +1579,7 @@
             else if(event.queue_fallback&&deliveries.has(event.queue_delivery))superseded.push(event);
           }
         }
-        const incoming=records.filter(event=>event.kind!=='queue_enqueue'&&
+        const incoming=records.filter(event=>event.kind!=='queue_enqueue'&&event.kind!=='queue_withdraw'&&
           !(event.queue_fallback&&deliveries.has(event.queue_delivery)));
         const replayed=new Set();
         for(const event of records){
@@ -1884,7 +1895,8 @@
           text:text.slice(0,65536),raw:detail.text.length<=65536?detail.text:null,
           length:text.length,matchable:text.length<=65536,attachments:pending?.attachments,...presentation,
           known:pending?pending.known:new Set(observedIds),uncertain:new Set(),
-          nextRead:pending?pending.nextRead:readSequence+1,queuedAt:pending?.queuedAt,broadcastCount:detail.broadcastCount});
+          nextRead:pending?pending.nextRead:readSequence+1,queuedAt:pending?.queuedAt,withdrawn:pending?.withdrawn,
+          broadcastCount:detail.broadcastCount});
         if(pending){
           let landings;
           changeTail(()=>{landings=reconcileSubmissions(receiptHistory(attempt),'newer',readSequence,observedIds);});

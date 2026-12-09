@@ -194,13 +194,20 @@ def claude_queue_id(value):
 def claude_queue_operation(item, sid):
     if item.get('sessionId', sid) != sid or item.get('isSidechain') or item.get('isMeta'):
         return None
-    text = claude_pasted_text(blocks_text(item.get('content')))
+    operation, content = item.get('operation'), item.get('content')
     ts = item.get('timestamp')
-    if not text.strip() or len(text) > MAX_TEXT or not isinstance(ts, str) or not ts:
+    if not isinstance(ts, str) or not ts:
         return None
-    if item.get('operation') == 'enqueue':
+    if operation == 'popAll' and content is None:
+        return dict(kind='queue_withdraw', text='', ts=ts[:128])
+    text = claude_pasted_text(blocks_text(content))
+    if not text.strip() or len(text) > MAX_TEXT:
+        return None
+    if operation == 'enqueue':
         return dict(kind='queue_enqueue', text=text, ts=ts[:128])
-    if item.get('operation') == 'remove' and item.get('reason') == 'absorbed_mid_turn':
+    if operation in ('popOne', 'popAll') or (operation == 'remove' and item.get('reason') != 'absorbed_mid_turn'):
+        return dict(kind='queue_withdraw', text=text, ts=ts[:128])
+    if operation == 'remove':
         delivery = claude_queue_id(item.get('deliveryId') or item.get('commandUuid'))
         if delivery:
             return dict(kind='text', role='user', text=text, ts=ts[:128], step_boundary=True,
@@ -836,8 +843,8 @@ class Reader:
         oldest=chosen[0]['cursor_before'] if chosen else self.cursor((first,0,0))
         newest=(chosen[-1]['cursor_after'] if len(entries)>limit and a is not None else self.cursor((last,0,0)))
         self.assert_identity()
-        queue_events=[event for event in chosen if event['kind']=='queue_enqueue' or event.get('queue_fallback')]
-        events=[event for event in chosen if event['kind']!='queue_enqueue' and not event.get('queue_fallback')] if queue_events else chosen
+        queue_events=[event for event in chosen if event['kind'] in ('queue_enqueue', 'queue_withdraw') or event.get('queue_fallback')]
+        events=[event for event in chosen if event['kind'] not in ('queue_enqueue', 'queue_withdraw') and not event.get('queue_fallback')] if queue_events else chosen
         return dict(events=events,before=oldest,after=newest,has_older=self.location(oldest)>self.data_start,
                     has_newer=a is not None and self.location(newest)[0]<self.size and newest!=after,
                     skipped_large_record=False,mode='cursor',notice='Recorded append timeline · not the current model context' if self.provider=='dsh' else '',

@@ -370,6 +370,36 @@ def test_preview_request_cancels_and_cannot_restore_after_close(cockpit):
     assert not js("document.querySelector('.conversation-panel').textContent.includes('STALE_CONTENT')")
 
 
+@pytest.mark.parametrize('change', ['rewrite', 'window-drop'])
+def test_snapshot_change_keeps_open_preview(cockpit, change):
+    js, wait, _, _, enable = cockpit
+    enable(count=1)
+    js("""window.previewRows=Array.from({length:200},(_,i)=>({
+        id:'snapshot-'+i,kind:'text',role:'assistant',text:'Snapshot row '+i
+      }));
+      previewRows.at(-1).references=[{id:'A'.repeat(32),label:'sample.txt',kind:'file'}];
+      OrreryConversationSource.Source.prototype.read=async()=>({
+        mode:'fresh_tail',events:previewRows.slice(-200),has_older:false
+      });
+      OrreryConversationSource.Source.prototype.reference=async()=>({ok:true,kind:'text',text:'Generated preview'});
+      conversationView.close();conversationView.open();""")
+    wait("!!document.querySelector('.conversation-file')")
+    js("document.querySelector('.conversation-file').click()")
+    wait("document.querySelector('.conversation-preview-text')?.textContent==='Generated preview'")
+    js("window.openPreviewText=document.querySelector('.conversation-preview-text')")
+    first = "document.querySelector('[data-event-id=snapshot-0]')"
+    if change == 'rewrite':
+        js("previewRows[0]={...previewRows[0],text:'Rewritten snapshot row'};conversationView.refresh()")
+        wait(first + "?.textContent.includes('Rewritten snapshot row')")
+    else:
+        js("""previewRows.push({id:'snapshot-200',kind:'text',role:'assistant',text:'New snapshot row'});
+          conversationView.refresh()""")
+        wait("!!document.querySelector('[data-event-id=snapshot-200]')")
+        assert not js(first)
+    assert not js("document.querySelector('.conversation-preview').hidden")
+    assert js("document.querySelector('.conversation-preview-text')===openPreviewText")
+
+
 @pytest.mark.parametrize('cockpit',[False,True],indirect=True,ids=['desktop','phone'])
 def test_full_history_keeps_original_composer_usable_and_guarded(cockpit):
     js,wait,client,requests,enable=cockpit

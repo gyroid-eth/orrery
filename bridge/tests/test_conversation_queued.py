@@ -233,7 +233,10 @@ def test_held_poll_returns_when_claude_enqueues(tmp_path, monkeypatch):
     run(monkeypatch, row(path, 'claude-code'), scenario)
 
 
-@pytest.mark.parametrize('completion', ['remove-then-attachment', 'same-read', 'attachment', 'ordinary'])
+@pytest.mark.parametrize('completion', [
+    'remove-then-attachment', 'mismatched-remove', 'same-read', 'attachment', 'multi-block-attachment', 'ordinary',
+    'popOne', 'popAll', 'popAll-without-content', 'cleared_on_cancel',
+])
 def test_native_queue_receipt_stays_queued_until_consumed(cockpit, tmp_path, monkeypatch, completion):
     js, wait, _client = prepare(cockpit, 'claude')
     text = 'Generated prompt waiting for Claude'
@@ -270,6 +273,23 @@ def test_native_queue_receipt_stays_queued_until_consumed(cockpit, tmp_path, mon
         assert not js("reader.querySelector('.conversation-event[data-role=user]')")
         js('clock+=72000')
 
+        if completion in ('popOne', 'popAll', 'popAll-without-content', 'cleared_on_cancel'):
+            withdrawal = dict(type='queue-operation', operation=completion, timestamp=stamp(132789),
+                              sessionId='fixture-session', content=text)
+            if completion == 'popAll-without-content':
+                withdrawal.update(operation='popAll')
+                del withdrawal['content']
+            elif completion == 'cleared_on_cancel':
+                withdrawal.update(operation='remove', reason=completion)
+            append(withdrawal, claude('assistant', 'Generated progress after withdrawal'))
+            js('conversationView.refresh()')
+            wait("reader.textContent.includes('Generated progress after withdrawal')")
+            assert js("reader.querySelector('.conversation-submission').dataset.state") == 'withdrawn'
+            assert not js("reader.querySelector('.conversation-event[data-role=user]')")
+            js("reader.querySelector('.conversation-submission-dismiss').click()")
+            assert not js("reader.querySelector('.conversation-submission')")
+            return
+
         progress = dict(claude('assistant', 'Generated progress before pickup'), timestamp=stamp(125000))
         tools = [dict(claude('assistant', [dict(type='tool_use', name='Read', id=f'call-{i}', input={})]),
                       timestamp=stamp(1000 + i * 800)) for i in range(140)]
@@ -278,12 +298,19 @@ def test_native_queue_receipt_stays_queued_until_consumed(cockpit, tmp_path, mon
                       timestamp=stamp(132789), content=text, commandUuid='queued-source', deliveryId='queued-delivery')
         attachment = queued(text, timestamp=stamp(-250))
         attachment.update(timestamp=stamp(-250), renderedRole='system')
+        expected = [text]
+        if completion == 'multi-block-attachment':
+            expected.insert(0, 'Generated other attachment text')
+            attachment['attachment'].update(
+                prompt=[dict(type='text', text=block) for block in expected], timestamp=stamp(132790))
         recorded = "reader.querySelector('.conversation-event[data-role=user]')"
-        if completion == 'remove-then-attachment':
+        if completion in ('remove-then-attachment', 'mismatched-remove'):
+            if completion == 'mismatched-remove':
+                remove['content'] = 'Generated provisional text differs from the attachment'
             append(remove)
             js('conversationView.refresh()')
             wait(recorded + '!==null')
-            assert not js("reader.querySelector('.conversation-submission')")
+            assert js("!!reader.querySelector('.conversation-submission')") == (completion == 'mismatched-remove')
             fallback = js(recorded + '.dataset.eventId')
             append(attachment)
             js('conversationView.refresh()')
@@ -300,7 +327,7 @@ def test_native_queue_receipt_stays_queued_until_consumed(cockpit, tmp_path, mon
         wait(recorded + '!==null')
         assert not js("reader.querySelector('.conversation-submission')")
         assert js("[...reader.querySelectorAll('.conversation-event[data-role=user] .conversation-text')]"
-                  ".map(e=>e.textContent)") == [text]
+                  ".map(e=>e.textContent)") == expected
         assert js("reader.textContent.includes('Generated progress before pickup')&&"
                   "reader.textContent.indexOf('Generated progress before pickup')<reader.textContent.indexOf("
                   + json.dumps(text) + ")")
