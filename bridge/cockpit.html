@@ -8983,8 +8983,19 @@ const AGENT_DETAIL_BROWSER_SHORT=new Map([['temporary','Temp']]);
    working agent turns the restart down, and the toast alone disappears before
    the operator notices, so the card keeps the reason instead. */
 const permissionRefusals=new Map();
-function permissionRefusalFor(name){
-  const refusal=permissionRefusals.get(name);
+/* The refusal is keyed by the agent's identity, not its display name: a
+   namesake on another machine, or a local agent sharing a name with a remote
+   one, must not inherit the other's reason. Remote peers carry a partyKey;
+   local agents use their conversation id. */
+function permissionRefusalKey(agent){
+  if(!agent)return '';
+  const raw=agent.raw||agent;
+  const partyKey=raw.party_key||raw.partyKey||agent.partyKey||'';
+  if(partyKey)return 'party:'+String(partyKey);
+  return 'agent:'+String(agent.history_session_id||raw.history_session_id||agent.name||raw.name||'');
+}
+function permissionRefusalFor(key){
+  const refusal=permissionRefusals.get(key);
   return typeof refusal==='string'&&refusal.trim()?refusal.trim():null;
 }
 const STANDALONE_PERMISSION_API=46;
@@ -9088,7 +9099,7 @@ function agentDetailModel(a,homeDir,hiddenChildren=[],api=null,busy=false,pendin
     decode_active:a.decode_active===true,decode_estimated:a.decode_estimated===true,
     tokens:Number.isSafeInteger(a.ctx_window_tokens)&&a.ctx_window_tokens>0?a.ctx_window_tokens:null,
     used:agentContextUsed(a),
-    directory,cwd,hiddenChildren
+    directory,cwd,hiddenChildren,refusalKey:permissionRefusalKey(a)
   };
 }
 function agentDetailIcon(icon){
@@ -9107,7 +9118,7 @@ function agentDetailItem(icon,label,body='',path=null,mark=agentDetailIcon(icon)
 function agentDetailPermissions(detail,mini=false){
   if(!detail.permissions)return '';
   const {computer,browser}=detail;
-  const refusal=permissionRefusalFor(detail.name);
+  const refusal=permissionRefusalFor(detail.refusalKey);
   const computerValue=AGENT_DETAIL_COMPUTER.get(computer.value)||'Unknown';
   const browserValue=AGENT_DETAIL_BROWSER.get(browser.mode)||(browser.value===null?'Unknown':browser.value?'On':'Off');
   const description=(label,value,reason)=>`${label}: ${value}${reason?` (${reason})`:''}`;
@@ -9963,7 +9974,7 @@ async function changeAgentPermission(original,key,value,sameValue=false){
     const setting=agentPermissionSetting(original,key,permissionApi);
     if(value===(browserMode?setting.mode:setting.value))return;
   }
-  permissionRefusals.delete(name);
+  permissionRefusals.delete(permissionRefusalKey(original));
   permissionChangeBusy=true;updateRosterBulkUI();
   const label=OrreryDemo.mask(name),restart=original.running===true;
   const tab=restart?{original,keepTab:sessionGroups.has(name),incarnation:sessionGroups.get(name)?.incarnation}:null;
@@ -10015,8 +10026,9 @@ async function changeAgentPermission(original,key,value,sameValue=false){
     }[stage];
     const recovery=stage==='wait'?'\nCheck the agent in Network before resuming.':
       stage==='resume'&&!confirmationPending?'\nUse Resume in Network if the agent is stopped.':'';
-    if(confirmationPending)permissionRefusals.delete(name);
-    else permissionRefusals.set(name,`Permission change refused · ${permissionRefusalReason(reason)}`);
+    if(confirmationPending)permissionRefusals.delete(permissionRefusalKey(original));
+    else permissionRefusals.set(permissionRefusalKey(original),
+      `${sameValue?'Restart refused':'Permission change refused'} · ${permissionRefusalReason(reason)}`);
     showToast(`${message} · ${reason}${recovery}`,true,9000);
     toastEl.classList.add('multiline');
   }finally{
@@ -10028,7 +10040,7 @@ async function changeAgentPermission(original,key,value,sameValue=false){
 
 async function changePeerPermission(peer,key,value,sameValue=false){
   if(permissionChangeBusy||bulkActionBusy||pendingAgentAction(peer?.name))return;
-  permissionRefusals.delete(peer?.name);
+  permissionRefusals.delete(permissionRefusalKey(peer));
   permissionChangeBusy=true;updateRosterBulkUI();
   const label=OrreryDemo.mask(peer.name||'this agent');
   showToast(`Checking ${label}…`,false,65000);
@@ -10046,7 +10058,8 @@ async function changePeerPermission(peer,key,value,sameValue=false){
     if(warning)toastEl.classList.add('multiline');
     syncPeerAgentsRoster();
   }catch(error){
-    permissionRefusals.set(peer?.name,`Permission change refused · ${OrreryDemo.mask(String(error?.message||error).replace(/\s+/g,' ').trim())}`);
+    permissionRefusals.set(permissionRefusalKey(peer),
+      `${sameValue?'Restart refused':'Permission change refused'} · ${OrreryDemo.mask(String(error?.message||error).replace(/\s+/g,' ').trim())}`);
     showToast(`Permission change failed for ${label} · ${OrreryDemo.mask(String(error?.message||error).replace(/\s+/g,' ').trim())}`,true,9000);
     toastEl.classList.add('multiline');
   }finally{
@@ -10974,6 +10987,7 @@ function finishSharedPermissionRestart(name,operation,result){
   if(!restart?.shared||restart.accepted||restart.operation&&restart.operation!==operation)return;
   if(result==='restarted'){
     restart.accepted=true;
+    permissionRefusals.delete(permissionRefusalKey(restart.original));
     reconnectPermissionRestartTab(name,restart);
   }else finishPermissionRestart(name,{failed:true});
 }
