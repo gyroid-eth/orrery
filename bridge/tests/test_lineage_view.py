@@ -90,6 +90,23 @@ def test_layout_keeps_agents_apart_and_wraps_many_families():
     assert data["width"] <= 1600
 
 
+def test_agents_without_a_family_sit_far_enough_apart_for_their_captions():
+    # A loner's caption box is 164 wide before the loner scale (measured on the
+    # Lineage full screen); neighbours closer than that overlapped by ~3px.
+    data = run_node("""
+    const keys=[];
+    for(let i=0;i<9;i++)keys.push('lone'+i);
+    const plan=L.layout(keys,new Map());
+    console.log(JSON.stringify({scale:[...plan.positions.values()][0].scale,
+      spots:[...plan.positions.values()].map(p=>({x:p.x,y:p.y,loner:p.loner}))}));
+    """)
+    caption = 164 * data["scale"]
+    row = [spot["x"] for spot in data["spots"] if spot["y"] == data["spots"][0]["y"]]
+    assert len(row) >= 3 and all(spot["loner"] for spot in data["spots"])
+    gaps = [b - a for a, b in zip(row, row[1:])]
+    assert min(gaps) >= caption + 4, (min(gaps), caption)
+
+
 @pytest.fixture
 def lineage_screen(browser_harness):
     cdp, base_url = browser_harness
