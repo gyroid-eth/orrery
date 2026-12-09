@@ -4,8 +4,26 @@
   // These cues come from the terminal. The bridge checks the actual question.
   const LOCALIZED_QUESTION_HINTS=[' が入力を求めています','📋 提问 · 第 '];
   const CLOSED_DISMISS_MS=1800;
-  function mount({screen,getPane,getPanes,send,openTerminal,focusPrompt,closeDelayMs=CLOSED_DISMISS_MS}){
-    const rows=new Map();let sequence=0,painted=null;
+  // A card in one of these states still asks for a person.
+  const WAITING_STATES=new Set(['ready','terminal','changed','refused','unknown']);
+  function mount({screen,getPane,getPanes,send,openTerminal,focusPrompt,onWaitingChange,closeDelayMs=CLOSED_DISMISS_MS}){
+    const rows=new Map();let sequence=0,painted=null,counted='[]';
+    // Session name to the roster state its card stands for.
+    function waiting(){
+      const sessions=new Map();
+      for(const [p,row] of rows){
+        if(!p.host.isConnected||!WAITING_STATES.has(row.state))continue;
+        if(row.data.kind!=='question')sessions.set(p.session,'ask');
+        else if(!sessions.has(p.session))sessions.set(p.session,'question');
+      }
+      return sessions;
+    }
+    function reportWaiting(){
+      const now=JSON.stringify([...waiting()].sort());
+      if(now===counted)return;
+      counted=now;
+      if(onWaitingChange)queueMicrotask(onWaitingChange);
+    }
     const bar=document.createElement('section');bar.className='reader-approval';bar.hidden=true;bar.tabIndex=-1;
     bar.setAttribute('aria-label','Approval');
     const toggle=document.createElement('button');toggle.type='button';toggle.className='reader-approval-toggle';
@@ -89,6 +107,7 @@
     function focusBar(){bar.focus({preventScroll:true});}
     const selection=row=>[...(row.selection||[])].sort((a,b)=>a-b);
     function paint(){
+      reportWaiting();
       const p=active(),row=p&&rows.get(p);
       const hadFocus=bar.contains(document.activeElement);
       bar.hidden=!row||row.state==='none'||!visible(p);
@@ -287,7 +306,7 @@
     });
     observer.observe(screen,{attributes:true,subtree:true,attributeFilter:['class','hidden']});
     for(const p of getPanes())observe(p);
-    return Object.freeze({observe,receive,refresh,disconnected,question,answerDraft});
+    return Object.freeze({observe,receive,refresh,disconnected,question,answerDraft,waiting});
   }
   root.OrreryReaderApproval=Object.freeze({mount});
 })(window);

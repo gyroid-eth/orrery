@@ -10635,7 +10635,20 @@ function prepareRosterRow(agent){
   agent.task=OrreryRosterEdit.effectiveTask(agent);
   return agent;
 }
+/* The Reader reads the pane itself, telemetry reads it separately. While a card
+   here still asks for a person, the agent counts as needing one. */
+function applyReaderWaits(agents){
+  const waits=typeof readerApproval==='undefined'?null:readerApproval?.waiting?.();
+  for(const agent of agents){
+    if('reportedActState' in agent){agent.act_state=agent.reportedActState;delete agent.reportedActState;}
+    const wait=waits?.get(agent.name);
+    if(wait&&agent.running&&agent.act_state!=='ask'&&agent.act_state!=='question'){
+      agent.reportedActState=agent.act_state;agent.act_state=wait;
+    }
+  }
+}
 function renderRoster(){
+  if(typeof applyReaderWaits==='function')applyReaderWaits(liveRosterAgents);
   const visible=rosterSelectMode?isBulkSelectableAgent:()=>true;
   const knownNames=new Set(tiles.keys());
   const incoming=knownNames.size?liveRosterAgents.filter(agent=>visible(agent)&&!knownNames.has(agent.name)):[];
@@ -17440,6 +17453,7 @@ const conversationView=(()=>{
         screen:document.querySelector('.screen'),getPane:()=>panes.get(activeId),
         getPanes:()=>panes.values(),send:payload=>send(payload),openTerminal:()=>conversationView.close(),
         focusPrompt:()=>promptInput.focus(),
+        onWaitingChange:()=>{if(liveRosterAgents.length)renderRoster();},
       });
       // A user operation (conversation_view.js userRequest: the named POSTs,
       // the clipboard files, a file preview; from the NETWORK frame the
