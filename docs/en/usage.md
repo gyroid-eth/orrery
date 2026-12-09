@@ -550,7 +550,11 @@ The mini-orrery (Mini graph) sits at the top of the right pane and shows live ag
 | --- | --- |
 | **Lineage** | A family tree with parents above their children. Siblings are packed so the tree can be drawn larger (parent–child spacing stays the same as in full screen). Children started on another computer join the same tree |
 | **Focus** | The agent you have open, and the agents within **Network depth** (1–3 hops) of it through parent–child and Mail links |
-| **Planetarium** | The same agents as Focus, drawn like the ORRERY Telemetry network |
+| **Planetarium** (default) | The same agents as Focus, drawn like the ORRERY Telemetry network |
+
+The Mini graph starts in **Planetarium**. The view you choose with **Mini graph view** in the **...** menu is saved in this browser and used the next time you open it.
+
+![The Mini graph's Lineage, Focus and Planetarium views side by side](../images/guides/mini-graph-views.png)
 
 - Click a node to jump to the agent / session (an agent on another computer opens in REMOTE)
 - Hover a node (or move keyboard focus to it) to show its detail card below the graph ([Inspect an agent in Mini Graph](inspect-mini-graph.md))

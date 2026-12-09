@@ -6,7 +6,9 @@
 
 キーボードでノードにフォーカスしているときは **F2** でカードの中へ移れます。**Esc** でカードを閉じます。カードを出したくないときは **Settings → Appearance → Hover card** を切ります。
 
-**ORRERY Mail** の見出し右上の **...**（Graph and mail tools）の **Mini graph view** で、表示を **Lineage**（エージェントの親子関係）・**Focus**（開いているエージェントの周辺）・**Planetarium**（Telemetry の network 図と同じ描き方）の 3 種類で切り替えられます。
+**ORRERY Mail** の見出し右上の **...**（Graph and mail tools）の **Mini graph view** で、表示を **Lineage**（エージェントの親子関係）・**Focus**（開いているエージェントの周辺）・**Planetarium**（Telemetry の network 図と同じ描き方）の 3 種類で切り替えられます。最初は **Planetarium** で、選んだ View はこの browser に保存されます。
+
+![Mini graph を Planetarium から Lineage、Focus に選び替え、Planetarium に戻す](images/guides/mini-graph-views.gif)
 
 **Lineage** を選んでいるときに **...** の **Full screen** を押すと、親を上、子を下に置いた系図が全画面で開きます。別の機械で起動した子も同じ木につながり、機械はノードの輪と背景の色で見分けます。Mail は光になって飛びます。右上の封筒ボタンで Mail の線を表示できます。
 

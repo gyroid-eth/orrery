@@ -10,20 +10,28 @@ import time
 from PIL import Image, ImageOps
 
 from guide_scenes import (
-    GUIDES, PREFERENCES, VIEWPORT, GuideFrames, capture_sequence, crop_rect,
+    GUIDES, VIEWPORT, GuideFrames, capture_sequence, crop_rect,
     open_machines, select_remote_reader,
 )
 from scenes import Gallery
 
-CANVAS = (1120, 640)
+CANVAS = (1040, 595)
 
 
 def save_machine_hero(camera, destination, url, language):
-    """1a/1b: two machines in Agents, a remote Reader, and the two-cloud Mini Graph."""
+    """Frame the roster, local Terminal, remote Reader and three nebulae."""
     open_machines(camera, url)
+    camera.js("""document.querySelector('.grid').style.setProperty('--mail-width','535px');
+      document.querySelector('#miniGraphViewport').style.width='calc(100% - 70px)'""")
     select_remote_reader(camera)
-    camera.js("document.querySelector('.grid').style.setProperty('--mail-width','455px')")
-    time.sleep(.6)
+    camera.js("window.heroPeer=activeSession();requestAttach('PatientFaraday',true)")
+    camera.wait("paneIdForSession('PatientFaraday')")
+    camera.js("""replaceSplitSessions(['PatientFaraday',heroPeer]);splitVisible=true;
+      focusSplitSession(heroPeer);selectSplitPreset('wide');renderStage();conversationView.open()""")
+    camera.wait("document.querySelectorAll('.split-cell').length===2 && document.querySelector('.conversation-event')")
+    camera.js("document.querySelector('.conversation-expand:not([hidden])')?.click()")
+    camera.wait("document.querySelector('.split-cell.conversation-full')")
+    time.sleep(.8)
     gallery = Gallery(destination, GuideFrames(camera))
     file = GUIDES / ("cockpit-hero.png" if language == "ja" else "cockpit-hero.en.png")
     gallery.still(file, (1440, 900))
@@ -31,26 +39,10 @@ def save_machine_hero(camera, destination, url, language):
 
 
 def open_hero(camera, url):
-    camera.open(
-        url + "/cockpit.html?demo=1",
-        "typeof availableSessions !== 'undefined' && availableSessions.has('AmberCurie')",
-        PREFERENCES,
-    )
-    camera.page.call("Emulation.setEmulatedMedia", features=[
-        {"name": "prefers-reduced-motion", "value": "no-preference"},
-    ])
-    camera.js("""
-      const printStyle=document.createElement('style');
-      printStyle.textContent='@media print{.app{height:759px}}';
-      document.head.append(printStyle);
-      document.querySelector('.grid').style.setProperty('--mail-width','415px');
-      Promise.all([pollAgents(),pollGraph(),pollMail(),document.fonts.ready])
-    """)
-    camera.wait("document.querySelector('#roster [data-agent=AmberCurie]')")
+    open_machines(camera, url, graph_height=318, reader=False)
+    camera.js("document.querySelector('.grid').style.setProperty('--mail-width','440px')")
     camera.click("#roster [data-agent=AmberCurie]")
-    camera.wait("""
-      activeSession()==='AmberCurie' && document.querySelectorAll('#orrery .mini-agent').length===1
-    """)
+    camera.wait("activeSession()==='AmberCurie' && document.querySelector('#orrery .mini-agent[data-agent=AmberCurie]')")
 
 
 def send_and_show_team(camera, request):
@@ -69,14 +61,13 @@ def send_and_show_team(camera, request):
           const team = await fetch('/fixture-team', {method:'POST'});
           if(!team.ok) return;
           window.heroStarted++;
-          await Promise.all([pollAgents(), pollGraph()]);
+          await Promise.all([pollAgents(), pollGraph(), pollPeerSnapshot()]);
         }, delay));
         return true;
       })()
     """.replace("REQUEST_TEXT", json.dumps(request)))
     camera.wait("""
       window.heroStarted===4 && document.querySelector('#promptInput').value==='' &&
-      document.querySelectorAll('#orrery .mini-agent').length===5 &&
       ['PatientFaraday','NimbleTuring','CalmGauss','SageNoether'].every(
         name=>document.querySelector('#roster [data-agent="'+name+'"]')
       )
@@ -117,7 +108,7 @@ def save_team_hero(camera, destination, url, language):
     request = "今日のタスクを整理して" if language == "ja" else "Plan today's tasks"
     frames = send_and_show_team(camera, request)
     frames.extend(record_team_mail(camera))
-    camera.click("#conversationToggle")
+    camera.js("conversationView.open()")
     camera.wait("document.querySelector('.conversation-events table tbody')?.children.length===4")
     if not camera.js("document.querySelector('.screen').classList.contains('conversation-full')"):
         camera.click(".conversation-expand")
@@ -126,12 +117,19 @@ def save_team_hero(camera, destination, url, language):
     area = crop_rect(camera, ".screen", height=510)
     frames.append((gallery.frame(crop=area), 2650))
     file = GUIDES / ("team-hero.gif" if language == "ja" else "team-hero.en.gif")
-    for canvas in (CANVAS, (1050, 600), (980, 560)):
+    if len(frames) > 81:
+        # Retain each visible scene and its duration with fewer near-identical motion frames.
+        motion, final = frames[:-1], frames[-1]
+        frames = [
+            (motion[i][0], sum(hold for _, hold in motion[i:i+2]))
+            for i in range(0, len(motion), 2)
+        ] + [final]
+    for canvas in (CANVAS, (940, 535), (860, 492)):
         fitted = [
             (ImageOps.pad(image, canvas, method=Image.Resampling.LANCZOS, color="#101114"), hold)
             for image, hold in frames
         ]
-        gallery.gif(file, fitted)
+        gallery.gif(file, fitted, colors=128, optimize=True)
         output = destination / file
         if output.stat().st_size > 3_000_000 and shutil.which("gifsicle"):
             packed = output.with_suffix(".optimized.gif")
