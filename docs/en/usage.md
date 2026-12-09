@@ -172,6 +172,7 @@ In Settings, `Usage` lets you show or hide each provider, including Claude, Code
 - **Claude**: `5h` (the 5-hour quota), `7d` (the weekly quota), and per-model weekly quotas (such as `FABLE`; only when the server returns them)
 - **Codex**: `5h` and `7d`. Named additional quotas such as Spark are shown separately under `ADDITIONAL LIMIT` and are not used for the pill's value. When an additional quota has not been used at all, it is collapsed into one line: `untouched · 5h / 7d at 100% left`
 - **OpenCode Go**: reads three windows (5-hour, weekly, and monthly). The pill shows the percentage left in the window with the least remaining, and opening the pill or `Usage left` shows all three.
+- **Antigravity**: Gemini `5h` and `7d`
 - Number and ring colors: green above 50%, yellow at 50% or below, red at 20% or below
 - Under each dial is the time until reset (`in 2h 59m`, `in 3d`). To the right of the heading is the time of the earliest reset
 
@@ -182,7 +183,7 @@ In Settings, `Usage` lets you show or hide each provider, including Claude, Code
 - Antigravity: reuses the quotas ORRERY Telemetry reads by calling the unmodified `agy` headlessly; the cockpit does not make an additional provider request and OAuth tokens are not read.
 - The cockpit re-reads every minute (while the tab is visible), when the pill is opened, and when you return to the tab. The ORRERY backend caches the same values for 60 seconds. ORRERY Telemetry decides how often the provider is queried (about once every 10 minutes for Claude)
 
-**When stale or unavailable**: while fetching fails, the previous values are kept, the pill's numbers are dimmed, and `· stale` is added to the `Usage left` heading. The reason it cannot be read is shown to the right of the heading. A provider with no way to read usage is not listed at all.
+**When stale or unavailable**: while fetching fails, the previous values are kept, the pill's numbers are dimmed, and `· stale` is added to the `Usage left` heading. The reason it cannot be read is shown to the right of the heading. A provider with no way to read usage is not listed at all. Each window also separates a fresh value from a previous one. A previous value is dimmed, and hovering over it shows when it was observed. The pill prefers windows with fresh values and shows no number for a window whose value is unknown.
 
 | Display | Meaning |
 | --- | --- |

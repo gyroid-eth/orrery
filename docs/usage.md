@@ -172,6 +172,7 @@ Settings の `Usage` で、Claude・Codex・OpenCode Go・DeepSeekなどのprovi
 - **Claude**: `5h`（5 時間の枠）、`7d`（週の枠）、モデル別の週の枠（`FABLE` など。サーバーが返したときだけ）
 - **Codex**: `5h`、`7d`。Spark などの名前付きの追加枠は `ADDITIONAL LIMIT` の下に分けて出し、pill の値には使いません。追加枠を全く使っていないときは `untouched · 5h / 7d at 100% left` の 1 行にまとめます
 - **OpenCode Go**: `5h`・週・月の3枠を読み、pill には残りが最も少ない枠の % を出します。pill または `Usage left` を開くと3枠とも表示します
+- **Antigravity**: Gemini の `5h` と `7d`
 - 数字と輪の色: 50% より上は緑、50% 以下で黄、20% 以下で赤
 - 各 dial の下は reset までの時間（`in 2h 59m`、`in 3d`）。見出しの右は、いちばん早い reset の時刻
 
@@ -182,7 +183,7 @@ Settings の `Usage` で、Claude・Codex・OpenCode Go・DeepSeekなどのprovi
 - Antigravity: ORRERY Telemetry が、手を加えていない `agy` を headless で呼んで取得した枠を再利用します（cockpit 自身からの追加問い合わせなし、OAuth トークンは読みません）
 - cockpit は 1 分ごと（tab が見えている間）、pill を開いたとき、tab に戻ったときに読み直します。ORRERY backend は同じ値を 60 秒 cache します。provider への問い合わせの頻度は ORRERY Telemetry が決めます（Claude は約 10 分に 1 回）
 
-**古くなったとき・取れないとき**: 取得に失敗した間は、前回の値を残したまま、pill の数字を薄くし、`Usage left` の見出しに `· stale` を付けます。取れない理由は見出しの右に出ます。読む手段がない provider は、そもそも一覧に出しません。
+**古くなったとき・取れないとき**: 取得に失敗した間は、前回の値を残したまま、pill の数字を薄くし、`Usage left` の見出しに `· stale` を付けます。取れない理由は見出しの右に出ます。読む手段がない provider は、そもそも一覧に出しません。枠ごとにも、新しい値と前回の値を分けます。前回の値は薄く出し、mouse を乗せると観測した時刻が出ます。pill は新しい値の枠を優先し、値が分からない枠には数字を出しません。
 
 | 表示 | 意味 |
 | --- | --- |
