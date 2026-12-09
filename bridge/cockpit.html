@@ -8294,11 +8294,16 @@ let spawnLaunchName='';
 let rosterLayer='normal',pastPeriod='live',pastAgents=[],pastRequest=null;
 let pastConfirmName=null,pastResumeBusy=null,pastStatus='',pastRenderKey='';
 
-function isBulkSelectableAgent(agent){
+function isBulkSelectableKind(agent){
   return Boolean(agent&&agent.name&&agent.lifecycle!=='persistent'&&agent.category!=='warmup'&&
     agent.category!=='gone'&&agent.category!=='retired'&&
     ![agent.surface,agent.program,agent.cmd].some(value=>/^codex-app/.test(value||''))&&
     (agent.category==='agent'||isBulkExitEligibleAgent(agent)));
+}
+function isBulkSelectableAgent(agent){
+  // Select shows a row kept from an earlier pass, but greyed out: a bulk Exit
+  // or Reboot acts on what the roster observes now (#478).
+  return isBulkSelectableKind(agent)&&!agent.rosterUnobserved;
 }
 function isBulkAgentRunning(agent){
   if(!agent)return false;
@@ -8792,6 +8797,7 @@ async function runBulkReboot(){
   for(const name of names){
     try{
       const agent=currentAgentNamed(name);
+      if(agent?.rosterUnobserved)throw new Error('the roster does not observe this agent right now');
       if(agent&&!isBulkSelectableAgent(agent))throw new Error('agent is protected');
       if(isBulkAgentRunning(agent)){
         const exited=await postBulkAgentAction('exit',sessionExitBody(name,agent));
@@ -10766,7 +10772,7 @@ function applyReaderWaits(agents){
 }
 function renderRoster(){
   if(typeof applyReaderWaits==='function')applyReaderWaits(liveRosterAgents);
-  const visible=rosterSelectMode?isBulkSelectableAgent:()=>true;
+  const visible=rosterSelectMode?isBulkSelectableKind:()=>true;
   const knownNames=new Set(tiles.keys());
   const incoming=knownNames.size?liveRosterAgents.filter(agent=>visible(agent)&&!knownNames.has(agent.name)):[];
   const positions=knownNames.size?(incoming.length?railPositions(tiles.values(),rosterEl):null):new Map();
@@ -11117,6 +11123,10 @@ function rosterAnswerIncomplete(answer){
 function reconcileIncompleteRoster(incoming,{incomplete=false,pendingLaunch=false}={}){
   const previousByName=new Map(liveRosterAgents.map(agent=>[agent.name,agent]));
   const next=[],seen=new Set();
+  // A carried row is the last observation, shown so the rail does not blink.
+  // It is not a current one: `rosterUnobserved` keeps it out of the bulk
+  // actions and the restart check until a pass observes the agent again.
+  const carry=previous=>({...previous,rosterUnobserved:true});
   for(const agent of incoming){
     if(!agent||typeof agent.name!=='string')continue;
     seen.add(agent.name);
@@ -11128,7 +11138,7 @@ function reconcileIncompleteRoster(incoming,{incomplete=false,pendingLaunch=fals
     const retired=agent.retired===true||agent.state==='retired'||
       agent.category==='retired'||agent.category==='gone';
     if(agent.running===null&&!retired){
-      if(previous)next.push(previous);
+      if(previous)next.push(carry(previous));
       continue;
     }
     next.push(agent);
@@ -11140,7 +11150,7 @@ function reconcileIncompleteRoster(incoming,{incomplete=false,pendingLaunch=fals
   if(incomplete||pendingLaunch){
     for(const [name,previous] of previousByName){
       if(seen.has(name)||liveRetiredNames.has(name)||previous.running===false)continue;
-      next.push(previous);
+      next.push(carry(previous));
     }
   }
   return next;
@@ -11230,7 +11240,8 @@ async function pollAgents(){
     if(completed.length)finishAgentExits(completed);else renderRoster();
     for(const [name,restart] of acceptedRestarts){
       if(permissionRestarts.get(name)!==restart)continue;
-      restart.rosterReady=liveByName.get(name)?.running===true;
+      const row=liveByName.get(name);
+      restart.rosterReady=row?.running===true&&!row.rosterUnobserved;
       maybeFinishPermissionRestart(name,restart);
     }
     if(!rosterTag.hidden)rosterTag.hidden=true;
