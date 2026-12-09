@@ -29,7 +29,7 @@ through Fontconfig. Start Chrome with a file such as:
 
 and `FONTCONFIG_FILE=/path/to/fonts.conf`. Without it, tables and file chips
 can show tofu boxes even though the surrounding prose renders. Use
-`--group guides --guide-scene start|usage|resources|settings|select|map|read-mail|steer` to
+`--group guides --guide-scene start|usage|resources|settings|select|map|read-mail|need-you|mini-details|steer` to
 capture one guide clip in isolation.
 
 ## Cockpit task guides
@@ -64,9 +64,10 @@ permissions illustration in the usage guide.
 
 ## Multi-machine README images
 
-`--group machines` captures the two-machine scenes through the same isolated
-Chrome context. The fixture starts Studio (local) and Workstation (remote), each
-with its own fictional agents, colours, parent tree and Mail thread. Demo mode
+`--group machines` captures Studio, Workstation and Cluster through an isolated
+Chrome context. Each machine has fictional agents from several providers. The
+fixture shares Mail and parent relationships across machines. The Mini Graph
+uses Planetarium by default so each machine appears in its own nebula. Demo mode
 stays on, and the fixture answers the peer snapshot, relay conversation and
 terminal routes locally. No real Mail service, agent process, port or tmux
 server is involved.
@@ -82,12 +83,13 @@ python3 tools/docs_media/refresh.py \
 ```
 
 `--scene hero` writes `cockpit-hero.png` and `cockpit-hero.en.png` (1440×900). The README shows `readme-hero.png` and `readme-hero.en.png`: that desktop shot in a plain laptop frame with a phone screenshot (the installed mobile app on an Android emulator, Demo mode) overlapping its lower right. Those two composites are kept in `docs/images/guides/`; the desktop shots are intermediates and are not committed.
-`--scene open-send` writes `multi-machine-open-send.gif` (1280×800, 9 s) and
-`--scene mail` writes `multi-machine-mail.gif` (1120×680, 8 s). `--scene
-planetarium` writes the full-screen `cockpit_planetarium.png` (1280×720). Use
-`--scene all` to capture the set, or one scene per command so a long run stays
-inside a single capture budget. Review the two machine groups, the cross-machine
-Mail line and the remote Reader before copying the files.
+`--scene open-send` writes `multi-machine-open-send.gif` (1280×800) and
+`--scene mail` writes `multi-machine-mail.gif` (1120×680). `--scene planetarium`
+waits for the embedded network layout to settle before writing
+`planetarium-network.png` (1280×720). `--scene views` writes
+`mini-graph-views.png` and `mini-graph-views.gif` using the View menu. Use
+`--scene all` to capture the set. Review all three machine groups, the
+cross-machine Mail lines and the remote Reader before copying the files.
 
 ## Shared with Telemetry
 
@@ -103,8 +105,9 @@ Review and replace the Telemetry-side assets in a separate Telemetry change.
 
 Run the cockpit task-guide command above with `--group hero` to capture
 `team-hero.gif` and `team-hero.en.gif`. Install `gifsicle` for lossless frame
-optimization within the 3 MB limit. The fixture starts with one agent. Submitting the typed
-request makes four fictional child agents available in the roster and graph.
+optimization within the 3 MB limit. Studio starts with its orchestrator.
+Submitting the typed request adds four fictional child agents to the roster
+and graph alongside the agents on Workstation and Cluster.
 The script records their staggered Mail arrivals and scrolls Reader to the
 parent's summary of the public demo vault task board. It uses fixed crops
 during the moving shots. Review the five-agent roster, the comet subjects,
