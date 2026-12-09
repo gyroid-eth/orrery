@@ -455,6 +455,10 @@ def artifact_item(item,p,index,event=None):
                 arguments=value if isinstance(value,str) else json.dumps(value)))
 
 
+# (device, inode, session id) -> cwd of a compacted Claude file's first message.
+COMPACTED_CWD={}
+
+
 class Reader:
     def __init__(self,row,stream):
         self.row,self.stream,self.path=row,stream,row['transcript_path']
@@ -580,10 +584,15 @@ class Reader:
         self.cwd=header.get('cwd')
 
     def first_claude_message(self):
-        for raw in os.pread(self.fileno(),MAX_SCAN,0).split(b'\n'):
-            item=parse(raw)
-            if item.get('type') in {'user','assistant'} and item.get('sessionId')==self.sid:return item
-        return {}
+        # Every page checks the header several times: scan the megabytes once
+        # per file. A miss is not kept, the message may still be on its way.
+        info=os.fstat(self.fileno());key=(info.st_dev,info.st_ino,self.sid)
+        if key not in COMPACTED_CWD:
+            for raw in os.pread(self.fileno(),MAX_SCAN,0).split(b'\n'):
+                item=parse(raw)
+                if item.get('type') in {'user','assistant'} and item.get('sessionId')==self.sid:
+                    COMPACTED_CWD[key]=item.get('cwd');break
+        return {'cwd':COMPACTED_CWD.get(key)}
 
     def open_db(self):
         # SQLite ro supports committed WAL. immutable=1 would hide WAL records.
