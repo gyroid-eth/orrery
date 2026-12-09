@@ -5057,7 +5057,9 @@ function writePaneOutputImmediate(pane,msg){
 }
 /* Live output does not take ownership of a snapshot window. */
 function writePaneOutput(pane,msg){
-  if(!msg.snapshot&&pane._outputInFlight&&typeof requestAnimationFrame==='function'){
+  // Output still waiting for its flush goes first: writing past it can apply an
+  // old screen clear after the redraw, leaving the pane black until the next one.
+  if(!msg.snapshot&&(pane._outputInFlight||pane._queuedOutput)&&typeof requestAnimationFrame==='function'){
     pane._queuedOutput=(pane._queuedOutput||'')+(msg.data||'');
     if(!pane._outputFlushFrame&&!pane._outputFlushTimer){
       const visible=pane.host&&pane.host.classList&&pane.host.classList.contains('on');
@@ -7233,7 +7235,10 @@ function handle(msg){
       // so plain write replaces the screen in place — NO term.reset():
       // reset wiped the scrollback on every claim/divider/size change.
       const p=panes.get(msg.paneId);
-      if(p&&p.session===msg.session)p.term.write(msg.data||"");
+      if(p&&p.session===msg.session){
+        flushQueuedPaneOutput(p);   // older than this capture
+        p.term.write(msg.data||"");
+      }
       break;
     }
     case "status":

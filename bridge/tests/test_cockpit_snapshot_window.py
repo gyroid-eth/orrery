@@ -35,6 +35,8 @@ import re
 import subprocess
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
 # mutation_check.py points this at a throwaway copy so it never has to edit the
 # working tree — a shared one, where another agent may be mid-edit.
@@ -53,6 +55,8 @@ BLOCKS = (
     r"let snapshotEpochSeq=.*?\n",
     r"function beginPaneSnapshot\(pane,\{timeout=true\}=\{\}\)\{.*?\n\}\n",
     r"function writePaneOutput\(pane,msg\)\{.*?\n\}\n",
+    r"function writePaneOutputImmediate\(pane,msg\)\{.*?\n\}\n",
+    r"function flushQueuedPaneOutput\(pane\)\{.*?\n\}\n",
     r"function relandAfterBufferReset\(pane\)\{.*?\n\}\n",
     r"function endPaneSnapshot\(pane,token=null\)\{.*?\n\}\n",
     r"const READER_SCROLL_KEYS=.*?\n",
@@ -77,6 +81,8 @@ function advance(ms){
 const frames=[];
 function requestAnimationFrame(fn){frames.push(fn);return frames.length;}
 function flushFrames(){frames.splice(0).forEach(fn=>fn());}
+function cancelAnimationFrame(id){frames[id-1]=()=>{};}
+function isPaneCoveredByReader(p){return Boolean(p.covered);}
 function paintPaneBottomJump(){}
 function makePane(id,{session='s1'}={}){
   const buf={viewportY:0,baseY:0};
@@ -396,6 +402,46 @@ def test_panes_hold_independent_windows():
         "aLanded": True,
         "bLanded": False,
     }, result
+
+
+# --- live output keeps its order across the flush wait -----------------------
+
+
+def _delivery_order(kind: str, covered: bool) -> str:
+    """Two frames back to back, then a third while the second waits for its
+    flush: the order in which xterm receives them."""
+    html = COCKPIT.read_text(encoding="utf-8")
+    refresh = re.search(r'case "refresh-pane":\{\n(.*?)\n    \}\n', html, re.DOTALL)
+    assert refresh, "missing the refresh-pane case in handle()"
+    return _run(
+        """
+        function handleRefresh(msg){switch(0){case 0:{
+        %s
+        }}}
+        const p=makePane('pane-1');panes.set('pane-1',p);p.covered=%s;
+        const seen=[];p.term.write=(data,cb)=>{seen.push(data);if(cb)p.writes.push(cb);};
+        const msg=data=>({paneId:'pane-1',session:'s1',data});
+        handleOutput(msg('a'));
+        handleOutput(msg('b'));        // xterm is still parsing a: queued
+        p.writes.shift()();            // a parsed, b waits for the flush
+        %s(msg('c'));
+        for(let i=0;i<5;i++){advance(250);flushFrames();while(p.writes.length)p.writes.shift()();}
+        return {order:seen.join('')};
+        """
+        % (refresh.group(1), "true" if covered else "false", kind)
+    )["order"]
+
+
+@pytest.mark.parametrize("covered", [True, False])
+def test_later_output_does_not_overtake_queued_output(covered):
+    """A queued screen clear applied after the redraw that followed it left the
+    pane black with the cursor at home (2026-12-09 report)."""
+    assert _delivery_order("handleOutput", covered) == "abc"
+
+
+@pytest.mark.parametrize("covered", [True, False])
+def test_a_resync_capture_is_not_overwritten_by_older_queued_output(covered):
+    assert _delivery_order("handleRefresh", covered) == "abc"
 
 
 # --- the repaint: a clamped viewport is not a reader -------------------------
