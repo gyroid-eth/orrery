@@ -3976,7 +3976,7 @@ function applyTelemetryViewBox(refit=false,moving=telemetrySim.rafId!==null,prev
   miniZoom=Math.max(1,Math.min(miniMaxZoom,safeK/Math.max(0.05,telemetrySim.fitK||1)));
   if(core?.carryCloudRasters){
     if(!moving)core.rasterizeClouds(telemetrySim.gEls,safeK);
-    else if(safeK>previousK)core.invalidateCloudRastersForZoom(telemetrySim.gEls,safeK);
+    else if(safeK!==previousK)core.invalidateCloudRastersForZoom(telemetrySim.gEls,safeK);
   }
   scheduleArrivalPositions(miniMotion);
   positionTelemetryWorkingRings();
