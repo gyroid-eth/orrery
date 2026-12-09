@@ -42,6 +42,11 @@ DSH_COMPOSER_EXPAND_ROW = re.compile(r'^⌸\s+❯.*\s+⛶$')
 AGY_HEADER = re.compile(r'^Question ([1-9][0-9]?)/([1-9][0-9]?): (.+)$')
 AGY_OPTION = re.compile(r'^(> |  )([1-9])\. (?:\[([ x])\] )?(.+)$')
 AGY_STATUS = re.compile(r'^esc to cancel(?: +(?:plan|auto|accept-edits) · [^·]+ · [a-z]+)?$')
+# The model status under a menu may omit "esc to cancel", and a narrow pane
+# cuts its tail ("accept-edits · Gemini 4 Neon (Medium").
+AGY_MENU_STATUS = re.compile(
+    r'^(?:esc to cancel(?: +(?:plan|auto|accept-edits) · [^·]+ · [a-z]+)?'
+    r'|(?:plan|auto|accept-edits) · [^·]+(?:·(?: [a-z]+)?)?)$')
 AGY_SINGLE = '↑/↓ Navigate · enter Select · esc Skip'
 AGY_MULTIPLE = '↑/↓ Navigate · space Toggle · enter Submit · esc Skip'
 AGY_EDITOR = 'enter Submit · esc Back'
@@ -415,9 +420,13 @@ def parse_agy_question(text):
         return None
     rows = [SGR.sub('', line).rstrip() for line in text.splitlines()[-96:]]
     rows = [line for line in rows if line]
-    if len(rows) < 5 or not AGY_STATUS.fullmatch(rows[-1]):
+    if len(rows) < 5 or not AGY_MENU_STATUS.fullmatch(rows[-1]):
         return None
     control = rows[-2].strip()
+    # A narrow pane cuts the end of a selector hint. Twenty characters still
+    # tell single choice ("enter") and multiple choice ("space") apart.
+    if len(control) >= 20:
+        control = next((full for full in (AGY_SINGLE, AGY_MULTIPLE) if full.startswith(control)), control)
     if control not in (AGY_SINGLE, AGY_MULTIPLE, AGY_EDITOR):
         return None
     heading = next((i for i in range(len(rows) - 3, 1, -1)
@@ -453,10 +462,13 @@ def parse_agy_question(text):
             if checkbox is not None:
                 item['checked'] = checkbox == 'x'
             options.append(item)
-        elif not options and not line.startswith(('> ', '  Your answer:')):
-            body.append(line.strip())
-        else:
+        elif line.startswith(('> ', '  Your answer:')):
             return None
+        elif options:
+            # A narrow pane wraps a long label onto the following rows.
+            options[-1]['label'] += ' ' + line.strip()
+        else:
+            body.append(line.strip())
     if not options or not selected or options[-1]['label'] != 'Write-in...' or 'checked' in options[-1]:
         return None
     multiple = bool(options[:-1]) and all('checked' in item for item in options[:-1])

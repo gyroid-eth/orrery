@@ -1,0 +1,259 @@
+"""Antigravity MCP approvals and questions as Reader and phone cards.
+
+The fixtures are screens of a real Antigravity pane at 80, 50 and 36 columns,
+with personal paths and agent names replaced.
+"""
+import asyncio
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+import mobile_input as mobile
+import reader_approval
+from question_screen import AGY_MULTIPLE, AGY_SINGLE, question_candidate
+from reader_approval import ApprovalCoordinator, parse_screen
+from test_mobile_input import bridge_fixture, phone_approval_http
+
+
+FIXTURES = Path(__file__).parent / 'fixtures'
+MCP = {size: (FIXTURES / f'agy_mcp_{size}.txt').read_text() for size in ('80x24', '50x30', '36x40')}
+QUESTIONS = {size: (FIXTURES / f'agy_question_{size}.txt').read_text() for size in ('80x24', '36x40')}
+TOOL = 'orrery-mail/summarize_thread'
+# What Antigravity draws below its conversation while no menu is open.
+EDITOR = '\n' + '─' * 40 + '\n>\n' + '─' * 40 + '\n? for shortcuts\n'
+
+
+def focus(screen, number):
+    return screen.replace('> 1. ', '  1. ').replace(f'  {number}. ', f'> {number}. ')
+
+
+@pytest.mark.parametrize('size', MCP)
+def test_mcp_menu_offers_only_the_answers_for_this_call(size):
+    card = parse_screen(MCP[size], 'agy', 'agy')
+    assert question_candidate(MCP[size])
+    assert (card['kind'], card['harness'], card['body'], card['title']) == (
+        'mcp', 'agy', TOOL, 'Allow calling this tool?')
+    assert card['choices'] == [dict(id=1, label='Yes, allow tool call'),
+                               dict(id=4, label='No, deny tool call')]
+    assert card['selected'] == card['default'] == 1
+
+
+def test_mcp_menu_without_wraps_is_not_mistaken_for_a_command_approval():
+    wide = MCP['80x24']
+    for end in ('conversation', 'settings.json)'):
+        wide = wide.replace('\n' + end, ' ' + end)
+    assert parse_screen(wide, 'agy', 'agy')['body'] == TOOL
+
+
+@pytest.mark.parametrize('screen', [
+    MCP['80x24'] + EDITOR,
+    MCP['36x40'] + EDITOR,
+    MCP['80x24'] + '\n  That was the menu I saw.\n',
+    MCP['80x24'].rsplit('\naccept-edits', 1)[0],
+    MCP['80x24'].replace('> 1. ', '  1. '),
+    MCP['80x24'].replace('  4. No', '> 4. No'),
+    MCP['80x24'].replace('  4. No, deny tool call', '  4. Yes, allow every tool'),
+    MCP['80x24'].replace("deny tool 'orrery-mail/summarize_thread' (", "deny tool 'orrery-mail/send_message' ("),
+    MCP['80x24'].replace('\n  ↑/↓ Navigate', '\n  7. Something new\n\n  ↑/↓ Navigate'),
+    MCP['80x24'].replace('MCP\n─', 'Notes\n─'),
+], ids=['quoted', 'quoted-narrow', 'text-below', 'no-status', 'no-focus', 'two-focus',
+        'other-label', 'other-tool', 'extra-row', 'other-heading'])
+def test_quoted_or_unfamiliar_mcp_menus_get_no_card(screen):
+    assert parse_screen(screen, 'agy', 'agy') is None
+
+
+@pytest.mark.parametrize('command,harness', [('bash', 'agy'), ('agy', 'codex'), ('agy', None)])
+def test_mcp_card_needs_the_antigravity_foreground(command, harness):
+    card = parse_screen(MCP['80x24'], command, harness)
+    assert card is None or card.get('harness') != 'agy'
+
+
+def coordinator(tmp_path, screen):
+    bridge = bridge_fixture(tmp_path, 'SampleAgent')
+    state = dict(screen=screen, keys=[], guarded=[])
+
+    async def capture(pane, **kwargs):
+        return dict(text=state['screen'], command='agy', identity=['$2', pane, 11])
+
+    async def keys(pane, batch, **kwargs):
+        # Approvals recheck their authority just before the first key byte.
+        state['guarded'].append('authorize' in kwargs and kwargs['authorize']())
+        state['keys'].append(batch)
+
+    async def harness(pane):
+        return 'agy'
+
+    bridge.approval_capture_locked = capture
+    bridge.approval_keys_locked = keys
+    return ApprovalCoordinator(bridge, harness_resolver=harness), state
+
+
+@pytest.mark.parametrize('size', MCP)
+@pytest.mark.parametrize('focused', range(1, 7))
+@pytest.mark.parametrize('choice', [1, 4])
+def test_mcp_answer_lands_on_the_chosen_row_from_any_focus(tmp_path, size, focused, choice):
+    async def run():
+        approvals, state = coordinator(tmp_path, focus(MCP[size], focused))
+        owner = object()
+        card = await approvals.inspect('%3', owner)
+        assert card['state'] == 'ready' and card['selected'] == focused
+        result = await approvals.answer('%3', owner, card['token'], choice, 'operation-1')
+        assert result['state'] == 'sent' and state['guarded'] == [True]
+        [batch] = state['keys']
+        assert batch[-1] == 'Enter' and set(batch[:-1]) <= {'Up', 'Down'}
+        assert focused + batch.count('Down') - batch.count('Up') == choice
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('choice', [0, 2, 3, 5, 6, 7, [1]])
+def test_mcp_remembering_choices_cannot_be_sent(tmp_path, choice):
+    async def run():
+        approvals, state = coordinator(tmp_path, MCP['80x24'])
+        owner = object()
+        card = await approvals.inspect('%3', owner)
+        result = await approvals.answer('%3', owner, card['token'], choice, 'operation-1')
+        assert result['state'] == 'refused' and not state['keys']
+
+    asyncio.run(run())
+
+
+def test_mcp_answer_is_refused_after_the_focus_moves(tmp_path):
+    async def run():
+        approvals, state = coordinator(tmp_path, MCP['80x24'])
+        owner = object()
+        card = await approvals.inspect('%3', owner)
+        state['screen'] = focus(MCP['80x24'], 3)
+        result = await approvals.answer('%3', owner, card['token'], 1, 'operation-1')
+        assert result['state'] == 'changed' and not state['keys']
+
+    asyncio.run(run())
+
+
+def test_the_same_mcp_menu_is_offered_again_only_after_a_while(tmp_path, monkeypatch):
+    async def run():
+        clock = [100.0]
+        monkeypatch.setattr(reader_approval.time, 'monotonic', lambda: clock[0])
+        approvals, state = coordinator(tmp_path, MCP['80x24'])
+        owner = object()
+        first = await approvals.inspect('%3', owner)
+        await approvals.answer('%3', owner, first['token'], 1, 'operation-1')
+        clock[0] += reader_approval.AGY_MCP_REPEAT_SECONDS - 1
+        assert (await approvals.inspect('%3', owner))['state'] == 'sent'
+        clock[0] += 1
+        second = await approvals.inspect('%3', owner)
+        assert second['state'] == 'ready' and second['token'] != first['token']
+        stale = await approvals.answer('%3', owner, first['token'], 1, 'operation-2')
+        assert stale['state'] == 'refused' and len(state['keys']) == 1
+        result = await approvals.answer('%3', owner, second['token'], 4, 'operation-3')
+        assert result['state'] == 'sent' and len(state['keys']) == 2
+
+    # asyncio's own clock must keep moving.
+    loop_clock = time.monotonic
+    monkeypatch.setattr(asyncio.BaseEventLoop, 'time', lambda self: loop_clock())
+    asyncio.run(run())
+
+
+def test_agy_question_needs_no_styled_capture(tmp_path):
+    async def run():
+        approvals, _ = coordinator(tmp_path, QUESTIONS['80x24'])
+        capture, styles = approvals.bridge.approval_capture_locked, []
+
+        async def observed(pane, **kwargs):
+            styles.append(kwargs.get('styled', False))
+            return await capture(pane, **kwargs)
+
+        approvals.bridge.approval_capture_locked = observed
+        assert (await approvals.inspect('%3', object()))['state'] == 'ready'
+        assert styles == [False]
+
+    asyncio.run(run())
+
+
+# No real screen with a wrapped label was recorded; both indents are accepted.
+@pytest.mark.parametrize('indent', ['', '     '])
+def test_wrapped_question_labels_are_joined(indent):
+    screen = QUESTIONS['36x40'].replace(
+        '> 1. A\n  2. B\n', f'> 1. Keep the current layout and\n{indent}add a note\n  2. B\n')
+    card = parse_screen(screen, 'agy', 'agy')
+    assert [choice['label'] for choice in card['choices']] == [
+        'Keep the current layout and add a note', 'B', 'Write-in...']
+    assert card['selected'] == 1
+    assert parse_screen(screen.replace('  2. B', '  3. B'), 'agy', 'agy') is None
+    assert parse_screen(screen.replace(f'{indent}add a note', '> add a note'), 'agy', 'agy') is None
+
+
+@pytest.mark.parametrize('size', QUESTIONS)
+def test_question_with_a_status_only_footer_gets_a_card(size):
+    card = parse_screen(QUESTIONS[size], 'agy', 'agy')
+    assert question_candidate(QUESTIONS[size])
+    assert (card['kind'], card['mode'], card['control']) == ('question', 'choice', AGY_SINGLE)
+    assert card['body'] == 'どちらを選びますか: A / B'
+    assert [choice['label'] for choice in card['choices']] == ['A', 'B', 'Write-in...']
+    assert parse_screen(QUESTIONS[size] + EDITOR, 'agy', 'agy') is None
+
+
+def test_cut_multiple_choice_footer_stays_multiple_choice():
+    screen = (QUESTIONS['36x40']
+              .replace('. A\n', '. [ ] A\n').replace('. B\n', '. [x] B\n')
+              .replace('↑/↓ Navigate · enter Select · esc', '↑/↓ Navigate · space Toggle · ent'))
+    card = parse_screen(screen, 'agy', 'agy')
+    assert card['multiple'] and card['control'] == AGY_MULTIPLE
+
+
+@pytest.mark.parametrize('footer', ['↑/↓ Navigate · ', '↑/↓ Navigate · tab Amend'])
+def test_a_footer_that_does_not_name_the_selector_gets_no_card(footer):
+    screen = QUESTIONS['36x40'].replace('↑/↓ Navigate · enter Select · esc', footer)
+    assert parse_screen(screen, 'agy', 'agy') is None
+
+
+@pytest.mark.parametrize('size', QUESTIONS)
+@pytest.mark.parametrize('choice,keys', [(1, ['Enter']), (2, ['Down', 'Enter'])])
+def test_question_answer_sends_the_chosen_row(tmp_path, size, choice, keys):
+    async def run():
+        approvals, state = coordinator(tmp_path, QUESTIONS[size])
+        owner = object()
+        card = await approvals.inspect('%3', owner)
+        result = await approvals.answer('%3', owner, card['token'], choice, 'operation-1')
+        assert result['state'] == 'sent' and state['keys'] == [keys]
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('screen,field', [(MCP['36x40'], 'approval'), (QUESTIONS['36x40'], 'question')],
+                         ids=['mcp', 'question'])
+def test_phone_preview_shows_the_card(tmp_path, monkeypatch, screen, field):
+    async def run():
+        name, pane = 'SampleAgent', '%3'
+        approvals, _ = coordinator(tmp_path, screen)
+        bridge = approvals.bridge
+
+        class Resolver:
+            def read(self, current, selected, deadline):
+                return {'session': name, 'pane_id': pane, 'incarnation': bridge._incarnation, 'height': 40}
+
+        async def capture(*args, **kwargs):
+            return SimpleNamespace(lines=screen.splitlines())
+
+        async def get_bridge(selected):
+            return bridge
+
+        bridge.capture_mobile_preview = capture
+        phone = mobile.InputCoordinator(Resolver(), get_bridge, enabled=True, approval_for=lambda _: approvals)
+        scope = {'contract': mobile.CONTRACT, 'owner': 'fixture@example.invalid', 'reader_epoch': 'b' * 32}
+        async with phone_approval_http(phone) as request:
+            scope['epoch'] = (await request('capability', scope))['epoch']
+            target = (await request('targets', dict(scope, name=name)))['targets'][0]
+            preview = await request('preview', dict(scope, choice=target['choice']))
+        phone.close()
+        card = preview[field]
+        assert card['token']
+        if field == 'approval':
+            assert card['state'] == 'ready' and card['body'] == TOOL
+            assert [choice['id'] for choice in card['choices']] == [1, 4]
+        else:
+            assert [choice['label'] for choice in card['choices']] == ['A', 'B', 'Write-in...']
+
+    asyncio.run(run())

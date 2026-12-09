@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 from pane_submission import HERMES_TOOL_PROGRESS, SHELLS
-from question_screen import (AGY_APPROVAL_PROMPT, SGR, agy_approval_candidate, command_matches,
+from question_screen import (AGY_APPROVAL_PROMPT, AGY_MENU_STATUS, RULE, SGR, agy_approval_candidate, command_matches,
                              dsh_approval_candidate, dsh_current_screen, hermes_approval_locale,
                              join_wrapped_hint, panel_candidate,
                              parse_ask_user_question, parse_cancel_only,
@@ -18,6 +18,9 @@ from question_screen import (AGY_APPROVAL_PROMPT, SGR, agy_approval_candidate, c
                              same_question, valid_choice)
 
 MAX_BYTES = 65536
+# An Antigravity MCP menu names only the tool, so the next call can look exactly
+# like the answered one. After this long, a menu on screen is offered again.
+AGY_MCP_REPEAT_SECONDS = 10
 HEADINGS = ('Allow the ', 'Would you like to run the following command?', 'Read outside the working directories')
 MCP_CHOICES = ['Allow', 'Allow for this session', 'Always allow', 'Cancel']
 READ_CHOICES = ['Yes, and keep allowing any reads outside the working directories',
@@ -73,6 +76,17 @@ HERMES_APPROVAL_TEXT = {
     'ja': ('危険なコマンド', ('今回のみ許可', 'このセッション中は許可', '永続的な許可リストに追加', '拒否')),
 }
 HERMES_PYTHON = re.compile(r'python(?:\d+(?:\.\d+)*)?')
+AGY_MCP_PROMPT = 'Allow calling this tool?'
+AGY_MCP_CONTROLS = '↑/↓ Navigate · tab Amend'
+AGY_MCP_OPTION = re.compile(r'^(> |  )([1-9])\. (.+)$')
+AGY_MCP_LABELS = (
+    'Yes, allow tool call',
+    "Yes, and always allow tool '{}' in this conversation",
+    "Yes, and always allow tool '{}' (Persist to settings.json)",
+    'No, deny tool call',
+    "No, and always deny tool '{}' in this conversation",
+    "No, and always deny tool '{}' (Persist to settings.json)",
+)
 
 
 def _tool_permission(text, harness):
@@ -383,6 +397,51 @@ def parse_hermes_approval(text, harness, command):
                                                dict(id=len(labels), label=labels[-1])])
 
 
+def parse_agy_mcp_approval(text, harness, command):
+    """Antigravity's current MCP menu, offering only the answers for this call.
+
+    All six native rows must agree with the tool named above them, but rows
+    2, 3, 5 and 6 change later calls or settings.json and stay in Terminal.
+    """
+    if (harness != 'agy' or not command_matches(command, harness) or not isinstance(text, str)
+            or len(text.encode('utf-8')) > MAX_BYTES or '\x00' in text or '�' in text):
+        return None
+    rows = [row for row in _rows(text) if row.strip()]
+    # Only the menu at the bottom edge is current; a quoted one has Antigravity's
+    # own editor and footer below it.
+    if (len(rows) < 12 or rows[-2].strip() != AGY_MCP_CONTROLS
+            or not AGY_MENU_STATUS.fullmatch(rows[-1].strip())):
+        return None
+    prompt = next((i for i in range(len(rows) - 9, 2, -1) if rows[i] == AGY_MCP_PROMPT), None)
+    if prompt is None:
+        return None
+    rule = next((i for i in range(prompt - 1, max(0, prompt - 6), -1) if RULE.fullmatch(rows[i])), None)
+    if rule is None or rows[rule - 1] != 'MCP':
+        return None
+    # A narrow pane wraps long names and labels, also inside a word.
+    tool = ''.join(row.strip() for row in rows[rule + 1:prompt])
+    if not re.fullmatch(r'[\w.-]+/[\w.-]+', tool):
+        return None
+    options = []
+    for row in rows[prompt + 1:-2]:
+        if match := AGY_MCP_OPTION.fullmatch(row):
+            options.append([match[1] == '> ', int(match[2]), match[3]])
+        elif options and not row.startswith(' '):
+            options[-1][2] += row
+        else:
+            return None
+    labels = [label.format(tool) for label in AGY_MCP_LABELS]
+    if ([(number, ''.join(label.split())) for _, number, label in options]
+            != [(number, ''.join(label.split())) for number, label in enumerate(labels, 1)]):
+        return None
+    selected = [number for focused, number, _ in options if focused]
+    if len(selected) != 1:
+        return None
+    return dict(kind='mcp', harness='agy', title=AGY_MCP_PROMPT, body=tool, summary=tool,
+                selected=selected[0], default=1,
+                choices=[dict(id=number, label=labels[number - 1]) for number in (1, 4)])
+
+
 def _cancel_only(text, harness, command):
     value = parse_cancel_only(text, harness, command)
     if value:
@@ -393,6 +452,9 @@ def _cancel_only(text, harness, command):
 def parse_screen(text, command, harness=None):
     """Return only complete known menus. Never fill missing text from a template."""
     harness = harness or (command if command in ('codex', 'claude') else None)
+    # Checked first: unwrapped MCP rows also look like the command menu below.
+    if approval := parse_agy_mcp_approval(text, harness, command):
+        return approval
     # Antigravity's history records completed steps, not the pending
     # execution request. Never interpret this screen as a numbered question.
     if harness == 'agy' and isinstance(text, str) and agy_approval_candidate(text):
@@ -542,7 +604,7 @@ class ApprovalCoordinator:
             snapshot = await self.bridge.approval_capture_locked(pane, styled=True)
         else:
             snapshot = await self.bridge.approval_capture_locked(pane)
-            if harness in ('codex', 'dsh', 'agy', 'claude') and panel_candidate(snapshot['text']):
+            if harness in ('codex', 'dsh', 'claude') and panel_candidate(snapshot['text']):
                 snapshot = await self.bridge.approval_capture_locked(pane, styled=True)
         if (harness == 'claude' and snapshot['command'] in SHELLS
                 and parse_permission_screen(snapshot['text'], harness, harness)):
@@ -605,6 +667,11 @@ class ApprovalCoordinator:
                          message='Approval needs terminal review — ' + message, choices=[])
 
     async def _view(self, pane, owner, snapshot):
+        previous = self.answered.get(pane)
+        if previous and time.monotonic() >= previous[1].get('repeat_after', float('inf')):
+            del self.answered[pane]
+            if self.screens.get(pane) is previous[1]:
+                del self.screens[pane]
         row = self.screens.get(pane)
         parsed = self._parse(snapshot)
         failed = None
@@ -933,6 +1000,8 @@ class ApprovalCoordinator:
         if row is not None and row['used']:
             row['result'] = result
             parsed = row.get('parsed')
+            if result['state'] == 'sent' and parsed['kind'] == 'mcp' and parsed.get('harness') == 'agy':
+                row['repeat_after'] = time.monotonic() + AGY_MCP_REPEAT_SECONDS
             content = self._content(parsed)
             self.answered[pane] = (content, row)
         if len(self.receipts) >= 512:
