@@ -5006,14 +5006,19 @@ function restoreTerminalAfterReader({terminalPaneId},panel){
   const pane=panes.get(terminalPaneId);if(!pane)return;
   const buffer=pane.term.buffer.active;
   const canFollow=()=>!pane._readerScrolled&&pane._followStick!==false;
-  if(!canFollow()||buffer.viewportY!==buffer.baseY)return;
+  if(!canFollow()||buffer.viewportY!==buffer.baseY||hostSnapshotPending(pane.host))return;
+  const gestureEpoch=pane._readerGestureEpoch;
+  const snapshotEpoch=paneSnapshotEpoch(pane.host);
   // The buffer can be at the bottom while the outer host still has the old
   // scroll offset. Closing Reader need not resize the tmux grid (FOLLOW), so
   // wait for the revealed layout and xterm's viewport refresh before pinning both.
   requestAnimationFrame(()=>requestAnimationFrame(()=>{
     if(panes.get(terminalPaneId)!==pane||!panel.isConnected||!panel.hidden||
        !pane.host.classList.contains('on')||!pane.host.clientHeight||
-       !canFollow()||hostSnapshotPending(pane.host))return;
+       pane._readerGestureEpoch!==gestureEpoch||pane._readerScrolled||
+       hostSnapshotPending(pane.host)||paneSnapshotEpoch(pane.host)!==snapshotEpoch)return;
+    // A layout-induced host scroll may have cleared _followStick while the
+    // Reader was closing. Only a new reading gesture cancels the saved intent.
     jumpPaneToBottom(terminalPaneId,{focus:false});
   }));
 }
@@ -5266,6 +5271,7 @@ function isReaderScrollKey(event){
 }
 function markReaderScroll(pane,{assume=false}={}){
   if(!pane)return;
+  pane._readerGestureEpoch=(pane._readerGestureEpoch||0)+1;
   if(assume)pane._readerScrolled=true;
   requestAnimationFrame(()=>{
     if(!pane.host.isConnected)return;
