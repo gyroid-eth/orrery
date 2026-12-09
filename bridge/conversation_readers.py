@@ -563,16 +563,27 @@ class Reader:
             for raw in data.splitlines()[:64]:
                 item=parse(raw)
                 if self.provider=='dsh':header=item;break
-                if item.get('type') in {'user','assistant'}:
+                # A compacted Claude file copies large file snapshots ahead of
+                # its first message; `derived-from` names the file before them.
+                if item.get('type') in {'user','assistant'} or (
+                        self.provider=='claude' and item.get('type')=='derived-from' and 'sessionId' in item):
                     header=item;break
             if header is None:raise HistoryUnavailable('history_pending')
             if self.provider=='claude':
                 if header.get('sessionId')!=self.sid:raise HistoryUnavailable('history_changed')
+                # Previews resolve relative paths from the first message's cwd.
+                if header.get('type')=='derived-from':header=self.first_claude_message()
             else:
                 if header.get('type')!='session' or header.get('version')!=4:raise HistoryUnavailable('history_format_unsupported')
                 if header.get('id')!=self.sid:raise HistoryUnavailable('history_changed')
                 self.data_start=(data.find(b'\n')+1,0,0)
         self.cwd=header.get('cwd')
+
+    def first_claude_message(self):
+        for raw in os.pread(self.fileno(),MAX_SCAN,0).split(b'\n'):
+            item=parse(raw)
+            if item.get('type') in {'user','assistant'} and item.get('sessionId')==self.sid:return item
+        return {}
 
     def open_db(self):
         # SQLite ro supports committed WAL. immutable=1 would hide WAL records.
