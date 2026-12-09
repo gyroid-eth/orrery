@@ -25,7 +25,7 @@ ORRERY cockpit は、左の roster、中央の terminal、右の ORRERY Mail rai
 | agent を新しく起動したい | `+ NEW AGENT` で engine、directory、task を指定 | [NEW AGENT](#new-agent) |
 | 動いている agent の reasoning effort を途中で変えたい | 左 roster や Mini Graph の詳細カード（スマホは Reader 見出しタップ）の **Effort** スライダーをドラッグして離す | [Effort を途中で変える](#effort-を途中で変える) |
 | agent 間の会話を読みたい | 右 mail rail の card を開く。二者間を追う場合は Planetarium（TELEMETRY）の NETWORK edge をクリック | [ORRERY Mail](#orrery-mail)・[TELEMETRY](#telemetry) |
-| spawn の親子関係と最近の通信を見たい | mini-orrery を見る。ORRERY Mail 見出し右上の `...` から系譜図の `Lineage` またはネットワーク図の `Planetarium` を開く | [Mini-orrery](#mini-orrery)・[Planetarium](#planetarium) |
+| spawn の親子関係と最近の通信を見たい | mini-orrery を見る。ORRERY Mail 見出し右上の `...` の `Full screen` で今の表示を全画面に、`Telemetry` でネットワーク図の Planetarium を開く | [Mini-orrery](#mini-orrery)・[Planetarium](#planetarium) |
 | TELEMETRY で見つけた agent の terminal を開きたい | TELEMETRY で agent を選び `OPEN IN COCKPIT` | [TELEMETRY から cockpit で開く](#telemetry-から-cockpit-で開く) |
 | Windows で使う | shortcut は `Alt`、窓は Windows Terminal で開く | [Windows（WSL2）での違い](#windowswsl2での違い) |
 | 終了した agent を復活させたい | TELEMETRY で gone / retired agent を選び `RESUME` | [TELEMETRY](#telemetry) |
@@ -69,9 +69,9 @@ ORRERY cockpit は、左の roster、中央の terminal、右の ORRERY Mail rai
 | 独立の窓の書きかけの下書きが、窓を閉じると cockpit に戻る | 戻ったときの表示なし | [独立の窓](#独立の窓) |
 | roster の検索の件数 `N/M` と、0 件のときの `Clear` | 検索したときだけ出る | [Roster](#roster) |
 | `?session=` deep link と開発用 `?ws=` override | UI 入口なし | [Jump palette と shortcut](#jump-palette-と-shortcut) |
-| mini-orrery node の hover で identity / role / model、click で mail filter と terminal jump | node に text label なし | [Mini-orrery](#mini-orrery) |
+| mini-orrery node の hover でグラフの直下に詳細カード、click で mail filter と terminal jump | hover するまで出ない | [Mini-orrery](#mini-orrery) |
 | roster や Mini Graph の詳細カードの **Effort** スライダーで、稼働中 agent の reasoning effort を停止せず途中変更 | hover で詳細カードを開くまで表示されない | [Effort を途中で変える](#effort-を途中で変える) |
-| ORRERY Mail 見出し右上の `...`（Graph and mail tools）から Planetarium や Mini Graph 表示設定を開き、`Esc` または外側 click で閉じる | icon のみ（tooltip で操作名を表示） | [Planetarium](#planetarium) |
+| ORRERY Mail 見出し右上の `...`（Graph and mail tools）から全画面・Planetarium・Mini Graph の表示設定を開き、`Esc` または外側 click で閉じる | icon のみ（tooltip で操作名を表示） | [Graph and mail tools](#graph-and-mail-tools)・[Planetarium](#planetarium) |
 | mail card click で本文、`thread` で thread、`Esc` で drawer を閉じる | card / drawer を開くまで詳細なし | [ORRERY Mail](#orrery-mail) |
 | roster tile / mini-orrery node / terminal の focus に合わせて mail rail の filter が切り替わる | filter chip の選択が変わるだけ | [ORRERY Mail](#orrery-mail) |
 | NEW AGENT の scientist 選択後、🎲 で未使用 adjective を再抽選 | icon と tooltip のみ | [NEW AGENT](#new-agent) |
@@ -520,31 +520,75 @@ filesystem browser は hidden directory を除外し、最大200件を返しま�
 
 [詳細カードと再起動の GIF](inspect-mini-graph.md)
 
-mini-orrery は live agent の spawn forest と、直近90秒の mail edge / comet を表示します。
+mini-orrery（Mini graph）は、右の pane の上に、稼働中の agent と最近の Mail を小さな図で表示します。表示（View）は 3 種類あり、どれも同じ View の全画面（**...** の **Full screen**）と同じ描き方です。
 
-- node click で agent / session へ jump
-- node hover で identity、role、model を表示
+| View | 見えるもの |
+| --- | --- |
+| **Lineage** | 親を上、子を下に置いた系図。兄弟を詰めて、木を大きく描きます（親と子の間隔は全画面と同じ）。別のコンピューターで起動した子も同じ木に入ります |
+| **Focus** | 開いている agent と、親子と Mail の線で **Network depth**（1〜3 hop）以内につながる agent |
+| **Planetarium** | ORRERY Telemetry の network 図と同じ描き方で、Focus と同じ範囲の agent |
+
+- node click で agent / session へ jump（別のコンピューターの agent は REMOTE で開きます）
+- node hover（またはキーボードの focus）で、グラフの直下に詳細カードを表示（[Mini Graph で agent の詳細を見る](inspect-mini-graph.md)）
 - spawn edge で親子関係を表示
-- mail edge で最近の通信を表示
-- ORRERY Mail 見出し右上の **...**（Graph and mail tools）から **Mini graph** 設定を開き、**View**（**Lineage** / **Focus** / **Planetarium**）や **Network depth**（1〜3 hop）・**Mail links** を切り替えます。右ペインに拡大したグラフにも同じ選択が反映されます。
+- Focus と Planetarium では mail edge で最近の通信を表示
 
-色は lineage に使い、稼働状態は motion で表します。node の右上の `?` は質問への回答待ち、`!` は承認待ちです。重要度 high / urgent の Mail の comet は大きく描きます。
+### Graph and mail tools（...）
+
+ORRERY Mail 見出し右上の **...**（Graph and mail tools）には次の項目があります。`Esc` または外側の click で閉じます。
+
+| 項目 | 内容 |
+| --- | --- |
+| **Full screen** | 今の View を全画面で開きます（[Planetarium](#planetarium)） |
+| **Expand in Mail pane** | Mail の pane の中でグラフを広げる／元に戻す |
+| **Mini graph** | Mini graph を表示する／隠す |
+| **Graph settings** | 今の View の設定を開きます（下の表） |
+| **Zoom in** / **Zoom out** | グラフを拡大・縮小 |
+| **Mini graph view** | **Lineage**・**Focus**・**Planetarium** から選びます |
+| **Order** | Mail の一覧を時刻順にするか、宛先ごとにまとめるか |
+| **Filter** | Mail を agent、または 2 体の組で絞り込み |
+| **Telemetry** | ORRERY Telemetry の NETWORK と REPLAY を全画面で開きます（[Planetarium](#planetarium)） |
+
+**Graph settings** の内容は View によって変わります。設定はこの browser に保存され、再読み込みの後も残ります。**Reset to defaults** で既定に戻せます。
+
+| 設定 | 出る View | 内容 |
+| --- | --- | --- |
+| **View** | すべて | Lineage / Focus / Planetarium |
+| **Network depth** | Focus・Planetarium | 1〜3 hops（既定は 2 hops） |
+| **Mail links** | Focus・Planetarium | **Keep visible**（既定）か **Fade after 90 seconds** |
+| **Working ring speed**・**Working ring opacity**・**Working ring stroke width** | Lineage・Focus | 作業中の輪の速さ（既定 65%、0% で止まる）、濃さ（既定 90%）、線の太さ（既定 1.6 px） |
+| **Maximum halo width**・**Node size**・**Name text size** など線と node の見た目 | Focus | 線の光の幅と濃さ、線の太さと最低の濃さ、node と名前の大きさ、輪の間隔 |
+| **Show role** | すべて | node の下に役割を出すか |
+| network 図の配置 | Planetarium | ORRERY Telemetry の network 図の配置の設定 |
+
+### 色・輪・印の読み方
+
+- **色**: 1 台で使っているときは、親子のまとまりごとに色を分けます。2 台以上のコンピューターをつなぐと、node の輪と背景の色でコンピューターを見分けます。
+- **作業中の輪**: 作業中の agent の周りを輪が回ります。生成が速いほど速く回り、明るく光ります。OS の「視差効果を減らす」などの動きを減らす設定では、輪は回らずに点線で表示します。
+- **印**: node の右上の `?` は質問への回答待ち、`!` は承認待ちです。権限の変更で起こし直している間は、役割の位置に **Restarting…** と出ます。
+- **Mail の到着**: 送り手から宛先へ comet が飛び、宛先の node に波紋と件名が約 2 秒出ます。同じ宛先に続けて届くと、件名の横に `+1` のような数が付きます。表現は Lineage・Focus・Planetarium で同じです。重要度 high / urgent の Mail の comet は大きく描きます。入力欄に文字を打っている間は comet が止まり、打ち終えると続きから動きます。
 
 ## Planetarium
 
-Planetarium は、すべての agent を network 図で見る全画面です。中身は ORRERY Telemetry の NETWORK で、時間の幅で絞り込み、agent を選んで詳細・**Exit**・**Resume**・**Replay** を使えます（[TELEMETRY](#telemetry)）。Mini graph が **Focus** か **Planetarium** 表示のとき、ORRERY Mail 見出し右上の **...**（Graph and mail tools）の **Planetarium** で開きます。
+Planetarium は、すべての agent を network 図で見る全画面です。中身は ORRERY Telemetry の NETWORK で、時間の幅で絞り込み、agent を選んで詳細・**Exit**・**Resume**・**Replay** を使えます（[TELEMETRY](#telemetry)）。ORRERY Mail 見出し右上の **...**（Graph and mail tools）の **Telemetry** で開きます。Mini graph の View にかかわらず開けます。
 
 別のコンピューターの agent の画面を開く（REMOTE）には、左の一覧か Mini graph の node を使います。
 
-Mini graph が **Lineage** 表示のときは、**...** メニューの **Lineage** で系譜図を開きます。
+### Mini graph の全画面
 
-- 親を上、子を下に置き、複数のコンピューターにまたがる親子も一つの木に表示します。
+**...** の **Full screen** は、今の Mini graph の View を全画面で開きます。見出しは View の名前（**Lineage**・**Focus**・**Planetarium**）です。
+
+**Lineage** の全画面は系譜図です。
+
+- 親を上、子を下に置き、複数のコンピューターにまたがる親子も一つの木に表示します。Mini graph の Lineage より兄弟の間を広く取ります。
 - ノードの輪と背景の色でコンピューターを見分けられます。
 - Mail が届くと光が飛びます。Mail の線を表示するには右上の封筒ボタンを押します。
 
+**Focus** と **Planetarium** の全画面は、Mini graph をそのまま大きく表示します。
+
 ![系譜図に並ぶ親子のツリーと、親を持たない独立した agent](images/cockpit_planetarium.png)
 
-系譜図の node をクリックすると、その agent の terminal へ移り、overlay を閉じます。別のコンピューターの agent は REMOTE で開きます。`Esc` または外側の click でも overlay を閉じます。
+全画面の node をクリックすると、その agent の terminal へ移り、全画面を閉じます。別のコンピューターの agent は REMOTE で開きます。`Esc` または外側の click でも閉じます。
 
 ## ORRERY Mail
 
@@ -601,7 +645,7 @@ cockpit は iframe の pause / resume を制御し、dashboard からの jump �
 
 TELEMETRY は、ORRERY Telemetry（repository は orrery-telemetry）の dashboard（既定 `127.0.0.1:8770`）そのものです。cockpit が dashboard を作り直しているわけではありません。
 
-1. ORRERY Mail の **...** メニューで **Planetarium** を選ぶと、cockpit は `/network/?embed=1&view=net` を overlay 内の iframe に読み込む
+1. ORRERY Mail の **...** メニューで **Telemetry** を選ぶと、cockpit は `/network/?embed=1&view=net` を overlay 内の iframe に読み込む
 2. ORRERY backend（`:8791`）が `/network/*` を dashboard の `/` へ、`/api/*`、`/assets/*`、`/portrait` をそのまま dashboard へ中継する。browser から見ると cockpit と同じ origin なので、iframe と cockpit が `postMessage` でやり取りできる
 3. `embed=1` で開かれた dashboard は、terminal を自分で開く代わりに cockpit へ処理を渡す
 
@@ -644,7 +688,7 @@ Settings の先頭にある **Text size** で、Agents、Reader、Terminal、右
 - **Terminal font size** はスライダーを離すと端末に反映します。
 - **Right pane text size** は右の Mail、ミニグラフ、ファイルのプレビューに反映します。
 - 5-way split 以上の auto-shrink: -1.5 px
-- Mini graph の **View**（Lineage / Focus / Planetarium）と **Network depth** は、ORRERY Mail 見出し右上の **...**（Graph and mail tools）内の **Mini graph** 設定から変更でき、同じ設定ファイルへ同期されます。
+- Mini graph の **View**（Lineage / Focus / Planetarium）と **Network depth** は、ORRERY Mail 見出し右上の **...**（Graph and mail tools）の **Mini graph view** か **Graph settings** から変更でき、同じ設定ファイルへ同期されます（[Graph and mail tools](#graph-and-mail-tools)）。
 
 値は browser の `localStorage` に置き、backend の `~/.orrery/prefs.json` と約 4 秒ごとに同期します。Reset が戻すのは Terminal の文字の大きさと auto-shrink だけで、すべての cockpit state を消す操作ではありません。
 

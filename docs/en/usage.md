@@ -25,7 +25,7 @@ Open a short visual guide from the [task index](README.md#choose-a-task) or the 
 | Start a new agent | `+ NEW AGENT`, then choose the engine, directory, and task | [NEW AGENT](#new-agent) |
 | Change a running agent’s reasoning effort mid-session | Drag and release the **Effort** slider in the roster or Mini Graph detail card (or tap the Reader header on a phone) | [Change reasoning effort while running](#change-reasoning-effort-while-running) |
 | Read the conversation between agents | Open a card in the right mail rail. To follow two agents, click an edge in the Planetarium (TELEMETRY) NETWORK | [ORRERY Mail](#orrery-mail) · [TELEMETRY](#telemetry) |
-| See the spawn parent–child relationships and recent traffic | Look at the mini-orrery. In the ORRERY Mail `...` menu, open `Lineage` for the family tree or `Planetarium` for network traffic | [Mini-orrery](#mini-orrery) · [Planetarium](#planetarium) |
+| See the spawn parent–child relationships and recent traffic | Look at the mini-orrery. In the ORRERY Mail `...` menu, use `Full screen` to enlarge the current view, or `Telemetry` to open the Planetarium network | [Mini-orrery](#mini-orrery) · [Planetarium](#planetarium) |
 | Open the terminal of an agent you found in TELEMETRY | Select the agent in TELEMETRY and press `OPEN IN COCKPIT` | [Open in cockpit from TELEMETRY](#open-in-cockpit-from-telemetry) |
 | Use it on Windows | Shortcuts use `Alt`; windows open in Windows Terminal | [Differences on Windows (WSL2)](#differences-on-windows-wsl2) |
 | Bring back an agent that has ended | Select a gone / retired agent in TELEMETRY and press `RESUME` | [TELEMETRY](#telemetry) |
@@ -69,9 +69,9 @@ The following are available in the implementation, but have no permanent on-scre
 | An unsent draft in a standalone window returns to the cockpit when the window is closed | Nothing is shown when it returns | [Standalone window](#standalone-window) |
 | The roster search count `N/M`, and `Clear` when there are 0 matches | Appears only while searching | [Roster](#roster) |
 | The `?session=` deep link and the development-only `?ws=` override | No UI entry point | [Jump palette and shortcuts](#jump-palette-and-shortcuts) |
-| Hover a mini-orrery node for identity / role / model; click for the mail filter and terminal jump | Nodes have no text label | [Mini-orrery](#mini-orrery) |
+| Hover a mini-orrery node for its detail card below the graph; click for the mail filter and terminal jump | Nothing appears until you hover | [Mini-orrery](#mini-orrery) |
 | Drag the **Effort** slider in the roster or Mini Graph detail card to adjust a running agent’s reasoning effort without restarting | Not visible until you hover to open the detail card | [Change reasoning effort while running](#change-reasoning-effort-while-running) |
-| Open `...` (Graph and mail tools) in the ORRERY Mail heading for Planetarium and Mini Graph settings; close with `Esc` or a click outside | Icon-only controls (tooltips show labels) | [Planetarium](#planetarium) |
+| Open `...` (Graph and mail tools) in the ORRERY Mail heading for full screen, Planetarium and Mini Graph settings; close with `Esc` or a click outside | Icon-only controls (tooltips show labels) | [Graph and mail tools](#graph-and-mail-tools-)・[Planetarium](#planetarium) |
 | Click a mail card for the body, `thread` for the thread, `Esc` to close the drawer | No details until you open a card / the drawer | [ORRERY Mail](#orrery-mail) |
 | The mail rail filter follows the focus of a roster tile / mini-orrery node / terminal | Only the selected filter chip changes | [ORRERY Mail](#orrery-mail) |
 | After choosing a scientist in NEW AGENT, re-roll an unused adjective with 🎲 | Only the icon and a tooltip | [NEW AGENT](#new-agent) |
@@ -518,31 +518,75 @@ The filesystem browser excludes hidden directories and returns up to 200 entries
 
 [See agent details and a restart](inspect-mini-graph.md)
 
-The mini-orrery shows the spawn forest of live agents and the mail edges / comets of the last 90 seconds.
+The mini-orrery (Mini graph) sits at the top of the right pane and shows live agents and recent Mail as a small map. It has three views. Each view is drawn the same way as its full screen (**Full screen** in the **...** menu).
 
-- Click a node to jump to the agent / session
-- Hover a node to show identity, role, and model
+| View | What it shows |
+| --- | --- |
+| **Lineage** | A family tree with parents above their children. Siblings are packed so the tree can be drawn larger (parent–child spacing stays the same as in full screen). Children started on another computer join the same tree |
+| **Focus** | The agent you have open, and the agents within **Network depth** (1–3 hops) of it through parent–child and Mail links |
+| **Planetarium** | The same agents as Focus, drawn like the ORRERY Telemetry network |
+
+- Click a node to jump to the agent / session (an agent on another computer opens in REMOTE)
+- Hover a node (or move keyboard focus to it) to show its detail card below the graph ([Inspect an agent in Mini Graph](inspect-mini-graph.md))
 - Spawn edges show parent–child relationships
-- Mail edges show recent traffic
-- Open **Mini graph** settings from **...** (Graph and mail tools) in the ORRERY Mail heading to switch **View** (**Lineage** / **Focus** / **Planetarium**), **Network depth** (1–3 hops), and **Mail links**. The expanded graph uses the same selection.
+- In Focus and Planetarium, Mail edges show recent traffic
 
-Color is used for lineage, and running state is expressed by motion. A `?` at the top right of a node means waiting for an answer to a question, and `!` means waiting for approval. Comets for Mail of importance high / urgent are drawn larger.
+### Graph and mail tools (...)
+
+**...** (Graph and mail tools) in the ORRERY Mail heading holds these items. Close it with `Esc` or a click outside.
+
+| Item | What it does |
+| --- | --- |
+| **Full screen** | Opens the current view full screen ([Planetarium](#planetarium)) |
+| **Expand in Mail pane** | Expands the graph within the Mail pane, or returns it to its size |
+| **Mini graph** | Shows or hides the Mini graph |
+| **Graph settings** | Opens the settings for the current view (table below) |
+| **Zoom in** / **Zoom out** | Zooms the graph |
+| **Mini graph view** | Chooses **Lineage**, **Focus** or **Planetarium** |
+| **Order** | Lists Mail in time order or grouped by recipient |
+| **Filter** | Filters Mail by agent or by a pair of agents |
+| **Telemetry** | Opens the ORRERY Telemetry NETWORK and REPLAY full screen ([Planetarium](#planetarium)) |
+
+**Graph settings** depends on the view. Settings are saved in this browser and survive a reload. **Reset to defaults** restores the defaults.
+
+| Setting | Views | What it changes |
+| --- | --- | --- |
+| **View** | All | Lineage / Focus / Planetarium |
+| **Network depth** | Focus, Planetarium | 1–3 hops (2 hops by default) |
+| **Mail links** | Focus, Planetarium | **Keep visible** (default) or **Fade after 90 seconds** |
+| **Working ring speed**, **Working ring opacity**, **Working ring stroke width** | Lineage, Focus | Speed of the working ring (65% by default; 0% stops it), its opacity (90% by default) and stroke width (1.6 px by default) |
+| Line and node appearance, such as **Maximum halo width**, **Node size** and **Name text size** | Focus | Halo width and opacity, line width and minimum opacity, node and name size, ring spacing |
+| **Show role** | All | Whether roles appear under nodes |
+| Network layout | Planetarium | The layout settings of the ORRERY Telemetry network |
+
+### Reading colors, rings and marks
+
+- **Color**: On a single computer, each family of agents has its own color. With two or more computers connected, node ring and background colors identify the computer.
+- **Working ring**: A ring turns around an agent that is working. The faster it generates, the faster the ring turns and the brighter it glows. With a reduced-motion setting in the operating system, the ring does not turn and is drawn dashed.
+- **Marks**: A `?` at the top right of a node means waiting for an answer to a question, and `!` means waiting for approval. While a permission change restarts an agent, **Restarting…** replaces its role.
+- **Mail arrival**: A comet flies from the sender to the recipient, and a ripple and the subject appear at the recipient for about 2 seconds. When more Mail arrives for the same recipient, a count such as `+1` follows the subject. Lineage, Focus and Planetarium show arrivals the same way. Comets for Mail of importance high / urgent are drawn larger. Comets pause while you type in the composer and continue when you stop.
 
 ## Planetarium
 
-Planetarium is the full-screen network of every agent. It is the ORRERY Telemetry NETWORK: filter by time window, and select agents for details, **Exit**, **Resume** and **Replay** ([TELEMETRY](#telemetry)). Open it from **...** (Graph and mail tools) in the ORRERY Mail heading → **Planetarium**, while the Mini graph is in the **Focus** or **Planetarium** view.
+Planetarium is the full-screen network of every agent. It is the ORRERY Telemetry NETWORK: filter by time window, and select agents for details, **Exit**, **Resume** and **Replay** ([TELEMETRY](#telemetry)). Open it with **Telemetry** in **...** (Graph and mail tools) in the ORRERY Mail heading. It opens from any Mini graph view.
 
 To open an agent on another computer (REMOTE), use the list on the left or its node in the Mini graph.
 
-With **Lineage** selected in the Mini graph, choose **Lineage** from the **...** menu to open the family tree.
+### Mini graph full screen
 
-- Parents appear above their children, including children started on another computer.
+**Full screen** in the **...** menu opens the current Mini graph view full screen. Its heading is the view name (**Lineage**, **Focus** or **Planetarium**).
+
+Full-screen **Lineage** is the family tree.
+
+- Parents appear above their children, including children started on another computer. Siblings get more room than in the Mini graph.
 - Node ring and background colors identify each computer.
 - Mail travels as comets. Select the envelope button at the top right to show Mail lines.
 
+Full-screen **Focus** and **Planetarium** show the Mini graph itself, larger.
+
 ![The lineage map showing a parent–child tree and a separate standalone agent](../images/cockpit_planetarium.png)
 
-Clicking a node in the lineage map moves to that agent's terminal and closes the overlay. An agent on another computer opens in REMOTE. `Esc` or a click outside also closes the overlay.
+Clicking a node in full screen moves to that agent's terminal and closes the full screen. An agent on another computer opens in REMOTE. `Esc` or a click outside also closes it.
 
 ## ORRERY Mail
 
@@ -599,7 +643,7 @@ The cockpit controls the iframe's pause / resume and bridges jumps from the dash
 
 TELEMETRY is the ORRERY Telemetry (the repository is orrery-telemetry) dashboard itself (default `127.0.0.1:8770`). The cockpit does not rebuild the dashboard.
 
-1. When you choose **Planetarium** in the ORRERY Mail **...** menu, the cockpit loads `/network/?embed=1&view=net` into an iframe inside an overlay
+1. When you choose **Telemetry** in the ORRERY Mail **...** menu, the cockpit loads `/network/?embed=1&view=net` into an iframe inside an overlay
 2. The ORRERY backend (`:8791`) relays `/network/*` to the dashboard's `/`, and `/api/*`, `/assets/*`, and `/portrait` to the dashboard as they are. From the browser it is the same origin as the cockpit, so the iframe and the cockpit can talk through `postMessage`
 3. A dashboard opened with `embed=1` hands the work to the cockpit instead of opening terminals itself
 
@@ -642,7 +686,7 @@ Use **Text size** at the top of Settings to adjust Agents, Reader, Terminal, and
 - **Terminal font size** updates the terminal when you release the slider.
 - **Right pane text size** adjusts Mail, the mini graph, and file previews.
 - Auto-shrink for 5-way split and above: -1.5 px
-- Mini graph **View** (Lineage / Focus / Planetarium) and **Network depth** live under **Mini graph** settings inside **...** (Graph and mail tools) in the ORRERY Mail heading and sync to the same preferences file.
+- Mini graph **View** (Lineage / Focus / Planetarium) and **Network depth** change from **Mini graph view** or **Graph settings** in **...** (Graph and mail tools) in the ORRERY Mail heading and sync to the same preferences file ([Graph and mail tools](#graph-and-mail-tools-)).
 
 Values are kept in the browser's `localStorage` and synchronized with the backend's `~/.orrery/prefs.json` about every 4 seconds. Reset restores only the Terminal font and auto-shrink; it is not an operation that clears all cockpit state.
 
