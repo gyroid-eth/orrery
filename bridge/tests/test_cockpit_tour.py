@@ -215,6 +215,8 @@ def test_any_tour_keeps_its_own_steps_key_and_fold():
 
 def prompt(connected=True, pane=True, text='Hello', guarded=False, restarting=False):
     source = (BRIDGE / 'cockpit.html').read_text()
+    send_defaults = '\n'.join(re.search(rf'^(?:const|let) {name}=.*;$', source, re.M).group()
+                              for name in ('NATIVE_QUEUE_PROGRAMS', 'composerSendMode'))
     # sendPrompt fixes its target pane when it starts; take those helpers as they are.
     fn = re.search(r'function captureComposerTarget\([^)]*\)\{.*?(?=\n(?:async )?function sendInterrupt)', source, re.S).group()
     pending_action = re.search(r'function pendingAgentAction\(session\)\{.*?\n\}', source, re.S).group()
@@ -241,7 +243,6 @@ def prompt(connected=True, pane=True, text='Hello', guarded=False, restarting=Fa
                 "const promptFiles={entries:[],clear(){}};"
                 "const promptRecipients={names:[],visibility:'visible',close(){},set(){}};"
                 "const promptCard={refresh(){}};const targetProgram=()=> 'claude';"
-                "let selectedSteerTarget=null,promptSteerPending=false;"
                 "function activeRemoteTab(){return null;}"
                 # The composer's notice elements: sendPrompt reads them on every send.
                 "const noticeEl=()=>({hidden:true,title:'',textContent:'',setAttribute(){},removeAttribute(){}});"
@@ -264,7 +265,7 @@ def prompt(connected=True, pane=True, text='Hello', guarded=False, restarting=Fa
                 "async function fetch(path){"
                 "if(path!=='/telemetry/health')throw Error(path);"
                 "return {json:async()=>({backend:'ok'})};}"
-                + operation_guard + pending_action + fn
+                + send_defaults + '\n' + operation_guard + pending_action + fn
                 + ";Promise.resolve(sendPrompt()).then(()=>console.log(JSON.stringify({events,value:promptInput.value})));")
 
 

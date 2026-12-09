@@ -1059,7 +1059,9 @@ def _frame(fields, lines, pane, *, steer=False, agy_completion=False):
                 draft=''
         # A caret at the beginning of a multiline draft isn't an empty editor.
         # Check the lower edge or a recognized footer before accepting it.
-        codex_queue_hint = glyph in ('›', '»') and any(row.startswith(CODEX_QUEUE_HINT) for row in tail[:2])
+        # Only queue-aware captures look below the status line for the hint.
+        queue_footer = tail[:2] if steer else tail[:1]
+        codex_queue_hint = glyph in ('›', '»') and any(row.startswith(CODEX_QUEUE_HINT) for row in queue_footer)
         footer=tail and (codex_queue_hint or tail[0].startswith(('? for shortcuts','← for agents','⏵','⏸')))
         if glyph in ('›', '»') and tail and not footer:
             footer = (any(CODEX_CONTEXT_FOOTER.fullmatch(part.strip()) for part in tail[0].split('·'))

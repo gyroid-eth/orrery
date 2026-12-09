@@ -140,7 +140,7 @@ vm.runInContext(
   'let liveSample = null, seenLiveText = "", liveRow = null, tableMutating, followPending, pendingAction;\n' +
   'const sending = new Map(), matchedSubmissions = new Set(), observedIds = new Set(), observed = observedIds;\n' +
   section('    const normalizePrompt=', '    const activityEl=') +
-  section('    function renderSubmissions(', '    function viewport(') +
+  section('    function paintQueueAction(', '    function viewport(') +
   section('    async function readOlder(', '    function context(') +
   "function message(text, label) { if (label === 'Read failed') readError = text; }\n" +
   "async function loadPage(direction) {\n" +
