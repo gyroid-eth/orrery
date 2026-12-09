@@ -3087,7 +3087,7 @@ function syncTelemetryParams({wake=false,params=null}={}){
     return;
   }
   if(telemetrySim.nsize!==prevNsize&&core&&typeof core.paint==='function'&&telemetrySim.gEls){
-    core.paint(telemetrySim.gmap,telemetrySim.gEls,telemetrySim.nsize);
+    core.paint(telemetrySim.gmap,telemetrySim.gEls,telemetrySim.nsize,!motionIsReduced());
   }
   telemetrySim.simCool=1;
   telemetrySim.settledFrames=0;
@@ -3099,8 +3099,8 @@ function syncTelemetryParams({wake=false,params=null}={}){
     if(core&&typeof core.paint==='function'&&telemetrySim.gEls){
       core.paint(telemetrySim.gmap,telemetrySim.gEls,telemetrySim.nsize);
     }
-    applyTelemetryViewBox(!telemetrySim.userAdjusted);
     stopTelemetrySim();
+    applyTelemetryViewBox(!telemetrySim.userAdjusted);
   }else{
     scheduleTelemetryTick();
   }
@@ -3916,7 +3916,7 @@ function syncWorkingRingLayer(surface=miniMotion){
   }
 }
 
-function applyTelemetryViewBox(refit=false){
+function applyTelemetryViewBox(refit=false,moving=telemetrySim.rafId!==null,previousK=telemetrySim.view.k){
   const core=window.OrreryNetworkCore;
   if(refit&&core&&typeof core.fit==='function'&&telemetrySim.gmap.size){
     const full=miniViewport.parentElement===planetSvg?.parentElement;
@@ -3943,6 +3943,10 @@ function applyTelemetryViewBox(refit=false){
   miniDefaultZoom=1;
   miniMaxZoom=MINI_MAX_ZOOM;
   miniZoom=Math.max(1,Math.min(miniMaxZoom,safeK/Math.max(0.05,telemetrySim.fitK||1)));
+  if(core?.carryCloudRasters){
+    if(!moving)core.rasterizeClouds(telemetrySim.gEls,safeK);
+    else if(safeK>previousK)core.invalidateCloudRastersForZoom(telemetrySim.gEls,safeK);
+  }
   scheduleArrivalPositions(miniMotion);
   syncWorkingRingLayer();
 }
@@ -3962,7 +3966,7 @@ function zoomTelemetryView(factor,clientX,clientY){
   telemetrySim.view.vx=wx-px/nextK;
   telemetrySim.view.vy=wy-py/nextK;
   telemetrySim.userAdjusted=true;
-  applyTelemetryViewBox(false);
+  applyTelemetryViewBox(false,undefined,oldK);
   document.dispatchEvent(new CustomEvent('oc:mini-zoom',{detail:{zoom:miniZoom}}));
 }
 function clientToTelemetryWorld(clientX,clientY){
@@ -4035,7 +4039,7 @@ function bindTelemetryInteractions(){
       telemetrySim.simCool=1;
       telemetrySim.settledFrames=0;
       const core=window.OrreryNetworkCore;
-      if(core&&telemetrySim.gEls)core.paint(telemetrySim.gmap,telemetrySim.gEls,telemetrySim.nsize);
+      if(core&&telemetrySim.gEls)core.paint(telemetrySim.gmap,telemetrySim.gEls,telemetrySim.nsize,!motionIsReduced());
       scheduleArrivalPositions(miniMotion);
       syncWorkingRingLayer();
       scheduleTelemetryTick();
@@ -4063,7 +4067,11 @@ function bindTelemetryInteractions(){
       telemetrySim.drag=null;
       d.g.fixed=false;
       try{miniSvg.releasePointerCapture?.(event.pointerId);}catch(_){}
-      if(d.moved)scheduleTelemetryTick();
+      if(d.moved){
+        const core=window.OrreryNetworkCore;
+        if(motionIsReduced()&&core?.carryCloudRasters)core.rasterizeClouds(telemetrySim.gEls,telemetrySim.view.k);
+        scheduleTelemetryTick();
+      }
     }
     if(telemetrySim.pan&&telemetrySim.pan.id===event.pointerId){
       telemetrySim.pan=null;
@@ -4139,8 +4147,8 @@ function tickTelemetrySim(){
   }
   const core=window.OrreryNetworkCore;
   const delta=runTelemetryPhysicsStep();
-  core.paint(telemetrySim.gmap,telemetrySim.gEls,telemetrySim.nsize);
-  if(!telemetrySim.userAdjusted&&!telemetrySim.drag)applyTelemetryViewBox(true);
+  core.paint(telemetrySim.gmap,telemetrySim.gEls,telemetrySim.nsize,true);
+  if(!telemetrySim.userAdjusted&&!telemetrySim.drag)applyTelemetryViewBox(true,true);
   else{
     scheduleArrivalPositions(miniMotion);
     syncWorkingRingLayer();
@@ -4149,6 +4157,7 @@ function tickTelemetrySim(){
   telemetrySim.settledFrames=settled?telemetrySim.settledFrames+1:0;
   if(telemetrySim.settledFrames>=4){
     stopTelemetrySim();
+    if(core.carryCloudRasters)core.rasterizeClouds(telemetrySim.gEls,telemetrySim.view.k);
     return;
   }
   telemetrySim.rafId=requestAnimationFrame(tickTelemetrySim);
@@ -4456,6 +4465,7 @@ function renderTelemetryMini({recenter=false}={}){
     ?`Planetarium view for ${subgraph.focusLabel}, ${miniNetworkDepth} hops`
     :'Planetarium physics graph');
   core.createDefs(scratch);
+  const previous=telemetrySim.gEls;
   telemetrySim.gEls=core.buildElements(scratch,nextMap,nextEdges,nextSpawn,{
     widthMultiplier:telemetrySim.lwMul,
     render:renderTelemetryNode,
@@ -4468,6 +4478,7 @@ function renderTelemetryMini({recenter=false}={}){
       }));
     },
   });
+  core.carryCloudRasters?.(previous,telemetrySim.gEls);
   // The kept groups are still mounted where they were. Swap the old layers for
   // the freshly built ones around them; the groups themselves are never moved.
   const keptSet=new Set(keptGroups.values());
@@ -4555,8 +4566,9 @@ function renderTelemetryMini({recenter=false}={}){
     const d=runTelemetryPhysicsStep();
     if(motionIsReduced()&&(d<0.28||telemetrySim.simCool<=0.13))break;
   }
-  core.paint(telemetrySim.gmap,telemetrySim.gEls,telemetrySim.nsize);
-  applyTelemetryViewBox(!telemetrySim.userAdjusted);
+  const moving=!motionIsReduced()&&(telemetrySim.rafId!==null||topologyChanged||telemetrySim.simCool>0.13);
+  core.paint(telemetrySim.gmap,telemetrySim.gEls,telemetrySim.nsize,moving);
+  applyTelemetryViewBox(!telemetrySim.userAdjusted,moving);
   if(motionIsReduced()){
     stopTelemetrySim();
   }else if(topologyChanged||telemetrySim.simCool>0.13){
@@ -6092,7 +6104,11 @@ new ResizeObserver(()=>{
 }).observe(miniViewport);
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden)stopTelemetrySim();
-  else if(miniMode==='telemetry'&&telemetrySim.mounted&&telemetrySim.simCool>0.13)scheduleTelemetryTick();
+  else if(miniMode==='telemetry'&&telemetrySim.mounted){
+    const core=window.OrreryNetworkCore;
+    if(telemetrySim.simCool>0.13&&!motionIsReduced())scheduleTelemetryTick();
+    else if(core?.carryCloudRasters)core.rasterizeClouds(telemetrySim.gEls,telemetrySim.view.k);
+  }
   syncMailHistory();
 });
 seedRecentMail();
