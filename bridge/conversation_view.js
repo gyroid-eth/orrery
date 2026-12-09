@@ -1646,17 +1646,15 @@
         if(fresh&&!unchangedSnapshot){
           const previous=events;
           const currentRows=rawRows(),existing=new Map(currentRows.map(row=>[row.dataset.eventId,row]));
-          const next=new Map(),ordered=[];let bytes=0,changed=false;
+          const next=new Map(),ordered=[];let bytes=0;
           for(const event of snapshot){
             if(next.has(event.id))continue;
             next.set(event.id,event);bytes+=byteSize(event);
             const prior=previous.get(event.id);
             const same=prior===event||JSON.stringify(prior)===JSON.stringify(event);
-            if(prior&&!same)changed=true;
             if(!previousRecord(event))added++;
             ordered.push(same&&existing.get(event.id)||drawRecorded(event));
           }
-          if(changed||[...previous.keys()].some(id=>!next.has(id)))preview?.close();
           // Stage new records first. Older elements stay connected so their
           // selection, focus and in-progress preview loads survive a poll.
           const keep=new Set(ordered);
