@@ -232,13 +232,25 @@
       if(selected)reference(selected.event,selected.text,'text',()=>root.getSelection()?.removeAllRanges());
     });
     let linkPress=null;
-    listen(panel,'pointerdown',event=>{linkPress={x:event.clientX,y:event.clientY,selected:!root.getSelection()?.isCollapsed};});
+    listen(panel,'pointerdown',event=>{
+      const link=event.target.closest('a'),selection=root.getSelection();
+      const selected=!selection?.isCollapsed;
+      const range=link&&selected&&selection?.rangeCount===1?selection.getRangeAt(0).cloneRange():null;
+      linkPress={x:event.clientX,y:event.clientY,link,selected,range};
+    });
     function activateLink(event){
       if(event.type==='auxclick'&&event.button!==1)return;
       const link=event.target.closest('a');if(!link||!panel.contains(link))return;
       clearTimeout(jumpTimer);event.stopPropagation();
-      const selected=!root.getSelection()?.isCollapsed;
-      if(event.detail>1||selected||event.detail>0&&(linkPress?.selected||linkPress&&Math.hypot(event.clientX-linkPress.x,event.clientY-linkPress.y)>5)){
+      const selection=root.getSelection(),selected=!selection?.isCollapsed;
+      const pointer=event.detail>0,dragged=pointer&&linkPress&&Math.hypot(event.clientX-linkPress.x,event.clientY-linkPress.y)>5;
+      const current=selected&&selection?.rangeCount===1?selection.getRangeAt(0):null;
+      const previous=linkPress?.range;
+      // WebKit may keep the old selection on a stationary click over a link.
+      const retained=event.detail===1&&linkPress?.link===link&&!event.shiftKey&&previous&&
+        (!selected||current&&current.compareBoundaryPoints(Range.START_TO_START,previous)===0&&
+          current.compareBoundaryPoints(Range.END_TO_END,previous)===0);
+      if(event.detail>1||dragged||(!retained&&(selected||pointer&&linkPress?.selected))){
         event.preventDefault();return;
       }
       // Mail links retain the browser's native handling. HTTP links use the

@@ -25,6 +25,49 @@ def candidates(text, document=False):
     return json.loads(result)
 
 
+def test_reader_link_click_with_existing_selection_and_new_selection_drag():
+    source = (Path(__file__).resolve().parents[1] / 'conversation_view.js').read_text()
+    handler = 'let linkPress=null;' + source.split('let linkPress=null;', 1)[1].split('    const toolbar=', 1)[0]
+    result = json.loads(run(r'''
+      let selection=null;
+      const Range={START_TO_START:0,END_TO_END:1};
+      function boundaries(start,end){
+        return {start,end,cloneRange(){return boundaries(this.start,this.end);},
+          compareBoundaryPoints(which,other){return which===0?this.start-other.start:this.end-other.end;}};
+      }
+      const root={getSelection:()=>({isCollapsed:!selection,rangeCount:selection?1:0,getRangeAt:()=>selection})};
+      const panel={contains:()=>true},eventsEl={contains:()=>false},opened=[],handlers={};
+      const listen=(_,type,fn)=>handlers[type]=fn;
+      const preview={open:ref=>opened.push(ref.path)};
+      const source={revealPath:async path=>opened.push(path)};
+      const openExternalUrl=url=>opened.push(url);
+      const jumpTimer=null;
+    ''' + handler + r'''
+      function gesture(target,before,after,distance,shiftKey=false){
+        const link={dataset:{localPath:target.startsWith('/')?target:null},protocol:'https:',href:target,
+          closest(selector){return selector==='a'?this:null;}};
+        const event={target:link,type:'click',clientX:50,clientY:60,detail:1,button:0,shiftKey,
+          preventDefault(){},stopPropagation(){}};
+        selection=before;
+        handlers.pointerdown(event);
+        selection=after;
+        handlers.click({...event,clientX:event.clientX+distance});
+      }
+      const targets=['/fixture/queue-steer.html','/fixture/plot.png','/fixture/notes.md','https://example.test/'];
+      for(const target of targets){
+        gesture(target,boundaries(1,8),boundaries(1,8),0);
+        gesture(target,boundaries(1,8),null,0);
+        gesture(target,boundaries(1,8),boundaries(1,8),14);
+        gesture(target,null,boundaries(1,8),14);
+        gesture(target,boundaries(1,8),boundaries(1,9),0);
+        gesture(target,boundaries(1,8),boundaries(1,8),0,true);
+      }
+      console.log(JSON.stringify(opened));
+    '''))
+    assert result == [target for target in (
+        '/fixture/queue-steer.html', '/fixture/plot.png', '/fixture/notes.md', 'https://example.test/') for _ in range(2)]
+
+
 @pytest.mark.parametrize('document', [False, True])
 @pytest.mark.parametrize('suffix', list('。、，．！？「」『』（）【】〈〉《》') + ['.', ',', ';', ':', '!', '?', ')', ']'])
 def test_path_boundaries_and_japanese_prose(suffix, document):
