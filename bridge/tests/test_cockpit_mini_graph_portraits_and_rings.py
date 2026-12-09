@@ -399,3 +399,106 @@ def test_remote_kept_portrait_survives_a_peer_refresh(tmp_path, monkeypatch):
         assert after["haloStroke"] == "none", after
         assert after["hitStroke"] == "none", after
 
+
+
+@pytest.mark.skipif(not CHROMIUM, reason="set ORRERY_CHROME or install chromium")
+def test_telemetry_physics_ring_centers_match_native_ctm(tmp_path, monkeypatch):
+    from aiohttp import web
+
+    async def portrait(_request):
+        return web.Response(body=_tiny_png((80, 175, 225, 255)), content_type="image/png")
+
+    agents = [
+        {"name": name, "running": True, "act_state": "work", "provider": "openai"}
+        for name in ("FixtureDirect", "FixtureNested")
+    ]
+    thread, server = _start_cockpit_servers(
+        tmp_path,
+        monkeypatch,
+        local_agents_fn=lambda: agents,
+        peer_snapshot_fn=lambda: (200, {"configured": False, "agents": [], "machines": []}),
+        network_core_js=NETWORK_CORE_JS,
+        network_node_js=NETWORK_NODE_JS,
+        network_graph_css=SHARED_GRAPH_CSS,
+        local_portrait_fn=portrait,
+    )
+    with contextlib.ExitStack() as stack:
+        stack.callback(_stop_cockpit_servers, thread, server)
+        profile = stack.enter_context(tempfile.TemporaryDirectory(prefix="orrery-ring-ctm-"))
+        cdp = stack.enter_context(_launch_chromium(profile))
+        cdp.call("Emulation.setFocusEmulationEnabled", enabled=True)
+        cdp.call("Page.addScriptToEvaluateOnNewDocument",
+                 source="localStorage.setItem('oc-mini-view', 'telemetry');")
+        cdp.call("Page.navigate", url=f"http://127.0.0.1:{server['backend_port']}/cockpit.html")
+        deadline = time.monotonic() + 12
+        while time.monotonic() < deadline:
+            if cdp.eval("""
+                document.querySelectorAll('#orrery .motion-ring[data-composited-motion]').length === 2
+                && !OrreryRail.telemetryState().running
+            """):
+                break
+            time.sleep(.05)
+        else:
+            pytest.fail("The two telemetry rings did not start and settle")
+
+        result = cdp.eval("""(async () => {
+          const svg = document.getElementById('orrery');
+          const [direct, nested] = svg.querySelectorAll('.motion-ring[data-composited-motion]');
+          const anchors = [...document.querySelectorAll('.telemetry-ring-anchor')];
+          const outerNodes = [direct.parentNode, nested.parentNode];
+          const inner = document.createElementNS(svg.namespaceURI, 'g');
+          inner.setAttribute('transform', 'translate(6 -3) rotate(25) scale(1.2)');
+          outerNodes[1].appendChild(inner).appendChild(nested);
+          const rings = [direct, nested];
+          rings.forEach((ring, i) => {
+            ring.setAttribute('cx', i + 1.25);
+            ring.setAttribute('cy', i - 2.5);
+          });
+          const parents = rings.map(ring => ring.parentNode);
+          const native = parents.map(parent => parent.getCTM.bind(parent));
+          const reads = [0, 0], results = [];
+          parents.forEach((parent, i) => parent.getCTM = () => { reads[i]++; return native[i](); });
+
+          const core = OrreryNetworkCore;
+          const originalPaint = core.paint;
+          const originalFit = core.fit;
+          const originalStep = core.step;
+          let steps = 0;
+          core.step = () => 3;
+          core.paint = (...args) => {
+            originalPaint(...args);
+            steps++;
+            outerNodes.forEach((el, i) => {
+              el.setAttribute('transform', `translate(${20 + steps * 5 + i * 90} ${30 - steps * 2}) scale(${1.1 + steps / 10})`);
+            });
+          };
+          core.fit = () => ({k: 1 + steps / 5, vx: -steps * 4, vy: steps * 3});
+          try {
+            OrreryRail.setTelemetryParams({L: 140});
+            const scroll = svg.parentElement;
+            for (let frame = 0; frame < 2; frame++) {
+              await new Promise(resolve => requestAnimationFrame(resolve));
+              results.push(rings.map((ring, i) => {
+                const matrix = native[i]();
+                const point = new DOMPoint(+ring.getAttribute('cx'), +ring.getAttribute('cy')).matrixTransform(matrix);
+                const placed = new DOMMatrix(anchors[i].style.transform);
+                return {
+                  expected: [point.x - scroll.scrollLeft, point.y - scroll.scrollTop, Math.hypot(matrix.a, matrix.b)],
+                  actual: [placed.e, placed.f, placed.a],
+                };
+              }));
+            }
+            return {results, reads, steps};
+          } finally {
+            core.paint = originalPaint;
+            core.fit = originalFit;
+            core.step = originalStep;
+          }
+        })()""")
+        assert result["steps"] >= 2
+        assert result["reads"][0] == 0
+        assert result["reads"][1] >= 2
+        for frame in result["results"]:
+            for placement in frame:
+                # The browser rounds the serialized CSS transform.
+                assert placement["actual"] == pytest.approx(placement["expected"], abs=1e-3)
