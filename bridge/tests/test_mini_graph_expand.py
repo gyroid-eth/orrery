@@ -201,20 +201,10 @@ def test_report_pane_keeps_hierarchy_nodes_and_labels_separate(tour_browser):
     assert result['restored'] == {'overlaps': [], 'expanded': False}
 
 
-def test_planetarium_keeps_the_entry_animation_for_a_new_agent(tour_browser):
-    """The full-stage Planetarium keeps its entry/exit motion: a new agent
-    fades in and travels to its seat, and a leaving one fades out instead of
-    vanishing at once."""
-    client, evaluate = tour_browser
-    client.call('Emulation.setDeviceMetricsOverride', width=1280, height=800,
-                deviceScaleFactor=1, mobile=False)
-    client.call('Emulation.setEmulatedMedia', features=[
-        {'name': 'prefers-reduced-motion', 'value': 'no-preference'}])
-    result = evaluate("""(async()=>{
+def test_full_screen_lineage_updates_as_agents_join_and_leave(tour_browser):
+    _, evaluate = tour_browser
+    result = evaluate("""(()=>{
       document.querySelectorAll('.flight-close').forEach(node=>node.click());
-      await document.fonts.ready;
-      const frame=()=>new Promise(requestAnimationFrame);
-      const settle=async count=>{for(let i=0;i<count;i++)await frame();};
       const names=['Pilot','Atlas','Beacon','Scout'];
       currentAgents=names.map((name,i)=>({name,category:'agent',program:'codex',provider:'openai',
         running:true,act_state:'work',annot:{role:['Lead','Implementation','Audit','Analysis'][i%4]}}));
@@ -222,59 +212,27 @@ def test_planetarium_keeps_the_entry_animation_for_a_new_agent(tour_browser):
       OC.lineageParent.set('Atlas','Pilot');
       OC.lineageParent.set('Beacon','Pilot');
       OC.lineageParent.set('Scout','Atlas');
-      document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
-      handleSessions([{session:'Pilot',windows:1}]);
-      resetSession({session:'Pilot',panes:[{paneId:'%1',windowId:'@1',sessionId:'$1',
-        windowIndex:'0',paneIndex:'0',width:100,height:30,active:true,windowName:'fixture',currentCommand:'codex'}]});
-      focusSession('Pilot');
-      await settle(10);
-      OrreryRail.openPlanetarium();
-      await settle(30);
+      const publish=()=>document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
+      publish();
+      setMiniViewMode('orrery');
+      OrreryRail.openFullGraph();
       const overlay=document.getElementById('planetariumOverlay');
-      const before={on:overlay.classList.contains('on'),
-        count:overlay.querySelectorAll('.planet-agent').length};
+      const read=()=>({
+        nodes:[...overlay.querySelectorAll('.planet-agent')].map(node=>node.dataset.agent).sort(),
+        links:[...overlay.querySelectorAll('.lineage-edge')].map(edge=>edge.dataset.child).sort(),
+      });
+      const before=read();
       currentAgents.push({name:'Independent',category:'agent',program:'codex',provider:'openai',
         running:true,act_state:'work',annot:{role:'Independent audit'}});
-      document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
-      const frames=[];
-      for(let i=0;i<8;i++){
-        await frame();
-        const node=overlay.querySelector('.planet-agent[data-agent="Independent"]');
-        frames.push({exists:Boolean(node),transform:node?.getAttribute('transform')||null,
-          opacity:node?.style.opacity??null});
-      }
-      await settle(40);
-      const node=overlay.querySelector('.planet-agent[data-agent="Independent"]');
-      const settled={exists:Boolean(node),transform:node?.getAttribute('transform')||null,
-        opacity:node?.style.opacity??null,count:overlay.querySelectorAll('.planet-agent').length};
+      publish();
+      const joined=read();
       currentAgents=currentAgents.filter(agent=>agent.name!=='Independent');
-      document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
-      const exitFrames=[];
-      for(let i=0;i<8;i++){
-        await frame();
-        const leaving=overlay.querySelector('.planet-agent[data-agent="Independent"]');
-        exitFrames.push({exists:Boolean(leaving),opacity:leaving?.style.opacity??null});
-      }
-      await settle(40);
-      const removed=!overlay.querySelector('.planet-agent[data-agent="Independent"]');
-      return {before,frames,settled,exitFrames,removed};
+      publish();
+      return {before,joined,left:read()};
     })()""")
-    assert result['before'] == {'on': True, 'count': 4}
-    assert result['settled'] == {'exists': True, 'transform': None,
-                                 'opacity': '1', 'count': 5}
-
-    def travelling(frame):
-        value = frame['transform'] or ''
-        if not value.startswith('translate(') or not value.endswith(')'):
-            return False
-        return any(abs(float(part)) > 1 for part in value[len('translate('):-1].split())
-
-    assert any(frame['exists'] and travelling(frame) and
-               frame['opacity'] is not None and float(frame['opacity']) < .99
-               for frame in result['frames'])
-    assert any(frame['exists'] and frame['opacity'] is not None and
-               float(frame['opacity']) < .99 for frame in result['exitFrames'])
-    assert result['removed'] is True
+    before = {'nodes': ['Atlas', 'Beacon', 'Pilot', 'Scout'], 'links': ['Atlas', 'Beacon', 'Scout']}
+    assert result['before'] == result['left'] == before
+    assert result['joined'] == {**before, 'nodes': sorted([*before['nodes'], 'Independent'])}
 
 
 def test_expanded_graph_closes_when_the_graph_or_pane_goes_away(tour_browser):

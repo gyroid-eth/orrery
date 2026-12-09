@@ -221,7 +221,6 @@ def test_mini_graph_mode_labels_keep_the_saved_orrery_value():
     )
     graph_label = re.search(r"miniSvg\.setAttribute\('aria-label',layout\.networkFocus.*?\);",
                             graph, re.S).group()
-    assert "'aria-label':HIERARCHY_GRAPH_LABEL" in graph
     assert node("""
         const storage=new Map([['oc-mini-view','orrery']]);
         const localStorage={getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)};

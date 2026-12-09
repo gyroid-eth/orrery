@@ -58,6 +58,7 @@ def test_resolved_party_wins_and_unknown_parents_draw_nothing():
       agent('Lead','w',''),
       // Telemetry's resolved party decides which same-named agent it was.
       agent('Child','m','Lead',{name:'Lead',machine_id:'w'}),
+      agent('Offscreen','m','Lead',{name:'Lead',machine_id:'gone'}),
       agent('Elsewhere','m','Lead@nowhere'),
       agent('Gone','m','Missing@wsl'),
       agent('Loop','m','Back'),
@@ -89,11 +90,12 @@ def test_layout_keeps_agents_apart_and_wraps_many_families():
     assert data["width"] <= 1600
 
 
-def test_browser_lineage_screen_across_machines(browser_harness):
+@pytest.fixture
+def lineage_screen(browser_harness):
     cdp, base_url = browser_harness
     cdp.call("Emulation.setDeviceMetricsOverride", width=1280, height=820, deviceScaleFactor=1, mobile=False)
     _navigate_and_ready(cdp, f"{base_url}/cockpit.html")
-    result = cdp.eval(
+    cdp.eval(
         """(async () => {
           const frame = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
           // The static test server has no Telemetry: keep the cockpit's own
@@ -117,7 +119,7 @@ def test_browser_lineage_screen_across_machines(browser_harness):
             { name: 'Check', running: true, provider: 'anthropic', program: 'claude-code',
               parent_agent: 'Port@wsl', parent_state: 'child' },
           ];
-          window.OrreryPeerFixture.setLiveSnapshot({
+          const snapshot = {
             synthetic: false,
             machines: [machine('inst-mac', 'Mac', true, '#f2b65a'), machine('inst-wsl', 'WSL', false, '#68b6d6')],
             agents: [
@@ -127,15 +129,23 @@ def test_browser_lineage_screen_across_machines(browser_harness):
                 parent_party: { name: 'Lead', machine_id: 'inst-mac' } }),
             ],
             messages: [],
-          });
+          };
+          window.lineageTest = { live, snapshot, agent, frame };
+          window.OrreryPeerFixture.setLiveSnapshot(snapshot);
           window.OrreryPeerFixture.setEnabled(true);
           document.dispatchEvent(new CustomEvent('oc:mini-view', { detail: { mode: 'orrery', depth: 2 } }));
           document.dispatchEvent(new CustomEvent('oc:agents', { detail: { agents: live } }));
-          document.dispatchEvent(new CustomEvent('oc:mail', { detail: { messages: [
-            { id: 1, sender: 'Lead', recipients: ['Check'], subject: 'Status', ts: Date.now() / 1000 },
-          ] } }));
           window.OrreryRail.openPlanetarium();
           await frame();
+        })()"""
+    )
+    yield cdp
+    cdp.eval("window.OrreryRail.closePlanetarium(); window.OrreryPeerFixture.setEnabled(false)")
+
+
+def test_browser_lineage_screen_across_machines(lineage_screen):
+    result = lineage_screen.eval(
+        """(() => {
           const screen = document.getElementById('planetariumOverlay');
           const toggle = screen.querySelector('.lineage-mail-toggle');
           const read = () => ({
@@ -149,14 +159,12 @@ def test_browser_lineage_screen_across_machines(browser_harness):
             mail: screen.querySelectorAll('.lineage-mail-layer .orrery-mail-edge').length,
           });
           const first = read();
-          const buttons = [...screen.querySelectorAll('.planetarium-head button')].map(b => b.title);
           const name = [toggle.title, toggle.getAttribute('aria-label'), toggle.textContent.trim()];
+          document.dispatchEvent(new CustomEvent('oc:mail', { detail: { messages: [
+            { id: 1, sender: 'Lead', recipients: ['Check'], subject: 'Status', ts: Date.now() / 1000 },
+          ] } }));
           toggle.click();
-          await frame();
-          const mailOn = read().mail;
-          window.OrreryRail.closePlanetarium();
-          window.OrreryPeerFixture.setEnabled(false);
-          return { first, name, mailOn, buttons };
+          return { first, name, mailOn: read().mail };
         })()"""
     )
     assert result["first"] == {
@@ -169,4 +177,114 @@ def test_browser_lineage_screen_across_machines(browser_harness):
     }
     assert result["name"] == ["Show Mail lines", "Show Mail lines", ""]
     assert result["mailOn"] == 1
-    assert result["buttons"] == ["Show Mail lines"]
+
+
+def test_browser_lineage_uses_local_agent_parent_resolution(lineage_screen):
+    links = lineage_screen.eval(
+        """(() => {
+          const { live, snapshot, agent } = window.lineageTest;
+          const localPort = agent('inst-mac', '4', 'Port', true, {});
+          snapshot.machines[1].mail_instance_id = 'mail-wsl';
+          const check = snapshot.agents.find(a => a.name === 'Check');
+          check.parent_party = { name: 'Port', machine_id: 'inst-mac' };
+          const lead = snapshot.agents.find(a => a.name === 'Lead');
+          lead.parent_party = { name: 'Port', machine_id: 'inst-mac' };
+          snapshot.agents.push(localPort);
+          window.OrreryPeerFixture.setLiveSnapshot(snapshot);
+          document.dispatchEvent(new CustomEvent('oc:agents', { detail: { agents: [
+            { ...live[0], parent_state: 'top', parent_agent: 'Port', parent_party: lead.parent_party },
+            { ...live[1], parent_agent: 'Port', parent_party: { name: 'Port', machine_id: 'mail-wsl' } },
+            localPort,
+          ] } }));
+          return [...document.querySelectorAll('#planetariumOverlay .lineage-edge')]
+            .map(e => `${e.dataset.parent}>${e.dataset.child}:${e.dataset.crossMachine}`).sort();
+        })()"""
+    )
+    assert links == ["Lead>Port:1", "Port>Check:1"]
+
+
+def test_browser_lineage_keeps_focus_during_activity_and_mail_updates(lineage_screen):
+    result = lineage_screen.eval(
+        """(() => {
+          const { live, snapshot } = window.lineageTest;
+          const node = () => document.querySelector('#planetariumOverlay [data-agent="Check"]');
+          // The context tooltip still rounds to the same percentage on the next poll.
+          document.dispatchEvent(new CustomEvent('oc:agents', { detail: { agents: live.map(a => ({
+            ...a, last_activity: Date.now(), ctx_used: 30, ctx_window: 1000,
+          })) } }));
+          const focused = node();
+          focused.focus();
+          document.dispatchEvent(new CustomEvent('oc:agents', { detail: { agents: live.map(a => ({
+            ...a, last_activity: Date.now() + 1, ctx_used: 31, ctx_window: 1000,
+          })) } }));
+          const activity = node() === focused && document.activeElement === focused;
+          document.dispatchEvent(new CustomEvent('oc:mail', { detail: { messages: [
+            { id: 2, sender: 'Lead', recipients: ['Check'], subject: 'Update', ts: Date.now() / 1000 },
+          ] } }));
+          const localMail = node() === focused && document.activeElement === focused;
+          snapshot.messages.push({
+            id: 'peer-update', shareable: true, delivery_state: 'delivered',
+            sender_party: snapshot.agents[2], recipients: [snapshot.agents[1]],
+          });
+          window.OrreryPeerFixture.setLiveSnapshot(snapshot);
+          const peerMail = node() === focused && document.activeElement === focused;
+          return { activity, localMail, peerMail, tooltip: node().querySelector('title').textContent };
+        })()"""
+    )
+    assert result["activity"] and result["localMail"] and result["peerMail"]
+    assert "ctx 3%" in result["tooltip"]
+
+
+def test_browser_lineage_close_button_supports_keyboard_and_click(lineage_screen):
+    cdp = lineage_screen
+    cdp.eval("window.OrreryRail.closePlanetarium(); document.getElementById('gooAnchor').focus();"
+             "window.OrreryRail.openPlanetarium(); window.lineageTest.frame()")
+    button = '#planetariumOverlay button[aria-label="Close Lineage"]'
+    markup = cdp.eval(f"document.querySelector({json.dumps(button)})?.innerHTML")
+    assert markup == cdp.eval("OrreryIcons.markup('close')")
+    cdp.call("Input.dispatchKeyEvent", type="keyDown", key="Tab", code="Tab", modifiers=8, windowsVirtualKeyCode=9)
+    cdp.call("Input.dispatchKeyEvent", type="keyUp", key="Tab", code="Tab", modifiers=8, windowsVirtualKeyCode=9)
+    assert cdp.eval("document.activeElement.matches('.lineage-mail-toggle')")
+    cdp.call("Input.dispatchKeyEvent", type="keyDown", key="Tab", code="Tab", windowsVirtualKeyCode=9)
+    cdp.call("Input.dispatchKeyEvent", type="keyUp", key="Tab", code="Tab", windowsVirtualKeyCode=9)
+    assert cdp.eval(f"document.activeElement.matches({json.dumps(button)})")
+    cdp.call("Input.dispatchKeyEvent", type="keyDown", key="Enter", code="Enter", text="\r", windowsVirtualKeyCode=13)
+    cdp.call("Input.dispatchKeyEvent", type="keyUp", key="Enter", code="Enter", windowsVirtualKeyCode=13)
+    assert cdp.eval("!OrreryRail.planetariumOpen() && document.activeElement.id === 'gooAnchor'")
+    cdp.call("Emulation.setDeviceMetricsOverride", width=390, height=820, deviceScaleFactor=1, mobile=True)
+    cdp.eval("OrreryRail.openPlanetarium(); window.lineageTest.frame()")
+    point = cdp.eval(f"""(() => {{
+      const rect = document.querySelector({json.dumps(button)}).getBoundingClientRect();
+      return {{ x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) }};
+    }})()""")
+    cdp.call("Input.dispatchTouchEvent", type="touchStart", touchPoints=[point])
+    cdp.call("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
+    cdp.eval("window.lineageTest.frame()")
+    assert cdp.eval("!OrreryRail.planetariumOpen()")
+
+
+@pytest.mark.parametrize("existing_peer", [True, False])
+def test_browser_lineage_animates_first_delivery_to_new_agent(lineage_screen, existing_peer):
+    if not existing_peer:
+        lineage_screen.eval("""(() => {
+          const { snapshot } = window.lineageTest;
+          OrreryPeerFixture.setLiveSnapshot({
+            ...snapshot, machines: snapshot.machines.filter(m => m.isLocal),
+            agents: snapshot.agents.filter(a => a.isLocal),
+          });
+        })()""")
+    flights = lineage_screen.eval(
+        """(() => {
+          const { snapshot, agent } = window.lineageTest;
+          const newcomer = agent('inst-wsl', '4', 'Newcomer', false, {});
+          snapshot.agents.push(newcomer);
+          snapshot.messages.push({
+            id: 'first-delivery', subject: 'New arrival', shareable: true, delivery_state: 'delivered',
+            sender_party: snapshot.agents[0], recipients: [newcomer],
+          });
+          OrreryPeerFixture.setLiveSnapshot(snapshot);
+          return [...document.querySelectorAll('#planetariumOverlay .orrery-comet-label')]
+            .map(label => label.textContent);
+        })()"""
+    )
+    assert flights == ["New arrival"]

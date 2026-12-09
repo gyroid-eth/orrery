@@ -16,19 +16,25 @@ const LONE_TOP=64,LONE_HEAD=48;
 
 const lower=value=>String(value||'').toLowerCase();
 
-/* agents: [{key,name,machine}]. machines: [{id,labels:[...]}].
-   partyOf(agent) is Telemetry's resolved {name,machine_id}; addressOf(agent) is
-   the recorded parent_agent, "Name" or "Name@machine". Returns child -> parent.
+/* agents: [{key,name,machine}]. machines: [{id,aliases:[...],labels:[...]}].
+   Telemetry's parent state and resolved party take precedence over a recorded
+   "Name" or "Name@machine" address. Returns child -> parent.
    A parent that is not on screen, and any link closing a cycle, is left out. */
-function resolveParents(agents,machines,{partyOf=()=>null,addressOf=()=>''}={}){
+function resolveParents(agents,machines,{stateOf=()=>'',partyOf=()=>null,addressOf=()=>''}={}){
   const find=(name,machine)=>agents.find(other=>
     other.machine===machine&&lower(other.name)===lower(name));
+  const machineIds=new Map();
+  for(const {id,aliases=[]} of machines||[]){
+    for(const key of [id,...aliases])if(key)machineIds.set(key,id);
+  }
   const parents=new Map();
   for(const agent of agents){
+    if(stateOf(agent)==='top')continue;
     let found=null;
     const party=partyOf(agent);
-    if(party&&party.name){
-      found=find(party.name,party.machine_id);
+    if(party?.name&&party.machine_id){
+      const id=machineIds.get(party.machine_id)||party.machine_id;
+      found=agents.find(other=>other.machine===id&&other.name===party.name);
     }else{
       const address=String(addressOf(agent)||'').trim();
       const at=address.indexOf('@');

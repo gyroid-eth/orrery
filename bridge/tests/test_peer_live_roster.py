@@ -30,8 +30,6 @@ def test_backend_and_view_wiring():
     html, view = COCKPIT.read_text(encoding="utf-8"), ORRERY.read_text(encoding="utf-8")
     assert "fetch('/telemetry/peer-snapshot'" in html and "startPoll(pollPeerSnapshot,5000)" in html
     assert "const isLiveRemote=isRemote&&agent.synthetic===false;" in view and "filterPeerGraphByDepth(snapshot,focusKey,miniNetworkDepth,fixture)" in view
-    planet_block = view.split("function renderPeerPlanetarium()", 1)[1].split("function ", 1)[0]
-    assert "filterPeerGraphByDepth" not in planet_block
 
 
 def test_fixture_live_snapshot_swap_dedup_and_clear_fallback():

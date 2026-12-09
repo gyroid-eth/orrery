@@ -846,19 +846,19 @@ def test_browser_live_local_agents_persist_in_this_machine_cloud_with_remote_pee
           document.dispatchEvent(new CustomEvent('oc:mini-view', { detail: { mode: 'orrery', depth: 2, mailLinks: 'all' } }));
           await new Promise(requestAnimationFrame);
           const onHierarchy = collectDesktop();
-          document.dispatchEvent(new CustomEvent('oc:mini-view', { detail: { mode: 'network', depth: 2, mailLinks: 'all' } }));
-          await new Promise(requestAnimationFrame);
 
-          // Open Planetarium and verify live local agents are preserved there too.
-          window.OrreryRail.openPlanetarium();
+          // Open Lineage full-screen and verify live local agents are preserved there too.
+          window.OrreryRail.openFullGraph();
           await new Promise(requestAnimationFrame);
-          const planetSvg = document.querySelector('#planetariumOverlay .planetarium-svg');
+          const screen = document.getElementById('planetariumOverlay');
           const planetState = {
-            clouds: [...planetSvg.querySelectorAll('.peer-cloud')].map(el => el.dataset.machineName),
-            localNodes: [...planetSvg.querySelectorAll('.peer-agent[data-remote="0"]')].map(el => el.dataset.agent).sort(),
-            localEdges: planetSvg.querySelectorAll('.peer-mail-edge-group[data-local-edge="1"]').length,
+            machines: [...screen.querySelectorAll('.lineage-legend > span')].map(el => el.textContent),
+            localNodes: [...screen.querySelectorAll('.peer-agent[data-remote="0"]')].map(el => el.dataset.agent).sort(),
+            localLinks: screen.querySelectorAll('.lineage-edge[data-cross-machine="0"]').length,
           };
           window.OrreryRail.closePlanetarium();
+          document.dispatchEvent(new CustomEvent('oc:mini-view', { detail: { mode: 'network', depth: 2, mailLinks: 'all' } }));
+          await new Promise(requestAnimationFrame);
 
           // Verify node click behavior: local node dispatches oc:filter-agent (no party) & never opens remote-only flow;
           // remote node dispatches oc:peer-open-mail and never calls jumpToAgent.
@@ -898,9 +898,9 @@ def test_browser_live_local_agents_persist_in_this_machine_cloud_with_remote_pee
         assert len(view["crossEdges"]) == 3
         assert view["minNodeClusterGap"] >= 14.0
 
-    assert set(result["planetState"]["clouds"]) == {"This machine", "Workstation", "Cluster"}
+    assert set(result["planetState"]["machines"]) == {"This machine", "Workstation", "Cluster"}
     assert result["planetState"]["localNodes"] == ["CoordinatorAlpha", "WorkerBeta"]
-    assert result["planetState"]["localEdges"] == 1
+    assert result["planetState"]["localLinks"] == 1
     assert any(c == {"type": "filter", "agent": "CoordinatorAlpha", "hasParty": False} for c in result["clickLog"])
     assert any(c["type"] == "focus" and c["isRemote"] is True and str(c["name"]).startswith("Atlas@") for c in result["clickLog"])
 
@@ -1368,7 +1368,7 @@ def test_browser_soft_hull_zero_dashes_solid_rings_containment_and_light_theme(b
             )
             matrix_results.append(res)
 
-        # Also check Planetarium + alternate styles keep remote rings solid and OFF has zero clouds
+        # Check Lineage and alternate Mini Graph styles keep remote rings solid.
         cdp.call("Emulation.setDeviceMetricsOverride", width=1280, height=820, deviceScaleFactor=1, mobile=False)
         extra = cdp.eval(
             """(async () => {
@@ -1385,8 +1385,7 @@ def test_browser_soft_hull_zero_dashes_solid_rings_containment_and_light_theme(b
                 return (attr !== '' && attr !== 'none') || (comp && comp !== 'none' && comp !== '0px');
               };
               const planetDashed = {
-                clouds: [...pSvg.querySelectorAll('.peer-cloud *')].filter(hasDash).length,
-                labels: [...pSvg.querySelectorAll('.peer-cloud-label *')].filter(hasDash).length,
+                clouds: [...pSvg.querySelectorAll('.lineage-cloud *')].filter(hasDash).length,
                 rings: [...pSvg.querySelectorAll('.peer-agent .peer-agent-ring')].filter(hasDash).length,
               };
               window.OrreryRail.closePlanetarium();
@@ -1443,7 +1442,7 @@ def test_browser_soft_hull_zero_dashes_solid_rings_containment_and_light_theme(b
     light_ws = next(c for c in by_label["desktop-light"]["cloudInfo"] if c["name"] == "Workstation")
     assert light_ws["veilStop0Opacity"] > dark_ws["veilStop0Opacity"]
 
-    assert extra["planetDashed"] == {"clouds": 0, "labels": 0, "rings": 0}
+    assert extra["planetDashed"] == {"clouds": 0, "rings": 0}
     assert extra["altRingDashed"] == {"orbit-ring": 0, "tinted-band": 0, "dashed-contour": 0}
     assert extra["offClouds"] == 0
 
