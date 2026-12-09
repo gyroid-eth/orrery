@@ -633,6 +633,13 @@ Values are kept in the browser's `localStorage` and synchronized with the backen
 
 The color scheme (Dark / Light / System) is also under **Settings → Appearance** ([Color theme (light mode)](#color-theme-light-mode)).
 
+Settings also has these sections:
+
+- **Browser**: choose the browser for My Browser (Chrome, Brave, or Edge) and the ego lite profiles ([Computer use](computer-use.md#new-agent)).
+- **Protected folders**: check, add, and remove the folders that need reservations. Changes apply from the next tool call, without restarting agents ([File reservations](file-reservations.md)).
+- **Context rotation dry run** under **Orrery**: Off by default. For a managed child whose context use passes the threshold (80% by default, 70–95%), it shows a handoff snapshot. It only shows the snapshot; the child is not replaced ([details](DESIGN_context_rotation.md)).
+- **Connections**: write, as JSON, the effort levels each Local or OpenCode Go model accepts. Models that are not listed get no effort and show no slider.
+
 ## Color theme (light mode)
 
 In Settings, under `Appearance` › `Color theme`, you can choose `Dark` (default), `Light`, or `System`. Light is a scheme with dark text on a warm, paper-like ground. You can use them as needed: Dark in a dark room, Light in a bright room or for long stretches of reading and writing.

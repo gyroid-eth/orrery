@@ -635,6 +635,13 @@ Settings の先頭にある **Text size** で、Agents、Reader、Terminal、右
 
 配色（Dark / Light / System）も Settings の **Appearance** にあります（[配色テーマ（light mode）](#配色テーマlight-mode)）。
 
+ほかに次の区画があります。
+
+- **Browser**: My Browser に使うブラウザー（Chrome・Brave・Edge）と、ego lite の profile を選びます（[Computer use](computer-use.md#new-agent)）。
+- **Protected folders**: 予約が要るフォルダーを確かめ、足し、外します。次のツール呼び出しから効き、agent の再起動は要りません（[ファイル予約](file-reservations.md)）。
+- **Orrery** の **Context rotation dry run**: 既定は Off です。会話の使用率が閾値（既定 80%、70〜95%）を超えた管理下の子について、引継ぎのスナップショットを見せます。見せるだけで、子は交代しません（[詳しい条件](DESIGN_context_rotation.md)）。
+- **Connections**: Local と OpenCode Go の model ごとに、選べる effort を JSON で書きます。書いていない model には effort を送らず、slider も出ません。
+
 ## 配色テーマ（light mode）
 
 Settings の `Appearance` › `Color theme` で、`Dark`（既定）・`Light`・`System` を選べます。Light は、紙のような暖かい地の色に、濃い文字を載せた配色です。暗い部屋では Dark、明るい部屋や長時間の読み書きでは Light、というように使い分けられます。
