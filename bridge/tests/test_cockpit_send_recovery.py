@@ -11,10 +11,12 @@ import pytest
 BRIDGE = Path(__file__).resolve().parents[1]
 
 
-def functions(*names):
+def functions(*names, constants=()):
     page = (BRIDGE / 'cockpit.html').read_text()
-    return '\n'.join(re.search(rf'^(?:async )?function {name}\([^\n]*\).*?^\}}',
-                               page, re.M | re.S).group() for name in names)
+    declarations = [re.search(rf'^const {name}=.*;$', page, re.M).group() for name in constants]
+    bodies = [re.search(rf'^(?:async )?function {name}\([^\n]*\).*?^\}}',
+                        page, re.M | re.S).group() for name in names]
+    return '\n'.join(declarations + bodies)
 
 
 def run_node(source):
@@ -161,7 +163,8 @@ def test_attachment_loss_retries_queue_only(steer):
 ])
 def test_remote_send_keeps_the_draft_unless_the_peer_accepted_it(status, state):
     """HTTP 200 is not enough: only the receiver's accepted state is a send."""
-    run_node(functions('relayRemotePrompt', 'sendRemoteTabPrompt') + f"""
+    run_node(functions('nativeQueueText', 'remoteQueueRequest', 'relayRemotePrompt', 'sendRemoteTabPrompt',
+                       constants=('NATIVE_QUEUE_PROGRAMS',)) + f"""
     const status={status},state={json.dumps(state)};
     """ + r"""
     const none=()=>{}, receipts=[], toasts=[], unconfirmed=[], refusals=[];
@@ -243,7 +246,8 @@ def test_remote_interrupt_uses_the_peer_outcome(status, state, notice):
 
 @pytest.mark.parametrize('remote_state', ['disconnected', 'unknown', 'refused', 'drafted'])
 def test_live_send_keeps_unconfirmed_remote_draft_and_delivers_to_local_agent(remote_state):
-    run_node(functions('sendLivePrompt', 'finishLiveSend', 'relayRemoteBatch', 'relayRemotePrompt')
+    run_node(functions('nativeQueueText', 'remoteQueueRequest', 'sendLivePrompt', 'finishLiveSend',
+                       'relayRemoteBatch', 'relayRemotePrompt', constants=('NATIVE_QUEUE_PROGRAMS',))
              + f"\nconst remoteState={json.dumps(remote_state)};\n" + r"""
     const none=()=>{}, tab={key:'Alpha@host-b',name:'Alpha',machine:'host-b',agent:{name:'Alpha'}};
     const promptInput={value:'Draft',readOnly:false};
@@ -289,11 +293,14 @@ def check_send_receipt(status, *, late_reader_mount=False, recipient_edits=None,
                            page, re.M | re.S).group()
     scenario = json.dumps(dict(status=status, lateReaderMount=late_reader_mount, recipientEdits=recipient_edits,
                                attachmentLoss=attachment_loss, steer=steer))
-    run_node(functions('trackPrompt', 'clearSentDraft', 'sameSteerTarget', 'sendPreparedPrompt')
+    run_node(functions('nativeQueueText', 'trackPrompt', 'clearSentDraft', 'sameSteerTarget',
+                       'sendPreparedPrompt', constants=('NATIVE_QUEUE_PROGRAMS',))
              + f"\nconst {{status,lateReaderMount,recipientEdits,attachmentLoss,steer}}={scenario};\n" + r"""
     const none=()=>{}, flags=new Set(), events=[], clip={}, socket={}, keepAddressees=none;
     const target={session:'Fixture',paneId:'%1',pane:{meta:{sessionId:'$1'}},tmuxSessionId:'$1',
       incarnation:'old',socket};
+    const composerSendMode='one-shot';
+    let addressedSend=null,selectedSteerTarget=null;
     let promptAttemptSequence=0,promptSubmissionSequence=0,promptDraftRevision=0,promptBusy=false;
     let promptRecipientRevision=0,promptRecipientPins=new Map(),promptSteerPending=false;
     const bar={classList:{add:key=>flags.add(key),remove:key=>flags.delete(key)}};
