@@ -14290,9 +14290,9 @@ function renderSpawnTools(){
   spawnBrowserUse.setAttribute('aria-checked',String(spawnBrowserMode==='personal'));
 }
 function spawnToolOptions(){
-  const efficient=supportsEfficientFileIo(spawnCatalog)&&efficientFileIo.checked;
-  const fileIo=efficient?{efficient_file_io:true}:{};
-  if(spawnTools.hidden||spawnCatalog?.runtime_mode==='fresh')return efficient?{tools:fileIo}:{};
+  const fileIoSupported=supportsEfficientFileIo(spawnCatalog);
+  const fileIo=fileIoSupported?{efficient_file_io:efficientFileIo.checked}:{};
+  if(spawnTools.hidden||spawnCatalog?.runtime_mode==='fresh')return fileIoSupported?{tools:fileIo}:{};
   const harness=SpawnPicker.harnessKey(selHarness);
   const native=harness==='dsh'||harness==='hermes';
   const computer=!spawnComputerUse.hidden&&spawnComputerUse.getAttribute('aria-checked')==='true';

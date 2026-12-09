@@ -628,8 +628,10 @@ def test_efficient_file_edit_switch_follows_the_catalog_and_launch_payload(tour_
     }
     payloads = [request.get('tools', {}) for request in result['posted']]
     assert len(payloads) == 5
+    assert payloads[0]['efficient_file_io'] is False
     assert payloads[1]['efficient_file_io'] is True
-    assert all('efficient_file_io' not in payloads[i] for i in (0, 2, 3, 4))
+    assert all('efficient_file_io' not in payloads[i] for i in (2, 3))
+    assert payloads[4]['efficient_file_io'] is False
 
 
 def test_gemini_mark_only_appears_when_catalog_offers_antigravity(tour_browser):
