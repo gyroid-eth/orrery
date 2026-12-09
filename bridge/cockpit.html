@@ -11863,6 +11863,15 @@ const PEER_SLUG_RE=/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 function stripPeerSuffix(name){
   return String(name||'').replace(/@[^@\s]+$/,'').trim();
 }
+// The faces in assets/portraits, which serve_portrait matches by a case-blind
+// name ending (portrait_stem; Galilei is Galileo). They are the same on every
+// machine, and the peer relay only has the 64px face, so a remote agent named
+// after one is drawn from here. test_remote_portrait_bundled keeps this in step.
+const BUNDLED_PORTRAIT_ENDINGS=['archimedes','arrhenius','bell','bohr','boltzmann','bose','copernicus','curie','darwin','dirac','edison','einstein','euler','fabre','faraday','fermi','feynman','franklin','galileo','galilei','gauss','goodall','guericke','hooke','hopper','hubble','kepler','koch','lamarr','langmuir','lavoisier','leeuwenhoek','linnaeus','lovelace','maxwell','mendel','mendeleev','newton','noether','ostwald','pascal','pasteur','pauling','planck','ramanujan','somerville','tesla','turing','vesalius','watt','yukawa'];
+function bundledPortraitName(name){
+  const lowered=stripPeerSuffix(name).toLowerCase();
+  return Boolean(lowered)&&BUNDLED_PORTRAIT_ENDINGS.some(ending=>lowered.endsWith(ending));
+}
 function localPortraitUrl(name,options={}){
   const baseName=stripPeerSuffix(name);
   if(!baseName)return '';
@@ -11873,12 +11882,15 @@ function localPortraitUrl(name,options={}){
   if(options?.hi)params.push('hi=1');
   return '/telemetry/portrait?'+params.join('&');
 }
-function remotePortraitUrl(peerSlugOrTab,agentName=''){
+// `options` sizes a bundled face (the roster's 256px one by default); the
+// relay takes only the name.
+function remotePortraitUrl(peerSlugOrTab,agentName='',options={v:4,hi:true}){
   const isObj=peerSlugOrTab&&typeof peerSlugOrTab==='object';
   const rawPeer=isObj?(peerSlugOrTab.machine||peerSlugOrTab.machineSlug||peerSlugOrTab.peerLabel||peerSlugOrTab.peer_label||peerSlugOrTab.slug||peerSlugOrTab.machine_slug||''):peerSlugOrTab;
   const rawName=isObj?(peerSlugOrTab.name||agentName||''):agentName;
   const peerSlug=String(rawPeer||'').trim();
   const baseName=stripPeerSuffix(rawName);
+  if(bundledPortraitName(baseName))return localPortraitUrl(baseName,options);
   if(!baseName||!PEER_SLUG_RE.test(peerSlug))return '';
   return '/telemetry/peer-relay/'+encodeURIComponent(peerSlug)+'/view/portrait?name='+encodeURIComponent(baseName);
 }
@@ -11922,7 +11934,7 @@ function resolvePortraitParty(partyOrName,machineOrOptions=null,maybeOptions=nul
   if(!resolvedMachine&&machineSuffix){
     const tab=remoteTabs.get(rawName);
     if(tab){
-      const relay=remotePortraitUrl(tab.machine,tab.name||baseName);
+      const relay=remotePortraitUrl(tab.machine,tab.name||baseName,opts);
       if(relay)tabRelay=relay;
     }
     resolvedMachine=findMachineInSnapshot(snap,machineSuffix);
@@ -11953,7 +11965,7 @@ function portraitUrlForParty(partyOrName,machineOrOptions=null,maybeOptions=null
   if(!baseName)return '';
   if(tabRelay)return tabRelay;
   if(!isRemote)return localPortraitUrl(baseName,opts);
-  return remotePortraitUrl(rawPeer,baseName);
+  return remotePortraitUrl(rawPeer,baseName,opts);
 }
 function portraitFallbackUrlForParty(partyOrName,machineOrOptions=null,maybeOptions=null){
   const {baseName,isRemote,opts}=resolvePortraitParty(partyOrName,machineOrOptions,maybeOptions);
