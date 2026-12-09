@@ -3578,7 +3578,7 @@ async def conversation_full_read(request, name, query, cursor, limit, polls, sta
         polls.remember(name,current,result,signature,checked,digest,provider=provider,fingerprint=fingerprint)
     for index,event in enumerate(result['events']):
         event=recorded_mail(event);result['events'][index]=event
-    empty=(cursor is not None and query.get('before') is None and not result['events']
+    empty=(cursor is not None and query.get('before') is None and not result['events'] and not result.get('queue_events')
            and not result.get('has_newer'))
     return dict(result,provider=provider),empty
 
