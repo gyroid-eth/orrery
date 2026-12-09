@@ -1498,7 +1498,7 @@ function syncTelemetryPhysicsPanel({forceValues=false}={}){
   resetBtn.addEventListener('click',resetPanelPhysics);
   head.append(title,resetBtn);
   const help=document.createElement('div');help.className='settings-help mini-appearance-help';
-  help.textContent='Tune node spacing and forces for the Telemetry physics graph.';
+  help.textContent='Tune node spacing and forces for the Planetarium physics graph.';
   const list=document.createElement('div');list.className='telemetry-physics-list';
   for(const p of params){
     const paramRow=document.createElement('div');
@@ -1633,12 +1633,12 @@ function installMiniAppearance(){
         <div class="settings-choice-row mini-appearance-choices" role="radiogroup" aria-label="Mini graph view mode">
           <label class="settings-choice"><input id="miniViewOrrery" type="radio" name="miniView" value="orrery">Hierarchy</label>
           <label class="settings-choice"><input id="miniViewNetwork" type="radio" name="miniView" value="network">Focus</label>
-          <label class="settings-choice"><input id="miniViewTelemetry" type="radio" name="miniView" value="telemetry">Telemetry</label>
+          <label class="settings-choice"><input id="miniViewTelemetry" type="radio" name="miniView" value="telemetry">Planetarium</label>
         </div>
       </div>
       <label class="mini-appearance-select-row" for="miniNetworkDepth" data-mini-modes="network,telemetry">
         <span>Network depth</span>
-        <select class="settings-select" id="miniNetworkDepth" aria-label="Telemetry network depth">
+        <select class="settings-select" id="miniNetworkDepth" aria-label="Focus network depth">
           <option value="1">1 hop</option>
           <option value="2" selected>2 hops</option>
           <option value="3">3 hops</option>
@@ -4309,8 +4309,8 @@ function renderTelemetryMini({recenter=false}={}){
   miniSvg.classList.remove('telemetry-network');
   miniSvg.classList.add('telemetry-physics');
   miniSvg.setAttribute('aria-label',subgraph.focusLabel
-    ?`Telemetry view for ${subgraph.focusLabel}, ${miniNetworkDepth} hops`
-    :'Telemetry physics graph');
+    ?`Planetarium view for ${subgraph.focusLabel}, ${miniNetworkDepth} hops`
+    :'Planetarium physics graph');
   core.createDefs(scratch);
   telemetrySim.gEls=core.buildElements(scratch,nextMap,nextEdges,nextSpawn,{
     widthMultiplier:telemetrySim.lwMul,
@@ -4478,7 +4478,7 @@ function renderMini({recenter=false}={}){
   paintMiniZoom();
   miniSvg.classList.toggle('telemetry-network',Boolean(layout.networkFocus));
   miniSvg.setAttribute('aria-label',layout.networkFocus
-    ?`Telemetry network for ${layout.networkFocus}, ${miniNetworkDepth} hops`
+    ?`Focus network for ${layout.networkFocus}, ${miniNetworkDepth} hops`
     :HIERARCHY_GRAPH_LABEL);
   const defs=svgEl('defs');
   miniSvg.appendChild(defs);
@@ -4620,6 +4620,19 @@ function openPlanetarium(){
   planetarium.setAttribute('aria-hidden','false');
   renderPlanetarium();
   requestAnimationFrame(()=>planetSvg.focus());
+}
+/* The graph menu's full-screen item. In the Focus and Planetarium views it is
+   Planetarium, the Telemetry network (cockpit.html openNetwork). In Hierarchy
+   ('orrery') it is Lineage, this file's own map; goo_menu.js names the item. */
+function openFullGraph(){
+  if(miniMode==='orrery'){
+    openPlanetarium();return;
+  }
+  document.dispatchEvent(new CustomEvent('oc:open-telemetry'));
+  // Focus follows into the screen, as it does for the map: the menu's tooltip
+  // would otherwise stay on top. The overlay, not the frame, so Esc still closes.
+  const overlay=document.getElementById('networkOverlay');
+  if(overlay){overlay.tabIndex=-1;requestAnimationFrame(()=>overlay.focus());}
 }
 function closePlanetarium(){
   if(!planetarium||!planetarium.classList.contains('on'))return;
@@ -5563,7 +5576,7 @@ window.addEventListener('keydown',event=>{
    forest" — the lineage view is the thing people actually want back once a
    pane is open, and they could not find their way to it. Expose it so the
    header can offer it by name. */
-window.OrreryRail={openPlanetarium,closePlanetarium,
+window.OrreryRail={openFullGraph,openPlanetarium,closePlanetarium,
   planetariumOpen:()=>Boolean(planetarium&&planetarium.classList.contains('on')),
   setMiniExpanded,
   toggleMiniExpand:()=>setMiniExpanded(!miniExpanded),

@@ -232,7 +232,7 @@ def test_dom_telemetry_steps_tell_the_embedded_page_which_control_to_ring(tour_b
     result = evaluate("""(()=>{
       const full=OrreryFullTour.checklist;document.getElementById('fullTourBtn').click();
       full.state.reset();full.show();full.state.goTo('full-exit');full.show();
-      openNetwork({focus:''});
+      openNetwork();
       const sent=[],frame=document.getElementById('networkFrame').contentWindow;
       frame.postMessage=(message,origin)=>sent.push({...message,origin});
       OrreryFullTour.sendCue(true);

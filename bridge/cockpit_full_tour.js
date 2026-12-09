@@ -8,27 +8,17 @@ const STEPS=Object.freeze([
   {id:'full-shiritori',title:'Delegate a game of shiritori',target:'#promptInput',copy:'Use the workshop prompt below and send it to your parent agent to create one child with the installed delegate skill and play over ORRERY Mail. This step checks off after a fresh parent–child Mail round trip; let all three rounds finish.'},
   {id:'full-split',title:'Work side by side',target:'.col.roster',copy:'Modifier-click your parent and child in the agent list to show both terminals together. Use ⌘click on macOS or Ctrl+click on WSL.'},
   {id:'full-drag',title:'Move a pane',target:'.tabstrip',copy:'Drag a pane tab or split label to move it, or move a floating pane by its header. You can arrange the workspace around your task.'},
-  {id:'full-planetarium',title:'Open Planetarium',target:'#gooAnchor',copy:'Open Planetarium to see who spawned whom. Find the parent and child from your game, then close the view.'},
+  {id:'full-planetarium',title:'Open Planetarium',target:'#gooAnchor',copy:'Open Planetarium from the ⋯ menu (named Lineage in the tree view) to see who spawned whom. Find the parent and child from your game, then close the view.'},
   {id:'full-usage',title:'Read what is left',target:'#usageBtn',copy:'Open Usage left to see the remaining account allowance and when its windows reset, then close it. Stale and unavailable readings are labelled.',manual:'I’ve seen it'},
-  {id:'full-telemetry',title:'Open Telemetry',target:'#networkBtn',copy:'Open Telemetry for the crew’s status and history. Fold or move this checklist when it covers a control.'},
+  {id:'full-telemetry',title:'Reopen Planetarium',target:'#gooAnchor',copy:'Open Planetarium again from the ⋯ menu for the crew’s status and history (in the tree view, switch the View to Focus first). Fold or move this checklist when it covers a control.'},
   {id:'full-exit',title:'Exit from Deck',target:'#networkOverlay',copy:'On Deck, use EXIT on the shiritori child after the game has finished, then confirm. EXIT asks it to finish gracefully; your parent stays available.'},
   {id:'full-edge',title:'Read a Network edge',target:'#networkOverlay',copy:'Switch to Network and click the message count on the edge between your parent and child. Read the game’s Mail thread in the drawer.'},
   {id:'full-select',title:'Select several agents',target:'#networkOverlay',copy:'Turn on Select and click both agents, or drag a rectangle around them. The selection bar shows actions for the selected crew.'},
   {id:'full-replay',title:'Replay the collaboration',target:'#networkOverlay',copy:'Choose Replay to watch the selected agents’ history. Try play, pause or seeking; close Replay when you are done.'},
-  {id:'full-resume',title:'Resume the child',target:'#networkOverlay',copy:'Open the exited child’s details and use RESUME when it is available, or select the child and use RESUME in the selection bar. If RESUME takes you to Cockpit, reopen Telemetry to continue; an already-running agent does not count as a resume.'},
+  {id:'full-resume',title:'Resume the child',target:'#networkOverlay',copy:'Open the exited child’s details and use RESUME when it is available, or select the child and use RESUME in the selection bar. If RESUME takes you to Cockpit, reopen Planetarium to continue; an already-running agent does not count as a resume.'},
   {id:'full-network-settings',title:'Adjust the Network',target:'#networkOverlay',copy:'In Network, close agent details if needed and fold this checklist to reach SETTINGS. Change a slider such as Node size or Link distance and watch the graph update.'},
-  {id:'full-return',title:'Return to your agent',target:'#networkOverlay',copy:'Select a running agent in Telemetry and choose OPEN IN COCKPIT. Its terminal becomes your workspace again.'},
+  {id:'full-return',title:'Return to your agent',target:'#networkOverlay',copy:'Select a running agent in Planetarium and choose OPEN IN COCKPIT. Its terminal becomes your workspace again.'},
 ]);
-/* Settings → Appearance → Telemetry screen: with the screen off, the tour
-   keeps every step that does not need it, and drops the Telemetry-only run. */
-const TELEMETRY_STEP_IDS=Object.freeze(STEPS.filter(step=>
-  step.target==='#networkBtn'||step.target==='#networkOverlay').map(step=>step.id));
-function telemetryScreenEnabled(){
-  try{return root.localStorage.getItem('oc-settings-telemetry')!=='0';}catch(_){return true;}
-}
-function visibleSteps(){
-  return telemetryScreenEnabled()?STEPS:STEPS.filter(step=>!TELEMETRY_STEP_IDS.includes(step.id));
-}
 const SHIRITORI_PROMPT="/delegate Start exactly one child agent, then play Japanese shiritori with it over ORRERY Mail (send_message), three turns each: exactly three round trips.\n\nRead and follow the installed ORRERY delegate skill. Use /delegate to create the child and ORRERY Mail (send_message) for every ready message and game move. Do not use Claude Code's built-in Agent or SendMessage tools. Include these same tool requirements in the child's embedded task. Use an available authenticated CLI: prefer a child from the other provider if available; otherwise use this provider. For a Claude child select Sonnet, never Haiku. Do not use --worktree for a Codex child. Keep the current working directory and existing ORRERY project identity. No native subagent tool, simulated dialogue, recursive delegation, game-output file edits, purchases, or external posting. Temporary task files required by the delegate skill are allowed.\n\nPut the complete rules in the child's embedded task. Its first action must send me ORRERY Mail with subject \"shiritori ready\" and body \"ready\", then wait through the documented Mail mechanism. Use the server-assigned names, not invented identities. If launch or Mail fails, report the exact failure and stop.\n\nRules: use common Japanese words in hiragana. Each word starts with the last hiragana character of the previous word. No repeated words; no word ending in ん. Match the exact ending character, including voicing; avoid small kana and long-vowel marks. Include romaji and a short English meaning so an English-speaking audience can follow.\n\nI am the parent player. My first word is りんご (ringo, apple). Send it to the child as \"shiritori round 1\". The child replies with a valid word; I validate it and send my next word for round 2; then repeat for round 3. This is six words total: parent/child, parent/child, parent/child. The ready message is not a word move. The child waits for actual messages and replies only once per numbered round. Permit one corrected reply if a move is invalid; report a failed game if it remains invalid.\n\nAt the end show a six-row table: round, sender, hiragana, romaji, meaning, and observed Mail ID when available. Check the chain and repetition explicitly. Distinguish actual messages from missing evidence; do not invent IDs. Tell the human which child was created and that cockpit EXIT is the cleanup action after accepting the result. Finish after three round trips, with no new game.";
 // Keep the public Claude prompt unchanged; Codex invokes skills with "$".
 const CODEX_SHIRITORI_PROMPT=SHIRITORI_PROMPT
@@ -87,14 +77,14 @@ function createShiritoriTracker(parent,since,afterId=0){
   };
 }
 
-const API={STEPS,visibleSteps,TELEMETRY_STEP_IDS,SHIRITORI_PROMPT,getShiritoriPrompt,isShiritoriPrompt,TELEMETRY_ACTIONS,telemetryAction,createShiritoriTracker};
+const API={STEPS,SHIRITORI_PROMPT,getShiritoriPrompt,isShiritoriPrompt,TELEMETRY_ACTIONS,telemetryAction,createShiritoriTracker};
 if(typeof module!=='undefined'&&module.exports)module.exports=API;
 root.OrreryFullTour=API;
 if(!root.document)return;
 function mount(){
   const doc=root.document,shared=root.OrreryTour;
   if(!shared||!shared.mountChecklist||doc.documentElement.classList.contains('pane-window'))return;
-  const steps=visibleSteps();
+  const steps=STEPS;
   const tour=shared.mountChecklist({id:'full-tour',title:'Full tour',steps,
     storageKey:'oc-full-tour-v1',autoOpen:false,
     meta:`${steps.length} steps · about ${steps.length<=8?5:10} minutes`,
@@ -172,15 +162,6 @@ function mount(){
     observeMail();
   }
   tour.onChange(changed);changed();
-  doc.addEventListener('oc:telemetry-setting',()=>{
-    const next=visibleSteps();
-    tour.setSteps(next);
-    const nextRow=tour.el.querySelector('[data-step="full-shiritori"]');
-    if(nextRow&&!nextRow.contains(copy))nextRow.append(copy);
-    const meta=tour.el.querySelector('.flight-meta span');
-    if(meta)meta.textContent=`${next.length} steps · about ${next.length<=8?5:10} minutes`;
-    changed();
-  });
   shared.addSettingsEntry('Full tour',()=>{
     if(shared.firstFlight?.state.open)shared.firstFlight.close();
     tour.show();
@@ -269,16 +250,7 @@ function mount(){
   frameEl.addEventListener('load',()=>sendCue(true));
   root.addEventListener('resize',()=>sendCue());
   // The checklist can be dragged over the page without a tour change.
-  let cueTimer=0;
-  function syncCueTimer(){
-    if(telemetryScreenEnabled()){
-      if(!cueTimer)cueTimer=setInterval(()=>sendCue(),1000);
-    }else if(cueTimer){
-      clearInterval(cueTimer);cueTimer=0;
-    }
-  }
-  syncCueTimer();
-  doc.addEventListener('oc:telemetry-setting',syncCueTimer);
+  setInterval(()=>sendCue(),1000);
   API.sendCue=sendCue;
 }
 if(root.document.readyState==='loading')root.document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();

@@ -224,7 +224,7 @@ def save_map(camera, gallery, destination):
         ("#orrery", .08, .15),
         ("#mail", .957, .025),
         (".topstat.crew", .94, 1.92),
-        ("#networkBtn", .91, 1.04),
+        ("#gooAnchor", -.60, .50),
         ("#settingsBtn", .12, 1.04),
         ("#usageBtn", .93, 1.04),
         ("#gooAnchor", .50, .50),
@@ -879,8 +879,8 @@ def save_multi_send(camera, destination, url):
 
 
 def save_telemetry(camera, gallery):
-    header = header_control_frame(camera, gallery, "#networkBtn")
-    camera.click("#networkBtn")
+    header = header_control_frame(camera, gallery, "#gooAnchor")
+    camera.js("openNetwork()")
     camera.wait("networkFrame.contentDocument?.querySelector('#demo-card .go')", timeout=18)
     camera.js("""(async () => {
       const win=networkFrame.contentWindow, doc=networkFrame.contentDocument;

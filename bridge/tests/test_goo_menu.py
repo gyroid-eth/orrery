@@ -47,7 +47,7 @@ def test_one_origin_and_no_old_controls(tour_browser):
         groups:[...document.querySelectorAll('#gooUI .goo-bubble')].map(b=>b.getAttribute('role')),
       };
     })()""")
-    assert result['header'] == ['settingsBtn', 'networkBtn']
+    assert result['header'] == ['settingsBtn']
     assert result['old'] == []
     assert result['tools'] == 0
     assert result['bubbles'] == 9
@@ -219,10 +219,11 @@ def test_gear_opens_when_a_selected_mail_route_hides_the_graph(tour_browser):
 
 def test_planetarium_opens_from_goo_and_marks_the_tour_step(tour_browser):
     _, evaluate = tour_browser
+    evaluate("OC.setMiniView('orrery')")  # Focus and Planetarium views: test_planetarium_network.py
     open_goo(evaluate)
     evaluate("window.__gooTour=[];document.addEventListener('oc:tour-action',"
              "e=>window.__gooTour.push(e.detail.id),{once:true})")
-    assert click_bubble(evaluate, 'Planetarium')
+    assert click_bubble(evaluate, 'Lineage')
     assert wait(evaluate, "document.querySelector('#planetariumOverlay.on')!==null", 8)
     assert wait(evaluate, "window.__gooTour.includes('planetarium')", 8)
     evaluate("window.OrreryRail.closePlanetarium()")
