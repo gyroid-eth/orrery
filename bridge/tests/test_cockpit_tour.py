@@ -228,6 +228,8 @@ def prompt(connected=True, pane=True, text='Hello', guarded=False, restarting=Fa
                 "const {OrreryPromptRecipients}=window;"
                 # This prompt runs before the Reader's optional approval UI is mounted.
                 "const readerApproval=null;"
+                # Recipient keys, used for the note on a retried send.
+                "globalThis.localTabKeyOf=party=>party?.name;globalThis.remoteTabKeyOf=party=>party?.name;"
                 "const events=[];const activeId='pane';const socket={};"
                 f"const promptInput={{value:{json.dumps(text)},"
                 "closest(){return null;},getBoundingClientRect(){return {top:0,right:120,width:120};}};"
