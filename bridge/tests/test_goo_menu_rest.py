@@ -70,6 +70,34 @@ def test_open_wakes_the_loop_and_close_rests_again(tour_browser):
     assert evaluate(GOO_ANIMS) == []
 
 
+def test_settled_open_menu_restarts_for_bubble_enter_leave_and_selection(tour_browser):
+    _, evaluate = tour_browser
+    wait_open_idle = """new Promise(resolve => {
+      const before = window.__gooFrameCount;
+      setTimeout(() => resolve(OrreryGoo.isOpen() && window.__gooFrameCount === before), 180);
+    })"""
+    assert wait(evaluate, "OrreryGoo.state().resting", timeout=5)
+    evaluate(INSTRUMENT)
+    evaluate("OrreryGoo.open()")
+    assert wait(evaluate, "window.__gooFrameCount > 2")
+    assert wait(evaluate, wait_open_idle)
+    for event in ("pointerenter", "pointerleave"):
+        before = evaluate("window.__gooFrameCount")
+        evaluate(
+            "document.querySelector('.goo-bubble[data-goo=expand]')"
+            f".dispatchEvent(new PointerEvent('{event}', {{pointerType: 'mouse'}}))"
+        )
+        assert wait(evaluate, f"window.__gooFrameCount > {before}"), event
+        assert wait(evaluate, wait_open_idle), event
+
+    evaluate("""window.__gooExpandCount = 0;
+      document.addEventListener('oc:mini-expanded', () => window.__gooExpandCount++);""")
+    before = evaluate("window.__gooFrameCount")
+    assert click_bubble(evaluate, "Expand graph")
+    assert wait(evaluate, f"window.__gooFrameCount > {before}")
+    assert wait(evaluate, "window.__gooExpandCount === 1 && OrreryGoo.state().resting", timeout=12)
+
+
 def test_reduced_motion_rests_without_a_breathing_animation(tour_browser):
     client, evaluate = tour_browser
     client.call('Emulation.setEmulatedMedia', features=[
