@@ -5431,13 +5431,18 @@ function renderLineageArrivals(surface){
   const recipients=[...nodes].filter(([key])=>arrivals.get(key));
   if(!recipients.length)return;
   const viewport=surface===miniMotion?miniScroll:target;
+  const host=surface===miniMotion?miniViewport:target.parentElement;
   const bounds=viewport.getBoundingClientRect();
+  const hostBounds=host.getBoundingClientRect();
   const width=Math.min(264,bounds.width-8),height=34;
-  const matrix=target.getScreenCTM();
-  if(!matrix?.a||width<=0||bounds.height<height+8)return;
-  const fromScreen=matrix.inverse();
-  const layer=surface.lineageArrivalLayer||svgEl('g',{class:'lineage-arrivals','aria-hidden':'true'});
-  surface.lineageArrivalLayer=layer;
+  if(width<=0||bounds.height<height+8)return;
+  if(!surface.lineageArrivalLayer){
+    const layer=document.createElement('div');
+    layer.className='lineage-arrivals';
+    layer.setAttribute('aria-hidden','true');
+    surface.lineageArrivalLayer=layer;
+  }
+  const layer=surface.lineageArrivalLayer;
   layer.replaceChildren();
   const minY=bounds.top+4,maxY=bounds.bottom-height-4;
   const placed=[];
@@ -5453,17 +5458,17 @@ function renderLineageArrivals(surface){
     const top=candidates.find(y=>y>=minY&&y<=maxY&&adjacent.every(box=>
       y>=box.top+height+3||y+height+3<=box.top))??Math.max(minY,Math.min(below,maxY));
     placed.push({left,top});
-    // Keep the subject in screen pixels even when the whole family is scaled down.
-    const origin=new DOMPoint(left,top).matrixTransform(fromScreen);
-    const box=svgEl('foreignObject',{width,height,'data-recipient':group.dataset.agent,
-      transform:`translate(${origin.x} ${origin.y}) scale(${1/matrix.a})`});
+    // Keep the text and its box in the same HTML layer, outside the scaled SVG.
     const caption=document.createElement('div');
     caption.className='orrery-caption-arrival lineage-arrival-caption';
+    caption.dataset.recipient=group.dataset.agent;
+    caption.style.left=`${left-hostBounds.left-host.clientLeft}px`;
+    caption.style.top=`${top-hostBounds.top-host.clientTop}px`;
+    caption.style.width=width+'px';
     mailEffects.paintCaption(caption,arrivals.get(key));
-    box.appendChild(caption);
-    layer.appendChild(box);
+    layer.appendChild(caption);
   }
-  target.appendChild(layer);
+  host.appendChild(layer);
 }
 function paintArrivalCaption(group,agent,arrival){
   const textBlock=group?.querySelector('.orrery-caption');

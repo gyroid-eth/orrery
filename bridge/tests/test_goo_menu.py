@@ -88,11 +88,11 @@ def test_keyboard_opens_moves_and_returns_to_the_origin(tour_browser):
     evaluate("document.getElementById('gooAnchor').focus()")
     evaluate("""document.getElementById('gooAnchor').dispatchEvent(
       new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}))""")
-    assert wait(evaluate, "document.activeElement.getAttribute('aria-label')==='Planetarium'")
+    assert wait(evaluate, "document.activeElement.getAttribute('aria-label')==='Full screen · Planetarium'")
     assert evaluate("document.getElementById('gooAnchor').getAttribute('aria-expanded')") == 'true'
     evaluate("""document.activeElement.dispatchEvent(
       new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}))""")
-    assert evaluate("document.activeElement.getAttribute('aria-label')") == 'Expand graph'
+    assert evaluate("document.activeElement.getAttribute('aria-label')") == 'Expand graph in Mail pane'
     evaluate("""document.dispatchEvent(
       new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))""")
     assert wait(evaluate, "document.activeElement.id==='gooAnchor'")
@@ -109,19 +109,20 @@ def test_expand_and_view_are_real_states_on_the_closed_origin(tour_browser):
     assert evaluate("document.getElementById('gooCount').textContent") == '1'
     open_goo(evaluate)
     expanded = evaluate("""(()=>{const b=[...document.querySelectorAll('.goo-bubble:not([hidden])')]
-      .find(x=>x.getAttribute('aria-label')==='Expand graph');
-      return {checked:b.getAttribute('aria-checked'),icon:b.getAttribute('data-icon'),title:b.title};})()""")
-    assert expanded == {'checked': 'true', 'icon': 'collapse', 'title': 'Collapse graph'}
+      .find(x=>x.getAttribute('aria-label')==='Expand graph in Mail pane');
+      return {checked:b.getAttribute('aria-checked'),icon:b.getAttribute('data-icon'),title:OrreryTooltip.resolveLabel(b)};})()""")
+    assert expanded == {'checked': 'true', 'icon': 'collapse', 'title': 'Collapse graph in Mail pane'}
     click_bubble(evaluate, 'Expand graph')
     assert wait(evaluate, "!document.getElementById('miniGraphViewport').classList.contains('is-expanded')")
     assert evaluate("document.getElementById('gooCount').hidden") is True
+    assert evaluate("document.querySelector('.goo-toast use').getAttribute('href')") == '#ico-a-collapse'
 
     evaluate("OC.setMiniView('network')")
     open_goo(evaluate)
     click_bubble(evaluate, 'Mini graph:')
     assert wait(evaluate, "document.querySelector('[data-goo=view-focus]').matches(':focus')")
     choices = evaluate("""[...document.querySelectorAll('#gooUI [role=menuitemradio]:not([hidden])')].map(b=>[
-      b.title,b.getAttribute('aria-label'),b.getAttribute('data-icon'),b.getAttribute('aria-checked'),
+      OrreryTooltip.resolveLabel(b),b.getAttribute('aria-label'),b.getAttribute('data-icon'),b.getAttribute('aria-checked'),
       b.classList.contains('is-on'),b.textContent.trim()])""")
     assert choices == [
         ['Lineage', 'Lineage', 'lineage', 'false', False, ''],
@@ -234,7 +235,7 @@ def test_planetarium_opens_from_goo_and_marks_the_tour_step(tour_browser):
     open_goo(evaluate)
     evaluate("window.__gooTour=[];document.addEventListener('oc:tour-action',"
              "e=>window.__gooTour.push(e.detail.id),{once:true})")
-    assert click_bubble(evaluate, 'Lineage')
+    assert click_bubble(evaluate, 'Full screen · Lineage')
     assert wait(evaluate, "document.querySelector('#planetariumOverlay.on')!==null", 8)
     assert wait(evaluate, "window.__gooTour.includes('planetarium')", 8)
     evaluate("window.OrreryRail.closePlanetarium()")
@@ -251,7 +252,9 @@ def test_mail_order_and_zoom_are_folded_into_the_menu(tour_browser):
       .find(x=>x.getAttribute('aria-label')==='Group by recipient');
       return {checked:b.getAttribute('aria-checked'),icon:b.getAttribute('data-icon'),label:b.getAttribute('aria-label')};})()""")
     assert order == {'checked': 'true', 'icon': 'users', 'label': 'Group by recipient'}
-    evaluate("OrreryMail.toggleOrder()")
+    assert click_bubble(evaluate, 'Group by recipient')
+    assert wait(evaluate, "OrreryMail.state().timeline===true")
+    assert evaluate("document.querySelector('.goo-toast use').getAttribute('href')") == '#ico-a-timeline'
     assert wait(evaluate, "document.getElementById('gooCount').hidden")
 
     open_goo(evaluate)
@@ -399,19 +402,19 @@ def test_hidden_graph_disables_the_graph_keys_but_not_planetarium_or_filter(tour
     open_goo(evaluate)
     state = evaluate("""(()=>{const by=label=>[...document.querySelectorAll('.goo-bubble:not([hidden])')]
       .find(b=>b.getAttribute('aria-label').startsWith(label));
-      return ['Expand graph','Graph settings','Zoom out','Zoom in','Planetarium','Filter mail']
+      return ['Expand graph','Graph settings','Zoom out','Zoom in','Full screen','Filter mail']
         .map(label=>({label,disabled:by(label).getAttribute('aria-disabled')}));})()""")
     assert {item['label']: item['disabled'] for item in state} == {
         'Expand graph': 'true', 'Graph settings': 'true', 'Zoom out': 'true',
-        'Zoom in': 'true', 'Planetarium': 'false', 'Filter mail': 'false'}
+        'Zoom in': 'true', 'Full screen': 'false', 'Filter mail': 'false'}
     opacity = evaluate("(()=>{const by=label=>[...document.querySelectorAll('.goo-bubble:not([hidden])')]"
                        ".find(b=>b.getAttribute('aria-label').startsWith(label));"
                        "return ['Expand graph','Graph settings','Zoom out','Zoom in',"
-                       "'Planetarium','Filter mail'].map(label=>[label,"
+                       "'Full screen','Filter mail'].map(label=>[label,"
                        "parseFloat(getComputedStyle(by(label)).opacity)]);})()")
     for label, value in opacity:
         assert value == pytest.approx(
-            .34 if label not in ('Planetarium', 'Filter mail') else 1, abs=.03), (label, value)
+            .34 if label not in ('Full screen', 'Filter mail') else 1, abs=.03), (label, value)
     assert click_bubble(evaluate, 'Expand graph')
     time.sleep(.5)
     assert evaluate("!document.getElementById('miniGraphViewport').classList.contains('is-expanded')")
@@ -495,10 +498,10 @@ def test_arrow_keys_walk_the_two_arcs_in_order(tour_browser):
     evaluate("document.getElementById('gooAnchor').focus()")
     evaluate("document.getElementById('gooAnchor').dispatchEvent("
              "new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}))")
-    assert wait(evaluate, "document.activeElement.getAttribute('aria-label')==='Planetarium'")
+    assert wait(evaluate, "document.activeElement.getAttribute('aria-label')==='Full screen · Planetarium'")
     expected = ['Expand graph', 'Hide mini graph', 'Graph settings', 'Zoom in',
                 'Zoom out', 'Mini graph:', 'Group by recipient',
-                'Filter mail', 'Planetarium']
+                'Filter mail', 'Full screen · Planetarium']
     for label in expected:
         evaluate("document.activeElement.dispatchEvent("
                  "new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}))")
@@ -532,7 +535,7 @@ def test_zoom_keys_keep_the_menu_open_for_repeat_presses(tour_browser):
     by = {item['label'].split(',')[0]: item for item in state['items']}
     assert by['Zoom in']['distance'] == pytest.approx(46, abs=2)
     assert by['Zoom out']['distance'] == pytest.approx(90, abs=2)
-    assert by['Planetarium']['opacity'] < .05
+    assert by['Full screen · Planetarium']['opacity'] < .05
     assert state['veil'] == '0'
     assert state['toast'] is False and state['width'] < 40
     assert 'Zoom' in state['live']
@@ -592,7 +595,7 @@ def test_zoom_mode_stays_compact_in_a_260px_pane(tour_browser):
     assert click_bubble(evaluate, 'Zoom in')
     assert wait(evaluate, "OrreryRail.miniZoom()>1.2")
     assert wait(evaluate, """(()=>{const b=[...document.querySelectorAll('.goo-bubble:not([hidden])')]
-      .find(x=>x.getAttribute('aria-label')==='Planetarium');
+      .find(x=>x.getAttribute('aria-label')==='Full screen · Planetarium');
       return parseFloat(getComputedStyle(b).opacity)<.05;})()""")
     assert wait(evaluate, """(()=>{const a=document.getElementById('gooAnchor').getBoundingClientRect(),
       ox=(a.left+a.right)/2,oy=(a.top+a.bottom)/2;
@@ -605,7 +608,7 @@ def test_zoom_mode_stays_compact_in_a_260px_pane(tour_browser):
         .find(b=>b.getAttribute('aria-label').startsWith(label));
       const dist=b=>{const r=b.getBoundingClientRect();
         return Math.hypot((r.left+r.right)/2-ox,(r.top+r.bottom)/2-oy);};
-      return {other:parseFloat(getComputedStyle(by('Planetarium')).opacity),
+      return {other:parseFloat(getComputedStyle(by('Full screen')).opacity),
         zoom:dist(by('Zoom in')),zoomClass:document.getElementById('gooWrap').classList.contains('is-zoom'),
         open:OrreryGoo.isOpen(),transform:by('Zoom in').style.transform};})()""")
     assert state['other'] < .05, state
@@ -652,7 +655,7 @@ def test_real_mouse_graph_input_does_not_close_the_zoom_row(tour_browser):
     time.sleep(1.0)
     assert evaluate("OrreryGoo.isOpen()") is True
     assert evaluate("""(()=>{const p=[...document.querySelectorAll('.goo-bubble:not([hidden])')]
-      .find(b=>b.getAttribute('aria-label')==='Planetarium');
+      .find(b=>b.getAttribute('aria-label')==='Full screen · Planetarium');
       return parseFloat(getComputedStyle(p).opacity)<.05;})()""") is True
     plus = point('.goo-bubble[aria-label^="Zoom in"]')
     press(plus); release(plus)

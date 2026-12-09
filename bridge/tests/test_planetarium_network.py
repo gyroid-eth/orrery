@@ -24,13 +24,14 @@ def set_mode(evaluate, mode):
 
 # The item's name, as the menu, the help map and OrreryGoo show it.
 ITEM = """(()=>{const b=document.querySelector('.goo-bubble[data-goo="planetarium"]');
-  return [b.getAttribute('aria-label'),b.title||b.dataset.tip||b.getAttribute('aria-label'),b.dataset.name,
-    OrreryGoo.state().items.find(i=>i.id==='planetarium').name];})()"""
+  return [b.getAttribute('aria-label'),OrreryTooltip.resolveLabel(b),b.dataset.name,
+    OrreryGoo.state().items.find(i=>i.id==='planetarium').name,b.getAttribute('data-icon'),
+    b.querySelector('use').getAttribute('href')];})()"""
 
 
 def item_is(evaluate, name):
-    assert wait(evaluate, f"OrreryGoo.state().items.find(i=>i.id==='planetarium').name==='{name}'")
-    assert evaluate(ITEM) == [name] * 4
+    assert wait(evaluate, "OrreryGoo.state().items.find(i=>i.id==='planetarium').name==='Full screen'")
+    assert evaluate(ITEM) == [f'Full screen · {name}'] * 2 + ['Full screen'] * 2 + ['fullscreen', '#ico-a-fullscreen']
 
 
 @pytest.fixture
@@ -91,9 +92,21 @@ def test_lineage_keeps_the_cockpit_map(tour_browser):
     set_mode(evaluate, 'orrery')
     item_is(evaluate, 'Lineage')
     open_goo(evaluate)
-    assert click_bubble(evaluate, 'Lineage')
+    assert click_bubble(evaluate, 'Full screen · Lineage')
     assert wait(evaluate, "document.querySelector('#planetariumOverlay.on')!==null", 8)
     assert evaluate(OPEN) == {'network': False, 'own': True, 'src': None}
+
+
+def test_full_screen_tooltip_updates_while_open(tour_browser):
+    _, evaluate = tour_browser
+    set_mode(evaluate, 'orrery')
+    open_goo(evaluate)
+    evaluate("OrreryTooltip.show(document.querySelector('[data-goo=planetarium]'))")
+    tooltip = "OrreryTooltip.element().querySelector('.orrery-tip-text').textContent"
+    assert wait(evaluate, f"{tooltip}==='Full screen · Lineage'")
+    set_mode(evaluate, 'network')
+    assert wait(evaluate, f"{tooltip}==='Full screen · Focus'")
+    item_is(evaluate, 'Focus')
 
 
 def test_an_unanswered_dashboard_says_so_and_the_next_open_retries(tour_browser):

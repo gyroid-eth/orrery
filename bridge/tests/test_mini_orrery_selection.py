@@ -196,6 +196,7 @@ def test_lineage_delivers_mail_effects_on_both_surfaces(mini_browser):
       OrreryRail.openFullGraph();
       const graphs=[document.getElementById('orrery'),
         document.querySelector('#planetariumOverlay .planetarium-svg')];
+      const hosts=[document.getElementById('miniGraphViewport'),graphs[1].parentElement];
       const effects=graphs.map(()=>({flight:false,ripple:false,arrival:false,readable:false,separate:false}));
       const subject='【確認依頼】観測データの集計結果と報告書の修正点をまとめました。提出予定日までに添付資料の内容をご確認ください';
       const mail=(id,recipient,subject)=>document.dispatchEvent(new CustomEvent('oc:mail',{detail:{messages:[{
@@ -213,15 +214,16 @@ def test_lineage_delivers_mail_effects_on_both_surfaces(mini_browser):
           const hit=graph.querySelector('[data-agent="Leaf 10"] .orrery-hit');
           result.ripple||=[...graph.querySelectorAll('.orrery-comet-ripple[cx]')].some(ring=>
             ring.getAttribute('cx')===hit.getAttribute('cx')&&ring.getAttribute('cy')===hit.getAttribute('cy'));
-          const box=graph.querySelector('[data-recipient="Leaf 10"]');
+          const host=hosts[i];
+          const box=host.querySelector('[data-recipient="Leaf 10"]');
           if(!box)return;
           const label=box.querySelector('.orrery-arrival-subject');
           result.arrival||=label.textContent===subject&&box.querySelector('.orrery-arrival-count')?.textContent==='+1';
           const bounds=graph.getBoundingClientRect(),rect=box.getBoundingClientRect();
-          const px=parseFloat(getComputedStyle(label).fontSize)*box.getScreenCTM().a;
-          result.readable||=px>=10.9&&rect.left>=bounds.left&&rect.right<=bounds.right&&
+          const px=parseFloat(getComputedStyle(label).fontSize);
+          result.readable||=!box.closest('svg')&&px>=10.9&&rect.left>=bounds.left&&rect.right<=bounds.right&&
             rect.top>=bounds.top&&rect.bottom<=bounds.bottom;
-          const neighbor=graph.querySelector('[data-recipient="Leaf 09"]')?.getBoundingClientRect();
+          const neighbor=host.querySelector('[data-recipient="Leaf 09"]')?.getBoundingClientRect();
           result.separate||=Boolean(neighbor&&(rect.top>=neighbor.bottom||neighbor.top>=rect.bottom||
             rect.left>=neighbor.right||neighbor.left>=rect.right));
         });

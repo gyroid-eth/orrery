@@ -50,10 +50,10 @@ function frame(now){
 }
 
 const ACTIONS=[
-  {id:'planetarium',icon:'planetarium',name:'Planetarium',description:'The whole network, full screen.'},
-  {id:'expand',icon:'expand',kind:'check',name:'Expand',description:'Expand or collapse the Mini graph.'},
+  {id:'planetarium',icon:'fullscreen',name:'Full screen',description:'Show the current graph full screen.'},
+  {id:'expand',icon:'expand',kind:'check',name:'Expand in Mail pane',description:'Expand or collapse the graph within the Mail pane.'},
   {id:'graph',icon:'monitor',name:'Mini graph',description:'Show or hide the Mini graph.'},
-  {id:'appearance',icon:'settings',kind:'panel',name:'Graph settings',description:'View, Network depth (hop count), Mail links, Node size.'},
+  {id:'appearance',icon:'settings',kind:'panel',name:'Graph settings',description:'Adjust settings for the current Mini graph.'},
   {id:'zoom-in',icon:'plus',action:'zoomIn',name:'Zoom in',description:'Zoom the Mini graph in.'},
   {id:'zoom-out',icon:'minus',action:'zoomOut',name:'Zoom out',description:'Zoom the Mini graph out.'},
   {id:'view',icon:'focus-neighbors',kind:'panel',name:'Mini graph view',description:'Choose Lineage, Focus or Planetarium.'},
@@ -144,15 +144,20 @@ function routeOpen(){const m=mail();return m.routeOpen?Boolean(m.routeOpen()):fa
 function graphDependent(id){return id==='expand'||id==='appearance'||id==='zoom-out'||id==='zoom-in';}
 function viewItem(){return ACTIONS.find(action=>action.mode===mode());}
 function itemFor(id){
-  if(id==='planetarium')return {name:viewItem().name,description:'Show the current graph full screen.'};
   return ACTIONS.find(a=>a.id===id)||{};
+}
+function iconFor(id){
+  if(id==='expand')return isExpanded()?'collapse':'expand';
+  if(id==='order')return mailState().timeline?'timeline':'users';
+  if(id==='view')return viewItem().icon;
+  return itemFor(id).icon;
 }
 function titleFor(id){
   const state=mailState();
   let title='';
-  if(id==='planetarium')title=itemFor(id).name;
+  if(id==='planetarium')title='Full screen · '+viewItem().name;
   else if(id==='view')title='Mini graph: '+viewItem().name;
-  else if(id==='expand')title=isExpanded()?'Collapse graph':'Expand graph';
+  else if(id==='expand')title=isExpanded()?'Collapse graph in Mail pane':'Expand graph in Mail pane';
   else if(id==='order')title=state.timeline?'Mail order: timeline. Group by recipient':'Mail order: by recipient. Show timeline';
   else if(id==='filter')title=state.filterActive?'Filter mail, on':'Filter mail';
   else if(id==='zoom-out')title='Zoom out, '+Math.round(zoom()*100)+'%';
@@ -165,9 +170,8 @@ function titleFor(id){
 }
 function labelFor(id){
   // menuitemcheckbox names stay the option, never the next action.
-  if(id==='expand')return 'Expand graph';
+  if(id==='expand')return 'Expand graph in Mail pane';
   if(id==='order')return 'Group by recipient';
-  if(id==='graph')return graphOpen()?'Hide mini graph':'Show mini graph';
   return titleFor(id);
 }
 function checkedFor(id){
@@ -192,14 +196,19 @@ function disabledFor(id){
   return false;
 }
 
+function paintLabel(button,label,title=label){
+  button.setAttribute('aria-label',label);
+  if(button.dataset.tip===title)return;
+  button.title=title;
+  button.dataset.tip=title;
+  if(button.hasAttribute('aria-describedby'))window.OrreryTooltip?.show(button);
+}
+
 function paintState(){
   let active=0;
   for(const b of bubbles){
     const action=b.action;
-    const label=labelFor(b.id);
-    const title=titleFor(b.id);
-    b.btn.setAttribute('aria-label',label);
-    b.btn.title=title;
+    paintLabel(b.btn,labelFor(b.id),titleFor(b.id));
     b.btn.dataset.name=itemFor(b.id).name;
     if(!action.mode)b.btn.dataset.description=itemFor(b.id).description;
     if(action.kind==='check')b.btn.setAttribute('aria-checked',String(checkedFor(b.id)));
@@ -210,11 +219,9 @@ function paintState(){
       const expanded=b.id==='filter'?mailState().filterOpen:panelOpen();
       b.btn.setAttribute('aria-expanded',String(expanded));
     }
-    if(b.id==='expand')setIcon(b.btn,isExpanded()?'collapse':'expand');
-    if(b.id==='order')setIcon(b.btn,mailState().timeline?'timeline':'users');
+    setIcon(b.btn,iconFor(b.id));
     if(b.id==='view'){
       b.btn.setAttribute('aria-expanded',String(submenu===VIEW_HOME));
-      setIcon(b.btn,viewItem().icon);
     }
   }
   for(const id of ['filter','expand','view','order','appearance']){
@@ -224,8 +231,7 @@ function paintState(){
   countEl.textContent=String(active);
   countEl.setAttribute('aria-hidden','true');
   const label='Graph and mail tools'+(active?', '+active+' active':'');
-  anchor.setAttribute('aria-label',label);
-  anchor.title=label;
+  paintLabel(anchor,label);
   render();
 }
 
@@ -412,12 +418,12 @@ function toastLabel(id){
   if(id==='zoom-out'||id==='zoom-in')return 'Zoom '+Math.round(zoom()*100)+'%';
   return '';
 }
-function actionIcon(id){return ACTIONS.find(a=>a.id===id)?.icon||'more';}
 function showToast(id){
   wake();
   const label=toastLabel(id);
   if(!label)return;
-  toastEl.innerHTML=(window.OrreryIcons?.markup(actionIcon(id))||'')+'<span>'+label+'</span>';
+  const icon=id==='expand'?(isExpanded()?'expand':'collapse'):iconFor(id);
+  toastEl.innerHTML=(window.OrreryIcons?.markup(icon)||'')+'<span>'+label+'</span>';
   const tw=toastEl.offsetWidth||80;
   anchor.classList.add('toasting');
   main.w.t=Math.min(tw+20,220);

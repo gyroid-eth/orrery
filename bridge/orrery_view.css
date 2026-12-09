@@ -183,9 +183,9 @@
 .orrery-caption-action{color:var(--amber);font-weight:600}
 .planet-agent .orrery-caption{font-size:15px;line-height:19px}
 .planet-agent .orrery-caption-role{font-size:11px;line-height:15px}
-.lineage-arrivals{pointer-events:none}
+.lineage-arrivals{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:1}
 .lineage-arrival-caption{
-  box-sizing:border-box;padding:2px 5px;border:1px solid var(--hair);border-radius:4px;
+  position:absolute;box-sizing:border-box;padding:2px 5px;border:1px solid var(--hair);border-radius:4px;
   background:var(--panel-2);font:600 11px/14px var(--rail-sans);
 }
 .lineage-arrival-caption .orrery-arrival-subject{
