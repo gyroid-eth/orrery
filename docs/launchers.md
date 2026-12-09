@@ -238,6 +238,22 @@ Claude、Codex、dsh、Hermes の標準 launcher で `--tools mcp:orrery-screen`
 
 macOS の子は NEW AGENT の Computer use、または `--tools screen:read`（View）、`--tools screen:operate`（Control）、`--tools mcp:orrery-screen`（Off で待機）を使います。Claude Code、Codex CLI、dsh、Hermes、Antigravity CLI のいずれも既存の `orrery-screen` から Cua Driver を呼びます。従来の `screen:operate:cua-driver` も同じ relay を選びます。Windows／WSL の名前付き MCP 指定は従来どおりです。
 
+## WSL2 の子で ego lite を使う
+
+ego lite は子のブラウザーの選択肢の 1 つです。macOS では ego lite の CLI を、WSL2 では Windows の ego lite を使います。WSL2 では WSL interop を有効にし、Windows に ego lite を入れて起動しておきます。dashboard の Settings で、ログインなしかログインありの profile を登録します。NEW AGENT かスマホで **ego lite** とログインの有無を選びます。API では `tools.browser_mode` に `"ego"` を指定し、`tools.browser_profile` か `tools.browser_auth` を渡します。起動の前に、選んだ profile が動いている ego lite にあるかを確かめます。
+
+WSL2 で使えるのは legacy mode の管理された起動だけです。管理外・fresh・global の起動は断ります。子の sandbox が Windows interop を止める設定でも、理由を表示して起動しません。
+
+- Claude Code: 親なし、または `AGENTSTACK_CHILD_SANDBOX=off` の親付きの子。再開では使えないので、新しく起動します
+- Codex: `danger-full-access`。`read-only` と `workspace-write` は Windows interop を止めます
+- dsh: **dsh approvals** で **Full access**（`dsh_approval_mode: "danger-full-access"`）を選びます
+- Hermes: `AGENTSTACK_CHILD_SANDBOX=off` の親付きの子で、管理された local terminal を使います
+- Antigravity: 管理された対話起動で、端末の sandbox が off。親なしでは `AGENTSTACK_GEMINI_STANDALONE_SANDBOX=off` を明示し、子の sandbox も off にします
+
+Codex・dsh・Hermes・Antigravity の管理された再開では、保存した profile を確かめ直して使います。スマホは親なし・既定の承認で起動するので、WSL2 の Hermes と dsh で ego lite を使うときは PC の NEW AGENT か API から起動します。
+
+子は起動ごとの専用 directory で `ego-browser` を使います。ego lite にファイルやスクリーンショットの保存先を渡すときは、Linux の path を `wslpath -w` で Windows の path に変えます。`path` を省き、返った Windows の path を `wslpath -u` で戻してもかまいません。`/tmp/...` や `/mnt/c/...` をそのまま渡すと、`C:\tmp\...` や `C:\mnt\c\...` と読まれることがあります。
+
 ## Codex 固有の起動
 
 従来の `agent-start-codex` はインストール済みの `env.sh` を読み込み、次を行います。
