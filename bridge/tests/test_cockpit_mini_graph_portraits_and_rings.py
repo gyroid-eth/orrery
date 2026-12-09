@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 import shutil
-import subprocess
+import contextlib
 import tempfile
 import time
 
@@ -197,8 +197,10 @@ def test_mini_graph_keeps_loaded_portrait_and_has_no_circle_borders(tmp_path, mo
     )
     base_url = f"http://127.0.0.1:{loop_holder['backend_port']}"
     user_dir = tempfile.mkdtemp(prefix="orrery-mini-graph-rings-")
-    proc, cdp = _launch_chromium(user_dir)
-    try:
+    with contextlib.ExitStack() as stack:
+        stack.callback(shutil.rmtree, user_dir, ignore_errors=True)
+        stack.callback(_stop_cockpit_servers, t, loop_holder)
+        cdp = stack.enter_context(_launch_chromium(user_dir))
         cdp.call(
             "Page.addScriptToEvaluateOnNewDocument",
             source="localStorage.setItem('oc-mini-view', 'telemetry');",
@@ -261,15 +263,6 @@ def test_mini_graph_keeps_loaded_portrait_and_has_no_circle_borders(tmp_path, mo
         assert after["haloStroke"] == "none", after
         assert after["shadeStroke"] == "none", after
         assert after["hitStroke"] == "none", after
-    finally:
-        cdp.close()
-        proc.terminate()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-        _stop_cockpit_servers(t, loop_holder)
-        shutil.rmtree(user_dir, ignore_errors=True)
 
 
 @pytest.mark.skipif(not CHROMIUM, reason="set ORRERY_CHROME or install chromium")
@@ -355,8 +348,10 @@ def test_remote_kept_portrait_survives_a_peer_refresh(tmp_path, monkeypatch):
     )
     base_url = f"http://127.0.0.1:{loop_holder['backend_port']}"
     user_dir = tempfile.mkdtemp(prefix="orrery-mini-graph-remote-")
-    proc, cdp = _launch_chromium(user_dir)
-    try:
+    with contextlib.ExitStack() as stack:
+        stack.callback(shutil.rmtree, user_dir, ignore_errors=True)
+        stack.callback(_stop_cockpit_servers, t, loop_holder)
+        cdp = stack.enter_context(_launch_chromium(user_dir))
         cdp.call(
             "Page.addScriptToEvaluateOnNewDocument",
             source=(
@@ -403,13 +398,4 @@ def test_remote_kept_portrait_survives_a_peer_refresh(tmp_path, monkeypatch):
         assert after["visibility"] != "hidden", after
         assert after["haloStroke"] == "none", after
         assert after["hitStroke"] == "none", after
-    finally:
-        cdp.close()
-        proc.terminate()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-        _stop_cockpit_servers(t, loop_holder)
-        shutil.rmtree(user_dir, ignore_errors=True)
 

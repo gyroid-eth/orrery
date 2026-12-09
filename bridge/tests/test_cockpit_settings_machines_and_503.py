@@ -2,16 +2,15 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
 import threading
 import time
-import urllib.request
 from pathlib import Path
 
 import pytest
@@ -21,18 +20,7 @@ if str(BRIDGE) not in sys.path:
     sys.path.insert(0, str(BRIDGE))
 
 NODE = shutil.which("node")
-CHROMIUM = (
-    os.environ.get("ORRERY_CHROME")
-    or shutil.which("chromium")
-    or shutil.which("chromium-browser")
-    or shutil.which("google-chrome")
-)
-
-
-def _free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
+from test_cockpit_portrait_fallback_and_crew_counts import CHROMIUM, _fixture_websocket, _launch_chromium
 
 
 def test_shared_telemetry_network_graph_css_proxy_and_deduplication(monkeypatch):
@@ -274,39 +262,6 @@ def test_cutover_maintenance_503_sentinel(tmp_path, monkeypatch):
             await app[ob.HTTP_SESSION_KEY].close()
 
     asyncio.run(scenario())
-
-
-class _MiniCDP:
-    def __init__(self, ws_url: str):
-        import websockets.sync.client as ws_sync
-
-        self.ws = ws_sync.connect(ws_url, max_size=16 * 1024 * 1024)
-        self.seq = 0
-
-    def call(self, method: str, **params):
-        self.seq += 1
-        req_id = self.seq
-        self.ws.send(json.dumps({"id": req_id, "method": method, "params": params}))
-        while True:
-            msg = json.loads(self.ws.recv(timeout=15))
-            if msg.get("id") == req_id:
-                if "error" in msg:
-                    raise RuntimeError(f"CDP {method} failed: {msg['error']}")
-                return msg.get("result", {})
-
-    def eval(self, expression: str):
-        res = self.call(
-            "Runtime.evaluate",
-            expression=expression,
-            awaitPromise=True,
-            returnByValue=True,
-        )
-        if "exceptionDetails" in res:
-            raise RuntimeError(f"JS exception: {res['exceptionDetails']}")
-        return res.get("result", {}).get("value")
-
-    def close(self):
-        self.ws.close()
 
 
 def test_conversation_mail_card_uses_machine_color_and_emoji():
@@ -579,6 +534,7 @@ def test_cockpit_settings_machines_hover_card_and_auto_enable_peers(tmp_path, mo
             monkeypatch.setattr(ob, "write_prefs", lambda v: orig_write_prefs(v, prefs_file))
             monkeypatch.setattr(ob, "prefs_response", lambda: orig_prefs_response(prefs_file))
 
+            monkeypatch.setattr(ob, "websocket_handler", _fixture_websocket)
             backend_app = ob.create_app("tmux")
             backend_app.cleanup_ctx.clear()
             backend_app[ob.HTTP_SESSION_KEY] = ClientSession()
@@ -605,52 +561,27 @@ def test_cockpit_settings_machines_hover_card_and_auto_enable_peers(tmp_path, mo
     assert ready_event.wait(timeout=10)
     base_url = f"http://127.0.0.1:{loop_holder['backend_port']}"
 
-    cdp_port = _free_port()
     user_dir = tempfile.mkdtemp(prefix="orrery-settings-machines-")
-    proc = subprocess.Popen(
-        [
-            CHROMIUM,
-            "--headless=new",
-            "--disable-gpu",
-            "--no-sandbox",
-            f"--remote-debugging-port={cdp_port}",
-            f"--user-data-dir={user_dir}",
-            "--window-size=1280,820",
-            "about:blank",
-        ],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    ws_url = None
-    deadline = time.time() + 45
-    while time.time() < deadline:
-        try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{cdp_port}/json", timeout=1) as resp:
-                targets = json.loads(resp.read().decode("utf-8"))
-                page = next((item for item in targets if item.get("type") == "page" and item.get("webSocketDebuggerUrl")), None)
-                if page:
-                    ws_url = page["webSocketDebuggerUrl"]
-                    break
-        except Exception:
-            time.sleep(0.15)
-    assert ws_url
-
-    cdp = _MiniCDP(ws_url)
-    cdp.call("Page.enable")
-    cdp.call("Runtime.enable")
-    try:
+    with contextlib.ExitStack() as stack:
+        stack.callback(shutil.rmtree, user_dir, ignore_errors=True)
+        stack.callback(t.join, timeout=5)
+        stack.callback(loop_holder["loop"].call_soon_threadsafe, loop_holder["loop"].stop)
+        cdp = stack.enter_context(_launch_chromium(user_dir, window_size="1280,820"))
         # 1. Navigate WITHOUT ?peer_preview=1 -> auto-enables because configured=true!
         cdp.call("Page.navigate", url=f"{base_url}/cockpit.html")
         deadline = time.time() + 15
         while time.time() < deadline:
             ready = cdp.eval(
-                "document.readyState === 'complete' && Boolean(window.OC && window.OC.peer && document.querySelector('[data-peer-machine-toggle=\"inst-b\"]'))"
+                "document.readyState === 'complete' && Boolean(window.OC && window.OC.peer"
+                " && document.querySelector('[data-peer-machine-toggle=\"inst-b\"]')"
+                " && document.querySelector('.agent[data-name=\"Alpha\"]:not([data-peer-remote=\"1\"])')"
+                " && document.querySelector('#orrery .peer-agent'))"
             )
             if ready:
                 break
             time.sleep(0.1)
         else:
-            raise AssertionError("Live peer display did not auto-enable when configured=true")
+            raise AssertionError("Cockpit did not render the local roster and auto-enabled peer graph")
 
         auto_state = cdp.eval(
             """(() => ({
@@ -778,13 +709,3 @@ def test_cockpit_settings_machines_hover_card_and_auto_enable_peers(tmp_path, mo
             })()"""
         )
         assert unconfigured == {"remoteGroups": 0, "machinesHidden": True}
-    finally:
-        cdp.close()
-        proc.terminate()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-        loop_holder["loop"].call_soon_threadsafe(loop_holder["loop"].stop)
-        t.join(timeout=5)
-        shutil.rmtree(user_dir, ignore_errors=True)

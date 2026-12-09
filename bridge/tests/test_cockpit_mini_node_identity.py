@@ -6,6 +6,8 @@ portrait blink. This drives the real cockpit with a small telemetry stub.
 """
 from __future__ import annotations
 
+import contextlib
+import shutil
 import tempfile
 import time
 
@@ -177,8 +179,10 @@ def test_telemetry_mini_keeps_groups_and_portraits_across_visible_changes(tmp_pa
     )
     base_url = f"http://127.0.0.1:{loop_holder['backend_port']}"
     user_dir = tempfile.mkdtemp(prefix="orrery-mini-node-identity-")
-    proc, cdp = _launch_chromium(user_dir)
-    try:
+    with contextlib.ExitStack() as stack:
+        stack.callback(shutil.rmtree, user_dir, ignore_errors=True)
+        stack.callback(_stop_cockpit_servers, t, loop_holder)
+        cdp = stack.enter_context(_launch_chromium(user_dir))
         cdp.call("Page.navigate", url=f"{base_url}/cockpit.html")
         deadline = time.time() + 15
         while time.time() < deadline:
@@ -297,13 +301,3 @@ def test_telemetry_mini_keeps_groups_and_portraits_across_visible_changes(tmp_pa
         assert result["added"] is True, result
         assert result["removed"] is True, result
         assert result["remaining"] == ["LocalLead", "RemoteWorker", "WorkerA"], result
-    finally:
-        cdp.close()
-        proc.terminate()
-        try:
-            proc.wait(timeout=5)
-        except Exception:
-            proc.kill()
-        _stop_cockpit_servers(t, loop_holder)
-        import shutil
-        shutil.rmtree(user_dir, ignore_errors=True)
