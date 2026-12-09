@@ -4,6 +4,7 @@ import json
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -202,6 +203,78 @@ def test_dom_full_tour_is_separate_and_restart_preserves_first_flight(tour_brows
     })()""")
     assert result == {'folded': True, 'expanded': True, 'rows': 16, 'first': ['start'],
                       'empty': True, 'firstClosed': True, 'fullOpen': True}
+
+
+def test_dom_completed_closed_tours_restart_polling_only_while_shown(tour_browser):
+    client, evaluate = tour_browser
+    evaluate("""(() => {
+      for (const [key, tour] of [['oc-first-flight-v1', OrreryTour.firstFlight],
+                                 ['oc-full-tour-v1', OrreryFullTour.checklist]]) {
+        localStorage.setItem(key, JSON.stringify({seen:true, open:false, done:tour.state.steps.map(s=>s.id)}));
+      }
+    })()""")
+    client.call('Page.addScriptToEvaluateOnNewDocument', source="""(() => {
+      const active=window.__tourIntervals=new Map(), start=window.setInterval, stop=window.clearInterval;
+      window.setInterval=(callback, delay, ...args)=>{
+        const id=start(callback,delay,...args), source=new Error().stack||'';
+        if(delay===500&&source.includes('/cockpit_tour.js:'))active.set(id,{kind:'dodge',callback});
+        if(delay===1000&&source.includes('/cockpit_full_tour.js:'))active.set(id,{kind:'cue',callback});
+        return id;
+      };
+      window.clearInterval=id=>{active.delete(id);return stop(id);};
+    })()""")
+    client.call('Page.reload')
+    for _ in range(100):
+        if evaluate("!!(window.__tourIntervals && window.OrreryFullTour?.checklist)"):
+            break
+        time.sleep(.1)
+    else:
+        pytest.fail('completed tours did not mount after reload')
+    result = evaluate("""(() => {
+      const first=OrreryTour.firstFlight, full=OrreryFullTour.checklist;
+      const intervals=()=>[...__tourIntervals.values()].map(timer=>timer.kind).sort();
+      const tickDodge=()=>{
+        for(const timer of [...__tourIntervals.values()]){
+          if(timer.kind==='dodge')timer.callback();
+        }
+      };
+      const completed=[first,full].every(tour=>tour.el.hidden&&tour.state.done.size===tour.state.steps.length);
+      const initial=intervals();
+      first.show();const firstShown=intervals();
+      first.suspend(true);tickDodge();const suspended=intervals();
+      first.suspend(false);const resumed=intervals();
+      document.getElementById('fullTourBtn').click();tickDodge();const fullShown=intervals();
+      full.fold();tickDodge();const folded=intervals();
+      full.unfold();const unfolded=intervals();
+      full.close();tickDodge();
+      return {completed,initial,firstShown,suspended,resumed,fullShown,folded,unfolded,closed:intervals()};
+    })()""")
+    assert result == {'completed': True, 'initial': [], 'firstShown': ['dodge'], 'suspended': [],
+                      'resumed': ['dodge'], 'fullShown': ['cue', 'dodge'], 'folded': ['cue'],
+                      'unfolded': ['cue', 'dodge'], 'closed': []}
+
+
+def test_dom_manually_opened_dodge_band_stays_open_after_brief_suspend(tour_browser):
+    _, evaluate = tour_browser
+    # Keep the entire transition in one browser task, before a 500 ms tick can run.
+    result = evaluate("""(() => {
+      const first=OrreryTour.firstFlight;
+      first.show();
+      const {left,top,right,bottom}=first.el.getBoundingClientRect();
+      const cover=[{l:left,t:top,r:right,b:bottom}];
+      const folded=()=>first.el.classList.contains('folded');
+      first.setCover(cover);
+      const autoFolded=first.dodging&&folded()&&!first.state.folded;
+      first.el.querySelector('.flight-band').click();
+      const manuallyOpened=!folded();
+      first.suspend(true);
+      const suspended=first.el.hidden;
+      first.suspend(false);
+      first.setCover(cover);
+      return {autoFolded,manuallyOpened,suspended,stillOpen:!first.el.hidden&&!folded()};
+    })()""")
+    assert result == {'autoFolded': True, 'manuallyOpened': True,
+                      'suspended': True, 'stillOpen': True}
 
 
 def test_dom_telemetry_notifications_require_owned_frame_and_current_step(tour_browser):
