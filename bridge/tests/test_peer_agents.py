@@ -25,6 +25,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
+from tools.browser_startup import throwaway_chrome_argv  # noqa: E402
 
 BRIDGE = Path(__file__).resolve().parents[1]
 PEER_AGENTS = BRIDGE / "peer_agents.js"
@@ -848,20 +849,7 @@ def dump_dom(tmp_path: Path, query: str, profile_name: str | None = None) -> str
     profile = tmp_path / ("profile-" + slug)
     url = "file://" + str(harness) + query
     result = subprocess.run(
-        [
-            CHROME,
-            "--headless=new",
-            "--no-sandbox",
-            "--disable-gpu",
-            "--disable-dev-shm-usage",
-            "--no-first-run",
-            "--allow-file-access-from-files",
-            "--no-default-browser-check",
-            f"--user-data-dir={profile}",
-            "--virtual-time-budget=1500",
-            "--dump-dom",
-            url,
-        ],
+        throwaway_chrome_argv(CHROME, profile, '--headless=new', "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--no-first-run", "--allow-file-access-from-files", "--no-default-browser-check", "--virtual-time-budget=1500", "--dump-dom", url),
         text=True,
         capture_output=True,
         timeout=45,
@@ -1836,15 +1824,7 @@ document.body.setAttribute('data-emoji-colors', JSON.stringify({{ dark, light }}
     probe_file.write_text(probe_html, encoding="utf-8")
     user_data = tmp_path / "chrome-emoji-surfaces"
     res = subprocess.run(
-        [
-            CHROME,
-            "--headless=new",
-            "--no-sandbox",
-            "--disable-gpu",
-            "--dump-dom",
-            f"--user-data-dir={user_data}",
-            probe_file.as_uri(),
-        ],
+        throwaway_chrome_argv(CHROME, user_data, '--headless=new', "--no-sandbox", "--disable-gpu", "--dump-dom", probe_file.as_uri()),
         text=True,
         capture_output=True,
         timeout=25,

@@ -12,6 +12,7 @@ NODE = shutil.which("node")
 
 sys.path.insert(0, str(BRIDGE))
 import orrery_backend as ob  # noqa: E402
+from tools.browser_startup import throwaway_chrome_argv  # noqa: E402
 
 
 def run_node(script: str):
@@ -1058,15 +1059,7 @@ document.body.setAttribute('data-css-out', JSON.stringify(out));
     probe_file.write_text(probe_html, encoding="utf-8")
     user_data = tmp_path / "chrome-probe"
     chrome_res = subprocess.run(
-        [
-            chrome,
-            "--headless=new",
-            "--no-sandbox",
-            "--disable-gpu",
-            "--dump-dom",
-            f"--user-data-dir={user_data}",
-            probe_file.as_uri(),
-        ],
+        throwaway_chrome_argv(chrome, user_data, '--headless=new', "--no-sandbox", "--disable-gpu", "--dump-dom", probe_file.as_uri()),
         text=True,
         capture_output=True,
         timeout=25,
@@ -1650,15 +1643,7 @@ document.body.setAttribute('data-css-out', JSON.stringify({{ dark, light }}));
     probe_file.write_text(probe_html, encoding="utf-8")
     user_data = tmp_path / "chrome-cloud-emoji"
     chrome_res = subprocess.run(
-        [
-            chrome,
-            "--headless=new",
-            "--no-sandbox",
-            "--disable-gpu",
-            "--dump-dom",
-            f"--user-data-dir={user_data}",
-            probe_file.as_uri(),
-        ],
+        throwaway_chrome_argv(chrome, user_data, '--headless=new', "--no-sandbox", "--disable-gpu", "--dump-dom", probe_file.as_uri()),
         text=True,
         capture_output=True,
         timeout=25,

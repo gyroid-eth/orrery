@@ -15,6 +15,7 @@ import urllib.request
 from pathlib import Path
 
 import pytest
+from tools.browser_startup import chrome_command  # noqa: E402
 
 BRIDGE = Path(__file__).resolve().parents[1]
 if str(BRIDGE) not in sys.path:
@@ -620,16 +621,7 @@ def test_cockpit_settings_physics_sliders_and_shared_crew_counts(tmp_path, monke
     cdp_port = _free_port()
     user_dir = tempfile.mkdtemp(prefix="orrery-physics-counts-")
     proc = subprocess.Popen(
-        [
-            CHROMIUM,
-            "--headless=new",
-            "--disable-gpu",
-            "--no-sandbox",
-            f"--remote-debugging-port={cdp_port}",
-            f"--user-data-dir={user_dir}",
-            "--window-size=1280,820",
-            "about:blank",
-        ],
+        chrome_command(CHROMIUM, user_dir, cdp_port, window_size="1280,820"),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
@@ -1001,16 +993,7 @@ def test_cockpit_focus_and_hierarchy_startup_counts_without_settings(tmp_path, m
     cdp_port = _free_port()
     user_dir = tempfile.mkdtemp(prefix="orrery-startup-counts-")
     proc = subprocess.Popen(
-        [
-            CHROMIUM,
-            "--headless=new",
-            "--disable-gpu",
-            "--no-sandbox",
-            f"--remote-debugging-port={cdp_port}",
-            f"--user-data-dir={user_dir}",
-            "--window-size=1280,820",
-            "about:blank",
-        ],
+        chrome_command(CHROMIUM, user_dir, cdp_port, window_size="1280,820"),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
