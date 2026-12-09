@@ -9,9 +9,9 @@ const STEPS=Object.freeze([
   {id:'talk',title:'Send a prompt',label:'Terminal and input',target:'.promptbar',copy:'Type a short request below and click Send or press Enter. Use Shift+Enter for a new line.'},
   {id:'delegate',title:'Delegate a review',label:'Delegate',target:'#promptInput',copy:'Type /delegate (or $delegate on Codex) and ask your agent to start one child for a short review. Wait for the child to appear in Agents.'},
   {id:'mail-comet',title:'Watch a Mail comet',label:'Mail comet',target:'#miniGraphViewport',copy:'Watch the Mini Graph on the right as your parent and child exchange ORRERY Mail. A comet travels along the link when a message arrives.'},
-  {id:'graph-views',title:'Graph settings',label:'Graph settings',target:'#gooAnchor',copy:'Open Graph settings from the ⋯ button in the ORRERY Mail heading and switch between Hierarchy, Focus, and Planetarium.'},
-  // Telemetry mode hides the appearance sliders, so point at the Focus (or
-  // Hierarchy) choice first; the slider target follows once the view shows it.
+  {id:'graph-views',title:'Graph settings',label:'Graph settings',target:'#gooAnchor',copy:'Open Graph settings from the ⋯ button in the ORRERY Mail heading and switch between Lineage, Focus, and Planetarium.'},
+  // Planetarium hides the appearance sliders, so point at the Focus (or
+  // Lineage) choice first; the slider target follows once the view shows it.
   {id:'node-size',title:'Adjust node size',label:'Node size',copy:'Drag the Node size slider in Graph settings and watch the graph resize.',
     target:()=>{
       const mode=root.OC&&typeof root.OC.miniView==='function'?root.OC.miniView().mode:null;

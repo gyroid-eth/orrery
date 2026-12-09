@@ -1,4 +1,4 @@
-"""Tests for the 3-option Mini view (Hierarchy / Focus / Telemetry) and static proxy."""
+"""Tests for the 3-option Mini view (Lineage / Focus / Planetarium) and static proxy."""
 from __future__ import annotations
 
 import asyncio
@@ -94,7 +94,7 @@ def test_settings_orrery_three_mini_views_storage_and_cloud_css():
         graph,
     )
     assert choices == [
-        ("miniViewOrrery", "orrery", "Hierarchy"),
+        ("miniViewOrrery", "orrery", "Lineage"),
         ("miniViewNetwork", "network", "Focus"),
         ("miniViewTelemetry", "telemetry", "Planetarium"),
     ]
@@ -166,7 +166,7 @@ def test_settings_orrery_three_mini_views_storage_and_cloud_css():
     }
     assert data["fallback"] == {"mode": "network", "stored": "network"}
     assert data["cycle"] == [
-        ["orrery", "Mini graph: Hierarchy", "Hierarchy view"],
+        ["orrery", "Mini graph: Lineage", "Lineage view"],
         ["telemetry", "Mini graph: Planetarium", "Planetarium view"],
         ["network", "Mini graph: Focus", "Focus view"],
     ]
@@ -1346,7 +1346,7 @@ def test_telemetry_hover_card_local_remote_settings_and_flicker_guard():
 
 
 def test_provider_badge_icon_centered_across_focus_hierarchy_and_telemetry(tmp_path):
-    # 1) Verify drawProviderBadge DOM geometry in Focus, Hierarchy, and Planetarium.
+    # 1) Verify drawProviderBadge DOM geometry in Focus, Lineage, and Planetarium.
     dom_check = run_node(
         f"""
         const fs = require('fs');
@@ -1540,7 +1540,7 @@ def test_provider_badge_icon_centered_across_focus_hierarchy_and_telemetry(tmp_p
         for row in mode_rows:
             assert abs(row["dx"]) <= 1e-6 and abs(row["dy"]) <= 1e-6
 
-    # 2) Verify rendered getBoundingClientRect() centering in headless Chromium across Focus, Hierarchy, Planetarium, and Telemetry.
+    # 2) Verify rendered getBoundingClientRect() centering in headless Chromium across Focus, Lineage, Planetarium, and Telemetry.
     chrome = (
         shutil.os.environ.get("ORRERY_CHROME")
         or shutil.which("chromium")

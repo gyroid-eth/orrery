@@ -85,6 +85,8 @@ def test_no_header_entry_or_setting_and_an_old_off_value_is_ignored(tour_browser
         except Exception:  # the old execution context while the page navigates
             pass
         time.sleep(.1)
+    else:
+        pytest.fail('the cockpit did not finish reloading')
     result = evaluate("""(()=>{
       const state={button:Boolean(document.getElementById('networkBtn')),
         toggle:Boolean(document.getElementById('telemetryEnabled')),

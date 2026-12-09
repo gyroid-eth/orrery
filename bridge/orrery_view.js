@@ -111,7 +111,7 @@ let miniFocusName=OC.activeAgent&&OC.activeAgent()||'';
 let miniWidth=MINI.width,miniHeight=MINI.height;
 let miniOverflow=false;
 const MINI_MAX_ZOOM=2.5;
-const HIERARCHY_GRAPH_LABEL='Hierarchy of agent families and Mail links';
+const HIERARCHY_GRAPH_LABEL='Lineage of agent families and Mail links';
 let miniZoom=1,miniDefaultZoom=1,miniMaxZoom=MINI_MAX_ZOOM,miniZoomControls;
 let miniViewAdjusted=false;
 let miniHoveredAgent='',miniFocusedAgent='';
@@ -1631,7 +1631,7 @@ function installMiniAppearance(){
       <div class="mini-appearance-control" data-mini-modes="orrery,network,telemetry">
         <div class="mini-appearance-label">View</div>
         <div class="settings-choice-row mini-appearance-choices" role="radiogroup" aria-label="Mini graph view mode">
-          <label class="settings-choice"><input id="miniViewOrrery" type="radio" name="miniView" value="orrery">Hierarchy</label>
+          <label class="settings-choice"><input id="miniViewOrrery" type="radio" name="miniView" value="orrery">Lineage</label>
           <label class="settings-choice"><input id="miniViewNetwork" type="radio" name="miniView" value="network">Focus</label>
           <label class="settings-choice"><input id="miniViewTelemetry" type="radio" name="miniView" value="telemetry">Planetarium</label>
         </div>
@@ -2893,7 +2893,7 @@ function renderPeerMini({recenter=false}={}){
   miniSvg.dataset.peerCloudStyle='soft-hull';
   miniSvg.dataset.peerGraphMode=peerLayout.mode;
   miniSvg.dataset.peerViewport=compact?'phone':'desktop';
-  const modeText=peerLayout.mode==='hierarchy'?'Hierarchy':'Network with physics';
+  const modeText=peerLayout.mode==='hierarchy'?'Lineage':'Network with physics';
   miniSvg.setAttribute('aria-label',
     `Multi-machine preview graph (${modeText}, soft-hull): `+
     `${peerLayout.clouds.length} machines, ${peerLayout.nodes.size} agents, `+
@@ -4514,10 +4514,180 @@ function renderMini({recenter=false}={}){
   if(!miniViewAdjusted&&(resetView||geometryChanged))centerMiniViewport();
   syncMotionLoop();
 }
+/* ── Lineage: the full screen while the Mini Graph view is Lineage ──
+   lineage_view.js owns the layout and the ground; the agents are drawn by the
+   same functions as the other graphs, so provider marks and actions match. */
+const LINEAGE_LABEL='Lineage of agents, with their parents above them';
+let lineageMailLines=false;
+function lineageActive(){return miniMode==='orrery'&&Boolean(window.OrreryLineage);}
+function lineageRoster(){
+  const context=collectPeerLocalContext();
+  const fixture=peerFixture();
+  const raw=peerPreviewEnabled()
+    &&(typeof fixture.peekSnapshot==='function'?fixture.peekSnapshot():fixture.visibleSnapshot());
+  if(raw){
+    const snapshot=mailEffects.peerGraph.composePeerGraphSnapshot(raw,context,fixture);
+    const model=mailEffects.peerGraph.buildPeerGraphModel(snapshot,fixture);
+    // Composed local rows come from the live roster; Telemetry's resolved
+    // parent_party is on the snapshot's own row for the same agent.
+    const parties=new Map((raw.agents||[]).filter(agent=>agent&&agent.isLocal)
+      .map(agent=>[agent.name,agent.parent_party]));
+    return {
+      multi:model.machines.length>1,
+      all:model.agents,
+      machines:model.machines,
+      agents:model.agents.map(agent=>({
+        key:agent.party_key,name:agent.name,machine:agent.machine_id,source:agent,
+        party:agent.isLocal?parties.get(agent.name):agent.parent_party,
+        address:agent.isLocal?parentNameOf(agent):agent.parent_agent,
+      })),
+      mail:model.edges.filter(edge=>!edge.isSpawn||edge.count>0)
+        .map(edge=>({...edge,isSpawn:false})),
+    };
+  }
+  const agents=context?context.agents:[];
+  return {
+    multi:false,
+    all:agents,
+    machines:[{id:'local',isLocal:true}],
+    agents:agents.map(agent=>({
+      key:agent.name,name:agent.name,machine:'local',source:agent,address:parentNameOf(agent),
+    })),
+    mail:(context?context.mailEdges:[]).map(edge=>({
+      ...edge,key:pairKey(edge.a,edge.b),isLocalOnly:true,
+    })),
+  };
+}
+function lineageMachineColor(machine){
+  const spec=machine.isLocal
+    ?resolveMultiMachineLocalColorSpec(machine)
+    :resolvePeerMachineStyleColor(machine,null,machine.tone_token||'peer-a');
+  return spec?.hex||'var(--amber)';
+}
+function renderLineage(){
+  const roster=lineageRoster();
+  const machines=new Map(roster.machines.map(machine=>[machine.id,machine]));
+  const colors=new Map(roster.machines.map(machine=>[machine.id,lineageMachineColor(machine)]));
+  const byKey=new Map(roster.agents.map(item=>[item.key,item]));
+  const parents=OrreryLineage.resolveParents(
+    roster.agents,
+    roster.machines.map(m=>({id:m.id,labels:[m.peer_id,m.peer_label,m.slug,m.name]})),
+    {partyOf:item=>item.party,addressOf:item=>item.address},
+  );
+  const ordered=[...roster.agents].sort((a,b)=>
+    Number(Boolean(machines.get(b.machine)?.isLocal))-Number(Boolean(machines.get(a.machine)?.isLocal))
+    ||a.name.localeCompare(b.name)).map(item=>item.key);
+  const plan=OrreryLineage.layout(ordered,parents);
+  const positions=new Map();
+  plan.positions.forEach((spot,key)=>{
+    const agent=byKey.get(key).source;
+    positions.set(key,{
+      x:spot.x,y:spot.y,agent,hue:OC.lineageHue.get(agent.name)||'#f2b65a',
+      working:agent.running!==false&&agent.act_state==='work'&&agent.presence_observed!==false,
+    });
+  });
+  const dims={...PLANET,width:plan.width,height:plan.height,nodeScale:1.3};
+  prepareMotion(planetMotion,{width:plan.width,height:plan.height,positions,parentOf:parents},true,dims);
+  // A Mail event names a local agent; its seat is found by name and machine.
+  planetMotion.states.forEach((state,key)=>{state.machine=machines.get(byKey.get(key).machine);});
+  planetSvg.setAttribute('viewBox',`0 0 ${plan.width} ${plan.height}`);
+  planetSvg.classList.remove('telemetry-network');
+  planetSvg.classList.toggle('peer-preview-graph',roster.multi);
+  delete planetSvg.dataset.peerCloudStyle;
+
+  const defs=svgEl('defs'),ground=svgEl('g',{class:'lineage-ground'}),
+    mailLayer=svgEl('g',{class:'lineage-mail-layer'}),links=svgEl('g',{class:'lineage-links'}),
+    nodes=svgEl('g',{class:'orrery-node-layer'});
+  const machineOf=key=>byKey.get(key).machine;
+  OrreryLineage.drawNebula(svgEl,{defs,layer:ground,width:plan.width,height:plan.height,
+    positions:plan.positions,parents,machineOf,colors});
+  if(plan.dividerY!==null&&plan.roots.length){
+    ground.appendChild(svgEl('line',{x1:40,x2:plan.width-40,y1:plan.dividerY,y2:plan.dividerY,stroke:'var(--hair)'}));
+    const note=svgEl('text',{class:'lineage-loners',x:40,y:plan.dividerY+18,fill:'var(--ink-faint)','font-size':13});
+    note.textContent='No parent or child';
+    ground.appendChild(note);
+  }
+  OrreryLineage.drawLinks(svgEl,{layer:links,positions:plan.positions,parents,
+    nameOf:key=>byKey.get(key).name,machineOf});
+  if(lineageMailLines)for(const edge of roster.mail){
+    const from=positions.get(edge.a),to=positions.get(edge.b);
+    if(!from||!to)continue;
+    const line=drawPeerMailEdge(mailLayer,edge,from,to,positions,dims,true);
+    const d=OrreryLineage.mailPath(from,to);
+    line.querySelectorAll('path').forEach(path=>path.setAttribute('d',d));
+    line.querySelector('.orrery-mail-edge-core').style.stroke='var(--amber)';
+  }
+
+  const names=roster.agents.map(item=>item.name);
+  const shared=new Set(names.filter((name,i)=>names.indexOf(name)!==i));
+  const prefs=roster.multi?peerFixture().getPreferences():null;
+  planetMotion.nodes.clear();
+  planetMotion.spawnEdges=[];
+  let index=0;
+  planetMotion.states.forEach((state,key)=>{
+    const spot=plan.positions.get(key),item=byKey.get(key);
+    // The seat scales the whole agent about its centre; motion owns the inner group.
+    const scale=spot.scale*(roster.multi?1.3:1.1);
+    const seat=svgEl('g',{class:'lineage-seat',
+      transform:`translate(${spot.x} ${spot.y}) scale(${scale}) translate(${-spot.x} ${-spot.y})`});
+    let group;
+    if(roster.multi){
+      const machine=machines.get(item.machine);
+      group=drawPeerMiniAgent(seat,defs,{agent:item.source,machine,x:spot.x,y:spot.y,captionWidth:126},
+        dims,prefs,roster.all,new Set(),true,index++);
+      // Machines have no icon of their own: a shared name says where it runs.
+      if(shared.has(item.name)){
+        const caption=group.querySelector('.orrery-caption-name');
+        if(caption)caption.textContent=`${item.name}@${machine?.slug||machine?.name||''}`;
+      }
+    }else{
+      group=drawPlanetAgent(seat,defs,{...state,x:spot.x,y:spot.y},index++);
+    }
+    const caption=group.querySelector('foreignObject');
+    if(caption){
+      // Room and size for a whole agent name at the full screen's scale.
+      const width=roster.multi?130:152;
+      caption.setAttribute('x',spot.x-width/2);
+      caption.setAttribute('width',width);
+      caption.setAttribute('height',38);
+      const name=caption.querySelector('.orrery-caption-name');
+      if(name&&roster.multi){name.style.fontSize='11.5px';name.style.lineHeight='15px';}
+      const role=caption.querySelector('.orrery-caption-role');
+      if(role&&roster.multi){role.style.fontSize='9.5px';role.style.lineHeight='13px';}
+    }
+    planetMotion.nodes.set(key,group);
+    nodes.appendChild(seat);
+  });
+  planetSvg.append(defs,ground,mailLayer,links,nodes);
+  planetarium.querySelector('.lineage-legend').replaceChildren(
+    ...(roster.multi?roster.machines:[]).map(machine=>{
+      const item=document.createElement('span'),dot=document.createElement('span');
+      item.style.cssText='display:inline-flex;align-items:center;gap:6px;margin-right:14px';
+      dot.style.cssText=`width:9px;height:9px;border-radius:50%;background:${colors.get(machine.id)}`;
+      item.append(dot,String(machine.name||machine.slug||''));
+      return item;
+    }));
+}
+function syncPlanetariumHead(){
+  const lineage=lineageActive();
+  planetarium.querySelector('.planetarium-note').hidden=lineage;
+  planetarium.querySelector('.lineage-legend').hidden=!lineage;
+  planetarium.querySelector('.lineage-mail-toggle').hidden=!lineage;
+  planetSvg.setAttribute('aria-label',lineage?LINEAGE_LABEL:HIERARCHY_GRAPH_LABEL);
+  if(!lineage){delete planetSvg.dataset.lineage;return false;}
+  planetSvg.dataset.lineage='1';
+  return true;
+}
 function renderPlanetarium(){
   if(!planetSvg||!planetarium.classList.contains('on'))return;
   const flights=preservedMailEffects(planetSvg);
   planetSvg.replaceChildren();
+  if(syncPlanetariumHead()){
+    renderLineage();
+    flights.forEach(flight=>planetSvg.appendChild(flight));
+    syncMotionLoop();
+    return;
+  }
   if(peerPreviewEnabled()&&renderPeerPlanetarium()){
     flights.forEach(flight=>planetSvg.appendChild(flight));
     return;
@@ -4579,23 +4749,30 @@ function ensurePlanetarium(){
   const title=document.createElement('div');
   title.id='planetariumTitle';
   title.className='planetarium-title';
-  title.textContent='Planetarium';
+  title.textContent='Lineage';
   const note=document.createElement('div');
   note.className='planetarium-note';
   note.textContent='SPAWN FOREST · LIVE MAIL (90 S)';
-  const telemetry=document.createElement('button');
-  telemetry.className='oc-btn oc-btn--primary oc-btn--s oc-btn--auto oc-btn--text planetarium-telemetry';telemetry.type='button';
-  telemetry.innerHTML=(OrreryIcons.markup('network')||'')+'<span>Open telemetry</span>';
-  telemetry.setAttribute('aria-label','Open the telemetry network dashboard');
-  telemetry.addEventListener('click',()=>{
-    // Keep the nested overlays ordered: reveal the telemetry workspace before
-    // its open event reaches cockpit.html.
-    closePlanetarium();
-    document.dispatchEvent(new CustomEvent('oc:open-telemetry',{
-      detail:{focus:OC.activeAgent&&OC.activeAgent()||miniFocusName||''},
-    }));
+  head.append(title,note);
+  const legend=document.createElement('div');
+  legend.className='lineage-legend';
+  legend.style.cssText='font-size:12px;color:var(--ink-dim)';
+  legend.hidden=true;
+  const mail=document.createElement('button');
+  mail.type='button';
+  mail.className='oc-btn oc-btn--s lineage-mail-toggle';
+  mail.innerHTML=OrreryIcons.markup('mail');
+  mail.title='Show Mail lines';
+  mail.setAttribute('aria-label','Show Mail lines');
+  mail.setAttribute('aria-pressed','false');
+  mail.hidden=true;
+  mail.style.marginLeft='auto';
+  mail.addEventListener('click',()=>{
+    lineageMailLines=!lineageMailLines;
+    mail.setAttribute('aria-pressed',String(lineageMailLines));
+    renderPlanetarium();
   });
-  head.append(title,note,telemetry);
+  head.append(legend,mail);
   planetSvg=svgEl('svg',{
     class:'planetarium-svg',
     viewBox:`0 0 ${PLANET.width} ${PLANET.height}`,
@@ -4621,9 +4798,8 @@ function openPlanetarium(){
   renderPlanetarium();
   requestAnimationFrame(()=>planetSvg.focus());
 }
-/* The graph menu's full-screen item. In the Focus and Planetarium views it is
-   Planetarium, the Telemetry network (cockpit.html openNetwork). In Hierarchy
-   ('orrery') it is Lineage, this file's own map; goo_menu.js names the item. */
+/* The graph menu opens the native tree in Lineage ('orrery'), and the
+   Telemetry network in Focus and Planetarium. goo_menu.js names the item. */
 function openFullGraph(){
   if(miniMode==='orrery'){
     openPlanetarium();return;
@@ -5137,7 +5313,8 @@ function refreshCommEdges(){
   miniMotion.edgeOffsets=miniParallelOffsets(miniMotion);
   updateSurfaceGeometry(miniMotion);
   syncMiniEdgeSubject();
-  if(planetarium&&planetarium.classList.contains('on')){
+  // Lineage keeps no standing Mail lines; a send still flies as a comet.
+  if(planetarium&&planetarium.classList.contains('on')&&!lineageActive()){
     renderCommLayer(
       planetSvg,planetPositions,
       (planetMotion&&planetMotion.layoutDimensions)||PLANET);
@@ -5347,7 +5524,8 @@ function playNewPeerDeliveries(messages,fixture,telemetryNodeNames=null){
   const previous=peerSeenDeliveredIds;
   const delivered=peerSeenDeliveredIds=new Set();
   const visible=!document.hidden&&!miniSvg.hasAttribute('hidden');
-  const canPlay=visible&&previous&&(telemetryNodeNames||previous.size);
+  const lineage=lineageActive()&&Boolean(planetarium?.classList.contains('on'))&&!document.hidden;
+  const canPlay=(visible||lineage)&&previous&&(telemetryNodeNames||previous.size);
   const positionKey=party=>{
     const key=fixture.partyKey(party);
     return telemetryNodeNames?telemetryNodeNames.get(key):key;
@@ -5359,11 +5537,14 @@ function playNewPeerDeliveries(messages,fixture,telemetryNodeNames=null){
     // Telemetry already animates incoming Mail from the local Mail poll.
     if(telemetryNodeNames&&msg.sender_party?.isLocal!==true)continue;
     const fromKey=positionKey(msg.sender_party||msg);
-    if(!miniPositions.has(fromKey))continue;
     for(const rec of msg.recipients||[]){
       if(telemetryNodeNames&&rec.isLocal!==false)continue;
       const toKey=positionKey(rec.party||rec);
-      if(toKey===fromKey||!miniPositions.has(toKey))continue;
+      if(toKey===fromKey)continue;
+      if(lineage&&!motionIsReduced()&&planetPositions.has(fromKey)&&planetPositions.has(toKey)){
+        animateComet(planetSvg,planetPositions,fromKey,toKey,msg,true);
+      }
+      if(!miniPositions.has(fromKey)||!miniPositions.has(toKey))continue;
       if(motionIsReduced())showMiniArrivalSubject(toKey,msg);
       else animateComet(miniSvg,miniPositions,fromKey,toKey,msg,false);
     }

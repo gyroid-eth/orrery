@@ -56,7 +56,7 @@ const ACTIONS=[
   {id:'appearance',icon:'settings',kind:'panel',name:'Graph settings',description:'View, Network depth (hop count), Mail links, Node size.'},
   {id:'zoom-in',icon:'plus',action:'zoomIn',name:'Zoom in',description:'Zoom the Mini graph in.'},
   {id:'zoom-out',icon:'minus',action:'zoomOut',name:'Zoom out',description:'Zoom the Mini graph out.'},
-  {id:'view',icon:'network',kind:'check',name:'View',description:'Cycle Hierarchy, Focus and Planetarium.'},
+  {id:'view',icon:'network',kind:'check',name:'View',description:'Cycle Lineage, Focus and Planetarium.'},
   {id:'order',icon:'users',kind:'check',name:'Order',description:'Mail order: timeline or by recipient.'},
   {id:'filter',icon:'filter',kind:'panel',name:'Filter',description:'Filter Mail by agent or pair.'},
 ];
@@ -147,7 +147,7 @@ function titleFor(id){
   const state=mailState();
   let title='';
   if(id==='planetarium')title=itemFor(id).name;
-  else if(id==='view')title='Mini graph: '+(mode()==='orrery'?'Hierarchy':mode()==='telemetry'?'Planetarium':'Focus');
+  else if(id==='view')title='Mini graph: '+(mode()==='orrery'?'Lineage':mode()==='telemetry'?'Planetarium':'Focus');
   else if(id==='expand')title=isExpanded()?'Collapse graph':'Expand graph';
   else if(id==='order')title=state.timeline?'Mail order: timeline. Group by recipient':'Mail order: by recipient. Show timeline';
   else if(id==='filter')title=state.filterActive?'Filter mail, on':'Filter mail';
@@ -389,7 +389,7 @@ function moveFocus(delta,fromId){
 
 function toastLabel(id){
   if(id==='expand')return isExpanded()?'Expanded graph':'Collapsed graph';
-  if(id==='view')return mode()==='orrery'?'Hierarchy view':mode()==='telemetry'?'Planetarium view':'Focus view';
+  if(id==='view')return mode()==='orrery'?'Lineage view':mode()==='telemetry'?'Planetarium view':'Focus view';
   if(id==='order')return mailState().timeline?'Timeline':'By recipient';
   if(id==='graph')return graphOpen()?'Mini graph shown':'Mini graph hidden';
   if(id==='zoom-out'||id==='zoom-in')return 'Zoom '+Math.round(zoom()*100)+'%';

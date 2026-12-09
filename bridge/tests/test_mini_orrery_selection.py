@@ -592,7 +592,7 @@ def test_mini_mail_edges_stay_straight_and_clear_portraits_without_masks(mini_br
       const route=sender=>document.dispatchEvent(new CustomEvent('oc:mail-route',
         {detail:{sender,recipients:[sender==='Alpha'?'Zulu':'Alpha']}}));
       route('Alpha');
-      const graphs=['#orrery','.planetarium-svg'].map(selector=>{
+      const graphs=['#orrery'].map(selector=>{
         const svg=document.querySelector(selector);
         const portrait=svg.querySelector('[data-agent=Middle] .orrery-hit');
         const x=Number(portrait.getAttribute('cx')),y=Number(portrait.getAttribute('cy'));
@@ -616,12 +616,13 @@ def test_mini_mail_edges_stay_straight_and_clear_portraits_without_masks(mini_br
         return {...rest,reverseMatches:points.every((p,i)=>Math.hypot(p.x-reverse[i].x,p.y-reverse[i].y)<.05)};
       });
     })()""")
-    mini, planet = result
+    mini, = result
+    # The Lineage full screen keeps no standing Mail lines until asked.
+    assert evaluate("document.querySelectorAll('.planetarium-svg .orrery-comm-edge').length") == 0
     for graph in result:
         assert graph['clear'], graph
         assert graph['selectedMatches'] and graph['reverseMatches'], graph
     assert mini['maskFree'] and not mini['bent'] and mini['clearance'] >= 16.9, mini
-    assert planet['bent'] and planet['clearance'] >= 32, planet
 
 
 @pytest.mark.parametrize('scale', [70, 100, 160])
