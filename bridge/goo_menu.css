@@ -38,6 +38,12 @@ html[data-color-theme="light"] .col.mail{--goo-veil:rgb(37 35 31 / .08)}
   border-radius:50%;background:var(--goo-object);will-change:transform;
 }
 .goo-blob-main{transform-origin:100% 50%;border-radius:999px}
+.goo-wrap.is-resting .goo-layer{
+  --goo-rest-pad:31px;
+  left:-48px;top:-48px;width:96px;height:96px;
+}
+.goo-wrap.is-resting .goo-blob{will-change:auto}
+.goo-wrap.is-resting .goo-blob:not(.goo-blob-main){display:none}
 
 .goo-bubble{
   position:absolute;left:0;top:0;width:38px;height:38px;

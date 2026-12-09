@@ -24,7 +24,7 @@ const stepSpring=s=>{const a=-s.k*(s.x-s.t)-s.c*s.v;s.v+=a*s.dt;s.x+=s.v*s.dt;};
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 
 /* The same substepped, sim-time loop as the reference motion.js. */
-let last=performance.now(),clock=0;
+let last=performance.now();
 let running=false,sleeping=false,rafId=0;
 const timers=[];
 const after=(sec,fn)=>{const t={t:sec,fn};timers.push(t);return t;};
@@ -34,7 +34,6 @@ function frame(now){
   let dt=Math.min((now-last)/1000,1/30);last=now;
   for(let i=timers.length-1;i>=0;i--)if((timers[i].t-=dt)<=0)timers.splice(i,1)[0].fn();
   const sub=4;dt/=sub;
-  clock+=dt*sub;
   bubbles.forEach(b=>{
     if(b.pending&&(b.pending.t-=dt*sub)<=0){
       const p=b.pending;b.pending=null;tune(b.x,p.k,p.c);tune(b.y,p.k,p.c);
@@ -45,7 +44,11 @@ function frame(now){
   for(let k=0;k<sub;k++){main.sc.dt=dt;main.w.dt=dt;main.rot.dt=dt;
     stepSpring(main.sc);stepSpring(main.w);stepSpring(main.rot);}
   render();
-  if(canSleep()){sleep();return;}
+  if(canSleep()){
+    if(open){rafId=0;running=false;}
+    else sleep();
+    return;
+  }
   rafId=requestAnimationFrame(frame);
 }
 
@@ -241,8 +244,8 @@ function render(rest=false){
   const w=main.w.x,s=rest?1:main.sc.x;
   const boxLeft=OX+MS/2-w;
   mainBlob.style.width=w+'px';
-  mainBlob.style.left=boxLeft+'px';
-  mainBlob.style.top=(OY-MS/2)+'px';
+  mainBlob.style.left=rest?'var(--goo-rest-pad)':boxLeft+'px';
+  mainBlob.style.top=rest?'var(--goo-rest-pad)':(OY-MS/2)+'px';
   mainBlob.style.transform='scale('+s+')';
   anchor.style.width=w+'px';
   anchor.style.left=(MS-w)+'px';
@@ -264,16 +267,16 @@ function render(rest=false){
   }
 }
 
-/* Sleeping: no JS frame loop, no breathing animation, and no filter repaint.
-   The closed pill rests completely still until opened or updated. */
-function restingValue(s,target){
-  return Math.abs(s.x-target)<1e-4&&Math.abs(s.v)<1e-3;
+/* The open menu stops ticking at its current targets. Only the closed menu
+   uses the smaller filter box and the canonical pill pose. */
+function restingValue(s){
+  return Math.abs(s.x-s.t)<1e-4&&Math.abs(s.v)<1e-3;
 }
 function canSleep(){
-  if(open||toastTimer||timers.length)return false;
-  if(!restingValue(main.sc,1)||!restingValue(main.w,MS)||!restingValue(main.rot,0))return false;
+  if(toastTimer||timers.length)return false;
+  if(!restingValue(main.sc)||!restingValue(main.w)||!restingValue(main.rot))return false;
   for(const b of bubbles){
-    if(b.pending||!restingValue(b.x,0)||!restingValue(b.y,0)||!restingValue(b.s,.5))return false;
+    if(b.pending||!restingValue(b.x)||!restingValue(b.y)||!restingValue(b.s))return false;
   }
   return true;
 }
@@ -296,9 +299,8 @@ function wake(){
   if(sleeping){
     sleeping=false;
     wrap.classList.remove('is-resting');
-    layer.style.transform='';
-    layer.style.transformOrigin='';
     main.sc.x=1;main.sc.v=0;
+    render();
   }
   if(!running){
     running=true;
@@ -499,12 +501,14 @@ bubbles.forEach(b=>{
   });
   b.btn.addEventListener('pointerenter',()=>{
     if(!open)return;
+    wake();
     clearTimeout(leaveTimer);
     b.s.t=1.12;
     if(!reduce.matches)tune(b.s,500,18);
   });
   b.btn.addEventListener('pointerleave',()=>{
     if(!open)return;
+    wake();
     b.s.t=1;
     if(!reduce.matches)tune(b.s,420,30);
   });
@@ -591,8 +595,8 @@ for(const name of ['oc:mail-state','oc:mail-filter-open','oc:mini-view','oc:mini
 window.addEventListener('storage',paintState);
 window.addEventListener('resize',()=>{
   measureHomes();
-  if(sleeping)return;
   if(!open)return;
+  wake();
   for(const b of bubbles){
     const home=submenu?(submenu[b.id]||{x:0,y:0}):homes[b.id];
     if(!home)continue;
