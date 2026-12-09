@@ -1842,7 +1842,9 @@ def steer_screen(editor, draft='', *, active=True, overlay=''):
 
 
 @pytest.mark.parametrize('editor,rows,tail', [
-    ('codex', ['• Queued follow-up inputs', '↳ Earlier', '↳ Check this', '⇧← edit last queued message'], []),
+    ('codex', ['• Queued follow-up inputs', '  ↳ Earlier', '  ↳ Check this', '    ⇧← edit last queued message'], []),
+    pytest.param('codex', ['• Queued follow-up inputs', '  ↳ Earlier', '  ↳ Check this',
+                          '    shift+← edit last queued message'], [], id='codex-ascii'),
     ('dsh', ['⏳ Queued · delivered after the turn', '↳ Earlier', '↳ Check this',
              'Alt+↑ Retract · Esc interrupts and holds the queue'], []),
     ('dsh', ['⏳ Queued · delivered after the turn', '↳ Earlier', '↳ Check this',
@@ -1861,6 +1863,39 @@ def test_native_queue_proves_only_the_visible_tail(editor, rows, tail):
         assert submission.queued_prompt(editor, rows, []) is None
     if editor == 'dsh':
         assert submission.queued_prompt(editor, ['⚡ Steer · delivered next', '↳ Another', *rows], tail) is None
+
+
+@pytest.mark.parametrize('continuation', [
+    '    ↳ Next line',
+    '    shift+← edit last queued message',
+], ids=['item-arrow', 'edit-hint'])
+def test_codex_queue_continuation_cannot_prove_the_last_item(continuation):
+    rows = ['• Queued follow-up inputs', '  ↳ Earlier', '  ↳ First line',
+            continuation, '    shift+← edit last queued message']
+    assert submission.queued_prompt('codex', rows, []) is None
+
+
+@pytest.mark.parametrize('width', [120, 200])
+def test_codex_0172_multiline_capture_cannot_prove_the_last_item(width):
+    capture = Path(__file__).with_name('fixtures') / f'codex-0.172-queue-{width}.txt'
+    rows = capture.read_text(encoding='utf-8').splitlines()
+    composer = rows.index('› Ask Codex to do anything')
+    assert submission.queued_prompt('codex', rows[max(0, composer - 16):composer], []) is None
+
+
+def test_codex_queue_can_prove_single_line_after_multiline_item():
+    rows = ['• Queued follow-up inputs', '  ↳ First line', '    Second line',
+            '  ↳ Check this', '    shift+← edit last queued message', '']
+    assert submission.queued_prompt('codex', rows, []) == 'Check this'
+
+
+@pytest.mark.parametrize('hint', [
+    ['  shift+← edit last queued message'],
+    ['    shift+← edit last queued', 'message'],
+], ids=['wrong-indent', 'incomplete'])
+def test_codex_queue_requires_complete_indented_hint(hint):
+    rows = ['• Queued follow-up inputs', '  ↳ Check this', *hint]
+    assert submission.queued_prompt('codex', rows, []) is None
 
 
 @pytest.mark.asyncio
