@@ -325,6 +325,7 @@ PEER_RELAY_TIMEOUT_SECONDS = 35
 PEER_RELAY_SPAWN_TIMEOUT_SECONDS = 100
 PEER_RELAY_GET_TAILS = frozenset({
     "api/edge-messages",
+    "api/machine-resources",
     "view/history",
     "view/conversation",
     "view/conversation/preview",
@@ -342,6 +343,7 @@ PEER_RELAY_GET_TAILS = frozenset({
 })
 PEER_RELAY_POST_TAILS = frozenset({
     "api/agent-role",
+    "api/machine-resources/browsers/close",
     "view/conversation/document",
     "view/terminal/capability",
     "view/terminal/targets",
@@ -349,6 +351,7 @@ PEER_RELAY_POST_TAILS = frozenset({
     "view/terminal/prepare",
     "view/terminal/commit",
     "view/terminal/steer",
+    "view/terminal/queue",
     "view/terminal/file",
     "view/terminal/image",
     "view/terminal/cancel",
@@ -363,7 +366,9 @@ PEER_RELAY_POST_TAILS = frozenset({
 
 
 def peer_relay_timeout(method: str, tail: str) -> int:
-    """Only a spawn POST gets the launch-length wait."""
+    """Keep resource reads within the cockpit's polling window."""
+    if method in {"GET", "HEAD"} and tail == "api/machine-resources":
+        return 5
     return (
         PEER_RELAY_SPAWN_TIMEOUT_SECONDS
         if method == "POST" and tail == "view/spawn"
@@ -2190,9 +2195,14 @@ class SessionBridgeManager:
         steer = message_type == 'steer-prompt'
         submit = steer or message_type == 'submit-prompt'
         interrupt = message_type == 'interrupt'
+        mode = 'steer' if steer else None
         if message_type == 'submit-prompt' and 'mode' in payload:
-            await send_error(peer, None, 'unsupported input mode')
-            return
+            from pane_submission import QUEUE_MODES
+
+            mode = payload['mode']
+            if not isinstance(mode, str) or mode not in QUEUE_MODES:
+                await send_error(peer, None, 'unsupported input mode')
+                return
         ack = payload.get('inputAck') if submit or interrupt or message_type == 'input' else None
         if (submit or interrupt or ack is not None) and (not isinstance(ack, str) or not re.fullmatch(r'[0-9]{1,16}:[0-9]{1,12}', ack)):
             await send_error(peer, None, "invalid input receipt request")
@@ -2241,18 +2251,22 @@ class SessionBridgeManager:
             status = 'refused'
             diagnostics = {'reason': 'target-or-prompt-invalid'}
             receipts = None
-            if steer:
+            if mode is not None:
                 from pane_submission import plain_steer_text
 
                 fields = {'type', 'paneId', 'session', 'incarnation', 'inputAck', 'data',
                           'mail_instance_id', 'mail_agent_id'}
+                if not steer:
+                    fields.add('mode')
                 if (set(payload) - fields or payload.get('session') != session
                         or payload.get('incarnation') != bridge._incarnation or not plain_steer_text(data)):
                     await peer.send_json(dict(type='input-ack', id=ack, paneId=pane_id,
                                               status='refused', reason='invalid-steer-input'))
                     return
-                fingerprint = (session, pane_id, bridge._incarnation, hashlib.sha256(data.encode('utf-8')).digest())
-                receipts = self._steer_receipts.setdefault(id(peer), {})
+                fingerprint = (mode, session, pane_id, bridge._incarnation, hashlib.sha256(data.encode('utf-8')).digest())
+                if mode != 'queue-status':
+                    receipts = self._steer_receipts.setdefault(id(peer), {})
+            if receipts is not None:
                 if ack in receipts:
                     original, receipt = receipts[ack]
                     if original != fingerprint:
@@ -2279,8 +2293,8 @@ class SessionBridgeManager:
                 args = () if interrupt else (data,)
                 diagnostics.clear()
                 options = {'diagnostics': diagnostics} if submit else {} if interrupt else {'acknowledge': True}
-                if steer:
-                    options.update(mode='steer', valid=current)
+                if mode is not None:
+                    options.update(mode=mode, valid=current)
                 try:
                     if isinstance(target, FreshPaneBoundary):
                         proofs = bridge._fresh_peer_proofs.get(peer)
@@ -2298,8 +2312,9 @@ class SessionBridgeManager:
                 reason = None if status == 'accepted' else diagnostics.get('reason') or status
                 candidate = diagnostics.get('detail')
                 detail = candidate if isinstance(candidate, str) and re.fullmatch(r'[a-z][a-z-]{0,31}', candidate) else None
-                log_agent_action(message_type, session, status,
-                                 reason + ':' + detail if isinstance(reason, str) and detail else reason)
+                if mode != 'queue-status':
+                    log_agent_action(message_type, session, status,
+                                     reason + ':' + detail if isinstance(reason, str) and detail else reason)
             ack_payload = dict(type='input-ack', id=ack, paneId=pane_id, status=status)
             # A refusal without its reason reads as silence in the cockpit; the
             # operator needs the same reason the log keeps.
@@ -3578,7 +3593,7 @@ async def conversation_full_read(request, name, query, cursor, limit, polls, sta
         polls.remember(name,current,result,signature,checked,digest,provider=provider,fingerprint=fingerprint)
     for index,event in enumerate(result['events']):
         event=recorded_mail(event);result['events'][index]=event
-    empty=(cursor is not None and query.get('before') is None and not result['events']
+    empty=(cursor is not None and query.get('before') is None and not result['events'] and not result.get('queue_events')
            and not result.get('has_newer'))
     return dict(result,provider=provider),empty
 
@@ -3687,20 +3702,24 @@ async def conversation_reference(request: web.Request, *, reveal: bool = False) 
     headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
              'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"}
     try:
-        thumbnail=mobile=False
+        thumbnail=mobile=html=False
         if reveal:
             if request.query:raise PreviewUnavailable('invalid_query')
             payload=await request.json()
-            if not isinstance(payload,dict) or set(payload)!={'ref'}:raise PreviewUnavailable('invalid_query')
+            if (not isinstance(payload,dict) or set(payload) not in ({'ref'},{'ref','html'})
+                    or payload.get('html',True) is not True):raise PreviewUnavailable('invalid_query')
             ref=payload['ref']
+            html=payload.get('html',False)
         else:
-            if (set(request.query)-{'ref','thumbnail','mobile'}
+            if (set(request.query)-{'ref','thumbnail','mobile','html'}
                     or len(request.query.getall('ref',[]))!=1
-                    or any(request.query.getall(key,['1'])!=['1'] for key in ('thumbnail','mobile'))):
+                    or any(request.query.getall(key,['1'])!=['1'] for key in ('thumbnail','mobile','html'))
+                    or ('html' in request.query and ('mobile' not in request.query or 'thumbnail' in request.query))):
                 raise PreviewUnavailable('invalid_query')
             ref=request.query['ref']
             thumbnail=request.query.get('thumbnail')=='1'
             mobile=request.query.get('mobile')=='1'
+            html=request.query.get('html')=='1'
         if not isinstance(ref,str) or not re.fullmatch(r'[A-Za-z0-9_-]{32}',ref):raise PreviewUnavailable('invalid_reference')
         # Fresh has only a public text projection. Never bypass it by discovering
         # provider paths through another runtime route.
@@ -3708,10 +3727,12 @@ async def conversation_reference(request: web.Request, *, reveal: bool = False) 
         store=request.app[CONVERSATION_REFERENCES_KEY]
         name=store.owner(ref)
         row=await conversation_bound_row(request,name)
-        result=await asyncio.to_thread(store.read,ref,row,reveal=reveal,thumbnail=thumbnail,mobile=mobile)
+        result=await asyncio.to_thread(store.read,ref,row,reveal=reveal,thumbnail=thumbnail,mobile=mobile,
+                                       **({'html':True} if html else {}))
         current=await conversation_bound_row(request,name)
         if conversation_binding(row)!=conversation_binding(current):raise PreviewUnavailable('reference_expired')
         if reveal:
+            if html:return web.json_response({'ok':True,'path':str(result)},headers=headers)
             # Same file-manager adapter as existing reveal-path, never serves
             # bytes and never accepts a browser path. Explicit click only.
             await asyncio.to_thread(reveal_in_finder,result)
@@ -5762,7 +5783,7 @@ Start-Process -FilePath ([Console]::In.ReadToEnd()) -ErrorAction Stop
 """
 
 
-def launch_url(url: str) -> None:
+def launch_url(url: str, *, use_wslview: bool = True) -> None:
     """Hand a web URL to the OS default browser (Windows' browser under WSL)."""
     kind = host_kind()
     if kind == "mac":
@@ -5770,7 +5791,7 @@ def launch_url(url: str) -> None:
     elif kind == "wsl":
         if problem := wsl_interop_problem():
             raise OSError(problem)
-        wslview = shutil.which("wslview")
+        wslview = shutil.which("wslview") if use_wslview else None
         powershell = windows_powershell()
         if wslview:
             try:
@@ -5908,6 +5929,20 @@ def windows_path(path: pathlib.Path) -> str:
     if done.returncode != 0 or not converted:
         raise OSError(f"wslpath -w failed: {done.stderr.strip()[:300] or done.returncode}")
     return converted
+
+
+def regular_html(path: pathlib.Path) -> bool:
+    return path.suffix.lower() == '.html' and not path.is_symlink() and path.is_file()
+
+
+def open_pane_path(path: pathlib.Path) -> str:
+    if not regular_html(path):
+        return reveal_in_finder(path)
+    if host_kind() == 'wsl':
+        launch_url(windows_path(path), use_wslview=False)
+    else:
+        launch_url(str(path))
+    return 'html'
 
 
 # Claude Code shortens a long path to fit its pane, with one "…" standing for
@@ -6227,13 +6262,7 @@ FILE_MANAGER_NAMES = {"mac": "Finder", "wsl": "Explorer", "linux": "the file man
 
 
 async def reveal_path(request: web.Request) -> web.Response:
-    """Reveal a filesystem path printed in a cockpit pane in Finder.
-
-    Accepts absolute or ~-relative paths that exist; never executes them and
-    never opens them with an application (that is what the path's own app
-    association would do): a file, a bundle or a link is selected in its
-    folder, a plain folder opens.
-    """
+    """Open a regular HTML file or reveal an existing absolute or home-relative path."""
     try:
         payload = await request.json()
     except (json.JSONDecodeError, UnicodeDecodeError):
@@ -6276,9 +6305,9 @@ async def reveal_path(request: web.Request) -> web.Response:
             status=409,
         )
     path = matches[0]
-    manager = FILE_MANAGER_NAMES.get(host_kind(), "the file manager")
+    manager = "the browser" if regular_html(path) else FILE_MANAGER_NAMES.get(host_kind(), "the file manager")
     try:
-        kind = await asyncio.to_thread(reveal_in_finder, path)
+        kind = await asyncio.to_thread(open_pane_path, path)
     except RevealUnavailable as exc:
         # The cockpit shows `show` for the person to open by hand.
         return web.json_response(
@@ -7257,6 +7286,7 @@ PUBLIC_FILES = {"/" + name: name for name in (
     "button_language.js", "icons.js",
     "spawn_picker.js", "effort_slider.js", "spawn_catalog_loader.js", "prefs_sync.js", "phone_settings.js", "settings_rail.js",
     "protected_folders.js", "context_rotation.js",
+    "machine_resources.js", "machine_resources.css",
     "theme_core.js", "theme_controller.js", "local_model_makers.js", "roster_descriptor.js", "roster_history.js", "roster_edit.js", "demo_mask.js",
     "demo_mode.js", "peer_fixture.js", "peer_agents.js", "orrery_view.js", "lineage_view.js", "mail_graph_effects.js", "mail_view.js", "goo_menu.js", "cockpit_tour.js",
     "cockpit_full_tour.js", "telemetry_light.js", "prompt_spring.js", "exit_dust.js", "prompt_composer.js", "prompt_recipients.js", "prompt_attachments.js",

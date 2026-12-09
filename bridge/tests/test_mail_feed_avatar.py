@@ -151,7 +151,7 @@ def test_mini_comets_show_arrival_ripples_and_subjects_for_each_recipient(cockpi
       }]}}));
       window.cometFlights=()=>[...graph.querySelectorAll('.orrery-comet-flight')];
       window.arrivalRipples=()=>[...graph.querySelectorAll('.orrery-comet-ripple')];
-      window.arrivalCaptions=()=>[...graph.querySelectorAll('.orrery-caption-arrival')];
+      window.arrivalCaptions=()=>[...document.querySelectorAll('#miniGraphViewport .graph-arrival-caption:not([hidden])')];
     })()""")
     client.call('Emulation.setEmulatedMedia', features=[
         {'name': 'prefers-reduced-motion', 'value': 'no-preference'},
@@ -194,7 +194,7 @@ def test_mini_comets_show_arrival_ripples_and_subjects_for_each_recipient(cockpi
     assert js('arrivalCaptions().length') == 0
     assert js('advanceFlights(11700);cometFlights().length') == 0
     assert js("""arrivalCaptions().map(caption=>[
-      caption.closest('.mini-agent').dataset.agent,caption.textContent,
+      caption.dataset.arrivalFor,caption.textContent,
     ]).sort()""") == [
         ['FirstRecipient', 'First delivery'],
         ['SecondRecipient', 'First delivery'],
@@ -208,7 +208,8 @@ def test_mini_comets_show_arrival_ripples_and_subjects_for_each_recipient(cockpi
           return Math.hypot(center.x-face.x-face.width/2,center.y-face.y-face.height/2)<1;
         });
       })""")
-    assert js('advanceRipples(11975);arrivalRipples().map(ring=>ring.r.baseVal.value)') == [19.5, 19.5]
+    radii = js('advanceRipples(11975);arrivalRipples().map(ring=>ring.getBoundingClientRect().width/2)')
+    assert radii == pytest.approx([21.45, 21.45], abs=0.01)
     assert js('advanceRipples(12250);arrivalRipples().length') == 0
     client.call('Emulation.setEmulatedMedia', features=[
         {'name': 'prefers-reduced-motion', 'value': 'reduce'},

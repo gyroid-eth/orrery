@@ -7,6 +7,7 @@
 .mini-graph:has(.miniorrery[hidden]),
 .mini-graph:has(.miniorrery[hidden])+.mail-graph-divider{display:none}
 .mini-graph.orrery-mode{width:100%;margin:4px 0 0}
+.mini-graph.auto-height:not(.is-expanded){transition:height 150ms ease-out}
 /* Zoomed graphs use scroll offsets for drag, wheel and keyboard panning. */
 .mini-graph-scroll{width:100%;height:100%;overflow:auto;scrollbar-width:none;overflow-anchor:none;overscroll-behavior:contain}
 .mini-graph-scroll::-webkit-scrollbar{display:none}
@@ -24,7 +25,10 @@
   background:var(--panel);box-shadow:0 14px 34px rgb(0 0 0 / .38);
 }
 @keyframes mini-graph-in{from{opacity:0;scale:.97}to{opacity:1;scale:1}}
-@media(prefers-reduced-motion:reduce){.mini-graph.is-expanded{animation:none}}
+@media(prefers-reduced-motion:reduce){
+  .mini-graph.is-expanded{animation:none}
+  .mini-graph.auto-height:not(.is-expanded){transition:none}
+}
 .mini-graph-appearance{
   position:fixed;inset:auto;margin:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
   box-sizing:border-box;padding:12px 14px;border:1px solid var(--hair);border-radius:10px;
@@ -154,9 +158,9 @@
 .orrery-agent.is-working[data-decode-rate] :is(.mini-lineage-ring,.planet-lineage-ring,.peer-agent-ring){
   filter:drop-shadow(0 0 calc(var(--decode-glow,0) * 18px) rgb(var(--theme-accent-rgb) / var(--decode-glow,0)));
 }
-.mini-agent.is-working .mini-motion-ring{
+.mini-agent .orrery-motion-ring{stroke-width:var(--mini-working-ring-width,1.6px)}
+.mini-agent.is-working .orrery-motion-ring{
   opacity:var(--mini-working-ring-opacity,.9);
-  stroke-width:var(--mini-working-ring-width,1.6px);
   animation-duration:calc(var(--decode-spin,2.8s) / var(--mini-working-ring-rate,1));
   animation-delay:var(--mini-working-ring-delay,0s);
   animation-play-state:var(--mini-working-ring-play-state,running);
@@ -168,17 +172,28 @@
 .orrery-caption-name,.orrery-caption-role{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .orrery-caption-role{font-size:7.5px;line-height:9px;font-weight:400;color:var(--ink-dim)}
 .mini-agent foreignObject{overflow:visible}
-.mini-agent .orrery-caption-name{
+.mini-agent:not(.planet-agent) .orrery-caption-name{
   font-size:calc(var(--right-text-size,12px) * var(--mini-caption-name,9) / 12);
   line-height:calc(var(--right-text-size,12px) * (var(--mini-caption-name,9) + 2) / 12);
 }
-.mini-agent .orrery-caption-role{
-  font-size:calc(var(--right-text-size,12px) * 7.5 / 12);
-  line-height:calc(var(--right-text-size,12px) * 9 / 12);
+.mini-agent:not(.planet-agent) .orrery-caption-role{
+  font-size:calc(var(--right-text-size,12px) * 7.5 * var(--mini-role-scale,1) / 12);
+  line-height:calc(var(--right-text-size,12px) * 9 * var(--mini-role-scale,1) / 12);
 }
+.mini-agent .orrery-caption-action{--mini-role-scale:1}
+#orrery.telemetry-physics .annot-lab:not([data-arrival-only]){font-size:calc(6.8px * var(--mini-role-scale,1))}
 .orrery-caption-action{color:var(--amber);font-weight:600}
 .planet-agent .orrery-caption{font-size:15px;line-height:19px}
-.planet-agent .orrery-caption-role{font-size:11px;line-height:15px}
+.planet-agent .orrery-caption-role{font-size:calc(11px * var(--mini-role-scale,1));line-height:calc(15px * var(--mini-role-scale,1))}
+.graph-arrivals{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:1}
+.graph-arrival-caption{
+  position:absolute;color:var(--amber);
+  font-size:calc(var(--right-text-size,12px)*.6875);
+  line-height:calc(var(--right-text-size,12px)*.825);
+}
+.graph-arrival-caption[hidden]{display:none}
+.graph-arrival-active :is(.orrery-caption-role,.annot-lab,.annot-pill){visibility:hidden}
+html.page-unfocused .graph-arrival-caption>span{animation:none}
 /* 承認待ち(!)と質問待ち(?)は色で区別する。literal color で書くのは、暖色テーマが
    --cyan を --amber に alias しており、変数だとまさに区別が要る場面で区別が消えるため。
    dashboard 側 (.askbub/.qbub) と同じ意味・同じ2色。 */
@@ -198,8 +213,8 @@
 .orrery-state-glyph text{fill:var(--ink);font:italic 600 11px var(--serif);letter-spacing:-.04em;paint-order:stroke;stroke:rgba(8,6,5,.9);stroke-width:2.6px;stroke-linejoin:round}
 .orrery-state-glyph.attention text{fill:#ff8a7d;filter:drop-shadow(0 0 5px rgba(255,106,93,.7))}
 .orrery-state-glyph.question text{fill:#7ceeff;filter:drop-shadow(0 0 5px rgba(54,232,255,.65))}
-.planetarium-svg .orrery-state-orbit{stroke-width:1.55}
-.planetarium-svg .orrery-state-glyph text{font-size:19px}
+[data-lineage] .orrery-state-orbit{stroke-width:1.55}
+[data-lineage] .orrery-state-glyph text{font-size:19px}
 /* 遠くからでも気づける跳ね。ゆっくりした opacity の明滅では気づけない */
 @keyframes orrery-glyph-bounce{
   0%{transform:scale(.45) translateY(4px);opacity:.35}
@@ -234,6 +249,15 @@
 .planetarium-svg{
   display:block;width:100%;height:100%;min-height:0;flex:1;
 }
+.planetarium-panel > .planetarium-svg[hidden]{display:none}
+.orrery-planetarium:has(.planetarium-panel > .mini-graph){padding:14px}
+.planetarium-panel:has(> .mini-graph){width:100%}
+.planetarium-panel > .mini-graph{
+  position:relative;inset:auto;display:block;flex:1;min-height:0;
+  width:100%!important;height:auto!important;margin:0;animation:none;
+}
+.planetarium-panel > .mini-graph #orrery[hidden]{display:block}
+.planetarium-head .lineage-mail-toggle[hidden] + .lineage-close{margin-left:auto}
 .planet-portrait-fallback{fill:#24282f}
 .planet-initials{
   fill:var(--ink);font-family:var(--serif);font-size:17px;font-weight:500;
@@ -269,9 +293,11 @@
 }
 
 /* Center-pane selection: a static hairline outside the working arc. */
-.mini-selection-ring{
-  fill:none;stroke:var(--ink);stroke-width:.75;pointer-events:none;
+.mini-selection-ring,#orrery.miniorrery.telemetry-physics .node .mini-selection-ring{
+  fill:none;stroke:var(--mini-selection-color,var(--ink));stroke-width:.75;
+  pointer-events:none;vector-effect:non-scaling-stroke;
 }
+html[data-color-theme="light"] .mini-selection-ring{--mini-selection-color:var(--theme-accent-edge)}
 
 /* Compact provider seats preserve node positions and the selection extent. */
 .mini-provider-badge{pointer-events:none}

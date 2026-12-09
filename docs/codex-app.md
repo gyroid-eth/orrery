@@ -130,7 +130,7 @@ CODEX_HOME="$HOME/.codex" \
 
 先に read-only の確認だけを行う場合は `--dry-run` を加えます。refresh は exact plugin が installed + enabled で、既存 local marketplace root が一致するときだけ、配置済み integration から snapshot を再構築して正規の `codex plugin add` を実行します。未導入または disabled なら理由付きで skip し、plugin を自動導入・有効化しません。別 marketplace、registry 読取失敗、または CLI が選んだ cache payload の hooks / runner / recorder 不一致はエラーです。
 
-この経路は env、plist、service、install-state を再構成しません。**full installer の `--no-service` は純粋な plugin refresh の代用ではありません。** refresh 後は Codex の `/hooks` で AgentStack の hooks（lifecycle の 6 つと PreToolUse の 3 つ）を review・承認し、その後に新しい Codex process / thread で SessionStart の ID 対応を確認してください。既に起動中の子で SessionStart が再発火することは保証しません。
+この経路は env、plist、service、install-state を再構成しません。**full installer の `--no-service` は純粋な plugin refresh の代用ではありません。** refresh 後は Codex の `/hooks` で AgentStack の lifecycle hooks を review・承認し、その後に新しい Codex process / thread で SessionStart の ID 対応を確認してください。既に起動中の子で SessionStart が再発火することは保証しません。
 
 `--no-service` の install を前面で動かす場合は、生成された runner を実行します。
 

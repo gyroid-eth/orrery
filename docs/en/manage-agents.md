@@ -4,13 +4,13 @@
 
 1. Select an agent in **Agents** on the left to open its terminal.
 2. Turn on **Select** to choose agents (you can also select agents on paired machines).
-3. Choose **Message** to send one instruction to the selected agents, or **Exit** (check the count, then select **Confirm**) to end them together. For remote agents, **Message** targets one remote agent at a time, while **Exit** can combine local and remote agents (each paired machine decides whether its agent may be exited). **Reboot** works only on agents on this computer.
+3. Choose **Message** to send one instruction to the selected agents, or **Exit** (check the count, then select **Confirm**) to end them together. For remote agents, **Message** targets one remote agent at a time, while **Exit** can combine local and remote agents (each paired machine decides whether its agent may be exited).
 
 ## Focus only on agents that need you
 
 ![The header lists how many agents need you, are working, or are waiting](../images/guides/agent-activity.png)
 
-**Working** counts agents doing work. **Waiting** counts agents ready for their next instruction. Select **need you** to filter for agents waiting for an answer or approval. Agents waiting on another computer count too, and that computer's heading shows its own count. A child stopped by an output limit or API error, with no new instruction received by Mail since, shows `STALLED` instead. It does not count toward **need you**, and its parent gets a Mail.
+**Working** counts agents doing work. **Waiting** counts agents ready for their next instruction. Select **need you** to filter for agents waiting for an answer or approval.
 
 ![Click 2 need you in the header to filter the roster to agents waiting for an answer or approval, check the ! and ? badges in Mini Graph, open one to reply, and watch the need you count drop by one](../images/guides/need-you.gif)
 

@@ -466,6 +466,7 @@
       close();(returnFocus?.()||scroll)?.focus({preventScroll:true});
     }
     async function open(ref,{follow=false,saved=null,heading='',wiki=true}={}){
+      if((ref.id&&ref.format==='html'||ref.path&&/\.html$/i.test(ref.path))&&await source.openHtml?.(ref))return;
       if(!follow&&!saved)noteHistory.length=0;
       onBeforeOpen();cancel();current=null;selected=ref;markSelected();const token=generation;
       let isMarkdown=Boolean(ref.note)||(!ref.media&&/\.(?:md|markdown)$/i.test(ref.label));
@@ -608,7 +609,7 @@
           remember(ref);
           const chip=button('conversation-file',ref.kind==='image'?'▧ ':'▤ ',()=>open(ref));
           chip.appendChild(fileLabel('span','',ref.label));
-          chip.title='Preview current '+(ref.kind==='image'?'image':'file');chip.dataset.refId=ref.id;chips.appendChild(chip);
+          chip.title=source.openHtml&&ref.format==='html'?'Open in browser':'Preview current '+(ref.kind==='image'?'image':'file');chip.dataset.refId=ref.id;chips.appendChild(chip);
           chip.setAttribute('aria-pressed',String(selected?.id===ref.id));
         }
         if(chips.childElementCount){

@@ -434,7 +434,7 @@ bash ~/orrery-telemetry/scripts/install-codex-app-integration.sh --project-key "
 codex
 ```
 
-hook の確認の画面が出たら、AgentStack の 9 つを trust します。6 つは SessionStart・SubagentStart・UserPromptSubmit・PostToolUse・Stop・SubagentStop で、どれも `run-hook.sh` です。残りの 3 つは PreToolUse です。`run-reservation-guard.sh` は `apply_patch` の予約を、`run-shell-reservation-guard.sh` は shell の書き込みの予約を確かめます。`run-key-read-guard.sh` は、shell がモデルの API キーを読み出すのを止めます。plugin を更新したあとは、変わった hook を `/hooks` でもう一度確かめて trust します。ほかの plugin の hook は、ここで trust しなくて構いません。終わったら `/exit` と打ちます。
+hook の確認の画面が出たら、AgentStack の 6 つ（SessionStart・SubagentStart・UserPromptSubmit・PostToolUse・Stop・SubagentStop。どれも `run-hook.sh`）を trust します。ほかの plugin の hook は、ここで trust しなくて構いません。終わったら `/exit` と打ちます。
 
 **確かめ**: Codex Desktop から task を起動し、ORRERY の Telemetry / Mail に連携されることを確認します（詳しい確認手順と条件は [Codex App 統合](codex-app.md) を参照）。アンインストールするときは `~/orrery-telemetry/scripts/uninstall-codex-app-integration.sh` です。
 

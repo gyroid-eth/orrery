@@ -22,7 +22,6 @@ tmux list-sessions
 | **Terminal, WebSocket & display** | [Roster visible, no terminal opens](#the-roster-is-visible-but-no-terminal-opens-at-all) · [Only one tile fails to open](#the-terminal-does-not-open-for-only-one-roster-tile) · [Wrap width changes](#the-terminal-wrap-width-changes) · [Terminal empty / xterm fails](#the-terminal-is-empty-or-xterm-does-not-load) · [WebSocket keeps disconnecting](#the-websocket-keeps-disconnecting) · [Split does not add tmux panes](#split-does-not-add-tmux-panes) |
 | **Input, history & external apps** | [Prompt is not sent](#the-prompt-is-not-sent) · [Ghostty does not open](#ghostty-does-not-open) · [History remains](#history-remains--does-not-disappear) |
 | **Permissions, browser & UI state** | [Computer use is grayed out](#computer-use-unavailable) · [My Browser cannot connect](#my-chrome-unavailable) · [Mail is not shown](#mail-is-not-shown) · [`?` / `!` not visible in NETWORK](#the----for-agents-that-need-you-are-not-visible-in-network) · [Animations missing](#cockpit-animations-are-missing) |
-| **Fixed by updating** | [`Terminal connection timed out` after idling · No tmux when started from an agent terminal · Missing package after an update](#fixed-by-updating) |
 
 ---
 
@@ -179,16 +178,6 @@ Check:
 - `/telemetry/mail/recent` shows no schema error
 
 A missing DB or a schema error does not stop the whole backend. Only the mail route returns `ok:false`.
-
-## Fixed by updating
-
-Updating ORRERY fixes these symptoms ([Update](install.md#5-update)).
-
-| Symptom | Cause | Current behavior |
-| --- | --- | --- |
-| After 30 seconds or more without touching the screen, the next action says `Terminal connection timed out` | A bug in aiohttp 3.14.2 and 3.14.3 | `bridge/requirements.txt` excludes these two versions. Updating reinstalls the Python environment (venv) |
-| When ORRERY is started from an agent terminal, no terminal opens or the list is empty | It inherited `TMUX` or `LC_ALL` from that terminal and looked at a tmux server that had exited | Startup removes these variables. The saved install location and tmux temp directory are still used |
-| After an update, a newly added Python package is not found | Older `scripts/update.sh` did not reinstall the venv | `scripts/update.sh` reinstalls the venv when `bridge/requirements.txt` has changed |
 
 ## The roster is visible but no terminal opens at all
 

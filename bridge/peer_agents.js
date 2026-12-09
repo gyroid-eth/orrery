@@ -1414,13 +1414,18 @@
     }
     crow.appendChild(copyNameButton(doc, agent));
 
-    if(agent.machineOffline){
-      crow.appendChild(createAlertIcon(doc, 'peer-issue-icon', 'data-peer-issue', 'offline', 'Machine offline'));
-    }else if(agent.addressStatus === 'expired'){
-      crow.appendChild(createAlertIcon(doc, 'peer-issue-icon', 'data-peer-issue', 'expired', 'Address expired'));
-    }else if(agent.directoryStale){
-      crow.appendChild(createAlertIcon(doc, 'peer-issue-icon', 'data-peer-issue', 'stale', 'Directory listing is stale'));
-    }
+    var issue = agent.machineOffline
+      ? { key: 'offline', label: 'Machine offline' }
+      : agent.addressStatus === 'expired'
+        ? { key: 'expired', label: 'Address expired' }
+        : agent.directoryStale
+          ? { key: 'stale', label: 'Directory listing is stale' }
+          : null;
+    // Always reserve the indicator's width so a stale<->fresh flip never
+    // reflows the name; the glyph simply appears in the pre-allocated slot.
+    crow.appendChild(issue
+      ? createAlertIcon(doc, 'peer-issue-icon', 'data-peer-issue', issue.key, issue.label)
+      : el(doc, 'span', 'peer-issue-icon'));
     body.appendChild(crow);
 
     if(agent.role){
@@ -1589,11 +1594,16 @@
     setAttr(nameEl, 'title', displayMachine);
     headerBtn.appendChild(nameEl);
 
-    if(group.machineOffline){
-      headerBtn.appendChild(createAlertIcon(doc, 'peer-machine-issue', 'data-peer-machine-issue', 'offline', 'Machine offline'));
-    }else if(group.directoryStale){
-      headerBtn.appendChild(createAlertIcon(doc, 'peer-machine-issue', 'data-peer-machine-issue', 'stale', 'Directory listing is stale'));
-    }
+    var machineIssue = group.machineOffline
+      ? { key: 'offline', label: 'Machine offline' }
+      : group.directoryStale
+        ? { key: 'stale', label: 'Directory listing is stale' }
+        : null;
+    // Reserve the header indicator's width too, so the counts/chevron do not
+    // shift when a machine flips stale and back.
+    headerBtn.appendChild(machineIssue
+      ? createAlertIcon(doc, 'peer-machine-issue', 'data-peer-machine-issue', machineIssue.key, machineIssue.label)
+      : el(doc, 'span', 'peer-machine-issue'));
 
     var countsEl = el(doc, 'span', 'peer-machine-counts');
     if(group.workingCount > 0){
@@ -1828,7 +1838,8 @@
   }
 
   function rowSignature(agent){
-    var presence = presenceInfo(agent && agent.raw);
+    var raw = agent.raw || {};
+    var presence = presenceInfo(raw);
     return [
       agent.partyKey,
       agent.pinKey || '',
@@ -1857,7 +1868,8 @@
       agent.addressStatus,
       agent.directoryStale ? '1' : '0',
       agent.parentAgent || '',
-      agent.raw && agent.raw.synthetic === false ? '0' : '1',
+      raw.synthetic === false ? '0' : '1',
+      JSON.stringify([raw.computer_use, raw.browser_use, raw.browser_mode, raw.permission_controls, raw.permission_batch]),
     ].join('|');
   }
 

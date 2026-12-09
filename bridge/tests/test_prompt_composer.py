@@ -974,10 +974,12 @@ def test_steer_one_shot_sends_once_and_leaves_button_and_enter_on_normal_send(co
     js, wait, _ = steer_terminal(cockpit)
     assert js("composerSendBehavior.value") == 'one-shot'
     assert js("!promptSendOptions.hidden && promptSendOptions.nextElementSibling === promptSendBtn")
-    assert_steer_blocked(js, 'Enter a message')
+    js("promptSendOptions.click();promptSendCurrent.click()")
+    assert js("!promptBusy&&promptInput.value===''&&promptSendOptions.hasAttribute('data-current-turn')")
+    assert js("packets.filter(p=>p.inputAck).length") == 0
     js(r"""promptInput.value=' \tCheck timeout first \n';
       promptInput.dispatchEvent(new Event('input'));
-      promptSendOptions.click();promptSendCurrent.click();""")
+      promptSendBtn.click();""")
     wait("!promptBusy&&packets.some(packet=>packet.type==='steer-prompt')")
     assert js("""Object.keys(packets.find(packet=>packet.type==='steer-prompt')).sort()""") == [
         'data', 'incarnation', 'inputAck', 'paneId', 'session', 'type',
@@ -991,7 +993,39 @@ def test_steer_one_shot_sends_once_and_leaves_button_and_enter_on_normal_send(co
       promptInput.dispatchEvent(new Event('input'));
       promptInput.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));""")
     wait("!promptBusy&&packets.some(packet=>packet.data==='Normal keyboard send')")
-    assert js("packets.filter(p=>p.inputAck).map(p=>p.type)") == ['steer-prompt', 'submit-prompt', 'submit-prompt']
+    assert js("packets.filter(p=>p.inputAck&&p.mode!=='queue-status').map(p=>p.type)") == [
+        'steer-prompt', 'submit-prompt', 'submit-prompt',
+    ]
+    assert js("packets.find(p=>p.data==='Normal keyboard send').mode") == 'queue'
+
+
+def test_only_the_latest_proved_queue_receipt_can_promote(cockpit):
+    js, wait, _, _, enable = cockpit
+    enable(count=1)
+    js("""socket={readyState:WebSocket.OPEN};
+      sessionGroups.get('ReviewFixture').incarnation='a'.repeat(32);
+      Object.assign(currentAgents[0],{running:true,act_state:'work'});
+      document.dispatchEvent(new Event('oc:agents'));
+      window.queuedText='';
+      window.send=packet=>{
+        packets.push(packet);
+        if(packet.mode==='queue')queuedText=packet.data;
+        if(!packet.inputAck)return true;
+        const same=queuedText===packet.data;
+        if(packet.mode==='promote'&&same)queuedText='';
+        const status=['queue-status','promote'].includes(packet.mode)&&!same?'refused':'accepted';
+        queueMicrotask(()=>handle({type:'input-ack',paneId:packet.paneId,id:packet.inputAck,status}));
+        return true;
+      };""")
+    button = '.conversation-queue-promote:not([hidden])'
+    for draft in ('Queued first', 'Queued second'):
+        js(f"promptInput.value={json.dumps(draft)};promptInput.dispatchEvent(new Event('input'));promptSendBtn.click()")
+        wait(f"!promptBusy&&document.querySelector('{button}')?.closest('article').textContent.includes({json.dumps(draft)})")
+    assert js(f"document.querySelectorAll('{button}').length") == 1
+    js(f"document.querySelector('{button}').click()")
+    wait(f"!document.querySelector('{button}')")
+    assert js("packets.filter(p=>p.mode==='promote').map(p=>p.data)") == ['Queued second']
+    assert js("packets.filter(p=>p.mode==='queue').map(p=>p.data)") == ['Queued first', 'Queued second']
 
 
 @pytest.mark.parametrize('change', ['pane', 'connection', 'unannounced-connection'])
@@ -1034,8 +1068,7 @@ def test_steer_toggle_persists_pref_but_selection_resets_on_idle_and_on_sync(coc
     assert js("promptSendOptions.hasAttribute('data-current-turn')&&promptSendBtn.ariaLabel==='Send to current turn'")
     js('promptSendBtn.click()')
     wait("!promptBusy&&packets.some(packet=>packet.type==='steer-prompt')")
-    assert js("!promptSendOptions.hidden&&promptSendOptions.ariaDisabled==='true'&&promptSendOptions.hasAttribute('data-current-turn')")
-    assert 'Enter a message' in js('promptSendOptions.dataset.tip')
+    assert js("!promptSendOptions.hidden&&promptSendOptions.ariaDisabled==='false'&&promptSendOptions.hasAttribute('data-current-turn')")
     js("""promptInput.value='Next current-turn message';promptInput.dispatchEvent(new Event('input'));
       promptInput.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));""")
     wait("!promptBusy&&packets.some(packet=>packet.data==='Next current-turn message')")
@@ -1044,7 +1077,9 @@ def test_steer_toggle_persists_pref_but_selection_resets_on_idle_and_on_sync(coc
     js("""currentAgents[0].act_state='work';document.dispatchEvent(new Event('oc:agents'));
       promptInput.value='A new turn';promptInput.dispatchEvent(new Event('input'));promptSendBtn.click();""")
     wait("!promptBusy&&packets.some(packet=>packet.data==='A new turn')")
-    assert js("packets.filter(p=>p.inputAck).map(p=>p.type)") == ['steer-prompt', 'steer-prompt', 'submit-prompt']
+    assert js("packets.filter(p=>p.inputAck&&p.mode!=='queue-status').map(p=>p.type)") == [
+        'steer-prompt', 'steer-prompt', 'submit-prompt',
+    ]
     js("""promptSendOptions.click();promptSendCurrent.click();
       localStorage.setItem('oc-settings-composer-send','one-shot');
       document.dispatchEvent(new CustomEvent('oc:prefs-changed',{detail:{keys:['oc-settings-composer-send']}}));""")
@@ -1085,7 +1120,7 @@ def test_steer_toggle_survives_temporary_draft_blocks_and_resets_on_target_chang
       setActive('%902');
       promptInput.value='New target';promptInput.dispatchEvent(new Event('input'));promptSendBtn.click();""")
     wait("!promptBusy&&packets.some(p=>p.data==='New target')")
-    assert js("packets.filter(p=>p.inputAck).map(p=>[p.type,p.paneId])") == [
+    assert js("packets.filter(p=>p.inputAck&&p.mode!=='queue-status').map(p=>[p.type,p.paneId])") == [
         ['steer-prompt', '%901'], ['submit-prompt', '%902'],
     ]
 
@@ -1174,7 +1209,6 @@ def test_antigravity_steer_defers_proof_to_host(cockpit, status):
 def test_steer_options_explain_blocked_drafts_and_keep_normal_send(cockpit):
     js, wait, _ = steer_terminal(cockpit)
     for draft, reason in [
-        (' \t\n ', 'Enter a message'),
         ('  /status ', 'Commands and quotes'), ('!pwd', 'Commands and quotes'),
         ('$workflow', 'Commands and quotes'), ('> Quote', 'Commands and quotes'),
         ('Two\nlines', 'Multiline drafts'), ('Two\u2028lines', 'Multiline drafts'),

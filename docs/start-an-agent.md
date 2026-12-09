@@ -6,6 +6,6 @@
 2. 左の一覧で起動した agent を選び、中央の下にある入力欄に依頼を書いて **Enter** を押します。
 3. ペイン上部の Reader アイコンを押すと、作業の流れと返事を読みやすく確認できます。
 
-科学者の肖像を選ぶと名前が決まり、形容詞は変えられます。OpenCode Go・DeepSeek・Local LLM は[接続の初回設定](native-setup.md)を済ませ、**Harness** で dsh または Hermes を選びます。2 台以上のコンピューターをつないでいるときは、起動する機械も選べます（既定は **This machine**）。[Telemetry の dashboard](view-telemetry.md) から起動するときは、Telemetry の **NEW AGENT** を使います。
+科学者の肖像を選ぶと名前が決まり、形容詞は変えられます。OpenCode Go・DeepSeek・Local LLM は[接続の初回設定](native-setup.md)を済ませ、**Harness** で dsh または Hermes を選びます。[Telemetry の dashboard](view-telemetry.md) から起動するときは、Telemetry の **NEW AGENT** を使います。
 
 [English](en/start-an-agent.md) · [画面一覧](cockpit-map.md) · [NEW AGENT の詳しい設定](usage.md#new-agent)

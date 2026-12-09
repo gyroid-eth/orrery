@@ -14,7 +14,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from conversation_artifacts import extract_artifacts
 from conversation_images import remember_saved
-from conversation_preview import MAX_IMAGE, MOBILE_IMAGE_BYTES, MOBILE_IMAGE_PIXELS, ReferenceStore, PreviewUnavailable
+from conversation_preview import MAX_HTML, MAX_IMAGE, MAX_TEXT, MOBILE_IMAGE_BYTES, MOBILE_IMAGE_PIXELS, ReferenceStore, PreviewUnavailable
 
 
 def call(name, arguments=None, input=None):
@@ -98,6 +98,30 @@ def test_reference_is_opaque_bound_and_rechecks_original_record(tmp_path):
     transcript=Path(row['transcript_path'])
     transcript.write_bytes(transcript.read_bytes().replace(b'a.txt',b'b.txt'))
     with pytest.raises(PreviewUnavailable): preview(store,row,event)
+
+
+def test_html_reference_has_separate_desktop_path_and_mobile_body(tmp_path):
+    path = tmp_path / ('x' * 170 + '.HTML')
+    body = '<!doctype html><!--' + 'x' * MAX_TEXT + '-->'
+    path.write_text(body, encoding='utf-8')
+    store, row, event = setup(tmp_path, call('read_file', {'path': path.name}))
+    reference = event['references'][0]
+    assert reference['format'] == 'html'
+    with pytest.raises(PreviewUnavailable, match='preview_text_too_large'):
+        store.read(reference['id'], row)
+    result = store.read(reference['id'], row, mobile=True, html=True)
+    assert (result['kind'], result['mime'], result['text']) == ('html', 'text/html', body)
+
+    path.write_bytes(b'x' * (MAX_HTML + 1))
+    assert store.read(reference['id'], row, reveal=True, html=True) == path
+    with pytest.raises(PreviewUnavailable, match='preview_too_large'):
+        store.read(reference['id'], row, mobile=True, html=True)
+
+    note = tmp_path / 'note.txt'
+    note.write_text('ordinary text')
+    store, row, event = setup(tmp_path, call('read_file', {'path': note.name}))
+    with pytest.raises(PreviewUnavailable, match='preview_type_denied'):
+        store.read(event['references'][0]['id'], row, mobile=True, html=True)
 
 
 @pytest.mark.parametrize('name',['auth.json','token.txt','api_key.md','secrets/config.txt','credentials.yaml','private/notes.txt'])

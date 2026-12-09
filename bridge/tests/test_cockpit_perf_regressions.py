@@ -473,8 +473,9 @@ def test_cockpit_and_tour_perf_guards_present():
     # Mini telemetry graph supports in-place node updates and clipPath caching.
     assert "miniSvg.__telemetryClipCache" in orrery
     assert "layoutUnchanged&&keptGroups.size===nextMap.size" in orrery
-    # Unfocused window pauses CSS animations via page-unfocused just like page-hidden.
-    assert "html.page-unfocused *" in html
+    # Page visibility controls the CSS pause independently of window focus.
+    assert "html.page-hidden *" in html
+    assert "page-unfocused" not in html
     assert "animation-play-state:paused !important" in html
     # Glow lives on static rings rather than rotating .roster-motion-ring / .orrery-motion-ring.
     orrery_css = (BRIDGE / "orrery_view.css").read_text(encoding="utf-8")
@@ -487,7 +488,7 @@ def test_cockpit_and_tour_perf_guards_present():
     assert "box-shadow:" not in roster_motion_block
 
 
-def test_unfocused_window_pauses_css_and_web_animations_and_always_resumes():
+def test_page_visibility_pauses_animations_independently_of_focus():
     html = COCKPIT.read_text(encoding="utf-8")
     marker = "const pausedPageWebAnims=new Set();"
     assert marker in html
@@ -541,40 +542,35 @@ def test_unfocused_window_pauses_css_and_web_animations_and_always_resumes():
 
         {snippet}
 
-        const atStart = {{ classes: [...classes].sort(), webState: webAnim.playState, cssPauseCalls: cssAnim.pauseCalls }};
+        function sample(){{
+          return {{
+            classes: [...classes].sort(), webState: webAnim.playState,
+            cssPauseCalls: cssAnim.pauseCalls, cancelledState: cancelledAnim.playState,
+          }};
+        }}
+
         focused = false;
         emit(winListeners, 'blur');
-        const afterBlur = {{ classes: [...classes].sort(), webState: webAnim.playState, cssPauseCalls: cssAnim.pauseCalls }};
-        cancelledAnim.cancel();
-        focused = true;
-        emit(winListeners, 'focus');
-        const afterFocus = {{ classes: [...classes].sort(), webState: webAnim.playState, cancelledState: cancelledAnim.playState }};
-        // Simulate missed focus event: blur, then pointerdown recovers without getting stuck.
-        focused = false;
-        emit(winListeners, 'blur');
-        const afterSecondBlur = {{ classes: [...classes].sort(), webState: webAnim.playState }};
-        focused = true;
-        emit(docListeners, 'pointerdown');
-        const afterPointerRecover = {{ classes: [...classes].sort(), webState: webAnim.playState }};
-        // Hidden tab takes precedence and resumes cleanly when visible + focused again.
+        const afterBlur = sample();
+        // A visible page restores without requiring a focus event.
+        emit(winListeners, 'pageshow');
+        const afterPageShow = sample();
         document.hidden = true;
         emit(docListeners, 'visibilitychange');
-        const whileHidden = {{ classes: [...classes].sort(), webState: webAnim.playState }};
+        const whileHidden = sample();
+        cancelledAnim.cancel();
         document.hidden = false;
-        focused = true;
         emit(docListeners, 'visibilitychange');
-        const afterShow = {{ classes: [...classes].sort(), webState: webAnim.playState }};
-        console.log(JSON.stringify({{
-          atStart, afterBlur, afterFocus, afterSecondBlur, afterPointerRecover, whileHidden, afterShow
-        }}));
+        const afterShow = sample();
+        console.log(JSON.stringify({{ afterBlur, afterPageShow, whileHidden, afterShow }}));
         """
     )
+    visible = {"classes": [], "webState": "running", "cssPauseCalls": 0, "cancelledState": "running"}
     assert data == {
-        "atStart": {"classes": [], "webState": "running", "cssPauseCalls": 0},
-        "afterBlur": {"classes": ["page-unfocused"], "webState": "paused", "cssPauseCalls": 0},
-        "afterFocus": {"classes": [], "webState": "running", "cancelledState": "idle"},
-        "afterSecondBlur": {"classes": ["page-unfocused"], "webState": "paused"},
-        "afterPointerRecover": {"classes": [], "webState": "running"},
-        "whileHidden": {"classes": ["page-hidden"], "webState": "paused"},
-        "afterShow": {"classes": [], "webState": "running"},
+        "afterBlur": visible,
+        "afterPageShow": visible,
+        "whileHidden": {
+            "classes": ["page-hidden"], "webState": "paused", "cssPauseCalls": 0, "cancelledState": "paused",
+        },
+        "afterShow": {**visible, "cancelledState": "idle"},
     }

@@ -238,22 +238,6 @@ The standard launcher can give Claude, Codex, dsh and Hermes the generated relay
 
 On macOS, use Computer use in NEW AGENT or choose `--tools screen:read` (View), `--tools screen:operate` (Control), or `--tools mcp:orrery-screen` (start in Off). Claude Code, Codex CLI, dsh, Hermes, and Antigravity CLI use Cua Driver through the existing `orrery-screen` relay. The older spelling `screen:operate:cua-driver` selects the same relay. Named MCP selections on Windows and WSL retain their existing behavior.
 
-## ego lite for children on WSL2
-
-ego lite is one of the browser choices for a child. macOS uses the ego lite CLI; WSL2 uses ego lite on Windows. On WSL2, enable WSL interop, then install and open ego lite on Windows. Register a public (no sign-in) or a sign-in profile in the dashboard Settings. Choose **ego lite** and the sign-in choice in NEW AGENT or on the phone. In the API, set `tools.browser_mode` to `"ego"` and pass `tools.browser_profile` or `tools.browser_auth`. Before the launch, the launcher checks that the selected profile exists in the running ego lite.
-
-WSL2 supports managed launches in legacy mode only. Unmanaged, fresh, and global launches are refused. A child whose sandbox blocks Windows interop also does not start, and the reason is shown.
-
-- Claude Code: standalone, or a parented child with `AGENTSTACK_CHILD_SANDBOX=off`. A resume cannot use it, so start a new child
-- Codex: `danger-full-access`. `read-only` and `workspace-write` block Windows interop
-- dsh: choose **Full access** under **dsh approvals** (`dsh_approval_mode: "danger-full-access"`)
-- Hermes: a parented child with `AGENTSTACK_CHILD_SANDBOX=off`, using the managed local terminal
-- Antigravity: a managed interactive launch with the terminal sandbox off. Standalone needs an explicit `AGENTSTACK_GEMINI_STANDALONE_SANDBOX=off` and the child sandbox off
-
-Managed resumes of Codex, dsh, Hermes, and Antigravity check the saved profile again and reuse it. The phone launches standalone with the default approval mode, so on WSL2, launch Hermes and dsh with ego lite from NEW AGENT on the computer or through the API.
-
-The child runs `ego-browser` from a private launch directory. To give ego lite a save location for a file or screenshot, convert the Linux path with `wslpath -w`. You can also omit `path` and convert the returned Windows path back with `wslpath -u`. A raw `/tmp/...` or `/mnt/c/...` path can be read as `C:\tmp\...` or `C:\mnt\c\...`.
-
 ## Codex-specific startup
 
 The legacy `agent-start-codex` loads the installed `env.sh` and performs the following steps.
@@ -385,7 +369,7 @@ After writing the log, the agent passes its path to ORRERY Mail's `show_files`. 
 
 ### Hooks and reservation enforcement
 
-Claude Code hard-blocks `Edit` / `Write` through the `check-file-reservation.sh` PreToolUse hook. For Codex, the managed `~/.codex/AGENTS.md` instructs reserve / renew / release discipline. Once the ORRERY Codex plugin's hooks are trusted in `/hooks`, PreToolUse hooks also check reservations before `apply_patch` and shell writes. The registry is shared, so Claude and Codex reservations are mutually visible.
+Claude Code hard-blocks `Edit` / `Write` through the `check-file-reservation.sh` PreToolUse hook. Codex has no equivalent hook, so the managed `~/.codex/AGENTS.md` instructs reserve / renew / release discipline. The registry is shared, so Claude and Codex reservations are mutually visible.
 
 Writes through `Bash`, scripts, or other tools are not checked or automatically released by Claude's reservation hooks. Release the reserved files yourself immediately after writing: bound proxy `release_reservations`, raw/direct `release_file_reservations`.
 

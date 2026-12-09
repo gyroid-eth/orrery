@@ -306,6 +306,8 @@ html[data-color-theme="light"] .conversation-diff-remove{color:#9b2d2d}
 .submission-expanded .conversation-submission-text{-webkit-line-clamp:unset}
 .conversation-submission .conversation-byline{justify-content:flex-end;align-items:flex-start;flex-wrap:wrap;gap:6px;margin:8px 0 0;color:inherit;font:calc(var(--conversation-text-size) * 10 / 13)/1.6 var(--mono)}
 .conversation-submission-mark{flex:none}
+.conversation-queue-promote{color:var(--amber);flex:none}
+.conversation-queue-promote[hidden]{display:none}
 .conversation-submission[data-state="unmatched"] .conversation-submission-mark{font-weight:600}
 .conversation-submission-state{min-width:0}
 .conversation-submission-recipient{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}

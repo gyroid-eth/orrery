@@ -570,50 +570,6 @@ When the dashboard starts (and hourly after that), it makes resumable again any 
 
 A live-session lease (`runtime/live-sessions/<name>/<pid>`) written before the boot does not count as alive: a reboot may have given that PID to an unrelated process.
 
-## A compressed Codex conversation shows `ZSTANDARD REQUIRED`
-
-Codex CLI keeps older conversations as `.jsonl.zst` (compressed with Zstandard). When the same conversation has no `.jsonl`, the dashboard uses the compressed one for History and Resume. Reading it needs one of these: `compression.zstd` (Python 3.14 or later) or the `zstandard` package in the Python that runs the dashboard, or the `zstd` command.
-
-Without any of them, the detail panel shows `ZSTANDARD REQUIRED`. Install `zstd` (`brew install zstd` on macOS, `sudo apt install zstd` on Ubuntu), then open the detail panel again. A damaged file shows `ARCHIVE UNREADABLE`.
-
-## Exit on a working agent is refused with `Exit needs tmux 3.8 or later`
-
-For Claude Code, Codex, Hermes, and Antigravity, Exit checks the pane's output through tmux before it sends `/exit`. This check needs tmux 3.8 or later. Only when the running tmux server is known to be older than 3.8 does Exit refuse with this text:
-
-```text
-Exit needs tmux 3.8 or later for Claude Code, Codex, Hermes, and Antigravity. Update tmux and restart its server, or close the agent from its terminal.
-```
-
-To check: `tmux -V` prints the installed tmux version, and `tmux display-message -p '#{version}'` prints the running server's version. After an update, the second one stays old until the server restarts.
-
-To fix: update tmux to 3.8 or later (`brew upgrade tmux` on macOS), then restart the tmux server. Agents run on the default tmux server, so stopping it stops every agent. Finish the work first, then run `tmux kill-server` from a terminal outside the agents. To close one agent right away, type `/exit` in its terminal.
-
-When the version is unknown, or tmux is 3.8 or later but the check still failed, Exit shows `Exit could not verify the pane's output generation. Try Exit again.` Press Exit again.
-
-## Notifications arrive twice or stay in the input (`NO_COLOR`)
-
-When Claude Code receives the same notification twice, or a long notification stays in Antigravity's input, check whether `NO_COLOR` remains in the tmux server's global environment. With `NO_COLOR`, agents draw their screens without color. The current release reads colorless screens and removes `NO_COLOR` when it starts an agent, so updating fixes this.
-
-`agentstack-doctor` warns when it finds `NO_COLOR` in the global environment and prints the command that removes it:
-
-```bash
-tmux set-environment -g -u NO_COLOR
-```
-
-## A child does not start because the key cannot be read (Linux / WSL)
-
-dsh and Hermes children, and the DeepSeek and OpenCode Go balances, read their key from the Secret Service (the Linux keyring). When a child launch cannot read the key, the reason is one of these three. The key value is never shown.
-
-| Reason | Meaning | What to do |
-| --- | --- | --- |
-| `credential_item_missing` | The keyring was checked and has no item matching the reference | Save the key and launch again. Where there is no default collection, a warning appears: pass the collection's object path to `--collection` of `secret-tool store` ([saving steps](wsl-keyring.md)) |
-| `credential_keyring_locked` | The item exists, but the keyring is locked | Unlock the keyring and launch again |
-| `credential_unavailable` | The lookup failed (D-Bus unreachable, value unreadable, and so on) | Check that the Secret Service runs and that the dashboard uses the same user's D-Bus session |
-
-Only the check before a child starts tells a locked keyring apart. The internal reader, after a failed lookup, and the balance workers have no result of their own for a locked keyring. The reader also returns `credential_timeout` when the lookup does not finish in time.
-
-A failure that could not be checked is never reported as a missing item. The launch failure text `The keyring has no item for this connection.` also appears only after the item was checked and found missing. The balance also shows a missing key and a failed sign-in separately.
-
 ## Terminal does not open
 
 - check `AGENTSTACK_TERMINAL`

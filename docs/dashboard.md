@@ -116,8 +116,6 @@ NETWORK では、人の介入を待っているノードが最前面に表示さ
 
 どちらも解除するまで先へ進みません。ただし process 自体は生きているため、ヘッダの稼働数には含まれたままになります。これが、ヘッダの数と各ノードの状態を分けて読む理由です。
 
-最後の turn が出力の上限か API のエラーで終わり、その後に新しい指示の Mail を受け取っていない子は、`wait` ではなく `stalled` と表示します。子が送った Mail は判定に使いません。node に mouse を乗せると `! stalled` と理由が出ます。人の答えを待つ状態ではないので、NEED YOU には数えません。親には Mail で 1 回だけ知らせ、子へ「続けて」と Mail を送るよう案内します。同じ止まり方では送り直さず、動いてから再び止まれば新しく 1 回送ります。
-
 ### 該当 terminal を開く
 
 NETWORK でノードをクリックすると、そのエージェントの詳細パネルが開きます。tmux 型の Claude / Codex CLI agent なら、パネル右上の `OPEN TMUX`（cockpit 埋め込み時は `OPEN IN COCKPIT`）をクリックすると対応 terminal を前面化または新しく開いて attach します。
@@ -160,15 +158,8 @@ running と finished の境目は、pane の先頭 process 名ではなく proce
 - terminal open / focus
 - running agent への二段確認 EXIT。`/api/exit` 自体は finished agent も受け付ける
 - tmux client が attach していない finished / gone agent の KILL / soft retire
-- 稼働中の agent の `effort` 行: slider で reasoning effort を変えると、止めずに次の要求から使います。Claude Code・Codex・Antigravity・dsh・Hermes が対象で、fresh / global mode では変えられません。選べる段が無い model では `This model has no selectable effort.`、途中で変えられない起動では `This harness uses its launch effort only.` と出ます。harness ごとの送り方は [Effort を途中で変える](usage.md#effort-を途中で変える) にあります
 
 KILL の可否は frontend の見た目だけで決めず、server の `build_agents()` category を再検証します。attached client がある session では UI が KILL button を隠し、API を直接呼んでも server が `refusing to kill (detach first)` で hard refusal します。
-
-常駐の headless bridge は、起動記録と実行中の process の環境の印が一致すれば稼働中と表示し、Kill と Mail 登録の退役を断ります（[headless](persistent-agents.md#headless)）。
-
-Codex CLI が圧縮した会話（`.jsonl.zst`）も、同じ照合を経て History で読み、Resume できます。同じ会話の `.jsonl` が残っていればそちらを使います。展開の道具が無いときは `ZSTANDARD REQUIRED`、壊れているときは `ARCHIVE UNREADABLE` と出ます（[対処](telemetry-troubleshooting.md#圧縮した-codex-の会話が-zstandard-required-で開けない)）。旧形式の子の記録も一覧に出し、再開に要る情報が足りなければ `LEGACY RECORD INCOMPLETE` と出します。
-
-生成速度はこの画面には出しません。`GET /api/agents` が、測れた agent の生成速度（`decode_tps`、平均の `decode_avg_tps`、推定かどうかの `decode_estimated` など）を返し、測れない行では省きます。Claude Code・Codex は最近の要求から、dsh は出力の stream から求めます。Hermes・Antigravity は、今の起動と会話に合う値だけを 300 秒間返します。スマホでは稼働中の生成速度をリングと詳細に出します。
 
 Claude / Codex resume は `AGENTSTACK_AUTO_OPEN_CHILD` に従います。`0` なら窓を開かず detached tmux で会話を再開し、roster に現れます。後から Open tmux や cockpit で開けます。未設定 / `1` は自動表示します。API では `POST /api/jump` の boolean `open` が設定より優先します（`false` は detached、`true` は窓を開く）。Claude は保存済み credential の検証と Mail の受信復帰を済ませてから session を作ります。credential 欠落、期限切れ、purge、認証・unretire の失敗では起動しません。top-level Claude も既存 owner token を使います。
 
@@ -298,9 +289,6 @@ scientist rail の `available` は bare surname ではなく、134 adjective の
 - Codex の effort 候補は model catalog の `model_efforts` / `model_effort_defaults` に従います。明示 effort の最終可否は Codex CLI が判定します
 - OpenCode Go は Go から model 一覧を取得して選びます。既定は DeepSeek V4.1 Flash で、起動には有料の会話 model が必要なため、無料の model と会話用でない model は理由つきで選べません。harness は dsh か Hermes です。接続先ごとの `allowed_workspaces` の外では起動できず、中継を通る接続では Computer use と Browser の既定が Off です
 - DeepSeek / Local は設定済み catalog の Model と Harness（dsh / Hermes）から選びます。model を選んで利用可能な harness を指定し、利用不可の項目は「Coming soon」と表示され、選択できません。Helper と Effort は選んだ model / harness の能力に従います。[設定手順](telemetry-install.md)と[API reference](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.md)も参照してください。
-- DeepSeek・Local・OpenCode Go の model も、接続設定（manifest）で宣言した effort の段から選べます（`efforts` / `default_effort`、model ごとは `model_efforts` / `model_effort_defaults`）。宣言に無い段は server へ送る前に断ります。選ばなければ harness の既定を使います
-- dsh を選ぶと **dsh approvals** が出ます。**Workspace**（既定）は workspace の外へ出る前に確認します。**Auto review**（試験的）は、dsh で `/permission auto` を実行すると始まり、review の分だけ model への要求が増えます。承認された tool は dsh の sandbox の外で動きます。**Full access** は dsh の sandbox と承認の確認を外し、tool を OS のユーザー権限で動かします（画面に警告が出ます）。選んだ値は managed resume でも戻します
-- Hermes を選ぶと **Hermes permissions** が出ます。**Use setting**（既定）は、親付きの子なら `AGENTSTACK_CHILD_SANDBOX`、親なしなら Hermes の既定に従います。**Workspace** は Hermes の workspace の terminal backend と通常の承認を使います。**Full access** は local terminal を使い、tool を OS のユーザー権限で動かします。選んだ値は保存し、resume でも保ちます。fresh mode では出ません
 
 server の provider / model / effort allow-list を catalog と validation の両方に使います。
 
@@ -320,15 +308,6 @@ Local Qwen は六角形の中に Qwen のロゴを表示し、DeepSeek は接続
 typeahead は `AGENTSTACK_SPAWN_ROOTS` の外へ出ず、hidden directory、`..`、root 外への symlink を候補にしません。
 
 ORRERY のフォルダ選択画面では、パンくずで検索の起点を選べます。検索欄が空の間はその場所の子フォルダが並び、入力すると配下の一致を現在の場所からの相対パスで表示します。上下キーで移動し、Enter で子フォルダを開くか検索結果を選択します。検索は一覧と同じく backend が答えます。作業ルート（`AGENTSTACK_SPAWN_ROOTS` と `AGENTSTACK_SPAWN_DIRS` の preset）のうち、ホームと同じボリュームにあるものの中では起点から 4 階層まで再帰し、それ以外（ホームなど作業ルートの外、別ボリューム、iCloud などのクラウド領域、`.photoslibrary` などのパッケージとその中）では表示中の階層の名前だけを照合します。どちらの場合も時間と件数の上限で打ち切り、途中なら `truncated` を返します。隠しフォルダと `Library`、`node_modules`、`__pycache__`、`venv`、`vendor`、読めないフォルダ、シンボリックリンクは飛ばします。候補は最大 30 件です。
-
-### Browser
-
-**Browser** には、この起動で使えるものだけが並びます（Use default・Off・Temporary Chrome・My Browser・ego lite）。右の **Browser Settings ↗** で設定を開きます。
-
-- **My Browser**（後ろにブラウザー名が付く）: Settings の Browser で選んだ普段のブラウザー（Chrome が既定。Brave・Edge も選べます）に DevTools MCP でつなぎます。macOS と WSL2 の通常運用で使えます。接続の許可はブラウザー上で人が出します。会話を再開するときも、起動時に選んだブラウザーを使います
-- **ego lite · No sign-in** / **ego lite · Sign in**: Settings の **ego lite profiles** で登録した、ログインなし／ありの profile を使います。起動の前に、その profile が動いている ego lite にあるかを確かめ、無ければ起動しません。使えないときは、理由が Browser の下に 1 行出ます。WSL2 の条件は [WSL2 の子で ego lite を使う](launchers.md#wsl2-の子で-ego-lite-を使う) にあります
-
-ファイルのまとめ読みと、予約を取った一括編集の指示（Efficient file I/O）は、この画面では選びません。API の `tools.efficient_file_io` か、`env.sh` の `AGENTSTACK_CHILD_DEFAULT_TOOLS` で指定します（[Child spawn](telemetry-configuration.md#child-spawn)）。既定はオフです。
 
 ### Task と ADVANCED
 

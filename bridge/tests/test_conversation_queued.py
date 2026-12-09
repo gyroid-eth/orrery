@@ -208,6 +208,104 @@ def test_codex_mid_turn_user_response_item_is_visible_once(tmp_path):
         ('user', 'Generated interruption'), ('assistant', 'Generated continuation')]
 
 
+def test_held_poll_returns_when_claude_enqueues(tmp_path, monkeypatch):
+    from test_conversation_unchanged import run
+
+    path = tmp_path / 'history.jsonl'
+    path.write_bytes(line(claude('assistant', 'Generated progress')))
+
+    async def scenario(get, _calls, _reads):
+        _, first = await get()
+
+        async def append():
+            await asyncio.sleep(0.2)
+            with path.open('ab') as stream:
+                stream.write(line(dict(type='queue-operation', operation='enqueue', content='Generated prompt',
+                                       sessionId='fixture-session', timestamp='2026-11-04T07:00:01.125Z')))
+
+        (status, page), _ = await asyncio.gather(
+            get(after=first['after'], wait='5', reader='fixture-claude-queue', _timeout=3), append())
+        assert status == 200 and page['after'] != first['after']
+        assert not page['events']
+        enqueue, = page['queue_events']
+        assert enqueue['kind'] == 'queue_enqueue' and enqueue['text'] == 'Generated prompt'
+
+    run(monkeypatch, row(path, 'claude-code'), scenario)
+
+
+@pytest.mark.parametrize('completion', ['remove-then-attachment', 'same-read', 'attachment', 'ordinary'])
+def test_native_queue_receipt_stays_queued_until_consumed(cockpit, tmp_path, monkeypatch, completion):
+    js, wait, _client = prepare(cockpit, 'claude')
+    text = 'Generated prompt waiting for Claude'
+    started = js('clock')
+
+    def stamp(offset):
+        return js(f'new Date({started + offset}).toISOString()')
+
+    path = tmp_path / 'history.jsonl'
+    path.write_bytes(line(dict(claude('assistant', 'Generated work in progress'), timestamp=stamp(-1000))))
+
+    def append(*rows):
+        with path.open('ab') as stream:
+            for row in rows:
+                stream.write(line(row))
+
+    with native_bridge(path, monkeypatch) as (url, _calls):
+        js('OrreryConversationSource.Source.prototype.read=async(name,{after,signal})=>{'
+           'const query=new URLSearchParams({agent:name});if(after)query.set("after",after);'
+           'const response=await fetch(' + json.dumps(url + '/telemetry/conversation?') + '+query,{signal});'
+           'return response.json()};'
+           'currentAgents[0]={...currentAgents[0],program:"claude-code",provider:"anthropic",'
+           'history_session_id:"fixture-session",transcript_path:"/fixture/claude.jsonl"};'
+           'document.dispatchEvent(new Event("oc:agents"))')
+        wait("reader.textContent.includes('Generated work in progress')")
+        js('promptInput.value=' + json.dumps(text) + ';sendPrompt()')
+        wait('receipts.length===1')
+        append(dict(type='queue-operation', operation='enqueue', timestamp=stamp(248),
+                    sessionId='fixture-session', content=text))
+        js('conversationView.refresh()')
+        wait("reader.querySelector('.conversation-submission-state')?.textContent==='Sent · Queued'")
+        js('clock+=61000;receiptTimers.forEach(f=>f())')
+        assert js("reader.querySelector('.conversation-submission').dataset.state") == 'queued'
+        assert not js("reader.querySelector('.conversation-event[data-role=user]')")
+        js('clock+=72000')
+
+        progress = dict(claude('assistant', 'Generated progress before pickup'), timestamp=stamp(125000))
+        tools = [dict(claude('assistant', [dict(type='tool_use', name='Read', id=f'call-{i}', input={})]),
+                      timestamp=stamp(1000 + i * 800)) for i in range(140)]
+        append(*tools, progress)
+        remove = dict(type='queue-operation', operation='remove', reason='absorbed_mid_turn',
+                      timestamp=stamp(132789), content=text, commandUuid='queued-source', deliveryId='queued-delivery')
+        attachment = queued(text, timestamp=stamp(-250))
+        attachment.update(timestamp=stamp(-250), renderedRole='system')
+        recorded = "reader.querySelector('.conversation-event[data-role=user]')"
+        if completion == 'remove-then-attachment':
+            append(remove)
+            js('conversationView.refresh()')
+            wait(recorded + '!==null')
+            assert not js("reader.querySelector('.conversation-submission')")
+            fallback = js(recorded + '.dataset.eventId')
+            append(attachment)
+            js('conversationView.refresh()')
+            wait(recorded + '!==null&&' + recorded + '.dataset.eventId!==' + json.dumps(fallback))
+        elif completion == 'ordinary':
+            append(dict(type='queue-operation', operation='dequeue', timestamp=stamp(132789),
+                        sessionId='fixture-session', content=text),
+                   dict(claude('user', text), timestamp=stamp(132800)))
+        else:
+            if completion == 'same-read':
+                append(remove)
+            append(attachment)
+        js('conversationView.refresh()')
+        wait(recorded + '!==null')
+        assert not js("reader.querySelector('.conversation-submission')")
+        assert js("[...reader.querySelectorAll('.conversation-event[data-role=user] .conversation-text')]"
+                  ".map(e=>e.textContent)") == [text]
+        assert js("reader.textContent.includes('Generated progress before pickup')&&"
+                  "reader.textContent.indexOf('Generated progress before pickup')<reader.textContent.indexOf("
+                  + json.dumps(text) + ")")
+
+
 @pytest.mark.parametrize('combined',['none','notice-first','prompt-first','reference','quoted'])
 def test_consumed_native_record_reconciles_submission_in_real_view(cockpit, tmp_path, monkeypatch, combined):
     js, wait, _client = prepare(cockpit, 'claude')

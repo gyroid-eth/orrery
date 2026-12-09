@@ -223,6 +223,31 @@ def test_wsl_with_no_route_to_windows_is_an_error(monkeypatch, opened):
     assert opened == []
 
 
+def test_wsl_opens_html_by_its_translated_file_association(tmp_path, monkeypatch):
+    powershell = '/mnt/c/powershell.exe'
+    _host(monkeypatch, 'wsl', which={'powershell.exe': powershell, 'wslview': '/usr/bin/wslview'})
+    html = tmp_path / 'Review (2) & 資料.HTML'
+    html.write_text('<!doctype html>')
+    windows = r'\\wsl.localhost\Ubuntu\tmp\Review (2) & 資料.HTML'
+    commands = []
+
+    def translate(argv, **kwargs):
+        commands.append(argv)
+        return subprocess.CompletedProcess(argv, 0, stdout=windows + '\n')
+
+    def open_windows(argv, *, input_data, confirm):
+        assert confirm and input_data.decode() == windows
+        assert argv[:-1] == [powershell, '-NoProfile', '-NonInteractive', '-EncodedCommand']
+        assert 'Start-Process -FilePath' in base64.b64decode(argv[-1]).decode('utf-16-le')
+        commands.append(argv)
+
+    monkeypatch.setattr(ob.subprocess, 'run', translate)
+    monkeypatch.setattr(ob, 'run_opener', open_windows)
+    assert ob.open_pane_path(html) == 'html'
+    assert commands[0] == ['wslpath', '-w', str(html)]
+    assert len(commands) == 2
+
+
 @pytest.mark.parametrize("kind,argv0", [("mac", "open"), ("linux", "xdg-open")])
 def test_mac_and_linux_urls_are_unchanged(monkeypatch, opened, kind, argv0):
     _host(monkeypatch, kind, which={"wslview": "/usr/bin/wslview"})

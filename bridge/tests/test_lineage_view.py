@@ -90,6 +90,50 @@ def test_layout_keeps_agents_apart_and_wraps_many_families():
     assert data["width"] <= 1600
 
 
+def test_compact_layout_preserves_tree_spacing():
+    data = run_node("""
+    const children=Array.from({length:10},(_,i)=>'leaf'+i);
+    const keys=['root','second','sapling',...children,'solo1','solo2','solo3','solo4'];
+    const parents=new Map([...children.map(key=>[key,'root']),['sapling','second']]);
+    const read=plan=>({width:plan.width,height:plan.height,divider:plan.dividerY,
+      y:Object.fromEntries([...plan.positions].map(([key,spot])=>[key,spot.y])),
+      x:Object.fromEntries([...plan.positions].map(([key,spot])=>[key,spot.x]))});
+    console.log(JSON.stringify({full:read(L.layout(keys,parents)),
+      compact:read(L.layout(keys,parents,{compact:true,slot:104}))}));
+    """)
+    full, compact = data["full"], data["compact"]
+    assert full["height"] == 878
+    assert compact["height"] < full["height"]
+    full_y, compact_y = full["y"], compact["y"]
+    assert compact["width"] < full["width"]
+    assert [compact["x"][f"leaf{i}"] - compact["x"]["leaf0"] for i in range(10)] == [104 * i for i in range(10)]
+    assert compact["x"]["root"] == compact["width"] / 2
+    assert {compact_y[f"leaf{i}"] for i in range(10)} == {compact_y["root"] + 186}
+    assert compact_y["sapling"] - compact_y["second"] == full_y["sapling"] - full_y["second"] == 186
+    assert compact_y["second"] - compact_y["leaf0"] == full_y["second"] - full_y["leaf0"]
+    assert compact_y["root"] < full_y["root"]
+    assert 0 < compact["divider"] - compact_y["sapling"] < full["divider"] - full_y["sapling"]
+    assert compact["divider"] < compact_y["solo1"]
+    assert 64 <= compact["height"] - compact_y["solo1"] < full["height"] - full_y["solo1"]
+
+
+def test_agents_without_a_family_sit_far_enough_apart_for_their_captions():
+    # A loner's caption box is 164 wide before the loner scale (measured on the
+    # Lineage full screen); neighbours closer than that overlapped by ~3px.
+    data = run_node("""
+    const keys=[];
+    for(let i=0;i<9;i++)keys.push('lone'+i);
+    const plan=L.layout(keys,new Map());
+    console.log(JSON.stringify({scale:[...plan.positions.values()][0].scale,
+      spots:[...plan.positions.values()].map(p=>({x:p.x,y:p.y,loner:p.loner}))}));
+    """)
+    caption = 164 * data["scale"]
+    row = [spot["x"] for spot in data["spots"] if spot["y"] == data["spots"][0]["y"]]
+    assert len(row) >= 3 and all(spot["loner"] for spot in data["spots"])
+    gaps = [b - a for a, b in zip(row, row[1:])]
+    assert min(gaps) >= caption + 4, (min(gaps), caption)
+
+
 @pytest.fixture
 def lineage_screen(browser_harness):
     cdp, base_url = browser_harness
@@ -273,7 +317,7 @@ def test_browser_lineage_animates_first_delivery_to_new_agent(lineage_screen, ex
             agents: snapshot.agents.filter(a => a.isLocal),
           });
         })()""")
-    flights = lineage_screen.eval(
+    arrival = lineage_screen.eval(
         """(() => {
           const { snapshot, agent } = window.lineageTest;
           const newcomer = agent('inst-wsl', '4', 'Newcomer', false, {});
@@ -282,9 +326,18 @@ def test_browser_lineage_animates_first_delivery_to_new_agent(lineage_screen, ex
             id: 'first-delivery', subject: 'New arrival', shareable: true, delivery_state: 'delivered',
             sender_party: snapshot.agents[0], recipients: [newcomer],
           });
-          OrreryPeerFixture.setLiveSnapshot(snapshot);
-          return [...document.querySelectorAll('#planetariumOverlay .orrery-comet-label')]
-            .map(label => label.textContent);
+          const flightFrames=[];
+          const raf=window.requestAnimationFrame;
+          window.requestAnimationFrame=callback=>{
+            if(callback.name==='animateFlight'){flightFrames.push(callback);return 0;}
+            return raf(callback);
+          };
+          try{
+            OrreryPeerFixture.setLiveSnapshot(snapshot);
+            flightFrames.splice(0).forEach(callback=>callback(10000));
+            flightFrames.splice(0).forEach(callback=>callback(11700));
+            return document.querySelector('#planetariumOverlay .graph-arrival-caption')?.textContent;
+          }finally{window.requestAnimationFrame=raf;}
         })()"""
     )
-    assert flights == ["New arrival"]
+    assert arrival == "New arrival"

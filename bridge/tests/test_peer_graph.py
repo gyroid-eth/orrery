@@ -842,10 +842,15 @@ def test_browser_live_local_agents_persist_in_this_machine_cloud_with_remote_pee
 
           const onNetwork = collectDesktop();
 
-          // Switch to Desktop Hierarchy mode and verify the same unified model.
+          const familyState = root => ({
+            localNodes: [...root.querySelectorAll('.peer-agent[data-remote="0"]')].map(el => el.dataset.agent).sort(),
+            remoteNodes: [...root.querySelectorAll('.peer-agent[data-remote="1"]')].map(el => el.dataset.agent).sort(),
+            localLinks: root.querySelectorAll('.lineage-edge[data-cross-machine="0"]').length,
+            mailLinks: root.querySelectorAll('.orrery-mail-edge').length,
+          });
           document.dispatchEvent(new CustomEvent('oc:mini-view', { detail: { mode: 'orrery', depth: 2, mailLinks: 'all' } }));
           await new Promise(requestAnimationFrame);
-          const onHierarchy = collectDesktop();
+          const onHierarchy = familyState(svg);
 
           // Open Lineage full-screen and verify live local agents are preserved there too.
           window.OrreryRail.openFullGraph();
@@ -853,8 +858,7 @@ def test_browser_live_local_agents_persist_in_this_machine_cloud_with_remote_pee
           const screen = document.getElementById('planetariumOverlay');
           const planetState = {
             machines: [...screen.querySelectorAll('.lineage-legend > span')].map(el => el.textContent),
-            localNodes: [...screen.querySelectorAll('.peer-agent[data-remote="0"]')].map(el => el.dataset.agent).sort(),
-            localLinks: screen.querySelectorAll('.lineage-edge[data-cross-machine="0"]').length,
+            family: familyState(screen),
           };
           window.OrreryRail.closePlanetarium();
           document.dispatchEvent(new CustomEvent('oc:mini-view', { detail: { mode: 'network', depth: 2, mailLinks: 'all' } }));
@@ -882,25 +886,28 @@ def test_browser_live_local_agents_persist_in_this_machine_cloud_with_remote_pee
         "clouds": 0,
         "agents": ["CoordinatorAlpha", "WorkerBeta"],
     }
-    for view in (result["onNetwork"], result["onHierarchy"]):
-        assert {c["name"] for c in view["clouds"]} == {"This machine", "Workstation", "Cluster"}
-        assert "Studio" not in {c["name"] for c in view["clouds"]}
-        assert any("This machine" in lbl for lbl in view["labels"])
-        local_names = {n["name"] for n in view["localNodes"]}
-        assert local_names == {"CoordinatorAlpha", "WorkerBeta"}
-        assert all(n["synthetic"] == "0" for n in view["localNodes"])
-        assert all(n["machine"] == "This machine" for n in view["localNodes"])
-        assert any(n["name"] == "CoordinatorAlpha" and n["hasDecodeRate"] for n in view["localNodes"])
-        assert len(view["remoteNodes"]) == 5
-        assert {n["machine"] for n in view["remoteNodes"]} == {"Workstation", "Cluster"}
-        assert len(view["localEdges"]) == 1
-        assert {view["localEdges"][0]["from"], view["localEdges"][0]["to"]} == {"CoordinatorAlpha", "WorkerBeta"}
-        assert len(view["crossEdges"]) == 3
-        assert view["minNodeClusterGap"] >= 14.0
+    view = result["onNetwork"]
+    assert {c["name"] for c in view["clouds"]} == {"This machine", "Workstation", "Cluster"}
+    assert "Studio" not in {c["name"] for c in view["clouds"]}
+    assert any("This machine" in lbl for lbl in view["labels"])
+    local_names = {n["name"] for n in view["localNodes"]}
+    assert local_names == {"CoordinatorAlpha", "WorkerBeta"}
+    assert all(n["synthetic"] == "0" for n in view["localNodes"])
+    assert all(n["machine"] == "This machine" for n in view["localNodes"])
+    assert any(n["name"] == "CoordinatorAlpha" and n["hasDecodeRate"] for n in view["localNodes"])
+    assert len(view["remoteNodes"]) == 5
+    assert {n["machine"] for n in view["remoteNodes"]} == {"Workstation", "Cluster"}
+    assert len(view["localEdges"]) == 1
+    assert {view["localEdges"][0]["from"], view["localEdges"][0]["to"]} == {"CoordinatorAlpha", "WorkerBeta"}
+    assert len(view["crossEdges"]) == 3
+    assert view["minNodeClusterGap"] >= 14.0
 
     assert set(result["planetState"]["machines"]) == {"This machine", "Workstation", "Cluster"}
-    assert result["planetState"]["localNodes"] == ["CoordinatorAlpha", "WorkerBeta"]
-    assert result["planetState"]["localLinks"] == 1
+    assert result["planetState"]["family"] == result["onHierarchy"]
+    assert result["onHierarchy"]["localNodes"] == ["CoordinatorAlpha", "WorkerBeta"]
+    assert len(result["onHierarchy"]["remoteNodes"]) == 5
+    assert result["onHierarchy"]["localLinks"] == 1
+    assert result["onHierarchy"]["mailLinks"] == 0
     assert any(c == {"type": "filter", "agent": "CoordinatorAlpha", "hasParty": False} for c in result["clickLog"])
     assert any(c["type"] == "focus" and c["isRemote"] is True and str(c["name"]).startswith("Atlas@") for c in result["clickLog"])
 
@@ -1069,7 +1076,7 @@ def test_browser_reduced_motion_shows_arrival_subject_with_peer_preview_on(brows
               ] } }));
 
               const onNode = svg.querySelector('.peer-agent[data-remote="0"][data-agent="WorkerBeta"]');
-              const onArrivalEl = onNode?.querySelector('.orrery-caption-role.orrery-caption-arrival');
+              const onArrivalEl = document.querySelector('#miniGraphViewport .graph-arrival-caption:not([hidden])');
               const onSubjectEl = onArrivalEl?.querySelector('.orrery-arrival-subject');
               const previewOn = {
                 nodeFound: Boolean(onNode),
@@ -1091,7 +1098,7 @@ def test_browser_reduced_motion_shows_arrival_subject_with_peer_preview_on(brows
                 },
               ] } }));
               const offNode = svg.querySelector('.mini-agent[data-agent="WorkerBeta"]');
-              const offSubjectEl = offNode?.querySelector('.orrery-caption-role.orrery-caption-arrival .orrery-arrival-subject');
+              const offSubjectEl = document.querySelector('#miniGraphViewport [data-arrival-for="WorkerBeta"]:not([hidden]) .orrery-arrival-subject');
               const previewOff = {
                 nodeFound: Boolean(offNode),
                 subjectText: offSubjectEl ? offSubjectEl.textContent : '',
@@ -1727,6 +1734,7 @@ def test_browser_delta_dual_status_badges_and_offline_accessibility(browser_harn
               window.OrreryPeerFixture.setPreference('cloudStyle', 'soft-hull');
               window.OrreryPeerFixture.setPreference('phoneGraph', 'network');
               window.OrreryPeerFixture.setEnabled(true);
+              window.OC.setMiniView('network');
               const svg = document.getElementById('orrery');
               svg.removeAttribute('hidden');
               await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -1884,8 +1892,8 @@ def test_browser_soft_hull_1x_label_legibility_desktop_and_phone(browser_harness
     assert phone["minNodeRectH"] >= 4.5 and phone["minLabelPillH"] >= 6.8, phone
 
 
-def test_browser_hierarchy_active_dot_straight_merged_edges_color_priority_and_emoji_pill(browser_harness):
-    """Verify Hierarchy white dot (local + remote Name@machine), straight merged edges, machine.color priority, and emoji text pill."""
+def test_browser_lineage_selection_and_focus_mail_edges_and_machine_colors(browser_harness):
+    """Verify the qualified Lineage selection and the Focus peer decoration."""
     cdp, base_url = browser_harness
     cdp.call("Emulation.setDeviceMetricsOverride", width=1280, height=820, deviceScaleFactor=1, mobile=False)
     _navigate_and_ready(cdp, f"{base_url}/cockpit.html")
@@ -1953,6 +1961,12 @@ def test_browser_hierarchy_active_dot_straight_merged_edges_color_priority_and_e
                     recipients: [{ party: { v: 1, mail_instance_id: 'm-local', agent_id: '1' }, party_key: 'v1:m-local:1', name: 'LeadNode', isLocal: true }],
                     subject: 'Back from Amber', ts: 1765000200,
                   },
+                  {
+                    id: 'to-rose', delivery_state: 'delivered', shareable: true,
+                    sender_party: { party: { v: 1, mail_instance_id: 'm-local', agent_id: '1' }, party_key: 'v1:m-local:1', name: 'LeadNode', isLocal: true },
+                    recipients: [{ party: { v: 1, mail_instance_id: 'm-peerd', agent_id: '4' }, party_key: 'v1:m-peerd:4', name: 'RoseRemote', isLocal: false }],
+                    subject: 'To Rose', ts: 1765000300,
+                  },
                 ],
               });
               await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -1969,25 +1983,19 @@ def test_browser_hierarchy_active_dot_straight_merged_edges_color_priority_and_e
               }));
               const activeAgentAfterRemoteClick = window.OC.activeAgent();
 
-              // Inspect straight merged round-trip edge between LeadNode and AmberRemote.
-              const rtEdges = [...svg.querySelectorAll('.peer-mail-edge-group')].filter(g => {
-                const a = g.dataset.edgeFrom, b = g.dataset.edgeTo;
-                return (a === 'LeadNode' && b === 'AmberRemote') || (a === 'AmberRemote' && b === 'LeadNode');
-              }).map(g => ({
-                count: Number(g.dataset.edgeCount),
-                d: g.querySelector('.orrery-mail-edge-core')?.getAttribute('d') || '',
-              }));
-
-              // Inspect custom machine.color priority on cloud, pill, and remote node ring, plus emoji pill text.
+              const lineageMailLines = svg.querySelectorAll('.orrery-mail-edge').length;
+              window.OC.setMiniView('network');
+              await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
               const customCloud = svg.querySelector('.peer-cloud[data-machine-id="m-custom"]');
               const customPill = svg.querySelector('.peer-cloud-label[data-machine-id="m-custom"]');
-              const customRing = amberNode.querySelector('.peer-agent-ring');
+              const focusAmberNode = svg.querySelector('.peer-agent[data-agent="AmberRemote"]');
+              const customRing = focusAmberNode.querySelector('.peer-agent-ring');
               const peerdCloud = svg.querySelector('.peer-cloud[data-machine-id="m-peerd"]');
 
               const colorPriority = {
                 cloudRgbVar: customCloud?.style.getPropertyValue('--cloud-rgb') || '',
                 pillRgbVar: customPill?.style.getPropertyValue('--cloud-rgb') || '',
-                nodeRingColorVar: amberNode.style.getPropertyValue('--peer-ring-color') || '',
+                nodeRingColorVar: focusAmberNode.style.getPropertyValue('--peer-ring-color') || '',
                 nodeRingStroke: customRing ? getComputedStyle(customRing).stroke : '',
                 peerdRgbVar: peerdCloud?.style.getPropertyValue('--cloud-rgb') || '',
                 emojiText: customPill?.querySelector('.peer-cloud-label-emoji')?.textContent || '',
@@ -1995,9 +2003,6 @@ def test_browser_hierarchy_active_dot_straight_merged_edges_color_priority_and_e
                 localGlyphText: svg.querySelector('.peer-cloud-label[data-machine-id="m-local"] .peer-cloud-label-glyph')?.textContent || '',
               };
 
-              // Also test Focus mode has straight merged edges too.
-              window.OC.setMiniView('network');
-              await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
               const focusRtEdges = [...svg.querySelectorAll('.peer-mail-edge-group')].filter(g => {
                 const a = g.dataset.edgeFrom, b = g.dataset.edgeTo;
                 return (a === 'LeadNode' && b === 'AmberRemote') || (a === 'AmberRemote' && b === 'LeadNode');
@@ -2009,7 +2014,7 @@ def test_browser_hierarchy_active_dot_straight_merged_edges_color_priority_and_e
               return {
                 activeAgentAfterRemoteClick,
                 activeDotsHierarchy,
-                rtEdges,
+                lineageMailLines,
                 focusRtEdges,
                 colorPriority,
               };
@@ -2020,9 +2025,7 @@ def test_browser_hierarchy_active_dot_straight_merged_edges_color_priority_and_e
 
     assert res["activeAgentAfterRemoteClick"] == "AmberRemote@amber-host"
     assert res["activeDotsHierarchy"] == [{"agent": "AmberRemote", "remote": "1", "fill": "#ffffff"}]
-    assert len(res["rtEdges"]) == 1
-    assert res["rtEdges"][0]["count"] == 2
-    assert "L" in res["rtEdges"][0]["d"] and "Q" not in res["rtEdges"][0]["d"]
+    assert res["lineageMailLines"] == 0
     assert len(res["focusRtEdges"]) == 1
     assert res["focusRtEdges"][0]["count"] == 2
     assert "L" in res["focusRtEdges"][0]["d"] and "Q" not in res["focusRtEdges"][0]["d"]

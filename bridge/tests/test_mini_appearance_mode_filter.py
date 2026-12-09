@@ -355,6 +355,7 @@ def test_mini_appearance_panel_filters_controls_with_real_network_core(tmp_path,
                   ['opacityFloor', panel.querySelector('input[data-appearance="opacityFloor"]')?.closest('.mini-appearance-range')],
                   ['nodeSize', panel.querySelector('input[data-appearance="nodeSize"]')?.closest('.mini-appearance-range')],
                   ['nameSize', panel.querySelector('input[data-appearance="nameSize"]')?.closest('.mini-appearance-range')],
+                  ['roleSize', panel.querySelector('input[data-appearance="roleSize"]')?.closest('.mini-appearance-range')],
                   ['ringGap', panel.querySelector('input[data-appearance="ringGap"]')?.closest('.mini-appearance-range')],
                   ['showRoles', panel.querySelector('input[data-appearance="showRoles"]')?.closest('.settings-toggle-row')],
                   ['Graph physics', panel.querySelector('#telemetryPhysicsSettings')],
@@ -381,6 +382,9 @@ def test_mini_appearance_panel_filters_controls_with_real_network_core(tmp_path,
 
               const realCoreKeys = Object.keys(window.OrreryNetworkCore.parameters);
               const telemetrySnap = inspectPanel();
+              const roleSizeEl = panel.querySelector('input[data-appearance="roleSize"]');
+              roleSizeEl.value = '145';
+              roleSizeEl.dispatchEvent(new Event('input', { bubbles: true }));
 
               // Set custom telemetry physics + showRoles before round-trip.
               const nsizeEl = document.getElementById('telemetryParam_NSIZE');
@@ -470,7 +474,7 @@ def test_mini_appearance_panel_filters_controls_with_real_network_core(tmp_path,
 
         assert res["telemetrySnap"]["mode"] == "telemetry"
         assert res["telemetrySnap"]["open"] is True
-        assert res["telemetrySnap"]["visible"] == ["Mini view", "Network depth", "Mail links", "showRoles", "Graph physics"]
+        assert res["telemetrySnap"]["visible"] == ["Mini view", "Network depth", "Mail links", "roleSize", "showRoles", "Graph physics"]
         assert res["telemetrySnap"]["hidden"] == ["haloWidth", "haloOpacity", "coreWidth", "opacityFloor", "nodeSize", "nameSize", "ringGap"]
         assert res["telemetrySnap"]["visiblePhysicsKeys"] == res["realCoreKeys"]
         assert res["telemetrySnap"]["nodeSizeLabelCount"] == 1
@@ -480,7 +484,7 @@ def test_mini_appearance_panel_filters_controls_with_real_network_core(tmp_path,
         assert res["hierarchySnap"]["mode"] == "orrery"
         assert res["hierarchySnap"]["open"] is True
         assert res["hierarchySnap"]["visible"] == [
-            "Mini view", "Mail links", "haloWidth", "haloOpacity", "coreWidth", "opacityFloor", "nodeSize", "nameSize", "showRoles",
+            "Mini view", "Mail links", "haloWidth", "haloOpacity", "coreWidth", "opacityFloor", "nodeSize", "nameSize", "roleSize", "showRoles",
         ]
         assert res["hierarchySnap"]["hidden"] == ["Network depth", "ringGap", "Graph physics"]
         assert res["hierarchySnap"]["visiblePhysicsKeys"] == []
@@ -489,7 +493,7 @@ def test_mini_appearance_panel_filters_controls_with_real_network_core(tmp_path,
         assert res["focusSnap"]["mode"] == "network"
         assert res["focusSnap"]["open"] is True
         assert res["focusSnap"]["visible"] == [
-            "Mini view", "Network depth", "Mail links", "haloWidth", "haloOpacity", "coreWidth", "opacityFloor", "nodeSize", "nameSize", "ringGap", "showRoles",
+            "Mini view", "Network depth", "Mail links", "haloWidth", "haloOpacity", "coreWidth", "opacityFloor", "nodeSize", "nameSize", "roleSize", "ringGap", "showRoles",
         ]
         assert res["focusSnap"]["hidden"] == ["Graph physics"]
         assert res["focusSnap"]["visiblePhysicsKeys"] == []
@@ -503,9 +507,11 @@ def test_mini_appearance_panel_filters_controls_with_real_network_core(tmp_path,
         assert res["roundTripState"]["storedAppearance"]["coreWidth"] == 1.6
         assert res["roundTripState"]["storedAppearance"]["nodeSize"] == 125
         assert res["roundTripState"]["storedAppearance"]["ringGap"] == 16
+        assert res["roundTripState"]["storedAppearance"]["roleSize"] == 145
 
         assert res["afterAppearanceReset"]["storedAppearance"]["nodeSize"] == 135
         assert res["afterAppearanceReset"]["storedAppearance"]["ringGap"] == 0
+        assert res["afterAppearanceReset"]["storedAppearance"]["roleSize"] == 100
         assert res["afterAppearanceReset"]["storedNetParams"]["NSIZE"] == 19
         assert res["afterPhysicsReset"]["storedAppearance"]["showRoles"] is False
         assert res["afterPhysicsReset"]["storedNetParams"] is None

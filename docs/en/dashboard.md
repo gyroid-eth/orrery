@@ -113,8 +113,6 @@ In NETWORK, nodes waiting on a human are always drawn on top, marked with `?` fo
 
 Neither progresses until cleared. The process remains alive, so it remains counted as running. This is why header counts and node states must be read separately.
 
-A child whose last turn ended at the output limit or with an API error, and that has received no new instruction by Mail since, shows as `stalled` instead of `wait`. Mail the child sends does not count. Hover over its node to see `! stalled` and the reason. It is not waiting for a human answer, so NEED YOU does not count it. The parent gets one Mail that suggests sending the child a Mail asking it to continue. The same stop is not reported again; if the child runs and stops again, one new Mail is sent.
-
 ### Opening the corresponding terminal
 
 Click a node in NETWORK to open its detail panel. For a tmux-based Claude / Codex CLI agent, click `OPEN TMUX` (or `OPEN IN COCKPIT` when embedded) at the panel's upper right to raise an existing terminal or open a new one and attach.
@@ -138,15 +136,8 @@ The detail panel displays the backend's `resume_capability`. When a finished Cla
 - terminal open / focus
 - two-step-confirmation EXIT for a running agent; `/api/exit` itself also accepts finished agents
 - KILL / soft retirement for finished / gone agents with no attached tmux client
-- the `effort` row of a running agent: move the slider to change its reasoning effort without stopping it; the next request uses the new value. This works for Claude Code, Codex, Antigravity, dsh, and Hermes, but not in fresh / global mode. A model with no selectable effort shows `This model has no selectable effort.`, and a launch that cannot change it shows `This harness uses its launch effort only.` See [Change reasoning effort while running](usage.md#change-reasoning-effort-while-running) for how each harness applies it
 
 KILL eligibility is not based only on frontend appearance; the server rechecks the `build_agents()` category. The UI hides KILL for a session with an attached client, and even a direct API call gets a hard `refusing to kill (detach first)` refusal.
-
-A persistent headless bridge shows as running when its launch record matches the environment marker of a running process. Kill and retiring its Mail registration are then refused ([headless](persistent-agents.md#headless)).
-
-A Codex CLI conversation compressed as `.jsonl.zst` can also be read in History and resumed after the same checks. When a `.jsonl` of the same conversation remains, that one is used. Without a decoder, the panel shows `ZSTANDARD REQUIRED`; a damaged file shows `ARCHIVE UNREADABLE` ([what to do](telemetry-troubleshooting.md#a-compressed-codex-conversation-shows-zstandard-required)). Older child records also appear in the list, and `LEGACY RECORD INCOMPLETE` shows when one lacks what resume needs.
-
-Generation speed does not appear on this screen. `GET /api/agents` returns it for agents where it was measured (`decode_tps`, the average `decode_avg_tps`, `decode_estimated` for an estimate, and more) and omits it otherwise. Claude Code and Codex use recent requests, and dsh uses its output stream. For Hermes and Antigravity, only a value that matches the current launch and conversation is returned, for 300 seconds. The phone shows the generation speed of a running agent in its ring and details.
 
 Claude / Codex resume follows `AGENTSTACK_AUTO_OPEN_CHILD`. With `0`, the conversation starts in detached tmux and appears in the roster without opening an OS window. You can open it later through Open tmux or the cockpit. Unset / `1` keeps automatic opening. API callers can override this with `POST /api/jump` boolean `open` (`false` means detached, `true` opens). Claude verifies its saved credential and restores Mail delivery before creating the session; missing credentials, expiry, purge, and authentication / unretire failure prevent startup. Top-level Claude also uses its existing owner token.
 
@@ -278,9 +269,6 @@ Scientist-rail `available` means that at least one pairing with the 134 adjectiv
 - Codex effort choices follow `model_efforts` / `model_effort_defaults`; Codex CLI makes the final decision for an explicit effort
 - OpenCode Go picks a model from the list Go returns. The default is DeepSeek V4.1 Flash; launches require a paid chat model, so free models and models not meant for chat cannot be selected and show the reason. Its harness is dsh or Hermes. A launch is refused outside the connection's `allowed_workspaces`, and on a connection through the relay, Computer use and Browser default to Off
 - DeepSeek / Local show Model and Harness (dsh / Hermes) choices from the configured catalog. Select a model, then an available harness; unavailable choices are disabled and labeled “Coming soon”. Helper and Effort follow that model and harness's capabilities. See the [setup guide](telemetry-install.md) and [API reference](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.en.md).
-- DeepSeek, Local, and OpenCode Go models can also use the effort levels declared in the connection settings (manifest): `efforts` / `default_effort`, or `model_efforts` / `model_effort_defaults` per model. A level that is not declared is refused before it reaches the server. Without a choice, the harness default applies
-- Choosing dsh shows **dsh approvals**. **Workspace** (the default) asks before going outside the workspace. **Auto review** (experimental) starts when you run `/permission auto` in dsh; the review adds model requests, and approved tools run outside the dsh sandbox. **Full access** removes the dsh sandbox and approval prompts, so tools run with your OS user permissions (the screen shows a warning). A managed resume restores the choice
-- Choosing Hermes shows **Hermes permissions**. **Use setting** (the default) follows `AGENTSTACK_CHILD_SANDBOX` for a parented child and Hermes's own default for a standalone one. **Workspace** keeps Hermes's workspace terminal backend and its normal approvals. **Full access** uses the local terminal, so tools run with your OS user permissions. The choice is saved and kept on resume. Fresh mode does not show it
 
 The server uses the provider / model / effort allowlist for both catalog and validation.
 
@@ -301,15 +289,6 @@ Displays `AGENTSTACK_SPAWN_DIRS` preset chips and an exact-path input. Persist p
 Typeahead does not leave `AGENTSTACK_SPAWN_ROOTS` or suggest hidden directories, `..`, or symlinks outside a root.
 
 In the ORRERY folder picker, the breadcrumbs set the scope for a name search. With an empty query, the picker shows the current folder’s children. As you type, it shows matches below the current folder by relative path. Use the arrow keys to move and Enter to open a child folder or select a search result. The backend answers the search over the same folders the browser lists. Inside the operator’s work roots (`AGENTSTACK_SPAWN_ROOTS` and the `AGENTSTACK_SPAWN_DIRS` presets) that live on the same volume as home, it recurses up to four levels; anywhere else — outside them (home, for one), on another volume, in a cloud provider folder such as iCloud Drive, or inside a package such as `.photoslibrary` (checked through the ancestors too) — it matches names in the displayed level only. Both cases stop at the same time and entry limits and set `truncated` when a limit cut the answer short. It also skips hidden folders, `Library`, `node_modules`, `__pycache__`, `venv`, `vendor`, unreadable folders and symlinks. It returns up to 30 matches.
-
-### Browser
-
-**Browser** lists only the choices this launch can use (Use default, Off, Temporary Chrome, My Browser, ego lite). **Browser Settings ↗** on the right opens the settings.
-
-- **My Browser** (followed by the browser's name): connects through DevTools MCP to the everyday browser chosen under Browser in Settings (Chrome by default; Brave and Edge are also available). It works in normal operation on macOS and WSL2. A person allows the connection in the browser. A resumed conversation uses the browser chosen at launch
-- **ego lite · No sign-in** / **ego lite · Sign in**: uses the public or sign-in profile registered under **ego lite profiles** in Settings. Before the launch, the launcher checks that the profile exists in the running ego lite and does not start without it. When ego lite cannot be used, one line under Browser gives the reason. See [ego lite for children on WSL2](launchers.md#ego-lite-for-children-on-wsl2) for the WSL2 conditions
-
-The instructions to read files in batches and to reserve files before bulk edits (Efficient file I/O) are not chosen on this screen. Set them with `tools.efficient_file_io` in the API or `AGENTSTACK_CHILD_DEFAULT_TOOLS` in `env.sh` ([Child spawn](telemetry-configuration.md#child-spawn)). They are off by default.
 
 ### Task and ADVANCED
 

@@ -573,19 +573,63 @@ def test_fresh_spawn_omits_unsupported_tool_options(tour_browser):
 
 def test_efficient_file_edit_switch_follows_the_catalog_and_launch_payload(tour_browser):
     _, evaluate = tour_browser
-    assert evaluate('''(()=>{
+    result = evaluate('''(async()=>{
       const providers=[{id:'claude',program:'claude-code',models:[{id:'claude-fixture',default:true}]}];
-      spawnCatalog={providers};renderProviderTabs();
-      const old=[spawnFileIo.hidden,'efficient_file_io' in spawnToolOptions().tools];
-      spawnCatalog={providers,api:74,supports_efficient_file_io:true};renderProviderTabs();
-      const api74=[spawnFileIo.hidden,'efficient_file_io' in spawnToolOptions().tools];
-      spawnCatalog={providers,api:75,supports_efficient_file_io:false};renderProviderTabs();
-      const unavailable=[spawnFileIo.hidden,'efficient_file_io' in spawnToolOptions().tools];
-      spawnCatalog.supports_efficient_file_io=true;renderProviderTabs();
-      const off=[spawnFileIo.hidden,spawnToolOptions().tools.efficient_file_io];
-      spawnFileIo.click();const on=spawnToolOptions().tools.efficient_file_io;
-      spawnFileIo.click();return [old,api74,unavailable,off,on,spawnToolOptions().tools.efficient_file_io];
-    })()''') == [[True, False], [True, False], [True, False], [False, False], True, False]
+      const settings=document.getElementById('settingsPopover'), original=window.fetch, posted=[];
+      let catalog={providers,api:75,supports_efficient_file_io:true};
+      window.fetch=(input,options)=>{
+        if(input==='/telemetry/spawn-catalog')return Promise.resolve(Response.json(catalog));
+        if(input==='/telemetry/spawn'){
+          posted.push(JSON.parse(options.body));
+          return Promise.resolve(Response.json({ok:true,child_name:'FixtureOnly'}));
+        }
+        return original(input,options);
+      };
+      async function openSettings(){
+        settings.showPopover();
+        await loadSpawnCatalog();
+        return efficientFileIo.disabled;
+      }
+      async function launch(){
+        openSpawnModal({task:'Fixture task'});
+        await loadSpawnCatalog();
+        const pencil=Boolean(spawnOverlay.querySelector('#spawnFileIo,[data-icon="edit"]'));
+        chooseSpawnDir('/workspace');
+        await submitSpawn(new Event('submit',{cancelable:true}));
+        return pencil;
+      }
+      try{
+        const defaultOff=!efficientFileIo.checked;
+        const pencil=await launch();
+        const enabled=!(await openSettings());
+        efficientFileIo.click();
+        const saved=localStorage.getItem('oc-settings-efficient-file-io');
+        settings.hidePopover();
+        await launch();
+        catalog={...catalog,api:74};
+        const old=await openSettings();
+        settings.hidePopover();
+        await launch();
+        catalog={...catalog,api:75,supports_efficient_file_io:false};
+        const unsupported=await openSettings();
+        settings.hidePopover();
+        await launch();
+        catalog={...catalog,supports_efficient_file_io:true};
+        await openSettings();
+        efficientFileIo.click();
+        settings.hidePopover();
+        await launch();
+        return {defaultOff,pencil,enabled,saved,old,unsupported,posted};
+      }finally{window.fetch=original;settings.hidePopover();closeSpawnModal();}
+    })()''')
+    assert {k: v for k, v in result.items() if k != 'posted'} == {
+        'defaultOff': True, 'pencil': False, 'enabled': True, 'saved': '1',
+        'old': True, 'unsupported': True,
+    }
+    payloads = [request.get('tools', {}) for request in result['posted']]
+    assert len(payloads) == 5
+    assert payloads[1]['efficient_file_io'] is True
+    assert all('efficient_file_io' not in payloads[i] for i in (0, 2, 3, 4))
 
 
 def test_gemini_mark_only_appears_when_catalog_offers_antigravity(tour_browser):
@@ -1032,18 +1076,19 @@ def test_own_null_effort_metadata_keeps_provider_default_unresolved(model,fields
     assert result is None
 
 
-def test_required_effort_requires_explicit_choice_before_button_and_post(tour_browser):
+def test_required_effort_starts_on_the_reported_default_and_accepts_another(tour_browser):
     _,evaluate=tour_browser
     result=evaluate('''(async()=>{
       spawnCatalog={providers:[{id:'codex',program:'codex-cli',models:[{id:'fixture'}],
         capabilities:{effort_required:true},efforts:['low','high'],effort_default:'high'}],naming:{},dirs:[]};
       selFamily=null;selProvider=null;selModel=null;selHarness=null;selEffort=null;renderProviderTabs();
-      spawnTask.value='Fixture task';spawnDirPath='/fixture';
+      spawnTask.value='Fixture task';spawnDirPath='/fixture';updateSpawnAvailability();
       const original=window.fetch;let posts=0;
       window.fetch=async(url,...args)=>{if(String(url)!=='/telemetry/spawn')return original(url,...args);posts++;return {ok:true,json:async()=>({ok:true,child_name:'Fixture'})};};
       try{
-        const untouched={disabled:spawnSubmit.disabled,payload:spawnPayloadFromForm()};
-        await submitSpawn(new Event('submit',{cancelable:true}));untouched.posts=posts;
+        const initial={disabled:spawnSubmit.disabled,payload:spawnPayloadFromForm(),
+          label:effortChoices.querySelector('input')?.getAttribute('aria-valuetext')};
+        await submitSpawn(new Event('submit',{cancelable:true}));initial.posts=posts;
         effortChoices.querySelector('input').value=0;effortChoices.querySelector('input').dispatchEvent(new Event('input'));
         const explicit={disabled:spawnSubmit.disabled,payload:spawnPayloadFromForm()};
         await submitSpawn(new Event('submit',{cancelable:true}));explicit.posts=posts;
@@ -1053,17 +1098,36 @@ def test_required_effort_requires_explicit_choice_before_button_and_post(tour_br
         selEffort='invented';updateSpawnAvailability();
         const invalid={disabled:spawnSubmit.disabled,payload:spawnPayloadFromForm()};
         await submitSpawn(new Event('submit',{cancelable:true}));invalid.posts=posts;
-        return {untouched,explicit,reset,invalid};
+        return {initial,explicit,reset,invalid};
       }finally{window.fetch=original;}
     })()''')
-    assert result['untouched']['disabled'] and result['untouched']['posts']==0
-    assert 'effort' not in result['untouched']['payload']
-    assert result['explicit']['disabled'] is False and result['explicit']['posts']==1
+    assert result['initial']['disabled'] is False and result['initial']['posts']==1
+    assert result['initial']['payload']['effort']=='high'
+    assert result['initial']['label']=='high'
+    assert result['explicit']['disabled'] is False and result['explicit']['posts']==2
     assert result['explicit']['payload']['effort']=='low'
-    assert result['reset']['disabled'] and result['reset']['posts']==1
+    assert result['reset']['disabled'] and result['reset']['posts']==2
     assert 'effort' not in result['reset']['payload']
-    assert result['invalid']['disabled'] and result['invalid']['posts']==1
+    assert result['invalid']['disabled'] and result['invalid']['posts']==2
     assert 'effort' not in result['invalid']['payload']
+
+
+def test_required_effort_without_a_reported_default_still_waits_for_a_choice(tour_browser):
+    _,evaluate=tour_browser
+    result=evaluate('''(async()=>{
+      spawnCatalog={providers:[{id:'codex',program:'codex-cli',models:[{id:'fixture'}],
+        capabilities:{effort_required:true},efforts:['low','high'],effort_default:''}],naming:{},dirs:[]};
+      selFamily=null;selProvider=null;selModel=null;selHarness=null;selEffort=null;renderProviderTabs();
+      spawnTask.value='Fixture task';spawnDirPath='/fixture';updateSpawnAvailability();
+      const initial={disabled:spawnSubmit.disabled,payload:spawnPayloadFromForm()};
+      effortChoices.querySelector('input').value=0;effortChoices.querySelector('input').dispatchEvent(new Event('input'));
+      const explicit={disabled:spawnSubmit.disabled,payload:spawnPayloadFromForm()};
+      return {initial,explicit};
+    })()''')
+    assert result['initial']['disabled'] is True
+    assert 'effort' not in result['initial']['payload']
+    assert result['explicit']['disabled'] is False
+    assert result['explicit']['payload']['effort']=='low'
 
 
 def test_palette_keeps_agent_search_and_launches_from_an_unmatched_query(tour_browser):
