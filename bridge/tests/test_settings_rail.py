@@ -214,10 +214,13 @@ def test_mini_graph_mode_labels_keep_the_saved_orrery_value():
         next(line for line in html.splitlines()
              if line.lstrip().startswith("if(storedMiniView===")),
         html[html.index("function setMiniViewMode("):html.index("function setMiniNetworkDepth(")],
+        re.search(r"^const ACTIONS=\[[\s\S]*?^\];", menu, re.M).group(),
+        re.search(r"^const VIEW_HOME=.*$", menu, re.M).group(),
         re.search(r"^function mode\(\).*?$", menu, re.M).group(),
         menu[menu.index("function graphDependent("):menu.index("function checkedFor(")],
-        menu[menu.index("function toastLabel("):menu.index("function actionIcon(")],
-        re.search(r"^const HIERARCHY_GRAPH_LABEL=.*$", graph, re.M).group(),
+        menu[menu.index("function toastLabel("):menu.index("function showToast(")],
+        re.search(r"^const LINEAGE_LABEL=.*$", graph, re.M).group(),
+        re.search(r"^const FOCUS_OVERVIEW_LABEL=.*$", graph, re.M).group(),
     )
     graph_label = re.search(r"miniSvg\.setAttribute\('aria-label',layout\.networkFocus.*?\);",
                             graph, re.S).group()
@@ -235,16 +238,16 @@ def test_mini_graph_mode_labels_keep_the_saved_orrery_value():
     """ + graph_label + """
           return label;
         }
-        const initial=[mode(),titleFor('view'),labelFor('view'),toastLabel('view'),svgLabel({})];
+        const initial=[mode(),titleFor('view'),labelFor('view'),toastLabel('view-lineage'),LINEAGE_LABEL];
         setMiniViewMode('network');
-        const network=[storage.get('oc-mini-view'),titleFor('view'),toastLabel('view'),svgLabel({networkFocus:'Example'})];
+        const network=[storage.get('oc-mini-view'),titleFor('view'),toastLabel('view-focus'),svgLabel({networkFocus:'Example'})];
         setMiniViewMode('telemetry');
-        const telemetry=[storage.get('oc-mini-view'),mode(),titleFor('view'),toastLabel('view')];
+        const telemetry=[storage.get('oc-mini-view'),mode(),titleFor('view'),toastLabel('view-planetarium')];
         setMiniViewMode('orrery');
         console.log(JSON.stringify([initial,network,telemetry,storage.get('oc-mini-view')]));
     """) == [
         ["orrery", "Mini graph: Lineage", "Mini graph: Lineage", "Lineage view",
-         "Lineage of agent families and Mail links"],
+         "Lineage of agents, with their parents above them"],
         ["network", "Mini graph: Focus", "Focus view", "Focus network for Example, 2 hops"],
         ["telemetry", "telemetry", "Mini graph: Planetarium", "Planetarium view"],
         "orrery",

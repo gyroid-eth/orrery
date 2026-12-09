@@ -88,6 +88,7 @@ let planetLastFocus=null;
 let activeComets=0;
 const queuedComets=[];
 const mailEffects=window.OrreryMailGraphEffects;
+const dirtyArrivalSurfaces=new Set();
 let arrivalFrame=null;
 const latestEdgeSubjects=new Map(),edgeSubjectFetches=new Map();
 let activeMailRoute=null;
@@ -780,6 +781,7 @@ function stepSurfaceMotion(surface,dt){
        Math.abs(state.targetOpacity-state.opacity)>=.006)unsettled=true;
   });
   updateSurfaceGeometry(surface);
+  scheduleArrivalPositions(surface);
   surface.settledFrames=unsettled?0:surface.settledFrames+1;
   if(surface.settledFrames>=MOTION_SETTLE_FRAMES){
     finishSurfaceMotion(surface);return false;
@@ -1263,6 +1265,7 @@ function paintMiniZoom(){
   miniScroll.classList.toggle('can-pan',miniOverflow);
   if(miniOverflow)miniScroll.tabIndex=0;
   else miniScroll.removeAttribute('tabindex');
+  scheduleArrivalPositions(miniMotion);
 }
 function setMiniZoom(next,clientX,clientY){
   next=Math.max(1,Math.min(miniMaxZoom,next));
@@ -3774,6 +3777,7 @@ function applyTelemetryViewBox(refit=false){
   miniDefaultZoom=1;
   miniMaxZoom=MINI_MAX_ZOOM;
   miniZoom=Math.max(1,Math.min(miniMaxZoom,safeK/Math.max(0.05,telemetrySim.fitK||1)));
+  scheduleArrivalPositions(miniMotion);
 }
 function zoomTelemetryView(factor,clientX,clientY){
   if(!telemetrySim.mounted)return;
@@ -3865,6 +3869,7 @@ function bindTelemetryInteractions(){
       telemetrySim.settledFrames=0;
       const core=window.OrreryNetworkCore;
       if(core&&telemetrySim.gEls)core.paint(telemetrySim.gmap,telemetrySim.gEls,telemetrySim.nsize);
+      scheduleArrivalPositions(miniMotion);
       scheduleTelemetryTick();
       return;
     }
@@ -3938,6 +3943,7 @@ function tickTelemetrySim(){
   const delta=runTelemetryPhysicsStep();
   core.paint(telemetrySim.gmap,telemetrySim.gEls,telemetrySim.nsize);
   if(!telemetrySim.userAdjusted&&!telemetrySim.drag)applyTelemetryViewBox(true);
+  else scheduleArrivalPositions(miniMotion);
   const settled=!telemetrySim.drag&&(delta<0.28||telemetrySim.simCool<=0.13);
   telemetrySim.settledFrames=settled?telemetrySim.settledFrames+1:0;
   if(telemetrySim.settledFrames>=4){
@@ -4386,6 +4392,7 @@ function drawSoloMachineCloud(slot,defs,layout,dimensions){
   slot.append(cloudLayer,labelLayer);
 }
 function renderMini({recenter=false}={}){
+  scheduleArrivalPositions(miniMotion);
   if(miniMode!=='orrery'){
     delete miniSvg.dataset.lineage;
     delete miniMotion.lineageRenderSignature;
@@ -4713,6 +4720,7 @@ function renderMiniLineage(recenter){
 
 function renderPlanetarium(){
   if(!planetarium?.classList.contains('on')||planetSvg.hasAttribute('hidden'))return;
+  scheduleArrivalPositions(planetMotion);
   const result=renderLineage(planetMotion,lineageRoster(lineageMailLines),lineageMailLines);
   if(!result)return;
   const {colors,machines}=result;
@@ -5425,19 +5433,22 @@ function setArrivalAnchor(entry,group){
   const labelGroup=group?.__orreryLabel;
   if(entry.group!==group)entry.group?.classList.remove('graph-arrival-active');
   if(entry.labelGroup!==labelGroup)entry.labelGroup?.classList.remove('graph-arrival-active');
-  group?.classList.add('graph-arrival-active');
-  labelGroup?.classList.add('graph-arrival-active');
+  group?.classList.toggle('graph-arrival-active',true);
+  labelGroup?.classList.toggle('graph-arrival-active',true);
   entry.group=group;
   entry.labelGroup=labelGroup;
 }
-function positionArrivalCaptions(surface){
+function measureArrivalCaptions(surface){
+  if(!surface.arrivalCaptions.size)return [];
   const mini=surface===miniMotion;
   const host=mini?miniViewport:surface.target.parentElement;
   const bounds=(mini?miniScroll:surface.target).getBoundingClientRect();
   const hostBounds=host.getBoundingClientRect();
+  const originX=hostBounds.left+host.clientLeft,originY=hostBounds.top+host.clientTop;
   const textScale=(parseFloat(getComputedStyle(host).getPropertyValue('--right-text-size'))||12)/12;
   const width=Math.min(MINI.captionWidth*MINI_MIN_FIT_SCALE*textScale,bounds.width);
   const height=9*MINI_MIN_FIT_SCALE*textScale;
+  const placements=[];
   for(const [name,entry] of surface.arrivalCaptions){
     const group=mini?telemetryNodeGroup(name):surface.nodes.get(name);
     const label=group?.querySelector('.orrery-caption-name')||
@@ -5448,21 +5459,34 @@ function positionArrivalCaptions(surface){
     const visible=miniAppearance.showRoles&&width>0&&bounds.height>=height&&rect&&rect.height>0&&
       x>=bounds.left&&x<=bounds.right&&rect.bottom>=bounds.top&&rect.top<=bounds.bottom&&
       !group.querySelector('.orrery-caption-action');
-    setArrivalAnchor(entry,visible?group:null);
-    entry.caption.hidden=!visible;
-    if(!visible)continue;
-    const left=Math.max(bounds.left,Math.min(x-width/2,bounds.right-width));
-    const top=Math.max(bounds.top,Math.min(rect.bottom,bounds.bottom-height));
-    entry.caption.style.left=`${left-hostBounds.left-host.clientLeft}px`;
-    entry.caption.style.top=`${top-hostBounds.top-host.clientTop}px`;
+    if(!visible){
+      placements.push({entry,group:null});
+      continue;
+    }
+    const left=Math.max(bounds.left,Math.min(x-width/2,bounds.right-width))-originX;
+    const top=Math.max(bounds.top,Math.min(rect.bottom,bounds.bottom-height))-originY;
+    placements.push({entry,group,left,top,width});
+  }
+  return placements;
+}
+function positionArrivalCaptions(){
+  arrivalFrame=null;
+  // Read every dirty surface before changing any caption or anchor.
+  const placements=[...dirtyArrivalSurfaces].flatMap(measureArrivalCaptions);
+  dirtyArrivalSurfaces.clear();
+  for(const {entry,group,left,top,width} of placements){
+    setArrivalAnchor(entry,group);
+    entry.caption.toggleAttribute('hidden',!group);
+    if(!group)continue;
+    entry.caption.style.left=left+'px';
+    entry.caption.style.top=top+'px';
     entry.caption.style.width=width+'px';
   }
 }
-function trackArrivalCaptions(){
-  arrivalFrame=null;
-  const surfaces=motionSurfaces().filter(surface=>surface.arrivalCaptions.size);
-  for(const surface of surfaces)positionArrivalCaptions(surface);
-  if(surfaces.length)arrivalFrame=requestAnimationFrame(trackArrivalCaptions);
+function scheduleArrivalPositions(surface){
+  if(!surface?.arrivalCaptions.size)return;
+  dirtyArrivalSurfaces.add(surface);
+  if(arrivalFrame===null)arrivalFrame=requestAnimationFrame(positionArrivalCaptions);
 }
 function updateArrivalCaption(surface,name,arrival){
   const captions=surface.arrivalCaptions;
@@ -5487,13 +5511,13 @@ function updateArrivalCaption(surface,name,arrival){
     const caption=document.createElement('div');
     caption.className='orrery-caption orrery-caption-role orrery-caption-arrival graph-arrival-caption';
     caption.dataset.arrivalFor=name;
+    caption.hidden=true;
     surface.arrivalLayer.appendChild(caption);
     entry={caption};
     captions.set(name,entry);
   }
   mailEffects.paintCaption(entry.caption,arrival);
-  positionArrivalCaptions(surface);
-  if(arrivalFrame===null)arrivalFrame=requestAnimationFrame(trackArrivalCaptions);
+  scheduleArrivalPositions(surface);
 }
 function playTelemetryPeerDeliveries({peerMessages,nodes}){
   if(!peerMessages){
@@ -5539,7 +5563,7 @@ function showMailDelivery(surface,fromName,toName,message){
   // The layout coordinates can have very different viewBox scales.
   const scale=()=>MINI_MIN_FIT_SCALE/(target.getScreenCTM()?.a||1);
   return mailEffects.animateComet({
-    target,fromName,toName,message,scale,node,
+    target,fromName,toName,message,scale,node,pauseWithMini:!large,
     path:(from,to)=>{
       const offset=surface.edgeOffsets?.get(pairKey(fromName,toName));
       return commPathBetween(from,to,positions,MINI,offset);
@@ -5637,6 +5661,7 @@ document.addEventListener('oc:agent-exit-confirmed',event=>{
   window.OrreryExitDust?.play(node,miniSvg.closest('.mini-graph-scroll')||miniSvg);
   miniMotion.states.delete(name);
   node.remove();
+  scheduleArrivalPositions(miniMotion);
 });
 document.addEventListener('oc:stage-agent',event=>{
   const name=event.detail&&event.detail.name||'';
@@ -5655,7 +5680,10 @@ document.addEventListener('oc:stage-agent',event=>{
   }
   syncGraphSelection();
 });
-document.addEventListener('oc:right-text-size',()=>renderMini());
+document.addEventListener('oc:right-text-size',()=>{
+  renderMini();
+  scheduleArrivalPositions(planetMotion);
+});
 document.addEventListener('oc:peer-preview-changed',()=>{
   renderPlanetarium();
   renderMini({recenter:true});
@@ -5700,6 +5728,7 @@ window.addEventListener('storage',event=>{
   }
 });
 window.addEventListener('resize',()=>{
+  scheduleArrivalPositions(planetMotion);
   if(!peerPreviewEnabled())return;
   const narrow=isPeerNarrowViewport();
   if(narrow!==peerLastNarrow)renderMini({recenter:true});
@@ -5796,10 +5825,12 @@ installMiniGraphDivider();
 telemetrySim.params=resolveTelemetryNetParams();
 if(!telemetryCoreAvailable())void ensureTelemetryCore();
 renderMini();
+miniScroll.addEventListener('scroll',()=>scheduleArrivalPositions(miniMotion),{passive:true});
 new ResizeObserver(()=>{
   closeExpandedIfHidden();
   const width=miniViewport.clientWidth,height=miniViewport.clientHeight;
   if(width&&height&&(width!==miniWidth||height!==miniHeight))renderMini();
+  scheduleArrivalPositions(miniMotion);
   syncMailHistory();
   if(miniAppearancePanel?.matches(':popover-open'))positionMiniAppearancePanel();
 }).observe(miniViewport);

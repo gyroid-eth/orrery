@@ -50,7 +50,7 @@ def test_one_origin_and_no_old_controls(tour_browser):
     assert result['header'] == ['settingsBtn']
     assert result['old'] == []
     assert result['tools'] == 0
-    assert result['bubbles'] == 9
+    assert result['bubbles'] == 10
     assert 33.5 <= result['anchor'] <= 34.5
     assert result['menuInert'] is True
     assert result['countHidden'] is True
@@ -74,8 +74,8 @@ def test_click_opens_a_fan_inside_the_mail_pane(tour_browser):
     })()""")
     assert state['expanded'] == 'true'
     assert state['inert'] is False and state['hidden'] == 'false'
-    assert len(state['items']) == 9
-    assert len({item['name'] for item in state['items']}) == 9
+    assert len(state['items']) == 10
+    assert len({item['name'] for item in state['items']}) == 10
     for item in state['items']:
         assert state['pane']['left'] - 1 <= item['left'] <= state['pane']['right'] + 1
         assert item['right'] <= state['pane']['right'] + 1
@@ -326,7 +326,7 @@ def test_droplets_are_circles_without_the_button_frame(tour_browser):
     assert base['shadow'] == 'none'
     blobs = evaluate("""(()=>[...document.querySelectorAll('#gooLayer .goo-blob:not([hidden])')]
       .map(b=>getComputedStyle(b).borderRadius))()""")
-    assert blobs.count('50%') == 9 and blobs.count('999px') == 1
+    assert blobs.count('50%') == 10 and blobs.count('999px') == 1
 
     client.call('DOM.enable')
     client.call('CSS.enable')
@@ -347,7 +347,9 @@ def test_droplets_are_circles_without_the_button_frame(tour_browser):
         focus = _shape(evaluate)
         assert focus['radius'] == base['radius']
         assert focus['border'] == ['0px'] * 4
-        assert focus['shadow'] != 'none' and '2px' in focus['shadow']
+        assert focus['shadow'] != 'none'
+        spread = float(focus['shadow'].rsplit(' ', 1)[-1].removesuffix('px'))
+        assert spread == pytest.approx(2, abs=.05)
     finally:
         client.call('CSS.forcePseudoState', nodeId=node, forcedPseudoClasses=[])
     evaluate("""(()=>{const b=document.querySelector('#gooUI .goo-bubble');
@@ -421,7 +423,7 @@ def test_hidden_graph_disables_the_graph_keys_but_not_planetarium_or_filter(tour
     assert evaluate("document.getElementById('gooCount').hidden") is True
 
 
-def test_nine_droplets_stay_inside_a_260px_short_pane(tour_browser):
+def test_ten_droplets_stay_inside_a_260px_short_pane(tour_browser):
     client, evaluate = tour_browser
     client.call('Emulation.setDeviceMetricsOverride', width=1200, height=520,
                 deviceScaleFactor=1, mobile=False)
@@ -449,7 +451,7 @@ def test_nine_droplets_stay_inside_a_260px_short_pane(tour_browser):
         inside:items.every(r=>r.left>=pane.left-1&&r.right<=pane.right+1&&
           r.top>=pane.top-1&&r.bottom<=pane.bottom+1)};
     })()""")
-    assert state['count'] == 9
+    assert state['count'] == 10
     assert state['overlap'] is False, state
     assert state['inside'] is True, state
 
@@ -482,13 +484,14 @@ def test_fan_stays_within_130px_of_the_origin(tour_browser):
     open_goo(evaluate)
     distances = evaluate("""(()=>{const a=document.getElementById('gooAnchor')
       .getBoundingClientRect(),ox=(a.left+a.right)/2,oy=(a.top+a.bottom)/2;
-      return [...document.querySelectorAll('.goo-bubble:not([hidden])')].map(b=>{
+      return Object.fromEntries([...document.querySelectorAll('.goo-bubble:not([hidden])')].map(b=>{
         const r=b.getBoundingClientRect();
-        return Math.hypot((r.left+r.right)/2-ox,(r.top+r.bottom)/2-oy);
-      });})()""")
-    assert distances and max(distances) <= 130, distances
-    for distance in distances:
-        assert min(abs(distance - 55), abs(distance - 116)) <= 1, distances
+        return [b.dataset.goo,Math.hypot((r.left+r.right)/2-ox,(r.top+r.bottom)/2-oy)];
+      }));})()""")
+    assert distances and max(distances.values()) <= 130, distances
+    for action, distance in distances.items():
+        if action != 'telemetry':
+            assert min(abs(distance - 55), abs(distance - 116)) <= 1, distances
     assert evaluate("document.getElementById('goo-filter')"
                      ".getAttribute('color-interpolation-filters')") == 'sRGB'
 
@@ -501,7 +504,7 @@ def test_arrow_keys_walk_the_two_arcs_in_order(tour_browser):
     assert wait(evaluate, "document.activeElement.getAttribute('aria-label')==='Full screen · Planetarium'")
     expected = ['Expand graph', 'Hide mini graph', 'Graph settings', 'Zoom in',
                 'Zoom out', 'Mini graph:', 'Group by recipient',
-                'Filter mail', 'Full screen · Planetarium']
+                'Filter mail', 'Telemetry', 'Full screen · Planetarium']
     for label in expected:
         evaluate("document.activeElement.dispatchEvent("
                  "new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}))")
@@ -557,7 +560,7 @@ def test_zoom_keys_keep_the_menu_open_for_repeat_presses(tour_browser):
     assert wait(evaluate, "!OrreryGoo.isOpen()")
     evaluate("document.getElementById('gooAnchor').click()")
     assert wait(evaluate, "OrreryGoo.isOpen()")
-    assert evaluate("document.querySelectorAll('.goo-bubble:not([hidden])').length") == 9
+    assert evaluate("document.querySelectorAll('.goo-bubble:not([hidden])').length") == 10
 
 
 def test_gear_panel_sits_below_the_visible_graph(tour_browser):

@@ -1074,6 +1074,7 @@ def test_browser_reduced_motion_shows_arrival_subject_with_peer_preview_on(brows
                   ts: Date.now() / 1000,
                 },
               ] } }));
+              await new Promise(requestAnimationFrame);
 
               const onNode = svg.querySelector('.peer-agent[data-remote="0"][data-agent="WorkerBeta"]');
               const onArrivalEl = document.querySelector('#miniGraphViewport .graph-arrival-caption:not([hidden])');
@@ -1097,6 +1098,7 @@ def test_browser_reduced_motion_shows_arrival_subject_with_peer_preview_on(brows
                   ts: Date.now() / 1000,
                 },
               ] } }));
+              await new Promise(requestAnimationFrame);
               const offNode = svg.querySelector('.mini-agent[data-agent="WorkerBeta"]');
               const offSubjectEl = document.querySelector('#miniGraphViewport [data-arrival-for="WorkerBeta"]:not([hidden]) .orrery-arrival-subject');
               const previewOff = {
@@ -1838,6 +1840,9 @@ def test_browser_soft_hull_1x_label_legibility_desktop_and_phone(browser_harness
                   ];
                   document.dispatchEvent(new CustomEvent('oc:agents', {{ detail: {{ agents: live }} }}));
                   window.dispatchEvent(new Event('resize'));
+                  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+                  const viewport = document.getElementById('miniGraphViewport');
+                  await Promise.allSettled(viewport.getAnimations().map(animation => animation.finished));
                   await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
 
                   const svgRect = svg.getBoundingClientRect();

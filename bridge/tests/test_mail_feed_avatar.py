@@ -193,6 +193,7 @@ def test_mini_comets_show_arrival_ripples_and_subjects_for_each_recipient(cockpi
     assert js('arrivalRipples().length') == 0
     assert js('arrivalCaptions().length') == 0
     assert js('advanceFlights(11700);cometFlights().length') == 0
+    wait('arrivalCaptions().length===2')
     assert js("""arrivalCaptions().map(caption=>[
       caption.dataset.arrivalFor,caption.textContent,
     ]).sort()""") == [
@@ -219,8 +220,9 @@ def test_mini_comets_show_arrival_ripples_and_subjects_for_each_recipient(cockpi
       await new Promise(requestAnimationFrame);
       return [cometFlights().length,arrivalRipples().length];
     })()""") == [0, 0]
-    assert js("""(()=>{
+    assert js("""(async()=>{
       document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
+      await new Promise(requestAnimationFrame);
       return arrivalCaptions().length===2&&arrivalCaptions().every(caption=>{
         const subject=caption.querySelector('.orrery-arrival-subject');
         return caption.querySelector('.orrery-arrival-count').textContent==='+1'&&
@@ -232,6 +234,47 @@ def test_mini_comets_show_arrival_ripples_and_subjects_for_each_recipient(cockpi
     assert js("""['FirstRecipient','SecondRecipient'].every(name=>document.querySelector(
       '#orrery [data-agent='+name+'] .orrery-caption-role').textContent==='Original role')""")
     js("document.querySelector('.mini-appearance-reset').click()")
+
+
+def test_arrival_captions_batch_geometry_and_skip_idle_frames(cockpit):
+    js, wait, client, _, _ = cockpit
+    client.call('Emulation.setEmulatedMedia', features=[
+        {'name': 'prefers-reduced-motion', 'value': 'reduce'},
+    ])
+    wait("Boolean(window.OrreryRail&&document.querySelector('#mail .mailcards'))")
+    stable_roster(js)
+    js("""(()=>{
+      OC.setMiniView('network');
+      Object.defineProperty(document,'hidden',{value:false});
+      currentAgents=['Sender','FirstRecipient','SecondRecipient'].map(name=>({name,running:true}));
+      document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
+      document.dispatchEvent(new CustomEvent('oc:mail',{detail:{messages:[{
+        id:142,sender:'Sender',recipients:['FirstRecipient','SecondRecipient'],subject:'Delivery',
+      }]}}));
+    })()""")
+    wait("document.querySelectorAll('.graph-arrival-caption:not([hidden])').length===2")
+    result = js("""(async()=>{
+      const trace=[];
+      const captions=[...document.querySelectorAll('.graph-arrival-caption')];
+      for(const caption of captions){
+        const label=document.querySelector(
+          '#orrery [data-agent='+caption.dataset.arrivalFor+'] .orrery-caption-name');
+        const read=label.getBoundingClientRect.bind(label);
+        label.getBoundingClientRect=()=>{trace.push('read');return read();};
+        Object.defineProperty(caption.style,'left',{
+          get(){return this.getPropertyValue('left');},
+          set(value){trace.push('write');this.setProperty('left',value);},
+        });
+      }
+      const frames=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      await frames();
+      const idle=trace.splice(0);
+      const before=captions.map(caption=>caption.style.left);
+      OrreryRail.zoomMiniIn();
+      await frames();
+      return {idle,zoom:trace,moved:captions.some((caption,i)=>caption.style.left!==before[i])};
+    })()""")
+    assert result == {'idle': [], 'zoom': ['read', 'read', 'write', 'write'], 'moved': True}
 
 
 def test_mini_graph_starts_hidden_when_the_saved_preference_is_off(cockpit):

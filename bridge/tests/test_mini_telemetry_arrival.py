@@ -206,6 +206,7 @@ def test_telemetry_arrival_ripple_and_subject_survive_a_roster_refresh(telemetry
 
           __flights.splice(0).forEach(callback => callback(10000));
           __flights.splice(0).forEach(callback => callback(11700));
+          await new Promise(requestAnimationFrame);
           const subject = () => document.querySelector('[data-arrival-for="Recipient"]:not([hidden])')?.textContent;
           const arrived = {
             flights: svg.querySelectorAll('.orrery-comet-flight').length,
@@ -312,6 +313,7 @@ def test_telemetry_animates_outgoing_peer_mail_on_delivery(telemetry_browser, de
                 const repeated = flightCount();
                 flights.splice(0).forEach(callback => callback(10000));
                 flights.splice(0).forEach(callback => callback(11700));
+                await new Promise(requestAnimationFrame);
                 const arrival = {
                   ripple: svg.querySelectorAll('.orrery-comet-ripple').length,
                   caption: document.querySelector('[data-arrival-for="RemoteRecipient@peer-remote"]:not([hidden])')
@@ -376,6 +378,7 @@ def test_telemetry_arrival_subject_shows_and_clears_on_a_node_without_a_role(tel
           };
           __flights.splice(0).forEach(callback => callback(10000));
           __flights.splice(0).forEach(callback => callback(11700));
+          await new Promise(requestAnimationFrame);
           const node = svg.querySelector('[data-telemetry-node="Plain"]');
           const box = svg.querySelector('[data-label-for="Plain"]');
           const label = document.querySelector('[data-arrival-for="Plain"]:not([hidden])');
@@ -449,6 +452,7 @@ def test_telemetry_arrival_subject_is_hidden_when_roles_are_off(telemetry_browse
           const flights = svg.querySelectorAll('.orrery-comet-flight').length;
           __flights.splice(0).forEach(callback => callback(10000));
           __flights.splice(0).forEach(callback => callback(11700));
+          await new Promise(requestAnimationFrame);
           const label = document.querySelector('[data-arrival-for="Quiet"]:not([hidden])');
 
           await new Promise(r => setTimeout(r, 2100));
@@ -559,6 +563,7 @@ def test_a_comet_survives_the_recipient_going_to_work_and_a_redraw_mid_flight(te
 
           __flights.splice(0).forEach(callback => callback(10000));
           __flights.splice(0).forEach(callback => callback(11700));
+          await new Promise(requestAnimationFrame);
           const arrived = {
             flights: svg.querySelectorAll('.orrery-comet-flight').length,
             ripples: svg.querySelectorAll('.orrery-comet-ripple').length,
