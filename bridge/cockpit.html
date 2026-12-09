@@ -1035,6 +1035,7 @@
     flex:1;min-height:0;overflow:auto;margin:0;padding:12px 16px;
     font:var(--terminal-font-size,12.5px)/1.42 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;
     color:var(--ink);user-select:text;
+    scrollbar-gutter:stable; /* the column count sent to the peer must not depend on the scrollbar */
   }
   .remote-terminal-output:focus-visible{outline:1px solid var(--amber);outline-offset:-2px}
   .remote-terminal-input-notice{flex:none;margin:0 14px 12px}
@@ -12183,6 +12184,8 @@ function ensureRemoteTerminalHost(tab){
   pre.tabIndex=0;
   pre.setAttribute('aria-label','Remote terminal for '+tab.key);
   pre.addEventListener('keydown',event=>handleRemoteTerminalKey(tab,event));
+  pre.addEventListener('wheel',event=>handleRemoteTerminalWheel(tab,event),{passive:false});
+  pre.addEventListener('scroll',()=>handleRemoteTerminalScroll(tab),{passive:true});
   const inputNotice=document.createElement('div');
   inputNotice.className='remote-terminal-notice remote-terminal-input-notice';
   inputNotice.setAttribute('role','status');
@@ -12285,6 +12288,79 @@ function refreshRemoteTerminal(tab){
   if(tab.snapshotTimer){clearTimeout(tab.snapshotTimer);tab.snapshotTimer=0;}
   void pollRemoteTerminal(tab);
 }
+/* The grid that fits this pane. A peer that supports it sizes its tmux window
+   to match; the size rides on the preview request, so no request is added. */
+function remoteTerminalSize(tab){
+  const pre=tab.terminalPre;
+  if(!pre||!pre.clientWidth||!pre.clientHeight)return null;
+  const probe=document.createElement('span');
+  probe.style.cssText='position:absolute;visibility:hidden;white-space:pre';
+  probe.textContent='0'.repeat(100);
+  pre.appendChild(probe);
+  const cell=probe.getBoundingClientRect().width/100;
+  probe.remove();
+  const style=getComputedStyle(pre);
+  const line=parseFloat(style.lineHeight);
+  if(!cell||!line)return null;
+  const width=pre.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
+  const height=pre.clientHeight-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom);
+  const clamp=(value,low,high)=>Math.min(high,Math.max(low,Math.floor(value)));
+  return {cols:clamp(width/cell,20,500),rows:clamp(height/line,5,200)};
+}
+/* Scrollback of a pane that is not on the alternate screen: pages of one stable
+   copy, fetched in place of a live poll only while the operator scrolls up. */
+function requestRemoteHistory(tab){
+  if(!tab.viewport||tab.alternate||tab.historyWanted||tab.history?.atTop)return;
+  tab.history||={snapshot:null,offset:0,text:tab.terminalPre.textContent,atTop:false};
+  tab.historyWanted=true;
+  refreshRemoteTerminal(tab);
+}
+function leaveRemoteHistory(tab){
+  if(!tab.history)return;
+  tab.history=null;tab.historyWanted=false;
+  refreshRemoteTerminal(tab);
+}
+function showRemoteHistory(tab,page){
+  const history=tab.history,pre=tab.terminalPre;
+  tab.historyWanted=false;
+  if(!history)return;
+  const fresh=page.snapshot!==history.snapshot;
+  const fromEnd=pre.scrollHeight-pre.scrollTop;
+  if(fresh)history.text=page.text.trimEnd();
+  else if(page.offset>history.offset)history.text=page.text+'\n'+history.text;
+  Object.assign(history,{snapshot:page.snapshot,offset:page.offset,atTop:page.at_top});
+  pre.textContent=history.text;
+  pre.scrollTop=Math.max(0,pre.scrollHeight-fromEnd);
+  tab.lastScrollTop=pre.scrollTop;
+  // The first page repeats what is already shown; go on to older lines.
+  if(fresh&&!history.atTop&&pre.scrollTop<8){tab.historyWanted=true;tab.snapshotRefreshPending=true;}
+}
+function handleRemoteTerminalScroll(tab){
+  const pre=tab.terminalPre,down=pre.scrollTop>tab.lastScrollTop;
+  tab.lastScrollTop=pre.scrollTop;
+  if(down&&pre.scrollHeight-pre.scrollTop-pre.clientHeight<2)leaveRemoteHistory(tab);
+  else if(!down&&pre.scrollTop<=0)requestRemoteHistory(tab);
+}
+function handleRemoteTerminalWheel(tab,event){
+  if(!tab.viewport||!event.deltaY||event.ctrlKey||event.metaKey||event.shiftKey)return;
+  const pre=tab.terminalPre,up=event.deltaY<0;
+  // Text still hidden in this box scrolls here first.
+  if(up?pre.scrollTop>0:pre.scrollHeight-pre.scrollTop-pre.clientHeight>=1)return;
+  if(!tab.alternate){
+    if(up)requestRemoteHistory(tab);else leaveRemoteHistory(tab);
+    return;
+  }
+  // A full-screen app keeps its own scrollback: send it the wheel.
+  event.preventDefault();
+  const delta=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?96:1);
+  if(Math.sign(delta)!==Math.sign(tab.wheel))tab.wheel=0;
+  tab.wheel+=delta;
+  const key=up?'wheelup':'wheeldown';
+  for(;Math.abs(tab.wheel)>=96;tab.wheel-=Math.sign(tab.wheel)*96){
+    // Never let a long swipe keep scrolling after the hand stops.
+    if(tab.terminalKeys.filter(queued=>queued.startsWith('wheel')).length<3)queueRemoteTerminalKey(tab,key);
+  }
+}
 async function pollRemoteTerminal(tab){
   if(!tab||!remoteTabs.has(tab.key)||tab.snapshotInFlight)return;
   if(!remoteTerminalVisible(tab.key)||document.hidden)return;
@@ -12326,9 +12402,12 @@ async function pollRemoteTerminal(tab){
       else if(typeof payload.snapshot==='string')text=payload.snapshot;
       else if(typeof payload.epoch==='string'){
         const previous=tab.relaySession;
+        const size=payload.viewport===true?remoteTerminalSize(tab):null;
+        const page=tab.historyWanted&&tab.history
+          ?{offset:tab.history.offset,...(tab.history.snapshot?{snapshot:tab.history.snapshot}:{})}:null;
         session=previous?.epoch===payload.epoch&&Date.now()<previous.expiresAt
-          ?await previewRemoteTerminalSession(tab,previous,ctrl.signal)
-          :await acquireRemoteTerminalSession(tab,false,ctrl.signal,{cap:payload});
+          ?await previewRemoteTerminalSession(tab,previous,ctrl.signal,{size,page})
+          :await acquireRemoteTerminalSession(tab,false,ctrl.signal,{cap:payload,size});
         if(session&&typeof session.previewText==='string')text=session.previewText;
       }
     }else if(!contentType.includes('text/html')){
@@ -12336,8 +12415,15 @@ async function pollRemoteTerminal(tab){
     }
     if(ctrl.signal.aborted)return;
     tab.relaySession=session;
+    tab.viewport=Boolean(session?.cap?.viewport);
+    tab.alternate=session?.alternate===true;
+    if(tab.alternate){tab.history=null;tab.historyWanted=false;}
     setRemoteTabStatus(tab,'remote','');
-    if(typeof text==='string'&&tab.terminalPre){
+    if(session?.page){
+      showRemoteHistory(tab,session.page);
+    }else if(tab.history){
+      // Reading scrollback: leave the text where the operator has it.
+    }else if(typeof text==='string'&&tab.terminalPre){
       // A sparse tmux screen can be taller than the desktop snapshot. Keep
       // its newest text visible instead of scrolling into blank screen rows.
       const emptyTail=text.indexOf('\n',text.trimEnd().length);
@@ -12353,6 +12439,7 @@ async function pollRemoteTerminal(tab){
   }catch(error){
     if(ctrl.signal.aborted||error?.name==='AbortError')return;
     tab.relaySession=null;
+    tab.history=null;tab.historyWanted=false;
     const msg=error?.message||remoteRelayErrorMessage('peer_relay_unavailable',502,tab);
     setRemoteTabStatus(tab,'error',msg);
   }finally{
@@ -12372,10 +12459,20 @@ function handleRemoteTerminalKey(tab,event){
   const ctrlC=event.ctrlKey&&!event.altKey&&!event.metaKey&&!event.shiftKey&&event.key.toLowerCase()==='c';
   if(!ctrlC&&(event.metaKey||((event.ctrlKey||event.altKey)&&!event.getModifierState('AltGraph'))))return;
   if(event.key==='Tab'&&event.shiftKey)return;
-  const key=ctrlC?'ctrl-c':REMOTE_TERMINAL_KEYS.get(event.key)||
+  const paging=!event.shiftKey&&(event.key==='PageUp'?'pageup':event.key==='PageDown'?'pagedown':null);
+  // Elsewhere the box scrolls by itself; at its top, older lines are fetched.
+  if(paging==='pageup'&&!tab.alternate&&tab.terminalPre.scrollTop<=0)requestRemoteHistory(tab);
+  const key=ctrlC?'ctrl-c':paging&&tab.viewport&&tab.alternate?paging:REMOTE_TERMINAL_KEYS.get(event.key)||
     (/^[^\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]$/u.test(event.key)?event.key:null);
   if(!key)return;
   event.preventDefault();event.stopPropagation();
+  if(tab.history){
+    leaveRemoteHistory(tab);
+    tab.terminalPre.scrollTop=tab.terminalPre.scrollHeight;
+  }
+  queueRemoteTerminalKey(tab,key);
+}
+function queueRemoteTerminalKey(tab,key){
   if(tab.terminalKeys.length>=64){
     showRemoteTerminalInputNotice(tab,'Terminal input queue is full. Wait, then press the key again.');
     return;
@@ -12501,6 +12598,7 @@ function openRemoteAgentTab(agent,machine=null,event=null){
       snapshotTimer:0,snapshotAbort:null,snapshotInFlight:false,
       terminalHost:null,terminalBarMeta:null,terminalNotice:null,terminalPre:null,
       relaySession:null,terminalKeys:[],replyTarget:null,
+      viewport:false,alternate:false,history:null,historyWanted:false,lastScrollTop:0,wheel:0,
     };
     tab.replyTarget={session:key,pane:{meta:{}},paneId:'remote:'+key,socket:null,tmuxSessionId:''};
     remoteTabs.set(key,tab);
@@ -16092,7 +16190,7 @@ function readRemoteEntryBase64(file){
     reader.readAsDataURL(file);
   });
 }
-async function acquireRemoteTerminalSession(tab,wantsSteer=false,signal=undefined,{cap=null}={}){
+async function acquireRemoteTerminalSession(tab,wantsSteer=false,signal=undefined,{cap=null,size=null}={}){
   const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine);
   let capability=cap;
   if(!capability||wantsSteer){
@@ -16124,22 +16222,26 @@ async function acquireRemoteTerminalSession(tab,wantsSteer=false,signal=undefine
     throw Object.assign(new Error(remoteRelayErrorMessage(code,tRes.status,tab,tPayload)),{code,status:tRes.status});
   }
   const choice=tPayload.targets[0].choice;
-  return previewRemoteTerminalSession(tab,{mode:'mobile_input',epoch:capability.epoch,choice,cap:capability},signal);
+  return previewRemoteTerminalSession(tab,{mode:'mobile_input',epoch:capability.epoch,choice,cap:capability},signal,{size});
 }
-async function previewRemoteTerminalSession(tab,session,signal){
+async function previewRemoteTerminalSession(tab,session,signal,{size=null,page=null}={}){
   const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine);
   const {epoch,choice,revision}=session;
   const requestedAt=Date.now();
   const pRes=await fetch(base+'/view/terminal/preview',{
     method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({epoch,choice}),cache:'no-store',signal,
+    body:JSON.stringify({epoch,choice,...(page||size)}),cache:'no-store',signal,
   });
   const pPayload=await pRes.json().catch(()=>null);
-  if(!pRes.ok||!pPayload?.target?.revision||(revision&&pPayload.target.revision!==revision)){
+  // Resizing the peer's window changes the revision; the peer itself still
+  // refuses when the pane or its process is a different one.
+  if(!pRes.ok||!pPayload?.target?.revision||(revision&&!(size&&!page)&&pPayload.target.revision!==revision)){
     const code=pPayload?.error||(pRes.status===503?'mobile_relay_unavailable':'preview_unavailable');
     throw Object.assign(new Error(remoteRelayErrorMessage(code,pRes.status,tab,pPayload)),{code,status:pRes.status});
   }
-  return {...session,revision:pPayload.target.revision,previewText:pPayload.text,expiresAt:requestedAt+28000};
+  return {...session,revision:pPayload.target.revision,previewText:pPayload.text,expiresAt:requestedAt+28000,
+    alternate:size&&!page?pPayload.alternate===true:session.alternate,
+    page:page&&pPayload.snapshot?pPayload:null};
 }
 async function uploadRemoteAttachments(tab,entries,session){
   const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine);

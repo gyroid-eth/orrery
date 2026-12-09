@@ -1565,10 +1565,24 @@ class SessionTmuxBridge(TmuxControlBridge):
         return True
 
 
+REMOTE_VIEW_LEASE_SECONDS = 15.0
+
+
+@dataclass(eq=False)
+class RemoteClaim:
+    """A window sized for a viewer on another machine, until it stops asking."""
+
+    holder: str
+    size: tuple[int, int]
+    timer: asyncio.TimerHandle | None = None
+
+
 @dataclass
 class SessionState:
     bridge: SessionTmuxBridge
     claimed_windows: dict[str, WindowSizeSnapshot] = field(default_factory=dict)
+    # Subset of claimed_windows that no viewer on this machine asked for.
+    remote_claims: dict[str, RemoteClaim] = field(default_factory=dict)
     claim_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     # The terminal view can outlive a recorder stream. Track the owners of
     # window claims separately from current WebSocket output subscriptions.
@@ -1598,6 +1612,7 @@ class SessionBridgeManager:
         self._legacy_recovery_lock = asyncio.Lock()
         self._attach_errors: dict[tuple[str | None, str], float] = {}
         self._steer_receipts: dict[int, dict[str, tuple[tuple, dict | None]]] = {}
+        self._remote_restores: set[asyncio.Task[None]] = set()
 
     def _log_attach_error(self, session: str | None, exc: Exception) -> None:
         reason = str(exc) if isinstance(exc, TargetRefused) else type(exc).__name__
@@ -1799,6 +1814,7 @@ class SessionBridgeManager:
                         if state is not None:
                             retained.viewers = state.viewers
                             retained.claimed_windows = state.claimed_windows
+                            retained.remote_claims = state.remote_claims
                             retained.claim_lock = state.claim_lock
                             retained.view_identity = state.view_identity
                         self.states[session] = retained
@@ -1816,6 +1832,7 @@ class SessionBridgeManager:
                         (window, snapshot) for window, snapshot in state.claimed_windows.items()
                         if window in window_ids
                     )
+                    replacement.remote_claims = state.remote_claims
                 if not replacement.viewers:
                     await self._restore_claimed_windows(replacement)
             self.states[session] = replacement
@@ -2333,6 +2350,7 @@ class SessionBridgeManager:
             rows = payload.get("rows")
             pane = state.bridge.panes.get(pane_id)
             if pane is not None and isinstance(cols, int) and isinstance(rows, int):
+                self._drop_remote_claim(state, pane.window_id)  # this machine's viewer wins
                 claimed = await self._claim_window(
                     state,
                     payload,
@@ -2351,6 +2369,75 @@ class SessionBridgeManager:
             return
 
         await state.bridge.handle_client_message(payload)
+
+    @staticmethod
+    def _drop_remote_claim(state: SessionState, window_id: str) -> None:
+        claim = state.remote_claims.pop(window_id, None)
+        if claim is not None and claim.timer is not None:
+            claim.timer.cancel()
+
+    async def remote_viewport(
+        self,
+        bridge: SessionTmuxBridge,
+        pane_id: str,
+        cols: int,
+        rows: int,
+        holder: str,
+    ) -> bool:
+        """Size a pane's window for a viewer on another machine, when it is free.
+
+        Left alone: a window someone sees through a terminal client here, one
+        this machine's cockpit holds, a split window, and a window another
+        remote viewer is keeping at a different size. Returns whether the pane
+        is on the alternate screen.
+        """
+        state = next((s for s in self.states.values() if s.bridge is bridge), None)
+        pane = bridge.panes.get(pane_id)
+        if state is None or pane is None:
+            return False
+        window_id = pane.window_id
+        clients = await bridge.send_command(
+            ["list-clients", "-t", bridge.config.session, "-F", "#{client_control_mode}"],
+            wait=True,
+        )
+        claim = state.remote_claims.get(window_id)
+        if (clients is None or not clients.ok or "0" in clients.lines
+                or sum(p.window_id == window_id for p in bridge.panes.values()) != 1):
+            if claim is not None:
+                await self._restore_claimed_windows(state, {window_id})
+                # The restore left this control client as the latest size;
+                # hand the window to the person's terminal straight away.
+                direct = await bridge._latest_interactive_window_size()
+                if direct is not None:
+                    await bridge.send_command(
+                        ["refresh-client", "-C", f"{window_id}:{direct[0]}x{direct[1]}"], wait=True,
+                    )
+                await bridge.refresh_panes(send_captures=False)
+        elif (claim is None and window_id not in state.claimed_windows) or (
+                claim is not None and (claim.holder == holder or claim.size == (cols, rows))):
+            pane = bridge.panes.get(pane_id, pane)
+            if claim is None or claim.size != (cols, rows) or (pane.width, pane.height) != (cols, rows):
+                payload = {"type": "resize", "paneId": pane_id, "cols": cols, "rows": rows}
+                if not await self._claim_window(state, payload, window_id, cols, rows):
+                    cols = rows = 0
+                await bridge.refresh_panes(send_captures=False)
+            if cols:
+                self._drop_remote_claim(state, window_id)
+                claim = state.remote_claims[window_id] = RemoteClaim(holder, (cols, rows))
+                claim.timer = asyncio.get_running_loop().call_later(
+                    REMOTE_VIEW_LEASE_SECONDS, self._expire_remote_claim, window_id, claim,
+                )
+        mode = await bridge.send_command(
+            ["display-message", "-p", "-t", pane_id, "#{alternate_on}"], wait=True,
+        )
+        return mode is not None and mode.ok and mode.lines[:1] == ["1"]
+
+    def _expire_remote_claim(self, window_id: str, claim: RemoteClaim) -> None:
+        for state in self.states.values():
+            if state.remote_claims.get(window_id) is claim:
+                task = asyncio.create_task(self._restore_claimed_windows(state, {window_id}))
+                self._remote_restores.add(task)
+                task.add_done_callback(self._remote_restores.discard)
 
     @staticmethod
     async def _claim_window(
@@ -2421,6 +2508,7 @@ class SessionBridgeManager:
                     restored = False
                 if restored:
                     state.claimed_windows.pop(window_id, None)
+                    SessionBridgeManager._drop_remote_claim(state, window_id)
 
     def _find_attached_pane(
         self,
@@ -7251,7 +7339,10 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app[ACTIONS_KEY] = actions
     session_controls = MobileSessions(actions, lambda: coordinator.enabled,
                                      saved_generation=mobile_access.saved_send_generation)
+    async def mobile_viewport(bridge, pane_id, cols, rows, holder):
+        return await app[BRIDGE_MANAGER_KEY].remote_viewport(bridge, pane_id, cols, rows, holder)
     coordinator = install_routes(app, InputCoordinator(PaneResolver(app[TMUX_BIN_KEY]), mobile_bridge,
+        viewport=mobile_viewport,
         enabled=mobile_input_enabled,image_workspace=mobile_image_workspace,
         approval_for=lambda bridge: approval_coordinator(SimpleNamespace(app=app),bridge),
         session_controls=session_controls))
