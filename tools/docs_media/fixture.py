@@ -20,6 +20,7 @@ parser.add_argument(
     choices=("ja", "en"),
     help="Serve the fictional Studio, Workstation and Cluster machines",
 )
+parser.add_argument("--machine-resources", action="store_true")
 args = parser.parse_args()
 base = args.snapshot
 bridge = base / "app/bridge"
@@ -565,21 +566,21 @@ PEER_MACHINE_RESOURCES = {
             dict(id="demo-workstation-automation", agent="Orion", kind="automation",
                  age_seconds=360, rss_bytes=740_000_000, can_close=True),
         ],
-        pressure=dict(cores=16, load1=9.6, load_per_core=0.6, gpu_utilization_percent=56,
+        pressure=dict(cores=16, load1=6.4, load_per_core=0.4, gpu_utilization_percent=56,
                       memory_total_bytes=64_000_000_000,
                       memory_available_bytes=38_000_000_000,
                       tmp_free_bytes=310_000_000_000, tmp_total_bytes=512_000_000_000,
                       tmp_in_memory=False),
     ),
     "cluster": dict(
-        ok=True, saturation_reasons=["CPU load"],
+        ok=True, saturation_reasons=[],
         browsers=[
             dict(id="demo-cluster-headless", agent="QuietNoether", kind="headless",
                  age_seconds=900, rss_bytes=430_000_000, can_close=True),
         ],
-        pressure=dict(cores=32, load1=41.6, load_per_core=1.3, gpu_utilization_percent=84,
+        pressure=dict(cores=32, load1=14.4, load_per_core=0.45, gpu_utilization_percent=84,
                       memory_total_bytes=128_000_000_000,
-                      memory_available_bytes=29_000_000_000,
+                      memory_available_bytes=80_000_000_000,
                       tmp_free_bytes=620_000_000_000, tmp_total_bytes=1_024_000_000_000,
                       tmp_in_memory=False),
     ),
@@ -892,7 +893,7 @@ async def peer_relay_handle(req):
     rest = "/" + "/".join(parts[4:])
     if slug not in {"workstation", "cluster"}:
         return J(dict(ok=False, error="unknown_machine"), status=404)
-    if rest == "/api/machine-resources":
+    if args.machine_resources and rest == "/api/machine-resources":
         return J(PEER_MACHINE_RESOURCES[slug])
     name = req.query.get("name", "")
     if rest == "/view/conversation":
