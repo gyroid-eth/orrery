@@ -391,14 +391,15 @@ Agents launched from NEW AGENT (or with `--tools` through the CLI or API) can re
 | Harness | Mac | Windows (WSL2) |
 |---|---|---|
 | Claude Code | **Screen**: Off, View, Control<br>**Browser**: Off, Temporary Chrome, My Browser, ego lite | **Screen**: Off, View, Control (\*1)<br>**Browser**: Off, Temporary Chrome, My Browser (\*2), ego lite |
-| Codex CLI | **Screen**: Off, View, Control<br>**Browser**: Off, Temporary Chrome, My Browser, ego lite | **Screen**: Off, View, Control (\*1)<br>**Browser**: Off, Temporary Chrome, My Browser (\*2)<br>ego lite is hidden by default (`workspace-write` blocks calling Windows ego lite) |
-| dsh | **Screen**: Off, View, Control<br>**Browser**: Off, Temporary Chrome, My Browser, ego lite | **Screen**: Off, View, Control (\*1)<br>**Browser**: Off, Temporary Chrome, My Browser (\*2)<br>ego lite is hidden by default (`workspace-write` blocks calling Windows ego lite) |
-| Hermes | **Screen**: Off, View, Control<br>**Browser**: Off, Temporary Chrome, My Browser, ego lite | **Screen**: Off, View, Control (\*1)<br>**Browser**: Off, Temporary Chrome, My Browser (\*2)<br>ego lite is hidden by default (requires the managed local terminal backend) |
+| Codex CLI | **Screen**: Off, View, Control<br>**Browser**: Off, Temporary Chrome, My Browser, ego lite | **Screen**: Off, View, Control (\*1)<br>**Browser**: Off, Temporary Chrome, My Browser (\*2), ego lite |
+| dsh | **Screen**: Off, View, Control<br>**Browser**: Off, Temporary Chrome, My Browser, ego lite | **Screen**: Off, View, Control (\*1)<br>**Browser**: Off, Temporary Chrome, My Browser (\*2), ego lite |
+| Hermes | **Screen**: Off, View, Control<br>**Browser**: Off, Temporary Chrome, My Browser, ego lite | **Screen**: Off, View, Control (\*1)<br>**Browser**: Off, Temporary Chrome, My Browser (\*2), ego lite (\*4) |
 | Antigravity CLI | **Screen**: Off, View, Control<br>**Browser**: Off, Temporary Chrome, My Browser, ego lite (\*3) | **Screen**: Off, View, Control (\*1)<br>**Browser**: Off, Temporary Chrome, My Browser (\*2), ego lite (\*3) |
 
 - \*1 **Computer use on Windows (WSL2)**: requires the Cua Driver daemon running in an interactive Windows login session and WSL able to run Windows executables (`cua-driver.exe` via WSL interop). Otherwise only Off appears ([Setup](computer-use.md#driver-setup)).
 - \*2 **My Browser on Windows (WSL2)**: available only while the browser chosen in **Settings → Browser** (Chrome, Brave, or Edge) is running on Windows with remote debugging enabled ([troubleshooting My Browser](troubleshooting.md#my-chrome-unavailable)).
 - \*3 **Antigravity CLI**: available in NEW AGENT on WSL as well, including standalone launches. However, Browser options are hidden when a global Chrome MCP is enabled because per-launch settings cannot replace it, and enabling Cua Driver directly in global MCP settings stops launch ([Computer use](computer-use.md#new-agent)).
+- \*4 **Hermes with ego lite on Windows (WSL2)**: available for a parented child whose terminal backend is `local` (`AGENTSTACK_CHILD_SANDBOX=off`, or a parented launch with `hermes_permission=danger-full-access`); unavailable with `workspace-write` ([ego lite for children on WSL2](launchers.md#ego-lite-for-children-on-wsl2)).
 
 Overview of each option:
 
@@ -406,7 +407,7 @@ Overview of each option:
 - **Browser**: NEW AGENT shows the choices available for that launch.
   - **Temporary Chrome**: uses a temporary profile for the child that is removed when Chrome closes (on WSL, requires Linux Chrome or Chromium and Node.js inside WSL; see [The default browser for dsh and Hermes](#the-default-browser-for-dsh-and-hermes)).
   - **My Browser**: connects to your everyday browser (Chrome, Brave, or Edge) selected in **Settings → Browser** ([Browser in Dashboard](dashboard.md#browser), [troubleshooting My Browser](troubleshooting.md#my-chrome-unavailable)).
-  - **ego lite**: uses a public (**No sign-in**) or login (**Sign in**) profile. See [ego lite for children on WSL2](launchers.md#ego-lite-for-children-on-wsl2) for the settings needed to use it with Codex, dsh, or Hermes on WSL2 ([Choose in NEW AGENT](computer-use.md#new-agent)).
+  - **ego lite**: uses a public (**No sign-in**) or login (**Sign in**) profile. See [ego lite for children on WSL2](launchers.md#ego-lite-for-children-on-wsl2) for harness-specific WSL2 requirements ([Choose in NEW AGENT](computer-use.md#new-agent)).
 
 ### What a person does (setup, and permission for connections and operations)
 

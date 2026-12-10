@@ -245,12 +245,12 @@ ego lite is one of the browser choices for a child. macOS uses the ego lite CLI;
 WSL2 supports managed launches in legacy mode only. Unmanaged, fresh, and global launches are refused. A child whose sandbox blocks Windows interop also does not start, and the reason is shown.
 
 - Claude Code: standalone, or a parented child with `AGENTSTACK_CHILD_SANDBOX=off`. A resume cannot use it, so start a new child
-- Codex: `danger-full-access`. `read-only` and `workspace-write` block Windows interop
-- dsh: choose **Full access** under **dsh approvals** in Telemetry's dashboard NEW AGENT, or pass `dsh_approval_mode: "danger-full-access"` in the API (Cockpit's NEW AGENT does not show this control)
-- Hermes: a parented child with `AGENTSTACK_CHILD_SANDBOX=off`, using the managed local terminal
+- Codex: available on managed launches and resumes
+- dsh: available on managed launches and resumes
+- Hermes: available for a parented child whose terminal backend is `local` (`AGENTSTACK_CHILD_SANDBOX=off`, or a parented launch with `hermes_permission=danger-full-access`); unavailable with `workspace-write`
 - Antigravity: a managed interactive launch with the terminal sandbox off. Standalone needs an explicit `AGENTSTACK_GEMINI_STANDALONE_SANDBOX=off` and the child sandbox off
 
-Managed resumes of Codex, dsh, Hermes, and Antigravity check the saved profile again and reuse it. The phone launches standalone with the default approval mode, so on WSL2, launch Hermes and dsh with ego lite from NEW AGENT on the computer or through the API.
+Managed resumes of Codex, dsh, Hermes, and Antigravity check the saved profile again and reuse it. Because the phone launches standalone, launch Hermes with ego lite on WSL2 as a parented child from NEW AGENT on the computer or through the API.
 
 The child runs `ego-browser` from a private launch directory. To give ego lite a save location for a file or screenshot, convert the Linux path with `wslpath -w`. You can also omit `path` and convert the returned Windows path back with `wslpath -u`. A raw `/tmp/...` or `/mnt/c/...` path can be read as `C:\tmp\...` or `C:\mnt\c\...`. On Windows, CLI version lines and `nodejs` output can arrive on stderr.
 

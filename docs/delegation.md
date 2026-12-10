@@ -391,14 +391,15 @@ NEW AGENT の画面（または CLI・API の `--tools`）から起動する age
 | Harness | Mac | Windows（WSL2） |
 |---|---|---|
 | Claude Code | **画面**: Off・View・Control<br>**ブラウザー**: Off・Temporary Chrome・My Browser・ego lite | **画面**: Off・View・Control（※1）<br>**ブラウザー**: Off・Temporary Chrome・My Browser（※2）・ego lite |
-| Codex CLI | **画面**: Off・View・Control<br>**ブラウザー**: Off・Temporary Chrome・My Browser・ego lite | **画面**: Off・View・Control（※1）<br>**ブラウザー**: Off・Temporary Chrome・My Browser（※2）<br>ego lite は既定で出ません（`workspace-write` の制限で Windows 側の ego lite を呼べないため） |
-| dsh | **画面**: Off・View・Control<br>**ブラウザー**: Off・Temporary Chrome・My Browser・ego lite | **画面**: Off・View・Control（※1）<br>**ブラウザー**: Off・Temporary Chrome・My Browser（※2）<br>ego lite は既定で出ません（`workspace-write` の制限で Windows 側の ego lite を呼べないため） |
-| Hermes | **画面**: Off・View・Control<br>**ブラウザー**: Off・Temporary Chrome・My Browser・ego lite | **画面**: Off・View・Control（※1）<br>**ブラウザー**: Off・Temporary Chrome・My Browser（※2）<br>ego lite は既定で出ません（管理された local terminal での起動が必要なため） |
+| Codex CLI | **画面**: Off・View・Control<br>**ブラウザー**: Off・Temporary Chrome・My Browser・ego lite | **画面**: Off・View・Control（※1）<br>**ブラウザー**: Off・Temporary Chrome・My Browser（※2）・ego lite |
+| dsh | **画面**: Off・View・Control<br>**ブラウザー**: Off・Temporary Chrome・My Browser・ego lite | **画面**: Off・View・Control（※1）<br>**ブラウザー**: Off・Temporary Chrome・My Browser（※2）・ego lite |
+| Hermes | **画面**: Off・View・Control<br>**ブラウザー**: Off・Temporary Chrome・My Browser・ego lite | **画面**: Off・View・Control（※1）<br>**ブラウザー**: Off・Temporary Chrome・My Browser（※2）・ego lite（※4） |
 | Antigravity CLI | **画面**: Off・View・Control<br>**ブラウザー**: Off・Temporary Chrome・My Browser・ego lite（※3） | **画面**: Off・View・Control（※1）<br>**ブラウザー**: Off・Temporary Chrome・My Browser（※2）・ego lite（※3） |
 
 - ※1 **Windows（WSL2）の画面操作**: Windows 側で Cua Driver の daemon が対話ログオンで動き、WSL から Windows の exe（`cua-driver.exe`）を呼べることが前提です。満たさないときは Off だけが出ます（[準備](computer-use.md#driver-setup)）。
 - ※2 **Windows（WSL2）の My Browser**: Windows 側で **Settings → Browser** で選んだブラウザー（Chrome・Brave・Edge）がリモートデバッグ有効で動いているときだけ選べます（[つながらないとき](troubleshooting.md#my-chrome-unavailable)）。
 - ※3 **Antigravity CLI**: WSL でも親なしを含めて起動の選択肢に出ます。ただし、有効なグローバル Chrome MCP があると子の設定で置き換えられないため Browser の選択肢は出ず、グローバル MCP で Cua Driver を直接有効にしていると起動が止まります（[Computer use](computer-use.md#new-agent)）。
+- ※4 **Windows（WSL2）の Hermes と ego lite**: 親がいて、terminal の backend が `local` のとき（`AGENTSTACK_CHILD_SANDBOX=off`、または親付きの `hermes_permission=danger-full-access`）に選べます。`workspace-write` では選べません（[WSL2 の子で ego lite を使う](launchers.md#wsl2-の子で-ego-lite-を使う)）。
 
 それぞれの選択肢の概要は次のとおりです。
 
@@ -406,7 +407,7 @@ NEW AGENT の画面（または CLI・API の `--tools`）から起動する age
 - **ブラウザー（Browser）**: NEW AGENT にはその起動で使える選択肢が並びます。
   - **Temporary Chrome**: 子専用の一時プロファイルで開き、閉じると消えます（WSL では WSL 内の Chrome／Chromium と Node.js が必要です。[dsh・Hermes の既定ブラウザ](#dshhermes-の既定ブラウザ)）。
   - **My Browser**: **Settings → Browser** で選んだ普段のブラウザー（Chrome・Brave・Edge）につなぎます（[Dashboard の Browser](dashboard.md#browser)・[つながらないとき](troubleshooting.md#my-chrome-unavailable)）。
-  - **ego lite**: 公開用（No sign-in）またはログイン用（Sign in）の profile を使います。WSL2 で Codex・dsh・Hermes から使う条件は [WSL2 の子で ego lite を使う](launchers.md#wsl2-の子で-ego-lite-を使う) を参照してください（[NEW AGENT で選ぶ](computer-use.md#new-agent)）。
+  - **ego lite**: 公開用（No sign-in）またはログイン用（Sign in）の profile を使います。WSL2 の各 harness で使う条件は [WSL2 の子で ego lite を使う](launchers.md#wsl2-の子で-ego-lite-を使う) を参照してください（[NEW AGENT で選ぶ](computer-use.md#new-agent)）。
 
 ### 人がやること（事前の設定と、接続・操作時の許可）
 
