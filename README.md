@@ -152,6 +152,8 @@ Mac・Windows・Linux のように[コンピューターをペアリング](http
 - **[Obsidian 連携](docs/obsidian.md)＋生ターミナル同時表示**: `[[wikilink]]` やコールアウトなど Obsidian の記法にも対応し、リンクをクリックして別ノートへジャンプできるため、エージェントが書いたメモや Vault の文書を読む **Obsidian ビューアー**としてもそのまま使えます。ローカルのエージェントは **Reader と生ターミナルを横に同時表示**でき、必要になった瞬間そのまま生ターミナルを直接操作できます。
 - **[作業中の割込指示（Steer）](docs/steer.md)**: エージェントのターンが終わるのを待ったり一度止めたりせず、デスクトップとスマホの両方から実行中のエージェントへ 1 行の軌道修正を送れます。承認・質問への回答・中断とは別の安全な専用経路で処理されます。
 
+![Reader の返事のファイルチップから Properties・callout・表・埋め込み画像のあるノートを開き、wikilink で別ノートの見出しへ飛んで Back で元の位置に戻る](docs/images/guides/obsidian-reader-viewer.gif)
+
 ![作業中のエージェントへ返事を待たずに途中から Steer で指示を送る](docs/images/guides/steer-current-turn.gif)
 
 詳しくは [Reader で作業と参照ファイルを見る](docs/read-a-file.md) · [Obsidian 連携](docs/obsidian.md) · [作業中の割込指示（Steer）](docs/steer.md)。
@@ -169,6 +171,8 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれを使っていても�
 - **[reasoning effort の途中変更](docs/usage.md#effort-を途中で変える)（止めずにその場で切替）**: 簡単な確認は軽く、難所だけ深く考えたいときに、**エージェントを止めず（再起動なし）**に effort を上げ下げできます（Claude Code・Codex・Antigravity・対応モデルの `dsh`・`Hermes` でデスクトップ / スマホ両対応）。
 - **用途で選べる 3 種類のブラウザ**: Cookie を引き継がない一時プロファイルの **Temporary Chrome**、普段のブラウザにつなぐ **My Browser**（macOS も Windows も Chrome・Brave・Edge）、エージェント専用の **ego lite** から選べます。Windows では ORRERY とエージェントが WSL2 で動き、Cua Driver・ego lite・My Browser で使うブラウザー（Chrome・Brave・Edge）は Windows 側に入れます（Temporary Chrome のみ WSL2 側）。
 
+![権限の変更を確認すると、同じノードに Restarting と表示され、再開すると役割名に戻る](docs/images/guides/mini-graph-restart.gif)
+
 詳しくは [画面操作とブラウザーの準備](docs/screen-and-browser-setup.md) · [Computer use](docs/computer-use.md) · [ブラウザと computer use の詳細](docs/delegation.md#ブラウザと-computer-use-何が届くか人がやること) · [effort の途中変更](docs/usage.md#effort-を途中で変える) · [Mini Graph で agent の詳細と起こし直しを見る](docs/inspect-mini-graph.md)。
 
 </details>
@@ -184,6 +188,8 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれを使っていても�
 - 通知から承認カードや質問カードを開いてその場で応答（外出中でも子が止まらない）
 - 作業ログや参照ファイル・Markdown を読み、完了を待たずに途中から割り込んで軌道修正（**Steer**）や停止を送信
 - 接続は **Tailscale** 経由のプライベート通信のみで、自分のアカウントからだけアクセス可能
+
+![スマホの Reader で待ちの吹き出しの稲妻を押すと、端末が受け取る](docs/images/guides/queued-current-turn-mobile.gif)
 
 詳しくは [スマホから使う](docs/mobile.md) · [作業中の割込指示（Steer）](docs/steer.md)。
 
