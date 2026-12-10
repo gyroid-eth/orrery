@@ -15907,7 +15907,7 @@ function refreshPromptSendOptions(pending){
   if(!sameSteerTarget(selectedSteerTarget,target))selectedSteerTarget=null;
   const queueOnly=Boolean(selectedSteerTarget&&reason);
   const optionsDisabled=pending||Boolean(unavailable&&!queueOnly);
-  promptSendOptions.hidden=!target;
+  setHidden(promptSendOptions,!target);
   // Keep the reason reachable by keyboard and pointer when a draft blocks Steer.
   promptSendOptions.disabled=pending&&!unavailable;
   promptSendOptions.setAttribute('aria-disabled',String(optionsDisabled));
