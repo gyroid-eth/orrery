@@ -375,6 +375,7 @@ def test_telemetry_mode_filters_depth_before_physics_and_falls_back_gracefully()
         let failStaticScripts = false;
 
         const document = {{
+          documentElement: new FakeEl('html'),
           hidden: false,
           activeElement: null,
           head, body,
@@ -959,6 +960,7 @@ def test_telemetry_hover_card_local_remote_settings_and_flicker_guard():
         const docListeners = new Map();
         const hoverEvents = [];
         const document = {{
+          documentElement: new FakeEl('html'),
           hidden: false, activeElement: null, head: new FakeEl('head'), body: new FakeEl('body'),
           getElementById: id => byId.get(id) || null,
           createElement: tag => {{
@@ -1447,8 +1449,10 @@ def test_provider_badge_icon_centered_across_focus_hierarchy_and_telemetry(tmp_p
         resetBtn.classList.add('mini-appearance-reset');
         appearancePanel.appendChild(resetBtn);
         const docListeners = new Map();
+        const documentElement = new FakeEl('html');
+        documentElement.dataset.colorTheme = 'dark';
         const document = {{
-          documentElement: {{ dataset: {{ colorTheme: 'dark' }} }},
+          documentElement,
           getElementById: id => ({{ orrery: miniSvg, planetSvg, planetariumOverlay: planetarium, miniGraphViewport: miniViewport, miniGraphScroll: miniScroll, miniGraphAppearance: appearancePanel }}[id] || null),
           createElement: tag => new FakeEl(tag),
           createElementNS: (_ns, tag) => new FakeEl(tag),

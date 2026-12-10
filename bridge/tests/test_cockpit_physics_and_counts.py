@@ -181,6 +181,7 @@ def test_orrery_view_forwards_netparams_and_wakes_simulation_on_change():
 
         const docListeners = new Map();
         const document = {{
+          documentElement: new FakeEl('html'),
           hidden: false, activeElement: null, head: new FakeEl('head'), body: new FakeEl('body'),
           getElementById: id => byId.get(id) || null,
           createElement: tag => {{
