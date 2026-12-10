@@ -32,8 +32,8 @@ def test_open_and_close_only_start_finite_animations(tour_browser):
         window.requestAnimationFrame=original;
       }
     })()""")
-    assert result['timings'] == [[index * 12, 132] for index in range(10)]
-    assert result['durations'] == [96] * 10
+    assert result['timings'] == [[index * 12, 132] for index in range(9)]
+    assert result['durations'] == [96] * 9
     assert result['settledOpen'] == result['settledClosed'] == result['menuFrames'] == 0
 
 
@@ -51,7 +51,7 @@ def test_reduced_motion_shows_the_buttons_without_animating(tour_browser):
         opacity:getComputedStyle(wrap.querySelector('.goo-bubble')).opacity,
         veil:getComputedStyle(rail,'::after').transitionDuration};
     })()""")
-    assert result == {'buttons': 10, 'animations': 0, 'opacity': '1', 'veil': '0s'}
+    assert result == {'buttons': 9, 'animations': 0, 'opacity': '1', 'veil': '0s'}
     checked = evaluate("document.querySelector('[data-goo=order]').getAttribute('aria-checked')")
     x, y = evaluate("""(()=>{
       const r=document.querySelector('[data-goo=order]').getBoundingClientRect();

@@ -17,7 +17,7 @@ def test_reduced_motion_fan_is_within_mail_right_boundary(tour_browser):
         return {right:pane.right,bounds,animations:wrap.getAnimations({subtree:true}).length};
     })()""")
     assert state['animations'] == 0
-    assert len(state['bounds']) == 10
+    assert len(state['bounds']) == 9
     assert max(state['bounds']) <= state['right'] + 1, state
 
 
@@ -54,5 +54,5 @@ def test_animated_fan_does_not_leave_mail_pane(tour_browser, narrow):
         }
         return {animated:animations.length,violations};
     })()""")
-    assert result['animated'] == 10
+    assert result['animated'] == 9
     assert result['violations'] == []

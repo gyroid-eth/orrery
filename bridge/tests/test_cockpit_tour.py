@@ -554,9 +554,9 @@ def test_dom_map_opens_the_goo_menu_and_lists_every_item(tour_browser):
       });
     },800))""")
     assert result['menuOpen'] is True, result
-    assert (result['badges'], result['rows']) == (10, 10), result
+    assert (result['badges'], result['rows']) == (9, 9), result
     assert [{'id': row['id'], 'name': row['name']} for row in result['key']] == result['items'], result
-    assert [row['num'] for row in result['key']] == [str(i) for i in range(1, 11)], result
+    assert [row['num'] for row in result['key']] == [str(i) for i in range(1, 10)], result
     assert all(entry['best'] == entry['own'] and entry['index'] == entry['own'] + 1
                and entry['overlap'] > 0 for entry in result['numbered']), result
 

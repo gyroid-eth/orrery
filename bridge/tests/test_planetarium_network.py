@@ -40,29 +40,13 @@ def dashboard_page():
     return {}, None, {'/network/?embed=1&view=net': page}
 
 
-@pytest.mark.parametrize('tour_browser', ['dashboard_page'], indirect=True)
-def test_goo_opens_telemetry_network_from_lineage(tour_browser):
-    client, evaluate = tour_browser
+def test_graph_menu_has_no_telemetry_shortcut(tour_browser):
+    _, evaluate = tour_browser
     set_mode(evaluate, 'orrery')
-    assert evaluate(OPEN) == {'network': False, 'own': False, 'src': None}
-    evaluate("document.querySelectorAll('.flight-guide:not([hidden]) .flight-close').forEach(b=>b.click())")
     open_goo(evaluate)
-    point = evaluate("""(()=>{
-      const button=document.querySelector('#gooUI [aria-label="Telemetry"]');
-      if(!button)return null;
-      const {left,top,width,height}=button.getBoundingClientRect();
-      return {x:left+width/2,y:top+height/2};
-    })()""")
-    assert point is not None, 'The normal graph menu must offer Telemetry'
-    assert evaluate(f"document.elementFromPoint({point['x']},{point['y']})"
-                    ".closest('.goo-bubble')?.getAttribute('aria-label')") == 'Telemetry'
-    for event, buttons in (('mousePressed', 1), ('mouseReleased', 0)):
-        client.call('Input.dispatchMouseEvent', type=event, button='left', buttons=buttons, clickCount=1, **point)
-    assert wait(evaluate, "document.activeElement.id==='networkClose'")
-    assert evaluate(OPEN) == {'network': True, 'own': False, 'src': '/network/?embed=1&view=net'}
-    evaluate("document.getElementById('networkClose').click()")
-    assert evaluate("document.activeElement.id") == 'gooAnchor'
-    assert evaluate("OC.miniView().mode") == 'orrery'
+    assert evaluate("""!document.querySelector('#gooUI [data-goo="telemetry"]')""")
+    assert evaluate("OrreryGoo.state().items.every(item=>item.id!=='telemetry')")
+    assert evaluate(OPEN) == {'network': False, 'own': False, 'src': None}
 
 
 @pytest.mark.parametrize(('mode', 'name', 'close'), [
