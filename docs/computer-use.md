@@ -40,7 +40,7 @@ Claude を会話だけで再開するときも、`/api/jump` に同じ `tools` �
 
 1. [配布元の Cua Driver 0.55.0](https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.55.0) から対象 OS の artifact を選び、配布元の SHA256 と署名を照合します。
 2. OS に応じてユーザーの対話セッションを準備します。
-3. Dashboard の install root に、既存の `agentstack-http-operator configure` で operator capability を用意します。すでに作成済みならその値を使います。 [operator の設定](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/global-delivery-client.md#operator-ui-access)
+3. Operator capability は install が作ります。install の最後に作れなかったと表示されたときだけ、`agentstack-http-operator configure` を手で実行します。すでに作成済みならその値を使います。 [operator の設定](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/global-delivery-client.md#operator-ui-access)
 4. Relay を実行する Python で `python -I -m agentstack_mail.screen_mcp --help` が通ることを確認します。必要なら `AGENTSTACK_SCREEN_PYTHON` に対象の Python の絶対パスを指定します。dashboard から起動・resume する場合は dashboard の実行環境に設定を渡します。
 
 | OS | 上流の起動と前提 |
