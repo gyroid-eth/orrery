@@ -49,7 +49,7 @@ Codex App runtime は tmux pane を持たないため、cockpit terminal から�
 
 ## Network と offline の条件
 
-端末は同梱の `xterm.js 5.5.0`、`addon-fit 0.10.0`、`addon-web-links 0.11.0` を backend から読み込みます。Google Fonts に接続できないときはローカルのフォントに切り替わります。インストールと更新には配布元への接続が必要です。
+端末は同梱の `xterm.js 5.5.0`、`addon-fit 0.10.0`、`addon-web-links 0.11.0` とセルフホストのフォント（`/fonts.css`、`bridge/fonts/`）を backend から読み込みます。インストールと更新には配布元への接続が必要です。
 
 backend は localhost-only ですが認証 layer を持ちません。`/api/*` proxy、terminal input、spawn、EXIT、mail body、local directory browser を remote tunnel や reverse proxy で公開しないでください。
 
@@ -61,7 +61,7 @@ backend は localhost-only ですが認証 layer を持ちません。`/api/*` p
 | pane history | recorder JSON | 最大2000行、attach snapshot 最大1000行 |
 | root / project / DB 設定 | `~/.orrery/config.json` | app 削除後も保持 |
 | prompt draft / history | WebView / browser `localStorage` | 最大50件、明示消去まで |
-| font / layout / mini / NEW AGENT Advanced settings | `localStorage` | 明示 reset / 消去まで |
+| font / layout / mini / NEW AGENT Advanced settings | `localStorage` と `~/.orrery/prefs.json`（`/telemetry/prefs` で同期） | 明示 reset / 消去まで |
 | ORRERY Mail | 外部 SQLite | ORRERY は read-only |
 
 app bundle の削除はこれらの data、checkout、venv、backend process、orrery-telemetry、tmux session を削除しません。具体的な削除範囲は[データの置き場所とアンインストール](install.md#データの置き場所とアンインストール)を参照してください。

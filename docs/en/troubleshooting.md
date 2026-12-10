@@ -54,7 +54,7 @@ Check the dependencies again:
 
 ```bash
 bridge/.venv/bin/python -m pip install -r bridge/requirements.txt
-bridge/.venv/bin/python -c "import aiohttp, websockets, PIL, pyte"
+bridge/.venv/bin/python -c "import aiohttp, websockets, PIL, pyte, zstandard"
 ```
 
 The backend requires Python 3.11 or later. Check `bridge/.venv/bin/python --version`. If it reports an older version, [recreate the Python environment](install.md#repository-and-python-environment).
@@ -89,7 +89,7 @@ bridge/.venv/bin/python bridge/orrery_backend.py --port 8801
 open http://127.0.0.1:8801/cockpit.html
 ```
 
-The `ORRERY.app` URL is fixed to `:8791`, so it does not follow a changed port.
+The macOS `ORRERY.app` URL is fixed to `:8791`, so it does not follow a changed port. The Windows `ORRERY.app` accepts `ORRERY_WSL_PORT` (`1`–`65535`).
 
 ## ORRERY Telemetry `:8770` is unreachable
 
@@ -186,22 +186,21 @@ Updating ORRERY fixes these symptoms ([Update](install.md#5-update)).
 
 | Symptom | Cause | Current behavior |
 | --- | --- | --- |
-| After 30 seconds or more without touching the screen, the next action says `Terminal connection timed out` | A bug in aiohttp 3.14.2 and 3.14.3 | `bridge/requirements.txt` excludes these two versions. Updating reinstalls the Python environment (venv) |
+| After 30 seconds or more without touching the screen, the next action says `Terminal connection timed out` | A bug in aiohttp 3.14.2 and 3.14.3 | `bridge/requirements.txt` excludes these two versions. Updating refreshes packages in the existing venv |
 | When ORRERY is started from an agent terminal, no terminal opens or the list is empty | It inherited `TMUX` or `LC_ALL` from that terminal and looked at a tmux server that had exited | Startup removes these variables. The saved install location and tmux temp directory are still used |
-| After an update, a newly added Python package is not found | Older `scripts/update.sh` did not reinstall the venv | `scripts/update.sh` reinstalls the venv when `bridge/requirements.txt` has changed |
+| After an update, a newly added Python package is not found | Changes in `bridge/requirements.txt` have not been installed into the existing venv | `scripts/update.sh` refreshes packages in the existing venv when `bridge/requirements.txt` has changed |
 
 ## The roster is visible but no terminal opens at all
 
 If the following symptoms appear together, check whether the backend can resolve the tmux executable, rather than looking at individual agents.
 
 - The roster and the ORRERY Mail rail display normally
-- The header shows `tmux · 0/0`
 - The center stays on `waiting for sessions…`
 - Starting the backend from a terminal works, but starting `ORRERY.app` from Finder reproduces the problem
 
 A GUI launch from Finder, launchd, or a Tauri sidecar does not read your shell settings and starts with a short `PATH` such as `/usr/bin:/bin:/usr/sbin:/sbin`. So a Homebrew tmux that a terminal finds may not be found by a GUI launch.
 
-The current backend looks for tmux in `PATH` first, then in known install locations, when it starts. If it cannot find one, it prints the `PATH` and the candidates it searched and aborts. To confirm the result for sure, start the backend in the foreground from the repository root. A detached sidecar started from Finder does not save stdout / stderr.
+The current backend looks for tmux in `PATH` first, then in known install locations, when it starts. If it cannot find one, it prints the `PATH` and the candidates it searched and aborts. A detached sidecar started from Finder appends stdout and stderr to `~/Library/Logs/ORRERY/backend.log`. To inspect it directly, start the backend in the foreground from the repository root.
 
 ```bash
 bridge/.venv/bin/python bridge/orrery_backend.py

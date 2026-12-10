@@ -10,7 +10,7 @@ The reservation registry (in ORRERY Mail) is shared across the entire Mail insta
 2. **Renew while working**: Every reservation has a time-to-live (TTL) so abandoned leases expire automatically. When work runs long, the agent extends the lease as needed (`renew_reservations`).
 3. **Release when done**: After finishing edits, the agent releases its reservations (`release_reservations` on a bound proxy, `release_file_reservations` on a direct connection). Children launched with `/delegate` also release their reservations during exit cleanup.
 
-In **instance scope** (new), protected folders are stored in `$AGENTSTACK_HOME/protected-roots.json` (in legacy **project scope**, they cover the launch working directory plus configured extras). You can inspect, check, add, or remove folders in Cockpit under **Settings → Protected folders**; changes apply on the next tool call without restarting agents.
+In **instance scope** (new), protected folders are stored in `$AGENTSTACK_HOME/protected-roots.json` (in legacy **project scope**, they cover the launch working directory plus `AGENTSTACK_EXTRA_PROTECTED_ROOTS`). You can inspect, check, add, or remove folders in Cockpit under **Settings → Protected folders**; changes apply on the next tool call without restarting agents.
 
 ### Behavior by harness
 

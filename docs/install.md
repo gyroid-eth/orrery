@@ -36,7 +36,7 @@ curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/ge
 # 1. 前提と計画だけ確認（設定は変更しない）
 curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/get.sh | bash -s -- --check
 
-# 2. 最大 4 項目の設定変更プレビューも確認（設定は変更しない）
+# 2. 設定変更プレビューも確認（設定は変更しない）
 curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/get.sh | bash -s -- --dry-run
 
 # 3. 作業フォルダを指定して導入（既定は ~/orrery-work）
@@ -46,7 +46,7 @@ curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/ge
 **実行時に起きること（要点）**
 
 - **導入と確認**: Cockpit と ORRERY Telemetry の両方を導入し、doctor と selftest（Mail の往復・予約・dashboard）を実行したうえで、cockpit をバックグラウンド起動します。
-- **計画確認と同意**: 計画が表示され、進むときは自分で **`yes` と入力して Enter** を押します（利用者設定の変更対象は最大 4 項目。[同意と保存先](instruction-migration.md#consent)）。
+- **計画確認と同意**: 計画が表示され、進むときは自分で **`yes` と入力して Enter** を押します（利用者設定の変更対象は計画に一覧表示されます。[同意と保存先](instruction-migration.md#consent)）。
 - **完了の合図**: ターミナルに `ORRERY's base is ready` と出たら、表示された `Open:` の URL（既定 `http://127.0.0.1:8791/cockpit.html`）をブラウザーで開き、**Your first flight** が見えることを確かめます。警告や失敗が出たら[足りないものがあるとき](#足りないものがあるとき)を確認してください。
 
 <details>
@@ -54,19 +54,19 @@ curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/ge
 
 **信頼元と事前確認**
 - **何を信頼して何が動くか**: 信頼するのは GitHub の `gyroid-eth/orrery` と `gyroid-eth/orrery-telemetry` だけです（checkout の origin がこの URL と完全に一致しないときは、触らずに止まります）。動くのは `get.sh`、cockpit の `scripts/setup.sh`、orrery-telemetry の `scripts/install.sh`、必要なときだけ uv の公式 installer です。
-- **適用する前に確認する**: `curl -fsSL …/get.sh | bash -s -- --check`（前提と計画だけ）、`… | bash -s -- --dry-run`（加えて 4 項目の変更の preview）。利用者設定への適用は行いません。必要な取得は一時 folder で行います。
+- **適用する前に確認する**: `curl -fsSL …/get.sh | bash -s -- --check`（前提と計画だけ）、`… | bash -s -- --dry-run`（加えて利用者設定の変更 preview）。利用者設定への適用は行いません。必要な取得は一時 folder で行います。
 - **終了コードで判定する CI や script**: `curl | bash` は取得の失敗を 0 と返すことがあるので、`curl -fsSL …/get.sh -o get.sh && bash get.sh --yes` のように保存してから実行します。
 - **前提チェックと uv**: 入口の `get.sh` は source を取得する前に、git・tmux・curl・Python 3.11 以上などの前提を確認します。`scripts/setup.sh` を直接実行した場合も前提を確認します。uv で導入済みの Python も使えます。対応する Python が見つからなければ、不足分を入れるコマンド（macOS なら `brew install python@3.12`、Ubuntu なら `sudo apt update && sudo apt install -y python3` など）を表示して止まります。uv 自体が無い場合や実行できない場合は、計画に追加し、承認後に sudo なしで `~/.local/bin` に入れます（shell の設定 file は変えません）。
 
 **オプションと実行環境**
-- **承認オプションと保存先**: 計画を確認し、進むときは自分で **`yes` と入力して Enter** を押します。利用者設定の変更対象は、Claude の MCP 登録と settings、Claude の利用者指示、Codex の利用者指示の最大 4 項目です。共通 setup の計画に作業フォルダーの `CLAUDE.md` が表示される版でも、現行 Telemetry の指示の書き込み先は利用者単位です。個別の preview は `--ask-each`、包括承認は計画を読んで自分で `--yes` を選ぶ場合に使います。[同意と保存先](instruction-migration.md#consent)
+- **承認オプションと保存先**: 計画を確認し、進むときは自分で **`yes` と入力して Enter** を押します。利用者設定の変更対象は、Claude の MCP 登録と settings、Claude の利用者指示、Codex の利用者指示、および Antigravity 用の `~/.gemini/config/`（`mcp_config.json`・`AGENTS.md`・`skills/`）です。個別の preview は `--ask-each`、包括承認は計画を読んで自分で `--yes` を選ぶ場合に使います。[同意と保存先](instruction-migration.md#consent)
 - **起動制御**: `--no-start` は導入と確認まで行い、cockpit backend の起動・再起動を省きます。`ORRERY_NO_OPEN=1` は起動時のブラウザー自動表示だけを省きます。専用の tmux socket を変える場合は `ORRERY_COCKPIT_TMUX_SOCKET` を設定します（既定 `orrery-cockpit`）。[起動設定](configuration.md#runtime--build-変数)
 - **作業 folder**: agent に作業させる folder は、指定が無ければ `~/orrery-work` です（質問はしません。計画の画面に出ます）。別の folder にするときは `… | bash -s -- --project-key ~/my-project` を使います。
 - **専用 tmux server**: cockpit は専用の tmux server（`tmux -L orrery-cockpit`）で動きます。agent の tmux とは別なので、agent の一覧には出ません。出力を見る: `tmux -L orrery-cockpit attach`（Ctrl-b、d で戻る）。止める: `tmux -L orrery-cockpit kill-server`。もう一度起動する: 同じ 1 行。update のときは、自分が起動した cockpit なら新しい版で起動し直します（それ以外の cockpit は止めずに案内だけ）。
 
 **確認・失敗・アンインストール**
 - **selftest と doctor**: 確認の selftest が作る試験用の agent 2 つは、cockpit の一覧と network には出しません（dashboard には残ります）。確認は doctor の終了コードで判定します（0 以外なら、出力を画面に出して ready とは言いません）。更新が失敗して「今の版のまま起動」を選んだ run も ready とは言わず、最初の記録を残します。
-- **完了メッセージの範囲**: 最後に、4 項目の適用結果、Mail の扱い、doctor と selftest の結果を出します。共通部分の確認が通ると `ORRERY's base is ready` で始まる案内が出ます。検出した Claude/Codex CLI の名前は表示しますが、ログインや API 接続は検査していません。OpenCode Go・DeepSeek/Local を使う人は下の初回設定と実起動確認へ進みます。
+- **完了メッセージの範囲**: 最後に、利用者設定の適用結果、Mail の扱い、doctor と selftest の結果を出します。共通部分の確認が通ると `ORRERY's base is ready` で始まる案内が出ます。検出した Claude/Codex CLI の名前は表示しますが、ログインや API 接続は検査していません。OpenCode Go・DeepSeek/Local を使う人は下の初回設定と実起動確認へ進みます。
 - **既存 cockpit が動いているとき**: この setup が起動したのではない cockpit が別の版で動いているときは、止めずに「その窓で Ctrl-C して、同じ 1 行をもう一度」と案内します。
 - **失敗したとき**: 承認の前の検査で止まったときは、setup は何も変えていません（ただし入口の `get.sh` がその前に行ったこと、つまり新しく取得した cockpit の checkout、または従来版の `.git` への取得は残り、画面にそう出ます）。承認の後に失敗したときは**巻き戻しません**。最初の試みの時点と今とで何が変わったかを表で出し、続きから進める 1 行を出します（その表の「最初」は、すべての確認が通るまで上書きされません。`~/.orrery-install/`）。前の版に戻すコマンドは用意していません。
 - **アンインストール時の注意**: 新しく入れたものをアンインストールするときは、表示された `<orrery-telemetry の checkout>/scripts/uninstall.sh` を使います（Mail の DB は `--purge-data` を付けない限り残ります。2 つの checkout・uv・Python も残ります）。手順は[共通インストールのアンインストール](#共通インストールのアンインストール)を参照してください。**更新の取り消しには使わないでください**（既存の環境ごと取り除きます）。
@@ -181,7 +181,7 @@ OpenCode Go・DeepSeek/Localだけを使う場合、ClaudeやChatGPTへのログ
 | `~/orrery-work` | agent の作業 folder（`--project-key` や研究セットで別の folder にできます） |
 | `~/.local/bin` の `uv` | Python の道具（無いときだけ入れます） |
 
-既定ポートは cockpit が 8791、Telemetry が 8770、新規の Mail が 18765 です。Mail と予約は project の設定に従います。実行中の設定は `~/.agentstack/env.sh` にあります。
+既定ポートは cockpit が 8791、Telemetry が 8770、新規の Mail が 18765 です。新規導入の Mail は **instance scope**（1 台で共有する名簿。予約は `protected-roots.json`）で初期化されます（既存の project scope では project の設定に従います）。実行中の設定は `~/.agentstack/env.sh` にあります。
 
 **書き足す設定（書き換える前の内容は backup に残します）**
 
@@ -189,10 +189,11 @@ OpenCode Go・DeepSeek/Localだけを使う場合、ClaudeやChatGPTへのログ
 | --- | --- |
 | `~/.claude/settings.json` | ORRERY の hook。permissions に、Mail の道具の許可、Mail の削除系の道具の禁止、skill の folder（`~/.agentstack/skills`）を読む許可と、そこを編集しない設定 |
 | `~/.claude.json` | ORRERY Mail の server（`orrery-mail`）の登録 |
-| `~/.claude/skills`・`~/.codex/skills` | ORRERY の skill（`delegate`・`log`）へのリンク |
+| `~/.claude/skills`・`~/.codex/skills`・`~/.gemini/config/skills` | ORRERY の skill（`delegate`・`log`）へのリンク |
 | `~/.codex/AGENTS.md` | ORRERY の指示（marker で囲んだ block だけ） |
 | `~/.codex/config.toml` | Codex の plugin と、その hook の承認（[Codex の plugin を入れる](#codex-の-plugin-を入れるcodex-を使う人)をしたときだけ） |
 | `$CLAUDE_CONFIG_DIR/CLAUDE.md`（既定 `~/.claude/CLAUDE.md`） | Claude の利用者単位の ORRERY 指示（marker 内の block） |
+| `~/.gemini/config/mcp_config.json`・`~/.gemini/config/AGENTS.md`・`~/.gemini/config/skills/` | Antigravity 用の `orrery-mail` MCP 登録、利用者単位の ORRERY 指示（marker 内の block）、`delegate`・`log` skill へのリンク |
 | Mac: `~/Library/LaunchAgents`／Ubuntu: `~/.config/systemd/user` | Telemetry・Mail・Mail watcher を裏で動かす登録（cockpit はここに登録せず、専用の tmux server `tmux -L orrery-cockpit` で動きます） |
 
 既定の保存先では Claude と Codex の利用者設定を各 OS の home に置きます。WSL2 では Ubuntu の側です。設定の保存先を変更している場合は、承認前に表示される path を確認します。ORRERY はシェルの dotfile を変更しません。画面と Mail は既定で `127.0.0.1` で待ち受けます。[指示の移行](instruction-migration.md)
@@ -659,7 +660,7 @@ desktop app の開発・build 時:
 
 - [ORRERY Telemetry](https://github.com/gyroid-eth/orrery-telemetry)
 - ORRERY Mail SQLite
-- 操作するagentのtmuxセッション（Claude Code / Codex CLI / dsh / Hermes）
+- 操作するagentのtmuxセッション（Claude Code / Codex CLI / dsh / Hermes / Gemini〔Antigravity〕）
 
 Node / Rust の version は repository で pin されていません。組織の標準 toolchain を使い、`npm ci` と Cargo build が通る組み合わせを固定してください。
 
@@ -684,10 +685,11 @@ bridge/.venv/bin/python -m pip install -r bridge/requirements.txt
 
 | package | version range | 用途 |
 | --- | --- | --- |
-| `aiohttp` | `>=3.9,<4` | static / telemetry HTTP と WebSocket |
+| `aiohttp` | `>=3.9,<4,!=3.14.2,!=3.14.3` | static / telemetry HTTP と WebSocket |
 | `websockets` | `>=12,<16` | tmux control bridge |
 | `Pillow` | `>=10,<12` | portrait helper |
 | `pyte` | `>=0.8.2,<1` | terminal recorder / screen state |
+| `zstandard` | `==0.25.0` | 圧縮トランスクリプトの読み取り |
 
 ## ORRERY Telemetry と接続する
 
@@ -874,7 +876,7 @@ curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/ge
 **Obsidian の vault を agent に扱わせたいとき**は、`--project-key` に vault の path を渡します（例: `--project-key ~/Documents/MyVault`）。利用者単位の指示は [指示の移行](instruction-migration.md) を参照してください。**WSL2 では、作業 folder は Ubuntu の home の中に置きます。** Windows 側の folder（`/mnt/c/…`）を `--project-key` に渡すと、1 行の installer は何も変えずに止まります。Windows 側の vault は作業 folder にせず、作業 folder を Ubuntu の home に置いたまま、agent に `/mnt/c/…` の path を渡して扱わせます（[研究セット](research-set.md)がこの形です）。
 
 - 旧版の作業フォルダーに指示の block があれば、[指示の移行](instruction-migration.md#legacy-blocks)で確認します。
-- Mail は project 単位です。変える前に起動していた agent は Telemetry に出続けますが、古い project のままで、新しい agent と Mail が通じません。EXIT して起動し直してください。
+- 新規導入の **instance scope** では 1 台共通の Mail 名簿を使います。既存の project scope の環境では Mail が project 単位のため、作業 folder を変える前に起動していた agent は EXIT して起動し直してください。
 - `+ NEW AGENT` の folder の候補は、既定では作業 folder と `~` です。変えるには `cd ~/orrery-telemetry && ./scripts/install.sh --spawn-dirs "$HOME/a:$HOME/b"`（project key は引き継がれます。指定した folder だけになるので、作業 folder も入れます）。
 - ORRERY の管理下で agent を起動するには、`+ NEW AGENT`、`~/.agentstack/bin/agent-start <作業 folder>`、または Codex 用の `agent-start-codex` を使います。
 

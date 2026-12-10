@@ -20,7 +20,7 @@ Here, ORRERY Mail / mail watcher means the mechanism for messages among agents i
 | --- | --- |
 | See agents currently running | Open [NETWORK](#network) and inspect nodes on the graph. Click a node to see its task, live state, History, Output, and terminal actions together in its detail panel. |
 | See parent-child relationships | Follow spawn edges in [NETWORK](#network). Click a node for its detail panel. |
-| Read what agents said to each other | Click a communication edge in NETWORK. The right-side mail drawer displays subject, importance, time, and body between those two agents. Without [mail configuration](#edges-and-mail), it shows `NOT CONFIGURED`. |
+| Read what agents said to each other | Click a communication edge in NETWORK. The right-side mail drawer displays subject, importance, time, and body between those two agents. Without [mail configuration](#edges-and-mail), the edge shows `!` and the drawer shows a not-configured message. |
 | Operate several agents together | Enable `Select` above NETWORK, then click nodes or drag a rectangle over empty space. The bottom action bar offers `Exit N` for running / finished agents and `Replay N` for two or more. EXIT requires pressing the same button twice. |
 | Resume a finished agent | For tmux-based Claude / Codex CLI agents, show past agents with NETWORK `ALL`. Click a node and choose `RESUME` in its detail panel—or for an older Claude row, one `VERIFY & RESUME` click performs verification and continues through resume. NETWORK `Select` counts only pre-verified gone / retired nodes whose `resume_capability` is `ready` in `Resume N`. Resume requires a verified transcript, original cwd, corresponding CLI, and owner credential. Opening a window also requires a terminal adapter; a Codex child additionally requires provenance, formal registration, a credential, and restorable configuration. |
 | See finished agents | Set NETWORK's time window to `ALL` to show registered `gone` / `retired` nodes alongside active ones. See also [After a child completes](#after-a-child-completes). |
@@ -95,10 +95,11 @@ Acquisition differs per provider (the acquisition layer was contributed by [kame
 | Claude Code (local observation) | Reads the rate limits Claude Code passes to its statusLine, refreshing 5h and 7d between account requests. Newer Claude Code versions can also pass `model_scoped`; the route retains model windows seen by those sessions until the 30-minute/reset deadline above (keeping the window name even after the observer file itself becomes stale), but unlike the account route it cannot be assumed to have every model window | Approving the safe settings merge in Telemetry Tier 1 enables `dashboard/claude_quota_observe.py` in Claude Code’s `statusLine` by default. The installer wraps an existing custom command with `--exec /bin/sh -c` and forwards its input and output verbatim. `uninstall.sh` restores the original setting if the managed wrapper is still in place. Reinstalling or upgrading respects deliberate removal. If you skip the safe Tier 1 settings merge, set `statusLine.command` in `~/.claude/settings.json` to `python3 ~/.agentstack/dashboard/claude_quota_observe.py`. To wrap an existing command, append `--exec <command ...>` to run it with its arguments directly, or `--exec /bin/sh -c '<existing command>'` if it uses pipes or other shell syntax. |
 | Gemini (Antigravity) | Read-only usage | Set up Gemini and opt in to quota collection. [Antigravity guide](antigravity.md) |
 | OpenCode Go | Reads Go's 5-hour, weekly, and monthly windows; the pill shows the one with the least remaining, and expanding it shows all three | Set up the OpenCode Go connection. [Initial setup](native-setup.md) |
+| DeepSeek | Reads account balance from `https://api.deepseek.com/user/balance` | Set up the DeepSeek connection and key. [Initial setup](native-setup.md) |
 
-The API is `GET /api/quotas`. The Claude route checks the local status-line observation through a 30 s cache, while its outbound account reader has a separate budget and never fetches sooner than 600 s plus positive jitter after a success (Codex uses 120 s, Antigravity 180 s, and 60 s is the default for a provider that names no TTL). Claude windows carry their own source, observation time, and `current` / `previous` / `unknown` state. API `status` (freshness) is independent of `degraded` / `partial` (acquisition path and completeness), so both axes can be true at once. Caches and backoff are process-local, so running several dashboard processes on one machine multiplies the requests.
+The API is `GET /api/quotas`. The Claude route checks the local status-line observation through a 30 s cache, while its outbound account reader has a separate budget and never fetches sooner than 600 s plus positive jitter after a success (Codex uses 120 s, Antigravity 180 s, OpenCode Go 120 s, DeepSeek 240 s, and 60 s is the default for a provider that names no TTL). Claude windows carry their own source, observation time, and `current` / `previous` / `unknown` state. API `status` (freshness) is independent of `degraded` / `partial` (acquisition path and completeness), so both axes can be true at once. Caches and backoff are process-local, so running several dashboard processes on one machine multiplies the requests.
 
-Reading usage sends one authenticated GET to Anthropic's usage endpoint and nothing else — no request body, no project, agent, or task data. Redirects are refused, since following one would hand the token to the named host. The token is read from the local Claude credentials and never reaches a log line or the snapshot. Consecutive 429s wait 600 s, 1200 s, 2400 s, then 3600 s (and 3600 s thereafter), each plus positive jitter; a longer `Retry-After` is never shortened. The streak survives a credential change within this dashboard process, and only a successful authenticated response resets its exponent. During that wait the local observation still updates, and account windows last observed with the same credential remain available under the deadline above. Sign-out or a credential change discards the old snapshot. With the account source turned off nothing reads the credentials, so a sign-out cannot be noticed and each read answers with what it observed then — no window is carried across reads. Codex and Antigravity are asked locally.
+Outbound requests for usage/balance are authenticated GETs to each configured provider (Anthropic's usage endpoint for Claude, `GO_API_ROOT/v1/usage` for OpenCode Go, and `https://api.deepseek.com/user/balance` for DeepSeek) — no request body, no project, agent, or task data. For Claude, redirects are refused, since following one would hand the token to the named host. The token is read from the local Claude credentials and never reaches a log line or the snapshot. Consecutive 429s wait 600 s, 1200 s, 2400 s, then 3600 s (and 3600 s thereafter), each plus positive jitter; a longer `Retry-After` is never shortened. The streak survives a credential change within this dashboard process, and only a successful authenticated response resets its exponent. During that wait the local observation still updates, and account windows last observed with the same credential remain available under the deadline above. Sign-out or a credential change discards the old snapshot. With the account source turned off nothing reads the credentials, so a sign-out cannot be noticed and each read answers with what it observed then — no window is carried across reads. Codex and Antigravity are asked locally.
 
 ### Do not miss human intervention
 
@@ -128,6 +129,25 @@ Click a node in NETWORK to open its detail panel. For a tmux-based Claude / Code
 - `retired`: soft-retired
 
 Running is not inferred from mail `last_active` alone. tmux process, pane state, and session state are combined so past sessions are not misreported as currently running.
+
+The boundary between `running` and `finished` is decided from the process tree rather than the pane's top command name. Because both Claude and Codex run beneath a shell (`zsh > claude`, `zsh > node > codex`), `pane_current_command` is the shell name whether the agent is alive or exited. The dashboard runs `ps` once every 4.5 seconds to check whether a registered program (`claude` / version binary / `node`, `codex`) is among the pane's descendants; when `ps` is unavailable, it falls back to the pane command name and title glyph.
+
+### Lifecycle: whether EXIT leads to finished or gone
+
+Categories reflect what can be measured at that moment (whether the tmux session exists and whether an agent process exists under the pane), not a scripted state machine. EXIT only sends `/exit` to the agent; whether it ends up `finished` or `gone` depends on **whether the launcher that started the agent leaves a shell behind after the REPL exits**.
+
+| How it was launched | After REPL exits | Category |
+| --- | --- | --- |
+| `/delegate` / `spawn_child.sh` (chains cleanup after the REPL) | Cleanup releases reservations and soft-retires, the command list ends, and the tmux session closes | `gone` (or `retired` once soft-retired) |
+| Started by hand from an interactive shell, or a launcher without trailing cleanup | The shell stays open | `finished` |
+
+`finished` represents an open shell husk rather than an intermediate step after EXIT.
+
+- Sending EXIT to a `finished` session sends `exit` to the shell and closes the session, moving it to `gone`
+- Resume uses the same transcript-based path for both `finished` and `gone`; for `finished`, it kills the husk first
+- In practice, `finished` lets you open the last screen and cwd with `OPEN TMUX`
+- A husk is just one idle shell; clean it up with EXIT / retire / kill from the detail panel or `Select`
+- Conversely, a session can be `retired` while its tmux is still alive (for example, a child soft-retired by its parent or a persistent agent retired after 24 hours of inactivity). It renders dimmed in NETWORK and **incoming mail is silently refused** (sending and reading its own inbox still work). `OPEN TMUX` does not change the retired flag. Claude / Codex resume un-retires before starting the CLI. To restore delivery for a still-running agent without restarting, call `POST /api/reactivate` (body `{"session": "<name>"}`), which checks that tmux is alive and calls ORRERY Mail's `unretire_agent`; it never reactivates automatically
 
 ### Detail panel and actions
 
@@ -209,14 +229,14 @@ Lineage-colored rings distinguish agents in each tree, and the number on a Mail 
 
 The count on a pair’s edge rises as they exchange Mail.
 
-Without `AGENTSTACK_PROJECT_KEY` / `AGENTSTACK_VAULT`, mail edges and the drawer show `NOT CONFIGURED`. tmux telemetry remains, distinguishing missing mail configuration from a complete dashboard failure.
+Without `AGENTSTACK_PROJECT_KEY` / `AGENTSTACK_VAULT`, mail edges show `!` and the drawer shows `✕ AGENTSTACK_PROJECT_KEY or AGENTSTACK_VAULT is not configured`. tmux telemetry remains, distinguishing missing mail configuration from a complete dashboard failure.
 
 ### Display controls
 
 - time-window slider / ALL
 - legend
 - node search
-- SETTINGS › NETWORK: `NODE SIZE`, `LINK DIST`, `LINK WIDTH`, `REPEL`, `CENTER`, `LINK FORCE`; sliders in the drawer opened by `SETTINGS` at the right end of the header adjust node layout
+- SETTINGS › NETWORK: 7 always-shown sliders (`Node size`, `Link dist`, `Link width`, `Repel`, `Center`, `Link force`, `Frame repel`), plus 5 multi-machine sliders (`Machine gap`, `Machine repel`, `Cloud cohesion`, `Cross link length`, `Cross link spring`) and the `DISPLAY › Murmur` toggle in the drawer opened by `SETTINGS` at the right end of the header
 - values are saved in `localStorage`; the same drawer's APPEARANCE switches dark / light / system (standalone only; the [cockpit](https://github.com/gyroid-eth/orrery) decides when embedded)
 - dense mode above 300 nodes
 
@@ -425,7 +445,7 @@ The public [agentstack-demo.pages.dev](https://agentstack-demo.pages.dev/) runs 
 
 - Play the same demo locally at `http://127.0.0.1:8770/?demo=1`; `demo_tour.js` only overlays captions and target rings and does not change product behavior
 - The script format is [`dashboard/demo/STORY_CONTRACT.md`](https://github.com/gyroid-eth/orrery-telemetry/blob/master/dashboard/demo/STORY_CONTRACT.md). Publicly cleared portraits are listed in `PORTRAITS_CLEARED.txt`, and the build does not bundle unlisted portraits
-- Build a static bundle with `bash dashboard/demo/build.sh [outdir]`; it works at any path. Every script gets a content-hash version, preventing old CDN copies from pairing with new HTML
+- Build a static bundle with `bash dashboard/demo/build.sh [outdir]`; it works at any path. Demo scripts (`story_*.js`, `demo_api.js`, `demo_tour.js`) get content-hash versions, preventing old CDN copies from pairing with new HTML
 
 ## Related documentation
 
@@ -452,8 +472,6 @@ NEW AGENT uses fixed client slots. Existing names offer resume of the same ident
 
 Legacy screens and routes are retained. Cockpit’s global bridge and right-pane integration follow separately. A new dashboard with an old cockpit keeps the cockpit’s legacy display and does not infer global screen capabilities.
 
-Global network activity is shown as `ACTIVITY UNKNOWN`. A read projection for actual working/waiting, context, and parent/child state is required before PR7 switches the default.
-
 Registration recovery buttons follow status `next_operations`: replay/finalize/configure continue the same slot and intent; Resume is for an existing launch. Registration replay and abandon compare the displayed pending digest. Lock aborts in-flight fetches and invalidates delayed bodies and tab capability handoffs. A fresh tab accepts only its matching request within 500ms; after Lock it requires explicit Unlock. If browser storage is denied, `BROWSER_SESSION_STORAGE_UNAVAILABLE` indicates memory-only access and reload requires input again.
 
 Instruction checks select local contexts by identity, then verify only matching slots. The slot's `wrapper_root` is the sole installation provenance. Agents without a proven Claude/Codex provider slot show `PROVIDER_HOME_UNPROVEN` in Settings only, without repeated conversation notices. Copied cleanup commands explicitly carry the same HOME, provider HOME and installation environment used for detection; never remove a block by dropping those assignments.
@@ -463,7 +481,7 @@ Lock also resets drawer participants, count and accessibility state. The configu
 <a id="global-runtime-observation"></a>
 ### Activity in the global network
 
-API 18 advertises `global_runtime_observation=1`. The network reads working / waiting, context use and parent/child colours from existing private client roots and owner verification through the management socket. Legacy rendering and default installation remain unchanged. Observation never registers agents, creates files or opens Mail SQLite directly.
+When `global_runtime_observation=1` is advertised, the network reads working / waiting, context use and parent/child colours from existing private client roots and owner verification through the management socket. Legacy rendering and default installation remain unchanged. Observation never registers agents, creates files or opens Mail SQLite directly.
 
 Readers take the existing operation mutex with a shared nonblocking lock. A busy writer, mismatched owner/generation/binding or uncertain PID/start/pane proof makes only that agent `ACTIVITY UNKNOWN`. The entire request has a five-second deadline. The volatile pane cache lasts at most 4.5 seconds and is invalidated by owner, binding or live-slot changes. Concurrent live sessions show `MULTIPLE SESSIONS`, without merging activity or context. Ended history does not hide a current session.
 

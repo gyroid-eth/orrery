@@ -9,7 +9,7 @@ Choose computer use in NEW AGENT. After launch, open the agent’s details to in
 <a id="new-agent"></a>
 ## Choose in NEW AGENT
 
-On macOS, the dashboard's NEW AGENT offers **Computer use** for Claude Code, Codex CLI, dsh, Hermes, and Antigravity CLI. The same three modes are available from Telemetry's phone view and from the cockpit connected to Telemetry API 53 or later.
+On macOS and legacy-mode WSL2, the dashboard's NEW AGENT offers **Computer use** for Claude Code, Codex CLI, dsh, Hermes, and Antigravity CLI. The same three modes are available from Telemetry's phone view and from the cockpit.
 
 | Mode | Screen access supplied by ORRERY |
 | --- | --- |
@@ -50,6 +50,8 @@ You can pass the same `tools` to `/api/jump` when resuming a Claude conversation
 | Linux | `cua-driver mcp`. Use the upstream Linux build in an X11 session or a KDE KWin session the driver supports. |
 
 Set `AGENTSTACK_CUA_DRIVER` to the executable's absolute path if it is missing from PATH. On WSL, use a WSL path such as `/mnt/c/…/cua-driver.exe`. The exposed tool definitions are pinned to the verified definitions from 0.55.0. Calls fail if the runtime version, input schema, or output schema differs. When updating, compare the pinned definitions with the driver's actual `tools/list`.
+
+For non-macOS, non-relay Claude children, View and Control cannot be selected if `cua-driver` is not defined in the user scope of `~/.claude.json` or the child's project. The UI shows the reason and points to `~/.claude.json` or `docs/computer-use.md`. Off can still Restart with current permissions even without that definition.
 
 The WSL relay uses standard stdio pipes. It needs WSL interop on the launch path and an interactive Windows login. Interop and distro lifetime follow WSL settings. Start your checks in Windows Terminal while logged in, unelevated, and using Limited.
 

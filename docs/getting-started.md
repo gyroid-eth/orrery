@@ -168,7 +168,7 @@ NETWORK、DIGEST REPLAY、NEW AGENT の詳しい操作と画像は [Dashboard](d
 ## 仕組み
 
 ```text
-Claude Code / Codex CLI / dsh / Hermes
+Claude Code / Codex CLI / dsh / Hermes / Antigravity
         │ launcher + hooks
         ▼
 tmux session ── telemetry ──► dashboard

@@ -1,6 +1,6 @@
 # Roster findability 設計メモ
 
-> Status: discussion draft（設計のみ。実装判断は未確定）  
+> Status: 実装済み（`bridge/roster_descriptor.js` を `bridge/cockpit.html` に組み込み済み）  
 > 対象: `bridge/cockpit.html` の左ペイン roster  
 > 調査日: 2026-08-06
 

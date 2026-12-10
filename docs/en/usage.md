@@ -115,7 +115,7 @@ Check **Computer use** and **Browser use** in the detail card. For a running Cla
 
 For Antigravity, Telemetry API 53 or later shows the ORRERY launch selection or the effective screen mode when it can verify the running relay. If it cannot establish a value from the available records, the item shows `Unknown` and a reason.
 
-The detail card offers changes for legacy Claude Code or Codex CLI sessions with a verified conversation and a supported restart or resume. Delegated sessions need Telemetry API 45 or later. Standalone sessions need API 46 or later and saved launch settings. Select a setting and confirm **Restart** or **Resume** in the same conversation. Restart interrupts the current turn. For Codex App, persistent agents, conversation-only resume, and other ineligible sessions, the controls show the reason.
+The detail card offers changes for legacy Claude Code, Codex CLI, dsh, Hermes, and Antigravity CLI sessions with a verified conversation and a supported restart or resume. Select a setting and confirm **Restart** or **Resume** in the same conversation. Restart interrupts the current turn. For Codex App, persistent agents, conversation-only resume, and other ineligible sessions, the controls show the reason.
 
 ![Hover over an agent to inspect current Computer use and Browser modes](../images/cockpit_roster_detail.png)
 
@@ -219,7 +219,7 @@ Select the ring to open a list for each computer:
 
 Readings refresh every 30 seconds (every 5 seconds while the list is open) and pause while the tab is hidden. After one failed reading, the ring keeps the last value marked `Last reading` and retries in 5 seconds. After two failures in a row, the ring is empty.
 
-The indicator needs an ORRERY Telemetry with machine resources (API 79 or later). With an older Telemetry the ring stays hidden. Other computers need the same update; a computer that cannot be read shows `Unavailable` in the list. To hide the ring, turn off **Settings → Appearance → Machine resources indicator**. Standalone windows do not show it.
+The indicator requires an ORRERY Telemetry whose `/api/version` returns `machine_resources: true`. Otherwise the ring stays hidden. Other computers need the same support; a computer that cannot be read shows `Unavailable` in the list. To hide the ring, turn off **Settings → Appearance → Machine resources indicator**. Standalone windows do not show it.
 
 ## Select and bulk EXIT
 
@@ -268,7 +268,7 @@ Recorded ORRERY Mail notifications and send requests appear as cards with direct
 
 When history is unavailable, the panel shows a reason and next step. Shortly after launch or before the first message, wait and retry; for an old conversation or an unverified binding, open a newly launched child. If Codex recording was not observed, enable the ORRERY plugin, review its hooks in `/hooks`, and start a new process. For disabled recording or a write failure, check the provider's recording settings or storage permissions. The panel also identifies older dashboards, unsupported formats, and missing dsh dependencies.
 
-Legacy mode reads Codex and, with Telemetry API 35 or later, bound Claude Code, dsh, and Hermes records. Older dashboards support Codex only. Claude, Codex, and dsh offer older pages. dsh shows a recorded append timeline; Hermes shows a recent snapshot of the active bound segment (up to 200 events), excluding segments before compaction. Fresh mode uses the protected API's recent text snapshot (up to 200 messages, subject to size limits) and does not offer older pages or tool summaries. If updates pause at the retention limit, scrolling back to the bottom reloads the newest messages and resumes following. **↓ (Latest)** also resumes them. Alternate-screen frames no longer retained by the terminal cannot be restored. See [operation and limits](../../bridge/README.md).
+Legacy mode reads Codex and bound Claude Code, dsh, Hermes, and Antigravity records. Claude, Codex, and dsh offer older pages. dsh shows a recorded append timeline; Hermes shows a recent snapshot of the active bound segment (up to 200 events), excluding segments before compaction. Fresh mode uses the protected API's recent text snapshot (up to 200 messages, subject to size limits) and does not offer older pages or tool summaries. If updates pause at the retention limit, scrolling back to the bottom reloads the newest messages and resumes following. **↓ (Latest)** also resumes them. Alternate-screen frames no longer retained by the terminal cannot be restored. See [operation and limits](../../bridge/README.md).
 
 ### Approvals in Reader
 
@@ -446,10 +446,10 @@ When the input starts with `/` or `$`, up to eight suggestions appear for the de
 | Destination | Where skills are looked up | Built-ins |
 | --- | --- | --- |
 | Claude Code | `~/.claude/skills` | compact / clear / model / mcp / resume / help |
-| Codex CLI | Native catalog using the verified pane's `CODEX_HOME` and working folder. If the working folder cannot be verified, the composer offers built-ins and user-level skills | compact / new / model / approvals / status / help |
+| Codex CLI | Native catalog using the verified pane's `CODEX_HOME` and working folder. If the working folder cannot be verified, the composer offers built-ins and user-level skills | compact / new / model / approvals / status / skills / permissions / review / mcp / plan / diff / copy / resume / help |
 | dsh | `~/.agentstack/skills` and the Claude skills directory, with Claude skills taking precedence when names match | — |
 | Hermes | `~/.agentstack/skills` | — |
-| Antigravity CLI | `~/.gemini/antigravity-cli/skills` | compact / skills / help |
+| Antigravity CLI | `~/.gemini/config/skills` (primary), `~/.gemini/skills`, and `~/.gemini/antigravity-cli/skills` | compact / skills / help |
 | Gemini | `~/.gemini/skills` | compress / clear / model / mcp / stats / help |
 
 ![Typing / in the Codex composer offers the /approvals command and the $review-pr skill](../images/cockpit_skill_menu.png)
@@ -638,7 +638,7 @@ The right rail merges the live message window of ORRERY Telemetry with the recen
 
 Clicking a mail card switches the lower half of the rail to a drawer for that message. The drawer shows the sender, the recipients (distinguishing to / cc), the exact time and elapsed time, importance, subject, and body. A message with a thread switches to a chronological view with `thread (n)`, and clicking an item in the thread opens that message. `←` or `Esc` returns to the list.
 
-Clicking a mail card or a sender name does not move you to a terminal. To open an agent's terminal, use a tile in the left roster or a node in the mini-orrery. In the other direction they are linked: selecting a roster tile, pressing a mini-orrery node, or focusing a terminal pane switches the filter chip to that agent (for a pane, only when that agent's mail is in the list). If you select an agent that is not shown in the chips, that agent's recent mail is additionally fetched.
+Clicking a mail card opens the message drawer; clicking a sender name opens Reader for a local agent or a `REMOTE` pane for a peer agent on another machine (falling back to filtering Mail for that party when no pane can open). In the other direction they are linked: selecting a roster tile, pressing a mini-orrery node, or focusing a terminal pane switches the filter chip to that agent (for a pane, only when that agent's mail is in the list). If you select an agent that is not shown in the chips, that agent's recent mail is additionally fetched.
 To the right of the right rail's heading, it normally says `live · 5m`. If it says `project key not configured` there, the project key used to read the Mail DB has not been set ([Configuration](configuration.md)).
 
 The mail UI is display-only. There are no reply / send operations. The DB is opened in SQLite read-only mode, but other cockpit features include state-changing operations such as terminal input and spawn.
@@ -735,6 +735,7 @@ Settings also has these sections:
 
 - **Browser**: choose the browser for My Browser (Chrome, Brave, or Edge) and the ego lite profiles ([Computer use](computer-use.md#new-agent)).
 - **Protected folders**: check, add, and remove the folders that need reservations. Changes apply from the next tool call, without restarting agents ([File reservations](file-reservations.md)).
+- **Selected pane actions** under **Terminal**: for the selected pane (`<session> · <paneId>`), switches whether ORRERY claims the terminal grid size or follows the tmux pane (`FOLLOW · Claim terminal size` / `CLAIMED · Release to follow`), and opens the session in the external terminal (`GHOSTTY` on Mac, `WIN TERMINAL` on Windows). Without an interactive terminal ORRERY claims automatically, with one it follows, and a manual choice takes priority (buttons stay hidden when no pane is selected).
 - **Context rotation dry run** under **Orrery**: Off by default. For a managed child whose context use passes the threshold (80% by default, 70–95%), it shows a handoff snapshot. It only shows the snapshot; the child is not replaced ([details](DESIGN_context_rotation.md)).
 - **Connections**: write, as JSON, the effort levels each Local or OpenCode Go model accepts. Models that are not listed get no effort and show no slider.
 

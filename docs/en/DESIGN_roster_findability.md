@@ -2,7 +2,7 @@
 
 > Japanese is the source of truth: [日本語版](../DESIGN_roster_findability.md)
 
-> Status: discussion draft (design only; implementation decisions are not final)  
+> Status: implemented (`bridge/roster_descriptor.js` is integrated into `bridge/cockpit.html`)  
 > Scope: the left-pane roster in `bridge/cockpit.html`  
 > Investigated: 2026-08-06
 

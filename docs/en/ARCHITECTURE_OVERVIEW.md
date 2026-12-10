@@ -4,7 +4,7 @@
 
 [Previous: Troubleshooting](troubleshooting.md) · [Back to README](../../README.en.md) · [Next: Implementation architecture](ARCHITECTURE.md)
 
-This document summarizes how ORRERY handles tmux, Codex App, the network, local data, and portrait images. Route and internal implementation details are in [Implementation architecture](ARCHITECTURE.md), and the visual specification is in [Design language](../DESIGN.md) (Japanese).
+This document summarizes how ORRERY handles tmux, Codex App, the network, local data, and portrait images. Route and internal implementation details are in [Implementation architecture](ARCHITECTURE.md), and the visual specification is in [Design language](DESIGN.md).
 
 ORRERY is made of two screens: the cockpit, which operates terminals, and Telemetry, the dashboard and agent-graph screen. The cockpit can embed the Telemetry screen. Agents run in tmux, are visible from both screens, and talk through Mail.
 
@@ -49,7 +49,7 @@ A Codex App runtime has no tmux pane, so it cannot be operated from a cockpit te
 
 ## Network and offline conditions
 
-The terminal loads the bundled `xterm.js 5.5.0`, `addon-fit 0.10.0`, and `addon-web-links 0.11.0` from the backend. Fonts fall back locally when Google Fonts cannot be reached. Installation and updates require access to the distribution sources.
+The terminal loads the bundled `xterm.js 5.5.0`, `addon-fit 0.10.0`, `addon-web-links 0.11.0`, and self-hosted fonts (`/fonts.css`, `bridge/fonts/`) from the backend. Installation and updates require access to the distribution sources.
 
 The backend is localhost-only but has no authentication layer. Do not expose the `/api/*` proxy, terminal input, spawn, EXIT, mail bodies, or the local directory browser through a remote tunnel or a reverse proxy.
 
@@ -61,7 +61,7 @@ The backend is localhost-only but has no authentication layer. Do not expose the
 | pane history | recorder JSON | up to 2000 lines, up to 1000 lines for the attach snapshot |
 | root / project / DB settings | `~/.orrery/config.json` | kept after the app is deleted |
 | prompt draft / history | WebView / browser `localStorage` | up to 50 entries, until explicitly cleared |
-| font / layout / mini / NEW AGENT Advanced settings | `localStorage` | until explicitly reset / cleared |
+| font / layout / mini / NEW AGENT Advanced settings | `localStorage` and `~/.orrery/prefs.json` (synced via `/telemetry/prefs`) | until explicitly reset / cleared |
 | ORRERY Mail | external SQLite | ORRERY is read-only |
 
 Deleting the app bundle does not delete this data, the checkout, the venv, the backend process, orrery-telemetry, or tmux sessions. For the specific deletion scope, see [Data locations and uninstall](install.md#data-locations-and-uninstall).

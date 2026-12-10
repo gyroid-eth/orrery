@@ -40,7 +40,7 @@ private Unix socket ──► Bridge daemon ──► ORRERY Mail
         │                    ├─ snapshot              │
         │                    └─ delivery SQLite       ▼
         │                                      codex exec resume
-        └─ unavailable 時は private spool
+        └─ private spool when unavailable
 
 session-bound MCP proxy ──► inbox / message / ack / reservations
 dashboard provider      ◄── sanitized snapshot
@@ -161,11 +161,12 @@ Both launchd and supervised-background logs are in the following locations by de
 
 The `SessionStart` / `SubagentStart` hooks add context instructing the agent to first call `agentstack.bootstrap` with the current `session_id` and, when needed, `agent_id`. The first bootstrap pins an MCP process to one Bridge binding. Subsequent tool calls do not accept the project key, agent name, or owner token from the agent.
 
-The proxy exposes these ten tools:
+The proxy exposes these eleven tools:
 
 - `bootstrap`
 - `fetch_inbox`
 - `send_message`
+- `reply_message`
 - `acknowledge_message`
 - `reserve_files`
 - `renew_reservations`
@@ -233,7 +234,7 @@ The installer generates consistent values for `AGENTSTACK_CODEX_APP_SOCKET`, `AG
 - Owner tokens are isolated in a private identity store and are not exposed to agents or dashboard snapshots
 - Hook events and dashboard snapshots are validated with field allowlists
 - Cold wake sends only fixed instructions and bounded metadata; stdout / stderr diagnostics redact token patterns
-- Headless wake temporarily approves only the nine session-bound proxy tools above; it does not change shell, sandbox, other MCPs, or the global approval policy
+- Headless wake temporarily approves only the eleven session-bound proxy tools above; it does not change shell, sandbox, other MCPs, or the global approval policy
 
 `--skip-git-check` is not an option that generally permits untrusted directories. Limit it to a workspace already reviewed as non-Git, and normally start tasks inside trusted repositories.
 

@@ -16,7 +16,7 @@ A response uses the existing `input-ack` envelope and the original receipt and p
 2. Use the existing `targets` and `preview` operations. For a Steer review, send `mode: "steer"` with the usual choice, revision, and text to `prepare` and forward the Steer header. The response echoes `mode` on the prepared intent so the review can name the action and show the original text. Send approval and question selections through their dedicated paths.
 3. Forward the header for `commit`, `status`, and `cancel` on a Steer intent. The payloads keep their existing fields. Commit uses the stored mode, confirmation, and pane proof, and claims the effect once. A concurrent duplicate returns the current intent state. Poll that intent if an acknowledgment is delayed.
 
-The Telemetry relay can keep its existing validation for requests without Steer. Add `mode` only to the opted-in `prepare` request and optional `mode: "steer"` only to the opted-in intent responses. Allow and forward the Steer header only for these five operations. An unmodified mobile client sees its original capability and intent schemas. An older bridge capability reply lacks `steer`, so the relay and reader should leave the action unavailable.
+The Telemetry relay keeps its existing validation for requests without Steer, adds `mode` to opted-in `prepare` requests, and allows `mode: "steer"` on opted-in intent responses. It forwards the Steer header on `capability`, `prepare`, `commit`, `status`, and `cancel`, as well as on `/view/terminal/steer` and peer-relay paths. An unmodified mobile client sees its original capability and intent schemas. An older bridge capability reply lacks `steer`, so the relay and reader leave the action unavailable.
 
 ## Host dispatch
 
@@ -24,13 +24,13 @@ The bridge holds its write lock and the shared pane input lock through paste and
 
 | Editor | Host effect |
 | --- | --- |
-| Antigravity 1.5.21 in Queue | Paste and send one named `M-m` key. |
-| Antigravity 1.5.21 in Send Immediately | Paste and send `C-m`. |
+| Antigravity 1.5.21 / 1.5.22 in Queue | Paste and send one named `M-m` key. |
+| Antigravity 1.5.21 / 1.5.22 in Send Immediately | Paste and send `C-m`. |
 | Codex CLI 0.172.0 | Paste and send `C-m` from the active editor. Visible Plan, compacting, queue, and selection states are ineligible. |
 | dsh 0.2.1-rc.2 | Paste and send `C-m` from the active editor. |
 | Hermes 0.22.2 | Paste `/steer <text>` and send `C-m` from the active editor. |
 | Claude Code 2.1.334 | Paste plain text and send `C-m` for non-interrupting delivery at a tool boundary when available. Claude can defer the input. |
 
-The Antigravity source must verify the running editor's effective mode, default submit bindings, and empty queue. The bridge accepts a fresh host observation from the pane-local `@orrery-agy-steer-state` option in the form `v1:<editor-pid>:<queue|send-immediately>:defaults:0:<expiry-unix-ms>`. The expiry must be future and at most five seconds away. Only a host integration that observes those live facts may publish it. This phase implements and tests the consumer. The supplied native captures lack those facts and ordinary panes without a live producer safely refuse Antigravity Steer.
+For Antigravity, the live producer in `hooks/gemini_interactive.py` passes `queuedMessages` (`queue` → `M-m`, `send-immediately` → `C-m`) from `~/.gemini/antigravity-cli/settings.json` into the managed session and updates the pane-local `@orrery-agy-steer-state` option from statusLine observations newer than 5 seconds for the bridge to read. Checking pane-local options on the host requires tmux 3.8 or later. Publishing is withheld when `keybindings.json` exists, Vim editing mode is active, or settings are unreadable or ambiguous; it is revoked if the effective delivery mode or editor changes (relaunch required) and cleared on exit. Panes without a live producer safely refuse Antigravity Steer.
 
-`accepted` means the terminal editor consumed the draft. `refused` means the host declined to send the confirmation key. `unknown` means the bridge could not confirm the outcome. Terminal captures cannot eliminate a turn finishing between the final observation and native key handling. A positive same-turn delivery receipt would require a native turn-bound API or event. A transport timeout never changes the intent to ordinary send.
+`accepted` means the terminal editor consumed the draft. `refused` means the host declined to send the confirmation key. `unknown` means the bridge could not confirm the outcome (including mobile-path refusals after paste completes, unless an editable draft remains confirmed on the same pane, which returns `drafted`). Terminal captures cannot eliminate a turn finishing between the final observation and native key handling. A positive same-turn delivery receipt would require a native turn-bound API or event. A transport timeout never changes the intent to ordinary send.

@@ -9,7 +9,7 @@ NEW AGENT で画面操作を選びます。起動後は agent の詳細から利
 <a id="new-agent"></a>
 ## NEW AGENT で選ぶ
 
-macOS の dashboard の NEW AGENT では、Claude Code、Codex CLI、dsh、Hermes、Antigravity CLI で **Computer use** を選べます。同じ3段を Telemetry のスマホ画面と、Telemetry API 53 以降に接続した cockpit でも使えます。
+macOS および legacy モードの WSL2 の dashboard の NEW AGENT では、Claude Code、Codex CLI、dsh、Hermes、Antigravity CLI で **Computer use** を選べます。同じ3段を Telemetry のスマホ画面と cockpit でも使えます。
 
 | 選択 | ORRERY から渡す画面操作 |
 | --- | --- |
@@ -51,7 +51,7 @@ Claude を会話だけで再開するときも、`/api/jump` に同じ `tools` �
 
 PATH で見つからない場合は `AGENTSTACK_CUA_DRIVER` に実行ファイルの絶対パスを指定します。WSL では `/mnt/c/…/cua-driver.exe` のような WSL 側の絶対パスです。公開される定義は 0.55.0 の確認済みの定義に固定しています。実行時の版・入力・出力 schema のいずれかが違えば、呼び出しを拒否します。更新時は固定した定義と実際の `tools/list` を照合します。
 
-Cua Driver の MCP 定義が `~/.claude.json` の user scope か子の project に無いときは、View と Control を選べません。理由を画面に出し、定義を足す場所か `docs/computer-use.md` を示します。Off は定義が無くても、いまの権限のまま Restart できます。
+非 macOS・非 relay の Claude 子で Cua Driver の MCP 定義が `~/.claude.json` の user scope か子の project に無いときは、View と Control を選べません。理由を画面に出し、定義を足す場所か `docs/computer-use.md` を示します。Off は定義が無くても、いまの権限のまま Restart できます。
 
 WSL の中継は普通の stdio パイプを使います。動作には起動経路の WSL interop と、Windows ユーザーの対話ログオンが必要です。interop と distro の寿命は WSL の設定に従います。ログイン中の Windows Terminal、昇格なし、Limited から先に確認します。
 

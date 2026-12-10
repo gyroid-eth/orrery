@@ -164,10 +164,9 @@ Learn more: [Send one instruction to several agents](docs/en/manage-agents.md#se
 
 When an agent needs different permissions, a course correction, or a fresh restart, you can act without throwing away the session:
 
-- **Switch [Computer use](docs/en/computer-use.md) and [Browser access](docs/en/delegation.md#browser-and-computer-use-what-is-reachable-and-what-a-person-does) mid-conversation**: Start read-only while exploring, then grant screen access (**Off** / **View** / **Control**) or a browser (**My Browser**—your Chrome, Brave, or Edge chosen in Settings—or an isolated temporary browser) only when needed. ORRERY restarts the agent cleanly and keeps conversation history on harnesses that support resume.
-- **[Adjust reasoning effort on the fly](docs/en/usage.md#change-reasoning-effort-while-running)**: Dial reasoning effort up for a hard step or down for quick checks without stopping or restarting the running agent (supported on Claude Code, Codex, Gemini [Antigravity], and eligible `dsh` models on both desktop and phone).
+- **Switch [Computer use](docs/en/computer-use.md) and [Browser access](docs/en/delegation.md#browser-and-computer-use-what-is-reachable-and-what-a-person-does) mid-conversation**: Start read-only while exploring, then grant screen access (**Off** / **View** / **Control**) or a browser (**Off**, **Temporary Chrome**, **My Browser**—your Chrome, Brave, or Edge chosen in Settings—or **ego lite**) only when needed. ORRERY restarts the agent cleanly and keeps conversation history on harnesses that support resume.
+- **[Adjust reasoning effort on the fly](docs/en/usage.md#change-reasoning-effort-while-running)**: Dial reasoning effort up for a hard step or down for quick checks without stopping or restarting the running agent (supported on Claude Code, Codex, Gemini [Antigravity], and eligible `dsh` and `Hermes` models on both desktop and phone).
 - **[Mid-turn Steer](docs/en/steer.md)**: Redirect a working agent without waiting for its current turn to finish (Desktop & Mobile).
-- **[History replay & RESUME (Telemetry)](docs/en/view-telemetry.md)**: Replay multi-agent collaboration chronologically and resume exited agents with their prior context.
 - **[File reservations](docs/en/file-reservations.md)**: Prevent parallel agents from colliding on the same file edits (managed via `protected-roots.json` and Settings → Protected folders in **instance scope**).
 - **[Live machine load & browser cleanup across computers](docs/en/usage.md#machine-load)**: The ring in the top bar highlights the single most-used resource (CPU, Memory, or Disk/Temp) across all connected computers, turning amber at 50% and red at 80%. Click it to view each computer’s CPU, GPU (when available), and free Memory and Disk—with `Saturated` flagged when a machine is under pressure—plus a list tying each headless or automation browser to the agent that opened it (agent name, kind, age, and memory). Closeable browsers take two clicks on the close button to shut down, including browsers running on other paired computers.
 
@@ -245,7 +244,7 @@ curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/ge
 >
 > **Switching an existing `project scope` (legacy) installation to `instance scope`?** Normal updates preserve your existing scope. Follow [Switch from project scope to instance scope](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.en.md) (includes a self-contained runbook an agent can execute and resume).
 
-If you’re already signed in to the Claude Code or Codex CLI, you can start immediately. See the guides for [Gemini](docs/en/antigravity.md), [OpenCode Go, DeepSeek, and local LLMs](docs/en/native-setup.md), [phone access](docs/en/mobile.md), and [Obsidian](docs/en/obsidian.md), or the [installation guide](docs/en/install.md).
+If you’re already signed in to the Claude Code or Codex CLI, you can start immediately. See the guides for [Gemini](docs/en/antigravity.md), [OpenCode Go, DeepSeek, and local LLMs](docs/en/native-setup.md), [phone access](docs/en/mobile.md), and [Obsidian](docs/en/obsidian.md), or the [installation guide](docs/en/install.md). To let agents control the screen and work in a dedicated browser, continue with [Install Cua Driver and ego lite](docs/en/screen-and-browser-setup.md).
 
 ---
 

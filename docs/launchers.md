@@ -246,13 +246,13 @@ WSL2 で使えるのは legacy mode の管理された起動だけです。管�
 
 - Claude Code: 親なし、または `AGENTSTACK_CHILD_SANDBOX=off` の親付きの子。再開では使えないので、新しく起動します
 - Codex: `danger-full-access`。`read-only` と `workspace-write` は Windows interop を止めます
-- dsh: **dsh approvals** で **Full access**（`dsh_approval_mode: "danger-full-access"`）を選びます
+- dsh: Telemetry の dashboard（NEW AGENT）の **dsh approvals** で **Full access** を選ぶか、API で `dsh_approval_mode: "danger-full-access"` を渡します（Cockpit の NEW AGENT にはこの欄がありません）
 - Hermes: `AGENTSTACK_CHILD_SANDBOX=off` の親付きの子で、管理された local terminal を使います
 - Antigravity: 管理された対話起動で、端末の sandbox が off。親なしでは `AGENTSTACK_GEMINI_STANDALONE_SANDBOX=off` を明示し、子の sandbox も off にします
 
 Codex・dsh・Hermes・Antigravity の管理された再開では、保存した profile を確かめ直して使います。スマホは親なし・既定の承認で起動するので、WSL2 の Hermes と dsh で ego lite を使うときは PC の NEW AGENT か API から起動します。
 
-子は起動ごとの専用 directory で `ego-browser` を使います。ego lite にファイルやスクリーンショットの保存先を渡すときは、Linux の path を `wslpath -w` で Windows の path に変えます。`path` を省き、返った Windows の path を `wslpath -u` で戻してもかまいません。`/tmp/...` や `/mnt/c/...` をそのまま渡すと、`C:\tmp\...` や `C:\mnt\c\...` と読まれることがあります。
+子は起動ごとの専用 directory で `ego-browser` を使います。ego lite にファイルやスクリーンショットの保存先を渡すときは、Linux の path を `wslpath -w` で Windows の path に変えます。`path` を省き、返った Windows の path を `wslpath -u` で戻してもかまいません。`/tmp/...` や `/mnt/c/...` をそのまま渡すと、`C:\tmp\...` や `C:\mnt\c\...` と読まれることがあります。Windows では、CLI のバージョンや `nodejs` の出力が stderr に出ることがあります。
 
 ## Codex 固有の起動
 
@@ -273,7 +273,7 @@ Codex・dsh・Hermes・Antigravity の管理された再開では、保存した
 
 従来の経路で **Temporary Chrome** を選ぶと、ORRERY が認識する Chrome DevTools のツールが個別に承認されます。[子の sandbox と承認設定](telemetry-configuration.md#child-spawn)
 
-dashboard の Codex resume も installer が配る同じ `agentstack-codex-bootstrap` を必ず source し、reserved identity を再登録して fresh resume launch を作ってから `codex resume` を exec します。個人用 `~/.codex/bin` wrapper には依存せず、bootstrap / prepare が失敗すれば resume 自体を開始しません。
+dashboard の Codex resume も installer が配る同じ `agentstack-codex-bootstrap` を必ず source し、reserved identity を再登録して fresh resume launch を作ってから `codex resume` を exec します。個人用 `~/.codex/bin` wrapper には依存せず、bootstrap / prepare が失敗すれば resume 自体を開始しません。親なしの再開でも unretire を呼びます。
 
 Codex child の新規起動と dashboard からの resume は、ログインシェルが設定した PATH を使い、初期化後に子の runtime・project key・ORRERY Mail の URL を再設定します。別 install の設定を `~/.zshenv` から読み込む環境でも、子は起動元の ORRERY に接続します。
 
@@ -371,9 +371,9 @@ monitor の danger command 検知は既定では passive です。`AGENTSTACK_MO
 | トリガー | session log の作成、現在作業の要約、決定・変更・検証の保存を依頼されたとき |
 | 基本形 | `/log <theme> [project]` |
 | 必須前提 | theme。project が自明でなく、安全に推定できない場合だけ確認 |
-| 任意前提 | Obsidian mode には `AGENTSTACK_OBSIDIAN_APP` と vault 内を指す `AGENTSTACK_PROJECT_KEY` |
+| 任意前提 | Obsidian mode には `/log` の `SKILL.md` 指示が参照する `AGENTSTACK_OBSIDIAN_APP` と vault 内を指す `AGENTSTACK_PROJECT_KEY` |
 
-`/log` は `AGENTSTACK_OBSIDIAN_APP` と `AGENTSTACK_PROJECT_KEY` が揃い、project が vault 内にある場合だけ Obsidian mode を使います。既存の project `logs/` と daily note 規約があればそこへ接続し、規約が見つからなければ private な directory 構成を推測しません。
+`/log` は `SKILL.md` の手順に従い、`AGENTSTACK_OBSIDIAN_APP` と `AGENTSTACK_PROJECT_KEY` が揃い、project が vault 内にある場合だけ Obsidian mode を使います。既存の project `logs/` と daily note 規約があればそこへ接続し、規約が見つからなければ private な directory 構成を推測しません。
 
 それ以外は:
 
@@ -387,11 +387,11 @@ monitor の danger command 検知は既定では passive です。`AGENTSTACK_MO
 
 ### Hook と reservation enforcement
 
-Claude Code は `check-file-reservation.sh` の PreToolUse hook で `Edit` / `Write` を hard block します。Codex では managed `~/.codex/AGENTS.md` が reserve / renew / release discipline を指示します。ORRERY の Codex plugin の hook を `/hooks` で trust すると、`apply_patch` と shell の書き込みの前にも PreToolUse hook が予約を確かめます。registry は共通なので、Claude と Codex の reservation は相互に見えます。
+Claude Code は `check-file-reservation.sh` の PreToolUse hook で `Edit` / `Write` を hard block します。Codex では managed `~/.codex/AGENTS.md` が reserve / renew / release discipline を指示します。ORRERY の Codex plugin の hook を `/hooks` で trust すると、`apply_patch` と shell の書き込みの前にも PreToolUse hook が予約を確かめます。core や plugin を更新した後は、Codex の `/hooks` で更新された定義を確認・承認してから再起動してください（[管理された Codex CLI の shell 書き込み](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/hooks.md#管理された-codex-cli-の-shell-書き込み)）。registry は共通なので、Claude と Codex の reservation は相互に見えます。
 
 `Bash`・script・別 tool で書く場合は Claude の予約 hook による確認・自動解放が無いため、書き終えた直後に自分で解放します（bound proxy は `release_reservations`、raw/direct は `release_file_reservations`）。
 
-repository にある11件の hook / helper の発火タイミング、caller、block 条件、cleanup lifecycle は [Hooks と運用 helper](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/hooks.md)を参照してください。
+repository にある hook / helper の発火タイミング、caller、block 条件、cleanup lifecycle は [Hooks と運用 helper](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/hooks.md)を参照してください。
 
 ## 関連文書
 

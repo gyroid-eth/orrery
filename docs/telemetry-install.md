@@ -120,12 +120,12 @@ installer は完全な repository checkout または source archive から実行
 - `tmux`
 - `git`
 - `uv`（同梱の ORRERY Mail 用の Python 環境を作るために使います）
-- `lsof`（稼働中の dashboard がポートを所有しているか確認するときに使用）、`curl`、`xz`（Node の tarball を展開するときに使用）
-- Claude Code または Codex CLI。Codex CLI は最新版にしてください（`npm install -g @openai/codex@latest`）。古い版（0.153.4 で確認）では、ChatGPT アカウントで GPT-6 系のモデルが `model is not supported when using Codex with a ChatGPT account` で拒否されます（0.158.0 では通りました）。`agentstack-doctor` は 0.157 より古い版に note を出します
+- `lsof`（稼働中の dashboard がポートを所有しているか確認するときに使用。macOS は必須、Linux では `/proc` で代替できるため任意）、`curl`、`xz`（Node の tarball を展開するときに使用。Linux で Hermes を有効にするときのみ必須で、macOS では未検査）
+- Claude Code または Codex CLI。Codex CLI は最新版にしてください（`npm install -g @openai/codex@latest`）。古い版（0.153.4 で確認）では、ChatGPT アカウントで GPT-6 系のモデルが `model is not supported when using Codex with a ChatGPT account` で拒否されます（0.158.0 では通りました）。`agentstack-doctor` は 0.159.0 より古い版に note を出します
 
 任意:
 
-- `fswatch`: mail watcher。なければ 2 秒間隔の polling に fallback します（通知は届きます）。watcher 自体は installer が launchd / systemd の service として登録するので、agent をどこから起動しても通知が届きます
+- `fswatch`（macOS）/ `inotifywait`（Linux・WSL、`inotify-tools` パッケージ）: mail watcher。なければ 2 秒間隔の polling に fallback します（通知は届きます）。watcher 自体は installer が launchd / systemd の service として登録するので、agent をどこから起動しても通知が届きます
 - `fzf`: 引数なし launcher の directory picker。なければカレントディレクトリを使います
 - Ghostty: click-to-jump と window title。iTerm2、Terminal.app、`none` へ fallback。ただし既存ウィンドウの前面化は Ghostty のみで、iTerm2 と Terminal.app では jump のたびに新しいウィンドウが開きます
 - Obsidian: `/log` の vault / Daily Note 統合と、vault 内 Output item を開く link。`/log` の Obsidian モードは `AGENTSTACK_OBSIDIAN_APP` を設定して初めて有効になります（installer は設定しません）。未設定なら `/log` はローカルの `logs/` に書き、dashboard は generic project log を非リンク項目として表示します
@@ -155,7 +155,7 @@ installer は変更がある場合に、Claude の MCP 登録と settings、Code
 installer が置くもの:
 
 - `~/.agentstack/` に dashboard、launcher、hook、skill、同梱の ORRERY Mail、`env.sh`、`VERSION`、`install-state.json`
-- `~/.claude/skills/{delegate,log}` と `${CODEX_HOME:-~/.codex}/skills/{delegate,log}`（`~/.agentstack/skills/` への symlink）
+- `~/.claude/skills/{delegate,log}`、`${CODEX_HOME:-~/.codex}/skills/{delegate,log}`、`${AGENTSTACK_GEMINI_SKILLS_DIR:-~/.gemini/config/skills}/{delegate,log}`（`~/.agentstack/skills/` への symlink）
 - 既定の常駐構成は dashboard（port 8770）、ORRERY Mail の自動起動（新規の既定 `http://127.0.0.1:18765/mcp`）、Mail watcher です。対応する環境では launchd（macOS）または systemd user（Linux）に登録します。dashboard は登録できない場合、supervised background mode で動きます。既存 Mail を再利用する場合、実際の listener は既定の自動起動 job と異なることがあります。[Mail service の扱い](#orrery-mail-service-の扱い)
 
 `env.sh` は mode `0600` で、token は書き込みません。shell の dotfile は変更しません。
@@ -207,7 +207,7 @@ Windows では WSL2 の Ubuntu の中に入れます。Ubuntu の中は Linux �
    uv --version
    ```
    Hermes を入れる場合は `sudo apt install libatomic1` も実行します。
-   `fswatch` は任意です。無くても mail watcher は 2 秒間隔の polling で通知を届けます。
+   `inotifywait`（`inotify-tools` パッケージ）は任意です。無くても mail watcher は 2 秒間隔の polling で通知を届けます。
 4. **clone して installer を走らせる**（Ubuntu の中）。project は WSL 側のパス（`~/work/...`）にしてください。`/mnt/c` 配下は遅く、権限の扱いも違います。
    ```bash
    git clone https://github.com/gyroid-eth/orrery-telemetry.git
@@ -262,21 +262,31 @@ Windows では WSL2 の Ubuntu の中に入れます。Ubuntu の中は Linux �
 --project-key PATH      first install: required / re-install: existing env.sh
 --port PORT             default: existing env.sh, else 8770
 --label-prefix PREFIX   default: existing env.sh, else org.agentstack
---terminal MODE         auto | ghostty | iterm | terminal | none (default: existing env.sh, else auto)
+--terminal MODE         auto | ghostty | iterm | terminal | wt | none (default: existing env.sh, else auto)
 --reset-settings        前回の env.sh から設定を引き継がない（Upgrade 参照）
 --spawn-dirs PATHS      NEW AGENT の launch directory preset（`:` 区切り）
 --spawn-roots PATHS     directory typeahead が閲覧できる root（`:` 区切り）
 --child-sandbox MODE    親付きの子の sandbox（on | off、保存値がなければ off）
+--gemini-standalone-sandbox MODE  Dashboard 親なし Antigravity の sandbox（on | off | inherit、既定 inherit）
 --codex-approval MODE   従来の Codex child の `--ask-for-approval`（never | on-request | on-failure | untrusted、既定 never）
+--codex-child-overlay PATH  macOS / Linux の Codex child の `config.toml` に重ねる TOML fragment の絶対パス
 --codex-network MODE    Codex の workspace-write での network 許可の指定（on | off、既定 on）
+--codex-bin PATH        dashboard と子 launcher が使う Codex CLI 実行ファイルのパス
 --child-default-tools SPEC  子の既定の道具（例: 'mcp:cua-driver;dsh=' で dsh だけ既定なし）
 --codex-add-dirs PATHS  Codex child に追加で書込を許す root（`:` 区切り）
+--child-resume-retention-days DAYS  正常終了した Claude / Codex child の再開用 credential 保持日数（既定 30、0 で全削除）
+--no-wsl-anchor         WSL（従来 dashboard）の自動保持を無効化して env.sh に保存
+--wsl-anchor            WSL（従来 dashboard）の自動保持を有効に戻して env.sh に保存
+--with-mobile-push      スマホ通知の任意依存を準備（許可取得や配信は行わない）
+--scope-migration-preflight  scope 切替の受入判定 JSON を表示して install せずに終了
 --retire-legacy-mail    付録参照（以前の MCP Agent Mail を退役させる）
 --mail auto|update|keep 稼働中の ORRERY Mail をどうするか（既定 keep。--update-mail / --keep-mail はその別名）
 --update-mail           稼働中の ORRERY Mail をこの checkout の build に必ず差し替える（できなければ exit 1。docs/agentstack-mail-update.md）
 --keep-mail             稼働中の ORRERY Mail の build を差し替えない（既定。AGENTSTACK_MAIL_UPDATE=auto は安全なときだけ差し替える）
 --print-mail-plan       ORRERY Mail をどうするかを 1 行出して終わる（読むだけ）
+--print-mail-update-advice  稼働中 ORRERY Mail が古いときに影響・リスク・復旧を表示して終了（読むだけ）
 -y, --assume-yes        approval prompts only; validation errors remain fatal
+-h, --help              ヘルプを表示して終了
 ```
 
 `--project-key` は、明示した値がいつでも最優先です。次に環境変数 `AGENTSTACK_PROJECT_KEY` / `PROJECT_KEY`、最後に install 先の既存 `env.sh` を見ます。`--spawn-dirs` / `--spawn-roots` も同じ順序で解決し、再インストール時は前回の値を引き継ぎます（詳細は [configuration.md](telemetry-configuration.md) の「Spawn directory」）。`--bin-dir` は公開 option ではありません。permissions template の `__AGENTSTACK_BIN_DIR__` を展開するため、installer が内部で `agentstack-merge-settings --bin-dir "$INSTALL_DIR/bin"` を呼びます。
@@ -298,13 +308,15 @@ installer が置いた skill（`~/.agentstack/skills` と、そこを指す `~/.
 
 単純な文字列置換ではなく構造を読んで merge するのは、再インストールと uninstall でユーザー設定を巻き込まないためです。
 
-`skillsDirectories` は Claude Code の setting ではなく、installer は新しい値を追加しません。skill payload の正本は `~/.agentstack/skills/<name>` のままにし、Claude Code が標準で読む `~/.claude/skills/<name>` および Codex の `${CODEX_HOME:-$HOME/.codex}/skills/<name>` へ絶対 symlink を作ります。
+`skillsDirectories` は Claude Code の setting ではなく、installer は新しい値を追加しません。skill payload の正本は `~/.agentstack/skills/<name>` のままにし、Claude Code が標準で読む `~/.claude/skills/<name>`、Codex の `${CODEX_HOME:-$HOME/.codex}/skills/<name>`、Antigravity / Gemini の `${AGENTSTACK_GEMINI_SKILLS_DIR:-$HOME/.gemini/config/skills}/<name>` へ絶対 symlink を作ります。
 
 ```text
-~/.claude/skills/delegate -> ~/.agentstack/skills/delegate
-~/.claude/skills/log      -> ~/.agentstack/skills/log
-~/.codex/skills/delegate  -> ~/.agentstack/skills/delegate
-~/.codex/skills/log       -> ~/.agentstack/skills/log
+~/.claude/skills/delegate        -> ~/.agentstack/skills/delegate
+~/.claude/skills/log             -> ~/.agentstack/skills/log
+~/.codex/skills/delegate         -> ~/.agentstack/skills/delegate
+~/.codex/skills/log              -> ~/.agentstack/skills/log
+~/.gemini/config/skills/delegate -> ~/.agentstack/skills/delegate
+~/.gemini/config/skills/log      -> ~/.agentstack/skills/log
 ```
 
 同じ ORRERY Telemetry payload を指す symlink がすでにある場合は再利用し、manifest に所有登録します。この link は payload と一緒に無効になるため、uninstall では削除対象です。同名の file、directory、または別 target の symlink がある場合は warning を出して保持し、所有登録しません。uninstall は manifest の path と実際の symlink target を照合し、所有登録された、ORRERY Telemetry payload を指す symlink だけを削除します。利用者が file や directory に置き換えた path、または retarget した symlink は残します。

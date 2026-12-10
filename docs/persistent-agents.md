@@ -1,6 +1,6 @@
 # 常駐 agent の enrollment と起動
 
-> English version: [persistent-agents.en.md](en/persistent-agents.md)
+> English version: [en/persistent-agents.md](en/persistent-agents.md)
 
 [Launcher と identity](launchers.md) · [トラブルシューティング](telemetry-troubleshooting.md) · [README に戻る](../README.md)
 
@@ -34,8 +34,9 @@ agentstack-persistent run --profile /path/to/bot.json
 ```
 
 profile は明示的な fresh 分岐で通常の launch へ渡ります。登録、prepare、service 登録を
-自動で行いません。Channels の設定 source の検査と Mail alias の置換は従来の interactive
-と共用し、Channels を残したまま bound Mail と通常の予約 hook を使います。
+自動で行いません。Channels の設定 source の検査と Mail alias の検出は従来の interactive
+と共用しつつ、fresh では検出した alias があっても常に `orrery-mail` を加えたうえで置換します
+（legacy では検出が 0 件のときだけ `orrery-mail` を補います）。Channels を残したまま bound Mail と通常の予約 hook を使います。
 待機中の Mail は既存の fresh watcher が同じ tmux の入力面へ届けます。
 
 起動元の環境と profile に鍵の値を入れず、Channels の既存 state の読取を使います。
@@ -100,7 +101,7 @@ TUI／backend を起動中から観測し、通常終了でも子の終了を確
 `logs/telegram-status.json` の `telegram-ready` は poller の準備であり、Mail や返信の成功を保証しません。
 409・credential-unavailable・allowlist-empty は失敗として扱い、新旧の同 token を並走させません。
 
-`credential-unavailable` の詳細は、同じ Hermes HOME の `logs/telegram-credential-diagnostic.json`（0600）に残ります。固定理由は `configuration-invalid`（設定の読取・形）、`reference-invalid`（参照の形）、`unsupported-store`、`security-nonzero`（整数の returncode のみ追加）、`security-timeout`、`security-unavailable`、`empty-or-invalid-value`、Secret Service の `secret-service-timeout` / `secret-service-unavailable` です。設定・参照・token の値や helper の stdout/stderr・全環境は記録しません。これは最後の失敗なので、`pid`・`updated_at` を現在の status と照合してください。HOME や Keychain の設定をこの診断だけで変更せず、理由に対応する確認を行います。
+`credential-unavailable` の詳細は、同じ Hermes HOME の `logs/telegram-credential-diagnostic.json`（0600）に残ります。固定理由は `configuration-invalid`（設定の読取・形）、`reference-invalid`（参照の形）、`unsupported-store`、`security-nonzero`（整数の returncode のみ追加）、`security-timeout`、`security-unavailable`、`empty-or-invalid-value`、Secret Service の `secret-service-item-missing`（項目なし） / `secret-service-timeout` / `secret-service-unavailable` です。設定・参照・token の値や helper の stdout/stderr・全環境は記録しません。これは最後の失敗なので、`pid`・`updated_at` を現在の status と照合してください。HOME や Keychain の設定をこの診断だけで変更せず、理由に対応する確認を行います。
 
 既知の制限: 既存 plugin の並行 flush と、長文返信の途中失敗による部分返信は今回直していません。
 launcher が観測した子の残存は終了判定を拒否します。close 用 snapshot で把握した子の PID／出生も保存し、後で別 group／session に移っても生存中は close を拒否します。snapshot 後に初めて生じた未記録の離脱子は、この記録だけでは捕捉できません。
@@ -415,7 +416,7 @@ bridge は wrapper が渡す owner-private Unix socket を listen し、次の�
 
 1. Wake 通知を受け、`fetch_inbox` で通知の message ID に一致する本文を取得する。
 2. 本文を bot または外部サービスに引き渡す。
-3. `send_message` で元の送り手に返信する。元の `thread_id` を指定し、値が空なら元の message ID の文字列を使う。bound proxy の返信には `send_message` を使い、`reply_message` は catalog に含まれない。
+3. `send_message`（または `reply_message`）で元の送り手に返信する。`send_message` を使う場合は元の `thread_id` を指定し、値が空なら元の message ID の文字列を使う。
 4. 返信を確認してから、元の message ID を指定して `acknowledge_message` を呼ぶ。
 5. Wake socket に同じ message ID の `replied` を返す。
 
