@@ -7,7 +7,7 @@
 
 const SLOT=176,ROW=186,TREE_GAP=60,MARGIN=40;
 const MIN_HEIGHT=700,PACK_WIDTH=1500;
-const LONE_SLOT=134,LONE_ROW=112,LONE_SCALE=.82,LONE_COLUMNS=8;
+const LONE_SLOT=140,LONE_ROW=112,LONE_SCALE=.82,LONE_COLUMNS=8;
 const TOP=64;
 // Space a node takes above and below its centre, ring and caption included.
 const ABOVE=36,BELOW=80;
