@@ -71,10 +71,8 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない�
 
 ## 機能の詳細
 
-### 1. 複数モデルでチームを組み、一斉送信する
-
 <details>
-<summary>役割分担・自律連携・一斉送信（Visible / Hidden）・利用枠・ファイル予約・活用例を開く</summary>
+<summary><strong>1. 複数モデルでチームを組み、一斉送信する</strong></summary>
 
 設計と統合は **Claude Code**、実装とテストは **Codex**、画面確認は **Gemini**、調査や反復作業は **OpenCode Go**・**DeepSeek**・**Local LLM**——普段の CLI の設定や会話の形を変えずに `tmux` の上へそのまま載せ、同じ画面・同じ操作（起動・選択・一斉送信・承認・終了）で組み合わせて動かせます。
 
@@ -97,10 +95,8 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない�
 
 </details>
 
-### 2. 複数のコンピューターを 1 画面で操作・連携する
-
 <details>
-<summary>ペアリング・REMOTE タブ・Peer Mail・負荷とブラウザー終了・活用例を開く</summary>
+<summary><strong>2. 複数のコンピューターを 1 画面で操作・連携する</strong></summary>
 
 Mac・Windows・Linux のように[コンピューターをペアリング](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md)すると（Mac 2 台・Windows 1 台の 3 台構成・全 6 方向で実機確認済み）、それぞれのコンピューターで動く各プロバイダーのエージェントが、左の **Agents** 一覧・右の **Mini Graph**・全画面 **Planetarium** に、コンピューターごとの色と**星雲**でまとまって並びます。ペアリングしていれば自動で表示され、単機運用のときは従来の単機画面のまま使えます。
 
@@ -120,10 +116,8 @@ Mac・Windows・Linux のように[コンピューターをペアリング](http
 
 </details>
 
-### 3. 見張らずにチーム全体を把握する
-
 <details>
-<summary>need you・Mini Graph の 3 ビュー・Planetarium・まとめ操作・RESUME の詳細を開く</summary>
+<summary><strong>3. 見張らずにチーム全体を把握する</strong></summary>
 
 十数体を並行稼働させても、ターミナルを順番に覗きに回る必要はありません。
 
@@ -143,10 +137,8 @@ Mac・Windows・Linux のように[コンピューターをペアリング](http
 
 </details>
 
-### 4. Reader で読み、途中から割り込む
-
 <details>
-<summary>チャット UI（Reader）・Obsidian 連携・生ターミナル同時表示・Steer の詳細を開く</summary>
+<summary><strong>4. Reader で読み、途中から割り込む</strong></summary>
 
 - **ChatGPT のようなチャット UI（Reader）**: ターミナルに流れる発言・ツール呼び出し・長いコマンド出力から「発言・操作・結果」を取り出し、長い出力を折りたたんで読みやすく整えます。Markdown の表や差分、エージェントが触ったファイルや画像も、チップを押すだけでその場でプレビューできます（別のコンピューターのエージェントも `REMOTE` タブの Reader で同様に読めます）。
 - **[Obsidian 連携](docs/obsidian.md)＋生ターミナル同時表示**: `[[wikilink]]` やコールアウトなど Obsidian の記法にも対応し、リンクをクリックして別ノートへジャンプできるため、エージェントが書いたメモや Vault の文書を読む **Obsidian ビューアー**としてもそのまま使えます。ローカルのエージェントは **Reader と生ターミナルを横に同時表示**でき、必要になった瞬間そのまま生ターミナルを直接操作できます。
@@ -160,10 +152,8 @@ Mac・Windows・Linux のように[コンピューターをペアリング](http
 
 </details>
 
-### 5. 画面操作・ブラウザー・effort 切替
-
 <details>
-<summary>Computer use・3 種のブラウザー・reasoning effort 途中変更の詳細を開く</summary>
+<summary><strong>5. 画面操作・ブラウザー・effort 切替</strong></summary>
 
 Claude Code・Codex・dsh・Hermes・Antigravity のどれを使っていても、Mac でも Windows でも、会話の途中から画面操作・ブラウザー権限・reasoning effort を同じ操作で切り替えられます。調査やコード読解は権限 `Off` のまま進め、UI 確認や操作が必要な場面だけ `View` / `Control` やブラウザーを渡して終わったら戻せます。
 
@@ -177,10 +167,8 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれを使っていても�
 
 </details>
 
-### 6. スマホから見守り、応答・Steer する
-
 <details>
-<summary>スマホ・タブレットからの監視・承認・Tailscale 接続の詳細を開く</summary>
+<summary><strong>6. スマホから見守り、応答・Steer する</strong></summary>
 
 外出先やソファからでも、スマホ・タブレットのブラウザーでデスク上のエージェントたちを見守り、動かしたままにできます。
 
