@@ -283,7 +283,7 @@ def queued_prompt(editor, above, tail):
         hint = ' (alt+m to send immediately)'
         if rows and BORDER.fullmatch(rows[-1]):
             rows.pop()
-        if (len(rows) > 1 and re.fullmatch(r'[\u2800-\u28ff]\s+(?:Working|Loading|Generating)(?:…|\.\.\.)', rows[-2])
+        if (len(rows) > 1 and AGY_SPINNER.fullmatch(rows[-2])
                 and rows[-1].startswith('▸ ') and rows[-1].endswith(hint)
                 and any(row.startswith(CLAUDE_QUEUE_HINT) for row in tail[1:])):
             text = rows[-1][2:-len(hint)]

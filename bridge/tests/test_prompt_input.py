@@ -2046,6 +2046,15 @@ def test_native_queue_proves_only_the_visible_tail(editor, rows, tail):
         assert submission.queued_prompt(editor, ['⚡ Steer · delivered next', '↳ Another', *rows], tail) is None
 
 
+@pytest.mark.parametrize('spinner', AGY_1528_SPINNERS)
+def test_agy_native_queue_follows_every_spinner_label(spinner):
+    rows = [spinner, '▸ Check this (alt+m to send immediately)', '─' * 64]
+    tail = ['─' * 64, 'Press up to edit queued messages          Gemini 3.1 Pro · low']
+    assert submission.queued_prompt('agy', rows, tail) == 'Check this'
+    assert submission.queued_prompt('agy', ['Noted (an earlier reply)...', *rows[1:]], tail) is None
+    assert submission.queued_prompt('agy', ['  ' + spinner, *rows[1:]], tail) == 'Check this'
+
+
 @pytest.mark.parametrize('continuation', [
     '    ↳ Next line',
     '    shift+← edit last queued message',
