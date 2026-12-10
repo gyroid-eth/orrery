@@ -71,10 +71,8 @@ Click any image to open it full size.
 
 ## Feature details
 
-### 1. Mix models into one team and broadcast
-
 <details>
-<summary>Open details: provider roles, autonomous delegation, broadcast (Visible / Hidden), quota, file reservations &amp; examples</summary>
+<summary><strong>1. Mix models into one team and broadcast</strong></summary>
 
 Let **Claude Code** lead design and synthesis, **Codex** implement and test, **Gemini** inspect UI changes, and **OpenCode Go**, **DeepSeek**, or a **local LLM** handle research and repetitive work—keeping your existing CLI logins and settings intact inside `tmux`, with one unified interface for launching, selecting, broadcasting, approving, and stopping agents.
 
@@ -97,10 +95,8 @@ Learn more: [Send one instruction to several agents](docs/en/manage-agents.md#se
 
 </details>
 
-### 2. Control and link multiple machines from one screen
-
 <details>
-<summary>Open details: pairing, REMOTE tabs, Peer Mail, machine load &amp; browser cleanup, examples</summary>
+<summary><strong>2. Control and link multiple machines from one screen</strong></summary>
 
 Once you [pair your machines](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.en.md) across Mac, Windows, or Linux (tested live across two Macs and one Windows PC in all six directions), agents from every provider on each paired machine appear together in the left **Agents** list, the **Mini Graph**, and full-screen **Planetarium**, grouped by machine color and soft **nebulae**. Multi-machine view turns on automatically when paired, and stays out of the way on single-machine setups.
 
@@ -120,10 +116,8 @@ Learn more: [Machine pairing & Peer Mail reference (Telemetry)](https://github.c
 
 </details>
 
-### 3. Monitor the whole team without babysitting panes
-
 <details>
-<summary>Open details: need you, Mini Graph views, Planetarium, bulk Select/Exit &amp; RESUME</summary>
+<summary><strong>3. Monitor the whole team without babysitting panes</strong></summary>
 
 Run a dozen agents in parallel without cycling through terminal panes one by one.
 
@@ -143,10 +137,8 @@ Learn more: [Read incoming ORRERY Mail](docs/en/read-mail.md) · [See agent deta
 
 </details>
 
-### 4. Read in Reader and redirect mid-turn (Steer)
-
 <details>
-<summary>Open details: ChatGPT-style Reader, Obsidian viewer, side-by-side terminal &amp; mid-turn Steer</summary>
+<summary><strong>4. Read in Reader and redirect mid-turn (Steer)</strong></summary>
 
 - **ChatGPT-style chat UI (Reader)**: Distills verbose terminal logs into collapsible tool calls, formatted Markdown tables, and diffs—plus clickable file and image chips that preview artifacts right beside the conversation (both locally and for remote agents in `REMOTE` tabs).
 - **[Obsidian viewer](docs/en/obsidian.md) + live terminal side by side**: Renders Obsidian syntax such as `[[wikilink]]` and callouts and lets you click links to jump straight to linked notes. For local agents, you can keep **Reader and the live terminal open side by side** and type directly into the raw terminal whenever you want hands-on control.
@@ -160,10 +152,8 @@ Learn more: [Follow the work and open referenced files in Reader](docs/en/read-a
 
 </details>
 
-### 5. Switch screen, browser & reasoning effort mid-turn
-
 <details>
-<summary>Open details: Computer use, 3 browser modes, live reasoning effort &amp; Mac/Windows setup</summary>
+<summary><strong>5. Switch screen, browser & reasoning effort mid-turn</strong></summary>
 
 Whether an agent runs on Claude Code, Codex, dsh, Hermes, or Antigravity—on macOS or Windows—you can adjust screen access, browser mode, and reasoning effort mid-conversation from the same controls. Start with permissions `Off` while inspecting code and planning, then enable `View` / `Control` or a browser only when needed and turn it back off afterward.
 
@@ -177,10 +167,8 @@ Learn more: [Screen and browser setup](docs/en/screen-and-browser-setup.md) · [
 
 </details>
 
-### 6. Steer your team from your phone or tablet
-
 <details>
-<summary>Open details: mobile graph, notifications, mid-turn Steer &amp; Tailscale privacy</summary>
+<summary><strong>6. Steer your team from your phone or tablet</strong></summary>
 
 Keep your agents moving while you are away from your desk using any mobile or tablet browser.
 
