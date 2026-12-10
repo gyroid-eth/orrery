@@ -44,7 +44,7 @@ ORRERY を入れたあとに、**Cua Driver** と **ego lite** を用意して�
 | My Browser に使うブラウザー | Windows のふだんのブラウザー（Chrome・Brave・Edge） |
 | Temporary Chrome に使う Chrome | WSL の中（Linux 版の Chrome か Chromium） |
 
-ORRERY と agent は WSL の中で動き、Windows の Cua Driver・ego lite・My Browser で使うブラウザーを WSL から呼び出します。Temporary Chrome を使う場合は、NEW AGENT の Browser に出る案内または [WSL の Temporary Chrome の入れ方](delegation.md#dshhermes-の既定ブラウザ) に従って WSL の中に入れます。
+ORRERY と agent は WSL の中で動き、Windows の Cua Driver・ego lite・My Browser で使うブラウザーを WSL から呼び出します。Temporary Chrome を使う場合は、NEW AGENT の Browser に出る案内または [WSL の Temporary Chrome の入れ方](delegation.md#dshhermes-の既定ブラウザー) に従って WSL の中に入れます。
 
 ### 1. Cua Driver を Windows 側に入れて daemon を動かす
 
@@ -85,6 +85,6 @@ WSL2 の各 harness で ego lite を使うときの条件は [WSL2 の子で ego
 ## 関連ガイド
 
 - [Computer use](computer-use.md) — 権限の切り替え、署名確認、通信設定の詳細
-- [ブラウザと computer use: 何が届くか、人がやること](delegation.md#ブラウザと-computer-use-何が届くか人がやること) — 5 harness × Mac / Windows の一覧
+- [ブラウザーと computer use: 何が届くか、人がやること](delegation.md#ブラウザーと-computer-use-何が届くか人がやること) — 5 harness × Mac / Windows の一覧
 - [WSL2 の子で ego lite を使う](launchers.md#wsl2-の子で-ego-lite-を使う) — WSL2 の sandbox 条件とパス変換
 - [OpenCode Go・DeepSeek・Local LLM を設定する](native-setup.md) — 中継接続時の既定値と `dsh` / `Hermes` の準備

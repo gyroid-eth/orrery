@@ -2,7 +2,7 @@ Community-maintained / experimental. Verified environment: Windows 11 build 2620
 
 # native Windows での実験的なDashboard起動
 
-この開発用helperはcheckoutからMailとDashboardを起動し、応答を確認してブラウザを開きます。
+この開発用helperはcheckoutからMailとDashboardを起動し、応答を確認してブラウザーを開きます。
 標準installerではありません。
 オーナーがWindowsの主経路としているのはWSL2で、native Windowsは引き続き未対応です。
 方針は[Issue #3](https://github.com/gyroid-eth/orrery-telemetry/issues/3)を参照してください。
@@ -23,7 +23,7 @@ tmuxがなければ警告を表示し、Mailを参照する表示だけを利用
 既定のstate directoryは`%LOCALAPPDATA%\orrery-telemetry\local`、Mail portは18765、Dashboard portは8770です。
 stateは再起動後も残ります。
 既存環境では、その`storage.sqlite3`を含む実際の`-StateDirectory`と、`-MailPort`、`-DashboardPort`を指定します。
-`-PythonCommand`で開発用interpreterを選択でき、`-NoBrowser`でブラウザの自動起動を抑止できます。
+`-PythonCommand`で開発用interpreterを選択でき、`-NoBrowser`でブラウザーの自動起動を抑止できます。
 
 helperはMailのhealth応答からDBを照合し、既存Dashboardのprocess環境から同じDB、project、Mail URLを使っていることを確認します。
 version、agents、graph APIにもアクセスします。
@@ -39,7 +39,7 @@ logはstate directoryに保存します。
 childが途中で終了した場合も、同じ実行が起動した残りのchildを終了します。
 自動再起動やWindowsログイン時の常駐化は行いません。
 
-確認対象はブラウザでのDashboard閲覧です。
+確認対象はブラウザーでのDashboard閲覧です。
 NEW AGENT、terminal jump、child委任、resume、mail watcher、hook、Codex Desktop Bridgeのnative動作確認は含みません。
 Codex agentの起動は別launcherの担当です。
 長いWindows Mail archive pathには、マージ済みの[PR #7](https://github.com/gyroid-eth/orrery-telemetry/pull/7)のstorage修正を利用します。

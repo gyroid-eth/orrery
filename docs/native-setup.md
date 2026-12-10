@@ -93,9 +93,9 @@ dshだけなら`--enable-hermes`を、Hermesだけなら`--enable-dsh`と`--dsh-
 
 ### DeepSeekを使う場合
 
-1. ブラウザで[DeepSeekのAPI管理画面](https://platform.deepseek.com/api_keys)を開き、本人のアカウントでログインします。[公式API案内](https://api-docs.deepseek.com/)にもこの発行先へのリンクがあります。
+1. ブラウザーで[DeepSeekのAPI管理画面](https://platform.deepseek.com/api_keys)を開き、本人のアカウントでログインします。[公式API案内](https://api-docs.deepseek.com/)にもこの発行先へのリンクがあります。
 2. API keysの画面で新しいAPIキーを作ります。すでにキーチェーンなどに自分のキーを保存してあるなら、新しく発行せず、その項目を使えます。
-3. [API利用残高](https://platform.deepseek.com/balance)を確認します。APIの料金と利用可能なmodelは[公式料金表](https://api-docs.deepseek.com/quick_start/pricing)で確認してください。ブラウザのチャットへログインしただけでは、ORRERYのAPI設定は済みません。
+3. [API利用残高](https://platform.deepseek.com/balance)を確認します。APIの料金と利用可能なmodelは[公式料金表](https://api-docs.deepseek.com/quick_start/pricing)で確認してください。ブラウザーのチャットへログインしただけでは、ORRERYのAPI設定は済みません。
 4. コピーしたキーは次のOS保存画面に入力します。agentとの会話、Telegram、設定JSON、コマンドの引数には貼りません。
 
 公式のAPIと画面名は変更されることがあります。2026-10-22に確認した標準例のmodel IDは`deepseek-flash`です。別modelを使う場合は、接続先が受け付ける正式IDを確認して設定します。
@@ -205,7 +205,7 @@ agentが合わせるのは、manifestからdsh/Hermesの設定を指す2箇所�
 ./scripts/install.sh --keep-mail --managed-spawn-config /absolute/path/to/private/manifest.json
 ```
 
-キーの保存先とアプリの場所を確認し、設定ファイルの検査が通ったら、上のinstallを実行します。`Install complete`を確認した後、ブラウザを再読み込みして次へ進みます。この検査（静的validate）はAPIキーを使った接続試験ではありません。
+キーの保存先とアプリの場所を確認し、設定ファイルの検査が通ったら、上のinstallを実行します。`Install complete`を確認した後、ブラウザーを再読み込みして次へ進みます。この検査（静的validate）はAPIキーを使った接続試験ではありません。
 
 ## 6. NEW AGENTから1体だけ試す
 
@@ -226,6 +226,6 @@ agentが合わせるのは、manifestからdsh/Hermesの設定を指す2箇所�
 | `credential_keyring_locked` | 項目はあるが鍵束が閉じている。鍵束をunlockしてから起動し直す |
 | `credential_unavailable` / `credential_timeout` | service/account、鍵束のunlock、同じD-Bus sessionへ接続できるか。キーの値は表示しない |
 | 認証エラー | 接続先とキーの組合せ、API利用残高。LocalキーとDeepSeekキーを混同していないか |
-| キーを保存したのに使えない | 保存先の名前と設定が同じか、ブラウザを再読込したか。保存成功と接続成功は別 |
+| キーを保存したのに使えない | 保存先の名前と設定が同じか、ブラウザーを再読込したか。保存成功と接続成功は別 |
 
 任意のAPIを追加する共通ログイン機能ではありません。新しい接続先をこの表にない組合せで使う場合は、先に対応を確認してください。

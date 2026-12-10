@@ -17,7 +17,7 @@ macOS および legacy モードの WSL2 の dashboard の NEW AGENT では、Cl
 | View | アプリ・窓の一覧と画面状態の読み取り |
 | Control | View に加え、クリック・入力などの操作 |
 
-cockpit とスマホの NEW AGENT では、**Browser** から、利用できる Off・Temporary Chrome・My Browser・ego lite を別に選びます。Temporary Chrome は一時プロファイル、My Browser は **Settings → Browser** で選んだ普段のブラウザー（Chrome・Brave・Edge）を使います。ego lite は、ログインしない公開用 profile か、ログイン用 profile を選んで使います。profile は **Settings → Browser** の **ego lite profiles** で登録します。ego lite は、macOS では ego lite の CLI を入れます。WSL2 では Windows 側に ego lite を入れ、WSL interop を有効にします（[WSL2 の子で ego lite を使う](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/launchers.md#wsl2-の子で-ego-lite-を使う)）。使えないときは NEW AGENT に理由が 1 行出ます。ブラウザー側で接続許可を求められたら、人がブラウザー上で応答します。[ブラウザの準備と許可](delegation.md#ブラウザと-computer-use-何が届くか人がやること)
+cockpit とスマホの NEW AGENT では、**Browser** から、利用できる Off・Temporary Chrome・My Browser・ego lite を別に選びます。Temporary Chrome は一時プロファイル、My Browser は **Settings → Browser** で選んだ普段のブラウザー（Chrome・Brave・Edge）を使います。ego lite は、ログインしない公開用 profile か、ログイン用 profile を選んで使います。profile は **Settings → Browser** の **ego lite profiles** で登録します。ego lite は、macOS では ego lite の CLI を入れます。WSL2 では Windows 側に ego lite を入れ、WSL interop を有効にします（[WSL2 の子で ego lite を使う](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/launchers.md#wsl2-の子で-ego-lite-を使う)）。使えないときは NEW AGENT に理由が 1 行出ます。ブラウザー側で接続許可を求められたら、人がブラウザー上で応答します。[ブラウザーの準備と許可](delegation.md#ブラウザーと-computer-use-何が届くか人がやること)
 
 macOS では親の欄を空にして Antigravity を起動できます。この起動でも Computer use と、対応画面での Browser を選べます。Git が必要なのは Isolation を選ぶ場合です。Antigravity の画面の道具は、選択した段に応じて、そのセッションだけ個別に許可されます。既存の Ask・Deny が優先されます。有効なグローバル Chrome MCP があると Browser の選択肢は表示されません。[Antigravity の導入と起動](antigravity.md#dashboard-new-agent)
 
@@ -88,7 +88,7 @@ cockpit の agent の詳細やスマホの Reader に Computer use と Browser u
 
 ORRERY の agent の詳細と、権限を変えるときの確認画面では、起動時に記録したブラウザー（ego lite を含む）が選ばれた状態で出ます。押せるのは Telemetry が許す選択肢だけで、選べない選択肢は mouse を乗せると理由が出ます。ブラウザーだけを変えるときは、確認画面に今のブラウザーの設定（`Current browser setting is …`）も出ます。
 
-起動記録のない legacy の稼働中の Claude Code／Codex CLI では、Telemetry API 52 以降がプロセスの起動引数と子孫プロセスからローカル Cua Driver、Codex の Chrome DevTools、Claude の明示的な Chrome フラグを確認します。プロセスや引数を読めない場合、relay のモードや Claude のフラグを確認できない場合は `Unknown` と理由が表示されます。この表示の対象は画面とブラウザの道具の選択・観測値です。Chrome の接続や OS の許可はそれぞれの画面で確認します。
+起動記録のない legacy の稼働中の Claude Code／Codex CLI では、Telemetry API 52 以降がプロセスの起動引数と子孫プロセスからローカル Cua Driver、Codex の Chrome DevTools、Claude の明示的な Chrome フラグを確認します。プロセスや引数を読めない場合、relay のモードや Claude のフラグを確認できない場合は `Unknown` と理由が表示されます。この表示の対象は画面とブラウザーの道具の選択・観測値です。Chrome の接続や OS の許可はそれぞれの画面で確認します。
 
 ## 起動中に権限を変える
 
