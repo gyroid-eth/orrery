@@ -120,3 +120,35 @@ def test_remote_alternate_and_live_modes_hide_the_bar_without_blocking_tui_mouse
         {'type': 'input', 'paneId': '%901', 'data': '\x1b[<64;1;1M'}]
     js(f"writeHistory(p,'\\x1b[?{mode}l\\x1b[?1003l')")
     assert js('view().width') >= 12
+
+
+def test_narrow_claimed_viewport_preserves_fit_and_wheel(history_browser):
+    js = history_browser
+    js("""
+      const style=document.createElement('style');
+      style.textContent=`
+        .termhost{width:125px}
+        .termhost[data-session="OtherFixture"] .xterm-viewport{left:0;width:auto}
+      `;
+      document.head.append(style);
+    """)
+    start(js)
+    js("writeHistory(other,Array.from({length:180},(_,i)=>'HISTORY '+i+'\\r\\n').join(''))")
+
+    def measure(pane_id, narrow):
+        js(f"setActive('{pane_id}');settle()")
+        read = """(() => {
+          const {host,term}=panes.get(activeId), rect=host.getBoundingClientRect();
+          const viewport=host.querySelector('.xterm-viewport');
+          return {width:rect.width, viewport:viewport.offsetWidth, cols:term.cols,
+            rows:term.rows, scroll:term.buffer.active.viewportY, x:rect.left+30, y:rect.top+25};
+        })()"""
+        assert wait(js, f"(()=>{{const s={read};return s.width===125&&s.cols<20&&s.scroll>0}})()")
+        assert (js(read)["viewport"] == 15) is narrow
+        before = js(read)
+        js.client.call("Input.dispatchMouseEvent", type="mouseWheel", x=before["x"], y=before["y"],
+                       deltaX=0, deltaY=-120)
+        assert wait(js, f"({read}).scroll<{before['scroll']}")
+        return before["cols"], before["rows"], before["scroll"] - js(read)["scroll"]
+
+    assert measure("%901", narrow=True) == measure("%902", narrow=False)
