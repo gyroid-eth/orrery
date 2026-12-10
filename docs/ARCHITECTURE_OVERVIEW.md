@@ -70,9 +70,9 @@ app bundle の削除はこれらの data、checkout、venv、backend process、o
 
 portrait は通常（`assets/portraits_64/`）、高解像度（`assets/portraits/`）、pixel style（`assets/portraits_px/`。mini-orrery と Planetarium）の3 directory から読み、見つからない場合は initials SVG を返します。
 
-source asset の URL、SHA-1、revision、作者、license は `assets/portraits_src/manifest.json` に記録し、credit は [CREDITS.md](../CREDITS.md) にまとめています。CREDITS.md は `scripts/build_portraits.py` が manifest から生成します。両方に掲載されていない portrait は配布承認済み asset とみなしません。`assets/portraits/`・`assets/portraits_64/` の肖像画像は PolyForm Perimeter License の対象外で、各画像のライセンスは CREDITS.md に従います。
+source asset の URL、SHA-1、revision、作者、license は `assets/portraits_src/manifest.json` に記録し、credit は [CREDITS.md](../CREDITS.md) にまとめています。CREDITS.md は `scripts/build_portraits.py` が manifest から生成します。両方に掲載されていない portrait は配布承認済み asset とみなしません。`assets/portraits/`・`assets/portraits_64/` の肖像画像は Apache License 2.0 with the Commons Clause License Condition v1.0 の対象外で、各画像のライセンスは CREDITS.md に従います。
 
-`assets/portraits_px/` のドット絵 50枚は、作者 gyroid が ChatGPT（OpenAI の画像生成）で文章の指示だけから生成したものです。写真は入力に使っていません。repository と同じ条件（PolyForm Perimeter License 1.0.1）で配布します。
+`assets/portraits_px/` のドット絵 50枚は、作者 gyroid が ChatGPT（OpenAI の画像生成）で文章の指示だけから生成したものです。写真は入力に使っていません。repository と同じ条件（Apache License 2.0 with the Commons Clause License Condition v1.0）で配布します。
 
 自分用の portrait を使う場合は repository 外の directory を設定し、source tree に個人画像を混ぜないでください。
 

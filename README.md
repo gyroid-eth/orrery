@@ -281,17 +281,19 @@ ORRERY は 2 つの repository で構成されています。この repository �
 
 ## ライセンス
 
-この repository は **PolyForm Perimeter License 1.0.1** です（肖像画像を除く。下の「第三者コンポーネント」を参照）。source-available であり、OSI の意味での open source ではありません。全文は [LICENSE](LICENSE) にあります。© 2026 gyroid.
+この repository は **Apache License 2.0 ＋ "Commons Clause" License Condition v1.0** です（肖像画像を除く。下の「第三者コンポーネント」を参照）。source-available であり、OSI の意味での open source ではありません。全文は [LICENSE](LICENSE) にあります。© 2026 gyroid.
 
-- 目的を問わず、使う・変える・配ることができます
-- ただし、**このソフトウェアと競合する製品を他者に提供すること**はできません。無償の配布、別の言語への移植、service・library・plug-in としての提供も競合に含みます
-- 無保証です。サポートは約束しません
+- **許可なくできること**: 使う（会社で仕事に使うことを含む）、変える、移植する、fork する、無償で配る、plug-in やサービスを作る
+- **許可が要ること（売ること）**: ソフトウェア、または価値の全部か大部分がそこから来る製品・サービスを売ること（有料の hosting、有料のサポートやコンサルティングを含む）。売る許可の問い合わせは maintainer（gyroid）に GitHub で連絡してください
+- **無保証**: サポートは約束しません
+
+これまでに配布した版は、引き続き PolyForm Perimeter License 1.0.1 のままです。
 
 ## 第三者コンポーネント
 
 ORRERY は ORRERY Telemetry、`tmux`、`xterm.js` などと連携します。この repository は ORRERY Mail のコードを含みません。ORRERY Mail のライセンスと第三者 notice は [ORRERY Telemetry](https://github.com/gyroid-eth/orrery-telemetry) を参照してください。
 
-`assets/portraits/`・`assets/portraits_64/` の肖像画像は PolyForm Perimeter License の対象外です。各画像のライセンス（public domain、CC0、CC BY 4.0、CC BY-SA 2.0 / 4.0）、作者、出典、加工内容は [CREDITS.md](CREDITS.md) に従います。CC BY-SA の画像は、加工後の画像も同じ CC BY-SA で提供します。manifest / CREDITS にない portrait は配布承認済み asset とみなしません。ただし `assets/portraits_px/` のドット絵 50枚は、作者 gyroid が ChatGPT（OpenAI の画像生成）で文章の指示だけから生成したものです。写真は入力に使っていません。repository と同じ条件（PolyForm Perimeter License 1.0.1）で配布します。
+`assets/portraits/`・`assets/portraits_64/` の肖像画像は Apache License 2.0 with the Commons Clause License Condition v1.0 の対象外です。各画像のライセンス（public domain、CC0、CC BY 4.0、CC BY-SA 2.0 / 4.0）、作者、出典、加工内容は [CREDITS.md](CREDITS.md) に従います。CC BY-SA の画像は、加工後の画像も同じ CC BY-SA で提供します。manifest / CREDITS にない portrait は配布承認済み asset とみなしません。ただし `assets/portraits_px/` のドット絵 50枚は、作者 gyroid が ChatGPT（OpenAI の画像生成）で文章の指示だけから生成したものです。写真は入力に使っていません。repository と同じ条件（Apache License 2.0 with the Commons Clause License Condition v1.0）で配布します。
 
 ## 不具合の報告
 

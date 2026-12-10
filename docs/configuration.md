@@ -195,7 +195,7 @@ portrait は次の directory から読みます。
 - 高解像度: `ORRERY_PORTRAIT_DIR_HI`
 - pixel style: `ORRERY_PORTRAIT_DIR_PX`
 
-該当 PNG がなければ initials SVG を返します。source asset の再生成では `ORRERY_PORTRAIT_SOURCE_DIR` を使い、manifest、SHA-1、provenance を検証します。manifest と `CREDITS.md` に掲載されていない portrait は、配布承認済み asset とみなしません。ただし `assets/portraits_px/` のドット絵 50枚は、作者 gyroid が ChatGPT（OpenAI の画像生成）で文章の指示だけから生成したものです。写真は入力に使っていません。repository と同じ条件（PolyForm Perimeter License 1.0.1）で配布します。
+該当 PNG がなければ initials SVG を返します。source asset の再生成では `ORRERY_PORTRAIT_SOURCE_DIR` を使い、manifest、SHA-1、provenance を検証します。manifest と `CREDITS.md` に掲載されていない portrait は、配布承認済み asset とみなしません。ただし `assets/portraits_px/` のドット絵 50枚は、作者 gyroid が ChatGPT（OpenAI の画像生成）で文章の指示だけから生成したものです。写真は入力に使っていません。repository と同じ条件（Apache License 2.0 with the Commons Clause License Condition v1.0）で配布します。
 
 ## 保存データとプライバシー
 
