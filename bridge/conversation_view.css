@@ -51,6 +51,7 @@
 .conversation-text :is(code,pre,[data-local-path]),:is(.conversation-shell-start,.conversation-shell-continuation) .conversation-text{font-family:var(--mono)}
 .conversation-live .conversation-text{overflow:clip;overflow-clip-margin:6px}
 .conversation-stream-word,.conversation-reply-word,.conversation-mail-arrival-word{position:relative}
+.conversation-live .conversation-stream-word:not([data-reply-animating]){display:contents}
 .conversation-stream-word[data-reply-animating],.conversation-reply-word[data-reply-animating],.conversation-mail-arrival-word[data-reply-animating]{display:inline-block;max-width:100%}
 .conversation-text [data-reply-queued]{opacity:0}
 :is(.conversation-human:not(.conversation-has-reference),.conversation-reference-body){
