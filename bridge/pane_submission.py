@@ -82,7 +82,7 @@ ITALIC_CHANGE = re.compile(r'\x1b\[(0|3|23)m')
 HERMES_TOOL_PROGRESS = re.compile(
     r'^  [^ \t┊│].* {2}\(\s*(?:\d+\.\ds|\d+m[0-5]\ds|cli\.shared\.duration_(?:s|ms_compact))'
     r'(?: · ↓ \d+(?:\.\d+)?[kM]? tok)?\)$')
-HERMES_GHOST = re.compile(r'\x1b\[38;5;241m[^\x1b]+\x1b\[39m[ \t]*$')
+HERMES_GHOST = re.compile(r'\x1b\[38;5;241m[^\x1b]+(?:\x1b\[39m)?[ \t]*$')
 HERMES_MENU_STYLING = re.compile(r'\x1b\[(?:[0-9]+;)*48;[25];[0-9;]+m')
 PASTING = re.compile(r'^\s*(?:Pasting(?:…|\.\.\.)|Waiting for startup\b)', re.I)
 AGY_MODE = re.compile(
@@ -1212,6 +1212,12 @@ def _frame(fields, lines, pane, *, steer=False, pane_width=0, agy_completion=Fal
         hermes = flat_hermes or compact_hermes or (glyph=='❯' and framed and not boxed and (
             hermes_top or bool(left) or any('☤' in row for row in around)))
         hermes_busy = flat_busy or hermes and (left=='☤' or glyph=='☤')
+        if steer and hermes and start < cursor and draft.startswith('/steer '):
+            if suggestion := HERMES_GHOST.search(lines[cursor]):
+                typed = SGR.sub('', lines[cursor][:suggestion.start()])
+                if _row_width(typed) == column:
+                    body[-1] = typed
+                    draft = '\n'.join(body).strip()
         waiting=any(PASTING.match(row) for row in around)
         if glyph=='❯' and framed and not boxed and not hermes and cursor==start and draft.startswith('/'):
             # Claude renders an argument hint one cell after the caret when

@@ -2248,6 +2248,14 @@ class TmuxControlBridge:
             return view, initial
 
         async def start_steer_effect(args, view, generation, draft, *, confirm=False):
+            def redraw_state(frame):
+                state = frame.key_state.split(':')[1:]
+                if confirm and frame.steer_wrap_rows:
+                    # Output above a wrapped draft can move its verified
+                    # caret vertically without changing the pane geometry.
+                    del state[5]
+                return state
+
             for _ in range(3):
                 try:
                     await begin_steer_effect(args, generation, view, draft, confirm=confirm)
@@ -2256,7 +2264,7 @@ class TmuxControlBridge:
                     if (current is None or current.identity != view.identity or current.editor != view.editor
                             or current.foreground_command != view.foreground_command
                             or not current.has_output_generation or revision[1] != generation[1]
-                            or current.key_state.partition(':')[2] != view.key_state.partition(':')[2]
+                            or redraw_state(current) != redraw_state(view)
                             or current.key_state.partition(':')[0] == view.key_state.partition(':')[0]
                             or submission.steer_key(current, process, draft) != key):
                         return None
@@ -2641,8 +2649,7 @@ class TmuxControlBridge:
                     if not current.allows_paste(text, operator=True):
                         return outcome('paste-unavailable' if multiline else 'refused', 'paste-unavailable')
                     if steer and (current.editor != before.editor or current.foreground_command != before.foreground_command
-                                  or submission.steer_key(current, process, '') != key
-                                  or generation != self._approval_generation(pane_id)):
+                                  or submission.steer_key(current, process, '') != key):
                         return outcome('refused', 'steer-state-changed')
                     if not current.empty or (claim is not None and not claim()):
                         return outcome('refused', 'editor-changed' if not current.empty else 'input_busy')
@@ -2670,6 +2677,7 @@ class TmuxControlBridge:
 
                 # Wait for the editor to render the same draft on consecutive
                 # observations. Some editors still treat a near-paste Enter as a newline.
+                draft_settle = time.monotonic() + submission.REDRAW_GRACE
                 previous = None
                 navigated = None
                 menu_wait = submission.SlashMenuWait(text, operator=True)
@@ -2685,8 +2693,19 @@ class TmuxControlBridge:
                     choice = None
                     if steer:
                         if (view is None or view.identity != before.identity or view.editor != before.editor
-                                or not view.steer_editor or not view.running or view.selected
-                                or not (view.empty or submission.steer_draft_matches(view, text))):
+                                or not view.steer_editor or not view.running or view.selected):
+                            return await refuse_steer('steer-state-changed')
+                        if not (view.empty or submission.steer_draft_matches(view, text)):
+                            # The new rows may already be visible while the
+                            # editor is moving the caret to the last row.
+                            if (not view.steer_draft_visible and '\n' in view.draft
+                                    and not (view.waiting or view.scrolled or view.dsh_clipped
+                                             or view.paste_chars is not None or view.bash_mode
+                                             or view.mcp_preparing or view.bracketed is False)
+                                    and time.monotonic() < draft_settle):
+                                previous = None
+                                await asyncio.sleep(submission.POLL)
+                                continue
                             return await refuse_steer('steer-state-changed')
                         if submission.steer_key(view, process, text) == key:
                             if previous == text:
@@ -2695,8 +2714,7 @@ class TmuxControlBridge:
                                     if (current is None or current.identity != before.identity
                                             or current.editor != before.editor
                                             or current.foreground_command != before.foreground_command
-                                            or submission.steer_key(current, process, text) != key
-                                            or generation != self._approval_generation(pane_id)):
+                                            or submission.steer_key(current, process, text) != key):
                                         current = None
                                     else:
                                         current = await start_steer_effect(['send-keys', '-t', pane_id, key], current,

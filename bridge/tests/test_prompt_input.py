@@ -9,6 +9,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -1978,6 +1979,19 @@ def test_hermes_steer_recovers_spaces_at_the_right_edge(used_columns):
     assert submission.steer_draft_matches(view, first + last) == (used_columns == 80)
 
 
+def test_hermes_steer_ignores_a_wrapped_history_suggestion_after_the_caret():
+    text = '/steer STEER-CHECK BronzeEuler long line: please copy this whole line exactly, then write STEER RECEIVED.'
+    first, last = text[:76], text[76:]
+    screen = steer_screen('hermes', draft=first)
+    screen['lines'].insert(3, last + '\x1b[38;5;241m Add one more sentence from history')
+    column = len(last)
+    screen['meta'][0:3] = ['3', '0', str(column)]
+    screen['meta'].extend([f'0:100:%1:$1:@1:200:3:{column}:80:24:0:0:0', ''])
+    view = submission.frame(native_meta(screen), screen['lines'], '%1', steer=True)
+    assert submission.steer_draft_matches(view, text)
+    assert not submission.steer_draft_matches(view, text + ' Add one more sentence from history')
+
+
 @pytest.mark.parametrize('editor,rows,tail', [
     ('codex', ['• Queued follow-up inputs', '  ↳ Earlier', '  ↳ Check this', '    ⇧← edit last queued message'], []),
     pytest.param('codex', ['• Queued follow-up inputs', '  ↳ Earlier', '  ↳ Check this',
@@ -2131,9 +2145,20 @@ async def test_host_steer_refuses_a_draft_wider_than_the_dsh_viewport(monkeypatc
 
 
 @pytest.mark.asyncio
-async def test_host_steer_rechecks_verified_redraw_before_key(monkeypatch, tmp_path):
+@pytest.mark.parametrize('failure', ['verified-redraw-before-paste', 'verified-redraw-before-key'])
+async def test_host_steer_rechecks_verified_redraw_before_writing(monkeypatch, tmp_path, failure):
     result, diagnostics, writes, _ = await run_steer_fixture(
-        monkeypatch, tmp_path, 'codex', '', 'verified-redraw-before-key')
+        monkeypatch, tmp_path, 'codex', '', failure)
+    assert result == 'accepted', diagnostics
+    assert writes == ['paste-buffer', 'C-m']
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('editor', ['codex', 'dsh'])
+@pytest.mark.parametrize('redraw', ['wrapped-caret-settling', 'wrapped-row-moved'])
+async def test_host_steer_waits_for_a_wrapped_draft_to_settle(monkeypatch, tmp_path, editor, redraw):
+    text = 'STEER-CHECK BronzeEuler long line: please copy this whole line exactly, then write STEER RECEIVED.'
+    result, diagnostics, writes, _ = await run_steer_fixture(monkeypatch, tmp_path, editor, '', redraw, text=text)
     assert result == 'accepted', diagnostics
     assert writes == ['paste-buffer', 'C-m']
 
@@ -2409,6 +2434,19 @@ async def run_steer_fixture(monkeypatch, tmp_path, editor, mode, failure=None, *
             draft = '▸ 1 line・19 chars・hover to peek'
         screen = steer_screen(editor, draft, active=active, overlay=overlay)
         cursor, in_mode, column, *_ = screen['meta']
+        if draft and failure in {'wrapped-caret-settling', 'wrapped-row-moved'}:
+            offset = 6 if editor == 'dsh' else 2
+            first, *continuations = textwrap.wrap(draft, 80 - offset)
+            screen = steer_screen(editor, first, active=active)
+            screen['lines'][3:3] = [' ' * offset + row for row in continuations]
+            cursor = 2 + len(continuations)
+            column = len(continuations[-1]) + offset
+            if failure == 'wrapped-caret-settling' and captures_after_paste <= 1:
+                column -= 1
+            elif failure == 'wrapped-row-moved' and output_generation:
+                screen['lines'].insert(0, '')
+                cursor += 1
+            screen['meta'][0], screen['meta'][2] = str(cursor), str(column)
         screen['meta'].extend([f'{output_generation}:100:%1:$1:@1:200:{cursor}:{column}:80:24:{in_mode}:0:0', proof])
         return screen
 
@@ -2433,7 +2471,8 @@ async def run_steer_fixture(monkeypatch, tmp_path, editor, mode, failure=None, *
             args = shlex.split(conditional[5])
         rows = []
         if before_first is not None:
-            if failure == 'verified-redraw-before-key' and args[0] == 'send-keys' and not output_generation:
+            if (failure in {'verified-redraw-before-key', 'wrapped-row-moved'}
+                    and args[0] == 'send-keys' and not output_generation):
                 output_generation = bridge._approval_revisions['%1'] = 1
                 current = snapshot()
             if failure == 'output-race-before-first-byte' and args[0] == 'send-keys':
@@ -2465,6 +2504,10 @@ async def run_steer_fixture(monkeypatch, tmp_path, editor, mode, failure=None, *
                     args = shlex.split(conditional[6])
         if args[0] == 'display-message':
             rows = [control.AGY_STEER_REFUSED if args[-1] == control.AGY_STEER_REFUSED else native_meta(current)]
+            if (failure == 'verified-redraw-before-paste' and stage == 'empty' and pasted_text
+                    and not output_generation and bridge._pending_blocks[0] in bridge._approval_observations):
+                output_generation = bridge._approval_revisions['%1'] = 1
+                current = snapshot()
         elif args[0] == 'capture-pane':
             if stage == 'draft':
                 captures_after_paste += 1
