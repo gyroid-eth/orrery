@@ -9,7 +9,7 @@
 5. **Mini Graph**　[Inspect an agent or watch it restart](inspect-mini-graph.md) · [Watch a message arrive](read-mail.md)
 6. **ORRERY Mail**　[Read incoming mail](read-mail.md) · [Change views and filters](usage.md#orrery-mail)
 7. **Working and waiting**　[Check agent activity](manage-agents.md)
-8. **Planetarium** (open it with **Telemetry** in **...** on the right)　[Check agent status and history](view-telemetry.md)
+8. **Planetarium** (open it with **Telemetry** in **...** on the right)　Check agent status and history
 9. **Settings**　[Adjust appearance and text size](adjust-cockpit.md) · [Open Your first flight and Help map](first-flight.md)
 10. **Usage left**　[See remaining quota and reset times](check-usage.md)
 11. **Graph and mail tools (...)**　[Explore the family tree in Lineage](trace-agent-family.md) · [Adjust Mini Graph view](adjust-cockpit.md) · [Filter mail](usage.md#orrery-mail) · [All items](usage.md#graph-and-mail-tools-)

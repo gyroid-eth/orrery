@@ -35,7 +35,7 @@ Short task-focused guides for daily work. Use the numbered [Cockpit map](cockpit
 | Open incoming ORRERY Mail and follow conversations | [Read incoming ORRERY Mail](read-mail.md) |
 | Switch permissions or live Effort in Mini Graph and restart with history intact | [Inspect an agent or watch it restart in Mini Graph](inspect-mini-graph.md) · [Change reasoning effort while running](usage.md#change-reasoning-effort-while-running) |
 | Check remaining 5h / 7d usage allowance and reset times | [Check your usage allowance](check-usage.md) |
-| Inspect status, history, and agent family trees in Telemetry | [Check agent status and history in Telemetry](view-telemetry.md) · [Explore the agent family tree](trace-agent-family.md) · [Inspect status and history in Telemetry (guide)](dashboard.md) |
+| Inspect status, history, and agent family trees in Telemetry | [Explore the agent family tree](trace-agent-family.md) · [Inspect status and history in Telemetry (guide)](dashboard.md) |
 | Customize color theme, terminal font size, and Mini Graph | [Adjust the cockpit appearance](adjust-cockpit.md) |
 | Browse the full interface map and detailed reference | [Cockpit map](cockpit-map.md) · [Usage](usage.md) · [Full tour](FULL_TOUR.md) |
 
