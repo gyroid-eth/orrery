@@ -11617,10 +11617,11 @@ function renderPeerMachinesSettings(){
 }
 const TELEMETRY_NETPARAMS_STORAGE_KEY='oc-telemetry-netparams';
 /* The mini map reads the same network_core.js as the full Telemetry page, so
-   its tuned defaults live here instead of in the shared core. */
+   its tuned defaults live here instead of in the shared core. prefs_sync.js
+   and orrery_backend.py mirror them only to migrate saved values. */
 const TELEMETRY_MINI_PHYSICS_DEFAULTS=Object.freeze({
-  NSIZE:18,L:205,LWMUL:.9,KR:8000,GR:.043,KS:0,FRAME:.3,
-  MGAP:0,MREPEL:0,MCOHESION:.02,XLEN:1.3,XSPRING:.15,
+  NSIZE:19,L:215,LWMUL:.9,KR:8200,GR:.031,KS:.055,FRAME:1.3,
+  MGAP:140,MREPEL:.01,MCOHESION:.23,XLEN:2.4,XSPRING:.4,
 });
 function telemetryPhysicsParameters(){
   const core=window.OrreryNetworkCore;

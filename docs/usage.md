@@ -586,11 +586,11 @@ ORRERY Mail 見出し右上の **...**（Graph and mail tools）には次の項�
 | **View** | すべて | Lineage / Focus / Planetarium |
 | **Network depth** | Focus・Planetarium | 1〜3 hops（既定は 2 hops） |
 | **Mail links** | Focus・Planetarium | **Keep visible**（既定）か **Fade after 90 seconds** |
-| **Working ring speed** | すべて | 作業中の輪の速さ（既定 65%、0% で止まる） |
+| **Working ring speed** | すべて | 作業中の輪の速さ（既定 48%、0% で止まる） |
 | **Working ring opacity**・**Working ring stroke width** | Lineage・Focus | 作業中の輪の濃さ（既定 90%）、線の太さ（既定 1.6 px） |
 | **Maximum halo width**・**Node size**・**Name text size** など線と node の見た目 | Focus | 線の光の幅と濃さ、線の太さと最低の濃さ、node と名前の大きさ、輪の間隔 |
 | **Show role** | すべて | node の下に役割を出すか |
-| **Role text size** | すべて | 役割の文字の大きさ（70〜160%、既定 100%） |
+| **Role text size** | すべて | 役割の文字の大きさ（70〜160%、既定 90%） |
 | network 図の配置 | Planetarium | ORRERY Telemetry の network 図の配置の設定 |
 
 ### 色・輪・印の読み方

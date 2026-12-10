@@ -120,10 +120,10 @@ def test_decode_throughput_shapes_the_mini_motion_ring(decode_browser):
     assert t16['ringFilter'] == 'none'
     # Higher rates clamp at the 256 tok/s end of the scale.
     assert [ring['duration'] for ring in (t16, t100, t800)] == pytest.approx(
-        [323 / .65, 143 / .65, 50 / .65], rel=1e-5)
+        [323 / .48, 143 / .48, 50 / .48], rel=1e-5)
     assert [ring['glow'] for ring in (t16, t100, t800)] == ['0.140', '0.272', '0.340']
-    assert rings['T4']['duration'] == pytest.approx(460 / .65, rel=1e-5)
-    assert rings['T1024']['duration'] == pytest.approx(50 / .65, rel=1e-5)
+    assert rings['T4']['duration'] == pytest.approx(460 / .48, rel=1e-5)
+    assert rings['T1024']['duration'] == pytest.approx(50 / .48, rel=1e-5)
     assert rings['RequestCodex'] == t800
     assert rings['RequestClaude'] == t100
     assert all(ring['stroke'] == 1.6 for ring in rings.values())
@@ -132,7 +132,7 @@ def test_decode_throughput_shapes_the_mini_motion_ring(decode_browser):
     fallback = rings['Default']
     assert not fallback['decode']
     assert fallback['spin'] == fallback['glow'] == ''
-    assert fallback['duration'] == pytest.approx(280 / .65, rel=1e-5)
+    assert fallback['duration'] == pytest.approx(280 / .48, rel=1e-5)
 
 
 def test_working_ring_settings_update_and_persist_through_the_gear(decode_browser):
@@ -145,7 +145,7 @@ def test_working_ring_settings_update_and_persist_through_the_gear(decode_browse
       .map(input=>[input.labels[0].textContent,input.valueAsNumber,input.getAttribute('aria-valuetext'),
         input.nextElementSibling.value])"""
     assert evaluate(controls) == [
-        ['Working ring speed', 65, '65 %', '65 %'],
+        ['Working ring speed', 48, '48 %', '48 %'],
         ['Working ring opacity', 90, '90 %', '90 %'],
         ['Working ring stroke width', 1.6, '1.6 px', '1.6 px'],
     ]
@@ -253,7 +253,7 @@ def test_working_ring_settings_normalize_saved_values(decode_browser):
     })()""")
     assert evaluate("!OrreryRail.miniAppearanceChanged()")
     restored = evaluate("(()=>{%s return read('Default');})()" % GRAPH_RING_STYLE)
-    assert restored['duration'] == pytest.approx(280 / .65, rel=1e-5)
+    assert restored['duration'] == pytest.approx(280 / .48, rel=1e-5)
     assert restored['opacity'] == .9 and restored['stroke'] == 1.6
 
 

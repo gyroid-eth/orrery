@@ -727,7 +727,7 @@ def test_cockpit_settings_physics_sliders_and_shared_crew_counts(tmp_path, monke
 
               const stepsBeforeSlider = window.__coreCalls.stepParams.length;
               const mgapInput = document.getElementById('telemetryParam_MGAP');
-              mgapInput.value = '140';
+              mgapInput.value = '160';
               mgapInput.dispatchEvent(new Event('input', { bubbles: true }));
               await new Promise(r => setTimeout(r, 150));
 
@@ -763,11 +763,11 @@ def test_cockpit_settings_physics_sliders_and_shared_crew_counts(tmp_path, monke
         assert settings_res["keys"] == ["L", "KR", "GR", "KS", "MGAP", "MREPEL", "MCOHESION", "XLEN", "XSPRING"]
         assert settings_res["lLabelAfterCore"] == "Link length (core)"
         assert settings_res["visibleMulti"] == ["MGAP", "MREPEL", "MCOHESION", "XLEN", "XSPRING"]
-        assert settings_res["storedAfterInput"]["MGAP"] == 140
+        assert settings_res["storedAfterInput"]["MGAP"] == 160
         assert settings_res["stepAdvanced"] is True
-        assert settings_res["lastStepMgap"] == 140
+        assert settings_res["lastStepMgap"] == 160
         assert settings_res["storedAfterReset"] is None
-        assert settings_res["mgapAfterReset"] == "0"
+        assert settings_res["mgapAfterReset"] == "140"
         assert settings_res["agentdashIntact"] == {"L": 55, "MGAP": 77}
         assert settings_res["mobileIntact"] == {"L": 66, "MGAP": 88}
         assert settings_res["summarizeCalls"] >= 1
