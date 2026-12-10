@@ -397,7 +397,7 @@ NEW AGENT の画面（または CLI・API の `--tools`）から起動する age
 | Antigravity CLI | **画面**: Off・View・Control<br>**ブラウザー**: Off・Temporary Chrome・My Browser・ego lite（※3） | **画面**: Off・View・Control（※1）<br>**ブラウザー**: Off・Temporary Chrome・My Browser（※2）・ego lite（※3） |
 
 - ※1 **Windows（WSL2）の画面操作**: Windows 側で Cua Driver の daemon が対話ログオンで動き、WSL から Windows の exe（`cua-driver.exe`）を呼べることが前提です。満たさないときは Off だけが出ます（[準備](computer-use.md#driver-setup)）。
-- ※2 **Windows（WSL2）の My Browser**: Windows 側で Chrome（または **Settings → Browser** で選んだブラウザー）がリモートデバッグ有効で動いているときだけ選べます（[つながらないとき](troubleshooting.md#my-chrome-unavailable)）。
+- ※2 **Windows（WSL2）の My Browser**: Windows 側で **Settings → Browser** で選んだブラウザー（Chrome・Brave・Edge）がリモートデバッグ有効で動いているときだけ選べます（[つながらないとき](troubleshooting.md#my-chrome-unavailable)）。
 - ※3 **Antigravity CLI**: WSL でも親なしを含めて起動の選択肢に出ます。ただし、有効なグローバル Chrome MCP があると子の設定で置き換えられないため Browser の選択肢は出ず、グローバル MCP で Cua Driver を直接有効にしていると起動が止まります（[Computer use](computer-use.md#new-agent)）。
 
 それぞれの選択肢の概要は次のとおりです。
