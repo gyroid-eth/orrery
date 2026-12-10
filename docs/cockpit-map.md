@@ -9,7 +9,7 @@
 5. **Mini Graph**　[詳細や再起動を見る](inspect-mini-graph.md) · [Mail の到着を見る](read-mail.md)
 6. **ORRERY Mail**　[届いた Mail を読む](read-mail.md) · [絞り込みと表示切替](usage.md#orrery-mail)
 7. **Working and waiting**　[稼働中・待機中の agent を確認する](manage-agents.md)
-8. **Planetarium**（右の **...** の **Telemetry** から開きます）　agent の状態と履歴を確認する
+8. **Planetarium**（**...** の **Mini graph view** で **Planetarium** を選び、**Full screen** で大きく表示します）　チームの状態・親子関係・Mail の線を俯瞰する
 9. **Settings**　[見た目と文字サイズを調整する](adjust-cockpit.md) · [Your first flight と Help map を開く](first-flight.md)
 10. **Usage left**　[利用枠とリセット時刻を見る](check-usage.md)
 11. **Graph and mail tools（...）**　[Lineage で親子関係をたどる](trace-agent-family.md) · [Mini Graph の表示を調整する](adjust-cockpit.md) · [Mail を絞り込む](usage.md#orrery-mail) · [項目の一覧](usage.md#graph-and-mail-tools)
