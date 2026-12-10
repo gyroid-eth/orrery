@@ -423,12 +423,14 @@ def _check_external_window_close(closed_session, expected):
     functions = '\n'.join(
         'function ' + name + '(' + args + '){\n' + _function_body(name) + '\n}'
         for name, args in [('returnPaneSession', 'session,{close=true}={}'),
+                           ('discardPanePrompt', 'session'), ('paneDraftKey', 'scope,session'),
                            ('resetSession', 'msg'), ('refreshHeaderStats', '')]
     )
     script = r"""
 let activeId=null,pendingJump=null,splitVisible=false,focusedSplitSession=null;
 let paneWindowSelection='WindowAgent',pendingStageSession=null,activeRemoteSession=null;
 const paneWindows=new Map([['WindowAgent',{}],['OtherWindow',{}]]);
+const paneScope='fixture',sessionStorage={getItem:()=>null,removeItem(){}};
 const availableSessions=new Set(['MainAgent']),manualDetached=new Set();
 const requestedSessions=new Set(),attachedSessions=new Set(),closedByBackend=new Set();
 const composerAttaching=new Map(),permissionRestarts=new Map(),selectedPaneBySession=new Map();
