@@ -219,6 +219,8 @@ bridge/.venv/bin/python bridge/backend_lifecycle.py status 8791 '{"runtime_mode"
 
 直し方: ORRERY.app の cockpit は 15 秒ごと（ウィンドウが隠れている間は 60 秒ごと）に版を確かめ、古ければ cockpit の操作（送信・終了・権限の再起動など）が終わるのを待って backend を停止し、新しい backend を起動します。自動で試すのは版ごとに 1 回だけで、`spent` になった後は自動では再試行しません。失敗すると `Backend is out of date · <理由>` と **Restart backend** ボタンが出るので、それを押すと手動でやり直せます。ブラウザーで開いた cockpit にはこの確認もボタンもないため、ORRERY.app を終了して開き直すか、古い backend を止めて新しい checkout から起動し直します（[backend が起動しない](#backend-が起動しない)）。
 
+この版の確認は ORRERY.app の窓の中で動くため、画面を閉じている間や表示が止まっている間は timer ごと止まり、画面を開くと走ります。ほかの機械の cockpit からだけ使っていて、その機械の画面を閉じたままにしている場合は、checkout を切り替えただけでは更新されません。その場合は、その機械の画面を一度開いて確認を走らせるか、backend を起こし直してください（[backend が起動しない](#backend-が起動しない)）。
+
 記録: 自動で試した更新が終わると、`~/.local/state/orrery/backend-updates.jsonl`（`XDG_STATE_HOME` を設定していれば `$XDG_STATE_HOME/orrery/`）に 1 行残ります。`old_sha`・`target_sha`・`new_sha` で版の移り変わり、`error` で失敗の理由が分かります。
 
 ## roster は見えるが terminal が一切開かない
