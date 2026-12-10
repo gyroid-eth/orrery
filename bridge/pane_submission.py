@@ -62,6 +62,7 @@ CLAUDE_QUEUE_HINT = 'Press up to edit queued messages'
 CLAUDE_INTERRUPT_HINT = ' · esc to interrupt'
 CLAUDE_ACTIVE_SPINNER = re.compile(r'^[✢✳✶✻✽] [A-Z][\w -]*…(?: \([^)]*\))?$')
 CLAUDE_SPINNER_STYLE = re.compile(rf'^(?:{SGR.pattern})+[✢✳✶✻✽]')
+CLAUDE_SPINNER_TIP = re.compile(r'^\s+[⎿└]\s+Tip:\s+\S')
 CLAUDE_SUGGESTION = re.compile(r'^[  ]*\x1b\[(?:[0-9]+;)*2(?:;[0-9]+)*m[^\x1b]+(?:\x1b\[(?:0|22)?m[  ]*)?$')
 CLAUDE_CURSOR_HINT = re.compile(
     r'[ \u00a0]*\x1b\[7m[^\s\x1b]\x1b\[0;2m[^\x1b]+'
@@ -207,6 +208,7 @@ class Frame:
     agy_steer_state: str = ''
     native_queue_ready: bool = False
     queued_prompt: str | None = None
+    steer_wrap_rows: tuple[str, ...] = ()
 
     @property
     def identity(self):
@@ -359,6 +361,42 @@ def read_agy_steer_state(view, *, binary, timeout, env=None):
     return lines[1]
 
 
+def steer_draft_matches(view, text):
+    """Match the complete paste at the caret, including visible soft wraps."""
+    if not view.steer_draft_visible:
+        return False
+    if not view.steer_wrap_rows:
+        return view.draft == text
+    if '\n' in text or '\r' in text:
+        return False
+    remainder = text
+    for index, row in enumerate(view.steer_wrap_rows):
+        if not remainder.startswith(row):
+            # Word-wrapping editors can omit the separating space. Hermes
+            # wraps by terminal cell, and its rows retain that space below.
+            if not index or view.editor == 'hermes' or not remainder.startswith(' ' + row):
+                return False
+            remainder = remainder[1:]
+        remainder = remainder[len(row):]
+    return not remainder
+
+
+def steer_draft_fits(view, text):
+    """Reject drafts known to exceed the rendered editor before typing them."""
+    if view.editor == 'dsh' and len(text.encode('utf-16-le')) // 2 >= 600:
+        # The native editor can replace large pasted text with a fold badge.
+        return False
+    if view.key_state is None:
+        return True
+    columns, height = map(int, view.key_state.split(':')[8:10])
+    visible_rows = height - 2
+    if view.editor == 'dsh':
+        visible_rows = min(visible_rows, 4)
+    if view.editor == 'hermes':
+        visible_rows = min(visible_rows, HERMES_EDITOR_ROWS)
+    return _row_width(text) <= columns * visible_rows
+
+
 def steer_unavailable(view, process, draft):
     """Name the one condition that blocks a safe current-turn key, if any."""
     if view is None:
@@ -378,10 +416,10 @@ def steer_unavailable(view, process, draft):
         return 'mcp-preparing'
     if view.bracketed is False:
         return 'paste-mode'
-    if view.draft != draft:
-        return 'draft-present'
     if not view.steer_draft_visible:
-        return 'draft-hidden'
+        return 'draft-present' if view.draft != draft else 'draft-hidden'
+    if not steer_draft_matches(view, draft):
+        return 'draft-present'
     if process is None:
         return 'editor-missing'
     if view.editor == 'agy':
@@ -961,16 +999,42 @@ def _claude_running(lines, plain, start, tail, *, pasted_draft):
                and CLAUDE_INTERRUPT_HINT.startswith(row[hint_start:-1]))
            for row in tail[1:]):
         return True
-    # A typed draft hides the cancel hint in Claude Code 2.1.341. After
-    # paste, look for its styled spinner just above the framed editor.
-    return pasted_draft and any(
-        CLAUDE_ACTIVE_SPINNER.fullmatch(plain[index].strip()) and CLAUDE_SPINNER_STYLE.match(lines[index])
-        for index in range(max(0, start - 3), start - 1))
+    if not pasted_draft:
+        return False
+    # A typed draft hides the cancel hint in Claude Code 2.1.341. A tip
+    # between the spinner and editor can occupy two rows in a narrow pane.
+    for index in range(start - 2, max(-1, start - 6), -1):
+        if not (CLAUDE_ACTIVE_SPINNER.fullmatch(plain[index].strip()) and CLAUDE_SPINNER_STYLE.match(lines[index])):
+            continue
+        following = [row for row in plain[index + 1:start - 1] if row.strip()]
+        return not following or (len(following) <= 2 and CLAUDE_SPINNER_TIP.match(following[0]) is not None
+                                 and (len(following) == 1 or following[1].startswith('     ')))
+    return False
 
 
 def _row_width(row):
     return sum(2 if east_asian_width(c) in ('F', 'W') else 1
                for c in row.rstrip() if category(c) not in ('Mn', 'Me', 'Cf'))
+
+
+def _wrapped_steer_rows(editor, shown, body, column, prompt_width, pane_width):
+    if not shown or column != _row_width(body[-1]):
+        return ()
+    # Continuation indentation belongs to the editor, not the draft. Hermes
+    # instead uses the full row after the first line of the prompt.
+    indent = ' ' * (prompt_width if editor == 'dsh' else 0 if editor == 'hermes' else 2)
+    if any(not row.startswith(indent) or not row[len(indent):].strip() for row in body[1:]):
+        return ()
+    rows = [shown, *(row[len(indent):].rstrip() for row in body[1:])]
+    if editor == 'hermes':
+        # tmux strips right-edge spaces. If the first character on the
+        # next Hermes row could have fit here, spaces filled those cells.
+        for index, next_row in enumerate(rows[1:]):
+            gap = pane_width - _row_width(rows[index]) - (0 if index else prompt_width)
+            next_width = 1 if next_row.startswith(' ') else _row_width(next_row[0])
+            if 0 < next_width <= gap:
+                rows[index] += ' ' * gap
+    return tuple(rows)
 
 
 def _hermes_scrolled_draft(lines, plain, cursor, column):
@@ -1003,13 +1067,15 @@ def frame(metadata, lines, pane, *, steer=False):
     if state is not None and not KEY_STATE_VALUE.fullmatch(state):
         return None
     preparing = len(fields) == 10 and fields.pop() == '1'
-    view = _frame(fields, lines, pane, steer=steer, agy_completion=bool(state and state.startswith(':')))
+    pane_width = int(state.split(':')[8]) if steer else 0
+    view = _frame(fields, lines, pane, steer=steer, pane_width=pane_width,
+                  agy_completion=bool(state and state.startswith(':')))
     if view is None or not (preparing or state is not None):
         return view
     return replace(view, mcp_preparing=preparing, key_state=state, agy_steer_state=agy_steer_state)
 
 
-def _frame(fields, lines, pane, *, steer=False, agy_completion=False):
+def _frame(fields, lines, pane, *, steer=False, pane_width=0, agy_completion=False):
     if (len(fields)!=9 or fields[2]!=pane or not re.fullmatch(r'%[0-9]+',pane)
             or not all(fields[i].isdigit() for i in (1,3,4,5,6))
             or fields[7] not in ('', '0', '1')):
@@ -1263,6 +1329,7 @@ def _frame(fields, lines, pane, *, steer=False, agy_completion=False):
                 and (SLASH_NAME.fullmatch(draft) or editor == 'codex' and CODEX_SKILL_TOKEN.fullmatch(draft))):
             command_end = _row_width(line[:match.start(3)] + draft)
         steer_editor = steer_draft_visible = native_queue_ready = False
+        steer_wrap_rows = ()
         pending_prompt = None
         if steer and editor:
             from question_screen import KNOWN_MENU, question_candidate
@@ -1283,13 +1350,17 @@ def _frame(fields, lines, pane, *, steer=False, agy_completion=False):
                 blocked = blocked or any('queued follow-up inputs' in row.lower() for row in [*codex_activity, *tail])
             if editor == 'agy':
                 blocked = blocked or any(re.search(r'\bqueued\b', row, re.I) for row in [*above, *tail])
-            # Verify one complete rendered line ending at the live caret. The
-            # other composer routes can use paste summaries and clipped text.
-            shown = first.removesuffix('⛶').removesuffix('│').rstrip() if boxed else first
+            # Verify the complete draft ending at the live caret. Steer does
+            # not accept a paste summary or clipped text.
+            shown = body[0] if boxed else first
+            prompt_width = _row_width(prefix + glyph) + 1
             expected_caret = (_row_width(line[:match.start(3)] + draft) if draft
-                              else _row_width(prefix + glyph) + 1)
+                              else prompt_width)
             steer_draft_visible = cursor == start and column == expected_caret and (not draft or shown == draft)
             steer_editor = not blocked and (framed or compact_hermes or (editor == 'codex' and footer))
+            if start < cursor and steer_editor and not (scrolled or more_below or dsh_clipped):
+                steer_wrap_rows = _wrapped_steer_rows(editor, shown, body, column, prompt_width, pane_width)
+                steer_draft_visible = bool(steer_wrap_rows)
         return Frame(*base, draft, waiting, menu or selected_command is not None,
                      bool(hermes), boxed, bracketed, command,
                      slash_picker=editor is not None, selected_command=selected_command,
@@ -1300,6 +1371,7 @@ def _frame(fields, lines, pane, *, steer=False, agy_completion=False):
                      bash_mode=bash_mode, command_menu=command_menu,
                      steer_editor=bool(steer_editor), steer_draft_visible=steer_draft_visible,
                      native_queue_ready=bool(native_queue_ready), queued_prompt=pending_prompt,
+                     steer_wrap_rows=steer_wrap_rows,
                      command_ends_at_cursor=column == command_end,
                      command_after_separator=command_end is not None and column == command_end + 1)
     return replace(unavailable, slash_view=slash_view)
@@ -1612,7 +1684,7 @@ def screen_command(pane):
     return ['capture-pane', '-e', '-p', '-t', pane]
 
 
-def observed_key_command(pane, view, key):
+def observed_key_command(pane, view, key, *, repeat=None):
     """Build a key command only when tmux can guard the observed effect."""
     confirms_picker = view.selected and key in ('C-m', 'Tab')
     if (confirms_picker or key in ('Up', 'Down')) and not view.has_output_generation:
@@ -1622,7 +1694,7 @@ def observed_key_command(pane, view, key):
                 key in ('Up', 'Down') and _navigation_menu(view) is not None
                 or key == 'Tab' and _agy_selected_slash(view))):
             return None
-    args = ['send-keys', '-t', pane, key]
+    args = ['send-keys', '-t', pane, *(['-N', str(repeat)] if repeat is not None else []), key]
     if view.key_state is None:
         return args
     # Format-mode if-shell checks the captured state inside the tmux server.
