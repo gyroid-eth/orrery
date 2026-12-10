@@ -167,7 +167,6 @@ Mac・Windows・Linux のように[コンピューターをペアリング](http
 - **[画面操作（Computer use）](docs/computer-use.md)と[ブラウザ操作](docs/delegation.md#ブラウザと-computer-use-何が届くか人がやること)の途中切替**: 最初は権限なしで調査させ、必要な場面だけ画面操作（`Off` / `View` / `Control`）やブラウザ（`Off`・一時プロファイルの **Temporary Chrome**・Settings で選ぶ普段の Chrome・Brave・Edge を使う **My Browser**・専用ブラウザーの **ego lite**）を切り替えられます。自動で起こし直され、対応エージェントはそれまでの文脈を保ったまま戻ります。
 - **[reasoning effort の途中変更](docs/usage.md#effort-を途中で変える)**: 簡単な確認は軽く、難所だけ深く考えたいときに、稼働中のエージェントを止めずそのまま effort を上げ下げできます（Claude Code・Codex・Gemini〔Antigravity〕・対応モデルの `dsh`・`Hermes` でデスクトップ / スマホ両対応）。
 - **[作業中の割込指示（Steer）](docs/steer.md)**: 返事を待たずに、動いているエージェントへ途中から方針修正を送れます（Desktop / Mobile 両対応）。
-- **[履歴リプレイと終了後からの再開（Telemetry / RESUME）](docs/view-telemetry.md)**: 複数エージェントの協働を時系列でリプレイ確認でき、終了したエージェントも会話の文脈ごと **RESUME** で戻せます。
 - **[ファイル予約（File Reservations）](docs/file-reservations.md)**: 複数のエージェントが同じファイルを同時編集して衝突するのを自動で防ぎます（新しい **instance scope** では `protected-roots.json` と Settings → Protected folders で管理）。
 - **[複数コンピューターの負荷確認とブラウザ終了](docs/usage.md#機械の負荷)**: 画面上部の輪が、つないでいる全コンピューターの中で一番使われている資源（CPU・Memory・Disk / Temp）を 1 つ表示し、50% で黄・80% で赤になります。押すとコンピューターごとの CPU・GPU（取得できるとき）・Memory と Disk の空き（飽和していれば `Saturated`）に加えて、どのエージェントがどの headless / 自動操作ブラウザを開いているか（エージェント名・種類・起動からの時間・メモリ）が一覧で分かります。閉じてよいブラウザは閉じるボタンを 2 回押して閉じられ、別のコンピューターのブラウザも同じ一覧から終了できます。
 
