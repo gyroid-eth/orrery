@@ -170,8 +170,8 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれを使っていても�
 
 - **5 つのハーネスすべてで画面操作とブラウザを途中切替（自動再起動で文脈を保持）**: Claude Code・Codex・dsh・Hermes・Antigravity のいずれでも、エージェントの詳細から **Computer use**（`Off` / `View` / `Control`）と **Browser** を切り替えられます。自動で起こし直され、検証済みの会話履歴を保ったまま戻ります（常駐ボットや Codex App など一部経路、および WSL 上の Claude Code での ego lite 再開を除く）。
 - **[reasoning effort の途中変更](docs/usage.md#effort-を途中で変える)（止めずにその場で切替）**: 簡単な確認は軽く、難所だけ深く考えたいときに、**エージェントを止めず（再起動なし）**に effort を上げ下げできます（Claude Code・Codex・Antigravity・対応モデルの `dsh`・`Hermes` でデスクトップ / スマホ両対応）。
-- **用途で選べる 3 種類のブラウザ**: Cookie を引き継がない一時プロファイルの **Temporary Chrome**、普段のブラウザにつなぐ **My Browser**（macOS は Google Chrome・Brave・Microsoft Edge、Windows は Google Chrome）、エージェント専用の **ego lite** から場面に合わせて選べます。
-- **Mac でも Windows でも同じ操作**: Windows では ORRERY とエージェントが WSL2 で動き、Cua Driver・ego lite・My Browser 用の Chrome は Windows 側に入れます（Temporary Chrome のみ WSL2 側）。導入手順は [画面操作とブラウザーの準備](docs/screen-and-browser-setup.md) にまとめています。
+- **用途で選べる 3 種類のブラウザ**: Cookie を引き継がない一時プロファイルの **Temporary Chrome**、普段のブラウザにつなぐ **My Browser**（macOS も Windows も Chrome・Brave・Edge）、エージェント専用の **ego lite** から場面に合わせて選べます。
+- **Mac でも Windows でも同じ操作**: Windows では ORRERY とエージェントが WSL2 で動き、Cua Driver・ego lite・My Browser で使うブラウザー（Chrome・Brave・Edge）は Windows 側に入れます（Temporary Chrome のみ WSL2 側）。導入手順は [画面操作とブラウザーの準備](docs/screen-and-browser-setup.md) にまとめています。
 - **最小権限から始められる安心感**: 調査やコード読解は権限 `Off` のまま進め、UI 確認や操作が必要な場面だけ `View` / `Control` やブラウザを渡して終わったら戻せます。
 
 ![Mac の Antigravity で画面操作を Control に切り替え、Windows の Hermes で ego lite、Codex CLI で My Browser と reasoning effort（medium → xhigh）を順に切り替える](docs/images/guides/permission-switch-any-harness.gif)

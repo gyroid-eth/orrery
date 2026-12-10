@@ -397,7 +397,7 @@ Agents launched from NEW AGENT (or with `--tools` through the CLI or API) can re
 | Antigravity CLI | **Screen**: Off, View, Control<br>**Browser**: Off, Temporary Chrome, My Browser, ego lite (\*3) | **Screen**: Off, View, Control (\*1)<br>**Browser**: Off, Temporary Chrome, My Browser (\*2), ego lite (\*3) |
 
 - \*1 **Computer use on Windows (WSL2)**: requires the Cua Driver daemon running in an interactive Windows login session and WSL able to run Windows executables (`cua-driver.exe` via WSL interop). Otherwise only Off appears ([Setup](computer-use.md#driver-setup)).
-- \*2 **My Browser on Windows (WSL2)**: available only while Chrome (or the browser chosen in **Settings → Browser**) is running on Windows with remote debugging enabled ([troubleshooting My Browser](troubleshooting.md#my-chrome-unavailable)).
+- \*2 **My Browser on Windows (WSL2)**: available only while the browser chosen in **Settings → Browser** (Chrome, Brave, or Edge) is running on Windows with remote debugging enabled ([troubleshooting My Browser](troubleshooting.md#my-chrome-unavailable)).
 - \*3 **Antigravity CLI**: available in NEW AGENT on WSL as well, including standalone launches. However, Browser options are hidden when a global Chrome MCP is enabled because per-launch settings cannot replace it, and enabling Cua Driver directly in global MCP settings stops launch ([Computer use](computer-use.md#new-agent)).
 
 Overview of each option:

@@ -41,10 +41,10 @@ See [Computer use (Setup)](computer-use.md#driver-setup) for full installation, 
 |---|---|
 | Cua Driver | Windows (do not install inside WSL) |
 | ego lite | Windows (do not install inside WSL) |
-| Chrome for My Browser | Your usual Chrome on Windows |
+| The browser for My Browser | Your usual browser on Windows (Chrome, Brave, or Edge) |
 | Chrome for Temporary Chrome | Inside WSL (Linux Chrome or Chromium) |
 
-ORRERY and your agents run inside WSL and call Windows's Cua Driver, ego lite, and Chrome from WSL. If you want to use Temporary Chrome, install Linux Chrome or Chromium inside WSL following the notice under Browser in NEW AGENT or [Temporary Chrome on WSL](delegation.md#the-default-browser-for-dsh-and-hermes).
+ORRERY and your agents run inside WSL and call the Windows-side Cua Driver, ego lite, and the browser used for My Browser from WSL. If you want to use Temporary Chrome, install Linux Chrome or Chromium inside WSL following the notice under Browser in NEW AGENT or [Temporary Chrome on WSL](delegation.md#the-default-browser-for-dsh-and-hermes).
 
 ### 1. Install Cua Driver on Windows and run the daemon
 
