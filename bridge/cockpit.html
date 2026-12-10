@@ -638,6 +638,7 @@
   .up-logo{width:16px;height:16px;object-fit:contain;flex:none}
   .up-mark{position:relative;display:grid;place-items:center;width:28px;height:28px}
   .up-mark .up-logo{width:14px;height:14px}
+  .up-logo-fallback{display:inline-grid;place-items:center;border-radius:50%;background:var(--panel-2);color:var(--muted);font:700 10px/1 var(--font-ui,inherit)}
   .up-meter{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;fill:none;stroke-width:1.8}
   .up-meter-track{stroke:rgb(var(--theme-ink-rgb) / .14)}
   .up-meter-fill{stroke:var(--usage-accent);stroke-linecap:round;stroke-dasharray:var(--usage-left,0) 100}
@@ -7461,6 +7462,34 @@ function providerLogoSrc(asset){
 }
 const USAGE_LOGO={claude:'assets/anthropic.svg',codex:'assets/openai.svg',antigravity:'assets/google.svg',
   'opencode-go':OPENCODE_LOGO,dsh:'cockpit-assets/deepseek.svg'};
+// The same bundled files the roster uses, served by the cockpit itself. The
+// Telemetry `assets/` route can time out or answer 503 under load (#64), so a
+// failed header or popover logo falls back to them.
+const USAGE_LOGO_LOCAL={claude:'cockpit-assets/anthropic.svg',codex:'cockpit-assets/openai.svg',
+  antigravity:'cockpit-assets/google.svg'};
+const USAGE_LOGO_RETRY_MS=[1500,6000];
+// One logo <img> with a bounded recovery: a failed load moves to the local file,
+// is retried twice with a cache-busting query, then is replaced by a labelled
+// text mark instead of the browser's broken-image square.
+function usageLogoImage(src,label,hideLabel,localSrc){
+  const img=document.createElement('img');img.className='up-logo';
+  let attempt=0,current=src;
+  img.onerror=()=>{
+    if(localSrc&&current!==localSrc){current=localSrc;img.src=current;return;}
+    if(attempt<USAGE_LOGO_RETRY_MS.length){
+      const wait=USAGE_LOGO_RETRY_MS[attempt++];
+      setTimeout(()=>{if(img.isConnected)img.src=current+(current.includes('?')?'&':'?')+'retry='+attempt;},wait);
+      return;
+    }
+    const mark=document.createElement('span');
+    mark.className='up-logo up-logo-fallback';mark.dataset.logoFailed='true';
+    mark.textContent=label.charAt(0).toUpperCase();
+    if(hideLabel)mark.setAttribute('aria-hidden','true');
+    else{mark.setAttribute('role','img');mark.setAttribute('aria-label',label);}
+    img.replaceWith(mark);
+  };
+  img.src=src;img.alt=hideLabel?'':label;return img;
+}
 function usageVisibleWindows(prov){
   return prov.provider==='antigravity'
     ?prov.windows.filter(w=>w.limit!=='Claude and GPT models')
@@ -7494,7 +7523,7 @@ function paintUsageHeaderPercent(slot,percent,tier,unavailable='—'){
   return value;
 }
 function usageHeaderSlot(provider){
-  const logo=document.createElement('img');logo.className='up-logo';logo.src=USAGE_LOGO[provider];logo.alt=usageProviderName(provider);
+  const logo=usageLogoImage(USAGE_LOGO[provider],usageProviderName(provider),false,USAGE_LOGO_LOCAL[provider]);
   logo.classList.toggle('opencode-brand',provider==='opencode-go');
   const slot=createUsageHeaderReading(logo,provider!=='dsh');
   slot.dataset.provider=provider;
@@ -7712,7 +7741,7 @@ function usageProviderRow(prov){
   name.classList.toggle('stale',stale);
   name.title=providerName+(stale?' · stale'+(prov.observed_at?' · observed '+usageClock(prov.observed_at):''):'');
   const logo=USAGE_LOGO[prov.provider];
-  if(logo){const img=document.createElement('img');img.className='up-logo';img.src=logo;img.alt='';
+  if(logo){const img=usageLogoImage(logo,providerName,true,USAGE_LOGO_LOCAL[prov.provider]);
     img.classList.toggle('opencode-brand',prov.provider==='opencode-go');name.prepend(img);}
   const head=document.createElement('div');head.className='up-head';
   const body=document.createElement('div');body.className='up-body-of';
