@@ -35,13 +35,19 @@ def launcher(monkeypatch):
     info = {
         SHELL_PID: dict(pid=SHELL_PID, uid=os.getuid(), tty=TTY, group=SHELL_PID,
                         foreground=SHELL_PID, executable='/usr/bin/bash', birth='shell-birth'),
-        EDITOR_PID: dict(pid=EDITOR_PID, uid=os.getuid(), tty=TTY, group=SHELL_PID,
+        EDITOR_PID: dict(pid=EDITOR_PID, ppid=SHELL_PID, uid=os.getuid(), tty=TTY, group=SHELL_PID,
                          foreground=SHELL_PID, executable=NATIVE_CLAUDE, birth='editor-birth'),
     }
+    def process(_, pid, terminal=False):
+        if pid == EDITOR_PID:
+            return dict(info[pid], executable=state.editor_executable)
+        return info.get(pid)
+
     monkeypatch.setattr(submission, '_process_columns',
                         lambda *_: launcher_processes(comm=state.editor_comm))
-    monkeypatch.setattr(mobile_input.OSObserver, 'process',
-                        lambda _, pid, terminal=False: info.get(pid))
+    monkeypatch.setattr(submission, '_darwin_child_pids',
+                        lambda pid: [EDITOR_PID] if pid == SHELL_PID else [])
+    monkeypatch.setattr(mobile_input.OSObserver, 'process', process)
     monkeypatch.setattr(submission, '_editor_has_terminal_input', lambda *_: True)
     monkeypatch.setattr(submission, '_process_executable', lambda pid: state.editor_executable)
     return state
