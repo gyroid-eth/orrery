@@ -59,7 +59,7 @@ curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/ge
 - **前提チェックと uv**: 入口の `get.sh` は source を取得する前に、git・tmux・curl・Python 3.11 以上などの前提を確認します。`scripts/setup.sh` を直接実行した場合も前提を確認します。uv で導入済みの Python も使えます。対応する Python が見つからなければ、不足分を入れるコマンド（macOS なら `brew install python@3.12`、Ubuntu なら `sudo apt update && sudo apt install -y python3` など）を表示して止まります。uv 自体が無い場合や実行できない場合は、計画に追加し、承認後に sudo なしで `~/.local/bin` に入れます（shell の設定 file は変えません）。
 
 **オプションと実行環境**
-- **承認オプションと保存先**: 計画を確認し、進むときは自分で **`yes` と入力して Enter** を押します。利用者設定の変更対象は、Claude の MCP 登録と settings、Claude の利用者指示、Codex の利用者指示、および Antigravity を使う機械での `~/.gemini/config/`（`mcp_config.json`・`AGENTS.md`・`skills/`）です。個別の preview は `--ask-each`、包括承認は計画を読んで自分で `--yes` を選ぶ場合に使います。[同意と保存先](instruction-migration.md#consent)
+- **承認オプションと保存先**: 計画を確認し、進むときは自分で **`yes` と入力して Enter** を押します。利用者設定の変更対象は、Claude の MCP 登録と settings、Claude の利用者指示、Codex の利用者指示、および Antigravity 用の `~/.gemini/config/`（`mcp_config.json`・`AGENTS.md`・`skills/`）です。個別の preview は `--ask-each`、包括承認は計画を読んで自分で `--yes` を選ぶ場合に使います。[同意と保存先](instruction-migration.md#consent)
 - **起動制御**: `--no-start` は導入と確認まで行い、cockpit backend の起動・再起動を省きます。`ORRERY_NO_OPEN=1` は起動時のブラウザー自動表示だけを省きます。専用の tmux socket を変える場合は `ORRERY_COCKPIT_TMUX_SOCKET` を設定します（既定 `orrery-cockpit`）。[起動設定](configuration.md#runtime--build-変数)
 - **作業 folder**: agent に作業させる folder は、指定が無ければ `~/orrery-work` です（質問はしません。計画の画面に出ます）。別の folder にするときは `… | bash -s -- --project-key ~/my-project` を使います。
 - **専用 tmux server**: cockpit は専用の tmux server（`tmux -L orrery-cockpit`）で動きます。agent の tmux とは別なので、agent の一覧には出ません。出力を見る: `tmux -L orrery-cockpit attach`（Ctrl-b、d で戻る）。止める: `tmux -L orrery-cockpit kill-server`。もう一度起動する: 同じ 1 行。update のときは、自分が起動した cockpit なら新しい版で起動し直します（それ以外の cockpit は止めずに案内だけ）。
@@ -193,7 +193,7 @@ OpenCode Go・DeepSeek/Localだけを使う場合、ClaudeやChatGPTへのログ
 | `~/.codex/AGENTS.md` | ORRERY の指示（marker で囲んだ block だけ） |
 | `~/.codex/config.toml` | Codex の plugin と、その hook の承認（[Codex の plugin を入れる](#codex-の-plugin-を入れるcodex-を使う人)をしたときだけ） |
 | `$CLAUDE_CONFIG_DIR/CLAUDE.md`（既定 `~/.claude/CLAUDE.md`） | Claude の利用者単位の ORRERY 指示（marker 内の block） |
-| `~/.gemini/config/mcp_config.json`・`~/.gemini/config/AGENTS.md`・`~/.gemini/config/skills/` | Antigravity を使う機械で、`orrery-mail` MCP 登録、利用者単位の ORRERY 指示（marker 内の block）、`delegate`・`log` skill へのリンク |
+| `~/.gemini/config/mcp_config.json`・`~/.gemini/config/AGENTS.md`・`~/.gemini/config/skills/` | Antigravity 用の `orrery-mail` MCP 登録、利用者単位の ORRERY 指示（marker 内の block）、`delegate`・`log` skill へのリンク |
 | Mac: `~/Library/LaunchAgents`／Ubuntu: `~/.config/systemd/user` | Telemetry・Mail・Mail watcher を裏で動かす登録（cockpit はここに登録せず、専用の tmux server `tmux -L orrery-cockpit` で動きます） |
 
 既定の保存先では Claude と Codex の利用者設定を各 OS の home に置きます。WSL2 では Ubuntu の側です。設定の保存先を変更している場合は、承認前に表示される path を確認します。ORRERY はシェルの dotfile を変更しません。画面と Mail は既定で `127.0.0.1` で待ち受けます。[指示の移行](instruction-migration.md)

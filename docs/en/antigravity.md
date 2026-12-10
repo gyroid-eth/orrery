@@ -33,16 +33,37 @@ include the Gemini integration files.
 For [**NEW AGENT**](#dashboard-new-agent), the launcher configures Mail MCP in a
 private launch directory, or in the worktree for a delegated worktree launch.
 
-**To send Mail from a top-level `agent-start-gemini` session**, the standard
-`scripts/install.sh` runs `agentstack-gemini-setup --mcp` and `--instructions-only`
-after approval to configure `orrery-mail` in `~/.gemini/config/mcp_config.json`.
+**To send Mail from a top-level `agent-start-gemini` session**, the standard Tier 1
+`scripts/install.sh` runs `agentstack-gemini-setup` after approval to configure
+`orrery-mail` in `~/.gemini/config/mcp_config.json`, user hooks, and the shared
+managed block in `~/.gemini/config/AGENTS.md` (no separate setup command is needed;
+when both Claude and Gemini are unconfigured, one approval applies to both, and
+existing servers and keys are preserved). Because every session (including children)
+reads `~/.gemini/config/AGENTS.md`, ORRERY does not duplicate it in the workspace.
 You can also re-apply it directly with `~/.agentstack/bin/agentstack-gemini-setup --mcp`.
 
 Use the shared installer for updates. If installation fails, resolve the
 reported error and rerun `scripts/install.sh`. The normal uninstall removes the
 integration files recorded in the install manifest and keeps Antigravity CLI
-and user settings. To remove a manually configured Mail MCP entry, run
-`~/.agentstack/bin/agentstack-gemini-setup --uninstall` first.
+and user settings. To remove the managed Mail MCP entry, run
+`~/.agentstack/bin/agentstack-gemini-setup --uninstall` first (it removes only
+entries managed by this installation).
+
+### Bundled skills
+
+`scripts/install.sh` links the bundled `delegate` and `log` skills from
+`~/.agentstack/skills` into `~/.gemini/config/skills/<name>`. Antigravity reads
+`name` and `description` from `SKILL.md` and exposes them as slash commands (check
+them with `/skills`).
+
+Set `AGENTSTACK_GEMINI_SKILLS_DIR` to choose a different directory; if it lies
+outside Antigravity's standard search paths, register it in
+[Antigravity's discovery manifest](https://antigravity.google/docs/customization-discovery?tab=cli).
+When a bundled skill name overlaps with personal `skills.json` or `inherits`,
+precedence within the same personal scope is unspecified: inspect paths in `/skills`,
+resolve the overlap with `include_only`/`exclude` or a rename, and run `/skills reload`.
+The installer preserves existing same-name files or directories, and uninstall
+removes only symlinks whose recorded identity matches.
 
 <a id="gemini-consumer-terms"></a>
 ## Antigravity terms and usage
@@ -85,21 +106,21 @@ returns quota windows. A Gemini API key is unnecessary for this display.
 open `/mcp` to see whether `orrery-mail` is connected, then use that server's
 `send_message` tool. Use `/mcp` to verify a workspace-level entry too. Roster
 registration is a separate step. Tell the operator if MCP is missing or an
-approval is required. Direct launches with `agent-start-gemini` also pass `--settings` with managed Mail approvals and `statusLine`, and follow `AGENTSTACK_GEMINI_STANDALONE_SANDBOX` (`on` passes `--mode auto --sandbox`; `off` passes `--mode accept-edits` and `command(*)`; unset follows `/config`). The interactive launcher
+approval is required. `agent-start-gemini` defaults to `inherit` (`AGENTSTACK_GEMINI_STANDALONE_SANDBOX` unset), passing the user's `permissions` and `enableTerminalSandbox` plus managed Mail approvals and `statusLine` via `--settings` (leaving the rest of `settings.json` untouched and omitting `--mode`). Setting `AGENTSTACK_GEMINI_STANDALONE_SANDBOX=on` adds only `--sandbox`, while `=off` adds `--mode accept-edits` and `command(*)` in `permissions.allow`. It never passes `--dangerously-skip-permissions` and never reads `AGENTSTACK_CHILD_SANDBOX`. The interactive launcher
 uses the legacy runtime. If the global runtime returns
 `GEMINI_INTERACTIVE_RUNTIME_UNSUPPORTED`, use its supported delegated route.
 
 ### Reader
 
-Use Reader on desktop or phone to follow a managed interactive `agy` session as it works. Reader organizes the messages, tool activity, and results recorded by Antigravity. This requires Telemetry API 48 and a matching Cockpit. The existing `--configure-mcp` option adds the `orrery-reader` group to `hooks.json` and preserves the user's other groups. Sessions started after setup show work from the first input, including earlier messages you want to revisit. Text appears as Antigravity records it, and a finished compact appears as **Context compacted**. If a launch reports different conversation UUIDs, Reader waits for a new managed launch to establish its binding.
+Use Reader on desktop or phone to follow a managed interactive `agy` session as it works. Reader organizes the messages, tool activity, and results recorded by Antigravity. This requires Telemetry API 48 and a matching Cockpit. The standard `scripts/install.sh` (or `agentstack-gemini-setup`) adds the `orrery-reader` group to `hooks.json` and preserves the user's other groups. Sessions started after setup show work from the first input, including earlier messages you want to revisit. Text appears as Antigravity records it, and a finished compact appears as **Context compacted**. If a launch reports different conversation UUIDs, Reader waits for a new managed launch to establish its binding.
 
 Defaults:
 
 - binary: `agy`
-- model: `gemini-4-neon-high`
-- effort: `high` (from `AGENTSTACK_GEMINI_EFFORT`)
+- model: `gemini-4-neon-high` (override with `AGENTSTACK_GEMINI_MODEL`)
+- effort: `high` (from `AGENTSTACK_GEMINI_EFFORT`; shared default accepts `low`, `medium`, or `high`)
 
-The CLI launchers (`agent-start-gemini`, `spawn_gemini_child.sh`, and a direct
+`scripts/install.sh` persists `AGENTSTACK_GEMINI_MODEL` and `AGENTSTACK_GEMINI_EFFORT` in `env.sh` across reinstalls. Clear only the effort default by rerunning with `AGENTSTACK_GEMINI_EFFORT=`, or reset all saved defaults with `--reset-settings`. Explicit launch arguments take precedence, and `spawn_gemini_preregistered.sh` still accepts explicit `xhigh` for supporting models. The CLI launchers (`agent-start-gemini`, `spawn_gemini_child.sh`, and a direct
 `spawn_gemini_preregistered.sh` run) keep this `high` fallback. The Dashboard
 does not use it; see [Dashboard NEW AGENT](#dashboard-new-agent).
 
@@ -247,7 +268,7 @@ ORRERY reads the literal `export` assignment in the installed `env.sh`.
 The Dashboard service starts through launchd on macOS and through the service
 launcher on Linux and WSL, so it does not read `~/.zshrc` or `~/.bashrc`. To persist
 the setting, run `scripts/install.sh --gemini-standalone-sandbox on|off|inherit`.
-The installer saves it in `env.sh`, launchd/systemd, and `install-state.json`.
+Precedence is CLI option → runtime `AGENTSTACK_GEMINI_STANDALONE_SANDBOX` → existing `env.sh` → default `inherit`; clear individually with `AGENTSTACK_GEMINI_STANDALONE_SANDBOX=` or reset all defaults with `--reset-settings`. The installer saves it in `env.sh`, launchd/systemd, and `install-state.json`, preserving it across reinstalls, updates, and `agentctl.sh restart`.
 
 ## Dashboard controls
 

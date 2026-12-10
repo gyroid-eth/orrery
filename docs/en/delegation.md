@@ -364,6 +364,24 @@ This is a policy for the child, not technical isolation. The child runs with the
 
 Tool selections can change on resume. The operator can change the existing screen relay permission on a running launch. [Computer use API](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.en.md#computer-use-api)
 
+## Permission matrix across the five harnesses
+
+| Harness | Default | Workspace / with approval | Sandbox off | Browser / Computer use |
+|---|---|---|---|---|
+| Claude Code | CLI default when standalone; Bash sandbox off for parented children (`AGENTSTACK_CHILD_SANDBOX=off`) | Bash sandbox enabled with `AGENTSTACK_CHILD_SANDBOX=on` | `AGENTSTACK_CHILD_SANDBOX=off` | See next section |
+| Codex CLI | `workspace-write` + `on-request` when standalone (Dashboard standalone follows `config.toml` approval policy); `danger-full-access` + `never` for parented children | `workspace-write` (`AGENTSTACK_CHILD_SANDBOX=on` for parented children) | `danger-full-access` | See next section |
+| dsh | `workspace-write` (ignores `AGENTSTACK_CHILD_SANDBOX`) | `workspace-write` / `auto-review` | Telemetry dashboard **dsh approvals** (Full access) or API `dsh_approval_mode: "danger-full-access"` | See next section |
+| Hermes | Standalone ("Use setting") inherits Hermes config; parented children use local terminal under `AGENTSTACK_CHILD_SANDBOX=off` | `workspace-write` (`AGENTSTACK_CHILD_SANDBOX=on` for parented children) | `danger-full-access` / local terminal | See next section |
+| Antigravity CLI (standalone) | Inherits `~/.gemini/antigravity-cli/settings.json` | `AGENTSTACK_GEMINI_STANDALONE_SANDBOX=on` (`--mode auto --sandbox` from Dashboard; `--sandbox` from `agent-start-gemini`) | `AGENTSTACK_GEMINI_STANDALONE_SANDBOX=off` (`accept-edits` + `command(*)`) | See next section |
+
+- **Hermes defaults and `fresh` mode**: Only parented children (`parent_agent` set) read `AGENTSTACK_CHILD_SANDBOX`. Standalone Hermes ("Use setting") inherits Hermes's own configured backend without forcing `local`. In `fresh` mode, `hermes_permission` is rejected with `FRESH_SPAWN_FIELDS_INVALID` and hidden in the UI.
+- **Antigravity precedence**: For Dashboard standalone launches, `AGENTSTACK_CHILD_SANDBOX=on` overrides `AGENTSTACK_GEMINI_STANDALONE_SANDBOX=off`. Shell `agent-start-gemini` never reads `AGENTSTACK_CHILD_SANDBOX`.
+- **Tool visibility**: Claude hides excluded tools with `--disallowed-tools` and Codex with `enabled_tools`. Antigravity (`agy`) still lists all tools even when filtered because ORRERY adds allow rules rather than hiding tools; invoking an unapproved tool follows `agy`'s own permission prompt.
+
+### `PATH` for Hermes and dsh children
+
+Managed dsh and Hermes launches and resumes prepend `<install>/bin` (default `~/.agentstack/bin`) to the child process's `PATH`, so bundled helpers such as `agentstack-protected-roots` and `agentstack-await-reply` can be called directly.
+
 ## Browser and computer use: what is reachable, and what a person does
 
 Agents launched from NEW AGENT (or with `--tools` through the CLI or API) can receive **Computer use** (screen tools) and **Browser** access separately. Neither works without setup: both require preparation for your OS or browser and human approval when prompts appear. After launch, you can check and change supported permissions from the agent's details ([Computer use](computer-use.md#permission-status)).

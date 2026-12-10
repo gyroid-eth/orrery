@@ -252,7 +252,7 @@ WSL2 で使えるのは legacy mode の管理された起動だけです。管�
 
 Codex・dsh・Hermes・Antigravity の管理された再開では、保存した profile を確かめ直して使います。スマホは親なし・既定の承認で起動するので、WSL2 の Hermes と dsh で ego lite を使うときは PC の NEW AGENT か API から起動します。
 
-子は起動ごとの専用 directory で `ego-browser` を使います。ego lite にファイルやスクリーンショットの保存先を渡すときは、Linux の path を `wslpath -w` で Windows の path に変えます。`path` を省き、返った Windows の path を `wslpath -u` で戻してもかまいません。`/tmp/...` や `/mnt/c/...` をそのまま渡すと、`C:\tmp\...` や `C:\mnt\c\...` と読まれることがあります。
+子は起動ごとの専用 directory で `ego-browser` を使います。ego lite にファイルやスクリーンショットの保存先を渡すときは、Linux の path を `wslpath -w` で Windows の path に変えます。`path` を省き、返った Windows の path を `wslpath -u` で戻してもかまいません。`/tmp/...` や `/mnt/c/...` をそのまま渡すと、`C:\tmp\...` や `C:\mnt\c\...` と読まれることがあります。Windows では、CLI のバージョンや `nodejs` の出力が stderr に出ることがあります。
 
 ## Codex 固有の起動
 
@@ -387,7 +387,7 @@ monitor の danger command 検知は既定では passive です。`AGENTSTACK_MO
 
 ### Hook と reservation enforcement
 
-Claude Code は `check-file-reservation.sh` の PreToolUse hook で `Edit` / `Write` を hard block します。Codex では managed `~/.codex/AGENTS.md` が reserve / renew / release discipline を指示します。ORRERY の Codex plugin の hook を `/hooks` で trust すると、`apply_patch` と shell の書き込みの前にも PreToolUse hook が予約を確かめます。registry は共通なので、Claude と Codex の reservation は相互に見えます。
+Claude Code は `check-file-reservation.sh` の PreToolUse hook で `Edit` / `Write` を hard block します。Codex では managed `~/.codex/AGENTS.md` が reserve / renew / release discipline を指示します。ORRERY の Codex plugin の hook を `/hooks` で trust すると、`apply_patch` と shell の書き込みの前にも PreToolUse hook が予約を確かめます。core や plugin を更新した後は、Codex の `/hooks` で更新された定義を確認・承認してから再起動してください（[管理された Codex CLI の shell 書き込み](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/hooks.md#管理された-codex-cli-の-shell-書き込み)）。registry は共通なので、Claude と Codex の reservation は相互に見えます。
 
 `Bash`・script・別 tool で書く場合は Claude の予約 hook による確認・自動解放が無いため、書き終えた直後に自分で解放します（bound proxy は `release_reservations`、raw/direct は `release_file_reservations`）。
 

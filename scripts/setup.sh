@@ -764,8 +764,7 @@ say "        3. ${codex_instructions} (user-wide Codex instructions: ORRERY's ma
 say "                                     backup: next to it, AGENTS.md.bak.<time>"
 say "        4. ${claude_instructions} (user-wide Claude Code instructions: ORRERY's marked block)"
 say "                                     backup: next to it, CLAUDE.md.bak.<time>"
-say "        5. ${HOME}/.gemini/config/{mcp_config.json,AGENTS.md,skills/} (when Antigravity is used)"
-say "                                     existing files are backed up first"
+say "        5. ${HOME}/.gemini/config/{mcp_config.json,AGENTS.md,skills/} (Antigravity MCP server 'orrery-mail', user-wide instructions, and skills)"
 say "    - run 2 background services: dashboard (port ${dash_port:-8770}) and ORRERY Mail"
 say "    - ${mail_line}"
 # Before yes: what updating Mail costs and how to recover, from the one source

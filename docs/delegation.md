@@ -364,6 +364,24 @@ WSL から起動した Windows のプロセスは、その WSL が動く Windows
 
 道具の選択は resume 時に変更でき、稼働中の画面 relay の権限は operator API や UI から変更できます（[Computer use](computer-use.md)）。
 
+## 5 ハーネスの権限対応表
+
+| ハーネス | 既定 | Workspace / 承認あり | Sandbox off | ブラウザー / 画面操作 |
+|---|---|---|---|---|
+| Claude Code | 親なしは CLI 既定。親付き子は Bash sandbox 無効（`AGENTSTACK_CHILD_SANDBOX=off`） | `AGENTSTACK_CHILD_SANDBOX=on` で Bash sandbox 有効 | `AGENTSTACK_CHILD_SANDBOX=off` | 下の節を参照 |
+| Codex CLI | 親なしは `workspace-write`＋`on-request`（Dashboard 親なしは `config.toml` の承認方針）。親付き子は `danger-full-access`＋`never` | `workspace-write`（親付きは `AGENTSTACK_CHILD_SANDBOX=on`） | `danger-full-access` | 下の節を参照 |
+| dsh | `workspace-write`（`AGENTSTACK_CHILD_SANDBOX` 非参照） | `workspace-write` / `auto-review` | Telemetry dashboard の **dsh approvals**（Full access）または API `dsh_approval_mode: "danger-full-access"` | 下の節を参照 |
+| Hermes | 親なし（Use setting）は Hermes 側の設定を継承。親付き子は `AGENTSTACK_CHILD_SANDBOX=off` で local terminal | `workspace-write`（親付きは `AGENTSTACK_CHILD_SANDBOX=on`） | `danger-full-access` / local terminal | 下の節を参照 |
+| Antigravity CLI（親なし） | `~/.gemini/antigravity-cli/settings.json` を継承 | `AGENTSTACK_GEMINI_STANDALONE_SANDBOX=on`（Dashboard は `--mode auto --sandbox`、`agent-start-gemini` は `--sandbox`） | `AGENTSTACK_GEMINI_STANDALONE_SANDBOX=off`（`accept-edits`＋`command(*)`） | 下の節を参照 |
+
+- **Hermes の既定と `fresh` モード**: `AGENTSTACK_CHILD_SANDBOX` を参照するのは親付き子（`parent_agent` あり）のみです。親なし Hermes（Use setting）は Hermes 自身の設定を継承し、`local` を強制しません。`fresh` モードでは `hermes_permission` を `FRESH_SPAWN_FIELDS_INVALID` で拒否し、UI でも選択肢を隠します。
+- **Antigravity の優先順**: Dashboard の親なし起動では `AGENTSTACK_CHILD_SANDBOX=on` が `AGENTSTACK_GEMINI_STANDALONE_SANDBOX=off` より優先します。シェルの `agent-start-gemini` は `AGENTSTACK_CHILD_SANDBOX` を参照しません。
+- **ツールの見え方**: Claude は `--disallowed-tools`、Codex は `enabled_tools` で対象外のツールを隠します。Antigravity（`agy`）は ORRERY が許可追加のみを行うため、道具を絞っても一覧には全ツールが表示されます（自動承認外のツールを呼ぶときは `agy` の権限確認に従います）。
+
+### Hermes / dsh の子の `PATH`
+
+dsh と Hermes の管理起動・再開では、子プロセスの `PATH` 先頭に `<install>/bin`（既定 `~/.agentstack/bin`）を前置します。子の中から `agentstack-protected-roots` や `agentstack-await-reply` などの同梱コマンドをそのまま呼び出せます。
+
 ## ブラウザと computer use: 何が届くか、人がやること
 
 NEW AGENT の画面（または CLI・API の `--tools`）から起動する agent には、**画面操作（Computer use）** と **ブラウザー（Browser）** を別々に渡せます。どちらも設定なしでは動かず、OS やブラウザーに応じた準備と、実行時の許可が必要です。起動後は agent の詳細から利用中の権限を確認・変更できます（[Computer use](computer-use.md#permission-status)）。

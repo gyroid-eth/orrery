@@ -32,13 +32,19 @@ agy models
 [**NEW AGENT**](#dashboard-new-agent) では、Mail MCP を起動専用の設定に、worktree を
 使う委任起動では作業用 worktree に用意します。
 
-**`agent-start-gemini` で立てる親なし agent から Mail を送る場合**は、通常の `scripts/install.sh` が同意のうえで `agentstack-gemini-setup --mcp` と `--instructions-only` を実行して `~/.gemini/config/mcp_config.json` に `orrery-mail` を設定します。後から個別に入れ直す場合も `~/.agentstack/bin/agentstack-gemini-setup --mcp` を使えます。
+**`agent-start-gemini` で立てる親なし agent から Mail を送る場合**は、通常の Tier 1 `scripts/install.sh` が同意のうえで `agentstack-gemini-setup` を実行し、`~/.gemini/config/mcp_config.json` の `orrery-mail`・利用者 hook・`~/.gemini/config/AGENTS.md` の共通管理ブロックを自動で設定します（別の設定コマンドは不要です。Claude と Gemini の双方が未設定のときは 1 回の承認で両方に適用され、既存の他サーバーやキーは保持します）。`~/.gemini/config/AGENTS.md` は子を含む全セッションが読むため、作業フォルダ側には重ねません。後から個別に入れ直す場合は `~/.agentstack/bin/agentstack-gemini-setup --mcp` を使えます。
 
 更新時も連携ファイルは共通 installer で更新します。導入に失敗した場合は、
 表示された原因を解消して `scripts/install.sh` を再実行します。
 通常のアンインストールは所有記録にある連携ファイルを削除し、Antigravity CLI と
-利用者の設定を保持します。手動で追加した Mail MCP を外す場合は、先に
-`~/.agentstack/bin/agentstack-gemini-setup --uninstall` を実行します。
+利用者の設定を保持します。管理下の Mail MCP 設定を外す場合は、先に
+`~/.agentstack/bin/agentstack-gemini-setup --uninstall` を実行します（この install が管理する項目だけを削除します）。
+
+### 同梱する skill
+
+`scripts/install.sh` は同梱の `delegate` と `log` を `~/.agentstack/skills` から `~/.gemini/config/skills/<name>` へ symlink します。Antigravity は `SKILL.md` の `name`・`description` を読み込んで slash command として提供します（一覧は `/skills` で確認できます）。
+
+配置先は `AGENTSTACK_GEMINI_SKILLS_DIR` で変更できます。Antigravity の標準探索先より外に置く場合は、[Antigravity の discovery manifest](https://antigravity.google/docs/customization-discovery?tab=cli) に登録します。個人の `skills.json` や `inherits` と名前が重なるときは同一個人スコープ内の優先順が未規定のため、`/skills` でパスを確認し、`include_only`／`exclude` または改名で整理して `/skills reload` を実行してください。installer は既存の同名ファイル・ディレクトリを保持し、uninstall は記録と同一性が確認できた symlink だけを削除します。
 
 <a id="gemini-consumer-terms"></a>
 ## Antigravity の規約と使い方
@@ -79,23 +85,21 @@ test -d "$quota_runtime" && touch "$quota_runtime/antigravity-quota.enabled"
 `orrery-mail` が接続済みであることを確認し、Mail にはその `send_message` を使います。
 プロジェクト専用の MCP 定義を使う場合も、接続の確認場所は `/mcp` です。
 名簿への登録は別の処理です。MCP が見つからない、または承認が必要なら利用者に伝えます。
-`agent-start-gemini` からの直接起動でも管理下の Mail 許可と `statusLine` を含む `--settings` が渡り、`AGENTSTACK_GEMINI_STANDALONE_SANDBOX`（`on` なら `--mode auto --sandbox`、`off` なら `--mode accept-edits` と `command(*)`）で実行モードと端末サンドボックスを制御します。未設定時は CLI の `/config` の設定に従います。
+`agent-start-gemini` は既定で `inherit`（`AGENTSTACK_GEMINI_STANDALONE_SANDBOX` 未設定）として起動し、利用者の `permissions`・`enableTerminalSandbox` と管理下の Mail 許可・`statusLine` を `--settings` で渡します（`settings.json` の他の項目は渡さず `--mode` も付けません）。`AGENTSTACK_GEMINI_STANDALONE_SANDBOX=on` では `--sandbox` のみを付け、`=off` のときだけ `--mode accept-edits` と `permissions.allow` への `command(*)` を追加します。`--dangerously-skip-permissions` は使わず、`AGENTSTACK_CHILD_SANDBOX` も参照しません。
 この対話起動は legacy runtime 用です。global runtime の
 `GEMINI_INTERACTIVE_RUNTIME_UNSUPPORTED` が出る場合は、対応する委任経路を使います。
 
 ### Reader
 
-管理された対話型 `agy` の作業は、デスクトップとスマホの Reader で追えます。Antigravity が記録した発言、ツール操作、結果を整理して表示します。対応する Cockpit と Telemetry API 48 が必要です。既存の `--configure-mcp` が `hooks.json` に `orrery-reader` グループを追加します。管理グループ以外の設定は保持します。設定後に起動したセッションは、最初の入力から作業を表示し、前の発言も確認できます。本文は Antigravity が記録した時点で表示し、compact の完了は **Context compacted** として表示します。同じ起動で異なる会話 UUID を検出したときは、次の管理された起動まで binding を保留します。
+管理された対話型 `agy` の作業は、デスクトップとスマホの Reader で追えます。Antigravity が記録した発言、ツール操作、結果を整理して表示します。対応する Cockpit と Telemetry API 48 が必要です。通常の `scripts/install.sh`（または `agentstack-gemini-setup`）が `hooks.json` に `orrery-reader` グループを追加します。管理グループ以外の設定は保持します。設定後に起動したセッションは、最初の入力から作業を表示し、前の発言も確認できます。本文は Antigravity が記録した時点で表示し、compact の完了は **Context compacted** として表示します。同じ起動で異なる会話 UUID を検出したときは、次の管理された起動まで binding を保留します。
 
 Defaults:
 
 - binary: `agy`
-- model: `gemini-4-neon-high`
-- effort: `high` (from `AGENTSTACK_GEMINI_EFFORT`)
+- model: `gemini-4-neon-high`（`AGENTSTACK_GEMINI_MODEL` で変更可）
+- effort: `high`（`AGENTSTACK_GEMINI_EFFORT`。共有既定は `low`・`medium`・`high` のみ）
 
-The CLI launchers (`agent-start-gemini`, `spawn_gemini_child.sh`, and a direct
-`spawn_gemini_preregistered.sh` run) keep this `high` fallback. The Dashboard
-does not use it; see [Dashboard NEW AGENT](#dashboard-new-agent).
+`AGENTSTACK_GEMINI_MODEL` と `AGENTSTACK_GEMINI_EFFORT` は `scripts/install.sh` が `env.sh` に保存し、通常の再インストールで引き継ぎます。共有既定の effort をクリアするには `AGENTSTACK_GEMINI_EFFORT=` を付けて再実行するか `--reset-settings` で一括初期化します。起動コマンドの明示指定が優先され、`spawn_gemini_preregistered.sh` は対応モデルへの明示 `xhigh` を引き続き受理します。CLI launcher（`agent-start-gemini`、`spawn_gemini_child.sh`、`spawn_gemini_preregistered.sh` の直接実行）はこの `high` フォールバックを維持します。Dashboard では使われません（[Dashboard NEW AGENT](#dashboard-new-agent)）。
 
 For binary-free validation:
 
@@ -222,7 +226,7 @@ Dashboard から親なしで起動・再開する **Standalone** セッション
 常駐 Dashboard は macOS では launchd、Linux/WSL ではサービスの起動機構から
 起動するため、`~/.zshrc` や `~/.bashrc` を読み込みません。永続化する場合は
 `scripts/install.sh --gemini-standalone-sandbox on|off|inherit` を使います。
-installer が `env.sh`・launchd／systemd・`install-state.json` へ保存します。
+優先順は「CLI オプション → 実行時の `AGENTSTACK_GEMINI_STANDALONE_SANDBOX` → 既存 `env.sh` → 既定 `inherit`」で、`AGENTSTACK_GEMINI_STANDALONE_SANDBOX=` で個別クリア、`--reset-settings` で一括初期化できます。保存値は `env.sh`・launchd／systemd・`install-state.json` に入り、再インストール・更新・`agentctl.sh restart` で引き継がれます。
 
 ## Dashboard controls
 

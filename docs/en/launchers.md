@@ -252,7 +252,7 @@ WSL2 supports managed launches in legacy mode only. Unmanaged, fresh, and global
 
 Managed resumes of Codex, dsh, Hermes, and Antigravity check the saved profile again and reuse it. The phone launches standalone with the default approval mode, so on WSL2, launch Hermes and dsh with ego lite from NEW AGENT on the computer or through the API.
 
-The child runs `ego-browser` from a private launch directory. To give ego lite a save location for a file or screenshot, convert the Linux path with `wslpath -w`. You can also omit `path` and convert the returned Windows path back with `wslpath -u`. A raw `/tmp/...` or `/mnt/c/...` path can be read as `C:\tmp\...` or `C:\mnt\c\...`.
+The child runs `ego-browser` from a private launch directory. To give ego lite a save location for a file or screenshot, convert the Linux path with `wslpath -w`. You can also omit `path` and convert the returned Windows path back with `wslpath -u`. A raw `/tmp/...` or `/mnt/c/...` path can be read as `C:\tmp\...` or `C:\mnt\c\...`. On Windows, CLI version lines and `nodejs` output can arrive on stderr.
 
 ## Codex-specific startup
 
@@ -385,7 +385,7 @@ After writing the log, the agent passes its path to ORRERY Mail's `show_files`. 
 
 ### Hooks and reservation enforcement
 
-Claude Code hard-blocks `Edit` / `Write` through the `check-file-reservation.sh` PreToolUse hook. For Codex, the managed `~/.codex/AGENTS.md` instructs reserve / renew / release discipline. Once the ORRERY Codex plugin's hooks are trusted in `/hooks`, PreToolUse hooks also check reservations before `apply_patch` and shell writes. The registry is shared, so Claude and Codex reservations are mutually visible.
+Claude Code hard-blocks `Edit` / `Write` through the `check-file-reservation.sh` PreToolUse hook. For Codex, the managed `~/.codex/AGENTS.md` instructs reserve / renew / release discipline. Once the ORRERY Codex plugin's hooks are trusted in `/hooks`, PreToolUse hooks also check reservations before `apply_patch` and shell writes. After updating core or the plugin, review and approve the updated definitions in Codex `/hooks` and restart Codex ([Managed Codex CLI shell writes](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/hooks.en.md#managed-codex-cli-shell-writes)). The registry is shared, so Claude and Codex reservations are mutually visible.
 
 Writes through `Bash`, scripts, or other tools are not checked or automatically released by Claude's reservation hooks. Release the reserved files yourself immediately after writing: bound proxy `release_reservations`, raw/direct `release_file_reservations`.
 
