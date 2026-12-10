@@ -14,7 +14,7 @@
 | --- | --- |
 | **macOS で Claude Code / Codex から始める** | Homebrew 未導入なら [Mac](#mac) の手順 1 から導入（導入済みなら [始める前に](#始める前に)） → [1 行で入れる](#1-行で入れる更新する) → [Mac の CLI ログイン](#mac)（Codex Desktop と連携する場合のみ任意で [Codex plugin](#codex-の-plugin-を入れるcodex-を使う人)） |
 | **Ubuntu 24.04 以降で Claude Code / Codex から始める** | [始める前に](#始める前に) → [1 行で入れる](#1-行で入れる更新する) → 使う CLI（Claude Code / Codex）を導入してログイン（Codex Desktop と連携する場合のみ任意で [Codex plugin](#codex-の-plugin-を入れるcodex-を使う人)） |
-| **Windows（WSL2 Ubuntu）で始める** | [Windows 11（WSL2 の準備）](#windows-11) → Ubuntu 内で [1 行で入れる](#1-行で入れる更新する) → ブラウザまたは [Windows デスクトップアプリ](#windows-デスクトップアプリ) で開く |
+| **Windows（WSL2 Ubuntu）で始める** | [Windows 11（WSL2 の準備）](#windows-11) → Ubuntu 内で [1 行で入れる](#1-行で入れる更新する) → ブラウザーまたは [Windows デスクトップアプリ](#windows-デスクトップアプリ) で開く |
 | **OpenCode Go / DeepSeek / Local LLM だけで始める** | Claude Code・Codex・Gemini のログイン不要。[始める前に](#始める前に) → [1 行で入れる](#1-行で入れる更新する) → [DeepSeek・dsh / Hermes の初回設定](#deepseekdsh--hermes-の初回設定)（[API 初期設定ガイド](native-setup.md)） |
 | **Gemini（Antigravity）を追加する** | [1 行で入れる](#1-行で入れる更新する) → [Gemini の導入ガイド](antigravity.md) |
 | **Obsidian 研究セットを試す** | [1 行で入れる](#1-行で入れる更新する) → [0. Obsidian の導入](#0-obsidian一緒に使う場合) → [Obsidian と一緒に使う](#obsidian-と一緒に使う)（demo vault + `digest-paper`） |
@@ -91,7 +91,7 @@ curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/ge
 | OpenCode Go（dsh・Hermes） | OpenCode Go のキーと接続先、許可するフォルダーを準備。dsh は Node.js 24.2 以上を使用。[初期設定](native-setup.md#opencode-goを使う場合) |
 | DeepSeek / Local（dsh・Hermes） | API 接続、model、必要なキーと鍵束を準備。dsh は Node.js 24.2 以上を使用。[初期設定](native-setup.md) |
 | 画面操作 | 配布元から Cua Driver 0.55.0 を別途入れ、OS の画面収録・操作を許可します。[導入と署名確認](computer-use.md#driver-setup) · [利用状況送信と更新確認の停止](computer-use.md#driver-privacy) · [選べないとき](troubleshooting.md#computer-use-unavailable) |
-| ブラウザー操作 | Chrome と利用する harness の接続設定。[ブラウザーの設定と許可](delegation.md#ブラウザと-computer-use-何が届くか人がやること) |
+| ブラウザー操作 | Chrome と利用する harness の接続設定。[ブラウザーの設定と許可](delegation.md#ブラウザーと-computer-use-何が届くか人がやること) |
 | スマホ | Tailscale の設定と端末の到達範囲の確認。[スマホ閲覧](mobile.md) |
 | ChatGPT MCP | 既定ポート 8792 の読み取り専用アダプターをペアリングし、専用 Tunnel と workspace を設定。[ChatGPT MCP](chatgpt-mcp.md) |
 | Obsidian の研究セット | Obsidian と研究用の vault・skill を追加。[研究セット](research-set.md) |
@@ -147,9 +147,11 @@ cd ~/orrery-telemetry && AGENTSTACK_AUTO_OPEN_CHILD=1 ./scripts/install.sh
 
 以下は、OS ごとの前提準備・CLI ログイン・Obsidian 連携・手動導入のステップバイステップ手順です。
 
-## はじめて入れる人へ（ブラウザで使う・Mac / Windows WSL2）
+<a id="はじめて入れる人へブラウザで使うmac--windows-wsl2"></a>
 
-この節で、自分のMacまたはWindows 11のPCにORRERYを入れ、ブラウザでcockpitを開きます。共通の導入を終えたら、選んだ接続先の準備だけを進めます。コマンドは1つずつコードブロックに分けています。デスクトップアプリ（`ORRERY.app`）は使いません。Macでもブラウザで開きます。アプリのbuildや常駐は、「動作環境」以降を参照してください。
+## はじめて入れる人へ（ブラウザーで使う・Mac / Windows WSL2）
+
+この節で、自分のMacまたはWindows 11のPCにORRERYを入れ、ブラウザーでcockpitを開きます。共通の導入を終えたら、選んだ接続先の準備だけを進めます。コマンドは1つずつコードブロックに分けています。デスクトップアプリ（`ORRERY.app`）は使いません。Macでもブラウザーで開きます。アプリのbuildや常駐は、「動作環境」以降を参照してください。
 
 **先に選ぶもの**: Claude Code・Codex CLI・Gemini・OpenCode Go・DeepSeek・Local modelsから使う系統を選びます。必要なものは系統ごとに異なります。
 
@@ -264,7 +266,7 @@ codex --version
 codex login
 ```
 
-聞かれたら ChatGPT のアカウントでログインします（ブラウザが開かなければ、表示に従います）。**確かめ**: 画面の案内どおりにログインを終えると、その旨の表示が出ます（文面は Codex の版で変わります）。
+聞かれたら ChatGPT のアカウントでログインします（ブラウザーが開かなければ、表示に従います）。**確かめ**: 画面の案内どおりにログインを終えると、その旨の表示が出ます（文面は Codex の版で変わります）。
 
 **Claude Code**（Claude の有料 plan がある人）
 
@@ -292,7 +294,7 @@ Claude Code/Codexを選んだ人は、ここまででcockpitの`+ NEW AGENT`か�
 
 ### Windows 11
 
-ORRERY は Windows の中の Ubuntu（WSL2）で動き、画面は Windows のブラウザに出ます。Obsidian は Windows 側です。
+ORRERY は Windows の中の Ubuntu（WSL2）で動き、画面は Windows のブラウザーに出ます。Obsidian は Windows 側です。
 
 **1. WSL2 の Ubuntu**
 
@@ -360,7 +362,7 @@ codex --version
 codex login
 ```
 
-聞かれたら ChatGPT のアカウントでログインします（ブラウザが開かなければ、表示された URL を Windows のブラウザに貼ります）。**確かめ**: 画面の案内どおりにログインを終えると、その旨の表示が出ます（文面は Codex の版で変わります）。
+聞かれたら ChatGPT のアカウントでログインします（ブラウザーが開かなければ、表示された URL を Windows のブラウザーに貼ります）。**確かめ**: 画面の案内どおりにログインを終えると、その旨の表示が出ます（文面は Codex の版で変わります）。
 
 **Claude Code**（Claude の有料 plan がある人）
 
@@ -382,7 +384,7 @@ source ~/.bashrc
 claude
 ```
 
-ログインし（ブラウザが開かなければ、表示された URL を Windows のブラウザに貼ります）、最初の質問にすべて答えて、入力欄が出たら `/exit` と打ちます。
+ログインし（ブラウザーが開かなければ、表示された URL を Windows のブラウザーに貼ります）、最初の質問にすべて答えて、入力欄が出たら `/exit` と打ちます。
 
 Claude Code/Codexを選んだ人は、ここまででcockpitの`+ NEW AGENT`からそのagentを起動できます。続いて Obsidian と使う人は、「Obsidian と一緒に使う」へ進んでください。Codex Desktop（Codex App）も ORRERY と連携させる場合は、そのあと（Obsidian を使わない人は今）「[Codex の plugin を入れる](#codex-の-plugin-を入れるcodex-を使う人)」も行います（Codex CLI だけを使う場合は不要です）。
 
@@ -459,7 +461,7 @@ cockpit は orrery-telemetry の最新の release に合わせて作っていま
 次の 4 つがそろっていれば準備完了です。
 
 - `~/.agentstack/bin/agentstack-doctor` が問題を報告しない
-- ブラウザで `http://127.0.0.1:8770/` を開くと orrery-telemetry の dashboard が表示される
+- ブラウザーで `http://127.0.0.1:8770/` を開くと orrery-telemetry の dashboard が表示される
 - `curl -s http://127.0.0.1:8770/api/version` に `"api": 2` 以上がある。1 は、この仕組みより前のすべての版（`version` が [最新の release](https://github.com/gyroid-eth/orrery-telemetry/releases/latest) と同じならなおよい）
 - **選んだ接続先の準備**: Claude Code/Codexを使う場合は、以下のCLI初回設定を終えていること。OpenCode Go・DeepSeek/Localを使う場合は、[API初期設定ガイド](native-setup.md)に沿ってdsh/Hermes・キーの保存・接続設定を準備し、実起動を確認します。
 
@@ -512,9 +514,11 @@ script は 1 回で次を行います。
 ==============================================================
 ```
 
-#### 3. ブラウザで開く
+<a id="3-ブラウザで開く"></a>
 
-表示された `http://127.0.0.1:8791/cockpit.html` をブラウザで開きます。
+#### 3. ブラウザーで開く
+
+表示された `http://127.0.0.1:8791/cockpit.html` をブラウザーで開きます。
 
 - Mac: Safari や Chrome で開きます
 - Windows: **Windows 側の** Edge や Chrome、または [Windows デスクトップアプリ](#windows-デスクトップアプリ)で開きます。WSL2 の `127.0.0.1` は Windows 側に転送されます
@@ -632,7 +636,7 @@ cockpit を更新するときは、WSL2 側で共通の更新手順を実行し�
 
 | 環境・機能 | 提供経路と確認状況 |
 | --- | --- |
-| macOSのcockpit | `ORRERY.app`またはブラウザ。主な利用対象 |
+| macOSのcockpit | `ORRERY.app`またはブラウザー。主な利用対象 |
 | Ubuntu WSL2の共通導入 | Telemetryのinstall・Mail・dashboard・既存CLI起動の確認済み経路。cockpit固有の全操作を確認した意味ではない |
 | WSL2 の cockpit | Windows x64 デスクトップアプリまたは Windows のブラウザー。Windows Terminal やクリップボードなど WSL 固有の操作は確認を継続 |
 | WSL2のDeepSeek/Localと鍵束 | 実装された経路があり、準備手順を案内。新規鍵束準備を含む全組合せの通し確認は未完了 |

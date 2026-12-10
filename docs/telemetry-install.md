@@ -215,7 +215,7 @@ Windows では WSL2 の Ubuntu の中に入れます。Ubuntu の中は Linux �
    ./scripts/install.sh --project-key ~/work/your-project
    ```
    対話で出た変更だけ、それぞれの preview に従って承認します。`dashboard healthy` は dashboard が応答することを示します。次に [確認](#確認) の doctor と selftest を実行します。
-5. **dashboard を開く。** Windows のブラウザで `http://127.0.0.1:8770/` を開きます。WSL2 の localhost は Windows 側に転送されるので、そのまま届きます。
+5. **dashboard を開く。** Windows のブラウザーで `http://127.0.0.1:8770/` を開きます。WSL2 の localhost は Windows 側に転送されるので、そのまま届きます。
 6. **Claude Code か Codex CLI を Ubuntu の中に入れてログインする。** Windows 側に入れたものは使えません（agent は Ubuntu の tmux の中で動きます）。
    ```bash
    # Claude Code（native installer。~/.local/bin に入る）
@@ -226,7 +226,7 @@ Windows では WSL2 の Ubuntu の中に入れます。Ubuntu の中は Linux �
    echo 'export PATH="$HOME/.npm-global/bin:$HOME/.local/bin:$PATH"' >> ~/.bashrc && source ~/.bashrc
    npm install -g @openai/codex@latest
    ```
-   ログインは `claude`（起動後に `/login`）と `codex login` です。表示された URL を Windows 側のブラウザで開いて認可します。
+   ログインは `claude`（起動後に `/login`）と `codex login` です。表示された URL を Windows 側のブラウザーで開いて認可します。
    Windows 側にも Codex を入れている場合、Ubuntu の PATH には Windows の `codex`（`/mnt/c/...`）も見えますが、これは Ubuntu の中では動きません。installer はそれを候補から外し、Ubuntu の中に入れた `codex`（`--version` に答えるもの）を選びます。agent が `/delegate` で Codex の子を起動するときも同じ規則で選び、agent の shell に `AGENTSTACK_CODEX_BIN` が無ければ、installer が `~/.agentstack/env.sh` に保存した値を使います。以前の install で Windows の `codex` が保存されていても、再実行すると選び直します。`agentstack-doctor` が `warn: Codex launcher binary ... cannot start Codex` と出したら、Ubuntu の中に Codex を入れてから installer を再実行してください。 理由の部分は 2 通りです。`exited with status N after 0s: …` は `codex --version` がすぐにエラーで終わったことを示し、続く 1 行がそのエラーです（`Missing optional dependency …` なら、その shell の PATH にある node が Codex を入れた版と違います。login shell（`zsh -lc` など）から installer を実行するか、`--codex-bin` で指定します）。`did not finish within 10s and was stopped` は時間内に応答しなかったことを示します。
    以前から Ubuntu に Codex が入っている場合も、`npm install -g @openai/codex@latest` で最新にしてください。古い版では GPT-6 系のモデルで起動した子が API に拒否されます（WSL で 0.153.4 は拒否、0.158.0 は応答）。
    Codex の子を使うなら、installer の後で [history binding を入れて `/hooks` で一度承認](#codex-を使う場合-history-binding-を入れて-hooks-で一度承認する) してください。しないと、Codex の起動が最大で約90秒待たされることがあります。
