@@ -846,7 +846,9 @@ async def test_cockpit_never_replays_a_key_after_its_screen_proof_is_lost(monkey
     monkeypatch.setattr(submission, 'try_lock', lambda _: os.open(os.devnull, os.O_RDONLY))
     monkeypatch.setattr(submission, 'POLL', .001)
     assert await bridge.submit_prompt('%1', '/log', diagnostics=diagnostics) == 'unknown'
-    assert diagnostics == {'reason': reason}
+    # A partial write leaves the reason ambiguous; the detail says whether Enter went out.
+    detail = {'detail': 'enter-attempted' if key == 'C-m' else 'enter-not-sent'} if race == 'partial' else {}
+    assert diagnostics == {'reason': reason, **detail}
     assert attempted == (['Down', 'C-m'] if key == 'C-m' else ['Down'])
     assert dispatched == (['Down'] if key == 'C-m' else [])
     assert len(writes) == (1 if race in ('blocked', 'partial') else 0)

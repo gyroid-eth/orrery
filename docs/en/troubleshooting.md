@@ -340,7 +340,7 @@ The reason code (`input-not-found`, for example) is kept in the cockpit backend 
 | ORRERY.app on Windows 11 + WSL2 | inside WSL2: `~/.local/state/orrery/windows-cockpit-8791.log` (`$XDG_STATE_HOME/orrery/` when that is set; 8791 is the port in use) |
 | `scripts/start-cockpit.sh` in a terminal | that terminal's own output |
 
-Look for lines starting with `[orrery action]`. A failed send looks like `{"operation": "submit-prompt", ..., "reason": "input-not-found"}`. If `Delivery unconfirmed for` appears, the text stays in the composer with `Not confirmed` beside it (hover it for the sentence). Check the terminal, then use the arrow button (send again) or the × button (dismiss). Sending the identical text again by reflex is blocked, and a late acknowledgement from the terminal clears the composer automatically.
+Look for lines starting with `[orrery action]`. A failed send looks like `{"operation": "submit-prompt", ..., "reason": "input-not-found"}`. When an `unknown` result has the reason `pane-changed`, `terminal-unavailable`, or `terminal-timed-out`, it ends in `:enter-not-sent` (no Enter was sent) or `:enter-attempted` (Enter went out and the result is unknown). `draft-unconfirmed:scrolled-draft` means a draft that scrolled inside the Antigravity editor could not be confirmed, so no Enter was sent. If `Delivery unconfirmed for` appears, the text stays in the composer with `Not confirmed` beside it (hover it for the sentence). Check the terminal, then use the arrow button (send again) or the × button (dismiss). Sending the identical text again by reflex is blocked, and a late acknowledgement from the terminal clears the composer automatically.
 
 - The active pane is the right one
 - You are not in the middle of IME composition

@@ -2069,6 +2069,12 @@ class TmuxControlBridge:
         def outcome(status, reason):
             if diagnostics is not None:
                 diagnostics["reason"] = reason
+                if status == 'unknown' and wrote and text is not None and mode is None and 'detail' not in diagnostics:
+                    # These reasons alone don't say whether Enter went out.
+                    if reason in ('pane-changed', 'terminal-unavailable', 'terminal-timed-out'):
+                        diagnostics['detail'] = 'enter-attempted' if enter_attempted else 'enter-not-sent'
+                    elif reason == 'draft-unconfirmed' and last_view is not None and last_view.scrolled:
+                        diagnostics['detail'] = 'scrolled-draft'
             if mobile_admission is not None and text is not None and wrote:
                 # After a paste, even a rejected Enter can leave an editable
                 # draft. Report that only when the same pane showed our text.
@@ -2533,6 +2539,7 @@ class TmuxControlBridge:
             lock = None
             loaded = steer_key_started = False
             problem = None
+            record = b''
             try:
                 async with authorized():
                     observed = await capture()
@@ -2644,52 +2651,70 @@ class TmuxControlBridge:
                 multiline = '\n' in text or '\r' in text
                 if not before.allows_paste(text, operator=True):
                     return outcome('paste-unavailable' if multiline else 'refused', 'paste-unavailable')
+                # A cockpit paste names itself in the pane lock until an Enter
+                # for it is tried, so a send that stopped before Enter can finish.
+                record = (submission.operator_paste_digest(before, text)
+                          if mode is None and mobile_admission is None else b'')
+                resuming = False
                 if not before.empty:
-                    return outcome('refused', 'editor-not-empty' if before.draft else 'editor-not-ready')
-                with tempfile.TemporaryDirectory(prefix='orrery-compose-') as tmp:
-                    path = Path(tmp) / 'prompt'
-                    path.write_bytes(text.encode('utf-8', errors='replace'))
-                    result = await command(['load-buffer', '-b', name, str(path)])
-                    if not result.ok or result.overflow:
-                        return outcome('refused', 'load-buffer-failed')
-                    loaded = True
-                async with authorized():
-                    if steer:
-                        current, generation = await capture_steer_effect()
-                    else:
-                        current = await capture_draft(before.identity, admission_held=mobile_admission is not None)
-                    if current is None or current.identity != before.identity:
-                        return outcome('refused', 'pane-changed')
-                    if current.mcp_preparing:
-                        return outcome('refused', 'antigravity-mcp-preparing')
-                    if not current.allows_paste(text, operator=True):
-                        return outcome('paste-unavailable' if multiline else 'refused', 'paste-unavailable')
-                    if steer and (current.editor != before.editor or current.foreground_command != before.foreground_command
-                                  or submission.steer_key(current, process, '') != key):
-                        return outcome('refused', 'steer-state-changed')
-                    if not current.empty or (claim is not None and not claim()):
-                        return outcome('refused', 'editor-changed' if not current.empty else 'input_busy')
-                    wrote = True
-                    if mobile_admission is not None and diagnostics is not None:
-                        diagnostics['paste_attempted'] = True
-                    if steer:
-                        if await start_steer_effect(paste, current, generation, '') is None:
-                            wrote = False
+                    # Our own paste is still the draft: send Enter without pasting again.
+                    if record and before.draft and not text.lstrip().startswith(('/', '$')):
+                        with contextlib.suppress(OSError):
+                            resuming = (os.pread(lock, len(record) + 1, 0) == record
+                                        and submission.ready(before, text, operator=True))
+                    if not resuming:
+                        return outcome('refused', 'editor-not-empty' if before.draft else 'editor-not-ready')
+                if resuming:
+                    wrote = paste_acknowledged = True
+                else:
+                    with tempfile.TemporaryDirectory(prefix='orrery-compose-') as tmp:
+                        path = Path(tmp) / 'prompt'
+                        path.write_bytes(text.encode('utf-8', errors='replace'))
+                        result = await command(['load-buffer', '-b', name, str(path)])
+                        if not result.ok or result.overflow:
+                            return outcome('refused', 'load-buffer-failed')
+                        loaded = True
+                    async with authorized():
+                        if steer:
+                            current, generation = await capture_steer_effect()
+                        else:
+                            current = await capture_draft(before.identity, admission_held=mobile_admission is not None)
+                        if current is None or current.identity != before.identity:
+                            return outcome('refused', 'pane-changed')
+                        if current.mcp_preparing:
+                            return outcome('refused', 'antigravity-mcp-preparing')
+                        if not current.allows_paste(text, operator=True):
+                            return outcome('paste-unavailable' if multiline else 'refused', 'paste-unavailable')
+                        if steer and (current.editor != before.editor or current.foreground_command != before.foreground_command
+                                      or submission.steer_key(current, process, '') != key):
                             return outcome('refused', 'steer-state-changed')
-                    else:
-                        await begin_command(paste)
-                        if renew_deadline is not None:
-                            deadline = renew_deadline()
-                # The target admission covers the write. Wait for its ACK
-                # after releasing admission, with the pane still serialized.
-                result = await complete_command()
-                if not result.ok or result.overflow:
-                    return outcome('unknown', 'paste-unconfirmed')
-                if steer and before.editor == 'agy' and result.lines == [AGY_STEER_REFUSED]:
-                    wrote = False
-                    return outcome('refused', 'steer-state-changed')
-                paste_acknowledged = True
-                loaded = False
+                        if not current.empty or (claim is not None and not claim()):
+                            return outcome('refused', 'editor-changed' if not current.empty else 'input_busy')
+                        wrote = True
+                        if mobile_admission is not None and diagnostics is not None:
+                            diagnostics['paste_attempted'] = True
+                        if steer:
+                            if await start_steer_effect(paste, current, generation, '') is None:
+                                wrote = False
+                                return outcome('refused', 'steer-state-changed')
+                        else:
+                            if record:
+                                with contextlib.suppress(OSError):
+                                    os.ftruncate(lock, 0)
+                                    os.pwrite(lock, record, 0)
+                            await begin_command(paste)
+                            if renew_deadline is not None:
+                                deadline = renew_deadline()
+                    # The target admission covers the write. Wait for its ACK
+                    # after releasing admission, with the pane still serialized.
+                    result = await complete_command()
+                    if not result.ok or result.overflow:
+                        return outcome('unknown', 'paste-unconfirmed')
+                    if steer and before.editor == 'agy' and result.lines == [AGY_STEER_REFUSED]:
+                        wrote = False
+                        return outcome('refused', 'steer-state-changed')
+                    paste_acknowledged = True
+                    loaded = False
 
                 # Wait for the editor to render the same draft on consecutive
                 # observations. Some editors still treat a near-paste Enter as a newline.
@@ -2898,6 +2923,10 @@ class TmuxControlBridge:
                     self._abort_mobile_stream()
                 finally:
                     if lock is not None:
+                        if record and enter_attempted:
+                            # Enter may have taken the draft: never resume it.
+                            with contextlib.suppress(OSError):
+                                os.ftruncate(lock, 0)
                         os.close(lock)
 
     async def read_mobile_history_size(self, pane_id: str, *, deadline: float) -> int | None:
