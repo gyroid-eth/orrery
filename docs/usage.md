@@ -516,7 +516,7 @@ DeepSeek・dsh / Hermesを初めて使う場合は、ガイドと同じ次の順
 
 5. macOS の legacy 接続で Telemetry API 53 以降のカタログに `computer_modes` がある場合、**Computer use** で **Off**（画面の道具なし）、**View**（確認）、**Control**（確認と操作）を選べます。Claude Code、Codex CLI、dsh、Hermes、Antigravity CLI が対象です。旧カタログではスイッチを表示する場合があり、互換の Cua Driver 指定を使います。**Browser** は利用可能な Off・Temporary Chrome・My Browser（**Settings → Browser** で選んだ Chrome・Brave・Edge）・ego lite から選びます。ego lite では、続けて **No sign-in**（ログインしない公開用 profile）か **Sign in**（ログイン用 profile で、あなたとして操作する）を選びます。ログイン用 profile が 2 つ以上あるときだけ、使う profile も選びます。ego lite を使えないときは、理由が 1 行出ます（[準備](computer-use.md#new-agent)）。古いカタログでは単一のスイッチになる場合があります。fresh ではこの道具欄を表示しません。スマホは専用の [New agent の案内](mobile.md) を参照してください。
 
-2 台以上のコンピューターをつないでいるときは、起動する機械の選択も出ます（既定は **This machine**）。別の機械を選ぶと、model・effort・フォルダーの候補はその機械から取り、Computer use と Browser の欄は出ません。起動すると、その機械の agent を開きます。機械をつなぐ手順は [Peer Mail](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md) にあります。
+2 台以上のコンピューターをつないでいるときは、起動する機械の選択も出ます（既定は **This machine**）。別の機械を選ぶと、model・effort・フォルダーの候補はその機械から取ります。その機械の Telemetry が新しい版なら、harness・Computer use・Browser・名前・role もこの機械と同じ欄で選べ、候補はその機械が出せるものです。出せない Browser の種類は理由付きで灰色になり、出せない選択で起動すると、その機械が起動の前に理由を添えて断り、理由はフォームに出ます。古い版の機械では、これらの欄は出ません。起動すると、その機械の agent を開きます。機械をつなぐ手順は [Peer Mail](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md) にあります。
 
 ORRERY の NEW AGENT は独立 agent として起動します。Antigravity の親なし起動には、macOS か Linux（WSL を含む）と、カタログに standalone 対応を返す Telemetry（API 50 以降）が必要です。対応する起動では Git 管理外の作業フォルダーも選べます。親を付ける場合や Isolation を指定する場合は独立した Telemetry の NEW AGENT を使います。古い Telemetry で親なしに対応しない場合は、Telemetry 側の委任起動を使います。準備と併用条件は Telemetry の [Computer use](computer-use.md) と [Antigravity](antigravity.md) を参照してください。
 
