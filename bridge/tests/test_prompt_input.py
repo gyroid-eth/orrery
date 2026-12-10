@@ -2163,6 +2163,25 @@ async def test_host_steer_waits_for_a_wrapped_draft_to_settle(monkeypatch, tmp_p
     assert writes == ['paste-buffer', 'C-m']
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize('redraw', ['wsl-codex-capture', 'wsl-codex-repeated-redraw'])
+async def test_host_steer_submits_the_wsl_codex_draft_with_a_limit_warning(monkeypatch, tmp_path, redraw):
+    text = 'STEER-CHECK NobleRamanujan long line: please copy this whole line exactly, then write STEER RECEIVED.'
+    assert len(text) == 101
+    result, diagnostics, writes, _ = await run_steer_fixture(monkeypatch, tmp_path, 'codex', '', redraw, text=text)
+    assert result == 'accepted', (diagnostics, writes)
+    assert writes == ['paste-buffer', 'C-m']
+
+
+@pytest.mark.asyncio
+async def test_host_steer_rechecks_a_wsl_codex_draft_before_clearing_it(monkeypatch, tmp_path):
+    text = 'STEER-CHECK NobleRamanujan long line: please copy this whole line exactly, then write STEER RECEIVED.'
+    result, diagnostics, writes, _ = await run_steer_fixture(
+        monkeypatch, tmp_path, 'codex', '', 'wsl-codex-cleanup-redraw', text=text)
+    assert result == 'refused', diagnostics
+    assert writes == ['paste-buffer', 'BSpace']
+
+
 @pytest.mark.parametrize('change,detail', [
     ({'editor': None, 'running': False}, 'editor-hidden'),
     ({'running': False}, 'turn-ended'),
@@ -2392,6 +2411,10 @@ async def run_steer_fixture(monkeypatch, tmp_path, editor, mode, failure=None, *
     proof_reversed = False
     writer_boundary = None
     output_generation = 0
+    wsl_screen = None
+    if (failure or '').startswith('wsl-codex-'):
+        path = Path(__file__).with_name('fixtures') / 'codex-0.172-steer-101-wsl.ansi'
+        wsl_screen = path.read_text().splitlines()
     monkeypatch.setattr(submission.time, 'time_ns', lambda: now_ms * 1_000_000)
 
     def process(_):
@@ -2447,7 +2470,17 @@ async def run_steer_fixture(monkeypatch, tmp_path, editor, mode, failure=None, *
                 screen['lines'].insert(0, '')
                 cursor += 1
             screen['meta'][0], screen['meta'][2] = str(cursor), str(column)
-        screen['meta'].extend([f'{output_generation}:100:%1:$1:@1:200:{cursor}:{column}:80:24:{in_mode}:0:0', proof])
+        if wsl_screen is not None:
+            screen['meta'][4] = 'bash'
+            if draft:
+                screen['lines'] = wsl_screen.copy()
+                if failure == 'wsl-codex-cleanup-redraw':
+                    screen['lines'][15] = ''
+                cursor, column = 20, 28
+                screen['meta'][0], screen['meta'][2] = str(cursor), str(column)
+        alternate_screen = int(wsl_screen is not None)
+        screen['meta'].extend([
+            f'{output_generation}:100:%1:$1:@1:200:{cursor}:{column}:80:24:{in_mode}:0:{alternate_screen}', proof])
         return screen
 
     current = snapshot()
@@ -2478,6 +2511,13 @@ async def run_steer_fixture(monkeypatch, tmp_path, editor, mode, failure=None, *
             if failure == 'output-race-before-first-byte' and args[0] == 'send-keys':
                 bridge._approval_revisions['%1'] = 1
             boundary = 'paste' if args[0] == 'paste-buffer' else 'clear' if args[-1] == 'BSpace' else 'key'
+            if failure == 'wsl-codex-repeated-redraw' and boundary != 'paste' and output_generation < 4:
+                output_generation += 1
+                bridge._approval_revisions['%1'] = output_generation
+                current = snapshot()
+            if failure == 'wsl-codex-cleanup-redraw' and boundary == 'clear' and not output_generation:
+                output_generation = bridge._approval_revisions['%1'] = 1
+                current = snapshot()
             if failure == f'partial-write-at-{boundary}':
                 return await real_writer(data, before_first=before_first)
             if failure == f'proof-expired-before-{boundary}-byte':

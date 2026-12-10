@@ -2256,10 +2256,12 @@ class TmuxControlBridge:
                     del state[5]
                 return state
 
-            for _ in range(3):
+            settle = min(deadline, time.monotonic() + submission.REDRAW_GRACE)
+            while time.monotonic() < settle:
                 try:
                     await begin_steer_effect(args, generation, view, draft, confirm=confirm)
                 except ScreenChangedBeforeKey:
+                    await asyncio.sleep(submission.POLL)
                     current, revision = await capture_steer_effect()
                     if (current is None or current.identity != view.identity or current.editor != view.editor
                             or current.foreground_command != view.foreground_command
@@ -2284,16 +2286,19 @@ class TmuxControlBridge:
             # while retaining the pane lock. Mobile keeps its admission deadline.
             stop = time.monotonic() + 1.2
             deadline = stop if ordinary_deadline else min(deadline, stop)
+            layout = self._approval_layout_revision
             try:
-                async with authorized():
-                    view, generation = await capture_steer_effect()
-                    if (view is None or view.identity != before.identity or view.editor != before.editor
-                            or not view.steer_editor or view.waiting or view.selected or view.redrawing
-                            or view.scrolled or view.draft_continues or view.dsh_clipped or view.paste_chars is not None
-                            or view.bash_mode or view.mcp_preparing or view.bracketed is False):
-                        return outcome('unknown', reason)
-                    needs_clear = not submission.steer_draft_matches(view, '')
-                    if needs_clear:
+                while time.monotonic() < deadline:
+                    async with authorized():
+                        view, generation = await capture_steer_effect()
+                        if (generation[1] != layout or view is None or view.identity != before.identity
+                                or view.editor != before.editor
+                                or not view.steer_editor or view.waiting or view.selected or view.redrawing
+                                or view.scrolled or view.draft_continues or view.dsh_clipped or view.paste_chars is not None
+                                or view.bash_mode or view.mcp_preparing or view.bracketed is False):
+                            return outcome('unknown', reason)
+                        if submission.steer_draft_matches(view, ''):
+                            break
                         if not view.has_output_generation or not submission.steer_draft_matches(view, text):
                             return outcome('unknown', reason)
 
@@ -2301,16 +2306,27 @@ class TmuxControlBridge:
                             current_process = submission.steer_process(view)
                             self._read_ready()
                             check_stream()
-                            if (current_process != process or generation != self._approval_generation(pane_id)
+                            revision = self._approval_generation(pane_id)
+                            if (current_process != process or revision[1] != generation[1]
                                     or self._buffer or self._discard_block_line or self._current_block is not None):
                                 raise KeyNotSent('steer-draft-changed-before-clear')
+                            if revision != generation:
+                                raise ScreenChangedBeforeKey('steer screen changed before clear')
 
                         args = submission.observed_key_command(pane_id, view, 'BSpace', repeat=len(text))
-                        await begin_command(args, before_first=before_clear, conditional=True)
-                if needs_clear:
+                        try:
+                            await begin_command(args, before_first=before_clear, conditional=True)
+                        except ScreenChangedBeforeKey:
+                            continue
                     result = await complete_command()
-                    if not result.ok or result.overflow or result.lines:
+                    if not result.ok or result.overflow:
                         return outcome('unknown', reason)
+                    if result.lines == [submission.KEY_REFUSED]:
+                        await asyncio.sleep(submission.POLL)
+                        continue
+                    if result.lines:
+                        return outcome('unknown', reason)
+                    break
                 confirmation = submission.SubmissionConfirmation(before, text)
                 while time.monotonic() < deadline:
                     current = await capture()
