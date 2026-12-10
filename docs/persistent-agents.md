@@ -1,6 +1,6 @@
 # 常駐 agent の enrollment と起動
 
-> English version: [persistent-agents.en.md](en/persistent-agents.md)
+> English version: [en/persistent-agents.md](en/persistent-agents.md)
 
 [Launcher と identity](launchers.md) · [トラブルシューティング](telemetry-troubleshooting.md) · [README に戻る](../README.md)
 
@@ -415,7 +415,7 @@ bridge は wrapper が渡す owner-private Unix socket を listen し、次の�
 
 1. Wake 通知を受け、`fetch_inbox` で通知の message ID に一致する本文を取得する。
 2. 本文を bot または外部サービスに引き渡す。
-3. `send_message` で元の送り手に返信する。元の `thread_id` を指定し、値が空なら元の message ID の文字列を使う。bound proxy の返信には `send_message` を使い、`reply_message` は catalog に含まれない。
+3. `send_message`（または `reply_message`）で元の送り手に返信する。`send_message` を使う場合は元の `thread_id` を指定し、値が空なら元の message ID の文字列を使う。
 4. 返信を確認してから、元の message ID を指定して `acknowledge_message` を呼ぶ。
 5. Wake socket に同じ message ID の `replied` を返す。
 

@@ -31,7 +31,7 @@ The former is enough for a short investigation. The latter is necessary when **p
 | Identity | None. An internal ID for each call (a hexadecimal value such as `a1798ced…`) | A name registered with ORRERY Mail (an adjective and scientist name such as `Teal-Darwin`) |
 | Process | Same process as the parent | Independent tmux session (and optionally a terminal window) |
 | Dashboard | **Does not appear** (it does not exist even as a node) | Appears as a node, with a line connecting it to its parent |
-| Communication | Only the arguments from the parent and the final returned text | agent-mail. It can communicate bidirectionally with agents other than its parent |
+| Communication | Only the arguments from the parent and the final returned text | ORRERY Mail. It can communicate bidirectionally with agents other than its parent |
 | Lifetime | Only for that single call | Until explicitly ended. More work can be sent later |
 | Recovery after interruption | Not possible | The tmux session remains and can be reopened with dashboard jump / resume |
 | File coordination | None | File reservations avoid collisions with other agents |
@@ -43,7 +43,7 @@ The former is enough for a short investigation. The latter is necessary when **p
 Claude Code, Codex CLI, dsh, Hermes and Antigravity CLI can each run as a top-level orchestrator with no parent and start children.
 
 1. In ORRERY, open **[+ NEW AGENT](usage.md#new-agent)**, choose a Model and Harness, set the working folder and task, and launch. ORRERY's NEW AGENT launches without a parent. Antigravity can launch without a parent on macOS and Linux.
-2. To let the agent use a browser, choose one in **Browser** on the same screen. On macOS, **Computer use** also gives it screen tools ([Computer use](computer-use.md#new-agent)).
+2. To let the agent use a browser, choose one in **Browser** on the same screen. On macOS and legacy-mode WSL2, **Computer use** also gives it screen tools ([Computer use](computer-use.md#new-agent)).
 3. Ask the agent for the work you want children to do. It starts children with the `delegate` skill and receives their reports over ORRERY Mail.
 
 | Parent harness | Invoke the skill | How it starts children |
@@ -214,7 +214,7 @@ You can choose a child's tools when you start it, for example `/delegate "<task>
 | `screen:<read\|operate>:<server>` | Copies the user's screen server (such as Windows-MCP on WSL) into the strict config | Enables that server in the child's `config.toml` |
 | `mcp:<server>` | Copies the user's server definition into the strict config (no tool approved) | Enables that server in the child's `config.toml` (no tool approved) |
 | `mcp:<server>:all` | The same, and approves every tool the table knows | The same, and approves every tool the table knows, tool by tool |
-| `chrome-extension` | Unavailable | Enables `chrome@openai-bundled` when configured in `config.toml`. Combining it with `orrery-screen` is rejected |
+| `chrome-extension` | Unavailable | Enables `chrome@openai-bundled` when configured in `config.toml`. Combining it with `orrery-screen` is allowed on macOS and rejected on non-macOS |
 
 ### The default browser for dsh and Hermes
 
@@ -222,7 +222,7 @@ With `base=default`, native children inherit the enabled `chrome-devtools` serve
 
 Explicit `--tools mcp:chrome-devtools` on dsh or Hermes uses the same Codex Chrome MCP definition. If Codex has no browser definition, it uses the Claude user or launch-folder definition. The phone Browser control uses this selection. A person still answers Chrome’s connection prompt.
 
-New Agent offers Off, Temporary Chrome, and My Browser. Temporary Chrome uses a temporary profile for the child that is removed when Chrome closes. My Browser uses the browser selected in **Settings → Browser** (Chrome, Brave, or Edge) via Chrome DevTools `--autoConnect` (or Claude in Chrome when using the legacy Claude extension). If the browser asks for connection permission on the first connection, browser actions wait until you respond in the browser. Antigravity hides the choices when its global Chrome MCP is enabled because workspace settings cannot replace it.
+New Agent offers Off, Temporary Chrome, My Browser, and ego lite. Temporary Chrome uses a temporary profile for the child that is removed when Chrome closes. My Browser uses the browser selected in **Settings → Browser** (Chrome, Brave, or Edge) via Chrome DevTools `--autoConnect` (or Claude in Chrome when using the legacy Claude extension). ego lite uses a public or login profile registered under **ego lite profiles** in **Settings → Browser**. If the browser asks for connection permission on the first connection, browser actions wait until you respond in the browser. Antigravity hides the choices when its global Chrome MCP is enabled because workspace settings cannot replace it.
 
 Temporary Chrome on WSL needs Node.js and a Linux installation of Chrome or Chromium inside WSL. On x86-64 Ubuntu, download the official Chrome `.deb` package and run the following command from the folder containing it. [Google Chrome installation instructions](https://support.google.com/chrome/answer/95346)
 
@@ -366,36 +366,39 @@ Tool selections can change on resume. The operator can change the existing scree
 
 ## Browser and computer use: what is reachable, and what a person does
 
-Agents that ORRERY starts (children and NEW AGENT) were checked for whether browser and computer use tools reach them and can be called, in eight combinations: Claude / Codex × Mac / Windows (WSL2) (2026-09-30 and 10-01; Claude Code 2.1.285, Codex CLI 0.159.x). Every combination reached and called its tools once its conditions were met, but this is a reachability and call check, not a check that every one was operated. It includes measurements on an older ORRERY version and tests with settings outside the product. None works with no setup at all.
+Agents launched from NEW AGENT (or with `--tools` through the CLI or API) can receive **Computer use** (screen tools) and **Browser** access separately. Neither works without setup: both require preparation for your OS or browser and human approval when prompts appear. After launch, you can check and change supported permissions from the agent's details ([Computer use](computer-use.md#permission-status)).
 
-| | Mac | Windows (WSL2) |
+### Available choices (5 harnesses × Mac / Windows)
+
+| Harness | Mac | Windows (WSL2) |
 |---|---|---|
-| Claude × browser | Reachable; the 22 tools are approved in Claude Code per Chrome launch. Extension connection and access, and Allow for browser-operation prompts, require a person; a headless child stops at the prompt | Reachable; a deviceId is required. The 22 Claude Code approvals do not skip Claude in Chrome's Allow/Deny prompt (`tabs_create_mcp`, measured on 2026-10-06 with Ubuntu on WSL2 and Claude Code 2.1.290); a person must press Allow and a headless child stops |
-| Claude × computer use | Use `orrery-screen` with Cua Driver. | Hand Windows-MCP (an alternative to computer use) or similar over with `--tools screen:operate:<server>` ([selection](#choosing-the-tools-a-child-gets---base----tools) above). Successful operation was measured with a `claude -p` whose strict config had Windows-MCP added outside the product, not through this `--tools` path |
-| Codex × browser | Selecting `--tools browser` adds child-only `required = true` and at least 60 seconds of startup wait to chrome-devtools; initialization failure stops startup. Tool approval is also needed ([approvals](#codex-children-and-mcp-approvals) above) | Provide the server through user config or an overlay. Selecting `--tools browser` adds child-only `required = true` and at least 60 seconds of startup wait; initialization failure stops startup. Tool approval and Chrome connection permission are separate |
-| Codex × computer use | Use `orrery-screen` with Cua Driver. | Hand Windows-MCP (an alternative to computer use) over with `screen:<read\|operate>:<server>`; the selected server receives child-only `required = true` and at least 60 seconds of startup wait |
+| Claude Code | **Screen**: Off, View, Control<br>**Browser**: Off, Temporary Chrome, My Browser, ego lite | **Screen**: Off, View, Control (\*1)<br>**Browser**: Off, Temporary Chrome, My Browser (\*2), ego lite |
+| Codex CLI | **Screen**: Off, View, Control<br>**Browser**: Off, Temporary Chrome, My Browser, ego lite | **Screen**: Off, View, Control (\*1)<br>**Browser**: Off, Temporary Chrome, My Browser (\*2)<br>ego lite is hidden by default (`workspace-write` blocks calling Windows ego lite) |
+| dsh | **Screen**: Off, View, Control<br>**Browser**: Off, Temporary Chrome, My Browser, ego lite | **Screen**: Off, View, Control (\*1)<br>**Browser**: Off, Temporary Chrome, My Browser (\*2)<br>ego lite is hidden by default (`workspace-write` blocks calling Windows ego lite) |
+| Hermes | **Screen**: Off, View, Control<br>**Browser**: Off, Temporary Chrome, My Browser, ego lite | **Screen**: Off, View, Control (\*1)<br>**Browser**: Off, Temporary Chrome, My Browser (\*2)<br>ego lite is hidden by default (requires the managed local terminal backend) |
+| Antigravity CLI | **Screen**: Off, View, Control<br>**Browser**: Off, Temporary Chrome, My Browser, ego lite (\*3) | **Screen**: Off, View, Control (\*1)<br>**Browser**: Off, Temporary Chrome, My Browser (\*2), ego lite (\*3) |
 
-How each launch path is affected:
+- \*1 **Computer use on Windows (WSL2)**: requires the Cua Driver daemon running in an interactive Windows login session and WSL able to run Windows executables (`cua-driver.exe` via WSL interop). Otherwise only Off appears ([Setup](computer-use.md#driver-setup)).
+- \*2 **My Browser on Windows (WSL2)**: available only while Chrome (or the browser chosen in **Settings → Browser**) is running on Windows with remote debugging enabled ([troubleshooting My Browser](troubleshooting.md#my-chrome-unavailable)).
+- \*3 **Antigravity CLI**: available in NEW AGENT on WSL as well, including standalone launches. However, Browser options are hidden when a global Chrome MCP is enabled because per-launch settings cannot replace it, and enabling Cua Driver directly in global MCP settings stops launch ([Computer use](computer-use.md#new-agent)).
 
-| Path | What reaches it |
-|---|---|
-| `/delegate` child | `--tools`, `--claude-chrome(-device)` and the overlay apply |
-| NEW AGENT (no parent, `--standalone`) | Codex builds the same generated home as a child, so the overlay and a `--tools` record apply. The approval policy comes from Codex configuration. Claude uses only what the NEW AGENT form says and ignores the `AGENTSTACK_CLAUDE_CHILD_CHROME` environment default. On macOS the Computer use field offers Off, View, and Control |
-| resume | Codex rebuilds the home on every launch and resume, so the overlay applies. Claude restores the same settings from the launch record (a child without a record inherits the user's Claude browser settings) |
-| `claude` / `codex` a person starts directly in a terminal | Out of scope. Only the real `~/.claude` and `~/.codex` settings decide, and ORRERY does not change them |
+Overview of each option:
 
-If a person starting Codex directly wants the same permission, they write `default_tools_approval_mode = "approve"` (or a per-tool `approval_mode`) under `[mcp_servers.chrome-devtools]` in their own `~/.codex/config.toml`. That approves every tool of the server, including `evaluate_script`, which runs arbitrary page script. In an interactive launch where a person is watching, leaving it unset and answering the approval prompt is safer.
+- **Computer use**: three modes—Off (no screen tools), View (inspect), and Control (inspect and interact)—backed by Cua Driver (`cua-driver mcp` on macOS, Windows `cua-driver.exe` on Windows + WSL, and Linux). See [Computer use](computer-use.md) for setup and runtime permission changes.
+- **Browser**: NEW AGENT shows the choices available for that launch.
+  - **Temporary Chrome**: uses a temporary profile for the child that is removed when Chrome closes (on WSL, requires Linux Chrome or Chromium and Node.js inside WSL; see [The default browser for dsh and Hermes](#the-default-browser-for-dsh-and-hermes)).
+  - **My Browser**: connects to your everyday browser (Chrome, Brave, or Edge) selected in **Settings → Browser** ([Browser in Dashboard](dashboard.md#browser), [troubleshooting My Browser](troubleshooting.md#my-chrome-unavailable)).
+  - **ego lite**: uses a public (**No sign-in**) or login (**Sign in**) profile. See [ego lite for children on WSL2](launchers.md#ego-lite-for-children-on-wsl2) for the settings needed to use it with Codex, dsh, or Hermes on WSL2 ([Choose in NEW AGENT](computer-use.md#new-agent)).
 
 ### What a person does (setup, and permission for connections and operations)
 
-Besides setup, a person answers Claude in Chrome browser-operation prompts and chrome-devtools connection prompts when they appear. Launch-time tool approval does not skip these prompts.
+In addition to setup, a person responds in the browser whenever it asks to allow a connection or action.
 
-- **Claude in Chrome**: install the extension in the browser, sign in and keep it connected (a stopped extension fails even with correct agent settings). Pick a deviceId when several browsers are connected. A person must press Allow for its browser-operation prompts; the 22 Claude Code tool approvals do not let a headless child continue past them
-- **chrome-devtools (Codex)**: start the Chrome that `--autoConnect` attaches to (once). The connection permission is not once: Chrome asks a person each time the MCP server requests a connection, so a new child or a reconnect needs an answer. Approving the tool in Codex does not skip this Chrome prompt. The tools may be visible, but an unattended child cannot get a call to proceed until the Chrome connection prompt is answered
-- **Computer use (Mac)** uses the Cua Driver app’s Screen Recording and Accessibility permissions. The operator sets Off, View, or Control per ORRERY launch. [Setup and permission changes](computer-use.md)
-- **Windows computer use (Windows-MCP)**: run Windows-MCP in an interactive session such as RDP. WSL started from ssh is in session 0 and cannot capture the screen
-
-Use the overlay for shared approvals and `--tools` to select the Chrome MCP server for a child. The overlay's `default_tools_approval_mode = "approve"` approves every tool of that server, including chrome-devtools' `evaluate_script`.
+- **Computer use (Mac)**: grant **Screen Recording** and **Accessibility** to Cua Driver (`CuaDriver.app`) in macOS System Settings ([Setup](computer-use.md#driver-setup)).
+- **Computer use (Windows + WSL)**: run the Cua Driver daemon in an interactive Windows login session and keep WSL able to run Windows executables (`cua-driver.exe` via WSL interop), matching the Windows account and elevation ([Setup](computer-use.md#driver-setup)).
+- **My Browser**: pick the browser in **Settings → Browser** and turn on remote debugging in that browser (for example `chrome://inspect/#remote-debugging`; see [troubleshooting My Browser](troubleshooting.md#my-chrome-unavailable)).
+- **ego lite**: install the ego lite CLI on macOS, or install and open ego lite on Windows with WSL interop enabled on WSL2, then register profiles under **ego lite profiles** in **Settings → Browser** ([Choose in NEW AGENT](computer-use.md#new-agent), [ego lite for children on WSL2](launchers.md#ego-lite-for-children-on-wsl2)).
+- **Browser connection approvals**: when the browser prompts for connection or operation permission, press **Allow** in the browser. Launch-time tool approvals do not skip browser-side prompts.
 
 ## Choosing between them
 

@@ -27,6 +27,7 @@
 | やりたいこと | ガイド |
 | --- | --- |
 | 新しい agent を起動して仕事を頼む | [agent を起動して依頼する](start-an-agent.md) · [agent を起動・再開する](launchers.md) |
+| agent に画面操作と専用ブラウザー（ego lite）を使えるようにする | [Cua Driver と ego lite を入れる](screen-and-browser-setup.md) |
 | 複数 agent に同時送信する（`@`・To/Cc・Bcc）・状態を見て一括終了する | [agent の状態を見てまとめて選ぶ](manage-agents.md) |
 | 作業中の agent に返事を待たず軌道修正を送る（Steer） | [作業中の割込指示（Steer）](steer.md) |
 | 子 agent に仕事を委任してチームで動かす | [agent に仕事を分ける](delegation.md) |

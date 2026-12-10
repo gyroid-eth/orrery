@@ -115,7 +115,7 @@ tile をクリックすると、右の mail rail の filter もその agent に�
 
 Antigravity では Telemetry API 53 以降が ORRERY の起動時の選択を表示し、稼働中の画面 relay と照合できるときはその実効値を表示します。起動記録などから値を確定できない場合は、項目に `Unknown` と理由が付きます。
 
-詳細 card から道具を変更できるのは、legacy の Claude Code／Codex CLI で、会話の照合と Restart／Resume の条件を満たす場合です。親付きは Telemetry API 45 以降、親なしは API 46 以降と保存済みの起動設定が必要です。表示された項目を選んで、同じ会話の **Restart** または **Resume** を確認します。Restart は作業中のターンを中断します。Codex App、常駐 agent、会話のみの Resume などでは変更ボタンに理由が出ます。
+詳細 card から道具を変更できるのは、legacy の Claude Code・Codex CLI・dsh・Hermes・Antigravity CLI で、会話の照合と Restart／Resume の条件を満たす場合です。表示された項目を選んで、同じ会話の **Restart** または **Resume** を確認します。Restart は作業中のターンを中断します。Codex App、常駐 agent、会話のみの Resume などでは変更ボタンに理由が出ます。
 
 ![Agent にカーソルを置くと、詳細に Computer use と Browser の現在の権限と選択肢が出る](images/cockpit_roster_detail.png)
 
@@ -219,7 +219,7 @@ header の `LEFT` pill の左の輪は、つないでいるコンピューター
 
 値は 30 秒ごと（一覧を開いている間は 5 秒ごと）に読み直し、tab が隠れている間は読みません。1 回読めなかったときは前回の値を残して `Last reading` と示し、5 秒後に読み直します。2 回続けて読めないと輪は空になります。
 
-この表示には machine resources に対応した ORRERY Telemetry（API 79 以降）が要ります。古い Telemetry では輪を出しません。別のコンピューターにも同じ更新が要り、読めないコンピューターは一覧に `Unavailable` と出ます。輪を消すには **Settings → Appearance → Machine resources indicator** を切ります。独立の窓では出ません。
+この表示には `/api/version` で `machine_resources: true` を返す ORRERY Telemetry が要ります。未対応の Telemetry では輪を出しません。別のコンピューターにも同じ対応が要り、読めないコンピューターは一覧に `Unavailable` と出ます。輪を消すには **Settings → Appearance → Machine resources indicator** を切ります。独立の窓では出ません。
 
 ## Select と一括 EXIT
 
@@ -268,7 +268,7 @@ Claude の `!` の記録は **SHELL** と表示し、続くコマンドと出力
 
 表示できない場合は、パネルに理由と次の操作が表示されます。起動直後や最初の発言前なら少し待って再試行し、古い会話や紐付けを確認できない場合は新しい子を開いてください。Codex の記録が観測されない場合は ORRERY plugin を有効にして `/hooks` で確認し、新しく起動します。記録が無効・書き込み不可の場合は provider の記録設定や保存先を確認します。古い dashboard、未対応の形式、dsh の依存関係不足なども画面に案内されます。
 
-legacy では Codex と、Telemetry API 35 以降で紐付けを確認した Claude Code・dsh・Hermes を読めます。古い dashboard では Codex のみです。Claude・Codex・dsh は過去ページを読めます。dsh は記録された append の時系列、Hermes は現在の bound segment の直近 snapshot（最大200件）で、圧縮前の segment は含みません。fresh は保護された API の直近の本文 snapshot（最大200件、量の制限あり）で、過去ページと tool の要約には未対応です。保持上限で更新が止まったときは、一番下までスクロールすると最新を読み直して追随を再開します。**↓（最新へ）** でも再開できます。端末から消えた代替画面の描画は復元できません。[操作と上限の詳細](../bridge/README.md)
+legacy では Codex と、紐付けを確認した Claude Code・dsh・Hermes・Antigravity を読めます。Claude・Codex・dsh は過去ページを読めます。dsh は記録された append の時系列、Hermes は現在の bound segment の直近 snapshot（最大200件）で、圧縮前の segment は含みません。fresh は保護された API の直近の本文 snapshot（最大200件、量の制限あり）で、過去ページと tool の要約には未対応です。保持上限で更新が止まったときは、一番下までスクロールすると最新を読み直して追随を再開します。**↓（最新へ）** でも再開できます。端末から消えた代替画面の描画は復元できません。[操作と上限の詳細](../bridge/README.md)
 
 ### Reader で承認する
 
@@ -448,10 +448,10 @@ IME composition 中の Enter は誤送信を避ける guard があります。�
 | 送信先 | skill を探す場所 | built-in |
 | --- | --- | --- |
 | Claude Code | `~/.claude/skills` | compact / clear / model / mcp / resume / help |
-| Codex CLI | 対象 pane の `CODEX_HOME` と作業フォルダーを使う native カタログ。作業フォルダーを照合できない場合は組み込みコマンドとユーザーの skill を表示 | compact / new / model / approvals / status / help |
+| Codex CLI | 対象 pane の `CODEX_HOME` と作業フォルダーを使う native カタログ。作業フォルダーを照合できない場合は組み込みコマンドとユーザーの skill を表示 | compact / new / model / approvals / status / skills / permissions / review / mcp / plan / diff / copy / resume / help |
 | dsh | `~/.agentstack/skills` と Claude の skill ディレクトリ。同名の場合は Claude 側を優先 | — |
 | Hermes | `~/.agentstack/skills` | — |
-| Antigravity CLI | `~/.gemini/antigravity-cli/skills` | compact / skills / help |
+| Antigravity CLI | `~/.gemini/config/skills`（主）、`~/.gemini/skills`、`~/.gemini/antigravity-cli/skills` | compact / skills / help |
 | Gemini | `~/.gemini/skills` | compress / clear / model / mcp / stats / help |
 
 ![Codex の入力欄で / を打つと、/approvals と $review-pr が候補に並ぶ](images/cockpit_skill_menu.png)
@@ -640,7 +640,7 @@ Planetarium は、すべての agent を network 図で見る全画面です。�
 
 mail card をクリックすると、rail の下半分がその message の drawer に切り替わります。drawer には送信者、宛先（to / cc の区別）、正確な時刻と経過時間、importance、件名、本文が出ます。thread のある message は `thread (n)` で時系列表示に切り替わり、thread 内の項目をクリックするとその message を開きます。`←` か `Esc` で一覧に戻ります。
 
-mail card や送信者名をクリックしても、terminal へは移りません。agent の terminal を開くには、左 roster の tile か mini-orrery の node を使います。逆向きには連動していて、roster の tile を選ぶ、mini-orrery の node を押す、terminal の pane を focus する、のいずれかで filter chip がその agent に切り替わります（pane の場合は、その agent の mail が一覧にあるときだけ）。chip に出ていない agent を選ぶと、その agent の最近の mail を追加で取得します。
+mail card をクリックすると本文の drawer が開きます。送信者名をクリックすると、ローカルの agent は Reader、別マシンの peer agent は `REMOTE` pane を開きます（pane を開けない場合はその相手の mail 絞り込みになります）。逆向きには連動していて、roster の tile を選ぶ、mini-orrery の node を押す、terminal の pane を focus する、のいずれかで filter chip がその agent に切り替わります（pane の場合は、その agent の mail が一覧にあるときだけ）。chip に出ていない agent を選ぶと、その agent の最近の mail を追加で取得します。
 右 rail の見出しの右は、普段は `live · 5m` です。ここに `project key not configured` と出ているときは、Mail の DB を読む project key が設定されていません（[設定](configuration.md)）。
 
 mail UI は表示専用です。reply / send 操作はありません。DB は SQLite read-only mode で開きますが、cockpit の他機能には terminal input や spawn などの変更操作があります。
@@ -737,6 +737,7 @@ Settings の先頭にある **Text size** で、Agents、Reader、Terminal、右
 
 - **Browser**: My Browser に使うブラウザー（Chrome・Brave・Edge）と、ego lite の profile を選びます（[Computer use](computer-use.md#new-agent)）。
 - **Protected folders**: 予約が要るフォルダーを確かめ、足し、外します。次のツール呼び出しから効き、agent の再起動は要りません（[ファイル予約](file-reservations.md)）。
+- **Terminal** の **Selected pane actions**: 選択中の pane（`<session> · <paneId>`）について、端末サイズを ORRERY 側で握るか tmux 側に追従するか（`FOLLOW · Claim terminal size` / `CLAIMED · Release to follow`）を切り替え、外部端末（Mac は `GHOSTTY`、Windows は `WIN TERMINAL`）で開けます。対話端末が無ければ自動で Claim、あれば Follow になり、手動で選んだ状態が優先します（pane 未選択時はボタンを隠します）。
 - **Orrery** の **Context rotation dry run**: 既定は Off です。会話の使用率が閾値（既定 80%、70〜95%）を超えた管理下の子について、引継ぎのスナップショットを見せます。見せるだけで、子は交代しません（[詳しい条件](DESIGN_context_rotation.md)）。
 - **Connections**: Local と OpenCode Go の model ごとに、選べる effort を JSON で書きます。書いていない model には effort を送らず、slider も出ません。
 

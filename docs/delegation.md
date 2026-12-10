@@ -43,7 +43,7 @@ Codex では `$delegate` でこの skill を呼びます（`/skills` でも選�
 Claude Code・Codex CLI・dsh・Hermes・Antigravity CLI のどれも、親を持たない統括の agent として起動し、子を起こせます。
 
 1. ORRERY の **[+ NEW AGENT](usage.md#new-agent)** で Model と Harness を選び、作業フォルダーと task を指定して起動します。ORRERY の NEW AGENT は親を付けずに起動します。Antigravity の親無し起動は macOS と Linux で使えます。
-2. ブラウザーを使わせるときは、同じ画面の **Browser** で選びます。macOS では **Computer use** で画面の道具も渡せます（[Computer use](computer-use.md#new-agent)）。
+2. ブラウザーを使わせるときは、同じ画面の **Browser** で選びます。macOS と legacy モードの WSL2 では **Computer use** で画面の道具も渡せます（[Computer use](computer-use.md#new-agent)）。
 3. 起動した agent に、子に任せる仕事を頼みます。agent は `delegate` skill で子を起こし、子の報告を ORRERY Mail で受け取ります。
 
 | 親の harness | skill の呼び方 | 子の起こし方 |
@@ -214,7 +214,7 @@ scripts/canary-embed-task.sh --models opus,sonnet,haiku --places vault,outside -
 | `screen:<read\|operate>:<server>` | 利用者の画面系 server（WSL の Windows-MCP など）を strict の設定に写します | 子の `config.toml` でその server を有効にします |
 | `mcp:<server>` | 利用者の server の定義を strict の設定に写します（tool は承認しない） | 子の `config.toml` でその server を有効にします（tool は承認しない） |
 | `mcp:<server>:all` | 上に加えて、表で分かる全 tool を承認します | 上に加えて、表で分かる全 tool を tool ごとに承認します |
-| `chrome-extension` | 使えません | `config.toml` で設定済みの `chrome@openai-bundled` を有効にします。macOS では `orrery-screen` と併用できます |
+| `chrome-extension` | 使えません | `config.toml` で設定済みの `chrome@openai-bundled` を有効にします。macOS では `orrery-screen` と併用でき、非 macOS では併用を拒否します |
 
 ### dsh・Hermes の既定ブラウザ
 
@@ -222,7 +222,7 @@ scripts/canary-embed-task.sh --models opus,sonnet,haiku --places vault,outside -
 
 dsh・Hermes で `--tools mcp:chrome-devtools` を指定すると、同じ Codex の Chrome MCP 定義を使います。Codex に定義がなければ Claude のユーザーまたは起動フォルダの定義を使います。スマホの Browser もこの選択を使います。Chrome の接続許可は引き続き人が応答します。
 
-New Agent の Browser は Off、Temporary Chrome、My Browser の3択です。Temporary Chrome は子専用の一時プロファイルを使い、Chrome を閉じると削除されます。My Browser は **Settings → Browser** で選んだ普段のブラウザー（Chrome・Brave・Edge）を使い、Claude Code（従来拡張を使う場合）は Claude in Chrome、対応ハーネスでは Chrome DevTools の `--autoConnect` を使います。初回接続の許可を求められたら、ブラウザー上で応答するまでブラウザ操作が待機します。Antigravity ではグローバルの Chrome MCP が有効だと子の設定で置き換えられないため選択肢を表示しません。
+New Agent の Browser は Off、Temporary Chrome、My Browser、ego lite の 4 択です。Temporary Chrome は子専用の一時プロファイルを使い、Chrome を閉じると削除されます。My Browser は **Settings → Browser** で選んだ普段のブラウザー（Chrome・Brave・Edge）を使い、Claude Code（従来拡張を使う場合）は Claude in Chrome、対応ハーネスでは Chrome DevTools の `--autoConnect` を使います。ego lite は **Settings → Browser** の **ego lite profiles** で登録した公開用・ログイン用 profile を使います。初回接続の許可を求められたら、ブラウザー上で応答するまでブラウザ操作が待機します。Antigravity ではグローバルの Chrome MCP が有効だと子の設定で置き換えられないため選択肢を表示しません。
 
 WSL の Temporary Chrome には、WSL 内で実行できる Chrome または Chromium と Node.js が必要です。x86-64 の Ubuntu では、公式の Chrome の `.deb` をダウンロードし、そのファイルのあるフォルダで次を実行します。 [Google Chrome の導入手順](https://support.google.com/chrome/answer/95346)
 
@@ -362,40 +362,43 @@ WSL から起動した Windows のプロセスは、その WSL が動く Windows
 
 これは child への方針であって、技術的な隔離ではありません。child は利用者と同じ権限で動き、自分の設定ファイルや記録を書き換えられます。dashboard の API にも呼び出し元の認証はありません。computer use の本当の歯止めは、Mac の computer use のアプリごとの許可（人が画面で出す）と、Windows-MCP を起動する側（公開する tool を絞る）に置いてください。
 
-道具変更は EXIT と resume で行います。動作中の process への追加や UI の道具欄はありません。
+道具の選択は resume 時に変更でき、稼働中の画面 relay の権限は operator API や UI から変更できます（[Computer use](computer-use.md)）。
 
 ## ブラウザと computer use: 何が届くか、人がやること
 
-ORRERY から起動した agent（child・NEW AGENT）に、ブラウザと computer use の道具が届き、呼べるかを、Claude / Codex × Mac / Windows（WSL2）の 8 通りで調べました（2026-09-30 と 10-01、Claude Code 2.1.285、Codex CLI 0.159.x）。8 通りとも条件を満たせば届き、呼べましたが、これは到達と呼び出しの調査で、操作まで確かめたものばかりではありません。旧版の ORRERY での実測や、製品の外の設定での試験を含みます。設定なしで使えるものはありません。
+NEW AGENT の画面（または CLI・API の `--tools`）から起動する agent には、**画面操作（Computer use）** と **ブラウザー（Browser）** を別々に渡せます。どちらも設定なしでは動かず、OS やブラウザーに応じた準備と、実行時の許可が必要です。起動後は agent の詳細から利用中の権限を確認・変更できます（[Computer use](computer-use.md#permission-status)）。
 
-| | Mac | Windows（WSL2） |
+### 選べる組み合わせ（5 harness × Mac / Windows）
+
+| Harness | Mac | Windows（WSL2） |
 |---|---|---|
-| Claude × ブラウザ | 届く。Chrome を付けた起動ごとに22 tool を Claude Code 側で承認。拡張の接続・アクセス許可とブラウザ操作の確認は人が操作し、Allow を押す。headless の子は確認で止まる | 届く。deviceId の指定が要る。22 tool の承認でも Claude in Chrome の Allow/Deny は残る（2026-10-06、WSL2 の Ubuntu、Claude Code 2.1.290、`tabs_create_mcp` で実測）。人が Allow を押し、headless の子はそこで止まる |
-| Claude × computer use | `orrery-screen` から Cua Driver を使います。 | `--tools screen:operate:<server>` で Windows-MCP（computer use の代わり）などを渡す（上の[選択](#子に渡す道具を選ぶ--base----tools)）。操作の成功は、製品の外で strict の設定に Windows-MCP を足した `claude -p` での実測で、この `--tools` の経路では確かめていない |
-| Codex × ブラウザ | `--tools browser` で選ぶと chrome-devtools に子だけの `required = true` と最低60秒の起動待ちを付ける。初期化に失敗すれば停止。tool の承認も必要（上の[承認](#codex-child-と-mcp-承認)） | 利用者の設定か overlay で server を渡す。`--tools browser` で選ぶと子だけの `required = true` と最低60秒の起動待ちを付け、初期化失敗なら停止。tool の承認と Chrome 側の接続許可は別 |
-| Codex × computer use | `orrery-screen` から Cua Driver を使います。 | Windows-MCP（computer use の代わり）を `screen:<read\|operate>:<server>` で渡す。選んだ server に子だけの `required = true` と最低60秒の起動待ちを付ける |
+| Claude Code | **画面**: Off・View・Control<br>**ブラウザー**: Off・Temporary Chrome・My Browser・ego lite | **画面**: Off・View・Control（※1）<br>**ブラウザー**: Off・Temporary Chrome・My Browser（※2）・ego lite |
+| Codex CLI | **画面**: Off・View・Control<br>**ブラウザー**: Off・Temporary Chrome・My Browser・ego lite | **画面**: Off・View・Control（※1）<br>**ブラウザー**: Off・Temporary Chrome・My Browser（※2）<br>ego lite は既定で出ません（`workspace-write` の制限で Windows 側の ego lite を呼べないため） |
+| dsh | **画面**: Off・View・Control<br>**ブラウザー**: Off・Temporary Chrome・My Browser・ego lite | **画面**: Off・View・Control（※1）<br>**ブラウザー**: Off・Temporary Chrome・My Browser（※2）<br>ego lite は既定で出ません（`workspace-write` の制限で Windows 側の ego lite を呼べないため） |
+| Hermes | **画面**: Off・View・Control<br>**ブラウザー**: Off・Temporary Chrome・My Browser・ego lite | **画面**: Off・View・Control（※1）<br>**ブラウザー**: Off・Temporary Chrome・My Browser（※2）<br>ego lite は既定で出ません（管理された local terminal での起動が必要なため） |
+| Antigravity CLI | **画面**: Off・View・Control<br>**ブラウザー**: Off・Temporary Chrome・My Browser・ego lite（※3） | **画面**: Off・View・Control（※1）<br>**ブラウザー**: Off・Temporary Chrome・My Browser（※2）・ego lite（※3） |
 
-起動の経路ごとの違いです。
+- ※1 **Windows（WSL2）の画面操作**: Windows 側で Cua Driver の daemon が対話ログオンで動き、WSL から Windows の exe（`cua-driver.exe`）を呼べることが前提です。満たさないときは Off だけが出ます（[準備](computer-use.md#driver-setup)）。
+- ※2 **Windows（WSL2）の My Browser**: Windows 側で Chrome（または **Settings → Browser** で選んだブラウザー）がリモートデバッグ有効で動いているときだけ選べます（[つながらないとき](troubleshooting.md#my-chrome-unavailable)）。
+- ※3 **Antigravity CLI**: WSL でも親なしを含めて起動の選択肢に出ます。ただし、有効なグローバル Chrome MCP があると子の設定で置き換えられないため Browser の選択肢は出ず、グローバル MCP で Cua Driver を直接有効にしていると起動が止まります（[Computer use](computer-use.md#new-agent)）。
 
-| 経路 | 届き方 |
-|---|---|
-| `/delegate` の child | `--tools`・`--claude-chrome(-device)`・overlay が効く |
-| NEW AGENT（親なし、`--standalone`） | Codex は child と同じ生成 home を使い、overlay と `--tools` の記録が効きます。承認方針は Codex の設定に従います。Claude は NEW AGENT のフォームで指定した値だけを使い、`AGENTSTACK_CLAUDE_CHILD_CHROME` の env は使いません。macOS の Computer use 欄では Off／View／Control を選べます |
-| resume | Codex は起動と resume のたびに home を作り直すので overlay が効きます。Claude は起動の記録から同じ設定を復元します（記録が無い child は ORRERY の選択を復元せず、利用者の Claude 設定をそのまま継承します。ブラウザや computer use が付かないことを意味しません） |
-| 人が端末で直接起動した `claude` / `codex` | 対象外です。実際の `~/.claude`・`~/.codex` の設定だけで決まり、ORRERY は変えません |
+それぞれの選択肢の概要は次のとおりです。
 
-人が端末で直接 Codex を起動する場合に同じ許可が欲しければ、利用者自身が `~/.codex/config.toml` の `[mcp_servers.chrome-devtools]` に `default_tools_approval_mode = "approve"`（または tool ごとの `approval_mode`）を書きます。この許可は server の全 tool を含み、任意のページスクリプトを動かす `evaluate_script` も承認なしになります。人が画面を見ている対話の起動なら、書かずに承認を画面で出すほうが安全です。
+- **画面操作（Computer use）**: Off（道具なし）・View（確認）・Control（操作）の 3 段です。上流は Cua Driver（macOS は `cua-driver mcp`、Windows＋WSL は Windows 側の `cua-driver.exe`、Linux も対応）です。準備と権限変更の詳細は [Computer use](computer-use.md) を参照してください。
+- **ブラウザー（Browser）**: NEW AGENT にはその起動で使える選択肢が並びます。
+  - **Temporary Chrome**: 子専用の一時プロファイルで開き、閉じると消えます（WSL では WSL 内の Chrome／Chromium と Node.js が必要です。[dsh・Hermes の既定ブラウザ](#dshhermes-の既定ブラウザ)）。
+  - **My Browser**: **Settings → Browser** で選んだ普段のブラウザー（Chrome・Brave・Edge）につなぎます（[Dashboard の Browser](dashboard.md#browser)・[つながらないとき](troubleshooting.md#my-chrome-unavailable)）。
+  - **ego lite**: 公開用（No sign-in）またはログイン用（Sign in）の profile を使います。WSL2 で Codex・dsh・Hermes から使う条件は [WSL2 の子で ego lite を使う](launchers.md#wsl2-の子で-ego-lite-を使う) を参照してください（[NEW AGENT で選ぶ](computer-use.md#new-agent)）。
 
 ### 人がやること（事前の設定と、接続・操作時の許可）
 
-事前の設定に加え、Claude in Chrome のブラウザ操作の確認と chrome-devtools の接続許可には、表示されたときに人が答えます。tool の起動ごとの承認ではこれらを省略しません。
+事前の設定に加え、ブラウザー側で接続や操作の許可を求められたときは、人がブラウザー上で応答します。
 
-- **Claude in Chrome**: ブラウザに拡張を入れてログインし、接続中にする（拡張が止まっていると、agent の設定が正しくても動きません）。複数のブラウザがつながっているときは deviceId を選ぶ。ブラウザ操作の確認には人が Allow を押す。22 tool の Claude Code 側の承認でも、headless の子はその確認で止まる
-- **chrome-devtools（Codex）**: `--autoConnect` で繋ぐ Chrome を起動しておく（一度）。接続の許可は一度では済みません。MCP server が接続を要求するたびに Chrome が人に許可を求めるので、新しい child や再接続のたびに人が答えます。Codex 側で tool を `approve` にしても、この Chrome の許可は省けません。tool は見えていても、無人の child は Chrome の接続許可が出るまで呼び出しが進みません
-- **Computer use（Mac）** は Cua Driver アプリに画面収録とアクセシビリティを許可します。ORRERY の起動ごとに operator が Off／View／Control を設定します。 [準備と権限変更](computer-use.md)
-- **Windows の computer use（Windows-MCP）**: Windows-MCP は RDP などの対話セッションで動かします。ssh から起動した WSL はセッション 0 で、画面が取れません
-
-共通の承認は overlay で設定し、child に渡す Chrome MCP は `--tools` で選びます。overlay の `default_tools_approval_mode = "approve"` は、その server の全 tool（chrome-devtools の `evaluate_script` を含む）を承認します。
+- **Computer use（Mac）**: Cua Driver（`CuaDriver.app`）に、macOS のシステム設定で **画面収録** と **アクセシビリティ** を許可します（[準備](computer-use.md#driver-setup)）。
+- **Computer use（Windows＋WSL）**: Windows 側で対話ログオンしたユーザーのセッションで Cua Driver の daemon を動かし、WSL から Windows の exe（`cua-driver.exe`）を呼べる状態（WSL interop 有効）にします（Windows アカウントと昇格状態も合わせます。[準備](computer-use.md#driver-setup)）。
+- **My Browser**: **Settings → Browser** でブラウザーを選び、そのブラウザーでリモートデバッグ（`chrome://inspect/#remote-debugging` など）を有効にしておきます（[My Browser につながらないとき](troubleshooting.md#my-chrome-unavailable)）。
+- **ego lite**: macOS では CLI を入れ、WSL2 では Windows 側に ego lite を入れて起動し WSL interop を有効にします。使う profile は **Settings → Browser** の **ego lite profiles** で登録します（[NEW AGENT で選ぶ](computer-use.md#new-agent)・[WSL2 の子で ego lite を使う](launchers.md#wsl2-の子で-ego-lite-を使う)）。
+- **ブラウザー側の接続許可**: ブラウザーが接続や操作の許可を求めたら、人がブラウザー上で **Allow** を押します。agent の起動設定でツールを承認していても、この確認は省略されません。
 
 ## 使い分け
 

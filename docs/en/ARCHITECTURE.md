@@ -52,6 +52,14 @@ Pane attach is deferred until the browser selects a session. A recorder connecti
 | `GET /telemetry/skills` | Harness-specific built-ins and skills. Codex uses the verified pane's native catalog. [Skill and command suggestions](usage.md#skill-and-command-suggestions) |
 | `GET /telemetry/fs/dirs?path=` | Directory browser excluding hidden entries. Up to 200, no root allowlist |
 | `GET /telemetry/fs/dir-search?q=&under=` | Folder name search answered by the backend. Recurses four levels only inside work roots on the home volume; elsewhere, on another volume, in a cloud provider folder or inside a package (ancestors included) it matches the displayed level. Both paths stop at the time and entry limits |
+| `GET` / `POST /telemetry/conversation/*` | Reader conversation history, stats, file previews, diffs, detail, Markdown notes/media, and path resolution |
+| `POST /telemetry/session-action`, `POST /api/exit` | Desktop session actions (permission changes, restart, resume, exit) |
+| `GET` / `POST /telemetry/browser-prefs` | Browser settings proxy (My Browser and ego lite profiles) |
+| `GET /telemetry/connections`, `POST /telemetry/connection-efforts` | Connection list and per-model effort settings |
+| `GET /telemetry/peer-snapshot`, `GET` / `POST /telemetry/peer-style`, `GET` / `POST /telemetry/peer-relay/{machine}/{tail}` | Paired remote machine snapshots, display styles, and relay |
+| `GET /telemetry/clipboard/files`, `POST /telemetry/clipboard/attachments`, `POST /telemetry/prompt-attachment` | Clipboard and prompt file attachments |
+| `GET /telemetry/context-rotation/preview` | Context rotation dry run handoff snapshot |
+| `GET` / `PUT /telemetry/mobile`, `/telemetry/protected-folders/*` | Mobile settings (`agentstack-mobile`) and protected folder settings |
 | `* /network` | Embed of the ORRERY Telemetry dashboard root |
 | `* /network/<tail>` | Passthrough under the ORRERY Telemetry dashboard root |
 | `* /api/<tail>` | ORRERY Telemetry API passthrough |
@@ -73,6 +81,8 @@ client operations:
 - refresh
 - input
 - submit-prompt
+- steer-prompt
+- approval-inspect / approval-answer
 - resize
 - release
 - close
@@ -116,7 +126,7 @@ Restore proceeds in this order: `resize-window` to the snapshot size, updating t
 
 ## Frontend runtime
 
-The terminal loads the bundled `xterm.js 5.5.0`, `addon-fit 0.10.0`, and `addon-web-links 0.11.0` from the backend. Fonts fall back locally when Google Fonts cannot be reached. Installation and updates require access to the distribution sources.
+The terminal loads the bundled `xterm.js 5.5.0`, `addon-fit 0.10.0`, `addon-web-links 0.11.0`, and self-hosted fonts (`/fonts.css`, `bridge/fonts/`) from the backend. Installation and updates require access to the distribution sources.
 
 The prompt draft / history remain only in each window's `localStorage`. Font, auto-shrink, split layout, mini mode / depth, color theme, theme profile, and the open / closed state of NEW AGENT Advanced are synchronized by `bridge/prefs_sync.js` with the backend's `/telemetry/prefs` (`~/.orrery/prefs.json`). On load it copies the values into `localStorage` with a synchronous GET, intercepts `setItem` to PUT, and picks up changes from other windows with a GET every 4 seconds, dispatching `oc:prefs-changed`. This prevents a recurrence of the problem where the app window and a browser tab hold separate settings and look different. Reset applies only to font and auto-shrink.
 
@@ -129,7 +139,7 @@ Dashboard requests are proxied through the ORRERY backend. A dashboard failure i
 | agents / graph / message API unreachable | Show offline; terminals continue |
 | spawn unreachable | 502; no agent is created |
 | embed root unreachable | TELEMETRY is unavailable |
-| annotation API unreachable | Try file fallbacks in order: env / config / ORRERY Telemetry runtime / legacy |
+| annotation API unreachable | If `AGENTSTACK_ANNOTATIONS` or `annotations_path` is explicitly set, read only that path; otherwise try `~/.agentstack/runtime/annotations.json` then `~/.claude/tools/agent-dashboard/annotations.json` |
 
 The spawn catalog's local fallback is for the modal display and is not a fallback for running a spawn.
 

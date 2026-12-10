@@ -164,8 +164,8 @@ Mac・Windows・Linux のように[コンピューターをペアリング](http
 
 エージェントを一度止めてやり直すのではなく、会話や作業の文脈を保ったまま安全に介入できます。
 
-- **[画面操作（Computer use）](docs/computer-use.md)と[ブラウザ操作](docs/delegation.md#ブラウザと-computer-use-何が届くか人がやること)の途中切替**: 最初は権限なしで調査させ、必要な場面だけ画面操作（`Off` / `View` / `Control`）やブラウザ（Settings で選ぶ自分の Chrome・Brave・Edge の **My Browser**、または cookie を引き継がない一時ブラウザ）を切り替えられます。自動で起こし直され、対応エージェントはそれまでの文脈を保ったまま戻ります。
-- **[reasoning effort の途中変更](docs/usage.md#effort-を途中で変える)**: 簡単な確認は軽く、難所だけ深く考えたいときに、稼働中のエージェントを止めずそのまま effort を上げ下げできます（Claude Code・Codex・Gemini〔Antigravity〕・対応モデルの `dsh` でデスクトップ / スマホ両対応）。
+- **[画面操作（Computer use）](docs/computer-use.md)と[ブラウザ操作](docs/delegation.md#ブラウザと-computer-use-何が届くか人がやること)の途中切替**: 最初は権限なしで調査させ、必要な場面だけ画面操作（`Off` / `View` / `Control`）やブラウザ（`Off`・一時プロファイルの **Temporary Chrome**・Settings で選ぶ普段の Chrome・Brave・Edge を使う **My Browser**・専用ブラウザーの **ego lite**）を切り替えられます。自動で起こし直され、対応エージェントはそれまでの文脈を保ったまま戻ります。
+- **[reasoning effort の途中変更](docs/usage.md#effort-を途中で変える)**: 簡単な確認は軽く、難所だけ深く考えたいときに、稼働中のエージェントを止めずそのまま effort を上げ下げできます（Claude Code・Codex・Gemini〔Antigravity〕・対応モデルの `dsh`・`Hermes` でデスクトップ / スマホ両対応）。
 - **[作業中の割込指示（Steer）](docs/steer.md)**: 返事を待たずに、動いているエージェントへ途中から方針修正を送れます（Desktop / Mobile 両対応）。
 - **[履歴リプレイと終了後からの再開（Telemetry / RESUME）](docs/view-telemetry.md)**: 複数エージェントの協働を時系列でリプレイ確認でき、終了したエージェントも会話の文脈ごと **RESUME** で戻せます。
 - **[ファイル予約（File Reservations）](docs/file-reservations.md)**: 複数のエージェントが同じファイルを同時編集して衝突するのを自動で防ぎます（新しい **instance scope** では `protected-roots.json` と Settings → Protected folders で管理）。
@@ -245,7 +245,7 @@ curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/ge
 >
 > **既存の project scope（古い方式）から instance scope へ切り替える方へ**: 通常の更新は既存の scope を維持します。切り替え手順（agent が文書だけで完了できる手順付き）は [project scope から instance scope へ切り替える](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.md) を参照してください。
 
-Claude Code と Codex はそれぞれの CLI にログイン済みであればそのまま利用できます。[Gemini](docs/antigravity.md)・[OpenCode Go・DeepSeek・Local LLM](docs/native-setup.md)、[スマホからの閲覧](docs/mobile.md)、[Obsidian 連携](docs/obsidian.md)などの準備は各ガイドまたは [導入ガイド](docs/install.md) を参照してください。
+Claude Code と Codex はそれぞれの CLI にログイン済みであればそのまま利用できます。[Gemini](docs/antigravity.md)・[OpenCode Go・DeepSeek・Local LLM](docs/native-setup.md)、[スマホからの閲覧](docs/mobile.md)、[Obsidian 連携](docs/obsidian.md)などの準備は各ガイドまたは [導入ガイド](docs/install.md) を参照してください。agent に画面操作と専用ブラウザーを使わせるには、続けて [Cua Driver と ego lite を入れる](docs/screen-and-browser-setup.md) に進んでください。
 
 ---
 

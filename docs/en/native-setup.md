@@ -118,7 +118,7 @@ The Local LLM server can run on the same machine as ORRERY or on another machine
 
 A credential reference is required. Hermes requires HTTPS, and dsh also accepts compatible HTTP APIs. Check that an API advertised as OpenAI-compatible matches your harness. You can run the LLM server on a Windows PC while ORRERY API launching remains scoped to the standard runtime mode on macOS and Linux, including Ubuntu WSL. See the [connection requirements and verification status](#1-choose-a-provider-and-a-harness).
 
-When the server runs inference itself, model conversation traffic stays between the ORRERY machine and the server. If you enable web search, the configured search service receives the search terms. Claude Code and Codex children still connect to their respective services. See [web search configuration (Japanese)](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/managed-catalog.md#native-の-web_search).
+When the server runs inference itself, model conversation traffic stays between the ORRERY machine and the server. If you enable web search, the configured search service receives the search terms. Claude Code and Codex children still connect to their respective services. See [web search configuration](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/managed-catalog.en.md#native-web_search).
 
 **When a LAN Local server is unreachable from macOS:** On macOS, the background dashboard service started by `launchd` can fail to reach a Local server on the LAN (for example with `EHOSTUNREACH` / `No route to host`, with no log on the server and no change after toggling System Settings → Privacy & Security → Local Network). This is suspected to be macOS's Local Network restriction (unconfirmed).
 

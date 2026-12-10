@@ -60,7 +60,7 @@ macOSでは手順3に出ている`tailscale serve --https=9443 http://127.0.0.1:
 
 手順3に✓が付いたら、Tailscaleの管理画面で、tcp:9443に届く人と端末を確かめます（[下の端末制限](#公開前に本人とスマホを別々に制限する)など）。済んだら**I reviewed the policy**を押します。押した日時が残るだけで、ORRERYはpolicyを確かめられません。
 
-**4を押すまでは、会話とSendは止まっています。** スマホで読めるのは一覧・Graph・Mailだけです（readerは`policy_not_reviewed`と答える）。この間は、スイッチのすぐ下に「On, but Conversation and Send from phone stay off until step 4 below」と出ます。
+**4を押すまでは、会話とSendは止まっています。** スマホで読めるのは一覧・Graph・Mailだけです（readerは`policy_not_reviewed`と答える）。この間は、スイッチのすぐ下に「On, but Reader and Send from phone stay off until step 4 below (I reviewed the policy).」と出ます。
 
 **確かめる:** ORRERYはpolicyを確かめられないので、自分で確かめます。どの場合も、管理画面で、許してよい人と端末だけがtcp:9443に届くことを見ます。端末を制限した場合は、除外した端末から開けないことも[実スマホで確認してから使う](#実スマホで確認してから使う)の手順で確かめます。
 
@@ -97,7 +97,7 @@ loginとaddressをまだ設定していない状態でdemo modeのまま**Phone 
 <summary>設定ファイル・launchd / systemd サービス・手動起動との併用仕様</summary>
 
 - 設定は`~/.agentstack/mobile.json`（mode 0600）に置きます。keyは`access`・`send`・`owner_login`・`public_origin`・`policy_reviewed_at`と3つのportで、鍵やtokenは入りません。
-- readerは`mobile_relay.py --config ~/.agentstack/mobile.json`で動きます。macOSではlaunchdのjob `org.agentstack.mobile-relay`で、logは`~/.agentstack/logs/mobile-relay.log`です。WSL2ではsystemdのuser unit `org.agentstack.mobile-relay.service`で、logはjournalに入ります。設定を変更すると再起動します。Phone accessを切るかuninstallすると、管理しているサービスを停止して削除します。installはcommandを置くだけです。
+- readerは`mobile_relay.py --config ~/.agentstack/mobile.json`で動きます。macOSではlaunchdのjob `org.agentstack.mobile-relay`で、logは`~/.agentstack/logs/mobile-relay.log`です。WSL2ではsystemdのuser unit `org.agentstack.mobile-relay.service`で、logはjournalに入ります。設定を変更すると通常は再起動しますが、稼働中に `send` だけをオフにした場合は再起動せず `mobile.json` をライブ再読込します。Phone accessを切るかuninstallすると、管理しているサービスを停止して削除します。installはcommandを置くだけです。
 - 手で起動したreaderが8781を使っている間は、badgeが**MANUAL**になり、Statusに**A reader not started from Settings is running on 127.0.0.1:8781**と出ます。スマホからはそのreaderを今も読めます。Settingsのスイッチはそのreaderを動かせないので、押せなくなり、`agentstack-mobile apply`も`port_in_use`で何も変えません。Settingsへ移るには、そのreaderを起動したterminalで止め（Ctrl-C）、**Phone access**を入れます。手のflagは次のように置き換わります: `--enable-terminal`は**Send from phone**、`--phone-policy-reviewed`は4の**I reviewed the policy**、Historyは**Phone access**に含まれます。
 - **Send from phone**は、cockpit側の受け口もその場で切り替わり、`~/.orrery/config.json`の`enable_mobile_terminal`に保存されます。backendの再起動はいりません。terminalで`agentstack-mobile off`などを実行した場合は、次にSettingsを開いたときに揃います。手で起動したreaderが動いている間と、Settingsを一度も使っていない間は、`enable_mobile_terminal`を今の値のまま変えません。
 - loginかaddressを変えると、4の確認は取り消され、会話とSendは確認し直すまで止まります。確認を自分で取り消すには`echo '{"policy_reviewed": false}' | agentstack-mobile apply`を実行します。
@@ -148,7 +148,7 @@ Tailscaleを接続し、Android ChromeでreaderのHTTPSのServeアドレスを�
 
 コンピューターごとのServeアドレスから追加すると、アプリ名は **ORRERY · コンピューター名** になります。ホーム画面では短いコンピューター名が表示される場合があります。
 
-インストール後も、本人のアクセス条件と接続は必要です。記録のoffline保存やservice workerは追加しません。Android Chromeのメニューからのインストールにservice workerは不要です（[Chrome公式の条件](https://developer.chrome.com/blog/update-install-criteria)）。操作は端末のsafe-area内に収めます。更新後のインストールと背景からの復帰は実機でも確かめてください。
+インストール後も、本人のアクセス条件と接続は必要です。記録のoffline保存は行いません（プッシュ通知を有効にした場合のみ通知専用の `/push-sw.js` を登録します）。Android Chromeのメニューからのインストールにservice workerは不要です（[Chrome公式の条件](https://developer.chrome.com/blog/update-install-criteria)）。操作は端末のsafe-area内に収めます。更新後のインストールと背景からの復帰は実機でも確かめてください。
 
 同梱のアイコンは `dashboard/assets/orbit.svg` から `python3 scripts/mobile_pwa_icons.py` で再生成します（開発用に `rsvg-convert` が必要）。
 
@@ -194,15 +194,15 @@ Graphの左上に稼働中・待機中の数をアイコンで表示します。
 - Graphのagentや検索結果の名前から開いたReaderを**×**や**Back**で閉じると、最後に読んでいたagentと関連の強い最大5体をFocusで表示してFitします。Activityなどから開いた場合は元の画面へ戻ります。
 - Focus・Allとも、75%以上の拡大率では全agentの肖像の下に名前、その下に登録済みのRoleを表示します。選択中の名前は従来の大きさを保ち、それ以外は小さく表示します。75%未満では名前とRoleを隠します。
 - 線の太さと矢印の大きさは選択期間のMail件数に対応します。件数は方向・To/Ccごとの**宛先行数**で、未読数や一意の送信数ではありません。親子の破線はMailとは別です。
-- 文脈残量弧とWorkingの動きはPCと共通です。文脈の取得時刻は不明なまま扱い、未知値には弧を描きません。アカウント利用枠はUnavailableで、更新要求もしません。
-- **Tune graph**の6設定とActivityの絞込は、このブラウザ内の表示調整だけです。会話の記録は下のpolicyの確認の後に、ターミナルの表示と送信はさらにその設定を有効にした場合だけ使えます。
+- 文脈残量弧とWorkingの動きはPCと共通です。文脈の取得時刻は不明なまま扱い、未知値には弧を描きません。アカウント利用枠は `/view/quotas` を約60秒間隔で取得して残量 % や残高を表示します。
+- **Tune graph**の12設定（単機7・マルチマシン5）とActivityの絞込は、このブラウザ内の表示調整だけです。会話の記録は下のpolicyの確認の後に、ターミナルの表示と送信はさらにその設定を有効にした場合だけ使えます。
 - **New agent**は **Send from phone** が有効なときにGraph上部から開けます。タスクを入力し、1行の操作欄からモデルと設定済みの作業フォルダを選びます。モデルの札を開き、プロバイダーのアイコンを選ぶと、その一覧でモデルを検索できます。Local のモデルには接続先が表示されます。モデルを選んだ後で、複数ある場合はハーネス、対応するEffortのスライダー、既存モードのRoleを指定できます。選んだEffortはモデルの札の目盛りに反映されます。既存モードでは、フォルダの隣の画面アイコンから Off、View、Control を選べます。View は画面の確認、Control は操作も許可します。Browser アイコンをタップすると Off、Temporary Chrome、My Browser、ego lite から選べます。対応する場合の既定は My Browser です。Temporary Chrome は一時プロファイル、My Browser は PC の **Settings → Browser** で選んだ普段のブラウザー（Chrome・Brave・Edge）を使います。ego lite では、続けて **No sign-in**（公開用 profile）か **Sign in**（ログイン用 profile）を選びます。ログイン用 profile が 2 つ以上あるときは、PC で選びます。My Browser の初回接続でブラウザーに許可を求める画面が出たら、PC のブラウザー上で応答するまでブラウザ操作が待機します。**Review launch**で作業フォルダのパス、タスク、モデル、設定を確認してから起動します。起動に失敗すると次の操作が表示されます。結果が不明ならGraphで確認し、同じ起動を自動で繰り返しません。2 台以上をつないでいると、起動する機械（名前と色）も選べます。別の機械では、model・フォルダー・effort の候補をその機械から取り、起動後はその機械の会話や Terminal を開けます。作業フォルダーは、ルートを切り替えて子フォルダーをたどるか、名前で探せます。
 
-前面では約10秒ごとに取得し、背景ではpollを止めます。取得に失敗した値は「Last known」として残し、失敗を正常な0件や待機状態には変えません。SnapshotはHTTPで観測した時刻です。Mailは1ページ200宛先行までで、**Older / Newer**で差し替えます。古いページを見ている間もGraphは更新されますが、一覧が勝手に先頭へ戻ることはありません。Statusは最新ページだけに表示します。graphは最大10,000集約リンクまでで、切詰めは画面に明示します。ブラウザにはテーマと6つのグラフ設定を保存します。sessionStorageには開いているagent名・Conversation/Terminalのタブと、選択時に得たMailのinstance/agentのID（ある場合）を保存します。記録や下書きのoffline保存やservice workerはありません。
+前面では約10秒ごとに取得し、背景ではpollを止めます。取得に失敗した値は「Last known」として残し、失敗を正常な0件や待機状態には変えません。SnapshotはHTTPで観測した時刻です。Mailは1ページ200宛先行までで、**Older / Newer**で差し替えます。古いページを見ている間もGraphは更新されますが、一覧が勝手に先頭へ戻ることはありません。Statusは最新ページだけに表示します。graphは最大10,000集約リンクまでで、切詰めは画面に明示します。ブラウザにはテーマと12のグラフ設定を保存します。sessionStorageには開いているagent名・Conversation/Terminalのタブと、選択時に得たMailのinstance/agentのID（ある場合）を保存します。記録や下書きのoffline保存は行いません（プッシュ通知有効時のみ `/push-sw.js` を登録します）。
 
 GraphのMail線をタップすると、その2体間の選択期間の一覧が開きます。初期表示は**Both**（両方向）で、差出人→宛先のボタンで方向を絞れます。親子線はMail一覧を開きません。一覧の1件をタップして本文を開き、**Back**で一覧、**Done**でGraphへ戻ります。選択と拡大率は保持します。
 
-Graphを前面で見ている間は、約10秒ごとのsnapshotでMailの線の件数が増えると、差出人から宛先へ光が飛び、増加分を**+N**で示します。同じ2体へのTo/Ccはまとめます。光のタップでも既存の2体間の一覧が開き、件名・本文は1件を選んだときだけ取得します。初回、期間変更、背景からの復帰、取得の中断後には過去分を流しません。表示範囲外の線は対象外で、件数が上限で欠けているsnapshotでは出しません。同時表示は最大12本です。期間内の件数の差なので、その間に古いMailが期間外へ出ると、新着数と一致しないことがあります。動きを減らす設定では、飛ぶ光の代わりに線の中央へ静止した印を出します。
+Graphを前面で見ている間は、`timeline.mail` と `peerSnap.messages` の新着に応じて差出人から宛先へ光が飛び、件名は `mode:'subject'` で自動取得して表示します。光レイヤーは操作を遮りません（`pointer-events="none"`）。初回、期間変更、背景からの復帰、取得の中断後には過去分を流しません。表示範囲外の線は対象外で、同時表示は最大6本です。動きを減らす設定では、飛ぶ光の代わりに到着ノード上へキャプションを出します。
 
 Contextや状態・Roleだけが変わった場合は該当ノードの表示だけを更新し、位置・手動の拡大率と他ノードの肖像を保持します。ノードや線、Focus対象が変わった場合は通常どおり配置を計算します。ロゴ・書体・グラフの描画は既存のものを使います。
 
@@ -363,9 +363,9 @@ ConversationとTerminalの下には丸い入力欄があります。送り先の
 
 **画像の添付:** 選んだpaneの作業folderを検証でき、bridgeにPillowがあるときだけ、クリップから写真のアイコンを押すと画像を選べます。JPEG・PNG・静止WebPを複数選択でき、他の添付と合わせて入力ごとに10件まで追加できます。1枚ごとの上限は10MiB・2400万画素です。thumbnail一覧で各画像の**×**を押すと、その画像だけを外し、確認用の全文にもそのpathを含めなくなります。一覧は高さを抑えてスクロールできます。HEIC・動画やアニメーション画像は対象外です。uploadは選んだ順に1枚ずつ行い、それだけでは入力を送りません。途中で保存に失敗したら残りのuploadを止め、保存して添付できた画像と文面を残します。確認画面で添付内容を確かめてから送信してください。bridgeは向きを直し、EXIF/GPS等の元のメタデータを含めず画素を描き直して、agentの作業folderの`.orrery-input-images/<乱数>.jpg|png`へ保存します。編集欄には利用者の文とthumbnail一覧を出し、↑で文に各画像の`[image: '<絶対path>']`を足した全文を組み立てます。普段と同じReview input・Send onceでその全文を確認し、Editでは文と添付一覧を保持して編集へ戻ります。bytes表示と4KiBの上限は、すべてのpathを含む全文で数えます。agentはnativeの画像toolでそのpathを開くため、modelも画像入力に対応している必要があります。dashboardのAPIや、文字だけの送信経路は変えません。
 
-**ファイルの添付**では、クリップからファイルアイコンを開きます。アップロードはファイル1件50 MiB、画像1件10 MiBで、画像と合わせて入力ごとに10件までです。選んだ時点で bridge が内容をそのまま、検証した作業フォルダの `.orrery-input-files` にランダムな名前で保存します。元のファイル名は入力欄と確認画面に出ます。**Review input** で送り先と `[file: '<絶対path>']` を含む入力を確かめ、**Send once** で確定します。**Edit** で戻り、**×** でその添付を確認文から外せます。保存先には50件まで保持し、7日を過ぎた保存ファイルは次の添付のときに片付けます。
+**ファイルの添付**では、クリップからファイルアイコンを開きます。アップロードはファイル1件50 MiB、画像1件10 MiBで、画像と合わせて入力ごとに10件までです。選んだ時点で bridge が内容をそのまま、検証した作業フォルダの `.orrery-input-files` にランダムな名前で保存します。元のファイル名は入力欄と確認画面に出ます。**Review input** で送り先と `[file: '<絶対path>']` を含む入力を確かめ、**Send once** で確定します。**Edit** で戻り、**×** でその添付を確認文から外せます。保存先には最大1000件まで保持し、7日を過ぎた保存ファイルは次の添付のときに片付けます。
 
-専用folderに`*`だけの`.gitignore`を置きます。次の画像を保存するときに7日より古い生成画像を掃除し、folderあたり現在の画像を50枚まで保持します。thumbnailの削除・取消・Closeでは保存物をすぐ消さず、古い会話に残ったpathは掃除後に読めなくなることがあります。同期・backupは作業folderの方針のままです。MacとWindowsの**WSL2**で同じ実装を使い、relay・bridge・ローカルのharnessが同じLinux/POSIXのpathを読みます。WSLのLinux側の作業folderを推奨します。`/mnt/c/...`もWSLのpathのまま扱いますが、WindowsのACL・DrvFSの設定によっては指定した`0700`/`0600`が効かず、Windowsから共有されたfolderを非公開にする保証にはなりません。同じpathを読めないWindows nativeのprocess・remote/containerのharnessは対象外です。Pillow・使える作業folder・新しいbridgeが無ければ＋を出さず、文字だけの送信は引き続き使えます。
+専用folderに`*`だけの`.gitignore`を置きます。次の画像を保存するときに7日より古い生成画像を掃除し、folderあたり最大1000件まで保持します。thumbnailの削除・取消・Closeでは保存物をすぐ消さず、古い会話に残ったpathは掃除後に読めなくなることがあります。同期・backupは作業folderの方針のままです。MacとWindowsの**WSL2**で同じ実装を使い、relay・bridge・ローカルのharnessが同じLinux/POSIXのpathを読みます。WSLのLinux側の作業folderを推奨します。`/mnt/c/...`もWSLのpathのまま扱いますが、WindowsのACL・DrvFSの設定によっては指定した`0700`/`0600`が効かず、Windowsから共有されたfolderを非公開にする保証にはなりません。同じpathを読めないWindows nativeのprocess・remote/containerのharnessは対象外です。Pillow・使える作業folder・新しいbridgeが無ければクリップアイコンを出さず、文字だけの送信は引き続き使えます。
 
 
 これは人が画面を見て送るターミナル操作です。同じpane内でprogramが変わったりshellへ戻ったりすることは検出保証しません。文章がshellコマンドとして解釈されること、既存の入力bufferや別writerと混ざること、確認後に画面が変わることは残ります。送信のためにbufferを消去・interruptしません。
@@ -398,7 +398,7 @@ Reader の権限アイコンを押すと、会話を残したまま **Session co
 
 発言者は肖像（無ければ頭文字）と小さなproviderのロゴ、agent名、時刻で示します。Mailの相手にも同じ肖像とロゴを使い、送り手の名前を優先して残します。複数の宛先は全員の丸と名前が入れば並べ、幅が足りなければ丸を重ねた列と残りの人数`+N`に切り替えます。全員の名前はtitle・ariaに残します。名簿にいない相手は名前だけとし、丸だけの列では`+N`に数えます。装飾の丸と頭文字は本文をまたぐ選択に含めません。high・urgentは件名前の小さな点で示します。compactの要約は人の発言にせず、短い活動の1行のままです。
 
-**HistoryはPhone accessに含まれ、policyの確認（`--phone-policy-reviewed`、SettingsではI reviewed the policy）があれば既定でオンです。** **更新する前に:** これまで`--phone-policy-reviewed`を付け、`--enable-history`を付けずに手で起動していたreaderは、更新後に再起動すると会話の記録とfile・画像のpreviewもスマホに出すようになります。出したくなければ、再起動の前に`--disable-history`を足してください。起動時にも、この変更を1行で知らせます。 確認がなければオフのままreaderが起動し、`/view/history`は`policy_not_reviewed`を返します。cockpitがそのagent自身の記録だと確認できた会話（Codex・Claude Code・dsh・Hermes）を、読み取り専用で表示します。「全履歴はスマホに送らない」の例外になるのは、Historyがオンの間だけです。出したくない場合は、手で起動するreaderに`--disable-history`を付けます。Settingsには会話だけを切るスイッチはなく、Phone accessごと切ります。Historyがオンなら、会話のtoolの呼び出しに出てきた、agentの作業folderの中のfileと画像の今の中身もスマホで開けます（下記のpreview）。これだけを別に切り替える設定はありません。**名前で隠したり中身を伏せたりはしません。** 何を出してよいかは本人が決めます（下記）。下の手順はagentに頼めます。先にアクセスできる人と端末を確認してください。
+**HistoryはPhone accessに含まれ、policyの確認（`--phone-policy-reviewed`、SettingsではI reviewed the policy）があれば既定でオンです。** **更新する前に:** これまで`--phone-policy-reviewed`を付け、`--enable-history`を付けずに手で起動していたreaderは、更新後に再起動すると会話の記録とfile・画像のpreviewもスマホに出すようになります。出したくなければ、再起動の前に`--disable-history`を足してください。起動時にも、この変更を1行で知らせます。 確認がなければオフのままreaderが起動し、`/view/history`は`policy_not_reviewed`を返します。cockpitがそのagent自身の記録だと確認できた会話（Codex・Claude Code・dsh・Hermes・Antigravity）を、読み取り専用で表示します。「全履歴はスマホに送らない」の例外になるのは、Historyがオンの間だけです。出したくない場合は、手で起動するreaderに`--disable-history`を付けます。Settingsには会話だけを切るスイッチはなく、Phone accessごと切ります。Historyがオンなら、会話のtoolの呼び出しに出てきた、agentの作業folderの中のfileと画像の今の中身もスマホで開けます（下記のpreview）。これだけを別に切り替える設定はありません。**名前で隠したり中身を伏せたりはしません。** 何を出してよいかは本人が決めます（下記）。下の手順はagentに頼めます。先にアクセスできる人と端末を確認してください。
 
 | 段 | 誰が | 何をする |
 |---|---|---|
@@ -407,7 +407,7 @@ Reader の権限アイコンを押すと、会話を残したまま **Session co
 | 3 | agent | readerの起動コマンドに`--phone-policy-reviewed`（8791以外なら`--cockpit-port`も）があることを確かめる。先に同じflagで`--check`し（`conversation history and previews are on`と出る）、今の管理方法でreaderを再起動する。以前の`--enable-history`もそのまま使える |
 | 4 | **本人** | スマホでagentを開き、**Conversation** tabを確認する。末尾に**›**の付いたfileのchipを押してpreviewが開き、**Close**で消えることを確かめる |
 
-有効にすると上部に**History enabled**（Terminalも有効なら**History · Terminal**）と出て、入口が**History**になります。agentを開くと**Conversationが全画面**になり、上の細い帯に顔・名前・状態・Conversation／Terminal・**×**が並び、各ボタンは44px四方以上のtap領域を持ちます。Terminalが有効なら入力欄が下に常設されます。開いた直後に入力へfocusを移したり、キーボードを開いたりしません。説明はこのガイドにまとめ、未確認・通信断・送信失敗は画面上に残します。送り先を確認できない間は入力と↑が無効になり、**Refresh panes** から確認をやり直せます。**×**で閉じ、Back／Escapeはpreview、次に入力のfocusを外し、非入力時は画面を閉じます。常設欄だけで戻る操作を妨げません。末尾の**Working**は、記録に作業の経過があるときだけ**Working · 2m05s**のように出し、無いときは**Working**だけです。返事待ちは赤い短い行で出します。
+有効にすると入口に履歴アイコン（`aria-label` 付き）が表示されます。agentを開くと**Conversationが全画面**になり、上の細い帯に顔・名前・状態・Conversation／Terminal・**×**が並び、各ボタンは44px四方以上のtap領域を持ちます。Terminalが有効なら入力欄が下に常設されます。開いた直後に入力へfocusを移したり、キーボードを開いたりしません。説明はこのガイドにまとめ、未確認・通信断・送信失敗は画面上に残します。送り先を確認できない間は入力と↑が無効になり、**Refresh panes** から確認をやり直せます。**×**で閉じ、Back／Escapeはpreview、次に入力のfocusを外し、非入力時は画面を閉じます。常設欄だけで戻る操作を妨げません。末尾の**Working**は、記録に作業の経過があるときだけ**Working · 2m05s**のように出し、無いときは**Working**だけです。返事待ちは赤い短い行で出します。
 
 
 <details>
@@ -415,10 +415,10 @@ Reader の権限アイコンを押すと、会話を残したまま **Session co
 
 - スマホが送るのは、表示中の名簿にあるagentの名前と、**Show older**のときにreaderが発行したpageの印（10分有効。最新のpageを更新している間は延びる）と、fileを開くときにreaderが発行した参照のID（同じ条件）だけです。スマホからfileのpathは送りません。記録のcursorとcockpitの参照IDはPC側に留まります。readerは固定のloopbackのcockpitのroute `GET /telemetry/conversation`だけを呼びます。dashboardのboundの記録はcockpitが自分で引き、読んだ後にも確かめ直します。中身は伏せません（下記）。
 - 表示するのは**bound**の記録だけです。unbound・stale・未確認のagentは、短い説明と`binding_missing`などの理由のcodeだけを出し、記録の本文は出しません。
-- 1 pageは最大40件・512 KiBです。発言1件とMailの本文1通はそれぞれ16 KiBで切り、切ったことを示します。pageに収まらなかった発言は飛ばさず、次の**Show older**で出します。1件だけでpageに収まらない発言は、さらに短く切って切ったことを示します。それでも出せないものがあれば、その位置に**Some messages are omitted here**と出します。toolの呼び出しは名前の1行だけで、toolの出力は送りません。fileと画像は名前のchipで出ます（下記のpreview）。発言から端末の行へ移る機能はスマホにはありません。
-- Claude Code と Codex の Edit・Write では追加・削除の行数が出ます。押すとその操作の記録だけを取得し、段の直下に差分を文字として表示します。最初のページには行数だけが入り、差分には 400 行と 64 KiB の上限があります。Demo mode では既存の規則で path と本文を伏せます。
+- 1 pageは最大40件・512 KiBです。発言1件とMailの本文1通はそれぞれ16 KiBで切り、切ったことを示します。pageに収まらなかった発言は飛ばさず、次の**Show older**で出します。1件だけでpageに収まらない発言は、さらに短く切って切ったことを示します。それでも出せないものがあれば、その位置に**Some messages are omitted here**と出します。toolの呼び出しは名前の1行で表示し、Terminalが有効なときは操作行をタップしてShell・Edit・Read・MCP・Webの記録された入出力を開けます（下記の「Agent step の詳細」）。fileと画像は名前のchipで出ます（下記のpreview）。発言から端末の行へ移る機能はスマホにはありません。
+- Claude Code・Codex・dsh の Edit・Write では追加・削除の行数が出ます。押すとその操作の記録だけを取得し、段の直下に差分を文字として表示します。最初のページには行数だけが入り、差分には 400 行と 64 KiB の上限があります。Demo mode では既存の規則で path と本文を伏せます。
 - Claude Code の Bash と Codex の Shell は、押すと記録されたコマンドと出力が段の直下に開きます。分かっている非ゼロの終了コードは段を開く前から表示します。本文は押したときにその操作分だけ取得します。コマンドは 8 KiB、出力は 400 行または 64 KiB までです。最初は出力の 8 行を表示し、残りは **Show N more lines** で開けます。制御文字を除いたテキストを描き、Demo mode では既存の規則で伏せます。
-- 開けるfileのchipは押せる形（末尾に**›**）で、押すとConversationの上にpreviewを出します。readerはcockpitの固定のroute `GET /telemetry/conversation/preview`をloopbackで呼び、cockpitがそのたびに、記録とbindingが変わっていないこと、agentの作業folder（またはPCで指定したroot）の中であること、symlinkでない本来のpathであること、種類と大きさ・画素数を確かめます。fileの名前では断りません。テキストは先頭32 KiBまでを表示し、切ったときは**Showing the start of the file**と出します。Markdownは会話本文と同じ描画器で表示し、幅の広い表は横にスクロールできます。ソースのアイコンで原文の編集に切り替えられます。生のHTMLやSVGは文字として表示します。画像はcockpitがスマホのプレビュー上限に合わせて必要なときに縮小し、画素だけをPNGに描き直します。readerがさらに確かめます（IHDR・IDAT・IENDだけのPNG、1辺8192 px・合計8 Mpx・4 MiBまで）。元画像の読取上限を超える場合、開けない種類、範囲外のfileは理由だけを出します。表示するのは**今のfile**で、記録した時点の中身と違うことがあり、previewの下にそう出します。previewを表示できたときだけ上に**Save**が出ます。押すと、テキストは表示した範囲（Markdownを編集した場合は編集後の原文）、画像は描き直したPNGを端末にダウンロードします。HTML・SVG・XMLは文字のfileとして、名前の末尾に`.txt`を足します。新しく読みに行くことはありません。Android・iOSとも、browserのdownloadとしてDownloadsやFilesに入ります。iOSで画像を写真に入れたいときは、画像を長押しして保存します。保存したfileは端末に残り、Closeでは消えません。通常のfile chipにはtoolの呼び出しから取り出した参照を使います。範囲外・previewしない種類のfileには、cockpitが参照を付けないので、名前だけの押せないchipになります。
+- 開けるfileのchipは押せる形（末尾に**›**）で、押すとConversationの上にpreviewを出します。readerはcockpitの固定のroute `GET /telemetry/conversation/preview`をloopbackで呼び、cockpitがそのたびに、記録とbindingが変わっていないこと、agentの作業folder（またはPCで指定したroot）の中であること、symlinkでない本来のpathであること、種類と大きさ・画素数を確かめます。fileの名前では断りません。テキストは先頭32 KiBまでを表示し、切ったときは**Showing the start of the file**と出します。Markdownは会話本文と同じ描画器で表示し、幅の広い表は横にスクロールできます。ソースのアイコンで原文の編集に切り替えられます。HTML ファイルは `/view/conversation/html` からサンドボックス CSP（`sandbox allow-scripts; ...`）付きの `text/html` として表示でき、SVG は文字として表示します。画像はcockpitがスマホのプレビュー上限に合わせて必要なときに縮小し、画素だけをPNGに描き直します。readerがさらに確かめます（IHDR・IDAT・IENDだけのPNG、1辺8192 px・合計8 Mpx・4 MiBまで）。元画像の読取上限を超える場合、開けない種類、範囲外のfileは理由だけを出します。表示するのは**今のfile**で、記録した時点の中身と違うことがあり、previewの下にそう出します。previewを表示できたときだけ上に**Save**が出ます。押すと、テキストは表示した範囲（Markdownを編集した場合は編集後の原文）、画像は描き直したPNGを端末にダウンロードします。HTML・SVG・XMLは文字のfileとして、名前の末尾に`.txt`を足します。新しく読みに行くことはありません。Android・iOSとも、browserのdownloadとしてDownloadsやFilesに入ります。iOSで画像を写真に入れたいときは、画像を長押しして保存します。保存したfileは端末に残り、Closeでは消えません。通常のfile chipにはtoolの呼び出しから取り出した参照を使います。範囲外・previewしない種類のfileには、cockpitが参照を付けないので、名前だけの押せないchipになります。
 - assistantの本文は太字・見出し・リスト・表・コードを描き、コードと表に**COPY**を付けます。生のHTMLは文字として表示します。HTTP(S)／mailtoのリンクは別tabで開けます。`!`の記録は**SHELL**のコマンドと出力にまとめ、それぞれコピーできます。長い出力は畳んで開けます。自動通知は短い活動の要約だけを出し、task IDや出力fileのpathなどのsystemの詳細は渡しません。記録中のORRERY Mailはcardから本文を開けますが、既読・ACK・返信はしません。描画器の出典と同期確認は[同梱ソースの説明](https://github.com/gyroid-eth/orrery-telemetry/blob/master/dashboard/mobile/MARKDOWN_SOURCE.md)にあります。
 - コンピューターの負荷が高いと、cockpitが記録とbindingを確かめるのに数秒かかり、最初の表示まで**Loading the record…**が数秒続くことがあります。readerは15秒まで待ち、それでも返らなければ**Taking longer than usual**と**Retry**を出します。待つか押せば読み直し、表示中の発言は消しません。
 - tabが前面の間は約5秒ごとに最新のpageを更新します。上へscrollして読んでいる間は新しい発言で表示が動きません。読み返している間は新しい発言の追従を止め、下端へ戻すと再開します。保持は最大200件で、そこに達すると**Show older**は止まります。pageの印が切れたら最新のpageを読み直します。
@@ -432,7 +432,7 @@ Reader の権限アイコンを押すと、会話を残したまま **Session co
 
 </details>
 
-**伏せる処理はありません。** 名前で隠したり、中身を伏せたりはしません。表示は記録とfileのままで、何を出してよいかは持ち主が判断します。会話の本文・Mailの本文・fileのtext・画像の中の鍵、promptに貼った秘密、私的な文章は、書かれたままスマホに届きます。名前が秘密らしいfile（`credentials.yaml`・`api_key.md`など）も、作業folderの中で種類と大きさが合えば開けます（拡張子の無い`.env`や鍵のfileなど、previewする種類に無いものは開けません）。toolの出力は送りませんが、agentがそこから書き写したものは届きます。それでよいagentと端末に限ってHistoryを有効にしてください。
+**伏せる処理はありません。** 名前で隠したり、中身を伏せたりはしません。表示は記録とfileのままで、何を出してよいかは持ち主が判断します。会話の本文・Mailの本文・fileのtext・画像の中の鍵、promptに貼った秘密、私的な文章は、書かれたままスマホに届きます。名前が秘密らしいfile（`credentials.yaml`・`api_key.md`など）も、作業folderの中で種類と大きさが合えば開けます（拡張子の無い`.env`や鍵のfileなど、previewする種類に無いものは開けません）。Terminalが有効なときは、操作行をタップしてShell・Edit・Read・MCP・Webのツール出力も開けます。それでよいagentと端末に限ってHistoryを有効にしてください。
 
 Historyだけを止めるには、手で起動するreaderに`--disable-history`を付け（`--enable-history`があれば外し）、今の手順でreaderを再起動します。Terminalと閲覧の設定はそのまま残ります。
 
@@ -452,7 +452,7 @@ tailscale serve --https=9443 off
 
 [fresh手順](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/fresh-global-update.md)で同じhost/UID/contextと新Iを確認し、dashboardを先に、対応Cockpit backendを後に起動します。通常service/Finderは保存済みfresh参照の共通loaderを使いますが、実環境での起動・表示受入は別段です。API34の表示だけで本番切替しません。本人opt-inは同じく既定offです。
 
-freshでは選択したI/Aから現在のnative/socket/paneへ解決し、PC managerが既に管理する同じbridgeだけを使います。表示名、最後のpane、旧project/DBへfallbackしません。choice→preview→確認→一回送信→statusまで同じI/Aと対象を保持します。previewは3秒、送信の確認は5秒の有限待機で、timeout/unknownを自動再送しません。通常の30秒確認期限・4KiB本文上限とread/ACK分離は維持します。実スマホ・実provider/trust・導入の受入は別に残ります。
+freshでは選択したI/Aから現在のnative/socket/paneへ解決し、PC managerが既に管理する同じbridgeだけを使います。表示名、最後のpane、旧project/DBへfallbackしません。choice→preview→確認→一回送信→statusまで同じI/Aと対象を保持します。previewは3秒、貼付は5秒、確定送信は6.5秒（`COMMIT_TIMEOUT`）の有限待機で、timeout/unknownを自動再送しません。通常の30秒確認期限・4KiB本文上限とread/ACK分離は維持します。実スマホ・実provider/trust・導入の受入は別に残ります。
 
 ### Agent step の詳細
 

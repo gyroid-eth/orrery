@@ -91,7 +91,7 @@ Reader は閲覧用です。ノートの編集や保存、別ノートの本文�
 4. `CLAUDE.md` に、ログとタスクの置き場と `/addtodo`・`/adddone` のことを書く。**Codex も使うなら** `AGENTS.md` に、demo vault の `AGENTS.md` にある 2 つを、自分のパスに合わせて取り込む: ログの形（`05_Agents/LOG_… .md` と見出しの構成）と、「タスクに追加して／完了にして」と頼まれたら `addtodo`・`adddone` の `SKILL.md` を読んでその手順どおりにする、という指示（Codex は Claude Code の `/` の skill を自分では呼ばないため）。既存の決まりを全部置き換える必要はありません
 5. Obsidian のコミュニティプラグイン Dataview・Kanban・Templater を入れる（完了時刻を自動で付けたいときは、demo vault の Task Done At も）
 
-agent は vault のフォルダで起動します（`cd <vault> && claude`）。demo vault では、agent は vault の `CLAUDE.md` と skill の決まりに従って `05_Agents/` にログを書きます（下の実例で確認）。vault の skill を使わず、ORRERY Telemetry に同梱の `/log` で vault に書きたい場合は、[設定の Skill](telemetry-configuration.md#skill) にある `AGENTSTACK_OBSIDIAN_APP` を使います。
+agent は vault のフォルダで起動します（`cd <vault> && claude`）。demo vault では、agent は vault の `CLAUDE.md` と skill の決まりに従って `05_Agents/` にログを書きます（下の実例で確認）。vault の skill を使わず、ORRERY Telemetry に同梱の `/log` で vault に書きたい場合は、`/log` の `SKILL.md` 指示が参照する `AGENTSTACK_OBSIDIAN_APP` を設定します（[設定の Skill](telemetry-configuration.md#skill)）。
 
 ## 実例（2026-09-29、Windows の WSL2 で確認）
 

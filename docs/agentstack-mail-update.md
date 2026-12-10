@@ -1,6 +1,6 @@
 # 稼働中の ORRERY Mail service を更新する
 
-> English version: [agentstack-mail-update.en.md](en/agentstack-mail-update.md)
+> English version: [en/agentstack-mail-update.md](en/agentstack-mail-update.md)
 
 この文書は、すでに traffic を捌いている machine へ `agentstack_mail` の新しい
 build を出荷する手順です。build の更新は導入済みの Mail スコープ（新しい方式の **instance scope**、または古い方式の **project scope**）を維持します。既存の **project scope** 環境を **instance scope** へ切り替える場合は [project scope から instance scope へ切り替える（`agentstack-cutover`）](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.md) を参照してください。

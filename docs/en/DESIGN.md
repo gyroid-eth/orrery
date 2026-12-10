@@ -16,6 +16,7 @@ It aims for a calm cockpit that holds up under long hours of monitoring and oper
 
 - display / agent name: `Fraunces`
 - telemetry / chrome / terminal: `IBM Plex Mono`
+- rail / UI body: `IBM Plex Sans`, `IBM Plex Sans JP` (`--rail-sans`)
 
 The app logo is Orbit: two paths, a sun and a satellite. Its sources are
 `app/icons-src/orrery.svg` and `orrery-light.svg`, with identical geometry for
@@ -23,7 +24,7 @@ dark and light. The header places it at 32px to the left of ORRERY; text and
 controls keep their roles. Tauri and Dock images are generated from these
 sources. See [icon sources](../../app/icons-src/README.md) for the recipe.
 
-Use an editorial serif for agent names, the wordmark, and panel headings, and mono for numbers, paths, labels, and the terminal. A fallback is acceptable when the font CDN is unreachable.
+Use an editorial serif for agent names, the wordmark, and panel headings, and mono for numbers, paths, labels, and the terminal. Fonts are bundled in `bridge/fonts/` and self-hosted from the backend via `/fonts.css`.
 
 ## Color
 
@@ -64,9 +65,9 @@ Respect `prefers-reduced-motion`, and keep the design so that state can be under
 Navigation, panel labels, and control names use concise English.
 
 ```text
-CREW
+Agents
 TERMINAL
-AGENT MAIL
+ORRERY Mail
 TELEMETRY
 SETTINGS
 ```
@@ -85,7 +86,7 @@ Basic composition:
 
 The Usage pill is the same pill as the other header utilities and holds only the % of the binding window for each provider. The text is 11px tabular, with three levels: emerald in `--ln-local` above 50% remaining, amber at 50% or below, and alert red at 20% or below. The dial opened by clicking shows the same values as arcs in the same three colors, with the number in lining figures at the center of the circle, and no decorative ring is added.
 
-Split changes its layout according to the number of sessions handled at once. With 5 or more, font auto-shrink can be used, but it never goes below 9 px, so that readability is not lost for the sake of information density.
+Split changes its layout according to the number of sessions handled at once. With 5 or more, font auto-shrink can be used, but it never goes below 10 px, so that readability is not lost for the sake of information density.
 
 ## Terminal
 
@@ -126,7 +127,7 @@ Mail can contain confidential information, so priority goes to visibility and a 
 - Make the palette, terminal, composer, and modals operable by keyboard
 - Do not remove focus rings
 - Keep state readable even with reduced motion
-- Do not allow a terminal font below 9 px
+- Do not allow a terminal font below 10 px
 - Close overlays with `Esc` and return focus to the original control
 
 ## Checks when changing

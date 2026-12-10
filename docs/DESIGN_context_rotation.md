@@ -14,7 +14,7 @@ Cockpit の **Settings → Orrery → Context rotation dry run** で有効にし
 
 ## Telemetry の根拠データ契約
 
-有効なブリッジは上流の `GET /api/agents?scope=live` に `X-Orrery-Context-Rotation: 1` ヘッダーを付けます。対応する Telemetry は現在の正本の観測を使い、応答のトップレベルに `context_rotation_evidence_version: 1` を返します。元の観測を導入した [Telemetry #731](https://github.com/gyroid-eth/orrery-telemetry/pull/731) を含む従来版にはこの根拠データがありません。対応する Telemetry の変更が導入されるまでは、Cockpit に対応する観測が利用できないことが表示されます。
+有効なブリッジは上流の `GET /api/agents?scope=live` に `X-Orrery-Context-Rotation: 1` ヘッダーを付けます。Telemetry は現在の正本の観測を使い、応答のトップレベルに `context_rotation_evidence_version: 1` を返します。
 
 候補になり得る行は `context_rotation_evidence` に次の項目を含めます。
 

@@ -27,6 +27,7 @@ Short task-focused guides for daily work. Use the numbered [Cockpit map](cockpit
 | What you want to do | Guide |
 | --- | --- |
 | Launch a new agent and give it a task | [Start an agent and send a task](start-an-agent.md) · [Start and resume agents](launchers.md) |
+| Set up screen control and a dedicated browser (ego lite) for agents | [Install Cua Driver and ego lite](screen-and-browser-setup.md) |
 | Send one prompt to several agents (`@`, To/Cc, Bcc) or exit a batch | [Check and select agents](manage-agents.md) |
 | Redirect a working agent mid-turn (Steer) | [Mid-turn Steer](steer.md) |
 | Delegate work to child agents as a team | [Delegate work to agents](delegation.md) |

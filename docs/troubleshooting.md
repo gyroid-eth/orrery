@@ -54,7 +54,7 @@ dependency を再確認:
 
 ```bash
 bridge/.venv/bin/python -m pip install -r bridge/requirements.txt
-bridge/.venv/bin/python -c "import aiohttp, websockets, PIL, pyte"
+bridge/.venv/bin/python -c "import aiohttp, websockets, PIL, pyte, zstandard"
 ```
 
 backend は Python 3.11 以上が必要です。`bridge/.venv/bin/python --version` で確認してください。古い場合は [Python 環境を作り直します](install.md#repository-と-python-環境)。
@@ -89,7 +89,7 @@ bridge/.venv/bin/python bridge/orrery_backend.py --port 8801
 open http://127.0.0.1:8801/cockpit.html
 ```
 
-`ORRERY.app` の URL は `:8791` 固定なので、変更 port には追随しません。
+macOS 版 `ORRERY.app` の URL は `:8791` 固定なので、変更 port には追随しません。Windows 版 `ORRERY.app` は `ORRERY_WSL_PORT`（`1`〜`65535`）で port を指定できます。
 
 ## ORRERY Telemetry `:8770` に届かない
 
@@ -186,22 +186,21 @@ DB 不在や schema error は backend 全体を停止しません。mail route �
 
 | 症状 | 原因 | 今の版の動き |
 | --- | --- | --- |
-| 画面を 30 秒以上触らないと、次の操作で `Terminal connection timed out` と出る | aiohttp 3.14.2・3.14.3 の不具合 | `bridge/requirements.txt` がこの 2 つの版を除きます。更新で Python の環境（venv）を入れ直します |
+| 画面を 30 秒以上触らないと、次の操作で `Terminal connection timed out` と出る | aiohttp 3.14.2・3.14.3 の不具合 | `bridge/requirements.txt` がこの 2 つの版を除きます。更新で既存 venv のパッケージを更新します |
 | agent の端末から ORRERY を起動すると、terminal が開かない、または一覧が空になる | 起動元の端末から `TMUX` や `LC_ALL` を引き継ぎ、終了した tmux を見ていた | 起動時にこれらを外します。保存したインストール先と tmux の保存先はそのまま使います |
-| 更新のあと、新しく足された Python package が見つからない | 古い `scripts/update.sh` は venv を入れ直さなかった | `scripts/update.sh` は `bridge/requirements.txt` が変わっていれば venv を入れ直します |
+| 更新のあと、新しく足された Python package が見つからない | `bridge/requirements.txt` の変更が既存 venv に反映されていない | `scripts/update.sh` は `bridge/requirements.txt` が変わっていれば既存 venv 内でパッケージを更新します |
 
 ## roster は見えるが terminal が一切開かない
 
 次の症状が同時に出る場合は、個別の agent ではなく backend が tmux executable を解決できているか確認します。
 
 - roster と ORRERY Mail rail は正常に表示される
-- header は `tmux · 0/0`
 - 中央は `waiting for sessions…` のまま
 - terminal から backend を起動すると動くが、Finder から `ORRERY.app` を起動すると再現する
 
 Finder、launchd、Tauri sidecar からの GUI 起動は shell の設定を読まず、`/usr/bin:/bin:/usr/sbin:/sbin` のような短い `PATH` で始まります。そのため terminal では見つかる Homebrew の tmux が、GUI 起動では見つからないことがあります。
 
-現行 backend は起動時に `PATH`、次に既知の install 先から tmux を探します。見つからなければ探索した `PATH` と候補を表示して起動を中止します。解決結果を確実に確認するには、repository root から backend を foreground で起動します。Finder 起動の detached sidecar は stdout / stderr を保存しません。
+現行 backend は起動時に `PATH`、次に既知の install 先から tmux を探します。見つからなければ探索した `PATH` と候補を表示して起動を中止します。Finder 起動の detached sidecar は stdout / stderr を `~/Library/Logs/ORRERY/backend.log` に追記保存します。その場で確認したい場合は repository root から backend を foreground で起動します。
 
 ```bash
 bridge/.venv/bin/python bridge/orrery_backend.py

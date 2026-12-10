@@ -754,7 +754,7 @@ case "$mode" in
     say "      with scripts/update.sh: git pull --ff-only, then the installer again"
     ;;
 esac
-say "    - change these 4 things (existing files are backed up first):"
+say "    - change these user settings (existing files are backed up first):"
 say "        1. ${claude_mcp_file} (Claude Code MCP server 'orrery-mail')"
 say "                                     -> ${mail_url:-http://127.0.0.1:18765/mcp}"
 say "                                     backup: ${backup_dir}/claude-mcp.<time>"
@@ -764,6 +764,8 @@ say "        3. ${codex_instructions} (user-wide Codex instructions: ORRERY's ma
 say "                                     backup: next to it, AGENTS.md.bak.<time>"
 say "        4. ${claude_instructions} (user-wide Claude Code instructions: ORRERY's marked block)"
 say "                                     backup: next to it, CLAUDE.md.bak.<time>"
+say "        5. ${HOME}/.gemini/config/{mcp_config.json,AGENTS.md,skills/} (when Antigravity is used)"
+say "                                     existing files are backed up first"
 say "    - run 2 background services: dashboard (port ${dash_port:-8770}) and ORRERY Mail"
 say "    - ${mail_line}"
 # Before yes: what updating Mail costs and how to recover, from the one source

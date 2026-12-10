@@ -46,6 +46,7 @@ An example that specifies every item:
 ```json
 {
   "orrery_root": "/absolute/path/to/orrery",
+  "telemetry_home": "~/.agentstack",
   "project_key": "/absolute/path/to/your/project",
   "mail_db": "~/.agentstack/mail/storage.sqlite3",
   "annotations_path": "~/.agentstack/runtime/annotations.json",
@@ -56,12 +57,13 @@ An example that specifies every item:
 | key | component that uses it | purpose |
 | --- | --- | --- |
 | `orrery_root` | Tauri shell | The base for `bridge/.venv/bin/python` and the backend script |
+| `telemetry_home` | Python backend | ORRERY Telemetry install directory (default `~/.agentstack`) |
 | `project_key` | Python backend | The project human key of ORRERY Mail |
 | `mail_db` | Python backend | The read-only ORRERY Mail SQLite |
 | `annotations_path` | Python backend | The annotation fallback when the dashboard is unreachable |
 | `enable_mobile_terminal` | Python backend | Explicit mobile Terminal opt-in. JSON `true` or `false` only; default `false` |
 
-The four path settings above take strings in a top-level JSON object. Empty strings, non-strings and unknown keys are ignored; surrounding whitespace is removed and `~` is expanded. If present, `enable_mobile_terminal` must be an exact JSON boolean: values such as `"true"`, `1` or `null` stop backend startup. A missing, unreadable or invalid-JSON file is still treated as unset, leaving this setting off by default. File mode `0600` is recommended because the file contains paths.
+The five path settings above take strings in a top-level JSON object. Empty strings, non-strings and unknown keys are ignored; surrounding whitespace is removed and `~` is expanded. If present, `enable_mobile_terminal` must be an exact JSON boolean: values such as `"true"`, `1` or `null` stop backend startup. A missing, unreadable or invalid-JSON file is still treated as unset, leaving this setting off by default. File mode `0600` is recommended because the file contains paths.
 
 ### Enable mobile Terminal through normal startup
 

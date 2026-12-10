@@ -36,7 +36,7 @@ curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/ge
 # 1. Check prerequisites and print the plan (changes no user settings)
 curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/get.sh | bash -s -- --check
 
-# 2. Also preview up to 4 settings changes (changes no user settings)
+# 2. Also preview user settings changes (changes no user settings)
 curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/get.sh | bash -s -- --dry-run
 
 # 3. Choose the agents' work folder (default: ~/orrery-work)
@@ -46,7 +46,7 @@ curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/ge
 **What happens when you run it (at a glance)**
 
 - **Install and verify**: Installs both Cockpit and ORRERY Telemetry, runs `doctor` and `selftest` (Mail round-trip, reservation, and dashboard checks), and starts the cockpit in the background.
-- **Review and approve**: Displays the plan and waits for you to **type `yes` and press Enter** before applying up to four user settings changes ([Consent and paths](instruction-migration.md#consent)).
+- **Review and approve**: Displays the plan and waits for you to **type `yes` and press Enter** before applying the listed user settings changes ([Consent and paths](instruction-migration.md#consent)).
 - **Ready check**: `ORRERY's base is ready` means doctor and selftest passed. Open the printed `Open:` URL (default `http://127.0.0.1:8791/cockpit.html`) and verify **Your first flight**. If anything warns or fails, see [When something is missing](#when-something-is-missing).
 
 <details>
@@ -54,19 +54,19 @@ curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/ge
 
 **Trust boundary and dry-run previews**
 - **What is trusted and what runs**: only GitHub's `gyroid-eth/orrery` and `gyroid-eth/orrery-telemetry` (a checkout whose origin is not exactly one of these is left alone, and the setup stops). What runs: `get.sh`, the cockpit's `scripts/setup.sh`, orrery-telemetry's `scripts/install.sh`, and uv's official installer when needed.
-- **Review before applying**: `curl -fsSL …/get.sh | bash -s -- --check` (prerequisites and the plan), `… | bash -s -- --dry-run` (plus the installer's preview of the 4 changes). These modes leave user settings unapplied and use a temporary folder for downloads.
+- **Review before applying**: `curl -fsSL …/get.sh | bash -s -- --check` (prerequisites and the plan), `… | bash -s -- --dry-run` (plus the installer's preview of the user settings changes). These modes leave user settings unapplied and use a temporary folder for downloads.
 - **CI and scripts that use the exit code**: `curl | bash` can return 0 when the download fails, so save first: `curl -fsSL …/get.sh -o get.sh && bash get.sh --yes`.
 - **Prerequisites and uv**: The entry script `get.sh` checks prerequisites such as git, tmux, curl, and Python 3.11 or later before fetching the source. Running `scripts/setup.sh` directly also checks prerequisites. An interpreter already installed through uv works. If no compatible Python is found, setup prints a command to install the missing prerequisites and stops. For example, it suggests `brew install python@3.12` on macOS or `sudo apt update && sudo apt install -y python3` on Ubuntu. If uv itself is missing or cannot run, setup adds it to the plan and installs it in `~/.local/bin` after approval, without sudo (your shell profile is not changed).
 
 **Options and runtime environment**
-- **Consent and settings paths**: Review the plan and **type `yes` and press Enter** yourself to proceed. The installer has up to four user settings changes: Claude MCP and settings, Claude user instructions, and Codex user instructions. Some versions of the shared setup plan still mention the working folder's `CLAUDE.md`. Current Telemetry writes the Claude block to the user instructions. Use `--ask-each` for item-by-item previews. Use `--yes` only when you have read and chosen to accept the whole plan. [Consent and paths](instruction-migration.md#consent)
+- **Consent and settings paths**: Review the plan and **type `yes` and press Enter** yourself to proceed. User settings changes cover Claude MCP and settings, Claude user instructions, Codex user instructions, and on machines using Antigravity, `~/.gemini/config/` (`mcp_config.json`, `AGENTS.md`, and `skills/`). Use `--ask-each` for item-by-item previews. Use `--yes` only when you have read and chosen to accept the whole plan. [Consent and paths](instruction-migration.md#consent)
 - **Startup flags**: Use `--no-start` to complete setup and checks while skipping cockpit startup or restart. `ORRERY_NO_OPEN=1` only skips opening the browser after startup. Set `ORRERY_COCKPIT_TMUX_SOCKET` to choose a dedicated tmux socket (default `orrery-cockpit`). [Startup settings](configuration.md#runtime--build-variables)
 - **Work folder**: The folder agents work in is `~/orrery-work` unless you say otherwise (no question; the plan shows it). Another folder: `… | bash -s -- --project-key ~/my-project`.
 - **Dedicated tmux server**: The cockpit runs in a tmux server of its own (`tmux -L orrery-cockpit`), apart from the agents' tmux, so it never shows up as an agent. Its output: `tmux -L orrery-cockpit attach` (Ctrl-b, d to leave). Stop it: `tmux -L orrery-cockpit kill-server`. Start it again: the same line. On an update, a cockpit this setup started is restarted on the new version (any other cockpit is left running, with a note).
 
 **Checks, failures, and uninstall**
 - **Selftest and doctor**: The 2 test agents the selftest makes are not shown in the cockpit's roster and network (the dashboard still lists them). The doctor's exit status decides (anything but 0 is shown and is not ready). A run whose update failed is never ready either, even if you start what you have.
-- **Completion output**: At the end it shows the results of the 4 settings changes, the Mail action, and doctor/selftest. When the shared checks pass, the final message starts with `ORRERY's base is ready`. It names a detected Claude/Codex CLI, but does not verify its sign-in or an API connection. OpenCode Go, DeepSeek, and Local users continue with the initial setup and launch check below.
+- **Completion output**: At the end it shows the results of the user settings changes, the Mail action, and doctor/selftest. When the shared checks pass, the final message starts with `ORRERY's base is ready`. It names a detected Claude/Codex CLI, but does not verify its sign-in or an API connection. OpenCode Go, DeepSeek, and Local users continue with the initial setup and launch check below.
 - **Existing unmanaged cockpit**: If a cockpit of another version that this setup did not start is already running, it is not stopped; you are told to press Ctrl-C in its window and run the same line again.
 - **When something fails**: a check that fails before you type yes means the setup changed nothing (what `get.sh` did before it stays, and the screen says so: a newly downloaded cockpit checkout, or git data fetched into an old one). After that, **nothing is rolled back**: you get a table of what changed since the first attempt and the line that carries on (the first attempt's record, in `~/.orrery-install/`, is kept until a run passes every check). There is no command to go back to the previous version.
 - **Uninstall caution**: To uninstall a new install, use the printed `<orrery-telemetry checkout>/scripts/uninstall.sh` (the Mail database stays unless `--purge-data`; the 2 checkouts, uv and Python stay). To uninstall, see [Uninstall the shared install](#uninstall-the-shared-install). **Do not use it to undo an update**: it removes the whole install.
@@ -181,7 +181,7 @@ So you can check before installing it on your own computer, here is what is inst
 | `~/orrery-work` | the agents' work folder (`--project-key` or the research set can make it another folder) |
 | `uv` in `~/.local/bin` | a Python tool (installed only if missing) |
 
-By default the cockpit uses port 8791, Telemetry uses 8770, and a new Mail install uses 18765. Mail and reservations follow the project setting. The installed settings file is `~/.agentstack/env.sh`.
+By default the cockpit uses port 8791, Telemetry uses 8770, and a new Mail install uses 18765. Fresh installs initialize Mail in **instance scope** (a single roster per machine, with reservations governed by `protected-roots.json`; legacy project scope follows the project setting). The installed settings file is `~/.agentstack/env.sh`.
 
 **Settings it adds to (the previous content is kept as a backup)**
 
@@ -189,10 +189,11 @@ By default the cockpit uses port 8791, Telemetry uses 8770, and a new Mail insta
 | --- | --- |
 | `~/.claude/settings.json` | ORRERY's hooks. In permissions: allowing Mail's tools, denying Mail's delete tools, and letting agents read the skill folder (`~/.agentstack/skills`) without editing it |
 | `~/.claude.json` | the ORRERY Mail server (`orrery-mail`) |
-| `~/.claude/skills`, `~/.codex/skills` | links to ORRERY's skills (`delegate`, `log`) |
+| `~/.claude/skills`, `~/.codex/skills`, `~/.gemini/config/skills` | links to ORRERY's skills (`delegate`, `log`) |
 | `~/.codex/AGENTS.md` | ORRERY's instructions (only the block between markers) |
 | `~/.codex/config.toml` | the Codex plugin and its hook approvals (only if you do [Install the Codex plugin](#install-the-codex-plugin-if-you-use-codex)) |
 | `$CLAUDE_CONFIG_DIR/CLAUDE.md` (default `~/.claude/CLAUDE.md`) | ORRERY's Claude user instructions (marked block) |
+| `~/.gemini/config/mcp_config.json`, `~/.gemini/config/AGENTS.md`, `~/.gemini/config/skills/` | on machines using Antigravity: `orrery-mail` MCP registration, ORRERY's marked user-instructions block, and links to `delegate` and `log` skills |
 | Mac: `~/Library/LaunchAgents` / Ubuntu: `~/.config/systemd/user` | entries that run Telemetry, Mail, and the Mail watcher in the background (the cockpit is not registered here; it runs in its own tmux server, `tmux -L orrery-cockpit`) |
 
 By default, Claude and Codex user settings live in the home directory of the operating system where setup runs. For WSL2 that is the Ubuntu home. If you override the settings locations, review those paths before approval. ORRERY leaves shell dotfiles alone. The cockpit and Mail bind to `127.0.0.1` by default. [Instruction migration](instruction-migration.md)
@@ -659,7 +660,7 @@ To use all features:
 
 - [ORRERY Telemetry](https://github.com/gyroid-eth/orrery-telemetry)
 - ORRERY Mail SQLite
-- A tmux session for the agent you operate (Claude Code, Codex CLI, dsh, or Hermes)
+- A tmux session for the agent you operate (Claude Code, Codex CLI, dsh, Hermes, or Gemini [Antigravity])
 
 The Node and Rust versions are not pinned in the repository. Use your organization's standard toolchain and fix a combination for which `npm ci` and the Cargo build both pass.
 
@@ -684,10 +685,11 @@ The main Python dependencies are as follows.
 
 | package | version range | purpose |
 | --- | --- | --- |
-| `aiohttp` | `>=3.9,<4` | static / telemetry HTTP and WebSocket |
+| `aiohttp` | `>=3.9,<4,!=3.14.2,!=3.14.3` | static / telemetry HTTP and WebSocket |
 | `websockets` | `>=12,<16` | tmux control bridge |
 | `Pillow` | `>=10,<12` | portrait helper |
 | `pyte` | `>=0.8.2,<1` | terminal recorder / screen state |
+| `zstandard` | `==0.25.0` | reading compressed transcripts |
 
 ## Connect to ORRERY Telemetry
 
@@ -874,7 +876,7 @@ curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/ge
 **To have agents work on an Obsidian vault**, pass the vault's path as `--project-key` (for example `--project-key ~/Documents/MyVault`). See [instruction migration](instruction-migration.md) for user-scoped instructions. **On WSL2, keep the work folder inside the Ubuntu home.** If you pass a Windows-side folder (`/mnt/c/…`) as `--project-key`, the one-line installer stops without changing anything. Do not make a Windows-side vault the work folder: keep the work folder in the Ubuntu home and hand agents the `/mnt/c/…` path to work on, as the [research set](research-set.md) does.
 
 - If an old working folder still contains a managed block, review [instruction migration](instruction-migration.md#legacy-blocks).
-- Mail is scoped per project. Agents that were already running keep showing in Telemetry, but they stay on the old project and cannot exchange Mail with new agents. EXIT them and start them again.
+- Fresh **instance scope** installs share one Mail roster across the machine. In a legacy project-scope install, Mail is scoped per project, so EXIT and restart agents started before changing the work folder.
 - The folder choices of `+ NEW AGENT` are the work folder and `~` by default. To change them, use `cd ~/orrery-telemetry && ./scripts/install.sh --spawn-dirs "$HOME/a:$HOME/b"` (the project key is kept).
 - Start a managed agent with `+ NEW AGENT`, `~/.agentstack/bin/agent-start <work folder>`, or `agent-start-codex` for Codex.
 

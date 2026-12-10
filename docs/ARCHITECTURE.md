@@ -52,6 +52,14 @@ browser が session を選ぶまで pane attach は遅延します。recorder co
 | `GET /telemetry/skills` | harness 別の組み込み候補と skill。Codex は検証した pane の native catalog を使う。[候補の説明](usage.md#skill-と-command-の候補) |
 | `GET /telemetry/fs/dirs?path=` | hidden を除く directory browser。最大200、root allowlist なし |
 | `GET /telemetry/fs/dir-search?q=&under=` | backend が返す folder 名検索。同じボリューム上の作業ルートの中だけ4階層を再帰し、外・別ボリューム・クラウド領域・パッケージ（祖先含む）は表示中の階層だけ。どちらも時間・件数で打ち切る |
+| `GET` / `POST /telemetry/conversation/*` | Reader の会話取得・統計・ファイルプレビュー・差分・詳細・Markdown ノート/メディア・パス解決 |
+| `POST /telemetry/session-action`・`POST /api/exit` | デスクトップからのセッション操作（権限変更・再起動・再開・終了） |
+| `GET` / `POST /telemetry/browser-prefs` | ブラウザー設定（My Browser・ego lite profiles）のプロキシ |
+| `GET /telemetry/connections`・`POST /telemetry/connection-efforts` | 接続一覧とモデル別 effort 設定 |
+| `GET /telemetry/peer-snapshot`・`GET` / `POST /telemetry/peer-style`・`GET` / `POST /telemetry/peer-relay/{machine}/{tail}` | ペア接続した別マシンのスナップショット・表示設定・リレー |
+| `GET /telemetry/clipboard/files`・`POST /telemetry/clipboard/attachments`・`POST /telemetry/prompt-attachment` | クリップボード・プロンプト添付ファイル |
+| `GET /telemetry/context-rotation/preview` | Context rotation dry run の引継ぎスナップショット |
+| `GET` / `PUT /telemetry/mobile`・`/telemetry/protected-folders/*` | スマホ設定（`agentstack-mobile`）と保護フォルダー設定 |
 | `* /network` | ORRERY Telemetry dashboard root embed |
 | `* /network/<tail>` | ORRERY Telemetry dashboard root 配下の passthrough |
 | `* /api/<tail>` | ORRERY Telemetry API passthrough |
@@ -73,6 +81,8 @@ client operation:
 - refresh
 - input
 - submit-prompt
+- steer-prompt
+- approval-inspect / approval-answer
 - resize
 - release
 - close
@@ -116,7 +126,7 @@ restore は snapshot size への `resize-window`、control client の per-window
 
 ## Frontend runtime
 
-端末は同梱の `xterm.js 5.5.0`、`addon-fit 0.10.0`、`addon-web-links 0.11.0` を backend から読み込みます。Google Fonts に接続できないときはローカルのフォントに切り替わります。インストールと更新には配布元への接続が必要です。
+端末は同梱の `xterm.js 5.5.0`、`addon-fit 0.10.0`、`addon-web-links 0.11.0` とセルフホストのフォント（`/fonts.css`、`bridge/fonts/`）を backend から読み込みます。インストールと更新には配布元への接続が必要です。
 
 prompt draft / history は各 window の `localStorage` だけに残ります。font、auto-shrink、split layout、mini mode / depth、colour theme、theme profile、NEW AGENT Advanced の開閉状態は `bridge/prefs_sync.js` が backend の `/telemetry/prefs`（`~/.orrery/prefs.json`）と同期します。読み込み時に同期 GET で `localStorage` へ写し、`setItem` を横取りして PUT し、4 秒ごとの GET で他 window の変更を取り込んで `oc:prefs-changed` を投げます。app window と browser tab が別々の設定を持って見た目が食い違う、という事故の再発防止です。Reset の対象は font と auto-shrink だけです。
 
@@ -129,7 +139,7 @@ dashboard request は ORRERY backend 経由で proxy します。dashboard の f
 | agents / graph / message API 不達 | offline 表示、terminal 継続 |
 | spawn 不達 | 502、agent を作らない |
 | embed root 不達 | TELEMETRY を利用不可 |
-| annotation API 不達 | env / config / ORRERY Telemetry runtime / legacy の順に file fallback を試す |
+| annotation API 不達 | `AGENTSTACK_ANNOTATIONS` または `annotations_path` が明示されていればその 1 件のみ、未指定なら `~/.agentstack/runtime/annotations.json` → `~/.claude/tools/agent-dashboard/annotations.json` の順に読む |
 
 spawn catalog の local fallback は modal 表示用で、spawn 実行の fallback ではありません。
 

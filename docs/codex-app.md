@@ -166,11 +166,12 @@ launchd / supervised background の log はどちらも既定で次にありま�
 
 `SessionStart` / `SubagentStart` hook は、現在の `session_id` と必要なら `agent_id` を使って最初に `agentstack.bootstrap` を呼ぶよう additional context を渡します。最初の bootstrap が MCP process を一つの Bridge binding に固定し、その後の tool call では project key、agent 名、owner token を agent から受け取りません。
 
-proxy の公開 tool は次の10個です。
+proxy の公開 tool は次の11個です。
 
 - `bootstrap`
 - `fetch_inbox`
 - `send_message`
+- `reply_message`
 - `acknowledge_message`
 - `reserve_files`
 - `renew_reservations`
@@ -238,7 +239,7 @@ wake prompt に入るのは message ID、sender、subject だけです。message
 - owner token は private identity store に分離し、agent や dashboard snapshot へ公開しない
 - hook event と dashboard snapshot は field allowlist で検証
 - cold wake は固定 instruction と bounded metadata だけを渡し、stdout / stderr 診断は token pattern を redaction
-- headless wake が一時的に approve するのは上記9個の session-bound proxy tool だけで、shell、sandbox、他 MCP、global approval policy は変更しない
+- headless wake が一時的に approve するのは上記11個の session-bound proxy tool だけで、shell、sandbox、他 MCP、global approval policy は変更しない
 
 `--skip-git-check` は untrusted directory を一般に許可する option ではありません。git 管理外であることを確認済みの workspace に限定し、通常は trusted repository 内で task を開始してください。
 
