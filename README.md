@@ -211,13 +211,14 @@ curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/ge
 1. **前提ツール**: Python 3.11 以上・`git`・`tmux`・`curl`（足りない場合は installer が入れ方を案内して安全に止まります）
 2. **計画を確認して `yes`**: 何をどこへ入れるかを確かめてから導入が進みます
 3. **ブラウザーで開く**: 最後に表示される URL（既定 `http://127.0.0.1:8791/cockpit.html`）を開くと、初回ガイド **[Your first flight](docs/first-flight.md)** がエージェント起動から Mail 確認まで順に案内します
+4. **おすすめ: 画面操作と専用ブラウザーを入れる**: [Cua Driver と ego lite](docs/screen-and-browser-setup.md) を入れると、エージェントがアプリの画面を見て操作でき、専用のブラウザーで Web の画面を確かめられます。手順は macOS と Windows（WSL2）向けです。入れなくても ORRERY はそのまま使え、Cua Driver と ego lite の機能が Off になるだけです
 
 > **いま使っている AI エージェントに導入を任せることもできます。**
 > Claude Code や Codex にそのまま手順を渡してセットアップを進める方法は [エージェントと導入を進める手順](docs/install-with-agent.md) にまとめています。
 >
 > **既存の project scope（古い方式）から instance scope へ切り替える方へ**: 通常の更新は既存の scope を維持します。切り替え手順（エージェントが文書だけで完了できる手順付き）は [project scope から instance scope へ切り替える](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.md) を参照してください。
 
-Claude Code と Codex はそれぞれの CLI にログイン済みであればそのまま利用できます。[Gemini](docs/antigravity.md)・[OpenCode Go・DeepSeek・Local LLM](docs/native-setup.md)、[スマホからの閲覧](docs/mobile.md)、[Obsidian 連携](docs/obsidian.md)などの準備は各ガイドまたは [導入ガイド](docs/install.md) を参照してください。エージェントに画面操作と専用ブラウザーを使わせるには、続けて [Cua Driver と ego lite を入れる](docs/screen-and-browser-setup.md) に進んでください。
+Claude Code と Codex はそれぞれの CLI にログイン済みであればそのまま利用できます。[Gemini](docs/antigravity.md)・[OpenCode Go・DeepSeek・Local LLM](docs/native-setup.md)、[スマホからの閲覧](docs/mobile.md)、[Obsidian 連携](docs/obsidian.md)などの準備は各ガイドまたは [導入ガイド](docs/install.md) を参照してください。
 
 ---
 

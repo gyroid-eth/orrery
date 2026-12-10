@@ -211,13 +211,14 @@ curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/ge
 1. **Prerequisites**: Python 3.11+, `git`, `tmux`, and `curl` (if anything is missing, the installer explains how to install it and stops safely)
 2. **Review the plan & type `yes`**: inspect exactly what will be installed before confirming
 3. **Open the screen**: visit the URL printed at the end (default `http://127.0.0.1:8791/cockpit.html`) to launch **[Your first flight](docs/en/first-flight.md)**, an interactive walkthrough from starting your first agent to reading Mail
+4. **Recommended: screen control and a dedicated browser**: Installing [Cua Driver and ego lite](docs/en/screen-and-browser-setup.md) lets agents see and operate app windows and check web pages in a dedicated browser; the guide covers macOS and Windows (WSL2). ORRERY works without them — those features simply stay Off.
 
 > **Prefer to let an AI agent install it for you?**
 > Hand your existing Claude Code or Codex agent the [agent-assisted installation instructions](docs/en/install-with-agent.md).
 >
 > **Switching an existing `project scope` (legacy) installation to `instance scope`?** Normal updates preserve your existing scope. Follow [Switch from project scope to instance scope](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.en.md) (includes a self-contained runbook an agent can execute and resume).
 
-If you’re already signed in to the Claude Code or Codex CLI, you can start immediately. See the guides for [Gemini](docs/en/antigravity.md), [OpenCode Go, DeepSeek, and local LLMs](docs/en/native-setup.md), [phone access](docs/en/mobile.md), and [Obsidian](docs/en/obsidian.md), or the [installation guide](docs/en/install.md). To let agents control the screen and work in a dedicated browser, continue with [Install Cua Driver and ego lite](docs/en/screen-and-browser-setup.md).
+If you’re already signed in to the Claude Code or Codex CLI, you can start immediately. See the guides for [Gemini](docs/en/antigravity.md), [OpenCode Go, DeepSeek, and local LLMs](docs/en/native-setup.md), [phone access](docs/en/mobile.md), and [Obsidian](docs/en/obsidian.md), or the [installation guide](docs/en/install.md).
 
 ---
 
