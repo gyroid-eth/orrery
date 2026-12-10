@@ -35,11 +35,11 @@ const MINI_APPEARANCE_RANGES={
   haloOpacity:{label:'Halo opacity',min:0,max:35,step:1,value:26,unit:'%'},
   coreWidth:{label:'Core width',min:.5,max:2,step:.1,value:.5,unit:'px'},
   opacityFloor:{label:'Minimum line opacity',min:20,max:80,step:1,value:56,unit:'%'},
-  nodeSize:{label:'Node size',min:70,max:160,step:5,value:135,unit:'%'},
+  nodeSize:{label:'Node size',min:70,max:160,step:5,value:95,unit:'%'},
   nameSize:{label:'Name text size',min:7,max:14,step:.5,value:11,unit:'px'},
-  roleSize:{label:'Role text size',min:70,max:160,step:5,value:100,unit:'%'},
+  roleSize:{label:'Role text size',min:70,max:160,step:5,value:90,unit:'%'},
   ringGap:{label:'Ring spacing',min:0,max:26,step:1,value:0,unit:'px'},
-  workingRingSpeed:{label:'Working ring speed',min:0,max:200,step:1,value:65,unit:'%'},
+  workingRingSpeed:{label:'Working ring speed',min:0,max:200,step:1,value:48,unit:'%'},
   workingRingOpacity:{label:'Working ring opacity',min:0,max:100,step:1,value:90,unit:'%'},
   workingRingWidth:{label:'Working ring stroke width',min:.5,max:4,step:.1,value:1.6,unit:'px'},
 };
@@ -59,7 +59,7 @@ const MINI_APPEARANCE_MODES={
 };
 let miniAppearance=readMiniAppearance();
 let miniAppearancePanel=null;
-// Aim for about 12 px names, with a fit floor of 9.9 px names and 8.25 px
+// Aim for about 12 px names, with a fit floor of 9.9 px names and 7.4 px
 // roles at the default text sizes.
 const MINI_PREFERRED_SCALE=1.3;
 const MINI_MIN_FIT_SCALE=1.1;

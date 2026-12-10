@@ -15,9 +15,9 @@ ORRERY_VIEW = BRIDGE / "orrery_view.js"
 NODE = shutil.which("node")
 
 EXPECTED_DEFAULTS = {
-    "NSIZE": 18, "L": 205, "LWMUL": 0.9, "KR": 8000, "GR": 0.043, "KS": 0,
-    "FRAME": 0.3, "MGAP": 0, "MREPEL": 0, "MCOHESION": 0.02,
-    "XLEN": 1.3, "XSPRING": 0.15,
+    "NSIZE": 19, "L": 215, "LWMUL": 0.9, "KR": 8200, "GR": 0.031, "KS": 0.055,
+    "FRAME": 1.3, "MGAP": 140, "MREPEL": 0.01, "MCOHESION": 0.23,
+    "XLEN": 2.4, "XSPRING": 0.4,
 }
 # The shared network_core.js schema; the old defaults must not leak through.
 CORE_SCHEMA = {

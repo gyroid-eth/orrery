@@ -584,11 +584,11 @@ The Mini graph starts in **Planetarium**. The view you choose with **Mini graph 
 | **View** | All | Lineage / Focus / Planetarium |
 | **Network depth** | Focus, Planetarium | 1–3 hops (2 hops by default) |
 | **Mail links** | Focus, Planetarium | **Keep visible** (default) or **Fade after 90 seconds** |
-| **Working ring speed** | All | Speed of the working ring (65% by default; 0% stops it) |
+| **Working ring speed** | All | Speed of the working ring (48% by default; 0% stops it) |
 | **Working ring opacity**, **Working ring stroke width** | Lineage, Focus | Opacity of the working ring (90% by default) and its stroke width (1.6 px by default) |
 | Line and node appearance, such as **Maximum halo width**, **Node size** and **Name text size** | Focus | Halo width and opacity, line width and minimum opacity, node and name size, ring spacing |
 | **Show role** | All | Whether roles appear under nodes |
-| **Role text size** | All | Size of the role text (70–160%, 100% by default) |
+| **Role text size** | All | Size of the role text (70–160%, 90% by default) |
 | Network layout | Planetarium | The layout settings of the ORRERY Telemetry network |
 
 ### Reading colors, rings and marks

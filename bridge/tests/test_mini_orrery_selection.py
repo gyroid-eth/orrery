@@ -612,7 +612,7 @@ def test_working_arcs_keep_turning_through_roster_redraws(mini_browser, mode):
         assert first['sprite'] and second['sprite']
         assert first['name'] == second['name'] == 'orrery-spin'
         assert first['play'] == second['play'] == 'running'
-        assert (second['angle'] - first['angle']) % 360 == pytest.approx(450 * .65 / 2800 * 360, abs=4)
+        assert (second['angle'] - first['angle']) % 360 == pytest.approx(450 * .48 / 2800 * 360, abs=4)
     assert result['paused'] == 'paused' and result['resumed'] == 'running'
     assert [(item['name'], item['opacity'], item['sprite']) for item in result['stopped']] == [('none', '0', False)] * 2
 
@@ -752,6 +752,7 @@ def test_graph_captions_fit_dense_layout_and_keep_the_full_name(mini_browser, mo
 
 def test_mini_mail_edges_stay_straight_and_clear_portraits_without_masks(mini_browser):
     client, evaluate = mini_browser
+    _set_mini_appearance(evaluate, {'nodeSize': 135, 'nameSize': 11, 'roleSize': 100, 'ringGap': 0})
     evaluate("setMiniViewMode('network')")
     client.call('Emulation.setEmulatedMedia', features=[
         {'name': 'prefers-reduced-motion', 'value': 'reduce'}])
@@ -1138,8 +1139,8 @@ def test_mini_appearance_panel_previews_and_persists_controls_outside_the_graph(
     assert after['open'] and after['outside'] and not after['role']
     assert after['core'] == '1.4px' and after['font'] == '12px' and after['portrait'] > before['portrait']
     expected = {'coreWidth': 1.4, 'haloWidth': 5, 'haloOpacity': 22, 'opacityFloor': 61,
-                'nodeSize': 150, 'nameSize': 12, 'roleSize': 100, 'ringGap': 12, 'showRoles': False,
-                'workingRingSpeed': 65, 'workingRingOpacity': 90, 'workingRingWidth': 1.6}
+                'nodeSize': 150, 'nameSize': 12, 'roleSize': 90, 'ringGap': 12, 'showRoles': False,
+                'workingRingSpeed': 48, 'workingRingOpacity': 90, 'workingRingWidth': 1.6}
     assert evaluate("JSON.parse(localStorage.getItem('oc-mini-appearance-v1'))") == expected
     assert evaluate("OrreryPrefs.synced('oc-mini-appearance-v1')")
 
@@ -1169,8 +1170,8 @@ def test_mini_appearance_panel_previews_and_persists_controls_outside_the_graph(
     evaluate("document.querySelector('.mini-appearance-reset').click()")
     assert evaluate("JSON.parse(localStorage.getItem('oc-mini-appearance-v1'))") == {
         'coreWidth': 0.5, 'haloWidth': 7, 'haloOpacity': 26, 'opacityFloor': 56,
-        'nodeSize': 135, 'nameSize': 11, 'roleSize': 100, 'ringGap': 0, 'showRoles': True,
-        'workingRingSpeed': 65, 'workingRingOpacity': 90, 'workingRingWidth': 1.6}
+        'nodeSize': 95, 'nameSize': 11, 'roleSize': 90, 'ringGap': 0, 'showRoles': True,
+        'workingRingSpeed': 48, 'workingRingOpacity': 90, 'workingRingWidth': 1.6}
 
 
 def test_mini_graph_returns_to_fit_after_agent_selection_changes(mini_browser):
@@ -1180,7 +1181,7 @@ def test_mini_graph_returns_to_fit_after_agent_selection_changes(mini_browser):
         {'name': 'prefers-reduced-motion', 'value': 'reduce'}])
     _set_mini_appearance(evaluate, {
         'haloWidth': 7, 'haloOpacity': 12, 'coreWidth': 1, 'opacityFloor': 50,
-        'nodeSize': 100, 'nameSize': 9, 'ringGap': 4,
+        'nodeSize': 100, 'nameSize': 9, 'roleSize': 100, 'ringGap': 4,
     })
     evaluate("""(()=>{
       setMailPaneWidth(380,mailPaneBounds());

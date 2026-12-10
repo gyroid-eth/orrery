@@ -434,7 +434,7 @@ def test_telemetry_redraws_never_unmount_kept_nodes(tmp_path, monkeypatch):
         assert result["noopMutations"] == 0, result
         assert result["underNodes"] is True, result
         assert result["labelsAbove"] is True, result
-        assert result["duration"] == pytest.approx(150_000 / .65, rel=1e-5)
+        assert result["duration"] == pytest.approx(150_000 / .48, rel=1e-5)
         assert result["newDuration"] == pytest.approx(result["duration"] / 2, rel=1e-5)
         assert result["before"] == pytest.approx(90, abs=.1)
         assert result["after"] == pytest.approx(result["before"], abs=.1)
