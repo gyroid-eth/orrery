@@ -535,6 +535,31 @@ def test_theme_static_ring_and_working_arc_coexist(mini_browser, theme, reduced)
 
 
 @pytest.mark.parametrize('mode', ['orrery', 'network'])
+def test_working_ring_tracks_native_scroll_before_the_scroll_event(mini_browser, mode):
+    client, evaluate = mini_browser
+    client.call('Emulation.setEmulatedMedia', features=[
+        {'name': 'prefers-reduced-motion', 'value': 'no-preference'},
+    ])
+    result = evaluate("""(async()=>{
+      WORKING_SPRITES
+      setMiniViewMode(MODE);
+      OrreryRail.zoomMiniIn();
+      OrreryRail.zoomMiniIn();
+      const svg=document.getElementById('orrery'),scroll=svg.parentElement;
+      const arc=svg.querySelector('[data-agent="Pilot"] .orrery-motion-ring');
+      scroll.scrollTo(0,0);
+      const sprite=await waitFor(()=>workingSprite(arc));
+      scroll.scrollTo(43,49);
+      const pan=[scroll.scrollLeft,scroll.scrollTop];
+      const aligned=workingSprite(arc)===sprite;
+      await nextFrame();
+      return {pan,aligned,alignedAfterFrame:workingSprite(arc)===sprite};
+    })()""".replace('WORKING_SPRITES', WORKING_SPRITES).replace('MODE', json.dumps(mode)))
+    assert all(offset > 0 for offset in result['pan']), result
+    assert result['aligned'] and result['alignedAfterFrame'], result
+
+
+@pytest.mark.parametrize('mode', ['orrery', 'network'])
 def test_working_arcs_keep_turning_through_roster_redraws(mini_browser, mode):
     client, evaluate = mini_browser
     client.call('Emulation.setEmulatedMedia', features=[

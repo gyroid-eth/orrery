@@ -9,7 +9,7 @@
 .mini-graph.orrery-mode{width:100%;margin:4px 0 0}
 .mini-graph.auto-height:not(.is-expanded){transition:height 150ms ease-out}
 /* Zoomed graphs use scroll offsets for drag, wheel and keyboard panning. */
-.mini-graph-scroll{width:100%;height:100%;overflow:auto;scrollbar-width:none;overflow-anchor:none;overscroll-behavior:contain}
+.mini-graph-scroll{position:relative;width:100%;height:100%;overflow:auto;scrollbar-width:none;overflow-anchor:none;overscroll-behavior:contain}
 .mini-graph-scroll::-webkit-scrollbar{display:none}
 .mini-graph-scroll.can-pan{cursor:grab;user-select:none}
 .mini-graph-scroll.is-panning,.mini-graph-scroll.is-panning :is(.orrery-agent,.orrery-mail-edge){cursor:grabbing}

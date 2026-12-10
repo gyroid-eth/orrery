@@ -269,8 +269,28 @@ def test_dragging_a_node_moves_it_without_opening_a_pane(browser):
     cdp, base = browser
     _open(cdp, base, "?peer_preview=0")
     _show_agents(cdp, [
-        {"name": "Alpha", "provider": "openai", "running": True, "act_state": "wait", "annot": {"role": ""}},
+        {"name": "Alpha", "provider": "openai", "running": True, "act_state": "work", "annot": {"role": ""}},
     ])
+    ready = cdp.eval("""(async()=>{
+      const arc=document.querySelector('[data-telemetry-node="Alpha"] .motion-ring');
+      const center=element=>{
+        const {left,top,width,height}=element.getBoundingClientRect();
+        return [left+width/2,top+height/2];
+      };
+      window.workingRingOffset=()=>{
+        const sprite=document.querySelector('#miniGraphViewport .telemetry-ring-sprite[src]:not([hidden])');
+        if(!arc.hasAttribute('data-composited-motion')||!sprite?.naturalWidth)return null;
+        const [x,y]=center(arc),[sx,sy]=center(sprite);
+        return Math.hypot(x-sx,y-sy);
+      };
+      for(let frame=0;frame<60;frame++){
+        const offset=workingRingOffset();
+        if(offset!==null)return offset;
+        await new Promise(requestAnimationFrame);
+      }
+      return null;
+    })()""")
+    assert ready is not None and ready < 0.25, ready
     center = _node_center(cdp, "Alpha")
     cdp.eval(
         "window.__activations = 0;"
@@ -281,6 +301,7 @@ def test_dragging_a_node_moves_it_without_opening_a_pane(browser):
              button="left", buttons=1, clickCount=1)
     cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=center["x"] + 28, y=center["y"] + 18,
              button="left", buttons=1)
+    dragging_offset = cdp.eval("workingRingOffset()")
     cdp.call("Input.dispatchMouseEvent", type="mouseReleased", x=center["x"] + 28, y=center["y"] + 18,
              button="left", buttons=0, clickCount=1)
     time.sleep(0.25)
@@ -288,6 +309,7 @@ def test_dragging_a_node_moves_it_without_opening_a_pane(browser):
     activations = cdp.eval("window.__activations")
     assert after != before, (before, after)
     assert activations == 0, activations
+    assert dragging_offset is not None and dragging_offset < 0.25, dragging_offset
 
 
 def test_dragging_the_background_pans_the_view(browser):
