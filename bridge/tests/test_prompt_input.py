@@ -1906,10 +1906,26 @@ def steer_screen(editor, draft='', *, active=True, overlay=''):
     return {'meta': [str(cursor), '0', str(width), '1', editor, ''], 'lines': rows}
 
 
+# Spinner rows captured from a managed agy 1.5.28 turn: the thought title,
+# with and without the elapsed time and cut at the pane width, a tool label, and
+# a command before its first second.
+AGY_1528_SPINNERS = [
+    '⣟  The specified command duration exceeds the synchronous timeout threshold, forcing execution into the background... 1s',
+    '⣷  The specified command duration exceeds the synchronous timeout threshold, forcing execution into the background. R...',
+    '⣯  Running command...',
+    '⡿  Running command... 1m 4s',
+    '⣻  Managing tasks...',
+    '⣷  Generating...',
+    '⣟  Working...',
+    '⣷  Loading...',
+]
+
+
 @pytest.mark.parametrize('editor,activity,tail', [
     ('codex', '• Working (2m 17s • esc to interrupt) · 1 background terminal running · /ps to …', []),
     ('agy', '⣯  Running command... 8s', []),
     ('agy', '', ['  ● [12:05:07] sleep 60 running', '─' * 64]),
+    *[('agy', spinner, []) for spinner in AGY_1528_SPINNERS],
 ])
 def test_steer_recognizes_working_chrome_from_managed_terminals(editor, activity, tail):
     screen = steer_screen(editor, active=False, overlay=activity)
@@ -1920,6 +1936,20 @@ def test_steer_recognizes_working_chrome_from_managed_terminals(editor, activity
     screen['meta'].extend(['0:100:%1:$1:@1:200:2:2:80:24:0:0:0', ''])
     view = submission.frame(native_meta(screen), screen['lines'], '%1', steer=True)
     assert view.editor == editor and view.running
+
+
+@pytest.mark.parametrize('activity', [
+    '  Noted (queued note one). Still waiting for sleep 40 to finish...',
+    '○ Thought for 6.4s (The specified command duration exceeds the synchronous timeout threshold, forcing execution int...)',
+    '⣷  The specified command duration exceeds the synchronous timeout threshold',
+    '⣷',
+])
+def test_agy_steer_does_not_read_transcript_rows_as_a_spinner(activity):
+    screen = steer_screen('agy', active=False, overlay=activity)
+    screen['lines'][4:] = ['accept-edits · Gemini 4 Neon (Low) · low']
+    screen['meta'].extend(['0:100:%1:$1:@1:200:2:2:80:24:0:0:0', ''])
+    view = submission.frame(native_meta(screen), screen['lines'], '%1', steer=True)
+    assert view.editor == 'agy' and not view.running
 
 
 def test_claude_steer_recognizes_the_spinner_when_a_draft_hides_the_interrupt_hint():
@@ -2016,6 +2046,15 @@ def test_native_queue_proves_only_the_visible_tail(editor, rows, tail):
         assert submission.queued_prompt(editor, rows, []) is None
     if editor == 'dsh':
         assert submission.queued_prompt(editor, ['⚡ Steer · delivered next', '↳ Another', *rows], tail) is None
+
+
+@pytest.mark.parametrize('spinner', AGY_1528_SPINNERS)
+def test_agy_native_queue_follows_every_spinner_label(spinner):
+    rows = [spinner, '▸ Check this (alt+m to send immediately)', '─' * 64]
+    tail = ['─' * 64, 'Press up to edit queued messages          Gemini 3.1 Pro · low']
+    assert submission.queued_prompt('agy', rows, tail) == 'Check this'
+    assert submission.queued_prompt('agy', ['Noted (an earlier reply)...', *rows[1:]], tail) is None
+    assert submission.queued_prompt('agy', ['  ' + spinner, *rows[1:]], tail) == 'Check this'
 
 
 @pytest.mark.parametrize('continuation', [
@@ -2189,11 +2228,27 @@ async def test_host_steer_rechecks_a_wsl_codex_draft_before_clearing_it(monkeypa
     ({'running': False}, 'turn-ended'),
     ({'steer_editor': False}, 'editor-hidden'),
     ({}, 'editor-missing'),
+    ({'agy_steer_state': 'v1:unsupported-version:1.5.29'}, 'agy-version'),
+    ({'agy_steer_state': 'v1:unsupported-version:1.5.29', 'running': False}, 'agy-version'),
+    ({'agy_steer_state': 'v1:unsupported-version:1.5.29', 'editor': None}, 'editor-hidden'),
+    ({'agy_steer_state': 'v1:unsupported-version:', 'running': False}, 'turn-ended'),
+    ({'agy_steer_state': 'v1:unsupported-version:1.5.29 ', 'running': False}, 'turn-ended'),
 ])
 def test_host_steer_distinguishes_screen_refusals_from_missing_process(change, detail):
     view = submission.Frame(Path('/tmp/fixture.sock'), 100, '%1', 200, '', False,
                             editor='agy', running=True, steer_editor=True, steer_draft_visible=True)
     assert submission.steer_unavailable(replace(view, **change), None, '') == detail
+
+
+def test_every_steer_refusal_detail_has_cockpit_wording():
+    import inspect
+
+    codes = set(re.findall(r"return '([a-z-]+)'", inspect.getsource(submission.steer_unavailable)))
+    cockpit = (Path(__file__).parents[1] / 'cockpit.html').read_text(encoding='utf-8')
+    wording = cockpit[cockpit.index('const STEER_DETAIL_WORDING={'):]
+    wording = wording[:wording.index('};')]
+    assert 'agy-version' in codes
+    assert [code for code in sorted(codes) if f"'{code}':" not in wording] == []
 
 
 @pytest.mark.parametrize('platform', ['darwin', 'linux'])

@@ -125,8 +125,10 @@ AGY_COMMAND_HELP = '↑/↓ Navigate · enter Select · tab Complete'
 AGY_COMMAND_MORE = re.compile(r'[↑↓] [1-9]\d* more')
 AGY_ARGUMENT_HINT = re.compile(r'\x1b\[90m\[[A-Za-z0-9_-]+\](?:\x1b\[(?:39|0)m)? *$')
 AGY_WORKING = re.compile(r'^[\u2800-\u28ff]\s+Working(?:…|\.\.\.)$')
-AGY_RESPONSE_RUNNING = re.compile(r'^[\u2800-\u28ff]\s+(?:Loading|Generating)(?:…|\.\.\.)$')
-AGY_COMMAND_RUNNING = re.compile(r'^[\u2800-\u28ff]\s+Running command(?:…|\.\.\.) \d+(?:m \d+)?s$')
+# The spinner row names the current step: a fixed label, the running tool, or
+# the model's thought title cut at the pane width. After the first second of a
+# step, agy appends the elapsed time.
+AGY_SPINNER = re.compile(r'^[\u2800-\u28ff]\s+\S.*(?:…|\.\.\.)(?: (?:\d+h )?(?:\d+m )?\d+s)?$')
 AGY_TOOL_RUNNING = re.compile(r'^● \[\d{2}:\d{2}:\d{2}\] \S.* running$')
 CODEX_WORKING = re.compile(r'^• (?:Working|Compacting context) \(.*\besc to interrupt\b')
 CODEX_PASTE = re.compile(r'\[PastedContent([1-9][0-9]{0,8})chars\]')
@@ -142,6 +144,9 @@ STEER_OVERLAY = re.compile(
     r'esc to cancel · tab to amend|do you want to proceed|would you like to run|'
     r'awaiting approval)\b|↑/↓ (?:navigate|select)', re.I)
 AGY_STEER_PROOF = re.compile(r'v1:(\d{1,10}):(queue|send-immediately):defaults:0:(\d{13})')
+# The launcher reports an agy version whose steer contract it has not checked.
+# It only explains a refusal and never authorizes a key.
+AGY_STEER_UNSUPPORTED = re.compile(r'v1:unsupported-version:\d{1,4}(?:\.\d{1,6}){1,3}')
 CODEX_CONTEXT_FOOTER = re.compile(r'(?:Context (?:100|[1-9]?\d)% (?:left|used)|(?:100|[1-9]?\d)% context left)')
 CODEX_EFFORT_FOOTER = re.compile(
     r'[^·\n]+\s+(?:default|none|minimal|low|medium|high|xhigh|max|ultra)(?:\s+·(?:\s+.*)?)?', re.I)
@@ -280,7 +285,7 @@ def queued_prompt(editor, above, tail):
         hint = ' (alt+m to send immediately)'
         if rows and BORDER.fullmatch(rows[-1]):
             rows.pop()
-        if (len(rows) > 1 and re.fullmatch(r'[\u2800-\u28ff]\s+(?:Working|Loading|Generating)(?:…|\.\.\.)', rows[-2])
+        if (len(rows) > 1 and AGY_SPINNER.fullmatch(rows[-2])
                 and rows[-1].startswith('▸ ') and rows[-1].endswith(hint)
                 and any(row.startswith(CLAUDE_QUEUE_HINT) for row in tail[1:])):
             text = rows[-1][2:-len(hint)]
@@ -405,6 +410,8 @@ def steer_unavailable(view, process, draft):
         return 'pane-missing'
     if view.editor is None:
         return 'editor-hidden'
+    if view.editor == 'agy' and AGY_STEER_UNSUPPORTED.fullmatch(view.agy_steer_state):
+        return 'agy-version'
     if not view.running:
         return 'turn-ended'
     if (view.waiting or view.selected or view.redrawing or view.scrolled
@@ -981,8 +988,7 @@ def _hermes_running(lines, plain, start, *, steer=False):
 
 
 def _agy_running(above, tail, *, menu):
-    if any(pattern.fullmatch(row.strip()) for row in above[-3:]
-           for pattern in (AGY_WORKING, AGY_RESPONSE_RUNNING, AGY_COMMAND_RUNNING)):
+    if any(AGY_SPINNER.fullmatch(row.strip()) for row in above[-3:]):
         return True
     if menu:
         return False

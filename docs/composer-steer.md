@@ -24,13 +24,13 @@ Telemetry relay では、Steer を利用する `prepare` のリクエストに m
 
 | エディタ | ホストの操作 |
 | --- | --- |
-| Antigravity 1.5.21 / 1.5.22 / 1.5.27 の Queue | 貼付し、名前付きキー `M-m` を1回送る。 |
-| Antigravity 1.5.21 / 1.5.22 / 1.5.27 の Send Immediately | 貼付し、`C-m` を送る。 |
+| Antigravity 1.5.21 / 1.5.22 / 1.5.27 / 1.5.28 の Queue | 貼付し、名前付きキー `M-m` を1回送る。 |
+| Antigravity 1.5.21 / 1.5.22 / 1.5.27 / 1.5.28 の Send Immediately | 貼付し、`C-m` を送る。 |
 | Codex CLI 0.172.0 | 稼働中のエディタに貼付し、`C-m` を送る。Plan、圧縮、キュー、選択画面を検知した場合は拒否する。 |
 | dsh 0.2.1-rc.2 | 稼働中のエディタに貼付し、`C-m` を送る。 |
 | Hermes 0.22.2 | 稼働中のエディタに `/steer <text>` を貼付し、`C-m` を送る。 |
 | Claude Code 2.1.334 | 平文を貼付し、`C-m` を送る。ツール境界で追記できる場合はそこで取り込み、状況によっては後続に回る。 |
 
-Antigravity では、管理ランチャー（`hooks/gemini_interactive.py` のライブ producer）が `~/.gemini/antigravity-cli/settings.json` の `queuedMessages`（既定 `queue` → `M-m`、`send-immediately` → `C-m`）をセッション設定へ渡し、直近 5 秒未満の statusLine 観測をもとにペイン単位の `@orrery-agy-steer-state` オプションを更新し、ブリッジが読み取ります。ホストのペイン単位オプション確認には tmux 3.8 以上が必要です。`keybindings.json` が存在する、Vim 編集モードが有効、または設定が読めない・曖昧なときは発行を控えます。実効配送モードやエディタが変わったときは取り消し（再起動が必要）、終了時に削除します。観測元が未接続のペインでは Steer を拒否します。
+Antigravity では、管理ランチャー（`hooks/gemini_interactive.py` のライブ producer）が `~/.gemini/antigravity-cli/settings.json` の `queuedMessages`（既定 `queue` → `M-m`、`send-immediately` → `C-m`）をセッション設定へ渡し、直近 5 秒未満の statusLine 観測をもとにペイン単位の `@orrery-agy-steer-state` オプションを更新し、ブリッジが読み取ります。ホストのペイン単位オプション確認には tmux 3.8 以上が必要です。`keybindings.json` が存在する、Vim 編集モードが有効、または設定が読めない・曖昧なときは発行を控えます。実効配送モードやエディタが変わったときは取り消し（再起動が必要）、終了時に削除します。観測元が未接続のペインでは Steer を拒否します。表にない版の agy では、ランチャーが同じオプションに `v1:unsupported-version:<版>` を出します。ブリッジはこれをキーを送る根拠には使わず、拒否の理由を `agy-version`（cockpit の表示は「this Antigravity version does not support current-turn messages」）として示します。agy のスピナー行は、固定の表示、実行中の道具、モデルの思考の見出しを `…` または `...` で終え、1 秒を過ぎると経過時間を付けます。ブリッジはこの形をすべて稼働中として読みます。
 
 `accepted` は端末エディタが下書きを消費したことを示します。`refused` はホストが確定キーを送らなかったこと、`unknown` は結果を確認できなかったこと（スマホ経路で貼付完了後に確定前拒否になった場合を含む。同じペインに編集可能な下書きが残っていれば `drafted`）を示します。最後の画面確認からハーネスがキーを処理するまでに、ターンが終了する可能性があります。現在のターンに届いたことを確定するには、ハーネス側でターンに結び付いた API やイベントが必要です。タイムアウト時も通常送信への切り替えは行いません。
