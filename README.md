@@ -173,7 +173,7 @@ Mac・Windows・Linux のように[コンピューターをペアリング](http
 
 ![agent の詳細で画面操作とブラウザ操作を切り替え、起こし直しの表示を経て作業に戻る](docs/images/guides/permission-switch.gif)
 
-![負荷の輪を押して開いた一覧。CPU・GPU・Memory・Disk と、agent が開いたブラウザー](docs/images/guides/machine-resources-popover.png)
+![負荷の輪を押して開いた複数コンピューターの一覧。各コンピューターの CPU・GPU・Memory・Disk と、エージェントが開いたブラウザおよび閉じるボタンを表示](docs/images/guides/machine-resources-machines.png)
 
 詳しくは [Mini Graph で agent の詳細と起こし直しを見る](docs/inspect-mini-graph.md) · [機械の負荷を見る](docs/usage.md#機械の負荷)。
 

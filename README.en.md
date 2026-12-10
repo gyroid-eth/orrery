@@ -173,7 +173,7 @@ When an agent needs different permissions, a course correction, or a fresh resta
 
 ![Change computer and browser controls in the agent details, see the restart indicator, and return to work](docs/images/guides/permission-switch.gif)
 
-![The list opened from the load ring, with CPU, GPU, Memory and Disk and the browsers agents opened](docs/images/guides/machine-resources-popover.png)
+![Machine load popover across multiple computers showing CPU, GPU, Memory, and Disk alongside agent-opened browsers and close buttons](docs/images/guides/machine-resources-machines.png)
 
 Learn more: [See agent details and restarts in the Mini Graph](docs/en/inspect-mini-graph.md) · [Machine load](docs/en/usage.md#machine-load).
 
