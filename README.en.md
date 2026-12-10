@@ -4,10 +4,11 @@
 
 # ORRERY
 
-**AI agents across any supported provider and paired machines—talking and collaborating directly as one team.**
+**AI agents from different models, working as one team—even across separate computers.**
 
-Bring Claude Code, Codex, Gemini, OpenCode Go, DeepSeek, and local LLMs together using the CLIs you already run.<br>
-On one computer or across paired Mac, Windows, and Linux machines, watch and operate the whole team from a single screen.<br>
+Use Claude Code, Codex, and Gemini alongside DeepSeek, models on OpenCode Go, and local LLMs—all through the CLIs you already run.<br>
+Even across computers, agents message each other directly over ORRERY Mail with no relay server, and delegate tasks to child agents on other computers.<br>
+Watch the whole team from one screen, and operate any computer’s terminal directly whenever you want.<br>
 Claude Code, Codex, dsh, Hermes or Antigravity can each run as a top-level orchestrator and [hand work to child agents](docs/en/delegation.md#start-a-top-level-orchestrator-and-its-children).
 
 [日本語](README.md) · [90s Video (JA / visual walkthrough)](https://youtu.be/JXoa93TQolU) · [What you can do](#what-you-can-do) · [Agents & OS](#supported-agents--platforms) · [Get started](#get-started) · [Guides](docs/en/README.md#choose-a-task)
@@ -49,7 +50,7 @@ Let **Claude Code** lead design and synthesis, **Codex** implement and test, **G
 
 - **Parents delegate across providers and wake when children report back**: A parent agent can launch children on other providers; when a child finishes, it sends **ORRERY Mail**, waking the parent automatically to review and assign the next step—so work keeps moving without constant supervision.
 - **Broadcast to multiple agents at once**: Mention recipients with `@` or pick them from the roster to deliver one instruction across providers and machines (see section 5 below).
-- **Route work by live quota and balance ([Usage left](docs/en/check-usage.md))**: See Claude and Codex 5-hour / 7-day allowances and reset timers alongside OpenCode Go and DeepSeek balances right in the top bar—so when one provider runs low, you can hand the next task to another on the spot. The ring to its left shows CPU, memory and disk load across your connected computers; open it to check and close the browsers agents left open ([Machine load](docs/en/usage.md#machine-load)).
+- **Route work by live quota and balance ([Usage left](docs/en/check-usage.md))**: See Claude and Codex 5-hour / 7-day allowances and reset timers alongside OpenCode Go and DeepSeek balances right in the top bar—so when one provider runs low, you can hand the next task to another on the spot (the ring beside it tracks connected computers’ load and lets you close agent browsers—see section 6 below).
 
 **Examples in practice:**
 - **Pair a local LLM with cloud models for sensitive data**: Let a **local LLM** read, summarize, or redact private documents locally, then pass only the sanitized requirements over ORRERY Mail to **Claude Code** or **Codex** for design and implementation.
@@ -168,10 +169,13 @@ When an agent needs different permissions, a course correction, or a fresh resta
 - **[Mid-turn Steer](docs/en/steer.md)**: Redirect a working agent without waiting for its current turn to finish (Desktop & Mobile).
 - **[History replay & RESUME (Telemetry)](docs/en/view-telemetry.md)**: Replay multi-agent collaboration chronologically and resume exited agents with their prior context.
 - **[File reservations](docs/en/file-reservations.md)**: Prevent parallel agents from colliding on the same file edits (managed via `protected-roots.json` and Settings → Protected folders in **instance scope**).
+- **[Live machine load & browser cleanup across computers](docs/en/usage.md#machine-load)**: The ring in the top bar highlights the single most-used resource (CPU, Memory, or Disk/Temp) across all connected computers, turning amber at 50% and red at 80%. Click it to view each computer’s CPU, GPU (when available), and free Memory and Disk—with `Saturated` flagged when a machine is under pressure—plus a list tying each headless or automation browser to the agent that opened it (agent name, kind, age, and memory). Closeable browsers take two clicks on the close button to shut down, including browsers running on other paired computers.
 
 ![Change computer and browser controls in the agent details, see the restart indicator, and return to work](docs/images/guides/permission-switch.gif)
 
-Learn more: [See agent details and restarts in the Mini Graph](docs/en/inspect-mini-graph.md).
+![Machine load popover across multiple computers showing CPU, GPU, Memory, and Disk alongside agent-opened browsers and close buttons](docs/images/guides/machine-resources-machines.png)
+
+Learn more: [See agent details and restarts in the Mini Graph](docs/en/inspect-mini-graph.md) · [Machine load](docs/en/usage.md#machine-load).
 
 ---
 
