@@ -2177,10 +2177,14 @@ class TmuxControlBridge:
                 self._read_ready()
                 check_stream()
                 if (self._buffer or self._discard_block_line or self._current_block is not None
-                        or generation != self._approval_generation(pane_id)
                         or current_process != process
                         or submission.steer_key(view, current_process, draft) != key
                         or (proof is not None and (proof.failed or proof.expires <= time.monotonic()))):
+                    raise TargetRefused('steer state changed')
+                revision = self._approval_generation(pane_id)
+                if generation != revision:
+                    if view.has_output_generation and revision[1] == generation[1]:
+                        raise ScreenChangedBeforeKey('steer screen changed before key write')
                     raise TargetRefused('steer state changed')
                 steer_key_started = confirm
 
@@ -2233,6 +2237,33 @@ class TmuxControlBridge:
         async def capture():
             view, _, _, _ = await capture_with_metadata()
             return view
+
+        async def capture_steer_effect():
+            initial = self._approval_generation(pane_id)
+            view, _, observed, _ = await capture_with_metadata()
+            # Capture retries can settle on a newer stable frame while the
+            # working TUI redraws. Preserve any change in pane layout.
+            if view is not None and view.has_output_generation and observed and observed[1] == initial[1]:
+                return view, observed
+            return view, initial
+
+        async def start_steer_effect(args, view, generation, draft, *, confirm=False):
+            for _ in range(3):
+                try:
+                    await begin_steer_effect(args, generation, view, draft, confirm=confirm)
+                except ScreenChangedBeforeKey:
+                    current, revision = await capture_steer_effect()
+                    if (current is None or current.identity != view.identity or current.editor != view.editor
+                            or current.foreground_command != view.foreground_command
+                            or not current.has_output_generation or revision[1] != generation[1]
+                            or current.key_state.partition(':')[2] != view.key_state.partition(':')[2]
+                            or current.key_state.partition(':')[0] == view.key_state.partition(':')[0]
+                            or submission.steer_key(current, process, draft) != key):
+                        return None
+                    view, generation = current, revision
+                else:
+                    return view
+            return None
 
         async def capture_retry_screen(metadata, generation):
             if generation != self._approval_generation(pane_id):
@@ -2543,8 +2574,10 @@ class TmuxControlBridge:
                         return outcome('refused', 'load-buffer-failed')
                     loaded = True
                 async with authorized():
-                    generation = self._approval_generation(pane_id) if steer else None
-                    current = await capture_draft(before.identity, admission_held=mobile_admission is not None)
+                    if steer:
+                        current, generation = await capture_steer_effect()
+                    else:
+                        current = await capture_draft(before.identity, admission_held=mobile_admission is not None)
                     if current is None or current.identity != before.identity:
                         return outcome('refused', 'pane-changed')
                     if current.mcp_preparing:
@@ -2552,7 +2585,6 @@ class TmuxControlBridge:
                     if not current.allows_paste(text, operator=True):
                         return outcome('paste-unavailable' if multiline else 'refused', 'paste-unavailable')
                     if steer and (current.editor != before.editor or current.foreground_command != before.foreground_command
-                                  or await foreground(current) != process
                                   or submission.steer_key(current, process, '') != key
                                   or generation != self._approval_generation(pane_id)):
                         return outcome('refused', 'steer-state-changed')
@@ -2562,7 +2594,9 @@ class TmuxControlBridge:
                     if mobile_admission is not None and diagnostics is not None:
                         diagnostics['paste_attempted'] = True
                     if steer:
-                        await begin_steer_effect(paste, generation, current, '')
+                        if await start_steer_effect(paste, current, generation, '') is None:
+                            wrote = False
+                            return outcome('refused', 'steer-state-changed')
                     else:
                         await begin_command(paste)
                         if renew_deadline is not None:
@@ -2601,17 +2635,17 @@ class TmuxControlBridge:
                         if submission.steer_key(view, process, text) == key:
                             if previous == text:
                                 async with authorized():
-                                    generation = self._approval_generation(pane_id)
-                                    current = await capture()
+                                    current, generation = await capture_steer_effect()
                                     if (current is None or current.identity != before.identity
                                             or current.editor != before.editor
                                             or current.foreground_command != before.foreground_command
-                                            or await foreground(current) != process
                                             or submission.steer_key(current, process, text) != key
                                             or generation != self._approval_generation(pane_id)):
                                         return outcome('refused', 'steer-state-changed')
-                                    await begin_steer_effect(['send-keys', '-t', pane_id, key], generation,
-                                                             current, text, confirm=True)
+                                    current = await start_steer_effect(['send-keys', '-t', pane_id, key], current,
+                                                                       generation, text, confirm=True)
+                                    if current is None:
+                                        return outcome('refused', 'steer-state-changed')
                                 result = await complete_command()
                                 if not result.ok or result.overflow:
                                     return outcome('unknown', 'enter-unconfirmed')

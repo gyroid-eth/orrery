@@ -60,6 +60,8 @@ OSC8 = re.compile(r'\x1b\]8;[^;\x1b\x07]*;[^\x1b\x07]*(?:\x1b\\|\x07)')
 DIM = re.compile(r'\x1b\[(?:[0-9]+;)*2(?:;[0-9]+)*m')
 CLAUDE_QUEUE_HINT = 'Press up to edit queued messages'
 CLAUDE_INTERRUPT_HINT = ' · esc to interrupt'
+CLAUDE_ACTIVE_SPINNER = re.compile(r'^[✢✳✶✻✽] [A-Z][\w -]*…(?: \([^)]*\))?$')
+CLAUDE_SPINNER_STYLE = re.compile(rf'^(?:{SGR.pattern})+[✢✳✶✻✽]')
 CLAUDE_SUGGESTION = re.compile(r'^[  ]*\x1b\[(?:[0-9]+;)*2(?:;[0-9]+)*m[^\x1b]+(?:\x1b\[(?:0|22)?m[  ]*)?$')
 CLAUDE_CURSOR_HINT = re.compile(
     r'[ \u00a0]*\x1b\[7m[^\s\x1b]\x1b\[0;2m[^\x1b]+'
@@ -122,11 +124,16 @@ AGY_COMMAND_HELP = '↑/↓ Navigate · enter Select · tab Complete'
 AGY_COMMAND_MORE = re.compile(r'[↑↓] [1-9]\d* more')
 AGY_ARGUMENT_HINT = re.compile(r'\x1b\[90m\[[A-Za-z0-9_-]+\](?:\x1b\[(?:39|0)m)? *$')
 AGY_WORKING = re.compile(r'^[\u2800-\u28ff]\s+Working(?:…|\.\.\.)$')
+AGY_RESPONSE_RUNNING = re.compile(r'^[\u2800-\u28ff]\s+(?:Loading|Generating)(?:…|\.\.\.)$')
+AGY_COMMAND_RUNNING = re.compile(r'^[\u2800-\u28ff]\s+Running command(?:…|\.\.\.) \d+(?:m \d+)?s$')
+AGY_TOOL_RUNNING = re.compile(r'^● \[\d{2}:\d{2}:\d{2}\] \S.* running$')
 CODEX_WORKING = re.compile(r'^• (?:Working|Compacting context) \(.*\besc to interrupt\b')
 CODEX_PASTE = re.compile(r'\[PastedContent([1-9][0-9]{0,8})chars\]')
 CODEX_PASTE_STYLE = re.compile(r'\x1b\[(?:36|38;5;6)m(?=\[Pasted)')
 CODEX_QUEUE_HINT = 'tab to queue message'
-CODEX_STEER_WORKING = re.compile(r'^[•◦] Working \([^)]*\besc to interrupt\b[^)]*\)$')
+CODEX_STEER_WORKING = re.compile(
+    r'^[•◦] Working \([^)]*\besc to interrupt\b[^)]*\)'
+    r'(?: · \d+ background terminals? running(?: · /ps to (?:view|\S*…))?)?$')
 QUEUE_MODES = frozenset({'queue', 'queue-status', 'promote'})
 QUEUE_PROMOTE_KEYS = {'codex': 'S-Left', 'dsh': 'M-Up', 'agy': 'M-m'}
 STEER_OVERLAY = re.compile(
@@ -302,23 +309,32 @@ def steer_process(view):
     """Resolve the foreground editor and its kernel birth in the pane's tty."""
     from mobile_input import OSObserver
 
+    if view.editor not in EDITOR_EXECUTABLES:
+        return None
     observer = OSObserver()
     root = observer.process(view.process, terminal=True)
     if not root or root['uid'] != os.getuid() or not root['tty'] or root['foreground'] <= 0:
         return None
     executable = Path(root['executable']).name.lower()
-    if (root['group'] == root['foreground']
-            and _editor_process(view.editor, view.process, executable, root['executable'])):
+    native_agy = view.editor == 'agy'
+    if root['group'] == root['foreground'] and (
+            _native_agy(root['executable']) if native_agy else
+            _editor_process(view.editor, view.process, executable, root['executable'])):
         child = root
     else:
-        pids = list(_foreground_editors(view.process, view.editor))
+        # macOS ps can take longer than the editor's redraw interval. Linux
+        # and WSL keep the existing tty and /proc stdin checks.
+        if sys.platform == 'darwin':
+            pids = list(_darwin_foreground_editors(root, view.editor, observer))
+        else:
+            pids = list(_foreground_editors(view.process, view.editor, native_agy=native_agy))
         if len(pids) != 1:
             return None
         child = observer.process(pids[0], terminal=True)
         if (not child or child['uid'] != root['uid'] or child['tty'] != root['tty']
                 or child['group'] != root['foreground'] or child['foreground'] != root['foreground']):
             return None
-    if view.editor == 'agy' and Path(child['executable']).name.lower() not in {'agy', 'agy.exe'}:
+    if native_agy and not _native_agy(child['executable']):
         return None
     return child['pid'], child['birth'], root['birth'], child['executable']
 
@@ -347,8 +363,8 @@ def steer_unavailable(view, process, draft):
     """Name the one condition that blocks a safe current-turn key, if any."""
     if view is None:
         return 'pane-missing'
-    if process is None:
-        return 'editor-missing'
+    if view.editor is None:
+        return 'editor-hidden'
     if not view.running:
         return 'turn-ended'
     if (view.waiting or view.selected or view.redrawing or view.scrolled
@@ -366,6 +382,8 @@ def steer_unavailable(view, process, draft):
         return 'draft-present'
     if not view.steer_draft_visible:
         return 'draft-hidden'
+    if process is None:
+        return 'editor-missing'
     if view.editor == 'agy':
         proof = AGY_STEER_PROOF.fullmatch(view.agy_steer_state)
         if (not proof or int(proof[1]) != process[0]
@@ -451,6 +469,50 @@ def _process_executable(pid):
     return info.get('executable', '') if info else ''
 
 
+def _darwin_child_pids(pid):
+    import ctypes
+
+    library = ctypes.CDLL('/usr/lib/libproc.dylib')
+    read = library.proc_listchildpids
+    read.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_int]
+    read.restype = ctypes.c_int
+    children = (ctypes.c_int * 1024)()
+    count = read(pid, children, ctypes.sizeof(children))
+    if not 0 <= count < len(children):
+        raise OSError('incomplete Darwin child process list')
+    return children[:count]
+
+
+def _darwin_foreground_editors(root, editor, observer):
+    pending = [root['pid']]
+    visited = set(pending)
+    matches = []
+    try:
+        while pending:
+            parent = pending.pop()
+            for pid in _darwin_child_pids(parent):
+                if pid in visited:
+                    continue
+                visited.add(pid)
+                child = observer.process(pid, terminal=True)
+                if not child or child['ppid'] != parent or child['uid'] != root['uid']:
+                    continue
+                pending.append(pid)
+                if child['tty'] != root['tty'] or child['group'] != root['foreground'] or child['foreground'] != root['foreground']:
+                    continue
+                path = child['executable']
+                if (_native_agy(path) if editor == 'agy' else
+                        _editor_process(editor, pid, Path(path).name.lower(), path)):
+                    matches.append(pid)
+    except OSError:
+        return ()
+    return matches
+
+
+def _native_agy(path):
+    return Path(path).name.lower() in {'agy', 'agy.exe'}
+
+
 def _claude_version_path(path, executable):
     if not path:
         return False
@@ -513,7 +575,7 @@ def _editor_has_terminal_input(pid, terminal):
     return stat.S_ISCHR(stdin.st_mode) and stdin.st_rdev == tty.st_rdev
 
 
-def _foreground_editors(pane_pid, editor, *, terminal=None):
+def _foreground_editors(pane_pid, editor, *, terminal=None, native_agy=False):
     # WSL can report the shell as the foreground group leader even while its
     # agent is reading. Require that editor in this pane's live foreground group.
     processes = {}
@@ -543,9 +605,13 @@ def _foreground_editors(pane_pid, editor, *, terminal=None):
         seen.add(pid)
         pending.extend(children.get(pid, ()))
         group, active, child_tty, state, executable = processes[pid]
-        if (group == foreground == active and child_tty == tty and state[0] not in 'TtXZ'
-                and _editor_process(editor, pid, executable)
-                and _editor_has_terminal_input(pid, tty)):
+        if group != foreground or active != foreground or child_tty != tty or state[0] in 'TtXZ':
+            continue
+        # Steer requires native Antigravity. Classify each candidate using
+        # proc_pidpath on macOS or /proc/<pid>/exe on Linux and WSL.
+        is_editor = (_native_agy(_process_executable(pid)) if native_agy else
+                     _editor_process(editor, pid, executable))
+        if is_editor and _editor_has_terminal_input(pid, tty):
             yield pid
 
 
@@ -874,6 +940,34 @@ def _hermes_running(lines, plain, start, *, steer=False):
             and HERMES_TOOL_PROGRESS.fullmatch(plain[index].rstrip()) is not None)
 
 
+def _agy_running(above, tail, *, menu):
+    if any(pattern.fullmatch(row.strip()) for row in above[-3:]
+           for pattern in (AGY_WORKING, AGY_RESPONSE_RUNNING, AGY_COMMAND_RUNNING)):
+        return True
+    if menu:
+        return False
+    if any(row.startswith('esc to cancel') and
+           (AGY_MODE.match(row) or AGY_MODE_ONLY.fullmatch(row)) for row in tail[1:]):
+        return True
+    # While a tool is running, Antigravity can show its activity between
+    # two rules below the editor instead of the spinner or cancel hint.
+    return (len(tail) >= 4 and BORDER.fullmatch(tail[2]) is not None
+            and AGY_TOOL_RUNNING.fullmatch(tail[1]) is not None)
+
+
+def _claude_running(lines, plain, start, tail, *, pasted_draft):
+    if any(CLAUDE_INTERRUPT_HINT in row
+           or (row.endswith('…') and (hint_start := row.rfind(' · esc')) >= 0
+               and CLAUDE_INTERRUPT_HINT.startswith(row[hint_start:-1]))
+           for row in tail[1:]):
+        return True
+    # A typed draft hides the cancel hint in Claude Code 2.1.341. After
+    # paste, look for its styled spinner just above the framed editor.
+    return pasted_draft and any(
+        CLAUDE_ACTIVE_SPINNER.fullmatch(plain[index].strip()) and CLAUDE_SPINNER_STYLE.match(lines[index])
+        for index in range(max(0, start - 3), start - 1))
+
+
 def _row_width(row):
     return sum(2 if east_asian_width(c) in ('F', 'W') else 1
                for c in row.rstrip() if category(c) not in ('Mn', 'Me', 'Cf'))
@@ -1158,17 +1252,11 @@ def _frame(fields, lines, pane, *, steer=False, agy_completion=False):
         running = (
             (flat_busy and not steer)
             or (hermes_busy and _hermes_running(lines, plain, start, steer=steer))
-            or (editor == 'claude' and any(
-                CLAUDE_INTERRUPT_HINT in row
-                or (row.endswith('…') and (hint_start := row.rfind(' · esc')) >= 0
-                    and CLAUDE_INTERRUPT_HINT.startswith(row[hint_start:-1]))
-                for row in tail[1:]))
+            or (editor == 'claude' and _claude_running(
+                lines, plain, start, tail, pasted_draft=bool(steer and framed and draft)))
             or (editor == 'codex' and any(CODEX_WORKING.match(row.strip()) for row in plain[max(0,start-16):start]))
             or (editor == 'dsh' and 'esc to interrupt' in tail[1:])
-            or (editor == 'agy' and (
-                any(AGY_WORKING.fullmatch(row.strip()) for row in above[-3:])
-                or (not menu and any(row.startswith('esc to cancel') and
-                    (AGY_MODE.match(row) or AGY_MODE_ONLY.fullmatch(row)) for row in tail[1:]))))
+            or (editor == 'agy' and _agy_running(above, tail, menu=menu))
         )
         command_end = None
         if (not bash_mode and cursor == start
