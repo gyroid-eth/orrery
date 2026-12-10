@@ -337,9 +337,38 @@
     const tailRoom=document.createElement('div');
     tailRoom.className='conversation-tail-room';tailRoom.hidden=true;tailRoom.setAttribute('aria-hidden','true');
     activityEl.after(tailRoom);
-    let heldTail=null;
+    let heldTail=null,tailIdleTimer=0,tailCollapse=null,tailReleased=false;
+    function stopTailRelease(){
+      if(tailIdleTimer){clearTimeout(tailIdleTimer);tailIdleTimer=0;}
+      if(tailCollapse){tailCollapse.onfinish=null;tailCollapse.cancel();tailCollapse=null;}
+      tailReleased=false;
+    }
+    function scheduleTailRelease(current){
+      if(!opened||!presented||current.act_state==='work'||tailIdleTimer||tailReleased||tailRoom.hidden)return;
+      // An idle roster observation can precede the recorded reply or the next
+      // terminal sample. Give either update time to use the held room.
+      tailIdleTimer=setTimeout(()=>{
+        tailIdleTimer=0;
+        if(!opened||!presented||tailRoom.hidden||getContext()?.act_state==='work')return;
+        heldTail=null;tailReleased=true;
+        const finish=()=>{
+          tailRoom.hidden=true;
+          tailCollapse?.cancel();tailCollapse=null;
+          position();
+        };
+        if(document.hidden||root.matchMedia('(prefers-reduced-motion: reduce)').matches){finish();return;}
+        const {height,marginTop}=tailRoom.style;
+        // Only the space after the last row shrinks. The scroll range clamps
+        // each frame at the end and leaves a reader higher up in place.
+        tailCollapse=tailRoom.animate([{height,marginTop},{height:'0px',marginTop:'0px'}],
+          {duration:250,easing:'ease-in-out',fill:'forwards'});
+        tailCollapse.onfinish=finish;
+      },2500);
+    }
     function reserveTail(current=getContext()||{}){
       if(!(opened&&presented))return;
+      if(current.act_state==='work'||current.running!==true||paused)stopTailRelease();
+      if(tailReleased)return;
       const top=scroll.scrollTop;
       tailRoom.hidden=true;
       const row=current.running===true&&!paused?rawRows().findLast(child=>!child.hidden):null;
@@ -352,16 +381,24 @@
       tailRoom.style.marginTop=base?'8px':'0';tailRoom.style.height=base+'px';tailRoom.hidden=!base;
       if(heldTail?.row.isConnected&&heldTail.row.getClientRects().length){
         const short=heldTail.height-below(heldTail.row);
-        if(short>.5){tailRoom.style.height=base+Math.min(short,scroll.clientHeight/2)+'px';tailRoom.hidden=false;}
+        if(short>.5){
+          // At the end of a turn the full difference must survive until
+          // the collapse, including when a long step card folds to Idle.
+          const room=current.act_state==='work'?Math.min(short,scroll.clientHeight/2):short;
+          tailRoom.style.height=base+room+'px';tailRoom.hidden=false;
+        }
       }
       heldTail={row,height:below(row)};
       scroll.scrollTop=top;
+      if(tailRoom.hidden)stopTailRelease();else scheduleTailRelease(current);
     }
     function paintTail(current){
+      if(current.act_state==='work'&&(tailIdleTimer||tailReleased))reserveTail(current);
       // Drop a finished live row first: painted beside the next activity row it
       // would count as room to keep.
       if(liveRow&&!current.reader_live_text)paintLiveText(current);
       paintActivity(current);paintLiveText(current);
+      scheduleTailRelease(current);
       pinFollowingTail();
     }
     function paintActivity(current=getContext()||{},maintainPosition=true){
@@ -1017,9 +1054,10 @@
     }
     function modeMessage(text){if(!text&&document.activeElement===modeInfo&&opened)scroll.focus({preventScroll:true});modeInfo.title=text;modeInfo.setAttribute('aria-label',text);paintStatus();}
     function resetReplyMotion(){lastReplyPoll=null;motion?.stop();}
-    function stop(keepFollow=false){resetReplyMotion();clearReferenceFlash();referenceJump=null;clearTimeout(timer);clearTimeout(jumpTimer);timer=jumpTimer=0;sessionReloadAttempted=false;endTemporary();if(controller)controller.abort();controller=null;generation++;busy=holding=false;cancelEarlier();if(!keepFollow)followPending=false;}
+    function stop(keepFollow=false){stopTailRelease();resetReplyMotion();clearReferenceFlash();referenceJump=null;clearTimeout(timer);clearTimeout(jumpTimer);timer=jumpTimer=0;sessionReloadAttempted=false;endTemporary();if(controller)controller.abort();controller=null;generation++;busy=holding=false;cancelEarlier();if(!keepFollow)followPending=false;}
     function clear({keepSubmissions=false,keepReading=true}={}){
       pendingPosition=keepReading?(events.size?readingPosition():pendingPosition):null;
+      stopTailRelease();
       hideSelection();closeNotice();noticeState={text:'',label:''};endTemporary();tablePositions.clear();toolGroups=[];toolGroupFor.clear();shellRows.clear();stepView?.reset();if(!keepSubmissions)clearSubmissions();lastPosition=null;clearTimeout(jumpTimer);jumpTimer=0;preview?.close();preview?.resetInline();events.clear();keepReaderFocus(eventsEl);eventsEl.replaceChildren();motion?.stopReply();liveRow=null;liveSample=null;heldTail=null;tailRoom.hidden=true;seenLiveText=revealedLiveText='';before=after=invalidCursor=null;hasOlder=false;newCount=0;mode='';modeMessage('');paused=false;followPending=false;retainedBytes=0;earlier.hidden=true;retry.hidden=true;empty.hidden=false;empty.textContent='Loading conversation…';position();
     }
     const tableKey=(article,index)=>JSON.stringify([article.dataset.eventId,index]);

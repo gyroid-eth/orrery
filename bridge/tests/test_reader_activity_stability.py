@@ -258,3 +258,36 @@ def test_live_text_that_grows_by_lines_never_moves_the_bottom_back(cockpit, them
     settle(js)
     assert abs(position(js)['last'] - before['last']) <= 1, (before, position(js))
     assert moved_down(js) <= 1
+
+
+@pytest.mark.parametrize('follow', [True, False], ids=['following', 'reading'])
+def test_settled_idle_releases_only_the_held_space(cockpit, follow):
+    js, wait = working_tail(cockpit, 'dark', 'card')
+    long = ' '.join(['Generated text while waiting for the recorded reply.'] * 18)
+    js("show('work',%r,1)" % long)
+    settle(js, 700)
+    js("show('work')")
+    assert js("reader.querySelector('.conversation-tail-room').offsetHeight") > 70
+    if not follow:
+        js("""readerScroll.dispatchEvent(new WheelEvent('wheel',{deltaY:-100}));
+          readerScroll.scrollTop=200;readerScroll.dispatchEvent(new Event('scroll'));""")
+        settle(js)
+    js("""window.followedRow=reader.querySelector('[data-event-id=""" + ('line29' if follow else 'line5') + """]');
+      window.tailFrames=[];window.watchTail=true;
+      window.readTail=()=>{
+        tailFrames.push({last:followedRow.getBoundingClientRect().top,top:readerScroll.scrollTop,
+          gap:readerScroll.scrollHeight-readerScroll.clientHeight-readerScroll.scrollTop});
+        if(watchTail)requestAnimationFrame(readTail);
+      };show('wait');readTail();""")
+    settle(js, 350)
+    assert not js("reader.querySelector('.conversation-tail-room').hidden")
+    wait("reader.querySelector('.conversation-tail-room').hidden")
+    frames = js('watchTail=false;tailFrames')
+    if follow:
+        assert max(frame['gap'] for frame in frames) <= 1
+        assert sum(b['last'] > a['last'] for a, b in zip(frames, frames[1:])) > 2
+        assert all(b['last'] >= a['last'] for a, b in zip(frames, frames[1:]))
+    else:
+        assert all(frame['top'] == frames[0]['top'] for frame in frames)
+        assert all(abs(frame['last'] - frames[0]['last']) <= 1 for frame in frames)
+    assert js("reader.querySelector('.conversation-tail-room').offsetHeight") == 0
