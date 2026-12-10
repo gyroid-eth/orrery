@@ -619,6 +619,30 @@ def save_machine_resources(camera, gallery):
     camera.js("document.getElementById('machineResourcesPopover').hidePopover()")
 
 
+def save_machine_resources_machines(camera, gallery, url):
+    open_machines(camera, url)
+    # Keep the three nebulae beside the popover using the cockpit's rail controls.
+    camera.js("""
+      document.getElementById('mailDivider').dispatchEvent(new KeyboardEvent('keydown', {key: 'Home'}));
+      OrreryRail.toggleMiniExpand()
+    """)
+    camera.wait("document.getElementById('machineResourcesBtn')?.dataset.reading==='saturated'")
+    camera.click("#machineResourcesBtn")
+    camera.wait("""
+      (() => {
+        const reading = document.querySelector('#machineResourcesPopover:popover-open #machineResourcesReading');
+        if (!reading || reading.scrollHeight > reading.clientHeight) return false;
+        const machines = [...reading.querySelectorAll('.machine-resources-machine')];
+        return machines.length === 3 && machines.every(machine =>
+          machine.querySelectorAll('.machine-resources-metric').length === 4 &&
+          machine.querySelector('.machine-resources-browsers button[data-browser-id]')
+        ) && reading.querySelector('h2 [data-saturated]');
+      })()
+    """)
+    area = union_crop(camera, ("#machineResourcesBtn", "#machineResourcesPopover", "#miniGraphViewport"))
+    gallery.still(GUIDES / "machine-resources-machines.png", crop=area)
+
+
 def save_settings(camera, gallery):
     camera.click("#settingsBtn")
     frames = []

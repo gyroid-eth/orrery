@@ -87,7 +87,9 @@ python3 tools/docs_media/refresh.py \
 `--scene mail` writes `multi-machine-mail.gif` (1120×680). `--scene planetarium`
 waits for the embedded network layout to settle before writing
 `planetarium-network.png` (1280×720). `--scene views` writes
-`mini-graph-views.png` and `mini-graph-views.gif` using the View menu. Use
+`mini-graph-views.png` and `mini-graph-views.gif` using the View menu.
+`--scene resources` writes `machine-resources-machines.png` with all three
+machines' resource readings and agent browsers. Use
 `--scene all` to capture the set. Review all three machine groups, the
 cross-machine Mail lines and the remote Reader before copying the files.
 

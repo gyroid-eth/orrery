@@ -17,7 +17,8 @@ from pathlib import Path
 from browser import camera
 from guide_scenes import (
     Gallery, GuideFrames, save_guide_parts, save_guides, save_machine_flow,
-    save_machine_mail, save_mini_graph_views, save_multi_send, save_permission_guide,
+    save_machine_mail, save_machine_resources_machines, save_mini_graph_views,
+    save_multi_send, save_permission_guide,
 )
 from hero_scene import save_machine_hero, save_readme_phone, save_team_hero
 from PIL import Image, ImageDraw
@@ -141,7 +142,7 @@ def main():
     )
     parser.add_argument(
         "--scene",
-        choices=("all", "hero", "open-send", "mail", "planetarium", "views"),
+        choices=("all", "hero", "open-send", "mail", "planetarium", "views", "resources"),
         default="all",
         help="Capture one multi-machine scene (--group machines)",
     )
@@ -198,6 +199,10 @@ def main():
                 with fixtures(root, guide_board=args.guide_board.resolve(), machines="en") as (cockpit, _):
                     with camera(args.cdp, (1440, 900)) as browser:
                         save_mini_graph_views(browser, Gallery(args.output / "cockpit", GuideFrames(browser)), cockpit)
+            if scene in {"all", "resources"}:
+                with fixtures(root, guide_board=args.guide_board.resolve(), machines="en") as (cockpit, _):
+                    with camera(args.cdp, (1440, 720)) as browser:
+                        save_machine_resources_machines(browser, Gallery(args.output / "cockpit", browser), cockpit)
             if scene in {"all", "planetarium"}:
                 build_dashboard_bundle(root)
                 with fixtures(root, guide_board=args.guide_board.resolve(), machines="en") as (cockpit, _):

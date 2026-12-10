@@ -558,6 +558,33 @@ PEER_MACHINES.append(dict(
     pattern_id="dots", tone_token="peer-b", color="#ae92e0",
 ))
 
+PEER_MACHINE_RESOURCES = {
+    "workstation": dict(
+        ok=True, saturation_reasons=[],
+        browsers=[
+            dict(id="demo-workstation-automation", agent="Orion", kind="automation",
+                 age_seconds=360, rss_bytes=740_000_000, can_close=True),
+        ],
+        pressure=dict(cores=16, load1=9.6, load_per_core=0.6, gpu_utilization_percent=56,
+                      memory_total_bytes=64_000_000_000,
+                      memory_available_bytes=38_000_000_000,
+                      tmp_free_bytes=310_000_000_000, tmp_total_bytes=512_000_000_000,
+                      tmp_in_memory=False),
+    ),
+    "cluster": dict(
+        ok=True, saturation_reasons=["CPU load"],
+        browsers=[
+            dict(id="demo-cluster-headless", agent="QuietNoether", kind="headless",
+                 age_seconds=900, rss_bytes=430_000_000, can_close=True),
+        ],
+        pressure=dict(cores=32, load1=41.6, load_per_core=1.3, gpu_utilization_percent=84,
+                      memory_total_bytes=128_000_000_000,
+                      memory_available_bytes=29_000_000_000,
+                      tmp_free_bytes=620_000_000_000, tmp_total_bytes=1_024_000_000_000,
+                      tmp_in_memory=False),
+    ),
+}
+
 
 def peer_party(machine, agent_id):
     return dict(
@@ -865,6 +892,8 @@ async def peer_relay_handle(req):
     rest = "/" + "/".join(parts[4:])
     if slug not in {"workstation", "cluster"}:
         return J(dict(ok=False, error="unknown_machine"), status=404)
+    if rest == "/api/machine-resources":
+        return J(PEER_MACHINE_RESOURCES[slug])
     name = req.query.get("name", "")
     if rest == "/view/conversation":
         return J(
