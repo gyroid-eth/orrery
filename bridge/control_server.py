@@ -2730,6 +2730,11 @@ class TmuxControlBridge:
                         return outcome(problem, problem)
                     return outcome('unknown', 'draft-unconfirmed')
 
+                if (before.hermes and entered_from.editor is None
+                        and entered_from.foreground_command == before.foreground_command):
+                    # Hermes can redraw the verified echo without its status
+                    # or rules. Confirm the clear in the admitted Hermes editor.
+                    entered_from = replace(entered_from, editor=before.editor)
                 confirmation = submission.SubmissionConfirmation(entered_from, text)
                 while time.monotonic() < deadline:
                     view = await capture()

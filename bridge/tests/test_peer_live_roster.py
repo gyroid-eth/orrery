@@ -513,8 +513,10 @@ def test_mini_graph_hierarchy_and_focus_keep_the_local_cloud_without_remote_agen
         mailRail.append(new FakeEl('header'), miniViewport); miniViewport.append(miniScroll); miniScroll.append(miniSvg);
         for (const el of [miniViewport, miniSvg, mailRail, appearancePanel]) byId.set(el.id, el);
         const docListeners = new Map();
+        const documentElement = new FakeEl('html');
+        documentElement.dataset.colorTheme = 'dark';
         const document = {{
-          documentElement: {{ dataset: {{ colorTheme: 'dark' }} }},
+          documentElement,
           hidden: false, activeElement: null, head: new FakeEl('head'), body: new FakeEl('body'),
           getElementById: id => byId.get(id) || null,
           createElement: tag => {{
@@ -771,8 +773,10 @@ def test_remote_minigraph_nodes_machine_ring_attributes_and_css(tmp_path):
         mailRail.append(new FakeEl('header'), miniViewport); miniViewport.append(miniScroll); miniScroll.append(miniSvg);
         for (const el of [miniViewport, miniSvg, mailRail, appearancePanel]) byId.set(el.id, el);
         const docListeners = new Map();
+        const documentElement = new FakeEl('html');
+        documentElement.dataset.colorTheme = 'dark';
         const document = {{
-          documentElement: {{ dataset: {{ colorTheme: 'dark' }} }},
+          documentElement,
           hidden: false, activeElement: null, head: new FakeEl('head'), body: new FakeEl('body'),
           getElementById: id => byId.get(id) || null,
           createElement: tag => {{
@@ -1293,8 +1297,10 @@ def test_hierarchy_active_pane_white_dot_local_and_remote():
         mailRail.append(new FakeEl('header'), miniViewport); miniViewport.append(miniScroll); miniScroll.append(miniSvg);
         for (const el of [miniViewport, miniSvg, mailRail, appearancePanel]) byId.set(el.id, el);
         const docListeners = new Map();
+        const documentElement = new FakeEl('html');
+        documentElement.dataset.colorTheme = 'dark';
         const document = {{
-          documentElement: {{ dataset: {{ colorTheme: 'dark' }} }},
+          documentElement,
           hidden: false, activeElement: null, head: new FakeEl('head'), body: new FakeEl('body'),
           getElementById: id => byId.get(id) || null,
           createElement: tag => {{
@@ -1502,8 +1508,10 @@ def test_cloud_pill_monochrome_emoji_uses_machine_color(tmp_path):
         resetBtn.classList.add('mini-appearance-reset');
         appearancePanel.appendChild(resetBtn);
         const docListeners = new Map();
+        const documentElement = new FakeEl('html');
+        documentElement.dataset.colorTheme = 'dark';
         const document = {{
-          documentElement: {{ dataset: {{ colorTheme: 'dark' }} }},
+          documentElement,
           getElementById: id => ({{ orrery: miniSvg, miniGraphViewport: miniViewport, miniGraphScroll: miniScroll, miniGraphAppearance: appearancePanel }}[id] || null),
           createElement: tag => new FakeEl(tag),
           createElementNS: (_ns, tag) => new FakeEl(tag),

@@ -1119,3 +1119,76 @@ def test_browser_local_machine_name_matches_graph_for_live_and_empty_cockpit(coc
     assert "Studio" not in live_cards["groupText"]
     assert "This machine" in live_cards["filterSummaryText"]
     assert "Studio" not in live_cards["filterSummaryText"]
+
+
+def test_reader_and_mail_recipients_keep_their_labels_and_targets(cockpit):
+    js, wait, _, _, _ = cockpit
+    stable_roster(js)
+    js("""rosterAnnotationEpoch++;
+      currentAgents = [{name:'Atlas',running:true,category:'agent',program:'claude-code',
+                        mail_instance_id:'inst-studio-01',mail_agent_id:101}];
+      localStorage.setItem('oc-term-conversation-enabled','1');
+      OrreryPeerFixture.resetSyntheticState();
+      OrreryPeerFixture.setEnabled(true);
+      document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));""")
+    wait("""document.querySelector('#mail button.mail-peer[data-party-key="v1:inst-studio-01:101"]') &&
+            document.querySelector('#mail button.mail-peer[data-party-key="v1:inst-workstation-02:201"]')""")
+    result = js("""(async () => {
+      await loadCockpitAsset('script','src','conversation_mail.js');
+      const reader = document.createElement('article');
+      OrreryConversationMail.render({
+        ts:'2026-12-09T12:00:00Z',
+        mail:[{direction:'sent',recipients:['Atlas','Unknown','Atlas@workstation'],subject:'Fixture'}],
+      },reader,{
+        name:'Fixture',
+        configureAgentButton:(button,name) => {
+          button.dataset.delivery='CC';
+          OC.configureReaderAgentButton(button,name);
+        },
+      });
+      const localMail=()=>document.querySelector('#mail button.mail-peer[data-party-key="v1:inst-studio-01:101"]');
+      const remoteMail=()=>document.querySelector('#mail button.mail-peer[data-party-key="v1:inst-workstation-02:201"]');
+      for(const button of [localMail(),remoteMail()])button.dataset.delivery='CC';
+      const refresh=()=>document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
+      refresh();
+      const labelWrites=new MutationObserver(()=>{});
+      for(const button of [localMail(),remoteMail()]){
+        labelWrites.observe(button,{attributes:true,attributeFilter:['title','aria-label']});
+      }
+      refresh();
+      const redundantWrites=labelWrites.takeRecords().length;
+      labelWrites.disconnect();
+
+      const calls=[];
+      let paneAvailable=true;
+      activeSession=()=>null;
+      selectAgent=()=>{};
+      jumpToSessionTarget=(name,options)=>calls.push([options.reader?'reader':'terminal',name]);
+      openRemoteAgentTab=agent=>{calls.push(['pane',agent.party_key]);return paneAvailable;};
+      openPeerMailForParty=party=>calls.push(['mail',party.party_key]);
+      const inspect=button=>{
+        const info={title:button.title,aria:button.getAttribute('aria-label'),disabled:button.disabled};
+        button.click();
+        return info;
+      };
+      const readerRecipients=[...reader.querySelectorAll('.conversation-mail-recipients button')];
+      const buttons=[...readerRecipients,localMail(),remoteMail()].map(inspect);
+      paneAvailable=false;
+      remoteMail().click();
+      return {buttons,calls,redundantWrites};
+    })()""")
+    assert result["redundantWrites"] == 0
+    remote_key = "v1:inst-workstation-02:201"
+    assert result["buttons"] == [
+        {"title": "Open Atlas Reader · CC", "aria": "Open Atlas Reader", "disabled": False},
+        {"title": "Unknown · CC", "aria": None, "disabled": True},
+        {"title": "Atlas@workstation · Open pane · CC", "aria": "Atlas@workstation · Open pane", "disabled": False},
+        {"title": "Atlas on This machine, this machine. Open the reader · CC",
+         "aria": "Atlas on This machine, this machine. Open the reader", "disabled": False},
+        {"title": "Atlas on Workstation, remote machine. Open pane · CC",
+         "aria": "Atlas on Workstation, remote machine. Open pane", "disabled": False},
+    ]
+    assert result["calls"] == [
+        ["reader", "Atlas"], ["pane", remote_key], ["reader", "Atlas"],
+        ["pane", remote_key], ["pane", remote_key], ["mail", remote_key],
+    ]

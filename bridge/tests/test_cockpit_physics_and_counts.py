@@ -181,6 +181,7 @@ def test_orrery_view_forwards_netparams_and_wakes_simulation_on_change():
 
         const docListeners = new Map();
         const document = {{
+          documentElement: new FakeEl('html'),
           hidden: false, activeElement: null, head: new FakeEl('head'), body: new FakeEl('body'),
           getElementById: id => byId.get(id) || null,
           createElement: tag => {{
@@ -1117,3 +1118,49 @@ def test_cockpit_focus_and_hierarchy_startup_counts_without_settings(tmp_path, m
         loop_holder["loop"].call_soon_threadsafe(loop_holder["loop"].stop)
         t.join(timeout=5)
         shutil.rmtree(user_dir, ignore_errors=True)
+
+
+from test_conversation_review_regressions import cockpit  # noqa: E402
+
+
+def test_cockpit_physics_sync_keeps_focused_edit_until_reopen_or_force(cockpit):
+    js, wait, _, _, _ = cockpit
+    js("""telemetryPhysicsParameters=()=>[
+        {key:'L',label:'Spacing',min:20,max:100,step:1,default:55},
+      ];
+      OC.setMiniView('telemetry');
+      localStorage.setItem('oc-telemetry-netparams',JSON.stringify({L:55}));
+      OrreryRail.openMiniAppearance(document.getElementById('gooAnchor'));""")
+    wait("OrreryRail.miniAppearanceOpen() && Boolean(document.getElementById('telemetryParam_L'))")
+    focused = js("""(() => {
+      const input=document.getElementById('telemetryParam_L');
+      input.focus();
+      localStorage.setItem('oc-telemetry-netparams',JSON.stringify({L:75}));
+      OrreryRail.syncTelemetryPhysics();
+      return [input.value,input.closest('.telemetry-physics-param').querySelector('output').textContent,
+              document.activeElement===input];
+    })()""")
+    assert focused == ["55", "55", True]
+
+    js("""OrreryRail.closeMiniAppearance();
+      document.getElementById('gooAnchor').focus();""")
+    wait("!OrreryRail.miniAppearanceOpen()")
+    reopened = js("""(() => {
+      OrreryRail.openMiniAppearance(document.getElementById('gooAnchor'));
+      const input=document.getElementById('telemetryParam_L');
+      return [input.value,input.closest('.telemetry-physics-param').querySelector('output').textContent];
+    })()""")
+    assert reopened == ["75", "75"]
+
+    forced = js("""(() => {
+      const input=document.getElementById('telemetryParam_L');
+      const output=input.closest('.telemetry-physics-param').querySelector('output');
+      localStorage.setItem('oc-telemetry-netparams',JSON.stringify({L:55}));
+      OrreryRail.syncTelemetryPhysics({forceValues:true});
+      input.focus();
+      const before=[input.value,output.textContent];
+      localStorage.setItem('oc-telemetry-netparams',JSON.stringify({L:75}));
+      OrreryRail.syncTelemetryPhysics({forceValues:true});
+      return [before,[input.value,output.textContent],document.activeElement===input];
+    })()""")
+    assert forced == [["55", "55"], ["75", "75"], True]

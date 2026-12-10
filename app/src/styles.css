@@ -80,7 +80,7 @@ body {
   margin: 0 auto 32px;
   border: 1px solid rgba(190, 169, 102, 0.4);
   border-radius: 50%;
-  animation: orbit-spin 5s linear infinite;
+  animation: orbit-spin 500s linear infinite;
 }
 
 .orbit::before,
@@ -239,8 +239,12 @@ kbd {
 }
 
 @keyframes orbit-spin {
+  from {
+    transform: rotate(0deg);
+  }
+
   to {
-    transform: rotate(360deg);
+    transform: rotate(36000deg);
   }
 }
 

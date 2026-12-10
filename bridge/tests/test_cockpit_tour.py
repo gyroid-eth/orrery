@@ -213,10 +213,10 @@ def test_any_tour_keeps_its_own_steps_key_and_fold():
              'saved': ['seen', 'open', 'folded', 'done', 'focus']}
 
 
-def prompt(connected=True, pane=True, text='Hello', guarded=False, restarting=False):
+def prompt(connected=True, pane=True, text='Hello', guarded=False, restarting=False, *, from_enter, status='accepted'):
     source = (BRIDGE / 'cockpit.html').read_text()
     send_defaults = '\n'.join(re.search(rf'^(?:const|let) {name}=.*;$', source, re.M).group()
-                              for name in ('NATIVE_QUEUE_PROGRAMS', 'composerSendMode'))
+                              for name in ('NATIVE_QUEUE_PROGRAMS', 'composerSendMode', 'PROMPT_DRAFT_KEY'))
     # sendPrompt fixes its target pane when it starts; take those helpers as they are.
     fn = re.search(r'function captureComposerTarget\([^)]*\)\{.*?(?=\n(?:async )?function sendInterrupt)', source, re.S).group()
     pending_action = re.search(r'function pendingAgentAction\(session\)\{.*?\n\}', source, re.S).group()
@@ -232,7 +232,11 @@ def prompt(connected=True, pane=True, text='Hello', guarded=False, restarting=Fa
                 "const readerApproval=null;"
                 # Recipient keys, used for the note on a retried send.
                 "globalThis.localTabKeyOf=party=>party?.name;globalThis.remoteTabKeyOf=party=>party?.name;"
-                "const events=[];const activeId='pane';const socket={};"
+                "const events=[];const activeId='pane',soloSession=null;let packet;"
+                "const WebSocket={OPEN:1};"
+                f"const socket={{readyState:{1 if connected else 3}}};"
+                "const attachedSessions=new Set(['Test']),hostSnapshotPending=()=>false,currentAgentNamed=()=>null;"
+                "const sessionStorage={setItem(){},removeItem(){}};"
                 f"const promptInput={{value:{json.dumps(text)},"
                 "closest(){return null;},getBoundingClientRect(){return {top:0,right:120,width:120};}};"
                 f"const panes=new Map({json.dumps([['pane', {'session': 'Test', 'meta': {}}]] if pane else [])});"
@@ -241,7 +245,7 @@ def prompt(connected=True, pane=True, text='Hello', guarded=False, restarting=Fa
                 f"const permissionRestarts=new Map({json.dumps([['Test', {}]] if restarting else [])});"
                 "const pendingAgentExits=new Map(),OrreryDemo={mask:text=>text};"
                 "const promptFiles={entries:[],clear(){}};"
-                "const promptRecipients={names:[],visibility:'visible',close(){},set(){}};"
+                "const promptRecipients={names:[],visibility:'visible',hasRemote:()=>false,close(){},set(){}};"
                 "const promptCard={refresh(){}};const targetProgram=()=> 'claude';"
                 "function activeRemoteTab(){return null;}"
                 # The composer's notice elements: sendPrompt reads them on every send.
@@ -255,8 +259,7 @@ def prompt(connected=True, pane=True, text='Hello', guarded=False, restarting=Fa
                 # Only the tour step counts here; the receipt events are for the Reader.
                 "const document={getElementById:()=>({}),dispatchEvent:e=>{if(e.type==='oc:tour-action')events.push(e.detail.id);}};"
                 "class CustomEvent{constructor(type,v){this.type=type;this.detail=v.detail;}}"
-                f"function send(p){{if(!{str(connected).lower()})return false;"
-                "queueMicrotask(()=>receiveComposerAck({id:p.inputAck,paneId:p.paneId,status:'accepted'}));return true;}"
+                "function send(p){if(socket.readyState!==WebSocket.OPEN)return false;packet=p;return true;}"
                 f"function inspectPrompt(){{return {'{}' if guarded else 'null'};}}"
                 "function showToast(){}function showSendGuard(){}function hideSendGuard(){}"
                 "function pushPromptHistory(){}function saveDraft(){}function closeSlashMenu(){}const toastEl={classList:{add(){}}};"
@@ -266,17 +269,27 @@ def prompt(connected=True, pane=True, text='Hello', guarded=False, restarting=Fa
                 "if(path!=='/telemetry/health')throw Error(path);"
                 "return {json:async()=>({backend:'ok'})};}"
                 + send_defaults + '\n' + operation_guard + pending_action + fn
-                + ";Promise.resolve(sendPrompt()).then(()=>console.log(JSON.stringify({events,value:promptInput.value})));")
+                + f""";(async()=>{{
+                  const sending=sendPrompt({{fromEnter:{json.dumps(from_enter)}}});
+                  await new Promise(setImmediate);
+                  const beforeAck={{events:[...events],value:promptInput.value}};
+                  if(packet)receiveComposerAck({{id:packet.inputAck,paneId:packet.paneId,status:{json.dumps(status)}}});
+                  await sending;
+                  await new Promise(setImmediate);
+                  console.log(JSON.stringify({{events,beforeAck,value:promptInput.value}}));
+                }})();""")
 
 
-def test_talk_completes_only_for_a_sent_nonempty_unguarded_prompt():
-    assert prompt()['events'] == ['talk']
-    assert prompt(restarting=True) == {'events': [], 'value': 'Hello'}
-    assert prompt(False)['events'] == []
-    assert prompt(False)['value'] == 'Hello'
-    assert prompt(pane=False)['events'] == []
-    assert prompt(text='   ')['events'] == []
-    assert prompt(guarded=True)['events'] == []
+@pytest.mark.parametrize('from_enter', [False, True], ids=['send-button', 'enter'])
+def test_talk_completes_only_for_a_sent_nonempty_unguarded_prompt(from_enter):
+    assert prompt(from_enter=from_enter) == {
+        'events': ['talk'], 'beforeAck': {'events': [], 'value': '' if from_enter else 'Hello'}, 'value': '',
+    }
+    for options in ({'restarting': True}, {'connected': False}, {'pane': False},
+                    {'text': '   '}, {'guarded': True}, {'status': 'refused'}):
+        result = prompt(from_enter=from_enter, **options)
+        assert result['events'] == [], options
+        assert result['value'] == options.get('text', 'Hello'), options
 
 
 def test_pending_spawn_wait_resolves_for_ready_and_rejects_for_failure():
@@ -541,9 +554,9 @@ def test_dom_map_opens_the_goo_menu_and_lists_every_item(tour_browser):
       });
     },800))""")
     assert result['menuOpen'] is True, result
-    assert (result['badges'], result['rows']) == (10, 10), result
+    assert (result['badges'], result['rows']) == (9, 9), result
     assert [{'id': row['id'], 'name': row['name']} for row in result['key']] == result['items'], result
-    assert [row['num'] for row in result['key']] == [str(i) for i in range(1, 11)], result
+    assert [row['num'] for row in result['key']] == [str(i) for i in range(1, 10)], result
     assert all(entry['best'] == entry['own'] and entry['index'] == entry['own'] + 1
                and entry['overlap'] > 0 for entry in result['numbered']), result
 

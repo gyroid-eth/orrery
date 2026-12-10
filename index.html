@@ -125,7 +125,7 @@
     background:conic-gradient(from 0deg,var(--amber),transparent 32%,transparent);
     -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 2px));
             mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 2px));
-    animation:spin 1.5s linear infinite;
+    animation:spin 150s linear infinite;
   }
   .crew.ask .medal .ring{border-color:var(--amber);animation:blinkring 1s steps(1) infinite}
 
@@ -222,7 +222,7 @@
   @keyframes pop{from{opacity:0;transform:translateY(4px) scale(.97)}to{opacity:1;transform:none}}
   @keyframes blink{50%{opacity:0}}
   @keyframes blinkring{50%{border-color:transparent}}
-  @keyframes spin{to{transform:rotate(360deg)}}
+  @keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(36000deg)}}
   @keyframes breathe{0%,100%{opacity:1}50%{opacity:.4}}
 </style>
 </head>

@@ -58,7 +58,7 @@
 
   var ROSTER_CSS = [
     '/* Collapsible per-machine peer groups and local-style remote agent cards. */',
-    '@keyframes spin{to{transform:rotate(360deg);}}',
+    '@keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(36000deg)}}',
     '.peer-machine-group{',
     '  display:flex;flex-direction:column;gap:2px;margin:10px 0 2px;min-width:0;',
     '  --peer-tone-color:var(--cloud-ink,#68b6d6);--peer-ring-color:var(--peer-tone-color);',
@@ -143,7 +143,7 @@
     '.agent.peer-agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{',
     '  display:block;position:absolute;inset:-2px;border:1.5px solid transparent;border-radius:50%;',
     '  border-top-color:var(--peer-ring-color,var(--cloud-ink,#68b6d6));border-right-color:var(--peer-ring-color,var(--cloud-ink,#68b6d6));pointer-events:none;',
-    '  animation:spin var(--decode-spin,2.8s) linear infinite;',
+    '  animation:spin calc(100 * var(--decode-spin,2.8s)) linear infinite;',
     '}',
     '@media (prefers-reduced-motion:reduce){',
     '  .agent.peer-agent:is(.working,[data-folded-working]) > .medal .ring{box-shadow:none;}',
@@ -169,8 +169,8 @@
     '  font:500 calc(var(--left-text-size,13px) * 9.5 / 13)/1.25 var(--rail-sans,system-ui,sans-serif);',
     '  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;',
     '}',
-    '.agent .cbody:has(>.peer-machine-tag){display:grid;grid-template-columns:minmax(0,1fr) fit-content(40%);column-gap:6px;align-items:center;}',
-    '.agent .cbody:has(>.peer-machine-tag)>:not(.roster-role,.peer-machine-tag){grid-column:1/-1;}',
+    '.agent .cbody[data-peer-machine-tag]{display:grid;grid-template-columns:minmax(0,1fr) fit-content(40%);column-gap:6px;align-items:center;}',
+    '.agent .cbody[data-peer-machine-tag]>:not(.roster-role,.peer-machine-tag){grid-column:1/-1;}',
     '.agent .cbody>.peer-machine-tag{grid-column:2;justify-self:end;max-width:100%;}',
     '.agent .peer-machine-tag>.peer-pinned-machine-name{min-width:0;overflow:hidden;text-overflow:ellipsis;}',
     '.agent .peer-machine-tag.tone-local{--peer-tone-color:var(--local-machine-color,var(--amber));}',
@@ -1435,7 +1435,10 @@
       setAttr(roleEl, 'title', displayRole);
       body.appendChild(roleEl);
     }
-    if(opts.groupByTeam)body.appendChild(createPinnedMachineBadge(doc, agent, true));
+    if(opts.groupByTeam){
+      body.appendChild(createPinnedMachineBadge(doc, agent, true));
+      setAttr(body, 'data-peer-machine-tag', '');
+    }
     if(presence.key === 'stalled'){
       var stallEl = el(doc, 'span', 'roster-stall', 'STALLED');
       setAttr(stallEl, 'title', presence.reason || presence.text || 'Stalled');
@@ -1898,10 +1901,20 @@
     return parts.join('||');
   }
 
+  function clearMachineTagLayout(body){
+    if(body?.hasAttribute?.('data-peer-machine-tag'))body.removeAttribute('data-peer-machine-tag');
+  }
+
+  function detachLocalBadge(badge){
+    if(!badge || typeof badge.remove !== 'function') return;
+    var body = badge.parentNode;
+    badge.remove();
+    clearMachineTagLayout(body);
+  }
+
   function removeLocalBadge(row){
     if(!row || typeof row.querySelector !== 'function') return;
-    var badge = row.querySelector('[' + LOCAL_BADGE_ATTR + '="1"]');
-    if(badge && typeof badge.remove === 'function') badge.remove();
+    detachLocalBadge(row.querySelector('[' + LOCAL_BADGE_ATTR + '="1"]'));
     if(row.removeAttribute) row.removeAttribute(COLLISION_ATTR);
   }
 
@@ -1909,7 +1922,7 @@
     if(!rosterEl || typeof rosterEl.querySelectorAll !== 'function') return;
     var badges = rosterEl.querySelectorAll('[' + LOCAL_BADGE_ATTR + '="1"]');
     for(var i = 0; i < badges.length; i++){
-      if(badges[i] && typeof badges[i].remove === 'function') badges[i].remove();
+      detachLocalBadge(badges[i]);
     }
     var rows = rosterEl.querySelectorAll('[' + COLLISION_ATTR + '="1"]');
     for(var r = 0; r < rows.length; r++){
@@ -2071,7 +2084,7 @@
       var anchor = row.querySelector(groupByTeam ? '.roster-role' : '.cname');
       if(!anchor) continue;
       var existing = row.querySelector('[' + LOCAL_BADGE_ATTR + '="1"]');
-      var wantGlyph = model.localMachine.emoji || (String(model.localMachine.glyph_id || '').toLowerCase() === 'emoji' ? model.localMachine.glyph : '') || '';
+      var wantGlyph = groupByTeam ? '' : model.localMachine.emoji || (String(model.localMachine.glyph_id || '').toLowerCase() === 'emoji' ? model.localMachine.glyph : '') || '';
       var wantColor = safeCssColor(model.localMachine.color);
       if(existing){
         if(existing.classList.contains('peer-machine-tag') === groupByTeam &&
@@ -2079,10 +2092,12 @@
            (existing.getAttribute('data-peer-local-glyph') || '') === wantGlyph &&
            (existing.getAttribute('data-peer-local-color') || '') === wantColor &&
            !isDemoOn()) continue;
-        existing.remove();
+        if(groupByTeam) existing.remove();
+        else detachLocalBadge(existing);
       }
       var badge = createLocalBadge(doc, model.localMachine, groupByTeam);
       anchor.after(badge);
+      if(groupByTeam)setAttr(badge.parentNode, 'data-peer-machine-tag', '');
     }
   }
 
