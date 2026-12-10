@@ -92,7 +92,7 @@ AGY_MODEL_FOOTER = re.compile(
     r'^(?:(?:\? for shortcuts|esc to cancel)\s{2,})?[^·\n]+\s+·\s+(?:low|medium|high|xhigh|max)$',
     re.I)
 AGY_SCROLL_MARKER = re.compile(
-    rf'(?:{SGR.pattern}|[ \t])*\x1b\[90m↑ [1-9]\d* more lines?(?:{SGR.pattern})*[ \t]*')
+    rf'(?:{SGR.pattern}|[ \t])*\x1b\[90m↑ ([1-9]\d*) more lines?(?:{SGR.pattern})*[ \t]*')
 AGY_PASTE = re.compile(r'\[Pasted\s+text\s+#[1-9]\d*\s+([1-9][0-9]{0,8})\s+chars\]')
 AGY_PLACEHOLDER = {
     'Auto mode: edits & safe commands auto-approved (shift+tab to cycle)',
@@ -209,6 +209,8 @@ class Frame:
     native_queue_ready: bool = False
     queued_prompt: str | None = None
     steer_wrap_rows: tuple[str, ...] = ()
+    # Rows of a scrolled Antigravity draft: those hidden above and those shown.
+    draft_rows: int | None = None
 
     @property
     def identity(self):
@@ -1182,11 +1184,15 @@ def _frame(fields, lines, pane, *, steer=False, pane_width=0, agy_completion=Fal
         body=[first,*plain[start+1:cursor+1]]
         scrolled = False
         more_below = False
-        if agy and not left and start < cursor and AGY_SCROLL_MARKER.fullmatch(lines[start].partition('>')[2]):
+        draft_rows = None
+        if agy and not left and start < cursor and (
+                marker := AGY_SCROLL_MARKER.fullmatch(lines[start].partition('>')[2])):
             # Antigravity draws the scroll indicator in place of the first row.
             body.pop(0)
             scrolled = True
             more_below = column < _row_width(plain[cursor])
+            # It counts the rows hidden above; the rest are shown down to the caret.
+            draft_rows = int(marker[1]) + len(body)
         if glyph in ('›', '»'):
             top_arrow = CODEX_SCROLL_ARROW.search(lines[start])
             last_arrow = CODEX_SCROLL_ARROW.search(lines[cursor])
@@ -1377,7 +1383,7 @@ def _frame(fields, lines, pane, *, steer=False, pane_width=0, agy_completion=Fal
                      bash_mode=bash_mode, command_menu=command_menu,
                      steer_editor=bool(steer_editor), steer_draft_visible=steer_draft_visible,
                      native_queue_ready=bool(native_queue_ready), queued_prompt=pending_prompt,
-                     steer_wrap_rows=steer_wrap_rows,
+                     steer_wrap_rows=steer_wrap_rows, draft_rows=draft_rows,
                      command_ends_at_cursor=column == command_end,
                      command_after_separator=command_end is not None and column == command_end + 1)
     return replace(unavailable, slash_view=slash_view)
@@ -1581,6 +1587,50 @@ def visible_cells(text):
     return sum(2 if east_asian_width(char) in ('F', 'W') else 1 for char in text if not char.isspace())
 
 
+def agy_draft_rows(text, width):
+    """Count the rows Antigravity wraps a draft to, or None if unknown.
+
+    Measured on Antigravity 1.5.28: a row holds `width` cells. When a
+    character would overflow, the row ends at its last space and the next
+    row starts after it; a row without a space breaks at the cell. A blank
+    line takes a row, and a tab is drawn as four spaces.
+    """
+    if width < 2 or '\r' in text or MULTILINE_CONTROLS.search(text):
+        return None
+    rows = 0
+    for line in text.replace('\t', '    ').split('\n'):
+        cells = [0 if category(char) in ('Mn', 'Me', 'Cf') else 2 if east_asian_width(char) in ('F', 'W') else 1
+                 for char in line]
+        start = 0
+        while True:
+            used, space, end = 0, None, start
+            while end < len(line) and used + cells[end] <= width:
+                used += cells[end]
+                if line[end] == ' ':
+                    space = end
+                end += 1
+            rows += 1
+            if end == len(line):
+                break
+            start = space + 1 if space is not None and space > start else max(end, start + 1)
+    return rows
+
+
+def _agy_scrolled_prompt(observed, shown, expected, text):
+    """Check a pasted prompt whose first rows Antigravity scrolled out.
+
+    The caller saw the editor empty before its paste, or recorded that paste
+    (see operator_paste_digest). The rows shown must end the text, and the
+    rows hidden above must be the rows the rest of the text wraps to.
+    """
+    if observed.draft_continues or observed.draft_rows is None or not observed.key_state:
+        return False
+    # The "> " prompt takes two cells and Antigravity leaves the last column.
+    width = int(observed.key_state.split(':')[8]) - 3
+    return (visible_cells(shown) >= 24 and expected.endswith(shown)
+            and observed.draft_rows == agy_draft_rows(text, width))
+
+
 def _matches_paste_summary(view, text):
     if view.draft_continues:
         return False
@@ -1622,7 +1672,8 @@ def ready(observed, text, *, operator=False):
     expected = ''.join(text.split())
     if observed.scrolled:
         if observed.hermes or observed.editor == 'agy':
-            return same_notice(observed, text)
+            return same_notice(observed, text) or (
+                operator and observed.editor == 'agy' and _agy_scrolled_prompt(observed, shown, expected, text))
         # Only the end of a tall draft is visible, so it must end the text.
         return not observed.draft_continues and len(shown)>=16 and expected.endswith(shown)
     if shown == expected:
@@ -1771,6 +1822,11 @@ def _notice_paste_digest(view, text):
         provider = '' if view.editor == 'codex' else f'{view.editor}\0'
         return hashlib.sha256(f'{provider}{view.process}\0{text}'.encode()).digest()
     return b''
+
+
+def operator_paste_digest(view, text):
+    """Name a cockpit paste in the pane lock without keeping its text."""
+    return hashlib.sha256(f'operator\0{view.editor}\0{view.process}\0{text}'.encode()).digest()
 
 
 def same_notice(view,text):
