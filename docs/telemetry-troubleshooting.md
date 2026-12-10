@@ -211,7 +211,7 @@ wsl --shutdown
 - Ubuntu の起動時に systemd user manager を起動し、ログアウト後も dashboard、Mail の timer と watcher を動かすには、WSL の中で `loginctl enable-linger "$USER"` を設定してから installer を実行します。
 - `.wslconfig` の `[general] instanceIdleTimeout=-1` は distro を、`[wsl2] vmIdleTimeout=-1` は distro の停止後も VM を動かし続けます。普段の接続経路で自動保持と切断後の稼働を確認できた場合に、これらの設定を外せます。`agentstack-doctor` の案内に従い、該当行を消して一度 `wsl --shutdown` を実行します。
 
-同じ PC で native Windows の helper（`scripts/windows/`）も動かしている場合、WSL2 の 8770 は Windows の localhost に転送されるので、Windows 側に同じ port の dashboard が残っているとブラウザはそちらに繋がり、WSL の agent が見えません。どちらかの port を変えるか、native 側を止めてから開きます。
+同じ PC で native Windows の helper（`scripts/windows/`）も動かしている場合、WSL2 の 8770 は Windows の localhost に転送されるので、Windows 側に同じ port の dashboard が残っているとブラウザーはそちらに繋がり、WSL の agent が見えません。どちらかの port を変えるか、native 側を止めてから開きます。
 
 ## macOS で `EPERM`
 
@@ -327,7 +327,7 @@ file /usr/local/bin/git         # Mach-O 64-bit executable x86_64
 
 Claude の子は、入力を受け付ける画面になってから task を渡します。それ以外の画面では、launcher は task を入れずに止まります。そのとき、理由と画面（空行を除いた最大 40 行）を stderr と `AGENTSTACK_RUNTIME_DIR/spawn_incidents.log` に残します。待っている間は、10 秒ごとに経過を stderr に出します。
 
-- **`one-time question about Claude in Chrome`**: Claude Code が「Claude in Chrome extension detected」と、ブラウザ操作の既定を利用者に尋ねています（拡張を入れた後の最初の起動などで出ます）。その答えは、今後のすべての Claude セッションの既定になる可能性があります。そのため、launcher はキーを押さずに子の端末を開いたまま終了（終了コード `0`）し、その場で利用者が答えられるようにします。子の pane で直接答えるか、通常の端末の `claude`・`/chrome` で決めてください。
+- **`one-time question about Claude in Chrome`**: Claude Code が「Claude in Chrome extension detected」と、ブラウザー操作の既定を利用者に尋ねています（拡張を入れた後の最初の起動などで出ます）。その答えは、今後のすべての Claude セッションの既定になる可能性があります。そのため、launcher はキーを押さずに子の端末を開いたまま終了（終了コード `0`）し、その場で利用者が答えられるようにします。子の pane で直接答えるか、通常の端末の `claude`・`/chrome` で決めてください。
 - **`one-time question (<heading>)`** は、「Claude in Chrome」の通知など、Claude Code が下部に Enter／Esc の案内がある起動画面を表示したときに出ます。通常の端末で `claude` を一度開いて応答し、子を起動し直してください。子が最初の指示にすでに返信している場合は、子の pane で応答できます。
 - **`choice screen ORRERY does not recognise`**: 未知の選択画面が 10 秒続きました。キーは送っていません。incidents.log の画面を確かめ、想定どおりの画面なら通常の `claude` で一度答えてから、もう一度起動してください。
 - **`Claude readiness timeout (60s)`**: 60 秒たっても入力を受け付ける画面になりませんでした。incidents.log の画面と、10 秒ごとの経過で、起動が遅いのか、画面を認識できていないのかを見分けてください。

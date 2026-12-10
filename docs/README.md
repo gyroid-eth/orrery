@@ -63,7 +63,7 @@
 | --- | --- | --- |
 | **更新・設定** | [更新する](install.md#5-更新する) · [設定と保存されるデータ](configuration.md) | 既存設定を引き継いだ更新、環境変数、保存先とプライバシー |
 | **Telemetry 設定・管理** | [Telemetry の設定](telemetry-configuration.md) · [Telemetry 単体を導入・更新・削除する](telemetry-install.md) · [ORRERY Mail の更新と復旧](agentstack-mail-update.md) · [ORRERY の指示を移行する](instruction-migration.md) | Telemetry 側の設定・保守・Mail 復旧・指示ブロック移行 |
-| **Windows・WSL2** | [WSL2 導入（推奨）](install.md#はじめて入れる人へブラウザで使うmac--windows-wsl2) · [WSL の鍵束に API キーを保存する](wsl-keyring.md) · [Windows UI の違い](usage.md#windowswsl2での違い) · [native Windows の開発用起動を試す](windows-local.md) | 標準の Ubuntu on WSL2 運用、Secret Service 鍵管理、ショートカット・画像の違い（`windows-local.md` は開発者向け実験ヘルパー。一般の Windows 利用者は WSL2 またはコミュニティ版 [orrery-windows](https://github.com/KMYsqHRK/orrery-windows) を参照） |
+| **Windows・WSL2** | [WSL2 導入（推奨）](install.md#はじめて入れる人へブラウザーで使うmac--windows-wsl2) · [WSL の鍵束に API キーを保存する](wsl-keyring.md) · [Windows UI の違い](usage.md#windowswsl2での違い) · [native Windows の開発用起動を試す](windows-local.md) | 標準の Ubuntu on WSL2 運用、Secret Service 鍵管理、ショートカット・画像の違い（`windows-local.md` は開発者向け実験ヘルパー。一般の Windows 利用者は WSL2 またはコミュニティ版 [orrery-windows](https://github.com/KMYsqHRK/orrery-windows) を参照） |
 | **困ったとき** | [トラブルシューティング](troubleshooting.md) · [Telemetry のトラブルを調べる](telemetry-troubleshooting.md) | 起動・接続・port・tmux・CDN・Mail まわりの切り分け |
 
 ---

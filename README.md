@@ -102,7 +102,7 @@ Mac・Windows・Linux のように[コンピューターをペアリング](http
 
 - **手元と同じ画面で操作**: 一覧・グラフでの状態確認、**`REMOTE`** タブでの Reader と生ターミナル（直接の入力・改行を含む送信・Split view での並列表示）、Select でのまとめ選択、Mail の差出人の名前からその pane を開くこと、一覧からの終了（Exit。相手のコンピューターが一回限りの許可を出してから止めます）まで、手元のエージェントと同じ画面で行えます。
 - **コンピューターをまたぐ自律連携（Peer Mail）**: ペアにしたコンピューターの相手は、エージェントが普段の **ORRERY Mail** ツール（`send_message` / `reply_message`）の宛先に `Name@machine` と書くだけでそのまま届き、相手の受信通知で自動起床します。通信は相互 TLS（証明書ピン留め）で保護され、相手が停止しているときはキューに溜めず即エラーを返します。
-- **[複数のコンピューターの負荷確認とブラウザー終了](docs/usage.md#機械の負荷)**: 画面上部の輪が、つないでいる全コンピューターの中で一番使われている資源（CPU・Memory・Disk / Temp）を 1 つ表示し、50% で黄・80% で赤になります。押すとコンピューターごとの CPU・GPU（取得できるとき）・Memory と Disk の空き（飽和していれば `Saturated`）に加えて、どのエージェントがどの headless / 自動操作ブラウザーを開いているか（エージェント名・種類・起動からの時間・メモリ）が一覧で分かります。閉じてよいブラウザーは閉じるボタンを 2 回押して閉じられ、別のコンピューターのブラウザーも同じ一覧から終了できます。
+- **[複数のコンピューターの負荷確認とブラウザー終了](docs/usage.md#コンピューターの負荷)**: 画面上部の輪が、つないでいる全コンピューターの中で一番使われている資源（CPU・Memory・Disk / Temp）を 1 つ表示し、50% で黄・80% で赤になります。押すとコンピューターごとの CPU・GPU（取得できるとき）・Memory と Disk の空き（飽和していれば `Saturated`）に加えて、どのエージェントがどの headless / 自動操作ブラウザーを開いているか（エージェント名・種類・起動からの時間・メモリ）が一覧で分かります。閉じてよいブラウザーは閉じるボタンを 2 回押して閉じられ、別のコンピューターのブラウザーも同じ一覧から終了できます。
 
 **たとえばこんな使い方:**
 - **余っている PC・Mac・Linux のコンピューターを常時稼働のエージェントサーバーに**: 推論はクラウドの最新モデル（Claude・Codex・Gemini・DeepSeek など）が行うため、余っているコンピューターは CLI と `tmux` が動けば十分で GPU は不要です（GPU のあるコンピューターに Local LLM を載せて手元のノート PC から呼び出す構成も組めます）。Tailscale などのプライベートネットワーク上で[コンピューターをペアリング](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md)すれば、手元の作業用のコンピューターを重くせずに多数のエージェントを 24 時間動かし、状態の確認・`REMOTE` タブでの Reader とターミナルの操作・指示の送信・Mail 連携を手元の画面から行えます。
@@ -112,7 +112,7 @@ Mac・Windows・Linux のように[コンピューターをペアリング](http
 
 ![負荷の輪を押して開いた複数コンピューターの一覧。各コンピューターの CPU・GPU・Memory・Disk と、エージェントが開いたブラウザーおよび閉じるボタンを表示](docs/images/guides/machine-resources-machines.png)
 
-詳しくは [コンピューターのペアリング・Peer Mail の仕様（Telemetry）](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md) · [機械の負荷を見る](docs/usage.md#機械の負荷)。
+詳しくは [コンピューターのペアリング・Peer Mail の仕様（Telemetry）](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md) · [コンピューターの負荷を見る](docs/usage.md#コンピューターの負荷)。
 
 </details>
 
@@ -163,7 +163,7 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれを使っていても�
 
 ![権限の変更を確認すると、同じノードに Restarting と表示され、再開すると役割名に戻る](docs/images/guides/mini-graph-restart.gif)
 
-詳しくは [画面操作とブラウザーの準備](docs/screen-and-browser-setup.md) · [Computer use](docs/computer-use.md) · [ブラウザーと computer use の詳細](docs/delegation.md#ブラウザと-computer-use-何が届くか人がやること) · [effort の途中変更](docs/usage.md#effort-を途中で変える) · [Mini Graph でエージェントの詳細と再起動を見る](docs/inspect-mini-graph.md)。
+詳しくは [画面操作とブラウザーの準備](docs/screen-and-browser-setup.md) · [Computer use](docs/computer-use.md) · [ブラウザーと computer use の詳細](docs/delegation.md#ブラウザーと-computer-use-何が届くか人がやること) · [effort の途中変更](docs/usage.md#effort-を途中で変える) · [Mini Graph でエージェントの詳細と再起動を見る](docs/inspect-mini-graph.md)。
 
 </details>
 
@@ -211,13 +211,14 @@ curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/ge
 1. **前提ツール**: Python 3.11 以上・`git`・`tmux`・`curl`（足りない場合は installer が入れ方を案内して安全に止まります）
 2. **計画を確認して `yes`**: 何をどこへ入れるかを確かめてから導入が進みます
 3. **ブラウザーで開く**: 最後に表示される URL（既定 `http://127.0.0.1:8791/cockpit.html`）を開くと、初回ガイド **[Your first flight](docs/first-flight.md)** がエージェント起動から Mail 確認まで順に案内します
+4. **おすすめ: 画面操作と専用ブラウザーを入れる**: [Cua Driver と ego lite](docs/screen-and-browser-setup.md) を入れると、エージェントがアプリの画面を見て操作でき、専用のブラウザーで Web の画面を確かめられます。手順は macOS と Windows（WSL2）向けです。入れなくても ORRERY はそのまま使え、Cua Driver と ego lite の機能が Off になるだけです
 
 > **いま使っている AI エージェントに導入を任せることもできます。**
 > Claude Code や Codex にそのまま手順を渡してセットアップを進める方法は [エージェントと導入を進める手順](docs/install-with-agent.md) にまとめています。
 >
 > **既存の project scope（古い方式）から instance scope へ切り替える方へ**: 通常の更新は既存の scope を維持します。切り替え手順（エージェントが文書だけで完了できる手順付き）は [project scope から instance scope へ切り替える](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.md) を参照してください。
 
-Claude Code と Codex はそれぞれの CLI にログイン済みであればそのまま利用できます。[Gemini](docs/antigravity.md)・[OpenCode Go・DeepSeek・Local LLM](docs/native-setup.md)、[スマホからの閲覧](docs/mobile.md)、[Obsidian 連携](docs/obsidian.md)などの準備は各ガイドまたは [導入ガイド](docs/install.md) を参照してください。エージェントに画面操作と専用ブラウザーを使わせるには、続けて [Cua Driver と ego lite を入れる](docs/screen-and-browser-setup.md) に進んでください。
+Claude Code と Codex はそれぞれの CLI にログイン済みであればそのまま利用できます。[Gemini](docs/antigravity.md)・[OpenCode Go・DeepSeek・Local LLM](docs/native-setup.md)、[スマホからの閲覧](docs/mobile.md)、[Obsidian 連携](docs/obsidian.md)などの準備は各ガイドまたは [導入ガイド](docs/install.md) を参照してください。
 
 ---
 
