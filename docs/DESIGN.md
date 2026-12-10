@@ -93,7 +93,7 @@ Claim / Follow の状態は、表示上の layout state ではなく tmux window
 
 scientist portrait は round medallion で表示し、軽い grayscale / sepia と vignette で palette に馴染ませます。画像がない場合は initials SVG を使います。
 
-通常、高解像度、pixel style の asset source を区別し、実 directory 名 `portraits_64`、`portraits`、`portraits_px` と一致させます。manifest 掲載済み source の作者、license、変換情報は manifest と [CREDITS.md](../CREDITS.md)を正本にします。未掲載の portrait は配布 UI に使いません。ただし `assets/portraits_px/` のドット絵 50枚は、作者 gyroid が ChatGPT（OpenAI の画像生成）で文章の指示だけから生成したものです。写真は入力に使っていません。repository と同じ条件（PolyForm Perimeter License 1.0.1）で配布します。
+通常、高解像度、pixel style の asset source を区別し、実 directory 名 `portraits_64`、`portraits`、`portraits_px` と一致させます。manifest 掲載済み source の作者、license、変換情報は manifest と [CREDITS.md](../CREDITS.md)を正本にします。未掲載の portrait は配布 UI に使いません。ただし `assets/portraits_px/` のドット絵 50枚は、作者 gyroid が ChatGPT（OpenAI の画像生成）で文章の指示だけから生成したものです。写真は入力に使っていません。repository と同じ条件（Apache License 2.0 with the Commons Clause License Condition v1.0）で配布します。
 
 portrait alias は provider tier や subscription を表しません。agent の能力・価格・契約を portrait 名から推測して表示しないでください。
 
