@@ -106,6 +106,44 @@ def test_partial_move_during_the_same_window_is_reported(cockpit):
     assert result['anchorRange'] <= 1, (before, result)
 
 
+def test_partial_move_after_old_wheel_survives_rescheduled_restore(cockpit):
+    js, wait, client = open_reader(cockpit)
+    wheel(js, client, 20, 800)
+    wheel(js, client, 3, -50)
+    # The preceding wheel is deliberately outside the old 300ms grace window.
+    # A new scroll after scheduling must still win, even without another wheel event.
+    js("new Promise(r=>setTimeout(r,500))")
+    before = state(js)
+    assert before['bottom'] > 45, before
+    # Stop 70px above the bottom after the restore has been scheduled. The
+    # old anchor is 188px above; restoring it would move the person 118px.
+    js("window.dispatchEvent(new Event('resize'));"
+       "readerScroll.scrollTop=readerScroll.scrollHeight-readerScroll.clientHeight-70;"
+       "window.dispatchEvent(new Event('resize'))")
+    result=js("""(async()=>{
+      const wait=ms=>new Promise(r=>setTimeout(r,ms));
+      const frames=[];let stop=false;
+      const anchor=reader.querySelector('[data-event-id=row-55]');
+      const rec=()=>({top:readerScroll.scrollTop,
+        bottom:+(readerScroll.scrollHeight-readerScroll.clientHeight-readerScroll.scrollTop).toFixed(2),
+        down:!reader.querySelector('.conversation-bottom').hidden,
+        anchor:anchor?+anchor.getBoundingClientRect().top.toFixed(2):0});
+      const loop=()=>{if(stop)return;frames.push(rec());requestAnimationFrame(loop)};requestAnimationFrame(loop);
+      for(let i=0;i<10;i++){await wait(3000);document.dispatchEvent(new Event('oc:agents'));}
+      stop=true;await wait(100);
+      const anchors=frames.map(f=>f.anchor);
+      return {frames:frames.length,maxBottom:Math.max(...frames.map(f=>f.bottom)),
+        minBottom:Math.min(...frames.map(f=>f.bottom)),
+        downFrames:frames.filter(f=>f.down).length,
+        anchorRange:+(Math.max(...anchors)-Math.min(...anchors)).toFixed(2)};
+    })()""")
+    print('PARTIAL', {'before': before, 'after': result})
+    assert result['maxBottom'] <= 71, (before, result)
+    assert result['minBottom'] >= 69, (before, result)
+    assert result['downFrames'] == result['frames'], (before, result)
+    assert result['anchorRange'] <= 1, (before, result)
+
+
 def test_old_wheel_does_not_suppress_a_later_reading_restore(cockpit):
     js, wait, client = open_reader(cockpit)
     wheel(js, client, 20, 800)
