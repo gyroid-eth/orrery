@@ -36,7 +36,7 @@
 | 届いた ORRERY Mail を開いてやり取りを追う | [届いた ORRERY Mail を読む](read-mail.md) |
 | Mini Graph で権限や Effort を切り替え、会話を保って再起動する | [Mini Graph で agent の詳細と再起動を見る](inspect-mini-graph.md) · [Effort を途中で変える](usage.md#effort-を途中で変える) |
 | 利用枠（5h / 7d）の残りとリセット時刻を見る | [利用枠の残りとリセット時刻を見る](check-usage.md) |
-| Telemetry の画面で状態・履歴・親子関係を調べる | [Telemetry で状態と履歴を見る](view-telemetry.md) · [agent の親子関係をたどる](trace-agent-family.md) · [Telemetry の画面で状態と履歴を調べる](dashboard.md) |
+| Telemetry の画面で状態・履歴・親子関係を調べる | [agent の親子関係をたどる](trace-agent-family.md) · [Telemetry の画面で状態と履歴を調べる](dashboard.md) |
 | 配色や文字サイズなど Cockpit の見た目を整える | [cockpit の見た目を調整する](adjust-cockpit.md) |
 | 画面全体の構成と詳しい操作リファレンスを見る | [Cockpit の画面一覧](cockpit-map.md) · [使い方](usage.md) · [Full tour](FULL_TOUR.md) |
 
