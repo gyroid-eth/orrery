@@ -394,7 +394,8 @@ def test_telemetry_redraws_never_unmount_kept_nodes(tmp_path, monkeypatch):
               animation.currentTime = duration + 4.25 * (duration / 100);
               const before = angle();
               const speed = document.getElementById('miniAppearance-workingRingSpeed');
-              speed.value = 130;
+              // The default is 48%; double it so one turn takes half as long.
+              speed.value = 96;
               speed.dispatchEvent(new Event('input', { bubbles: true }));
               const after = angle();
               const newDuration = animation.effect.getTiming().duration;
