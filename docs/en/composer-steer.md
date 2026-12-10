@@ -24,8 +24,8 @@ The bridge holds its write lock and the shared pane input lock through paste and
 
 | Editor | Host effect |
 | --- | --- |
-| Antigravity 1.5.21 / 1.5.22 in Queue | Paste and send one named `M-m` key. |
-| Antigravity 1.5.21 / 1.5.22 in Send Immediately | Paste and send `C-m`. |
+| Antigravity 1.5.21 / 1.5.22 / 1.5.27 in Queue | Paste and send one named `M-m` key. |
+| Antigravity 1.5.21 / 1.5.22 / 1.5.27 in Send Immediately | Paste and send `C-m`. |
 | Codex CLI 0.172.0 | Paste and send `C-m` from the active editor. Visible Plan, compacting, queue, and selection states are ineligible. |
 | dsh 0.2.1-rc.2 | Paste and send `C-m` from the active editor. |
 | Hermes 0.22.2 | Paste `/steer <text>` and send `C-m` from the active editor. |

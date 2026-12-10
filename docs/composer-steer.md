@@ -24,8 +24,8 @@ Telemetry relay では、Steer を利用する `prepare` のリクエストに m
 
 | エディタ | ホストの操作 |
 | --- | --- |
-| Antigravity 1.5.21 / 1.5.22 の Queue | 貼付し、名前付きキー `M-m` を1回送る。 |
-| Antigravity 1.5.21 / 1.5.22 の Send Immediately | 貼付し、`C-m` を送る。 |
+| Antigravity 1.5.21 / 1.5.22 / 1.5.27 の Queue | 貼付し、名前付きキー `M-m` を1回送る。 |
+| Antigravity 1.5.21 / 1.5.22 / 1.5.27 の Send Immediately | 貼付し、`C-m` を送る。 |
 | Codex CLI 0.172.0 | 稼働中のエディタに貼付し、`C-m` を送る。Plan、圧縮、キュー、選択画面を検知した場合は拒否する。 |
 | dsh 0.2.1-rc.2 | 稼働中のエディタに貼付し、`C-m` を送る。 |
 | Hermes 0.22.2 | 稼働中のエディタに `/steer <text>` を貼付し、`C-m` を送る。 |
