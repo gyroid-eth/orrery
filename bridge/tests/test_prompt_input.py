@@ -132,6 +132,24 @@ HERMES_REDRAW = {
     'lines': ['\x1b[38;5;230m❯ \x1b[3m\x1b[38;5;136mWhat changed in this repo recently?\x1b[0m', ''],
 }
 HERMES_NOTICE = next(case for case in NATIVE_PROMPTS['hermes']['cases'] if case['case'] == 'notice-short')
+
+
+def hermes_wrapped_placeholder(hint, rule_tail=31):
+    return {
+        'meta': ['3', '0', '2', '1', 'python3.14'],
+        'lines': [' ☤ fixture-model │ ctx -- │ ⏲ 0s', '─' * (110-rule_tail), '─' * rule_tail,
+                  '\x1b[38;5;230m❯ \x1b[3m\x1b[38;5;136m' + hint + '\x1b[0m'],
+    }
+
+
+HERMES_WRAPPED_PROMPT = hermes_wrapped_placeholder('Ask anything, or type / for commands…')
+HERMES_UNFRAMED_ECHO = {
+    'text': 'Fixture prompt',
+    'before': HERMES_WRAPPED_PROMPT,
+    'view': {'meta': ['1', '0', '16', '1', 'python3.14'], 'lines': ['Welcome to Hermes Agent!', '❯ Fixture prompt']},
+    'after': HERMES_WRAPPED_PROMPT,
+    'ready': True,
+}
 SUBMISSION_CASES = [
     *NATIVE_CASES, *SKILL_CASES,
     pytest.param('hermes', dict(HERMES_NOTICE, redraw=HERMES_REDRAW), id='hermes-after-width-change'),
@@ -387,6 +405,47 @@ def test_hermes_redraw_needs_another_capture_before_using_the_editor():
     assert not view.empty
 
 
+@pytest.mark.parametrize('hint,rule_tail', [
+    ('Ask anything, or type / for commands…', 31),
+    ('Set a reminder or schedule a recurring task', 5),
+])
+def test_hermes_placeholder_after_the_upper_rule_wraps(hint, rule_tail):
+    # A Cockpit attach can resize tmux before Hermes redraws the old rule.
+    view = native_frame(hermes_wrapped_placeholder(hint, rule_tail))
+    assert view.editor == 'hermes' and view.empty
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('typed,column', [
+    ('Ask anything, or type / for commands…', 2),
+    ('Ask\x1b[38;5;241m anything, or type / for commands…\x1b[39m', 5),
+])
+async def test_cockpit_refuses_hermes_draft_after_the_upper_rule_wraps(monkeypatch, tmp_path, typed, column):
+    bridge = control.TmuxControlBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux',
+                                                            history_dir=tmp_path))
+    bridge.master_fd = 100
+    monkeypatch.setattr(control, 'admit_command', lambda *args, **kwargs: None)
+    monkeypatch.setattr(submission, 'try_lock', lambda _: os.open(os.devnull, os.O_RDONLY))
+    snapshot = {
+        'meta': ['3', '0', str(column), '1', 'python3.14'],
+        'lines': [' ☤ fixture-model │ ctx -- │ ⏲ 0s', '─' * 79, '─' * 31,
+                  '\x1b[38;5;230m❯ \x1b[39m' + typed],
+    }
+    view = native_frame(snapshot)
+    assert view.editor == 'hermes' and not view.empty
+
+    async def write(data):
+        args = shlex.split(data.decode())
+        assert args[0] in ('display-message', 'capture-pane')
+        rows = [native_meta(snapshot)] if args[0] == 'display-message' else snapshot['lines']
+        composer_reply(bridge, args, rows)
+
+    monkeypatch.setattr(bridge, '_write_master', write)
+    diagnostics = {}
+    assert await bridge.submit_prompt('%1', 'Fixture prompt', diagnostics=diagnostics) == 'refused'
+    assert diagnostics['reason'] == 'editor-not-empty'
+
+
 @pytest.mark.parametrize('candidates,selected', [
     (['/exit'], '/exit'),
     (['/exit-other'], '/exit-other'),
@@ -541,7 +600,10 @@ def test_watcher_enters_only_the_verified_native_draft(monkeypatch, tmp_path, ha
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('harness,case', SUBMISSION_CASES)
+@pytest.mark.parametrize('harness,case', [
+    *SUBMISSION_CASES,
+    pytest.param('hermes', HERMES_UNFRAMED_ECHO, id='hermes-unframed-echo-after-resize'),
+])
 async def test_cockpit_enters_only_the_verified_native_draft(monkeypatch, tmp_path, harness, case):
     bridge = control.TmuxControlBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux',
                                                             history_dir=tmp_path))
