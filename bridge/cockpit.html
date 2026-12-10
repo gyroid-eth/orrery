@@ -1900,12 +1900,6 @@
     padding:8px 14px;border-bottom:1px solid var(--hair);
     background:var(--panel);color:var(--amber);font-size:12px;line-height:1.4;
   }
-  /* Suppress the right-rail Goo layer's floating drop-shadow while closed on
-     Warm Paper during multi-machine preview so no grey blur bleeds past the
-     header divider into the graph; normal Light mode keeps the default shadow. */
-  html[data-color-theme="light"][data-peer-preview="1"] #gooWrap:not(.is-open):not(:has(.goo-anchor.toasting)) .goo-layer{
-    filter:url(#goo-filter);
-  }
   /* ── Telemetry Mini view (frame panning & non-telemetry peer graph rules; shared graph CSS via /telemetry/static/network_graph.css) ── */
   .miniorrery.telemetry-physics{touch-action:none;user-select:none;cursor:grab}
   .miniorrery.telemetry-physics.is-panning{cursor:grabbing}
@@ -2069,14 +2063,6 @@
 <link rel="stylesheet" href="machine_resources.css">
 </head>
 <body>
-<!-- The goo filter: one SVG filter shared by every droplet. -->
-<svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <filter id="goo-filter" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB">
-    <feGaussianBlur id="gooBlur" in="SourceGraphic" stdDeviation="10" result="b"/>
-    <feColorMatrix in="b" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -10" result="g"/>
-    <feComposite in="SourceGraphic" in2="g" operator="atop"/>
-  </filter>
-</svg>
 <div class="app">
   <header class="cockpit-header">
     <div class="brand">
@@ -2283,7 +2269,6 @@
         <span class="tag" id="mailStuckTag" role="status" hidden></span>
         <div class="goo-wrap" id="gooWrap">
           <div class="goo" id="gooMenu">
-            <div class="goo-layer" id="gooLayer" aria-hidden="true"></div>
             <div class="goo-ui" id="gooUI" role="menu" aria-label="Graph and mail tools" aria-hidden="true" inert></div>
           </div>
           <button class="oc-btn oc-btn--standard goo-anchor" id="gooAnchor" type="button"
@@ -7381,7 +7366,7 @@ OrreryDemo.ready.then(connect);
 function tick(){const d=new Date();
   document.getElementById('clock').textContent=
     [d.getHours(),d.getMinutes(),d.getSeconds()].map(x=>String(x).padStart(2,'0')).join(':');}
-tick();setInterval(tick,1000);
+if(!soloSession){tick();setInterval(tick,1000);}
 
 /* ── usage pill (account windows; /telemetry/usage) ── */
 const USAGE_BALANCE_LOW=5;
@@ -10814,28 +10799,32 @@ function renderRoster(){
   currentAgents=agents;
   peerObservedAgents=liveRosterAgents;
   assignLineageHues(agents);
-  const displayed=agents.filter(visible);
-  const displayedNames=new Set(displayed.map(agent=>agent.name));
-  displayed.forEach(tileFor);
-  tiles.forEach((el,name)=>{if(!displayedNames.has(name)){hideAgentDetail(el,true);el.remove();tiles.delete(name);}});
-  for(const row of [...pendingSpawnRows.children]){
-    const name=row.dataset.spawnName;
-    row.hidden=tiles.has(name);
-    if(row.hasAttribute('data-spawn-ready')&&(row.hidden||liveRetiredNames.has(name)))row.remove();
+  if(!soloSession){
+    const displayed=agents.filter(visible);
+    const displayedNames=new Set(displayed.map(agent=>agent.name));
+    displayed.forEach(tileFor);
+    tiles.forEach((el,name)=>{if(!displayedNames.has(name)){hideAgentDetail(el,true);el.remove();tiles.delete(name);}});
+    for(const row of [...pendingSpawnRows.children]){
+      const name=row.dataset.spawnName;
+      row.hidden=tiles.has(name);
+      if(row.hasAttribute('data-spawn-ready')&&(row.hidden||liveRetiredNames.has(name)))row.remove();
+    }
+    reconcileBulkSelection(agents);
   }
-  reconcileBulkSelection(agents);
   noteActivity(liveRosterAgents);
-  renderCrewCounts(liveRosterAgents);
-  applyRosterFilter(false,positions);
+  if(!soloSession){
+    renderCrewCounts(liveRosterAgents);
+    applyRosterFilter(false,positions);
+  }
   paintSplitRoles(liveRosterAgents);
   refreshPaneHeadings();
-  if(positions){
+  if(!soloSession&&positions){
     for(const a of incoming){
       railArrive(tiles.get(a.name),arrivalPortraits.get(a.name),rosterEl);
     }
   }
   if(detailAnchor)showAgentDetail(detailAnchor);
-  if(rosterGrouping==='machine')paintPinnedBoundary();
+  if(!soloSession&&rosterGrouping==='machine')paintPinnedBoundary();
   // In machine grouping the final peer pass uses only live rows. Keep it if
   // Select or an in-flight action added rows to the first pass.
   const peerRosterCurrent=rosterGrouping==='team'||agents.length===liveRosterAgents.length;
@@ -12905,7 +12894,7 @@ syncPeerPreviewAttr();
 function syncPeerAgentsRoster(localList,{rosterCurrent=false}={}){
   syncPeerPreviewAttr();
   syncLocalMachineColorVars();
-  if(!rosterCurrent){
+  if(!soloSession&&!rosterCurrent){
     if(rosterGrouping==='team')reorderRoster(currentAgents);
     else if(peerAgentsRenderer){
       renderPeerRoster(Array.isArray(localList)?localList:currentAgents);

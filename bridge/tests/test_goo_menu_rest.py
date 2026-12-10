@@ -1,106 +1,64 @@
-"""The closed Goo menu rests completely still without a JS frame loop or breathing animation.
-
-When closed and settled, `goo_menu.js` stops asking for frames and keeps the
-closed pill static at scale 1. Opening, closing, a result toast or a pending
-action all wake the spring loop again.
-"""
-import time
+"""The menu uses bounded browser animations and respects reduced motion."""
 
 from test_cockpit_tour import tour_browser
-from test_goo_menu import click_bubble, open_goo, wait
 
 
-INSTRUMENT = """(()=>{
-  if(window.__gooFrameProbe)return true;
-  window.__gooFrameProbe=true;
-  window.__gooFrameCount=0;
-  const raf=window.requestAnimationFrame.bind(window);
-  window.requestAnimationFrame=cb=>raf(t=>{
-    if(cb&&cb.name==='frame')window.__gooFrameCount++;
-    cb(t);
-  });
-  return true;
-})()"""
-
-GOO_ANIMS = """(()=>[...document.getAnimations()]
-  .filter(a=>{const t=a.effect&&a.effect.target;
-    return t&&t.id&&(t.id==='gooLayer'||t.id==='gooAnchor');})
-  .map(a=>({target:a.effect.target.id,state:a.playState,
-    infinite:a.effect.getTiming().iterations===Infinity,
-    duration:a.effect.getTiming().duration})))()"""
-
-
-def resting(evaluate):
-    return evaluate("OrreryGoo.state().resting") is True
-
-
-def test_closed_menu_rests_and_stops_its_frame_loop(tour_browser):
+def test_open_and_close_only_start_finite_animations(tour_browser):
     _, evaluate = tour_browser
-    assert wait(evaluate, "OrreryGoo.state().resting===true", timeout=5)
-    evaluate(INSTRUMENT)
-    before = evaluate("window.__gooFrameCount")
-    time.sleep(.6)
-    assert resting(evaluate)
-    assert evaluate("window.__gooFrameCount") == before
-    anims = evaluate(GOO_ANIMS)
-    assert anims == []
-    # The goo filter is still applied; the closed pill was not substituted.
-    assert 'goo-filter' in evaluate(
-        "getComputedStyle(document.getElementById('gooLayer')).filter")
-    # The sleeping layer is static at scale 1.
-    assert evaluate("document.getElementById('gooLayer').style.transform") == ''
-    scale = evaluate("new DOMMatrix(getComputedStyle("
-                     "document.getElementById('gooAnchor')).transform).a")
-    assert abs(scale - 1) < 1e-6
+    result = evaluate("""(async()=>{
+      const ui=document.getElementById('gooUI');
+      const original=window.requestAnimationFrame;
+      let menuFrames=0;
+      window.requestAnimationFrame=function(callback){
+        if(new Error().stack.includes('goo_menu.js'))menuFrames++;
+        return original.call(this,callback);
+      };
+      const animations=()=>[...ui.querySelectorAll('.goo-bubble')]
+        .flatMap(button=>button.getAnimations().filter(animation=>
+          animation.effect?.getKeyframes().some(frame=>frame.transform)));
+      const settle=async motions=>await Promise.all(motions.map(animation=>animation.finished));
+      try{
+        OrreryGoo.open();
+        const opening=animations();
+        const timings=opening.map(a=>[a.effect.getTiming().delay,a.effect.getTiming().duration]);
+        await settle(opening);
+        const settledOpen=animations().length;
+        OrreryGoo.close();
+        const closing=animations();
+        const durations=closing.map(a=>a.effect.getTiming().duration);
+        await settle(closing);
+        return {timings,durations,settledOpen,settledClosed:animations().length,menuFrames};
+      }finally{
+        window.requestAnimationFrame=original;
+      }
+    })()""")
+    assert result['timings'] == [[index * 12, 132] for index in range(10)]
+    assert result['durations'] == [96] * 10
+    assert result['settledOpen'] == result['settledClosed'] == result['menuFrames'] == 0
 
 
-def test_open_wakes_the_loop_and_close_rests_again(tour_browser):
-    _, evaluate = tour_browser
-    assert wait(evaluate, "OrreryGoo.state().resting===true", timeout=5)
-    evaluate(INSTRUMENT)
-    evaluate("OrreryGoo.open()")
-    assert wait(evaluate, "window.__gooFrameCount>2", timeout=4)
-    assert evaluate("OrreryGoo.state().resting") is False
-    assert all(not a['infinite'] for a in evaluate(GOO_ANIMS))
-    evaluate("OrreryGoo.close()")
-    assert wait(evaluate, "OrreryGoo.state().resting===true", timeout=6)
-    settled = evaluate("window.__gooFrameCount")
-    time.sleep(.6)
-    assert evaluate("window.__gooFrameCount") == settled
-    assert evaluate(GOO_ANIMS) == []
-
-
-def test_reduced_motion_rests_without_a_breathing_animation(tour_browser):
+def test_reduced_motion_shows_the_buttons_without_animating(tour_browser):
     client, evaluate = tour_browser
     client.call('Emulation.setEmulatedMedia', features=[
         {'name': 'prefers-reduced-motion', 'value': 'reduce'}])
-    try:
-        assert wait(evaluate, "matchMedia('(prefers-reduced-motion: reduce)').matches===true",
-                    timeout=4)
-        assert wait(evaluate, "OrreryGoo.state().resting===true")
-        assert wait(evaluate, "(()=>[...document.getAnimations()].filter(a=>{"
-                             "const t=a.effect&&a.effect.target;return t&&t.id&&"
-                             "(t.id==='gooLayer'||t.id==='gooAnchor')}).length===0)()",
-                    timeout=6)
-        assert evaluate(GOO_ANIMS) == []
-        scale = evaluate("new DOMMatrix(getComputedStyle("
-                         "document.getElementById('gooAnchor')).transform).a")
-        assert abs(scale - 1) < 1e-6
-        evaluate(INSTRUMENT)
-        time.sleep(.4)
-        assert evaluate("window.__gooFrameCount") == 0
-    finally:
-        client.call('Emulation.setEmulatedMedia', features=[])
-
-
-def test_action_from_rest_runs_and_returns_to_rest(tour_browser):
-    """A chosen item schedules work on the JS clock; timers must keep it awake."""
-    _, evaluate = tour_browser
-    assert wait(evaluate, "OrreryGoo.state().resting===true", timeout=5)
-    open_goo(evaluate)
-    assert click_bubble(evaluate, 'Expand graph')
-    assert wait(evaluate, "document.getElementById('miniGraphViewport')"
-                         ".classList.contains('is-expanded')", timeout=6)
-    assert wait(evaluate, "document.getElementById('gooCount').textContent==='1'", timeout=6)
-    assert wait(evaluate, "OrreryGoo.state().resting===true", timeout=20)
-    assert evaluate("OrreryGoo.state().active") == 1
+    evaluate("document.querySelector('.flight-close')?.click()")
+    result = evaluate("""(()=>{
+      const wrap=document.getElementById('gooWrap');
+      const rail=document.getElementById('mailRail');
+      OrreryGoo.open();
+      return {buttons:wrap.querySelectorAll('.goo-bubble.is-present').length,
+        animations:wrap.getAnimations({subtree:true}).length,
+        opacity:getComputedStyle(wrap.querySelector('.goo-bubble')).opacity,
+        veil:getComputedStyle(rail,'::after').transitionDuration};
+    })()""")
+    assert result == {'buttons': 10, 'animations': 0, 'opacity': '1', 'veil': '0s'}
+    checked = evaluate("document.querySelector('[data-goo=order]').getAttribute('aria-checked')")
+    x, y = evaluate("""(()=>{
+      const r=document.querySelector('[data-goo=order]').getBoundingClientRect();
+      return [r.x+r.width/2,r.y+r.height/2];
+    })()""")
+    assert evaluate(f"document.elementFromPoint({x},{y}).closest('[data-goo]')?.dataset.goo") == 'order'
+    client.call('Input.dispatchMouseEvent', type='mousePressed', x=x, y=y, button='left', buttons=1, clickCount=1)
+    client.call('Input.dispatchMouseEvent', type='mouseReleased', x=x, y=y, button='left', buttons=0, clickCount=1)
+    assert evaluate("OrreryGoo.isOpen()") is False
+    assert evaluate("document.querySelector('[data-goo=order]').getAttribute('aria-checked')") != checked

@@ -12,6 +12,8 @@
 const OC=window.OC;
 const miniSvg=document.getElementById('orrery');
 if(!miniSvg||!OC)return;
+const paneWindow=document.documentElement.classList.contains('pane-window');
+const paneMailRail=paneWindow?document.getElementById('mailRail'):null;
 const miniViewport=document.getElementById('miniGraphViewport');
 const miniScroll=miniSvg.parentElement;
 const miniGraphDivider=document.getElementById('mailGraphDivider');
@@ -4607,6 +4609,7 @@ function drawSoloMachineCloud(slot,defs,layout,dimensions){
   slot.append(cloudLayer,labelLayer);
 }
 function renderMini({recenter=false}={}){
+  if(paneWindow&&!paneMailRail?.classList.contains('mail-phone-open')&&!planetarium?.contains(miniViewport))return;
   scheduleArrivalPositions(miniMotion);
   if(miniMode!=='orrery'){
     delete miniSvg.dataset.lineage;
@@ -6070,7 +6073,7 @@ window.addEventListener('orrery-color-theme-change',syncVisibleWorkingRings);
 window.addEventListener('orrery-color-theme-change',renderPlanetarium);
 reducedMotion?.addEventListener?.('change',syncVisibleWorkingRings);
 installMiniZoom();
-watchMiniExpanded();
+if(!paneWindow)watchMiniExpanded();
 installMiniAppearance();
 installMiniEdgeSubject();
 installMiniPan();
@@ -6082,14 +6085,21 @@ miniScroll.addEventListener('scroll',()=>{
   scheduleArrivalPositions(miniMotion);
   syncWorkingRingLayer();
 },{passive:true});
-new ResizeObserver(()=>{
-  closeExpandedIfHidden();
-  const width=miniViewport.clientWidth,height=miniViewport.clientHeight;
-  if(width&&height&&(width!==miniWidth||height!==miniHeight))renderMini();
-  scheduleArrivalPositions(miniMotion);
-  syncMailHistory();
-  if(miniAppearancePanel?.matches(':popover-open'))positionMiniAppearancePanel();
-}).observe(miniViewport);
+function watchMiniViewport(){
+  new ResizeObserver(()=>{
+    closeExpandedIfHidden();
+    const width=miniViewport.clientWidth,height=miniViewport.clientHeight;
+    if(width&&height&&(width!==miniWidth||height!==miniHeight))renderMini();
+    scheduleArrivalPositions(miniMotion);
+    syncMailHistory();
+    if(miniAppearancePanel?.matches(':popover-open'))positionMiniAppearancePanel();
+  }).observe(miniViewport);
+}
+if(paneWindow)document.addEventListener('oc:mail-phone-sheet',()=>{
+  watchMiniExpanded();
+  watchMiniViewport();
+},{once:true});
+else watchMiniViewport();
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden)stopTelemetrySim();
   else if(miniMode==='telemetry'&&telemetrySim.mounted&&telemetrySim.simCool>0.13)scheduleTelemetryTick();

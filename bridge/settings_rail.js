@@ -434,10 +434,19 @@ if(typeof module!=='undefined'&&module.exports)module.exports=API;
 root.OrrerySettingsRail=API;
 
 if(typeof root.document!=='undefined'){
-  if(root.document.readyState==='loading'){
-    root.document.addEventListener('DOMContentLoaded',function(){mount();},{once:true});
-  }else{
-    mount();
+  function start(){
+    var doc=root.document;
+    if(!doc.documentElement.classList.contains('pane-window')){mount();return;}
+    var popover=doc.getElementById('settingsPopover');
+    if(!popover)return;
+    function onOpen(event){
+      if(event.newState!=='open')return;
+      popover.removeEventListener('beforetoggle',onOpen);
+      mount();
+    }
+    popover.addEventListener('beforetoggle',onOpen);
   }
+  if(root.document.readyState==='loading')root.document.addEventListener('DOMContentLoaded',start,{once:true});
+  else start();
 }
 })(typeof window==='undefined'?globalThis:window);

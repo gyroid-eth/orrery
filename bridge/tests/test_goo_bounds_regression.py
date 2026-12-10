@@ -7,19 +7,19 @@ def test_reduced_motion_fan_is_within_mail_right_boundary(tour_browser):
     client, evaluate = tour_browser
     client.call('Emulation.setEmulatedMedia', features=[
         {'name': 'prefers-reduced-motion', 'value': 'reduce'}])
-    evaluate("document.getElementById('gooAnchor').click()")
-    assert wait(evaluate, "OrreryGoo.isOpen()")
+    assert wait(evaluate, "matchMedia('(prefers-reduced-motion: reduce)').matches")
     state = evaluate("""(()=>{
+        OrreryGoo.open();
         const pane=document.getElementById('mailRail').getBoundingClientRect();
-        const a=document.getElementById('gooAnchor').getBoundingClientRect();
-        const items=[...document.querySelectorAll('.goo-bubble:not([hidden])')].map(b=>{
-          const r=b.getBoundingClientRect();
-          return {label:b.getAttribute('aria-label'),left:r.left,right:r.right,top:r.top,bottom:r.bottom};
-        });
-        return {pane:{left:pane.left,right:pane.right,top:pane.top,bottom:pane.bottom},
-                anchor:{left:a.left,right:a.right},items};
+        const wrap=document.getElementById('gooWrap');
+        const bounds=[...wrap.querySelectorAll('.goo-bubble.is-present')]
+          .map(button=>button.getBoundingClientRect().right);
+        return {right:pane.right,bounds,animations:wrap.getAnimations({subtree:true}).length};
     })()""")
-    assert all(r['right']<=state['pane']['right']+1 for r in state['items']), state
+    assert state['animations'] == 0
+    assert len(state['bounds']) == 10
+    assert max(state['bounds']) <= state['right'] + 1, state
+
 
 @pytest.mark.parametrize("narrow", [False, True])
 def test_animated_fan_does_not_leave_mail_pane(tour_browser, narrow):
@@ -30,26 +30,29 @@ def test_animated_fan_does_not_leave_mail_pane(tour_browser, narrow):
         evaluate("document.querySelector('.grid').style.setProperty('--mail-track','260px');"
                  "window.dispatchEvent(new Event('resize'));true")
         assert wait(evaluate, "Math.abs(document.getElementById('mailRail').getBoundingClientRect().width-260)<2")
-    result = evaluate("""new Promise(resolve=>{
+    result = evaluate("""(async()=>{
         const pane=document.getElementById('mailRail');
-        const anchor=document.getElementById('gooAnchor');
-        const buttons=[...document.querySelectorAll('.goo-bubble:not([hidden])')];
+        OrreryGoo.open();
+        const buttons=[...document.querySelectorAll('.goo-bubble.is-present')];
+        const animations=buttons.flatMap(button=>button.getAnimations()
+          .filter(animation=>animation.effect?.getKeyframes().some(frame=>frame.transform)));
+        for(const animation of animations)animation.pause();
+        await Promise.all(animations.map(animation=>animation.ready));
         const violations=[];
-        anchor.click();
-        const start=performance.now();
-        function sample(now){
+        for(const fraction of [0,.25,.5,.75,1]){
+            for(const animation of animations){
+                const {delay,duration}=animation.effect.getTiming();
+                animation.currentTime=delay+duration*fraction;
+            }
             const p=pane.getBoundingClientRect();
-            for(const b of buttons){
-                const r=b.getBoundingClientRect();
-                if(parseFloat(getComputedStyle(b).opacity)>.3 &&
-                   (r.right>p.right+1 || r.left<p.left-1 || r.top<p.top-1 || r.bottom>p.bottom+1)){
-                    violations.push({label:b.getAttribute('aria-label'),right:r.right-p.right,
-                        left:p.left-r.left,top:p.top-r.top,bottom:r.bottom-p.bottom});
+            for(const button of buttons){
+                const r=button.getBoundingClientRect();
+                if(r.right>p.right+1||r.left<p.left-1||r.top<p.top-1||r.bottom>p.bottom+1){
+                    violations.push({id:button.dataset.goo,fraction,x:r.x,y:r.y});
                 }
             }
-            if(now-start<1500)requestAnimationFrame(sample);
-            else resolve(violations);
         }
-        requestAnimationFrame(sample);
-    })""")
-    assert not result, result[:12]
+        return {animated:animations.length,violations};
+    })()""")
+    assert result['animated'] == 10
+    assert result['violations'] == []
