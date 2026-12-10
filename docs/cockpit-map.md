@@ -14,6 +14,6 @@
 10. **Usage left**　[利用枠とリセット時刻を見る](check-usage.md)
 11. **Graph and mail tools（...）**　[Lineage で親子関係をたどる](trace-agent-family.md) · [Mini Graph の表示を調整する](adjust-cockpit.md) · [Mail を絞り込む](usage.md#orrery-mail) · [項目の一覧](usage.md#graph-and-mail-tools)
 12. **Select**　[agent をまとめて選ぶ](manage-agents.md)
-13. **Machine resources**　コンピューターで最も負荷の高いリソースを確認します。[機械の負荷](usage.md#機械の負荷)
+13. **Machine resources**　コンピューターで最も負荷の高いリソースを確認します。[コンピューターの負荷](usage.md#コンピューターの負荷)
 
 [English](en/cockpit-map.md) · [ドキュメント索引](README.md)
