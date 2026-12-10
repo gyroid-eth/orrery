@@ -35,7 +35,9 @@ agentstack-persistent run --profile /path/to/bot.json
 
 This explicit fresh profile dispatches to ordinary launch. It does not register an agent,
 prepare a context or install a service. Channels reuse interactive configuration source checks
-and Mail alias replacement, preserving Channels alongside bound Mail and regular reservation hooks.
+and Mail alias detection, while fresh always adds `orrery-mail` alongside any detected aliases
+when writing the replacement (legacy adds `orrery-mail` only when no alias is detected). This
+preserves Channels alongside bound Mail and regular reservation hooks.
 The existing fresh watcher delivers idle Mail to the same tmux input surface.
 
 Keep credential values out of the launch environment and profile. Use the existing Channels state
@@ -100,7 +102,7 @@ The foreground pane/job must give this run its own process group; surviving chil
 `telegram-ready` in `logs/telegram-status.json` means the poller is ready, not that Mail or replies succeeded.
 Treat 409, credential-unavailable, and allowlist-empty as failures. Never overlap old/new pollers for one token.
 
-Details for `credential-unavailable` are saved in `logs/telegram-credential-diagnostic.json` (0600) under the same Hermes HOME. Fixed reasons are `configuration-invalid` (settings read/shape), `reference-invalid` (reference shape), `unsupported-store`, `security-nonzero` (only an integer returncode is added), `security-timeout`, `security-unavailable`, `empty-or-invalid-value`, and Secret Service's `secret-service-timeout` / `secret-service-unavailable`. Settings, reference/token values, helper stdout/stderr and full environments are never recorded. This is the last failure: compare its `pid` and `updated_at` with the current status. Investigate the reported reason before changing HOME or Keychain settings.
+Details for `credential-unavailable` are saved in `logs/telegram-credential-diagnostic.json` (0600) under the same Hermes HOME. Fixed reasons are `configuration-invalid` (settings read/shape), `reference-invalid` (reference shape), `unsupported-store`, `security-nonzero` (only an integer returncode is added), `security-timeout`, `security-unavailable`, `empty-or-invalid-value`, and Secret Service's `secret-service-item-missing` (item absent) / `secret-service-timeout` / `secret-service-unavailable`. Settings, reference/token values, helper stdout/stderr and full environments are never recorded. This is the last failure: compare its `pid` and `updated_at` with the current status. Investigate the reported reason before changing HOME or Keychain settings.
 
 Known limits: the existing plugin's concurrent flush and partial long replies after a send failure are unchanged.
 A surviving child observed by the launcher prevents a confirmed end. The close snapshot also saves known descendants' PID/births, so a later group/session change cannot hide their survival. A child first created after that snapshot and then detached is not captured by this record alone.
