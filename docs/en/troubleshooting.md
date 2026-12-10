@@ -18,7 +18,7 @@ tmux list-sessions
 
 | Area | Common symptoms |
 | --- | --- |
-| **Startup, ports & connectivity** | [`ORRERY.app` stays on the offline page](#orreryapp-stays-on-the-offline-page) · [Backend does not start](#the-backend-does-not-start) · [`pyte` is not found](#pyte-is-not-found) · [Port `8791` is in use](#port-8791-is-in-use) · [Telemetry `:8770` is unreachable](#orrery-telemetry-8770-is-unreachable) |
+| **Startup, ports & connectivity** | [`ORRERY.app` stays on the offline page](#orreryapp-stays-on-the-offline-page) · [Backend does not start](#the-backend-does-not-start) · [Backend is still the old version after updating](#the-backend-is-still-the-old-version-after-updating) · [`pyte` is not found](#pyte-is-not-found) · [Port `8791` is in use](#port-8791-is-in-use) · [Telemetry `:8770` is unreachable](#orrery-telemetry-8770-is-unreachable) |
 | **Terminal, WebSocket & display** | [Roster visible, no terminal opens](#the-roster-is-visible-but-no-terminal-opens-at-all) · [Only one tile fails to open](#the-terminal-does-not-open-for-only-one-roster-tile) · [Wrap width changes](#the-terminal-wrap-width-changes) · [Terminal empty / xterm fails](#the-terminal-is-empty-or-xterm-does-not-load) · [WebSocket keeps disconnecting](#the-websocket-keeps-disconnecting) · [Split does not add tmux panes](#split-does-not-add-tmux-panes) |
 | **Input, history & external apps** | [Prompt is not sent](#the-prompt-is-not-sent) · [Ghostty does not open](#ghostty-does-not-open) · [History remains](#history-remains--does-not-disappear) |
 | **Permissions, browser & UI state** | [Computer use is grayed out](#computer-use-unavailable) · [My Browser cannot connect](#my-chrome-unavailable) · [Mail is not shown](#mail-is-not-shown) · [`?` / `!` not visible in NETWORK](#the----for-agents-that-need-you-are-not-visible-in-network) · [Animations missing](#cockpit-animations-are-missing) |
@@ -189,6 +189,37 @@ Updating ORRERY fixes these symptoms ([Update](install.md#5-update)).
 | After 30 seconds or more without touching the screen, the next action says `Terminal connection timed out` | A bug in aiohttp 3.14.2 and 3.14.3 | `bridge/requirements.txt` excludes these two versions. Updating refreshes packages in the existing venv |
 | When ORRERY is started from an agent terminal, no terminal opens or the list is empty | It inherited `TMUX` or `LC_ALL` from that terminal and looked at a tmux server that had exited | Startup removes these variables. The saved install location and tmux temp directory are still used |
 | After an update, a newly added Python package is not found | Changes in `bridge/requirements.txt` have not been installed into the existing venv | `scripts/update.sh` refreshes packages in the existing venv when `bridge/requirements.txt` has changed |
+
+## The backend is still the old version after updating
+
+Switching a checkout to a newer version does not stop a backend that is already running, so it can keep serving the old version. While that machine runs the old backend, sending to its agents from another machine's cockpit is refused with:
+
+```text
+Not sent to <name>@<machine> (Remote relay on <machine> refused: the remote terminal could not accept input)
+```
+
+The refusal comes from the destination machine's backend, which is still running the old version.
+
+Check:
+
+1. On that machine, compare `commit` in `/telemetry/health` with HEAD in the checkout.
+
+```bash
+curl -s http://127.0.0.1:8791/telemetry/health
+git -C <repo> rev-parse HEAD
+```
+
+2. `backend_lifecycle.py status` compares the same two values and reports `stale` (old), `current` (match), or `unverified` (the root or runtime does not match, so it cannot tell).
+
+```bash
+bridge/.venv/bin/python bridge/backend_lifecycle.py status 8791 '{"runtime_mode":"legacy"}'
+```
+
+The `runtime` argument is the same JSON as `runtime` in `/telemetry/health`. In fresh mode it also carries `mail_instance_id` and others; pass it as is.
+
+Fix: the ORRERY.app cockpit checks the version every 15 seconds (every 60 seconds while its window is hidden). When the running backend is old, it waits for cockpit operations (send, exit, permission restart, and so on) to finish, stops the backend, and starts the new one. An automatic attempt is made once per version; after it reports `spent`, automatic retries stop. On failure the cockpit shows `Backend is out of date · <reason>` with a **Restart backend** button; press it to retry manually. A cockpit opened in a browser has neither this check nor the button, so quit and reopen ORRERY.app, or stop the old backend and start it again from the new checkout (see [The backend does not start](#the-backend-does-not-start)).
+
+Record: when an automatic update attempt finishes, one line is appended to `~/.local/state/orrery/backend-updates.jsonl` (`$XDG_STATE_HOME/orrery/` when `XDG_STATE_HOME` is set). `old_sha`, `target_sha`, and `new_sha` show the version change, and `error` gives the failure reason.
 
 ## The roster is visible but no terminal opens at all
 
