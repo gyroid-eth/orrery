@@ -38,7 +38,7 @@ localStorage.setItem('oc-mini-appearance-v1','{"nodeSize":100,"nameSize":11,"sho
 """
 
 
-def open_machines(camera, url, graph_height=430, *, reader=True):
+def open_machines(camera, url, graph_height=430, *, reader=True, machine_count=3, remote_count=6):
     """Load Planetarium with the Studio, Workstation and Cluster demo agents."""
     prefs = MACHINE_PREFS.replace("'430'", str(graph_height))
     if not reader:
@@ -84,10 +84,10 @@ def open_machines(camera, url, graph_height=430, *, reader=True):
     """)
     camera.wait("typeof OrreryNetworkCore?.summarizeAgentCounts==='function'", timeout=15)
     camera.js("renderCrewCounts()")
-    camera.wait("window.OrreryPeerFixture?.visibleSnapshot?.()?.machines?.length===3")
+    camera.wait(f"window.OrreryPeerFixture?.visibleSnapshot?.()?.machines?.length==={machine_count}")
     camera.wait("document.querySelector('#roster [data-peer-remote=\"1\"]')")
     camera.wait("OC.miniView().mode==='telemetry' && "
-                "document.querySelectorAll('#orrery .peer-cloud-label').length===3")
+                f"document.querySelectorAll('#orrery .peer-cloud-label').length==={machine_count}")
     # The machine group may start folded; open it for the shared still.
     camera.js("""
       (() => {
@@ -98,9 +98,9 @@ def open_machines(camera, url, graph_height=430, *, reader=True):
         return true;
       })()
     """)
-    camera.wait("""
+    camera.wait(f"""
       [...document.querySelectorAll('#roster [data-peer-remote="1"]')]
-        .filter(row=>row.offsetParent).length===6
+        .filter(row=>row.offsetParent).length==={remote_count}
     """)
     # A peer Mail thread can be open in the right rail; close it so the Mini
     # Graph is visible in the still and in the clips.
@@ -1104,6 +1104,169 @@ def save_guide_parts(camera, destination, url, parts, *, machines=False):
 def save_permission_guide(camera, destination, url):
     open_guides(camera, url, machines=True)
     save_permission_switch(camera, Gallery(destination, GuideFrames(camera)))
+
+
+def _build_contact_sheet(tiles, output_path):
+    """Arrange 6 labeled preview frames in a 3x2 grid PNG."""
+    from PIL import ImageDraw
+    cols, rows = 3, 2
+    pad, label_h = 12, 26
+    tw, th = tiles[0][1].size
+    sheet = Image.new("RGB", (cols * tw + (cols + 1) * pad, rows * (th + label_h) + (rows + 1) * pad), "#181a1f")
+    draw = ImageDraw.Draw(sheet)
+    for idx, (label, img) in enumerate(tiles[: cols * rows]):
+        c, r = idx % cols, idx // cols
+        x = pad + c * (tw + pad)
+        y = pad + r * (th + label_h + pad)
+        draw.text((x + 4, y + 6), f"{idx + 1}. {label}", fill="#e6e8ee")
+        sheet.paste(img, (x, y + label_h))
+    Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(output_path)
+    print(f"Contact sheet: {output_path} ({sheet.width}x{sheet.height})", flush=True)
+
+
+def save_permission_any_harness(camera, gallery, contact_sheet=None):
+    dialog = ".agent-permission-confirm[open]"
+    viewport = (0, 0, *(pixels // camera.scale for pixels in camera.size))
+
+    def snap():
+        try:
+            return capture_sequence(camera, viewport, .45, "true", min_frames=1)[-1][0]
+        except RuntimeError:
+            return gallery.frame().resize(viewport[2:], Image.Resampling.LANCZOS)
+
+    # Wait until both Mac and Windows rows and the active terminal content render.
+    camera.wait("""
+      document.querySelector('#roster [data-agent=NimbleTuring]') &&
+      document.querySelector('#roster [data-peer-party-key="v1:inst-windows-02:201"]') &&
+      document.querySelector('#roster [data-peer-party-key="v1:inst-windows-02:202"]') &&
+      (document.querySelector('.xterm-rows')?.textContent?.trim().length || 0) > 20
+    """)
+
+    # Switch to team grouping so every row displays its machine name (Mac / Windows) directly.
+    camera.click("#rosterGrouping [data-roster-grouping]")
+    camera.wait("""
+      document.querySelector('#roster [data-agent=NimbleTuring] [data-peer-local-machine="Mac"]') &&
+      document.querySelector('#roster [data-peer-party-key="v1:inst-windows-02:201"]')
+    """)
+    # Keep the native confirmation dialog centered inside the cropped frame (no clipping/duplication).
+    camera.js("""
+      (() => {
+        const s = document.createElement('style');
+        s.textContent = '.agent-permission-confirm{margin:auto auto auto 264px !important}';
+        document.head.append(s);
+        return true;
+      })()
+    """)
+
+    roster_box = crop_rect(camera, ".col.roster", padding=0)
+
+    def hover_row(selector, expected_harness):
+        move_pointer(camera, "#newAgentBtn")
+        move_pointer(camera, selector)
+        camera.wait(f"!agentDetail.hidden && agentDetail.textContent.includes({expected_harness!r}) && agentDetail.querySelector('[data-browser=ego]')")
+
+    # Measure crop box that cleanly includes roster (Mac + Windows tags), floating #agentDetail,
+    # and the native confirmation dialog.
+    hover_row("#roster [data-agent=NimbleTuring]", "Antigravity")
+    card_box = crop_rect(camera, "#agentDetail", padding=12)
+    crop_w = min(viewport[2], max(card_box[2] + 36, 700))
+    crop_h = min(viewport[3], max(roster_box[3], card_box[3] + 72, 540))
+    frame_box = (0, roster_box[1], crop_w, crop_h)
+
+    def crop_view(img):
+        return img.crop(frame_box)
+
+    frames = []
+    sheet_tiles = []
+
+    steps = [
+        # (row selector, display name, harness label, is_remote, button selector, expected active text, label prefix)
+        ("#roster [data-agent=NimbleTuring]", "NimbleTuring", "Antigravity", False,
+         "[data-computer=control]", "Control", "Mac · Antigravity"),
+        ("#roster [data-peer-party-key=\"v1:inst-windows-02:201\"]", "Vega", "Hermes", True,
+         "[data-browser=ego]", "ego lite", "Windows · Hermes"),
+        ("#roster [data-peer-party-key=\"v1:inst-windows-02:202\"]", "Orion", "Codex CLI", True,
+         "[data-browser=personal]", "My Browser", "Windows · Codex CLI"),
+    ]
+
+    for idx, (row_sel, name, harness, is_remote, btn_sel, target_label, prefix) in enumerate(steps):
+        hover_row(row_sel, harness)
+        before_img = crop_view(snap())
+        frames.append((before_img, 1000 if idx == 0 else 800))
+
+        # Click permission button -> native confirmation dialog opens naturally inside frame_box.
+        move_pointer(camera, "#agentDetail " + btn_sel, click=True)
+        camera.wait(f"document.querySelector('{dialog}') && permissionApply.textContent==='Restart'")
+        dlg_img = crop_view(snap())
+        frames.append((dlg_img, 950))
+        if idx in (0, 1):
+            sheet_tiles.append((f"{prefix} -> {target_label} (Confirm)", dlg_img))
+
+        # Confirm Restart and capture live restarting transition.
+        duration = 1.25 if not is_remote else 1.05
+        moving = capture_sequence(camera, viewport, duration, "setTimeout(() => permissionApply.click(), 120); true", frame_step=.09)
+        for image, hold in moving[1:]:
+            frames.append((crop_view(image), hold))
+
+        if not is_remote:
+            camera.wait(f"!pendingAgentAction({name!r})")
+            camera.js("pollAgents()")
+        else:
+            camera.wait("!permissionChangeBusy")
+            camera.js("pollPeerSnapshot()")
+
+        hover_row(row_sel, harness)
+        camera.wait(f"agentDetail.querySelector('{btn_sel}[aria-pressed=true]')")
+        after_img = crop_view(snap())
+        frames.append((after_img, 1050))
+        sheet_tiles.append((f"{prefix} ({target_label} active)", after_img))
+
+    # Step 4: Live reasoning effort change on Windows · Codex CLI (medium -> xhigh, no restart).
+    camera.wait("agentDetail.querySelector('.effort-range')")
+    for step_val, hold_ms, commit in (("2", 420, False), ("3", 1350, True)):
+        camera.js(f"""
+          (() => {{
+            const range = agentDetail.querySelector('.effort-range');
+            range.value = {step_val!r};
+            range.dispatchEvent(new Event('input', {{bubbles: true}}));
+            if ({str(commit).lower()}) range.dispatchEvent(new Event('change', {{bubbles: true}}));
+            return true;
+          }})()
+        """)
+        if commit:
+            camera.wait("agentDetail.querySelector('.effort-value')?.textContent?.trim()==='xhigh'")
+            camera.wait("!effortBusy.has('Orion')")
+        effort_img = crop_view(snap())
+        frames.append((effort_img, hold_ms))
+    sheet_tiles.append(("Windows · Codex CLI (Live effort: xhigh)", effort_img))
+
+    file = GUIDES / "permission-switch-any-harness.gif"
+    gallery.gif(file, frames, colors=128, optimize=True)
+    output = gallery.root / file
+    if shutil.which("gifsicle"):
+        packed = output.with_suffix(".optimized.gif")
+        subprocess.run(["gifsicle", "-O3", str(output), "-o", str(packed)], check=True)
+        if packed.stat().st_size < output.stat().st_size:
+            packed.replace(output)
+        else:
+            packed.unlink()
+    total_ms = sum(h for _, h in frames)
+    with Image.open(output) as result:
+        count = result.n_frames
+    print(f"Any-harness permission GIF: {count} frames, {total_ms / 1000:.2f}s, {output.stat().st_size} bytes", flush=True)
+    if output.stat().st_size > 1_500_000:
+        raise RuntimeError(f"Any-harness permission GIF too large: {output.stat().st_size} bytes")
+    if contact_sheet is not None:
+        _build_contact_sheet(sheet_tiles, contact_sheet)
+
+
+def save_permission_any_harness_guide(camera, destination, url, contact_sheet=None):
+    open_machines(camera, url, graph_height=260, reader=False, machine_count=2, remote_count=2)
+    camera.js("document.querySelector('.grid').style.setProperty('--mail-width','300px')")
+    camera.wait("document.querySelector('#roster [data-agent=AmberCurie]')")
+    camera.click("#roster [data-agent=AmberCurie]")
+    save_permission_any_harness(camera, Gallery(destination, GuideFrames(camera)), contact_sheet=contact_sheet)
 
 
 def save_guides(camera, destination, url):

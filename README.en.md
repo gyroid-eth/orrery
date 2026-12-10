@@ -50,7 +50,8 @@ Let **Claude Code** lead design and synthesis, **Codex** implement and test, **G
 
 - **Parents delegate across providers and wake when children report back**: A parent agent can launch children on other providers; when a child finishes, it sends **ORRERY Mail**, waking the parent automatically to review and assign the next step—so work keeps moving without constant supervision.
 - **Broadcast to multiple agents at once**: Mention recipients with `@` or pick them from the roster to deliver one instruction across providers and machines (see section 5 below).
-- **Route work by live quota and balance ([Usage left](docs/en/check-usage.md))**: See Claude and Codex 5-hour / 7-day allowances and reset timers alongside OpenCode Go and DeepSeek balances right in the top bar—so when one provider runs low, you can hand the next task to another on the spot (the ring beside it tracks connected computers’ load and lets you close agent browsers—see section 6 below).
+- **Route work by live quota and balance ([Usage left](docs/en/check-usage.md))**: See Claude and Codex 5-hour / 7-day allowances and reset timers alongside OpenCode Go and DeepSeek balances right in the top bar—so when one provider runs low, you can hand the next task to another on the spot (the ring beside it tracks connected computers’ load and lets you close agent browsers—see section 2 below).
+- **[File reservations](docs/en/file-reservations.md)**: Prevent parallel agents from colliding on the same file edits (managed via `protected-roots.json` and Settings → Protected folders in **instance scope**).
 
 **Examples in practice:**
 - **Pair a local LLM with cloud models for sensitive data**: Let a **local LLM** read, summarize, or redact private documents locally, then pass only the sanitized requirements over ORRERY Mail to **Claude Code** or **Codex** for design and implementation.
@@ -65,7 +66,7 @@ Let **Claude Code** lead design and synthesis, **Codex** implement and test, **G
 
 </details>
 
-Learn more: [Send one instruction to several agents](docs/en/manage-agents.md#send-to-several-agents) · [Delegate work to agents](docs/en/delegation.md) · [See remaining quota and reset times](docs/en/check-usage.md).
+Learn more: [Send one instruction to several agents](docs/en/manage-agents.md#send-to-several-agents) · [Delegate work to agents](docs/en/delegation.md) · [See remaining quota and reset times](docs/en/check-usage.md) · [File reservations](docs/en/file-reservations.md).
 
 ---
 
@@ -77,6 +78,7 @@ Once you [pair your machines](https://github.com/gyroid-eth/orrery-telemetry/blo
 - **Open any remote agent in a `REMOTE` tab**: Selecting an agent on another machine opens a **`REMOTE`** tab with its chat UI (**Reader**) and composer—and you can place local and remote agents side by side in Split view.
 - **Send instructions directly from the screen**: Send single- or multi-line messages straight to an agent on a paired machine without switching windows.
 - **Autonomous cross-machine collaboration (cross-machine Mail / Peer Mail)**: On paired machines, any agent can address an agent on another machine as `Name@machine` using the normal **ORRERY Mail** tools (`send_message` / `reply_message`). Delivery runs over pinned mutual TLS and wakes the recipient through the normal notification signal; if a peer is unreachable, the call returns an immediate error rather than queuing silently.
+- **[Live machine load & browser cleanup across computers](docs/en/usage.md#machine-load)**: The ring in the top bar highlights the single most-used resource (CPU, Memory, or Disk/Temp) across all connected computers, turning amber at 50% and red at 80%. Click it to view each computer’s CPU, GPU (when available), and free Memory and Disk—with `Saturated` flagged when a machine is under pressure—plus a list tying each headless or automation browser to the agent that opened it (agent name, kind, age, and memory). Closeable browsers take two clicks on the close button to shut down, including browsers running on other paired computers.
 
 **Examples in practice:**
 - **Turn a spare Mac, Windows PC, or Linux box into an always-on agent server**: Because cloud models (Claude, Codex, Gemini, DeepSeek, etc.) do the heavy inference, a spare machine only needs the CLIs and `tmux`—no GPU required (or pair a GPU machine running local LLMs with your daily laptop). [Pair it](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.en.md) over a private network such as Tailscale to run agents 24/7 without bogging down your daily laptop, while monitoring status, using `REMOTE` Reader and terminal tabs, sending instructions, and exchanging Mail from your desk screen.
@@ -93,7 +95,9 @@ Once you [pair your machines](https://github.com/gyroid-eth/orrery-telemetry/blo
 
 </details>
 
-Learn more: [Machine pairing & Peer Mail reference (Telemetry)](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.en.md).
+![Machine load popover across multiple computers showing CPU, GPU, Memory, and Disk alongside agent-opened browsers and close buttons](docs/images/guides/machine-resources-machines.png)
+
+Learn more: [Machine pairing & Peer Mail reference (Telemetry)](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.en.md) · [Machine load](docs/en/usage.md#machine-load).
 
 ---
 
@@ -160,25 +164,33 @@ Learn more: [Send one instruction to several agents](docs/en/manage-agents.md#se
 
 ---
 
-### 6. Adjust and recover in place—without starting over
+### 6. Switch Computer use, Browser access, and reasoning effort mid-conversation—on any harness, Mac or Windows
 
-When an agent needs different permissions, a course correction, or a fresh restart, you can act without throwing away the session:
+Whether an agent runs on Claude Code, Codex, dsh, Hermes, or Antigravity—on macOS or Windows—you can adjust screen access, browser mode, and reasoning effort mid-conversation from the same controls. Start lean with permissions off, then dial up access or reasoning depth only for the steps that need it.
 
-- **Switch [Computer use](docs/en/computer-use.md) and [Browser access](docs/en/delegation.md#browser-and-computer-use-what-is-reachable-and-what-a-person-does) mid-conversation**: Start read-only while exploring, then grant screen access (**Off** / **View** / **Control**) or a browser (**Off**, **Temporary Chrome**, **My Browser**—your Chrome, Brave, or Edge chosen in Settings—or **ego lite**) only when needed. ORRERY restarts the agent cleanly and keeps conversation history on harnesses that support resume.
-- **[Adjust reasoning effort on the fly](docs/en/usage.md#change-reasoning-effort-while-running)**: Dial reasoning effort up for a hard step or down for quick checks without stopping or restarting the running agent (supported on Claude Code, Codex, Gemini [Antigravity], and eligible `dsh` and `Hermes` models on both desktop and phone).
-- **[Mid-turn Steer](docs/en/steer.md)**: Redirect a working agent without waiting for its current turn to finish (Desktop & Mobile).
-- **[File reservations](docs/en/file-reservations.md)**: Prevent parallel agents from colliding on the same file edits (managed via `protected-roots.json` and Settings → Protected folders in **instance scope**).
-- **[Live machine load & browser cleanup across computers](docs/en/usage.md#machine-load)**: The ring in the top bar highlights the single most-used resource (CPU, Memory, or Disk/Temp) across all connected computers, turning amber at 50% and red at 80%. Click it to view each computer’s CPU, GPU (when available), and free Memory and Disk—with `Saturated` flagged when a machine is under pressure—plus a list tying each headless or automation browser to the agent that opened it (agent name, kind, age, and memory). Closeable browsers take two clicks on the close button to shut down, including browsers running on other paired computers.
+- **Switch Computer use and Browser across all five harnesses (automatic restart keeps your context)**: Change **Computer use** (`Off` / `View` / `Control`) and **Browser** access from the agent details on Claude Code, Codex, dsh, Hermes, and Antigravity. ORRERY restarts the agent automatically and resumes the same verified conversation (excluding persistent bots, Codex App, and switching Claude Code to ego lite on WSL resume).
+- **[Adjust reasoning effort on the fly](docs/en/usage.md#change-reasoning-effort-while-running) (live, no restart)**: Dial reasoning effort up for a hard step or down for quick checks **without stopping or restarting** the running agent (supported on Claude Code, Codex, Antigravity, and eligible `dsh` and `Hermes` models on both desktop and phone).
+- **Three browser modes for the job**: Pick **Temporary Chrome** (isolated profile that does not carry over cookies), **My Browser** (Google Chrome, Brave, or Microsoft Edge on macOS; Google Chrome on Windows), or **ego lite** (an agent-dedicated browser).
+- **Same controls on Mac and Windows**: On Windows, ORRERY and agents run inside WSL2 while Cua Driver, ego lite, and Chrome for My Browser live on Windows (Temporary Chrome runs inside WSL2). See [Screen and browser setup](docs/en/screen-and-browser-setup.md) to get set up.
+- **Least privilege by default**: Let agents inspect code and plan with permissions `Off`, then enable `View` / `Control` or a browser only when needed and turn it back off afterward.
 
-![Change computer and browser controls in the agent details, see the restart indicator, and return to work](docs/images/guides/permission-switch.gif)
+![Switching Computer use to Control on Antigravity (Mac), enabling ego lite on Hermes (Windows), and switching to My Browser plus live reasoning effort (medium to xhigh) on Codex CLI (Windows)](docs/images/guides/permission-switch-any-harness.gif)
 
-![Machine load popover across multiple computers showing CPU, GPU, Memory, and Disk alongside agent-opened browsers and close buttons](docs/images/guides/machine-resources-machines.png)
-
-Learn more: [See agent details and restarts in the Mini Graph](docs/en/inspect-mini-graph.md) · [Machine load](docs/en/usage.md#machine-load).
+Learn more: [Screen and browser setup](docs/en/screen-and-browser-setup.md) · [Computer use](docs/en/computer-use.md) · [Browser and computer use details](docs/en/delegation.md#browser-and-computer-use-what-is-reachable-and-what-a-person-does) · [Change reasoning effort while running](docs/en/usage.md#change-reasoning-effort-while-running) · [See agent details and restarts in the Mini Graph](docs/en/inspect-mini-graph.md).
 
 ---
 
-### 7. Steer your team from your phone or tablet
+### 7. Redirect a working agent mid-turn without waiting (Steer)
+
+Instead of waiting for a long turn to finish—or interrupting and starting over—you can send a quick course correction while the agent is still working.
+
+- **[Mid-turn Steer](docs/en/steer.md)**: Send a single-line redirect from desktop or phone while an agent is mid-turn, handled on a dedicated path separate from approvals, questions, and interrupts.
+
+Learn more: [Steer a working agent mid-turn](docs/en/steer.md).
+
+---
+
+### 8. Steer your team from your phone or tablet
 
 <table>
   <tr>
