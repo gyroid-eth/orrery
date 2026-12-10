@@ -2,14 +2,17 @@
   'use strict';
   function paint(element,{name='',model='',harness='',renderAvatar=null,configureAgentButton=null}={}){
     const recorded=typeof model==='string'?model:'';
-    element.classList.toggle('conversation-speaker',Boolean(name));element.dataset.harness=harness;
+    element.classList.toggle('conversation-speaker',Boolean(name));
+    if(element.dataset.harness!==harness)element.dataset.harness=harness;
     if(!name){
       element.removeAttribute('role');element.title=element.ariaLabel=harness;
       if(element.childElementCount||element.textContent!==harness)element.textContent=harness;
       return;
     }
-    element.setAttribute('role','group');
-    element.title=element.ariaLabel=name+(harness?' ('+harness+')':'');
+    if(element.getAttribute('role')!=='group')element.setAttribute('role','group');
+    const label=name+(harness?' ('+harness+')':'');
+    if(element.ariaLabel!==label)element.ariaLabel=label;
+    if(element.title!==label)element.title=label;
     let content=element.querySelector('button');
     if(!content&&configureAgentButton){
       content=document.createElement('button');element.appendChild(content);

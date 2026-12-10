@@ -16,7 +16,7 @@ const pairRemoteRequests=new Map();
 const peerAvatars=new Map();
 const motion=matchMedia('(prefers-reduced-motion: reduce)');
 let activeFilter='',activePair=null,activePairParties=null,waitingOnly=false,filterRequest=0,clearedAgent='';
-let attentionOnly=false,activePeerParty=null,lastPeerSignature='',lastPeerLocalMachine='';
+let attentionOnly=false,activePeerParty=null,lastPeerSignature='',lastPeerLocalMachine='',lastPeerData=null;
 const confirmingPeers=new Set();
 const peerActionNotices=new Map();
 const peerMessages=new Map();
@@ -1050,10 +1050,11 @@ function configureRemoteMailButton(button,name,party){
   const info=peerPartyLabel(party);
   const base=(info&&info.ariaLabel)||name;
   const clickable=Boolean(party&&peerEnabled()&&OC.peer&&typeof OC.peer.openMailForParty==='function');
-  button.disabled=!clickable;
+  if(button.disabled===clickable)button.disabled=!clickable;
   const label=clickable?base+'. Open Mail':base;
-  button.setAttribute('aria-label',label);
-  button.title=[label,button.dataset.delivery].filter(Boolean).join(' · ');
+  if(button.getAttribute('aria-label')!==label)button.setAttribute('aria-label',label);
+  const title=[label,button.dataset.delivery].filter(Boolean).join(' · ');
+  if(button.title!==title)button.title=title;
   button.onclick=clickable?event=>{
     event.stopPropagation();
     OC.peer.openMailForParty(party);
@@ -1063,14 +1064,15 @@ function configureRemotePeerButton(button,name,party){
   // The roster and the map open a peer's pane; Mail's name does the same and
   // falls back to filtering Mail only when no remote pane can open.
   if(party&&OC.peer&&typeof OC.peer.openRemoteAgentTab==='function'){
-    button.classList.remove('mail-peer-remote');
+    button.classList.toggle('mail-peer-remote',false);
     OC.configureReaderAgentButton(button,name,{remoteAgent:party,fallbackParty:party});
     if(button._remoteAgentClickBound){
       const info=peerPartyLabel(party);
       const base=(info&&info.ariaLabel)||name;
       const label=base+'. Open pane';
-      button.setAttribute('aria-label',label);
-      button.title=[label,button.dataset.delivery].filter(Boolean).join(' · ');
+      if(button.getAttribute('aria-label')!==label)button.setAttribute('aria-label',label);
+      const title=[label,button.dataset.delivery].filter(Boolean).join(' · ');
+      if(button.title!==title)button.title=title;
       return;
     }
   }
@@ -1095,8 +1097,9 @@ function configurePeerIdentity(button,name){
     if(!info||!info.machineName)return;
     const action=button.disabled?'':'. Open the reader';
     const label=info.ariaLabel+action;
-    button.setAttribute('aria-label',label);
-    button.title=[label,button.dataset.delivery].filter(Boolean).join(' · ');
+    if(button.getAttribute('aria-label')!==label)button.setAttribute('aria-label',label);
+    const title=[label,button.dataset.delivery].filter(Boolean).join(' · ');
+    if(button.title!==title)button.title=title;
     return;
   }
   if(button.classList.contains('mail-peer-remote')||button.dataset.peerRemote==='1'){
@@ -1124,16 +1127,20 @@ function paintPeerMarkup(host,markup){
   return true;
 }
 function refreshPeerAvatars(){
+  if(!peerAvatars.size)return;
+  const changed=new Set();
   for(const [name,previous] of peerAvatars){
     const signature=previous?.dataset.readerIdentity;
     const avatar=OC.renderPeerAvatar(name,previous);
     peerAvatars.set(name,avatar);
-    const selector='[data-mail-peer="'+CSS.escape(name)+'"]';
-    for(const host of [mailEl,selectedGraph]){
-      for(const slot of host.querySelectorAll(selector)){
-        configurePeerIdentity(slot.parentElement,name);
-        if(avatar!==previous||avatar?.dataset.readerIdentity!==signature)mountPortrait(slot,avatar,name);
-      }
+    if(avatar!==previous||avatar?.dataset.readerIdentity!==signature)changed.add(name);
+  }
+  for(const host of [mailEl,selectedGraph]){
+    for(const slot of host.querySelectorAll('[data-mail-peer]')){
+      const name=slot.dataset.mailPeer;
+      if(!peerAvatars.has(name))continue;
+      configurePeerIdentity(slot.parentElement,name);
+      if(changed.has(name))mountPortrait(slot,peerAvatars.get(name),name);
     }
   }
 }
@@ -1217,7 +1224,7 @@ function paintPortrait(group){
   const previous=heading.firstElementChild;
   const avatar=name&&OC.renderPeerAvatar?.(name,previous===fallback?null:previous);
   const next=avatar||fallback;
-  if(!avatar&&name)fallback.textContent=initials(name);
+  if(!avatar&&name){const label=initials(name);if(fallback.textContent!==label)fallback.textContent=label;}
   if(next!==previous){
     next.setAttribute('aria-hidden','true');
     previous.replaceWith(next);
@@ -1234,8 +1241,9 @@ function paintPortrait(group){
   OC.configureReaderAgentButton(heading,name);
   if(group.partyLabel){
     const action=heading.disabled?'':'. Open the reader';
-    heading.setAttribute('aria-label',group.partyLabel.ariaLabel+action);
-    heading.title=group.partyLabel.ariaLabel+action;
+    const label=group.partyLabel.ariaLabel+action;
+    if(heading.getAttribute('aria-label')!==label)heading.setAttribute('aria-label',label);
+    if(heading.title!==label)heading.title=label;
   }
 }
 function makeGroup(name,party=null){
@@ -1508,6 +1516,7 @@ function syncPeerMail(snapshot=null){
       hadPeerFilterMenu||confirmingPeers.size||peerActionNotices.size||mailPhoneOpen());
     lastPeerSignature='';
     lastPeerLocalMachine='';
+    lastPeerData=null;
     const openPeerDrawer=Boolean(drawer&&[drawer.request,drawer.message,
       ...(drawer.entries||[])].some(message=>message&&message.peer));
     for(const key of peerMessages.keys())byId.delete(key);
@@ -1542,7 +1551,10 @@ function syncPeerMail(snapshot=null){
   }
   const data=snapshot||peerSnapshot();
   const localMachine=peerLocalMachineName();
-  const signature=peerSignature(data,localMachine);
+  // The live fixture retains its read-only peek until the peer data changes.
+  const peek=data&&typeof peerModule()?.peekSnapshot==='function'&&(!snapshot||data===peerSnapshot())?data:null;
+  const signature=peek&&peek===lastPeerData&&localMachine===lastPeerLocalMachine&&lastPeerSignature||peerSignature(data,localMachine);
+  lastPeerData=peek;
   if(signature&&signature===lastPeerSignature){
     if(drawer)refreshPeerDrawer();
     return;

@@ -279,7 +279,8 @@
     for(const button of [noticeToggle,modeInfo]){button.setAttribute('aria-controls',noticeMenu.id);button.setAttribute('aria-expanded','false');button.setAttribute('aria-haspopup','dialog');}
     let fullWidth=false,tableMutating=false,tableFrame=0;
     const tablePositions=new Map();
-    let toolGroups=[],toolSerial=0;
+    let toolGroups=[],toolSerial=0,shellRows=new Map();
+    const stepRowContent=new WeakMap();
     const toolGroupFor=new Map();
     let submissions=[],submissionTimer=0,flashTimer=0,readSequence=0,coalescingRecord=null;
     const sending=new Map();
@@ -361,6 +362,7 @@
       // would count as room to keep.
       if(liveRow&&!current.reader_live_text)paintLiveText(current);
       paintActivity(current);paintLiveText(current);
+      pinFollowingTail();
     }
     function paintActivity(current=getContext()||{},maintainPosition=true){
       if(opened&&events.size&&stepView?.needsSync(current)){
@@ -368,6 +370,7 @@
         if(maintainPosition){changeTail(()=>{regroupTools();paintActivity(current,false);});return;}
         regroupTools();
       }
+      const atBottom=maintainPosition&&nearBottom(true);
       const stepActivity=stepView?.activity(current,opened&&presented&&!document.hidden);
       const compacting=opened&&presented&&current.running===true&&current.reader_phase==='compacting';
       if(process.hidden===compacting)process.hidden=!compacting;
@@ -384,7 +387,6 @@
       workingByline.hidden=!speaking;
       if(speaking)root.OrreryConversationSpeaker?.paint(workingSpeaker,{name:agent,model:'',harness:providerLabel,context:current,renderAvatar,configureAgentButton});
       if(activityEl.hidden===hidden&&activityEl.dataset.state===(state||'')&&activityTime.textContent===(elapsed?'· '+elapsed:''))return;
-      const atBottom=nearBottom();
       activityEl.hidden=hidden;activityEl.dataset.state=state;
       if(activityLabel.textContent!==label)activityLabel.textContent=label;
       activityTime.textContent=elapsed?'· '+elapsed:'';
@@ -396,7 +398,7 @@
       }
     }
     function changeTail(change,follow=true){
-      const atBottom=follow&&nearBottom(),top=scroll.scrollTop,saved=anchor();
+      const atBottom=follow&&nearBottom(true),top=scroll.scrollTop,saved=anchor();
       change();reserveTail();
       if(atBottom)scroll.scrollTop=scroll.scrollHeight;else restoreAnchor(saved,top);
       position();remember(true);
@@ -414,7 +416,7 @@
         });
         return;
       }
-      const keepBottom=nearBottom(),seen=sample.text.startsWith(seenLiveText)?seenLiveText.length:
+      const keepBottom=nearBottom(true),seen=sample.text.startsWith(seenLiveText)?seenLiveText.length:
         seenLiveText.startsWith(sample.text)?sample.text.length:0;
       changeTail(()=>{
         if(newSample){
@@ -943,7 +945,19 @@
       readCommand:(ref,options)=>source.stepCommand(ref,options)});
     const byteSize=event=>new TextEncoder().encode(JSON.stringify(event)).byteLength;
     const fingerprint=root.OrreryConversationSource.bindingIdentity;
-    function nearBottom(){return scroll.scrollHeight-scroll.clientHeight-scroll.scrollTop<45;}
+    function followingTail(){
+      // Reflow can clamp scrollTop even when nobody scrolled. Keep the last
+      // settled tail position until input moves the Reader away from it.
+      return !paused&&!motion?.followingReply()&&lastPosition?.bottom===true&&
+        (!userScrolling||performance.now()-lastUserScrollAt>=300);
+    }
+    function nearBottom(keepFollow=false){return (keepFollow&&followingTail())||scroll.scrollHeight-scroll.clientHeight-scroll.scrollTop<45;}
+    function pinFollowingTail(){
+      if(!opened||!presented||!followingTail())return;
+      const height=scroll.scrollHeight;
+      if(height-scroll.clientHeight-scroll.scrollTop<=1)return;
+      scroll.scrollTop=height;position();
+    }
     function position(){
       const atBottom=nearBottom()||motion?.followingReply();
       if(atBottom)newCount=0;
@@ -1006,7 +1020,7 @@
     function stop(keepFollow=false){resetReplyMotion();clearReferenceFlash();referenceJump=null;clearTimeout(timer);clearTimeout(jumpTimer);timer=jumpTimer=0;sessionReloadAttempted=false;endTemporary();if(controller)controller.abort();controller=null;generation++;busy=holding=false;cancelEarlier();if(!keepFollow)followPending=false;}
     function clear({keepSubmissions=false,keepReading=true}={}){
       pendingPosition=keepReading?(events.size?readingPosition():pendingPosition):null;
-      hideSelection();closeNotice();noticeState={text:'',label:''};endTemporary();tablePositions.clear();toolGroups=[];toolGroupFor.clear();stepView?.reset();if(!keepSubmissions)clearSubmissions();lastPosition=null;clearTimeout(jumpTimer);jumpTimer=0;preview?.close();preview?.resetInline();events.clear();keepReaderFocus(eventsEl);eventsEl.replaceChildren();motion?.stopReply();liveRow=null;liveSample=null;heldTail=null;tailRoom.hidden=true;seenLiveText=revealedLiveText='';before=after=invalidCursor=null;hasOlder=false;newCount=0;mode='';modeMessage('');paused=false;followPending=false;retainedBytes=0;earlier.hidden=true;retry.hidden=true;empty.hidden=false;empty.textContent='Loading conversation…';position();
+      hideSelection();closeNotice();noticeState={text:'',label:''};endTemporary();tablePositions.clear();toolGroups=[];toolGroupFor.clear();shellRows.clear();stepView?.reset();if(!keepSubmissions)clearSubmissions();lastPosition=null;clearTimeout(jumpTimer);jumpTimer=0;preview?.close();preview?.resetInline();events.clear();keepReaderFocus(eventsEl);eventsEl.replaceChildren();motion?.stopReply();liveRow=null;liveSample=null;heldTail=null;tailRoom.hidden=true;seenLiveText=revealedLiveText='';before=after=invalidCursor=null;hasOlder=false;newCount=0;mode='';modeMessage('');paused=false;followPending=false;retainedBytes=0;earlier.hidden=true;retry.hidden=true;empty.hidden=false;empty.textContent='Loading conversation…';position();
     }
     const tableKey=(article,index)=>JSON.stringify([article.dataset.eventId,index]);
     function saveTables(){
@@ -1024,6 +1038,7 @@
     }
     function draw(event,reuse){
       const article=renderEvent?renderEvent(event,node):node(event,{article:reuse});
+      stepRowContent.delete(article);
       motion?.enhanceCopies(article);
       article.querySelectorAll('.conversation-table-scroll').forEach((table,index)=>{
         table.addEventListener('scroll',()=>{
@@ -1045,7 +1060,8 @@
       position();remember(true);
     }
     function regroupTools(focused=toolGroups.find(group=>group.button===document.activeElement)){
-      const stepRows=stepView?.sync({events:[...events.values()],provider:providerLabel,mode,rows:rawRows(),
+      const rows=rawRows();
+      const stepRows=stepView?.sync({events:[...events.values()],provider:providerLabel,mode,rows,
         context:getContext()||{},isVisible:opened&&presented&&!document.hidden})||new Set();
       const previous=toolGroups,used=new Set(),groups=[];let run=[];
       const finish=()=>{
@@ -1074,22 +1090,29 @@
         button.querySelector('.conversation-tool-names').textContent=names?'· '+names:'';
         button.querySelector('.conversation-tool-times').textContent=times;
         if(button.nextElementSibling!==run[0])run[0].before(button);
-        for(const row of run)row.hidden=!open;
+        for(const row of run)if(row.hidden===open)row.hidden=!open;
         groups.push(group);run=[];
       };
-      for(const row of rawRows()){
+      for(const row of rows){
         const event=events.get(row.dataset.eventId);
         if(event&&stepRows.has(event.id)){
-          finish();row.classList.add('conversation-step-record');
-          row.classList.toggle('conversation-step-files',
-            row.matches(':has(> .conversation-byline:first-child + .conversation-files:last-child)'));
-          const hidden=!row.querySelector('.conversation-files,.conversation-diff,.conversation-mail');
-          if(hidden)keepReaderFocus(row);
-          row.hidden=hidden;continue;
+          finish();
+          let content=stepRowContent.get(row);
+          if(!content){
+            const first=row.firstElementChild,last=row.lastElementChild;
+            content={files:!!(first?.classList.contains('conversation-byline')&&first.nextElementSibling===last&&
+              last.classList.contains('conversation-files')),hidden:!row.querySelector('.conversation-files,.conversation-diff,.conversation-mail')};
+            stepRowContent.set(row,content);
+          }
+          row.classList.toggle('conversation-step-record',true);
+          row.classList.toggle('conversation-step-files',content.files);
+          if(content.hidden)keepReaderFocus(row);
+          if(row.hidden!==content.hidden)row.hidden=content.hidden;
+          continue;
         }
-        row.classList.remove('conversation-step-record','conversation-step-files');
+        if(row.classList.contains('conversation-step-record'))row.classList.remove('conversation-step-record','conversation-step-files');
         if(event&&['tool','tool_result'].includes(event.kind)&&!event.mail?.length)run.push(row);
-        else{finish();row.hidden=false;}
+        else{finish();if(row.hidden)row.hidden=false;}
       }
       finish();
       for(const group of previous)if(!used.has(group)){keepReaderFocus(group.button);group.button.remove();}
@@ -1098,8 +1121,8 @@
       // Keep native IDs and nodes as siblings for cursors and reading anchors,
       // while adjacent shell records share one visible heading and boundary.
       let shellStart=null,compactDetail=null;
-      for(const row of rawRows()){
-        row.classList.remove('conversation-shell-start','conversation-shell-continuation');
+      const nextShellRows=new Map();
+      for(const row of rows){
         const event=events.get(row.dataset.eventId),record=event?.role==='user'&&event.kind==='text'?
           root.OrreryConversationMarkdown?.commandRecord(event.text):null;
         if(providerLabel==='Claude'&&!event?.truncated&&(record?.compactArgs!==undefined||record?.compactOutput)){
@@ -1113,10 +1136,13 @@
         compactDetail=event?.kind==='system'&&event.text==='Context compacted'?row.querySelector('.conversation-system-detail'):null;
         if(!record?.shell){shellStart=null;continue;}
         if(record.command!==null)shellStart=row;
-        else if(shellStart){shellStart.classList.add('conversation-shell-start');row.classList.add('conversation-shell-continuation');}
+        else if(shellStart){nextShellRows.set(shellStart,'conversation-shell-start');nextShellRows.set(row,'conversation-shell-continuation');}
       }
+      for(const [row,cls] of shellRows)if(nextShellRows.get(row)!==cls&&row.parentElement===eventsEl)row.classList.remove(cls);
+      for(const [row,cls] of nextShellRows)row.classList.toggle(cls,true);
+      shellRows=nextShellRows;
       if(focused&&(document.activeElement===document.body||document.activeElement===scroll))(groups.includes(focused)?focused.button:scroll).focus({preventScroll:true});
-      preview?.syncInline(rawRows(),events);
+      preview?.syncInline(rows,events);
       for(const heading of eventsEl.querySelectorAll(':scope > .conversation-steps')){
         let next=heading.nextElementSibling;
         while(next?.hidden)next=next.nextElementSibling;
@@ -1173,7 +1199,7 @@
         eventId:article.dataset.eventId};
     }
     function readingPosition(){
-      if(nearBottom()||motion?.followingReply())return null;
+      if(nearBottom(true)||motion?.followingReply())return null;
       const saved=remember(true,true);
       if(!saved)return null;
       const {ts,role,kind,text}=events.get(saved.eventId);
@@ -1221,6 +1247,7 @@
     function layoutChanged(){
       if(!opened||!presented)return;
       root.OrreryConversationMail?.layout?.(panel);
+      pinFollowingTail();
       layoutPending=true;layoutStarted=performance.now();
       panel.dataset.conversationLayout='pending';
       clearTimeout(layoutTimer);cancelAnimationFrame(layoutFrame);
@@ -1844,7 +1871,7 @@
           trimmed&&!nativeSnapshot?'Older loaded messages were released. Load earlier to read them again.':
           page.skipped_large_record?'A large record was skipped. Load earlier to continue.':'',
           paused?'Updates paused':trimmed&&!nativeSnapshot?'Older released':page.skipped_large_record?'Record skipped':'');
-        position();if(direction==='initial'||direction==='newer'&&atBottom)remember(true);
+        position();if(direction!=='older')remember(true);
         paintLiveText();
         if(direction!=='older')last.rows=added;
         return true;

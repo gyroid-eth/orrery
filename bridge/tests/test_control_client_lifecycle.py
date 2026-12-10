@@ -58,6 +58,31 @@ def eventually(predicate, timeout=5):
     return False
 
 
+def test_guard_exits_when_its_child_exits_while_lifetime_pipe_is_open():
+    reader, writer = os.pipe()
+    guard = None
+    try:
+        guard = subprocess.Popen(
+            [sys.executable, str(BRIDGE / "control_client_guard.py"), str(reader),
+             sys.executable, "-c", "import sys; print('ready', flush=True); sys.stdin.readline(); sys.exit(7)"],
+            pass_fds=(reader,), stdin=subprocess.PIPE, stdout=subprocess.PIPE, start_new_session=True,
+        )
+        assert select.select([guard.stdout], [], [], 5)[0]
+        assert guard.stdout.readline() == b"ready\n"
+        guard.stdin.write(b"\n")
+        guard.stdin.flush()
+        assert guard.wait(timeout=1) == 7
+    finally:
+        os.close(reader)
+        os.close(writer)
+        if guard is not None:
+            try:
+                guard.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                os.killpg(guard.pid, signal.SIGKILL)
+                guard.communicate(timeout=5)
+
+
 @pytest.fixture
 def isolated_tmux(tmp_path):
     tmux = shutil.which('tmux')

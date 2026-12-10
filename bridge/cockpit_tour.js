@@ -509,6 +509,7 @@ function mountChecklist(definition){
     if(dragged)return;
     if(solo||destroyed||el.hidden||state.folded){
       if(dodging||dodgeOverride){dodging=false;dodgeOverride=false;render();}
+      if(dodgeTimer){clearInterval(dodgeTimer);dodgeTimer=0;}
       return;
     }
     // Docked, the panel opens where it was; placed by hand (the band dragged),
@@ -524,14 +525,14 @@ function mountChecklist(definition){
     const next=covered&&!dodgeOverride;
     if(next!==dodging){dodging=next;render();}
   }
-  const dodgeTimer=solo?0:setInterval(checkDodge,500);
-  let destroyed=false;
+  let dodgeTimer=0,destroyed=false;
   function render(){
     if(destroyed)return;
     const done=state.done,skipped=state.skipped,current=state.current;
     const skippedCount=skipped.size,active=state.activeCount,count=done.size+' / '+active;
     const leftOut=skippedCount?' ('+skippedCount+' skipped)':'';
     el.hidden=!solo&&(!state.open||suspended||popped);
+    if(!solo&&!el.hidden&&!state.folded&&!dodgeTimer)dodgeTimer=setInterval(checkDodge,500);
     el.classList.toggle('folded',(state.folded||dodging)&&!solo);
     el.classList.toggle('dodging',dodging&&!solo);
     el.querySelector('.flight-popout').hidden=solo||!canPopOut();

@@ -2115,6 +2115,7 @@
     }
 
     var desiredKeys = Object.create(null);
+    var orderedRows = [];
     for(var i = 0; i < pinnedList.length; i++){
       var agent = pinnedList[i];
       var pinKey = agent.pinKey || pinKeyFor(agent);
@@ -2131,11 +2132,7 @@
         });
         row.__peerRowSignature = sig;
       }
-      if(pinBefore && pinBefore.parentNode === pinHost){
-        if(row.parentNode !== pinHost || row.nextSibling !== pinBefore) pinHost.insertBefore(row, pinBefore);
-      }else{
-        if(row.parentNode !== pinHost || row.nextSibling !== null) pinHost.appendChild(row);
-      }
+      orderedRows.push(row);
     }
 
     var stalePinned = rosterEl.querySelectorAll('[' + PINNED_ROW_ATTR + '="1"]');
@@ -2143,7 +2140,17 @@
       var key = stalePinned[s].getAttribute('data-peer-pin-key');
       if(!desiredKeys[key] && typeof stalePinned[s].remove === 'function') stalePinned[s].remove();
     }
+    placeRowsBefore(pinHost, orderedRows, pinBefore);
     syncPinnedBoundary(pinHost);
+  }
+
+  function placeRowsBefore(host, rows, anchor){
+    // Walk backwards so each row can stay in front of its final neighbour.
+    for(var i = rows.length - 1; i >= 0; i--){
+      var row = rows[i];
+      if(row.parentNode !== host || row.nextSibling !== anchor) host.insertBefore(row, anchor);
+      anchor = row;
+    }
   }
 
   function renderInto(rosterEl, beforeNode, model, api, context){
@@ -2165,6 +2172,7 @@
     var desiredIds = Object.create(null);
     var existingById = Object.create(null);
     var existingGroups = rosterEl.querySelectorAll('[' + MACHINE_GROUP_ATTR + '="1"]');
+    var orderedGroups = [];
     for(var e = 0; e < existingGroups.length; e++){
       var existingId = existingGroups[e].getAttribute('data-peer-machine-id');
       if(existingId) existingById[existingId] = existingGroups[e];
@@ -2200,15 +2208,7 @@
         groupEl.__peerGroupSignature = sig;
       }
 
-      // While a search narrows the roster, keep Past in place and let the
-      // peer machines follow it instead of re-anchoring Past on every poll.
-      if(ctx.append){
-        if(groupEl.parentNode !== rosterEl || groupEl.nextSibling !== null) rosterEl.appendChild(groupEl);
-      }else if(beforeNode && beforeNode.parentNode === rosterEl){
-        if(groupEl.parentNode !== rosterEl || groupEl.nextSibling !== beforeNode) rosterEl.insertBefore(groupEl, beforeNode);
-      }else{
-        if(groupEl.parentNode !== rosterEl || groupEl.nextSibling !== null) rosterEl.appendChild(groupEl);
-      }
+      orderedGroups.push(groupEl);
     }
 
     var staleGroups = rosterEl.querySelectorAll('[' + MACHINE_GROUP_ATTR + '="1"]');
@@ -2217,6 +2217,9 @@
       if(!desiredIds[gid] && typeof staleGroups[s].remove === 'function') staleGroups[s].remove();
     }
 
+    // During search the machine groups follow Past.
+    var anchor = !ctx.append && beforeNode?.parentNode === rosterEl ? beforeNode : null;
+    placeRowsBefore(rosterEl, orderedGroups, anchor);
     renderPinnedSection(rosterEl, beforeNode, model, api, ctx);
   }
 

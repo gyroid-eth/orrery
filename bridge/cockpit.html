@@ -423,7 +423,7 @@
   #orrery.telemetry-physics .node.act-work .motion-ring,.telemetry-ring-sprite{
     animation-play-state:var(--mini-working-ring-play-state,running);
   }
-  #orrery .motion-ring[data-composited-motion]{visibility:hidden;animation-name:none!important}
+  :is(.motion-ring,.orrery-motion-ring)[data-composited-motion]{visibility:hidden;animation-name:none!important}
 
   .agent:is(.working,[data-folded-working]) > .medal .ring{
     box-shadow:0 0 0 1px rgb(var(--theme-accent-rgb) / var(--decode-glow));
@@ -1421,10 +1421,11 @@
   .termhost .xterm-viewport{scrollbar-width:auto;scrollbar-color:auto}
   .termhost .xterm-viewport::-webkit-scrollbar{width:14px}
   /* The screen overlays the viewport in claimed/split layouts. Raise only
-     the 14px gutter for pointer hit-testing, not the terminal text area. */
+     the 14px gutter for pointer hit-testing. Keep 1px for xterm's scroll area
+     so WebKit can scroll without allocating a terminal-width layer. */
   @supports selector(::-webkit-scrollbar){
     .termhost:not(.app-scroll) .xterm-viewport{
-      z-index:3;clip-path:inset(0 0 0 calc(100% - 14px))}
+      z-index:3;left:auto;width:min(15px,100%);clip-path:inset(0 0 0 calc(100% - 14px))}
   }
   /* Same look as the global scrollbar (9px / thumb alpha / 2px border / 6px
      radius, colours come from the global rule and the light theme): the thumb
@@ -2399,6 +2400,15 @@
           </select>
         </label>
         <div class="settings-help">Light uses the warm-paper palette. System follows the OS appearance without changing the dark default.</div>
+      </div>
+      <div class="settings-row">
+        <label class="settings-toggle-row" for="pauseTypingMotionToggle">
+          <span class="settings-toggle-copy">
+            <span class="settings-row-name" id="pauseTypingMotionLabel">Pause animations while typing</span>
+            <span class="settings-help" id="pauseTypingMotionHelp">Can make typing more responsive.</span>
+          </span>
+          <span class="settings-switch"><input id="pauseTypingMotionToggle" type="checkbox" aria-labelledby="pauseTypingMotionLabel" aria-describedby="pauseTypingMotionHelp"></span>
+        </label>
       </div>
       <div class="settings-row">
         <label class="settings-toggle-row" for="demoModeToggle">
@@ -6459,7 +6469,7 @@ function fitPane(paneId){
   if(p.lastResizeRequest!==grid&&send({type:"resize",paneId,cols,rows}))p.lastResizeRequest=grid;
 }
 function fitVisible(){
-  if(!dividerDragActive()&&!stageEl.parentElement.hasAttribute('data-prompt-resizing'))visiblePaneIds().forEach(fitPane);
+  if(!dividerDragActive()&&!promptCard.resizing)visiblePaneIds().forEach(fitPane);
 }
 function scheduleFit(){clearTimeout(resizeTimer);resizeTimer=setTimeout(fitVisible,90);}
 function releaseSessionClaim(session,{resize=true}={}){
@@ -8108,10 +8118,13 @@ function paintPaneHeading(heading,session,status,active=false){
     slot.classList.toggle('is-working',working);
     const state=agent&&agent.running===true?agent.act_state:null;
     const activity=state==='work'?'Working':state==='ask'||state==='question'?'Waiting for you':state==='wait'?'Waiting':state==='stalled'?(agent.stall_reason||'Stalled'):'';
-    slot.title=slot.ariaLabel=[provider?provider.label:'Agent',local?'Local':'',activity,status].filter(Boolean).join(' · ');
-    slot.setAttribute('role','img');
+    const description=[provider?provider.label:'Agent',local?'Local':'',activity,status].filter(Boolean).join(' · ');
+    setAttr(slot,'aria-label',description);
+    setAttr(slot,'title',description);
+    setAttr(slot,'role','img');
   }
-  const label=paneHeadingModel(agent);model.hidden=!label.text;model.textContent=label.text;model.title=label.title;
+  const label=paneHeadingModel(agent);
+  setHidden(model,!label.text);setText(model,label.text);setAttr(model,'title',label.title);
 }
 function refreshPaneHeadings(){
   sessionGroups.forEach((group,session)=>paintSessionTabAvatar(group,session));
@@ -8435,7 +8448,7 @@ function paintSplitRoles(agents){
   agents.forEach(agent=>{
     const cell=splitCells.get(agent.name);if(!cell||!cell._role)return;
     const role=String(agent.annot&&agent.annot.role||'').trim();
-    cell._role.hidden=!role;cell._role.textContent=role;
+    setHidden(cell._role,!role);setText(cell._role,role);
   });
 }
 function applyRosterAnnotation(name,annotation){
@@ -10819,7 +10832,12 @@ function renderRoster(){
   }
   if(detailAnchor)showAgentDetail(detailAnchor);
   if(rosterGrouping==='machine')paintPinnedBoundary();
-  document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:liveRosterAgents}}));
+  // In machine grouping the final peer pass uses only live rows. Keep it if
+  // Select or an in-flight action added rows to the first pass.
+  const peerRosterCurrent=rosterGrouping==='team'||agents.length===liveRosterAgents.length;
+  document.dispatchEvent(new CustomEvent('oc:agents',{
+    detail:{agents:liveRosterAgents,crewCountsCurrent:true,peerRosterCurrent},
+  }));
   if(paletteOverlay.classList.contains('on'))renderPalette();
 }
 async function loadFinishedSelectAgents(){
@@ -11496,11 +11514,12 @@ function renderPeerMachinesSettings(){
   if(!peerMachinesHost)return;
   const configured=peerSnapshotConfigState==='configured'&&peerStyleState?.configured!==false;
   if(!configured){
-    peerMachinesHost.hidden=true;
-    peerMachinesHost.replaceChildren();
+    setHidden(peerMachinesHost,true);
+    if(peerMachinesHost.firstChild)peerMachinesHost.replaceChildren();
+    peerMachinesHost.__machinesSignature=null;
     return;
   }
-  peerMachinesHost.hidden=false;
+  setHidden(peerMachinesHost,false);
   const snap=peerLatestSnapshot||peekPeerSnapshot();
   const machines=Array.isArray(snap?.machines)?snap.machines:[];
   const localMachine=machines.find(m=>m&&m.isLocal)||null;
@@ -11511,6 +11530,21 @@ function renderPeerMachinesSettings(){
   const currentEmoji=typeof style.emoji==='string'?style.emoji:(typeof localMachine?.emoji==='string'?localMachine.emoji:'');
   const currentGlyph=currentEmoji;
   const localName=OrreryDemo.mask(peerStyleState?.machine||localMachine?.name||peerLocalMachineName('This machine'));
+  const remoteRows=remoteMachines.map(m=>{
+    const toneFallback={local:'#f2b65a','peer-a':'#68b6d6','peer-b':'#ae92e0','peer-c':'#da86a8','peer-d':'#e87f9a'}[String(m.tone_token||'')]||'#68b6d6';
+    return {
+      id:String(m.slug||m.name||m.id||''),
+      color:parseHexColor(m.color)?.hex||toneFallback,
+      emoji:String(m.emoji||(String(m.glyph_id||'').toLowerCase()==='emoji'?m.glyph:'')||''),
+      name:OrreryDemo.mask(String(m.name||m.slug||'Remote')),
+    };
+  });
+  const signature=JSON.stringify([currentColor,currentEmoji,localName,remoteRows]);
+  if(signature===peerMachinesHost.__machinesSignature&&
+     !peerMachinesHost.contains(document.activeElement)&&
+     !peerMachinesHost.querySelector('[data-peer-style-status]')?.textContent&&
+     peerMachinesHost.querySelector('#peerMachineColor')?.value===currentColor&&
+     peerMachinesHost.querySelector('#peerMachineEmoji')?.value===currentEmoji)return;
 
   const row=document.createElement('div');row.className='settings-row';row.dataset.peerMachinesRow='1';
   const head=document.createElement('div');head.className='settings-row-head';
@@ -11566,27 +11600,25 @@ function renderPeerMachinesSettings(){
   card.append(cardHead,controls);
 
   row.append(head,help,card);
-  if(remoteMachines.length){
+  if(remoteRows.length){
     const remoteList=document.createElement('div');remoteList.className='peer-machine-remote-list';
-    for(const m of remoteMachines){
+    for(const m of remoteRows){
       const rRow=document.createElement('div');rRow.className='peer-machine-remote-row';
       rRow.title="Change in that machine's Settings";
-      rRow.dataset.peerRemoteMachine=String(m.slug||m.name||m.id||'');
-      const toneFallback={local:'#f2b65a','peer-a':'#68b6d6','peer-b':'#ae92e0','peer-c':'#da86a8','peer-d':'#e87f9a'}[String(m.tone_token||'')]||'#68b6d6';
-      const rColor=parseHexColor(m.color)?.hex||toneFallback;
-      applyPeerColorVars(rRow,rColor);
+      rRow.dataset.peerRemoteMachine=m.id;
+      applyPeerColorVars(rRow,m.color);
       const swatch=document.createElement('span');swatch.className='peer-machine-remote-swatch';swatch.setAttribute('aria-hidden','true');
       const glyph=document.createElement('span');glyph.className='peer-machine-remote-glyph';glyph.setAttribute('aria-hidden','true');
-      const remoteEmoji=String(m.emoji||(String(m.glyph_id||'').toLowerCase()==='emoji'?m.glyph:'')||'');
       const rName=document.createElement('span');rName.className='peer-machine-remote-name';
-      rName.textContent=OrreryDemo.mask(String(m.name||m.slug||'Remote'));
-      if(remoteEmoji){glyph.textContent=remoteEmoji;rRow.append(swatch,glyph,rName);}
+      rName.textContent=m.name;
+      if(m.emoji){glyph.textContent=m.emoji;rRow.append(swatch,glyph,rName);}
       else rRow.append(swatch,rName);
       remoteList.appendChild(rRow);
     }
     row.appendChild(remoteList);
   }
   peerMachinesHost.replaceChildren(row);
+  peerMachinesHost.__machinesSignature=signature;
 }
 const TELEMETRY_NETPARAMS_STORAGE_KEY='oc-telemetry-netparams';
 /* The mini map reads the same network_core.js as the full Telemetry page, so
@@ -12866,15 +12898,17 @@ function syncPeerPreviewAttr(){
   }
 }
 syncPeerPreviewAttr();
-function syncPeerAgentsRoster(localList){
+function syncPeerAgentsRoster(localList,{rosterCurrent=false}={}){
   syncPeerPreviewAttr();
   syncLocalMachineColorVars();
-  if(rosterGrouping==='team')reorderRoster(currentAgents);
-  else if(peerAgentsRenderer){
-    renderPeerRoster(Array.isArray(localList)?localList:currentAgents);
-    paintPinnedBoundary();
-    syncRemoteRosterSelection();
-    rosterEditor.reposition();
+  if(!rosterCurrent){
+    if(rosterGrouping==='team')reorderRoster(currentAgents);
+    else if(peerAgentsRenderer){
+      renderPeerRoster(Array.isArray(localList)?localList:currentAgents);
+      paintPinnedBoundary();
+      syncRemoteRosterSelection();
+      rosterEditor.reposition();
+    }
   }
   if(rosterSelectMode&&bulkSelectedPeers.size){
     for(const key of [...bulkSelectedPeers.keys()]){
@@ -12982,8 +13016,8 @@ document.addEventListener('oc:agents',event=>{
   const incoming=event&&event.detail&&Array.isArray(event.detail.agents)
     ?event.detail.agents:null;
   peerObservedAgents=incoming;
-  if(incoming)renderCrewCounts(incoming);
-  syncPeerAgentsRoster(incoming||currentAgents);
+  if(incoming&&!event.detail.crewCountsCurrent)renderCrewCounts(incoming);
+  syncPeerAgentsRoster(incoming||currentAgents,{rosterCurrent:event?.detail?.peerRosterCurrent});
 });
 document.addEventListener('oc:peer-preview-changed',()=>{
   if(!peerAutoEnabling)peerAutoEnabled=false;
@@ -15786,7 +15820,7 @@ function inspectPrompt(text,context=composerVocabulary()){
   return null;
 }
 let guardArmed=null;
-function hideSendGuard(){sendGuard.hidden=true;guardArmed=null;}
+function hideSendGuard(){if(!sendGuard.hidden)sendGuard.hidden=true;guardArmed=null;}
 function showSendGuard(verdict){
   guardArmed=verdict;
   sendGuardMsg.innerHTML=verdict.reason;
@@ -17070,6 +17104,31 @@ document.addEventListener('oc:prefs-changed',event=>{
 window.addEventListener('storage',event=>{
   if(event.key===COMPOSER_SEND_BEHAVIOR_KEY||event.key===null)restoreComposerSendBehavior();
 });
+let typingMotionPauseEnabled=false;
+let pageTypingTimer=0;
+(function mountTypingMotionSetting(){
+  const key='oc-settings-pause-typing-motion';
+  const toggle=document.getElementById('pauseTypingMotionToggle');
+  const apply=enabled=>{
+    typingMotionPauseEnabled=toggle.checked=enabled;
+    if(!enabled&&pageTypingTimer)resumeTypingMotion();
+  };
+  const sync=()=>{
+    try{apply(localStorage.getItem(key)==='1');}catch(_){/* keep the live setting */}
+  };
+  toggle.addEventListener('change',()=>{
+    apply(toggle.checked);
+    try{localStorage.setItem(key,toggle.checked?'1':'0');}catch(_){/* keep the live setting */}
+  });
+  document.addEventListener('oc:prefs-changed',event=>{
+    const keys=event.detail?.keys;
+    if(!keys||keys.includes(key))sync();
+  });
+  window.addEventListener('storage',event=>{
+    if(event.key===key||event.key===null)sync();
+  });
+  sync();
+})();
 document.addEventListener('oc:reader-connection',()=>{
   closePromptSendMenu(promptSendMenu.contains(document.activeElement));promptCard.refresh();
 });
@@ -17261,7 +17320,7 @@ function slashQuery(){
   if(!/^[A-Za-z0-9_:-]*$/.test(tail))return null;
   return {start:match[1].length,end:start+tail.length,prefix:match[2],word:match[3].toLowerCase()};
 }
-function closeSlashMenu(){slashMenu.hidden=true;slashItems=[];slashIndex=0;}
+function closeSlashMenu(){if(!slashMenu.hidden)slashMenu.hidden=true;if(slashItems.length)slashItems=[];slashIndex=0;}
 function updateSlashMenu(request=true){
   const q=slashQuery(),context=composerVocabulary();
   if(!q||!q.word&&document.activeElement!==promptInput){closeSlashMenu();return;}
@@ -17479,7 +17538,6 @@ function kickPolls(){
    The window can still be visible after it loses focus. */
 const pausedPageWebAnims=new Set();
 const typingAnimationTargets=new Set();
-let pageTypingTimer=0;
 const PAGE_TYPING_MS=1000;
 function pauseTypingMotion(target){
   if(!target?.setAttribute||typingAnimationTargets.has(target))return;
@@ -17490,8 +17548,16 @@ function pauseTypingMotion(target){
 document.addEventListener('animationstart',event=>{
   if(pageTypingTimer)pauseTypingMotion(event.target);
 });
+function resumeTypingMotion(){
+  clearTimeout(pageTypingTimer);
+  pageTypingTimer=0;
+  for(const target of typingAnimationTargets)target.removeAttribute('data-typing-motion-paused');
+  typingAnimationTargets.clear();
+  document.documentElement.classList.remove('page-typing');
+  document.dispatchEvent(new Event('oc:composer-idle'));
+}
 function markPageTyping(){
-  const classes=document.documentElement.classList;
+  if(!typingMotionPauseEnabled)return;
   if(!pageTypingTimer){
     // Mark only animation targets to avoid invalidating the Reader's styles.
     for(const animation of document.getAnimations()){
@@ -17500,16 +17566,10 @@ function markPageTyping(){
         pauseTypingMotion(animation.effect?.target);
       }
     }
-    classes.add('page-typing');
+    document.documentElement.classList.add('page-typing');
   }
   clearTimeout(pageTypingTimer);
-  pageTypingTimer=setTimeout(()=>{
-    pageTypingTimer=0;
-    for(const target of typingAnimationTargets)target.removeAttribute('data-typing-motion-paused');
-    typingAnimationTargets.clear();
-    classes.remove('page-typing');
-    document.dispatchEvent(new Event('oc:composer-idle'));
-  },PAGE_TYPING_MS);
+  pageTypingTimer=setTimeout(resumeTypingMotion,PAGE_TYPING_MS);
 }
 function syncPageWebAnimations(pause){
   if(typeof document.getAnimations!=='function')return;

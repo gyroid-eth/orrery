@@ -372,30 +372,37 @@
         }
         return;
       }
+      const previous=lastLiveProjection?.text??lastLiveText;
       lastLiveText=text;lastLiveProjection=projection;
       const before=body.getBoundingClientRect().height;
       heightAnimation?.cancel();
-      const next=pieces(shown);
+      // Only the last piece can grow on append. An incomplete surrogate can
+      // become a character in the preceding run, so recheck that boundary.
+      const lastCode=previous.charCodeAt(previous.length-1);
+      const start=!projection&&parts.length&&shown.startsWith(previous)&&
+        !(lastCode>=0xd800&&lastCode<=0xdbff)?parts.length-1:0;
+      let offset=start?previous.length-parts[start].length:0;
+      const next=pieces(shown.slice(offset));
       if(!parts.length)body.replaceChildren();
-      let common=0;
-      while(common<parts.length&&parts[common]===next[common])common++;
+      let common=start;
+      while(common<parts.length&&parts[common]===next[common-start])common++;
       // Keep the current animation when a partial word grows. Projection can
       // also change the shape of an already delivered suffix, such as a path.
-      const extended=common===parts.length-1&&body.lastChild.nodeType===1&&next[common]?.trim();
+      const extended=common===parts.length-1&&body.lastChild.nodeType===1&&next[common-start]?.trim();
       if(extended)common++;
       while(body.childNodes.length>common)body.lastChild.remove();
-      let offset=0;
-      for(let index=0;index<common;index++){
-        const child=body.childNodes[index],end=offset+next[index].length;
+      for(let index=start;index<common;index++){
+        const child=body.childNodes[index],end=offset+next[index-start].length;
         if(projection||extended&&index===common-1)put(child.nodeType===3?child:child.firstChild,offset,end);
         offset=end;
       }
       const fragment=document.createDocumentFragment(),now=performance.now();
-      const newWords=next.slice(common).filter(part=>part.trim()).length;
+      const additions=next.slice(common-start);
+      const newWords=additions.filter(part=>part.trim()).length;
       const interval=Math.min(WORD,Math.max(4,820/Math.max(1,newWords-1)));
-      for(let index=common;index<next.length;index++){
-        const value=next[index],start=offset;offset+=value.length;
-        const content=document.createTextNode('');put(content,start,offset);
+      for(const value of additions){
+        const from=offset;offset+=value.length;
+        const content=document.createTextNode('');put(content,from,offset);
         if(!value.trim()){fragment.append(content);continue;}
         const word=span('conversation-stream-word');word.append(content);fragment.append(word);
         if(offset<=seenOffset)continue;
@@ -404,7 +411,8 @@
         if(entrance)liveEffects.set(word,entrance);
         wordTime=now+delay+interval;
       }
-      body.append(fragment);parts=next;
+      body.append(fragment);parts.length=start;
+      for(const part of next)parts.push(part);
       const target=body.getBoundingClientRect().height;
       const firstLine=parseFloat(getComputedStyle(body).lineHeight)||target;
       grow(before||Math.min(firstLine,target),target,keepBottom);
