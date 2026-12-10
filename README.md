@@ -4,10 +4,11 @@
 
 # ORRERY
 
-**どのプロバイダーの、どのコンピューターのエージェントも、互いに直接やり取りして協働する。**
+**違うモデルの AI エージェントたちが、別のコンピューターにいても 1 つのチームになって働く。**
 
-Claude Code・Codex・Gemini・OpenCode Go・DeepSeek・Local LLM を、普段の CLI のまま 1 つのチームに。<br>
-1 台の中でも、ペアにした Mac・Windows・Linux をまたいでも、エージェント同士が自律的に連携する様子を 1 つの画面から見て操作できます。<br>
+Claude Code・Codex・Gemini に加えて、DeepSeek・OpenCode Go の各社モデル・手元の Local LLM も、普段の CLI のまま一緒に動かせます。<br>
+エージェント同士はコンピューターをまたいでも、中継サーバーを通さず ORRERY Mail で直接やり取りし、別のコンピューターの子エージェントにも仕事を任せます。<br>
+その様子を 1 つの画面でまとめて見ながら、どのコンピューターのターミナルも手元から直接操作できます。<br>
 Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない統括として起動でき、[子のエージェントに仕事を任せられます](docs/delegation.md#親無しの統括から子を起こす)。
 
 [English](README.en.md) · [90 秒紹介動画](https://youtu.be/JXoa93TQolU) · [何ができるか](#何ができるか) · [対応環境](#対応エージェント環境) · [1 行で始める](#始める) · [ドキュメント](docs/README.md#目的から選ぶ)
@@ -49,7 +50,7 @@ ORRERY は、普段使っている CLI を `tmux` の中でそのまま動かし
 
 - **親が別会社の子を立て、子が終わると親が自動で起きる**: 親エージェントが別プロバイダーの子を起動して仕事を分け、子は終わると **ORRERY Mail** で報告します。親は受信通知で自動起床して次の工程へ進むため、人間が張り付いていなくてもチームが回ります。
 - **複数エージェントへの一括送信**: `@` メンションや一覧の複数選択で、コンピューターやプロバイダーをまたいで同じ指示をまとめて送れます（詳しくは下の 5）。
-- **利用枠と残高を見ながらプロバイダーを回す（[Usage left](docs/check-usage.md)）**: 画面上部に Claude・Codex の 5 時間 / 7 日枠とリセット時刻、OpenCode Go・DeepSeek の残高が並びます。片方の枠が減ってきたら、次の仕事は別のプロバイダーへ自然に振り分けられます。その左の輪は、つないだコンピューターの CPU・メモリー・ディスクの負荷で、押すと agent が開いたブラウザーも確かめて閉じられます（[機械の負荷](docs/usage.md#機械の負荷)）。
+- **利用枠と残高を見ながらプロバイダーを回す（[Usage left](docs/check-usage.md)）**: 画面上部に Claude・Codex の 5 時間 / 7 日枠とリセット時刻、OpenCode Go・DeepSeek の残高が並びます。片方の枠が減ってきたら、次の仕事は別のプロバイダーへ自然に振り分けられます（その左の輪でつないだコンピューターの負荷確認とブラウザ終了もできます。詳しくは下の 6）。
 
 **たとえばこんな組み合わせ:**
 - **Local LLM × クラウドモデルで機密データと高度推論を分業**: 秘匿性の高い資料やローカル専用データは手元の **Local LLM** で読み込み・要約やマスク処理を行い、整理済みの要件だけを **Claude Code / Codex** などのクラウドモデルへ ORRERY Mail で渡して設計・実装を進める。
@@ -168,10 +169,13 @@ Mac・Windows・Linux のように[コンピューターをペアリング](http
 - **[作業中の割込指示（Steer）](docs/steer.md)**: 返事を待たずに、動いているエージェントへ途中から方針修正を送れます（Desktop / Mobile 両対応）。
 - **[履歴リプレイと終了後からの再開（Telemetry / RESUME）](docs/view-telemetry.md)**: 複数エージェントの協働を時系列でリプレイ確認でき、終了したエージェントも会話の文脈ごと **RESUME** で戻せます。
 - **[ファイル予約（File Reservations）](docs/file-reservations.md)**: 複数のエージェントが同じファイルを同時編集して衝突するのを自動で防ぎます（新しい **instance scope** では `protected-roots.json` と Settings → Protected folders で管理）。
+- **[複数コンピューターの負荷確認とブラウザ終了](docs/usage.md#機械の負荷)**: 画面上部の輪が、つないでいる全コンピューターの中で一番使われている資源（CPU・Memory・Disk / Temp）を 1 つ表示し、50% で黄・80% で赤になります。押すとコンピューターごとの CPU・GPU（取得できるとき）・Memory と Disk の空き（飽和していれば `Saturated`）に加えて、どのエージェントがどの headless / 自動操作ブラウザを開いているか（エージェント名・種類・起動からの時間・メモリ）が一覧で分かります。閉じてよいブラウザは閉じるボタンを 2 回押して閉じられ、別のコンピューターのブラウザも同じ一覧から終了できます。
 
 ![agent の詳細で画面操作とブラウザ操作を切り替え、起こし直しの表示を経て作業に戻る](docs/images/guides/permission-switch.gif)
 
-詳しくは [Mini Graph で agent の詳細と起こし直しを見る](docs/inspect-mini-graph.md)。
+![負荷の輪を押して開いた複数コンピューターの一覧。各コンピューターの CPU・GPU・Memory・Disk と、エージェントが開いたブラウザおよび閉じるボタンを表示](docs/images/guides/machine-resources-machines.png)
+
+詳しくは [Mini Graph で agent の詳細と起こし直しを見る](docs/inspect-mini-graph.md) · [機械の負荷を見る](docs/usage.md#機械の負荷)。
 
 ---
 
