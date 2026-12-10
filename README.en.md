@@ -152,6 +152,8 @@ Learn more: [Read incoming ORRERY Mail](docs/en/read-mail.md) · [See agent deta
 - **[Obsidian viewer](docs/en/obsidian.md) + live terminal side by side**: Renders Obsidian syntax such as `[[wikilink]]` and callouts and lets you click links to jump straight to linked notes. For local agents, you can keep **Reader and the live terminal open side by side** and type directly into the raw terminal whenever you want hands-on control.
 - **[Mid-turn Steer](docs/en/steer.md)**: Instead of waiting for a long turn to finish—or interrupting and starting over—send a single-line redirect from desktop or phone while an agent is still working, handled on a dedicated path separate from approvals, questions, and interrupts.
 
+![Open a vault note with Properties, a callout, a table, and an embedded image from a Reader file chip, jump via a wikilink to a heading in another note, and return with Back](docs/images/guides/obsidian-reader-viewer.gif)
+
 ![Steer a working agent mid-turn without waiting for the turn to finish](docs/images/guides/steer-current-turn.gif)
 
 Learn more: [Follow the work and open referenced files in Reader](docs/en/read-a-file.md) · [Obsidian guide](docs/en/obsidian.md) · [Steer a working agent mid-turn](docs/en/steer.md).
@@ -169,6 +171,8 @@ Whether an agent runs on Claude Code, Codex, dsh, Hermes, or Antigravity—on ma
 - **[Adjust reasoning effort on the fly](docs/en/usage.md#change-reasoning-effort-while-running) (live, no restart)**: Dial reasoning effort up for a hard step or down for quick checks **without stopping or restarting** the running agent (supported on Claude Code, Codex, Antigravity, and eligible `dsh` and `Hermes` models on both desktop and phone).
 - **Three browser modes, same controls on Mac and Windows**: Pick **Temporary Chrome** (isolated profile that does not carry over cookies), **My Browser** (Chrome, Brave, or Edge on both macOS and Windows), or **ego lite** (an agent-dedicated browser). On Windows, ORRERY and agents run inside WSL2 while Cua Driver, ego lite, and the browser used for My Browser live on Windows (Temporary Chrome runs inside WSL2).
 
+![After confirming a permission change, the same node shows Restarting until the agent resumes](docs/images/guides/mini-graph-restart.gif)
+
 Learn more: [Screen and browser setup](docs/en/screen-and-browser-setup.md) · [Computer use](docs/en/computer-use.md) · [Browser and computer use details](docs/en/delegation.md#browser-and-computer-use-what-is-reachable-and-what-a-person-does) · [Change reasoning effort while running](docs/en/usage.md#change-reasoning-effort-while-running) · [See agent details and restarts in the Mini Graph](docs/en/inspect-mini-graph.md).
 
 </details>
@@ -184,6 +188,8 @@ Keep your agents moving while you are away from your desk using any mobile or ta
 - Open approval and question cards straight from phone notifications so children never stay blocked while you are out
 - Read formatted turns, diffs, and referenced files, or **steer** and interrupt an active agent mid-turn without waiting
 - Runs privately over **Tailscale**—accessible only from your own Tailscale account
+
+![Press the lightning button on a waiting bubble in the phone Reader, and the terminal receives it](docs/images/guides/queued-current-turn-mobile.gif)
 
 Learn more: [Use ORRERY on a phone](docs/en/mobile.md) · [Steer a working agent mid-turn](docs/en/steer.md).
 
