@@ -6886,6 +6886,7 @@ function renderPaneOutChip(session){
 }
 function returnPaneSession(session,{close=true}={}){
   const entry=paneWindows.get(session);if(!entry)return;
+  discardPanePrompt(session);
   paneWindows.delete(session);
   if(paneWindowSelection===session){
     paneWindowSelection=null;
@@ -6991,6 +6992,7 @@ function popSessionToWindow(session,geometry){
   const opened=openPaneWindow(session,geometry);
   if(!opened)return false;
   if(existing){ /* a float becoming a window: its iframe goes, the session stays out */
+    discardPanePrompt(session);
     clearInterval(existing.timer);
     if(existing.el)existing.el.remove();
     if(existing.chip)existing.chip.remove();
@@ -15987,11 +15989,11 @@ function hideUnconfirmedSend(){
   unconfirmedSend=null;promptUnconfirmed.hidden=true;
   promptUnconfirmed.title='';promptUnconfirmed.removeAttribute('aria-label');
 }
-function markUnconfirmedSend(text,records,steerTarget,entries=[]){
-  for(const record of records)reportPromptOutcome(record.name,'delivery-unconfirmed');
+function markUnconfirmedSend(text,records,steerTarget,entries=[],held=null){
+  if(!held)for(const record of records)reportPromptOutcome(record.name,'delivery-unconfirmed');
   // A late answer may already have proven delivery and emptied the composer.
-  if(text.trim()&&promptInput.value.trim()!==text.trim())return;
-  unconfirmedSend={text,steerTarget,entries,names:records.map(record=>record.name)};
+  if(!held&&text.trim()&&promptInput.value.trim()!==text.trim())return;
+  unconfirmedSend={text,steerTarget,entries,held,names:records.map(record=>record.name)};
   // The toast already names the recipient; the composer keeps one word and
   // puts the sentence behind hover, like the refusal label next to it.
   const detail=`The prompt may already be in the terminal of ${unconfirmedSend.names.join(', ')}. `+
@@ -16257,6 +16259,59 @@ function clearSentDraft(text,{recordHistory=true}={}){
   else{histIndex=-1;histDraft='';}
   promptInput.value='';readerReply?.clear();promptFiles.clear();saveDraft();closeSlashMenu();promptRecipients.close();
 }
+const pendingPromptKey=PROMPT_DRAFT_KEY+':pending';
+let heldPrompt=null;
+function discardPanePrompt(session){
+  try{
+    const key=paneDraftKey(paneScope,session),held=JSON.parse(sessionStorage.getItem(key+':pending'));
+    if(held?.text&&!localStorage.getItem(key))localStorage.setItem(key,held.text);
+    sessionStorage.removeItem(key+':pending');
+  }catch(_){/* storage disabled */}
+}
+function sameHeldDestination({name,paneId,tmuxSessionId,tmuxSessionCreated}){
+  const names=promptRecipients.names;
+  if(promptFiles.entries.length||readerReply?.hasReference||selectedSteerTarget||names.length>1||
+    promptRecipients.hasRemote()||(!names.length&&activeRemoteTab()))return false;
+  const p=names.length?namedComposerTarget(names[0]):captureComposerTarget();
+  return p?.session===name&&p.paneId===paneId&&p.tmuxSessionId===tmuxSessionId&&p.tmuxSessionCreated===tmuxSessionCreated;
+}
+function clearHeldPrompt(held,delivered=false){
+  if(heldPrompt!==held)return;
+  if(delivered&&held.restoredRevision===promptDraftRevision&&promptInput.value===held.text&&sameHeldDestination(held)){promptInput.value='';saveDraft();}
+  heldPrompt=null;
+  try{sessionStorage.removeItem(pendingPromptKey);}catch(_){/* storage disabled */}
+  if(unconfirmedSend?.held===held)hideUnconfirmedSend();
+}
+function restoreHeldPrompt(held){
+  if(!promptInput.value&&sameHeldDestination(held)){
+    promptInput.value=held.text;held.restoredRevision=++promptDraftRevision;saveDraft();return true;
+  }else pushPromptHistory(held.text);
+}
+function holdPromptForSend(text,{session:name,paneId,tmuxSessionId,tmuxSessionCreated},send){
+  const held={text,name,paneId,tmuxSessionId,tmuxSessionCreated};
+  // An interrupted page could lose the just-cleared text; persist before clearing.
+  try{sessionStorage.setItem(pendingPromptKey,JSON.stringify(held));}catch(_){return false;}
+  heldPrompt=held;
+  promptInput.value='';promptDraftRevision++;histIndex=-1;histDraft='';saveDraft();
+  void send(({status})=>{if(status==='accepted'||status==='sent')clearHeldPrompt(held,true);}).then(([result])=>{
+    if(heldPrompt!==held)return;
+    if(result?.status==='accepted'){
+      pushPromptHistory(text);hideUnconfirmedSend();
+      if(!promptInput.value&&sameHeldDestination(held))promptRecipients.set([]);
+      clearHeldPrompt(held);return;
+    }
+    if(!restoreHeldPrompt(held))toastEl.textContent+=' · ↑ recalls it';
+    if(result?.status==='refused')clearHeldPrompt(held);
+    else{reportPromptOutcome(name,'delivery-unconfirmed');markUnconfirmedSend(text,[held],null,[],held);}
+  });
+  return true;
+}
+function recoverHeldPrompt(){
+  try{heldPrompt=JSON.parse(sessionStorage.getItem(pendingPromptKey)||'null');}catch(_){return;}
+  if(!heldPrompt?.paneId){heldPrompt=null;return;}
+  restoreHeldPrompt(heldPrompt);
+  markUnconfirmedSend(heldPrompt.text,[heldPrompt],null,[],heldPrompt);
+}
 async function sendPreparedPrompt(records,draft,compose,stillValid,entries,explicit,documentQuote,steerTarget,options={}){
   const clip=document.getElementById('promptClip');
   const connection=socket;
@@ -16270,7 +16325,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
       recipientsUnchanged()&&(explicit||activeSession()===records[0].name)&&
       files.length===entries.length&&entries.every((entry,index)=>files[index]===entry);
   };
-  promptBusy=true;promptSteerPending=Boolean(steerTarget);promptInput.readOnly=true;clip.disabled=true;promptCard.refresh();promptRecipients.close();closeSlashMenu();
+  promptBusy=true;promptSteerPending=Boolean(steerTarget);promptInput.readOnly=!options.pendingPrompt;clip.disabled=true;promptCard.refresh();promptRecipients.close();closeSlashMenu();
   hideRefusalNotice();
   const results=[];
   let release;
@@ -16294,6 +16349,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
           continue;
         }
         if(readerApproval?.question(target)){
+          if(options.pendingPrompt){problem='Terminal changed';continue;}
           if(documentQuote){problem='Remove the document quote before answering this question';continue;}
           if(records.length===1&&!entries.length)status=await readerApproval.answerDraft(target,record.draft);
           else{
@@ -16330,8 +16386,9 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         if(documentQuote&&!formatted){problem='The quote and input do not fit';continue;}
         const text=formatted?formatted.prefix+body:compose(body,record).replace(/^(\/[\p{L}\p{N}_.:-]+)[ \t]+$/u,'$1');
         if(formatted&&inspectPrompt(text,record.vocabulary)){problem='Invalid document reply';continue;}
-        receipt=trackPrompt(target,text,formatted?formatted.prefix+record.draft:compose(record.draft,record),entries,records.length===1);
+        receipt=trackPrompt(target,text,formatted?formatted.prefix+record.draft:compose(record.draft,record),entries,records.length===1&&!options.pendingPrompt);
         const onLate=late=>{
+          if(options.pendingPrompt){options.pendingPrompt(late);return;}
           if(!manageDraft)return;
           if(records.length!==1||(late.status!=='accepted'&&late.status!=='sent'))return;
           if(steerTarget){
@@ -16407,7 +16464,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
       // Delivery is not "nothing happened": keep the text, but mark it and keep
       // the same text from going out again by reflex.
       if(manageDraft&&unknown.length)markUnconfirmedSend(draft,unknown,steerTarget);
-      if(manageDraft&&refused.length)showRefusalNotice(refused,steerRefused.length>0,canQueue);
+      if((manageDraft||options.pendingPrompt)&&refused.length)showRefusalNotice(refused,steerRefused.length>0,canQueue);
     }else if(manageDraft){
       hideUnconfirmedSend();hideRefusalNotice();
       if(manageDraft&&ownsDraft()){promptRecipients.set([]);clearSentDraft(draft);}
@@ -16831,6 +16888,9 @@ function sendPrompt(opts={}){
   if(promptBusy||promptFiles.pending)return;
   const draft=promptInput.value;
   const entries=promptFiles.entries;
+  const instant=opts.fromEnter&&!heldPrompt&&!OrreryDemo.on&&!entries.length&&!readerReply?.hasReference&&
+    !selectedSteerTarget&&draft.trim()&&!/^[\x2f!$>]/u.test(draft.trim())&&
+    promptRecipients.names.length<=1&&!promptRecipients.hasRemote()&&(promptRecipients.names.length||!activeRemoteTab());
   if(!draft.trim()&&!entries.length)return;
   const parties=promptRecipients&&typeof promptRecipients.selectedParties==='function'
     ?promptRecipients.selectedParties():[];
@@ -16839,6 +16899,7 @@ function sendPrompt(opts={}){
   const fixture=globalThis.OrreryPeerFixture;
   const synthetic=remoteParties.length>0&&!fixture?.isLiveMode?.();
   const mixed=remoteParties.length>0&&localParties.length>0;
+  if(heldPrompt&&draft.trim()===heldPrompt.text.trim())markUnconfirmedSend(heldPrompt.text,[heldPrompt],null,[],heldPrompt);
   if(unconfirmedSend&&draft.trim()===unconfirmedSend.text.trim()&&
     (draft.trim()||(entries.length===unconfirmedSend.entries?.length&&
       entries.every((entry,index)=>entry===unconfirmedSend.entries[index])))){
@@ -16957,6 +17018,12 @@ function sendPrompt(opts={}){
       return sendLivePrompt({draft,remoteDraft:records[0]?.draft??draft,remoteDrafts,entries,documentQuote,
         remoteParties,records,makeCompose,stillValid,bypassGuard:Boolean(opts.bypassGuard),sendSynthetic});
     }
+    const record=records[0];
+    if(instant&&records.length===1&&addressed.length<=1&&!addressedRemote.length&&record.target&&
+       socket?.readyState===WebSocket.OPEN&&attachedSessions.has(record.name)&&!hostSnapshotPending(record.target.pane.host)&&
+       !readerApproval?.waiting?.().has(record.name)&&!readerApproval?.question(record.target)&&
+       !['ask','question'].includes(currentAgentNamed(record.name)?.act_state)&&
+       holdPromptForSend(draft,record.target,pendingPrompt=>sendLocal({manageDraft:false,pendingPrompt})))return;
     return sendLocal();
   }
 }
@@ -17178,6 +17245,12 @@ sendGuardFix.addEventListener('click',()=>{
 sendGuardRaw.addEventListener('click',()=>{hideSendGuard();sendPrompt({bypassGuard:true});});
 sendGuardCancel.addEventListener('click',()=>{hideSendGuard();promptInput.focus();});
 promptUnconfirmedAgain.addEventListener('click',()=>{
+  const held=unconfirmedSend?.held;
+  if(held){
+    if(promptBusy)return;
+    if(!sameHeldDestination(held)||promptInput.value&&promptInput.value!==held.text){showToast(`Select ${held.name} and recall the draft before retrying.`,true);return;}
+    clearHeldPrompt(held);promptInput.value=held.text;saveDraft();sendPrompt({fromEnter:true});return;
+  }
   const text=unconfirmedSend?.text,expectedSteerTarget=unconfirmedSend?.steerTarget;
   hideUnconfirmedSend();
   if(text&&!promptInput.value.trim())promptInput.value=text;
@@ -17185,6 +17258,7 @@ promptUnconfirmedAgain.addEventListener('click',()=>{
   sendPrompt({delivery:expectedSteerTarget?'steer':'queue',expectedSteerTarget});
 });
 promptUnconfirmedDismiss.addEventListener('click',()=>{
+  if(unconfirmedSend?.held)clearHeldPrompt(unconfirmedSend.held);
   hideUnconfirmedSend();
   promptInput.focus();
 });
@@ -17369,7 +17443,8 @@ promptInput.addEventListener('compositionstart',()=>{promptComposing=true;});
 promptInput.addEventListener('compositionend',()=>{promptComposing=false;promptComposedAt=Date.now();});
 promptInput.addEventListener('keydown',e=>{
   const imeActive=e.isComposing||e.keyCode===229||promptComposing||Date.now()-promptComposedAt<75;
-  if(promptBusy){if(e.key==='Enter'&&!e.shiftKey)e.preventDefault();return;}
+  const sendKey=e.key==='Enter'&&!e.shiftKey;
+  if(promptBusy){if(sendKey)e.preventDefault();return;}
   if(!imeActive&&promptRecipients.handleKey(e))return;
   const menuOpen=!readerReply?.document&&!slashMenu.hidden&&slashItems.length>0;
   if(e.key==='Escape'){
@@ -17405,11 +17480,11 @@ promptInput.addEventListener('keydown',e=>{
     promptRecipients?.clearPendingConfirm?.();promptCard.refresh();return;
   }
   // Enter sends (chat convention); Shift+Enter inserts a newline.
-  if(e.key!=='Enter'||e.shiftKey)return;
+  if(!sendKey)return;
   if(imeActive){
     e.preventDefault();return;  // this Enter only confirmed the conversion
   }
-  e.preventDefault();sendPrompt();
+  e.preventDefault();sendPrompt({fromEnter:true});
 });
 
 function restorePeerDraftIfEmpty(){
@@ -17467,6 +17542,7 @@ if(promptRecipientPins.size){
 }else{
   restorePeerDraftIfEmpty();
 }
+recoverHeldPrompt();
 
 /* A poll sends one request at a time. The next starts `ms` after the last one
    started, as setInterval did, or as soon as it answers if it took longer, so a
