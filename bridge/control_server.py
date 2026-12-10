@@ -2202,7 +2202,7 @@ class TmuxControlBridge:
             return (not steer and text and not text.lstrip().startswith('/') and view is not None
                     and view.editor == 'agy' and view.running and view.has_output_generation and not view.selected)
 
-        async def capture_with_metadata(*, preserve_spaces=False):
+        async def capture_with_metadata(*, preserve_spaces=False, agy_page=False):
             nonlocal last_view
             last_view = None
             steer_options = {'steer': True} if steer or native else {}
@@ -2231,7 +2231,7 @@ class TmuxControlBridge:
                 last_view = view
                 cursor = int(meta.lines[0].split('\t')[4])
                 lines = submission.agy_spinner_screen(exact.lines, screen.lines, cursor) if exact is not None else None
-                return view, meta.lines[0], current.revision, lines
+                return view, meta.lines[0], current.revision, screen.lines if agy_page else lines
             return None, None, None, None
 
         async def capture():
@@ -2355,9 +2355,9 @@ class TmuxControlBridge:
                 return screen.lines
             return None
 
-        async def begin_observed_key(view, key, observation):
+        async def begin_observed_key(view, key, observation, *, repeat=None):
             nonlocal enter_attempted
-            args = submission.observed_key_command(pane_id, view, key)
+            args = submission.observed_key_command(pane_id, view, key, **({'repeat': repeat} if repeat is not None else {}))
             if args is None:
                 raise KeyNotSent('completion-generation-unavailable')
             fd, incarnation, generation = observation
@@ -2383,6 +2383,102 @@ class TmuxControlBridge:
                 if key == 'C-m' or mode == 'queue' and key == 'Tab':
                     enter_attempted = False
                 raise
+
+        async def verify_scrolled_agy():
+            """Prove an acknowledged host paste by reading all native pages.
+
+            Hold both existing input locks. Cursor movement is guarded by
+            tmux's output generation and the local control-stream revision.
+            Never use this path for an existing draft, a busy turn, a picker,
+            a remote deadline, a slash command or an older tmux.
+            """
+            nonlocal enter_attempted
+            layout = self._approval_layout_revision
+
+            def stable_target(view):
+                fields = view.key_state.split(':')
+                return fields[1:6] + fields[8:]
+
+            async def read_page():
+                async with authorized():
+                    view, _, revision, lines = await capture_with_metadata(agy_page=True)
+                if (view is None or view.identity != before.identity
+                        or view.foreground_command != before.foreground_command
+                        or revision is None or revision[1] != layout):
+                    return None
+                return view, revision, submission.agy_draft_page(view, lines)
+
+            async def move(current, key, count, target):
+                view, revision, page = current
+                async with authorized():
+                    await begin_observed_key(view, key,
+                        (self.master_fd, self._incarnation, revision), repeat=count)
+                result = await complete_command()
+                if not result.ok or result.overflow or result.lines:
+                    return None
+                # The command ACK precedes the terminal's repaint. Read until
+                # the verified cursor reaches its expected visual row.
+                stop = min(deadline, time.monotonic() + submission.REDRAW_GRACE)
+                while time.monotonic() < stop:
+                    updated = await read_page()
+                    if updated is None:
+                        return None
+                    new_view, _, new_page = updated
+                    if (not new_view.has_output_generation
+                            or stable_target(new_view) != stable_target(view)):
+                        return None
+                    if new_page is None:
+                        # A repaint can temporarily hide the input frame.
+                        # Read only; no further key is authorized by this view.
+                        await asyncio.sleep(submission.POLL)
+                        continue
+                    if new_page.total != page.total:
+                        return None
+                    if new_page.cursor == target and new_view.key_state != view.key_state:
+                        return updated
+                    await asyncio.sleep(submission.POLL)
+                return None
+
+            current = await read_page()
+            if current is None:
+                return None
+            view, _, page = current
+            if (page is None or view.editor != 'agy' or not page.above or not page.at_end
+                    or not view.scrolled or view.draft_continues
+                    or not ''.join(text.split()).endswith(''.join(''.join(page.rows).split()))):
+                return None
+            proof_rows = submission.AgyDraftProof(page, text)
+            if not proof_rows.add(page):
+                return None
+            for _ in range(submission.AGY_DRAFT_MAX_PAGES):
+                action = proof_rows.next_move()
+                if action is None:
+                    break
+                if action[1] is not None and action[1] <= 0:
+                    return None
+                current = await move(current, *action)
+                if current is None or not proof_rows.add(current[2]):
+                    return None
+            if not proof_rows.complete() or proof_rows.last.above:
+                return None
+            current = await move(current, 'C-End', None, proof_rows.total-1)
+            if (current is None or not current[2].at_end or current[2] != proof_rows.initial
+                    or not proof_rows.add(current[2])):
+                return None
+            view, revision, _ = current
+            if view.editor != 'agy' or not view.scrolled or view.draft_continues:
+                return None
+            # No automatic Enter retry: any intervening change invalidates
+            # this multi-page proof. A fresh paste must never follow it.
+            async with authorized():
+                await begin_observed_key(view, 'C-m',
+                    (self.master_fd, self._incarnation, revision))
+            result = await complete_command()
+            if result.ok and not result.overflow and result.lines == [submission.KEY_REFUSED]:
+                enter_attempted = False
+            if not result.ok or result.overflow or result.lines:
+                return None
+            return view
 
         async def foreground(view):
             if view is not None and view.editor and view.steer_editor and view.running:
@@ -2750,6 +2846,22 @@ class TmuxControlBridge:
                             previous = None
                         await asyncio.sleep(submission.POLL)
                         continue
+                    if (mode is None and ordinary_deadline and mobile_admission is None
+                            and paste_acknowledged and before.editor == 'agy' and not before.running
+                            and view is not None and view.identity == before.identity
+                            and view.editor == 'agy' and view.scrolled and view.has_output_generation
+                            and not (view.running or view.waiting or view.selected or view.redrawing
+                                     or view.draft_continues or view.mcp_preparing or view.slash_view)
+                            and not text.lstrip().startswith('/')
+                            and not submission.MULTILINE_CONTROLS.search(text)
+                            and not submission.ready(view, text, operator=True)):
+                        # Give bounded cursor-only verification its own window.
+                        deadline = max(deadline, time.monotonic() + 8.0)
+                        entered_from = await verify_scrolled_agy()
+                        if entered_from is None:
+                            return outcome('unknown', 'enter-unconfirmed' if enter_attempted else 'draft-unconfirmed')
+                        deadline = max(deadline, time.monotonic() + submission.TIMEOUT)
+                        break
                     problem = submission.completion_problem(view, text, operator=True)
                     is_ready = menu_wait.ready(view, picker_verified=navigated is not None)
                     observed_key = submission.picker_key(view, text, operator=True, navigating=navigated is not None)

@@ -1383,6 +1383,148 @@ def _frame(fields, lines, pane, *, steer=False, pane_width=0, agy_completion=Fal
     return replace(unavailable, slash_view=slash_view)
 
 
+# Antigravity's composer can hide even a modest paste after visual wrapping.
+# Verify every visible row in overlapping, cursor-only pages, never just a
+# suffix. Only the host's locked, acknowledged paste path may use this proof.
+AGY_DRAFT_MAX_ROWS = 160
+AGY_DRAFT_MAX_PAGES = 24
+_AGY_BOTTOM_SCROLL = re.compile(
+    rf'(?:{SGR.pattern}|[ \t])*\x1b\[90m↓ ([1-9]\d*) more lines?(?:{SGR.pattern})*[ \t]*')
+
+
+@dataclass(frozen=True)
+class AgyDraftPage:
+    above: int
+    below: int
+    rows: tuple[str, ...]
+    cursor: int
+    column: int
+    end_column: int
+
+    @property
+    def total(self):
+        return self.above + len(self.rows) + self.below
+
+    @property
+    def at_end(self):
+        return (not self.below and self.cursor == self.total - 1
+                and self.column == self.end_column)
+
+
+def agy_draft_page(view, lines):
+    """Read the entire framed native viewport, including rows below its caret.
+
+    The ordinary Frame parser deliberately stops at the caret. This stricter
+    parser is for cursor navigation only: require a live generation, a plain
+    idle Antigravity footer, both rules, and native styled scroll indicators.
+    """
+    if (view is None or not view.has_output_generation or view.bracketed is not True
+            or view.waiting or view.selected or view.redrawing or view.mcp_preparing
+            or view.running or view.bash_mode or view.slash_view or not lines):
+        return None
+    state = view.key_state.split(':')
+    if len(state) != 13 or state[10:12] != ['0', '0']:
+        return None
+    caret, column, width, height = map(int, state[6:10])
+    if len(lines) != height or not (0 <= caret < height and 0 <= column <= width):
+        return None
+    styled = [OSC8.sub('', row) for row in lines]
+    plain = [SGR.sub('', row) for row in styled]
+    end = next((i for i in range(height-1, -1, -1) if plain[i].strip()), -1)
+    if end < 3 or not AGY_MODE.match(plain[end].strip()) or plain[end].strip().startswith('esc to cancel'):
+        return None
+    bottom = end - 1
+    if not BORDER.fullmatch(plain[bottom].strip()):
+        return None
+    # Search from the bottom; a border inside the pasted content is ambiguous.
+    top = next((i for i in range(bottom-1, -1, -1)
+                if BORDER.fullmatch(plain[i].strip())), -1)
+    if top < 0 or plain[top].strip() != plain[bottom].strip() or not top < caret < bottom:
+        return None
+    from question_screen import question_candidate
+    chrome = [*plain[max(0, top-7):top], *plain[bottom:]]
+    if (question_candidate('\n'.join(chrome)) or _agy_running(chrome[:-2], chrome[-2:], menu=False)
+            or any(PASTING.match(row) for row in chrome)):
+        return None
+    first = top + 1
+    prompt = re.fullmatch(r'> ?(.*)', plain[first])
+    if prompt is None or not styled[first].startswith('\x1b[94m>'):
+        return None
+    above = below = 0
+    if AGY_SCROLL_MARKER.fullmatch(styled[first].partition('>')[2]):
+        above = int(re.search(r'↑ (\d+) more lines?', plain[first])[1])
+    last = bottom - 1
+    if marker := _AGY_BOTTOM_SCROLL.fullmatch(styled[last]):
+        below = int(marker[1])
+        last -= 1
+    start = first + bool(above)
+    if not start <= caret <= last or last < start:
+        return None
+    rows = []
+    for index in range(start, last+1):
+        row = plain[index]
+        if index == first:
+            rows.append(prompt[1])
+        elif row.startswith('  ') or not row:
+            rows.append(row[2:] if row else '')
+        else:
+            return None
+    page = AgyDraftPage(above, below, tuple(rows), above + caret - start,
+                        column, 2 + _row_width(rows[-1]))
+    if (not rows or page.total > AGY_DRAFT_MAX_ROWS
+            or column < 2 or column > 2 + _row_width(rows[caret-start])):
+        return None
+    return page
+
+
+class AgyDraftProof:
+    """Accumulate all rows with exact overlap; refuse gaps and changed pages."""
+
+    def __init__(self, page, text):
+        self.total = page.total
+        self.expected = text
+        self.rows = {}
+        self.last = None
+        self.initial = page
+
+    def add(self, page):
+        if page.total != self.total:
+            return False
+        shown = dict(enumerate(page.rows, page.above))
+        overlap = self.rows.keys() & shown.keys()
+        if self.rows and (not overlap or any(self.rows[i] != shown[i] for i in overlap)):
+            return False
+        self.rows.update(shown)
+        self.last = page
+        return True
+
+    def complete(self):
+        if len(self.rows) != self.total:
+            return False
+        # Soft wrapping can hide separators at a visual row boundary. Do
+        # not fold whitespace *inside* a visible row, where an edit is
+        # observable. Never reconstruct or rewrite the native draft.
+        remaining = self.expected
+        for index in range(self.total):
+            row = self.rows[index].rstrip()
+            if not remaining.startswith(row):
+                remaining = remaining.lstrip()
+                if not remaining.startswith(row):
+                    return False
+            remaining = remaining[len(row):]
+        return not remaining.strip()
+
+    def next_move(self):
+        page = self.last
+        if not page.above:
+            return None
+        # Keep at least two visual rows in common with the preceding page.
+        target = max(0, page.above - max(1, len(page.rows)-3))
+        if target == 0:
+            return 'C-Home', None, 0
+        return 'Up', page.cursor-target, target
+
+
 def bare_slash(text):
     value = text.strip()
     return value if value == '/' or SLASH_NAME.fullmatch(value) else None
