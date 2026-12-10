@@ -19,7 +19,52 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      scope: ${{ steps.scope.outputs.scope }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        with:
+          fetch-depth: 0
+          sparse-checkout: scripts/ci_test_scope.py
+          sparse-checkout-cone-mode: false
+      - name: Classify changes
+        id: scope
+        shell: bash
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          scope=all
+          case "$GITHUB_EVENT_NAME" in
+            pull_request)
+              scope=$(python3 scripts/ci_test_scope.py "$PR_BASE" "$PR_HEAD") || scope=all
+              ;;
+            push)
+              scope=$(python3 scripts/ci_test_scope.py --push "$PUSH_BEFORE" "$GITHUB_SHA") || scope=all
+              if [[ "$scope" != docs ]]; then scope=all; fi
+              ;;
+          esac
+          case "$scope" in
+            docs|mini-graph|backend|transport|startup|all) ;;
+            *) scope=all ;;
+          esac
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"
+          if [[ "$scope" == docs ]]; then
+            echo "Documentation-only run. The documentation tests will run." >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            echo "Shadow selection: $scope. The full suite will also run." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Full suite: $GITHUB_EVENT_NAME" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   bridge-shards:
+    needs: scope
+    if: needs.scope.outputs.scope != 'docs'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -83,7 +128,7 @@ jobs:
           retention-days: 7
 
   tests:
-    needs: bridge-shards
+    needs: [scope, bridge-shards]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -100,36 +145,16 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Classify pull request changes
-        id: scope
-        shell: bash
-        env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-        run: |
-          scope=all
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            scope=$(python3 scripts/ci_test_scope.py "$PR_BASE" "$PR_HEAD") || scope=all
-          fi
-          case "$scope" in
-            docs|mini-graph|backend|transport|startup|all) ;;
-            *) scope=all ;;
-          esac
-          echo "scope=$scope" >> "$GITHUB_OUTPUT"
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            echo "Shadow selection: $scope. The full suite will also run." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "Full suite: $GITHUB_EVENT_NAME" >> "$GITHUB_STEP_SUMMARY"
-          fi
-
       # Shared target contract: deploy actual Telemetry payload in fixtures.
       - uses: actions/checkout@v4
+        if: needs.scope.outputs.scope != 'docs'
         with:
           repository: gyroid-eth/orrery-telemetry
           ref: c4d1985c2a0c9587ce412da10f53d8085606912c
           fetch-depth: 0
           path: .telemetry-contract
       - name: Place contract fixtures outside the cockpit checkout
+        if: needs.scope.outputs.scope != 'docs'
         run: |
           mv .telemetry-contract "$RUNNER_TEMP/telemetry-contract"
           echo "ORRERY_TEST_TELEMETRY_ROOT=$RUNNER_TEMP/telemetry-contract" >> "$GITHUB_ENV"
@@ -137,33 +162,40 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: pip
+          cache: ${{ needs.scope.outputs.scope != 'docs' && 'pip' || '' }}
           cache-dependency-path: bridge/requirements.txt
 
       - uses: actions/setup-node@v4
+        if: needs.scope.outputs.scope != 'docs'
         with:
           node-version: "22"
 
       # e2e_bridge.py drives its own tmux server (tmux -L orrery-e2e-*)
       - name: Install tmux
+        if: needs.scope.outputs.scope != 'docs'
         run: sudo apt-get update && sudo apt-get install -y tmux
 
       - name: Install Python dependencies
+        if: needs.scope.outputs.scope != 'docs'
         run: python -m pip install -r bridge/requirements.txt pytest pytest-asyncio -e "$ORRERY_TEST_TELEMETRY_ROOT/packages/agentstack_mail"
+
+      - name: Install documentation test dependencies
+        if: needs.scope.outputs.scope == 'docs'
+        run: python -m pip install pytest PyYAML
 
       - name: Prepare test reports
         run: mkdir -p "$RUNNER_TEMP/ci-test-reports"
 
       - name: Check documentation and publication hygiene
         id: hygiene
-        if: steps.scope.outputs.scope != 'all'
+        if: needs.scope.outputs.scope != 'all'
         run: >-
           python -m pytest -q -rs --junitxml="$RUNNER_TEMP/ci-test-reports/hygiene.xml"
           tools/test_ci_test_scope.py tools/test_docs_index.py tools/test_no_personal_identifiers.py
 
       - name: Mini Graph unit and browser regressions
         id: mini_graph
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.scope.outputs.scope != 'docs' }}
         working-directory: bridge
         run: |
           trap '../scripts/test-browser.sh stop' EXIT
@@ -185,11 +217,11 @@ jobs:
 
       - name: Focused bridge regressions (shadow)
         id: focused
-        if: ${{ !cancelled() && contains(fromJSON('["backend","transport","startup"]'), steps.scope.outputs.scope) }}
+        if: ${{ !cancelled() && contains(fromJSON('["backend","transport","startup"]'), needs.scope.outputs.scope) }}
         working-directory: bridge
         shell: bash
         env:
-          SCOPE: ${{ steps.scope.outputs.scope }}
+          SCOPE: ${{ needs.scope.outputs.scope }}
           ORRERY_E2E_V2: "1"
         run: |
           paths=$(python ../scripts/ci_test_scope.py --tests "$SCOPE")
@@ -199,7 +231,7 @@ jobs:
           python -m pytest -q -rs --junitxml="$RUNNER_TEMP/ci-test-reports/focused.xml" "${tests[@]}"
 
       - name: Download bridge shard reports
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.scope.outputs.scope != 'docs' }}
         uses: actions/download-artifact@v4
         with:
           pattern: bridge-shard-*
@@ -207,7 +239,7 @@ jobs:
 
       - name: Verify bridge shard coverage and merge reports
         id: bridge
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.scope.outputs.scope != 'docs' }}
         shell: bash
         env:
           SHARDS_RESULT: ${{ needs.bridge-shards.result }}
@@ -222,7 +254,7 @@ jobs:
       - name: bridge e2e (own tmux server)
         id: bridge_e2e
         # Run even when an earlier suite failed, so one failure hides nothing.
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.scope.outputs.scope != 'docs' }}
         working-directory: bridge
         env:
           ORRERY_E2E_V2: "1"
@@ -231,29 +263,30 @@ jobs:
       - name: tools tests
         id: tools
         # Run even when an earlier suite failed, so one failure hides nothing.
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.scope.outputs.scope != 'docs' }}
         run: python -m pytest -q -rs --junitxml="$RUNNER_TEMP/ci-test-reports/tools.xml" tools
 
       - name: descriptor quality (node)
         id: descriptor
         # Run even when an earlier suite failed, so one failure hides nothing.
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.scope.outputs.scope != 'docs' }}
         run: node tools/descriptor_quality_js_test.js
 
       - name: Compare shadow and full test outcomes
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.scope != 'docs' }}
         env:
-          SCOPE: ${{ steps.scope.outputs.scope }}
+          SCOPE: ${{ needs.scope.outputs.scope }}
           DESCRIPTOR: ${{ steps.descriptor.outcome }}
         run: |
           python scripts/ci_shadow_report.py "$RUNNER_TEMP/ci-test-reports" "$SCOPE" \
             "$DESCRIPTOR" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Verify full test suites and shadow results
+      - name: Verify selected test suites
         if: ${{ !cancelled() }}
         shell: bash
         env:
-          SCOPE: ${{ steps.scope.outputs.scope }}
+          SCOPE: ${{ needs.scope.outputs.scope }}
+          SHARDS_RESULT: ${{ needs.bridge-shards.result }}
           HYGIENE: ${{ steps.hygiene.outcome }}
           MINI_GRAPH: ${{ steps.mini_graph.outcome }}
           FOCUSED: ${{ steps.focused.outcome }}
@@ -262,12 +295,15 @@ jobs:
           TOOLS: ${{ steps.tools.outcome }}
           DESCRIPTOR: ${{ steps.descriptor.outcome }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" != pull_request && "$SCOPE" != all ]]; then
+          if [[ "$GITHUB_EVENT_NAME" != pull_request && "$SCOPE" != all &&
+                ! ( "$GITHUB_EVENT_NAME" == push && "$SCOPE" == docs ) ]]; then
             echo "A $GITHUB_EVENT_NAME run requires full coverage"
             exit 1
           fi
+          full_expected=success
           case "$SCOPE" in
-            docs|mini-graph) hygiene_expected=success; focused_expected=skipped ;;
+            docs) hygiene_expected=success; focused_expected=skipped; full_expected=skipped ;;
+            mini-graph) hygiene_expected=success; focused_expected=skipped ;;
             backend|transport|startup) hygiene_expected=success; focused_expected=success ;;
             all) hygiene_expected=skipped; focused_expected=skipped ;;
             *) echo "Missing or invalid test scope"; exit 1 ;;
@@ -280,11 +316,17 @@ jobs:
               return 1
             fi
           }
+
           check hygiene "$HYGIENE" "$hygiene_expected"
-          check mini_graph "$MINI_GRAPH"
+          check mini_graph "$MINI_GRAPH" "$full_expected"
           check focused "$FOCUSED" "$focused_expected"
-          check bridge "$BRIDGE"
-          check bridge_e2e "$BRIDGE_E2E"
-          check tools "$TOOLS"
-          check descriptor "$DESCRIPTOR"
-          echo "Verified full suite (shadow selection: $SCOPE)" >> "$GITHUB_STEP_SUMMARY"
+          check bridge "$BRIDGE" "$full_expected"
+          check bridge_e2e "$BRIDGE_E2E" "$full_expected"
+          check tools "$TOOLS" "$full_expected"
+          check descriptor "$DESCRIPTOR" "$full_expected"
+          if [[ "$SCOPE" == docs ]]; then
+            check bridge_shards "$SHARDS_RESULT" skipped
+            echo "Verified documentation tests" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Verified full suite (shadow selection: $SCOPE)" >> "$GITHUB_STEP_SUMMARY"
+          fi
