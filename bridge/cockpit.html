@@ -13778,10 +13778,8 @@ async function submitRemoteSpawn(){
   saveSpawnDraft();
   const receipt=[...crypto.getRandomValues(new Uint8Array(16))].map(byte=>byte.toString(16).padStart(2,'0')).join('');
   const base='/telemetry/peer-relay/'+encodeURIComponent(slug)+'/view/spawn';
+  // That machine checks the name with its own launch's pattern and answers with a reason.
   const choices=spawnRemoteChoices(),name=choices&&spawnRemoteNaming()?composedName():'';
-  if(name&&!/^[A-Za-z][A-Za-z0-9]{2,63}$/.test(name)){
-    spawnProblem='Use 3–64 letters or digits in the name.';updateSpawnAvailability();spawnTask.focus();return;
-  }
   const payload={catalog:catalog.catalog,receipt,model:spawnRemoteModel,harness:route.id,
     directory:spawnRemoteDir,task:spawnTask.value.trim(),effort:spawnRemoteEffort,
     role:choices?spawnRole.value.trim():'',...(name?{name}:{}),...remoteSpawnToolChoices()};
