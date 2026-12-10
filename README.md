@@ -20,7 +20,7 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない�
 </p>
 
 <p align="center">
-  <em>手元の Mac や Windows・Linux マシンにいる各プロバイダーのエージェントが 1 つの画面に並び、互いに ORRERY Mail で連携し、判断が必要な瞬間だけデスクトップにもスマホにも届きます。</em>
+  <em>手元の Mac や Windows・Linux のコンピューターにいる各プロバイダーのエージェントが 1 つの画面に並び、互いに ORRERY Mail で連携し、判断が必要な瞬間だけデスクトップにもスマホにも届きます。</em>
 </p>
 
 <p align="center">
@@ -41,8 +41,8 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない�
       <strong>1. 複数モデル連携 &amp; 一斉送信</strong> — 異なるプロバイダーを 1 チームにし、<code>@</code> や選択からまとめて指示。
     </td>
     <td width="50%" valign="top">
-      <a href="docs/images/guides/multi-machine-open-send.gif"><img src="docs/images/guides/multi-machine-open-send.gif" alt="3 台のコンピューター（Studio・Workstation・Cluster）の agent が一覧と Mini Graph に並び、別のコンピューターの agent を開いて生ターミナルに直接 1 行打って送り、Reader で返事を読む"></a><br>
-      <strong>2. 複数マシンを 1 画面で操作</strong> — Mac・Windows・Linux を <code>REMOTE</code> タブで直接操作し、Peer Mail で連携。
+      <a href="docs/images/guides/multi-machine-open-send.gif"><img src="docs/images/guides/multi-machine-open-send.gif" alt="3 台のコンピューター（Studio・Workstation・Cluster）のエージェントが一覧と Mini Graph に並び、別のコンピューターのエージェントを開いて生ターミナルに直接 1 行打って送り、Reader で返事を読む"></a><br>
+      <strong>2. 複数のコンピューターを 1 画面で操作</strong> — Mac・Windows・Linux を <code>REMOTE</code> タブで直接操作し、Peer Mail で連携。
     </td>
   </tr>
   <tr>
@@ -51,18 +51,18 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない�
       <strong>3. 見張らなくていい監視</strong> — Mail が光（comet）で飛び、<code>need you</code> と Mini Graph に要確認が集約。
     </td>
     <td width="50%" valign="top">
-      <a href="docs/images/guides/read-a-file.gif"><img src="docs/images/guides/read-a-file.gif" alt="Reader で agent の返事を読み、参照ファイルを開く"></a><br>
+      <a href="docs/images/guides/read-a-file.gif"><img src="docs/images/guides/read-a-file.gif" alt="Reader でエージェントの返事を読み、参照ファイルを開く"></a><br>
       <strong>4. チャット UI（Reader）と Obsidian</strong> — 生ログを読みやすく整え、参照ファイルやノートをその場で確認。
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <a href="docs/images/guides/permission-switch-any-harness.gif"><img src="docs/images/guides/permission-switch-any-harness.gif" alt="Mac の Antigravity で画面操作を Control に切り替え、Windows の Hermes で ego lite、Codex CLI で My Browser と reasoning effort（medium → xhigh）を順に切り替える"></a><br>
-      <strong>5. 画面操作・ブラウザ・effort 切替</strong> — 5 ハーネスすべてで権限や思考の深さを会話の途中から変更。
+      <strong>5. 画面操作・ブラウザー・effort 切替</strong> — 5 ハーネスすべてで権限や思考の深さを会話の途中から変更。
     </td>
     <td width="50%" valign="top">
-      <div align="center"><a href="docs/images/guides/mobile.gif"><img src="docs/images/guides/mobile.gif" alt="スマホで agent を選び、作業を読み、指示を送る" width="220"></a></div>
-      <strong>6. スマホから指揮 &amp; 割込（Steer）</strong> — 外出先から Tailscale 経由で確認・承認・途中からの軌道修正。
+      <div align="center"><a href="docs/images/guides/mobile.gif"><img src="docs/images/guides/mobile.gif" alt="スマホでエージェントを選び、作業を読み、指示を送る" width="220"></a></div>
+      <strong>6. スマホから指揮 &amp; 割り込み（Steer）</strong> — 外出先から Tailscale 経由で確認・承認・途中からの軌道修正。
     </td>
   </tr>
 </table>
@@ -76,10 +76,10 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない�
 <details>
 <summary>役割分担・自律連携・一斉送信（Visible / Hidden）・利用枠・ファイル予約・活用例を開く</summary>
 
-設計と統合は **Claude Code**、実装とテストは **Codex**、画面確認は **Gemini**、調査や反復作業は **OpenCode Go**・**DeepSeek**・**Local LLM**——普段の CLI の設定や会話の形を変えずに `tmux` の上へそのまま載せ、同じ画面・同じ操作（起動・選択・一括送信・承認・終了）で組み合わせて動かせます。
+設計と統合は **Claude Code**、実装とテストは **Codex**、画面確認は **Gemini**、調査や反復作業は **OpenCode Go**・**DeepSeek**・**Local LLM**——普段の CLI の設定や会話の形を変えずに `tmux` の上へそのまま載せ、同じ画面・同じ操作（起動・選択・一斉送信・承認・終了）で組み合わせて動かせます。
 
-- **親が別会社の子を立て、子が終わると親が自動で起きる**: 親エージェントが別プロバイダーの子を起動して仕事を分け、子は終わると **ORRERY Mail** で報告します。親は受信通知で自動起床して次の工程へ進むため、人間が張り付いていなくてもチームが回ります。
-- **`@` と選択からコンピューター・プロバイダーをまたいで一斉送信**: 入力欄に `@` を打って名前や役割から宛先を選ぶか、左の **Agents** 一覧で **Select** → **Message** を使えば、手元とペアにした別マシンのエージェントを混ぜて 1 回で送れます。
+- **親が別プロバイダーの子を立て、子が終わると親が自動で起きる**: 親エージェントが別プロバイダーの子を起動して仕事を分け、子は終わると **ORRERY Mail** で報告します。親は受信通知で自動起床して次の工程へ進むため、人間が張り付いていなくてもチームが回ります。
+- **`@` と選択からコンピューター・プロバイダーをまたいで一斉送信**: 入力欄に `@` を打って名前や役割から宛先を選ぶか、左の **Agents** 一覧で **Select** → **Message** を使えば、手元とペアにした別のコンピューターのエージェントを混ぜて 1 回で送れます。
   - **Visible recipients（互いの名前を共有して協働する）**: 各エージェントへの本文の前に `Also sent to <名前>. You can contact each other via ORRERY Mail.` が添えられます。受け手同士がほかに誰へ届いたかをすぐ把握でき、そのまま ORRERY Mail で連絡を取り合って協力できます。
   - **Hidden recipients（Bcc のように名前を伏せて一斉通知する）**: 宛先どうしの名前を伏せたまま同じ内容を届けます。作業方針の変更や、突然の出来事・前提の更新を全員へ broadcast 的に知らせたいときに使えます。
 - **利用枠と残高を見ながらプロバイダーを回す（[Usage left](docs/check-usage.md)）**: 画面上部に Claude・Codex の 5 時間 / 7 日枠とリセット時刻、OpenCode Go・DeepSeek の残高が並びます。片方の枠が減ってきたら、次の仕事は別のプロバイダーへ自然に振り分けられます。
@@ -93,28 +93,28 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない�
 
 ![入力欄で @ から 2 体を宛先に選び、Visible recipients（To / Cc）と Hidden recipients（Bcc）を切り替えて送信する](docs/images/guides/mention-recipients.gif)
 
-詳しくは [複数の agent に同じ指示を送る](docs/manage-agents.md#send-to-several-agents) · [子 agent に仕事を分ける](docs/delegation.md) · [利用枠とリセット時刻を見る](docs/check-usage.md) · [ファイル予約](docs/file-reservations.md)。
+詳しくは [複数のエージェントに同じ指示を送る](docs/manage-agents.md#send-to-several-agents) · [子エージェントに仕事を分ける](docs/delegation.md) · [利用枠とリセット時刻を見る](docs/check-usage.md) · [ファイル予約](docs/file-reservations.md)。
 
 </details>
 
-### 2. 複数マシンを 1 画面で操作・連携する
+### 2. 複数のコンピューターを 1 画面で操作・連携する
 
 <details>
-<summary>ペアリング・REMOTE タブ・Peer Mail・負荷とブラウザ終了・活用例を開く</summary>
+<summary>ペアリング・REMOTE タブ・Peer Mail・負荷とブラウザー終了・活用例を開く</summary>
 
 Mac・Windows・Linux のように[コンピューターをペアリング](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md)すると（Mac 2 台・Windows 1 台の 3 台構成・全 6 方向で実機確認済み）、それぞれのコンピューターで動く各プロバイダーのエージェントが、左の **Agents** 一覧・右の **Mini Graph**・全画面 **Planetarium** に、コンピューターごとの色と**星雲**でまとまって並びます。ペアリングしていれば自動で表示され、単機運用のときは従来の単機画面のまま使えます。
 
 - **手元と同じ画面で操作**: 一覧・グラフでの状態確認、**`REMOTE`** タブでの Reader と生ターミナル（直接の入力・改行を含む送信・Split view での並列表示）、Select でのまとめ選択、Mail の差出人の名前からその pane を開くこと、一覧からの終了（Exit。相手のコンピューターが一回限りの許可を出してから止めます）まで、手元のエージェントと同じ画面で行えます。
 - **コンピューターをまたぐ自律連携（Peer Mail）**: ペアにしたコンピューターの相手は、エージェントが普段の **ORRERY Mail** ツール（`send_message` / `reply_message`）の宛先に `Name@machine` と書くだけでそのまま届き、相手の受信通知で自動起床します。通信は相互 TLS（証明書ピン留め）で保護され、相手が停止しているときはキューに溜めず即エラーを返します。
-- **[複数コンピューターの負荷確認とブラウザ終了](docs/usage.md#機械の負荷)**: 画面上部の輪が、つないでいる全コンピューターの中で一番使われている資源（CPU・Memory・Disk / Temp）を 1 つ表示し、50% で黄・80% で赤になります。押すとコンピューターごとの CPU・GPU（取得できるとき）・Memory と Disk の空き（飽和していれば `Saturated`）に加えて、どのエージェントがどの headless / 自動操作ブラウザを開いているか（エージェント名・種類・起動からの時間・メモリ）が一覧で分かります。閉じてよいブラウザは閉じるボタンを 2 回押して閉じられ、別のコンピューターのブラウザも同じ一覧から終了できます。
+- **[複数のコンピューターの負荷確認とブラウザー終了](docs/usage.md#機械の負荷)**: 画面上部の輪が、つないでいる全コンピューターの中で一番使われている資源（CPU・Memory・Disk / Temp）を 1 つ表示し、50% で黄・80% で赤になります。押すとコンピューターごとの CPU・GPU（取得できるとき）・Memory と Disk の空き（飽和していれば `Saturated`）に加えて、どのエージェントがどの headless / 自動操作ブラウザーを開いているか（エージェント名・種類・起動からの時間・メモリ）が一覧で分かります。閉じてよいブラウザーは閉じるボタンを 2 回押して閉じられ、別のコンピューターのブラウザーも同じ一覧から終了できます。
 
 **たとえばこんな使い方:**
-- **余っている PC・Mac・Linux マシンを常時稼働のエージェントサーバーに**: 推論はクラウドの最新モデル（Claude・Codex・Gemini・DeepSeek など）が行うため、余っているコンピューターは CLI と `tmux` が動けば十分で GPU は不要です（GPU マシンに Local LLM を載せて手元のノート PC から呼び出す構成も組めます）。Tailscale などのプライベートネットワーク上で[コンピューターをペアリング](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md)すれば、手元の作業マシンを重くせずに多数のエージェントを 24 時間動かし、状態の確認・`REMOTE` タブでの Reader とターミナルの操作・指示の送信・Mail 連携を手元の画面から行えます。
-- **移動するときの引き継ぎ**: ノート PC を閉じて出かける前に、手元のエージェントから据え置きマシンのエージェントへ `Name@machine` 宛ての ORRERY Mail で仕事と文脈を渡せます（ファイルは Git や同期で共有する前提）。相手のエージェントは通知で自動起床し、あなたが移動している間も作業を続けます。
+- **余っている PC・Mac・Linux のコンピューターを常時稼働のエージェントサーバーに**: 推論はクラウドの最新モデル（Claude・Codex・Gemini・DeepSeek など）が行うため、余っているコンピューターは CLI と `tmux` が動けば十分で GPU は不要です（GPU のあるコンピューターに Local LLM を載せて手元のノート PC から呼び出す構成も組めます）。Tailscale などのプライベートネットワーク上で[コンピューターをペアリング](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md)すれば、手元の作業用のコンピューターを重くせずに多数のエージェントを 24 時間動かし、状態の確認・`REMOTE` タブでの Reader とターミナルの操作・指示の送信・Mail 連携を手元の画面から行えます。
+- **移動するときの引き継ぎ**: ノート PC を閉じて出かける前に、手元のエージェントから据え置きのコンピューターのエージェントへ `Name@machine` 宛ての ORRERY Mail で仕事と文脈を渡せます（ファイルは Git や同期で共有する前提）。相手のエージェントは通知で自動起床し、あなたが移動している間も作業を続けます。
 
-![3 台のコンピューター（Studio・Workstation・Cluster）の星雲間を彗星が走り、届いた ORRERY Mail の差出人の名前を押して別のコンピューターの agent の pane を開く](docs/images/guides/multi-machine-mail.gif)
+![3 台のコンピューター（Studio・Workstation・Cluster）の星雲間を彗星が走り、届いた ORRERY Mail の差出人の名前を押して別のコンピューターのエージェントの pane を開く](docs/images/guides/multi-machine-mail.gif)
 
-![負荷の輪を押して開いた複数コンピューターの一覧。各コンピューターの CPU・GPU・Memory・Disk と、エージェントが開いたブラウザおよび閉じるボタンを表示](docs/images/guides/machine-resources-machines.png)
+![負荷の輪を押して開いた複数コンピューターの一覧。各コンピューターの CPU・GPU・Memory・Disk と、エージェントが開いたブラウザーおよび閉じるボタンを表示](docs/images/guides/machine-resources-machines.png)
 
 詳しくは [コンピューターのペアリング・Peer Mail の仕様（Telemetry）](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md) · [機械の負荷を見る](docs/usage.md#機械の負荷)。
 
@@ -129,17 +129,17 @@ Mac・Windows・Linux のように[コンピューターをペアリング](http
 
 - **判断待ちを `need you` に集約**: 承認待ち（`!`）・質問待ち（`?`）のエージェントだけが上部の **need you** に集約され、出力上限や API エラーで止まった子（`Stalled`）も自動で知らせが届きます。
 - **Mini Graph で通信と状態を可視化**: Mail を送ると送り手から受け手へ光（comet）が走り、件名と本文をその場で追えます。誰が思考中か・出力速度はどうかをリングで把握でき、既定の **Planetarium**（Telemetry の network 図と同じ描き方）に加えて **Lineage**（親子の木）と **Focus**（開いているエージェントの周り）に切り替えられます（[Mini Graph の View](docs/usage.md#mini-orrery)）。
-- **全画面俯瞰・まとめ操作・再開（`RESUME`）**: 全画面の **Planetarium** で複数マシンの星雲と親子関係・やり取りを時間の幅で絞り込んで俯瞰でき、左の **Select** から複数体への一括送信や別マシンを含めた一括終了（Exit）が可能。終了したエージェントも文脈ごと再開（`RESUME`）できます。
+- **全画面俯瞰・まとめ操作・再開（`RESUME`）**: 全画面の **Planetarium** で複数のコンピューターの星雲と親子関係・やり取りを時間の幅で絞り込んで俯瞰でき、左の **Select** から複数体への一斉送信や別のコンピューターを含めた一括終了（Exit）が可能。終了したエージェントも文脈ごと再開（`RESUME`）できます。
 
 ![チームの状態・親子関係・Mail の線を表示する Planetarium](docs/images/planetarium-network.png)
 
 ![Mini Graph の Lineage・Focus・Planetarium を横に並べた画像](docs/images/guides/mini-graph-views.png)
 
-![上部の 2 need you を押して質問や承認を待つ agent だけに絞り、Mini Graph の !・? の印を見ながら 1 体を開いて答えると need you が 1 つ減る](docs/images/guides/need-you.gif)
+![上部の 2 need you を押して質問や承認を待つエージェントだけに絞り、Mini Graph の !・? の印を見ながら 1 体を開いて答えると need you が 1 つ減る](docs/images/guides/need-you.gif)
 
-![Select で複数の agent を選んで Message で同じ指示をまとめて送り、続いて別のコンピューターの agent も含めて Exit を確定すると一覧から消える](docs/images/guides/select-agents.gif)
+![Select で複数のエージェントを選んで Message で同じ指示をまとめて送り、続いて別のコンピューターのエージェントも含めて Exit を確定すると一覧から消える](docs/images/guides/select-agents.gif)
 
-詳しくは [届いた ORRERY Mail を読む](docs/read-mail.md) · [Mini Graph で agent の詳細を見る](docs/inspect-mini-graph.md) · [agent の状態を見てまとめて選ぶ](docs/manage-agents.md)。
+詳しくは [届いた ORRERY Mail を読む](docs/read-mail.md) · [Mini Graph でエージェントの詳細を見る](docs/inspect-mini-graph.md) · [エージェントの状態を見てまとめて選ぶ](docs/manage-agents.md)。
 
 </details>
 
@@ -150,30 +150,30 @@ Mac・Windows・Linux のように[コンピューターをペアリング](http
 
 - **ChatGPT のようなチャット UI（Reader）**: ターミナルに流れる発言・ツール呼び出し・長いコマンド出力から「発言・操作・結果」を取り出し、長い出力を折りたたんで読みやすく整えます。Markdown の表や差分、エージェントが触ったファイルや画像も、チップを押すだけでその場でプレビューできます（別のコンピューターのエージェントも `REMOTE` タブの Reader で同様に読めます）。
 - **[Obsidian 連携](docs/obsidian.md)＋生ターミナル同時表示**: `[[wikilink]]` やコールアウトなど Obsidian の記法にも対応し、リンクをクリックして別ノートへジャンプできるため、エージェントが書いたメモや Vault の文書を読む **Obsidian ビューアー**としてもそのまま使えます。ローカルのエージェントは **Reader と生ターミナルを横に同時表示**でき、必要になった瞬間そのまま生ターミナルを直接操作できます。
-- **[作業中の割込指示（Steer）](docs/steer.md)**: エージェントのターンが終わるのを待ったり一度止めたりせず、デスクトップとスマホの両方から実行中のエージェントへ 1 行の軌道修正を送れます。承認・質問への回答・中断とは別の安全な専用経路で処理されます。
+- **[作業中の割り込みの指示（Steer）](docs/steer.md)**: エージェントのターンが終わるのを待ったり一度止めたりせず、デスクトップとスマホの両方から実行中のエージェントへ 1 行の軌道修正を送れます。承認・質問への回答・中断とは別の安全な専用経路で処理されます。
 
 ![Reader の返事のファイルチップから Properties・callout・表・埋め込み画像のあるノートを開き、wikilink で別ノートの見出しへ飛んで Back で元の位置に戻る](docs/images/guides/obsidian-reader-viewer.gif)
 
 ![作業中のエージェントへ返事を待たずに途中から Steer で指示を送る](docs/images/guides/steer-current-turn.gif)
 
-詳しくは [Reader で作業と参照ファイルを見る](docs/read-a-file.md) · [Obsidian 連携](docs/obsidian.md) · [作業中の割込指示（Steer）](docs/steer.md)。
+詳しくは [Reader で作業と参照ファイルを見る](docs/read-a-file.md) · [Obsidian 連携](docs/obsidian.md) · [作業中の割り込みの指示（Steer）](docs/steer.md)。
 
 </details>
 
-### 5. 画面操作・ブラウザ・effort 切替
+### 5. 画面操作・ブラウザー・effort 切替
 
 <details>
-<summary>Computer use・3 種のブラウザ・reasoning effort 途中変更の詳細を開く</summary>
+<summary>Computer use・3 種のブラウザー・reasoning effort 途中変更の詳細を開く</summary>
 
-Claude Code・Codex・dsh・Hermes・Antigravity のどれを使っていても、Mac でも Windows でも、会話の途中から画面操作・ブラウザ権限・reasoning effort を同じ操作で切り替えられます。調査やコード読解は権限 `Off` のまま進め、UI 確認や操作が必要な場面だけ `View` / `Control` やブラウザを渡して終わったら戻せます。
+Claude Code・Codex・dsh・Hermes・Antigravity のどれを使っていても、Mac でも Windows でも、会話の途中から画面操作・ブラウザー権限・reasoning effort を同じ操作で切り替えられます。調査やコード読解は権限 `Off` のまま進め、UI 確認や操作が必要な場面だけ `View` / `Control` やブラウザーを渡して終わったら戻せます。
 
-- **5 つのハーネスすべてで画面操作とブラウザを途中切替（自動再起動で文脈を保持）**: エージェントの詳細から **Computer use**（`Off` / `View` / `Control`）と **Browser** を切り替えられます。自動で起こし直され、検証済みの会話履歴を保ったまま戻ります（常駐ボットや Codex App など一部経路、および WSL 上の Claude Code での ego lite 再開を除く）。
+- **5 つのハーネスすべてで画面操作とブラウザーを途中切替（自動再起動で文脈を保持）**: エージェントの詳細から **Computer use**（`Off` / `View` / `Control`）と **Browser** を切り替えられます。自動で再起動され、検証済みの会話履歴を保ったまま戻ります（常駐ボットや Codex App など一部経路、および WSL2 上の Claude Code での ego lite 再開を除く）。
 - **[reasoning effort の途中変更](docs/usage.md#effort-を途中で変える)（止めずにその場で切替）**: 簡単な確認は軽く、難所だけ深く考えたいときに、**エージェントを止めず（再起動なし）**に effort を上げ下げできます（Claude Code・Codex・Antigravity・対応モデルの `dsh`・`Hermes` でデスクトップ / スマホ両対応）。
-- **用途で選べる 3 種類のブラウザ**: Cookie を引き継がない一時プロファイルの **Temporary Chrome**、普段のブラウザにつなぐ **My Browser**（macOS も Windows も Chrome・Brave・Edge）、エージェント専用の **ego lite** から選べます。Windows では ORRERY とエージェントが WSL2 で動き、Cua Driver・ego lite・My Browser で使うブラウザー（Chrome・Brave・Edge）は Windows 側に入れます（Temporary Chrome のみ WSL2 側）。
+- **用途で選べる 3 種類のブラウザー**: Cookie を引き継がない一時プロファイルの **Temporary Chrome**、普段のブラウザーにつなぐ **My Browser**（macOS も Windows も Chrome・Brave・Edge）、エージェント専用の **ego lite** から選べます。Windows では ORRERY とエージェントが WSL2 で動き、Cua Driver・ego lite・My Browser で使うブラウザー（Chrome・Brave・Edge）は Windows 側に入れます（Temporary Chrome のみ WSL2 側）。
 
 ![権限の変更を確認すると、同じノードに Restarting と表示され、再開すると役割名に戻る](docs/images/guides/mini-graph-restart.gif)
 
-詳しくは [画面操作とブラウザーの準備](docs/screen-and-browser-setup.md) · [Computer use](docs/computer-use.md) · [ブラウザと computer use の詳細](docs/delegation.md#ブラウザと-computer-use-何が届くか人がやること) · [effort の途中変更](docs/usage.md#effort-を途中で変える) · [Mini Graph で agent の詳細と起こし直しを見る](docs/inspect-mini-graph.md)。
+詳しくは [画面操作とブラウザーの準備](docs/screen-and-browser-setup.md) · [Computer use](docs/computer-use.md) · [ブラウザーと computer use の詳細](docs/delegation.md#ブラウザと-computer-use-何が届くか人がやること) · [effort の途中変更](docs/usage.md#effort-を途中で変える) · [Mini Graph でエージェントの詳細と再起動を見る](docs/inspect-mini-graph.md)。
 
 </details>
 
@@ -182,7 +182,7 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれを使っていても�
 <details>
 <summary>スマホ・タブレットからの監視・承認・Tailscale 接続の詳細を開く</summary>
 
-外出先やソファからでも、スマホ・タブレットのブラウザでデスク上のエージェントたちを見守り、動かしたままにできます。
+外出先やソファからでも、スマホ・タブレットのブラウザーでデスク上のエージェントたちを見守り、動かしたままにできます。
 
 - 関係図とステータスから、誰が動いていて誰が承認待ちかを即確認
 - 通知から承認カードや質問カードを開いてその場で応答（外出中でも子が止まらない）
@@ -191,7 +191,7 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれを使っていても�
 
 ![スマホの Reader で待ちの吹き出しの稲妻を押すと、端末が受け取る](docs/images/guides/queued-current-turn-mobile.gif)
 
-詳しくは [スマホから使う](docs/mobile.md) · [作業中の割込指示（Steer）](docs/steer.md)。
+詳しくは [スマホから使う](docs/mobile.md) · [作業中の割り込みの指示（Steer）](docs/steer.md)。
 
 </details>
 
@@ -203,8 +203,8 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれを使っていても�
 | --- | --- |
 | **CLI / ハーネス** | **Claude Code** · **Codex** · **[Gemini（Antigravity）](docs/antigravity.md)** · **[dsh / Hermes](docs/native-setup.md)**（OpenCode Go・DeepSeek・Local LLM） |
 | **モデル / 接続先** | Claude · OpenAI Codex · Gemini · DeepSeek · OpenCode Go · Local LLM（認証付き互換 API ほか — 詳細は [導入ガイド](docs/install.md)） |
-| **対応 OS（公式）** | **macOS** · **Windows**（導入時は WSL2 を利用） · **Linux**（Ubuntu 24.04 以降）（複数マシン連携は Mac 2 台・Windows 1 台の全 6 方向で実機確認済み） |
-| **コミュニティ実装** | Windows ネイティブ版（WSL2 不要）: [KMYsqHRK/orrery-windows](https://github.com/KMYsqHRK/orrery-windows) · agent のチームの掲示板: [sxdxmx/orrery-board](https://github.com/sxdxmx/orrery-board) |
+| **対応 OS（公式）** | **macOS** · **Windows**（導入時は WSL2 を利用） · **Linux**（Ubuntu 24.04 以降）（複数のコンピューターの連携は Mac 2 台・Windows 1 台の全 6 方向で実機確認済み） |
+| **コミュニティ実装** | Windows ネイティブ版（WSL2 不要）: [KMYsqHRK/orrery-windows](https://github.com/KMYsqHRK/orrery-windows) · エージェントのチームの掲示板: [sxdxmx/orrery-board](https://github.com/sxdxmx/orrery-board) |
 
 Claude / ChatGPT の契約アカウントがなくても、**OpenCode Go・DeepSeek・Local LLM だけ**ですぐに始められます。
 
@@ -218,26 +218,26 @@ macOS・Windows（WSL2 上の Ubuntu）・Ubuntu 24.04 以降のターミナル�
 curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/get.sh | bash
 ```
 
-**設定や常駐サービスを勝手に書き換えません。** まずリポジトリを取得したあと、導入計画を表示し、`yes` と確認してから設定・起動へ進みます。新規導入の ORRERY Mail は最初から **instance scope**（1 台に 1 つの共有名簿・複数マシンのペアリングに対応した新しい方式）で初期化されます。
+**設定や常駐サービスを勝手に書き換えません。** まずリポジトリを取得したあと、導入計画を表示し、`yes` と確認してから設定・起動へ進みます。新規導入の ORRERY Mail は最初から **instance scope**（1 台に 1 つの共有名簿・複数のコンピューターのペアリングに対応した新しい方式）で初期化されます。
 
 1. **前提ツール**: Python 3.11 以上・`git`・`tmux`・`curl`（足りない場合は installer が入れ方を案内して安全に止まります）
 2. **計画を確認して `yes`**: 何をどこへ入れるかを確かめてから導入が進みます
-3. **ブラウザで開く**: 最後に表示される URL（既定 `http://127.0.0.1:8791/cockpit.html`）を開くと、初回ガイド **[Your first flight](docs/first-flight.md)** がエージェント起動から Mail 確認まで順に案内します
+3. **ブラウザーで開く**: 最後に表示される URL（既定 `http://127.0.0.1:8791/cockpit.html`）を開くと、初回ガイド **[Your first flight](docs/first-flight.md)** がエージェント起動から Mail 確認まで順に案内します
 
 > **いま使っている AI エージェントに導入を任せることもできます。**
-> Claude Code や Codex にそのまま手順を渡してセットアップを進める方法は [agent と導入を進める手順](docs/install-with-agent.md) にまとめています。
+> Claude Code や Codex にそのまま手順を渡してセットアップを進める方法は [エージェントと導入を進める手順](docs/install-with-agent.md) にまとめています。
 >
-> **既存の project scope（古い方式）から instance scope へ切り替える方へ**: 通常の更新は既存の scope を維持します。切り替え手順（agent が文書だけで完了できる手順付き）は [project scope から instance scope へ切り替える](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.md) を参照してください。
+> **既存の project scope（古い方式）から instance scope へ切り替える方へ**: 通常の更新は既存の scope を維持します。切り替え手順（エージェントが文書だけで完了できる手順付き）は [project scope から instance scope へ切り替える](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.md) を参照してください。
 
-Claude Code と Codex はそれぞれの CLI にログイン済みであればそのまま利用できます。[Gemini](docs/antigravity.md)・[OpenCode Go・DeepSeek・Local LLM](docs/native-setup.md)、[スマホからの閲覧](docs/mobile.md)、[Obsidian 連携](docs/obsidian.md)などの準備は各ガイドまたは [導入ガイド](docs/install.md) を参照してください。agent に画面操作と専用ブラウザーを使わせるには、続けて [Cua Driver と ego lite を入れる](docs/screen-and-browser-setup.md) に進んでください。
+Claude Code と Codex はそれぞれの CLI にログイン済みであればそのまま利用できます。[Gemini](docs/antigravity.md)・[OpenCode Go・DeepSeek・Local LLM](docs/native-setup.md)、[スマホからの閲覧](docs/mobile.md)、[Obsidian 連携](docs/obsidian.md)などの準備は各ガイドまたは [導入ガイド](docs/install.md) を参照してください。エージェントに画面操作と専用ブラウザーを使わせるには、続けて [Cua Driver と ego lite を入れる](docs/screen-and-browser-setup.md) に進んでください。
 
 ---
 
 ## 仕組み
 
-ORRERY は 2 つの repository で構成されています。この repository が操作画面（**cockpit**）を、姉妹 repository の [ORRERY Telemetry](https://github.com/gyroid-eth/orrery-telemetry) がエージェントの状態観測・**ORRERY Mail**（およびオプトインの相互 TLS **Peer Mail**）・installer を担います。各エージェントはそれぞれのコンピューターの `tmux` の中で稼働するため、ブラウザを閉じても作業は止まりません。
+ORRERY は 2 つの repository で構成されています。この repository が操作画面（**cockpit**）を、姉妹 repository の [ORRERY Telemetry](https://github.com/gyroid-eth/orrery-telemetry) がエージェントの状態観測・**ORRERY Mail**（およびオプトインの相互 TLS **Peer Mail**）・installer を担います。各エージェントはそれぞれのコンピューターの `tmux` の中で稼働するため、ブラウザーを閉じても作業は止まりません。
 
-![cockpit と Telemetry は同じ agent を見る 2 つの画面](docs/images/cockpit_telemetry_relation.svg)
+![cockpit と Telemetry は同じエージェントを見る 2 つの画面](docs/images/cockpit_telemetry_relation.svg)
 
 ---
 
@@ -255,13 +255,13 @@ ORRERY は 2 つの repository で構成されています。この repository �
 ## コミュニティ実装
 
 - [KMYsqHRK/orrery-windows](https://github.com/KMYsqHRK/orrery-windows) — `@KMYsqHRK` による Windows ネイティブ版（WSL2 不要・独立した別 repository として開発・保守されています。公式の Windows 対応は引き続き WSL2 上の Ubuntu です）。
-- [sxdxmx/orrery-board](https://github.com/sxdxmx/orrery-board) — `@sxdxmx` による、agent のチームの掲示板です。ORRERY Mail の topic を使った名簿・計画・周回と、読むだけのビュワーを足します。本体は変えず、Mail と dashboard の公開の口だけを使う外付けのツールで、独立した別 repository として開発・保守されています（作者の確認は macOS のみ）。
+- [sxdxmx/orrery-board](https://github.com/sxdxmx/orrery-board) — `@sxdxmx` による、エージェントのチームの掲示板です。ORRERY Mail の topic を使った名簿・計画・周回と、読むだけのビュワーを足します。本体は変えず、Mail と dashboard の公開の口だけを使う外付けのツールで、独立した別 repository として開発・保守されています（作者の確認は macOS のみ）。
 
 ## セキュリティとプライバシー
 
 操作画面（cockpit）は `127.0.0.1` だけで待ち受け、ほかのコンピューターからの直接接続は受けません。同じコンピューターの中では認証をしないので、信頼できないプログラムが動くコンピューターでは使わないでください。別のコンピューターとつなぐ **Peer Mail** は既定オフ（明示オプトイン）で、双方の証明書をピン留めした相互 TLS の相手だけを受け付けます。
 
-端末の記録は `~/.orrery/history` に、入力の下書きと最近 50 件の送信はブラウザに残ります。機密を扱うときは、[保存されるデータ](docs/configuration.md#保存データとプライバシー)を先に確かめてください。
+端末の記録は `~/.orrery/history` に、入力の下書きと最近 50 件の送信はブラウザーに残ります。機密を扱うときは、[保存されるデータ](docs/configuration.md#保存データとプライバシー)を先に確かめてください。
 
 ## ライセンス
 

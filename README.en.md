@@ -4,7 +4,7 @@
 
 # ORRERY
 
-**AI agents from different models, working as one team—even across separate computers.**
+**AI agents from different models, working as one team—even across separate machines.**
 
 Use Claude Code, Codex, Gemini, DeepSeek, OpenCode Go, and local LLMs through the CLIs you already run—collaborating directly over ORRERY Mail with no relay server, watched and operated from one screen.<br>
 Claude Code, Codex, dsh, Hermes or Antigravity can each run as a top-level orchestrator and [hand work to child agents](docs/en/delegation.md#start-a-top-level-orchestrator-and-its-children).
@@ -106,7 +106,7 @@ Once you [pair your machines](https://github.com/gyroid-eth/orrery-telemetry/blo
 
 - **Same controls for remote agents**: Watch their status in the roster and graph, open them in a **`REMOTE`** tab with Reader and the terminal (you can type into it directly, send single- or multi-line messages, and place local and remote agents side by side in Split view), include them in Select, open a remote agent's pane from its name in Mail, and Exit them from the roster (the remote machine grants a one-time permission before stopping it)—all from the same screen as your local agents.
 - **Autonomous cross-machine collaboration (Peer Mail)**: On paired machines, any agent can address an agent on another machine as `Name@machine` using the normal **ORRERY Mail** tools (`send_message` / `reply_message`). Delivery runs over pinned mutual TLS and wakes the recipient through the normal notification signal; if a peer is unreachable, the call returns an immediate error rather than queuing silently.
-- **[Live machine load & browser cleanup across computers](docs/en/usage.md#machine-load)**: The ring in the top bar highlights the single most-used resource (CPU, Memory, or Disk/Temp) across all connected computers, turning amber at 50% and red at 80%. Click it to view each computer’s CPU, GPU (when available), and free Memory and Disk—with `Saturated` flagged when a machine is under pressure—plus a list tying each headless or automation browser to the agent that opened it (agent name, kind, age, and memory). Closeable browsers take two clicks on the close button to shut down, including browsers running on other paired computers.
+- **[Live machine load & browser cleanup across machines](docs/en/usage.md#machine-load)**: The ring in the top bar highlights the single most-used resource (CPU, Memory, or Disk/Temp) across all connected machines, turning amber at 50% and red at 80%. Click it to view each machine’s CPU, GPU (when available), and free Memory and Disk—with `Saturated` flagged when a machine is under pressure—plus a list tying each headless or automation browser to the agent that opened it (agent name, kind, age, and memory). Closeable browsers take two clicks on the close button to shut down, including browsers running on other paired machines.
 
 **Examples in practice:**
 - **Turn a spare Mac, Windows PC, or Linux box into an always-on agent server**: Because cloud models (Claude, Codex, Gemini, DeepSeek, etc.) do the heavy inference, a spare machine only needs the CLIs and `tmux`—no GPU required (or pair a GPU machine running local LLMs with your daily laptop). [Pair it](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.en.md) over a private network such as Tailscale to run agents 24/7 without bogging down your daily laptop, while monitoring status, using `REMOTE` Reader and terminal tabs, sending instructions, and exchanging Mail from your desk screen.
@@ -114,7 +114,7 @@ Once you [pair your machines](https://github.com/gyroid-eth/orrery-telemetry/blo
 
 ![A comet streaks across the three machine nebulae (Studio, Workstation, Cluster) in Mini Graph, and clicking the sender name in the arrived Mail opens that remote agent's pane](docs/images/guides/multi-machine-mail.gif)
 
-![Machine load popover across multiple computers showing CPU, GPU, Memory, and Disk alongside agent-opened browsers and close buttons](docs/images/guides/machine-resources-machines.png)
+![Machine load popover across multiple machines showing CPU, GPU, Memory, and Disk alongside agent-opened browsers and close buttons](docs/images/guides/machine-resources-machines.png)
 
 Learn more: [Machine pairing & Peer Mail reference (Telemetry)](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.en.md) · [Machine load](docs/en/usage.md#machine-load).
 
