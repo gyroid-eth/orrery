@@ -7438,11 +7438,20 @@ function usageUntil(ts){          /* "6m" / "3d 11h" until a unix reset, '' when
   if(d)return h?`${d}d ${h}h`:`${d}d`;if(h)return m?`${h}h ${m}m`:`${h}h`;return `${Math.max(1,m)}m`;}
 function usageClock(ts){if(ts==null)return'';const d=new Date(ts*1000);
   return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');}
-const USAGE_REASON={sign_in_required:'sign in to Claude Code',codex_not_found:'codex not on PATH',
+const USAGE_REASON={sign_in_required:'sign in required',
+  account_auth_rejected:'Claude usage credentials rejected',account_identity_changed:'account changed, waiting for a fresh read',
+  credential_changed_unverified:'credentials changed, waiting for a fresh read',
+  fallback_credential_changed_unverified:'credentials changed, waiting for a fresh read',
+  account_usage_disabled:'account usage turned off',fallback_account_usage_disabled:'account usage turned off',
+  codex_not_found:'codex not on PATH',
   probe_failed:'not reachable',rate_limited:'rate limited, retrying later',no_windows_returned:'no windows returned',
   telemetry_unavailable:'telemetry is not answering',provider_not_reported:'not reported by telemetry',
   balance_key_unavailable:'no balance key is configured',balance_invalid_response:'the balance reply was unreadable',
   consumer_quota_official_app_only:'shown only in the Antigravity app'};
+function usageProviderReason(prov,fallback){
+  if(prov.provider==='claude'&&prov.reason==='sign_in_required')return 'Claude credentials not found';
+  return USAGE_REASON[prov.reason]||fallback;
+}
 // Slice the decimal text: binary floats can lose cents or round balances up.
 // The always-visible pill uses whole dollars; the open ledger uses cents.
 function usageUsd(value,digits=2){
@@ -7555,7 +7564,7 @@ function renderUsagePill(){
     slot.title=bind?`${name} ${usageWindowLabel(bind)}: ${usageWindowReading(bind,stale)}`
       +(countdown?`, resets in ${countdown}`:'')
       +(prov.status==='stale'&&bind.value_status!=='previous'?`, stale${prov.observed_at?', last read '+usageClock(prov.observed_at):''}`:'')
-      :(unknown?'current value unknown':prov?USAGE_REASON[prov.reason]||'unavailable':'waiting for update');
+      :(unknown?'current value unknown':prov?usageProviderReason(prov,'unavailable'):'waiting for update');
     for(const w of windows){
       if(w!==bind&&(usagePrevious(w,stale)||!usageHasValue(w)))slot.title+='\n'+usageWindowTitle(w,stale);
     }
@@ -7749,12 +7758,15 @@ function usageProviderRow(prov){
     .sort((a,b)=>(a.window_seconds||Infinity)-(b.window_seconds||Infinity));
   if(!windows.length){
     sec.classList.add('up-missing');
-    const reason=USAGE_REASON[prov.reason]||'Not available';
+    const reason=usageProviderReason(prov,'Not available');
     const {dial}=usageDialEl('?',`${providerName}: ${reason}`);
     head.append(name);
     const asof=usageAsOfEl(prov);if(asof)head.appendChild(asof);
     const note=document.createElement('div');note.className='up-empty';
     note.textContent=reason+'.'+(prov.observed_at&&!stale?' Last read at '+usageClock(prov.observed_at)+'.':'');
+    if(prov.provider==='claude'&&['sign_in_required','account_auth_rejected'].includes(prov.reason)){
+      note.textContent+=' This does not mean you are signed out. Check claude auth status; if signed in, run Claude Code normally (e.g. /usage), and sign in only if the CLI asks.';
+    }
     body.appendChild(note);
     sec.append(dial,body);
     sec.setAttribute('aria-label',`${shown}, not reported. ${reason}.`);

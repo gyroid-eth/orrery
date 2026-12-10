@@ -7,7 +7,7 @@ Two providers, two very different transports:
   ``Claude Code-credentials`` Keychain item). This is the same request the
   ClaudeBar menu-bar app makes. It is **read-only**: the probe never refreshes
   or writes the token back. Claude Code refreshes its own token while it runs,
-  so a stale token just reads as ``sign_in_required`` until the next session.
+  so a rejected token reads as ``account_auth_rejected`` until Claude Code renews it.
 * Codex: ``codex app-server`` on stdio, JSON-RPC ``account/rateLimits/read``.
   The App Server is a short-lived subprocess per read; ``windowDurationMins``
   decides the label, never the primary/secondary position.
@@ -226,7 +226,7 @@ def probe_claude(*, timeout: float = 8.0, now: float | None = None) -> ProviderU
     try:
         payload = _claude_fetch(token, timeout)
     except _AuthRequired:
-        return ProviderUsage("claude", "unavailable", None, reason="sign_in_required")
+        return ProviderUsage("claude", "unavailable", None, reason="account_auth_rejected")
     except _RateLimited as exc:
         log.info("claude usage probe rate limited; backing off %ss", exc.retry_after)
         return ProviderUsage("claude", "unavailable", None, reason="rate_limited",
@@ -428,6 +428,17 @@ class _CachedUsage:
     snapshot: ProviderUsage
 
 
+# Telemetry deliberately drops account-bound windows at these boundaries.
+# A cockpit transport fallback must not undo that decision.
+_CLAUDE_HARD_IDENTITY_REASONS = frozenset({
+    "sign_in_required", "account_auth_rejected", "account_identity_changed",
+})
+_CLAUDE_NO_FALLBACK_REASONS = _CLAUDE_HARD_IDENTITY_REASONS | {
+    "credential_changed_unverified", "account_usage_disabled",
+    "fallback_credential_changed_unverified", "fallback_account_usage_disabled",
+}
+
+
 @dataclass
 class UsageCache:
     """Per-provider memo with dated fallbacks when the dashboard is missed."""
@@ -477,9 +488,15 @@ class UsageCache:
     def put(self, snapshot: ProviderUsage, now: float, *, telemetry_checked_at: float | None = None) -> ProviderUsage:
         with self.lock:
             previous = self.entries.get(snapshot.provider)
+            claude_boundary = (snapshot.provider == "claude"
+                               and snapshot.reason in _CLAUDE_NO_FALLBACK_REASONS)
+            if (claude_boundary and snapshot.reason in _CLAUDE_HARD_IDENTITY_REASONS
+                    and (snapshot.status != "unavailable" or snapshot.windows)):
+                snapshot = replace(snapshot, status="unavailable", windows=())
             if snapshot.retry_after_seconds > 0:
                 self.blocked_until[snapshot.provider] = now + snapshot.retry_after_seconds
             if (snapshot.measurement_kind != "balance" and snapshot.status != "ok"
+                    and not claude_boundary
                     and previous and previous.snapshot.status in ("ok", "stale")):
                 before = previous.snapshot
                 observed = snapshot.observed_at
@@ -566,14 +583,17 @@ def provider_from_quota_payload(entry: Mapping[str, Any]) -> ProviderUsage:
     windows = windows_from_quota_buckets(entry.get("buckets"), provider=provider)
     status = str(entry.get("status") or "unavailable")
     observed_at = entry.get("observed_at")
+    reason = str(entry.get("reason") or "")
+    if provider == "claude" and reason in _CLAUDE_HARD_IDENTITY_REASONS:
+        windows = ()
     if not windows:
         return ProviderUsage(provider, "unavailable",
                              observed_at if isinstance(observed_at, int) else None,
-                             reason=str(entry.get("reason") or "no_windows_returned"))
+                             reason=reason or "no_windows_returned")
     return ProviderUsage(
         provider,
         "ok" if status in {"ok", "degraded"} else status,
         observed_at if isinstance(observed_at, int) else None,
         windows,
-        reason=str(entry.get("reason") or ""),
+        reason=reason,
     )

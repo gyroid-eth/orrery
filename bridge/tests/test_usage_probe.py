@@ -10,6 +10,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import pytest
+
 import usage_probe as up  # noqa: E402
 
 
@@ -245,3 +247,65 @@ def test_the_last_observation_survives_the_dashboard_going_away():
 
 def test_nothing_was_ever_observed_and_nothing_is_invented():
     assert up.UsageCache().last("claude") is None
+
+
+@pytest.mark.parametrize("reason", [
+    "sign_in_required", "account_auth_rejected", "account_identity_changed",
+    "credential_changed_unverified", "fallback_credential_changed_unverified",
+    "account_usage_disabled", "fallback_account_usage_disabled",
+])
+@pytest.mark.parametrize("before_status", ["ok", "stale"])
+def test_claude_identity_boundary_never_resurrects_cached_windows(reason, before_status):
+    cache = up.UsageCache()
+    good = up.ProviderUsage("claude", before_status, 100, (
+        up.UsageWindow("model-fable", "Fable", 87.0, 604800, 9000),
+    ))
+    cache.put(good, now=100, telemetry_checked_at=100)
+    denied = up.provider_from_quota_payload(_quota_entry(
+        "claude", [], status="unavailable", reason=reason, observed_at=200))
+    assert cache.put(denied, now=200, telemetry_checked_at=200) == denied
+    assert cache.get("claude", now=201) == denied
+    assert cache.last("claude") == denied
+    failure = up.ProviderUsage("claude", "unavailable", None, reason="telemetry_unavailable")
+    assert cache.put(failure, now=300).windows == ()
+    recovered = up.parse_claude_usage(CLAUDE_BODY, observed_at=400)
+    assert cache.put(recovered, now=400, telemetry_checked_at=400).windows == recovered.windows
+
+
+def test_claude_unverified_replacement_observation_never_merges_old_windows():
+    cache = up.UsageCache()
+    old = up.ProviderUsage("claude", "ok", 100, (
+        up.UsageWindow("model-fable", "Fable", 87.0, 604800, 9000),
+    ))
+    new = up.ProviderUsage("claude", "stale", 95, (
+        up.UsageWindow("five_hour", "5h", 65.0, 18000, 9000),
+    ), reason="fallback_credential_changed_unverified")
+    cache.put(old, now=100)
+    assert cache.put(new, now=200).windows == new.windows
+    assert cache.last("claude").windows == new.windows
+
+
+@pytest.mark.parametrize("reason", ["sign_in_required", "account_auth_rejected", "account_identity_changed"])
+def test_claude_hard_identity_boundary_discards_even_inconsistent_wire_windows(reason):
+    entry = _quota_entry("claude", [{"id": "five_hour", "label": "5h", "remaining_percent": 87}],
+                         status="unavailable", reason=reason)
+    usage = up.provider_from_quota_payload(entry)
+    assert usage.status == "unavailable"
+    assert usage.windows == ()
+    assert usage.reason == reason
+
+
+def test_claude_probe_distinguishes_missing_from_rejected_credentials(monkeypatch):
+    monkeypatch.setattr(up, "claude_access_token", lambda: None)
+    assert up.probe_claude(now=100).reason == "sign_in_required"
+    monkeypatch.setattr(up, "claude_access_token", lambda: "synthetic-fixture")
+    def reject(*args):
+        raise up._AuthRequired()
+    monkeypatch.setattr(up, "_claude_fetch", reject)
+    assert up.probe_claude(now=100).reason == "account_auth_rejected"
+
+
+def test_malformed_quota_reason_does_not_raise():
+    usage = up.provider_from_quota_payload(_quota_entry(
+        "claude", [], status="unavailable", reason=["unexpected"]))
+    assert usage.status == "unavailable" and usage.windows == ()

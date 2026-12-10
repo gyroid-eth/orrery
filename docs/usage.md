@@ -188,11 +188,14 @@ Settings の `Usage` で、Claude・Codex・OpenCode Go・DeepSeekなどのprovi
 
 | 表示 | 意味 |
 | --- | --- |
-| `sign in to Claude Code` | Claude Code の token が無い、または失効している |
+| `Claude credentials not found` | 使用量取得に使える認証情報が見つからない。CLIのログアウトとは限らない |
+| `Claude usage credentials rejected` | 使用量APIが認証を拒否した。`claude auth status` で確認し、ログイン済みならClaude Codeを通常どおり使用する。CLIが求める場合だけ再ログインする |
 | `codex not on PATH` | `codex` が見つからない |
 | `not reachable` | provider に届かない |
 | `rate limited · retrying later` | provider に回数を制限された。あとで取り直す |
 | `unavailable` | ORRERY Telemetry が止まっている、またはその provider の値を返していない |
+
+Claudeの認証情報の欠落・拒否・アカウント変更時は、前のアカウントに属する可能性がある残量を保持しません。復旧のためのモデル呼び出しやトークン更新をcockpitから自動実行することもありません。
 
 独立の窓（[独立の窓](#独立の窓)）では、残量表示を取りに行きません。
 

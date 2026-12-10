@@ -188,11 +188,14 @@ In Settings, `Usage` lets you show or hide each provider, including Claude, Code
 
 | Display | Meaning |
 | --- | --- |
-| `sign in to Claude Code` | The Claude Code token is missing or has expired |
+| `Claude credentials not found` | No credential is available to the usage reader; this does not establish that the CLI is signed out |
+| `Claude usage credentials rejected` | The usage endpoint rejected the credential. Check `claude auth status`, use Claude Code normally if signed in, and sign in again only if the CLI asks |
 | `codex not on PATH` | `codex` cannot be found |
 | `not reachable` | The provider cannot be reached |
 | `rate limited · retrying later` | The provider rate-limited the request. It will be retried later |
 | `unavailable` | ORRERY Telemetry is stopped, or is not returning a value for that provider |
+
+Missing or rejected Claude credentials and account changes discard cached usage that may belong to a different account. The cockpit does not automatically make model requests or renew tokens to recover usage.
 
 Standalone windows ([Standalone window](#standalone-window)) do not fetch the remaining quota.
 
