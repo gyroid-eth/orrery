@@ -50,7 +50,8 @@ ORRERY は、普段使っている CLI を `tmux` の中でそのまま動かし
 
 - **親が別会社の子を立て、子が終わると親が自動で起きる**: 親エージェントが別プロバイダーの子を起動して仕事を分け、子は終わると **ORRERY Mail** で報告します。親は受信通知で自動起床して次の工程へ進むため、人間が張り付いていなくてもチームが回ります。
 - **複数エージェントへの一括送信**: `@` メンションや一覧の複数選択で、コンピューターやプロバイダーをまたいで同じ指示をまとめて送れます（詳しくは下の 5）。
-- **利用枠と残高を見ながらプロバイダーを回す（[Usage left](docs/check-usage.md)）**: 画面上部に Claude・Codex の 5 時間 / 7 日枠とリセット時刻、OpenCode Go・DeepSeek の残高が並びます。片方の枠が減ってきたら、次の仕事は別のプロバイダーへ自然に振り分けられます（その左の輪でつないだコンピューターの負荷確認とブラウザ終了もできます。詳しくは下の 6）。
+- **利用枠と残高を見ながらプロバイダーを回す（[Usage left](docs/check-usage.md)）**: 画面上部に Claude・Codex の 5 時間 / 7 日枠とリセット時刻、OpenCode Go・DeepSeek の残高が並びます。片方の枠が減ってきたら、次の仕事は別のプロバイダーへ自然に振り分けられます（その左の輪でつないだコンピューターの負荷確認とブラウザ終了もできます。詳しくは下の 2）。
+- **[ファイル予約（File Reservations）](docs/file-reservations.md)**: 複数のエージェントが同じファイルを同時編集して衝突するのを自動で防ぎます（新しい **instance scope** では `protected-roots.json` と Settings → Protected folders で管理）。
 
 **たとえばこんな組み合わせ:**
 - **Local LLM × クラウドモデルで機密データと高度推論を分業**: 秘匿性の高い資料やローカル専用データは手元の **Local LLM** で読み込み・要約やマスク処理を行い、整理済みの要件だけを **Claude Code / Codex** などのクラウドモデルへ ORRERY Mail で渡して設計・実装を進める。
@@ -65,7 +66,7 @@ ORRERY は、普段使っている CLI を `tmux` の中でそのまま動かし
 
 </details>
 
-詳しくは [複数の agent に同じ指示を送る](docs/manage-agents.md#send-to-several-agents) · [子 agent に仕事を分ける](docs/delegation.md) · [利用枠とリセット時刻を見る](docs/check-usage.md)。
+詳しくは [複数の agent に同じ指示を送る](docs/manage-agents.md#send-to-several-agents) · [子 agent に仕事を分ける](docs/delegation.md) · [利用枠とリセット時刻を見る](docs/check-usage.md) · [ファイル予約](docs/file-reservations.md)。
 
 ---
 
@@ -77,6 +78,7 @@ Mac・Windows・Linux のように[コンピューターをペアリング](http
 - **別のコンピューターのエージェントを `REMOTE` タブで開いて読む**: 一覧やグラフから別のコンピューターのエージェントを押すと **`REMOTE`** タブが開き、チャット UI（**Reader**）と入力欄が表示されます。Split view で手元のエージェントと横に並べて追うこともできます。
 - **画面からそのまま送る**: 改行を含む指示も、そのまま別のコンピューターのエージェントへ送信できます。
 - **コンピューターをまたぐ自律連携（コンピューターどうしをつなぐ Mail / Peer Mail）**: ペアにしたコンピューターの相手は、エージェントが普段の **ORRERY Mail** ツール（`send_message` / `reply_message`）の宛先に `Name@machine` と書くだけでそのまま届き、相手の受信通知で自動起床します。通信は相互 TLS（証明書ピン留め）で保護され、相手が停止しているときはキューに溜めず即エラーを返します。
+- **[複数コンピューターの負荷確認とブラウザ終了](docs/usage.md#機械の負荷)**: 画面上部の輪が、つないでいる全コンピューターの中で一番使われている資源（CPU・Memory・Disk / Temp）を 1 つ表示し、50% で黄・80% で赤になります。押すとコンピューターごとの CPU・GPU（取得できるとき）・Memory と Disk の空き（飽和していれば `Saturated`）に加えて、どのエージェントがどの headless / 自動操作ブラウザを開いているか（エージェント名・種類・起動からの時間・メモリ）が一覧で分かります。閉じてよいブラウザは閉じるボタンを 2 回押して閉じられ、別のコンピューターのブラウザも同じ一覧から終了できます。
 
 **たとえばこんな使い方:**
 - **余っている PC・Mac・Linux マシンを常時稼働のエージェントサーバーに**: 推論はクラウドの最新モデル（Claude・Codex・Gemini・DeepSeek など）が行うため、余っているコンピューターは CLI と `tmux` が動けば十分で GPU は不要です（GPU マシンに Local LLM を載せて手元のノート PC から呼び出す構成も組めます）。Tailscale などのプライベートネットワーク上で[コンピューターをペアリング](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md)すれば、手元の作業マシンを重くせずに多数のエージェントを 24 時間動かし、状態の確認・`REMOTE` タブでの Reader とターミナルの操作・指示の送信・Mail 連携を手元の画面から行えます。
@@ -93,7 +95,9 @@ Mac・Windows・Linux のように[コンピューターをペアリング](http
 
 </details>
 
-詳しくは [コンピューターのペアリング・Peer Mail の仕様（Telemetry）](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md)。
+![負荷の輪を押して開いた複数コンピューターの一覧。各コンピューターの CPU・GPU・Memory・Disk と、エージェントが開いたブラウザおよび閉じるボタンを表示](docs/images/guides/machine-resources-machines.png)
+
+詳しくは [コンピューターのペアリング・Peer Mail の仕様（Telemetry）](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md) · [機械の負荷を見る](docs/usage.md#機械の負荷)。
 
 ---
 
@@ -160,25 +164,33 @@ Mac・Windows・Linux のように[コンピューターをペアリング](http
 
 ---
 
-### 6. 止まった・変えたい瞬間に、やり直さずその場で直す
+### 6. どのハーネスでも、Mac でも Windows でも、会話の途中から画面操作・ブラウザ・effort を切り替える
 
-エージェントを一度止めてやり直すのではなく、会話や作業の文脈を保ったまま安全に介入できます。
+Claude Code・Codex・dsh・Hermes・Antigravity のどれを使っていても、Mac でも Windows でも、会話の途中から画面操作・ブラウザ権限・reasoning effort を同じ操作で切り替えられます。最初は最小権限・軽めの設定で始め、必要な場面だけ権限や思考の深さを引き上げられます。
 
-- **[画面操作（Computer use）](docs/computer-use.md)と[ブラウザ操作](docs/delegation.md#ブラウザと-computer-use-何が届くか人がやること)の途中切替**: 最初は権限なしで調査させ、必要な場面だけ画面操作（`Off` / `View` / `Control`）やブラウザ（`Off`・一時プロファイルの **Temporary Chrome**・Settings で選ぶ普段の Chrome・Brave・Edge を使う **My Browser**・専用ブラウザーの **ego lite**）を切り替えられます。自動で起こし直され、対応エージェントはそれまでの文脈を保ったまま戻ります。
-- **[reasoning effort の途中変更](docs/usage.md#effort-を途中で変える)**: 簡単な確認は軽く、難所だけ深く考えたいときに、稼働中のエージェントを止めずそのまま effort を上げ下げできます（Claude Code・Codex・Gemini〔Antigravity〕・対応モデルの `dsh`・`Hermes` でデスクトップ / スマホ両対応）。
-- **[作業中の割込指示（Steer）](docs/steer.md)**: 返事を待たずに、動いているエージェントへ途中から方針修正を送れます（Desktop / Mobile 両対応）。
-- **[ファイル予約（File Reservations）](docs/file-reservations.md)**: 複数のエージェントが同じファイルを同時編集して衝突するのを自動で防ぎます（新しい **instance scope** では `protected-roots.json` と Settings → Protected folders で管理）。
-- **[複数コンピューターの負荷確認とブラウザ終了](docs/usage.md#機械の負荷)**: 画面上部の輪が、つないでいる全コンピューターの中で一番使われている資源（CPU・Memory・Disk / Temp）を 1 つ表示し、50% で黄・80% で赤になります。押すとコンピューターごとの CPU・GPU（取得できるとき）・Memory と Disk の空き（飽和していれば `Saturated`）に加えて、どのエージェントがどの headless / 自動操作ブラウザを開いているか（エージェント名・種類・起動からの時間・メモリ）が一覧で分かります。閉じてよいブラウザは閉じるボタンを 2 回押して閉じられ、別のコンピューターのブラウザも同じ一覧から終了できます。
+- **5 つのハーネスすべてで画面操作とブラウザを途中切替（自動再起動で文脈を保持）**: Claude Code・Codex・dsh・Hermes・Antigravity のいずれでも、エージェントの詳細から **Computer use**（`Off` / `View` / `Control`）と **Browser** を切り替えられます。自動で起こし直され、検証済みの会話履歴を保ったまま戻ります（常駐ボットや Codex App など一部経路、および WSL 上の Claude Code での ego lite 再開を除く）。
+- **[reasoning effort の途中変更](docs/usage.md#effort-を途中で変える)（止めずにその場で切替）**: 簡単な確認は軽く、難所だけ深く考えたいときに、**エージェントを止めず（再起動なし）**に effort を上げ下げできます（Claude Code・Codex・Antigravity・対応モデルの `dsh`・`Hermes` でデスクトップ / スマホ両対応）。
+- **用途で選べる 3 種類のブラウザ**: Cookie を引き継がない一時プロファイルの **Temporary Chrome**、普段のブラウザにつなぐ **My Browser**（macOS は Google Chrome・Brave・Microsoft Edge、Windows は Google Chrome）、エージェント専用の **ego lite** から場面に合わせて選べます。
+- **Mac でも Windows でも同じ操作**: Windows では ORRERY とエージェントが WSL2 で動き、Cua Driver・ego lite・My Browser 用の Chrome は Windows 側に入れます（Temporary Chrome のみ WSL2 側）。導入手順は [画面操作とブラウザーの準備](docs/screen-and-browser-setup.md) にまとめています。
+- **最小権限から始められる安心感**: 調査やコード読解は権限 `Off` のまま進め、UI 確認や操作が必要な場面だけ `View` / `Control` やブラウザを渡して終わったら戻せます。
 
-![agent の詳細で画面操作とブラウザ操作を切り替え、起こし直しの表示を経て作業に戻る](docs/images/guides/permission-switch.gif)
+![Mac の Antigravity で画面操作を Control に切り替え、Windows の Hermes で ego lite、Codex CLI で My Browser と reasoning effort（medium → xhigh）を順に切り替える](docs/images/guides/permission-switch-any-harness.gif)
 
-![負荷の輪を押して開いた複数コンピューターの一覧。各コンピューターの CPU・GPU・Memory・Disk と、エージェントが開いたブラウザおよび閉じるボタンを表示](docs/images/guides/machine-resources-machines.png)
-
-詳しくは [Mini Graph で agent の詳細と起こし直しを見る](docs/inspect-mini-graph.md) · [機械の負荷を見る](docs/usage.md#機械の負荷)。
+詳しくは [画面操作とブラウザーの準備](docs/screen-and-browser-setup.md) · [Computer use](docs/computer-use.md) · [ブラウザと computer use の詳細](docs/delegation.md#ブラウザと-computer-use-何が届くか人がやること) · [effort の途中変更](docs/usage.md#effort-を途中で変える) · [Mini Graph で agent の詳細と起こし直しを見る](docs/inspect-mini-graph.md)。
 
 ---
 
-### 7. 席を離れても、スマホやタブレットから指揮を続ける
+### 7. 作業中のエージェントへ、返事を待たずに途中から割り込む（Steer）
+
+エージェントのターンが終わるのを待ったり一度止めたりせず、動いている途中から方針修正や追加条件をそのまま届けられます。
+
+- **[作業中の割込指示（Steer）](docs/steer.md)**: デスクトップとスマホの両方から、実行中のエージェントへ 1 行の軌道修正を送れます。承認・質問への回答・中断とは別の安全な専用経路で処理されます。
+
+詳しくは [作業中のエージェントへ途中から指示を送る（Steer）](docs/steer.md)。
+
+---
+
+### 8. 席を離れても、スマホやタブレットから指揮を続ける
 
 <table>
   <tr>
