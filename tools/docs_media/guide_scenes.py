@@ -626,7 +626,7 @@ def save_machine_resources_machines(camera, gallery, url):
       document.getElementById('mailDivider').dispatchEvent(new KeyboardEvent('keydown', {key: 'Home'}));
       OrreryRail.toggleMiniExpand()
     """)
-    camera.wait("document.getElementById('machineResourcesBtn')?.dataset.reading==='normal'")
+    camera.wait("document.getElementById('machineResourcesBtn')?.dataset.reading==='saturated'")
     camera.click("#machineResourcesBtn")
     camera.wait("""
       (() => {
@@ -636,7 +636,7 @@ def save_machine_resources_machines(camera, gallery, url):
         return machines.length === 3 && machines.every(machine =>
           machine.querySelectorAll('.machine-resources-metric').length === 4 &&
           machine.querySelector('.machine-resources-browsers button[data-browser-id]')
-        );
+        ) && reading.querySelector('h2 [data-saturated]');
       })()
     """)
     area = union_crop(camera, ("#machineResourcesBtn", "#machineResourcesPopover", "#miniGraphViewport"))

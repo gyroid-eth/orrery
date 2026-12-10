@@ -65,10 +65,7 @@ def build_dashboard_bundle(root):
 
 
 @contextlib.contextmanager
-def fixtures(
-    root, *, guide_board=None, team_hero=None, reader_demo=None,
-    readme_phone=False, machines=None, machine_resources=False,
-):
+def fixtures(root, *, guide_board=None, team_hero=None, reader_demo=None, readme_phone=False, machines=None):
     command = [sys.executable, str(Path(__file__).with_name("fixture.py")), root]
     if guide_board is not None:
         command.extend(["--guide-board", guide_board])
@@ -80,8 +77,6 @@ def fixtures(
         command.append("--readme-phone")
     if machines:
         command.extend(["--machines", machines])
-    if machine_resources:
-        command.append("--machine-resources")
     with subprocess.Popen(
         command, stdout=subprocess.PIPE, text=True, bufsize=1
     ) as process:
@@ -205,8 +200,7 @@ def main():
                     with camera(args.cdp, (1440, 900)) as browser:
                         save_mini_graph_views(browser, Gallery(args.output / "cockpit", GuideFrames(browser)), cockpit)
             if scene in {"all", "resources"}:
-                with fixtures(root, guide_board=args.guide_board.resolve(), machines="en",
-                              machine_resources=True) as (cockpit, _):
+                with fixtures(root, guide_board=args.guide_board.resolve(), machines="en") as (cockpit, _):
                     with camera(args.cdp, (1440, 720)) as browser:
                         save_machine_resources_machines(browser, Gallery(args.output / "cockpit", browser), cockpit)
             if scene in {"all", "planetarium"}:
