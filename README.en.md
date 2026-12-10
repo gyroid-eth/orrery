@@ -74,7 +74,7 @@ Click any image to open it full size.
 <details>
 <summary><strong>1. Mix models into one team and broadcast</strong></summary>
 
-Let **Claude Code** lead design and synthesis, **Codex** implement and test, **Gemini** inspect UI changes, and **OpenCode Go**, **DeepSeek**, or a **local LLM** handle research and repetitive work—keeping your existing CLI logins and settings intact inside `tmux`, with one unified interface for launching, selecting, broadcasting, approving, and stopping agents.
+Let **Claude Code** lead design and synthesis, **Codex** implement and test, **Gemini** optimize and write, and **OpenCode Go**, **DeepSeek**, or a **local LLM** handle research and repetitive work—keeping your existing CLI logins and settings intact inside `tmux`, with one unified interface for launching, selecting, broadcasting, approving, and stopping agents.
 
 - **Parents delegate across providers and wake when children report back**: A parent agent can launch children on other providers; when a child finishes, it sends **ORRERY Mail**, waking the parent automatically to review and assign the next step—so work keeps moving without constant supervision.
 - **Broadcast across machines and providers with `@` or Select**: Type `@` in the composer to pick recipients by name or role—or use **Select** → **Message** in the left **Agents** list—to combine local agents and agents on paired machines in a single send.
