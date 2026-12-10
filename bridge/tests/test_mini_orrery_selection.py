@@ -555,9 +555,9 @@ def test_working_arcs_keep_turning_through_roster_redraws(mini_browser, mode):
         const css=getComputedStyle(ring),matrix=new DOMMatrixReadOnly(css.transform);
         const animation=sprite?.getAnimations().find(a=>a.animationName==='orrery-spin');
         // Ignore real elapsed time spent decoding the image after each simulated redraw.
-        const turns=animation?.currentTime/animation?.effect.getTiming().duration||0;
+        const iteration=animation?.currentTime/animation?.effect.getTiming().duration||0;
         return {name:css.animationName,play:css.animationPlayState,opacity:css.opacity,sprite:!!sprite,
-          angle:Math.atan2(matrix.b,matrix.a)*180/Math.PI-turns*360};
+          angle:Math.atan2(matrix.b,matrix.a)*180/Math.PI-iteration*36000};
       };
       let time=225;
       Object.defineProperty(performance,'now',{value:()=>time,configurable:true});
@@ -566,7 +566,7 @@ def test_working_arcs_keep_turning_through_roster_redraws(mini_browser, mode):
         redraw();
         await waitForSprites();
         const first=names.map(sample);
-        time=675;currentAgents[0].annot={role:'Fixture role'};redraw();
+        time=675;currentAgents[0].decode_tps=256;redraw();
         await waitForSprites();
         const second=names.map(sample);
         document.documentElement.classList.add('page-hidden');

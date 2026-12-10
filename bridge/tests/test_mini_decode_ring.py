@@ -120,10 +120,10 @@ def test_decode_throughput_shapes_the_mini_motion_ring(decode_browser):
     assert t16['ringFilter'] == 'none'
     # Higher rates clamp at the 256 tok/s end of the scale.
     assert [ring['duration'] for ring in (t16, t100, t800)] == pytest.approx(
-        [3.23 / .65, 1.43 / .65, .5 / .65], rel=1e-5)
+        [323 / .65, 143 / .65, 50 / .65], rel=1e-5)
     assert [ring['glow'] for ring in (t16, t100, t800)] == ['0.140', '0.272', '0.340']
-    assert rings['T4']['duration'] == pytest.approx(4.6 / .65, rel=1e-5)
-    assert rings['T1024']['duration'] == pytest.approx(.5 / .65, rel=1e-5)
+    assert rings['T4']['duration'] == pytest.approx(460 / .65, rel=1e-5)
+    assert rings['T1024']['duration'] == pytest.approx(50 / .65, rel=1e-5)
     assert rings['RequestCodex'] == t800
     assert rings['RequestClaude'] == t100
     assert all(ring['stroke'] == 1.6 for ring in rings.values())
@@ -132,7 +132,7 @@ def test_decode_throughput_shapes_the_mini_motion_ring(decode_browser):
     fallback = rings['Default']
     assert not fallback['decode']
     assert fallback['spin'] == fallback['glow'] == ''
-    assert fallback['duration'] == pytest.approx(2.8 / .65, rel=1e-5)
+    assert fallback['duration'] == pytest.approx(280 / .65, rel=1e-5)
 
 
 def test_working_ring_settings_update_and_persist_through_the_gear(decode_browser):
@@ -186,9 +186,9 @@ def test_working_ring_settings_update_and_persist_through_the_gear(decode_browse
       return {mini,measured,planet,sameAgent};
     })()""" % GRAPH_RING_STYLE)
     assert styles['sameAgent']
-    assert [styles['mini'][key] for key in ('duration', 'opacity', 'stroke')] == [1.4, .3, 3.2]
-    assert styles['measured']['duration'] == 2.3
-    assert [styles['planet'][key] for key in ('duration', 'opacity', 'stroke')] == [2.8, .9, 2]
+    assert [styles['mini'][key] for key in ('duration', 'opacity', 'stroke')] == [140, .3, 3.2]
+    assert styles['measured']['duration'] == 230
+    assert [styles['planet'][key] for key in ('duration', 'opacity', 'stroke')] == [280, .9, 2]
 
     evaluate('window.beforeRingReload=true')
     client.call('Page.reload', ignoreCache=True)
@@ -208,7 +208,7 @@ def test_working_ring_settings_update_and_persist_through_the_gear(decode_browse
     assert wait(evaluate, "document.getElementById('miniGraphAppearance').matches(':popover-open')")
     assert [item[1] for item in evaluate(controls)] == [200, 30, 3.2]
     restored = evaluate("(()=>{%s return read('Default');})()" % GRAPH_RING_STYLE)
-    assert [restored[key] for key in ('duration', 'opacity', 'stroke')] == [1.4, .3, 3.2]
+    assert [restored[key] for key in ('duration', 'opacity', 'stroke')] == [140, .3, 3.2]
 
 
 def test_opening_graph_settings_keeps_early_slider_focus(tour_browser):
@@ -253,7 +253,7 @@ def test_working_ring_settings_normalize_saved_values(decode_browser):
     })()""")
     assert evaluate("!OrreryRail.miniAppearanceChanged()")
     restored = evaluate("(()=>{%s return read('Default');})()" % GRAPH_RING_STYLE)
-    assert restored['duration'] == pytest.approx(2.8 / .65, rel=1e-5)
+    assert restored['duration'] == pytest.approx(280 / .65, rel=1e-5)
     assert restored['opacity'] == .9 and restored['stroke'] == 1.6
 
 
@@ -320,7 +320,7 @@ def test_rebuild_keeps_the_decode_ring_animating(decode_browser, view):
     assert after['duration'] != before
     assert after['start'] is not None and after['end'] > after['start']
     # A per-agent negative delay carries the previous turn fraction forward.
-    assert -after['duration'] * 1000 <= after['delay'] <= 0, after
+    assert -after['duration'] * 10 <= after['delay'] <= 0, after
     assert after['transform'] != 'none'
     assert after['afterTransform'] != after['transform'], after
 
@@ -353,11 +353,11 @@ def test_planetarium_ring_uses_the_same_decode_values(decode_browser):
         evaluate('OrreryRail.closePlanetarium()')
 
     assert [rings[name]['duration'] for name in ('T4', 'T16', 'T100', 'T800', 'T1024')] == [
-        4.6, 3.23, 1.43, .5, .5]
+        460, 323, 143, 50, 50]
     assert all(ring['stroke'] == 2.0 for ring in rings.values())
     assert rings['RequestCodex'] == rings['T800']
     assert rings['RequestClaude'] == rings['T100']
-    assert rings['Default']['duration'] == 2.8
+    assert rings['Default']['duration'] == 280
     assert rings['Idle']['animation'] == 'none'
     assert not rings['Idle']['decode']
 
@@ -375,10 +375,10 @@ def test_left_pane_ring_uses_fresh_working_rates_and_static_width(decode_browser
     })()""" % ROSTER_RING)
 
     assert [rings[name]['duration'] for name in ('T4', 'T16', 'T100', 'T800', 'T1024')] == [
-        4.6, 3.23, 1.43, .5, .5]
+        460, 323, 143, 50, 50]
     assert rings['RequestCodex'] == rings['T800']
     assert rings['RequestClaude'] == rings['T100']
-    assert rings['Default']['duration'] == 2.8
+    assert rings['Default']['duration'] == 280
     assert rings['Idle']['animation'] == 'none'
     for name in ('Default', 'Idle'):
         assert rings[name]['spin'] == rings[name]['glow'] == ''
@@ -407,7 +407,7 @@ def test_left_pane_ring_rate_change_keeps_angle_and_changes_velocity(decode_brow
       const start=sample();
       await wait(start,4600);
       const slow=sample();
-      animation.currentTime=1150;
+      animation.currentTime=animation.effect.getTiming().duration+7*4600+1150;
       const before=sample();
       liveRosterAgents=liveRosterAgents.map(agent=>agent.name===name?{...agent,decode_tps:1024}:agent);
       renderRoster();
@@ -455,7 +455,7 @@ def test_folded_parent_ring_keeps_its_angle_when_own_work_ends(decode_browser):
     assert result['sameAnimation']
     assert _angle_error(result['before'], 90) < 1
     assert _angle_error(result['after'], result['before']) < 1
-    assert float(result['duration'].removesuffix('s')) == 2.8
+    assert float(result['duration'].removesuffix('s')) == 280
     assert result['shadow'] == 'none'
     assert result['ringShadow'] == 'none'
 

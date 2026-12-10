@@ -151,7 +151,7 @@
 .orrery-agent.is-working .orrery-motion-ring{
   opacity:.9;
   animation-name:orrery-spin;
-  animation-duration:var(--decode-spin,2.8s);
+  animation-duration:calc(100 * var(--decode-spin,2.8s));
   animation-timing-function:linear;
   animation-iteration-count:infinite;
 }
@@ -161,7 +161,7 @@
 .mini-agent .orrery-motion-ring{stroke-width:var(--mini-working-ring-width,1.6px)}
 .mini-agent.is-working .orrery-motion-ring{
   opacity:var(--mini-working-ring-opacity,.9);
-  animation-duration:calc(var(--decode-spin,2.8s) / var(--mini-working-ring-rate,1));
+  animation-duration:calc(100 * var(--decode-spin,2.8s) / var(--mini-working-ring-rate,1));
   animation-delay:var(--mini-working-ring-delay,0s);
   animation-play-state:var(--mini-working-ring-play-state,running);
 }
@@ -277,7 +277,7 @@ html.page-unfocused .graph-arrival-caption>span{animation:none}
   stroke:rgb(var(--theme-ink-rgb) / .55);stroke-width:2.4}
 .planet-motion-ring{stroke-width:2}
 
-@keyframes orrery-spin{to{transform:rotate(360deg)}}
+@keyframes orrery-spin{from{transform:rotate(0deg)}to{transform:rotate(36000deg)}}
 @media(max-width:760px){
   .orrery-planetarium.overlay{padding:62px 12px 12px}
   .planetarium-head{padding:12px 14px}

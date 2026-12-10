@@ -58,7 +58,7 @@
 
   var ROSTER_CSS = [
     '/* Collapsible per-machine peer groups and local-style remote agent cards. */',
-    '@keyframes spin{to{transform:rotate(360deg);}}',
+    '@keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(36000deg)}}',
     '.peer-machine-group{',
     '  display:flex;flex-direction:column;gap:2px;margin:10px 0 2px;min-width:0;',
     '  --peer-tone-color:var(--cloud-ink,#68b6d6);--peer-ring-color:var(--peer-tone-color);',
@@ -143,7 +143,7 @@
     '.agent.peer-agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{',
     '  display:block;position:absolute;inset:-2px;border:1.5px solid transparent;border-radius:50%;',
     '  border-top-color:var(--peer-ring-color,var(--cloud-ink,#68b6d6));border-right-color:var(--peer-ring-color,var(--cloud-ink,#68b6d6));pointer-events:none;',
-    '  animation:spin var(--decode-spin,2.8s) linear infinite;',
+    '  animation:spin calc(100 * var(--decode-spin,2.8s)) linear infinite;',
     '}',
     '@media (prefers-reduced-motion:reduce){',
     '  .agent.peer-agent:is(.working,[data-folded-working]) > .medal .ring{box-shadow:none;}',
