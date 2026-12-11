@@ -36,6 +36,7 @@ from typing import Any, Callable
 
 import pyte
 import websockets
+from websockets.exceptions import ConnectionClosed
 
 
 BRIDGE_DIR = Path(__file__).resolve().parents[1]
@@ -500,6 +501,66 @@ async def recv_matching(
         seen.append(payload)
         if predicate(payload):
             return payload
+
+
+def attach_refusal_category(payload: dict[str, Any]) -> str:
+    # Only return fixed categories. Error strings can include a session name.
+    if payload.get("code") == "TERMINAL_SNAPSHOT_OVERFLOW":
+        return "TERMINAL_SNAPSHOT_OVERFLOW"
+    reason = payload.get("message")
+    if reason in (
+        "TMUX_SOCKET_CHANGED", "TMUX_TARGET_UNAVAILABLE",
+        "GLOBAL_TARGET_HELPER_UNAVAILABLE", "GLOBAL_TMUX_LEGACY_CONSUMER_REFUSED",
+        "FRESH_TARGET_UNAVAILABLE", "FRESH_TARGET_VIEW_CHANGED",
+        "FRESH_TARGET_VIEW_LIMIT", "FRESH_TMUX_TARGET_CHANGED",
+        "terminal-unavailable",
+    ):
+        return reason
+    if reason == "backend is shutting down":
+        return "backend-shutting-down"
+    if isinstance(reason, str):
+        if reason.startswith("tmux session not found: "):
+            return "session-not-found"
+        recorder_prefix = "failed to attach tmux session: "
+        if reason.startswith(recorder_prefix):
+            return {
+                "OSError": "recorder-attach-os-error",
+                "RuntimeError": "recorder-attach-runtime-error",
+                "TimeoutError": "recorder-attach-timeout",
+            }.get(reason.removeprefix(recorder_prefix), "recorder-attach-failed")
+        if reason.startswith("maximum ") and reason.endswith(" attached sessions per client"):
+            return "session-limit"
+        if reason.startswith("request failed: "):
+            return "request-failed"
+    return "unknown-refusal"
+
+
+async def attach_and_wait_for_reset(websocket: Any, session: str) -> dict[str, Any]:
+    await websocket.send(json.dumps({"type": "attach", "session": session}))
+    clock = asyncio.get_running_loop().time
+    started = clock()
+    deadline = started + EVENT_TIMEOUT
+    frame_types = ("sessions", "reset", "error", "output", "update", "refresh-pane", "status", "add", "close")
+    seen: list[str] = []
+    while (remaining := deadline - clock()) > 0:
+        try:
+            payload = await recv_json(websocket, remaining)
+        except TimeoutError:
+            break
+        except (AssertionError, json.JSONDecodeError):
+            raise AssertionError("invalid frame while waiting for attach reset") from None
+        except ConnectionClosed:
+            raise AssertionError("WebSocket closed while waiting for attach reset") from None
+        kind = payload.get("type")
+        matches = payload.get("session") == session
+        label = kind if kind in frame_types else "unknown"
+        seen.append(f"+{clock() - started:.3f}s {label} (target={'yes' if matches else 'no'})")
+        if kind == "reset" and matches:
+            return payload
+        if kind == "error" and matches:
+            category = attach_refusal_category(payload)
+            raise AssertionError(f"attach refused ({category}); frames after attach: {', '.join(seen)}")
+    raise AssertionError(f"timed out waiting for attach reset; frames after attach: {', '.join(seen) or 'none'}")
 
 
 async def wait_for_output_marker(
@@ -1137,16 +1198,11 @@ class V2UnifiedBackendContractTest(unittest.TestCase):
                     lambda item: item.get("type") == "sessions",
                     description="sessions event",
                 )
-                await websocket.send(
-                    json.dumps({"type": "attach", "session": self.session_a})
-                )
-                reset = await recv_matching(
-                    websocket,
-                    lambda item: item.get("type") == "reset"
-                    and item.get("session") == self.session_a,
-                    description=f"reset for {self.session_a}",
-                )
-                pane_id_from_reset(reset)
+                reset = await attach_and_wait_for_reset(websocket, self.session_a)
+                try:
+                    pane_id_from_reset(reset)
+                except AssertionError:
+                    raise AssertionError("attach reset did not contain a valid pane ID") from None
 
         asyncio.run(scenario())
 
