@@ -122,7 +122,7 @@ def test_system_notification_is_compact_and_keyboard_expandable(cockpit):
     js("conversationView.close();OrreryConversationSource.Source.prototype.read=async()=>({events:[{id:'notice',kind:'system',role:'system',text:'Background task completed',system_detail:'Generated check completed\\nStatus: completed\\nOutput: /fixture/output.txt'}],after:'end'});conversationView.open()")
     wait("document.querySelector('[data-event-id=notice]')!==null")
     assert js("document.querySelector('[data-event-id=notice] .conversation-role')") is None
-    assert js("document.querySelector('.conversation-system-toggle').textContent") == '▸Background task completed'
+    assert js("document.querySelector('.conversation-system-toggle .conversation-tool-arrow[aria-hidden=true] + span')?.textContent") == 'Background task completed'
     assert js("document.querySelector('.conversation-system-detail').hidden")
     wait_reading_layout(js)
     js("document.querySelector('.conversation-system-toggle').focus()")
