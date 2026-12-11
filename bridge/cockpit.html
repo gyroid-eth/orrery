@@ -11412,22 +11412,29 @@ async function loadPeerStyle(force=false){
   if(peerStyleLoaded&&!force)return peerStyleState;
   try{
     const response=await fetch('/telemetry/peer-style',{cache:'no-store'});
-    if(!response.ok)return peerStyleState;
+    if(!response.ok)return null;
     const data=await response.json();
     peerStyleLoaded=true;
     peerStyleState=data;
     syncLocalMachineColorVars();
     renderPeerMachinesSettings();
     return data;
-  }catch(_){return peerStyleState;}
+  }catch(_){return null;}
+}
+function supportsPeerColors(data){
+  const colors=data?.peer_colors;
+  return colors!=null&&typeof colors==='object'&&!Array.isArray(colors);
 }
 async function savePeerStyle(patch){
-  if(peerStyleBusy)return;
-  peerStyleBusy=true;
   const peerPatch=typeof patch?.peer==='string'&&patch.peer;
-  const status=peerMachinesHost?.querySelector('[data-peer-style-status]');
-  if(status)status.textContent='Saving…';
+  if(peerStyleBusy||(peerPatch&&!supportsPeerColors(peerStyleState)))return;
+  peerStyleBusy=true;
+  let status;
   try{
+    // Legacy Telemetry treats a peer color write as a local color write.
+    if(peerPatch&&!supportsPeerColors(await loadPeerStyle(true)))return;
+    status=peerMachinesHost?.querySelector('[data-peer-style-status]');
+    if(status)status.textContent='Saving…';
     const response=await fetch('/telemetry/peer-style',{
       method:'POST',
       headers:{'Content-Type':'application/json'},
@@ -11556,7 +11563,8 @@ function renderPeerMachinesSettings(){
       name:OrreryDemo.mask(String(m.name||m.slug||'Remote')),
     };
   });
-  const signature=JSON.stringify([currentColor,currentEmoji,localName,remoteRows]);
+  const editPeerColors=supportsPeerColors(peerStyleState);
+  const signature=JSON.stringify([currentColor,currentEmoji,localName,remoteRows,editPeerColors]);
   if(signature===peerMachinesHost.__machinesSignature&&
      !peerMachinesHost.contains(document.activeElement)&&
      !peerMachinesHost.querySelector('[data-peer-style-status]')?.textContent&&
@@ -11631,6 +11639,9 @@ function renderPeerMachinesSettings(){
       rName.textContent=m.name;
       if(m.emoji){glyph.textContent=m.emoji;rMain.append(swatch,glyph,rName);}
       else rMain.append(swatch,rName);
+      rRow.appendChild(rMain);
+      remoteList.appendChild(rRow);
+      if(!editPeerColors)continue;
       if(m.colorOverride&&m.label){
         const reset=document.createElement('button');reset.type='button';
         reset.className='peer-machine-remote-reset';reset.dataset.peerReset=m.label;
@@ -11665,8 +11676,7 @@ function renderPeerMachinesSettings(){
         if(m.label)void savePeerStyle({peer:m.label,color:rColor.value});
       });
       rControls.append(rSwatches,rColor);
-      rRow.append(rMain,rControls);
-      remoteList.appendChild(rRow);
+      rRow.appendChild(rControls);
     }
     row.appendChild(remoteList);
   }

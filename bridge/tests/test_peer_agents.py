@@ -63,6 +63,105 @@ def run_node(script: str):
     return json.loads(result.stdout)
 
 
+@pytest.mark.parametrize("supported", [False, True], ids=["legacy", "peer-colors"])
+def test_settings_gate_linked_machine_colors_on_telemetry_support(supported):
+    html = (BRIDGE / "cockpit.html").read_text(encoding="utf-8")
+    start = html.index("const PEER_MACHINE_SWATCHES=")
+    end = html.index("const TELEMETRY_NETPARAMS_STORAGE_KEY=", start)
+    fixture = r"""{
+    class Element {
+      children=[]; dataset={}; events={};
+      style={setProperty(){},removeProperty(){}};
+      setAttribute(){}
+      addEventListener(type, handler){this.events[type]=handler;}
+      append(...children){this.children.push(...children);}
+      appendChild(child){this.append(child);}
+      replaceChildren(...children){this.children=children;}
+      nodes(){return this.children.flatMap(child => [child,...child.nodes()]);}
+      contains(node){return this.nodes().includes(node);}
+      querySelector(selector){
+        return this.nodes().find(el => selector[0]==='#' ? el.id===selector.slice(1) : el.dataset.peerStyleStatus);
+      }
+    }
+    const host=new Element();
+    const document={getElementById:()=>host,createElement:()=>new Element(),dispatchEvent(){}};
+    const window={}, OrreryDemo={mask:name=>name};
+    class CustomEvent {}
+    const setHidden=(el, hidden)=>{el.hidden=hidden;};
+    let peerSnapshotConfigState='configured';
+    let localColor='#68b6d6', peerColor=null;
+    const posts=[];
+    const style=()=>({configured:true,style:{color:localColor},auto_style:{color:'#f2b65a'},
+      ...(supportsPeers ? {peer_colors:peerColor ? {FixturePeer:peerColor} : {}} : {})});
+    async function fetch(url, options){
+      if(url!=='/telemetry/peer-style')throw new Error(url);
+      if(options.method==='POST'){
+        const patch=JSON.parse(options.body);
+        posts.push(patch);
+        if(supportsPeers&&patch.peer)peerColor=patch.color;
+        else localColor=patch.color||'#f2b65a';
+      }
+      return {ok:true,json:async()=>style()};
+    }
+    async function pollPeerSnapshot(){
+      Object.assign(peerLatestSnapshot.machines[1], {color:peerColor||'#b48ef0',color_override:Boolean(peerColor)});
+      renderPeerMachinesSettings();
+    }
+    """
+    result = run_node(fixture + f"\nlet supportsPeers={json.dumps(supported)};\n" + html[start:end] + r"""
+    (async () => {
+      const row = () => host.nodes().find(el => el.dataset.peerRemoteMachine);
+      const controls = () => ['peerRemoteSwatch','peerRemoteColor','peerReset']
+        .map(key => row().nodes().filter(el => el.dataset[key]).length);
+      const choose = async (key, event) => {
+        const control = row().nodes().find(el => el.dataset[key]);
+        if (control) {
+          control.events[event]();
+          await new Promise(setImmediate);
+        }
+      };
+      peerLatestSnapshot={machines:[
+        {name:'Local fixture',isLocal:true,color:localColor},
+        {name:'Linked fixture',slug:'linked',peer_id:'FixturePeer',color:'#b48ef0'},
+      ]};
+      renderPeerMachinesSettings();
+      const beforeGet = controls();
+      await loadPeerStyle();
+      const afterGet = controls();
+      if (supportsPeers) {
+        await choose('peerRemoteSwatch','click');
+      } else {
+        await savePeerStyle({peer:'FixturePeer',color:'#63c98a'});
+      }
+      const afterSave = controls();
+      let afterDowngrade = null;
+      if (supportsPeers) {
+        const picker = row().nodes().find(el => el.dataset.peerRemoteColor);
+        picker.value='#e87f9a';
+        supportsPeers=false;
+        await choose('peerRemoteColor','change');
+        afterDowngrade=controls();
+        supportsPeers=true;
+        await loadPeerStyle(true);
+        await choose('peerReset','click');
+      }
+      console.log(JSON.stringify({beforeGet,afterGet,afterSave,afterDowngrade,
+        posts,localColor,localPicker:host.querySelector('#peerMachineColor')?.value}));
+    })().catch(error => {console.error(error); process.exitCode=1;});
+    }
+    """)
+    assert result == {
+        "beforeGet": [0, 0, 0],
+        "afterGet": [5, 1, 0] if supported else [0, 0, 0],
+        "afterSave": [5, 1, 1] if supported else [0, 0, 0],
+        "afterDowngrade": [0, 0, 0] if supported else None,
+        "posts": [{"peer": "FixturePeer", "color": "#f2b65a"},
+                  {"peer": "FixturePeer", "color": None}] if supported else [],
+        "localColor": "#68b6d6",
+        "localPicker": "#68b6d6",
+    }
+
+
 def test_public_remote_agents_grouped_by_machine_and_private_excluded():
     data = run_node(
         """
