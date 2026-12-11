@@ -145,7 +145,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y tmux
       - name: Install Python dependencies
         run: python -m pip install -r bridge/requirements.txt pytest
-      - name: Run 36 required browser tests
+      - name: Run 39 required browser tests
         working-directory: bridge
         shell: bash
         env:

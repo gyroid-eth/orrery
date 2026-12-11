@@ -43,9 +43,16 @@ def prepare(cockpit, split, claimed=True):
     return js, wait, client
 
 
-def open_reader(js, split):
+def open_reader(js, split, wait):
     js("fitOwner.querySelector('.split-history-toggle').click()" if split else 'conversationView.open()')
-    time.sleep(.2)
+    wait('fitOwner.classList.contains("conversation-open")')
+    # Reader layout and the ResizeObserver's debounced terminal fit settle in
+    # separate frames. Observe the resulting grid instead of sampling 200ms
+    # later, which can still be before the fit on a background CDP page.
+    if js('sessionClaimed(claimedSessions,fitTarget.session)&&!isPaneCoveredByReader(fitTarget)&&fitMetrics().right<=fitMetrics().readerLeft+1'):
+        wait('fitMetrics().screenRight<=fitMetrics().readerLeft+1')
+    else:
+        time.sleep(.2)
 
 
 def assert_half(js, closed, *, same_neighbors=True):
@@ -67,7 +74,7 @@ def test_half_reader_fits_claimed_terminal_and_restores_without_resize_loop(cock
     js("new Promise(resolve=>fitTarget.term.write(('history line\\r\\n').repeat(100),resolve))")
     js("fitTarget.term.scrollLines(-12);window.fitScroll=fitTarget.term.buffer.active.viewportY;promptInput.value='unsent draft';promptInput.focus()")
     for _ in range(3):
-        open_reader(js, split)
+        open_reader(js, split, wait)
         assert_half(js, closed)
         assert js('fitTarget.term.buffer.active.viewportY===fitScroll')
         js("fitOwner.querySelector('.conversation-scroll').focus();packets.length=0")
@@ -88,12 +95,15 @@ def test_half_reader_fits_claimed_terminal_and_restores_without_resize_loop(cock
 def test_full_reader_and_viewport_resize_keep_valid_terminal_grid(cockpit, split):
     js, wait, client = prepare(cockpit, split)
     closed = js('fitMetrics()')
-    open_reader(js, split)
+    open_reader(js, split, wait)
     half = assert_half(js, closed)
-    js("fitOwner.querySelector('.conversation-expand').click()")
+    js("packets.length=0;fitOwner.querySelector('.conversation-expand').click()")
     wait('fitOwner.classList.contains("conversation-full")')
     time.sleep(.2)
-    assert js('fitTarget.term.cols') == closed['cols']
+    # A covered terminal keeps its last visible grid; fitting the full owner
+    # while hidden would make output reflow against a layout the user cannot see.
+    assert js('fitTarget.term.cols') == half['cols']
+    assert js("packets.filter(p=>p.type==='resize')") == []
     js("fitOwner.querySelector('.conversation-expand').click()")
     wait('fitTarget.term.cols===' + str(half['cols']))
     client.call('Emulation.setDeviceMetricsOverride', width=1500, height=900, deviceScaleFactor=1, mobile=False)
@@ -110,13 +120,16 @@ def test_overlay_reader_does_not_fit_hidden_terminal_to_zero(cockpit, split, wid
     client.call('Emulation.setDeviceMetricsOverride', width=width, height=844, deviceScaleFactor=1, mobile=False)
     time.sleep(.3)
     cols = js('fitTarget.term.cols')
-    open_reader(js, split)
+    open_reader(js, split, wait)
     assert js('fitTarget.term.cols') == cols
     assert cols > 10
 
 
 @pytest.mark.parametrize('claimed,scroll', [
     pytest.param(False, 'bottom', id='follow-bottom'),
+    pytest.param(False, 'outer-after-close', id='follow-new-outer-scroll-after-close'),
+    pytest.param(False, 'snapshot-after-close', id='follow-new-snapshot-after-close'),
+    pytest.param(False, 'snapshot-pending', id='follow-snapshot-pending-at-close'),
     pytest.param(True, 'bottom', id='claimed-bottom'),
     pytest.param(False, 'scrollback', id='follow-scrollback'),
     pytest.param(True, 'scrollback', id='claimed-scrollback'),
@@ -138,7 +151,7 @@ def test_close_full_reader_preserves_terminal_scroll_after_live_output(cockpit, 
       endPaneSnapshot(fitTarget);
       fitOutput(Array.from({length:180},(_,i)=>'initial history '+i+'\r\n').join(''))""" % rows)
     wait('fitPosition().row===fitPosition().base&&fitPosition().viewportGap<=2')
-    if scroll != 'bottom':
+    if scroll not in ('bottom', 'outer-after-close', 'snapshot-after-close', 'snapshot-pending'):
         assert js("""jumpConversationEvent({agent:fitTarget.session,event:{text:'initial history 30'},
           context:{terminalPaneId:fitTarget.meta.paneId}}).state""") == 'unique'
         wait('fitTarget._readerScrolled&&fitPosition().row<fitPosition().base')
@@ -159,7 +172,9 @@ def test_close_full_reader_preserves_terminal_scroll_after_live_output(cockpit, 
             for kind in ('keyDown', 'keyUp'):
                 client.call('Input.dispatchKeyEvent', type=kind, key='PageDown', code='PageDown',
                             windowsVirtualKeyCode=34, modifiers=8)
-        wait('fitPosition().row===fitPosition().base&&fitPosition().viewportGap<=2')
+        # The key handler samples reading intent in the next animation frame.
+        # Require that sample, not only the synchronous xterm row change.
+        wait('!fitTarget._readerScrolled&&fitTarget._followStick===true&&fitPosition().row===fitPosition().base&&fitPosition().viewportGap<=2')
     initial = js('fitPosition()')
     js('conversationView.open()')
     js("if(!fitOwner.classList.contains('conversation-full'))fitOwner.querySelector('.conversation-expand').click()")
@@ -171,10 +186,33 @@ def test_close_full_reader_preserves_terminal_scroll_after_live_output(cockpit, 
     client.call('Emulation.setDeviceMetricsOverride', width=390,
                 height=500 if returns_to_bottom else 650, deviceScaleFactor=1, mobile=False)
     assert js('conversationToggle.getAttribute("aria-label")') == 'Close Reader'
-    js('conversationToggle.click()')
+    if scroll == 'outer-after-close':
+        # The close was admitted at the prompt. A new outer-host gesture before
+        # the deferred reveal callback must win even if xterm remains at bottom.
+        assert js('fitTarget._followStick!==false&&!fitTarget._readerScrolled')
+        js("""conversationToggle.click();
+          fitTarget.host.dispatchEvent(new WheelEvent('wheel',{bubbles:true,deltaY:-100}));
+          fitTarget.host.scrollTop=0;""")
+    elif scroll in ('snapshot-after-close', 'snapshot-pending'):
+        assert js('fitTarget._followStick!==false&&!fitTarget._readerScrolled')
+        # A completed replacement replay must not admit the old deferred
+        # reveal operation. The replay itself owns the new landing.
+        pending_at_close = str(scroll == 'snapshot-pending').lower()
+        js("""window.fitRevealCalls=0;
+          const original=jumpPaneToBottom;
+          jumpPaneToBottom=(...args)=>{fitRevealCalls++;return original(...args)};
+          if (%s) beginPaneSnapshot(fitTarget,{timeout:false});
+          conversationToggle.click();
+          if (!%s) beginPaneSnapshot(fitTarget,{timeout:false});
+          endPaneSnapshot(fitTarget);""" % (pending_at_close, pending_at_close))
+    else:
+        js('conversationToggle.click()')
     wait('!document.querySelector(".screen").classList.contains("conversation-open")')
     time.sleep(.25)
     position = js('fitPosition()')
+    if scroll in ('snapshot-after-close', 'snapshot-pending'):
+        assert js('fitRevealCalls') == 0, "obsolete reveal callback ran across a snapshot"
+        return
     if scroll == 'scrollback':
         # Resizing a claimed terminal can move the row index. The reader must
         # still be at least as far behind the live prompt as before.
@@ -183,6 +221,10 @@ def test_close_full_reader_preserves_terminal_scroll_after_live_output(cockpit, 
         return
     if returns_to_bottom:
         assert js('fitTarget.host.scrollHeight-fitTarget.host.clientHeight>2')
+    if scroll == 'outer-after-close':
+        assert position['row'] == position['base'], position
+        assert position['hostGap'] > 2, position
+        return
     assert position['row'] == position['base'], position
     assert position['viewportGap'] <= 2, position
     assert position['hostGap'] <= 2, position
@@ -192,7 +234,7 @@ def test_close_full_reader_preserves_terminal_scroll_after_live_output(cockpit, 
 def test_follow_reader_never_resizes_external_terminal_grid(cockpit, split):
     js, wait, client = prepare(cockpit, split, claimed=False)
     closed = js('fitMetrics()')
-    open_reader(js, split)
+    open_reader(js, split, wait)
     js('conversationView.close()')
     time.sleep(.2)
     assert js('fitTarget.term.cols') == closed['cols']
@@ -203,7 +245,7 @@ def test_follow_reader_never_resizes_external_terminal_grid(cockpit, split):
 def test_claim_and_release_while_reader_is_open(cockpit, split):
     js, wait, client = prepare(cockpit, split, claimed=False)
     followed = js('fitMetrics()')
-    open_reader(js, split)
+    open_reader(js, split, wait)
     js('toggleActivePaneClaim()')
     wait('!fitTarget.host.classList.contains("follow")')
     time.sleep(.2)
@@ -296,7 +338,7 @@ def test_reader_resize_reaches_tmux_despite_other_control_client(cockpit, endpoi
 
     js, wait, client = prepare(cockpit, split)
     sizes = [js('fitMetrics()')]
-    open_reader(js, split)
+    open_reader(js, split, wait)
     sizes.append(assert_half(js, sizes[0]))
     js('conversationView.close()')
     wait('fitTarget.term.cols===' + str(sizes[0]['cols']))

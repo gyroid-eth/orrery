@@ -66,7 +66,7 @@ def test_reader_results_count_once_when_shards_skip_or_run_the_same_cases(tmp_pa
         ElementTree.ElementTree(suite).write(tmp_path / f"{step}.xml")
 
     summary = report(tmp_path, "all", "success", "a" * 40)
-    assert "| Full suite | 39 | 0 | 5.00 |" in summary
+    assert "| Full suite | 42 | 0 | 5.00 |" in summary
 
 
 def test_teardown_error_counts_even_when_the_test_was_skipped(tmp_path):
