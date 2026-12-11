@@ -6070,6 +6070,9 @@ function closePane(paneId,deferFocus=false,{render=true}={}){
   if(render){refreshSessionGroup(session);renderStage();}
 }
 function closeDesktopPane(){
+  // The parent document sees the iframe while its terminal has focus.
+  const floating=document.activeElement?.closest('.pane-float');
+  if(floating){returnPaneSession(floating.dataset.session);return true;}
   if(splitVisible&&focusedSplitSession)return closeSplitCellPane(focusedSplitSession);
   if(activeRemoteSession)return closeRemoteTab(activeRemoteSession);
   const pane=panes.get(activeId);if(!pane)return false;

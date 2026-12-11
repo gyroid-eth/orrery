@@ -1003,7 +1003,6 @@ const CLOSE_WINDOW_MENU_ID: &str = "orrery-close-window";
 
 #[cfg(any(target_os = "macos", windows))]
 fn desktop_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
-    let menu = Menu::default(app)?;
     #[cfg(target_os = "macos")]
     let (close_pane, close_window) = ("Cmd+W", "Cmd+Shift+W");
     #[cfg(windows)]
@@ -1012,26 +1011,35 @@ fn desktop_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let close_window = MenuItem::with_id(
         app, CLOSE_WINDOW_MENU_ID, "Close Window", true, Some(close_window),
     )?;
-    for item in menu.items()? {
-        let Some(submenu) = item.as_submenu() else {
-            continue;
-        };
-        // Tauri puts the predefined Cmd+W in both File and Window on macOS.
-        // Keep the other system menu items and Windows' standard Alt+F4.
-        #[cfg(target_os = "macos")]
-        for child in submenu.items()? {
-            if let Some(builtin) = child.as_predefined_menuitem() {
-                let title = builtin.text()?.replace('&', "");
-                if title == "Close" || title == "Close Window" {
-                    submenu.remove(builtin)?;
+    #[cfg(windows)]
+    {
+        // The default menu would take Ctrl+M from the terminal. Alt+F4 is
+        // already handled by the window system.
+        let file = tauri::menu::Submenu::with_items(app, "File", true, &[&close, &close_window])?;
+        Menu::with_items(app, &[&file])
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let menu = Menu::default(app)?;
+        for item in menu.items()? {
+            let Some(submenu) = item.as_submenu() else {
+                continue;
+            };
+            // Tauri puts the predefined Cmd+W in both File and Window on macOS.
+            for child in submenu.items()? {
+                if let Some(builtin) = child.as_predefined_menuitem() {
+                    let title = builtin.text()?.replace('&', "");
+                    if title == "Close" || title == "Close Window" {
+                        submenu.remove(builtin)?;
+                    }
                 }
             }
+            if submenu.text()? == "File" {
+                submenu.prepend_items(&[&close, &close_window])?;
+            }
         }
-        if submenu.text()? == "File" {
-            submenu.prepend_items(&[&close, &close_window])?;
-        }
+        Ok(menu)
     }
-    Ok(menu)
 }
 
 #[cfg(any(target_os = "macos", windows))]
