@@ -5,6 +5,7 @@ import pytest
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import conversation_history as history
 from test_conversation_providers import claude,dsh,line,row,make_db
+from tools.browser_startup import throwaway_chrome_argv  # noqa: E402
 
 NOTICE='ORRERY Mail notification: message from ParentFixture [high]: Review ready. Body (complete; no inbox fetch needed): Generated full message\nSecond line.'
 PREVIEW='ORRERY Mail notification: message from ParentFixture [normal]: Short preview. Body preview: Generated excerpt ... Fetch inbox to read the rest.'
@@ -503,7 +504,7 @@ document.getElementById('out').textContent = JSON.stringify({{
     html_file = tmp_path / 'mail_peer_style_check.html'
     html_file.write_text(html_doc, encoding='utf-8')
     res = subprocess.run(
-        [chromium, '--headless=new', '--disable-gpu', '--no-sandbox', '--dump-dom', html_file.as_uri()],
+        throwaway_chrome_argv(chromium, tmp_path / 'chrome-mail-peer-style', '--headless=new', '--disable-gpu', '--no-sandbox', '--dump-dom', html_file.as_uri()),
         text=True, capture_output=True, timeout=20,
     )
     assert res.returncode == 0, res.stderr
