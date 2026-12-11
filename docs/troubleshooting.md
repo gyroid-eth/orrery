@@ -21,7 +21,7 @@ tmux list-sessions
 | **起動・ポート・接続** | [ORRERY.app が offline page のまま](#orreryapp-が-offline-page-のまま) · [backend が起動しない](#backend-が起動しない) · [更新したのに backend が古い版のまま](#更新したのに-backend-が古い版のまま) · [`pyte` が見つからない](#pyte-が見つからない) · [port `8791` が使用中](#port-8791-が使用中) · [Telemetry `:8770` に届かない](#orrery-telemetry-8770-に届かない) |
 | **ターミナル・WebSocket・表示** | [roster は見えるが terminal が開かない](#roster-は見えるが-terminal-が一切開かない) · [特定 tile だけ開かない](#特定の-roster-tile-だけ-terminal-が開かない) · [折り返し幅が変わる](#terminal-の折り返し幅が変わる) · [terminal が空 / xterm 不読込](#terminal-が空または-xterm-が読み込まれない) · [WebSocket が切断を繰り返す](#websocket-が切断を繰り返す) · [Split が tmux pane を増やさない](#split-が-tmux-pane-を増やさない) |
 | **操作・送信・外部アプリ** | [prompt が送信されない](#prompt-が送信されない) · [Ghostty が開かない](#ghostty-が開かない) · [履歴が残る／消えない](#履歴が残る消えない) |
-| **権限・ブラウザ・UI 状態** | [Computer use が選べない](#computer-use-unavailable) · [My Browser につながらない](#my-chrome-unavailable) · [mail が表示されない](#mail-が表示されない) · [NETWORK の `?` / `!` が見えない](#network-で介入待ちの----が見えない) · [cockpit の動きが出ない](#cockpit-の動きが出ない) |
+| **権限・ブラウザー・UI 状態** | [Computer use が選べない](#computer-use-unavailable) · [My Browser につながらない](#my-chrome-unavailable) · [mail が表示されない](#mail-が表示されない) · [NETWORK の `?` / `!` が見えない](#network-で介入待ちの----が見えない) · [cockpit の動きが出ない](#cockpit-の動きが出ない) |
 | **更新で直る症状** | [しばらく触らないと `Terminal connection timed out`・agent の端末から起動すると tmux が見えない・更新後に package が足りない](#更新で直る症状) |
 
 ---
@@ -192,17 +192,17 @@ DB 不在や schema error は backend 全体を停止しません。mail route �
 
 ## 更新したのに backend が古い版のまま
 
-checkout を新しい版に切り替えても、起動中の backend はそのまま古い版で動き続けることがあります。その機械の agent へ別の機械の cockpit から送ると、次のように断られます。
+checkout を新しい版に切り替えても、起動中の backend はそのまま古い版で動き続けることがあります。そのコンピューターの agent へ別のコンピューターの cockpit から送ると、次のように断られます。
 
 ```text
-Not sent to <名前>@<機械> (Remote relay on <機械> refused: the remote terminal could not accept input)
+Not sent to <名前>@<コンピューター> (Remote relay on <コンピューター> refused: the remote terminal could not accept input)
 ```
 
-断っているのは送り先の機械の backend で、その機械の backend が古い版のまま動いているためです。
+断っているのは送り先のコンピューターの backend で、そのコンピューターの backend が古い版のまま動いているためです。
 
 確認:
 
-1. その機械で `/telemetry/health` の `commit` と checkout の HEAD を比べます。
+1. そのコンピューターで `/telemetry/health` の `commit` と checkout の HEAD を比べます。
 
 ```bash
 curl -s http://127.0.0.1:8791/telemetry/health
@@ -219,7 +219,7 @@ bridge/.venv/bin/python bridge/backend_lifecycle.py status 8791 '{"runtime_mode"
 
 直し方: ORRERY.app の cockpit は 15 秒ごと（ウィンドウが隠れている間は 60 秒ごと）に版を確かめ、古ければ cockpit の操作（送信・終了・権限の再起動など）が終わるのを待って backend を停止し、新しい backend を起動します。自動で試すのは版ごとに 1 回だけで、`spent` になった後は自動では再試行しません。失敗すると `Backend is out of date · <理由>` と **Restart backend** ボタンが出るので、それを押すと手動でやり直せます。ブラウザーで開いた cockpit にはこの確認もボタンもないため、ORRERY.app を終了して開き直すか、古い backend を止めて新しい checkout から起動し直します（[backend が起動しない](#backend-が起動しない)）。
 
-この版の確認は ORRERY.app の窓の中で動くため、画面を閉じている間や表示が止まっている間は timer ごと止まり、画面を開くと走ります。ほかの機械の cockpit からだけ使っていて、その機械の画面を閉じたままにしている場合は、checkout を切り替えただけでは更新されません。その場合は、その機械の画面を一度開いて確認を走らせるか、backend を起こし直してください（[backend が起動しない](#backend-が起動しない)）。
+この版の確認は ORRERY.app の窓の中で動くため、画面を閉じている間や表示が止まっている間は timer ごと止まり、画面を開くと走ります。ほかのコンピューターの cockpit からだけ使っていて、そのコンピューターの画面を閉じたままにしている場合は、checkout を切り替えただけでは更新されません。その場合は、そのコンピューターの画面を一度開いて確認を走らせるか、backend を起こし直してください（[backend が起動しない](#backend-が起動しない)）。
 
 記録: 自動で試した更新が終わると、`~/.local/state/orrery/backend-updates.jsonl`（`XDG_STATE_HOME` を設定していれば `$XDG_STATE_HOME/orrery/`）に 1 行残ります。`old_sha`・`target_sha`・`new_sha` で版の移り変わり、`error` で失敗の理由が分かります。
 
@@ -340,7 +340,7 @@ composer は端末の入力を確かめてから Enter を送ります。送れ�
 | Windows 11 + WSL2 の ORRERY.app | WSL2 側の `~/.local/state/orrery/windows-cockpit-8791.log`（`XDG_STATE_HOME` を設定していれば `$XDG_STATE_HOME/orrery/`。8791 は使っている port） |
 | `scripts/start-cockpit.sh` を端末で実行 | その端末の表示 |
 
-`[orrery action]` で始まる行を探します。送信の失敗は `{"operation": "submit-prompt", ..., "reason": "input-not-found"}` の形です。`Delivery unconfirmed for` が出たら、送信欄にその文が残り、`Not confirmed` と表示されます（説明はその表示に hover）。端末に届いている可能性があるので、矢印のボタン（send again）で再送するか、× のボタン（dismiss）で表示だけ消してください。同じ文をそのまま送信し直す操作は止められます。遅れて端末から受理が返れば送信欄は自動で空になります。
+`[orrery action]` で始まる行を探します。送信の失敗は `{"operation": "submit-prompt", ..., "reason": "input-not-found"}` の形です。`unknown` の理由が `pane-changed`・`terminal-unavailable`・`terminal-timed-out` のときは、後ろに `:enter-not-sent`（Enter は送っていない）か `:enter-attempted`（Enter を送ったが結果は不明）が付きます。`draft-unconfirmed:scrolled-draft` は、Antigravity の入力欄が中でスクロールした下書きを確かめられず、Enter を送らなかったことを示します。`Delivery unconfirmed for` が出たら、送信欄にその文が残り、`Not confirmed` と表示されます（説明はその表示に hover）。端末に届いている可能性があるので、矢印のボタン（send again）で再送するか、× のボタン（dismiss）で表示だけ消してください。同じ文をそのまま送信し直す操作は止められます。遅れて端末から受理が返れば送信欄は自動で空になります。
 
 - active pane が正しいか
 - IME composition 中ではないか

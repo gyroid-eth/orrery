@@ -21,7 +21,7 @@ ORRERY cockpit は、左の roster、中央の terminal、右の ORRERY Mail rai
 | agent が出した URL やパスを開きたい／手元のファイルを agent に渡したい | ターミナルの URL・パスをクリック／Finder でコピーしたファイルを composer に貼る | [ターミナルから開く・ターミナルに渡す](#ターミナルから開くターミナルに渡す) |
 | 画面を明るい配色にしたい | Settings › Color theme で `Light`（または `System`） | [配色テーマ（light mode）](#配色テーマlight-mode) |
 | Claude / Codex の利用枠の残りを知りたい | header の `LEFT` pill を見る。クリックで window ごとの残量 | [Usage（残量表示）](#usage残量表示) |
-| コンピューターの CPU・メモリー・ディスクの余裕を知りたい | `LEFT` pill の左の輪を見る。クリックでコンピューターごとの値と agent のブラウザー | [機械の負荷](#機械の負荷) |
+| コンピューターの CPU・メモリー・ディスクの余裕を知りたい | `LEFT` pill の左の輪を見る。クリックでコンピューターごとの値と agent のブラウザー | [コンピューターの負荷](#コンピューターの負荷) |
 | terminal の過去出力から末尾へ戻りたい | `↓ BOTTOM`、`Cmd+↓`、または active な session label / pane tab を再クリック | [Terminal](#terminal) |
 | agent を新しく起動したい | `+ NEW AGENT` で engine、directory、task を指定 | [NEW AGENT](#new-agent) |
 | 動いている agent の reasoning effort を途中で変えたい | 左 roster や Mini Graph の詳細カード（スマホは Reader 見出しタップ）の **Effort** スライダーをドラッグして離す | [Effort を途中で変える](#effort-を途中で変える) |
@@ -132,7 +132,7 @@ header の `working` / `waiting` は稼働中 agent の数です。
 - header に `N need you` が出る。クリックするとその agent だけに roster を絞り、もう一度押すと解除する（待っている agent がいなくなると自動で解除）
 - mini-orrery と Planetarium の node の右上に `?`（質問待ち）か `!`（承認待ち）が付く
 - Reader に、まだ答えが要る承認や質問のカードがある間も、その agent を need you に数える。答えてカードが閉じると元の表示に戻る
-- 別のコンピューターで待つ agent も need you に数える。その機械の見出しにも `N need you` が出て、絞り込むとその機械の行が開く
+- 別のコンピューターで待つ agent も need you に数える。そのコンピューターの見出しにも `N need you` が出て、絞り込むとそのコンピューターの行が開く
 
 tile をクリックすればそのターミナルに入り、質問を読んで composer から答えを送れます。答えて agent が動き出すと、点滅と `need you` は消えます。
 
@@ -146,7 +146,7 @@ TELEMETRY の NETWORK での見え方は [介入待ちの見分け方](#介入�
 
 tile に mouse を乗せると、agent 名の右に copy icon が出ます。クリックすると agent 名だけ（role を含まない、Mail と spawn が使う名前そのもの）をクリップボードに入れ、右下に `COPIED · <name>` と出ます。Mail の宛先や、別の agent への指示文にそのまま貼れます。
 
-クリップボードが使えない window や、ブラウザが書き込みを許可しなかった場合は `COPY FAILED · …` と出ます。3秒待っても応答がない場合も失敗として表示します。Select mode の間は icon を出しません。
+クリップボードが使えない window や、ブラウザーが書き込みを許可しなかった場合は `COPY FAILED · …` と出ます。3秒待っても応答がない場合も失敗として表示します。Select mode の間は icon を出しません。
 
 ### Role と Task の編集
 
@@ -196,7 +196,9 @@ Settings の `Usage` で、Claude・Codex・OpenCode Go・DeepSeekなどのprovi
 
 独立の窓（[独立の窓](#独立の窓)）では、残量表示を取りに行きません。
 
-## 機械の負荷
+<a id="機械の負荷"></a>
+
+## コンピューターの負荷
 
 header の `LEFT` pill の左の輪は、つないでいるコンピューターの負荷です。すべてのコンピューターのうち、いちばん使われている資源を 1 つ選び、その使用率を輪と % で、資源の種類を文字で示します。mouse を乗せると、コンピューター名・資源・値が出ます。
 
@@ -310,7 +312,7 @@ terminal は `xterm.js` を使い、ORRERY backend の `/ws` と tmux control mo
 - browser 側6000行の scrollback
 - `↓BOTTOM` または `Cmd+↓` で末尾へ移動
 - backend 切断後1.5秒で自動再接続
-- pane 内の URL はクリックで既定ブラウザ、`/…` や `~/…` の絶対パスはクリックで Finder（ファイルは選択表示、フォルダは開く）。空白入りのパスも実在する範囲まで自動で判定。`/compact` のような 1 語や相対パスはリンクにならない
+- pane 内の URL はクリックで既定ブラウザー、`/…` や `~/…` の絶対パスはクリックで Finder（ファイルは選択表示、フォルダは開く）。空白入りのパスも実在する範囲まで自動で判定。`/compact` のような 1 語や相対パスはリンクにならない
 
 active な session label / pane tab を再クリックしても末尾へ移動します。`Cmd+↓` は Mac だけです。Windows では `↓ BOTTOM` か label の再クリックを使います。session group の `×` は cockpit から detach するだけで、tmux session を kill しません。pane tab の `×` は backend へ pane close を要求しますが、破壊的 close は `orrery-` prefix の管理 session だけに制限され、最後の1 pane は閉じません。tmux session が終了し、backend がその消滅を確認できた場合は session group も消えます。一時的な backend 切断や tmux の確認に失敗した場合は group を `closed` のまま残し、自動再接続を待ちます。最後の session の終了とともに tmux server 自体も終了した場合（既定の `exit-empty on`）も、確認不能として group は `closed` のまま残ります。
 
@@ -435,7 +437,7 @@ composer は対象の pane に入力を貼り付け、送信できる状態を�
 
 IME composition 中の Enter は誤送信を避ける guard があります。送信履歴も `localStorage` に保存されます。
 
-送信ボタンは `Enter` と同じ送信です。受領を確認すると `Sent to <agent>` と出ます。端末が受領を返さないことがあり、そのときは入力欄に文が残ったまま、警告のアイコンと `Not confirmed` を表示します（説明は hover で読めます）。文は端末に届いている可能性があるので、矢印のボタン（send again）で再送するか、届いていなければ × のボタン（dismiss）で表示だけ消してください。同じ文をそのまま送り直す操作は止めてあります。端末から遅れて受領が返れば、入力欄は自動で空になります。作業中の Hermes にも人が composer から通常文を送れます。届いた文は Hermes の作業中の入力設定（既定は中断）に従います。ORRERY Mail の自動通知は、Hermes の作業が落ち着くまで待ちます。
+送信ボタンは `Enter` と同じ送信です。受領を確認すると `Sent to <agent>` と出ます。端末が受領を返さないことがあり、そのときは入力欄に文が残ったまま、警告のアイコンと `Not confirmed` を表示します（説明は hover で読めます）。文は端末に届いている可能性があるので、矢印のボタン（send again）で再送するか、届いていなければ × のボタン（dismiss）で表示だけ消してください。同じ文をそのまま送り直す操作は止めてあります。送信が Enter の前で止まっていた場合、send again は端末に残った下書きを貼り直さず、Enter だけで送ります。cockpit 自身が貼ってまだ Enter を送っていない同じ文だと確かめられたときだけで、ほかの下書きは断って残します。端末から遅れて受領が返れば、入力欄は自動で空になります。作業中の Hermes にも人が composer から通常文を送れます。届いた文は Hermes の作業中の入力設定（既定は中断）に従います。ORRERY Mail の自動通知は、Hermes の作業が落ち着くまで待ちます。
 
 選択した agent が作業中で、下書き・添付・宛先の明示指定がないとき、送信ボタンが停止ボタン（■）になります。候補が開いている間は、`Esc` で先に候補を閉じます。
 
@@ -516,7 +518,7 @@ DeepSeek・dsh / Hermesを初めて使う場合は、ガイドと同じ次の順
 
 5. macOS の legacy 接続で Telemetry API 53 以降のカタログに `computer_modes` がある場合、**Computer use** で **Off**（画面の道具なし）、**View**（確認）、**Control**（確認と操作）を選べます。Claude Code、Codex CLI、dsh、Hermes、Antigravity CLI が対象です。旧カタログではスイッチを表示する場合があり、互換の Cua Driver 指定を使います。**Browser** は利用可能な Off・Temporary Chrome・My Browser（**Settings → Browser** で選んだ Chrome・Brave・Edge）・ego lite から選びます。ego lite では、続けて **No sign-in**（ログインしない公開用 profile）か **Sign in**（ログイン用 profile で、あなたとして操作する）を選びます。ログイン用 profile が 2 つ以上あるときだけ、使う profile も選びます。ego lite を使えないときは、理由が 1 行出ます（[準備](computer-use.md#new-agent)）。古いカタログでは単一のスイッチになる場合があります。fresh ではこの道具欄を表示しません。スマホは専用の [New agent の案内](mobile.md) を参照してください。
 
-2 台以上のコンピューターをつないでいるときは、起動する機械の選択も出ます（既定は **This machine**）。別の機械を選ぶと、model・effort・フォルダーの候補はその機械から取り、Computer use と Browser の欄は出ません。起動すると、その機械の agent を開きます。機械をつなぐ手順は [Peer Mail](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md) にあります。
+2 台以上のコンピューターをつないでいるときは、起動するコンピューターの選択も出ます（既定は **This machine**）。別のコンピューターを選ぶと、model・effort・フォルダーの候補はそのコンピューターから取ります。そのコンピューターの Telemetry が新しい版なら、harness・Computer use・Browser・名前・role もこのコンピューターと同じ欄で選べ、候補はそのコンピューターが出せるものです。出せない Browser の種類は理由付きで灰色になり、出せない選択で起動すると、そのコンピューターが起動の前に理由を添えて断り、理由はフォームに出ます。古い版のコンピューターでは、これらの欄は出ません。起動すると、そのコンピューターの agent を開きます。コンピューターをつなぐ手順は [Peer Mail](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md) にあります。
 
 ORRERY の NEW AGENT は独立 agent として起動します。Antigravity の親なし起動には、macOS か Linux（WSL を含む）と、カタログに standalone 対応を返す Telemetry（API 50 以降）が必要です。対応する起動では Git 管理外の作業フォルダーも選べます。親を付ける場合や Isolation を指定する場合は独立した Telemetry の NEW AGENT を使います。古い Telemetry で親なしに対応しない場合は、Telemetry 側の委任起動を使います。準備と併用条件は Telemetry の [Computer use](computer-use.md) と [Antigravity](antigravity.md) を参照してください。
 
@@ -529,7 +531,7 @@ GIF は cockpit の実画面と撮影用のデモカタログを使い、起動�
 - Auto または Scientist + Adjective の identity
 - Model、Harness、表示される場合は Helper model・reasoning effort
 - working directory
-- 2 台以上をつないでいる場合は起動する機械
+- 2 台以上をつないでいる場合は起動するコンピューター
 - 利用できる場合は Computer use と Browser
 - task（必須、最大4000文字）
 - role

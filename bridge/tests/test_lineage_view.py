@@ -114,7 +114,7 @@ def test_compact_layout_preserves_tree_spacing():
     assert compact_y["root"] < full_y["root"]
     assert 0 < compact["divider"] - compact_y["sapling"] < full["divider"] - full_y["sapling"]
     assert compact["divider"] < compact_y["solo1"]
-    assert 64 <= compact["height"] - compact_y["solo1"] < full["height"] - full_y["solo1"]
+    assert 88 <= compact["height"] - compact_y["solo1"] < full["height"] - full_y["solo1"]
 
 
 def test_agents_without_a_family_sit_far_enough_apart_for_their_captions():

@@ -35,5 +35,6 @@ def test_label_follows_the_reported_field_and_defaults_to_chrome(catalog, expect
 
 def test_cockpit_applies_the_label_to_both_the_choice_and_the_summary():
     source = COCKPIT.read_text(encoding='utf-8')
-    assert "button.textContent=spawnTemporaryLabel(spawnCatalog)" in source
-    assert "spawnTemporaryLabel(spawnCatalog):spawnBrowserLabels[spawnBrowserMode]" in source
+    assert "spawnTemporaryLabel(spawnToolsRemote()?spawnRemoteCatalog:spawnCatalog)" in source
+    assert "button.textContent=temporaryLabel" in source
+    assert "spawnBrowserMode==='temporary'?temporaryLabel:spawnBrowserLabels[spawnBrowserMode]" in source
