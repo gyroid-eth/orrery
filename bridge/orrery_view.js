@@ -5839,10 +5839,26 @@ function playNewPeerDeliveries(messages,fixture,telemetryNodeNames=null){
     }
   }
 }
+function drawnMailDeliveryPath(surface,fromName,toName){
+  const {target,parentOf}=surface;
+  if(target.hasAttribute('data-lineage')){
+    const child=parentOf.get(fromName)===toName?fromName:parentOf.get(toName)===fromName?toName:null;
+    if(child!==null){
+      const path=target.querySelector(`.lineage-edge[data-child-key="${CSS.escape(child)}"]`);
+      if(path)return {path,reverse:child===fromName};
+    }
+  }
+  const from=CSS.escape(fromName),to=CSS.escape(toName);
+  const path=target.querySelector(`.orrery-mail-edge-core:is([data-a="${from}"][data-b="${to}"],`
+    +`[data-a="${to}"][data-b="${from}"],[data-parent="${from}"][data-child="${to}"],`
+    +`[data-parent="${to}"][data-child="${from}"])`);
+  return path&&{path,reverse:(path.dataset.a??path.dataset.parent)!==fromName};
+}
 function showMailDelivery(surface,fromName,toName,message){
   const {target,positions,ripples,arrivals}=surface;
   const large=surface!==miniMotion;
-  const node=name=>surface===miniMotion&&telemetrySim.mounted
+  const telemetry=()=>surface===miniMotion&&telemetrySim.mounted;
+  const node=name=>telemetry()
     ?telemetrySim.gmap.get(name):positions.get(name);
   const visible=()=>!target.hasAttribute('hidden')&&!document.hidden&&
     (!large||planetarium.classList.contains('on'));
@@ -5851,15 +5867,27 @@ function showMailDelivery(surface,fromName,toName,message){
     arrivals.show(toName,message.subject);
     return;
   }
+  let route,length;
+  const pathAvailable=()=>{
+    if(telemetry())return true;
+    // Layout changes can replace the edge or change its geometry mid-flight.
+    if(!route?.path.isConnected)route=drawnMailDeliveryPath(surface,fromName,toName);
+    length=route?.path.getTotalLength()||0;
+    if(length>0)return true;
+    arrivals.show(toName,message.subject);
+    return false;
+  };
+  if(!pathAvailable())return;
   // The layout coordinates can have very different viewBox scales.
   const scale=()=>MINI_MIN_FIT_SCALE/(target.getScreenCTM()?.a||1);
   return mailEffects.animateComet({
     target,fromName,toName,message,scale,node,pauseWithMini:!large,
     path:(from,to)=>{
+      if(!telemetry())return {point:t=>route.path.getPointAtLength(length*(route.reverse?1-t:t))};
       const offset=surface.edgeOffsets?.get(pairKey(fromName,toName));
       return commPathBetween(from,to,positions,MINI,offset);
     },
-    visible,
+    visible:()=>visible()&&pathAvailable(),
     reduced:motionIsReduced,
     onArrival:()=>{
       ripples.get(toName)?.remove();
