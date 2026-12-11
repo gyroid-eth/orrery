@@ -478,6 +478,27 @@ def test_remote_form_offers_that_machines_harnesses_tools_and_names(tour_browser
     assert result['opened'] == [['BoldCurie', 'beta']]
 
 
+def test_remote_temporary_label_comes_from_the_selected_harness(tour_browser):
+    _, evaluate = tour_browser
+    result = evaluate(r'''(async()=>{''' + CHOICES_SETUP + r'''
+      localCatalog.browser={temporary_browser_name:'Brave'};
+      const remote=remoteCatalog.models[0].harnesses[0];
+      remote.browser_modes.push('temporary');
+      remote.temporary_browser_name='Edge';
+      delete remote.browser_temporary_reason;
+      openSpawnModal();await wait(150);
+      await chooseMachine('beta');
+      spawnBrowserUse.click();await wait(30);
+      const choice=spawnBrowserChoices.find(([mode])=>mode==='temporary')[1];
+      const label=choice.textContent;
+      choice.click();
+      return {label,title:spawnBrowserUse.title,mode:spawnBrowserUse.dataset.browserMode};
+    })()''')
+    assert result['label'] == 'Temporary Edge'
+    assert result['title'].startswith('Browser: Temporary Edge')
+    assert result['mode'] == 'temporary'
+
+
 def test_remote_refusal_reason_stays_in_the_form(tour_browser):
     _, evaluate = tour_browser
     result = evaluate(r'''(async()=>{''' + CHOICES_SETUP + r'''

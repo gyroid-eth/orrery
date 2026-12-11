@@ -326,7 +326,7 @@ def test_mini_node_hover_reuses_the_roster_card_permissions_and_portrait(mini_br
     })()""")
     assert before['zoomed']
     for text in ('Pilot', 'fixture-model', 'Codex', 'Release review', '/fixture/release',
-                 'data-computer="view"', 'Temporary Chrome'):
+                 'data-computer="view"', '>Temporary</button>'):
         assert text in before['card']
     assert len(before['portrait']) == 2 and all(before['portrait'])
     assert len(before['controls']) == 6

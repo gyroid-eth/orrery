@@ -54,7 +54,8 @@ def test_decode_ring_failure_counts_on_both_sides_when_bridge_skips_it(tmp_path)
 
 
 def test_reader_results_count_once_when_shards_skip_or_run_the_same_cases(tmp_path):
-    for step in ("mini-graph", "bridge-e2e", "tools"):
+    other_steps = ("mini-graph", "bridge-e2e", "tools")
+    for step in other_steps:
         results(tmp_path, step, 1, [(step, None)])
     for step in ("bridge", "reader-browser"):
         suite = ElementTree.Element("testsuite", time="1")
@@ -66,7 +67,7 @@ def test_reader_results_count_once_when_shards_skip_or_run_the_same_cases(tmp_pa
         ElementTree.ElementTree(suite).write(tmp_path / f"{step}.xml")
 
     summary = report(tmp_path, "all", "success", "a" * 40)
-    assert "| Full suite | 39 | 0 | 5.00 |" in summary
+    assert f"| Full suite | {len(TEST_IDS) + len(other_steps)} | 0 | 5.00 |" in summary
 
 
 def test_teardown_error_counts_even_when_the_test_was_skipped(tmp_path):

@@ -8,6 +8,10 @@ from xml.etree import ElementTree
 
 
 TEST_IDS = (
+    "tests/test_spawn_model_first.py::test_browser_icon_selects_modes_without_adding_a_layout_control[chrome]",
+    "tests/test_spawn_model_first.py::test_browser_icon_selects_modes_without_adding_a_layout_control[brave]",
+    "tests/test_spawn_model_first.py::test_browser_icon_selects_modes_without_adding_a_layout_control[edge]",
+    "tests/test_spawn_model_first.py::test_browser_icon_selects_modes_without_adding_a_layout_control[empty]",
     "tests/test_reader_restore_bottom.py::test_bottom_wins_over_a_restore_scheduled_just_before_it",
     "tests/test_reader_restore_bottom.py::test_partial_move_during_the_same_window_is_reported",
     "tests/test_reader_restore_bottom.py::test_partial_move_after_old_wheel_survives_rescheduled_restore",
