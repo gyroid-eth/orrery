@@ -2485,7 +2485,7 @@ class TmuxControlBridge:
         # pane_pid can remain the wrapper shell while the foreground editor changes.
         normal_prompt = text is not None and mode is None
         first_job = first_command = first_editor = None
-        retried_draft = resume_only = False
+        waited_for_lock = resume_only = False
         draft_revision = None
 
         def recorded_draft(view):
@@ -2498,7 +2498,7 @@ class TmuxControlBridge:
             return False
 
         def check_draft(view, metadata, *, preparing=False):
-            nonlocal first_editor, resume_only, retried_draft
+            nonlocal first_editor, resume_only
             if view is None or view.identity != observed.identity:
                 raise EditorNotReady('pane-changed')
             if not normal_prompt and not view.empty:
@@ -2523,10 +2523,8 @@ class TmuxControlBridge:
                 resume_only = True
             elif view.scrolled or view.slash_view or view.draft_continues:
                 raise EditorNotReady('editor-not-ready')
-            if normal_prompt and view.draft is None and not preparing:
-                if first_job is None:
-                    raise EditorNotReady('editor-not-ready')
-                retried_draft = True
+            if normal_prompt and view.draft is None and not preparing and first_job is None:
+                raise EditorNotReady('editor-not-ready')
 
         async def capture_draft(*, admission_held=False):
             def settling(view):
@@ -2651,6 +2649,7 @@ class TmuxControlBridge:
                     lock = submission.try_lock(observed)
                     if lock is not None:
                         break
+                    waited_for_lock = True
                     await asyncio.sleep(submission.POLL)
                 if lock is None:
                     return outcome('refused', 'pane-locked')
@@ -2779,12 +2778,14 @@ class TmuxControlBridge:
                                 wrote = False
                                 return outcome('refused', 'steer-state-changed')
                         else:
+                            guard_paste = normal_prompt and (waited_for_lock or first_job is not None)
+
                             def before_paste():
                                 nonlocal wrote
-                                if retried_draft:
+                                if guard_paste:
                                     job = submission.foreground_job(current, first_editor)
                                     self._read_ready()
-                                    if (job != first_job or self._buffer
+                                    if (first_job is None or job != first_job or self._buffer
                                             or self._approval_generation(pane_id) != draft_revision):
                                         wrote = False
                                         raise EditorNotReady('editor-changed')
@@ -2793,7 +2794,7 @@ class TmuxControlBridge:
                                         os.ftruncate(lock, 0)
                                         os.pwrite(lock, record, 0)
 
-                            if retried_draft:
+                            if guard_paste:
                                 await begin_command(paste, before_first=before_paste)
                             else:
                                 before_paste()

@@ -244,6 +244,44 @@ async def test_retried_paste_rechecks_foreground_job_and_screen(monkeypatch, tmp
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('initial', ['empty', 'unreadable'])
+@pytest.mark.parametrize('change', ['none', 'foreground', 'screen'])
+async def test_waited_lock_checks_first_write(monkeypatch, tmp_path, initial, change):
+    fixture = ComposerFixture(monkeypatch, tmp_path, [initial, 'empty'])
+    try_lock = submission.try_lock
+    attempts = 0
+
+    def contended(view):
+        nonlocal attempts
+        attempts += 1
+        return None if attempts == 1 else try_lock(view)
+
+    job = (200, 'original')
+    write = fixture.write
+
+    async def before_write(data, *, before_first=None):
+        nonlocal job
+        if shlex.split(data.decode())[0] == 'paste-buffer':
+            if change == 'foreground':
+                job = (200, 'replacement')
+            elif change == 'screen':
+                fixture.bridge._approval_layout_revision += 1
+        await write(data, before_first=before_first)
+
+    monkeypatch.setattr(submission, 'try_lock', contended)
+    monkeypatch.setattr(submission, 'foreground_job', lambda view, editor: job)
+    monkeypatch.setattr(fixture.bridge, '_write_master', before_write)
+    result, diagnostics = await fixture.submit()
+    assert attempts == 2
+    if change == 'none':
+        assert result == 'accepted', diagnostics
+        assert fixture.pasted and fixture.entered
+    else:
+        assert (result, diagnostics['reason']) == ('refused', 'editor-changed')
+        assert not fixture.pasted and not fixture.entered
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('revoke', ['binding', 'admission'])
 async def test_readiness_recovery_rechecks_target_admission(monkeypatch, tmp_path, revoke):
     fixture = ComposerFixture(
