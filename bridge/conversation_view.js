@@ -968,7 +968,7 @@
     let before=null,after=null,hasOlder=false,mode='',newCount=0,events=new Map();
     let presented=true,lastPosition=null,lastWidth=0,lastHeight=0,lastFocused=null;
     let pendingPosition=null;
-    let layoutTimer=0,layoutFrame=0,layoutPending=false,restoring=false,userScrolling=false,layoutStarted=0,lastUserScrollAt=0;
+    let layoutTimer=0,layoutFrame=0,layoutPending=false,restoring=false,userScrolling=false,layoutStarted=0,lastUserScrollAt=0,layoutScroll=null;
     panel.dataset.conversationLayout="idle";
     let contextKey='',boundContext={},paused=false,retainedBytes=0,providerLabel='Codex',followPending=false,jumpTimer=0;
     let liveRow=null,liveSample=null,consumedLiveId=null,seenLiveText='',revealedLiveText='',lastReplyPoll=null;
@@ -1058,7 +1058,7 @@
     function clear({keepSubmissions=false,keepReading=true}={}){
       pendingPosition=keepReading?(events.size?readingPosition():pendingPosition):null;
       stopTailRelease();
-      hideSelection();closeNotice();noticeState={text:'',label:''};endTemporary();tablePositions.clear();toolGroups=[];toolGroupFor.clear();shellRows.clear();stepView?.reset();if(!keepSubmissions)clearSubmissions();lastPosition=null;clearTimeout(jumpTimer);jumpTimer=0;preview?.close();preview?.resetInline();events.clear();keepReaderFocus(eventsEl);eventsEl.replaceChildren();motion?.stopReply();liveRow=null;liveSample=null;heldTail=null;tailRoom.hidden=true;seenLiveText=revealedLiveText='';before=after=invalidCursor=null;hasOlder=false;newCount=0;mode='';modeMessage('');paused=false;followPending=false;retainedBytes=0;earlier.hidden=true;retry.hidden=true;empty.hidden=false;empty.textContent='Loading conversation…';position();
+      hideSelection();closeNotice();noticeState={text:'',label:''};endTemporary();tablePositions.clear();toolGroups=[];toolGroupFor.clear();shellRows.clear();stepView?.reset();if(!keepSubmissions)clearSubmissions();lastPosition=null;layoutScroll=null;clearTimeout(jumpTimer);jumpTimer=0;preview?.close();preview?.resetInline();events.clear();keepReaderFocus(eventsEl);eventsEl.replaceChildren();motion?.stopReply();liveRow=null;liveSample=null;heldTail=null;tailRoom.hidden=true;seenLiveText=revealedLiveText='';before=after=invalidCursor=null;hasOlder=false;newCount=0;mode='';modeMessage('');paused=false;followPending=false;retainedBytes=0;earlier.hidden=true;retry.hidden=true;empty.hidden=false;empty.textContent='Loading conversation…';position();
     }
     const tableKey=(article,index)=>JSON.stringify([article.dataset.eventId,index]);
     function saveTables(){
@@ -1256,18 +1256,32 @@
         else root.sessionStorage.removeItem(key);
       }catch(_){}
     }
+    function layoutScrollPosition(){
+      return {top:scroll.scrollTop,height:scroll.scrollHeight,width:scroll.clientWidth,viewport:scroll.clientHeight};
+    }
+    function preservePendingScroll(){
+      if(!layoutScroll)return false;
+      const current=layoutScrollPosition();
+      if(current.height!==layoutScroll.height||current.width!==layoutScroll.width||
+         current.viewport!==layoutScroll.viewport||Math.abs(current.top-layoutScroll.top)<=1)return false;
+      // A scroll with unchanged geometry after scheduling is a newer position,
+      // not a rewrap or a size-induced clamp. Save it for subsequent restores.
+      remember(true);userScrolling=false;
+      return true;
+    }
     function restoreReading(initial=false){
       if(!opened||!presented||!lastPosition||!scroll.getClientRects().length)return;
       if(motion?.followingReply()&&motion.keepReplyInView())return;
       // A person who is at the bottom right now is not asking for the old
       // reading anchor. A layout restore scheduled just before their last
       // wheel would otherwise pull them back up by the previous row.
-      if(!initial&&nearBottom()){scroll.scrollTop=scroll.scrollHeight;return;}
+      if(!initial&&nearBottom()){scroll.scrollTop=scroll.scrollHeight;remember(true);return;}
+      if(!initial&&preservePendingScroll())return;
       // A wheel/touch/key around the restore owns the position; an old wheel
       // must not suppress the reading anchor five seconds later.
       if(userScrolling){
         const recent=lastUserScrollAt>=layoutStarted-300;userScrolling=false;
-        if(recent&&!initial)return;
+        if(recent&&!initial){remember(true);return;}
       }
       if(lastPosition.bottom){scroll.scrollTop=scroll.scrollHeight;return;}
       const article=visibleRows().find(child=>rowKey(child)===lastPosition.id);
@@ -1285,7 +1299,9 @@
     function layoutChanged(){
       if(!opened||!presented)return;
       root.OrreryConversationMail?.layout?.(panel);
+      if(layoutPending&&!restoring)preservePendingScroll();
       pinFollowingTail();
+      layoutScroll=layoutScrollPosition();
       layoutPending=true;layoutStarted=performance.now();
       panel.dataset.conversationLayout='pending';
       clearTimeout(layoutTimer);cancelAnimationFrame(layoutFrame);
@@ -1293,7 +1309,7 @@
         layoutFrame=0;restoring=true;restoreReading();
         const r=screen.getBoundingClientRect();lastWidth=r.width;lastHeight=r.height;
         layoutFrame=requestAnimationFrame(()=>{
-          layoutFrame=0;restoring=false;layoutPending=false;
+          layoutFrame=0;restoring=false;layoutPending=false;layoutScroll=null;
           // A layout completion signal lets callers wait for the restored
           // character rather than assuming a fixed animation-frame duration.
           panel.dataset.conversationLayoutMs=String(performance.now()-layoutStarted);
@@ -2101,7 +2117,7 @@
       if(busy){followPending=true;if(holding)controller?.abort();return;}
       followSubmitted();
     });
-    function userScroll(){motion?.stopFollowing();clearTimeout(layoutTimer);cancelAnimationFrame(layoutFrame);layoutTimer=layoutFrame=0;layoutPending=restoring=false;panel.dataset.conversationLayout='settled';userScrolling=true;lastUserScrollAt=performance.now();const r=screen.getBoundingClientRect();lastWidth=r.width;lastHeight=r.height;}
+    function userScroll(){motion?.stopFollowing();clearTimeout(layoutTimer);cancelAnimationFrame(layoutFrame);layoutTimer=layoutFrame=0;layoutPending=restoring=false;layoutScroll=null;panel.dataset.conversationLayout='settled';userScrolling=true;lastUserScrollAt=performance.now();const r=screen.getBoundingClientRect();lastWidth=r.width;lastHeight=r.height;}
     listen(scroll,'wheel',userScroll,{passive:true});listen(scroll,'touchstart',userScroll,{passive:true});listen(scroll,'pointerdown',userScroll,{passive:true});
     listen(scroll,'keydown',event=>{if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key))userScroll();});
     let previousScrollTop=scroll.scrollTop,previousScrollHeight=scroll.scrollHeight;
