@@ -106,7 +106,7 @@ function layout(keys,parents,{compact=false,slot=SLOT}={}){
   const perLine=Math.max(1,Math.floor((width-MARGIN*2)/LONE_SLOT));
   const lines=Math.ceil(loners.length/perLine);
   const loneHeight=lines
-    ?(lines-1)*LONE_ROW+(compact?lonerTop+58:LONE_ROW+LONE_HEAD)
+    ?(lines-1)*LONE_ROW+(compact?lonerTop+88:LONE_ROW+LONE_HEAD)
     :0;
   const total=Math.max(compact?0:MIN_HEIGHT,treeBottom+loneHeight+(compact&&lines?8:16));
   const dividerY=lines?total-loneHeight-8:null;
