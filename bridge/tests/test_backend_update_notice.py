@@ -31,6 +31,7 @@ let phase='checkout', status=stale, reloads=0, hide;
 const context={
   document:{getElementById:()=>notice,addEventListener(){},dispatchEvent(event){reloadEvents.push(event.type);}},
   Event,location:{reload(){reloads++;}},
+  saveBackendTabs(){reloadEvents.push('save tabs');},
   sessionStorage:{getItem:key=>store.get(key)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},
   setTimeout(fn){hide=fn;return 1;},clearTimeout(){},
   backendRestarting:false,promptBusy:true,bulkActionBusy:null,permissionChangeBusy:false,
@@ -74,7 +75,7 @@ const context={
   await context.requestBackendUpdate(stale,false);
   assert.equal(restartCalls.at(-1).automatic,false);
   assert.equal(reloads,1);
-  assert.deepEqual(reloadEvents,['oc:backend-reload']);
+  assert.deepEqual(reloadEvents,['save tabs','oc:backend-reload']);
   status=rolledBack;
   await context.checkBackendUpdate();
   assert.equal(notice.dataset.state,'success');
@@ -93,4 +94,191 @@ const context={
 })().catch(error=>{console.error(error);process.exitCode=1;});
 """
     result = subprocess.run([node, "-e", script, str(html)], capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+
+
+def test_reload_restores_only_matching_open_tabs_in_session_list_order():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node is required to exercise the cockpit script")
+    html = Path(__file__).resolve().parents[1] / "cockpit.html"
+    script = r"""
+const assert = require('node:assert/strict');
+const html = require('node:fs').readFileSync(process.argv[1], 'utf8');
+const slice=(start,end)=>html.slice(html.indexOf(start),html.indexOf(end,html.indexOf(start)));
+let deepLinkSession='', soloSession=null, selected='Child', paneScope='ws://example/ws';
+const manualDetached=new Set(['Closed']),paneWindows=new Map([['Popped',{}]]);
+const sessionGroups=new Map(),availableSessions=new Map(),requests=[],store=new Map();
+const conversationView={openState:name=>name==='Child'};
+const activeSession=()=>selected;
+const queueTabOverflow=()=>{};
+const tabsEl={children:[],appendChild(el){
+  this.children=this.children.filter(child=>child!==el);
+  this.children.push(el);
+}};
+const sessionStorage={getItem:key=>store.get(key)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)};
+function group(session,sessionId,sessionCreated=17){
+  const el={dataset:{session}};tabsEl.appendChild(el);
+  sessionGroups.set(session,{sessionId,sessionCreated,el});
+}
+function requestAttach(session,priority,reference){
+  requests.push([session,priority,reference]);group(session,undefined);return true;
+}
+eval(slice('const backendTabStateKey=', 'function reloadCockpit()')+
+     slice('function readBackendUpdateState(', 'function showBackendUpdate(')+
+     slice('function sortSessionGroups(', 'function currentSplitPreset(')+`
+  group('Child','$1');
+  group('Closed','$5');
+  group('Reused','$2');
+  group('Popped','$6');
+  group('Parent','$8');
+  saveBackendTabs();
+  const preview=sessionStorage.getItem(backendTabStateKey);
+  assert.deepEqual(JSON.parse(preview).tabs.map(tab=>[tab.session,tab.reader]),
+    [['Child',true],['Reused',false],['Parent',false]]);
+  sessionGroups.clear();tabsEl.children=[];
+  availableSessions.set('Parent',{created:0,mail_instance_id:'fixture',mail_agent_id:42});
+  availableSessions.set('Reused',{created:18});
+  availableSessions.set('Child',{created:17});
+  availableSessions.set('NeverOpened',{created:17});
+  restoreBackendTabs(true);
+  assert.deepEqual(requests,[['Child',false,{}],['Parent',false,{mail_instance_id:'fixture',mail_agent_id:42}]]);
+  assert.equal(sessionGroups.get('Child').reloadRestore.reader,true);
+  assert.equal(sessionGroups.get('Parent').reloadRestore.reader,false);
+  sortSessionGroups(['Parent','Reused','Child']);
+  assert.deepEqual(tabsEl.children.map(el=>el.dataset.session),['Parent','Child']);
+  sortSessionGroups(['Child','Reused','Parent']);
+  assert.deepEqual(tabsEl.children.map(el=>el.dataset.session),['Child','Parent']);
+  assert.equal(sessionStorage.getItem(backendTabStateKey),null);
+  restoreBackendTabs();
+  assert.equal(requests.length,2);
+
+  sessionStorage.setItem(backendTabStateKey,preview);
+  deepLinkSession='Reused';
+  restoreBackendTabs(true);
+  assert.equal(requests.length,2);
+  assert.equal(sessionStorage.getItem(backendTabStateKey),null);
+  sessionStorage.setItem(backendTabStateKey,preview);
+  deepLinkSession='';paneScope='ws://different/ws';
+  restoreBackendTabs(true);
+  assert.equal(requests.length,2);
+  assert.equal(sessionStorage.getItem(backendTabStateKey),null);
+
+  paneScope='ws://example/ws';
+  const expired=JSON.parse(preview);
+  expired.savedAt=Date.now()-60_000;
+  sessionStorage.setItem(backendTabStateKey,JSON.stringify(expired));
+  restoreBackendTabs(true);
+  assert.equal(requests.length,2);
+  assert.equal(sessionStorage.getItem(backendTabStateKey),null);
+`);
+"""
+    result = subprocess.run([node, "-e", script, str(html)], capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("case", ["late", "expired", "reused", "selection", "manual_selection"])
+def test_reload_checks_missing_tabs_on_later_session_lists(case):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node is required to exercise the cockpit script")
+    html = Path(__file__).resolve().parents[1] / "cockpit.html"
+    script = r"""
+const assert=require('node:assert/strict');
+const html=require('node:fs').readFileSync(process.argv[1],'utf8');
+const scenario=process.argv[2];
+const bothSaved=scenario==='selection'||scenario==='manual_selection';
+const slice=(start,end)=>html.slice(html.indexOf(start),html.indexOf(end,html.indexOf(start)));
+let now=100_000;
+const Date={now:()=>now};
+const paneScope='ws://example/ws',soloSession=null,deepLinkSession='';
+const parent={session:'Parent',created:17},child={session:'Child',created:18};
+const tabs=[{...child,sessionId:'$8',reader:true}];
+if(bothSaved)tabs.push({...parent,sessionId:'$7',reader:false});
+const store=new Map([['oc-backend-tabs-v1',JSON.stringify({scope:paneScope,active:'Child',savedAt:now,tabs})]]);
+let reads=0;
+const sessionStorage={getItem:key=>{reads++;return store.get(key)??null;},removeItem:key=>store.delete(key)};
+const availableSessions=new Map(),sessionGroups=new Map(),manualDetached=new Set();
+const permissionRestarts=new Map(),selectedPaneBySession=new Map(),composerAttaching=new Map(),pendingAgentExits=new Map();
+const requestedSessions=new Set(),attachedSessions=new Set(),closedByBackend=new Set();
+const requests=[],notices={},stageEmpty={},readers=new Map();
+let haveSessionList=false,activeId=null,pendingJump=null,pendingStageSession=null,selectedAgent=null;
+const splitVisible=false,focusedSplitSession=null,paneWindowSelection=null;
+const splitSessions=[],finishedSelectAgents=[],MAX_ATTACHED_SESSIONS=12;
+const paletteOverlay={classList:{contains:()=>false}};
+const activeSession=()=>activeId;
+const noop=()=>{};
+const noteStartupBackendReady=noop,queueTabOverflow=noop,refreshSessionGroup=noop;
+const setGroupState=noop,closeSessionPanes=noop,createPane=noop,renderStage=noop;
+const pruneSplitSessions=noop,restoreClosedSessions=noop,applyAutoClaims=noop;
+const occupiedSessions=()=>new Set([...requestedSessions,...attachedSessions]);
+const attachmentPlan=()=>({detach:[]});
+const panesInSession=()=>[],stageEmptyHtml=()=>'';
+const document={getElementById:()=>notices,dispatchEvent:noop};
+const CustomEvent=class {};
+const tabsEl={children:[],appendChild(el){
+  this.children=this.children.filter(child=>child!==el);
+  this.children.push(el);
+}};
+function ensureSessionGroup(session){
+  if(!sessionGroups.has(session)){
+    const el={dataset:{session}};
+    sessionGroups.set(session,{el});
+    tabsEl.appendChild(el);
+  }
+  return sessionGroups.get(session);
+}
+function requestAttach(session){
+  assert.ok(availableSessions.has(session));
+  assert.ok(!requests.includes(session),'duplicate attach for '+session);
+  requests.push(session);
+  requestedSessions.add(session);
+  ensureSessionGroup(session);
+  return true;
+}
+function focusSession(session){
+  activeId=session;
+  const group=sessionGroups.get(session);
+  readers.set(session,group.reloadReaderOpen);
+  delete group.reloadReaderOpen;
+  return true;
+}
+eval(slice('const backendTabStateKey=', 'function reloadCockpit()')+
+     slice('function normalizedSessionNames(', 'function activePaneIdFor(')+
+     slice('function readBackendUpdateState(', 'function showBackendUpdate(')+
+     slice('function sortSessionGroups(', 'function currentSplitPreset(')+
+     slice('function resetSession(', '/* ── AUTO claim')+
+     'function receive(msg){switch(msg.type){'+slice('case "sessions":{','case "reset":resetSession')+'}}'+`
+  const list=(...sessions)=>receive({type:'sessions',sessions});
+  list(parent);
+  assert.equal(store.size,0);
+  assert.deepEqual(requests,bothSaved?['Parent']:[]);
+  if(bothSaved){
+    resetSession({session:'Parent',sessionCreated:17,panes:[{paneId:'%7',sessionId:'$7'}]});
+    assert.equal(activeId,'Parent');
+    assert.equal(readers.get('Parent'),false);
+    if(scenario==='manual_selection')selectedAgent='Parent';
+  }
+  if(scenario==='expired')now+=61_000;
+  if(scenario==='reused')list(parent,{...child,created:19});
+  list(parent,child);
+  const restored=scenario==='late'||bothSaved;
+  assert.deepEqual(requests,bothSaved?['Parent','Child']:restored?['Child']:[]);
+  if(restored){
+    resetSession({session:'Child',sessionCreated:18,panes:[{paneId:'%8',sessionId:'$8'}]});
+    if(scenario==='manual_selection'){
+      assert.equal(activeId,'Parent');
+      focusSession('Child');
+    }
+    assert.equal(activeId,'Child');
+    assert.equal(readers.get('Child'),true);
+    assert.deepEqual(tabsEl.children.map(el=>el.dataset.session),bothSaved?['Parent','Child']:['Child']);
+  }
+  list(child,parent);
+  if(bothSaved)assert.deepEqual(tabsEl.children.map(el=>el.dataset.session),['Child','Parent']);
+  assert.deepEqual(requests,bothSaved?['Parent','Child']:restored?['Child']:[]);
+  assert.equal(reads,1);
+`);
+"""
+    result = subprocess.run([node, "-e", script, str(html), case], capture_output=True, text=True, timeout=10)
     assert result.returncode == 0, result.stderr

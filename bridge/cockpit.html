@@ -4246,10 +4246,65 @@ terminalAutoShrinkToggle.addEventListener('change',()=>{
 /* The backend stamps every response with its boot id. When it changes, the
    page this window is running was served by a previous backend: reload so the
    app window and a fresh browser tab always show the same cockpit. The
-   composer draft survives in localStorage; terminals re-attach on load. */
+   composer draft survives in localStorage; open tabs are restored once. */
 let backendBoot=null;
 let backendRestarting=false;
+const backendTabStateKey='oc-backend-tabs-v1';
+const backendTabStateLifetime=60_000;
+let pendingBackendTabs=null;
+function saveBackendTabs(){
+  if(soloSession)return;
+  const tabs=[];
+  for(const el of tabsEl.children){
+    const session=el.dataset.session,group=sessionGroups.get(session);
+    if(!Number.isSafeInteger(group?.sessionCreated)||group.sessionCreated<=0||
+      !/^\$[0-9]+$/.test(group.sessionId)||manualDetached.has(session)||paneWindows.has(session))continue;
+    const reader=group.reloadReaderOpen??(typeof conversationView==='undefined'?undefined:conversationView.openState(session));
+    tabs.push({session,created:group.sessionCreated,sessionId:group.sessionId,reader});
+  }
+  saveBackendUpdateState(backendTabStateKey,tabs.length?{scope:paneScope,active:activeSession(),savedAt:Date.now(),tabs}:null);
+}
+function restoreBackendTabs(firstList){
+  if(soloSession)return;
+  if(firstList){
+    const snapshot=readBackendUpdateState(backendTabStateKey);
+    if(snapshot&&saveBackendUpdateState(backendTabStateKey,null)&&!deepLinkSession&&
+      snapshot.scope===paneScope&&Array.isArray(snapshot.tabs)){
+      pendingBackendTabs=snapshot;
+    }
+  }
+  const saved=pendingBackendTabs;
+  if(!saved)return;
+  const age=Date.now()-saved.savedAt;
+  if(!(age>=0&&age<backendTabStateLifetime)){pendingBackendTabs=null;return;}
+  const tabs=new Map();
+  // A later roster can fill in missing tabs. A present row is decided now.
+  saved.tabs=saved.tabs.filter(tab=>{
+    if(!Number.isSafeInteger(tab?.created)||tab.created<=0||!/^\$[0-9]+$/.test(tab.sessionId)||manualDetached.has(tab.session))return false;
+    if(!availableSessions.has(tab.session))return true;
+    const record=availableSessions.get(tab.session);
+    // The fresh catalog reports zero until the attach returns a tmux timestamp.
+    if(record?.created===tab.created||(record?.created===0&&
+      typeof record.mail_instance_id==='string'&&Number.isInteger(record.mail_agent_id)))tabs.set(tab.session,tab);
+    return false;
+  });
+  if(!saved.tabs.length)pendingBackendTabs=null;
+  if(!tabs.size)return;
+  // Attach the saved selection first so the first RESET can focus it.
+  for(const session of [saved.active,...availableSessions.keys()]){
+    const tab=tabs.get(session);
+    if(!tab)continue;
+    tabs.delete(session);
+    const {mail_instance_id,mail_agent_id}=availableSessions.get(session);
+    const reference=typeof mail_instance_id==='string'&&Number.isInteger(mail_agent_id)?
+      {mail_instance_id,mail_agent_id}:{};
+    if(requestAttach(session,false,reference)){
+      sessionGroups.get(session).reloadRestore={...tab,selected:session===saved.active};
+    }
+  }
+}
 function reloadCockpit(){
+  saveBackendTabs();
   document.dispatchEvent(new Event('oc:backend-reload'));
   location.reload();
 }
@@ -4500,7 +4555,10 @@ function removeSessionGroup(session){
   group.el.remove();sessionGroups.delete(session);refreshHeaderStats();
 }
 function sortSessionGroups(sessionNames){
-  sessionNames.forEach(name=>{const group=sessionGroups.get(name);if(group)tabsEl.appendChild(group.el);});
+  sessionNames.forEach(name=>{
+    const group=sessionGroups.get(name);
+    if(group)tabsEl.appendChild(group.el);
+  });
   queueTabOverflow();
 }
 
@@ -5997,6 +6055,10 @@ function paintHead(meta){
 }
 function setActive(paneId,mode='auto',{forceFocus=false}={}){
   const p=panes.get(paneId);if(!p)return false;
+  if(forceFocus){
+    const group=sessionGroups.get(p.session);
+    if(group)delete group.reloadFallback;
+  }
   if(activeId!==paneId||activeRemoteSession)closePromptSendMenu();
   activeRemoteSession=null;
   terminalLessAgent=null;
@@ -6158,6 +6220,7 @@ function requestAttach(session,priority=false,reference={}, {retrySnapshot=false
     detachSession(victim,true);
   }
   const group=ensureSessionGroup(session);group.empty.textContent='waiting…';
+  delete group.reloadRestore;
   if(!send({type:"attach",session,...reference})){setGroupState(session,'closed');return false;}
   group.snapshotPaused=false;
   requestedSessions.add(session);setGroupState(session,'connecting');refreshHeaderStats();return true;
@@ -6176,14 +6239,34 @@ function resetSession(msg){
     }
     restart.attached=true;
   }
-  const wasActive=activeSession()===session;
+  const active=activeSession();
+  const wasActive=active===session;
   const wasSplitFocus=splitVisible&&focusedSplitSession===session;
   const previousActive=wasActive?activeId:null;
   const selected=selectedPaneBySession.get(session);
   const previous=new Map(panesInSession(session).map(p=>[p.meta.paneId,p]));
   const group=ensureSessionGroup(session);
+  const restore=group.reloadRestore;
+  const snapshotPanes=Array.isArray(msg.panes)?msg.panes:[];
+  const sessionId=snapshotPanes[0]?.sessionId;
   const sameLaunch=Number.isSafeInteger(msg.sessionCreated)&&msg.sessionCreated>0&&
     group.sessionCreated===msg.sessionCreated;
+  if(restore&&(restore.created!==msg.sessionCreated||restore.sessionId!==sessionId||
+    !snapshotPanes.every(pane=>pane?.sessionId===sessionId))){
+    // The name was reused between the list and the attach response.
+    detachSession(session,true);
+    return;
+  }
+  // A late selected tab can replace the automatic fallback on an untouched stage.
+  const restoreFocus=restore&&!selectedAgent&&!pendingJump&&
+    (!active||(restore.selected&&sessionGroups.get(active)?.reloadFallback));
+  if(restore){
+    group.reloadReaderOpen=typeof restore.reader==='boolean'?restore.reader:undefined;
+    delete group.reloadRestore;
+  }else if(!sameLaunch||group.sessionId!==sessionId){
+    delete group.reloadReaderOpen;
+  }
+  group.sessionId=sessionId;
   // A reset replaces the terminal objects in one turn. An intermediate stage
   // event would dispose the Reader and lose its pending send receipt.
   closeSessionPanes(session,true,{render:false});
@@ -6193,7 +6276,7 @@ function resetSession(msg){
   closedByBackend.delete(session);
   requestedSessions.delete(session);attachedSessions.add(session);
   setGroupState(session,'live');
-  (Array.isArray(msg.panes)?msg.panes:[]).forEach(meta=>{
+  snapshotPanes.forEach(meta=>{
     const old=previous.get(meta?.paneId);
     const same=sameLaunch&&old&&/^\$[0-9]+$/.test(old.meta.sessionId)&&old.meta.sessionId===meta.sessionId;
     createPane(session,meta,{render:false,readerOwner:same?old.readerOwner:undefined});
@@ -6211,8 +6294,9 @@ function resetSession(msg){
   else if(restart?.attached)renderStage();
   else if(wasSplitFocus)focusSplitSession(session);
   else if(!splitVisible&&(wasActive||pendingStageSession===session||
-    (activeId===null&&!paneWindowSelection&&!pendingStageSession))){
+    ((restore?restoreFocus:activeId===null)&&!paneWindowSelection&&!pendingStageSession))){
     if(!focusSession(session))focusStageFallback();
+    else if(restore&&!restore.selected&&!active)group.reloadFallback=true;
   }
   else renderStage();
   document.dispatchEvent(new CustomEvent('oc:terminal-ready',{detail:session}));
@@ -6254,6 +6338,7 @@ function handleSessions(items){
       showOfflineHint(pendingJump);pendingJump=null;
     }
   }
+  if(Array.isArray(items)&&(!haveSessionList||pendingBackendTabs))restoreBackendTabs(!haveSessionList);
   // Keep the open tab in place while its session is missing from tmux.
   if(!restartingTabs.length)sortSessionGroups(names);
   renderStage();
@@ -18214,6 +18299,13 @@ const conversationView=(()=>{
       instance=OrreryConversation.mountWorkspace({
         source:remoteSource,
         defaultView,
+        initialOpen:name=>{
+          const group=sessionGroups.get(name);
+          if(!group)return;
+          const open=group.reloadReaderOpen;
+          delete group.reloadReaderOpen;
+          return open;
+        },
         getContext:(selected)=>{const name=selected||activeSession(),remote=remoteTabs.get(name);
           if(remote){
             const raw=remote.agent||{};
@@ -18265,7 +18357,8 @@ const conversationView=(()=>{
     const view=await ensure();
     if(view&&enabled()&&(!name||activeSession()===name))view.open();
   },
-    close:()=>instance&&instance.close(),refresh:()=>instance&&instance.refresh()});
+    close:()=>instance&&instance.close(),refresh:()=>instance&&instance.refresh(),
+    openState:name=>instance?.openState(name)});
 })();
 </script>
 </body>
