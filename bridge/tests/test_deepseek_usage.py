@@ -81,7 +81,7 @@ class Dashboard:
         self.payload = payload
         self.urls = []
 
-    def get(self, url):
+    def get(self, url, **kwargs):
         import orrery_backend as ob
         self.urls.append(url)
         if self.payload is None:

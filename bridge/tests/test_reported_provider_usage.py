@@ -444,3 +444,54 @@ def test_a_reported_window_label_is_rendered_as_text(tour_browser):
       executed:window.__usageInjected===true
     }))()""") == {"title": name + " · 7d: 42% left", "images": ["assets/openai.svg"],
                    "executed": False}
+
+
+def test_quota_read_does_not_inherit_the_short_shared_dashboard_timeout(monkeypatch):
+    """A slow quota refresh must not discard successful providers on a cold read."""
+    import asyncio
+    import time
+    from aiohttp import ClientSession, ClientTimeout, web
+    import orrery_backend as ob
+
+    async def scenario():
+        calls = 0
+
+        async def quotas(_request):
+            nonlocal calls
+            calls += 1
+            # Longer than the shared session timeout but within quota budget.
+            await asyncio.sleep(0.15)
+            now = int(time.time())
+            return web.json_response({"providers": [
+                dict(entry, observed_at=now) for entry in QUOTAS
+            ]})
+
+        async def ordinary(_request):
+            await asyncio.sleep(0.15)
+            return web.json_response({"ok": True})
+
+        app = web.Application()
+        app.router.add_get("/api/quotas", quotas)
+        app.router.add_get("/api/ordinary", ordinary)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        try:
+            site = web.TCPSite(runner, "127.0.0.1", 0)
+            await site.start()
+            url = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
+            monkeypatch.setattr(ob, "DASHBOARD_URL", url)
+            async with ClientSession(timeout=ClientTimeout(total=0.05)) as session:
+                request = request_for(session)
+                payload = json.loads((await ob.serve_usage(request)).body)
+                assert [(p["provider"], p["status"]) for p in payload["providers"]] == [
+                    ("claude", "ok"), ("codex", "ok"),
+                ]
+                assert calls == 1
+                with pytest.raises(asyncio.TimeoutError):
+                    await session.get(url + "/api/ordinary")
+                assert session.timeout.total == 0.05
+        finally:
+            await runner.cleanup()
+
+    assert ob.QUOTA_REQUEST_TIMEOUT_SECONDS >= 20
+    asyncio.run(scenario())
