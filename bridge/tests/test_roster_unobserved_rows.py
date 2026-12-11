@@ -142,6 +142,85 @@ def test_live_roster_304_preserves_the_ui_and_reapplies_data_on_a_local_change()
     }
 
 
+@pytest.mark.parametrize("observation", ["missing", "304-only", "active", "completed"])
+def test_shared_restart_deadline_runs_without_a_new_roster(observation):
+    out = run(f"""
+      const observation={json.dumps(observation)};
+      let tag='W/"initial"',progress;
+      const statuses=[];
+      fetch=async(_url,options)=>{{
+        const unchanged=options.headers['If-None-Match']===tag;
+        const status=unchanged?304:200;
+        statuses.push(status);
+        return {{ok:!unchanged,status,headers:{{get:key=>key==='ETag'?tag:null}},
+          async text(){{
+            if(unchanged)throw Error('304 has no body');
+            const row={{...{json.dumps(ORIGINAL)},ctx_used:now>=45000&&observation!=='304-only'?21:20}};
+            return JSON.stringify({{agents:[row],session_actions:progress}});
+          }}}};
+      }};
+      await pollAgents();
+      advance(1000);
+      beginSharedPermissionRestart('FixtureBot','operation-1');
+      advance(45000);
+      if(observation!=='304-only')tag='W/"observed"';
+      await pollAgents();
+      advance(238000);
+      if(observation==='active'){{
+        progress={{active:{{FixtureBot:'restarting'}}}};
+        tag='W/"active"';
+      }}
+      if(observation==='completed')
+        finishSharedPermissionRestart('FixtureBot','operation-1','restarted');
+      await pollAgents();
+      out.before=pendingAgentAction('FixtureBot');
+      advance(303000);
+      out.after=pendingAgentAction('FixtureBot');
+      out.failed=failed;
+      out.reconnected=reconnected;
+      out.statuses=statuses;
+    """, setup=r"""
+      const sessionGroups=new Map(),permissionRefusals=new Map();
+      const permissionRefusalKey=agent=>agent.name;
+      const currentAgentNamed=name=>currentAgents.find(agent=>agent.name===name);
+      function refreshAgentActionDisplay(){}
+      let failed=0,reconnected=0,now=0;
+      globalThis.performance={now:()=>now};
+      const timeouts=new Map();
+      let nextTimeout=0;
+      globalThis.setTimeout=(fn,delay)=>{
+        const id=++nextTimeout;
+        timeouts.set(id,{fn,due:now+delay});
+        return id;
+      };
+      globalThis.clearTimeout=id=>timeouts.delete(id);
+      function advance(at){
+        now=at;
+        for(const [id,{fn,due}] of timeouts){
+          if(due>now)continue;
+          timeouts.delete(id);
+          fn();
+        }
+      }
+      function finishPermissionRestart(name,options){
+        clearTimeout(permissionRestarts.get(name)?.timer);
+        permissionRestarts.delete(name);
+        if(options?.failed)failed++;
+      }
+      function reconnectPermissionRestartTab(){reconnected++;}
+    """, functions=("pendingAgentAction", "beginSharedPermissionRestart",
+                    "finishSharedPermissionRestart", "observeSharedSessionActions"))
+    expires = observation in {"missing", "304-only"}
+    assert out == {
+        "before": "Restarting",
+        "after": "" if expires else "Restarting",
+        "failed": int(expires),
+        "reconnected": int(observation == "completed"),
+        "statuses": [200, 304 if observation == "304-only" else 200,
+                     200 if observation == "active" else 304],
+    }
+
+
 def test_roster_activity_label_uses_telemetry_time_units():
     out = run("""
       const ts=1700000000;

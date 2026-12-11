@@ -11138,6 +11138,7 @@ function finishSharedPermissionRestart(name,operation,result){
   const restart=permissionRestarts.get(name);
   if(!restart?.shared||restart.accepted||restart.operation&&restart.operation!==operation)return;
   if(result==='restarted'){
+    clearTimeout(restart.timer);
     restart.accepted=true;
     permissionRefusals.delete(permissionRefusalKey(restart.original));
     reconnectPermissionRestartTab(name,restart);
@@ -11154,12 +11155,24 @@ function observeSharedSessionActions(progress){
     }
   }
   for(const [name,restart] of permissionRestarts){
-    if(!restart.shared||restart.accepted||active[name]==='restarting')continue;
+    if(!restart.shared||restart.accepted)continue;
+    if(active[name]==='restarting'){
+      clearTimeout(restart.timer);
+      restart.timer=null;
+      continue;
+    }
     const outcome=outcomes[name];
     if(!restart.operation||outcome?.operation===restart.operation){
       finishSharedPermissionRestart(name,outcome?.operation,outcome?.result);
-    }else if(performance.now()-restart.startedAt>240000){
-      finishPermissionRestart(name,{failed:true});
+    }else{
+      // The last roster could not confirm this operation. Its deadline must
+      // still run when subsequent polls reuse that result without rendering.
+      const remaining=240000-(performance.now()-restart.startedAt);
+      if(remaining<0)finishPermissionRestart(name,{failed:true});
+      else if(!restart.timer)restart.timer=setTimeout(()=>{
+        if(permissionRestarts.get(name)===restart&&!restart.accepted)
+          finishPermissionRestart(name,{failed:true});
+      },Math.ceil(remaining)+1);
     }
   }
   for(const [name,action] of pendingAgentExits){
@@ -11213,7 +11226,8 @@ let lastAgentsETag='';
 async function pollAgents(){
   const annotationEpoch=rosterAnnotationEpoch;
   // A poll already in flight when Resume returned can still describe the old launch.
-  const acceptedRestarts=[...permissionRestarts].filter(([,restart])=>restart.accepted);
+  const restarts=[...permissionRestarts];
+  const acceptedRestarts=restarts.filter(([,restart])=>restart.accepted);
   const finishedExits=new Set();
   pendingAgentExits.forEach(action=>{
     if(action.original.category==='finished')finishedExits.add(action);
@@ -11249,6 +11263,7 @@ async function pollAgents(){
     const stateSig=[
       annotationEpoch,lineageParent.size,availableSessions.size,
       pendingAgentExits.size,acceptedRestarts.length,finishedExits.size,
+      JSON.stringify(restarts.map(([name,restart])=>[name,restart.operation])),
       spawnLaunching?1:0,rosterGrouping,needOnly?1:0,peerSnapshotRev,
       window.OrreryPeerFixture?.isEnabled?.()?1:0,pinnedAgents.size,
       rosterSelectMode?1:0,bulkSelectedPeers.size,rosterFilter?.value||'',
