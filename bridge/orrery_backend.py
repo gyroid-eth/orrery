@@ -753,6 +753,10 @@ TMUX_BIN_KEY = web.AppKey("tmux_bin", LegacyTargetBoundary)
 USAGE_CACHE_KEY = web.AppKey("usage_cache", UsageCache)
 USAGE_LOCKS_KEY = web.AppKey("usage_locks", dict)
 USAGE_LOG = logging.getLogger("orrery.usage")
+# Telemetry may wait for several provider adapters, including a 10 s
+# credential lookup followed by an 8 s account request. Its quota route
+# must not inherit the short timeout used for ordinary dashboard reads.
+QUOTA_REQUEST_TIMEOUT_SECONDS = 30
 PREFS_PATH = Path(os.path.expanduser(os.environ.get("ORRERY_PREFS_PATH") or "~/.orrery/prefs.json"))
 PREFS_LOCK_KEY = web.AppKey("prefs_lock", asyncio.Lock)
 PROXY_INFLIGHT_KEY = web.AppKey("proxy_inflight", dict)
@@ -1214,7 +1218,10 @@ async def _usage_from_dashboard(request: web.Request, cache: UsageCache) -> list
     received = False
     requested_at = time.time()
     try:
-        async with http_session.get(DASHBOARD_URL + "/api/quotas") as response:
+        async with http_session.get(
+            DASHBOARD_URL + "/api/quotas",
+            timeout=ClientTimeout(total=QUOTA_REQUEST_TIMEOUT_SECONDS),
+        ) as response:
             if response.status == 200:
                 payload = await response.json(content_type=None)
                 received = True
