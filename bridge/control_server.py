@@ -2149,7 +2149,7 @@ class TmuxControlBridge:
             except GuardedControlShortWrite:
                 pending = conditional_result = None  # The writer already quarantined the stream.
                 raise
-            except (BlockingIOError, KeyNotSent, TargetRefused) as exc:
+            except (BlockingIOError, KeyNotSent, TargetRefused, EditorNotReady) as exc:
                 # The guarded writer raises these before sending any byte.
                 for reply in queued:
                     with contextlib.suppress(ValueError):
@@ -2482,26 +2482,68 @@ class TmuxControlBridge:
                     raise TargetRefused('FRESH_TARGET_VIEW_CHANGED')
             yield
 
-        async def capture_draft(identity, *, admission_held=False):
-            def blocked(view, metadata):
-                return (view.waiting or view.selected or view.mcp_preparing or view.bash_mode
-                        or view.scrolled or view.slash_view or view.draft_continues
-                        or view.bracketed is False or int(metadata.split('\t')[5]))
+        # pane_pid can remain the wrapper shell while the foreground editor changes.
+        normal_prompt = text is not None and mode is None
+        first_job = first_command = first_editor = None
+        retried_draft = resume_only = False
+        draft_revision = None
 
-            def settling(view, metadata):
-                return (view is not None and view.identity == identity and not blocked(view, metadata)
-                        and (view.redrawing or (mode is None and view.draft is None)))
+        def recorded_draft(view):
+            if (lock is None or loaded or mobile_admission is not None or text.lstrip().startswith(('/', '$'))
+                    or not view.draft or not submission.ready(view, text, operator=True)):
+                return False
+            digest = submission.operator_paste_digest(view, text)
+            with contextlib.suppress(OSError):
+                return os.pread(lock, len(digest) + 1, 0) == digest
+            return False
+
+        def check_draft(view, metadata, *, preparing=False):
+            nonlocal first_editor, resume_only, retried_draft
+            if view is None or view.identity != observed.identity:
+                raise EditorNotReady('pane-changed')
+            if not normal_prompt and not view.empty:
+                return
+            if normal_prompt:
+                if (view.foreground_command != first_command
+                        or first_editor and view.editor and view.editor != first_editor):
+                    raise EditorNotReady('editor-changed')
+                first_editor = first_editor or view.editor
+            if view.bash_mode:
+                raise EditorNotReady('editor-shell-mode')
+            if view.mcp_preparing and not preparing:
+                raise EditorNotReady('antigravity-mcp-preparing')
+            if view.bracketed is False or (normal_prompt and not view.allows_paste(text, operator=True)):
+                raise EditorNotReady('paste-unavailable')
+            if view.waiting or view.selected or int(metadata.split('\t')[5]):
+                raise EditorNotReady('editor-not-ready')
+            # An owned draft may resume with Enter, but can never turn into a new paste.
+            if normal_prompt and (view.draft or resume_only):
+                if not recorded_draft(view):
+                    raise EditorNotReady('editor-not-empty' if view.draft else 'editor-changed')
+                resume_only = True
+            elif view.scrolled or view.slash_view or view.draft_continues:
+                raise EditorNotReady('editor-not-ready')
+            if normal_prompt and view.draft is None and not preparing:
+                if first_job is None:
+                    raise EditorNotReady('editor-not-ready')
+                retried_draft = True
+
+        async def capture_draft(*, admission_held=False):
+            def settling(view):
+                return view.redrawing or (mode is None and view.draft is None)
 
             async def read():
-                view, metadata, _, _ = await capture_with_metadata()
-                if view is not None and view.identity == identity and view.empty and blocked(view, metadata):
-                    reason = ('editor-shell-mode' if view.bash_mode else
-                              'antigravity-mcp-preparing' if view.mcp_preparing else 'editor-not-ready')
-                    raise EditorNotReady(reason)
-                return view, metadata
+                nonlocal draft_revision
+                view, metadata, draft_revision, _ = await capture_with_metadata()
+                check_draft(view, metadata)
+                if first_job is not None:
+                    job = await asyncio.to_thread(submission.foreground_job, view, first_editor)
+                    if job != first_job:
+                        raise EditorNotReady('editor-changed')
+                return view
 
-            view, metadata = await read()
-            if not settling(view, metadata):
+            view = await read()
+            if not settling(view):
                 return view
             # A partial redraw can hide the editor without setting redrawing.
             # Retry reads only, before any paste, and stop at a known blocker.
@@ -2509,12 +2551,11 @@ class TmuxControlBridge:
             while time.monotonic() + submission.POLL < redraw_deadline:
                 await asyncio.sleep(submission.POLL)
                 async with (contextlib.nullcontext() if admission_held else authorized()):
-                    view, metadata = await read()
-                if not settling(view, metadata):
-                    if view is None or view.identity != identity or not view.empty:
-                        return view
-                    async with (contextlib.nullcontext() if admission_held else authorized()):
-                        view, _ = await read()
+                    view = await read()
+                if not settling(view):
+                    if view.empty:
+                        async with (contextlib.nullcontext() if admission_held else authorized()):
+                            view = await read()
                     return view
             return view
 
@@ -2580,16 +2621,23 @@ class TmuxControlBridge:
             record = b''
             try:
                 async with authorized():
-                    observed = await capture()
+                    observed, observed_meta, _, _ = await capture_with_metadata()
+                if normal_prompt and observed is not None:
+                    first_command = observed.foreground_command
+                    first_editor = observed.editor or next((editor for editor, commands in
+                        submission.EDITOR_EXECUTABLES.items() if observed.foreground_command in commands), None)
+                    first_job = await asyncio.to_thread(submission.foreground_job, observed, first_editor)
                 preparation_deadline = deadline
                 if not steer and observed is not None and observed.mcp_preparing and ordinary_deadline:
                     preparation_deadline = time.monotonic() + submission.MCP_PREPARATION_WAIT
                     deadline = preparation_deadline + submission.TIMEOUT
                 while (not steer and observed is not None and observed.mcp_preparing
                        and time.monotonic() + submission.POLL < preparation_deadline):
+                    if normal_prompt:
+                        check_draft(observed, observed_meta, preparing=True)
                     await asyncio.sleep(submission.POLL)
                     async with authorized():
-                        updated = await capture()
+                        updated, observed_meta, _, _ = await capture_with_metadata()
                     if updated is None or updated.identity != observed.identity:
                         return outcome('refused', 'pane-changed')
                     observed = updated
@@ -2607,11 +2655,13 @@ class TmuxControlBridge:
                 if lock is None:
                     return outcome('refused', 'pane-locked')
 
+                if normal_prompt:
+                    check_draft(observed, observed_meta)
                 if text is None or steer:
                     async with authorized():
                         before = await capture()
                 else:
-                    before = await capture_draft(observed.identity)
+                    before = await capture_draft()
                 if before is None or before.identity != observed.identity:
                     return outcome('refused', 'pane-changed')
                 if before.mcp_preparing:
@@ -2693,16 +2743,9 @@ class TmuxControlBridge:
                 # for it is tried, so a send that stopped before Enter can finish.
                 record = (submission.operator_paste_digest(before, text)
                           if mode is None and mobile_admission is None else b'')
-                resuming = False
-                if not before.empty:
-                    # Our own paste is still the draft: send Enter without pasting again.
-                    if record and before.draft and not text.lstrip().startswith(('/', '$')):
-                        with contextlib.suppress(OSError):
-                            resuming = (os.pread(lock, len(record) + 1, 0) == record
-                                        and submission.ready(before, text, operator=True))
-                    if not resuming:
-                        return outcome('refused', 'editor-not-empty' if before.draft else 'editor-not-ready')
-                if resuming:
+                if not before.empty and not resume_only:
+                    return outcome('refused', 'editor-not-empty' if before.draft else 'editor-not-ready')
+                if resume_only:
                     wrote = paste_acknowledged = True
                 else:
                     with tempfile.TemporaryDirectory(prefix='orrery-compose-') as tmp:
@@ -2716,7 +2759,7 @@ class TmuxControlBridge:
                         if steer:
                             current, generation = await capture_steer_effect()
                         else:
-                            current = await capture_draft(before.identity, admission_held=mobile_admission is not None)
+                            current = await capture_draft(admission_held=mobile_admission is not None)
                         if current is None or current.identity != before.identity:
                             return outcome('refused', 'pane-changed')
                         if current.mcp_preparing:
@@ -2736,11 +2779,25 @@ class TmuxControlBridge:
                                 wrote = False
                                 return outcome('refused', 'steer-state-changed')
                         else:
-                            if record:
-                                with contextlib.suppress(OSError):
-                                    os.ftruncate(lock, 0)
-                                    os.pwrite(lock, record, 0)
-                            await begin_command(paste)
+                            def before_paste():
+                                nonlocal wrote
+                                if retried_draft:
+                                    job = submission.foreground_job(current, first_editor)
+                                    self._read_ready()
+                                    if (job != first_job or self._buffer
+                                            or self._approval_generation(pane_id) != draft_revision):
+                                        wrote = False
+                                        raise EditorNotReady('editor-changed')
+                                if record:
+                                    with contextlib.suppress(OSError):
+                                        os.ftruncate(lock, 0)
+                                        os.pwrite(lock, record, 0)
+
+                            if retried_draft:
+                                await begin_command(paste, before_first=before_paste)
+                            else:
+                                before_paste()
+                                await begin_command(paste)
                             if renew_deadline is not None:
                                 deadline = renew_deadline()
                     # The target admission covers the write. Wait for its ACK
@@ -2936,7 +2993,9 @@ class TmuxControlBridge:
                     await asyncio.sleep(submission.POLL)
                 return outcome('unknown', 'enter-unconfirmed')
             except EditorNotReady as error:
-                return outcome('refused', str(error))
+                reason = str(error)
+                multiline = text is not None and ('\n' in text or '\r' in text)
+                return outcome('paste-unavailable' if multiline and reason == 'paste-unavailable' else 'refused', reason)
             except KeyNotSent as exc:
                 # The last observation may predate the change that withheld
                 # Enter. A stale frame can't prove the draft is still there.

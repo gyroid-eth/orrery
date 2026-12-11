@@ -619,6 +619,9 @@ async def test_cockpit_enters_only_the_verified_native_draft(monkeypatch, tmp_pa
     accepted = case.get('accepted', case['ready'])
     should_enter = case.get('enter', accepted)
     redraw = case.get('redraw')
+    if redraw:
+        # Synthetic pane PIDs have no real tty foreground job.
+        monkeypatch.setattr(submission, 'foreground_job', lambda view, editor: (view.process, 'fixture-birth'))
     stage = redraw or before
     next_stage = None
     metadata_reads = 0
@@ -653,7 +656,7 @@ async def test_cockpit_enters_only_the_verified_native_draft(monkeypatch, tmp_pa
             keys.append(key)
             events.append(key)
             stage = next(moves, None) or case.get('after', before)
-        composer_reply(bridge, args, rows)
+        composer_reply(bridge, args, rows, revision=bridge._approval_generation('%1'))
 
     monkeypatch.setattr(bridge, '_write_master', write)
     diagnostics = {}

@@ -314,6 +314,24 @@ def queued_prompt(editor, above, tail):
     return None
 
 
+def foreground_job(view, editor):
+    """Identify the tty's foreground process group across a pre-paste redraw."""
+    from mobile_input import OSObserver
+
+    observer = OSObserver()
+    pane = observer.process(view.process, terminal=True)
+    if not pane or pane['uid'] != os.getuid() or not pane['tty'] or pane['foreground'] <= 0:
+        return None
+    leader = pane if view.process == pane['foreground'] else observer.process(pane['foreground'], terminal=True)
+    if (not leader or leader['uid'] != pane['uid'] or leader['tty'] != pane['tty']
+            or leader['group'] != pane['foreground'] or leader['foreground'] != pane['foreground']):
+        return None
+    if Path(leader['executable']).name.lower() in SHELLS:
+        # A wrapper shell can survive a change of editor in the same process group.
+        return steer_process(replace(view, editor=editor)) if editor else None
+    return leader['pid'], leader['birth'], pane['birth'], leader['executable']
+
+
 def steer_process(view):
     """Resolve the foreground editor and its kernel birth in the pane's tty."""
     from mobile_input import OSObserver
@@ -1111,7 +1129,7 @@ def _frame(fields, lines, pane, *, steer=False, pane_width=0, agy_completion=Fal
             and _hermes_compact_hint(lines[0], plain[0][2:].strip())):
         # During a Hermes resize the status and rules can disappear for a redraw.
         # Treat this as a reason to read again, without admitting input.
-        return Frame(*base,None,False,redrawing=True)
+        return replace(unavailable, redrawing=True)
     if scrolled_hermes := _hermes_scrolled_draft(lines, plain, cursor, column):
         draft, busy = scrolled_hermes
         return Frame(*base, draft, False, hermes=True, bracketed=bracketed,
