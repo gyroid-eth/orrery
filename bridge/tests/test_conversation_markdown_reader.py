@@ -145,11 +145,15 @@ def test_copy_feedback_and_resize_preserve_the_same_code_character(cockpit):
     js("""window.readCode=document.querySelector('.conversation-code pre code').firstChild;
       window.codeRange=document.createRange(),codeScroll=document.querySelector('.conversation-scroll');
       const offset=readCode.textContent.indexOf('line 030');codeRange.setStart(readCode,offset);codeRange.setEnd(readCode,offset+1);
-      codeScroll.dispatchEvent(new WheelEvent('wheel'));codeScroll.scrollTop+=codeRange.getBoundingClientRect().top-codeScroll.getBoundingClientRect().top-30;
+      // Put the measured character at the reading edge. Code line height changes at narrow widths.
+      codeScroll.dispatchEvent(new WheelEvent('wheel'));codeScroll.scrollTop+=codeRange.getBoundingClientRect().top-codeScroll.getBoundingClientRect().top;
       codeScroll.dispatchEvent(new Event('scroll'));
       window.codeTop=()=>codeRange.getBoundingClientRect().top-codeScroll.getBoundingClientRect().top;
     """)
+    # Resize a settled reading position, after the Reader's 300 ms wheel-priority window.
+    js("new Promise(resolve=>setTimeout(resolve,350))")
     before = js('codeTop()')
+    assert abs(before) <= 1
     js("Object.defineProperty(navigator,'clipboard',{value:{writeText:async()=>{}},configurable:true});document.querySelector('.conversation-code-copy').click()")
     wait("document.querySelector('.conversation-code-copy').textContent==='Copied'")
     client.call('Emulation.setDeviceMetricsOverride', width=390, height=844, deviceScaleFactor=1, mobile=False)
