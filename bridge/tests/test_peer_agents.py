@@ -264,11 +264,11 @@ def test_styles_include_soft_nebula_tones_collapsible_groups_and_remote_affordan
     chevron_css = css.split(".peer-machine-chevron{", 1)[1].split("}", 1)[0]
     assert "opacity:0;" in chevron_css and "margin-left:auto;" in chevron_css
     assert '.peer-machine-header:hover .peer-machine-chevron,.peer-machine-header:focus-visible .peer-machine-chevron,.peer-machine-header[aria-expanded="true"] .peer-machine-chevron{' in css
-    # Remote static ring uses ~0.55 machine color, selected stays amber, motion ring & glow use 1.0 machine color.
+    # Remote static ring uses ~0.55 machine color, selected switches to the neutral ink, motion ring & glow use 1.0 machine color.
     assert ".agent.peer-agent > .medal .ring{position:absolute;inset:-2px;border-radius:50%;border:1.5px solid color-mix(in srgb,var(--peer-ring-color" in css
     static_ring_css = css.split(".agent.peer-agent > .medal .ring{", 1)[1].split("}", 1)[0]
     assert "55%,transparent)" in static_ring_css
-    assert ".agent.peer-agent.sel > .medal .ring{border-color:var(--amber" in css
+    assert ".agent.peer-agent.sel > .medal .ring{border-color:var(--ink" in css
     motion_css = css.split(".agent.peer-agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{", 1)[1].split("}", 1)[0]
     static_glow_css = css.split(".agent.peer-agent:is(.working,[data-folded-working]) > .medal .ring{", 1)[1].split("}", 1)[0]
     assert "border-top-color:var(--peer-ring-color" in motion_css
@@ -1398,11 +1398,11 @@ def test_option_c_header_and_ring_colors_in_browser(tmp_path):
     # host-a uses custom color #45b7d1 -> rgb(69, 183, 209)
     assert oh["color"] == "rgb(69, 183, 209)"
 
-    # Static ring: local stays --hair, remote (both in group and pinned) uses ~0.55 machine color, selected stays amber.
+    # Static ring: local stays --hair, remote (both in group and pinned) uses ~0.55 machine color, selected uses neutral ink.
     assert metrics["localRingBorder"] == "rgba(127, 127, 127, 0.4)"
     assert metrics["remoteRingBorder"] == "color(srgb 0.270588 0.717647 0.819608 / 0.55)"
     assert metrics["pinnedRingBorder"] == "color(srgb 0.270588 0.717647 0.819608 / 0.55)"
-    assert metrics["selRingBorder"] == "rgb(242, 182, 90)"
+    assert metrics["selRingBorder"] == "rgb(238, 238, 238)"
 
     # Working motion ring: remote uses 1.0 machine color + machine-colored glow; local stays amber.
     wm = metrics["workingMotion"]
@@ -1520,7 +1520,7 @@ def test_remote_agent_pinning_top_section_badge_dedup_and_no_collision(tmp_path)
 def test_cockpit_wiring_unifies_remote_rings_and_preserves_local_amber_and_pin_boundary():
     cockpit_html = (BRIDGE / "cockpit.html").read_text(encoding="utf-8")
     assert ".agent.peer-agent > .medal .ring{border-color:color-mix(in srgb,var(--peer-ring-color,var(--cloud-ink,#68b6d6)) 55%,transparent)}" in cockpit_html
-    assert ".agent.peer-agent.sel > .medal .ring{border-color:var(--amber)}" in cockpit_html
+    assert ".agent.peer-agent.sel > .medal .ring{border-color:var(--ink)}" in cockpit_html
     assert ".agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{" in cockpit_html
     assert "border-top-color:var(--amber);border-right-color:var(--amber);" in cockpit_html
     assert ".agent.peer-agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{" in cockpit_html
