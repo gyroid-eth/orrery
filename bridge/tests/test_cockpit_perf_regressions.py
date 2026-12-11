@@ -387,18 +387,27 @@ def test_prompt_composer_refresh_coalesces_height_measure_and_skips_when_unchang
         f"""
         let scrollHeightReads = 0;
         let heightZeroWrites = 0;
+        let scrollTop = 0;
+        const contentHeight = value => value.split('\\n').reduce(
+          (height, line) => height + 32 * Math.max(1, Math.ceil(line.length / 8)), 0);
         const attrs = new Set();
         const input = {{
           value: '',
           placeholder: '',
-          scrollTop: 0,
+          get scrollTop(){{
+            return Math.min(scrollTop, Math.max(0, contentHeight(this.value) - parseInt(this.style.height, 10)));
+          }},
+          set scrollTop(value){{ scrollTop = value; }},
           style: {{
             _h: '',
             get height(){{ return this._h; }},
             set height(v){{ this._h = v; if (v === '0px') heightZeroWrites++; }},
             overflowY: '',
           }},
-          get scrollHeight(){{ scrollHeightReads++; return this.value.includes('\\n') ? 64 : 32; }},
+          get scrollHeight(){{
+            scrollHeightReads++;
+            return Math.max(contentHeight(this.value), parseInt(this.style.height, 10));
+          }},
           closest(sel){{ return sel === '.promptbar' ? host : card; }},
         }};
         const arrow = {{ style: {{ transform: '' }} }};
@@ -435,23 +444,37 @@ def test_prompt_composer_refresh_coalesces_height_measure_and_skips_when_unchang
         for (let i = 0; i < 20; i++) comp.refresh();
         flushRaf();
         const afterIdleRefreshes = {{ scrollHeightReads, heightZeroWrites }};
+        input.value = 'short';
+        comp.refresh();
+        flushRaf();
+        const afterShort = {{ scrollHeightReads, heightZeroWrites, height: input.style.height }};
         // A burst of value changes before the next frame coalesces to one measure.
-        input.value = 'a';
-        comp.refresh();
-        input.value = 'ab';
-        comp.refresh();
-        input.value = 'line1\\nline2';
-        comp.refresh();
+        for (const value of ['abcdefg', 'abcdefgh', 'abcdefghi']) {{
+          input.value = value;
+          comp.refresh();
+        }}
         const beforeFlush = {{ scrollHeightReads, heightZeroWrites }};
         flushRaf();
-        const afterEdit = {{ scrollHeightReads, heightZeroWrites, height: input.style.height }};
-        console.log(JSON.stringify({{ afterMount, afterIdleRefreshes, beforeFlush, afterEdit }}));
+        const afterWrap = {{ scrollHeightReads, heightZeroWrites, height: input.style.height }};
+        input.value = 'a'.repeat(32);
+        comp.refresh();
+        flushRaf();
+        input.scrollTop = 32;
+        const atCap = {{ height: input.style.height, scrollTop: input.scrollTop }};
+        input.value = 'short';
+        comp.refresh();
+        flushRaf();
+        const afterShrink = {{ height: input.style.height, scrollTop: input.scrollTop }};
+        console.log(JSON.stringify({{ afterMount, afterIdleRefreshes, afterShort, beforeFlush, afterWrap, atCap, afterShrink }}));
         """
     )
-    assert data["afterMount"] == {"scrollHeightReads": 1, "heightZeroWrites": 1}
-    assert data["afterIdleRefreshes"] == {"scrollHeightReads": 1, "heightZeroWrites": 1}
-    assert data["beforeFlush"] == {"scrollHeightReads": 1, "heightZeroWrites": 1}
-    assert data["afterEdit"] == {"scrollHeightReads": 2, "heightZeroWrites": 2, "height": "64px"}
+    assert data["afterMount"] == {"scrollHeightReads": 1, "heightZeroWrites": 0}
+    assert data["afterIdleRefreshes"] == data["afterMount"]
+    assert data["afterShort"] == {"scrollHeightReads": 2, "heightZeroWrites": 0, "height": "32px"}
+    assert data["beforeFlush"] == {"scrollHeightReads": 2, "heightZeroWrites": 0}
+    assert data["afterWrap"] == {"scrollHeightReads": 3, "heightZeroWrites": 0, "height": "64px"}
+    assert data["atCap"] == {"height": "88px", "scrollTop": 32}
+    assert data["afterShrink"] == {"height": "32px", "scrollTop": 0}
 
 
 def test_cockpit_and_tour_perf_guards_present():

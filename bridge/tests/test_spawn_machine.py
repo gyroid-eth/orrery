@@ -362,3 +362,164 @@ def test_machine_menu_does_not_switch_while_a_remote_launch_is_pending(tour_brow
     assert result['busy'] is True
     assert result['slug'] == 'beta'
     assert result['label'] == 'Beta'
+
+
+# What a current peer relay publishes: three harnesses, Temporary Chrome
+# missing with its reason, and Codex without My Browser or ego lite.
+CHOICES_SETUP = r'''
+  const state={posts:[],opened:[],refuse:null};
+  const localCatalog={providers:[{id:'claude',label:'Claude',program:'claude-code',locality:'cloud',
+    models:[{id:'local-model',default:true,harnesses:[{id:'claude-code',available:true,default:true}]}]}],
+    naming:{scientists:['Tesla'],adjectives:['Bold'],taken:[]},dirs:[{path:'/local/work',label:'work'}]};
+  const temporary='Install Node.js and npx to use Temporary Chrome.';
+  const remoteCatalog={catalog:'f'.repeat(32),configurable:true,launch_choices:1,
+    naming:{scientists:['Curie','Hopper'],adjectives:['Bold','Quiet']},
+    browser_ego_profiles:{public:true,login:false,login_count:2},
+    models:[{model:'inkling-2-mini',provider:'strata-epyc',provider_label:'Beta connection',locality:'local',default:true,
+      harnesses:[
+        {id:'claude-code',key:'claude-code',label:'Claude Code',default:true,efforts:[],default_effort:null,
+          effort_required:false,computer_modes:['off','view','control'],browser_modes:['off','personal','ego'],
+          browser_temporary_reason:temporary,personal_browser:{id:'chrome',state:'ready',reason:'',unavailable:false}},
+        {id:'codex-cli',key:'codex',label:'Codex',efforts:['low','high'],default_effort:'high',effort_required:false,
+          computer_modes:['off','view','control'],browser_modes:['off','personal'],browser_temporary_reason:temporary,
+          browser_ego_reason:'ego lite for Codex needs a sandbox.',
+          personal_browser:{id:'chrome',state:'stopped',reason:'Start Google Chrome.',unavailable:true}},
+        {id:'hermes',key:'hermes',label:'Hermes',efforts:[],default_effort:null,effort_required:false,
+          computer_modes:['off','view','control'],browser_modes:['off'],browser_temporary_reason:temporary}]}],
+    directories:[{path:'/remote/work',label:'Remote work'}]};
+  peerLatestSnapshot={configured:true,machines:[
+    {id:'inst-a',name:'Alpha',slug:'alpha',isLocal:true,shareable:true,color:'#f2b65a'},
+    {id:'inst-b',name:'Beta',slug:'beta',peer_label:'beta',isLocal:false,shareable:true,color:'#68b6d6',
+      connection:{state:'connected'}}],agents:[],messages:[]};
+  peerSnapshotConfigState='configured';
+  const reply=(data,status=200)=>({ok:status<400,status,json:async()=>data});
+  window.fetch=async(url,options={})=>{
+    if(url==='/telemetry/spawn-catalog')return reply(localCatalog);
+    if(url.startsWith('/telemetry/fs/dirs'))return reply({path:'/local/work',home:'/home/u',dirs:[]});
+    if(url==='/telemetry/peer-relay/beta/view/spawn'&&options.method!=='POST')return reply(remoteCatalog);
+    if(url==='/telemetry/peer-relay/beta/view/spawn'&&options.method==='POST'){
+      state.posts.push(JSON.parse(options.body));
+      return state.refuse?reply({error:'invalid_launch',reason:state.refuse},400):reply({state:'ready',name:'BoldCurie'});
+    }
+    throw new Error('unexpected '+url);
+  };
+  openRemoteAgentTab=(agent,machine)=>state.opened.push([agent.name,machine.slug]);
+  const wait=ms=>new Promise(r=>setTimeout(r,ms));
+  const chooseMachine=async slug=>{
+    document.getElementById('spawnMachineButton').click();
+    document.querySelector(`#spawnMachineMenu [data-machine-slug="${slug}"]`).click();
+    await wait(200);
+  };
+  const browserMenu=()=>Object.fromEntries(spawnBrowserChoices.map(([mode,button])=>
+    [mode,{hidden:button.hidden,disabled:button.disabled,title:button.title,
+      note:button.querySelector('.spawn-mode-why')?.textContent??''}]));
+  const tools=()=>({hidden:spawnTools.hidden,computerHidden:spawnComputerUse.hidden,browserHidden:spawnBrowserUse.hidden,
+    computer:spawnComputerUse.dataset.computerMode??spawnComputerUse.getAttribute('aria-checked'),
+    browser:spawnBrowserUse.dataset.browserMode??spawnBrowserUse.getAttribute('aria-checked'),
+    browserTitle:spawnBrowserUse.title});
+  const harnesses=()=>({hidden:spawnHarnessBar.hidden||spawnHarnesses.hidden,
+    labels:[...spawnHarnesses.querySelectorAll('button')].map(b=>b.textContent),
+    pressed:spawnHarnesses.querySelector('[aria-pressed=true]')?.dataset.harness||null});
+'''
+
+
+def test_remote_form_offers_that_machines_harnesses_tools_and_names(tour_browser):
+    _, evaluate = tour_browser
+    result = evaluate(r'''(async()=>{''' + CHOICES_SETUP + r'''
+      openSpawnModal();await wait(150);
+      await chooseMachine('beta');
+      const claude={harnesses:harnesses(),tools:tools(),menu:browserMenu(),nameChip:spawnNameButton.hidden,
+        strip:[...agentStrip.querySelectorAll('[data-scientist]')].map(b=>b.dataset.scientist)};
+      spawnHarnesses.querySelector('[data-harness="codex-cli"]').click();await wait(50);
+      const codex={harnesses:harnesses(),tools:tools(),menu:browserMenu(),effort:spawnRemoteEffort,
+        chip:spawnModelButton.title};
+      spawnHarnesses.querySelector('[data-harness="claude-code"]').click();await wait(50);
+      spawnComputerUse.click();await wait(30);
+      [...spawnComputerMenu.querySelectorAll('button')].find(b=>b.textContent==='View').click();
+      spawnBrowserUse.click();await wait(30);
+      spawnBrowserChoices.find(([mode])=>mode==='ego')[1].click();await wait(30);
+      const egoBlocked={disabled:spawnSubmit.disabled,status:spawnStatus.textContent};
+      spawnEgoAuth.querySelector('[data-ego-auth=login]').click();await wait(30);
+      const loginBlocked=spawnStatus.textContent;
+      spawnEgoAuth.querySelector('[data-ego-auth=public]').click();await wait(30);
+      if(spawnBrowserMenu.matches(':popover-open'))spawnBrowserMenu.hidePopover();
+      agentStrip.querySelector('[data-scientist=Curie]').click();await wait(30);
+      spawnAdjective.value='Bold';spawnAdjective.dispatchEvent(new Event('input'));
+      spawnRole.value='Reviewer';spawnRole.dispatchEvent(new Event('input'));
+      spawnTask.value='Check the remote browser.';spawnTask.dispatchEvent(new Event('input'));
+      const ready=spawnSubmit.disabled;
+      await submitSpawn(new Event('submit',{cancelable:true}));
+      return {claude,codex,egoBlocked,loginBlocked,ready,posted:state.posts[0]||null,opened:state.opened};
+    })()''')
+    claude, codex = result['claude'], result['codex']
+    assert claude['harnesses'] == {'hidden': False, 'labels': ['Claude Code', 'Codex', 'Hermes'], 'pressed': 'claude-code'}
+    assert claude['tools']['hidden'] is False
+    assert claude['tools']['computer'] == 'control' and claude['tools']['browser'] == 'personal'
+    temporary = 'Install Node.js and npx to use Temporary Chrome.'
+    assert claude['menu']['temporary'] == {'hidden': False, 'disabled': True, 'title': temporary, 'note': temporary}
+    assert claude['menu']['ego']['hidden'] is False and claude['menu']['ego']['disabled'] is False
+    assert claude['menu']['personal']['disabled'] is False and claude['menu']['personal']['note'] == ''
+    assert claude['nameChip'] is False and claude['strip'] == ['Curie', 'Hopper']
+    assert codex['harnesses']['pressed'] == 'codex-cli' and codex['effort'] == 'high'
+    assert 'Codex' in codex['chip']
+    assert codex['tools']['browser'] == 'off'
+    assert codex['menu']['personal'] == {'hidden': False, 'disabled': True, 'title': 'Start Google Chrome.',
+                                     'note': 'Start Google Chrome.'}
+    assert codex['menu']['ego'] == {'hidden': False, 'disabled': True, 'title': 'ego lite for Codex needs a sandbox.',
+                                'note': 'ego lite for Codex needs a sandbox.'}
+    assert codex['menu']['temporary']['title'] == temporary
+    assert result['egoBlocked'] == {'disabled': True, 'status': 'Choose No sign-in or Sign in for ego lite.'}
+    assert result['loginBlocked'] == 'Sign in needs exactly one ego lite login profile on that machine.'
+    assert result['ready'] is False
+    posted = result['posted']
+    assert posted['harness'] == 'claude-code' and posted['computer'] == 'view'
+    assert posted['browser_mode'] == 'ego' and posted['browser_auth'] == 'public' and 'browser' not in posted
+    assert posted['name'] == 'BoldCurie' and posted['role'] == 'Reviewer'
+    assert result['opened'] == [['BoldCurie', 'beta']]
+
+
+def test_remote_refusal_reason_stays_in_the_form(tour_browser):
+    _, evaluate = tour_browser
+    result = evaluate(r'''(async()=>{''' + CHOICES_SETUP + r'''
+      state.refuse='My Browser: Start Google Chrome.';
+      openSpawnModal();await wait(150);
+      await chooseMachine('beta');
+      spawnTask.value='Use my browser.';spawnTask.dispatchEvent(new Event('input'));
+      await submitSpawn(new Event('submit',{cancelable:true}));
+      return {status:spawnStatus.textContent,hidden:spawnStatus.hidden,open:spawnOverlay.classList.contains('on'),
+        disabled:spawnSubmit.disabled,posted:state.posts.length,opened:state.opened.length};
+    })()''')
+    assert result == {'status': 'My Browser: Start Google Chrome.', 'hidden': False, 'open': True,
+                      'disabled': False, 'posted': 1, 'opened': 0}
+
+
+def test_remote_choices_leave_the_local_form_unchanged(tour_browser):
+    _, evaluate = tour_browser
+    result = evaluate(r'''(async()=>{''' + CHOICES_SETUP + r'''
+      openSpawnModal();await wait(150);
+      spawnTask.value='Local task';spawnTask.dispatchEvent(new Event('input'));
+      // Move this machine's tools off their defaults so a reset would show.
+      spawnComputerUse.click();spawnBrowserUse.click();await wait(30);
+      const before={payload:spawnPayloadFromForm(),tools:tools(),harnesses:harnesses(),nameChip:spawnNameButton.hidden,
+        strip:[...agentStrip.querySelectorAll('[data-scientist]')].map(b=>b.dataset.scientist)};
+      const localSelection=JSON.parse(JSON.stringify(spawnDraftSelection()));
+      await chooseMachine('beta');
+      spawnHarnesses.querySelector('[data-harness="hermes"]').click();await wait(30);
+      spawnComputerUse.click();await wait(30);
+      [...spawnComputerMenu.querySelectorAll('button')].find(b=>b.textContent==='Off').click();
+      const remoteDraft=JSON.parse(readSpawnDraft()).selection;
+      await chooseMachine('');
+      await wait(150);
+      const after={payload:spawnPayloadFromForm(),tools:tools(),harnesses:harnesses(),nameChip:spawnNameButton.hidden,
+        strip:[...agentStrip.querySelectorAll('[data-scientist]')].map(b=>b.dataset.scientist)};
+      const notes=spawnBrowserMenu.querySelectorAll('.spawn-mode-why').length;
+      return {before,after,remoteDraft,localSelection,notes};
+    })()''')
+    assert result['after'] == result['before']
+    assert result['notes'] == 0
+    assert result['before']['strip'] == ['Tesla']
+    assert result['before']['tools']['hidden'] is False
+    assert result['before']['tools']['computer'] == 'false' and result['before']['tools']['browser'] == 'false'
+    # The draft written while the other machine was selected keeps this machine's tools.
+    assert result['remoteDraft'] == result['localSelection']
+    assert result['localSelection']['provider'] == 'claude' and result['localSelection']['tools'] is not None

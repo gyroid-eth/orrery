@@ -126,6 +126,8 @@ html[data-color-theme="light"] #spawnOverlay {
 .spawn-browser-menu button:is(:hover,:focus-visible,[aria-pressed=true]){background:var(--panel-2)}
 .spawn-browser-menu button[aria-pressed=true]::after{content:"✓";float:right;padding-left:12px;color:var(--amber)}
 .spawn-browser-menu button[hidden]{display:none}
+.spawn-browser-menu button:disabled:has(.spawn-mode-why){color:var(--ink-dim);background:transparent;cursor:default}
+.spawn-mode-why{display:block;max-width:26em;margin-top:2px;font-size:9px;line-height:1.35;color:var(--ink-faint)}
 #spawnForm .spawn-tools button[data-browser-mode=ego]{color:var(--amber);background:var(--panel-2)}
 .spawn-ego-auth{margin-top:4px;padding:7px 4px 2px;border-top:1px solid var(--hair)}
 .spawn-ego-auth[hidden]{display:none!important}

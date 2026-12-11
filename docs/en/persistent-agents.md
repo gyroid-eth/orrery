@@ -35,7 +35,9 @@ agentstack-persistent run --profile /path/to/bot.json
 
 This explicit fresh profile dispatches to ordinary launch. It does not register an agent,
 prepare a context or install a service. Channels reuse interactive configuration source checks
-and Mail alias replacement, preserving Channels alongside bound Mail and regular reservation hooks.
+and Mail alias detection, while fresh always adds `orrery-mail` alongside any detected aliases
+when writing the replacement (legacy adds `orrery-mail` only when no alias is detected). This
+preserves Channels alongside bound Mail and regular reservation hooks.
 The existing fresh watcher delivers idle Mail to the same tmux input surface.
 
 Keep credential values out of the launch environment and profile. Use the existing Channels state
@@ -100,7 +102,7 @@ The foreground pane/job must give this run its own process group; surviving chil
 `telegram-ready` in `logs/telegram-status.json` means the poller is ready, not that Mail or replies succeeded.
 Treat 409, credential-unavailable, and allowlist-empty as failures. Never overlap old/new pollers for one token.
 
-Details for `credential-unavailable` are saved in `logs/telegram-credential-diagnostic.json` (0600) under the same Hermes HOME. Fixed reasons are `configuration-invalid` (settings read/shape), `reference-invalid` (reference shape), `unsupported-store`, `security-nonzero` (only an integer returncode is added), `security-timeout`, `security-unavailable`, `empty-or-invalid-value`, and Secret Service's `secret-service-timeout` / `secret-service-unavailable`. Settings, reference/token values, helper stdout/stderr and full environments are never recorded. This is the last failure: compare its `pid` and `updated_at` with the current status. Investigate the reported reason before changing HOME or Keychain settings.
+Details for `credential-unavailable` are saved in `logs/telegram-credential-diagnostic.json` (0600) under the same Hermes HOME. Fixed reasons are `configuration-invalid` (settings read/shape), `reference-invalid` (reference shape), `unsupported-store`, `security-nonzero` (only an integer returncode is added), `security-timeout`, `security-unavailable`, `empty-or-invalid-value`, and Secret Service's `secret-service-item-missing` (item absent) / `secret-service-timeout` / `secret-service-unavailable`. Settings, reference/token values, helper stdout/stderr and full environments are never recorded. This is the last failure: compare its `pid` and `updated_at` with the current status. Investigate the reported reason before changing HOME or Keychain settings.
 
 Known limits: the existing plugin's concurrent flush and partial long replies after a send failure are unchanged.
 A surviving child observed by the launcher prevents a confirmed end. The close snapshot also saves known descendants' PID/births, so a later group/session change cannot hide their survival. A child first created after that snapshot and then detached is not captured by this record alone.
@@ -414,12 +416,13 @@ A headless profile names a bot bridge executable, not a raw `claude` or `codex` 
 "command": ["/absolute/path/to/bot-bridge", "--config", "/absolute/path/to/bot.json"]
 ```
 
-The bridge listens on the owner-private Unix socket supplied by the wrapper. It returns `status: replied` for the matching message ID only after the complete path has succeeded:
+The bridge listens on the owner-private Unix socket supplied by the wrapper. It returns `status: replied` for the matching message ID only after completing all five steps:
 
-1. receive the Mail notification
-2. hand it to the bot
-3. send the bot's response back through Mail
-4. return the bridge acknowledgement
+1. Receive the wake notification and call `fetch_inbox` to read the message body matching that message ID.
+2. Hand the body to the bot or external service.
+3. Reply to the original sender with `send_message` (or `reply_message`); when using `send_message`, pass the original `thread_id` or the string form of the original message ID when empty.
+4. After confirming the reply, call `acknowledge_message` with the original message ID.
+5. Return `replied` with the same message ID on the wake socket.
 
 The minimum wire contract is:
 
@@ -445,9 +448,19 @@ The same notification can be redelivered after a lost acknowledgement, timeout, 
 
 A headless Claude bridge must read the path in `AGENTSTACK_PERSISTENT_MCP_CONFIG` and explicitly apply it as `--mcp-config "$AGENTSTACK_PERSISTENT_MCP_CONFIG"` when starting the real Claude CLI, or supply the equivalent explicit MCP configuration through an SDK. Merely inheriting this product-specific environment variable does not make Claude load it. `AGENTSTACK_PERSISTENT_MAIL_MCP_NAMES` tells the bot its real namespace; it is not a loader setting. Only interactive Claude has the overlay appended to its command by the wrapper. Headless mode does not receive the interactive source-inspection or alias-overlay guarantee, so the bridge itself must inspect its provider configuration and prevent conflicts with raw Mail definitions. The wrapper never adds `--strict-mcp-config`. A headless Codex bridge must preserve `CODEX_HOME` / `CODEX_SHARED_CODEX_DIR` and the per-run fresh `AGENTSTACK_CODEX_LAUNCH_BINDING` / `AGENTSTACK_CODEX_LAUNCH_ID` for its real Codex child; it must not replace them with another home or an old pair.
 
-Merely listing tools is not this guarantee. When the acknowledgement is absent, expires, or the bridge stops, the watcher retains the signal for retry and never falls back to injecting an identically named tmux pane. This repository implements the delivery/acknowledgement boundary; it does not bundle a provider-specific Telegram bot bridge. Isolated fixtures verify the matching bridge acknowledgement, while real Mail → real provider bot → Mail reply remains deployment-specific acceptance work.
+If no matching `replied` arrives, the watcher records a headless delivery failure, never falls back to injecting an identically named tmux pane, and retries while the signal remains. Depending on Mail settings, `fetch_inbox` may clear expired notification signals. Verify end-to-end Mail ↔ provider bot round-trips per deployment.
 
-Dashboard `surface` continues to describe the display carrier, such as tmux. The API exposes profile `interaction` separately. The UI labels only the exceptional headless row as `BRIDGE · HEADLESS`; interactive and existing `unknown` rows do not change appearance.
+The [Python headless Mail bridge example](../examples/headless_mail_bridge.py) runs the flow above using only the standard library. To prepare an identity without starting a model, pre-register a name and numeric ID as described in [creating a new bot](#creating-a-new-bot) and follow the same enrollment and profile steps. Because the wrapper currently supplies `AGENTSTACK_PERSISTENT_MCP_CONFIG` to headless profiles with `provider: "claude"`, this example runs the Python bridge under that setting without launching a model. Configure `command` as below and launch with `agentstack-persistent run --profile /absolute/path/to/bot.json`:
+
+```json
+"command": ["/absolute/path/to/python3", "/absolute/path/to/headless_mail_bridge.py"]
+```
+
+Python starts the bound proxy from the `orrery-mail` entry in `AGENTSTACK_PERSISTENT_MCP_CONFIG` and talks to it over stdio MCP. Replace `handoff(message)` to forward to your external service (by default it echoes the fetched body). The example fetches up to 100 inbox entries at a time and processes only messages matching the notification ID.
+
+Per-message progress is persisted in `headless-mail-replies.sqlite3` inside `state_dir` and reused across restarts. Notifications already replied and acknowledged return `replied` from saved state; if acknowledgement was interrupted after reply confirmation, recovery resumes from `acknowledge_message`. Notifications whose external handoff or Mail send could not be confirmed stay `pending` without automatic resend so an operator can reconcile external and Mail outcomes.
+
+The dashboard API returns display carrier `surface` and profile `interaction` separately and labels headless rows `BRIDGE · HEADLESS`. Liveness matches the runtime manifest's PID along with the launched `AGENTSTACK_PERSISTENT_PROFILE` and `AGENTSTACK_PERSISTENT_RUNTIME_MANIFEST` paths. A bridge found in the foreground pane's process tree of the identically named tmux session shows ONLINE; a bridge without a matching pane also shows ONLINE when its Mail registration ID matches (without OPEN or EXIT). Kill and retirement of a verified bridge are refused; tmux protection applies to the foreground pane, so a bridge in a background pane is not protected from session Kill.
 
 ## Restarting
 

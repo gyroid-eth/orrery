@@ -9,7 +9,7 @@ Choose computer use in NEW AGENT. After launch, open the agent’s details to in
 <a id="new-agent"></a>
 ## Choose in NEW AGENT
 
-On macOS, the dashboard's NEW AGENT offers **Computer use** for Claude Code, Codex CLI, dsh, Hermes, and Antigravity CLI. The same three modes are available from Telemetry's phone view and from the cockpit connected to Telemetry API 53 or later.
+On macOS and legacy-mode WSL2, the dashboard's NEW AGENT offers **Computer use** for Claude Code, Codex CLI, dsh, Hermes, and Antigravity CLI. The same three modes are available from Telemetry's phone view and from the cockpit.
 
 | Mode | Screen access supplied by ORRERY |
 | --- | --- |
@@ -40,7 +40,7 @@ You can pass the same `tools` to `/api/jump` when resuming a Claude conversation
 
 1. Choose the artifact for your OS from the [Cua Driver 0.55.0 release](https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.55.0) and verify the publisher's SHA256 and signature.
 2. Prepare the user’s interactive session for the OS.
-3. Use `agentstack-http-operator configure` to set up an operator capability for the dashboard installation. Reuse the capability if it is already configured. See [operator setup](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/global-delivery-client.en.md#operator-ui-access).
+3. The installer creates the operator capability. Run `agentstack-http-operator configure` yourself only when the installer reports that it could not create one. Reuse the capability if it is already configured. See [operator setup](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/global-delivery-client.en.md#operator-ui-access).
 4. Verify that `python -I -m agentstack_mail.screen_mcp --help` runs with the Python interpreter that will start the relay. If needed, set `AGENTSTACK_SCREEN_PYTHON` to the interpreter's absolute path. For launches and resumes from the dashboard, set it in the dashboard's environment.
 
 | OS | Driver command and requirements |
@@ -50,6 +50,8 @@ You can pass the same `tools` to `/api/jump` when resuming a Claude conversation
 | Linux | `cua-driver mcp`. Use the upstream Linux build in an X11 session or a KDE KWin session the driver supports. |
 
 Set `AGENTSTACK_CUA_DRIVER` to the executable's absolute path if it is missing from PATH. On WSL, use a WSL path such as `/mnt/c/…/cua-driver.exe`. The exposed tool definitions are pinned to the verified definitions from 0.55.0. Calls fail if the runtime version, input schema, or output schema differs. When updating, compare the pinned definitions with the driver's actual `tools/list`.
+
+For non-macOS, non-relay Claude children, View and Control cannot be selected if `cua-driver` is not defined in the user scope of `~/.claude.json` or the child's project. The UI shows the reason and points to `~/.claude.json` or `docs/computer-use.md`. Off can still Restart with current permissions even without that definition.
 
 The WSL relay uses standard stdio pipes. It needs WSL interop on the launch path and an interactive Windows login. Interop and distro lifetime follow WSL settings. Start your checks in Windows Terminal while logged in, unelevated, and using Limited.
 

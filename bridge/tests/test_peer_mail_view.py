@@ -603,6 +603,31 @@ def test_live_peer_snapshot_rows_keep_sender_time_and_a_single_subject():
 from test_conversation_review_regressions import cockpit, stable_roster  # noqa: E402
 
 
+def test_peer_mail_open_drawer_refreshes_same_id_body(cockpit):
+    js, wait, *_ = cockpit
+    stable_roster(js)
+    js("""OrreryPeerFixture.resetSyntheticState();OrreryPeerFixture.setEnabled(true);""")
+    wait("""Array.from(document.querySelectorAll('#mail .mail-request'))
+      .some(row=>row.querySelector('.mail-subject')?.textContent==='Verify release build checksums')""")
+    js("""Array.from(document.querySelectorAll('#mail .mail-request'))
+      .find(row=>row.querySelector('.mail-subject')?.textContent==='Verify release build checksums')
+      .querySelector('.mail-row-open').click()""")
+    wait("""document.querySelector('.maildrawer .drawer-body .mail-md')?.textContent.includes('Please run the verification suite')""")
+
+    result = js("""(()=>{
+      document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
+      const snapshot=OrreryPeerFixture.peekSnapshot(), old=snapshot.messages.find(message=>message.id==='syn-mail-01');
+      const messages=snapshot.messages.map(message=>message===old
+        ?{...message,body_md:'Replacement fixture body.'}:message);
+      document.dispatchEvent(new CustomEvent('oc:peer-preview-data',{detail:{snapshot:{...snapshot,messages}}}));
+      const drawer=document.querySelector('.maildrawer');
+      return {subject:drawer.querySelector('h2').textContent,body:drawer.querySelector('.mail-md').textContent};
+    })()""")
+    assert result == {
+        'subject': 'Verify release build checksums',
+        'body': 'Replacement fixture body.',
+    }
+
 def test_browser_peer_mail_regressions_remote_buttons_drawer_actions_and_cleanup(cockpit):
     """Integrated real-browser regression test covering P1-3, P1-4, P1-5, P2-1, P2-3, P2-5."""
     js, wait, client, _, _ = cockpit
@@ -1094,3 +1119,76 @@ def test_browser_local_machine_name_matches_graph_for_live_and_empty_cockpit(coc
     assert "Studio" not in live_cards["groupText"]
     assert "This machine" in live_cards["filterSummaryText"]
     assert "Studio" not in live_cards["filterSummaryText"]
+
+
+def test_reader_and_mail_recipients_keep_their_labels_and_targets(cockpit):
+    js, wait, _, _, _ = cockpit
+    stable_roster(js)
+    js("""rosterAnnotationEpoch++;
+      currentAgents = [{name:'Atlas',running:true,category:'agent',program:'claude-code',
+                        mail_instance_id:'inst-studio-01',mail_agent_id:101}];
+      localStorage.setItem('oc-term-conversation-enabled','1');
+      OrreryPeerFixture.resetSyntheticState();
+      OrreryPeerFixture.setEnabled(true);
+      document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));""")
+    wait("""document.querySelector('#mail button.mail-peer[data-party-key="v1:inst-studio-01:101"]') &&
+            document.querySelector('#mail button.mail-peer[data-party-key="v1:inst-workstation-02:201"]')""")
+    result = js("""(async () => {
+      await loadCockpitAsset('script','src','conversation_mail.js');
+      const reader = document.createElement('article');
+      OrreryConversationMail.render({
+        ts:'2026-12-09T12:00:00Z',
+        mail:[{direction:'sent',recipients:['Atlas','Unknown','Atlas@workstation'],subject:'Fixture'}],
+      },reader,{
+        name:'Fixture',
+        configureAgentButton:(button,name) => {
+          button.dataset.delivery='CC';
+          OC.configureReaderAgentButton(button,name);
+        },
+      });
+      const localMail=()=>document.querySelector('#mail button.mail-peer[data-party-key="v1:inst-studio-01:101"]');
+      const remoteMail=()=>document.querySelector('#mail button.mail-peer[data-party-key="v1:inst-workstation-02:201"]');
+      for(const button of [localMail(),remoteMail()])button.dataset.delivery='CC';
+      const refresh=()=>document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
+      refresh();
+      const labelWrites=new MutationObserver(()=>{});
+      for(const button of [localMail(),remoteMail()]){
+        labelWrites.observe(button,{attributes:true,attributeFilter:['title','aria-label']});
+      }
+      refresh();
+      const redundantWrites=labelWrites.takeRecords().length;
+      labelWrites.disconnect();
+
+      const calls=[];
+      let paneAvailable=true;
+      activeSession=()=>null;
+      selectAgent=()=>{};
+      jumpToSessionTarget=(name,options)=>calls.push([options.reader?'reader':'terminal',name]);
+      openRemoteAgentTab=agent=>{calls.push(['pane',agent.party_key]);return paneAvailable;};
+      openPeerMailForParty=party=>calls.push(['mail',party.party_key]);
+      const inspect=button=>{
+        const info={title:button.title,aria:button.getAttribute('aria-label'),disabled:button.disabled};
+        button.click();
+        return info;
+      };
+      const readerRecipients=[...reader.querySelectorAll('.conversation-mail-recipients button')];
+      const buttons=[...readerRecipients,localMail(),remoteMail()].map(inspect);
+      paneAvailable=false;
+      remoteMail().click();
+      return {buttons,calls,redundantWrites};
+    })()""")
+    assert result["redundantWrites"] == 0
+    remote_key = "v1:inst-workstation-02:201"
+    assert result["buttons"] == [
+        {"title": "Open Atlas Reader · CC", "aria": "Open Atlas Reader", "disabled": False},
+        {"title": "Unknown · CC", "aria": None, "disabled": True},
+        {"title": "Atlas@workstation · Open pane · CC", "aria": "Atlas@workstation · Open pane", "disabled": False},
+        {"title": "Atlas on This machine, this machine. Open the reader · CC",
+         "aria": "Atlas on This machine, this machine. Open the reader", "disabled": False},
+        {"title": "Atlas on Workstation, remote machine. Open pane · CC",
+         "aria": "Atlas on Workstation, remote machine. Open pane", "disabled": False},
+    ]
+    assert result["calls"] == [
+        ["reader", "Atlas"], ["pane", remote_key], ["reader", "Atlas"],
+        ["pane", remote_key], ["pane", remote_key], ["mail", remote_key],
+    ]

@@ -28,6 +28,7 @@ import urllib.request
 from pathlib import Path
 
 import pytest
+from tools.browser_startup import chrome_command  # noqa: E402
 
 BRIDGE = Path(__file__).resolve().parents[1]
 FIXTURE_JS = BRIDGE / "peer_fixture.js"
@@ -423,16 +424,7 @@ def browser_harness():
 
     user_dir = tempfile.mkdtemp(prefix="orrery-peer-graph-chrome-")
     proc = subprocess.Popen(
-        [
-            CHROMIUM,
-            "--headless=new",
-            "--disable-gpu",
-            "--no-sandbox",
-            f"--remote-debugging-port={cdp_port}",
-            f"--user-data-dir={user_dir}",
-            "--window-size=1280,820",
-            "about:blank",
-        ],
+        chrome_command(CHROMIUM, user_dir, cdp_port, window_size="1280,820"),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
@@ -1346,8 +1338,6 @@ def test_browser_soft_hull_zero_dashes_solid_rings_containment_and_light_theme(b
 
                   const deltaEl = svg.querySelector('.peer-agent[data-agent="Delta"][data-remote="1"]');
                   const horizonEl = svg.querySelector('.peer-agent[data-agent="HorizonPlannerAlpha"][data-remote="1"]');
-                  const gooLayer = document.getElementById('gooLayer');
-                  const gooFilter = gooLayer ? getComputedStyle(gooLayer).filter : '';
                   const svgBg = getComputedStyle(svg).backgroundImage;
 
                   return {{
@@ -1370,7 +1360,6 @@ def test_browser_soft_hull_zero_dashes_solid_rings_containment_and_light_theme(b
                       badge: Boolean(horizonEl?.querySelector('.peer-agent-status-badge.is-unconfirmed')),
                       aria: horizonEl?.getAttribute('aria-label') || '',
                     }},
-                    gooFilter,
                     svgBg,
                   }};
                 }})()"""
@@ -1442,9 +1431,7 @@ def test_browser_soft_hull_zero_dashes_solid_rings_containment_and_light_theme(b
         assert "activity unobserved" in r["deltaStatus"]["aria"].lower()
         assert r["horizonStatus"]["unconfirmedClass"] is True and r["horizonStatus"]["badge"] is True
         assert "confirmation expired" in r["horizonStatus"]["aria"].lower()
-        if "light" in tag:
-            assert "#goo-filter" in r["gooFilter"], f"{tag}: missing #goo-filter on Light Goo layer"
-            assert "drop-shadow" not in r["gooFilter"], f"{tag}: closed Light Goo layer still has drop-shadow"
+
 
     # Light Soft nebula opacity is intentionally lifted above Dark Soft nebula opacity
     dark_ws = next(c for c in by_label["desktop-dark"]["cloudInfo"] if c["name"] == "Workstation")
@@ -1454,184 +1441,6 @@ def test_browser_soft_hull_zero_dashes_solid_rings_containment_and_light_theme(b
     assert extra["planetDashed"] == {"clouds": 0, "rings": 0}
     assert extra["altRingDashed"] == {"orbit-ring": 0, "tinted-band": 0, "dashed-contour": 0}
     assert extra["offClouds"] == 0
-
-
-def test_browser_light_goo_shadow_scoped_to_peer_preview_desktop_and_phone(browser_harness):
-    """Light theme suppresses closed Goo drop-shadow ONLY while peer preview is ON (Desktop 1280px & Phone 390px)."""
-    cdp, base_url = browser_harness
-    cdp.call("Emulation.setDeviceMetricsOverride", width=1280, height=820, deviceScaleFactor=1, mobile=False)
-    _navigate_and_ready(cdp, f"{base_url}/cockpit.html")
-
-    results = {}
-    try:
-        for label, vw, vh, mobile in (
-            ("desktop-light", 1280, 820, False),
-            ("phone-light", 390, 844, True),
-        ):
-            cdp.call("Emulation.setDeviceMetricsOverride", width=vw, height=vh, deviceScaleFactor=2, mobile=mobile)
-            results[label] = cdp.eval(
-                f"""(async () => {{
-                  document.querySelector('.flight-close')?.click();
-                  window.OrreryColorTheme.setPreference('light');
-                  window.OrreryPeerFixture.resetSyntheticState();
-                  window.OrreryPeerFixture.setEnabled(false);
-
-                  const mailRail = document.getElementById('mailRail');
-                  const svg = document.getElementById('orrery');
-                  svg.removeAttribute('hidden');
-                  if ({json.dumps(mobile)}) {{
-                    const launcher = document.querySelector('.mail-phone-launcher');
-                    if (launcher && !mailRail.classList.contains('mail-phone-open')) {{
-                      launcher.click();
-                    }}
-                  }} else if (mailRail.classList.contains('mail-phone-open')) {{
-                    document.querySelector('.mail-phone-close')?.click();
-                  }}
-                  window.dispatchEvent(new Event('resize'));
-                  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-
-                  const gooWrap = document.getElementById('gooWrap');
-                  const gooAnchor = document.getElementById('gooAnchor');
-                  const gooLayer = document.getElementById('gooLayer');
-                  if (gooWrap.classList.contains('is-open')) gooAnchor.click();
-                  gooAnchor.classList.remove('toasting');
-
-                  const readFilter = () => getComputedStyle(gooLayer).filter;
-
-                  // 1. Preview OFF: closed Light Goo layer keeps default drop-shadow (master parity).
-                  const offState = {{
-                    theme: document.documentElement.dataset.colorTheme || '',
-                    peerAttr: document.documentElement.getAttribute('data-peer-preview'),
-                    enabled: window.OrreryPeerFixture.isEnabled(),
-                    isOpen: gooWrap.classList.contains('is-open'),
-                    toasting: gooAnchor.classList.contains('toasting'),
-                    filter: readFilter(),
-                  }};
-
-                  // 2. Preview ON: closed suppresses drop-shadow; .is-open and .toasting keep drop-shadow.
-                  window.OrreryPeerFixture.setEnabled(true);
-                  const onClosedImmediate = readFilter();
-                  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-                  const onClosed = {{
-                    peerAttr: document.documentElement.getAttribute('data-peer-preview'),
-                    enabled: window.OrreryPeerFixture.isEnabled(),
-                    immediateFilter: onClosedImmediate,
-                    filter: readFilter(),
-                  }};
-
-                  gooAnchor.click();
-                  const onOpen = {{
-                    isOpen: gooWrap.classList.contains('is-open'),
-                    filter: readFilter(),
-                  }};
-                  gooAnchor.click();
-                  const onReclosedAfterOpen = {{
-                    isOpen: gooWrap.classList.contains('is-open'),
-                    filter: readFilter(),
-                  }};
-
-                  gooAnchor.classList.add('toasting');
-                  const onToasting = {{
-                    isOpen: gooWrap.classList.contains('is-open'),
-                    toasting: gooAnchor.classList.contains('toasting'),
-                    filter: readFilter(),
-                  }};
-                  gooAnchor.classList.remove('toasting');
-                  const onReclosedAfterToast = {{
-                    toasting: gooAnchor.classList.contains('toasting'),
-                    filter: readFilter(),
-                  }};
-
-                  // 3. Preview ON -> OFF: drop-shadow restores immediately and stays restored.
-                  window.OrreryPeerFixture.setEnabled(false);
-                  const restoredImmediate = {{
-                    peerAttr: document.documentElement.getAttribute('data-peer-preview'),
-                    enabled: window.OrreryPeerFixture.isEnabled(),
-                    filter: readFilter(),
-                  }};
-                  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-                  const restoredAfterFrame = {{
-                    peerAttr: document.documentElement.getAttribute('data-peer-preview'),
-                    enabled: window.OrreryPeerFixture.isEnabled(),
-                    filter: readFilter(),
-                  }};
-
-                  return {{
-                    offState,
-                    onClosed,
-                    onOpen,
-                    onReclosedAfterOpen,
-                    onToasting,
-                    onReclosedAfterToast,
-                    restoredImmediate,
-                    restoredAfterFrame,
-                  }};
-                }})()"""
-            )
-
-        # Also verify direct URL entry with ?peer_preview=1 sets data-peer-preview="1" on load.
-        cdp.call("Emulation.setDeviceMetricsOverride", width=1280, height=820, deviceScaleFactor=1, mobile=False)
-        _navigate_and_ready(cdp, f"{base_url}/cockpit.html?peer_preview=1")
-        query_entry = cdp.eval(
-            """(() => {
-              window.OrreryColorTheme.setPreference('light');
-              const gooLayer = document.getElementById('gooLayer');
-              return {
-                peerAttr: document.documentElement.getAttribute('data-peer-preview'),
-                enabled: window.OrreryPeerFixture.isEnabled(),
-                filter: gooLayer ? getComputedStyle(gooLayer).filter : '',
-              };
-            })()"""
-        )
-    finally:
-        cdp.call("Emulation.setDeviceMetricsOverride", width=1280, height=820, deviceScaleFactor=1, mobile=False)
-        cdp.eval(
-            """(() => {
-              if (document.getElementById('mailRail')?.classList.contains('mail-phone-open')) {
-                document.querySelector('.mail-phone-close')?.click();
-              }
-              window.OrreryPeerFixture?.setEnabled(false);
-              window.OrreryColorTheme?.setPreference('dark');
-            })()"""
-        )
-
-    for label, row in results.items():
-        # 1. Preview OFF: closed Light Goo layer keeps drop-shadow (master parity).
-        off = row["offState"]
-        assert off["theme"] == "light", label
-        assert off["peerAttr"] is None, label
-        assert off["enabled"] is False, label
-        assert off["isOpen"] is False and off["toasting"] is False, label
-        assert "#goo-filter" in off["filter"], f"{label} OFF missing #goo-filter: {off['filter']}"
-        assert "drop-shadow" in off["filter"], f"{label} OFF lost master drop-shadow: {off['filter']}"
-
-        # 2. Preview ON: closed suppresses drop-shadow; .is-open and .toasting keep drop-shadow.
-        on_closed = row["onClosed"]
-        assert on_closed["peerAttr"] == "1", label
-        assert on_closed["enabled"] is True, label
-        assert "#goo-filter" in on_closed["immediateFilter"] and "drop-shadow" not in on_closed["immediateFilter"], (label, on_closed)
-        assert "#goo-filter" in on_closed["filter"] and "drop-shadow" not in on_closed["filter"], (label, on_closed)
-
-        assert row["onOpen"]["isOpen"] is True, label
-        assert "#goo-filter" in row["onOpen"]["filter"] and "drop-shadow" in row["onOpen"]["filter"], (label, row["onOpen"])
-        assert row["onReclosedAfterOpen"]["isOpen"] is False, label
-        assert "drop-shadow" not in row["onReclosedAfterOpen"]["filter"], (label, row["onReclosedAfterOpen"])
-
-        assert row["onToasting"]["isOpen"] is False and row["onToasting"]["toasting"] is True, label
-        assert "#goo-filter" in row["onToasting"]["filter"] and "drop-shadow" in row["onToasting"]["filter"], (label, row["onToasting"])
-        assert row["onReclosedAfterToast"]["toasting"] is False, label
-        assert "drop-shadow" not in row["onReclosedAfterToast"]["filter"], (label, row["onReclosedAfterToast"])
-
-        # 3. Preview ON -> OFF: drop-shadow restores immediately to exact master value.
-        for phase, state in (("immediate", row["restoredImmediate"]), ("after-frame", row["restoredAfterFrame"])):
-            assert state["peerAttr"] is None, f"{label}/{phase}"
-            assert state["enabled"] is False, f"{label}/{phase}"
-            assert "#goo-filter" in state["filter"] and "drop-shadow" in state["filter"], f"{label}/{phase}: {state['filter']}"
-            assert state["filter"] == off["filter"], f"{label}/{phase}: {state['filter']} != {off['filter']}"
-
-    assert query_entry["peerAttr"] == "1"
-    assert query_entry["enabled"] is True
-    assert "#goo-filter" in query_entry["filter"] and "drop-shadow" not in query_entry["filter"]
 
 
 def test_browser_remote_nodes_have_zero_stroke_dasharray_normal_and_reduced_motion(browser_harness):

@@ -114,7 +114,24 @@ def test_compact_layout_preserves_tree_spacing():
     assert compact_y["root"] < full_y["root"]
     assert 0 < compact["divider"] - compact_y["sapling"] < full["divider"] - full_y["sapling"]
     assert compact["divider"] < compact_y["solo1"]
-    assert 64 <= compact["height"] - compact_y["solo1"] < full["height"] - full_y["solo1"]
+    assert 88 <= compact["height"] - compact_y["solo1"] < full["height"] - full_y["solo1"]
+
+
+def test_agents_without_a_family_sit_far_enough_apart_for_their_captions():
+    # A loner's caption box is 164 wide before the loner scale (measured on the
+    # Lineage full screen); neighbours closer than that overlapped by ~3px.
+    data = run_node("""
+    const keys=[];
+    for(let i=0;i<9;i++)keys.push('lone'+i);
+    const plan=L.layout(keys,new Map());
+    console.log(JSON.stringify({scale:[...plan.positions.values()][0].scale,
+      spots:[...plan.positions.values()].map(p=>({x:p.x,y:p.y,loner:p.loner}))}));
+    """)
+    caption = 164 * data["scale"]
+    row = [spot["x"] for spot in data["spots"] if spot["y"] == data["spots"][0]["y"]]
+    assert len(row) >= 3 and all(spot["loner"] for spot in data["spots"])
+    gaps = [b - a for a, b in zip(row, row[1:])]
+    assert min(gaps) >= caption + 4, (min(gaps), caption)
 
 
 @pytest.fixture

@@ -16,10 +16,11 @@ ORRERY は scientist identity を持つ agent crew を操作する、暗い inst
 
 - display / agent name: `Fraunces`
 - telemetry / chrome / terminal: `IBM Plex Mono`
+- rail / UI body: `IBM Plex Sans`, `IBM Plex Sans JP`（`--rail-sans`）
 
 アプリのロゴは2本の軌道・太陽・衛星からなる Orbit。正本は `app/icons-src/orrery.svg` と `orrery-light.svg` で、形を変えずに dark / light を切り替えます。header は32pxで ORRERY の左に配置し、文字や操作の役割は変えません。Tauri / Dock の画像はこの SVG から生成します。手順は [icon sources](../app/icons-src/README.md) を参照してください。
 
-agent name、wordmark、panel heading には editorial serif を使い、数値、path、label、terminal には mono を使います。font CDN が不達の場合は fallback を許容します。
+agent name、wordmark、panel heading には editorial serif を使い、数値、path、label、terminal には mono を使います。フォントは `bridge/fonts/` に同梱し、backend の `/fonts.css` からセルフホストで配信します。
 
 ## Color
 
@@ -60,9 +61,9 @@ agent name、wordmark、panel heading には editorial serif を使い、数値�
 navigation、panel label、control 名は簡潔な英語を使います。
 
 ```text
-CREW
+Agents
 TERMINAL
-AGENT MAIL
+ORRERY Mail
 TELEMETRY
 SETTINGS
 ```
@@ -81,7 +82,7 @@ task、live output、mail、agent が生成した content は原文の locale �
 
 Usage pill は他の header utility と同じ pill で、provider ごとに縛りになっている window の % だけを持ちます。文字は 11px の tabular で、残量 50% より上は `--ln-local` の emerald、50% 以下は amber、20% 以下は alert の赤の 3 段です。クリックで開く dial は同じ値を同じ 3 色の円弧で見せるもので、数字は lining figures で円の中心に置き、装飾の輪を足しません。
 
-Split は同時に扱う session 数に応じて layout を変えます。5件以上では font auto-shrink を使えますが、情報密度のために可読性を失わないよう9 px未満にはしません。
+Split は同時に扱う session 数に応じて layout を変えます。5件以上では font auto-shrink を使えますが、情報密度のために可読性を失わないよう10 px未満にはしません。
 
 ## Terminal
 
@@ -93,7 +94,7 @@ Claim / Follow の状態は、表示上の layout state ではなく tmux window
 
 scientist portrait は round medallion で表示し、軽い grayscale / sepia と vignette で palette に馴染ませます。画像がない場合は initials SVG を使います。
 
-通常、高解像度、pixel style の asset source を区別し、実 directory 名 `portraits_64`、`portraits`、`portraits_px` と一致させます。manifest 掲載済み source の作者、license、変換情報は manifest と [CREDITS.md](../CREDITS.md)を正本にします。未掲載の portrait は配布 UI に使いません。ただし `assets/portraits_px/` のドット絵 50枚は、作者 gyroid が ChatGPT（OpenAI の画像生成）で文章の指示だけから生成したものです。写真は入力に使っていません。repository と同じ条件（PolyForm Perimeter License 1.0.1）で配布します。
+通常、高解像度、pixel style の asset source を区別し、実 directory 名 `portraits_64`、`portraits`、`portraits_px` と一致させます。manifest 掲載済み source の作者、license、変換情報は manifest と [CREDITS.md](../CREDITS.md)を正本にします。未掲載の portrait は配布 UI に使いません。ただし `assets/portraits_px/` のドット絵 50枚は、作者 gyroid が ChatGPT（OpenAI の画像生成）で文章の指示だけから生成したものです。写真は入力に使っていません。repository と同じ条件（Apache License 2.0 with the Commons Clause License Condition v1.0）で配布します。
 
 portrait alias は provider tier や subscription を表しません。agent の能力・価格・契約を portrait 名から推測して表示しないでください。
 
@@ -122,7 +123,7 @@ mail は機密情報を含み得るため、screen share 中の accidental expos
 - keyboard で palette、terminal、composer、modal を操作可能にする
 - focus ring を消さない
 - reduced motion でも state を読める
-- 9 px未満の terminal font を許可しない
+- 10 px未満の terminal font を許可しない
 - overlay は `Esc` で閉じ、focus を元の control に戻す
 
 ## 変更時の確認

@@ -60,6 +60,9 @@ OSC8 = re.compile(r'\x1b\]8;[^;\x1b\x07]*;[^\x1b\x07]*(?:\x1b\\|\x07)')
 DIM = re.compile(r'\x1b\[(?:[0-9]+;)*2(?:;[0-9]+)*m')
 CLAUDE_QUEUE_HINT = 'Press up to edit queued messages'
 CLAUDE_INTERRUPT_HINT = ' · esc to interrupt'
+CLAUDE_ACTIVE_SPINNER = re.compile(r'^[✢✳✶✻✽] [A-Z][\w -]*…(?: \([^)]*\))?$')
+CLAUDE_SPINNER_STYLE = re.compile(rf'^(?:{SGR.pattern})+[✢✳✶✻✽]')
+CLAUDE_SPINNER_TIP = re.compile(r'^\s+[⎿└]\s+Tip:\s+\S')
 CLAUDE_SUGGESTION = re.compile(r'^[  ]*\x1b\[(?:[0-9]+;)*2(?:;[0-9]+)*m[^\x1b]+(?:\x1b\[(?:0|22)?m[  ]*)?$')
 CLAUDE_CURSOR_HINT = re.compile(
     r'[ \u00a0]*\x1b\[7m[^\s\x1b]\x1b\[0;2m[^\x1b]+'
@@ -79,7 +82,7 @@ ITALIC_CHANGE = re.compile(r'\x1b\[(0|3|23)m')
 HERMES_TOOL_PROGRESS = re.compile(
     r'^  [^ \t┊│].* {2}\(\s*(?:\d+\.\ds|\d+m[0-5]\ds|cli\.shared\.duration_(?:s|ms_compact))'
     r'(?: · ↓ \d+(?:\.\d+)?[kM]? tok)?\)$')
-HERMES_GHOST = re.compile(r'\x1b\[38;5;241m[^\x1b]+\x1b\[39m[ \t]*$')
+HERMES_GHOST = re.compile(r'\x1b\[38;5;241m[^\x1b]+(?:\x1b\[39m)?[ \t]*$')
 HERMES_MENU_STYLING = re.compile(r'\x1b\[(?:[0-9]+;)*48;[25];[0-9;]+m')
 PASTING = re.compile(r'^\s*(?:Pasting(?:…|\.\.\.)|Waiting for startup\b)', re.I)
 AGY_MODE = re.compile(
@@ -89,7 +92,7 @@ AGY_MODEL_FOOTER = re.compile(
     r'^(?:(?:\? for shortcuts|esc to cancel)\s{2,})?[^·\n]+\s+·\s+(?:low|medium|high|xhigh|max)$',
     re.I)
 AGY_SCROLL_MARKER = re.compile(
-    rf'(?:{SGR.pattern}|[ \t])*\x1b\[90m↑ [1-9]\d* more lines?(?:{SGR.pattern})*[ \t]*')
+    rf'(?:{SGR.pattern}|[ \t])*\x1b\[90m↑ ([1-9]\d*) more lines?(?:{SGR.pattern})*[ \t]*')
 AGY_PASTE = re.compile(r'\[Pasted\s+text\s+#[1-9]\d*\s+([1-9][0-9]{0,8})\s+chars\]')
 AGY_PLACEHOLDER = {
     'Auto mode: edits & safe commands auto-approved (shift+tab to cycle)',
@@ -122,11 +125,18 @@ AGY_COMMAND_HELP = '↑/↓ Navigate · enter Select · tab Complete'
 AGY_COMMAND_MORE = re.compile(r'[↑↓] [1-9]\d* more')
 AGY_ARGUMENT_HINT = re.compile(r'\x1b\[90m\[[A-Za-z0-9_-]+\](?:\x1b\[(?:39|0)m)? *$')
 AGY_WORKING = re.compile(r'^[\u2800-\u28ff]\s+Working(?:…|\.\.\.)$')
+# The spinner row names the current step: a fixed label, the running tool, or
+# the model's thought title cut at the pane width. After the first second of a
+# step, agy appends the elapsed time.
+AGY_SPINNER = re.compile(r'^[\u2800-\u28ff]\s+\S.*(?:…|\.\.\.)(?: (?:\d+h )?(?:\d+m )?\d+s)?$')
+AGY_TOOL_RUNNING = re.compile(r'^● \[\d{2}:\d{2}:\d{2}\] \S.* running$')
 CODEX_WORKING = re.compile(r'^• (?:Working|Compacting context) \(.*\besc to interrupt\b')
 CODEX_PASTE = re.compile(r'\[PastedContent([1-9][0-9]{0,8})chars\]')
 CODEX_PASTE_STYLE = re.compile(r'\x1b\[(?:36|38;5;6)m(?=\[Pasted)')
 CODEX_QUEUE_HINT = 'tab to queue message'
-CODEX_STEER_WORKING = re.compile(r'^[•◦] Working \([^)]*\besc to interrupt\b[^)]*\)$')
+CODEX_STEER_WORKING = re.compile(
+    r'^[•◦] Working \([^)]*\besc to interrupt\b[^)]*\)'
+    r'(?: · \d+ background terminals? running(?: · /ps to (?:view|\S*…))?)?$')
 QUEUE_MODES = frozenset({'queue', 'queue-status', 'promote'})
 QUEUE_PROMOTE_KEYS = {'codex': 'S-Left', 'dsh': 'M-Up', 'agy': 'M-m'}
 STEER_OVERLAY = re.compile(
@@ -134,6 +144,9 @@ STEER_OVERLAY = re.compile(
     r'esc to cancel · tab to amend|do you want to proceed|would you like to run|'
     r'awaiting approval)\b|↑/↓ (?:navigate|select)', re.I)
 AGY_STEER_PROOF = re.compile(r'v1:(\d{1,10}):(queue|send-immediately):defaults:0:(\d{13})')
+# The launcher reports an agy version whose steer contract it has not checked.
+# It only explains a refusal and never authorizes a key.
+AGY_STEER_UNSUPPORTED = re.compile(r'v1:unsupported-version:\d{1,4}(?:\.\d{1,6}){1,3}')
 CODEX_CONTEXT_FOOTER = re.compile(r'(?:Context (?:100|[1-9]?\d)% (?:left|used)|(?:100|[1-9]?\d)% context left)')
 CODEX_EFFORT_FOOTER = re.compile(
     r'[^·\n]+\s+(?:default|none|minimal|low|medium|high|xhigh|max|ultra)(?:\s+·(?:\s+.*)?)?', re.I)
@@ -200,6 +213,9 @@ class Frame:
     agy_steer_state: str = ''
     native_queue_ready: bool = False
     queued_prompt: str | None = None
+    steer_wrap_rows: tuple[str, ...] = ()
+    # Rows of a scrolled Antigravity draft: those hidden above and those shown.
+    draft_rows: int | None = None
 
     @property
     def identity(self):
@@ -269,7 +285,7 @@ def queued_prompt(editor, above, tail):
         hint = ' (alt+m to send immediately)'
         if rows and BORDER.fullmatch(rows[-1]):
             rows.pop()
-        if (len(rows) > 1 and re.fullmatch(r'[\u2800-\u28ff]\s+(?:Working|Loading|Generating)(?:…|\.\.\.)', rows[-2])
+        if (len(rows) > 1 and AGY_SPINNER.fullmatch(rows[-2])
                 and rows[-1].startswith('▸ ') and rows[-1].endswith(hint)
                 and any(row.startswith(CLAUDE_QUEUE_HINT) for row in tail[1:])):
             text = rows[-1][2:-len(hint)]
@@ -302,23 +318,32 @@ def steer_process(view):
     """Resolve the foreground editor and its kernel birth in the pane's tty."""
     from mobile_input import OSObserver
 
+    if view.editor not in EDITOR_EXECUTABLES:
+        return None
     observer = OSObserver()
     root = observer.process(view.process, terminal=True)
     if not root or root['uid'] != os.getuid() or not root['tty'] or root['foreground'] <= 0:
         return None
     executable = Path(root['executable']).name.lower()
-    if (root['group'] == root['foreground']
-            and _editor_process(view.editor, view.process, executable, root['executable'])):
+    native_agy = view.editor == 'agy'
+    if root['group'] == root['foreground'] and (
+            _native_agy(root['executable']) if native_agy else
+            _editor_process(view.editor, view.process, executable, root['executable'])):
         child = root
     else:
-        pids = list(_foreground_editors(view.process, view.editor))
+        # macOS ps can take longer than the editor's redraw interval. Linux
+        # and WSL keep the existing tty and /proc stdin checks.
+        if sys.platform == 'darwin':
+            pids = list(_darwin_foreground_editors(root, view.editor, observer))
+        else:
+            pids = list(_foreground_editors(view.process, view.editor, native_agy=native_agy))
         if len(pids) != 1:
             return None
         child = observer.process(pids[0], terminal=True)
         if (not child or child['uid'] != root['uid'] or child['tty'] != root['tty']
                 or child['group'] != root['foreground'] or child['foreground'] != root['foreground']):
             return None
-    if view.editor == 'agy' and Path(child['executable']).name.lower() not in {'agy', 'agy.exe'}:
+    if native_agy and not _native_agy(child['executable']):
         return None
     return child['pid'], child['birth'], root['birth'], child['executable']
 
@@ -343,12 +368,50 @@ def read_agy_steer_state(view, *, binary, timeout, env=None):
     return lines[1]
 
 
+def steer_draft_matches(view, text):
+    """Match the complete paste at the caret, including visible soft wraps."""
+    if not view.steer_draft_visible:
+        return False
+    if not view.steer_wrap_rows:
+        return view.draft == text
+    if '\n' in text or '\r' in text:
+        return False
+    remainder = text
+    for index, row in enumerate(view.steer_wrap_rows):
+        if not remainder.startswith(row):
+            # Word-wrapping editors can omit the separating space. Hermes
+            # wraps by terminal cell, and its rows retain that space below.
+            if not index or view.editor == 'hermes' or not remainder.startswith(' ' + row):
+                return False
+            remainder = remainder[1:]
+        remainder = remainder[len(row):]
+    return not remainder
+
+
+def steer_draft_fits(view, text):
+    """Reject drafts known to exceed the rendered editor before typing them."""
+    if view.editor == 'dsh' and len(text.encode('utf-16-le')) // 2 >= 600:
+        # The native editor can replace large pasted text with a fold badge.
+        return False
+    if view.key_state is None:
+        return True
+    columns, height = map(int, view.key_state.split(':')[8:10])
+    visible_rows = height - 2
+    if view.editor == 'dsh':
+        visible_rows = min(visible_rows, 4)
+    if view.editor == 'hermes':
+        visible_rows = min(visible_rows, HERMES_EDITOR_ROWS)
+    return _row_width(text) <= columns * visible_rows
+
+
 def steer_unavailable(view, process, draft):
     """Name the one condition that blocks a safe current-turn key, if any."""
     if view is None:
         return 'pane-missing'
-    if process is None:
-        return 'editor-missing'
+    if view.editor is None:
+        return 'editor-hidden'
+    if view.editor == 'agy' and AGY_STEER_UNSUPPORTED.fullmatch(view.agy_steer_state):
+        return 'agy-version'
     if not view.running:
         return 'turn-ended'
     if (view.waiting or view.selected or view.redrawing or view.scrolled
@@ -362,10 +425,12 @@ def steer_unavailable(view, process, draft):
         return 'mcp-preparing'
     if view.bracketed is False:
         return 'paste-mode'
-    if view.draft != draft:
-        return 'draft-present'
     if not view.steer_draft_visible:
-        return 'draft-hidden'
+        return 'draft-present' if view.draft != draft else 'draft-hidden'
+    if not steer_draft_matches(view, draft):
+        return 'draft-present'
+    if process is None:
+        return 'editor-missing'
     if view.editor == 'agy':
         proof = AGY_STEER_PROOF.fullmatch(view.agy_steer_state)
         if (not proof or int(proof[1]) != process[0]
@@ -451,6 +516,50 @@ def _process_executable(pid):
     return info.get('executable', '') if info else ''
 
 
+def _darwin_child_pids(pid):
+    import ctypes
+
+    library = ctypes.CDLL('/usr/lib/libproc.dylib')
+    read = library.proc_listchildpids
+    read.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_int]
+    read.restype = ctypes.c_int
+    children = (ctypes.c_int * 1024)()
+    count = read(pid, children, ctypes.sizeof(children))
+    if not 0 <= count < len(children):
+        raise OSError('incomplete Darwin child process list')
+    return children[:count]
+
+
+def _darwin_foreground_editors(root, editor, observer):
+    pending = [root['pid']]
+    visited = set(pending)
+    matches = []
+    try:
+        while pending:
+            parent = pending.pop()
+            for pid in _darwin_child_pids(parent):
+                if pid in visited:
+                    continue
+                visited.add(pid)
+                child = observer.process(pid, terminal=True)
+                if not child or child['ppid'] != parent or child['uid'] != root['uid']:
+                    continue
+                pending.append(pid)
+                if child['tty'] != root['tty'] or child['group'] != root['foreground'] or child['foreground'] != root['foreground']:
+                    continue
+                path = child['executable']
+                if (_native_agy(path) if editor == 'agy' else
+                        _editor_process(editor, pid, Path(path).name.lower(), path)):
+                    matches.append(pid)
+    except OSError:
+        return ()
+    return matches
+
+
+def _native_agy(path):
+    return Path(path).name.lower() in {'agy', 'agy.exe'}
+
+
 def _claude_version_path(path, executable):
     if not path:
         return False
@@ -513,7 +622,7 @@ def _editor_has_terminal_input(pid, terminal):
     return stat.S_ISCHR(stdin.st_mode) and stdin.st_rdev == tty.st_rdev
 
 
-def _foreground_editors(pane_pid, editor, *, terminal=None):
+def _foreground_editors(pane_pid, editor, *, terminal=None, native_agy=False):
     # WSL can report the shell as the foreground group leader even while its
     # agent is reading. Require that editor in this pane's live foreground group.
     processes = {}
@@ -543,9 +652,13 @@ def _foreground_editors(pane_pid, editor, *, terminal=None):
         seen.add(pid)
         pending.extend(children.get(pid, ()))
         group, active, child_tty, state, executable = processes[pid]
-        if (group == foreground == active and child_tty == tty and state[0] not in 'TtXZ'
-                and _editor_process(editor, pid, executable)
-                and _editor_has_terminal_input(pid, tty)):
+        if group != foreground or active != foreground or child_tty != tty or state[0] in 'TtXZ':
+            continue
+        # Steer requires native Antigravity. Classify each candidate using
+        # proc_pidpath on macOS or /proc/<pid>/exe on Linux and WSL.
+        is_editor = (_native_agy(_process_executable(pid)) if native_agy else
+                     _editor_process(editor, pid, executable))
+        if is_editor and _editor_has_terminal_input(pid, tty):
             yield pid
 
 
@@ -702,9 +815,19 @@ def _dsh_slash_menu(lines, plain, start, cursor):
     return _candidate_menu(candidates, selected, screen if len(candidates) == int(match[1]) else ())
 
 
-def _hermes_framed_top(plain, start):
-    return (start >= 2 and BORDER.fullmatch(plain[start-1].strip())
-            and HERMES_STATUS.match(plain[start-2].strip()))
+def _hermes_status_before_rule(plain, start):
+    # tmux can wrap the old full-width rule when a Cockpit client resizes
+    # the pane. Its last fragment can be shorter than a complete rule.
+    status = start - 1
+    while status >= 0:
+        row = plain[status].strip()
+        if not (BORDER.fullmatch(row) or row and not row.strip('─')):
+            break
+        status -= 1
+    if (0 <= status < start - 1 and BORDER.fullmatch(plain[status+1].strip())
+            and HERMES_STATUS.match(plain[status].strip())):
+        return status
+    return None
 
 
 def _hermes_top_menu(lines, plain, start, draft_start):
@@ -744,7 +867,7 @@ def _hermes_slash_menu(lines, plain, start, cursor):
     lower_rule = first < len(plain) and BORDER.fullmatch(plain[first].strip())
     if lower_rule:
         first += 1
-    elif not _hermes_framed_top(plain, start):
+    elif _hermes_status_before_rule(plain, start) is None:
         return SlashMenu(False)
     if first >= len(lines) or not HERMES_MENU_STYLING.search(lines[first]):
         return SlashMenu(False)
@@ -847,7 +970,9 @@ def _hermes_compact_hint(styled, draft):
 
 
 def _hermes_running(lines, plain, start, *, steer=False):
-    index = start - 2
+    index = _hermes_status_before_rule(plain, start)
+    if index is None:
+        index = start - 2
     if index < 0:
         return False
     if HERMES_STATUS.match(plain[index].strip()):
@@ -862,16 +987,69 @@ def _hermes_running(lines, plain, start, *, steer=False):
             and HERMES_TOOL_PROGRESS.fullmatch(plain[index].rstrip()) is not None)
 
 
+def _agy_running(above, tail, *, menu):
+    if any(AGY_SPINNER.fullmatch(row.strip()) for row in above[-3:]):
+        return True
+    if menu:
+        return False
+    if any(row.startswith('esc to cancel') and
+           (AGY_MODE.match(row) or AGY_MODE_ONLY.fullmatch(row)) for row in tail[1:]):
+        return True
+    # While a tool is running, Antigravity can show its activity between
+    # two rules below the editor instead of the spinner or cancel hint.
+    return (len(tail) >= 4 and BORDER.fullmatch(tail[2]) is not None
+            and AGY_TOOL_RUNNING.fullmatch(tail[1]) is not None)
+
+
+def _claude_running(lines, plain, start, tail, *, pasted_draft):
+    if any(CLAUDE_INTERRUPT_HINT in row
+           or (row.endswith('…') and (hint_start := row.rfind(' · esc')) >= 0
+               and CLAUDE_INTERRUPT_HINT.startswith(row[hint_start:-1]))
+           for row in tail[1:]):
+        return True
+    if not pasted_draft:
+        return False
+    # A typed draft hides the cancel hint in Claude Code 2.1.341. A tip
+    # between the spinner and editor can occupy two rows in a narrow pane.
+    for index in range(start - 2, max(-1, start - 6), -1):
+        if not (CLAUDE_ACTIVE_SPINNER.fullmatch(plain[index].strip()) and CLAUDE_SPINNER_STYLE.match(lines[index])):
+            continue
+        following = [row for row in plain[index + 1:start - 1] if row.strip()]
+        return not following or (len(following) <= 2 and CLAUDE_SPINNER_TIP.match(following[0]) is not None
+                                 and (len(following) == 1 or following[1].startswith('     ')))
+    return False
+
+
 def _row_width(row):
     return sum(2 if east_asian_width(c) in ('F', 'W') else 1
                for c in row.rstrip() if category(c) not in ('Mn', 'Me', 'Cf'))
+
+
+def _wrapped_steer_rows(editor, shown, body, column, prompt_width, pane_width):
+    if not shown or column != _row_width(body[-1]):
+        return ()
+    # Continuation indentation belongs to the editor, not the draft. Hermes
+    # instead uses the full row after the first line of the prompt.
+    indent = ' ' * (prompt_width if editor == 'dsh' else 0 if editor == 'hermes' else 2)
+    if any(not row.startswith(indent) or not row[len(indent):].strip() for row in body[1:]):
+        return ()
+    rows = [shown, *(row[len(indent):].rstrip() for row in body[1:])]
+    if editor == 'hermes':
+        # tmux strips right-edge spaces. If the first character on the
+        # next Hermes row could have fit here, spaces filled those cells.
+        for index, next_row in enumerate(rows[1:]):
+            gap = pane_width - _row_width(rows[index]) - (0 if index else prompt_width)
+            next_width = 1 if next_row.startswith(' ') else _row_width(next_row[0])
+            if 0 < next_width <= gap:
+                rows[index] += ' ' * gap
+    return tuple(rows)
 
 
 def _hermes_scrolled_draft(lines, plain, cursor, column):
     # Hermes keeps eight composer rows after scrolling the prompt out. The
     # compact layout omits the lower rule, leaving the status and upper rule.
     top = cursor - HERMES_EDITOR_ROWS
-    if top < 1 or not HERMES_STATUS.match(plain[top-1].strip()) or not BORDER.fullmatch(plain[top].strip()):
+    if top < 1 or (status := _hermes_status_before_rule(plain, top+1)) is None:
         return None
     below = [row.strip() for row in plain[cursor+1:] if row.strip()]
     if (below and (len(below) != 1 or not BORDER.fullmatch(below[0]))
@@ -880,7 +1058,7 @@ def _hermes_scrolled_draft(lines, plain, cursor, column):
     if not plain[cursor].strip():
         # Prompt Toolkit can leave the caret on a new visual row when the
         # draft ends exactly at the right edge of the preceding row.
-        if column or _row_width(plain[cursor-1]) != len(plain[top].strip()):
+        if column or _row_width(plain[cursor-1]) != len(plain[status+1].strip()):
             return None
     draft = '\n'.join(row.strip() for row in plain[top+1:cursor+1]).strip()
     if draft:
@@ -897,13 +1075,15 @@ def frame(metadata, lines, pane, *, steer=False):
     if state is not None and not KEY_STATE_VALUE.fullmatch(state):
         return None
     preparing = len(fields) == 10 and fields.pop() == '1'
-    view = _frame(fields, lines, pane, steer=steer, agy_completion=bool(state and state.startswith(':')))
+    pane_width = int(state.split(':')[8]) if steer else 0
+    view = _frame(fields, lines, pane, steer=steer, pane_width=pane_width,
+                  agy_completion=bool(state and state.startswith(':')))
     if view is None or not (preparing or state is not None):
         return view
     return replace(view, mcp_preparing=preparing, key_state=state, agy_steer_state=agy_steer_state)
 
 
-def _frame(fields, lines, pane, *, steer=False, agy_completion=False):
+def _frame(fields, lines, pane, *, steer=False, pane_width=0, agy_completion=False):
     if (len(fields)!=9 or fields[2]!=pane or not re.fullmatch(r'%[0-9]+',pane)
             or not all(fields[i].isdigit() for i in (1,3,4,5,6))
             or fields[7] not in ('', '0', '1')):
@@ -968,7 +1148,9 @@ def _frame(fields, lines, pane, *, steer=False, agy_completion=False):
         flat_status = HERMES_FLAT_STATUS.match(top) if glyph == '❯' and prefix == ' ' else None
         flat_hermes = hermes_menu.present or flat_status is not None
         flat_busy = flat_status is not None and flat_status[1] != 'ready'
-        upper=bool(BORDER.fullmatch(top) or
+        hermes_top = ((glyph == '❯' and left not in ('⌸', '│') or glyph == '☤' and not left)
+                      and _hermes_status_before_rule(plain, start) is not None)
+        upper=bool(hermes_top or BORDER.fullmatch(top) or
                    (glyph in ('❯','!') and not left and CLAUDE_NAMED_BORDER.fullmatch(top)))
         tail=[row.strip() for row in plain[cursor+1:] if row.strip()]
         lower=bool(tail and BORDER.fullmatch(tail[0]))
@@ -988,8 +1170,7 @@ def _frame(fields, lines, pane, *, steer=False, agy_completion=False):
             continue
         # Narrow Hermes hides the lower rule. Its status bar still sits
         # directly above the top rule, and its busy glyph stands alone.
-        compact_hermes = (not lower and _hermes_framed_top(plain, start)
-                          and (glyph == '❯' and left not in ('⌸', '│') or glyph == '☤' and not left)
+        compact_hermes = (not lower and hermes_top
                           and (not tail or _hermes_slash_menu(lines, plain, start, cursor).present))
         if glyph == '☤' and not compact_hermes:
             continue
@@ -1009,11 +1190,15 @@ def _frame(fields, lines, pane, *, steer=False, agy_completion=False):
         body=[first,*plain[start+1:cursor+1]]
         scrolled = False
         more_below = False
-        if agy and not left and start < cursor and AGY_SCROLL_MARKER.fullmatch(lines[start].partition('>')[2]):
+        draft_rows = None
+        if agy and not left and start < cursor and (
+                marker := AGY_SCROLL_MARKER.fullmatch(lines[start].partition('>')[2])):
             # Antigravity draws the scroll indicator in place of the first row.
             body.pop(0)
             scrolled = True
             more_below = column < _row_width(plain[cursor])
+            # It counts the rows hidden above; the rest are shown down to the caret.
+            draft_rows = int(marker[1]) + len(body)
         if glyph in ('›', '»'):
             top_arrow = CODEX_SCROLL_ARROW.search(lines[start])
             last_arrow = CODEX_SCROLL_ARROW.search(lines[cursor])
@@ -1037,8 +1222,14 @@ def _frame(fields, lines, pane, *, steer=False, agy_completion=False):
         above=plain[max(0,start-7):start]
         around=[*above,*plain[cursor+1:cursor+9]]
         hermes = flat_hermes or compact_hermes or (glyph=='❯' and framed and not boxed and (
-            left=='☤' or bool(left) or any('☤' in row for row in around)))
+            hermes_top or bool(left) or any('☤' in row for row in around)))
         hermes_busy = flat_busy or hermes and (left=='☤' or glyph=='☤')
+        if steer and hermes and start < cursor and draft.startswith('/steer '):
+            if suggestion := HERMES_GHOST.search(lines[cursor]):
+                typed = SGR.sub('', lines[cursor][:suggestion.start()])
+                if _row_width(typed) == column:
+                    body[-1] = typed
+                    draft = '\n'.join(body).strip()
         waiting=any(PASTING.match(row) for row in around)
         if glyph=='❯' and framed and not boxed and not hermes and cursor==start and draft.startswith('/'):
             # Claude renders an argument hint one cell after the caret when
@@ -1145,23 +1336,18 @@ def _frame(fields, lines, pane, *, steer=False, agy_completion=False):
         running = (
             (flat_busy and not steer)
             or (hermes_busy and _hermes_running(lines, plain, start, steer=steer))
-            or (editor == 'claude' and any(
-                CLAUDE_INTERRUPT_HINT in row
-                or (row.endswith('…') and (hint_start := row.rfind(' · esc')) >= 0
-                    and CLAUDE_INTERRUPT_HINT.startswith(row[hint_start:-1]))
-                for row in tail[1:]))
+            or (editor == 'claude' and _claude_running(
+                lines, plain, start, tail, pasted_draft=bool(steer and framed and draft)))
             or (editor == 'codex' and any(CODEX_WORKING.match(row.strip()) for row in plain[max(0,start-16):start]))
             or (editor == 'dsh' and 'esc to interrupt' in tail[1:])
-            or (editor == 'agy' and (
-                any(AGY_WORKING.fullmatch(row.strip()) for row in above[-3:])
-                or (not menu and any(row.startswith('esc to cancel') and
-                    (AGY_MODE.match(row) or AGY_MODE_ONLY.fullmatch(row)) for row in tail[1:]))))
+            or (editor == 'agy' and _agy_running(above, tail, menu=menu))
         )
         command_end = None
         if (not bash_mode and cursor == start
                 and (SLASH_NAME.fullmatch(draft) or editor == 'codex' and CODEX_SKILL_TOKEN.fullmatch(draft))):
             command_end = _row_width(line[:match.start(3)] + draft)
         steer_editor = steer_draft_visible = native_queue_ready = False
+        steer_wrap_rows = ()
         pending_prompt = None
         if steer and editor:
             from question_screen import KNOWN_MENU, question_candidate
@@ -1182,13 +1368,17 @@ def _frame(fields, lines, pane, *, steer=False, agy_completion=False):
                 blocked = blocked or any('queued follow-up inputs' in row.lower() for row in [*codex_activity, *tail])
             if editor == 'agy':
                 blocked = blocked or any(re.search(r'\bqueued\b', row, re.I) for row in [*above, *tail])
-            # Verify one complete rendered line ending at the live caret. The
-            # other composer routes can use paste summaries and clipped text.
-            shown = first.removesuffix('⛶').removesuffix('│').rstrip() if boxed else first
+            # Verify the complete draft ending at the live caret. Steer does
+            # not accept a paste summary or clipped text.
+            shown = body[0] if boxed else first
+            prompt_width = _row_width(prefix + glyph) + 1
             expected_caret = (_row_width(line[:match.start(3)] + draft) if draft
-                              else _row_width(prefix + glyph) + 1)
+                              else prompt_width)
             steer_draft_visible = cursor == start and column == expected_caret and (not draft or shown == draft)
             steer_editor = not blocked and (framed or compact_hermes or (editor == 'codex' and footer))
+            if start < cursor and steer_editor and not (scrolled or more_below or dsh_clipped):
+                steer_wrap_rows = _wrapped_steer_rows(editor, shown, body, column, prompt_width, pane_width)
+                steer_draft_visible = bool(steer_wrap_rows)
         return Frame(*base, draft, waiting, menu or selected_command is not None,
                      bool(hermes), boxed, bracketed, command,
                      slash_picker=editor is not None, selected_command=selected_command,
@@ -1199,6 +1389,7 @@ def _frame(fields, lines, pane, *, steer=False, agy_completion=False):
                      bash_mode=bash_mode, command_menu=command_menu,
                      steer_editor=bool(steer_editor), steer_draft_visible=steer_draft_visible,
                      native_queue_ready=bool(native_queue_ready), queued_prompt=pending_prompt,
+                     steer_wrap_rows=steer_wrap_rows, draft_rows=draft_rows,
                      command_ends_at_cursor=column == command_end,
                      command_after_separator=command_end is not None and column == command_end + 1)
     return replace(unavailable, slash_view=slash_view)
@@ -1402,6 +1593,50 @@ def visible_cells(text):
     return sum(2 if east_asian_width(char) in ('F', 'W') else 1 for char in text if not char.isspace())
 
 
+def agy_draft_rows(text, width):
+    """Count the rows Antigravity wraps a draft to, or None if unknown.
+
+    Measured on Antigravity 1.5.28: a row holds `width` cells. When a
+    character would overflow, the row ends at its last space and the next
+    row starts after it; a row without a space breaks at the cell. A blank
+    line takes a row, and a tab is drawn as four spaces.
+    """
+    if width < 2 or '\r' in text or MULTILINE_CONTROLS.search(text):
+        return None
+    rows = 0
+    for line in text.replace('\t', '    ').split('\n'):
+        cells = [0 if category(char) in ('Mn', 'Me', 'Cf') else 2 if east_asian_width(char) in ('F', 'W') else 1
+                 for char in line]
+        start = 0
+        while True:
+            used, space, end = 0, None, start
+            while end < len(line) and used + cells[end] <= width:
+                used += cells[end]
+                if line[end] == ' ':
+                    space = end
+                end += 1
+            rows += 1
+            if end == len(line):
+                break
+            start = space + 1 if space is not None and space > start else max(end, start + 1)
+    return rows
+
+
+def _agy_scrolled_prompt(observed, shown, expected, text):
+    """Check a pasted prompt whose first rows Antigravity scrolled out.
+
+    The caller saw the editor empty before its paste, or recorded that paste
+    (see operator_paste_digest). The rows shown must end the text, and the
+    rows hidden above must be the rows the rest of the text wraps to.
+    """
+    if observed.draft_continues or observed.draft_rows is None or not observed.key_state:
+        return False
+    # The "> " prompt takes two cells and Antigravity leaves the last column.
+    width = int(observed.key_state.split(':')[8]) - 3
+    return (visible_cells(shown) >= 24 and expected.endswith(shown)
+            and observed.draft_rows == agy_draft_rows(text, width))
+
+
 def _matches_paste_summary(view, text):
     if view.draft_continues:
         return False
@@ -1443,7 +1678,8 @@ def ready(observed, text, *, operator=False):
     expected = ''.join(text.split())
     if observed.scrolled:
         if observed.hermes or observed.editor == 'agy':
-            return same_notice(observed, text)
+            return same_notice(observed, text) or (
+                operator and observed.editor == 'agy' and _agy_scrolled_prompt(observed, shown, expected, text))
         # Only the end of a tall draft is visible, so it must end the text.
         return not observed.draft_continues and len(shown)>=16 and expected.endswith(shown)
     if shown == expected:
@@ -1511,7 +1747,7 @@ def screen_command(pane):
     return ['capture-pane', '-e', '-p', '-t', pane]
 
 
-def observed_key_command(pane, view, key):
+def observed_key_command(pane, view, key, *, repeat=None):
     """Build a key command only when tmux can guard the observed effect."""
     confirms_picker = view.selected and key in ('C-m', 'Tab')
     if (confirms_picker or key in ('Up', 'Down')) and not view.has_output_generation:
@@ -1521,7 +1757,7 @@ def observed_key_command(pane, view, key):
                 key in ('Up', 'Down') and _navigation_menu(view) is not None
                 or key == 'Tab' and _agy_selected_slash(view))):
             return None
-    args = ['send-keys', '-t', pane, key]
+    args = ['send-keys', '-t', pane, *(['-N', str(repeat)] if repeat is not None else []), key]
     if view.key_state is None:
         return args
     # Format-mode if-shell checks the captured state inside the tmux server.
@@ -1592,6 +1828,11 @@ def _notice_paste_digest(view, text):
         provider = '' if view.editor == 'codex' else f'{view.editor}\0'
         return hashlib.sha256(f'{provider}{view.process}\0{text}'.encode()).digest()
     return b''
+
+
+def operator_paste_digest(view, text):
+    """Name a cockpit paste in the pane lock without keeping its text."""
+    return hashlib.sha256(f'operator\0{view.editor}\0{view.process}\0{text}'.encode()).digest()
 
 
 def same_notice(view,text):

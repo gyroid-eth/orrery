@@ -1,6 +1,6 @@
 # Troubleshooting
 
-> 日本語版: [troubleshooting.md](../telemetry-troubleshooting.md)
+> 日本語版: [telemetry-troubleshooting.md](../telemetry-troubleshooting.md)
 
 [Previous: Configuration](telemetry-configuration.md) · [Back to README](../../README.en.md) · [Next: Third-party components](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/third-party.md)
 
@@ -42,9 +42,7 @@ missing: dashboard log <install-dir>/runtime/dashboard.log
 | Item | What it reveals |
 |---|---|
 | ORRERY Mail commit and distance ahead of origin | Which code is actually running |
-| `AGENT_NAME_ENFORCEMENT_MODE` | Whether the requested name passes through unchanged |
-| presence of the passthrough patch | Whether that mode is accepted by the installed version |
-| requested-name handling | Final decision combining #140 / passthrough / legacy behavior. `unknown` means undetermined |
+| requested-name handling | Requested-name behavior (`honored (passthrough)` with the bundled ORRERY Mail) |
 | presence of the `agents.retired_at` column | Whether dashboard queries can execute |
 | open-file limit | Whether the process can exhaust descriptors and exit |
 | availability and versions of tmux / python3 / uv / claude / codex | Whether prerequisites are present |
@@ -148,7 +146,7 @@ launchctl enable "$target"
 launchctl bootout "$target" 2>/dev/null || true
 while launchctl print "$target" >/dev/null 2>&1; do sleep 0.1; done
 launchctl bootstrap "gui/$(id -u)" "$plist"
-tail -f ~/.agentstack/dashboard/dashboard.log
+tail -f ~/.agentstack/runtime/dashboard.log
 ```
 
 Run `enable` before `bootstrap`. Bootstrapping a disabled label first can produce macOS `Input/output error`. Because `bootout` is asynchronous, wait until `launchctl print` no longer sees the job before registering it again. The installer and `agentctl.sh start` perform this order automatically, with the existing supervised-background fallback when the GUI domain itself is unavailable.
@@ -324,7 +322,7 @@ Then launch New agent again. The dashboard does not need a restart.
 
 A Claude child gets its task only once its screen accepts input. On any other screen the launcher stops without entering the task. It records the reason and the screen (up to 40 non-blank lines) on stderr and in `AGENTSTACK_RUNTIME_DIR/spawn_incidents.log`. While it waits, it reports progress on stderr every 10 seconds.
 
-- **`one-time question about Claude in Chrome`**: Claude Code shows "Claude in Chrome extension detected" and asks the user for the default browser setting (for example, on the first start after installing the extension). The answer may become the default for every later Claude session (whether it is saved has not been confirmed). The launcher therefore stops at once without pressing a key. Open `claude` once in a normal terminal and answer it yourself, or choose with `/chrome`, then launch the child again.
+- **`one-time question about Claude in Chrome`**: Claude Code shows "Claude in Chrome extension detected" and asks the user for the default browser setting (for example, on the first start after installing the extension). The answer may become the default for every later Claude session. The launcher therefore leaves the child's terminal open and exits with status `0` without pressing a key so you can answer it directly in the child's pane (or choose once in a normal `claude` terminal / `/chrome`).
 - **`one-time question (<heading>)`** appears when Claude Code shows a startup dialog with an Enter/Esc footer, such as the “Claude in Chrome” notice. Open `claude` once in a normal terminal, respond to the dialog, then launch the child again. If the child has already answered its first prompt, the dialog stays open in its pane for you.
 - **`choice screen ORRERY does not recognise`**: an unknown choice screen stayed up for 10 seconds. No key was sent. Check the screen in the incidents log; if it is expected, answer it once in a normal `claude` session, then launch the child again.
 - **`Claude readiness timeout (60s)`**: the screen did not accept input within 60 seconds. Use the screen in the incidents log and the progress lines to tell a slow start from a screen the launcher does not recognise.
@@ -337,7 +335,7 @@ A Codex child's first task is passed as its launch argument, `codex -- "<task>"`
 Whether the task started is read from this launch's Codex record (its rollout), not from the screen. That is possible only when the Codex history binding (the optional plugin's SessionStart hook) has left a receipt naming this launch's session and record.
 
 - Confirmed: `spawn_incidents.log` shows `task started (<name>, …; recorded in this launch's rollout)`
-- No binding, or it did not run: after watching for up to 90 seconds it records `Codex started (<name>); first-task confirmation unknown`. This is not a failure and the child keeps working, but the launcher and `/api/spawn` (or `/api/spawn-status` for async) settle only after those 90 seconds
+- No binding, or it did not run: watches for up to 90 seconds, ending early once a turn is visibly running or finished on screen. If neither is observed within 90 seconds, it records `Codex started (<name>); first-task confirmation unknown`; this is not a failure and the child keeps working
 - Binding present but no task record yet: it records `WARNING: first task not yet recorded` and leaves the child running
 
 While watching, the launcher sends keys only to a trust screen of a layout seen on a real screen (`Trust this folder?`, `1. Trust and continue` / `2. Quit` with the selection cursor, and `enter continue · esc quit` as the last line). It does not answer model or sign-in screens, or the same wording appearing in the conversation; if the child stops at such a screen, answer it by hand.
@@ -350,7 +348,7 @@ The task is one command-line argument, so a task over 120000 bytes fails before 
 
 ## Spawn name is rejected
 
-After removing hyphens, an explicit name must be a 2–64-character alphabetic name beginning with an ASCII letter.
+An explicit name must start with an uppercase ASCII letter (`[A-Z]`) and contain 2–64 ASCII letters. At most one hyphen is allowed, and the segment after the hyphen must also start with `[A-Z]` and contain 2–64 ASCII letters (`[A-Z][A-Za-z]{1,63}(?:-[A-Z][A-Za-z]{1,63})?`).
 
 - `occupied`: existing identity
 - `unknown`: database / auth / transport failure
@@ -364,12 +362,10 @@ ORRERY Mail rejected the name and replaced it with a generated one. The agent co
 
 ```bash
 ~/.agentstack/bin/agentstack-doctor --report \
-  | grep -E 'passthrough patch|requested-name handling'
+  | grep -E 'requested-name handling'
 ```
 
-`requested-name handling: replaced` is known legacy behavior that rejects requested names. The installer also warns in advance that a generated name will replace the requested one. `unknown` means the source is unreadable or naming behavior is unrecognized, so it does not infer either support or lack of support. Do not decide from the patch line alone: `passthrough patch: absent` can still be `honored` when #140's `validate_explicit_agent_id` exists.
-
-The installation-time decision and evidence remain in `install-state.json` under `agent_mail.requested_name_honoring`. Bundled ORRERY Mail starts configured to accept requested names. If a legacy service still responds, stop it with `--retire-legacy-mail`, rerun the installer, and switch to the bundled service.
+The bundled ORRERY Mail accepts requested names as-is, and `agentstack-doctor --report` prints `- requested-name handling: honored (passthrough)`. If a legacy service still responds, stop it with `--retire-legacy-mail`, rerun the installer, and switch to the bundled service.
 
 When `unsupported database URL` occurs on a machine whose legacy service returns a relative database URL such as `sqlite+aiosqlite:///./storage.sqlite3`, use `./scripts/install.sh --retire-legacy-mail ...` if a known legacy launchd label is loaded. After verifying that the label and plist really refer to the mail service, the installer retires it before listener-reuse checks. Without the flag, the error displays the detected label. If no label appears, it is another listener; do not guess the database path, and identify its owner with `agentstack-doctor --report`.
 
@@ -566,7 +562,7 @@ An agent with no transcript may show only its mail timeline.
 
 A `/delegate` child's state says "running" while it runs; a normal exit retires it, and it can then be resumed for the retention period. When the computer goes down (forced off, power loss, or an OS restart that skips the exit), the child is never retired, and both the dashboard's RESUME and a terminal `claude --resume` refuse it with "This child did not end normally …". A resume cut off right after it launched is refused with "A resume of this child started and did not finish …".
 
-When the dashboard starts (and hourly after that), it makes resumable again any "running" state, and any unfinished resume, **last written before this machine booted**. It changes nothing while a tmux session of that name exists, while a live-session lease written since the boot names a live process, when the tmux state cannot be read, while a registration or legacy migration is pending, or when the owner credential does not match the state. With the dashboard running after a reboot, no manual retire is needed. If a resume is still refused, check whether a tmux session of that child is still there.
+When the dashboard starts (and **every 30 seconds** after that; expired resume-material cleanup runs hourly), it makes resumable again any "running" state and unfinished resume **last written before this machine booted**, as well as same-boot stopped states once the 60-second startup grace period has passed. It changes nothing while a tmux session of that name exists, while a live-session lease written since the boot names a live process, when the tmux state cannot be read, while a registration or legacy migration is pending, or when the owner credential does not match the state. With the dashboard running after a reboot, no manual retire is needed. If a resume is still refused, check whether a tmux session of that child is still there.
 
 A live-session lease (`runtime/live-sessions/<name>/<pid>`) written before the boot does not count as alive: a reboot may have given that PID to an unrelated process.
 

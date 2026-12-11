@@ -380,8 +380,13 @@ def conversation_binding(row):
     # Claude row. A newer receipt can still prove the same native session.
     native_claude = (row.get('program') in ('claude', 'claude-code')
                      and row.get('history_binding') == 'bound'
-                     and row.get('history_session_id') and row.get('transcript_path'))
-    receipt = None if native_claude else row.get('history_receipt_ts')
+                     and row.get('history_session_id') and row.get('transcript_path')
+                     and type(row.get('created')) in (int, float)
+                     and 0 < row['created'] < 2**53
+                     and isinstance(row.get('history_receipt_ts'), str)
+                     and bool(row['history_receipt_ts']))
+    # Distinguish a verified refresh from a missing or invalid receipt.
+    receipt = ('verified-launch',) if native_claude else ('receipt', row.get('history_receipt_ts'))
     cwd = row.get('history_workspace') if row.get('program') in AGY_PROGRAMS else None
     return (*[row.get(key) for key in keys], receipt, cwd)
 

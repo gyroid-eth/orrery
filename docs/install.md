@@ -14,7 +14,7 @@
 | --- | --- |
 | **macOS で Claude Code / Codex から始める** | Homebrew 未導入なら [Mac](#mac) の手順 1 から導入（導入済みなら [始める前に](#始める前に)） → [1 行で入れる](#1-行で入れる更新する) → [Mac の CLI ログイン](#mac)（Codex Desktop と連携する場合のみ任意で [Codex plugin](#codex-の-plugin-を入れるcodex-を使う人)） |
 | **Ubuntu 24.04 以降で Claude Code / Codex から始める** | [始める前に](#始める前に) → [1 行で入れる](#1-行で入れる更新する) → 使う CLI（Claude Code / Codex）を導入してログイン（Codex Desktop と連携する場合のみ任意で [Codex plugin](#codex-の-plugin-を入れるcodex-を使う人)） |
-| **Windows（WSL2 Ubuntu）で始める** | [Windows 11（WSL2 の準備）](#windows-11) → Ubuntu 内で [1 行で入れる](#1-行で入れる更新する) → ブラウザまたは [Windows デスクトップアプリ](#windows-デスクトップアプリ) で開く |
+| **Windows（WSL2 Ubuntu）で始める** | [Windows 11（WSL2 の準備）](#windows-11) → Ubuntu 内で [1 行で入れる](#1-行で入れる更新する) → ブラウザーまたは [Windows デスクトップアプリ](#windows-デスクトップアプリ) で開く |
 | **OpenCode Go / DeepSeek / Local LLM だけで始める** | Claude Code・Codex・Gemini のログイン不要。[始める前に](#始める前に) → [1 行で入れる](#1-行で入れる更新する) → [DeepSeek・dsh / Hermes の初回設定](#deepseekdsh--hermes-の初回設定)（[API 初期設定ガイド](native-setup.md)） |
 | **Gemini（Antigravity）を追加する** | [1 行で入れる](#1-行で入れる更新する) → [Gemini の導入ガイド](antigravity.md) |
 | **Obsidian 研究セットを試す** | [1 行で入れる](#1-行で入れる更新する) → [0. Obsidian の導入](#0-obsidian一緒に使う場合) → [Obsidian と一緒に使う](#obsidian-と一緒に使う)（demo vault + `digest-paper`） |
@@ -36,7 +36,7 @@ curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/ge
 # 1. 前提と計画だけ確認（設定は変更しない）
 curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/get.sh | bash -s -- --check
 
-# 2. 最大 4 項目の設定変更プレビューも確認（設定は変更しない）
+# 2. 設定変更プレビューも確認（設定は変更しない）
 curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/get.sh | bash -s -- --dry-run
 
 # 3. 作業フォルダを指定して導入（既定は ~/orrery-work）
@@ -46,7 +46,7 @@ curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/ge
 **実行時に起きること（要点）**
 
 - **導入と確認**: Cockpit と ORRERY Telemetry の両方を導入し、doctor と selftest（Mail の往復・予約・dashboard）を実行したうえで、cockpit をバックグラウンド起動します。
-- **計画確認と同意**: 計画が表示され、進むときは自分で **`yes` と入力して Enter** を押します（利用者設定の変更対象は最大 4 項目。[同意と保存先](instruction-migration.md#consent)）。
+- **計画確認と同意**: 計画が表示され、進むときは自分で **`yes` と入力して Enter** を押します（利用者設定の変更対象は計画に一覧表示されます。[同意と保存先](instruction-migration.md#consent)）。
 - **完了の合図**: ターミナルに `ORRERY's base is ready` と出たら、表示された `Open:` の URL（既定 `http://127.0.0.1:8791/cockpit.html`）をブラウザーで開き、**Your first flight** が見えることを確かめます。警告や失敗が出たら[足りないものがあるとき](#足りないものがあるとき)を確認してください。
 
 <details>
@@ -54,19 +54,19 @@ curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/ge
 
 **信頼元と事前確認**
 - **何を信頼して何が動くか**: 信頼するのは GitHub の `gyroid-eth/orrery` と `gyroid-eth/orrery-telemetry` だけです（checkout の origin がこの URL と完全に一致しないときは、触らずに止まります）。動くのは `get.sh`、cockpit の `scripts/setup.sh`、orrery-telemetry の `scripts/install.sh`、必要なときだけ uv の公式 installer です。
-- **適用する前に確認する**: `curl -fsSL …/get.sh | bash -s -- --check`（前提と計画だけ）、`… | bash -s -- --dry-run`（加えて 4 項目の変更の preview）。利用者設定への適用は行いません。必要な取得は一時 folder で行います。
+- **適用する前に確認する**: `curl -fsSL …/get.sh | bash -s -- --check`（前提と計画だけ）、`… | bash -s -- --dry-run`（加えて利用者設定の変更 preview）。利用者設定への適用は行いません。必要な取得は一時 folder で行います。
 - **終了コードで判定する CI や script**: `curl | bash` は取得の失敗を 0 と返すことがあるので、`curl -fsSL …/get.sh -o get.sh && bash get.sh --yes` のように保存してから実行します。
 - **前提チェックと uv**: 入口の `get.sh` は source を取得する前に、git・tmux・curl・Python 3.11 以上などの前提を確認します。`scripts/setup.sh` を直接実行した場合も前提を確認します。uv で導入済みの Python も使えます。対応する Python が見つからなければ、不足分を入れるコマンド（macOS なら `brew install python@3.12`、Ubuntu なら `sudo apt update && sudo apt install -y python3` など）を表示して止まります。uv 自体が無い場合や実行できない場合は、計画に追加し、承認後に sudo なしで `~/.local/bin` に入れます（shell の設定 file は変えません）。
 
 **オプションと実行環境**
-- **承認オプションと保存先**: 計画を確認し、進むときは自分で **`yes` と入力して Enter** を押します。利用者設定の変更対象は、Claude の MCP 登録と settings、Claude の利用者指示、Codex の利用者指示の最大 4 項目です。共通 setup の計画に作業フォルダーの `CLAUDE.md` が表示される版でも、現行 Telemetry の指示の書き込み先は利用者単位です。個別の preview は `--ask-each`、包括承認は計画を読んで自分で `--yes` を選ぶ場合に使います。[同意と保存先](instruction-migration.md#consent)
+- **承認オプションと保存先**: 計画を確認し、進むときは自分で **`yes` と入力して Enter** を押します。利用者設定の変更対象は、Claude の MCP 登録と settings、Claude の利用者指示、Codex の利用者指示、および Antigravity 用の `~/.gemini/config/`（`mcp_config.json`・`AGENTS.md`・`skills/`）です。個別の preview は `--ask-each`、包括承認は計画を読んで自分で `--yes` を選ぶ場合に使います。[同意と保存先](instruction-migration.md#consent)
 - **起動制御**: `--no-start` は導入と確認まで行い、cockpit backend の起動・再起動を省きます。`ORRERY_NO_OPEN=1` は起動時のブラウザー自動表示だけを省きます。専用の tmux socket を変える場合は `ORRERY_COCKPIT_TMUX_SOCKET` を設定します（既定 `orrery-cockpit`）。[起動設定](configuration.md#runtime--build-変数)
 - **作業 folder**: agent に作業させる folder は、指定が無ければ `~/orrery-work` です（質問はしません。計画の画面に出ます）。別の folder にするときは `… | bash -s -- --project-key ~/my-project` を使います。
 - **専用 tmux server**: cockpit は専用の tmux server（`tmux -L orrery-cockpit`）で動きます。agent の tmux とは別なので、agent の一覧には出ません。出力を見る: `tmux -L orrery-cockpit attach`（Ctrl-b、d で戻る）。止める: `tmux -L orrery-cockpit kill-server`。もう一度起動する: 同じ 1 行。update のときは、自分が起動した cockpit なら新しい版で起動し直します（それ以外の cockpit は止めずに案内だけ）。
 
 **確認・失敗・アンインストール**
 - **selftest と doctor**: 確認の selftest が作る試験用の agent 2 つは、cockpit の一覧と network には出しません（dashboard には残ります）。確認は doctor の終了コードで判定します（0 以外なら、出力を画面に出して ready とは言いません）。更新が失敗して「今の版のまま起動」を選んだ run も ready とは言わず、最初の記録を残します。
-- **完了メッセージの範囲**: 最後に、4 項目の適用結果、Mail の扱い、doctor と selftest の結果を出します。共通部分の確認が通ると `ORRERY's base is ready` で始まる案内が出ます。検出した Claude/Codex CLI の名前は表示しますが、ログインや API 接続は検査していません。OpenCode Go・DeepSeek/Local を使う人は下の初回設定と実起動確認へ進みます。
+- **完了メッセージの範囲**: 最後に、利用者設定の適用結果、Mail の扱い、doctor と selftest の結果を出します。共通部分の確認が通ると `ORRERY's base is ready` で始まる案内が出ます。検出した Claude/Codex CLI の名前は表示しますが、ログインや API 接続は検査していません。OpenCode Go・DeepSeek/Local を使う人は下の初回設定と実起動確認へ進みます。
 - **既存 cockpit が動いているとき**: この setup が起動したのではない cockpit が別の版で動いているときは、止めずに「その窓で Ctrl-C して、同じ 1 行をもう一度」と案内します。
 - **失敗したとき**: 承認の前の検査で止まったときは、setup は何も変えていません（ただし入口の `get.sh` がその前に行ったこと、つまり新しく取得した cockpit の checkout、または従来版の `.git` への取得は残り、画面にそう出ます）。承認の後に失敗したときは**巻き戻しません**。最初の試みの時点と今とで何が変わったかを表で出し、続きから進める 1 行を出します（その表の「最初」は、すべての確認が通るまで上書きされません。`~/.orrery-install/`）。前の版に戻すコマンドは用意していません。
 - **アンインストール時の注意**: 新しく入れたものをアンインストールするときは、表示された `<orrery-telemetry の checkout>/scripts/uninstall.sh` を使います（Mail の DB は `--purge-data` を付けない限り残ります。2 つの checkout・uv・Python も残ります）。手順は[共通インストールのアンインストール](#共通インストールのアンインストール)を参照してください。**更新の取り消しには使わないでください**（既存の環境ごと取り除きます）。
@@ -91,7 +91,7 @@ curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/ge
 | OpenCode Go（dsh・Hermes） | OpenCode Go のキーと接続先、許可するフォルダーを準備。dsh は Node.js 24.2 以上を使用。[初期設定](native-setup.md#opencode-goを使う場合) |
 | DeepSeek / Local（dsh・Hermes） | API 接続、model、必要なキーと鍵束を準備。dsh は Node.js 24.2 以上を使用。[初期設定](native-setup.md) |
 | 画面操作 | 配布元から Cua Driver 0.55.0 を別途入れ、OS の画面収録・操作を許可します。[導入と署名確認](computer-use.md#driver-setup) · [利用状況送信と更新確認の停止](computer-use.md#driver-privacy) · [選べないとき](troubleshooting.md#computer-use-unavailable) |
-| ブラウザー操作 | Chrome と利用する harness の接続設定。[ブラウザーの設定と許可](delegation.md#ブラウザと-computer-use-何が届くか人がやること) |
+| ブラウザー操作 | Chrome と利用する harness の接続設定。[ブラウザーの設定と許可](delegation.md#ブラウザーと-computer-use-何が届くか人がやること) |
 | スマホ | Tailscale の設定と端末の到達範囲の確認。[スマホ閲覧](mobile.md) |
 | ChatGPT MCP | 既定ポート 8792 の読み取り専用アダプターをペアリングし、専用 Tunnel と workspace を設定。[ChatGPT MCP](chatgpt-mcp.md) |
 | Obsidian の研究セット | Obsidian と研究用の vault・skill を追加。[研究セット](research-set.md) |
@@ -147,9 +147,11 @@ cd ~/orrery-telemetry && AGENTSTACK_AUTO_OPEN_CHILD=1 ./scripts/install.sh
 
 以下は、OS ごとの前提準備・CLI ログイン・Obsidian 連携・手動導入のステップバイステップ手順です。
 
-## はじめて入れる人へ（ブラウザで使う・Mac / Windows WSL2）
+<a id="はじめて入れる人へブラウザで使うmac--windows-wsl2"></a>
 
-この節で、自分のMacまたはWindows 11のPCにORRERYを入れ、ブラウザでcockpitを開きます。共通の導入を終えたら、選んだ接続先の準備だけを進めます。コマンドは1つずつコードブロックに分けています。デスクトップアプリ（`ORRERY.app`）は使いません。Macでもブラウザで開きます。アプリのbuildや常駐は、「動作環境」以降を参照してください。
+## はじめて入れる人へ（ブラウザーで使う・Mac / Windows WSL2）
+
+この節で、自分のMacまたはWindows 11のPCにORRERYを入れ、ブラウザーでcockpitを開きます。共通の導入を終えたら、選んだ接続先の準備だけを進めます。コマンドは1つずつコードブロックに分けています。デスクトップアプリ（`ORRERY.app`）は使いません。Macでもブラウザーで開きます。アプリのbuildや常駐は、「動作環境」以降を参照してください。
 
 **先に選ぶもの**: Claude Code・Codex CLI・Gemini・OpenCode Go・DeepSeek・Local modelsから使う系統を選びます。必要なものは系統ごとに異なります。
 
@@ -181,7 +183,7 @@ OpenCode Go・DeepSeek/Localだけを使う場合、ClaudeやChatGPTへのログ
 | `~/orrery-work` | agent の作業 folder（`--project-key` や研究セットで別の folder にできます） |
 | `~/.local/bin` の `uv` | Python の道具（無いときだけ入れます） |
 
-既定ポートは cockpit が 8791、Telemetry が 8770、新規の Mail が 18765 です。Mail と予約は project の設定に従います。実行中の設定は `~/.agentstack/env.sh` にあります。
+既定ポートは cockpit が 8791、Telemetry が 8770、新規の Mail が 18765 です。新規導入の Mail は **instance scope**（1 台で共有する名簿。予約は `protected-roots.json`）で初期化されます（既存の project scope では project の設定に従います）。実行中の設定は `~/.agentstack/env.sh` にあります。
 
 **書き足す設定（書き換える前の内容は backup に残します）**
 
@@ -189,10 +191,11 @@ OpenCode Go・DeepSeek/Localだけを使う場合、ClaudeやChatGPTへのログ
 | --- | --- |
 | `~/.claude/settings.json` | ORRERY の hook。permissions に、Mail の道具の許可、Mail の削除系の道具の禁止、skill の folder（`~/.agentstack/skills`）を読む許可と、そこを編集しない設定 |
 | `~/.claude.json` | ORRERY Mail の server（`orrery-mail`）の登録 |
-| `~/.claude/skills`・`~/.codex/skills` | ORRERY の skill（`delegate`・`log`）へのリンク |
+| `~/.claude/skills`・`~/.codex/skills`・`~/.gemini/config/skills` | ORRERY の skill（`delegate`・`log`）へのリンク |
 | `~/.codex/AGENTS.md` | ORRERY の指示（marker で囲んだ block だけ） |
 | `~/.codex/config.toml` | Codex の plugin と、その hook の承認（[Codex の plugin を入れる](#codex-の-plugin-を入れるcodex-を使う人)をしたときだけ） |
 | `$CLAUDE_CONFIG_DIR/CLAUDE.md`（既定 `~/.claude/CLAUDE.md`） | Claude の利用者単位の ORRERY 指示（marker 内の block） |
+| `~/.gemini/config/mcp_config.json`・`~/.gemini/config/AGENTS.md`・`~/.gemini/config/skills/` | Antigravity 用の `orrery-mail` MCP 登録、利用者単位の ORRERY 指示（marker 内の block）、`delegate`・`log` skill へのリンク |
 | Mac: `~/Library/LaunchAgents`／Ubuntu: `~/.config/systemd/user` | Telemetry・Mail・Mail watcher を裏で動かす登録（cockpit はここに登録せず、専用の tmux server `tmux -L orrery-cockpit` で動きます） |
 
 既定の保存先では Claude と Codex の利用者設定を各 OS の home に置きます。WSL2 では Ubuntu の側です。設定の保存先を変更している場合は、承認前に表示される path を確認します。ORRERY はシェルの dotfile を変更しません。画面と Mail は既定で `127.0.0.1` で待ち受けます。[指示の移行](instruction-migration.md)
@@ -263,7 +266,7 @@ codex --version
 codex login
 ```
 
-聞かれたら ChatGPT のアカウントでログインします（ブラウザが開かなければ、表示に従います）。**確かめ**: 画面の案内どおりにログインを終えると、その旨の表示が出ます（文面は Codex の版で変わります）。
+聞かれたら ChatGPT のアカウントでログインします（ブラウザーが開かなければ、表示に従います）。**確かめ**: 画面の案内どおりにログインを終えると、その旨の表示が出ます（文面は Codex の版で変わります）。
 
 **Claude Code**（Claude の有料 plan がある人）
 
@@ -291,7 +294,7 @@ Claude Code/Codexを選んだ人は、ここまででcockpitの`+ NEW AGENT`か�
 
 ### Windows 11
 
-ORRERY は Windows の中の Ubuntu（WSL2）で動き、画面は Windows のブラウザに出ます。Obsidian は Windows 側です。
+ORRERY は Windows の中の Ubuntu（WSL2）で動き、画面は Windows のブラウザーに出ます。Obsidian は Windows 側です。
 
 **1. WSL2 の Ubuntu**
 
@@ -359,7 +362,7 @@ codex --version
 codex login
 ```
 
-聞かれたら ChatGPT のアカウントでログインします（ブラウザが開かなければ、表示された URL を Windows のブラウザに貼ります）。**確かめ**: 画面の案内どおりにログインを終えると、その旨の表示が出ます（文面は Codex の版で変わります）。
+聞かれたら ChatGPT のアカウントでログインします（ブラウザーが開かなければ、表示された URL を Windows のブラウザーに貼ります）。**確かめ**: 画面の案内どおりにログインを終えると、その旨の表示が出ます（文面は Codex の版で変わります）。
 
 **Claude Code**（Claude の有料 plan がある人）
 
@@ -381,7 +384,7 @@ source ~/.bashrc
 claude
 ```
 
-ログインし（ブラウザが開かなければ、表示された URL を Windows のブラウザに貼ります）、最初の質問にすべて答えて、入力欄が出たら `/exit` と打ちます。
+ログインし（ブラウザーが開かなければ、表示された URL を Windows のブラウザーに貼ります）、最初の質問にすべて答えて、入力欄が出たら `/exit` と打ちます。
 
 Claude Code/Codexを選んだ人は、ここまででcockpitの`+ NEW AGENT`からそのagentを起動できます。続いて Obsidian と使う人は、「Obsidian と一緒に使う」へ進んでください。Codex Desktop（Codex App）も ORRERY と連携させる場合は、そのあと（Obsidian を使わない人は今）「[Codex の plugin を入れる](#codex-の-plugin-を入れるcodex-を使う人)」も行います（Codex CLI だけを使う場合は不要です）。
 
@@ -458,7 +461,7 @@ cockpit は orrery-telemetry の最新の release に合わせて作っていま
 次の 4 つがそろっていれば準備完了です。
 
 - `~/.agentstack/bin/agentstack-doctor` が問題を報告しない
-- ブラウザで `http://127.0.0.1:8770/` を開くと orrery-telemetry の dashboard が表示される
+- ブラウザーで `http://127.0.0.1:8770/` を開くと orrery-telemetry の dashboard が表示される
 - `curl -s http://127.0.0.1:8770/api/version` に `"api": 2` 以上がある。1 は、この仕組みより前のすべての版（`version` が [最新の release](https://github.com/gyroid-eth/orrery-telemetry/releases/latest) と同じならなおよい）
 - **選んだ接続先の準備**: Claude Code/Codexを使う場合は、以下のCLI初回設定を終えていること。OpenCode Go・DeepSeek/Localを使う場合は、[API初期設定ガイド](native-setup.md)に沿ってdsh/Hermes・キーの保存・接続設定を準備し、実起動を確認します。
 
@@ -511,9 +514,11 @@ script は 1 回で次を行います。
 ==============================================================
 ```
 
-#### 3. ブラウザで開く
+<a id="3-ブラウザで開く"></a>
 
-表示された `http://127.0.0.1:8791/cockpit.html` をブラウザで開きます。
+#### 3. ブラウザーで開く
+
+表示された `http://127.0.0.1:8791/cockpit.html` をブラウザーで開きます。
 
 - Mac: Safari や Chrome で開きます
 - Windows: **Windows 側の** Edge や Chrome、または [Windows デスクトップアプリ](#windows-デスクトップアプリ)で開きます。WSL2 の `127.0.0.1` は Windows 側に転送されます
@@ -587,11 +592,11 @@ script は前提をまとめて確かめ、足りないものを `NG` の行で�
 ### Windows デスクトップアプリ
 
 1. **先に WSL2 の Ubuntu に ORRERY を入れます。** [共通インストールの手順](#1-行で入れる更新する)
-2. Windows x64 用のインストーラーをダウンロードします。[ORRERY_0.1.0_x64-setup.exe](https://github.com/gyroid-eth/orrery-telemetry/releases/latest/download/ORRERY_0.1.0_x64-setup.exe) · [最新リリースの Assets](https://github.com/gyroid-eth/orrery-telemetry/releases/latest)
+2. Windows x64 用のインストーラーをダウンロードします。[ORRERY_x64-setup.exe](https://github.com/gyroid-eth/orrery/releases/latest/download/ORRERY_x64-setup.exe) · [最新リリースの Assets](https://github.com/gyroid-eth/orrery/releases/latest)
 3. ダウンロード先のフォルダーを PowerShell で開き、次のコマンドで表示される `Hash` が、同じリリースに掲載された SHA-256 と一致することを確かめます。
 
    ```powershell
-   Get-FileHash -Algorithm SHA256 -LiteralPath .\ORRERY_0.1.0_x64-setup.exe
+   Get-FileHash -Algorithm SHA256 -LiteralPath .\ORRERY_x64-setup.exe
    ```
 
 4. 一致したらインストーラーを実行します。インストール先は現在の Windows ユーザーです。未署名のため、初回に **Windows によって PC が保護されました** と表示された場合は、**詳細情報** → **実行** を選びます。組織のポリシーによっては、実行できない場合があります。[Microsoft の SmartScreen の説明](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation)
@@ -631,7 +636,7 @@ cockpit を更新するときは、WSL2 側で共通の更新手順を実行し�
 
 | 環境・機能 | 提供経路と確認状況 |
 | --- | --- |
-| macOSのcockpit | `ORRERY.app`またはブラウザ。主な利用対象 |
+| macOSのcockpit | `ORRERY.app`またはブラウザー。主な利用対象 |
 | Ubuntu WSL2の共通導入 | Telemetryのinstall・Mail・dashboard・既存CLI起動の確認済み経路。cockpit固有の全操作を確認した意味ではない |
 | WSL2 の cockpit | Windows x64 デスクトップアプリまたは Windows のブラウザー。Windows Terminal やクリップボードなど WSL 固有の操作は確認を継続 |
 | WSL2のDeepSeek/Localと鍵束 | 実装された経路があり、準備手順を案内。新規鍵束準備を含む全組合せの通し確認は未完了 |
@@ -659,7 +664,7 @@ desktop app の開発・build 時:
 
 - [ORRERY Telemetry](https://github.com/gyroid-eth/orrery-telemetry)
 - ORRERY Mail SQLite
-- 操作するagentのtmuxセッション（Claude Code / Codex CLI / dsh / Hermes）
+- 操作するagentのtmuxセッション（Claude Code / Codex CLI / dsh / Hermes / Gemini〔Antigravity〕）
 
 Node / Rust の version は repository で pin されていません。組織の標準 toolchain を使い、`npm ci` と Cargo build が通る組み合わせを固定してください。
 
@@ -684,10 +689,11 @@ bridge/.venv/bin/python -m pip install -r bridge/requirements.txt
 
 | package | version range | 用途 |
 | --- | --- | --- |
-| `aiohttp` | `>=3.9,<4` | static / telemetry HTTP と WebSocket |
+| `aiohttp` | `>=3.9,<4,!=3.14.2,!=3.14.3` | static / telemetry HTTP と WebSocket |
 | `websockets` | `>=12,<16` | tmux control bridge |
 | `Pillow` | `>=10,<12` | portrait helper |
 | `pyte` | `>=0.8.2,<1` | terminal recorder / screen state |
+| `zstandard` | `==0.25.0` | 圧縮トランスクリプトの読み取り |
 
 ## ORRERY Telemetry と接続する
 
@@ -874,7 +880,7 @@ curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/ge
 **Obsidian の vault を agent に扱わせたいとき**は、`--project-key` に vault の path を渡します（例: `--project-key ~/Documents/MyVault`）。利用者単位の指示は [指示の移行](instruction-migration.md) を参照してください。**WSL2 では、作業 folder は Ubuntu の home の中に置きます。** Windows 側の folder（`/mnt/c/…`）を `--project-key` に渡すと、1 行の installer は何も変えずに止まります。Windows 側の vault は作業 folder にせず、作業 folder を Ubuntu の home に置いたまま、agent に `/mnt/c/…` の path を渡して扱わせます（[研究セット](research-set.md)がこの形です）。
 
 - 旧版の作業フォルダーに指示の block があれば、[指示の移行](instruction-migration.md#legacy-blocks)で確認します。
-- Mail は project 単位です。変える前に起動していた agent は Telemetry に出続けますが、古い project のままで、新しい agent と Mail が通じません。EXIT して起動し直してください。
+- 新規導入の **instance scope** では 1 台共通の Mail 名簿を使います。既存の project scope の環境では Mail が project 単位のため、作業 folder を変える前に起動していた agent は EXIT して起動し直してください。
 - `+ NEW AGENT` の folder の候補は、既定では作業 folder と `~` です。変えるには `cd ~/orrery-telemetry && ./scripts/install.sh --spawn-dirs "$HOME/a:$HOME/b"`（project key は引き継がれます。指定した folder だけになるので、作業 folder も入れます）。
 - ORRERY の管理下で agent を起動するには、`+ NEW AGENT`、`~/.agentstack/bin/agent-start <作業 folder>`、または Codex 用の `agent-start-codex` を使います。
 

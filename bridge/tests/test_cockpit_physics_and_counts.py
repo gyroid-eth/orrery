@@ -15,6 +15,7 @@ import urllib.request
 from pathlib import Path
 
 import pytest
+from tools.browser_startup import chrome_command  # noqa: E402
 
 BRIDGE = Path(__file__).resolve().parents[1]
 if str(BRIDGE) not in sys.path:
@@ -181,6 +182,7 @@ def test_orrery_view_forwards_netparams_and_wakes_simulation_on_change():
 
         const docListeners = new Map();
         const document = {{
+          documentElement: new FakeEl('html'),
           hidden: false, activeElement: null, head: new FakeEl('head'), body: new FakeEl('body'),
           getElementById: id => byId.get(id) || null,
           createElement: tag => {{
@@ -620,16 +622,7 @@ def test_cockpit_settings_physics_sliders_and_shared_crew_counts(tmp_path, monke
     cdp_port = _free_port()
     user_dir = tempfile.mkdtemp(prefix="orrery-physics-counts-")
     proc = subprocess.Popen(
-        [
-            CHROMIUM,
-            "--headless=new",
-            "--disable-gpu",
-            "--no-sandbox",
-            f"--remote-debugging-port={cdp_port}",
-            f"--user-data-dir={user_dir}",
-            "--window-size=1280,820",
-            "about:blank",
-        ],
+        chrome_command(CHROMIUM, user_dir, cdp_port, window_size="1280,820"),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
@@ -726,7 +719,7 @@ def test_cockpit_settings_physics_sliders_and_shared_crew_counts(tmp_path, monke
 
               const stepsBeforeSlider = window.__coreCalls.stepParams.length;
               const mgapInput = document.getElementById('telemetryParam_MGAP');
-              mgapInput.value = '140';
+              mgapInput.value = '160';
               mgapInput.dispatchEvent(new Event('input', { bubbles: true }));
               await new Promise(r => setTimeout(r, 150));
 
@@ -762,11 +755,11 @@ def test_cockpit_settings_physics_sliders_and_shared_crew_counts(tmp_path, monke
         assert settings_res["keys"] == ["L", "KR", "GR", "KS", "MGAP", "MREPEL", "MCOHESION", "XLEN", "XSPRING"]
         assert settings_res["lLabelAfterCore"] == "Link length (core)"
         assert settings_res["visibleMulti"] == ["MGAP", "MREPEL", "MCOHESION", "XLEN", "XSPRING"]
-        assert settings_res["storedAfterInput"]["MGAP"] == 140
+        assert settings_res["storedAfterInput"]["MGAP"] == 160
         assert settings_res["stepAdvanced"] is True
-        assert settings_res["lastStepMgap"] == 140
+        assert settings_res["lastStepMgap"] == 160
         assert settings_res["storedAfterReset"] is None
-        assert settings_res["mgapAfterReset"] == "0"
+        assert settings_res["mgapAfterReset"] == "140"
         assert settings_res["agentdashIntact"] == {"L": 55, "MGAP": 77}
         assert settings_res["mobileIntact"] == {"L": 66, "MGAP": 88}
         assert settings_res["summarizeCalls"] >= 1
@@ -1001,16 +994,7 @@ def test_cockpit_focus_and_hierarchy_startup_counts_without_settings(tmp_path, m
     cdp_port = _free_port()
     user_dir = tempfile.mkdtemp(prefix="orrery-startup-counts-")
     proc = subprocess.Popen(
-        [
-            CHROMIUM,
-            "--headless=new",
-            "--disable-gpu",
-            "--no-sandbox",
-            f"--remote-debugging-port={cdp_port}",
-            f"--user-data-dir={user_dir}",
-            "--window-size=1280,820",
-            "about:blank",
-        ],
+        chrome_command(CHROMIUM, user_dir, cdp_port, window_size="1280,820"),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
@@ -1117,3 +1101,49 @@ def test_cockpit_focus_and_hierarchy_startup_counts_without_settings(tmp_path, m
         loop_holder["loop"].call_soon_threadsafe(loop_holder["loop"].stop)
         t.join(timeout=5)
         shutil.rmtree(user_dir, ignore_errors=True)
+
+
+from test_conversation_review_regressions import cockpit  # noqa: E402
+
+
+def test_cockpit_physics_sync_keeps_focused_edit_until_reopen_or_force(cockpit):
+    js, wait, _, _, _ = cockpit
+    js("""telemetryPhysicsParameters=()=>[
+        {key:'L',label:'Spacing',min:20,max:100,step:1,default:55},
+      ];
+      OC.setMiniView('telemetry');
+      localStorage.setItem('oc-telemetry-netparams',JSON.stringify({L:55}));
+      OrreryRail.openMiniAppearance(document.getElementById('gooAnchor'));""")
+    wait("OrreryRail.miniAppearanceOpen() && Boolean(document.getElementById('telemetryParam_L'))")
+    focused = js("""(() => {
+      const input=document.getElementById('telemetryParam_L');
+      input.focus();
+      localStorage.setItem('oc-telemetry-netparams',JSON.stringify({L:75}));
+      OrreryRail.syncTelemetryPhysics();
+      return [input.value,input.closest('.telemetry-physics-param').querySelector('output').textContent,
+              document.activeElement===input];
+    })()""")
+    assert focused == ["55", "55", True]
+
+    js("""OrreryRail.closeMiniAppearance();
+      document.getElementById('gooAnchor').focus();""")
+    wait("!OrreryRail.miniAppearanceOpen()")
+    reopened = js("""(() => {
+      OrreryRail.openMiniAppearance(document.getElementById('gooAnchor'));
+      const input=document.getElementById('telemetryParam_L');
+      return [input.value,input.closest('.telemetry-physics-param').querySelector('output').textContent];
+    })()""")
+    assert reopened == ["75", "75"]
+
+    forced = js("""(() => {
+      const input=document.getElementById('telemetryParam_L');
+      const output=input.closest('.telemetry-physics-param').querySelector('output');
+      localStorage.setItem('oc-telemetry-netparams',JSON.stringify({L:55}));
+      OrreryRail.syncTelemetryPhysics({forceValues:true});
+      input.focus();
+      const before=[input.value,output.textContent];
+      localStorage.setItem('oc-telemetry-netparams',JSON.stringify({L:75}));
+      OrreryRail.syncTelemetryPhysics({forceValues:true});
+      return [before,[input.value,output.textContent],document.activeElement===input];
+    })()""")
+    assert forced == [["55", "55"], ["75", "75"], True]

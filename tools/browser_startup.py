@@ -14,6 +14,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 
 DEFAULT_TIMEOUT = 20
@@ -103,6 +104,38 @@ def chrome_command(chrome, profile, port, *, window_size="1400,900", platform=No
     if (platform or sys.platform).startswith("linux"):
         command.append("--disable-dev-shm-usage")
     return [*command, *extra_flags, "about:blank"]
+
+
+# --dump-dom and other one-shot launches do not fit chrome_command (which is
+# for CDP); they build their argv here. chrome_command and this helper both
+# carry KEYCHAIN_FREE_FLAGS (kame447/orrery#69).
+KEYCHAIN_FREE_FLAGS = ("--use-mock-keychain", "--password-store=basic")
+_OWNED_FLAGS = ("--use-mock-keychain", "--password-store", "--user-data-dir")
+
+
+def _temporary_roots():
+    home = Path.home().resolve()
+    roots = {Path(tempfile.gettempdir()), Path("/tmp")}
+    for name in ("TMPDIR", "RUNNER_TEMP"):
+        if os.environ.get(name):
+            roots.add(Path(os.environ[name]))
+    # "/" or $HOME (or an ancestor of it) is never a temporary root.
+    return {r.resolve() for r in roots if r.resolve() != Path(r.resolve().anchor) and r.resolve() not in (home, *home.parents)}
+
+
+def throwaway_chrome_argv(chrome, profile, *args):
+    """argv for a one-shot throwaway browser: both keychain-free flags plus a
+    --user-data-dir that must be strictly inside a temporary directory."""
+    profile = Path(profile)
+    if not profile.is_absolute():
+        raise ValueError("browser profile must be an absolute temporary directory")
+    resolved = profile.resolve()
+    if not any(root in resolved.parents for root in _temporary_roots()):
+        raise ValueError(f"browser profile {resolved} is not under a temporary directory")
+    for arg in map(str, args):
+        if arg.startswith(_OWNED_FLAGS):
+            raise ValueError(f"throwaway_chrome_argv sets {arg.split('=')[0]} itself")
+    return [str(chrome), *KEYCHAIN_FREE_FLAGS, f"--user-data-dir={profile}", *map(str, args)]
 
 
 def startup_timeout():

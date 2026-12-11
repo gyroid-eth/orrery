@@ -6,6 +6,8 @@ When a new server appears on the default socket, cockpit stops the old control c
 
 This protects legacy consumers. Global dedicated terminals, WebSocket references, and pane windows belong to a later change. It does not enable new global launches. Pure legacy operations and the existing split/close restriction on auxiliary sessions remain.
 
+## Behavior by placement
+
 | Placement | Target operation |
 |---|---|
 | Working shared helper | Refuse global panes using existing context/live snapshots; continue normal legacy panes |
@@ -29,6 +31,8 @@ Directly starting an older consumer inside a dedicated pane with its inherited `
 | Closed detection: has-session / list-sessions / show-options | All three use the same explicit `-S` and environment without TMUX/TMUX_PANE; retain True/False/unknown semantics |
 | Ghostty / WT attach | Complete admitted argv/env; same Linux socket and existing distro resolution |
 | Auxiliary control-bridge session creation | Establish placement before creation; never adopt or rename another session |
+
+## Fixtures
 
 Tests deploy the actual shared helper from a pinned Telemetry commit's installer declaration. Set `ORRERY_TEST_TELEMETRY_ROOT` to that checkout. Fixtures use private HOME, short temporary directories and dedicated servers, without live/default tmux, real provider state or the real Mail DB. Schema/consumer cases use fixture process-start values; real OS proof is distinguished in the shared contract's outside tests.
 

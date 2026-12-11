@@ -32,20 +32,19 @@ agy models
 [**NEW AGENT**](#dashboard-new-agent) では、Mail MCP を起動専用の設定に、worktree を
 使う委任起動では作業用 worktree に用意します。
 
-**`agent-start-gemini` で立てる親なし agent から Mail を送る場合**は、
-`scripts/install-gemini-provider.sh --dry-run --configure-mcp` で追加先を確認します。
-`~/.gemini/config/mcp_config.json` に `orrery-mail` を設定する変更を利用者に示し、
-了承後に Telemetry の checkout で次を実行します。
-
-```sh
-scripts/install-gemini-provider.sh --configure-mcp
-```
+**`agent-start-gemini` で立てる親なし agent から Mail を送る場合**は、通常の Tier 1 `scripts/install.sh` が同意のうえで `agentstack-gemini-setup` を実行し、`~/.gemini/config/mcp_config.json` の `orrery-mail`・利用者 hook・`~/.gemini/config/AGENTS.md` の共通管理ブロックを自動で設定します（別の設定コマンドは不要です。Claude と Gemini の双方が未設定のときは 1 回の承認で両方に適用され、既存の他サーバーやキーは保持します）。`~/.gemini/config/AGENTS.md` は子を含む全セッションが読むため、作業フォルダ側には重ねません。後から個別に入れ直す場合は `~/.agentstack/bin/agentstack-gemini-setup --mcp` を使えます。
 
 更新時も連携ファイルは共通 installer で更新します。導入に失敗した場合は、
 表示された原因を解消して `scripts/install.sh` を再実行します。
 通常のアンインストールは所有記録にある連携ファイルを削除し、Antigravity CLI と
-利用者の設定を保持します。手動で追加した Mail MCP を外す場合は、先に
-`~/.agentstack/bin/agentstack-gemini-setup --uninstall` を実行します。
+利用者の設定を保持します。管理下の Mail MCP 設定を外す場合は、先に
+`~/.agentstack/bin/agentstack-gemini-setup --uninstall` を実行します（この install が管理する項目だけを削除します）。
+
+### 同梱する skill
+
+`scripts/install.sh` は同梱の `delegate` と `log` を `~/.agentstack/skills` から `~/.gemini/config/skills/<name>` へ symlink します。Antigravity は `SKILL.md` の `name`・`description` を読み込んで slash command として提供します（一覧は `/skills` で確認できます）。
+
+配置先は `AGENTSTACK_GEMINI_SKILLS_DIR` で変更できます。Antigravity の標準探索先より外に置く場合は、[Antigravity の discovery manifest](https://antigravity.google/docs/customization-discovery?tab=cli) に登録します。個人の `skills.json` や `inherits` と名前が重なるときは同一個人スコープ内の優先順が未規定のため、`/skills` でパスを確認し、`include_only`／`exclude` または改名で整理して `/skills reload` を実行してください。installer は既存の同名ファイル・ディレクトリを保持し、uninstall は記録と同一性が確認できた symlink だけを削除します。
 
 <a id="gemini-consumer-terms"></a>
 ## Antigravity の規約と使い方
@@ -86,24 +85,21 @@ test -d "$quota_runtime" && touch "$quota_runtime/antigravity-quota.enabled"
 `orrery-mail` が接続済みであることを確認し、Mail にはその `send_message` を使います。
 プロジェクト専用の MCP 定義を使う場合も、接続の確認場所は `/mcp` です。
 名簿への登録は別の処理です。MCP が見つからない、または承認が必要なら利用者に伝えます。
-`agent-start-gemini` から直接起動する場合は、CLI の `/config` の実行モードと
-`toolPermission` が適用されます。
+`agent-start-gemini` は既定で `inherit`（`AGENTSTACK_GEMINI_STANDALONE_SANDBOX` 未設定）として起動し、利用者の `permissions`・`enableTerminalSandbox` と管理下の Mail 許可・`statusLine` を `--settings` で渡します（`settings.json` の他の項目は渡さず `--mode` も付けません）。`AGENTSTACK_GEMINI_STANDALONE_SANDBOX=on` では `--sandbox` のみを付け、`=off` のときだけ `--mode accept-edits` と `permissions.allow` への `command(*)` を追加します。`--dangerously-skip-permissions` は使わず、`AGENTSTACK_CHILD_SANDBOX` も参照しません。
 この対話起動は legacy runtime 用です。global runtime の
 `GEMINI_INTERACTIVE_RUNTIME_UNSUPPORTED` が出る場合は、対応する委任経路を使います。
 
 ### Reader
 
-管理された対話型 `agy` の作業は、デスクトップとスマホの Reader で追えます。Antigravity が記録した発言、ツール操作、結果を整理して表示します。対応する Cockpit と Telemetry API 48 が必要です。既存の `--configure-mcp` が `hooks.json` に `orrery-reader` グループを追加します。管理グループ以外の設定は保持します。設定後に起動したセッションは、最初の入力から作業を表示し、前の発言も確認できます。本文は Antigravity が記録した時点で表示し、compact の完了は **Context compacted** として表示します。同じ起動で異なる会話 UUID を検出したときは、次の管理された起動まで binding を保留します。
+管理された対話型 `agy` の作業は、デスクトップとスマホの Reader で追えます。Antigravity が記録した発言、ツール操作、結果を整理して表示します。対応する Cockpit と Telemetry API 48 が必要です。通常の `scripts/install.sh`（または `agentstack-gemini-setup`）が `hooks.json` に `orrery-reader` グループを追加します。管理グループ以外の設定は保持します。設定後に起動したセッションは、最初の入力から作業を表示し、前の発言も確認できます。本文は Antigravity が記録した時点で表示し、compact の完了は **Context compacted** として表示します。同じ起動で異なる会話 UUID を検出したときは、次の管理された起動まで binding を保留します。
 
 Defaults:
 
 - binary: `agy`
-- model: `gemini-3.8-flash-high`
-- effort: `high` (from `AGENTSTACK_GEMINI_EFFORT`)
+- model: `gemini-4-neon-high`（`AGENTSTACK_GEMINI_MODEL` で変更可）
+- effort: `high`（`AGENTSTACK_GEMINI_EFFORT`。共有既定は `low`・`medium`・`high` のみ）
 
-The CLI launchers (`agent-start-gemini`, `spawn_gemini_child.sh`, and a direct
-`spawn_gemini_preregistered.sh` run) keep this `high` fallback. The Dashboard
-does not use it; see [Dashboard NEW AGENT](#dashboard-new-agent).
+`AGENTSTACK_GEMINI_MODEL` と `AGENTSTACK_GEMINI_EFFORT` は `scripts/install.sh` が `env.sh` に保存し、通常の再インストールで引き継ぎます。共有既定の effort をクリアするには `AGENTSTACK_GEMINI_EFFORT=` を付けて再実行するか `--reset-settings` で一括初期化します。起動コマンドの明示指定が優先され、`spawn_gemini_preregistered.sh` は対応モデルへの明示 `xhigh` を引き続き受理します。CLI launcher（`agent-start-gemini`、`spawn_gemini_child.sh`、`spawn_gemini_preregistered.sh` の直接実行）はこの `high` フォールバックを維持します。Dashboard では使われません（[Dashboard NEW AGENT](#dashboard-new-agent)）。
 
 For binary-free validation:
 
@@ -163,28 +159,24 @@ API 53 では macOS の **Computer use** で Off／View／Control を選べま�
 - `agy`、`tmux`、選択された Python、adapter hook、Gemini provider の helper が必要です。
 - `AGENTSTACK_GEMINI_MODELS` を明示した場合、モデルはその許可リストに限定されます。
   未設定なら、`agy models` が返した有効な Gemini ID を表示します。有効な結果が得られないときは、
-  同梱の `gemini-3.8-flash-{high,medium,low}` を使います。モデルの取得時は起動前の検査と同じ方法で
+  同梱の `gemini-4-neon-{high,medium,low}` を使います。モデルの取得時は起動前の検査と同じ方法で
   `agy` を探すため、Dashboard の PATH に `~/.local/bin` がなくても標準の場所を使えます。
   この取得時に CLI がモデルサービスと通信する場合があります。ORRERY は CLI の認証情報を読みません。
-  `gemini-3.8-flash` しか表示されない場合は、`agy models` の結果、Dashboard を再起動したか、
+  `gemini-4-neon` しか表示されない場合は、`agy models` の結果、Dashboard を再起動したか、
   許可リストの設定を確認します。
   取得を待つ時間は5秒、出力は64 KiBまでです。成功は5分間キャッシュされ、失敗時は前回の
   成功結果を保ち、5秒後以降に再試行します。Claude と GPT の ID は除外します。
   許可リストに Claude／Codex と同じ ID を指定すると Antigravity のタブは無効になります。
-  リストにない正式な Gemini ID も起動時に指定でき、利用可否は CLI が確認します。
+  spawn と `dry_run` の前にもカタログを確認し、`AGENTSTACK_GEMINI_MODELS` 指定時またはカタログ発見成功時は一覧外のモデルを `model not allowed for provider gemini: <model>` で拒否します（カタログを読めない場合のみ正式な `gemini-*` ID を CLI へ渡します）。
 
-モデル欄には `gemini-3.8-flash` や `gemini-4-argon` など、モデルの系統ごとに1項目を表示します。
-自動で用意した候補に `gemini-3.8-flash-high` がある場合は、それが既定です。系統ごとに、現在の一覧にある
+モデル欄には `gemini-4-neon` や `gemini-4-argon` など、モデルの系統ごとに1項目を表示します。
+自動で用意した候補に `gemini-4-neon-high` がある場合は、それが既定です。系統ごとに、現在の一覧にある
 モデルで利用可能な Effort を選べます。
 
 登録前に、Dashboard は選んだ Effort を対応するモデル ID に解決します。たとえば
-`low` は `gemini-3.8-flash-low`、`medium` は `gemini-3.8-flash-medium`、`high` は
-`gemini-3.8-flash-high` になります。Mail の登録と起動ログには解決後のモデル ID を記録し、
-起動時は `agy --model` に同じ ID を渡し、`--effort` も明示します。許可リストを使う場合は、
-対応するモデル ID も含めてください。含まれていなければ登録前に拒否します。許可リストが
-未設定なら、一覧に出なかった正式な `gemini-*` ID も CLI が利用可否を確認します。
-Effort の接尾辞がないモデル ID はそのまま渡します。モデルの取得は候補を表示するために行い、
-起動時と `dry_run` では `agy models` を実行しません。
+`low` は `gemini-4-neon-low`、`medium` は `gemini-4-neon-medium`、`high` は
+`gemini-4-neon-high` になります。Mail の登録と起動ログには解決後のモデル ID を記録し、
+起動時は `agy --model` に同じ ID を渡し、`--effort` も明示します。許可リストまたは発見済みカタログに含まれないモデル ID は登録前に拒否します。Effort の接尾辞がないモデル ID はそのまま渡します。
 
 起動と隔離の規則は次のとおりです。
 
@@ -232,11 +224,9 @@ Dashboard から親なしで起動・再開する **Standalone** セッション
 リテラルな `export` 代入を参照します。
 
 常駐 Dashboard は macOS では launchd、Linux/WSL ではサービスの起動機構から
-起動するため、`~/.zshrc` や `~/.bashrc` を読み込みません。常駐 Dashboard に設定する
-場合は、インストール先の `env.sh` にリテラルな `export` 代入を追記してください。
-installer は `AGENTSTACK_GEMINI_STANDALONE_SANDBOX` を保存しません。`env.sh` に
-この変数を設定する場合は、`scripts/install.sh` の再実行でファイルが再生成されたあとに
-`export` の行を追記し直してください。
+起動するため、`~/.zshrc` や `~/.bashrc` を読み込みません。永続化する場合は
+`scripts/install.sh --gemini-standalone-sandbox on|off|inherit` を使います。
+優先順は「CLI オプション → 実行時の `AGENTSTACK_GEMINI_STANDALONE_SANDBOX` → 既存 `env.sh` → 既定 `inherit`」で、`AGENTSTACK_GEMINI_STANDALONE_SANDBOX=` で個別クリア、`--reset-settings` で一括初期化できます。保存値は `env.sh`・launchd／systemd・`install-state.json` に入り、再インストール・更新・`agentctl.sh restart` で引き継がれます。
 
 ## Dashboard controls
 
@@ -291,14 +281,11 @@ macOS の管理された対話セッションでは、起動時に選んだ画�
 `--settings` で `orrery-screen` の個々の道具をそのセッションだけ許可します。
 View は読み取り系、Control は読み取りと操作系を許可します。
 利用者の既存の Ask と Deny が優先され、グローバル設定は書き換えません。
-この対話型の起動では、Dashboard の親なし agent と委任した子に、管理された
-`orrery-mail` の道具も起動時にそのセッションだけ許可します。対象は `whois` を含む、
-Codex の子と同じ Mail proxy の道具です。グローバル設定や作業フォルダで同名の別定義の
-サーバーが有効な場合は、自動許可を追加しません。
+この対話型の起動では、管理された `orrery-mail` の道具も起動時にそのセッションだけ許可します。委任された子には Codex の子と同じ 11 個の Mail proxy ツール（`whois` を含む）を許可し、Dashboard の親なし agent には親なし運用向けの 23 個の Mail ツールを許可します。グローバル設定や作業フォルダで同名の別定義のサーバーが有効な場合は、自動許可を追加しません。
 親なしの Resume は初回の選択と前世代の relay の状態を照合し、低い方から新しい relay と
 CLI の自動許可を作ります。親ありの Resume は作業ツリーの MCP 設定をそのまま使います。
 無効化、ツールの制限、relay の接続先を引き継ぎ、画面ツールは既存の CLI の承認ルールに従います。
-親なしで選んだ作業フォルダに競合する画面・ブラウザ用 MCP が有効な場合は、
+親なしで選んだ作業フォルダに競合する画面・ブラウザー用 MCP が有効な場合は、
 競合の理由を返して起動を止めます。
 
 ## Credential boundary

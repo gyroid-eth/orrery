@@ -18,7 +18,7 @@ tmux list-sessions
 
 | Area | Common symptoms |
 | --- | --- |
-| **Startup, ports & connectivity** | [`ORRERY.app` stays on the offline page](#orreryapp-stays-on-the-offline-page) · [Backend does not start](#the-backend-does-not-start) · [`pyte` is not found](#pyte-is-not-found) · [Port `8791` is in use](#port-8791-is-in-use) · [Telemetry `:8770` is unreachable](#orrery-telemetry-8770-is-unreachable) |
+| **Startup, ports & connectivity** | [`ORRERY.app` stays on the offline page](#orreryapp-stays-on-the-offline-page) · [Backend does not start](#the-backend-does-not-start) · [Backend is still the old version after updating](#the-backend-is-still-the-old-version-after-updating) · [`pyte` is not found](#pyte-is-not-found) · [Port `8791` is in use](#port-8791-is-in-use) · [Telemetry `:8770` is unreachable](#orrery-telemetry-8770-is-unreachable) |
 | **Terminal, WebSocket & display** | [Roster visible, no terminal opens](#the-roster-is-visible-but-no-terminal-opens-at-all) · [Only one tile fails to open](#the-terminal-does-not-open-for-only-one-roster-tile) · [Wrap width changes](#the-terminal-wrap-width-changes) · [Terminal empty / xterm fails](#the-terminal-is-empty-or-xterm-does-not-load) · [WebSocket keeps disconnecting](#the-websocket-keeps-disconnecting) · [Split does not add tmux panes](#split-does-not-add-tmux-panes) |
 | **Input, history & external apps** | [Prompt is not sent](#the-prompt-is-not-sent) · [Ghostty does not open](#ghostty-does-not-open) · [History remains](#history-remains--does-not-disappear) |
 | **Permissions, browser & UI state** | [Computer use is grayed out](#computer-use-unavailable) · [My Browser cannot connect](#my-chrome-unavailable) · [Mail is not shown](#mail-is-not-shown) · [`?` / `!` not visible in NETWORK](#the----for-agents-that-need-you-are-not-visible-in-network) · [Animations missing](#cockpit-animations-are-missing) |
@@ -54,7 +54,7 @@ Check the dependencies again:
 
 ```bash
 bridge/.venv/bin/python -m pip install -r bridge/requirements.txt
-bridge/.venv/bin/python -c "import aiohttp, websockets, PIL, pyte"
+bridge/.venv/bin/python -c "import aiohttp, websockets, PIL, pyte, zstandard"
 ```
 
 The backend requires Python 3.11 or later. Check `bridge/.venv/bin/python --version`. If it reports an older version, [recreate the Python environment](install.md#repository-and-python-environment).
@@ -89,7 +89,7 @@ bridge/.venv/bin/python bridge/orrery_backend.py --port 8801
 open http://127.0.0.1:8801/cockpit.html
 ```
 
-The `ORRERY.app` URL is fixed to `:8791`, so it does not follow a changed port.
+The macOS `ORRERY.app` URL is fixed to `:8791`, so it does not follow a changed port. The Windows `ORRERY.app` accepts `ORRERY_WSL_PORT` (`1`–`65535`).
 
 ## ORRERY Telemetry `:8770` is unreachable
 
@@ -186,22 +186,54 @@ Updating ORRERY fixes these symptoms ([Update](install.md#5-update)).
 
 | Symptom | Cause | Current behavior |
 | --- | --- | --- |
-| After 30 seconds or more without touching the screen, the next action says `Terminal connection timed out` | A bug in aiohttp 3.14.2 and 3.14.3 | `bridge/requirements.txt` excludes these two versions. Updating reinstalls the Python environment (venv) |
+| After 30 seconds or more without touching the screen, the next action says `Terminal connection timed out` | A bug in aiohttp 3.14.2 and 3.14.3 | `bridge/requirements.txt` excludes these two versions. Updating refreshes packages in the existing venv |
 | When ORRERY is started from an agent terminal, no terminal opens or the list is empty | It inherited `TMUX` or `LC_ALL` from that terminal and looked at a tmux server that had exited | Startup removes these variables. The saved install location and tmux temp directory are still used |
-| After an update, a newly added Python package is not found | Older `scripts/update.sh` did not reinstall the venv | `scripts/update.sh` reinstalls the venv when `bridge/requirements.txt` has changed |
+| After an update, a newly added Python package is not found | Changes in `bridge/requirements.txt` have not been installed into the existing venv | `scripts/update.sh` refreshes packages in the existing venv when `bridge/requirements.txt` has changed |
+
+## The backend is still the old version after updating
+
+Switching a checkout to a newer version does not stop a backend that is already running, so it can keep serving the old version. While that machine runs the old backend, sending to its agents from another machine's cockpit is refused with:
+
+```text
+Not sent to <name>@<machine> (Remote relay on <machine> refused: the remote terminal could not accept input)
+```
+
+The refusal comes from the destination machine's backend, which is still running the old version.
+
+Check:
+
+1. On that machine, compare `commit` in `/telemetry/health` with HEAD in the checkout.
+
+```bash
+curl -s http://127.0.0.1:8791/telemetry/health
+git -C <repo> rev-parse HEAD
+```
+
+2. `backend_lifecycle.py status` compares the same two values and reports `stale` (old), `current` (match), or `unverified` (the root or runtime does not match, so it cannot tell).
+
+```bash
+bridge/.venv/bin/python bridge/backend_lifecycle.py status 8791 '{"runtime_mode":"legacy"}'
+```
+
+The `runtime` argument is the same JSON as `runtime` in `/telemetry/health`. In fresh mode it also carries `mail_instance_id` and others; pass it as is.
+
+Fix: the ORRERY.app cockpit checks the version every 15 seconds (every 60 seconds while its window is hidden). When the running backend is old, it waits for cockpit operations (send, exit, permission restart, and so on) to finish, stops the backend, and starts the new one. An automatic attempt is made once per version; after it reports `spent`, automatic retries stop. On failure the cockpit shows `Backend is out of date · <reason>` with a **Restart backend** button; press it to retry manually. A cockpit opened in a browser has neither this check nor the button, so quit and reopen ORRERY.app, or stop the old backend and start it again from the new checkout (see [The backend does not start](#the-backend-does-not-start)).
+
+The version check runs inside the ORRERY.app window, so it stops along with the window's timers while the screen is closed or the display is asleep, and it runs again once the screen is opened. On a machine you only use through another machine's cockpit, switching the checkout is not enough while its screen stays closed. Open that machine's screen once to let the check run, or start the backend again (see [The backend does not start](#the-backend-does-not-start)).
+
+Record: when an automatic update attempt finishes, one line is appended to `~/.local/state/orrery/backend-updates.jsonl` (`$XDG_STATE_HOME/orrery/` when `XDG_STATE_HOME` is set). `old_sha`, `target_sha`, and `new_sha` show the version change, and `error` gives the failure reason.
 
 ## The roster is visible but no terminal opens at all
 
 If the following symptoms appear together, check whether the backend can resolve the tmux executable, rather than looking at individual agents.
 
 - The roster and the ORRERY Mail rail display normally
-- The header shows `tmux · 0/0`
 - The center stays on `waiting for sessions…`
 - Starting the backend from a terminal works, but starting `ORRERY.app` from Finder reproduces the problem
 
 A GUI launch from Finder, launchd, or a Tauri sidecar does not read your shell settings and starts with a short `PATH` such as `/usr/bin:/bin:/usr/sbin:/sbin`. So a Homebrew tmux that a terminal finds may not be found by a GUI launch.
 
-The current backend looks for tmux in `PATH` first, then in known install locations, when it starts. If it cannot find one, it prints the `PATH` and the candidates it searched and aborts. To confirm the result for sure, start the backend in the foreground from the repository root. A detached sidecar started from Finder does not save stdout / stderr.
+The current backend looks for tmux in `PATH` first, then in known install locations, when it starts. If it cannot find one, it prints the `PATH` and the candidates it searched and aborts. A detached sidecar started from Finder appends stdout and stderr to `~/Library/Logs/ORRERY/backend.log`. To inspect it directly, start the backend in the foreground from the repository root.
 
 ```bash
 bridge/.venv/bin/python bridge/orrery_backend.py
@@ -308,7 +340,7 @@ The reason code (`input-not-found`, for example) is kept in the cockpit backend 
 | ORRERY.app on Windows 11 + WSL2 | inside WSL2: `~/.local/state/orrery/windows-cockpit-8791.log` (`$XDG_STATE_HOME/orrery/` when that is set; 8791 is the port in use) |
 | `scripts/start-cockpit.sh` in a terminal | that terminal's own output |
 
-Look for lines starting with `[orrery action]`. A failed send looks like `{"operation": "submit-prompt", ..., "reason": "input-not-found"}`. If `Delivery unconfirmed for` appears, the text stays in the composer with `Not confirmed` beside it (hover it for the sentence). Check the terminal, then use the arrow button (send again) or the × button (dismiss). Sending the identical text again by reflex is blocked, and a late acknowledgement from the terminal clears the composer automatically.
+Look for lines starting with `[orrery action]`. A failed send looks like `{"operation": "submit-prompt", ..., "reason": "input-not-found"}`. When an `unknown` result has the reason `pane-changed`, `terminal-unavailable`, or `terminal-timed-out`, it ends in `:enter-not-sent` (no Enter was sent) or `:enter-attempted` (Enter went out and the result is unknown). `draft-unconfirmed:scrolled-draft` means a draft that scrolled inside the Antigravity editor could not be confirmed, so no Enter was sent. If `Delivery unconfirmed for` appears, the text stays in the composer with `Not confirmed` beside it (hover it for the sentence). Check the terminal, then use the arrow button (send again) or the × button (dismiss). Sending the identical text again by reflex is blocked, and a late acknowledgement from the terminal clears the composer automatically.
 
 - The active pane is the right one
 - You are not in the middle of IME composition

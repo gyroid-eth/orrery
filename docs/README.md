@@ -27,6 +27,7 @@
 | やりたいこと | ガイド |
 | --- | --- |
 | 新しい agent を起動して仕事を頼む | [agent を起動して依頼する](start-an-agent.md) · [agent を起動・再開する](launchers.md) |
+| agent に画面操作と専用ブラウザー（ego lite）を使えるようにする | [Cua Driver と ego lite を入れる](screen-and-browser-setup.md) |
 | 複数 agent に同時送信する（`@`・To/Cc・Bcc）・状態を見て一括終了する | [agent の状態を見てまとめて選ぶ](manage-agents.md) |
 | 作業中の agent に返事を待たず軌道修正を送る（Steer） | [作業中の割込指示（Steer）](steer.md) |
 | 子 agent に仕事を委任してチームで動かす | [agent に仕事を分ける](delegation.md) |
@@ -35,7 +36,7 @@
 | 届いた ORRERY Mail を開いてやり取りを追う | [届いた ORRERY Mail を読む](read-mail.md) |
 | Mini Graph で権限や Effort を切り替え、会話を保って再起動する | [Mini Graph で agent の詳細と再起動を見る](inspect-mini-graph.md) · [Effort を途中で変える](usage.md#effort-を途中で変える) |
 | 利用枠（5h / 7d）の残りとリセット時刻を見る | [利用枠の残りとリセット時刻を見る](check-usage.md) |
-| Telemetry の画面で状態・履歴・親子関係を調べる | [Telemetry で状態と履歴を見る](view-telemetry.md) · [agent の親子関係をたどる](trace-agent-family.md) · [Telemetry の画面で状態と履歴を調べる](dashboard.md) |
+| Telemetry の画面で状態・履歴・親子関係を調べる | [agent の親子関係をたどる](trace-agent-family.md) · [Telemetry の画面で状態と履歴を調べる](dashboard.md) |
 | 配色や文字サイズなど Cockpit の見た目を整える | [cockpit の見た目を調整する](adjust-cockpit.md) |
 | 画面全体の構成と詳しい操作リファレンスを見る | [Cockpit の画面一覧](cockpit-map.md) · [使い方](usage.md) · [Full tour](FULL_TOUR.md) |
 
@@ -62,7 +63,7 @@
 | --- | --- | --- |
 | **更新・設定** | [更新する](install.md#5-更新する) · [設定と保存されるデータ](configuration.md) | 既存設定を引き継いだ更新、環境変数、保存先とプライバシー |
 | **Telemetry 設定・管理** | [Telemetry の設定](telemetry-configuration.md) · [Telemetry 単体を導入・更新・削除する](telemetry-install.md) · [ORRERY Mail の更新と復旧](agentstack-mail-update.md) · [ORRERY の指示を移行する](instruction-migration.md) | Telemetry 側の設定・保守・Mail 復旧・指示ブロック移行 |
-| **Windows・WSL2** | [WSL2 導入（推奨）](install.md#はじめて入れる人へブラウザで使うmac--windows-wsl2) · [WSL の鍵束に API キーを保存する](wsl-keyring.md) · [Windows UI の違い](usage.md#windowswsl2での違い) · [native Windows の開発用起動を試す](windows-local.md) | 標準の Ubuntu on WSL2 運用、Secret Service 鍵管理、ショートカット・画像の違い（`windows-local.md` は開発者向け実験ヘルパー。一般の Windows 利用者は WSL2 またはコミュニティ版 [orrery-windows](https://github.com/KMYsqHRK/orrery-windows) を参照） |
+| **Windows・WSL2** | [WSL2 導入（推奨）](install.md#はじめて入れる人へブラウザーで使うmac--windows-wsl2) · [WSL の鍵束に API キーを保存する](wsl-keyring.md) · [Windows UI の違い](usage.md#windowswsl2での違い) · [native Windows の開発用起動を試す](windows-local.md) | 標準の Ubuntu on WSL2 運用、Secret Service 鍵管理、ショートカット・画像の違い（`windows-local.md` は開発者向け実験ヘルパー。一般の Windows 利用者は WSL2 またはコミュニティ版 [orrery-windows](https://github.com/KMYsqHRK/orrery-windows) を参照） |
 | **困ったとき** | [トラブルシューティング](troubleshooting.md) · [Telemetry のトラブルを調べる](telemetry-troubleshooting.md) | 起動・接続・port・tmux・CDN・Mail まわりの切り分け |
 
 ---

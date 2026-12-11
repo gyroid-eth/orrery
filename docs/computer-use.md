@@ -9,7 +9,7 @@ NEW AGENT で画面操作を選びます。起動後は agent の詳細から利
 <a id="new-agent"></a>
 ## NEW AGENT で選ぶ
 
-macOS の dashboard の NEW AGENT では、Claude Code、Codex CLI、dsh、Hermes、Antigravity CLI で **Computer use** を選べます。同じ3段を Telemetry のスマホ画面と、Telemetry API 53 以降に接続した cockpit でも使えます。
+macOS および legacy モードの WSL2 の dashboard の NEW AGENT では、Claude Code、Codex CLI、dsh、Hermes、Antigravity CLI で **Computer use** を選べます。同じ3段を Telemetry のスマホ画面と cockpit でも使えます。
 
 | 選択 | ORRERY から渡す画面操作 |
 | --- | --- |
@@ -17,7 +17,7 @@ macOS の dashboard の NEW AGENT では、Claude Code、Codex CLI、dsh、Herme
 | View | アプリ・窓の一覧と画面状態の読み取り |
 | Control | View に加え、クリック・入力などの操作 |
 
-cockpit とスマホの NEW AGENT では、**Browser** から、利用できる Off・Temporary Chrome・My Browser・ego lite を別に選びます。Temporary Chrome は一時プロファイル、My Browser は **Settings → Browser** で選んだ普段のブラウザー（Chrome・Brave・Edge）を使います。ego lite は、ログインしない公開用 profile か、ログイン用 profile を選んで使います。profile は **Settings → Browser** の **ego lite profiles** で登録します。ego lite は、macOS では ego lite の CLI を入れます。WSL2 では Windows 側に ego lite を入れ、WSL interop を有効にします（[WSL2 の子で ego lite を使う](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/launchers.md#wsl2-の子で-ego-lite-を使う)）。使えないときは NEW AGENT に理由が 1 行出ます。ブラウザー側で接続許可を求められたら、人がブラウザー上で応答します。[ブラウザの準備と許可](delegation.md#ブラウザと-computer-use-何が届くか人がやること)
+cockpit とスマホの NEW AGENT では、**Browser** から、利用できる Off・Temporary Chrome・My Browser・ego lite を別に選びます。Temporary Chrome は一時プロファイル、My Browser は **Settings → Browser** で選んだ普段のブラウザー（Chrome・Brave・Edge）を使います。ego lite は、ログインしない公開用 profile か、ログイン用 profile を選んで使います。profile は **Settings → Browser** の **ego lite profiles** で登録します。ego lite は、macOS では ego lite の CLI を入れます。WSL2 では Windows 側に ego lite を入れ、WSL interop を有効にします（[WSL2 の子で ego lite を使う](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/launchers.md#wsl2-の子で-ego-lite-を使う)）。使えないときは NEW AGENT に理由が 1 行出ます。ブラウザー側で接続許可を求められたら、人がブラウザー上で応答します。[ブラウザーの準備と許可](delegation.md#ブラウザーと-computer-use-何が届くか人がやること)
 
 macOS では親の欄を空にして Antigravity を起動できます。この起動でも Computer use と、対応画面での Browser を選べます。Git が必要なのは Isolation を選ぶ場合です。Antigravity の画面の道具は、選択した段に応じて、そのセッションだけ個別に許可されます。既存の Ask・Deny が優先されます。有効なグローバル Chrome MCP があると Browser の選択肢は表示されません。[Antigravity の導入と起動](antigravity.md#dashboard-new-agent)
 
@@ -40,7 +40,7 @@ Claude を会話だけで再開するときも、`/api/jump` に同じ `tools` �
 
 1. [配布元の Cua Driver 0.55.0](https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.55.0) から対象 OS の artifact を選び、配布元の SHA256 と署名を照合します。
 2. OS に応じてユーザーの対話セッションを準備します。
-3. Dashboard の install root に、既存の `agentstack-http-operator configure` で operator capability を用意します。すでに作成済みならその値を使います。 [operator の設定](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/global-delivery-client.md#operator-ui-access)
+3. Operator capability は install が作ります。install の最後に作れなかったと表示されたときだけ、`agentstack-http-operator configure` を手で実行します。すでに作成済みならその値を使います。 [operator の設定](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/global-delivery-client.md#operator-ui-access)
 4. Relay を実行する Python で `python -I -m agentstack_mail.screen_mcp --help` が通ることを確認します。必要なら `AGENTSTACK_SCREEN_PYTHON` に対象の Python の絶対パスを指定します。dashboard から起動・resume する場合は dashboard の実行環境に設定を渡します。
 
 | OS | 上流の起動と前提 |
@@ -51,7 +51,7 @@ Claude を会話だけで再開するときも、`/api/jump` に同じ `tools` �
 
 PATH で見つからない場合は `AGENTSTACK_CUA_DRIVER` に実行ファイルの絶対パスを指定します。WSL では `/mnt/c/…/cua-driver.exe` のような WSL 側の絶対パスです。公開される定義は 0.55.0 の確認済みの定義に固定しています。実行時の版・入力・出力 schema のいずれかが違えば、呼び出しを拒否します。更新時は固定した定義と実際の `tools/list` を照合します。
 
-Cua Driver の MCP 定義が `~/.claude.json` の user scope か子の project に無いときは、View と Control を選べません。理由を画面に出し、定義を足す場所か `docs/computer-use.md` を示します。Off は定義が無くても、いまの権限のまま Restart できます。
+非 macOS・非 relay の Claude 子で Cua Driver の MCP 定義が `~/.claude.json` の user scope か子の project に無いときは、View と Control を選べません。理由を画面に出し、定義を足す場所か `docs/computer-use.md` を示します。Off は定義が無くても、いまの権限のまま Restart できます。
 
 WSL の中継は普通の stdio パイプを使います。動作には起動経路の WSL interop と、Windows ユーザーの対話ログオンが必要です。interop と distro の寿命は WSL の設定に従います。ログイン中の Windows Terminal、昇格なし、Limited から先に確認します。
 
@@ -88,7 +88,7 @@ cockpit の agent の詳細やスマホの Reader に Computer use と Browser u
 
 ORRERY の agent の詳細と、権限を変えるときの確認画面では、起動時に記録したブラウザー（ego lite を含む）が選ばれた状態で出ます。押せるのは Telemetry が許す選択肢だけで、選べない選択肢は mouse を乗せると理由が出ます。ブラウザーだけを変えるときは、確認画面に今のブラウザーの設定（`Current browser setting is …`）も出ます。
 
-起動記録のない legacy の稼働中の Claude Code／Codex CLI では、Telemetry API 52 以降がプロセスの起動引数と子孫プロセスからローカル Cua Driver、Codex の Chrome DevTools、Claude の明示的な Chrome フラグを確認します。プロセスや引数を読めない場合、relay のモードや Claude のフラグを確認できない場合は `Unknown` と理由が表示されます。この表示の対象は画面とブラウザの道具の選択・観測値です。Chrome の接続や OS の許可はそれぞれの画面で確認します。
+起動記録のない legacy の稼働中の Claude Code／Codex CLI では、Telemetry API 52 以降がプロセスの起動引数と子孫プロセスからローカル Cua Driver、Codex の Chrome DevTools、Claude の明示的な Chrome フラグを確認します。プロセスや引数を読めない場合、relay のモードや Claude のフラグを確認できない場合は `Unknown` と理由が表示されます。この表示の対象は画面とブラウザーの道具の選択・観測値です。Chrome の接続や OS の許可はそれぞれの画面で確認します。
 
 ## 起動中に権限を変える
 

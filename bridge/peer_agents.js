@@ -58,7 +58,7 @@
 
   var ROSTER_CSS = [
     '/* Collapsible per-machine peer groups and local-style remote agent cards. */',
-    '@keyframes spin{to{transform:rotate(360deg);}}',
+    '@keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(36000deg)}}',
     '.peer-machine-group{',
     '  display:flex;flex-direction:column;gap:2px;margin:10px 0 2px;min-width:0;',
     '  --peer-tone-color:var(--cloud-ink,#68b6d6);--peer-ring-color:var(--peer-tone-color);',
@@ -143,7 +143,7 @@
     '.agent.peer-agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{',
     '  display:block;position:absolute;inset:-2px;border:1.5px solid transparent;border-radius:50%;',
     '  border-top-color:var(--peer-ring-color,var(--cloud-ink,#68b6d6));border-right-color:var(--peer-ring-color,var(--cloud-ink,#68b6d6));pointer-events:none;',
-    '  animation:spin var(--decode-spin,2.8s) linear infinite;',
+    '  animation:spin calc(100 * var(--decode-spin,2.8s)) linear infinite;',
     '}',
     '@media (prefers-reduced-motion:reduce){',
     '  .agent.peer-agent:is(.working,[data-folded-working]) > .medal .ring{box-shadow:none;}',
@@ -169,8 +169,8 @@
     '  font:500 calc(var(--left-text-size,13px) * 9.5 / 13)/1.25 var(--rail-sans,system-ui,sans-serif);',
     '  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;',
     '}',
-    '.agent .cbody:has(>.peer-machine-tag){display:grid;grid-template-columns:minmax(0,1fr) fit-content(40%);column-gap:6px;align-items:center;}',
-    '.agent .cbody:has(>.peer-machine-tag)>:not(.roster-role,.peer-machine-tag){grid-column:1/-1;}',
+    '.agent .cbody[data-peer-machine-tag]{display:grid;grid-template-columns:minmax(0,1fr) fit-content(40%);column-gap:6px;align-items:center;}',
+    '.agent .cbody[data-peer-machine-tag]>:not(.roster-role,.peer-machine-tag){grid-column:1/-1;}',
     '.agent .cbody>.peer-machine-tag{grid-column:2;justify-self:end;max-width:100%;}',
     '.agent .peer-machine-tag>.peer-pinned-machine-name{min-width:0;overflow:hidden;text-overflow:ellipsis;}',
     '.agent .peer-machine-tag.tone-local{--peer-tone-color:var(--local-machine-color,var(--amber));}',
@@ -1435,7 +1435,10 @@
       setAttr(roleEl, 'title', displayRole);
       body.appendChild(roleEl);
     }
-    if(opts.groupByTeam)body.appendChild(createPinnedMachineBadge(doc, agent, true));
+    if(opts.groupByTeam){
+      body.appendChild(createPinnedMachineBadge(doc, agent, true));
+      setAttr(body, 'data-peer-machine-tag', '');
+    }
     if(presence.key === 'stalled'){
       var stallEl = el(doc, 'span', 'roster-stall', 'STALLED');
       setAttr(stallEl, 'title', presence.reason || presence.text || 'Stalled');
@@ -1898,10 +1901,20 @@
     return parts.join('||');
   }
 
+  function clearMachineTagLayout(body){
+    if(body?.hasAttribute?.('data-peer-machine-tag'))body.removeAttribute('data-peer-machine-tag');
+  }
+
+  function detachLocalBadge(badge){
+    if(!badge || typeof badge.remove !== 'function') return;
+    var body = badge.parentNode;
+    badge.remove();
+    clearMachineTagLayout(body);
+  }
+
   function removeLocalBadge(row){
     if(!row || typeof row.querySelector !== 'function') return;
-    var badge = row.querySelector('[' + LOCAL_BADGE_ATTR + '="1"]');
-    if(badge && typeof badge.remove === 'function') badge.remove();
+    detachLocalBadge(row.querySelector('[' + LOCAL_BADGE_ATTR + '="1"]'));
     if(row.removeAttribute) row.removeAttribute(COLLISION_ATTR);
   }
 
@@ -1909,7 +1922,7 @@
     if(!rosterEl || typeof rosterEl.querySelectorAll !== 'function') return;
     var badges = rosterEl.querySelectorAll('[' + LOCAL_BADGE_ATTR + '="1"]');
     for(var i = 0; i < badges.length; i++){
-      if(badges[i] && typeof badges[i].remove === 'function') badges[i].remove();
+      detachLocalBadge(badges[i]);
     }
     var rows = rosterEl.querySelectorAll('[' + COLLISION_ATTR + '="1"]');
     for(var r = 0; r < rows.length; r++){
@@ -2071,7 +2084,7 @@
       var anchor = row.querySelector(groupByTeam ? '.roster-role' : '.cname');
       if(!anchor) continue;
       var existing = row.querySelector('[' + LOCAL_BADGE_ATTR + '="1"]');
-      var wantGlyph = model.localMachine.emoji || (String(model.localMachine.glyph_id || '').toLowerCase() === 'emoji' ? model.localMachine.glyph : '') || '';
+      var wantGlyph = groupByTeam ? '' : model.localMachine.emoji || (String(model.localMachine.glyph_id || '').toLowerCase() === 'emoji' ? model.localMachine.glyph : '') || '';
       var wantColor = safeCssColor(model.localMachine.color);
       if(existing){
         if(existing.classList.contains('peer-machine-tag') === groupByTeam &&
@@ -2079,10 +2092,12 @@
            (existing.getAttribute('data-peer-local-glyph') || '') === wantGlyph &&
            (existing.getAttribute('data-peer-local-color') || '') === wantColor &&
            !isDemoOn()) continue;
-        existing.remove();
+        if(groupByTeam) existing.remove();
+        else detachLocalBadge(existing);
       }
       var badge = createLocalBadge(doc, model.localMachine, groupByTeam);
       anchor.after(badge);
+      if(groupByTeam)setAttr(badge.parentNode, 'data-peer-machine-tag', '');
     }
   }
 
@@ -2115,6 +2130,7 @@
     }
 
     var desiredKeys = Object.create(null);
+    var orderedRows = [];
     for(var i = 0; i < pinnedList.length; i++){
       var agent = pinnedList[i];
       var pinKey = agent.pinKey || pinKeyFor(agent);
@@ -2131,11 +2147,7 @@
         });
         row.__peerRowSignature = sig;
       }
-      if(pinBefore && pinBefore.parentNode === pinHost){
-        if(row.parentNode !== pinHost || row.nextSibling !== pinBefore) pinHost.insertBefore(row, pinBefore);
-      }else{
-        if(row.parentNode !== pinHost || row.nextSibling !== null) pinHost.appendChild(row);
-      }
+      orderedRows.push(row);
     }
 
     var stalePinned = rosterEl.querySelectorAll('[' + PINNED_ROW_ATTR + '="1"]');
@@ -2143,7 +2155,17 @@
       var key = stalePinned[s].getAttribute('data-peer-pin-key');
       if(!desiredKeys[key] && typeof stalePinned[s].remove === 'function') stalePinned[s].remove();
     }
+    placeRowsBefore(pinHost, orderedRows, pinBefore);
     syncPinnedBoundary(pinHost);
+  }
+
+  function placeRowsBefore(host, rows, anchor){
+    // Walk backwards so each row can stay in front of its final neighbour.
+    for(var i = rows.length - 1; i >= 0; i--){
+      var row = rows[i];
+      if(row.parentNode !== host || row.nextSibling !== anchor) host.insertBefore(row, anchor);
+      anchor = row;
+    }
   }
 
   function renderInto(rosterEl, beforeNode, model, api, context){
@@ -2165,6 +2187,7 @@
     var desiredIds = Object.create(null);
     var existingById = Object.create(null);
     var existingGroups = rosterEl.querySelectorAll('[' + MACHINE_GROUP_ATTR + '="1"]');
+    var orderedGroups = [];
     for(var e = 0; e < existingGroups.length; e++){
       var existingId = existingGroups[e].getAttribute('data-peer-machine-id');
       if(existingId) existingById[existingId] = existingGroups[e];
@@ -2200,15 +2223,7 @@
         groupEl.__peerGroupSignature = sig;
       }
 
-      // While a search narrows the roster, keep Past in place and let the
-      // peer machines follow it instead of re-anchoring Past on every poll.
-      if(ctx.append){
-        if(groupEl.parentNode !== rosterEl || groupEl.nextSibling !== null) rosterEl.appendChild(groupEl);
-      }else if(beforeNode && beforeNode.parentNode === rosterEl){
-        if(groupEl.parentNode !== rosterEl || groupEl.nextSibling !== beforeNode) rosterEl.insertBefore(groupEl, beforeNode);
-      }else{
-        if(groupEl.parentNode !== rosterEl || groupEl.nextSibling !== null) rosterEl.appendChild(groupEl);
-      }
+      orderedGroups.push(groupEl);
     }
 
     var staleGroups = rosterEl.querySelectorAll('[' + MACHINE_GROUP_ATTR + '="1"]');
@@ -2217,6 +2232,9 @@
       if(!desiredIds[gid] && typeof staleGroups[s].remove === 'function') staleGroups[s].remove();
     }
 
+    // During search the machine groups follow Past.
+    var anchor = !ctx.append && beforeNode?.parentNode === rosterEl ? beforeNode : null;
+    placeRowsBefore(rosterEl, orderedGroups, anchor);
     renderPinnedSection(rosterEl, beforeNode, model, api, ctx);
   }
 

@@ -16,23 +16,37 @@ BRIDGE = Path(__file__).resolve().parents[1]
 PREFS_SYNC = BRIDGE / "prefs_sync.js"
 NODE = shutil.which("node")
 
-OLD_APPEARANCE = {
+OLDER_APPEARANCE = {
     "haloWidth": 7, "haloOpacity": 12, "coreWidth": 1, "opacityFloor": 50,
     "nodeSize": 100, "nameSize": 9, "ringGap": 4,
 }
-NEW_APPEARANCE = {
-    "haloWidth": 7, "haloOpacity": 26, "coreWidth": 0.5, "opacityFloor": 56,
-    "nodeSize": 135, "nameSize": 11, "ringGap": 0,
-}
-OLD_PHYSICS = {
+OLDER_PHYSICS = {
     "NSIZE": 13, "L": 110, "LWMUL": 1, "KR": 2600, "GR": 0.012, "KS": 0.012,
     "FRAME": 0.25, "MGAP": 72, "MREPEL": 0.008, "MCOHESION": 0.14,
     "XLEN": 1.6, "XSPRING": 0.25,
 }
-NEW_PHYSICS = {
+APPEARANCE_2026_12_07 = {
+    "haloWidth": 7, "haloOpacity": 26, "coreWidth": 0.5, "opacityFloor": 56,
+    "nodeSize": 135, "nameSize": 11, "roleSize": 100, "ringGap": 0,
+    "workingRingSpeed": 65,
+}
+PHYSICS_2026_12_07 = {
     "NSIZE": 18, "L": 205, "LWMUL": 0.9, "KR": 8000, "GR": 0.043, "KS": 0,
     "FRAME": 0.3, "MGAP": 0, "MREPEL": 0, "MCOHESION": 0.02,
     "XLEN": 1.3, "XSPRING": 0.15,
+}
+APPEARANCE = {
+    "haloWidth": 7, "haloOpacity": 26, "coreWidth": 0.5, "opacityFloor": 56,
+    "nodeSize": 95, "nameSize": 11, "roleSize": 90, "ringGap": 0,
+    "workingRingSpeed": 48,
+}
+# Saved objects written before 2026-12-07 only contain these keys; the rest
+# fall back to the current defaults when the panel reads them.
+APPEARANCE_FROM_OLDER = {key: APPEARANCE[key] for key in OLDER_APPEARANCE}
+PHYSICS = {
+    "NSIZE": 19, "L": 215, "LWMUL": 0.9, "KR": 8200, "GR": 0.031, "KS": 0.055,
+    "FRAME": 1.3, "MGAP": 140, "MREPEL": 0.01, "MCOHESION": 0.23,
+    "XLEN": 2.4, "XSPRING": 0.4,
 }
 
 
@@ -89,36 +103,36 @@ def test_old_values_are_migrated_after_prefs_hydration_and_saved_network_becomes
     # The server-side marker must not suppress this window's own migration.
     stored = _run_prefs_sync(
         {
-            "oc-mini-appearance-v1": json.dumps({**OLD_APPEARANCE, "showRoles": True}),
+            "oc-mini-appearance-v1": json.dumps({**OLDER_APPEARANCE, "showRoles": True}),
             "oc-mini-view": "network",
             "oc-mini-defaults-migrated": "2026-12-07",
         },
-        {"oc-telemetry-netparams": json.dumps(OLD_PHYSICS)},
+        {"oc-telemetry-netparams": json.dumps(OLDER_PHYSICS)},
     )
-    assert json.loads(stored["oc-mini-appearance-v1"]) == {**NEW_APPEARANCE, "showRoles": True}
-    assert json.loads(stored["oc-telemetry-netparams"]) == NEW_PHYSICS
+    assert json.loads(stored["oc-mini-appearance-v1"]) == {**APPEARANCE_FROM_OLDER, "showRoles": True}
+    assert json.loads(stored["oc-telemetry-netparams"]) == PHYSICS
     assert stored["oc-mini-view"] == "telemetry"
-    assert stored["oc-mini-defaults-migrated"] == "2026-12-07"
+    assert stored["oc-mini-defaults-migrated"] == "2026-12-10"
 
 
 def test_saved_hierarchy_view_survives_the_migration():
     stored = _run_prefs_sync({}, {"oc-mini-view": "orrery"})
     assert stored["oc-mini-view"] == "orrery"
-    assert stored["oc-mini-defaults-migrated"] == "2026-12-07"
+    assert stored["oc-mini-defaults-migrated"] == "2026-12-10"
 
 
 def test_local_only_old_values_are_migrated_and_changed_values_survive():
     stored = _run_prefs_sync(
         {},
         {
-            "oc-mini-appearance-v1": json.dumps({**OLD_APPEARANCE, "nodeSize": 125, "showRoles": True}),
-            "oc-telemetry-netparams": json.dumps({**OLD_PHYSICS, "L": 145}),
+            "oc-mini-appearance-v1": json.dumps({**OLDER_APPEARANCE, "nodeSize": 125, "showRoles": True}),
+            "oc-telemetry-netparams": json.dumps({**OLDER_PHYSICS, "L": 145}),
         },
     )
     assert json.loads(stored["oc-mini-appearance-v1"]) == {
-        **NEW_APPEARANCE, "nodeSize": 125, "showRoles": True,
+        **APPEARANCE_FROM_OLDER, "nodeSize": 125, "showRoles": True,
     }
-    assert json.loads(stored["oc-telemetry-netparams"]) == {**NEW_PHYSICS, "L": 145}
+    assert json.loads(stored["oc-telemetry-netparams"]) == {**PHYSICS, "L": 145}
 
 
 def test_no_saved_values_stay_absent_and_the_marker_is_written():
@@ -126,19 +140,53 @@ def test_no_saved_values_stay_absent_and_the_marker_is_written():
     assert "oc-mini-appearance-v1" not in stored
     assert "oc-telemetry-netparams" not in stored
     assert "oc-mini-view" not in stored
-    assert stored["oc-mini-defaults-migrated"] == "2026-12-07"
+    assert stored["oc-mini-defaults-migrated"] == "2026-12-10"
 
 
 def test_second_launch_does_not_migrate_a_later_choice_again():
     stored = _run_prefs_sync(
-        {"oc-mini-defaults-migrated": "2026-12-07"},
+        {"oc-mini-defaults-migrated": "2026-12-10"},
         {
             "oc-mini-appearance-v1": json.dumps({"nodeSize": 100}),
             "oc-telemetry-netparams": json.dumps({"MGAP": 72}),
             "oc-mini-view": "network",
-            "oc-mini-defaults-migrated": "2026-12-07",
+            "oc-mini-defaults-migrated": "2026-12-10",
         },
     )
     assert json.loads(stored["oc-mini-appearance-v1"]) == {"nodeSize": 100}
     assert json.loads(stored["oc-telemetry-netparams"]) == {"MGAP": 72}
     assert stored["oc-mini-view"] == "network"  # Focus chosen after the migration
+
+
+def test_values_already_migrated_on_2026_12_07_get_the_new_defaults():
+    stored = _run_prefs_sync(
+        {},
+        {
+            "oc-mini-appearance-v1": json.dumps({**APPEARANCE_2026_12_07, "showRoles": True}),
+            "oc-telemetry-netparams": json.dumps(PHYSICS_2026_12_07),
+            "oc-mini-view": "network",
+            "oc-mini-defaults-migrated": "2026-12-07",
+        },
+    )
+    assert json.loads(stored["oc-mini-appearance-v1"]) == {**APPEARANCE, "showRoles": True}
+    assert json.loads(stored["oc-telemetry-netparams"]) == PHYSICS
+    # The view was chosen after the 12/07 migration, so it is left alone.
+    assert stored["oc-mini-view"] == "network"
+    assert stored["oc-mini-defaults-migrated"] == "2026-12-10"
+
+
+def test_an_install_skipping_2026_12_07_runs_both_stages_in_order():
+    stored = _run_prefs_sync(
+        {},
+        {
+            "oc-mini-appearance-v1": json.dumps(OLDER_APPEARANCE),
+            "oc-telemetry-netparams": json.dumps(OLDER_PHYSICS),
+        },
+    )
+    appearance = json.loads(stored["oc-mini-appearance-v1"])
+    physics = json.loads(stored["oc-telemetry-netparams"])
+    # Stage 1 changed haloOpacity 12->26 and nodeSize 100->135; stage 2 then
+    # changed nodeSize 135->95 on the value stage 1 had just written.
+    assert appearance == APPEARANCE_FROM_OLDER
+    assert physics == PHYSICS
+    assert stored["oc-mini-defaults-migrated"] == "2026-12-10"

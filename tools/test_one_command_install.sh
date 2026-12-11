@@ -102,7 +102,7 @@ out="$(run_in "$H" ORRERY_REPO_URL="$COCKPIT_URL" ORRERY_REF="$BRANCH" \
 after="$(cd "$H" && find . | sort)"
 check "--check through get.sh: exits 0" test "$status" -eq 0
 check "--check through get.sh: HOME unchanged (no checkout, no state)" test "$before" = "$after"
-check "--check through get.sh: shows the plan" sh -c 'printf "%s" "$1" | grep -q "change these 4 things"' _ "$out"
+check "--check through get.sh: shows the plan" sh -c 'printf "%s" "$1" | grep -q "change these user settings"' _ "$out"
 check "--check lists all four actual provider files" sh -c '
   for file in "1. $2/user-mcp.json" "2. $2/user-settings.json" \
               "3. $2/codex-home/AGENTS.md" "4. $2/claude-home/CLAUDE.md"; do

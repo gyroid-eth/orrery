@@ -1,7 +1,7 @@
 """Polls and tail swaps leave a Reader pinned to the bottom where it was."""
 import pytest
 
-from test_conversation_review_regressions import wait_reading_layout
+from test_conversation_review_regressions import stable_roster, wait_reading_layout
 from test_conversation_steps import c, claude_events
 from test_reader_activity import opened, set_activity
 from test_reader_tool_fold import cockpit, event, prepare
@@ -127,6 +127,48 @@ def still(js, states, rounds=4):
             assert after['gap'] <= 1, (call, after)
 
 
+@pytest.mark.parametrize('rebind', [False, True])
+def test_transient_layout_keeps_the_working_tail_and_reading_anchor(cockpit, rebind):
+    js, wait = working_tail(cockpit, 'dark', 'card')
+    stable_roster(js)
+    js("reader.style.width='325px'")
+    wait_reading_layout(js)
+    js("""window.updateWorkingTail=(rebind)=>{
+      const tail=reader.querySelector('[data-event-id=line29]');
+      const margin=tail.style.marginBottom;
+      tail.style.marginBottom='-70px';
+      const clamped=readerScroll.scrollTop;
+      tail.style.marginBottom=margin;
+      readerScroll.scrollTop=clamped;
+      const gap=readerScroll.scrollHeight-readerScroll.clientHeight-readerScroll.scrollTop;
+      if(rebind)currentAgents.find(a=>a.name==='ReviewFixture').transcript_path='/fixture/rebound.jsonl';
+      show('work');
+      document.dispatchEvent(new Event('oc:backend-reload'));
+      return gap;
+    };window.reloadPosition=()=>JSON.parse(sessionStorage.getItem('oc-reader-reload-position.v1:ReviewFixture'))""")
+    assert js('reader.getBoundingClientRect().width') == 325
+    assert position(js)['gap'] <= 1
+    before = position(js)
+    assert js(f'updateWorkingTail({str(rebind).lower()})') > 45
+    wait("reader.querySelector('[data-event-id=line29]')!==null")
+    wait_reading_layout(js)
+    after = position(js)
+    assert after['gap'] <= 1 and abs(after['last'] - before['last']) <= 1, (before, after)
+    assert js('reloadPosition()') is None
+
+    js("readerScroll.dispatchEvent(new WheelEvent('wheel',{deltaY:-100}));readerScroll.scrollTop=200")
+    settle(js)
+    before = position(js)
+    # Change the path again so both cases exercise clear -> initial while reading.
+    js("currentAgents.find(a=>a.name==='ReviewFixture').transcript_path='/fixture/reading.jsonl';updateWorkingTail(false)")
+    wait("reader.querySelector('[data-event-id=line29]')!==null")
+    wait_reading_layout(js)
+    after = position(js)
+    assert abs(after['top'] - before['top']) <= 1, (before, after)
+    js("document.dispatchEvent(new Event('oc:backend-reload'))")
+    assert js('reloadPosition()?.bottom') is False
+
+
 @pytest.mark.parametrize('theme', ['dark', 'light'])
 @pytest.mark.parametrize('kind', ['plain', 'card'])
 @pytest.mark.parametrize('state', ['wait', 'ask', 'unknown'])
@@ -216,3 +258,36 @@ def test_live_text_that_grows_by_lines_never_moves_the_bottom_back(cockpit, them
     settle(js)
     assert abs(position(js)['last'] - before['last']) <= 1, (before, position(js))
     assert moved_down(js) <= 1
+
+
+@pytest.mark.parametrize('follow', [True, False], ids=['following', 'reading'])
+def test_settled_idle_releases_only_the_held_space(cockpit, follow):
+    js, wait = working_tail(cockpit, 'dark', 'card')
+    long = ' '.join(['Generated text while waiting for the recorded reply.'] * 18)
+    js("show('work',%r,1)" % long)
+    settle(js, 700)
+    js("show('work')")
+    assert js("reader.querySelector('.conversation-tail-room').offsetHeight") > 70
+    if not follow:
+        js("""readerScroll.dispatchEvent(new WheelEvent('wheel',{deltaY:-100}));
+          readerScroll.scrollTop=200;readerScroll.dispatchEvent(new Event('scroll'));""")
+        settle(js)
+    js("""window.followedRow=reader.querySelector('[data-event-id=""" + ('line29' if follow else 'line5') + """]');
+      window.tailFrames=[];window.watchTail=true;
+      window.readTail=()=>{
+        tailFrames.push({last:followedRow.getBoundingClientRect().top,top:readerScroll.scrollTop,
+          gap:readerScroll.scrollHeight-readerScroll.clientHeight-readerScroll.scrollTop});
+        if(watchTail)requestAnimationFrame(readTail);
+      };show('wait');readTail();""")
+    settle(js, 350)
+    assert not js("reader.querySelector('.conversation-tail-room').hidden")
+    wait("reader.querySelector('.conversation-tail-room').hidden")
+    frames = js('watchTail=false;tailFrames')
+    if follow:
+        assert max(frame['gap'] for frame in frames) <= 1
+        assert sum(b['last'] > a['last'] for a, b in zip(frames, frames[1:])) > 2
+        assert all(b['last'] >= a['last'] for a, b in zip(frames, frames[1:]))
+    else:
+        assert all(frame['top'] == frames[0]['top'] for frame in frames)
+        assert all(abs(frame['last'] - frames[0]['last']) <= 1 for frame in frames)
+    assert js("reader.querySelector('.conversation-tail-room').offsetHeight") == 0

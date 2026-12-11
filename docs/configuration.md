@@ -46,6 +46,7 @@ Finder から起動する desktop app と Python backend が同じ file を読�
 ```json
 {
   "orrery_root": "/absolute/path/to/orrery",
+  "telemetry_home": "~/.agentstack",
   "project_key": "/absolute/path/to/your/project",
   "mail_db": "~/.agentstack/mail/storage.sqlite3",
   "annotations_path": "~/.agentstack/runtime/annotations.json",
@@ -56,12 +57,13 @@ Finder から起動する desktop app と Python backend が同じ file を読�
 | key | 利用 component | 用途 |
 | --- | --- | --- |
 | `orrery_root` | Tauri shell | `bridge/.venv/bin/python` と backend script の基準 |
+| `telemetry_home` | Python backend | ORRERY Telemetry のインストール先（既定 `~/.agentstack`） |
 | `project_key` | Python backend | ORRERY Mail の project human key |
 | `mail_db` | Python backend | read-only ORRERY Mail SQLite |
 | `annotations_path` | Python backend | dashboard 不達時の annotation fallback |
 | `enable_mobile_terminal` | Python backend | スマホTerminalの明示有効化。JSONの`true`または`false`のみ。既定`false` |
 
-トップレベルJSON objectの上記4つのpath設定は文字列で指定します。空文字、非文字列、未知keyは無視し、前後空白を除去して`~`を展開します。`enable_mobile_terminal`を指定した場合だけは厳密なJSON booleanが必要で、`"true"`、`1`、`null`などではbackendの起動を止めます。fileの欠損、読取不能、不正JSONは従来どおり未設定として扱い、この設定の既定値はオフです。path情報を含むためfile mode`0600`を推奨します。
+トップレベルJSON objectの上記5つのpath設定は文字列で指定します。空文字、非文字列、未知keyは無視し、前後空白を除去して`~`を展開します。`enable_mobile_terminal`を指定した場合だけは厳密なJSON booleanが必要で、`"true"`、`1`、`null`などではbackendの起動を止めます。fileの欠損、読取不能、不正JSONは従来どおり未設定として扱い、この設定の既定値はオフです。path情報を含むためfile mode`0600`を推奨します。
 
 ### スマホTerminalを通常の起動で有効にする
 
@@ -195,7 +197,7 @@ portrait は次の directory から読みます。
 - 高解像度: `ORRERY_PORTRAIT_DIR_HI`
 - pixel style: `ORRERY_PORTRAIT_DIR_PX`
 
-該当 PNG がなければ initials SVG を返します。source asset の再生成では `ORRERY_PORTRAIT_SOURCE_DIR` を使い、manifest、SHA-1、provenance を検証します。manifest と `CREDITS.md` に掲載されていない portrait は、配布承認済み asset とみなしません。ただし `assets/portraits_px/` のドット絵 50枚は、作者 gyroid が ChatGPT（OpenAI の画像生成）で文章の指示だけから生成したものです。写真は入力に使っていません。repository と同じ条件（PolyForm Perimeter License 1.0.1）で配布します。
+該当 PNG がなければ initials SVG を返します。source asset の再生成では `ORRERY_PORTRAIT_SOURCE_DIR` を使い、manifest、SHA-1、provenance を検証します。manifest と `CREDITS.md` に掲載されていない portrait は、配布承認済み asset とみなしません。ただし `assets/portraits_px/` のドット絵 50枚は、作者 gyroid が ChatGPT（OpenAI の画像生成）で文章の指示だけから生成したものです。写真は入力に使っていません。repository と同じ条件（Apache License 2.0 with the Commons Clause License Condition v1.0）で配布します。
 
 ## 保存データとプライバシー
 

@@ -14,7 +14,7 @@
 
 ![Click 2 need you in the header to filter the roster to agents waiting for an answer or approval, check the ! and ? badges in Mini Graph, open one to reply, and watch the need you count drop by one](../images/guides/need-you.gif)
 
-Select a waiting agent to read its question and reply in the composer; the **need you** count drops by one. For supported approvals, [respond from Reader](usage.md#approvals-in-reader). In the embedded [Telemetry dashboard](view-telemetry.md), use **SELECT** for bulk **EXIT**.
+Select a waiting agent to read its question and reply in the composer; the **need you** count drops by one. For supported approvals, [respond from Reader](usage.md#approvals-in-reader). In the embedded Telemetry dashboard, use **SELECT** for bulk **EXIT**.
 
 <a id="send-to-several-agents"></a>
 

@@ -12,6 +12,8 @@
 const OC=window.OC;
 const miniSvg=document.getElementById('orrery');
 if(!miniSvg||!OC)return;
+const paneWindow=document.documentElement.classList.contains('pane-window');
+const paneMailRail=paneWindow?document.getElementById('mailRail'):null;
 const miniViewport=document.getElementById('miniGraphViewport');
 const miniScroll=miniSvg.parentElement;
 const miniGraphDivider=document.getElementById('mailGraphDivider');
@@ -33,11 +35,11 @@ const MINI_APPEARANCE_RANGES={
   haloOpacity:{label:'Halo opacity',min:0,max:35,step:1,value:26,unit:'%'},
   coreWidth:{label:'Core width',min:.5,max:2,step:.1,value:.5,unit:'px'},
   opacityFloor:{label:'Minimum line opacity',min:20,max:80,step:1,value:56,unit:'%'},
-  nodeSize:{label:'Node size',min:70,max:160,step:5,value:135,unit:'%'},
+  nodeSize:{label:'Node size',min:70,max:160,step:5,value:95,unit:'%'},
   nameSize:{label:'Name text size',min:7,max:14,step:.5,value:11,unit:'px'},
-  roleSize:{label:'Role text size',min:70,max:160,step:5,value:100,unit:'%'},
+  roleSize:{label:'Role text size',min:70,max:160,step:5,value:90,unit:'%'},
   ringGap:{label:'Ring spacing',min:0,max:26,step:1,value:0,unit:'px'},
-  workingRingSpeed:{label:'Working ring speed',min:0,max:200,step:1,value:65,unit:'%'},
+  workingRingSpeed:{label:'Working ring speed',min:0,max:200,step:1,value:48,unit:'%'},
   workingRingOpacity:{label:'Working ring opacity',min:0,max:100,step:1,value:90,unit:'%'},
   workingRingWidth:{label:'Working ring stroke width',min:.5,max:4,step:.1,value:1.6,unit:'px'},
 };
@@ -57,7 +59,7 @@ const MINI_APPEARANCE_MODES={
 };
 let miniAppearance=readMiniAppearance();
 let miniAppearancePanel=null;
-// Aim for about 12 px names, with a fit floor of 9.9 px names and 8.25 px
+// Aim for about 12 px names, with a fit floor of 9.9 px names and 7.4 px
 // roles at the default text sizes.
 const MINI_PREFERRED_SCALE=1.3;
 const MINI_MIN_FIT_SCALE=1.1;
@@ -755,6 +757,7 @@ function updateSurfaceGeometry(surface){
     }
   });
   if(activeMailRoute)renderMailFocus(surface);
+  if(surface.ringLayer)syncWorkingRingLayer(surface);
 }
 function finishSurfaceMotion(surface){
   const removing=[];
@@ -1286,6 +1289,7 @@ function setMiniZoom(next,clientX,clientY){
   paintMiniZoom();
   miniScroll.scrollLeft=left;
   miniScroll.scrollTop=top;
+  syncWorkingRingLayer();
   document.dispatchEvent(new CustomEvent('oc:mini-zoom',{detail:{zoom:miniZoom}}));
 }
 function normalizeMiniAppearance(saved){
@@ -1341,11 +1345,14 @@ function applyMiniAppearance(next,save=false,field=null){
   if(miniMode==='telemetry'){
     if(roleSizeChanged){telemetrySim.simCool=1;telemetrySim.settledFrames=0;}
     if(roleSizeChanged||previous.showRoles!==miniAppearance.showRoles)renderMini({recenter:false});
-    else if(previous.workingRingSpeed!==miniAppearance.workingRingSpeed)syncTelemetryRingLayer();
+    else if(previous.workingRingSpeed!==miniAppearance.workingRingSpeed)syncWorkingRingLayer();
   }else if(['nodeSize','nameSize','roleSize','showRoles','ringGap'].some(key=>previous[key]!==miniAppearance[key])){
     renderMini({recenter:true});
   }else if(previous.workingRingSpeed!==miniAppearance.workingRingSpeed){
     retimeMiniWorkingRings();
+  }else if(previous.workingRingOpacity!==miniAppearance.workingRingOpacity||
+    previous.workingRingWidth!==miniAppearance.workingRingWidth){
+    syncWorkingRingLayer();
   }
   document.dispatchEvent(new CustomEvent('oc:mini-appearance-changed',
     {detail:{changed:miniAppearanceChanged(),field}}));
@@ -1446,12 +1453,13 @@ function syncTelemetryPhysicsPanel({forceValues=false}={}){
   const params=panelPhysicsParameters();
   if(!params.length){
     delete host.dataset.schemaKey;
-    host.hidden=true;
-    host.replaceChildren();
+    if(!host.hidden)host.hidden=true;
+    if(host.firstChild)host.replaceChildren();
     if(!window.OrreryNetworkCore)void ensureTelemetryCore();
     return;
   }
-  host.hidden=miniMode!=='telemetry';
+  const hidden=miniMode!=='telemetry';
+  if(host.hidden!==hidden)host.hidden=hidden;
   const values=panelCurrentPhysicsValues(params);
   const multi=panelHasMultipleMachines();
   const schemaKey=JSON.stringify(params.map(p=>[p.key,p.label,p.min,p.max,p.step,p.multiMachine,p.unit||'']));
@@ -1460,20 +1468,19 @@ function syncTelemetryPhysicsPanel({forceValues=false}={}){
       const row=host.querySelector(`.telemetry-physics-param[data-param-key="${CSS.escape(p.key)}"]`);
       if(!row)continue;
       if(p.multiMachine){
-        row.dataset.multimachineParam='1';
-        row.hidden=!multi;
-      }else{
+        if(row.dataset.multimachineParam!=='1')row.dataset.multimachineParam='1';
+      }else if(row.dataset.multimachineParam!==undefined){
         delete row.dataset.multimachineParam;
-        row.hidden=false;
       }
+      const rowHidden=Boolean(p.multiMachine&&!multi);
+      if(row.hidden!==rowHidden)row.hidden=rowHidden;
       const input=row.querySelector('input[type="range"]');
+      if(!forceValues&&document.activeElement===input)continue;
       const output=row.querySelector('output');
-      if(input&&(forceValues||document.activeElement!==input)){
-        input.value=String(values[p.key]);
-      }
-      if(output&&(forceValues||document.activeElement!==input)){
-        output.textContent=panelFormatPhysicsValue(p,values[p.key]);
-      }
+      const value=String(values[p.key]);
+      if(input&&input.value!==value)input.value=value;
+      const label=panelFormatPhysicsValue(p,values[p.key]);
+      if(output&&output.textContent!==label)output.textContent=label;
     }
     return;
   }
@@ -1716,7 +1723,10 @@ function closeExpandedIfHidden(){
 }
 function watchMiniExpanded(){
   if(!window.MutationObserver)return;
-  miniObserver=new MutationObserver(closeExpandedIfHidden);
+  miniObserver=new MutationObserver(records=>{
+    closeExpandedIfHidden();
+    if(records.some(record=>record.target===miniSvg))syncWorkingRingLayer();
+  });
   miniObserver.observe(miniViewport,{attributes:true,attributeFilter:['hidden','class','style']});
   miniObserver.observe(miniSvg,{attributes:true,attributeFilter:['hidden']});
   const mail=document.getElementById('mailRail');
@@ -1810,7 +1820,7 @@ function installMiniPan(){
   },true);
 }
 // Advance each ring using its previous period before installing the new one.
-// Rebuilt SVG nodes then start at the same fraction of a turn.
+// Delays use one physical turn even though a CSS iteration spans 100 turns.
 const miniRingPhases=new Map();
 function updateMiniRingPhase(phases,name,group,now,rate=miniAppearance.workingRingSpeed/100){
   if(!group.classList.contains('is-working')){
@@ -2950,6 +2960,7 @@ function renderPeerMini({recenter=false}={}){
   syncMiniEdgeHighlight();
   syncMiniEdgeSubject();
   if(!miniViewAdjusted&&resetView&&!tallPhoneHierarchy)centerMiniViewport();
+  syncWorkingRingLayer();
 
   playNewPeerDeliveries(snapshot.messages,fixture);
   return true;
@@ -3078,7 +3089,7 @@ function syncTelemetryParams({wake=false,params=null}={}){
     return;
   }
   if(telemetrySim.nsize!==prevNsize&&core&&typeof core.paint==='function'&&telemetrySim.gEls){
-    core.paint(telemetrySim.gmap,telemetrySim.gEls,telemetrySim.nsize);
+    core.paint(telemetrySim.gmap,telemetrySim.gEls,telemetrySim.nsize,!motionIsReduced());
   }
   telemetrySim.simCool=1;
   telemetrySim.settledFrames=0;
@@ -3090,8 +3101,8 @@ function syncTelemetryParams({wake=false,params=null}={}){
     if(core&&typeof core.paint==='function'&&telemetrySim.gEls){
       core.paint(telemetrySim.gmap,telemetrySim.gEls,telemetrySim.nsize);
     }
-    applyTelemetryViewBox(!telemetrySim.userAdjusted);
     stopTelemetrySim();
+    applyTelemetryViewBox(!telemetrySim.userAdjusted);
   }else{
     scheduleTelemetryTick();
   }
@@ -3321,6 +3332,7 @@ function stopTelemetrySim({unmount=false}={}){
     telemetrySim.rafId=null;
   }
   if(unmount){
+    const wasMounted=telemetrySim.mounted;
     if(telemetrySim.hoveredNodeName){
       unfreezeTelemetryHoveredNode(telemetrySim.hoveredNodeName);
     }
@@ -3334,7 +3346,7 @@ function stopTelemetrySim({unmount=false}={}){
     telemetrySim.structureKey='';
     telemetrySim.layoutKey='';
     miniSvg.classList.remove('telemetry-physics','is-panning');
-    syncTelemetryRingLayer();
+    if(wasMounted)syncWorkingRingLayer();
   }
 }
 function telemetryBaseName(g,name){
@@ -3766,15 +3778,14 @@ function buildTelemetrySubgraph(core){
     machineCount:1,
   };
 }
-const telemetryRingSprites=new Map(),telemetryRingPictures=new Map();
-let telemetryRingLayer=null;
+const workingRingPictures=new Map();
 
-function telemetryRingPicture(circle,style,radius,pad){
+function workingRingPicture(circle,style,radius,pad){
   const paint=['stroke','stroke-width','stroke-linecap','stroke-dasharray',
     'stroke-dashoffset','stroke-opacity','opacity','filter'].map(property=>[property,style.getPropertyValue(property)]);
   const pathLength=circle.getAttribute('pathLength')||'100';
   const key=JSON.stringify([radius,pad,pathLength,paint]);
-  let source=telemetryRingPictures.get(key);
+  let source=workingRingPictures.get(key);
   if(!source){
     const side=2*pad;
     const art=svgEl('svg',{width:side,height:side,viewBox:`${-pad} ${-pad} ${side} ${side}`});
@@ -3783,32 +3794,70 @@ function telemetryRingPicture(circle,style,radius,pad){
     art.appendChild(ink);
     // WebKit rasterizes the stationary SVG into the composited image layer.
     source='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(art));
-    telemetryRingPictures.set(key,source);
-    if(telemetryRingPictures.size>64)telemetryRingPictures.delete(telemetryRingPictures.keys().next().value);
+    workingRingPictures.set(key,source);
+    if(workingRingPictures.size>64)workingRingPictures.delete(workingRingPictures.keys().next().value);
   }
   return {key,source};
 }
 
-function retimeTelemetryRing(element,duration){
-  if(element.style.animationDuration===duration)return;
-  const spinning=()=>element.getAnimations().find(animation=>animation.animationName==='motion-spin');
+function retimeWorkingRing(element,duration,delay){
+  if(element.style.animationDuration===duration&&element.style.animationDelay===delay)return;
+  const spinning=()=>element.getAnimations().find(animation=>animation.animationName===element.style.animationName);
   const animation=spinning();
-  const time=animation?.currentTime,period=animation?.effect.getTiming().duration;
+  const time=animation?.currentTime,timing=animation?.effect.getTiming();
   element.style.animationDuration=duration;
-  if(Number.isFinite(time)&&period>0){
-    const updated=spinning();
-    if(updated)updated.currentTime=time*updated.effect.getTiming().duration/period;
+  element.style.animationDelay=delay;
+  if(Number.isFinite(time)&&timing?.duration>0){
+    const updated=spinning(),next=updated?.effect.getTiming();
+    if(next)updated.currentTime=next.delay+(time-timing.delay)*next.duration/timing.duration;
   }
 }
 
-function syncTelemetryRingLayer(){
-  const circles=telemetrySim.mounted&&!motionIsReduced()&&!miniSvg.hasAttribute('hidden')
-    ?[...miniSvg.querySelectorAll('.node.act-work .motion-ring')]:[];
+function placeWorkingRing(entry,x,y,scale){
+  const transform=`translate3d(${x}px,${y}px,0) scale(${scale})`;
+  if(entry.transform!==transform){
+    entry.transform=transform;
+    entry.anchor.style.transform=transform;
+  }
+}
+
+function positionTelemetryWorkingRings(){
+  const sprites=miniMotion.ringSprites;
+  if(!sprites?.size)return;
+  // The telemetry SVG uses xMidYMid meet. Read its authored viewBox and the
+  // transforms core.paint wrote, without resolving the rendered SVG layout.
+  const box=miniSvg.viewBox.baseVal;
+  const scale=Math.min(miniWidth/box.width,miniHeight/box.height);
+  const x=(miniWidth-box.width*scale)/2-box.x*scale;
+  const y=(miniHeight-box.height*scale)/2-box.y*scale;
+  for(const [circle,entry] of sprites){
+    const transforms=circle.parentNode?.transform?.baseVal;
+    if(!transforms)continue;
+    let matrix=new DOMMatrix();
+    for(let i=0;i<transforms.numberOfItems;i++)matrix=matrix.multiply(transforms.getItem(i).matrix);
+    placeWorkingRing(entry,x+scale*(matrix.a*entry.cx+matrix.c*entry.cy+matrix.e),
+      y+scale*(matrix.b*entry.cx+matrix.d*entry.cy+matrix.f),scale*Math.hypot(matrix.a,matrix.b));
+  }
+}
+
+function syncWorkingRingLayer(surface=miniMotion){
+  const {target}=surface,mini=surface===miniMotion;
+  const host=target.parentElement;
+  const expanded=mini&&miniViewport.parentElement===planetSvg?.parentElement;
+  const visible=(expanded||!target.hasAttribute('hidden'))&&(mini||planetarium.classList.contains('on'));
+  const telemetry=mini&&telemetrySim.mounted;
+  const animationName=telemetry?'motion-spin':'orrery-spin';
+  const circles=visible&&!motionIsReduced()?[...target.querySelectorAll(telemetry
+    ?'.node.act-work .motion-ring':'.orrery-agent.is-working .orrery-motion-ring')]:[];
+  const sprites=surface.ringSprites??=new Map();
   // Read the SVG geometry before moving any of the HTML layers.
   const placements=[];
-  const scrollX=miniScroll.scrollLeft,scrollY=miniScroll.scrollTop;
+  const viewport=!mini&&circles.length?target.getBoundingClientRect():null;
+  const bounds=viewport?host.getBoundingClientRect():null;
+  const left=viewport?viewport.left-bounds.left-host.clientLeft:0;
+  const top=viewport?viewport.top-bounds.top-host.clientTop:0;
   for(const circle of circles){
-    const matrix=circle.parentNode?.getCTM();
+    const group=circle.parentNode,matrix=group?.getCTM?.();
     if(!matrix)continue;
     const css=getComputedStyle(circle);
     const radius=Number(circle.getAttribute('r'));
@@ -3816,55 +3865,67 @@ function syncTelemetryRingLayer(){
     // The separate anchor follows the SVG center and zoom at subpixel precision.
     const pad=Math.ceil(radius+(css.filter==='none'?3:45));
     const cx=Number(circle.getAttribute('cx')),cy=Number(circle.getAttribute('cy'));
-    const x=matrix.a*cx+matrix.c*cy+matrix.e-scrollX;
-    const y=matrix.b*cx+matrix.d*cy+matrix.f-scrollY;
-    const transform=`translate3d(${x}px,${y}px,0) scale(${Math.hypot(matrix.a,matrix.b)})`;
-    placements.push({circle,transform,pad,duration:css.animationDuration,
-      ...telemetryRingPicture(circle,css,radius,pad)});
+    const x=matrix.a*cx+matrix.c*cy+matrix.e;
+    const y=matrix.b*cx+matrix.d*cy+matrix.f;
+    placements.push({circle,x,y,cx,cy,scale:Math.hypot(matrix.a,matrix.b),pad,opacity:group.style.opacity,
+      duration:css.animationDuration,delay:css.animationDelay,...workingRingPicture(circle,css,radius,pad)});
   }
   const present=new Set(circles);
-  for(const [circle,entry] of telemetryRingSprites){
+  for(const [circle,entry] of sprites){
     if(present.has(circle))continue;
     circle.removeAttribute('data-composited-motion');
     entry.anchor.remove();
-    telemetryRingSprites.delete(circle);
+    sprites.delete(circle);
   }
   if(!circles.length){
-    telemetryRingLayer?.remove();
-    telemetryRingLayer=null;
+    surface.ringLayer?.remove();
+    surface.ringLayer=null;
     return;
   }
-  if(!telemetryRingLayer){
-    telemetryRingLayer=document.createElement('div');
-    telemetryRingLayer.className='telemetry-ring-layer';
-    telemetryRingLayer.setAttribute('aria-hidden','true');
-    miniViewport.appendChild(telemetryRingLayer);
+  if(!surface.ringLayer){
+    surface.ringLayer=document.createElement('div');
+    surface.ringLayer.className='telemetry-ring-layer';
+    surface.ringLayer.setAttribute('aria-hidden','true');
+    host.appendChild(surface.ringLayer);
   }
-  for(const {circle,transform,pad,duration,key,source} of placements){
-    let entry=telemetryRingSprites.get(circle);
+  if(mini){
+    // Use the SVG's scroll coordinates so native scrolling moves both layers together.
+    const {style}=surface.ringLayer;
+    if(style.width!==target.style.width)style.width=target.style.width;
+    if(style.height!==target.style.height)style.height=target.style.height;
+  }else if(viewport){
+    const {style}=surface.ringLayer;
+    style.left=`${left}px`;
+    style.top=`${top}px`;
+    style.width=`${viewport.width}px`;
+    style.height=`${viewport.height}px`;
+  }
+  for(const {circle,x,y,cx,cy,scale,pad,opacity,duration,delay,key,source} of placements){
+    let entry=sprites.get(circle);
     if(!entry){
       const element=document.createElement('img');
       element.alt='';
       element.className='telemetry-ring-sprite';
+      element.style.animationName=animationName;
       element.hidden=true;
       const anchor=document.createElement('div');
       anchor.className='telemetry-ring-anchor';
       anchor.appendChild(element);
       entry={anchor,element,key:''};
-      telemetryRingSprites.set(circle,entry);
-      telemetryRingLayer.appendChild(anchor);
+      sprites.set(circle,entry);
+      surface.ringLayer.appendChild(anchor);
     }
     const {anchor,element}=entry;
-    if(entry.transform!==transform){
-      entry.transform=transform;
-      anchor.style.transform=transform;
-    }
+    entry.cx=cx;
+    entry.cy=cy;
+    placeWorkingRing(entry,x,y,scale);
     if(entry.pad!==pad){
       entry.pad=pad;
       element.style.left=element.style.top=`${-pad}px`;
       element.style.width=element.style.height=`${2*pad}px`;
     }
-    retimeTelemetryRing(element,duration);
+    if(anchor.style.opacity!==opacity)anchor.style.opacity=opacity;
+    retimeWorkingRing(element,duration,delay);
     if(entry.key===key){
       if(!element.hidden&&!circle.hasAttribute('data-composited-motion'))circle.setAttribute('data-composited-motion','');
       continue;
@@ -3873,22 +3934,22 @@ function syncTelemetryRingLayer(){
     const next=new Image();
     next.src=source;
     next.decode().then(()=>{
-      if(telemetryRingSprites.get(circle)!==entry||entry.key!==key)return;
-      const animation=circle.getAnimations().find(animation=>animation.animationName==='motion-spin');
+      if(sprites.get(circle)!==entry||entry.key!==key)return;
+      const animation=circle.getAnimations().find(animation=>animation.animationName===animationName);
       element.src=source;
       element.hidden=false;
-      const replacement=element.getAnimations().find(animation=>animation.animationName==='motion-spin');
+      const replacement=element.getAnimations().find(animation=>animation.animationName===animationName);
       if(animation?.currentTime!=null&&replacement)replacement.currentTime=animation.currentTime;
       circle.setAttribute('data-composited-motion','');
     }).catch(()=>{
-      if(telemetryRingSprites.get(circle)!==entry||entry.key!==key)return;
+      if(sprites.get(circle)!==entry||entry.key!==key)return;
       element.hidden=true;
       circle.removeAttribute('data-composited-motion');
     });
   }
 }
 
-function applyTelemetryViewBox(refit=false){
+function applyTelemetryViewBox(refit=false,moving=telemetrySim.rafId!==null,previousK=telemetrySim.view.k){
   const core=window.OrreryNetworkCore;
   if(refit&&core&&typeof core.fit==='function'&&telemetrySim.gmap.size){
     const full=miniViewport.parentElement===planetSvg?.parentElement;
@@ -3915,8 +3976,12 @@ function applyTelemetryViewBox(refit=false){
   miniDefaultZoom=1;
   miniMaxZoom=MINI_MAX_ZOOM;
   miniZoom=Math.max(1,Math.min(miniMaxZoom,safeK/Math.max(0.05,telemetrySim.fitK||1)));
+  if(core?.carryCloudRasters){
+    if(!moving)core.rasterizeClouds(telemetrySim.gEls,safeK);
+    else if(safeK!==previousK)core.invalidateCloudRastersForZoom(telemetrySim.gEls,safeK);
+  }
   scheduleArrivalPositions(miniMotion);
-  syncTelemetryRingLayer();
+  positionTelemetryWorkingRings();
 }
 function zoomTelemetryView(factor,clientX,clientY){
   if(!telemetrySim.mounted)return;
@@ -3934,7 +3999,7 @@ function zoomTelemetryView(factor,clientX,clientY){
   telemetrySim.view.vx=wx-px/nextK;
   telemetrySim.view.vy=wy-py/nextK;
   telemetrySim.userAdjusted=true;
-  applyTelemetryViewBox(false);
+  applyTelemetryViewBox(false,undefined,oldK);
   document.dispatchEvent(new CustomEvent('oc:mini-zoom',{detail:{zoom:miniZoom}}));
 }
 function clientToTelemetryWorld(clientX,clientY){
@@ -4007,9 +4072,9 @@ function bindTelemetryInteractions(){
       telemetrySim.simCool=1;
       telemetrySim.settledFrames=0;
       const core=window.OrreryNetworkCore;
-      if(core&&telemetrySim.gEls)core.paint(telemetrySim.gmap,telemetrySim.gEls,telemetrySim.nsize);
+      if(core&&telemetrySim.gEls)core.paint(telemetrySim.gmap,telemetrySim.gEls,telemetrySim.nsize,!motionIsReduced());
       scheduleArrivalPositions(miniMotion);
-      syncTelemetryRingLayer();
+      positionTelemetryWorkingRings();
       scheduleTelemetryTick();
       return;
     }
@@ -4035,7 +4100,11 @@ function bindTelemetryInteractions(){
       telemetrySim.drag=null;
       d.g.fixed=false;
       try{miniSvg.releasePointerCapture?.(event.pointerId);}catch(_){}
-      if(d.moved)scheduleTelemetryTick();
+      if(d.moved){
+        const core=window.OrreryNetworkCore;
+        if(motionIsReduced()&&core?.carryCloudRasters)core.rasterizeClouds(telemetrySim.gEls,telemetrySim.view.k);
+        scheduleTelemetryTick();
+      }
     }
     if(telemetrySim.pan&&telemetrySim.pan.id===event.pointerId){
       telemetrySim.pan=null;
@@ -4111,16 +4180,17 @@ function tickTelemetrySim(){
   }
   const core=window.OrreryNetworkCore;
   const delta=runTelemetryPhysicsStep();
-  core.paint(telemetrySim.gmap,telemetrySim.gEls,telemetrySim.nsize);
-  if(!telemetrySim.userAdjusted&&!telemetrySim.drag)applyTelemetryViewBox(true);
+  core.paint(telemetrySim.gmap,telemetrySim.gEls,telemetrySim.nsize,true);
+  if(!telemetrySim.userAdjusted&&!telemetrySim.drag)applyTelemetryViewBox(true,true);
   else{
     scheduleArrivalPositions(miniMotion);
-    syncTelemetryRingLayer();
+    positionTelemetryWorkingRings();
   }
   const settled=!telemetrySim.drag&&(delta<0.28||telemetrySim.simCool<=0.13);
   telemetrySim.settledFrames=settled?telemetrySim.settledFrames+1:0;
   if(telemetrySim.settledFrames>=4){
     stopTelemetrySim();
+    if(core.carryCloudRasters)core.rasterizeClouds(telemetrySim.gEls,telemetrySim.view.k);
     return;
   }
   telemetrySim.rafId=requestAnimationFrame(tickTelemetrySim);
@@ -4428,6 +4498,7 @@ function renderTelemetryMini({recenter=false}={}){
     ?`Planetarium view for ${subgraph.focusLabel}, ${miniNetworkDepth} hops`
     :'Planetarium physics graph');
   core.createDefs(scratch);
+  const previous=telemetrySim.gEls;
   telemetrySim.gEls=core.buildElements(scratch,nextMap,nextEdges,nextSpawn,{
     widthMultiplier:telemetrySim.lwMul,
     render:renderTelemetryNode,
@@ -4440,6 +4511,7 @@ function renderTelemetryMini({recenter=false}={}){
       }));
     },
   });
+  core.carryCloudRasters?.(previous,telemetrySim.gEls);
   // The kept groups are still mounted where they were. Swap the old layers for
   // the freshly built ones around them; the groups themselves are never moved.
   const keptSet=new Set(keptGroups.values());
@@ -4527,8 +4599,10 @@ function renderTelemetryMini({recenter=false}={}){
     const d=runTelemetryPhysicsStep();
     if(motionIsReduced()&&(d<0.28||telemetrySim.simCool<=0.13))break;
   }
-  core.paint(telemetrySim.gmap,telemetrySim.gEls,telemetrySim.nsize);
-  applyTelemetryViewBox(!telemetrySim.userAdjusted);
+  const moving=!motionIsReduced()&&(telemetrySim.rafId!==null||topologyChanged||telemetrySim.simCool>0.13);
+  core.paint(telemetrySim.gmap,telemetrySim.gEls,telemetrySim.nsize,moving);
+  applyTelemetryViewBox(!telemetrySim.userAdjusted,moving);
+  syncWorkingRingLayer();
   if(motionIsReduced()){
     stopTelemetrySim();
   }else if(topologyChanged||telemetrySim.simCool>0.13){
@@ -4541,10 +4615,11 @@ function retimeMiniWorkingRings(){
   for(const name of miniRingPhases.keys()){
     const group=miniMotion.nodes.get(name);
     updateMiniRingPhase(miniRingPhases,name,group,now);
-    // Recreate the animation at the saved phase while keeping the node and layout.
     const ring=group.querySelector('.orrery-motion-ring');
-    ring.replaceWith(ring.cloneNode());
+    // The SVG fallback starts again at the saved phase, while the sprite is retimed in place.
+    if(!ring.hasAttribute('data-composited-motion'))ring.replaceWith(ring.cloneNode());
   }
+  syncWorkingRingLayer();
 }
 // With one machine on screen the graph keeps its own layout, and gets the same
 // machine cloud and name that the multi-machine graph draws.
@@ -4578,6 +4653,7 @@ function drawSoloMachineCloud(slot,defs,layout,dimensions){
   slot.append(cloudLayer,labelLayer);
 }
 function renderMini({recenter=false}={}){
+  if(paneWindow&&!paneMailRail?.classList.contains('mail-phone-open')&&!planetarium?.contains(miniViewport))return;
   scheduleArrivalPositions(miniMotion);
   if(miniMode!=='orrery'){
     delete miniSvg.dataset.lineage;
@@ -4672,6 +4748,7 @@ function renderMini({recenter=false}={}){
   miniFocusedAgent=miniKeyboardAgentName(document.activeElement);
   syncMiniEdgeHighlight();
   if(!miniViewAdjusted&&(resetView||geometryChanged))centerMiniViewport();
+  syncWorkingRingLayer();
   syncMotionLoop();
 }
 /* Both Lineage surfaces use the same layout and drawing. */
@@ -4922,6 +4999,7 @@ function renderMiniLineage(recenter){
   const fitScale=Math.min(width/scene.width,height/scene.height);
   miniDefaultZoom=1;miniMaxZoom=Math.max(MINI_MAX_ZOOM,.65/fitScale);
   paintMiniZoom();
+  syncWorkingRingLayer();
 }
 
 function renderPlanetarium(){
@@ -4929,6 +5007,7 @@ function renderPlanetarium(){
   scheduleArrivalPositions(planetMotion);
   const result=renderLineage(planetMotion,lineageRoster(lineageMailLines),lineageMailLines);
   if(!result)return;
+  syncWorkingRingLayer(planetMotion);
   const {colors,machines}=result;
   planetarium.querySelector('.lineage-legend').replaceChildren(
     ...machines.map(machine=>{
@@ -4993,6 +5072,7 @@ function ensurePlanetarium(){
   planetMotion.nebula=OrreryLineage.createNebulaLayer(svgEl,planetSvg);
   planetSvg.appendChild(planetMotion.nebula.element);
   panel.append(head,planetSvg);
+  new ResizeObserver(()=>syncWorkingRingLayer(planetMotion)).observe(planetSvg);
   planetarium.appendChild(panel);
   planetarium.addEventListener('mousedown',event=>{
     if(event.target===planetarium)closePlanetarium();
@@ -5029,6 +5109,7 @@ function closePlanetarium(){
   if(planetarium.contains(telemetrySim.remoteDockAnchor))hideRemoteTelemetryDock(true);
   planetarium.classList.remove('on');
   planetarium.setAttribute('aria-hidden','true');
+  syncWorkingRingLayer(planetMotion);
   if(planetSvg.hasAttribute('hidden')){
     miniGraphDivider.before(miniViewport);
     renderMini({recenter:true});
@@ -5872,6 +5953,7 @@ document.addEventListener('oc:agent-exit-confirmed',event=>{
   miniMotion.states.delete(name);
   node.remove();
   scheduleArrivalPositions(miniMotion);
+  syncWorkingRingLayer();
 });
 document.addEventListener('oc:stage-agent',event=>{
   const name=event.detail&&event.detail.name||'';
@@ -5887,6 +5969,7 @@ document.addEventListener('oc:stage-agent',event=>{
     miniZoom=miniDefaultZoom;
     paintMiniZoom();
     centerMiniViewport();
+    syncWorkingRingLayer();
   }
   syncGraphSelection();
 });
@@ -6026,11 +6109,15 @@ miniSvg.addEventListener('focusout',event=>{
   miniFocusedAgent=miniKeyboardAgentName(event.relatedTarget);
   syncMiniEdgeHighlight();
 });
-window.addEventListener('orrery-color-theme-change',syncTelemetryRingLayer);
+function syncVisibleWorkingRings(){
+  syncWorkingRingLayer();
+  if(planetMotion)syncWorkingRingLayer(planetMotion);
+}
+window.addEventListener('orrery-color-theme-change',syncVisibleWorkingRings);
 window.addEventListener('orrery-color-theme-change',renderPlanetarium);
-reducedMotion?.addEventListener?.('change',syncTelemetryRingLayer);
+reducedMotion?.addEventListener?.('change',syncVisibleWorkingRings);
 installMiniZoom();
-watchMiniExpanded();
+if(!paneWindow)watchMiniExpanded();
 installMiniAppearance();
 installMiniEdgeSubject();
 installMiniPan();
@@ -6038,18 +6125,31 @@ installMiniGraphDivider();
 telemetrySim.params=resolveTelemetryNetParams();
 if(!telemetryCoreAvailable())void ensureTelemetryCore();
 renderMini();
-miniScroll.addEventListener('scroll',()=>scheduleArrivalPositions(miniMotion),{passive:true});
-new ResizeObserver(()=>{
-  closeExpandedIfHidden();
-  const width=miniViewport.clientWidth,height=miniViewport.clientHeight;
-  if(width&&height&&(width!==miniWidth||height!==miniHeight))renderMini();
+miniScroll.addEventListener('scroll',()=>{
   scheduleArrivalPositions(miniMotion);
-  syncMailHistory();
-  if(miniAppearancePanel?.matches(':popover-open'))positionMiniAppearancePanel();
-}).observe(miniViewport);
+},{passive:true});
+function watchMiniViewport(){
+  new ResizeObserver(()=>{
+    closeExpandedIfHidden();
+    const width=miniViewport.clientWidth,height=miniViewport.clientHeight;
+    if(width&&height&&(width!==miniWidth||height!==miniHeight))renderMini();
+    scheduleArrivalPositions(miniMotion);
+    syncMailHistory();
+    if(miniAppearancePanel?.matches(':popover-open'))positionMiniAppearancePanel();
+  }).observe(miniViewport);
+}
+if(paneWindow)document.addEventListener('oc:mail-phone-sheet',()=>{
+  watchMiniExpanded();
+  watchMiniViewport();
+},{once:true});
+else watchMiniViewport();
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden)stopTelemetrySim();
-  else if(miniMode==='telemetry'&&telemetrySim.mounted&&telemetrySim.simCool>0.13)scheduleTelemetryTick();
+  else if(miniMode==='telemetry'&&telemetrySim.mounted){
+    const core=window.OrreryNetworkCore;
+    if(telemetrySim.simCool>0.13&&!motionIsReduced())scheduleTelemetryTick();
+    else if(core?.carryCloudRasters)core.rasterizeClouds(telemetrySim.gEls,telemetrySim.view.k);
+  }
   syncMailHistory();
 });
 seedRecentMail();

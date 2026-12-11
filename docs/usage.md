@@ -21,7 +21,7 @@ ORRERY cockpit は、左の roster、中央の terminal、右の ORRERY Mail rai
 | agent が出した URL やパスを開きたい／手元のファイルを agent に渡したい | ターミナルの URL・パスをクリック／Finder でコピーしたファイルを composer に貼る | [ターミナルから開く・ターミナルに渡す](#ターミナルから開くターミナルに渡す) |
 | 画面を明るい配色にしたい | Settings › Color theme で `Light`（または `System`） | [配色テーマ（light mode）](#配色テーマlight-mode) |
 | Claude / Codex の利用枠の残りを知りたい | header の `LEFT` pill を見る。クリックで window ごとの残量 | [Usage（残量表示）](#usage残量表示) |
-| コンピューターの CPU・メモリー・ディスクの余裕を知りたい | `LEFT` pill の左の輪を見る。クリックでコンピューターごとの値と agent のブラウザー | [機械の負荷](#機械の負荷) |
+| コンピューターの CPU・メモリー・ディスクの余裕を知りたい | `LEFT` pill の左の輪を見る。クリックでコンピューターごとの値と agent のブラウザー | [コンピューターの負荷](#コンピューターの負荷) |
 | terminal の過去出力から末尾へ戻りたい | `↓ BOTTOM`、`Cmd+↓`、または active な session label / pane tab を再クリック | [Terminal](#terminal) |
 | agent を新しく起動したい | `+ NEW AGENT` で engine、directory、task を指定 | [NEW AGENT](#new-agent) |
 | 動いている agent の reasoning effort を途中で変えたい | 左 roster や Mini Graph の詳細カード（スマホは Reader 見出しタップ）の **Effort** スライダーをドラッグして離す | [Effort を途中で変える](#effort-を途中で変える) |
@@ -115,7 +115,7 @@ tile をクリックすると、右の mail rail の filter もその agent に�
 
 Antigravity では Telemetry API 53 以降が ORRERY の起動時の選択を表示し、稼働中の画面 relay と照合できるときはその実効値を表示します。起動記録などから値を確定できない場合は、項目に `Unknown` と理由が付きます。
 
-詳細 card から道具を変更できるのは、legacy の Claude Code／Codex CLI で、会話の照合と Restart／Resume の条件を満たす場合です。親付きは Telemetry API 45 以降、親なしは API 46 以降と保存済みの起動設定が必要です。表示された項目を選んで、同じ会話の **Restart** または **Resume** を確認します。Restart は作業中のターンを中断します。Codex App、常駐 agent、会話のみの Resume などでは変更ボタンに理由が出ます。
+詳細 card から道具を変更できるのは、legacy の Claude Code・Codex CLI・dsh・Hermes・Antigravity CLI で、会話の照合と Restart／Resume の条件を満たす場合です。表示された項目を選んで、同じ会話の **Restart** または **Resume** を確認します。Restart は作業中のターンを中断します。Codex App、常駐 agent、会話のみの Resume などでは変更ボタンに理由が出ます。
 
 ![Agent にカーソルを置くと、詳細に Computer use と Browser の現在の権限と選択肢が出る](images/cockpit_roster_detail.png)
 
@@ -132,7 +132,7 @@ header の `working` / `waiting` は稼働中 agent の数です。
 - header に `N need you` が出る。クリックするとその agent だけに roster を絞り、もう一度押すと解除する（待っている agent がいなくなると自動で解除）
 - mini-orrery と Planetarium の node の右上に `?`（質問待ち）か `!`（承認待ち）が付く
 - Reader に、まだ答えが要る承認や質問のカードがある間も、その agent を need you に数える。答えてカードが閉じると元の表示に戻る
-- 別のコンピューターで待つ agent も need you に数える。その機械の見出しにも `N need you` が出て、絞り込むとその機械の行が開く
+- 別のコンピューターで待つ agent も need you に数える。そのコンピューターの見出しにも `N need you` が出て、絞り込むとそのコンピューターの行が開く
 
 tile をクリックすればそのターミナルに入り、質問を読んで composer から答えを送れます。答えて agent が動き出すと、点滅と `need you` は消えます。
 
@@ -146,7 +146,7 @@ TELEMETRY の NETWORK での見え方は [介入待ちの見分け方](#介入�
 
 tile に mouse を乗せると、agent 名の右に copy icon が出ます。クリックすると agent 名だけ（role を含まない、Mail と spawn が使う名前そのもの）をクリップボードに入れ、右下に `COPIED · <name>` と出ます。Mail の宛先や、別の agent への指示文にそのまま貼れます。
 
-クリップボードが使えない window や、ブラウザが書き込みを許可しなかった場合は `COPY FAILED · …` と出ます。3秒待っても応答がない場合も失敗として表示します。Select mode の間は icon を出しません。
+クリップボードが使えない window や、ブラウザーが書き込みを許可しなかった場合は `COPY FAILED · …` と出ます。3秒待っても応答がない場合も失敗として表示します。Select mode の間は icon を出しません。
 
 ### Role と Task の編集
 
@@ -196,7 +196,9 @@ Settings の `Usage` で、Claude・Codex・OpenCode Go・DeepSeekなどのprovi
 
 独立の窓（[独立の窓](#独立の窓)）では、残量表示を取りに行きません。
 
-## 機械の負荷
+<a id="機械の負荷"></a>
+
+## コンピューターの負荷
 
 header の `LEFT` pill の左の輪は、つないでいるコンピューターの負荷です。すべてのコンピューターのうち、いちばん使われている資源を 1 つ選び、その使用率を輪と % で、資源の種類を文字で示します。mouse を乗せると、コンピューター名・資源・値が出ます。
 
@@ -219,7 +221,7 @@ header の `LEFT` pill の左の輪は、つないでいるコンピューター
 
 値は 30 秒ごと（一覧を開いている間は 5 秒ごと）に読み直し、tab が隠れている間は読みません。1 回読めなかったときは前回の値を残して `Last reading` と示し、5 秒後に読み直します。2 回続けて読めないと輪は空になります。
 
-この表示には machine resources に対応した ORRERY Telemetry（API 79 以降）が要ります。古い Telemetry では輪を出しません。別のコンピューターにも同じ更新が要り、読めないコンピューターは一覧に `Unavailable` と出ます。輪を消すには **Settings → Appearance → Machine resources indicator** を切ります。独立の窓では出ません。
+この表示には `/api/version` で `machine_resources: true` を返す ORRERY Telemetry が要ります。未対応の Telemetry では輪を出しません。別のコンピューターにも同じ対応が要り、読めないコンピューターは一覧に `Unavailable` と出ます。輪を消すには **Settings → Appearance → Machine resources indicator** を切ります。独立の窓では出ません。
 
 ## Select と一括 EXIT
 
@@ -268,7 +270,7 @@ Claude の `!` の記録は **SHELL** と表示し、続くコマンドと出力
 
 表示できない場合は、パネルに理由と次の操作が表示されます。起動直後や最初の発言前なら少し待って再試行し、古い会話や紐付けを確認できない場合は新しい子を開いてください。Codex の記録が観測されない場合は ORRERY plugin を有効にして `/hooks` で確認し、新しく起動します。記録が無効・書き込み不可の場合は provider の記録設定や保存先を確認します。古い dashboard、未対応の形式、dsh の依存関係不足なども画面に案内されます。
 
-legacy では Codex と、Telemetry API 35 以降で紐付けを確認した Claude Code・dsh・Hermes を読めます。古い dashboard では Codex のみです。Claude・Codex・dsh は過去ページを読めます。dsh は記録された append の時系列、Hermes は現在の bound segment の直近 snapshot（最大200件）で、圧縮前の segment は含みません。fresh は保護された API の直近の本文 snapshot（最大200件、量の制限あり）で、過去ページと tool の要約には未対応です。保持上限で更新が止まったときは、一番下までスクロールすると最新を読み直して追随を再開します。**↓（最新へ）** でも再開できます。端末から消えた代替画面の描画は復元できません。[操作と上限の詳細](../bridge/README.md)
+legacy では Codex と、紐付けを確認した Claude Code・dsh・Hermes・Antigravity を読めます。Claude・Codex・dsh は過去ページを読めます。dsh は記録された append の時系列、Hermes は現在の bound segment の直近 snapshot（最大200件）で、圧縮前の segment は含みません。fresh は保護された API の直近の本文 snapshot（最大200件、量の制限あり）で、過去ページと tool の要約には未対応です。保持上限で更新が止まったときは、一番下までスクロールすると最新を読み直して追随を再開します。**↓（最新へ）** でも再開できます。端末から消えた代替画面の描画は復元できません。[操作と上限の詳細](../bridge/README.md)
 
 ### Reader で承認する
 
@@ -310,7 +312,7 @@ terminal は `xterm.js` を使い、ORRERY backend の `/ws` と tmux control mo
 - browser 側6000行の scrollback
 - `↓BOTTOM` または `Cmd+↓` で末尾へ移動
 - backend 切断後1.5秒で自動再接続
-- pane 内の URL はクリックで既定ブラウザ、`/…` や `~/…` の絶対パスはクリックで Finder（ファイルは選択表示、フォルダは開く）。空白入りのパスも実在する範囲まで自動で判定。`/compact` のような 1 語や相対パスはリンクにならない
+- pane 内の URL はクリックで既定ブラウザー、`/…` や `~/…` の絶対パスはクリックで Finder（ファイルは選択表示、フォルダは開く）。空白入りのパスも実在する範囲まで自動で判定。`/compact` のような 1 語や相対パスはリンクにならない
 
 active な session label / pane tab を再クリックしても末尾へ移動します。`Cmd+↓` は Mac だけです。Windows では `↓ BOTTOM` か label の再クリックを使います。session group の `×` は cockpit から detach するだけで、tmux session を kill しません。pane tab の `×` は backend へ pane close を要求しますが、破壊的 close は `orrery-` prefix の管理 session だけに制限され、最後の1 pane は閉じません。tmux session が終了し、backend がその消滅を確認できた場合は session group も消えます。一時的な backend 切断や tmux の確認に失敗した場合は group を `closed` のまま残し、自動再接続を待ちます。最後の session の終了とともに tmux server 自体も終了した場合（既定の `exit-empty on`）も、確認不能として group は `closed` のまま残ります。
 
@@ -435,7 +437,7 @@ composer は対象の pane に入力を貼り付け、送信できる状態を�
 
 IME composition 中の Enter は誤送信を避ける guard があります。送信履歴も `localStorage` に保存されます。
 
-送信ボタンは `Enter` と同じ送信です。受領を確認すると `Sent to <agent>` と出ます。端末が受領を返さないことがあり、そのときは入力欄に文が残ったまま、警告のアイコンと `Not confirmed` を表示します（説明は hover で読めます）。文は端末に届いている可能性があるので、矢印のボタン（send again）で再送するか、届いていなければ × のボタン（dismiss）で表示だけ消してください。同じ文をそのまま送り直す操作は止めてあります。端末から遅れて受領が返れば、入力欄は自動で空になります。作業中の Hermes にも人が composer から通常文を送れます。届いた文は Hermes の作業中の入力設定（既定は中断）に従います。ORRERY Mail の自動通知は、Hermes の作業が落ち着くまで待ちます。
+送信ボタンは `Enter` と同じ送信です。受領を確認すると `Sent to <agent>` と出ます。端末が受領を返さないことがあり、そのときは入力欄に文が残ったまま、警告のアイコンと `Not confirmed` を表示します（説明は hover で読めます）。文は端末に届いている可能性があるので、矢印のボタン（send again）で再送するか、届いていなければ × のボタン（dismiss）で表示だけ消してください。同じ文をそのまま送り直す操作は止めてあります。送信が Enter の前で止まっていた場合、send again は端末に残った下書きを貼り直さず、Enter だけで送ります。cockpit 自身が貼ってまだ Enter を送っていない同じ文だと確かめられたときだけで、ほかの下書きは断って残します。端末から遅れて受領が返れば、入力欄は自動で空になります。作業中の Hermes にも人が composer から通常文を送れます。届いた文は Hermes の作業中の入力設定（既定は中断）に従います。ORRERY Mail の自動通知は、Hermes の作業が落ち着くまで待ちます。
 
 選択した agent が作業中で、下書き・添付・宛先の明示指定がないとき、送信ボタンが停止ボタン（■）になります。候補が開いている間は、`Esc` で先に候補を閉じます。
 
@@ -448,10 +450,10 @@ IME composition 中の Enter は誤送信を避ける guard があります。�
 | 送信先 | skill を探す場所 | built-in |
 | --- | --- | --- |
 | Claude Code | `~/.claude/skills` | compact / clear / model / mcp / resume / help |
-| Codex CLI | 対象 pane の `CODEX_HOME` と作業フォルダーを使う native カタログ。作業フォルダーを照合できない場合は組み込みコマンドとユーザーの skill を表示 | compact / new / model / approvals / status / help |
+| Codex CLI | 対象 pane の `CODEX_HOME` と作業フォルダーを使う native カタログ。作業フォルダーを照合できない場合は組み込みコマンドとユーザーの skill を表示 | compact / new / model / approvals / status / skills / permissions / review / mcp / plan / diff / copy / resume / help |
 | dsh | `~/.agentstack/skills` と Claude の skill ディレクトリ。同名の場合は Claude 側を優先 | — |
 | Hermes | `~/.agentstack/skills` | — |
-| Antigravity CLI | `~/.gemini/antigravity-cli/skills` | compact / skills / help |
+| Antigravity CLI | `~/.gemini/config/skills`（主）、`~/.gemini/skills`、`~/.gemini/antigravity-cli/skills` | compact / skills / help |
 | Gemini | `~/.gemini/skills` | compress / clear / model / mcp / stats / help |
 
 ![Codex の入力欄で / を打つと、/approvals と $review-pr が候補に並ぶ](images/cockpit_skill_menu.png)
@@ -516,7 +518,7 @@ DeepSeek・dsh / Hermesを初めて使う場合は、ガイドと同じ次の順
 
 5. macOS の legacy 接続で Telemetry API 53 以降のカタログに `computer_modes` がある場合、**Computer use** で **Off**（画面の道具なし）、**View**（確認）、**Control**（確認と操作）を選べます。Claude Code、Codex CLI、dsh、Hermes、Antigravity CLI が対象です。旧カタログではスイッチを表示する場合があり、互換の Cua Driver 指定を使います。**Browser** は利用可能な Off・Temporary Chrome・My Browser（**Settings → Browser** で選んだ Chrome・Brave・Edge）・ego lite から選びます。ego lite では、続けて **No sign-in**（ログインしない公開用 profile）か **Sign in**（ログイン用 profile で、あなたとして操作する）を選びます。ログイン用 profile が 2 つ以上あるときだけ、使う profile も選びます。ego lite を使えないときは、理由が 1 行出ます（[準備](computer-use.md#new-agent)）。古いカタログでは単一のスイッチになる場合があります。fresh ではこの道具欄を表示しません。スマホは専用の [New agent の案内](mobile.md) を参照してください。
 
-2 台以上のコンピューターをつないでいるときは、起動する機械の選択も出ます（既定は **This machine**）。別の機械を選ぶと、model・effort・フォルダーの候補はその機械から取り、Computer use と Browser の欄は出ません。起動すると、その機械の agent を開きます。機械をつなぐ手順は [Peer Mail](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md) にあります。
+2 台以上のコンピューターをつないでいるときは、起動するコンピューターの選択も出ます（既定は **This machine**）。別のコンピューターを選ぶと、model・effort・フォルダーの候補はそのコンピューターから取ります。そのコンピューターの Telemetry が新しい版なら、harness・Computer use・Browser・名前・role もこのコンピューターと同じ欄で選べ、候補はそのコンピューターが出せるものです。出せない Browser の種類は理由付きで灰色になり、出せない選択で起動すると、そのコンピューターが起動の前に理由を添えて断り、理由はフォームに出ます。古い版のコンピューターでは、これらの欄は出ません。起動すると、そのコンピューターの agent を開きます。コンピューターをつなぐ手順は [Peer Mail](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md) にあります。
 
 ORRERY の NEW AGENT は独立 agent として起動します。Antigravity の親なし起動には、macOS か Linux（WSL を含む）と、カタログに standalone 対応を返す Telemetry（API 50 以降）が必要です。対応する起動では Git 管理外の作業フォルダーも選べます。親を付ける場合や Isolation を指定する場合は独立した Telemetry の NEW AGENT を使います。古い Telemetry で親なしに対応しない場合は、Telemetry 側の委任起動を使います。準備と併用条件は Telemetry の [Computer use](computer-use.md) と [Antigravity](antigravity.md) を参照してください。
 
@@ -529,7 +531,7 @@ GIF は cockpit の実画面と撮影用のデモカタログを使い、起動�
 - Auto または Scientist + Adjective の identity
 - Model、Harness、表示される場合は Helper model・reasoning effort
 - working directory
-- 2 台以上をつないでいる場合は起動する機械
+- 2 台以上をつないでいる場合は起動するコンピューター
 - 利用できる場合は Computer use と Browser
 - task（必須、最大4000文字）
 - role
@@ -586,11 +588,11 @@ ORRERY Mail 見出し右上の **...**（Graph and mail tools）には次の項�
 | **View** | すべて | Lineage / Focus / Planetarium |
 | **Network depth** | Focus・Planetarium | 1〜3 hops（既定は 2 hops） |
 | **Mail links** | Focus・Planetarium | **Keep visible**（既定）か **Fade after 90 seconds** |
-| **Working ring speed** | すべて | 作業中の輪の速さ（既定 65%、0% で止まる） |
+| **Working ring speed** | すべて | 作業中の輪の速さ（既定 48%、0% で止まる） |
 | **Working ring opacity**・**Working ring stroke width** | Lineage・Focus | 作業中の輪の濃さ（既定 90%）、線の太さ（既定 1.6 px） |
 | **Maximum halo width**・**Node size**・**Name text size** など線と node の見た目 | Focus | 線の光の幅と濃さ、線の太さと最低の濃さ、node と名前の大きさ、輪の間隔 |
 | **Show role** | すべて | node の下に役割を出すか |
-| **Role text size** | すべて | 役割の文字の大きさ（70〜160%、既定 100%） |
+| **Role text size** | すべて | 役割の文字の大きさ（70〜160%、既定 90%） |
 | network 図の配置 | Planetarium | ORRERY Telemetry の network 図の配置の設定 |
 
 ### 色・輪・印の読み方
@@ -640,7 +642,7 @@ Planetarium は、すべての agent を network 図で見る全画面です。�
 
 mail card をクリックすると、rail の下半分がその message の drawer に切り替わります。drawer には送信者、宛先（to / cc の区別）、正確な時刻と経過時間、importance、件名、本文が出ます。thread のある message は `thread (n)` で時系列表示に切り替わり、thread 内の項目をクリックするとその message を開きます。`←` か `Esc` で一覧に戻ります。
 
-mail card や送信者名をクリックしても、terminal へは移りません。agent の terminal を開くには、左 roster の tile か mini-orrery の node を使います。逆向きには連動していて、roster の tile を選ぶ、mini-orrery の node を押す、terminal の pane を focus する、のいずれかで filter chip がその agent に切り替わります（pane の場合は、その agent の mail が一覧にあるときだけ）。chip に出ていない agent を選ぶと、その agent の最近の mail を追加で取得します。
+mail card をクリックすると本文の drawer が開きます。送信者名をクリックすると、ローカルの agent は Reader、別マシンの peer agent は `REMOTE` pane を開きます（pane を開けない場合はその相手の mail 絞り込みになります）。逆向きには連動していて、roster の tile を選ぶ、mini-orrery の node を押す、terminal の pane を focus する、のいずれかで filter chip がその agent に切り替わります（pane の場合は、その agent の mail が一覧にあるときだけ）。chip に出ていない agent を選ぶと、その agent の最近の mail を追加で取得します。
 右 rail の見出しの右は、普段は `live · 5m` です。ここに `project key not configured` と出ているときは、Mail の DB を読む project key が設定されていません（[設定](configuration.md)）。
 
 mail UI は表示専用です。reply / send 操作はありません。DB は SQLite read-only mode で開きますが、cockpit の他機能には terminal input や spawn などの変更操作があります。
@@ -737,6 +739,7 @@ Settings の先頭にある **Text size** で、Agents、Reader、Terminal、右
 
 - **Browser**: My Browser に使うブラウザー（Chrome・Brave・Edge）と、ego lite の profile を選びます（[Computer use](computer-use.md#new-agent)）。
 - **Protected folders**: 予約が要るフォルダーを確かめ、足し、外します。次のツール呼び出しから効き、agent の再起動は要りません（[ファイル予約](file-reservations.md)）。
+- **Terminal** の **Selected pane actions**: 選択中の pane（`<session> · <paneId>`）について、端末サイズを ORRERY 側で握るか tmux 側に追従するか（`FOLLOW · Claim terminal size` / `CLAIMED · Release to follow`）を切り替え、外部端末（Mac は `GHOSTTY`、Windows は `WIN TERMINAL`）で開けます。対話端末が無ければ自動で Claim、あれば Follow になり、手動で選んだ状態が優先します（pane 未選択時はボタンを隠します）。
 - **Orrery** の **Context rotation dry run**: 既定は Off です。会話の使用率が閾値（既定 80%、70〜95%）を超えた管理下の子について、引継ぎのスナップショットを見せます。見せるだけで、子は交代しません（[詳しい条件](DESIGN_context_rotation.md)）。
 - **Connections**: Local と OpenCode Go の model ごとに、選べる effort を JSON で書きます。書いていない model には effort を送らず、slider も出ません。
 

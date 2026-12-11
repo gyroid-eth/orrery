@@ -71,7 +71,7 @@ installer はこれらの値を保存し、通常の更新で引き継ぎます�
 | `AGENTSTACK_DASHBOARD_ALLOWED_ORIGINS` | 空文字 | legacy dashboard で追加許可する固定の HTTP(S) origin。半角スペース区切り。下記参照 |
 | `AGENTSTACK_MAIL_DB` | `~/.agentstack/mail/storage.sqlite3` | ORRERY Mail SQLite |
 | `AGENTSTACK_MAIL_ENV` | `~/.agentstack/mail/.env` | standalone dashboard の互換 bearer 参照先。installer は service render を明示 |
-| `AGENTSTACK_MAIL_HTTP_BEARER_MODE` | `disabled` | legacy Authorization header を付けない |
+| `AGENTSTACK_MAIL_HTTP_BEARER_MODE` | `auto`（`install.sh` が生成する `env.sh` は `disabled`） | `disabled` で legacy Authorization header を付けない |
 | `AGENTSTACK_PROJECT_KEY` | 未設定 | 初期作業フォルダ（新しい方式 **instance scope** では初期 canonical project 行・初期保護フォルダ・既定 `logs/` の起点。古い方式 **project scope** では Mail の project 名前空間キー） |
 | `AGENTSTACK_VAULT` | 未設定 | project key 不在時の fallback と、vault 内 Output item の Obsidian link hint |
 | `AGENTSTACK_DELIVERABLE_ROOTS` | 未設定 | `:` 区切りで `LOG_*.md` を再帰走査する root。未設定時は project の `logs/` |
@@ -86,7 +86,7 @@ installer はこれらの値を保存し、通常の更新で引き継ぎます�
 | `AGENTSTACK_PORTRAITS_DIR` | 未設定 | private PNG overlay directory |
 | `AGENTSTACK_CUSTOM_PORTRAITS` | 未設定 | agent name → portrait key JSON |
 | `AGENTSTACK_SPAWN_SCRIPT` | `$AGENTSTACK_HOOKS_DIR/spawn_child.sh` | NEW AGENT launcher |
-| `AGENTSTACK_SPAWN_DIRS` | `~` | `:` 区切りの spawn directory preset |
+| `AGENTSTACK_SPAWN_DIRS` | `[project key, "~"]`（fresh mode では `~`） | `:` 区切りの spawn directory preset |
 | `AGENTSTACK_SPAWN_ROOTS` | `$HOME` | `:` 区切りの directory typeahead 許可 root |
 | `AGENTSTACK_CLAUDE_MODELS` | 未設定 | `,` 区切りの dashboard Claude model 明示 override |
 | `AGENTSTACK_CODEX_MODELS` | `unset` | `,` 区切りの dashboard Codex model allow-list |
@@ -96,16 +96,9 @@ installer はこれらの値を保存し、通常の更新で引き継ぎます�
 
 path 系は `~` を展開します。空文字は未設定として扱います。integer の `AGENTSTACK_PORT` が不正なら `8770` に戻ります。
 
-`AGENTSTACK_GEMINI_STANDALONE_SANDBOX` は Dashboard を起動するプロセス環境で
-設定するか、インストール先の `env.sh` に `export AGENTSTACK_GEMINI_STANDALONE_SANDBOX=on`
-のようなリテラルな代入を追記してください。起動・再開時は空でないプロセス環境の値が
-優先されます。
+`AGENTSTACK_GEMINI_STANDALONE_SANDBOX` は、`scripts/install.sh --gemini-standalone-sandbox on|off|inherit` で `env.sh`・launchd / systemd・`install-state.json` に保存でき、通常の再インストールでも引き継ぎます。Dashboard を起動するプロセス環境で指定した場合は、空でないプロセス環境の値が優先されます。
 
-常駐 Dashboard は macOS では launchd、Linux/WSL ではサービスの起動機構から
-起動するため、`~/.zshrc` や `~/.bashrc` を読み込みません。常駐 Dashboard に設定する
-場合は、インストール先の `env.sh` にリテラルな `export` 代入を追記してください。
-installer はこの変数を保存しません。`scripts/install.sh` の再実行で
-`env.sh` が再生成されるため、ファイルで設定する場合は再実行後に追記し直してください。
+常駐 Dashboard は macOS では launchd、Linux/WSL ではサービスの起動機構から起動するため、`~/.zshrc` や `~/.bashrc` を読み込みません。常駐 Dashboard の既定を変える場合は、`scripts/install.sh --gemini-standalone-sandbox on|off|inherit` で設定してください。
 
 murmur の言語は `?lang=ja` / `?lang=en`、`AGENTSTACK_LANG`、browser の
 `navigator.language` / `navigator.languages` の順で決まります。browser の言語に
@@ -341,8 +334,8 @@ namespace を使います。この分離は namespace の選択を変えず、in
 | `efficient-file-io:on` | オフ | 標準起動の Claude Code・Codex・Antigravity・dsh・Hermes で既定をオンにするには、`env.sh` の `AGENTSTACK_CHILD_DEFAULT_TOOLS` にこの項目を追加します。まとめ読みと、一括編集をスクリプトで行う前に全対象を予約する指示が加わります。ダッシュボードでは **Settings → Experimental → Efficient file reads and edits** を切り替えます。この設定は、以降の対応するローカル起動で起動側の既定値より優先されます。起動ごとに選ぶには、CLI の `--tools efficient-file-io:on` または `--tools efficient-file-io:off`、API の真偽値 `tools.efficient_file_io` を使います。Antigravity には共通設定が適用されます。 |
 | `AGENTSTACK_CODEX_ADD_DIRS` | 未設定 | Codex child に追加で書込を許す root（`:` 区切り）。`--codex-add-dirs` で永続化 |
 | `AGENTSTACK_WORKTREE_ROOT` | `$AGENTSTACK_HOME/worktrees` | 新規 isolated worktree の永続 root。installer 実行時の環境変数で上書き・永続化 |
-| `AGENTSTACK_CLAUDE_CHILD_CHROME` | 未設定 | `1` で `spawn_child.sh` が起動する Claude child に `--chrome` を付ける（Claude in Chrome）。未設定・`0` は inherit（起動コマンドを変えない）。CLI の `--claude-chrome` が優先。Codex child では無視。[詳細](delegation.md#claude-child-とブラウザ操作claude-in-chrome) |
-| `AGENTSTACK_CLAUDE_CHILD_CHROME_DEVICE` | 未設定 | Claude child に使わせるブラウザの deviceId。設定すると `AGENTSTACK_CLAUDE_CHILD_CHROME=1` と同じ。CLI の `--claude-chrome-device` が優先。技術的な隔離ではなく child への指示 |
+| `AGENTSTACK_CLAUDE_CHILD_CHROME` | 未設定 | `1` で `spawn_child.sh` が起動する Claude child に `--chrome` を付ける（Claude in Chrome）。未設定・`0` は inherit（起動コマンドを変えない）。CLI の `--claude-chrome` が優先。Codex child では無視。[詳細](delegation.md#claude-child-とブラウザー操作claude-in-chrome) |
+| `AGENTSTACK_CLAUDE_CHILD_CHROME_DEVICE` | 未設定 | Claude child に使わせるブラウザーの deviceId。設定すると `AGENTSTACK_CLAUDE_CHILD_CHROME=1` と同じ。CLI の `--claude-chrome-device` が優先。技術的な隔離ではなく child への指示 |
 | `AGENTSTACK_CHILD_RESUME_RETENTION_DAYS` | `30` | 正常終了した Claude / Codex child の再開用 state / credential を保持する日数。installer の `--child-resume-retention-days DAYS` で永続化。`0` は従来どおり cleanup 時に全削除 |
 | `AGENTSTACK_WSL_ANCHOR` | `1` | WSL の従来モード用。agent の稼働・起動中や dashboard の表示中に隠れた `wsl.exe` で保持し、無活動が60秒続くと手放す。Windows の設定は読み取りのみ。 `0` で無効。installer の `--no-wsl-anchor` / `--wsl-anchor` で永続化 |
 
@@ -353,7 +346,7 @@ namespace を使います。この分離は namespace の選択を変えず、in
 | Claude Code | Bash sandbox を無効にする | Claude Code の sandbox を有効にする |
 | Codex CLI | `danger-full-access` | `workspace-write` |
 | Antigravity CLI | `accept-edits`、terminal sandbox 無効、`command(*)` を許可リストに追加 | `auto` と terminal sandbox を要求する |
-| dsh | `danger-full-access` | `workspace-write` |
+| dsh | `AGENTSTACK_CHILD_SANDBOX` 非参照。既定は `workspace-write` | `AGENTSTACK_CHILD_SANDBOX` 非参照。既定は `workspace-write` |
 | Hermes | local terminal backend を使う | Hermes 側の terminal backend に従う。隔離には Docker などの backend の設定が必要 |
 
 従来の親付き Codex の起動・再開では、どちらの sandbox 設定でも `AGENTSTACK_CODEX_CHILD_APPROVAL` を使います。明示 fresh の親付き Codex は起動プロセスの `AGENTSTACK_CODEX_APPROVAL` を使います。[起動・再開経路ごとの承認設定](launchers.md#codex-固有の起動)
@@ -399,9 +392,9 @@ export AGENTSTACK_OBSIDIAN_APP="/Applications/Obsidian.app/Contents/MacOS/Obsidi
 | `AGENTSTACK_ENV_FILE` | 未設定 | `agentstack-preregister-child` / `agentstack-reregister` が標準 `env.sh` より先に読む追加 env file |
 | `AGENTSTACK_CLAUDE_JSON` | `~/.claude.json` | Claude child 用 MCP config を作るとき、既存 ORRERY Mail server 名を読む source |
 | `AGENTSTACK_MANAGED_AGENTS_FILE` | `$AGENTSTACK_RUNTIME_DIR/managed_agents.txt` | title / spawn / cleanup helper が管理する agent 名一覧 |
-| `AGENTSTACK_MCP_HEALTH_URL` | `AGENTSTACK_MCP_URL` から導出 | `session-start-reminder.sh` の liveness endpoint |
+| `AGENTSTACK_MCP_HEALTH_URL` | 未設定 | 明示設定時のみ `session-start-reminder.sh` が叩く liveness endpoint（未設定時は `AGENTSTACK_MCP_URL` へ MCP `health_check` を POST） |
 | `AGENTSTACK_MCP_PROXY` | `$AGENTSTACK_HOME/integrations/codex_app/plugin/scripts/run-mcp.sh` | spawned child ごとの認証済み stdio proxy runner |
-| `AGENTSTACK_PREREGISTER_CHILD` | `$AGENTSTACK_HOME/bin/agentstack-preregister-child` | `/delegate` が child-owned token を生成する helper |
+| `AGENTSTACK_PREREGISTER_CHILD` | `$AGENTSTACK_HOME/bin/agentstack-preregister-child` | `/delegate` の `SKILL.md` 手順で参照する child-owned token 生成 helper（ランタイムスクリプトは直接参照しない） |
 | `AGENTSTACK_MAIL_WATCHER_SESSION` | `mail-watcher` | launcher が起動・再利用する watcher の tmux session 名 |
 | `AGENTSTACK_MAIL_WATCHER_LOCK_DIR` | `$AGENTSTACK_RUNTIME_DIR/mail-watcher.lock`（利用者ごと） | watcher の単一起動 lock dir。`_PIDFILE`・`_HEARTBEAT` を含め、他人が所有する path（file・symlink の参照先も）を指す設定のときは、何も書かずに止まって直し方を log に出す |
 | `AGENTSTACK_MAIL_WATCHER_PIDFILE` | lock dir の `watcher.pid` | dashboard が非 launchd watcher の実プロセスを照合する pidfile |
@@ -413,7 +406,7 @@ export AGENTSTACK_OBSIDIAN_APP="/Applications/Obsidian.app/Contents/MacOS/Obsidi
 
 通知は相手の入力欄に直接タイプされます。子を何体も走らせていると、人間が親と会話している最中に進捗報告が挟まって話が細切れになります。`AGENTSTACK_MAIL_NOTIFY_MIN_IMPORTANCE=high` にすると、`normal` 以下は割り込まなくなります。**メールが消えるわけではありません。** signal はそのまま残り、次に `fetch_inbox` を呼べば普通に読めます。奪うのは割り込む権利であって、届く権利ではありません。完了報告を確実に受け取りたい場合は、子に `importance="high"` で送らせてください（`/delegate` の既定はそうなっています）。
 
-watcher は fswatch のイベントで signal を拾い、取りこぼしを回復 scan で拾います。Linux（WSL を含む）の fswatch は inotify の再帰 watch を自分で足すため、新しくできた受信者フォルダの watch が付く前に書かれた signal は通知されません（inotify(7) の既知の制約）。受信者フォルダは配送のたびに消えて次の1通で作り直されるので、以前は WSL でほとんどの通知が30秒ごとの scan を待っていました。Linux では回復 scan を2秒にしているため、この場合も数秒で届きます。macOS（FSEvents）は30秒のままです。同じ message の再試行間隔は、scan の間隔にかかわらず30秒です。書きかけで JSON として読めない signal は、配送も記録もせずに残し、次の scan で読み直します。
+watcher は macOS では `fswatch`、Linux（WSL を含む）では `inotifywait` のイベントで signal を拾い、取りこぼしを回復 scan で拾います。受信者フォルダは配送後も保持します。Linux（WSL を含む）では新しい受信者フォルダへの watch 設定前に書かれた signal も素早く拾えるよう回復 scan を 2 秒にしており、macOS（FSEvents）は 30 秒です。同じ message の再試行間隔は、scan の間隔にかかわらず 30 秒です。書きかけで JSON として読めない signal は、配送も記録もせずに残し、次の scan で読み直します。
 
 `AGENTSTACK_MCP_PROXY` が欠けても spawn 自体は継続しますが、child は shared endpoint へ fallback し、自分の owner token を明示して認証する必要があります。通常は path を差し替えるより `./scripts/install.sh` を再実行して proxy payload を復旧してください。
 

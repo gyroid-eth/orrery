@@ -1,6 +1,13 @@
 """The right-pane graph grows in place; its key is now in the Goo menu."""
+import pytest
+
 from test_cockpit_tour import tour_browser
+from test_demo_mode_browser import CHROME, SHARED_CDP, browser
+from test_demo_mode_browser import wait as wait_for_solo
 from test_goo_menu import click_bubble, wait
+
+
+needs_solo_browser = pytest.mark.skipif(not (CHROME or SHARED_CDP), reason='no Chromium for solo window tests')
 
 
 def test_mini_graph_expands_in_the_mail_pane_and_returns(tour_browser):
@@ -233,6 +240,65 @@ def test_full_screen_lineage_updates_as_agents_join_and_leave(tour_browser):
     before = {'nodes': ['Atlas', 'Beacon', 'Pilot', 'Scout'], 'links': ['Atlas', 'Beacon', 'Scout']}
     assert result['before'] == result['left'] == before
     assert result['joined'] == {**before, 'nodes': sorted([*before['nodes'], 'Independent'])}
+
+
+@needs_solo_browser
+def test_solo_full_screen_focus_keeps_updating_after_the_mail_sheet_closes():
+    with browser() as (go, evaluate):
+        evaluate.client.call('Emulation.setDeviceMetricsOverride', width=850, height=800,
+                             deviceScaleFactor=1, mobile=False)
+        go('solo=1&session=SoloFixture&peer_preview=1')
+        assert wait_for_solo(evaluate, "Boolean(window.OrreryRail && document.querySelector('.mail-phone-launcher:not([hidden])'))")
+        evaluate("""(() => {
+          window.publishSoloAgents = names => {
+            currentAgents = names.map(name => ({
+              name, category:'agent', program:'codex', provider:'openai', running:true, act_state:'wait',
+            }));
+            document.dispatchEvent(new CustomEvent('oc:agents', {detail:{agents:currentAgents}}));
+          };
+          publishSoloAgents(['SoloFixture', 'LeavingFixture']);
+          OC.setMiniView('network');
+          document.querySelector('.mail-phone-launcher').click();
+          OrreryRail.openFullGraph();
+        })()""")
+        assert wait_for_solo(evaluate, """Boolean(document.querySelector(
+          '#planetariumOverlay.on #orrery [data-agent="LeavingFixture"]'))""")
+        assert evaluate("document.querySelector('#planetariumOverlay .planetarium-title').textContent") == 'Focus'
+
+        evaluate.client.call('Emulation.setDeviceMetricsOverride', width=1120, height=800,
+                             deviceScaleFactor=1, mobile=False)
+        assert wait_for_solo(evaluate, """innerWidth === 1120 &&
+          !document.getElementById('mailRail').classList.contains('mail-phone-open')""")
+        assert evaluate("Boolean(document.querySelector('#planetariumOverlay.on #miniGraphViewport'))")
+        evaluate("publishSoloAgents(['SoloFixture', 'JoinedFixture'])")
+        assert wait_for_solo(evaluate, """Boolean(document.querySelector(
+          '#planetariumOverlay.on #orrery [data-agent="JoinedFixture"]')) &&
+          !document.querySelector('#planetariumOverlay.on #orrery [data-agent="LeavingFixture"]')""")
+
+
+@needs_solo_browser
+def test_opening_solo_mail_from_a_party_renders_the_list_once():
+    with browser() as (go, evaluate):
+        evaluate.client.call('Emulation.setDeviceMetricsOverride', width=850, height=800,
+                             deviceScaleFactor=1, mobile=False)
+        go('solo=1&session=SoloFixture&peer_preview=1')
+        assert wait_for_solo(evaluate, "Boolean(window.OrreryMail && document.querySelector('.mail-phone-launcher:not([hidden])'))")
+        result = evaluate("""(() => {
+          let renders = 0;
+          document.addEventListener('oc:mail-state', event => {
+            if ('filterActive' in event.detail) renders++;
+          });
+          document.dispatchEvent(new CustomEvent('oc:peer-open-mail',
+            {detail:{party:{name:'PartyFixture'}}}));
+          const isOpen = () => document.getElementById('mailRail').classList.contains('mail-phone-open');
+          const party = {renders, open:isOpen(), filter:OrreryMail.state().activeFilter};
+          document.querySelector('.mail-phone-close').click();
+          renders = 0;
+          document.querySelector('.mail-phone-launcher').click();
+          return {party, launcher:{renders, open:isOpen()}};
+        })()""")
+        assert result['party'] == {'renders': 1, 'open': True, 'filter': 'PartyFixture'}
+        assert result['launcher'] == {'renders': 1, 'open': True}
 
 
 def test_expanded_graph_closes_when_the_graph_or_pane_goes_away(tour_browser):

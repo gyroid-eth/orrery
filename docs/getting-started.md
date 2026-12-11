@@ -52,7 +52,7 @@ API 起動は legacy mode です。macOS の Keychain と Linux の明示した 
 | agent | Claude Code / Codex CLI、dsh / Hermes などで動く1セッション。それぞれに科学者の名前が付きます |
 | child | ある agent が「この作業をやって」と頼んで起動した別の agent。頼んだ側が親です。親が `/delegate` を使うと child が生まれ、child は終わると親に報告します（[完了後の見え方](dashboard.md#child-完了後の表示)も参照） |
 | ORRERY Mail | agent 同士がメッセージを送り合い、名前と file の予約を管理する同梱の小さなサーバー |
-| dashboard | ブラウザで開く画面。全 agent の状態、親子関係、メッセージの往来を表示します |
+| dashboard | ブラウザーで開く画面。全 agent の状態、親子関係、メッセージの往来を表示します |
 | project key | agent たちに作業させる project フォルダの絶対パス。「どの project の agent か」を区別する鍵です |
 | skill | agent に「こういう頼まれ方をしたらこの手順で動け」と教える手順書。`/delegate` のように先頭に slash を付けて呼びます。このツールは `/delegate` と `/log` の 2 つを同梱します（[手順の説明](launchers.md#skills2件と-file-reservation)） |
 
@@ -61,7 +61,7 @@ API 起動は legacy mode です。macOS の Keychain と Linux の明示した 
 
 Python 3.11 以上と `git`・`tmux`・`uv` が必要です。[OS ごとの前提](install.md#動作環境)で `curl`・`lsof`・`xz` も確認します。macOS では `brew install uv` で uv を追加できます。公式スクリプトで入れた場合は `export PATH="$HOME/.local/bin:$PATH"` を同じシェルで実行して、`uv --version` で確認します。
 
-**Windows の人へ**。WSL2 の Ubuntu を開きます。以下のコマンドは Ubuntu で実行し、dashboard は Windows のブラウザで開きます。[WSL2 の準備](telemetry-install.md#windowswsl2で入れる)のあと、使う系統に合わせて Claude／Codex の CLI へのログイン、[Gemini の導入](antigravity.md)、または OpenCode Go／DeepSeek／Local の [API の初期設定](native-setup.md)へ進みます。
+**Windows の人へ**。WSL2 の Ubuntu を開きます。以下のコマンドは Ubuntu で実行し、dashboard は Windows のブラウザーで開きます。[WSL2 の準備](telemetry-install.md#windowswsl2で入れる)のあと、使う系統に合わせて Claude／Codex の CLI へのログイン、[Gemini の導入](antigravity.md)、または OpenCode Go／DeepSeek／Local の [API の初期設定](native-setup.md)へ進みます。
 
 ### 1. 入れる
 
@@ -101,7 +101,7 @@ agentstack-selftest
 agent-start ~/code/my-project          # Codex CLI なら agent-start-codex ~/code/my-project
 ```
 
-macOS では別の terminal で dashboard を開きます。Windows では同じ URL を Windows のブラウザに貼ります。
+macOS では別の terminal で dashboard を開きます。Windows では同じ URL を Windows のブラウザーに貼ります。
 
 ```bash
 open http://127.0.0.1:8770/
@@ -168,7 +168,7 @@ NETWORK、DIGEST REPLAY、NEW AGENT の詳しい操作と画像は [Dashboard](d
 ## 仕組み
 
 ```text
-Claude Code / Codex CLI / dsh / Hermes
+Claude Code / Codex CLI / dsh / Hermes / Antigravity
         │ launcher + hooks
         ▼
 tmux session ── telemetry ──► dashboard

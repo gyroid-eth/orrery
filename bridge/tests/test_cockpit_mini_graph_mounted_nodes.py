@@ -383,6 +383,23 @@ def test_telemetry_redraws_never_unmount_kept_nodes(tmp_path, monkeypatch):
                   || el.classList?.contains('edge-hit') || el.classList?.contains('edge-count')));
               const labelsAbove = labelIndex === -1 || labelIndex > lastNode;
 
+              observer.disconnect();
+              const angle = () => {
+                const transform = new DOMMatrixReadOnly(getComputedStyle(ring).transform);
+                return Math.atan2(transform.b, transform.a) * 180 / Math.PI;
+              };
+              animation.pause();
+              await animation.ready;
+              const duration = animation.effect.getTiming().duration;
+              animation.currentTime = duration + 4.25 * (duration / 100);
+              const before = angle();
+              const speed = document.getElementById('miniAppearance-workingRingSpeed');
+              // The default is 48%; double it so one turn takes half as long.
+              speed.value = 96;
+              speed.dispatchEvent(new Event('input', { bubbles: true }));
+              const after = angle();
+              const newDuration = animation.effect.getTiming().duration;
+
               return {
                 error: null,
                 removedKept: removed.filter(name => keptNames.includes(name)),
@@ -399,6 +416,7 @@ def test_telemetry_redraws_never_unmount_kept_nodes(tmp_path, monkeypatch):
                 noopMutations,
                 underNodes,
                 labelsAbove,
+                duration, newDuration, before, after,
                 names: [...svg.querySelectorAll('.node[data-agent]')].map(n => n.dataset.agent).sort(),
               };
             })()"""
@@ -417,4 +435,8 @@ def test_telemetry_redraws_never_unmount_kept_nodes(tmp_path, monkeypatch):
         assert result["noopMutations"] == 0, result
         assert result["underNodes"] is True, result
         assert result["labelsAbove"] is True, result
+        assert result["duration"] == pytest.approx(150_000 / .48, rel=1e-5)
+        assert result["newDuration"] == pytest.approx(result["duration"] / 2, rel=1e-5)
+        assert result["before"] == pytest.approx(90, abs=.1)
+        assert result["after"] == pytest.approx(result["before"], abs=.1)
         assert result["names"] == ["LocalLead", "RemoteWorker", "WorkerA"], result

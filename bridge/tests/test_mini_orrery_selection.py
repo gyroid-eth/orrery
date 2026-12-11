@@ -14,6 +14,31 @@ from test_cockpit_tour import tour_browser
 
 BRIDGE = Path(__file__).resolve().parents[1]
 SELECTED = "[...document.querySelectorAll('#orrery .mini-selection-ring')].map(e=>e.parentElement.dataset.agent)"
+WORKING_SPRITES = r"""
+const workingSprites = () => [...document.querySelectorAll(
+  '#miniGraphViewport .telemetry-ring-sprite[src]:not([hidden])')];
+const center = element => {
+  const {left, top, width, height} = element.getBoundingClientRect();
+  return [left + width / 2, top + height / 2];
+};
+const workingSprite = arc => {
+  if (!arc.hasAttribute('data-composited-motion')) return null;
+  const [x, y] = center(arc);
+  return workingSprites().find(sprite => {
+    const [cx, cy] = center(sprite);
+    return sprite.complete && sprite.naturalWidth > 0 && Math.hypot(cx - x, cy - y) < 0.5;
+  });
+};
+const nextFrame = () => new Promise(requestAnimationFrame);
+const waitFor = async predicate => {
+  for (let frame = 0; frame < 60; frame++) {
+    const result = predicate();
+    if (result) return result;
+    await nextFrame();
+  }
+  throw new Error('Working ring did not reach its expected state');
+};
+"""
 
 
 def _set_mini_appearance(evaluate, values):
@@ -472,25 +497,66 @@ def test_theme_static_ring_and_working_arc_coexist(mini_browser, theme, reduced)
         {'name': 'prefers-reduced-motion', 'value': 'reduce' if reduced else 'no-preference'}])
     evaluate('OrreryColorTheme.setPreference(' + json.dumps(theme) + ')')
     _set_mini_appearance(evaluate, {'nodeSize': 100})
-    result = evaluate("""(()=>{
+    result = evaluate(r"""(async()=>{
+      WORKING_SPRITES
       const group=document.querySelector('#orrery [data-agent="Pilot"]');
       const ring=group.querySelector('.mini-selection-ring'),arc=group.querySelector('.orrery-motion-ring');
       if(!ring)return null;
-      const style=getComputedStyle(ring);
+      let animation=null;
+      if(REDUCED){
+        await waitFor(()=>workingSprites().length===0);
+      }else{
+        const sprite=await waitFor(()=>workingSprite(arc));
+        animation=await waitFor(()=>sprite.getAnimations().find(a=>a.animationName==='orrery-spin'
+          &&a.playState==='running'&&a.currentTime!==null));
+        const time=animation.currentTime,transform=getComputedStyle(sprite).transform;
+        await waitFor(()=>animation.currentTime>time&&getComputedStyle(sprite).transform!==transform);
+      }
+      const style=getComputedStyle(ring),arcStyle=getComputedStyle(arc);
       return {selected:SELECTED,working:group.classList.contains('is-working'),
         stroke:style.stroke,width:style.strokeWidth,animation:style.animationName,
         animations:ring.getAnimations().length,radius:Number(ring.getAttribute('r')),
-        arcRadius:Number(arc.getAttribute('r')),arcWidth:getComputedStyle(arc).strokeWidth,
-        arcAnimation:getComputedStyle(arc).animationName,hit:style.pointerEvents};
-    })()""".replace('SELECTED', SELECTED))
+        arcRadius:Number(arc.getAttribute('r')),arcWidth:arcStyle.strokeWidth,
+        arcAnimation:arcStyle.animationName,arcVisibility:arcStyle.visibility,
+        arcDash:arcStyle.strokeDasharray.split(/[\s,]+/).map(parseFloat),
+        spriteAnimation:animation?.animationName??null,hit:style.pointerEvents};
+    })()""".replace('WORKING_SPRITES', WORKING_SPRITES)
+        .replace('REDUCED', json.dumps(reduced)).replace('SELECTED', SELECTED))
     assert result is not None
     assert result == {
         'selected': ['Pilot'], 'working': True,
         'stroke': 'rgb(236, 229, 214)' if theme == 'dark' else 'rgb(172, 117, 0)',
         'width': '0.75px', 'animation': 'none', 'animations': 0, 'radius': 41,
         'arcRadius': 33, 'arcWidth': '1.6px',
-        'arcAnimation': 'none' if reduced else 'orrery-spin', 'hit': 'none'}
+        'arcAnimation': 'none', 'arcVisibility': 'visible' if reduced else 'hidden',
+        'arcDash': [2, 3] if reduced else [30, 70],
+        'spriteAnimation': None if reduced else 'orrery-spin', 'hit': 'none'}
     _reset_mini_appearance(evaluate)
+
+
+@pytest.mark.parametrize('mode', ['orrery', 'network'])
+def test_working_ring_tracks_native_scroll_before_the_scroll_event(mini_browser, mode):
+    client, evaluate = mini_browser
+    client.call('Emulation.setEmulatedMedia', features=[
+        {'name': 'prefers-reduced-motion', 'value': 'no-preference'},
+    ])
+    result = evaluate("""(async()=>{
+      WORKING_SPRITES
+      setMiniViewMode(MODE);
+      OrreryRail.zoomMiniIn();
+      OrreryRail.zoomMiniIn();
+      const svg=document.getElementById('orrery'),scroll=svg.parentElement;
+      const arc=svg.querySelector('[data-agent="Pilot"] .orrery-motion-ring');
+      scroll.scrollTo(0,0);
+      const sprite=await waitFor(()=>workingSprite(arc));
+      scroll.scrollTo(43,49);
+      const pan=[scroll.scrollLeft,scroll.scrollTop];
+      const aligned=workingSprite(arc)===sprite;
+      await nextFrame();
+      return {pan,aligned,alignedAfterFrame:workingSprite(arc)===sprite};
+    })()""".replace('WORKING_SPRITES', WORKING_SPRITES).replace('MODE', json.dumps(mode)))
+    assert all(offset > 0 for offset in result['pan']), result
+    assert result['aligned'] and result['alignedAfterFrame'], result
 
 
 @pytest.mark.parametrize('mode', ['orrery', 'network'])
@@ -499,26 +565,34 @@ def test_working_arcs_keep_turning_through_roster_redraws(mini_browser, mode):
     client.call('Emulation.setEmulatedMedia', features=[
         {'name': 'prefers-reduced-motion', 'value': 'no-preference'},
     ])
-    result = evaluate("""(()=>{
+    result = evaluate("""(async()=>{
+      WORKING_SPRITES
       syncPageHidden();
       const names=['Pilot','Helper','Watcher','Scout','Relay','Local'];
       const providers=['anthropic','openai','google','deepseek','strata','local'];
       currentAgents=names.map((name,i)=>({name,provider:providers[i],running:true,act_state:'work'}));
       names.slice(1).forEach(name=>OC.lineageParent.set(name,'Pilot'));
       const redraw=()=>document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
+      const arc=name=>document.querySelector('#orrery [data-agent="'+name+'"] .orrery-motion-ring');
+      const waitForSprites=()=>waitFor(()=>names.every(name=>workingSprite(arc(name))));
       const sample=name=>{
-        const ring=document.querySelector('#orrery [data-agent="'+name+'"] .orrery-motion-ring');
+        const source=arc(name),sprite=workingSprite(source),ring=sprite||source;
         const css=getComputedStyle(ring),matrix=new DOMMatrixReadOnly(css.transform);
-        return {name:css.animationName,play:css.animationPlayState,opacity:css.opacity,
-          angle:Math.atan2(matrix.b,matrix.a)*180/Math.PI};
+        const animation=sprite?.getAnimations().find(a=>a.animationName==='orrery-spin');
+        // Ignore real elapsed time spent decoding the image after each simulated redraw.
+        const iteration=animation?.currentTime/animation?.effect.getTiming().duration||0;
+        return {name:css.animationName,play:css.animationPlayState,opacity:css.opacity,sprite:!!sprite,
+          angle:Math.atan2(matrix.b,matrix.a)*180/Math.PI-iteration*36000};
       };
       let time=225;
       Object.defineProperty(performance,'now',{value:()=>time,configurable:true});
       try{
         setMiniViewMode(MODE);
         redraw();
+        await waitForSprites();
         const first=names.map(sample);
-        time=675;currentAgents[0].annot={role:'Fixture role'};redraw();
+        time=675;currentAgents[0].decode_tps=256;redraw();
+        await waitForSprites();
         const second=names.map(sample);
         document.documentElement.classList.add('page-hidden');
         const paused=sample('Pilot').play;
@@ -527,18 +601,20 @@ def test_working_arcs_keep_turning_through_roster_redraws(mini_browser, mode):
         currentAgents[0].act_state='wait';
         currentAgents[1].running=false;
         redraw();
+        await waitFor(()=>workingSprites().length===names.length-2);
         const stopped=names.slice(0,2).map(sample);
         return {network:document.getElementById('orrery').classList.contains('telemetry-network'),
           first,second,paused,resumed,stopped};
       }finally{delete performance.now;}
-    })()""".replace('MODE', json.dumps(mode)))
+    })()""".replace('WORKING_SPRITES', WORKING_SPRITES).replace('MODE', json.dumps(mode)))
     assert result['network'] == (mode == 'network')
     for first, second in zip(result['first'], result['second']):
+        assert first['sprite'] and second['sprite']
         assert first['name'] == second['name'] == 'orrery-spin'
         assert first['play'] == second['play'] == 'running'
-        assert (second['angle'] - first['angle']) % 360 == pytest.approx(450 * .65 / 2800 * 360, abs=4)
+        assert (second['angle'] - first['angle']) % 360 == pytest.approx(450 * .48 / 2800 * 360, abs=4)
     assert result['paused'] == 'paused' and result['resumed'] == 'running'
-    assert [(item['name'], item['opacity']) for item in result['stopped']] == [('none', '0')] * 2
+    assert [(item['name'], item['opacity'], item['sprite']) for item in result['stopped']] == [('none', '0', False)] * 2
 
 
 def test_attention_glyph_phase_survives_redraw_and_restarts_for_new_attention(mini_browser):
@@ -676,6 +752,7 @@ def test_graph_captions_fit_dense_layout_and_keep_the_full_name(mini_browser, mo
 
 def test_mini_mail_edges_stay_straight_and_clear_portraits_without_masks(mini_browser):
     client, evaluate = mini_browser
+    _set_mini_appearance(evaluate, {'nodeSize': 135, 'nameSize': 11, 'roleSize': 100, 'ringGap': 0})
     evaluate("setMiniViewMode('network')")
     client.call('Emulation.setEmulatedMedia', features=[
         {'name': 'prefers-reduced-motion', 'value': 'reduce'}])
@@ -1062,8 +1139,8 @@ def test_mini_appearance_panel_previews_and_persists_controls_outside_the_graph(
     assert after['open'] and after['outside'] and not after['role']
     assert after['core'] == '1.4px' and after['font'] == '12px' and after['portrait'] > before['portrait']
     expected = {'coreWidth': 1.4, 'haloWidth': 5, 'haloOpacity': 22, 'opacityFloor': 61,
-                'nodeSize': 150, 'nameSize': 12, 'roleSize': 100, 'ringGap': 12, 'showRoles': False,
-                'workingRingSpeed': 65, 'workingRingOpacity': 90, 'workingRingWidth': 1.6}
+                'nodeSize': 150, 'nameSize': 12, 'roleSize': 90, 'ringGap': 12, 'showRoles': False,
+                'workingRingSpeed': 48, 'workingRingOpacity': 90, 'workingRingWidth': 1.6}
     assert evaluate("JSON.parse(localStorage.getItem('oc-mini-appearance-v1'))") == expected
     assert evaluate("OrreryPrefs.synced('oc-mini-appearance-v1')")
 
@@ -1093,8 +1170,8 @@ def test_mini_appearance_panel_previews_and_persists_controls_outside_the_graph(
     evaluate("document.querySelector('.mini-appearance-reset').click()")
     assert evaluate("JSON.parse(localStorage.getItem('oc-mini-appearance-v1'))") == {
         'coreWidth': 0.5, 'haloWidth': 7, 'haloOpacity': 26, 'opacityFloor': 56,
-        'nodeSize': 135, 'nameSize': 11, 'roleSize': 100, 'ringGap': 0, 'showRoles': True,
-        'workingRingSpeed': 65, 'workingRingOpacity': 90, 'workingRingWidth': 1.6}
+        'nodeSize': 95, 'nameSize': 11, 'roleSize': 90, 'ringGap': 0, 'showRoles': True,
+        'workingRingSpeed': 48, 'workingRingOpacity': 90, 'workingRingWidth': 1.6}
 
 
 def test_mini_graph_returns_to_fit_after_agent_selection_changes(mini_browser):
@@ -1104,7 +1181,7 @@ def test_mini_graph_returns_to_fit_after_agent_selection_changes(mini_browser):
         {'name': 'prefers-reduced-motion', 'value': 'reduce'}])
     _set_mini_appearance(evaluate, {
         'haloWidth': 7, 'haloOpacity': 12, 'coreWidth': 1, 'opacityFloor': 50,
-        'nodeSize': 100, 'nameSize': 9, 'ringGap': 4,
+        'nodeSize': 100, 'nameSize': 9, 'roleSize': 100, 'ringGap': 4,
     })
     evaluate("""(()=>{
       setMailPaneWidth(380,mailPaneBounds());

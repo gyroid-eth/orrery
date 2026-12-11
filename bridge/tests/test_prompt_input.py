@@ -9,6 +9,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -132,6 +133,24 @@ HERMES_REDRAW = {
     'lines': ['\x1b[38;5;230m❯ \x1b[3m\x1b[38;5;136mWhat changed in this repo recently?\x1b[0m', ''],
 }
 HERMES_NOTICE = next(case for case in NATIVE_PROMPTS['hermes']['cases'] if case['case'] == 'notice-short')
+
+
+def hermes_wrapped_placeholder(hint, rule_tail=31):
+    return {
+        'meta': ['3', '0', '2', '1', 'python3.14'],
+        'lines': [' ☤ fixture-model │ ctx -- │ ⏲ 0s', '─' * (110-rule_tail), '─' * rule_tail,
+                  '\x1b[38;5;230m❯ \x1b[3m\x1b[38;5;136m' + hint + '\x1b[0m'],
+    }
+
+
+HERMES_WRAPPED_PROMPT = hermes_wrapped_placeholder('Ask anything, or type / for commands…')
+HERMES_UNFRAMED_ECHO = {
+    'text': 'Fixture prompt',
+    'before': HERMES_WRAPPED_PROMPT,
+    'view': {'meta': ['1', '0', '16', '1', 'python3.14'], 'lines': ['Welcome to Hermes Agent!', '❯ Fixture prompt']},
+    'after': HERMES_WRAPPED_PROMPT,
+    'ready': True,
+}
 SUBMISSION_CASES = [
     *NATIVE_CASES, *SKILL_CASES,
     pytest.param('hermes', dict(HERMES_NOTICE, redraw=HERMES_REDRAW), id='hermes-after-width-change'),
@@ -387,6 +406,47 @@ def test_hermes_redraw_needs_another_capture_before_using_the_editor():
     assert not view.empty
 
 
+@pytest.mark.parametrize('hint,rule_tail', [
+    ('Ask anything, or type / for commands…', 31),
+    ('Set a reminder or schedule a recurring task', 5),
+])
+def test_hermes_placeholder_after_the_upper_rule_wraps(hint, rule_tail):
+    # A Cockpit attach can resize tmux before Hermes redraws the old rule.
+    view = native_frame(hermes_wrapped_placeholder(hint, rule_tail))
+    assert view.editor == 'hermes' and view.empty
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('typed,column', [
+    ('Ask anything, or type / for commands…', 2),
+    ('Ask\x1b[38;5;241m anything, or type / for commands…\x1b[39m', 5),
+])
+async def test_cockpit_refuses_hermes_draft_after_the_upper_rule_wraps(monkeypatch, tmp_path, typed, column):
+    bridge = control.TmuxControlBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux',
+                                                            history_dir=tmp_path))
+    bridge.master_fd = 100
+    monkeypatch.setattr(control, 'admit_command', lambda *args, **kwargs: None)
+    monkeypatch.setattr(submission, 'try_lock', lambda _: os.open(os.devnull, os.O_RDONLY))
+    snapshot = {
+        'meta': ['3', '0', str(column), '1', 'python3.14'],
+        'lines': [' ☤ fixture-model │ ctx -- │ ⏲ 0s', '─' * 79, '─' * 31,
+                  '\x1b[38;5;230m❯ \x1b[39m' + typed],
+    }
+    view = native_frame(snapshot)
+    assert view.editor == 'hermes' and not view.empty
+
+    async def write(data):
+        args = shlex.split(data.decode())
+        assert args[0] in ('display-message', 'capture-pane')
+        rows = [native_meta(snapshot)] if args[0] == 'display-message' else snapshot['lines']
+        composer_reply(bridge, args, rows)
+
+    monkeypatch.setattr(bridge, '_write_master', write)
+    diagnostics = {}
+    assert await bridge.submit_prompt('%1', 'Fixture prompt', diagnostics=diagnostics) == 'refused'
+    assert diagnostics['reason'] == 'editor-not-empty'
+
+
 @pytest.mark.parametrize('candidates,selected', [
     (['/exit'], '/exit'),
     (['/exit-other'], '/exit-other'),
@@ -541,7 +601,10 @@ def test_watcher_enters_only_the_verified_native_draft(monkeypatch, tmp_path, ha
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('harness,case', SUBMISSION_CASES)
+@pytest.mark.parametrize('harness,case', [
+    *SUBMISSION_CASES,
+    pytest.param('hermes', HERMES_UNFRAMED_ECHO, id='hermes-unframed-echo-after-resize'),
+])
 async def test_cockpit_enters_only_the_verified_native_draft(monkeypatch, tmp_path, harness, case):
     bridge = control.TmuxControlBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux',
                                                             history_dir=tmp_path))
@@ -783,7 +846,9 @@ async def test_cockpit_never_replays_a_key_after_its_screen_proof_is_lost(monkey
     monkeypatch.setattr(submission, 'try_lock', lambda _: os.open(os.devnull, os.O_RDONLY))
     monkeypatch.setattr(submission, 'POLL', .001)
     assert await bridge.submit_prompt('%1', '/log', diagnostics=diagnostics) == 'unknown'
-    assert diagnostics == {'reason': reason}
+    # A partial write leaves the reason ambiguous; the detail says whether Enter went out.
+    detail = {'detail': 'enter-attempted' if key == 'C-m' else 'enter-not-sent'} if race == 'partial' else {}
+    assert diagnostics == {'reason': reason, **detail}
     assert attempted == (['Down', 'C-m'] if key == 'C-m' else ['Down'])
     assert dispatched == (['Down'] if key == 'C-m' else [])
     assert len(writes) == (1 if race in ('blocked', 'partial') else 0)
@@ -1845,6 +1910,124 @@ def steer_screen(editor, draft='', *, active=True, overlay=''):
     return {'meta': [str(cursor), '0', str(width), '1', editor, ''], 'lines': rows}
 
 
+# Spinner rows captured from a managed agy 1.5.28 turn: the thought title,
+# with and without the elapsed time and cut at the pane width, a tool label, and
+# a command before its first second.
+AGY_1528_SPINNERS = [
+    '⣟  The specified command duration exceeds the synchronous timeout threshold, forcing execution into the background... 1s',
+    '⣷  The specified command duration exceeds the synchronous timeout threshold, forcing execution into the background. R...',
+    '⣯  Running command...',
+    '⡿  Running command... 1m 4s',
+    '⣻  Managing tasks...',
+    '⣷  Generating...',
+    '⣟  Working...',
+    '⣷  Loading...',
+]
+
+
+@pytest.mark.parametrize('editor,activity,tail', [
+    ('codex', '• Working (2m 17s • esc to interrupt) · 1 background terminal running · /ps to …', []),
+    ('agy', '⣯  Running command... 8s', []),
+    ('agy', '', ['  ● [12:05:07] sleep 60 running', '─' * 64]),
+    *[('agy', spinner, []) for spinner in AGY_1528_SPINNERS],
+])
+def test_steer_recognizes_working_chrome_from_managed_terminals(editor, activity, tail):
+    screen = steer_screen(editor, active=False, overlay=activity)
+    if editor == 'codex':
+        screen['lines'][0:2] = [activity, '']
+    else:
+        screen['lines'][4:] = [*tail, 'accept-edits · Gemini 4 Neon (Low) · low']
+    screen['meta'].extend(['0:100:%1:$1:@1:200:2:2:80:24:0:0:0', ''])
+    view = submission.frame(native_meta(screen), screen['lines'], '%1', steer=True)
+    assert view.editor == editor and view.running
+
+
+@pytest.mark.parametrize('activity', [
+    '  Noted (queued note one). Still waiting for sleep 40 to finish...',
+    '○ Thought for 6.4s (The specified command duration exceeds the synchronous timeout threshold, forcing execution int...)',
+    '⣷  The specified command duration exceeds the synchronous timeout threshold',
+    '⣷',
+])
+def test_agy_steer_does_not_read_transcript_rows_as_a_spinner(activity):
+    screen = steer_screen('agy', active=False, overlay=activity)
+    screen['lines'][4:] = ['accept-edits · Gemini 4 Neon (Low) · low']
+    screen['meta'].extend(['0:100:%1:$1:@1:200:2:2:80:24:0:0:0', ''])
+    view = submission.frame(native_meta(screen), screen['lines'], '%1', steer=True)
+    assert view.editor == 'agy' and not view.running
+
+
+def test_claude_steer_recognizes_the_spinner_when_a_draft_hides_the_interrupt_hint():
+    busy = '\x1b[38;5;174m✻\x1b[39m Cascading… (22s · ↓ 2.3k tokens)'
+    screen = steer_screen('claude', draft='Check timeout first', active=False, overlay=busy)
+    cursor, mode, column, *_ = screen['meta']
+    screen['meta'].extend([f'0:100:%1:$1:@1:200:{cursor}:{column}:80:24:{mode}:0:0', ''])
+    assert submission.frame(native_meta(screen), screen['lines'], '%1', steer=True).running
+    screen['lines'][0] = submission.SGR.sub('', busy)
+    assert not submission.frame(native_meta(screen), screen['lines'], '%1', steer=True).running
+
+
+def test_claude_steer_recognizes_a_spinner_above_a_wrapped_tip():
+    spinner = '\x1b[38;5;174m✢\x1b[39m Forging… (10s · ↓ 132 tokens)'
+    screen = steer_screen('claude', draft='Check timeout first', active=False, overlay=spinner)
+    screen['lines'][1:1] = ['  ⎿  Tip: Use /config to change your default permission mode (including Plan',
+                            '     Mode)']
+    screen['meta'][0] = '4'
+    column = screen['meta'][2]
+    screen['meta'].extend([f'0:100:%1:$1:@1:200:4:{column}:80:24:0:0:0', ''])
+    assert submission.frame(native_meta(screen), screen['lines'], '%1', steer=True).running
+    screen['lines'][1] = 'Another response above the editor.'
+    assert not submission.frame(native_meta(screen), screen['lines'], '%1', steer=True).running
+
+
+@pytest.mark.parametrize('editor', ['agy', 'claude', 'codex', 'dsh', 'hermes'])
+def test_steer_matches_complete_wrapped_draft(editor):
+    first = 'STEER-CHECK Please write this line followed by STEER'
+    if editor == 'hermes':
+        first = ('/steer ' + first).ljust(73, 'a') + 'REC'
+    last = 'EIVED.' if editor == 'hermes' else 'RECEIVED.'
+    indent = '      ' if editor == 'dsh' else '' if editor == 'hermes' else '  '
+    screen = steer_screen(editor, draft=first)
+    screen['lines'].insert(3, indent + last)
+    column = len(indent + last)
+    screen['meta'][0:3] = ['3', '0', str(column)]
+    screen['meta'].extend([f'0:100:%1:$1:@1:200:3:{column}:80:24:0:0:0', ''])
+    view = submission.frame(native_meta(screen), screen['lines'], '%1', steer=True)
+    text = first + ('' if editor == 'hermes' else ' ') + last
+    assert submission.steer_draft_matches(view, text)
+    assert not submission.steer_draft_matches(view, first + '\n' + last)
+    assert not submission.steer_draft_matches(view, text + ' changed')
+
+
+@pytest.mark.parametrize('used_columns', [78, 79, 80])
+def test_hermes_steer_recovers_spaces_at_the_right_edge(used_columns):
+    prompt = '☤ ❯ '
+    first = '/steer ' + 'a' * (used_columns - len(prompt) - len('/steer '))
+    last = 'continue'
+    screen = steer_screen('hermes', draft=first)
+    screen['lines'].insert(3, last)
+    column = len(last)
+    screen['meta'][0:3] = ['3', '0', str(column)]
+    screen['meta'].extend([f'0:100:%1:$1:@1:200:3:{column}:80:24:0:0:0', ''])
+    view = submission.frame(native_meta(screen), screen['lines'], '%1', steer=True)
+    text = first + ' ' * (80 - used_columns) + last
+    assert submission.steer_draft_matches(view, text)
+    assert not submission.steer_draft_matches(view, text.replace(last, ' ' + last))
+    assert submission.steer_draft_matches(view, first + last) == (used_columns == 80)
+
+
+def test_hermes_steer_ignores_a_wrapped_history_suggestion_after_the_caret():
+    text = '/steer STEER-CHECK BronzeEuler long line: please copy this whole line exactly, then write STEER RECEIVED.'
+    first, last = text[:76], text[76:]
+    screen = steer_screen('hermes', draft=first)
+    screen['lines'].insert(3, last + '\x1b[38;5;241m Add one more sentence from history')
+    column = len(last)
+    screen['meta'][0:3] = ['3', '0', str(column)]
+    screen['meta'].extend([f'0:100:%1:$1:@1:200:3:{column}:80:24:0:0:0', ''])
+    view = submission.frame(native_meta(screen), screen['lines'], '%1', steer=True)
+    assert submission.steer_draft_matches(view, text)
+    assert not submission.steer_draft_matches(view, text + ' Add one more sentence from history')
+
+
 @pytest.mark.parametrize('editor,rows,tail', [
     ('codex', ['• Queued follow-up inputs', '  ↳ Earlier', '  ↳ Check this', '    ⇧← edit last queued message'], []),
     pytest.param('codex', ['• Queued follow-up inputs', '  ↳ Earlier', '  ↳ Check this',
@@ -1867,6 +2050,15 @@ def test_native_queue_proves_only_the_visible_tail(editor, rows, tail):
         assert submission.queued_prompt(editor, rows, []) is None
     if editor == 'dsh':
         assert submission.queued_prompt(editor, ['⚡ Steer · delivered next', '↳ Another', *rows], tail) is None
+
+
+@pytest.mark.parametrize('spinner', AGY_1528_SPINNERS)
+def test_agy_native_queue_follows_every_spinner_label(spinner):
+    rows = [spinner, '▸ Check this (alt+m to send immediately)', '─' * 64]
+    tail = ['─' * 64, 'Press up to edit queued messages          Gemini 3.1 Pro · low']
+    assert submission.queued_prompt('agy', rows, tail) == 'Check this'
+    assert submission.queued_prompt('agy', ['Noted (an earlier reply)...', *rows[1:]], tail) is None
+    assert submission.queued_prompt('agy', ['  ' + spinner, *rows[1:]], tail) == 'Check this'
 
 
 @pytest.mark.parametrize('continuation', [
@@ -1952,8 +2144,23 @@ async def test_host_steer_dispatches_one_non_interrupting_key(monkeypatch, tmp_p
 ])
 async def test_host_steer_refuses_changed_or_unverified_state(monkeypatch, tmp_path, editor, mode, failure, pastes):
     result, _, writes, _ = await run_steer_fixture(monkeypatch, tmp_path, editor, mode, failure)
-    assert result == 'refused'
-    assert writes == (['paste-buffer'] if pastes else [])
+    assert result in ({'refused', 'unknown'} if pastes else {'refused'})
+    assert writes in ([['paste-buffer'], ['paste-buffer', 'BSpace']] if pastes else [[]])
+
+
+@pytest.mark.asyncio
+async def test_host_steer_clears_its_draft_if_the_turn_ends_before_enter(monkeypatch, tmp_path):
+    result, diagnostics, writes, _ = await run_steer_fixture(
+        monkeypatch, tmp_path, 'codex', '', 'turn-ended-after-paste')
+    assert result == 'refused', diagnostics
+    assert writes == ['paste-buffer', 'BSpace']
+
+
+@pytest.mark.asyncio
+async def test_host_steer_preserves_an_edited_draft(monkeypatch, tmp_path):
+    result, diagnostics, writes, _ = await run_steer_fixture(monkeypatch, tmp_path, 'claude', '', 'draft-changed')
+    assert result == 'unknown', diagnostics
+    assert writes == ['paste-buffer']
 
 
 @pytest.mark.asyncio
@@ -1971,6 +2178,113 @@ async def test_host_steer_records_which_condition_refused(monkeypatch, tmp_path)
     assert result == 'refused'
     assert writes == []
     assert diagnostics == {'reason': 'steer-unavailable', 'detail': 'draft-hidden'}
+
+
+@pytest.mark.asyncio
+async def test_host_steer_refuses_a_draft_wider_than_the_dsh_viewport(monkeypatch, tmp_path):
+    result, diagnostics, writes, _ = await run_steer_fixture(
+        monkeypatch, tmp_path, 'dsh', '', text='a' * 321)
+    assert result == 'refused'
+    assert diagnostics == {'reason': 'steer-unavailable', 'detail': 'draft-hidden'}
+    assert writes == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('failure', ['verified-redraw-before-paste', 'verified-redraw-before-key'])
+async def test_host_steer_rechecks_verified_redraw_before_writing(monkeypatch, tmp_path, failure):
+    result, diagnostics, writes, _ = await run_steer_fixture(
+        monkeypatch, tmp_path, 'codex', '', failure)
+    assert result == 'accepted', diagnostics
+    assert writes == ['paste-buffer', 'C-m']
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('editor', ['codex', 'dsh'])
+@pytest.mark.parametrize('redraw', ['wrapped-caret-settling', 'wrapped-row-moved'])
+async def test_host_steer_waits_for_a_wrapped_draft_to_settle(monkeypatch, tmp_path, editor, redraw):
+    text = 'STEER-CHECK BronzeEuler long line: please copy this whole line exactly, then write STEER RECEIVED.'
+    result, diagnostics, writes, _ = await run_steer_fixture(monkeypatch, tmp_path, editor, '', redraw, text=text)
+    assert result == 'accepted', diagnostics
+    assert writes == ['paste-buffer', 'C-m']
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('redraw', ['wsl-codex-capture', 'wsl-codex-repeated-redraw'])
+async def test_host_steer_submits_the_wsl_codex_draft_with_a_limit_warning(monkeypatch, tmp_path, redraw):
+    text = 'STEER-CHECK NobleRamanujan long line: please copy this whole line exactly, then write STEER RECEIVED.'
+    assert len(text) == 101
+    result, diagnostics, writes, _ = await run_steer_fixture(monkeypatch, tmp_path, 'codex', '', redraw, text=text)
+    assert result == 'accepted', (diagnostics, writes)
+    assert writes == ['paste-buffer', 'C-m']
+
+
+@pytest.mark.asyncio
+async def test_host_steer_rechecks_a_wsl_codex_draft_before_clearing_it(monkeypatch, tmp_path):
+    text = 'STEER-CHECK NobleRamanujan long line: please copy this whole line exactly, then write STEER RECEIVED.'
+    result, diagnostics, writes, _ = await run_steer_fixture(
+        monkeypatch, tmp_path, 'codex', '', 'wsl-codex-cleanup-redraw', text=text)
+    assert result == 'refused', diagnostics
+    assert writes == ['paste-buffer', 'BSpace']
+
+
+@pytest.mark.parametrize('change,detail', [
+    ({'editor': None, 'running': False}, 'editor-hidden'),
+    ({'running': False}, 'turn-ended'),
+    ({'steer_editor': False}, 'editor-hidden'),
+    ({}, 'editor-missing'),
+    ({'agy_steer_state': 'v1:unsupported-version:1.5.29'}, 'agy-version'),
+    ({'agy_steer_state': 'v1:unsupported-version:1.5.29', 'running': False}, 'agy-version'),
+    ({'agy_steer_state': 'v1:unsupported-version:1.5.29', 'editor': None}, 'editor-hidden'),
+    ({'agy_steer_state': 'v1:unsupported-version:', 'running': False}, 'turn-ended'),
+    ({'agy_steer_state': 'v1:unsupported-version:1.5.29 ', 'running': False}, 'turn-ended'),
+])
+def test_host_steer_distinguishes_screen_refusals_from_missing_process(change, detail):
+    view = submission.Frame(Path('/tmp/fixture.sock'), 100, '%1', 200, '', False,
+                            editor='agy', running=True, steer_editor=True, steer_draft_visible=True)
+    assert submission.steer_unavailable(replace(view, **change), None, '') == detail
+
+
+def test_every_steer_refusal_detail_has_cockpit_wording():
+    import inspect
+
+    codes = set(re.findall(r"return '([a-z-]+)'", inspect.getsource(submission.steer_unavailable)))
+    cockpit = (Path(__file__).parents[1] / 'cockpit.html').read_text(encoding='utf-8')
+    wording = cockpit[cockpit.index('const STEER_DETAIL_WORDING={'):]
+    wording = wording[:wording.index('};')]
+    assert 'agy-version' in codes
+    assert [code for code in sorted(codes) if f"'{code}':" not in wording] == []
+
+
+@pytest.mark.parametrize('platform', ['darwin', 'linux'])
+def test_wrapped_agy_steer_counts_only_the_native_editor(monkeypatch, platform):
+    import mobile_input
+
+    root, editor, helper = 200, 201, 202
+    paths = {root: '/usr/bin/python3', editor: '/opt/bin/agy', helper: '/usr/bin/python3'}
+    processes = '\n'.join([
+        '200 1 200 200 pts/7 Ss python3',
+        '201 200 200 200 pts/7 R+ renamed',
+        '202 201 200 200 pts/7 S+ agy',
+    ])
+
+    def process(_, pid, *, terminal=False):
+        return dict(pid=pid, ppid={root: 1, editor: root, helper: editor}[pid],
+                    uid=os.getuid(), tty=7, group=root, foreground=root,
+                    executable=paths[pid], birth=f'birth-{pid}')
+
+    monkeypatch.setattr(submission.sys, 'platform', platform)
+    monkeypatch.setattr(submission, '_process_columns', lambda *_: processes)
+    monkeypatch.setattr(submission, '_darwin_child_pids',
+                        lambda pid: {root: [editor], editor: [helper], helper: []}[pid])
+    monkeypatch.setattr(submission, '_editor_has_terminal_input', lambda *_: True)
+    monkeypatch.setattr(mobile_input.OSObserver, 'process', process)
+    if platform == 'linux':
+        monkeypatch.setattr(submission.os, 'readlink', lambda path: paths[int(path.split('/')[2])])
+
+    view = submission.Frame(Path('/tmp/fixture.sock'), 100, '%1', root, '', False, editor='agy')
+    assert submission.steer_process(view) == (editor, 'birth-201', 'birth-200', paths[editor])
+    paths[helper] = '/another/bin/agy'
+    assert submission.steer_process(view) is None
 
 
 @pytest.mark.parametrize('text', [
@@ -2121,7 +2435,7 @@ def test_agy_steer_refuses_a_command_read_after_proof_expiry(agy_steer_tmux):
                 client.kill()
 
 
-async def run_steer_fixture(monkeypatch, tmp_path, editor, mode, failure=None):
+async def run_steer_fixture(monkeypatch, tmp_path, editor, mode, failure=None, *, text='Check timeout first'):
     bridge = control.TmuxControlBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux',
                                                             history_dir=tmp_path))
     bridge.master_fd = 100
@@ -2157,6 +2471,11 @@ async def run_steer_fixture(monkeypatch, tmp_path, editor, mode, failure=None):
     foreground_replaced = False
     proof_reversed = False
     writer_boundary = None
+    output_generation = 0
+    wsl_screen = None
+    if (failure or '').startswith('wsl-codex-'):
+        path = Path(__file__).with_name('fixtures') / 'codex-0.172-steer-101-wsl.ansi'
+        wsl_screen = path.read_text().splitlines()
     monkeypatch.setattr(submission.time, 'time_ns', lambda: now_ms * 1_000_000)
 
     def process(_):
@@ -2199,7 +2518,30 @@ async def run_steer_fixture(monkeypatch, tmp_path, editor, mode, failure=None):
             draft = '▸ 1 line・19 chars・hover to peek'
         screen = steer_screen(editor, draft, active=active, overlay=overlay)
         cursor, in_mode, column, *_ = screen['meta']
-        screen['meta'].extend([f'0:100:%1:$1:@1:200:{cursor}:{column}:80:24:{in_mode}:0:0', proof])
+        if draft and failure in {'wrapped-caret-settling', 'wrapped-row-moved'}:
+            offset = 6 if editor == 'dsh' else 2
+            first, *continuations = textwrap.wrap(draft, 80 - offset)
+            screen = steer_screen(editor, first, active=active)
+            screen['lines'][3:3] = [' ' * offset + row for row in continuations]
+            cursor = 2 + len(continuations)
+            column = len(continuations[-1]) + offset
+            if failure == 'wrapped-caret-settling' and captures_after_paste <= 1:
+                column -= 1
+            elif failure == 'wrapped-row-moved' and output_generation:
+                screen['lines'].insert(0, '')
+                cursor += 1
+            screen['meta'][0], screen['meta'][2] = str(cursor), str(column)
+        if wsl_screen is not None:
+            screen['meta'][4] = 'bash'
+            if draft:
+                screen['lines'] = wsl_screen.copy()
+                if failure == 'wsl-codex-cleanup-redraw':
+                    screen['lines'][15] = ''
+                cursor, column = 20, 28
+                screen['meta'][0], screen['meta'][2] = str(cursor), str(column)
+        alternate_screen = int(wsl_screen is not None)
+        screen['meta'].extend([
+            f'{output_generation}:100:%1:$1:@1:200:{cursor}:{column}:80:24:{in_mode}:0:{alternate_screen}', proof])
         return screen
 
     current = snapshot()
@@ -2216,16 +2558,27 @@ async def run_steer_fixture(monkeypatch, tmp_path, editor, mode, failure=None):
 
     async def write(data, *, before_first=None):
         nonlocal stage, pasted_text, captures_after_paste, current, now_ms, foreground_replaced
-        nonlocal proof_reversed, writer_boundary
+        nonlocal proof_reversed, writer_boundary, output_generation
         args = shlex.split(data.decode())
         conditional = args if args[0] == 'if-shell' else None
         if conditional is not None:
             args = shlex.split(conditional[5])
         rows = []
         if before_first is not None:
+            if (failure in {'verified-redraw-before-key', 'wrapped-row-moved'}
+                    and args[0] == 'send-keys' and not output_generation):
+                output_generation = bridge._approval_revisions['%1'] = 1
+                current = snapshot()
             if failure == 'output-race-before-first-byte' and args[0] == 'send-keys':
                 bridge._approval_revisions['%1'] = 1
-            boundary = 'paste' if args[0] == 'paste-buffer' else 'key'
+            boundary = 'paste' if args[0] == 'paste-buffer' else 'clear' if args[-1] == 'BSpace' else 'key'
+            if failure == 'wsl-codex-repeated-redraw' and boundary != 'paste' and output_generation < 4:
+                output_generation += 1
+                bridge._approval_revisions['%1'] = output_generation
+                current = snapshot()
+            if failure == 'wsl-codex-cleanup-redraw' and boundary == 'clear' and not output_generation:
+                output_generation = bridge._approval_revisions['%1'] = 1
+                current = snapshot()
             if failure == f'partial-write-at-{boundary}':
                 return await real_writer(data, before_first=before_first)
             if failure == f'proof-expired-before-{boundary}-byte':
@@ -2248,10 +2601,14 @@ async def run_steer_fixture(monkeypatch, tmp_path, editor, mode, failure=None):
                 bridge._bounded_blocks.pop(wrapper_ack)
                 wrapper_ack.set_result(control.CommandResult(ok=True, lines=[]))
                 expected = '#{==:#{option_value},' + pane_proof() + '}'
-                if expected not in conditional[4]:
+                if boundary != 'clear' and expected not in conditional[4]:
                     args = shlex.split(conditional[6])
         if args[0] == 'display-message':
             rows = [control.AGY_STEER_REFUSED if args[-1] == control.AGY_STEER_REFUSED else native_meta(current)]
+            if (failure == 'verified-redraw-before-paste' and stage == 'empty' and pasted_text
+                    and not output_generation and bridge._pending_blocks[0] in bridge._approval_observations):
+                output_generation = bridge._approval_revisions['%1'] = 1
+                current = snapshot()
         elif args[0] == 'capture-pane':
             if stage == 'draft':
                 captures_after_paste += 1
@@ -2274,7 +2631,11 @@ async def run_steer_fixture(monkeypatch, tmp_path, editor, mode, failure=None):
                 bridge._incarnation = 'changed'
         else:
             assert args[:3] == ['send-keys', '-t', '%1']
-            assert len(args) == 4 and bridge._write_lock.locked()
+            assert bridge._write_lock.locked()
+            if args[-1] == 'BSpace':
+                assert args[3:5] == ['-N', str(len(pasted_text))]
+            else:
+                assert len(args) == 4
             writes.append(args[-1])
             stage = 'sent'
             current = snapshot()
@@ -2293,7 +2654,7 @@ async def run_steer_fixture(monkeypatch, tmp_path, editor, mode, failure=None):
     monkeypatch.setattr(bridge, '_read_ready', lambda: None)
     monkeypatch.setattr(bridge, '_write_master', write)
     try:
-        result = await bridge.submit_prompt('%1', 'Check timeout first', mode='steer', diagnostics=diagnostics)
+        result = await bridge.submit_prompt('%1', text, mode='steer', diagnostics=diagnostics)
         if partial_stream:
             assert bridge.master_fd is None
             assert len(partial_command) == 1 and partial_command[0].endswith(b'\n')

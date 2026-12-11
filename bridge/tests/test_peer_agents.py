@@ -25,6 +25,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
+from tools.browser_startup import throwaway_chrome_argv  # noqa: E402
 
 BRIDGE = Path(__file__).resolve().parents[1]
 PEER_AGENTS = BRIDGE / "peer_agents.js"
@@ -848,20 +849,7 @@ def dump_dom(tmp_path: Path, query: str, profile_name: str | None = None) -> str
     profile = tmp_path / ("profile-" + slug)
     url = "file://" + str(harness) + query
     result = subprocess.run(
-        [
-            CHROME,
-            "--headless=new",
-            "--no-sandbox",
-            "--disable-gpu",
-            "--disable-dev-shm-usage",
-            "--no-first-run",
-            "--allow-file-access-from-files",
-            "--no-default-browser-check",
-            f"--user-data-dir={profile}",
-            "--virtual-time-budget=1500",
-            "--dump-dom",
-            url,
-        ],
+        throwaway_chrome_argv(CHROME, profile, '--headless=new', "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--no-first-run", "--allow-file-access-from-files", "--no-default-browser-check", "--virtual-time-budget=1500", "--dump-dom", url),
         text=True,
         capture_output=True,
         timeout=45,
@@ -1214,6 +1202,71 @@ def test_cockpit_local_collision_badge_tracks_live_local_machine_name(cockpit):
         assert b["machine"] == "This machine", b
         assert b["text"] == "This machine", b
     assert "Studio" not in badges["rosterText"]
+
+
+def test_cockpit_machine_tag_layout_follows_roster_grouping_and_peer_toggle(cockpit):
+    js, wait, _, _, _ = cockpit
+    stable_roster(js)
+    js("""rosterAnnotationEpoch++;
+      liveRosterAgents=[
+        {name:'FixtureLocal01',running:true,program:'codex',category:'agent',annot:{role:'Fixture Team'}}];
+      renderRoster();
+      OrreryPeerFixture.setLiveOnly(true);
+      OrreryPeerFixture.setLiveSnapshot({configured:true,machines:[
+        {mail_instance_id:'fixture-local',name:'Fixture Node A',isLocal:true,shareable:true},
+        {mail_instance_id:'fixture-remote',name:'Fixture Node B',isLocal:false,shareable:true}],
+        agents:[{mail_instance_id:'fixture-remote',agent_id:'fixture-agent',name:'FixturePeer01',
+          isLocal:false,shareable:true,running:true,program:'codex',address_confirmation:{status:'confirmed'},
+          annot:{role:'Fixture Team'}}]});
+      OrreryPeerFixture.setEnabled(true);""")
+    wait("document.querySelector('#roster .agent.peer-agent') !== null")
+
+    for mode, enabled, demo in [('machine', True, False), ('team', True, False), ('machine', True, False),
+                                ('team', True, False), ('team', True, True), ('team', False, False)]:
+        js(f"OrreryDemo.on=false; setRosterGrouping('{mode}'); OrreryPeerFixture.setEnabled({str(enabled).lower()});")
+        if demo:
+            assert js("""(async () => {
+              const selector = '#roster .agent:not(.peer-agent) .cbody > .peer-machine-tag';
+              await pollAgents();
+              const tag = document.querySelector(selector);
+              await pollAgents();
+              if (!tag || document.querySelector(selector) !== tag) return false;
+              OrreryDemo.on = true;
+              renderRoster();
+              return !tag.isConnected;
+            })()""")
+        rows = js("""Array.from(document.querySelectorAll('#roster .agent .cbody'), body => ({
+          remote: body.closest('.agent').classList.contains('peer-agent'),
+          tag: [...body.children].some(child => child.classList.contains('peer-machine-tag')),
+          layout: body.hasAttribute('data-peer-machine-tag'),
+        }))""")
+        assert {row['remote'] for row in rows} == ({False, True} if enabled else {False}), (mode, rows)
+        assert all(row['tag'] == row['layout'] == (mode == 'team' and enabled) for row in rows), (mode, rows)
+
+
+def test_cockpit_team_machine_tag_is_reused_when_machine_has_emoji(cockpit):
+    js, _, _, _, _ = cockpit
+    assert js("""(() => {
+      rosterAnnotationEpoch++;
+      liveRosterAgents=[{name:'FixtureLocal01',running:true,program:'codex',category:'agent',
+        annot:{role:'Fixture Team'}}];
+      renderRoster();
+      OrreryPeerFixture.setLiveOnly(true);
+      OrreryPeerFixture.setLiveSnapshot({configured:true,machines:[{
+        mail_instance_id:'fixture-local',name:'Fixture Node A',isLocal:true,shareable:true,emoji:'🧪',
+      }]});
+      OrreryPeerFixture.setEnabled(true);
+      const mutations = new MutationObserver(() => {});
+      mutations.observe(document.getElementById('roster'), {childList:true,subtree:true});
+      const inserts = () => mutations.takeRecords().flatMap(record => [...record.addedNodes])
+        .filter(node => node.matches?.('.peer-machine-tag[data-peer-local-badge="1"]')).length;
+      setRosterGrouping('team');
+      const first = inserts();
+      renderRoster();
+      const second = inserts();
+      mutations.disconnect();
+      return [first, second];
+    })()""") == [1, 0]
 
 
 def test_search_query_matches_remote_name_role_model_and_machine():
@@ -1836,15 +1889,7 @@ document.body.setAttribute('data-emoji-colors', JSON.stringify({{ dark, light }}
     probe_file.write_text(probe_html, encoding="utf-8")
     user_data = tmp_path / "chrome-emoji-surfaces"
     res = subprocess.run(
-        [
-            CHROME,
-            "--headless=new",
-            "--no-sandbox",
-            "--disable-gpu",
-            "--dump-dom",
-            f"--user-data-dir={user_data}",
-            probe_file.as_uri(),
-        ],
+        throwaway_chrome_argv(CHROME, user_data, '--headless=new', "--no-sandbox", "--disable-gpu", "--dump-dom", probe_file.as_uri()),
         text=True,
         capture_output=True,
         timeout=25,

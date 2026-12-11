@@ -20,6 +20,11 @@ parser.add_argument(
     choices=("ja", "en"),
     help="Serve the fictional Studio, Workstation and Cluster machines",
 )
+parser.add_argument(
+    "--permission-any-harness",
+    action="store_true",
+    help="Serve Mac + Windows machines with Antigravity, Hermes, and Codex permission controls",
+)
 args = parser.parse_args()
 base = args.snapshot
 bridge = base / "app/bridge"
@@ -149,16 +154,34 @@ if args.machines and not args.team_hero:
             agent["task"] = role
 
 
+if args.permission_any_harness:
+    agents[2].update(
+        model="gemini-4-neon-high",
+        model_id="gemini-4-neon-high",
+        cwd="~/work/release-review",
+        effort="high",
+        efforts=["low", "medium", "high", "xhigh"],
+        effort_default="high",
+        effort_live=True,
+        effort_source="observed",
+        computer_use="off",
+        browser_use=False,
+        browser_mode="off",
+        act_state="work",
+    )
+
+
 def guide_permissions(agent, action):
     mode = agent.get("browser_mode", "personal") if agent["browser_use"] else "off"
+    browser_opts = ["off", "temporary", "personal", "ego"] if args.permission_any_harness else ["off", "temporary", "personal"]
     agent["permission_controls"] = {
         "computer_use": dict(value=agent["computer_use"], source="launch", can_change=True, action=action),
-        "browser_use": dict(value=agent["browser_use"], mode=mode, options=["off", "temporary", "personal"],
+        "browser_use": dict(value=agent["browser_use"], mode=mode, options=browser_opts,
                             source="launch", can_change=True, action=action),
     }
 
 
-if args.guide_board:
+if args.guide_board or args.permission_any_harness:
     for agent in agents:
         guide_permissions(agent, "restart")
 spawn = [
@@ -700,6 +723,89 @@ for index, (name, agent_id, provider, model, state, en_role, ja_role) in enumera
     ))
 PEER_PORTRAITS = {"Vega": "Hubble", "Orion": "Kepler", "Lyra": "Somerville"}
 
+if args.permission_any_harness:
+    PEER_MACHINES[:] = [
+        dict(PEER_MACHINES[0], id="inst-mac-01", mail_instance_id="inst-mac-01", name="Mac", slug="mac"),
+        dict(PEER_MACHINES[1], id="inst-windows-02", mail_instance_id="inst-windows-02", peer_id="peer-windows", name="Windows", slug="windows"),
+    ]
+    PEER_LOCAL_AGENTS[:] = [
+        dict(
+            agent,
+            party=peer_party(PEER_MACHINES[0], 100 + i),
+            party_key=peer_party_key(PEER_MACHINES[0], 100 + i),
+            mail_instance_id="inst-mac-01",
+            machine_id="inst-mac-01",
+            qualified_name=agent["name"] + "@mac",
+            machine_name="Mac",
+            machine_slug="mac",
+        )
+        for i, agent in enumerate(PEER_LOCAL_AGENTS)
+    ]
+    win_machine = PEER_MACHINES[1]
+    win_specs = [
+        ("Vega", 201, "hermes", "deepseek", "deepseek-v4-pro", "hermes", "UI checks", "fixture-win-hermes"),
+        ("Orion", 202, "codex-cli", "openai", "gpt-6.2-sol", "codex", "Build verify", "fixture-win-codex"),
+    ]
+    PEER_REMOTE_AGENTS[:] = []
+    for idx, (wname, wid, wprog, wprov, wmodel, wharness, wrole, wsid) in enumerate(win_specs):
+        row = dict(
+            party=peer_party(win_machine, wid),
+            party_key=peer_party_key(win_machine, wid),
+            mail_instance_id=win_machine["mail_instance_id"],
+            agent_id=str(wid),
+            machine_id=win_machine["id"],
+            name=wname,
+            qualified_name=f"{wname}@windows",
+            machine_name="Windows",
+            machine_slug="windows",
+            machine_glyph=win_machine["glyph"],
+            machine_glyph_id=win_machine["glyph_id"],
+            machine_emoji="",
+            machine_color=win_machine["color"],
+            machine_pattern_id=win_machine["pattern_id"],
+            isLocal=False,
+            shareable=True,
+            running=True,
+            category="agent",
+            state="run",
+            act_state="work",
+            presence_observed=True,
+            role=wrole,
+            annot=dict(role=wrole),
+            program=wprog,
+            provider=wprov,
+            harness_kind=wharness,
+            model=wmodel,
+            model_id=wmodel,
+            cwd="~/work/release-review",
+            effort="medium" if wharness == "codex" else "high",
+            efforts=["low", "medium", "high", "xhigh"],
+            effort_default="high",
+            effort_live=True,
+            effort_source="observed",
+            ctx_used=34 + idx * 9,
+            ctx_window_tokens=200000,
+            history_binding="bound",
+            history_session_id=wsid,
+            computer_use="off",
+            browser_use=False,
+            browser_mode="off",
+            computer_use_source="launch",
+            browser_use_source="launch",
+            permission_source="launch",
+            permission_resume_supported=True,
+            allowed_actions=["mail_open", "mail_send"],
+            address_confirmation=dict(
+                status="confirmed", confirmation_id=f"conf-demo-{wid}",
+                expires_at=PEER_TS + 82800, receive_approved=True, wake_approved=True,
+            ),
+            parent_agent="AmberCurie@mac",
+            parent_state="child",
+            synthetic=False,
+        )
+        guide_permissions(row, "restart")
+        PEER_REMOTE_AGENTS.append(row)
+
 
 def peer_message(
     message_id, sender, recipient, subject, body, ts, *, index, thread="thr-build"
@@ -748,6 +854,21 @@ def peer_message(
 
 def initial_peer_messages():
     texts = PEER_TEXTS[peer_language]
+    if args.permission_any_harness:
+        return [
+            peer_message(
+                "peer-mail-1", PEER_LOCAL_AGENTS[0], PEER_REMOTE_AGENTS[0],
+                texts["request_subject"], texts["request_body"], PEER_TS - 420, index=1,
+            ),
+            peer_message(
+                "peer-mail-2", PEER_REMOTE_AGENTS[0], PEER_LOCAL_AGENTS[0],
+                texts["result_subject"], texts["result_body"], PEER_TS - 290, index=2,
+            ),
+            peer_message(
+                "peer-mail-3", PEER_REMOTE_AGENTS[1], PEER_LOCAL_AGENTS[0],
+                texts["result_subject"], texts["result_body"], PEER_TS - 240, index=3,
+            ),
+        ]
     return [
         peer_message(
             "peer-mail-1", PEER_LOCAL_AGENTS[0], PEER_REMOTE_AGENTS[0],
@@ -863,7 +984,7 @@ async def peer_relay_handle(req):
         return J(dict(ok=False, error="unknown_relay"), status=404)
     slug = parts[3]
     rest = "/" + "/".join(parts[4:])
-    if slug not in {"workstation", "cluster"}:
+    if slug not in {"workstation", "cluster", "windows"}:
         return J(dict(ok=False, error="unknown_machine"), status=404)
     name = req.query.get("name", "")
     if rest == "/view/conversation":
@@ -879,6 +1000,40 @@ async def peer_relay_handle(req):
     if rest == "/view/terminal/targets":
         payload = await req.json()
         return J(dict(targets=[dict(choice=payload["name"])]))
+    if rest == "/view/terminal/session":
+        payload = await req.json()
+        action = payload.get("action")
+        if action == "view":
+            target_name = str(payload.get("name") or "")
+            return J(dict(ok=True, ticket=f"demo-ticket-{slug}-{target_name}", can_exit=True))
+        ticket = str(payload.get("ticket") or "")
+        prefix = f"demo-ticket-{slug}-"
+        target_name = ticket[len(prefix):] if ticket.startswith(prefix) else ""
+        remote = next((a for a in PEER_REMOTE_AGENTS if a["name"] == target_name), None)
+        if remote is None:
+            return J(dict(ok=False, error="Unknown remote demo agent"), status=404)
+        value = payload.get("value")
+        if action == "effort":
+            remote["effort"] = value
+            remote["effort_source"] = "observed"
+            return J(dict(ok=True, action="effort", value=value, pending=False))
+        await asyncio.sleep(0.75)
+        if action == "computer_use":
+            remote["computer_use"] = value
+        elif action == "browser_mode":
+            remote["browser_mode"] = value
+            remote["browser_use"] = value != "off"
+        elif action == "browser_use":
+            remote["browser_use"] = bool(value)
+        elif action == "permissions" and isinstance(value, dict):
+            if "computer_use" in value:
+                remote["computer_use"] = value["computer_use"]
+            if "browser_mode" in value:
+                remote["browser_mode"] = value["browser_mode"]
+                remote["browser_use"] = value["browser_mode"] != "off"
+        remote.update(running=True, category="agent", state="run", act_state="work")
+        guide_permissions(remote, "restart")
+        return J(dict(ok=True, action="resumed", tools_changed=True))
     if rest in ("/view/terminal/preview", "/view/terminal/keys"):
         payload = await req.json()
         choice = payload["choice"]
@@ -1312,13 +1467,17 @@ async def app_handle(req):
             if row["name"] in payload.get("names", []):
                 row["act_state"] = "work"
         return J(dict(ok=True))
-    if args.guide_board and req.method == "POST" and path == "/telemetry/session-action":
+    if (args.guide_board or args.permission_any_harness) and req.method == "POST" and path == "/telemetry/session-action":
         payload = await req.json()
         agent = next((a for a in agents if a["name"] == payload.get("session")), None)
         if agent is None:
             return J(dict(ok=False, error="Unknown demo agent"), status=404)
         action = payload.get("action")
         value = payload.get("value")
+        if action == "effort":
+            agent["effort"] = value
+            agent["effort_source"] = "observed"
+            return J(dict(ok=True, action="effort", value=value, pending=False))
         if action == "computer_use":
             agent["computer_use"] = value
         elif action == "browser_mode":
@@ -1336,7 +1495,7 @@ async def app_handle(req):
         agent.update(running=True, category="agent", state="run", act_state="work")
         guide_permissions(agent, "restart")
         return J(dict(ok=True, action="resumed", tools_changed=True))
-    if args.guide_board and req.method == "POST" and path in ("/api/exit", "/api/jump"):
+    if (args.guide_board or args.permission_any_harness) and req.method == "POST" and path in ("/api/exit", "/api/jump"):
         payload = await req.json()
         agent = next((a for a in agents if a["name"] == payload.get("session")), None)
         if agent is None:

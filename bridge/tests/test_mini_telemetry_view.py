@@ -22,6 +22,7 @@ NODE = shutil.which("node")
 
 sys.path.insert(0, str(BRIDGE))
 import orrery_backend as ob  # noqa: E402
+from tools.browser_startup import throwaway_chrome_argv  # noqa: E402
 
 
 def run_node(script: str):
@@ -375,6 +376,7 @@ def test_telemetry_mode_filters_depth_before_physics_and_falls_back_gracefully()
         let failStaticScripts = false;
 
         const document = {{
+          documentElement: new FakeEl('html'),
           hidden: false,
           activeElement: null,
           head, body,
@@ -959,6 +961,7 @@ def test_telemetry_hover_card_local_remote_settings_and_flicker_guard():
         const docListeners = new Map();
         const hoverEvents = [];
         const document = {{
+          documentElement: new FakeEl('html'),
           hidden: false, activeElement: null, head: new FakeEl('head'), body: new FakeEl('body'),
           getElementById: id => byId.get(id) || null,
           createElement: tag => {{
@@ -1447,8 +1450,10 @@ def test_provider_badge_icon_centered_across_focus_hierarchy_and_telemetry(tmp_p
         resetBtn.classList.add('mini-appearance-reset');
         appearancePanel.appendChild(resetBtn);
         const docListeners = new Map();
+        const documentElement = new FakeEl('html');
+        documentElement.dataset.colorTheme = 'dark';
         const document = {{
-          documentElement: {{ dataset: {{ colorTheme: 'dark' }} }},
+          documentElement,
           getElementById: id => ({{ orrery: miniSvg, planetSvg, planetariumOverlay: planetarium, miniGraphViewport: miniViewport, miniGraphScroll: miniScroll, miniGraphAppearance: appearancePanel }}[id] || null),
           createElement: tag => new FakeEl(tag),
           createElementNS: (_ns, tag) => new FakeEl(tag),
@@ -1624,15 +1629,7 @@ window.addEventListener('load', () => {{
     probe_file.write_text(probe_html, encoding="utf-8")
     user_data = tmp_path / "chrome-provider-badge"
     chrome_res = subprocess.run(
-        [
-            chrome,
-            "--headless=new",
-            "--no-sandbox",
-            "--disable-gpu",
-            "--dump-dom",
-            f"--user-data-dir={user_data}",
-            probe_file.as_uri(),
-        ],
+        throwaway_chrome_argv(chrome, user_data, '--headless=new', "--no-sandbox", "--disable-gpu", "--dump-dom", probe_file.as_uri()),
         text=True,
         capture_output=True,
         timeout=25,

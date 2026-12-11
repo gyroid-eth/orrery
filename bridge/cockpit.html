@@ -415,15 +415,15 @@
   .telemetry-ring-anchor{position:absolute;left:0;top:0;transform-origin:0 0}
   .telemetry-ring-sprite{
     position:absolute;will-change:transform;
-    animation:motion-spin 1.5s linear infinite;
+    animation:motion-spin 150s linear infinite;
   }
   #orrery.telemetry-physics .node.act-work .motion-ring{
-    animation-duration:calc(var(--decode-spin,1.5s) / var(--mini-working-ring-rate,1));
+    animation-duration:calc(100 * var(--decode-spin,1.5s) / var(--mini-working-ring-rate,1));
   }
   #orrery.telemetry-physics .node.act-work .motion-ring,.telemetry-ring-sprite{
     animation-play-state:var(--mini-working-ring-play-state,running);
   }
-  #orrery .motion-ring[data-composited-motion]{visibility:hidden;animation-name:none!important}
+  :is(.motion-ring,.orrery-motion-ring)[data-composited-motion]{visibility:hidden;animation-name:none!important}
 
   .agent:is(.working,[data-folded-working]) > .medal .ring{
     box-shadow:0 0 0 1px rgb(var(--theme-accent-rgb) / var(--decode-glow));
@@ -431,7 +431,7 @@
   .agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{
     display:block;position:absolute;inset:-2px;border:1.5px solid transparent;border-radius:50%;
     border-top-color:var(--amber);border-right-color:var(--amber);pointer-events:none;
-    animation:spin var(--decode-spin,2.8s) linear infinite;
+    animation:spin calc(100 * var(--decode-spin,2.8s)) linear infinite;
   }
   .agent.peer-agent:is(.working,[data-folded-working]) > .medal .ring{
     box-shadow:0 0 0 1px color-mix(in srgb,var(--peer-ring-color,var(--cloud-ink,#68b6d6)) calc(var(--decode-glow,.28) * 100%),transparent),0 0 6px color-mix(in srgb,var(--peer-ring-color,var(--cloud-ink,#68b6d6)) calc(var(--decode-glow,.28) * 100%),transparent);
@@ -638,6 +638,7 @@
   .up-logo{width:16px;height:16px;object-fit:contain;flex:none}
   .up-mark{position:relative;display:grid;place-items:center;width:28px;height:28px}
   .up-mark .up-logo{width:14px;height:14px}
+  .up-logo-fallback{display:inline-grid;place-items:center;border-radius:50%;background:var(--panel-2);color:var(--muted);font:700 10px/1 var(--font-ui,inherit)}
   .up-meter{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;fill:none;stroke-width:1.8}
   .up-meter-track{stroke:rgb(var(--theme-ink-rgb) / .14)}
   .up-meter-fill{stroke:var(--usage-accent);stroke-linecap:round;stroke-dasharray:var(--usage-left,0) 100}
@@ -835,7 +836,7 @@
   .agent-detail[data-mini-dock] .agent-detail-name{color:var(--ink);font:500 17px/1.2 var(--serif)}
   .agent-detail[data-mini-dock] .agent-detail-identity{margin-top:2px;font-size:12px}
   .agent-detail[data-mini-dock] .agent-detail-identity .agent-detail-item{align-items:center}
-  .agent-detail[data-mini-dock] .agent-detail-identity .agent-detail-item:has(.agent-detail-role) > svg{display:none}
+  .agent-detail[data-mini-dock] .agent-detail-identity .agent-detail-item:has(.agent-detail-role) > .agent-detail-icon{display:none}
   .agent-detail[data-mini-dock] :is(.agent-detail-meta,.agent-detail-permissions){
     display:grid;grid-template-columns:minmax(0,1fr);gap:0;margin:0;
   }
@@ -1421,10 +1422,11 @@
   .termhost .xterm-viewport{scrollbar-width:auto;scrollbar-color:auto}
   .termhost .xterm-viewport::-webkit-scrollbar{width:14px}
   /* The screen overlays the viewport in claimed/split layouts. Raise only
-     the 14px gutter for pointer hit-testing, not the terminal text area. */
+     the 14px gutter for pointer hit-testing. Keep 1px for xterm's scroll area
+     so WebKit can scroll without allocating a terminal-width layer. */
   @supports selector(::-webkit-scrollbar){
     .termhost:not(.app-scroll) .xterm-viewport{
-      z-index:3;clip-path:inset(0 0 0 calc(100% - 14px))}
+      z-index:3;left:auto;width:min(15px,100%);clip-path:inset(0 0 0 calc(100% - 14px))}
   }
   /* Same look as the global scrollbar (9px / thumb alpha / 2px border / 6px
      radius, colours come from the global rule and the light theme): the thumb
@@ -1771,7 +1773,10 @@
   @keyframes fill{to{width:var(--w)}}
   @keyframes blink{50%{opacity:0}}
   @keyframes blinkring{50%{border-color:transparent}}
-  @keyframes spin{to{transform:rotate(360deg)}}
+  /* Each iteration covers 100 turns at the original speed, so WebKit has
+     fewer iteration boundaries to service. --decode-spin is one turn. */
+  @keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(36000deg)}}
+  @keyframes motion-spin{from{transform:rotate(0deg)}to{transform:rotate(36000deg)}}
   @keyframes breathe{0%,100%{opacity:1}50%{opacity:.4}}
   html.page-hidden *,html.page-hidden *::before,html.page-hidden *::after,
   [data-typing-motion-paused],[data-typing-motion-paused]::before,[data-typing-motion-paused]::after{animation-play-state:paused !important}
@@ -1895,12 +1900,6 @@
   .tmux-restart-notice:not(:empty){
     padding:8px 14px;border-bottom:1px solid var(--hair);
     background:var(--panel);color:var(--amber);font-size:12px;line-height:1.4;
-  }
-  /* Suppress the right-rail Goo layer's floating drop-shadow while closed on
-     Warm Paper during multi-machine preview so no grey blur bleeds past the
-     header divider into the graph; normal Light mode keeps the default shadow. */
-  html[data-color-theme="light"][data-peer-preview="1"] #gooWrap:not(.is-open):not(:has(.goo-anchor.toasting)) .goo-layer{
-    filter:url(#goo-filter);
   }
   /* ── Telemetry Mini view (frame panning & non-telemetry peer graph rules; shared graph CSS via /telemetry/static/network_graph.css) ── */
   .miniorrery.telemetry-physics{touch-action:none;user-select:none;cursor:grab}
@@ -2065,14 +2064,6 @@
 <link rel="stylesheet" href="machine_resources.css">
 </head>
 <body>
-<!-- The goo filter: one SVG filter shared by every droplet. -->
-<svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <filter id="goo-filter" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB">
-    <feGaussianBlur id="gooBlur" in="SourceGraphic" stdDeviation="10" result="b"/>
-    <feColorMatrix in="b" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -10" result="g"/>
-    <feComposite in="SourceGraphic" in2="g" operator="atop"/>
-  </filter>
-</svg>
 <div class="app">
   <header class="cockpit-header">
     <div class="brand">
@@ -2279,7 +2270,6 @@
         <span class="tag" id="mailStuckTag" role="status" hidden></span>
         <div class="goo-wrap" id="gooWrap">
           <div class="goo" id="gooMenu">
-            <div class="goo-layer" id="gooLayer" aria-hidden="true"></div>
             <div class="goo-ui" id="gooUI" role="menu" aria-label="Graph and mail tools" aria-hidden="true" inert></div>
           </div>
           <button class="oc-btn oc-btn--standard goo-anchor" id="gooAnchor" type="button"
@@ -2399,6 +2389,15 @@
           </select>
         </label>
         <div class="settings-help">Light uses the warm-paper palette. System follows the OS appearance without changing the dark default.</div>
+      </div>
+      <div class="settings-row">
+        <label class="settings-toggle-row" for="pauseTypingMotionToggle">
+          <span class="settings-toggle-copy">
+            <span class="settings-row-name" id="pauseTypingMotionLabel">Pause animations while typing</span>
+            <span class="settings-help" id="pauseTypingMotionHelp">Can make typing more responsive.</span>
+          </span>
+          <span class="settings-switch"><input id="pauseTypingMotionToggle" type="checkbox" aria-labelledby="pauseTypingMotionLabel" aria-describedby="pauseTypingMotionHelp"></span>
+        </label>
       </div>
       <div class="settings-row">
         <label class="settings-toggle-row" for="demoModeToggle">
@@ -6459,7 +6458,7 @@ function fitPane(paneId){
   if(p.lastResizeRequest!==grid&&send({type:"resize",paneId,cols,rows}))p.lastResizeRequest=grid;
 }
 function fitVisible(){
-  if(!dividerDragActive()&&!stageEl.parentElement.hasAttribute('data-prompt-resizing'))visiblePaneIds().forEach(fitPane);
+  if(!dividerDragActive()&&!promptCard.resizing)visiblePaneIds().forEach(fitPane);
 }
 function scheduleFit(){clearTimeout(resizeTimer);resizeTimer=setTimeout(fitVisible,90);}
 function releaseSessionClaim(session,{resize=true}={}){
@@ -6888,6 +6887,7 @@ function renderPaneOutChip(session){
 }
 function returnPaneSession(session,{close=true}={}){
   const entry=paneWindows.get(session);if(!entry)return;
+  discardPanePrompt(session);
   paneWindows.delete(session);
   if(paneWindowSelection===session){
     paneWindowSelection=null;
@@ -6993,6 +6993,7 @@ function popSessionToWindow(session,geometry){
   const opened=openPaneWindow(session,geometry);
   if(!opened)return false;
   if(existing){ /* a float becoming a window: its iframe goes, the session stays out */
+    discardPanePrompt(session);
     clearInterval(existing.timer);
     if(existing.el)existing.el.remove();
     if(existing.chip)existing.chip.remove();
@@ -7368,7 +7369,7 @@ OrreryDemo.ready.then(connect);
 function tick(){const d=new Date();
   document.getElementById('clock').textContent=
     [d.getHours(),d.getMinutes(),d.getSeconds()].map(x=>String(x).padStart(2,'0')).join(':');}
-tick();setInterval(tick,1000);
+if(!soloSession){tick();setInterval(tick,1000);}
 
 /* ── usage pill (account windows; /telemetry/usage) ── */
 const USAGE_BALANCE_LOW=5;
@@ -7461,6 +7462,34 @@ function providerLogoSrc(asset){
 }
 const USAGE_LOGO={claude:'assets/anthropic.svg',codex:'assets/openai.svg',antigravity:'assets/google.svg',
   'opencode-go':OPENCODE_LOGO,dsh:'cockpit-assets/deepseek.svg'};
+// The same bundled files the roster uses, served by the cockpit itself. The
+// Telemetry `assets/` route can time out or answer 503 under load (#64), so a
+// failed header or popover logo falls back to them.
+const USAGE_LOGO_LOCAL={claude:'cockpit-assets/anthropic.svg',codex:'cockpit-assets/openai.svg',
+  antigravity:'cockpit-assets/google.svg'};
+const USAGE_LOGO_RETRY_MS=[1500,6000];
+// One logo <img> with a bounded recovery: a failed load moves to the local file,
+// is retried twice with a cache-busting query, then is replaced by a labelled
+// text mark instead of the browser's broken-image square.
+function usageLogoImage(src,label,hideLabel,localSrc){
+  const img=document.createElement('img');img.className='up-logo';
+  let attempt=0,current=src;
+  img.onerror=()=>{
+    if(localSrc&&current!==localSrc){current=localSrc;img.src=current;return;}
+    if(attempt<USAGE_LOGO_RETRY_MS.length){
+      const wait=USAGE_LOGO_RETRY_MS[attempt++];
+      setTimeout(()=>{if(img.isConnected)img.src=current+(current.includes('?')?'&':'?')+'retry='+attempt;},wait);
+      return;
+    }
+    const mark=document.createElement('span');
+    mark.className='up-logo up-logo-fallback';mark.dataset.logoFailed='true';
+    mark.textContent=label.charAt(0).toUpperCase();
+    if(hideLabel)mark.setAttribute('aria-hidden','true');
+    else{mark.setAttribute('role','img');mark.setAttribute('aria-label',label);}
+    img.replaceWith(mark);
+  };
+  img.src=src;img.alt=hideLabel?'':label;return img;
+}
 function usageVisibleWindows(prov){
   return prov.provider==='antigravity'
     ?prov.windows.filter(w=>w.limit!=='Claude and GPT models')
@@ -7494,7 +7523,7 @@ function paintUsageHeaderPercent(slot,percent,tier,unavailable='—'){
   return value;
 }
 function usageHeaderSlot(provider){
-  const logo=document.createElement('img');logo.className='up-logo';logo.src=USAGE_LOGO[provider];logo.alt=usageProviderName(provider);
+  const logo=usageLogoImage(USAGE_LOGO[provider],usageProviderName(provider),false,USAGE_LOGO_LOCAL[provider]);
   logo.classList.toggle('opencode-brand',provider==='opencode-go');
   const slot=createUsageHeaderReading(logo,provider!=='dsh');
   slot.dataset.provider=provider;
@@ -7712,7 +7741,7 @@ function usageProviderRow(prov){
   name.classList.toggle('stale',stale);
   name.title=providerName+(stale?' · stale'+(prov.observed_at?' · observed '+usageClock(prov.observed_at):''):'');
   const logo=USAGE_LOGO[prov.provider];
-  if(logo){const img=document.createElement('img');img.className='up-logo';img.src=logo;img.alt='';
+  if(logo){const img=usageLogoImage(logo,providerName,true,USAGE_LOGO_LOCAL[prov.provider]);
     img.classList.toggle('opencode-brand',prov.provider==='opencode-go');name.prepend(img);}
   const head=document.createElement('div');head.className='up-head';
   const body=document.createElement('div');body.className='up-body-of';
@@ -8108,10 +8137,13 @@ function paintPaneHeading(heading,session,status,active=false){
     slot.classList.toggle('is-working',working);
     const state=agent&&agent.running===true?agent.act_state:null;
     const activity=state==='work'?'Working':state==='ask'||state==='question'?'Waiting for you':state==='wait'?'Waiting':state==='stalled'?(agent.stall_reason||'Stalled'):'';
-    slot.title=slot.ariaLabel=[provider?provider.label:'Agent',local?'Local':'',activity,status].filter(Boolean).join(' · ');
-    slot.setAttribute('role','img');
+    const description=[provider?provider.label:'Agent',local?'Local':'',activity,status].filter(Boolean).join(' · ');
+    setAttr(slot,'aria-label',description);
+    setAttr(slot,'title',description);
+    setAttr(slot,'role','img');
   }
-  const label=paneHeadingModel(agent);model.hidden=!label.text;model.textContent=label.text;model.title=label.title;
+  const label=paneHeadingModel(agent);
+  setHidden(model,!label.text);setText(model,label.text);setAttr(model,'title',label.title);
 }
 function refreshPaneHeadings(){
   sessionGroups.forEach((group,session)=>paintSessionTabAvatar(group,session));
@@ -8382,7 +8414,7 @@ function configureReaderAgentButton(button,name,options){
     if(button.dataset.agentName!==name)button.dataset.agentName=name;
     if(button.dataset.peerRemote!=='1')button.dataset.peerRemote='1';
     if(remoteAgent.party_key&&button.dataset.partyKey!==remoteAgent.party_key)button.dataset.partyKey=remoteAgent.party_key;
-    const label=name+' · Open pane';
+    const label=options?.formatLabel?.(false)??(name+' · Open pane');
     const nextTitle=[label,button.dataset.delivery].filter(Boolean).join(' · ');
     if(button.title!==nextTitle)button.title=nextTitle;
     if(button.ariaLabel!==label)button.ariaLabel=label;
@@ -8414,10 +8446,11 @@ function configureReaderAgentButton(button,name,options){
   const nextDisabled=!known||!enabled;
   if(button.disabled!==nextDisabled)button.disabled=nextDisabled;
   if(button.dataset.agentName!==name)button.dataset.agentName=name;
-  const label=nextDisabled?name:'Open '+name+' Reader';
+  const customLabel=options?.formatLabel?.(nextDisabled);
+  const label=customLabel??(nextDisabled?name:'Open '+name+' Reader');
   const nextTitle=[label,button.dataset.delivery].filter(Boolean).join(' · ');
   if(button.title!==nextTitle)button.title=nextTitle;
-  if(nextDisabled){
+  if(nextDisabled&&customLabel==null){
     if(button.hasAttribute('aria-label'))button.removeAttribute('aria-label');
   }else if(button.ariaLabel!==label)button.ariaLabel=label;
   if(button._remoteAgentClickBound||!button.onclick){
@@ -8435,7 +8468,7 @@ function paintSplitRoles(agents){
   agents.forEach(agent=>{
     const cell=splitCells.get(agent.name);if(!cell||!cell._role)return;
     const role=String(agent.annot&&agent.annot.role||'').trim();
-    cell._role.hidden=!role;cell._role.textContent=role;
+    setHidden(cell._role,!role);setText(cell._role,role);
   });
 }
 function applyRosterAnnotation(name,annotation){
@@ -10352,7 +10385,7 @@ function paintDecode(el,agent){
   const previousSpin=el.style.getPropertyValue('--decode-spin');
   const ringWorking=working||el.hasAttribute('data-folded-working');
   const arc=ringWorking&&spin!==previousSpin?el.querySelector('.roster-motion-ring'):null;
-  // Keep the same fraction of a turn when CSS changes the duration. Query
+  // Keep the same fraction of the 100-turn iteration when CSS changes the duration. Query
   // the real arc element so this also works in WebKit, including while paused.
   const spinAnimation=()=>arc.getAnimations().find(animation=>animation.animationName==='spin');
   const previous=arc&&spinAnimation();
@@ -10797,29 +10830,38 @@ function renderRoster(){
   currentAgents=agents;
   peerObservedAgents=liveRosterAgents;
   assignLineageHues(agents);
-  const displayed=agents.filter(visible);
-  const displayedNames=new Set(displayed.map(agent=>agent.name));
-  displayed.forEach(tileFor);
-  tiles.forEach((el,name)=>{if(!displayedNames.has(name)){hideAgentDetail(el,true);el.remove();tiles.delete(name);}});
-  for(const row of [...pendingSpawnRows.children]){
-    const name=row.dataset.spawnName;
-    row.hidden=tiles.has(name);
-    if(row.hasAttribute('data-spawn-ready')&&(row.hidden||liveRetiredNames.has(name)))row.remove();
+  if(!soloSession){
+    const displayed=agents.filter(visible);
+    const displayedNames=new Set(displayed.map(agent=>agent.name));
+    displayed.forEach(tileFor);
+    tiles.forEach((el,name)=>{if(!displayedNames.has(name)){hideAgentDetail(el,true);el.remove();tiles.delete(name);}});
+    for(const row of [...pendingSpawnRows.children]){
+      const name=row.dataset.spawnName;
+      row.hidden=tiles.has(name);
+      if(row.hasAttribute('data-spawn-ready')&&(row.hidden||liveRetiredNames.has(name)))row.remove();
+    }
+    reconcileBulkSelection(agents);
   }
-  reconcileBulkSelection(agents);
   noteActivity(liveRosterAgents);
-  renderCrewCounts(liveRosterAgents);
-  applyRosterFilter(false,positions);
+  if(!soloSession){
+    renderCrewCounts(liveRosterAgents);
+    applyRosterFilter(false,positions);
+  }
   paintSplitRoles(liveRosterAgents);
   refreshPaneHeadings();
-  if(positions){
+  if(!soloSession&&positions){
     for(const a of incoming){
       railArrive(tiles.get(a.name),arrivalPortraits.get(a.name),rosterEl);
     }
   }
   if(detailAnchor)showAgentDetail(detailAnchor);
-  if(rosterGrouping==='machine')paintPinnedBoundary();
-  document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:liveRosterAgents}}));
+  if(!soloSession&&rosterGrouping==='machine')paintPinnedBoundary();
+  // In machine grouping the final peer pass uses only live rows. Keep it if
+  // Select or an in-flight action added rows to the first pass.
+  const peerRosterCurrent=rosterGrouping==='team'||agents.length===liveRosterAgents.length;
+  document.dispatchEvent(new CustomEvent('oc:agents',{
+    detail:{agents:liveRosterAgents,crewCountsCurrent:true,peerRosterCurrent},
+  }));
   if(paletteOverlay.classList.contains('on'))renderPalette();
 }
 async function loadFinishedSelectAgents(){
@@ -11496,11 +11538,12 @@ function renderPeerMachinesSettings(){
   if(!peerMachinesHost)return;
   const configured=peerSnapshotConfigState==='configured'&&peerStyleState?.configured!==false;
   if(!configured){
-    peerMachinesHost.hidden=true;
-    peerMachinesHost.replaceChildren();
+    setHidden(peerMachinesHost,true);
+    if(peerMachinesHost.firstChild)peerMachinesHost.replaceChildren();
+    peerMachinesHost.__machinesSignature=null;
     return;
   }
-  peerMachinesHost.hidden=false;
+  setHidden(peerMachinesHost,false);
   const snap=peerLatestSnapshot||peekPeerSnapshot();
   const machines=Array.isArray(snap?.machines)?snap.machines:[];
   const localMachine=machines.find(m=>m&&m.isLocal)||null;
@@ -11511,6 +11554,21 @@ function renderPeerMachinesSettings(){
   const currentEmoji=typeof style.emoji==='string'?style.emoji:(typeof localMachine?.emoji==='string'?localMachine.emoji:'');
   const currentGlyph=currentEmoji;
   const localName=OrreryDemo.mask(peerStyleState?.machine||localMachine?.name||peerLocalMachineName('This machine'));
+  const remoteRows=remoteMachines.map(m=>{
+    const toneFallback={local:'#f2b65a','peer-a':'#68b6d6','peer-b':'#ae92e0','peer-c':'#da86a8','peer-d':'#e87f9a'}[String(m.tone_token||'')]||'#68b6d6';
+    return {
+      id:String(m.slug||m.name||m.id||''),
+      color:parseHexColor(m.color)?.hex||toneFallback,
+      emoji:String(m.emoji||(String(m.glyph_id||'').toLowerCase()==='emoji'?m.glyph:'')||''),
+      name:OrreryDemo.mask(String(m.name||m.slug||'Remote')),
+    };
+  });
+  const signature=JSON.stringify([currentColor,currentEmoji,localName,remoteRows]);
+  if(signature===peerMachinesHost.__machinesSignature&&
+     !peerMachinesHost.contains(document.activeElement)&&
+     !peerMachinesHost.querySelector('[data-peer-style-status]')?.textContent&&
+     peerMachinesHost.querySelector('#peerMachineColor')?.value===currentColor&&
+     peerMachinesHost.querySelector('#peerMachineEmoji')?.value===currentEmoji)return;
 
   const row=document.createElement('div');row.className='settings-row';row.dataset.peerMachinesRow='1';
   const head=document.createElement('div');head.className='settings-row-head';
@@ -11566,34 +11624,33 @@ function renderPeerMachinesSettings(){
   card.append(cardHead,controls);
 
   row.append(head,help,card);
-  if(remoteMachines.length){
+  if(remoteRows.length){
     const remoteList=document.createElement('div');remoteList.className='peer-machine-remote-list';
-    for(const m of remoteMachines){
+    for(const m of remoteRows){
       const rRow=document.createElement('div');rRow.className='peer-machine-remote-row';
       rRow.title="Change in that machine's Settings";
-      rRow.dataset.peerRemoteMachine=String(m.slug||m.name||m.id||'');
-      const toneFallback={local:'#f2b65a','peer-a':'#68b6d6','peer-b':'#ae92e0','peer-c':'#da86a8','peer-d':'#e87f9a'}[String(m.tone_token||'')]||'#68b6d6';
-      const rColor=parseHexColor(m.color)?.hex||toneFallback;
-      applyPeerColorVars(rRow,rColor);
+      rRow.dataset.peerRemoteMachine=m.id;
+      applyPeerColorVars(rRow,m.color);
       const swatch=document.createElement('span');swatch.className='peer-machine-remote-swatch';swatch.setAttribute('aria-hidden','true');
       const glyph=document.createElement('span');glyph.className='peer-machine-remote-glyph';glyph.setAttribute('aria-hidden','true');
-      const remoteEmoji=String(m.emoji||(String(m.glyph_id||'').toLowerCase()==='emoji'?m.glyph:'')||'');
       const rName=document.createElement('span');rName.className='peer-machine-remote-name';
-      rName.textContent=OrreryDemo.mask(String(m.name||m.slug||'Remote'));
-      if(remoteEmoji){glyph.textContent=remoteEmoji;rRow.append(swatch,glyph,rName);}
+      rName.textContent=m.name;
+      if(m.emoji){glyph.textContent=m.emoji;rRow.append(swatch,glyph,rName);}
       else rRow.append(swatch,rName);
       remoteList.appendChild(rRow);
     }
     row.appendChild(remoteList);
   }
   peerMachinesHost.replaceChildren(row);
+  peerMachinesHost.__machinesSignature=signature;
 }
 const TELEMETRY_NETPARAMS_STORAGE_KEY='oc-telemetry-netparams';
 /* The mini map reads the same network_core.js as the full Telemetry page, so
-   its tuned defaults live here instead of in the shared core. */
+   its tuned defaults live here instead of in the shared core. prefs_sync.js
+   and orrery_backend.py mirror them only to migrate saved values. */
 const TELEMETRY_MINI_PHYSICS_DEFAULTS=Object.freeze({
-  NSIZE:18,L:205,LWMUL:.9,KR:8000,GR:.043,KS:0,FRAME:.3,
-  MGAP:0,MREPEL:0,MCOHESION:.02,XLEN:1.3,XSPRING:.15,
+  NSIZE:19,L:215,LWMUL:.9,KR:8200,GR:.031,KS:.055,FRAME:1.3,
+  MGAP:140,MREPEL:.01,MCOHESION:.23,XLEN:2.4,XSPRING:.4,
 });
 function telemetryPhysicsParameters(){
   const core=window.OrreryNetworkCore;
@@ -12866,15 +12923,17 @@ function syncPeerPreviewAttr(){
   }
 }
 syncPeerPreviewAttr();
-function syncPeerAgentsRoster(localList){
+function syncPeerAgentsRoster(localList,{rosterCurrent=false}={}){
   syncPeerPreviewAttr();
   syncLocalMachineColorVars();
-  if(rosterGrouping==='team')reorderRoster(currentAgents);
-  else if(peerAgentsRenderer){
-    renderPeerRoster(Array.isArray(localList)?localList:currentAgents);
-    paintPinnedBoundary();
-    syncRemoteRosterSelection();
-    rosterEditor.reposition();
+  if(!soloSession&&!rosterCurrent){
+    if(rosterGrouping==='team')reorderRoster(currentAgents);
+    else if(peerAgentsRenderer){
+      renderPeerRoster(Array.isArray(localList)?localList:currentAgents);
+      paintPinnedBoundary();
+      syncRemoteRosterSelection();
+      rosterEditor.reposition();
+    }
   }
   if(rosterSelectMode&&bulkSelectedPeers.size){
     for(const key of [...bulkSelectedPeers.keys()]){
@@ -12982,8 +13041,8 @@ document.addEventListener('oc:agents',event=>{
   const incoming=event&&event.detail&&Array.isArray(event.detail.agents)
     ?event.detail.agents:null;
   peerObservedAgents=incoming;
-  if(incoming)renderCrewCounts(incoming);
-  syncPeerAgentsRoster(incoming||currentAgents);
+  if(incoming&&!event.detail.crewCountsCurrent)renderCrewCounts(incoming);
+  syncPeerAgentsRoster(incoming||currentAgents,{rosterCurrent:event?.detail?.peerRosterCurrent});
 });
 document.addEventListener('oc:peer-preview-changed',()=>{
   if(!peerAutoEnabling)peerAutoEnabled=false;
@@ -13445,7 +13504,26 @@ const spawnMachineMenu=document.getElementById('spawnMachineMenu');
 const spawnMachineLabel=document.getElementById('spawnMachineLabel');
 let spawnMachines=[],spawnMachineSlug='',spawnLocalDir='',spawnRemoteCatalog=null,spawnRemoteModel=0,spawnRemoteRoute=null,spawnRemoteEffort=null,spawnRemoteDir=0;
 let spawnRemoteBusyText='';
+/* This machine's tool choices and draft selection, kept while another machine
+   is selected so the local form comes back unchanged. */
+let spawnLocalChoices=null;
 function spawnRemoteMode(){return Boolean(spawnMachineSlug);}
+/* A machine whose catalog carries launch_choices takes the harness, tools,
+   name and role, and refuses what it cannot offer with a reason. An older
+   machine keeps these fields hidden and gets the fixed request. */
+function spawnRemoteChoices(){
+  return spawnRemoteMode()&&spawnRemoteCatalog?.configurable===true&&Number(spawnRemoteCatalog?.launch_choices)>=1;
+}
+function spawnChoiceRoute(){return spawnRemoteChoices()?remoteSpawnRoute():null;}
+function spawnRemoteNaming(){
+  const naming=spawnRemoteChoices()?spawnRemoteCatalog.naming:null;
+  return Array.isArray(naming?.scientists)&&Array.isArray(naming?.adjectives)?naming:null;
+}
+function spawnLocalToolState(){
+  return {computerMode:spawnComputerMode,computerChosen:spawnComputerChosen,browserMode:spawnBrowserMode,
+    browserChosen:spawnBrowserChosen,browserAuth:spawnBrowserAuth,browserProfile:spawnBrowserProfile,
+    route:spawnToolsRoute,selection:spawnDraftSelection()};
+}
 function spawnMachineEntry(slug=spawnMachineSlug){
   return spawnMachines.find(item=>item.slug===slug)||null;
 }
@@ -13508,8 +13586,9 @@ function paintSpawnMachines(){
 function chooseSpawnMachine(slug){
   if(spawnFormIsBusy())return;
   if(slug===spawnMachineSlug)return;
-  if(!spawnMachineSlug&&slug)spawnLocalDir=spawnDirPath;
+  if(!spawnMachineSlug&&slug){spawnLocalDir=spawnDirPath;spawnLocalChoices=spawnLocalToolState();}
   if(spawnMachineMenu.matches(':popover-open'))spawnMachineMenu.hidePopover();
+  for(const menu of [spawnComputerMenu,spawnBrowserMenu])if(menu.matches(':popover-open'))menu.hidePopover();
   dismissSpawnSheet();
   spawnMachineSlug=slug;
   spawnRemoteCatalog=null;spawnRemoteModel=0;spawnRemoteRoute=null;spawnRemoteEffort=null;spawnRemoteDir=0;
@@ -13519,6 +13598,15 @@ function chooseSpawnMachine(slug){
   paintSpawnMachines();
   if(!slug){
     spawnDirPath=spawnLocalDir;renderSpawnDirPath();
+    const saved=spawnLocalChoices;spawnLocalChoices=null;
+    if(saved){
+      spawnComputerMode=saved.computerMode;spawnComputerChosen=saved.computerChosen;
+      spawnBrowserMode=saved.browserMode;spawnBrowserChosen=saved.browserChosen;
+      spawnBrowserAuth=saved.browserAuth;spawnBrowserProfile=saved.browserProfile;spawnToolsRoute=saved.route;
+    }
+    spawnHarnesses.replaceChildren(spawnHarnessMarker);
+    for(const [,button] of spawnBrowserChoices)paintSpawnModeReason(button,'');
+    if(selScientist)refreshSpawnAdjectives();
     spawnTools.hidden=false;
     providerTabs.hidden=false;
     spawnCatalogSignature=null;
@@ -13545,11 +13633,38 @@ function pickRemoteSpawnRoute(){
   spawnRemoteEffort=efforts.includes(route?.default_effort)?route.default_effort:(efforts[0]??null);
 }
 function remoteSpawnDirectory(){return spawnRemoteCatalog?.directories?.[spawnRemoteDir]||null;}
+function renderRemoteSpawnHarnesses(){
+  // The same harness segment as this machine, filled from that machine's routes.
+  const routes=spawnRemoteChoices()&&Array.isArray(remoteSpawnModel()?.harnesses)?remoteSpawnModel().harnesses:[];
+  const current=remoteSpawnRoute();
+  spawnHarnesses.replaceChildren(spawnHarnessMarker);
+  spawnHarnesses.hidden=routes.length<2;
+  spawnHarnessHelp.hidden=true;spawnHarnessNotice.hidden=true;
+  spawnHarnessBar.hidden=spawnHarnesses.hidden;
+  for(const route of routes){
+    const button=document.createElement('button');button.type='button';button.className='spawn-harness';
+    const selected=route.id===current?.id;
+    button.dataset.harness=route.id;button.classList.toggle('sel',selected);
+    button.setAttribute('aria-pressed',String(selected));
+    const info=SpawnPicker.harnessInfo(route.key||route.id);
+    if(info.asset)button.append(spawnBrand(info.asset));
+    const label=document.createElement('span');label.textContent=route.label||info.label||route.id;button.append(label);
+    button.title=label.textContent;
+    button.addEventListener('click',()=>{
+      if(spawnFormIsBusy()||remoteSpawnRoute()?.id===route.id)return;
+      spawnRemoteRoute=route.id;pickRemoteSpawnRoute();spawnProblem='';
+      renderRemoteSpawnForm();updateSpawnAvailability();saveSpawnDraft();
+      spawnHarnesses.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
+    });
+    spawnHarnesses.append(button);
+  }
+  moveSpawnMarker(spawnHarnesses,spawnHarnessMarker);
+}
 function renderRemoteSpawnForm(){
-  spawnNameButton.hidden=true;spawnTools.hidden=true;
+  spawnNameButton.hidden=!spawnRemoteChoices();
   providerTabs.hidden=true;
   spawnModelSearch.hidden=spawnModelSearchField.hidden=true;
-  spawnHarnesses.hidden=true;spawnHarnessBar.hidden=true;spawnHarnessNotice.hidden=true;
+  renderRemoteSpawnHarnesses();
   document.getElementById('spawnHelperField').hidden=true;
   const models=spawnRemoteCatalog?.models||[];
   modelChoices.replaceChildren(...models.map((model,index)=>{
@@ -13582,8 +13697,49 @@ function renderRemoteSpawnForm(){
   }
   const dir=remoteSpawnDirectory();
   if(dir){spawnDirPath=dir.path;renderSpawnDirPath();}
+  renderRemoteSpawnTools();
   renderSpawnModelChip();
   if(spawnOpenSheet===spawnModelSheet)positionSpawnSheet(spawnModelSheet,spawnModelButton);
+}
+function renderRemoteSpawnTools(){
+  const model=remoteSpawnModel(),route=spawnChoiceRoute();
+  const modes=spawnBrowserModes(),computerModes=spawnComputerModes(),computerReason=spawnComputerReason();
+  const antigravity=route?.key==='antigravity';
+  spawnComputerUse.hidden=!route||(!computerModes&&!computerReason);
+  spawnBrowserUse.hidden=!route||!modes||(antigravity&&!modes.length);
+  spawnTools.hidden=spawnComputerUse.hidden&&spawnBrowserUse.hidden;
+  spawnBrowserSettings.hidden=true;
+  const key=route?JSON.stringify([spawnMachineSlug,model?.provider,model?.model,route.id]):null;
+  if(key!==spawnToolsRoute){
+    for(const menu of [spawnComputerMenu,spawnBrowserMenu])if(menu.matches(':popover-open'))menu.hidePopover();
+    // The same first choice as this machine's form for that harness.
+    const computerOn=Boolean(route)&&route.key!=='dsh'&&!antigravity&&route.computer_use_transport!=='orrery-screen'&&model?.relayed!==true;
+    spawnComputerMode=computerOn?'control':'off';
+    spawnComputerChosen=false;spawnBrowserChosen=false;
+    spawnBrowserMode='off';spawnBrowserAuth='';spawnBrowserProfile='';
+  }
+  spawnToolsRoute=key;
+  if(!spawnComputerUse.hidden)paintSpawnComputer(computerModes);
+  if(!spawnBrowserUse.hidden)paintSpawnBrowser(modes);
+}
+/* The tools the remote launch asks for. The receiving machine checks them
+   against its own catalog again before it starts anything. */
+function remoteSpawnToolChoices(){
+  if(!spawnRemoteChoices()||spawnTools.hidden)return {computer:false,browser:false};
+  const computerModes=spawnComputerModes(),modes=spawnBrowserModes();
+  const computer=spawnComputerUse.hidden||spawnComputerReason()?false:
+    computerModes?(computerModes.includes(spawnComputerMode)?spawnComputerMode:'off'):false;
+  if(spawnBrowserUse.hidden||!modes?.includes(spawnBrowserMode))return {computer,browser:false};
+  return {computer,browser_mode:spawnBrowserMode,
+    ...(spawnBrowserMode==='ego'&&spawnBrowserAuth?{browser_auth:spawnBrowserAuth}:{})};
+}
+function remoteSpawnEgoNotice(){
+  if(spawnTools.hidden||spawnBrowserUse.hidden||spawnBrowserMode!=='ego')return '';
+  const ego=spawnEgoCatalog();
+  if(!spawnBrowserAuth)return 'Choose No sign-in or Sign in for ego lite.';
+  if(spawnBrowserAuth==='public'&&!ego.public_profile)return 'Set the ego lite public profile in Settings on that machine.';
+  if(spawnBrowserAuth==='login'&&!ego.login_profiles.length)return 'Sign in needs exactly one ego lite login profile on that machine.';
+  return '';
 }
 function renderRemoteSpawnDirs(){
   const dirs=spawnRemoteCatalog?.directories||[];
@@ -13617,6 +13773,10 @@ async function loadRemoteSpawnCatalog(){
     spawnRemoteDir=Math.max(0,data.directories.findIndex(dir=>dir.exists!==false));
     spawnRemoteBusyText='';spawnProblem='';
     renderRemoteSpawnForm();
+    if(spawnRemoteChoices()){
+      renderAgentStrip();
+      if(selScientist)refreshSpawnAdjectives();else updateNameCard();
+    }
   }catch(error){
     if(slug!==spawnMachineSlug)return;
     spawnRemoteBusyText='';spawnProblem=String(error?.message||'Launch options unavailable.');
@@ -13647,15 +13807,19 @@ async function submitRemoteSpawn(){
   saveSpawnDraft();
   const receipt=[...crypto.getRandomValues(new Uint8Array(16))].map(byte=>byte.toString(16).padStart(2,'0')).join('');
   const base='/telemetry/peer-relay/'+encodeURIComponent(slug)+'/view/spawn';
+  // That machine checks the name with its own launch's pattern and answers with a reason.
+  const choices=spawnRemoteChoices(),name=choices&&spawnRemoteNaming()?composedName():'';
   const payload={catalog:catalog.catalog,receipt,model:spawnRemoteModel,harness:route.id,
-    directory:spawnRemoteDir,task:spawnTask.value.trim(),effort:spawnRemoteEffort,role:'',computer:false,browser:false};
+    directory:spawnRemoteDir,task:spawnTask.value.trim(),effort:spawnRemoteEffort,
+    role:choices?spawnRole.value.trim():'',...(name?{name}:{}),...remoteSpawnToolChoices()};
   const attempt={revision:spawnFormRevision,draft:spawnShownDraft,scientist:selScientist};
   spawnAttempt=attempt;spawnProblem='';spawnRemoteBusyText='Launching on '+(machine?.name||'that machine')+'…';
   updateSpawnAvailability();
   try{
     let response=await fetch(base,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
     let result=await response.json().catch(()=>null);
-    if(!response.ok||!result)throw new Error(result?.error||`HTTP ${response.status}`);
+    // A refused choice carries that machine's sentence; the code alone stays for older machines.
+    if(!response.ok||!result)throw new Error(result?.reason||result?.error||`HTTP ${response.status}`);
     if(result.state==='launching'&&result.name){
       spawnRemoteBusyText='Starting '+result.name+'…';updateSpawnAvailability();
       result=await watchRemoteSpawn(base,receipt);
@@ -13716,7 +13880,7 @@ const spawnBrowserChoices=Object.entries(spawnBrowserLabels).map(([mode,label])=
     if(spawnFormIsBusy())++spawnFormRevision;
     spawnBrowserMode=mode;spawnBrowserChosen=true;spawnProblem='';
     if(mode==='ego'){
-      if(!spawnBrowserAuth&&selProvider==='opencode-go')spawnBrowserAuth='public';
+      if(!spawnBrowserAuth&&!spawnToolsRemote()&&selProvider==='opencode-go')spawnBrowserAuth='public';
       spawnBrowserProfile='';
       paintSpawnBrowser(spawnBrowserModes());
       requestAnimationFrame(()=>{
@@ -14202,14 +14366,23 @@ function renderLocalModels(){
   }
 }
 function selectedSpawnModel(){const p=providerById(selProvider);return p&&(p.models||[]).find(m=>m.id===selModel&&(!Number.isInteger(m.url_index)||m.url_index===selUrlIndex)&&(!m.url_key||m.url_key===selUrlKey))||null;}
+/* With another machine selected, the tool chips read that machine's harness
+   route (spawnChoiceRoute) instead of this machine's catalog. */
+function spawnToolsRemote(){return typeof spawnRemoteMode==='function'&&spawnRemoteMode();}
 function spawnUsesManagedScreen(){
+  if(spawnToolsRemote())return spawnChoiceRoute()?.computer_use_transport==='orrery-screen';
   return spawnCatalog?.computer_use_transport==='orrery-screen';
 }
 function spawnComputerReason(){
+  if(spawnToolsRemote())return spawnChoiceRoute()?.computer_use_reason||'';
   return spawnUsesManagedScreen()&&spawnCatalog.computer_use!==true?
     spawnCatalog.computer_use_reason||'Unavailable.':'';
 }
 function spawnComputerModes(){
+  if(spawnToolsRemote()){
+    const modes=spawnChoiceRoute()?.computer_modes;
+    return Array.isArray(modes)?Object.keys(spawnComputerLabels).filter(mode=>modes.includes(mode)):null;
+  }
   const modes=spawnCatalog?.computer_modes;
   return spawnCatalog?.runtime_mode!=='fresh'&&Array.isArray(modes)?
     Object.keys(spawnComputerLabels).filter(mode=>modes.includes(mode)):null;
@@ -14245,9 +14418,23 @@ function spawnBrowserKey(){
   return selProvider==='gemini'?'antigravity':SpawnPicker.harnessKey(selHarness);
 }
 function spawnManagedBrowser(){
+  if(spawnToolsRemote()){
+    const id=spawnChoiceRoute()?.personal_browser?.id;
+    return isCockpitBrowserId(id)?{id}:null;
+  }
   return advertisedPersonalBrowser(spawnCatalog);
 }
+function spawnBrowserModeReason(mode){
+  // Only another machine names why a mode it does not offer is missing.
+  const route=spawnToolsRemote()?spawnChoiceRoute():null;
+  if(!route)return '';
+  return (mode==='temporary'?route.browser_temporary_reason:mode==='ego'?route.browser_ego_reason:'')||'';
+}
 function spawnBrowserModes(){
+  if(spawnToolsRemote()){
+    const modes=spawnChoiceRoute()?.browser_modes;
+    return Array.isArray(modes)?Object.keys(spawnBrowserLabels).filter(mode=>modes.includes(mode)):null;
+  }
   const modes=spawnCatalog?.browser_modes?.[spawnBrowserKey()];
   if(spawnCatalog?.runtime_mode==='fresh'||!Array.isArray(modes))return null;
   const managed=spawnManagedBrowser();
@@ -14255,6 +14442,10 @@ function spawnBrowserModes(){
     ? Boolean(managed.status_by_harness?.[spawnBrowserKey()]) : modes.includes(mode));
 }
 function spawnPersonalBrowserStatus(){
+  if(spawnToolsRemote()){
+    const route=spawnChoiceRoute();
+    return route?.personal_browser??route?.personal_browser_status;
+  }
   const managed=spawnManagedBrowser();
   return managed?managed.status_by_harness?.[spawnBrowserKey()]:
     spawnCatalog?.personal_browser_status?.[spawnBrowserKey()];
@@ -14267,7 +14458,8 @@ function personalBrowserReason(status){
     timeout:'The selected browser did not respond.'}[status.state]||'Check Browser Settings before launching.');
 }
 function defaultSpawnBrowserMode(modes,status){
-  if(providerById(selProvider)?.relayed)return 'off';
+  if((typeof spawnRemoteMode==='function'&&spawnRemoteMode())?remoteSpawnModel()?.relayed===true:
+    providerById(selProvider)?.relayed)return 'off';
   if(status?.reason||status?.unavailable===true)return modes.includes('temporary')?'temporary':'off';
   return modes.includes('personal')?'personal':'off';
 }
@@ -14284,8 +14476,9 @@ function paintSpawnBrowser(modes){
   spawnBrowserUse.setAttribute('aria-controls',spawnBrowserMenu.id);
   spawnBrowserUse.setAttribute('aria-expanded',String(spawnBrowserMenu.matches(':popover-open')));
   spawnBrowserUse.setAttribute('aria-disabled',String(!modes.length));
-  const limited=!modes.length&&selProvider==='gemini'?'Check Antigravity’s inherited Chrome MCP configuration.':
-    !modes.includes('temporary')?(spawnUsesManagedScreen()?
+  const antigravity=spawnToolsRemote()?spawnChoiceRoute()?.key==='antigravity':selProvider==='gemini';
+  const limited=!modes.length&&antigravity?'Check Antigravity’s inherited Chrome MCP configuration.':
+    !modes.includes('temporary')?spawnBrowserModeReason('temporary')||(spawnUsesManagedScreen()?
       'Install Google Chrome or Chromium and Node.js inside WSL to use Temporary Chrome.':
       'Install Node.js and npx to use Temporary Chrome.'):
     spawnUsesManagedScreen()?'My Browser needs Windows Node.js with npm and browser remote debugging.':
@@ -14297,16 +14490,32 @@ function paintSpawnBrowser(modes){
   spawnBrowserUse.title='Browser: '+title+(statusHint?'. '+statusHint:modes.length<spawnBrowserChoices.length?'. '+limited:'');
   spawnBrowserUse.setAttribute('aria-label',spawnBrowserUse.title);
   for(const [mode,button] of spawnBrowserChoices){
-    button.hidden=!modes.includes(mode);
-    button.disabled=mode==='personal'&&status?.unavailable===true;
+    // A mode another machine does not offer stays listed, disabled, when it says why.
+    const why=modes.includes(mode)?'':spawnBrowserModeReason(mode);
+    button.hidden=!modes.includes(mode)&&!why;
+    button.disabled=mode==='personal'&&status?.unavailable===true||Boolean(why);
     if(mode==='personal')button.textContent=personalLabel;
-    button.title=mode==='personal'?personalBrowserReason(status):'';
+    button.title=mode==='personal'?personalBrowserReason(status):why;
+    paintSpawnModeReason(button,spawnToolsRemote()&&button.disabled&&!button.hidden?button.title:'');
     button.setAttribute('aria-pressed',String(!button.hidden&&mode===spawnBrowserMode));
   }
   if(!modes.length&&spawnBrowserMenu.matches(':popover-open'))spawnBrowserMenu.hidePopover();
   paintSpawnEgoAuth();
 }
+/* Another machine's mode that it cannot offer names why under its label. */
+function paintSpawnModeReason(button,reason){
+  let note=button.querySelector('.spawn-mode-why');
+  if(!reason){note?.remove();return;}
+  if(!note){note=document.createElement('small');note.className='spawn-mode-why';button.append(note);}
+  note.textContent=reason;
+}
 function spawnEgoCatalog(){
+  if(spawnToolsRemote()){
+    // Another machine reports only whether each sign-in has a profile; Sign in needs exactly one.
+    const profiles=spawnRemoteCatalog?.browser_ego_profiles;
+    return {public_profile:!profiles||profiles.public===true?{}:null,
+      login_profiles:!profiles||profiles.login===true?[{id:'login'}]:[]};
+  }
   const browser=(spawnCatalog&&spawnCatalog.browser)||{};
   return {...(browser.ego||{}),public_profile:browser.public_profile||null,
     login_profiles:Array.isArray(browser.login_profiles)?browser.login_profiles:[]};
@@ -14362,6 +14571,7 @@ spawnBrowserMenu.addEventListener('toggle',()=>{
 });
 window.addEventListener('resize',()=>{if(spawnBrowserMenu.matches(':popover-open'))placeSpawnBrowserMenu();});
 function renderSpawnTools(){
+  if(spawnToolsRemote()){renderRemoteSpawnTools();return;}
   const harness=SpawnPicker.harnessKey(selHarness);
   const modes=spawnBrowserModes(),computerModes=spawnComputerModes();
   const antigravity=selProvider==='gemini';
@@ -14562,12 +14772,19 @@ function updateSpawnAvailability(){
     const model=remoteSpawnModel(),route=remoteSpawnRoute(),dir=remoteSpawnDirectory();
     const efforts=Array.isArray(route?.efforts)?route.efforts:[];
     const missingEffort=Boolean(route?.effort_required)&&!efforts.includes(spawnRemoteEffort);
+    const personal=!spawnTools.hidden&&!spawnBrowserUse.hidden&&spawnBrowserMode==='personal'?spawnPersonalBrowserStatus():null;
+    const browserReason=personalBrowserReason(personal);
+    const browserNotice=browserReason?'My Browser · '+browserReason:'';
+    const egoNotice=remoteSpawnEgoNotice();
+    const nameMissing=!spawnNameButton.hidden&&Boolean(selScientist&&!spawnAdjective.value.trim());
     const message=spawnProblem||spawnRemoteBusyText||(!model?'No models on this machine.':
-      !dir?'No launch folder on this machine.':missingEffort?'Choose an effort.':'');
-    spawnTools.hidden=true;spawnBrowserSettings.hidden=true;
+      !dir?'No launch folder on this machine.':missingEffort?'Choose an effort.':'')||
+      [browserNotice,egoNotice].filter(Boolean).join(' ');
+    spawnBrowserSettings.hidden=true;
     spawnTask.readOnly=busy;
     if(busy)spawnForm.setAttribute('aria-busy','true');else spawnForm.removeAttribute('aria-busy');
-    spawnSubmit.disabled=Boolean(spawnAttempt)||!spawnTask.value.trim()||!model||!route||!dir||missingEffort;
+    spawnSubmit.disabled=Boolean(spawnAttempt)||!spawnTask.value.trim()||!model||!route||!dir||missingEffort
+      ||spawnBrowserBlocked()||Boolean(egoNotice)||nameMissing;
     spawnStatus.textContent=message;spawnStatus.title=message;spawnStatus.hidden=!message;
     spawnDiscardDraft.disabled=busy;spawnDiscardDraft.hidden=true;
     return;
@@ -14873,7 +15090,9 @@ async function refreshSpawnAdjectives(roll=false){
   updateNameCard();
   if(!scientist)return;
   let choices=null;
-  try{
+  // Another machine settles a name collision at launch; offer its adjectives without a local check.
+  if(spawnToolsRemote())choices=(spawnRemoteNaming()?.adjectives||[]).filter(a=>typeof a==='string'&&/^[A-Za-z]+$/.test(a));
+  else try{
     const response=await fetch('/telemetry/suggest-name?choices=1&scientist='+encodeURIComponent(scientist),{cache:'no-store'});
     if(response.ok){
       const result=await response.json();
@@ -14908,7 +15127,7 @@ function filterSpawnScientists(){
   spawnNameEmpty.hidden=spawnScientistOptions().length>0;
 }
 function renderAgentStrip(){
-  const scientists=spawnCatalog?.naming?.scientists||[];
+  const scientists=(spawnToolsRemote()?spawnRemoteNaming()?.scientists:spawnCatalog?.naming?.scientists)||[];
   const recent=SpawnPicker.recent(spawnViewerStorage,SPAWN_NAME_RECENT_KEY)
     .filter(name=>scientists.includes(name)).slice(0,SPAWN_SCIENTIST_COLUMNS);
   agentStrip.replaceChildren();
@@ -14994,7 +15213,7 @@ function updateNameCard(){
       const option=document.createElement('option');option.value=adjective;adjOptions.appendChild(option);
     });
     ncPortrait.src=`/telemetry/portrait?v=3&name=${encodeURIComponent(selScientist)}&hi=1`;
-    const name=composedName(),collide=spawnTaken.has(name.toLowerCase());
+    const name=composedName(),collide=!spawnToolsRemote()&&spawnTaken.has(name.toLowerCase());
     ncName.textContent=name;ncName.classList.toggle('collide',collide);
   }
   updateSpawnRoleChip();updateSpawnAvailability();
@@ -15050,7 +15269,20 @@ function retainFailedSpawnDraft(draft){
 }
 function saveSpawnDraft(){
   if(!spawnOverlay.classList.contains('on')||spawnFormIsBusy())return;
-  const selection=spawnPendingSelection||{
+  // While another machine is selected, the draft keeps this machine's choices.
+  const selection=(spawnToolsRemote()&&spawnLocalChoices?.selection)||spawnDraftSelection();
+  // Keep only editable draft fields in this viewer's storage.
+  spawnShownDraft=JSON.stringify({
+    task:spawnTask.value,role:spawnRole.value,adjective:spawnAdjective.value,scientist:selScientist,
+    dir:(typeof spawnRemoteMode==='function'&&spawnRemoteMode())?spawnLocalDir:spawnDirPath,selection,
+  });
+  writeSpawnDraft(spawnShownDraft);
+  if((typeof spawnRemoteMode!=='function'||!spawnRemoteMode())&&spawnDiscardDraft.hidden){
+    spawnDiscardDraft.hidden=false;sizeSpawnTask();
+  }
+}
+function spawnDraftSelection(){
+  return spawnPendingSelection||{
     family:selFamily,provider:selProvider,model:selModel,effort:selEffort,harness:selHarness,
     urlIndex:selUrlIndex,urlKey:/^[a-f0-9]{64}$/.test(selUrlKey)?selUrlKey:null,
     helper:spawnHelper.disabled?null:spawnHelper.value,
@@ -15063,15 +15295,6 @@ function saveSpawnDraft(){
     browserProfile:spawnTools.hidden?null:spawnBrowserProfile,
     ...(spawnUsesManagedScreen()?{computerTransport:'orrery-screen'}:{}),
   };
-  // Keep only editable draft fields in this viewer's storage.
-  spawnShownDraft=JSON.stringify({
-    task:spawnTask.value,role:spawnRole.value,adjective:spawnAdjective.value,scientist:selScientist,
-    dir:(typeof spawnRemoteMode==='function'&&spawnRemoteMode())?spawnLocalDir:spawnDirPath,selection,
-  });
-  writeSpawnDraft(spawnShownDraft);
-  if((typeof spawnRemoteMode!=='function'||!spawnRemoteMode())&&spawnDiscardDraft.hidden){
-    spawnDiscardDraft.hidden=false;sizeSpawnTask();
-  }
 }
 function spawnDraftText(value,fallback=''){return typeof value==='string'?value:fallback;}
 function restoreSpawnSelection(){
@@ -15155,7 +15378,7 @@ function openSpawnModal({from=document.getElementById('newAgentBtn').getBounding
     spawnSheetAnimations.delete(sheet);sheet.hidden=true;
   }
   spawnLastFocus=restoreFocus;
-  spawnMachineSlug='';spawnMachines=[];spawnRemoteCatalog=null;spawnRemoteBusyText='';
+  spawnMachineSlug='';spawnMachines=[];spawnRemoteCatalog=null;spawnRemoteBusyText='';spawnLocalChoices=null;
   spawnNameButton.hidden=false;spawnTools.hidden=false;spawnMachineButton.hidden=true;
   providerTabs.hidden=false;
   loadSpawnMachines();
@@ -15786,7 +16009,7 @@ function inspectPrompt(text,context=composerVocabulary()){
   return null;
 }
 let guardArmed=null;
-function hideSendGuard(){sendGuard.hidden=true;guardArmed=null;}
+function hideSendGuard(){if(!sendGuard.hidden)sendGuard.hidden=true;guardArmed=null;}
 function showSendGuard(verdict){
   guardArmed=verdict;
   sendGuardMsg.innerHTML=verdict.reason;
@@ -15872,7 +16095,7 @@ function refreshPromptSendOptions(pending){
   if(!sameSteerTarget(selectedSteerTarget,target))selectedSteerTarget=null;
   const queueOnly=Boolean(selectedSteerTarget&&reason);
   const optionsDisabled=pending||Boolean(unavailable&&!queueOnly);
-  promptSendOptions.hidden=!target;
+  setHidden(promptSendOptions,!target);
   // Keep the reason reachable by keyboard and pointer when a draft blocks Steer.
   promptSendOptions.disabled=pending&&!unavailable;
   promptSendOptions.setAttribute('aria-disabled',String(optionsDisabled));
@@ -15960,11 +16183,11 @@ function hideUnconfirmedSend(){
   unconfirmedSend=null;promptUnconfirmed.hidden=true;
   promptUnconfirmed.title='';promptUnconfirmed.removeAttribute('aria-label');
 }
-function markUnconfirmedSend(text,records,steerTarget,entries=[]){
-  for(const record of records)reportPromptOutcome(record.name,'delivery-unconfirmed');
+function markUnconfirmedSend(text,records,steerTarget,entries=[],held=null){
+  if(!held)for(const record of records)reportPromptOutcome(record.name,'delivery-unconfirmed');
   // A late answer may already have proven delivery and emptied the composer.
-  if(text.trim()&&promptInput.value.trim()!==text.trim())return;
-  unconfirmedSend={text,steerTarget,entries,names:records.map(record=>record.name)};
+  if(!held&&text.trim()&&promptInput.value.trim()!==text.trim())return;
+  unconfirmedSend={text,steerTarget,entries,held,names:records.map(record=>record.name)};
   // The toast already names the recipient; the composer keeps one word and
   // puts the sentence behind hover, like the refusal label next to it.
   const detail=`The prompt may already be in the terminal of ${unconfirmedSend.names.join(', ')}. `+
@@ -16027,6 +16250,7 @@ const STEER_DETAIL_WORDING={
   'draft-present':'the message box already has text',
   'draft-hidden':'the terminal did not show the whole draft',
   'agy-proof':'Antigravity send settings are not verified',
+  'agy-version':'this Antigravity version does not support current-turn messages',
   'editor-unsupported':'this editor cannot take a current-turn message',
 };
 function steerDetailWording(code){
@@ -16230,6 +16454,59 @@ function clearSentDraft(text,{recordHistory=true}={}){
   else{histIndex=-1;histDraft='';}
   promptInput.value='';readerReply?.clear();promptFiles.clear();saveDraft();closeSlashMenu();promptRecipients.close();
 }
+const pendingPromptKey=PROMPT_DRAFT_KEY+':pending';
+let heldPrompt=null;
+function discardPanePrompt(session){
+  try{
+    const key=paneDraftKey(paneScope,session),held=JSON.parse(sessionStorage.getItem(key+':pending'));
+    if(held?.text&&!localStorage.getItem(key))localStorage.setItem(key,held.text);
+    sessionStorage.removeItem(key+':pending');
+  }catch(_){/* storage disabled */}
+}
+function sameHeldDestination({name,paneId,tmuxSessionId,tmuxSessionCreated}){
+  const names=promptRecipients.names;
+  if(promptFiles.entries.length||readerReply?.hasReference||selectedSteerTarget||names.length>1||
+    promptRecipients.hasRemote()||(!names.length&&activeRemoteTab()))return false;
+  const p=names.length?namedComposerTarget(names[0]):captureComposerTarget();
+  return p?.session===name&&p.paneId===paneId&&p.tmuxSessionId===tmuxSessionId&&p.tmuxSessionCreated===tmuxSessionCreated;
+}
+function clearHeldPrompt(held,delivered=false){
+  if(heldPrompt!==held)return;
+  if(delivered&&held.restoredRevision===promptDraftRevision&&promptInput.value===held.text&&sameHeldDestination(held)){promptInput.value='';saveDraft();}
+  heldPrompt=null;
+  try{sessionStorage.removeItem(pendingPromptKey);}catch(_){/* storage disabled */}
+  if(unconfirmedSend?.held===held)hideUnconfirmedSend();
+}
+function restoreHeldPrompt(held){
+  if(!promptInput.value&&sameHeldDestination(held)){
+    promptInput.value=held.text;held.restoredRevision=++promptDraftRevision;saveDraft();return true;
+  }else pushPromptHistory(held.text);
+}
+function holdPromptForSend(text,{session:name,paneId,tmuxSessionId,tmuxSessionCreated},send){
+  const held={text,name,paneId,tmuxSessionId,tmuxSessionCreated};
+  // An interrupted page could lose the just-cleared text; persist before clearing.
+  try{sessionStorage.setItem(pendingPromptKey,JSON.stringify(held));}catch(_){return false;}
+  heldPrompt=held;
+  promptInput.value='';promptDraftRevision++;histIndex=-1;histDraft='';saveDraft();
+  void send(({status})=>{if(status==='accepted'||status==='sent')clearHeldPrompt(held,true);}).then(([result])=>{
+    if(heldPrompt!==held)return;
+    if(result?.status==='accepted'){
+      pushPromptHistory(text);hideUnconfirmedSend();
+      if(!promptInput.value&&sameHeldDestination(held))promptRecipients.set([]);
+      clearHeldPrompt(held);return;
+    }
+    if(!restoreHeldPrompt(held))toastEl.textContent+=' · ↑ recalls it';
+    if(result?.status==='refused')clearHeldPrompt(held);
+    else{reportPromptOutcome(name,'delivery-unconfirmed');markUnconfirmedSend(text,[held],null,[],held);}
+  });
+  return true;
+}
+function recoverHeldPrompt(){
+  try{heldPrompt=JSON.parse(sessionStorage.getItem(pendingPromptKey)||'null');}catch(_){return;}
+  if(!heldPrompt?.paneId){heldPrompt=null;return;}
+  restoreHeldPrompt(heldPrompt);
+  markUnconfirmedSend(heldPrompt.text,[heldPrompt],null,[],heldPrompt);
+}
 async function sendPreparedPrompt(records,draft,compose,stillValid,entries,explicit,documentQuote,steerTarget,options={}){
   const clip=document.getElementById('promptClip');
   const connection=socket;
@@ -16243,7 +16520,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
       recipientsUnchanged()&&(explicit||activeSession()===records[0].name)&&
       files.length===entries.length&&entries.every((entry,index)=>files[index]===entry);
   };
-  promptBusy=true;promptSteerPending=Boolean(steerTarget);promptInput.readOnly=true;clip.disabled=true;promptCard.refresh();promptRecipients.close();closeSlashMenu();
+  promptBusy=true;promptSteerPending=Boolean(steerTarget);promptInput.readOnly=!options.pendingPrompt;clip.disabled=true;promptCard.refresh();promptRecipients.close();closeSlashMenu();
   hideRefusalNotice();
   const results=[];
   let release;
@@ -16267,6 +16544,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
           continue;
         }
         if(readerApproval?.question(target)){
+          if(options.pendingPrompt){problem='Terminal changed';continue;}
           if(documentQuote){problem='Remove the document quote before answering this question';continue;}
           if(records.length===1&&!entries.length)status=await readerApproval.answerDraft(target,record.draft);
           else{
@@ -16303,8 +16581,9 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         if(documentQuote&&!formatted){problem='The quote and input do not fit';continue;}
         const text=formatted?formatted.prefix+body:compose(body,record).replace(/^(\/[\p{L}\p{N}_.:-]+)[ \t]+$/u,'$1');
         if(formatted&&inspectPrompt(text,record.vocabulary)){problem='Invalid document reply';continue;}
-        receipt=trackPrompt(target,text,formatted?formatted.prefix+record.draft:compose(record.draft,record),entries,records.length===1);
+        receipt=trackPrompt(target,text,formatted?formatted.prefix+record.draft:compose(record.draft,record),entries,records.length===1&&!options.pendingPrompt);
         const onLate=late=>{
+          if(options.pendingPrompt){options.pendingPrompt(late);return;}
           if(!manageDraft)return;
           if(records.length!==1||(late.status!=='accepted'&&late.status!=='sent'))return;
           if(steerTarget){
@@ -16380,7 +16659,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
       // Delivery is not "nothing happened": keep the text, but mark it and keep
       // the same text from going out again by reflex.
       if(manageDraft&&unknown.length)markUnconfirmedSend(draft,unknown,steerTarget);
-      if(manageDraft&&refused.length)showRefusalNotice(refused,steerRefused.length>0,canQueue);
+      if((manageDraft||options.pendingPrompt)&&refused.length)showRefusalNotice(refused,steerRefused.length>0,canQueue);
     }else if(manageDraft){
       hideUnconfirmedSend();hideRefusalNotice();
       if(manageDraft&&ownsDraft()){promptRecipients.set([]);clearSentDraft(draft);}
@@ -16804,6 +17083,9 @@ function sendPrompt(opts={}){
   if(promptBusy||promptFiles.pending)return;
   const draft=promptInput.value;
   const entries=promptFiles.entries;
+  const instant=opts.fromEnter&&!heldPrompt&&!OrreryDemo.on&&!entries.length&&!readerReply?.hasReference&&
+    !selectedSteerTarget&&draft.trim()&&!/^[\x2f!$>]/u.test(draft.trim())&&
+    promptRecipients.names.length<=1&&!promptRecipients.hasRemote()&&(promptRecipients.names.length||!activeRemoteTab());
   if(!draft.trim()&&!entries.length)return;
   const parties=promptRecipients&&typeof promptRecipients.selectedParties==='function'
     ?promptRecipients.selectedParties():[];
@@ -16812,6 +17094,7 @@ function sendPrompt(opts={}){
   const fixture=globalThis.OrreryPeerFixture;
   const synthetic=remoteParties.length>0&&!fixture?.isLiveMode?.();
   const mixed=remoteParties.length>0&&localParties.length>0;
+  if(heldPrompt&&draft.trim()===heldPrompt.text.trim())markUnconfirmedSend(heldPrompt.text,[heldPrompt],null,[],heldPrompt);
   if(unconfirmedSend&&draft.trim()===unconfirmedSend.text.trim()&&
     (draft.trim()||(entries.length===unconfirmedSend.entries?.length&&
       entries.every((entry,index)=>entry===unconfirmedSend.entries[index])))){
@@ -16930,6 +17213,12 @@ function sendPrompt(opts={}){
       return sendLivePrompt({draft,remoteDraft:records[0]?.draft??draft,remoteDrafts,entries,documentQuote,
         remoteParties,records,makeCompose,stillValid,bypassGuard:Boolean(opts.bypassGuard),sendSynthetic});
     }
+    const record=records[0];
+    if(instant&&records.length===1&&addressed.length<=1&&!addressedRemote.length&&record.target&&
+       socket?.readyState===WebSocket.OPEN&&attachedSessions.has(record.name)&&!hostSnapshotPending(record.target.pane.host)&&
+       !readerApproval?.waiting?.().has(record.name)&&!readerApproval?.question(record.target)&&
+       !['ask','question'].includes(currentAgentNamed(record.name)?.act_state)&&
+       holdPromptForSend(draft,record.target,pendingPrompt=>sendLocal({manageDraft:false,pendingPrompt})))return;
     return sendLocal();
   }
 }
@@ -17070,6 +17359,31 @@ document.addEventListener('oc:prefs-changed',event=>{
 window.addEventListener('storage',event=>{
   if(event.key===COMPOSER_SEND_BEHAVIOR_KEY||event.key===null)restoreComposerSendBehavior();
 });
+let typingMotionPauseEnabled=false;
+let pageTypingTimer=0;
+(function mountTypingMotionSetting(){
+  const key='oc-settings-pause-typing-motion';
+  const toggle=document.getElementById('pauseTypingMotionToggle');
+  const apply=enabled=>{
+    typingMotionPauseEnabled=toggle.checked=enabled;
+    if(!enabled&&pageTypingTimer)resumeTypingMotion();
+  };
+  const sync=()=>{
+    try{apply(localStorage.getItem(key)==='1');}catch(_){/* keep the live setting */}
+  };
+  toggle.addEventListener('change',()=>{
+    apply(toggle.checked);
+    try{localStorage.setItem(key,toggle.checked?'1':'0');}catch(_){/* keep the live setting */}
+  });
+  document.addEventListener('oc:prefs-changed',event=>{
+    const keys=event.detail?.keys;
+    if(!keys||keys.includes(key))sync();
+  });
+  window.addEventListener('storage',event=>{
+    if(event.key===key||event.key===null)sync();
+  });
+  sync();
+})();
 document.addEventListener('oc:reader-connection',()=>{
   closePromptSendMenu(promptSendMenu.contains(document.activeElement));promptCard.refresh();
 });
@@ -17126,6 +17440,12 @@ sendGuardFix.addEventListener('click',()=>{
 sendGuardRaw.addEventListener('click',()=>{hideSendGuard();sendPrompt({bypassGuard:true});});
 sendGuardCancel.addEventListener('click',()=>{hideSendGuard();promptInput.focus();});
 promptUnconfirmedAgain.addEventListener('click',()=>{
+  const held=unconfirmedSend?.held;
+  if(held){
+    if(promptBusy)return;
+    if(!sameHeldDestination(held)||promptInput.value&&promptInput.value!==held.text){showToast(`Select ${held.name} and recall the draft before retrying.`,true);return;}
+    clearHeldPrompt(held);promptInput.value=held.text;saveDraft();sendPrompt({fromEnter:true});return;
+  }
   const text=unconfirmedSend?.text,expectedSteerTarget=unconfirmedSend?.steerTarget;
   hideUnconfirmedSend();
   if(text&&!promptInput.value.trim())promptInput.value=text;
@@ -17133,6 +17453,7 @@ promptUnconfirmedAgain.addEventListener('click',()=>{
   sendPrompt({delivery:expectedSteerTarget?'steer':'queue',expectedSteerTarget});
 });
 promptUnconfirmedDismiss.addEventListener('click',()=>{
+  if(unconfirmedSend?.held)clearHeldPrompt(unconfirmedSend.held);
   hideUnconfirmedSend();
   promptInput.focus();
 });
@@ -17261,7 +17582,7 @@ function slashQuery(){
   if(!/^[A-Za-z0-9_:-]*$/.test(tail))return null;
   return {start:match[1].length,end:start+tail.length,prefix:match[2],word:match[3].toLowerCase()};
 }
-function closeSlashMenu(){slashMenu.hidden=true;slashItems=[];slashIndex=0;}
+function closeSlashMenu(){if(!slashMenu.hidden)slashMenu.hidden=true;if(slashItems.length)slashItems=[];slashIndex=0;}
 function updateSlashMenu(request=true){
   const q=slashQuery(),context=composerVocabulary();
   if(!q||!q.word&&document.activeElement!==promptInput){closeSlashMenu();return;}
@@ -17317,7 +17638,8 @@ promptInput.addEventListener('compositionstart',()=>{promptComposing=true;});
 promptInput.addEventListener('compositionend',()=>{promptComposing=false;promptComposedAt=Date.now();});
 promptInput.addEventListener('keydown',e=>{
   const imeActive=e.isComposing||e.keyCode===229||promptComposing||Date.now()-promptComposedAt<75;
-  if(promptBusy){if(e.key==='Enter'&&!e.shiftKey)e.preventDefault();return;}
+  const sendKey=e.key==='Enter'&&!e.shiftKey;
+  if(promptBusy){if(sendKey)e.preventDefault();return;}
   if(!imeActive&&promptRecipients.handleKey(e))return;
   const menuOpen=!readerReply?.document&&!slashMenu.hidden&&slashItems.length>0;
   if(e.key==='Escape'){
@@ -17353,11 +17675,11 @@ promptInput.addEventListener('keydown',e=>{
     promptRecipients?.clearPendingConfirm?.();promptCard.refresh();return;
   }
   // Enter sends (chat convention); Shift+Enter inserts a newline.
-  if(e.key!=='Enter'||e.shiftKey)return;
+  if(!sendKey)return;
   if(imeActive){
     e.preventDefault();return;  // this Enter only confirmed the conversion
   }
-  e.preventDefault();sendPrompt();
+  e.preventDefault();sendPrompt({fromEnter:true});
 });
 
 function restorePeerDraftIfEmpty(){
@@ -17415,6 +17737,7 @@ if(promptRecipientPins.size){
 }else{
   restorePeerDraftIfEmpty();
 }
+recoverHeldPrompt();
 
 /* A poll sends one request at a time. The next starts `ms` after the last one
    started, as setInterval did, or as soon as it answers if it took longer, so a
@@ -17479,7 +17802,6 @@ function kickPolls(){
    The window can still be visible after it loses focus. */
 const pausedPageWebAnims=new Set();
 const typingAnimationTargets=new Set();
-let pageTypingTimer=0;
 const PAGE_TYPING_MS=1000;
 function pauseTypingMotion(target){
   if(!target?.setAttribute||typingAnimationTargets.has(target))return;
@@ -17490,8 +17812,16 @@ function pauseTypingMotion(target){
 document.addEventListener('animationstart',event=>{
   if(pageTypingTimer)pauseTypingMotion(event.target);
 });
+function resumeTypingMotion(){
+  clearTimeout(pageTypingTimer);
+  pageTypingTimer=0;
+  for(const target of typingAnimationTargets)target.removeAttribute('data-typing-motion-paused');
+  typingAnimationTargets.clear();
+  document.documentElement.classList.remove('page-typing');
+  document.dispatchEvent(new Event('oc:composer-idle'));
+}
 function markPageTyping(){
-  const classes=document.documentElement.classList;
+  if(!typingMotionPauseEnabled)return;
   if(!pageTypingTimer){
     // Mark only animation targets to avoid invalidating the Reader's styles.
     for(const animation of document.getAnimations()){
@@ -17500,16 +17830,10 @@ function markPageTyping(){
         pauseTypingMotion(animation.effect?.target);
       }
     }
-    classes.add('page-typing');
+    document.documentElement.classList.add('page-typing');
   }
   clearTimeout(pageTypingTimer);
-  pageTypingTimer=setTimeout(()=>{
-    pageTypingTimer=0;
-    for(const target of typingAnimationTargets)target.removeAttribute('data-typing-motion-paused');
-    typingAnimationTargets.clear();
-    classes.remove('page-typing');
-    document.dispatchEvent(new Event('oc:composer-idle'));
-  },PAGE_TYPING_MS);
+  pageTypingTimer=setTimeout(resumeTypingMotion,PAGE_TYPING_MS);
 }
 function syncPageWebAnimations(pause){
   if(typeof document.getAnimations!=='function')return;

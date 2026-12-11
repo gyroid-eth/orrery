@@ -127,9 +127,10 @@
        the old network default to Telemetry once; Hierarchy choices are kept. */
     rawSet.call(store,'oc-mini-network-default-v1','1');
   }
-  /* The mini map's tuned defaults changed. Runs after the synchronous prefs
-     hydrate above, so restored old values are migrated here and cannot
-     overwrite the new defaults. Local-only migration: never echo it to prefs. */
+  /* The mini map's tuned defaults changed in two steps. Runs after the
+     synchronous prefs hydrate above, so restored old values are migrated here
+     and cannot overwrite the new defaults. Local-only migration: never echo it
+     to prefs. */
   function migrateSavedDefaults(key,oldDefaults,newDefaults){
     var raw=store.getItem(key);
     if(raw===null)return;
@@ -144,17 +145,36 @@
     });
     if(changed)rawSet.call(store,key,JSON.stringify(saved));
   }
-  if(store.getItem(MINI_DEFAULTS_MARKER)!=='2026-12-07'){
+  var OLDER_MINI_DEFAULTS={
+    appearance:{haloWidth:7,haloOpacity:12,coreWidth:1,opacityFloor:50,nodeSize:100,nameSize:9,ringGap:4},
+    physics:{NSIZE:13,L:110,LWMUL:1,KR:2600,GR:.012,KS:.012,FRAME:.25,
+      MGAP:72,MREPEL:.008,MCOHESION:.14,XLEN:1.6,XSPRING:.25},
+  };
+  var MINI_DEFAULTS_2026_12_07={
+    appearance:{haloWidth:7,haloOpacity:26,coreWidth:.5,opacityFloor:56,nodeSize:135,nameSize:11,
+      roleSize:100,ringGap:0,workingRingSpeed:65},
+    physics:{NSIZE:18,L:205,LWMUL:.9,KR:8000,GR:.043,KS:0,FRAME:.3,
+      MGAP:0,MREPEL:0,MCOHESION:.02,XLEN:1.3,XSPRING:.15},
+  };
+  var MINI_DEFAULTS_2026_12_10={
+    appearance:{haloWidth:7,haloOpacity:26,coreWidth:.5,opacityFloor:56,nodeSize:95,nameSize:11,
+      roleSize:90,ringGap:0,workingRingSpeed:48},
+    physics:{NSIZE:19,L:215,LWMUL:.9,KR:8200,GR:.031,KS:.055,FRAME:1.3,
+      MGAP:140,MREPEL:.01,MCOHESION:.23,XLEN:2.4,XSPRING:.4},
+  };
+  if(store.getItem(MINI_DEFAULTS_MARKER)!=='2026-12-10'){
+    if(store.getItem(MINI_DEFAULTS_MARKER)!=='2026-12-07'){
+      migrateSavedDefaults('oc-mini-appearance-v1',
+        OLDER_MINI_DEFAULTS.appearance,MINI_DEFAULTS_2026_12_07.appearance);
+      migrateSavedDefaults('oc-telemetry-netparams',
+        OLDER_MINI_DEFAULTS.physics,MINI_DEFAULTS_2026_12_07.physics);
+      if(store.getItem('oc-mini-view')==='network')rawSet.call(store,'oc-mini-view','telemetry');
+    }
     migrateSavedDefaults('oc-mini-appearance-v1',
-      {haloWidth:7,haloOpacity:12,coreWidth:1,opacityFloor:50,nodeSize:100,nameSize:9,ringGap:4},
-      {haloWidth:7,haloOpacity:26,coreWidth:.5,opacityFloor:56,nodeSize:135,nameSize:11,ringGap:0});
+      MINI_DEFAULTS_2026_12_07.appearance,MINI_DEFAULTS_2026_12_10.appearance);
     migrateSavedDefaults('oc-telemetry-netparams',
-      {NSIZE:13,L:110,LWMUL:1,KR:2600,GR:.012,KS:.012,FRAME:.25,
-       MGAP:72,MREPEL:.008,MCOHESION:.14,XLEN:1.6,XSPRING:.25},
-      {NSIZE:18,L:205,LWMUL:.9,KR:8000,GR:.043,KS:0,FRAME:.3,
-       MGAP:0,MREPEL:0,MCOHESION:.02,XLEN:1.3,XSPRING:.15});
-    if(store.getItem('oc-mini-view')==='network')rawSet.call(store,'oc-mini-view','telemetry');
-    rawSet.call(store,MINI_DEFAULTS_MARKER,'2026-12-07');
+      MINI_DEFAULTS_2026_12_07.physics,MINI_DEFAULTS_2026_12_10.physics);
+    rawSet.call(store,MINI_DEFAULTS_MARKER,'2026-12-10');
   }
 
   function poll(){

@@ -279,7 +279,8 @@
     for(const button of [noticeToggle,modeInfo]){button.setAttribute('aria-controls',noticeMenu.id);button.setAttribute('aria-expanded','false');button.setAttribute('aria-haspopup','dialog');}
     let fullWidth=false,tableMutating=false,tableFrame=0;
     const tablePositions=new Map();
-    let toolGroups=[],toolSerial=0;
+    let toolGroups=[],toolSerial=0,shellRows=new Map();
+    const stepRowContent=new WeakMap();
     const toolGroupFor=new Map();
     let submissions=[],submissionTimer=0,flashTimer=0,readSequence=0,coalescingRecord=null;
     const sending=new Map();
@@ -336,9 +337,38 @@
     const tailRoom=document.createElement('div');
     tailRoom.className='conversation-tail-room';tailRoom.hidden=true;tailRoom.setAttribute('aria-hidden','true');
     activityEl.after(tailRoom);
-    let heldTail=null;
+    let heldTail=null,tailIdleTimer=0,tailCollapse=null,tailReleased=false;
+    function stopTailRelease(){
+      if(tailIdleTimer){clearTimeout(tailIdleTimer);tailIdleTimer=0;}
+      if(tailCollapse){tailCollapse.onfinish=null;tailCollapse.cancel();tailCollapse=null;}
+      tailReleased=false;
+    }
+    function scheduleTailRelease(current){
+      if(!opened||!presented||current.act_state==='work'||tailIdleTimer||tailReleased||tailRoom.hidden)return;
+      // An idle roster observation can precede the recorded reply or the next
+      // terminal sample. Give either update time to use the held room.
+      tailIdleTimer=setTimeout(()=>{
+        tailIdleTimer=0;
+        if(!opened||!presented||tailRoom.hidden||getContext()?.act_state==='work')return;
+        heldTail=null;tailReleased=true;
+        const finish=()=>{
+          tailRoom.hidden=true;
+          tailCollapse?.cancel();tailCollapse=null;
+          position();
+        };
+        if(document.hidden||root.matchMedia('(prefers-reduced-motion: reduce)').matches){finish();return;}
+        const {height,marginTop}=tailRoom.style;
+        // Only the space after the last row shrinks. The scroll range clamps
+        // each frame at the end and leaves a reader higher up in place.
+        tailCollapse=tailRoom.animate([{height,marginTop},{height:'0px',marginTop:'0px'}],
+          {duration:250,easing:'ease-in-out',fill:'forwards'});
+        tailCollapse.onfinish=finish;
+      },2500);
+    }
     function reserveTail(current=getContext()||{}){
       if(!(opened&&presented))return;
+      if(current.act_state==='work'||current.running!==true||paused)stopTailRelease();
+      if(tailReleased)return;
       const top=scroll.scrollTop;
       tailRoom.hidden=true;
       const row=current.running===true&&!paused?rawRows().findLast(child=>!child.hidden):null;
@@ -351,16 +381,25 @@
       tailRoom.style.marginTop=base?'8px':'0';tailRoom.style.height=base+'px';tailRoom.hidden=!base;
       if(heldTail?.row.isConnected&&heldTail.row.getClientRects().length){
         const short=heldTail.height-below(heldTail.row);
-        if(short>.5){tailRoom.style.height=base+Math.min(short,scroll.clientHeight/2)+'px';tailRoom.hidden=false;}
+        if(short>.5){
+          // At the end of a turn the full difference must survive until
+          // the collapse, including when a long step card folds to Idle.
+          const room=current.act_state==='work'?Math.min(short,scroll.clientHeight/2):short;
+          tailRoom.style.height=base+room+'px';tailRoom.hidden=false;
+        }
       }
       heldTail={row,height:below(row)};
       scroll.scrollTop=top;
+      if(tailRoom.hidden)stopTailRelease();else scheduleTailRelease(current);
     }
     function paintTail(current){
+      if(current.act_state==='work'&&(tailIdleTimer||tailReleased))reserveTail(current);
       // Drop a finished live row first: painted beside the next activity row it
       // would count as room to keep.
       if(liveRow&&!current.reader_live_text)paintLiveText(current);
       paintActivity(current);paintLiveText(current);
+      scheduleTailRelease(current);
+      pinFollowingTail();
     }
     function paintActivity(current=getContext()||{},maintainPosition=true){
       if(opened&&events.size&&stepView?.needsSync(current)){
@@ -368,6 +407,7 @@
         if(maintainPosition){changeTail(()=>{regroupTools();paintActivity(current,false);});return;}
         regroupTools();
       }
+      const atBottom=maintainPosition&&nearBottom(true);
       const stepActivity=stepView?.activity(current,opened&&presented&&!document.hidden);
       const compacting=opened&&presented&&current.running===true&&current.reader_phase==='compacting';
       if(process.hidden===compacting)process.hidden=!compacting;
@@ -384,7 +424,6 @@
       workingByline.hidden=!speaking;
       if(speaking)root.OrreryConversationSpeaker?.paint(workingSpeaker,{name:agent,model:'',harness:providerLabel,context:current,renderAvatar,configureAgentButton});
       if(activityEl.hidden===hidden&&activityEl.dataset.state===(state||'')&&activityTime.textContent===(elapsed?'· '+elapsed:''))return;
-      const atBottom=nearBottom();
       activityEl.hidden=hidden;activityEl.dataset.state=state;
       if(activityLabel.textContent!==label)activityLabel.textContent=label;
       activityTime.textContent=elapsed?'· '+elapsed:'';
@@ -396,7 +435,7 @@
       }
     }
     function changeTail(change,follow=true){
-      const atBottom=follow&&nearBottom(),top=scroll.scrollTop,saved=anchor();
+      const atBottom=follow&&nearBottom(true),top=scroll.scrollTop,saved=anchor();
       change();reserveTail();
       if(atBottom)scroll.scrollTop=scroll.scrollHeight;else restoreAnchor(saved,top);
       position();remember(true);
@@ -414,7 +453,7 @@
         });
         return;
       }
-      const keepBottom=nearBottom(),seen=sample.text.startsWith(seenLiveText)?seenLiveText.length:
+      const keepBottom=nearBottom(true),seen=sample.text.startsWith(seenLiveText)?seenLiveText.length:
         seenLiveText.startsWith(sample.text)?sample.text.length:0;
       changeTail(()=>{
         if(newSample){
@@ -929,7 +968,7 @@
     let before=null,after=null,hasOlder=false,mode='',newCount=0,events=new Map();
     let presented=true,lastPosition=null,lastWidth=0,lastHeight=0,lastFocused=null;
     let pendingPosition=null;
-    let layoutTimer=0,layoutFrame=0,layoutPending=false,restoring=false,userScrolling=false,layoutStarted=0,lastUserScrollAt=0;
+    let layoutTimer=0,layoutFrame=0,layoutPending=false,restoring=false,userScrolling=false,layoutStarted=0,lastUserScrollAt=0,layoutScroll=null;
     panel.dataset.conversationLayout="idle";
     let contextKey='',boundContext={},paused=false,retainedBytes=0,providerLabel='Codex',followPending=false,jumpTimer=0;
     let liveRow=null,liveSample=null,consumedLiveId=null,seenLiveText='',revealedLiveText='',lastReplyPoll=null;
@@ -943,7 +982,19 @@
       readCommand:(ref,options)=>source.stepCommand(ref,options)});
     const byteSize=event=>new TextEncoder().encode(JSON.stringify(event)).byteLength;
     const fingerprint=root.OrreryConversationSource.bindingIdentity;
-    function nearBottom(){return scroll.scrollHeight-scroll.clientHeight-scroll.scrollTop<45;}
+    function followingTail(){
+      // Reflow can clamp scrollTop even when nobody scrolled. Keep the last
+      // settled tail position until input moves the Reader away from it.
+      return !paused&&!motion?.followingReply()&&lastPosition?.bottom===true&&
+        (!userScrolling||performance.now()-lastUserScrollAt>=300);
+    }
+    function nearBottom(keepFollow=false){return (keepFollow&&followingTail())||scroll.scrollHeight-scroll.clientHeight-scroll.scrollTop<45;}
+    function pinFollowingTail(){
+      if(!opened||!presented||!followingTail())return;
+      const height=scroll.scrollHeight;
+      if(height-scroll.clientHeight-scroll.scrollTop<=1)return;
+      scroll.scrollTop=height;position();
+    }
     function position(){
       const atBottom=nearBottom()||motion?.followingReply();
       if(atBottom)newCount=0;
@@ -1003,10 +1054,11 @@
     }
     function modeMessage(text){if(!text&&document.activeElement===modeInfo&&opened)scroll.focus({preventScroll:true});modeInfo.title=text;modeInfo.setAttribute('aria-label',text);paintStatus();}
     function resetReplyMotion(){lastReplyPoll=null;motion?.stop();}
-    function stop(keepFollow=false){resetReplyMotion();clearReferenceFlash();referenceJump=null;clearTimeout(timer);clearTimeout(jumpTimer);timer=jumpTimer=0;sessionReloadAttempted=false;endTemporary();if(controller)controller.abort();controller=null;generation++;busy=holding=false;cancelEarlier();if(!keepFollow)followPending=false;}
+    function stop(keepFollow=false){stopTailRelease();resetReplyMotion();clearReferenceFlash();referenceJump=null;clearTimeout(timer);clearTimeout(jumpTimer);timer=jumpTimer=0;sessionReloadAttempted=false;endTemporary();if(controller)controller.abort();controller=null;generation++;busy=holding=false;cancelEarlier();if(!keepFollow)followPending=false;}
     function clear({keepSubmissions=false,keepReading=true}={}){
       pendingPosition=keepReading?(events.size?readingPosition():pendingPosition):null;
-      hideSelection();closeNotice();noticeState={text:'',label:''};endTemporary();tablePositions.clear();toolGroups=[];toolGroupFor.clear();stepView?.reset();if(!keepSubmissions)clearSubmissions();lastPosition=null;clearTimeout(jumpTimer);jumpTimer=0;preview?.close();preview?.resetInline();events.clear();keepReaderFocus(eventsEl);eventsEl.replaceChildren();motion?.stopReply();liveRow=null;liveSample=null;heldTail=null;tailRoom.hidden=true;seenLiveText=revealedLiveText='';before=after=invalidCursor=null;hasOlder=false;newCount=0;mode='';modeMessage('');paused=false;followPending=false;retainedBytes=0;earlier.hidden=true;retry.hidden=true;empty.hidden=false;empty.textContent='Loading conversation…';position();
+      stopTailRelease();
+      hideSelection();closeNotice();noticeState={text:'',label:''};endTemporary();tablePositions.clear();toolGroups=[];toolGroupFor.clear();shellRows.clear();stepView?.reset();if(!keepSubmissions)clearSubmissions();lastPosition=null;layoutScroll=null;clearTimeout(jumpTimer);jumpTimer=0;preview?.close();preview?.resetInline();events.clear();keepReaderFocus(eventsEl);eventsEl.replaceChildren();motion?.stopReply();liveRow=null;liveSample=null;heldTail=null;tailRoom.hidden=true;seenLiveText=revealedLiveText='';before=after=invalidCursor=null;hasOlder=false;newCount=0;mode='';modeMessage('');paused=false;followPending=false;retainedBytes=0;earlier.hidden=true;retry.hidden=true;empty.hidden=false;empty.textContent='Loading conversation…';position();
     }
     const tableKey=(article,index)=>JSON.stringify([article.dataset.eventId,index]);
     function saveTables(){
@@ -1024,6 +1076,7 @@
     }
     function draw(event,reuse){
       const article=renderEvent?renderEvent(event,node):node(event,{article:reuse});
+      stepRowContent.delete(article);
       motion?.enhanceCopies(article);
       article.querySelectorAll('.conversation-table-scroll').forEach((table,index)=>{
         table.addEventListener('scroll',()=>{
@@ -1045,7 +1098,8 @@
       position();remember(true);
     }
     function regroupTools(focused=toolGroups.find(group=>group.button===document.activeElement)){
-      const stepRows=stepView?.sync({events:[...events.values()],provider:providerLabel,mode,rows:rawRows(),
+      const rows=rawRows();
+      const stepRows=stepView?.sync({events:[...events.values()],provider:providerLabel,mode,rows,
         context:getContext()||{},isVisible:opened&&presented&&!document.hidden})||new Set();
       const previous=toolGroups,used=new Set(),groups=[];let run=[];
       const finish=()=>{
@@ -1074,22 +1128,29 @@
         button.querySelector('.conversation-tool-names').textContent=names?'· '+names:'';
         button.querySelector('.conversation-tool-times').textContent=times;
         if(button.nextElementSibling!==run[0])run[0].before(button);
-        for(const row of run)row.hidden=!open;
+        for(const row of run)if(row.hidden===open)row.hidden=!open;
         groups.push(group);run=[];
       };
-      for(const row of rawRows()){
+      for(const row of rows){
         const event=events.get(row.dataset.eventId);
         if(event&&stepRows.has(event.id)){
-          finish();row.classList.add('conversation-step-record');
-          row.classList.toggle('conversation-step-files',
-            row.matches(':has(> .conversation-byline:first-child + .conversation-files:last-child)'));
-          const hidden=!row.querySelector('.conversation-files,.conversation-diff,.conversation-mail');
-          if(hidden)keepReaderFocus(row);
-          row.hidden=hidden;continue;
+          finish();
+          let content=stepRowContent.get(row);
+          if(!content){
+            const first=row.firstElementChild,last=row.lastElementChild;
+            content={files:!!(first?.classList.contains('conversation-byline')&&first.nextElementSibling===last&&
+              last.classList.contains('conversation-files')),hidden:!row.querySelector('.conversation-files,.conversation-diff,.conversation-mail')};
+            stepRowContent.set(row,content);
+          }
+          row.classList.toggle('conversation-step-record',true);
+          row.classList.toggle('conversation-step-files',content.files);
+          if(content.hidden)keepReaderFocus(row);
+          if(row.hidden!==content.hidden)row.hidden=content.hidden;
+          continue;
         }
-        row.classList.remove('conversation-step-record','conversation-step-files');
+        if(row.classList.contains('conversation-step-record'))row.classList.remove('conversation-step-record','conversation-step-files');
         if(event&&['tool','tool_result'].includes(event.kind)&&!event.mail?.length)run.push(row);
-        else{finish();row.hidden=false;}
+        else{finish();if(row.hidden)row.hidden=false;}
       }
       finish();
       for(const group of previous)if(!used.has(group)){keepReaderFocus(group.button);group.button.remove();}
@@ -1098,8 +1159,8 @@
       // Keep native IDs and nodes as siblings for cursors and reading anchors,
       // while adjacent shell records share one visible heading and boundary.
       let shellStart=null,compactDetail=null;
-      for(const row of rawRows()){
-        row.classList.remove('conversation-shell-start','conversation-shell-continuation');
+      const nextShellRows=new Map();
+      for(const row of rows){
         const event=events.get(row.dataset.eventId),record=event?.role==='user'&&event.kind==='text'?
           root.OrreryConversationMarkdown?.commandRecord(event.text):null;
         if(providerLabel==='Claude'&&!event?.truncated&&(record?.compactArgs!==undefined||record?.compactOutput)){
@@ -1113,10 +1174,13 @@
         compactDetail=event?.kind==='system'&&event.text==='Context compacted'?row.querySelector('.conversation-system-detail'):null;
         if(!record?.shell){shellStart=null;continue;}
         if(record.command!==null)shellStart=row;
-        else if(shellStart){shellStart.classList.add('conversation-shell-start');row.classList.add('conversation-shell-continuation');}
+        else if(shellStart){nextShellRows.set(shellStart,'conversation-shell-start');nextShellRows.set(row,'conversation-shell-continuation');}
       }
+      for(const [row,cls] of shellRows)if(nextShellRows.get(row)!==cls&&row.parentElement===eventsEl)row.classList.remove(cls);
+      for(const [row,cls] of nextShellRows)row.classList.toggle(cls,true);
+      shellRows=nextShellRows;
       if(focused&&(document.activeElement===document.body||document.activeElement===scroll))(groups.includes(focused)?focused.button:scroll).focus({preventScroll:true});
-      preview?.syncInline(rawRows(),events);
+      preview?.syncInline(rows,events);
       for(const heading of eventsEl.querySelectorAll(':scope > .conversation-steps')){
         let next=heading.nextElementSibling;
         while(next?.hidden)next=next.nextElementSibling;
@@ -1173,7 +1237,7 @@
         eventId:article.dataset.eventId};
     }
     function readingPosition(){
-      if(nearBottom()||motion?.followingReply())return null;
+      if(nearBottom(true)||motion?.followingReply())return null;
       const saved=remember(true,true);
       if(!saved)return null;
       const {ts,role,kind,text}=events.get(saved.eventId);
@@ -1192,18 +1256,32 @@
         else root.sessionStorage.removeItem(key);
       }catch(_){}
     }
+    function layoutScrollPosition(){
+      return {top:scroll.scrollTop,height:scroll.scrollHeight,width:scroll.clientWidth,viewport:scroll.clientHeight};
+    }
+    function preservePendingScroll(){
+      if(!layoutScroll)return false;
+      const current=layoutScrollPosition();
+      if(current.height!==layoutScroll.height||current.width!==layoutScroll.width||
+         current.viewport!==layoutScroll.viewport||Math.abs(current.top-layoutScroll.top)<=1)return false;
+      // A scroll with unchanged geometry after scheduling is a newer position,
+      // not a rewrap or a size-induced clamp. Save it for subsequent restores.
+      remember(true);userScrolling=false;
+      return true;
+    }
     function restoreReading(initial=false){
       if(!opened||!presented||!lastPosition||!scroll.getClientRects().length)return;
       if(motion?.followingReply()&&motion.keepReplyInView())return;
       // A person who is at the bottom right now is not asking for the old
       // reading anchor. A layout restore scheduled just before their last
       // wheel would otherwise pull them back up by the previous row.
-      if(!initial&&nearBottom()){scroll.scrollTop=scroll.scrollHeight;return;}
+      if(!initial&&nearBottom()){scroll.scrollTop=scroll.scrollHeight;remember(true);return;}
+      if(!initial&&preservePendingScroll())return;
       // A wheel/touch/key around the restore owns the position; an old wheel
       // must not suppress the reading anchor five seconds later.
       if(userScrolling){
         const recent=lastUserScrollAt>=layoutStarted-300;userScrolling=false;
-        if(recent&&!initial)return;
+        if(recent&&!initial){remember(true);return;}
       }
       if(lastPosition.bottom){scroll.scrollTop=scroll.scrollHeight;return;}
       const article=visibleRows().find(child=>rowKey(child)===lastPosition.id);
@@ -1221,6 +1299,9 @@
     function layoutChanged(){
       if(!opened||!presented)return;
       root.OrreryConversationMail?.layout?.(panel);
+      if(layoutPending&&!restoring)preservePendingScroll();
+      pinFollowingTail();
+      layoutScroll=layoutScrollPosition();
       layoutPending=true;layoutStarted=performance.now();
       panel.dataset.conversationLayout='pending';
       clearTimeout(layoutTimer);cancelAnimationFrame(layoutFrame);
@@ -1228,7 +1309,7 @@
         layoutFrame=0;restoring=true;restoreReading();
         const r=screen.getBoundingClientRect();lastWidth=r.width;lastHeight=r.height;
         layoutFrame=requestAnimationFrame(()=>{
-          layoutFrame=0;restoring=false;layoutPending=false;
+          layoutFrame=0;restoring=false;layoutPending=false;layoutScroll=null;
           // A layout completion signal lets callers wait for the restored
           // character rather than assuming a fixed animation-frame duration.
           panel.dataset.conversationLayoutMs=String(performance.now()-layoutStarted);
@@ -1844,7 +1925,7 @@
           trimmed&&!nativeSnapshot?'Older loaded messages were released. Load earlier to read them again.':
           page.skipped_large_record?'A large record was skipped. Load earlier to continue.':'',
           paused?'Updates paused':trimmed&&!nativeSnapshot?'Older released':page.skipped_large_record?'Record skipped':'');
-        position();if(direction==='initial'||direction==='newer'&&atBottom)remember(true);
+        position();if(direction!=='older')remember(true);
         paintLiveText();
         if(direction!=='older')last.rows=added;
         return true;
@@ -2036,7 +2117,7 @@
       if(busy){followPending=true;if(holding)controller?.abort();return;}
       followSubmitted();
     });
-    function userScroll(){motion?.stopFollowing();clearTimeout(layoutTimer);cancelAnimationFrame(layoutFrame);layoutTimer=layoutFrame=0;layoutPending=restoring=false;panel.dataset.conversationLayout='settled';userScrolling=true;lastUserScrollAt=performance.now();const r=screen.getBoundingClientRect();lastWidth=r.width;lastHeight=r.height;}
+    function userScroll(){motion?.stopFollowing();clearTimeout(layoutTimer);cancelAnimationFrame(layoutFrame);layoutTimer=layoutFrame=0;layoutPending=restoring=false;layoutScroll=null;panel.dataset.conversationLayout='settled';userScrolling=true;lastUserScrollAt=performance.now();const r=screen.getBoundingClientRect();lastWidth=r.width;lastHeight=r.height;}
     listen(scroll,'wheel',userScroll,{passive:true});listen(scroll,'touchstart',userScroll,{passive:true});listen(scroll,'pointerdown',userScroll,{passive:true});
     listen(scroll,'keydown',event=>{if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key))userScroll();});
     let previousScrollTop=scroll.scrollTop,previousScrollHeight=scroll.scrollHeight;

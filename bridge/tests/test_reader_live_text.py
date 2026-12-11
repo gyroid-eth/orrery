@@ -122,6 +122,57 @@ def test_live_updates_keep_the_scroll_anchor_and_drop_ambiguous_redraw(cockpit):
     assert js('readScroll.scrollTop') == top
 
 
+def test_reader_replaces_live_text_and_snapshot_shell_grouping(cockpit):
+    js, wait, client, *_ = cockpit
+    client.call("Emulation.setEmulatedMedia", features=[{
+        "name": "prefers-reduced-motion", "value": "no-preference",
+    }])
+    open_fixture(cockpit, 'codex', 'openai', 'snapshot', count=3)
+
+    samples = js(r"""(()=>{
+      const root=document.createElement('div');
+      document.body.append(root);
+      const motion=OrreryConversationMotion.mount({visible:()=>true,follow:()=>{}});
+      const write=text=>{
+        motion.write(root,text,{seen:text.length});
+        return Array.from(root.childNodes,node=>[node.textContent,node.nodeType===Node.TEXT_NODE
+          ? 'space' : node.className]);
+      };
+      try{
+        const seed='SVGで目盛りを確認。', pending=seed+'\ud840', full=pending+'\udc00を使う';
+        const outputs=[write(seed),write(pending),write(full),write('SVGで目')];
+        write(full);
+        outputs.push(write('別の図。𠮷 label'));
+        write(full);
+        outputs.push(write(''));
+        return outputs;
+      }finally{motion.dispose();root.remove();}
+    })()""")
+    def tokens(*pieces):
+        return [[piece, 'conversation-stream-word' if piece.strip() else 'space'] for piece in pieces]
+
+    assert samples == [
+        tokens('SVG', 'で目盛り', 'を確認。'),
+        tokens('SVG', 'で目盛り', 'を確認。', '\ud840'),
+        tokens('SVG', 'で目盛り', 'を確認。', '𠀀を使う'),
+        tokens('SVG', 'で目'),
+        tokens('別の図。', '𠮷', ' ', 'label'),
+        [],
+    ]
+
+    js("""rows=[
+      {id:'shell-input',role:'user',kind:'text',text:'<bash-input>printf fixture</bash-input>'},
+      {id:'shell-output',role:'user',kind:'text',text:'<bash-stdout>fixture</bash-stdout>'},
+    ];conversationView.refresh()""")
+    wait("""Boolean(document.querySelector('[data-event-id="shell-input"].conversation-shell-start') &&
+      document.querySelector('[data-event-id="shell-output"].conversation-shell-continuation'))""")
+    js("""window.retainedShellOutput=document.querySelector('[data-event-id="shell-output"]');
+      rows=[{...rows[0],text:'An ordinary sentence.'},rows[1]];
+      conversationView.refresh()""")
+    wait("""document.querySelector('[data-event-id="shell-input"]')?.textContent.includes('An ordinary sentence.')""")
+    assert js("""retainedShellOutput===document.querySelector('[data-event-id="shell-output"]') &&
+      !document.querySelector('.conversation-shell-start,.conversation-shell-continuation')""")
+
 def test_binding_loss_discards_an_unrecorded_terminal_row(cockpit):
     js, _, *_ = cockpit
     open_fixture(cockpit, 'claude-code', 'anthropic', 'cursor')

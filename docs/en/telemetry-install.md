@@ -10,12 +10,6 @@ The standard `scripts/install.sh` also installs and updates the Gemini integrati
 
 **Already using Claude Code or Codex?** Start with [Add DeepSeek or Local models](native-setup.md). An ordinary update does not install a new harness or register an API key for you. The sections below are the detailed configuration reference.
 
-### Prepare settings from bundled examples
-
-Installation distributes [instructions and four inactive examples](https://github.com/gyroid-eth/orrery-telemetry/blob/master/examples/native-harnesses/README.en.md) under `examples/native-harnesses/`. For installed runtimes it validates owned receipts/current references and reports an inactive `resolved/<snapshot-id>/` snapshot (B). For missing runtimes, model changes or adjustments, an existing agent can help with non-secret settings (A). Adjust the three peer-file absolute references after copying, then confirm the destination and backend. Secret input and activation require the person. Examples always have `enabled: false`; existing examples/private settings are not overwritten or automatically enabled.
-
-The guide separates Mac Keychain references from Linux Secret Service `credential_ref`. Static Linux preparation does not establish real WSL secret retrieval, connectivity, Mail, exit or resume acceptance. Uninstall/purge removes only recorded, unchanged examples; edited/unrecorded files and private copies are retained.
-
 ### Ubuntu WSL Secret Service references (real-machine acceptance pending)
 
 Linux catalog admission requires an explicit non-secret `backends.<id>.credential_ref` in the manifest:
@@ -84,6 +78,12 @@ For Claude Code / Codex CLI, start with the common installation and each CLI's l
 
 Before launching, prepare the optional harness, backend URL and formal model IDs, credential references, the private manifest and harness configuration connecting them, a work folder, and a choice of parent or standalone. The installer does not create backends or logins; common provider login is in design. Preparing these settings is a separate step from installing a runtime.
 
+### Prepare settings from bundled examples
+
+Installation distributes [instructions and four inactive examples](https://github.com/gyroid-eth/orrery-telemetry/blob/master/examples/native-harnesses/README.en.md) under `examples/native-harnesses/`. For installed runtimes it validates owned receipts/current references and reports an inactive `resolved/<snapshot-id>/` snapshot (B). For missing runtimes, model changes or adjustments, an existing agent can help with non-secret settings (A). Adjust the three peer-file absolute references after copying, then confirm the destination and backend. Secret input and activation require the person. Examples always have `enabled: false`; existing examples/private settings are not overwritten or automatically enabled.
+
+The guide separates Mac Keychain references from Linux Secret Service `credential_ref`. Static Linux preparation does not establish real WSL secret retrieval, connectivity, Mail, exit or resume acceptance. Uninstall/purge removes only recorded, unchanged examples; edited/unrecorded files and private copies are retained.
+
 `install.sh --enable-dsh --dsh-node /absolute/node` installs dsh 0.2.1-rc.2 / TUI 0.16.1 and its native hook adapter for standard spawning. `--enable-hermes` installs Hermes commit d923a5eb487a17c0a68801bba9ef0f56c81040a8. Each lives in `harnesses/{dsh,hermes}/<generation>`. Supply both enable flags for both harnesses. Neither is acquired by default; updates preserve each saved enabled choice. For dsh, supply an existing Node >=24.2 by absolute path; that external Node is not downloaded. Acquisition uses npm/GitHub and the distributions required by Hermes PM. `--harness-cache PATH` supplies dsh tarballs/npm offline cache and local Hermes source; Hermes PM may still acquire its dependencies. `--dry-run` downloads and writes nothing.
 
 Hermes uses the pinned Node/npm already acquired by its PM and the official `scripts/build/node-deps.mjs` and `tui.mjs` from the same pinned source. It prepares the locked `ui-tui` and `apps/shared` workspace dependencies and builds `tui-product/` within the generation. It does not run web/desktop builds or general setup. The generation ID includes the TUI recipe; updates create a new generation and retain old `exa1` runtimes and profiles. Python alone is insufficient: a missing TUI or failed build prevents publication and leaves the previous `current.json` intact. Receipts bind source, lock, PM Node/npm and output hashes, including on `keep`. The external Node selected for dsh is not used for Hermes. Hermes dependency acquisition and the TUI build need network access and additional disk space.
@@ -119,17 +119,21 @@ Required:
 - `tmux`
 - `git`
 - `uv` (used to create the Python environment for the bundled ORRERY Mail)
-- `lsof` for identifying which process owns a running dashboard port, `curl`, and `xz` for extracting Node tarballs
-- Claude Code or Codex CLI. Keep Codex CLI current (`npm install -g @openai/codex@latest`). An old release (seen with 0.153.4) has GPT-6 models rejected for a ChatGPT account with `model is not supported when using Codex with a ChatGPT account` (0.158.0 worked). `agentstack-doctor` prints a note for releases older than 0.157
+- `lsof` for identifying which process owns a running dashboard port (required on macOS; optional on Linux, which falls back to `/proc`), `curl`, and `xz` for extracting Node tarballs (required on Linux only when Hermes is enabled; not checked on macOS)
+- Claude Code or Codex CLI. Keep Codex CLI current (`npm install -g @openai/codex@latest`). An old release (seen with 0.153.4) has GPT-6 models rejected for a ChatGPT account with `model is not supported when using Codex with a ChatGPT account` (0.158.0 worked). `agentstack-doctor` prints a note for releases older than 0.159.0
 
 Optional:
 
-- `fswatch`: mail watcher. Falls back to polling every two seconds when absent; notifications still arrive. The watcher itself is registered by the installer as a launchd / systemd service, so notifications are delivered no matter where an agent was started from
+- `fswatch` (macOS) / `inotifywait` (Linux and WSL, from `inotify-tools`): mail watcher. Falls back to polling every two seconds when absent; notifications still arrive. The watcher itself is registered by the installer as a launchd / systemd service, so notifications are delivered no matter where an agent was started from
 - `fzf`: directory picker for a launcher without arguments. The current directory is used when absent
 - Ghostty: click-to-jump and window titles. Falls back to iTerm2, Terminal.app, or `none`. Only Ghostty can raise an existing window; iTerm2 and Terminal.app open a new window for every jump
 - Obsidian: vault / Daily Note integration for `/log` and links that open Output items inside a vault. `/log`'s Obsidian mode is enabled only when `AGENTSTACK_OBSIDIAN_APP` is set; the installer does not set it. Without it, `/log` writes to local `logs/`, and the dashboard displays a generic project log as a non-link item
 
-On macOS, the resident-service path is chosen by the actual result of bootstrapping into launchd's `gui/$UID` domain. If bootstrap is unavailable while the display sleeps, in an SSH-only environment, or for another reason, installation automatically switches to supervised-background mode, which detects and restarts an exited dashboard server. On Linux, the implementation uses a systemd user service or the same supervised-background mode when unavailable, but it is unverified on a plain Linux host; CI only tests unit generation with a stubbed `systemctl`. On WSL2 (Ubuntu 26.04 / WSL 2.7) the install, Mail, dashboard, `agent-start`, `/delegate` children, and dashboard jump (attach / resume in a Windows Terminal tab) have been checked on a real machine. For automatic hold and manual shutdown, see the WSL2 section of [troubleshooting](telemetry-troubleshooting.md). Native Windows is unsupported.
+On macOS, the resident-service path is chosen by the actual result of bootstrapping into launchd's `gui/$UID` domain. If bootstrap is unavailable while the display sleeps, in an SSH-only environment, or for another reason, installation automatically switches to supervised-background mode, which detects and restarts an exited dashboard server. On Linux, the implementation uses a systemd user service or the same supervised-background mode when unavailable. On Ubuntu 24.04 with tmux 3.4, installation, the dashboard, and Codex agents have been reported working, and the tmux 3.4 separator escape ([#26](https://github.com/gyroid-eth/orrery-telemetry/issues/26)) and Codex history transcript selection ([#27](https://github.com/gyroid-eth/orrery-telemetry/issues/27)) issues found there have been fixed. Registration with `systemd --user` remains unverified by the author (CI only tests unit generation with a stubbed `systemctl`). On WSL2 (Ubuntu 26.04 / WSL 2.7) the install, Mail, dashboard, `agent-start`, `/delegate` children, and dashboard jump (attach / resume in a Windows Terminal tab) have been checked on a real machine. For automatic hold and manual shutdown, see the WSL2 section of [troubleshooting](telemetry-troubleshooting.md). Native Windows is unsupported.
+
+At the start of a run, the installer checks the OS, Python, required commands, ORRERY Mail endpoint (default `127.0.0.1:18765`, state root `~/.agentstack/mail`), and write permission for the install directory together. If the endpoint is already in use and an existing `install-state.json` is present, it is treated as an in-place update. On a fresh install where the endpoint is already in use, the installer never guesses and stops the socket owner; it reuses the existing service only after confirming the health response and canonical database, and stops before the first write if the listener is unrelated or unresolved.
+
+Only when intentionally simulating a platform boundary in CI or isolated tests, each preflight check can be skipped individually with `AGENTSTACK_PREFLIGHT_SKIP_OS=1`, `AGENTSTACK_PREFLIGHT_SKIP_PYTHON=1`, `AGENTSTACK_PREFLIGHT_SKIP_COMMANDS=1`, `AGENTSTACK_PREFLIGHT_SKIP_PORT=1`, or `AGENTSTACK_PREFLIGHT_SKIP_WRITABLE=1`. Skipping a check does not supply the dependency and does not make an unsupported environment supported.
 
 An explicitly specified `AGENTSTACK_PYTHON` is also checked for Python 3.11 or newer. When unspecified, the installer checks `python3` on PATH, then also searches versioned commands, `/opt/homebrew/bin/python3`, and `/usr/local/bin/python3` if needed. If no compatible interpreter exists, it reports the inspected versions and paths and stops before generating service files.
 
@@ -150,7 +154,7 @@ When changes are needed, the installer has up to four confirmation points: Claud
 The installer places:
 
 - the dashboard, launchers, hooks, skills, bundled ORRERY Mail, `env.sh`, `VERSION`, and `install-state.json` under `~/.agentstack/`
-- `~/.claude/skills/{delegate,log}` and `${CODEX_HOME:-~/.codex}/skills/{delegate,log}`, as symlinks into `~/.agentstack/skills/`
+- `~/.claude/skills/{delegate,log}`, `${CODEX_HOME:-~/.codex}/skills/{delegate,log}`, and `${AGENTSTACK_GEMINI_SKILLS_DIR:-~/.gemini/config/skills}/{delegate,log}`, as symlinks into `~/.agentstack/skills/`
 - The default resident components are the dashboard (port 8770), the ORRERY Mail autostart (fresh-install default `http://127.0.0.1:18765/mcp`), and the Mail watcher. The installer uses launchd on macOS or a systemd user manager on Linux when available. The dashboard uses supervised background mode if registration is unavailable. If the installer reuses an existing Mail service, the listener can differ from the default autostart job. See [ORRERY Mail service](#orrery-mail-service-handling).
 
 `env.sh` uses mode `0600` and contains no token. Shell dotfiles are not changed.
@@ -174,7 +178,7 @@ A Claude Code session opened before installation does not rescan newly installed
 ```bash
 export PATH="$HOME/.agentstack/bin:$PATH"
 agent-start /path/to/your-project
-# Codex CLI なら
+# For Codex CLI
 agent-start-codex /path/to/your-project
 ```
 
@@ -202,7 +206,7 @@ On Windows, install inside a WSL2 Ubuntu. Inside Ubuntu it is Linux, so the step
    uv --version
    ```
    If you plan to use Hermes, also run `sudo apt install libatomic1`.
-   `fswatch` is optional. Without it the mail watcher falls back to polling every 2 seconds and notifications still arrive.
+   `inotifywait` (from the `inotify-tools` package) is optional. Without it the mail watcher falls back to polling every 2 seconds and notifications still arrive.
 4. **Clone and run the installer** (inside Ubuntu). Keep the project on the WSL side (`~/work/...`): `/mnt/c` is slow and handles permissions differently.
    ```bash
    git clone https://github.com/gyroid-eth/orrery-telemetry.git
@@ -257,21 +261,31 @@ See the [consent contract](instruction-migration.md#consent) for confirmation co
 --project-key PATH      first install: required / re-install: existing env.sh
 --port PORT             default: existing env.sh, else 8770
 --label-prefix PREFIX   default: existing env.sh, else org.agentstack
---terminal MODE         auto | ghostty | iterm | terminal | none (default: existing env.sh, else auto)
+--terminal MODE         auto | ghostty | iterm | terminal | wt | none (default: existing env.sh, else auto)
 --reset-settings        do not inherit settings from the existing env.sh (see Upgrade)
 --spawn-dirs PATHS      NEW AGENT launch-directory presets (`:`-separated)
 --spawn-roots PATHS     roots the directory typeahead may browse (`:`-separated)
 --child-sandbox MODE    Sandbox for parented children (on | off, defaults to off without a saved value)
+--gemini-standalone-sandbox MODE  Terminal sandbox for standalone Antigravity in the Dashboard (on | off | inherit, default inherit)
 --codex-approval MODE   Legacy Codex child `--ask-for-approval` (never | on-request | on-failure | untrusted, default never)
+--codex-child-overlay PATH  Absolute path to a TOML fragment merged over macOS / Linux Codex children's `config.toml`
 --codex-network MODE    Codex workspace-write network override (on | off, default on)
+--codex-bin PATH        Codex CLI executable used by the dashboard and child launchers
 --child-default-tools SPEC  Default child tools (e.g. 'mcp:cua-driver;dsh=' clears defaults for dsh)
 --codex-add-dirs PATHS  extra writable roots for Codex children (`:`-separated)
+--child-resume-retention-days DAYS  Days to keep normal-finished Claude / Codex child resume credentials (default 30; 0 deletes all)
+--no-wsl-anchor         WSL (legacy dashboard): turn off the automatic hold and save in env.sh
+--wsl-anchor            WSL (legacy dashboard): restore the automatic hold and save in env.sh
+--with-mobile-push      Prepare optional phone notification dependencies (no permission or delivery)
+--scope-migration-preflight  Print JSON scope-cutover admission and exit before installing
 --retire-legacy-mail    see the appendix (retire a previous MCP Agent Mail)
 --mail auto|update|keep what to do with a running ORRERY Mail (default keep; --update-mail / --keep-mail are aliases)
---update-mail           always replace the running ORRERY Mail with this checkout's build (exit 1 if it cannot; docs/agentstack-mail-update.en.md)
+--update-mail           always replace the running ORRERY Mail with this checkout's build (exit 1 if it cannot; docs/en/agentstack-mail-update.md)
 --keep-mail             keep the running ORRERY Mail build (the default; AGENTSTACK_MAIL_UPDATE=auto switches only when it safely can)
 --print-mail-plan       print one line saying what would happen to ORRERY Mail, then exit (reads only)
+--print-mail-update-advice  when the running ORRERY Mail is older, print the impact, risks, and recovery, then exit (reads only)
 -y, --assume-yes        approval prompts only; validation errors remain fatal
+-h, --help              show help and exit
 ```
 
 An explicit `--project-key` always has highest priority, followed by environment variables `AGENTSTACK_PROJECT_KEY` / `PROJECT_KEY`, then an existing `env.sh` at the install destination. `--spawn-dirs` / `--spawn-roots` follow the same precedence and retain their previous values on reinstall; see “Spawn directory” in [configuration](telemetry-configuration.md). `--bin-dir` is not a public option. The installer calls `agentstack-merge-settings --bin-dir "$INSTALL_DIR/bin"` internally to expand `__AGENTSTACK_BIN_DIR__` in the permissions template.
@@ -293,13 +307,15 @@ The skills the installer places (`~/.agentstack/skills` and the `~/.claude/skill
 
 The installer parses and merges structure rather than performing simple string replacement so that reinstall and uninstall do not sweep up user settings.
 
-`skillsDirectories` is not a Claude Code setting, and the installer does not add a new value. Canonical skill payloads remain in `~/.agentstack/skills/<name>`, with absolute symlinks from Claude Code's standard path at `~/.claude/skills/<name>` and Codex's `${CODEX_HOME:-$HOME/.codex}/skills/<name>`.
+`skillsDirectories` is not a Claude Code setting, and the installer does not add a new value. Canonical skill payloads remain in `~/.agentstack/skills/<name>`, with absolute symlinks from Claude Code's standard path at `~/.claude/skills/<name>`, Codex's `${CODEX_HOME:-$HOME/.codex}/skills/<name>`, and Antigravity / Gemini's `${AGENTSTACK_GEMINI_SKILLS_DIR:-$HOME/.gemini/config/skills}/<name>`.
 
 ```text
-~/.claude/skills/delegate -> ~/.agentstack/skills/delegate
-~/.claude/skills/log      -> ~/.agentstack/skills/log
-~/.codex/skills/delegate  -> ~/.agentstack/skills/delegate
-~/.codex/skills/log       -> ~/.agentstack/skills/log
+~/.claude/skills/delegate        -> ~/.agentstack/skills/delegate
+~/.claude/skills/log             -> ~/.agentstack/skills/log
+~/.codex/skills/delegate         -> ~/.agentstack/skills/delegate
+~/.codex/skills/log              -> ~/.agentstack/skills/log
+~/.gemini/config/skills/delegate -> ~/.agentstack/skills/delegate
+~/.gemini/config/skills/log      -> ~/.agentstack/skills/log
 ```
 
 An existing symlink to the same ORRERY Telemetry payload is reused and recorded as owned in the manifest. Because the link becomes invalid with the payload, it is removed on uninstall. An existing same-name file, directory, or symlink to another target is preserved with a warning and is not recorded as owned. Uninstall compares the manifest path with the actual symlink target and removes only an owned symlink that points to the ORRERY Telemetry payload. A path replaced by the user with a file or directory, or a retargeted symlink, remains.
@@ -598,5 +614,9 @@ Normal installation and updates leave the mobile reader off and do not start a l
 ## Local deterministic daemon helper
 
 [Dedicated bindings and notifications](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/daemon-agents.en.md) use a fixed local source release, not a newly installed general launcher. They require a Mail build advertising its UUID in HTTP health. Do not impersonate a Claude/Codex profile; live Mail updates, identity creation and deployment require separate operator approval.
+
+For reusable Codex plugin installation units, hook-approval handoff, and isolated tests, see [Codex plugin lifecycle (Japanese)](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/codex-plugin-lifecycle.md). Wiring it into the main installer is a separate change.
+
+For preparing an isolated global client, see [global child client](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/global-child-client.en.md). Legacy mode remains the default.
 
 For explicit isolated launch, delivery and operator recovery, see [global delivery client](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/global-delivery-client.en.md). Legacy remains the default.

@@ -46,7 +46,7 @@ Codex children select and validate the CLI with the shared `hooks/codex-bin.sh` 
 
 The launcher requires its bundled `codex-bin.sh` and stops with reinstall guidance when it is missing or incompatible. Doctor prefers its adjacent helper and reports unavailable checks when it cannot use it.
 
-Dashboard `SPAWN FAILED` reads the current launch interval, showing explicit reasons or the first ordinary error before registration cleanup errors. Candidate rejection details are added only when all candidates fail. If node cannot be found, check Node.js for the selected CLI installation.
+Dashboard `SPAWN FAILED` reads the current launch interval, showing explicit reasons or the first ordinary error before registration cleanup errors. Candidate rejection details are added only when all candidates fail. If node cannot be found, check Node.js for the selected CLI installation. For WSL verification steps, see [Troubleshooting](telemetry-troubleshooting.md#node-not-found-for-codex-installed-with-nvm).
 
 Warm-pool selection is unchanged in this PR. The existing `claim-model` contract cannot prove a prestarted provider's cwd or protected roots; ensuring that boundary for warm-pool users and measuring the performance impact remain separate work.
 
@@ -234,7 +234,7 @@ Resume never registers an alias or issues a credential. Failed Mail registration
 
 ## Computer use for children
 
-The standard launcher can give Claude, Codex, dsh and Hermes the generated relay by choosing `--tools mcp:orrery-screen` or `--tools screen:read:orrery-screen`. The operator API changes a running child’s permission. [Cua Driver setup and verification (Japanese)](../computer-use.md)
+The standard launcher can give Claude, Codex, dsh and Hermes the generated relay by choosing `--tools mcp:orrery-screen` or `--tools screen:read:orrery-screen`. The operator API changes a running child’s permission. [Cua Driver setup and verification](computer-use.md)
 
 On macOS, use Computer use in NEW AGENT or choose `--tools screen:read` (View), `--tools screen:operate` (Control), or `--tools mcp:orrery-screen` (start in Off). Claude Code, Codex CLI, dsh, Hermes, and Antigravity CLI use Cua Driver through the existing `orrery-screen` relay. The older spelling `screen:operate:cua-driver` selects the same relay. Named MCP selections on Windows and WSL retain their existing behavior.
 
@@ -245,14 +245,14 @@ ego lite is one of the browser choices for a child. macOS uses the ego lite CLI;
 WSL2 supports managed launches in legacy mode only. Unmanaged, fresh, and global launches are refused. A child whose sandbox blocks Windows interop also does not start, and the reason is shown.
 
 - Claude Code: standalone, or a parented child with `AGENTSTACK_CHILD_SANDBOX=off`. A resume cannot use it, so start a new child
-- Codex: `danger-full-access`. `read-only` and `workspace-write` block Windows interop
-- dsh: choose **Full access** under **dsh approvals** (`dsh_approval_mode: "danger-full-access"`)
-- Hermes: a parented child with `AGENTSTACK_CHILD_SANDBOX=off`, using the managed local terminal
+- Codex: available on managed launches and resumes
+- dsh: available on managed launches and resumes
+- Hermes: available for a parented child whose terminal backend is `local` (`AGENTSTACK_CHILD_SANDBOX=off`, or a parented launch with `hermes_permission=danger-full-access`); unavailable with `workspace-write`
 - Antigravity: a managed interactive launch with the terminal sandbox off. Standalone needs an explicit `AGENTSTACK_GEMINI_STANDALONE_SANDBOX=off` and the child sandbox off
 
-Managed resumes of Codex, dsh, Hermes, and Antigravity check the saved profile again and reuse it. The phone launches standalone with the default approval mode, so on WSL2, launch Hermes and dsh with ego lite from NEW AGENT on the computer or through the API.
+Managed resumes of Codex, dsh, Hermes, and Antigravity check the saved profile again and reuse it. Because the phone launches standalone, launch Hermes with ego lite on WSL2 as a parented child from NEW AGENT on the computer or through the API.
 
-The child runs `ego-browser` from a private launch directory. To give ego lite a save location for a file or screenshot, convert the Linux path with `wslpath -w`. You can also omit `path` and convert the returned Windows path back with `wslpath -u`. A raw `/tmp/...` or `/mnt/c/...` path can be read as `C:\tmp\...` or `C:\mnt\c\...`.
+The child runs `ego-browser` from a private launch directory. To give ego lite a save location for a file or screenshot, convert the Linux path with `wslpath -w`. You can also omit `path` and convert the returned Windows path back with `wslpath -u`. A raw `/tmp/...` or `/mnt/c/...` path can be read as `C:\tmp\...` or `C:\mnt\c\...`. On Windows, CLI version lines and `nodejs` output can arrive on stderr.
 
 ## Codex-specific startup
 
@@ -369,9 +369,9 @@ The monitor's dangerous-command detection is passive by default. When enabled wi
 | Trigger | A request to create a session log, summarize current work, or save decisions, changes, and verification |
 | Basic form | `/log <theme> [project]` |
 | Required prerequisites | A theme. Ask only when the project is not obvious and cannot be inferred safely |
-| Optional prerequisites | Obsidian mode requires `AGENTSTACK_OBSIDIAN_APP` and an `AGENTSTACK_PROJECT_KEY` inside the vault |
+| Optional prerequisites | Obsidian mode requires `AGENTSTACK_OBSIDIAN_APP` (checked by `/log`'s `SKILL.md` instructions) and an `AGENTSTACK_PROJECT_KEY` inside the vault |
 
-`/log` uses Obsidian mode only when `AGENTSTACK_OBSIDIAN_APP` and `AGENTSTACK_PROJECT_KEY` are both set and the project is inside the vault. It connects to existing project `logs/` and daily-note conventions when present, and does not guess a private directory structure when no convention is found.
+Following its `SKILL.md` instructions, `/log` uses Obsidian mode only when `AGENTSTACK_OBSIDIAN_APP` and `AGENTSTACK_PROJECT_KEY` are both set and the project is inside the vault. It connects to existing project `logs/` and daily-note conventions when present, and does not guess a private directory structure when no convention is found.
 
 Otherwise, it writes to:
 
@@ -385,11 +385,11 @@ After writing the log, the agent passes its path to ORRERY Mail's `show_files`. 
 
 ### Hooks and reservation enforcement
 
-Claude Code hard-blocks `Edit` / `Write` through the `check-file-reservation.sh` PreToolUse hook. For Codex, the managed `~/.codex/AGENTS.md` instructs reserve / renew / release discipline. Once the ORRERY Codex plugin's hooks are trusted in `/hooks`, PreToolUse hooks also check reservations before `apply_patch` and shell writes. The registry is shared, so Claude and Codex reservations are mutually visible.
+Claude Code hard-blocks `Edit` / `Write` through the `check-file-reservation.sh` PreToolUse hook. For Codex, the managed `~/.codex/AGENTS.md` instructs reserve / renew / release discipline. Once the ORRERY Codex plugin's hooks are trusted in `/hooks`, PreToolUse hooks also check reservations before `apply_patch` and shell writes. After updating core or the plugin, review and approve the updated definitions in Codex `/hooks` and restart Codex ([Managed Codex CLI shell writes](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/hooks.en.md#managed-codex-cli-shell-writes)). The registry is shared, so Claude and Codex reservations are mutually visible.
 
 Writes through `Bash`, scripts, or other tools are not checked or automatically released by Claude's reservation hooks. Release the reserved files yourself immediately after writing: bound proxy `release_reservations`, raw/direct `release_file_reservations`.
 
-See [Hooks and operational helpers](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/hooks.en.md) for the trigger timing, caller, block conditions, and cleanup lifecycle of the repository's 11 hooks / helpers.
+See [Hooks and operational helpers](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/hooks.en.md) for the trigger timing, caller, block conditions, and cleanup lifecycle of the repository's hooks and helpers.
 
 ## Related documentation
 

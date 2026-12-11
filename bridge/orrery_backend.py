@@ -954,28 +954,40 @@ PREFS_MAX_KEYS = 200
 MAIL_LAYOUT_VERSION_KEY = "oc-mail-layout-v1"
 MINI_NETWORK_DEFAULT_VERSION_KEY = "oc-mini-network-default-v1"
 MINI_DEFAULTS_VERSION_KEY = "oc-mini-defaults-migrated"
-MINI_DEFAULTS_VERSION = "2026-12-07"
+MINI_DEFAULTS_VERSION = "2026-12-10"
+MINI_DEFAULTS_PREVIOUS_VERSION = "2026-12-07"
 MINI_APPEARANCE_KEY = "oc-mini-appearance-v1"
 MINI_PHYSICS_KEY = "oc-telemetry-netparams"
 # Mirrors MINI_APPEARANCE_RANGES in orrery_view.js and
 # TELEMETRY_MINI_PHYSICS_DEFAULTS in cockpit.html.
-OLD_MINI_APPEARANCE_DEFAULTS = {
+OLDER_MINI_APPEARANCE_DEFAULTS = {
     "haloWidth": 7, "haloOpacity": 12, "coreWidth": 1, "opacityFloor": 50,
     "nodeSize": 100, "nameSize": 9, "ringGap": 4,
 }
-NEW_MINI_APPEARANCE_DEFAULTS = {
-    "haloWidth": 7, "haloOpacity": 26, "coreWidth": 0.5, "opacityFloor": 56,
-    "nodeSize": 135, "nameSize": 11, "ringGap": 0,
-}
-OLD_MINI_PHYSICS_DEFAULTS = {
+OLDER_MINI_PHYSICS_DEFAULTS = {
     "NSIZE": 13, "L": 110, "LWMUL": 1, "KR": 2600, "GR": 0.012, "KS": 0.012,
     "FRAME": 0.25, "MGAP": 72, "MREPEL": 0.008, "MCOHESION": 0.14,
     "XLEN": 1.6, "XSPRING": 0.25,
 }
-NEW_MINI_PHYSICS_DEFAULTS = {
+MINI_APPEARANCE_DEFAULTS_2026_12_07 = {
+    "haloWidth": 7, "haloOpacity": 26, "coreWidth": 0.5, "opacityFloor": 56,
+    "nodeSize": 135, "nameSize": 11, "roleSize": 100, "ringGap": 0,
+    "workingRingSpeed": 65,
+}
+MINI_PHYSICS_DEFAULTS_2026_12_07 = {
     "NSIZE": 18, "L": 205, "LWMUL": 0.9, "KR": 8000, "GR": 0.043, "KS": 0,
     "FRAME": 0.3, "MGAP": 0, "MREPEL": 0, "MCOHESION": 0.02,
     "XLEN": 1.3, "XSPRING": 0.15,
+}
+MINI_APPEARANCE_DEFAULTS = {
+    "haloWidth": 7, "haloOpacity": 26, "coreWidth": 0.5, "opacityFloor": 56,
+    "nodeSize": 95, "nameSize": 11, "roleSize": 90, "ringGap": 0,
+    "workingRingSpeed": 48,
+}
+MINI_PHYSICS_DEFAULTS = {
+    "NSIZE": 19, "L": 215, "LWMUL": 0.9, "KR": 8200, "GR": 0.031, "KS": 0.055,
+    "FRAME": 1.3, "MGAP": 140, "MREPEL": 0.01, "MCOHESION": 0.23,
+    "XLEN": 2.4, "XSPRING": 0.4,
 }
 
 
@@ -1083,17 +1095,31 @@ def migrate_prefs(prefs: dict[str, str]) -> dict[str, str]:
         migrated = dict(prefs)
         # The physics key is local-only in the current prefs whitelist; the
         # client migrates it too. Keep it here so a whitelist change is safe.
+        if prefs.get(MINI_DEFAULTS_VERSION_KEY) != MINI_DEFAULTS_PREVIOUS_VERSION:
+            for key, old_defaults, new_defaults in (
+                (MINI_APPEARANCE_KEY, OLDER_MINI_APPEARANCE_DEFAULTS,
+                 MINI_APPEARANCE_DEFAULTS_2026_12_07),
+                (MINI_PHYSICS_KEY, OLDER_MINI_PHYSICS_DEFAULTS,
+                 MINI_PHYSICS_DEFAULTS_2026_12_07),
+            ):
+                raw = migrated.get(key)
+                if isinstance(raw, str):
+                    replaced = _migrate_saved_defaults(raw, old_defaults, new_defaults)
+                    if replaced != raw:
+                        migrated[key] = replaced
+            if migrated.get("oc-mini-view") == "network":
+                migrated["oc-mini-view"] = "telemetry"
         for key, old_defaults, new_defaults in (
-            (MINI_APPEARANCE_KEY, OLD_MINI_APPEARANCE_DEFAULTS, NEW_MINI_APPEARANCE_DEFAULTS),
-            (MINI_PHYSICS_KEY, OLD_MINI_PHYSICS_DEFAULTS, NEW_MINI_PHYSICS_DEFAULTS),
+            (MINI_APPEARANCE_KEY, MINI_APPEARANCE_DEFAULTS_2026_12_07,
+             MINI_APPEARANCE_DEFAULTS),
+            (MINI_PHYSICS_KEY, MINI_PHYSICS_DEFAULTS_2026_12_07,
+             MINI_PHYSICS_DEFAULTS),
         ):
             raw = migrated.get(key)
             if isinstance(raw, str):
                 replaced = _migrate_saved_defaults(raw, old_defaults, new_defaults)
                 if replaced != raw:
                     migrated[key] = replaced
-        if migrated.get("oc-mini-view") == "network":
-            migrated["oc-mini-view"] = "telemetry"
         migrated[MINI_DEFAULTS_VERSION_KEY] = MINI_DEFAULTS_VERSION
         prefs = migrated
     return prefs

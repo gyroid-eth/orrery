@@ -168,7 +168,7 @@ Details of these mechanisms and the API are in [Hooks](https://github.com/gyroid
 ## How it fits together
 
 ```text
-Claude Code / Codex CLI / dsh / Hermes
+Claude Code / Codex CLI / dsh / Hermes / Antigravity
         │ launchers + hooks
         ▼
 tmux session ── telemetry ──► dashboard

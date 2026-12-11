@@ -7,7 +7,7 @@
 
 const SLOT=176,ROW=186,TREE_GAP=60,MARGIN=40;
 const MIN_HEIGHT=700,PACK_WIDTH=1500;
-const LONE_SLOT=134,LONE_ROW=112,LONE_SCALE=.82,LONE_COLUMNS=8;
+const LONE_SLOT=140,LONE_ROW=112,LONE_SCALE=.82,LONE_COLUMNS=8;
 const TOP=64;
 // Space a node takes above and below its centre, ring and caption included.
 const ABOVE=36,BELOW=80;
@@ -106,7 +106,7 @@ function layout(keys,parents,{compact=false,slot=SLOT}={}){
   const perLine=Math.max(1,Math.floor((width-MARGIN*2)/LONE_SLOT));
   const lines=Math.ceil(loners.length/perLine);
   const loneHeight=lines
-    ?(lines-1)*LONE_ROW+(compact?lonerTop+58:LONE_ROW+LONE_HEAD)
+    ?(lines-1)*LONE_ROW+(compact?lonerTop+88:LONE_ROW+LONE_HEAD)
     :0;
   const total=Math.max(compact?0:MIN_HEIGHT,treeBottom+loneHeight+(compact&&lines?8:16));
   const dividerY=lines?total-loneHeight-8:null;

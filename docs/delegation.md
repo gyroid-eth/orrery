@@ -43,7 +43,7 @@ Codex では `$delegate` でこの skill を呼びます（`/skills` でも選�
 Claude Code・Codex CLI・dsh・Hermes・Antigravity CLI のどれも、親を持たない統括の agent として起動し、子を起こせます。
 
 1. ORRERY の **[+ NEW AGENT](usage.md#new-agent)** で Model と Harness を選び、作業フォルダーと task を指定して起動します。ORRERY の NEW AGENT は親を付けずに起動します。Antigravity の親無し起動は macOS と Linux で使えます。
-2. ブラウザーを使わせるときは、同じ画面の **Browser** で選びます。macOS では **Computer use** で画面の道具も渡せます（[Computer use](computer-use.md#new-agent)）。
+2. ブラウザーを使わせるときは、同じ画面の **Browser** で選びます。macOS と legacy モードの WSL2 では **Computer use** で画面の道具も渡せます（[Computer use](computer-use.md#new-agent)）。
 3. 起動した agent に、子に任せる仕事を頼みます。agent は `delegate` skill で子を起こし、子の報告を ORRERY Mail で受け取ります。
 
 | 親の harness | skill の呼び方 | 子の起こし方 |
@@ -143,21 +143,23 @@ launcher は、子の `CODEX_HOME` の `config.toml` だけに、元の checkout
 
 Codex CLI 0.154.0 の interactive session で、事前設定済みの stdio MCP を disabled から enabled へ変えた限定実測では、config の変更後に `/mcp` が一覧を更新して server を起動しても tool call は確認できず、同じ会話を resume した1対照も成功しませんでした。新しい process と新しい会話の対照では成功したため、現行案内では config の変更、`/mcp`、resume を確実な途中切替として扱いません。この結果を他の version、HTTP/OAuth、plugin 由来の server、新規 MCP 追加へ一般化するものではありません。
 
-## Claude child とブラウザ操作（Claude in Chrome）
+<a id="claude-child-とブラウザ操作claude-in-chrome"></a>
 
-`/delegate "<task>" --claude-chrome-device <deviceId>`（または `--claude-chrome`）を明示すると、Claude child の `claude` に `--chrome` を付けて起動し、Claude in Chrome のブラウザ操作を渡します。Claude child 専用で、`--codex` とは併用できません。OS のデスクトップ操作とは別の指定です。
+## Claude child とブラウザー操作（Claude in Chrome）
 
-- **既定は inherit**。指定しない child の起動コマンドは従来と同じで、`--chrome` も `--no-chrome` も付けません。Chrome を使えるかどうかは利用者自身の Claude 設定（`claudeInChromeDefaultEnabled` など）で決まります。既定は「ブラウザ無効」ではありません。
-- **deviceId は選択ポリシー**。同じアカウントに複数のブラウザ（例: Mac の Chrome と Windows の Brave）がつながっているときに、どれを使うかを child に指示します。child は `list_connected_browsers` で deviceId が接続中であることを確かめ、`select_browser` が成功してから自分のタブを作ります。一覧に無い・切断されているときはブラウザ作業を止めて報告し、先頭や local のブラウザへ切り替えません。deviceId を渡さないときは、`list_connected_browsers` 以外のブラウザ操作をせず、親に deviceId を尋ねます。**これは child への指示であって、技術的な隔離ではありません**。Claude Code には Claude in Chrome を特定のブラウザに固定する CLI フラグがないためです。誤操作を確実に避けたい検証では、対象外のブラウザの拡張を切断して候補を減らしてください。
-- **保証する範囲は新規の cold 起動です**。cold start と legacy のどちらでも `--chrome` が付き、最初のプロンプトでブラウザの選び方を伝えます。warm pool のセッションは `--chrome` なしで起動済みなので claim せず、cold start します。
+`/delegate "<task>" --claude-chrome-device <deviceId>`（または `--claude-chrome`）を明示すると、Claude child の `claude` に `--chrome` を付けて起動し、Claude in Chrome のブラウザー操作を渡します。Claude child 専用で、`--codex` とは併用できません。OS のデスクトップ操作とは別の指定です。
+
+- **既定は inherit**。指定しない child の起動コマンドは従来と同じで、`--chrome` も `--no-chrome` も付けません。Chrome を使えるかどうかは利用者自身の Claude 設定（`claudeInChromeDefaultEnabled` など）で決まります。既定は「ブラウザー無効」ではありません。
+- **deviceId は選択ポリシー**。同じアカウントに複数のブラウザー（例: Mac の Chrome と Windows の Brave）がつながっているときに、どれを使うかを child に指示します。child は `list_connected_browsers` で deviceId が接続中であることを確かめ、`select_browser` が成功してから自分のタブを作ります。一覧に無い・切断されているときはブラウザー作業を止めて報告し、先頭や local のブラウザーへ切り替えません。deviceId を渡さないときは、`list_connected_browsers` 以外のブラウザー操作をせず、親に deviceId を尋ねます。**これは child への指示であって、技術的な隔離ではありません**。Claude Code には Claude in Chrome を特定のブラウザーに固定する CLI フラグがないためです。誤操作を確実に避けたい検証では、対象外のブラウザーの拡張を切断して候補を減らしてください。
+- **保証する範囲は新規の cold 起動です**。cold start と legacy のどちらでも `--chrome` が付き、最初のプロンプトでブラウザーの選び方を伝えます。warm pool のセッションは `--chrome` なしで起動済みなので claim せず、cold start します。
 - **resume は補助機能です**。起動の記録は agent 名ではなく会話（session ID）に結び付けます。launcher は tmux の起動前にその起動専用の仮の記録を書きます。child の最初の SessionStart hook が、それを自分の session ID の記録（`AGENTSTACK_RUNTIME_DIR/child-agents/<name>.claude-launch.<session-id>.json`）に確定させます。同じ名前で後から起動し直しても、起動に失敗しても、前の会話の記録は変わりません（失敗した起動の仮の記録は消します）。dashboard からの resume は、次の 3 つだけで判断します。会話の本文（プロンプトやツールの出力）は使いません。
-  - 再開する session ID の正常な記録がある: その記録から `--chrome` とブラウザの選び方を復元し、起動の ID も渡します（resume 後の `/clear` も同じ起動に結び付きます）。
+  - 再開する session ID の正常な記録がある: その記録から `--chrome` とブラウザーの選び方を復元し、起動の ID も渡します（resume 後の `/clear` も同じ起動に結び付きます）。
   - 記録はあるが、壊れている・別の agent や session のもの・権限が 0600 でない: resume を止めて理由を返します。
-  - 記録が無い: 従来どおり（inherit）で再開します。**もともと指定なしだったのか、記録の保存に失敗したのかは区別できません。指定したブラウザの復元も、ブラウザを使わせないことも保証しません。**
-- **既知の限界**。記録の保存に失敗したセッション（例: `/clear` 後の新しい session ID で書き込めなかった場合）には、その場で hook が「ブラウザを使わない」と伝えます。ただし、その session ID を後で resume すると、記録が無い扱い（inherit）になります。記録を確認できない会話でブラウザ作業を続ける必要があるときは、deviceId を指定した新しい cold の child を起動してください。SessionStart hook は、記録がある会話にだけ、起動・resume・compaction のたびに同じ方針を伝え直します。
-- **WSL**。公式ドキュメント（[Claude in Chrome](https://code.claude.com/docs/en/chrome)）では WSL は非対応です。Claude Code 2.1.283 で、アカウント経由で接続した Windows のブラウザを WSL の `claude -p --chrome` から操作できたことを 1 台の実機で確認しています。サポート対象として扱わず、version を上げたら確認し直してください。
+  - 記録が無い: 従来どおり（inherit）で再開します。**もともと指定なしだったのか、記録の保存に失敗したのかは区別できません。指定したブラウザーの復元も、ブラウザーを使わせないことも保証しません。**
+- **既知の限界**。記録の保存に失敗したセッション（例: `/clear` 後の新しい session ID で書き込めなかった場合）には、その場で hook が「ブラウザーを使わない」と伝えます。ただし、その session ID を後で resume すると、記録が無い扱い（inherit）になります。記録を確認できない会話でブラウザー作業を続ける必要があるときは、deviceId を指定した新しい cold の child を起動してください。SessionStart hook は、記録がある会話にだけ、起動・resume・compaction のたびに同じ方針を伝え直します。
+- **WSL**。公式ドキュメント（[Claude in Chrome](https://code.claude.com/docs/en/chrome)）では WSL は非対応です。Claude Code 2.1.283 で、アカウント経由で接続した Windows のブラウザーを WSL の `claude -p --chrome` から操作できたことを 1 台の実機で確認しています。サポート対象として扱わず、version を上げたら確認し直してください。
 - **起動ごとの承認**。Claude in Chrome を付けた子（installer の既定・旧 `claude_chrome` 指定も含む）は、Claude Code 側の tool 許可確認を出さないため、既知の22 tool を1本の `--allowed-tools` で承認します: `browser_batch`, `computer`, `file_upload`, `find`, `form_input`, `get_page_text`, `gif_creator`, `javascript_tool`, `list_connected_browsers`, `navigate`, `read_console_messages`, `read_network_requests`, `read_page`, `resize_window`, `select_browser`, `shortcuts_execute`, `shortcuts_list`, `switch_browser`, `tabs_close_mcp`, `tabs_context_mcp`, `tabs_create_mcp`, `upload_image`。名前の表は `hooks/child_tools.py` の `TOOL_TABLE` と同じ場所にあり、新しい名前は承認しません。
-  選択した screen/MCP の承認と結合し、その起動だけに適用します。利用者の設定・Chrome なしの子は変わりません。Claude in Chrome 自身には別の permission mode（既定 `ask`）があり、タブを開く等のブラウザ操作は Chrome 側の確認で**人が Allow を押す**前提です。headless の子はその確認で止まります。拡張の接続・アクセス許可も人の操作のままで、`--allowed-tools` はこれらを省略しません。
+  選択した screen/MCP の承認と結合し、その起動だけに適用します。利用者の設定・Chrome なしの子は変わりません。Claude in Chrome 自身には別の permission mode（既定 `ask`）があり、タブを開く等のブラウザー操作は Chrome 側の確認で**人が Allow を押す**前提です。headless の子はその確認で止まります。拡張の接続・アクセス許可も人の操作のままで、`--allowed-tools` はこれらを省略しません。
   2026-10-06、WSL2 の Ubuntu、Claude Code 2.1.290 で実測: `tools.browser` の子の起動に22 tool の `--allowed-tools` が付いても、`tabs_create_mcp` で Claude in Chrome の Allow/Deny が出て停止しました。`-p` では `bypassPermissions`・`--dangerously-skip-permissions` でも `select_browser` が `Claude in Chrome requires permission` で拒否されました。ORRERY は人の確認を前提とし、この Chrome の permission mode を bypass しません。
 - **env の既定**。`AGENTSTACK_CLAUDE_CHILD_CHROME=1` と `AGENTSTACK_CLAUDE_CHILD_CHROME_DEVICE=<id>` を設定すると、`spawn_child.sh` から起動する Claude child すべてに同じ指定が付きます。CLI のフラグが env より優先されます。Codex child では無視し、Codex の起動・再開時には env から外します（Codex child が起動する子へ引き継がないため）。dashboard の NEW AGENT は、フォームで指定した値だけを使い、env の既定は使いません。
 
@@ -204,25 +206,27 @@ scripts/canary-embed-task.sh --models opus,sonnet,haiku --places vault,outside -
 
 `/delegate "<task>" --base mail-only --tools screen:read:windows-mcp` のように、child に渡す道具を起動時に選べます。`/api/spawn` では `base` と `tools` です（[API](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.md#post-apispawn)）。解釈は `hooks/child_tools.py` が一手に行います。
 
-- **`--base` を省く・`default`**: Claude child の MCP は ORRERY Mail だけで、ブラウザ（Claude in Chrome）は利用者の Claude 設定に従います。Codex child は上記の `inherit` に従います。dsh・Hermes child は認証済み Mail に加え、Codex の有効な Chrome MCP 定義だけを継承します（下記）。`--tools` で選んだものはこれに足します
-- **`--base mail-only`**: 追加する MCP は ORRERY Mail と `--tools` で明示したものです。ハーネス標準の道具（利用可能な web 検索、fetch など）は使えます。Claude child はブラウザを選ばなければ `--no-chrome` も付けます。Codex child は `--codex-mcp orrery-only` と同じ無効化をしてから、選んだ server や plugin を有効にします（`--codex-mcp inherit` との併用は拒否します）
+- **`--base` を省く・`default`**: Claude child の MCP は ORRERY Mail だけで、ブラウザー（Claude in Chrome）は利用者の Claude 設定に従います。Codex child は上記の `inherit` に従います。dsh・Hermes child は認証済み Mail に加え、Codex の有効な Chrome MCP 定義だけを継承します（下記）。`--tools` で選んだものはこれに足します
+- **`--base mail-only`**: 追加する MCP は ORRERY Mail と `--tools` で明示したものです。ハーネス標準の道具（利用可能な web 検索、fetch など）は使えます。Claude child はブラウザーを選ばなければ `--no-chrome` も付けます。Codex child は `--codex-mcp orrery-only` と同じ無効化をしてから、選んだ server や plugin を有効にします（`--codex-mcp inherit` との併用は拒否します）
 
 | `--tools` | Claude child | Codex child |
 |---|---|---|
-| `browser` / `browser:<deviceId>` | `--chrome`、既知の22 tool の Claude Code 側の承認、deviceId の指示。ブラウザ操作の確認は人が Allow を押し、headless の子はそこで止まる（[Claude in Chrome](#claude-child-とブラウザ操作claude-in-chrome) と同じ。`--claude-chrome-device` と deviceId が食い違えば拒否） | 利用者の `config.toml` の chrome-devtools server（`chrome-devtools` という名前、または `chrome-devtools-mcp` を起動する 1 つの server）を有効にし、下の表の tool だけを公開して tool ごとに承認します。`browser:<deviceId>` の deviceId は Claude 専用なので拒否します。server が無い、wrapper script で tool を分類できないときは起動を止めます |
+| `browser` / `browser:<deviceId>` | `--chrome`、既知の22 tool の Claude Code 側の承認、deviceId の指示。ブラウザー操作の確認は人が Allow を押し、headless の子はそこで止まる（[Claude in Chrome](#claude-child-とブラウザー操作claude-in-chrome) と同じ。`--claude-chrome-device` と deviceId が食い違えば拒否） | 利用者の `config.toml` の chrome-devtools server（`chrome-devtools` という名前、または `chrome-devtools-mcp` を起動する 1 つの server）を有効にし、下の表の tool だけを公開して tool ごとに承認します。`browser:<deviceId>` の deviceId は Claude 専用なので拒否します。server が無い、wrapper script で tool を分類できないときは起動を止めます |
 | `screen` / `screen:operate` / `screen:read` | macOS では `orrery-screen` が Cua Driver を Control または View で使います | Claude と同じ |
 | `screen:<read\|operate>:<server>` | 利用者の画面系 server（WSL の Windows-MCP など）を strict の設定に写します | 子の `config.toml` でその server を有効にします |
 | `mcp:<server>` | 利用者の server の定義を strict の設定に写します（tool は承認しない） | 子の `config.toml` でその server を有効にします（tool は承認しない） |
 | `mcp:<server>:all` | 上に加えて、表で分かる全 tool を承認します | 上に加えて、表で分かる全 tool を tool ごとに承認します |
-| `chrome-extension` | 使えません | `config.toml` で設定済みの `chrome@openai-bundled` を有効にします。macOS では `orrery-screen` と併用できます |
+| `chrome-extension` | 使えません | `config.toml` で設定済みの `chrome@openai-bundled` を有効にします。macOS では `orrery-screen` と併用でき、非 macOS では併用を拒否します |
 
-### dsh・Hermes の既定ブラウザ
+<a id="dshhermes-の既定ブラウザ"></a>
+
+### dsh・Hermes の既定ブラウザー
 
 `base=default` の native child は、`CODEX_HOME/config.toml`（未指定なら `~/.codex/config.toml`）と Codex child overlay から、有効な `chrome-devtools`、または `chrome-devtools-mcp` を起動する1つの server を継承します。他の Codex MCP は追加しません。`command`・`args`・`env`・`cwd` は同じ定義なので、`--autoConnect` ならログイン済みの普段の Chrome につながります。Chrome が未設定・無効なら従来どおり Mail のみで、`base=mail-only` は自動追加しません。env の値は表示しません。
 
 dsh・Hermes で `--tools mcp:chrome-devtools` を指定すると、同じ Codex の Chrome MCP 定義を使います。Codex に定義がなければ Claude のユーザーまたは起動フォルダの定義を使います。スマホの Browser もこの選択を使います。Chrome の接続許可は引き続き人が応答します。
 
-New Agent の Browser は Off、Temporary Chrome、My Browser の3択です。Temporary Chrome は子専用の一時プロファイルを使い、Chrome を閉じると削除されます。My Browser は **Settings → Browser** で選んだ普段のブラウザー（Chrome・Brave・Edge）を使い、Claude Code（従来拡張を使う場合）は Claude in Chrome、対応ハーネスでは Chrome DevTools の `--autoConnect` を使います。初回接続の許可を求められたら、ブラウザー上で応答するまでブラウザ操作が待機します。Antigravity ではグローバルの Chrome MCP が有効だと子の設定で置き換えられないため選択肢を表示しません。
+New Agent の Browser は Off、Temporary Chrome、My Browser、ego lite の 4 択です。Temporary Chrome は子専用の一時プロファイルを使い、Chrome を閉じると削除されます。My Browser は **Settings → Browser** で選んだ普段のブラウザー（Chrome・Brave・Edge）を使い、Claude Code（従来拡張を使う場合）は Claude in Chrome、対応ハーネスでは Chrome DevTools の `--autoConnect` を使います。ego lite は **Settings → Browser** の **ego lite profiles** で登録した公開用・ログイン用 profile を使います。初回接続の許可を求められたら、ブラウザー上で応答するまでブラウザー操作が待機します。Antigravity ではグローバルの Chrome MCP が有効だと子の設定で置き換えられないため選択肢を表示しません。
 
 WSL の Temporary Chrome には、WSL 内で実行できる Chrome または Chromium と Node.js が必要です。x86-64 の Ubuntu では、公式の Chrome の `.deb` をダウンロードし、そのファイルのあるフォルダで次を実行します。 [Google Chrome の導入手順](https://support.google.com/chrome/answer/95346)
 
@@ -262,7 +266,7 @@ PY
 
 ### MCP tool が承認の方針で拒否されたとき
 
-MCP tool から拒否メッセージが返った場合、子は拒否された作業を止め、正確な tool 名と拒否メッセージの原文を `MCP tool <tool-name> is blocked: <exact message>.` の1行で ORRERY Mail の `send_message` から報告します。Codex の `approval policy is never`、Claude の `--allowed-tools` に無い tool の拒否、ブラウザや OS の許可が拒否されてメッセージが返った場合が対象です。Allow 待ちの間は tool の呼出し自体が止まります。人が Allow を押せば続き、許可が拒否されてメッセージが返れば、そのとき子が報告します。子は回避のために `~/.codex/config.toml`、`~/.claude/settings.json` などの設定ファイルを変更せず、利用者に代わって許可しません。親が無い standalone や Mail を使えない場合は、利用者に同じ1行を伝えて止まります。
+MCP tool から拒否メッセージが返った場合、子は拒否された作業を止め、正確な tool 名と拒否メッセージの原文を `MCP tool <tool-name> is blocked: <exact message>.` の1行で ORRERY Mail の `send_message` から報告します。Codex の `approval policy is never`、Claude の `--allowed-tools` に無い tool の拒否、ブラウザーや OS の許可が拒否されてメッセージが返った場合が対象です。Allow 待ちの間は tool の呼出し自体が止まります。人が Allow を押せば続き、許可が拒否されてメッセージが返れば、そのとき子が報告します。子は回避のために `~/.codex/config.toml`、`~/.claude/settings.json` などの設定ファイルを変更せず、利用者に代わって許可しません。親が無い standalone や Mail を使えない場合は、利用者に同じ1行を伝えて止まります。
 
 親または利用者は既存の手順から修復を選びます。分類表の対象には[承認と分類の制限](#承認)、[新しい子の道具の選択](#子に渡す道具を選ぶ--base----tools)または[Claude の子の再開](#停止した子の道具を変更して-resume-する)、それ以外の server には[Codex overlay のトラブルシューティング](telemetry-troubleshooting.md#mcp-tool-call-requires-approval-but-approval-policy-is-never)、Codex の未解決の道具変更の制限には[途中で必要な MCP が増えたとき](#途中で必要な-mcp-が増えたとき)、許可画面には[人が行う接続・操作の許可](#人がやること事前の設定と接続操作時の許可)を参照してください。
 
@@ -290,7 +294,7 @@ MCP tool から拒否メッセージが返った場合、子は拒否された�
 - `browser`（Codex）は「読む」と「操作する」を、`screen:read:chrome-devtools` は「読む」だけを公開して承認します。read のときは残りを `enabled_tools` から外します
 - 実際の定義は版を固定しない `npx chrome-devtools-mcp@latest` が普通なので、この server だけは版が分からなくても**名前**で分類します。表に載った名前の tool だけを tool ごとに承認し、新しい版で増えた tool は公開も承認もされません。Windows-MCP の版固定とは違い、任意実行を含む既知の名前が選んだ範囲を定義し、新しい名前は範囲外に保つためです
 - Codex の `browser`、または Codex と Claude（既知固定版のみ）の Chrome MCP `screen:operate` を選ぶと、既知の全30 toolを承認します。任意の JavaScript 実行（`evaluate_script` と `navigate_page.initScript`）、ホストへの保存、ローカルファイルの upload も含み、任意の出力パスなど引数込みで tool 全体を承認します。範囲を絞りたいときは `screen:read:<server>`、または browser/operate を選ばず overlay を使います（browser/operate の選択は tool の allowlist を置き換えます）。read は `take_snapshot.filePath`、`take_screenshot.filePath`、`get_network_request.requestFilePath` / `responseFilePath` を持つ3 tool を除外します。
-- Claude の Chrome MCP screen 選択は既知固定版が必要です。未知版は allowlist で未知 tool を隠せないため止め、固定版の read では残りを `--disallowed-tools` に指定します。Claude in Chrome の browser は、上の別の22 tool の名前の表で Claude Code 側を承認しますが、Chrome 自身のブラウザ操作の確認には人が Allow を押します。
+- Claude の Chrome MCP screen 選択は既知固定版が必要です。未知版は allowlist で未知 tool を隠せないため止め、固定版の read では残りを `--disallowed-tools` に指定します。Claude in Chrome の browser は、上の別の22 tool の名前の表で Claude Code 側を承認しますが、Chrome 自身のブラウザー操作の確認には人が Allow を押します。
 - 分類するのは `npx [-y|--yes] chrome-devtools-mcp[@version]` による直接の起動です。wrapper や `npx --package chrome-devtools-mcp@version other-program` は分類しません。browser と別の screen server は併用でき、それぞれの承認範囲を保ちます。
 - `mcp:chrome-devtools:all` は引き続き既知固定版（`chrome-devtools-mcp@1.10.1`）が必要です。Codex の browser/operate は版が固定されていなくても既知の名前を承認します
 - 承認は Codex の tool 承認だけです。`--autoConnect` の Chrome 側の接続許可は別で、Chrome の接続許可を人が答える点は変わりません
@@ -353,49 +357,73 @@ WSL から起動した Windows のプロセスは、その WSL が動く Windows
 
 ### 記録と resume
 
-- Claude: 選択は [Claude in Chrome](#claude-child-とブラウザ操作claude-in-chrome) と同じ起動の記録（`<name>.claude-launch.<session-id>.json`、起動 version 3 / resume の置換 version 4）に `base` と `tools` として残り、会話に結び付きます。dashboard の resume は、この記録と今の利用者の設定から同じ strict の設定と flag を作り直します。作れなければ（server が消えた、computer use が有効になった等）、または child の state が無く strict を付けられないときは、resume を止めて理由を返します。SessionStart hook は、起動・resume・compaction のたびに渡された道具を child に伝え直します
+- Claude: 選択は [Claude in Chrome](#claude-child-とブラウザー操作claude-in-chrome) と同じ起動の記録（`<name>.claude-launch.<session-id>.json`、起動 version 3 / resume の置換 version 4）に `base` と `tools` として残り、会話に結び付きます。dashboard の resume は、この記録と今の利用者の設定から同じ strict の設定と flag を作り直します。作れなければ（server が消えた、computer use が有効になった等）、または child の state が無く strict を付けられないときは、resume を止めて理由を返します。SessionStart hook は、起動・resume・compaction のたびに渡された道具を child に伝え直します
 - Codex: 選択は `AGENTSTACK_RUNTIME_DIR/child-agents/<name>.tools.json`（0600）に残り、`child_resume.py build-home` が起動と resume のたびに子の `config.toml` に当てます。記録が壊れていれば home を作らず、起動・resume は止まります
 
 ### 約束の水準
 
-`mail-only` が絞るのは MCP・ブラウザ・computer use です。Claude Code や Codex に組み込みの tool（shell・ファイル・WebFetch など）と、利用者の hooks・skills はそのまま残ります。
+`mail-only` が絞るのは MCP・ブラウザー・computer use です。Claude Code や Codex に組み込みの tool（shell・ファイル・WebFetch など）と、利用者の hooks・skills はそのまま残ります。
 
 これは child への方針であって、技術的な隔離ではありません。child は利用者と同じ権限で動き、自分の設定ファイルや記録を書き換えられます。dashboard の API にも呼び出し元の認証はありません。computer use の本当の歯止めは、Mac の computer use のアプリごとの許可（人が画面で出す）と、Windows-MCP を起動する側（公開する tool を絞る）に置いてください。
 
-道具変更は EXIT と resume で行います。動作中の process への追加や UI の道具欄はありません。
+道具の選択は resume 時に変更でき、稼働中の画面 relay の権限は operator API や UI から変更できます（[Computer use](computer-use.md)）。
 
-## ブラウザと computer use: 何が届くか、人がやること
+## 5 ハーネスの権限対応表
 
-ORRERY から起動した agent（child・NEW AGENT）に、ブラウザと computer use の道具が届き、呼べるかを、Claude / Codex × Mac / Windows（WSL2）の 8 通りで調べました（2026-09-30 と 10-01、Claude Code 2.1.285、Codex CLI 0.159.x）。8 通りとも条件を満たせば届き、呼べましたが、これは到達と呼び出しの調査で、操作まで確かめたものばかりではありません。旧版の ORRERY での実測や、製品の外の設定での試験を含みます。設定なしで使えるものはありません。
+| ハーネス | 既定 | Workspace / 承認あり | Sandbox off | ブラウザー / 画面操作 |
+|---|---|---|---|---|
+| Claude Code | 親なしは CLI 既定。親付き子は Bash sandbox 無効（`AGENTSTACK_CHILD_SANDBOX=off`） | `AGENTSTACK_CHILD_SANDBOX=on` で Bash sandbox 有効 | `AGENTSTACK_CHILD_SANDBOX=off` | 下の節を参照 |
+| Codex CLI | 親なしは `workspace-write`＋`on-request`（Dashboard 親なしは `config.toml` の承認方針）。親付き子は `danger-full-access`＋`never` | `workspace-write`（親付きは `AGENTSTACK_CHILD_SANDBOX=on`） | `danger-full-access` | 下の節を参照 |
+| dsh | `workspace-write`（`AGENTSTACK_CHILD_SANDBOX` 非参照） | `workspace-write` / `auto-review` | Telemetry dashboard の **dsh approvals**（Full access）または API `dsh_approval_mode: "danger-full-access"` | 下の節を参照 |
+| Hermes | 親なし（Use setting）は Hermes 側の設定を継承。親付き子は `AGENTSTACK_CHILD_SANDBOX=off` で local terminal | `workspace-write`（親付きは `AGENTSTACK_CHILD_SANDBOX=on`） | `danger-full-access` / local terminal | 下の節を参照 |
+| Antigravity CLI（親なし） | `~/.gemini/antigravity-cli/settings.json` を継承 | `AGENTSTACK_GEMINI_STANDALONE_SANDBOX=on`（Dashboard は `--mode auto --sandbox`、`agent-start-gemini` は `--sandbox`） | `AGENTSTACK_GEMINI_STANDALONE_SANDBOX=off`（`accept-edits`＋`command(*)`） | 下の節を参照 |
 
-| | Mac | Windows（WSL2） |
+- **Hermes の既定と `fresh` モード**: `AGENTSTACK_CHILD_SANDBOX` を参照するのは親付き子（`parent_agent` あり）のみです。親なし Hermes（Use setting）は Hermes 自身の設定を継承し、`local` を強制しません。`fresh` モードでは `hermes_permission` を `FRESH_SPAWN_FIELDS_INVALID` で拒否し、UI でも選択肢を隠します。
+- **Antigravity の優先順**: Dashboard の親なし起動では `AGENTSTACK_CHILD_SANDBOX=on` が `AGENTSTACK_GEMINI_STANDALONE_SANDBOX=off` より優先します。シェルの `agent-start-gemini` は `AGENTSTACK_CHILD_SANDBOX` を参照しません。
+- **ツールの見え方**: Claude は `--disallowed-tools`、Codex は `enabled_tools` で対象外のツールを隠します。Antigravity（`agy`）は ORRERY が許可追加のみを行うため、道具を絞っても一覧には全ツールが表示されます（自動承認外のツールを呼ぶときは `agy` の権限確認に従います）。
+
+### Hermes / dsh の子の `PATH`
+
+dsh と Hermes の管理起動・再開では、子プロセスの `PATH` 先頭に `<install>/bin`（既定 `~/.agentstack/bin`）を前置します。子の中から `agentstack-protected-roots` や `agentstack-await-reply` などの同梱コマンドをそのまま呼び出せます。
+
+<a id="ブラウザと-computer-use-何が届くか人がやること"></a>
+
+## ブラウザーと computer use: 何が届くか、人がやること
+
+NEW AGENT の画面（または CLI・API の `--tools`）から起動する agent には、**画面操作（Computer use）** と **ブラウザー（Browser）** を別々に渡せます。どちらも設定なしでは動かず、OS やブラウザーに応じた準備と、実行時の許可が必要です。起動後は agent の詳細から利用中の権限を確認・変更できます（[Computer use](computer-use.md#permission-status)）。
+
+### 選べる組み合わせ（5 harness × Mac / Windows）
+
+| Harness | Mac | Windows（WSL2） |
 |---|---|---|
-| Claude × ブラウザ | 届く。Chrome を付けた起動ごとに22 tool を Claude Code 側で承認。拡張の接続・アクセス許可とブラウザ操作の確認は人が操作し、Allow を押す。headless の子は確認で止まる | 届く。deviceId の指定が要る。22 tool の承認でも Claude in Chrome の Allow/Deny は残る（2026-10-06、WSL2 の Ubuntu、Claude Code 2.1.290、`tabs_create_mcp` で実測）。人が Allow を押し、headless の子はそこで止まる |
-| Claude × computer use | `orrery-screen` から Cua Driver を使います。 | `--tools screen:operate:<server>` で Windows-MCP（computer use の代わり）などを渡す（上の[選択](#子に渡す道具を選ぶ--base----tools)）。操作の成功は、製品の外で strict の設定に Windows-MCP を足した `claude -p` での実測で、この `--tools` の経路では確かめていない |
-| Codex × ブラウザ | `--tools browser` で選ぶと chrome-devtools に子だけの `required = true` と最低60秒の起動待ちを付ける。初期化に失敗すれば停止。tool の承認も必要（上の[承認](#codex-child-と-mcp-承認)） | 利用者の設定か overlay で server を渡す。`--tools browser` で選ぶと子だけの `required = true` と最低60秒の起動待ちを付け、初期化失敗なら停止。tool の承認と Chrome 側の接続許可は別 |
-| Codex × computer use | `orrery-screen` から Cua Driver を使います。 | Windows-MCP（computer use の代わり）を `screen:<read\|operate>:<server>` で渡す。選んだ server に子だけの `required = true` と最低60秒の起動待ちを付ける |
+| Claude Code | **画面**: Off・View・Control<br>**ブラウザー**: Off・Temporary Chrome・My Browser・ego lite | **画面**: Off・View・Control（※1）<br>**ブラウザー**: Off・Temporary Chrome・My Browser（※2）・ego lite |
+| Codex CLI | **画面**: Off・View・Control<br>**ブラウザー**: Off・Temporary Chrome・My Browser・ego lite | **画面**: Off・View・Control（※1）<br>**ブラウザー**: Off・Temporary Chrome・My Browser（※2）・ego lite |
+| dsh | **画面**: Off・View・Control<br>**ブラウザー**: Off・Temporary Chrome・My Browser・ego lite | **画面**: Off・View・Control（※1）<br>**ブラウザー**: Off・Temporary Chrome・My Browser（※2）・ego lite |
+| Hermes | **画面**: Off・View・Control<br>**ブラウザー**: Off・Temporary Chrome・My Browser・ego lite | **画面**: Off・View・Control（※1）<br>**ブラウザー**: Off・Temporary Chrome・My Browser（※2）・ego lite（※4） |
+| Antigravity CLI | **画面**: Off・View・Control<br>**ブラウザー**: Off・Temporary Chrome・My Browser・ego lite（※3） | **画面**: Off・View・Control（※1）<br>**ブラウザー**: Off・Temporary Chrome・My Browser（※2）・ego lite（※3） |
 
-起動の経路ごとの違いです。
+- ※1 **Windows（WSL2）の画面操作**: Windows 側で Cua Driver の daemon が対話ログオンで動き、WSL から Windows の exe（`cua-driver.exe`）を呼べることが前提です。満たさないときは Off だけが出ます（[準備](computer-use.md#driver-setup)）。
+- ※2 **Windows（WSL2）の My Browser**: Windows 側で **Settings → Browser** で選んだブラウザー（Chrome・Brave・Edge）がリモートデバッグ有効で動いているときだけ選べます（[つながらないとき](troubleshooting.md#my-chrome-unavailable)）。
+- ※3 **Antigravity CLI**: WSL でも親なしを含めて起動の選択肢に出ます。ただし、有効なグローバル Chrome MCP があると子の設定で置き換えられないため Browser の選択肢は出ず、グローバル MCP で Cua Driver を直接有効にしていると起動が止まります（[Computer use](computer-use.md#new-agent)）。
+- ※4 **Windows（WSL2）の Hermes と ego lite**: 親がいて、terminal の backend が `local` のとき（`AGENTSTACK_CHILD_SANDBOX=off`、または親付きの `hermes_permission=danger-full-access`）に選べます。`workspace-write` では選べません（[WSL2 の子で ego lite を使う](launchers.md#wsl2-の子で-ego-lite-を使う)）。
 
-| 経路 | 届き方 |
-|---|---|
-| `/delegate` の child | `--tools`・`--claude-chrome(-device)`・overlay が効く |
-| NEW AGENT（親なし、`--standalone`） | Codex は child と同じ生成 home を使い、overlay と `--tools` の記録が効きます。承認方針は Codex の設定に従います。Claude は NEW AGENT のフォームで指定した値だけを使い、`AGENTSTACK_CLAUDE_CHILD_CHROME` の env は使いません。macOS の Computer use 欄では Off／View／Control を選べます |
-| resume | Codex は起動と resume のたびに home を作り直すので overlay が効きます。Claude は起動の記録から同じ設定を復元します（記録が無い child は ORRERY の選択を復元せず、利用者の Claude 設定をそのまま継承します。ブラウザや computer use が付かないことを意味しません） |
-| 人が端末で直接起動した `claude` / `codex` | 対象外です。実際の `~/.claude`・`~/.codex` の設定だけで決まり、ORRERY は変えません |
+それぞれの選択肢の概要は次のとおりです。
 
-人が端末で直接 Codex を起動する場合に同じ許可が欲しければ、利用者自身が `~/.codex/config.toml` の `[mcp_servers.chrome-devtools]` に `default_tools_approval_mode = "approve"`（または tool ごとの `approval_mode`）を書きます。この許可は server の全 tool を含み、任意のページスクリプトを動かす `evaluate_script` も承認なしになります。人が画面を見ている対話の起動なら、書かずに承認を画面で出すほうが安全です。
+- **画面操作（Computer use）**: Off（道具なし）・View（確認）・Control（操作）の 3 段です。上流は Cua Driver（macOS は `cua-driver mcp`、Windows＋WSL は Windows 側の `cua-driver.exe`、Linux も対応）です。準備と権限変更の詳細は [Computer use](computer-use.md) を参照してください。
+- **ブラウザー（Browser）**: NEW AGENT にはその起動で使える選択肢が並びます。
+  - **Temporary Chrome**: 子専用の一時プロファイルで開き、閉じると消えます（WSL では WSL 内の Chrome／Chromium と Node.js が必要です。[dsh・Hermes の既定ブラウザー](#dshhermes-の既定ブラウザー)）。
+  - **My Browser**: **Settings → Browser** で選んだ普段のブラウザー（Chrome・Brave・Edge）につなぎます（[Dashboard の Browser](dashboard.md#browser)・[つながらないとき](troubleshooting.md#my-chrome-unavailable)）。
+  - **ego lite**: 公開用（No sign-in）またはログイン用（Sign in）の profile を使います。WSL2 の各 harness で使う条件は [WSL2 の子で ego lite を使う](launchers.md#wsl2-の子で-ego-lite-を使う) を参照してください（[NEW AGENT で選ぶ](computer-use.md#new-agent)）。
 
 ### 人がやること（事前の設定と、接続・操作時の許可）
 
-事前の設定に加え、Claude in Chrome のブラウザ操作の確認と chrome-devtools の接続許可には、表示されたときに人が答えます。tool の起動ごとの承認ではこれらを省略しません。
+事前の設定に加え、ブラウザー側で接続や操作の許可を求められたときは、人がブラウザー上で応答します。
 
-- **Claude in Chrome**: ブラウザに拡張を入れてログインし、接続中にする（拡張が止まっていると、agent の設定が正しくても動きません）。複数のブラウザがつながっているときは deviceId を選ぶ。ブラウザ操作の確認には人が Allow を押す。22 tool の Claude Code 側の承認でも、headless の子はその確認で止まる
-- **chrome-devtools（Codex）**: `--autoConnect` で繋ぐ Chrome を起動しておく（一度）。接続の許可は一度では済みません。MCP server が接続を要求するたびに Chrome が人に許可を求めるので、新しい child や再接続のたびに人が答えます。Codex 側で tool を `approve` にしても、この Chrome の許可は省けません。tool は見えていても、無人の child は Chrome の接続許可が出るまで呼び出しが進みません
-- **Computer use（Mac）** は Cua Driver アプリに画面収録とアクセシビリティを許可します。ORRERY の起動ごとに operator が Off／View／Control を設定します。 [準備と権限変更](computer-use.md)
-- **Windows の computer use（Windows-MCP）**: Windows-MCP は RDP などの対話セッションで動かします。ssh から起動した WSL はセッション 0 で、画面が取れません
-
-共通の承認は overlay で設定し、child に渡す Chrome MCP は `--tools` で選びます。overlay の `default_tools_approval_mode = "approve"` は、その server の全 tool（chrome-devtools の `evaluate_script` を含む）を承認します。
+- **Computer use（Mac）**: Cua Driver（`CuaDriver.app`）に、macOS のシステム設定で **画面収録** と **アクセシビリティ** を許可します（[準備](computer-use.md#driver-setup)）。
+- **Computer use（Windows＋WSL）**: Windows 側で対話ログオンしたユーザーのセッションで Cua Driver の daemon を動かし、WSL から Windows の exe（`cua-driver.exe`）を呼べる状態（WSL interop 有効）にします（Windows アカウントと昇格状態も合わせます。[準備](computer-use.md#driver-setup)）。
+- **My Browser**: **Settings → Browser** でブラウザーを選び、そのブラウザーでリモートデバッグ（`chrome://inspect/#remote-debugging` など）を有効にしておきます（[My Browser につながらないとき](troubleshooting.md#my-chrome-unavailable)）。
+- **ego lite**: macOS では CLI を入れ、WSL2 では Windows 側に ego lite を入れて起動し WSL interop を有効にします。使う profile は **Settings → Browser** の **ego lite profiles** で登録します（[NEW AGENT で選ぶ](computer-use.md#new-agent)・[WSL2 の子で ego lite を使う](launchers.md#wsl2-の子で-ego-lite-を使う)）。
+- **ブラウザー側の接続許可**: ブラウザーが接続や操作の許可を求めたら、人がブラウザー上で **Allow** を押します。agent の起動設定でツールを承認していても、この確認は省略されません。
 
 ## 使い分け
 

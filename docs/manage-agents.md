@@ -10,11 +10,11 @@
 
 ![ヘッダーに need you、working、waiting の件数が並ぶ](images/guides/agent-activity.png)
 
-上部の **working** は作業中、**waiting** は次の指示を待つ agent の数です。**need you** を押すと、質問や承認を待っている agent に絞れます。別のコンピューターで待つ agent も数え、その機械の見出しにも件数が出ます。出力の上限や API のエラーで止まり、その後に新しい指示の Mail を受け取っていない子には `STALLED` と出ます。need you には数えず、親に Mail で知らせます。
+上部の **working** は作業中、**waiting** は次の指示を待つ agent の数です。**need you** を押すと、質問や承認を待っている agent に絞れます。別のコンピューターで待つ agent も数え、そのコンピューターの見出しにも件数が出ます。出力の上限や API のエラーで止まり、その後に新しい指示の Mail を受け取っていない子には `STALLED` と出ます。need you には数えず、親に Mail で知らせます。
 
 ![上部の 2 need you を押して質問や承認を待つ agent だけに絞り、Mini Graph の !・? の印を見ながら 1 体を開いて答えると need you が 1 つ減る](images/guides/need-you.gif)
 
-待っている agent を開いて質問を読み、入力欄から答えると、**need you** の件数が 1 つ減ります。対応する承認は [Reader から操作](usage.md#reader-で承認する)できます。[Telemetry の dashboard](view-telemetry.md) 内でまとめて終了する場合は **SELECT** から **EXIT** を使います。
+待っている agent を開いて質問を読み、入力欄から答えると、**need you** の件数が 1 つ減ります。対応する承認は [Reader から操作](usage.md#reader-で承認する)できます。Telemetry の dashboard 内でまとめて終了する場合は **SELECT** から **EXIT** を使います。
 
 <a id="send-to-several-agents"></a>
 

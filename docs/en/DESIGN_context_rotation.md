@@ -14,7 +14,7 @@ The usage percentage comes from the provider's context window observation. Accou
 
 ## Telemetry evidence contract
 
-An enabled bridge adds the `X-Orrery-Context-Rotation: 1` header to its existing upstream `GET /api/agents?scope=live` poll. Telemetry builds the evidence from current, authoritative observations and supplies `context_rotation_evidence_version: 1` at the top level when it supports this contract. Existing Telemetry versions, including the original context observation in [Telemetry #731](https://github.com/gyroid-eth/orrery-telemetry/pull/731), lack this envelope. Cockpit shows that compatible evidence is unavailable until the companion Telemetry change is installed.
+An enabled bridge adds the `X-Orrery-Context-Rotation: 1` header to its existing upstream `GET /api/agents?scope=live` poll. Telemetry builds the evidence from current, authoritative observations and supplies `context_rotation_evidence_version: 1` at the top level.
 
 Each eligible roster row may carry `context_rotation_evidence` with the following fields.
 

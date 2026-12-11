@@ -91,7 +91,7 @@ To add this to the vault you already use, copy these from the demo vault.
 4. In `CLAUDE.md`, write where logs and tasks go and mention `/addtodo` and `/adddone`. **If you also use Codex**, bring two things from the demo vault's `AGENTS.md` into your `AGENTS.md`, adjusted to your paths: the log format (`05_Agents/LOG_… .md` and its headings), and the instruction to read the `addtodo` / `adddone` `SKILL.md` and follow it when asked to add or finish a task (Codex does not call Claude Code's `/` skills by itself). You do not need to replace your existing rules
 5. Install the Obsidian community plugins Dataview, Kanban, and Templater (and Task Done At from the demo vault if you want the done time added automatically)
 
-Start the agent in the vault folder (`cd <vault> && claude`). In the demo vault, the agent follows the vault's `CLAUDE.md` and skills and writes logs to `05_Agents/` (confirmed in the example below). To write into the vault with the `/log` bundled with ORRERY Telemetry instead of the vault's skill, use `AGENTSTACK_OBSIDIAN_APP` in [Configuration: Skill](telemetry-configuration.md#skill).
+Start the agent in the vault folder (`cd <vault> && claude`). In the demo vault, the agent follows the vault's `CLAUDE.md` and skills and writes logs to `05_Agents/` (confirmed in the example below). To write into the vault with the `/log` bundled with ORRERY Telemetry instead of the vault's skill, set `AGENTSTACK_OBSIDIAN_APP`, which the `/log` skill's `SKILL.md` instructions check ([Configuration: Skill](telemetry-configuration.md#skill)).
 
 ## Example (2026-09-29, checked on Windows with WSL2)
 

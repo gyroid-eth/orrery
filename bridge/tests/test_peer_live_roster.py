@@ -12,6 +12,7 @@ NODE = shutil.which("node")
 
 sys.path.insert(0, str(BRIDGE))
 import orrery_backend as ob  # noqa: E402
+from tools.browser_startup import throwaway_chrome_argv  # noqa: E402
 
 
 def run_node(script: str):
@@ -513,8 +514,10 @@ def test_mini_graph_hierarchy_and_focus_keep_the_local_cloud_without_remote_agen
         mailRail.append(new FakeEl('header'), miniViewport); miniViewport.append(miniScroll); miniScroll.append(miniSvg);
         for (const el of [miniViewport, miniSvg, mailRail, appearancePanel]) byId.set(el.id, el);
         const docListeners = new Map();
+        const documentElement = new FakeEl('html');
+        documentElement.dataset.colorTheme = 'dark';
         const document = {{
-          documentElement: {{ dataset: {{ colorTheme: 'dark' }} }},
+          documentElement,
           hidden: false, activeElement: null, head: new FakeEl('head'), body: new FakeEl('body'),
           getElementById: id => byId.get(id) || null,
           createElement: tag => {{
@@ -771,8 +774,10 @@ def test_remote_minigraph_nodes_machine_ring_attributes_and_css(tmp_path):
         mailRail.append(new FakeEl('header'), miniViewport); miniViewport.append(miniScroll); miniScroll.append(miniSvg);
         for (const el of [miniViewport, miniSvg, mailRail, appearancePanel]) byId.set(el.id, el);
         const docListeners = new Map();
+        const documentElement = new FakeEl('html');
+        documentElement.dataset.colorTheme = 'dark';
         const document = {{
-          documentElement: {{ dataset: {{ colorTheme: 'dark' }} }},
+          documentElement,
           hidden: false, activeElement: null, head: new FakeEl('head'), body: new FakeEl('body'),
           getElementById: id => byId.get(id) || null,
           createElement: tag => {{
@@ -1058,15 +1063,7 @@ document.body.setAttribute('data-css-out', JSON.stringify(out));
     probe_file.write_text(probe_html, encoding="utf-8")
     user_data = tmp_path / "chrome-probe"
     chrome_res = subprocess.run(
-        [
-            chrome,
-            "--headless=new",
-            "--no-sandbox",
-            "--disable-gpu",
-            "--dump-dom",
-            f"--user-data-dir={user_data}",
-            probe_file.as_uri(),
-        ],
+        throwaway_chrome_argv(chrome, user_data, '--headless=new', "--no-sandbox", "--disable-gpu", "--dump-dom", probe_file.as_uri()),
         text=True,
         capture_output=True,
         timeout=25,
@@ -1293,8 +1290,10 @@ def test_hierarchy_active_pane_white_dot_local_and_remote():
         mailRail.append(new FakeEl('header'), miniViewport); miniViewport.append(miniScroll); miniScroll.append(miniSvg);
         for (const el of [miniViewport, miniSvg, mailRail, appearancePanel]) byId.set(el.id, el);
         const docListeners = new Map();
+        const documentElement = new FakeEl('html');
+        documentElement.dataset.colorTheme = 'dark';
         const document = {{
-          documentElement: {{ dataset: {{ colorTheme: 'dark' }} }},
+          documentElement,
           hidden: false, activeElement: null, head: new FakeEl('head'), body: new FakeEl('body'),
           getElementById: id => byId.get(id) || null,
           createElement: tag => {{
@@ -1502,8 +1501,10 @@ def test_cloud_pill_monochrome_emoji_uses_machine_color(tmp_path):
         resetBtn.classList.add('mini-appearance-reset');
         appearancePanel.appendChild(resetBtn);
         const docListeners = new Map();
+        const documentElement = new FakeEl('html');
+        documentElement.dataset.colorTheme = 'dark';
         const document = {{
-          documentElement: {{ dataset: {{ colorTheme: 'dark' }} }},
+          documentElement,
           getElementById: id => ({{ orrery: miniSvg, miniGraphViewport: miniViewport, miniGraphScroll: miniScroll, miniGraphAppearance: appearancePanel }}[id] || null),
           createElement: tag => new FakeEl(tag),
           createElementNS: (_ns, tag) => new FakeEl(tag),
@@ -1650,15 +1651,7 @@ document.body.setAttribute('data-css-out', JSON.stringify({{ dark, light }}));
     probe_file.write_text(probe_html, encoding="utf-8")
     user_data = tmp_path / "chrome-cloud-emoji"
     chrome_res = subprocess.run(
-        [
-            chrome,
-            "--headless=new",
-            "--no-sandbox",
-            "--disable-gpu",
-            "--dump-dom",
-            f"--user-data-dir={user_data}",
-            probe_file.as_uri(),
-        ],
+        throwaway_chrome_argv(chrome, user_data, '--headless=new', "--no-sandbox", "--disable-gpu", "--dump-dom", probe_file.as_uri()),
         text=True,
         capture_output=True,
         timeout=25,
