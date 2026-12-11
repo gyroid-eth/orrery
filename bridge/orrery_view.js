@@ -4913,7 +4913,10 @@ function renderLineage(surface,roster,includeMail=false){
     const from=positions.get(edge.a),to=positions.get(edge.b);
     if(!from||!to)continue;
     const line=drawPeerMailEdge(mailLayer,edge,from,to,positions,dims,true);
-    const d=OrreryLineage.mailPath(from,to);
+    let d;
+    if(parents.get(edge.b)===edge.a)d=OrreryLineage.linkPath(from,to);
+    else if(parents.get(edge.a)===edge.b)d=OrreryLineage.linkPath(to,from);
+    else d=OrreryLineage.mailPath(from,to);
     line.querySelectorAll('path').forEach(path=>path.setAttribute('d',d));
     line.querySelector('.orrery-mail-edge-core').style.stroke='var(--amber)';
   }

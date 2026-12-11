@@ -58,6 +58,8 @@ def test_mail_follows_the_same_lineage_curve_in_both_surfaces(mini_browser, reve
       const parent = agent('Pilot'), child = agent('Helper', 'Pilot');
       paintRoster([parent, child, agent('Watcher', 'Pilot')]);
       OrreryRail.openPlanetarium();
+      const toggle = document.querySelector('.lineage-mail-toggle');
+      if (toggle.getAttribute('aria-pressed') !== 'true') toggle.click();
       const surfaces = [document.querySelector('#orrery'), document.querySelector('.planetarium-svg')];
       const line = svg => svg.querySelector('.lineage-edge[data-child="Helper"]');
       const before = surfaces.map(svg => line(svg).getAttribute('d'));
@@ -67,9 +69,13 @@ def test_mail_follows_the_same_lineage_curve_in_both_surfaces(mini_browser, reve
       paintRoster([parent, child, agent('Ahead', 'Pilot'), agent('Watcher', 'Pilot')]);
       const after = surfaces.map(svg => line(svg).getAttribute('d'));
       frame(10850);
+      const mail = surfaces[1].querySelector('.lineage-mail-layer .orrery-mail-edge-core');
+      const hit = mail.parentElement.querySelector('.orrery-mail-edge-hit');
       return {
         moved: before.map((path, index) => path !== after[index]),
         paths: after, quarter, half: surfaces.map(svg => centers(svg, line(svg), .5)),
+        mailPaths: [mail.getAttribute('d'), hit.getAttribute('d')],
+        mailHalf: centers(surfaces[1], mail, .5),
         flights: surfaces.map(svg => svg.querySelectorAll('.orrery-comet-flight').length),
       };
     })()""".replace("HELPERS", FLIGHT_HELPERS).replace("REVERSE", json.dumps(reverse)))
@@ -78,6 +84,8 @@ def test_mail_follows_the_same_lineage_curve_in_both_surfaces(mini_browser, reve
     assert result["flights"] == [1, 1]
     assert result["quarter"] == pytest.approx([0, 0], abs=0.75)
     assert result["half"] == pytest.approx([0, 0], abs=0.75)
+    assert result["mailPaths"] == [result["paths"][1]] * 2
+    assert result["mailHalf"] == pytest.approx(0, abs=0.75)
 
 
 def test_direct_mail_uses_the_drawn_path_instead_of_the_parent_links(mini_browser):
