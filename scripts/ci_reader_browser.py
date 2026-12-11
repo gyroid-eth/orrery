@@ -36,6 +36,18 @@ TEST_IDS = (
     "tests/test_planetarium_network.py::test_closing_pauses_and_reopening_resumes_the_same_document[dashboard_page]",
     "tests/test_mail_feed_avatar.py::test_old_mail_preferences_migrate_once_across_reloads",
     "tests/test_settings_rail.py::test_alt_arrow_reorders_saves_focuses_and_survives_a_reload",
+    "tests/test_spawn_machine.py::test_machine_choice_uses_the_remote_catalog_and_opens_the_agent",
+    "tests/test_spawn_draft.py::test_two_launches_can_be_pending_and_recover_their_own_drafts",
+    "tests/test_split_reattach.py::test_old_output_new_reset_then_closed_cannot_remove_a_different_incarnation[old-True]",
+    "tests/test_conversation_held_poll_hidden.py::test_becoming_hidden_ends_a_held_poll",
+    "tests/test_conversation_reference_receipt.py::test_quoted_send_matches_a_record_whose_reference_carries_the_turn_time[antigravity-cursor]",
+    "tests/test_conversation_reference_receipt.py::test_a_truncated_quote_reply_cannot_choose_between_two_pending_sends",
+    "tests/test_mail_delivery_path_browser.py::test_direct_mail_uses_the_drawn_path_instead_of_the_parent_links",
+    "tests/test_mail_delivery_path_browser.py::test_mail_follows_the_same_lineage_curve_in_both_surfaces[False]",
+    "tests/test_mail_delivery_path_browser.py::test_mail_follows_the_same_lineage_curve_in_both_surfaces[True]",
+    "tests/test_mail_delivery_path_browser.py::test_mail_without_a_drawn_path_still_shows_the_arrival[False]",
+    "tests/test_mail_delivery_path_browser.py::test_mail_without_a_drawn_path_still_shows_the_arrival[True]",
+    "tests/test_mail_delivery_path_browser.py::test_network_comet_tracks_a_clipped_and_offset_path_after_zoom",
 )
 
 
