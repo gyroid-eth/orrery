@@ -21,10 +21,11 @@ window.requestAnimationFrame = callback => {
   return 0;
 };
 const frame = now => queuedFrames.splice(0).forEach(callback => callback(now));
-const fire = (sender, recipient) => {
+const fire = (sender, recipient, beforeFlight) => {
   document.dispatchEvent(new CustomEvent('oc:mail', {detail: {messages: [
     {sender, recipient, ts: Date.now(), subject: 'Fixture delivery'},
   ]}}));
+  beforeFlight?.();
   queuedMail.splice(0).forEach(callback => callback());
   frame(10000);
 };
@@ -45,6 +46,33 @@ const centers = (svg, path, fraction) => {
   return Math.hypot(want.x - got.x, want.y - got.y);
 };
 """
+
+
+@pytest.mark.parametrize("remove_marker", [False, True])
+def test_mini_lineage_comet_tracks_the_parent_curve_without_mail_lines(mini_browser, remove_marker):
+    client, evaluate = mini_browser
+    client.call("Emulation.setEmulatedMedia", features=[
+        {"name": "prefers-reduced-motion", "value": "no-preference"}])
+    result = evaluate("""(() => {
+      HELPERS
+      OC.lineageParent.clear();
+      paintRoster([agent('Pilot'), agent('Helper', 'Pilot'), agent('Watcher', 'Pilot')]);
+      const svg = document.querySelector('#orrery');
+      const path = () => svg.querySelector('.lineage-edge[data-child="Helper"]');
+      fire('Pilot', 'Helper', () => {
+        if (REMOVE_MARKER) svg.removeAttribute('data-lineage');
+      });
+      frame(10425);
+      const quarter = centers(svg, path(), .0625);
+      frame(10850);
+      return {quarter, half: centers(svg, path(), .5),
+        mailLines: svg.querySelectorAll('.orrery-mail-edge-core').length,
+        expanded: OrreryRail.planetariumOpen()};
+    })()""".replace("HELPERS", FLIGHT_HELPERS).replace("REMOVE_MARKER", json.dumps(remove_marker)))
+    assert result["quarter"] == pytest.approx(0, abs=0.75)
+    assert result["half"] == pytest.approx(0, abs=0.75)
+    assert result["mailLines"] == 0
+    assert not result["expanded"]
 
 
 @pytest.mark.parametrize("reverse", [False, True])
@@ -139,14 +167,17 @@ def test_network_comet_tracks_a_clipped_and_offset_path_after_zoom(mini_browser)
       const offset = edge.getPointAtLength(0).x - root.cx.baseVal.value;
       edge.setAttribute('d', '');
       frame(10850);
+      const continued = svg.querySelectorAll('.orrery-comet-flight').length;
+      frame(11700);
       return {error, fragments, offset, zoomed: after > before,
-        received: Boolean(document.querySelector('[data-arrival-for="ZuluLeaf"]')),
+        continued, received: Boolean(document.querySelector('[data-arrival-for="ZuluLeaf"]')),
         flights: svg.querySelectorAll('.orrery-comet-flight').length};
     })()""".replace("HELPERS", FLIGHT_HELPERS))
     assert result["fragments"] == 2
     assert abs(result["offset"]) == pytest.approx(8, abs=0.01)
     assert result["zoomed"]
     assert result["error"] == pytest.approx(0, abs=0.75)
+    assert result["continued"] == 1
     assert result["received"]
     assert result["flights"] == 0
 
@@ -162,15 +193,20 @@ def test_mail_without_a_drawn_path_still_shows_the_arrival(mini_browser, reduced
       paintRoster([agent('Pilot'), agent('Helper', 'Pilot'), agent('Watcher', 'Pilot')]);
       const svg = document.querySelector('#orrery');
       fire(SENDER, 'Watcher');
+      const flight = () => svg.querySelector('.orrery-comet-flight');
+      frame(10425);
+      const first = flight()?.getAttribute('transform');
       frame(10850);
-      const visible = [...svg.querySelectorAll('.orrery-comet-flight')].some(
-        flight => !flight.hasAttribute('hidden') && parseFloat(flight.style.opacity) > 0);
+      const moved = Boolean(first && flight() && first !== flight().getAttribute('transform'));
+      const arrival = () => document.querySelector('[data-arrival-for="Watcher"]')?.textContent || null;
+      const earlySubject = arrival();
       frame(11700);
       return {
-        visible,
+        moved, earlySubject,
         wires: svg.querySelectorAll('.lineage-mail-layer path').length,
-        received: Boolean(document.querySelector('[data-arrival-for="Watcher"]')),
+        subject: arrival(),
       };
     })()""".replace("HELPERS", FLIGHT_HELPERS)
         .replace("SENDER", json.dumps("Pilot" if reduced else "Helper")))
-    assert result == {"visible": False, "wires": 0, "received": True}
+    assert result == {"moved": not reduced, "wires": 0, "subject": "Fixture delivery",
+                      "earlySubject": "Fixture delivery" if reduced else None}
