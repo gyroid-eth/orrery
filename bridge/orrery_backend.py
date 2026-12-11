@@ -2318,9 +2318,9 @@ class SessionBridgeManager:
                 write = bridge.interrupt if interrupt else bridge.submit_prompt if submit else bridge.send_input
                 args = () if interrupt else (data,)
                 diagnostics.clear()
-                options = {'diagnostics': diagnostics} if submit else {} if interrupt else {'acknowledge': True}
+                options = {'diagnostics': diagnostics, 'valid': current} if submit else {} if interrupt else {'acknowledge': True}
                 if mode is not None:
-                    options.update(mode=mode, valid=current)
+                    options['mode'] = mode
                 try:
                     if isinstance(target, FreshPaneBoundary):
                         proofs = bridge._fresh_peer_proofs.get(peer)
@@ -2340,7 +2340,8 @@ class SessionBridgeManager:
                 detail = candidate if isinstance(candidate, str) and re.fullmatch(r'[a-z][a-z-]{0,31}', candidate) else None
                 if mode != 'queue-status':
                     log_agent_action(message_type, session, status,
-                                     reason + ':' + detail if isinstance(reason, str) and detail else reason)
+                                     reason + ':' + detail if isinstance(reason, str) and detail else reason,
+                                     input_state=diagnostics.get('input_state') if status == 'refused' else None)
             ack_payload = dict(type='input-ack', id=ack, paneId=pane_id, status=status)
             # A refusal without its reason reads as silence in the cockpit; the
             # operator needs the same reason the log keeps.
@@ -4175,13 +4176,38 @@ async def proxy_peer_style(request: web.Request) -> web.Response:
         return web.json_response({"ok": False, "error": "dashboard offline"}, status=502)
 
 
-def log_agent_action(action, recipient, status, reason):
+def _input_state_for_log(value):
+    if not isinstance(value, dict):
+        return None
+    state = {}
+    draft = value.get('draft')
+    if isinstance(draft, str) and draft in ('unavailable', 'empty', 'nonempty'):
+        state['draft'] = draft
+    editor = value.get('editor')
+    if 'editor' in value and (editor is None or isinstance(editor, str)
+                              and editor in ('claude', 'codex', 'dsh', 'hermes', 'agy')):
+        state['editor'] = editor
+    for key in ('waiting', 'selected', 'redrawing', 'pane_in_mode'):
+        if type(value.get(key)) is bool:
+            state[key] = value[key]
+    if 'bracketed' in value and (value['bracketed'] is None or type(value['bracketed']) is bool):
+        state['bracketed'] = value['bracketed']
+    for key in ('cursor_row', 'cursor_column', 'screen_rows'):
+        if type(value.get(key)) is int and value[key] >= 0:
+            state[key] = value[key]
+    return state or None
+
+
+def log_agent_action(action, recipient, status, reason, *, input_state=None):
     name = recipient if isinstance(recipient, str) and re.fullmatch(r'[A-Za-z0-9_.-]{1,128}', recipient) else None
     record = {'operation': action, 'recipient': name, 'status': status,
               'confirmed': status == 'accepted',
               'reason': reason[:240] if isinstance(reason, str) else None}
     if action in ('submit-prompt', 'steer-prompt'):
         record['timestamp'] = datetime.now(timezone.utc).isoformat(timespec='milliseconds')
+    state = _input_state_for_log(input_state)
+    if state is not None:
+        record['input_state'] = state
     print('[orrery action] ' + json.dumps(record, ensure_ascii=True), file=sys.stderr, flush=True)
 
 

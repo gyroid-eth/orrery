@@ -619,6 +619,9 @@ async def test_cockpit_enters_only_the_verified_native_draft(monkeypatch, tmp_pa
     accepted = case.get('accepted', case['ready'])
     should_enter = case.get('enter', accepted)
     redraw = case.get('redraw')
+    if redraw:
+        # Synthetic pane PIDs have no real tty foreground job.
+        monkeypatch.setattr(submission, 'foreground_job', lambda view, editor: (view.process, 'fixture-birth'))
     stage = redraw or before
     next_stage = None
     metadata_reads = 0
@@ -653,7 +656,7 @@ async def test_cockpit_enters_only_the_verified_native_draft(monkeypatch, tmp_pa
             keys.append(key)
             events.append(key)
             stage = next(moves, None) or case.get('after', before)
-        composer_reply(bridge, args, rows)
+        composer_reply(bridge, args, rows, revision=bridge._approval_generation('%1'))
 
     monkeypatch.setattr(bridge, '_write_master', write)
     diagnostics = {}
@@ -910,6 +913,8 @@ async def test_receipt_is_bound_to_pane_session_and_bridge_incarnation(tmp_path,
     sent = []
 
     async def record(*args, **kwargs):
+        if 'valid' in kwargs:
+            assert kwargs.pop('valid')()
         sent.append((args, kwargs))
         return 'accepted'
 
@@ -950,11 +955,13 @@ async def test_refusal_reason_travels_with_the_receipt(tmp_path):
     async def reply(value):
         replies.append(value)
 
-    async def refuse(pane, text, *, diagnostics=None):
+    async def refuse(pane, text, *, diagnostics=None, valid=None):
+        assert valid()
         diagnostics['reason'] = 'input-not-found'
         return 'refused'
 
-    async def accept(pane, text, *, diagnostics=None):
+    async def accept(pane, text, *, diagnostics=None, valid=None):
+        assert valid()
         return 'accepted'
 
     manager = backend.SessionBridgeManager('tmux', history_dir=tmp_path)
