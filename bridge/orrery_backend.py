@@ -2978,8 +2978,6 @@ async def proxy_dashboard(request: web.Request) -> web.Response:
                         for agent in roster["agents"]:
                             if isinstance(agent, dict):
                                 agent.pop("context_rotation_evidence", None)
-                if action_progress or poll_generation is not None:
-                    body = json.dumps(roster).encode()
                 if (conditional and (poll_generation is None or current_rotation_poll())
                         and isinstance(roster.get("agents"), list) and roster.get("ok") is not False
                         and not (roster.get("error") or roster.get("degraded"))):
@@ -2995,6 +2993,8 @@ async def proxy_dashboard(request: web.Request) -> web.Response:
                     headers["ETag"] = f'W/"{value}"'
                     if any(tag.value in (value, "*") for tag in request.if_none_match or ()):
                         return web.Response(status=304, headers=headers)
+                if action_progress or poll_generation is not None:
+                    body = json.dumps(roster).encode()
         elif current_rotation_poll():
             rotation.invalidate()
         return web.Response(

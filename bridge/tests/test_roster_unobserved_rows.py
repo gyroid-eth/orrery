@@ -365,7 +365,7 @@ def test_roster_clock_expires_a_fold_and_updates_its_tooltip_after_a_304():
       const dot=makeNode(),fold=makeNode(),count=makeNode();
       dot.attrs.set('aria-label','Waiting');
       fold.querySelector=()=>count;
-      tiles.set('Parent',{matches:()=>false,querySelector:key=>key==='.agent-status'?dot:fold});
+      tiles.set('Parent',{statusDot:dot,matches:()=>false,querySelector:()=>fold});
       tiles.set('Child',{matches:()=>true,querySelector:()=>makeNode()});
       function setHidden(node,hidden){node.hidden=Boolean(hidden);}
       function setAttr(node,key,value){node.attrs.set(key,String(value));}

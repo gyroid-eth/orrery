@@ -10208,6 +10208,7 @@ function tileFor(a){
       </div>
       <span class="agent-status" role="img"></span>
       <span class="bulk-check" aria-hidden="true"></span>`;
+    el.statusDot=el.querySelector('.agent-status');
     el.onclick=event=>handleRosterTileClick(a.name,event);
     el.dataset.agent=a.name;
     el.querySelector('.pin-toggle').onclick=event=>handlePinToggle(a.name,event);
@@ -10243,7 +10244,7 @@ function paintTile(el,a){
   const stall=el.querySelector('.roster-stall');
   setHidden(stall,!(a.running&&a.act_state==='stalled'));
   setTitle(stall,a.stall_reason||'Stalled');
-  const dot=el.querySelector('.agent-status');
+  const dot=el.statusDot;
   dot.toggleAttribute('data-pending-action',Boolean(action||starting));
   setAttr(dot,'aria-label',status);
   paintRosterActivityTime(dot,a.last_active);
@@ -10728,7 +10729,7 @@ function tickRosterClock(now){
   for(const agent of liveRosterAgents){
     const tile=tiles.get(agent.name);
     if(tile&&!tile.matches('.folded-out,.filtered-out'))
-      paintRosterActivityTime(tile.querySelector('.agent-status'),agent.last_active,now);
+      paintRosterActivityTime(tile.statusDot,agent.last_active,now);
   }
   if(rosterRows.some(row=>row.folded&&row.activity===1&&!row.foldedWorking&&row.activityUntil<=now))
     reorderRoster(currentAgents);

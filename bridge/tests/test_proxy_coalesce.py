@@ -215,7 +215,7 @@ def test_permission_roster_does_not_join_the_short_background_poll(monkeypatch):
     assert dash.asked_for("/api/agents") == 2
 
 
-def test_live_roster_etag_uses_the_final_representation_after_a_current_read():
+def test_live_roster_etag_uses_the_final_representation_after_a_current_read(monkeypatch):
     from session_actions import ACTIONS_KEY
 
     dash = FakeDashboard(delay=0)
@@ -223,6 +223,14 @@ def test_live_roster_etag_uses_the_final_representation_after_a_current_read():
                            "last_active_rel": "59s 前"}],
                "project_key": "/fixture", "mail_reader_scope": "first-viewer"}
     progress = {}
+    encoded_rosters = []
+
+    def dumps(value, **kwargs):
+        if isinstance(value, dict) and "session_actions" in value:
+            encoded_rosters.append(value)
+        return json.dumps(value, **kwargs)
+
+    monkeypatch.setattr(ob, "json", SimpleNamespace(loads=json.loads, dumps=dumps))
 
     async def handle(request):
         assert "If-None-Match" not in request.headers
@@ -256,6 +264,7 @@ def test_live_roster_etag_uses_the_final_representation_after_a_current_read():
             assert response.headers["Cache-Control"] == "no-store"
             assert await response.read() == b""
         assert dash.asked_for("/api/agents") == 2
+        assert len(encoded_rosters) == 1  # Do not serialize a body for a 304.
 
         progress["Kid"] = "exiting"
         async with client.get(live, headers=conditional) as response:
