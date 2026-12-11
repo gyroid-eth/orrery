@@ -2983,9 +2983,13 @@ async def proxy_dashboard(request: web.Request) -> web.Response:
                 if (conditional and (poll_generation is None or current_rotation_poll())
                         and isinstance(roster.get("agents"), list) and roster.get("ok") is not False
                         and not (roster.get("error") or roster.get("degraded"))):
-                    # The UI ignores the acquisition timestamp. All other
-                    # fields reflect the current scope, observations and actions.
+                    # The cockpit calculates relative activity from its clock.
+                    # Keep the absolute timestamps and the rest of the roster.
                     display = {key: value for key, value in roster.items() if key != "ts"}
+                    display["agents"] = [
+                        {key: value for key, value in agent.items() if key != "last_active_rel"}
+                        if isinstance(agent, dict) else agent for agent in roster["agents"]
+                    ]
                     scoped = (BACKEND_BOOT_ID, url, poll_generation, display)
                     value = hashlib.sha256(json.dumps(scoped, sort_keys=True).encode()).hexdigest()
                     headers["ETag"] = f'W/"{value}"'

@@ -219,7 +219,8 @@ def test_live_roster_etag_uses_the_final_representation_after_a_current_read():
     from session_actions import ACTIONS_KEY
 
     dash = FakeDashboard(delay=0)
-    payload = {"agents": [{"name": "Kid", "running": True, "last_active_rel": "1m"}],
+    payload = {"agents": [{"name": "Kid", "running": True, "last_active": 120,
+                           "last_active_rel": "59s 前"}],
                "project_key": "/fixture", "mail_reader_scope": "first-viewer"}
     progress = {}
 
@@ -243,10 +244,12 @@ def test_live_roster_etag_uses_the_final_representation_after_a_current_read():
             assert response.status == 200
             first = await response.json()
             assert first["agents"][0]["annot"]["role"] == "reader"
+            assert first["agents"][0]["last_active_rel"] == "59s 前"
             assert first["session_actions"] == {}
             tag = response.headers["ETag"]
             assert tag.startswith('W/"')
         conditional = {**opt_in, "If-None-Match": tag}
+        payload["agents"][0]["last_active_rel"] = "1m 前"
         async with client.get(live, headers=conditional) as response:
             assert response.status == 304
             assert response.headers["ETag"] == tag
@@ -261,7 +264,7 @@ def test_live_roster_etag_uses_the_final_representation_after_a_current_read():
             conditional["If-None-Match"] = response.headers["ETag"]
 
         for change in (
-            lambda: payload["agents"][0].update(last_active_rel="2m"),
+            lambda: payload["agents"][0].update(last_active=121),
             lambda: payload.update(project_key="/second-project"),
             lambda: payload.update(mail_reader_scope="second-viewer"),
         ):

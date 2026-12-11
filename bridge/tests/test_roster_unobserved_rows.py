@@ -81,9 +81,14 @@ def _functions(html: str) -> str:
     return "\n".join(parts)
 
 
-def run(body: str) -> dict:
+def run(body: str, *, setup="", functions=()) -> dict:
     html = COCKPIT.read_text(encoding="utf-8")
-    script = "\n".join([STUBS, _functions(html), "(async()=>{const out={};", body,
+    extra = []
+    for name in functions:
+        match = re.search(r"^function " + name + r"\(.*?^}", html, re.M | re.S)
+        assert match, f"missing {name} in cockpit.html"
+        extra.append(match.group(0))
+    script = "\n".join([STUBS, setup, _functions(html), *extra, "(async()=>{const out={};", body,
                         "console.log(JSON.stringify(out));})().catch(e=>{console.error(e);process.exit(1);});"])
     done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, check=False, timeout=30)
     assert done.returncode == 0, done.stderr
@@ -134,6 +139,83 @@ def test_live_roster_304_preserves_the_ui_and_reapplies_data_on_a_local_change()
             for validator in (None, 'W/"fixture"', 'W/"fixture"', 'W/"fixture"', None)
         ],
         "boots": ["boot-a"] * 5,
+    }
+
+
+def test_roster_activity_label_uses_telemetry_time_units():
+    out = run("""
+      const ts=1700000000;
+      out.labels=[-1,0,59,60,3599,3600,86399,86400].map(seconds=>
+        rosterActivityLabel(ts,(ts+seconds)*1000));
+      out.missing=[undefined,null,0].map(value=>rosterActivityLabel(value,ts*1000));
+    """, functions=("relTime", "rosterActivityLabel"))
+    assert out["labels"] == [
+        "0s 前", "0s 前", "59s 前", "1m 前", "59m 前", "1h 前", "23h 前", "1d 前",
+    ]
+    assert out["missing"] == ["—", "—", "—"]
+
+
+def test_roster_clock_expires_a_fold_and_updates_its_tooltip_after_a_304():
+    out = run("""
+      const parent={name:'Parent',running:true,category:'agent',act_state:'idle',
+        last_active:activityStart/1000};
+      const child={...parent,name:'Child',parent_agent:'Parent'};
+      let requests=0;
+      fetch=async(_url,options)=>{
+        requests++;
+        const tag='W/"clock-test"';
+        const unchanged=options.headers['If-None-Match']===tag;
+        return {ok:!unchanged,status:unchanged?304:200,
+          headers:{get:key=>key==='ETag'?tag:null},
+          async text(){
+            if(unchanged)throw Error('304 has no body');
+            return JSON.stringify({agents:[parent,child]});
+          }};
+      };
+      let now=activityStart+59000;
+      Date.now=()=>now;
+      await pollAgents();
+      const snapshot=()=>[fold.attrs.get('data-activity')||null,fold.attrs.get('aria-label'),dot.title];
+      tickRosterClock(now);
+      out.before=snapshot();
+      await pollAgents();
+      now=activityStart+62000;
+      tickRosterClock(now);
+      out.after=snapshot();
+      out.requests=requests;
+      out.renders=renders;
+    """, setup=r"""
+      const activityStart=1700000000000;
+      const tiles=new Map(),foldedAgents=new Set(['Parent']);
+      let rosterRows=[],renders=0;
+      rosterGrouping='team';
+      const makeNode=()=>({attrs:new Map(),title:'',hidden:false,
+        getAttribute(key){return this.attrs.get(key);},
+        removeAttribute(key){this.attrs.delete(key);}});
+      const dot=makeNode(),fold=makeNode(),count=makeNode();
+      dot.attrs.set('aria-label','Waiting');
+      fold.querySelector=()=>count;
+      tiles.set('Parent',{matches:()=>false,querySelector:key=>key==='.agent-status'?dot:fold});
+      tiles.set('Child',{matches:()=>true,querySelector:()=>makeNode()});
+      function setHidden(node,hidden){node.hidden=Boolean(hidden);}
+      function setAttr(node,key,value){node.attrs.set(key,String(value));}
+      function setTitle(node,value){node.title=value;}
+      function setText(node,value){node.textContent=String(value);}
+      function activityOf(agent){return agent.last_active*1000;}
+      function rosterParent(agent){return agent.parent_agent||'';}
+      function agentNeedsYou(){return false;}
+      function reorderRoster(agents){
+        rosterRows=rosterOrder(agents,false,null);
+        paintRosterFold(tiles.get('Parent'),rosterRows.find(row=>row.name==='Parent'),false);
+      }
+      renderRoster=()=>{renders++;currentAgents=liveRosterAgents;reorderRoster(currentAgents);};
+    """, functions=("relTime", "rosterActivityLabel", "paintRosterActivityTime",
+                    "rosterOrder", "paintRosterFold", "tickRosterClock"))
+    assert out == {
+        "before": ["active", "Expand Parent, 1 hidden agent. Hidden agents active", "Waiting · 59s 前"],
+        "after": [None, "Expand Parent, 1 hidden agent", "Waiting · 1m 前"],
+        "requests": 2,
+        "renders": 1,
     }
 
 

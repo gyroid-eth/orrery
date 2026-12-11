@@ -7375,7 +7375,11 @@ OrreryDemo.ready.then(connect);
 function tick(){const d=new Date();
   document.getElementById('clock').textContent=
     [d.getHours(),d.getMinutes(),d.getSeconds()].map(x=>String(x).padStart(2,'0')).join(':');}
-if(!soloSession){tick();setInterval(tick,1000);}
+if(!soloSession){
+  tick();
+  // Expire roster indicators even when its HTTP response is unchanged.
+  setInterval(()=>{tick();if(!document.hidden)tickRosterClock(Date.now());},1000);
+}
 
 /* ── usage pill (account windows; /telemetry/usage) ── */
 const USAGE_BALANCE_LOW=5;
@@ -8184,8 +8188,17 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','
 /* Floor the argument as well as the clock: observed_active comes from
    time.time() and carries a fraction, which rendered as
    "11.976186990737915s ago" beside rows reading "3h ago". */
-function relTime(ts){if(!ts)return'';const d=Math.max(0,Math.floor(Date.now()/1000)-Math.floor(ts));
-  if(d<60)return d+'s';if(d<3600)return Math.floor(d/60)+'m';if(d<86400)return Math.floor(d/3600)+'h';return Math.floor(d/86400)+'d';}
+function relTime(ts,now=Date.now()){
+  if(!ts)return'';
+  const d=Math.max(0,Math.floor(now/1000)-Math.floor(ts));
+  if(d<60)return d+'s';
+  if(d<3600)return Math.floor(d/60)+'m';
+  if(d<86400)return Math.floor(d/3600)+'h';
+  return Math.floor(d/86400)+'d';
+}
+function rosterActivityLabel(ts,now){
+  return Number.isFinite(ts)&&ts>0?relTime(ts,now)+' 前':'—';
+}
 function svgEl(tag,attrs){const e=document.createElementNS("http://www.w3.org/2000/svg",tag);
   for(const k in attrs)e.setAttribute(k,attrs[k]);return e;}
 
@@ -10168,6 +10181,12 @@ function setHidden(node,hidden){hidden=!!hidden;if(node.hidden!==hidden)node.hid
 function setTitle(node,value){value=String(value);if(node.title!==value)node.title=value;}
 function setBox(node,name,value){value=String(value);if(node.style.getPropertyValue(name)!==value)node.style.setProperty(name,value);}
 
+function paintRosterActivityTime(dot,ts,now){
+  const status=dot.getAttribute('aria-label');
+  const age=rosterActivityLabel(ts,now);
+  setTitle(dot,age==='—'?status:status+' · '+age);
+}
+
 function tileFor(a){
   let el=tiles.get(a.name);
   if(!el){
@@ -10227,7 +10246,7 @@ function paintTile(el,a){
   const dot=el.querySelector('.agent-status');
   dot.toggleAttribute('data-pending-action',Boolean(action||starting));
   setAttr(dot,'aria-label',status);
-  setTitle(dot,status);
+  paintRosterActivityTime(dot,a.last_active);
   paintAgentPortrait(el.querySelector('.face'),a.name);
   const name=el.querySelector('.cname');
   setTitle(name,label);
@@ -10651,7 +10670,8 @@ function rosterOrder(agents,reveal,peerModel){
       children.get(parent).push(item);
     }
   }
-  const visited=new Set(),rows=[],recent=Date.now()-60000;
+  const activityWindow=60_000;
+  const visited=new Set(),rows=[],recent=Date.now()-activityWindow;
   const visit=(item,depth,isPinned,hidden=false)=>{
     const {key,name,element,remote,agent,working,needsInput}=item;
     if(visited.has(key))return null;
@@ -10659,19 +10679,23 @@ function rosterOrder(agents,reveal,peerModel){
     const folded=!reveal&&item.folded;
     const row={name,element,remote,depth,isPinned,hidden,index:rows.length};
     rows.push(row);
-    let activity=0,hasWorkingChild=false;
+    let activity=0,hasWorkingChild=false,activityUntil=0;
     for(const child of children.get(key)||[]){
       const branch=visit(child,depth+1,isPinned,hidden||folded);
       if(!branch)continue;
       activity=Math.max(activity,branch.activity);
       hasWorkingChild||=branch.working;
+      activityUntil=Math.max(activityUntil,branch.activityUntil);
     }
     row.end=rows.length;
     row.folded=folded&&row.end>row.index+1;
     row.activity=activity;
     row.foldedWorking=row.folded&&hasWorkingChild;
-    const ownActivity=agent.running&&(working||(remote?serverActivity(agent):activityOf(agent))>recent)?1:0;
-    return {activity:Math.max(activity,needsInput?2:ownActivity),working:working||hasWorkingChild};
+    row.activityUntil=activityUntil;
+    const at=agent.running?(remote?serverActivity(agent):activityOf(agent)):0;
+    const ownActivity=agent.running&&(working||at>recent)?1:0;
+    return {activity:Math.max(activity,needsInput?2:ownActivity),working:working||hasWorkingChild,
+      activityUntil:Math.max(activityUntil,ownActivity&&!working?at+activityWindow:0)};
   };
   for(const a of pinned)visit(a,0,true);
   for(const a of roots)visit(a,0,false);
@@ -10699,6 +10723,15 @@ function paintRosterFold(el,row,reveal){
     setTitle(button,label);
   }
   setText(button.querySelector('.roster-fold-count'),row.folded?count:'');
+}
+function tickRosterClock(now){
+  for(const agent of liveRosterAgents){
+    const tile=tiles.get(agent.name);
+    if(tile&&!tile.matches('.folded-out,.filtered-out'))
+      paintRosterActivityTime(tile.querySelector('.agent-status'),agent.last_active,now);
+  }
+  if(rosterRows.some(row=>row.folded&&row.activity===1&&!row.foldedWorking&&row.activityUntil<=now))
+    reorderRoster(currentAgents);
 }
 function reorderRoster(live,positions=null){
   const reveal=rosterSelectMode||needOnly||Boolean(normalizeSearchText(rosterFilter.value));
