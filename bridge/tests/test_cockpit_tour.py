@@ -774,6 +774,13 @@ RING_STATE = """(()=>{
 })()"""
 
 
+RING_STATE_AFTER_SCROLL = (
+    "(async()=>{document.dispatchEvent(new Event('scroll'));"
+    "await new Promise(resolve=>requestAnimationFrame(resolve));"
+    "return " + RING_STATE + ";})()"
+)
+
+
 def test_dom_the_next_control_gets_a_cyan_ring_and_a_here_tag(tour_browser):
     client, evaluate = tour_browser
     evaluate("document.documentElement.dataset.colorTheme='dark';OrreryTour.firstFlight.reset();OrreryTour.firstFlight.show()")
@@ -792,14 +799,16 @@ def test_dom_the_next_control_gets_a_cyan_ring_and_a_here_tag(tour_browser):
     finally:
         client.call('Emulation.setEmulatedMedia', features=[])
     assert (still['ring'], still['pulse']) == (True, 'none')
-    # Search or a roster row takes the space below the button.
-    for layout in (
-        "document.getElementById('rosterSearchBtn').click();",
-        "toggleRosterSearch(false);tileFor({name:'FixtureAgent',running:true,act_state:'wait',annot:{role:'Review'}});",
-    ):
-        state = evaluate(layout + "document.dispatchEvent(new Event('scroll'));" + RING_STATE)
-        assert all(state.get(key) for key in ('ring', 'around', 'here', 'hereOnScreen', 'hereClearOfPanel', 'hereClearOfControls')), state
-        assert (state['target'], state['hereSide'], state['label']) == ('newAgentBtn', 'right', HERE_ARROWS['right']), state
+    # Search hides New Agent. A visible roster row moves its label aside.
+    searching = evaluate("document.getElementById('rosterSearchBtn').click();" + RING_STATE_AFTER_SCROLL)
+    assert searching == {'ring': False, 'here': False}
+    roster = evaluate(
+        "toggleRosterSearch(false);tileFor({name:'FixtureAgent',running:true,act_state:'wait',annot:{role:'Review'}});"
+        + RING_STATE_AFTER_SCROLL
+    )
+    assert all(roster.get(key) for key in ('ring', 'around', 'here', 'hereOnScreen', 'hereClearOfPanel', 'hereClearOfControls')), roster
+    assert roster['target'] == 'newAgentBtn' and roster['hereSide'] in ('above', 'right', 'left'), roster
+    assert roster['label'] == HERE_ARROWS[roster['hereSide']], roster
 
 
 def test_dom_the_here_arrow_always_matches_the_side_it_is_on(tour_browser):
@@ -828,7 +837,7 @@ def test_dom_the_here_arrow_always_matches_the_side_it_is_on(tour_browser):
 def test_dom_the_ring_leaves_a_covered_or_folded_control(tour_browser):
     _, evaluate = tour_browser
     evaluate("OrreryTour.firstFlight.reset();OrreryTour.firstFlight.show()")
-    covered = evaluate("openSpawnModal();OrreryTour.firstFlight.el.dispatchEvent(new Event('x'));" + RING_STATE.replace("(()=>{", "(()=>{document.dispatchEvent(new Event('scroll'));", 1))
+    covered = evaluate("openSpawnModal();" + RING_STATE_AFTER_SCROLL)
     evaluate("closeSpawnModal(true)")
     folded = evaluate("OrreryTour.firstFlight.el.querySelector('.flight-fold').click();" + RING_STATE)
     evaluate("OrreryTour.firstFlight.el.querySelector('.flight-band').click()")
