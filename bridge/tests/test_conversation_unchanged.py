@@ -226,7 +226,7 @@ def test_b_skips_only_the_pre_read_check_and_publishes_after_the_recheck(tmp_pat
 def test_claude_receipt_refresh_keeps_the_same_cursor(tmp_path, monkeypatch, refresh):
     path = tmp_path / 'history.jsonl'
     path.write_bytes(line(claude('user', 'first prompt')))
-    current = row(path, 'claude-code')
+    current = dict(row(path, 'claude-code'), created=100)
     now = [1000.0]
     advance = False
     seen_receipts = []
