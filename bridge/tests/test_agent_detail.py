@@ -153,7 +153,7 @@ def test_api54_shows_the_browser_choices_in_order_and_marks_the_current_mode():
     }, api=54)
     assert markup.index('data-browser="off"') < markup.index('data-browser="temporary"') < markup.index('data-browser="personal"')
     assert 'data-browser="temporary" aria-pressed="true"' in markup
-    assert 'title="Browser use: Temporary Chrome"' in markup and '>Temp</button>' in markup
+    assert 'title="Browser use: Temporary"' in markup and '>Temporary</button>' in markup
     assert 'title="Browser use: My Browser (unavailable for this agent)" disabled' in markup
     assert 'role="switch"' not in markup
 
@@ -171,7 +171,7 @@ def test_wsl_browser_install_command_is_visible_when_temporary_mode_is_unavailab
                             }}},
         },
     }, api=58)
-    assert 'title="Browser use: Temporary Chrome (Temporary Chrome needs Chrome or Chromium installed inside WSL.)" disabled' in markup
+    assert 'title="Browser use: Temporary (Temporary Chrome needs Chrome or Chromium installed inside WSL.)" disabled' in markup
     assert '<small class="agent-detail-observed-reason">Temporary Chrome needs Chrome or Chromium installed inside WSL.' in markup
     assert '<code>sudo apt install ./google-chrome-stable_current_amd64.deb</code>' in markup
 

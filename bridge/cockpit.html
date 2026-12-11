@@ -9132,8 +9132,7 @@ rosterBulkReboot.addEventListener('click',runBulkReboot);
 
 const AGENT_DETAIL_HARNESSES=new Map([['claude','Claude Code'],['codex','Codex CLI'],['dsh','dsh'],['hermes','Hermes'],['antigravity','Antigravity']]);
 const AGENT_DETAIL_COMPUTER=new Map([['off','Off'],['view','View'],['control','Control']]);
-const AGENT_DETAIL_BROWSER=new Map([['off','Off'],['temporary','Temporary Chrome'],['personal','My Browser'],['ego','ego lite']]);
-const AGENT_DETAIL_BROWSER_SHORT=new Map([['temporary','Temp']]);
+const AGENT_DETAIL_BROWSER=new Map([['off','Off'],['temporary','Temporary'],['personal','My Browser'],['ego','ego lite']]);
 /* A refused permission change stays on the card until the next attempt. A
    working agent turns the restart down, and the toast alone disappears before
    the operator notices, so the card keeps the reason instead. */
@@ -9295,10 +9294,9 @@ function agentDetailPermissions(detail,mini=false){
     const blocked=unavailable?.[value];
     const disabled=(available&&!available.includes(value))||Boolean(blocked);
     const title=esc(`${label}: ${text}${disabled?` (${(typeof blocked==='string'?blocked:blocked?.reason)||'unavailable for this agent'})`:''}`);
-    const compact=field==='browser'?(AGENT_DETAIL_BROWSER_SHORT.get(value)||text):text;
     return `<button type="button" data-${field}="${value}" aria-pressed="${value===current}"
       aria-label="${title}" title="${title}" ${disabled?'disabled ':''}
-      ${value===current?'class="current"':''}>${compact}</button>`;
+      ${value===current?'class="current"':''}>${text}</button>`;
   }).join('')}</span>`;
   const browserTitle=esc(description('Browser use',browserValue,browser.observation));
   const browserModes=[...AGENT_DETAIL_BROWSER].filter(([mode])=>mode!=='ego'||mode===browser.mode||browser.options.includes(mode));
@@ -13609,7 +13607,7 @@ const spawnBrowserUse=document.getElementById('spawnBrowserUse');
 const spawnComputerMenu=document.getElementById('spawnComputerMenu');
 const spawnBrowserMenu=document.getElementById('spawnBrowserMenu');
 const spawnComputerLabels={off:'Off',view:'View',control:'Control'};
-const spawnBrowserLabels=Object.fromEntries(AGENT_DETAIL_BROWSER);
+const spawnBrowserLabels={...Object.fromEntries(AGENT_DETAIL_BROWSER),temporary:'Temporary Chrome'};
 function spawnTemporaryLabel(catalog,route){
   const name=route?.temporary_browser_name??catalog?.browser?.temporary_browser_name;
   return typeof name==='string'&&name.trim()?'Temporary '+name:spawnBrowserLabels.temporary;

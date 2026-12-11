@@ -349,7 +349,7 @@ def test_submit_cloud_defaults_and_optional_local_parameters_without_real_spawn(
     assert result['recent'][0] == json.dumps(['local-fixture','local-one'],separators=(',',':'))
 
 
-@pytest.mark.parametrize('temporary_name', [None, 'Brave', 'Edge'], ids=['chrome', 'brave', 'edge'])
+@pytest.mark.parametrize('temporary_name', [None, 'Brave', 'Edge', ''], ids=['chrome', 'brave', 'edge', 'empty'])
 def test_browser_icon_selects_modes_without_adding_a_layout_control(tour_browser, temporary_name):
     _, evaluate = tour_browser
     temporary_label = 'Temporary ' + (temporary_name or 'Chrome')
@@ -374,7 +374,7 @@ def test_browser_icon_selects_modes_without_adding_a_layout_control(tour_browser
       spawnBrowserChoices[1][1].click();
       return {initial,choices,opened,chosen,caption,limited,reason,agyChoices,
         agyPayload:spawnToolOptions(),hasText:spawnBrowserUse.textContent.trim()!==''};
-    })()'''.replace('BROWSER_CATALOG', json.dumps({'temporary_browser_name': temporary_name} if temporary_name else {})))
+    })()'''.replace('BROWSER_CATALOG', json.dumps({'temporary_browser_name': temporary_name} if temporary_name is not None else {})))
     assert result['opened'] and not result['hasText']
     assert result['choices'] == ['Off', temporary_label, 'My Browser']
     assert result['initial']['tools']['browser_mode'] == 'personal'

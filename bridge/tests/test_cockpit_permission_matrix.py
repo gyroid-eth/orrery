@@ -25,7 +25,7 @@ ROUTES = (
     ("opencode-go", "hermes", "hermes"),
     ("local-fixture", "opencode", "opencode"),
 )
-BROWSER = {"off": "Off", "temporary": "Temporary Chrome", "personal": "My Browser", "ego": "ego lite"}
+BROWSER = {"off": "Off", "temporary": "Temporary", "personal": "My Browser", "ego": "ego lite"}
 COMPUTER = {"off": "Off", "view": "View", "control": "Control"}
 CAPABILITIES = {
     "advertised": (list(BROWSER), list(COMPUTER)),
@@ -262,7 +262,7 @@ def test_cockpit_permission_matrix(tour_browser):
             assert result["local"] == {
                 "browser": {
                     "title": browser_title,
-                    "text": "Temp" if editable and browser_mode == "temporary" else browser_title,
+                    "text": browser_title,
                     "selected": [browser_mode] if editable and browser_mode else [],
                     "enabled": browsers if editable else [],
                 },
