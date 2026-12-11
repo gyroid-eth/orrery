@@ -16,6 +16,12 @@ def rows():
 
 def open_reader(cockpit):
     js, wait, client = prepare(cockpit, 'dark', 'split', rows())
+    # Polls at the end of this fixed transcript get the backend's unchanged reply.
+    js("""OrreryConversationSource.Source.prototype.read=async(_name, options)=>
+      options.after===foldPage.after
+        ? {mode:'cursor', events:[], before:null, after:foldPage.after,
+           has_older:false, has_newer:false, unchanged:true}
+        : foldPage""")
     client.call('Emulation.setDeviceMetricsOverride', width=660, height=1000, deviceScaleFactor=1, mobile=False)
     js("currentAgents[0].running=true;currentAgents[0].act_state='wait';currentAgents[0].work_disp=undefined;"
        "document.dispatchEvent(new Event('oc:agents'))")

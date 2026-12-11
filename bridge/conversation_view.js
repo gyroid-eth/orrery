@@ -2159,7 +2159,7 @@
       saveReading:()=>storeReading(events.size?readingPosition():pendingPosition||storedReading()),
       dispose(){cancelAnimationFrame(selectionFrame);stopPathLinks?.();ops.planners.delete(plan);cancelAnimationFrame(tableFrame);layoutObserver.disconnect();submissionObserver.disconnect();clearTimeout(layoutTimer);cancelAnimationFrame(layoutFrame);close({focus:false});preview?.dispose();motion?.dispose();clearSubmissions();stop();listeners.forEach(remove=>remove());panel.remove();notices.remove();noticeMenu.remove();expandButton.remove();screen.classList.remove('conversation-enabled','conversation-full');}});
   }
-  function mountWorkspace({getContext,getSlots,getOwner=name=>getContext(name)?.terminalPaneId,activate,defaultView=()=> 'terminal',...options}){
+  function mountWorkspace({getContext,getSlots,getOwner=name=>getContext(name)?.terminalPaneId,activate,defaultView=()=> 'terminal',initialOpen=()=>undefined,...options}){
     const screen=document.querySelector('.screen'),toggle=document.getElementById('conversationToggle');
     // Keep one reader per live pane. A split cell is only a display destination.
     // Detached readers retain bounded DOM/cursors; inactive readers do not poll.
@@ -2227,7 +2227,8 @@
           if(entry.initialViewPending){
             entry.initialViewPending=false;
             const mode=defaultView();
-            if((mode==='reader'||mode==='reader-full')&&READER_PROGRAMS.has(getContext(name)?.program)){
+            const openByDefault=(mode==='reader'||mode==='reader-full')&&READER_PROGRAMS.has(getContext(name)?.program);
+            if(initialOpen(name)??openByDefault){
               entry.view.open({automatic:true,full:mode==='reader-full'});
             }
           }
@@ -2245,7 +2246,11 @@
     });
     window.addEventListener('storage',event=>{if(event.key===KEY)sync();});window.addEventListener('resize',sync);
     sync();
-    return Object.freeze({open:()=>{sync();current()?.open();},close:()=>current()?.close(),refresh:()=>current()?.refresh()});
+    return Object.freeze({open:()=>{sync();current()?.open();},close:()=>current()?.close(),refresh:()=>current()?.refresh(),
+      openState:name=>{
+        const entry=views.get(name);
+        return entry?.owner===getOwner(name)?entry?.view.opened:undefined;
+      }});
   }
   root.OrreryConversation=Object.freeze({mount,mountWorkspace,KEY,yieldHolds,trackFetch,userRequest});
 })(window);

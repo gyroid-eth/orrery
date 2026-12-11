@@ -25,7 +25,6 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
-from tools.browser_startup import throwaway_chrome_argv  # noqa: E402
 
 BRIDGE = Path(__file__).resolve().parents[1]
 PEER_AGENTS = BRIDGE / "peer_agents.js"
@@ -62,6 +61,105 @@ def run_node(script: str):
     result = subprocess.run([NODE, "-e", full], text=True, capture_output=True, timeout=20)
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout)
+
+
+@pytest.mark.parametrize("supported", [False, True], ids=["legacy", "peer-colors"])
+def test_settings_gate_linked_machine_colors_on_telemetry_support(supported):
+    html = (BRIDGE / "cockpit.html").read_text(encoding="utf-8")
+    start = html.index("const PEER_MACHINE_SWATCHES=")
+    end = html.index("const TELEMETRY_NETPARAMS_STORAGE_KEY=", start)
+    fixture = r"""{
+    class Element {
+      children=[]; dataset={}; events={};
+      style={setProperty(){},removeProperty(){}};
+      setAttribute(){}
+      addEventListener(type, handler){this.events[type]=handler;}
+      append(...children){this.children.push(...children);}
+      appendChild(child){this.append(child);}
+      replaceChildren(...children){this.children=children;}
+      nodes(){return this.children.flatMap(child => [child,...child.nodes()]);}
+      contains(node){return this.nodes().includes(node);}
+      querySelector(selector){
+        return this.nodes().find(el => selector[0]==='#' ? el.id===selector.slice(1) : el.dataset.peerStyleStatus);
+      }
+    }
+    const host=new Element();
+    const document={getElementById:()=>host,createElement:()=>new Element(),dispatchEvent(){}};
+    const window={}, OrreryDemo={mask:name=>name};
+    class CustomEvent {}
+    const setHidden=(el, hidden)=>{el.hidden=hidden;};
+    let peerSnapshotConfigState='configured';
+    let localColor='#68b6d6', peerColor=null;
+    const posts=[];
+    const style=()=>({configured:true,style:{color:localColor},auto_style:{color:'#f2b65a'},
+      ...(supportsPeers ? {peer_colors:peerColor ? {FixturePeer:peerColor} : {}} : {})});
+    async function fetch(url, options){
+      if(url!=='/telemetry/peer-style')throw new Error(url);
+      if(options.method==='POST'){
+        const patch=JSON.parse(options.body);
+        posts.push(patch);
+        if(supportsPeers&&patch.peer)peerColor=patch.color;
+        else localColor=patch.color||'#f2b65a';
+      }
+      return {ok:true,json:async()=>style()};
+    }
+    async function pollPeerSnapshot(){
+      Object.assign(peerLatestSnapshot.machines[1], {color:peerColor||'#b48ef0',color_override:Boolean(peerColor)});
+      renderPeerMachinesSettings();
+    }
+    """
+    result = run_node(fixture + f"\nlet supportsPeers={json.dumps(supported)};\n" + html[start:end] + r"""
+    (async () => {
+      const row = () => host.nodes().find(el => el.dataset.peerRemoteMachine);
+      const controls = () => ['peerRemoteSwatch','peerRemoteColor','peerReset']
+        .map(key => row().nodes().filter(el => el.dataset[key]).length);
+      const choose = async (key, event) => {
+        const control = row().nodes().find(el => el.dataset[key]);
+        if (control) {
+          control.events[event]();
+          await new Promise(setImmediate);
+        }
+      };
+      peerLatestSnapshot={machines:[
+        {name:'Local fixture',isLocal:true,color:localColor},
+        {name:'Linked fixture',slug:'linked',peer_id:'FixturePeer',color:'#b48ef0'},
+      ]};
+      renderPeerMachinesSettings();
+      const beforeGet = controls();
+      await loadPeerStyle();
+      const afterGet = controls();
+      if (supportsPeers) {
+        await choose('peerRemoteSwatch','click');
+      } else {
+        await savePeerStyle({peer:'FixturePeer',color:'#63c98a'});
+      }
+      const afterSave = controls();
+      let afterDowngrade = null;
+      if (supportsPeers) {
+        const picker = row().nodes().find(el => el.dataset.peerRemoteColor);
+        picker.value='#e87f9a';
+        supportsPeers=false;
+        await choose('peerRemoteColor','change');
+        afterDowngrade=controls();
+        supportsPeers=true;
+        await loadPeerStyle(true);
+        await choose('peerReset','click');
+      }
+      console.log(JSON.stringify({beforeGet,afterGet,afterSave,afterDowngrade,
+        posts,localColor,localPicker:host.querySelector('#peerMachineColor')?.value}));
+    })().catch(error => {console.error(error); process.exitCode=1;});
+    }
+    """)
+    assert result == {
+        "beforeGet": [0, 0, 0],
+        "afterGet": [5, 1, 0] if supported else [0, 0, 0],
+        "afterSave": [5, 1, 1] if supported else [0, 0, 0],
+        "afterDowngrade": [0, 0, 0] if supported else None,
+        "posts": [{"peer": "FixturePeer", "color": "#f2b65a"},
+                  {"peer": "FixturePeer", "color": None}] if supported else [],
+        "localColor": "#68b6d6",
+        "localPicker": "#68b6d6",
+    }
 
 
 def test_public_remote_agents_grouped_by_machine_and_private_excluded():
@@ -265,11 +363,11 @@ def test_styles_include_soft_nebula_tones_collapsible_groups_and_remote_affordan
     chevron_css = css.split(".peer-machine-chevron{", 1)[1].split("}", 1)[0]
     assert "opacity:0;" in chevron_css and "margin-left:auto;" in chevron_css
     assert '.peer-machine-header:hover .peer-machine-chevron,.peer-machine-header:focus-visible .peer-machine-chevron,.peer-machine-header[aria-expanded="true"] .peer-machine-chevron{' in css
-    # Remote static ring uses ~0.55 machine color, selected stays amber, motion ring & glow use 1.0 machine color.
+    # Remote static ring uses ~0.55 machine color, selected switches to the neutral ink, motion ring & glow use 1.0 machine color.
     assert ".agent.peer-agent > .medal .ring{position:absolute;inset:-2px;border-radius:50%;border:1.5px solid color-mix(in srgb,var(--peer-ring-color" in css
     static_ring_css = css.split(".agent.peer-agent > .medal .ring{", 1)[1].split("}", 1)[0]
     assert "55%,transparent)" in static_ring_css
-    assert ".agent.peer-agent.sel > .medal .ring{border-color:var(--amber" in css
+    assert ".agent.peer-agent.sel > .medal .ring{border-color:var(--ink" in css
     motion_css = css.split(".agent.peer-agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{", 1)[1].split("}", 1)[0]
     static_glow_css = css.split(".agent.peer-agent:is(.working,[data-folded-working]) > .medal .ring{", 1)[1].split("}", 1)[0]
     assert "border-top-color:var(--peer-ring-color" in motion_css
@@ -409,7 +507,7 @@ var LOCAL_ROWS = [
   { name: 'Atlas', role: 'Orchestrator', model: 'claude-sonnet', ctx: 42, state: 'working' },
   { name: 'Beacon', role: 'Keyboard review', model: 'gpt-6-codex', ctx: 38, state: 'waiting' },
   { name: 'HorizonPlannerAlpha', role: 'Release coordination and verification lead', model: 'claude-sonnet-4-6', ctx: 62, state: 'working' },
-  { name: 'WorkerAlphaLong', role: 'Release coordination and verification lead', model: 'claude-sonnet-4-6', ctx: 48, state: 'working' },
+  { name: 'WorkerAlphaLongDisplay', role: 'Release coordination and verification lead', model: 'claude-sonnet-4-6', ctx: 48, state: 'working' },
 ];
 (function(){
   var scroll = document.getElementById('rosterScroll');
@@ -496,6 +594,8 @@ window.OC = {
         });
       }
       if (params.get('row_parity') === '1') {
+        // Match the row content without triggering the local-only collision badge,
+        // whose machine name can wrap independently of the shared row layout.
         OrreryPeerFixture.setLiveSnapshot({
           synthetic: false,
           machines: [
@@ -503,7 +603,7 @@ window.OC = {
             { id: 'inst-alpha', mail_instance_id: 'inst-alpha', name: 'AlphaNode', slug: 'alphanode', glyph: '\u25B2', tone_token: 'peer-a', isLocal: false, shareable: true, connection: { state: 'connected' } },
           ],
           agents: [
-            { mail_instance_id: 'inst-alpha', agent_id: '71', name: 'WorkerAlphaLong', isLocal: false, shareable: true, running: true, act_state: 'work', provider: 'anthropic', model: 'claude-sonnet-4-6', ctx_used: 48, annot: { role: 'Release coordination and verification lead' }, address_confirmation: { status: 'confirmed' } },
+            { mail_instance_id: 'inst-alpha', agent_id: '71', name: 'WorkerBravoLongDisplay', isLocal: false, shareable: true, running: true, act_state: 'work', provider: 'anthropic', model: 'claude-sonnet-4-6', ctx_used: 48, annot: { role: 'Release coordination and verification lead' }, address_confirmation: { status: 'confirmed' } },
             { mail_instance_id: 'inst-alpha', agent_id: '72', name: 'TuringRemote', isLocal: false, shareable: true, running: true, act_state: 'wait', provider: 'openai', model: 'gpt-6-codex', ctx_used: 71, annot: { role: 'Reviewer' }, address_confirmation: { status: 'confirmed' } },
           ],
         });
@@ -634,9 +734,9 @@ try {
   document.body.setAttribute('data-fold-store', localStorage.getItem('oc-peer-roster-folds') || '');
   document.body.setAttribute('data-fold-opened-tab', window.__foldOpenedTab ? 'true' : 'false');
   if (params.get('measure_parity') === '1') {
-    const localRow = document.querySelector('.agent[data-name="WorkerAlphaLong"]');
+    const localRow = document.querySelector('.agent[data-name="WorkerAlphaLongDisplay"]');
     const remoteRow = [...document.querySelectorAll('.agent.peer-agent')]
-      .find(row => (row.querySelector('.cname')?.textContent || '') === 'WorkerAlphaLong');
+      .find(row => (row.querySelector('.cname')?.textContent || '') === 'WorkerBravoLongDisplay');
     const geo = row => {
       const rect = element => {
         if (!element) return null;
@@ -849,7 +949,22 @@ def dump_dom(tmp_path: Path, query: str, profile_name: str | None = None) -> str
     profile = tmp_path / ("profile-" + slug)
     url = "file://" + str(harness) + query
     result = subprocess.run(
-        throwaway_chrome_argv(CHROME, profile, '--headless=new', "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--no-first-run", "--allow-file-access-from-files", "--no-default-browser-check", "--virtual-time-budget=1500", "--dump-dom", url),
+        [
+            CHROME,
+            "--headless=new",
+            "--use-mock-keychain",
+            "--password-store=basic",
+            "--no-sandbox",
+            "--disable-gpu",
+            "--disable-dev-shm-usage",
+            "--no-first-run",
+            "--allow-file-access-from-files",
+            "--no-default-browser-check",
+            f"--user-data-dir={profile}",
+            "--virtual-time-budget=1500",
+            "--dump-dom",
+            url,
+        ],
         text=True,
         capture_output=True,
         timeout=45,
@@ -1386,11 +1501,11 @@ def test_option_c_header_and_ring_colors_in_browser(tmp_path):
     # host-a uses custom color #45b7d1 -> rgb(69, 183, 209)
     assert oh["color"] == "rgb(69, 183, 209)"
 
-    # Static ring: local stays --hair, remote (both in group and pinned) uses ~0.55 machine color, selected stays amber.
+    # Static ring: local stays --hair, remote (both in group and pinned) uses ~0.55 machine color, selected uses neutral ink.
     assert metrics["localRingBorder"] == "rgba(127, 127, 127, 0.4)"
     assert metrics["remoteRingBorder"] == "color(srgb 0.270588 0.717647 0.819608 / 0.55)"
     assert metrics["pinnedRingBorder"] == "color(srgb 0.270588 0.717647 0.819608 / 0.55)"
-    assert metrics["selRingBorder"] == "rgb(242, 182, 90)"
+    assert metrics["selRingBorder"] == "rgb(238, 238, 238)"
 
     # Working motion ring: remote uses 1.0 machine color + machine-colored glow; local stays amber.
     wm = metrics["workingMotion"]
@@ -1508,7 +1623,7 @@ def test_remote_agent_pinning_top_section_badge_dedup_and_no_collision(tmp_path)
 def test_cockpit_wiring_unifies_remote_rings_and_preserves_local_amber_and_pin_boundary():
     cockpit_html = (BRIDGE / "cockpit.html").read_text(encoding="utf-8")
     assert ".agent.peer-agent > .medal .ring{border-color:color-mix(in srgb,var(--peer-ring-color,var(--cloud-ink,#68b6d6)) 55%,transparent)}" in cockpit_html
-    assert ".agent.peer-agent.sel > .medal .ring{border-color:var(--amber)}" in cockpit_html
+    assert ".agent.peer-agent.sel > .medal .ring{border-color:var(--ink)}" in cockpit_html
     assert ".agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{" in cockpit_html
     assert "border-top-color:var(--amber);border-right-color:var(--amber);" in cockpit_html
     assert ".agent.peer-agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{" in cockpit_html
@@ -1549,8 +1664,8 @@ def test_remote_rows_share_local_row_geometry_and_hide_actions_at_rest(tmp_path)
 
     # The long name fits on one line at the normal rail width, and the role is
     # a single ellipsised line instead of wrapping into the runtime row.
-    for row in (local, remote):
-        assert row["name"]["text"] == "WorkerAlphaLong"
+    for row, expected_name in ((local, "WorkerAlphaLongDisplay"), (remote, "WorkerBravoLongDisplay")):
+        assert row["name"]["text"] == expected_name
         assert row["name"]["scrollWidth"] <= row["name"]["clientWidth"] + 1
         assert row["role"]["text"] == "Release coordination and verification lead"
         assert row["role"]["whiteSpace"] == "nowrap"
@@ -1568,6 +1683,7 @@ def test_remote_rows_share_local_row_geometry_and_hide_actions_at_rest(tmp_path)
     # on one line and the shared row boxes identical.
     narrow_local, narrow_remote = metrics["narrow"]["local"], metrics["narrow"]["remote"]
     for row in (narrow_local, narrow_remote):
+        assert row["name"]["scrollWidth"] > row["name"]["clientWidth"]
         assert row["role"]["whiteSpace"] == "nowrap"
         assert row["role"]["height"] <= 20
     assert abs(narrow_local["row"]["height"] - narrow_remote["row"]["height"]) <= 3
@@ -1889,7 +2005,17 @@ document.body.setAttribute('data-emoji-colors', JSON.stringify({{ dark, light }}
     probe_file.write_text(probe_html, encoding="utf-8")
     user_data = tmp_path / "chrome-emoji-surfaces"
     res = subprocess.run(
-        throwaway_chrome_argv(CHROME, user_data, '--headless=new', "--no-sandbox", "--disable-gpu", "--dump-dom", probe_file.as_uri()),
+        [
+            CHROME,
+            "--headless=new",
+            "--use-mock-keychain",
+            "--password-store=basic",
+            "--no-sandbox",
+            "--disable-gpu",
+            "--dump-dom",
+            f"--user-data-dir={user_data}",
+            probe_file.as_uri(),
+        ],
         text=True,
         capture_output=True,
         timeout=25,

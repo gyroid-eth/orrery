@@ -161,30 +161,20 @@ def test_mini_comets_show_arrival_ripples_and_subjects_for_each_recipient(cockpi
     assert js("""(()=>{
       const graph=document.getElementById('orrery');
       const graphSpace=graph.getScreenCTM().inverse();
-      const center=name=>{
-        const hit=graph.querySelector('[data-agent='+name+'] .orrery-hit');
-        return new DOMPoint(hit.cx.baseVal.value,hit.cy.baseVal.value)
-          .matrixTransform(hit.getScreenCTM()).matrixTransform(graphSpace);
-      };
       advanceFlights(10000);
       advanceFlights(10850);
       const flights=cometFlights();
-      const sender=center('Sender');
-      // Project the agent midpoint onto the visible line's lane. Its SVG
-      // length omits portrait gaps, which do not shorten the flight.
+      // Half the flight has covered half the visible path, excluding portrait gaps.
       const matches=[...graph.querySelectorAll('.orrery-comm-edge')].map(edge=>{
         const {a,b}=edge.dataset;
         if(a!=='Sender'&&b!=='Sender')return -1;
-        const recipient=center(a==='Sender'?b:a);
-        const first=edge.getPointAtLength(0), last=edge.getPointAtLength(edge.getTotalLength());
-        const dx=last.x-first.x, dy=last.y-first.y, spanSquared=dx*dx+dy*dy;
-        if(!spanSquared)return -1;
-        const x=(sender.x+recipient.x)/2-first.x, y=(sender.y+recipient.y)/2-first.y;
-        const along=(x*dx+y*dy)/spanSquared;
-        const expectedX=first.x+along*dx, expectedY=first.y+along*dy;
+        const length=edge.getTotalLength();
+        if(!length)return -1;
+        const point=edge.getPointAtLength(length/2);
+        const expected=point.matrixTransform(edge.getScreenCTM()).matrixTransform(graphSpace);
         return flights.findIndex(flight=>{
-          const at=flight.transform.baseVal.getItem(0).matrix;
-          return flight.querySelector('linearGradient')&&Math.hypot(at.e-expectedX,at.f-expectedY)<1;
+          const at=new DOMPoint().matrixTransform(flight.getScreenCTM()).matrixTransform(graphSpace);
+          return flight.querySelector('linearGradient')&&Math.hypot(at.x-expected.x,at.y-expected.y)<1;
         });
       });
       return matches.length===2&&!matches.includes(-1)&&new Set(matches).size===2;
@@ -298,14 +288,19 @@ def test_old_mail_preferences_migrate_once_across_reloads(cockpit):
     address = js('location.href')
     js("""localStorage.removeItem('oc-mail-layout-v1');
       localStorage.setItem('oc-mail-view','recipient');localStorage.setItem('oc-mini-mail-graph','0');""")
+    js('window.beforeMailReload=true')
     client.call('Page.navigate', url=address)
-    wait("OrreryMail.state().timeline===false")
+    wait("!window.beforeMailReload&&document.readyState==='complete'&&Boolean(window.OrreryMail&&window.OrreryRail)")
+    assert js("OrreryMail.state().timeline===true")
     assert js("localStorage.getItem('oc-mail-layout-v1')") == '1'
     assert not js("document.getElementById('orrery').hasAttribute('hidden')")
     js("OrreryMail.toggleOrder()")
     js('OrreryPrefs.flush()')
+    js('window.beforeMailReload=true')
     client.call('Page.navigate', url=address)
-    wait("OrreryMail.state().timeline===true")
+    wait("!window.beforeMailReload&&document.readyState==='complete'&&Boolean(window.OrreryMail&&window.OrreryRail)")
+    assert js("OrreryMail.state().timeline===false")
+    assert js("localStorage.getItem('oc-mail-layout-v1')") == '1'
 
 
 @pytest.mark.parametrize('cockpit',['disabled'],indirect=True)

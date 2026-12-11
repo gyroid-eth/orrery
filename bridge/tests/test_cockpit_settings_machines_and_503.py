@@ -159,6 +159,18 @@ def test_peer_style_proxy_bounds_origin_and_errors(monkeypatch):
                     assert data["style"]["color"] == "#68b6d6"
                     assert recorded[-1]["origin"] == dash_url
 
+                # A linked machine's override travels with the peer label.
+                async with client.post(
+                    "/telemetry/peer-style",
+                    json={"peer": "WSL", "color": "#63c98a"},
+                ) as resp:
+                    assert resp.status == 200
+                    assert json.loads(recorded[-1]["body"]) == {
+                        "peer": "WSL",
+                        "color": "#63c98a",
+                    }
+                    assert recorded[-1]["origin"] == dash_url
+
                 # >4 KiB JSON rejected with 413 without reaching upstream
                 before = len(recorded)
                 oversized = json.dumps({"color": "#68b6d6", "pad": "x" * 5000}).encode("utf-8")
@@ -363,6 +375,7 @@ def test_cockpit_settings_machines_hover_card_and_auto_enable_peers(tmp_path, mo
     from aiohttp import web
 
     style_state = {"emoji": None, "color": None}
+    peer_colors: dict[str, str] = {}
     snapshot_state = {"configured": True}
     style_posts: list[dict] = []
 
@@ -388,12 +401,13 @@ def test_cockpit_settings_machines_hover_card_and_auto_enable_peers(tmp_path, mo
                 {
                     "id": "inst-b",
                     "mail_instance_id": "inst-b",
-                    "name": "RemoteBox",
-                    "slug": "remote-box",
-                    "peer_label": "remote-box",
+                    "name": "WSL",
+                    "slug": "wsl",
+                    "peer_id": "WSL",
                     "glyph": "\u25B2",
                     "emoji": "🚀",
-                    "color": "#b48ef0",
+                    "color": peer_colors.get("WSL", "#b48ef0"),
+                    "color_override": "WSL" in peer_colors,
                     "tone_token": "peer-a",
                     "isLocal": False,
                     "shareable": True,
@@ -456,6 +470,14 @@ def test_cockpit_settings_machines_hover_card_and_auto_enable_peers(tmp_path, mo
             if request.method == "POST":
                 payload = await request.json()
                 style_posts.append(payload)
+                if "peer" in payload:
+                    if payload.get("color"):
+                        peer_colors[str(payload["peer"])] = payload["color"]
+                    else:
+                        peer_colors.pop(str(payload["peer"]), None)
+                    return web.json_response(
+                        {"ok": True, "peer": payload["peer"], "color": payload.get("color")}
+                    )
                 if "emoji" in payload:
                     style_state["emoji"] = payload["emoji"]
                 if "color" in payload:
@@ -485,6 +507,7 @@ def test_cockpit_settings_machines_hover_card_and_auto_enable_peers(tmp_path, mo
                         else None
                     ),
                     "auto_style": {"glyph": "\u25C6", "color": "#f2b65a"} if snapshot_state["configured"] else None,
+                    "peer_colors": dict(peer_colors),
                 }
             )
 
@@ -646,7 +669,7 @@ def test_cockpit_settings_machines_hover_card_and_auto_enable_peers(tmp_path, mo
               document.querySelector('.settings-rail-item[data-block="orrery"]').click();
               const host = document.getElementById('peerMachinesSettings');
               await waitFor('machine settings', () => !host.hidden && peerStyleLoaded);
-              const swatches = [...host.querySelectorAll('[data-peer-swatch]')].map(b => b.dataset.peerSwatch);
+              const swatches = [...host.querySelectorAll('.peer-machines-swatches [data-peer-swatch]')].map(b => b.dataset.peerSwatch);
               const remoteRow = host.querySelector('.peer-machine-remote-row');
               const localBadge = () => document.querySelector('.agent[data-name="Alpha"] .peer-local-badge');
 
@@ -679,8 +702,8 @@ def test_cockpit_settings_machines_hover_card_and_auto_enable_peers(tmp_path, mo
         )
         assert machines_res["hostHidden"] is False, machines_res
         assert machines_res["swatches"] == ["#f2b65a", "#68b6d6", "#b48ef0", "#63c98a", "#e87f9a"]
-        assert machines_res["remoteTitle"] == "Change in that machine's Settings"
-        assert machines_res["remoteName"] == "RemoteBox"
+        assert machines_res["remoteTitle"] == "WSL color on this machine"
+        assert machines_res["remoteName"] == "WSL"
         assert machines_res["remoteGlyph"] == "🚀"
         assert "🧭" in machines_res["localBadgeText"]
         assert machines_res["localBadgeColor"] == "#68b6d6"
@@ -690,6 +713,71 @@ def test_cockpit_settings_machines_hover_card_and_auto_enable_peers(tmp_path, mo
         assert {"color": "#68b6d6"} in style_posts
         assert {"emoji": "🧭"} in style_posts
         assert {"emoji": None, "color": None} in style_posts
+
+        # 3b. Linked-machine rows edit this machine's override: same swatches
+        # and color input, reset only while color_override is true. The peer
+        # label comes from peer_id, so "WSL" must not become its slug "wsl".
+        remote_res = cdp.eval(
+            """(async () => {
+              const waitFor = async (label, ready) => {
+                const deadline = performance.now() + 4000;
+                while (!ready()) {
+                  if (performance.now() >= deadline) throw new Error('Timed out waiting for ' + label);
+                  await new Promise(requestAnimationFrame);
+                }
+              };
+              const host = document.getElementById('peerMachinesSettings');
+              const row = () => host.querySelector('.peer-machine-remote-row');
+              const rowColor = () => row()?.style.getPropertyValue('--cloud-ink') || '';
+              const remoteSwatches = [...row().querySelectorAll('.peer-machine-remote-swatches [data-peer-swatch]')]
+                .map(b => b.dataset.peerSwatch);
+              const hasPicker = Boolean(row().querySelector('input[type="color"]'));
+              const initialColor = rowColor();
+              const resetBefore = row().querySelector('[data-peer-reset]');
+
+              row().querySelector('[data-peer-swatch="#63c98a"]').click();
+              await waitFor('remote swatch save', () => !peerStyleBusy && rowColor() === '#63c98a');
+              const resetAfter = row().querySelector('[data-peer-reset]');
+              const swatchPressed = row().querySelector('[data-peer-swatch="#63c98a"]').getAttribute('aria-pressed');
+
+              const picker = row().querySelector('input[type="color"]');
+              picker.value = '#e87f9a';
+              picker.dispatchEvent(new Event('change', { bubbles: true }));
+              await waitFor('remote custom color', () => !peerStyleBusy && rowColor() === '#e87f9a');
+
+              row().querySelector('[data-peer-reset]').click();
+              await waitFor('remote reset', () => !peerStyleBusy && rowColor() === '#b48ef0'
+                && !row().querySelector('[data-peer-reset]'));
+
+              return {
+                remoteSwatches,
+                hasPicker,
+                initialColor,
+                resetBefore: Boolean(resetBefore),
+                resetAfter: Boolean(resetAfter),
+                resetTitle: resetAfter?.getAttribute('title'),
+                resetAria: resetAfter?.getAttribute('aria-label'),
+                swatchPressed,
+                finalColor: rowColor(),
+                resetAfterReset: Boolean(row().querySelector('[data-peer-reset]')),
+                help: [...host.querySelectorAll('.settings-help')].map(e => e.textContent).join(' '),
+              };
+            })()"""
+        )
+        assert remote_res["remoteSwatches"] == ["#f2b65a", "#68b6d6", "#b48ef0", "#63c98a", "#e87f9a"], remote_res
+        assert remote_res["hasPicker"] is True, remote_res
+        assert remote_res["initialColor"] == "#b48ef0", remote_res
+        assert remote_res["resetBefore"] is False, remote_res
+        assert remote_res["resetAfter"] is True, remote_res
+        assert remote_res["resetTitle"] == "Reset WSL color to automatic", remote_res
+        assert remote_res["resetAria"] == "Reset WSL color to automatic", remote_res
+        assert remote_res["swatchPressed"] == "true", remote_res
+        assert remote_res["finalColor"] == "#b48ef0", remote_res
+        assert remote_res["resetAfterReset"] is False, remote_res
+        assert "Linked machines' colors apply only on this machine." in remote_res["help"], remote_res
+        assert {"peer": "WSL", "color": "#63c98a"} in style_posts
+        assert {"peer": "WSL", "color": "#e87f9a"} in style_posts
+        assert {"peer": "WSL", "color": None} in style_posts
 
         # 4. Configured=false keeps zero remote machines
         snapshot_state["configured"] = False

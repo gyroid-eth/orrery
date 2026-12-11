@@ -4886,6 +4886,7 @@ function renderLineage(surface,roster,includeMail=false){
   });
   const dims={...PLANET,width:plan.width,height:plan.height,nodeScale:1.3,showRoles:miniAppearance.showRoles};
   prepareMotion(surface,{width:plan.width,height:plan.height,positions,parentOf:parents},true,dims);
+  surface.parentOf=parents;
   // A Mail event names a local agent; its seat is found by name and machine.
   surface.states.forEach((state,key)=>{state.machine=machines.get(byKey.get(key).machine);});
   target.setAttribute('viewBox',`0 0 ${plan.width} ${plan.height}`);
@@ -4912,7 +4913,10 @@ function renderLineage(surface,roster,includeMail=false){
     const from=positions.get(edge.a),to=positions.get(edge.b);
     if(!from||!to)continue;
     const line=drawPeerMailEdge(mailLayer,edge,from,to,positions,dims,true);
-    const d=OrreryLineage.mailPath(from,to);
+    let d;
+    if(parents.get(edge.b)===edge.a)d=OrreryLineage.linkPath(from,to);
+    else if(parents.get(edge.a)===edge.b)d=OrreryLineage.linkPath(to,from);
+    else d=OrreryLineage.mailPath(from,to);
     line.querySelectorAll('path').forEach(path=>path.setAttribute('d',d));
     line.querySelector('.orrery-mail-edge-core').style.stroke='var(--amber)';
   }
@@ -5839,10 +5843,24 @@ function playNewPeerDeliveries(messages,fixture,telemetryNodeNames=null){
     }
   }
 }
+function drawnMailDeliveryPath(surface,fromName,toName){
+  const {target,parentOf}=surface;
+  const child=parentOf?.get(fromName)===toName?fromName:parentOf?.get(toName)===fromName?toName:null;
+  if(child!==null){
+    const path=target.querySelector(`.lineage-edge[data-child-key="${CSS.escape(child)}"]`);
+    if(path)return {path,reverse:child===fromName};
+  }
+  const from=CSS.escape(fromName),to=CSS.escape(toName);
+  const path=target.querySelector(`.orrery-mail-edge-core:is([data-a="${from}"][data-b="${to}"],`
+    +`[data-a="${to}"][data-b="${from}"],[data-parent="${from}"][data-child="${to}"],`
+    +`[data-parent="${to}"][data-child="${from}"])`);
+  return path&&{path,reverse:(path.dataset.a??path.dataset.parent)!==fromName};
+}
 function showMailDelivery(surface,fromName,toName,message){
   const {target,positions,ripples,arrivals}=surface;
   const large=surface!==miniMotion;
-  const node=name=>surface===miniMotion&&telemetrySim.mounted
+  const telemetry=()=>surface===miniMotion&&telemetrySim.mounted;
+  const node=name=>telemetry()
     ?telemetrySim.gmap.get(name):positions.get(name);
   const visible=()=>!target.hasAttribute('hidden')&&!document.hidden&&
     (!large||planetarium.classList.contains('on'));
@@ -5851,11 +5869,18 @@ function showMailDelivery(surface,fromName,toName,message){
     arrivals.show(toName,message.subject);
     return;
   }
+  let route;
   // The layout coordinates can have very different viewBox scales.
   const scale=()=>MINI_MIN_FIT_SCALE/(target.getScreenCTM()?.a||1);
   return mailEffects.animateComet({
     target,fromName,toName,message,scale,node,pauseWithMini:!large,
     path:(from,to)=>{
+      if(!telemetry()){
+        // Keep the lookup result, including a miss, unless the selected edge was replaced.
+        if(route===undefined||route&&!route.path.isConnected)route=drawnMailDeliveryPath(surface,fromName,toName);
+        const length=route?.path.getTotalLength()||0;
+        if(length>0)return {point:t=>route.path.getPointAtLength(length*(route.reverse?1-t:t))};
+      }
       const offset=surface.edgeOffsets?.get(pairKey(fromName,toName));
       return commPathBetween(from,to,positions,MINI,offset);
     },

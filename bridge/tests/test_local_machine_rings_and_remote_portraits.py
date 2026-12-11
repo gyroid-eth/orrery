@@ -10,7 +10,6 @@ import urllib.parse
 from pathlib import Path
 
 import pytest
-from tools.browser_startup import throwaway_chrome_argv  # noqa: E402
 
 BRIDGE = Path(__file__).resolve().parents[1]
 COCKPIT_HTML = BRIDGE / "cockpit.html"
@@ -1092,7 +1091,17 @@ document.body.setAttribute('data-css-out', JSON.stringify(out));
     probe_file = tmp_path / "local_machine_probe.html"
     probe_file.write_text(probe_html, encoding="utf-8")
     res = subprocess.run(
-        throwaway_chrome_argv(CHROME, tmp_path / 'chrome-local-probe', '--headless=new', "--no-sandbox", "--disable-gpu", "--dump-dom", probe_file.as_uri()),
+        [
+            CHROME,
+            "--headless=new",
+            "--use-mock-keychain",
+            "--password-store=basic",
+            "--no-sandbox",
+            "--disable-gpu",
+            "--dump-dom",
+            f"--user-data-dir={tmp_path / 'chrome-local-probe'}",
+            probe_file.as_uri(),
+        ],
         text=True,
         capture_output=True,
         timeout=25,

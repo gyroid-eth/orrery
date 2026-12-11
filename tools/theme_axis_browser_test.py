@@ -53,6 +53,39 @@ class _QuietHandler(SimpleHTTPRequestHandler):
         super().do_GET()
 
 
+def _connect_before(host: str, port: int, deadline: float) -> socket.socket:
+    """Share one monotonic deadline across every resolved address."""
+    last_error = None
+    for family, kind, proto, _, address in socket.getaddrinfo(
+        host, port, 0, socket.SOCK_STREAM
+    ):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("CDP websocket connect deadline exceeded") from last_error
+        candidate = None
+        try:
+            candidate = socket.socket(family, kind, proto)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("CDP websocket connect deadline exceeded")
+            candidate.settimeout(remaining)
+            candidate.connect(address)
+            if time.monotonic() >= deadline:
+                raise TimeoutError("CDP websocket connect deadline exceeded")
+            return candidate
+        except OSError as exc:
+            last_error = exc
+            if candidate is not None:
+                candidate.close()
+        except BaseException:
+            if candidate is not None:
+                candidate.close()
+            raise
+    if last_error is not None:
+        raise last_error
+    raise OSError("CDP websocket address resolution returned no candidates")
+
+
 class _WebSocket:
     def __init__(self, url: str, *, timeout: float = 60.0) -> None:
         _, rest = url.split("://", 1)
@@ -60,8 +93,9 @@ class _WebSocket:
         host, port = hostport.split(":")
         self.timeout = timeout
         deadline = time.monotonic() + timeout
-        self.socket = socket.create_connection((host, int(port)), timeout=timeout)
+        self.socket = None
         try:
+            self.socket = _connect_before(host, int(port), deadline)
             key = base64.b64encode(os.urandom(16)).decode()
             self._set_deadline(deadline)
             self.socket.sendall(
@@ -78,10 +112,12 @@ class _WebSocket:
             self.buffer = response.split(b"\r\n\r\n", 1)[1]
             self.request_id = 0
         except TimeoutError as exc:
-            self.socket.close()
+            if self.socket is not None:
+                self.socket.close()
             raise TimeoutError("CDP websocket handshake timed out") from exc
         except BaseException:
-            self.socket.close()
+            if self.socket is not None:
+                self.socket.close()
             raise
 
     def _set_deadline(self, deadline: float) -> None:

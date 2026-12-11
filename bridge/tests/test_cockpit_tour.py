@@ -193,6 +193,62 @@ def test_here_tag_skips_a_side_that_would_cover_something():
         None]
 
 
+def test_here_tag_repositions_without_rewriting_an_unchanged_label():
+    source = (BRIDGE / 'cockpit_tour.js').read_text(encoding='utf-8')
+    placement = source[source.index('  function showLayer(el){'):source.index('  // The control can move')]
+    result = node(f"const {{placeHereTag}}=require({json.dumps(str(BRIDGE / 'cockpit_tour.js'))});" + r"""
+const KEEP_CLEAR='button';
+const root={innerWidth:240,innerHeight:160},state={};
+const writes=[];
+function watch(values){
+  return new Proxy(values,{set(target,key,value){writes.push(key);target[key]=value;return true;}});
+}
+let text='',hidden=true,left=80,belowBlocked=false,targetCovered=false;
+const here={
+  style:watch({visibility:''}),dataset:watch({}),open:false,
+  get textContent(){return text;},set textContent(value){writes.push('text');text=value;},
+  get hidden(){return hidden;},set hidden(value){writes.push('hidden');hidden=value;},
+  get offsetWidth(){return text.startsWith('▲')?60:64;},offsetHeight:20,
+  matches(){return this.open;},showPopover(){writes.push('show');this.open=true;},
+  hidePopover(){writes.push('hide');this.open=false;}
+};
+const ring={style:{},dataset:{}},el={hidden:true},destroyed=false;
+const highlight={isConnected:true,contains(){return false;},closest(){return null;},
+  getBoundingClientRect(){return {left,right:left+30,top:60,bottom:80,width:30,height:20};}};
+const cover={closest(selector){return selector===KEEP_CLEAR?this:null;}};
+const doc={elementFromPoint(x,y){
+  if(x===left+15&&y===70)return targetCovered?cover:highlight;
+  return belowBlocked&&y>=88?cover:null;
+}};
+""" + placement + r"""
+function step(){
+  writes.length=0;
+  placeRing();
+  return {writes:[...writes],text,side:here.dataset.side,x:here.style.left,hidden};
+}
+const initial=step(),unchanged=step();
+left+=20;
+const moved=step();
+belowBlocked=true;
+const alternate=step(),unchangedAlternate=step();
+targetCovered=true;
+const covered=step();
+targetCovered=false;
+const restored=step();
+console.log(JSON.stringify({initial,unchanged,moved,alternate,unchangedAlternate,covered,restored}));
+""")
+    initial = result['initial']
+    assert not initial['hidden'] and (initial['side'], initial['text']) == ('below', '▲ HERE')
+    assert result['unchanged'] == {**initial, 'writes': []}
+    moved = result['moved']
+    assert moved['writes'] == ['left'] and moved['x'] != initial['x']
+    alternate = result['alternate']
+    assert not alternate['hidden'] and (alternate['side'], alternate['text']) == ('above', '▼ HERE')
+    assert result['unchangedAlternate'] == {**alternate, 'writes': []}
+    assert result['covered']['hidden'] and 'hide' in result['covered']['writes']
+    assert not result['restored']['hidden'] and 'show' in result['restored']['writes']
+
+
 def test_help_map_toggle_does_not_reset_or_dismiss_checklist():
     assert state("""
       const s=tour.createState(storage);s.mark('start');s.toggleMap();const shown=s.map;
@@ -718,6 +774,13 @@ RING_STATE = """(()=>{
 })()"""
 
 
+RING_STATE_AFTER_SCROLL = (
+    "(async()=>{document.dispatchEvent(new Event('scroll'));"
+    "await new Promise(resolve=>requestAnimationFrame(resolve));"
+    "return " + RING_STATE + ";})()"
+)
+
+
 def test_dom_the_next_control_gets_a_cyan_ring_and_a_here_tag(tour_browser):
     client, evaluate = tour_browser
     evaluate("document.documentElement.dataset.colorTheme='dark';OrreryTour.firstFlight.reset();OrreryTour.firstFlight.show()")
@@ -736,14 +799,16 @@ def test_dom_the_next_control_gets_a_cyan_ring_and_a_here_tag(tour_browser):
     finally:
         client.call('Emulation.setEmulatedMedia', features=[])
     assert (still['ring'], still['pulse']) == (True, 'none')
-    # Search or a roster row takes the space below the button.
-    for layout in (
-        "document.getElementById('rosterSearchBtn').click();",
-        "toggleRosterSearch(false);tileFor({name:'FixtureAgent',running:true,act_state:'wait',annot:{role:'Review'}});",
-    ):
-        state = evaluate(layout + "document.dispatchEvent(new Event('scroll'));" + RING_STATE)
-        assert all(state.get(key) for key in ('ring', 'around', 'here', 'hereOnScreen', 'hereClearOfPanel', 'hereClearOfControls')), state
-        assert (state['target'], state['hereSide'], state['label']) == ('newAgentBtn', 'right', HERE_ARROWS['right']), state
+    # Search hides New Agent. A visible roster row moves its label aside.
+    searching = evaluate("document.getElementById('rosterSearchBtn').click();" + RING_STATE_AFTER_SCROLL)
+    assert searching == {'ring': False, 'here': False}
+    roster = evaluate(
+        "toggleRosterSearch(false);tileFor({name:'FixtureAgent',running:true,act_state:'wait',annot:{role:'Review'}});"
+        + RING_STATE_AFTER_SCROLL
+    )
+    assert all(roster.get(key) for key in ('ring', 'around', 'here', 'hereOnScreen', 'hereClearOfPanel', 'hereClearOfControls')), roster
+    assert roster['target'] == 'newAgentBtn' and roster['hereSide'] in ('above', 'right', 'left'), roster
+    assert roster['label'] == HERE_ARROWS[roster['hereSide']], roster
 
 
 def test_dom_the_here_arrow_always_matches_the_side_it_is_on(tour_browser):
@@ -772,7 +837,7 @@ def test_dom_the_here_arrow_always_matches_the_side_it_is_on(tour_browser):
 def test_dom_the_ring_leaves_a_covered_or_folded_control(tour_browser):
     _, evaluate = tour_browser
     evaluate("OrreryTour.firstFlight.reset();OrreryTour.firstFlight.show()")
-    covered = evaluate("openSpawnModal();OrreryTour.firstFlight.el.dispatchEvent(new Event('x'));" + RING_STATE.replace("(()=>{", "(()=>{document.dispatchEvent(new Event('scroll'));", 1))
+    covered = evaluate("openSpawnModal();" + RING_STATE_AFTER_SCROLL)
     evaluate("closeSpawnModal(true)")
     folded = evaluate("OrreryTour.firstFlight.el.querySelector('.flight-fold').click();" + RING_STATE)
     evaluate("OrreryTour.firstFlight.el.querySelector('.flight-band').click()")

@@ -122,7 +122,7 @@ def test_system_notification_is_compact_and_keyboard_expandable(cockpit):
     js("conversationView.close();OrreryConversationSource.Source.prototype.read=async()=>({events:[{id:'notice',kind:'system',role:'system',text:'Background task completed',system_detail:'Generated check completed\\nStatus: completed\\nOutput: /fixture/output.txt'}],after:'end'});conversationView.open()")
     wait("document.querySelector('[data-event-id=notice]')!==null")
     assert js("document.querySelector('[data-event-id=notice] .conversation-role')") is None
-    assert js("document.querySelector('.conversation-system-toggle').textContent") == '▸Background task completed'
+    assert js("document.querySelector('.conversation-system-toggle .conversation-tool-arrow[aria-hidden=true] + span')?.textContent") == 'Background task completed'
     assert js("document.querySelector('.conversation-system-detail').hidden")
     wait_reading_layout(js)
     js("document.querySelector('.conversation-system-toggle').focus()")
@@ -145,11 +145,15 @@ def test_copy_feedback_and_resize_preserve_the_same_code_character(cockpit):
     js("""window.readCode=document.querySelector('.conversation-code pre code').firstChild;
       window.codeRange=document.createRange(),codeScroll=document.querySelector('.conversation-scroll');
       const offset=readCode.textContent.indexOf('line 030');codeRange.setStart(readCode,offset);codeRange.setEnd(readCode,offset+1);
-      codeScroll.dispatchEvent(new WheelEvent('wheel'));codeScroll.scrollTop+=codeRange.getBoundingClientRect().top-codeScroll.getBoundingClientRect().top-30;
+      // Put the measured character at the reading edge. Code line height changes at narrow widths.
+      codeScroll.dispatchEvent(new WheelEvent('wheel'));codeScroll.scrollTop+=codeRange.getBoundingClientRect().top-codeScroll.getBoundingClientRect().top;
       codeScroll.dispatchEvent(new Event('scroll'));
       window.codeTop=()=>codeRange.getBoundingClientRect().top-codeScroll.getBoundingClientRect().top;
     """)
+    # Resize a settled reading position, after the Reader's 300 ms wheel-priority window.
+    js("new Promise(resolve=>setTimeout(resolve,350))")
     before = js('codeTop()')
+    assert abs(before) <= 1
     js("Object.defineProperty(navigator,'clipboard',{value:{writeText:async()=>{}},configurable:true});document.querySelector('.conversation-code-copy').click()")
     wait("document.querySelector('.conversation-code-copy').textContent==='Copied'")
     client.call('Emulation.setDeviceMetricsOverride', width=390, height=844, deviceScaleFactor=1, mobile=False)

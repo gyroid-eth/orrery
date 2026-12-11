@@ -236,7 +236,9 @@ async def test_a_draft_left_in_the_editor_is_protected(composer, case):
     elif case != 'no-record':
         await composer(EMPTY, enter='refuse')
     result, diagnostics, tmux = await composer(DRAFT, text)
-    assert (result, diagnostics) == ('refused', {'reason': 'editor-not-empty'})
+    assert result == 'refused' and diagnostics['reason'] == 'editor-not-empty'
+    assert diagnostics['input_state']['draft'] == 'nonempty'
+    assert diagnostics['input_state']['editor'] == 'agy'
     assert tmux.writes() == []
 
 

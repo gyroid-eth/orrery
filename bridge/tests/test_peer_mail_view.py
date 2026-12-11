@@ -795,7 +795,8 @@ def test_browser_real_local_mail_isolation_and_cross_tab_filter_menu_cleanup(coc
       setActive('%970');
       document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
       OrreryPeerFixture.resetSyntheticState();
-      OrreryPeerFixture.setEnabled(true);""")
+      OrreryPeerFixture.setEnabled(true);
+      document.querySelector('.mail-filter-summary button').click();""")
     wait("document.querySelectorAll('#mail .mail-request').length>=5")
 
     # P1-5: Real local Mail from Cipher must NEVER resolve to synthetic Workstation Cipher.
