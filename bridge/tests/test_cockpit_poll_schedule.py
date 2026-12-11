@@ -286,7 +286,7 @@ POLLS = r"async function pollGraph\(\)\{.*?\n\}\n|async function pollMail\(\)\{.
 FETCH = r"""
 const document={hidden:false,dispatchEvent(){}};const networkOverlay={classList:{contains:()=>false}};
 class CustomEvent{constructor(t,o){this.type=t;this.detail=o&&o.detail;}}
-let lineageParent=new Map([['Kid','Mom']]);const seenMsg=new Set();let mailSince=0;const mailBacklog=[];
+let lineageParent=new Map([['Kid','Mom']]),lineageRevision=0;const seenMsg=new Set();let mailSince=0;const mailBacklog=[];
 const asked=[];let reply;
 function fetch(url,opts){asked.push(url);return Promise.resolve(reply);}
 const json=(status,body)=>({ok:status>=200&&status<300,status,json:()=>Promise.resolve(body)});

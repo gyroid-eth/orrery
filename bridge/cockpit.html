@@ -8173,7 +8173,7 @@ function paintRosterProvider(el,agent){
 const LINEAGE_PALETTE=["#5fb3a3","#b58be0","#83b06a","#e0a45f","#6f9bd1","#cf7f9c",
                        "#7ec8b1","#bfa14a","#9d8cd0","#6fbf8f","#d09a6f","#8fb0cf"];
 const lineageHue=new Map();        // agent name -> hex (by spawn root)
-let lineageParent=new Map();       // child -> parent (spawn edge)
+let lineageParent=new Map(),lineageRevision=0;       // child -> parent (spawn edge)
 function rootOf(n){let cur=n,g=0;const seen=new Set();
   while(lineageParent.has(cur)&&!seen.has(cur)&&g++<128){seen.add(cur);cur=lineageParent.get(cur);}return cur;}
 // strip the leading activity glyph from a pane title: whitespace + Braille
@@ -11261,7 +11261,7 @@ async function pollAgents(){
       throw new Error(String(response.status));
     }
     const stateSig=[
-      annotationEpoch,lineageParent.size,availableSessions.size,
+      annotationEpoch,lineageRevision,availableSessions.size,
       pendingAgentExits.size,acceptedRestarts.length,finishedExits.size,
       JSON.stringify(restarts.map(([name,restart])=>[name,restart.operation])),
       spawnLaunching?1:0,rosterGrouping,needOnly?1:0,peerSnapshotRev,
@@ -11394,6 +11394,9 @@ async function pollGraph(){
     const g=await response.json();
     const parent=new Map();
     (g.spawn||[]).forEach(s=>{if(s.source&&s.target)parent.set(s.target,s.source);});
+    // A legacy roster row can change parent without changing the number of links.
+    if(parent.size!==lineageParent.size||[...parent].some(([child,name])=>lineageParent.get(child)!==name))
+      lineageRevision++;
     lineageParent=parent;
   }catch(e){return false;/* keep last lineage */}
 }

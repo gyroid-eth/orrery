@@ -38,7 +38,8 @@ let rosterAnnotationEpoch=0;
 const permissionRestarts=new Map(),pendingAgentExits=new Map();
 let liveRosterAgents=[],liveRetiredNames=new Set(),currentAgents=[];
 let spawnLaunching=false,spawnLaunchName='';
-const lineageParent=new Map(),availableSessions=new Set(),pinnedAgents=new Set();
+let lineageParent=new Map(),lineageRevision=0;
+const availableSessions=new Set(),pinnedAgents=new Set();
 const bulkSelectedPeers=new Map();
 let rosterGrouping='',needOnly=false,rosterSelectMode=false;
 const rosterFilter={value:''},window={};
@@ -85,7 +86,7 @@ def run(body: str, *, setup="", functions=()) -> dict:
     html = COCKPIT.read_text(encoding="utf-8")
     extra = []
     for name in functions:
-        match = re.search(r"^function " + name + r"\(.*?^}", html, re.M | re.S)
+        match = re.search(r"^(?:async )?function " + name + r"\(.*?^}", html, re.M | re.S)
         assert match, f"missing {name} in cockpit.html"
         extra.append(match.group(0))
     script = "\n".join([STUBS, setup, _functions(html), *extra, "(async()=>{const out={};", body,
@@ -218,6 +219,96 @@ def test_shared_restart_deadline_runs_without_a_new_roster(observation):
         "reconnected": int(observation == "completed"),
         "statuses": [200, 304 if observation == "304-only" else 200,
                      200 if observation == "active" else 304],
+    }
+
+
+
+def test_roster_304_reorders_a_child_when_the_graph_changes_its_parent():
+    out = run("""
+      const snapshot=()=>({
+        rows:items.map(item=>item.name),
+        childHidden:tiles.get('Child').classList.contains('folded-out'),
+        oldFoldHidden:tiles.get('ParentA').button.hidden,
+      });
+      await pollGraph();
+      await pollAgents();
+      out.before=snapshot();
+      graphParent='ParentB';
+      await pollGraph();
+      await pollAgents();
+      out.after=snapshot();
+      // Poll the same spawn map again; the cached roster should need no repaint.
+      await pollGraph();
+      await pollAgents();
+      out.parent=lineageParent.get('Child');
+      out.statuses=statuses;
+      out.renders=renders;
+    """, setup=r"""
+      const rows=['ParentA','ParentB','Child'].map(name=>({name,running:true,category:'agent'}));
+      const networkOverlay={classList:{contains:()=>false}};
+      let graphParent='ParentA';
+      document.hidden=false;
+      const statuses=[],tag='W/"roster"';
+      fetch=async(url,options)=>{
+        if(url==='/telemetry/graph?all=1&spawn_only=1')
+          return {ok:true,status:200,json:async()=>({spawn:[{source:graphParent,target:'Child'}]})};
+        const unchanged=options.headers['If-None-Match']===tag;
+        statuses.push(unchanged?304:200);
+        return {ok:!unchanged,status:unchanged?304:200,headers:{get:k=>k==='ETag'?tag:null},
+          async text(){
+            if(unchanged)throw Error('304 has no body');
+            return JSON.stringify({agents:rows});
+          }};
+      };
+
+      const tiles=new Map(),foldedAgents=new Set(['ParentA']);
+      let items=[],rosterRows=[],rosterRowsByName=new Map(),renders=0;
+      const rosterPast=null,detailAnchor=null,rosterEditor={reposition(){}};
+      const railPositions=()=>null,paintPinnedBoundary=()=>{},hideAgentDetail=()=>{};
+      const activityOf=()=>0,agentNeedsYou=()=>false,renderPeerRoster=()=>null;
+      const setAttr=(node,key,value)=>node.attrs.set(key,String(value));
+      const setHidden=(node,value)=>node.hidden=Boolean(value);
+      const setTitle=(node,value)=>node.title=value;
+      const setText=(node,value)=>node.textContent=String(value);
+      const setBox=()=>{};
+      function tile(name){
+        const classes=new Set(['agent']),attrs=new Map(),count={};
+        const button={attrs:new Map(),querySelector:()=>count,removeAttribute(key){this.attrs.delete(key);}};
+        return {name,button,attrs,get dataset(){return {rosterDepth:attrs.get('data-roster-depth')};},
+          querySelector:()=>button,
+          toggleAttribute(key,value){if(value)attrs.set(key,'');else attrs.delete(key);},
+          hasAttribute:key=>attrs.has(key),
+          classList:{contains:key=>classes.has(key),toggle(key,value){if(value)classes.add(key);else classes.delete(key);}},
+          get nextElementSibling(){return items[items.indexOf(this)+1]||null;},
+        };
+      }
+      const rosterEl={querySelectorAll:()=>items,contains:()=>false,
+        get firstElementChild(){return items[0]||null;},
+        insertBefore(el,next){
+          items=items.filter(item=>item!==el);
+          items.splice(next?items.indexOf(next):items.length,0,el);
+        },
+      };
+      rosterGrouping='team';
+      renderRoster=()=>{
+        renders++;
+        currentAgents=liveRosterAgents;
+        for(const row of currentAgents){
+          if(!tiles.has(row.name)){
+            const el=tile(row.name);
+            tiles.set(row.name,el);
+            items.push(el);
+          }
+        }
+        reorderRoster(currentAgents);
+      };
+    """, functions=("pollGraph", "rosterParent", "rosterOrder", "paintRosterFold", "reorderRoster"))
+    assert out == {
+        "before": {"rows": ["ParentA", "Child", "ParentB"], "childHidden": True, "oldFoldHidden": False},
+        "after": {"rows": ["ParentA", "ParentB", "Child"], "childHidden": False, "oldFoldHidden": True},
+        "parent": "ParentB",
+        "statuses": [200, 304, 304],
+        "renders": 2,
     }
 
 
