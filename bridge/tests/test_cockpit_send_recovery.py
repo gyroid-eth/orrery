@@ -69,6 +69,23 @@ def test_reset_keeps_reader_mounted_only_for_the_same_terminal(same_session):
     """)
 
 
+def test_reload_rejects_a_session_replaced_between_list_and_reset():
+    run_node(functions('resetSession') + r"""
+    const group={reloadRestore:{created:25,sessionId:'$2',reader:true}};
+    const permissionRestarts=new Map(),selectedPaneBySession=new Map();
+    const activeSession=()=>null,panesInSession=()=>[],ensureSessionGroup=()=>group;
+    let activeId=null,splitVisible=false,focusedSplitSession=null;
+    const detached=[];
+    function detachSession(session,remember){detached.push([session,remember]);}
+    function createPane(){assert.fail('a replacement should never be shown');}
+    resetSession({session:'Fixture',sessionCreated:25,panes:[{paneId:'%6',sessionId:'$6'}]});
+    resetSession({session:'Fixture',sessionCreated:26,panes:[{paneId:'%2',sessionId:'$2'}]});
+    resetSession({session:'Fixture',sessionCreated:25,panes:[]});
+    assert.deepEqual(detached,Array(3).fill(['Fixture',true]));
+    assert.equal(group.reloadReaderOpen,undefined);
+    """)
+
+
 def test_quote_follows_same_pane_after_reattach_but_not_another_binding():
     run_node("const window={};\n" + (BRIDGE / 'conversation_reply.js').read_text() + r"""
     const none=()=>{};
