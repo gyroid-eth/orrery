@@ -503,7 +503,8 @@ document.getElementById('out').textContent = JSON.stringify({{
     html_file = tmp_path / 'mail_peer_style_check.html'
     html_file.write_text(html_doc, encoding='utf-8')
     res = subprocess.run(
-        [chromium, '--headless=new', '--disable-gpu', '--no-sandbox', '--dump-dom', html_file.as_uri()],
+        [chromium, '--headless=new', '--use-mock-keychain', '--password-store=basic',
+         '--disable-gpu', '--no-sandbox', '--dump-dom', html_file.as_uri()],
         text=True, capture_output=True, timeout=20,
     )
     assert res.returncode == 0, res.stderr

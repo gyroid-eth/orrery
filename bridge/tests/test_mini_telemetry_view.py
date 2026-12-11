@@ -1631,6 +1631,8 @@ window.addEventListener('load', () => {{
         [
             chrome,
             "--headless=new",
+            "--use-mock-keychain",
+            "--password-store=basic",
             "--no-sandbox",
             "--disable-gpu",
             "--dump-dom",

@@ -1065,6 +1065,8 @@ document.body.setAttribute('data-css-out', JSON.stringify(out));
         [
             chrome,
             "--headless=new",
+            "--use-mock-keychain",
+            "--password-store=basic",
             "--no-sandbox",
             "--disable-gpu",
             "--dump-dom",
@@ -1661,6 +1663,8 @@ document.body.setAttribute('data-css-out', JSON.stringify({{ dark, light }}));
         [
             chrome,
             "--headless=new",
+            "--use-mock-keychain",
+            "--password-store=basic",
             "--no-sandbox",
             "--disable-gpu",
             "--dump-dom",

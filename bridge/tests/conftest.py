@@ -2,6 +2,12 @@
 
 import importlib.util
 from pathlib import Path
+import sys
+
+# The browser tests share tools/browser_startup.chrome_command.
+_REPO = str(Path(__file__).resolve().parents[2])
+if _REPO not in sys.path:
+    sys.path.insert(0, _REPO)
 
 
 def pytest_addoption(pluginmanager):

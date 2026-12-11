@@ -105,13 +105,14 @@ def browser_client():
 
     port = cdp._free_port()
     with tempfile.TemporaryDirectory(prefix="orrery-demo-cdp-") as profile:
-        command = [
-            CHROME, "--headless=new", "--use-mock-keychain", "--password-store=basic",
-            "--no-sandbox", "--disable-gpu", f"--remote-debugging-port={port}",
-            # Keep slow external font hosts from blocking the demo's scripts.
-            "--host-resolver-rules=MAP fonts.googleapis.com 127.0.0.1:9, MAP fonts.gstatic.com 127.0.0.1:9",
-            "--window-size=1400,900", f"--user-data-dir={profile}", "about:blank",
-        ]
+        command = browser_startup.chrome_command(
+            CHROME, profile, port,
+            extra_flags=(
+                "--no-sandbox", "--disable-gpu",
+                # Keep slow external font hosts from blocking the demo's scripts.
+                "--host-resolver-rules=MAP fonts.googleapis.com 127.0.0.1:9, MAP fonts.gstatic.com 127.0.0.1:9",
+            ),
+        )
         with browser_startup.chrome_page(command, profile, port) as page:
             yield cdp._WebSocket(page["webSocketDebuggerUrl"])
 

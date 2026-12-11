@@ -1094,6 +1094,8 @@ document.body.setAttribute('data-css-out', JSON.stringify(out));
         [
             CHROME,
             "--headless=new",
+            "--use-mock-keychain",
+            "--password-store=basic",
             "--no-sandbox",
             "--disable-gpu",
             "--dump-dom",

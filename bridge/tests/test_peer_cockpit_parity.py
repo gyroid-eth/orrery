@@ -30,7 +30,7 @@ sys.path.insert(0, str(BRIDGE))
 from test_peer_relay_cockpit import CHROMIUM, _free_port  # noqa: E402
 from test_prompt_submission_e2e import FixturePaneResolver, receive  # noqa: E402
 from test_remote_terminal_browser import remote_editor, telemetry_fixture  # noqa: E402
-from tools.browser_startup import wait_for_page  # noqa: E402
+from tools.browser_startup import chrome_command, wait_for_page  # noqa: E402
 from tools.docs_media.browser import Camera, CDP  # noqa: E402
 import mobile_access  # noqa: E402
 import orrery_backend as backend  # noqa: E402
@@ -43,11 +43,7 @@ def _exercise(url, tmp_path, state):
     page = None
     with log.open("wb") as output:
         proc = subprocess.Popen(
-            [
-                CHROMIUM, "--headless=new", "--no-sandbox", "--disable-background-networking",
-                "--disable-component-update", "--disable-gpu", "--use-mock-keychain", "--password-store=basic",
-                f"--remote-debugging-port={port}", f"--user-data-dir={tmp_path / 'browser'}", "about:blank",
-            ],
+            chrome_command(CHROMIUM, tmp_path / "browser", port),
             stdout=output,
             stderr=subprocess.STDOUT,
         )

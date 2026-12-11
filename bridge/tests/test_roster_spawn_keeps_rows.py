@@ -26,6 +26,7 @@ import urllib.request
 from pathlib import Path
 
 import pytest
+from tools.browser_startup import chrome_command
 
 BRIDGE = Path(__file__).resolve().parents[1]
 CHROMIUM = (
@@ -246,9 +247,7 @@ def _launch_chromium():
     cdp_port = _free_port()
     profile = tempfile.mkdtemp(prefix="orrery-roster-spawn-")
     process = subprocess.Popen(
-        [CHROMIUM, "--headless=new", "--disable-gpu", "--no-sandbox", "--use-mock-keychain",
-         "--password-store=basic", f"--remote-debugging-port={cdp_port}",
-         f"--user-data-dir={profile}", "--window-size=1280,820", "about:blank"],
+        chrome_command(CHROMIUM, profile, cdp_port, window_size="1280,820"),
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
     ws_url = None

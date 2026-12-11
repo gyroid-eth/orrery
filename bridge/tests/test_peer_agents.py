@@ -408,7 +408,7 @@ var LOCAL_ROWS = [
   { name: 'Atlas', role: 'Orchestrator', model: 'claude-sonnet', ctx: 42, state: 'working' },
   { name: 'Beacon', role: 'Keyboard review', model: 'gpt-6-codex', ctx: 38, state: 'waiting' },
   { name: 'HorizonPlannerAlpha', role: 'Release coordination and verification lead', model: 'claude-sonnet-4-6', ctx: 62, state: 'working' },
-  { name: 'WorkerAlphaLong', role: 'Release coordination and verification lead', model: 'claude-sonnet-4-6', ctx: 48, state: 'working' },
+  { name: 'WorkerAlphaLongDisplay', role: 'Release coordination and verification lead', model: 'claude-sonnet-4-6', ctx: 48, state: 'working' },
 ];
 (function(){
   var scroll = document.getElementById('rosterScroll');
@@ -495,6 +495,8 @@ window.OC = {
         });
       }
       if (params.get('row_parity') === '1') {
+        // Match the row content without triggering the local-only collision badge,
+        // whose machine name can wrap independently of the shared row layout.
         OrreryPeerFixture.setLiveSnapshot({
           synthetic: false,
           machines: [
@@ -502,7 +504,7 @@ window.OC = {
             { id: 'inst-alpha', mail_instance_id: 'inst-alpha', name: 'AlphaNode', slug: 'alphanode', glyph: '\u25B2', tone_token: 'peer-a', isLocal: false, shareable: true, connection: { state: 'connected' } },
           ],
           agents: [
-            { mail_instance_id: 'inst-alpha', agent_id: '71', name: 'WorkerAlphaLong', isLocal: false, shareable: true, running: true, act_state: 'work', provider: 'anthropic', model: 'claude-sonnet-4-6', ctx_used: 48, annot: { role: 'Release coordination and verification lead' }, address_confirmation: { status: 'confirmed' } },
+            { mail_instance_id: 'inst-alpha', agent_id: '71', name: 'WorkerBravoLongDisplay', isLocal: false, shareable: true, running: true, act_state: 'work', provider: 'anthropic', model: 'claude-sonnet-4-6', ctx_used: 48, annot: { role: 'Release coordination and verification lead' }, address_confirmation: { status: 'confirmed' } },
             { mail_instance_id: 'inst-alpha', agent_id: '72', name: 'TuringRemote', isLocal: false, shareable: true, running: true, act_state: 'wait', provider: 'openai', model: 'gpt-6-codex', ctx_used: 71, annot: { role: 'Reviewer' }, address_confirmation: { status: 'confirmed' } },
           ],
         });
@@ -633,9 +635,9 @@ try {
   document.body.setAttribute('data-fold-store', localStorage.getItem('oc-peer-roster-folds') || '');
   document.body.setAttribute('data-fold-opened-tab', window.__foldOpenedTab ? 'true' : 'false');
   if (params.get('measure_parity') === '1') {
-    const localRow = document.querySelector('.agent[data-name="WorkerAlphaLong"]');
+    const localRow = document.querySelector('.agent[data-name="WorkerAlphaLongDisplay"]');
     const remoteRow = [...document.querySelectorAll('.agent.peer-agent')]
-      .find(row => (row.querySelector('.cname')?.textContent || '') === 'WorkerAlphaLong');
+      .find(row => (row.querySelector('.cname')?.textContent || '') === 'WorkerBravoLongDisplay');
     const geo = row => {
       const rect = element => {
         if (!element) return null;
@@ -851,6 +853,8 @@ def dump_dom(tmp_path: Path, query: str, profile_name: str | None = None) -> str
         [
             CHROME,
             "--headless=new",
+            "--use-mock-keychain",
+            "--password-store=basic",
             "--no-sandbox",
             "--disable-gpu",
             "--disable-dev-shm-usage",
@@ -1561,8 +1565,8 @@ def test_remote_rows_share_local_row_geometry_and_hide_actions_at_rest(tmp_path)
 
     # The long name fits on one line at the normal rail width, and the role is
     # a single ellipsised line instead of wrapping into the runtime row.
-    for row in (local, remote):
-        assert row["name"]["text"] == "WorkerAlphaLong"
+    for row, expected_name in ((local, "WorkerAlphaLongDisplay"), (remote, "WorkerBravoLongDisplay")):
+        assert row["name"]["text"] == expected_name
         assert row["name"]["scrollWidth"] <= row["name"]["clientWidth"] + 1
         assert row["role"]["text"] == "Release coordination and verification lead"
         assert row["role"]["whiteSpace"] == "nowrap"
@@ -1580,6 +1584,7 @@ def test_remote_rows_share_local_row_geometry_and_hide_actions_at_rest(tmp_path)
     # on one line and the shared row boxes identical.
     narrow_local, narrow_remote = metrics["narrow"]["local"], metrics["narrow"]["remote"]
     for row in (narrow_local, narrow_remote):
+        assert row["name"]["scrollWidth"] > row["name"]["clientWidth"]
         assert row["role"]["whiteSpace"] == "nowrap"
         assert row["role"]["height"] <= 20
     assert abs(narrow_local["row"]["height"] - narrow_remote["row"]["height"]) <= 3
@@ -1904,6 +1909,8 @@ document.body.setAttribute('data-emoji-colors', JSON.stringify({{ dark, light }}
         [
             CHROME,
             "--headless=new",
+            "--use-mock-keychain",
+            "--password-store=basic",
             "--no-sandbox",
             "--disable-gpu",
             "--dump-dom",

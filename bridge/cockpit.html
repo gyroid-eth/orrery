@@ -7466,7 +7466,7 @@ const OPENCODE_LOGO='cockpit-assets/opencode-go-dark.svg';
 function providerLogoSrc(asset){
   return asset==='opencode-go'?OPENCODE_LOGO:'cockpit-assets/'+asset+'.svg';
 }
-const USAGE_LOGO={claude:'assets/anthropic.svg',codex:'assets/openai.svg',antigravity:'assets/google.svg',
+const USAGE_LOGO={claude:providerLogoSrc('anthropic'),codex:providerLogoSrc('openai'),antigravity:providerLogoSrc('google'),
   'opencode-go':OPENCODE_LOGO,dsh:'cockpit-assets/deepseek.svg'};
 function usageVisibleWindows(prov){
   return prov.provider==='antigravity'
