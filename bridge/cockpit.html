@@ -5761,6 +5761,7 @@ function installCodexWheel(p){
 
 function createPane(session,meta,{render=true,readerOwner=Symbol()}={}){
   if(!session||!meta||!meta.paneId)return;
+  if(sessionGroups.get(session)?.shortcutClosedPanes?.has(meta.paneId))return;
   const normalized={...meta,session};
   const previous=panes.get(meta.paneId);
   if(previous){
@@ -6068,6 +6069,19 @@ function closePane(paneId,deferFocus=false,{render=true}={}){
   }
   if(render){refreshSessionGroup(session);renderStage();}
 }
+function closeDesktopPane(){
+  if(splitVisible&&focusedSplitSession)return closeSplitCellPane(focusedSplitSession);
+  if(activeRemoteSession)return closeRemoteTab(activeRemoteSession);
+  const pane=panes.get(activeId);if(!pane)return false;
+  if(panesInSession(pane.session).length===1)detachSession(pane.session,true);
+  else{
+    // Keep the other panes attached, and ignore a queued reset for this one.
+    const group=sessionGroups.get(pane.session);
+    (group.shortcutClosedPanes??=new Set()).add(activeId);
+    closePane(activeId);
+  }
+  return true;
+}
 function closeSessionPanes(session,deferFocus=false,{render=true}={}){
   const ids=[...panes.entries()].filter(([,p])=>p.session===session).map(([id])=>id);
   const lostActive=ids.includes(activeId);
@@ -6187,6 +6201,8 @@ function resetSession(msg){
   // A reset replaces the terminal objects in one turn. An intermediate stage
   // event would dispose the Reader and lose its pending send receipt.
   closeSessionPanes(session,true,{render:false});
+  if(group.sessionCreated!==msg.sessionCreated&&Number.isSafeInteger(msg.sessionCreated))
+    group.shortcutClosedPanes?.clear();
   group.incarnation=typeof msg.incarnation==='string'?msg.incarnation:null;
   group.sessionCreated=msg.sessionCreated;
   group.attachGeneration=typeof msg.attachGeneration==='string'?msg.attachGeneration:null;
@@ -7197,6 +7213,7 @@ if(soloSession){
   }
 }else{
   postPaneMessage({type:'hello'});
+  if(appInvoke())window.orreryCloseActivePane=closeDesktopPane;
   const tauriEvents=window.__TAURI__&&window.__TAURI__.event;
   if(tauriEvents&&typeof tauriEvents.listen==='function'){
     tauriEvents.listen('orrery://pane-window-closed',event=>{
@@ -7267,6 +7284,7 @@ function handle(msg){
     case "add":createPane(msg.session,msg.pane);break;
     case "update":updatePane(msg.session,msg.pane);break;
     case "close":{
+      sessionGroups.get(msg.session)?.shortcutClosedPanes?.delete(msg.paneId);
       const p=panes.get(msg.paneId);
       if(p&&p.session===msg.session){
         if((permissionRestarts.get(p.session)?.keepTab||pendingAgentExits.has(p.session))&&panesInSession(p.session).length===1){
