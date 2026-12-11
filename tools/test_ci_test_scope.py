@@ -61,7 +61,7 @@ def test_unknown_or_shared_path_runs_everything(path):
 
 def test_mini_graph_ci_runs_all_mapped_graph_tests():
     workflow = Path(__file__).resolve().parents[1] / ".github/workflows/tests.yml"
-    steps = yaml.safe_load(workflow.read_text())["jobs"]["tests"]["steps"]
+    steps = yaml.safe_load(workflow.read_text())["jobs"]["supplemental"]["steps"]
     step = next(step for step in steps if step.get("id") == "mini_graph")
     commands = step["run"].replace("\\\n", " ").splitlines()
     pytest_args = next(shlex.split(command) for command in commands if command.startswith("python -m pytest "))
