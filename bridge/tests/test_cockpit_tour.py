@@ -193,6 +193,62 @@ def test_here_tag_skips_a_side_that_would_cover_something():
         None]
 
 
+def test_here_tag_repositions_without_rewriting_an_unchanged_label():
+    source = (BRIDGE / 'cockpit_tour.js').read_text(encoding='utf-8')
+    placement = source[source.index('  function showLayer(el){'):source.index('  // The control can move')]
+    result = node(f"const {{placeHereTag}}=require({json.dumps(str(BRIDGE / 'cockpit_tour.js'))});" + r"""
+const KEEP_CLEAR='button';
+const root={innerWidth:240,innerHeight:160},state={};
+const writes=[];
+function watch(values){
+  return new Proxy(values,{set(target,key,value){writes.push(key);target[key]=value;return true;}});
+}
+let text='',hidden=true,left=80,belowBlocked=false,targetCovered=false;
+const here={
+  style:watch({visibility:''}),dataset:watch({}),open:false,
+  get textContent(){return text;},set textContent(value){writes.push('text');text=value;},
+  get hidden(){return hidden;},set hidden(value){writes.push('hidden');hidden=value;},
+  get offsetWidth(){return text.startsWith('▲')?60:64;},offsetHeight:20,
+  matches(){return this.open;},showPopover(){writes.push('show');this.open=true;},
+  hidePopover(){writes.push('hide');this.open=false;}
+};
+const ring={style:{},dataset:{}},el={hidden:true},destroyed=false;
+const highlight={isConnected:true,contains(){return false;},closest(){return null;},
+  getBoundingClientRect(){return {left,right:left+30,top:60,bottom:80,width:30,height:20};}};
+const cover={closest(selector){return selector===KEEP_CLEAR?this:null;}};
+const doc={elementFromPoint(x,y){
+  if(x===left+15&&y===70)return targetCovered?cover:highlight;
+  return belowBlocked&&y>=88?cover:null;
+}};
+""" + placement + r"""
+function step(){
+  writes.length=0;
+  placeRing();
+  return {writes:[...writes],text,side:here.dataset.side,x:here.style.left,hidden};
+}
+const initial=step(),unchanged=step();
+left+=20;
+const moved=step();
+belowBlocked=true;
+const alternate=step(),unchangedAlternate=step();
+targetCovered=true;
+const covered=step();
+targetCovered=false;
+const restored=step();
+console.log(JSON.stringify({initial,unchanged,moved,alternate,unchangedAlternate,covered,restored}));
+""")
+    initial = result['initial']
+    assert not initial['hidden'] and (initial['side'], initial['text']) == ('below', '▲ HERE')
+    assert result['unchanged'] == {**initial, 'writes': []}
+    moved = result['moved']
+    assert moved['writes'] == ['left'] and moved['x'] != initial['x']
+    alternate = result['alternate']
+    assert not alternate['hidden'] and (alternate['side'], alternate['text']) == ('above', '▼ HERE')
+    assert result['unchangedAlternate'] == {**alternate, 'writes': []}
+    assert result['covered']['hidden'] and 'hide' in result['covered']['writes']
+    assert not result['restored']['hidden'] and 'show' in result['restored']['writes']
+
+
 def test_help_map_toggle_does_not_reset_or_dismiss_checklist():
     assert state("""
       const s=tour.createState(storage);s.mark('start');s.toggleMap();const shown=s.map;

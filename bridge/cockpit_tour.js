@@ -361,8 +361,13 @@ function mountChecklist(definition){
     if(typeof el.hidePopover!=='function')return;
     try{if(el.matches(':popover-open'))el.hidePopover();}catch(_){/* already gone */}
   }
+  function hideHere(){
+    if(!here.hidden)here.hidden=true;
+    if(here.style.visibility)here.style.visibility='';
+    hideLayer(here);
+  }
   function placeRing(){
-    const hide=()=>{ring.hidden=true;here.hidden=true;hideLayer(ring);hideLayer(here);};
+    const hide=()=>{ring.hidden=true;hideLayer(ring);hideHere();};
     if(destroyed)return hide();
     if(!highlight||!highlight.isConnected)return hide();
     const b=highlight.getBoundingClientRect(),W=root.innerWidth,H=root.innerHeight;
@@ -389,7 +394,12 @@ function mountChecklist(definition){
       ring.dataset.step=stepId;
       ring.classList.remove('pulse');void ring.offsetWidth;ring.classList.add('pulse');
     }
-    here.hidden=false;showLayer(here);here.style.visibility='hidden';
+    if(underPanel){hideHere();return;}
+    if(here.hidden){
+      here.style.visibility='hidden';
+      here.hidden=false;
+    }
+    showLayer(here);
     // The panel's words and buttons are kept clear, not its empty top edge: a
     // small header button whose only free side is above the panel still gets
     // its tag in that strip.
@@ -401,7 +411,6 @@ function mountChecklist(definition){
       if(tops.length)contentTop=Math.max(panel.top,Math.min(...tops));
     }
     const avoid=panel?[{l:panel.left-6,t:contentTop-4,r:panel.right+6,b:panel.bottom+6}]:[];
-    if(underPanel){here.hidden=true;here.style.visibility='';hideLayer(here);return;}
     // Nor does the tag sit on another control, the brand, the clock or a
     // terminal: a few points across the spot say what is under it.
     const blocked=box=>{
@@ -415,17 +424,22 @@ function mountChecklist(definition){
     // The arrow depends on the side and the size on the arrow: measure the
     // finished tag, and settle when its side gives back the same label.
     const inHeader=!!highlight.closest('.cockpit-header');
-    let spot=null;here.textContent=here.textContent||label('below');
+    let spot=null;
+    if(!here.textContent)here.textContent=label('below');
     for(let i=0;i<3;i++){
       const size={w:here.offsetWidth,h:here.offsetHeight},view={w:W,h:H};
       spot=placeHereTag(r,size,view,avoid,8,6,blocked);
       if(!spot&&inHeader)spot=placeHereTag(r,size,view,avoid,3,6,blocked);
       if(!spot||label(spot.side)===here.textContent)break;
+      if(here.style.visibility!=='hidden')here.style.visibility='hidden';
       here.textContent=label(spot.side);
     }
-    if(!spot||label(spot.side)!==here.textContent){here.hidden=true;here.style.visibility='';hideLayer(here);return;}
-    here.dataset.side=spot.side;
-    Object.assign(here.style,{left:spot.x+'px',top:spot.y+'px',visibility:''});
+    if(!spot||label(spot.side)!==here.textContent){hideHere();return;}
+    if(here.dataset.side!==spot.side)here.dataset.side=spot.side;
+    const left=spot.x+'px',topPx=spot.y+'px';
+    if(here.style.left!==left)here.style.left=left;
+    if(here.style.top!==topPx)here.style.top=topPx;
+    if(here.style.visibility)here.style.visibility='';
   }
   // The control can move (layout, scrolling, a pane opening) without a tour change.
   let ringTimer=0,ringFrame=0,ringListenersBound=false;
