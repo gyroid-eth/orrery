@@ -282,6 +282,32 @@ async def test_waited_lock_checks_first_write(monkeypatch, tmp_path, initial, ch
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('after_output', ['empty', 'draft'])
+async def test_output_before_first_paste_rechecks_the_editor(monkeypatch, tmp_path, after_output):
+    fixture = ComposerFixture(monkeypatch, tmp_path, ['empty'])
+    changed = False
+    write = fixture.write
+
+    async def before_write(data, *, before_first=None):
+        nonlocal changed
+        if not changed and shlex.split(data.decode())[0] == 'paste-buffer':
+            changed = True
+            fixture.states = [after_output]
+            fixture.bridge._approval_revisions['%1'] = fixture.bridge._approval_generation('%1')[0] + 1
+        await write(data, before_first=before_first)
+
+    monkeypatch.setattr(fixture.bridge, '_write_master', before_write)
+    result, diagnostics = await fixture.submit()
+    assert changed
+    if after_output == 'empty':
+        assert result == 'accepted', diagnostics
+        assert fixture.effects == ['load-buffer', 'paste-buffer', 'send-keys']
+    else:
+        assert result == 'refused'
+        assert fixture.effects == ['load-buffer']
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('revoke', ['binding', 'admission'])
 async def test_readiness_recovery_rechecks_target_admission(monkeypatch, tmp_path, revoke):
     fixture = ComposerFixture(

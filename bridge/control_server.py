@@ -2113,6 +2113,9 @@ class TmuxControlBridge:
         class EditorNotReady(RuntimeError):
             pass
 
+        class OutputBeforePaste(EditorNotReady):
+            pass
+
         class KeyNotSent(RuntimeError):
             pass
 
@@ -2779,23 +2782,42 @@ class TmuxControlBridge:
                                 return outcome('refused', 'steer-state-changed')
                         else:
                             guard_paste = normal_prompt and (waited_for_lock or first_job is not None)
+                            layout = draft_revision[1] if draft_revision is not None else None
 
                             def before_paste():
                                 nonlocal wrote
                                 if guard_paste:
                                     job = submission.foreground_job(current, first_editor)
                                     self._read_ready()
-                                    if (first_job is None or job != first_job or self._buffer
-                                            or self._approval_generation(pane_id) != draft_revision):
+                                    revision = self._approval_generation(pane_id)
+                                    if first_job is None or job != first_job or self._buffer or revision[1] != layout:
                                         wrote = False
                                         raise EditorNotReady('editor-changed')
+                                    if revision != draft_revision:
+                                        wrote = False
+                                        raise OutputBeforePaste('editor-changed')
                                 if record:
                                     with contextlib.suppress(OSError):
                                         os.ftruncate(lock, 0)
                                         os.pwrite(lock, record, 0)
 
                             if guard_paste:
-                                await begin_command(paste, before_first=before_paste)
+                                stop = min(deadline, time.monotonic() + submission.REDRAW_GRACE)
+                                while True:
+                                    try:
+                                        await begin_command(paste, before_first=before_paste)
+                                        break
+                                    except OutputBeforePaste:
+                                        # No byte was written. An ordinary status redraw can
+                                        # advance pane output while the same editor stays empty.
+                                        if time.monotonic() >= stop:
+                                            raise
+                                        async with (contextlib.nullcontext() if mobile_admission is not None else authorized()):
+                                            updated = await capture_draft(admission_held=True)
+                                        if not updated.empty or updated.editor != current.editor:
+                                            raise EditorNotReady('editor-changed')
+                                        current = updated
+                                        wrote = True
                             else:
                                 before_paste()
                                 await begin_command(paste)
