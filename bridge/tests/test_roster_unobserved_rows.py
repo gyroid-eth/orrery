@@ -55,6 +55,7 @@ function renderRoster(){currentAgents=liveRosterAgents;}
 function finishAgentExits(){}
 function clearAgentExit(){}
 function maybeFinishPermissionRestart(){}
+let lastAgentsETag='';
 let answer=null;
 async function fetch(){
   return {ok:true,headers:{get(){return null;}},async json(){return JSON.parse(JSON.stringify(answer));}};
@@ -91,6 +92,49 @@ def run(body: str) -> dict:
 
 def _poll(answer: dict) -> str:
     return f"answer={json.dumps(answer)};await pollAgents();"
+
+
+def test_live_roster_304_preserves_the_ui_and_reapplies_data_on_a_local_change():
+    out = run(f"""
+      const asked=[],boots=[];
+      let renders=0,ready=0,status=200;
+      const tag='W/"fixture"';
+      const raw=JSON.stringify({{agents:[{json.dumps(ORIGINAL)}]}});
+      noteBackendBoot=id=>boots.push(id);
+      noteStartupAgentsReady=()=>ready++;
+      renderRoster=()=>{{renders++;currentAgents=liveRosterAgents;}};
+      fetch=async(url,options)=>{{
+        asked.push([url,options.headers?.['X-Orrery-Live-ETag']||null,
+          options.headers?.['If-None-Match']||null]);
+        return {{ok:status===200,status,headers:{{get:key=>key==='ETag'?tag:'boot-a'}},
+          async text(){{if(status===304)throw Error('304 has no body');return raw;}},
+          async json(){{if(status===304)throw Error('304 has no body');return {{error:'busy'}};}}}};
+      }};
+      await pollAgents();
+      status=304;
+      await pollAgents();
+      out.stable={{renders,ready,names:currentAgents.map(row=>row.name),dot:agentDot.className}};
+      needOnly=true;
+      await pollAgents();
+      out.localChange={{renders,ready,names:currentAgents.map(row=>row.name)}};
+      status=503;
+      await pollAgents();
+      out.failure={{tag:rosterTag.textContent,names:currentAgents.map(row=>row.name)}};
+      status=200;
+      await pollAgents();
+      out.asked=asked;
+      out.boots=boots;
+    """)
+    assert out == {
+        "stable": {"renders": 1, "ready": 2, "names": ["FixtureBot"], "dot": "dot open"},
+        "localChange": {"renders": 2, "ready": 3, "names": ["FixtureBot"]},
+        "failure": {"tag": "dashboard slow", "names": ["FixtureBot"]},
+        "asked": [
+            ["/telemetry/agents?scope=live", "1", validator]
+            for validator in (None, 'W/"fixture"', 'W/"fixture"', 'W/"fixture"', None)
+        ],
+        "boots": ["boot-a"] * 5,
+    }
 
 
 CARRIED = {

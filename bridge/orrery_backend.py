@@ -2923,11 +2923,13 @@ async def proxy_dashboard(request: web.Request) -> web.Response:
         for key in allowed
         if key in request.query and request.query[key]
     }
-    action_check = (request.path == "/telemetry/agents" and kept.get("scope") == "live"
-                    and request.headers.get("X-Orrery-Action-Check") == "1")
+    live_roster = request.path == "/telemetry/agents" and kept.get("scope") == "live"
+    action_check = live_roster and request.headers.get("X-Orrery-Action-Check") == "1"
+    conditional = (live_roster and not action_check
+                   and request.headers.get("X-Orrery-Live-ETag") == "1" and request.method == "GET")
     rotation = None
     poll_generation = None
-    if request.path == "/telemetry/agents" and kept.get("scope") == "live" and not action_check:
+    if live_roster and not action_check:
         rotation = request.app.get(ROTATION_KEY)
         if rotation is not None:
             poll_generation = rotation.poll_generation
@@ -2962,7 +2964,7 @@ async def proxy_dashboard(request: web.Request) -> web.Response:
             from session_actions import ACTIONS_KEY
             actions = request.app.get(ACTIONS_KEY)
             action_progress = actions is not None and (actions.active or actions.recent)
-            if action_progress or poll_generation is not None:
+            if action_progress or poll_generation is not None or conditional:
                 roster = _action_object(body)
                 if action_progress:
                     roster["session_actions"] = actions.progress()
@@ -2976,7 +2978,19 @@ async def proxy_dashboard(request: web.Request) -> web.Response:
                         for agent in roster["agents"]:
                             if isinstance(agent, dict):
                                 agent.pop("context_rotation_evidence", None)
-                body = json.dumps(roster).encode()
+                if action_progress or poll_generation is not None:
+                    body = json.dumps(roster).encode()
+                if (conditional and (poll_generation is None or current_rotation_poll())
+                        and isinstance(roster.get("agents"), list) and roster.get("ok") is not False
+                        and not (roster.get("error") or roster.get("degraded"))):
+                    # The UI ignores the acquisition timestamp. All other
+                    # fields reflect the current scope, observations and actions.
+                    display = {key: value for key, value in roster.items() if key != "ts"}
+                    scoped = (BACKEND_BOOT_ID, url, poll_generation, display)
+                    value = hashlib.sha256(json.dumps(scoped, sort_keys=True).encode()).hexdigest()
+                    headers["ETag"] = f'W/"{value}"'
+                    if any(tag.value in (value, "*") for tag in request.if_none_match or ()):
+                        return web.Response(status=304, headers=headers)
         elif current_rotation_poll():
             rotation.invalidate()
         return web.Response(
