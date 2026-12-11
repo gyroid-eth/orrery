@@ -8197,7 +8197,7 @@ function relTime(ts,now=Date.now()){
   return Math.floor(d/86400)+'d';
 }
 function rosterActivityLabel(ts,now){
-  return Number.isFinite(ts)&&ts>0?relTime(ts,now)+' 前':'—';
+  return Number.isFinite(ts)&&ts>0?relTime(ts,now)+' ago':'—';
 }
 function svgEl(tag,attrs){const e=document.createElementNS("http://www.w3.org/2000/svg",tag);
   for(const k in attrs)e.setAttribute(k,attrs[k]);return e;}

@@ -320,7 +320,7 @@ def test_roster_activity_label_uses_telemetry_time_units():
       out.missing=[undefined,null,0].map(value=>rosterActivityLabel(value,ts*1000));
     """, functions=("relTime", "rosterActivityLabel"))
     assert out["labels"] == [
-        "0s 前", "0s 前", "59s 前", "1m 前", "59m 前", "1h 前", "23h 前", "1d 前",
+        "0s ago", "0s ago", "59s ago", "1m ago", "59m ago", "1h ago", "23h ago", "1d ago",
     ]
     assert out["missing"] == ["—", "—", "—"]
 
@@ -382,8 +382,8 @@ def test_roster_clock_expires_a_fold_and_updates_its_tooltip_after_a_304():
     """, functions=("relTime", "rosterActivityLabel", "paintRosterActivityTime",
                     "rosterOrder", "paintRosterFold", "tickRosterClock"))
     assert out == {
-        "before": ["active", "Expand Parent, 1 hidden agent. Hidden agents active", "Waiting · 59s 前"],
-        "after": [None, "Expand Parent, 1 hidden agent", "Waiting · 1m 前"],
+        "before": ["active", "Expand Parent, 1 hidden agent. Hidden agents active", "Waiting · 59s ago"],
+        "after": [None, "Expand Parent, 1 hidden agent", "Waiting · 1m ago"],
         "requests": 2,
         "renders": 1,
     }
