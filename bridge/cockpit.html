@@ -13486,8 +13486,10 @@ const spawnComputerMenu=document.getElementById('spawnComputerMenu');
 const spawnBrowserMenu=document.getElementById('spawnBrowserMenu');
 const spawnComputerLabels={off:'Off',view:'View',control:'Control'};
 const spawnBrowserLabels=Object.fromEntries(AGENT_DETAIL_BROWSER);
-// Telemetry names the fallback only when Temporary will open Brave; no field means Chrome.
-function spawnTemporaryLabel(catalog){return catalog?.browser?.temporary_browser_name==='Brave'?'Temporary Brave':spawnBrowserLabels.temporary;}
+function spawnTemporaryLabel(catalog,route){
+  const name=route?.temporary_browser_name??catalog?.browser?.temporary_browser_name;
+  return typeof name==='string'&&name.trim()?'Temporary '+name:spawnBrowserLabels.temporary;
+}
 const cockpitBrowserNames=Object.freeze({chrome:'Google Chrome',brave:'Brave Browser',edge:'Microsoft Edge'});
 function isCockpitBrowserId(id){
   return typeof id==='string'&&Object.hasOwn(cockpitBrowserNames,id);
@@ -14487,7 +14489,8 @@ function paintSpawnBrowser(modes){
     'My Browser is unavailable for this launch.';
   const managed=spawnManagedBrowser();
   const personalLabel=managed?'My Browser · '+cockpitBrowserNames[managed.id]:'My Browser';
-  const temporaryLabel=spawnTemporaryLabel(spawnToolsRemote()?spawnRemoteCatalog:spawnCatalog);
+  const temporaryLabel=spawnToolsRemote()?spawnTemporaryLabel(spawnRemoteCatalog,spawnChoiceRoute())
+    :spawnTemporaryLabel(spawnCatalog);
   const title=!modes.length?'Unavailable':spawnBrowserMode==='personal'?personalLabel:spawnBrowserMode==='temporary'?temporaryLabel:spawnBrowserLabels[spawnBrowserMode];
   const statusHint=spawnBrowserMode==='personal'?personalBrowserReason(status):'';
   spawnBrowserUse.title='Browser: '+title+(statusHint?'. '+statusHint:modes.length<spawnBrowserChoices.length?'. '+limited:'');

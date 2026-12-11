@@ -1,3 +1,3 @@
-### Temporary Brave の表示に対応
+### Temporary のブラウザー名を起動画面に表示
 
-Telemetry が Brave の隔離起動を選択する場合、NEW AGENT のブラウザ選択肢に Temporary Brave と表示します。
+NEW AGENT のブラウザー選択肢と概要に、Telemetry が隔離起動するブラウザーの名前を表示します。

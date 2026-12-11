@@ -349,10 +349,10 @@ def test_submit_cloud_defaults_and_optional_local_parameters_without_real_spawn(
     assert result['recent'][0] == json.dumps(['local-fixture','local-one'],separators=(',',':'))
 
 
-@pytest.mark.parametrize('temporary_name', [None, 'Brave'], ids=['chrome', 'brave'])
+@pytest.mark.parametrize('temporary_name', [None, 'Brave', 'Edge'], ids=['chrome', 'brave', 'edge'])
 def test_browser_icon_selects_modes_without_adding_a_layout_control(tour_browser, temporary_name):
     _, evaluate = tour_browser
-    temporary_label = 'Temporary Brave' if temporary_name else 'Temporary Chrome'
+    temporary_label = 'Temporary ' + (temporary_name or 'Chrome')
     result = evaluate('''(()=>{
       const model={id:'fixture',default:true};
       openSpawnModal();
