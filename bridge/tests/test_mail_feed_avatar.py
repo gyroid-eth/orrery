@@ -298,14 +298,19 @@ def test_old_mail_preferences_migrate_once_across_reloads(cockpit):
     address = js('location.href')
     js("""localStorage.removeItem('oc-mail-layout-v1');
       localStorage.setItem('oc-mail-view','recipient');localStorage.setItem('oc-mini-mail-graph','0');""")
+    js('window.beforeMailReload=true')
     client.call('Page.navigate', url=address)
-    wait("OrreryMail.state().timeline===false")
+    wait("!window.beforeMailReload&&document.readyState==='complete'&&Boolean(window.OrreryMail&&window.OrreryRail)")
+    assert js("OrreryMail.state().timeline===true")
     assert js("localStorage.getItem('oc-mail-layout-v1')") == '1'
     assert not js("document.getElementById('orrery').hasAttribute('hidden')")
     js("OrreryMail.toggleOrder()")
     js('OrreryPrefs.flush()')
+    js('window.beforeMailReload=true')
     client.call('Page.navigate', url=address)
-    wait("OrreryMail.state().timeline===true")
+    wait("!window.beforeMailReload&&document.readyState==='complete'&&Boolean(window.OrreryMail&&window.OrreryRail)")
+    assert js("OrreryMail.state().timeline===false")
+    assert js("localStorage.getItem('oc-mail-layout-v1')") == '1'
 
 
 @pytest.mark.parametrize('cockpit',['disabled'],indirect=True)

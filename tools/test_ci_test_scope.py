@@ -69,6 +69,37 @@ def test_mini_graph_ci_runs_all_mapped_graph_tests():
     assert {path.decode().removeprefix("bridge/") for path in GRAPH_TESTS} <= set(pytest_args)
 
 
+@pytest.mark.parametrize(("scope", "reader", "success"), [
+    ("all", "success", True),
+    ("all", "skipped", False),
+    ("all", "failure", False),
+    ("all", "cancelled", False),
+    ("all", "", False),
+    ("backend", "skipped", False),
+    ("docs", "skipped", True),
+])
+def test_required_reader_job_is_checked_by_the_final_gate(tmp_path, scope, reader, success):
+    workflow = Path(__file__).resolve().parents[1] / ".github/workflows/tests.yml"
+    jobs = yaml.safe_load(workflow.read_text())["jobs"]
+    assert "reader-browser" in jobs["tests"]["needs"]
+    assert jobs["reader-browser"]["needs"] == "scope"
+    verify = next(step for step in jobs["tests"]["steps"] if step.get("name") == "Verify selected test suites")
+    assert verify["env"]["READER_RESULT"] == "${{ needs.reader-browser.result }}"
+    full = "skipped" if scope == "docs" else "success"
+    environment = dict.fromkeys(("SHARDS_RESULT", "MINI_GRAPH", "BRIDGE", "BRIDGE_E2E", "TOOLS", "DESCRIPTOR"), full)
+    environment.update(
+        PATH="/usr/bin:/bin", GITHUB_EVENT_NAME="pull_request", SCOPE=scope,
+        SCOPE_RESULT="success", SUPPLEMENTAL_RESULT="success", READER_RESULT=reader,
+        HYGIENE="skipped" if scope == "all" else "success",
+        FOCUSED="success" if scope == "backend" else "skipped",
+        GITHUB_STEP_SUMMARY=str(tmp_path / "summary"),
+    )
+    result = subprocess.run(
+        ["bash", "-e", "-o", "pipefail", "-c", verify["run"]], env=environment, capture_output=True, text=True,
+    )
+    assert (result.returncode == 0) is success, result.stdout + result.stderr
+
+
 @pytest.mark.parametrize("scope", FOCUSED_CHANGES)
 def test_focused_change_with_documentation(scope):
     diff = record(*FOCUSED_CHANGES[scope])
