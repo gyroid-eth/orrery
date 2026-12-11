@@ -1812,7 +1812,7 @@ class SessionBridgeManager:
                 same_creation = (session_created is None or old._session_created is None
                                  or session_created == old._session_created)
                 if (same_creation and not old._closed and old.master_fd is not None
-                        and old.process is not None and old.process.poll() is None):
+                        and old.guard_is_running()):
                     return state
                 await old.stop()
                 if old.process is not None:

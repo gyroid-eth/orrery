@@ -7,6 +7,7 @@ import argparse
 import asyncio
 import codecs
 import contextlib
+import ctypes
 import hashlib
 import json
 import math
@@ -78,6 +79,21 @@ PANE_STATE_FORMAT = "\t".join(
     ["#{cursor_x}", "#{cursor_y}"] + [f"#{{{flag}}}" for flag in PANE_MODE_SEQUENCES]
 )
 CONTROL_REPLY_GRACE = 0.75
+
+
+if sys.platform == "darwin":
+    class _DarwinSiginfo(ctypes.Structure):
+        # Darwin's siginfo_t from sys/signal.h. waitid writes the whole struct.
+        _fields_ = [
+            ("signo", ctypes.c_int), ("errno", ctypes.c_int), ("code", ctypes.c_int),
+            ("pid", ctypes.c_int), ("uid", ctypes.c_uint), ("status", ctypes.c_int),
+            ("addr", ctypes.c_void_p), ("value", ctypes.c_void_p),
+            ("band", ctypes.c_long), ("pad", ctypes.c_ulong * 7),
+        ]
+
+    _darwin_waitid = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True).waitid
+    _darwin_waitid.argtypes = (ctypes.c_int, ctypes.c_uint, ctypes.POINTER(_DarwinSiginfo), ctypes.c_int)
+    _darwin_waitid.restype = ctypes.c_int
 
 
 def pane_mode_sequences(fields: list[str]) -> str:
@@ -706,24 +722,54 @@ class TmuxControlBridge:
                 return True
         return False
 
+    @staticmethod
+    def _guard_exited(process: subprocess.Popen[bytes]) -> bool:
+        if sys.platform != "darwin" or hasattr(os, "waitid"):
+            return os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+
+        # macOS exposes waitid through libSystem on Python 3.11 and 3.12.
+        # P_PID, WEXITED and WNOWAIT below are from Darwin's sys/wait.h.
+        info = _DarwinSiginfo()
+        if _darwin_waitid(1, process.pid, ctypes.byref(info), os.WNOHANG | 0x04 | 0x20) == -1:
+            error = ctypes.get_errno()
+            raise OSError(error, os.strerror(error))
+        return info.pid != 0
+
+    def guard_is_running(self) -> bool:
+        process = self.process
+        if process is None or process.returncode is not None:
+            return False
+        try:
+            # A recorder liveness check must leave the leader for cleanup.
+            return not self._guard_exited(process)
+        except ChildProcessError:
+            return False
+
     async def _reap_guard(self, process: subprocess.Popen[bytes]) -> None:
         if not self._guard_reaped:
-            with contextlib.suppress(ProcessLookupError, PermissionError):
-                os.killpg(process.pid, signal.SIGTERM)
-            try:
-                await asyncio.to_thread(process.wait, 2)
-            except subprocess.TimeoutExpired:
-                pass
-            finally:
-                # A killed guard may leave the control client in its group.
-                with contextlib.suppress(ProcessLookupError, PermissionError):
-                    os.killpg(process.pid, signal.SIGKILL)
-            try:
-                await asyncio.to_thread(process.wait, 1)
-            except subprocess.TimeoutExpired:
-                print(f"ORRERY control guard {process.pid} not reaped after bounded group cleanup",
-                      file=sys.stderr, flush=True)
-                return
+            if process.returncode is None:
+                # Keep the leader waitable through both signals so its PID
+                # cannot be reused even if a control client outlives it.
+                try:
+                    self._guard_exited(process)
+                    with contextlib.suppress(ProcessLookupError, PermissionError):
+                        os.killpg(process.pid, signal.SIGTERM)
+                    deadline = time.monotonic() + 2
+                    while not self._guard_exited(process) and time.monotonic() < deadline:
+                        await asyncio.sleep(.05)
+                    with contextlib.suppress(ProcessLookupError, PermissionError):
+                        os.killpg(process.pid, signal.SIGKILL)
+                except ChildProcessError:
+                    # The leader was reaped elsewhere. Group membership alone
+                    # cannot prove that this number still belongs to us.
+                    pass
+                else:
+                    try:
+                        await asyncio.to_thread(process.wait, 1)
+                    except subprocess.TimeoutExpired:
+                        print(f"ORRERY control guard {process.pid} not reaped after bounded group cleanup",
+                              file=sys.stderr, flush=True)
+                        return
             self._guard_reaped = True
 
         # The kernel can still report the group after its leader exits. From
