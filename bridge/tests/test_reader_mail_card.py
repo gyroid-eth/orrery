@@ -13,6 +13,7 @@ def prepare(cockpit, *, direction='received', sender='KnownPeer', recipients=Non
     js, wait, client, requests, enable = cockpit
     client.call('Emulation.setDeviceMetricsOverride', width=width, height=1000, deviceScaleFactor=1, mobile=False)
     stable_roster(js);enable(count=1)
+    wait("typeof window.OrreryColorTheme?.setPreference==='function'")
     item = dict(direction=direction, sender=sender, recipients=recipients or ['KnownPeer'], importance=importance,
                 subject='Generated Mail subject', body=body,
                 coverage=coverage or ('request' if direction=='sent' else 'complete'))

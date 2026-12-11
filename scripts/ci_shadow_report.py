@@ -12,7 +12,7 @@ else:
     from ci_test_scope import FOCUSED
 
 
-FULL = ("mini-graph", "bridge", "bridge-e2e", "tools")
+FULL = ("mini-graph", "reader-browser", "bridge", "bridge-e2e", "tools")
 CANDIDATES = {
     "docs": ("hygiene",),
     "mini-graph": ("hygiene", "mini-graph"),
