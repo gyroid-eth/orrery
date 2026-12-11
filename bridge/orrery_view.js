@@ -4886,6 +4886,7 @@ function renderLineage(surface,roster,includeMail=false){
   });
   const dims={...PLANET,width:plan.width,height:plan.height,nodeScale:1.3,showRoles:miniAppearance.showRoles};
   prepareMotion(surface,{width:plan.width,height:plan.height,positions,parentOf:parents},true,dims);
+  surface.parentOf=parents;
   // A Mail event names a local agent; its seat is found by name and machine.
   surface.states.forEach((state,key)=>{state.machine=machines.get(byKey.get(key).machine);});
   target.setAttribute('viewBox',`0 0 ${plan.width} ${plan.height}`);
