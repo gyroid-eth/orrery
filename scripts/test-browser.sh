@@ -53,8 +53,10 @@ valid_pid() {
 }
 
 process_start_time() {
-    start_line=$(ps -p "$1" -o lstart= 2>/dev/null) || return 1
-    printf '%s\n' "$start_line" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'
+    start_line=$(TZ=UTC0 LC_ALL=C ps -p "$1" -o lstart= 2>/dev/null) || return 1
+    start_line=$(printf '%s\n' "$start_line" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+    [ -n "$start_line" ] || return 1
+    printf 'UTC0 %s\n' "$start_line"
 }
 
 process_running() {
@@ -85,6 +87,8 @@ lock_owner_pid() {
 same_process() {
     # Use the supplied generation for every check, including just before TERM.
     process_running "$1" || return "$?"
+    # A live PID with an old, local-time record has an unknown generation.
+    case "$2" in "UTC0 "*) ;; *) return 2 ;; esac
     observed_start=$(process_start_time "$1") || observed_start=""
     if [ -z "$2" ] || [ -z "$observed_start" ]; then
         # The process may have exited between the state and start-time probes.
@@ -199,6 +203,21 @@ stop_browser() {
         supervisor_pid=$(cat "$SUPERVISOR_PID_FILE" 2>/dev/null || :)
         supervisor_started=$(cat "$SUPERVISOR_START_FILE" 2>/dev/null || :)
         stop_pid "$supervisor_pid" "$supervisor_started" 65 || stop_unverified=yes
+        # The supervisor can disappear while its detached browser survives.
+        # Keep the PID and launch records whenever that browser may still be live.
+        if [ "$stop_unverified" = no ]; then
+            browser_pid=$(cat "$PID_FILE" 2>/dev/null || :)
+            browser_started=$(cat "$START_FILE" 2>/dev/null || :)
+            if [ "$browser_pid" != "$supervisor_pid" ]; then
+                browser_status=0
+                same_process "$browser_pid" "$browser_started" || browser_status=$?
+                case "$browser_status" in
+                    0) printf '%s\n' 'test-browser: browser is still running after supervisor exit. Browser state was preserved' >&2
+                       return 1 ;;
+                    2) cannot_verify_process; return 1 ;;
+                esac
+            fi
+        fi
     else
         # Recover a browser created before supervised launches were added.
         pid=$(cat "$PID_FILE" 2>/dev/null || :)

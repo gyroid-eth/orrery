@@ -138,9 +138,11 @@ def _free_port():
 
 def _lstart(pid):
     """The start time exactly as the script records it with ps -o lstart=."""
-    return subprocess.run(
+    started = subprocess.run(
         ["ps", "-p", str(pid), "-o", "lstart="], check=True,
-        capture_output=True, text=True).stdout.strip()
+        capture_output=True, text=True,
+        env={**os.environ, "TZ": "UTC0", "LC_ALL": "C"}).stdout.strip()
+    return f"UTC0 {started}"
 
 
 def _make_lock(profile, pid):
@@ -312,9 +314,95 @@ def test_stop_preserves_state_when_ps_cannot_verify_the_supervisor(tool, failure
             urllib.request.urlopen(cdp, timeout=1)
 
 
+@pytest.mark.parametrize("supervisor_exited", [True, False], ids=["browser-survives", "normal-stop"])
+def test_stop_uses_the_same_launch_generation_across_time_zones(tool, supervisor_exited):
+    tool["env"].update(TZ="Asia/Tokyo", LC_ALL="C")
+    port = _url(_run(tool, "start"))
+    state = _state_dir(tool)
+    profile = Path((state / "profile").read_text().strip())
+    records = {file.name: file.read_bytes() for file in state.iterdir()}
+    supervisor = int(records["supervisor-pid"])
+    env = dict(tool["env"], TZ="UTC0")
+    if supervisor_exited:
+        ps = tool["tmp"] / "ps"
+        ps.write_text(
+            '#!/bin/sh\n'
+            'if [ "$*" = "-p $TB_SUPERVISOR -o stat=" ]; then echo Z; exit 0; fi\n'
+            'exec "$TB_REAL_PS" "$@"\n',
+            encoding="utf-8",
+        )
+        ps.chmod(0o755)
+        env.update(PATH=f"{ps.parent}{os.pathsep}{env['PATH']}",
+                   TB_REAL_PS=shutil.which("ps"), TB_SUPERVISOR=str(supervisor))
+
+    try:
+        stopped = _run({**tool, "env": env}, "stop")
+        if supervisor_exited:
+            assert stopped.returncode == 1 and "browser is still running" in stopped.stderr
+            assert {file.name: file.read_bytes() for file in state.iterdir()} == records
+            assert (profile / "SingletonLock").is_symlink()
+        else:
+            assert stopped.returncode == 0, stopped.stderr
+            assert not state.exists() and not profile.exists()
+            with pytest.raises((urllib.error.URLError, ConnectionError)):
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version", timeout=1)
+    finally:
+        # On a regression the fixture must still be able to stop its supervisor.
+        if not state.exists():
+            state.mkdir(parents=True)
+            for name, content in records.items():
+                (state / name).write_bytes(content)
+
+
 def test_stop_without_a_browser_is_success(tool):
     stopped = _run(tool, "stop")
     assert stopped.returncode == 0, stopped.stderr
+
+
+@pytest.mark.parametrize("browser", ["still-running", "gone", "reused", "legacy-time"])
+def test_stop_checks_recorded_browser_after_supervisor_disappears(tmp_path, browser):
+    tool = _build_tool(tmp_path)
+    profile = _state_dir(tool).parent / "profile.SUPERVISOR-GONE"
+    profile.mkdir(parents=True)
+    start = "recorded-browser-start" if browser == "legacy-time" else "UTC0 recorded-browser-start"
+    state = _record_state(tool, 78002, profile, started=start)
+    (state / "supervisor-pid").write_text("78001\n")
+    (state / "supervisor-started").write_text("UTC0 recorded-supervisor-start\n")
+    (state / "launch-group").write_text("78002\n")
+    signals = tmp_path / "signals"
+    inspect_and_stop = """
+ps() {
+    case "$*:$TB_BROWSER" in
+        "-p 78002 -o stat=:still-running"|"-p 78002 -o stat=:reused"|"-p 78002 -o stat=:legacy-time") printf '%s\\n' S ;;
+        "-p 78002 -o lstart=:still-running") printf '%s\\n' recorded-browser-start ;;
+        "-p 78002 -o lstart=:reused") printf '%s\\n' later-browser-start ;;
+        *) return 1 ;;
+    esac
+}
+kill() {
+    if [ "$1" != "-0" ]; then
+        printf '%s\\n' "$*" >> "$TB_SIGNALS"
+    fi
+    return 1
+}
+script=$1
+shift
+. "$script"
+"""
+    result = subprocess.run(["/bin/sh", "-c", inspect_and_stop, str(tool["script"]),
+                             str(tool["script"]), "stop"],
+                            env=dict(tool["env"], TB_BROWSER=browser, TB_SIGNALS=str(signals)),
+                            text=True, capture_output=True, timeout=5)
+    assert not signals.exists()
+    if browser in {"still-running", "legacy-time"}:
+        assert result.returncode == 1, result.stderr
+        message = "cannot verify" if browser == "legacy-time" else "browser is still running"
+        assert message in result.stderr
+        assert state.is_dir() and profile.is_dir()
+        assert (state / "launch-group").read_text() == "78002\n"
+    else:
+        assert result.returncode == 0, result.stderr
+        assert not state.exists() and not profile.exists()
 
 
 def test_stop_does_not_kill_the_same_browser_binary_with_another_profile(tool):
@@ -372,7 +460,7 @@ def test_stop_does_not_kill_a_reused_pid_with_another_start_time(tool):
         env=dict(tool["env"]))
     try:
         _record_state(tool, sleeper.pid, own_profile,
-                      started="Thu Jan  1 00:00:00 1970")
+                      started="UTC0 Thu Jan  1 00:00:00 1970")
 
         stopped = _run(tool, "stop")
         assert stopped.returncode == 0, stopped.stderr
@@ -883,7 +971,7 @@ def test_stop_never_resamples_a_reused_pid_as_the_expected_generation(tool):
         profile = tool["tmp"] / "own-profile"
         profile.mkdir()
         _make_lock(profile, replacement.pid)
-        _record_state(tool, replacement.pid, profile, started="expected-generation")
+        _record_state(tool, replacement.pid, profile, started="UTC0 expected-generation")
         tool["env"].update(PATH=str(bin_dir) + os.pathsep + tool["env"]["PATH"],
                            TB_PS=shutil.which("ps"), TB_PID=str(replacement.pid),
                            TB_EXPECTED="expected-generation", TB_REPLACEMENT="new-generation",
