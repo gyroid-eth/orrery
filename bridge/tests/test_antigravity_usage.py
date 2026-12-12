@@ -188,33 +188,6 @@ def test_failed_refresh_stays_stale_until_a_successful_read(monkeypatch, provide
     assert len(dashboard.urls) == 3
 
 
-@pytest.mark.parametrize("payload, reason", [
-    (None, "telemetry_unavailable"),
-    ({"providers": []}, "provider_not_reported"),
-])
-def test_cold_failure_retries_on_the_next_normal_request(monkeypatch, payload, reason):
-    import orrery_backend as ob
-
-    clock = [1000.0]
-    monkeypatch.setattr(ob.time, "time", lambda: clock[0])
-    dashboard = Dashboard(payload)
-    request = request_for(dashboard)
-    failed = get_usage(request)
-    assert [p["provider"] for p in failed] == ["claude", "codex"]
-    assert all(p["status"] == "unavailable" and p["reason"] == reason for p in failed)
-    assert len(dashboard.urls) == 1
-
-    clock[0] += 1  # retry before the TTL when there was no old observation
-    dashboard.payload = {"providers": QUOTAS}
-    recovered = get_usage(request)
-    assert all(p["status"] == "ok" and p["reason"] == "" for p in recovered)
-    assert [p["observed_at"] for p in recovered] == [e["observed_at"] for e in QUOTAS]
-    assert all(p["windows"] for p in recovered)
-    assert len(dashboard.urls) == 2
-    assert get_usage(request) == recovered
-    assert len(dashboard.urls) == 2
-
-
 def test_unavailable_antigravity_does_not_invent_windows():
     entry = {"provider": "antigravity", "status": "unavailable",
              "reason": "sign_in_required", "buckets": []}

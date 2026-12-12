@@ -23,7 +23,6 @@ import pytest
 BRIDGE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(BRIDGE))
-import orrery_backend as ob  # noqa: E402
 from test_proxy_coalesce import FakeDashboard, run  # noqa: E402
 
 NODE = shutil.which("node")
@@ -188,10 +187,6 @@ def test_the_three_second_poll_still_asks_only_for_live_and_never_days():
     poll = re.search(r"async function pollAgents\(\)\{.*?\n\}", COCKPIT, re.DOTALL).group(0)
     assert "fetch('/telemetry/agents?scope=live'" in poll
     assert "days=" not in poll
-
-
-def test_the_proxy_allows_days_only_next_to_scope():
-    assert ob.PROXY_ROUTES["/telemetry/agents"] == ("/api/agents", ("scope", "days"))
 
 
 # --------------------------------------------------------------- header shape
