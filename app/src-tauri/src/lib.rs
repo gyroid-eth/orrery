@@ -8,6 +8,8 @@ use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, Theme, Url, WebviewUrl,
     WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
+#[cfg(any(target_os = "macos", windows))]
+use tauri::menu::{Menu, MenuEvent, MenuItem};
 use tauri_plugin_global_shortcut::{
     Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutEvent, ShortcutState,
 };
@@ -994,6 +996,75 @@ fn toggle_window(app: &AppHandle, _shortcut: &Shortcut, event: ShortcutEvent) {
     }
 }
 
+#[cfg(any(target_os = "macos", windows))]
+const CLOSE_PANE_MENU_ID: &str = "orrery-close-pane";
+#[cfg(any(target_os = "macos", windows))]
+const CLOSE_WINDOW_MENU_ID: &str = "orrery-close-window";
+
+#[cfg(any(target_os = "macos", windows))]
+fn desktop_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    #[cfg(target_os = "macos")]
+    let (close_pane, close_window) = ("Cmd+W", "Cmd+Shift+W");
+    #[cfg(windows)]
+    let (close_pane, close_window) = ("Alt+W", "Alt+Shift+W");
+    let close = MenuItem::with_id(app, CLOSE_PANE_MENU_ID, "Close Pane", true, Some(close_pane))?;
+    let close_window = MenuItem::with_id(
+        app, CLOSE_WINDOW_MENU_ID, "Close Window", true, Some(close_window),
+    )?;
+    #[cfg(windows)]
+    {
+        // The default menu would take Ctrl+M from the terminal. Alt+F4 is
+        // already handled by the window system.
+        let file = tauri::menu::Submenu::with_items(app, "File", true, &[&close, &close_window])?;
+        Menu::with_items(app, &[&file])
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let menu = Menu::default(app)?;
+        for item in menu.items()? {
+            let Some(submenu) = item.as_submenu() else {
+                continue;
+            };
+            // Tauri puts the predefined Cmd+W in both File and Window on macOS.
+            for child in submenu.items()? {
+                if let Some(builtin) = child.as_predefined_menuitem() {
+                    let title = builtin.text()?.replace('&', "");
+                    if title == "Close" || title == "Close Window" {
+                        submenu.remove(builtin)?;
+                    }
+                }
+            }
+            if submenu.text()? == "File" {
+                submenu.prepend_items(&[&close, &close_window])?;
+            }
+        }
+        Ok(menu)
+    }
+}
+
+#[cfg(any(target_os = "macos", windows))]
+fn handle_desktop_close(app: &AppHandle, event: MenuEvent) {
+    let window_only = match event.id().as_ref() {
+        CLOSE_WINDOW_MENU_ID => true,
+        CLOSE_PANE_MENU_ID => false,
+        _ => return,
+    };
+    let Some(window) = app.webview_windows().into_values().find(|w| w.is_focused().unwrap_or(false))
+    else {
+        return;
+    };
+    if window_only || window.label() != "main" {
+        let _ = window.close();
+        return;
+    }
+    let focused = window.clone();
+    let _ = window.eval_with_callback("window.orreryCloseActivePane?.() === true", move |result| {
+        if result == "false" {
+            let _ = focused.close();
+        }
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Start on the bundled offline page. No configured HTTP page is loaded
@@ -1002,7 +1073,10 @@ pub fn run() {
     for window in &mut context.config_mut().app.windows {
         if window.label == "main" { window.url = WebviewUrl::App(PathBuf::from("index.html")); }
     }
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(any(target_os = "macos", windows))]
+    let builder = builder.menu(desktop_menu).on_menu_event(handle_desktop_close);
+    builder
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
