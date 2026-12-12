@@ -123,7 +123,8 @@ def browser(identity_mode="ok"):
     server.identity_mode = identity_mode
     server.prefs = {}
     server.prefs_rev = 0
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    # Reduce teardown latency when the server has no pending requests.
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
     try:
         with browser_client() as client:
             client.call("Page.enable")

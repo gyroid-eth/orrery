@@ -1,6 +1,5 @@
 from itertools import combinations
 from pathlib import Path
-import shlex
 import subprocess
 import sys
 
@@ -59,14 +58,24 @@ def test_unknown_or_shared_path_runs_everything(path):
     assert classify(record(path))[0] == "all"
 
 
-def test_mini_graph_ci_runs_all_mapped_graph_tests():
+@pytest.mark.parametrize("scope", ["mini-graph", "all", *FOCUSED])
+def test_mini_graph_ci_runs_all_mapped_graph_tests(scope):
     workflow = Path(__file__).resolve().parents[1] / ".github/workflows/tests.yml"
-    steps = yaml.safe_load(workflow.read_text())["jobs"]["supplemental"]["steps"]
+    jobs = yaml.safe_load(workflow.read_text())["jobs"]
+    steps = jobs["supplemental"]["steps"]
     step = next(step for step in steps if step.get("id") == "mini_graph")
-    commands = step["run"].replace("\\\n", " ").splitlines()
-    pytest_args = next(shlex.split(command) for command in commands if command.startswith("python -m pytest "))
     assert step["working-directory"] == "bridge"
-    assert {path.decode().removeprefix("bridge/") for path in GRAPH_TESTS} <= set(pytest_args)
+    assert step["env"]["SCOPE"] == "${{ needs.scope.outputs.scope }}"
+    # Exercise Bash array expansion without starting a browser or invoking pytest.
+    selection = step["run"][step["run"].index("units=()"):]
+    command = selection.replace("python -m pytest", r"printf '%s\n'")
+    args = subprocess.check_output(["bash", "-ec", command], env={"SCOPE": scope}, text=True).splitlines()
+    units = {"tests/test_mini_edge_geometry.py", "tests/test_button_language.py"}
+    mapped = {path.decode().removeprefix("bridge/") for path in GRAPH_TESTS}
+    assert mapped - units <= set(args)
+    assert units.intersection(args) == (units if scope == "mini-graph" else set())
+    assert "tests/test_button_language_browser.py" in args
+    assert any("tests -p ci_bridge_shards" in s.get("run", "") for s in jobs["bridge-shards"]["steps"])
 
 
 @pytest.mark.parametrize(("scope", "reader", "success"), [
