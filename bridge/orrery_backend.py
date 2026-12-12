@@ -389,12 +389,14 @@ PEER_STYLE_MAX_POST_BYTES = 4096
 _ANNOTATIONS_CACHE_SECONDS = 4.5
 _annotations_cache: tuple[float, dict[str, dict[str, str]]] = (0.0, {})
 _annotations_generation = 0
+_annotations_written_at = 0
 
 
 def invalidate_annotations_cache() -> None:
     """A completed annotation write fences every older compatibility read."""
-    global _annotations_cache, _annotations_generation
+    global _annotations_cache, _annotations_generation, _annotations_written_at
     _annotations_generation += 1
+    _annotations_written_at = int(time.time())
     _annotations_cache = (0.0, {})
 
 
@@ -609,10 +611,33 @@ def pane_has_pending_user_question(session: str, tmux_bin="tmux",
     return pending
 
 
+def _parse_roster(payload: bytes) -> dict | None:
+    try:
+        data = json.loads(payload)
+    except (TypeError, ValueError):
+        return None
+    return data if isinstance(data, dict) and isinstance(data.get("agents"), list) else None
+
+
+def _has_current_annotations(roster: dict) -> bool:
+    # Dashboard stamps a roster in whole seconds when observation begins.
+    # A roster from the second of a save can still contain the previous value.
+    stamp = roster.get("ts")
+    now = time.time()
+    return (type(stamp) is int and _annotations_written_at < stamp <= now
+            and stamp > now - _ANNOTATIONS_CACHE_SECONDS
+            and roster.get("ok") is not False and not (roster.get("degraded") or roster.get("error"))
+            and all(isinstance(row, dict) and "annot" in row
+                    and (row["annot"] is None or isinstance(row["annot"], dict))
+                    for row in roster["agents"]))
+
+
 def prepare_agents_payload(
     payload: bytes,
     labels: dict[str, dict[str, str]],
     tmux_bin="tmux",
+    *,
+    roster: dict | None = None,
 ) -> bytes:
     """The roster as the cockpit shows it: self-test agents dropped, cockpit
     annotations and conservative prose-question state added.
@@ -621,13 +646,10 @@ def prepare_agents_payload(
     is about half a megabyte every 3 s; dropping the self-test rows used to
     parse and write it a second time, once for every waiting tab.
     """
-    try:
-        data = json.loads(payload)
-    except (TypeError, ValueError):
+    data = roster if roster is not None else _parse_roster(payload)
+    if data is None:
         return payload
-    agents = data.get("agents") if isinstance(data, dict) else None
-    if not isinstance(agents, list):
-        return payload
+    agents = data["agents"]
     kept = [agent for agent in agents if not is_selftest_entry(agent)]
     changed = len(kept) != len(agents)
     roster_pass: dict[str, Any] = {}  # shared by this answer's question probes
@@ -2678,13 +2700,19 @@ async def fetch_proxied(
     options = {"timeout": ClientTimeout(total=timeout)} if timeout is not None else {}
     if rotation_evidence:
         options["headers"] = {EVIDENCE_HEADER: "1"}
+    annotations_generation = _annotations_generation
     async with http_session.get(url, **options) as response:
         body = await response.read()
         status = response.status
         content_type = response.headers.get("Content-Type", "application/octet-stream")
     if path == "/telemetry/agents" and status == 200:
-        labels = await annotations_by_agent(http_session)
-        body = await asyncio.to_thread(prepare_agents_payload, body, labels, tmux_bin)
+        roster = await asyncio.to_thread(_parse_roster, body)
+        labels = {}
+        if (roster is None or annotations_generation != _annotations_generation
+                or not _has_current_annotations(roster)):
+            labels = await annotations_by_agent(http_session)
+        if roster is not None:
+            body = await asyncio.to_thread(prepare_agents_payload, body, labels, tmux_bin, roster=roster)
     if path == SPAWN_CATALOG_ROUTE and status == 200:
         mode = 'fresh' if isinstance(tmux_bin, FreshTargetBoundary) else 'legacy'
         body = merge_spawn_catalog(body, runtime_mode=mode)
