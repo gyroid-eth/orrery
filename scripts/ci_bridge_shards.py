@@ -11,6 +11,21 @@ from xml.etree import ElementTree
 import pytest
 
 
+# 2026-12-11: median file seconds from 9 PRs' bridge JUnit reports × 7 cases/second.
+FILE_WEIGHTS = {
+    "tests/test_prompt_submission_e2e.py": 1160,
+    "tests/test_conversation_unchanged.py": 411,
+    "tests/test_demo_mode_browser.py": 340,
+    "tests/test_fresh_targets.py": 295,
+    "tests/test_prompt_input.py": 273,
+    "tests/test_update_sh.py": 270,
+    "tests/test_start_cockpit_telemetry.py": 251,
+    "tests/test_test_browser_script.py": 222,
+    "tests/test_question_probe_pane.py": 220,
+    "tests/test_start_cockpit_dashboard_probe.py": 186,
+}
+
+
 def digest(value):
     return sha256(value.encode("utf-8")).hexdigest()
 
@@ -21,10 +36,13 @@ def partition(nodeids, count):
         raise ValueError("duplicate collected node IDs")
     for node in nodeids:
         groups[node.split("::", 1)[0]].append(node)
+    weights = {path: FILE_WEIGHTS.get(path, len(group)) for path, group in groups.items()}
     shards = [[] for _ in range(count)]
-    for path, group in sorted(groups.items(), key=lambda pair: (-len(pair[1]), pair[0])):
-        shard = min(range(count), key=lambda index: (len(shards[index]), index))
-        shards[shard].extend(group)
+    loads = [0] * count
+    for path in sorted(groups, key=lambda path: (-weights[path], path)):
+        shard = min(range(count), key=loads.__getitem__)
+        shards[shard].extend(groups[path])
+        loads[shard] += weights[path]
     return shards
 
 
