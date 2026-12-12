@@ -19,6 +19,16 @@ def test_partition_preserves_file_groups_and_every_node():
     assert [set(s) for s in partition(list(reversed(nodes)), 3)] == [set(s) for s in shards]
 
 
+def test_four_shards_balance_measured_files_and_count_unlisted_cases():
+    heavy = ["tests/test_prompt_submission_e2e.py::test_one"]
+    a, b, c, d, e = [
+        [f"tests/test_{name}.py::test_{i}" for i in range(size)]
+        for name, size in zip("abcde", (4, 3, 2, 1, 1))
+    ]
+    nodes = e + d + c + b + a + heavy
+    assert partition(nodes, 4) == [heavy, a, b + e, c + d]
+
+
 def test_real_pytest_shards_and_rejects_missing_evidence(tmp_path):
     root = Path(__file__).resolve().parents[1] / 'scripts'
     for i in range(3):

@@ -70,7 +70,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2]
+        shard: [0, 1, 2, 3]
     env:
       # Inspect added commits for PRs and pushes, or the checked revision's history
       # for runs without a before SHA (see tools/test_no_personal_identifiers.py).
@@ -113,7 +113,7 @@ jobs:
         run: |
           set -euo pipefail
           python -m pytest -q -rs tests -p ci_bridge_shards \
-            --bridge-shard-count 3 --bridge-shard-index "$SHARD" \
+            --bridge-shard-count 4 --bridge-shard-index "$SHARD" \
             --bridge-shard-evidence "$RUNNER_TEMP/bridge-shard-$SHARD.json" \
             --junitxml="$RUNNER_TEMP/bridge-shard-$SHARD.xml"
       - uses: actions/upload-artifact@v4
@@ -357,7 +357,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/ci-test-reports"
-          python scripts/ci_bridge_shards.py "$RUNNER_TEMP/bridge-shards" 3 "$RUNNER_TEMP/ci-test-reports/bridge.xml"
+          python scripts/ci_bridge_shards.py "$RUNNER_TEMP/bridge-shards" 4 "$RUNNER_TEMP/ci-test-reports/bridge.xml"
 
       - name: Compare shadow and full test outcomes
         if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.scope != 'docs' }}
