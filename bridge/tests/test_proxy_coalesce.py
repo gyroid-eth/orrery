@@ -15,6 +15,7 @@ import asyncio
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 from aiohttp import ClientSession, ClientTimeout, web
 
@@ -57,7 +58,7 @@ async def start(app: web.Application, **options) -> tuple[web.AppRunner, str]:
     return runner, f"http://127.0.0.1:{port}"
 
 
-def run(scenario, dashboard: FakeDashboard, upstream_timeout: float = 6):
+def run(scenario, dashboard: FakeDashboard, upstream_timeout: float = 6, *, configure=None):
     async def main():
         upstream = web.Application()
         upstream.router.add_route("GET", "/{tail:.*}", dashboard.handle)
@@ -68,6 +69,8 @@ def run(scenario, dashboard: FakeDashboard, upstream_timeout: float = 6):
         backend[ob.TMUX_BIN_KEY] = ob.LegacyTargetBoundary("tmux")
         backend[ob.HTTP_SESSION_KEY] = ClientSession(timeout=ClientTimeout(total=upstream_timeout))
         backend[ob.PROXY_INFLIGHT_KEY] = {}
+        if configure is not None:
+            configure(backend)
         for path in ob.PROXY_ROUTES:
             backend.router.add_get(path, ob.proxy_dashboard)
         # cancel a handler when its client goes, as some aiohttp setups do, so
@@ -210,6 +213,91 @@ def test_permission_roster_does_not_join_the_short_background_poll(monkeypatch):
     assert [status for status, _ in actions] == [200, 200]
     assert actions[0] == actions[1]
     assert dash.asked_for("/api/agents") == 2
+
+
+def test_live_roster_etag_uses_the_final_representation_after_a_current_read(monkeypatch):
+    from session_actions import ACTIONS_KEY
+
+    dash = FakeDashboard(delay=0)
+    payload = {"agents": [{"name": "Kid", "running": True, "last_active": 120,
+                           "last_active_rel": "59s 前"}],
+               "project_key": "/fixture", "mail_reader_scope": "first-viewer"}
+    progress = {}
+    encoded_rosters = []
+
+    def dumps(value, **kwargs):
+        if isinstance(value, dict) and "session_actions" in value:
+            encoded_rosters.append(value)
+        return json.dumps(value, **kwargs)
+
+    monkeypatch.setattr(ob, "json", SimpleNamespace(loads=json.loads, dumps=dumps))
+
+    async def handle(request):
+        assert "If-None-Match" not in request.headers
+        assert "X-Orrery-Live-ETag" not in request.headers
+        if request.path != "/api/agents" or dash.status != 200:
+            return await FakeDashboard.handle(dash, request)
+        dash.asked.append(request.path_qs)
+        return web.json_response({**payload, "ts": len(dash.asked)})
+
+    dash.handle = handle
+
+    def configure(app):
+        app[ACTIONS_KEY] = SimpleNamespace(active=True, progress=lambda: dict(progress))
+
+    async def scenario(_get, client, url, _backend):
+        live = url + "/telemetry/agents?scope=live"
+        opt_in = {"X-Orrery-Live-ETag": "1"}
+        async with client.get(live, headers=opt_in) as response:
+            assert response.status == 200
+            first = await response.json()
+            assert first["agents"][0]["annot"]["role"] == "reader"
+            assert first["agents"][0]["last_active_rel"] == "59s 前"
+            assert first["session_actions"] == {}
+            tag = response.headers["ETag"]
+            assert tag.startswith('W/"')
+        conditional = {**opt_in, "If-None-Match": tag}
+        payload["agents"][0]["last_active_rel"] = "1m 前"
+        async with client.get(live, headers=conditional) as response:
+            assert response.status == 304
+            assert response.headers["ETag"] == tag
+            assert response.headers["Cache-Control"] == "no-store"
+            assert await response.read() == b""
+        assert dash.asked_for("/api/agents") == 2
+        assert len(encoded_rosters) == 1  # Do not serialize a body for a 304.
+
+        progress["Kid"] = "exiting"
+        async with client.get(live, headers=conditional) as response:
+            assert response.status == 200
+            assert (await response.json())["session_actions"] == progress
+            conditional["If-None-Match"] = response.headers["ETag"]
+
+        for change in (
+            lambda: payload["agents"][0].update(last_active=121),
+            lambda: payload.update(project_key="/second-project"),
+            lambda: payload.update(mail_reader_scope="second-viewer"),
+        ):
+            change()
+            async with client.get(live, headers=conditional) as response:
+                assert response.status == 200
+                assert (await response.json())["ts"] > first["ts"]
+                assert response.headers["ETag"] != conditional["If-None-Match"]
+                conditional["If-None-Match"] = response.headers["ETag"]
+
+        for endpoint, headers in ((live, {"If-None-Match": conditional["If-None-Match"]}),
+                                  (url + "/telemetry/agents?days=7", conditional),
+                                  (live, {**conditional, "X-Orrery-Action-Check": "1"})):
+            async with client.get(endpoint, headers=headers) as response:
+                assert response.status == 200
+                assert "ETag" not in response.headers
+
+        for status in (403, 409, 503):
+            dash.status = status
+            async with client.get(live, headers=conditional) as response:
+                assert response.status == status
+                assert "ETag" not in response.headers
+
+    run(scenario, dash, configure=configure)
 
 
 def test_an_error_status_is_passed_on_to_every_waiting_tab():

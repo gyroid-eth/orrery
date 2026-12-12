@@ -7466,7 +7466,11 @@ OrreryDemo.ready.then(connect);
 function tick(){const d=new Date();
   document.getElementById('clock').textContent=
     [d.getHours(),d.getMinutes(),d.getSeconds()].map(x=>String(x).padStart(2,'0')).join(':');}
-if(!soloSession){tick();setInterval(tick,1000);}
+if(!soloSession){
+  tick();
+  // Expire roster indicators even when its HTTP response is unchanged.
+  setInterval(()=>{tick();if(!document.hidden)tickRosterClock(Date.now());},1000);
+}
 
 /* ── usage pill (account windows; /telemetry/usage) ── */
 const USAGE_BALANCE_LOW=5;
@@ -8260,7 +8264,7 @@ function paintRosterProvider(el,agent){
 const LINEAGE_PALETTE=["#5fb3a3","#b58be0","#83b06a","#e0a45f","#6f9bd1","#cf7f9c",
                        "#7ec8b1","#bfa14a","#9d8cd0","#6fbf8f","#d09a6f","#8fb0cf"];
 const lineageHue=new Map();        // agent name -> hex (by spawn root)
-let lineageParent=new Map();       // child -> parent (spawn edge)
+let lineageParent=new Map(),lineageRevision=0;       // child -> parent (spawn edge)
 function rootOf(n){let cur=n,g=0;const seen=new Set();
   while(lineageParent.has(cur)&&!seen.has(cur)&&g++<128){seen.add(cur);cur=lineageParent.get(cur);}return cur;}
 // strip the leading activity glyph from a pane title: whitespace + Braille
@@ -8275,8 +8279,17 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','
 /* Floor the argument as well as the clock: observed_active comes from
    time.time() and carries a fraction, which rendered as
    "11.976186990737915s ago" beside rows reading "3h ago". */
-function relTime(ts){if(!ts)return'';const d=Math.max(0,Math.floor(Date.now()/1000)-Math.floor(ts));
-  if(d<60)return d+'s';if(d<3600)return Math.floor(d/60)+'m';if(d<86400)return Math.floor(d/3600)+'h';return Math.floor(d/86400)+'d';}
+function relTime(ts,now=Date.now()){
+  if(!ts)return'';
+  const d=Math.max(0,Math.floor(now/1000)-Math.floor(ts));
+  if(d<60)return d+'s';
+  if(d<3600)return Math.floor(d/60)+'m';
+  if(d<86400)return Math.floor(d/3600)+'h';
+  return Math.floor(d/86400)+'d';
+}
+function rosterActivityLabel(ts,now){
+  return Number.isFinite(ts)&&ts>0?relTime(ts,now)+' ago':'—';
+}
 function svgEl(tag,attrs){const e=document.createElementNS("http://www.w3.org/2000/svg",tag);
   for(const k in attrs)e.setAttribute(k,attrs[k]);return e;}
 
@@ -10259,6 +10272,12 @@ function setHidden(node,hidden){hidden=!!hidden;if(node.hidden!==hidden)node.hid
 function setTitle(node,value){value=String(value);if(node.title!==value)node.title=value;}
 function setBox(node,name,value){value=String(value);if(node.style.getPropertyValue(name)!==value)node.style.setProperty(name,value);}
 
+function paintRosterActivityTime(dot,ts,now){
+  const status=dot.getAttribute('aria-label');
+  const age=rosterActivityLabel(ts,now);
+  setTitle(dot,age==='—'?status:status+' · '+age);
+}
+
 function tileFor(a){
   let el=tiles.get(a.name);
   if(!el){
@@ -10280,6 +10299,7 @@ function tileFor(a){
       </div>
       <span class="agent-status" role="img"></span>
       <span class="bulk-check" aria-hidden="true"></span>`;
+    el.statusDot=el.querySelector('.agent-status');
     el.onclick=event=>handleRosterTileClick(a.name,event);
     el.dataset.agent=a.name;
     el.querySelector('.pin-toggle').onclick=event=>handlePinToggle(a.name,event);
@@ -10315,10 +10335,10 @@ function paintTile(el,a){
   const stall=el.querySelector('.roster-stall');
   setHidden(stall,!(a.running&&a.act_state==='stalled'));
   setTitle(stall,a.stall_reason||'Stalled');
-  const dot=el.querySelector('.agent-status');
+  const dot=el.statusDot;
   dot.toggleAttribute('data-pending-action',Boolean(action||starting));
   setAttr(dot,'aria-label',status);
-  setTitle(dot,status);
+  paintRosterActivityTime(dot,a.last_active);
   paintAgentPortrait(el.querySelector('.face'),a.name);
   const name=el.querySelector('.cname');
   setTitle(name,label);
@@ -10742,7 +10762,8 @@ function rosterOrder(agents,reveal,peerModel){
       children.get(parent).push(item);
     }
   }
-  const visited=new Set(),rows=[],recent=Date.now()-60000;
+  const activityWindow=60_000;
+  const visited=new Set(),rows=[],recent=Date.now()-activityWindow;
   const visit=(item,depth,isPinned,hidden=false)=>{
     const {key,name,element,remote,agent,working,needsInput}=item;
     if(visited.has(key))return null;
@@ -10750,19 +10771,23 @@ function rosterOrder(agents,reveal,peerModel){
     const folded=!reveal&&item.folded;
     const row={name,element,remote,depth,isPinned,hidden,index:rows.length};
     rows.push(row);
-    let activity=0,hasWorkingChild=false;
+    let activity=0,hasWorkingChild=false,activityUntil=0;
     for(const child of children.get(key)||[]){
       const branch=visit(child,depth+1,isPinned,hidden||folded);
       if(!branch)continue;
       activity=Math.max(activity,branch.activity);
       hasWorkingChild||=branch.working;
+      activityUntil=Math.max(activityUntil,branch.activityUntil);
     }
     row.end=rows.length;
     row.folded=folded&&row.end>row.index+1;
     row.activity=activity;
     row.foldedWorking=row.folded&&hasWorkingChild;
-    const ownActivity=agent.running&&(working||(remote?serverActivity(agent):activityOf(agent))>recent)?1:0;
-    return {activity:Math.max(activity,needsInput?2:ownActivity),working:working||hasWorkingChild};
+    row.activityUntil=activityUntil;
+    const at=agent.running?(remote?serverActivity(agent):activityOf(agent)):0;
+    const ownActivity=agent.running&&(working||at>recent)?1:0;
+    return {activity:Math.max(activity,needsInput?2:ownActivity),working:working||hasWorkingChild,
+      activityUntil:Math.max(activityUntil,ownActivity&&!working?at+activityWindow:0)};
   };
   for(const a of pinned)visit(a,0,true);
   for(const a of roots)visit(a,0,false);
@@ -10790,6 +10815,15 @@ function paintRosterFold(el,row,reveal){
     setTitle(button,label);
   }
   setText(button.querySelector('.roster-fold-count'),row.folded?count:'');
+}
+function tickRosterClock(now){
+  for(const agent of liveRosterAgents){
+    const tile=tiles.get(agent.name);
+    if(tile&&!tile.matches('.folded-out,.filtered-out'))
+      paintRosterActivityTime(tile.statusDot,agent.last_active,now);
+  }
+  if(rosterRows.some(row=>row.folded&&row.activity===1&&!row.foldedWorking&&row.activityUntil<=now))
+    reorderRoster(currentAgents);
 }
 function reorderRoster(live,positions=null){
   const reveal=rosterSelectMode||needOnly||Boolean(normalizeSearchText(rosterFilter.value));
@@ -11196,6 +11230,7 @@ function finishSharedPermissionRestart(name,operation,result){
   const restart=permissionRestarts.get(name);
   if(!restart?.shared||restart.accepted||restart.operation&&restart.operation!==operation)return;
   if(result==='restarted'){
+    clearTimeout(restart.timer);
     restart.accepted=true;
     permissionRefusals.delete(permissionRefusalKey(restart.original));
     reconnectPermissionRestartTab(name,restart);
@@ -11212,12 +11247,24 @@ function observeSharedSessionActions(progress){
     }
   }
   for(const [name,restart] of permissionRestarts){
-    if(!restart.shared||restart.accepted||active[name]==='restarting')continue;
+    if(!restart.shared||restart.accepted)continue;
+    if(active[name]==='restarting'){
+      clearTimeout(restart.timer);
+      restart.timer=null;
+      continue;
+    }
     const outcome=outcomes[name];
     if(!restart.operation||outcome?.operation===restart.operation){
       finishSharedPermissionRestart(name,outcome?.operation,outcome?.result);
-    }else if(performance.now()-restart.startedAt>240000){
-      finishPermissionRestart(name,{failed:true});
+    }else{
+      // The last roster could not confirm this operation. Its deadline must
+      // still run when subsequent polls reuse that result without rendering.
+      const remaining=240000-(performance.now()-restart.startedAt);
+      if(remaining<0)finishPermissionRestart(name,{failed:true});
+      else if(!restart.timer)restart.timer=setTimeout(()=>{
+        if(permissionRestarts.get(name)===restart&&!restart.accepted)
+          finishPermissionRestart(name,{failed:true});
+      },Math.ceil(remaining)+1);
     }
   }
   for(const [name,action] of pendingAgentExits){
@@ -11267,10 +11314,12 @@ function reconcileIncompleteRoster(incoming,{incomplete=false,pendingLaunch=fals
   return next;
 }
 let lastAgentsRawText='',lastAgentsStateSig='',peerSnapshotRev=0;
+let lastAgentsETag='';
 async function pollAgents(){
   const annotationEpoch=rosterAnnotationEpoch;
   // A poll already in flight when Resume returned can still describe the old launch.
-  const acceptedRestarts=[...permissionRestarts].filter(([,restart])=>restart.accepted);
+  const restarts=[...permissionRestarts];
+  const acceptedRestarts=restarts.filter(([,restart])=>restart.accepted);
   const finishedExits=new Set();
   pendingAgentExits.forEach(action=>{
     if(action.original.category==='finished')finishedExits.add(action);
@@ -11278,15 +11327,25 @@ async function pollAgents(){
   try{
     // only the live rows and the retired names: the full 30-day roster is
     // ~30x larger, but a finished shell is already missing from the live list.
-    const response=await (finishedExits.size
-      ?fetch('/telemetry/agents',{cache:'no-store'})
-      :fetch('/telemetry/agents?scope=live',{cache:'no-store'}));
+    const liveOnly=finishedExits.size===0;
+    const validator=liveOnly&&lastAgentsRawText&&lastAgentsETag;
+    const headers={'X-Orrery-Live-ETag':'1'};
+    if(validator)headers['If-None-Match']=validator;
+    const response=await (liveOnly
+      ?fetch('/telemetry/agents?scope=live',{cache:'no-store',headers})
+      :fetch('/telemetry/agents',{cache:'no-store'}));
     noteBackendBoot(response.headers.get('X-Orrery-Boot'));
+    const unchanged=response.status===304;
+    const responseTag=liveOnly?(response.headers.get('ETag')||''):'';
+    if(unchanged){
+      if(!validator||validator!==lastAgentsETag)return false;
+      if(responseTag!==validator){lastAgentsETag='';return false;}
+    }
     // a 502/503 is no roster: keep the tiles. Slow is not offline: the backend
     // gave up after 6 s ("dashboard slow"), or the dashboard itself said it is
     // busy (503 {"error":"busy"}); either way the next tick asks again
-    if(!response.ok){
-      lastAgentsRawText='';
+    if(!response.ok&&!unchanged){
+      lastAgentsRawText=lastAgentsETag='';
       document.dispatchEvent(new CustomEvent('oc:context-rotation',{detail:null}));
       const why=await response.json().catch(()=>({}));
       if(why&&(why.error==='dashboard slow'||why.error==='busy')){
@@ -11294,17 +11353,20 @@ async function pollAgents(){
       throw new Error(String(response.status));
     }
     const stateSig=[
-      annotationEpoch,lineageParent.size,availableSessions.size,
+      annotationEpoch,lineageRevision,availableSessions.size,
       pendingAgentExits.size,acceptedRestarts.length,finishedExits.size,
+      JSON.stringify(restarts.map(([name,restart])=>[name,restart.operation])),
       spawnLaunching?1:0,rosterGrouping,needOnly?1:0,peerSnapshotRev,
       window.OrreryPeerFixture?.isEnabled?.()?1:0,pinnedAgents.size,
       rosterSelectMode?1:0,bulkSelectedPeers.size,rosterFilter?.value||'',
     ].join('|');
     let d,rawText='';
-    if(typeof response.text==='function'){
-      rawText=await response.text();
+    if(unchanged||typeof response.text==='function'){
+      // Keep the last successful live body in this tab for local UI changes.
+      rawText=unchanged?lastAgentsRawText:await response.text();
       if(annotationEpoch!==rosterAnnotationEpoch)return false;
       if(rawText&&rawText===lastAgentsRawText&&stateSig===lastAgentsStateSig&&currentAgents.length>0){
+        lastAgentsETag=responseTag;
         if(!rosterTag.hidden)rosterTag.hidden=true;
         if(rosterTag.textContent!=='')rosterTag.textContent='';
         if(agentDot.className!=='dot open')agentDot.className='dot open';
@@ -11313,11 +11375,12 @@ async function pollAgents(){
       }
       d=JSON.parse(rawText);
     }else{
-      lastAgentsRawText='';
+      lastAgentsRawText=lastAgentsETag='';
       d=await response.json();
     }
     if(annotationEpoch!==rosterAnnotationEpoch||!Array.isArray(d?.agents))return false;
     lastAgentsRawText=rawText;lastAgentsStateSig=stateSig;
+    lastAgentsETag=rawText?responseTag:'';
     document.dispatchEvent(new CustomEvent('oc:context-rotation',{detail:d.context_rotation||null}));
     liveRetiredNames=pruneRetiredPins(d);
     // warmup(warm-*/pending-*) はプール予熱でありエージェントではない。
@@ -11360,7 +11423,7 @@ async function pollAgents(){
     if(agentDot.className!=='dot open')agentDot.className='dot open';
     noteStartupAgentsReady();
   }catch(e){
-    lastAgentsRawText='';
+    lastAgentsRawText=lastAgentsETag='';
     document.dispatchEvent(new CustomEvent('oc:context-rotation',{detail:null}));
     rosterTag.hidden=false;rosterTag.textContent='dashboard offline';agentDot.className='dot error';return false;
   }
@@ -11423,6 +11486,9 @@ async function pollGraph(){
     const g=await response.json();
     const parent=new Map();
     (g.spawn||[]).forEach(s=>{if(s.source&&s.target)parent.set(s.target,s.source);});
+    // A legacy roster row can change parent without changing the number of links.
+    if(parent.size!==lineageParent.size||[...parent].some(([child,name])=>lineageParent.get(child)!==name))
+      lineageRevision++;
     lineageParent=parent;
   }catch(e){return false;/* keep last lineage */}
 }
