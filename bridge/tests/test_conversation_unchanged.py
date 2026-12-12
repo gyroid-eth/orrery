@@ -698,7 +698,9 @@ def test_an_expired_api_36_never_authorizes_non_codex_content(tmp_path, monkeypa
                             body = await response.json()
                         assert body.get('error') == 'dashboard_upgrade_required' and not body.get('events'), body
                         if i == 0:
-                            await asyncio.sleep(.75)
+                            refresh = shared.get('version_task')
+                            if refresh is not None:
+                                await asyncio.wait({refresh}, timeout=.75)
                     assert 'version' not in shared or shared['version'][1] == 34  # never extended
                 finally:
                     await runner.cleanup()
