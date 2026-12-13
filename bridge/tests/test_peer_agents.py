@@ -1784,12 +1784,17 @@ def test_remote_rows_reuse_shared_row_typography_and_keep_full_names():
           }
           return null;
         }
+        const overflow = A.createRemoteRow(doc, null, {...agent,
+          raw: {...agent.raw, harness_kind:'dsh', ctx_used:136, ctx_window:'33K'}}, {isPinned:false});
+        const context = findClass(overflow, 'roster-context');
         const groupRow = A.createRemoteRow(doc, null, agent, { isPinned: false });
         const pinnedRow = A.createRemoteRow(doc, null, agent, { isPinned: true });
         const groupName = findClass(groupRow, 'cname');
         const pinnedName = findClass(pinnedRow, 'cname');
         const pinnedBadge = findClass(pinnedRow, 'peer-pinned-machine');
         console.log(JSON.stringify({
+          overflow: [context.getAttribute('aria-valuenow'), context.getAttribute('aria-valuetext'),
+            context.children[0].children[0].style.width, context.children[1].textContent],
           groupTitle: groupName && groupName.getAttribute('title'),
           groupText: groupName && groupName.textContent,
           pinnedTitle: pinnedName && pinnedName.getAttribute('title'),
@@ -1801,6 +1806,7 @@ def test_remote_rows_reuse_shared_row_typography_and_keep_full_names():
         }));
         """
     )
+    assert dom_data["overflow"] == ["100", "136% used", "100%", "136%"]
     assert dom_data["groupTitle"] == "VeryLongRemoteAgentNameExample"
     assert dom_data["groupText"] == "VeryLongRemoteAgentNameExample"
     assert dom_data["pinnedTitle"] == "VeryLongRemoteAgentNameExample"
@@ -2299,3 +2305,13 @@ def test_peer_detail_model_from_raw_uses_the_roster_machine_offline_rule():
         "stale": True,
         "status": True,
     }
+
+
+def test_remote_dsh_overflow_is_not_a_legacy_token_count():
+    assert run_node("""
+      const row = {name:'Peer', program:'dsh', ctx_window:'33K', ctx_used:136};
+      const pct = patch => A.contextPercentFor({...row, ...patch});
+      console.log(JSON.stringify([A.peerDetailModelFromRaw(row).used, pct({ctx_window:33000}),
+        pct({ctx_window:200000,ctx_used:42000}), pct({program:'claude'}), pct({ctx_window:null}),
+        pct({ctx_used:44000}), pct({ctx_used:999}), pct({ctx_used:0})]));
+    """) == [136, 0, 21, None, None, None, 999, 0]
