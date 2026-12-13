@@ -174,7 +174,7 @@ Settings の `Usage` で、Claude・Codex・OpenCode Go・DeepSeekなどのprovi
 - **Codex**: `5h`、`7d`。Spark などの名前付きの追加枠は `ADDITIONAL LIMIT` の下に分けて出し、pill の値には使いません。追加枠を全く使っていないときは `untouched · 5h / 7d at 100% left` の 1 行にまとめます
 - **OpenCode Go**: `5h`・週・月の3枠を読み、pill には残りが最も少ない枠の % を出します。pill または `Usage left` を開くと3枠とも表示します
 - **Antigravity**: Gemini の `5h` と `7d`
-- 数字と輪の色: 50% より上は緑、50% 以下で黄、20% 以下で赤
+- ヘッダー・詳細の円・横棒・残量の数字は同じ色: 50% より上は緑、50% 以下で黄、20% 以下で赤。古い値や取得不能はグレー。消費ペースは三角形マーカーとツールチップで確認できます。
 - 各 dial の下は reset までの時間（`in 2h 59m`、`in 3d`）。見出しの右は、いちばん早い reset の時刻
 
 **取得元と更新の間隔**: cockpit は provider を直接読みません。ORRERY Telemetry の dashboard が読んだ値（`/api/quotas`）を、ORRERY backend 経由で受け取ります。

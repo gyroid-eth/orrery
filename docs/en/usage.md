@@ -174,7 +174,7 @@ In Settings, `Usage` lets you show or hide each provider, including Claude, Code
 - **Codex**: `5h` and `7d`. Named additional quotas such as Spark are shown separately under `ADDITIONAL LIMIT` and are not used for the pill's value. When an additional quota has not been used at all, it is collapsed into one line: `untouched · 5h / 7d at 100% left`
 - **OpenCode Go**: reads three windows (5-hour, weekly, and monthly). The pill shows the percentage left in the window with the least remaining, and opening the pill or `Usage left` shows all three.
 - **Antigravity**: Gemini `5h` and `7d`
-- Number and ring colors: green above 50%, yellow at 50% or below, red at 20% or below
+- Header, dial, bar and remaining-percent text share the same colors: green above 50%, yellow at 50% or below, red at 20% or below. Stale or unavailable readings are gray. Pace is shown by the triangular caret and tooltip.
 - Under each dial is the time until reset (`in 2h 59m`, `in 3d`). To the right of the heading is the time of the earliest reset
 
 **Source and update interval**: the cockpit does not read providers directly. It receives the values that the ORRERY Telemetry dashboard has read (`/api/quotas`) through the ORRERY backend.
