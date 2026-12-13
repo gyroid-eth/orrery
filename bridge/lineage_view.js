@@ -118,10 +118,35 @@ function layout(keys,parents,{compact=false,slot=SLOT}={}){
   return {width,height:total,positions,roots,loners,dividerY};
 }
 
+const APPEARANCE_DEFAULTS=Object.freeze({shape:'curved',widthMode:'standard',width:1.5,backgroundOpacity:100});
+function normalizeAppearance(saved){
+  const range=(key,min,max,step)=>{
+    const value=saved?.[key];
+    const clamped=Number.isFinite(value)?Math.max(min,Math.min(max,value)):APPEARANCE_DEFAULTS[key];
+    return Number((min+Math.round((clamped-min)/step)*step).toFixed(2));
+  };
+  return {
+    shape:['orthogonal','rounded','curved'].includes(saved?.shape)?saved.shape:APPEARANCE_DEFAULTS.shape,
+    // Preserve explicit fixed widths saved by the first version of this setting.
+    widthMode:['standard','fixed'].includes(saved?.widthMode)?saved.widthMode:
+      Number.isFinite(saved?.width)?'fixed':APPEARANCE_DEFAULTS.widthMode,
+    width:range('width',.5,4,.1),
+    backgroundOpacity:range('backgroundOpacity',0,100,1),
+  };
+}
+
 // From under the parent's caption to the top of the child's ring.
-function linkPath(from,to){
-  const y1=from.y+BELOW,y2=to.y-ABOVE,middle=(y1+y2)/2;
-  return `M${from.x},${y1} C${from.x},${middle} ${to.x},${middle} ${to.x},${y2}`;
+// Every child retains its own complete path so Mail can follow it in either direction.
+function linkPath(from,to,shape=APPEARANCE_DEFAULTS.shape){
+  const x1=from.x,x2=to.x,y1=from.y+BELOW,y2=to.y-ABOVE,middle=(y1+y2)/2;
+  if(shape==='curved')return `M${x1},${y1} C${x1},${middle} ${x2},${middle} ${x2},${y2}`;
+  if(x1===x2)return `M${x1},${y1} L${x2},${y2}`;
+  if(shape==='rounded'){
+    const radius=Math.min(12,Math.abs(x2-x1)/2,Math.abs(y2-y1)/2);
+    const dx=Math.sign(x2-x1)*radius,dy=Math.sign(y2-y1)*radius;
+    return `M${x1},${y1} L${x1},${middle-dy} Q${x1},${middle} ${x1+dx},${middle} L${x2-dx},${middle} Q${x2},${middle} ${x2},${middle+dy} L${x2},${y2}`;
+  }
+  return `M${x1},${y1} L${x1},${middle} L${x2},${middle} L${x2},${y2}`;
 }
 
 /* A Mail line bows aside, so it never reads as a parent link and does not run
@@ -177,7 +202,7 @@ function drawNebula(svgEl,{defs,layer,width,height,positions,parents,machineOf,c
 }
 
 function createNebulaLayer(svgEl,viewport){
-  const element=svgEl('g',{'aria-hidden':'true','pointer-events':'none'});
+  const element=svgEl('g',{class:'lineage-background','aria-hidden':'true','pointer-events':'none'});
   const vector=svgEl('g');
   element.appendChild(vector);
   let geometry='',source='',width=0,height=0,rasterSize='',revision=0,picture=null;
@@ -245,12 +270,12 @@ function createNebulaLayer(svgEl,viewport){
   return {element,update};
 }
 
-function drawLinks(svgEl,{layer,positions,parents,nameOf,machineOf}){
+function drawLinks(svgEl,{layer,positions,parents,nameOf,machineOf,shape}){
   parents.forEach((parent,child)=>{
     const from=positions.get(parent),to=positions.get(child);
     if(!from||!to)return;
     layer.appendChild(svgEl('path',{
-      class:'lineage-edge',d:linkPath(from,to),fill:'none',
+      class:'lineage-edge',d:linkPath(from,to,shape),fill:'none',
       stroke:'var(--ink)','stroke-opacity':.86,'stroke-width':3.4,'stroke-linecap':'round',
       'data-parent':nameOf(parent),'data-child':nameOf(child),'data-child-key':child,
       'data-cross-machine':machineOf(parent)===machineOf(child)?'0':'1',
@@ -258,7 +283,7 @@ function drawLinks(svgEl,{layer,positions,parents,nameOf,machineOf}){
   });
 }
 
-const api={resolveParents,layout,linkPath,mailPath,drawNebula,createNebulaLayer,drawLinks,LONE_SCALE};
+const api={resolveParents,layout,linkPath,normalizeAppearance,APPEARANCE_DEFAULTS,mailPath,drawNebula,createNebulaLayer,drawLinks,LONE_SCALE};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 else root.OrreryLineage=api;
 })(typeof window!=='undefined'?window:globalThis);

@@ -99,6 +99,14 @@
 }
 .orrery-mail-edge > .orrery-mail-edge-core:is(.orrery-comm-edge,.orrery-history-edge){stroke:var(--amber)}
 .orrery-mail-edge > .orrery-mail-edge-core.orrery-spawn-edge.mail-live{--mini-edge-core-opacity:.92}
+/* Preserve the standard zoom-scaled tree and Mail strokes unless a fixed
+   screen-space width is explicitly selected. Background opacity also applies
+   to the cached full-screen raster without rerasterizing it. */
+[data-lineage] .lineage-background{opacity:var(--lineage-background-opacity,1);pointer-events:none}
+[data-lineage][data-lineage-width-mode="fixed"] .lineage-edge,
+[data-lineage][data-lineage-width-mode="fixed"] .lineage-mail-layer .orrery-mail-edge>.orrery-mail-edge-core{
+  stroke-width:var(--lineage-link-width,1.5px);vector-effect:non-scaling-stroke;
+}
 .orrery-mail-edge-hit{
   fill:none;stroke:transparent;stroke-width:14px;vector-effect:non-scaling-stroke;pointer-events:stroke;
 }
