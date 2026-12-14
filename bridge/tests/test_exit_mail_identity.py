@@ -121,7 +121,7 @@ def test_both_cockpit_entries_reach_exit_for_every_harness(program, fresh, entry
         if fresh:
             assert writes[0][1]["mail_instance_id"] == MAIL_INSTANCE
             assert writes[0][1]["mail_agent_id"] == MAIL_AGENT_ID
-        assert audit == []
+        assert audit == [("exit", "FixtureAgent", "accepted", None)]
     asyncio.run(run())
 
 
@@ -215,3 +215,40 @@ def test_desktop_exit_delivery_and_stop_are_distinct(prefer, stale, busy):
             assert calls[2:] == ["/api/agents?scope=live", "/api/agents"]
             assert result["result"] == "exited" and result["stopped"] is True
     asyncio.run(run())
+
+
+def test_fast_exit_is_audited_once_and_blocks_repeats_until_expiry(capsys):
+    from orrery_backend import log_agent_action
+    from session_actions import dashboard_request
+
+    async def run():
+        writes = []
+
+        async def send(request):
+            writes.append(await request.json())
+            return web.json_response({"ok": True, "actions": ["exit-sent"]})
+
+        upstream = web.Application()
+        upstream.router.add_post("/api/exit", send)
+        async with TestClient(TestServer(upstream)) as client:
+            async def dashboard(path, payload=None, *, timeout):
+                if payload is None:
+                    return {"agents": [row()]}
+                return await dashboard_request(client.session, str(client.make_url("/")).rstrip("/"),
+                                               log_agent_action, path, payload, timeout=timeout)
+
+            service = SessionActions(dashboard, audit=log_agent_action)
+            name = "FixtureAgent"
+            assert (await service.run(name, "exit", wait_for_exit=False))["result"] == "sent"
+            for wait in (True, False):
+                repeat = await service.run(name, "exit", wait_for_exit=wait)
+                assert not repeat["ok"] and repeat["error"] == "Exit was already requested"
+            assert len(writes) == 1
+            service.recent[name] = (0, service.recent[name][1])
+            assert (await service.run(name, "exit", wait_for_exit=False))["ok"]
+            assert len(writes) == 2
+
+    asyncio.run(run())
+    records = [json.loads(line.removeprefix("[orrery action] ")) for line in capsys.readouterr().err.splitlines()]
+    assert [item["status"] for item in records] == ["sent", "refused", "refused", "sent"]
+    assert all(item["confirmed"] is False for item in records)
