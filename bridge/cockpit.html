@@ -12104,6 +12104,14 @@ function localTabKeyOf(agent){
   if(base&&slug&&slug!=='this-machine')return `${base}@${slug}`;
   return base||qualified;
 }
+function referenceSourceName(name){
+  if(remoteTabs.has(name))return name;
+  const agent=currentAgentNamed(name);
+  const local=currentCrewPeerSnapshot()?.machines?.find(machine=>machine.isLocal);
+  const slug=local?.slug||agent?.machine_slug;
+  if(slug&&slug!=='this-machine'&&PEER_SLUG_RE.test(slug))return name+'@'+slug;
+  return agent||local?localTabKeyOf(agent||{name}):name;
+}
 const PEER_SLUG_RE=/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 function stripPeerSuffix(name){
   return String(name||'').replace(/@[^@\s]+$/,'').trim();
@@ -18318,7 +18326,7 @@ const conversationView=(()=>{
         frame?.addEventListener('load',wrapFrame);wrapFrame();
       }
       instance=OrreryConversation.mountWorkspace({
-        source:remoteSource,
+        source:remoteSource,referenceSourceName,
         defaultView,
         initialOpen:name=>{
           const group=sessionGroups.get(name);

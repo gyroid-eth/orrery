@@ -101,7 +101,7 @@ def test_quote_follows_same_pane_after_reattach_but_not_another_binding():
     let current=true;
     const reply=window.OrreryConversationReply.mount({host,input,getTarget:()=>previous,
       onError:text=>errors.push(text)});
-    assert.ok(reply.add({agent:'Fixture',kind:'message',role:'assistant',eventId:'fixture',
+    assert.ok(reply.add({agent:'Fixture',kind:'text',role:'assistant',eventId:'fixture',
       text:'Quoted line',isCurrent:()=>current}));
     const guard=reply.guard(['Fixture']);
     assert.equal(guard(replacement),true);
@@ -114,6 +114,12 @@ def test_quote_follows_same_pane_after_reattach_but_not_another_binding():
     current=false;
     assert.equal(guard(replacement),false);
     assert.equal(reply.hasReference,true);
+    // An explicitly addressed peer may not have an open pane yet.
+    assert.equal(reply.guard(['Other@node-b'])(null),true);
+    assert.equal(reply.guard()({session:'Other'}),true);
+    const staged=reply.guard(['Other@node-b']);
+    reply.clear();
+    assert.equal(staged(null),false);
     """)
 
 

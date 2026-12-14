@@ -116,7 +116,7 @@
   const referenceClock=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
   const missingReference='The quoted message is not in the loaded part of this conversation.';
   let closeActiveNotice=null;
-  function mount({getContext,source=new root.OrreryConversationSource.Source(),pollMs=4000,renderEvent=null,host=null,control=null,expandControl=null,panelId='conversationPanel',bindToggle=true,onActivate=()=>{},onState=()=>{},onCoverageChange=null,onTerminalReveal=null,focusControl=null,jumpToEvent=null,openExternalUrl=null,renderPeerAvatar=null,renderAvatar=null,configureAgentButton=null,onReference=null}){
+  function mount({getContext,referenceSourceName=name=>name,source=new root.OrreryConversationSource.Source(),pollMs=4000,renderEvent=null,host=null,control=null,expandControl=null,panelId='conversationPanel',bindToggle=true,onActivate=()=>{},onState=()=>{},onCoverageChange=null,onTerminalReveal=null,focusControl=null,jumpToEvent=null,openExternalUrl=null,renderPeerAvatar=null,renderAvatar=null,configureAgentButton=null,onReference=null}){
     let screen=host||document.querySelector('.screen');
     const toggle=control||document.getElementById('conversationToggle');
     const listeners=[];
@@ -188,6 +188,7 @@
     function reference(event,text,kind,beforeFocus){
       const key=contextKey,signature=JSON.stringify(event),owner=agent;
       const value={agent:owner,eventId:event.id,role:event.role||'assistant',ts:event.ts||'',text,kind,
+        sourceName:kind==='text'?referenceSourceName(owner):owner,
         isCurrent:()=>fingerprint(getContext()||{})===key&&(!events.has(event.id)||JSON.stringify(events.get(event.id))===signature)};
       return onReference?.(value,()=>{
         hideSelection();onActivate();beforeFocus();
@@ -1388,7 +1389,8 @@
       for(const button of panel.querySelectorAll('.conversation-reference-link')){
         const ref=referenceCards.get(button);
         if(!ref)continue;
-        const available=Boolean(referenceRow(ref.id)||canReadReference(ref));
+        // Recorded ids are scoped to the source conversation.
+        const available=ref.sameConversation&&Boolean(referenceRow(ref.id)||canReadReference(ref));
         button.setAttribute('aria-disabled',String(!available));
         button.title=ref.label+'\n'+ref.quote+(available?'':'\n\n'+missingReference);
         button.setAttribute('aria-label',available?'Jump to '+ref.label:ref.label+'. '+missingReference);
@@ -1426,7 +1428,8 @@
       const button=document.createElement('button');button.type='button';button.className='conversation-reference-link';
       const at=ref.ts?referenceClock.format(Date.parse(ref.ts)):'';
       ref.label='quoted message from '+ref.agent+(at?' at '+at+' JST':'');
-      const avatar=renderAvatar?.(ref.agent,events.get(ref.id)?.model)||renderPeerAvatar?.(ref.agent);
+      ref.sameConversation=ref.agent===agent||ref.agent===referenceSourceName(agent);
+      const avatar=(ref.sameConversation&&renderAvatar?.(agent,events.get(ref.id)?.model))||renderPeerAvatar?.(ref.agent);
       if(avatar)button.append(avatar);
       const name=document.createElement('span');name.className='conversation-reference-name';name.textContent=ref.agent;
       const quote=document.createElement('span');quote.className='conversation-reference-quote';quote.textContent=ref.quote.trimStart().split('\n',1)[0].trimEnd();

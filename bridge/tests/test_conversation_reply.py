@@ -195,10 +195,62 @@ def test_selection_stages_without_sending_and_reply_uses_original_target(cockpit
     assert js("document.querySelector('.conversation-reply-reference').hidden")
 
 
-@pytest.mark.parametrize('change',["currentAgents[0].history_session_id='new'", "createPane('OtherFixture',{paneId:'%902',windowId:'@902',width:80,height:20});setActive('%902')"])
-def test_changed_conversation_or_target_blocks_reference_send(cockpit,change):
+@pytest.mark.parametrize('explicit', [False, True], ids=['switch-pane', 'address'])
+@pytest.mark.parametrize('program',['claude','codex','dsh','hermes','antigravity'])
+def test_message_quote_follows_the_destination(cockpit,explicit,program):
+    js,wait,client=ready(cockpit)
+    js('const destinationProgram='+json.dumps(program)+";")
+    js("""currentAgents[0].machine_slug='node-a';
+          currentAgents.push({name:'OtherFixture',running:true,program:destinationProgram});
+          createPane('OtherFixture',{paneId:'%902',windowId:'@902',width:80,height:20});
+          setActive('%901')""")
+    stage(js,wait,client)
+    js("promptRecipients.set(['OtherFixture'])" if explicit else "setActive('%902')")
+    js("promptInput.value='Review this';packets.length=0;sendPrompt()")
+    wait("packets.some(p=>p.type==='submit-prompt')")
+    sent=js("packets.filter(p=>p.type==='submit-prompt')")
+    assert len(sent)==1 and sent[0]['paneId']=='%902'
+    assert sent[0]['data']==('Reference: ReviewFixture@node-a · assistant · 2026-11-01T04:00:00Z\n'
+                             f'Recorded message: quote\n> {PASSAGE}\n\nReview this')
+
+
+@pytest.mark.parametrize('from_peer', [True, False], ids=['peer-to-local', 'local-to-peer'])
+def test_message_quote_crosses_machines(cockpit,from_peer):
+    js,wait,client=ready(cockpit)
+    js("""currentAgents[0].machine_slug='node-a';
+        window.relayCommits=[];
+        const original=window.fetch;
+        window.fetch=(url,options)=>{
+          if(String(url).startsWith('/telemetry/peer-relay/node-b/view/conversation'))
+            return Promise.resolve(Response.json({ok:true,events:inlineEvents,after:'end'}));
+          if(String(url).endsWith('/view/terminal/commit')){
+            relayCommits.push(JSON.parse(options.body));
+            return Promise.resolve(Response.json({ok:true,state:'accepted'}));
+          }
+          return original(url,options);
+        };
+        window.openPeer=()=>openRemoteAgentTab(
+          {name:'PeerFixture',program:'codex',running:true,history_binding:'bound'},
+          {slug:'node-b',name:'node-b'});""")
+    if from_peer:
+        js("openPeer();conversationView.open()")
+        wait("activeSession()==='PeerFixture@node-b'&&Boolean(document.querySelector('.conversation-panel:not([hidden]) [data-event-id=quote]'))")
+    stage(js,wait,client)
+    js("setActive('%901')" if from_peer else "openPeer()")
+    js("promptInput.value='Review this';packets.length=0;sendPrompt()")
+    wait("!promptBusy")
+    local=js("packets.filter(p=>p.type==='submit-prompt').map(p=>[p.paneId,p.data])")
+    remote=js("relayCommits.map(p=>[p.agent,p.text])")
+    origin='PeerFixture@node-b' if from_peer else 'ReviewFixture@node-a'
+    expected=(f'Reference: {origin} · assistant · 2026-11-01T04:00:00Z\n'
+              f'Recorded message: quote\n> {PASSAGE}\n\nReview this')
+    assert local==([['%901',expected]] if from_peer else [])
+    assert remote==([] if from_peer else [['PeerFixture',expected]])
+
+
+def test_changed_binding_blocks_same_agent_reply(cockpit):
     js,wait,client=ready(cockpit);stage(js,wait,client)
-    js("promptInput.value='Preserve this draft';"+change+";packets.length=0;sendPrompt()")
+    js("promptInput.value='Preserve this draft';currentAgents[0].history_session_id='new';packets.length=0;sendPrompt()")
     assert js("packets.filter(p=>p.type==='submit-prompt').length")==0
     assert js('promptInput.value')=='Preserve this draft'
     assert not js("document.querySelector('.conversation-reply-reference').hidden")
@@ -259,6 +311,14 @@ def recorded_reply(id, origin, *, timestamp=' · 2026-11-01T04:00:00Z', **extra)
 CARD = 'document.querySelector("[data-event-id=reply] .conversation-reference-link")'
 READER = 'document.querySelector(".conversation-panel:not([hidden]) .conversation-scroll")'
 ORIGIN = 'document.querySelector("[data-event-id=source]")'
+
+
+def test_other_agents_message_id_cannot_jump_in_this_history(cockpit):
+    reply=recorded_reply('reply','source')
+    reply['text']=reply['text'].replace('ReviewFixture','OtherFixture@node-b')
+    js,wait,_=prepare(cockpit,[message('source','Unrelated local event'),reply])
+    wait(CARD + '.getAttribute("aria-disabled")==="true"')
+    assert js(CARD + '.querySelector(".conversation-reference-name").textContent')=='OtherFixture@node-b'
 
 
 def test_recorded_reference_shows_one_line_and_keyboard_jumps_to_source(cockpit):
