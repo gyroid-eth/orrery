@@ -34,7 +34,6 @@ function configure(el,icon,label){
 }
 const fmt=new Intl.DateTimeFormat('en-GB',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'});
 const key=a=>a.isLocal===false?a.machine_id+'/'+a.name:a.name;
-const nodeKey=g=>key(g._agent||g);
 const remote=a=>a?.isLocal===false;
 
 function lifetimes(data){
@@ -184,13 +183,31 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
   panel.append(bar,box);
   panel.classList.add('pr-open');
   const picked=new Set(),rows=new Map(),machines=new Map();
+  const hosts=new Map(),localNames=new Set(),peerNames=new Map();
+  // The graph may carry the machine on the node rather than on _agent.
+  // Normalize it before indexing, including when the first snapshot arrives.
+  function identify(node,resolveBare=true){
+    const a=node._agent||node;
+    const machine=a.machine_id||a.machineId||node.machineId;
+    const host=node._machine||hosts.get(machine)||
+      hosts.get(a.machine_slug||a.peer_id)||hosts.get(a.party?.mail_instance_id||a.mail_instance_id);
+    const name=a.name||node.displayName||node.name;
+    if(host?.isLocal===false||node.isRemote||a.isRemote||remote(a)||remote(node)||a.program==='peer-mail'){
+      const machine_id=host?.id||machine||a.machine_slug||a.peer_id||
+        a.party?.mail_instance_id||a.mail_instance_id||name.split('@')[1]||'peer';
+      if(remote(a)&&a.machine_id===machine_id&&!name.includes('@'))return a;
+      return {...a,name:name.split('@')[0],machine_id,isLocal:false};
+    }
+    if(resolveBare&&!localNames.has(name)&&peerNames.has(name))return peerNames.get(name);
+    // The graph can render before the machine table resolves.
+    return machine&&!a.machine_id?{...a,machine_id:machine}:a;
+  }
+  const nodeKey=g=>key(identify(g));
   let all=false,frame=0,busy=false,archive=null,intent=0;
   let run=null,group=false,travel=true,last=0,held=false;
   let hasRoster=false,peers=[],peerNote='',localNote='',speed=1,hold=2000,askMs=1000;
-  const who=id=>{
-    const a=rows.get(id);
-    return remote(a)?a.name+'@'+(machines.get(a.machine_id)?.slug||a.machine_id):id;
-  };
+  const label=a=>remote(a)?a.name+'@'+(machines.get(a.machine_id)?.slug||a.machine_id):a.name;
+  const who=id=>rows.has(id)?label(rows.get(id)):id;
   const names=set=>[...set].map(who).join(', ');
   const expand=button('people','Show all agents',()=>{finish();all=!all;refresh(true);paint();});
   const past=button('archive','Browse past agents',browse);
@@ -330,7 +347,8 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
   function project(graph){
     const seen=new Set();
     for(const g of graph.nodes){
-      const a=g._agent||g;
+      const a=identify(g);
+      if(remote(a))peerNames.set(a.name,a);
       seen.add(key(a));rows.set(key(a),a);
     }
     if(run?.atNow)return;
@@ -637,11 +655,25 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
     if(!run){
       const token=++intent;
       busy=true;localNote='';status.textContent='Loading…';paint();
-      const targets=new Set(picked.size?[...picked].map(who):[...rows].filter(([,a])=>a.running).map(([id])=>who(id)));
-      const selected=[...targets].filter(n=>!n.includes('@'));
+      await rosterReady;
+      if(signal.aborted||token!==intent)return;
+      const targets=new Set(),selected=[];
+      for(const [id,a] of rows){
+        if(!(picked.size?picked.has(id):a.running))continue;
+        targets.add(who(id));
+        if(!remote(a)&&!a.name.includes('@'))selected.push(a.name);
+      }
       const data=selected.length?await get('agent-history?include_pane_states=1&names='+encodeURIComponent(selected.join(','))).catch(()=>null):null;
       if(signal.aborted||token!==intent)return;
       if(selected.length&&!data?.ok)return retryReplay();
+      // A Mail counterparty can be bare even when its roster entry is remote.
+      // Qualify it for replay so it also stays out of the second local GET.
+      const qualify=name=>peerNames.has(name)&&!localNames.has(name)?label(peerNames.get(name)):name;
+      for(const event of data?.events||[]){
+        for(const field of ['sender','recipient','ref']){
+          if(event[field])event[field]=qualify(event[field]);
+        }
+      }
       // Peer snapshots can contain months-old messages. The history endpoint
       // only covers seven days, so older traffic has no matching lifetimes.
       const cutoff=(data?.range?.end_ts??Date.now()/1000)-7*86400;
@@ -675,19 +707,37 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
     return r.json();
   }
   async function read(){
-    for(const a of local())rows.set(a.name,a);
     const snap=await get('peer-snapshot').catch(()=>null);
     if(signal.aborted)return;
-    hasRoster=Array.isArray(snap?.agents)&&snap.agents.some(a=>a.isLocal&&a.running);
-    for(const m of snap?.machines||[])machines.set(m.id,m);
-    for(const a of snap?.agents||[])rows.set(key(a),a);
+    for(const m of snap?.machines||[]){
+      machines.set(m.id,m);
+      for(const id of [m.id,m.slug,m.peer_id,m.mail_instance_id])if(id)hosts.set(id,m);
+    }
+    const directory=(snap?.agents||[]).map(a=>identify(a,false));
+    const entries=[...rows.values(),...local(),...directory];
+    // A local and a peer may share a name. Resolve bare aliases only after
+    // both sides of the directory have been classified, independent of order.
+    for(const a of directory)if(!remote(a))localNames.add(a.name);
+    for(const entry of entries){
+      const a=identify(entry,false);
+      if(remote(a))peerNames.set(a.name,a);
+    }
+    rows.clear();
+    for(const entry of entries){
+      const a=identify(entry);
+      rows.set(key(a),a);
+      if(remote(a)&&!localNames.has(a.name)&&picked.delete(a.name))picked.add(key(a));
+    }
+    hasRoster=directory.some(a=>!remote(a)&&a.running);
     const remoteHosts=[...machines.values()].filter(m=>!m.isLocal);
     peerNote=!snap?'Couldn’t load other machines.':remoteHosts.length?'Other machines show recent messages only.':'';
     for(const msg of snap?.messages||[]){
-      const from=msg.sender_party;
-      for(const to of msg.recipients||[]){
-        if(!remote(from)&&!remote(to)||!from?.name||!to?.name)continue;
-        const label=a=>remote(a)?a.name+'@'+(machines.get(a.machine_id)?.slug||a.machine_id):a.name;
+      if(!msg.sender_party?.name)continue;
+      const from=identify(msg.sender_party);
+      for(const party of msg.recipients||[]){
+        if(!party?.name)continue;
+        const to=identify(party);
+        if(!remote(from)&&!remote(to))continue;
         peers.push({kind:'mail_sent',ts:msg.created_ts,subject:msg.subject,from:label(from),to:label(to)});
       }
     }
@@ -752,7 +802,7 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
     }));
   }
   document.addEventListener('visibilitychange',()=>{if(document.hidden){stop();paint();}},{signal});
-  read();
+  const rosterReady=read();
   return {wide,project,paint,graph,seed,active:()=>!!run&&!run.atNow,select:g=>{if(g)toggle(nodeKey(g));},
     dismiss,
     dispose(){

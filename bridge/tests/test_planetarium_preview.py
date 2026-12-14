@@ -256,3 +256,55 @@ def test_peak_avoids_portraits_detached_names_and_roles(tour_browser):
       }finally{replay.dispose();window.fetch=original;panel.remove();}
     })()""")
     assert result == ["left", "right", "right", "right", "below"]
+
+
+def test_replay_waits_for_machine_identity_and_keeps_peer_mail_out_of_local_history(tour_browser):
+    _, evaluate = tour_browser
+    result = evaluate(r"""(async()=>{
+      const {mount}=await import('./planetarium_replay.js');
+      const panel=document.createElement('section');
+      panel.innerHTML='<div class="planetarium-head"><button class="lineage-close"></button></div><svg></svg>';
+      document.body.append(panel);
+      const row=(name,machine_id)=>({name,machine_id,running:true});
+      const agents=[row('Orbit','away'),row('Twin','away'),row('Core','here'),row('Twin','here')];
+      const original=window.fetch,requests=[];
+      const base=Math.floor(Date.now()/1000)-120;
+      let release;
+      const pending=new Promise(resolve=>release=resolve);
+      window.fetch=async url=>{
+        if(!String(url).startsWith('/telemetry/'))return original(url);
+        if(url.endsWith('peer-snapshot'))return pending;
+        const names=new URL(url,location.href).searchParams.get('names').split(',').sort();
+        requests.push(names);
+        if(names.includes('Orbit')||names.includes('RemoteNode'))return {ok:false,status:500};
+        return {ok:true,json:async()=>url.includes('include_pane_states')?{
+          ok:true,range:{start_ts:base+5,end_ts:base+105},agents:{Core:{inception_ts:1},Twin:{inception_ts:1}},
+          events:[{kind:'mail_sent',sender:'Core',recipient:'Orbit',ts:base+21},
+                  {kind:'mail_sent',sender:'Core',recipient:'Former',ts:base+30}]
+        }:{ok:true,name:'Former',inception_ts:base+16,retired_ts:base+35}};
+      };
+      const replay=mount({panel,svg:panel.querySelector('svg'),local:()=>[row('Orbit'),row('Core')],
+        sim:{gmap:new Map()},refresh(){},record:(_,opts)=>opts,clearMail(){},reduced:()=>true});
+      try{
+        const remoteNode={machineId:'away',isRemote:true,_agent:row('RemoteNode')};
+        replay.project({nodes:[remoteNode,row('Orbit')]});
+        const started=panel.querySelector('[aria-label=Replay]').onclick();
+        await Promise.resolve();
+        const early=requests.length;
+        release({ok:true,json:async()=>({machines:[
+          {id:'here',slug:'west',isLocal:true},{id:'away',slug:'east',isLocal:false}
+        ],agents,messages:[{sender_party:agents[0],recipients:[agents[2]],created_ts:base+25}]})});
+        await started;
+        panel.querySelector('[aria-label=Pause]').click();
+        const track=panel.querySelector('.pr-track');
+        track.value=220000;track.oninput();
+        const names=replay.graph().nodes.map(a=>a.name).sort();
+        replay.select({_agent:agents[0]});
+        await panel.querySelector('[aria-label=Replay]').onclick();
+        return {early,requests,names,peerReplay:replay.active()};
+      }finally{window.fetch=original;replay.dispose();panel.remove();}
+    })()""")
+    assert result["early"] == 0
+    assert result["requests"] == [["Core", "Twin"], ["Former"], ["Core"]]
+    assert result["names"] == ["Core", "Former", "Orbit@east", "Twin"]
+    assert result["peerReplay"]
