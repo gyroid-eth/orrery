@@ -386,6 +386,7 @@ def test_prompt_composer_refresh_coalesces_height_measure_and_skips_when_unchang
     data = _run_node(
         f"""
         let scrollHeightReads = 0;
+        globalThis.innerHeight = 900;
         let heightZeroWrites = 0;
         let scrollTop = 0;
         const contentHeight = value => value.split('\\n').reduce(
@@ -456,16 +457,20 @@ def test_prompt_composer_refresh_coalesces_height_measure_and_skips_when_unchang
         const beforeFlush = {{ scrollHeightReads, heightZeroWrites }};
         flushRaf();
         const afterWrap = {{ scrollHeightReads, heightZeroWrites, height: input.style.height }};
-        input.value = 'a'.repeat(32);
+        input.value = 'a'.repeat(160);
         comp.refresh();
         flushRaf();
         input.scrollTop = 32;
         const atCap = {{ height: input.style.height, scrollTop: input.scrollTop }};
+        window.innerHeight = 600;
+        comp.requestMeasure();
+        flushRaf();
+        const atShortViewport = {{ height: input.style.height, overflow: input.style.overflowY }};
         input.value = 'short';
         comp.refresh();
         flushRaf();
         const afterShrink = {{ height: input.style.height, scrollTop: input.scrollTop }};
-        console.log(JSON.stringify({{ afterMount, afterIdleRefreshes, afterShort, beforeFlush, afterWrap, atCap, afterShrink }}));
+        console.log(JSON.stringify({{ afterMount, afterIdleRefreshes, afterShort, beforeFlush, afterWrap, atCap, atShortViewport, afterShrink }}));
         """
     )
     assert data["afterMount"] == {"scrollHeightReads": 1, "heightZeroWrites": 0}
@@ -473,7 +478,8 @@ def test_prompt_composer_refresh_coalesces_height_measure_and_skips_when_unchang
     assert data["afterShort"] == {"scrollHeightReads": 2, "heightZeroWrites": 0, "height": "32px"}
     assert data["beforeFlush"] == {"scrollHeightReads": 2, "heightZeroWrites": 0}
     assert data["afterWrap"] == {"scrollHeightReads": 3, "heightZeroWrites": 0, "height": "64px"}
-    assert data["atCap"] == {"height": "88px", "scrollTop": 32}
+    assert data["atCap"] == {"height": "280px", "scrollTop": 32}
+    assert data["atShortViewport"] == {"height": "210px", "overflow": "auto"}
     assert data["afterShrink"] == {"height": "32px", "scrollTop": 0}
 
 

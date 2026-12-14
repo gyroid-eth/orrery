@@ -1132,7 +1132,7 @@
     background:#24282f;color:var(--ink,#ece5d6);font-family:var(--serif);font-size:11px;font-weight:600;line-height:1;
     border:1px solid var(--hair)}
   .prompt-ava-ini[hidden]{display:none}
-  #promptInput{display:block;resize:none;width:100%;height:32px;max-height:88px;overflow:auto;
+  #promptInput{display:block;resize:none;width:100%;height:32px;overflow:auto;
     border:0;border-radius:4px;background:transparent;color:var(--ink);padding:0 1px;
     font:15px/28px var(--rail-sans);outline:none}
   #promptInput::placeholder{color:var(--ink-dim);opacity:1}
@@ -7489,7 +7489,7 @@ function connect(){
 let reconnectTimer=null;
 function scheduleReconnect(){clearTimeout(reconnectTimer);reconnectTimer=setTimeout(connect,1500);}
 
-window.addEventListener('resize',scheduleFit);
+window.addEventListener('resize',()=>{scheduleFit();promptCard.requestMeasure();});
 window.addEventListener('resize',queueTabOverflow);
 window.addEventListener('resize',positionLayoutPicker);
 tabsEl.addEventListener('scroll',updateTabOverflow,{passive:true});
