@@ -139,6 +139,8 @@ CODEX_WORKING = re.compile(
     r'^[•◦] (?P<label>' + CODEX_WORK_LABEL + ') ' + CODEX_WORK_CLOCK
     + r'(?: · [1-9]\d* background terminals? running'
     r'(?: · /ps to(?:…| (?:view(?: · /stop to close)?|(?:v(?:i(?:e(?:w)?)?)?)?…)))?)?$')
+CODEX_QUEUE_HEADER = '• Queued follow-up inputs'
+CODEX_QUEUE_HINTS = ('    ⇧← edit last queued message', '    shift+← edit last queued message')
 CODEX_USAGE_WARNING = re.compile(
     r' *⚠ (?:5h|daily|weekly|monthly|annual|(?:secondary )?usage)'
     r'(?: limit: (?:only )?| )(?:100|[1-9]?\d|<1)% left(?: · /status)?')
@@ -258,15 +260,13 @@ def plain_steer_text(text):
 
 
 def _codex_queued_prompt(above):
-    header = '• Queued follow-up inputs'
     item = '  ↳ '
-    hints = ('    ⇧← edit last queued message', '    shift+← edit last queued message')
     rows = [row.rstrip(' ') for row in above]
     while rows and not rows[-1]:
         rows.pop()
-    if not rows or rows[-1] not in hints or header not in rows:
+    if not rows or rows[-1] not in CODEX_QUEUE_HINTS or CODEX_QUEUE_HEADER not in rows:
         return None
-    start = len(rows) - 1 - rows[::-1].index(header)
+    start = len(rows) - 1 - rows[::-1].index(CODEX_QUEUE_HEADER)
     entries = rows[start + 1:-1]
     # Continuations share the hint's indentation. Only the last nonblank
     # row can be the hint, and promotion requires one complete input line.
@@ -1425,6 +1425,15 @@ def _codex_running(rows, *, steer=False):
         rows.pop()
     if rows and rows[-1].startswith('  └ Tip: '):
         rows.pop()
+    if not steer and CODEX_QUEUE_HEADER in rows:
+        start = len(rows) - 1 - rows[::-1].index(CODEX_QUEUE_HEADER)
+        entries = rows[start + 1:-1]
+        if (rows[start + 1:] == ['  ? 1 question', '    ⇧← to answer']
+                or (rows[-1] in CODEX_QUEUE_HINTS and entries and entries[0].startswith('  ↳ ')
+                    and all(row.startswith(('  ↳ ', '    ')) for row in entries))):
+            del rows[start:]
+    if rows and not steer:
+        rows[-1] = rows[-1].removesuffix(' · Running hooks')
     match = CODEX_WORKING.fullmatch(rows[-1]) if rows else None
     return bool(match and not (steer and re.match(r'Compacting context\b', match['label'])))
 
