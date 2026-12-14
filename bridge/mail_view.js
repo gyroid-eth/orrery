@@ -757,8 +757,22 @@ function collectThreadAssignments(thread,messages,remember){
   }
 }
 
+// A live edge summary names the receiving mailbox, message ID and recipient.
+// Prefer its full local or relayed row, regardless of which feed arrived first.
+function hasMailboxRow(message){
+  const edge=message.peer;
+  if(!edge||edge.synthetic!==false||edge.recipients?.length!==1)return false;
+  const recipient=edge.recipients[0];
+  const machine=text(recipient.machine_id).replace(/^peer-/,'');
+  const prefix='peer-edge-'+machine+'-',suffix='-'+recipient.name;
+  if(!machine||!message.peerId.startsWith(prefix)||!message.peerId.endsWith(suffix))return false;
+  const id=message.peerId.slice(prefix.length,-suffix.length);
+  if(!/^\d+$/.test(id))return false;
+  const row=byId.get(recipient.isLocal?id:'pair:'+machine+':'+id);
+  return row&&row.recipients.some(r=>r.name===recipient.name);
+}
 function assignments(){
-  const messages=[...byId.values()].filter(matchesMailPair).sort(chronological);
+  const messages=[...byId.values()].filter(m=>matchesMailPair(m)&&!hasMailboxRow(m)).sort(chronological);
   const threads=new Map(),explicit=new Map(),pending=new Map(),result=[];
   for(const message of messages){
     if(!message.thread)continue;
