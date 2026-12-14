@@ -57,6 +57,9 @@
 .mini-graph-appearance .settings-toggle-row{margin-top:4px}
 .mini-appearance-reset{margin-top:6px;align-self:flex-start}
 .miniorrery{display:block;overflow:hidden}
+#orrery.telemetry-physics.focus,#orrery.telemetry-physics.focus .node{cursor:grabbing}
+#orrery.telemetry-physics.focus .edge-hit{pointer-events:none}
+.telemetry-ring-anchor.drag-muted{opacity:.26}
 .miniorrery.telemetry-network{
   background:radial-gradient(ellipse at center,rgb(var(--theme-accent-rgb) / .055),transparent 62%);
 }
