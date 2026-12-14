@@ -39,7 +39,7 @@ def test_lineage_appearance_defaults_and_normalization():
     data = run_node("""
     console.log(JSON.stringify({
       defaults:L.normalizeAppearance(null),
-      valid:L.normalizeAppearance({shape:'rounded',width:2.34,backgroundOpacity:42.7}),
+      valid:L.normalizeAppearance({shape:'rounded',widthMode:'fixed',width:2.34,backgroundOpacity:42.7}),
       invalid:L.normalizeAppearance({shape:'unknown',width:-7,backgroundOpacity:999}),
       malformed:L.normalizeAppearance({width:'4',backgroundOpacity:null}),
       explicitStandard:L.normalizeAppearance({widthMode:'standard',width:2.8}),
@@ -48,7 +48,7 @@ def test_lineage_appearance_defaults_and_normalization():
     defaults = {'shape': 'curved', 'widthMode': 'standard', 'width': 1.5, 'backgroundOpacity': 100}
     assert data['defaults'] == data['malformed'] == defaults
     assert data['valid'] == {'shape': 'rounded', 'widthMode': 'fixed', 'width': 2.3, 'backgroundOpacity': 43}
-    assert data['invalid'] == {'shape': 'curved', 'widthMode': 'fixed', 'width': .5, 'backgroundOpacity': 100}
+    assert data['invalid'] == {'shape': 'curved', 'widthMode': 'standard', 'width': .5, 'backgroundOpacity': 100}
     assert data['explicitStandard'] == {**defaults, 'width': 2.8}
 
 

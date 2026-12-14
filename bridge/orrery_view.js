@@ -4794,6 +4794,7 @@ const LINEAGE_LABEL='Lineage of agents, with their parents above them';
 // Cockpit versions editing the shared mini appearance cannot erase them.
 const LINEAGE_APPEARANCE_KEY='oc-mini-lineage-appearance-v1';
 function readLineageAppearance(){
+  if(typeof OrreryLineage==='undefined')return {shape:'curved',widthMode:'standard',width:1.5,backgroundOpacity:100};
   try{return OrreryLineage.normalizeAppearance(JSON.parse(localStorage.getItem(LINEAGE_APPEARANCE_KEY)));}
   catch(_){return OrreryLineage.normalizeAppearance(null);}
 }

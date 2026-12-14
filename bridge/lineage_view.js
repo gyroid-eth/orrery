@@ -127,9 +127,7 @@ function normalizeAppearance(saved){
   };
   return {
     shape:['orthogonal','rounded','curved'].includes(saved?.shape)?saved.shape:APPEARANCE_DEFAULTS.shape,
-    // Preserve explicit fixed widths saved by the first version of this setting.
-    widthMode:['standard','fixed'].includes(saved?.widthMode)?saved.widthMode:
-      Number.isFinite(saved?.width)?'fixed':APPEARANCE_DEFAULTS.widthMode,
+    widthMode:saved?.widthMode==='fixed'?'fixed':APPEARANCE_DEFAULTS.widthMode,
     width:range('width',.5,4,.1),
     backgroundOpacity:range('backgroundOpacity',0,100,1),
   };
