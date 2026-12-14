@@ -16935,7 +16935,7 @@ function remoteQueueRequest(base,session,action,text){
   return fetch(base+'/view/terminal/queue',{method:'POST',headers:{'Content-Type':'application/json'},
     cache:'no-store',body:JSON.stringify(body)});
 }
-async function relayRemotePrompt(tab,{draft,entries=[],wantsSteer=false,documentQuote=null,session=null,vocabulary=null,validateLines=true,allowQueue=false}={}){
+async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsSteer=false,documentQuote=null,session=null,vocabulary=null,validateLines=true,allowQueue=false}={}){
   const vocab=vocabulary||{program:programForRecord(tab.agent),key:'program='+programForRecord(tab.agent)};
   let receipt=null,committed=false,response=null,payload=null,responseReceived=false,queueAction=null;
   try{
@@ -16943,12 +16943,11 @@ async function relayRemotePrompt(tab,{draft,entries=[],wantsSteer=false,document
     const paths=entries.length?await uploadRemoteAttachments(tab,entries,active):[];
     const claude=vocab.program==='claude';
     const references=paths.map(path=>(claude?'@':'')+path).join('\n')+(claude&&paths.at(-1)?.startsWith('./')?' ':'');
-    const plain=readerReply?.compose('')||'';
     const rawBody=[wantsSteer?draft.trim():draft,references].filter(Boolean).join('\n\n');
     const formatted=documentQuote?OrreryConversationDocument.formatQuote(documentQuote,rawBody):null;
     if(documentQuote&&!formatted)throw new Error('The quote and input do not fit');
-    const bodyText=formatted?formatted.prefix+rawBody:(plain+rawBody).replace(/^(\/[\p{L}\p{N}_.:-]+)[ \t]+$/u,'$1');
-    const displayText=formatted?formatted.prefix+draft:plain+draft;
+    const bodyText=formatted?formatted.prefix+rawBody:(referencePrefix+rawBody).replace(/^(\/[\p{L}\p{N}_.:-]+)[ \t]+$/u,'$1');
+    const displayText=formatted?formatted.prefix+draft:referencePrefix+draft;
     if(validateLines){
       const refusal=remoteTextRefusal(bodyText);
       if(refusal)throw Object.assign(new Error(refusal),{code:'input_text_invalid'});
@@ -17056,7 +17055,8 @@ async function sendRemoteTabPrompt(tab,{draft,entries,wantsSteer,documentQuote,b
   promptBusy=true;promptSteerPending=Boolean(wantsSteer);promptInput.readOnly=true;clip.disabled=true;promptCard.refresh();
   promptRecipients.close();closeSlashMenu();hideRefusalNotice();
   try{
-    const result=await relayRemotePrompt(tab,{draft,entries,wantsSteer,documentQuote,vocabulary:vocab,validateLines:false,allowQueue:true});
+    const result=await relayRemotePrompt(tab,{draft,entries,wantsSteer,documentQuote,vocabulary:vocab,
+      referencePrefix:readerReply?.compose('')||'',validateLines:false,allowQueue:true});
     if(!result.ok)throw Object.assign(result.error instanceof Error?result.error:new Error(result.message),result);
     setRemoteTabStatus(tab,'remote','');
     hideUnconfirmedSend();hideRefusalNotice();
@@ -17132,7 +17132,7 @@ async function relayRemoteBatch(tabs,payload){
     return pending;
   }));
 }
-function finishLiveSend(draft,localResults,remoteResults,localNames,entries,synthetic=false){
+function finishLiveSend(draft,localResults,remoteResults,localNames,entries,synthetic=false,ownsDraft=true){
   const byName=new Map((Array.isArray(localResults)?localResults:[])
     .filter(result=>result&&result.name).map(result=>[result.name,result]));
   const expected=Array.isArray(localNames)?localNames:[...byName.keys()];
@@ -17165,7 +17165,7 @@ function finishLiveSend(draft,localResults,remoteResults,localNames,entries,synt
     keepAddressees(entries);
     saveDraft();
   }else{
-    clearSentDraft(draft,{recordHistory:!synthetic||localOutcomes.length>0});
+    if(ownsDraft)clearSentDraft(draft,{recordHistory:!synthetic||localOutcomes.length>0});
     promptRecipients.set([]);
   }
   remoteResults.filter(result=>result.ok).forEach(result=>result.receipt?.publish(1,result.queueAction));
@@ -17201,10 +17201,11 @@ async function sendLivePrompt({draft,remoteDraft,remoteDrafts=null,entries,docum
   promptBusy=true;promptSteerPending=false;promptInput.readOnly=true;clip.disabled=true;promptCard.refresh();
   promptRecipients.close();closeSlashMenu();hideRefusalNotice();
   try{
+    const referencePrefix=readerReply?.compose('')||'',referenceVersion=readerReply?.version??0;
     const references=entries.map(()=>'./.orrery-input-files/0.txt').join('\n');
     const plannedFor=tab=>{
       const raw=[draftForTab(tab),references].filter(Boolean).join('\n\n');
-      if(!documentQuote)return (readerReply?.compose('')||'')+raw;
+      if(!documentQuote)return referencePrefix+raw;
       const formatted=OrreryConversationDocument.formatQuote(documentQuote,raw);
       return formatted?formatted.prefix+raw:null;
     };
@@ -17223,11 +17224,12 @@ async function sendLivePrompt({draft,remoteDraft,remoteDrafts=null,entries,docum
         else sendable.push(tab);
       }
       const drafts=new Map(sendable.map(tab=>[tab.key,draftForTab(tab)]));
-      return relayRemoteBatch(sendable,{draft:remoteDraft,drafts,entries,documentQuote,allowQueue:tabs.length===1&&!records.length})
+      return relayRemoteBatch(sendable,{draft:remoteDraft,drafts,referencePrefix,entries,documentQuote,allowQueue:tabs.length===1&&!records.length})
         .then(results=>[...refused,...results]);
     })();
     const [localResults,remoteResults]=await Promise.all([localSend,remoteSend]);
-    finishLiveSend(draft,localResults,remoteResults,records.map(record=>record.name),entries,Boolean(sendSynthetic));
+    finishLiveSend(draft,localResults,remoteResults,records.map(record=>record.name),entries,Boolean(sendSynthetic),
+      (readerReply?.version??0)===referenceVersion);
   }finally{
     promptBusy=false;promptSteerPending=false;promptInput.readOnly=false;clip.disabled=false;promptCard.refresh();
   }

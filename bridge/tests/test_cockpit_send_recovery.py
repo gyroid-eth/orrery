@@ -241,6 +241,41 @@ def test_remote_send_keeps_the_draft_unless_the_peer_accepted_it(status, state):
     """)
 
 
+def test_remote_send_freezes_the_reference_before_terminal_lookup():
+    run_node(functions('sendRemoteTabPrompt', 'sendLivePrompt', 'relayRemoteBatch',
+                       'relayRemotePrompt', 'finishLiveSend', constants=('NATIVE_QUEUE_PROGRAMS',)) + r"""
+    const none=()=>{},tab={key:'Alpha@host-b',name:'Alpha',machine:'host-b',agent:{}};
+    const activeRemoteSession=tab.key,remoteTabForParty=()=>tab,programForRecord=()=>'codex';
+    const document={getElementById:()=>({})},promptCard={refresh:none},promptRecipients={close:none,set:none};
+    const promptInput={value:'Draft'},promptFiles={entries:[]},promptDraftRevision=0;
+    const composerVocabulary=()=>({}),remoteVocabulary=composerVocabulary,inspectPrompt=none,remoteTextRefusal=none;
+    const closeSlashMenu=none,hideRefusalNotice=none,hideUnconfirmedSend=none,setRemoteTabStatus=none;
+    const conversationView={refresh:none},refreshRemoteTerminal=none,trackPrompt=()=>({publish:none});
+    let promptBusy=false,promptSteerPending=false,quote,notice;
+    const readerReply={version:0,guard:()=>()=>true,compose:()=>quote};
+    const clearSentDraft=()=>{quote='';},showToast=text=>{notice=text;};
+    const acquireRemoteTerminalSession=async()=>({mode:'mobile_input'});
+    const sent=[];
+    const fetch=async(url,options)=>{
+      if(url.endsWith('/prepare')){sent.push(JSON.parse(options.body).text);return Response.json({intent:'i'});}
+      return Response.json({state:'accepted'});
+    };
+    (async()=>{
+      for(const addressed of [false,true])for(const [before,after] of [['A\n',''],['','B\n'],['A\n','B\n']]){
+        quote=before;
+        const args={draft:'Draft',entries:[]};
+        const pending=addressed?sendLivePrompt({...args,remoteDraft:'Draft',remoteParties:[tab.agent]}):
+          sendRemoteTabPrompt(tab,args);
+        quote=after;readerReply.version++;
+        await pending;
+        assert.equal(sent.shift(),before+'Draft');
+        assert.equal(quote,after);
+        assert.equal(notice,'Sent to '+tab.key);
+      }
+    })().catch(error=>{console.error(error);process.exitCode=1;});
+    """)
+
+
 @pytest.mark.parametrize(('status', 'state', 'notice'), [
     (200, 'accepted', 'Interrupted'),
     (503, 'unknown', 'Could not confirm interruption'),
