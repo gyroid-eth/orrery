@@ -463,6 +463,29 @@ def test_header_tail_only_marks_current_shortfalls_of_at_least_three_points():
     assert result['reset'] == ', -5% vs pace'
 
 
+def test_header_pace_tail_tracks_the_current_reading_and_accessible_text(tour_browser):
+    _, evaluate = tour_browser
+    result = evaluate("""(()=>{
+      const pill=document.getElementById('usageBtn');
+      const w={label:'5h',remaining_percent:25,window_seconds:18000,resets_at:Date.now()/1000+9000};
+      const provider={provider:'claude',status:'ok',windows:[w]};
+      usageData={providers:[provider]};
+      const read=()=>{
+        renderUsagePill();
+        const slot=pill.querySelector('[data-provider="claude"]');
+        return [slot.querySelectorAll('.up-pace-tail').length,slot.title.includes('-25% vs pace'),
+          pill.getAttribute('aria-label').includes('-25% vs pace')];
+      };
+      const current=read(),again=read();
+      provider.status='stale';
+      const stale=read();
+      provider.status='ok';
+      w.remaining_percent=80;
+      return [current,again,stale,read()];
+    })()""")
+    assert result == [[1, True, True]] * 2 + [[0, False, False]] * 2
+
+
 def test_pace_calculation_spans_thresholds_and_caret_dom():
     result = usage_node("""
       class Element {
@@ -735,26 +758,3 @@ def test_usage_pace_carets_and_three_tier_colors_in_browser(tour_browser, theme)
     assert codex['numColor'] == low_pct_color
     # Unknown reset time bar % stays normal ink even when static tier is low.
     assert opencode['bars'][0]['pctColor'] == ok_pct_color
-
-
-def test_header_pace_tail_tracks_the_current_reading_and_accessible_text(tour_browser):
-    _, evaluate = tour_browser
-    result = evaluate("""(()=>{
-      const pill=document.getElementById('usageBtn');
-      const w={label:'5h',remaining_percent:25,window_seconds:18000,resets_at:Date.now()/1000+9000};
-      const provider={provider:'claude',status:'ok',windows:[w]};
-      usageData={providers:[provider]};
-      const read=()=>{
-        renderUsagePill();
-        const slot=pill.querySelector('[data-provider="claude"]');
-        return [slot.querySelectorAll('.up-pace-tail').length,slot.title.includes('-25% vs pace'),
-          pill.getAttribute('aria-label').includes('-25% vs pace')];
-      };
-      const current=read(),again=read();
-      provider.status='stale';
-      const stale=read();
-      provider.status='ok';
-      w.remaining_percent=80;
-      return [current,again,stale,read()];
-    })()""")
-    assert result == [[1, True, True]] * 2 + [[0, False, False]] * 2
