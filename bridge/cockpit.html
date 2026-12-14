@@ -13952,6 +13952,24 @@ function renderRemoteSpawnDirs(){
   spawnDirResults.hidden=false;
   spawnDirSearchStatus.textContent=dirs.length?'':'No folders on this machine.';
 }
+function remoteSpawnCatalogProblem(response,data){
+  if(!response.ok){
+    switch(data?.error){
+      case 'mobile_relay_unavailable':return 'Remote launch relay is not configured or running. Check Phone access on that machine.';
+      case 'launch_disabled':return 'Send from phone is disabled or that machine is running an outdated version of Telemetry.';
+      case 'peer_relay_unavailable':return 'Cannot reach the peer relay. Check the machine connection and retry.';
+      case 'peer_relay_timeout':return 'The peer relay timed out. Please retry.';
+      case 'dashboard_unavailable':return 'The remote dashboard is unavailable. Check Telemetry on that machine.';
+      case 'launch_unavailable':return 'Remote launch service is unavailable. Check the Cockpit backend on that machine.';
+      case 'request_denied':return 'Remote launch was denied by the target machine. Check its access settings.';
+      default:return 'Launch options unavailable on that machine (HTTP '+response.status+').';
+    }
+  }
+  if(!Array.isArray(data?.models)||!Array.isArray(data?.directories))return 'Invalid remote launch catalog. Check that both machines use compatible versions.';
+  if(!data.models.length)return 'No launchable models on this machine. Install or repair a harness and configure its model.';
+  if(!data.directories.length)return 'No launch folders on this machine. Configure a workspace on the target.';
+  return '';
+}
 async function loadRemoteSpawnCatalog(){
   const slug=spawnMachineSlug;if(!slug)return;
   spawnRemoteCatalog=null;spawnRemoteBusyText='Loading '+spawnMachineEntry()?.name+'…';
@@ -13959,10 +13977,8 @@ async function loadRemoteSpawnCatalog(){
   try{
     const response=await fetch('/telemetry/peer-relay/'+encodeURIComponent(slug)+'/view/spawn',{cache:'no-store'});
     const data=await response.json().catch(()=>null);
-    if(!response.ok)throw new Error(data?.error==='launch_disabled'?'Launch is unavailable on that machine.':'Launch options unavailable on that machine.');
-    if(!Array.isArray(data?.models)||!data.models.length||!Array.isArray(data.directories)||!data.directories.length){
-      throw new Error('No models or launch folders on that machine.');
-    }
+    const problem=remoteSpawnCatalogProblem(response,data);
+    if(problem)throw new Error(problem);
     if(slug!==spawnMachineSlug)return;
     spawnRemoteCatalog=data;
     spawnRemoteModel=Math.max(0,data.models.findIndex(model=>model.default));
