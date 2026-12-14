@@ -471,7 +471,7 @@
     var hay = [
       agent.name, agent.role, agent.model, agent.program, agent.provider,
       agent.machineName, agent.machineSlug, agent.workDisp, agent.parentAgent,
-      raw.name, raw.model, raw.program, raw.work_disp, raw.model_id, annot.role,
+      raw.name, raw.model, raw.program, raw.work_disp, raw.model_id, annot.role, raw.model_raw,
     ].filter(Boolean).join(' ');
     return normalizeQuery(hay).indexOf(needle) >= 0;
   }
@@ -1856,6 +1856,7 @@
       agent.provider || '',
       agent.model || '',
       maskText(agent.model),
+      raw.model_id || '', raw.model_raw || '',
       agent.ctxUsed == null ? '' : String(agent.ctxUsed),
       agent.machineId,
       agent.machineSlug || '',
