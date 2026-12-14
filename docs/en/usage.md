@@ -554,6 +554,8 @@ The mini-orrery (Mini graph) sits at the top of the right pane and shows live ag
 | **Focus** | The agent you have open, and the agents within **Network depth** (1–3 hops) of it through parent–child and Mail links |
 | **Planetarium** (default) | The same agents as Focus, drawn like the ORRERY Telemetry network |
 
+In **Planetarium**, drag an agent to highlight its connections and dim agents outside its immediate neighborhood. Release to restore the graph. This also works in full screen.
+
 The Mini graph starts in **Planetarium**. The view you choose with **Mini graph view** in the **...** menu is saved in this browser and used the next time you open it.
 
 ![The Mini graph's Lineage, Focus and Planetarium views side by side](../images/guides/mini-graph-views.png)

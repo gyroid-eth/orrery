@@ -558,6 +558,8 @@ mini-orrery（Mini graph）は、右の pane の上に、稼働中の agent と�
 | **Focus** | 開いている agent と、親子と Mail の線で **Network depth**（1〜3 hop）以内につながる agent |
 | **Planetarium**（既定） | ORRERY Telemetry の network 図と同じ描き方で、Focus と同じ範囲の agent |
 
+**Planetarium** で agent をドラッグすると、その agent につながる線が強調され、直接つながっていない agent は薄くなります。離すと元に戻ります。全画面でも同じです。
+
 最初は **Planetarium** で表示します。**...** の **Mini graph view** で選んだ View はこの browser に保存され、次に開いたときも同じ View で表示します。
 
 ![Mini graph の Lineage・Focus・Planetarium を横に並べた画像](images/guides/mini-graph-views.png)

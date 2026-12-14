@@ -54,7 +54,7 @@ def _find_telemetry_dashboard() -> Path | None:
 
 ASSETS = _find_telemetry_dashboard()
 pytestmark = [
-    pytest.mark.skipif(not CHROMIUM, reason="chromium binary not found"),
+    pytest.mark.skipif(not CHROMIUM and not os.environ.get("ORRERY_TEST_CDP_URL"), reason="chromium binary not found"),
     pytest.mark.skipif(ASSETS is None, reason="orrery-telemetry/dashboard assets not found"),
 ]
 
@@ -83,12 +83,38 @@ class _Handler(_QuietHandler):
         return super().do_GET()
 
 
+def _configure_page(cdp):
+    cdp.call("Page.enable")
+    cdp.call("Runtime.enable")
+    cdp.call("Page.addScriptToEvaluateOnNewDocument", source=(
+        "localStorage.setItem('oc-mini-view','telemetry');"
+        "localStorage.setItem('oc-mini-graph-height','480');"
+        "localStorage.setItem('oc-settings-peer-preview','0');"
+    ))
+
+
 @pytest.fixture(scope="module")
 def browser():
     httpd = socketserver.TCPServer(
         ("127.0.0.1", 0), functools.partial(_Handler, directory=str(BRIDGE))
     )
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    endpoint = os.environ.get("ORRERY_TEST_CDP_URL")
+    if endpoint:
+        request = urllib.request.Request(endpoint + "/json/new", method="PUT")
+        with urllib.request.urlopen(request, timeout=5) as response:
+            target = json.load(response)
+        cdp = _MiniCDP(target["webSocketDebuggerUrl"])
+        try:
+            _configure_page(cdp)
+            cdp.call("Emulation.setDeviceMetricsOverride", width=1500, height=1000, deviceScaleFactor=1, mobile=False)
+            yield cdp, f"http://127.0.0.1:{httpd.server_address[1]}"
+        finally:
+            cdp.close()
+            urllib.request.urlopen(endpoint + "/json/close/" + target["id"], timeout=5).close()
+            httpd.shutdown()
+            httpd.server_close()
+        return
     cdp_port = _free_port()
     user_dir = tempfile.mkdtemp(prefix="orrery-telemetry-pointer-")
     proc = subprocess.Popen(
@@ -112,13 +138,7 @@ def browser():
             time.sleep(0.15)
     assert ws_url, "headless chromium did not expose a CDP target"
     cdp = _MiniCDP(ws_url)
-    cdp.call("Page.enable")
-    cdp.call("Runtime.enable")
-    cdp.call("Page.addScriptToEvaluateOnNewDocument", source=(
-        "localStorage.setItem('oc-mini-view','telemetry');"
-        "localStorage.setItem('oc-mini-graph-height','480');"
-        "localStorage.setItem('oc-settings-peer-preview','0');"
-    ))
+    _configure_page(cdp)
     base = f"http://127.0.0.1:{httpd.server_address[1]}"
     try:
         yield cdp, base
@@ -307,6 +327,54 @@ def test_dragging_a_node_moves_it_without_opening_a_pane(browser):
     assert after != before, (before, after)
     assert activations == 0, activations
     assert dragging_offset is not None and dragging_offset < 0.25, dragging_offset
+
+
+@pytest.mark.parametrize("finish", ["release", "cancel", "fullscreen"])
+def test_drag_focus_tracks_direct_neighbors_until_release(browser, finish):
+    cdp, base = browser
+    _open(cdp, base)
+    agents = [
+        {"name": name, "parent_agent": parent, "provider": "openai", "running": True}
+        for name, parent in [("Root", ""), ("Hub", "Root"), ("Leaf", "Hub"), ("Far", "Leaf")]
+    ]
+    _show_agents(cdp, agents)
+    if finish == "fullscreen":
+        assert cdp.eval("""(async()=>{
+          OrreryRail.openFullGraph();
+          await new Promise(r=>setTimeout(r,350));
+          return !!document.querySelector('#planetariumOverlay.on #orrery.telemetry-physics');
+        })()""")
+    cdp.eval("""(()=>{
+      const svg=document.getElementById('orrery');
+      svg.addEventListener('pointerdown',e=>window.dragId=e.pointerId,{once:true});
+      window.readFocus=()=>({
+        active:svg.classList.contains('focus'),
+        nodes:[...svg.querySelectorAll('[data-telemetry-node].hl')].map(n=>n.dataset.telemetryNode).sort(),
+        edges:svg.querySelectorAll('.edge.hl').length,
+        badges:svg.querySelectorAll('.edge-count.hl').length
+      });
+    })()""")
+    point = _node_center(cdp, "Hub")
+    x, y = point["x"], point["y"]
+    idle = {"active": False, "nodes": [], "edges": 0, "badges": 0}
+    cdp.call("Input.dispatchMouseEvent", type="mousePressed", x=x, y=y, button="left", buttons=1, clickCount=1)
+    try:
+        assert cdp.eval("readFocus()") == idle
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=x+20, y=y+10, button="left", buttons=1)
+        expected = {"active": True, "nodes": ["Hub", "Leaf", "Root"], "edges": 2, "badges": 0}
+        assert cdp.eval("readFocus()") == expected
+        cdp.eval("""document.dispatchEvent(new CustomEvent('oc:mail',{detail:{messages:[
+          {id:810,sender:'Hub',recipients:['Leaf'],subject:'Update',body_md:''},
+          {id:811,sender:'Leaf',recipients:['Far'],subject:'Update',body_md:''}
+        ]}}))""")
+        _show_agents(cdp, agents)
+        assert cdp.eval("readFocus()") == dict(expected, edges=3, badges=1)
+        if finish == "cancel":
+            cdp.eval("document.getElementById('orrery').dispatchEvent(new PointerEvent('pointercancel',{pointerId:dragId}))")
+            assert cdp.eval("readFocus()") == idle
+    finally:
+        cdp.call("Input.dispatchMouseEvent", type="mouseReleased", x=x+20, y=y+10, button="left", buttons=0, clickCount=1)
+    assert cdp.eval("readFocus()") == idle
 
 
 def test_dragging_the_background_pans_the_view(browser):
