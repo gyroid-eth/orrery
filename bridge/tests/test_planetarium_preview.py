@@ -179,9 +179,15 @@ def test_activity_peak_controls_stay_on_one_line_and_reuse_loaded_history(tour_b
         await find('[aria-label=Replay]').onclick();
         click('Pause');
         const track=find('.pr-track');
-        track.value=250000;track.oninput();
+        track.value=250001;track.oninput();
+        const bounds=()=>['.pr-axis','.pr-needle'].map(s=>{
+          const r=find(s).getBoundingClientRect();return [r.left,r.top,r.width];
+        });
+        const before=bounds();
         track.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
         const details=!find('.pr-peak').hidden && panel.querySelectorAll('.pr-event').length;
+        const below=!!find('.pr-below');
+        const after=bounds(),position=track.value;
         replay.dismiss();
         click('Playback speed');click('Play at 60×');
         const rate=find('.pr-multiplier').textContent;
@@ -191,15 +197,62 @@ def test_activity_peak_controls_stay_on_one_line_and_reuse_loaded_history(tour_b
         const rect=s=>find(s).getBoundingClientRect();
         const aligned=Math.abs(rect('.pr-line button').left-rect('.planetarium-head span').left)<1 &&
           Math.abs(rect('[aria-label="Playback speed"]').right-rect('.lineage-close').right)<1;
-        return {details,rate,visible,aligned,bars:panel.querySelectorAll('.pr-wave i').length,
+        return {details,below,before,after,position,rate,visible,aligned,bars:panel.querySelectorAll('.pr-wave i').length,
           line:rect('.pr-line').height,inputs:panel.querySelectorAll('input[type=range]').length,
           calls:calls.length,closed:find('.pr-peak').hidden&&find('.pr-tools').hidden};
       }finally{window.fetch=original;replay.dispose();panel.remove();}
     })()""")
     assert result["details"] == 320
+    assert result["below"] and result["before"] == result["after"]
+    assert result["position"] == "250001"
     assert result["rate"] == "60×"
     assert result["visible"] and result["closed"] and result["aligned"]
     assert 1 < result["bars"] <= 240
     assert result["line"] <= 44
     assert result["inputs"] == 1
     assert result["calls"] == 2
+
+
+def test_peak_avoids_portraits_detached_names_and_roles(tour_browser):
+    _, evaluate = tour_browser
+    result = evaluate(r"""(async()=>{
+      const {mount}=await import('./planetarium_replay.js');
+      const panel=document.createElement('section');
+      panel.className='planetarium-panel';
+      panel.style.cssText='width:1100px!important;height:650px;position:fixed;inset:0;z-index:9999';
+      panel.innerHTML='<div class="planetarium-head"><button class="lineage-close"></button></div>'+
+        '<svg style="flex:1;min-height:0"></svg>';
+      document.body.append(panel);
+      const find=s=>panel.querySelector(s);
+      const svg=find('svg'),original=window.fetch,agents=[{name:'Arc',running:true}];
+      window.fetch=async url=>!String(url).startsWith('/telemetry/')?original(url):{
+        ok:true,json:async()=>url.endsWith('peer-snapshot')?{agents}:{
+          ok:true,range:{start_ts:0,end_ts:100},name:'Arc',inception_ts:1,
+          events:[{kind:'ask_start',ts:25,agent:'Arc'}]
+        }
+      };
+      const replay=mount({panel,svg,local:()=>agents,sim:{gmap:new Map()},
+        refresh(){},clearMail(){},reduced:()=>true});
+      try{
+        const css=[...document.querySelectorAll('link')].find(l=>l.href.endsWith('planetarium_replay.css'));
+        if(!css.sheet)await new Promise(resolve=>css.onload=resolve);
+        await find('[aria-label=Replay]').onclick();
+        find('[aria-label=Pause]').click();
+        const track=find('.pr-track'),peak=find('.pr-peak');
+        const show=()=>{
+          track.value=250000;track.oninput();
+          track.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+          return peak.classList.contains('pr-below')?'below':peak.offsetLeft===0?'left':'right';
+        };
+        const positions=[show()];
+        const y=svg.clientHeight-75;
+        for(const attr of ['data-telemetry-node="Arc"','data-label-for="Arc"','class="annot-lab"']){
+          svg.innerHTML='<rect '+attr+' x="90" y="'+y+'" width="90" height="20"/>';
+          positions.push(show());
+        }
+        svg.insertAdjacentHTML('beforeend','<rect data-label-for="Leaf" x="980" y="'+y+'" width="70" height="20"/>');
+        positions.push(show());
+        return positions;
+      }finally{replay.dispose();window.fetch=original;panel.remove();}
+    })()""")
+    assert result == ["left", "right", "right", "right", "below"]

@@ -215,7 +215,15 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
   const more=button('more','Graph and replay settings',()=>togglePanel(tools));
   const pace=button('speed','Playback speed',()=>togglePanel(rates));
   const popups=[tools,rates,peak];
+  let clearance=null;
+  function hidePeak(){
+    clearance?.disconnect();
+    clearance=null;
+    peak.hidden=true;
+    peak.classList.remove('pr-below');
+  }
   function hidePanels(){
+    hidePeak();
     for(const el of popups)el.hidden=true;
     more.setAttribute('aria-expanded','false');
     pace.setAttribute('aria-expanded','false');
@@ -306,7 +314,7 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
   track.title='Drag to seek or select a peak for events';
   axis.append(wave,needle,track);
   line.append(play,time,axis,multiplier,pace);
-  bar.append(line,status,rates,peak);
+  bar.append(peak,line,status,rates);
   panel.append(tools);
   const pressed=(el,value)=>el.setAttribute('aria-pressed',String(value));
   rate(1,true);
@@ -370,7 +378,7 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
     return Math.max(1,Math.min(240,Math.floor(axis.clientWidth/5)));
   }
   function markers(){
-    peak.hidden=true;
+    hidePeak();
     wave.replaceChildren();
     bins=[];eventCount=0;
     if(!run)return;
@@ -395,13 +403,52 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
     if(run&&bins.length!==bucketCount())markers();
   });
   resize.observe(axis);
+  // Measure the painted SVG groups, including the detached name and role
+  // layers. Keep the waveform fixed even when the graph needs less height.
+  function placePeak(index){
+    clearance?.disconnect();
+    clearance=null;
+    const barRect=bar.getBoundingClientRect();
+    const width=peak.offsetWidth;
+    const right=barRect.width-width;
+    const anchor=axis.offsetLeft+(index+.5)*axis.clientWidth/bins.length;
+    const sides=anchor<barRect.width/2?[0,right]:[right,0];
+    const gap=8;
+    const top=barRect.top+peak.offsetTop-gap;
+    const bottom=top+peak.offsetHeight+2*gap;
+    const nodes=svg.querySelectorAll('[data-telemetry-node],[data-label-for],.prole,.annot-lab');
+    const bounds=Array.from(nodes,n=>n.getBoundingClientRect());
+    const side=right>=width?sides.find(x=>{
+      const left=barRect.left+x;
+      return !bounds.some(r=>r.width&&r.height&&r.top<bottom&&r.bottom>top&&
+        r.right>left-gap&&r.left<left+width+gap);
+    }):undefined;
+    if(side===undefined){
+      peak.classList.add('pr-below');
+      peak.style.left=Math.max(0,Math.min(right,anchor-width/2))+'px';
+      return;
+    }
+    peak.style.left=side+'px';
+    // As the force layout settles, yield the whole row if a label crosses
+    // the card. No polling or per-frame layout reads.
+    const root=panel.getBoundingClientRect();
+    const left=barRect.left+side-gap;
+    const margin=[root.top-top,left+width+2*gap-root.right,bottom-root.bottom,root.left-left];
+    clearance=new IntersectionObserver((entries,observer)=>{
+      if(observer!==clearance||!entries.some(e=>e.isIntersecting))return;
+      observer.disconnect();
+      clearance=null;
+      peak.classList.add('pr-below');
+    },{root:panel,rootMargin:margin.map(v=>Math.round(v)+'px').join(' ')});
+    for(const node of nodes)clearance.observe(node);
+  }
   function inspectPeak(index){
     const events=bins[index];
     if(!events?.length)return;
     stop();
     const first=events[0],end=events.at(-1);
     const nearest=events.reduce((a,b)=>Math.abs(b.ts-run.clock)<Math.abs(a.ts-run.clock)?b:a);
-    seek(nearest.ts);
+    paint();
     hidePanels();
     const header=element('div','pr-modal-head');
     const sameDay=dateFormat.format(first.ts*1000)===dateFormat.format(end.ts*1000);
@@ -420,13 +467,13 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
       item.onclick=()=>{
         seek(e.ts);
         for(const row of items.children)pressed(row,row===item);
+        if(!peak.classList.contains('pr-below'))placePeak(index);
       };
       items.append(item);
     }
     peak.replaceChildren(header,items);
     peak.hidden=false;
-    const x=axis.offsetLeft+(index+.5)*axis.clientWidth/bins.length;
-    peak.style.left=Math.max(0,Math.min(bar.clientWidth-peak.offsetWidth,x-peak.offsetWidth/2))+'px';
+    placePeak(index);
     const selected=items.querySelector('[aria-pressed=true]');
     items.scrollTop=selected.offsetTop-items.offsetTop;
   }
@@ -557,7 +604,7 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
   window.addEventListener('pointerup',release,{signal});
   window.addEventListener('pointercancel',release,{signal});
   track.oninput=()=>{
-    if(run){peak.hidden=true;seek(run.start+(run.end-run.start)*track.value/1000000);}
+    if(run){hidePeak();seek(run.start+(run.end-run.start)*track.value/1000000);}
   };
   track.onkeydown=e=>{
     if(!run)return;
@@ -566,7 +613,7 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
       inspectPeak(Math.min(bins.length-1,Math.floor(track.value/track.max*bins.length)));
       if(!peak.hidden)peak.querySelector('[aria-pressed=true]').focus();
     }else if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
-      e.preventDefault();peak.hidden=true;skip(e.key==='ArrowLeft'?-1:1);
+      e.preventDefault();hidePeak();skip(e.key==='ArrowLeft'?-1:1);
     }
   };
   function tick(t){
@@ -709,7 +756,7 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
   return {wide,project,paint,graph,seed,active:()=>!!run&&!run.atNow,select:g=>{if(g)toggle(nodeKey(g));},
     dismiss,
     dispose(){
-      stop();life.abort();resize.disconnect();box.close();
+      stop();life.abort();hidePeak();resize.disconnect();box.close();
       panel.classList.remove('pr-open');
       for(const el of [sheet,modes,bar,box,tools])el.remove();
       if(run)flush();

@@ -66,7 +66,8 @@
 .pr-rates>.pr-btn{width:auto;border-radius:18px;font:13px monospace}
 .pr-rates .pr-buttons{grid-column:1/-1}
 .pr-rates input{width:11ch}
-.pr-peak{right:auto;width:min(420px,100%);max-height:55vh;gap:var(--pr-unit)}
+.pr-peak{right:auto;width:min(320px,100%);max-height:45vh;gap:var(--pr-unit)}
+.pr-peak.pr-below{position:relative;bottom:auto;margin-bottom:var(--pr-gap)}
 .pr-peak .pr-modal-head{gap:var(--pr-unit)}
 .pr-modal-head strong{flex:1;font:19px var(--serif)}
 .pr-peak .pr-modal-head strong{font:14px var(--pr-font);font-variant-numeric:tabular-nums}
