@@ -7647,11 +7647,13 @@ function renderUsagePill(){
       +(countdown?`, resets in ${countdown}`:'')
       +(prov.status==='stale'&&bind.value_status!=='previous'?`, stale${prov.observed_at?', last read '+usageClock(prov.observed_at):''}`:'')
       :(unknown?'current value unknown':prov?USAGE_REASON[prov.reason]||'unavailable':'waiting for update');
+    const paceNote=paintUsagePaceTail(slot,bind,stale);
+    slot.title+=paceNote;
     for(const w of windows){
       if(w!==bind&&(usagePrevious(w,stale)||!usageHasValue(w)))slot.title+='\n'+usageWindowTitle(w,stale);
     }
     if(!slot.hidden)values.push(name+' '+(unknown&&!bind?'current value unknown':b.textContent)
-      +(previous?', previous value':''));
+      +(previous?', previous value':'')+paceNote);
   }
   setAttr(pill,'aria-label',values.length?'Usage left. '+values.join(', '):'Usage left');
 }
@@ -7730,6 +7732,19 @@ function usageWindowPace(w,stale){
 function usagePaceSummary(pace){
   const d=Math.round(pace.delta)||0;
   return `${d>=0?'+':''}${d}% vs pace`;
+}
+function paintUsagePaceTail(slot,w,stale){
+  slot.querySelector('.up-pace-tail')?.remove();
+  const pace=w&&usageWindowPace(w,stale);
+  if(!pace||pace.delta>-3)return '';
+  // The meter starts at noon and runs clockwise. Draw only the shortfall.
+  const start=(pace.pacePct+pace.delta)*3.6-90;
+  slot.querySelector('.up-meter').insertAdjacentHTML('beforeend',
+    `<g class="up-pace-tail"><circle cx="14" cy="14" r="11.5" transform="rotate(${start} 14 14)" `
+    +`pathLength="100" stroke-dasharray="${-pace.delta} 100" stroke="var(--ink)" stroke-opacity=".55" stroke-width="1"/>`
+    +`<circle transform="rotate(${pace.pacePct*3.6} 14 14)" cx="14" cy="2.5" r="2.05" `
+    +`fill="var(--ink)" stroke="var(--panel)" stroke-width=".8"/></g>`);
+  return ', '+usagePaceSummary(pace);
 }
 function usageDialCaretMarkup(pacePct){
   const r=22,ro=r+6.2,a=pacePct/100*2*Math.PI;

@@ -436,6 +436,56 @@ def test_small_labels_take_the_body_sans_and_tabular_digits(tour_browser):
     assert 'Fraunces' in got['name']['family'] and 'Fraunces' in got['num']['family']
 
 
+def test_header_tail_only_marks_current_shortfalls_of_at_least_three_points():
+    result = usage_node("""
+      Date.now=()=>1000000;
+      let markup='';
+      const meter={insertAdjacentHTML(_,html){markup=html;}};
+      const slot={querySelector(sel){
+        return sel==='.up-meter'?meter:markup?{remove(){markup='';}}:null;
+      }};
+      function paint(left,seconds=50,status='current',stale=false){
+        const w={remaining_percent:left,window_seconds:100,resets_at:1000+seconds,value_status:status};
+        return paintUsagePaceTail(slot,w,stale);
+      }
+      const first=paint(47),tail=markup;
+      const cleared=paint(47.01)===''&&!markup;
+      const quiet=[paint(60),paint(50),paint(null),paint(1,50,'unknown'),
+        paint(1,50,'previous'),paint(1,50,'current',true),paint(0,0.1),paint(0,0),
+        paint(100,99.9),paintUsagePaceTail(slot,null,false)];
+      console.log(JSON.stringify({first,tail,cleared,quiet,reset:paint(95,99.9)}));
+    """)
+    assert result['first'] == ', -3% vs pace'
+    assert 'stroke-dasharray="3 100"' in result['tail']
+    assert 'rotate(180 14 14)' in result['tail']
+    assert result['cleared']
+    assert result['quiet'] == [''] * 10
+    assert result['reset'] == ', -5% vs pace'
+
+
+def test_header_pace_tail_tracks_the_current_reading_and_accessible_text(tour_browser):
+    _, evaluate = tour_browser
+    result = evaluate("""(()=>{
+      const pill=document.getElementById('usageBtn');
+      const w={label:'5h',remaining_percent:25,window_seconds:18000,resets_at:Date.now()/1000+9000};
+      const provider={provider:'claude',status:'ok',windows:[w]};
+      usageData={providers:[provider]};
+      const read=()=>{
+        renderUsagePill();
+        const slot=pill.querySelector('[data-provider="claude"]');
+        return [slot.querySelectorAll('.up-pace-tail').length,slot.title.includes('-25% vs pace'),
+          pill.getAttribute('aria-label').includes('-25% vs pace')];
+      };
+      const current=read(),again=read();
+      provider.status='stale';
+      const stale=read();
+      provider.status='ok';
+      w.remaining_percent=80;
+      return [current,again,stale,read()];
+    })()""")
+    assert result == [[1, True, True]] * 2 + [[0, False, False]] * 2
+
+
 def test_pace_calculation_spans_thresholds_and_caret_dom():
     result = usage_node("""
       class Element {

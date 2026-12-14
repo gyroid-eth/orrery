@@ -166,6 +166,8 @@ Pin is a feature of the left roster only. The right mail rail and the mini-orrer
 
 The `LEFT  CLAUDE 41%  CODEX 47%` pill to the left of Settings in the header shows **how much of the account-level quota is left**. It is different from each agent's `CTX` (the context usage of that session). For each provider, the pill shows the **% of the window with the least remaining** among the regular quotas (the one that actually constrains your next work).
 
+When the remaining quota falls at least 3 percentage points below an even spending pace, a thin line extends from the end of the arc to a dot at the expected remaining quota. Stale readings and windows without a known pace show no line or dot.
+
 Clicking the pill opens `Usage left`, which lays out the windows returned by the provider as arc dials, each with the time until reset.
 
 In Settings, `Usage` lets you show or hide each provider, including Claude, Codex, OpenCode Go, and DeepSeek. The choice applies to both the `LEFT` pill and `Usage left` and is saved in this browser. Providers that appear later are shown by default. A DeepSeek balance below $5 uses the same alert red as a low quota in both the pill and balance row. At $5 or above, or when the balance is unknown, its color is unchanged.
