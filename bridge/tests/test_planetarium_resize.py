@@ -21,8 +21,8 @@ def test_planetarium_resize():
         functions.append(match.group())
     script = r"""
 const assert=require('node:assert/strict');
-const miniWidth=1410,miniHeight=815,miniAppearance={showRoles:false};
-const planetSvg={parentElement:{}},miniViewport={parentElement:{}};
+let miniWidth=460,miniHeight=200,planetSvg=null;
+const miniAppearance={showRoles:false},miniViewport={parentElement:{}};
 const miniScroll={classList:{remove(){}},removeAttribute(){}};
 const miniSvg={style:{},setAttribute(){}},miniMotion={},MINI_MAX_ZOOM=4;
 function scheduleArrivalPositions(){}
@@ -47,9 +47,29 @@ function resize(NSIZE){
   syncTelemetryParams({wake:true,params:{NSIZE,KR:8200}});
 }
 s.mounted=true;s.lwMul=1;
-// The rail and an untouched full graph keep the original fit and physics.
-resizePlanetariumFrame(19);
+// The rail must work before the full graph has even been opened. Repeated
+// fits and changes to a roster that still fits must preserve the slider zoom.
+const rail={k:0.39,vx:-193,vy:-95};
+s.view={...rail};
+s.gmap=new Map();
+for(let i=0;i<20;i++)s.gmap.set(i,{_labelWidth:76});
+s.nsize=19;
+resize(19);
 assert.equal(s.sizeFrame,null);
+resize(28);
+for(const count of [21,20,19,20]){
+  if(s.gmap.size<count)s.gmap.set(count-1,{_labelWidth:110});
+  else s.gmap.delete(count);
+  resizePlanetariumFrame(28);
+  applyTelemetryViewBox(true);
+  assert.deepEqual(s.view,rail);
+  assert.equal(fits,0);
+}
+// Opening a different surface clears the size frame and restores normal fit.
+s.sizeFrame=null;
+s.gmap=new Map([['a',g],['b',fixed]]);
+miniWidth=1410;miniHeight=815;
+planetSvg={parentElement:{}};
 miniViewport.parentElement=planetSvg.parentElement;
 applyTelemetryViewBox(true);
 runTelemetryPhysicsStep();

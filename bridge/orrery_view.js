@@ -3121,8 +3121,8 @@ function telemetryWidthMultiplier(params,core=window.OrreryNetworkCore){
 // so reducing the size again restores the user's zoom.
 function resizePlanetariumFrame(previousSize,resolveContacts=false){
   const sim=telemetrySim;
-  if(!planetSvg||miniViewport.parentElement!==planetSvg.parentElement||!sim.gmap.size||
-     !miniWidth||!miniHeight)return;
+  // The rail and the full view share this simulation and the same size slider.
+  if(!sim.gmap.size||!miniWidth||!miniHeight)return;
   sim.sizeFrame??={...sim.view,baseSize:previousSize};
   const frame=sim.sizeFrame;
   const scale=sim.nsize/(window.OrreryNetworkCore?.defaults?.NSIZE||13);
