@@ -1544,6 +1544,7 @@ function syncMiniAppearancePanel(){
   if(depthSelect)depthSelect.value=String(miniNetworkDepth);
   const mailSelect=miniAppearancePanel.querySelector('#miniMailLinks');
   if(mailSelect)mailSelect.value=keepMailLinks?'keep':'recent';
+  syncLineageAppearancePanel();
   for(const el of miniAppearancePanel.querySelectorAll?.('[data-mini-modes]')||[]){
     if(el.id==='telemetryPhysicsSettings')continue;
     const allowed=(el.dataset.miniModes||'').split(',').map(s=>s.trim()).filter(Boolean);
@@ -1650,6 +1651,29 @@ function installMiniAppearance(){
     </div>
     <div class="mini-appearance-section" data-mini-section="appearance">
       <div class="mini-appearance-section-title">Appearance</div>
+      <label class="mini-appearance-select-row" for="miniLineageShape" data-mini-modes="orrery">
+        <span>Parent link shape</span>
+        <select class="settings-select" id="miniLineageShape" data-lineage-appearance="shape">
+          <option value="curved">Curve (standard)</option>
+          <option value="orthogonal">Right angle</option>
+          <option value="rounded">Rounded corners</option>
+        </select>
+      </label>
+      <label class="mini-appearance-select-row" for="miniLineageWidthMode" data-mini-modes="orrery">
+        <span>Line width mode</span>
+        <select class="settings-select" id="miniLineageWidthMode" data-lineage-appearance="widthMode">
+          <option value="standard">Standard (scales with zoom)</option>
+          <option value="fixed">Fixed screen width</option>
+        </select>
+      </label>
+      <div class="mini-appearance-range" data-mini-modes="orrery">
+        <label for="miniLineageWidth">Fixed width</label>
+        <input class="settings-range" id="miniLineageWidth" type="range" min="0.5" max="4" step="0.1" data-lineage-appearance="width"><output for="miniLineageWidth"></output>
+      </div>
+      <div class="mini-appearance-range" data-mini-modes="orrery">
+        <label for="miniLineageBackgroundOpacity">Background strength</label>
+        <input class="settings-range" id="miniLineageBackgroundOpacity" type="range" min="0" max="100" step="1" data-lineage-appearance="backgroundOpacity"><output for="miniLineageBackgroundOpacity"></output>
+      </div>
       ${ranges}
       <label class="settings-toggle-row" data-mini-modes="${MINI_APPEARANCE_MODES.showRoles}"><span>Show role</span><span class="settings-switch">
         <input type="checkbox" data-appearance="showRoles"></span></label>
@@ -1680,6 +1704,9 @@ function installMiniAppearance(){
   miniAppearancePanel.addEventListener('input',event=>{
     const input=event.target,field=input.dataset?.appearance;
     if(field)applyMiniAppearance({...miniAppearance,[field]:input.type==='checkbox'?input.checked:input.valueAsNumber},true,field);
+    const lineageField=input.dataset?.lineageAppearance;
+    if(lineageField&&input.type==='range'&&!input.disabled)
+      applyLineageAppearance({...lineageAppearance,[lineageField]:input.valueAsNumber},{persist:true});
   });
   miniAppearancePanel.querySelector('#miniViewOrrery')?.addEventListener('change',event=>{
     if(event.target.checked)setPanelMiniMode('orrery');
@@ -1696,12 +1723,22 @@ function installMiniAppearance(){
   miniAppearancePanel.querySelector('#miniMailLinks')?.addEventListener('change',event=>{
     setPanelMailLinks(event.target.value);
   });
-  miniAppearancePanel.querySelector('.mini-appearance-reset')?.addEventListener('click',()=>applyMiniAppearance(null,true));
+  miniAppearancePanel.addEventListener('change',event=>{
+    const input=event.target,field=input.dataset?.lineageAppearance;
+    if(field&&input.tagName==='SELECT')
+      applyLineageAppearance({...lineageAppearance,[field]:input.value},{persist:true});
+  });
+  miniAppearancePanel.querySelector('.mini-appearance-reset')?.addEventListener('click',()=>{
+    applyMiniAppearance(null,true);
+    applyLineageAppearance(null,{persist:true});
+  });
   document.addEventListener('oc:prefs-changed',event=>{
     if(event.detail?.keys?.includes(MINI_APPEARANCE_KEY))applyMiniAppearance(readMiniAppearance());
+    if(event.detail?.keys?.includes(LINEAGE_APPEARANCE_KEY))applyLineageAppearance(readLineageAppearance());
   });
   window.addEventListener('storage',event=>{
     if(event.key===MINI_APPEARANCE_KEY)applyMiniAppearance(readMiniAppearance());
+    if(event.key===LINEAGE_APPEARANCE_KEY||event.key===null)applyLineageAppearance(readLineageAppearance());
   });
   window.addEventListener('resize',()=>{
     if(miniAppearancePanel.matches(':popover-open'))positionMiniAppearancePanel();
@@ -4789,6 +4826,50 @@ function renderMini({recenter=false}={}){
 }
 /* Both Lineage surfaces use the same layout and drawing. */
 const LINEAGE_LABEL='Lineage of agents, with their parents above them';
+// Keep Lineage-specific controls in a separate synced preference, so older
+// Cockpit versions editing the shared mini appearance cannot erase them.
+const LINEAGE_APPEARANCE_KEY='oc-mini-lineage-appearance-v1';
+function readLineageAppearance(){
+  if(typeof OrreryLineage==='undefined')return {shape:'curved',widthMode:'standard',width:1.5,backgroundOpacity:100};
+  try{return OrreryLineage.normalizeAppearance(JSON.parse(localStorage.getItem(LINEAGE_APPEARANCE_KEY)));}
+  catch(_){return OrreryLineage.normalizeAppearance(null);}
+}
+let lineageAppearance=readLineageAppearance();
+function syncLineageAppearancePanel(){
+  if(!miniAppearancePanel)return;
+  for(const input of miniAppearancePanel.querySelectorAll('[data-lineage-appearance]')){
+    const key=input.dataset.lineageAppearance;
+    input.value=lineageAppearance[key];
+    if(input.type==='range'){
+      if(key==='width')input.disabled=lineageAppearance.widthMode!=='fixed';
+      const text=`${lineageAppearance[key]}${key==='width'?' px':' %'}`;
+      input.nextElementSibling.value=text;
+      input.setAttribute('aria-valuetext',text);
+    }
+  }
+}
+function paintLineageAppearance(target){
+  if(!target)return;
+  target.dataset.lineageWidthMode=lineageAppearance.widthMode;
+  target.style.setProperty('--lineage-link-width',`${lineageAppearance.width}px`);
+  target.style.setProperty('--lineage-background-opacity',lineageAppearance.backgroundOpacity/100);
+}
+function applyLineageAppearance(saved,{persist=false}={}){
+  const previous=lineageAppearance;
+  lineageAppearance=OrreryLineage.normalizeAppearance(saved);
+  if(persist){
+    try{localStorage.setItem(LINEAGE_APPEARANCE_KEY,JSON.stringify(lineageAppearance));}catch(_){}
+  }
+  syncLineageAppearancePanel();
+  paintLineageAppearance(miniSvg);
+  paintLineageAppearance(planetSvg);
+  // Changing opacity/width is CSS-only, including the cached background bitmap.
+  // Changing shape invalidates both render signatures and reuses the Mail paths.
+  if(previous.shape!==lineageAppearance.shape){
+    if(miniMode==='orrery')renderMini();
+    renderPlanetarium();
+  }
+}
 let lineageMailLines=false;
 function lineageRoster(includeMail){
   const context=collectPeerLocalContext({includeLinks:includeMail});
@@ -4856,6 +4937,7 @@ function lineageAgentDisplay(agent,multi){
 }
 function renderLineage(surface,roster,includeMail=false){
   const {target,nebula}=surface,mini=surface===miniMotion;
+  paintLineageAppearance(target);
   const roleScale=mini?miniAppearance.roleSize/100:1;
   const machines=new Map(roster.machines.map(machine=>[machine.id,machine]));
   const colors=new Map(roster.machines.map(machine=>[machine.id,lineageMachineColor(machine,nebula?target:null)]));
@@ -4878,7 +4960,7 @@ function renderLineage(surface,roster,includeMail=false){
   // Poll payloads carry timestamps, raw context counts and Mail metadata that
   // can change without changing anything drawn in the dialog.
   const signature=JSON.stringify([
-    includeMail,miniAppearance.showRoles,roleScale,document.documentElement.dataset.colorTheme,prefs?.localBadge,
+    includeMail,lineageAppearance.shape,miniAppearance.showRoles,roleScale,document.documentElement.dataset.colorTheme,prefs?.localBadge,
     roster.machines.map(m=>[m.id,m.name,m.slug,m.isLocal,m.peer_label,m.tone_token,m.connection?.state,colors.get(m.id)]),
     ordered.map(key=>[key,parents.get(key),lineageAgentDisplay(byKey.get(key).source,roster.multi)]),
     roster.mail.map(edge=>[edge.key,edge.count,edge.live,edge.crossMachine,edge.isLocalOnly,edge.remapped,
@@ -4936,7 +5018,11 @@ function renderLineage(surface,roster,includeMail=false){
   const nebulaScene={width:plan.width,height:plan.height,positions:plan.positions,
     parents,machineOf,colors,idPrefix};
   if(nebula)nebula.update(nebulaScene);
-  else OrreryLineage.drawNebula(svgEl,{...nebulaScene,defs,layer:ground});
+  else{
+    const background=svgEl('g',{class:'lineage-background','aria-hidden':'true'});
+    ground.appendChild(background);
+    OrreryLineage.drawNebula(svgEl,{...nebulaScene,defs,layer:background});
+  }
   if(plan.dividerY!==null&&plan.roots.length){
     ground.appendChild(svgEl('line',{x1:40,x2:plan.width-40,y1:plan.dividerY,y2:plan.dividerY,stroke:'var(--hair)'}));
     const note=svgEl('text',{class:'lineage-loners',x:40,y:plan.dividerY+18,fill:'var(--ink-faint)','font-size':13});
@@ -4944,14 +5030,14 @@ function renderLineage(surface,roster,includeMail=false){
     ground.appendChild(note);
   }
   OrreryLineage.drawLinks(svgEl,{layer:links,positions:plan.positions,parents,
-    nameOf:key=>byKey.get(key).name,machineOf});
+    nameOf:key=>byKey.get(key).name,machineOf,shape:lineageAppearance.shape});
   if(includeMail)for(const edge of roster.mail){
     const from=positions.get(edge.a),to=positions.get(edge.b);
     if(!from||!to)continue;
     const line=drawPeerMailEdge(mailLayer,edge,from,to,positions,dims,true);
     let d;
-    if(parents.get(edge.b)===edge.a)d=OrreryLineage.linkPath(from,to);
-    else if(parents.get(edge.a)===edge.b)d=OrreryLineage.linkPath(to,from);
+    if(parents.get(edge.b)===edge.a)d=OrreryLineage.linkPath(from,to,lineageAppearance.shape);
+    else if(parents.get(edge.a)===edge.b)d=OrreryLineage.linkPath(to,from,lineageAppearance.shape);
     else d=OrreryLineage.mailPath(from,to);
     line.querySelectorAll('path').forEach(path=>path.setAttribute('d',d));
     line.querySelector('.orrery-mail-edge-core').style.stroke='var(--amber)';

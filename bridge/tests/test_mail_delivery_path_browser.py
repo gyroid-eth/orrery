@@ -77,12 +77,25 @@ def test_mini_lineage_comet_tracks_the_parent_curve_without_mail_lines(mini_brow
 
 @pytest.mark.parametrize("reverse", [False, True])
 def test_mail_follows_the_same_lineage_curve_in_both_surfaces(mini_browser, reverse):
+    _assert_mail_follows_lineage_path(mini_browser, reverse, "curved", "C")
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("shape,command", [("orthogonal", "L"), ("rounded", "Q")])
+def test_mail_follows_custom_lineage_shape_in_both_surfaces(mini_browser, reverse, shape, command):
+    _assert_mail_follows_lineage_path(mini_browser, reverse, shape, command)
+
+
+def _assert_mail_follows_lineage_path(mini_browser, reverse, shape, command):
     client, evaluate = mini_browser
     client.call("Emulation.setEmulatedMedia", features=[
         {"name": "prefers-reduced-motion", "value": "no-preference"}])
     result = evaluate("""(() => {
       HELPERS
       OC.lineageParent.clear();
+      const shape=document.getElementById('miniLineageShape');
+      shape.value=SHAPE;
+      shape.dispatchEvent(new Event('change',{bubbles:true}));
       const parent = agent('Pilot'), child = agent('Helper', 'Pilot');
       paintRoster([parent, child, agent('Watcher', 'Pilot')]);
       OrreryRail.openPlanetarium();
@@ -94,7 +107,7 @@ def test_mail_follows_the_same_lineage_curve_in_both_surfaces(mini_browser, reve
       fire(REVERSE ? 'Helper' : 'Pilot', REVERSE ? 'Pilot' : 'Helper');
       frame(10425);
       const quarter = surfaces.map(svg => centers(svg, line(svg), REVERSE ? .9375 : .0625));
-      paintRoster([parent, child, agent('Ahead', 'Pilot'), agent('Watcher', 'Pilot')]);
+      paintRoster([parent, child, agent('Ahead', 'Pilot'), agent('Before', 'Pilot'), agent('Watcher', 'Pilot')]);
       const after = surfaces.map(svg => line(svg).getAttribute('d'));
       frame(10850);
       const mail = surfaces[1].querySelector('.lineage-mail-layer .orrery-mail-edge-core');
@@ -106,9 +119,9 @@ def test_mail_follows_the_same_lineage_curve_in_both_surfaces(mini_browser, reve
         mailHalf: centers(surfaces[1], mail, .5),
         flights: surfaces.map(svg => svg.querySelectorAll('.orrery-comet-flight').length),
       };
-    })()""".replace("HELPERS", FLIGHT_HELPERS).replace("REVERSE", json.dumps(reverse)))
+    })()""".replace("HELPERS", FLIGHT_HELPERS).replace("REVERSE", json.dumps(reverse)).replace("SHAPE", json.dumps(shape)))
     assert result["moved"] == [True, True]
-    assert all("C" in path for path in result["paths"])
+    assert all(command in path for path in result["paths"])
     assert result["flights"] == [1, 1]
     assert result["quarter"] == pytest.approx([0, 0], abs=0.75)
     assert result["half"] == pytest.approx([0, 0], abs=0.75)
