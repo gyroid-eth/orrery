@@ -14582,7 +14582,7 @@ function renderLocalModels(){
     });
     const name=document.createElement('span');name.className='model-choice-name';name.textContent=entry.model.display_name||entry.model.id;
     const note=document.createElement('span');note.className='model-choice-note';note.textContent=SpawnPicker.metadata(entry.provider,entry.model);
-    label.title=[entry.model.id,note.textContent,input.disabled?'Unavailable':entry.model.model_state==='unloaded'?'Not loaded':'',
+    label.title=[entry.model.id,note.textContent,input.disabled?'Unavailable':entry.model.model_state==='unloaded'?'Loads on first request':'',
       SpawnPicker.value(entry.provider,entry.model,'vision')===true?'Vision':''].filter(Boolean).join(' · ');
     label.append(input,name,note);modelChoices.append(label);
   };
