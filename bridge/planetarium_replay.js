@@ -1,5 +1,11 @@
 // Disposable full-screen prototype. The only network operation here is GET.
 const paths={
+  layout:'M3 4h18v16H3zM3 15h18M14 4v11',strip:'M3 4h18v16H3zM3 10h18M3 15h18',
+  tune:'M3 6h18M3 12h18M3 18h18M8 4v4M16 10v4M7 16v4',
+  speed:'M3 18a10 10 0 1 1 18 0M12 15l5-7',clock:'M4 4v6h6M4 10a8 8 0 1 1 1 7M12 8v5l3 2',
+  auto:'M8 3h8M12 3v3M20 5l-2 2M12 9v5M20 14a8 8 0 1 1-16 0 8 8 0 1 1 16 0',
+  ask:'M8 8a4 4 0 1 1 6 3.5Q12 13 12 15M12 19v1',
+  mail:'M3 5h18v14H3zM3 6l9 7 9-7',group:'M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4',
   people:'M2 20v-2a6 6 0 0 1 12 0v2M12 6a4 4 0 1 1-8 0 4 4 0 1 1 8 0M16 3a4 4 0 0 1 0 7m1 3q5 1 5 7',
   play:'M6 4l13 8-13 8Z',pause:'M8 5v14m8-14v14',now:'M5 5l10 7-10 7ZM19 5v14',
   back:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',exit:'M10 4H4v16h6M9 12h12m-5-5 5 5-5 5',
@@ -30,10 +36,75 @@ function configure(el,icon,label,count=''){
 const fmt=new Intl.DateTimeFormat('en-GB',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'});
 const key=a=>a.isLocal===false?a.machine_id+'/'+a.name:a.name;
 const nodeKey=g=>key(g._agent||g);
-const endpoint=a=>a?.name?key(a):'';
 const remote=a=>a?.isLocal===false;
 
-export function mount({panel,svg,sim,local,record,refresh}){
+// The replay clock owns its graph. Rebuilding it never edits the live roster.
+export function timeline(history,peers,targets){
+  const list=(history?.events||[]).map(e=>({...e,from:e.sender||e.agent,to:e.recipient||e.ref||''}));
+  const seen=new Set(list.map(e=>JSON.stringify([e.ts,e.from,e.to,e.subject])));
+  for(const e of peers){
+    if(!targets.has(e.from)&&!targets.has(e.to))continue;
+    const k=JSON.stringify([e.ts,e.from,e.to,e.subject]);
+    if(!seen.has(k)){list.push(e);seen.add(k);}
+  }
+  const born=Object.entries(history?.agents||{});
+  if(history?.name)born.push([history.name,history]);
+  const range=history?.range;
+  for(const [name,a] of born){
+    if(a.inception_ts>range?.start_ts&&a.inception_ts<=range.end_ts)
+      list.push({kind:'birth',ts:a.inception_ts,from:name});
+  }
+  list.sort((a,b)=>a.ts-b.ts);
+  const start=Math.min(range?.start_ts??Infinity,list[0]?.ts??Infinity);
+  const end=Math.max(range?.end_ts||0,list.at(-1)?.ts||0,start+1);
+  const initial=history?.initial_state?.alive_agents||[];
+  const alive=new Map(),links=new Map(),parents=new Map(),asks=new Set();
+  let cursor=0,clock=start,current=null;
+  const add=(name,parent)=>{
+    if(name&&!alive.has(name))alive.set(name,parent);
+  };
+  function reset(){
+    alive.clear();links.clear();parents.clear();asks.clear();cursor=0;clock=start;current=null;
+    for(const name of initial)add(name);
+    if(!alive.size)add(list[0]?.from);
+  }
+  function passes(e,group){
+    return !group||(targets.has(e.from)&&(!e.to||targets.has(e.to)));
+  }
+  function advance(ts,group){
+    if(ts<clock)reset();
+    clock=ts;
+    const batch=[];
+    while(cursor<list.length&&list[cursor].ts<=clock){
+      const e=list[cursor++];
+      if(!passes(e,group))continue;
+      current=e;batch.push(e);
+      const {from,to,kind}=e;
+      if(kind==='exit'||kind==='retire'){
+        alive.delete(from);asks.delete(from);
+        for(const map of [links,parents])for(const [k,v] of map)
+          if(v.source===from||v.target===from)map.delete(k);
+      }else if(kind==='ask_start'){add(from);asks.add(from);}
+      else if(kind==='ask_end')asks.delete(from);
+      else if(kind==='birth')add(from);
+      else if(to&&from&&from!==to){
+        add(from,to);add(to,from);
+        if(kind==='spawn')parents.set(from+'|'+to,{source:from,target:to});
+        else{
+          const k=[from,to].sort().join('|');
+          if(!links.has(k))links.set(k,{source:from,target:to,count:0});
+          links.get(k).count++;
+        }
+      }
+    }
+    return batch;
+  }
+  reset();
+  return {list,start,end,alive,asks,links,parents,targets,advance,reset,passes,
+    get clock(){return clock;},get cursor(){return cursor;},get current(){return current;}};
+}
+
+export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,clearMail,dust}){
   const life=new AbortController();
   const {signal}=life;
   const sheet=element('link');
@@ -53,10 +124,10 @@ export function mount({panel,svg,sim,local,record,refresh}){
   panel.append(bar,box);
   panel.classList.add('pr-open');
   const picked=new Set(),rows=new Map(),machines=new Map();
-  let fixed=false,pins=new Set(),all=false,events=[],filtered=[],index=-1,frame=0,busy=false;
-  let localNote='',peerNote='',archive=null,loaded=new Set(),intent=0;
-  const focus=()=>fixed?pins:picked;
-  const wide=()=>all||pins.size>0;
+  let fixed=false,pins=new Set(),all=false,frame=0,busy=false,archive=null,intent=0;
+  let run=null,group=false,travel=true,compact=false,last=0,held=false;
+  let peers=[],peerNote='',localNote='',speed=1,hold=2000,askMs=1000;
+  const focus=()=>fixed&&pins.size?pins:picked;
   const who=id=>{
     const a=rows.get(id);
     return remote(a)?a.name+'@'+(machines.get(a.machine_id)?.slug||a.machine_id):id;
@@ -64,232 +135,328 @@ export function mount({panel,svg,sim,local,record,refresh}){
   const names=set=>[...set].map(who).join(', ');
   const a1=button('A1','Follow selection',()=>mode(false));
   const a2=button('A2','Pin history',()=>mode(true));
-  const expand=button('people','Show all agents',()=>fixed?directory(true):toggleAll());
+  const expand=button('people','Show all agents',()=>{finish();all=!all;refresh(true);paint();});
   const past=button('archive','Browse past agents',browse);
   modes.append(a1,a2,expand,past);
   const play=button('play','Replay',start);
-  const prev=button('back','Previous event',()=>seek(index<0?filtered.length-1:Math.max(0,index-1)));
-  const next=button('next','Next event',()=>seek(index+1));
-  const now=button('now','Return to present',()=>seek(-1));
+  const prev=button('back','Previous event',()=>skip(-1));
+  const next=button('next','Next event',()=>skip(1));
+  const now=button('now','Return to present',finish);
   const pin=button('pin','Pin selection',()=>{
-    pins=pins.size?new Set():new Set(picked);
-    if(pins.size)all=false;
-    adjust();
+    pins=pins.size?new Set():new Set(picked);finish();paint();
   });
   const list=button('list','Edit selection',()=>directory(false));
   const clear=button('close','Clear selection',()=>{picked.clear();adjust();});
   const resume=button('resume','Preview Resume',()=>preview(false));
   const exit=button('exit','Preview Exit',()=>preview(true));
   exit.classList.add('pr-exit');
-  actions.append(pin,list,clear,resume,exit);
-  subject.onclick=()=>{
-    const e=filtered[index];
-    if(!e)return;
-    dialog(time.textContent);
-    box.append(element('p','',who(e.from)+(e.to?' → '+who(e.to):'')),element('p','',e.subject));
-  };
-  detail.append(scope,subject,notice);
-  line.append(play,prev,track,next,time,now,actions);
-  bar.append(detail,line);
-
-  function mode(value){
-    if(fixed===value)return;
-    fixed=value;
-    pins=fixed?new Set(picked):new Set();
-    if(pins.size)all=false;
-    adjust();
+  const layout=button('layout','Compact controls',()=>{
+    compact=!compact;
+    bar.classList.toggle('pr-compact',compact);
+    tools.hidden=compact;
+    tune.hidden=!compact;
+    configure(layout,compact?'strip':'layout',compact?'Expanded controls':'Compact controls');
+    paint();
+  });
+  const tune=button('tune','Replay settings',()=>{tools.hidden=!tools.hidden;paint();});
+  tune.hidden=true;
+  const tools=element('div','pr-tools');
+  const only=button('group','Group only',()=>{
+    group=!group;
+    if(run){markers();seek(run.clock);}
+    paint();
+  });
+  const tt=button('clock','Time travel',()=>{
+    travel=!travel;
+    if(run)seek(run.clock);
+    paint();
+  });
+  function slider(icon,label,min,max,value,change){
+    const wrap=element('label','pr-slider');
+    const control=element('input'),output=element('output');
+    wrap.title=label;
+    wrap.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[icon]+'"/></svg>';
+    control.type='range';control.min=0;control.max=1000;
+    control.setAttribute('aria-label',label);
+    function set(n){
+      n=Math.min(max,Math.max(min,n));
+      output.textContent=change(n);
+      control.value=Math.round(1000*Math.log(n/min)/Math.log(max/min));
+      control.setAttribute('aria-valuetext',output.textContent);
+    }
+    control.oninput=()=>set(min*Math.pow(max/min,control.value/1000));
+    control.onkeydown=e=>{
+      if(!['ArrowLeft','ArrowRight'].includes(e.key))return;
+      e.preventDefault();
+      control.value=+control.value+(e.key==='ArrowRight'?1:-1)*(e.shiftKey?50:10);
+      control.oninput();
+    };
+    set(value);wrap.append(control,output);tools.append(wrap);
+    return set;
   }
-  function toggleAll(){all=!all;stop();refresh(true);paint();}
+  const rate=slider('speed','Playback speed',1,20160,1,n=>'×'+(speed=n<10?+n.toFixed(1):Math.round(n)));
+  const preset=button('next','Cycle speed presets',()=>{
+    rate([1,60,2880,10000].find(n=>n>speed)||1);
+  });
+
+  slider('mail','Mail duration',100,15000,hold,n=>(hold=Math.round(n/100)*100)/1000+'s');
+  slider('ask','Ask indicator duration',100,15000,askMs,n=>(askMs=Math.round(n/100)*100)/1000+'s');
+  const auto=button('auto','Fit replay to 30 seconds',()=>rate((run.end-run.start)/30));
+  tools.append(preset,auto,only,tt);
+  const axis=element('div','pr-axis'),ticks=element('div','pr-ticks'),marks=element('div','pr-marks');
+  track.max=1000000;
+  axis.append(marks,track,ticks);
+  actions.append(pin,list,clear,resume,exit,layout);
+  detail.append(scope,subject,notice,actions);
+  line.append(play,prev,axis,next,time,now,tune);
+  bar.append(detail,tools,line);
+  const pressed=(el,value)=>el.setAttribute('aria-pressed',String(value));
+  function mode(value){
+    if(value===fixed)return;
+    fixed=value;pins=fixed?new Set(picked):new Set();adjust();
+  }
   function toggle(id){
     if(picked.has(id))picked.delete(id);else picked.add(id);
     adjust();
   }
-  function adjust(fromRead=false){
-    if(!fromRead)stop();
-    const old=filtered[index];
-    const set=focus();
-    filtered=set.size?events.filter(e=>set.has(e.from)||set.has(e.to)):events;
-    index=old?filtered.indexOf(old):-1;
-    if(index<0&&set.size&&filtered.length)index=0;
-    refresh();
-    paint();
+  function adjust(){
+    if(!fixed||!pins.size)finish();
+    refresh();paint();
   }
+  function wide(){return all;}
   function project(graph){
     const seen=new Set();
     for(const g of graph.nodes){
       const a=g._agent||g;
-      seen.add(key(a));
-      rows.set(key(a),a);
+      seen.add(key(a));rows.set(key(a),a);
     }
     const include=new Set([...picked,...pins]);
-    if(wide())for(const [id,a] of rows)if(a.running)include.add(id);
+    if(all)for(const [id,a] of rows)if(a.running)include.add(id);
     for(const id of include){
       const a=rows.get(id);
       if(!a||seen.has(id))continue;
-      const m=machines.get(a.machine_id);
-      graph.nodes.push(record(a,{name:remote(a)?who(id):a.name,displayName:a.name,
-        isRemote:remote(a),machineId:m?.id,machineName:m?.name,_machine:m,
-        retired:a.category==='retired',state:a.running?'run':a.category}));
-    }
-    if(!all&&pins.size){
-      const keep=new Set([...pins,...picked]);
-      for(const e of filtered){keep.add(e.from);keep.add(e.to);}
-      graph.nodes=graph.nodes.filter(g=>keep.has(nodeKey(g)));
+      graph.nodes.push(makeNode(who(id),a));
     }
   }
-  // Use the graph's own physics paints, including drag, without a second loop.
-  const layer=document.createElementNS(svg.namespaceURI,'g');
-  layer.setAttribute('pointer-events','none');
-  const rings=new Map();
-  const link=document.createElementNS(svg.namespaceURI,'path');
-  link.setAttribute('fill','none');
-  link.setAttribute('stroke','#ffb957');
-  link.setAttribute('stroke-width','2.5');
-  layer.append(link);
-  let source,target;
-  function position(){
-    for(const [g,ring] of rings)ring.setAttribute('transform','translate('+g.x+' '+g.y+')');
-    if(!source||!target||source===target){link.removeAttribute('d');return;}
-    const dx=target.x-source.x,dy=target.y-source.y,d=Math.hypot(dx,dy)||1;
-    const x=dx/d,y=dy/d,r=Math.min(sim.nsize+10,d*.4);
-    const u=target.x-r*x,v=target.y-r*y;
-    link.setAttribute('d',`M${source.x+r*x} ${source.y+r*y} L${u} ${v} m${-9*x+5*y} ${-9*y-5*x} L${u} ${v} l${-9*x-5*y} ${-9*y+5*x}`);
+  function makeNode(name,a){
+    const m=machines.get(a.machine_id);
+    return record(a,{name,displayName:a.name,isRemote:remote(a),machineId:m?.id,
+      machineName:m?.name,machineTone:m?.tone_token,_machine:m,
+      retired:a.category==='retired',state:a.running?'run':a.category});
+  }
+  const metadata=new Map();
+  function graph(){
+    if(!run||!travel)return null;
+    const nodes=[];
+    for(const name of run.alive.keys()){
+      const meta=metadata.get(name);
+      const a={...meta,name:meta?.name||name,category:'agent',running:true,
+        act_state:run.asks.has(name)?'ask':'idle',ctx_used:null,ctx_window:null};
+      nodes.push(makeNode(name,a));
+    }
+    return {nodes,edges:[...run.links.values()],spawn:[...run.parents.values()],machineCount:machines.size};
+  }
+  function seed(node,next,prev,x,y){
+    if(!run||!travel||prev.has(node.name))return;
+    const parent=run.alive.get(node.name),p=next.get(parent)||prev.get(parent);
+    const angle=Math.random()*Math.PI*2,dx=Math.cos(angle),dy=Math.sin(angle);
+    return {x:(p?.x??x)+42*dx,y:(p?.y??y)+42*dy,vx:4*dx,vy:4*dy};
+  }
+  function eventText(e){
+    return [e.from,e.to?'→ '+e.to:'',e.subject||e.kind].filter(Boolean).join('  ');
+  }
+  function inspect(e){
+    if(!e)return;
+    dialog(fmt.format(e.ts*1000));
+    box.append(element('p','',eventText(e)));
+  }
+  subject.onclick=()=>inspect(run?.current);
+  function markers(){
+    ticks.replaceChildren();marks.replaceChildren();
+    if(!run)return;
+    const span=run.end-run.start;
+    for(let i=0;i<5;i++){
+      const d=new Date((run.start+span*i/4)*1000);
+      ticks.append(element('span','',span>86400?d.toLocaleDateString('en-GB',{day:'numeric',month:'short'}):d.toTimeString().slice(0,5)));
+    }
+    for(const e of run.list){
+      const mark=element('button','pr-mark');
+      mark.style.left=(e.ts-run.start)/span*100+'%';
+      mark.dataset.kind=e.kind;
+      mark.title=fmt.format(e.ts*1000)+' · '+eventText(e);
+      mark.setAttribute('aria-label',mark.title);
+      mark.tabIndex=-1;
+      mark.disabled=!run.passes(e,group);
+      mark.onclick=()=>{stop();seek(e.ts);};
+      marks.append(mark);
+    }
+  }
+  let shown=-1;
+  function clock(){
+    const pct=run?(run.clock-run.start)/(run.end-run.start):1;
+    track.value=Math.round(1000000*pct);
+    marks.style.setProperty('--passed',pct*100+'%');
+    const stamp=run?fmt.format(run.clock*1000):'Now';
+    if(time.textContent!==stamp){
+      time.textContent=stamp;track.setAttribute('aria-valuetext',stamp);
+    }
+    if(shown===run?.cursor)return;
+    shown=run?.cursor;
+    const e=run?.current;
+    subject.textContent=busy?'Loading…':e?eventText(e):'';
+    subject.title=subject.textContent;
+    subject.disabled=!e;
   }
   function paint(){
-    const ev=filtered[index];
-    rings.clear();
-    layer.replaceChildren(link);
-    source=target=null;
-    for(const g of sim.gmap.values()){
-      const id=nodeKey(g);
-      if(ev?.from===id)source=g;
-      if(ev?.to===id)target=g;
-      if(!picked.has(id)&&!pins.has(id)&&g!==source&&g!==target)continue;
-      const group=document.createElementNS(svg.namespaceURI,'g');
-      function circle(offset,color,dashed=false){
-        const c=document.createElementNS(svg.namespaceURI,'circle');
-        c.setAttribute('r',sim.nsize+offset);
-        c.setAttribute('fill','none');
-        c.setAttribute('stroke',color);
-        c.setAttribute('stroke-width',3);
-        if(dashed)c.setAttribute('stroke-dasharray','4 3');
-        group.append(c);
-      }
-      if(picked.has(id))circle(5,'#79e6ff');
-      if(pins.has(id))circle(10,'#e4b1ff',true);
-      if(g===source||g===target)circle(14,'#ffb957');
-      rings.set(g,group);
-      layer.append(group);
-    }
-    if(!layer.isConnected)svg.append(layer);
-    position();
-    a1.setAttribute('aria-pressed',String(!fixed));
-    a2.setAttribute('aria-pressed',String(fixed));
-    expand.setAttribute('aria-pressed',String(all));
-    configure(expand,'people',fixed?'Choose roster':all?'Restore view':'Show all agents',sim.gmap.size);
-    pin.hidden=!fixed;
-    pin.disabled=!pins.size&&!picked.size;
-    pin.setAttribute('aria-pressed',String(!!pins.size));
+    pressed(a1,!fixed);pressed(a2,fixed);pressed(expand,all);
+    pressed(tt,travel);pressed(only,group);pressed(tune,!tools.hidden);
+    configure(expand,'people',all?'Restore view':'Show all agents',sim.gmap.size);
+    pin.hidden=!fixed;pin.disabled=!pins.size&&!picked.size;
+    pressed(pin,!!pins.size);
     configure(pin,'pin',pins.size?'Unpin history':'Pin selection',pins.size);
     configure(list,'list','Edit selection',picked.size);
     clear.hidden=resume.hidden=exit.hidden=!picked.size;
-    configure(play,frame?'pause':'play',frame?'Pause':'Replay');
-    play.disabled=busy;
-    prev.disabled=next.disabled=track.disabled=!filtered.length;
-    const first=filtered[0]?.ts||0,last=filtered.at(-1)?.ts||0;
-    const max=fixed?filtered.length:Math.max(1,last-first+1);
-    track.max=String(max);
-    track.value=String(ev?(fixed?index:ev.ts-first):max);
-    time.textContent=ev?fmt.format(ev.ts*1000):'Now';
-    track.setAttribute('aria-valuetext',time.textContent);
-    scope.textContent=(focus().size?names(focus()):'All')+' · '+(ev?index+1+'/':'')+filtered.length;
+    configure(play,frame?'pause':'play',frame?'Pause':run?'Play':'Replay');
+    play.disabled=busy;auto.disabled=now.disabled=prev.disabled=next.disabled=track.disabled=!run;
+    scope.textContent=(focus().size?names(focus()):'All')+(run?' · '+run.list.filter(e=>run.passes(e,group)).length:'');
     scope.title=scope.textContent;
-    subject.textContent=ev?[who(ev.from),ev.to?'→ '+who(ev.to):'',ev.subject].filter(Boolean).join('  '):busy?'Loading…':filtered.length?'':'No events';
-    subject.disabled=!ev;
-    subject.title=subject.textContent;
-    subject.setAttribute('aria-label',subject.textContent||'Event details');
-    notice.textContent=[localNote,peerNote,[...focus()].some(id=>!remote(rows.get(id))&&!loaded.has(id))&&!busy?'Replay to load':''].filter(Boolean).join(' · ');
+    notice.textContent=[localNote,peerNote].filter(Boolean).join(' · ');
     notice.title=notice.textContent;
+    for(const [name,g] of sim.gmap){
+      const grp=sim.gEls?.node?.get(name)?.grp;
+      if(!grp)continue;
+      grp.classList.toggle('pr-picked',picked.has(nodeKey(g)));
+      grp.classList.toggle('pr-pinned',pins.has(nodeKey(g)));
+      grp.classList.toggle('pr-asking',!!run?.asks.has(name));
+    }
+    shown=-1;clock();
   }
-  track.oninput=()=>{
-    const v=Number(track.value);
-    if(v===Number(track.max))return seek(-1);
-    if(fixed)return seek(v);
-    const ts=filtered[0].ts+v;
-    let lo=0,hi=filtered.length-1;
-    while(lo<hi){
-      const mid=(lo+hi)>>1;
-      if(filtered[mid].ts<ts)lo=mid+1;else hi=mid;
+  function stop(){intent++;cancelAnimationFrame(frame);frame=0;busy=false;held=false;}
+  function finish(){
+    stop();
+    if(run){
+      run=null;flush();markers();refresh(true);
     }
-    seek(lo&&ts-filtered[lo-1].ts<filtered[lo].ts-ts?lo-1:lo);
-  };
-  function stop(){intent++;cancelAnimationFrame(frame);frame=0;}
-  function seek(i){stop();index=i>=filtered.length?-1:i;paint();}
-  async function start(){
-    if(frame){stop();paint();return;}
-    const launch=++intent;
-    await read();
-    if(signal.aborted||intent!==launch||document.hidden||!filtered.length)return;
-    if(index<0||index===filtered.length-1)index=0;
-    let last=performance.now();
-    function advance(ts){
-      if(ts-last>=850){
-        last=ts;
-        if(++index>=filtered.length)return seek(-1);
-        paint();
-      }
-      frame=requestAnimationFrame(advance);
-    }
-    frame=requestAnimationFrame(advance);
     paint();
   }
+  let epoch=0,active=0;
+  const pending=[],asks=new Map();
+  function flush(){
+    epoch++;active=0;pending.length=0;clearMail();
+    for(const animation of asks.values())animation.cancel();
+    asks.clear();
+  }
+  function drain(){
+    const version=epoch;
+    while(active<6&&pending.length){
+      const e=pending.shift();
+      const flight=deliver(e,hold);
+      if(!flight)continue;
+      active++;
+      flight.finally(()=>{if(version===epoch){active--;drain();}});
+    }
+  }
+  function apply(ts,silent=false){
+    const batch=run.advance(ts,group);
+    if(batch.length||silent){
+      if(!silent&&travel)for(const e of batch)if(e.kind==='exit'||e.kind==='retire')dust(e.from);
+      const before=new Set(sim.gmap.keys());
+      refresh(silent);
+      if(!silent&&!reduced())for(const [name,{grp}] of sim.gEls.node){
+        if(!before.has(name))grp.animate([{opacity:0},{opacity:1}],{duration:380,easing:'ease-out'});
+      }
+      if(!silent)for(const e of batch){
+        if(e.kind==='ask_start'){
+          const grp=sim.gEls.node.get(e.from)?.grp;
+          if(grp){
+            asks.get(e.from)?.cancel();
+            const glyph=ask(grp);
+            const fade=glyph.animate([{opacity:1,offset:.85},{opacity:reduced()?1:0}],askMs);
+            fade.onfinish=fade.oncancel=()=>{
+              glyph.remove();
+              if(asks.get(e.from)===fade)asks.delete(e.from);
+            };
+            asks.set(e.from,fade);
+          }
+        }
+        if(e.to&&['mail_sent','mail_recv','spawn'].includes(e.kind))pending.push(e);
+      }
+      if(pending.length>40)pending.splice(0,pending.length-40);
+      drain();paint();
+    }else clock();
+  }
+  function seek(ts){
+    if(!run)return;
+    flush();last=0;run.reset();
+    apply(Math.min(run.end,Math.max(run.start,ts)),true);
+  }
+  function skip(step){
+    if(!run)return;
+    stop();
+    const e=step<0?run.list.findLast(e=>e.ts<run.clock&&run.passes(e,group)):
+      run.list.find(e=>e.ts>run.clock&&run.passes(e,group));
+    seek(e?.ts??(step<0?run.start:run.end));
+  }
+  track.onpointerdown=()=>{held=true;};
+  window.addEventListener('pointerup',()=>{held=false;last=0;},{signal});
+  window.addEventListener('pointercancel',()=>{held=false;last=0;},{signal});
+  track.oninput=()=>{if(run)seek(run.start+(run.end-run.start)*track.value/1000000);};
+  function tick(t){
+    if(!run||signal.aborted)return;
+    if(last&&!held)apply(Math.min(run.end,run.clock+(t-last)*speed/1000));
+    last=t;
+    if(run.clock>=run.end){stop();paint();return;}
+    frame=requestAnimationFrame(tick);
+  }
+  async function start(){
+    if(frame){stop();paint();return;}
+    if(busy)return;
+    if(!run){
+      const token=++intent;
+      busy=true;paint();
+      const targets=new Set(focus().size?[...focus()].map(who):[...rows].filter(([,a])=>a.running).map(([id])=>who(id)));
+      const selected=[...targets].filter(n=>!n.includes('@'));
+      const data=selected.length?await get('agent-history?include_pane_states=1&names='+encodeURIComponent(selected.join(','))).catch(()=>null):null;
+      if(signal.aborted||token!==intent)return;
+      busy=false;
+      localNote=selected.length&&!data?.ok?'History unavailable':data?.total_raw>data?.events?.length?'Sampled':'';
+      run=timeline(data,peers,targets);
+      if(!run.list.length){run=null;localNote='No events';paint();return;}
+      metadata.clear();
+      for(const [id,a] of rows)metadata.set(who(id),a);
+      const span=run.end-run.start;
+      rate(span/30);
+      markers();flush();refresh(true);
+    }else if(run.clock>=run.end)seek(run.start);
+    last=0;frame=requestAnimationFrame(tick);paint();
+  }
+  window.addEventListener('keydown',e=>{
+    if(box.open||e.target?.matches('input,textarea,[contenteditable=true]'))return;
+    if(e.code==='Space'&&run){e.preventDefault();e.stopImmediatePropagation();start();}
+  },{capture:true,signal});
   async function get(path){
     const r=await fetch('/telemetry/'+path,{signal,cache:'no-store'});
     if(!r.ok)throw Error(String(r.status));
     return r.json();
   }
   async function read(){
-    busy=true;
-    paint();
-    const localRows=local();
-    for(const a of localRows)rows.set(a.name,a);
-    const targets=new Set([...localRows.map(a=>a.name),...[...focus()].filter(id=>!remote(rows.get(id)))]);
-    const [history,snap]=await Promise.all([
-      targets.size?get('agent-history?names='+encodeURIComponent([...targets].join(','))).catch(()=>null):null,
-      get('peer-snapshot').catch(()=>null)
-    ]);
+    for(const a of local())rows.set(a.name,a);
+    const snap=await get('peer-snapshot').catch(()=>null);
     if(signal.aborted)return;
-    busy=false;
-    loaded=new Set(history?.names||[history?.name].filter(Boolean));
-    localNote=!history?.ok?'Local history unavailable':history.total_raw>history.events.length?'Sampled':'';
-    machines.clear();
     for(const m of snap?.machines||[])machines.set(m.id,m);
     for(const a of snap?.agents||[])rows.set(key(a),a);
-    const peers=[...machines.values()].filter(m=>!m.isLocal);
-    peerNote=!snap?'Peer history unavailable':peers.length?'Snapshot only · '+peers.map(m=>m.slug||m.name).join(', '):'';
-    const out=[],seen=new Set();
-    function add(id,ts,from,to,subject){
-      if(!from||!Number.isFinite(ts))return;
-      const k=JSON.stringify([id,from,to]);
-      if(seen.has(k))return;
-      seen.add(k);
-      out.push({ts,from,to,subject,id:k});
-    }
-    for(const e of history?.events||[])add(e.id,e.ts,e.sender||e.agent,e.recipient,e.subject);
+    const remoteHosts=[...machines.values()].filter(m=>!m.isLocal);
+    peerNote=!snap?'Peer history unavailable':remoteHosts.length?'Snapshot only · '+remoteHosts.map(m=>m.slug||m.name).join(', '):'';
     for(const msg of snap?.messages||[]){
       const from=msg.sender_party;
       for(const to of msg.recipients||[]){
-        if(!remote(from)&&!remote(to))continue;
-        add(msg.id,msg.created_ts,endpoint(from),endpoint(to),msg.subject);
+        if(!remote(from)&&!remote(to)||!from?.name||!to?.name)continue;
+        const label=a=>remote(a)?a.name+'@'+(machines.get(a.machine_id)?.slug||a.machine_id):a.name;
+        peers.push({kind:'mail_sent',ts:msg.created_ts,subject:msg.subject,from:label(from),to:label(to)});
       }
     }
-    const old=filtered[index]?.id;
-    events=out.sort((a,b)=>a.ts-b.ts);
-    adjust(true);
-    if(old)index=filtered.findIndex(e=>e.id===old);
-    paint();
+    refresh();paint();
   }
-
   function dialog(title){
     stop();paint();
     const header=element('div','pr-modal-head');
@@ -308,11 +475,10 @@ export function mount({panel,svg,sim,local,record,refresh}){
       if(!result?.agents){box.lastChild.textContent='Roster unavailable';return;}
       archive=result.agents.filter(a=>!a.running&&a.category!=='warmup');
     }
-    directory(false,true);
+    directory(true);
   }
-  function directory(roster,pastOnly=false){
-    const header=dialog(pastOnly?'Past agents':'Agents');
-    if(roster)header.insertBefore(button('people',all?'Restore view':'Show all agents',()=>{toggleAll();box.close();}),header.lastChild);
+  function directory(pastOnly=false){
+    dialog(pastOnly?'Past agents':'Agents');
     const search=element('input','pr-search');
     search.type='search';search.placeholder='Search';search.setAttribute('aria-label','Search agents');
     const items=element('div','pr-items');
@@ -349,12 +515,13 @@ export function mount({panel,svg,sim,local,record,refresh}){
   }
   document.addEventListener('visibilitychange',()=>{if(document.hidden){stop();paint();}},{signal});
   read();
-  return {wide,project,paint,position,select:g=>{if(g)toggle(nodeKey(g));},
-    dismiss(){if(!box.open)return false;box.close();return true;},
+  return {wide,project,paint,graph,seed,active:()=>!!run,select:g=>{if(g)toggle(nodeKey(g));},
+    dismiss(){if(box.open)box.close();else if(run)finish();else return false;return true;},
     dispose(){
       stop();life.abort();box.close();
       panel.classList.remove('pr-open');
       for(const el of [sheet,modes,bar,box])el.remove();
-      layer.remove();
+      if(run)flush();
+      for(const el of svg.querySelectorAll(".pr-picked,.pr-pinned,.pr-asking"))el.classList.remove("pr-picked","pr-pinned","pr-asking");
     }};
 }
