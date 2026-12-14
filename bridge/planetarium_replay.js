@@ -38,8 +38,47 @@ const key=a=>a.isLocal===false?a.machine_id+'/'+a.name:a.name;
 const nodeKey=g=>key(g._agent||g);
 const remote=a=>a?.isLocal===false;
 
+function lifetimes(data){
+  return data?.name?[[data.name,data]]:Object.entries(data?.agents||{});
+}
+
+// Fetch only direct correspondents, never their contacts or pane transcripts.
+// Keep each request below the HTTP request-line limit even on a busy week.
+async function counterpartHistory(data,get,cancelled,peers,targets){
+  const names=new Set();
+  for(const e of data?.events||[])for(const name of [e.sender,e.recipient])
+    if(name&&!name.includes('@'))names.add(name);
+  for(const e of peers)if(targets.has(e.from)||targets.has(e.to)){
+    for(const name of [e.from,e.to])if(name&&!name.includes('@'))names.add(name);
+  }
+  for(const [name] of lifetimes(data))names.delete(name);
+  const chunks=[];
+  let query='';
+  for(const name of names){
+    const encoded=encodeURIComponent(name);
+    if(query&&query.length+encoded.length>7000){chunks.push(query);query='';}
+    query+=(query?',':'')+encoded;
+  }
+  if(query)chunks.push(query);
+  const agents=new Map();
+  for(const chunk of chunks){
+    if(cancelled())break;
+    const extra=await get('agent-history?names='+chunk).catch(()=>null);
+    for(const [name,info] of lifetimes(extra))agents.set(name,{
+      inception_ts:info.inception_ts,retired_ts:info.retired_ts
+    });
+    for(const e of extra?.events||[]){
+      const info=agents.get(e.agent||e.sender);
+      if(!info)continue;
+      if(e.kind==='retire'||e.kind==='exit')info.retired_ts??=e.ts;
+      info.lastSeen=Math.max(info.lastSeen||0,e.ts);
+    }
+  }
+  return {agents,partial:agents.size<names.size};
+}
+
 // The replay clock owns its graph. Rebuilding it never edits the live roster.
-export function timeline(history,peers,targets){
+export function timeline(history,peers,targets,contacts=new Map(),live=null){
   const list=(history?.events||[]).map(e=>({...e,from:e.sender||e.agent,to:e.recipient||e.ref||''}));
   const seen=new Set(list.map(e=>JSON.stringify([e.ts,e.from,e.to,e.subject])));
   for(const e of peers){
@@ -47,32 +86,52 @@ export function timeline(history,peers,targets){
     const k=JSON.stringify([e.ts,e.from,e.to,e.subject]);
     if(!seen.has(k)){list.push(e);seen.add(k);}
   }
-  const born=Object.entries(history?.agents||{});
-  if(history?.name)born.push([history.name,history]);
+  const lives=new Map([...contacts,...lifetimes(history)]);
   const range=history?.range;
-  for(const [name,a] of born){
-    if(a.inception_ts>range?.start_ts&&a.inception_ts<=range.end_ts)
-      list.push({kind:'birth',ts:a.inception_ts,from:name});
+  let start=range?.start_ts??Infinity,end=range?.end_ts||0;
+  for(const e of list){start=Math.min(start,e.ts);end=Math.max(end,e.ts);}
+  const retirements=new Set(list.filter(e=>e.kind==='retire'||e.kind==='exit').map(e=>e.from));
+  const initial=new Set(history?.initial_state?.alive_agents||[]);
+  for(const a of lives.values())if(a.retired_ts)end=Math.max(end,a.retired_ts+1);
+  // For contacts absent from the live directory with no recorded Exit,
+  // show only their observed span. Never label this estimate as a retirement.
+  const lastSeen=new Map();
+  if(live)for(const e of list)for(const name of [e.from,e.to]){
+    const info=contacts.get(name);
+    if(info&&!info.retired_ts&&!retirements.has(name)&&!live.has(name))
+      lastSeen.set(name,Math.max(lastSeen.get(name)||0,info.lastSeen||0,e.ts));
   }
+  for(const [from,ts] of lastSeen)if(ts+1<end)
+    list.push({kind:'last seen',from,ts:ts+1});
+  for(const [name,a] of lives){
+    if(a.retired_ts&&a.retired_ts<=start){initial.delete(name);continue;}
+    if(a.retired_ts&&!retirements.has(name)){
+      list.push({kind:'retire',ts:a.retired_ts,from:name});
+    }
+    if(a.inception_ts>start){
+      initial.delete(name);
+      if(a.inception_ts<=end)list.push({kind:'birth',ts:a.inception_ts,from:name});
+    }else if(a.inception_ts)initial.add(name);
+  }
+  end=Math.max(end,start+1);
   list.sort((a,b)=>a.ts-b.ts);
-  const start=Math.min(range?.start_ts??Infinity,list[0]?.ts??Infinity);
-  const end=Math.max(range?.end_ts||0,list.at(-1)?.ts||0,start+1);
-  const initial=history?.initial_state?.alive_agents||[];
-  const alive=new Map(),links=new Map(),parents=new Map(),asks=new Set();
+  const alive=new Map(),links=new Map(),parents=new Map(),asks=new Set(),exited=new Set();
   let cursor=0,clock=start,current=null;
-  const add=(name,parent)=>{
-    if(name&&!alive.has(name))alive.set(name,parent);
-  };
-  function reset(){
-    alive.clear();links.clear();parents.clear();asks.clear();cursor=0;clock=start;current=null;
-    for(const name of initial)add(name);
-    if(!alive.size)add(list[0]?.from);
+  function add(name,parent,ts){
+    const life=lives.get(name);
+    if(!name||exited.has(name)||life?.inception_ts>ts||
+      (life?.retired_ts&&life.retired_ts<=ts))return;
+    if(!alive.has(name))alive.set(name,parent);
+  }
+  function reset(group=false){
+    alive.clear();links.clear();parents.clear();asks.clear();exited.clear();cursor=0;clock=start;current=null;
+    for(const name of initial)if(!group||targets.has(name))add(name,undefined,start);
   }
   function passes(e,group){
     return !group||(targets.has(e.from)&&(!e.to||targets.has(e.to)));
   }
   function advance(ts,group){
-    if(ts<clock)reset();
+    if(ts<clock)reset(group);
     clock=ts;
     const batch=[];
     while(cursor<list.length&&list[cursor].ts<=clock){
@@ -80,15 +139,16 @@ export function timeline(history,peers,targets){
       if(!passes(e,group))continue;
       current=e;batch.push(e);
       const {from,to,kind}=e;
-      if(kind==='exit'||kind==='retire'){
-        alive.delete(from);asks.delete(from);
+      if(kind==='exit'||kind==='retire'||kind==='last seen'){
+        exited.add(from);alive.delete(from);asks.delete(from);
         for(const map of [links,parents])for(const [k,v] of map)
           if(v.source===from||v.target===from)map.delete(k);
-      }else if(kind==='ask_start'){add(from);asks.add(from);}
+      }else if(kind==='ask_start'){add(from,undefined,e.ts);if(alive.has(from))asks.add(from);}
       else if(kind==='ask_end')asks.delete(from);
-      else if(kind==='birth')add(from);
+      else if(kind==='birth')add(from,undefined,e.ts);
       else if(to&&from&&from!==to){
-        add(from,to);add(to,from);
+        add(from,to,e.ts);add(to,from,e.ts);
+        if(!alive.has(from)||!alive.has(to))continue;
         if(kind==='spawn')parents.set(from+'|'+to,{source:from,target:to});
         else{
           const k=[from,to].sort().join('|');
@@ -101,7 +161,7 @@ export function timeline(history,peers,targets){
   }
   reset();
   return {list,start,end,alive,asks,links,parents,targets,advance,reset,passes,
-    get clock(){return clock;},get cursor(){return cursor;},get current(){return current;}};
+    get atNow(){return clock>=end;},get clock(){return clock;},get cursor(){return cursor;},get current(){return current;}};
 }
 
 export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,clearMail,dust}){
@@ -126,7 +186,7 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
   const picked=new Set(),rows=new Map(),machines=new Map();
   let fixed=false,pins=new Set(),all=false,frame=0,busy=false,archive=null,intent=0;
   let run=null,group=false,travel=true,compact=false,last=0,held=false;
-  let peers=[],peerNote='',localNote='',speed=1,hold=2000,askMs=1000;
+  let hasRoster=false,peers=[],peerNote='',localNote='',speed=1,hold=2000,askMs=1000;
   const focus=()=>fixed&&pins.size?pins:picked;
   const who=id=>{
     const a=rows.get(id);
@@ -230,6 +290,7 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
       const a=g._agent||g;
       seen.add(key(a));rows.set(key(a),a);
     }
+    if(run?.atNow)return;
     const include=new Set([...picked,...pins]);
     if(all)for(const [id,a] of rows)if(a.running)include.add(id);
     for(const id of include){
@@ -246,7 +307,7 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
   }
   const metadata=new Map();
   function graph(){
-    if(!run||!travel)return null;
+    if(!run||run.atNow||!travel)return null;
     const nodes=[];
     for(const name of run.alive.keys()){
       const meta=metadata.get(name);
@@ -257,7 +318,7 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
     return {nodes,edges:[...run.links.values()],spawn:[...run.parents.values()],machineCount:machines.size};
   }
   function seed(node,next,prev,x,y){
-    if(!run||!travel||prev.has(node.name))return;
+    if(!run||run.atNow||!travel||prev.has(node.name))return;
     const parent=run.alive.get(node.name),p=next.get(parent)||prev.get(parent);
     const angle=Math.random()*Math.PI*2,dx=Math.cos(angle),dy=Math.sin(angle);
     return {x:(p?.x??x)+42*dx,y:(p?.y??y)+42*dy,vx:4*dx,vy:4*dy};
@@ -296,13 +357,13 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
     const pct=run?(run.clock-run.start)/(run.end-run.start):1;
     track.value=Math.round(1000000*pct);
     marks.style.setProperty('--passed',pct*100+'%');
-    const stamp=run?fmt.format(run.clock*1000):'Now';
+    const stamp=run&&!run.atNow?fmt.format(run.clock*1000):'Now';
     if(time.textContent!==stamp){
       time.textContent=stamp;track.setAttribute('aria-valuetext',stamp);
     }
     if(shown===run?.cursor)return;
     shown=run?.cursor;
-    const e=run?.current;
+    const e=run?.atNow?null:run?.current;
     subject.textContent=busy?'Loading…':e?eventText(e):'';
     subject.title=subject.textContent;
     subject.disabled=!e;
@@ -358,6 +419,9 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
   }
   function apply(ts,silent=false){
     const batch=run.advance(ts,group);
+    // A missing retirement cannot be inferred from inactivity. At the right
+    // edge render the live graph itself, including its current peer filter.
+    if(run.atNow){if(!silent)flush();refresh(true);paint();return;}
     if(batch.length||silent){
       if(!silent&&travel)for(const e of batch)if(e.kind==='exit'||e.kind==='retire')dust(e.from);
       const before=new Set(sim.gmap.keys());
@@ -387,7 +451,7 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
   }
   function seek(ts){
     if(!run)return;
-    flush();last=0;run.reset();
+    flush();last=0;run.reset(group);
     apply(Math.min(run.end,Math.max(run.start,ts)),true);
   }
   function skip(step){
@@ -418,9 +482,18 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
       const selected=[...targets].filter(n=>!n.includes('@'));
       const data=selected.length?await get('agent-history?include_pane_states=1&names='+encodeURIComponent(selected.join(','))).catch(()=>null):null;
       if(signal.aborted||token!==intent)return;
+      // Peer snapshots can contain months-old messages. The history endpoint
+      // only covers seven days, so older traffic has no matching lifetimes.
+      const cutoff=(data?.range?.end_ts??Date.now()/1000)-7*86400;
+      const recent=peers.filter(e=>e.ts>=cutoff);
+      const contacts=await counterpartHistory(data,get,()=>signal.aborted||token!==intent,recent,targets);
+      if(signal.aborted||token!==intent)return;
       busy=false;
-      localNote=selected.length&&!data?.ok?'History unavailable':data?.total_raw>data?.events?.length?'Sampled':'';
-      run=timeline(data,peers,targets);
+      localNote=contacts.partial?'Partial history':selected.length&&!data?.ok?'History unavailable':data?.total_raw>data?.events?.length?'Sampled':'';
+      const live=new Set([...rows].filter(([,a])=>a.running).map(([id])=>who(id)));
+      run=timeline(data,recent,targets,contacts.agents,hasRoster?live:null);
+      if(run.list.some(e=>e.kind==='last seen'))localNote=[localNote,'Last seen estimates'].filter(Boolean).join(' · ');
+      run.reset(group);
       if(!run.list.length){run=null;localNote='No events';paint();return;}
       metadata.clear();
       for(const [id,a] of rows)metadata.set(who(id),a);
@@ -443,6 +516,7 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
     for(const a of local())rows.set(a.name,a);
     const snap=await get('peer-snapshot').catch(()=>null);
     if(signal.aborted)return;
+    hasRoster=Array.isArray(snap?.agents)&&snap.agents.some(a=>a.isLocal&&a.running);
     for(const m of snap?.machines||[])machines.set(m.id,m);
     for(const a of snap?.agents||[])rows.set(key(a),a);
     const remoteHosts=[...machines.values()].filter(m=>!m.isLocal);
@@ -515,7 +589,7 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
   }
   document.addEventListener('visibilitychange',()=>{if(document.hidden){stop();paint();}},{signal});
   read();
-  return {wide,project,paint,graph,seed,active:()=>!!run,select:g=>{if(g)toggle(nodeKey(g));},
+  return {wide,project,paint,graph,seed,active:()=>!!run&&!run.atNow,select:g=>{if(g)toggle(nodeKey(g));},
     dismiss(){if(box.open)box.close();else if(run)finish();else return false;return true;},
     dispose(){
       stop();life.abort();box.close();
