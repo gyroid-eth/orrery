@@ -132,14 +132,13 @@ AGY_SPINNER = re.compile(r'^[\u2800-\u28ff]\s+\S.*(?:…|\.\.\.)(?: (?:\d+h )?(?
 AGY_TOOL_RUNNING = re.compile(r'^● \[\d{2}:\d{2}:\d{2}\] \S.* running$')
 CODEX_WORK_LABEL = r'[^\s()\n·•][^()\n·•]{0,159}'
 CODEX_WORK_CLOCK = r'\((?:\d{1,16}h )?(?:[0-5]?\dm )?[0-5]?\ds • esc to interrupt\)'
-CODEX_WORKING = re.compile(r'^[•◦] ' + CODEX_WORK_LABEL + ' ' + CODEX_WORK_CLOCK)
 CODEX_PASTE = re.compile(r'\[PastedContent([1-9][0-9]{0,8})chars\]')
 CODEX_PASTE_STYLE = re.compile(r'\x1b\[(?:36|38;5;6)m(?=\[Pasted)')
 CODEX_QUEUE_HINT = 'tab to queue message'
-CODEX_STEER_WORKING = re.compile(
-    r'^[•◦] (?!Compacting context\b)' + CODEX_WORK_LABEL + ' ' + CODEX_WORK_CLOCK
+CODEX_WORKING = re.compile(
+    r'^[•◦] (?P<label>' + CODEX_WORK_LABEL + ') ' + CODEX_WORK_CLOCK
     + r'(?: · [1-9]\d* background terminals? running'
-    r'(?: · /ps to (?:view(?: · /stop to close)?|(?:v(?:i(?:e(?:w)?)?)?)?…))?)?$')
+    r'(?: · /ps to(?:…| (?:view(?: · /stop to close)?|(?:v(?:i(?:e(?:w)?)?)?)?…)))?)?$')
 CODEX_USAGE_WARNING = re.compile(
     r' *⚠ (?:5h|daily|weekly|monthly|annual|(?:secondary )?usage)'
     r'(?: limit: (?:only )?| )(?:100|[1-9]?\d|<1)% left(?: · /status)?')
@@ -1362,7 +1361,7 @@ def _frame(fields, lines, pane, *, steer=False, pane_width=0, agy_completion=Fal
             or (hermes_busy and _hermes_running(lines, plain, start, steer=steer))
             or (editor == 'claude' and _claude_running(
                 lines, plain, start, tail, pasted_draft=bool(steer and framed and draft)))
-            or (editor == 'codex' and any(CODEX_WORKING.match(row.strip()) for row in plain[max(0,start-16):start]))
+            or (editor == 'codex' and _codex_running(plain[max(0,start-16):start], steer=steer))
             or (editor == 'dsh' and 'esc to interrupt' in tail[1:])
             or (editor == 'agy' and _agy_running(above, tail, menu=menu))
         )
@@ -1381,7 +1380,6 @@ def _frame(fields, lines, pane, *, steer=False, pane_width=0, agy_completion=Fal
                        or (editor == 'dsh' and any(DSH_COMMAND_MENU.fullmatch(row) for row in above)))
             if editor == 'codex':
                 codex_activity = plain[max(0,start-16):start]
-                running = _codex_steer_running(codex_activity)
                 blocked = blocked or any(re.search(r'\b(?:plan mode|plan generation)\b', row, re.I)
                                          for row in [*codex_activity, *tail])
             native_queue_ready = (editor in QUEUE_PROMOTE_KEYS and not blocked
@@ -1419,15 +1417,16 @@ def _frame(fields, lines, pane, *, steer=False, pane_width=0, agy_completion=Fal
     return replace(unavailable, slash_view=slash_view)
 
 
-def _codex_steer_running(rows):
-    # Only the work block adjacent to the editor can authorize a current-turn
-    # key. A later reply or an indented quotation must not revive old work.
+def _codex_running(rows, *, steer=False):
+    # Both readers require the work block adjacent to the editor. A later
+    # reply or an indented quotation must not revive old work.
     rows = [row.rstrip() for row in rows if row.strip() and not CODEX_USAGE_WARNING.fullmatch(row.rstrip())]
     if rows and BORDER.fullmatch(rows[-1]):
         rows.pop()
     if rows and rows[-1].startswith('  └ Tip: '):
         rows.pop()
-    return bool(rows and CODEX_STEER_WORKING.fullmatch(rows[-1]))
+    match = CODEX_WORKING.fullmatch(rows[-1]) if rows else None
+    return bool(match and not (steer and re.match(r'Compacting context\b', match['label'])))
 
 
 def bare_slash(text):

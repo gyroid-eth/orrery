@@ -1949,6 +1949,7 @@ def test_steer_recognizes_working_chrome_from_managed_terminals(editor, activity
 CODEX_DYNAMIC_SPINNERS = [
     '• Reviewing changes (17s • esc to interrupt)',
     '◦ Refining delegation naming filter (22m 53s • esc to interrupt) · 1 background terminal running · /ps to v…',
+    '• Reviewing changes (17s • esc to interrupt) · 1 background terminal running · /ps to…',
     '• Checking the current changes (1m 12s • esc to interrupt) · 2 background terminals running · /ps to view · /stop to close',
 ]
 
@@ -1977,6 +1978,8 @@ def test_codex_dynamic_status_is_work_for_normal_and_steer_capture(activity, tip
 def test_codex_dynamic_work_does_not_authorize_steer_from_history_or_compaction(activity, after):
     screen = steer_screen('codex', active=False)
     screen['lines'][0:2] = [activity, after]
+    normal = submission.frame(native_meta(screen), screen['lines'], '%1')
+    assert normal.running == activity.startswith('• Compacting context ')
     screen['meta'].extend(['0:100:%1:$1:@1:200:2:2:80:24:0:0:0', ''])
     view = submission.frame(native_meta(screen), screen['lines'], '%1', steer=True)
     assert not view.running
