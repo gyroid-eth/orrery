@@ -403,15 +403,6 @@ class SessionActions:
                   wait_for_exit=True):
         if name in self.active:
             return dict(ok=False, error="A session action is already running", stage="check")
-        recent = self.recent.get(name)
-        if recent and recent[0] > time.monotonic() and recent[1]["result"] == "sent":
-            if action == "exit":
-                reason = "Exit was already requested"
-                if self.audit is not None:
-                    self.audit("exit", name, "refused", reason)
-                return dict(ok=False, error=reason, stage="check")
-        else:
-            self.recent.pop(name, None)
         self.active[name] = "checking"
         before = result = None
         try:
@@ -424,6 +415,12 @@ class SessionActions:
             if (action != "exit" and desktop_expected is not None and start(row)
                     and start(desktop_expected) != start(row)):
                 raise Refused("This launch could not be verified")
+            recent = self.recent.get(name)
+            if recent and recent[0] > time.monotonic() and recent[1]["result"] == "sent":
+                if action == "exit" and start(recent[1]) == start(row):
+                    raise Refused("Exit was already requested")
+            else:
+                self.recent.pop(name, None)
             if type(row.get("running")) is bool:
                 before = (start(row), row["running"])
             if action == "exit":

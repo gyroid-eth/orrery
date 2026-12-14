@@ -252,3 +252,28 @@ def test_fast_exit_is_audited_once_and_blocks_repeats_until_expiry(capsys):
     records = [json.loads(line.removeprefix("[orrery action] ")) for line in capsys.readouterr().err.splitlines()]
     assert [item["status"] for item in records] == ["sent", "refused", "refused", "sent"]
     assert all(item["confirmed"] is False for item in records)
+
+
+def test_fast_exit_after_external_resume_targets_the_new_launch():
+    async def run():
+        current = row()
+        writes = []
+
+        async def dashboard(path, payload=None, *, timeout):
+            if payload is None:
+                return {"agents": [current.copy()]}
+            assert path == "/api/exit"
+            writes.append(payload["expected_start"])
+            return {"ok": True}
+
+        service = SessionActions(dashboard)
+        name = current["name"]
+        assert (await service.run(name, "exit", wait_for_exit=False))["ok"]
+        # Resume outside this coordinator leaves the previous send in recent.
+        current["session_action_revision"] = "c" * 64
+        assert (await service.run(name, "exit", wait_for_exit=False))["ok"]
+        repeat = await service.run(name, "exit", wait_for_exit=False)
+        assert not repeat["ok"] and repeat["error"] == "Exit was already requested"
+        assert writes == [LAUNCH, current["session_action_revision"]]
+
+    asyncio.run(run())
