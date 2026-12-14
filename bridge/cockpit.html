@@ -8689,9 +8689,9 @@ function reconcileBulkSelection(agents){
   }
   refreshBulkTileStates();updateRosterBulkUI();
 }
-async function postBulkAgentAction(action,body){
+async function postBulkAgentAction(action,body,headers={}){
   const response=await fetch(action==='session-action'?'/telemetry/session-action':`/api/${action}`,{
-    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
+    method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body),
   });
   const result=await response.json().catch(()=>null);
   if(!response.ok||!result?.ok){
@@ -8784,7 +8784,7 @@ function observeNetworkExits(view,fetchInFrame){
     if(!action)return fetchInFrame(input,options);
     unresolved.set(action,name);
     const body=JSON.parse(options.body);
-    options={...options,body:JSON.stringify({...sessionExitBody(name,action.original),...body})};
+    options={...options,headers:{...options.headers,Prefer:'respond-async'},body:JSON.stringify({...sessionExitBody(name,action.original),...body})};
     try{
       const release=await beginBackendOperation('exit');
       void action.settled.finally(release);
@@ -8870,16 +8870,21 @@ async function runBulkExit(){
   void Promise.all(exits.map(([,action])=>action?.settled)).finally(release);
   let accepted=0,failed=0;
   const failures=[];
-  for(const [name,action] of exits){
-    try{
-      await postBulkAgentAction('exit',sessionExitBody(name,action?.original));
-      waitForAgentToLeaveRoster(name,action);
-      accepted+=1;
-    }catch(error){
-      clearAgentExit(name,action);
-      failed+=1;failures.push(`${name}: ${String(error&&error.message||error)}`);
+  const pending=exits.values();
+  async function worker(){
+    for(const [name,action] of pending){
+      try{
+        if(!action)throw new Error('The agent is unavailable or already changing');
+        await postBulkAgentAction('exit',sessionExitBody(name,action.original),{Prefer:'respond-async'});
+        waitForAgentToLeaveRoster(name,action);
+        accepted+=1;
+      }catch(error){
+        if(action)clearAgentExit(name,action);
+        failed+=1;failures.push(`${name}: ${String(error&&error.message||error)}`);
+      }
     }
   }
+  await Promise.all(Array.from({length:Math.min(3,exits.length)},worker));
   for(const peer of peers){
     const label=OrreryDemo.mask(peer.name)+'@'+OrreryDemo.mask(peer.machine_slug||peer.machine_name||'remote');
     try{
@@ -11237,7 +11242,7 @@ function observeSharedSessionActions(progress){
   }
   for(const [name,action] of pendingAgentExits){
     if(!action.shared||action.accepted||active[name]==='exiting')continue;
-    if(outcomes[name]?.result==='exited')waitForAgentToLeaveRoster(name,action);
+    if(['sent','exited'].includes(outcomes[name]?.result))waitForAgentToLeaveRoster(name,action);
     else clearAgentExit(name,action,{repaint:false});
   }
 }

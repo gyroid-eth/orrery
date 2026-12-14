@@ -180,3 +180,38 @@ def test_a_refused_exit_reaches_the_audit_line_with_its_reason(capsys):
     assert record == {"operation": "exit", "recipient": "FixtureAgent",
                       "status": "refused", "confirmed": False,
                       "reason": "Invalid Mail identity"}
+
+
+@pytest.mark.parametrize("prefer,stale,busy", [
+    (True, False, False), (False, False, False), (True, True, False), (True, False, True),
+])
+def test_desktop_exit_delivery_and_stop_are_distinct(prefer, stale, busy):
+    async def run():
+        calls = []
+        changes = []
+
+        async def dashboard(path, payload=None, *, timeout):
+            calls.append(path)
+            if payload is None:
+                return {"agents": [row()] if len(calls) == 1 else []}
+            assert payload == {"session": "FixtureAgent", "expected_start": LAUNCH}
+            return {"ok": False, "error": "Working"} if busy else {"ok": True}
+
+        app = web.Application()
+        app[ACTIONS_KEY] = SessionActions(dashboard, on_session_change=lambda name, **kw: changes.append(kw))
+        app.router.add_post("/api/exit", desktop_exit)
+        async with TestClient(TestServer(app)) as client:
+            response = await client.post("/api/exit", headers={"Prefer": "respond-async"} if prefer else {},
+                                         json={"session": "FixtureAgent", "expected_start": "c"*64 if stale else LAUNCH})
+            result = await response.json()
+        assert calls[0] == "/api/agents?scope=live"
+        assert calls.count("/api/exit") == (0 if stale else 1)
+        if stale or busy:
+            assert not result["ok"] and result["stage"] == ("check" if stale else "exit")
+        elif prefer:
+            assert len(calls) == 2 and result["result"] == "sent" and result["stopped"] is False
+            assert changes[-1]["pending"] is True
+        else:
+            assert calls[2:] == ["/api/agents?scope=live", "/api/agents"]
+            assert result["result"] == "exited" and result["stopped"] is True
+    asyncio.run(run())

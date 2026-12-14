@@ -302,12 +302,13 @@ class SessionActions:
             await asyncio.sleep(min(WAIT_STEP, max(0, deadline - time.monotonic())))
         raise Refused("Exit was requested; the roster did not confirm that the session stopped", stage="wait", pending=True)
 
-    async def _stop(self, original, ref, authorized, *, history=None, permission=False):
+    async def _stop(self, original, ref, authorized, *, history=None, permission=False, wait=True):
         payload = {"session": original["name"], **(ref if self.fresh else {}), **_write_fields(start(original))}
         if history is not None:
             payload["history_session_id"] = history
         await self._write(authorized, "/api/exit", payload, stage="exit")
-        return await self._wait_stopped(original, ref, permission)
+        if wait:
+            return await self._wait_stopped(original, ref, permission)
 
     async def _requires_launch_proof(self):
         version = await self.dashboard("/api/version", timeout=5)
@@ -396,7 +397,8 @@ class SessionActions:
         return dict(ok=True, result="restarted" if effect == "restart" else "resumed", warning=message(result.get("warning")))
 
     async def run(self, name, action, value=None, *, ref=None, original=None, desktop_expected=None,
-                  authorized=lambda:True, api=LAUNCH_PROOF_API, history=None, personal_browser=None):
+                  authorized=lambda:True, api=LAUNCH_PROOF_API, history=None, personal_browser=None,
+                  wait_for_exit=True):
         if name in self.active:
             return dict(ok=False, error="A session action is already running", stage="check")
         self.active[name] = "checking"
@@ -421,8 +423,8 @@ class SessionActions:
                     raise Refused("This launch could not be verified")
                 ref = {key:row[key] for key in REF} if self.fresh else {}
                 self.active[name] = "exiting"
-                await self._stop(row, ref, authorized, history=history)
-                result = dict(ok=True, result="exited", stopped=True)
+                await self._stop(row, ref, authorized, history=history, wait=wait_for_exit)
+                result = dict(ok=True, result="exited" if wait_for_exit else "sent", stopped=wait_for_exit)
             elif action == "effort":
                 # A per-request change: no stop, no restart, no resume.
                 if row.get("effort_live") is not True:
@@ -482,7 +484,8 @@ class SessionActions:
             finally:
                 del self.active[name]
                 self._notify_session_change(name, before=before,
-                                            pending=(result or {}).get("resume_confirmation_pending") is True)
+                                            pending=(result or {}).get("resume_confirmation_pending") is True
+                                            or (result or {}).get("result") == "sent")
 
 
 async def dashboard_request(session, origin, audit, path, payload=None, *, timeout):
@@ -588,7 +591,10 @@ async def desktop_exit(request):
         if service.audit is not None:
             service.audit("exit", name if isinstance(name, str) else None, "refused", reason)
         return _http_result(dict(ok=False, error=reason))
+    # Only the desktop views that already track roster departure opt in.
+    # Reboot and permission changes still require a confirmed stop.
     result = await service.run(name, "exit", ref=ref, api=0, history=history,
+                               wait_for_exit=history is not None or request.headers.get("Prefer") != "respond-async",
                                desktop_expected={"session_action_revision":expected} if expected else None)
     # The desktop already keeps the row/tab while waiting and reports a slow roster.
     if result.get("stage") == "wait" and result["error"].startswith("Exit was requested;"):
