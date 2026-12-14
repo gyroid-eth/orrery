@@ -2665,6 +2665,7 @@ async def send_error(
 # that overlap slow each other down). These pollers keep only in-flight work.
 CATALOG_PROXY_TIMEOUT = 20.0
 ACTION_ROSTER_PROXY_TIMEOUT = 12.0
+REPLAY_PANE_HISTORY_TIMEOUT = 60.0
 COALESCED_ROUTES = frozenset({"/telemetry/agents", "/telemetry/graph", "/telemetry/messages", "/telemetry/peer-snapshot"})
 
 
@@ -2962,6 +2963,11 @@ async def proxy_dashboard(request: web.Request) -> web.Response:
                                          else None),
                                 poll_generation=poll_generation)
             body, status, content_type = await asyncio.shield(task)
+        elif request.path == "/telemetry/agent-history" and kept.get("include_pane_states") == "1":
+            # A cold Replay can spend nearly 50 s reading pane logs. Keep
+            # ordinary history lookups and dashboard polls on the short timeout.
+            body, status, content_type = await fetch_proxied(
+                http_session, request.path, url, request.app[TMUX_BIN_KEY], timeout=REPLAY_PANE_HISTORY_TIMEOUT)
         else:
             body, status, content_type = await fetch_proxied(http_session, request.path, url, request.app[TMUX_BIN_KEY])
         if status == 200 and request.path == "/telemetry/graph":

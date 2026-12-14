@@ -71,6 +71,18 @@ def test_a_dashboard_that_takes_too_long_is_slow():
     assert with_dashboard(1.0, "/telemetry/agents", 0.3) == (502, {"error": "dashboard slow"})
 
 
+def test_only_pane_history_gets_the_longer_replay_timeout(monkeypatch):
+    path = "/telemetry/agent-history?names=Arc"
+    replay = path + "&include_pane_states=1"
+    history = {"ok": True, "events": []}
+    assert with_dashboard(0.2, replay, 0.05, body=history) == (200, history)
+    slow = (502, {"error": "dashboard slow"})
+    assert with_dashboard(0.2, path, 0.05) == slow
+    assert with_dashboard(0.2, path + "&include_pane_states=0", 0.05) == slow
+    monkeypatch.setattr(ob, "REPLAY_PANE_HISTORY_TIMEOUT", 0.05)
+    assert with_dashboard(0.2, replay, 2) == slow
+
+
 def test_no_dashboard_at_all_is_offline():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
