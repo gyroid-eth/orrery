@@ -13889,8 +13889,9 @@ function remoteSpawnCatalogProblem(response,data){
   if(!response.ok){
     switch(data?.error){
       case 'mobile_relay_unavailable':return 'Remote launch relay is not configured or running. Check Phone access on that machine.';
-      case 'launch_disabled':return 'Remote launch is disabled. Check Send from phone on that machine.';
+      case 'launch_disabled':return 'Send from phone is disabled or that machine is running an outdated version of Telemetry.';
       case 'peer_relay_unavailable':return 'Cannot reach the peer relay. Check the machine connection and retry.';
+      case 'peer_relay_timeout':return 'The peer relay timed out. Please retry.';
       case 'dashboard_unavailable':return 'The remote dashboard is unavailable. Check Telemetry on that machine.';
       case 'launch_unavailable':return 'Remote launch service is unavailable. Check the Cockpit backend on that machine.';
       case 'request_denied':return 'Remote launch was denied by the target machine. Check its access settings.';
