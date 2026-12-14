@@ -1,0 +1,43 @@
+.pr-open{--pr-gap:19px;--pr-blue:#84d5eb;--pr-gold:#f6b754}
+.pr-open .planetarium-head{padding:10px var(--pr-gap);gap:8px}
+.pr-modes,.pr-line,.pr-detail,.pr-actions,.pr-modal-head{display:flex;align-items:center;gap:7px}
+.pr-modes{margin-left:auto}
+.pr-open .pr-btn,.pr-open .pr-row,.pr-open .pr-search{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  min-height:36px;min-width:36px;padding:6px 9px;cursor:pointer;color:var(--ink);
+  border:1px solid var(--hair);background:rgba(130,145,166,.1);border-radius:10px;
+  font:500 14px system-ui;white-space:normal;overflow-wrap:anywhere
+}
+.pr-open .pr-btn[hidden]{display:none}
+.pr-open .pr-btn:hover,.pr-open .pr-row:hover{border-color:var(--pr-blue)}
+.pr-open .pr-btn:disabled{opacity:.45;cursor:default}
+.pr-open .pr-btn[aria-pressed=true],.pr-open .pr-row[aria-pressed=true]{color:var(--pr-gold);background:#e8a03924;border-color:#d29a5166}
+.pr-btn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8}
+.pr-open .pr-exit{color:#ff9d8e}
+.pr-bar{padding:10px var(--pr-gap) 13px;border-top:1px solid var(--hair);color:var(--ink)}
+.pr-track{flex:1;min-width:30px;width:0;height:36px;accent-color:var(--pr-gold);cursor:ew-resize}
+.pr-line time{font:12px monospace;color:var(--pr-gold)}
+.pr-detail{font:13px system-ui;gap:12px;margin-bottom:7px}
+.pr-detail span,.pr-open .pr-subject{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pr-scope{color:var(--pr-blue);max-width:30%}
+.pr-open .pr-subject{flex:1;text-align:left;font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;min-width:0}
+.pr-open .pr-subject:enabled:hover{color:var(--pr-gold)}
+.pr-notice{font-size:12px;color:var(--ink-dim)}
+.pr-dialog{width:min(450px,92vw);max-height:75vh;background:var(--panel,#191e26);color:var(--ink);border:1px solid var(--hair);padding:var(--pr-gap);border-radius:14px;overflow:auto;overflow-wrap:anywhere}
+.pr-dialog::backdrop{background:#040609aa}
+.pr-modal-head{margin-bottom:10px}
+.pr-modal-head strong{flex:1;font:21px var(--serif)}
+.pr-open .pr-row,.pr-open .pr-search{width:100%;margin-bottom:5px;text-align:left;justify-content:flex-start}
+.pr-items{overflow:auto;max-height:48vh}
+@media(max-width:760px){
+  .pr-open{--pr-gap:9px}
+  .pr-open .planetarium-head,.pr-modes,.pr-line,.pr-actions{gap:4px}
+  .pr-open .planetarium-title{font-size:15px;letter-spacing:0}
+  .pr-open .pr-btn{min-width:32px;min-height:40px;padding:5px;font-size:12px}
+  .pr-detail,.pr-line{flex-wrap:wrap}
+  .pr-detail{gap:4px;font-size:12px}
+  .pr-notice{width:100%}
+  .pr-actions{width:100%;justify-content:flex-end}
+  .pr-line time{max-width:65px;text-align:center}
+  .pr-dialog{margin:auto auto 8px}
+}

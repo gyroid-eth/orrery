@@ -307,6 +307,7 @@ ROSTER_DAYS = ("7", "30", "all")
 
 # telemetry path -> (dashboard path, allowed query keys)
 PROXY_ROUTES = {
+    "/telemetry/agent-history": ("/api/agent-history", ("names",)),
     "/telemetry/agents": ("/api/agents", ("scope", "days")),
     "/telemetry/messages": ("/api/messages-since", ("since", "limit")),
     "/telemetry/graph": ("/api/graph", ("all", "days", "spawn_only")),
@@ -7341,7 +7342,7 @@ async def json_writes_only(request: web.Request, handler):
 
 PUBLIC_FILES = {"/" + name: name for name in (
     "cockpit.html", "tour.html", "orbit.svg", "orbit-light.svg",
-    "orrery_view.css", "mail_graph_effects.css", "mail_view.css", "goo_menu.css", "spawn_picker.css", "theme_light.css", "fonts.css",
+    "planetarium_replay.js", "planetarium_replay.css", "orrery_view.css", "mail_graph_effects.css", "mail_view.css", "goo_menu.css", "spawn_picker.css", "theme_light.css", "fonts.css",
     "tooltip.css",
     "cockpit_tour.css", "telemetry_light.css", "button_language.css",
     "button_language.js", "icons.js",
@@ -7474,6 +7475,7 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app.router.add_post('/telemetry/conversation/path-probe', probe_conversation_paths)
     app.router.add_post('/telemetry/conversation/reveal', reveal_conversation_reference)
     app.router.add_get("/telemetry/messages", proxy_dashboard)
+    app.router.add_get("/telemetry/agent-history", proxy_dashboard)
     app.router.add_get("/telemetry/graph", proxy_dashboard)
     app.router.add_post("/telemetry/spawn", proxy_spawn)
     app.router.add_post("/telemetry/open-ghostty", open_ghostty)
