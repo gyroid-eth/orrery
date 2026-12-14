@@ -18,6 +18,9 @@ make_bridge = bridge_fixture
     '\n• Queued follow-up inputs\n  ? 1 question\n    ⇧← to answer',
     '\n• Queued follow-up inputs\n  ↳ Check this\n    ⇧← edit last queued message',
     ' · Running hooks',
+    '\n• Queued follow-up inputs\n  ? 12 questions\n    ⇧← to answer',
+    '\n• Queued follow-up inputs\n  ? 1 question\n    shift+← to answer',
+    '\n  └ Tip: Use /archive to archive the current session.\n• Queued follow-up inputs\n  ? 1 question\n    ⇧← to answer',
 ])
 def test_confirmed_mobile_interrupt_writes_one_verified_escape(tmp_path, monkeypatch, suffix):
     async def scenario():

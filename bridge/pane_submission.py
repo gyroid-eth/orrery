@@ -135,12 +135,11 @@ CODEX_WORK_CLOCK = r'\((?:\d{1,16}h )?(?:[0-5]?\dm )?[0-5]?\ds • esc to interr
 CODEX_PASTE = re.compile(r'\[PastedContent([1-9][0-9]{0,8})chars\]')
 CODEX_PASTE_STYLE = re.compile(r'\x1b\[(?:36|38;5;6)m(?=\[Pasted)')
 CODEX_QUEUE_HINT = 'tab to queue message'
+CODEX_FIXED_WORKING = re.compile(r'^• (?:Working|Compacting context) \(.*\besc to interrupt\b')
 CODEX_WORKING = re.compile(
     r'^[•◦] (?P<label>' + CODEX_WORK_LABEL + ') ' + CODEX_WORK_CLOCK
     + r'(?: · [1-9]\d* background terminals? running'
     r'(?: · /ps to(?:…| (?:view(?: · /stop to close)?|(?:v(?:i(?:e(?:w)?)?)?)?…)))?)?$')
-CODEX_QUEUE_HEADER = '• Queued follow-up inputs'
-CODEX_QUEUE_HINTS = ('    ⇧← edit last queued message', '    shift+← edit last queued message')
 CODEX_USAGE_WARNING = re.compile(
     r' *⚠ (?:5h|daily|weekly|monthly|annual|(?:secondary )?usage)'
     r'(?: limit: (?:only )?| )(?:100|[1-9]?\d|<1)% left(?: · /status)?')
@@ -260,13 +259,15 @@ def plain_steer_text(text):
 
 
 def _codex_queued_prompt(above):
+    header = '• Queued follow-up inputs'
     item = '  ↳ '
+    hints = ('    ⇧← edit last queued message', '    shift+← edit last queued message')
     rows = [row.rstrip(' ') for row in above]
     while rows and not rows[-1]:
         rows.pop()
-    if not rows or rows[-1] not in CODEX_QUEUE_HINTS or CODEX_QUEUE_HEADER not in rows:
+    if not rows or rows[-1] not in hints or header not in rows:
         return None
-    start = len(rows) - 1 - rows[::-1].index(CODEX_QUEUE_HEADER)
+    start = len(rows) - 1 - rows[::-1].index(header)
     entries = rows[start + 1:-1]
     # Continuations share the hint's indentation. Only the last nonblank
     # row can be the hint, and promotion requires one complete input line.
@@ -1418,22 +1419,15 @@ def _frame(fields, lines, pane, *, steer=False, pane_width=0, agy_completion=Fal
 
 
 def _codex_running(rows, *, steer=False):
-    # Both readers require the work block adjacent to the editor. A later
-    # reply or an indented quotation must not revive old work.
+    # Native queues can separate fixed status lines from the editor.
+    # Keep the existing interrupt check, but never extend it to Steer or arbitrary labels.
+    if not steer and any(CODEX_FIXED_WORKING.match(row.strip()) for row in rows):
+        return True
     rows = [row.rstrip() for row in rows if row.strip() and not CODEX_USAGE_WARNING.fullmatch(row.rstrip())]
     if rows and BORDER.fullmatch(rows[-1]):
         rows.pop()
     if rows and rows[-1].startswith('  └ Tip: '):
         rows.pop()
-    if not steer and CODEX_QUEUE_HEADER in rows:
-        start = len(rows) - 1 - rows[::-1].index(CODEX_QUEUE_HEADER)
-        entries = rows[start + 1:-1]
-        if (rows[start + 1:] == ['  ? 1 question', '    ⇧← to answer']
-                or (rows[-1] in CODEX_QUEUE_HINTS and entries and entries[0].startswith('  ↳ ')
-                    and all(row.startswith(('  ↳ ', '    ')) for row in entries))):
-            del rows[start:]
-    if rows and not steer:
-        rows[-1] = rows[-1].removesuffix(' · Running hooks')
     match = CODEX_WORKING.fullmatch(rows[-1]) if rows else None
     return bool(match and not (steer and re.match(r'Compacting context\b', match['label'])))
 
