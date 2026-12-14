@@ -123,7 +123,7 @@ def test_lineage_appearance_previews_and_syncs_both_surfaces(mini_browser):
       change('miniLineageBackgroundOpacity','35');
       const changed=read(),saved=JSON.parse(localStorage.getItem(key));
       const sameNode=old===graph.querySelector('.lineage-seat');
-      localStorage.setItem(key,JSON.stringify({shape:'curved',width:3.1,backgroundOpacity:0}));
+      localStorage.setItem(key,JSON.stringify({shape:'curved',widthMode:'fixed',width:3.1,backgroundOpacity:0}));
       document.dispatchEvent(new CustomEvent('oc:prefs-changed',{detail:{keys:[key]}}));
       const synced=read(),values=fields.map(el=>el.value);
       panel.querySelector('.mini-appearance-reset').click();
