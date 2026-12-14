@@ -4810,15 +4810,16 @@ function lineageMailButton(mini){
   mail.setAttribute('aria-pressed',String(lineageMailLines));
   mail.addEventListener('click',()=>{
     lineageMailLines=!lineageMailLines;
-    miniMailButton.setAttribute('aria-pressed',String(lineageMailLines));
+    miniMailButton?.setAttribute('aria-pressed',String(lineageMailLines));
     planetarium?.querySelector('.lineage-mail-toggle')?.setAttribute('aria-pressed',String(lineageMailLines));
     if(mini)renderMini();
     else renderPlanetarium();
   });
   return mail;
 }
-const miniMailButton=lineageMailButton(true);
-document.getElementById('gooWrap')?.before(miniMailButton);
+const miniMailMenu=document.getElementById('gooWrap');
+const miniMailButton=miniMailMenu?lineageMailButton(true):null;
+miniMailMenu?.before(miniMailButton);
 
 function lineageRoster(includeMail){
   const context=collectPeerLocalContext({includeLinks:includeMail});
