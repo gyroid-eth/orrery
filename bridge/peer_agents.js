@@ -655,6 +655,12 @@
     if(agent.ctx_used <= 100){
       return Math.round(agent.ctx_used);
     }
+    // A dsh display window marks a pressure percentage. A numeric window
+    // below still belongs to the legacy absolute-token wire format.
+    if((agent.harness_kind || agent.program) === 'dsh' && typeof agent.ctx_window === 'string' &&
+       /^[1-9]\d*(?:\.\d+)?[KM]$/i.test(agent.ctx_window) && Number.isInteger(agent.ctx_used) && agent.ctx_used <= 999){
+      return agent.ctx_used;
+    }
     if(typeof agent.ctx_window === 'number' && Number.isFinite(agent.ctx_window) && agent.ctx_window > 0){
       return Math.max(0, Math.min(100, Math.round((agent.ctx_used / agent.ctx_window) * 100)));
     }
@@ -1467,10 +1473,12 @@
       var pctText = el(doc, 'span');
       setAttr(pctText, 'aria-hidden', 'true');
       if(ctxPct !== null){
-        setAttr(contextEl, 'aria-valuenow', ctxPct);
+        var fillPct = Math.min(100, ctxPct);
+        setAttr(contextEl, 'aria-valuenow', fillPct);
+        if(ctxPct > 100) setAttr(contextEl, 'aria-valuetext', ctxPct + '% used');
         setAttr(contextEl, 'title', 'Context window: ' + ctxPct + '% used');
-        if(fill.style) fill.style.width = ctxPct + '%';
-        setAttr(fill, 'style', 'width:' + ctxPct + '%');
+        if(fill.style) fill.style.width = fillPct + '%';
+        setAttr(fill, 'style', 'width:' + fillPct + '%');
         pctText.textContent = ctxPct + '%';
         setHidden(contextEl, false);
       }else{
