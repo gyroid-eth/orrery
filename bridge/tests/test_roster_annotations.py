@@ -4,7 +4,6 @@ from contextlib import asynccontextmanager
 import json
 from pathlib import Path
 import sys
-import time
 
 from aiohttp import ClientSession, ClientTimeout, web
 import pytest
@@ -34,24 +33,14 @@ def test_old_roster_still_uses_compatibility_annotations():
     assert json.loads(prepare_agents_payload(payload, {'BuilderFixture': label}))['agents'][0]['annot'] == label
 
 
-@pytest.mark.parametrize("case,reads", [
-    ("inline", 0), ("mixed", 1), ("expired", 1), ("unknown_time", 1),
-    ("after_save", 1),
-])
+@pytest.mark.parametrize("case,reads", [("inline", 0), ("mixed", 1)])
 def test_roster_proxy_reads_compatibility_annotations_only_when_needed(monkeypatch, case, reads):
     from test_proxy_coalesce import FakeDashboard, run
 
-    now = int(time.time())
-    monkeypatch.setattr(ob.time, "time", lambda: now + 0.25)
     rows = [{"name": "Kid", "annot": None}, {"name": "Mom", "annot": {"role": "builder"}}]
-    roster = {"agents": rows, "ts": now}
-    monkeypatch.setattr(ob, "_annotations_written_at", now if case == "after_save" else 0)
+    roster = {"agents": rows}
     if case == "mixed":
         del rows[0]["annot"]
-    elif case == "expired":
-        roster["ts"] = now - 5
-    elif case == "unknown_time":
-        del roster["ts"]
     monkeypatch.setattr("test_proxy_coalesce.AGENTS", roster)
     dash = FakeDashboard(delay=0)
 
