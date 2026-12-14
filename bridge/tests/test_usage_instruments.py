@@ -273,7 +273,9 @@ def test_a_window_nothing_has_drawn_on_says_untouched(tour_browser):
           reason='telemetry_unavailable', buckets=[]),
      'telemetry is not answering', 'telemetry is not answering. Last read at 12:00.'),
     (dict(provider='claude', status='unavailable', reason='sign_in_required', buckets=[]),
-     'sign in to Claude Code', 'sign in to Claude Code.'),
+     'Claude credentials not found', 'Claude credentials not found. This does not mean you are signed out. Check claude auth status; if signed in, run Claude Code normally (e.g. /usage), and sign in only if the CLI asks.'),
+    (dict(provider='claude', status='unavailable', reason='account_auth_rejected', buckets=[]),
+     'Claude usage credentials rejected', 'Claude usage credentials rejected. This does not mean you are signed out. Check claude auth status; if signed in, run Claude Code normally (e.g. /usage), and sign in only if the CLI asks.'),
 ])
 def test_a_provider_without_a_reading_shows_a_question_and_a_reason(tour_browser, entry, reason, note):
     _, evaluate = tour_browser
