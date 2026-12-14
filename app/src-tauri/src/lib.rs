@@ -999,23 +999,23 @@ fn toggle_window(app: &AppHandle, _shortcut: &Shortcut, event: ShortcutEvent) {
 #[cfg(any(target_os = "macos", windows))]
 const CLOSE_PANE_MENU_ID: &str = "orrery-close-pane";
 #[cfg(any(target_os = "macos", windows))]
-const CLOSE_WINDOW_MENU_ID: &str = "orrery-close-window";
+const CLOSE_ALL_PANES_MENU_ID: &str = "orrery-close-all-panes";
 
 #[cfg(any(target_os = "macos", windows))]
 fn desktop_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     #[cfg(target_os = "macos")]
-    let (close_pane, close_window) = ("Cmd+W", "Cmd+Shift+W");
+    let (close_pane, close_all) = ("Cmd+W", "Cmd+Shift+W");
     #[cfg(windows)]
-    let (close_pane, close_window) = ("Alt+W", "Alt+Shift+W");
+    let (close_pane, close_all) = ("Alt+W", "Alt+Shift+W");
     let close = MenuItem::with_id(app, CLOSE_PANE_MENU_ID, "Close Pane", true, Some(close_pane))?;
-    let close_window = MenuItem::with_id(
-        app, CLOSE_WINDOW_MENU_ID, "Close Window", true, Some(close_window),
+    let close_all = MenuItem::with_id(
+        app, CLOSE_ALL_PANES_MENU_ID, "Close All Panes", true, Some(close_all),
     )?;
     #[cfg(windows)]
     {
         // The default menu would take Ctrl+M from the terminal. Alt+F4 is
         // already handled by the window system.
-        let file = tauri::menu::Submenu::with_items(app, "File", true, &[&close, &close_window])?;
+        let file = tauri::menu::Submenu::with_items(app, "File", true, &[&close, &close_all])?;
         Menu::with_items(app, &[&file])
     }
     #[cfg(target_os = "macos")]
@@ -1035,7 +1035,7 @@ fn desktop_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
                 }
             }
             if submenu.text()? == "File" {
-                submenu.prepend_items(&[&close, &close_window])?;
+                submenu.prepend_items(&[&close, &close_all])?;
             }
         }
         Ok(menu)
@@ -1044,8 +1044,8 @@ fn desktop_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 
 #[cfg(any(target_os = "macos", windows))]
 fn handle_desktop_close(app: &AppHandle, event: MenuEvent) {
-    let window_only = match event.id().as_ref() {
-        CLOSE_WINDOW_MENU_ID => true,
+    let close_all = match event.id().as_ref() {
+        CLOSE_ALL_PANES_MENU_ID => true,
         CLOSE_PANE_MENU_ID => false,
         _ => return,
     };
@@ -1053,7 +1053,15 @@ fn handle_desktop_close(app: &AppHandle, event: MenuEvent) {
     else {
         return;
     };
-    if window_only || window.label() != "main" {
+    if close_all {
+        // The main cockpit owns the session list, including detached pane windows.
+        // An empty or still-loading cockpit must never fall back to closing the app.
+        if let Some(main) = app.get_webview_window("main") {
+            let _ = main.eval("window.orreryCloseAllPanes?.()");
+        }
+        return;
+    }
+    if window.label() != "main" {
         let _ = window.close();
         return;
     }

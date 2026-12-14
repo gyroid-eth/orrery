@@ -422,7 +422,7 @@ def test_closing_another_window_preserves_the_external_selection():
 def _check_external_window_close(closed_session, expected):
     functions = '\n'.join(
         'function ' + name + '(' + args + '){\n' + _function_body(name) + '\n}'
-        for name, args in [('returnPaneSession', 'session,{close=true}={}'),
+        for name, args in [('returnPaneSession', 'session,{close=true,redock=true}={}'),
                            ('discardPanePrompt', 'session'), ('paneDraftKey', 'scope,session'),
                            ('resetSession', 'msg'), ('refreshHeaderStats', '')]
     )

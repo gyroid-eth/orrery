@@ -6085,6 +6085,25 @@ function closeDesktopPane(){
   }
   return true;
 }
+function closeAllDesktopPanes(){
+  if(!sessionGroups.size&&!paneWindows.size&&!remoteTabs.size&&!splitSessions.length&&!pendingJump)return;
+  // Clear split and pending focus first so removing a tab cannot attach the next one.
+  replaceSplitSessions([]);splitVisible=false;focusedSplitSession=null;
+  pendingJump=null;pendingJumpReader=false;
+  activeId=null;activeRemoteSession=null;paneWindowSelection=null;terminalLessAgent=null;
+  resetHead();
+  for(const session of paneWindows.keys())returnPaneSession(session,{redock:false});
+  for(const key of remoteTabs.keys())closeRemoteTab(key);
+  // Remote tabs shared the group map. Only local sessions remain, one per tab.
+  for(const session of sessionGroups.keys())detachSession(session,true);
+  renderStage();
+}
+function handleWslCloseAll(event){
+  if(!usesAltShortcuts(hostPlatform)||!event.altKey||!event.shiftKey||event.ctrlKey||event.metaKey||
+     event.isComposing||event.key.toLowerCase()!=='w')return;
+  event.preventDefault();event.stopPropagation();
+  if(!event.repeat)closeAllDesktopPanes();
+}
 function closeSessionPanes(session,deferFocus=false,{render=true}={}){
   const ids=[...panes.entries()].filter(([,p])=>p.session===session).map(([id])=>id);
   const lostActive=ids.includes(activeId);
@@ -6910,7 +6929,7 @@ function renderPaneOutChip(session){
     ?`${session} is floating over the cockpit — click to bring it forward`
     :`${session} is in its own window — click to bring it forward`;
 }
-function returnPaneSession(session,{close=true}={}){
+function returnPaneSession(session,{close=true,redock=true}={}){
   const entry=paneWindows.get(session);if(!entry)return;
   discardPanePrompt(session);
   paneWindows.delete(session);
@@ -6927,8 +6946,9 @@ function returnPaneSession(session,{close=true}={}){
     else if(invoke)invoke('close_pane_window',{session}).catch(()=>postPaneMessage({type:'close',session}));
     else postPaneMessage({type:'close',session});
   }
-  manualDetached.delete(session);
   refreshHeaderStats();
+  if(!redock)return; // takeSessionOut already marked it manually detached.
+  manualDetached.delete(session);
   takeBackPaneDraft(session);
   if(availableSessions.has(session))jumpToSessionTarget(session);
 }
@@ -7216,7 +7236,13 @@ if(soloSession){
   }
 }else{
   postPaneMessage({type:'hello'});
-  if(appInvoke())window.orreryCloseActivePane=closeDesktopPane;
+  if(appInvoke()){
+    window.orreryCloseActivePane=closeDesktopPane;
+    window.orreryCloseAllPanes=closeAllDesktopPanes;
+  }else{
+    // Capture before xterm translates Alt+Shift+W into terminal input.
+    window.addEventListener('keydown',handleWslCloseAll,true);
+  }
   const tauriEvents=window.__TAURI__&&window.__TAURI__.event;
   if(tauriEvents&&typeof tauriEvents.listen==='function'){
     tauriEvents.listen('orrery://pane-window-closed',event=>{

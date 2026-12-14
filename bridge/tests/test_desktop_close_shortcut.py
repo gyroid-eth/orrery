@@ -22,7 +22,7 @@ def test_desktop_close_uses_the_active_view_and_keeps_other_panes():
     if node is None:
         pytest.skip("node is unavailable")
     html = (ROOT / "bridge/cockpit.html").read_text(encoding="utf-8")
-    assert "if(appInvoke())window.orreryCloseActivePane=closeDesktopPane;" in html
+    assert "window.orreryCloseActivePane=closeDesktopPane;" in html
     functions = "\n".join(cockpit_function(html, name) for name in (
         "closeDesktopPane", "closeSplitCellPane", "createPane", "updatePane", "handle",
     ))
@@ -159,7 +159,70 @@ def test_desktop_close_docks_the_focused_float_and_preserves_the_main_window(has
     assert result.returncode == 0, result.stderr
 
 
-def test_native_menu_routes_close_only_to_the_focused_window():
+def test_close_all_detaches_each_session_once_without_redocking_or_restarting():
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is unavailable")
+    html = (ROOT / "bridge/cockpit.html").read_text(encoding="utf-8")
+    assert "window.orreryCloseAllPanes=closeAllDesktopPanes;" in html
+    assert "window.addEventListener('keydown',handleWslCloseAll,true);" in html
+    functions = "\n".join(cockpit_function(html, name) for name in (
+        "closeAllDesktopPanes", "handleWslCloseAll", "returnPaneSession", "detachSession",
+        "forgetSession", "closeSessionPanes", "closeRemoteTab", "handle",
+    ))
+    script = """
+    const assert = require('node:assert/strict');
+    const effects=[], hostPlatform={host:'wsl'};
+    const sessionGroups=new Map([['A',{}],['B',{}],['peer::A',{}]]);
+    const attachedSessions=new Set(['A']), requestedSessions=new Set(['B']);
+    const panes=new Map([['%1',{session:'A'}],['%2',{session:'A'}]]);
+    const remoteTabs=new Map([['peer::A',{}]]), selectedPaneBySession=new Map();
+    const permissionRestarts=new Map(),manualDetached=new Set(['C','D']);
+    const paneWindows=new Map([
+      ['C',{kind:'float',el:{remove(){effects.push('float')}}}],
+      ['D',{kind:'window',win:{close(){effects.push('window')}}}],
+    ]);
+    let activeId='%1',activeRemoteSession=null,splitVisible=true,focusedSplitSession='A';
+    let splitSessions=['A','peer::A'],pendingJump='B',pendingJumpReader=true;
+    let paneWindowSelection=null,terminalLessAgent=null,pendingStageSession='B';
+    function usesAltShortcuts(host){return host.host==='wsl';}
+    function replaceSplitSessions(next){splitSessions=next;}
+    function removeSplitSessionState(){assert.deepEqual(splitSessions,[]);}
+    function stopRemoteTerminalPoll(){effects.push('remote');}
+    function removeSessionGroup(key){sessionGroups.delete(key);}
+    function closePane(id){panes.delete(id);}
+    function releaseSessionClaim(){}
+    function appInvoke(){return null;}
+    function send(msg){effects.push(msg);}
+    function discardPanePrompt(){}
+    function refreshHeaderStats(){}
+    function resetHead(){pendingStageSession=null;}
+    function renderStage(){}
+    const key={key:'W',altKey:true,shiftKey:true,preventDefault(){},stopPropagation(){}};
+    for(const override of [{ctrlKey:true},{shiftKey:false},{repeat:true},{key:'K'},{isComposing:true}]){
+      handleWslCloseAll({...key,...override});
+    }
+    hostPlatform.host='mac';handleWslCloseAll(key);
+    assert.deepEqual(effects,[]);
+    hostPlatform.host='wsl';handleWslCloseAll(key);
+    closeAllDesktopPanes(); // empty cockpit
+    for(const session of ['A','B','C','D']){
+      assert(manualDetached.has(session));
+      handle({type:'reset',session});
+    }
+    assert.deepEqual(effects,['float','window','remote',
+      {type:'detach',session:'A'},{type:'detach',session:'B'}]);
+    for(const map of [sessionGroups,panes,remoteTabs,paneWindows,attachedSessions,requestedSessions])
+      assert.equal(map.size,0);
+    assert.equal(splitVisible,false);
+    assert.equal(pendingJump,null);
+    """
+    result = subprocess.run([node, "-"], input=functions + script,
+                            text=True, capture_output=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+
+
+def test_native_menu_routes_close_all_to_main_without_window_close_fallback():
     rust = (ROOT / "app/src-tauri/src/lib.rs").read_text(encoding="utf-8")
     assert '("Cmd+W", "Cmd+Shift+W")' in rust
     assert '("Alt+W", "Alt+Shift+W")' in rust
@@ -168,7 +231,11 @@ def test_native_menu_routes_close_only_to_the_focused_window():
     handler = rust.split("fn handle_desktop_close(", 1)[1].split("\n}", 1)[0]
     assert "webview_windows().into_values().find" in handler
     assert "w.is_focused().unwrap_or(false)" in handler
-    assert 'if window_only || window.label() != "main"' in handler
+    assert '"Close All Panes"' in rust
+    branch = handler.split("if close_all {", 1)[1].split('if window.label() != "main"', 1)[0]
+    assert 'app.get_webview_window("main")' in branch
+    assert branch.count('main.eval("window.orreryCloseAllPanes?.()")') == 1
+    assert ".close()" not in branch and "return;" in branch
     assert 'window.orreryCloseActivePane?.() === true' in handler
     assert 'if result == "false"' in handler
 
@@ -177,7 +244,7 @@ def test_windows_menu_registers_only_the_two_close_accelerators():
     rust = (ROOT / "app/src-tauri/src/lib.rs").read_text(encoding="utf-8")
     menu = rust.split("fn desktop_menu(", 1)[1].split("\n}", 1)[0]
     windows = menu.rsplit("#[cfg(windows)]", 1)[1].split('#[cfg(target_os = "macos")]', 1)[0]
-    assert 'Submenu::with_items(app, "File", true, &[&close, &close_window])' in windows
+    assert 'Submenu::with_items(app, "File", true, &[&close, &close_all])' in windows
     assert "Menu::with_items(app, &[&file])" in windows
     assert menu.count("MenuItem::with_id(") == 2
     assert '#[cfg(target_os = "macos")]\n    {\n        let menu = Menu::default(app)?;' in menu
