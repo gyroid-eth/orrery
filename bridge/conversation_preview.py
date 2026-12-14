@@ -66,7 +66,7 @@ def resolve_clicked_path(value):
         raise PreviewUnavailable('preview_unavailable') from None
 
 
-def clicked_path(value, store=None):
+def clicked_path(value, store=None, *, row=None):
     """Explicit local path click, independent of record grants."""
     original,path=resolve_clicked_path(value)
     try:
@@ -78,6 +78,11 @@ def clicked_path(value, store=None):
                 # An explicit file preview may follow a symlink. Derive a
                 # document scope only from the file itself, never its alias.
                 if store.policy(str(original),None,show_files=True)==path:
+                    if row is not None:
+                        _,vault=document_scope(path)
+                        if vault is None:return result
+                        origin=PhonePathOrigin(binding(row),path,vault)
+                        return store.document_preview(path,result,origin=origin,boundary=vault)
                     return store.document_preview(path,result)
             except PreviewUnavailable:
                 pass
@@ -278,6 +283,21 @@ def resize_to_pixels(image, limit):
 
 
 @dataclass(frozen=True)
+class PhonePathOrigin:
+    """An explicit click has no transcript record. Recheck its binding and vault."""
+    owner: tuple
+    path: Path
+    vault: Path
+
+    def verify(self,row):
+        if row is None or binding(row)!=self.owner:
+            raise PreviewUnavailable('reference_expired')
+        with open_file(self.path):
+            if document_scope(self.path)[1]!=self.vault:
+                raise PreviewUnavailable('reference_expired')
+
+
+@dataclass(frozen=True)
 class PhoneDocumentOrigin:
     owner: tuple
     inode: tuple
@@ -302,14 +322,14 @@ class OpenDocument:
     root: Path
     vault: Path | None
     attachment: Path | None
-    origin: PhoneDocumentOrigin | None
+    origin: PhoneDocumentOrigin | PhonePathOrigin | None
 
 
 @dataclass(frozen=True)
 class DocumentMedia:
     path: Path
     signature: tuple
-    origin: PhoneDocumentOrigin | None
+    origin: PhoneDocumentOrigin | PhonePathOrigin | None
 
 
 def media_signature(info):

@@ -3833,10 +3833,17 @@ async def preview_clicked_path(request: web.Request) -> web.Response:
              'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"}
     try:
         payload=await request.json()
-        if request.query or not isinstance(payload,dict) or set(payload)!={'path'}:
+        mobile=request.query.getall('mobile',[])
+        if (set(request.query)-{'mobile'} or mobile not in ([],['1']) or not isinstance(payload,dict)
+                or set(payload)!=({'name','path'} if mobile else {'path'})):
             raise PreviewUnavailable('invalid_query')
         store=request.app.get(CONVERSATION_REFERENCES_KEY)
         options={'store':store} if store is not None else {}
+        if mobile:
+            name=payload['name']
+            if not isinstance(name,str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,95}',name):
+                raise PreviewUnavailable('invalid_query')
+            options['row']=await phone_document_row(request,name)
         result=await asyncio.to_thread(clicked_path,payload['path'],**options)
         return web.json_response(dict(result,ok=True),headers=headers)
     except PreviewUnavailable as exc:
