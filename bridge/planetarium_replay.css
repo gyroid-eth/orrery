@@ -68,7 +68,6 @@
 .pr-compact .pr-tools{position:absolute;bottom:100%;right:var(--pr-gap);flex-wrap:wrap;background:var(--panel,#1b1f27);width:min(360px,95%);padding:14px;border:1px solid var(--hair);box-shadow:0 10px 34px #0006;border-radius:14px}
 .pr-compact .pr-slider{flex-basis:100%;min-height:35px}
 #orrery .node.pr-picked .ring{stroke:var(--pr-blue)!important;stroke-width:4!important}
-#orrery .node.pr-pinned .ring{stroke-dasharray:5 3;stroke:#cbb3ff!important}
 #orrery .node.pr-asking .ring{stroke:var(--pr-gold)!important;stroke-width:4!important}
 @media(max-width:850px){
   .pr-detail{flex-wrap:wrap}

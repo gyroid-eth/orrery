@@ -10,7 +10,7 @@ const paths={
   play:'M6 4l13 8-13 8Z',pause:'M8 5v14m8-14v14',now:'M5 5l10 7-10 7ZM19 5v14',
   back:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',exit:'M10 4H4v16h6M9 12h12m-5-5 5 5-5 5',
   resume:'M4 4v6h6M4 10a8 8 0 1 1 1 7',ok:'M4 12l5 5L20 6',list:'M3 6h2m4 0h12M3 12h2m4 0h12M3 18h2m4 0h12',
-  close:'M5 5l14 14M19 5L5 19',pin:'M8 3h8l-1 8 4 4H5l4-4zM12 15v7',
+  close:'M5 5l14 14M19 5L5 19',
   archive:'M3 4h18v5H3zM5 9v11h14V9M10 13h4'
 };
 function element(tag,cls='',text=''){
@@ -185,27 +185,21 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
   panel.append(bar,box);
   panel.classList.add('pr-open');
   const picked=new Set(),rows=new Map(),machines=new Map();
-  let fixed=false,pins=new Set(),all=false,frame=0,busy=false,archive=null,intent=0;
+  let all=false,frame=0,busy=false,archive=null,intent=0;
   let run=null,group=false,travel=true,compact=false,last=0,held=false;
   let hasRoster=false,peers=[],peerNote='',localNote='',speed=1,hold=2000,askMs=1000;
-  const focus=()=>fixed&&pins.size?pins:picked;
   const who=id=>{
     const a=rows.get(id);
     return remote(a)?a.name+'@'+(machines.get(a.machine_id)?.slug||a.machine_id):id;
   };
   const names=set=>[...set].map(who).join(', ');
-  const a1=button('A1','Follow selection',()=>mode(false));
-  const a2=button('A2','Pin history',()=>mode(true));
   const expand=button('people','Show all agents',()=>{finish();all=!all;refresh(true);paint();});
   const past=button('archive','Browse past agents',browse);
-  modes.append(a1,a2,expand,past);
+  modes.append(expand,past);
   const play=button('play','Replay',start);
   const prev=button('back','Previous event',()=>skip(-1));
   const next=button('next','Next event',()=>skip(1));
   const now=button('now','Return to present',finish);
-  const pin=button('pin','Pin selection',()=>{
-    pins=pins.size?new Set():new Set(picked);finish();paint();
-  });
   const list=button('list','Edit selection',()=>directory(false));
   const clear=button('close','Clear selection',()=>{picked.clear();adjust();});
   const resume=button('resume','Preview Resume',()=>preview(false));
@@ -267,21 +261,17 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
   const axis=element('div','pr-axis'),ticks=element('div','pr-ticks'),marks=element('div','pr-marks');
   track.max=1000000;
   axis.append(marks,track,ticks);
-  actions.append(pin,list,clear,resume,exit,layout);
+  actions.append(list,clear,resume,exit,layout);
   detail.append(scope,subject,notice,actions);
   line.append(play,prev,axis,next,time,now,tune);
   bar.append(detail,tools,line);
   const pressed=(el,value)=>el.setAttribute('aria-pressed',String(value));
-  function mode(value){
-    if(value===fixed)return;
-    fixed=value;pins=fixed?new Set(picked):new Set();adjust();
-  }
   function toggle(id){
     if(picked.has(id))picked.delete(id);else picked.add(id);
     adjust();
   }
   function adjust(){
-    if(!fixed||!pins.size)finish();
+    finish();
     refresh();paint();
   }
   function wide(){return all;}
@@ -292,7 +282,7 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
       seen.add(key(a));rows.set(key(a),a);
     }
     if(run?.atNow)return;
-    const include=new Set([...picked,...pins]);
+    const include=new Set(picked);
     if(all)for(const [id,a] of rows)if(a.running)include.add(id);
     for(const id of include){
       const a=rows.get(id);
@@ -370,17 +360,14 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
     subject.disabled=!e;
   }
   function paint(){
-    pressed(a1,!fixed);pressed(a2,fixed);pressed(expand,all);
+    pressed(expand,all);
     pressed(tt,travel);pressed(only,group);pressed(tune,!tools.hidden);
     configure(expand,'people',all?'Restore view':'Show all agents',sim.gmap.size);
-    pin.hidden=!fixed;pin.disabled=!pins.size&&!picked.size;
-    pressed(pin,!!pins.size);
-    configure(pin,'pin',pins.size?'Unpin history':'Pin selection',pins.size);
     configure(list,'list','Edit selection',picked.size);
     clear.hidden=resume.hidden=exit.hidden=!picked.size;
     configure(play,frame?'pause':'play',frame?'Pause':run?'Play':'Replay');
     play.disabled=busy;auto.disabled=now.disabled=prev.disabled=next.disabled=track.disabled=!run;
-    scope.textContent=(focus().size?names(focus()):'All')+(run?' · '+run.list.filter(e=>run.passes(e,group)).length:'');
+    scope.textContent=(picked.size?names(picked):'All')+(run?' · '+run.list.filter(e=>run.passes(e,group)).length:'');
     scope.title=scope.textContent;
     notice.textContent=[localNote,peerNote].filter(Boolean).join(' · ');
     notice.title=notice.textContent;
@@ -388,7 +375,6 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
       const grp=sim.gEls?.node?.get(name)?.grp;
       if(!grp)continue;
       grp.classList.toggle('pr-picked',picked.has(nodeKey(g)));
-      grp.classList.toggle('pr-pinned',pins.has(nodeKey(g)));
       grp.classList.toggle('pr-asking',!!run?.asks.has(name));
     }
     shown=-1;clock();
@@ -486,7 +472,7 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
     if(!run){
       const token=++intent;
       busy=true;localNote='';paint();
-      const targets=new Set(focus().size?[...focus()].map(who):[...rows].filter(([,a])=>a.running).map(([id])=>who(id)));
+      const targets=new Set(picked.size?[...picked].map(who):[...rows].filter(([,a])=>a.running).map(([id])=>who(id)));
       const selected=[...targets].filter(n=>!n.includes('@'));
       const data=selected.length?await get('agent-history?include_pane_states=1&names='+encodeURIComponent(selected.join(','))).catch(()=>null):null;
       if(signal.aborted||token!==intent)return;
@@ -606,6 +592,6 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
       panel.classList.remove('pr-open');
       for(const el of [sheet,modes,bar,box])el.remove();
       if(run)flush();
-      for(const el of svg.querySelectorAll(".pr-picked,.pr-pinned,.pr-asking"))el.classList.remove("pr-picked","pr-pinned","pr-asking");
+      for(const el of svg.querySelectorAll(".pr-picked,.pr-asking"))el.classList.remove("pr-picked","pr-asking");
     }};
 }
