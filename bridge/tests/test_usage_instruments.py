@@ -158,13 +158,13 @@ def test_the_closest_window_owns_the_dial_and_every_window_gets_a_bar(tour_brows
     assert (got[0]['name'], got[0]['dial'], got[0]['arc']) == ('Claude', '12%', '12')
     # The dial's own window is a bar too, in its place on the window axis.
     assert (got[0]['bars'], got[0]['pcts']) == (['5h', 'Weekly'], ['12%', '63%'])
-    # 12% left with 15.7% of the 5h window remaining is within pace (delta > -5).
-    assert got[0]['missing'] is False and got[0]['tier'] == 'tier-ok'
+    # 12% left is low even when the consumption pace is healthy.
+    assert got[0]['missing'] is False and got[0]['tier'] == 'tier-low'
     # Codex: the weekly window is closer than the five-hour one, so it leads.
     assert got[1]['dial'] == '41%'
     assert got[1]['bars'] == ['5h', 'Weekly', 'Spark'] and got[1]['pcts'] == ['88%', '41%', '100%']
-    # 41% left with 13.2% of the 7d window remaining is ahead of pace.
-    assert got[1]['tier'] == 'tier-ok'
+    # 41% left is warn even when well ahead of pace.
+    assert got[1]['tier'] == 'tier-warn'
     # The row says which window it leads with, and nothing else.
     assert got[0]['label'].startswith('Claude, 5h at 12 percent left, resets in ')
     assert got[1]['label'].startswith('Codex, Weekly at 41 percent left, resets in ')
@@ -406,8 +406,8 @@ def test_the_bar_row_is_one_fixed_line_across_providers(tour_browser):
     # One countdown form everywhere: "4h 49m" / "3d 15h", never "in ..."
     assert [r['when'][:3] for r in rows] == ['4h ', '3d ', '2h ', '6d ']
     assert all(not r['when'].startswith('in ') for r in rows)
-    # Bars wear the pace tiers: 63% left with 6d 22h of 7d remaining is 36% behind pace.
-    assert [r['tier'] for r in rows] == ['tier-low', 'tier-warn', 'tier-ok', 'tier-low']
+    # Bars wear the remaining-quota tiers, not the pace tiers.
+    assert [r['tier'] for r in rows] == ['tier-low', 'tier-warn', 'tier-ok', 'tier-ok']
     assert len({r['color'] for r in rows}) == 3
     # The prose that explained the sheet is gone; the kicker keeps the read time.
     assert got['kicker'] == 'Read at 12:00.' and got['foot'] == 0
@@ -612,7 +612,7 @@ def test_pace_calculation_spans_thresholds_and_caret_dom():
                for b in known['bars'])
     assert 'tier-ok' in known['bars'][0]['cls'] and 'up-pace-over' not in known['bars'][0]['cls']
     assert 'tier-warn' in known['bars'][1]['cls'] and 'up-pace-over' not in known['bars'][1]['cls']
-    assert 'tier-low' in known['bars'][2]['cls'] and 'up-pace-over' in known['bars'][2]['cls']
+    assert 'tier-low' in known['bars'][2]['cls'] and 'up-pace-over' not in known['bars'][2]['cls']
     assert '+29% vs pace' in known['bars'][0]['title']
     assert '-10% vs pace' in known['bars'][1]['title']
     assert '-30% vs pace' in known['bars'][2]['title']
@@ -632,10 +632,10 @@ def test_usage_pace_carets_and_three_tier_colors_in_browser(tour_browser, theme)
     _, evaluate = tour_browser
     now = 1792370000
     evaluate(f"Date.now=()=>{now * 1000};OrreryColorTheme.setPreference({json.dumps(theme)})")
-    # Build three providers with known resets hitting all three pace tiers, plus one with unknown reset times:
+    # Build providers where the quota tier and pace tier can disagree, plus a missing reset:
     # - claude: 5h at 62% with 9000s/18000s (pace 50%, delta +12% => ok); 7d at 40% with 302400s/604800s (pace 50%, delta -10% => warn)
-    #   binding = 7d (-10% => warn, dial ring amber, dial % stays normal ink)
-    # - codex: 5h at 32% with 9000s/18000s (pace 50%, delta -18% => low) => dial ring alert, dial % alert, bar % alert
+    #   binding = 7d (40% => amber in every reading)
+    # - codex: 5h at 32% with 9000s/18000s (pace 50%, delta -18% => low pace), but quota is amber
     # - opencode-go: Monthly without window_seconds, unknown reset time at 10% (keeps static tier-low, no carets)
     data = {
         'ts': now,
@@ -671,9 +671,11 @@ def test_usage_pace_carets_and_three_tier_colors_in_browser(tour_browser, theme)
       const cs=e=>getComputedStyle(e);
       const box=e=>{if(!e)return null;const r=e.getBoundingClientRect();
         return {top:r.top,bottom:r.bottom,left:r.left,right:r.right,width:r.width,height:r.height};};
-      const root=cs(document.documentElement);
-      const provs=[...document.querySelectorAll('#usageDials .up-prov')].map(p=>({
+      const ink=cs(pop).color;
+      const provs=[...document.querySelectorAll('#usageDials .up-prov')].map((p,i)=>({
         name:p.querySelector('.up-name').textContent,
+        headerStroke:cs(document.querySelector('#usageBtn [data-provider="'+['claude','codex','opencode-go'][i]+'"] .up-meter-fill')).stroke,
+        headerColor:cs(document.querySelector('#usageBtn [data-provider="'+['claude','codex','opencode-go'][i]+'"] b')).color,
         tier:[...p.classList].find(c=>c.startsWith('tier-')),
         dialTitle:p.querySelector('.up-dial').title,
         ringOverflow:cs(p.querySelector('.up-ring')).overflow,
@@ -698,7 +700,7 @@ def test_usage_pace_carets_and_three_tier_colors_in_browser(tour_browser, theme)
       const visibleText=document.getElementById('usageDials').textContent;
       pop.hidePopover();
       return {
-        ink:root.getPropertyValue('--ink').trim(),
+        ink,
         provs,
         visibleText
       };
@@ -719,11 +721,11 @@ def test_usage_pace_carets_and_three_tier_colors_in_browser(tour_browser, theme)
     assert claude['bars'][0]['tier'] == 'tier-ok' and '+12% vs pace' in claude['bars'][0]['title']
     assert claude['bars'][1]['tier'] == 'tier-warn' and '-10% vs pace' in claude['bars'][1]['title']
 
-    # Codex: 5h (-18% low, binding).
-    assert codex['tier'] == 'tier-low'
+    # Codex: 5h (32% left = warn), despite pace being low.
+    assert codex['tier'] == 'tier-warn'
     assert '-18% vs pace' in codex['dialTitle']
     assert codex['dialCaret'] is True
-    assert codex['bars'][0]['tier'] == 'tier-low' and '-18% vs pace' in codex['bars'][0]['title']
+    assert codex['bars'][0]['tier'] == 'tier-warn' and '-18% vs pace' in codex['bars'][0]['title']
 
     # OpenCode Go: unknown reset time => no carets, no pace title, existing static tier-low preserved.
     assert opencode['tier'] == 'tier-low'
@@ -742,21 +744,44 @@ def test_usage_pace_carets_and_three_tier_colors_in_browser(tour_browser, theme)
             assert round(bar['caretBox']['height']) == 4
             assert abs((bar['meterBox']['top'] - bar['caretBox']['bottom']) - 2) <= 0.5
 
-    # Distinct 3-tier colors across ok / warn / low bars, and dial arc matches binding bar fill.
+    # Header and gauges share the quota color. Detail numbers use the text color.
     ok_fill = claude['bars'][0]['fillBg']
     warn_fill = claude['bars'][1]['fillBg']
-    low_fill = codex['bars'][0]['fillBg']
+    low_fill = opencode['bars'][0]['fillBg']
     assert len({ok_fill, warn_fill, low_fill}) == 3
-    assert claude['arcStroke'] == warn_fill
-    assert codex['arcStroke'] == low_fill
+    assert codex['bars'][0]['fillBg'] == warn_fill
+    for prov, binding in ((claude, 1), (codex, 0), (opencode, 0)):
+        assert (prov['headerStroke'] == prov['headerColor'] == prov['arcStroke']
+                == prov['bars'][binding]['fillBg'])
+        assert all(b['pctColor'] == prov['numColor'] == got['ink'] for b in prov['bars'])
 
-    # Numeric % text is colored ONLY when delta <= -15 (over/alert tier); ok and warn stay normal ink.
-    ok_pct_color = claude['bars'][0]['pctColor']
-    warn_pct_color = claude['bars'][1]['pctColor']
-    low_pct_color = codex['bars'][0]['pctColor']
-    assert ok_pct_color == warn_pct_color
-    assert low_pct_color != ok_pct_color
-    assert claude['numColor'] != codex['numColor']
-    assert codex['numColor'] == low_pct_color
-    # Unknown reset time bar % stays normal ink even when static tier is low.
-    assert opencode['bars'][0]['pctColor'] == ok_pct_color
+
+@pytest.mark.parametrize('theme', ['dark', 'light'])
+def test_remaining_color_boundaries_and_stale_readings_match_header(tour_browser, theme):
+    _, evaluate = tour_browser
+    evaluate(f"OrreryColorTheme.setPreference({json.dumps(theme)})")
+    got = evaluate("""(()=>{
+      const cs=e=>getComputedStyle(e);
+      const probe=document.createElement('span');document.body.appendChild(probe);
+      const color=name=>{probe.style.color=name;return cs(probe).color;};
+      const expected=['var(--theme-status-alert,#d2685e)','var(--amber)','var(--ln-local)','var(--ink-dim)'].map(color);
+      const ink=color('var(--ink)');
+      probe.remove();
+      const states=[[0,0],[20,0],[21,1],[50,1],[51,2],[100,2],[10,3,'previous'],[80,3,'stale'],[null,3,'unknown']];
+      return states.map(([pct,tier,kind])=>{
+        const window={id:'five_hour',label:'5h',remaining_percent:pct,
+          value_status:kind==='previous'?'previous':kind==='unknown'?'unknown':'current'};
+        usageData={providers:[{provider:'claude',status:kind==='stale'?'stale':'ok',windows:[window]}]};
+        renderUsagePill();renderUsagePopover();
+        const slot=document.querySelector('#usageBtn [data-provider="claude"]');
+        const dial=document.querySelector('#usageDials .up-dial');
+        const bar=document.querySelector('#usageDials .up-bar');
+        const colors=[cs(slot.querySelector('b')).color];
+        const digits=cs(bar.querySelector('.up-bar-pct')).color===ink &&
+          cs(dial.querySelector('.up-num')).color===(pct===null?expected[3]:ink);
+        if(pct!==null)colors.push(cs(slot.querySelector('.up-meter-fill')).stroke,
+          cs(dial.querySelector('.up-arc')).stroke,cs(bar.querySelector('.up-bar-meter b')).backgroundColor);
+        return {pct,kind:kind||'current',matches:digits&&colors.every(c=>c===expected[tier])};
+      });
+    })()""")
+    assert all(row['matches'] for row in got), got

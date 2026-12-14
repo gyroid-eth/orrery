@@ -631,7 +631,13 @@
   /* usage: a header pill beside Settings carries the binding window per
      provider (the lowest remaining %); the popover opens the dials. */
   .usage-pill{min-height:40px;min-width:32px;padding:0 4px;gap:13px}
-  .usage-pill .up-p{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;--usage-accent:var(--ln-local)}
+  .usage-pill .up-p{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+  /* One palette for quota remaining; pace is shown by the caret and tooltip. */
+  .usage-pill .up-p,.usage-popover :is(.up-prov,.up-bar){--usage-accent:var(--ln-local)}
+  .usage-pill .up-p.warn,.usage-popover :is(.up-prov,.up-bar).tier-warn{--usage-accent:var(--amber)}
+  .usage-pill .up-p.low,.usage-popover :is(.up-prov,.up-bar).tier-low{--usage-accent:var(--theme-status-alert,#d2685e)}
+  .usage-pill .up-p:is(.stale,.previous,.none),.usage-popover :is(.up-dial,.up-bar).up-previous,
+  .usage-popover .up-bar.up-unknown{--usage-accent:var(--ink-dim)}
   .usage-pill .up-p[hidden]{display:none}
   .usage-pill:has(.up-p:not([hidden])) .usage-fallback{display:none}
   /* the provider is named by its logo (bridge/assets: CC0 marks from Simple Icons and SVG Logos; see CREDITS.md) */
@@ -646,12 +652,8 @@
   .usage-popover .up-name .up-logo{width:20px;height:20px;margin-right:8px;vertical-align:-4px}
   /* The arc uses the ledger's three tiers. Balances have only the numeric value. */
   .usage-pill .up-p b{font-weight:600;color:var(--ink);font-size:13px;font-variant-numeric:tabular-nums}
-  .usage-pill .up-p.warn{--usage-accent:var(--amber)}
-  .usage-pill .up-p.low{--usage-accent:var(--theme-status-alert,#d2685e)}
-  .usage-pill .up-p:is(.warn,.low) b{color:var(--usage-accent)}
-  .usage-pill .up-p.none b{color:var(--ink-faint);font-weight:500}
-  .usage-pill .up-p.stale,.usage-pill .up-p.previous{--usage-accent:var(--ink-dim)}
-  .usage-pill .up-p.stale b,.usage-pill .up-p.previous b{color:var(--ink-dim)}
+  .usage-pill .up-p:not([data-provider="dsh"]) b,.usage-pill .up-p:is(.warn,.low,.stale,.previous,.none) b{color:var(--usage-accent)}
+  .usage-pill .up-p.none b{font-weight:500}
   .up-prev-label{font-size:10px;color:var(--ink-dim)}
   .usage-popover{position:fixed;inset:62px 18px auto auto;width:min(430px,calc(100vw - 28px));margin:0;
     color:var(--ink);border:1px solid rgba(255,255,255,.1);border-radius:13px;
@@ -677,15 +679,11 @@
   .usage-popover .up-dial-mark path{fill:rgb(var(--theme-ink-rgb) / .5);stroke:rgb(var(--theme-ink-rgb) / .5);
     stroke-width:.9;stroke-linejoin:round}
   .usage-popover .up-track{fill:none;stroke:rgb(var(--theme-ink-rgb) / .13);stroke-width:4.5}
-  .usage-popover .up-arc{fill:none;stroke:var(--ln-local);stroke-width:4.5;stroke-linecap:round;
+  .usage-popover .up-arc{fill:none;stroke:var(--usage-accent);stroke-width:4.5;stroke-linecap:round;
     stroke-dasharray:var(--arc,0) 100;transition:stroke-dasharray .55s cubic-bezier(.2,.9,.2,1)}
-  .usage-popover .tier-warn .up-arc{stroke:var(--amber)}
-  .usage-popover .tier-low .up-arc{stroke:var(--theme-status-alert,#d2685e)}
-  .usage-popover .up-dial.up-previous .up-arc{stroke:var(--ink-dim)}
   .usage-popover .up-num{position:relative;font-family:var(--serif);font-size:15px;color:var(--ink);
     font-variant-numeric:lining-nums tabular-nums;font-feature-settings:"lnum","tnum"}
-  .usage-popover .up-num i{font-style:normal;font-size:9px;color:var(--ink-dim);margin-left:1px}
-  .usage-popover .tier-low .up-num{color:var(--theme-status-alert,#d2685e)}
+  .usage-popover .up-num i{font-style:normal;font-size:9px;color:inherit;margin-left:1px}
   .usage-popover .up-num.up-glyph{font-size:16px;color:var(--ink-dim)}
   /* A balance has no denominator; the dial column stays empty so its name still
      lines up with every provider that has one. */
@@ -702,6 +700,7 @@
     font-variant-numeric:lining-nums tabular-nums}
   .usage-popover .up-amount.up-balance-warning{color:var(--amber)}
   .usage-popover .up-amount.up-balance-low{color:var(--theme-status-alert,#d2685e)}
+  .usage-popover .up-amount.up-balance-neutral{color:var(--ink-dim)}
   .usage-popover .up-bars{display:grid;gap:6px;margin-top:7px}
   /* Columns are fixed and shared by every row, so bars start and percents end on
      the same two vertical lines in every provider. */
@@ -716,12 +715,8 @@
   .usage-popover .up-bar-mark path{fill:rgb(var(--theme-ink-rgb) / .5);stroke:rgb(var(--theme-ink-rgb) / .5);
     stroke-width:1.1;stroke-linejoin:round}
   .usage-popover .up-bar-meter b{position:absolute;inset:0 auto 0 0;width:calc(var(--v,0) * 1%);
-    border-radius:2px;background:var(--ln-local);transition:width .5s cubic-bezier(.2,.9,.2,1)}
-  .usage-popover .up-bar.tier-warn .up-bar-meter b{background:var(--amber)}
-  .usage-popover .up-bar.tier-low .up-bar-meter b{background:var(--theme-status-alert,#d2685e)}
-  .usage-popover .up-bar.up-previous .up-bar-meter b{background:var(--ink-dim)}
+    border-radius:2px;background:var(--usage-accent);transition:width .5s cubic-bezier(.2,.9,.2,1)}
   .usage-popover .up-bar-pct{text-align:right;color:var(--ink);font-variant-numeric:tabular-nums}
-  .usage-popover .up-bar.up-pace-over .up-bar-pct{color:var(--theme-status-alert,#d2685e)}
   .usage-popover .up-bar-when{text-align:right;font-variant-numeric:tabular-nums;color:var(--ink-faint)}
   .usage-popover .up-bar:is(.up-previous,.up-unknown) .up-bar-when{color:var(--ink-dim)}
   .usage-popover .up-empty{font-size:10.5px;color:var(--ink-faint);line-height:1.45;padding-top:4px}
@@ -7837,9 +7832,9 @@ function usageBarRow(key,label,w,bind,stale){
   const known=usageHasValue(w),previous=usagePrevious(w,stale);
   const left=known?Math.max(0,Math.min(100,w.remaining_percent)):null,countdown=usageWindowCountdown(w,stale);
   const pace=usageWindowPace(w,stale);
-  const tier=pace?pace.tier:known?usageTier(left):'';
+  const tier=known?usageTier(left):'';
   const row=document.createElement('div');
-  row.className='up-bar'+(tier?' tier-'+tier:'')+(pace?.tier==='low'?' up-pace-over':'')
+  row.className='up-bar'+(tier?' tier-'+tier:'')
     +(bind?' up-bar-bind':'')+(!known?' up-unknown':previous?' up-previous':'');
   row.title=`${usageWindowLabel(w)}: ${usageWindowReading(w,stale)}`
     +(countdown?`, resets at ${usageClock(w.resets_at)} (in ${countdown})`
@@ -7883,10 +7878,10 @@ function usageProviderRow(prov){
     const balance=usageBalance(prov);
     const amountText=balance?(balance.total_balance===null?'No USD balance':'$'+usageUsd(balance.total_balance)):'$?';
     const low=usageBalanceLow(prov),warn=!!balance&&!balance.is_available;
-    sec.classList.add('tier-'+(warn?'warn':low?'low':'ok'));
+    sec.classList.add('tier-'+(stale?'ok':low?'low':warn?'warn':'ok'));
     const mark=usageEmptyDial();
     const amount=document.createElement('span');
-    amount.className='up-amount'+(warn?' up-balance-warning':'')+(low?' up-balance-low':'');
+    amount.className='up-amount'+(warn?' up-balance-warning':'')+(low?' up-balance-low':'')+(stale||!balance?' up-balance-neutral':'');
     amount.textContent=amountText;
     head.append(name);
     const asof=usageAsOfEl(prov);if(asof)head.appendChild(asof);
@@ -7926,7 +7921,7 @@ function usageProviderRow(prov){
   head.append(name);
   const asof=usageAsOfEl(prov);if(asof)head.appendChild(asof);
   if(bind){
-    const bindTier=previous?'ok':bindPace?bindPace.tier:usageTier(bind.remaining_percent);
+    const bindTier=previous?'ok':usageTier(bind.remaining_percent);
     sec.classList.add('tier-'+bindTier);
     dial.classList.toggle('up-previous',previous);
     const observed=usageWindowObserved(bind)||(stale&&prov.observed_at?'last read '+usageClock(prov.observed_at):'');
