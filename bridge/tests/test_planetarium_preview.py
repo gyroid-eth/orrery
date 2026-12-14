@@ -83,10 +83,11 @@ r.advance(60,false);assert.deepEqual([...r.alive.keys()],['Hub']);
 
 
 @pytest.mark.parametrize("local_count,other_count,retired_count", [(8, 126, 112), (6, 189, 180)])
-def test_now_matches_current_graph_after_replay(tour_browser, local_count, other_count, retired_count):
+@pytest.mark.parametrize("failure", [0, 1, 2])
+def test_now_matches_current_graph_after_replay(tour_browser, local_count, other_count, retired_count, failure):
     """Mac and WSL payload shapes. Change the live roster while paused."""
     _, evaluate = tour_browser
-    result = evaluate(r"""(async (locals,others,retired)=>{
+    result = evaluate(r"""(async (locals,others,retired,failure)=>{
       const {mount}=await import('./planetarium_replay.js');
       const panel=document.createElement('section');
       panel.innerHTML='<div class="planetarium-head"><button class="lineage-close"></button></div><svg></svg>';
@@ -101,7 +102,10 @@ def test_now_matches_current_graph_after_replay(tour_browser, local_count, other
       window.fetch=async url=>{
         if(!String(url).startsWith('/telemetry/'))return original(url);
         requests.push(url);
-        const data=url.endsWith('peer-snapshot')?{agents}:
+        if(failure && requests.length===failure+1)return {ok:false,status:504};
+        const data=url.endsWith('peer-snapshot')?{agents,messages:[{
+            sender_party:agents[0],recipients:[{name:'Peer',isLocal:false,machine_id:'east'}],created_ts:65
+          }]}:
           url.includes('include_pane_states')?{
             ok:true,range:{start_ts:5,end_ts:105},agents:stats(names),
             events:contacts.map(recipient=>({kind:'mail_sent',sender:names[0],recipient,ts:30}))
@@ -120,6 +124,10 @@ def test_now_matches_current_graph_after_replay(tour_browser, local_count, other
           record:(_,opts)=>opts,clearMail(){},reduced:()=>true});
         await new Promise(resolve=>setTimeout(resolve,0));
         const play=panel.querySelector('[aria-label=Replay]');
+        if(failure){
+          await play.onclick();
+          if(replay.active()||play.disabled||play.ariaLabel!=='Replay')return {cachedFailure:true};
+        }
         await play.onclick();play.click();
         const track=panel.querySelector('.pr-track');
         const seek=v=>{track.value=v;track.oninput();return shown;};
@@ -131,9 +139,10 @@ def test_now_matches_current_graph_after_replay(tour_browser, local_count, other
         const rewind=seek(250000).length;
         return {during,estimated,after,final,live:live.sort(),rewind,requests:requests.length};
       }finally{window.fetch=original;replay?.dispose();panel.remove();}
-    })(""" + f"{local_count},{other_count},{retired_count})")
+    })(""" + f"{local_count},{other_count},{retired_count},{failure})")
+    assert not result.get("cachedFailure")
     assert result["during"] == result["rewind"] == local_count + other_count
     assert result["estimated"] == local_count + retired_count
-    assert result["after"] == local_count
+    assert result["after"] == local_count + 1  # Peer arrived at t=65.
     assert result["final"] == result["live"]
-    assert result["requests"] == 3
+    assert result["requests"] == 3 + failure

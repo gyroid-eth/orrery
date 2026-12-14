@@ -64,6 +64,7 @@ async function counterpartHistory(data,get,cancelled,peers,targets){
   for(const chunk of chunks){
     if(cancelled())break;
     const extra=await get('agent-history?names='+chunk).catch(()=>null);
+    if(!extra||extra.ok===false)return null;
     for(const [name,info] of lifetimes(extra))agents.set(name,{
       inception_ts:info.inception_ts,retired_ts:info.retired_ts
     });
@@ -472,24 +473,33 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
     if(run.clock>=run.end){stop();paint();return;}
     frame=requestAnimationFrame(tick);
   }
+  function retryReplay(){
+    // Keep the live graph. A peer-only fallback would cache a failed load
+    // as a valid replay and turn the next click into Resume.
+    busy=false;
+    localNote='Couldn’t load replay. Press play to retry.';
+    paint();
+  }
   async function start(){
     if(frame){stop();paint();return;}
     if(busy)return;
     if(!run){
       const token=++intent;
-      busy=true;paint();
+      busy=true;localNote='';paint();
       const targets=new Set(focus().size?[...focus()].map(who):[...rows].filter(([,a])=>a.running).map(([id])=>who(id)));
       const selected=[...targets].filter(n=>!n.includes('@'));
       const data=selected.length?await get('agent-history?include_pane_states=1&names='+encodeURIComponent(selected.join(','))).catch(()=>null):null;
       if(signal.aborted||token!==intent)return;
+      if(selected.length&&!data?.ok)return retryReplay();
       // Peer snapshots can contain months-old messages. The history endpoint
       // only covers seven days, so older traffic has no matching lifetimes.
       const cutoff=(data?.range?.end_ts??Date.now()/1000)-7*86400;
       const recent=peers.filter(e=>e.ts>=cutoff);
       const contacts=await counterpartHistory(data,get,()=>signal.aborted||token!==intent,recent,targets);
       if(signal.aborted||token!==intent)return;
+      if(!contacts)return retryReplay();
       busy=false;
-      localNote=contacts.partial?'Partial history':selected.length&&!data?.ok?'History unavailable':data?.total_raw>data?.events?.length?'Sampled':'';
+      localNote=contacts.partial?'Partial history':data?.total_raw>data?.events?.length?'Sampled':'';
       const live=new Set([...rows].filter(([,a])=>a.running).map(([id])=>who(id)));
       run=timeline(data,recent,targets,contacts.agents,hasRoster?live:null);
       if(run.list.some(e=>e.kind==='last seen'))localNote=[localNote,'Last seen estimates'].filter(Boolean).join(' · ');
