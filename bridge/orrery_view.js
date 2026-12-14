@@ -3030,6 +3030,7 @@ const telemetrySim={
   view:{k:1,vx:0,vy:0},
   fitK:1,
   userAdjusted:false,
+  sizeFrame:null,
   simDims:{w:480,h:340},
   nsize:13,
   lwMul:1,
@@ -3116,6 +3117,22 @@ function telemetryWidthMultiplier(params,core=window.OrreryNetworkCore){
   const raw=Number(params?.LWMUL);
   return Number.isFinite(raw)&&raw>0?raw:baseMul;
 }
+// Keep the pre-slider camera so reversing an over-capacity adjustment restores
+// the original zoom. Only the visible rings count against the area budget.
+function resizePlanetariumFrame(previousSize){
+  const sim=telemetrySim;
+  if(!planetSvg||miniViewport.parentElement!==planetSvg.parentElement||!sim.gmap.size||
+     !miniWidth||!miniHeight)return;
+  sim.sizeFrame??={...sim.view,baseSize:previousSize};
+  const frame=sim.sizeFrame;
+  // Match network_core.paint's three-decimal SVG transform on the 14-unit ring.
+  const scale=sim.nsize/(window.OrreryNetworkCore?.defaults?.NSIZE||13);
+  const radius=14*Number(scale.toFixed(3));
+  const capacity=Math.sqrt(miniWidth*miniHeight/(sim.gmap.size*Math.PI*radius*radius));
+  const k=Math.min(frame.k,capacity);
+  const offset=(1/frame.k-1/k)/2;
+  sim.view={k,vx:frame.vx+miniWidth*offset,vy:frame.vy+miniHeight*offset};
+}
 function syncTelemetryParams({wake=false,params=null}={}){
   const core=window.OrreryNetworkCore;
   const prevNsize=telemetrySim.nsize;
@@ -3124,6 +3141,11 @@ function syncTelemetryParams({wake=false,params=null}={}){
   telemetrySim.nsize=telemetryNodeSize(telemetrySim.params,core);
   telemetrySim.lwMul=telemetryWidthMultiplier(telemetrySim.params,core);
   if(!wake||!telemetrySim.mounted||miniMode!=='telemetry')return;
+  if(telemetrySim.nsize!==prevNsize){
+    const oldK=telemetrySim.view.k;
+    resizePlanetariumFrame(prevNsize);
+    if(oldK!==telemetrySim.view.k)applyTelemetryViewBox(false,!motionIsReduced(),oldK);
+  }
   if(telemetrySim.lwMul!==prevLwMul){
     renderTelemetryMini({recenter:false});
     return;
@@ -3993,7 +4015,7 @@ function syncWorkingRingLayer(surface=miniMotion){
 
 function applyTelemetryViewBox(refit=false,moving=telemetrySim.rafId!==null,previousK=telemetrySim.view.k){
   const core=window.OrreryNetworkCore;
-  if(refit&&core&&typeof core.fit==='function'&&telemetrySim.gmap.size){
+  if(refit&&!telemetrySim.sizeFrame&&core&&typeof core.fit==='function'&&telemetrySim.gmap.size){
     const full=miniViewport.parentElement===planetSvg?.parentElement;
     const fitted=core.fit(telemetrySim.gmap,{w:miniWidth,h:miniHeight},{
       // The rail caps medallion size for small rosters. The wider panel can
@@ -4006,7 +4028,7 @@ function applyTelemetryViewBox(refit=false,moving=telemetrySim.rafId!==null,prev
     }
   }
   const {k,vx,vy}=telemetrySim.view;
-  const safeK=Math.max(0.18,Math.min(4,Number(k)||1));
+  const safeK=Math.max(telemetrySim.sizeFrame?0:0.18,Math.min(4,Number(k)||1));
   telemetrySim.view.k=safeK;
   miniSvg.setAttribute('viewBox',
     `${vx.toFixed(2)} ${vy.toFixed(2)} ${(miniWidth/safeK).toFixed(2)} ${(miniHeight/safeK).toFixed(2)}`);
@@ -4040,6 +4062,7 @@ function zoomTelemetryView(factor,clientX,clientY){
   telemetrySim.view.k=nextK;
   telemetrySim.view.vx=wx-px/nextK;
   telemetrySim.view.vy=wy-py/nextK;
+  telemetrySim.sizeFrame=null;
   telemetrySim.userAdjusted=true;
   applyTelemetryViewBox(false,undefined,oldK);
   document.dispatchEvent(new CustomEvent('oc:mini-zoom',{detail:{zoom:miniZoom}}));
@@ -4149,6 +4172,7 @@ function bindTelemetryInteractions(){
       if(!p.moved&&dx*dx+dy*dy<9)return;
       if(!p.moved){
         p.moved=true;
+        telemetrySim.sizeFrame=null;
         telemetrySim.userAdjusted=true;
         miniSvg.classList.add('is-panning');
         try{miniSvg.setPointerCapture?.(event.pointerId);}catch(_){}
@@ -4186,9 +4210,28 @@ function bindTelemetryInteractions(){
   miniSvg.addEventListener('dblclick',event=>{
     if(miniMode!=='telemetry'||!telemetrySim.mounted)return;
     if(event.target.closest?.('.node,.edge-hit'))return;
+    telemetrySim.sizeFrame=null;
     telemetrySim.userAdjusted=false;
     applyTelemetryViewBox(true);
   });
+}
+// The shared solver already separates labels. Give it the scaled caption
+// height, then contain the result in the camera instead of fitting the camera.
+function containPlanetariumNodes(sim,scale){
+  const {vx,vy,k}=sim.view;
+  const w=miniWidth/k,h=miniHeight/k;
+  const top=Math.min(h/2,14*scale+4);
+  const bottom=Math.max(top,h-34*scale-4);
+  for(const g of sim.gmap.values()){
+    if(g.fixed)continue;
+    const side=Math.min(w/2,Math.max(14*scale,(g._labelWidth||0)/2)+4);
+    const x=Math.max(vx+side,Math.min(vx+w-side,g.x));
+    const y=Math.max(vy+top,Math.min(vy+bottom,g.y));
+    g.vx+=0.38*(x-g.x);
+    g.vy+=0.38*(y-g.y);
+    g.x=x;
+    g.y=y;
+  }
 }
 function runTelemetryPhysicsStep(){
   const core=window.OrreryNetworkCore;
@@ -4207,17 +4250,25 @@ function runTelemetryPhysicsStep(){
       spacing=Math.max(spacing,(node.miniRoleBottom+16)*nodeScale);
     }
   }
+  const frame=telemetrySim.sizeFrame;
+  let params=telemetrySim.params;
+  if(frame){
+    spacing=Math.max(spacing,50*nodeScale);
+    params={...params,KR:params.KR*Math.max(1,(telemetrySim.nsize/frame.baseSize)**2)};
+  }
   const move=core.step(
     telemetrySim.gmap,telemetrySim.gedges,telemetrySim.gspawn,
-    telemetrySim.simDims,telemetrySim.params,telemetrySim.simCool,
+    telemetrySim.simDims,params,telemetrySim.simCool,
   );
   const sep=typeof core.separateNodes==='function'
     ?core.separateNodes(telemetrySim.gmap,spacing):0;
+  if(frame)containPlanetariumNodes(telemetrySim,nodeScale);
   if(hovered){
     hovered.x=hx;hovered.y=hy;hovered.vx=0;hovered.vy=0;
   }
   if(!telemetrySim.drag){
-    telemetrySim.simCool=Math.max(0.12,telemetrySim.simCool*0.975);
+    // A bounded resize needs about half as many painted frames as a fresh layout.
+    telemetrySim.simCool=Math.max(0.12,telemetrySim.simCool*(frame?0.95:0.975));
   }
   return Math.max(Number(move)||0,Number(sep)||0);
 }
@@ -4335,7 +4386,10 @@ function renderTelemetryMini({recenter=false}={}){
   const width=miniViewport.clientWidth||miniWidth,height=miniViewport.clientHeight||miniHeight;
   const resized=width!==miniWidth||height!==miniHeight;
   miniWidth=width;miniHeight=height;
-  if(recenter||resized||!telemetrySim.mounted)telemetrySim.userAdjusted=false;
+  if(recenter||resized||!telemetrySim.mounted){
+    telemetrySim.userAdjusted=false;
+    telemetrySim.sizeFrame=null;
+  }
 
   const subgraph=buildTelemetrySubgraph(core);
   const base=core.defaults||{NSIZE:13,L:110,LWMUL:1,KR:2600,GR:.012,KS:.012};
@@ -4402,6 +4456,7 @@ function renderTelemetryMini({recenter=false}={}){
   const layoutUnchanged=!topologyChanged&&layoutKey===telemetrySim.layoutKey&&Boolean(telemetrySim.gEls?.node);
   telemetrySim.layoutKey=layoutKey;
   telemetrySim.gmap=nextMap;
+  if(topologyChanged&&telemetrySim.sizeFrame)resizePlanetariumFrame(telemetrySim.nsize);
   telemetrySim.gedges=nextEdges;
   telemetrySim.gspawn=nextSpawn;
   telemetrySim.structureKey=structureKey;
