@@ -1398,6 +1398,7 @@ def test_search_query_matches_remote_name_role_model_and_machine():
           name: names('Cipher'),
           role: names('Code review'),
           model: names('codex-default'),
+          rawModel: A.matchesQuery({model:'Compact', raw:{model_raw:'Vendor-Neon'}}, ' NEON '),
           machine: names('Cluster'),
           miss: names('nobody-here'),
         }));
@@ -1406,6 +1407,7 @@ def test_search_query_matches_remote_name_role_model_and_machine():
     assert data["blank"] == data["all"]
     assert data["name"] == ["Cipher@Workstation"]
     assert data["role"] == ["Cipher@Workstation"]
+    assert data["rawModel"] is True
     assert data["model"] == ["Cipher@Workstation", "Echo@Cluster"]
     assert data["machine"] == ["Echo@Cluster", "HorizonPlannerAlpha@Cluster"]
     assert data["miss"] == []

@@ -2793,15 +2793,16 @@ function resolveJump(agentName,sessionNames,readyNames,requestingNames,sessionPa
 function normalizeSearchText(value){
   return String(value==null?'':value).trim().toLocaleLowerCase();
 }
-function rosterNameMatches(name,query,agents){
+function rosterNameMatches(name,query,a){
   const needle=normalizeSearchText(query);
   if(!needle)return true;
-  const a=(agents||[]).find(x=>x&&x.name===name);
   // Search and paint consume the same descriptor. Latest inbox subjects stay
   // out: assignments, completion reports, and reservation mail are mixed.
   const descriptor=a&&a.descriptor;
   const hay=descriptor&&Array.isArray(descriptor.tokens)?descriptor.tokens.join(' '):name;
-  return normalizeSearchText(hay).includes(needle);
+  if(normalizeSearchText(hay).includes(needle))return true;
+  return Boolean(a&&[a.model,a.model_id,a.model_raw,a.provider,a.program]
+    .some(value=>normalizeSearchText(value).includes(needle)));
 }
 function isBulkExitEligibleAgent(agent){
   if(!agent||typeof agent.name!=='string'||!agent.name)return false;
@@ -5820,6 +5821,7 @@ function installCodexWheel(p){
 
 function createPane(session,meta,{render=true,readerOwner=Symbol()}={}){
   if(!session||!meta||!meta.paneId)return;
+  if(sessionGroups.get(session)?.shortcutClosedPanes?.has(meta.paneId))return;
   const normalized={...meta,session};
   const previous=panes.get(meta.paneId);
   if(previous){
@@ -6131,6 +6133,35 @@ function closePane(paneId,deferFocus=false,{render=true}={}){
   }
   if(render){refreshSessionGroup(session);renderStage();}
 }
+function closeDesktopPane(){
+  // The parent document sees the iframe while its terminal has focus.
+  const floating=document.activeElement?.closest('.pane-float');
+  if(floating){returnPaneSession(floating.dataset.session);return true;}
+  if(splitVisible&&focusedSplitSession)return closeSplitCellPane(focusedSplitSession);
+  if(activeRemoteSession)return closeRemoteTab(activeRemoteSession);
+  const pane=panes.get(activeId);if(!pane)return false;
+  if(panesInSession(pane.session).length===1)detachSession(pane.session,true);
+  else{
+    // Keep the other panes attached, and ignore a queued reset for this one.
+    const group=sessionGroups.get(pane.session);
+    (group.shortcutClosedPanes??=new Set()).add(activeId);
+    closePane(activeId);
+  }
+  return true;
+}
+function closeAllDesktopPanes(){
+  if(!sessionGroups.size&&!paneWindows.size&&!remoteTabs.size&&!splitSessions.length&&!pendingJump)return;
+  // Clear split and pending focus first so removing a tab cannot attach the next one.
+  replaceSplitSessions([]);splitVisible=false;focusedSplitSession=null;
+  pendingJump=null;pendingJumpReader=false;
+  activeId=null;activeRemoteSession=null;paneWindowSelection=null;terminalLessAgent=null;
+  resetHead();
+  for(const session of paneWindows.keys())returnPaneSession(session,{redock:false});
+  for(const key of remoteTabs.keys())closeRemoteTab(key);
+  // Remote tabs shared the group map. Only local sessions remain, one per tab.
+  for(const session of sessionGroups.keys())detachSession(session,true);
+  renderStage();
+}
 function closeSessionPanes(session,deferFocus=false,{render=true}={}){
   const ids=[...panes.entries()].filter(([,p])=>p.session===session).map(([id])=>id);
   const lostActive=ids.includes(activeId);
@@ -6271,6 +6302,8 @@ function resetSession(msg){
   // A reset replaces the terminal objects in one turn. An intermediate stage
   // event would dispose the Reader and lose its pending send receipt.
   closeSessionPanes(session,true,{render:false});
+  if(group.sessionCreated!==msg.sessionCreated&&Number.isSafeInteger(msg.sessionCreated))
+    group.shortcutClosedPanes?.clear();
   group.incarnation=typeof msg.incarnation==='string'?msg.incarnation:null;
   group.sessionCreated=msg.sessionCreated;
   group.attachGeneration=typeof msg.attachGeneration==='string'?msg.attachGeneration:null;
@@ -6977,7 +7010,7 @@ function renderPaneOutChip(session){
     ?`${session} is floating over the cockpit — click to bring it forward`
     :`${session} is in its own window — click to bring it forward`;
 }
-function returnPaneSession(session,{close=true}={}){
+function returnPaneSession(session,{close=true,redock=true}={}){
   const entry=paneWindows.get(session);if(!entry)return;
   discardPanePrompt(session);
   paneWindows.delete(session);
@@ -6994,8 +7027,9 @@ function returnPaneSession(session,{close=true}={}){
     else if(invoke)invoke('close_pane_window',{session}).catch(()=>postPaneMessage({type:'close',session}));
     else postPaneMessage({type:'close',session});
   }
-  manualDetached.delete(session);
   refreshHeaderStats();
+  if(!redock)return; // takeSessionOut already marked it manually detached.
+  manualDetached.delete(session);
   takeBackPaneDraft(session);
   if(availableSessions.has(session))jumpToSessionTarget(session);
 }
@@ -7283,6 +7317,10 @@ if(soloSession){
   }
 }else{
   postPaneMessage({type:'hello'});
+  if(appInvoke()){
+    window.orreryCloseActivePane=closeDesktopPane;
+    window.orreryCloseAllPanes=closeAllDesktopPanes;
+  }
   const tauriEvents=window.__TAURI__&&window.__TAURI__.event;
   if(tauriEvents&&typeof tauriEvents.listen==='function'){
     tauriEvents.listen('orrery://pane-window-closed',event=>{
@@ -7353,6 +7391,7 @@ function handle(msg){
     case "add":createPane(msg.session,msg.pane);break;
     case "update":updatePane(msg.session,msg.pane);break;
     case "close":{
+      sessionGroups.get(msg.session)?.shortcutClosedPanes?.delete(msg.paneId);
       const p=panes.get(msg.paneId);
       if(p&&p.session===msg.session){
         if((permissionRestarts.get(p.session)?.keepTab||pendingAgentExits.has(p.session))&&panesInSession(p.session).length===1){
@@ -7642,11 +7681,13 @@ function renderUsagePill(){
       +(countdown?`, resets in ${countdown}`:'')
       +(prov.status==='stale'&&bind.value_status!=='previous'?`, stale${prov.observed_at?', last read '+usageClock(prov.observed_at):''}`:'')
       :(unknown?'current value unknown':prov?USAGE_REASON[prov.reason]||'unavailable':'waiting for update');
+    const paceNote=paintUsagePaceTail(slot,bind,stale);
+    slot.title+=paceNote;
     for(const w of windows){
       if(w!==bind&&(usagePrevious(w,stale)||!usageHasValue(w)))slot.title+='\n'+usageWindowTitle(w,stale);
     }
     if(!slot.hidden)values.push(name+' '+(unknown&&!bind?'current value unknown':b.textContent)
-      +(previous?', previous value':''));
+      +(previous?', previous value':'')+paceNote);
   }
   setAttr(pill,'aria-label',values.length?'Usage left. '+values.join(', '):'Usage left');
 }
@@ -7725,6 +7766,19 @@ function usageWindowPace(w,stale){
 function usagePaceSummary(pace){
   const d=Math.round(pace.delta)||0;
   return `${d>=0?'+':''}${d}% vs pace`;
+}
+function paintUsagePaceTail(slot,w,stale){
+  slot.querySelector('.up-pace-tail')?.remove();
+  const pace=w&&usageWindowPace(w,stale);
+  if(!pace||pace.delta>-3)return '';
+  // The meter starts at noon and runs clockwise. Draw only the shortfall.
+  const start=(pace.pacePct+pace.delta)*3.6-90;
+  slot.querySelector('.up-meter').insertAdjacentHTML('beforeend',
+    `<g class="up-pace-tail"><circle cx="14" cy="14" r="11.5" transform="rotate(${start} 14 14)" `
+    +`pathLength="100" stroke-dasharray="${-pace.delta} 100" stroke="var(--ink)" stroke-opacity=".55" stroke-width="1"/>`
+    +`<circle transform="rotate(${pace.pacePct*3.6} 14 14)" cx="14" cy="2.5" r="2.05" `
+    +`fill="var(--ink)" stroke="var(--panel)" stroke-width=".8"/></g>`);
+  return ', '+usagePaceSummary(pace);
 }
 function usageDialCaretMarkup(pacePct){
   const r=22,ro=r+6.2,a=pacePct/100*2*Math.PI;
@@ -9046,8 +9100,9 @@ function applyRosterFilter(animate=false,positions=null){
   let shown=0;
   const byName=new Map((currentAgents||[]).map(a=>[a.name,a]));
   tiles.forEach((el,name)=>{
-    const visible=rosterNameMatches(name,query,currentAgents)
-      &&(!needOnly||agentNeedsYou(byName.get(name)));
+    const agent=byName.get(name);
+    const visible=rosterNameMatches(name,query,agent)
+      &&(!needOnly||agentNeedsYou(agent));
     el.classList.toggle('filtered-out',!visible);
     if(visible)shown+=1;
   });

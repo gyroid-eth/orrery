@@ -166,6 +166,8 @@ pin は左 roster だけの機能です。右の mail rail や mini-orrery に�
 
 header の Settings の左にある `LEFT  CLAUDE 41%  CODEX 47%` の pill は、**アカウント単位の利用枠があとどれだけ残っているか**です。各 agent の `CTX`（その session の context の使用率）とは別物です。pill には provider ごとに、通常の枠のうち **残りが最も少ない window の %**（次の仕事を実際に縛る枠）を出します。
 
+残量が、リセットまで均等に使った場合の目安を3ポイント以上下回ると、残量の弧から目安の位置まで細い線が伸び、先端に点が付きます。古い値や目安を計算できない枠には表示しません。
+
 pill をクリックすると `Usage left` が開き、provider が返した window を円弧の dial で、reset までの時間つきで並べます。
 
 Settings の `Usage` で、Claude・Codex・OpenCode Go・DeepSeekなどのproviderごとに表示を切り替えられます。`LEFT` pillと`Usage left`の両方に反映され、非表示の選択はこのbrowserに保存されます。後から追加されたproviderは既定で表示されます。DeepSeekの残高が$5未満の場合は、pillと残高行を低残量と同じ赤で表示します。$5以上や残高不明時の色は変えません。
@@ -555,6 +557,8 @@ mini-orrery（Mini graph）は、右の pane の上に、稼働中の agent と�
 | **Lineage** | 親を上、子を下に置いた系図。兄弟を詰めて、木を大きく描きます（親と子の間隔は全画面と同じ）。別のコンピューターで起動した子も同じ木に入ります |
 | **Focus** | 開いている agent と、親子と Mail の線で **Network depth**（1〜3 hop）以内につながる agent |
 | **Planetarium**（既定） | ORRERY Telemetry の network 図と同じ描き方で、Focus と同じ範囲の agent |
+
+**Planetarium** で agent をドラッグすると、その agent につながる線が強調され、直接つながっていない agent は薄くなります。離すと元に戻ります。全画面でも同じです。
 
 最初は **Planetarium** で表示します。**...** の **Mini graph view** で選んだ View はこの browser に保存され、次に開いたときも同じ View で表示します。
 

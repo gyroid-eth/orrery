@@ -3339,6 +3339,7 @@ function stopTelemetrySim({unmount=false}={}){
     const anchor=telemetrySim.remoteDockAnchor;
     // Lineage closes its card if it replaces the anchor, not on every refresh.
     if(!anchor||anchor.dataset.telemetryNode||(miniMode!=='orrery'&&miniSvg.contains(anchor)))hideRemoteTelemetryDock(true);
+    if(telemetrySim.drag?.moved)syncTelemetryDragFocus(null);
     telemetrySim.mounted=false;
     telemetrySim.gEls=null;
     telemetrySim.drag=null;
@@ -3910,6 +3911,7 @@ function syncWorkingRingLayer(surface=miniMotion){
       element.hidden=true;
       const anchor=document.createElement('div');
       anchor.className='telemetry-ring-anchor';
+      if(telemetry&&telemetrySim.drag?.moved&&!circle.closest('.node.hl'))anchor.classList.add('drag-muted');
       anchor.appendChild(element);
       entry={anchor,element,key:''};
       sprites.set(circle,entry);
@@ -4020,6 +4022,28 @@ function activateTelemetryNode(name){
   }
   activateAgent(agent);
 }
+// Share the network stylesheet's focus state with mobile. The keyed groups
+// survive graph refreshes, but links and detached labels can be replaced.
+function syncTelemetryDragFocus(name){
+  const {edge,badge,node}=telemetrySim.gEls;
+  const adjacent=new Set(name?[name]:[]);
+  const incident=(s,t)=>Boolean(name)&&(s===name||t===name);
+  for(const {ln,s,t} of edge){
+    const connected=incident(s,t);
+    ln.classList.toggle('hl',connected);
+    if(connected)adjacent.add(s===name?t:s);
+  }
+  for(const {tx,s,t} of badge)tx.classList.toggle('hl',incident(s,t));
+  for(const [key,{grp,lbl}] of node){
+    grp.classList.toggle('hl',adjacent.has(key));
+    lbl?.classList.toggle('hl',adjacent.has(key));
+  }
+  miniSvg.classList.toggle('focus',Boolean(name));
+  // Working rings are composited outside the SVG.
+  for(const [circle,{anchor}] of miniMotion.ringSprites||[]){
+    anchor.classList.toggle('drag-muted',Boolean(name)&&!circle.closest('.node.hl'));
+  }
+}
 function bindTelemetryInteractions(){
   if(telemetrySim.interactionsBound)return;
   telemetrySim.interactionsBound=true;
@@ -4062,6 +4086,7 @@ function bindTelemetryInteractions(){
       if(!d.moved){
         d.moved=true;
         d.g.fixed=true;
+        syncTelemetryDragFocus(d.name);
         telemetrySim.suppressClick=true;
         // Capture only once this is a drag: capturing on pointerdown retargets
         // the following click to the SVG and the node never opens its pane.
@@ -4099,6 +4124,7 @@ function bindTelemetryInteractions(){
       const d=telemetrySim.drag;
       telemetrySim.drag=null;
       d.g.fixed=false;
+      if(d.moved)syncTelemetryDragFocus(null);
       try{miniSvg.releasePointerCapture?.(event.pointerId);}catch(_){}
       if(d.moved){
         const core=window.OrreryNetworkCore;
@@ -4114,6 +4140,9 @@ function bindTelemetryInteractions(){
   };
   miniSvg.addEventListener('pointerup',finishPointer);
   miniSvg.addEventListener('pointercancel',finishPointer);
+  miniSvg.addEventListener('lostpointercapture',event=>{
+    if(event.target===miniSvg)finishPointer(event);
+  });
   miniSvg.addEventListener('dblclick',event=>{
     if(miniMode!=='telemetry'||!telemetrySim.mounted)return;
     if(event.target.closest?.('.node,.edge-hit'))return;
@@ -4562,6 +4591,13 @@ function renderTelemetryMini({recenter=false}={}){
     if(box)box.__orreryNodeName=name;
     syncTelemetryPortraitClip(entry.grp,name);
   }
+  }
+
+  const drag=telemetrySim.drag;
+  if(drag){
+    drag.g=nextMap.get(drag.name);
+    if(!drag.g)telemetrySim.drag=null;
+    if(drag.moved)syncTelemetryDragFocus(drag.g?drag.name:null);
   }
 
   // Sync miniMotion positions so external callers / comets can resolve node positions.

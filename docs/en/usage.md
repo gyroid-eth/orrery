@@ -166,6 +166,8 @@ Pin is a feature of the left roster only. The right mail rail and the mini-orrer
 
 The `LEFT  CLAUDE 41%  CODEX 47%` pill to the left of Settings in the header shows **how much of the account-level quota is left**. It is different from each agent's `CTX` (the context usage of that session). For each provider, the pill shows the **% of the window with the least remaining** among the regular quotas (the one that actually constrains your next work).
 
+When the remaining quota falls at least 3 percentage points below an even spending pace, a thin line extends from the end of the arc to a dot at the expected remaining quota. Stale readings and windows without a known pace show no line or dot.
+
 Clicking the pill opens `Usage left`, which lays out the windows returned by the provider as arc dials, each with the time until reset.
 
 In Settings, `Usage` lets you show or hide each provider, including Claude, Codex, OpenCode Go, and DeepSeek. The choice applies to both the `LEFT` pill and `Usage left` and is saved in this browser. Providers that appear later are shown by default. A DeepSeek balance below $5 uses the same alert red as a low quota in both the pill and balance row. At $5 or above, or when the balance is unknown, its color is unchanged.
@@ -551,6 +553,8 @@ The mini-orrery (Mini graph) sits at the top of the right pane and shows live ag
 | **Lineage** | A family tree with parents above their children. Siblings are packed so the tree can be drawn larger (parent–child spacing stays the same as in full screen). Children started on another computer join the same tree |
 | **Focus** | The agent you have open, and the agents within **Network depth** (1–3 hops) of it through parent–child and Mail links |
 | **Planetarium** (default) | The same agents as Focus, drawn like the ORRERY Telemetry network |
+
+In **Planetarium**, drag an agent to highlight its connections and dim agents outside its immediate neighborhood. Release to restore the graph. This also works in full screen.
 
 The Mini graph starts in **Planetarium**. The view you choose with **Mini graph view** in the **...** menu is saved in this browser and used the next time you open it.
 
